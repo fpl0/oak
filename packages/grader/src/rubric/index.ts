@@ -32,9 +32,29 @@ export function evaluateRubric(
     }
     const where = { ...(e.where ?? {}), rule: rule.id };
     const d: Diagnostic = e.ok
-      ? diag("rubric.met", { label: rule.label }, where, "rubric")
+      ? diag(
+          "rubric.met",
+          {
+            label: rule.label,
+            // Stable names for evidence attribution, independent of the translated diagnostic.
+            ...(e.matches?.length ? { matches: e.matches.join(",") } : {}),
+          },
+          where,
+          "rubric",
+        )
       : {
-          ...diag("rubric.unmet", { label: rule.label, detail: e.detail }, where, "rubric"),
+          ...diag(
+            "rubric.unmet",
+            {
+              label: rule.label,
+              detail: e.detail,
+              ...(e.matches?.length && rule.rule === "custom" && rule.params?.waveParts === true
+                ? { matches: e.matches.join(",") }
+                : {}),
+            },
+            where,
+            "rubric",
+          ),
           ...(rule.required ? {} : { severity: "info" as const }),
         };
     rows.push({

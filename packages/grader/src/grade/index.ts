@@ -23,17 +23,27 @@ import {
   DEFAULT_PASS,
   R,
   rat,
+  resolveExerciseParams,
   stripMarkers,
-  substituteParams,
 } from "@oak/content-kit";
-import { degreeOf, intervalOf, labelPitch, romanOf, scalePcs, spellMidi, triadCore } from "@oak/theory";
+import {
+  bpmToCps,
+  degreeOf,
+  intervalOf,
+  labelPitch,
+  romanOf,
+  scalePcs,
+  spellMidi,
+  triadCore,
+} from "@oak/theory";
 import { romanText } from "../analyze/chords.ts";
 import { firstBars, mod12 } from "../analyze/events.ts";
+import { soundingNotes } from "../analyze/instrument-pitch.ts";
 import { keyOf } from "../analyze/key.ts";
 import { degreeSequence, melodyLine } from "../analyze/melody.ts";
 import { analyzePiece } from "../analyze/piece.ts";
 import { arrangedTotal, sectionsFromAst } from "../analyze/sections.ts";
-import { normalizedFromEvents, periodOf, resolveTarget, selectTrack } from "../analyze/tracks.ts";
+import { audiblePeriodOf, normalizedFromEvents, resolveTarget, selectTrack } from "../analyze/tracks.ts";
 import { diag, messagesOf, sortDiagnostics } from "../feedback/catalog.ts";
 import { miniErrorDetail } from "../lint/mini.ts";
 import { keyAtOnset } from "../match/common.ts";
@@ -72,7 +82,7 @@ import {
 import { keyboardVoicingCheck } from "./answers-wave7.ts";
 import type { ConstraintRow } from "./constraints.ts";
 import { checkConstraints } from "./constraints.ts";
-import { judgeSungPattern } from "./sing.ts";
+import { coachSinging, judgeSungPattern } from "./sing.ts";
 import { refineStaffResult } from "./staff.ts";
 import { staffChordsCheck } from "./staff-chords.ts";
 
@@ -84,6 +94,7 @@ export interface GradeDeps {
   toolsUsed?: (code: string) => { id: string }[];
   /** A toolbox entry's code form (`ToolEntry.code`), so messages name a tool as the learner writes it. */
   toolCode?: (id: string) => string | null;
+  pitchedSounds?: ReadonlySet<string>;
   /** Replaces the built-in constraint checker (the lint package's AST-exact one). */
   checkConstraints?: (
     constraints: readonly AstConstraint[],
@@ -94,9 +105,11 @@ export interface GradeDeps {
 // --- result assembly ----------------------------------------------------------------------------
 
 interface Partial0 {
+  closeSound?: true;
   status?: GradeStatus;
   score: number;
   pass?: boolean;
+  partScores?: number[];
   dims?: GradeResult["dims"];
   diagnostics?: Diagnostic[];
   constraints?: GradeResult["constraints"];
@@ -122,7 +135,7 @@ function finish(ex: Exercise, ctx: GradeContext, p: Partial0): GradeResult {
     const polish = ds.filter((d) => d.severity === "warn" || d.severity === "error").length;
     ds.push(
       polish === 0 && score >= 1 - 1e-9
-        ? diag("pass.perfect")
+        ? diag("pass.perfect", p.closeSound ? { closeSound: 1 } : {})
         : diag("pass.close", { n: Math.max(1, polish) }),
     );
   }
@@ -137,6 +150,7 @@ function finish(ex: Exercise, ctx: GradeContext, p: Partial0): GradeResult {
     score,
     adjustedScore:
       status === "error" || status === "ungraded" ? 0 : adjustScore(score, ctx.rung, ctx.extraReplays),
+    ...(p.partScores ? { partScores: p.partScores } : {}),
     dims: p.dims ?? {},
     constraints: p.constraints ?? [],
     ...(p.rubric ? { rubric: p.rubric } : {}),
@@ -159,8 +173,74 @@ function finish(ex: Exercise, ctx: GradeContext, p: Partial0): GradeResult {
 const errorResult = (ex: Exercise, ctx: GradeContext, diagnostics: Diagnostic[]): GradeResult =>
   finish(ex, ctx, { status: "error", score: 0, diagnostics });
 
+const escapeRe = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+function stripErrorPrefixes(raw: string): string {
+  let s = raw.trim();
+  for (;;) {
+    const next = s.replace(/^(?:[A-Z][A-Za-z]*Error|Error|pattern string|evaluation error|oak)\s*:\s*/, "");
+    if (next === s) return s;
+    s = next;
+  }
+}
+
+/** Learner-friendly wording for runtime and query errors, matching the workbench's `friendlyEvalError`. */
+export function friendlyRuntimeError(raw: string, code?: string): string {
+  let prefix = "";
+  let body = raw.trim();
+  const barMatch = /^(bar\s+\d+)\s*:\s*/i.exec(body);
+  if (barMatch) {
+    prefix = `${(barMatch[1] as string).replace(/^b/, "B")}: `;
+    body = body.slice(barMatch[0].length);
+  }
+  const detail = stripErrorPrefixes(body);
+
+  const calledResult = /([A-Za-z_$][\w$]*)\([^)]*\)\s+is not a function/.exec(detail);
+  if (calledResult) {
+    const name = calledResult[1] as string;
+    return `${prefix}\`${name}(...)\` can't be followed directly by \`(...)\`. Remove the extra parentheses, or add a \`.\` and a function name between them.`;
+  }
+
+  const notFn = /([A-Za-z_$][\w$]*)\s+is not a function/.exec(detail);
+  if (notFn) {
+    const name = notFn[1] as string;
+    return `${prefix}\`${name}\` isn't a Strudel function. Check its spelling, or remove it.`;
+  }
+
+  const notDefined = /([A-Za-z_$][\w$]*) is not defined/.exec(detail);
+  if (notDefined) {
+    const name = notDefined[1] as string;
+    if (/^setbpm$/i.test(name)) {
+      return `${prefix}Strudel uses \`setcpm(bpm/4)\` for tempo, not \`${name}\`.`;
+    }
+    if (code && new RegExp(`\\b${escapeRe(name)}\\s*\\(`).test(code)) {
+      return `${prefix}\`${name}\` isn't something Strudel knows. Check the spelling of the function name.`;
+    }
+    const inArrange = code ? new RegExp(`arrange\\s*\\([^;]*\\b${escapeRe(name)}\\b`).test(code) : false;
+    if (inArrange || /^[a-z]+[A-Z][A-Za-z0-9]*$/.test(name)) {
+      return `${prefix}\`${name}\` isn't defined yet. Write \`const ${name} = …\` above the line that uses it, or check the spelling against the const you wrote.`;
+    }
+    return `${prefix}\`${name}\` isn't something Strudel knows. Check the spelling; a pattern goes in quotes, like "${name}".`;
+  }
+
+  if (/Cannot read propert(y|ies) of (undefined|null)/i.test(detail)) {
+    return `${prefix}Something in this code is empty where a pattern was expected. Check the last change.`;
+  }
+
+  if (/can only use scaleTranspose after \.scale/i.test(detail)) {
+    return `${prefix}\`.scaleTranspose()\` only works after \`.scale("…")\`. Add \`.scale("…")\` before it.`;
+  }
+
+  const first = (detail.split(/(?<=\.)\s/)[0] ?? detail).slice(0, 200);
+  return `${prefix}${first.length > 0 ? first : "The code didn't run."}`;
+}
+
 /** Diagnostics of a failed evaluation (lint errors keep their own codes and code ranges). */
-export function evalFailureDiagnostics(res: Extract<EvalResult, { ok: false }>, bars: number): Diagnostic[] {
+export function evalFailureDiagnostics(
+  res: Extract<EvalResult, { ok: false }>,
+  bars: number,
+  code?: string,
+): Diagnostic[] {
   const e = res.error;
   switch (e.kind) {
     case "lint":
@@ -171,7 +251,20 @@ export function evalFailureDiagnostics(res: Extract<EvalResult, { ok: false }>, 
         where: { code: [l.range] },
       }));
     case "eval": {
-      const mini = /mini|pattern|parse/i.test(e.message) && !/SyntaxError|Unexpected token/i.test(e.message);
+      const isRuntime =
+        e.phase === "runtime" ||
+        (e.phase === undefined &&
+          /^(?:ReferenceError|TypeError|RangeError|URIError|EvalError):|is not defined\b|is not a function\b|Cannot read propert(?:y|ies) of/i.test(
+            e.message,
+          ));
+      if (isRuntime) {
+        return [diag("eval.runtime", { fn: "Your code", detail: friendlyRuntimeError(e.message, code) })];
+      }
+      const mini =
+        e.phase === "mini" ||
+        (e.phase === undefined &&
+          /mini|pattern|parse/i.test(e.message) &&
+          !/SyntaxError|Unexpected token/i.test(e.message));
       return [
         diag(mini ? "eval.mini-parse" : "eval.syntax", {
           line: e.line ?? 1,
@@ -180,7 +273,7 @@ export function evalFailureDiagnostics(res: Extract<EvalResult, { ok: false }>, 
       ];
     }
     case "query":
-      return [diag("eval.query", { fn: "The pattern", detail: e.message })];
+      return [diag("eval.query", { fn: "The pattern", detail: friendlyRuntimeError(e.message, code) })];
     case "not-a-pattern":
       return [diag("eval.not-a-pattern")];
     case "too-many-events":
@@ -240,8 +333,24 @@ async function evaluateCode(
     meter: nc.meter,
     ...(ctx.band && !trusted ? { band: ctx.band } : {}),
   });
-  if (!res.ok) return { ok: false, diagnostics: evalFailureDiagnostics(res, bars) };
-  return { ok: true, ev: { res, n: deps.normalize(res, nc) } };
+  if (!res.ok) return { ok: false, diagnostics: evalFailureDiagnostics(res, bars, code) };
+  const raw = deps.normalize(res, nc);
+  const n = ex.kind === "compose-brief" && ex.soundingNotes && !trusted ? soundingNotes(raw) : raw;
+  // The composition workspace and the transcription ladder supply the pulse
+  // until the learner chooses one. Keep diagnostics aligned to the editor by
+  // applying the default here without inserting a line into their code.
+  if (
+    !trusted &&
+    ((ex.kind === "compose-brief" && ctx.mode === "capstone") ||
+      (ex.kind === "transcribe-step" && ctx.lint?.transcription)) &&
+    !res.cpsSet &&
+    ctx.bpm > 0 &&
+    Number.isFinite(ctx.bpm)
+  ) {
+    const tempo = { bpm: ctx.bpm, cps: bpmToCps(ctx.bpm, nc.meter) };
+    return { ok: true, ev: { res: { ...res, ...tempo }, n: { ...n, ...tempo } } };
+  }
+  return { ok: true, ev: { res, n } };
 }
 /** The reference is content: a failure there is a content bug and throws. */
 async function evaluateReference(
@@ -293,15 +402,18 @@ async function gradeAgainstReference(
   const ref = spec.reference as Reference;
   const matcher = spec.matcher as Matcher;
   const cap = MODE_LIMITS[ctx.mode].maxBars;
-  const probeBars = Math.min(cap, Math.max(ref.bars, ctx.mode === "lesson" ? 16 : ref.bars));
+  const probeBars = Math.min(
+    cap,
+    Math.max(ref.bars, ctx.mode === "lesson" ? 2 * MODE_LIMITS[ctx.mode].periodCap : ref.bars),
+  );
   const answer = await evaluateCode(deps, spec.code, probeBars, ex, ctx, false);
   if (!answer.ok) return errorResult(ex, ctx, answer.diagnostics);
   const { res, n: nAll } = answer.ev;
-  const period = periodOf(nAll.all, MODE_LIMITS[ctx.mode].periodCap, probeBars);
+  const period = audiblePeriodOf(nAll.all, MODE_LIMITS[ctx.mode].periodCap, probeBars);
   const bars = barsToQuery(ctx.mode, ref.bars, period);
   const nAns = ctx.window ? onsetWindow(window(nAll, bars), ctx.window) : window(nAll, bars);
   const nc = nctx(ex, ctx);
-  const constraintRows = runConstraints(spec.constraints ?? [], spec, ctx, deps, res);
+  const constraintRows = runConstraints(spec.constraints ?? [], spec, ctx, deps, res, nc, nAll);
   const extra = lintNotes(res);
   if (nAns.all.length === 0)
     return finish(ex, ctx, {
@@ -383,6 +495,8 @@ function runConstraints(
   ctx: GradeContext,
   deps: GradeDeps,
   res: EvalSuccess,
+  nc: NormalizeContext,
+  all: Normalized,
 ): ConstraintRow[] {
   if (constraints.length === 0) return [];
   const input = {
@@ -393,6 +507,17 @@ function runConstraints(
     bpm: res.bpm,
     cpsSet: res.cpsSet,
     tracks: res.tracks,
+    // The usual pitch period can collapse a later spelling or routing change.
+    // Read every audible occurrence in the probed answer for this check.
+    ...(constraints.some(
+      (c) =>
+        c.c === "spell-scale" || c.c === "named-transpose" || (c.c === "arg-matches" && c.effectiveControl),
+    )
+      ? {
+          notation: nc,
+          events: scoped(ctx.window ? onsetWindow(all, ctx.window) : all, spec.reference as Reference).all,
+        }
+      : {}),
     ...(deps.toolsUsed ? { toolsUsed: deps.toolsUsed } : {}),
     ...(deps.toolCode ? { toolCode: deps.toolCode } : {}),
   };
@@ -422,9 +547,11 @@ function foldCode(
   return finish(ex, ctx, {
     score,
     pass: failed.length === 0 && score >= mark,
+    ...(m.closeSound ? { closeSound: true } : {}),
     dims,
     diagnostics: [...extra, ...failed.map((r) => r.diag as Diagnostic), ...m.diagnostics],
     constraints: rows,
+    ...(m.rubric ? { rubric: m.rubric } : {}),
     ...(m.overlay ? { overlay: m.overlay } : {}),
     eval: evalSummary(res),
   });
@@ -629,7 +756,8 @@ async function gradeRubricPiece(
   const { res, n } = answer.ev;
   const nc = nctx(ex, ctx);
   const extra = lintNotes(res);
-  const totalBars = astTotal ?? res.totalBars ?? periodOf(n.all, MODE_LIMITS[ctx.mode].periodCap, bars);
+  const totalBars =
+    astTotal ?? res.totalBars ?? audiblePeriodOf(n.all, MODE_LIMITS[ctx.mode].periodCap, bars);
   if (n.all.length === 0)
     return finish(ex, ctx, {
       score: 0,
@@ -677,8 +805,10 @@ async function gradeRubricPiece(
     bars,
     totalBars,
     ...(otherVersion ? { otherVersion } : {}),
+    ...(ex.kind === "compose-brief" && ex.soundingNotes ? { brokenBars: true } : {}),
     ...(deps.toolsUsed ? { toolsUsed: deps.toolsUsed } : {}),
     ...(deps.toolCode ? { toolCode: deps.toolCode } : {}),
+    ...(deps.pitchedSounds ? { pitchedSounds: deps.pitchedSounds } : {}),
     ...(ctx.profile ? { profile: ctx.profile } : {}),
     ...(ctx.songForm ? { songForm: ctx.songForm } : {}),
     ...(ctx.songMelody ? { songMelody: ctx.songMelody } : {}),
@@ -841,15 +971,43 @@ async function gradeParsons(
   order: string[],
 ): Promise<GradeResult> {
   const ds: Diagnostic[] = [];
-  const distractors = new Set((ex.distractors ?? []).map((b) => b.id));
-  const used = order.filter((id) => distractors.has(id));
-  if (used.length)
-    ds.push(diag("parsons.distractor", {}, { slot: order.indexOf(used[0] as string) + 1 }, "order"));
-  if (ex.accept.orders?.some((o) => o.length === order.length && o.every((id, i) => id === order[i])))
-    return finish(ex, ctx, { score: 1, dims: { order: { score: 1, weight: 1 } } });
-  const blocks = new Map([...ex.blocks, ...(ex.distractors ?? [])].map((b) => [b.id, b.text]));
-  if (ex.accept.reference && ex.accept.matcher && used.length === 0) {
-    const code = order.map((id) => blocks.get(id) ?? "").join(ex.assemble === "lines" ? "\n" : " ");
+  const blocks = new Map(ex.blocks.map((b) => [b.id, b]));
+  const remaining = new Set(blocks.keys());
+  for (const [i, id] of order.entries()) {
+    // A block can only be placed once. A distractor is never interchangeable with a required block.
+    if (!remaining.delete(id)) ds.push(diag("parsons.distractor", {}, { slot: i + 1 }, "order"));
+  }
+  const invalid = ds.length > 0;
+  const targets = ex.accept.orders?.length ? ex.accept.orders : [ex.blocks.map((b) => b.id)];
+  let best = -1;
+  let wrong: number[] = [];
+  for (const target of targets) {
+    const misplaced: number[] = [];
+    for (const [i, id] of target.entries()) {
+      const want = blocks.get(id);
+      const got = blocks.get(order[i] ?? "");
+      if (!want || !got || want.text !== got.text || want.audition !== got.audition) misplaced.push(i + 1);
+    }
+    const size = Math.max(target.length, order.length);
+    const score = size ? (target.length - misplaced.length) / size : 0;
+    if (
+      score === 1 &&
+      !invalid &&
+      ex.accept.orders?.length &&
+      new Set(target).size === target.length &&
+      target.every((id) => order.includes(id))
+    )
+      return finish(ex, ctx, { score: 1, dims: { order: { score: 1, weight: 1 } } });
+    if (score > best) {
+      best = score;
+      wrong = misplaced;
+    } else if (score === best) {
+      // If two repairs are equally close, only mark positions both would have to change.
+      wrong = wrong.filter((slot) => misplaced.includes(slot));
+    }
+  }
+  if (ex.accept.reference && ex.accept.matcher && !invalid && !remaining.size) {
+    const code = order.map((id) => blocks.get(id)?.text).join(ex.assemble === "lines" ? "\n" : " ");
     const r = await gradeAgainstReference(ex, ctx, deps, {
       code,
       starter: "",
@@ -858,16 +1016,12 @@ async function gradeParsons(
     });
     if (r.status !== "fail" || !ex.accept.orders) return r;
   }
-  const missing = ex.blocks.filter((b) => !order.includes(b.id)).length;
-  if (missing) ds.push(diag("parsons.missing", { n: missing }, undefined, "order"));
-  const target = ex.accept.orders?.[0] ?? ex.blocks.map((b) => b.id);
-  const firstDiff = target.findIndex((id, i) => order[i] !== id);
-  if (firstDiff >= 0 && !used.length && !missing)
-    ds.push(diag("parsons.swap", {}, { slot: firstDiff + 1 }, "order"));
-  const inPlace = target.filter((id, i) => order[i] === id).length;
-  const score = target.length
-    ? (inPlace / Math.max(target.length, order.length)) * (used.length ? 0.5 : 1)
-    : 0;
+  if (remaining.size) ds.push(diag("parsons.missing", { n: remaining.size }, undefined, "order"));
+  if (!invalid && !remaining.size) {
+    for (const slot of wrong) ds.push(diag("parsons.swap", {}, { slot }, "order"));
+    if (!wrong.length) ds.push(diag("parsons.swap", {}, undefined, "order"));
+  }
+  const score = best * (invalid ? 0.5 : 1);
   return finish(ex, ctx, { score, pass: false, dims: { order: { score, weight: 1 } }, diagnostics: ds });
 }
 
@@ -1066,7 +1220,7 @@ function pcOfSafe(name: string): number {
 /** Grades one response. Throws only for programming errors (a reference that does not evaluate). */
 export async function gradeWith(req: GradeRequest, deps: GradeDeps): Promise<GradeResult> {
   const ctx = req.ctx;
-  const ex = Object.keys(ctx.params).length ? substituteParams(req.exercise, ctx.params) : req.exercise;
+  const ex = resolveExerciseParams(req.exercise, ctx.params);
   const resp = req.response;
   if ("skipped" in resp) {
     const fallback = (ex.kind === "sing" || ex.kind === "tap") && ex.fallback ? "fallback" : undefined;
@@ -1153,6 +1307,7 @@ export async function gradeWith(req: GradeRequest, deps: GradeDeps): Promise<Gra
         ctx,
         gradeAnswer(ex.answer, ex.correct, resp.answer, {
           ...(ex.partial ? { partial: ex.partial } : {}),
+          ...(ex.stimulus.src === "generator" ? { draw: ex.stimulus } : {}),
           key: ex.key ?? ctx.key,
           ...(spelled ? { spelledIntervals: spelled } : {}),
         }),
@@ -1300,7 +1455,8 @@ export async function gradeWith(req: GradeRequest, deps: GradeDeps): Promise<Gra
         score: perf.score,
         pass,
         dims: perf.dims,
-        diagnostics,
+        diagnostics:
+          ex.kind === "sing" ? coachSinging(ex, ctx.exerciseGlobalId, notes ?? [], diagnostics) : diagnostics,
         modality: "normal",
       });
     }
@@ -1421,6 +1577,7 @@ export async function gradeWith(req: GradeRequest, deps: GradeDeps): Promise<Gra
       return finish(ex, ctx, {
         score,
         pass: graded.every((x) => x.r.status === "pass"),
+        partScores: results.map((r) => r.score),
         dims,
         diagnostics: results.flatMap((r) =>
           r.diagnostics.filter((d) => d.id !== "pass.perfect" && d.id !== "pass.close"),

@@ -8,8 +8,10 @@
 import type { LintContext } from "@oak/content-kit";
 import type { BandSetup, EditorHandle, EvalOutcome, MuteMap, OakStrudel, PatternPlayer } from "@oak/strudel";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { onAudioStop } from "../lib/oak.ts";
 import type { WorkbenchClock } from "./clock.ts";
 import { type LoopRegion, loopPosition } from "./loop-math.ts";
+import { stopSource } from "./stop-source.ts";
 
 export interface UseLoopOptions {
   oak: OakStrudel;
@@ -41,6 +43,7 @@ export function useLoopPlayback(opts: UseLoopOptions): LoopPlayback {
   const optsRef = useRef(opts);
   optsRef.current = opts;
   const playingRef = useRef(false);
+  const request = useRef<AbortController | null>(null);
 
   const halt = useCallback(() => {
     if (raf.current) cancelAnimationFrame(raf.current);
@@ -62,20 +65,42 @@ export function useLoopPlayback(opts: UseLoopOptions): LoopPlayback {
       halt();
       return;
     }
-    const position = loopPosition(o.oak.transport.audibleCycle(), o.region);
+    const position = loopPosition(Math.max(0, o.oak.transport.audibleCycle()), o.region);
     o.clock.tick(position);
     o.onPosition(position);
     raf.current = requestAnimationFrame(frame);
   }, [halt]);
 
+  const stop = useCallback(() => {
+    request.current?.abort();
+    stopSource(optsRef.current.oak, player.current);
+    halt();
+  }, [halt]);
+
   const start = useCallback(
     async (code: string): Promise<EvalOutcome | null> => {
       const o = optsRef.current;
+      request.current?.abort();
+      const next = new AbortController();
+      request.current = next;
+      onAudioStop(next, stop);
       await o.oak.unlock();
+      if (next.signal.aborted) return null;
       player.current ??= o.oak.createPatternPlayer();
       const p = player.current;
       // A Band that cannot join is dropped by the player with a warning: it never silences the learner.
-      const outcome = await p.load(code, { bars: o.loopBars, cps: 0, lint: o.lint, band: o.band });
+      // Code without a tempo line inherits its editor's pulse and meter, including
+      // when the learner turns on a region loop after the first Run.
+      const lessonCtx = o.handle?.recordingSource().lessonCtx;
+      const outcome = await p.load(code, {
+        bars: o.loopBars,
+        cps: 0,
+        loop: { fromBar: o.region.from, bars: o.region.bars },
+        lint: o.lint,
+        band: o.band,
+        ...(lessonCtx && { lessonCtx }),
+      });
+      if (next.signal.aborted) return null;
       if (!outcome.ok) return outcome;
       const now = optsRef.current;
       p.setLoop({ fromBar: now.region.from, bars: now.region.bars });
@@ -83,18 +108,14 @@ export function useLoopPlayback(opts: UseLoopOptions): LoopPlayback {
       p.setRate(now.rate);
       now.handle?.stop();
       await p.play();
+      if (next.signal.aborted || !p.playing) return null;
       playingRef.current = true;
       setPlaying(true);
       if (!raf.current) raf.current = requestAnimationFrame(frame);
       return outcome;
     },
-    [frame],
+    [frame, stop],
   );
-
-  const stop = useCallback(() => {
-    player.current?.stop();
-    halt();
-  }, [halt]);
 
   // Live changes while looping: the region, the mutes and the practice tempo.
   useEffect(() => {
@@ -109,8 +130,10 @@ export function useLoopPlayback(opts: UseLoopOptions): LoopPlayback {
 
   useEffect(
     () => () => {
+      request.current?.abort();
       if (raf.current) cancelAnimationFrame(raf.current);
       raf.current = 0;
+      stopSource(optsRef.current.oak, player.current);
       player.current?.dispose();
       player.current = null;
     },

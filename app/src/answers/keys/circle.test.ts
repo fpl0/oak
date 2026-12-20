@@ -5,6 +5,8 @@ import {
   CIRCLE_MAJORS,
   CIRCLE_MINORS,
   circleKeyOf,
+  KEY_CIRCLE_DEFAULT_SIZE,
+  keyCircleGeometry,
   letterOfDia,
   parseSignatureValue,
   readSignature,
@@ -47,6 +49,15 @@ describe("the circle", () => {
     expect(Math.round(top.y)).toBe(50);
     const bottom = ringPoint(6, 50, c);
     expect(Math.round(bottom.y)).toBe(150);
+  });
+  test("default KeyCircle geometry has zero minor overlap, zero enharmonic protrusion, and clear hub margin", () => {
+    const g = keyCircleGeometry(KEY_CIRCLE_DEFAULT_SIZE);
+    const minorChord = 2 * g.inner * Math.sin((15 * Math.PI) / 180);
+    expect(minorChord).toBeGreaterThanOrEqual(g.minorDiameter + 4);
+    expect(g.rim + g.enharmonicDiameter / 2).toBeLessThanOrEqual(g.size / 2 - 4);
+    expect(g.outer - g.majorDiameter / 2 - (g.inner + g.minorDiameter / 2)).toBeGreaterThanOrEqual(4);
+    expect(g.rim - g.enharmonicDiameter / 2 - (g.outer + g.majorDiameter / 2)).toBeGreaterThanOrEqual(4);
+    expect(g.inner - g.minorDiameter / 2 - g.hubRadius).toBeGreaterThanOrEqual(6);
   });
 });
 

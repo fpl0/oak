@@ -8,8 +8,9 @@ import { R, rat } from "@oak/content-kit";
 import type { ChordId } from "@oak/theory";
 import { barPosition, inversionOf, METERS, readChord, spellMidi, toLeadSheet, triadCore } from "@oak/theory";
 import type { ChordSlot } from "../analyze/chords.ts";
-import { chordSlots } from "../analyze/chords.ts";
+import { chordSlots, seventhFamily } from "../analyze/chords.ts";
 import { locAt, mod12, pitched } from "../analyze/events.ts";
+import { heardSymbols } from "../analyze/harmony-slots.ts";
 import { keyOf } from "../analyze/key.ts";
 import { classifyNct, melodyLine } from "../analyze/melody.ts";
 import { periodOf, selectTrack } from "../analyze/tracks.ts";
@@ -55,7 +56,13 @@ export function trackChords(n: Normalized, track: string, ctx: RubricContext): T
   const window = Math.max(1, Math.min(ctx.bars ?? reach, reach || 1));
   const period = periodOf(events, 128, window);
   const inPeriod = events.filter((e) => R.floor(e.onset) < period);
-  const slots = chordSlots(inPeriod, { bass: pitched(n.all) });
+  const heard = new Set(heardSymbols(inPeriod).map((e) => e.id));
+  const plain = inPeriod.map((e) => {
+    if (e.chordSymbol === undefined || heard.has(e.id)) return e;
+    const { chordSymbol: _unheard, ...rest } = e;
+    return rest as NEvent;
+  });
+  const slots = chordSlots(plain, { bass: pitched(n.all) });
   return slots.map((slot) => {
     if (slot.symbol !== undefined)
       return { slot, chord: slot.chord, fromSymbol: true, stacked: !!slot.chord };
@@ -66,25 +73,12 @@ export function trackChords(n: Normalized, track: string, ctx: RubricContext): T
   });
 }
 
-/** Dominant-seventh qualities: a 9th or 13th on a dominant seventh is still one (C5 "every chord a dominant 7th"). */
-const DOMINANT_FAMILY: readonly string[] = [
-  "7",
-  "9",
-  "13",
-  "7b9",
-  "7#9",
-  "7#11",
-  "7b13",
-  "7alt",
-  "9#11",
-  "13b9",
-];
 /**
  * The quality a chord is read as against a listed quality: its own, or its triad core for a triad. With
  * `depth: "seventh"` (Wave 5) the chord keeps its 7th: C7 is not a major triad, and "7" takes the dominant family.
  */
 function hasQualityAt(c: ChordId, q: ChordQuality, depth: "triad" | "seventh" = "triad"): boolean {
-  if (depth === "seventh") return c.quality === q || (q === "7" && DOMINANT_FAMILY.includes(c.quality));
+  if (depth === "seventh") return c.quality === q || (q === "7" && seventhFamily(c) === "dom");
   return c.quality === q || (TRIADS.includes(q) && triadCore(c).quality === q);
 }
 /** "a C major triad", "an A minor 7th". */
@@ -210,7 +204,7 @@ export const chordInversionsRule = (
       : hits.length === 0 && !wrongKind
         ? `every chord has its root as the lowest note (bar ${barOf(first.slot.span[0], ctx)}: ${pcName((first.chord as ChordId).bassPc, key)}); put ${which} lowest in at least ${plural(r.min, "chord")}`
         : `${plural(hits.length, "chord")} with ${which} in the bass; at least ${r.min}${wrongKind ? ` (bar ${barOf(wrongKind.slot.span[0], ctx)} has the ${MEMBER[inversionOf(wrongKind.chord as ChordId) as 1 | 2 | 3]} lowest)` : ""}`,
-    ...(!ok ? { where: locAt(first.slot.span[0], ctx) } : {}),
+    ...(!ok ? { where: locAt((wrongKind ?? first).slot.span[0], ctx) } : {}),
   };
 };
 
@@ -314,7 +308,7 @@ export function voicedChords(events: readonly NEvent[]): VoicedChord[] {
 }
 
 export interface GateFault {
-  kind: "voice-count" | "common-tone" | "voice-leap" | "voice-crossing";
+  kind: "voice-count" | "common-tone" | "voice-leap" | "voice-total" | "voice-crossing";
   /** Cycle of the chord the fault is in. */
   at: Rat;
   diagnostic: Diagnostic;
@@ -434,6 +428,14 @@ export function voicingGateCheck(
     if (r.maxTotal !== undefined) {
       checks++;
       if (total <= r.maxTotal) passed++;
+      else
+        push(
+          "voice-total",
+          b.at,
+          b.ids,
+          { total, max: r.maxTotal },
+          `bar ${bar(b.at)}: the voices move ${total} half steps in all; keep the total move to ${r.maxTotal} or less`,
+        );
     }
     if (r.commonTones) {
       const upper = (xs: number[]) => xs.filter((_, v) => !free(v));
@@ -454,32 +456,6 @@ export function voicingGateCheck(
           b.ids,
           { note: name(held), pc: pcName(pc, key) },
           `bar ${bar(b.at)}: ${pcName(pc, key)} is in both chords; keep the ${name(held)} where it is, in the same voice`,
-        );
-      }
-    }
-    if (r.noCrossing) {
-      checks++;
-      let crossed: [number, number] | null = null;
-      for (let x = 0; x < a.voices.length && !crossed; x++)
-        for (let y = 0; y < a.voices.length && !crossed; y++) {
-          const ax = a.voices[x] as number;
-          const ay = a.voices[y] as number;
-          if (ax < ay && (b.voices[x] as number) > (b.voices[y] as number)) crossed = [x, y];
-        }
-      if (!crossed) passed++;
-      else {
-        const [x, y] = crossed;
-        push(
-          "voice-crossing",
-          b.at,
-          b.ids,
-          {
-            low: name(a.voices[x] as number),
-            high: name(a.voices[y] as number),
-            lowTo: name(b.voices[x] as number),
-            highTo: name(b.voices[y] as number),
-          },
-          `bar ${bar(b.at)}: the voice on ${name(a.voices[x] as number)} moves above the voice on ${name(a.voices[y] as number)}; the voices cross`,
         );
       }
     }
@@ -520,6 +496,10 @@ export const voiceLeadingGateRule = (
   // Corrections pass (`loop`): one pass of the progression, then its first chord again, so the move back to the
   // top of the loop is judged like every other change.
   if (r.loop && chords.length > 1) chords = loopOnce(chords, selectTrack(n, r.track), ctx);
+  if (r.changesOnly) {
+    const stacks = chords.map(({ voices }) => [...voices].sort((a, b) => a - b).join());
+    chords = chords.filter((_, i) => stacks[i] !== stacks[i - 1]);
+  }
   if (chords.length < 2) return { ok: false, value: 0, target: 1, detail: "no chord changes to lead" };
   const key = keyOf(n.all, ctx.key ?? null);
   const g = voicingGateCheck(chords, r, ctx, key);
@@ -547,6 +527,24 @@ const NCT_WORD: Record<string, string> = {
   suspension: "suspension",
   anticipation: "anticipation",
   escape: "escape",
+};
+
+const nctHint = (roles: readonly string[]): string => {
+  const has = (role: string) => roles.includes(role);
+  if (has("passing")) return "Step into a note outside the chord and step on";
+  if (has("neighbour") && !has("appoggiatura") && !has("suspension")) {
+    return "Step off a chord tone and step straight back";
+  }
+  if (has("suspension") && has("appoggiatura")) {
+    return "Hold a note over into the next chord or leap onto a non-chord tone on a strong beat, then step into the chord";
+  }
+  if (has("suspension")) {
+    return "Hold a note over into the next chord, then step into the chord";
+  }
+  if (has("appoggiatura")) {
+    return "Leap onto a non-chord tone on a strong beat and step into the chord";
+  }
+  return "Step into a note outside the chord and step on";
 };
 
 /**
@@ -589,7 +587,7 @@ export const nonChordTonesRule = (
     target: r.min,
     detail: ok
       ? `${plural(hits.length, `${kinds} note`)}${example}`
-      : `${plural(hits.length, `${kinds} note`)}; at least ${r.min}${example}. Step into a note outside the chord and step on`,
+      : `${plural(hits.length, `${kinds} note`)}; at least ${r.min}${example}. ${nctHint(roles)}`,
     ...(note ? { where: locAt(note.onset, ctx, { noteIds: [note.id] }) } : {}),
   };
 };

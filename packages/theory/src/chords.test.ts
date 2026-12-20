@@ -12,6 +12,7 @@ import {
   isCanonicalCode,
   parseChordSymbol,
   parseChordWithBass,
+  patchOakVoicings,
   qualityOf,
   sameChord,
   toAbcChord,
@@ -153,6 +154,7 @@ describe("parsing the three dialects", () => {
     ["Csus2", "C2"],
     ["Cmaj9", "C^9"],
     ["Cm(maj7)", "Cm^7"],
+    ["CminMaj7", "Cm^7"],
     ["C6/9", "C69"],
     ["Cm7♭5", "Cm7b5"],
     ["C7♯11", "C7#11"],
@@ -196,6 +198,16 @@ describe("parsing the three dialects", () => {
     expect(toAbcChord(P("Eb^7"))).toBe("Ebmaj7");
     expect(toAbcChord(P("F#m7"))).toBe("F#m7");
     expect(toAbcChord(P("Caug"))).toBe("C+");
+    expect(toAbcChord(P("Ebb7"))).toBe("E♭♭7");
+    expect(toAbcChord(P("Bbb"))).toBe("B♭♭");
+    expect(toAbcChord(P("F##7"))).toBe("F♯♯7");
+    expect(toAbcChord(P("Bbbo7"))).toBe("B♭♭°7");
+    expect(
+      toAbcChord(parseChordWithBass("C/Ebb") as NonNullable<ReturnType<typeof parseChordWithBass>>),
+    ).toBe("C/E♭♭");
+    expect(
+      toAbcChord(parseChordWithBass("C/F##") as NonNullable<ReturnType<typeof parseChordWithBass>>),
+    ).toBe("C/F♯♯");
     for (const r of CHORD_TABLE) expect(toAbcChord(chordOf("C", r.quality))).not.toContain("h");
   });
   test("lead sheet shows Unicode accidentals on roots", () => {
@@ -249,11 +261,11 @@ describe("canonical code, families and dictionaries (STYLE §5.2)", () => {
     expect(chordInDict("C", "triads")).toBe("ok");
     expect(chordInDict("Caug", "triads")).toBe("wrong");
     expect(chordInDict("Caug", "ireal")).toBe("ok");
-    expect(chordInDict("C69", "lefthand")).toBe("wrong");
+    expect(chordInDict("C69", "lefthand")).toBe("ok");
     expect(chordInDict("C69", "guidetones")).toBe("ok");
     expect(chordInDict("G7", "triads")).toBe("missing");
     expect(chordInDict("Dm", "lefthand")).toBe("missing");
-    expect(chordInDict("C6", "lefthand")).toBe("missing");
+    expect(chordInDict("C6", "lefthand")).toBe("ok");
     expect(chordInDict("C^9", "guidetones")).toBe("ok");
     expect(chordInDict("C9", "guidetones")).toBe("missing");
     expect(chordInDict("Cm^7", "lefthand")).toBe("missing");
@@ -339,7 +351,87 @@ describe("qualityOf and identifyChord", () => {
     expect(c?.rootPc).toBe(0);
     expect(c?.bassPc).toBe(0);
   });
+  test("allowRootless finds omitted-root jazz voicings while still preferring present roots", () => {
+    // F3 A3 C4 E4: Fmaj7 (root present) ranks first, and rootless Dm9 (3–5–7–9) is found too.
+    const dm9Cands = identifyChord([53, 57, 60, 64], { allowRootless: true });
+    expect(toLeadSheet(dm9Cands[0] as NonNullable<(typeof dm9Cands)[number]>)).toBe("Fmaj7");
+    expect(dm9Cands.some((c) => c.root === "D" && c.quality === "m9")).toBe(true);
+    // Without allowRootless, omitted roots are never returned.
+    expect(identifyChord([53, 57, 60, 64]).some((c) => c.root === "D" && c.quality === "m9")).toBe(false);
+    // Rootless C13 (E Bb D A) and C69 (E G A D) are found; guide tones (E Bb) find C7.
+    expect(
+      identifyChord([52, 58, 62, 69], { allowRootless: true }).some(
+        (c) => c.root === "C" && c.quality === "13",
+      ),
+    ).toBe(true);
+    expect(
+      identifyChord([64, 67, 69, 74], { allowRootless: true }).some(
+        (c) => c.root === "C" && c.quality === "69",
+      ),
+    ).toBe(true);
+    expect(
+      identifyChord([52, 58], { allowRootless: true }).some((c) => c.root === "C" && c.quality === "7"),
+    ).toBe(true);
+    // Present-root triads still rank above rootless sevenths (C over rootless Am7).
+    expect(top([60, 64, 67], { allowRootless: true })).toBe("C");
+  });
   test("empty input", () => expect(identifyChord([])).toEqual([]));
+  test("extreme roots clamp triple accidentals so parsePcName never fails", () => {
+    const cbDim7 = chordOf("Cb", "dim7");
+    const notes = chordNotes(cbDim7);
+    expect(notes).toEqual(["Cb", "Ebb", "Gbb", "Ab"]);
+    expect(notes.every((n) => !/(bbb|###)/.test(n))).toBe(true);
+    expect(notes.map(pc)).toEqual(chordPcs(cbDim7));
+    expect(toLeadSheet({ ...cbDim7, bassPc: 8 })).toBe("C♭°7/A♭");
+  });
+});
+
+describe("patchOakVoicings", () => {
+  test("patches lefthand 6, 69, 7#11 and guidetones 69 with Bill Evans rootless shapes and inversions, idempotently", () => {
+    const registry = {
+      lefthand: {
+        dictionary: {
+          m6: ["3m 5P 6M 9M", "6M 9M 10m 12P"],
+          "69": ["3M 5P 6A 9M"],
+          "7#11": ["7m 9M 11A 13A"],
+        } as Record<string, unknown>,
+      },
+      legacy: {
+        dictionary: {
+          "7#11": ["7m 9M 11A 13A"],
+        } as Record<string, unknown>,
+      },
+      guidetones: {
+        dictionary: {
+          "6": ["3M 6M", "6M 10M"],
+          "69": ["3M 6M"],
+        } as Record<string, unknown>,
+      },
+    };
+    patchOakVoicings(registry);
+    const expectedMaj6 = ["3M 5P 6M 9M", "6M 9M 10M 12P"];
+    const expected7Sharp11 = ["3M 7m 9M 11A", "7m 9M 10M 11A"];
+    const expectedGt69 = ["3M 6M", "6M 10M"];
+    expect(registry.lefthand.dictionary["6"]).toEqual(expectedMaj6);
+    expect(registry.lefthand.dictionary["69"]).toEqual(expectedMaj6);
+    expect(registry.lefthand.dictionary["7#11"]).toEqual(expected7Sharp11);
+    expect(registry.lefthand.dictionary.m6).toEqual(["3m 5P 6M 9M", "6M 9M 10m 12P"]);
+    expect(registry.legacy.dictionary["7#11"]).toEqual(expected7Sharp11);
+    expect(registry.guidetones.dictionary["69"]).toEqual(expectedGt69);
+    // Calling twice is idempotent and leaves other entries untouched.
+    patchOakVoicings(registry);
+    expect(registry.lefthand.dictionary["6"]).toEqual(expectedMaj6);
+    expect(registry.lefthand.dictionary["69"]).toEqual(expectedMaj6);
+    expect(registry.lefthand.dictionary["7#11"]).toEqual(expected7Sharp11);
+    expect(registry.legacy.dictionary["7#11"]).toEqual(expected7Sharp11);
+    expect(registry.guidetones.dictionary["69"]).toEqual(expectedGt69);
+    // Missing registry or partial entries are no-ops.
+    expect(() => patchOakVoicings(undefined)).not.toThrow();
+    expect(() => patchOakVoicings({})).not.toThrow();
+    const gtOnly = { guidetones: { dictionary: { "69": ["3M 6M"] } as Record<string, unknown> } };
+    patchOakVoicings(gtOnly);
+    expect(gtOnly.guidetones.dictionary["69"]).toEqual(expectedGt69);
+  });
 });
 
 const pc = (n: string) => {

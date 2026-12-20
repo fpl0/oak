@@ -31,13 +31,11 @@ async function readDay(
     `/api/session/${summaryId}/summary`,
   );
   expect(summary.session).toMatchObject({ kind: "lesson", mapItemId: day.lesson });
-  // What the learner can now do, in a sentence about music, before any card.
+  // The skill the learner worked on, in a sentence about music, before any card.
   const line = page.getByTestId("coda-can-now").locator("li").first();
   await expect(line).toHaveText(day.canNow, { timeout: 20_000 });
   // The same statement is not repeated as a row of the ledger card on the day it is first shown.
-  await expect(
-    page.getByTestId("coda-cando").getByText(day.canNow.replace(/^You can now /, "I can ")),
-  ).toHaveCount(0);
+  await expect(page.getByTestId("coda-cando").getByText(day.canNow)).toHaveCount(0);
   // Tomorrow is named: the next item of the course, or the slot that comes first.
   await expect(page.getByTestId("coda-tomorrow")).toHaveText(day.next);
   // What is said once is not said again: the tracks opened with U13.CP, the finale's first part with U15.L01.
@@ -47,6 +45,23 @@ async function readDay(
   await settle(page);
   await expectNoOverflow(page);
 }
+
+test("the first pitch comparison stays emerging when the lesson is complete", async ({ page, request }) => {
+  await codaOfLastDay(page, request, "U01.CP due");
+  const { summarySessionId } = await api<{ summarySessionId: string }>(request, "GET", "/api/session/day");
+  const summary = await api<{ canDo: { candoId: string; status: string }[] }>(
+    request,
+    "GET",
+    `/api/session/${summarySessionId}/summary`,
+  );
+  const id = "cd.hear.higher-lower";
+  expect(summary.canDo.find((entry) => entry.candoId === id)?.status).toBe("emerging");
+  const claim = page.getByTestId("coda-can-now").locator(`[data-cando="${id}"]`);
+  await expect(claim).toHaveText("You’re learning to tell which of two notes is higher.", {
+    timeout: 20_000,
+  });
+  await expect(page.locator("main")).not.toContainText("You can now tell which of two notes is higher.");
+});
 
 test("a release day's Coda says what the track shows, above the release card (C5)", async ({
   page,
@@ -96,7 +111,7 @@ test("three days of sevenths, rhythm and modes: each Coda says what the learner 
   await readDay(page, request, {
     point: "after U13.L03",
     lesson: "U13.L03",
-    canNow: "You can now read and write tied and dotted rhythms.",
+    canNow: "You’re learning to read and write tied and dotted rhythms.",
     next: /^Next time: a Transcription Gym session/,
   });
   await readDay(page, request, {
@@ -149,7 +164,7 @@ test("U15.L01's Coda opens the first part of the core finale, once, after the le
   const cft = await api<{ status: string }>(request, "GET", "/api/capstones/CF-T");
   expect(cft.status).toBe("open");
   await expect(page.getByTestId("coda-can-now").locator("li").first()).toHaveText(
-    "You can now write a note from outside the key as a chromatic degree in code.",
+    "You’re learning to write a note from outside the key as a chromatic degree in code.",
     { timeout: 20_000 },
   );
   const card = page.getByTestId("coda-cft-opened");

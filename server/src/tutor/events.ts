@@ -3,12 +3,12 @@
 // into this one shape, so the panel never knows which backend answered.
 //
 // This file has no server-only imports: the browser client uses SseParser and the types as they are.
-import type { Rung } from "./domain.ts";
+import type { PieceMusic, Rung } from "./domain.ts";
 import type { TutorErrorKind } from "./errors.ts";
 import type { ReviewKind, ReviewValue } from "./reviews.ts";
 import type { ApplyState, BackendId, Lane, StopReason, ThreadKind } from "./types.ts";
 
-/** Token accounting for one turn. Works for both backends: tokens always, dollars only for the API. */
+/** Accounting for one turn. Tokens when reported, dollars only for the Anthropic API. */
 export interface UsageSummary {
   backend: BackendId;
   /** Model calls made (API requests, or model iterations reported by the CLI). */
@@ -19,9 +19,9 @@ export interface UsageSummary {
   cacheCreationInputTokens: number;
   cacheCreation1hInputTokens: number;
   cacheCreation5mInputTokens: number;
-  /** List-price ESTIMATE for the API backend (pricing.ts). `null` for the CLI: a subscription is not billed per token. */
+  /** List-price estimate for the API backend (pricing.ts). null when billing is external. */
   costUsd: number | null;
-  /** True for the CLI backend: "included in your Claude plan". */
+  /** True only for Claude Code. Other CLIs may use different billing arrangements. */
   includedInPlan: boolean;
   /** Model IDs that produced output (more than one when a fallback served part of a turn). */
   servedBy: string[];
@@ -35,6 +35,8 @@ export interface CardData {
   code: string;
   explanation: string;
   bars: number;
+  /** Saved with the card, so a later change of meter does not change this example. */
+  music?: PieceMusic;
   /** Decided by the server from the subject (contracts §10.7); the model cannot ask for it. */
   apply: ApplyState;
   /** `apply === "applicable"`, spelled out so the UI needs no enum knowledge. */

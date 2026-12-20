@@ -1,8 +1,17 @@
 // The song view model (spec 2026-11-24 §4.3, §5.5): names gated by terms, who owns each cell, today's cells while a
 // Make is open, and the band the composer plays.
 import { describe, expect, test } from "bun:test";
-import type { TakeStep } from "@oak/api";
-import { oakRestsOf, partNameOf, sectionLabels, songBandOf, songBpmOf, songViewOf } from "./model.ts";
+import type { TakeStep, UnitSongDef } from "@oak/api";
+import { unitSongs } from "../../../content/unit-songs/index.ts";
+import {
+  oakRestsOf,
+  partNameOf,
+  sectionLabels,
+  sectionLetters,
+  songBandOf,
+  songBpmOf,
+  songViewOf,
+} from "./model.ts";
 import { TEST_SONG, testDetail, testTake } from "./test-song.ts";
 
 const KICK_SNARE = 'setcpm(96/4)\n\ndrums: s("bd sd bd sd")';
@@ -25,6 +34,25 @@ describe("songViewOf", () => {
     expect(partNameOf(TEST_SONG.parts[4] as never, new Set(["term.counter-melody"]))).toBe("Counter-melody");
     expect(form.parts.find((p) => p.id === "kick")?.name).toBe("Kick");
     expect(sectionLabels(TEST_SONG, new Set(["term.bridge"])).verse).toBe("B");
+  });
+
+  test("trailing 1-bar end and U12's turn get distinct labels and letters instead of duplicate Outro/Bridge", () => {
+    const u02 = unitSongs.find((s) => s.unit === "U02") as UnitSongDef;
+    const u02Letters = sectionLetters(u02);
+    expect(u02Letters.outro).not.toBe(u02Letters.end);
+    const u02Named = sectionLabels(u02, new Set(["term.form", "term.verse", "term.chorus", "term.bridge"]));
+    expect(u02Named.outro).toBe("Outro");
+    expect(u02Named.end).toBe("End");
+
+    const u12 = unitSongs.find((s) => s.unit === "U12") as UnitSongDef;
+    const u12Letters = sectionLetters(u12);
+    expect(u12Letters.bridge).not.toBe(u12Letters.turn);
+    expect(u12Letters.outro).not.toBe(u12Letters.end);
+    const u12Named = sectionLabels(u12, new Set(["term.form", "term.verse", "term.chorus", "term.bridge"]));
+    expect(u12Named.bridge).toBe("Bridge");
+    expect(u12Named.turn).toBe("Turn");
+    expect(u12Named.outro).toBe("Outro");
+    expect(u12Named.end).toBe("End");
   });
 
   test("cells mark today's sections while a Make is open", () => {

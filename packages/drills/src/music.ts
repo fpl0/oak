@@ -76,10 +76,13 @@ export function voiceChord(
     // Open: the middle voice of the upper three goes up an octave.
     upper[1] = (upper[1] as number) + 12;
   } else if (kind === "drop2" && upper.length >= 3) {
-    // Drop 2: the second voice from the top goes down an octave (stays above the bass).
+    // Drop 2: if upper voices sit an octave+ above the bass, drop the 2nd voice from the top;
+    // otherwise form a true 4-voice drop-2 on this bass (close stack with bass as the dropped voice,
+    // i.e. move the lowest upper voice up an octave so bass stays at the requested inversion).
     const i = upper.length - 2;
     const dropped = (upper[i] as number) - 12;
-    upper[i] = dropped > bass ? dropped : (upper[i] as number);
+    if (dropped > bass) upper[i] = dropped;
+    else upper[0] = (upper[0] as number) + 12;
   } else if (kind === "spread") {
     for (let i = 1; i < upper.length; i += 2) upper[i] = (upper[i] as number) + 12;
   }
@@ -87,13 +90,21 @@ export function voiceChord(
   return { midis, rootPc, quality, inversion };
 }
 
-/** Low-interval limits: no third below E2+…; here simply no two notes closer than a 3rd below C3 (48). */
+/**
+ * Acoustic low-interval limits: reject 2nds below E3 (52), 3rds below C3 (48),
+ * 4ths below B♭2 (46), tritones below B2 (47), and 5ths below E2 (40).
+ */
 export function lowIntervalOk(midis: readonly number[]): boolean {
   const sorted = [...midis].sort((a, b) => a - b);
   for (let i = 1; i < sorted.length; i++) {
     const lo = sorted[i - 1] as number;
-    const hi = sorted[i] as number;
-    if (hi < 48 && hi - lo < 7 && hi - lo !== 0) return false;
+    const d = (sorted[i] as number) - lo;
+    if (d === 0) continue;
+    if (d <= 2 && lo < 52) return false;
+    if (d <= 4 && lo < 48) return false;
+    if (d === 5 && lo < 46) return false;
+    if (d === 6 && lo < 47) return false;
+    if (d === 7 && lo < 40) return false;
   }
   return true;
 }
@@ -210,19 +221,27 @@ export function voiceProgression(
  * that moves its voices least from the last chord while staying near `center` (MIDI), so a loop sounds like
  * a pianist's left hand, not a block of root positions jumping around.
  */
-export function closeVoices(chords: readonly RnChord[], key: KeySpec, center: number): Voiced[] {
+export function closeVoices(
+  chords: readonly RnChord[],
+  key: KeySpec,
+  center: number,
+  floor?: number,
+): Voiced[] {
   let prev: number[] | null = null;
   return chords.map((c) => {
     const rootPc = rnRootPc(c, key);
     const pcs = chordPcs(rootPc, c.quality).slice(0, 3);
     let best: Voiced | null = null;
     let bestCost = Number.POSITIVE_INFINITY;
+    const loStart = floor !== undefined ? Math.max(floor, center - 9) : center - 9;
+    const loEnd = floor !== undefined ? Math.max(loStart + 11, center + 2) : center + 2;
     for (let inversion = 0; inversion < 3; inversion++)
-      for (let low = center - 9; low <= center + 2; low++) {
+      for (let low = loStart; low <= loEnd; low++) {
         if (mod(low, 12) !== pcs[inversion]) continue;
         const midis = [low];
         for (let k = 1; k < 3; k++)
           midis.push(above(pcs[(inversion + k) % 3] as number, (midis[k - 1] as number) + 1));
+        if (floor !== undefined && !lowIntervalOk(midis)) continue;
         const mean = midis.reduce((a, b) => a + b, 0) / 3;
         const move = prev
           ? midis.reduce((sum, m, i) => sum + Math.abs(m - ((prev as number[])[i] ?? m)), 0)
@@ -288,6 +307,12 @@ export function resolutionSteps(step: number | string, key: KeySpec): (number | 
   const out: (number | string)[] = [step];
   if (within === 0 && acc === 0) return out;
   const minorScale = len === 7 && steps[2] === 3;
+  // Minor's ♭6 (le) leans strongly down a half step to 5 (sol) and descends home by step,
+  // matching DEG_TIPS and U10.L03's b6-5 resolution instead of climbing through ♭7.
+  if (minorScale && acc === 0 && within === 5 && semis === 8) {
+    for (let i = idx - 1; i >= base; i--) out.push(i);
+    return out;
+  }
   // Melodic minor's raised 6 climbs home through the raised 7 (la ti do), never through te.
   if (minorScale && acc > 0 && semis === 9 && steps[(within + 1) % len] === 10) {
     out.push(`${idx + 1}#`);

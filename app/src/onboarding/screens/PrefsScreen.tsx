@@ -1,12 +1,12 @@
-// `onb.prefs` (ux §8): the style of the backing band (Pop or Jazz-soul, each with an audible preview), the
+// `onb.prefs` (ux §8): the style of the backing band (all five styles with previews), the
 // daily length (15 / 20 / 25 minutes) and the weekly goal (3–7 days, default 5). Saved to the profile.
 import type { Profile } from "@oak/api";
-import type { PatternPlayer } from "@oak/strudel";
+
 import { clsx } from "clsx";
 import { ArrowRight, Pause, Play } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
-import { getOak } from "../../lib/oak.ts";
+import { useState } from "react";
 import { useProfileUpdate } from "../../lib/queries.ts";
+import { usePreview } from "../../lib/use-preview.ts";
 import { SONG_STYLES } from "../../song/surfaces-model.ts";
 import { Button } from "../../ui/kit/Button.tsx";
 import { Callout, SegmentedControl, type SegmentOption, Stepper } from "../../ui/kit/Controls.tsx";
@@ -15,14 +15,6 @@ import { PartActions, type PartBack } from "../../voice/parts/common.tsx";
 import type { PrefFlavour } from "../prefs.ts";
 import { PREVIEW_BPM, previewCode, withInstalledBanks } from "../prefs.ts";
 
-// The two styles a first-day learner can hear apart, named and described as Settings and the song style cards do
-// (shared decision: one setting, called "Style", with one set of names and blurbs).
-const FLAVOURS: readonly { id: PrefFlavour; title: string; blurb: string }[] = (
-  ["flavour.pop", "flavour.jazz-soul"] as const
-).map((id) => {
-  const s = SONG_STYLES.find((x) => x.id === id);
-  return { id, title: s?.name ?? id, blurb: s?.blurb ?? "" };
-});
 const MINUTES: readonly SegmentOption<"15" | "20" | "25">[] = [
   { value: "15", label: "15 min" },
   { value: "20", label: "20 min" },
@@ -31,66 +23,46 @@ const MINUTES: readonly SegmentOption<"15" | "20" | "25">[] = [
 export function PrefsScreen({
   profile,
   onDone,
+  listenNow,
   back,
 }: {
   profile: Profile;
   onDone(): void;
+  listenNow: (() => void) | null;
   back?: PartBack | null;
 }) {
-  const [flavour, setFlavour] = useState<PrefFlavour>(
-    profile.flavour === "flavour.jazz-soul" ? "flavour.jazz-soul" : "flavour.pop",
-  );
+  const [flavour, setFlavour] = useState<PrefFlavour>(profile.flavour);
   const [minutes, setMinutes] = useState<"15" | "20" | "25">(
     String(profile.targetMinutes) as "15" | "20" | "25",
   );
   const [weekly, setWeekly] = useState(profile.weeklyGoal);
-  const [playing, setPlaying] = useState<PrefFlavour | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const player = useRef<PatternPlayer | null>(null);
+  const { playing, loading, error, toggle, stop } = usePreview();
   const save = useProfileUpdate();
-
-  useEffect(
-    () => () => {
-      player.current?.dispose();
-      player.current = null;
-    },
-    [],
-  );
-
-  const preview = async (f: PrefFlavour) => {
-    setError(null);
-    if (playing === f) {
-      player.current?.stop();
-      setPlaying(null);
-      return;
-    }
-    try {
-      const oak = await getOak();
-      await oak.unlock();
-      const authored = previewCode(f);
-      if (!authored) return;
-      const code = withInstalledBanks(authored, oak.sounds());
-      player.current?.stop();
-      player.current ??= oak.createPatternPlayer();
-      await oak.preload(oak.soundsIn(code)).catch(() => undefined);
-      const out = await player.current.load(code, { bars: 4, cps: PREVIEW_BPM / 60 / 4 });
-      if (!out.ok) throw new Error("the preview did not load");
-      await player.current.play();
-      setPlaying(f);
-    } catch (e) {
-      setPlaying(null);
-      setError(e instanceof Error ? e.message : String(e));
-    }
+  const preview = (id: PrefFlavour) => {
+    const code = previewCode(id);
+    if (code)
+      return toggle({
+        id,
+        name: SONG_STYLES.find((f) => f.id === id)?.name ?? "Style",
+        bars: 4,
+        bpm: PREVIEW_BPM,
+        code: (sounds) => withInstalledBanks(code, sounds),
+      });
   };
 
-  const finish = async () => {
-    player.current?.stop();
-    setPlaying(null);
+  const finish = async (quick = false) => {
+    stop();
     try {
       await save.mutateAsync({
-        body: { flavour, targetMinutes: Number(minutes) as Profile["targetMinutes"], weeklyGoal: weekly },
+        body: {
+          flavour,
+          targetMinutes: Number(minutes) as Profile["targetMinutes"],
+          weeklyGoal: weekly,
+          ...(quick ? { quiet: true, inputKind: "none" as const } : {}),
+        },
       });
-      onDone();
+      if (quick && listenNow) listenNow();
+      else onDone();
     } catch (e) {
       toast.error("Your choices weren't saved", e instanceof Error ? e.message : undefined);
     }
@@ -103,24 +75,23 @@ export function PrefsScreen({
           Your sound and your week
         </h1>
         <p className="max-w-[60ch] font-medium text-text" data-testid="step-instruction">
-          Pick a style and how much time you have; the defaults are fine.
+          Preview four bars in five styles. Choose a band to play with, then plan your practice week.
         </p>
         <p className="max-w-[60ch] text-text-2">
-          Most lessons put your part inside a small backing band. Pick the style you'd rather hear; it changes
-          the sounds, never what you learn. You can change all of this in Settings.
+          The style changes your backing band. You can change these choices later in Settings.
         </p>
       </header>
 
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-2 font-medium">Style</legend>
-        <div className="grid gap-3 sm:grid-cols-2" role="radiogroup" aria-label="Style">
-          {FLAVOURS.map((f) => {
+        <div className="grid gap-1.5" role="radiogroup" aria-label="Style">
+          {SONG_STYLES.map((f) => {
             const on = flavour === f.id;
             return (
               <div
                 key={f.id}
                 className={clsx(
-                  "flex items-start justify-between gap-3 rounded-card border p-4",
+                  "flex items-center justify-between gap-3 rounded-control border px-3 py-2",
                   on ? "border-accent bg-lane-in" : "border-border bg-surface",
                 )}
               >
@@ -129,9 +100,30 @@ export function PrefsScreen({
                   type="button"
                   role="radio"
                   aria-checked={on}
+                  tabIndex={on ? 0 : -1}
+                  onKeyDown={(e) => {
+                    const options = e.currentTarget
+                      .closest('[role="radiogroup"]')
+                      ?.querySelectorAll<HTMLButtonElement>('[role="radio"]');
+                    if (!options) return;
+                    const i = Array.from(options).indexOf(e.currentTarget);
+                    const next = {
+                      ArrowRight: i + 1,
+                      ArrowDown: i + 1,
+                      ArrowLeft: i - 1,
+                      ArrowUp: i - 1,
+                      Home: 0,
+                      End: options.length - 1,
+                    }[e.key];
+                    if (next === undefined) return;
+                    e.preventDefault();
+                    const target = options[(next + options.length) % options.length];
+                    target?.click();
+                    target?.focus();
+                  }}
                   onClick={() => setFlavour(f.id)}
-                  data-testid={`flavour-${f.title.toLowerCase()}`}
-                  className="flex min-w-0 flex-1 flex-col items-start gap-1 rounded-control text-left"
+                  data-testid={`flavour-${f.name.toLowerCase()}`}
+                  className="grid min-w-0 flex-1 items-center gap-1 rounded-control text-left sm:grid-cols-[8rem_1fr]"
                 >
                   <span className="flex items-center gap-2 font-medium">
                     <span
@@ -141,12 +133,13 @@ export function PrefsScreen({
                         on ? "border-accent bg-accent" : "border-text-3",
                       )}
                     />
-                    {f.title}
+                    {f.name}
                   </span>
                   <span className="text-sm text-text-2">{f.blurb}</span>
                 </button>
                 <Button
                   size="sm"
+                  className="min-w-24"
                   onClick={() => void preview(f.id)}
                   icon={
                     playing === f.id ? (
@@ -155,10 +148,10 @@ export function PrefsScreen({
                       <Play aria-hidden className="size-4" />
                     )
                   }
-                  aria-label={`${playing === f.id ? "Stop" : "Hear"} the ${f.title} style`}
-                  data-testid={`preview-${f.title.toLowerCase()}`}
+                  aria-label={`${playing === f.id ? "Stop" : "Hear"} the ${f.name} style`}
+                  data-testid={`preview-${f.name.toLowerCase()}`}
                 >
-                  {playing === f.id ? "Stop" : "Hear it"}
+                  {playing === f.id ? (loading ? "Cancel" : "Stop") : "Hear it"}
                 </Button>
               </div>
             );
@@ -174,18 +167,18 @@ export function PrefsScreen({
       <div className="grid gap-6 sm:grid-cols-2">
         <div className="flex flex-col gap-2">
           <span className="font-medium" id="minutes-label">
-            A day's session
+            Session length
           </span>
           <div>
             <SegmentedControl<"15" | "20" | "25">
-              label="A day's session"
+              label="Session length"
               value={minutes}
               options={MINUTES}
               onChange={setMinutes}
             />
           </div>
           <p className="text-sm text-text-3">
-            Warm-up, one new idea, a sketch, done. Stopping there is good practice.
+            Allow time to warm up, learn one new idea and try it in a sketch.
           </p>
         </div>
         <div className="flex flex-col gap-2">
@@ -201,13 +194,31 @@ export function PrefsScreen({
             onChange={setWeekly}
             format={(v) => `${v} days`}
           />
-          <p className="text-sm text-text-3">Your week counts, not every single day. Five is a good start.</p>
+          <p className="text-sm text-text-3">Choose how often to practise. Any days count.</p>
         </div>
       </div>
 
+      {listenNow && (
+        <p id="quiet-intro" className="text-sm text-text-2">
+          Want to keep playing? Quiet mode takes you straight to your first note. Listen instead of singing.
+          Set up the tutor, headphones, microphone and timing later in Settings.
+        </p>
+      )}
       <PartActions
         context="onboarding"
-        back={back}
+        back={save.isPending ? null : back}
+        extra={
+          listenNow && (
+            <Button
+              data-testid="prefs-listen"
+              aria-describedby="quiet-intro"
+              disabled={save.isPending}
+              onClick={() => void finish(true)}
+            >
+              Play in Quiet mode
+            </Button>
+          )
+        }
         resultKey={null}
         onRetry={null}
         onContinue={null}
@@ -222,7 +233,7 @@ export function PrefsScreen({
             // The defaults are fine: Enter goes on, as on every other step (Shift+Tab reaches the choices).
             autoFocus
           >
-            Continue
+            {listenNow ? "Continue with setup" : "Continue"}
           </Button>
         }
       />

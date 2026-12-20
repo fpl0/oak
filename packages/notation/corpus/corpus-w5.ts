@@ -502,7 +502,12 @@ export const CORPUS_W5: CorpusEntry[] = [
     ]),
     expect: {
       parts: ["Verse", "Chorus", "Verse", "Chorus 2"],
-      abc: ["[P:Verse]", "z8 ||\n[P:Chorus]", "z8 ||\n[P:Chorus 2]", "%%partsfont Helvetica 13 bold"],
+      abc: [
+        "[P:Verse]",
+        "z8 ||\n%%vskip 12\n[P:Chorus]",
+        "z8 ||\n%%vskip 12\n[P:Chorus 2]",
+        "%%partsfont Helvetica 13 bold",
+      ],
       barNumbers: [5, 9, 13],
     },
   },

@@ -12,6 +12,7 @@ interface PitchProcessorOptions {
   /** Detector runs in the constructor (JIT warm-up): the first `findPitch` costs 4 to 6 ms. Default 8. */
   warmUp?: number;
   minVolumeDb?: number;
+  windowSize?: number;
   hopSize?: number;
 }
 
@@ -23,10 +24,11 @@ class OakPitchProcessor extends AudioWorkletProcessor {
   constructor(options?: { processorOptions?: PitchProcessorOptions }) {
     super();
     const o = options?.processorOptions ?? {};
-    const analyzerOptions: { warmUp: number; minVolumeDb?: number; hopSize?: number } = {
+    const analyzerOptions: { warmUp: number; minVolumeDb?: number; windowSize?: number; hopSize?: number } = {
       warmUp: o.warmUp ?? 8,
     };
     if (o.minVolumeDb !== undefined) analyzerOptions.minVolumeDb = o.minVolumeDb;
+    if (o.windowSize !== undefined) analyzerOptions.windowSize = o.windowSize;
     if (o.hopSize !== undefined) analyzerOptions.hopSize = o.hopSize;
     this.analyzer = new PitchFrameAnalyzer(sampleRate, analyzerOptions);
     this.port.onmessage = (event) => {

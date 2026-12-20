@@ -141,6 +141,46 @@ describe("limits and failures", () => {
     expect(seen).toEqual([]);
   });
 
+  test("closing a turn mid-batch stops subsequent tools/call and tools/list entries", async () => {
+    let executed = 0;
+    let closeTurn = () => {};
+    const { post, turn, seen } = setup({
+      executeTool: async () => {
+        executed++;
+        closeTurn();
+        return { content: '"first"', isError: false };
+      },
+    });
+    closeTurn = () => turn.close();
+    const res = await post([
+      {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "get_learner_progress", arguments: {} },
+      },
+      {
+        jsonrpc: "2.0",
+        id: 2,
+        method: "tools/call",
+        params: { name: "get_learner_progress", arguments: {} },
+      },
+      {
+        jsonrpc: "2.0",
+        id: 3,
+        method: "tools/list",
+      },
+    ]);
+    const replies = (await res.json()) as { id: number; error?: { code: number } }[];
+    expect(executed).toBe(1);
+    expect(seen).toEqual([]);
+    expect(replies.map((r) => [r.id, r.error?.code])).toEqual([
+      [1, RPC.noTurn],
+      [2, RPC.noTurn],
+      [3, RPC.noTurn],
+    ]);
+  });
+
   test("Stop reaches a running tool through its signal", async () => {
     const { rpc, calls, stop } = setup();
     stop.abort();

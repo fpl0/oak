@@ -63,6 +63,35 @@ export interface LessonBudget {
 const scaled = (steps: readonly StepDef[]): number =>
   steps.reduce((sum, s) => sum + s.minutes, 0) * BEGINNER_FACTOR;
 
+/** The midpoint itself still belongs to part A. Step IDs need not be consecutive. */
+export function pastLessonWrap(
+  def: Pick<LessonDef, "steps" | "wrapAt">,
+  stepId: string | null | undefined,
+): boolean {
+  const wrap = def.steps.findIndex((s) => s.id === def.wrapAt);
+  return wrap >= 0 && def.steps.findIndex((s) => s.id === stepId) > wrap;
+}
+
+export function firstStepAfterWrap(def: Pick<LessonDef, "steps" | "wrapAt">): string | null {
+  const wrap = def.steps.findIndex((s) => s.id === def.wrapAt);
+  return wrap < 0 ? null : (def.steps.slice(wrap + 1).find((s) => !s.optional)?.id ?? null);
+}
+
+/** Today and the lesson player must agree even if the learner changed targets between visits. */
+export function lessonPartToPlay(
+  splitAtTarget: boolean,
+  progress?: {
+    status: string;
+    splitPart: "A" | "B" | null;
+    pastWrap?: boolean;
+  } | null,
+): "A" | "B" | null {
+  if (progress?.status === "completed") return null;
+  if (progress?.splitPart) return "B";
+  if (!splitAtTarget) return null;
+  return progress?.pastWrap ? "B" : "A";
+}
+
 export function lessonBudget(def: Pick<LessonDef, "steps" | "wrapAt">): LessonBudget {
   const required = def.steps.filter((s) => !s.optional);
   const wrapIndex = required.findIndex((s) => s.id === def.wrapAt);

@@ -16,12 +16,13 @@ import {
 
 describe("the Studio's meters", () => {
   test("the odd meters join once tb.meter.odd is unlocked (R2.L01), each named with its grouping", () => {
-    expect(studioMeters(new Set(["tb.meter.compound"]))).toEqual(["4/4", "3/4", "2/4", "6/8", "12/8"]);
+    expect(studioMeters(new Set(["tb.meter.compound"]))).toEqual(["4/4", "3/4", "2/4", "6/8", "9/8", "12/8"]);
     expect(studioMeters(new Set(["tb.meter.compound", "tb.meter.odd"]))).toEqual([
       "4/4",
       "3/4",
       "2/4",
       "6/8",
+      "9/8",
       "12/8",
       "5/4",
       "5/8",

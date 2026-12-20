@@ -1,11 +1,11 @@
 {/* U10.L01 The Dark Twin: prose only, one <Step> per step of lesson.ts. Code lives in lesson.ts. */}
 
 <Step id="S1">
-Every tune and chord you have written so far has lived in a major key. Here is the loop you put a floor under in Roots Down Low, bass and tune included, and then the same loop with one word changed in each line.
+Play the loop from Roots Down Low. Tap the rhythm of the tune as you listen for a change halfway through.
 
 <Example id="hook" views="code,roll" autoplay />
 
-<OnPass>At bar 5 the loop turns dark. The rhythm and the shape of every line stay the same, yet the mood goes from open to heavy, close to sad. One word in each line did that; the next two steps find out what it did to the notes.</OnPass>
+<OnPass>Bar 1 starts G E G. In bar 5 you hear G E♭ G. The middle note drops a half step while the rhythm stays the same. You might hear that change as darker, softer or more intense. Listen again for what changes underneath the tune.</OnPass>
 </Step>
 
 <Step id="S2">
@@ -15,45 +15,45 @@ The change at bar 5 lives in the three `.scale()` calls.
 </Step>
 
 <Step id="S3">
-Take the loop away and keep only its scale: one bar in major, one bar in minor.
+Listen to the two scales. Keep the low C in mind through both bars and listen for the notes that move.
 
 <Example id="two-scales" views="code,roll" />
 
-<OnPass>Home stays on C. Degrees 3, 6 and 7 each drop a half step, to ♭3, ♭6 and ♭7, and everything else stays where it was. That is **natural minor**, major's dark twin. Sung, it is do re me fa sol le te: 1 is still do, and the three lowered notes take new syllables.</OnPass>
+<OnPass>Home stays on C. Degrees 3, 6 and 7 each drop a half step, to ♭3, ♭6 and ♭7. That gives us **natural minor**. Follow do re me fa sol le te do, silently or aloud. Listen for me, le and te in place of mi, la and ti.</OnPass>
 </Step>
 
 <Step id="S4">
-A scale word moves only the numbers in `n()`. A tune written in note names stays where you put it, even when the chords under it turn dark: hear how this one rubs.
+The new scale changes the notes played by `n()`. A tune written with `note()` keeps its original pitches. Listen for E in the tune against E♭ in the first chord.
 
 <Editor exercise="darken-it-by-hand" />
 
-<OnPass>E♭, B♭ and A♭: the tune now sits on its minor chords. Degrees in `n()` turn minor with one word; note names need their three flats.</OnPass>
+<OnPass>You changed E, B and A to E♭, B♭ and A♭. With `n()` you could make the same change by setting the scale to minor.</OnPass>
 </Step>
 
 <Step id="S5">
-No roll and no code now, and a tune you have never heard. Inside one loop the switch was plain; here only the sound can tell you.
+Listen for the third above home in a new tune. Try hearing that distance again from memory before you answer.
 
 <EarDrill family="fam.key.mode" level={1} trials={6} />
 
-<OnPass>Degree 3 decides it: a half step lower and the whole key turns dark. It is also the middle note of the chord on home, so you hear it every time the music comes home. This choice comes back in tomorrow's warm-up.</OnPass>
+<OnPass>In these tunes, the third above home tells major from minor. Compare do mi with do me. Listen for the same difference in the middle note of the chord on home.</OnPass>
 </Step>
 
 <Step id="S6">
-Put the new scale in your voice. Me and le are the two notes that make a tune sound minor, and 1 is still do.
+Follow the first six notes of natural minor up, then one step back down. Pay attention to the half steps from re to me and from sol to le.
 
 <Sing exercise="sing-the-dark-scale" />
 
-<OnPass>Do re me fa sol le sol. That little fall from le to sol, a half step down, is the sigh of a minor key.</OnPass>
+<OnPass>Do re me fa sol le sol. Keep that last half step in mind. Try starting a tune with those two notes.</OnPass>
 </Step>
 
 <Step id="S7">
-The loop is dark already; only the tune still waits on home. Me and le are what make a tune sound minor. Your loop plays your song's bridge in C minor, the eight bars after the second chorus; Oak plays Cm Gm A♭ Fm there today, with G in the last bar. A first phrase that asks and a second that answers, as in Question & Answer, gives the bridge its shape.
+Your loop plays the eight-bar bridge in C minor after the second chorus. Try a four-bar question and a four-bar answer. Hum them or sketch the rhythm in code. Listen for how me and le sound over different chords.
 
 <Make exercise="a-dark-tune" />
 
 <CanDo id="cd.write.minor-scale" />
 
-Now one word in `.scale()` turns any loop written in degrees dark, and you can sing the scale it makes. Next comes the Bass & form checkpoint, which opens your verse–chorus demo; after it, minor's two twins.
+Changing the scale in Strudel can move several parts to minor at once. After the Bass & form checkpoint, listen for what two different keys can share.
 
 <Recap />
 </Step>

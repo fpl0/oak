@@ -23,10 +23,15 @@ const ACC_WORD: Record<string, number> = {
 };
 
 function normalizeNote(text: string): string | null {
-  const m = NOTE_TEXT.exec(text.trim());
+  const m = NOTE_TEXT.exec(text.trim().replace(/♯♯|𝄪/g, "##").replace(/♭♭|𝄫/g, "bb"));
   if (!m) return null;
   const acc = ACC_WORD[(m[2] ?? "").toLowerCase()] ?? ACC_WORD[m[2] ?? ""] ?? 0;
   return `${(m[1] as string).toUpperCase()}${accidentalText(acc)}${m[3] ?? ""}`;
+}
+
+/** A written note when only its spelling matters. Keep the letter, even across enharmonic equivalents. */
+export function spelledPitchClass(text: string): string | null {
+  return normalizeNote(text)?.replace(/-?\d$/, "") ?? null;
 }
 
 const INTERVAL_WORDS: [RegExp, string][] = [
@@ -92,6 +97,7 @@ function normalizeIntervalText(text: string): string | null {
 }
 
 const MODE_WORDS: [RegExp, ScaleMode][] = [
+  [/^(natural\s*minor)$/i, "minor"],
   [/^(harmonic\s*minor)$/i, "harmonic minor"],
   [/^(melodic\s*minor)$/i, "melodic minor"],
   [/^(major\s*pentatonic)$/i, "major pentatonic"],

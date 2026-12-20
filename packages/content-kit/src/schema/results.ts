@@ -1,6 +1,15 @@
 // Normalized events, grade results and feedback (contracts §5.7; exercises §2.3).
 import type { FeedbackId } from "../ids.ts";
-import type { CadenceType, CodeRange, DrumRole, KeySpec, Layer, Rat, Severity } from "./common.ts";
+import type {
+  CadenceType,
+  CodeRange,
+  DrumRole,
+  KeySpec,
+  Layer,
+  PickupSpec,
+  Rat,
+  Severity,
+} from "./common.ts";
 import type { HintRung, ParamValues } from "./exercise.ts";
 
 export type PitchSource = "note-str" | "note-num" | "freq" | "n-scale" | "voicing" | "n-index" | "none";
@@ -134,6 +143,8 @@ export interface GradeResult {
   status: GradeStatus;
   /** 0..1 raw composite. */
   score: number;
+  /** Per-part credit for a multi-part exercise, in order. Never infer this from warning slots. */
+  partScores?: number[];
   /** score × rung multiplier × replay multiplier = the evidence value. */
   adjustedScore: number;
   dims: Partial<Record<Dimension, DimScore>>;
@@ -163,6 +174,12 @@ export interface GradeResult {
 }
 
 export interface AnalysisSummary {
+  /** First audible event of each Studio part, measured in bars from the start. */
+  entrances?: { track: string; onset: Rat }[];
+  /** Studio’s alternate count for this version’s odd meter. A rehearsal guide only, never a tempo or a part. */
+  countGrouping?: number[];
+  /** When declared, the first cycle holds a pickup and the following cycle starts bar 1. */
+  pickup?: PickupSpec;
   key: { key: KeySpec; r: number }[];
   bpm: number;
   bars: number;

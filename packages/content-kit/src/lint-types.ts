@@ -23,6 +23,9 @@ export interface LintContext {
   unlocked: ReadonlySet<UnlockableId>;
   /** A `preview: true` example or a tutor Preview card. */
   allowPreview: boolean;
+  /** A ladder recording supplies the pulse. Its listening task accepts any
+   * catalogued instrument without adding it to the course unlocks. */
+  transcription?: boolean;
   meter: MeterId;
   key: KeySpec | null;
 }

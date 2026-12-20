@@ -199,7 +199,7 @@ test("singing: Explain my mistake sends the cents per target; by ear: the hint s
 
   await hook(page, "setSubject", BY_EAR);
   const chips = panel(page).getByTestId("context-chips");
-  await expect(chips.locator('[data-chip="answer"]')).toHaveText(/Your code by ear · 1 lines/);
+  await expect(chips.locator('[data-chip="answer"]')).toHaveText("Your code by ear · 1 line");
   await expect(chips.locator('[data-chip="key"]')).toHaveText("Key · G major");
   const ear = nextTurnBody(page);
   await panel(page).getByTestId("quick-actions").getByRole("button", { name: "Hint 1 of 4" }).click();

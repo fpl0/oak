@@ -1,14 +1,18 @@
 // The Brief panel (ux §2.3, 300 px in place of the Studio sidebar): the brief, the session plan, the flavour, the
-// living Requirements checklist, going past the brief, Claude's review, and a quiet "Report a grading problem".
+// living Requirements checklist, going past the brief, Tutor review, and a quiet "Report a grading problem".
 import type { CapstoneDef, CapstoneReview, CapstoneState, FlavourId } from "@oak/api";
 import { clsx } from "clsx";
 import { Check, Circle, Lock, Sparkles } from "lucide-react";
 import { type ReactNode, useState } from "react";
+import { useReviewBlock, useTutorContext } from "../tutor/context.ts";
+import { ReviewPrivacy } from "../tutor/ReviewPrivacy.tsx";
 import { Button } from "../ui/kit/Button.tsx";
 import { SegmentedControl } from "../ui/kit/Controls.tsx";
+import { InlineCodeText } from "../ui/kit/InlineCodeText.tsx";
 import { Checklist } from "./Checklist.tsx";
+import { ContinueProject } from "./ContinueProject.tsx";
 import type { ChecklistRow, Readiness } from "./checklist.ts";
-import { FLAVOUR_TITLE } from "./content.ts";
+import { FLAVOUR_TITLE, usesFlavourStyle } from "./content.ts";
 import type { ReviewWait } from "./queries.ts";
 import { ReviewAsk } from "./ReviewAsk.tsx";
 import { ReviewCard } from "./ReviewCard.tsx";
@@ -30,16 +34,20 @@ export interface BriefPanelProps {
   /** Wave 5: what a row says beyond met / not yet. */
   extras?: Readonly<Record<string, RowExtra>>;
   ready: Readiness;
+  sessionReady: Readiness | null;
   checking: boolean;
   stale: boolean;
   beyond: readonly string[];
   /** CF-A: the "Your devices so far" card, under the checklist. */
   devices?: ReactNode;
+  firstBar?: ReactNode;
+  rehearsal?: ReactNode;
   flavour: FlavourId;
   shipping: readonly FlavourId[];
   onFlavour(f: FlavourId): void;
   flavourLocked: boolean;
   review: CapstoneReview | null;
+  reviewAuthor?: string | null;
   /** The review's timeline entry (`<conversationId>-<seq>`): its "Mark done" ticks. */
   reviewId?: string | null;
   /** The draft version the review was asked about. */
@@ -57,61 +65,74 @@ export function BriefPanel(p: BriefPanelProps) {
   return (
     <aside
       aria-label="Brief"
-      className="flex w-[300px] shrink-0 flex-col gap-5 overflow-auto border-r border-border bg-surface px-4 py-4"
+      className="relative flex min-h-0 w-[300px] shrink-0 flex-col overflow-hidden border-r border-border bg-surface"
     >
-      <header>
+      <header className="shrink-0 border-b border-border px-4 pt-4 pb-3">
         <p className="text-sm text-text-3">Capstone</p>
         <h1 className="font-display text-h2 leading-tight">{def.title}</h1>
-        <p className="mt-2 text-sm leading-relaxed text-text-2">{def.brief?.prompt ?? def.objective}</p>
       </header>
 
-      <SessionList views={p.views} current={p.current} />
+      <div className="relative flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto overscroll-contain px-4 py-4">
+        <p className="text-sm leading-relaxed text-text-2">
+          <InlineCodeText text={def.brief?.prompt ?? def.objective} />
+        </p>
 
-      <section aria-labelledby="cap-flavour">
-        <h2 id="cap-flavour" className="mb-2 font-sans text-sm font-semibold text-text-2">
-          Style
-        </h2>
-        {p.flavourLocked || p.shipping.length < 2 ? (
-          <p className="text-sm">{FLAVOUR_TITLE[p.flavour]}</p>
-        ) : (
-          <SegmentedControl<FlavourId>
-            label="Style"
-            size="sm"
-            value={p.flavour}
-            options={p.shipping.map((f) => ({ value: f, label: FLAVOUR_TITLE[f] }))}
-            onChange={p.onFlavour}
-          />
+        {p.firstBar}
+        {p.rehearsal}
+        <SessionList views={p.views} current={p.current} />
+
+        {usesFlavourStyle(def) && (
+          <section aria-labelledby="cap-flavour">
+            <h2 id="cap-flavour" className="mb-2 font-sans text-sm font-semibold text-text-2">
+              Style
+            </h2>
+            {p.flavourLocked || p.shipping.length < 2 ? (
+              <p className="text-sm">{FLAVOUR_TITLE[p.flavour]}</p>
+            ) : (
+              <SegmentedControl<FlavourId>
+                label="Style"
+                size="sm"
+                value={p.flavour}
+                options={p.shipping.map((f) => ({ value: f, label: FLAVOUR_TITLE[f] }))}
+                onChange={p.onFlavour}
+              />
+            )}
+          </section>
         )}
-      </section>
 
-      <Checklist
-        rows={p.rows}
-        ready={p.ready}
-        checking={p.checking}
-        stale={p.stale}
-        onBars={p.onBars}
-        extras={p.extras ?? {}}
-      />
+        <Checklist
+          rows={p.rows}
+          ready={p.ready}
+          sessionReady={p.sessionReady}
+          checking={p.checking}
+          stale={p.stale}
+          onBars={p.onBars}
+          extras={p.extras ?? {}}
+        />
 
-      {p.devices}
+        {p.devices}
 
-      {p.beyond.length > 0 && (
-        <div role="status" className="flex gap-2 rounded-card border border-accent/30 bg-lane-in p-3 text-sm">
-          <Sparkles aria-hidden className="mt-0.5 size-4 shrink-0 text-accent" />
-          <div>
-            <p className="font-medium">Past the brief</p>
-            <ul className="mt-0.5 text-text-2">
-              {p.beyond.map((b) => (
-                <li key={b}>{b}</li>
-              ))}
-            </ul>
-            <p className="mt-1 text-text-2">Going further is welcome; nothing extra is required.</p>
+        {p.beyond.length > 0 && (
+          <div
+            role="status"
+            className="flex gap-2 rounded-card border border-accent/30 bg-lane-in p-3 text-sm"
+          >
+            <Sparkles aria-hidden className="mt-0.5 size-4 shrink-0 text-accent" />
+            <div>
+              <p className="font-medium">Past the brief</p>
+              <ul className="mt-0.5 text-text-2">
+                {p.beyond.map((b) => (
+                  <li key={b}>{b}</li>
+                ))}
+              </ul>
+              <p className="mt-1 text-text-2">Going further is welcome; nothing extra is required.</p>
+            </div>
           </div>
-        </div>
-      )}
+        )}
 
-      <ReviewSection {...p} />
-      <Report onReport={p.onReport} />
+        <ReviewSection {...p} />
+        <Report onReport={p.onReport} />
+      </div>
     </aside>
   );
 }
@@ -165,28 +186,38 @@ export function SessionList({
                         ? " (after the one before)"
                         : ""}
                 </span>
-                {now && <span className="mt-0.5 block text-text-2">{v.goal}</span>}
+                {now && (
+                  <span className="mt-0.5 block text-text-2">
+                    <InlineCodeText text={v.goal} />
+                  </span>
+                )}
               </span>
             </li>
           );
         })}
       </ol>
+      {current && <ContinueProject current={current} total={total} />}
     </section>
   );
 }
 
 function ReviewSection(p: BriefPanelProps) {
   const r = p.review;
+  const thread = { subjectKind: "capstone" as const, subjectId: p.def.id };
+  const ready = useTutorContext((s) => s.availability === "ready");
+  const hidden = useReviewBlock(thread);
+  if (!ready && !r) return null;
   return (
     <section aria-labelledby="cap-review" className="flex flex-col gap-2 border-t border-border pt-4">
       <h2 id="cap-review" className="font-sans text-sm font-semibold text-text-2">
-        Claude's review
+        Tutor review
       </h2>
       {r ? (
         <div data-testid="review-summary">
           <ReviewCard
             key={p.reviewId ?? "review"}
             review={r}
+            reviewAuthor={p.reviewAuthor ?? null}
             doneId={p.reviewId ?? undefined}
             heading={p.reviewVersion ? `Review of version ${p.reviewVersion}` : undefined}
             onBars={p.onBars}
@@ -210,15 +241,24 @@ function ReviewSection(p: BriefPanelProps) {
         </p>
       )}
       {r && p.reviewWait.kind !== "idle" ? <ReviewWaitNote wait={p.reviewWait} /> : null}
-      <ReviewAsk
-        disabled={!p.canRequestReview || p.reviewWait.kind === "pending"}
-        onRequest={(question) => p.onRequestReview(question)}
-        label={
-          p.reviewWait.kind === "pending" ? "Review requested" : r ? "Ask for a new review" : "Request review"
-        }
-      />
-      {!p.canRequestReview && (
-        <p className="text-sm text-text-3">Check your track once first: the review reads that check.</p>
+      {ready && (
+        <>
+          <ReviewPrivacy thread={thread} />
+          <ReviewAsk
+            disabled={!!hidden || !p.canRequestReview || p.reviewWait.kind === "pending"}
+            onRequest={(question) => p.onRequestReview(question)}
+            label={
+              p.reviewWait.kind === "pending"
+                ? "Review requested"
+                : r
+                  ? "Ask for a new review"
+                  : "Request review"
+            }
+          />
+          {!p.canRequestReview && (
+            <p className="text-sm text-text-3">Check your track once first. The review uses that check.</p>
+          )}
+        </>
       )}
     </section>
   );

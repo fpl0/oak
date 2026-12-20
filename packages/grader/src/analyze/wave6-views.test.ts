@@ -73,12 +73,17 @@ describe("chromaticHarmonyView", () => {
     });
     expect(v.chords[3]).toMatchObject({ target: "V", resolves: true, guide: { third: "F#", seventh: "C" } });
     expect([v.applied, v.appliedResolved, v.borrowed]).toEqual([2, 2, 2]);
-    // Guide tones through Dm7 D7 G7: F F♯ F from the 3rd.
-    // The line from the 3rd of Cmaj7 moves by the smallest step at each change: E C♯ C C B.
-    expect(v.guideLines.fromThird.slice(0, 5).map((s) => s?.name)).toEqual(["E", "C#", "C", "C", "B"]);
+    // Guide tones through C^7 A7 Dm7 D7 G7 stay distinct: E G F F♯ F and B C♯ C C B.
+    expect(v.guideLines.fromThird.slice(0, 5).map((s) => s?.name)).toEqual(["E", "G", "F", "F#", "F"]);
     expect(v.guideLines.fromSeventh.slice(0, 5).map((s) => s?.name)).toEqual(["B", "C#", "C", "C", "B"]);
     // A default voicing() puts another chord tone lowest: reported as the inversion, never in the numeral.
     expect(v.chords.some((c) => c.inversion !== 0)).toBe(true);
+  });
+  test("guide-tone lines stay distinct when bar 1 is a triad", async () => {
+    const code = `chords: chord("<C F^7 G7 C^7>").voicing()`;
+    const v = chromaticHarmonyView(await strudel(code, 4), { meter: "4/4", key: C });
+    expect(v.guideLines.fromThird.map((s) => s?.name)).toEqual(["E", "E", "F", "E"]);
+    expect(v.guideLines.fromSeventh.map((s) => s?.name ?? null)).toEqual([null, "A", "B", "B"]);
   });
   test("an applied dominant that does not resolve says so", async () => {
     const code = `chords: chord("<C D7 F C>").voicing()`;
@@ -94,6 +99,17 @@ describe("chromaticHarmonyView", () => {
       ["V7", "7", "notes"],
       ["I", null, "notes"],
     ]);
+  });
+  test("applied diminished seventh from note stack spells guide tones in key (C#o7 -> E, Bb, never Fb, Cbb)", async () => {
+    const code = `chords: note("<[a2,c#3,e3,g3] [c#3,e3,g3,bb3] [d3,f3,a3]>").s("piano")`;
+    const v = chromaticHarmonyView(await strudel(code, 3), { meter: "4/4", key: C });
+    expect(v.chords[1]).toMatchObject({
+      rn: "viio7/ii",
+      symbol: "C♯°7",
+      guide: { third: "E", seventh: "Bb" },
+    });
+    expect(v.guideLines.fromThird[1]?.name).not.toBe("Cbb");
+    expect(v.guideLines.fromSeventh[1]?.name).not.toBe("Fb");
   });
   test("numerals follow the key plan after a key change", async () => {
     const code = `const chVerse = n("<[0,2,4] [3,5,7] [4,6,8] [0,2,4]>")
@@ -112,8 +128,9 @@ mel: n("<[6 4 2 4] [6 ~ 4 2] [0 2 4 2] [6 4 2 0]>").scale("G4:mixolydian").s("pi
     const v = modeView(await strudel(code, 4), { meter: "4/4", bars: 4 });
     expect(v.stated).toEqual({ tonic: "G", mode: "mixolydian" });
     expect(v.fits).toEqual(["mixolydian"]);
-    // Three F5s of the melody on beat 1 and the two Fs of the F chord: the rule counts every pitched learner note.
-    expect(v.characteristic).toMatchObject({ degree: "b7", name: "F", count: 5, strong: 5 });
+    // The F chord doubles the melody on beat 1 of bar 2. Highlight every note but count that beat once.
+    expect(v.characteristic).toMatchObject({ degree: "b7", name: "F", count: 3, strong: 3 });
+    expect(v.characteristic?.noteIds).toHaveLength(5);
     expect(v.outside).toEqual([]);
     expect(v.tonicChordShare).toBe(0.5);
   });

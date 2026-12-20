@@ -11,7 +11,7 @@ import { type ReactNode, useMemo, useState } from "react";
 import { bandMeter, bands } from "../../../../content/bands/index.ts";
 import { useContent } from "../../lib/content.ts";
 import { errorWords } from "../../lib/error-words.ts";
-import { useSketchCreate, useSketches } from "../../lib/queries.ts";
+import { useSketchCreate } from "../../lib/queries.ts";
 import { toolName } from "../../lib/tool-label.ts";
 import { useCatalogs } from "../../studio/catalog/catalog-queries.ts";
 import {
@@ -21,7 +21,7 @@ import {
   overBandStart,
   STUDIO_FLAVOURS,
 } from "../../studio/model.ts";
-import { useSketchDetails, useUnlockedSet } from "../../studio/queries.ts";
+import { useSketchListing, useUnlockedSet } from "../../studio/queries.ts";
 import { toolDemo } from "../../toolbox/demos.ts";
 import { Button, buttonClass } from "../../ui/kit/Button.tsx";
 import { toast } from "../../ui/kit/Toast.tsx";
@@ -60,11 +60,9 @@ export function StudioOffers({ state, day }: { state: TodayState; day: string })
   const content = useContent();
   const { unlocked } = useUnlockedSet();
   const light = LIGHT_DAY_STATES.includes(state);
-  // The Band style is offered about one light day in four: only then are the sketches' versions read.
+  // Only a Band offer needs the styles used in earlier sketch versions.
   const bandDay = light && daySeed(day, BAND_STYLE_EVERY) === 0;
-  const sketches = useSketches();
-  const ids = bandDay ? (sketches.data?.items ?? []).map((s) => s.id) : [];
-  const details = useSketchDetails(ids);
+  const sketches = useSketchListing("flavours", bandDay);
   const outside = useCatalogs({ refKind: "outside" }, { enabled: state !== "first-run" });
   const [dismissedAt, setDismissedAt] = useState<string | null>(readDismissed);
   const create = useSketchCreate();
@@ -83,13 +81,10 @@ export function StudioOffers({ state, day }: { state: TodayState; day: string })
         .sort(),
     [tools, unlocked],
   );
-  const used = new Set<string>();
-  for (const d of details.values()) for (const v of d.versions) if (v.band) used.add(v.band.flavour);
-  // While the versions are being read, every style counts as used (no Band offer flickers in and out).
-  const readingVersions = bandDay && (sketches.isPending || details.size < ids.length);
-  const usedFlavours: ReadonlySet<string> = readingVersions
-    ? new Set(STUDIO_FLAVOURS.map((f) => f.id))
-    : used;
+  // Offer an unused style only once we have its history.
+  const usedFlavours: ReadonlySet<string> = sketches.data?.items.every((s) => s.flavours !== undefined)
+    ? new Set(sketches.data.items.flatMap((s) => s.flavours ?? []))
+    : new Set(STUDIO_FLAVOURS.map((f) => f.id));
 
   const offers = studioOffers({
     state,

@@ -4,6 +4,7 @@ import { describe, expect, test } from "bun:test";
 import type { KeySpec, NEvent } from "@oak/content-kit";
 import { R } from "@oak/content-kit";
 import { METERS } from "@oak/theory";
+import { readBack } from "../corpus/harness.ts";
 import {
   applyEdit,
   buildScore,
@@ -43,10 +44,38 @@ const input = (o: Partial<NotationInput> & { events: NEvent[] }): NotationInput 
 describe("label display", () => {
   test("numerals: theory's glyphs, figures as digits, applied chords kept", () => {
     expect(
-      ["viio", "viio7", "iih7", "bVII", "#ivo7", "V65/V", "V7/bVI", "I64", "Imaj7", "V43"].map(
-        numeralDisplay,
-      ),
-    ).toEqual(["vii°", "vii°7", "iiø7", "♭VII", "♯iv°7", "V65/V", "V7/♭VI", "I64", "Imaj7", "V43"]);
+      [
+        "viio",
+        "viio7",
+        "iih7",
+        "iih65",
+        "viih43",
+        "viih42",
+        "viih/V",
+        "bVII",
+        "#ivo7",
+        "V65/V",
+        "V7/bVI",
+        "I64",
+        "Imaj7",
+        "V43",
+      ].map(numeralDisplay),
+    ).toEqual([
+      "vii°",
+      "vii°7",
+      "iiø7",
+      "iiø65",
+      "viiø43",
+      "viiø42",
+      "viiø/V",
+      "♭VII",
+      "♯iv°7",
+      "V65/V",
+      "V7/♭VI",
+      "I64",
+      "Imaj7",
+      "V43",
+    ]);
   });
   test("chord symbols: abcjs's ASCII form, slash chords keep their bass, unknown text is kept", () => {
     expect(
@@ -106,6 +135,86 @@ describe("label display", () => {
     expect(tuplet.warnings.map((w) => w.code)).toEqual(["abcjs-limit"]);
     expect(toAbc(tuplet).abc).toContain('"Dm"!class=oak-e1!D4');
   });
+  test("off-beat chord anticipation at beat 4.5 does not split a pure beat-4 quarter note or rest (U13.L03 S8)", () => {
+    const events = parseNoteList("G4:4 E4:4 G4:4 A4:4 | C4:4 D4:4 F4:4 r:4", { track: "mel" });
+    const score = buildScore(
+      input({
+        events,
+        bars: 2,
+        chords: [
+          { bar: 0, beat: 1, symbol: "C" },
+          { bar: 0, beat: 4.5, symbol: "F" },
+          { bar: 1, beat: 4.5, symbol: "C" },
+        ],
+      }),
+    );
+    expect(toNoteList(score)).toBe("G4:4 E4:4 G4:4 A4:4 | C4:4 D4:4 F4:4 r:4");
+    expect(score.chords?.[1]?.drawnAt).toEqual([3, 4]);
+    expect(score.chords?.[2]?.drawnAt).toEqual([7, 4]);
+    expect(score.warnings).toEqual([]);
+  });
+  test("additive /8 meters split on any eighth-note beat so beat-2 chords do not collapse onto beat 1", () => {
+    for (const meterId of ["7/8", "5/8"] as const) {
+      const meter = METERS[meterId];
+      const events = parseNoteList(meterId === "7/8" ? "C4:4 E4:4 G4:4." : "C4:4. E4:4", {
+        track: "mel",
+        meter,
+      });
+      const score = buildScore({
+        events,
+        meter,
+        key: C,
+        bars: 1,
+        staff: "treble",
+        chords: [
+          { bar: 0, beat: 1, symbol: "C" },
+          { bar: 0, beat: 2, symbol: "Dm" },
+        ],
+      });
+      expect(score.chords?.[0]?.drawnAt).toBeUndefined();
+      expect(score.chords?.[1]?.drawnAt).toBeUndefined();
+      expect(score.chords?.[1]?.at).toEqual([1, meter.unitsPerBar]);
+      expect(score.warnings).toEqual([]);
+      const abc = toAbc(score).abc;
+      expect(abc).toContain('"C"');
+      expect(abc).toContain('"Dm"');
+      expect(abc).not.toContain('"C""Dm"');
+    }
+  });
+  test("off-beat chord or Roman numeral shifting onto an occupied or earlier-beat host emits abcjs-limit warning", () => {
+    const stackedChords = buildScore(
+      input({
+        events: parseNoteList("C4:1"),
+        chords: [
+          { bar: 0, beat: 1, symbol: "C" },
+          { bar: 0, beat: 1.5, symbol: "F" },
+        ],
+      }),
+    );
+    expect(stackedChords.chords?.[1]?.drawnAt).toEqual([0, 1]);
+    expect(stackedChords.warnings.map((w) => w.code)).toEqual(["abcjs-limit"]);
+
+    const stackedRomans = buildScore(
+      input({
+        events: parseNoteList("C4:1"),
+        romans: [
+          { bar: 0, beat: 1, rn: "I" },
+          { bar: 0, beat: 1.5, rn: "IV" },
+        ],
+      }),
+    );
+    expect(stackedRomans.romans?.[1]?.drawnAt).toEqual([0, 1]);
+    expect(stackedRomans.warnings.map((w) => w.code)).toEqual(["abcjs-limit"]);
+
+    const crossBeat = buildScore(
+      input({
+        events: parseNoteList("C4:1"),
+        chords: [{ bar: 0, beat: 2.5, symbol: "F" }],
+      }),
+    );
+    expect(crossBeat.chords?.[0]?.drawnAt).toEqual([0, 1]);
+    expect(crossBeat.warnings.map((w) => w.code)).toEqual(["abcjs-limit"]);
+  });
 });
 
 describe("key changes inside a bar", () => {
@@ -156,6 +265,78 @@ describe("key changes inside a bar", () => {
     expect(toNoteList(s, { staff: 1 })).toBe("C3:1 | C3:2~ C3:4 D3:4");
     expect(toAbc(s).abc.match(/\[K:G\]/g)).toHaveLength(2);
   });
+  test("a tied note whose letter changes in a mid-bar key change restates its accidental once", () => {
+    const s = buildScore(
+      input({
+        events: parseNoteList("F4:2. F#4:4"),
+        keyChanges: [{ bar: 0, beat: 3, key: G }],
+      }),
+    );
+    const abc = toAbc(s).abc;
+    expect(abc).toContain("!class=oak-e0!F8- [K:G] !class=oak-e0!=F4 !class=oak-e1!^F4");
+    expect(readBack(abc).staves[0]?.voices[0]?.map((n) => n.midis[0])).toEqual([65, 66]);
+    // When the mid-bar key change does not alter F, the tied continuation stays unmarked.
+    const unchanged = buildScore(
+      input({
+        events: parseNoteList("F4:1"),
+        keyChanges: [{ bar: 0, beat: 3, key: F }],
+      }),
+    );
+    expect(toAbc(unchanged).abc).toContain("!class=oak-e0!F8- [K:F] !class=oak-e0!F8");
+  });
+  test("two voices on one staff with simultaneous conflicting alterations mark both voices", () => {
+    const s = buildScore({
+      events: tracks({ top: "F#5:2 G5:2", bot: "F4:4 E4:4 D4:2" }),
+      meter: W44,
+      key: G,
+      bars: 1,
+      staff: "treble",
+    });
+    const abc = toAbc(s).abc;
+    expect(abc).toContain("!class=oak-e0!^f8");
+    expect(abc).toContain("!class=oak-e2!=F4");
+    const rb = readBack(abc).staves[0];
+    expect(rb?.voices[0]?.map((n) => n.midis[0])).toEqual([78, 79]);
+    expect(rb?.voices[1]?.map((n) => n.midis[0])).toEqual([65, 64, 62]);
+  });
+  test("a key change at the first note of a partial pickup bar emits [K:...] and matches accidentals", () => {
+    const s = buildScore({
+      events: parseNoteList("r:2. F#4:4 | G4:2 F#4:2"),
+      meter: W44,
+      key: C,
+      bars: 2,
+      staff: "treble",
+      pickup: { units: [1, 1] },
+      keyChanges: [{ bar: 0, beat: 4, key: G }],
+    });
+    const abc = toAbc(s).abc;
+    expect(abc).toContain("[K:G] !class=oak-e0!F4 | !class=oak-e1!G8 !class=oak-e2!F8 |]");
+    expect(readBack(abc).staves[0]?.voices[0]?.map((n) => n.midis[0])).toEqual([66, 67, 66]);
+  });
+  test("degree and solfege lyrics follow written spelling and blues context, agreeing with annotations", () => {
+    const deg = buildScore(
+      input({
+        events: parseNoteList("G#4:4 Ab4:4 F#4:4 Gb4:4"),
+        labels: "degree",
+      }),
+    );
+    expect(deg.staves[0]?.voices[0]?.bars[0]?.items.map((it) => it.lyric)).toEqual(["♯5", "♭6", "♯4", "♭5"]);
+    const sol = buildScore(
+      input({
+        events: parseNoteList("G#4:4 Ab4:4"),
+        labels: "solfege",
+      }),
+    );
+    expect(sol.staves[0]?.voices[0]?.bars[0]?.items.map((it) => it.lyric)).toEqual(["si", "le"]);
+    const blues = buildScore(
+      input({
+        events: parseNoteList("F#4:4 Gb4:4"),
+        key: { tonic: "C", mode: "blues" },
+        labels: "degree",
+      }),
+    );
+    expect(blues.staves[0]?.voices[0]?.bars[0]?.items.map((it) => it.lyric)).toEqual(["♭5", "♭5"]);
+  });
 });
 
 describe("two keys on one staff", () => {
@@ -186,7 +367,7 @@ describe("two keys on one staff", () => {
     expect(s.staves[0]?.key).toEqual(G);
     const abc = toAbc(s).abc;
     expect(abc).toContain("K:G\n");
-    expect(abc).toContain("[FA=f]4");
+    expect(abc).toContain("[^FA=f]4");
   });
 });
 
@@ -282,6 +463,12 @@ describe("lead-sheet layout and pages", () => {
       linesPerPage: 3,
       barsPerPage: 3,
       staffwidth: 260,
+    });
+    expect(leadSheetLayout(380)).toEqual({
+      barsPerLine: 2,
+      linesPerPage: 4,
+      barsPerPage: 8,
+      staffwidth: 340,
     });
     expect(leadSheetLayout(0).barsPerLine).toBe(1);
   });

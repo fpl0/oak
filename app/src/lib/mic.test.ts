@@ -2,6 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import type { MicState } from "@oak/audio";
 import { bindMicState, watchBleed } from "./mic.ts";
+import { bindMicDevice, bindSingLatency, inputDevice, setInputDevice, singLatencyMs } from "./mic-device.ts";
 import { useShell } from "./shell-store.ts";
 
 function fakeGraph() {
@@ -25,6 +26,32 @@ function fakeGraph() {
     },
   };
 }
+
+test("the saved input is used on return and a new setup selection lasts until the profile changes", () => {
+  let saved: string | null = "usb";
+  bindMicDevice(() => saved);
+  expect(inputDevice()).toBe("usb");
+  setInputDevice(null);
+  expect(inputDevice()).toBeNull();
+  setInputDevice("built-in");
+  expect(inputDevice()).toBe("built-in");
+  saved = "built-in";
+  expect(inputDevice()).toBe("built-in");
+  saved = null;
+  expect(inputDevice()).toBeNull();
+});
+
+test("bindSingLatency exposes calibrated singing latency and guards non-finite values", () => {
+  let saved: number | null | undefined = null;
+  bindSingLatency(() => saved);
+  expect(singLatencyMs()).toBe(0);
+  saved = 85;
+  expect(singLatencyMs()).toBe(85);
+  saved = Number.NaN;
+  expect(singLatencyMs()).toBe(0);
+  saved = undefined;
+  expect(singLatencyMs()).toBe(0);
+});
 
 describe("bindMicState", () => {
   test("live lights the dot and mutes UI sounds; anything else clears both; the dot's close closes the graph", () => {

@@ -7,6 +7,7 @@
 import { fileURLToPath } from "node:url";
 import type { DrillTrialRecord, Trial } from "@oak/api";
 import { expect, type Page, test } from "@playwright/test";
+import { waitForDegreeTarget } from "../../../../e2e/support/degree.ts";
 import { SCREENSHOT_MATRIX } from "../../../../e2e/support/stack.ts";
 import { shoot, useUiPrefs } from "../../../../e2e/support/ui.ts";
 import { stack } from "./playwright.config.ts";
@@ -226,6 +227,7 @@ for (const quiet of [false, true])
     // One key per pitch: ♯4 is there, and no second spelling of it.
     await expect(pad.getByRole("radio")).toHaveCount(7);
     await expect(pad.getByRole("radio", { name: /^sharp 4/ })).toHaveCount(1);
+    await waitForDegreeTarget(page);
     await pick(page, "#4");
     const feedback = page.getByTestId("trial-feedback");
     await expect(feedback).toHaveAttribute("data-correct", "true");
@@ -248,7 +250,10 @@ for (const quiet of [false, true])
       // Real time on purpose: the lean is sung through the fake microphone, once.
       await expect(page.getByTestId("pitch-lane")).toBeVisible({ timeout: 20_000 });
       await expect(feedback).toContainText("Now sing the lean: the note, then the note it leans to.");
-      await expect(feedback).toContainText(/Sung/, { timeout: 30_000 });
+      await expect(feedback).toContainText(
+        /Sung home|Sung, and it leaned|Your singing matched|No steady note reached the mic/,
+        { timeout: 30_000 },
+      );
     }
     await expect(next).toHaveText(/Next/);
     await expect.poll(() => posts.get(0)?.sungResolution ?? null).not.toBeNull();
@@ -271,7 +276,10 @@ test("a secondary dominant: which bar, what it is, where it leans, and the key's
   const problems = watch(page);
   const posts = trialPosts(page);
   await seed(page);
-  await prepare(page, { 0: { category: "V/vi", level: 2 }, 1: { category: "V/vi", level: 2, seed: 1 } });
+  await prepare(page, {
+    0: { category: "V/vi", level: 2, seed: 2 },
+    1: { category: "V/vi", level: 2, seed: 9 },
+  });
   await startPractice(page, "fam.har.chromatic");
   const feedback = page.getByTestId("trial-feedback");
   let followed = false;
@@ -281,32 +289,38 @@ test("a secondary dominant: which bar, what it is, where it leans, and the key's
     const want = t.expected.choice?.[0] as string;
     await expect(page.getByTestId("trial-prompt")).toHaveText(
       t.params.ui === "bar-buttons"
-        ? "In which bar does a chord step outside the key?"
+        ? "In this four-bar loop, which bar has a chord from outside the key?"
         : /Which chord is it\?$/,
     );
     await pick(page, want);
     await expect(feedback).toHaveAttribute("data-correct", "true");
-    await expect(page.getByTestId("trial-fact")).toHaveText(
-      new RegExp(`^Bar ${t.params.chromaticBar} is V7/vi.*: the dominant of vi, and it leans to vi.*♯5`),
-    );
     await expect(page.getByTestId("hear-alone")).toHaveText(/The chord, then where it goes/);
-    await expect(page.getByTestId("hear-near")).toHaveText(/With iii7, the key's own chord/);
-    await expect(page.getByTestId("answer-in-context")).toBeVisible();
     const follow = page.getByTestId("follow-up");
-    if (t.params.ui === "bar-buttons" && !followed) {
+    if (t.params.ui === "bar-buttons") {
       // One more for the ear, never recorded: which chord it was.
       followed = true;
       const f = await hook<{ options: { id: string }[]; correct: string }>(page, "__oakDrillFollow");
       expect(f.correct).toBe("V/vi");
       await expect(follow).toContainText("Which chord was it in bar");
+      await expect(page.getByTestId("trial-fact")).toHaveCount(0);
+      await expect(page.getByTestId("hear-near")).toHaveCount(0);
+      await expect(page.getByTestId("answer-in-context")).toHaveCount(0);
+      await listen(page, "l");
+      await expect(page.getByTestId("trial-fact")).toHaveCount(0);
       await page.keyboard.press(String(f.options.findIndex((o) => o.id === f.correct) + 1));
       await expect(page.getByTestId("follow-up-answer")).toHaveText("Yes. V7/vi: it leans to vi.");
       await listen(page, "n");
       await frameMatrix(page, "w6-secondary-feedback");
-    } else if (t.params.ui !== "bar-buttons") await expect(follow).toHaveCount(0);
+    } else await expect(follow).toHaveCount(0);
+    await expect(page.getByTestId("trial-fact")).toHaveText(
+      new RegExp(`^Bar ${t.params.chromaticBar} is V7/vi.*: the dominant of vi, and it leans to vi.*♯5`),
+    );
+    await expect(page.getByTestId("hear-near")).toHaveText(/With iii7, the key's own chord/);
+    await expect(page.getByTestId("answer-in-context")).toBeVisible();
     await page.keyboard.press("Enter");
   }
   await trialNo(page, 3, 5);
+  expect(followed).toBe(true);
   expect(posts.size).toBe(2);
   // The second question never reaches the wire.
   for (const p of posts.values()) expect(JSON.stringify(p)).not.toContain("follow");
@@ -355,18 +369,36 @@ test("a key change: the bar where home moves, the key ribbon, which way and how 
   const problems = watch(page);
   const posts = trialPosts(page);
   await seed(page);
-  await prepare(page, { 0: { category: "truck-driver", level: 1 }, 1: { category: "none", level: 1 } });
+  await prepare(page, {
+    0: { category: "truck-driver", level: 1 },
+    1: { category: "none", level: 1 },
+    2: { category: "truck-driver", level: 1, seed: 67 },
+  });
   await startPractice(page, "fam.har.modulation");
   const t = await trialNo(page, 1, 4);
   const bar = t.expected.choice?.[0] as string;
   await expect(page.getByTestId("trial-prompt")).toHaveText(
-    "Does the key change? If it does, in which bar does the new key begin?",
+    "Listen to the ending. If home moves, mark the first chord of the new key that falls outside the old one. If home stays put or comes back, choose No key change.",
   );
   await expect(page.getByTestId("key-ribbon")).toHaveCount(0);
   await pick(page, bar);
   const feedback = page.getByTestId("trial-feedback");
   await expect(feedback).toHaveAttribute("data-correct", "true");
   const fact = page.getByTestId("trial-fact");
+  await expect(fact).toHaveCount(0);
+  await expect(page.getByTestId("key-ribbon")).toHaveCount(0);
+  await expect(page.getByTestId("answer-in-context")).toHaveCount(0);
+  await expect(page.getByTestId("hear-near")).toHaveCount(0);
+  await listen(page, "l");
+  await expect(fact).toHaveCount(0);
+  // One more for the ear: which way, and how far.
+  const f = await hook<{ options: { id: string }[]; correct: string }>(page, "__oakDrillFollow");
+  await expect(page.getByTestId("follow-up")).toContainText("Which way did home move, and how far?");
+  const wrongAt = f.options.findIndex((o) => o.id !== f.correct);
+  await page.keyboard.press(String(wrongAt + 1));
+  await expect(page.getByTestId("follow-up-answer")).toHaveText(
+    /^Not that one\. .* major to .* major: up a (half|whole) step\.$/,
+  );
   await expect(fact).toHaveText(
     new RegExp(`^Home moves at bar ${bar}: [A-G][♭♯]? major to [A-G][♭♯]? major, up a (half|whole) step\\.$`),
   );
@@ -378,14 +410,6 @@ test("a key change: the bar where home moves, the key ribbon, which way and how 
   ).toBeVisible();
   await expect(page.getByTestId("hear-alone")).toHaveText(/The two homes/);
   await expect(page.getByTestId("hear-near")).toHaveText(/Without the lift/);
-  // One more for the ear: which way, and how far.
-  const f = await hook<{ options: { id: string }[]; correct: string }>(page, "__oakDrillFollow");
-  await expect(page.getByTestId("follow-up")).toContainText("Which way did home move, and how far?");
-  const wrongAt = f.options.findIndex((o) => o.id !== f.correct);
-  await page.keyboard.press(String(wrongAt + 1));
-  await expect(page.getByTestId("follow-up-answer")).toHaveText(
-    /^Not that one\. .* major to .* major: up a (half|whole) step\.$/,
-  );
   await listen(page, "l");
   await frameMatrix(page, "w6-key-change-feedback");
   await page.keyboard.press("Enter");
@@ -398,8 +422,17 @@ test("a key change: the bar where home moves, the key ribbon, which way and how 
   await expect(page.getByTestId("key-span-1")).toHaveCount(0);
   await expect(page.getByTestId("hear-near")).toHaveCount(0);
   await expect(page.getByTestId("follow-up")).toHaveCount(0);
-  await expect.poll(() => posts.size).toBe(2);
+  await page.keyboard.press("Enter");
+  const last = await trialNo(page, 3, 4);
+  await pick(page, last.expected.choice?.[0] as string);
+  await expect(fact).toHaveCount(0);
+  await page.getByTestId("show-follow-up").click();
+  await expect(fact).toBeVisible();
+  await expect(ribbon).toBeVisible();
+  await expect(page.getByTestId("follow-up-answer")).not.toHaveAttribute("data-right");
+  await expect.poll(() => posts.size).toBe(3);
   expect(posts.get(0)?.correct).toBe(true);
+  expect(posts.get(2)?.correct).toBe(true);
   expect(problems).toEqual([]);
 });
 
@@ -508,4 +541,61 @@ test("the hub: stages F and H name the new families with honest levels", async (
     await shoot(page, SHOTS, "w6-hub-stage-f", m.theme);
   }
   expect(problems).toEqual([]);
+});
+
+test("rhythm dictation keeps four audible count-in beats before the target, and names the counts", async ({
+  page,
+}) => {
+  await seed(page);
+  await prepare(page, { 0: { level: 2, category: "rests", seed: 491 } });
+  await startPractice(page, "fam.rhy.dictation");
+  const trial = await trialNo(page, 1, 4);
+  const hits = (trial.expected as { choice: string[] }).choice;
+  const cells = answerArea(page).getByRole("table").getByRole("button");
+  await expect(cells).toHaveCount(8);
+  const replay = page.getByRole("button", { name: /^Hear it again/ });
+  await expect(replay).toBeVisible({ timeout: 18000 });
+  // Record the actual output levels in the first half of each beat. A second exclusive
+  // playEvents used to cancel the count-in and leave a full silent bar.
+  const peaks = await page.evaluate(async (cps) => {
+    const oak = (
+      globalThis as unknown as { __oakStrudel: { master: { level(): { rms: number } }; ctx: AudioContext } }
+    ).__oakStrudel;
+    const beat = 1 / (4 * cps);
+    const out = [0, 0, 0, 0, 0];
+    const start = oak.ctx.currentTime;
+    const button = [...document.querySelectorAll("button")].find((b) =>
+      b.textContent?.startsWith("Hear it again"),
+    );
+    button?.click();
+    while (oak.ctx.currentTime - start < beat * 8 + 0.25) {
+      const offset = (oak.ctx.currentTime - start) / beat;
+      const i = Math.min(4, Math.floor(offset));
+      if (i === 4 || offset - i < 0.65) out[i] = Math.max(out[i] ?? 0, oak.master.level().rms);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    return out;
+  }, trial.cps);
+  expect(peaks, "four count-in beats plus the rhythm").toEqual(Array(5).fill(expect.any(Number)));
+  expect(Math.min(...peaks), JSON.stringify(peaks)).toBeGreaterThan(0.001);
+  await expect(page.getByRole("button", { name: /Count.in/ })).toBeVisible();
+  for (const id of hits) await cells.nth(Number(id)).click();
+  await page.getByRole("button", { name: "Play the grid" }).click();
+  await expect
+    .poll(
+      () =>
+        page.evaluate(
+          () =>
+            (
+              globalThis as unknown as { __oakStrudel: { master: { level(): { rms: number } } } }
+            ).__oakStrudel.master.level().rms,
+        ),
+      { intervals: [30, 50] },
+    )
+    .toBeGreaterThan(0.001);
+  await page.getByTestId("check-answer").click();
+  await expect(page.getByTestId("trial-feedback")).toHaveAttribute("data-correct", "true");
+  await expect(page.getByTestId("trial-feedback")).toContainText(/beat [1-4]|the & of [1-4]/);
+  await page.getByRole("button", { name: /Compare my hits/ }).click();
+  await expect(page.getByTestId("stage-text")).toHaveText("Your hits first, then Oak’s rhythm");
 });

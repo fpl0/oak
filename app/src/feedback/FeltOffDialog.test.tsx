@@ -135,7 +135,7 @@ test("opening captures once; Mod+Enter saves that moment, closes and clears", as
     errors: [],
   });
   expect(useFeltOff.getState().open).toBe(false);
-  expect(notices).toEqual([["Saved. Claude will read it."]]);
+  expect(notices).toEqual([["Saved on this device. Find it in Settings → Notes and reports."]]);
   open();
   expect(field().value).toBe("");
   expect(container.textContent).toContain("Next sketch");

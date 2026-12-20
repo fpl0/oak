@@ -110,7 +110,7 @@ export function toNEvents(res: HeadlessResult): NEvent[] {
     const onset = parseRat(e.begin);
     const end = parseRat(e.end);
     const s = typeof v.s === "string" ? v.s : undefined;
-    const bareS = s?.includes("_") ? s.slice(s.lastIndexOf("_") + 1) : s;
+    const bareS = s?.includes("_") && !s.startsWith("wt_") ? s.slice(s.lastIndexOf("_") + 1) : s;
     const drum = bareS && e.midi === null ? (DRUMS[bareS] ?? undefined) : undefined;
     const chordSymbol =
       typeof v._oakChord === "string" ? v._oakChord : typeof v.chord === "string" ? v.chord : undefined;

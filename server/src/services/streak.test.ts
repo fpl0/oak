@@ -142,6 +142,40 @@ describe("weeks", () => {
     expect(s.weeks).toBe(2);
   });
 
+  test("unpausing a paused current week before it closes evaluates it normally instead of freezing it as paused", () => {
+    h.server.deps.repos.settings.put("pausedWeeks", [W0], `${W0}T00:00:00.000Z`);
+    for (let i = 0; i < 5; i++) practise(addDays(W0, i));
+    expect(h.server.deps.repos.streak.week(W0)?.status).toBe("paused");
+    // Learner unpauses W0 before W1 closes it.
+    h.server.deps.repos.settings.put("pausedWeeks", [], `${addDays(W0, 5)}T12:00:00.000Z`);
+    const s = at(W1);
+    expect(h.server.deps.repos.streak.week(W0)?.status).toBe("met");
+    expect(s.weeks).toBe(1);
+    expect(s.bankedRests).toBe(1);
+  });
+
+  test("a late qualifying day landing in a tie-open week settles using banked rests when q + repaired + bank >= goal", () => {
+    // Earn 1 banked rest in W0.
+    for (let i = 0; i < 5; i++) practise(addDays(W0, i));
+    // W1 has 3 qualifying days; goal is 5, bank is 1 -> 3 + 1 < 5 -> tie-open on Monday of W2.
+    for (let i = 0; i < 3; i++) practise(addDays(W1, i));
+    const monday = at(W2);
+    expect(h.server.deps.repos.streak.week(W1)?.status).toBe("tie-open");
+    expect(monday.bankedRests).toBe(1);
+    expect(monday.repair?.missingDays).toBe(1);
+    // A late qualifying day lands on Sunday of W1 (q becomes 4; 4 + 1 bank === 5).
+    streak.qualify("review", { day: addDays(W1, 6) });
+    const after = at(W2);
+    expect(h.server.deps.repos.streak.week(W1)).toMatchObject({
+      qualifyingDays: 4,
+      bankedUsed: 1,
+      status: "met-banked",
+    });
+    expect(after.bankedRests).toBe(0);
+    expect(after.repair).toBeNull();
+    expect(after.weeks).toBe(2);
+  });
+
   test("the first week uses the pro-rated goal", () => {
     h.server.deps.repos.profile.patch({ onboardedAt: `${addDays(W0, 3)}T09:00:00.000Z` }); // Thursday
     for (let i = 3; i < 6; i++) practise(addDays(W0, i));

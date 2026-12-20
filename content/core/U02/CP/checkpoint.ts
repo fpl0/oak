@@ -24,24 +24,24 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
   covers: ["U02"],
   gated: ["P01", "P02", "P03", "P04", "P05", "P06", "N02", "D01"],
   levelSetting: ["E02", "V01"],
-  version: 2,
+  version: 5,
   authored: [
     {
       kind: "code-modify",
       id: "up-a-whole-step",
-      version: 1,
+      version: 2,
       role: "checkpoint",
       prompt:
-        "Move this line up a **whole step**: every note two half steps higher. Rewrite the note names or add `.transpose()`; either is fine.",
+        "Move every note up a **whole step** (two half steps). Keep the rhythm. Rewrite the notes, or add `.transpose()` with the number of half steps after `note(...)`.",
       skills: [
         { skill: "P06", w: 0.6 },
         { skill: "P03", w: 0.4 },
       ],
       hints: null,
-      code: { starter: mel("⟪c4 e4 g4 e4⟫") },
+      code: { starter: mel("c4 e4 g4 e4") },
       reference: { solutions: [mel("d4 f#4 a4 f#4")], bars: 1 },
       matcher: { m: "events", pitch: "absolute", rhythm: "onsets", durations: false },
-      target: { audible: true, showRoll: true },
+      target: { audible: false, showRoll: false },
       feedbackText: LETTER_FEEDBACK,
       tests: [
         { name: "reference", response: { code: mel("d4 f#4 a4 f#4") }, expect: "pass" },
@@ -93,20 +93,20 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
     {
       kind: "identify",
       id: "which-is-square",
-      version: 1,
+      version: 2,
       role: "checkpoint",
       prompt:
-        "Listen to the same four notes on two synth sounds, A and B. Pick the one played on the square wave.",
+        "Listen to the same four notes twice, first on A and then on B. Pick the square wave. You can play either sound separately.",
       skills: [{ skill: "D01", w: 1 }],
       hints: null,
-      stimulus: { src: "code", code: wave("sine"), bars: 1, showCode: false },
+      stimulus: { src: "code", code: wave("<sine square>"), bars: 2, showCode: false },
       cue: { context: "none", countInBars: 0, click: false, replays: -1 },
       answer: {
         ui: "choice",
         layout: "audio-cards",
         options: [
-          { id: "a", label: "A", audio: wave("sine") },
-          { id: "b", label: "B", audio: wave("square") },
+          { id: "a", label: "A", audio: wave("sine"), audioBars: 1 },
+          { id: "b", label: "B", audio: wave("square"), audioBars: 1 },
         ],
       },
       correct: { choice: ["b"] },
@@ -135,10 +135,11 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
   make: {
     kind: "code-make",
     id: "checkpoint-line",
-    version: 1,
+    title: "Your melody",
+    version: 2,
     role: "checkpoint",
     prompt:
-      "Write a line of two bars or more for the piano over the band, in note names like `e4`. Use at least five different notes; a sharp or a flat is welcome. Done when five or more different notes play.",
+      "Write a melody over the band in note names like `e4`. Aim for 2–4 bars. Use at least five different pitches on one line and let it run for at least two bars before it repeats. Try `piano` or `plainkeys`. Sharps and flats are optional.",
     skills: [{ skill: "P02", w: 1 }],
     hints: null,
     code: { starter: mel("<[c4 e4 g4 e4] [c4 e4 g4 ~]>") },
@@ -147,12 +148,13 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
     rubric: [
       {
         id: "five-notes",
-        label: "Five or more different notes",
+        label:
+          "One melody with five different pitches or more, written in note names across at least two bars",
         required: true,
         skills: ["P02"],
-        rule: "distinct-pitches",
-        track: "@melody",
-        min: 5,
+        rule: "custom",
+        fn: "first-riff",
+        params: { part: "named-line" },
       },
       {
         id: "on-the-staff",

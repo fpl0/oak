@@ -30,7 +30,7 @@ const ladder = (nudge: string, pointer: string, partial: string): HintLadder => 
   "auto",
 ];
 
-/** The A2 loop: the roots low, Am F C G as close triads from C3 to E4, the tune above them. */
+/** The A2 loop: the roots low, Am F C G as root-position close triads from C3 to E4, the tune above them. */
 const BASS = 'bass: note("<a1 f1 c2 g1>").s("sawtooth").lpf(400)';
 const CHORD_DEGREES = "<[0,2,4] [-2,0,2] [-5,-3,-1] [-1,1,3]>";
 const CHORDS = `chords: n("${CHORD_DEGREES}").scale("A3:minor").s("piano").gain(.5)`;
@@ -63,8 +63,8 @@ const ANSWER_STARTER = code(BASS, CHORDS, TUNE, vox("<[~ ~ 0 2] [~ 0 2 ~] [2 ~ ~
 const bar4 = (cell: string, at = "A3", tail = "") =>
   code(BASS, CHORDS, TUNE, vox(`<[~ ~ 0 2] [~ 0 2 ~] [2 ~ ~ 4] [${cell}]>`, at, tail));
 
-/** S6 (optional): verse and chorus; the chorus's chords spread wide. */
-const SPREAD = "<[-7,4,9] [-9,2,7] [-12,-1,4] [-8,3,8]>";
+/** S6 (optional): verse and chorus; the chorus's chords spread upward cleanly above the bass. */
+const SPREAD = "<[0,4,9] [-2,2,7] [-5,-1,4] [-1,3,8]>";
 const sections = (chorus: string, verse = CHORD_DEGREES) =>
   code(
     `const chordsVerse = n("${verse}")`,
@@ -91,7 +91,7 @@ const withVox = (line: string) => code(BASS, CHORDS, TUNE, line);
 
 const NONE = { roll: false, staff: false, keyboard: false } as const;
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
-const DRUMS = { band: "band.aeolian-4bar", tracks: ["drums"] } as const;
+const DRUMS = { band: "band.aeolian-4bar", tracks: ["drums"], feel: "straight" } as const;
 
 /** Bar 4 of the counter-line: notes that start in the tune's gaps (beats 2 and 4), never with its notes. */
 const IN_THE_GAPS: RubricRule = {
@@ -127,7 +127,7 @@ const NOTES_OF_G: RubricRule = {
 
 export default defineLesson({
   id: "A2.L03",
-  version: 5,
+  version: 8,
   title: "Counter-Melody & Re-Voicing per Section",
   objective: "I can write a second line that answers the tune instead of copying it.",
   key: { tonic: "A", mode: "minor" },
@@ -149,13 +149,15 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "two-lines",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Follow the strings line under the tune in loop 1. Then listen to loop 2, the same loop without the strings, for what goes missing in the tune's pauses.",
+          "Follow the strings under the tune. Try singing just their last bar. When they drop out, can you sing their answer from memory?",
         skills: [{ skill: "D09", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Sing the tune’s last two notes. Where would you put a reply between them? Check the rests in the tune against the strings line.",
         items: [
           { code: HOOK, caption: "Loop 1: the tune, with a strings line under it.", bars: 4 },
           { code: LOOP, caption: "Loop 2: the same loop without the strings.", bars: 4 },
@@ -214,7 +216,7 @@ export default defineLesson({
         hints: ladder(
           "Go bar by bar and look for a strings note that starts on a beat where the tune starts nothing. In which bars do you find one?",
           "Go one bar at a time: a strings note that starts on an empty beat of the tune counts. Bar 1's strings notes both start with tune notes.",
-          "Bars 2 and 4 each have one. In bar 1 the tune steps down from C to A: look at the strings on the same two beats.",
+          "Look at bar 2 beat 2, bar 3 beat 4, and bar 4 where the strings fill both pauses. In bar 1 the tune steps down from C to A: look at the strings on the same two beats.",
         ),
         code: { starter: HOOK },
         mustPlayLoops: 1,
@@ -282,7 +284,6 @@ export default defineLesson({
         },
         target: { audible: true, showRoll: false },
         // The override serves both rules of the rubric, so it stays neutral and names no notes.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
         hints: ladder(
           "Find the beats of bar 4 where the tune is silent: those are where the strings answer. Which beats are they?",
           "The bracket for bar 4 holds four steps, one per beat; `~` is a beat where the strings rest. `n` counts from 0, so degree 5 is `n` 4.",
@@ -351,6 +352,7 @@ export default defineLesson({
       exercise: {
         kind: "identify",
         id: "its-own-tune",
+        reviewPart: { track: "vox", label: "The strings alone" },
         version: 1,
         role: "check",
         prompt:
@@ -376,7 +378,7 @@ export default defineLesson({
         correct: { choice: ["copy"] },
         feedbackText: {
           "id.wrong":
-            "Not this one. Every strings note started together with a note of the tune and went the same way it did.",
+            "Not this one. Listen to when the strings start each note and which way they move compared with the main tune: together in the same shape, or moving on their own?",
         },
         srs: [{ family: "fam.snd.roles", mode: "review-if-due" }],
         tests: [
@@ -403,52 +405,57 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Spread the chorus chords in `chordsChorus`: in each of the four stacks, move the root down an octave and the 3rd up an octave. Leave `chordsVerse` as it is. Done when no two notes of a chorus chord are closer than a 4th.",
+          "Spread the chorus chords upward in `chordsChorus`: in each of the four stacks, keep the root in place above the bass and move the 3rd up an octave. Leave `chordsVerse` as it is. Done when no two notes of a chorus chord are closer than a 4th.",
         skills: [{ skill: "D09", w: 1 }],
         code: { starter: SPREAD_STARTER },
         reference: { solutions: [sections(SPREAD)], bars: 8 },
         matcher: {
-          m: "rubric",
-          rules: [
+          m: "all",
+          of: [
             {
-              id: "spread-chorus",
-              label:
-                "Chorus chords spread: neighbouring notes in each chord at least a 4th (5 half steps) apart",
-              required: true,
-              skills: ["D09"],
-              rule: "custom",
-              fn: "stack-intervals",
-              params: {
-                track: "chords",
-                semitones: [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24],
-              },
-              section: { section: "chorus" },
+              m: "rubric",
+              rules: [
+                {
+                  id: "spread-chorus",
+                  label:
+                    "Chorus chords spread: neighbouring notes in each chord at least a 4th (5 half steps) apart",
+                  required: true,
+                  skills: ["D09"],
+                  rule: "custom",
+                  fn: "stack-intervals",
+                  params: {
+                    track: "chords",
+                    semitones: [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24],
+                  },
+                  section: { section: "chorus" },
+                },
+              ],
             },
+            { m: "pcset", perOnset: false, bass: false, tracks: ["chords"] },
           ],
         },
         constraints: [{ c: "must-use", tool: "tb.arrange", feedback: "code.must-use" }],
         target: { audible: true, showRoll: false },
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
         hints: ladder(
           "Look at the stacks in `chordsChorus` and find the two notes that sit closest together. Which are they?",
           "In each stack the lowest number is the root and the next one up the 3rd. Seven steps of `n` make an octave in this scale.",
-          "For the first chord, the root 0 becomes -7. Do the same to the 3rd, upward.",
+          "Keep the root and 5th where they sit above the bass, and move the 3rd up seven scale steps in each stack.",
         ),
         tests: [
           { name: "reference", response: { code: sections(SPREAD) }, expect: "pass" },
           {
-            name: "spread upward instead: the root kept, the 3rd lifted",
-            response: { code: sections("<[0,4,9] [-2,2,7] [-5,-1,4] [-1,3,8]>") },
+            name: "spread in first inversion: 3rd at the bottom, root and 5th an octave higher",
+            response: { code: sections("<[2,7,11] [0,5,9] [-3,2,6] [1,6,10]>") },
             expect: "pass",
           },
           {
-            name: "spread, with the root doubled",
-            response: { code: sections("<[-7,0,4,9] [-9,-2,2,7] [-12,-5,-1,4] [-8,-1,3,8]>") },
+            name: "spread upward, with the root doubled on top",
+            response: { code: sections("<[0,4,9,14] [-2,2,7,12] [-5,-1,4,9] [-1,3,8,13]>") },
             expect: "pass",
           },
           {
             name: "spread and struck twice a bar",
-            response: { code: sections("<[-7,4,9]*2 [-9,2,7]*2 [-12,-1,4]*2 [-8,3,8]*2>") },
+            response: { code: sections("<[0,4,9]*2 [-2,2,7]*2 [-5,-1,4]*2 [-1,3,8]*2>") },
             expect: "pass",
           },
           {
@@ -469,6 +476,12 @@ export default defineLesson({
             expect: "fail",
             feedback: ["rubric.unmet"],
           },
+          {
+            name: "wide intervals on the wrong chords",
+            response: { code: sections("<[1,5,10] [0,4,9] [-4,0,5] [2,6,11]>") },
+            expect: "fail",
+            feedback: ["harmony.pcset"],
+          },
         ],
       },
     },
@@ -481,10 +494,10 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "a-second-line",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Write a counter-melody in the empty `vox` line. Start notes where the tune holds or rests, move the other way when both move, and never copy the tune. Keep it under the tune. Any sound works. This loop plays your song's second verse. Done when the `vox` line moves on its own at least half the time.",
+          "Give `vox` a counter-melody. Let both lines change notes and play in each half of the four bars. Move independently at least half the time, in opposite directions or while one voice holds. Avoid doubling the tune for more than two beats. Try answering from above or below.",
         skills: [
           { skill: "D09", w: 0.6 },
           { skill: "M07", w: 0.4 },
@@ -496,12 +509,12 @@ export default defineLesson({
           {
             id: "answers-the-tune",
             label:
-              "The `vox` line moves on its own (while the tune holds, or the other way) at least half the time, and never doubles the tune for more than two beats",
+              "Two moving lines, at least half their moves independent, with no doubling beyond two beats",
             required: true,
             skills: ["D09", "M07"],
             rule: "custom",
             fn: "counter-melody",
-            params: { melody: "mel", counter: "vox", minIndependence: 0.5 },
+            params: { melody: "mel", counter: "vox", minIndependence: 0.5, moving: true },
           },
           {
             id: "own-register",
@@ -524,8 +537,7 @@ export default defineLesson({
             strength: "beat",
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{label}: not yet. {detail}." },
         hints: ladder(
           "Find the places where the tune leaves room: beats where it starts nothing. Where are they?",
           "On the roll, find the beats where the tune starts nothing, and the places where it steps down. A second line can start a note on the first and step up against the second.",
@@ -573,6 +585,18 @@ export default defineLesson({
           {
             name: "the strings line of the lesson, turned down until it is not heard",
             response: { code: withVox(vox(VOX_DEGREES, "A3", "").replace(".gain(.5)", ".gain(.02)")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the counter-line hangs on one note",
+            response: { code: withVox(vox("4*4")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the second line disappears after its opening",
+            response: { code: withVox(vox("<[0 2] ~ ~ ~>")) },
             expect: "fail",
             feedback: ["rubric.unmet"],
           },

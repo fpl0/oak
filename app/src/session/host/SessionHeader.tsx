@@ -4,6 +4,7 @@
 import type { SessionPlan } from "@oak/api";
 import { clsx } from "clsx";
 import { Check, Pause } from "lucide-react";
+import { warmupOrder, warmupPosition } from "../../drills/warmup-plan.ts";
 import { IS_MAC } from "../../ui/keys/KeymapProvider.tsx";
 import { Button } from "../../ui/kit/Button.tsx";
 import { Kbd } from "../../ui/kit/basics.tsx";
@@ -76,12 +77,11 @@ export function SessionHeader({ title, lessonHasWrap = false }: { title: string;
         : b === "make" && keepalive
           ? "Riff"
           : LABEL[b];
-  const detail =
-    block === "warmup"
-      ? `Set ${Math.min(warmupIndex + 1, plan.warmup.items.length)} of ${plan.warmup.items.length}`
-      : block === "new"
-        ? title
-        : null;
+  let detail = block === "new" ? title : null;
+  if (block === "warmup") {
+    const { position, total } = warmupPosition(warmupOrder(plan.warmup.items), warmupIndex);
+    detail = position === null ? "Listening break" : `Set ${position} of ${total}`;
+  }
 
   return (
     <div className="flex flex-col gap-3" data-testid="session-header">

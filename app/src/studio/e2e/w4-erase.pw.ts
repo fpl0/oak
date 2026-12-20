@@ -5,7 +5,7 @@
 // ("A: now" / "B: version 1") and no live A/B strip. Run only at the wave gate (W4 Task 6 B7), after stage B has
 // registered the `erase-pass` and `matched-compare` slots and turned off the live A/B for version compare (B2).
 import { expect, type Page, test } from "@playwright/test";
-import { createSketch, openSketch, unlockFirstLessons } from "./helpers.ts";
+import { createSketch, openSketch, rms, typeAtEnd, unlockFirstLessons } from "./helpers.ts";
 
 const CODE = [
   "setcpm(90/4)",
@@ -58,10 +58,11 @@ test("the erase pass mutes each part in turn, reads crowding only after, and lea
   // Run once so the editor holds the pattern Oak reads.
   await page.locator(".cm-content").click();
   await page.keyboard.press("ControlOrMeta+Enter");
+  await expect(page.getByTestId("workbench")).toHaveAttribute("data-playing", "1");
 
   await page.getByTestId("erase-open").click();
   const pass = page.getByTestId("erase-pass");
-  await expect(pass).toContainText("this is not about having fewer parts");
+  await expect(pass).toContainText("Nothing changes in the code until you choose an edit");
   await expect(pass.getByTestId("erase-reading")).toHaveCount(0);
   const before = await mutedNow(page);
 
@@ -84,6 +85,7 @@ test("the erase pass mutes each part in turn, reads crowding only after, and lea
 
   // The pass is over: the learner's own mutes are back, and only now Oak's reading.
   await expect(pass.getByTestId("erase-after")).toBeVisible();
+  await expect(page.getByTestId("workbench")).toHaveAttribute("data-playing", "1");
   expect(await mutedNow(page)).toEqual(before);
   const reading = pass.getByTestId("erase-reading");
   await expect(reading).toBeVisible();
@@ -98,6 +100,71 @@ test("the erase pass mutes each part in turn, reads crowding only after, and lea
   await page.keyboard.press("ControlOrMeta+Z");
   await expect(page.locator(".cm-content")).not.toContainText("_bass:");
   expect(errors).toEqual([]);
+});
+
+test("the erase pass plays an unsaved draft from rest and stops locally without saving a version", async ({
+  page,
+}) => {
+  const id = await createSketch(page, "Preview from rest", CODE);
+  const versions: string[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "POST" && r.url().includes(`/sketches/${id}/versions`)) versions.push(r.url());
+  });
+  await openSketch(page, id);
+  await typeAtEnd(page, "// Keep this draft");
+  await page.getByTestId("mute-bass").click();
+  await page.getByTestId("erase-open").click();
+  const start = page.getByTestId("erase-start");
+  await expect(start).toBeFocused();
+  await start.press("Enter");
+  const playing = page.getByTestId("workbench");
+  await expect(playing).toHaveAttribute("data-playing", "1");
+  await expect(page.getByTestId("erase-step")).toContainText("Playing with drums");
+  expect(await rms(page)).toBeGreaterThan(0.0001);
+  expect(await mutedNow(page)).toEqual(["bass"]);
+  await page.getByTestId("erase-compare").click();
+  expect(await mutedNow(page)).toEqual(["bass", "drums"]);
+  await expect(page.getByTestId("mute-drums")).toHaveAttribute("aria-pressed", "true");
+  await page.getByTestId("erase-play").click();
+  await expect(playing).toHaveAttribute("data-playing", "0");
+  await page.getByTestId("erase-compare").click();
+  await expect(playing).toHaveAttribute("data-playing", "1");
+  await page.getByTestId("erase-miss").click();
+  await expect(page.getByTestId("erase-step")).toHaveAttribute("data-part", "chords");
+  await page.getByTestId("erase-close").click();
+  await expect(playing).toHaveAttribute("data-playing", "0");
+  await expect(page.getByTestId("erase-open")).toBeFocused();
+  expect(await mutedNow(page)).toEqual(["bass"]);
+  await expect(page.locator(".cm-content")).toContainText("// Keep this draft");
+  await page.getByTestId("erase-open").click();
+  await start.click();
+  await expect(playing).toHaveAttribute("data-playing", "1");
+  await typeAtEnd(page, " while editing");
+  await expect(page.locator(".cm-content")).toBeFocused();
+  await expect(page.locator(".cm-content")).toContainText("// Keep this draft while editing");
+  await expect(page.getByTestId("erase-pass")).toContainText("Your draft changed");
+  await expect(playing).toHaveAttribute("data-playing", "0");
+  expect(await mutedNow(page)).toEqual(["bass"]);
+  expect(versions).toEqual([]);
+  // An intentional Run still creates the next version after a preview.
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await expect.poll(() => versions.length).toBe(1);
+});
+
+test("the erase pass follows a selected loop and returns its mutes", async ({ page }) => {
+  const id = await createSketch(page, "Keep my loop", CODE);
+  await openSketch(page, id);
+  await page.getByTestId("loop-toggle").click();
+  await page.getByTestId("erase-open").click();
+  await page.getByTestId("erase-start").click();
+  const wb = page.getByTestId("workbench");
+  await expect(wb).toHaveAttribute("data-looping", "1");
+  await page.getByTestId("erase-compare").click();
+  expect(await mutedNow(page)).toEqual(["drums"]);
+  await page.getByTestId("erase-close").click();
+  await expect(wb).toHaveAttribute("data-playing", "0");
+  await expect(page.getByTestId("loop-toggle")).toHaveAttribute("aria-pressed", "true");
+  expect(await mutedNow(page)).toEqual([]);
 });
 
 test("Compare with version 1 is the matched compare in the aside, with no live A/B strip", async ({

@@ -227,7 +227,12 @@ test("J2.L04 without U14.CP and a locked track capstone, each opened by URL, say
   await expect(page.getByRole("link", { name: "Back to Today" })).toBeVisible();
   await page.goto("/capstone/JC1");
   await expect(main).toContainText("Not open yet", { timeout: 60_000 });
-  await expect(main).toContainText("A capstone never holds back a lesson");
+  await expect(main).toContainText("Opens after the first jazz checkpoint.");
+  await expect(main).toContainText("You can keep taking lessons until you’re ready.");
+  await expect(main.getByRole("link", { name: "See the course map" })).toHaveAttribute(
+    "href",
+    "/oak?view=course",
+  );
   await expect(main).not.toContainText(/failed|behind/i);
   expect(problems).toEqual([]);
 });

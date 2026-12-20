@@ -10,10 +10,13 @@ import { useEffect, useId, useRef, useState } from "react";
 import { unitSongOfUnit } from "../../../content/unit-songs/index.ts";
 import { formatDate } from "../lib/format.ts";
 import { usePageTitle } from "../lib/nav.ts";
+import { changeSolo, type SoloSelection, soloLabels } from "../lib/solo.ts";
+import { StudyLink } from "../listen/StudyRoom.tsx";
 import { Button, buttonClass } from "../ui/kit/Button.tsx";
 import { EmptyState, Page } from "../ui/kit/basics.tsx";
 import { SegmentedControl } from "../ui/kit/Controls.tsx";
 import { ErrorState, LoadingState } from "../ui/kit/QueryState.tsx";
+import { isReducedMotion } from "../ui/theme/motion.ts";
 import { ReleasePlayButton } from "./AlbumSongs.tsx";
 import {
   useIntroducedTerms,
@@ -23,9 +26,9 @@ import {
   useUnitSong,
 } from "./hooks.ts";
 import { nowId, ofUnit, takeId } from "./ids.ts";
-import { type SongView, type SongViewPart, songBandOf, songViewOf } from "./model.ts";
+import { playableTakes, type SongView, type SongViewPart, songBandOf, songViewOf } from "./model.ts";
 import { NewSong } from "./NewSong.tsx";
-import { playSong, setSongLoop, setSongMutes, stopSong, useSongPlay } from "./player.ts";
+import { playSong, setSongLoop, setSongMutes, stopSong, useSongPlay, useSongPlayState } from "./player.ts";
 import { ringTonesOf, SongCover } from "./SongCover.tsx";
 import { SongRelease } from "./SongGrew.tsx";
 import { SongGrid } from "./SongGrid.tsx";
@@ -36,7 +39,9 @@ import {
   cellsHeldBy,
   cellsSentence,
   detailUpTo,
+  grewSentence,
   lessonsInSong,
+  mixCountLine,
   partMutes,
   releaseOffer,
   SONG_STAGE_WORDS,
@@ -44,7 +49,9 @@ import {
   sectionAtBar,
   songStage,
   styleName,
+  whereWords,
 } from "./surfaces-model.ts";
+import { takeParts } from "./take-parts.ts";
 
 export function SongPage({ unitId, song: given }: { unitId: string; song?: UnitSongDef }) {
   const def = given ?? unitSongOfUnit(unitId as UnitId);
@@ -92,9 +99,8 @@ export function SongPage({ unitId, song: given }: { unitId: string; song?: UnitS
   );
 }
 
-export interface PartState {
+export interface PartState extends SoloSelection<SongPartId> {
   muted: ReadonlySet<SongPartId>;
-  solo: SongPartId | null;
 }
 
 function SongBody({
@@ -112,6 +118,8 @@ function SongBody({
   const view = songViewOf(def, detail, introduced);
   const id = nowId(def.unit);
   const play = useSongPlay(id);
+  const active = useSongPlayState().id;
+  const anotherVersion = active !== null && active !== id && ofUnit(def.unit)(active);
   const [parts, setParts] = useState<PartState>({ muted: new Set(), solo: null });
   const mutesOf = (tracks: readonly string[]) => partMutes(def, detail, parts, tracks);
   // Mutes follow the rows while the song plays.
@@ -123,9 +131,7 @@ function SongBody({
   });
   const band = songBandOf(def, detail, { flavour: detail.flavour });
   const showBars = introduced.has("term.bar");
-  const looping = play.loop
-    ? (view.sections.find((s) => s.startBar === play.loop?.fromBar)?.id ?? null)
-    : null;
+  const looping = play.loop ? view.sections.find((s) => s.startBar === play.loop?.fromBar) : null;
   const onLoop = (s: { startBar: number; bars: number } | null) => {
     const loop = s ? { fromBar: s.startBar, bars: s.bars } : null;
     if (play.playing || play.loading) setSongLoop(id, loop);
@@ -133,15 +139,16 @@ function SongBody({
   };
   const toggle = (part: SongPartId, what: "mute" | "solo") =>
     setParts((p) => {
-      if (what === "solo") return { ...p, solo: p.solo === part ? null : part };
+      if (what === "solo") return { muted: p.muted, ...changeSolo(p, part) };
       const muted = new Set(p.muted);
       if (muted.has(part)) muted.delete(part);
       else muted.add(part);
       return { ...p, muted };
     });
   const lessons = lessonsInSong(def, detail);
+  const mix = mixCountLine(band);
   const at = play.bar === null ? null : sectionAtBar(view, play.bar);
-  const atLabel = at ? view.sections.find((s) => s.id === at)?.label : null;
+  const section = at ? view.sections.find((s) => s.id === at) : null;
 
   return (
     <div className="flex flex-col gap-10" data-testid="song-page">
@@ -157,9 +164,17 @@ function SongBody({
         <div className="flex min-w-0 flex-col gap-3">
           <TitleEditor unitId={def.unit} title={detail.title} arrived={arrived} />
           <p className="text-text-2 tabular-nums" data-testid="song-page-meta">
-            {SONG_STAGE_WORDS[songStage(detail, lessons)]} · {lessons.done} of {lessons.of} lessons in it ·{" "}
+            {SONG_STAGE_WORDS[songStage(detail, lessons)]} · {lessons.done} of {lessons.of} lessons saved ·{" "}
             {blocksLine(view)}
           </p>
+          {mix && (
+            <p className="text-sm text-text-2" data-testid="song-mix-count">
+              {mix}{" "}
+              <a className="text-link" href="#song-history-h">
+                See how it grew
+              </a>
+            </p>
+          )}
           <StyleSwitch unitId={def.unit} flavour={detail.flavour} playingId={id} />
         </div>
       </header>
@@ -183,17 +198,29 @@ function SongBody({
                 per change of the M and S buttons. */}
             <p className="text-sm text-text-2" data-testid="song-page-now">
               <span aria-live="polite">
-                {looping
-                  ? `Looping ${view.sections.find((s) => s.id === looping)?.label}. Click it again to play on.`
-                  : play.playing && atLabel
-                    ? `Playing ${atLabel}${showBars && play.bar !== null ? `, bar ${play.bar + 1} of ${view.lengthBars}` : ""}.`
-                    : "Click a section's name to loop it. M mutes a part, S plays it alone."}
+                {anotherVersion
+                  ? "You’re previewing another version. This grid controls the latest one."
+                  : looping
+                    ? `Looping ${whereWords(view, [looping])}. Choose it again to play on.`
+                    : play.playing && section
+                      ? `Playing ${whereWords(view, [section])}${showBars && play.bar !== null ? `, bar ${play.bar + 1} of ${view.lengthBars}` : ""}.`
+                      : "Choose a section to loop it. M mutes a part. Select S on one or more parts to hear them together."}
               </span>{" "}
               <span aria-live="polite" className="font-medium text-text" data-testid="song-page-parts">
                 {partsLine(view, parts)}
               </span>
             </p>
           </div>
+          {parts.solo !== null && (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => setParts((p) => ({ muted: p.muted, solo: null }))}
+            >
+              Clear solo
+            </Button>
+          )}
+          <StudyLink unitId={def.unit} compact />
           {looping && (
             <Button
               size="sm"
@@ -205,16 +232,16 @@ function SongBody({
             </Button>
           )}
         </div>
-        <div className="rounded-card border border-border bg-surface p-4 shadow-card">
+        <div className="min-w-0 rounded-card border border-border bg-surface p-4 shadow-card">
           <SongGrid
             view={view}
-            follows={ofUnit(def.unit)}
-            loopSection={looping}
+            follows={(playing) => playing === id}
+            loopSection={looping?.id ?? null}
             onLoop={onLoop}
             showBars={showBars}
             rowControls={(p) => <PartControls part={p} state={parts} onToggle={toggle} />}
             // A muted part, or every part but the soloed one, is drawn faded and struck through, as it sounds.
-            silent={(p) => parts.muted.has(p.id) || (parts.solo !== null && parts.solo !== p.id)}
+            silent={(p) => (parts.solo !== null ? !soloLabels(parts).includes(p.id) : parts.muted.has(p.id))}
           />
         </div>
       </section>
@@ -229,10 +256,10 @@ function SongBody({
 /** Which parts are muted or soloed, in words ("Kick muted.", "Only Snare plays."); empty when every part plays. */
 export function partsLine(view: Pick<SongView, "parts">, state: PartState): string {
   const name = (id: SongPartId) => view.parts.find((p) => p.id === id)?.name ?? id;
-  if (state.solo !== null)
-    return state.muted.has(state.solo)
-      ? `${name(state.solo)} plays alone but is muted: nothing plays.`
-      : `Only ${name(state.solo)} plays.`;
+  if (state.solo !== null) {
+    const labels = soloLabels(state).map(name);
+    return labels.length === 1 ? `Only ${labels[0]} plays.` : `${andList(labels)} play together.`;
+  }
   const muted = view.parts.filter((p) => state.muted.has(p.id)).map((p) => p.name);
   return muted.length > 0 ? `${andList(muted)} muted.` : "";
 }
@@ -247,7 +274,7 @@ function PartControls({
   onToggle(part: SongPartId, what: "mute" | "solo"): void;
 }) {
   const muted = state.muted.has(part.id);
-  const solo = state.solo === part.id;
+  const solo = soloLabels(state).includes(part.id);
   const pill = (on: boolean) =>
     clsx(
       // 24px targets (WCAG 2.5.8), 4px apart, with an outline that reads as a button when off (about 3:1 on the card).
@@ -272,8 +299,14 @@ function PartControls({
       <button
         type="button"
         aria-pressed={solo}
-        aria-label={`Play ${part.name} alone`}
-        title={`Play ${part.name} alone`}
+        aria-label={`Solo ${part.name}`}
+        title={
+          solo
+            ? `Stop soloing ${part.name}`
+            : state.solo !== null
+              ? `Add ${part.name} to the solo group`
+              : `Play ${part.name} alone`
+        }
         className={pill(solo)}
         onClick={() => onToggle(part.id, "solo")}
         data-testid="part-solo"
@@ -307,15 +340,16 @@ function TitleEditor({ unitId, title, arrived }: { unitId: string; title: string
   useEffect(() => {
     if (!arrived) return;
     const main = document.getElementById("main");
-    const reduced =
-      document.documentElement.dataset.motion === "reduced" ||
-      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    main?.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
+    main?.scrollTo({ top: 0, behavior: isReducedMotion() ? "auto" : "smooth" });
     heading.current?.focus({ preventScroll: true });
   }, [arrived]);
   const save = async () => {
     const next = (draft ?? "").trim();
-    if (!next || next === title) return setDraft(null);
+    if (!next || next === title) {
+      setError(null);
+      setDraft(null);
+      return;
+    }
     try {
       await rename.mutateAsync({ params: { unitId: unitId as UnitId }, body: { title: next } });
       setDraft(null);
@@ -366,7 +400,12 @@ function TitleEditor({ unitId, title, arrived }: { unitId: string; title: string
         maxLength={60}
         onChange={(e) => setDraft(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === "Escape") setDraft(null);
+          if (e.key === "Escape") {
+            e.preventDefault();
+            e.stopPropagation();
+            setError(null);
+            setDraft(null);
+          }
         }}
         className="h-12 min-w-[16rem] flex-1 rounded-control border border-control-border bg-control px-3 font-display text-2xl"
         data-testid="song-rename-field"
@@ -374,7 +413,14 @@ function TitleEditor({ unitId, title, arrived }: { unitId: string; title: string
       <Button type="submit" variant="primary" loading={rename.isPending}>
         Save
       </Button>
-      <Button onClick={() => setDraft(null)}>Cancel</Button>
+      <Button
+        onClick={() => {
+          setError(null);
+          setDraft(null);
+        }}
+      >
+        Cancel
+      </Button>
       {error && (
         <p role="alert" className="w-full text-sm text-issue">
           {error}
@@ -448,7 +494,9 @@ function AlbumLine({ def, detail }: { def: UnitSongDef; detail: UnitSongDetail }
         <SongRelease unitId={def.unit} song={def} listen={false} />
       ) : offer === "not-yet" ? (
         <p className="text-text-2" data-testid="song-album-wait">
-          You can release this song once you finish {releasePointWords(def.releaseAfter, titleOf)}.
+          {detail.releases.length > 0 && detail.takes.length === 0
+            ? "You can still play your releases below. To put the song back on the album, save a new Make in this unit."
+            : `You can release this song once you finish ${releasePointWords(def.releaseAfter, titleOf)}.`}
         </p>
       ) : null}
       {detail.releases.length > 0 && (
@@ -505,11 +553,15 @@ function TakeHistory({
           How it grew
         </h2>
         <p className="text-text-2">
-          Oak plays all of it so far. Your first Make in this unit adds the first ring.
+          {detail.releases.length > 0
+            ? "The original sketches are no longer here. Your releases above still play as you saved them."
+            : "Oak plays all of it so far. Your first Make in this unit adds the first ring."}
         </p>
       </section>
     );
   const tones = ringTonesOf(def, detail.takes);
+  const playable = new Set(playableTakes(detail));
+  const rests = new Set(view.cells.filter((c) => c.rests).map((c) => `${c.part}@${c.section}`));
   return (
     <section aria-labelledby="song-history-h" className="flex flex-col gap-3" data-testid="song-history">
       <h2 id="song-history-h" className="text-h3">
@@ -518,8 +570,15 @@ function TakeHistory({
       <ol className="relative flex flex-col">
         {detail.takes.map((t, i) => {
           const held = cellsHeldBy(def, detail, t.id);
+          const available = playable.has(t);
           const now = cellsSentence(view, held);
           const took = cellsSentence(view, t.cells);
+          const parts = available ? takeParts(def, t) : null;
+          const voiceLine =
+            parts && (held.some((key) => rests.has(key)) || parts.sounds.size)
+              ? grewSentence(view, held, parts.played, parts.sounds)
+              : null;
+          const name = titleOf(t.lessonId) ?? t.lessonId;
           return (
             <li
               key={t.id}
@@ -536,26 +595,30 @@ function TakeHistory({
                 />
               </span>
               <div className="min-w-0">
-                <p className="font-medium">{titleOf(t.lessonId) ?? t.lessonId}</p>
+                <p className="font-medium">{name}</p>
                 <p className="text-sm text-text-2">
-                  {now
-                    ? `${now}${took && took !== now ? ` (it took ${took})` : ""}`
-                    : took
-                      ? `It took ${took}; later lessons took all of it over.`
-                      : "It holds no block now."}
+                  {!available
+                    ? "This sketch needs review in Studio. Oak left it out of playback."
+                    : now
+                      ? (voiceLine ?? now)
+                      : took
+                        ? `Later saves replaced this take. It originally covered ${took}.`
+                        : "This take left the arrangement unchanged."}
                 </p>
                 <p className="text-xs text-text-3">
-                  {formatDate(t.createdAt)}
+                  {formatDate(t.createdAt)} · Studio v{t.sketchVersion}
                   {t.backfilled ? " · Oak added it from your Make in that lesson" : ""}
-                  {t.reviewBeforeRun ? " · from a backup: checked before it plays" : ""}
+                  {t.reviewBeforeRun ? " · from a backup" : ""}
                 </p>
               </div>
               <div className="flex flex-wrap items-center justify-end gap-2">
                 <SongPlayButton
                   id={takeId(def.unit, t.id)}
-                  band={songBandOf(def, detailUpTo(detail, t.id), { flavour: detail.flavour })}
+                  band={
+                    available ? songBandOf(def, detailUpTo(detail, t.id), { flavour: detail.flavour }) : null
+                  }
                   label="Play this version"
-                  ariaLabel={`Play the song as it was after ${titleOf(t.lessonId) ?? t.lessonId}`}
+                  ariaLabel={`Play the song after ${name}, take ${i + 1}`}
                   size="sm"
                   variant="ghost"
                   data-testid="song-take-play"
@@ -563,9 +626,10 @@ function TakeHistory({
                 <Link
                   to="/studio/$sketchId"
                   params={{ sketchId: t.sketchId }}
+                  aria-label={`Open the sketch for ${name} in Studio. Take ${i + 1} is v${t.sketchVersion} under Versions.`}
                   className="text-sm text-link underline-offset-2 hover:underline"
                 >
-                  Code
+                  Sketch
                 </Link>
               </div>
             </li>

@@ -7,7 +7,8 @@ import type { BleedCheck } from "@oak/audio";
 import { levelText, limiterWords, type MasterReading } from "@oak/audio/master-meter";
 import type { SingTolCents } from "@oak/content-kit";
 import type { PitchFrame } from "@oak/pitch";
-import { median } from "@oak/pitch";
+import { median, rmsDb, TRACKER_DEFAULTS } from "@oak/pitch";
+import { isDesktopApp } from "../lib/app-update.ts";
 import { formatNoteMidi } from "../lib/notes.ts";
 
 /** ux §4.7 `mic.noise`: below −45 dBFS is quiet enough. */
@@ -92,19 +93,32 @@ export interface TapVerdict {
   body: string;
 }
 
-export function tapVerdict(r: { latencyMs: number; jitterMs: number; taps: number }): TapVerdict {
-  if (r.taps < MIN_TAPS || !Number.isFinite(r.latencyMs))
+export function tapVerdict(r: {
+  latencyMs: number;
+  jitterMs: number;
+  taps: number | null;
+  matches?: number;
+}): TapVerdict {
+  if (r.taps !== null && r.taps < MIN_TAPS)
     return {
       ok: false,
       title: "Not enough taps to measure",
-      body: `Oak caught ${r.taps} of 16. Tap Space (or the pad) on each click, then try again.`,
+      body: `Oak needs at least ${MIN_TAPS} different clicks. Listen to the first two, then tap once per click.`,
+    };
+  if (!Number.isFinite(r.latencyMs) || (r.matches !== undefined && r.matches < MIN_TAPS))
+    return {
+      ok: false,
+      title: "Oak couldn’t line up enough taps with the clicks",
+      body:
+        (r.matches === undefined ? "" : `Your taps lined up with ${r.matches} different clicks. `) +
+        `Listen for two clicks, then tap once per click for at least ${MIN_TAPS} clicks. Try Space or the pad.`,
     };
   const ms = Math.round(r.latencyMs);
   if (r.latencyMs > HIGH_TAP_MS)
     return {
       ok: true,
       title: `Your taps land ${ms} ms after the click`,
-      body: "That looks like Bluetooth latency. Oak allows for it, and timing grades will be a little looser.",
+      body: "Bluetooth can add delay. Oak allows for the delay it measured and gives you more room on timing.",
     };
   return {
     ok: true,
@@ -167,9 +181,9 @@ export function rangeWords(r: RangeLike): { title: string; detail: string } {
   };
 }
 
-/** A range is believable when it spans at least a few notes and sits inside the human voice (E1–C6). */
+/** A range is believable when it spans at least a few notes and sits inside the human voice (E1–G6). */
 export function rangeOk(r: RangeLike): boolean {
-  return r.highMidi - r.lowMidi >= 3 && r.lowMidi >= 28 && r.highMidi <= 84;
+  return r.highMidi - r.lowMidi >= 3 && r.lowMidi >= 28 && r.highMidi <= 91;
 }
 
 /**
@@ -267,11 +281,31 @@ export function micProblemOf(e: unknown): { problem: "denied" | "no-device" } | 
   const name = e instanceof Error ? e.name : "";
   const reason =
     typeof e === "object" && e !== null && "reason" in e ? (e as { reason: unknown }).reason : null;
-  if ((name === "MicError" && reason === "denied") || name === "NotAllowedError")
-    return { problem: "denied" };
-  if ((name === "MicError" && reason === "no-device") || name === "NotFoundError")
-    return { problem: "no-device" };
+  if (reason === "denied" || name === "NotAllowedError") return { problem: "denied" };
+  if (reason === "no-device" || name === "NotFoundError") return { problem: "no-device" };
   return { message: e instanceof Error ? e.message : String(e) };
+}
+
+/** Shared error copy for voice parts: maps mic permission/device errors to calm guidance. */
+export function micErrorNotice(
+  e: unknown,
+  fallbackTitle: string,
+  desktop = isDesktopApp(),
+): { title: string; body: string } {
+  const p = micProblemOf(e);
+  if ("problem" in p && p.problem === "denied")
+    return {
+      title: "Microphone access is off",
+      body: desktop
+        ? "Oak doesn't have microphone access. Open System Settings › Privacy & Security › Microphone, switch Oak on, then try again, or set this up later."
+        : "The browser refused the microphone. Allow it from the icon left of the address bar, or set this up later.",
+    };
+  if ("problem" in p && p.problem === "no-device")
+    return {
+      title: "No microphone found",
+      body: "Reconnect your microphone or choose another in Settings › Voice, then try again, or set this up later.",
+    };
+  return { title: fallbackTitle, body: "message" in p ? p.message : String(e) };
 }
 
 /** A latency in words for the result rows: "136 ms early", "91 ms late", "on the click". */
@@ -285,16 +319,26 @@ export function latencyWords(ms: number): string {
 export const VOICED_CHECKS_BEFORE_ANYWAY = 2;
 export const offerRoomAnyway = (voicedChecks: number) => voicedChecks >= VOICED_CHECKS_BEFORE_ANYWAY;
 
-/** A frame is voiced at the pipeline's clarity gate (contracts §8.1 rule 1). */
-export const voiced = (f: PitchFrame, clarity = 0.9) => f.clarity >= clarity && f.hz > 0;
+export interface VoiceGate {
+  clarityMin?: number;
+  rmsMinDb?: number;
+}
+
+/** A frame is voiced at the pipeline's clarity and RMS gates (contracts §8.1 rule 1). */
+export function voiced(f: PitchFrame, gate?: number | VoiceGate): boolean {
+  const clarityMin = typeof gate === "number" ? gate : (gate?.clarityMin ?? TRACKER_DEFAULTS.clarityMin);
+  const rmsMinDb =
+    typeof gate === "number" ? TRACKER_DEFAULTS.rmsMinDb : (gate?.rmsMinDb ?? TRACKER_DEFAULTS.rmsMinDb);
+  return f.clarity >= clarityMin && rmsDb(f.rms) >= rmsMinDb && f.hz > 0;
+}
 
 export const midiOfHz = (hz: number) => 69 + 12 * Math.log2(hz / 440);
 
 /** The live readout ("Hum anything"): the median MIDI of the last few voiced frames, or null. */
-export function liveMidi(frames: readonly PitchFrame[], last = 5): number | null {
+export function liveMidi(frames: readonly PitchFrame[], last = 5, gate?: VoiceGate): number | null {
   const v = frames
     .slice(-last * 2)
-    .filter((f) => voiced(f))
+    .filter((f) => voiced(f, gate))
     .slice(-last);
   if (v.length < Math.min(3, last)) return null;
   return median(v.map((f) => midiOfHz(f.hz)));
@@ -366,8 +410,8 @@ export function outputGuidance(kind: OutputChoice): {
     };
   return {
     tone: "info",
-    title: "Wired headphones: the best set-up",
-    body: "No delay, and the mic hears only you.",
+    title: "Wired headphones",
+    body: "A cable keeps the delay small when you tap. Headphones also help keep the backing music out of the microphone.",
   };
 }
 

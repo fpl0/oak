@@ -6,7 +6,7 @@ import { syllabus } from "../../../content/syllabus.ts";
 import { skillGraphFromDefs } from "../lib/content-model.ts";
 import { blurbOf, faceLabel, SKILL_BLURBS } from "./blurbs.ts";
 import { ancestorsOf, buildMapGraph, unitOfSession } from "./graph.ts";
-import { edgeKey, familiesOf, practiseTarget, unitProgress, whatsNext } from "./guide.ts";
+import { edgeKey, familiesOf, mapDestination, practiseTarget, unitProgress, whatsNext } from "./guide.ts";
 import { layoutOak, overlaps } from "./layout.ts";
 import { clampView, ensureVisible, fitAll, fitWidth, neighbour, rowIntoView, zoomAt } from "./nav.ts";
 import { isVoiceSkill, minutesOf, reviveAction, withQuiet } from "./revive.ts";
@@ -249,6 +249,30 @@ describe("shading (contracts §7.10)", () => {
 });
 
 describe("what's next", () => {
+  test("the map never offers a locked or unwritten session, or a fallback to Today", () => {
+    const model = {
+      authored: new Set(["J4.L03", "J4.L04"]),
+      lessonStatus: new Map([
+        ["J4.L03", "in_progress"],
+        ["J4.L04", "locked"],
+        ["J5.L01", "available"],
+      ]),
+      locked: new Set(["JC3", "J.CP2"]),
+    };
+    expect(mapDestination("J4.L03", model)).toEqual({
+      to: "/learn/$lessonId",
+      params: { lessonId: "J4.L03" },
+      search: { from: "map" },
+    });
+    expect(mapDestination("J.CP1", model)).toEqual({
+      to: "/checkpoint/$unitId",
+      params: { unitId: "J.CP1" },
+    });
+    expect(mapDestination("JC2.S2", model)).toEqual({ to: "/capstone/$id", params: { id: "JC2" } });
+    for (const id of ["J4.L04", "J5.L01", "J.CP2", "JC3.S1", "unknown"])
+      expect(mapDestination(id, model), id).toBeNull();
+  });
+
   test("a lesson highlights what it introduces and the prerequisites feeding it", () => {
     const p = whatsNext({ next: "U01.L04" } as Pick<CourseProgress, "next">, syllabus, graph);
     expect(p.kind).toBe("lesson");
@@ -275,6 +299,13 @@ describe("what's next", () => {
     expect(whatsNext({ next: "U05.L01" }, syllabus, graph).written).toBe(true);
   });
 
+  test("the Transcription Gym has a destination even without a leaf", () => {
+    const gym = whatsNext({ next: "GYM.01" }, syllabus, graph);
+    expect(gym.kind).toBe("gym");
+    expect(gym.title).toBe("Transcription Gym · GYM.01");
+    expect(gym.targets).toEqual([]);
+  });
+
   test("nothing next, nothing highlighted", () => {
     expect(whatsNext({ next: null }, syllabus, graph).targets).toEqual([]);
     expect(whatsNext(undefined, syllabus, graph).sessionId).toBeNull();
@@ -282,8 +313,17 @@ describe("what's next", () => {
 });
 
 describe("practise this", () => {
+  const pulse = { id: "R01", introducedBy: "U01.L01", kind: "production", category: "rhythm" };
   const fam = (id: string, skill: string, w = 1) =>
-    ({ id, title: id, skills: [{ skill, w }] }) as unknown as FamilyDef;
+    ({
+      id,
+      title: id,
+      generator: "test",
+      categories: [],
+      answer: "tap",
+      unlock: { lesson: pulse.introducedBy },
+      skills: [{ skill, w }],
+    }) as unknown as FamilyDef;
   const families = [fam("fam.x.a", "R01", 0.5), fam("fam.x.b", "R01", 1), fam("fam.x.c", "R01/cat", 0.2)];
   const ctx = (cards: { cardId: string; status: "active" | "deferred" }[], status: [string, string][]) => ({
     families,
@@ -293,33 +333,33 @@ describe("practise this", () => {
   });
 
   test("families are ordered by weight and match categories", () => {
-    expect(familiesOf("R01", families).map((f) => f.id)).toEqual(["fam.x.b", "fam.x.a", "fam.x.c"]);
+    expect(familiesOf(pulse, families).map((f) => f.id)).toEqual(["fam.x.b", "fam.x.a", "fam.x.c"]);
   });
 
   test("goes to the strongest family the learner has a live card for", () => {
     const t = practiseTarget(
-      { id: "R01", introducedBy: "U01.L01" },
+      pulse,
       ctx(
         [
           { cardId: "fam.x.b", status: "deferred" },
           { cardId: "fam.x.a", status: "active" },
         ],
-        [],
+        [["U01.L01", "completed"]],
       ),
     );
     expect(t).toEqual({ kind: "family", familyId: "fam.x.a", title: "fam.x.a" });
   });
 
   test("falls back to the open lesson, then to a locked note", () => {
-    const open = practiseTarget({ id: "R01", introducedBy: "U01.L01" }, ctx([], [["U01.L01", "completed"]]));
+    const open = practiseTarget(pulse, ctx([], [["U01.L01", "completed"]]));
     expect(open).toEqual({ kind: "lesson", lessonId: "U01.L01", title: "Lesson U01.L01", completed: true });
-    const locked = practiseTarget({ id: "R01", introducedBy: "U01.L01" }, ctx([], []));
+    const locked = practiseTarget(pulse, ctx([], []));
     expect(locked.kind).toBe("locked");
   });
 
   test("an open lesson with no lesson file is never offered: it is still being written", () => {
     const t = practiseTarget(
-      { id: "C01", introducedBy: "U05.L01" },
+      { id: "C01", introducedBy: "U05.L01", kind: "concept", category: "chords" },
       { ...ctx([], [["U05.L01", "available"]]), authored: new Set(["U01.L01"]) },
     );
     expect(t).toEqual({ kind: "locked", lessonId: "U05.L01", title: "Lesson U05.L01", unwritten: true });
@@ -356,6 +396,22 @@ describe("unit progress", () => {
     expect(p.get("U02")?.current).toBe(false);
     // Capstone sessions belong to no unit.
     expect([...unitProgress(syllabus, new Map(), "C0.S1").values()].some((x) => x.current)).toBe(false);
+  });
+
+  test("track units count every listed lesson, including sound side lessons and the optional jazz lesson", () => {
+    const mixed = unitProgress(
+      syllabus,
+      new Map([
+        ["A1.L01", "completed"],
+        ["A1.L02", "in_progress"],
+        ["A1.L05", "completed"],
+        ["J2.L04", "completed"],
+      ]),
+      "U03.L03",
+    );
+    expect(mixed.get("A1")).toMatchObject({ done: 2, total: 7, current: false });
+    expect(mixed.get("J2")).toMatchObject({ done: 1, total: 4, current: false });
+    expect(mixed.get("U03")).toMatchObject({ done: 0, current: true });
   });
 });
 

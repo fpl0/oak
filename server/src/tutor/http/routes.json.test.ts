@@ -33,6 +33,8 @@ describe("JSON routes", () => {
         backends: [
           { id: "anthropic-api", ok: true, active: true },
           { id: "claude-cli", ok: false, reason: "unreachable" },
+          { id: "codex-cli", ok: false, reason: "not_installed", billing: "external" },
+          { id: "agy-cli", ok: false, reason: "not_installed", billing: "external" },
         ],
       });
     }

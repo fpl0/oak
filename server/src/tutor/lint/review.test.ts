@@ -60,8 +60,10 @@ describe("a try-it is in the piece's key", () => {
 
   test("chord symbols are read by root and triad quality", () => {
     expect(
-      chordsIn('chords: chord("<C^7 Dm7 [G7 Bo7] F#m7b5/A>!2")').map((c) => `${c.pc}${c.quality}`),
-    ).toEqual(["0", "2m", "7", "11o", "6o"]);
+      chordsIn('chords: chord("<C^7 Dm7 [G7 Bo7] F#m7b5/A Caug G+7>!2")').map((c) => `${c.pc}${c.quality}`),
+    ).toEqual(["0", "2m", "7", "11o", "6o", "0aug", "7aug"]);
+    // Harmonic minor's III+ (Caug in A harmonic minor) is recognized as augmented, not major.
+    expect(tryKeyProblem('chords: chord("<Am Caug E7 Am>").voicing()', ["A harmonic minor"])).toBeNull();
   });
 });
 
@@ -184,6 +186,9 @@ describe("prose stays inside the learner's vocabulary", () => {
       expect(r.say.length).toBeGreaterThan(8);
       expect(r.term === null || r.term.startsWith("term.")).toBe(true);
     }
+    const rc = HARMONY_TERMS.find((r) => r.term === "term.rhythm-changes");
+    expect(rc?.say).toBe("the 32-bar AABA jazz form");
+    expect(rc?.say).not.toContain("I Got Rhythm");
   });
 });
 

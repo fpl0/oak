@@ -5,7 +5,7 @@
 // X2: every song of its pool that has an answer key passes each check with its own layers, and the known-wrong
 // drafts fail the check they break (contracts §6.6 X2: bass ≥ 0.90, then changes ≥ 0.85, then melody ≥ 0.85).
 // The measured tables are printed (`bun test … capstone-content-wave5`), one line per piece.
-import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type {
@@ -40,6 +40,9 @@ const table: string[] = [];
 
 beforeAll(async () => {
   await initRealm({ toolbox: [...toolbox], lockdown: false });
+});
+afterAll(async () => {
+  await initRealm({ toolbox: [], lockdown: false });
 });
 
 const pct = (x: number) => x.toFixed(3);

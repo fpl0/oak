@@ -10,6 +10,8 @@ export interface ToastItem {
   tone: ToastTone;
   title: string;
   body?: string;
+  /** A new status for the same operation replaces its previous outcome. */
+  replaceKey?: string;
   /** Auto-dismiss after this many ms; 0 keeps it until closed. */
   timeoutMs: number;
   action?: { label: string; run(): void };
@@ -27,7 +29,10 @@ export const useToasts = create<ToastStore>((set) => ({
   push(t) {
     const id = nextId++;
     const item: ToastItem = { timeoutMs: t.tone === "error" ? 8000 : 4000, ...t, id };
-    set((s) => ({ items: [...s.items.slice(-3), item] }));
+    set((s) => {
+      const earlier = t.replaceKey ? s.items.filter((i) => i.replaceKey !== t.replaceKey) : s.items;
+      return { items: [...earlier.slice(-3), item] };
+    });
     return id;
   },
   dismiss(id) {
@@ -36,6 +41,8 @@ export const useToasts = create<ToastStore>((set) => ({
 }));
 
 export const toast = {
+  replace: (replaceKey: string, tone: ToastTone, title: string, body?: string) =>
+    useToasts.getState().push({ replaceKey, tone, title, ...(body ? { body } : {}) }),
   info: (title: string, body?: string) =>
     useToasts.getState().push({ tone: "info", title, ...(body ? { body } : {}) }),
   success: (title: string, body?: string) =>

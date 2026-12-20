@@ -25,7 +25,7 @@ const ladder = (nudge: string, pointer: string, partial: string): HintLadder => 
   "auto",
 ];
 
-/** The hook, bar by bar. Bars 2 and 6 both sit over IV (F), so they can trade places (S5). */
+/** The hook, bar by bar. */
 const BARS = [
   "[0 1 2 ~]",
   "[3 4 5 ~]",
@@ -38,8 +38,9 @@ const BARS = [
 ] as const;
 const tune = (bars: readonly string[]) => `<${bars.join(" ")}>`;
 const HOOK = code(mel(tune(BARS)));
-/** The same eight bars with bars 2 and 6 swapped: the high point comes in bar 2 and the rest falls away. */
-const EARLY = code(mel(tune([BARS[0], BARS[5], BARS[2], BARS[3], BARS[4], BARS[1], BARS[6], BARS[7]])));
+/** S5: two versions of the hook's final four bars. Swap the middle bars to move the high F. */
+const EARLY = code(mel(tune([BARS[4], BARS[5], BARS[6], BARS[7]])));
+const LATE = code(mel(tune([BARS[4], BARS[6], BARS[5], BARS[7]])));
 
 /** S2: a line read as code before it is heard. It climbs to C5 in bar 2 and walks back to home. */
 const PREDICT = code(mel("<[0 1 2 4] [5 7 ~ 6] [5 4 2 1] [0@3 ~]>"));
@@ -81,15 +82,17 @@ const GAP_REFERENCE = GAP("[0 ~ 4 3]", "[2 ~ 7 6]");
 const ARPEGGIOS = "<[0 2 4 7] [3 5 7 10] [0 2 4 7] [4 6 8 11] [0 2 4 7] [3 5 7 10] [4 6 8 11] [7 ~ ~ ~]>";
 const MAKE_STARTER = code(mel(ARPEGGIOS));
 
-const BAND = { band: "band.phrase-8bar", tracks: ["drums", "bass", "chords"] } as const;
-const DRUMS = { band: "band.phrase-8bar", tracks: ["drums"] } as const;
+const BAND = { band: "band.phrase-8bar", tracks: ["drums", "bass", "chords"], feel: "straight" } as const;
+const DRUMS = { band: "band.phrase-8bar", tracks: ["drums"], feel: "straight" } as const;
 const NONE = { roll: false, staff: false, keyboard: false } as const;
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
 const STAFF = { roll: false, staff: "treble", keyboard: false } as const;
 
+const contour = (line: string) => code(mel(line));
+
 export default defineLesson({
   id: "U07.L01",
-  version: 6,
+  version: 9,
   title: "Shape",
   objective: "I can shape a melody: mostly steps, a leap or two, and one high point placed on purpose.",
   key: { tonic: "C", mode: "major" },
@@ -315,28 +318,27 @@ export default defineLesson({
         id: "where-is-the-top",
         version: 1,
         role: "practice",
-        prompt:
-          "Play both cards: the same eight bars in two orders. Card A reaches its highest note in bar 2, card B in bar 6. Pick the card whose second half still sounds as if it is going somewhere.",
+        prompt: "Play both four-bar phrases. Which one reaches its highest note after the halfway point?",
         skills: [{ skill: "M01", w: 1 }],
         hints: ladder(
-          "Listen to what each card does after its highest note. Is there anything left to build towards?",
-          "Listen to the second half of each card. Does it build, or wind down?",
-          "Card A peaks in bar 2. Play bars 5 to 8 of it: is there anything still to come?",
+          "Trace the tune in the air. When is your hand highest?",
+          "Count four beats per bar. Focus on the first beat of bars 2 and 3.",
+          "Listen for the leap up to a high F. In which version does it arrive in bar 3?",
         ),
-        stimulus: { src: "code", code: HOOK, bars: 8, showCode: false },
+        stimulus: { src: "code", code: LATE, bars: 4, showCode: false },
         cue: { context: "none", countInBars: 0, click: false, replays: -1 },
         answer: {
           ui: "choice",
           layout: "audio-cards",
           options: [
-            { id: "early", label: "Card A: the top in bar 2", audio: EARLY },
-            { id: "late", label: "Card B: the top in bar 6", audio: HOOK },
+            { id: "early", label: "Card A", audio: EARLY, audioBars: 4 },
+            { id: "late", label: "Card B", audio: LATE, audioBars: 4 },
           ],
         },
         correct: { choice: ["late"] },
         feedbackText: {
           "id.wrong":
-            "Listen to card A again from bar 3: after its high note in bar 2 there is nowhere left to go. Card B saves it for bar 6.",
+            "Not that one. Count four beats per bar as you trace the tune up: listen for whether the highest leap lands before or after the halfway point.",
         },
         tests: [
           { name: "late", response: { answer: { choice: ["late"] } }, expect: "pass" },
@@ -359,6 +361,26 @@ export default defineLesson({
       exercise: {
         kind: "all",
         id: "hear-the-shape",
+        listeningRetakes: [
+          {
+            id: "steps",
+            clips: [
+              { partId: "shape-climbs", code: contour("<[0 1 2 3] [4 5 7@2]>") },
+              { partId: "shape-valley", code: contour("<[7 6 5 3] [5 6 7@2]>") },
+              { partId: "shape-falls", code: contour("<[7 5 4 3] [2 1 0@2]>") },
+              { partId: "shape-arch", code: contour("<[0 1 2 4] [2 1 0@2]>") },
+            ],
+          },
+          {
+            id: "skips",
+            clips: [
+              { partId: "shape-falls", code: contour("<[7 6 5 3] [2 1 0@2]>") },
+              { partId: "shape-arch", code: contour("<[0 2 3 6] [5 3 0@2]>") },
+              { partId: "shape-climbs", code: contour("<[0 1 2 3] [5 6 7@2]>") },
+              { partId: "shape-valley", code: contour("<[7 5 4 1] [2 4 7@2]>") },
+            ],
+          },
+        ],
         version: 1,
         role: "check",
         prompt:
@@ -582,25 +604,25 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "one-high-point",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Rewrite the eight bars of your song's second part so the tune moves mostly by step, reaches its highest note once, in bars 5 to 8, and ends on home. Done when at least 6 in 10 moves go to the next degree up or down.",
+          "Write two moving phrases beginning in bars 1 and 5. Take at least 6 in 10 moves by step. Reach your highest note just once, in bars 5–8, and end on C in bar 8. Try singing the shape before choosing the numbers.",
         skills: [{ skill: "M01", w: 1 }],
         // As in S4: the labels carry the numbers, so the rules' "semitones" details stay out of sight.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{label}: not yet. {detail}." },
         code: { starter: MAKE_STARTER },
         bars: [8, 8],
         saveAs: "sketch",
         rubric: [
           {
             id: "mostly-steps",
-            label: "At least 6 in 10 moves go to the next degree up or down (a repeated note is not a move)",
+            label: "Mostly steps, one high point in bars 5–8 and a return to C in bar 8",
             required: true,
             skills: ["M01"],
-            rule: "step-ratio",
-            track: "@melody",
-            min: 0.6,
+            rule: "custom",
+            fn: "melody-shape",
+            params: { part: "high" },
           },
           {
             id: "span",
@@ -611,15 +633,6 @@ export default defineLesson({
             rule: "range",
             track: "@melody",
             maxSpan: 17,
-          },
-          {
-            id: "home",
-            label: "The last note is home, degree 1",
-            required: false,
-            skills: ["M01"],
-            rule: "ends-on-degree",
-            track: "@melody",
-            degrees: ["1"],
           },
         ],
         hints: ladder(
@@ -661,6 +674,23 @@ export default defineLesson({
             },
             expect: "fail",
             feedback: ["rubric.unmet"],
+          },
+          {
+            name: "a good step ratio but the peak is too early",
+            response: { code: code(mel("<0 1 2 3 2 1 0 0>")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the peak twice",
+            response: { code: code(mel("<0 1 2 1 2 3 3 0>")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "a late peak and a long note home",
+            response: { code: code(mel("<0 1 2 1 2 [3 2 1] 0@2>")) },
+            expect: "pass",
           },
         ],
       },

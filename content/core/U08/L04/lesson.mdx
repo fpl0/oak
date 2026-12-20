@@ -1,33 +1,33 @@
 {/* U08.L04 Lock with the Kick: prose only, one <Step> per step of lesson.ts. Code lives in lesson.ts. */}
 
 <Step id="S1">
-Your bass knows which notes to play now: roots, 5ths, octaves, approach tones. This lesson is about when it plays them. Here the Band plays the four-chord loop under drums and a bass written in code.
+Both loops use the same bass notes. Listen for a difference in timing.
 
 <Example id="hook" views="code,roll" autoplay />
 
-<OnPass>Loop 1 rubs: the bass and the kick agree on some hits and not on others, and the low end sounds cluttered. In loop 2 every bass note starts with a kick, and the bottom of the groove snaps into place.</OnPass>
+<OnPass>In Loop 1 the bass plays on beat 2, then the kick answers on the ‘and’. In Loop 2 the bass waits half a beat and they hit together.</OnPass>
 </Step>
 
 <Step id="S2">
-`const` gives a pattern a name. Written once at the top, `hits` can be used by any line below it, as many times as you like.
+Use `const` to name a rhythm once. Write the pattern in quotes. In `.struct(hits)` use the name without quotes to share it between parts.
 
 <Predict exercise="how-many-together" />
 </Step>
 
 <Step id="S3">
-Two lines, one rhythm. Change it in one place and see what follows.
+Predict which parts will move if you shift a single `x` inside `hits`. Try it.
 
 <Example id="change-the-rhythm" views="code,roll" />
 
-<OnPass>Every line that says `hits` moves when `hits` changes: here, the kick and the bass. The middle hit lands on the “and” of 2, between the beats, and leans the groove into beat 3.</OnPass>
+<OnPass>The kick and bass both read `hits`. In the original groove their middle note is in the fourth of eight slots. Count ‘1 and 2 **and**’ to find it.</OnPass>
 </Step>
 
 <Step id="S4">
-The bass is busy and the kick is not.
+Try giving the bass the kick’s rhythm by name. That way you can change them both on the next pass.
 
 <Editor exercise="give-the-bass-the-kicks-rhythm" />
 
-<OnPass>Kick and bass now start every note together, so you hear one low, round hit instead of two parts. That is a **groove lock**, and in funk and much modern pop it is the first thing a bass player listens for.</OnPass>
+<OnPass>Starting the bass notes with the kick creates a **groove lock**. Listen again to beat 2. How does the groove feel with the bass and kick together?</OnPass>
 </Step>
 
 <Step id="S5">
@@ -39,15 +39,15 @@ Feel the shared rhythm in your hands before you write your own.
 </Step>
 
 <Step id="S6">
-Now by ear alone, with grooves you have not heard.
+On the first listen, tap just the kick. Keep that rhythm going. On the next listen, do the starts of the bass notes meet your taps? Ignore how long the notes ring for now.
 
 <EarDrill family="fam.rhy.groove-lock" level={1} trials={6} />
 
-<OnPass>Locked or loose, you can now hear which. Oak brings these back in your warm-ups.</OnPass>
+<OnPass>Try tapping the kick with one hand and the bass with the other. Where do your hands meet?</OnPass>
 </Step>
 
 <Step id="S7">
-Your kick and bass play the last two loud parts of your song, under your chords from Root–Five–Octave and the tune above them. The bass's notes came from the last three lessons; now its rhythm comes from the drums. A backbeat on top, the way your first grooves had it, finishes the groove.
+Tap a new rhythm that puts at least one hit between the beats. Give it to the kick and bass. Try moving just that shared hit. Which version fits the tune above your last two loud parts?
 
 <Make exercise="kick-and-bass-as-one" />
 

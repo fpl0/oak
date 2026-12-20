@@ -76,7 +76,12 @@ export function chartSlots(source: AnalysisSource): ChartSlot[] {
 export function expectedNumerals(slots: readonly ChartSlot[]): string[] {
   return slots.map((s, i) => {
     const next = slots[i + 1];
-    return displayRN(romanOf(s.chord, s.key, next && next.bar >= s.bar ? next.chord : undefined));
+    const sameKey =
+      next !== undefined &&
+      next.bar >= s.bar &&
+      next.key.tonic === s.key.tonic &&
+      next.key.mode === s.key.mode;
+    return displayRN(romanOf(s.chord, s.key, sameKey ? next.chord : undefined));
   });
 }
 

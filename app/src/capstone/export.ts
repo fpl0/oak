@@ -4,10 +4,11 @@
 // export is a download, never stored. Pure.
 import type { AlbumSource } from "@oak/api";
 import { OakApiError } from "@oak/api";
-import type { BandDef, CapstoneDef, FlavourId, KeySpec } from "@oak/content-kit";
+import type { BandDef, CapstoneDef, FlavourId, KeySpec, MeterId } from "@oak/content-kit";
 import { type EvalOptions, type EvalResult, normalize, sectionsFromAst } from "@oak/grader";
 import type { BandSetup, MuteMap } from "@oak/strudel";
 import { PieceRenderError, type RenderPieceRequest } from "@oak/strudel/offline";
+import { bpmToCps } from "@oak/theory";
 import { bandCodeAt } from "../../../content/bands/index.ts";
 import { type SketchBand, bandSetupFor as sketchBandSetup } from "../studio/model.ts";
 import { bandKeyText, bandTracksFor } from "./content.ts";
@@ -108,11 +109,12 @@ export function versionBandOf(band: unknown, key: KeySpec | null, ctx: ExportBan
 
 /** The render request for a released version, exactly as `album.source` says it plays. */
 export function renderRequestOf(
-  source: Pick<AlbumSource, "code" | "band" | "key" | "mutes">,
+  source: Pick<AlbumSource, "code" | "band" | "key" | "mutes" | "meter" | "bpm">,
   ctx: ExportBandContext = { bands: [], capstone: null },
-): Pick<RenderPieceRequest, "code" | "band" | "key" | "mutes"> {
+): Pick<RenderPieceRequest, "code" | "band" | "key" | "mutes" | "defaultCps"> {
   return {
     code: source.code,
+    ...(source.meter && source.bpm ? { defaultCps: bpmToCps(source.bpm, source.meter) } : {}),
     band: exportBandOf(source.band, source.key, ctx),
     key: source.key,
     mutes: muteMapOf(source.mutes),
@@ -207,10 +209,11 @@ export function renderableCode(code: string, bars: number): string {
 export async function pieceLength(
   code: string,
   analyze: (code: string, opts: EvalOptions) => Promise<EvalResult>,
+  meter: MeterId = "4/4",
 ): Promise<number> {
   const stated = statedBars(code);
   if (stated !== null) return stated;
-  const ev = await analyze(code, { mode: "capstone", bars: MAX_CAPSTONE_BARS, lint: null, meter: "4/4" });
+  const ev = await analyze(code, { mode: "capstone", bars: MAX_CAPSTONE_BARS, lint: null, meter });
   if (!ev.ok) return 1;
-  return pieceBars(code, normalize(ev, { meter: "4/4" }).all);
+  return pieceBars(code, normalize(ev, { meter }).all);
 }

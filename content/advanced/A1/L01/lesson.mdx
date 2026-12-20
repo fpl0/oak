@@ -1,11 +1,11 @@
 {/* A1.L01 Waves & Harmonics: prose only, one <Step> per step of lesson.ts. Code lives in lesson.ts. */}
 
 <Step id="S1">
-In Tones & Timbres a sine sounded pure and a sawtooth buzzed. This lesson finds out why, starting from a loop like the ones you write: kick, snare, hats, a bass line and a two-bar riff.
+Low sine notes can be hard to hear on small speakers. If one disappears, follow the bass in the next pass and listen back at the same volume.
 
 <Example id="hook" views="code,roll" autoplay />
 
-<OnPass>In loop 2 the bass steps forward and the riff gains an edge, and no note changed. A sine is the plainest wave there is. The others carry more inside each note, and the rest of this lesson looks inside.</OnPass>
+<OnPass>Only the bass changes in Loop 2. A buzz above the low note helps it carry. In Loop 3 the riff gains a hollow edge. Listen for both colours again on one pitch.</OnPass>
 </Step>
 
 <Step id="S2">
@@ -15,7 +15,7 @@ Now the four waves one at a time, on a single note. Bright is the edge you just 
 </Step>
 
 <Step id="S3">
-A sound is air moving back and forth, many times a second. The scope draws that movement: time runs left to right, the air pushes up and pulls down. <CodeRef fn="scope" />
+A scope draws the audio signal. Time runs left to right. The height of the line shows how far the signal rises above or falls below zero. <CodeRef fn="scope" />
 
 <Example id="see-the-wave" views="code" />
 
@@ -27,11 +27,11 @@ Bar 2 hides something about bar 1. Listen to the sawtooth's single note, then to
 
 <Example id="notes-inside" views="code" />
 
-<OnPass>How many times a wave repeats each second is its **frequency**, counted in hertz (Hz): a2 is 110, a3 220, a4 440. Bar 2 climbs by about 110 each time, on the nearest notes of the keyboard. All six sound inside the sawtooth's a2. You hear one note, with quieter, higher notes stacked on it.</OnPass>
+<OnPass>How many times a wave repeats each second is its **frequency**, counted in hertz (Hz): a2 is 110, a3 220, a4 440. The sawtooth’s A2 contains tones at 110, 220, 330 Hz and so on. In bar 2 you hear the nearest keyboard notes to the first six tones. Some are only approximate. Play bar 1 again. Can you pick out the high A inside the low one?</OnPass>
 </Step>
 
 <Step id="S5">
-`.partials()` takes a list, one number per note in that stack, from the bottom. On a sawtooth, a square or a triangle, 1 keeps that note at the wave's own level, 0 leaves it out, and anything between turns it down. On a sine it does nothing, because a sine has only the bottom one. <CodeRef fn="partials" />
+`.partials()` takes a list, one number per note in that stack, from the bottom. A 1 keeps the note at the wave's own level, a 0 leaves it out, and anything between turns it down. A sawtooth uses every slot. A square and a triangle use only the odd slots, 1, 3, 5 and so on. On a sine the list does nothing. <CodeRef fn="partials" />
 
 <Editor exercise="build-a-sawtooth" />
 
@@ -39,19 +39,19 @@ Bar 2 hides something about bar 1. Listen to the sawtooth's single note, then to
 </Step>
 
 <Step id="S6">
-Each wave is a recipe of harmonics, and the ear can learn to tell the recipes apart.
+Listen past the drums. Follow the colour of the low notes as they move.
 
 <Choice exercise="odd-ones-only" />
 
-<OnPass>The square: harmonics 1, 3, 5 and up, none of the even ones. That gap is what makes it hollow, where the sawtooth, with all of them, buzzes.</OnPass>
+<OnPass>The square has only odd harmonics, 1, 3, 5 and so on. They give it a hollow edge. A sine sounds smoother, and a sawtooth has a brighter buzz.</OnPass>
 </Step>
 
 <Step id="S7">
-At the start of this lesson a wave was a name in `.s()`. Now you can open it and choose what it keeps. A sawtooth is one shape repeated at the note's frequency, and Oak keeps more shapes than the four you know: wavetables, each a single cycle cut from another sound, such as `wt_organ`, `wt_epiano`, `wt_chip` and `wt_voice`. Here the riff plays on those four, a bar each, while the scope draws each shape.
+A **wavetable** gives you another shape to use in `.s()`. Choose **Hear the example** to hear the same riff on `wt_organ`, `wt_epiano`, `wt_chip` and `wt_voice`, one bar each. Watch the scope as the sound changes.
 
 <Example id="wavetables" views="code" />
 
-A wavetable's harmonics are fixed by its shape, so `.partials()` is for the sawtooth, the square and the triangle. In your song, this loop plays the first part after the opening, under Oak's chords. A bass with harmonics carries on headphones and small speakers alike, because the ear hears its low note through the harmonics above it.
+Press **Play** to hear your own two-bar loop. It follows the opening of your song. Change one line at a time so you can hear what each change does. Try `.partials()` on a sawtooth, square or triangle. The same list can sound very different on each wave. A square skips the second slot, so `[1, 1]` still gives you just one harmonic.
 
 <Make exercise="voice-your-loop" />
 

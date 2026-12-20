@@ -7,10 +7,10 @@
 // (U06.L02), `const` and `.rootNotes()` (U08). Not yet: the quick change and the turnaround as named devices
 // (U11.L06), swing (U11.L07: this blues is straight, like a rock-and-roll blues). Spec: content/specs/U11.md.
 //
-// How it is graded (AUTHORING §17–§18): chords are compared as Roman numerals on the triad core (`harmony`
-// matcher, level `rn`, `qualityDepth: "triad"`), so C7 counts as I and a hand-voiced or differently voiced C7
-// passes too. The Make's required rule is `matches` against the standard form at `min: 0.9`: eleven bars of
-// twelve, so the quick change (IV in bar 2) and a last bar on I, both real blues, pass; twelve bars of I fail.
+// How it is graded (AUTHORING §17–§18): chords are compared as Roman numerals at seventh depth (`harmony`
+// matcher, level `rn`, `qualityDepth: "seventh"`), so C7 counts as I7 while plain triads or Cmaj7 fail. The Make's
+// required rule is `matches` against the standard form at `min: 0.9`: eleven bars of twelve, so the quick change
+// (IV in bar 2) and a last bar on I, both real blues, pass; twelve bars of I fail.
 // `blues-form`, the `bar-grid` chart answer and the 12-bar Band are planned (Build), so the exemplar uses
 // none of them. The key is C blues (contracts §6.6 C5): numerals read I7 IV7 V7, never V7/IV.
 import { type Degree, defineLesson, type HintLadder } from "@oak/content-kit";
@@ -29,11 +29,11 @@ const ladder = (nudge: string, pointer: string, partial: string): HintLadder => 
 /** The standard 12-bar blues in C, one chord a bar: I7 ×4, IV7 ×2, I7 ×2, V7 IV7 I7 V7. */
 const FORM = "<C7!4 F7!2 C7!2 G7 F7 C7 G7>";
 const changes = (form: string) => `const changes = "${form}"\n`;
-const CHORDS = 'chords: chord(changes).voicing().s("piano")';
+const CHORDS = 'chords: chord(changes).anchor("a4").voicing().s("piano")';
 /** The root of every bar, on every beat: the bass walks the form with the chords. */
 const BASS = 'bass: chord(changes).rootNotes(2).struct("x x x x").s("ebass").lpf(600)';
-/** A two-bar riff on the blues scale (U11.L03), the same over every chord: C E♭ F G | G♭ F C. */
-const RIFF = 'gtr: n("<[0 1 2 4] [3 2 0 ~]>").scale("C3:blues").s("crunch")';
+/** A two-bar riff on the blues scale (U11.L03), the same over every chord: C · F G | F E♭ C. */
+const RIFF = 'gtr: n("<[0 ~ 2 4] [2 1 0 ~]>").scale("C5:blues").s("crunch")';
 const piece = (form: string, ...lines: string[]) => code(changes(form), CHORDS, BASS, ...lines);
 
 const HOOK = piece(FORM, RIFF);
@@ -47,20 +47,20 @@ const ROOTS: Degree[] = ["1", "1", "1", "1", "4", "4", "1", "1", "5", "4", "1", 
 const MAKE_STARTER = piece("<C7!12>", RIFF);
 
 /** Drums from the Band (a 4-bar groove that loops under the 12 bars); chords and bass are the learner's. */
-const DRUMS = { band: "band.axis-4bar", tracks: ["drums"] } as const;
+const DRUMS = { band: "band.axis-4bar", tracks: ["drums"], feel: "straight" } as const;
 const NONE = { roll: false, staff: false, keyboard: false } as const;
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
 const NUMERALS = {
   m: "harmony",
   level: "rn",
-  qualityDepth: "triad",
+  qualityDepth: "seventh",
   inversion: false,
   harmonicRhythm: "given",
 } as const;
 
 export default defineLesson({
   id: "U11.L05",
-  version: 4,
+  version: 9,
   title: "Twelve Bars",
   objective: "I can play and write the 12-bar blues: I, IV and V in their twelve-bar order.",
   key: { tonic: "C", mode: "blues" },
@@ -83,15 +83,22 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "twelve-bars",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen to a twelve-bar blues in C twice: chords and bass alone, then with a riff on top. Listen for the stretch where the music feels furthest from home, and for the bar that sends it round again.",
+          "Listen to twelve bars twice. Count in three groups of four and follow the bass. Where does it first leave C? What leads into the repeat?",
         skills: [{ skill: "H10", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Hum the roots of the last four bars. Hear how the final chord turns the twelve-bar loop back to home.",
         items: [
-          { code: CHORDS_ONLY, caption: "Chords and bass alone, twelve bars, then round again.", bars: 12 },
+          {
+            code: CHORDS_ONLY,
+            caption: "Chords and bass alone, twelve bars, then round again.",
+            bars: 12,
+            withoutBand: true,
+          },
           {
             code: HOOK,
             caption: "The same twelve bars with the riff of The Dominant Seventh on top.",
@@ -112,7 +119,7 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          'The whole form is one string: `const changes = "<C7!4 F7!2 C7!2 G7 F7 C7 G7>"`. Inside `< >` each entry lasts one bar. Predict how long the first entry, `C7!4`, plays. Pick one answer, then listen to check it.',
+          'Here is the form in one string. `const changes = "<C7!4 F7!2 C7!2 G7 F7 C7 G7>"`. Inside `< >` each entry lasts one bar. What do you expect `!4` to do to the first C7?',
         skills: [{ skill: "F04", w: 1 }],
         hints: null,
         tests: [],
@@ -120,9 +127,9 @@ export default defineLesson({
         bars: 12,
         mode: "choose",
         choices: [
-          { id: "four-bars", label: "Four bars: `!4` repeats it four times, one bar each" },
-          { id: "four-beats", label: "Four beats: one bar" },
-          { id: "four-times-louder", label: "One bar, played four times as loud" },
+          { id: "four-bars", label: "C7 for four whole bars" },
+          { id: "four-beats", label: "C7 for just four beats" },
+          { id: "four-times-louder", label: "C7 four times louder for one bar" },
         ],
         correct: ["four-bars"],
       },
@@ -147,7 +154,7 @@ export default defineLesson({
         ],
         feedbackText: {
           "investigate.wrong":
-            "Not quite. Stop the loop and read the chord band bar by bar: C7 is I7, F7 is IV7, G7 is V7.",
+            "Not quite. Stop the loop and read the chord band bar by bar to see which three numerals appear and which bar introduces V7.",
         },
         hints: ladder(
           "Read the `changes` string from left to right. How many different chord names does it use?",
@@ -212,7 +219,7 @@ export default defineLesson({
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         feedbackText: {
           "harmony.rn":
-            "Bar {bar}: you have {got}, the blues has {exp} there. The last line is V IV I V: G7 F7 C7 G7 in C.",
+            "Bar {bar}: you have {got}, which does not match the last line of the blues. Follow V, IV, I, V in C, each written as a dominant seventh.",
         },
         hints: ladder(
           "The last line uses all three chords, and one of them has not sounded yet. Which chord is V in C?",
@@ -245,12 +252,25 @@ export default defineLesson({
             expect: "fail",
             feedback: ["code.edit-outside"],
           },
+          {
+            name: "plain triads without the 7",
+            response: { code: piece("<C7!4 F7!2 C7!2 G F C G>") },
+            expect: "fail",
+            feedback: ["harmony.rn"],
+          },
+          {
+            name: "major sevenths instead of dominant sevenths",
+            response: { code: piece("<C7!4 F7!2 C7!2 G^7 F^7 C^7 G^7>") },
+            expect: "fail",
+            feedback: ["code.locked-chord"],
+          },
         ],
       },
     },
     {
       id: "S5",
       kind: "ear",
+      earTrials: 6,
       title: "Where am I?",
       minutes: 1,
       graded: true,
@@ -298,7 +318,7 @@ export default defineLesson({
       exercise: {
         kind: "sing",
         id: "sing-the-blues-roots",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
           "Sing the bass of the twelve bars, one syllable a bar, 12 notes: do four times, fa twice, do twice, then sol, fa, do, sol. Hear the bars with their bass first, then sing in your own range.",
@@ -307,8 +327,10 @@ export default defineLesson({
           { skill: "H10", w: 0.4 },
         ],
         hints: [
-          { text: "Hold do through the first four bars; the change to fa is the first thing to listen for." },
-          { text: "Fa is four steps up from do, sol one more. The last line steps down sol, fa, do." },
+          { text: "Sing do once in each of the first four bars. Take a breath before the change to fa." },
+          {
+            text: "Fa is three steps up from do (degree 4), and sol is one step above fa. The last line moves sol, fa, drops a 4th to do, and ends on sol.",
+          },
           { text: "Hear it again, slower, and hum along before you sing.", replay: { rate: 0.75 } },
           "auto",
         ],
@@ -316,8 +338,8 @@ export default defineLesson({
         fallback: "identify",
         mode: "degree",
         stimulus: { src: "code", code: CHORDS_ONLY, bars: 12, showCode: false },
-        cue: { context: "cadence", countInBars: 1, click: false, replays: -1 },
-        target: { from: "degrees", degrees: ROOTS },
+        cue: { context: "tonic-chord", countInBars: 1, click: false, replays: -1 },
+        target: { from: "degrees", degrees: ROOTS, rhythm: "x" },
         labels: "syllables",
         tol: { cents: "learner", octave: "global", driftCompCents: 30, minCoverage: 0.4, passHitRate: 0.8 },
         showTrace: "live",
@@ -371,8 +393,6 @@ export default defineLesson({
             contains: ["b3"],
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
         hints: ladder(
           "A blues has twelve bars, most of them on I. Which bars are on IV, and which on V?",
           "Bars 5–6 are IV (F7), bars 9 and 10 are V and IV (G7 F7), bar 12 is V (G7).",
@@ -396,7 +416,7 @@ export default defineLesson({
             response: {
               code: piece(
                 "<C7!4 F7!2 C7!2 G7 F7 C7 G7 C7!4 F7!2 C7!2 G7 F7 C7 C7>",
-                'gtr: n("<[4 3 2 0] [~ 0 1 0]>").scale("C3:minor:pentatonic").s("crunch")',
+                'gtr: n("<[4 3 2 0] [~ 0 1 0]>").scale("C5:minor:pentatonic").s("crunch")',
               ),
             },
             expect: "pass",

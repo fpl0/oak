@@ -8,7 +8,7 @@ import {
   type SettingKey,
   SettingsSchema,
 } from "@oak/api";
-import { schemaVersion } from "../db/index.ts";
+import { schemaVersion, tx } from "../db/index.ts";
 import type { AppDeps } from "../deps.ts";
 import { badRequest } from "../errors.ts";
 import { isValidTimeZone } from "../lib/days.ts";
@@ -35,7 +35,13 @@ function checkProfilePatch(patch: Partial<Profile>): void {
 export function metaRoutes(mount: Mounter, d: AppDeps): void {
   const s = d.services;
 
-  mount("health", () => healthOf(d));
+  mount("health", async (_input, c) => {
+    if (d.config.bootToken) c.header("x-oak-boot", d.config.bootToken);
+    if (c.req.query("ready") === "1") {
+      return c.json({ ok: true }, 200, { "cache-control": "no-store" });
+    }
+    return await healthOf(d);
+  });
 
   // The desktop app only: a newer release on GitHub (asked at most once a day), else null.
   mount("app.update", () => d.updates.update());
@@ -93,6 +99,13 @@ export function metaRoutes(mount: Mounter, d: AppDeps): void {
 
   mount("data.reset", () => {
     s.backup.reset();
+    d.srs()?.resetCaches?.();
+    return { ok: true as const };
+  });
+
+  mount("data.restart", () => {
+    s.backup.restartCourse();
+    d.srs()?.resetCaches?.();
     return { ok: true as const };
   });
 
@@ -106,8 +119,10 @@ export function metaRoutes(mount: Mounter, d: AppDeps): void {
 
   mount("profile.calibration", ({ body }) => {
     checkProfilePatch(body.patch as Partial<Profile>);
-    d.repos.profile.addCalibration(body.kind, body.result, d.clock.now().toISOString());
-    return d.repos.profile.patch(body.patch as never);
+    return tx(d.db, () => {
+      d.repos.profile.addCalibration(body.kind, body.result, d.clock.now().toISOString());
+      return d.repos.profile.patch(body.patch as never);
+    });
   });
 
   // Wave 2 (docs/design/wave2.md §4).

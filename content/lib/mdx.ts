@@ -4,6 +4,7 @@
 import remarkMdx from "remark-mdx";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
+import { remarkTables } from "./remark-tables.ts";
 
 /** The MDX component set (architecture §3.3, plus `OnPass` from AUTHORING §9). */
 export const MDX_COMPONENTS = {
@@ -93,7 +94,7 @@ function attrValue(v: unknown): string | number | boolean {
 }
 
 export function parseMdx(source: string): ParsedMdx {
-  const tree = unified().use(remarkParse).use(remarkMdx).parse(source) as unknown as MdNode;
+  const tree = unified().use(remarkParse).use(remarkMdx).use(remarkTables).parse(source) as unknown as MdNode;
   const elements: MdxElement[] = [];
   const steps: string[] = [];
   const codeFences: number[] = [];

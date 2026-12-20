@@ -3,6 +3,7 @@
 // and two relative keys that score close are decided by which tonic triad stands on the bar lines and where the
 // music starts and ends. The clear cases keep their keys.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { AC2_PIECES, AC2_TEMPLATE, ac2 } from "../../../../content/advanced/capstones/AC2/pieces.ts";
 import { strudel } from "./__support__/fixtures.ts";
 import { keyEstimate, keyOf } from "./key.ts";
 
@@ -51,5 +52,19 @@ describe("c6: keyEstimate on sparse and long sketches", () => {
     const n = await strudel('mel: n("0 2 4 2").scale("F#4:minor")', 1);
     expect(keyOf(n.all)).toEqual({ tonic: "F#", mode: "minor" });
     expect(keyOf(n.all, { tonic: "D", mode: "major" })).toEqual({ tonic: "D", mode: "major" });
+  });
+  test("extended neo-soul harmony in D major (AC2) detects D major, while Mixolydian rock in A stays A major", async () => {
+    const AC2_BALLAD = ac2();
+    expect(await top(AC2_TEMPLATE, 4)).toBe("D major");
+    expect(await top(AC2_PIECES.minimal, 8)).toBe("D major");
+    expect(await top(AC2_PIECES.jazzSoul, 8)).toBe("D major");
+    expect(await top(AC2_BALLAD, 8)).toBe("D major");
+    // Mixolydian rock in A (A – D – G – A) has strong A tonic evidence and stays A major.
+    expect(
+      await top(
+        'chords: note("<[a3,c#4,e4] [d3,f#3,a3] [g3,b3,d4] [a3,c#4,e4]>")\nbass: note("<a2 d2 g2 a2>")',
+        4,
+      ),
+    ).toBe("A major");
   });
 });

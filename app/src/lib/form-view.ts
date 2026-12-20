@@ -35,7 +35,7 @@ const title = (tag: string): string => {
   const m = /^([a-z]+)(\d+)?$/.exec(tag);
   if (!m) return tag;
   const w = (m[1] as string).charAt(0).toUpperCase() + (m[1] as string).slice(1);
-  return m[2] ? `${w} ${m[2]}` : w;
+  return m[2] ? (w.length === 1 ? `${w}${m[2]}` : `${w} ${m[2]}`) : w;
 };
 
 /** The sections the ribbon draws from a `formView` (empty without `arrange()` or when the tracks disagree). */

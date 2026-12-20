@@ -31,6 +31,7 @@ export {
   bandCodeFor,
   type PreparedBand,
   prepareBandFor,
+  straightenBandCode,
 } from "./band.ts";
 export { buildVocabulary, completionSiteAt, completionsFor } from "./completion.ts";
 export type { InternalEditor } from "./editor.ts";
@@ -112,6 +113,8 @@ export const OAK_CM_SETTINGS = {
 
 /** `ctx.resume()` without user activation stays pending forever: race it. */
 export const UNLOCK_TIMEOUT_MS = 1500;
+/** `initAudio()` (`audioWorklet.addModule`) can stall on a cold tab: bound it so `getOak()` never wedges. */
+export const INIT_AUDIO_TIMEOUT_MS = 6000;
 
 let instance: OakStrudel | null = null;
 
@@ -151,16 +154,31 @@ export function createOakStrudel(options: OakStrudelOptions): OakStrudel {
   // The scope's one-track source is superdough's `analyze` analyser. An AnalyserNode whose voices have all ended
   // has no input and stops being processed, freezing its last frame: a silent ConstantSource keeps it running,
   // so a track that stops reads silence, not its last wave.
-  const kept = new WeakSet<AnalyserNode>();
+  const keepalives = new Map<AnalyserNode, ConstantSourceNode>();
+  const stopKeepalives = (): void => {
+    for (const zero of keepalives.values()) {
+      try {
+        zero.stop();
+      } catch {
+        // already stopped
+      }
+      try {
+        zero.disconnect();
+      } catch {
+        // already disconnected
+      }
+    }
+    keepalives.clear();
+  };
   const scope = createScopeTap(master.analyser, ctx.sampleRate, (id, fftSize) => {
     // Only once audio is unlocked: superdough's analysers live in the context `initAudio` set up.
-    if (!unlocked) return null;
+    if (!unlocked || disposed) return null;
     const node = webaudio.getAnalyserById(id, fftSize, 0) as AnalyserNode;
-    if (!kept.has(node)) {
-      kept.add(node);
+    if (!keepalives.has(node)) {
       const zero = new ConstantSourceNode(ctx, { offset: 0 });
       zero.connect(node);
       zero.start();
+      keepalives.set(node, zero);
     }
     return node;
   });
@@ -175,6 +193,7 @@ export function createOakStrudel(options: OakStrudelOptions): OakStrudel {
   const coordinator = createCoordinator(() => {
     // Panic: cut every ringing voice. resetGlobalEffects rebuilds superdough's output; the bus re-attaches.
     master.duck(40);
+    stopKeepalives();
     if (unlocked) {
       try {
         webaudio.resetGlobalEffects();
@@ -200,6 +219,19 @@ export function createOakStrudel(options: OakStrudelOptions): OakStrudel {
   ready.catch((err) => console.error("[oak] prebake failed", err));
 
   // --- unlock --------------------------------------------------------------------------------------
+  const GESTURES = ["pointerdown", "keydown", "touchstart"] as const;
+  const autoUnlock = options.autoUnlock ?? true;
+  let gestureAttached = false;
+  const detachGestureListeners = (): void => {
+    if (!gestureAttached) return;
+    gestureAttached = false;
+    for (const type of GESTURES) document.removeEventListener(type, onGesture, true);
+  };
+  const attachGestureListeners = (): void => {
+    if (!autoUnlock || disposed || gestureAttached) return;
+    gestureAttached = true;
+    for (const type of GESTURES) document.addEventListener(type, onGesture, true);
+  };
   const mapState = (): AudioState => {
     if (!unlocked) return "locked";
     const s = ctx.state as string;
@@ -212,6 +244,7 @@ export function createOakStrudel(options: OakStrudelOptions): OakStrudel {
       unlocked = false;
       if (before === "running") coordinator.stopAll();
       audio.set((ctx.state as string) === "interrupted" ? "interrupted" : "suspended");
+      attachGestureListeners();
       return;
     }
     audio.set(mapState());
@@ -222,24 +255,41 @@ export function createOakStrudel(options: OakStrudelOptions): OakStrudel {
   const unlock = (): Promise<boolean> => {
     if (disposed) return Promise.resolve(false);
     if (unlocked && ctx.state === "running") return Promise.resolve(true);
-    if (unlocking) return unlocking;
+    if (unlocking && ctx.state === "running") return unlocking;
+    // Invoke ctx.resume() synchronously inside the caller's gesture stack, even if a prior
+    // non-gesture unlock attempt is still pending, so a real click/keypress unlocks at once.
+    const resuming = ctx.state !== "running" ? ctx.resume() : null;
     const attempt = (async (): Promise<boolean> => {
       try {
-        if (ctx.state !== "running") {
+        if (resuming) {
           await withTimeout(
-            ctx.resume(),
+            resuming,
             UNLOCK_TIMEOUT_MS,
             () => new Error("oak: audio is locked (needs a user gesture)"),
           );
         }
+        if (disposed) return false;
         if (ctx.state !== "running") return false;
-        initAudio ??= webaudio.initAudio({ maxPolyphony: 128 }) as Promise<void>;
-        await initAudio;
+        if (!initAudio) {
+          const p = webaudio.initAudio({ maxPolyphony: 128 }) as Promise<void>;
+          initAudio = p;
+          p.catch(() => {
+            if (initAudio === p) initAudio = null;
+          });
+        }
+        await withTimeout(initAudio, INIT_AUDIO_TIMEOUT_MS, () => new Error("oak: initAudio timed out"));
+        if (disposed) return false;
+        if (ctx.state !== "running") return false;
         master.attachSuperdough();
         unlocked = true;
+        detachGestureListeners();
         audio.set(mapState());
         return true;
-      } catch {
+      } catch (err) {
+        if (err instanceof Error && err.message === "oak: initAudio timed out") {
+          console.warn("[oak] initAudio timed out", err);
+          initAudio = null;
+        }
         return false; // not memoized: the next gesture retries
       }
     })();
@@ -250,17 +300,14 @@ export function createOakStrudel(options: OakStrudelOptions): OakStrudel {
     return attempt;
   };
 
-  if (options.autoUnlock ?? true) {
-    const onGesture = (): void => {
-      void unlock().then((ok) => {
-        if (ok) for (const type of GESTURES) document.removeEventListener(type, onGesture, true);
-      });
-    };
-    const GESTURES = ["pointerdown", "keydown", "touchstart"] as const;
-    for (const type of GESTURES) document.addEventListener(type, onGesture, true);
-    cleanups.push(() => {
-      for (const type of GESTURES) document.removeEventListener(type, onGesture, true);
+  function onGesture(): void {
+    void unlock().then((ok) => {
+      if (ok && unlocked) detachGestureListeners();
     });
+  }
+  if (autoUnlock) {
+    attachGestureListeners();
+    cleanups.push(detachGestureListeners);
   }
 
   // --- logs ----------------------------------------------------------------------------------------
@@ -344,7 +391,7 @@ export function createOakStrudel(options: OakStrudelOptions): OakStrudel {
     scope,
     budget,
     editors,
-    preload: (spec) => preloadSpec(spec),
+    preload: (spec) => prebakeOnce().then(() => preloadSpec(spec)),
     preloadPattern: (pattern, from, to) => preloadPattern(pattern, from, to),
     warmAhead: (pattern, from, to) => warmAhead(pattern, from, to),
     preloadValues: (values) => prebakeOnce().then(() => warmAll(values)),
@@ -413,6 +460,7 @@ export function createOakStrudel(options: OakStrudelOptions): OakStrudel {
       if (disposed) return;
       for (const editor of [...editors.values()]) editor.dispose();
       coordinator.stopAll();
+      stopKeepalives();
       recorder.dispose();
       disposed = true;
       for (const fn of cleanups.splice(0)) fn();

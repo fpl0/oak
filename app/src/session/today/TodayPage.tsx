@@ -5,10 +5,11 @@
 // gym and review days (today-model.ts). Wave 4: a capstone day names its session ("session 2 of 2: Melody",
 // capstone-day.ts); a gym day explains the transcription slot (gym-day.ts); "Two more gym sets open X1" while X1
 // waits on melodic dictation; an extra gym session and an open capstone start from "Other ways today".
-import { OakApiError, type SessionPlan } from "@oak/api";
+import { OakApiError, type Session, type SessionPlan } from "@oak/api";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { ArrowRight, Ear, Leaf, Play } from "lucide-react";
+import { ArrowRight, Clock3, Ear, Play } from "lucide-react";
+import { GoalGlance } from "../../goals/GoalGlance.tsx";
 import { useContent } from "../../lib/content.ts";
 import { lessonTitles } from "../../lib/content-model.ts";
 import { usePageTitle } from "../../lib/nav.ts";
@@ -18,6 +19,7 @@ import {
   useOnboarding,
   useProfileUpdate,
   useSessionDay,
+  useSessionEnd,
   useSetTrackFocus,
   useSideLessons,
   useStreak,
@@ -28,6 +30,7 @@ import {
 } from "../../lib/queries.ts";
 import { routeOfItem } from "../../lib/session-route.ts";
 import { ownOpenSession } from "../../lib/tab-session.ts";
+import { ListenAgain } from "../../listen/StudyRoom.tsx";
 import { SongHero } from "../../song/SongHero.tsx";
 import { useHotkeys } from "../../ui/keys/KeymapProvider.tsx";
 import { Button, buttonClass } from "../../ui/kit/Button.tsx";
@@ -35,6 +38,7 @@ import { Card, Chip, Page, Skeleton } from "../../ui/kit/basics.tsx";
 import { Callout } from "../../ui/kit/Controls.tsx";
 import { ErrorState, LoadingState } from "../../ui/kit/QueryState.tsx";
 import { toast } from "../../ui/kit/Toast.tsx";
+import { UnitPrint } from "../../ui/prints/UnitPrint.tsx";
 import { capstoneDayTitle, keepCapstone } from "../capstone-day.ts";
 import { afterCourse } from "../course-end.ts";
 import {
@@ -59,15 +63,18 @@ import {
   keepAlivePlan,
   learnerObjective,
   looserTolerance,
+  resolveTodayHeader,
   type SetlistRow,
   type TodayView,
   todayView,
 } from "../today-model.ts";
 import { type OfferRow, offerPlan, offersFromTracks, trackDay } from "../tracks-day.ts";
+import { FirstRun } from "./FirstRun.tsx";
 import { AlbumStrip, LastSketchCard, NextUnlockCard, OakGlanceCard, SongReadyCard } from "./Glance.tsx";
 import { LaterList } from "./LaterList.tsx";
 import { InlineCodeText, SideOfferLine } from "./SideOffer.tsx";
 import { StudioOffers } from "./StudioOffers.tsx";
+import { TodayGraduate } from "./TodayGraduate.tsx";
 import { CftStrip, FirstDayLine, OpenToYou, OtherTabLine, TracksLine } from "./TodayWave6.tsx";
 import { CourseFirstDayLine, KeepPlayingLine, TrackOffers, TrackSessionLine } from "./TodayWave7.tsx";
 import { WeeklyRhythm } from "./WeeklyRhythm.tsx";
@@ -78,19 +85,28 @@ function amountOf(r: SetlistRow): string {
 
 function Setlist({ rows }: { rows: SetlistRow[] }) {
   return (
-    <ol className="flex flex-col divide-y divide-border" data-testid="setlist">
+    <ol className="flex flex-col gap-1" data-testid="setlist">
       {rows.map((r, i) => (
-        <li key={r.key} className="flex gap-4 py-3" data-row={r.key}>
-          <span aria-hidden className="w-5 shrink-0 text-right font-display text-h3 leading-6 text-text-3">
+        <li key={r.key} className="group relative flex gap-4 py-2" data-row={r.key}>
+          <span
+            aria-hidden
+            className="z-10 flex size-7 shrink-0 items-center justify-center rounded-full bg-lane-in text-sm font-semibold text-accent ring-4 ring-surface"
+          >
             {i + 1}
           </span>
+          <span
+            aria-hidden
+            className="absolute top-6 bottom-[-18px] left-3.5 w-px bg-border group-last:hidden"
+          />
           <div className="min-w-0 flex-1">
-            <p className="font-medium">
-              {r.label} <span className="font-normal text-text-2">· {amountOf(r)}</span>
+            <p className="font-medium leading-7">
+              {r.label} <span className="text-sm font-normal text-text-2">· {amountOf(r)}</span>
             </p>
-            <p className="text-text-2">{r.detail}</p>
+            <p className="text-text-2" data-testid={r.key === "new" ? "setlist-sub" : undefined}>
+              <InlineCodeText text={r.detail} />
+            </p>
             {r.sub && (
-              <p className="text-sm text-text-3" data-testid="setlist-sub">
+              <p className="mt-1 text-sm leading-relaxed text-text-2">
                 <InlineCodeText text={r.sub} />
               </p>
             )}
@@ -124,9 +140,9 @@ function Header({ boot }: { boot: ReturnType<typeof useBootstrap> }) {
   const b = boot.data;
   const lastClosed = streak.data?.weeks.filter((w) => w.status !== "open").at(-1) ?? null;
   return (
-    <header className="mb-6 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+    <header className="mb-6 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
       <div>
-        <h1 className="text-h1">
+        <h1 className="text-h2 leading-tight tracking-tight">
           {b
             ? new Intl.DateTimeFormat(undefined, { weekday: "long" }).format(new Date(`${b.day}T12:00:00`))
             : "Today"}
@@ -142,9 +158,11 @@ function Header({ boot }: { boot: ReturnType<typeof useBootstrap> }) {
             </span>
             {restsLine(b.streak) && <span className="text-sm text-text-3">{restsLine(b.streak)}</span>}
           </div>
-          <Chip tone="accent" title="Weeks in a row that met your weekly goal" data-testid="streak-chip">
-            {streakLine(b.streak, lastClosed)}
-          </Chip>
+          {b.streak.longestWeeks > 0 && (
+            <Chip tone="accent" title="Weeks in a row that met your weekly goal" data-testid="streak-chip">
+              {streakLine(b.streak, lastClosed)}
+            </Chip>
+          )}
         </div>
       ) : (
         <Skeleton className="h-8 w-72" />
@@ -266,6 +284,33 @@ function DoneCard({
   );
 }
 
+function SetAside({ session }: { session: Session | null }) {
+  const end = useSessionEnd();
+  if (!session?.directCapstone) return null;
+  const close = async () => {
+    try {
+      await end.mutateAsync({
+        params: { id: session.id },
+        body: {
+          wrappedEarly: true,
+          phaseMs: { warmup: 0, main: Math.round(session.activeMinutes * 60000), make: 0, coda: 0 },
+        },
+      });
+      toast.success("Project set aside", "Your saved draft is still in the album.");
+    } catch (e) {
+      toast.error("Couldn’t set the project aside", e instanceof Error ? e.message : undefined);
+    }
+  };
+  return (
+    <div className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-text-3">
+      <Button size="sm" variant="link" loading={end.isPending} onClick={() => void close()}>
+        Set project aside
+      </Button>
+      <span>Keep your saved draft and time. This stage stays unfinished.</span>
+    </div>
+  );
+}
+
 export function TodayPage() {
   usePageTitle("Today");
   useRunnerNavigator();
@@ -363,8 +408,13 @@ export function TodayPage() {
         })
       : null;
   const extra = planData ? extraGym(planData) : null;
-  // The A track's own offer (Wave 7) and the Wave 5 side-lesson line would name the same lesson twice: the offer wins.
-  const side = view?.side && !tday?.offers.some((o) => o.trackId === "A") ? view.side : null;
+  // Only deduplicate an offer the learner can actually see. On a completed
+  // day the track chooser is hidden, but "One more" is still available.
+  const showOffers = !!tday && !!view && view.state !== "in-session" && view.state !== "done";
+  const side =
+    view?.side && !(showOffers && tday.offers.some((o) => o.mapItemId === view.side?.lessonId))
+      ? view.side
+      : null;
   // A compose capstone that waits behind today's CF-T session stays one click away (cft-day.ts): the plan's own
   // alternative when the server lists it, else the capstone's next session.
   const alternatives = planData
@@ -471,40 +521,100 @@ export function TodayPage() {
     },
   ]);
 
-  if (boot.isError && plan.isError)
+  if (boot.isError && !boot.data)
     return (
       <Page>
         <ErrorState error={boot.error} onRetry={() => void boot.refetch()} />
       </Page>
     );
 
+  if (view?.state === "first-run" && planData)
+    return (
+      <Page>
+        <FirstRun
+          view={view}
+          action={
+            <PrimaryAction
+              view={view}
+              plan={planData}
+              onStart={onStart}
+              onResume={onResume}
+              starting={starting}
+            />
+          }
+        />
+      </Page>
+    );
   const b = boot.data;
+  const openSession = view?.state === "in-session" ? ownOpenSession(sessionDay.data) : null;
+  const openItem = openSession?.mapItemId ?? null;
+  const unitId = (view?.state === "in-session" ? openItem : planData?.mapItemId)?.split(".")[0] ?? "";
+  const checkpointId =
+    view?.state === "in-session"
+      ? openSession?.kind === "checkpoint"
+        ? openItem
+        : null
+      : planData?.kind === "checkpoint"
+        ? planData.mapItemId
+        : null;
+  const { eyebrow, printUnitId } = resolveTodayHeader({
+    checkpointId,
+    unitId,
+    planTitle: planData?.title,
+    syllabus: content.data?.syllabus,
+  });
   return (
-    <Page>
+    <Page className="@container">
       <Header boot={boot} />
       {courseAfter?.firstDay && view?.state !== "done" && <CourseFirstDayLine />}
       {view?.after?.firstDay && !courseAfter && view.state !== "done" && <FirstDayLine />}
-      <div className="grid gap-6 lg:grid-cols-12">
-        <section aria-labelledby="setlist-h" className="flex flex-col gap-4 lg:col-span-8">
-          <Card className="p-5" data-testid="today-card" data-state={view?.state}>
+      <div className="grid gap-5 @[52rem]:grid-cols-[minmax(0,2fr)_minmax(280px,1fr)]">
+        <section aria-labelledby="setlist-h" className="flex min-w-0 flex-col gap-5">
+          <Card className="@container/set p-5 @[60rem]:p-6" data-testid="today-card" data-state={view?.state}>
             {plan.isError ? (
               <ErrorState error={plan.error} onRetry={() => void plan.refetch()} />
             ) : !view || !planData ? (
               <LoadingState rows={4} label="Planning today" />
             ) : (
               <>
-                <div className="mb-1 flex items-baseline justify-between gap-3">
-                  <h2 id="setlist-h" className="text-h2">
-                    {view.heading}
-                  </h2>
-                  {view.state !== "done" && view.state !== "first-run" && (
-                    <span className="shrink-0 text-sm text-text-3">{view.length}</span>
-                  )}
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-4 border-b border-border pb-5">
+                  <div className="flex min-w-0 flex-[1_1_17rem] items-center gap-4">
+                    {printUnitId && (
+                      <UnitPrint
+                        unit={printUnitId}
+                        className="hidden w-28 shrink-0 overflow-hidden rounded-control @[34rem]/set:block"
+                      />
+                    )}
+                    <div className="min-w-0">
+                      {eyebrow && <p className="mb-1 text-sm font-medium text-accent">{eyebrow}</p>}
+                      <h2 id="setlist-h" className="text-[1.65rem] leading-tight tracking-tight">
+                        {view.heading}
+                      </h2>
+                      {view.state !== "done" && view.state !== "in-session" && (
+                        <p className="mt-1.5 flex items-center gap-1.5 text-sm text-text-2">
+                          <Clock3 className="size-3.5" aria-hidden />
+                          {view.length.startsWith("about") ? view.length : `${view.length} planned`}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                  <PrimaryAction
+                    view={view}
+                    plan={planData}
+                    onStart={onStart}
+                    onResume={onResume}
+                    starting={starting}
+                  />
                 </div>
                 {tday?.trackLine && view.state !== "done" && view.state !== "in-session" && (
                   <TrackSessionLine line={tday.trackLine} />
                 )}
-                {view.lead && <p className="mb-2 max-w-[62ch] text-text-2">{view.lead}</p>}
+                {view.lead && (
+                  <p className="mb-2 max-w-[62ch] text-text-2">
+                    <InlineCodeText text={view.lead} />
+                  </p>
+                )}
+                {view.state === "in-session" && <SetAside session={ownOpenSession(sessionDay.data)} />}
                 {view.state === "done" ? (
                   <DoneCard
                     plan={planData}
@@ -526,16 +636,6 @@ export function TodayPage() {
                       )
                     }
                   />
-                ) : view.state === "first-run" ? (
-                  <div className="mt-4">
-                    <PrimaryAction
-                      view={view}
-                      plan={planData}
-                      onStart={onStart}
-                      onResume={onResume}
-                      starting={starting}
-                    />
-                  </div>
                 ) : (
                   <>
                     {view.state !== "in-session" && <Setlist rows={view.rows} />}
@@ -546,15 +646,10 @@ export function TodayPage() {
                         So far: {capstone.checksLine}.
                       </p>
                     )}
-                    <div className="mt-4 flex flex-col items-center gap-2">
-                      <PrimaryAction
-                        view={view}
-                        plan={planData}
-                        onStart={(p) => void onStart(p)}
-                        onResume={() => void onResume()}
-                        starting={starting}
-                      />
-                      {view.state !== "in-session" && <OtherTabLine count={view.otherTabs} />}
+                    <div className="flex flex-col items-start gap-2 empty:hidden [&:not(:empty)]:mt-3">
+                      {view.state !== "in-session" && (
+                        <OtherTabLine count={view.otherTabs} warmup={planData.warmup.items.length > 0} />
+                      )}
                       {view.keepAlive && (
                         <button
                           type="button"
@@ -580,26 +675,21 @@ export function TodayPage() {
               </>
             )}
           </Card>
-          {tday &&
-            planData &&
-            view &&
-            view.state !== "first-run" &&
-            view.state !== "in-session" &&
-            view.state !== "done" && (
-              <TrackOffers
-                day={tday}
-                disabled={starting}
-                saving={setFocus.isPending}
-                onStart={(row) => void onOffer(row)}
-                onFocus={onFocus}
-              />
-            )}
+          {showOffers && planData && (
+            <TrackOffers
+              day={tday}
+              disabled={starting}
+              saving={setFocus.isPending}
+              onStart={(row) => void onOffer(row)}
+              onFocus={onFocus}
+            />
+          )}
           {view?.restDay && (
             <Callout tone="success" title="This week's goal is met">
               Today is a free rest. Playing is welcome, and nothing is lost by resting.
             </Callout>
           )}
-          {b?.streak.repair && view?.state !== "first-run" && (
+          {b?.streak.repair && (
             <Callout tone="attention" title="An open tie on last week">
               {repairLine(b.streak.repair, b.profile.timezone)}
             </Callout>
@@ -623,9 +713,21 @@ export function TodayPage() {
               choose it.
             </Callout>
           )}
-          {x1 && view && view.state !== "first-run" && (
+          {x1 && view && (
             <div data-testid="x1-gate">
-              <Callout tone="info" title={x1.title}>
+              <Callout
+                tone="info"
+                title={x1.title}
+                actions={
+                  <Link
+                    to="/practice/$familyId"
+                    params={{ familyId: "fam.mel.dictation" }}
+                    className="text-sm text-link underline underline-offset-2"
+                  >
+                    Practise melodic dictation
+                  </Link>
+                }
+              >
                 {x1.body}
               </Callout>
             </div>
@@ -635,9 +737,9 @@ export function TodayPage() {
               Start stays on the first screen at 1280×800: the hero (cover, grid, today's line) is about 460 px tall
               and above the card it pushed Start below the fold; above the callouts it pushed them off the screen. */}
           {/* Done for today: the plan is the next lesson's, and the hero says "next" (it agrees with the done card). */}
-          {planData?.song && view && view.state !== "first-run" && (
-            <SongHero plan={planData} done={view.state === "done"} />
-          )}
+          {planData?.song && view && <SongHero plan={planData} done={view.state === "done"} />}
+          {/* Once the whole course is complete: lifelong practice routines, sticky spots, and weekly Studio prompt. */}
+          {courseAfter && view && view.state !== "in-session" && <TodayGraduate />}
           {/* Once the lessons of the core are done: what is open, under the planned session (END.md). */}
           {planData && (courseAfter || view?.after) && view && view.state !== "in-session" && (
             <OpenToYou
@@ -654,7 +756,7 @@ export function TodayPage() {
               }
               disabled={starting}
               skipSideLesson={view.side !== null}
-              skipTracks={tday !== null}
+              skipTracks={showOffers}
               tracksLine={tday || courseAfter ? null : view.tracksLine}
               footer={courseAfter ? <KeepPlayingLine /> : undefined}
               onGym={extra ? () => void onStart(alternativePlan(planData, { kind: "gym", ...extra })) : null}
@@ -664,75 +766,71 @@ export function TodayPage() {
             <TracksLine line={view.tracksLine} />
           )}
           {/* The done card carries its own ways on (Studio, free practice): never twice. */}
-          {planData &&
-            view &&
-            !view.after &&
-            view.state !== "first-run" &&
-            view.state !== "in-session" &&
-            view.state !== "done" && (
-              <nav
-                aria-label="Other ways today"
-                className="flex flex-wrap items-center gap-2"
-                data-testid="other-ways"
-              >
-                <span className="text-sm text-text-2">Other ways today:</span>
-                {alternatives
-                  // The main item itself is not "another way" (a capstone day listed its own capstone again).
-                  .filter((a) => !(a.mapItemId !== null && a.mapItemId === planData.mapItemId))
-                  // The side lesson has its own calm line in the card (wave5.md §5.1): never a second button.
-                  .filter((a) => !(view.side && a.mapItemId === view.side.lessonId))
-                  .map((a) =>
-                    // An extra gym session or an open capstone is a session of its own: it starts here, with
-                    // today's warm-up, and takes the next GYM.nn (contracts §2.5).
-                    a.kind === "gym" || a.kind === "capstone" ? (
-                      <Button
-                        key={`${a.kind}:${a.mapItemId ?? ""}`}
-                        variant="secondary"
-                        size="sm"
-                        disabled={starting}
-                        onClick={() => void onStart(alternativePlan(planData, a))}
-                        data-testid={a.kind === "gym" ? "extra-gym" : "alt-capstone"}
-                      >
-                        {a.kind === "gym" ? "An extra gym session" : `Continue ${capstoneDayTitle(a.title)}`}
-                      </Button>
-                    ) : (
-                      <Link
-                        key={`${a.kind}:${a.mapItemId ?? ""}`}
-                        {...(a.kind === "studio" ? { to: "/studio" as const } : routeOfItem(a.mapItemId))}
-                        className={buttonClass("secondary", "sm")}
-                      >
-                        {a.title}
-                      </Link>
-                    ),
-                  )}
-                <Link to="/practice" className={buttonClass("ghost", "sm")}>
-                  Practice
-                </Link>
-                {/* A review day's plan names Studio itself (the server's alternative); never twice. */}
-                {!planData.alternatives.some((a) => a.kind === "studio") && (
-                  <Link to="/studio" className={buttonClass("ghost", "sm")}>
-                    Studio
-                  </Link>
+          {planData && view && !view.after && view.state !== "in-session" && view.state !== "done" && (
+            <nav
+              aria-label="Other ways today"
+              className="flex flex-wrap items-center gap-2"
+              data-testid="other-ways"
+            >
+              <span className="text-sm text-text-2">Other ways today:</span>
+              {alternatives
+                // The main item itself is not "another way" (a capstone day listed its own capstone again).
+                .filter((a) => !(a.mapItemId !== null && a.mapItemId === planData.mapItemId))
+                // The side lesson has its own calm line in the card (wave5.md §5.1): never a second button.
+                .filter((a) => !(view.side && a.mapItemId === view.side.lessonId))
+                .map((a) =>
+                  // An extra gym session or an open capstone is a session of its own: it starts here, with
+                  // today's warm-up, and takes the next GYM.nn (contracts §2.5).
+                  a.kind === "gym" || a.kind === "capstone" ? (
+                    <Button
+                      key={`${a.kind}:${a.mapItemId ?? ""}`}
+                      variant="secondary"
+                      size="sm"
+                      disabled={starting}
+                      onClick={() => void onStart(alternativePlan(planData, a))}
+                      data-testid={a.kind === "gym" ? "extra-gym" : "alt-capstone"}
+                    >
+                      {a.kind === "gym" ? "An extra gym session" : `Continue ${capstoneDayTitle(a.title)}`}
+                    </Button>
+                  ) : (
+                    <Link
+                      key={`${a.kind}:${a.mapItemId ?? ""}`}
+                      {...(a.kind === "studio" ? { to: "/studio" as const } : routeOfItem(a.mapItemId))}
+                      className={buttonClass("secondary", "sm")}
+                    >
+                      {a.title}
+                    </Link>
+                  ),
                 )}
-              </nav>
-            )}
+              <Link to="/practice" className={buttonClass("ghost", "sm")}>
+                Practice
+              </Link>
+              {/* A review day's plan names Studio itself (the server's alternative); never twice. */}
+              {!planData.alternatives.some((a) => a.kind === "studio") && (
+                <Link to="/studio" className={buttonClass("ghost", "sm")}>
+                  Studio
+                </Link>
+              )}
+            </nav>
+          )}
           {/* Oak 2.0 W3 (PLAN S6): "Just play" on a light day and "Outside your lane", calm lines, never a goal. */}
           {b && view && <StudioOffers state={view.state} day={b.day} />}
           {/* Oak 2.0 W1 (PLAN S7): questions and ideas parked for another day, under the day's own decisions. */}
-          {b && view?.state !== "first-run" && <LaterList />}
+          {b && <LaterList />}
         </section>
 
-        <aside className="flex flex-col gap-4 lg:col-span-4" aria-label="At a glance">
+        <aside
+          className="grid min-w-0 items-start gap-4 self-start @[38rem]:grid-cols-2 @[52rem]:grid-cols-1"
+          aria-label="At a glance"
+        >
           <SongReadyCard />
+          <ListenAgain todayOnly />
           <NextUnlockCard />
-          <OakGlanceCard />
-          <AlbumStrip />
           <LastSketchCard />
+          <GoalGlance />
+          <OakGlanceCard sideLessons={sideLessons.data} />
+          <AlbumStrip />
           {!b && <Skeleton className="h-24 w-full" />}
-          <p className="flex items-center gap-1.5 text-sm text-text-3">
-            <Leaf aria-hidden className="size-3.5" /> Spacing beats cramming: a little most days grows the
-            Oak.
-          </p>
         </aside>
       </div>
     </Page>

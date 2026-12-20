@@ -16,7 +16,7 @@ import {
   trackProgress,
   waitingLines,
 } from "./tracks-day.ts";
-import { trackRows } from "./tracks-model.ts";
+import { mapItemLabel, trackNote, trackRows } from "./tracks-model.ts";
 
 const titles = lessonTitles(syllabus);
 const titleOf = (id: string) => rawTitle(id, titles);
@@ -426,6 +426,8 @@ describe("Progress: each track with its capstones and an honest pace", () => {
       ["AC1", "released"],
       ["AC2", "opens after Displacement & Laid-Back Feel."],
     ]);
+    expect(p.capstones[1]?.gateUnits).toEqual(["R1"]);
+    expect(p.capstones[0]?.gateUnits).toBeUndefined();
     expect(p.checkpoints).toEqual([
       { id: "A.CP", title: "Sound & arrangement checkpoint", status: "passed", line: "passed" },
     ]);
@@ -470,6 +472,13 @@ describe("Progress: each track with its capstones and an honest pace", () => {
     expect(p.focus).toBe(false);
     expect(p.pace).toBeNull();
     expect(trackRows([done])[0]?.note).toBe("All 34 sessions done. Its lessons stay open to replay.");
+    const interrupted = {
+      ...done,
+      note: "Return to the project to release it.",
+      capstones: [{ capstoneId: "JC4", status: "in_progress", lockedReason: null }],
+    } as TrackState;
+    expect(trackProgress(interrupted, { titleOf }).complete).toBe(false);
+    expect(trackRows([interrupted])[0]?.note).toBe(interrupted.note);
     // One session left: still the server's own line.
     const almost = jazz({
       sessionsDone: 33,
@@ -492,6 +501,10 @@ describe("Progress: each track with its capstones and an honest pace", () => {
     expect(trackProgress(jazz(), { titleOf, perWeek: null, today: "2026-11-15" }).pace).toBeNull();
     expect(monthAfter("2026-11-15", 25, 5)).toBe("2026-12");
     expect(monthAfter("2026-11-15", 0, 5)).toBeNull();
+  });
+  test("a completed track checkpoint names the learner’s choice to keep practising", () => {
+    const p = trackProgress(jazz({ checkpoints: [{ cpId: "J.CP1", status: "soft-passed" }] }), { titleOf });
+    expect(p.checkpoints[0]?.line).toBe("continued with practice");
   });
   test("a track checkpoint never holds a lesson: the next session is the server's, whatever the checkpoint says", () => {
     const p = trackProgress(
@@ -534,5 +547,22 @@ describe("offers on a server without trackOffers (Wave 6 plan)", () => {
     });
     const day = trackDay(plan({ trackOffers: offers }), titleOf);
     expect(day?.offers[0]?.label).toBe("J1.L01 Swing Feel & the Ride");
+  });
+
+  test("sessionLabel, mapItemLabel, and trackNote never leave a stray space before a period", () => {
+    expect(sessionLabel("J1.L01", "")).toBe("J1.L01");
+    expect(sessionLabel("J1.L01", "  Swing Feel  ")).toBe("J1.L01 Swing Feel");
+    expect(mapItemLabel("J1.L01", "J1.L01 ")).toBe("J1.L01");
+    expect(mapItemLabel("J1.L01", " Swing Feel ")).toBe("J1.L01 Swing Feel");
+    expect(
+      trackNote({
+        status: "open",
+        sessionsTotal: 10,
+        sessionsDone: 0,
+        next: "J1.L01",
+        nextSession: null,
+        note: "Next: J1.L01 .",
+      }),
+    ).toBe("Next: J1.L01.");
   });
 });

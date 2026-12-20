@@ -31,7 +31,15 @@ test("Today's Later list: park an item, then Done moves it under Done (1)", asyn
   await expect(later.getByTestId("later-open").getByText(text)).toHaveCount(0);
   const done = later.getByTestId("later-done");
   await expect(done.locator("summary")).toHaveText(`Done (${before.items.length + 1})`);
-  await done.locator("summary").click();
+  const toggle = done.locator("summary");
+  await toggle.focus();
+  await page.keyboard.press("Enter");
+  await expect(done).toHaveAttribute("open", "");
+  await expect(toggle).toBeFocused();
+  await expect(page).toHaveURL(/\/$/);
+  await page.keyboard.press("Space");
+  await expect(done).not.toHaveAttribute("open", "");
+  await toggle.click();
   await expect(done.getByTestId("later-item").filter({ hasText: text })).toHaveAttribute("data-done", "true");
 
   const items = await api<{ items: { text: string; source: string | null; doneAt: string | null }[] }>(

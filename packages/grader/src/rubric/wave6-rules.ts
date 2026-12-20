@@ -39,6 +39,7 @@ import {
   relativeKey,
   rnToChord,
   romanOf,
+  scalePcs,
   spellMidi,
   toLeadSheet,
   transposeKey,
@@ -46,7 +47,7 @@ import {
 } from "@oak/theory";
 import type { ChordSlot } from "../analyze/chords.ts";
 import { romanShown, slotAt } from "../analyze/chords.ts";
-import { locAt, mod12, modeOf, pitched } from "../analyze/events.ts";
+import { inCycles, locAt, mod12, modeOf, onsets, pitched, ratKey } from "../analyze/events.ts";
 import { velocityGhosts } from "../analyze/groove.ts";
 import { keyOf } from "../analyze/key.ts";
 import { chordKeys, keyChangesByBar, keysByBar } from "../analyze/key-plan.ts";
@@ -54,12 +55,25 @@ import { barChordAt, isStrong, melodyLine, type Note } from "../analyze/melody.t
 import { detectDevices } from "../analyze/piece.ts";
 import { sectionsFromAst } from "../analyze/sections.ts";
 import { straightenSwungLines } from "../analyze/swing.ts";
-import { loopPassBars, selectTrack, tracksOfRole } from "../analyze/tracks.ts";
+import { audiblePeriodOf, loopPassBars, selectTrack, tracksOfRole } from "../analyze/tracks.ts";
 import { tupletsOf } from "../analyze/wave6-views.ts";
 import { diag } from "../feedback/catalog.ts";
+import { SILENT_GAIN } from "../normalize/nevent.ts";
 import type { MatchResult, Normalized } from "../types.ts";
 import type { RubricContext } from "./context.ts";
-import { linesOf, pieceBars, pieceSlots, type RuleEval, resolvesByRoot } from "./rules.ts";
+import { keyChangeParts } from "./key-change-parts.ts";
+import {
+  isDominantOnMajorTonic,
+  linesOf,
+  pieceBars,
+  pieceSlots,
+  type RuleEval,
+  resolvesByRoot,
+  rnChordFits,
+  seventhFamily,
+} from "./rules.ts";
+import { sectionCopy } from "./section-copies.ts";
+import { scopeToSection } from "./wave5-rules.ts";
 
 type RuleOf<K extends RubricRule["rule"]> = Extract<RubricRule, { rule: K }>;
 
@@ -107,6 +121,10 @@ const noteWord = (name: string): string =>
     .replace(/b/g, "♭")}`;
 const pcWord = (pc: number, key: KeySpec | null, chord?: ChordId): string =>
   noteWord(spellMidi(60 + mod12(pc), { key, ...(chord ? { chord } : {}) }).name);
+const midiWord = (midi: number, key: KeySpec | null, chord?: ChordId): string => {
+  const s = spellMidi(Math.round(midi), { key, ...(chord ? { chord } : {}) }).name;
+  return `${s.charAt(0).toUpperCase()}${s.slice(1).replace(/#/g, "♯").replace(/b/g, "♭")}`;
+};
 const rootPos = (c: ChordId): ChordId => ({ ...c, bassPc: c.rootPc });
 const coreEq = (a: ChordId | null | undefined, b: ChordId | null | undefined): boolean =>
   !!a && !!b && triadCore(a).rootPc === triadCore(b).rootPc && triadCore(a).quality === triadCore(b).quality;
@@ -225,6 +243,8 @@ function tryMode(
   requireCharacteristic: boolean,
   n: Normalized,
   ctx: RubricContext,
+  vampChords?: Normalized,
+  requireHome = false,
 ): ModeTry {
   const tonicPc = pcOf(tonic);
   const key: KeySpec = { tonic, mode };
@@ -235,10 +255,12 @@ function tryMode(
   ];
   const avoided = notes.filter((e) => (AVOID[mode] ?? []).includes(mod12(e.midi - tonicPc)));
   const ch = CHARACTERISTIC[mode];
-  const strongChar =
+  const colourNotes =
     ch === undefined
-      ? 0
-      : notes.filter((e) => mod12(e.midi - tonicPc) === ch && isStrong(e.onset, ctx.meter, "strong")).length;
+      ? []
+      : notes.filter((e) => mod12(e.midi - tonicPc) === ch && isStrong(e.onset, ctx.meter, "strong"));
+  // An octave doubling or a unison in two parts is still one attack on one beat.
+  const strongChar = onsets(colourNotes).length;
   const toneName = ch === undefined ? "" : pcWord(tonicPc + ch, key);
   const toneText = colour ? `${flat(colour.tone)} (${toneName})` : toneName;
   const problems: string[] = [];
@@ -254,13 +276,23 @@ function tryMode(
         : `${avoided.length} note(s) outside ${name}`,
     );
   }
+  if (vampChords && !first) {
+    const allowed = new Set<number>(scalePcs(key));
+    const outside = notes.find((e) => !allowed.has(mod12(e.midi)));
+    if (outside) {
+      where = locAt(outside.onset, ctx, { track: outside.track });
+      problems.push(
+        `listen to ${pcWord(outside.midi, key)} on ${outside.track} in bar ${where.bar}, outside ${name}`,
+      );
+    }
+  }
   if (requireCharacteristic && strongChar < 2)
     problems.push(
       colour
         ? `its colour note ${toneText} is on a strong beat ${strongChar === 0 ? "0 times" : times(strongChar)}; put it on beat 1 or 3 at least twice`
         : `its colour tone is on a strong beat ${strongChar}× (at least 2)`,
     );
-  const home = homeShare(n, ctx, tonicPc, isMinorish(mode) ? 3 : 4);
+  const home = homeShare(vampChords ?? n, ctx, tonicPc, isMinorish(mode) ? 3 : 4);
   // Corrections pass: the home chord carries the mode's own 3rd (D Dorian's is D minor, G Mixolydian's G major).
   if (home?.wrongThird) {
     const third = isMinorish(mode) ? 3 : 4;
@@ -270,9 +302,17 @@ function tryMode(
       `the home chord in ${barWord(at.bar ?? 0)} is ${home.wrongThird.name}, with ${pcWord(tonicPc + 7 - third, key)}; ${name}'s home chord is ${third === 3 ? "minor" : "major"}, with ${pcWord(tonicPc + third, key)} as its 3rd`,
     );
   }
-  if (home !== null && home.share < 0.4 && !home.wrongThird)
+  if (requireHome && !home)
     problems.push(
-      `the ${noteWord(tonic)} ${home.what} is in ${pct(home.share)} of the bars; the home chord needs at least 40%`,
+      `Give the vamp a home. Try a ${noteWord(tonic)} bass pedal under your riff, or start at least 40% of the bars on the home chord`,
+    );
+  if (vampChords && (!home || home.share < 0.5) && !home?.wrongThird) {
+    problems.push(
+      `start at least four of the eight bars on ${tonic}${isMinorish(mode) ? " minor" : " major"}, the home chord`,
+    );
+  } else if (home !== null && home.share < 0.4 && !home.wrongThird)
+    problems.push(
+      `the ${noteWord(tonic)} ${home.what} is in ${pct(home.share)} of the bars; the home ${home.what} needs at least 40%`,
     );
   const summary = `${name}${colour && strongChar > 0 ? `: ${toneText} on a strong beat ${times(strongChar)}` : ""}${home ? `, home in ${pct(home.share)} of the bars` : ""}`;
   return { mode, problems, ...(where ? { where } : {}), summary };
@@ -364,7 +404,9 @@ export function modeRule(r: RuleOf<"mode">, n: Normalized, ctx: RubricContext): 
   const order = [...pool].sort(
     (a, b) => Number(b === stated?.mode) - Number(a === stated?.mode) || modes.indexOf(a) - modes.indexOf(b),
   );
-  const tries = order.map((m) => tryMode(m, tonic, r.requireCharacteristic, n, ctx));
+  const tries = order.map((m) =>
+    tryMode(m, tonic, r.requireCharacteristic, n, ctx, undefined, r.requireHome),
+  );
   const pass = tries.find((t) => t.problems.length === 0);
   if (pass) return { ok: true, detail: pass.summary };
   const shown = tries[0] as ModeTry;
@@ -382,6 +424,61 @@ export function modeRule(r: RuleOf<"mode">, n: Normalized, ctx: RubricContext): 
     ok: false,
     detail: [...lead, ...shown.problems].join("; "),
     ...(shown.where ? { where: shown.where } : {}),
+  };
+}
+
+/** A fixed home and two distinct parts for U14. C6 keeps the open tonic and pedal-bass option of `mode`. */
+export function modalVamp(n: Normalized, ctx: RubricContext, p: Record<string, unknown>): RuleEval {
+  const tonic = typeof p.tonic === "string" ? p.tonic : (ctx.key?.tonic ?? "D");
+  // The evaluator may query sixteen bars. Only the eight-bar ending belongs to this task.
+  const audible = pitched(inCycles(n.all, 0, 8)).filter(
+    (e) => !e.drum && e.gain > 0 && R.lt(rat(0), e.clipDur ?? e.dur),
+  );
+  const chords = audible.filter((e) => e.track === "chords");
+  const harmony = { ...n, all: chords, byTrack: { chords } };
+  const miss = (track: string, detail: string) => ({
+    ok: false,
+    detail,
+    where: locAt(rat(0), ctx, { track }),
+  });
+  if (!pieceSlots(harmony, "chords").some((x) => x.chord))
+    return miss("chords", `Give the riff a chords line. Try ${tonic}m or ${tonic} major in bar 1`);
+  // A parallel line or a reversed second stereo voice is welcome. Look for a change in the
+  // pitches across attacks so that repeating one stack cannot substitute for a moving riff.
+  const moving = ["gtr", "mel", "riff", "lead"].some((track) => {
+    const events = audible.filter((e) => e.track === track);
+    const attacks = new Map<string, Set<number>>();
+    for (const e of events) {
+      const key = ratKey(e.onset);
+      const pcs = attacks.get(key) ?? new Set<number>();
+      pcs.add(mod12(e.midi));
+      attacks.set(key, pcs);
+    }
+    const shapes = new Set([...attacks.values()].map((pcs) => [...pcs].sort().join(",")));
+    return shapes.size > 1 && new Set(events.map((e) => mod12(e.midi))).size > 1;
+  });
+  if (!moving)
+    return miss("gtr", "Play a riff on the gtr line. Move to a second note name on a different beat");
+  const piece = { ...n, all: audible };
+  const preferred = statedScale(piece)?.mode;
+  const modes: ScaleMode[] = ["dorian", "mixolydian", "phrygian", "lydian"];
+  // A letter-name solution is just as good. If it misses, explain the closest scale.
+  const distance = (mode: ScaleMode) => {
+    const scale = new Set<number>(scalePcs({ tonic, mode }));
+    return mode === preferred ? -1 : audible.filter((e) => !scale.has(mod12(e.midi))).length;
+  };
+  modes.sort((a, b) => distance(a) - distance(b));
+  const ending = { ...ctx, bars: 8, totalBars: 8 };
+  const tries = modes.map((mode) => tryMode(mode, tonic, true, piece, ending, harmony));
+  const pass = tries.find((t) => t.problems.length === 0);
+  if (pass) return { ok: true, detail: pass.summary };
+  const best = tries[0] as ModeTry;
+  return {
+    ok: false,
+    detail: `For ${keyDisplay({ tonic, mode: best.mode })}, ${best.problems.join("; ")}`,
+    where:
+      best.where ??
+      locAt(rat(0), ctx, { track: best.problems.some((s) => s.includes("home chord")) ? "chords" : "gtr" }),
   };
 }
 
@@ -424,8 +521,17 @@ function unresolvedText(c: ChordRead): string {
 
 /** `contains-rn` with `kind` and/or `inOrder` (the plain numeral list stays in rules.ts). */
 export function containsRnWave6(r: RuleOf<"contains-rn">, n: Normalized, ctx: RubricContext): RuleEval {
-  const chords = readChords(n, ctx);
-  if (chords.length === 0) return { ok: false, value: 0, target: r.min, detail: "no chords found" };
+  const chords = readChords(n, ctx, r.track);
+  if (chords.length === 0)
+    return {
+      ok: false,
+      value: 0,
+      target: r.min,
+      detail:
+        r.track === "@chords"
+          ? "Play the chords on their own line. Try naming the track chords and voice the changes there"
+          : "no chords found",
+    };
   const reach = n.all.reduce((m, e) => Math.max(m, R.floor(e.onset) + 1), 0);
   const passBars = loopPassBars(n.all, Math.max(ctx.bars ?? 0, reach));
   return r.inOrder ? containsRun(r, chords, ctx) : containsKind(r, chords, ctx, passBars);
@@ -447,7 +553,7 @@ function containsKind(
     const byKind = kind !== null && kinds.includes(kind);
     const byName = r.rn.some((x) => {
       const p = parseRN(x, c.key);
-      if (!p || !coreEq(c.chord, rnToChord(p, c.key))) return false;
+      if (!p || !rnChordFits(c.chord, p, rnToChord(p, c.key), c.key)) return false;
       return !p.of || !!romanOf(c.chord, c.key, c.next).of;
     });
     if (!byKind && !byName) continue;
@@ -498,28 +604,44 @@ function containsRun(r: RuleOf<"contains-rn">, chords: readonly ChordRead[], ctx
       extra: [diag("rubric.unknown", { rule: "contains-rn" })],
     };
   // Each run is read in the key of its first chord: ♭VI–♭VII–I is one gesture in one key.
-  const wantAt = (i: number): (ChordId | null)[] => {
+  const wantAt = (i: number) => {
     const key = (chords[i] as ChordRead).key;
     return r.rn.map((x) => {
-      const p = parseRN(x, key);
-      return p ? rnToChord(p, key) : null;
+      const parsed = parseRN(x, key);
+      return parsed ? { parsed, want: rnToChord(parsed, key), key } : null;
     });
   };
   let count = 0;
   let best = { len: 0, at: -1 };
   let unresolved: ChordRead | null = null;
-  // Corrections gate (AS-26): a numeral written with a 7 ("V7/ii") asks for the seventh chord itself; contains-rn
-  // otherwise compares the triad core (decision 68), so plain A D G would pass a chain of dominant sevenths.
-  const wantsSeventh = r.rn.map((x) => /^[b#♭♯]?[ivIV]+(?:°|ø|\+)?7/.test(x));
-  const hasSeventh = (c: ChordId): boolean => /7|9|11|13/.test(c.quality) && c.quality !== "add9";
+  // Corrections gate (AS-26): a numeral written with a 7 ("V7/ii", "Imaj7", "viio7") asks for that seventh
+  // family (9ths/13ths keep their 7th family, while triads and 6/69/add9 have no 7th); otherwise compare triad core.
   let triadOnly: { at: ChordRead; rn: string } | null = null;
-  const fits = (c: ChordRead, want: ChordId | null | undefined, k: number): boolean => {
-    if (!coreEq(c.chord, want ?? null)) return false;
-    if (wantsSeventh[k] && !hasSeventh(c.chord)) {
-      triadOnly ??= { at: c, rn: r.rn[k] as string };
+  let domTonic: { at: ChordRead; rn: string; want: ChordId } | null = null;
+  const TRIAD_QUALITIES = new Set(["maj", "min", "dim", "aug"]);
+  const fits = (
+    c: ChordRead,
+    target:
+      | { parsed: NonNullable<ReturnType<typeof parseRN>>; want: ChordId; key: KeySpec }
+      | null
+      | undefined,
+    k: number,
+  ): boolean => {
+    if (!target || !coreEq(c.chord, target.want)) return false;
+    const wantFam = seventhFamily(target.want);
+    if (wantFam !== null) {
+      const gotFam = seventhFamily(c.chord);
+      if (gotFam === null) {
+        if (TRIAD_QUALITIES.has(c.chord.quality)) triadOnly ??= { at: c, rn: r.rn[k] as string };
+        return false;
+      }
+      if (gotFam !== wantFam) return false;
+    }
+    if (isDominantOnMajorTonic(c.chord, target.parsed, target.want, target.key)) {
+      domTonic ??= { at: c, rn: r.rn[k] as string, want: target.want };
       return false;
     }
-    return true;
+    return rnChordFits(c.chord, target.parsed, target.want, target.key);
   };
   for (let i = 0; i < chords.length; i++) {
     const want = wantAt(i);
@@ -550,9 +672,15 @@ function containsRun(r: RuleOf<"contains-rn">, chords: readonly ChordRead[], ctx
   let detail: string;
   let whereAt: ChordRead | null = null;
   const t = triadOnly as { at: ChordRead; rn: string } | null;
+  const d = domTonic as { at: ChordRead; rn: string; want: ChordId } | null;
   if (unresolved) {
     detail = unresolvedText(unresolved);
     whereAt = unresolved;
+  } else if (d && count === 0) {
+    const home = toLeadSheet(rootPos(d.want));
+    const homeMaj7 = toLeadSheet({ ...rootPos(d.want), quality: "maj7" });
+    detail = `${plainText(d.at.chord, d.at.key)} in ${barWord(d.at.bar)} is a dominant seventh, which leans away from home instead of resting as ${rnShown(d.rn, d.at.key)}: try ${home} or ${homeMaj7}`;
+    whereAt = d.at;
   } else if (t && count === 0) {
     detail = `${plainText(t.at.chord, t.at.key)} in ${barWord(t.at.bar)} is a plain triad: ${rnShown(t.rn, t.at.key)} is a seventh chord${(() => {
       const pr = parseRN(t.rn, t.at.key);
@@ -561,12 +689,12 @@ function containsRun(r: RuleOf<"contains-rn">, chords: readonly ChordRead[], ctx
     whereAt = t.at;
   } else if (count > 0) detail = `${run} ${times(count)}; the brief asks for ${r.min}`;
   else if (best.len === 0) {
-    const want = wantAt(0)[0];
+    const want = wantAt(0)[0]?.want;
     detail = `no ${run} in a row yet: there is no ${rnShown(r.rn[0] as string, key0)}${want ? ` (${toLeadSheet(rootPos(want))})` : ""} (${heardText(chords)})`;
   } else {
     const start = chords[best.at] as ChordRead;
     const got = chords[best.at + best.len];
-    const want = wantAt(best.at)[best.len];
+    const want = wantAt(best.at)[best.len]?.want;
     const had = r.rn
       .slice(0, best.len)
       .map((x) => rnShown(x, start.key))
@@ -600,6 +728,7 @@ const lettersOf = (names: readonly string[]): string => {
 /** `form` with `contains`, the `*` pattern, the `@song` pattern or `extra`. `plain` is the fixed-pattern check. */
 export function formWave6(
   r: RuleOf<"form">,
+  n: Normalized,
   ctx: RubricContext,
   plain: (pattern: string, sections: readonly { label: string; tag: string }[]) => boolean,
 ): RuleEval {
@@ -655,11 +784,14 @@ export function formWave6(
     (w) => !s.sections.some((x) => x.label === w.toLowerCase() || x.tag === w.toLowerCase()),
   );
   if (missing.length > 0) {
-    const list = missing.map((m) => `a ${m}`).join(" or ");
+    const list = missing.map((m) => `a ${m}`).join(" and ");
     problems.push(
       `the form is ${got}: there is no ${missing.join(", no ")} yet (name its section consts \`${"chords"}${cap(missing[0] as string)}\`, \`mel${cap(missing[0] as string)}\`)`,
     );
     if (r.pattern === "*") expected = `${list} somewhere in the form`;
+  } else if (r.distinctMusic && r.contains && !problems.length) {
+    const copy = sectionCopy(n.all, s.sections, r.contains, ctx.bars);
+    if (copy) return { ok: false, detail: copy };
   }
   const ok = problems.length === 0;
   return {
@@ -678,6 +810,7 @@ function judgedNotes(
   line: readonly Note[],
   slots: readonly ChordSlot[],
   ctx: RubricContext,
+  bass: readonly NEvent[],
 ): { note: Note | null; chord: ChordId; at: Rat }[] {
   const chordAt = (t: Rat): ChordId | null => slotAt(slots, t)?.chord ?? null;
   const sounding = (t: Rat): Note | null =>
@@ -702,11 +835,27 @@ function judgedNotes(
       // A chord struck again is no change.
       if (prev && coreEq(prev, s.chord) && prev.quality === s.chord.quality) continue;
       prev = s.chord;
-      const note =
-        [...line]
-          .reverse()
-          .find((x) => R.lte(x.onset, s.span[0]) && R.lt(s.span[0], R.add(x.onset, x.dur))) ?? null;
-      out.push({ note, chord: s.chord, at: s.span[0] });
+      const at = s.span[0];
+      const note = sounding(at);
+      // The bass can announce the chord ahead of a backbeat stab. Hear a
+      // guide on either attack, provided the root lands on beat 1 and this
+      // is the bar's first chord, no later than beat 2 (JC3's bridge).
+      const start = rat(R.floor(at));
+      const chord = s.chord;
+      if (
+        (!note || !isGuide(note.midi, chord)) &&
+        R.lt(start, at) &&
+        R.lte(R.sub(at, start), rat(1, METERS[ctx.meter].unitsPerBar)) &&
+        !slots.some((other) => other.chord && R.lte(start, other.span[0]) && R.lt(other.span[0], at)) &&
+        bass.some((e) => R.eq(e.onset, start) && e.midi !== null && mod12(e.midi) === chord.rootPc)
+      ) {
+        const first = sounding(start);
+        if (first && isGuide(first.midi, chord)) {
+          out.push({ note: first, chord, at: start });
+          continue;
+        }
+      }
+      out.push({ note, chord, at });
     }
     return out;
   }
@@ -732,19 +881,38 @@ const guideWords = (chord: ChordId): string => {
 };
 const memberWord = (midi: number, chord: ChordId): string => {
   const rel = mod12(midi - chord.rootPc);
-  return rel === 0
-    ? "the root"
-    : rel === 7 || rel === 6 || rel === 8
-      ? "the 5th"
-      : rel === 2 || rel === 1
-        ? "the 9th"
-        : rel === 5
-          ? "the 4th"
-          : rel === 9
-            ? "the 6th"
-            : "not in the chord";
+  const q = triadCore(chord).quality;
+  if (rel === 0) return "the root";
+  if (rel === 1) return "the ♭9";
+  if (rel === 2) return "the 9th";
+  if (rel === 3) return q === "min" || q === "dim" ? "the 3rd" : "the ♯9";
+  if (rel === 4) return q === "maj" || q === "aug" ? "the 3rd" : "not in the chord";
+  if (rel === 5) return "the 4th";
+  if (rel === 6) return q === "dim" ? "the ♭5" : "the ♯11";
+  if (rel === 7) return q === "dim" || q === "aug" ? "not in the chord" : "the 5th";
+  if (rel === 8) return q === "aug" ? "the ♯5" : "the ♭13";
+  if (rel === 9) return chord.quality === "dim7" ? "the 7th" : "the 6th";
+  return "not in the chord";
 };
-/** `guide-tones` with `at` or `maxMoveSemis`. */
+/** Read the same attacks for the JC1 and JC3 checklist as for the grade. */
+export function guideChanges(
+  n: Normalized,
+  meter: RubricContext["meter"],
+  melody: string,
+  harmony: string,
+  bars?: readonly [number, number],
+) {
+  const ctx: RubricContext = { meter, code: "", params: {} };
+  const scoped = bars ? scopeToSection({ bars: [...bars] }, n, ctx) : { n, ctx, from: 0 };
+  if ("error" in scoped) return [];
+  const line = melodyLine(selectTrack(scoped.n, melody));
+  const slots = pieceSlots(scoped.n, harmony, { exclude: melody });
+  return judgedNotes("change", line, slots, scoped.ctx, selectTrack(scoped.n, "@bass")).map((j) => ({
+    bar: R.floor(j.at) + 1 + scoped.from,
+    hit: !!j.note && isGuide(j.note.midi, j.chord),
+  }));
+}
+
 /**
  * The given cycle as chord slots, one bar each, looped over the piece (`guide-tones.changes`, corrections gate): the
  * line is judged against the changes the step gives, so a cycle rewritten under the tune cannot carry it.
@@ -792,6 +960,7 @@ export function guideTonesWave6(r: RuleOf<"guide-tones">, n: Normalized, ctx: Ru
           ),
         }
       : ctx,
+    selectTrack(n, "@bass"),
   );
   if (judged.length === 0)
     return {
@@ -849,7 +1018,10 @@ export function guideTonesWave6(r: RuleOf<"guide-tones">, n: Normalized, ctx: Ru
       .filter((x): x is NonNullable<typeof x> => x !== null)
       .map((x) => ({ x, d: Math.min(mod12(x.pc - leap.from.midi), mod12(leap.from.midi - x.pc)) }))
       .sort((a, b) => a.d - b.d)[0];
-    detail += `; into ${barWord(w.bar ?? 0)} the line moves ${leap.semis} half steps (${pcWord(leap.from.midi, key)} to ${pcWord(leap.to.midi, key, leap.chord)}); a guide-tone line moves ${r.maxMoveSemis} at most${
+    const samePc = mod12(leap.from.midi) === mod12(leap.to.midi);
+    const fromWord = samePc ? midiWord(leap.from.midi, key) : pcWord(leap.from.midi, key);
+    const toWord = samePc ? midiWord(leap.to.midi, key, leap.chord) : pcWord(leap.to.midi, key, leap.chord);
+    detail += `; into ${barWord(w.bar ?? 0)} the line moves ${leap.semis} half steps (${fromWord} to ${toWord}); a guide-tone line moves ${r.maxMoveSemis} at most${
       near
         ? `: the nearest guide tone of ${toLeadSheet(rootPos(leap.chord))} is ${noteWord(near.x.name)}`
         : ""
@@ -870,17 +1042,17 @@ const inKeyChord = (c: ChordId, key: KeySpec): boolean => chromaticChordKind(roo
  * G major, Am in A minor (a sus chord, with no 3rd, still arrives). `D7 Gm` lands on G's root, in G minor.
  */
 /** A dominant seventh (or its 9th, 13th, altered forms): G7 leans on to C, so in G it is no arrival (AS-29). */
-const DOMINANT_FAMILY: readonly string[] = ["7", "9", "11", "13", "7b9", "7#9", "7#11", "7b13", "7sus4"];
 const homeQualityText = (got: ChordId, key: KeySpec): string => {
   const minor = isMinorish(key.mode);
-  if (DOMINANT_FAMILY.includes(got.quality))
-    return `a dominant seventh, which leans on to the next key down a 5th and does not arrive in ${keyDisplay(key)}: end on ${pcWord(pcOf(key.tonic), key)}${minor ? "m" : ""} itself, with no 7th`;
-  return `which is not the home chord of ${keyDisplay(key)}: that is ${pcWord(pcOf(key.tonic), key)}${minor ? "m" : ""}, ${minor ? "minor" : "major"}. Make the last chord ${pcWord(pcOf(key.tonic), key)}${minor ? "m" : ""}`;
+  const tonic = pcWord(pcOf(key.tonic), key);
+  if (seventhFamily(got) === "dom")
+    return `a dominant seventh, which leans on to the next key down a 5th and does not arrive in ${keyDisplay(key)}: end on ${tonic}${minor ? "m" : ""} itself, with no dominant 7th (try ${tonic}${minor ? "m" : ""} or ${tonic}${minor ? "m7" : "maj7"})`;
+  return `which is not the home chord of ${keyDisplay(key)}: that is ${tonic}${minor ? "m" : ""}, ${minor ? "minor" : "major"}. Make the last chord ${tonic}${minor ? "m" : ""}`;
 };
 const isHomeChordOf = (c: ChordId, key: KeySpec): boolean =>
   c.rootPc === pcOf(key.tonic) &&
   !(isMinorish(key.mode) ? ["maj", "aug"] : ["min", "dim"]).includes(triadCore(c).quality) &&
-  !DOMINANT_FAMILY.includes(c.quality);
+  seventhFamily(c) !== "dom";
 
 export function modulationRule(r: RuleOf<"modulation">, n: Normalized, ctx: RubricContext): RuleEval {
   const total = Math.max(1, pieceBars(n, ctx));
@@ -945,17 +1117,34 @@ export function modulationRule(r: RuleOf<"modulation">, n: Normalized, ctx: Rubr
     };
   }
   const base = `moves to ${tName} at bar ${shownBar}`;
+  const trio = r.requireTrio ? pieceSlots(n, n.byTrack.chords ? "chords" : "@chords") : null;
+  if (trio) {
+    if (ctx.key && pcOf(start.tonic) !== pcOf(ctx.key.tonic))
+      return { ok: false, detail: `Let the verse settle in ${keyDisplay(ctx.key)} before changing key` };
+    const issue = keyChangeParts(n, trio, changeBar, total, target);
+    if (issue) return issue;
+  }
   // Corrections pass (`cadence`): the chords arrive too: from the change on, the new key's V goes to its I or i.
   if (r.cadence) {
     const tonicPc = pcOf(target.tonic);
     const after: ChordSlot[] = [];
-    for (const s of pieceSlots(n))
+    for (const s of trio ?? pieceSlots(n))
       if (s.chord && R.floor(s.span[0]) >= changeBar && R.floor(s.span[0]) < total)
         if (!coreEq(after[after.length - 1]?.chord, s.chord)) after.push(s);
     const arrives = after.some((s, i) => {
       const next = after[i + 1]?.chord;
       return isDominantOf(s.chord as ChordId, target) && !!next && isHomeChordOf(next, target);
     });
+    if (trio && arrives) {
+      const penultimate = after.at(-2)?.chord;
+      const last = after.at(-1)?.chord;
+      if (!penultimate || !last || !isDominantOf(penultimate, target) || !isHomeChordOf(last, target))
+        return {
+          ok: false,
+          detail: `You reached ${tName} and then moved away. End the bridge on its V going home`,
+          where: { bar: total - 1 + shift },
+        };
+    }
     const wrongHome = after.find((s, i) => {
       const next = after[i + 1]?.chord;
       return (
@@ -993,7 +1182,8 @@ export function modulationRule(r: RuleOf<"modulation">, n: Normalized, ctx: Rubr
       R.floor(s.span[0]) >= changeBar - 2 &&
       R.floor(s.span[0]) <= changeBar &&
       isDominantOf(s.chord as ChordId, target) &&
-      (!inKeyChord({ ...(s.chord as ChordId), ext: [] }, start) || /7/.test((s.chord as ChordId).quality)) &&
+      (!inKeyChord({ ...(s.chord as ChordId), ext: [] }, start) ||
+        seventhFamily(s.chord as ChordId) === "dom") &&
       (() => {
         const next = merged[i + 1]?.chord;
         return !next || isHomeChordOf(next, target);
@@ -1075,25 +1265,7 @@ export function modulationRule(r: RuleOf<"modulation">, n: Normalized, ctx: Rubr
  */
 function onePass(events: readonly NEvent[], bars: number): NEvent[] {
   const window = Math.max(1, bars);
-  const sig = (b: number): string =>
-    events
-      .filter((e) => R.floor(e.onset) === b)
-      .map((e) => {
-        const f = R.frac(e.onset);
-        return `${e.track}|${f[0]}/${f[1]}|${e.midi ?? ""}|${e.s ?? ""}|${e.gain.toFixed(3)}`;
-      })
-      .sort()
-      .join(";");
-  const sigs = Array.from({ length: window }, (_, b) => sig(b));
-  let period = window;
-  for (let p = 1; p * 2 <= window; p++) {
-    let same = true;
-    for (let c = 0; c + p < window && same; c++) same = sigs[c] === sigs[c + p];
-    if (same) {
-      period = p;
-      break;
-    }
-  }
+  const period = audiblePeriodOf(events, window, window);
   return events.filter((e) => R.floor(e.onset) < period);
 }
 export function velocityGhostsRule(
@@ -1103,20 +1275,32 @@ export function velocityGhostsRule(
 ): RuleEval {
   let line: NEvent[] = selectTrack(n, r.track);
   if (r.drum) line = line.filter((e) => e.drum === r.drum);
+  else if (r.track === "@bass" && line.length) {
+    line = pitched(line).filter((e) => !e.drum);
+    if (!line.length)
+      return {
+        ok: false,
+        value: 0,
+        target: r.min,
+        detail: "Give the bass a pitch, then listen for those bass notes between the eighths",
+      };
+  }
   const reach = line.reduce((m, e) => Math.max(m, R.floor(e.onset) + 1), 0);
   line = onePass(line, Math.max(1, Math.min(ctx.bars ?? reach, reach || 1)));
   const maxGain = r.maxGain ?? 0.4;
-  const ghosts = velocityGhosts(line, { meter: ctx.meter, maxGain, ...(r.on ? { on: r.on } : {}) });
   const where16 = r.on === "16th-offbeat" ? " on 16th off-beats" : "";
   // A rule that counts every note there (`maxGain` at full strength or above: RC1's bass between the eighths) is
   // not about ghost notes, and says so in the line's own words (W7 gate, review:teaching-rest).
   const anyLevel = maxGain >= 1;
   const noteWord = (k: number) => `${k} ${anyLevel ? "note" : "ghost note"}${k === 1 ? "" : "s"}`;
-  const base = anyLevel
-    ? `${noteWord(ghosts.length)} on \`${r.track.replace(/^@/, "")}\`${r.on === "16th-offbeat" ? " on the 16ths between the eighths" : ""}; at least ${r.min}`
-    : `${ghosts.length} ghost note(s)${where16}; at least ${r.min}`;
-  if (r.drum === undefined && r.accents === undefined)
-    return { ok: ghosts.length >= r.min, value: ghosts.length, target: r.min, detail: base };
+  if (r.drum === undefined && r.accents === undefined) {
+    const ghosts = velocityGhosts(line, { meter: ctx.meter, maxGain, ...(r.on ? { on: r.on } : {}) });
+    const count = r.track === "@bass" ? onsets(ghosts).length : ghosts.length;
+    const base = anyLevel
+      ? `${noteWord(count)} on \`${r.track.replace(/^@/, "")}\`${r.on === "16th-offbeat" ? " on the 16ths between the eighths" : ""}; at least ${r.min}`
+      : `${ghosts.length} ghost note(s)${where16}; at least ${r.min}`;
+    return { ok: count >= r.min, value: count, target: r.min, detail: base };
+  }
   const what = r.drum ? `${DRUM_WORDS[r.drum] ?? r.drum} hit` : "hit";
   if (line.length === 0)
     return {
@@ -1125,12 +1309,22 @@ export function velocityGhostsRule(
       target: r.min,
       detail: `no ${what}s on \`${r.track.replace(/^@/, "")}\` yet`,
     };
-  // An accent is one of the line's loudest hits (a line under its own `.gain(.5)` never reaches full level), and
-  // louder than a ghost note: a line that is quiet throughout has no accents.
+  // An accent is one of the line's loudest hits (a line mixed down with `.gain(.2)`–`.5` never reaches full
+  // level), provided it stands above `maxGain` or clears an audible floor (> 2× SILENT_GAIN) with clear dynamic
+  // contrast over the ghosts (≥ 2× the quietest hit): a line flatly quiet throughout has no accents.
   const loudest = Math.max(...line.map((e) => e.gain));
-  const accents = line.filter((e) => e.gain >= loudest * 0.8 - 1e-9 && e.gain > maxGain + 1e-9);
-  const quietAnywhere = velocityGhosts(line, { meter: ctx.meter, maxGain, on: "any" });
+  const quietest = Math.min(...line.map((e) => e.gain));
   const needAccents = r.accents ?? 0;
+  const hasAccentLevel =
+    loudest > maxGain + 1e-9 || (loudest > SILENT_GAIN * 2 && quietest <= loudest * 0.5 + 1e-9);
+  const accents = hasAccentLevel ? line.filter((e) => e.gain >= loudest * 0.8 - 1e-9) : [];
+  const ghostMax =
+    !anyLevel && (hasAccentLevel || needAccents === 0) ? Math.min(maxGain, loudest * 0.5) : maxGain;
+  const ghosts = velocityGhosts(line, { meter: ctx.meter, maxGain: ghostMax, ...(r.on ? { on: r.on } : {}) });
+  const quietAnywhere = velocityGhosts(line, { meter: ctx.meter, maxGain: ghostMax, on: "any" });
+  const base = anyLevel
+    ? `${noteWord(ghosts.length)} on \`${r.track.replace(/^@/, "")}\`${r.on === "16th-offbeat" ? " on the 16ths between the eighths" : ""}; at least ${r.min}`
+    : `${ghosts.length} ghost note(s)${where16}; at least ${r.min}`;
   const okGhosts = ghosts.length >= r.min;
   const okAccents = accents.length >= needAccents;
   const parts: string[] = [];
@@ -1263,9 +1457,19 @@ export function reharmonizeRule(r: RuleOf<"reharmonize">, n: Normalized, ctx: Ru
   for (const w of want) {
     const g = gotAt.get(k(w));
     if (!g) tuneFault = { text: `the tune's ${name(w.midi)} is missing`, at: w.onset };
-    else if (Math.round(g.midi) !== Math.round(w.midi))
-      tuneFault = { text: `the tune has ${name(w.midi)} here; yours has ${name(g.midi)}`, at: w.onset };
-    else if (!R.eq(g.dur, w.dur))
+    else if (Math.round(g.midi) !== Math.round(w.midi)) {
+      if (mod12(g.midi) === mod12(w.midi)) {
+        const diff = Math.round(g.midi) - Math.round(w.midi);
+        const shift =
+          diff === 12 ? ", an octave higher" : diff === -12 ? ", an octave lower" : ", in another octave";
+        tuneFault = {
+          text: `the tune has ${midiWord(w.midi, key)} here; yours has ${midiWord(g.midi, key)}${shift}`,
+          at: w.onset,
+        };
+      } else {
+        tuneFault = { text: `the tune has ${name(w.midi)} here; yours has ${name(g.midi)}`, at: w.onset };
+      }
+    } else if (!R.eq(g.dur, w.dur))
       tuneFault = { text: `the tune's ${name(w.midi)} has another length`, at: w.onset };
     if (tuneFault) break;
   }

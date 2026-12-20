@@ -95,13 +95,13 @@ const MOTIF_ONCE = code(mel(MOTIF));
 /** S8 (optional): the upside-down copy an octave down, under the motif all the way. */
 const UNDER = "-3 -5 -7@2 -6 -4 ~ ~";
 
-const DRUMS = { band: "band.axis-4bar", tracks: ["drums"] } as const;
+const DRUMS = { band: "band.axis-4bar", tracks: ["drums"], feel: "straight" } as const;
 const NONE = { roll: false, staff: false, keyboard: false } as const;
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "U07.L11",
-  version: 2,
+  version: 4,
   title: "Turn It Around",
   objective:
     "I can transform a motif: turn it upside down, start it from a later note with its rhythm kept, and move it later in time.",
@@ -158,9 +158,9 @@ export default defineLesson({
         bars: 1,
         mode: "choose",
         choices: [
-          { id: "higher", label: "The motif, a few degrees higher" },
-          { id: "upside-down", label: "The motif upside down: it falls where the motif climbs" },
-          { id: "backwards", label: "The motif backwards: last note first" },
+          { id: "higher", label: "The motif a few degrees higher" },
+          { id: "upside-down", label: "The motif with its steps upside down" },
+          { id: "backwards", label: "The motif played from last note to first" },
         ],
         correct: ["upside-down"],
       },
@@ -197,9 +197,9 @@ export default defineLesson({
             q: "choice",
             prompt: "What does the copy on `vox` keep from the motif?",
             options: [
-              { id: "both", label: "Its rhythm and its up-and-down shape" },
-              { id: "rhythm", label: "Its rhythm only" },
-              { id: "notes", label: "Its notes only" },
+              { id: "both", label: "Both rhythm and shape" },
+              { id: "rhythm", label: "Rhythm without shape" },
+              { id: "notes", label: "The exact pitches only" },
             ],
             correct: ["both"],
           },
@@ -318,15 +318,15 @@ export default defineLesson({
           ui: "choice",
           layout: "audio-cards",
           options: [
-            { id: "rev", label: "Card A", audio: REV },
-            { id: "kept", label: "Card B", audio: BACK_KEPT },
+            { id: "rev", label: "Card A", audio: REV, audioBars: 1 },
+            { id: "kept", label: "Card B", audio: BACK_KEPT, audioBars: 1 },
           ],
         },
         correct: { choice: ["kept"] },
         srs: [{ family: "fam.code.functions", mode: "review-if-due" }],
         feedbackText: {
           "id.wrong":
-            "Card A is `.rev()`: it turns the whole bar round, so it starts with the rest and ends on a long note. Card B keeps the motif's rhythm. Play both again.",
+            "Not that one. Tap the motif's rhythm, then tap along with each card: one reverses the whole bar including the rest, while the other keeps every note in its original rhythmic spot.",
         },
         tests: [
           { name: "card B", response: { answer: { choice: ["kept"] } }, expect: "pass" },
@@ -374,7 +374,7 @@ export default defineLesson({
         hints: ladder(
           "Read the motif's five numbers in order. Which one is third? That is where the copy begins.",
           "Write the motif's numbers from the third one to the end, then its first two. Leave the `@2` and the rests where they are.",
-          "The copy starts `4 3`: the motif's third and fourth notes. Two more before the wrap.",
+          "The copy starts `4 3`: the motif's third and fourth notes. One more before the wrap, then the first two.",
         ),
         tests: [
           { name: "reference", response: { code: S6_REFERENCE }, expect: "pass" },
@@ -457,7 +457,6 @@ export default defineLesson({
           ],
         },
         target: { audible: true, showRoll: false },
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
         hints: ladder(
           "Where does the copy cross the motif? Look at the roll: one line goes up through the other.",
           "Seven degrees make an octave in `n`. Taking 7 from every number moves the copy down an octave and keeps its shape.",

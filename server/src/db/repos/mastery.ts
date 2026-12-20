@@ -71,6 +71,20 @@ export class MasteryRepo {
   constructor(private readonly db: Db) {}
 
   addEvidence(e: Evidence): EvidenceRow {
+    // One self-assessment per checklist row, skill and learner day. A correction updates
+    // its reported score without adding weight or moving its original timestamp.
+    if (e.sourceKind === "self-transcription") {
+      const row = get<EvRow>(
+        this.db,
+        "UPDATE evidence SET score = ? WHERE skill_id = ? AND day = ? AND source_kind = ? AND source_id = ? RETURNING *",
+        e.score,
+        e.skillId,
+        e.day,
+        e.sourceKind,
+        e.sourceId,
+      );
+      if (row) return toEvidence(row);
+    }
     const { lastInsertRowid } = run(
       this.db,
       "INSERT INTO evidence (skill_id, category, at, day, score, weight, source_kind, source_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -93,24 +107,25 @@ export class MasteryRepo {
   allEvidence(): EvidenceRow[] {
     return all<EvRow>(this.db, "SELECT * FROM evidence ORDER BY at, id").map(toEvidence);
   }
-  /** Wave 5 (c11): whether a source (by ID prefix) already gave evidence of this kind on a learner day. */
-  hasEvidenceOn(sourceKind: string, sourceIdPrefix: string, day: string): boolean {
-    return (
-      (get<{ n: number }>(
-        this.db,
-        "SELECT COUNT(*) AS n FROM evidence WHERE source_kind = ? AND substr(source_id, 1, ?) = ? AND day = ?",
-        sourceKind,
-        sourceIdPrefix.length,
-        sourceIdPrefix,
-        day,
-      )?.n ?? 0) > 0
+  /** One project's prior rubric marks, including pre-attribution version IDs. */
+  capstoneMarks(capstoneId: string) {
+    const prefix = `${capstoneId}:`;
+    return all<{ sourceId: string; skillId: string; score: number }>(
+      this.db,
+      "SELECT source_id AS sourceId, skill_id AS skillId, score FROM evidence WHERE source_kind = 'rubric-rule' AND substr(source_id, 1, ?) = ? ORDER BY id",
+      prefix.length,
+      prefix,
     );
   }
-  /** docs/design/retry.md §3.6: whether one source (exact ID) already gave evidence, on any day. */
+  /** docs/design/retry.md §3.6: a source or one of its rule marks gave evidence, on any day. */
   hasEvidenceFrom(sourceId: string): boolean {
     return (
-      (get<{ n: number }>(this.db, "SELECT COUNT(*) AS n FROM evidence WHERE source_id = ?", sourceId)?.n ??
-        0) > 0
+      get(
+        this.db,
+        "SELECT 1 FROM evidence WHERE source_id = ? OR (source_kind = 'rubric-rule' AND instr(source_id, ?) = 1) LIMIT 1",
+        sourceId,
+        `${sourceId}/`,
+      ) !== null
     );
   }
   /** Removes the evidence one source produced (a disputed attempt gives none, contracts §11.8). Returns the skills touched. */

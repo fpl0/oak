@@ -4,12 +4,14 @@
 // strip, the bar timeline's section, chorus and line marks, "bass only" and "without melody" listening, the starter
 // code, the chord chart written into the code, and a check's verdict. Pure, so every rule is unit-tested; the X2
 // workspace (capstone) uses the same pieces.
+
 import type { LadderItem, LadderSong, LadderSubmitResult } from "@oak/api";
 import type { GradeResult, KeySpec, MeterId, Rat } from "@oak/content-kit";
 import { R } from "@oak/content-kit";
 import { scaleName } from "@oak/pitch";
 import { METERS, tempoLine, tonicDisplay } from "@oak/theory";
 import { formatKey } from "../lib/format.ts";
+import { chartCells, chartLine } from "./chart-expression.ts";
 import { checkLines, keyMismatchText } from "./ladder.ts";
 
 export type SongLevel = 5 | 6;
@@ -33,9 +35,10 @@ export const SONG_STAGE_LABEL: Record<SongStage, string> = {
   melody: "Melody",
 };
 export const SONG_STAGE_TASK: Record<SongStage, string> = {
-  bass: "The root of each bar, home first. Write it on the bass: line.",
+  bass: "Write the roots on the bass: line. Follow each leap up or down and hold each note as long as you hear it. You can shift the whole line by an octave.",
   changes: "Each bar's chord over the bass you found: fill the chart, or write the chords: line.",
-  melody: "The tune, one 4-bar line at a time, as scale degrees on the melody: line.",
+  melody:
+    "Write four bars at a time on the melody: line. Match each leap, hold and rest. Use note names or scale degrees.",
 };
 
 /** One-bar facts for an L6 strain: a bar length a line is cut into (contracts §6.6 X2 "per 4-bar line"). */
@@ -356,12 +359,13 @@ export function layerOfTrack(track: string): SongLayer {
   return "other";
 }
 
-export const LISTEN_MODES = ["full", "bass", "no-melody"] as const;
+export const LISTEN_MODES = ["full", "bass", "no-melody", "melody"] as const;
 export type ListenMode = (typeof LISTEN_MODES)[number];
 export const LISTEN_LABEL: Record<ListenMode, string> = {
   full: "Everything",
   bass: "Bass only",
   "no-melody": "Without melody",
+  melody: "Melody only",
 };
 
 /**
@@ -373,7 +377,10 @@ export const listenAllowed = (realism: number | null | undefined): boolean => (r
 /** Reference tracks to mute for a listening mode. */
 export function listenMutes(mode: ListenMode, tracks: readonly string[]): string[] {
   if (mode === "full") return [];
-  if (mode === "bass") return tracks.filter((t) => layerOfTrack(t) !== "bass");
+  if (mode === "bass" || mode === "melody") {
+    const muted = tracks.filter((t) => layerOfTrack(t) !== mode);
+    return muted.length === tracks.length ? [] : muted;
+  }
   return tracks.filter((t) => layerOfTrack(t) === "melody");
 }
 
@@ -403,7 +410,7 @@ function perBar(cell: string, g: Pick<SongGiven, "bars" | "pickupBeats" | "meter
  * the lines the grader reads (`melody:`; L6 also `bass:` and an empty `chords:`). Degrees are `n()` values,
  * "degree − 1".
  */
-export function songStarter(level: SongLevel, g: SongGiven): string {
+export function songStarter(level: SongLevel, g: SongGiven, noteNames = false): string {
   const key: KeySpec = g.key ?? { tonic: "C", mode: "major" };
   const head = [
     tempoLine(Math.round(g.bpm), g.meter),
@@ -414,7 +421,9 @@ export function songStarter(level: SongLevel, g: SongGiven): string {
   if (level === 5) return `${head}\n\n${melody}\n`;
   const bass = `bass: n("${perBar("0", g)}").scale("${scaleName(key, 2)}").s("ebass")`;
   const chords = `chords: note("${perBar("~", g)}")`;
-  const tune = `melody: n("${perBar("~", g)}").scale("${scaleName(key, 4)}").s("piano")`;
+  const tune = noteNames
+    ? `// One entry per bar. For a flat, use a name like eb4.\nmelody: note("${perBar("~", g)}").s("piano")`
+    : `melody: n("${perBar("~", g)}").scale("${scaleName(key, 4)}").s("piano")`;
   return `${head}\n\n${bass}\n${chords}\n${tune}\n`;
 }
 
@@ -430,25 +439,18 @@ const CHORDS_LINE = /^(\s*chords\s*:\s*)(.*)$/m;
 export function changesOfCode(code: string, bars: number, pickup: boolean): string[] | null {
   const m = CHORDS_LINE.exec(code);
   if (!m) return null;
-  const body = m[2] as string;
-  const c = /^chord\(\s*"<?\s*([^">]*?)\s*>?"\s*\)/.exec(body);
-  if (!c) return /^note\(\s*"<?[\s~]*>?"\s*\)/.test(body) ? Array(bars).fill("") : null;
-  const cells = (c[1] as string).split(/\s+/).filter(Boolean);
-  if (cells.some((x) => /[[\]{}(),*/@!_]/.test(x))) return null;
-  const full = pickup ? cells.slice(1) : cells;
-  return Array.from({ length: bars }, (_, i) => {
-    const s = full[i] ?? "";
-    return s === "~" ? "" : s;
-  });
+  const cells = chartCells(m[2] as string, bars + Number(pickup), false);
+  if (!cells || (pickup && cells[0])) return null;
+  return pickup ? cells.slice(1) : cells;
 }
 
 /** The code with its `chords:` line written from the chart (an empty bar rests); the line is added if missing. */
 export function withChanges(code: string, chart: readonly string[], pickup: boolean): string {
   const cells = [...(pickup ? ["~"] : []), ...chart.map((s) => s.trim() || "~")];
-  const line = cells.every((c) => c === "~")
-    ? `note("<${cells.join(" ")}>")`
-    : `chord("<${cells.join(" ")}>").voicing().s("piano").gain(.6)`;
-  if (CHORDS_LINE.test(code)) return code.replace(CHORDS_LINE, (_, head: string) => `${head}${line}`);
+  const pattern = `<${cells.join(" ")}>`;
+  if (CHORDS_LINE.test(code))
+    return code.replace(CHORDS_LINE, (_, head: string, body: string) => head + chartLine(body, pattern));
+  const line = chartLine("", pattern);
   const bass = /^(\s*bass\s*:.*)$/m.exec(code);
   if (bass) return code.replace(bass[0], `${bass[0]}\nchords: ${line}`);
   return `${code.replace(/\s*$/, "")}\nchords: ${line}\n`;
@@ -486,6 +488,12 @@ export function songVerdict(r: Pick<LadderSubmitResult, "passed" | "result">, t:
   const key = keyMismatchText(r.result);
   if (key) return `${what}: not yet. ${key} Write it in the recording's key.`;
   const bars = [...new Set(checkLines(r.result).flatMap((l) => (l.bar === null ? [] : [l.bar])))];
+  const firstDifference = r.result.diagnostics?.find((d) => d.id === "melody.first-difference")?.where;
+  if (firstDifference?.bar != null && r.result.diagnostics.some((d) => d.id === "melody.alignment")) {
+    const at = firstDifference.bar === 0 ? "the pickup" : `bar ${firstDifference.bar}`;
+    const beat = firstDifference.beatLabel ? ` on ${firstDifference.beatLabel}` : "";
+    return `${what} scored ${pct(r.result.score)}%. Aim for ${pct(mark)}%. Start with ${at}${beat} and trace the line through the next downbeat.`;
+  }
   const where =
     bars.length === 0
       ? ""
@@ -509,6 +517,14 @@ export function barMarks(
   const out = new Map<number, BarMark>();
   if (result.status === "error") return out;
   const named = new Set(checkLines(result).flatMap((l) => (l.bar === null ? [] : [l.bar])));
+  // The text list is intentionally short. Later differences still belong
+  // on the timeline and chart, even when the prose ends with “and 5 more”.
+  for (const diagnostic of result.diagnostics ?? []) {
+    const b = diagnostic.where?.bar;
+    if (b != null) named.add(b);
+  }
+  // A general failure (e.g. the wrong key) says nothing about individual bars.
+  if (result.status !== "pass" && ![...named].some((b) => b >= span[0] && b <= span[1])) return out;
   for (let b = span[0]; b <= span[1]; b++) out.set(cycleOfBar(b, pickup), named.has(b) ? "issue" : "ok");
   return out;
 }
@@ -516,20 +532,23 @@ export function barMarks(
 // --- the item the server returned ---------------------------------------------------------------------
 
 const ITEM_KEY = (id: string) => `oak.transcribe.song-item.${id}`;
-const items = new Map<string, Pick<LadderItem, "given" | "song" | "phrases" | "stages">>();
+type RememberedItem = Pick<LadderItem, "given" | "song" | "phrases" | "stages"> & { startBlank?: boolean };
+const items = new Map<string, RememberedItem>();
 
 /**
  * Keeps what `ladder.next` said about a song item (its givens, song and phrases) for the project page, which reads
  * the project alone. A convenience: without it the page derives the givens from the project and the song list.
  */
-export function rememberItem(item: LadderItem): void {
+export function rememberItem(item: LadderItem, startBlank = false): void {
   const kept = {
     given: item.given,
     song: item.song ?? null,
     phrases: item.phrases ?? null,
     stages: item.stages,
   };
-  items.set(item.itemId, kept);
+  // Only the transition from the picker starts blank. Once the editor
+  // opens its ordinary draft (including "") decides what to restore.
+  items.set(item.itemId, { ...kept, startBlank: startBlank && item.level <= 4 });
   try {
     sessionStorage.setItem(ITEM_KEY(item.itemId), JSON.stringify(kept));
   } catch {
@@ -537,12 +556,17 @@ export function rememberItem(item: LadderItem): void {
   }
 }
 
-export function rememberedItem(id: string): Pick<LadderItem, "given" | "song" | "phrases" | "stages"> | null {
+export function clearBlankStart(id: string) {
+  const item = items.get(id);
+  if (item?.startBlank) delete item.startBlank;
+}
+
+export function rememberedItem(id: string): RememberedItem | null {
   const hit = items.get(id);
   if (hit) return hit;
   try {
     const raw = sessionStorage.getItem(ITEM_KEY(id));
-    if (raw) return JSON.parse(raw) as Pick<LadderItem, "given" | "song" | "phrases" | "stages">;
+    if (raw) return JSON.parse(raw) as RememberedItem;
   } catch {
     // storage blocked
   }

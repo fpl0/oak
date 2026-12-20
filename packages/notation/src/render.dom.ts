@@ -1,7 +1,7 @@
 // Optional browser helper: lazy-loads abcjs and renders an ABC string with the options proven in spike S4
 // (docs/spikes.md, s4 gotchas). Entry: "@oak/notation/render". The app's StaffView may use it or call
 // abcjs itself; nothing isomorphic imports this file.
-import type { Rat } from "@oak/content-kit";
+import { R, type Rat, rat } from "@oak/content-kit";
 import type { AbcElem, AbcVisualParams, OakClickListener, TuneObject } from "abcjs";
 import type { Box, NoteGeometry, StaffBandGeometry, StaffGeometry } from "./geometry.ts";
 import { GHOST_CLASSES, type GhostMark } from "./ghost.ts";
@@ -61,15 +61,17 @@ export async function renderStaff(
     const ns = nsFromClasses(abcElem.extraClass ?? classes, prefix);
     let member: number | null = null;
     const group = (abcElem as { abselem?: { elemset?: Element[] } }).abselem?.elemset?.[0];
-    if (group && ns.length > 1) {
+    const heads = group ? [...group.querySelectorAll(".abcjs-notehead")] : [];
+    if (heads.length > 1) {
       let best = Number.POSITIVE_INFINITY;
-      for (const head of group.querySelectorAll(".abcjs-notehead")) {
+      for (const head of heads) {
         const r = head.getBoundingClientRect();
         const d = Math.hypot(r.x + r.width / 2 - event.clientX, r.y + r.height / 2 - event.clientY);
         const pos = /abcjs-chord-pos-(\d+)/.exec(head.getAttribute("class") ?? "");
         if (pos && d < best) {
           best = d;
-          member = ns[Number(pos[1]) - 1] ?? null;
+          const idx = Number(pos[1]) - 1;
+          member = ns.length > 1 ? (ns[idx] ?? null) : idx;
         }
       }
     }
@@ -80,6 +82,8 @@ export async function renderStaff(
     clickListener: clickListener as unknown as AbcVisualParams["clickListener"],
     ...opts.params,
   } as AbcVisualParams);
+  const svg = el.querySelector("svg");
+  if (svg) fitDrawn(svg);
   let lit = new Set<string>();
   return {
     tune: tune as TuneObject,
@@ -147,8 +151,7 @@ function noteGroups(root: ParentNode, n: number, prefix: string): Element[] {
  * client pixels. Re-measure after every render, on resize and on scroll (client pixels move with them).
  * A tied note is measured at its first piece; lyrics and annotations are not part of a note's box.
  */
-export function measureStaff(el: HTMLElement, abc: AbcResult, score: Score): StaffGeometry {
-  const prefix = "oak-e";
+export function measureStaff(el: HTMLElement, abc: AbcResult, score: Score, prefix = "oak-e"): StaffGeometry {
   const svg = el.querySelector("svg");
   if (!svg) throw new Error("@oak/notation measureStaff: nothing is rendered in this element");
   const staffGroups = [...svg.querySelectorAll("g.abcjs-staff")];
@@ -306,6 +309,26 @@ function extentOf(staff: SVGGraphicsElement): { top: number; bottom: number } {
   return out;
 }
 
+function viewBoxOf(svg: SVGSVGElement): { x: number; y: number; width: number; height: number } | null {
+  const raw = svg.getAttribute("viewBox");
+  if (raw) {
+    const parts = raw
+      .trim()
+      .split(/[\s,]+/)
+      .map(Number);
+    if (parts.length === 4 && parts.every(Number.isFinite) && (parts[2] as number) > 0) {
+      return {
+        x: parts[0] as number,
+        y: parts[1] as number,
+        width: parts[2] as number,
+        height: parts[3] as number,
+      };
+    }
+  }
+  const vb = svg.viewBox?.baseVal;
+  return vb && vb.width > 0 ? { x: vb.x, y: vb.y, width: vb.width, height: vb.height } : null;
+}
+
 /** Puts back the viewBox an earlier `fitDrawn` grew. */
 function restoreViewBox(svg: SVGSVGElement): void {
   const orig = svg.getAttribute("data-oak-viewbox");
@@ -314,29 +337,42 @@ function restoreViewBox(svg: SVGSVGElement): void {
   svg.removeAttribute("data-oak-viewbox");
   sizeContainer(svg);
 }
-/** Grows the SVG's viewBox (and abcjs's responsive container) so drawn annotation texts are not clipped. */
+const FIT_SELECTOR = `text[data-oak-ann="drawn"], text.${GHOST_CLASSES.paren}, text.oak-ann, text.abcjs-lyric, text.abcjs-annotation, text.abcjs-chord, g.abcjs-bar`;
+/** Grows the SVG's viewBox (and abcjs's responsive container) so drawn texts, ghost parens, and barlines are not clipped. */
 function fitDrawn(svg: SVGSVGElement): void {
-  const drawn = [...svg.querySelectorAll('text[data-oak-ann="drawn"]')] as SVGGraphicsElement[];
-  const vb = svg.viewBox.baseVal;
+  const drawn = [...svg.querySelectorAll(FIT_SELECTOR)] as SVGGraphicsElement[];
+  const vb = viewBoxOf(svg);
   if (!drawn.length || !vb || vb.width === 0) return;
+  let x0 = vb.x;
   let y0 = vb.y;
+  let x1 = vb.x + vb.width;
   let y1 = vb.y + vb.height;
   for (const t of drawn) {
+    if (typeof t.getBBox !== "function") continue;
     const b = t.getBBox();
+    if (b.width === 0 && b.height === 0) continue;
+    x0 = Math.min(x0, b.x - 4);
+    x1 = Math.max(x1, b.x + b.width + 4);
     y0 = Math.min(y0, b.y - 2);
     y1 = Math.max(y1, b.y + b.height + 2);
   }
-  if (y0 === vb.y && y1 === vb.y + vb.height) return;
-  svg.setAttribute("data-oak-viewbox", `${vb.x} ${vb.y} ${vb.width} ${vb.height}`);
-  svg.setAttribute("viewBox", `${vb.x} ${y0} ${vb.width} ${y1 - y0}`);
+  if (x0 === vb.x && x1 === vb.x + vb.width && y0 === vb.y && y1 === vb.y + vb.height) return;
+  if (svg.getAttribute("data-oak-viewbox") === null) {
+    svg.setAttribute("data-oak-viewbox", `${vb.x} ${vb.y} ${vb.width} ${vb.height}`);
+  }
+  svg.setAttribute("viewBox", `${x0} ${y0} ${x1 - x0} ${y1 - y0}`);
   sizeContainer(svg);
 }
-/** abcjs's responsive container keeps the aspect ratio in `padding-bottom`; a fixed SVG has a height. */
+/** abcjs's responsive container keeps the aspect ratio in `padding-bottom`; a fixed SVG has a width/height. */
 function sizeContainer(svg: SVGSVGElement): void {
-  const vb = svg.viewBox.baseVal;
+  const vb = viewBoxOf(svg);
+  if (!vb) return;
   const box = svg.parentElement as HTMLElement | null;
   if (box?.style.paddingBottom.endsWith("%")) box.style.paddingBottom = `${(vb.height / vb.width) * 100}%`;
-  else if (svg.getAttribute("height")) svg.setAttribute("height", String(vb.height));
+  else {
+    if (svg.getAttribute("width")) svg.setAttribute("width", String(vb.width));
+    if (svg.getAttribute("height")) svg.setAttribute("height", String(vb.height));
+  }
 }
 
 const KINDS = ["degree", "solfege", "noteName"] as const;
@@ -371,7 +407,10 @@ export function placeAnnotations(
   }
   restoreViewBox(svg);
   const kinds = KINDS.filter((k) => which[k] && annotations.some((a) => a[k] !== undefined));
-  if (!kinds.length) return;
+  if (!kinds.length) {
+    fitDrawn(svg);
+    return;
+  }
   const above = which.position === "above";
   const classFor = (k: (typeof KINDS)[number], n: number) =>
     `${ANNOTATION_CLASSES.base} ${ANNOTATION_CLASSES[k]} ${ANNOTATION_CLASSES.note}${n}`;
@@ -449,9 +488,22 @@ export function tagChordLabels(el: HTMLElement, score: Score): void {
       .filter((c) => c && c !== symbol && c !== roman && !c.startsWith(at));
     old.setAttribute("class", keep.join(" "));
   }
-  const tag = (texts: readonly Element[], labels: Score["chords"], cls: string) => {
+  const onsetKey = (x: Rat) => R.str(rat(x[0], x[1]));
+  const onsetsOf = (si: number): Set<string> => {
+    const out = new Set<string>();
+    for (const bar of score.staves[si]?.voices[0]?.bars ?? [])
+      for (const it of bar.items) out.add(onsetKey(it.onset));
+    return out;
+  };
+  const tag = (
+    texts: readonly Element[],
+    labels: Score["chords"],
+    onsets: ReadonlySet<string>,
+    cls: string,
+  ) => {
     let j = 0;
     (labels ?? []).forEach((label, i) => {
+      if (!onsets.has(onsetKey(label.drawnAt ?? label.at))) return;
       const want = labelKey(label.text);
       for (let k = j; k < texts.length; k++) {
         const t = texts[k] as Element;
@@ -462,8 +514,9 @@ export function tagChordLabels(el: HTMLElement, score: Score): void {
       }
     });
   };
-  tag([...svg.querySelectorAll("text.abcjs-chord")], score.chords, symbol);
-  tag([...svg.querySelectorAll("text.abcjs-annotation")], score.romans, roman);
+  const romanStaff = score.staves.reduce((acc, s, i) => (s.clef !== "perc" ? i : acc), 0);
+  tag([...svg.querySelectorAll("text.abcjs-chord")], score.chords, onsetsOf(0), symbol);
+  tag([...svg.querySelectorAll("text.abcjs-annotation")], score.romans, onsetsOf(romanStaff), roman);
 }
 
 /**
@@ -511,6 +564,7 @@ export function markGhostNotes(el: HTMLElement, marks: readonly GhostMark[], pre
   for (const old of [...svg.querySelectorAll(`.${GHOST_CLASSES.paren}`)]) old.remove();
   for (const old of [...svg.querySelectorAll(`.${GHOST_CLASSES.head}`)])
     old.classList.remove(GHOST_CLASSES.head);
+  restoreViewBox(svg);
   const done: Element[] = [];
   const ns = "http://www.w3.org/2000/svg";
   for (const m of marks) {
@@ -544,5 +598,6 @@ export function markGhostNotes(el: HTMLElement, marks: readonly GhostMark[], pre
       done.push(head);
     }
   }
+  fitDrawn(svg);
   return done;
 }

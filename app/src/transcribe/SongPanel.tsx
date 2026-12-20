@@ -2,14 +2,13 @@
 // worked phrase by phrase — what is given, the phrase map (done, now, next), a check per phrase graded on the
 // server at 0.85, the result bar by bar. L6: a blues strain in three stages — bass (0.90), then the changes on a
 // chord chart (0.85), then the melody one 4-bar line at a time (0.85) — each opening once the one before passed.
-// The hidden code never reaches the page; a phrase or stage is shown only when asked for (a rung-4 hint).
+// A revealed phrase or stage opens the next check without earning an independent pass.
+
 import type { LadderSong, LadderSubmitResult, TranscriptionDetail } from "@oak/api";
 import { OakApiError } from "@oak/api";
-import type { NEvent } from "@oak/content-kit";
-import { R } from "@oak/content-kit";
 import { useNavigate } from "@tanstack/react-router";
 import { clsx } from "clsx";
-import { Check, CircleCheck, Eye, Lock, PenLine } from "lucide-react";
+import { Check, CircleCheck, Eye, Lock } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { idempotencyKey } from "../lib/idempotency.ts";
 import { useLadderNext, useLadderSongs, useLadderSubmit } from "../lib/queries.ts";
@@ -21,8 +20,11 @@ import { Callout } from "../ui/kit/Controls.tsx";
 import { ResultActions } from "../ui/kit/ResultActions.tsx";
 import { toast } from "../ui/kit/Toast.tsx";
 import { ChangesChart } from "./ChangesChart.tsx";
-import { checkLines, lineText, REALISM_TEXT } from "./ladder.ts";
-import { ReferenceStaff } from "./ReferenceView.tsx";
+import { CheckFeedback } from "./CheckFeedback.tsx";
+import { CheckRevision, type Revision } from "./CheckRevision.tsx";
+import { ChordColour } from "./ChordColour.tsx";
+import { realismWords } from "./ladder.ts";
+import { ScoreSpan, StudyLink } from "./StudyComparison.tsx";
 import {
   type BarMark,
   barMarks,
@@ -30,7 +32,6 @@ import {
   currentPhrase,
   currentSongStage,
   cycleOfBar,
-  layerOfTrack,
   mergeStageMarks,
   passMarkOf,
   phraseStates,
@@ -42,25 +43,15 @@ import {
   type SongLevel,
   type SongStage,
   type SpanStatus,
-  type StageMarks,
   songGivenChips,
   songStageStates,
   songTitleText,
   songVerdict,
-  spanLoop,
   withChanges,
 } from "./song.ts";
 
-interface SongMarks {
-  /** L5 phrases (1-based) passed or shown in this browser. */
-  passed: number[];
-  revealed: number[];
-  /** L6 stages. */
-  stages: StageMarks;
-  /** L6 melody lines (1-based) passed or shown. */
-  lines: number[];
-  linesRevealed: number[];
-}
+import { addStudyChart, companionStudy, type SongMarks, songStudyMarks, studyFrame } from "./study.ts";
+
 const EMPTY: SongMarks = { passed: [], revealed: [], stages: {}, lines: [], linesRevealed: [] };
 const KEY = (id: string) => `oak.transcribe.song.${id}`;
 function readMarks(id: string): SongMarks {
@@ -129,6 +120,8 @@ export function SongPanel({
   onResult,
   onFocus,
   onLoopSpan,
+  activePhrase,
+  onStopLoop,
 }: {
   project: TranscriptionDetail;
   level: SongLevel;
@@ -143,18 +136,32 @@ export function SongPanel({
   onFocus(f: SongFocus): void;
   /** Loop a phrase or line (1-based bars). */
   onLoopSpan(span: readonly [number, number]): void;
+  activePhrase: number;
+  onStopLoop(): void;
 }) {
   const songs = useLadderSongs();
-  const listed: LadderSong | null = useMemo(
-    () => songs.data?.items.find((s) => s.songId === (given.songId ?? project.songId)) ?? null,
-    [songs.data, given.songId, project.songId],
+  const active: LadderSong | null = useMemo(
+    () =>
+      songs.data?.items.find((s) => s.level === level && s.songId === (given.songId ?? project.songId)) ??
+      null,
+    [songs.data, level, given.songId, project.songId],
   );
-  const [marks, setMarksState] = useState<SongMarks>(() => readMarks(project.id));
+  const listed = project.study ? null : active;
+  const [local, setMarksState] = useState<SongMarks>(() => readMarks(project.id));
+  const marks = useMemo(
+    () => (project.study ? songStudyMarks(project.study) : local),
+    [project.study, local],
+  );
   const setMarks = (m: SongMarks) => {
+    if (project.study) return;
     setMarksState(m);
     writeMarks(project.id, m);
   };
   const pickup = given.pickupBeats !== null;
+  const passedLines = useMemo(
+    () => [...new Set([...(listed?.passedLines ?? []), ...marks.lines])],
+    [listed, marks.lines],
+  );
   const passedPhrases = useMemo(
     () => [...new Set([...(listed?.passedPhrases ?? []), ...marks.passed])],
     [listed, marks.passed],
@@ -166,21 +173,29 @@ export function SongPanel({
   );
   /** A passed L6 stage the learner chose to try again (practice: it stays passed). */
   const [againStage, setAgainStage] = useState<SongStage | null>(null);
-  const stage = level === 6 ? (againStage ?? currentSongStage(stageMarks)) : null;
+  const naturalStage = level === 6 ? currentSongStage(stageMarks) : null;
+  const stage = level === 6 ? (againStage ?? naturalStage) : null;
   const phraseNow = level === 5 ? currentPhrase(given.phrases.length, passedPhrases, marks.revealed) : null;
   const lineNow =
     level === 6 && stage === "melody"
-      ? currentPhrase(given.phrases.length, marks.lines, marks.linesRevealed)
+      ? currentPhrase(given.phrases.length, passedLines, marks.linesRevealed)
       : null;
   // The span the learner may pick (L5: any phrase up to the open one; L6 melody: lines likewise).
   const [picked, setPicked] = useState<number | null>(null);
   const span = level === 5 ? (picked ?? phraseNow) : stage === "melody" ? (picked ?? lineNow) : null;
   const spanBars = span !== null ? (given.phrases[span - 1] ?? null) : null;
-  const done = level === 5 ? phraseNow === null : stage === null || (stage === "melody" && lineNow === null);
+  const done =
+    level === 5
+      ? phraseNow === null
+      : naturalStage === null || (naturalStage === "melody" && lineNow === null);
+  const revision: Revision | null =
+    done && (againStage || picked !== null) ? { stage: againStage ?? "melody", part: span } : null;
+  const changed = code !== project.versions.at(-1)?.code;
 
   /** The verdict on screen; `practice` when its target had already passed; `n` counts checks for the row. */
   const [last, setLast] = useState<{
     r: LadderSubmitResult;
+    submitted: string;
     target: SongCheckTarget;
     practice: boolean;
     n: number;
@@ -193,35 +208,23 @@ export function SongPanel({
   const next = useLadderNext();
   const navigate = useNavigate();
 
-  // The chart (L6 changes): read from the code when the stage opens; the learner fills it, Check writes it in.
-  const [chart, setChart] = useState<string[]>(() =>
-    level === 6 ? (changesOfCode(getCode(), given.bars, pickup) ?? Array(given.bars).fill("")) : [],
-  );
-  // Whether the learner filled the chart since it last followed the code: only then does Check write it into the
-  // code. A chords line the chart cannot read (hand-voiced stacks) is never overwritten by an older chart.
-  const [chartEdited, setChartEdited] = useState(false);
+  const chart = level === 6 && stage === "changes" ? changesOfCode(code, given.bars, pickup) : null;
   const editChart = (next: string[]) => {
-    setChart(next);
-    setChartEdited(true);
+    const now = getCode();
+    const current = changesOfCode(now, given.bars, pickup);
+    if (!current || current.join("|") !== chart?.join("|")) return;
+    setCode(withChanges(now, next, pickup));
   };
-  // The chart follows the code as it is typed (a chords: line written one chord a bar).
-  useEffect(() => {
-    if (stage !== "changes") return;
-    const fromCode = changesOfCode(code, given.bars, pickup);
-    if (fromCode?.some((c) => c)) {
-      setChart(fromCode);
-      setChartEdited(false);
-    }
-  }, [stage, code]);
 
   const checkedSpan: [number, number] | null = level === 5 || stage === "melody" ? spanBars : [1, given.bars];
+  const edited = !!last && code !== last.submitted;
   const lastMarks =
-    last && (last.target.stage === stage || level === 5) && checkedSpan
+    last && !edited && last.target.stage === stage && last.target.span === span && checkedSpan
       ? barMarks(last.r.result, checkedSpan, pickup)
       : null;
   useEffect(() => {
     onFocus({ span: level === 5 || stage === "melody" ? spanBars : null, marks: lastMarks, stage });
-  }, [span, stage, last, given.bars]);
+  }, [span, stage, last, edited, given.bars]);
 
   const target = (): SongCheckTarget => ({
     level,
@@ -230,17 +233,11 @@ export function SongPanel({
   });
 
   const send = async (rung: 0 | 4) => {
-    let code = getCode();
-    if (level === 6 && stage === "changes" && rung === 0 && chartEdited && chart.some((c) => c.trim())) {
-      const fromCode = changesOfCode(code, given.bars, pickup);
-      if (!fromCode || fromCode.join("|") !== chart.join("|")) {
-        code = withChanges(code, chart, pickup);
-        setCode(code);
-      }
-    }
+    const code = getCode();
     const t = target();
     return {
       t,
+      submitted: code,
       r: await submit.mutateAsync({
         params: { id: project.id },
         body: {
@@ -264,17 +261,17 @@ export function SongPanel({
 
   const check = async () => {
     try {
-      const { r, t } = await send(0);
-      const practice = alreadyPassed(t);
-      setLast({ r, target: t, practice, n: (last?.n ?? 0) + 1 });
-      setAgainStage(null);
+      const { r, t, submitted } = await send(0);
+      const practice = done || alreadyPassed(t);
+      setLast({ r, submitted, target: t, practice, n: (last?.n ?? 0) + 1 });
+      if (r.passed && !done) setAgainStage(null);
       onResult(r);
       if (!r.passed || practice) return;
       if (level === 5 && t.span !== null) {
         setMarks({ ...marks, passed: [...new Set([...marks.passed, t.span])] });
         setPicked(null);
       } else if (t.stage === "melody" && t.span !== null) {
-        const lines = [...new Set([...marks.lines, t.span])];
+        const lines = [...new Set([...passedLines, t.span])];
         const all = currentPhrase(given.phrases.length, lines, marks.linesRevealed) === null;
         setMarks({ ...marks, lines, stages: all ? { ...marks.stages, melody: "passed" } : marks.stages });
         setPicked(null);
@@ -296,7 +293,7 @@ export function SongPanel({
         setShown({ span: spanBars, layer: "melody" });
       } else if (t.stage === "melody" && t.span !== null && spanBars) {
         const linesRevealed = [...new Set([...marks.linesRevealed, t.span])];
-        const all = currentPhrase(given.phrases.length, marks.lines, linesRevealed) === null;
+        const all = currentPhrase(given.phrases.length, passedLines, linesRevealed) === null;
         setMarks({
           ...marks,
           linesRevealed,
@@ -318,7 +315,7 @@ export function SongPanel({
     t.span !== null
       ? level === 5
         ? passedPhrases.includes(t.span)
-        : marks.lines.includes(t.span)
+        : passedLines.includes(t.span)
       : t.stage !== null && stageMarks[t.stage] === "passed";
 
   /**
@@ -327,16 +324,22 @@ export function SongPanel({
    */
   const tryAgain = () => {
     if (last) {
-      if (last.target.span !== null) setPicked(last.target.span);
-      else if (last.target.stage !== null && last.r.passed) setAgainStage(last.target.stage);
+      setPicked(last.target.span);
+      if (last.target.stage !== null && (done || last.r.passed)) setAgainStage(last.target.stage);
     }
     setLast(null);
   };
 
+  const companion = companionStudy(songs.data?.items, project);
   const nextSong = async () => {
     try {
       const item = await next.mutateAsync({
-        body: { sessionId: currentSessionId(), gymId: project.gymId ?? null, level },
+        body: {
+          sessionId: currentSessionId(),
+          gymId: project.gymId ?? null,
+          level,
+          ...(companion ? { songId: companion.songId } : {}),
+        },
       });
       rememberItem(item);
       void navigate({ to: "/transcribe/$projectId", params: { projectId: item.itemId } });
@@ -345,20 +348,26 @@ export function SongPanel({
     }
   };
 
+  const revise = (target: Revision | null) => {
+    setPicked(target?.part ?? null);
+    if (level === 6) setAgainStage(target?.stage ?? null);
+    setLast(null);
+    setConfirmReveal(false);
+  };
   const pick = (n: number, bars: [number, number]) => {
+    if (done && level === 6) setAgainStage("melody");
     setPicked(n);
     setLast(null);
     onLoopSpan(bars);
   };
 
-  const lines = last ? checkLines(last.r.result) : [];
   const mark = passMarkOf(level, stage);
   const marksForStage = level === 5 ? null : songStageStates(stageMarks);
   const phraseList =
     level === 5
       ? phraseStates(given.phrases.length, passedPhrases, marks.revealed)
       : stage === "melody" || stageMarks.melody !== undefined
-        ? phraseStates(given.phrases.length, marks.lines, marks.linesRevealed)
+        ? phraseStates(given.phrases.length, passedLines, marks.linesRevealed)
         : null;
   const checkLabel =
     level === 5
@@ -370,8 +379,9 @@ export function SongPanel({
           : "Check the bass";
   // Opening a target that already passed (Try again after a pass, or picking a passed phrase) checks as practice.
   const retrying =
-    againStage !== null || (span !== null && (level === 5 ? passedPhrases : marks.lines).includes(span));
-  const checkOpen = (last === null || (last.r.passed && !done)) && (!done || (last === null && retrying));
+    againStage !== null || (span !== null && (level === 5 ? passedPhrases : passedLines).includes(span));
+  const empty = !!project.study && (!code.trim() || code === studyFrame(level, given));
+  const checkOpen = done ? revision !== null && (!last || edited) : !last || last.r.passed || edited;
   const revealLabel =
     level === 5
       ? `Show phrase ${span ?? ""}`.trim()
@@ -385,7 +395,12 @@ export function SongPanel({
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             <h2 className="text-h3">
-              Level {level} · {level === 5 ? "Public-domain folk" : "Blues"}
+              Level {level} ·{" "}
+              {level === 5
+                ? project.study
+                  ? "Folk melodies"
+                  : "Public-domain folk"
+                : "Blues and other tunes"}
             </h2>
             <p className="mt-0.5 truncate font-medium" data-testid="song-title">
               {songTitleText(given)}
@@ -393,27 +408,47 @@ export function SongPanel({
           </div>
           {done ? (
             <Chip tone="accent" data-testid="song-done">
-              <CircleCheck aria-hidden className="size-3.5" /> Done
+              <CircleCheck aria-hidden className="size-3.5" />{" "}
+              {project.study?.shown.length ? "Guided" : "Done"}
             </Chip>
           ) : null}
         </div>
+        {project.study ? <StudyLink study={project.study} /> : null}
+        {done && (
+          <CheckRevision
+            level={level}
+            spans={given.phrases}
+            value={revision}
+            dirty={changed}
+            busy={submit.isPending}
+            choose={revise}
+          />
+        )}
         <ResultActions
           resultKey={last ? last.n : null}
           onRetry={last ? tryAgain : null}
           retryFocus={() => document.querySelector<HTMLElement>(".cm-content")}
-          onContinue={done ? () => void nextSong() : null}
-          continueDisabled={next.isPending}
-          continueLabel="Next song"
+          onContinue={done && !(revision && (changed || !last?.r.passed)) ? () => void nextSong() : null}
+          continueDisabled={next.isPending || submit.isPending}
+          continueLabel={companion?.label ?? "Next song"}
           continueTestId="next-item"
-          line={last?.practice ? PRACTICE_LINE : null}
+          line={
+            last?.practice
+              ? done
+                ? `Practice · v${last.r.version} saved. Your first result stays in place.`
+                : PRACTICE_LINE
+              : null
+          }
           testId="song-actions"
-          // After a failed check the answer is changed through Try again (as in a lesson); after a pass the next
-          // phrase's or stage's Check is open beside it.
+          // Keep the correction visible while the learner edits. Once their
+          // code changes, they can check again without discarding the feedback.
           action={
             checkOpen ? (
               <Button
                 variant="primary"
                 loading={submit.isPending}
+                disabled={empty}
+                aria-describedby={empty ? "study-check-why" : undefined}
                 onClick={() => void check()}
                 data-testid="check"
               >
@@ -434,6 +469,12 @@ export function SongPanel({
           )}
           {!done ? <span className="text-sm text-text-3">passes at {Math.round(mark * 100)}%</span> : null}
         </ResultActions>
+        {checkOpen && empty && (
+          <p className="text-sm text-text-2" id="study-check-why">
+            Write a {level === 5 || stage === "melody" ? "melody" : stage === "bass" ? "bass" : "chords"} line
+            before checking. You can compare the first bar as soon as you have a note.
+          </p>
+        )}
         {confirmReveal ? (
           <Callout
             tone="attention"
@@ -458,29 +499,38 @@ export function SongPanel({
           <div data-testid="check-result">
             <p className="text-sm text-text" data-testid="verdict">
               {last.r.passed ? <CircleCheck aria-hidden className="mr-1 inline size-4 text-accent" /> : null}
+              {edited ? "Last check · " : ""}
               {songVerdict(last.r, last.target)}
             </p>
-            {!last.r.passed && lines.length > 0 ? (
-              <ul className="mt-1.5 flex flex-col gap-1 text-sm text-text-2" data-testid="check-lines">
-                {lines.map((l) => (
-                  <li key={lineText(l)}>{lineText(l)}</li>
-                ))}
-              </ul>
-            ) : null}
+            <CheckFeedback
+              key={last.n}
+              result={last.r.result}
+              passed={last.r.passed}
+              stage={last.target.stage ?? "melody"}
+              edited={edited}
+            />
           </div>
         ) : done ? (
-          <p className="text-sm text-text-2" data-testid="song-done-text">
-            {level === 5
-              ? `Every phrase of ${given.title} is written. Next: another song from the pool.`
-              : `Bass, changes and melody of ${given.title} are written. Next: another strain.`}
-          </p>
+          changed || revision ? null : (
+            <p className="text-sm text-text-2" data-testid="song-done-text">
+              {project.study?.shown.length
+                ? "You reached the end with help. Try to hear the tune in your head before a fresh attempt."
+                : project.study
+                  ? "You’ve passed each part. Listen through the latest version before you write a different ending in Studio."
+                  : level === 5
+                    ? `Every phrase of ${given.title} is written. Next: another song from the pool.`
+                    : `Bass, changes and melody of ${given.title} are written. Next: another strain.`}
+            </p>
+          )
         ) : (
           <p className="text-sm text-text-3">
             Loop the {level === 5 ? "phrase" : stage === "melody" ? "line" : "strain"}, switch with V between
-            the source and yours, then Check. The song's notes stay hidden.
+            the source and yours, then check the part you heard.
           </p>
         )}
       </Card>
+
+      {level === 6 && project.study && <ChordColour project={project} given={given} />}
 
       {marksForStage ? (
         <Card className="p-4">
@@ -505,6 +555,12 @@ export function SongPanel({
             ))}
           </ol>
           {stage ? <p className="mt-2 text-sm text-text-2">{SONG_STAGE_TASK[stage]}</p> : null}
+          {stage === "melody" && (
+            <p className="mt-2 text-sm text-text-2">
+              For a note outside the scale, try <code>note("d4 eb4")</code> for D and E♭. When using note
+              names, leave off <code>.scale()</code>.
+            </p>
+          )}
         </Card>
       ) : null}
 
@@ -522,19 +578,27 @@ export function SongPanel({
             {phraseList.map((p) => {
               const bars = given.phrases[p.n - 1] as [number, number];
               const selected = span === p.n;
+              const looping = activePhrase === p.n;
               return (
                 <li key={p.n}>
                   <button
                     type="button"
-                    disabled={p.status === "locked"}
-                    aria-pressed={selected}
-                    aria-label={`${level === 5 ? "Phrase" : "Line"} ${p.n}, bars ${bars[0]}–${bars[1]}: ${STATUS_TEXT[p.status]}. Loop it (${p.n})`}
-                    onClick={() => pick(p.n, bars)}
+                    aria-current={selected ? "step" : undefined}
+                    aria-pressed={looping}
+                    aria-label={`${level === 5 ? "Phrase" : "Line"} ${p.n}, bars ${bars[0]}–${bars[1]}: ${STATUS_TEXT[p.status]}. ${looping ? "Stop looping" : "Loop it"} (${p.n})`}
+                    onClick={() => {
+                      if (looping && (!done || selected)) {
+                        onStopLoop();
+                        return;
+                      }
+                      if (p.status === "locked" || selected) onLoopSpan(bars);
+                      else pick(p.n, bars);
+                    }}
                     data-status={p.status}
                     className={clsx(
                       "flex w-full items-center gap-2 rounded-control border px-2 py-1.5 text-left text-sm",
                       "hover:bg-surface-2 disabled:cursor-default disabled:hover:bg-transparent",
-                      selected ? "border-accent bg-lane-in" : "border-border",
+                      looping ? "border-accent bg-lane-in" : "border-border",
                     )}
                   >
                     <StatusDot status={p.status} n={p.n} />
@@ -544,6 +608,8 @@ export function SongPanel({
                       </span>
                       <span className="block text-[0.75rem] text-text-3 tabular-nums">
                         bars {bars[0]}–{bars[1]}
+                        {selected ? " · checking" : null}
+                        {looping ? " · loop on" : null}
                       </span>
                     </span>
                   </button>
@@ -552,57 +618,54 @@ export function SongPanel({
             })}
           </ol>
           <p className="mt-2 text-sm text-text-3">
-            Keys <kbd>1</kbd>–<kbd>{Math.min(9, phraseList.length)}</kbd> loop a{" "}
-            {level === 5 ? "phrase" : "line"}; <kbd>PageDown</kbd> the next.
+            Press <kbd>1</kbd>–<kbd>{Math.min(9, phraseList.length)}</kbd> to loop a{" "}
+            {level === 5 ? "phrase" : "line"}. <kbd>PageDown</kbd> moves to the next. You can listen ahead.
           </p>
         </Card>
       ) : null}
 
       {level === 6 && stage === "changes" ? (
         <Card className="flex flex-col gap-2 p-4">
-          <ChangesChart
-            chart={chart}
-            onChart={editChart}
-            bars={given.bars}
-            meter={given.meter}
-            keySpec={given.key}
-            bpm={given.bpm}
-            swing={given.swing}
-            marks={lastMarks}
-            firstCycle={cycleOfBar(1, pickup)}
-            disabled={submit.isPending}
-            onSubmit={() => void check()}
-          />
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              size="sm"
-              icon={<PenLine aria-hidden className="size-4" />}
-              disabled={!chart.some((c) => c.trim())}
-              onClick={() => setCode(withChanges(getCode(), chart, pickup))}
-              data-testid="chart-to-code"
-            >
-              Write the chart into my code
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => {
-                const fromCode = changesOfCode(getCode(), given.bars, pickup);
-                if (fromCode) setChart(fromCode);
-                else
-                  toast.info(
-                    "The chords: line isn't one chord a bar",
-                    'The chart reads chord("<…>") lines only.',
-                  );
-              }}
-            >
-              Read my code
-            </Button>
-          </div>
-          <p className="text-sm text-text-3">
-            Check writes the chart you filled into the chords: line first. A bar with two chords: write it in
-            the code as <code>[G7 D7]</code>.
-          </p>
+          {chart ? (
+            <>
+              <ChangesChart
+                chart={chart}
+                onChart={editChart}
+                bars={given.bars}
+                meter={given.meter}
+                keySpec={given.key}
+                bpm={given.bpm}
+                swing={given.swing}
+                marks={lastMarks}
+                firstCycle={cycleOfBar(1, pickup)}
+                disabled={submit.isPending}
+                onSubmit={() => void check()}
+              />
+              <p className="text-sm text-text-3">
+                Each box edits your <code>chords:</code> line. You can undo it in the editor. To fit two
+                chords in a bar, write <code>[G7 D7]</code> in your code.
+              </p>
+            </>
+          ) : project.study && addStudyChart(code, given.bars) ? (
+            <div className="flex flex-wrap items-center gap-2 text-sm text-text-2">
+              <span>Write the chords in Strudel or add an empty chords: line for the chart.</span>
+              <Button
+                size="sm"
+                onClick={() => {
+                  const next = addStudyChart(getCode(), given.bars);
+                  if (next) setCode(next);
+                }}
+              >
+                Add empty chart
+              </Button>
+            </div>
+          ) : (
+            <p className="text-sm text-text-2">
+              Keep editing your chords in Strudel. The chart opens for one symbol per bar in{" "}
+              <code>chords: chord("&lt;…&gt;")</code>
+              {pickup ? " with a rest for the pickup" : ""}.
+            </p>
+          )}
         </Card>
       ) : null}
 
@@ -610,7 +673,7 @@ export function SongPanel({
         <h3 className="font-sans text-sm font-semibold text-text-2">Given</h3>
         <p className="text-sm text-text-2">
           {level === 5
-            ? "Write the tune phrase by phrase, as scale degrees on the melody: line."
+            ? "Write one phrase at a time on the melody: line. Use scale degrees or note names."
             : "Bass first, then the changes, then the melody, each checked before the next opens."}
         </p>
         <ul className="flex flex-wrap gap-1" aria-label="Given" data-testid="given">
@@ -620,58 +683,14 @@ export function SongPanel({
             </li>
           ))}
         </ul>
-        <p className="text-sm text-text-3">{REALISM_TEXT[project.realism ?? 0]}</p>
+        <p className="text-sm text-text-3">
+          {realismWords(project.ladderLevel ?? 4, project.realism ?? 0, project.stimulus?.performance?.swung)}
+        </p>
       </Card>
 
-      {shown && project.stimulus ? (
-        <ShownSpan project={project} given={given} span={shown.span} layer={shown.layer} />
+      {shown && !project.study && project.stimulus ? (
+        <ScoreSpan project={project} given={given} span={shown.span} layer={shown.layer} />
       ) : null}
     </div>
-  );
-}
-
-/** The notes of a phrase, line or stage after "Show": the reference's events of that layer in that window. */
-function ShownSpan({
-  project,
-  given,
-  span,
-  layer,
-}: {
-  project: TranscriptionDetail;
-  given: SongGiven;
-  span: [number, number];
-  layer: "melody" | "bass" | "chords";
-}) {
-  const pickup = given.pickupBeats !== null;
-  const loop = spanLoop(span, pickup);
-  const events = useMemo(
-    () =>
-      (project.stimulus?.events ?? [])
-        .filter((e) => {
-          const on = R.toNum(e.onset);
-          const l = layerOfTrack(e.track);
-          return (
-            on >= loop.fromBar &&
-            on < loop.fromBar + loop.bars &&
-            (l === layer || (layer === "chords" && l === "bass"))
-          );
-        })
-        .map((e): NEvent => ({ ...e, onset: R.sub(e.onset, [loop.fromBar, 1]) })),
-    [project.stimulus, loop.fromBar, loop.bars, layer],
-  );
-  return (
-    <Card className="flex flex-col gap-2 p-4" data-testid="reference">
-      <h3 className="font-sans text-sm font-semibold text-text-2">
-        Shown: bars {span[0]}–{span[1]}
-        {layer === "melody" ? "" : layer === "bass" ? ", the bass" : ", bass and chords"}
-      </h3>
-      <ReferenceStaff
-        events={events}
-        bars={loop.bars}
-        meter={given.meter}
-        keySpec={given.key}
-        swing={given.swing}
-      />
-    </Card>
   );
 }

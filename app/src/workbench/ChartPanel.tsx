@@ -4,10 +4,17 @@
 // numbers count from the first full bar after a pickup (c4). Chords come from the chord band (`harmonyView`).
 import type { MeterSpec } from "@oak/content-kit";
 import type { BluesView } from "@oak/grader";
-import { chartLayout } from "@oak/notation";
+import { chartLayout, type SectionMark } from "@oak/notation";
 import { renderChart } from "@oak/notation/render";
 import { useEffect, useMemo, useRef } from "react";
 import { bluesText, type ChartRegionInput, chartChordsOf, MAX_PIECE_BARS } from "./lines.ts";
+
+export interface ChartSectionInput {
+  startBar: number;
+  bars: number;
+  tag: string;
+  text?: string;
+}
 
 export interface ChartPanelProps {
   regions: readonly ChartRegionInput[];
@@ -22,14 +29,32 @@ export interface ChartPanelProps {
   period: number | null;
   /** Wave 7: jazz glyphs (D–7, C∆7) once the learner turned them on, as the chord band and the staff print them. */
   chordStyle?: "lead-sheet" | "jazz";
+  /** Sections of an arranged piece, so each section header appears and restates its opening chord. */
+  sections?: readonly ChartSectionInput[];
+  /** Whether the host offers a length control (Studio: true; Capstone/Lesson fullSpan: false). */
+  canSetLength?: boolean;
 }
 
 export function ChartPanel(p: ChartPanelProps) {
   const host = useRef<HTMLDivElement>(null);
   const lit = useRef<{ setBar(bar: number | null): void } | null>(null);
+  const shift = p.pickup ? 1 : 0;
+  const sectionStarts = useMemo(() => (p.sections ?? []).map((s) => s.startBar), [p.sections]);
+  const sectionMarks = useMemo<SectionMark[]>(
+    () =>
+      (p.sections ?? [])
+        .map((s, i) => ({
+          bar: Math.floor(s.startBar + 1e-9) - shift,
+          text: s.text ?? s.tag,
+          tag: s.tag,
+          doubleBar: i > 0,
+        }))
+        .filter((m) => m.bar >= 0),
+    [p.sections, shift],
+  );
   const input = useMemo(
-    () => chartChordsOf(p.regions, p.meter.unitsPerBar, p.bars, p.pickup),
-    [p.regions, p.meter.unitsPerBar, p.bars, p.pickup],
+    () => chartChordsOf(p.regions, p.meter.unitsPerBar, p.bars, p.pickup, sectionStarts),
+    [p.regions, p.meter.unitsPerBar, p.bars, p.pickup, sectionStarts],
   );
   const layout = useMemo(
     () =>
@@ -38,10 +63,11 @@ export function ChartPanel(p: ChartPanelProps) {
         bars: input.bars,
         meter: p.meter,
         key: null,
+        ...(sectionMarks.length > 0 ? { sections: sectionMarks } : {}),
         ...(p.swing ? { swing: { subdivision: p.swing, amount: 1 / 3 } } : {}),
         ...(p.chordStyle === "jazz" ? { chordStyle: "jazz" as const } : {}),
       }),
-    [input, p.meter, p.swing, p.chordStyle],
+    [input, p.meter, sectionMarks, p.swing, p.chordStyle],
   );
   useEffect(() => {
     const el = host.current;
@@ -52,7 +78,6 @@ export function ChartPanel(p: ChartPanelProps) {
       el.replaceChildren();
     };
   }, [layout]);
-  const shift = p.pickup ? 1 : 0;
   useEffect(() => {
     lit.current?.setBar(p.currentBar === null || p.currentBar < shift ? null : p.currentBar - shift + 1);
   }, [p.currentBar, shift, layout]);
@@ -64,7 +89,7 @@ export function ChartPanel(p: ChartPanelProps) {
       </h3>
       {p.period !== null && p.period > p.bars && input.chords.length > 0 ? (
         <p className="oak-muted" data-testid="chart-short">
-          {p.period <= MAX_PIECE_BARS
+          {p.canSetLength !== false && p.period <= MAX_PIECE_BARS
             ? `Showing ${p.bars} of the ${p.period} bars your code plays: set the length to ${p.period} bars to chart them all.`
             : `Showing the first ${p.bars} of the ${p.period} bars your code plays.`}
         </p>

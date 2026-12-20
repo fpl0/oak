@@ -35,7 +35,7 @@ const NONE = { roll: false, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "U01.L08",
-  version: 3,
+  version: 6,
   title: "Three to a Bar",
   objective: "I can hear a groove in three, write a waltz with setcpm(bpm/3), and tell three from four.",
   key: { tonic: "C", mode: "major" },
@@ -134,7 +134,7 @@ export default defineLesson({
         },
         hints: ladder(
           "Compare the `/3` here with the `/4` you used before. What did the `/4` in `setcpm(96/4)` stand for?",
-          "The first number is the beats per minute; the second says how many beats make one bar.",
+          "Divide beats per minute by beats per bar to get bars per minute. Each cycle plays one bar here.",
           "With four words in a three-beat bar, each word gets less than a beat.",
         ),
         code: { starter: HOOK },
@@ -142,7 +142,7 @@ export default defineLesson({
         questions: [
           {
             q: "choice",
-            prompt: "What does the `/3` in `setcpm(108/3)` say?",
+            prompt: "Oak counts 108 beats per minute. Why divide by 3 in `setcpm(108/3)`?",
             options: [
               { id: "three-beats", label: "Each bar holds three beats" },
               { id: "slower", label: "The groove plays three times slower" },
@@ -265,6 +265,7 @@ export default defineLesson({
     {
       id: "S6",
       kind: "ear",
+      earTrials: 6,
       title: "Three or four?",
       minutes: 1.5,
       graded: true,

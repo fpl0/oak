@@ -20,6 +20,12 @@ const TOOLBOX: ToolEntry[] = [
   entry("tb.note", 'note("c4")', ["note"]),
   entry("tb.scale", '.scale("C4:major")', ["scale"]),
   entry("tb.voicing", ".voicing()", ["voicing"]),
+  entry("tb.setcpm", "setcpm(bpm/4)"),
+  entry("tb.arrange", "arrange([bars, pat])"),
+  entry("tb.stack", "stack(a, b)"),
+  entry("tb.set", ".set(pattern)", ["set"]),
+  entry("tb.signal", "sine saw perlin", ["sine", "saw", "perlin", "cosine", "tri", "rand"]),
+  entry("tb.mini.euclid", "x(k,n)"),
   entry("snd.piano", 's("piano")', undefined, "sound"),
   entry("snd.rhodes", 's("rhodes")', undefined, "sound"),
   entry("snd.bank.RolandTR909", '.bank("RolandTR909")', ["RolandTR909"], "sound"),
@@ -67,6 +73,47 @@ describe("completion", () => {
       completionsFor(vocab, unlocked("tb.note"), completionSiteAt("", 0), true).map((i) => i.label),
     ).toEqual(["note"]);
   });
+  test("mini-notation entries are skipped, lowercase scale roots complete, and standalone tools stay hidden after a dot", () => {
+    const all = unlocked(
+      "tb.mini.euclid",
+      "tb.setcpm",
+      "tb.arrange",
+      "tb.stack",
+      "tb.set",
+      "tb.signal",
+      "tb.scale",
+      "scale.major",
+    );
+    expect(vocab.items.some((i) => i.label === "x")).toBe(false);
+    expect(completionsFor(vocab, all, completionSiteAt("x", 1))).toEqual([]);
+
+    const lowerScale = 'n("0").scale("c4:maj';
+    expect(
+      completionsFor(vocab, all, completionSiteAt(lowerScale, lowerScale.length)).map((i) => i.label),
+    ).toEqual(["major"]);
+
+    // After a dot, standalone functions/signals are omitted while methods like `.set` still appear.
+    const dotAll = completionsFor(vocab, all, completionSiteAt('note("c4").', 11), true).map((i) => i.label);
+    for (const standalone of [
+      "setcpm",
+      "arrange",
+      "stack",
+      "sine",
+      "saw",
+      "perlin",
+      "cosine",
+      "tri",
+      "rand",
+    ]) {
+      expect(dotAll).not.toContain(standalone);
+    }
+    expect(dotAll).toContain("set");
+    expect(dotAll).toContain("scale");
+
+    // Outside a dot, standalone functions/signals remain available.
+    expect(completionsFor(vocab, all, completionSiteAt("set", 3)).map((i) => i.label)).toContain("setcpm");
+    expect(completionsFor(vocab, all, completionSiteAt("gain(si", 7)).map((i) => i.label)).toContain("sine");
+  });
 });
 
 describe("soundsIn", () => {
@@ -102,14 +149,14 @@ describe("Band code", () => {
     followsLearnerKey: true,
     tracks: ["chords", "bass"] as ("drums" | "bass" | "chords")[],
   };
-  test("follows the learner's first .scale(), keeping the Band's register (A sits below C), and the learner's tempo", () => {
+  test("follows the learner's first .scale(), folding bass register (A sits below C) while keeping chords above LIL mud, and the learner's tempo", () => {
     const code = bandCodeFor(setup, {
       key: { tonic: "C", mode: "major" } as never,
       defaultBpm: 100,
       learnerCode: 'setcpm(90/4)\nmel: n("0 1 2").scale("A4:harmonic:minor")',
     });
     expect(code).toBe(
-      'chords: n("0 2 4").scale("A3:harmonic:minor").s("piano")\nbass: n("0").scale("A1:harmonic:minor").s("ebass")\nsetcpm(90/4)',
+      'chords: n("0 2 4").scale("A4:harmonic:minor").s("piano")\nbass: n("0").scale("A1:harmonic:minor").s("ebass")\nsetcpm(90/4)',
     );
   });
   test("without a learner scale the step key stays; without a tempo line the lesson default fills {{bpm}}", () => {
@@ -126,6 +173,24 @@ describe("Band code", () => {
       mode: "dorian",
     });
     expect(tempoOf("setcpm(140/4)")).toEqual({ bpm: 140, unitsPerBar: 4 });
+    expect(tempoOf("setcpm(30)")).toEqual({ bpm: 120, unitsPerBar: 4 });
+    expect(tempoOf("setcps(0.5)")).toEqual({ bpm: 120, unitsPerBar: 4 });
+    expect(tempoOf("setcpm(30)", "3/4")).toEqual({ bpm: 90, unitsPerBar: 3 });
+    expect(tempoOf("setcps(0.5)", "3/4")).toEqual({ bpm: 90, unitsPerBar: 3 });
+    expect(
+      bandCodeFor(setup, {
+        key: { tonic: "C", mode: "major" } as never,
+        defaultBpm: 100,
+        learnerCode: 'setcpm(30)\ns("bd")',
+      }),
+    ).toContain("setcpm(120/4)");
+    expect(
+      bandCodeFor(setup, {
+        key: { tonic: "C", mode: "major" } as never,
+        defaultBpm: 100,
+        learnerCode: 'setcps(0.5)\ns("bd")',
+      }),
+    ).toContain("setcpm(120/4)");
     expect(scaleName({ tonic: "D", mode: "harmonic minor" } as never, 3)).toBe("D3:harmonic:minor");
   });
 });

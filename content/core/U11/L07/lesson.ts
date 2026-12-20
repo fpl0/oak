@@ -45,10 +45,10 @@ const changes = (form: string) => `const changes = "${form}"\n`;
 const hats = (swing = "") => `hats: s("hh*8")${swing}.gain(.5)`;
 const DRUMS = 'drums: s("bd ~ sd ~")';
 const BASS = 'bass: chord(changes).rootNotes(2).struct("x x x x").s("ebass").lpf(600)';
-const CHORDS = 'chords: chord(changes).voicing().s("piano")';
+const CHORDS = 'chords: chord(changes).anchor("a4").voicing().s("piano")';
 /** The hook's riff, in eighths so the swing is heard: C · E♭ F · G F · | G♭ F C ·. */
 const RIFF = "<[0 ~ 1 2 ~ 4 2 ~] [3 2 0 ~]>";
-const gtr = (swing = "", riff = RIFF) => `gtr: n("${riff}").scale("C3:blues")${swing}.s("crunch")`;
+const gtr = (swing = "", riff = RIFF) => `gtr: n("${riff}").scale("C5:blues")${swing}.s("crunch")`;
 /** A blues: the changes, then hats, drums, bass, chords and riff (STYLE §1 order). */
 const blues = (form: string, hatsLine: string, gtrLine: string, ...extra: string[]) =>
   code(changes(form), hatsLine, DRUMS, BASS, CHORDS, gtrLine, ...extra);
@@ -70,14 +70,14 @@ const page = (gtrLine: string) => code(DRUMS, gtrLine);
 const PAGE_STARTER = code(DRUMS, `gtr: ⟪n("<~ ~>").scale("C4:blues").s("crunch")⟫`);
 const PAGE_SOLUTION = page(pageLine(PAGE_RIFF, SWING));
 /**
- * What the staff shows: the riff alone, as written, in plain eighths. The target the learner hears is the
- * swung reference. (The staff is engraved from the straight line: neither content check 9 nor the Workbench
- * staff passes an exercise's `swing` to the notation yet, so a swung example would engrave approximately.)
+ * What the staff shows: the riff alone, as written, in plain eighths; the exercise's declared `swing`
+ * prints "Swing 8ths" above it while the target the learner hears is the swung reference.
  */
 const PAGE_SHOWN = code(pageLine(PAGE_RIFF));
 
-/** The Make: U11.L06's blues with a riff of its own, all straight. */
-const MAKE_RIFF = "<[0 1 2 4 ~ 4 2 1] [0 ~ ~ 5 4 ~ ~ ~]>";
+/** The Make: U11.L06's blues with an on-beat quarter-note riff so hats-only passes never flam straight 8ths against the shuffle. */
+const MAKE_RIFF = "<[0 ~ 2 4] [2 1 0 ~]>";
+const MAKE_EIGHTH_RIFF = "<[0 1 2 4 ~ 4 2 1] [0 ~ ~ 4 2 ~ ~ ~]>";
 const MAKE_STARTER = blues(QUICK_FORM, hats(), gtr("", MAKE_RIFF));
 
 const SWUNG = { subdivision: 8, amount: 1 / 3 } as const;
@@ -103,7 +103,7 @@ const STAFF = { roll: false, staff: "treble", keyboard: false } as const;
 
 export default defineLesson({
   id: "U11.L07",
-  version: 5,
+  version: 8,
   title: "Shuffle",
   objective: "I can swing my own lines in code and hear whether a groove is straight or swung.",
   key: { tonic: "C", mode: "blues" },
@@ -129,13 +129,15 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "even-then-long-short",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
           "Listen to the start of a blues in C twice, with the same notes both times. Nod along with the hats and the riff. Listen for what changes in the way they move from version 1 to version 2.",
         skills: [{ skill: "R13", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Tap the beat steadily and speak the hats between taps. Hear how delaying the off-beat eighths changes the bounce while the beat stays steady.",
         items: [
           { code: STRAIGHT, caption: "Version 1. Nod along with the hats.", bars: 4 },
           { code: HOOK, caption: "Version 2: the same notes. Nod along again.", bars: 4 },
@@ -284,7 +286,7 @@ export default defineLesson({
               code: blues(
                 FORM,
                 hats(SWING),
-                `gtr: n("${RIFF}").swingBy(1/3, 4).scale("C3:blues").s("crunch")`,
+                `gtr: n("${RIFF}").swingBy(1/3, 4).scale("C5:blues").s("crunch")`,
               ),
             },
             expect: "pass",
@@ -341,7 +343,7 @@ export default defineLesson({
           'The staff shows a two-bar riff on the C blues scale, in plain eighths, marked "Swing 8ths". Write it on the `gtr:` line in `n()`, eight slots a bar, `~` for a rest. Then add `.swingBy(1/3, 4)` so it plays long–short.',
         skills: [
           { skill: "R13", w: 0.7 },
-          { skill: "N04", w: 0.3 },
+          { skill: "N02", w: 0.3 },
         ],
         swing: SWUNG,
         code: { starter: PAGE_STARTER },
@@ -423,6 +425,7 @@ export default defineLesson({
     {
       id: "S6",
       kind: "ear",
+      earTrials: 6,
       title: "Straight or swung?",
       minutes: 1,
       graded: true,
@@ -467,14 +470,11 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Swing the hats of your song's third chorus with `.swingBy(1/3, 4)`, then the riff the same way. Try a lighter swing too, `.swingBy(.2, 4)`, and a tempo between 80 and 140 in `setcpm`: your whole song takes that tempo. Keep the feel and tempo you like best. Done when the hats play long–short.",
+          "Swing the hats of your song's third chorus with `.swingBy(1/3, 4)`. If you add eighth notes to the riff, swing it the same way. Try a lighter swing, `.swingBy(.2, 4)`, and a tempo between 80 and 140 in `setcpm`: your song takes that tempo. Keep what you like best. Done when the hats play long–short.",
         skills: [{ skill: "R13", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [12, 24],
         saveAs: "sketch",
-        // Decision of 2026-11-13 (d15): this Make opens with the learner's own sketch from U11.L06 when one is
-        // saved, with "Start from Oak's copy" to put the starter back; without one it opens with the starter.
-        fromSketch: "U11.L06",
         rubric: [
           {
             id: "hats-swing",
@@ -507,11 +507,9 @@ export default defineLesson({
             max: 140,
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
         hints: ladder(
           "Only the hats must swing. Which line is that, and where in its chain does the call go?",
-          "Swing goes on the hats first: their eighths carry the feel. Then the riff, with the same call.",
+          "Swing goes on the hats first: their eighths carry the feel. If you write eighth notes into the riff, give it the same call.",
           'The hats become `s("hh*8").swingBy(1/3, 4).gain(.5)`. A lighter swing is a smaller first number.',
         ),
         tests: [
@@ -539,13 +537,15 @@ export default defineLesson({
           },
           {
             name: "only the riff swung, the hats straight",
-            response: { code: blues(QUICK_FORM, hats(), gtr(SWING, MAKE_RIFF)) },
+            response: { code: blues(QUICK_FORM, hats(), gtr(SWING, MAKE_EIGHTH_RIFF)) },
             expect: "fail",
             feedback: ["rubric.unmet"],
           },
           {
             name: "the lighter swing the brief invites, kept: .2 on both lines",
-            response: { code: blues(QUICK_FORM, hats(".swingBy(.2, 4)"), gtr(".swingBy(.2, 4)", MAKE_RIFF)) },
+            response: {
+              code: blues(QUICK_FORM, hats(".swingBy(.2, 4)"), gtr(".swingBy(.2, 4)", MAKE_EIGHTH_RIFF)),
+            },
             expect: "pass",
           },
           {
@@ -555,7 +555,9 @@ export default defineLesson({
           },
           {
             name: "a hint of swing on the hats, .1: still nearly even",
-            response: { code: blues(QUICK_FORM, hats(".swingBy(.1, 4)"), gtr(".swingBy(.1, 4)", MAKE_RIFF)) },
+            response: {
+              code: blues(QUICK_FORM, hats(".swingBy(.1, 4)"), gtr(".swingBy(.1, 4)", MAKE_EIGHTH_RIFF)),
+            },
             expect: "fail",
             feedback: ["rubric.unmet"],
           },

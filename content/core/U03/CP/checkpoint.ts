@@ -40,7 +40,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
   covers: ["U03"],
   gated: ["S01", "S02", "S03", "S04", "N03", "M01"],
   levelSetting: ["E03", "E04", "E05", "E07", "V02", "V03", "V04"],
-  version: 2,
+  version: 4,
   authored: [
     {
       kind: "staff-write",
@@ -161,8 +161,8 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
         ui: "choice",
         layout: "audio-cards",
         options: [
-          { id: "a", label: "A", audio: BY_LEAP, thumb: "staff" },
-          { id: "b", label: "B", audio: BY_STEP, thumb: "staff" },
+          { id: "a", label: "A", audio: BY_LEAP, audioBars: 2, thumb: "staff" },
+          { id: "b", label: "B", audio: BY_STEP, audioBars: 2, thumb: "staff" },
         ],
       },
       correct: { choice: ["b"] },
@@ -200,11 +200,11 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
   make: {
     kind: "code-make",
     id: "checkpoint-phrase",
-    version: 1,
+    version: 2,
     role: "checkpoint",
     title: "Eight bars home",
     prompt:
-      "Change bar 8 so the melody's last note is degree 1, home; the starter's bar 8 stops on 2. Keep bar 4's pause on 5 and keep most moves to the next note of the scale. Done when the last note is 1.",
+      "The starter stops on degree 2. Change bar 8 to bring the tune home to C. You can also write your own eight-bar melody. Use at least two note names and vary the tune so it takes eight bars to repeat. Try pausing on G in bar 4 and moving mostly by step.",
     skills: [{ skill: "M01", w: 1 }],
     hints: null,
     key: { tonic: "C", mode: "major" },
@@ -215,12 +215,12 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
     rubric: [
       {
         id: "home-on-1",
-        label: "The melody's last note is degree 1, home",
+        label: "An eight-bar melody with at least two different note names ends on C (degree 1) in bar 8",
         required: true,
         skills: ["M01"],
-        rule: "ends-on-degree",
-        track: "@melody",
-        degrees: ["1"],
+        rule: "custom",
+        fn: "melody-shape",
+        params: { part: "eight" },
       },
       {
         id: "mostly-steps",
@@ -232,12 +232,13 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
         min: 0.6,
       },
       {
-        id: "eight-bars",
-        label: "At least eight bars long",
+        id: "pause-on-5",
+        label: "The first half pauses on G (degree 5) in bar 4",
         required: false,
         skills: ["M01"],
-        rule: "bars",
-        min: 8,
+        rule: "custom",
+        fn: "melody-shape",
+        params: { part: "midpoint" },
       },
     ],
     tests: [

@@ -15,7 +15,7 @@ import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { SongDef } from "@oak/content-kit";
 import * as grader from "@oak/grader";
 import { evalHeadless } from "@oak/grader/testing";
-import { chordPcs, parseChordSymbol } from "@oak/theory";
+import { belowLowIntervalLimit, chordPcs, noteToMidi, parseChordSymbol } from "@oak/theory";
 import { toolbox } from "../toolbox.ts";
 import { unlockedFor } from "../validate/harness.ts";
 import carelessLove from "./careless-love/song.ts";
@@ -84,6 +84,8 @@ K:Bb
       from: "F. Nordberg, musicaviva.com (D minor)",
       rhythm: true,
       tonic: "D",
+      // Bar 15 holds E4 over A7 through beat 4 (resolving to D4 on bar 16 beat 1) instead of anticipating D4 against C♯.
+      differs: [15],
       abc: `M:C
 L:1/8
 K:Dm
@@ -421,9 +423,13 @@ describe("what the song files say about the tunes", () => {
     expect(notes.find((n) => n.beat === 12)?.midi).toBe(69);
     expect(notes[0]?.midi).toBe(64);
   });
-  test("Joshua: the raised 7 (C♯) and no C natural; Greensleeves: ♭6 and ♯6 (C and C♯), the raised 7 D♯", async () => {
+  test("Joshua: the raised 7 (C♯) and no C natural; bar 15 holds E4 over A7 into D4 on bar 16; Greensleeves: ♭6 and ♯6 (C and C♯), the raised 7 D♯", async () => {
     const j = await pcs(joshua);
     expect([j.has(1), j.has(0)]).toEqual([true, false]);
+    const jNotes = await melodyOf(joshua);
+    const bar15 = jNotes.filter((n) => n.beat >= 56 && n.beat < 60);
+    expect(bar15.at(-1)?.midi).toBe(64); // E4, not D4 against A7's C#
+    expect(jNotes.find((n) => n.beat === 60)?.midi).toBe(62); // resolves to D4 on bar 16 beat 1
     const g = await pcs(greensleeves);
     expect([g.has(0), g.has(1), g.has(3), g.has(2)]).toEqual([true, true, true, true]);
   });
@@ -458,6 +464,13 @@ describe("what the song files say about the tunes", () => {
     expect(at(13)).toEqual(bar(13));
     expect(olson?.differs).toEqual([16, 18, 26, 29]);
     for (const b of olson?.differs ?? []) expect([b, at(b)]).not.toEqual([b, bar(b)]);
+    // Bar 8 releases its B chord and bass on beat 3 so the E4 pickup does not rub a b9 against D♯3.
+    const full = await evalHeadless(greensleeves.answerKey.code, cyclesOf(greensleeves));
+    const bar8Chords = full.events.filter(
+      (e) => e.track === "chords" && Math.floor(rat(e.begin) + 1e-9) === 8,
+    );
+    expect(bar8Chords.length).toBeGreaterThan(0);
+    for (const e of bar8Chords) expect(round(rat(e.end) - 8)).toBe(round(2 / 3));
   });
   test("Wayfaring Stranger: natural minor only (D E F G A C, no B or C♯)", async () => {
     expect([...(await pcs(wayfaring))].sort((a, b) => a - b)).toEqual([0, 2, 4, 5, 7, 9]);
@@ -551,4 +564,19 @@ describe("L6 and X2: the blues songs", () => {
         expect(r.status).toBe("fail");
       });
     });
+
+  test("tunes VOICINGS sit in [B2, D4] with no low-interval-limit clashes internally or against octave-2 roots", () => {
+    for (const [sym, notes] of Object.entries(VOICINGS)) {
+      const midis = notes.map((n) => noteToMidi(n) as number);
+      const rootMidi = 36 + (parseChordSymbol(sym)?.rootPc ?? 0);
+      expect([sym, Math.min(...midis) >= 47, Math.max(...midis) <= 62]).toEqual([sym, true, true]);
+      const stack = [rootMidi, ...midis];
+      for (let i = 0; i < stack.length; i++)
+        for (let j = i + 1; j < stack.length; j++)
+          expect([sym, belowLowIntervalLimit(stack[i] as number, stack[j] as number)]).toEqual([sym, false]);
+    }
+    // B major stays strictly below Greensleeves's lowest melody pitch (b3 = MIDI 59).
+    const bTop = Math.max(...(VOICINGS.B ?? []).map((n) => noteToMidi(n) as number));
+    expect(bTop).toBeLessThan(noteToMidi("b3") as number);
+  });
 });

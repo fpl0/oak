@@ -2,7 +2,8 @@
 // hysteresis, debt and provisional flags out. `computeSkill` is pure and table-tested; the service
 // gathers its inputs from the repositories and writes `skill_state`.
 import type { Evidence, SkillMap, SkillState } from "@oak/api";
-import type { SkillDef, SkillKind } from "@oak/content-kit";
+import { practiceCategories, type SkillDef, type SkillKind, skillOf } from "@oak/content-kit";
+import { lessonFocus, trialSkills } from "@oak/drills";
 import {
   cardWeight,
   EVIDENCE_WEIGHTS,
@@ -13,10 +14,13 @@ import {
 } from "@oak/srs";
 import type { DebtReason, MasteryLevel, SkillStateRow } from "../db/repos/mastery.ts";
 import { addDays, dayIndex } from "../lib/days.ts";
+import { creativePieceId } from "./capstone-evidence.ts";
 import { LearnerTime, type ServiceContext } from "./context.ts";
 
 export interface EvidenceItem {
   score: number;
+  /** First-answer credit for confirming a provisional placement, including Show me. */
+  setCredit?: number;
   weight: number;
   day: string;
   at: string;
@@ -38,9 +42,11 @@ export interface SkillInput {
   familyAtMastery: boolean | null;
   /** Nodes in a checkpoint's range: passed or soft-passed? `null` when the node has no checkpoint. */
   checkpointPassed: boolean | null;
-  /** Production node and no microphone (contracts §8.5). */
+  /** This skill requires voice input and there is no microphone. */
   noMic: boolean;
   previous: Pick<SkillStateRow, "level" | "debt" | "debtReason" | "provisional"> | null;
+  /** A checked success was just added, as distinct from simply reading or refreshing this node. */
+  newSuccess?: boolean;
   /** Day the node was last tested in a checkpoint (for `provisional`). */
   checkpointDay: string | null;
 }
@@ -78,12 +84,18 @@ export function performance(evidence: readonly EvidenceItem[], today: string): n
   return num / den;
 }
 
-/** Distinct days in the last 60 (today included) with an evidence item ≥ 0.8. */
+/** Days in the last 60 with a checked success. Self-assessment contributes to P only. */
 export function spreadDays(evidence: readonly EvidenceItem[], today: string): number {
   const from = addDays(today, -(MASTERY.daysWindow - 1));
   const days = new Set<string>();
   for (const e of evidence)
-    if (e.score >= MASTERY.dayScore && e.day >= from && e.day <= today) days.add(e.day);
+    if (
+      e.sourceKind !== "self-transcription" &&
+      e.score >= MASTERY.dayScore &&
+      e.day >= from &&
+      e.day <= today
+    )
+      days.add(e.day);
   return days.size;
 }
 
@@ -102,9 +114,17 @@ export function computeSkill(input: SkillInput): SkillResult {
   const R = nodeRetrievability(input.cards);
   const freshness = nodeFreshness(input.cards) ?? 1;
   const tau = tauOf(kind);
-  // A piece is one Make or capstone: evidence source IDs are `<exercise or sketch>#<attempt>`.
+  // Count successful work on distinct tasks. Multiple rules, retakes and
+  // separately saved copies of one capstone are one creative assignment.
   const pieces = new Set(
-    evidence.filter((e) => e.sourceKind === "rubric-rule").map((e) => e.sourceId.split("#")[0]),
+    evidence
+      .filter(
+        (e) =>
+          e.score >= MASTERY.dayScore &&
+          (e.sourceKind === "rubric-rule" ||
+            (e.sourceKind === "checkpoint" && e.sourceId.startsWith("piece/"))),
+      )
+      .map((e) => creativePieceId(e.sourceId)),
   ).size;
 
   let level: MasteryLevel;
@@ -129,13 +149,31 @@ export function computeSkill(input: SkillInput): SkillResult {
     level = "mastered";
   }
 
-  // Debt (§7.7) clears at P ≥ 0.80 with evidence on two days; production nodes that lag get it (§7.5).
-  const evidenceDays = new Set(evidence.map((e) => e.day)).size;
+  // Decision 22. Moving the assessment date forward can lower P even on
+  // a perfect return. Retain the earned level in that case, leaving P, R,
+  // debt and the next review independent. A miss on the same day counts.
+  const prior = input.previous?.level;
+  if (
+    ((prior === "mastered" && level !== "mastered") || (prior === "practiced" && level === "learning")) &&
+    weight >= MASTERY.minWeight &&
+    evidence.some((e) => e.day < asOf) &&
+    evidence.every((e) => e.day !== asOf || e.score === 1)
+  ) {
+    level = prior;
+  }
+
+  // A checkpoint can assign debt even while earlier successes keep P high.
+  // Recomputing its range, or opening the map, must not count as a follow-up.
   let debt = input.previous?.debt ?? false;
   let debtReason: DebtReason | null = debt ? (input.previous?.debtReason ?? null) : null;
-  if (debt && Pl >= MASTERY.debtClear && evidenceDays >= MASTERY.minDays) {
-    debt = false;
-    debtReason = null;
+  if (debt && input.newSuccess && Pl >= MASTERY.debtClear) {
+    const checkedDays = new Set(
+      evidence.filter((e) => e.sourceKind !== "self-transcription").map((e) => e.day),
+    );
+    if (checkedDays.size >= MASTERY.minDays) {
+      debt = false;
+      debtReason = null;
+    }
   }
   if (!debt && kind === "production" && productionLags(evidence, today, Pl)) {
     debt = true;
@@ -149,7 +187,7 @@ export function computeSkill(input: SkillInput): SkillResult {
     const cleared = evidence.some(
       (e) =>
         SET_SOURCES.has(e.sourceKind) &&
-        e.score >= MASTERY.provisionalSet &&
+        (e.setCredit ?? e.score) >= MASTERY.provisionalSet &&
         (after === null || e.day > after),
     );
     if (cleared) provisional = false;
@@ -243,10 +281,15 @@ export class MasteryService {
     for (const item of items) {
       if (!this.#attributable(item)) continue;
       const e: Evidence = { ...item, score: Math.min(1, Math.max(0, item.score)), at, day };
-      this.ctx.repos.mastery.addEvidence(e);
-      out.push(e);
+      const saved = this.ctx.repos.mastery.addEvidence(e);
+      out.push({ ...e, at: saved.at });
     }
-    for (const skill of new Set(out.map((e) => e.skillId))) this.recompute(skill);
+    const succeeded = new Set(
+      out
+        .filter((e) => e.sourceKind !== "self-transcription" && e.score >= MASTERY.dayScore)
+        .map((e) => e.skillId),
+    );
+    for (const skill of new Set(out.map((e) => e.skillId))) this.recompute(skill, succeeded.has(skill));
     return out;
   }
 
@@ -266,28 +309,38 @@ export class MasteryService {
     return status === "in_progress" || status === "completed";
   }
 
-  #cards(def: SkillDef): ShadingCard[] {
-    const out: ShadingCard[] = [];
+  shadingCards(skillId: string): (ShadingCard & { cardId: string })[] {
+    const def = this.ctx.content.skill(skillId);
+    if (!def) return [];
+    const out: (ShadingCard & { cardId: string })[] = [];
+    const counted = new Set<string>();
     const families = this.ctx.content.familiesOfSkill(def.id);
     for (const f of families) {
       const stored = this.ctx.repos.srs.card(f.id);
       if (stored === null || stored.card.status === "paused" || stored.card.status === "retired") continue;
+      // Earlier questions in a mixed family say nothing about recall
+      // for a later topic while its category or level is still locked.
+      if (
+        practiceCategories(f, def.id).length &&
+        !lessonFocus(f, def.id, (id) => this.ctx.repos.lessons.progress(id)?.status === "completed")
+      )
+        continue;
       const state = this.ctx.repos.srs.family(f.id);
       // A graduated family contributes through its composite card (§7.10).
       const id = stored.card.status === "graduated" && state?.compositeId ? state.compositeId : f.id;
-      const r = this.#recall(id);
+      if (counted.has(id)) continue;
+      // The scheduler projects a mix's recall onto the eligible members only (e.g. Quiet mode).
+      const r = this.#recall(f.id);
       if (r === null) continue;
+      counted.add(id);
       const perceptual = f.kind !== "concept";
-      out.push({ ...r, weight: cardWeight(stored.card.kind, perceptual) });
+      out.push({ ...r, cardId: id, weight: cardWeight(stored.card.kind, perceptual) });
     }
-    for (const deck of this.ctx.content.source.decks) {
-      if (deck.unlock.skill !== def.id) continue;
-      for (const c of deck.cards) {
-        const stored = this.ctx.repos.srs.card(c.id);
-        if (stored === null || stored.card.status === "paused" || stored.card.status === "retired") continue;
-        const r = this.#recall(c.id);
-        if (r !== null) out.push({ ...r, weight: 1 });
-      }
+    for (const cardId of this.ctx.content.factIdsOfSkill(def.id)) {
+      const stored = this.ctx.repos.srs.card(cardId);
+      if (stored === null || stored.card.status === "paused" || stored.card.status === "retired") continue;
+      const r = this.#recall(cardId);
+      if (r !== null) out.push({ ...r, cardId, weight: 1 });
     }
     return out;
   }
@@ -296,7 +349,7 @@ export class MasteryService {
     if (def.kind !== "perceptual" && def.kind !== "production") return null;
     const families = this.ctx.content.familiesOfSkill(def.id).filter((f) => f.kind !== "concept");
     if (families.length === 0) return null;
-    return families.some((f) => (this.ctx.repos.srs.family(f.id)?.level ?? 1) >= f.masteryLevel);
+    return families.some((f) => (this.ctx.repos.srs.family(f.id)?.level ?? 0) >= f.masteryLevel);
   }
 
   #checkpointPassed(def: SkillDef): boolean | null {
@@ -310,6 +363,28 @@ export class MasteryService {
     return ev.at(-1)?.day ?? null;
   }
 
+  /** Show me gives no skill evidence. Check the first-answer rate including those zero-credit
+   * questions before treating the set as a day of independent hearing. A mixed review can
+   * still establish another skill whose questions were answered without help. */
+  setCredit(e: Evidence): number {
+    if (!SET_SOURCES.has(e.sourceKind)) return e.score;
+    const [set, familyId] = e.sourceId.split("#");
+    if (!set || !familyId) return e.score;
+    const family = this.ctx.content.family(familyId);
+    if (!family) return e.score;
+    const trials = this.ctx.repos.srs.trials(set);
+    if (!trials.some((t) => t.familyId === familyId && t.revealed)) return e.score;
+    const relevant = trials.filter(
+      (t) =>
+        t.familyId === familyId &&
+        !t.response.skipped &&
+        (!family.mic || (t.modality ?? "normal") === "normal") &&
+        trialSkills(family, t.category, t.params).some((ref) => skillOf(ref) === e.skillId),
+    );
+    const answered = relevant.filter((t) => !t.revealed).length;
+    return relevant.length ? (e.score * answered) / relevant.length : e.score;
+  }
+
   inputOf(skillId: string): SkillInput | null {
     const def = this.ctx.content.skill(skillId);
     if (def === null) return null;
@@ -317,25 +392,32 @@ export class MasteryService {
     const evidence = this.ctx.repos.mastery.evidenceOf(def.id);
     const profile = this.time.profile();
     const prev = this.ctx.repos.mastery.state(def.id);
+    const checkpointDay = this.#checkpointDay(def);
     return {
       kind: def.kind,
-      evidence,
+      evidence: prev?.provisional
+        ? evidence.map((e) =>
+            e.score >= MASTERY.provisionalSet && (!checkpointDay || e.day > checkpointDay)
+              ? { ...e, setCredit: this.setCredit(e) }
+              : e,
+          )
+        : evidence,
       today: this.time.day(),
       lessonOpen: status !== "locked",
       introduced: status === "in_progress" || status === "completed" || evidence.length > 0,
-      cards: this.#cards(def),
+      cards: this.shadingCards(def.id),
       familyAtMastery: this.#familyAtMastery(def),
       checkpointPassed: this.#checkpointPassed(def),
-      noMic: profile.inputKind === "none",
+      noMic: def.category === "voice" && profile.inputKind === "none",
       previous: prev,
-      checkpointDay: this.#checkpointDay(def),
+      checkpointDay,
     };
   }
 
-  recompute(skillId: string): SkillStateRow | null {
+  recompute(skillId: string, newSuccess = false): SkillStateRow | null {
     const input = this.inputOf(skillId);
     if (input === null) return null;
-    const r = computeSkill(input);
+    const r = computeSkill({ ...input, newSuccess });
     return this.ctx.repos.mastery.saveState({
       skillId,
       P: r.P,
@@ -375,18 +457,12 @@ export class MasteryService {
   }
 
   /** `GET /api/skills/map`: every node of the graph, recomputed, with freshness and drying. */
-  map(plannedCardIds: ReadonlySet<string> = new Set(), reviveSec = 0): SkillMap {
+  map(plannedSkills: ReadonlySet<string> = new Set(), reviveSec = 0): SkillMap {
     const nodes: SkillState[] = [];
     for (const def of this.ctx.content.skills()) {
       const input = this.inputOf(def.id);
       if (input === null) continue;
       const r = computeSkill(input);
-      const linked = [
-        ...this.ctx.content.familiesOfSkill(def.id).map((f) => f.id as string),
-        ...this.ctx.content.source.decks
-          .filter((d) => d.unlock.skill === def.id)
-          .flatMap((d) => d.cards.map((c) => c.id as string)),
-      ];
       nodes.push({
         skillId: def.id,
         P: r.P,
@@ -399,7 +475,7 @@ export class MasteryService {
         provisional: r.provisional,
         paused: r.paused,
         freshness: r.freshness,
-        drying: r.freshness < 1 && linked.some((id) => plannedCardIds.has(id)),
+        drying: r.freshness < 1 && plannedSkills.has(def.id),
         updatedAt: this.ctx.repos.mastery.state(def.id)?.updatedAt ?? this.time.iso(),
         introducedAt: this.introducedAt(def, input),
       });

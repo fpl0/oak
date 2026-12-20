@@ -16,11 +16,10 @@
 // Keys. Every line written in degrees (the tune, its octave double, the bass) takes ONE key plan after its arrange(),
 // counted in bars of the whole song (STYLE §9, contracts §6.8 item 4, U17.L02's lesson): `melChorus` is one const for
 // both choruses, and the key plan alone lifts the second. The chords are note names, so the lifted chorus has its own
-// const, `chordsChorus2`. Section keys (`sections[].key`): a take's Make must be in the key of every section it plays
-// in, and the validator compares the Make's declared key (content/validate/unit-songs.ts `checkSongStep`). U17.L01,
-// L02 and L03 declare C major and move inside their own code, so the sections they take (verse2, chorus1-2, bridge)
-// keep the song's key, C, while Oak's key plans and chords carry the move; the lift carries F (U17.L04's Make is in F)
-// and the outro, which no take plays in, D.
+// const, `chordsChorus2`. Section keys (`sections[].key`): a take's Make must match the key of every section it plays
+// in (content/validate/unit-songs.ts `checkSongStep`), reading patterned `.scale()` key plans per section for
+// modulating Makes (`U17.L02`'s lifted `chorus2` is in D major, `U17.L03`'s `bridge` is in A minor). `verse2` starts in
+// C (U17.L01 modulates inside it to G), `lift` carries F (U17.L04 lifts inside it to G), and `outro` carries D.
 //
 // Every flavour plays the same notes (tune, bass roots on every downbeat, chord roots); a flavour changes sounds,
 // grooves, comp and bass rhythms, and chord colour as its kit's staging allows at U17 (content/flavours.ts
@@ -49,13 +48,12 @@ const SECTIONS = [
   { id: "chorus1", type: "chorus", bars: 8 },
   // C, then G through Am and D7 in bars 7 and 8 (U17.L01's Make is in C and ends in G).
   { id: "verse2", type: "verse", bars: 8 },
-  // A minor through E7, C major's relative minor (U17.L03's Make is in C and ends there).
-  { id: "bridge", type: "bridge", bars: 8 },
+  // A minor through E7, C major's relative minor (U17.L03's Make modulates into A minor for its bridge).
+  { id: "bridge", type: "bridge", bars: 8, key: { tonic: "A", mode: "minor" } },
   // F, then G, a whole step up with no door: U17.L04's chorus (its Make is in F).
   { id: "lift", type: "lift", bars: 8, key: { tonic: "F", mode: "major" } },
-  // D: the first chorus a whole step up. U17.L02's Make is in C and lifts its own last chorus, which plays here, so the
-  // section keeps the song's key for the take; Oak's key plans and `chordsChorus2` carry the D.
-  { id: "chorus2", type: "chorus", bars: 8 },
+  // D: the first chorus a whole step up (U17.L02's Make lifts its last chorus to D major).
+  { id: "chorus2", type: "chorus", bars: 8, key: { tonic: "D", mode: "major" } },
   { id: "outro", type: "outro", bars: 8, key: { tonic: "D", mode: "major" } },
 ] as const satisfies readonly UnitSongSection[];
 type SectionId = (typeof SECTIONS)[number]["id"];
@@ -172,20 +170,20 @@ interface Voicing {
   high?: string;
 }
 const CHORD: Readonly<Record<ChordName, { triad: Voicing; four: Voicing }>> = {
-  C: { triad: { low: "c3,e3,g3", high: "g3,c4,e4" }, four: { low: "c3,e3,g3,a3", high: "e3,g3,a3,c4" } },
-  Am: { triad: { low: "c3,e3,a3", high: "a3,c4,e4" }, four: { low: "a2,c3,e3,g3", high: "g3,a3,c4,e4" } },
-  F: { triad: { low: "c3,f3,a3", high: "f3,a3,c4" }, four: { low: "c3,d3,f3,a3", high: "f3,a3,c4,d4" } },
+  C: { triad: { low: "e3,g3,c4", high: "g3,c4,e4" }, four: { low: "e3,g3,a3,c4", high: "g3,a3,c4,e4" } },
+  Am: { triad: { low: "e3,a3,c4", high: "a3,c4,e4" }, four: { low: "e3,g3,a3,c4", high: "g3,a3,c4,e4" } },
+  F: { triad: { low: "c3,f3,a3", high: "f3,a3,c4" }, four: { low: "f3,a3,c4,d4", high: "f3,a3,c4,d4" } },
   // High, under the chorus tune's D4 in its second bar.
-  G7: { triad: { low: "b2,d3,g3", high: "d3,g3,b3" }, four: { low: "b2,d3,f3,g3", high: "d3,f3,g3,b3" } },
-  G: { triad: { low: "b2,d3,g3", high: "g3,b3,d4" }, four: { low: "b2,d3,e3,g3", high: "g3,b3,d4,e4" } },
-  D7: { triad: { low: "c3,d3,f#3,a3" }, four: { low: "c3,d3,f#3,a3" } },
-  E7: { triad: { low: "b2,d3,e3,g#3" }, four: { low: "b2,d3,e3,g#3" } },
-  Dm: { triad: { low: "a2,d3,f3" }, four: { low: "a2,c3,d3,f3" } },
-  Bb: { triad: { low: "bb2,d3,f3" }, four: { low: "bb2,d3,f3,g3" } },
-  C7: { triad: { low: "c3,e3,g3" }, four: { low: "bb2,c3,e3,g3" } },
-  Em: { triad: { low: "b2,e3,g3" }, four: { low: "b2,d3,e3,g3" } },
+  G7: { triad: { low: "d3,g3,b3", high: "d3,g3,b3" }, four: { low: "d3,f3,g3,b3", high: "d3,f3,g3,b3" } },
+  G: { triad: { low: "d3,g3,b3", high: "g3,b3,d4" }, four: { low: "g3,b3,d4,e4", high: "g3,b3,d4,e4" } },
+  D7: { triad: { low: "f#3,a3,c4,d4" }, four: { low: "f#3,a3,c4,d4" } },
+  E7: { triad: { low: "e3,g#3,b3,d4" }, four: { low: "e3,g#3,b3,d4" } },
+  Dm: { triad: { low: "f3,a3,d4" }, four: { low: "f3,a3,c4,d4" } },
+  Bb: { triad: { low: "d3,f3,bb3" }, four: { low: "d3,f3,g3,bb3" } },
+  C7: { triad: { low: "e3,g3,c4" }, four: { low: "e3,g3,bb3,c4" } },
+  Em: { triad: { low: "e3,g3,b3" }, four: { low: "e3,g3,b3,d4" } },
   // D as G's V at the end of the lift.
-  Dv: { triad: { low: "d3,f#3,a3" }, four: { low: "c3,d3,f#3,a3" } },
+  Dv: { triad: { low: "f#3,a3,d4" }, four: { low: "f#3,a3,c4,d4" } },
   D: { triad: { low: "f#3,a3,d4" }, four: { low: "f#3,a3,b3,d4" } },
   A: { triad: { low: "e3,a3,c#4" }, four: { low: "e3,g3,a3,c#4" } },
   Bm: { triad: { low: "f#3,b3,d4" }, four: { low: "f#3,a3,b3,d4" } },
@@ -928,10 +926,15 @@ const KITS: Readonly<Record<FlavourId, Kit>> = {
 const mapSections = (f: (id: SectionId) => string | null): BySection =>
   Object.fromEntries(SECTIONS.map((s) => [s.id, f(s.id)])) as Record<SectionId, string | null>;
 
+/** Lowest scale degree that reaches E2 in each bass key; roots at or above it fold down an octave below the chords. */
+const FOLD_AT: Readonly<Record<KeyId, number>> = { C: 2, D: 1, Am: 4, Gl: 5, Gv: 5, F: 6 };
+
 /** A section's bass line: one bar per chord, the kit's bar with the chord's degrees filled in. */
 function bassLine(id: SectionId, bar: BassBar): string {
   const chords = PROGRESSION[id];
-  const out = chords.map(([, r], i) => {
+  const keys = KEY_OF[id];
+  const out = chords.map(([, raw], i) => {
+    const r = raw >= FOLD_AT[keys[i] as KeyId] ? raw - 7 : raw;
     const text = typeof bar === "string" ? bar : bar(i, chords.length);
     const deg: Record<"r" | "f" | "t" | "o", number> = { r, f: r + 4, t: r + 2, o: r + 7 };
     return text.replace(/\{([rfto])\}/g, (_, k: "r" | "f" | "t" | "o") => String(deg[k]));
@@ -941,7 +944,9 @@ function bassLine(id: SectionId, bar: BassBar): string {
 
 /** A section's chords: one bar per chord, voiced by the kit's depth and the section's register. */
 function chordLine(id: SectionId, depth: Kit["depth"]): string {
-  const out = PROGRESSION[id].map(([name]) => {
+  const out = PROGRESSION[id].map(([name], i) => {
+    // Bar 1 of the intro has no bass yet, so C6 keeps C3 on the bottom to read as C rather than Am7/E.
+    if (id === "intro" && i === 0 && depth === "four" && name === "C") return "c3,e3,g3,a3";
     const set = CHORD[name][depth === "four" ? "four" : "triad"];
     return HIGH.has(id) ? (set.high ?? set.low) : set.low;
   });
@@ -1016,7 +1021,16 @@ const take = (
   parts: SongPartId[],
   startFrom: TakeStep["startFrom"],
   today: string,
-): TakeStep => ({ lesson, kind: "take", sections, parts, startFrom, today });
+  hearCodeFirst?: string,
+): TakeStep => ({
+  lesson,
+  kind: "take",
+  sections,
+  parts,
+  startFrom,
+  today,
+  ...(hearCodeFirst ? { hearCodeFirst } : {}),
+});
 
 /** Every take of U17 writes chords, bass and tune together, so each hands over whole sections; Oak keeps the drums. */
 const PITCHED: SongPartId[] = ["lead", "chords", "bass"];
@@ -1024,7 +1038,7 @@ const PITCHED: SongPartId[] = ["lead", "chords", "bass"];
 export const U17_SONG = defineUnitSong({
   id: "usong.U17",
   unit: "U17",
-  version: 1,
+  version: 2,
   title: "The long way round",
   meter: "4/4",
   key: { tonic: "C", mode: "major" },
@@ -1072,14 +1086,16 @@ export const U17_SONG = defineUnitSong({
       ["verse1", "chorus1", "chorus2"],
       PITCHED,
       "oak",
-      "Your verse and chorus play the song's first verse and chorus, and your lifted chorus plays its last chorus.",
+      "In your song, your first verse and chorus play in bars 5–20. Your last chorus returns in bars 45–52.",
+      "In Today’s code, compare your chorus in C with the lift to D.",
     ),
     take(
       "U17.L03",
       ["bridge"],
       PITCHED,
       "oak",
-      "Your bridge plays the eight bars after the song's second verse, where the song turns to A minor.",
+      "In your song, just the bridge plays, twice in bars 29–36.",
+      "In Today’s code, listen for the turn from the verse in C to the bridge in A minor.",
     ),
     take(
       "U17.L04",

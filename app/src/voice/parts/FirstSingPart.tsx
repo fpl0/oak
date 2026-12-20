@@ -11,7 +11,7 @@
 import { toLearnerProfile } from "@oak/api";
 import type { MicSession } from "@oak/audio";
 import type { SingTolerance } from "@oak/content-kit";
-import { gradeSung, gradeSungLive, type PitchFrame, type SungTarget } from "@oak/pitch";
+import { gradeSung, gradeSungLive, type PitchFrame, type SungTarget, trackerOptionsFor } from "@oak/pitch";
 import { Play } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { formatNoteMidi } from "../../lib/notes.ts";
@@ -25,6 +25,7 @@ import {
   firstSingTakeOver,
   firstSingTonic,
   liveMidi,
+  micErrorNotice,
   takeWords,
   voiced,
 } from "../logic.ts";
@@ -46,7 +47,8 @@ export const FIRST_SING_TOL: SingTolerance = {
   lenient: true,
 };
 
-type Phase = "ready" | "playing" | "listening" | "result";
+type Phase = "ready" | "playing" | "listening" | "saving" | "result";
+type FirstMatch = { tonicMidi: number; centsError: number };
 
 /** One take as the learner sees it in the list: what Oak heard. */
 export interface FirstSingTake {
@@ -74,10 +76,10 @@ export function FirstSingPart(props: PartProps) {
   return <FirstSing {...props} />;
 }
 
-function playNoteNow(tonic: number) {
+function playNoteNow(tonic: number): Promise<() => void> {
   return voiceAudio().then(async ({ oak }) => {
     await oak.unlock();
-    playAt(oak, { s: "piano", note: tonic, gain: 0.7 }, oak.ctx.currentTime + 0.05, NOTE_SEC);
+    return playAt(oak, { s: "piano", note: tonic, gain: 0.7 }, oak.ctx.currentTime + 0.05, NOTE_SEC);
   });
 }
 
@@ -86,11 +88,33 @@ function FirstListen({ profile, onDone, context, back }: PartProps) {
   const tonic = firstSingTonic(profile);
   const [heard, setHeard] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const alive = useRef(true);
+  const stops = useRef<(() => void)[]>([]);
+  const stopSounds = () => {
+    for (const s of stops.current.splice(0)) s();
+  };
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+      stopSounds();
+    };
+  }, []);
   const hear = () => {
+    stopSounds();
     setError(null);
     playNoteNow(tonic).then(
-      () => setHeard(true),
-      (e: unknown) => setError(e instanceof Error ? e.message : String(e)),
+      (stop) => {
+        if (!alive.current) {
+          stop();
+          return;
+        }
+        stops.current.push(stop);
+        setHeard(true);
+      },
+      (e: unknown) => {
+        if (alive.current) setError(e instanceof Error ? e.message : String(e));
+      },
     );
   };
   return (
@@ -103,8 +127,11 @@ function FirstListen({ profile, onDone, context, back }: PartProps) {
     >
       <StatusSlot>
         {heard && (
-          <Callout tone="success" title="That note is 1: home.">
-            <span data-testid="first-sing-heard">Everything in Oak is measured from here.</span>
+          <Callout tone="success" title="You heard C, the home note.">
+            <span data-testid="first-sing-heard">
+              Musicians call home the first note of the scale, or 1. In Strudel’s <code>n()</code> line,
+              counting starts at 0. Both mean home.
+            </span>
           </Callout>
         )}
         {error && (
@@ -118,7 +145,14 @@ function FirstListen({ profile, onDone, context, back }: PartProps) {
         back={back}
         resultKey={heard ? "heard" : null}
         onRetry={null}
-        onContinue={heard ? onDone : null}
+        onContinue={
+          heard
+            ? () => {
+                stopSounds();
+                onDone();
+              }
+            : null
+        }
         extra={
           heard ? (
             <Button variant="ghost" onClick={hear} data-testid="first-sing-hear">
@@ -151,8 +185,9 @@ function FirstSing({ profile, onDone, onSkip, context, back }: PartProps) {
   /** The step passed (this visit, or a pass saved before: a reload, Back): later takes are practice. */
   const [counted, setCounted] = useState(false);
   const [savedCents, setSavedCents] = useState<number | null>(null);
+  const [unsaved, setUnsaved] = useState<FirstMatch | null>(null);
   const [now, setNow] = useState<number | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ title: string; body: string } | null>(null);
   const frames = useRef<PitchFrame[]>([]);
   const session = useRef<MicSession | null>(null);
   const stopRequested = useRef(false);
@@ -160,9 +195,13 @@ function FirstSing({ profile, onDone, onSkip, context, back }: PartProps) {
   const taking = useRef(false);
   const alive = useRef(true);
   const countedRef = useRef(false);
+  const stops = useRef<(() => void)[]>([]);
+  const waitTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const waitResolve = useRef<(() => void) | null>(null);
   const run = useSaveRun();
   const saved = useCalibrations("pitch-match");
   const learner = toLearnerProfile(profile);
+  const gate = trackerOptionsFor(learner);
 
   // A pass saved earlier (a reload or Back in the middle of the step): open in the result state.
   const savedFirst = context === "onboarding" ? savedPass(saved.data?.items) : false;
@@ -171,10 +210,20 @@ function FirstSing({ profile, onDone, onSkip, context, back }: PartProps) {
     if (savedFirst === false || countedRef.current) return;
     countedRef.current = true;
     setCounted(true);
+    setUnsaved(null);
     setSavedCents(savedFirst);
     setPhase((p) => (p === "ready" ? "result" : p));
   }, [savedFirst]);
 
+  const stopSounds = () => {
+    if (waitTimer.current !== null) {
+      clearTimeout(waitTimer.current);
+      waitTimer.current = null;
+    }
+    waitResolve.current?.();
+    waitResolve.current = null;
+    for (const s of stops.current.splice(0)) s();
+  };
   const close = () => {
     session.current?.close();
     session.current = null;
@@ -183,48 +232,94 @@ function FirstSing({ profile, onDone, onSkip, context, back }: PartProps) {
     alive.current = true;
     return () => {
       alive.current = false;
+      stopSounds();
       close();
       closeInput();
     };
   }, []);
 
+  // Keep the accepted measurement on a failed write. Try again can save it without reopening the mic.
+  const saveFirst = async (match: FirstMatch) => {
+    setPhase("saving");
+    const stored = await run.save({
+      kind: "pitch-match",
+      result: { first: true, passed: true, ...match },
+      patch: {},
+    });
+    if (!alive.current) return;
+    if (stored) {
+      countedRef.current = true;
+      setCounted(true);
+    }
+    setUnsaved(countedRef.current ? null : match);
+    setPhase("result");
+  };
+
   const attempt = async () => {
     if (taking.current) return;
     taking.current = true;
     try {
-      await take();
+      if (unsaved) await saveFirst(unsaved);
+      else await take();
     } finally {
       taking.current = false;
     }
   };
 
   const take = async () => {
+    stopSounds();
     setError(null);
     frames.current = [];
     stopRequested.current = false;
     setNow(null);
     setPhase("playing");
     try {
-      await playNoteNow(tonic);
-      await new Promise((r) => setTimeout(r, NOTE_SEC * 1000 + 200));
+      const stopCue = await playNoteNow(tonic);
+      if (!alive.current || stopRequested.current) {
+        stopCue();
+        if (alive.current) setPhase(takes.length > 0 || countedRef.current ? "result" : "ready");
+        return;
+      }
+      stops.current.push(stopCue);
+      await new Promise<void>((resolve) => {
+        waitResolve.current = resolve;
+        waitTimer.current = setTimeout(
+          () => {
+            waitTimer.current = null;
+            waitResolve.current = null;
+            resolve();
+          },
+          NOTE_SEC * 1000 + 200,
+        );
+      });
       if (!alive.current) return;
+      if (stopRequested.current) {
+        setPhase(takes.length > 0 || countedRef.current ? "result" : "ready");
+        return;
+      }
       const s = await openInput();
+      if (!alive.current || stopRequested.current) {
+        s.close();
+        if (alive.current) setPhase(takes.length > 0 || countedRef.current ? "result" : "ready");
+        return;
+      }
       session.current = s;
       setPhase("listening");
       const off = s.onFrame((f) => frames.current.push(f));
       const { oak } = await voiceAudio();
       const startAt = oak.ctx.currentTime;
       const target: SungTarget = { midi: tonic, on: startAt, off: startAt + 12 };
+      s.singing?.({ on: startAt, off: startAt + 12 });
       await new Promise<void>((resolve) => {
         let livePass = false;
         const iv = setInterval(() => {
-          if (!alive.current || session.current !== s) {
+          if (!alive.current || session.current !== s || s.interrupted?.aborted) {
             clearInterval(iv);
             resolve();
             return;
           }
           const fs = frames.current;
-          setNow(liveMidi(fs));
+          setNow(liveMidi(fs, 5, gate));
           const t = oak.ctx.currentTime;
           if (!livePass) {
             const live = gradeSungLive(fs, [target], FIRST_SING_TOL, "pitch", learner, t);
@@ -233,7 +328,7 @@ function FirstSing({ profile, onDone, onSkip, context, back }: PartProps) {
           let lastVoiced: number | null = null;
           for (let i = fs.length - 1; i >= 0; i--) {
             const f = fs[i] as PitchFrame;
-            if (voiced(f)) {
+            if (voiced(f, gate)) {
               lastVoiced = f.t;
               break;
             }
@@ -252,6 +347,7 @@ function FirstSing({ profile, onDone, onSkip, context, back }: PartProps) {
         }, 200);
       });
       off();
+      s.interrupted?.throwIfAborted();
       close();
       if (!alive.current) return;
       const final = gradeSung(frames.current, [target], FIRST_SING_TOL, "pitch", learner);
@@ -264,7 +360,7 @@ function FirstSing({ profile, onDone, onSkip, context, back }: PartProps) {
         ...ts,
         { n: ts.length + 1, passed, cents: cents === null ? null : Math.round(cents), practice },
       ]);
-      setPhase("result");
+      if (!save) setPhase("result");
       if (!passed) {
         // A take the learner stopped early says nothing about the room or the mic.
         if (!stopRequested.current)
@@ -272,6 +368,7 @@ function FirstSing({ profile, onDone, onSkip, context, back }: PartProps) {
             diagnostics: final.diagnostics,
             frames: frames.current,
             floorDb: profile.noiseFloorDb,
+            ...gate,
           });
         return;
       }
@@ -279,30 +376,26 @@ function FirstSing({ profile, onDone, onSkip, context, back }: PartProps) {
       // The resolution: the home chord under the learner's note, softly.
       const at = oak.ctx.currentTime + 0.1;
       for (const n of [tonic - 12, tonic - 5, tonic + 4, tonic])
-        playAt(oak, { s: "piano", note: n, gain: n === tonic ? 0.6 : 0.4 }, at, 2.4);
+        stops.current.push(playAt(oak, { s: "piano", note: n, gain: n === tonic ? 0.6 : 0.4 }, at, 2.4));
       // Only the first passing take is the step's result (docs/design/retry.md §3.4).
-      if (!save) return;
-      countedRef.current = true;
-      setCounted(true);
-      await run.save({
-        kind: "pitch-match",
-        result: { first: true, passed: true, tonicMidi: tonic, centsError: Math.round(cents ?? 0) },
-        patch: {},
-      });
+      if (save) await saveFirst({ tonicMidi: tonic, centsError: Math.round(cents ?? 0) });
     } catch (e) {
       close();
       if (!alive.current) return;
       setPhase(takes.length > 0 || countedRef.current ? "result" : "ready");
-      setError(e instanceof Error ? e.message : String(e));
+      setError(micErrorNotice(e, "Try the note again"));
     }
   };
 
   const listening = phase === "listening";
-  const running = phase === "playing" || listening;
+  const running = phase === "playing" || listening || phase === "saving";
   const last = takes.at(-1) ?? null;
   const shown = phase === "result";
   const lastPassed = last?.passed ?? (counted && last === null);
   const resultKey = shown ? (last ? `take-${last.n}` : "saved") : null;
+  // Cents are folded to the nearest C. The direction can differ from the route back to the played octave.
+  const missed = last && !last.passed ? last.cents : null;
+  const heard = missed === null ? null : formatNoteMidi(tonic + missed / 100).replace(/-?\d+$/, "");
 
   return (
     <PartFrame
@@ -318,6 +411,8 @@ function FirstSing({ profile, onDone, onSkip, context, back }: PartProps) {
         lowMidi={tonic - 14}
         highMidi={tonic + 14}
         target={shown && lastPassed ? { midi: tonic, cents: 100, hit: true } : null}
+        clarityMin={gate.clarityMin}
+        rmsMinDb={gate.rmsMinDb}
         label="Live pitch trace of your voice"
         height={180}
       />
@@ -342,10 +437,18 @@ function FirstSing({ profile, onDone, onSkip, context, back }: PartProps) {
         </ol>
       )}
       <StatusSlot>
-        {shown && lastPassed && (
-          <Callout tone="success" title="That note is 1: home.">
+        {shown && unsaved && (
+          <Callout tone="issue" title="You matched C. Oak couldn’t save your note.">
+            <span data-testid="first-sing-unsaved">
+              Choose Try again to save this take. You don’t need to sing again.
+            </span>
+          </Callout>
+        )}
+        {shown && lastPassed && counted && (
+          <Callout tone="success" title="You heard C, the home note.">
             <span data-testid="first-sing-result" data-passed="1">
-              Everything in Oak is measured from here.
+              Musicians call home the first note of the scale, or 1. In Strudel’s <code>n()</code> line,
+              counting starts at 0. Both mean home.
               {last?.passed && last.cents !== null
                 ? ` You were ${centsWords(last.cents)}.`
                 : last === null && savedCents !== null
@@ -361,18 +464,28 @@ function FirstSing({ profile, onDone, onSkip, context, back }: PartProps) {
           </Callout>
         )}
         {shown && last && !last.passed && (
-          <Callout tone="attention" title={counted ? "No steady note this time" : "No steady note yet"}>
+          <Callout
+            tone="attention"
+            title={
+              heard
+                ? `Oak heard a steady ${heard}.`
+                : counted
+                  ? "No steady note this time"
+                  : "No steady note yet"
+            }
+          >
             <span data-testid="first-sing-result" data-passed="0">
-              {counted
-                ? "Your earlier note still counts. Sing a long 'ooh' to try once more, or go on."
-                : "Listen once more and sing a long 'ooh'. Any octave counts."}
+              {counted && "Your earlier note still counts. "}
+              {missed === null
+                ? "Listen once more and sing a long 'ooh'. Any octave counts."
+                : `Listen again, then slide ${missed < 0 ? "up" : "down"} from ${heard} to the nearest C. Any octave counts.`}
             </span>
           </Callout>
         )}
-        {shown && last && !last.passed && <RecheckHint />}
+        {shown && last && !last.passed && missed === null && <RecheckHint />}
         {error && (
-          <Callout tone="issue" title="The microphone didn't open">
-            {error}
+          <Callout tone="issue" title={error.title}>
+            {error.body}
           </Callout>
         )}
       </StatusSlot>
@@ -384,31 +497,58 @@ function FirstSing({ profile, onDone, onSkip, context, back }: PartProps) {
         running={
           running
             ? {
-                label: "Listening…",
+                label: phase === "saving" ? "Saving…" : phase === "playing" ? "Playing…" : "Listening…",
                 onStop: listening
                   ? () => {
                       stopRequested.current = true;
                     }
-                  : null,
+                  : phase === "playing"
+                    ? () => {
+                        stopRequested.current = true;
+                        stopSounds();
+                      }
+                    : null,
               }
             : null
         }
         resultKey={resultKey}
         onRetry={shown ? () => void attempt() : null}
-        onContinue={shown || counted ? onDone : null}
+        onContinue={
+          shown || counted
+            ? () => {
+                stopSounds();
+                onDone();
+              }
+            : null
+        }
         continueDisabled={!counted || running}
         // A practice take after the pass holds Continue only until it ends: the note already counts, and says so.
         continueNote={
           counted
             ? "Your note already counts. Continue opens when you finish singing."
-            : "Sing the note back to go on, or set it up later."
+            : unsaved
+              ? "Save your note to continue, or set it up later."
+              : "Sing the note back to go on, or set it up later."
         }
         // Said under a take that was practice: never under the take that counted (it read as "your note didn't
         // count"), nor before any take.
         line={shown && last?.practice ? PRACTICE_LINE : null}
         extra={
           shown ? (
-            <Button variant="ghost" onClick={() => void playNoteNow(tonic)} data-testid="first-sing-hear">
+            <Button
+              variant="ghost"
+              onClick={() => {
+                stopSounds();
+                void playNoteNow(tonic).then(
+                  (stop) => {
+                    if (!alive.current) stop();
+                    else stops.current.push(stop);
+                  },
+                  () => {},
+                );
+              }}
+              data-testid="first-sing-hear"
+            >
               Hear it again
             </Button>
           ) : null

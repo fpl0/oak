@@ -33,7 +33,9 @@ test("sevenths: the guide tones are marked and joined on the roll and the staff;
   await expect(regions(page).nth(2)).toHaveAttribute("data-symbol", /^Cmaj7/);
   await expect(wb).toHaveAttribute("data-music-lenses", "guideTones");
   await expect(canvas(page)).toHaveAttribute("data-guide-lines", "F → F → E | C → B → B");
-  await expect(page.getByTestId("guide-facts")).toHaveText("Guide tones: F → F → E · C → B → B");
+  await expect(page.getByTestId("guide-facts")).toHaveText(
+    "Guide tones: Upper · C → B → B · Lower · F → F → E",
+  );
   await expect(page.getByTestId("lens-guideTones")).toHaveAttribute("aria-pressed", "true");
   // The staff marks the same heads: a 3rd and a 7th in each of the four bars' chords at least.
   await expect(page.locator("[data-testid=staff-view]")).toHaveAttribute("data-status", "ready");

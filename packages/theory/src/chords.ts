@@ -3,6 +3,7 @@ import { CHORD_QUALITIES, type ChordFamilyId, type ChordQuality } from "@oak/con
 import { ALIAS_DICTS, DICT_CODE, ROWS, toneSemis } from "./chord-table.ts";
 import {
   addFifths,
+  clampAlt,
   degreeFifths,
   fifthsOf,
   fromFifths,
@@ -133,7 +134,10 @@ function bassSuffix(c: ChordId, unicode: boolean): string {
 export function bassName(c: ChordId): string {
   if (c.bass) return c.bass;
   const tones = chordNotes(c);
-  const hit = tones.find((t) => pcOfSpelled(parsePcName(t) as Spelled) === c.bassPc);
+  const hit = tones.find((t) => {
+    const p = parsePcName(t);
+    return p !== null && pcOfSpelled(p) === c.bassPc;
+  });
   if (hit) return hit;
   return defaultPcName(c.bassPc);
 }
@@ -151,12 +155,20 @@ export function toLeadSheet(chord: ChordId): string {
 export function toJazzGlyph(chord: ChordId): string {
   return `${rootDisplay(chord.root, true)}${rowOf(chord.quality).jazz}${bassSuffix(chord, true)}`;
 }
+function abcRoot(name: string): string {
+  return /(?:bb|##)/.test(name) ? rootDisplay(name, true) : name;
+}
 /**
- * Chord text abcjs prints as the lead-sheet display (never a literal "h7"). abcjs itself turns `b`/`#` into
- * ♭/♯ and `o` into °, so the text is ASCII: `Ebmaj7`, `Cm7b5`, `Bo7`.
+ * Chord text abcjs prints as the lead-sheet display (never a literal "h7"). abcjs turns single `b`/`#` into
+ * ♭/♯ and `o` into ° after at most one accidental, so single-accidental text stays ASCII (`Ebmaj7`, `Cm7b5`,
+ * `Bo7`), while double accidentals use Unicode (`E♭♭7`, `F♯♯7`, `B♭♭°7`) so abcjs never renders mixed glyphs.
  */
 export function toAbcChord(chord: ChordId): string {
-  return `${chord.root}${rowOf(chord.quality).abc}${bassSuffix(chord, false)}`;
+  const root = abcRoot(chord.root);
+  const raw = rowOf(chord.quality).abc;
+  const suffix = /(?:♭♭|♯♯)$/.test(root) && /^o(?=$|[^A-Za-z])/.test(raw) ? `°${raw.slice(1)}` : raw;
+  const bass = chord.bassPc === chord.rootPc ? "" : `/${abcRoot(bassName(chord))}`;
+  return `${root}${suffix}${bass}`;
 }
 
 /** Whether a symbol is written in the one canonical code spelling (`CmM7`, the `lefthand` spelling, counts). */
@@ -196,7 +208,7 @@ export function chordNotes(chord: ChordId): string[] {
   return rowOf(chord.quality).tones.map((t) => {
     const p = parseDegreeLabel(t);
     if (!p) throw new Error(`bad tone ${t}`);
-    return nameOf(addFifths(root, degreeFifths(p.num, p.alt)));
+    return nameOf(clampAlt(addFifths(root, degreeFifths(p.num, p.alt))));
   });
 }
 
@@ -347,18 +359,25 @@ export function identifyChord(
   if (midis.length === 0) return [];
   const lowest = Math.min(...midis);
   const bassPc = (opts?.bassPc ?? mod(Math.round(lowest), 12)) as Pc;
-  // A bass from another track sounds too.
-  const pcs = [...new Set([...midis.map((m) => mod(Math.round(m), 12)), bassPc])];
-  const roots = new Set<number>(pcs);
-  if (opts?.allowRootless) roots.add(bassPc);
+  const notePcs = midis.map((m) => mod(Math.round(m), 12));
+  // A bass from another track sounds too when explicitly supplied.
+  const pcs = [...new Set(opts?.bassPc !== undefined ? [...notePcs, opts.bassPc] : notePcs)];
+  const present = new Set(pcs);
+  const roots = opts?.allowRootless ? [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] : pcs;
   type Cand = ChordId & { fit: number; extras: number; size: number; order: number };
   const cands: Cand[] = [];
   for (const root of roots) {
+    const rootPresent = present.has(root);
     for (const r of ROWS) {
+      if (!rootPresent) {
+        if (!opts?.allowRootless) continue;
+        const has3 = r.tones.includes("3") || r.tones.includes("b3");
+        const has7 = r.tones.includes("7") || r.tones.includes("b7") || r.tones.includes("bb7");
+        const has69 = r.tones.includes("6") && r.tones.includes("9");
+        if (!has3 || !(has7 || has69)) continue;
+      }
       const tonePcs = r.intervals.map((i) => mod(root + i, 12));
-      const present = new Set(pcs);
-      if (!present.has(root) && !(opts?.allowRootless && root === bassPc)) continue;
-      let fit = 0;
+      let fit = rootPresent ? 0 : -1;
       let required = true;
       let alterations = 0;
       r.tones.forEach((t, i) => {
@@ -366,7 +385,7 @@ export function identifyChord(
         if (present.has(pc)) {
           fit += TONE_WEIGHT(t);
           if (r.quality === "7alt" && r.optional.includes(t)) alterations++;
-        } else if (t !== "1" && !r.optional.includes(t)) required = false;
+        } else if (!(t === "1" && opts?.allowRootless) && !r.optional.includes(t)) required = false;
       });
       if (!required) continue;
       if (r.quality === "7alt" && alterations < 2) continue;

@@ -85,6 +85,32 @@ describe("ADSR", () => {
 });
 
 describe("harmonics", () => {
+  test("partials scale the selected wave's own harmonics, including the default triangle", () => {
+    const partials = [1, 1, 1, 1];
+    expect(harmonicsOf({ s: "sqr", partials })?.amplitudes).toEqual([1, 0, 1 / 3, 0]);
+    expect(harmonicsOf({ partials })?.amplitudes).toEqual([1, 0, 1 / 9, 0]);
+    expect(harmonicsOf({ s: "saw", partials: [0, 1, 1, 1] })?.amplitudes).toEqual([0, 1, 2 / 3, 0.5]);
+    expect(harmonicsOf({ s: "sin", partials: [0, 1] }, 3)).toMatchObject({
+      source: "wave",
+      amplitudes: [1, 0, 0],
+    });
+    expect(harmonicsOf({ s: "piano", partials })).toBeNull();
+  });
+  test("independent user levels, silence and the stock oscillator fallbacks", () => {
+    expect(harmonicsOf({ s: "user", partials: [-0.5, 0, 2] })?.amplitudes).toEqual([0.25, 0, 1]);
+    expect(harmonicsOf({ s: "user", partials: [0, null, 0] })?.amplitudes).toEqual([0, 0, 0]);
+    expect(harmonicsOf({ s: "square", partials: [0, 1, 0, 1] })?.amplitudes).toEqual([0, 0, 0, 0]);
+    expect(harmonicsOf({ s: "user" })?.wave).toBe("triangle");
+    expect(harmonicsOf({ s: "user", partials: 0 })?.wave).toBe("triangle");
+    expect(harmonicsOf({ s: "user", partials: [] })?.wave).toBe("sine");
+    expect(harmonicsOf({ s: "sawtooth", partials: [] }, 2)?.amplitudes).toEqual([1, 0.5]);
+  });
+  test("a count limits the series, with partials taking precedence over the sound's n", () => {
+    expect(harmonicsOf({ s: "sawtooth", n: 4, partials: 2 })?.amplitudes).toEqual([1, 0.5]);
+    expect(harmonicsOf({ s: "tri", n: 3 })?.amplitudes).toEqual([1, 0, 1 / 9]);
+    expect(harmonicsOf({ s: "saw", n: 10000 }, 2)?.amplitudes).toEqual([1, 0.5]);
+    expect(harmonicsOf({ s: "saw", n: 2, partials: 0 }, 3)?.amplitudes).toEqual([1, 0.5, 1 / 3]);
+  });
   test("the series of the basic waves, and partials from the code", () => {
     expect(waveHarmonics("sawtooth", 4)).toEqual([1, 0.5, 1 / 3, 0.25]);
     expect(waveHarmonics("square", 4)).toEqual([1, 0, 1 / 3, 0]);
@@ -104,6 +130,11 @@ describe("harmonics", () => {
 });
 
 describe("delay", () => {
+  test("SuperDough sends nothing to the delay at zero feedback, even for the first tap", () => {
+    for (const feedback of [0, -0.5])
+      expect(delayTaps({ kind: "delay", wet: 0.4, time: 0.3, feedback })).toEqual([]);
+    expect(delayTaps({ kind: "delay", wet: 0.4, time: 0.3, feedback: 0.001 })).toHaveLength(1);
+  });
   test("taps fall by the feedback each repeat", () => {
     const taps = delayTaps({ kind: "delay", wet: 0.5, time: 0.25, feedback: 0.5 });
     expect(taps.slice(0, 3)).toEqual([
@@ -131,6 +162,10 @@ describe("probes from a hap's controls", () => {
       q: 4,
       slope: 24,
     });
+    expect(probeOf("filter", { cutoff: 800, ftype: "ladder" })).toMatchObject({ filter: "lpf", slope: 24 });
+    expect(probeOf("filter", { cutoff: 800, ftype: 1 })).toMatchObject({ filter: "lpf", slope: 24 });
+    expect(probeOf("filter", { cutoff: 800, ftype: "12db" })).toMatchObject({ filter: "lpf", slope: 12 });
+    expect(probeOf("filter", { cutoff: 800, ftype: 0 })).toMatchObject({ filter: "lpf", slope: 12 });
     expect(probeOf("filter", { s: "sawtooth" })).toBeNull();
     expect(probeOf("envelope", { release: 0.5 })).toMatchObject({ release: 0.5, sustain: 1 });
     expect(probeOf("delay", { delay: 0.4 }, 0.5)).toEqual({

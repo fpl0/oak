@@ -126,8 +126,8 @@ const CHORD: Readonly<Record<ChordName, Chord>> = {
   },
   C: {
     minor: false,
-    triad: { low: "c3,e3,g3", high: "g3,c4,e4" },
-    four: { low: "c3,e3,g3,d4", high: "g3,c4,d4,e4" },
+    triad: { low: "e3,g3,c4", high: "g3,c4,e4" },
+    four: { low: "e3,g3,c4,d4", high: "g3,c4,d4,e4" },
   },
   G: {
     minor: false,
@@ -917,33 +917,39 @@ function code(flavour: FlavourId): string {
       ? `stack(s("${k.brk.sound}").splice(16, "${k.brk.chop}").postgain(${num(k.brk.postgain)}), s("${FOUND}").postgain(${num(Math.round(k.brk.postgain * 6) / 10)}))`
       : drums(k.perc)[id],
   );
-  const sw = k.swing;
+  const STRAIGHT = new Set<SectionId>(["chorus1", "drive"]);
+  const sw = (id: SectionId): string => (k.swing && !STRAIGHT.has(id) ? k.swing : "");
+  const swung = (by: BySection): BySection =>
+    mapSections((id) => {
+      const p = by[id];
+      return p === null ? null : `${p}${sw(id)}`;
+    });
   const tracks = [
     track(
       "mel",
-      mel,
-      `${sw}${syn?.lead ?? ""}.gain(${num(k.gain.lead)}).pan(${num(k.leadPan)}).room(${num(k.room)})`,
+      swung(mel),
+      `${syn?.lead ?? ""}.gain(${num(k.gain.lead)}).pan(${num(k.leadPan)}).room(${num(k.room)})`,
     ),
-    track("vox", vox, `${sw}${syn?.vox ?? ""}.gain(${num(k.gain.vox)}).pan(.38).room(${num(k.room)})`),
+    track("vox", swung(vox), `${syn?.vox ?? ""}.gain(${num(k.gain.vox)}).pan(.38).room(${num(k.room)})`),
     track(
       "pad",
-      pad,
-      `${sw}.s("${k.sounds.pad}")${syn?.pad ?? ".attack(.3).release(.6)"}.gain(${num(k.gain.pad)}).pan(.65).room(${num(k.room)})`,
+      swung(pad),
+      `.s("${k.sounds.pad}")${syn?.pad ?? ".attack(.3).release(.6)"}.gain(${num(k.gain.pad)}).pan(.65).room(${num(k.room)})`,
     ),
     track(
       "chords",
-      chords,
-      `${sw}.velocity("${V4}").gain(${num(k.gain.chords)}).pan(${num(k.chordsPan)}).room(${num(k.room)})`,
+      swung(chords),
+      `.velocity("${V4}").gain(${num(k.gain.chords)}).pan(${num(k.chordsPan)}).room(${num(k.room)})`,
     ),
     track(
       "bass",
-      bass,
-      `${sw}${syn ? "" : `.s("${k.sounds.bass}")`}.lpf(${k.lpf}).gain(${num(k.gain.bass)})`,
+      swung(bass),
+      `${syn ? "" : `.s("${k.sounds.bass}")`}.lpf(${k.lpf}).gain(${num(k.gain.bass)})`,
     ),
-    track("kick", kick808(drums(k.kick)), `${sw}.gain(${num(k.gain.kick)})`),
-    track("snare", drums(k.snare), `${sw}.gain(${num(k.gain.snare)})`),
-    track("hats", drums(k.hats), `${sw}.gain(${num(k.gain.hats)})`),
-    track("perc", perc, `${sw}.gain(${num(k.gain.perc)})`),
+    track("kick", swung(kick808(drums(k.kick))), `.gain(${num(k.gain.kick)})`),
+    track("snare", swung(drums(k.snare)), `.gain(${num(k.gain.snare)})`),
+    track("hats", swung(drums(k.hats)), `.gain(${num(k.gain.hats)})`),
+    track("perc", swung(perc), `.gain(${num(k.gain.perc)})`),
   ];
   return [...tracks.flatMap((t) => t.consts), "", ...tracks.map((t) => t.line)].join("\n");
 }
@@ -953,12 +959,21 @@ const take = (
   sections: SectionId[],
   parts: SongPartId[],
   today: string,
-): TakeStep => ({ lesson, kind: "take", sections, parts, startFrom: "oak", today });
+  hearCodeFirst?: string,
+): TakeStep => ({
+  lesson,
+  kind: "take",
+  sections,
+  parts,
+  startFrom: "oak",
+  today,
+  ...(hearCodeFirst ? { hearCodeFirst } : {}),
+});
 
 export const A2_SONG = defineUnitSong({
   id: "usong.A2",
   unit: "A2",
-  version: 2,
+  version: 3,
   title: "Room to breathe",
   meter: "4/4",
   key: { tonic: "A", mode: "minor" },
@@ -1022,7 +1037,8 @@ export const A2_SONG = defineUnitSong({
       "A2.L02",
       ["chorus1"],
       ["lead", "pad", "chords", "bass"],
-      "Your chorus, with more notes in every bar than its verse, plays the song's first chorus.",
+      "In your song, just your chorus plays, twice in bars 13–20.",
+      "In Today’s code, compare your new chorus with the thinner verse.",
     ),
     {
       lesson: "A2.L08",
@@ -1064,7 +1080,8 @@ export const A2_SONG = defineUnitSong({
       "A2.L06",
       ["ballad", "drive"],
       ["kick", "snare", "bass", "lead"],
-      "Your tune as a quiet ballad, then as a driving version, plays the two sections before the ending.",
+      "In your song, each four-bar version plays twice. The ballad starts at bar 45 and the drive at 53.",
+      "In Today’s code, switch from ballad to drive after four bars.",
     ),
   ],
   releaseAfter: "A.CP",

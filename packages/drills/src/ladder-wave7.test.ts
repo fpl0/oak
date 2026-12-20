@@ -165,9 +165,10 @@ describe("golden: the walking bass (L2, J3.L04)", () => {
       for (let b = 0; b < p.bars; b++) {
         const bar = bass.filter((e) => barOf(e) === b).map((e) => e.midi as number);
         const nextRoot = bass.find((e) => barOf(e) === (b + 1) % p.bars)?.midi as number;
-        // 2: one or two half steps into the next bar's root.
+        // 2: one or two half steps into the next bar's root, never repeating beat 3.
         const into = Math.abs((bar[3] as number) - nextRoot);
         expect([p.seed, b, into >= 1 && into <= 2]).toEqual([p.seed, b, true]);
+        expect([p.seed, b, bar[2] !== bar[3]]).toEqual([p.seed, b, true]);
         // Every note in the bass's register, E1 to A♭3.
         for (const m of bar) expect([p.seed, m, m >= 28 && m <= 56]).toEqual([p.seed, m, true]);
         // 1 and 3 are chord tones of the bar's chord (root; 3rd or 5th), 1 the root.

@@ -1,11 +1,11 @@
-// Appearance: theme, contrast, scale, motion and highlighting live in the browser (UI preferences); the explicit
-// Paper/Bark choice and the editor font size are also saved to the server so a new browser starts the same way.
+// The browser resolves its own theme (including System). Editor text size follows the Oak profile.
 import { createFileRoute } from "@tanstack/react-router";
+import { isDesktopApp } from "../../lib/app-update.ts";
 import { usePageTitle } from "../../lib/nav.ts";
 import { useBootstrap } from "../../lib/queries.ts";
 import { useUpdateSetting } from "../../lib/settings.ts";
 import { Field, Section, Select, Slider, Switch } from "../../ui/kit/Field.tsx";
-import { type MotionPref, type ThemePref, usePrefs } from "../../ui/theme/prefs.ts";
+import { type MotionPref, resolveTheme, type ThemePref, usePrefs } from "../../ui/theme/prefs.ts";
 
 export const Route = createFileRoute("/settings/appearance")({ component: Appearance });
 
@@ -16,8 +16,15 @@ function Appearance() {
   const setting = useUpdateSetting();
   return (
     <div className="flex flex-col gap-6">
+      {prefs.localOnly && (
+        <p role="status" className="rounded-card border border-border bg-surface p-3 text-sm">
+          {isDesktopApp()
+            ? "Local storage is unavailable. Changes to theme, contrast, scale, motion and highlighting last only in this window."
+            : "Browser storage is unavailable. Changes to theme, contrast, scale, motion and highlighting last only in this tab."}
+        </p>
+      )}
       <Section title="Theme">
-        <Field label="Theme" help="Paper is light, Bark is dark; System follows your computer.">
+        <Field label="Theme" help="Paper is light and Bark is dark. System follows your computer.">
           {({ id, describedBy }) => (
             <Select<ThemePref>
               id={id}
@@ -30,7 +37,11 @@ function Appearance() {
               ]}
               onChange={(theme) => {
                 prefs.set({ theme });
-                if (theme !== "system" && bootstrap.data) setting.set("theme", theme);
+                if (bootstrap.data) {
+                  const systemDark =
+                    typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: dark)").matches;
+                  setting.set("theme", resolveTheme(theme, systemDark));
+                }
               }}
             />
           )}
@@ -64,7 +75,7 @@ function Appearance() {
             <Slider
               id={id}
               describedBy={describedBy}
-              value={bootstrap.data?.settings.editorFontSize ?? 15}
+              value={setting.value("editorFontSize", bootstrap.data?.settings.editorFontSize ?? 15)}
               min={13}
               max={20}
               format={(v) => `${v}px`}

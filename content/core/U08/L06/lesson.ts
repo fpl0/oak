@@ -45,10 +45,12 @@ const RINGING = groove(bass(HELD));
 const SHORT = groove(bass(HELD, ".clip(.5)"));
 
 /** S4: an eighth on every beat: on beats 1 and 3 it starts with the kick. */
-const S4_STARTER = groove(bass("⟪x ~ x ~ x ~ x ~⟫"));
+const S4_STARTER = groove(
+  'bass: n("<0 4 5 3>")⟪.struct("x ~ x ~ x ~ x ~").scale("C2:major").s("ebass").lpf(600)⟫',
+);
 const S4_SOLUTION = HOOK;
 /** S5: the bass starts in the gaps, but its first note is held straight through the kick on beat 3. */
-const S5_STARTER = groove(`${bass(HELD)}⟪⟫`);
+const S5_STARTER = groove(`bass: n("<0 4 5 3>")⟪.struct("${HELD}").scale("C2:major").s("ebass").lpf(600)⟫`);
 const S5_SOLUTION = SHORT;
 
 /** The Make: the kick and bass of the last lesson, locked on beats 1 and 3. */
@@ -93,7 +95,7 @@ const KICK_KEPT_AND_TURNS: Matcher = {
 
 export default defineLesson({
   id: "U08.L06",
-  version: 2,
+  version: 5,
   title: "Kick and Bass, One Line",
   objective:
     "I can write a bass that plays in the gaps between the kicks, so kick and bass sound as one line.",
@@ -119,14 +121,15 @@ export default defineLesson({
         id: "together-or-in-turn",
         version: 1,
         role: "practice",
-        prompt:
-          "Listen to both loops, low down, where the kick and the bass play. Listen for the loop where you can hear every kick and every bass note on its own.",
+        prompt: "Follow the low sounds in each loop. In which one can you hear the kick and bass take turns?",
+        recallCue:
+          "Tap the kicks with one hand and the bass notes with the other. When do your hands land together?",
         skills: [{ skill: "B04", w: 1 }],
         hints: null,
         tests: [],
         items: [
-          { code: LOCKED, caption: "Every bass note starts with a kick.", bars: 4 },
-          { code: HOOK, caption: "The same notes; the bass plays where the kick is silent.", bars: 4 },
+          { code: LOCKED, caption: "Tap along with the kick.", bars: 4 },
+          { code: HOOK, caption: "Keep tapping and hum the bass.", bars: 4 },
         ],
       },
     },
@@ -139,7 +142,7 @@ export default defineLesson({
       exercise: {
         kind: "identify",
         id: "short-or-held",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
           "Listen to both cards: the same bass notes start between the kicks in both. Pick the card where each bass note has stopped by the time the next kick hits.",
@@ -147,7 +150,7 @@ export default defineLesson({
         hints: ladder(
           "Listen to beat 3 of each card, where the kick hits after the bass's first note.",
           "In one card the bass note from beat 2 is still sounding when the kick on beat 3 hits.",
-          "Listen for a gap of silence in the low end just before beat 3.",
+          "Count ‘2, 3’. Does the note that started on 2 keep ringing through 3, or end as the kick hits?",
         ),
         stimulus: { src: "code", code: SHORT, bars: 4, showCode: false },
         cue: { context: "none", countInBars: 0, click: false, replays: -1 },
@@ -155,14 +158,14 @@ export default defineLesson({
           ui: "choice",
           layout: "audio-cards",
           options: [
-            { id: "held", label: "Card A", audio: RINGING },
-            { id: "short", label: "Card B", audio: SHORT },
+            { id: "held", label: "Card A", audio: RINGING, audioBars: 4 },
+            { id: "short", label: "Card B", audio: SHORT, audioBars: 4 },
           ],
         },
         correct: { choice: ["short"] },
         feedbackText: {
           "id.wrong":
-            "In card A the bass note that starts on beat 2 is held for two beats, through the kick on beat 3. In card B it stops on beat 3, as the kick hits.",
+            "Not that one. Count 2, 3 with the bass and kick: listen for whether the bass note from beat 2 keeps ringing through the kick on beat 3 or stops cleanly before it.",
         },
         tests: [
           { name: "the short notes", response: { answer: { choice: ["short"] } }, expect: "pass" },
@@ -235,7 +238,7 @@ export default defineLesson({
       exercise: {
         kind: "code-modify",
         id: "bass-into-the-gaps",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
           "Change the bass's rhythm in `.struct()` so every bass note starts between two kicks, never with one. Keep the kick line as it is. Done when no bass note starts on beat 1 or beat 3 or rings into one, and the bass still plays between the kicks all through.",
@@ -253,7 +256,7 @@ export default defineLesson({
         hints: ladder(
           "The kick plays on beats 1 and 3. Those are the two places the bass has to leave free.",
           "Each `x` in the bass's `.struct()` is a note and each `~` a gap, eight to a bar. The first and the fifth step sit with the kicks.",
-          "Turn the first and fifth steps into `~`, and put the bass's notes on steps where the kick line has a `~` in the same place.",
+          "Each of the kick’s four slots covers two of the bass’s eight slots. Leave bass slots 1 and 5 empty and try placing a note just after each kick.",
         ),
         tests: [
           { name: "reference", response: { code: S4_SOLUTION }, expect: "pass" },
@@ -312,7 +315,7 @@ export default defineLesson({
         version: 1,
         role: "check",
         prompt:
-          "The bass's first note starts on beat 2 but `@2` holds it through the kick on beat 3. Add `.clip()` at the end of the bass line so every bass note stops by the time the next kick hits. Keep the kick line as it is.",
+          "The first bass note starts on beat 2. Can you hear it ring across the kick on beat 3? Add `.clip()` to the bass line with a number between 0 and 1 inside the brackets. Shorten the notes until each kick has room.",
         skills: [{ skill: "B04", w: 1 }],
         code: { starter: S5_STARTER },
         reference: { solutions: [S5_SOLUTION], bars: 4 },
@@ -378,10 +381,10 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "kick-and-bass-take-turns",
-        version: 2,
+        version: 3,
         role: "practice",
         prompt:
-          "Write a kick and a bass for the first loud part of your song that take turns as one line. Move the bass, the kick or both. Done when every bass note starts where the kick is silent, all through. A long note may ring past the next kick.",
+          "Let the kick and bass take turns in your song’s first loud part. Find two gaps between kicks in every bar. Start a bass note in each. Add more if there’s room. You can move either part and let a long bass note ring past a kick.",
         skills: [{ skill: "B04", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [4, 8],
@@ -392,7 +395,7 @@ export default defineLesson({
             id: "a-backbeat",
             label: "A snare on 2 and 4",
             required: false,
-            skills: ["R07"],
+            skills: ["R04"],
             rule: "onsets",
             track: "@drums",
             drum: "snare",
@@ -403,8 +406,7 @@ export default defineLesson({
             perBar: true,
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{label}: not yet. {detail}." },
         hints: ladder(
           "Right now the kick and the bass start together on beats 1 and 3. Give the bass the places the kick leaves empty.",
           "Change the bass's `.struct()` so its notes start where the kick line is silent, in every bar.",
@@ -459,6 +461,12 @@ export default defineLesson({
           {
             name: "long notes that start with the kicks",
             response: { code: code(KICK, SNARE, bass("x@2 x@2")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "hi-hats fill every gap instead of a bass line",
+            response: { code: code(KICK, 'bass: s("~ hh ~ hh")') },
             expect: "fail",
             feedback: ["rubric.unmet"],
           },

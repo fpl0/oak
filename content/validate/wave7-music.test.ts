@@ -239,14 +239,8 @@ describe("the advanced tracks, heard (headless Strudel)", () => {
 });
 
 /**
- * Found and judged (integrate:content, Wave 7): J5.L05's hook comps F♯7 in the left hand anchored at D4 (A♯2 D♯3 E3
- * G♯3), so its 13th and 7th rub a half step at D♯3, one half step under the m2 limit (E3). Raising the anchor to E4
- * clears it but puts the tenor's E4 a half step over the voicing's D♯4 on the same chord (evaluated); the hand stays
- * at D4 under the tenor, a Listen QA item. Any new entry here is a defect to fix or a step to justify in DELIBERATE.
+ * Known low-interval-limit exceptions in non-DELIBERATE steps. J5.L05's hook previously triggered here on F♯7
+ * (`lefthand` anchored at D4) and was fixed by switching `COMP` to `.dict("guidetones").anchor("e4")`. Any new
+ * entry here is a defect to fix or a step to justify in DELIBERATE.
  */
-const KNOWN_LOW: string[] = [
-  "J5.L05 S1#example: chords@5 46,51,52,56 below the low-interval limit",
-  "J5.L05 S1#example: chords@65/12 46,51,52,56 below the low-interval limit",
-  "J5.L05 S1#item:1: chords@5 46,51,52,56 below the low-interval limit",
-  "J5.L05 S1#item:1: chords@65/12 46,51,52,56 below the low-interval limit",
-];
+const KNOWN_LOW: string[] = [];

@@ -15,15 +15,18 @@ import { EAR_STAGES, families } from "../../../content/families.ts";
 import { rnHasDegree } from "../answers/harmony.ts";
 import { promptOf } from "./copy.ts";
 import { bassPlan, isBassTrial, stagedKeyOf } from "./harmony.ts";
+import { alonePlan } from "./listen.ts";
 import { type DrillDeps, type DrillInput, drillMachine, type TrialSource } from "./machine.ts";
 import {
   dictationModesOf,
   dictationSurface,
   expectedValueOf,
   gradeDrillTrial,
+  gridDifference,
   groupByStage,
   levelLine,
   levelNews,
+  optionLabel,
   summaryView,
   surfaceOf,
   trialAnswerOf,
@@ -142,7 +145,7 @@ describe("stage E words", () => {
 
   test("level news names stage E material in plain words", () => {
     expect(levelNews(def("fam.har.bass"), 5)).toContain("roots in minor keys");
-    expect(levelNews(def("fam.frm.blues"), 3)).toBe("the quick change, the standard form join in");
+    expect(levelNews(def("fam.frm.blues"), 3)).toBe("adds the quick change and the standard form");
   });
 });
 
@@ -219,7 +222,7 @@ describe("form by ear on the form widget", () => {
       expect(mode?.spec).toMatchObject({ ui: "form", sections: 4, vocabulary: "letters", input: "label" });
       expect(mode?.expected.join("")).toBe(cat === "AABA" ? "AABA" : "ABAB");
       expect(promptOf(t, def("fam.frm.sections"))).toBe(
-        "Label the sections: the same music gets the same letter.",
+        "Give each four-bar idea a letter. Keep its letter when the opening returns with a new ending.",
       );
       const s = surfaceOf(t, def("fam.frm.sections"));
       expect(s.kind === "widget" && s.spec.ui).toBe("form");
@@ -233,7 +236,7 @@ describe("form by ear on the form widget", () => {
     }
   });
 
-  test("the sections are where the music says: four bars each, and the A sections sound the same", () => {
+  test("the opening identifies the section even when the ending changes", () => {
     const t = trialAt("fam.frm.sections", 1, 21, "AABA");
     const ws = sectionsOf(t);
     expect(ws.map((w) => [w.letter, w.bars])).toEqual([
@@ -249,8 +252,12 @@ describe("form by ear on the form widget", () => {
         .map((e) => `${Math.round(e.at * 100)}:${((Number(e.value.note) % 12) + 12) % 12}`)
         .join(" ");
     expect(notesOf(0)).toBe(notesOf(1));
-    expect(notesOf(0)).toBe(notesOf(3));
+    const opening = (i: number) => notesOf(i)?.split(" ").slice(0, 6);
+    expect(opening(0)).toEqual(opening(3));
+    expect(notesOf(0)).not.toBe(notesOf(3));
     expect(notesOf(2)).not.toBe(notesOf(0));
+    const subtle = trialAt("fam.frm.sections", 3, 21, "subtle");
+    expect(promptOf(subtle, def("fam.frm.sections"))).toContain("four-bar chord pattern");
   });
 
   test("phrase-length questions stay a choice", () => {
@@ -327,6 +334,59 @@ describe("straight or swung", () => {
     }
   });
 
+  test("the early bass note replaces exactly one kick, even when two kicks are close together", () => {
+    for (const [level, category, advance] of [
+      [2, "anticipating", 2],
+      [3, "funk", 1],
+    ] as const) {
+      const positions = new Set<number>();
+      for (let seed = 0; seed < 256; seed++) {
+        const t = trialAt("fam.rhy.groove-lock", level, seed, category);
+        const first = (track: string) =>
+          t.events
+            .filter((e) => e.track === track && e.onset[0] < e.onset[1])
+            .map((e) => (16 * e.onset[0]) / e.onset[1]);
+        const kick = first("kick");
+        const bass = first("bass");
+        const early = advance * Number(t.expected.choice?.[0]?.slice(1));
+        positions.add(early);
+        expect(bass.filter((i) => !kick.includes(i))).toEqual([early]);
+        expect(kick.filter((i) => !bass.includes(i))).toEqual([early + advance]);
+        expect(bass.length).toBe(kick.length);
+        expect(grade(t, t.expected).correct).toBe(true);
+        const confusion = grade(t, { choice: ["c0"] }).confusion;
+        expect(gridDifference("rhythm-groove-lock", confusion?.join("|") ?? "")?.feedback).toContain("kick");
+      }
+      expect(positions.size).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  test("the debrief keeps the resolution of each grid and names the kick that follows", () => {
+    const gen = "rhythm-groove-lock";
+    expect(optionLabel("8:c3", gen)).toBe("the & of 2");
+    expect(optionLabel("16:c3", gen)).toBe("the a of 1");
+    expect(optionLabel("c3", gen)).toBe("grid step 4");
+    const miss = gridDifference(gen, "8:c3|8:c7");
+    expect(miss?.summary).toContain("the & of 4");
+    expect(miss?.summary).toContain("the & of 2");
+    expect(miss?.feedback).toContain("beat 3");
+    expect(miss?.question).toContain("the & of 2");
+    expect(gridDifference(gen, "16:c2|16:c5")?.feedback).toContain("the a of 1");
+    expect(gridDifference(gen, "locked|independent")).toBeNull();
+  });
+
+  test("hear the kick, then the bass, then both in three bars over one steady count", () => {
+    const t = trialAt("fam.rhy.groove-lock", 2, 3, "anticipating");
+    const plan = alonePlan(t);
+    expect(plan?.durationSec).toBeCloseTo(3 / t.cps);
+    for (const bar of [0, 1, 2]) {
+      const hits = plan?.events.filter((e) => Math.floor(e.at * t.cps + 1e-6) === bar);
+      expect(hits?.filter((e) => e.value.s === "hh")).toHaveLength(4);
+      expect(hits?.some((e) => e.value.s === "bd")).toBe(bar !== 1);
+      expect(hits?.some((e) => e.value.note !== undefined)).toBe(bar !== 0);
+    }
+  });
+
   test("the hats alone and the kick with the bass alone", () => {
     const sw = trialAt("fam.rhy.swing", 1, 5, "swung");
     expect(
@@ -353,6 +413,36 @@ describe("a seventh against its triad", () => {
     );
     expect(withoutSeventhPlan(trialAt("fam.chd.quality-triad", 1, 31, "maj"))).toBeNull();
   });
+
+  test("L5–L6 rootless sevenths hide withoutSeventhPlan; non-rootless L5–L6 prepend the reference root cue", () => {
+    let sawRootless = false;
+    let sawRooted = false;
+    for (let seed = 1; seed <= 40; seed++) {
+      const t = trialAt("fam.chd.quality-7th", 6, seed, "7");
+      const plan = withoutSeventhPlan(t);
+      if (t.params.rootless === true) {
+        sawRootless = true;
+        expect(plan).toBeNull();
+      } else {
+        sawRooted = true;
+        expect(plan).not.toBeNull();
+        const rootPc = Number(t.params.rootPc);
+        const midis = t.params.midis as number[];
+        const cue = Math.min(...midis) - ((((Math.min(...midis) - rootPc) % 12) + 12) % 12);
+        const at = (time: number) =>
+          (plan?.events ?? [])
+            .filter((e) => Math.abs(e.at - time) < 1e-6)
+            .map((e) => Number(e.value.note))
+            .sort((a, b) => a - b);
+        expect(at(0)).toEqual([cue]);
+        expect(at(0.65)).toHaveLength(3);
+        expect(at(2.45)).toEqual([cue]);
+        expect(at(3.1)).toEqual([...midis].sort((a, b) => a - b));
+      }
+    }
+    expect(sawRootless).toBe(true);
+    expect(sawRooted).toBe(true);
+  });
 });
 
 describe("bass-line dictation", () => {
@@ -362,7 +452,7 @@ describe("bass-line dictation", () => {
     expect(dictationModesOf(t, def("fam.har.bass"))).toEqual(["degrees", "code", "staff"]);
     const code = dictationSurface(t, def("fam.har.bass"), "code");
     expect(code.kind === "widget" && code.spec.ui === "code" ? code.spec.starter : "").toMatch(
-      /^n\("<>"\)\.scale\("[A-G][b#]?\d:minor"\)\.s\("/,
+      /^n\("<~ ~ ~ ~>"\)\.scale\("[A-G][b#]?\d:minor"\)\.s\("/,
     );
     const staff = dictationSurface(t, def("fam.har.bass"), "staff");
     expect(staff.kind === "widget" && staff.spec.ui === "staff-input" ? staff.spec.clef : null).toBe("bass");

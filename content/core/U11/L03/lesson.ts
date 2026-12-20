@@ -1,6 +1,6 @@
 // U11.L03 Blue Notes. Blue notes are ♭3, ♭5 and ♭7 played against a major sound: a minor-sounding note over a
 // major chord, a rub that is the blues. The blues scale gathers them: the minor pentatonic with ♭5 added between
-// 4 and 5, 1 ♭3 4 ♭5 5 ♭7 (do me fa se sol te). In code `.scale("C3:blues")` (unlocked here, with `crunch` and
+// 4 and 5, 1 ♭3 4 ♭5 5 ♭7 (do me fa se sol te). In code `.scale("C4:blues")` (unlocked here, with `crunch` and
 // `.distort()`), where `n` counts the six notes; a single blue note is a note name, `note("eb4")`, the way U08.L03
 // wrote chromatic approach notes. The chromatic step strings (`n("2b")`) are only shown, read-only: they are
 // U15.L01's. What the learner has: the major and minor pentatonics (U11.L01–L02), note names with flats (U02.L03),
@@ -12,7 +12,7 @@
 // S5 is four fixed licks over a C chord: major pentatonic, minor pentatonic or blues (no drill family generates
 // scale colour yet). The Make's required rule is `degree-set` with `anyOf` ♭3 ♭5 ♭7, `minCount: 1` (the feature
 // `degree-set.any-of` the spec waited for): the starter on the major pentatonic has none and fails; the riff on
-// `C3:blues`, or one bent note `eb3`, passes.
+// `C4:blues`, or one bent note `eb4`, passes.
 import { defineLesson, type HintLadder, SCALE_COLOUR_OPTIONS } from "@oak/content-kit";
 
 const BPM = 92;
@@ -28,27 +28,27 @@ const ladder = (nudge: string, pointer: string, partial: string): HintLadder => 
 
 /** The C–F vamp on the organ, one chord a bar, and its root bass (U08.L01). */
 const VAMP = [
-  'chords: chord("<C F>").voicing().s("organ").gain(.5)',
+  'chords: chord("<C F>").dict("triads").anchor("b3").mode("below").voicing().s("organ").gain(.5)',
   'bass: chord("<C F>").rootNotes(2).s("ebass").lpf(600)',
 ] as const;
 /** The hook's riff: C E♭ F G♭ | G ~ G♭ F, the blues scale through the crunch guitar. */
 const RIFF = "<[0 1 2 3] [4 ~ 3 2]>";
-const HOOK = code(...VAMP, `gtr: n("${RIFF}").scale("C3:blues").s("crunch").distort(.8)`);
-/** The same rhythm on the major pentatonic, in note names: C D E G | A ~ G E. Sweet, no bite. */
-const SWEET = code(...VAMP, 'gtr: note("<[c3 d3 e3 g3] [a3 ~ g3 e3]>").s("acgtr")');
+const HOOK = code(...VAMP, `gtr: n("${RIFF}").scale("C4:blues").s("crunch").distort(.8)`);
+/** Same sound and rhythm as the hook. The opening C rises to E by way of D. */
+const SWEET = code(...VAMP, 'gtr: note("<[c4 d4 e4 g4] [a4 ~ g4 e4]>").s("crunch").distort(.8)');
 /** S2: the first six notes of the scale from home. */
 const SIX = code(
-  'gtr: n("0 1 2 3 4 5").scale("C3:blues").s("crunch")',
+  'gtr: n("0 1 2 3 4 5").scale("C4:blues").s("crunch")',
   'bass: note("c2").s("ebass").lpf(600)',
 );
 /** S3: the scale up to the octave and back, over the vamp. */
 const UP_AND_DOWN = code(
   ...VAMP,
-  'gtr: n("<[0 1 2 3 4 5 6 ~] [6 5 4 3 2 1 0 ~]>").scale("C3:blues").s("crunch")',
+  'gtr: n("<[0 1 2 3 4 5 6 ~] [6 5 4 3 2 1 0 ~]>").scale("C4:blues").s("crunch")',
 );
 
 /** S4: a two-bar lick over a held C; the learner bends into the 3rd from the blue note below it. */
-const C_CHORD = 'chords: chord("C").voicing().s("organ").gain(.5)';
+const C_CHORD = 'chords: chord("C").dict("triads").anchor("b3").mode("below").voicing().s("organ").gain(.5)';
 const lick = (bar1: string) => code(C_CHORD, `mel: note("<${bar1} [g4 ~ e4 ~]>").s("crunch")`);
 const BEND_STARTER = lick("[⟪~ e4⟫ c4 ~]");
 const BEND_SOLUTION = lick("[eb4 e4 c4 ~]");
@@ -58,11 +58,11 @@ const colour = (line: string, scale: string) =>
   code(C_CHORD, `mel: n("${line}").scale("C4:${scale}").s("crunch")`);
 const BLUES_UP = colour("0 1 2 3 4 3 2 0", "blues");
 const MAJOR_PENTA = colour("0 1 2 3 4 3 2 0", "major:pentatonic");
-const MINOR_PENTA = colour("4 3 2 1 0 ~ 1 0", "minor:pentatonic");
-const BLUES_DOWN = colour("5 4 3 2 1 0 ~ ~", "blues");
+const MINOR_PENTA = colour("4 3 2 1 2 3 1 0", "minor:pentatonic");
+const BLUES_DOWN = colour("5 4 3 2 3 4 1 0", "blues");
 const COLOUR_WRONG = {
   "id.wrong":
-    "Not this one. Listen to the 3rd above C first: 3 means the major pentatonic. If it is ♭3, listen between 4 and 5 for a note squeezed in.",
+    "Listen for E or E♭ over C. E points to major pentatonic. If you hear E♭, try singing the stretch from F to G. Is there another note in between?",
 };
 
 /** S6, read-only: the blue notes as altered degrees of C major, C E♭ E G♭ G B♭ (tb.n.chromatic is U15.L01's). */
@@ -72,17 +72,18 @@ const ALTERED = code(
 );
 
 /** The Make starts with the vamp and the sweet riff on the major pentatonic. */
-const MAKE_STARTER = code(...VAMP, `gtr: n("${RIFF}").scale("C3:major:pentatonic").s("acgtr")`);
+const MAKE_STARTER = code(...VAMP, `gtr: n("${RIFF}").scale("C4:major:pentatonic").s("acgtr")`);
 
 /** Drums from the Band; the vamp and the riff are the learner's. */
 const DRUMS = { band: "band.axis-4bar", tracks: ["drums"] } as const;
+const DRUMS_STRAIGHT = { band: "band.axis-4bar", tracks: ["drums"], feel: "straight" } as const;
 const NONE = { roll: false, staff: false, keyboard: false } as const;
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
 const COLOURS = [...SCALE_COLOUR_OPTIONS];
 
 export default defineLesson({
   id: "U11.L03",
-  version: 4,
+  version: 9,
   title: "Blue Notes",
   objective: "I can give a line its bite with ♭3, ♭5 and ♭7, the notes of the blues scale.",
   key: { tonic: "C", mode: "blues" },
@@ -108,18 +109,20 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "sweet-then-bite",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen to riff 1, then riff 2, both over an organ vamp on C and F. Riff 2 keeps the rhythm but changes the notes and the guitar. Listen past the distortion to the notes: where does riff 2 rub against the organ's chords?",
+          "The guitar sound stays the same. Sing the opening of each riff without the distortion. Which one pulls against the organ’s E?",
         skills: [{ skill: "S11", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Hold the organ’s middle note in your head. Sing the start of the second riff against it. Where does the guitar rub?",
         items: [
-          { code: SWEET, caption: "Riff 1, on the major pentatonic: C D E G, A G E.", bars: 4 },
+          { code: SWEET, caption: "Riff 1. Follow the notes after C.", bars: 4 },
           {
             code: HOOK,
-            caption: "Riff 2: the same rhythm, other notes, through a distorted guitar.",
+            caption: "Riff 2. Compare the first jump.",
             bars: 4,
           },
         ],
@@ -137,11 +140,12 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          'C minor pentatonic is C E♭ F G B♭, and the scale `"C3:blues"` has one note more. Predict which note is new when `n("0 1 2 3 4 5")` plays on it. Pick one answer, then listen to check it.',
+          "C minor pentatonic has C, E♭, F, G and B♭. The code plays all six notes of the new scale in order. Which extra note will you hear?",
         skills: [{ skill: "S11", w: 1 }],
         hints: null,
         tests: [],
         code: SIX,
+        showCode: false,
         bars: 1,
         mode: "choose",
         choices: [
@@ -157,7 +161,7 @@ export default defineLesson({
       kind: "investigate",
       title: "Three flat notes",
       minutes: 1,
-      ui: { panels: ROLL, rollLabels: "degree", band: DRUMS },
+      ui: { panels: ROLL, rollLabels: "degree", band: DRUMS_STRAIGHT },
       example: { id: "six-notes", code: UP_AND_DOWN, bars: 2 },
       exercise: {
         kind: "run-investigate",
@@ -169,7 +173,7 @@ export default defineLesson({
         skills: [{ skill: "S11", w: 1 }],
         feedbackText: {
           "investigate.wrong":
-            "Not quite. Read the six labels on the roll from the bottom: 1, then ♭3, 4, ♭5, 5 itself and ♭7. ♭5 and 5 sit side by side on the keyboard.",
+            "Not quite. Read the six degree labels on the roll from home upward to spot the three with flats, then count the half steps from ♭5 up to 5.",
         },
         hints: ladder(
           "Read the six labels on the roll from home upward. Which of them have a ♭ in front?",
@@ -230,7 +234,7 @@ export default defineLesson({
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         feedbackText: {
           "melody.wrong-degree":
-            "Bar {bar}, {beatLabel}: the lick plays {got}, the target has {exp}. The bend rises: the blue 3rd first, then E, degree 3.",
+            "Bar {bar}, {beatLabel}: the lick plays {got}, which does not match the target. The bend rises from the blue 3rd into degree 3.",
         },
         hints: ladder(
           "The new note goes where the rest is, right before the E. Which blue note sits just below degree 3?",
@@ -281,14 +285,34 @@ export default defineLesson({
       exercise: {
         kind: "all",
         id: "which-scale",
-        version: 1,
+        listeningRetakes: [
+          {
+            id: "turn",
+            clips: [
+              { partId: "lick-3", code: colour("0 1 2 3 4 3 1 0", "minor:pentatonic") },
+              { partId: "lick-4", code: colour("5 4 3 2 1 2 1 0", "blues") },
+              { partId: "lick-1", code: colour("0 1 2 3 4 3 1 0", "blues") },
+              { partId: "lick-2", code: colour("4 3 2 1 0 1 2 0", "major:pentatonic") },
+            ],
+          },
+          {
+            id: "answer",
+            clips: [
+              { partId: "lick-2", code: colour("1 2 3 4 3 2 1 0", "major:pentatonic") },
+              { partId: "lick-1", code: colour("1 2 3 4 3 2 1 0", "blues") },
+              { partId: "lick-3", code: colour("4 3 2 1 0 1 3 0", "minor:pentatonic") },
+              { partId: "lick-4", code: colour("5 4 3 2 1 2 4 0", "blues") },
+            ],
+          },
+        ],
+        version: 2,
         role: "check",
         prompt:
           "Listen to four short licks over a C chord. For each lick, pick major pentatonic, minor pentatonic or blues scale. First listen for 3 or ♭3, then for a note squeezed between 4 and 5.",
         skills: [{ skill: "S11", w: 1 }],
         hints: ladder(
-          "Start with the 3rd above C. Does the lick sound sweet against the chord, or does it bite?",
-          "Sweet means 3, the major pentatonic. With ♭3, listen between 4 and 5: the blues scale squeezes ♭5 in there.",
+          "Hum C and find the third above it. Listen for E or E♭ in the guitar.",
+          "E belongs to major pentatonic. E♭ leaves two choices. Which scale has a note between F and G?",
           "Hum C, then F and G. Does the lick pass through a note between them?",
         ),
         srs: [{ family: "fam.key.scale-spell", mode: "review-if-due" }],
@@ -297,12 +321,12 @@ export default defineLesson({
           {
             kind: "identify",
             id: "lick-1",
-            version: 1,
+            version: 2,
             role: "check",
             prompt: "Lick 1. Which scale?",
             skills: [{ skill: "S11", w: 1 }],
             hints: ladder(
-              "Sweet or biting against the C chord?",
+              "Hum the guitar line over C. Where do you hear E or E♭?",
               "It bites: ♭3 is there. Now listen as it climbs from F to G.",
               "Hum along slowly between F and G: one step, or two small ones?",
             ),
@@ -324,13 +348,13 @@ export default defineLesson({
           {
             kind: "identify",
             id: "lick-2",
-            version: 1,
+            version: 2,
             role: "check",
             key: { tonic: "C", mode: "major pentatonic" },
             prompt: "Lick 2. Which scale?",
             skills: [{ skill: "S11", w: 1 }],
             hints: ladder(
-              "Sweet or biting against the C chord?",
+              "Hum the guitar line over C. Where do you hear E or E♭?",
               "Listen to the third note of the lick: is it the chord's own 3rd?",
               "Hum C, then the lick's third note. Do re mi, or do me?",
             ),
@@ -356,14 +380,14 @@ export default defineLesson({
           {
             kind: "identify",
             id: "lick-3",
-            version: 1,
+            version: 2,
             role: "check",
             key: { tonic: "C", mode: "minor pentatonic" },
             prompt: "Lick 3. Which scale?",
             skills: [{ skill: "S11", w: 1 }],
             hints: ladder(
-              "Sweet or biting against the C chord?",
-              "It bites. The lick walks down from ♭7 to home: does it take any half steps on the way?",
+              "Hum the guitar line over C. Where do you hear E or E♭?",
+              "Start on B♭ and follow the first four notes down. Do you hear any half steps?",
               "Hum along slowly from G down to F: one step, or two small ones?",
             ),
             stimulus: { src: "code", code: MINOR_PENTA, bars: 1, showCode: false },
@@ -388,13 +412,13 @@ export default defineLesson({
           {
             kind: "identify",
             id: "lick-4",
-            version: 1,
+            version: 2,
             role: "check",
             prompt: "Lick 4. Which scale?",
             skills: [{ skill: "S11", w: 1 }],
             hints: ladder(
-              "Sweet or biting against the C chord?",
-              "It bites, and it comes down fast. Listen from G down to F.",
+              "Hum the guitar line over C. Where do you hear E or E♭?",
+              "Start on B♭ and sing down to F. Compare that descent with lick 3.",
               "Hear it again and hum just the stretch from G to F: is a note squeezed between them?",
             ),
             stimulus: { src: "code", code: BLUES_DOWN, bars: 1, showCode: false },
@@ -423,23 +447,29 @@ export default defineLesson({
       title: "Flats on the steps",
       minutes: 0.5,
       ui: { panels: ROLL, rollLabels: "degree" },
-      example: { id: "altered-degrees", code: ALTERED, bars: 1, preview: true },
+      example: {
+        id: "altered-degrees",
+        code: ALTERED,
+        bars: 1,
+        preview: true,
+        key: { tonic: "C", mode: "major" },
+      },
     },
     {
       id: "S7",
       kind: "make",
       title: "A riff with bite",
       minutes: 2.75,
-      ui: { panels: ROLL, rollLabels: "degree", band: DRUMS },
+      ui: { panels: ROLL, rollLabels: "degree", band: DRUMS_STRAIGHT },
       exercise: {
         kind: "code-make",
         id: "a-riff-with-bite",
-        version: 1,
+        version: 2,
         role: "practice",
         // The starter sits on the major pentatonic of C; the rules read degrees against C either way.
         key: { tonic: "C", mode: "major pentatonic" },
         prompt:
-          "Write the riff for the four bars after your song's opening, over the C–F vamp. Give it at least one blue note, ♭3, ♭5 or ♭7: change its scale to the blues scale, or write it in note names with a flat note such as `eb3`. Then try the crunch guitar and a small `.distort()`.",
+          "Write a moving riff on `gtr:` for the four bars after the opening. Keep the C–F vamp and its bass roots. Let the riff sound in both halves and include a blue note, ♭3, ♭5 or ♭7. Try the blues scale or write `eb4` by hand. For a bend, slide from E♭ up to E.",
         skills: [{ skill: "S11", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [2, 8],
@@ -450,10 +480,9 @@ export default defineLesson({
             label: "The gtr line plays at least one blue note: ♭3, ♭5 or ♭7",
             required: true,
             skills: ["S11"],
-            rule: "degree-set",
-            track: "gtr",
-            anyOf: ["b3", "b5", "b7"],
-            minCount: 1,
+            rule: "custom",
+            fn: "chart-phrase",
+            params: { part: "blues", bars: 4, chart: ["C", "F"] },
           },
           {
             id: "crunch",
@@ -473,12 +502,11 @@ export default defineLesson({
             contains: ["b3", "3"],
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{label}: not yet. {detail}." },
         hints: ladder(
           "The riff needs one note that rubs against the major chords. Which three degrees do that?",
           "Change the scale word to the six-note scale, or write one note by name with a flat, such as the one a half step under E.",
-          'Try `.scale("C3:blues")` on the riff and listen. Then try `.s("crunch")`, and `.distort()` with a small number.',
+          'Try `.scale("C4:blues")` on the riff and listen. Then try `.s("crunch")`, and `.distort()` with a small number.',
         ),
         tests: [
           {
@@ -489,7 +517,7 @@ export default defineLesson({
           },
           {
             name: "minimal: the riff on the blues scale",
-            response: { code: code(...VAMP, `gtr: n("${RIFF}").scale("C3:blues").s("acgtr")`) },
+            response: { code: code(...VAMP, `gtr: n("${RIFF}").scale("C4:blues").s("acgtr")`) },
             expect: "pass",
           },
           {
@@ -497,7 +525,7 @@ export default defineLesson({
             response: {
               code: code(
                 ...VAMP,
-                'gtr: note("<[c3 [eb3 e3] g3 ~] [bb3 ~ g3 [gb3 f3]] [c3 [eb3 e3] g3 a3] [g3 ~ eb3 c3]>").s("crunch").distort(.6)',
+                'gtr: note("<[c4 [eb4 e4] g4 ~] [bb4 ~ g4 [gb4 f4]] [c4 [eb4 e4] g4 a4] [g4 ~ eb4 c4]>").s("crunch").distort(.6)',
               ),
             },
             expect: "pass",
@@ -507,11 +535,28 @@ export default defineLesson({
             response: {
               code: code(
                 ...VAMP,
-                'gtr: n("<[0 2 3 4] [3 ~ 2 0]>").scale("C3:major:pentatonic").s("crunch").distort(.8)',
+                'gtr: n("<[0 2 3 4] [3 ~ 2 0]>").scale("C4:major:pentatonic").s("crunch").distort(.8)',
               ),
             },
             expect: "fail",
             feedback: ["rubric.unmet"],
+          },
+          {
+            name: "one flat note instead of a moving riff",
+            response: { code: code(...VAMP, 'gtr: note("eb4").s("crunch")') },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "blue note only in bar 5",
+            response: { code: code(...VAMP, 'gtr: note("<c4 f4 g4 a4 eb4>").s("acgtr")') },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "a single B flat gives the moving riff colour",
+            response: { code: code(...VAMP, 'gtr: note("<[c4 g4] [a4 bb4]>").s("acgtr")') },
+            expect: "pass",
           },
         ],
       },

@@ -8,6 +8,7 @@ import {
   type FactCardState,
   type FactEvent,
   factLine,
+  factResume,
   factSitting,
   factStart,
   factStep,
@@ -129,13 +130,44 @@ function sitting(id: string, storage: ReturnType<typeof memoryStorage> | null, c
 }
 
 describe("a fact card is rated once per sitting, reloads and second tabs included", () => {
-  test("a reload starts the set over: the cards already answered post nothing again", () => {
+  test("legacy first answers stay counted and resume at the next card or summary", () => {
     const store = memoryStorage();
     expect(sitting("2026-11-15:w:3", store, ["fact.a", "fact.b"])).toEqual(["fact.a", "fact.b"]);
+    const saved = factSitting("2026-11-15:w:3", store);
+    expect(factResume(saved, ["fact.a", "fact.b"]).index).toBe(2);
+    expect(factResume(saved, ["fact.a", "fact.b", "fact.c"]).index).toBe(2);
     // The page reloads (a new sitting object, the same storage): the session resumes the same warm-up item.
     expect(sitting("2026-11-15:w:3", store, ["fact.a", "fact.b", "fact.c"])).toEqual(["fact.c"]);
     // Five answers of one card in one sitting are one review (the streak's fact set counts reviews).
     for (let i = 0; i < 5; i++) expect(sitting("2026-11-15:w:3", store, ["fact.a"])).toEqual([]);
+  });
+
+  test("a flip, an ungraded retry, its verdict and the summary each keep their place", () => {
+    const store = memoryStorage();
+    const open = () => factSitting("2026-11-15:w:3", store);
+    const cards = ["fact.a", "fact.b"];
+    const resume = () => factResume(open(), cards);
+    const first = { correct: false, revealed: true, rtMs: 200 };
+    open().record("fact.a", { ...first, position: { phase: "flipped", tries: 0 } });
+    expect(resume()).toMatchObject({ index: 0, fact: { phase: "flipped", recorded: true } });
+    open().record("fact.a", { ...first, position: { phase: "asking", tries: 1 } });
+    const retry = resume();
+    expect(retry).toMatchObject({ index: 0, fact: { phase: "asking", recorded: true, tries: 1 } });
+    expect(factStep(retry.fact, { type: "answer", correct: true }).post).toBeNull();
+    open().record("fact.a", { ...first, position: { phase: "right", tries: 1 } });
+    expect(resume()).toMatchObject({ index: 0, fact: { phase: "right", tries: 1 } });
+    open().record("fact.a", { ...first, position: "done" });
+    expect(resume()).toMatchObject({ index: 1, fact: { phase: "asking", recorded: false } });
+    open().record("fact.b", { correct: true, revealed: false, position: "done", rtMs: 600 });
+    expect(resume()).toMatchObject({
+      index: 2,
+      results: [
+        { cardId: "fact.a", ...first },
+        { cardId: "fact.b", correct: true, revealed: false, rtMs: 600 },
+      ],
+    });
+    expect(factResume(factSitting("2026-11-16:w:3", store), cards).index).toBe(0);
+    expect(factResume(open(), ["fact.c", ...cards]).index).toBe(0);
   });
 
   test("the first answer is kept for the summary; a new sitting (another item, another day) rates again", () => {
@@ -143,6 +175,22 @@ describe("a fact card is rated once per sitting, reloads and second tabs include
     sitting("2026-11-15:w:3", store, ["fact.a"]);
     expect(factSitting("2026-11-15:w:3", store).first("fact.a")).toEqual({ correct: false, revealed: false });
     expect(sitting("2026-11-16:w:1", store, ["fact.a"])).toEqual(["fact.a"]);
+  });
+
+  test("a tab sees a peer's advance, but a failed storage write does not lose its own advance", () => {
+    const store = memoryStorage();
+    const first = { correct: false, revealed: false };
+    const one = factSitting("x", store);
+    one.record("a", { ...first, position: { phase: "wrong", tries: 0 } });
+    const two = factSitting("x", store);
+    two.record("a", { ...first, position: "done" });
+    expect(factResume(one, ["a"]).index).toBe(1);
+    two.record("b", { ...first, position: { phase: "wrong", tries: 0 } });
+    store.setItem = () => {
+      throw Error("full");
+    };
+    one.record("b", { ...first, position: "done" });
+    expect(factResume(one, ["a", "b"]).index).toBe(2);
   });
 
   test("blocked or broken storage: the rule holds for the page, and nothing throws", () => {
@@ -162,6 +210,56 @@ describe("a fact card is rated once per sitting, reloads and second tabs include
     const garbage = memoryStorage();
     garbage.setItem(FACT_SITTINGS_KEY, "{not json");
     expect(factSitting("x", garbage).first("fact.a")).toBeNull();
+    garbage.setItem(
+      FACT_SITTINGS_KEY,
+      JSON.stringify({
+        order: ["x"],
+        cards: { x: { "fact.a": { correct: "yes", revealed: false, position: "done" } } },
+      }),
+    );
+    expect(factResume(factSitting("x", garbage), ["fact.a"])).toMatchObject({ index: 0, results: [] });
+  });
+
+  test("a closed review retains an unconfirmed warning through the summary", () => {
+    const store = memoryStorage();
+    const current = factSitting("x", store);
+    current.record("a", { correct: false, revealed: true, closed: true, position: "done" });
+    expect(factResume(factSitting("x", store), ["a"])).toMatchObject({
+      index: 1,
+      unconfirmed: 1,
+      results: [{ cardId: "a", correct: false, revealed: true }],
+    });
+  });
+
+  test("a reload before confirmation preserves the original review until acknowledged", () => {
+    const store = memoryStorage();
+    const cardId = "fact.a";
+    const first = { correct: false, revealed: false };
+    const pending = {
+      idempotencyKey: crypto.randomUUID(),
+      drillSessionId: null,
+      cardId,
+      outcome: {
+        meanCredit: 0,
+        medianRtMs: 760,
+        extraReplays: 0,
+        hintRung: 0 as const,
+        revealed: false,
+        playedLevel: null,
+        meanAbsCents: null,
+      },
+    };
+    factSitting("x", store).record(cardId, { ...first, pending });
+    const reopened = factSitting("x", store);
+    expect(reopened.first(cardId)).toEqual({ ...first, pending });
+    expect(factResume(reopened, [cardId])).toMatchObject({
+      index: 0,
+      fact: { phase: "wrong", recorded: true },
+      unconfirmed: 1,
+    });
+    expect(factStep(factStart(reopened.first(cardId)), { type: "answer", correct: true }).post).toBeNull();
+    reopened.record(cardId, first);
+    expect(factSitting("x", store).first(cardId)).toEqual(first);
   });
 
   test("only the newest sittings are kept", () => {

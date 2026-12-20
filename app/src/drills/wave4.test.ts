@@ -10,6 +10,7 @@ import { midisOf } from "@oak/grader/testing";
 import { labelPitch, readChord, romanParts, romanText } from "@oak/theory";
 import { createActor, fromCallback, fromPromise, waitFor } from "xstate";
 import { EAR_STAGES, families } from "../../../content/families.ts";
+import { rnModeOf, rnPalette } from "../answers/keys.ts";
 import {
   alignNotes,
   arpeggioPlan,
@@ -24,6 +25,7 @@ import {
   contextPlan,
   gradeStep,
   harmonyCuePlan,
+  hideRnChordSymbols,
   isBassTrial,
   isHarmonyTrial,
   isStagedTrial,
@@ -36,8 +38,10 @@ import {
   stepSpecOf,
   sungBassDegrees,
   tonicPc,
+  widgetHarmonyKey,
   withBass,
 } from "./harmony.ts";
+import { earAfterAnswer } from "./listen.ts";
 import {
   type DrillDeps,
   type DrillInput,
@@ -178,7 +182,11 @@ describe("the chords a trial sounds", () => {
         const t = trialAt("fam.har.bass", level, seed);
         const key = t.params.key as never;
         const got = chordSlotsOf(t).map((s) => bassDegreeOf(s, key));
-        expect(got).toEqual((t.expected as Answer).degrees as Degree[]);
+        const degrees = (t.expected as Answer).degrees as Degree[];
+        // The `lines` category (opened at L4) plays two bass notes per chord (beat-1 root + beat-3 move);
+        // chordSlotsOf returns one slot per chord change (the beat-1 roots).
+        const want = Array.isArray(t.params.moves) ? degrees.filter((_, i) => i % 2 === 0) : degrees;
+        expect(got).toEqual(want);
         expect(isBassTrial(t)).toBe(true);
       }
   });
@@ -312,6 +320,19 @@ describe("staged chord dictation", () => {
       flat[inv] = (flat[inv] as string).replace(/6.*$/, "");
       expect(gradeStep(t, "rn", { rn: flat }).marks[inv]).toBe(false);
     }
+    // Secondary dominants (L6): equivalent applied spellings match, wrong target or bare numeral fails.
+    const l6 = {
+      ...t,
+      params: { ...t.params, key, rnAllow: ["triads", "sevenths", "inversions", "secondary"] },
+      expected: { rn: ["I", "V7/V", "V", "I"] },
+    };
+    expect(gradeStep(l6, "rn", { rn: ["I", "V⁷/V", "V", "I"] })).toMatchObject({
+      credit: 1,
+      passed: true,
+      marks: [true, true, true, true],
+    });
+    expect(gradeStep(l6, "rn", { rn: ["I", "V7/ii", "V", "I"] }).marks[1]).toBe(false);
+    expect(gradeStep(l6, "rn", { rn: ["I", "V7", "V", "I"] }).marks[1]).toBe(false);
   });
 });
 
@@ -424,7 +445,7 @@ describe("honest levels and the hub", () => {
     );
     if (withDim > 0)
       expect(levelChangeText("promoted", withDim + 1, q.levels.length, q)).toMatch(
-        new RegExp(`^Level ${withDim + 1} of ${q.levels.length} opens next time: .*diminished`),
+        new RegExp(`^Next time, level ${withDim + 1} of ${q.levels.length} adds .*diminished`),
       );
     expect(levelChangeText("demoted", 1, 5, q)).toMatch(/^Next time starts at level 1 of 5\. /);
     const sc = def("fam.har.schema");
@@ -442,7 +463,8 @@ describe("honest levels and the hub", () => {
     const groups = groupByStage(families, EAR_STAGES);
     const d = groups.find((g) => g.key === "D");
     const ids = d?.families.map((f) => f.id) ?? [];
-    expect(ids.slice(0, 5)).toEqual([...EAR_STAGES.D]);
+    expect(ids.slice(0, EAR_STAGES.D.length)).toEqual([...EAR_STAGES.D]);
+    expect(ids).toContain("fam.har.sing-bass");
     expect(ids).toContain("fam.har.progression");
     expect(ids).toContain("fam.har.function");
     const concepts = groups.find((g) => g.key === "concepts")?.families.map((f) => f.id) ?? [];
@@ -706,6 +728,26 @@ describe("drill machine: the bass alone before the answer (review:journey)", () 
 });
 
 describe("drill machine: the sung bass line", () => {
+  test("an interrupted optional take can be retried or dismissed without replaying or submitting", async () => {
+    const { actor, singing } = runMachine([trialAt("fam.har.bass", 1, 3027)]);
+    await waitFor(actor, (st) => st.matches({ trial: "presenting" }));
+    actor.send({ type: "PRESENTED" });
+    actor.send({ type: "SING_PART" });
+    actor.send({ type: "MIC_ERROR", message: "Microphone stopped." });
+    expect(actor.getSnapshot().context.micError).toContain("stopped");
+    actor.send({ type: "SING_PART" });
+    expect(actor.getSnapshot().context.micError).toBeNull();
+    expect(singing()).toBe(2);
+    actor.send({ type: "MIC_ERROR", message: "Microphone stopped." });
+    actor.send({ type: "SKIP_SUNG" });
+    const snap = actor.getSnapshot();
+    expect(snap.matches({ trial: "answering" })).toBe(true);
+    expect(snap.context.micError).toBeNull();
+    expect(snap.context.sungPart?.skipped).toBe(true);
+    expect(snap.context.records).toHaveLength(0);
+    expect(snap.context.replays).toBe(0);
+  });
+
   test("sing the roots, the pad is prefilled, the pick is graded and the notes are recorded", async () => {
     const t = trialAt("fam.har.bass", 1, 3001);
     const { actor, singing } = runMachine([t]);
@@ -812,4 +854,80 @@ describe("chord symbols are spelled in the key", () => {
       ).toBe(letter);
     }
   });
+});
+
+test("a triad lesson can replay all four voices slowly from the bottom after answering", () => {
+  for (const q of ["maj", "min"])
+    for (const seed of SEEDS) {
+      const t = trialAt("fam.chd.quality-triad", 1, seed, q);
+      const { alone, context } = earAfterAnswer(t);
+      expect(alone?.label).toBe("Hear each note");
+      expect(alone?.plan.events.map((e) => e.value.note)).toEqual(chordSlotsOf(t)[0]?.midis);
+      const notes = alone?.plan.events.map((e) => Number(e.value.note)) ?? [];
+      expect(notes).toHaveLength(4);
+      expect(notes.map((v) => v - Number(notes[0]))).toEqual([0, q === "maj" ? 4 : 3, 7, 12]);
+      expect(alone?.plan.events.map((e) => e.at)).toEqual([0, 0.55, 1.1, 3 * 0.55]);
+      expect(context?.plan.events.length).toBeGreaterThan(3);
+    }
+});
+
+test("the first and third sounds of the rooted triad are compared against a perfect fifth", () => {
+  for (const [q, distance] of [
+    ["maj", 7],
+    ["min", 7],
+    ["dim", 6],
+    ["aug", 8],
+  ] as const) {
+    for (const seed of SEEDS) {
+      const t = trialAt("fam.chd.quality-triad", 4, seed, q);
+      const slot = chordSlotsOf(t)[0];
+      if (!slot) throw new Error("Missing chord");
+      const comparison = earAfterAnswer(t).fifth;
+      const lo = slot.bass;
+      expect(comparison?.plan.events.map((e) => e.value.note)).toEqual([lo, lo + 7, lo, lo + distance]);
+      expect(comparison?.plan.events.every((e) => e.value.s === slot.sounds.chords)).toBe(true);
+      expect(comparison?.lines.map((l) => l.at)).toEqual([0, comparison?.plan.events[2]?.at]);
+      expect(comparison?.plan.events[2]?.at).toBeGreaterThan(1.2);
+    }
+  }
+  expect(earAfterAnswer(trialAt("fam.chd.quality-triad", 3, 1, "dim")).fifth).toBeDefined();
+  for (const level of [1, 2, 5])
+    expect(earAfterAnswer(trialAt("fam.chd.quality-triad", level, 1, "maj")).fifth).toBeUndefined();
+});
+
+test("silent minor-key fam.har.rn trials pass their minor key to rn-palette, hide chord-symbol spoilers while answering, and every minor numeral (including VII) is enterable and graded right", () => {
+  const seen = new Set<string>();
+  const rnFam = registry.family("fam.har.rn");
+  for (let seed = 1; seed <= 250; seed++) {
+    const t = generateTrial(
+      rnFam,
+      { index: 0, family: "fam.har.rn", level: 3, category: "minor-triads", seed },
+      DEFAULT_PROFILE,
+      ["minor-triads", "triads", "ctx.major-v"],
+    );
+    if (t.params.ui !== "rn-palette") continue;
+    const expectedRn = (t.expected as Answer).rn?.[0];
+    expect(expectedRn).toBeDefined();
+    seen.add(expectedRn as string);
+    // Silent concept trial is not a heard harmony trial, yet rn-palette must still receive its minor key.
+    expect(isHarmonyTrial(t)).toBe(false);
+    const hKey = widgetHarmonyKey(t, "rn-palette");
+    expect(hKey?.mode).toBe("minor");
+    // Chord-symbol hints stay hidden while answering so the button never prints "VII · G", and return in feedback.
+    expect(hideRnChordSymbols(t, "rn-palette", false)).toBe(true);
+    expect(hideRnChordSymbols(t, "rn-palette", true)).toBe(false);
+    const buttons = rnPalette(["triads"], rnModeOf(hKey), hKey).flatMap((g) => g.buttons.map((b) => b.rn));
+    expect(buttons).toContain(expectedRn as string);
+    const graded = gradeTrial(
+      rnFam,
+      t,
+      { answer: { rn: [expectedRn as string] }, rtMs: 1200, replays: 0 },
+      DEFAULT_PROFILE,
+    );
+    expect(graded.correct).toBe(true);
+    expect(graded.credit).toBe(1);
+  }
+  for (const rn of ["i", "iio", "III", "iv", "v", "V", "VI", "VII", "viio"]) {
+    expect(seen.has(rn)).toBe(true);
+  }
 });

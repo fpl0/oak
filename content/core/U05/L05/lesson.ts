@@ -7,8 +7,7 @@
 //
 // How it is graded: chords as chords (`pcset` with `bass: true`, so the same three notes with another note
 // lowest fail with `harmony.bass`); a typed name with `normalize: "chord"`, which reads the slash; the Make's
-// one required rule is `chord-inversions` (at least one chord whose lowest sounding note, across every
-// learner track, is its 3rd or 5th). The starter is in root position throughout.
+// `triad-phrase` follows the lowest pitch across the four chords, including a separate bass line.
 import { defineLesson, type HintLadder } from "@oak/content-kit";
 
 const BPM = 84;
@@ -35,19 +34,25 @@ const ladder = (nudge: string, pointer: string, partial: string): HintLadder => 
 const HOOK_CHORDS = "<[0,2,4] [-1,1,4] [-2,0,2] [-4,-2,0]>";
 const HOOK_TUNE = "<[4 ~ 2 ~] [4 ~ 1 ~] [2 ~ 0 ~] [0 ~ ~ ~]>";
 const HOOK = code(chords(HOOK_CHORDS, ".gain(.8)", "C4:major"), mel(HOOK_TUNE, "C5:major"));
+/** Only the G in bar 2 moves, down one octave to put the root under B and D. */
+const ROOT_HOOK = code(
+  chords("<[0,2,4] [-3,-1,1] [-2,0,2] [-4,-2,0]>", ".gain(.8)", "C4:major"),
+  mel(HOOK_TUNE, "C5:major"),
+);
 const HOOK_CHORDS_ONLY = code(chords(HOOK_CHORDS, "", "C4:major"));
-/** The same four chords with every root at the bottom: the lowest notes leap C3 G3 A3 F3. */
+/** The same four chords with every root at the bottom, in C4:major to match HOOK. */
 const ROOTS = "<[0,2,4] [4,6,8] [5,7,9] [3,5,7]>";
-const ROOTS_ONLY = code(chords(ROOTS));
+const ROOTS_ONLY = code(chords(ROOTS, "", "C4:major"));
 
 /** The predict step: C E G rearranged as E G C. */
 const E_LOWEST = code(chords("[2,4,7]"));
 
 /**
- * The modify step: F, C, Dm, G. With bar 2 in root position the lowest notes go F3 C3 D3 G2; with C's 3rd
- * at the bottom (E3 G3 C4) they walk down by step, F E D, before G.
+ * The modify step: F, C, Dm, G, in the 4th octave so bar 4 (G3 B3 D4) stays above the low-interval limit.
+ * With bar 2 in root position the lowest notes go F4 C4 D4 G3; with C's 3rd at the bottom (E4 G4 C5) they
+ * walk down by step, F E D, before G.
  */
-const walk = (bar2: string) => code(chords(`<[3,5,7] ${bar2} [1,3,5] [-3,-1,1]>`));
+const walk = (bar2: string) => code(chords(`<[3,5,7] ${bar2} [1,3,5] [-3,-1,1]>`, "", "C4:major"));
 const WALK_STARTER = walk("⟪[0,2,4]⟫");
 const WALK = walk("[2,4,7]");
 
@@ -64,7 +69,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "U05.L05",
-  version: 4,
+  version: 10,
   title: "Inversions",
   objective: "I can turn a triad upside down so its 3rd or 5th is lowest, and name it with a slash: C/E.",
   key: { tonic: "C", mode: "major" },
@@ -82,29 +87,32 @@ export default defineLesson({
     {
       id: "S1",
       kind: "listen",
-      title: "The bass walks down",
+      title: "Two ways into bar 2",
       minutes: 0.5,
       ui: { panels: ROLL, rollLabels: "degree", band: DRUMS },
       example: { id: "hook", code: HOOK, bars: 4 },
       exercise: {
         kind: "listen",
         id: "the-bass-walks-down",
-        version: 1,
+        version: 3,
         role: "practice",
         prompt:
-          "Follow the lowest note of each chord, first in Loop 1, then in Loop 2. Listen for the loop where it moves by step and the loop where it leaps.",
+          "Follow the lowest note in each bar. In which loop do the first three notes walk down by step?",
         skills: [{ skill: "C04", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Sing the first three low notes of each loop. What did you change in the middle? Check the stack in bar 2.",
+        showObservationByEar: true,
         items: [
           {
             code: HOOK,
-            caption: "The four chords, rearranged. Follow the bottom note.",
+            caption: "Listen from bar 1 into bar 2.",
             bars: 4,
           },
           {
-            code: ROOTS_ONLY,
-            caption: "The same four chords, each stacked up from its root.",
+            code: ROOT_HOOK,
+            caption: "Same tune. Try the same join again.",
             bars: 4,
           },
         ],
@@ -113,17 +121,16 @@ export default defineLesson({
     {
       id: "S2",
       kind: "predict",
-      title: "E at the bottom",
+      title: "Turn the stack",
       minutes: 0.5,
       ui: { panels: NONE },
       example: { id: "e-lowest", code: E_LOWEST, bars: 1 },
       exercise: {
         kind: "predict",
         id: "e-at-the-bottom",
-        version: 1,
+        version: 2,
         role: "practice",
-        prompt:
-          '`n("[2,4,7]")` in C major is degrees 3, 5 and 1 an octave up: E, G and C. Predict which note is lowest and which chord this is, and pick that answer.',
+        prompt: 'Read `n("[2,4,7]")` in C major. What will be lowest? Which chord do the three notes spell?',
         skills: [{ skill: "C04", w: 1 }],
         hints: null,
         tests: [],
@@ -148,10 +155,10 @@ export default defineLesson({
       exercise: {
         kind: "run-investigate",
         id: "same-notes-new-floor",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Run the four chords and look at bar 2, `[-1,1,4]`: B, D and G. It is a G chord, since G, B and D stack in 3rds from G. Find which of its notes is lowest, then answer both questions below.",
+          "Read `[-1,1,4]` in bar 2. Find the note just below `0`, then play and compare the stack with G, B, D.",
         skills: [{ skill: "C04", w: 1 }],
         feedbackText: {
           "investigate.wrong":
@@ -209,22 +216,22 @@ export default defineLesson({
       exercise: {
         kind: "code-modify",
         id: "let-it-walk",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
-          "The chords are F, C, D minor, G. Bar 2's C chord has C at the bottom, so the lowest notes do not walk down F, E, D. Rearrange bar 2 so its 3rd, E, is lowest. Done when bar 2 still plays C, E and G, with E at the bottom.",
+          "The chords are F, C, D minor, G. Rearrange bar 2 so it still plays C, E and G with E, the 3rd, at the bottom. Any octave counts. Try placing that E between the F in bar 1 and the D in bar 3 for a downward step.",
         skills: [{ skill: "C04", w: 1 }],
         code: { starter: WALK_STARTER },
         reference: { solutions: [WALK], bars: 4 },
         // A chord is its notes plus its lowest one: `[-5,-3,0]` (E G C an octave down) passes too.
-        matcher: { m: "pcset", perOnset: true, bass: true, tracks: ["chords"] },
-        constraints: [{ c: "edit-only-regions", feedback: "code.edit-outside" }],
+        matcher: { m: "pcset", perOnset: true, allOnsets: true, bass: true, tracks: ["chords"] },
+        constraints: [{ c: "edit-only-regions", allowedCalls: [], feedback: "code.edit-outside" }],
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         feedbackText: {
           "harmony.pcset":
-            "Bar {bar}: your chord has {got}; the target has {exp}. Keep C, E and G, all three: only their order changes.",
+            "Bar {bar}: your chord has {got}, which does not match the target's chord. Keep the same three notes of C major and change only their order.",
           "harmony.bass":
-            "Bar {bar}: the right three notes, with another one lowest. The target has E, the 3rd, at the bottom.",
+            "The lowest note of bar {bar} is {got}, not the target's lowest note. Put the chord's 3rd below the other two notes.",
         },
         hints: ladder(
           "Find which of `n` 0, 2 and 4 is E. It has to end up below the other two.",
@@ -268,6 +275,7 @@ export default defineLesson({
     {
       id: "S5",
       kind: "ear",
+      earTrials: 8,
       title: "Root or 3rd?",
       minutes: 1,
       graded: true,
@@ -278,7 +286,7 @@ export default defineLesson({
         version: 1,
         role: "check",
         prompt:
-          "Oak plays one chord at a time, major or minor, each on a new note. Pick whether its lowest note is the root or the 3rd.",
+          "Oak plays one chord at a time, major or minor. The root can change. Pick whether its lowest note is the root or the 3rd.",
         skills: [{ skill: "C04", w: 1 }],
         hints: [
           {
@@ -365,25 +373,24 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "a-walking-floor",
-        version: 1,
+        version: 3,
         role: "practice",
         prompt:
-          "Your chords C G Am F from Stacking Thirds all stand on their roots, so the lowest note leaps. For the part after your song's first loud part, rearrange at least one chord so its 3rd or 5th is lowest, and let the lowest notes move by step: C, G/B, Am, … . Done when at least one chord is an inversion.",
+          "Keep the four chords C, G, Am and F in place. Start one bar with the chord’s 3rd or 5th at the bottom. Move the lowest note by step into or out of that inversion. Try C down to B under the first two chords. How does the join sound now?",
         skills: [{ skill: "C04", w: 1 }],
-        // The catalog's text is "{label}: {detail}"; the detail names chords by symbols and members, and the
-        // same text serves the suggestions, so it says only "not yet".
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{label}: not yet. {detail}." },
         code: { starter: MAKE_STARTER },
         bars: [4, 8],
         saveAs: "sketch",
         rubric: [
           {
             id: "an-inversion",
-            label: "At least one chord with its 3rd or 5th at the bottom, not its root",
+            label: "C, G, Am and F with a step into or out of an inversion",
             required: true,
             skills: ["C04"],
-            rule: "chord-inversions",
-            min: 1,
+            rule: "custom",
+            fn: "triad-phrase",
+            params: { part: "inversion", soundingNotes: true },
           },
           {
             id: "a-tune",
@@ -409,16 +416,16 @@ export default defineLesson({
           },
           {
             name: "minimal: G/B in bar 2",
-            response: { code: code(chords("<[0,2,4] [-1,1,4] [5,7,9] [3,5,7]>")) },
+            response: { code: code(chords("<[0,2,4] [-1,1,4] [-2,0,2] [3,5,7]>", "", "C4:major")) },
             expect: "pass",
           },
           {
-            name: "beyond the brief: a bass line C B A G under root-position stacks, and a tune",
+            name: "beyond the brief: a bass line C B A F under root-position stacks, and a tune",
             response: {
               code: code(
-                'bass: n("<0 -1 -2 -3>").scale("C2:major").s("ebass").lpf(700)',
-                chords("<[0,2,4] [4,6,8] [5,7,9] [4,6,8]>", ".gain(.7)"),
-                mel("<[4 ~ 2 ~] [4 ~ 1 ~] [2 ~ 0 ~] [1 ~ ~ ~]>"),
+                'bass: n("<0 -1 -2 -4>").scale("C2:major").s("ebass").lpf(700)',
+                chords("<[0,2,4] [4,6,8] [5,7,9] [3,5,7]>", ".gain(.7)", "C4:major"),
+                mel("<[4 ~ 2 ~] [4 ~ 1 ~] [2 ~ 0 ~] [0 ~ ~ ~]>", "C5:major"),
               ),
             },
             expect: "pass",
@@ -426,10 +433,30 @@ export default defineLesson({
           {
             name: "inverted stacks, but a bass track plays every root under them",
             response: {
-              code: code('bass: n("<0 4 5 3>").scale("C2:major").s("ebass").lpf(700)', chords(HOOK_CHORDS)),
+              code: code(
+                'bass: n("<0 4 5 3>").scale("C2:major").s("ebass").lpf(700)',
+                chords(HOOK_CHORDS, "", "C4:major"),
+              ),
             },
             expect: "fail",
             feedback: ["rubric.unmet"],
+          },
+          {
+            name: "one inversion instead of a progression",
+            response: { code: code(chords("[2,4,7]", "", "C4:major")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "G inverted high above the first and third stacks",
+            response: { code: code(chords("<[0,2,4] [8,11,13] [-2,0,2] [3,5,7]>", "", "C4:major")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "E leads down to D under C and G",
+            response: { code: code(chords("<[2,4,7] [1,4,6] [0,2,5] [0,3,5]>", "", "C4:major")) },
+            expect: "pass",
           },
         ],
       },

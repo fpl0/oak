@@ -11,7 +11,7 @@
 // - The melody below, in note names, plays exactly the notes and onsets of the answer key's melody layer (written
 //   there as degrees of F major). Note names keep the altered notes (F♯ over D7, B over G7, C♯ in the turnaround)
 //   readable before chromatic `n` steps, which a learner may not have when AC1 opens (U15.L01).
-// - The changes, one entry a bar: D7 ×4 | G7 ×4 | C7 ×4 | F F [F C7] F A7 | D7 ×4 | G7 ×3 [G7 A7] | Dm A7 Dm A7 |
+// - The changes, one entry a bar: D7 ×4 | G7 ×4 | C7 ×4 | F [F C7] F A7 | D7 ×4 | G7 ×3 [G7 A7] | Dm A7 Dm A7 |
 //   F D7 [G7 C7] F. The answer key's F^7 bars are written F: a major seventh is not needed to arrange the tune, and
 //   AC1 may open before the sevenths by name (U12).
 // - Swing: `.swingBy(1/3, 4)` swings the 8ths (2:1); the swung version swings its tune, bass and drums alike. The
@@ -117,8 +117,8 @@ export const AC1_TEMPLATE = [
   `const changes = "${sgbChanges()}"`,
   "",
   `mel: note("${sgbTune()}").s("piano")`,
-  'chords: chord(changes).voicing().s("piano").gain(.5)',
-  "// drums:, bass: and the parts of your genre; one sound shaped with a filter envelope, grit, movement, FM or room.",
+  'chords: chord(changes).anchor("e4").mode("below").n("1,2,3").voicing().s("rhodes").gain(.5)',
+  "// drums:, bass: and the parts of your genre; one sound shaped with a filter envelope, grit, movement, FM, timed delay or big room.",
 ].join("\n");
 
 export interface Ac1Parts {
@@ -161,13 +161,14 @@ const SWUNG = ".swingBy(.2, 4)";
 
 /** The versions, each one side of the album track. */
 export const AC1_VERSIONS = {
-  /** jazz-soul at 132, swung: ride and brushes' pattern, upright walking the roots, Rhodes, the tune on a piano with vibrato. */
+  /** jazz-soul at 132, swung: ride and backbeat snare, upright walking the roots, Rhodes, the tune on a piano with vibrato. */
   jazzSoul: ac1({
     bpm: 132,
     feel: SWUNG,
-    drums: 's("[bd ~ ~ ~] [~ sd ~ ~], rd [rd rd] rd [rd rd]").gain(.5)',
+    drums: 's("bd ~ ~ ~, ~ sd ~ sd, rd [rd rd] rd [rd rd]").gain(.5)',
     bass: 'chord(changes).rootNotes(2).s("upright")',
-    chords: 'chord(changes).voicing().struct("~ x ~ x").s("rhodes").gain(.5)',
+    chords:
+      'chord(changes).anchor("e4").mode("below").n("1,2,3").voicing().struct("~ x ~ x").s("rhodes").gain(.5)',
     mel: '.s("piano").vib(4).vibmod(.15)',
   }),
   /** funk at 104, straight: the 909 in 16ths, a filter-enveloped fingerbass, organ stabs, the tune on a sawtooth. */
@@ -175,7 +176,8 @@ export const AC1_VERSIONS = {
     bpm: 104,
     drums: 's("bd ~ ~ bd ~ ~ bd ~, ~ sd ~ sd, hh*16").bank("RolandTR909").gain(.6)',
     bass: 'chord(changes).rootNotes(2).struct("x ~ x x ~ x ~ x").s("fingerbass").lpf(300).lpenv(3).lpd(.15)',
-    chords: 'chord(changes).voicing().struct("~ x ~ ~ ~ x ~ ~").s("organ").gain(.4)',
+    chords:
+      'chord(changes).anchor("e4").mode("below").n("1,2,3").voicing().struct("~ x ~ ~ ~ x ~ ~").s("organ").gain(.4)',
     mel: '.s("sawtooth").lpf(1800).gain(.5)',
   }),
   /** pop at 112, straight: the 808 with crushed hats, piano chords on every beat, the tune on the Rhodes. */
@@ -183,16 +185,18 @@ export const AC1_VERSIONS = {
     bpm: 112,
     drums: 's("bd ~ bd ~, ~ sd ~ sd").bank("RolandTR808")',
     bass: 'chord(changes).rootNotes(2).s("ebass")',
-    chords: 'chord(changes).voicing().struct("x x x x").s("piano").gain(.45)',
+    chords:
+      'chord(changes).anchor("e4").mode("below").n("1,2,3").voicing().struct("x x x x").s("piano").gain(.45)',
     mel: '.s("rhodes")',
     extra: ['hats: s("hh*8").bank("RolandTR808").crush(6).gain(.4)'],
   }),
   /** indie at 140, straight: acoustic guitar strummed in 8ths through a phaser, crunchy lead, a big room on the snare. */
   indie: ac1({
     bpm: 140,
-    drums: 's("bd ~ [~ bd] ~, ~ sd ~ sd, hh*8").room(.5).roomsize(6)',
+    drums: 's("bd ~ [~ bd] ~, ~ sd ~ sd, hh*8").room(.5).roomsize(6).gain(.55)',
     bass: 'chord(changes).rootNotes(2).s("fingerbass")',
-    chords: 'chord(changes).voicing().struct("x*8").s("acgtr").phaser(2).gain(.4)',
+    chords:
+      'chord(changes).anchor("e4").mode("below").n("1,2,3").voicing().struct("x*8").s("acgtr").phaser(2).gain(.4)',
     mel: '.s("crunch").gain(.5)',
   }),
 };
@@ -205,9 +209,10 @@ export const AC1_SLB = {
     feel: SWUNG,
     changes: slbChanges(),
     tune: slbTune(),
-    drums: 's("[bd ~ ~ ~] [~ sd ~ ~], rd [rd rd] rd [rd rd]").gain(.5)',
+    drums: 's("bd ~ ~ ~, ~ sd ~ sd, rd [rd rd] rd [rd rd]").gain(.5)',
     bass: 'chord(changes).rootNotes(2).s("upright")',
-    chords: 'chord(changes).voicing().struct("~ x ~ x").s("rhodes").gain(.5)',
+    chords:
+      'chord(changes).anchor("e4").mode("below").n("1,2,3").voicing().struct("~ x ~ x").s("rhodes").gain(.5)',
     mel: '.s("piano").vib(4).vibmod(.15)',
   }),
   /** indie at 92, straight: crunchy guitar chords through a phaser, acoustic guitar on the tune, a big room. */
@@ -215,9 +220,10 @@ export const AC1_SLB = {
     bpm: 92,
     changes: slbChanges(),
     tune: slbTune(),
-    drums: 's("bd ~ [~ bd] ~, ~ sd ~ sd, hh*8").room(.5).roomsize(6)',
+    drums: 's("bd ~ [~ bd] ~, ~ sd ~ sd, hh*8").room(.5).roomsize(6).gain(.55)',
     bass: 'chord(changes).rootNotes(2).s("fingerbass")',
-    chords: 'chord(changes).voicing().struct("x ~ x ~").s("crunch").phaser(2).gain(.35)',
+    chords:
+      'chord(changes).anchor("e4").mode("below").n("1,2,3").voicing().struct("x ~ x ~").s("crunch").phaser(2).gain(.35)',
     mel: '.s("acgtr")',
   }),
 };
@@ -238,7 +244,8 @@ export const AC1_PIECES = {
     bars: 16,
     drums: 's("bd ~ ~ bd ~ ~ bd ~, ~ sd ~ sd, hh*16").bank("RolandTR909").gain(.6)',
     bass: 'chord(changes).rootNotes(2).struct("x ~ x x ~ x ~ x").s("fingerbass").lpf(300).lpenv(3).lpd(.15)',
-    chords: 'chord(changes).voicing().struct("~ x ~ ~ ~ x ~ ~").s("organ").gain(.4)',
+    chords:
+      'chord(changes).anchor("e4").mode("below").n("1,2,3").voicing().struct("~ x ~ ~ ~ x ~ ~").s("organ").gain(.4)',
     mel: '.s("sawtooth").lpf(1800).gain(.5)',
   }),
   /** WRONG: two notes of the tune moved (bar 2's B and A become G and F). */
@@ -267,7 +274,8 @@ export const AC1_PIECES = {
     bars: 8,
     drums: 's("bd ~ ~ bd ~ ~ bd ~, ~ sd ~ sd, hh*16").bank("RolandTR909").gain(.6)',
     bass: 'chord(changes).rootNotes(2).struct("x ~ x x ~ x ~ x").s("fingerbass").lpf(300).lpenv(3).lpd(.15)',
-    chords: 'chord(changes).voicing().struct("~ x ~ ~ ~ x ~ ~").s("organ").gain(.4)',
+    chords:
+      'chord(changes).anchor("e4").mode("below").n("1,2,3").voicing().struct("~ x ~ ~ ~ x ~ ~").s("organ").gain(.4)',
     mel: '.s("sawtooth").lpf(1800).gain(.5)',
   }),
 };

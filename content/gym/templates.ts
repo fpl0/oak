@@ -26,7 +26,8 @@ export const templates: readonly GymTemplateEntry[] = [
     tool: "tb.feature.transcribe.chords",
     title: "Chords",
     layers: ["bass", "chords"],
-    starter: 'setcpm(90/4)\n\nbass: note("c2 ~ ~ ~").s("piano")\nchords: note("[c4,e4,g4]").s("piano")',
+    starter:
+      'setcpm(90/4)\n\nbass: note("c2 ~ ~ ~").s("piano")\nchords: note("[c3,e3,g3]").s("piano").gain(.6)',
     checklist: [
       { id: "bass", label: "I wrote the bass first" },
       { id: "quality", label: "Each chord's quality matches (major, minor, seventh)" },
@@ -51,7 +52,7 @@ export const templates: readonly GymTemplateEntry[] = [
     title: "Full arrangement",
     layers: ["form", "drums", "bass", "chords", "melody"],
     starter:
-      'setcpm(90/4)\n\ndrums: s("bd ~ sd ~")\nbass: note("c2 ~ ~ ~").s("piano")\nchords: note("[c4,e4,g4]").s("piano")\nmel: note("c4 ~ ~ ~").s("piano")',
+      'setcpm(90/4)\n\ndrums: s("bd ~ sd ~").gain(.5)\nbass: note("c2 ~ ~ ~").s("piano")\nchords: note("[c3,e3,g3]").s("piano").gain(.6)\nmel: note("c4 ~ ~ ~").s("piano")',
     checklist: [
       { id: "form", label: "I mapped the sections and their lengths" },
       { id: "groove", label: "The drums and bass match" },

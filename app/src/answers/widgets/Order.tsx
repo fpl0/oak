@@ -3,7 +3,7 @@
 // block, `Alt+→` places a pool block, `Backspace` returns a placed block, `P` plays a block's audition.
 import type { ParsonsBlock } from "@oak/api";
 import { clsx } from "clsx";
-import { ArrowDown, ArrowUp, Play, Plus, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Play, Plus, Square, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { insertItem, moveItem, poolOrder, removeItem } from "../keys.ts";
 import type { AnswerWidgetProps } from "../types.ts";
@@ -22,10 +22,43 @@ export function OrderAnswer(p: AnswerWidgetProps<"order">) {
   const correct = revealedOf<string[]>(feedback);
   const lines = spec.assemble === "lines";
   const [drag, setDrag] = useState<string | null>(null);
+  const [playingId, setPlayingId] = useState<string | null>(null);
+  const stopAudition = useRef<(() => void) | null>(null);
+  const playSeq = useRef(0);
 
   useEffect(() => {
     if (p.autoFocus) root.current?.querySelector<HTMLElement>("[data-block]")?.focus();
   }, [p.autoFocus]);
+
+  useEffect(() => () => stopAudition.current?.(), []);
+
+  const stopBlock = () => {
+    playSeq.current++;
+    stopAudition.current?.();
+    stopAudition.current = null;
+    setPlayingId(null);
+  };
+  const playBlock = (b: ParsonsBlock) => {
+    if (!b.audition || !p.audition) return;
+    if (playingId === b.id) {
+      stopBlock();
+      return;
+    }
+    stopBlock();
+    const seq = ++playSeq.current;
+    let ended = false;
+    const cancel = p.audition(b.audition, undefined, () => {
+      ended = true;
+      if (playSeq.current === seq) {
+        stopAudition.current = null;
+        setPlayingId(null);
+      }
+    });
+    if (!ended && cancel) {
+      stopAudition.current = cancel;
+      setPlayingId(b.id);
+    }
+  };
 
   const focusBlock = (list: "pool" | "answer", i: number) => {
     const from = document.activeElement;
@@ -56,33 +89,38 @@ export function OrderAnswer(p: AnswerWidgetProps<"order">) {
   };
 
   const onKey = (e: React.KeyboardEvent<HTMLElement>): boolean => {
+    if (e.metaKey || e.ctrlKey) return false;
     const el = (e.target as HTMLElement).closest<HTMLElement>("[data-block]");
     if (!el) return false;
     const id = el.dataset.block as string;
     const list = el.closest<HTMLElement>("[data-list]")?.dataset.list as "pool" | "answer";
     const index = list === "answer" ? value.indexOf(id) : pool.findIndex((b) => b.id === id);
-    if (e.key === "p" || e.key === "P") {
-      const a = byId.get(id)?.audition;
-      if (a) p.audition?.(a);
+    if ((e.key === "p" || e.key === "P") && !e.altKey) {
+      const b = byId.get(id);
+      if (!b?.audition || !p.audition) return false;
+      playBlock(b);
       return true;
     }
-    if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && list === "answer") {
-      shift(id, e.key === "ArrowUp" ? -1 : 1);
-      focusBlock("answer", index + (e.key === "ArrowUp" ? -1 : 1));
-      return true;
-    }
-    if (e.altKey && e.key === "ArrowRight" && list === "pool") {
-      place(id);
-      focusBlock("pool", index);
-      return true;
-    }
-    if (
-      (e.key === "Backspace" || e.key === "Delete" || (e.altKey && e.key === "ArrowLeft")) &&
-      list === "answer"
-    ) {
-      unplace(id);
-      focusBlock("answer", index);
-      return true;
+    if (!disabled) {
+      if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && list === "answer") {
+        shift(id, e.key === "ArrowUp" ? -1 : 1);
+        focusBlock("answer", index + (e.key === "ArrowUp" ? -1 : 1));
+        return true;
+      }
+      if (e.altKey && e.key === "ArrowRight" && list === "pool") {
+        place(id);
+        focusBlock("pool", index);
+        return true;
+      }
+      if (
+        (e.key === "Backspace" || e.key === "Delete" || (e.altKey && e.key === "ArrowLeft")) &&
+        list === "answer"
+      ) {
+        unplace(id);
+        focusBlock("answer", index);
+        return true;
+      }
+      if (e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) return true;
     }
     if (e.altKey) return false;
     if (e.key === "ArrowUp" || e.key === "ArrowDown") {
@@ -98,6 +136,7 @@ export function OrderAnswer(p: AnswerWidgetProps<"order">) {
 
   const blockRow = (b: ParsonsBlock, list: "pool" | "answer", i: number) => {
     const mark = list === "answer" ? markOf(feedback, i) : null;
+    const shortcuts = list === "answer" ? "Alt+ArrowUp Alt+ArrowDown Backspace" : "Alt+ArrowRight";
     return (
       <li
         key={b.id}
@@ -120,7 +159,7 @@ export function OrderAnswer(p: AnswerWidgetProps<"order">) {
           if (id) place(id, i);
         }}
         aria-label={`${list === "answer" ? `${i + 1}. ` : ""}${b.text}${mark ? (mark.ok ? ", right" : ", not in place") : ""}`}
-        aria-keyshortcuts={list === "answer" ? "Alt+ArrowUp Alt+ArrowDown Backspace" : "Alt+ArrowRight"}
+        aria-keyshortcuts={b.audition && p.audition ? `${shortcuts} P` : shortcuts}
         className={clsx(
           "group relative flex min-h-10 items-center gap-2 rounded-control border-2 bg-surface px-2 py-1",
           mark?.ok === true ? "border-accent" : mark?.ok === false ? "border-issue" : "border-border",
@@ -142,19 +181,19 @@ export function OrderAnswer(p: AnswerWidgetProps<"order">) {
           <button
             type="button"
             tabIndex={-1}
-            aria-hidden
+            aria-label={playingId === b.id ? `Stop ${b.text}` : `Play ${b.text}`}
             className={MINI}
-            title="Play (P)"
-            onClick={() => p.audition?.(b.audition as string)}
+            title={playingId === b.id ? "Stop (P)" : "Play (P)"}
+            onClick={() => playBlock(b)}
           >
-            <Play className="size-4" />
+            {playingId === b.id ? <Square className="size-3.5" /> : <Play className="size-4" />}
           </button>
         ) : null}
         {!disabled && list === "pool" ? (
           <button
             type="button"
             tabIndex={-1}
-            aria-hidden
+            aria-label={`Place ${b.text}`}
             className={MINI}
             title="Place (Alt+→)"
             onClick={() => place(b.id)}
@@ -167,7 +206,7 @@ export function OrderAnswer(p: AnswerWidgetProps<"order">) {
             <button
               type="button"
               tabIndex={-1}
-              aria-hidden
+              aria-label={`Earlier, block ${i + 1}`}
               className={MINI}
               title="Earlier (Alt+↑)"
               onClick={() => shift(b.id, -1)}
@@ -177,7 +216,7 @@ export function OrderAnswer(p: AnswerWidgetProps<"order">) {
             <button
               type="button"
               tabIndex={-1}
-              aria-hidden
+              aria-label={`Later, block ${i + 1}`}
               className={MINI}
               title="Later (Alt+↓)"
               onClick={() => shift(b.id, 1)}
@@ -187,7 +226,7 @@ export function OrderAnswer(p: AnswerWidgetProps<"order">) {
             <button
               type="button"
               tabIndex={-1}
-              aria-hidden
+              aria-label={`Take out block ${i + 1}`}
               className={MINI}
               title="Take out (Backspace)"
               onClick={() => unplace(b.id)}
@@ -212,6 +251,7 @@ export function OrderAnswer(p: AnswerWidgetProps<"order">) {
       onKey={onKey}
       keys={
         <>
+          {p.audition && all.some((b) => b.audition) && <KeyHint keys={["P"]}>hear block</KeyHint>}
           <KeyHint keys={["Alt →"]}>place</KeyHint>
           <KeyHint keys={["Alt ↑", "Alt ↓"]}>move</KeyHint>
           <KeyHint keys={["⌫"]}>take out</KeyHint>

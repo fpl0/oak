@@ -12,10 +12,266 @@ const repos = () => {
 };
 
 describe("schema", () => {
-  test("0001 to 0013 create every table of interfaces.md §7 plus Waves 2 to 7, unit songs, Oak 2.0 and the owner's feedback, and set user_version", () => {
+  test("0016 preserves the return date of an earlier listening exercise", () => {
+    const db = openDb(":memory:", { migrate: false });
+    try {
+      migrate(db, loadMigrations().slice(0, 15));
+      db.run("INSERT INTO listening_recall VALUES ('J2', '2026-12-01', '2026-12-04', 'independent', 2)");
+      migrate(db);
+      expect(all(db, "SELECT * FROM listening_recall")).toEqual([
+        {
+          unit: "J2",
+          task: "rebuild",
+          take: null,
+          supports_mask: null,
+          start_mode: null,
+          last_day: "2026-12-01",
+          next_day: "2026-12-04",
+          last_result: "independent",
+          level: 2,
+        },
+      ]);
+    } finally {
+      db.close();
+    }
+  });
+  test("0017 preserves both tasks and their due dates under the original R2 key", () => {
+    const db = openDb(":memory:", { migrate: false });
+    try {
+      migrate(db, loadMigrations().slice(0, 16));
+      db.run(
+        "INSERT INTO listening_recall VALUES ('R2','rebuild',NULL,'2026-12-01','2026-12-04','independent',2)",
+      );
+      db.run("INSERT INTO listening_recall VALUES ('R2','write',1,'2026-12-01','2026-12-02','guided',0)");
+      const read = () =>
+        all(
+          db,
+          "SELECT unit,task,take,last_day,next_day,last_result,level FROM listening_recall ORDER BY task",
+        );
+      const before = read();
+      migrate(db);
+      expect(read()).toEqual(before);
+      const insert = (unit: string) =>
+        db.run(
+          "INSERT INTO listening_recall(unit,task,take,last_day,next_day,last_result,level,supports_mask) VALUES (?,'write',2,'2026-12-01','2026-12-02','independent',1,NULL)",
+          [unit],
+        );
+      for (const id of ["R2.L01", "R2.L02", "R2.L03"]) insert(id);
+      expect(read()).toHaveLength(5);
+      expect(() => insert("R2.L04")).toThrow();
+    } finally {
+      db.close();
+    }
+  });
+  test("0018 opens a pre-existing preview-only tutor card without inventing a key", () => {
+    const db = openDb(":memory:", { migrate: false });
+    try {
+      migrate(db, loadMigrations().slice(0, 17));
+      db.run(
+        "INSERT INTO tutor_cards (id,conversation_id,tool_use_id,kind,title,code,explanation,bars,apply_state,created_at) VALUES ('old','cn','tc','hint','Rest','bd','Leave a space.',1,'preview_only','t')",
+      );
+      migrate(db);
+      const old = createRepos(db, { timezone: "UTC", now: () => new Date() }).tutor.card("old");
+      expect(old).toMatchObject({ title: "Rest", bars: 1, apply: "preview_only", applyAllowed: false });
+      expect(old).not.toHaveProperty("music");
+    } finally {
+      db.close();
+    }
+  });
+  test("0019 keeps earlier reviews out of the lesson's quick recall", () => {
+    const db = openDb(":memory:", { migrate: false });
+    try {
+      migrate(db, loadMigrations().slice(0, 18));
+      db.run(
+        "INSERT INTO srs_cards(card_id,kind,status,fsrs_json,model,desired_retention,due_at,created_at,updated_at) VALUES ('x','fact','active','{}','m',0.9,'due','t','t')",
+      );
+      db.run("INSERT INTO srs_revlog(card_id,reviewed_at,rating,revlog_json) VALUES ('x','t',1,'{}')");
+      migrate(db);
+      expect(all(db, "SELECT card_id, rating, fact_session_id, quick_recall_of FROM srs_revlog")).toEqual([
+        { card_id: "x", rating: 1, fact_session_id: null, quick_recall_of: null },
+      ]);
+    } finally {
+      db.close();
+    }
+  });
+  test("0020 keeps earlier listening supports unknown and constrains new evidence to writing", () => {
+    const db = openDb(":memory:", { migrate: false });
+    try {
+      migrate(db, loadMigrations().slice(0, 19));
+      db.run(
+        "INSERT INTO listening_recall VALUES ('J4','write',1,'2026-12-01','2026-12-04','independent',2)",
+      );
+      db.run(
+        "INSERT INTO listening_recall VALUES ('J4','rebuild',NULL,'2026-12-01','2026-12-02','guided',0)",
+      );
+      migrate(db);
+      expect(all(db, "SELECT supports_mask FROM listening_recall")).toEqual([
+        { supports_mask: null },
+        { supports_mask: null },
+      ]);
+      expect(() => db.run("UPDATE listening_recall SET supports_mask = 0 WHERE task = 'rebuild'")).toThrow();
+      const set = (mask: number) =>
+        db.run("UPDATE listening_recall SET supports_mask = ? WHERE task = 'write'", [mask]);
+      for (const bad of [1024, -1, 0.5]) expect(() => set(bad)).toThrow();
+      set(0);
+      set(63);
+      set(255);
+    } finally {
+      db.close();
+    }
+  });
+  test("0021 retains a written take, the earlier meter study and every recorded kind of listening help", () => {
+    const db = openDb(":memory:", { migrate: false });
+    try {
+      migrate(db, loadMigrations().slice(0, 20));
+      const add = (unit: string) =>
+        db.run(
+          "INSERT INTO listening_recall(unit,task,take,last_day,next_day,last_result,level,supports_mask) VALUES (?,'write',2,'2026-12-01','2026-12-04','guided',0,63)",
+          [unit],
+        );
+      add("R2.L03");
+      add("U13");
+      const history = () =>
+        all(
+          db,
+          "SELECT unit,task,take,last_day,next_day,last_result,level,supports_mask FROM listening_recall ORDER BY unit",
+        );
+      const old = history();
+      migrate(db);
+      expect(history()).toEqual(old);
+      add("U13.L04");
+      add("U07.L09");
+      expect(() => add("U13.L05")).toThrow();
+      expect(() => add("U07.L08")).toThrow();
+      expect(history()).toHaveLength(4);
+    } finally {
+      db.close();
+    }
+  });
+  test("0025 keeps odd and compound takes, due dates and prior support apart from chord studies", () => {
+    const db = openDb(":memory:", { migrate: false });
+    try {
+      migrate(db, loadMigrations().slice(0, 24));
+      const add = (unit: string) =>
+        db.run(
+          "INSERT INTO listening_recall(unit,task,take,last_day,next_day,last_result,level,supports_mask) VALUES (?,'write',2,'2026-12-01','2026-12-04','guided',0,255)",
+          [unit],
+        );
+      const rows = () =>
+        all(
+          db,
+          "SELECT unit,task,take,last_day,next_day,last_result,level,supports_mask FROM listening_recall ORDER BY unit",
+        );
+      add("R2.98i");
+      add("U13.L06");
+      add("U05");
+      const prior = rows();
+      expect(() => add("U05.L02")).toThrow();
+      migrate(db);
+      expect(rows()).toEqual(prior);
+      for (const name of ["U05.L02", "U12.L02", "U16.L03"]) add(name);
+      expect(() => add("U16.L05")).toThrow();
+      expect(rows()).toHaveLength(6);
+    } finally {
+      db.close();
+    }
+  });
+  test("0026 does not infer a starting line for existing scores", () => {
+    const db = openDb(":memory:", { migrate: false });
+    try {
+      migrate(db, loadMigrations().slice(0, 25));
+      db.run(
+        "INSERT INTO listening_recall VALUES ('U02','write',1,'2026-12-01','2026-12-04','independent',2,0)",
+      );
+      migrate(db);
+      expect(all(db, "SELECT start_mode FROM listening_recall")).toEqual([{ start_mode: null }]);
+      expect(() => db.run("UPDATE listening_recall SET start_mode='other'")).toThrow();
+      expect(() =>
+        db.run("UPDATE listening_recall SET start_mode='blank',task='rebuild',take=NULL,supports_mask=NULL"),
+      ).toThrow();
+    } finally {
+      db.close();
+    }
+  });
+  test("0027 preserves existing blank starts, help bits and due dates when adding rhythm", () => {
+    const db = openDb(":memory:", { migrate: false });
+    try {
+      migrate(db, loadMigrations().slice(0, 26));
+      db.run(
+        "INSERT INTO listening_recall VALUES ('U02','write',1,'2026-12-01','2026-12-04','guided',0,255,'blank')",
+      );
+      const rows = () => all(db, "SELECT * FROM listening_recall");
+      const earlier = rows();
+      migrate(db);
+      expect(rows()).toEqual(earlier);
+      db.run("UPDATE listening_recall SET supports_mask = 1023");
+      expect(rows()).toMatchObject([{ supports_mask: 1023, start_mode: "blank" }]);
+    } finally {
+      db.close();
+    }
+  });
+  for (const limit of [511, 1023]) {
+    test(`0028 keeps version 27 data with a ${limit} limit and permits pitch comparisons`, () => {
+      const db = openDb(":memory:", { migrate: false });
+      try {
+        const previous = loadMigrations()
+          .slice(0, 27)
+          .map((m) => (m.version === 27 ? { ...m, sql: m.sql.replace("0 AND 1023", `0 AND ${limit}`) } : m));
+        migrate(db, previous);
+        db.run(
+          "INSERT INTO listening_recall VALUES ('A1','write',1,'2026-12-01','2026-12-02','retry',0,?,'blank')",
+          [limit],
+        );
+        db.run(
+          "INSERT INTO listening_recall VALUES ('R3','rebuild',NULL,'2026-12-01','2026-12-04','independent',2,NULL,NULL)",
+        );
+        const rows = () => all(db, "SELECT * FROM listening_recall ORDER BY unit,task");
+        const saved = rows();
+        if (limit === 511)
+          expect(() => db.run("UPDATE listening_recall SET supports_mask=611 WHERE unit='A1'")).toThrow();
+        migrate(db);
+        expect(rows()).toEqual(saved);
+        db.run("UPDATE listening_recall SET supports_mask=611 WHERE unit='A1'");
+        expect(rows()[0]).toMatchObject({ supports_mask: 611, start_mode: "blank", take: 1 });
+        expect(() => db.run("UPDATE listening_recall SET supports_mask=1024 WHERE unit='A1'")).toThrow();
+      } finally {
+        db.close();
+      }
+    });
+  }
+  test("0029 backfills unfinished write retries into listening_takes without inventing finished matches", () => {
+    const db = openDb(":memory:", { migrate: false });
+    try {
+      migrate(db, loadMigrations().slice(0, 28));
+      db.run(
+        "INSERT INTO listening_recall VALUES ('U01','write',2,'2026-12-01','2026-12-02','retry',0,20,'starter')",
+      );
+      db.run(
+        "INSERT INTO listening_recall VALUES ('U02','write',1,'2026-12-01','2026-12-04','independent',2,0,'blank')",
+      );
+      db.run(
+        "INSERT INTO listening_recall VALUES ('U03','rebuild',NULL,'2026-12-01','2026-12-02','retry',0,NULL,NULL)",
+      );
+      migrate(db);
+      expect(all(db, "SELECT * FROM listening_takes")).toEqual([
+        {
+          unit: "U01",
+          take: 2,
+          first_day: "2026-12-01",
+          matched_day: null,
+          result: "retry",
+          supports_mask: 20,
+          start_mode: "starter",
+        },
+      ]);
+    } finally {
+      db.close();
+    }
+  });
+  test("0001 to 0028 create all course, feedback and goal tables and set user_version", () => {
     const db = openDb(":memory:");
-    expect(schemaVersion(db)).toBe(13);
-    expect(latestVersion()).toBe(13);
+    expect(schemaVersion(db)).toBe(latestVersion());
+    expect(latestVersion()).toBe(29);
     const expected = [
       "settings",
       "learner_profile",
@@ -88,6 +344,9 @@ describe("schema", () => {
       "capstone_check_history",
       "later_items",
       "catalogs",
+      "goals",
+      "listening_recall",
+      "listening_takes",
     ];
     expect(tableNames(db).sort()).toEqual([...expected].sort());
     expect(all<{ foreign_keys: number }>(db, "PRAGMA foreign_keys")[0]?.foreign_keys).toBe(1);
@@ -197,7 +456,7 @@ describe("schema", () => {
     try {
       const path = join(dir, "oak.db");
       const db = openDb(path);
-      db.run("PRAGMA user_version = 14");
+      db.run(`PRAGMA user_version = ${latestVersion() + 1}`);
       db.close();
       expect(() => openDb(path)).toThrow(/newer than this build/);
     } finally {
@@ -373,6 +632,7 @@ describe("repositories", () => {
     ]);
     const card = r.tutor.saveCard({
       cardId: "card1",
+      music: { meter: "6/8", bpm: 84, key: "D minor" },
       conversationId: "a",
       toolUseId: "tu1",
       kind: "fix",
@@ -385,6 +645,7 @@ describe("repositories", () => {
       lockedTools: ["tb.fast"],
       createdAt: "t",
     });
+    expect(card.music).toEqual({ meter: "6/8", bpm: 84, key: "D minor" });
     expect(card).toMatchObject({ apply: "preview_only", applied: false, lockedTools: ["tb.fast"] });
     expect(r.tutor.markApplied("card1", "t", null)).toBe(false); // preview-only is never applied
     const note = r.tutor.addNote({

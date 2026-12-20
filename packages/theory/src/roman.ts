@@ -4,6 +4,7 @@ import type { CadenceType, ChordQuality, KeySpec } from "@oak/content-kit";
 import { chordPcs, defaultPcName, qualityOf, rowOf, SEVENTH_CORE, triadQuality } from "./chords.ts";
 import {
   addFifths,
+  clampAlt,
   DEGREE_SEMIS,
   degreeFifths,
   letterIndex,
@@ -53,6 +54,8 @@ const UPPER = new Set<ChordQuality>([
   "7sus4",
 ]);
 const DIM_FAMILY = new Set<ChordQuality>(["dim", "dim7", "m7b5"]);
+const raisedMinorDim = (minor: boolean, num: number, quality: ChordQuality): boolean =>
+  minor && (num === 6 || num === 7) && DIM_FAMILY.has(quality);
 const isDominant = (q: ChordQuality): boolean => q === "maj" || SEVENTH_CORE[q] === "7";
 const NUMERALS = ["I", "II", "III", "IV", "V", "VI", "VII"] as const;
 
@@ -73,6 +76,10 @@ function degreeOfRoot(
   quality: ChordQuality,
 ): { degree: number; alt: -1 | 0 | 1 } {
   const dimFam = DIM_FAMILY.has(quality);
+  if (minor && dimFam) {
+    if (semis === 8) return { degree: 6, alt: -1 };
+    if (semis === 10) return { degree: 7, alt: -1 };
+  }
   for (let n = 1; n <= 7; n++) if (refSemis(minor, n) === semis) return { degree: n, alt: 0 };
   if (minor) {
     if (semis === 11) return { degree: 7, alt: dimFam ? 0 : 1 };
@@ -85,7 +92,7 @@ function degreeOfRoot(
   return { degree: [0, 2, 0, 3, 0, 0, 0, 0, 6, 0, 7][semis] as number, alt: -1 };
 }
 
-function rnDegree(chord: ChordId, key: KeySpec): { degree: number; alt: -1 | 0 | 1 } {
+export function rnDegree(chord: ChordId, key: KeySpec): { degree: number; alt: -1 | 0 | 1 } {
   const minor = isMinorRef(key);
   const t = tonicOf(key);
   const semis = mod(chord.rootPc - pcOfSpelled(t), 12);
@@ -95,8 +102,10 @@ function rnDegree(chord: ChordId, key: KeySpec): { degree: number; alt: -1 | 0 |
   const r = parsePcName(chord.root);
   if (r && pcOfSpelled(r) === chord.rootPc) {
     const num = mod(r.letter - t.letter, 7) + 1;
-    let alt = mod(semis - refSemis(minor, num) + 6, 12) - 6;
-    if (minor && (num === 6 || num === 7) && alt === 1 && DIM_FAMILY.has(chord.quality)) alt = 0;
+    const base = raisedMinorDim(minor, num, chord.quality)
+      ? (DEGREE_SEMIS[num - 1] as number)
+      : refSemis(minor, num);
+    const alt = mod(semis - base + 6, 12) - 6;
     if (alt === -1 || alt === 1 || alt === 0) return { degree: num, alt: alt as -1 | 0 | 1 };
   }
   return table;
@@ -119,11 +128,14 @@ export function inversionOf(chord: ChordId): 0 | 1 | 2 | 3 {
   return 0;
 }
 
+function diatonicModeKey(key: KeySpec): KeySpec {
+  return scalePcs(key).length === 7 ? key : { tonic: key.tonic, mode: isMinorRef(key) ? "minor" : "major" };
+}
+
 function triadAt(key: KeySpec, degree: number): ChordQuality {
   const minor = isMinorRef(key);
   if (minor && degree === 5) return "maj";
-  const k: KeySpec = { tonic: key.tonic, mode: minor ? "minor" : "major" };
-  const tri = diatonicChordTones(k, 3)[degree - 1];
+  const tri = diatonicChordTones(diatonicModeKey(key), 3)[degree - 1];
   if (!tri) return "maj";
   const root = parsePcName(tri.root);
   if (!root) return "maj";
@@ -133,14 +145,19 @@ function triadAt(key: KeySpec, degree: number): ChordQuality {
 
 function targetRn(targetPc: number, key: KeySpec): RomanNumeral | null {
   const minor = isMinorRef(key);
-  const semis = mod(targetPc - pcOfSpelled(tonicOf(key)), 12);
+  const tPc = pcOfSpelled(tonicOf(key));
+  const semis = mod(targetPc - tPc, 12);
   if (semis === 0) return null;
-  let degree = 0;
-  for (let n = 2; n <= 7; n++) if (refSemis(minor, n) === semis) degree = n;
-  if (!degree || (minor && degree === 7)) return null;
+  const pcs = scalePcs(diatonicModeKey(key));
+  const idx = pcs.indexOf(mod(targetPc, 12) as Pc);
+  if (idx < 1) return null;
+  const degree = idx + 1;
+  if (minor && degree === 7) return null;
   const q = triadAt(key, degree);
   if (q !== "maj" && q !== "min") return null;
-  return { degree: degree as RomanNumeral["degree"], alt: 0, quality: q, inversion: 0 };
+  const alt = mod(semis - refSemis(minor, degree) + 6, 12) - 6;
+  if (alt !== -1 && alt !== 0 && alt !== 1) return null;
+  return { degree: degree as RomanNumeral["degree"], alt: alt as -1 | 0 | 1, quality: q, inversion: 0 };
 }
 
 /** Case is computed from the quality, never taken from tonal. `next` resolves applied chords (V7/vi). */
@@ -155,18 +172,28 @@ export function romanOf(chord: ChordId, key: KeySpec, next?: ChordId): RomanNume
   const plainTonicTriad =
     (semis === 0 && chord.quality === "maj") || (key.mode === "blues" && [0, 5, 7].includes(semis));
   // Applied dominants: a major or dominant chord a P5 above a diatonic major/minor degree x ≠ I.
+  // I7 in major and IV7 in Mixolydian read as applied only when standalone or resolving to their target.
   if (isDominant(chord.quality) && !plainTonicTriad) {
     const target = targetRn(chord.rootPc - 7, key);
     const resolvesThere = next !== undefined && next.rootPc === mod(chord.rootPc - 7, 12);
     const subtonicSeventh = minor && semis === 10 && chord.quality !== "maj" && resolvesThere;
-    if (target && (!diatonic || subtonicSeventh)) {
+    const needsResolution = (!minor && semis === 0) || (key.mode === "mixolydian" && semis === 5);
+    if (
+      target &&
+      (!diatonic || subtonicSeventh) &&
+      (!needsResolution || next === undefined || resolvesThere)
+    ) {
       return { degree: 5, alt: 0, quality: chord.quality, inversion, of: target };
     }
   }
-  // Applied leading-tone chords: vii°(7)/x.
+  // Applied leading-tone chords: vii°(7)/x. When `next` is supplied, require resolution to the target
+  // so secondary iiø7 (Em7b5 → A7 → Dm7) and descending passing °7 (E♭°7 → Dm7) are not mislabeled as vii/x.
   if (DIM_FAMILY.has(chord.quality) && !diatonic) {
     const target = targetRn(chord.rootPc + 1, key);
-    if (target) return { degree: 7, alt: 0, quality: chord.quality, inversion, of: target };
+    const resolvesThere = next !== undefined && next.rootPc === mod(chord.rootPc + 1, 12);
+    if (target && (next === undefined || resolvesThere)) {
+      return { degree: 7, alt: 0, quality: chord.quality, inversion, of: target };
+    }
   }
   const { degree, alt } = rnDegree(chord, key);
   return { degree: degree as RomanNumeral["degree"], alt, quality: chord.quality, inversion };
@@ -243,7 +270,9 @@ export function displayRN(rn: RomanNumeral): string {
   return formatRN(rn)
     .replace(/o/g, "°")
     .replace(/b(?=[IViv])/g, "♭")
-    .replace(/#(?=[IViv])/g, "♯");
+    .replace(/#(?=[IViv])/g, "♯")
+    .replace(/(?<=\d)b(?=\d)/g, "♭")
+    .replace(/(?<=\d)#(?=\d)/g, "♯");
 }
 
 const RN_RE = /^(b|♭|#|♯)?(VII|III|VI|IV|II|V|I|vii|iii|vi|iv|ii|v|i)(.*)$/;
@@ -288,7 +317,8 @@ function parsePrimary(text: string, minor: boolean): RomanNumeral | null {
   let alt: -1 | 0 | 1 = m[1] === "b" || m[1] === "♭" ? -1 : m[1] === "#" || m[1] === "♯" ? 1 : 0;
   let rest = (m[3] ?? "")
     .replace(/[°º]/g, "o")
-    .replace(/[∆Δ]7?/g, "maj7")
+    .replace(/[∆Δ]/g, "maj")
+    .replace(/\^/g, "maj")
     .replace(/^M7/, "maj7")
     .replace(/♭/g, "b")
     .replace(/♯/g, "#");
@@ -301,6 +331,11 @@ function parsePrimary(text: string, minor: boolean): RomanNumeral | null {
     rest = rest.slice(3);
   } else if (/^[o+øh]/.test(rest)) {
     marker = rest[0] === "h" ? "ø" : (rest[0] as string);
+    rest = rest.slice(1);
+  } else if (!upper && rest === "m7b5") {
+    marker = "ø";
+    rest = "7";
+  } else if (!upper && /^m(?:7|65|43|42|9|11|add6|maj7)$/.test(rest)) {
     rest = rest.slice(1);
   }
   let quality: ChordQuality | undefined;
@@ -331,34 +366,42 @@ function parsePrimary(text: string, minor: boolean): RomanNumeral | null {
     else return null;
   }
   if (quality === undefined) return null;
-  // Minor keys: ♭III ♭VI ♭VII are the diatonic III VI VII; ♯vi° and ♯vii° are the raised vi° and vii°.
-  if (minor && alt === -1 && (degree === 3 || degree === 6 || degree === 7)) alt = 0;
+  // Minor keys: ♭III ♭VI ♭VII are the diatonic III VI VII; ♯vi° and ♯vii° are the raised vi° and vii°
+  // (while ♭vi°/♭vii° keep alt = -1 for the natural 6th/7th diminished/half-diminished chords).
+  if (minor && alt === -1 && (degree === 3 || ((degree === 6 || degree === 7) && !DIM_FAMILY.has(quality))))
+    alt = 0;
   if (minor && alt === 1 && (degree === 6 || degree === 7) && DIM_FAMILY.has(quality)) alt = 0;
   return { degree, alt, quality, inversion };
 }
 
 /** Oak's dialect: case = quality, `o`/`°`, `ø`, `+`, figures 6 64 7 65 43 42, applied `/`, prefixes `b` `#`. */
 export function parseRN(text: string, key: KeySpec): RomanNumeral | null {
-  // Stacked figures written with a slash (V6/5, V4/3, V4/2, I6/4) are figures, not applied chords.
-  const t = text.trim().replace(/(6\/[54]|4\/[32])(?![0-9])/g, (f) => f.replace("/", ""));
+  // Stacked figures written with a slash (V6/5, V4/3, V4/2, I6/4, I6/9) are figures/extensions, not applied chords.
+  const t = text
+    .trim()
+    .replace(/\s*\/\s*/g, "/")
+    .replace(/(6\/[549]|4\/[32])(?![0-9])/g, (f) => f.replace("/", ""));
   if (!t) return null;
   const slash = t.indexOf("/");
   if (slash < 0) return parsePrimary(t, isMinorRef(key));
-  const primary = parsePrimary(t.slice(0, slash), false);
   const target = parseRN(t.slice(slash + 1), key);
-  if (!primary || !target) return null;
+  if (!target) return null;
+  const tq = triadQuality(target.quality);
+  const primary = parsePrimary(t.slice(0, slash), tq === "min" || tq === "dim");
+  if (!primary) return null;
   return { ...primary, of: target };
 }
 
 function bassFor(root: ReturnType<typeof addFifths>, quality: ChordQuality, inversion: number) {
   if (inversion === 0) return undefined;
-  const tone = rowOf(quality).tones[inversion];
+  const want = inversion === 1 ? [3, 2, 4] : inversion === 2 ? [5] : inversion === 3 ? [7, 6] : [];
+  const tone = rowOf(quality).tones.find((t) => want.includes(Number(t.replace(/[#b]/g, ""))));
   if (!tone) return undefined;
   const m = /^(bb|b|#)?(\d+)$/.exec(tone);
   if (!m) return undefined;
   const n = ((Number(m[2]) - 1) % 7) + 1;
   const alt = m[1] === "#" ? 1 : m[1] === "b" ? -1 : m[1] === "bb" ? -2 : 0;
-  return addFifths(root, degreeFifths(n, alt));
+  return clampAlt(addFifths(root, degreeFifths(n, alt)));
 }
 
 export function rnToChord(rn: RomanNumeral, key: KeySpec): ChordId {
@@ -372,9 +415,9 @@ export function rnToChord(rn: RomanNumeral, key: KeySpec): ChordId {
   const minor = isMinorRef(key);
   const t = tonicOf(key);
   let alt: number = rn.alt;
-  if (minor && (rn.degree === 3 || rn.degree === 6 || rn.degree === 7)) alt -= 1;
-  if (minor && (rn.degree === 6 || rn.degree === 7) && rn.alt === 0 && DIM_FAMILY.has(rn.quality)) alt = 0;
-  const root = addFifths(t, degreeFifths(rn.degree, alt));
+  if (minor && (rn.degree === 3 || ((rn.degree === 6 || rn.degree === 7) && !DIM_FAMILY.has(rn.quality))))
+    alt -= 1;
+  const root = clampAlt(addFifths(t, degreeFifths(rn.degree, alt)));
   const rootPc = pcOfSpelled(root);
   const chord: ChordId = { rootPc, root: nameOf(root), quality: rn.quality, bassPc: rootPc, ext: [] };
   const bass = bassFor(root, rn.quality, rn.inversion);
@@ -400,6 +443,8 @@ export function functionOf(rn: RomanNumeral, key: KeySpec): HarmonicFunction {
     if (d === 7) return "D";
   }
   if (rn.alt === -1 && (d === 6 || d === 2)) return "PD";
+  if (key.mode === "mixolydian" && rn.alt === -1 && d === 7) return "D";
+  if (key.mode === "lydian" && rn.alt === 1 && d === 4) return "D";
   if (rn.alt === 1 && d === 4 && DIM_FAMILY.has(rn.quality)) return "D";
   return "chromatic";
 }
@@ -419,27 +464,38 @@ export function classifyCadence(
   const triad = (rn: RomanNumeral) => triadQuality(rn.quality);
   const tonic =
     is(final, 1) && (triad(final) === (minor ? "min" : "maj") || (minor && triad(final) === "maj"));
-  const dominant = (rn: RomanNumeral) => is(rn, 5) && triad(rn) === "maj";
+  const dominant = (rn: RomanNumeral) => is(rn, 5) && isDominant(rn.quality);
   const leading = (rn: RomanNumeral) => is(rn, 7) && DIM_FAMILY.has(rn.quality);
-  if (tonic && dominant(penult)) {
-    const rootPos = penult.inversion === 0 && final.inversion === 0;
-    return rootPos && opts.melodyOnTonic !== false ? "PAC" : "IAC";
+  const sixFour = tonic && final.inversion === 2;
+  if (tonic && !sixFour) {
+    if (dominant(penult)) {
+      const rootPos = penult.inversion === 0 && final.inversion === 0;
+      return rootPos && opts.melodyOnTonic !== false ? "PAC" : "IAC";
+    }
+    if (leading(penult)) return "IAC";
+    if (is(penult, 4) && (triad(penult) === "maj" || triad(penult) === "min")) return "PC";
+    if (is(penult, 7, minor ? 0 : -1) && (triad(penult) === "maj" || triad(penult) === "aug"))
+      return "bVII-I";
   }
-  if (tonic && leading(penult)) return "IAC";
-  if (tonic && is(penult, 4)) return "PC";
-  if (tonic && is(penult, 7, minor ? 0 : -1) && !DIM_FAMILY.has(penult.quality)) return "bVII-I";
-  if (dominant(penult) && (is(final, 6) || is(final, 6, -1))) return "DC";
-  if (dominant(final)) return "HC";
+  const deceptive = minor
+    ? (is(final, 6, 0) && triad(final) === "maj") || (is(final, 6, 1) && triad(final) === "min")
+    : (is(final, 6, 0) && triad(final) === "min") || (is(final, 6, -1) && triad(final) === "maj");
+  if (dominant(penult) && deceptive) return "DC";
+  if (dominant(final) && !dominant(penult)) return "HC";
   return "none";
 }
 
-/** Diatonic triads (or seventh chords) of a seven-note key, I to vii. Minor keys use natural minor. */
+/**
+ * Diatonic triads (or seventh chords) of a seven-note key, I to vii. Built from the key's own scale; when a
+ * seventh stack has no quality in `CHORD_QUALITIES` (degree III augMaj7 of harmonic/melodic minor), falls back to
+ * its triad quality.
+ */
 export function diatonicChords(key: KeySpec, seventh = false): ChordId[] {
   return diatonicChordTones(key, seventh ? 4 : 3).map(({ root, notes }) => {
     const r = parsePcName(root);
     if (!r) throw new Error(`bad root ${root}`);
     const ivs = notes.slice(1).map((n) => mod(pcOfSpelled(parsePcName(n) ?? r) - pcOfSpelled(r), 12));
-    const quality = qualityOf(ivs);
+    const quality = qualityOf(ivs) ?? (seventh ? qualityOf(ivs.slice(0, 2)) : null);
     if (!quality) throw new Error(`no quality for ${notes.join(" ")}`);
     const rootPc = pcOfSpelled(r) as Pc;
     return { rootPc, root: nameOf(r), quality, bassPc: rootPc, ext: [] };

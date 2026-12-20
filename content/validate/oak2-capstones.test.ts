@@ -1,8 +1,8 @@
 // Oak 2.0 W4 F1 (docs/oak2/PLAN.md §2 fidelity rule 1, §6 F1; wave plan 2026-11-25-oak2-w4 Task 1): the book's
 // arranging moves on the capstones. `ends-on-purpose` is required on CF-A only (taught in core U09.L06) and a
-// suggestion on C6, C7, JC1–JC4, RC1, RC2; the seam, once-only and arc lines are suggestions on the capstones from C3
+// suggestion on C6, JC1–JC4, RC1, RC2; the seam, once-only and arc lines are suggestions on the capstones from C3
 // on whose brief is written in sections. A suggestion carries no skill, so failing one never becomes mastery
-// evidence, and it never blocks a pass. AC1 and AC2 keep their briefs.
+// evidence, and it never blocks a pass. AC1 and AC2 keep their checklist lines.
 import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { CapstoneDef, ComposeBriefEx, RubricRule } from "@oak/content-kit";
 import * as grader from "@oak/grader";
@@ -19,7 +19,7 @@ const BOOK_FNS = ["ends-on-purpose", "staggered-boundary", "unique-event", "arc"
 
 describe("the book's moves on the capstones (F1)", () => {
   test("ends-on-purpose is required on CF-A only", () => {
-    const optional = ["C6", "C7", "JC1", "JC2", "JC3", "JC4", "RC1", "RC2"];
+    const optional = ["C6", "JC1", "JC2", "JC3", "JC4", "RC1", "RC2"];
     for (const c of capstones) {
       const got = withFn(c, "ends-on-purpose").map((r) => r.required);
       const want = c.id === "CF-A" ? [true] : optional.includes(c.id) ? [false] : [];
@@ -43,23 +43,45 @@ describe("the book's moves on the capstones (F1)", () => {
           expect([c.id, r.id, r.skills]).toEqual([c.id, r.id, []]);
   });
 
+  test("length alone can check a bar or phrase. A supplied melody earns no arranging credit", () => {
+    for (const project of capstones)
+      for (const rule of rules(project)) {
+        if (rule.rule === "bars") for (const skill of rule.skills) expect(["R03", "F01"]).toContain(skill);
+        if (rule.rule === "custom" && rule.fn === "song-melody-kept")
+          expect([project.id, rule.required, rule.skills]).toEqual([project.id, true, []]);
+      }
+  });
+
   test("versions", () => {
-    const bumped = ["C3", "C4", "C6", "C7", "CF-A", "JC1", "JC2", "JC3", "JC4", "RC1", "RC2"];
+    const bumped = ["C1", "C5", "JC1", "X1", "X2", "AC1"];
     for (const c of capstones) {
-      const want = bumped.includes(c.id) ? 2 : 1;
+      const want =
+        c.id === "CF-A"
+          ? 7
+          : ["C3", "C7", "JC3"].includes(c.id)
+            ? 6
+            : c.id === "C4"
+              ? 5
+              : ["CF-T", "RC2"].includes(c.id)
+                ? 4
+                : ["C0", "C2", "C6", "JC2", "JC4", "RC1", "AC2"].includes(c.id)
+                  ? 3
+                  : bumped.includes(c.id)
+                    ? 2
+                    : 1;
       expect([c.id, c.version]).toEqual([c.id, want]);
       if (c.brief) expect([c.id, c.brief.version]).toEqual([c.id, want]);
     }
   });
 
-  test("AC1 and AC2 are unchanged", () => {
+  test("AC1 and AC2 keep the same required and suggested lines", () => {
     // The values at the W4 base commit (71e1916), read from content/capstones.ts before W4 edited it.
     const shape = (id: string) => {
       const c = capstoneById.get(id as never) as CapstoneDef;
       return { version: c.version, rubric: rules(c).map((r) => [r.id, r.required]) };
     };
     expect(shape("AC1")).toEqual({
-      version: 1,
+      version: 2,
       rubric: [
         ["melody", true],
         ["sound", true],
@@ -69,7 +91,7 @@ describe("the book's moves on the capstones (F1)", () => {
       ],
     });
     expect(shape("AC2")).toEqual({
-      version: 1,
+      version: 3,
       rubric: [
         ["extensions", true],
         ["swing", true],

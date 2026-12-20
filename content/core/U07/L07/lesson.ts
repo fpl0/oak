@@ -60,6 +60,15 @@ const S4_RULES: Matcher = {
       roles: ["melody"],
     },
     {
+      id: "both-bars",
+      label: "`vox` plays in both bar 2 and bar 4",
+      required: true,
+      skills: ["M07"],
+      rule: "custom",
+      fn: "call-response",
+      params: { a: "mel", b: "vox", unit: "bar", minTurns: 2 },
+    },
+    {
       id: "on-the-chords",
       label:
         "At least three in four of the `vox` notes on beats 1 and 3 are chord tones of the `chords:` line",
@@ -104,15 +113,15 @@ const MAKE_BEYOND = code(
 const MAKE_ONE_LINE = code(call("<[0 2 4 ~] [4 ~ 1 ~] [2 4 5 ~] [3 ~ 0 ~]>"));
 
 /** The Band's four-chord loop: I V vi IV. */
-const BAND = { band: "band.axis-4bar" } as const;
+const BAND = { band: "band.axis-4bar", feel: "straight" } as const;
 /** S4: drums and bass only; the code's own chords line sets the harmony. */
-const BAND_BASS = { band: "band.axis-4bar", tracks: ["drums", "bass"] } as const;
+const BAND_BASS = { band: "band.axis-4bar", tracks: ["drums", "bass"], feel: "straight" } as const;
 const NONE = { roll: false, staff: false, keyboard: false } as const;
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "U07.L07",
-  version: 4,
+  version: 6,
   title: "Call & Response",
   objective: "I can write a call in one part and a response in another part that answers it in the gap.",
   key: { tonic: "C", mode: "major" },
@@ -134,13 +143,14 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "two-voices",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen for how the piano and the Rhodes share the four bars: do they play at the same time, or take turns?",
+          "Tap with the piano using one hand and with the Rhodes using the other. When do both hands rest?",
         skills: [{ skill: "M07", w: 1 }],
         hints: null,
         tests: [],
+        recallCue: "Sing just the reply. Count the beats of space before the Rhodes answers the piano.",
         items: [
           {
             code: HOOK,
@@ -284,6 +294,12 @@ export default defineLesson({
             feedback: ["rubric.unmet"],
           },
           {
+            name: "bar 4 left silent",
+            response: { code: S4("[4 ~ 1 ~]", "[~ ~ ~ ~]") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
             name: "the response written on top of the call, in bars 1 and 3",
             response: { code: code(CHORDS, call(CALL), resp("<[4 ~ 1 ~] ~ [3 ~ 0 ~] ~>")) },
             expect: "fail",
@@ -301,10 +317,10 @@ export default defineLesson({
       exercise: {
         kind: "code-modify",
         id: "an-echo",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "`.off(1/4, x => x.scaleTranspose(2))` plays the call again a beat later, two degrees higher. Change the delay (1/4), the step (2), or both, and listen to where the echo lands. Keep `.off()` on the call. Done when the echo still sounds later than the call, not on top of it.",
+          "In `.off(1/4, x => x.scaleTranspose(2))`, the echo starts a beat later and two scale steps higher. Change the delay, the pitch shift or both. Keep a delayed copy you can hear.",
         skills: [{ skill: "M07", w: 1 }],
         code: { starter: ECHO_STARTER },
         reference: { solutions: [ECHO_REF], bars: 4 },
@@ -365,10 +381,10 @@ export default defineLesson({
       exercise: {
         kind: "dictation",
         id: "hear-the-reply",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
-          "Listen to the source: the piano calls in bars 1 and 3, and a Rhodes replies in bars 2 and 4, three notes a bar. Write the Rhodes' reply in the highlighted bars of the `vox` line, in `n`, in C major. Done when your reply matches it note for note.",
+          "The piano calls in bars 1 and 3. Write the Rhodes replies in bars 2 and 4 of `vox`. Match three notes and their rhythm in each reply, in C major. Any octave works.",
         skills: [
           { skill: "M07", w: 0.4 },
           { skill: "E07", w: 0.6 },
@@ -452,10 +468,10 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "call-then-answer",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Add a `vox:` line that answers the call in bars 2 and 4, while `mel` rests, for the quiet part of your song. Play it on the Rhodes, the organ or the piano. Done when the two lines take turns instead of playing together. End `vox` on degree 1 to bring the four bars home.",
+          "Write a `vox:` reply in bars 2 and 4 while `mel` rests. Choose Rhodes, organ or piano. Let the two parts take turns. For an extra challenge, end `vox` on degree 1, the C above F.",
         skills: [{ skill: "M07", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [4, 8],

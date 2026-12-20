@@ -2,10 +2,11 @@
 // warm-up or Practice, in Oak's voice (AUTHORING §5), and in words the learner has by the family's unlock lesson
 // (AUTHORING §7, §21.1): no term a later lesson introduces.
 import { describe, expect, test } from "bun:test";
+import type { Trial } from "@oak/api";
 import { families } from "../../../content/families.ts";
 import { defaultOrder } from "../../../content/syllabus.ts";
 import { terms } from "../../../content/terms.ts";
-import { exampleNoun, listenExampleLines, listenFor } from "./listen-for.ts";
+import { exampleNoun, listenExampleLines, listenFor, readingPreviewCounts } from "./listen-for.ts";
 
 const BANNED =
   /!|\bsimply\b|\bobviously\b|\beas(y|ily)\b|\blet['’]s\b|\byou should\b|\bawesome\b|\bamazing\b|\bjourney\b|\bmagic/i;
@@ -58,6 +59,34 @@ describe("listenFor", () => {
 });
 
 describe("listenExampleLines", () => {
+  test("the reading preview spells out attacks by bar without rounding other subdivisions", () => {
+    const rhythm = {
+      family: "fam.rhy.read",
+      params: { meter: "4/4", bars: 2 },
+      events: [
+        [0, 1],
+        [1, 8],
+        [5, 16],
+        [1, 1],
+      ].map((onset) => ({ onset })),
+    } as unknown as Trial;
+    expect(readingPreviewCounts(rhythm)).toBe(
+      "Bar 1. Hits on beat 1, the and of 1, the e of 2. Bar 2. Hits on beat 1.",
+    );
+    expect(readingPreviewCounts({ ...rhythm, params: { meter: "6/8" } })).toBeNull();
+    expect(
+      readingPreviewCounts({ ...rhythm, events: rhythm.events.map((e) => ({ ...e, onset: [1, 12] })) }),
+    ).toBeNull();
+  });
+  test("rhythm previews use the learner's level labels instead of category ids", () => {
+    expect(listenExampleLines(["syncopated-kick", "four-on-floor"], "fam.rhy.pulse", "rhythm-pulse")).toEqual(
+      ["1. Kicks between beats", "2. Steady four-beat groove"],
+    );
+    expect(listenExampleLines(["tied", "sixteenths"], "fam.rhy.read", "rhythm-read")).toEqual([
+      "1. Tied notes",
+      "2. Sixteenth notes",
+    ]);
+  });
   test("a function block names each example's function, never its letters (UX review round 2)", () => {
     const gen = families.find((f) => f.id === "fam.har.function")?.generator;
     expect(listenExampleLines(["T", "PD", "D"], "fam.har.function", gen)).toEqual([

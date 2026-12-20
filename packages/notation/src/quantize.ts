@@ -201,16 +201,22 @@ function noteValue(g: Grid, pos: Rat, end: Rat): Rat | null {
 
 /** The rest value at `pos`: aligned powers of two, dotted only for whole compound beats. */
 function restValue(g: Grid, pos: Rat, end: Rat, wholeBar: boolean): Rat | null {
-  if (wholeBar && notatable(g.W)) return g.W;
+  if (wholeBar && notatable(g.W) && (writtenOf(g.W)?.dots ?? 0) <= 1) return g.W;
   let limit = end;
+  let strongStart: Rat = [0, 1];
+  let strongEnd: Rat = g.W;
   const atStrong = R.eq(pos, [0, 1]) || isIn(g.strong, pos);
   for (const b of g.strong) {
-    if (R.lt(pos, b) && R.lt(b, limit)) {
-      if (atStrong) break;
-      limit = b;
-      break;
+    if (R.lte(b, pos)) {
+      strongStart = b;
+      continue;
     }
+    strongEnd = b;
+    if (R.lt(b, limit)) limit = b;
+    break;
   }
+  const inTripleQuarterGroup = !g.compound && R.eq(R.sub(strongEnd, strongStart), [3, 4]);
+  const inTripleCompound = g.compound && g.beats.length === 3 && R.eq(R.sub(strongEnd, strongStart), [9, 8]);
   if (!isBeatBoundary(g, pos)) {
     const nb = nextBeat(g, pos);
     if (R.lt(nb, limit)) limit = nb;
@@ -223,11 +229,20 @@ function restValue(g: Grid, pos: Rat, end: Rat, wholeBar: boolean): Rat | null {
     const stop = R.add(pos, v);
     const onBeats = isBeatBoundary(g, pos) && isBeatBoundary(g, stop);
     if (dots === 1) {
-      // A dotted rest only fills whole compound beats.
-      if (g.compound && onBeats) return v;
+      // A dotted rest only fills whole compound beats; in compound triple (9/8), never combine weak beats 2+3.
+      if (g.compound && onBeats) {
+        if (inTripleCompound && !atStrong && R.lt(nb, stop)) continue;
+        return v;
+      }
       continue;
     }
-    if (R.lt(nb, stop) ? onBeats : isMultipleOf(R.sub(pos, bs), v)) return v;
+    if (R.lt(nb, stop)) {
+      // In 3/4 and in a 3-quarter strong group (e.g. 5/4), never combine weak beats into a half rest.
+      if (inTripleQuarterGroup && !atStrong) continue;
+      if (onBeats) return v;
+    } else if (isMultipleOf(R.sub(pos, bs), v)) {
+      return v;
+    }
   }
   return null;
 }

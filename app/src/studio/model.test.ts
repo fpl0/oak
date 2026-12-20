@@ -14,6 +14,7 @@ import {
   bandReached,
   bandSetupFor,
   bandsForMeter,
+  deleteSketchQuestion,
   differsFrom,
   exportFileName,
   exportText,
@@ -32,6 +33,7 @@ import {
   OVER_BAND_CODE,
   ringsOf,
   sinceText,
+  sketchScale,
   soundFactsOf,
   strictLint,
   strictVerdict,
@@ -250,6 +252,7 @@ describe("versions", () => {
 
   test("labels and names", () => {
     expect(versionLabel(V())).toBe("v3");
+    expect(versionLabel(V({ note: "Quieter close\nI left a beat to breathe." }))).toBe("v3 · Quieter close");
     expect(versionLabel(V({ note: "Chorus idea" }))).toBe("v3 · Chorus idea");
     expect(isNamed(V({ note: "  " }))).toBe(false);
     expect(isNamed(V({ note: "Verse" }))).toBe(true);
@@ -272,13 +275,13 @@ describe("liner flags and export", () => {
       () => "Jazz-soul",
     );
     expect(flags).toEqual([
-      "Uses tools not yet unlocked: .gain(x)",
+      "From later lessons · .gain(x)",
       "Band: Oak (Jazz-soul style)",
       "Imported: review before running",
     ]);
   });
 
-  test("the exported file is the code with a comment header, and it still runs", async () => {
+  test("the exported file keeps the saved code and runs in Oak's local evaluator", async () => {
     // A version with a part (Oak's Blank plays nothing since Oak 2.0 W1), so "it still runs" is heard.
     const groove = 'setcpm(90/4)\n\ndrums: s("bd hh sd hh")\n';
     const text = exportText({ title: "Sketch 007" }, V({ version: 4, code: groove }), [
@@ -287,10 +290,53 @@ describe("liner flags and export", () => {
     expect(
       text.startsWith("// Sketch 007 (v4, 2026-11-11)\n// C major · 4/4 · 90 BPM\n// Band: Oak (Pop style)"),
     ).toBe(true);
-    expect(text.endsWith(`${groove.trimEnd()}\n`)).toBe(true);
+    expect(text.endsWith(groove)).toBe(true);
     expect((await evalHeadless(text, 1)).events).toHaveLength(4);
     expect(exportFileName("Sketch 007", 4)).toBe("sketch-007-v4.js");
     expect(exportFileName("¿Qué?", 1)).toBe("que-v1.js");
+  });
+
+  test("export names sounds to check without rewriting kit aliases, text or trailing space", () => {
+    const code = [
+      '// note: s("unused")',
+      `sample: s(\`\${dynamicSound}\`)`,
+      'drums: s("bd sd").bank("oak808")',
+      "hats: s('hh').bank('oak909')",
+      'other: s("cp").bank("RolandTR808")',
+      'keys: note("C4").s("plainkeys")',
+      'keys2: note("E4").sound("plainkeys")  ',
+    ].join("\r\n");
+    const text = exportText({ title: "Test sounds" }, V({ code }), []);
+    const header = text.split("\n\n")[0] ?? "";
+    expect(header).toContain("Oak's sound pack");
+    expect(header).toContain("oak808, oak909, RolandTR808");
+    expect(header).toContain("bd, sd, hh, cp, plainkeys");
+    expect(header).not.toContain("unused");
+    expect(header).not.toContain("dynamicSound");
+    expect(header).not.toContain("backing band");
+    expect(text.slice(header.length + 2)).toBe(code);
+  });
+
+  test("JS export keeps a saved sketch's key, meter, tempo and analysed span as comments", () => {
+    const code = 'setcpm(108/3)\nmel: note("<g4 a4 b4 c5 d5 e5 g5 a5 e5 d5 b4 g4>")\n';
+    const saved = V({ code, meter: "3/4", key: { tonic: "G", mode: "major" } });
+    const analysis = { bars: 12 } as NonNullable<SketchVersion["analysis"]>;
+    const text = exportText({ title: "Test waltz" }, { ...saved, analysis }, []);
+    expect(text).toContain("// G major · 3/4 · 108 BPM");
+    expect(text).toContain("// Saved analysis · 12 bars");
+    expect(text.endsWith(code)).toBe(true);
+    expect(exportText({ title: "Test waltz" }, saved, [])).not.toContain("Saved analysis");
+  });
+
+  test("a separate backing band stays in Oak and every header line remains a comment", () => {
+    const code = "  // Test text\n\n";
+    const saved = V({ code, band: { bandId: "band.axis-4bar", flavour: "flavour.jazz-soul", mutes: [] } });
+    const text = exportText({ title: "Two\r\nlines\u2028or more" }, saved, ["Note\u2029continued"]);
+    const header = text.split("\n\n")[0] ?? "";
+    expect(header.split("\n").every((line) => line.startsWith("// "))).toBe(true);
+    expect(header).not.toMatch(/[\r\u2028\u2029]/);
+    expect(header).toContain("backing band");
+    expect(text.slice(header.length + 2)).toBe(code);
   });
 });
 
@@ -351,6 +397,29 @@ describe("Wave 5: form and sound hints in the Studio", () => {
 describe("Wave 6: modes, meters and lens hints in the Studio", () => {
   const sites = (id: string) =>
     ({ "chord.seventh": "U12.L01", "tb.early": "U13.L01", "tb.meter.compound": "U13.L04" })[id] ?? null;
+  test("only a single explicit scale in learner parts suggests a Band key", () => {
+    const track = (tonic: string, source: "scale" | "declared" | "estimate" = "scale", band = false) => ({
+      track: "keys",
+      band,
+      spans: [
+        {
+          from: [0, 1] as const,
+          to: [1, 1] as const,
+          key: { tonic, mode: "major" as const },
+          scaleCtx: null,
+          source,
+        },
+      ],
+    });
+    const lead = track("D");
+    const keys = track("E");
+    const band = track("C", "scale", true);
+    expect(sketchScale({ keyContexts: [track("D", "estimate"), track("E", "declared"), band] })).toBeNull();
+    expect(sketchScale({ keyContexts: [lead, keys] })).toBeNull();
+    expect(sketchScale({ keyContexts: [{ ...lead, spans: [...lead.spans, ...keys.spans] }] })).toBeNull();
+    expect(sketchScale({ keyContexts: [lead, band, track("D")] })).toEqual({ tonic: "D", mode: "major" });
+  });
+
   test("a sketch's key offers each mode once its scale is unlocked, and always keeps the one it has", () => {
     expect(studioModes(new Set())).toEqual(["major", "minor"]);
     expect(studioModes(new Set(["scale.mixolydian", "scale.dorian"]))).toEqual([
@@ -362,9 +431,9 @@ describe("Wave 6: modes, meters and lens hints in the Studio", () => {
     expect(studioModes(new Set(), "phrygian")).toEqual(["major", "minor", "phrygian"]);
     expect(studioModes(new Set(), "harmonic minor")).toEqual(["major", "minor", "harmonic minor"]);
   });
-  test("12/8 joins the meters with the compound meters; 6/8 was always there", () => {
+  test("compound 9/8 and 12/8 join 6/8 after the compound meter lesson", () => {
     expect(studioMeters(new Set())).toEqual(["4/4", "3/4", "2/4", "6/8"]);
-    expect(studioMeters(new Set(["tb.meter.compound"]))).toEqual(["4/4", "3/4", "2/4", "6/8", "12/8"]);
+    expect(studioMeters(new Set(["tb.meter.compound"]))).toEqual(["4/4", "3/4", "2/4", "6/8", "9/8", "12/8"]);
     expect(studioMeters(new Set(), "12/8")).toContain("12/8");
   });
   test("a sketch with sevenths and pushes hears when its lenses open; a tip once they are there", () => {
@@ -383,5 +452,14 @@ describe("Wave 6: modes, meters and lens hints in the Studio", () => {
     expect(tips.map((t) => /Shift\+[IJV]/.exec(t)?.[0])).toEqual(["Shift+I", "Shift+J", "Shift+V"]);
     expect(musicLensTips(musicFactsOf(null), new Set(["chord.seventh"]))).toEqual([]);
     expect(musicLensHints(musicFactsOf(undefined), new Set(), sites)).toEqual([]);
+  });
+
+  test("deleteSketchQuestion pluralizes singular vs multiple versions", () => {
+    expect(deleteSketchQuestion("Blue Idea", 1)).toBe(
+      "Delete the sketch “Blue Idea” and its version? This cannot be undone.",
+    );
+    expect(deleteSketchQuestion("Blue Idea", 3)).toBe(
+      "Delete the sketch “Blue Idea” and all 3 versions? This cannot be undone.",
+    );
   });
 });

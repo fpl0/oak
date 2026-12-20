@@ -5,7 +5,14 @@
 import { clsx } from "clsx";
 import { Check, X } from "lucide-react";
 import { useRef } from "react";
-import { CIRCLE_MAJORS, CIRCLE_MINORS, type CircleKey, ringPoint } from "./circle.ts";
+import {
+  CIRCLE_MAJORS,
+  CIRCLE_MINORS,
+  type CircleKey,
+  KEY_CIRCLE_DEFAULT_SIZE,
+  keyCircleGeometry,
+  ringPoint,
+} from "./circle.ts";
 
 export interface KeyCircleProps {
   /** The picked key's text ("F# major"), or null. */
@@ -19,15 +26,15 @@ export interface KeyCircleProps {
   mark?: "ok" | "bad" | null;
   /** A revealed answer, outlined dashed. */
   answer?: string | null;
-  /** Diameter in px (default 288). */
+  /** Diameter in px (default 344). */
   size?: number;
   /** Label of the tab stop when nothing is picked. */
   idBase: string;
 }
 
 export function KeyCircle(p: KeyCircleProps) {
-  const size = p.size ?? 288;
-  const c = { x: size / 2, y: size / 2 };
+  const geo = keyCircleGeometry(p.size ?? KEY_CIRCLE_DEFAULT_SIZE);
+  const { size, center: c, outer, inner, rim } = geo;
   const root = useRef<HTMLDivElement>(null);
   const rings = p.rings ?? "both";
   const keys: CircleKey[] = [
@@ -62,9 +69,6 @@ export function KeyCircle(p: KeyCircleProps) {
     if (!p.disabled) focusKey(next);
   };
 
-  const outer = size * 0.335;
-  const inner = size * 0.2;
-  const rim = size * 0.455;
   return (
     <div
       ref={root}
@@ -76,7 +80,7 @@ export function KeyCircle(p: KeyCircleProps) {
       data-testid="key-circle"
     >
       <svg aria-hidden width={size} height={size} className="absolute inset-0 overflow-visible">
-        <circle cx={c.x} cy={c.y} r={size * 0.4} fill="var(--oak-surface)" stroke="var(--oak-border)" />
+        <circle cx={c.x} cy={c.y} r={geo.bgRadius} fill="var(--oak-surface)" stroke="var(--oak-border)" />
         <circle
           cx={c.x}
           cy={c.y}
@@ -85,12 +89,12 @@ export function KeyCircle(p: KeyCircleProps) {
           stroke="var(--oak-border)"
           strokeDasharray="2 4"
         />
-        <circle cx={c.x} cy={c.y} r={size * 0.12} fill="var(--oak-surface-2)" stroke="var(--oak-border)" />
+        <circle cx={c.x} cy={c.y} r={geo.hubRadius} fill="var(--oak-surface-2)" stroke="var(--oak-border)" />
         <text x={c.x} y={c.y - 3} textAnchor="middle" fontSize={10.5} fill="var(--oak-text-2)">
-          ♯ clockwise
+          <title>Sharps clockwise</title>♯ CW
         </text>
         <text x={c.x} y={c.y + 11} textAnchor="middle" fontSize={10.5} fill="var(--oak-text-2)">
-          ♭ anticlockwise
+          <title>Flats anticlockwise</title>♭ CCW
         </text>
       </svg>
       {keys.map((k) => {
@@ -99,7 +103,7 @@ export function KeyCircle(p: KeyCircleProps) {
         const on = picked === k;
         const isAnswer = p.answer === k.text;
         const mark = on ? (p.mark ?? null) : null;
-        const d = k.enharmonic ? 30 : minor ? 32 : 38;
+        const d = k.enharmonic ? geo.enharmonicDiameter : minor ? geo.minorDiameter : geo.majorDiameter;
         return (
           // biome-ignore lint/a11y/useSemanticElements: a key on the circle is a styled radio placed by angle
           <button
@@ -136,7 +140,7 @@ export function KeyCircle(p: KeyCircleProps) {
               <span
                 className={clsx(
                   "pointer-events-none absolute -top-1.5 -right-1.5 inline-flex size-4 items-center justify-center rounded-full",
-                  mark === "ok" ? "bg-accent text-on-accent" : "bg-issue text-white",
+                  mark === "ok" ? "bg-accent text-on-accent" : "bg-issue text-on-issue",
                 )}
               >
                 {mark === "ok" ? (

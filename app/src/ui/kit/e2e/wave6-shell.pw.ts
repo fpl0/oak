@@ -176,9 +176,7 @@ test("the advanced tracks: locked before U13.CP, then open and still being writt
   await page.keyboard.press("Escape");
   await expect(sheet).toBeHidden();
 
-  // After the U13 checkpoint: Jazz and Rhythm are open, and (Wave 7) their first lessons are written: the rail names
-  // each track's next session; still never a lock and never a badge (a track is optional). Arrangement & Sound is
-  // open too since U09.CP (its gate A.sound), so the rail names it with its next lesson (the side lessons first).
+  // After U13.CP all three optional tracks have a next lesson in the rail.
   const point = await seedFirst(page, ["tracks open (after U13.CP)"], "after U13.CP");
   expect(point).toMatch(/U13\.CP/);
   await page.goto("/settings/learning");
@@ -190,6 +188,8 @@ test("the advanced tracks: locked before U13.CP, then open and still being writt
   await expect(oak).not.toHaveAttribute("data-nav-pending", "true");
   // The tooltip says the same on keyboard focus; both themes and sizes.
   await page.locator('[data-nav="today"]').focus();
+  await page.keyboard.press("Tab");
+  await expect(page.locator('[data-nav="goals"]')).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(oak).toBeFocused();
   const tip = page.getByRole("tooltip");
@@ -330,7 +330,7 @@ test("after the core nothing in the navigation reads as finished, and what is op
   await page.goto("/settings/keys");
   const nav = page.getByRole("navigation", { name: "Main" });
   // Every destination is still there, none locked, none worded as an ending; the Oak says what is open on it.
-  await expect(nav.locator("[data-nav]")).toHaveCount(9);
+  await expect(nav.locator("[data-nav]")).toHaveCount(10);
   await expect(nav.locator('[data-nav="oak"]')).toHaveAttribute("data-nav-tracks", "open");
   const labels = await nav.locator("[data-nav]").evaluateAll((els) =>
     els.map((el) => ({
@@ -341,6 +341,7 @@ test("after the core nothing in the navigation reads as finished, and what is op
   );
   expect(labels.map((l) => l.id)).toEqual([
     "today",
+    "goals",
     "oak",
     "practice",
     "studio",

@@ -4,8 +4,10 @@
 // FeedbackPanel, all linked through one HighlightBus per instance. The roll and the staff come from the
 // static analysis path (the browser grader host), so they show code that has not been played; while it
 // plays, the adapter's paint clock drives the playhead and the highlights.
+
 import type { ChordLensId, LensId, LineLensId, MusicLensId, TrackLensId } from "@oak/api";
 import {
+  type CodeRange,
   type GradeResult,
   type HintLadder,
   type HintRung,
@@ -13,6 +15,7 @@ import {
   type LintContext,
   labelledLines,
   lineAt,
+  type MeterSpec,
   type PickupSpec,
   type UnlockableId,
 } from "@oak/content-kit";
@@ -33,10 +36,20 @@ import {
 } from "@oak/strudel";
 import { probeOf, type VisualProbe } from "@oak/strudel/probes";
 import { METERS } from "@oak/theory";
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  type Ref,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { SectionLoop } from "../lib/form-view.ts";
 import { FULL_HARMONY_DEPTH, type HarmonyDepth, harmonyDepth } from "../lib/harmony-lens.ts";
 import { MUSIC_LENS_UNLOCKS, TRACK_LENS_GATES } from "../lib/lenses.ts";
+import { performanceWindow } from "../lib/pickup.ts";
 import { probeFromHaps, probeUnlocked, type ScopePanelHostProps } from "../lib/scope-panel.ts";
 import {
   HIGHLIGHT_MS,
@@ -46,11 +59,12 @@ import {
   type TutorHighlight,
 } from "../tutor/context.ts";
 import { ChartPanel } from "./ChartPanel.tsx";
+import { BarReplay, ChordToneGuide, type PinnedBar } from "./ChordToneGuide.tsx";
 import { CircleOfFifths } from "./CircleOfFifths.tsx";
 import { WorkbenchClock } from "./clock.ts";
-import { isColourMode, keyPlanBars } from "./colour.ts";
+import { isColourMode, keyOfRibbon } from "./colour.ts";
 import { applyDepth, depthKey } from "./depth.ts";
-import { FeedbackPanel, InlineCode, viewOf } from "./FeedbackPanel.tsx";
+import { ABButtons, FeedbackPanel, InlineCode, viewOf } from "./FeedbackPanel.tsx";
 import { FormMap } from "./FormMap.tsx";
 import { ghostEvents, marksOf, unlocks } from "./feedback.ts";
 import { chordTonePercent, rangeLines } from "./harmony.ts";
@@ -59,10 +73,12 @@ import { Keyboard } from "./Keyboard.tsx";
 import type { KeyExtras } from "./KeyExtras.tsx";
 import { KeyPanel } from "./KeyPanel.tsx";
 import { MODE_TOOLS } from "./key-extras.ts";
+import { circleBar, sameKey } from "./key-tools.ts";
 import { TYPING_MAP, typedMidi } from "./keyboard-layout.ts";
+import { lensHelp, lensTab, lensView, revealLens } from "./lens-place.ts";
 import { type LensSource, useAppLensSource, useLensSourceKind } from "./lens-source.tsx";
 import { type StaffLabelMode, showsSwitcher, viewLabels } from "./lens-view.ts";
-import { alternationBars, barOfCycle, MAX_PIECE_BARS, pieceBarsOf, swingBadges } from "./lines.ts";
+import { alternationBars, barOfCycle, swingBadges } from "./lines.ts";
 import {
   clampRegion,
   defaultRegion,
@@ -89,14 +105,17 @@ import {
   type PanelState,
   panelAvailability,
   readStoredPanels,
+  shouldAutoEnableTrackLens,
   writeStoredPanels,
 } from "./panels.ts";
-import { FOLLOW_PAGE_BARS } from "./roll-layout.ts";
+import { pieceSpan } from "./piece-span.ts";
+import { defaultGutter, FOLLOW_PAGE_BARS, followBarsFor } from "./roll-layout.ts";
 import { ProbeView, ScopePanel } from "./ScopePanel.tsx";
 import { linearAxis, SectionRibbon } from "./SectionRibbon.tsx";
 import { StaffView } from "./StaffView.tsx";
-import { f0OfHap, probesInHap } from "./scope-view.ts";
+import { f0OfHap, probesInHap, sourceShapeSummary } from "./scope-view.ts";
 import { useWorkbenchServices } from "./services.tsx";
+import { chordHelp, soundHelp } from "./sound-help.ts";
 import { TransportBar, type TransportLenses } from "./TransportBar.tsx";
 import {
   DEVICE_LESSONS,
@@ -130,6 +149,56 @@ export interface WorkbenchFeedback {
   onRequestHint?: () => void;
 }
 
+export interface WorkbenchMusic {
+  model: WorkbenchModel;
+  /** A roll question. null until the learner has chosen a hit, absent for ordinary code navigation. */
+  pickedAnswer?: string | null;
+  clock: WorkbenchClock;
+  following: boolean;
+  silenced(track: string): boolean;
+  select(ids: string[]): void;
+}
+
+export interface WorkbenchEditor {
+  code: string;
+  readOnly: boolean;
+  boxed: boolean;
+  playing: boolean;
+  unplayed: boolean;
+  busy: boolean;
+  replay(): void;
+  setCode(code: string): void;
+  boxCount: number;
+  editBox(index: number): void;
+  flash(ranges: readonly CodeRange[]): void;
+}
+
+/** A lesson's listening controls share the existing play button and the clock that moves the roll. */
+export interface WorkbenchPlayback {
+  muted: ReadonlySet<string>;
+  playing: boolean;
+  busy: boolean;
+  toggle(): void;
+  clock: WorkbenchClock;
+  region: LoopRegion | null;
+}
+
+/** A host can audition the current draft with a temporary mix, using this Workbench's
+ * own transport, loop and practice tempo. An audition is never reported as a Run. */
+export interface WorkbenchListening {
+  editor: EditorHandle | null;
+  playing: boolean;
+  busy: boolean;
+  playedCode: string | null;
+  model: WorkbenchModel | null;
+  region: LoopRegion | null;
+  temporaryMix: MuteMap | null;
+  followDraft?(code: string, cycle: number | null, stop: () => void): void;
+  mix(next: MuteMap | null): void;
+  play(): Promise<boolean>;
+  stop(): void;
+}
+
 export interface WorkbenchProps {
   /** Editor slug: the editor ID is `oak_${id}_${n}_`. Unique per page. */
   id: string;
@@ -138,8 +207,18 @@ export interface WorkbenchProps {
   code: string;
   lessonCtx: LessonCtx;
   lint: LintContext;
+  /** Display only. The editor, save and lint contexts keep the actual course unlocks. */
+  displayTools?: ReadonlySet<string>;
+  /** Spell out Play and Stop while leaving the same single transport in control. */
+  playText?: boolean;
+  /** Explore strong-beat tensions in an editable Studio sketch. */
+  studyChords?: boolean;
+  /** A learner who tries a chord can follow it to the roll without switching tool sets. */
+  chordStudyRequest?: number;
   /** Which music views to show, in order. Default roll + staff. */
   views?: MusicView[];
+  /** Space to try new pitches beyond the notes already in a Studio sketch. */
+  exploreKeys?: boolean;
   /** A unit or lesson ID: U00–U04 show at most two of roll, staff and keyboard. */
   unit?: string;
   variant?: "full" | "compact" | "mini";
@@ -150,12 +229,27 @@ export interface WorkbenchProps {
    * The roll's colours and labels. Naming `labels` (a lesson step's `ui.rollLabels`) makes the content decide:
    * the lenses do not apply and their switches are hidden. Without it the shared lenses decide (Wave 3).
    */
-  roll?: { color?: RollColorMode; labels?: RollLabelMode };
+  roll?: {
+    color?: RollColorMode;
+    labels?: RollLabelMode;
+    /** Link n() to the degree and pitch of each visible note. Lesson hosts opt in. */
+    scaleGuide?: "open" | "available" | "off";
+    /** Repeat a visible melody's paired labels without opening the code guide. */
+    readMelody?: boolean;
+    /** An investigation may ask for the interval. Keep the keys and degrees, omit the measurement. */
+    compareKeys?: boolean;
+    drumLengths?: boolean;
+  };
   /**
    * The staff and its lines; `labels` (a step's `ui.staffLabels`) makes the content decide, as for the roll.
    * `kind: "lead"` shows the staff as a lead sheet (a step's `panels.staff: "lead"`, U07.L09).
    */
   staff?: { kind?: StaffKind; labels?: StaffLabelMode };
+  /** Explicit authored lead-sheet chord chart (1-based bars, 0 = pickup) and optional title (U07.L09). */
+  leadSheet?: {
+    chart?: readonly { bar: number; beat: number; symbol: string }[];
+    title?: string;
+  };
   /** A declared pickup (contracts §6.11): bar 0 is the pickup bar on the staff, the lead sheet and the chord band. */
   pickup?: PickupSpec | null;
   /**
@@ -186,9 +280,23 @@ export interface WorkbenchProps {
   analysisDebounceMs?: number;
   onChange?(code: string): void;
   onEvaluated?(outcome: EvalOutcome): void;
+  /** Mirrors editor and loop play/stop, including keyboard shortcuts and panic. */
+  onPlaybackChange?(playing: boolean): void;
+  /** A known recording or arrangement owns its rests at either end. */
+  fullSpan?: boolean;
   onModel?(model: WorkbenchModel): void;
+  /** Called once static analysis settles (model or error) so hosts can avoid contending with the initial run. */
+  onAnalyzed?(): void;
+  /** A lesson asks for one note on this very view. Reading the code or following playback never answers. */
+  point?: { source: "roll" | "staff"; id: string | null; onPick(id: string): void };
   /** Start playing as soon as the editor exists (Listen QA). */
   autoPlay?: boolean;
+  playbackHeader?(playback: WorkbenchPlayback): ReactNode;
+  listeningRef?: Ref<WorkbenchListening>;
+  /** A host's guide to the code currently in the editor. */
+  editorHeader?(editor: WorkbenchEditor): ReactNode;
+  /** A host's view of the music, linked to the editor and the same playback clock. */
+  musicHeader?(music: WorkbenchMusic): ReactNode;
   /** Extra controls rendered at the end of the transport row. */
   toolbar?: ReactNode;
   /**
@@ -198,11 +306,13 @@ export interface WorkbenchProps {
   abLabels?: { a: string; b: string };
   /** Loop region and metronome (ux §7.10 `L`, `[`/`]`, `M`). Default on, except in the mini variant. */
   loopControls?: boolean;
+  /** A free sketch may regroup an odd meter for the metronome, roll and staff. */
+  countGuide?: { meter: MeterSpec; change?(grouping: number[]): void };
   /**
    * `minimal`: the transport keeps play/stop, the bar counter and the mute chips only (no tempo, metre, key,
    * practice speed, solo or read-only badge): onboarding's first loop, before any of those words are taught.
    */
-  transport?: "full" | "minimal";
+  transport?: "full" | "minimal" | "first";
   /** Long loops: the roll shows this many bars at a time and follows the playhead. Default 16; 0 = off. */
   rollFollowBars?: number;
   /**
@@ -243,11 +353,16 @@ export interface WorkbenchProps {
    * shown, or hidden); it wins over the learner's switch. Without it the shared lenses decide, inside a step too.
    */
   musicLenses?: Partial<Record<MusicLensId, boolean>>;
+  /** Start this question with the guides off. Toggling them here leaves
+   * every other step and the saved Studio preference alone. */
+  guideTonesOnRequest?: boolean;
   /**
    * Wave 7 (wave7.md §4.2): a host's choice for one of the advanced tracks' lenses (a lesson step that needs the
    * clave shown); it wins over the learner's switch. Without it the shared lenses decide, inside a step too.
    */
   trackLenses?: Partial<Record<TrackLensId, boolean>>;
+  /** Hide the odd-meter grouping caption and count ruler (an investigation asking the learner to find the grouping). */
+  hideOddFacts?: boolean;
   /**
    * A change of this value puts `code` into the editor again even when `code` is the same string as before (d15:
    * "Start from Oak's copy" pressed after the learner edited a Make that opened with Oak's copy or their sketch).
@@ -258,7 +373,7 @@ export interface WorkbenchProps {
    * starts looping where today's code plays) and again whenever `seq` changes: `region` loops those bars, `null` plays
    * the whole piece. Whatever is playing restarts with it (a changed Band included); `play` starts it when nothing is.
    */
-  loopRequest?: { seq: number; region: LoopRegion | null; play?: boolean };
+  loopRequest?: { seq: number; region: LoopRegion | null; play?: boolean; resetRegion?: boolean };
   /** The words on a track's mute chip (a unit song tells today's code, yours and Oak's apart). Default: the label. */
   trackLabel?(track: string): string;
   /**
@@ -267,8 +382,14 @@ export interface WorkbenchProps {
    * Absent: one chip per track, as `tracks` reads.
    */
   trackChips?: {
-    chipsOf(tracks: readonly string[]): { id: string; label: string }[];
-    mutesOf(state: Pick<MuteMap, "muted" | "solo">, tracks: readonly string[]): MuteMap;
+    chipsOf(tracks: readonly string[]): {
+      id: string;
+      label: string;
+      shortLabel?: string;
+      role?: string;
+      group?: "today" | "song";
+    }[];
+    mutesOf(state: Pick<MuteMap, "muted" | "solo" | "alsoSolo">, tracks: readonly string[]): MuteMap;
   };
   /**
    * Oak 2.0 W1 (focus one part): while set, every other labelled line of the learner's code is muted through the
@@ -282,6 +403,11 @@ export interface WorkbenchProps {
   lintFloor?: "info" | "error";
   /** Oak 2.0 W1: the live editor handle once created, `null` when it is disposed (editor slots use it). */
   onHandle?(h: EditorHandle | null): void;
+  /**
+   * When true, an outer host (e.g. Transcribe's ProjectPage) owns transport shortcuts (`Space`, `L`, `[`/`]`, `T`)
+   * so Workbench lets those keys bubble instead of intercepting them when focus is inside the Workbench.
+   */
+  externalTransport?: boolean;
 }
 
 interface RunIssue {
@@ -312,7 +438,12 @@ const sameUnlocked = (a: ReadonlySet<UnlockableId>, b: ReadonlySet<UnlockableId>
 
 /** The line-lens switches (Wave 5, wave5.md §4.3): label, key and title. */
 const LINE_SWITCHES: readonly { id: LineLensId; label: string; keys: string; title: string }[] = [
-  { id: "sections", label: "Sections", keys: "Shift+O", title: "The section ribbon over the roll" },
+  {
+    id: "sections",
+    label: "Sections",
+    keys: "Shift+O",
+    title: "Show sections above the music and select one to loop it",
+  },
   {
     id: "bassRoles",
     label: "Bass roles",
@@ -367,7 +498,12 @@ const CHORD_SWITCHES: readonly { id: ChordLensId; label: string; keys: string; t
     keys: "Shift+H",
     title: "Chord symbols on the chord band and the staff",
   },
-  { id: "romanNumerals", label: "Numerals", keys: "Shift+R", title: "Roman numerals in the key" },
+  {
+    id: "romanNumerals",
+    label: "Numerals",
+    keys: "Shift+R",
+    title: "Identify chords by their place in the key",
+  },
 ];
 
 export function Workbench(props: WorkbenchProps) {
@@ -392,30 +528,50 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
   const [handle, setHandle] = useState<EditorHandle | null>(null);
   const [playing, setPlaying] = useState(false);
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  const startGenRef = useRef(0);
+  const draftStop = useRef<(() => void) | null>(null);
+  const [audibleDraft, setAudibleDraft] = useState<string | null>(null);
   const [playedCode, setPlayedCode] = useState<string | null>(null);
   const [mutes, setMutes] = useState<MuteMap>(props.initialMutes ?? NO_MUTES);
+  const [temporaryMix, setTemporaryMix] = useState<MuteMap | null>(null);
+  const heard = temporaryMix ?? mutes;
+  const auditioning = useRef(false);
   /** The chips' mute and solo, by chip id, while the host groups tracks into chips (`trackChips`). */
   const [chipMutes, setChipMutes] = useState<MuteMap>(NO_MUTES);
   const [practice, setPractice] = useState<PracticeTempo>(1);
   const [width, setWidth] = useState(1024);
+  const [measured, setMeasured] = useState(false);
   const [availHeight, setAvailHeight] = useState(Number.POSITIVE_INFINITY);
   const [tab, setTab] = useState<ViewTab>(props.initialTab ?? "roll");
   const [typing, setTyping] = useState(false);
   const [octave, setOctave] = useState(4);
   const [pressed, setPressed] = useState<ReadonlySet<number>>(new Set());
+  const pressedRef = useRef<Set<number>>(new Set());
   /** What the last Run said about the code it ran: an error (friendly text) or "ran, but silent". */
   const [runIssue, setRunIssue] = useState<RunIssue | null>(null);
   /** Wave 5: the panels the last run's code asked for (`.scope()`, `.fscope()`) and its first cycle's haps (probes). */
   const [codePanels, setCodePanels] = useState<readonly ScopePanelId[]>([]);
-  const [runHaps, setRunHaps] = useState<{ haps: LiveHap[]; cps: number } | null>(null);
+  const [runHaps, setRunHaps] = useState<{
+    haps: LiveHap[];
+    cps: number;
+    shapes: string | null;
+    firstNoteOnly: boolean;
+  } | null>(null);
   const liveHandle = useRef<EditorHandle | null>(null);
   const variant = props.variant ?? "full";
-  const meter = METERS[props.lessonCtx.meter];
+  const guide = props.countGuide?.meter.id === props.lessonCtx.meter ? props.countGuide : null;
+  const meter = guide?.meter ?? METERS[props.lessonCtx.meter];
   // An arranged song is analysed, drawn and looped whole (Wave 5): its bars, not the step's loop, when longer.
   // Wave 6: so is a key plan (`.scale("<C4:major!4 D4:major!4>")`): the lift is inside what is read and looped.
+  // In fullSpan hosts (Capstones, Transcribe), also expand to the longest written `<…>` alternation so multi-bar
+  // charts (e.g. JC1's 16-bar changes) analyse and chart in full without asking the learner to set a length.
   const loopBars = useMemo(
-    () => Math.max(pieceBarsOf(code, props.lessonCtx.loopBars), Math.min(MAX_PIECE_BARS, keyPlanBars(code))),
-    [code, props.lessonCtx.loopBars],
+    () =>
+      props.fullSpan
+        ? Math.max(pieceSpan(code, props.lessonCtx.loopBars), alternationBars(code))
+        : pieceSpan(code, props.lessonCtx.loopBars),
+    [code, props.lessonCtx.loopBars, props.fullSpan],
   );
   const loopControls = (props.loopControls ?? true) && variant !== "mini";
   const [loopOn, setLoopOn] = useState(() => (props.loopRequest?.region ?? null) !== null);
@@ -423,6 +579,10 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
     () => props.loopRequest?.region ?? defaultRegion(loopBars),
   );
   const region = clampRegion(regionRaw, loopBars);
+  const pad = props.lessonCtx.pickupStart ?? 0;
+  const span = performanceWindow(region.from, region.bars, pad);
+  const total = useRef(loopBars);
+  total.current = loopBars;
   const [metronomeOn, setMetronomeOn] = useState(false);
   // A lead sheet is drawn from the analysed staff (its melody and the chords); the analysis engraves the full one.
   const staffKind: StaffKind = props.staff?.kind === "lead" ? "auto" : (props.staff?.kind ?? "auto");
@@ -432,15 +592,22 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
     return clampViews(wanted, { early: isEarlyUnit(props.unit) });
   }, [props.views, props.unit, variant]);
 
-  // The Band parts heard: the step's tracks, less the ones muted here (the chord band reads only these).
-  const bandHeard = props.band ? props.band.tracks.filter((r) => !mutes.muted.has(`band.${r}`)) : null;
+  // The Band parts heard: the step's tracks, less any silenced by mutes, solo, or a temporary mix.
+  const bandHeard = props.band ? heardBandTracks(props.band.tracks, heard) : null;
   // Wave 7: jazz glyphs once the learner reads them (J1.L02), on the chord band and the staff alike.
+  const unlockedSet = props.displayTools ?? (props.lint.unlocked as ReadonlySet<string>);
+  // Previewing Studio's tools should not silently turn a first Am into A–. Before the glyph lesson
+  // an experienced player can still try jazz spelling for this sketch without changing any unlocks.
+  const [previewJazz, setPreviewJazz] = useState(false);
+  const jazzPreview = unlockedSet.has(JAZZ_GLYPHS_TOOL) && !props.lint.unlocked.has(JAZZ_GLYPHS_TOOL);
   const jazzGlyphs =
-    props.source !== null && (props.lint.unlocked as ReadonlySet<string>).has(JAZZ_GLYPHS_TOOL);
+    props.source !== null && unlockedSet.has(JAZZ_GLYPHS_TOOL) && (!jazzPreview || previewJazz);
   const analysis = useAnalysis(grader, code, {
     bandHeard,
     bars: loopBars,
+    defaultBpm: props.lessonCtx.defaultBpm,
     meter: props.lessonCtx.meter,
+    guideMeter: meter,
     key: props.lessonCtx.key,
     lint: props.lint,
     band: props.band ?? null,
@@ -452,13 +619,13 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
   });
   const source = props.source;
   // --- Wave 6: how deep the labels write for this learner (never ahead of the course) -----------------
-  const unlockedKey = [...(props.lint.unlocked as ReadonlySet<string>)].sort().join(",");
+  const unlockedKey = [...unlockedSet].sort().join(",");
   const completed = source?.completedLessons ?? NO_LESSONS;
   const depth: HarmonyDepth = useMemo(() => {
     if (props.harmonyDepth) return props.harmonyDepth;
     if (!source) return FULL_HARMONY_DEPTH;
     const done = props.lessonId ? new Set([...completed, props.lessonId]) : completed;
-    return harmonyDepth(props.lint.unlocked as ReadonlySet<string>, done);
+    return harmonyDepth(unlockedSet, done);
     // `unlockedKey` stands for the set's contents (hosts pass a new Set each render).
   }, [props.harmonyDepth, source === null, completed, props.lessonId, unlockedKey]);
   const dKey = depthKey(depth);
@@ -488,7 +655,13 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
   const lineLenses = labels.mode === "lenses" && variant !== "mini" ? (source?.lines ?? null) : null;
   const lineLensBar = lineLenses !== null && LINE_SWITCHES.some((l) => lineLenses.available[l.id] === true);
   const lensBar = variant !== "mini" && (showsSwitcher(source, labels.mode) || chordLensBar || lineLensBar);
-  const unlockedSet = props.lint.unlocked as ReadonlySet<string>;
+  // The lesson grants the tool during its first feature reveal. The global lens
+  // catches up only after completion, so use the same release as the visible roll.
+  const degreeLabelsVisible =
+    labels.note.degree &&
+    (labels.hover.degree || unlockedSet.has("tb.feature.degree-labels")) &&
+    model?.code === code;
+  const scaleGuide = degreeLabelsVisible ? (props.roll?.scaleGuide ?? "off") : "off";
   // Wave 6: guide tones, the key ribbon and the beat grid. No step names them, so the learner's switch decides
   // inside a step too (a host's `musicLenses` wins); each exists once its tool is unlocked, the lesson being
   // taken included, and its switch shows only where the piece has something for it to draw.
@@ -504,18 +677,24 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
     keyPlan: (colour?.keys.length ?? 0) > 1,
     beatGrid: (colour?.rhythm?.grid ?? null) !== null || (colour?.rhythm?.pushes.size ?? 0) > 0,
   };
+  const [guidesShownFor, setGuidesShownFor] = useState<string | null>(null);
+  const localGuides = (id: MusicLensId) => id === "guideTones" && props.guideTonesOnRequest;
   const musicOn = (id: MusicLensId): boolean => {
     if (variant === "mini") return false;
     const host = props.musicLenses?.[id];
     if (host !== undefined) return host;
-    return music !== null && musicOpen(id) && music.prefs[id];
+    return (
+      music !== null && musicOpen(id) && (localGuides(id) ? guidesShownFor === props.id : music.prefs[id])
+    );
   };
   const musicSwitches = MUSIC_SWITCHES.filter(
     (m) => props.musicLenses?.[m.id] === undefined && musicOpen(m.id) && musicHas[m.id],
   );
   const toggleMusicLens = (id: MusicLensId) => {
     if (!music || !musicSwitches.some((m) => m.id === id)) return;
-    music.toggle(id);
+    if (localGuides(id)) {
+      setGuidesShownFor((prev) => (prev === props.id ? null : props.id));
+    } else music.toggle(id);
   };
   // What the learner has been taught, for the key panel's Wave 6 rows.
   const taught = (lesson: string): boolean =>
@@ -533,6 +712,8 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
     hasStaff: views.includes("staff"),
     hasRoll: views.includes("roll"),
   });
+  if (props.studyChords && props.chordStudyRequest && views.includes("roll"))
+    panelAvailable["chord-tones"] = true;
   const [panelPrefs, setPanelPrefs] = useState<PanelState>(() =>
     initialPanelState(readStoredPanels(), props.initialPanels, panelMode),
   );
@@ -565,6 +746,7 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
   const leadSheet = props.staff?.kind === "lead" || panelsOpen.lead;
 
   // The model of the code that is playing (the clock highlights that, not an unplayed edit).
+  const [pinnedBar, pinBar] = useState<PinnedBar | null>(null);
   const playedModel = useRef<WorkbenchModel | null>(null);
   if (model && model.code === playedCode) playedModel.current = model;
   const modelRef = useRef(model);
@@ -577,6 +759,18 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
     bus.setEvents(model?.events ?? [], model?.abc ?? null);
     if (model) propsRef.current.onModel?.(model);
   }, [bus, model]);
+
+  useEffect(() => {
+    if (!analysis.pending && (analysis.model !== null || analysis.error !== null)) {
+      propsRef.current.onAnalyzed?.();
+    }
+  }, [analysis.pending, analysis.model, analysis.error]);
+
+  const pickedId = props.point?.id;
+  useEffect(() => {
+    if (!pickedId || !model?.byId.has(pickedId) || bus.get().selected.events[0] === pickedId) return;
+    bus.select({ events: [pickedId] }, "feedback");
+  }, [bus, model, pickedId]);
 
   // The tutor's references ([[bars:3-4]], [[note:F#4]], a review's bar chip) light the learner's notes on the
   // roll, the staff and in the code for HIGHLIGHT_MS, unless the learner points at something else meanwhile.
@@ -625,6 +819,16 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
   // ranges: after an edit the box is drawn where the region is now, not where the starter had it.
   const targetRegions = props.targetRegions === true;
   const [targetText, setTargetText] = useState<string | undefined>(undefined);
+  // Even an empty box has a range (a caret). No live boxes on a boxed starter
+  // means a restored draft changed the locked text. Keep it available for copying.
+  const boxedStarter =
+    typeof props.readOnly === "object" && props.readOnly.editable.length ? props.readOnly.starter : undefined;
+  const incompatible = targetRegions && boxedStarter !== undefined && targetText === "";
+  const [keptDraft, setKeptDraft] = useState<{ id: string; starter: string; code: string } | null>(null);
+  const previousDraft =
+    keptDraft?.id === props.id && keptDraft.starter === boxedStarter && code === boxedStarter
+      ? keptDraft.code
+      : null;
   useEffect(() => {
     if (!handle || handle.disposed) return;
     const live = targetRegions ? handle.editableRanges() : null;
@@ -656,7 +860,11 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
     const opts: EditorOptions = {
       id,
       initialCode: p.code,
-      lessonCtx: p.lessonCtx,
+      // Pick up length and meter changes on Run without remounting CodeMirror.
+      get lessonCtx() {
+        const ctx = propsRef.current.lessonCtx;
+        return ctx.pickupStart ? { ...ctx, loopBars: total.current } : ctx;
+      },
       lint: p.lint,
       band: p.band ?? null,
       hooks: {
@@ -679,18 +887,40 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
           setCodePanels(outcome.panels ?? []);
           try {
             const live = liveHandle.current;
-            if (live && !live.disposed) setRunHaps({ haps: live.queryHaps(0, 1), cps: outcome.cps ?? 0.5 });
+            if (live && !live.disposed) {
+              const { scopePanel, lessonCtx } = propsRef.current;
+              const showWave = scopePanel?.panels.includes("scope");
+              const bars = showWave ? Math.min(lessonCtx.loopBars, 8) : 1;
+              const played = live.queryHaps(0, bars);
+              const source = scopePanel?.source;
+              const voices =
+                source?.kind === "track" ? played.filter((h) => h.track === source.label) : played;
+              setRunHaps({
+                haps: bars > 1 ? played.filter((h) => h.begin < 1) : played,
+                cps: outcome.cps ?? 0.5,
+                shapes: showWave && lessonCtx.loopBars <= 8 ? sourceShapeSummary(voices, bars) : null,
+                firstNoteOnly: voices.length > 1 && scopePanel?.probe?.kind === "harmonics",
+              });
+            }
           } catch {
             setRunHaps(null);
           }
           analysis.analyzeNow(outcome.code);
-          if (outcome.cps !== null && practiceRef.current !== 1)
+          const scaled = liveHandle.current as
+            | (EditorHandle & { setCpsScale?: (scale: number) => void })
+            | null;
+          if (outcome.cps !== null && practiceRef.current !== 1 && typeof scaled?.setCpsScale !== "function")
             oak.transport.setCps(outcome.cps * practiceRef.current);
-          // A Run while the loop region is on: the new code takes over the loop (the editor itself
-          // started playing; the loop player replaces it).
-          if (loopOnRef.current) setTimeout(() => loopRef.current.handOver(outcome.code), 0);
+          // A Run while the loop region is on: stop the main editor immediately so bar 1 never bursts,
+          // then hand over to the loop player.
+          if (loopOnRef.current && !auditioning.current) {
+            liveHandle.current?.stop();
+            queueMicrotask(() => loopRef.current.handOver(outcome.code));
+          }
         }
-        propsRef.current.onEvaluated?.(outcome);
+        // The editor always reports evaluations for its live views. A listening comparison
+        // must not enter the Studio's normal Run-to-save path.
+        if (!auditioning.current) propsRef.current.onEvaluated?.(outcome);
       },
       onToggle: (on) => {
         setPlaying(on);
@@ -707,7 +937,13 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
     };
     if (p.readOnly !== undefined) opts.readOnly = p.readOnly;
     const h = oak.createEditor(el, opts);
+    h.view.contentDOM.setAttribute("aria-label", "Strudel code");
     liveHandle.current = h;
+    (h as EditorHandle & { setCpsScale?: (scale: number) => void }).setCpsScale?.(practiceRef.current);
+    // Comparison loops replace the editor in place. Its initial text isn't an
+    // edit, but subsequent analysis and the region length need the new source too.
+    setCode(p.code);
+    setMutes(p.initialMutes ?? NO_MUTES);
     if (p.initialMutes) h.setMutes(p.initialMutes);
     setHandle(h);
     if (p.autoPlay) {
@@ -716,6 +952,20 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
       });
     }
     return () => {
+      startGenRef.current += 1;
+      busyRef.current = false;
+      setBusy(false);
+      // Unconditionally stop auxiliary players (loop, A/B, key preview) when the editor ID changes or unmounts.
+      loopStopRef.current();
+      abRef.current?.stop();
+      previewRef.current.stop();
+      setPlaying(false);
+      setPlayedCode(null);
+      playedModel.current = null;
+      setRunIssue(null);
+      setRunHaps(null);
+      setCodePanels([]);
+      pinBar(null);
       setHandle(null);
       liveHandle.current = null;
       clock.stop();
@@ -740,6 +990,11 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
   useEffect(() => {
     if (handle && !handle.disposed) handle.setBand(props.band ?? null);
   }, [handle, props.band]);
+  useEffect(() => {
+    if (handle && !handle.disposed) {
+      (handle as EditorHandle & { setCpsScale?: (scale: number) => void }).setCpsScale?.(practice);
+    }
+  }, [handle, practice]);
   // Oak 2.0 W1: the host sees the handle (editor slots), and sets the lint floor (jam shows only errors).
   useEffect(() => {
     propsRef.current.onHandle?.(handle);
@@ -765,10 +1020,22 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
     let prev = bus.get();
     return bus.subscribe((s) => {
       if (handle.disposed) return;
+      const point = propsRef.current.point;
+      if (point && s.selected !== prev.selected && s.selected.source === point.source) {
+        const id = s.selected.events.find((event) => modelRef.current?.byId.get(event)?.band === false);
+        if (id && id !== point.id) point.onPick(id);
+      }
       if (s.hover !== prev.hover && s.hover.source !== "code" && s.hover.code.length > 0) {
         handle.flashRanges(s.hover.code);
       }
-      if (s.selected !== prev.selected && s.selected.source !== "code" && s.selected.code.length > 0) {
+      if (
+        s.selected !== prev.selected &&
+        (s.selected.source === "scale-guide" ||
+          (point && (s.selected.source === point.source || s.selected.source === "feedback")))
+      ) {
+        // Keep focus on the guide or answer controls so the learner can choose a different note.
+        handle.flashRanges(s.selected.code);
+      } else if (s.selected !== prev.selected && s.selected.source !== "code" && s.selected.code.length > 0) {
         const first = s.selected.code[0];
         if (first) suppressCursor.current = `${first.from}:${first.to}`;
         handle.focusRanges(s.selected.code);
@@ -789,27 +1056,71 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
     () =>
       clock.subscribe((f) => {
         const bars = modelRef.current?.bars ?? 1;
-        const bar = f.playing && bars > 0 ? Math.floor(f.audibleCycle % bars) : 0;
+        // The output latency offset can put the first frame just before zero. Match the counter
+        // instead of wrapping that frame to the final key of the piece.
+        const bar = f.playing && bars > 0 && f.audibleCycle >= 0 ? Math.floor(f.audibleCycle % bars) : 0;
         setKeyBar((b) => (b === bar ? b : bar));
       }),
     [clock],
   );
-  const keyNow = model ? (keyAtCycle(model.keySpans, keyBar) ?? model.key) : keySpec;
-  const keysOfPiece = useMemo(() => (model ? pieceKeys(model.keySpans) : []), [model]);
+  const chordScales =
+    model !== null &&
+    model.keySpans.length >= 2 &&
+    model.colour?.keys.length === 1 &&
+    sameKey(model.key, model.colour.keys[0]?.key ?? null);
+  const keyNow = model
+    ? chordScales
+      ? model.key
+      : (keyAtCycle(model.keySpans, keyBar) ?? model.key)
+    : keySpec;
+  const keysOfPiece = useMemo(
+    () => (model ? (chordScales && model.key ? [model.key] : pieceKeys(model.keySpans)) : []),
+    [model, chordScales],
+  );
   const anyPanel = panelsOpen.key || panelsOpen.circle;
+  // The introductory investigation follows a four-key plan, before relative minors or modulation.
+  // Keep the picture next to the music, and the audition separate from the learner's plan.
+  const circleGuide = panelMode === "content" && props.lessonId === "U03.L07" && panelsOpen.circle;
   const preview = useKeyPreview({
     oak,
     handle,
-    pieceKey: model?.keySpans[0]?.key ?? null,
+    pieceKey: chordScales ? (model?.key ?? null) : (model?.keySpans[0]?.key ?? null),
     bars: loopBars,
     cps: model?.cps ?? 0.5,
     lint: props.lint,
-    readOnly: props.readOnly === true,
+    readOnly: circleGuide || props.readOnly === true,
+    firstBarOnly: circleGuide,
+    rate: practice,
     band: props.band ?? null,
     mutes,
   });
   const previewRef = useRef(preview);
   previewRef.current = preview;
+  const previewKey = circleGuide ? preview.playing : null;
+  const previewRoll = useMemo(
+    () => (previewKey && model ? circleBar(model, previewKey) : null),
+    [previewKey, model],
+  );
+  // The guided preview plays through the hidden player, so the editor's paint
+  // hook is idle. Follow the audible bar until Stop or another player takes over.
+  useEffect(() => {
+    if (!previewRoll) return;
+    const owner = oak.coordinator.get();
+    let frame = 0;
+    const tick = () => {
+      if (oak.coordinator.get() !== owner) return;
+      const position = Math.max(0, oak.transport.audibleCycle()) % 1;
+      clock.tick(position);
+      bus.setPlaying(activeAt(previewRoll, position));
+      frame = requestAnimationFrame(tick);
+    };
+    tick();
+    return () => {
+      cancelAnimationFrame(frame);
+      clock.stop();
+      bus.setPlaying([]);
+    };
+  }, [bus, clock, oak, previewRoll]);
   // Closing the panels (or leaving) ends a preview.
   useEffect(() => {
     if (!anyPanel) previewRef.current.stop();
@@ -822,7 +1133,12 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
     target: props.target && props.target.audible !== "never" ? props.target.code : null,
     bars: loopBars,
     cps: model?.cps ?? 0.5,
-  });
+    rate: practice,
+    band: props.band ?? null,
+    lessonCtx: props.lessonCtx,
+  } as Parameters<typeof useAB>[0]);
+  const abRef = useRef(ab);
+  abRef.current = ab;
 
   // --- loop region and metronome (ux §3.4, §7.10) ------------------------------------------------
   const loop = useLoopPlayback({
@@ -837,10 +1153,12 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
     lint: props.lint,
     loopBars,
     band: props.band ?? null,
-    mutes,
-    region,
+    mutes: heard,
+    region: span,
     rate: practice,
   });
+  const loopStopRef = useRef<() => void>(() => {});
+  loopStopRef.current = loop.stop;
   const loopOnRef = useRef(loopOn);
   loopOnRef.current = loopOn;
   const loopRef = useRef({
@@ -848,9 +1166,12 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
   });
   loopRef.current.handOver = (code: string) => {
     if (!loopOnRef.current || !handle || handle.disposed) return;
-    if (handle.playing || loop.playing) void restartLoop(code);
+    void restartLoop(code);
   };
   const anyPlaying = playing || loop.playing;
+  useEffect(() => {
+    propsRef.current.onPlaybackChange?.(anyPlaying);
+  }, [anyPlaying]);
   /**
    * (Re)starts the loop player and records the code it now plays. The roll's "preview · not playing" badge compares
    * the model with the played code, and only the editor's own Run reports that code: without this, a loop that is
@@ -858,7 +1179,11 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
    */
   const restartLoop = async (code: string) => {
     const out = await loop.start(code);
-    if (out?.ok) setPlayedCode(out.code);
+    if (out?.ok) {
+      setPlayedCode(out.code);
+      // A song's Make starts in a loop and bypasses the editor's onEvaluated callback.
+      setCodePanels(out.panels ?? []);
+    }
     return out;
   };
   /**
@@ -875,12 +1200,17 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
     return out;
   };
 
-  const metronome = useMemo(() => new Metronome(oak, meter), [oak, meter]);
+  const clickStart = loop.playing ? (span.from < 1 ? span.from : 0) : pad;
+  const clickLength = clickStart ? (loop.playing ? span.bars : loopBars - pad) : 0;
+  const metronome = useMemo(
+    () => new Metronome(oak, meter, clickStart ? { from: clickStart, bars: clickLength } : undefined),
+    [oak, meter, clickStart, clickLength],
+  );
   useEffect(() => {
-    if (metronomeOn) metronome.start();
+    if (metronomeOn && (playing || loop.playing)) metronome.start();
     else metronome.stop();
     return () => metronome.stop();
-  }, [metronome, metronomeOn]);
+  }, [metronome, metronomeOn, playing, loop.playing]);
 
   const reportLoop = (on: boolean, r: LoopRegion) => propsRef.current.onLoopChange?.({ on, region: r });
   const toggleLoop = () => {
@@ -910,21 +1240,32 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
     if (!req || req.seq === loopSeq.current) return;
     loopSeq.current = req.seq;
     const on = req.region !== null;
-    const r = req.region ? clampRegion(req.region, loopBars) : region;
+    // The full song and today's sketch have different bar numbers. On a mode change, drop the previous
+    // mode's proposed loop even when looping is off. Ordinary stops still remember the selected bars.
+    const r = req.region
+      ? clampRegion(req.region, loopBars)
+      : req.resetRegion
+        ? defaultRegion(loopBars)
+        : region;
     setLoopOn(on);
-    if (req.region) setRegion(r);
+    if (req.region || req.resetRegion) setRegion(r);
     reportLoop(on, r);
     if (!handle || handle.disposed) return;
     const busyNow = handle.playing || loop.playing;
     if (!busyNow && req.play !== true) return;
+    let cancelled = false;
     void (async () => {
       await oak.unlock();
+      if (cancelled || handle.disposed) return;
       if (on) await startLoop(handle.getCode());
       else {
         if (loop.playing) loop.stop();
         await handle.play();
       }
     })();
+    return () => {
+      cancelled = true;
+    };
     // Only a new request acts: the rest is read as it is now.
   }, [props.loopRequest?.seq]);
   // --- Wave 5: the form (section ribbon, form map, section loop) ---------------------------------------
@@ -1020,14 +1361,22 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
       }
       setSourceNote(`The whole mix (no track called ${sourceKey} to listen to alone)`);
     }
+    // A following standalone example should hear the master, not the last lesson's instrument.
+    const source = oak.scope.source;
+    return () => {
+      if (source.kind === "track" && oak.scope.source === source) oak.scope.setSource({ kind: "master" });
+    };
   }, [oak, scopeShown, sourceKey]);
 
   // The tutor's bar references loop those bars (1-based, inclusive) in this Workbench. Bars count from the first
   // full bar (c4): with a pickup, the tutor's bar n is cycle n (cycle 0 is the pickup bar).
   const tutorBars = props.tutorBars === true && loopControls;
-  useEffect(() => {
-    if (!tutorBars) return;
-    const onBars = (e: Event) => {
+  const tutorHandlersRef = useRef({
+    onBars: (_e: Event) => {},
+    onSection: (_e: Event) => {},
+  });
+  tutorHandlersRef.current = {
+    onBars: (e: Event) => {
       const d = (e as CustomEvent<{ from: number; to: number }>).detail;
       if (!d || !Number.isFinite(d.from) || !Number.isFinite(d.to)) return;
       const next = clampRegion(tutorBarsRegion(d, Boolean(props.pickup)), loopBars);
@@ -1035,46 +1384,109 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
       setLoopOn(true);
       propsRef.current.onLoopChange?.({ on: true, region: next });
       if (handle && !handle.disposed && handle.playing) void restartLoop(handle.getCode());
-    };
+    },
     // A section chip in the tutor panel: select and loop that section, exactly as a click on the ribbon does.
-    const onSection = (e: Event) => {
+    onSection: (e: Event) => {
       const d = (e as CustomEvent<SectionLoop | null>).detail;
       if (!d || !Number.isFinite(d.from) || !Number.isFinite(d.bars)) return;
       loopSection(d);
-    };
+    },
+  };
+  useEffect(() => {
+    if (!tutorBars) return;
+    const onBars = (e: Event) => tutorHandlersRef.current.onBars(e);
+    const onSection = (e: Event) => tutorHandlersRef.current.onSection(e);
     window.addEventListener(TUTOR_BARS_EVENT, onBars);
     window.addEventListener(TUTOR_SECTION_EVENT, onSection);
     return () => {
       window.removeEventListener(TUTOR_BARS_EVENT, onBars);
       window.removeEventListener(TUTOR_SECTION_EVENT, onSection);
     };
-  });
+  }, [tutorBars]);
+
+  const cancelStart = useCallback(() => {
+    startGenRef.current += 1;
+    busyRef.current = false;
+    setBusy(false);
+    loopStopRef.current();
+    const live = liveHandle.current;
+    if (live && !live.disposed) live.stop();
+    clock.stop();
+    bus.setPlaying([]);
+  }, [bus, clock]);
+
+  const runLoopFromEditor = async (draft: string) => {
+    const live = liveHandle.current;
+    if (!live || live.disposed) return;
+    const gen = ++startGenRef.current;
+    busyRef.current = true;
+    setBusy(true);
+    try {
+      if (live.playing) live.stop();
+      await oak.unlock();
+      if (startGenRef.current !== gen || live.disposed) return;
+      analysis.analyzeNow(draft);
+      const out = await startLoop(draft);
+      if (startGenRef.current !== gen) loop.stop();
+      return out;
+    } finally {
+      if (startGenRef.current === gen) {
+        busyRef.current = false;
+        setBusy(false);
+      }
+    }
+  };
 
   const onToggle = useCallback(async () => {
-    if (!handle) return;
-    if (ab?.active) ab.stop();
+    if (!handle || handle.disposed) return;
+    if (busyRef.current) {
+      cancelStart();
+      return;
+    }
+    if (draftStop.current && !handle.playing && !loop.playing) {
+      draftStop.current();
+      return;
+    }
+    if (ab?.active) {
+      // Side A uses the editor transport itself. Stopping it already fulfilled
+      // this press. Side B has a separate player, so Play can still start A.
+      const stoppingEditor = handle.playing;
+      ab.stop();
+      if (stoppingEditor) return;
+    }
     const pv = previewRef.current;
     if (pv.playing || pv.pending || pv.lifting || pv.liftPending) {
       pv.stop();
       return;
     }
+    if (loop.playing) {
+      loop.stop();
+      return;
+    }
+    if (handle.playing) {
+      handle.stop();
+      return;
+    }
+    const gen = ++startGenRef.current;
+    busyRef.current = true;
     setBusy(true);
     try {
       await oak.unlock();
-      if (loop.playing) loop.stop();
-      else if (handle.playing) handle.stop();
-      else if (loopOn) await startLoop(handle.getCode());
-      else await handle.play();
+      if (startGenRef.current !== gen || handle.disposed) return;
+      if (loopOn) {
+        await startLoop(handle.getCode());
+        if (startGenRef.current !== gen) loop.stop();
+      } else {
+        await handle.play();
+        if (startGenRef.current !== gen && !handle.disposed) handle.stop();
+      }
     } finally {
-      setBusy(false);
+      if (startGenRef.current === gen) {
+        busyRef.current = false;
+        setBusy(false);
+      }
     }
-  }, [handle, oak, ab, loop, loopOn]);
-
-  const applyMutes = (next: MuteMap) => {
-    setMutes(next);
-    handle?.setMutes(next);
-    propsRef.current.onMutes?.(next);
-  };
+  }, [handle, oak, ab, loop, loopOn, cancelStart]);
 
   // --- Oak 2.0 W1: focus one part (`soloLabel`) -----------------------------------------------------------
   // The labels focus muted (that were not muted before), so ending focus takes off only those. Not reported through
@@ -1085,6 +1497,95 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
     label: null,
     added: new Set(),
   });
+  const applyMutes = (next: MuteMap) => {
+    const { remainingAdded, reported } = reconcileManualMutes(
+      mutesNow.current,
+      next,
+      focusAdded.current.added,
+    );
+    if (remainingAdded !== focusAdded.current.added) {
+      focusAdded.current = { label: focusAdded.current.label, added: remainingAdded };
+    }
+    setTemporaryMix(null);
+    setMutes(next);
+    handle?.setMutes(next);
+    propsRef.current.onMutes?.(reported);
+  };
+  useImperativeHandle(props.listeningRef, () => ({
+    editor: handle,
+    get playing() {
+      return Boolean(handle?.playing || loop.playing);
+    },
+    busy,
+    playedCode,
+    model,
+    region: loopOn ? region : null,
+    temporaryMix,
+    // Move the existing clock and highlight the heard notes. Keep the
+    // editor's Run history and saved version independent of this listen.
+    followDraft(code, position, stop) {
+      if (position === null) {
+        if (draftStop.current !== stop) return;
+        draftStop.current = null;
+        setAudibleDraft(null);
+        if (!handle?.playing && !loop.playing) {
+          clock.stop();
+          bus.setPlaying([]);
+        }
+        return;
+      }
+      if (!handle || handle.disposed || handle.playing || loop.playing || handle.getCode() !== code) return;
+      if (draftStop.current !== stop) {
+        draftStop.current = stop;
+        setAudibleDraft(code);
+      }
+      clock.tick(position);
+      const current = modelRef.current;
+      if (current?.code === code) bus.setPlaying(activeAt(current, position));
+    },
+    mix(next) {
+      if (!handle || handle.disposed) return;
+      setTemporaryMix(next);
+      handle.setMutes(next ?? mutesNow.current);
+    },
+    async play() {
+      if (!handle || handle.disposed || busyRef.current || auditioning.current) return false;
+      const gen = ++startGenRef.current;
+      busyRef.current = true;
+      setBusy(true);
+      try {
+        const draft = handle.getCode();
+        if (loopOn) {
+          const ok = Boolean((await restartLoop(draft))?.ok);
+          if (startGenRef.current !== gen) {
+            loop.stop();
+            return false;
+          }
+          return ok;
+        }
+        auditioning.current = true;
+        const outcome = await handle.play();
+        if (startGenRef.current !== gen) {
+          if (!handle.disposed) handle.stop();
+          return false;
+        }
+        return outcome.ok && handle.playing;
+      } finally {
+        auditioning.current = false;
+        if (startGenRef.current === gen) {
+          busyRef.current = false;
+          setBusy(false);
+        }
+      }
+    },
+    stop() {
+      startGenRef.current += 1;
+      busyRef.current = false;
+      setBusy(false);
+      if (loop.playing || loopOn) loop.stop();
+      if (handle && !handle.disposed) handle.stop();
+    },
+  }));
   const soloLabel = props.soloLabel ?? null;
   const labelsKey = useMemo(
     () =>
@@ -1109,21 +1610,44 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
     }
     focusAdded.current = { label: soloLabel, added };
     const next: MuteMap = { ...mutesNow.current, muted };
+    setTemporaryMix(null);
     setMutes(next);
     handle.setMutes(next);
   }, [handle, soloLabel, labelsKey]);
   const onPracticeTempo = () => {
     const next = nextPracticeTempo(practice);
     setPractice(next);
-    if (playing && model) oak.transport.setCps(model.cps * next);
+    const scaled =
+      handle && !handle.disposed
+        ? (handle as EditorHandle & { setCpsScale?: (scale: number) => void })
+        : null;
+    if (typeof scaled?.setCpsScale === "function") {
+      scaled.setCpsScale(next);
+    } else if (playing) {
+      const liveCps = oak.transport.cps();
+      const baseCps = liveCps > 0 ? liveCps / practice : (playedModel.current?.cps ?? model?.cps ?? null);
+      if (baseCps !== null && baseCps > 0) oak.transport.setCps(baseCps * next);
+    }
     // While looping, the player's rate follows (use-loop.ts).
   };
 
+  const pendingAudition = useRef<AbortController | null>(null);
   const audition = useCallback(
-    (midi: number) => {
-      void oak
-        .unlock()
-        .then(() => oak.playNote({ s: propsRef.current.auditionSound ?? "piano", note: midi, dur: 0.6 }));
+    (note: number | number[], together = false) => {
+      // Supersede an earlier key still decoding. Keep held typing keys together, and
+      // let the adapter unlock on this gesture while it prepares the exact pitches.
+      if (!together || !pendingAudition.current) {
+        pendingAudition.current?.abort();
+        pendingAudition.current = new AbortController();
+      }
+      const release = 0.08;
+      oak.playNote({
+        s: propsRef.current.auditionSound ?? "piano",
+        note,
+        dur: 0.6 - release,
+        release,
+        signal: pendingAudition.current.signal,
+      });
     },
     [oak],
   );
@@ -1165,7 +1689,17 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
     if (variant === "mini") return false;
     const host = props.trackLenses?.[id];
     if (host !== undefined) return host && trackHas[id];
-    return trackSrc !== null && trackOpenNow(id) && trackSrc.prefs[id] && trackHas[id];
+    if (trackSrc === null || !trackOpenNow(id) || !trackHas[id]) return false;
+    if (
+      !shouldAutoEnableTrackLens(id, {
+        lessonId: props.lessonId,
+        initialPanels: props.initialPanels,
+        explicit: trackSrc.explicit,
+      })
+    ) {
+      return false;
+    }
+    return trackSrc.prefs[id];
   };
   const trackSwitches = TRACK_SWITCHES.filter(
     (m) => props.trackLenses?.[m.id] === undefined && trackOpenNow(m.id) && trackHas[m.id],
@@ -1176,7 +1710,8 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
   );
   const toggleTrackLens = (id: TrackLensId) => {
     if (!trackSrc || !trackSwitches.some((m) => m.id === id)) return;
-    trackSrc.toggle(id);
+    if (trackSrc.set) trackSrc.set(id, !trackOn(id));
+    else trackSrc.toggle(id);
   };
   const subsTaught = [...Object.entries(DEVICE_LESSONS)].filter(([, l]) => taught(l)).map(([d]) => d);
   const twoFivesOn = chords.symbols && taught(TWO_FIVE_LESSON);
@@ -1192,7 +1727,7 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
       poly: on(4) ? (tk?.poly ?? null) : null,
       micro: on(5) ? (swingOnly ? swingMarks : (tk?.micro ?? null)) : null,
       density: on(7) ? (tk?.density ?? null) : null,
-      odd: tk?.odd ?? null,
+      odd: props.hideOddFacts ? null : (tk?.odd ?? null),
       jazz:
         tk && jazzOn
           ? {
@@ -1204,7 +1739,7 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
           : null,
     };
     // `onKey` stands for which lenses are on; the taught substitutions by their text.
-  }, [tk, onKey, subsTaught.join("|"), twoFivesOn, swingOnly, swingMarks]);
+  }, [tk, onKey, subsTaught.join("|"), twoFivesOn, swingOnly, swingMarks, props.hideOddFacts]);
   const jazzSymbols = useMemo(
     () => (jazzGlyphs && tk ? tk.regions.map((r) => r.jazz) : null),
     [jazzGlyphs, tk],
@@ -1220,9 +1755,17 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
       const top = main ? Math.max(0, main.getBoundingClientRect().top) : 0;
       setAvailHeight(Math.floor(window.innerHeight - top));
     };
+    const initialW = Math.floor(el.getBoundingClientRect().width);
+    if (initialW > 0) {
+      setWidth(initialW);
+      setMeasured(true);
+    }
     const ro = new ResizeObserver((entries) => {
       const w = Math.floor(entries[0]?.contentRect.width ?? 1024);
-      if (w > 0) setWidth(w);
+      if (w > 0) {
+        setWidth(w);
+        setMeasured(true);
+      }
       measureHeight();
     });
     ro.observe(el);
@@ -1237,9 +1780,88 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
   const anyPanelAvailable = PANEL_SWITCHES.some((p) => panelAvailable[p.id]);
   const musicViews: MusicView[] = views.filter((v) => v !== "keyboard");
   const showKeyboard = views.includes("keyboard");
+  const typingRoot = showKeyboard && typing ? typedMidi("a", keySpec, octave) : null;
+  useEffect(
+    () => () => {
+      pendingAudition.current?.abort();
+      pendingAudition.current = null;
+    },
+    [showKeyboard, typingRoot, props.auditionSound, oak],
+  );
+  useEffect(() => {
+    if (!showKeyboard) setTyping(false);
+    // Releasing after switching octaves, closing the piano or leaving the window must not
+    // leave the previous octave lit. A key release may also land outside this Workbench.
+    const clear = () => {
+      if (pressedRef.current.size > 0) pressedRef.current.clear();
+      setPressed((p) => (p.size ? new Set() : p));
+    };
+    clear();
+    if (typingRoot === null) return;
+    const release = (ev: KeyboardEvent) => {
+      const step = TYPING_MAP[ev.key.toLowerCase()];
+      if (step === undefined) return;
+      const midi = typingRoot + step;
+      if (pressedRef.current.delete(midi)) {
+        setPressed(new Set(pressedRef.current));
+      } else {
+        setPressed((p) => (p.has(midi) ? new Set([...p].filter((m) => m !== midi)) : p));
+      }
+    };
+    const onGlobalEscape = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        setTyping(false);
+      }
+    };
+    const onFocusIn = (ev: FocusEvent) => {
+      if ((ev.target as Element | null)?.closest?.(".cm-editor")) setTyping(false);
+    };
+    window.addEventListener("keyup", release);
+    window.addEventListener("keydown", onGlobalEscape);
+    document.addEventListener("focusin", onFocusIn);
+    window.addEventListener("blur", clear);
+    return () => {
+      window.removeEventListener("keyup", release);
+      window.removeEventListener("keydown", onGlobalEscape);
+      document.removeEventListener("focusin", onFocusIn);
+      window.removeEventListener("blur", clear);
+    };
+  }, [showKeyboard, typingRoot]);
   const tabs: ViewTab[] = musicViews.length > 1 ? [...musicViews, "both"] : musicViews;
   const activeTab: ViewTab = tabs.includes(tab) ? tab : (tabs[0] ?? "roll");
   const tabIds = `${id}tab`;
+  const rollFixed = labels.mode === "lenses" && !!source?.rollSetting && source.rollSetting !== "auto";
+  const [lastSwitch, setLastSwitch] = useState<{
+    id: string;
+    on: boolean;
+    view: "roll" | "staff" | null;
+    study?: boolean;
+  } | null>(null);
+  useEffect(() => {
+    if (!lastSwitch?.on || !rootRef.current) return;
+    if (lastSwitch.study) {
+      const guide = rootRef.current.querySelector<HTMLDetailsElement>(".oak-chord-guide");
+      if (guide) guide.open = true;
+      const focus =
+        guide?.querySelector("summary") ?? rootRef.current.querySelector<HTMLElement>(".oak-chord-count");
+      if (focus) {
+        focus.focus({ preventScroll: true });
+        focus.scrollIntoView({ block: "center", inline: "nearest" });
+        return;
+      }
+    }
+    revealLens(rootRef.current, lastSwitch.id, lastSwitch.view);
+  }, [lastSwitch]);
+  const shownStudy = useRef(0);
+  useEffect(() => {
+    const study = props.chordStudyRequest;
+    if (!props.studyChords || !study || study === shownStudy.current || !model || model.code !== code) return;
+    shownStudy.current = study;
+    setPanelPrefs((prev) => ({ ...prev, "chord-tones": true }));
+    setTab(lensTab("roll", layout, activeTab));
+    setLastSwitch({ id: "chord-tones", on: true, view: "roll", study: true });
+  }, [props.chordStudyRequest, props.studyChords, model, code]);
   const onTabKey = (ev: React.KeyboardEvent<HTMLButtonElement>) => {
     const i = tabs.indexOf(activeTab);
     const next =
@@ -1267,10 +1889,10 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
     // ux §7.10 Workbench keys: Space plays/stops (never on a focused control, which Space activates), F focuses
     // the editor, T steps the practice tempo, R/N pick the Roll/Staff tab when the views are tabbed.
     const onControl = target.closest?.(
-      "button, a, input, select, textarea, summary, [role=tab], [contenteditable], [data-oak-events]",
+      'button, a, input, select, textarea, summary, [role="tab"], [role="button"], [role="slider"], [role="checkbox"], [role="switch"], [role="listbox"], [contenteditable], [data-oak-events]',
     );
     if (!typing && !onControl && !ev.shiftKey && !ev.repeat) {
-      if (ev.key === " ") {
+      if (!props.externalTransport && ev.key === " ") {
         ev.preventDefault();
         void onToggle();
         return;
@@ -1280,7 +1902,7 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
         handle.view.focus();
         return;
       }
-      if (k === "t") {
+      if (!props.externalTransport && k === "t") {
         ev.preventDefault();
         onPracticeTempo();
         return;
@@ -1296,61 +1918,14 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
     }
     // Loop region and metronome (ux §7.10): L, [ ], Shift+[ Shift+], M. Not in text fields.
     const textField = target.closest?.("input, select, textarea, [contenteditable]");
-    // Wave 7: Shift+X tensions, Shift+Q chord-scales, Shift+D density (the other five from the lens bar).
-    if (!typing && !textField && !ev.repeat && ev.shiftKey && trackSwitches.length > 0) {
-      const hit = trackSwitches.find((m) => m.keys !== "" && m.keys === `Shift+${k.toUpperCase()}`);
+    // Clicks and shortcuts share the same routing and hints. The shortcuts only apply to switches
+    // this host offers, so changing a lesson’s labels or switching to a roll-only view stays local.
+    if (!typing && !textField && !ev.repeat) {
+      const shortcut = `${ev.shiftKey ? "Shift+" : ""}${k.toUpperCase()}`;
+      const hit = switches.find((s) => s.keys === shortcut);
       if (hit) {
         ev.preventDefault();
-        toggleTrackLens(hit.id);
-        return;
-      }
-    }
-    // Wave 6: Shift+I guide tones, Shift+J the key ribbon, Shift+V the beat grid (inside a lesson step too).
-    if (!typing && !textField && !ev.repeat && ev.shiftKey && musicSwitches.length > 0) {
-      const hit = musicSwitches.find((m) => m.keys === `Shift+${k.toUpperCase()}`);
-      if (hit) {
-        ev.preventDefault();
-        toggleMusicLens(hit.id);
-        return;
-      }
-    }
-    // The lens bar (Wave 3): D degrees, S solfège, Shift+N note names, Shift+K key panel, Shift+C circle; Wave 4:
-    // Shift+H chord symbols, Shift+R numerals, Shift+F function, Shift+T chord tones, Shift+G range, Shift+L lead.
-    if (!typing && !textField && !ev.repeat && (lensBar || anyPanelAvailable)) {
-      const lens: LensId | null =
-        !ev.shiftKey && k === "d"
-          ? "degrees"
-          : !ev.shiftKey && k === "s"
-            ? "solfege"
-            : ev.shiftKey && k === "n"
-              ? "noteNames"
-              : null;
-      if (lens && lensBar && source?.available[lens]) {
-        ev.preventDefault();
-        toggleLens(lens);
-        return;
-      }
-      const chordLens: ChordLensId | null =
-        ev.shiftKey && k === "h" ? "chordSymbols" : ev.shiftKey && k === "r" ? "romanNumerals" : null;
-      if (chordLens && chordLensBar && chordLenses?.available[chordLens]) {
-        ev.preventDefault();
-        toggleChordLens(chordLens);
-        return;
-      }
-      const lineLens = ev.shiftKey
-        ? (LINE_SWITCHES.find((l) => l.keys === `Shift+${k.toUpperCase()}`)?.id ?? null)
-        : null;
-      if (lineLens && lineLenses?.available[lineLens]) {
-        ev.preventDefault();
-        toggleLineLens(lineLens);
-        return;
-      }
-      const panel = ev.shiftKey
-        ? (PANEL_SWITCHES.find((p) => p.keys === `Shift+${k.toUpperCase()}`)?.id ?? null)
-        : null;
-      if (panel && panelAvailable[panel]) {
-        ev.preventDefault();
-        togglePanel(panel);
+        lensSwitches.onToggle(hit.id);
         return;
       }
     }
@@ -1362,7 +1937,7 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
           : code === "BracketRight" || ev.key === "]" || ev.key === "}"
             ? "right"
             : null;
-      if (k === "l" && !ev.shiftKey) {
+      if (!props.externalTransport && k === "l" && !ev.shiftKey) {
         ev.preventDefault();
         toggleLoop();
         return;
@@ -1372,7 +1947,7 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
         setMetronomeOn((on) => !on);
         return;
       }
-      if (bracket) {
+      if (!props.externalTransport && bracket) {
         ev.preventDefault();
         stepLoop(
           bracket === "left" ? (ev.shiftKey ? "earlier" : "shrink") : ev.shiftKey ? "later" : "extend",
@@ -1380,38 +1955,40 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
         return;
       }
     }
-    if (k === "k" && !ev.shiftKey && !typing && showKeyboard) {
+    if (k === "k" && !ev.shiftKey && !ev.repeat && !textField && !typing && showKeyboard) {
       setTyping(true);
       ev.preventDefault();
       return;
     }
-    if (typing) {
+    if (typing && !textField) {
       if (ev.key === "Escape") setTyping(false);
       else if (k === "z") setOctave((o) => Math.max(1, o - 1));
       else if (k === "x") setOctave((o) => Math.min(7, o + 1));
       else if (k in TYPING_MAP) {
         const midi = typedMidi(k, keySpec, octave);
         if (midi !== null && !ev.repeat) {
-          audition(midi);
-          setPressed((p) => new Set([...p, midi]));
+          const together = pressedRef.current.size > 0;
+          pressedRef.current.add(midi);
+          audition(midi, together);
+          setPressed(new Set(pressedRef.current));
         }
       } else return;
       ev.preventDefault();
       return;
     }
-    if (!ab || !can.ab) return;
+    if (!ab || !can.ab || textField || ev.repeat) return;
     if (k === "a" && ev.shiftKey) ab.alternate();
     else if (k === "a") ab.playA();
     else if (k === "b") ab.playB();
     else return;
     ev.preventDefault();
   };
-  const onKeyUp = (ev: React.KeyboardEvent<HTMLDivElement>) => {
-    if (!typing) return;
-    const midi = typedMidi(ev.key.toLowerCase(), keySpec, octave);
-    if (midi !== null) setPressed((p) => new Set([...p].filter((m) => m !== midi)));
-  };
 
+  // A roll-only overlay has no destination on a host that supplies the staff alone.
+  const canShow = (id: string) => lensView(id, false, false) !== "roll" || musicViews.includes("roll");
+  const switchView = (id: string) =>
+    id === "jazzGlyphs" && leadSheet && !chords.symbols ? "staff" : lensView(id, rollFixed, leadSheet);
+  const usesJazzSpelling = tk?.regions.some((r, i) => r.jazz !== model?.harmony?.regions[i]?.symbol);
   const lensSwitches: TransportLenses = {
     labels: [
       ...(lensBar && source
@@ -1423,7 +2000,7 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
                     label: "Degrees",
                     on: source.shown.degrees,
                     keys: "D",
-                    title: "Degree numbers on every note",
+                    title: "Number each pitch from the home note of its key",
                   },
                 ]
               : []),
@@ -1434,7 +2011,7 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
                     label: "Solfège",
                     on: source.shown.solfege,
                     keys: "S",
-                    title: "Movable-do syllables",
+                    title: "Name each scale step with a syllable such as do, re or mi",
                   },
                 ]
               : []),
@@ -1443,7 +2020,7 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
               label: "Names",
               on: source.shown.noteNames,
               keys: "Shift+N",
-              title: "Note names",
+              title: "Pitch names with octaves, such as C4",
             },
             ...(chordLensBar && chordLenses
               ? CHORD_SWITCHES.filter((c) => chordLenses.available[c.id]).map((c) => ({
@@ -1451,20 +2028,38 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
                   on: chordLenses.shown[c.id],
                 }))
               : []),
+            ...(jazzPreview && usesJazzSpelling && (chords.symbols || leadSheet || panelsOpen.chart)
+              ? [
+                  {
+                    id: "jazzGlyphs",
+                    label: "Jazz symbols",
+                    on: previewJazz,
+                    keys: "",
+                    title: "Use jazz shorthand for chords, such as A– for Am and C∆7 for Cmaj7",
+                  },
+                ]
+              : []),
             ...(lineLenses
-              ? LINE_SWITCHES.filter((l) => lineLenses.available[l.id]).map((l) => ({
+              ? LINE_SWITCHES.filter((l) => lineLenses.available[l.id] && canShow(l.id)).map((l) => ({
                   ...l,
                   on: lineLenses.shown[l.id],
                 }))
               : []),
           ]
         : []),
-      ...musicSwitches.map((m) => ({ ...m, on: musicOn(m.id) })),
+      ...musicSwitches.filter((m) => canShow(m.id)).map((m) => ({ ...m, on: musicOn(m.id) })),
     ],
     panels: PANEL_SWITCHES.filter((p) => panelAvailable[p.id]).map((p) => ({ ...p, on: panelsOpen[p.id] })),
-    track: trackSwitches.map((m) => ({ ...m, on: trackOn(m.id) })),
+    track: trackSwitches.filter((m) => canShow(m.id)).map((m) => ({ ...m, on: trackOn(m.id) })),
     onToggle: (id) => {
-      if (PANEL_SWITCHES.some((p) => p.id === id)) togglePanel(id as PanelId);
+      const item = switches.find((s) => s.id === id);
+      if (!item) return;
+      const view = switchView(id);
+      if (!item.on && view && musicViews.includes(view)) setTab(lensTab(view, layout, activeTab));
+      const destination = id === "jazzGlyphs" && !chords.symbols && !leadSheet ? "chart" : id;
+      setLastSwitch({ id: destination, on: !item.on, view });
+      if (id === "jazzGlyphs") setPreviewJazz((shown) => !shown);
+      else if (PANEL_SWITCHES.some((p) => p.id === id)) togglePanel(id as PanelId);
       else if (TRACK_SWITCHES.some((m) => m.id === id)) toggleTrackLens(id as TrackLensId);
       else if (id === "chordSymbols" || id === "romanNumerals") toggleChordLens(id);
       else if (LINE_SWITCHES.some((l) => l.id === id)) toggleLineLens(id as LineLensId);
@@ -1472,7 +2067,31 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
       else toggleLens(id as LensId);
     },
   };
-  const stale = !anyPlaying || (model !== null && model.code !== playedCode);
+  const switches = [...lensSwitches.labels, ...lensSwitches.panels, ...(lensSwitches.track ?? [])];
+  for (const item of switches) {
+    const target = switchView(item.id);
+    if (target && musicViews.includes(target))
+      item.title = `${target === "staff" ? "Staff" : "Roll"} · ${item.title}`;
+    const hint = lensHelp(item.id, model?.code === code ? model : null, rollFixed);
+    if (hint) item.hint = hint;
+  }
+  const touched = switches.find((item) => item.id === lastSwitch?.id);
+  if (touched && lastSwitch) {
+    if ((lastSwitch.on || (rollFixed && lastSwitch.view === "staff")) && touched.hint)
+      lensSwitches.notice = touched.hint;
+    if (!lastSwitch.on && touched.id === "sections" && panelsOpen.form)
+      lensSwitches.notice = "Form map keeps the sections visible. Close Form map to hide them.";
+    if (!lastSwitch.on && touched.id === "chordSymbols" && leadSheet)
+      lensSwitches.notice =
+        "The lead sheet always shows chord names. Turn off Lead sheet to hide them on Staff.";
+    if (!lastSwitch.on && touched.id === "scope" && codePanels.includes("scope"))
+      lensSwitches.notice = "Your code still asks for the scope. Remove .scope() to close it.";
+    if (!lastSwitch.on && touched.id === "spectrum" && codePanels.includes("fscope"))
+      lensSwitches.notice = "Your code still asks for the spectrum. Remove .fscope() to close it.";
+  }
+  const stale = anyPlaying
+    ? model !== null && model.code !== playedCode
+    : audibleDraft === null || model?.code !== audibleDraft;
   const evalError = analysis.error && analysis.errorCode === code ? analysis.error : null;
   // The Run's own error wins (it is what Strudel said); otherwise the static analysis's, made friendly.
   const issue = runIssue && runIssue.code === code ? runIssue : null;
@@ -1488,14 +2107,50 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
               { message: evalError.message, detail: evalError.message }
             : friendlyEvalError(evalError.message, code, evalError.pos ?? null)
         : null;
+  const missing = useMemo(
+    () => (model?.code === code ? soundHelp(code, model.diagnostics) : null),
+    [model, code],
+  );
+  const badChord = useMemo(
+    () => (model?.code === code ? chordHelp(code, model.diagnostics) : null),
+    [model, code],
+  );
+  const canRepair =
+    props.readOnly !== true &&
+    handle &&
+    !handle.disposed &&
+    missing &&
+    (handle.editableRanges()?.some((r) => r.from <= missing.from && missing.to <= r.to) ?? true);
+  const canRepairChord =
+    props.readOnly !== true &&
+    handle &&
+    !handle.disposed &&
+    badChord &&
+    badChord.suggest !== null &&
+    (handle.editableRanges()?.some((r) => r.from <= badChord.from && badChord.to <= r.to) ?? true);
   const silent =
     !banner &&
     (issue?.kind === "silent" ||
       (model !== null && model.code === code && model.events.length === 0 && !analysis.pending));
-  const silenced = useCallback((t: string) => isSilenced(mutes, t), [mutes]);
+  const silenced = useCallback((t: string) => isSilenced(heard, t), [heard]);
   const tracks = model?.tracks ?? [];
   const trackChips = props.trackChips ?? null;
+  const hasTrackChips = trackChips !== null;
   const chips = useMemo(() => trackChips?.chipsOf(tracks) ?? null, [trackChips, tracks]);
+  const chipMeta = useMemo(() => {
+    if (!chips) return undefined;
+    const map = new Map<string, { shortLabel?: string; role?: string; group?: "today" | "song" }>();
+    for (const c of chips) {
+      if (c.shortLabel !== undefined || c.role !== undefined || c.group !== undefined) {
+        map.set(c.id, {
+          ...(c.shortLabel !== undefined ? { shortLabel: c.shortLabel } : {}),
+          ...(c.role !== undefined ? { role: c.role } : {}),
+          ...(c.group !== undefined ? { group: c.group } : {}),
+        });
+      }
+    }
+    return map.size > 0 ? map : undefined;
+  }, [chips]);
   const applyChips = (next: MuteMap) => {
     setChipMutes(next);
     if (trackChips) applyMutes(trackChips.mutesOf(next, tracks));
@@ -1505,14 +2160,36 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
   const tracksKey = tracks.join("\n");
   useEffect(() => {
     if (!trackChips || (chipMutes.muted.size === 0 && chipMutes.solo === null)) return;
-    applyMutes(trackChips.mutesOf(chipMutes, tracks));
-  }, [tracksKey]);
+    const next = trackChips.mutesOf(chipMutes, tracks);
+    if (!sameMutes(mutesNow.current, next)) applyMutes(next);
+  }, [tracksKey, trackChips, chipMutes]);
+  // Switching between "In your song" (grouped trackChips) and "Today's code" (plain tracks) changes the mute
+  // namespace completely; reset both chipMutes and mutes so soloing a song part never leaves Today's code silently
+  // muted and muting in Today's code never leaves phantom hidden mutes in the song mix.
+  const prevHasTrackChips = useRef(hasTrackChips);
+  useEffect(() => {
+    if (prevHasTrackChips.current === hasTrackChips) return;
+    prevHasTrackChips.current = hasTrackChips;
+    setChipMutes(NO_MUTES);
+    applyMutes(NO_MUTES);
+  }, [hasTrackChips]);
   const harmony = model?.harmony ?? null;
   const ranges = useMemo(
     () => (model && panelsOpen.range ? rangeLines(model.events) : null),
     [model, panelsOpen.range],
   );
   const lead = useMemo(() => (model && leadSheet ? leadEvents(model) : null), [model, leadSheet]);
+  const leadChords = useMemo(
+    () =>
+      props.leadSheet?.chart
+        ? props.leadSheet.chart.map((c) => ({
+            bar: props.pickup ? c.bar : c.bar - 1,
+            beat: c.beat,
+            symbol: c.symbol,
+          }))
+        : undefined,
+    [props.leadSheet?.chart, props.pickup],
+  );
   const chordSet = useMemo(
     () => ({ symbols: chords.symbols || leadSheet, romans: chords.romans }),
     [chords.symbols, chords.romans, leadSheet],
@@ -1533,6 +2210,18 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
   // --- Wave 6: what U12–U17 add to the roll ----------------------------------------------------------
   const guideOn = musicOn("guideTones");
   const keyRibbonOn = musicOn("keyPlan") && musicHas.keyPlan;
+  const compareKeys = props.roll?.compareKeys === true && musicHas.keyPlan;
+  // Match the ribbon's own track and audible bar. A hidden key plan must stay hidden here too.
+  // A drum-only piece (no pitched notes at all) has no key signature to show on Transport.
+  const hasPitchedNotes = model ? model.events.some((e) => e.midi !== null) : false;
+  const drumOnly = model !== null && model.events.length > 0 && !hasPitchedNotes;
+  const transportKey = drumOnly
+    ? null
+    : musicHas.keyPlan
+      ? keyRibbonOn && colour
+        ? keyOfRibbon(colour.keys, currentBar ?? 0)
+        : null
+      : keySpec;
   const beatGridOn = musicOn("beatGrid");
   // The mode's colour note is ringed while the key panel is open on a mode the learner knows (or wrote).
   const modeKnown =
@@ -1548,108 +2237,211 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
       pushes: beatGridOn ? (colour?.rhythm?.pushes ?? null) : null,
       ghosts: ghostsOn ? (colour?.rhythm?.ghosts ?? null) : null,
       modeTones: modeOn ? (colour?.mode ?? null) : null,
-      keys: keyRibbonOn ? (colour?.keys ?? null) : null,
+      keys:
+        keyRibbonOn && colour
+          ? compareKeys
+            ? colour.keys.map((s) => ({ ...s, change: null }))
+            : colour.keys
+          : null,
+      compareKeys,
       currentBar,
       chromaticSyllables: depth.chromatic,
     }),
-    [colour, guideOn, beatGridOn, ghostsOn, modeOn, keyRibbonOn, currentBar, depth.chromatic],
+    [colour, guideOn, beatGridOn, ghostsOn, modeOn, keyRibbonOn, compareKeys, currentBar, depth.chromatic],
   );
   const guideMarks = guideOn ? (colour?.guide.marks ?? null) : null;
   const keyExtras: KeyExtras = {
     unlocked: source === null ? null : unlockedSet,
     taught,
-    onChord: (midis) => {
-      for (const m of midis) audition(m);
-    },
+    onChord: (midis) => audition([...midis]),
   };
   const bassMarks = lineLenses?.shown.bassRoles ? (lines?.bassMarks ?? null) : null;
   const blueNotes = lineLenses?.shown.blueNotes ? (lines?.blue ?? null) : null;
   const badges = useMemo(() => swingBadges(lines?.swing ?? []), [lines]);
+  const focusTrack = useMemo(() => {
+    if (!model) return null;
+    const ranges = handle?.editableRanges() ?? [];
+    if (ranges.length === 0) return null;
+    for (const e of model.events) {
+      if (e.midi === null || e.band) continue;
+      if (e.locs.some((l) => ranges.some((r) => l.from < r.to && l.to > r.from))) return e.track;
+    }
+    return null;
+  }, [model, handle]);
+
+  const hasViews = musicViews.length > 0 || showKeyboard || circleGuide || Boolean(props.musicHeader);
+  const showBoth =
+    musicViews.includes("roll") &&
+    musicViews.includes("staff") &&
+    (layout === "stacked" || activeTab === "both");
+  const wide = measured && width >= 860;
+  const twoCol = variant === "full" && hasViews && wide && (layout === "stacked" || layout === "tabs");
+  const rollWidth = twoCol ? Math.floor((width - 8) / 2) : width;
+  const rollGutter = defaultGutter(labels.gutter);
+  const rollPlotWidth = Math.max(120, rollWidth - rollGutter);
 
   const renderView = (v: MusicView) => {
     if (!model)
       return <p className="oak-muted">{analysis.pending ? "Reading the code…" : "No music yet."}</p>;
     if (v === "roll")
       return (
-        <PianoRoll
-          model={model}
-          bus={bus}
-          clock={clock}
-          color={labels.color}
-          labels={labels.gutter}
-          noteLabels={labels.note}
-          hover={labels.hover}
-          ghosts={ghosts}
-          barMarks={marks.barMarks}
-          silenced={silenced}
-          onAudition={(e) => e.midi !== null && audition(e.midi)}
-          stale={stale}
-          loop={loopOn ? region : null}
-          height={variant === "mini" ? 60 : 180}
-          {...(chords.band && harmony
-            ? {
-                chordBand: {
-                  regions: harmony.regions,
-                  source: harmony.source,
-                  symbols: chords.symbols,
-                  romans: chords.romans,
-                  fn: chords.fn,
-                  pickup: Boolean(props.pickup),
-                  chords: model.band,
-                  ...(jazzSymbols ? { jazz: jazzSymbols } : {}),
-                },
-              }
-            : {})}
-          {...(panelsOpen["chord-tones"]
-            ? {
-                chordTones: {
-                  marks: harmony?.melody ?? new Map(),
-                  percent: chordTonePercent(harmony),
-                  strong: harmony?.strong ?? null,
-                },
-              }
-            : {})}
-          {...(ranges ? { ranges } : {})}
-          {...(ribbon ? { ribbon } : {})}
-          {...(bassMarks && bassMarks.size > 0 ? { bassMarks } : {})}
-          {...(blueNotes && blueNotes.size > 0 ? { blueNotes } : {})}
-          music={rollMusic}
-          track={rollTrack}
-          {...(variant !== "mini" && (props.rollFollowBars ?? FOLLOW_PAGE_BARS) > 0
-            ? { followBars: props.rollFollowBars ?? FOLLOW_PAGE_BARS }
-            : {})}
-        />
+        <>
+          <PianoRoll
+            model={previewRoll ?? model}
+            pickupStart={pad}
+            bus={bus}
+            clock={clock}
+            color={labels.color}
+            labels={labels.gutter}
+            noteLabels={labels.note}
+            scaleGuide={scaleGuide}
+            readMelody={degreeLabelsVisible && !!props.roll?.readMelody && !previewRoll}
+            readStacks={degreeLabelsVisible && !previewRoll}
+            staffReadsMelody={
+              musicViews.includes("staff") &&
+              (layout === "stacked" || activeTab === "both") &&
+              labels.staff.degree &&
+              labels.staff.solfege &&
+              labels.hover.degree &&
+              labels.hover.solfege
+            }
+            drumLengths={!!props.roll?.drumLengths}
+            hover={scaleGuide === "off" ? labels.hover : { ...labels.hover, degree: true }}
+            ghosts={ghosts}
+            barMarks={marks.barMarks}
+            silenced={silenced}
+            onAudition={(e) => e.midi !== null && audition(e.midi)}
+            stale={!previewRoll && stale}
+            loop={loopOn && !previewRoll ? region : null}
+            minBars={props.fullSpan || sections.length > 0 || props.pickup ? (previewRoll ?? model).bars : 1}
+            height={variant === "mini" ? 60 : showBoth ? 140 : props.transport === "first" ? 234 : 180}
+            {...(chords.band && harmony
+              ? {
+                  chordBand: {
+                    regions: harmony.regions,
+                    source: harmony.source,
+                    symbols: chords.symbols,
+                    romans: chords.romans,
+                    fn: chords.fn,
+                    pickup: Boolean(props.pickup),
+                    chords: model.band,
+                    ...(jazzSymbols ? { jazz: jazzSymbols } : {}),
+                  },
+                }
+              : {})}
+            {...(panelsOpen["chord-tones"]
+              ? {
+                  chordTones: {
+                    marks: harmony?.melody ?? new Map(),
+                    percent: chordTonePercent(harmony),
+                    strong: harmony?.strong ?? null,
+                  },
+                }
+              : {})}
+            {...(ranges ? { ranges } : {})}
+            {...(ribbon ? { ribbon } : {})}
+            {...(bassMarks && bassMarks.size > 0 ? { bassMarks } : {})}
+            {...(blueNotes && blueNotes.size > 0 ? { blueNotes } : {})}
+            music={previewRoll ? { ...rollMusic, keys: null } : rollMusic}
+            track={rollTrack}
+            focusTrack={focusTrack}
+            scrollKey={props.id}
+            {...(variant !== "mini" && (props.rollFollowBars ?? FOLLOW_PAGE_BARS) > 0
+              ? {
+                  followBars:
+                    props.rollFollowBars ?? followBarsFor(harmony?.regions, model.bars, rollPlotWidth),
+                }
+              : {})}
+          />
+          {props.studyChords && panelsOpen["chord-tones"] && model.code === code && handle && (
+            <>
+              {pinnedBar && (
+                <BarReplay
+                  key={`replay:${model.code}`}
+                  pin={pinnedBar}
+                  model={model}
+                  editor={handle}
+                  playing={anyPlaying}
+                  mutes={heard}
+                  done={() => pinBar(null)}
+                />
+              )}
+              <ChordToneGuide
+                key={model.code}
+                model={model}
+                editor={handle}
+                playing={anyPlaying}
+                mutes={heard}
+                pin={pinBar}
+              />
+            </>
+          )}
+        </>
       );
     if (v === "staff")
       return (
         <>
           {/* No roll beside the staff (or the staff tab alone): the ribbon rides over the staff instead. */}
           {ribbon && (!musicViews.includes("roll") || (layout === "tabs" && activeTab === "staff")) ? (
-            <SectionRibbon {...ribbon} axis={linearAxis(Math.max(200, width - 24), model.bars)} />
+            <div className="oak-staff-ribbon">
+              <SectionRibbon {...ribbon} axis={linearAxis(Math.max(200, rollWidth - 4), model.bars)} />
+            </div>
+          ) : null}
+          {panelsOpen.lead && model.code === code ? (
+            <p className="oak-lead-note" role="status" data-testid="lead-note">
+              {!lead?.length ? (
+                props.readOnly ? (
+                  "A lead sheet needs a melody. The full staff is open."
+                ) : (
+                  <>
+                    Add a melody line named <code>mel</code> for a lead sheet. The full staff is open.
+                  </>
+                )
+              ) : (
+                <>
+                  Showing <code>{lead[0]?.track}</code>
+                  {leadChords?.length || model.harmony?.labels.length
+                    ? " with chord names. Turn off Lead sheet to see all parts."
+                    : props.readOnly
+                      ? " without chord names."
+                      : ". Add chords to see their names above the tune."}
+                </>
+              )}
+            </p>
           ) : null}
           <StaffView
             model={model}
             bus={bus}
             stale={stale}
-            loopLabel={loopOn ? regionLabel(region) : null}
+            loopLabel={loopOn ? regionLabel(region, Boolean(props.pickup)) : null}
             loopFrom={loopOn ? region.from : null}
+            loopBars={loopOn ? region.bars : null}
             hover={labels.hover}
             annotations={labels.staff}
             chordSet={chordSet}
             playBar={currentBar}
             {...(guideMarks && guideMarks.size > 0 ? { guide: guideMarks } : {})}
             {...(lead ? { lead } : {})}
+            {...(leadChords ? { leadChords } : {})}
+            {...(props.leadSheet?.title ? { leadTitle: props.leadSheet.title } : {})}
           />
         </>
       );
     return null;
   };
 
-  return (
+  // If the task starts with a listen, keep the target beside the
+  // editor even on a short screen. Later hints keep the same gates.
+  const listenFirst =
+    variant !== "mini" && fb && props.editorHeader && props.target?.audible === "always" && can.ab && ab;
+  // Without a feedback panel (e.g. checkpoints), keep always-audible A/B directly under the transport
+  // so A · yours / B · target stay next to Play and above the fold.
+  const topAB = variant !== "mini" && !fb && props.target?.audible === "always" ? ab : null;
+  const bench = (
     // biome-ignore lint/a11y/noStaticElementInteractions: workbench-level shortcuts (ux §7.10)
     <div
       ref={rootRef}
-      className={`oak-workbench oak-workbench--${variant} oak-layout--${layout}`}
+      className={`oak-workbench oak-workbench--${variant} oak-layout--${layout}${hasViews ? "" : " oak-workbench--no-views"}${wide ? " oak-workbench--wide" : ""}`}
       data-testid="workbench"
       data-editor-id={id}
       data-playing={anyPlaying ? "1" : "0"}
@@ -1704,49 +2496,161 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
       // Focusable (not a tab stop) so a click on the roll or the staff gives the workbench its keys.
       tabIndex={-1}
       onKeyDown={onKeyDown}
-      onKeyUp={onKeyUp}
     >
       <div className="oak-wb-editor">
-        <div ref={editorRoot} className="oak-editor-root" data-testid="editor-root" />
+        {props.editorHeader?.({
+          code,
+          readOnly: props.readOnly === true,
+          boxed: typeof props.readOnly === "object",
+          playing: anyPlaying,
+          unplayed: playedCode !== null && playedCode !== code,
+          busy: busy || !handle,
+          replay: async () => {
+            if (!handle || handle.disposed || busyRef.current) return;
+            const gen = ++startGenRef.current;
+            busyRef.current = true;
+            setBusy(true);
+            try {
+              await oak.unlock();
+              if (startGenRef.current !== gen || handle.disposed) return;
+              if (loopOn) {
+                await startLoop(handle.getCode());
+                if (startGenRef.current !== gen) loop.stop();
+              } else {
+                await handle.play();
+                if (startGenRef.current !== gen && !handle.disposed) handle.stop();
+              }
+            } finally {
+              if (startGenRef.current === gen) {
+                busyRef.current = false;
+                setBusy(false);
+              }
+            }
+          },
+          setCode: (next) => handle?.setCode(next),
+          boxCount:
+            handle && !incompatible && typeof props.readOnly === "object"
+              ? props.readOnly.editable.length
+              : 0,
+          editBox: (index) => {
+            const range = handle?.editableRanges()?.[index];
+            if (handle && !handle.disposed && range) {
+              handle.focusRanges([range]);
+              handle.view.focus();
+            }
+          },
+          flash: (ranges) => handle?.flashRanges(ranges, 1400),
+        })}
+        {listenFirst && (
+          <div className="border-b border-border bg-surface px-4 py-1 text-sm">
+            <ABButtons ab={listenFirst} labels={props.abLabels ?? null} />
+          </div>
+        )}
+        {boxedStarter !== undefined && (incompatible || previousDraft !== null) && (
+          <div className="oak-notice">
+            <span role="status">
+              {incompatible
+                ? "This saved draft no longer matches the locked code. Copy any text you want to keep before restoring the starter."
+                : "Starter restored. You can bring back the previous draft until you edit or leave."}
+            </span>
+            <button
+              type="button"
+              className="oak-link-button ml-2"
+              onClick={() => {
+                if (!handle || handle.disposed || handle.getCode() !== code) return;
+                if (incompatible) {
+                  setKeptDraft({ id: props.id, starter: boxedStarter, code });
+                  handle.setCode(boxedStarter, { undoable: false });
+                } else if (previousDraft !== null) {
+                  handle.setCode(previousDraft, { undoable: false });
+                  setKeptDraft(null);
+                }
+              }}
+            >
+              {incompatible ? "Restore starter" : "Bring back my draft"}
+            </button>
+          </div>
+        )}
+        <div
+          ref={editorRoot}
+          className="oak-editor-root"
+          data-testid="editor-root"
+          onKeyDownCapture={(ev) => {
+            if (loopOnRef.current && (ev.metaKey || ev.ctrlKey) && !ev.altKey && ev.key === "Enter") {
+              ev.preventDefault();
+              ev.stopPropagation();
+              const live = liveHandle.current;
+              if (live && !live.disposed) void runLoopFromEditor(live.getCode());
+            }
+          }}
+        />
       </div>
       <TransportBar
-        playing={anyPlaying}
-        busy={busy || !handle}
+        playing={anyPlaying || audibleDraft !== null || !!previewKey || (circleGuide && !!preview.pending)}
+        playText={props.playText === true}
+        busy={busy}
+        disabled={!handle}
         onToggle={() => void onToggle()}
         clock={clock}
         meter={meter}
+        {...(guide?.change && { onGrouping: guide.change })}
         cps={model?.cps ?? null}
         cpsDefault={model ? !model.cpsSet : false}
-        loopBars={loopBars}
-        keySpec={keySpec}
+        loopBars={previewRoll ? 1 : loopBars}
+        pickup={Boolean(props.pickup)}
+        keySpec={previewKey ?? transportKey}
+        lessonKey={
+          !!props.playbackHeader &&
+          !!props.lessonCtx.key &&
+          !previewKey &&
+          !musicHas.keyPlan &&
+          (!model?.keySpans.length || model.keySpans[0]?.source === "declared")
+        }
+        estimatedKey={
+          model?.keySpans[0]?.source === "estimate" ||
+          (!!model?.key && !model.keySpans.length && !props.lessonCtx.key)
+        }
         {...(chips
           ? {
               tracks: chips.map((c) => c.id),
               trackLabel: (id: string) => chips.find((c) => c.id === id)?.label ?? id,
+              ...(chipMeta ? { chipMeta } : {}),
               mutes: chipMutes,
               onMute: (id: string) => applyChips(toggleMute(chipMutes, id)),
               onSolo: (id: string) => applyChips(toggleSolo(chipMutes, id)),
+              onClearSolo: () => applyChips({ solo: null, muted: chipMutes.muted }),
             }
           : {
               tracks,
               ...(props.trackLabel ? { trackLabel: props.trackLabel } : {}),
-              mutes,
-              onMute: (t: string) => applyMutes(toggleMute(mutes, t)),
-              onSolo: (t: string) => applyMutes(toggleSolo(mutes, t)),
+              mutes: heard,
+              onMute: (t: string) =>
+                applyMutes(heard.muted.has(t) && !mutes.muted.has(t) ? mutes : toggleMute(mutes, t)),
+              onSolo: (t: string) => applyMutes(toggleSolo(heard, t)),
+              onClearSolo: () => applyMutes({ solo: null, muted: mutes.muted }),
             })}
         badges={badges}
         practiceTempo={practice}
         onPracticeTempo={onPracticeTempo}
         readOnly={props.readOnly === true}
-        minimal={props.transport === "minimal"}
-        {...(lensBar || anyPanelAvailable || musicSwitches.length > 0 || trackSwitches.length > 0
+        minimal={
+          props.transport === "minimal" ||
+          (props.transport === "first" &&
+            practice === 1 &&
+            !loopOn &&
+            !metronomeOn &&
+            chipMutes.solo === null &&
+            mutes.solo === null)
+        }
+        {...(props.transport !== "first" &&
+        (lensBar || anyPanelAvailable || musicSwitches.length > 0 || trackSwitches.length > 0)
           ? { lenses: lensSwitches }
           : {})}
-        {...(loopControls
+        {...(loopControls && (props.transport !== "first" || loopOn || metronomeOn)
           ? {
               loop: {
                 on: loopOn,
-                label: regionLabel(region),
+                label: regionLabel(region, Boolean(props.pickup)),
                 onToggle: toggleLoop,
                 onStep: stepLoop,
                 can: {
@@ -1760,6 +2664,14 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
             }
           : {})}
       />
+      {topAB ? (
+        <section
+          className="oak-ab-strip"
+          aria-label={props.abLabels ? "Compare versions" : "Compare with target"}
+        >
+          <ABButtons ab={topAB} labels={props.abLabels ?? null} />
+        </section>
+      ) : null}
       {props.toolbar ? <div className="oak-wb-toolbar">{props.toolbar}</div> : null}
       {banner ? (
         <div className="oak-banner" role="status" data-testid="eval-banner">
@@ -1781,62 +2693,170 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
             </details>
           ) : null}
         </div>
+      ) : missing ? (
+        <div className="oak-notice" role="status" data-testid="missing-sound">
+          {missing.label && <strong>{missing.label} · </strong>}
+          Oak doesn’t have a sound called <code>{missing.name}</code>. This part may be silent.
+          {canRepair &&
+            missing.choices.map((name) => (
+              <button
+                type="button"
+                className="oak-link-button ml-2"
+                key={name}
+                onClick={() => {
+                  if (!handle || handle.disposed || handle.getCode() !== code) return;
+                  const { from, to } = missing;
+                  handle.view.dispatch({
+                    changes: { from, to, insert: name },
+                    selection: { anchor: from, head: from + name.length },
+                    userEvent: "input.sound",
+                    scrollIntoView: true,
+                  });
+                  handle.view.focus();
+                }}
+              >
+                Use {name}
+              </button>
+            ))}
+        </div>
+      ) : badChord ? (
+        <div className="oak-notice" role="status" data-testid="unknown-chord">
+          {badChord.label && <strong>{badChord.label} · </strong>}
+          <code>{badChord.sym}</code> {badChord.why}.
+          {badChord.suggest && canRepairChord ? (
+            <button
+              type="button"
+              className="oak-link-button ml-2"
+              onClick={() => {
+                if (!handle || handle.disposed || handle.getCode() !== code || !badChord.suggest) return;
+                const { from, to, suggest } = badChord;
+                handle.view.dispatch({
+                  changes: { from, to, insert: suggest },
+                  selection: { anchor: from, head: from + suggest.length },
+                  userEvent: "input.chord",
+                  scrollIntoView: true,
+                });
+                handle.view.focus();
+              }}
+            >
+              Replace with {badChord.suggest}
+            </button>
+          ) : badChord.suggest ? (
+            <>
+              {" "}
+              Write <code>{badChord.suggest}</code>.
+            </>
+          ) : null}
+        </div>
       ) : silent ? (
         <p className="oak-notice" role="status" data-testid="eval-silent">
           The code runs, but it plays no notes yet.
         </p>
       ) : null}
-      <div className="oak-wb-views">
-        {layout === "tabs" && musicViews.length > 1 ? (
-          <>
-            <div role="tablist" aria-label="Music views" className="oak-tabs">
-              {tabs.map((v) => (
-                <button
-                  key={v}
-                  id={`${tabIds}-${v}`}
-                  type="button"
-                  role="tab"
-                  aria-selected={activeTab === v}
-                  aria-controls={`${tabIds}-panel`}
-                  tabIndex={activeTab === v ? 0 : -1}
-                  onClick={() => setTab(v)}
-                  onKeyDown={onTabKey}
-                  data-testid={`tab-${v}`}
-                >
-                  {v === "roll" ? "Roll" : v === "staff" ? "Staff" : "Both"}
-                </button>
-              ))}
-            </div>
+      {hasViews ? (
+        <div
+          className={[
+            "oak-wb-views",
+            circleGuide && "oak-circle-guide",
+            showKeyboard && "oak-wb-views--with-keyboard",
+            showBoth && "oak-wb-views--both",
+          ]
+            .filter(Boolean)
+            .join(" ")}
+        >
+          {/* The ring needs the first scale and tempo. During initial analysis
+              the existing loading message occupies this space. */}
+          {circleGuide && model && handle ? (
+            <CircleOfFifths current={previewKey ?? keyNow} keys={keysOfPiece} preview={preview} guided />
+          ) : null}
+          {/* Editing a hit must not resize the editor. Keep the last grid's space
+              while analysis catches up, with its obsolete hits hidden and inert. */}
+          {model && props.musicHeader && (
             <div
-              role="tabpanel"
-              id={`${tabIds}-panel`}
-              aria-labelledby={`${tabIds}-${activeTab}`}
-              className="oak-tabpanel"
+              style={{ display: "contents", visibility: model.code === code ? undefined : "hidden" }}
+              inert={model.code !== code}
             >
-              {activeTab === "both" && model
-                ? musicViews.map((v) => <div key={v}>{renderView(v)}</div>)
-                : renderView(activeTab === "both" ? "roll" : activeTab)}
+              {props.musicHeader({
+                model,
+                ...(props.point?.source === "roll" ? { pickedAnswer: props.point.id } : {}),
+                clock,
+                following: !stale && model.code === code,
+                silenced,
+                select: (events) => bus.select({ events }, "roll"),
+              })}
             </div>
-          </>
-        ) : model ? (
-          musicViews.map((v) => <div key={v}>{renderView(v)}</div>)
-        ) : musicViews.length > 0 ? (
-          // Nothing to draw yet: one line, not one per view side by side.
-          <div>{renderView(musicViews[0] ?? "roll")}</div>
-        ) : null}
-        {showKeyboard ? (
-          <Keyboard
-            model={model}
-            keySpec={keySpec}
-            bus={bus}
-            onAudition={audition}
-            typing={typing}
-            pressed={pressed}
-            degrees={labels.keyboardDegrees}
-          />
-        ) : null}
-      </div>
-      {anyPanel || panelsOpen.form || panelsOpen.chart || scopeShown ? (
+          )}
+          {layout === "tabs" && musicViews.length > 1 ? (
+            <>
+              <div role="tablist" aria-label="Music views" className="oak-tabs">
+                {tabs.map((v) => (
+                  <button
+                    key={v}
+                    id={`${tabIds}-${v}`}
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === v}
+                    aria-controls={`${tabIds}-panel`}
+                    tabIndex={activeTab === v ? 0 : -1}
+                    onClick={() => setTab(v)}
+                    onKeyDown={onTabKey}
+                    data-testid={`tab-${v}`}
+                  >
+                    {v === "roll" ? "Roll" : v === "staff" ? "Staff" : "Both"}
+                    {v === "staff" && panelsOpen.lead && activeTab === "roll" ? (
+                      <span className="oak-tab-detail"> · Lead sheet</span>
+                    ) : null}
+                  </button>
+                ))}
+              </div>
+              <div
+                role="tabpanel"
+                id={`${tabIds}-panel`}
+                aria-labelledby={`${tabIds}-${activeTab}`}
+                className="oak-tabpanel"
+              >
+                {activeTab === "both" && model
+                  ? musicViews.map((v) => <div key={v}>{renderView(v)}</div>)
+                  : renderView(activeTab === "both" ? "roll" : activeTab)}
+              </div>
+            </>
+          ) : model ? (
+            musicViews.map((v) => <div key={v}>{renderView(v)}</div>)
+          ) : musicViews.length > 0 ? (
+            // Nothing to draw yet: one line, not one per view side by side.
+            <div>{renderView(musicViews[0] ?? "roll")}</div>
+          ) : null}
+          {showKeyboard ? (
+            <div className="oak-keyboard-wrap">
+              {typingRoot !== null ? (
+                <div className="oak-typing-bar" role="status" data-testid="typing-indicator">
+                  <span>Typing keyboard on</span>
+                  <button
+                    type="button"
+                    className="oak-link-button"
+                    onClick={() => setTyping(false)}
+                    data-testid="stop-typing"
+                  >
+                    Stop typing
+                  </button>
+                </div>
+              ) : null}
+              <Keyboard
+                model={model}
+                keySpec={keySpec}
+                bus={bus}
+                onAudition={audition}
+                typing={typing}
+                octave={octave}
+                pressed={pressed}
+                degrees={labels.keyboardDegrees}
+                explore={!!props.exploreKeys}
+              />
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+      {(anyPanel && !circleGuide) || panelsOpen.form || panelsOpen.chart || scopeShown ? (
         <div
           className={`oak-wb-panels${[panelsOpen.key, panelsOpen.circle, panelsOpen.form, panelsOpen.chart, scopeShown].filter(Boolean).length > 1 ? " oak-wb-panels--two" : ""}`}
         >
@@ -1852,7 +2872,8 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
                 form={lines?.form ?? null}
                 sections={sections}
                 problem={lines?.problem ?? null}
-                loop={sectionLoop}
+                listeningPair={lines?.listeningPair ?? null}
+                loop={loopOn ? (sectionLoop ?? { ...region, tag: "" }) : null}
                 onLoop={loopSection}
                 currentBar={currentBar}
                 pickup={Boolean(props.pickup)}
@@ -1870,6 +2891,8 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
                 currentBar={currentBar}
                 period={Math.max(model.totalBars ?? 0, alternationBars(model.code))}
                 chordStyle={jazzGlyphs ? "jazz" : "lead-sheet"}
+                sections={sections}
+                canSetLength={!props.fullSpan}
               />
             ) : null}
             {scopeShown ? (
@@ -1882,8 +2905,11 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
                   probeKind={probes[0]?.kind ?? null}
                   f0={probes[0]?.f0 ?? null}
                   sourceNote={sourceNote}
+                  shapes={runHaps?.shapes ?? null}
+                  firstNoteOnly={runHaps?.firstNoteOnly ?? false}
                   ran={runHaps !== null}
                   registers={trackOn("registers") ? (tk?.registers ?? null) : null}
+                  keySpec={model?.key ?? null}
                 />
               ) : (
                 <section className="oak-wb-panel oak-scope" aria-label="Sound" data-testid="probe-panel">
@@ -1919,13 +2945,24 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
           </div>
         </div>
       ) : null}
-      {variant !== "mini" && !fb && props.target && props.abLabels ? (
+      {topAB ? null : variant !== "mini" && !fb && props.target && props.abLabels ? (
         ab ? (
           <ABStrip ab={ab} labels={props.abLabels} />
         ) : null
-      ) : variant !== "mini" && (fb || props.target) ? (
+      ) : variant !== "mini" && fb && !(listenFirst && !fb.result && !fb.onRequestHint) ? (
         <FeedbackPanel
           result={fb?.result ?? null}
+          playback={
+            previewKey
+              ? "preview"
+              : anyPlaying || audibleDraft !== null
+                ? (audibleDraft ?? playedCode) === code
+                  ? "playing"
+                  : "changed"
+                : playedCode === code
+                  ? "played"
+                  : "ready"
+          }
           rung={fb?.rung ?? 0}
           {...(fb?.hintPending === undefined ? {} : { hintPending: fb.hintPending })}
           {...(fb?.passed === undefined ? {} : { passed: fb.passed })}
@@ -1934,11 +2971,25 @@ function WorkbenchView(props: WorkbenchProps & { source: LensSource | null }) {
           {...(renderFeedback ? { render: renderFeedback } : {})}
           bus={bus}
           abAudible={props.target?.audible ?? "fromHint2"}
-          ab={ab}
+          ab={listenFirst ? null : ab}
           {...(props.abLabels ? { abLabels: props.abLabels } : {})}
         />
       ) : null}
     </div>
+  );
+  if (!props.playbackHeader) return bench;
+  return (
+    <>
+      {props.playbackHeader({
+        muted: mutes.muted,
+        playing: anyPlaying,
+        busy: busy || !handle,
+        toggle: () => void onToggle(),
+        clock,
+        region: loopOn ? region : null,
+      })}
+      {bench}
+    </>
   );
 }
 
@@ -1977,7 +3028,8 @@ function ABStrip({
           Now playing {ab.active === "A" ? `A · ${labels.a}` : `B · ${labels.b}`}
           {" · "}
           <button type="button" className="oak-ab-btn" onClick={ab.stop}>
-            Stop
+            Stop {ab.active}
+            <span className="sr-only"> · {ab.active === "A" ? labels.a : labels.b}</span>
           </button>
         </span>
       ) : (
@@ -1985,4 +3037,39 @@ function ABStrip({
       )}
     </section>
   );
+}
+
+/** Band tracks actually audible under `heard` (excluding both directly muted tracks and tracks silenced by a solo). */
+export function heardBandTracks<T extends string>(tracks: readonly T[], heard: MuteMap): T[] {
+  return tracks.filter((r) => !isSilenced(heard, `band.${r}`));
+}
+
+function sameMutes(a: MuteMap, b: MuteMap): boolean {
+  if (a.solo !== b.solo) return false;
+  const aAlso = a.alsoSolo ?? [];
+  const bAlso = b.alsoSolo ?? [];
+  if (aAlso.length !== bAlso.length || aAlso.some((x, i) => x !== bAlso[i])) return false;
+  if (a.muted.size !== b.muted.size) return false;
+  for (const t of a.muted) if (!b.muted.has(t)) return false;
+  return true;
+}
+
+/**
+ * Reconciles a manual Mute/Solo change while FocusPart (`soloLabel`) holds temporary mutes:
+ * - Any track whose mute state was manually toggled is pruned from `focusAdded` (learner owns it now).
+ * - Remaining temporary `focusAdded` mutes are stripped from the `MuteMap` reported to `onMutes` so they never leak.
+ */
+export function reconcileManualMutes(
+  prev: MuteMap,
+  next: MuteMap,
+  focusAdded: ReadonlySet<string>,
+): { remainingAdded: ReadonlySet<string>; reported: MuteMap } {
+  if (focusAdded.size === 0) return { remainingAdded: focusAdded, reported: next };
+  const remaining = new Set<string>();
+  for (const t of focusAdded) {
+    if (prev.muted.has(t) === next.muted.has(t) && next.muted.has(t)) remaining.add(t);
+  }
+  const reported: MuteMap =
+    remaining.size > 0 ? { ...next, muted: new Set([...next.muted].filter((t) => !remaining.has(t))) } : next;
+  return { remainingAdded: remaining, reported };
 }

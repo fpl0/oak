@@ -27,7 +27,7 @@ export default [
     name: "the notes written out but .degradeBy(.2) kept: still chance",
     kind: "book-miss",
     expect: "fail",
-    says: "No chance left on `mel`: no `?`, `.degradeBy()` or `.sometimesBy()`: not yet.",
+    says: "No chance left on `mel`: no `?`, `.degradeBy()` or `.sometimesBy()`: Replace `degradeBy` with fixed notes to freeze this part",
     code: mel(FROZEN, ".degradeBy(.2)"),
   },
   {
@@ -36,7 +36,7 @@ export default [
     name: "a fixed tune unrelated to the frozen one: no chance, nothing kept",
     kind: "book-miss",
     expect: "fail",
-    says: "All but a few of the notes are the ones chance played in the first four bars: not yet.",
+    says: "All but a few of the notes are the ones chance played in the first four bars: 42% like the reference; at least 82%",
     code: mel("<[0 ~ 2 4] [5 ~ 4 2] [0 ~ 2 4] [2 ~ 1 0]>"),
   },
   {

@@ -6,6 +6,7 @@
 //   - the content (a lesson step): a panel exists only when the step opens it (`StepUi.initialPanels`, passed
 //     through `initialPanelsOf`) and its tool is unlocked; the learner can close it and open it again.
 // Pure: tested in wave4.test.ts.
+import type { TrackLensId } from "@oak/api";
 import { WORKBENCH_PANEL_TOOLS, type WorkbenchPanelId } from "@oak/content-kit";
 import { CHORD_LENS_UNLOCKS } from "../lib/lenses.ts";
 
@@ -43,10 +44,25 @@ export const PANEL_SWITCHES: readonly {
 }[] = [
   { id: "key", label: "Key", keys: "Shift+K", title: "The key-signature panel" },
   { id: "circle", label: "Circle", keys: "Shift+C", title: "The circle of fifths" },
-  { id: "function", label: "Function", keys: "Shift+F", title: "Function bands: T, PD and D" },
-  { id: "chord-tones", label: "Chord tones", keys: "Shift+T", title: "Chord tones in the melody" },
-  { id: "range", label: "Range", keys: "Shift+G", title: "The range of each melody line" },
-  { id: "lead", label: "Lead sheet", keys: "Shift+L", title: "The staff as a lead sheet" },
+  {
+    id: "function",
+    label: "Function",
+    keys: "Shift+F",
+    title: "Mark tonic (T), predominant (PD) and dominant (D) chords",
+  },
+  {
+    id: "chord-tones",
+    label: "Chord tones",
+    keys: "Shift+T",
+    title: "Mark melody notes that belong to the chord and count them on strong beats",
+  },
+  { id: "range", label: "Range", keys: "Shift+G", title: "Find the lowest and highest notes in each line" },
+  {
+    id: "lead",
+    label: "Lead sheet",
+    keys: "Shift+L",
+    title: "Read a melody with chord names and save it as an SVG",
+  },
   // Wave 5 (docs/design/wave5.md §4.3–§4.4).
   { id: "form", label: "Form map", keys: "Shift+E", title: "The form map and the energy curve" },
   { id: "scope", label: "Scope", keys: "Shift+W", title: "Oak's scope: the wave of what plays" },
@@ -164,4 +180,24 @@ export function writeStoredPanels(v: PanelState): void {
   } catch {
     // nothing to do when storage is unavailable
   }
+}
+
+/**
+ * Whether a Wave 7 jazz track lens (`tensions`, `voicings`) may auto-enable via defaulted preferences
+ * (`prefs[id] ?? true`) on a lesson step. On core unit steps (`U01`–`U17`, before `J1.L05`/`J2.L03`) that
+ * explicitly specify `initialPanels` focused on an earlier core concept (e.g. `U07.L04` S3 `["chord-tones"]`)
+ * and do not request `trackLenses`, require an explicit opt-in (`explicit?.[id] === true`).
+ */
+export function shouldAutoEnableTrackLens(
+  id: TrackLensId,
+  opts: {
+    lessonId?: string | undefined;
+    initialPanels?: Partial<Record<PanelId, boolean>> | undefined;
+    explicit?: Partial<Record<TrackLensId, boolean | undefined>> | undefined;
+  },
+): boolean {
+  if (id !== "tensions" && id !== "voicings") return true;
+  if (!opts.lessonId || !/^U\d+\./.test(opts.lessonId)) return true;
+  if (!opts.initialPanels || !Object.values(opts.initialPanels).some(Boolean)) return true;
+  return opts.explicit?.[id] === true;
 }

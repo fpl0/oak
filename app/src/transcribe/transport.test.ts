@@ -3,12 +3,15 @@
 // the file on the bar the pattern starts on.
 import { describe, expect, test } from "bun:test";
 import { realismSpec } from "@oak/strudel";
+import { barPractice } from "./bar-practice.ts";
 import type { SourceEngine, SourceEngineState } from "./engine.ts";
+import { auditionRecording, driftCheck, openingPhrase } from "./recording.ts";
 import {
   createAudioTransport,
   createPatternTransport,
   LATE_START_RETRIES,
   type PatternPlayerPort,
+  playOnWindow,
   preRoll,
 } from "./transport.ts";
 
@@ -24,6 +27,7 @@ function fakePlayer() {
     setPos(n: number): void;
     realismOk(): void;
     code: string;
+    until?: number | undefined;
   } = {
     calls,
     code: "",
@@ -45,7 +49,10 @@ function fakePlayer() {
     },
     setRate: (r) => calls.push(`rate:${r}`),
     setTranspose: (s) => calls.push(`transpose:${s}`),
-    setLoop: (l) => calls.push(`loop:${l ? `${l.fromBar}+${l.bars}` : "off"}`),
+    setLoop: (l) => {
+      p.until = l?.untilBar;
+      calls.push(`loop:${l ? `${l.fromBar}+${l.bars}` : "off"}`);
+    },
     setEnd: (b) => calls.push(`end:${b ?? "off"}`),
     setMutes: (m) => {
       mutes = m.muted;
@@ -85,7 +92,182 @@ const manualTimers = () => {
   };
 };
 
+const barrier = () => {
+  let open = () => {};
+  const wait = new Promise<void>((resolve) => {
+    open = () => resolve();
+  });
+  return { wait, open };
+};
+
+describe("bar feedback on the shared transport", () => {
+  const grid = { barSec: 180 / 107, downbeatS: 0 };
+  const make = async () => {
+    const player = fakePlayer();
+    const t = await createPatternTransport({
+      player,
+      ref: REF,
+      bars: 5,
+      cps: 1 / grid.barSec,
+      ...manualTimers(),
+    });
+    await t.setMineCode('kick: s("bd")');
+    t.setRate(0.75);
+    t.setLoop({ startS: grid.barSec, endS: 3 * grid.barSec });
+    t.setSide("both");
+    const review = barPractice(t, grid, true);
+    review.subscribe(() => {});
+    return { player, t, review };
+  };
+  test("hears the pickup and the last bar at the learner's speed, restores their first loop", async () => {
+    const { player, t, review } = await make();
+    const restore = t.state.loop;
+    expect(review.available(-1)).toBeFalse();
+    expect(review.available(0)).toBeTrue();
+    expect(review.available(5)).toBeFalse();
+    await review.hear(0, "source", "");
+    expect(review.active()?.bar).toBe(0);
+    expect(player.calls).toContain("loop:0+1");
+    await review.hear(4, "mine", 'kick: s("bd*3")');
+    expect(player.calls).toContain("loop:4+1");
+    expect(player.code).toContain("bd*3");
+    expect(t.state).toMatchObject({ playing: true, side: "mine", rate: 0.75 });
+    review.finish();
+    expect(review.active()).toBeNull();
+    expect(t.state).toMatchObject({ playing: false, side: "both", rate: 0.75, loop: restore });
+    t.dispose();
+  });
+  test("a checked passage brings back the full mix, then restores my isolated part and loop", async () => {
+    const { player, t, review } = await make();
+    t.setSourceMutes(["ref_hats"]);
+    const restore = t.state.loop;
+    await review.hear(1, "source", "", 4);
+    expect(player.calls).toContain("loop:1+4");
+    expect(t.state).toMatchObject({ playing: true, side: "source", rate: 0.75, sourceMuted: [] });
+    review.finish("bar");
+    expect(review.active()).toMatchObject({ scope: "passage", bar: 1, end: 4 });
+    await review.hear(1, "mine", 'kick: s("bd*3")', 4);
+    expect(t.state).toMatchObject({ playing: true, side: "mine", rate: 0.75 });
+    expect(player.code).toContain("bd*3");
+    review.finish("passage");
+    expect(t.state).toMatchObject({
+      playing: false,
+      side: "both",
+      rate: 0.75,
+      loop: restore,
+      sourceMuted: ["ref_hats"],
+    });
+    t.dispose();
+  });
+  test("an empty or delayed draft never substitutes the source during a comparison", async () => {
+    const { player, t, review } = await make();
+    const before = t.state.loop;
+    expect(await review.hear(1, "mine", "", 4)).toMatch(/write/i);
+    expect(t.state).toMatchObject({ playing: false, loop: before });
+    await t.setMineCode('kick: s("bd")');
+    const load = player.load;
+    const wait = barrier();
+    player.load = async (...args) => {
+      await wait.wait;
+      return load(...args);
+    };
+    const request = review.hear(1, "mine", 'kick: s("bd*3")', 4);
+    review.finish("passage");
+    wait.open();
+    await request;
+    expect(t.state).toMatchObject({ playing: false, loop: before });
+    expect(player.calls).not.toContain("play");
+    t.dispose();
+  });
+  test("manual navigation wins, even if I later choose the very same bar", async () => {
+    const { t, review } = await make();
+    await review.hear(1, "source", "");
+    const bar = t.state.loop;
+    t.setLoop(null);
+    t.setLoop(bar);
+    review.finish();
+    expect(t.state).toMatchObject({ playing: true, side: "source", loop: bar });
+    t.dispose();
+  });
+  test("return while a draft is loading cancels playback", async () => {
+    const { player, t, review } = await make();
+    const originalLoad = player.load;
+    const wait = barrier();
+    player.load = async (...args) => {
+      await wait.wait;
+      return originalLoad(...args);
+    };
+    const pending = review.hear(3, "mine", 'kick: s("bd*3")');
+    review.finish();
+    wait.open();
+    await pending;
+    expect(t.state).toMatchObject({ playing: false, side: "both" });
+    expect(player.calls).not.toContain("play");
+    t.dispose();
+  });
+});
+
 describe("pattern transport", () => {
+  test("a second press during load cancels the start instead of playing twice", async () => {
+    const player = fakePlayer();
+    const t = await createPatternTransport({ player, ref: REF, bars: 2, cps: 0.5, ...manualTimers() });
+    const first = t.toggle();
+    await t.toggle();
+    await first;
+    expect(player.playing).toBe(false);
+    expect(player.calls.filter((c) => c === "play")).toHaveLength(0);
+    expect(t.state.playing).toBe(false);
+  });
+  test("a delayed start cannot retake the speakers after pause", async () => {
+    const player = fakePlayer();
+    const entered = barrier(),
+      resume = barrier();
+    const play = player.play;
+    player.play = async () => {
+      entered.open();
+      await resume.wait;
+      await play();
+    };
+    const t = await createPatternTransport({ player, ref: REF, bars: 2, cps: 0.5, ...manualTimers() });
+    const first = t.play();
+    await entered.wait;
+    t.pause();
+    resume.open();
+    await first;
+    expect(t.state.playing).toBe(false);
+    expect(player.playing).toBe(false);
+  });
+  test("a broken edit finishing late cannot replace the next playable draft with the reference", async () => {
+    const player = fakePlayer();
+    const t = await createPatternTransport({ player, ref: REF, bars: 2, cps: 0.5, ...manualTimers() });
+    const entered = barrier(),
+      resume = barrier();
+    const load = player.load;
+    player.load = async (code, opts) => {
+      if (code.includes("BROKEN")) {
+        entered.open();
+        await resume.wait;
+      }
+      return load(code, opts);
+    };
+    const pending = t.setMineCode("bass: BROKEN");
+    await entered.wait;
+    const good = t.setMineCode('lead: note("c4")');
+    const play = t.play();
+    resume.open();
+    await Promise.all([pending, good, play]);
+    expect(player.code).toContain("lead:");
+    expect(t.state.mine.kind).toBe("ok");
+    expect(player.calls.filter((c) => c.startsWith("load:"))).toHaveLength(3);
+    expect([...player.mutes()]).toContain("lead");
+    t.setSide("mine");
+    await t.setMineCode("");
+    expect(t.state.side).toBe("source");
+    expect(t.state.mineBlocked).toContain("Write some code");
+    expect(t.state.mine.kind).toBe("none");
+    expect(player.code).toBe(REF.code);
+    t.dispose();
+  });
   test("A/B is a mute switch on one pattern: the position is kept", async () => {
     const player = fakePlayer();
     const timers = manualTimers();
@@ -145,6 +327,74 @@ describe("pattern transport", () => {
     expect(player.playing).toBe(true);
   });
 
+  test("releasing an A–B loop while playing continues seamlessly from the sounding bar to the end", async () => {
+    // A fake player that mirrors PatternPlayer.position() (`barPosition(cycle, loop)`).
+    let cycle = 0;
+    let activeLoop: { fromBar: number; bars: number; untilBar?: number } | null = null;
+    const player = fakePlayer();
+    const baseSetLoop = player.setLoop;
+    player.setLoop = (l) => {
+      activeLoop = l ? { ...l } : null;
+      baseSetLoop(l);
+    };
+    player.position = () => {
+      if (!activeLoop || activeLoop.bars <= 0) return cycle;
+      const within = ((cycle % activeLoop.bars) + activeLoop.bars) % activeLoop.bars;
+      return activeLoop.fromBar + within;
+    };
+    const timers = manualTimers();
+    // 8 bars at 0.5 cps -> 2s per bar, 16s total.
+    const t = await createPatternTransport({ player, ref: REF, bars: 8, cps: 0.5, ...timers });
+
+    // Case 1: released after many loop repeats (raw cycle 10.5 > 8 bars), sounding bar 2.5 in loop [2, 4).
+    t.setLoop({ startS: 4, endS: 8 });
+    await t.play();
+    cycle = 10.5;
+    timers.tick();
+    expect(t.state.time).toBeCloseTo(5, 6);
+    t.setLoop(null);
+    expect(t.state.loop).toBeNull();
+    expect(activeLoop).toEqual({ fromBar: -8, bars: 17, untilBar: 16 });
+    expect(player.position()).toBeCloseTo(2.5, 6);
+    timers.tick();
+    expect(t.state.playing).toBe(true);
+    expect(t.state.time).toBeCloseTo(5, 6);
+    // Advances cleanly through bar 6 (cycle 14) and stops at bar 8 (cycle 16).
+    cycle = 14;
+    timers.tick();
+    expect(t.state.playing).toBe(true);
+    expect(t.state.time).toBeCloseTo(12, 6);
+    cycle = 16;
+    timers.tick();
+    expect(t.state.playing).toBe(false);
+    expect(t.state.time).toBe(0);
+    // The continuation loop is cleared on stop so the next play starts cleanly at bar 0.
+    expect(activeLoop).toBeNull();
+
+    // Case 2: released early in a late loop [4, 6) (raw cycle 0.5 < sounding bar 4.5) must not jump backwards.
+    cycle = 0;
+    t.setLoop({ startS: 8, endS: 12 });
+    await t.play();
+    cycle = 0.5;
+    timers.tick();
+    expect(t.state.time).toBeCloseTo(9, 6);
+    t.setLoop(null);
+    expect(activeLoop).toEqual({ fromBar: 4, bars: 5, untilBar: 4 });
+    expect(player.position()).toBeCloseTo(4.5, 6);
+    cycle = 2.5;
+    timers.tick();
+    expect(t.state.playing).toBe(true);
+    expect(t.state.time).toBeCloseTo(13, 6);
+    cycle = 4;
+    timers.tick();
+    expect(t.state.playing).toBe(false);
+    expect(activeLoop).toBeNull();
+
+    expect(playOnWindow(3, 3, 8)).toBeNull();
+    expect(playOnWindow(4.5, 0.5, 8)).toEqual({ fromBar: 4, bars: 5 });
+    t.dispose();
+  });
+
   test("listening to one layer mutes the others on the source side only, without a reload", async () => {
     const player = fakePlayer();
     const t = await createPatternTransport({ player, ref: REF, bars: 2, cps: 0.4 });
@@ -198,6 +448,9 @@ describe("pattern transport", () => {
     expect(t.state.cents).toBeNull();
     t.setLoop({ startS: 7, endS: 20 });
     expect(player.calls.at(-1)).toBe("loop:3+1");
+    expect(t.state.time).toBe(6);
+    t.setLoop(null);
+    expect(t.state.time).toBe(0);
   });
 
   test("realism: applied when the player has it, clean (and said so) when not", async () => {
@@ -288,6 +541,311 @@ function fakeEngine(durationS = 20, impl: SourceEngine["impl"] = "transcription"
 describe("own-audio transport", () => {
   const grid = { downbeatS: 0.5, barSec: 2 };
 
+  test("Hear both after the end starts at the opening without scheduling a stray downbeat", async () => {
+    const barSec = 180 / 88;
+    const length = Math.round(4 * barSec * 44100) / 44100;
+    const engine = fakeEngine(length, "stretch");
+    const mine = fakePlayer();
+    const t = createAudioTransport({
+      engine,
+      createMine: () => mine,
+      grid: { downbeatS: 0, barSec },
+      timeOfCycle: (c) => 0.12 + c * barSec,
+      cycle: () => 0,
+      now: () => 0,
+      ...manualTimers(),
+    });
+    await t.setMineCode('melody: note("<[a4@2 g4] [f4 g4 a4] [c5 bb4 a4] [g4 f4@2]>")');
+    t.setSide("both");
+    for (const from of [length, length - 0.0002, 2 * barSec + 0.1]) {
+      t.seek(from);
+      await t.play();
+      const bar = from > length - 0.001 ? 0 : 2;
+      expect(t.state.time).toBeCloseTo(bar * barSec, 4);
+      expect(mine.calls.filter((c) => c.startsWith("loop:")).at(-1)).toBe(`loop:${bar}+1024`);
+      expect(mine.until).toBeLessThanOrEqual(4 - bar);
+      expect(mine.until).toBeCloseTo(4 - bar, 2);
+      if (!bar) expect(engine.state.time).toBe(0);
+      t.pause();
+    }
+    t.setLoop({ startS: barSec, endS: barSec * 3 });
+    await t.play();
+    expect(mine.until).toBeUndefined();
+    t.pause();
+    t.dispose();
+  });
+
+  test("own pickup: the downbeat stays in place while code starts in cycle 0 then 1", async () => {
+    const engine = fakeEngine();
+    const mine = fakePlayer();
+    const t = createAudioTransport({
+      engine,
+      createMine: () => mine,
+      grid,
+      timeOfCycle: (c) => 0.12 + c * 2,
+      cycle: () => 0,
+      now: () => 0,
+      ...manualTimers(),
+    });
+    await t.setMineCode('mel: note("<[~ ~ ~ a3] a4 a5>")');
+    t.setGrid({ ...grid, pickupFraction: 0.25 });
+    for (const [from, expected] of [
+      [0, 0.75],
+      [0.5, 1],
+      [2.5, 2],
+    ]) {
+      t.seek(from);
+      await t.play();
+      expect(engine.state.time).toBe(from);
+      expect(mine.calls.filter((c) => c.startsWith("loop:")).at(-1)).toBe(`loop:${expected}+1024`);
+      t.pause();
+    }
+    const l = { startS: 0, endS: 2.5 };
+    t.setLoop(l);
+    await t.play();
+    expect(mine.calls).toContain("loop:0.75+1.25");
+    expect(engine.state.loop).toEqual(l);
+    t.pause();
+    t.setLoop({ startS: 3, endS: 3.25 });
+    await t.play();
+    expect(mine.calls).toContain("loop:2.25+0.125");
+    t.pause();
+    t.setGrid(grid);
+    await t.play();
+    expect(mine.calls.filter((c) => c.startsWith("loop:")).at(-1)).toBe("loop:1.25+0.125");
+    t.dispose();
+  });
+  test("two readings use the same pickup, pitch, speed and fractional cycle, leaving the project loop and main draft alone", async () => {
+    const engine = fakeEngine();
+    const mine = fakePlayer();
+    const t = createAudioTransport({
+      engine,
+      createMine: () => mine,
+      timeOfCycle: (c) => 0.12 + c * 2,
+      cycle: () => 0,
+      now: () => 0,
+      grid: { downbeatS: 1.5, barSec: 1.5 },
+      ...manualTimers(),
+    });
+    const loop = { startS: 1.5, endS: 3 };
+    const pickup = { startS: 0, endS: 3 };
+    const code = 'bass: note("a3")';
+    await t.setMineCode(code);
+    t.setLoop(loop);
+    t.setRate(0.75);
+    t.setSemitones(-2);
+    for (const [label, snippet] of [
+      ["recording", null],
+      ["original", 'bass: note("d3")'],
+      ["edit", code],
+    ] as const) {
+      expect(await t.hearReading?.({ label, code: snippet, loop: pickup })).toBeNull();
+      expect(t.state.reading).toBe(label);
+      expect(t.state.playing).toBe(true);
+      expect(t.state.loop).toEqual(loop);
+      expect(engine.state.loop).toEqual(pickup);
+      expect(engine.state.time).toBe(0);
+      expect(engine.gain).toBe(snippet ? 0 : 1);
+      if (snippet) {
+        expect(mine.code).toBe(snippet);
+        expect(mine.calls).toContain("rate:0.75");
+        expect(mine.calls).toContain("transpose:-2");
+        expect(mine.calls).toContain("loop:-1+2");
+        expect(mine.calls).toContain("load:0.667");
+      }
+    }
+    await t.hearReading?.({
+      label: "original",
+      code: 'bass: note("d3")',
+      loop: { startS: 1.125, endS: 3.375 },
+    });
+    expect(mine.calls).toContain("loop:-0.25+1.5");
+    t.finishReading?.();
+    expect(t.state.reading).toBeNull();
+    expect(t.state.playing).toBe(false);
+    expect(engine.state.loop).toEqual(loop);
+    expect(t.state.rate).toBe(0.75);
+    expect(t.state.semitones).toBe(-2);
+    t.setSide("mine");
+    await t.play();
+    expect(mine.code).toBe(code);
+    expect(engine.gain).toBe(0);
+    t.dispose();
+  });
+
+  test("a broken or silent change never falls through to the source under the wrong label", async () => {
+    const engine = fakeEngine();
+    const mine = fakePlayer();
+    const t = createAudioTransport({
+      engine,
+      createMine: () => mine,
+      timeOfCycle: (c) => c + 0.11,
+      cycle: () => 0,
+      now: () => 0,
+      grid,
+      ...manualTimers(),
+    });
+    const trial = { label: "edit", loop: { startS: 0.5, endS: 2.5 } };
+    await t.setMineCode("BROKEN");
+    await t.hearReading?.({ ...trial, label: "original", code: 'bass: note("g3")' });
+    expect(t.state.side).toBe("mine");
+    expect(await t.hearReading?.({ ...trial, code: "BROKEN" })).toContain("Unexpected");
+    expect(await t.hearReading?.({ ...trial, code: " " })).toContain("name");
+    expect(t.state.playing).toBe(false);
+    expect(mine.playing).toBe(false);
+    expect(engine.state.playing).toBe(false);
+    await t.hearReading?.({ ...trial, label: "source", code: null });
+    expect(engine.gain).toBe(1);
+    t.setLoop({ startS: 3, endS: 4 });
+    expect(t.state.reading).toBeNull();
+    expect(t.state.playing).toBe(false);
+    expect(t.state.loop).toEqual({ startS: 3, endS: 4 });
+    t.dispose();
+  });
+
+  test("a late original cannot replace a new reading or play after close", async () => {
+    const engine = fakeEngine();
+    const mine = fakePlayer();
+    const entered = barrier(),
+      resume = barrier();
+    const load = mine.load;
+    mine.load = async (code, opts) => {
+      if (code.includes("d3")) {
+        entered.open();
+        await resume.wait;
+      }
+      return load(code, opts);
+    };
+    const t = createAudioTransport({
+      engine,
+      createMine: () => mine,
+      timeOfCycle: (c) => c + 0.11,
+      cycle: () => 0,
+      now: () => 0,
+      grid,
+      ...manualTimers(),
+    });
+    const loop = { startS: 0, endS: 2.5 };
+    const original = t.hearReading?.({ label: "original", loop, code: 'bass: note("d3")' });
+    await entered.wait;
+    const edit = t.hearReading?.({ label: "edit", loop, code: 'bass: note("g3")' });
+    resume.open();
+    await Promise.all([original, edit]);
+    expect(mine.calls.filter((x) => x === "play")).toHaveLength(1);
+    expect(mine.code).toBe('bass: note("g3")');
+    expect(t.state.reading).toBe("edit");
+    const next = t.hearReading?.({ label: "original", loop, code: 'bass: note("d3")' });
+    t.finishReading?.();
+    await next;
+    expect(t.state.playing).toBe(false);
+    expect(mine.playing).toBe(false);
+    t.dispose();
+  });
+
+  test("pausing while the recording starts cannot mark it as playing afterwards", async () => {
+    const engine = fakeEngine();
+    const entered = barrier(),
+      resume = barrier();
+    const play = engine.play;
+    engine.play = async (opts) => {
+      entered.open();
+      await resume.wait;
+      await play(opts);
+    };
+    const t = createAudioTransport({
+      engine,
+      createMine: fakePlayer,
+      timeOfCycle: (c) => c,
+      cycle: () => 0,
+      now: () => 0,
+      grid,
+      ...manualTimers(),
+    });
+    const first = t.play();
+    await entered.wait;
+    t.pause();
+    resume.open();
+    await first;
+    expect(t.state.playing).toBe(false);
+    expect(engine.state.playing).toBe(false);
+    t.dispose();
+  });
+  test("an edit while a personal recording is loading uses only the newer tracks and can still be cleared", async () => {
+    const engine = fakeEngine(),
+      mine = fakePlayer();
+    const entered = barrier(),
+      resume = barrier();
+    const load = mine.load;
+    mine.load = async (code, opts) => {
+      if (code.includes("old:")) {
+        entered.open();
+        await resume.wait;
+      }
+      return load(code, opts);
+    };
+    const t = createAudioTransport({
+      engine,
+      createMine: () => mine,
+      timeOfCycle: (c) => c,
+      cycle: () => 0,
+      now: () => 0,
+      grid,
+      ...manualTimers(),
+    });
+    const pending = t.setMineCode('old: note("d4")');
+    await entered.wait;
+    const latest = t.setMineCode('newer: note("g3")');
+    resume.open();
+    await Promise.all([pending, latest]);
+    await t.play();
+    expect(mine.code).toContain("newer:");
+    expect([...mine.mutes()]).toEqual(["newer"]);
+    await t.setMineCode("");
+    expect(t.state.mine.kind).toBe("none");
+    expect(t.state.mineBlocked).toContain("Write some code");
+    t.dispose();
+  });
+
+  test("audition the opening and check a later downbeat from Mine, keeping rate and A/B alignment", async () => {
+    const engine = fakeEngine(17);
+    const mine = fakePlayer();
+    const t = createAudioTransport({
+      engine,
+      createMine: () => mine,
+      timeOfCycle: (c) => 0.2 + (c * 2) / 0.75,
+      cycle: () => 0,
+      now: () => 0,
+      grid,
+    });
+    const start = openingPhrase(grid, 17);
+    const check = driftCheck(grid, 17);
+    if (!start || !check) throw new Error("expected both loops");
+    try {
+      await t.setMineCode('melody: note("a3").s("piano")');
+      t.setRate(0.75);
+      t.setSide("mine");
+      await t.play();
+      await auditionRecording(t, start, 0, true);
+      expect(t.state).toMatchObject({ side: "source", time: 0.5, loop: start, rate: 0.75, playing: true });
+      expect(mine.calls).toContain("loop:0+2");
+      t.setSide("both");
+      expect(engine.gain).toBe(1);
+      await auditionRecording(t, check.loop, 0, true);
+      expect(t.state).toMatchObject({
+        side: "source",
+        time: 12.5,
+        loop: check.loop,
+        rate: 0.75,
+        playing: true,
+      });
+      expect(mine.calls).toContain("loop:6+2");
+      await auditionRecording(t, start, 0.5, false);
+      expect(t.state).toMatchObject({ time: 0.5, loop: start, playing: false });
+    } finally {
+      t.dispose();
+    }
+  });
+
   test("without a grid only the recording plays, and A/B says why", async () => {
     const engine = fakeEngine();
     const t = createAudioTransport({
@@ -328,6 +886,16 @@ describe("own-audio transport", () => {
     expect(mine.calls.find((c) => c.startsWith("load"))).toBe("load:0.500");
     // A switch is a gain and a mute: nothing restarts.
     const plays = engine.calls.filter((c) => c.startsWith("play")).length;
+    t.setRecordingMix?.(0.35);
+    expect(engine.gain).toBe(0.35);
+    t.setSide("mine");
+    t.setRecordingMix?.(0);
+    expect(engine.gain).toBe(0);
+    t.setSide("both");
+    expect(engine.gain).toBe(0.1);
+    t.setRecordingMix?.(2);
+    expect(engine.gain).toBe(1);
+    t.setRecordingMix?.(0.35);
     t.setSide("mine");
     expect(engine.gain).toBe(0);
     expect([...mine.mutes()]).toEqual([]);
@@ -439,6 +1007,46 @@ describe("own-audio transport", () => {
     expect(t.state.side).toBe("source");
     await t.play();
     expect(engine.calls.at(-1)).toBe("play:now@0.000");
+  });
+
+  test("a draft-only pitch comparison spares the recording, survives play and resets on a shared shift", async () => {
+    const engine = fakeEngine();
+    const mine = fakePlayer();
+    const t = createAudioTransport({
+      engine,
+      createMine: () => mine,
+      timeOfCycle: (c) => c + 0.1,
+      cycle: () => 0,
+      now: () => 0,
+      grid,
+      setInterval: () => 0,
+      clearInterval: () => {},
+    });
+    t.setDraftShift?.(7);
+    await t.setMineCode('bass: note("d2")');
+    t.setSide("both");
+    await t.play();
+    expect(mine.calls).toContain("transpose:7");
+    expect(engine.state.semitones).toBe(0);
+    t.setDraftShift?.(-19);
+    expect(mine.calls.at(-1)).toBe("transpose:-12");
+    t.setCents(0);
+    expect(t.state.draftShift).toBe(-12);
+    t.setCents(5);
+    expect(t.state.draftShift).toBe(0);
+    expect(mine.calls.at(-1)).toBe("transpose:0");
+    t.setDraftShift?.(7);
+    expect(t.state.draftShift).toBe(0);
+    expect(engine.state.cents).toBe(5);
+    t.setCents(0);
+    t.setDraftShift?.(7);
+    expect(mine.calls.at(-1)).toBe("transpose:7");
+    t.setSemitones(3);
+    expect(t.state.draftShift).toBe(0);
+    t.setDraftShift?.(7);
+    expect(mine.calls.at(-1)).toBe("transpose:3");
+    expect(engine.state.semitones).toBe(3);
+    t.dispose();
   });
 
   test("rate and pitch reach both sides; fine-tune the file only", async () => {
@@ -726,5 +1334,158 @@ describe("a late start (d10)", () => {
     expect(engine.calls.filter((c) => c.startsWith("play"))).toEqual([]);
     expect(starts(mine.calls)).toEqual(["play", "stop"]);
     expect(mine.playing).toBe(false);
+  });
+
+  test("clearing the grid resets side back to source and restores recording gain", async () => {
+    const engine = fakeEngine();
+    const mine = fakePlayer();
+    const t = createAudioTransport({
+      engine,
+      createMine: () => mine,
+      timeOfCycle: (c) => c * 2,
+      cycle: () => 0,
+      now: () => 0,
+      grid,
+      ...manualTimers(),
+    });
+    await t.setMineCode('bass: n("0")');
+    t.setSide("mine");
+    expect(t.state.side).toBe("mine");
+    expect(engine.gain).toBe(0);
+    t.setGrid(null);
+    expect(t.state.side).toBe("source");
+    expect(t.state.mineBlocked).toContain("Tap tempo");
+    expect(engine.gain).toBe(1);
+    t.dispose();
+  });
+
+  test("aborting during settle stops a still-playing pattern via cancelled()", async () => {
+    const clock = { now: 20, cycle0: Number.NaN };
+    const engine = fakeEngine(20, "stretch");
+    const mine = fakePlayer();
+    const settleGate = barrier();
+    const entered = barrier();
+    let t: ReturnType<typeof createAudioTransport> | null = null;
+    t = createAudioTransport({
+      engine,
+      createMine: () => mine,
+      timeOfCycle: (c) => clock.cycle0 + c * 2,
+      cycle: () => 0,
+      now: () => clock.now,
+      grid,
+      settle: async () => {
+        entered.open();
+        await settleGate.wait;
+      },
+    });
+    await t.setMineCode('bass: n("0")');
+    t.setSide("both");
+    const first = t.play();
+    await entered.wait;
+    // Pause (bumps generation) while settle is pending; suppose mine somehow stayed playing until settle resolves.
+    t.pause();
+    await mine.play();
+    expect(mine.playing).toBe(true);
+    settleGate.open();
+    await first;
+    expect(mine.playing).toBe(false);
+    expect(t.state.playing).toBe(false);
+    t.dispose();
+  });
+
+  test("setRate debounces Strudel restarts during rapid drag and stopPlayer runs on pause/stopAll", async () => {
+    const engine = fakeEngine();
+    const mine = fakePlayer();
+    const stopped: PatternPlayerPort[] = [];
+    const pending = new Map<number, () => void>();
+    let nextId = 1;
+    const t = createAudioTransport({
+      engine,
+      createMine: () => mine,
+      timeOfCycle: (c) => 0.25 + c * 2,
+      cycle: () => 0,
+      now: () => 0,
+      grid,
+      stopPlayer: (p) => {
+        stopped.push(p);
+        p.stop();
+      },
+      ...manualTimers(),
+      setTimeout: (fn) => {
+        const id = nextId++;
+        pending.set(id, fn);
+        return id;
+      },
+      clearTimeout: (id) => {
+        pending.delete(Number(id));
+      },
+      rateDebounceMs: 120,
+    });
+    await t.setMineCode('bass: n("0 2").scale("C2:major")');
+    t.setSide("both");
+    await t.play();
+    const playsBeforeDrag = starts(mine.calls).filter((c) => c === "play").length;
+
+    // Simulate dragging the speed slider across 4 intermediate values rapidly.
+    t.setRate(0.95);
+    t.setRate(0.9);
+    t.setRate(0.85);
+    t.setRate(0.8);
+    // Before debounce fires, engine & player got the new rate immediately without restarting Strudel on every pixel.
+    expect(engine.state.rate).toBe(0.8);
+    expect(starts(mine.calls).filter((c) => c === "play").length).toBe(playsBeforeDrag);
+    expect(pending.size).toBe(1);
+
+    // Once debounce settles, Strudel restarts cleanly once at 0.8x.
+    for (const [id, fn] of [...pending]) {
+      pending.delete(id);
+      fn();
+    }
+    await new Promise((r) => setTimeout(r, 0));
+    expect(starts(mine.calls).filter((c) => c === "play").length).toBe(playsBeforeDrag + 1);
+
+    const stopsBeforePause = stopped.length;
+    t.pause();
+    expect(stopped.length).toBeGreaterThan(stopsBeforePause);
+    t.dispose();
+  });
+
+  test("clamps out-of-range loops, guards setSide/setLoop after dispose, and clears playing on dispose", async () => {
+    const engine = fakeEngine(10);
+    const mine = fakePlayer();
+    const t = createAudioTransport({
+      engine,
+      createMine: () => mine,
+      timeOfCycle: (c) => c * 2,
+      cycle: () => 0,
+      now: () => 0,
+      grid: { downbeatS: 0, barSec: 2 },
+      ...manualTimers(),
+    });
+    t.setLoop({ startS: -2, endS: 14 });
+    expect(t.state.loop).toEqual({ startS: 0, endS: 10 });
+
+    await t.play();
+    expect(t.state.playing).toBe(true);
+    t.dispose();
+    expect(t.state.playing).toBe(false);
+
+    // Post-dispose mutations are no-ops.
+    t.setSide("mine");
+    t.setLoop({ startS: 1, endS: 3 });
+    expect(t.state.side).toBe("source");
+    expect(t.state.loop).toEqual({ startS: 0, endS: 10 });
+
+    const p = await createPatternTransport({
+      player: fakePlayer(),
+      ref: { code: 'ref_mel: note("c4")', tracks: ["ref_mel"] },
+      bars: 2,
+      cps: 0.5,
+      ...manualTimers(),
+    });
+    await p.setMineCode('bass: note("c2")');
+    p.dispose();
+    p.setSide("mine");
+    expect(p.state.side).toBe("source");
   });
 });

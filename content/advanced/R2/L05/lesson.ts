@@ -72,12 +72,14 @@ const plain = (starter: string) => starter.replace(/[⟪⟫]/g, "");
 const s4 = (kickLine: string) => code(kickLine, SNARE, HATS, BASS_DRIFT, CHORDS);
 const S4_SOLUTION = s4(kick(DRIFT));
 
-/** The kick every three beats, across three bars, and none on beat 1 of bars 2 and 3. */
+/** The kick every three beats across four bars: beat 1 of bar 1, then back on beat 1 at bar 4, nothing else. */
 const DRIFT_ONSETS: Rat[] = [
   [0, 1],
   [3, 4],
   [3, 2],
   [9, 4],
+  [3, 1],
+  [15, 4],
 ];
 const KICK_DRIFTS: RubricRule = {
   id: "kick-drifts",
@@ -87,11 +89,7 @@ const KICK_DRIFTS: RubricRule = {
   skills: ["R17"],
   rule: "onsets",
   track: "kick",
-  contains: DRIFT_ONSETS,
-  excludes: [
-    [1, 1],
-    [2, 1],
-  ],
+  equals: DRIFT_ONSETS,
   perBar: false,
 };
 
@@ -128,7 +126,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "R2.L05",
-  version: 4,
+  version: 6,
   title: "Polymeter & Implied Metric Modulation",
   objective:
     "I can write a part whose cycle is not a bar long, so it drifts and meets the bar again, and hear a beat seem to change speed while the bar stays the same.",
@@ -148,21 +146,23 @@ export default defineLesson({
       id: "S1",
       kind: "listen",
       title: "A kick that wanders",
-      minutes: 0.5,
+      minutes: 0.75,
       ui: { panels: ROLL, rollLabels: "none", band: false },
       example: { id: "drift", code: HOOK, bars: 6 },
       exercise: {
         kind: "listen",
         id: "a-kick-that-wanders",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Count 1 to 4 under your breath in both loops; the snare and the hi-hat mark the same bar. Notice whether the second loop's kick lands in the same place in every bar, and whether it comes back to beat 1.",
+          "Count four quarter notes per bar with the snare on 2 and 4. In which loop does the kick leave beat 1? Keep counting until it returns.",
         skills: [{ skill: "R17", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Say the beats the kick lands on in the changing loop. Count how many bars pass before the kick meets beat 1 again.",
         items: [
-          { code: IN_THE_BAR, caption: "The kick on beats 1 and 3, the same in every bar.", bars: 2 },
+          { code: IN_THE_BAR, caption: "The kick on beats 1 and 3, the same in every bar.", bars: 6 },
           {
             code: HOOK,
             caption: "The kick and the bass change. Count each bar from 1.",
@@ -239,11 +239,11 @@ export default defineLesson({
           { q: "number", prompt: "After how many bars does the kick land on beat 1 again?", correct: 3 },
           {
             q: "choice",
-            prompt: "Why then?",
+            prompt: "What brings the kick back to beat 1?",
             options: [
-              { id: "cycle", label: "Three steps at four a bar line up with the bar every three bars" },
-              { id: "slower", label: "The kick slows down" },
-              { id: "longer", label: "The bar gets longer" },
+              { id: "cycle", label: "The cycle ends exactly on a bar line" },
+              { id: "slower", label: "The kick slows to meet the bar line" },
+              { id: "longer", label: "The bar stretches to fit the cycle" },
             ],
             correct: ["cycle"],
           },
@@ -340,6 +340,12 @@ export default defineLesson({
             expect: "fail",
             feedback: ["rubric.unmet"],
           },
+          {
+            name: "cluttered non-polymetric kick: extra hits alongside the three-beat ones",
+            response: { code: s4(kick("<[bd bd ~ bd] [~ bd bd ~] [~ bd ~ bd]>")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
         ],
       },
     },
@@ -355,21 +361,21 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "The hi-hat plays twelve even notes a bar the whole time. For one bar the kick groups them in threes, for the next in twos, and round again. When the kick changes, pick what changed.",
+          "Listen to the kick against the hats. Tap each time the chord returns. What changes from the first bar to the second?",
         skills: [{ skill: "R17", w: 1 }],
         hints: ladder(
           "Count the hi-hat notes in a bar before the kick changes and after it.",
-          "Count the hi-hat notes in a bar before the change and after it.",
-          "The kick picks every third hi-hat note, then every second. Which of the three answers is about the kick, and which about the whole loop?",
+          "Count how many kicks you hear between chord changes. Then do the same for the hats.",
+          "The chord marks the start of each bar. Tap one hand with it and the other with the hats. Which hand would have to move faster if the whole loop sped up?",
         ),
         stimulus: { src: "code", code: REGROUP, bars: 4, showCode: false },
         cue: { context: "none", countInBars: 0, click: false, replays: -1 },
         answer: {
           ui: "choice",
           options: [
-            { id: "beat-faster", label: "The beat seems faster, and the bar is just as long" },
-            { id: "tempo-up", label: "The tempo went up" },
-            { id: "bar-shorter", label: "The bar got shorter" },
+            { id: "beat-faster", label: "The kicks come closer together" },
+            { id: "tempo-up", label: "The whole groove speeds up" },
+            { id: "bar-shorter", label: "The chord changes come sooner" },
           ],
         },
         correct: { choice: ["beat-faster"] },
@@ -431,8 +437,6 @@ export default defineLesson({
             max: 130,
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
         hints: ladder(
           "Rewrite the kick's string as a cycle in curly brackets that does not fill a whole bar.",
           "A cycle drifts when it neither fits a whole number of times into a bar nor fills a whole number of bars, as the three steps at four a bar of step 4 do.",

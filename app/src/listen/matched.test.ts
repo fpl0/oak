@@ -3,7 +3,15 @@
 import { describe, expect, test } from "bun:test";
 import { blindOrder } from "../capstone/nudge.ts";
 import { isDescriptive } from "../studio/descriptive.ts";
-import { levelDbOf, MATCHED_COMPARE_LINE, matchedSideGains, sideLabels } from "./matched.ts";
+import {
+  comparisonAudio,
+  levelDbOf,
+  MATCHED_COMPARE_LINE,
+  matchedSideGains,
+  sideLabels,
+  switchLoopAt,
+  versionLoop,
+} from "./matched.ts";
 
 const close = (got: number[], want: number[]) => {
   expect(got).toHaveLength(want.length);
@@ -12,6 +20,39 @@ const close = (got: number[], want: number[]) => {
   });
 };
 
+test("the saved verse starts after the intro and ends before the next section", () => {
+  const left = Float32Array.from({ length: 301 }, (_, i) => i);
+  const piece = { left, right: left.map((x) => -x), cps: 0.6, sampleRate: 12, durationS: 301 / 12 };
+  const verse = comparisonAudio(piece, 4, 8);
+  expect(verse.durationS).toBeCloseTo(8 / 0.6);
+  expect(verse.left[0]).toBe(80);
+  expect(verse.right.at(-1)).toBe(-239);
+  expect(comparisonAudio(piece)).toBe(piece);
+});
+
+test("Studio switches stay on the beat after several repeats and exclude the export tail", () => {
+  const channel = new Float32Array(13000).fill(1);
+  const piece = {
+    left: channel,
+    right: channel,
+    cps: 0.375,
+    sampleRate: 1000,
+    durationS: 13,
+    pieceDurationS: 16 / 3,
+  };
+  const loop = versionLoop(piece);
+  expect(loop.durationS).toBeCloseTo(16 / 3, 3);
+  expect(loop.left.length).toBe(5333);
+  expect(loop.left.at(-1)).toBe(0);
+  expect(loop.right[0]).toBe(0);
+  expect(loop.left[2000]).toBe(1);
+  expect(piece.left[0]).toBe(1);
+  const longer = { ...loop, cps: 0.5, durationS: 12 };
+  expect(switchLoopAt(loop.durationS * 3 + 2, loop, longer)).toBeCloseTo(1.5);
+  expect(switchLoopAt(5, longer, loop)).toBeCloseTo(4 / 3, 3);
+  expect(versionLoop({ ...piece, pieceDurationS: 4.5 }).durationS).toBe(4.5);
+  expect(versionLoop(piece, 1, 1).durationS).toBeCloseTo(8 / 3, 2);
+});
 describe("matchedSideGains", () => {
   test("the louder side is turned down to the quieter one", () => {
     close(matchedSideGains([-20, -23]), [0.708, 1]);

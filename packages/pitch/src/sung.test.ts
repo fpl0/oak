@@ -151,6 +151,48 @@ describe("octave policy", () => {
     expect(r.notes[2]?.feedback).toBe("sing.octave-jump");
   });
 
+  test("global: wrong notes >250¢ from an integer octave cannot steal globalShift; jumped/beyond excluded from drift & medianAbsCents", () => {
+    // 1 in-octave note (shift 0) + 2 wrong notes +700¢ off (which round to +1 octave, 500¢ away from +1200).
+    // Only the in-octave note qualifies for voting, so globalShift stays 0.
+    const r = gradeSung(
+      sing((i) => (i === 0 ? 10 : 700)),
+      TARGETS,
+      tol({ octave: "global", driftCompCents: 0 }),
+      "pitch",
+      PROFILE,
+    );
+    expect(r.notes[0]?.octaveShift).toBe(0);
+    expect(r.notes[0]?.credit).toBe(1);
+    expect(r.notes[1]?.credit).toBe(0);
+    expect(r.notes[2]?.credit).toBe(0);
+
+    // Notes 2+ octaves off (beyond) keep unfolded errors[i] = rel, and both beyond & jumped are excluded from
+    // drift compensation and medianAbsCents.
+    const five: SungTarget[] = [60, 62, 64, 65, 67].map((midi, i) => ({
+      midi,
+      on: 0.2 + i * 0.6,
+      off: 0.7 + i * 0.6,
+    }));
+    // Notes 0,1,2 are +20¢ sharp at shift 0; note 3 is +1200¢ (jumped); note 4 is +2400¢ (beyond).
+    const offsets = [20, 20, 20, 1200, 2400];
+    const fr = frames(
+      five.map((t, i) => ({ midi: t.midi + (offsets[i] as number) / 100, from: t.on, to: t.off })),
+      3.4,
+    );
+    const g = gradeSung(fr, five, tol({ octave: "global", cents: 25, driftCompCents: 30 }), "pitch", PROFILE);
+    // Drift comes only from notes 0,1,2 (+20¢), not pulled down toward 0 by jumped/beyond notes.
+    expect(g.driftCents).toBeCloseTo(20, 0);
+    expect(g.notes[3]?.feedback).toBe("sing.octave-jump");
+    expect(g.notes[3]?.credit).toBe(0.5);
+    expect(g.notes[4]?.feedback).toBe("sing.wrong-note");
+    expect(g.notes[4]?.credit).toBe(0);
+    // Beyond note keeps unfolded error (~2400 - 20 = 2380¢) and unfolded sungMidi (~67 + 23.8).
+    expect(g.notes[4]?.cents ?? 0).toBeGreaterThan(2300);
+    expect(g.notes[4]?.sungMidi ?? 0).toBeGreaterThan(90);
+    // medianAbsCents excludes jumped & beyond; the 3 compensated notes have ~0¢ error.
+    expect(g.medianAbsCents ?? 99).toBeLessThan(2);
+  });
+
   test("exact: no folding", () => {
     const r = gradeSung(
       sing(() => -1200),
@@ -164,6 +206,33 @@ describe("octave policy", () => {
 });
 
 describe("drift compensation", () => {
+  test("the take retains each measured pitch separately from the grade's median correction", () => {
+    const targets = [57, 59, 61, 59, 57].map((midi, i) => ({
+      midi,
+      on: 0.2 + i * 0.6,
+      off: 0.7 + i * 0.6,
+    }));
+    const hz = [217, 249, 273, 243, 221];
+    const fs = frames(
+      targets.map((t, i) => ({
+        midi: 69 + 12 * Math.log2((hz[i] as number) / 440),
+        from: t.on,
+        to: t.off,
+      })),
+      3.2,
+    );
+    const take = (limit: number) =>
+      gradeSung(fs, targets, tol({ cents: 50, driftCompCents: limit }), "degree", PROFILE);
+    const adjusted = take(30);
+    expect(adjusted.pass).toBe(true);
+    expect(Math.round(adjusted.driftCents)).toBe(-24);
+    expect(adjusted.notes.map((n) => Math.round(n.measuredCents as number))).toEqual([-24, 14, -26, -28, 8]);
+    expect(adjusted.notes.map((n) => Math.round(n.cents as number))).toEqual([0, 38, -3, -4, 32]);
+    const plain = take(15);
+    expect(plain.notes.map((n) => n.cents)).toEqual(adjusted.notes.map((n) => n.measuredCents ?? null));
+    expect(plain.notes.every((n) => n.measuredCents === undefined)).toBe(true);
+  });
+
   test("a constant 30¢ flat line is compensated (≤ driftCompCents) and reported (> 15¢)", () => {
     const r = gradeSung(
       sing(() => -30),
@@ -218,6 +287,53 @@ describe("timing (timed modes)", () => {
     const r = gradeSung(shifted, TARGETS, tol({ onsetMs: 60 }), "sight", { ...PROFILE, singLatencyMs: 150 });
     expect(r.notes.map((n) => n.timingCredit)).toEqual([1, 1, 1]);
     expect(r.notes.every((n) => n.coverage > 0.95)).toBe(true);
+  });
+
+  test("sight: repeated notes (C4 → C4) never match the previous note's sustain", () => {
+    const targets: SungTarget[] = [
+      { midi: 60, on: 0.2, off: 0.65 },
+      { midi: 60, on: 0.75, off: 1.2 },
+    ];
+    // Detached repeated notes
+    const detached = frames(
+      targets.map((t) => ({ midi: t.midi, from: t.on, to: t.off })),
+      1.5,
+    );
+    const rd = gradeSung(detached, targets, tol({ onsetMs: 50 }), "sight", PROFILE);
+    expect(rd.notes.map((n) => n.timingCredit)).toEqual([1, 1]);
+    expect(rd.diagnostics.some((d) => d.id === "sing.early")).toBe(false);
+    expect(Math.abs(rd.notes[1]?.onsetErrorMs ?? 999)).toBeLessThan(30);
+
+    // Re-articulated repeated notes via level dip (no unvoiced gap)
+    const dipped = frames(
+      [
+        { midi: 60, from: 0.2, to: 0.68, rms: 0.2 },
+        { midi: 60, from: 0.68, to: 0.75, rms: 0.02 },
+        { midi: 60, from: 0.75, to: 1.2, rms: 0.2 },
+      ],
+      1.5,
+    );
+    const rDip = gradeSung(dipped, targets, tol({ onsetMs: 50 }), "sight", PROFILE);
+    expect(rDip.notes.map((n) => n.timingCredit)).toEqual([1, 1]);
+    expect(rDip.diagnostics.some((d) => d.id === "sing.early")).toBe(false);
+  });
+
+  test("sight: half-step intervals (B3 → C4, E4 → F4) match the new note's onset, not the previous sustain", () => {
+    const targets: SungTarget[] = [
+      { midi: 59, on: 0.2, off: 0.7 },
+      { midi: 60, on: 0.7, off: 1.2 },
+      { midi: 64, on: 1.2, off: 1.7 },
+      { midi: 65, on: 1.7, off: 2.2 },
+    ];
+    const legato = frames(
+      targets.map((t) => ({ midi: t.midi, from: t.on, to: t.off })),
+      2.5,
+    );
+    const r = gradeSung(legato, targets, tol({ onsetMs: 60 }), "sight", PROFILE);
+    expect(r.notes.map((n) => n.credit)).toEqual([1, 1, 1, 1]);
+    expect(r.notes.map((n) => n.timingCredit)).toEqual([1, 1, 1, 1]);
+    expect(r.diagnostics.some((d) => d.id === "sing.early")).toBe(false);
+    for (const n of r.notes) expect(Math.abs(n.onsetErrorMs ?? 999)).toBeLessThan(50);
   });
 });
 
@@ -289,6 +405,14 @@ describe("first sing, range, bleed", () => {
     expect(firstSingPasses(frames([{ midi: 48.8, from: 0.2, to: 1.0 }], 1.2), tonic, PROFILE)).toBe(true);
     expect(firstSingPasses(frames([{ midi: 62, from: 0.2, to: 1.0 }], 1.2), tonic, PROFILE)).toBe(false);
     expect(firstSingPasses(frames([{ midi: 60, from: 0.2, to: 0.4 }], 1.2), tonic, PROFILE)).toBe(false);
+    // Sparse dropped-frame gap (only a few voiced frames at 0.2s and 0.8s) must not falsely pass.
+    const hop = 512 / 48000;
+    const hz = midiToHz(60);
+    const sparse: PitchFrame[] = [
+      ...Array.from({ length: 4 }, (_, i) => ({ t: 0.2 + i * hop, hz, clarity: 0.98, rms: 0.2 })),
+      ...Array.from({ length: 4 }, (_, i) => ({ t: 0.78 + i * hop, hz, clarity: 0.98, rms: 0.2 })),
+    ];
+    expect(firstSingPasses(sparse, tonic, PROFILE)).toBe(false);
   });
 
   test("fitToRange moves targets by whole octaves into the comfort range", () => {
@@ -317,6 +441,26 @@ describe("first sing, range, bleed", () => {
     expect(r?.comfHigh).toBe(68);
     expect(calibrateRange(fr)).toEqual({ low: 48, high: 72, comfLow: 52, comfHigh: 68 });
     expect(() => calibrateRange(frames([], 1))).toThrow(RangeError);
+  });
+
+  test("estimateRange accepts bass/baritone sweeps at clarity 0.85–0.89 and respects noiseFloorDb", () => {
+    // Bass sweep E2 (40) up to E3 (52) where low notes arrive at clarity 0.86 (< 0.90 default).
+    const bassSweep: Seg[] = [
+      { midi: 40, from: 0.2, to: 0.6, rms: 10 ** (-22 / 20) },
+      { midi: 45, from: 0.7, to: 1.1, rms: 10 ** (-22 / 20) },
+      { midi: 52, from: 1.2, to: 1.6, rms: 10 ** (-22 / 20) },
+      // Quiet room hum at −34 dBFS (above −45 dBFS default, but below −40 + 12 = −28 dBFS).
+      { midi: 36, from: 1.7, to: 2.1, rms: 10 ** (-34 / 20) },
+    ];
+    const fr = frames(bassSweep, 2.4).map((f) =>
+      f.hz > 0 && f.hz < midiToHz(46) && f.rms > 10 ** (-30 / 20) ? { ...f, clarity: 0.86 } : f,
+    );
+    const withFloor = estimateRange(fr, { noiseFloorDb: -40 });
+    expect(withFloor).not.toBeNull();
+    expect(withFloor?.low).toBe(40);
+    expect(withFloor?.high).toBe(52);
+    // Without the calibrated noise floor, the −34 dBFS hum passes the −45 dBFS gate and pulls low to 36.
+    expect(estimateRange(fr)?.low).toBe(36);
   });
 
   test("detectBleed: voiced frames on the playing note for > 300 ms", () => {

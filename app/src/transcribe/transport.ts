@@ -15,15 +15,17 @@ import type { RealismSpec } from "@oak/strudel";
 import type { SourceEngine } from "./engine.ts";
 import {
   type BarGrid,
-  barAt,
   barsOfLoop,
   clampRate,
+  cycleAt,
   type Loop,
   loopInBars,
+  loopOf,
   loopOfBars,
   onBarLines,
   snapLoop,
 } from "./grid.ts";
+import type { RecordingFocus } from "./recording-focus.ts";
 import { combinedCode, REF_PREFIX, type StimulusCode } from "./stimulus-code.ts";
 
 export type Side = "source" | "mine" | "both";
@@ -46,6 +48,16 @@ export interface TransportState {
   durationS: number;
   rate: number;
   semitones: number;
+  /** Own recordings only, a temporary comparison that moves only the draft. */
+  draftShift?: number;
+  /** Audition only. Source and Mine by themselves retain their usual level. */
+  recordingMix?: number;
+  /** While comparing a personal recording, Mine may temporarily be an earlier version. */
+  reading?: string | null;
+  /** Temporary filter on an imported recording only. */
+  recordingFocus?: RecordingFocus;
+  /** A temporary two-beat audition. Only loop belongs to the project. */
+  beatPreview?: Loop | null;
   /** `null` for a pattern source: fine-tune is disabled there (contracts §6.12). */
   cents: number | null;
   loop: Loop | null;
@@ -74,13 +86,24 @@ export interface TranscribeTransport {
   seek(s: number): void;
   setRate(r: number): void;
   setSemitones(st: number): void;
+  setDraftShift?(delta: number): void;
+  setRecordingMix?(gain: number): void;
   setCents(c: number): void;
   setLoop(loop: Loop | null): void;
   setSide(side: Side): void;
   /** Wave 5: mute these reference tracks while the source plays (pattern sources; own audio ignores it). */
   setSourceMutes(tracks: readonly string[]): void;
+  setRecordingFocus?(part: RecordingFocus): void;
   /** The learner's code to compare with; reloaded on the next play (and at once while playing). */
   setMineCode(code: string): Promise<void>;
+  /** Own recordings only. An audition borrows the same clock, without changing the saved loop or editor. */
+  hearReading?(trial: {
+    loop: Loop;
+    label: string;
+    code: string | null;
+    beats?: boolean;
+  }): Promise<string | null>;
+  finishReading?(): void;
   /** Own audio: the bar grid from the tempo and the first downbeat changed (the next play uses it). */
   setGrid(grid: BarGrid | null): void;
   dispose(): void;
@@ -96,7 +119,7 @@ export interface PatternPlayerPort {
   stop(): void;
   setRate(rate: number): void;
   setTranspose(semitones: number): void;
-  setLoop(loop: { fromBar: number; bars: number } | null): void;
+  setLoop(loop: { fromBar: number; bars: number; untilBar?: number } | null): void;
   setEnd(bar: number | null): void;
   setMutes(mutes: { muted: ReadonlySet<string>; solo: string | null }): void;
   setRealism(spec: RealismSpec): void;
@@ -155,6 +178,34 @@ function store(initial: TransportState) {
   };
 }
 
+/** One player has a single mutable pattern. Coalesce Play and edits during sample
+ * loading, then evaluate the newest revision before unblocking any caller. */
+function revisionLoader(run: (current: () => boolean) => Promise<void>) {
+  let requested = 0;
+  let loaded = -1;
+  let loading: Promise<void> | null = null;
+  const load = () => {
+    loading ??= Promise.resolve().then(async () => {
+      try {
+        while (loaded !== requested) {
+          const revision = requested;
+          await run(() => revision === requested);
+          loaded = revision;
+        }
+      } finally {
+        loading = null;
+      }
+    });
+    return loading;
+  };
+  return {
+    load,
+    changed() {
+      requested++;
+    },
+  };
+}
+
 const firstMessage = (d: { message: string }[]) => d[0]?.message ?? "The code didn't run.";
 
 // --- pattern sources -----------------------------------------------------------------------------------
@@ -172,9 +223,28 @@ export interface PatternTransportDeps {
   clearInterval?: (t: unknown) => void;
   /** How the hidden player lints the code it plays (default: the player's own). */
   lint?: LintContext;
+  /** Stops the pattern player and silences ringing voices (default: `p.stop()`). */
+  stopPlayer?: (p: PatternPlayerPort) => void;
+}
+
+/**
+ * The player loop that keeps bar `bar` sounding at scheduler cycle `cycle` and continues bar by bar to `lengthBars`:
+ * offset `bar − cycle` (a whole number: a loop's bars are whole), long enough never to repeat before the item ends.
+ * `null` when the two already agree (the item played through from bar 0).
+ */
+export function playOnWindow(
+  bar: number,
+  cycle: number,
+  lengthBars: number,
+): { fromBar: number; bars: number } | null {
+  if (!Number.isFinite(bar) || !Number.isFinite(cycle)) return null;
+  const fromBar = Math.round(bar - cycle);
+  if (fromBar === 0) return null;
+  return { fromBar, bars: Math.max(1, Math.ceil(lengthBars - fromBar) + 1) };
 }
 
 export async function createPatternTransport(d: PatternTransportDeps): Promise<TranscribeTransport> {
+  const stopPlayer = d.stopPlayer ?? ((p: PatternPlayerPort) => p.stop());
   const barSec = 1 / d.cps;
   const grid: BarGrid = { downbeatS: 0, barSec };
   const st = store({
@@ -199,8 +269,10 @@ export async function createPatternTransport(d: PatternTransportDeps): Promise<T
   const ci = d.clearInterval ?? ((t: unknown) => clearInterval(t as ReturnType<typeof setInterval>));
   let mineTracks: string[] = [];
   let mineCode: string | null = null;
-  let loadedCode: string | null = null;
+  let startId = 0;
+  let starting = false;
   let timer: unknown = null;
+  let playOn: { fromBar: number; bars: number } | null = null;
   let disposed = false;
 
   const applyMutes = () => {
@@ -211,26 +283,29 @@ export async function createPatternTransport(d: PatternTransportDeps): Promise<T
   };
 
   /** Loads the reference with the learner's code; when the learner's code fails, the reference alone. */
-  const load = async (): Promise<void> => {
-    const want = mineCode?.trim() ? combinedCode(d.ref, mineCode as string) : d.ref.code;
-    if (want === loadedCode) return;
+  const { load, changed } = revisionLoader(async (current) => {
+    if (disposed) return;
+    const want = mineCode?.trim() ? combinedCode(d.ref, mineCode) : d.ref.code;
     if (mineCode !== null) st.set({ mine: { kind: "loading" } });
     const opts = { bars: d.bars, cps: d.cps, ...(d.lint ? { lint: d.lint } : {}) };
     let out = await d.player.load(want, opts);
-    if (disposed) return;
+    if (disposed || !current()) return;
     if (!out.ok && want !== d.ref.code) {
       const message = firstMessage(out.diagnostics);
       out = await d.player.load(d.ref.code, opts);
-      loadedCode = out.ok ? d.ref.code : null;
+      if (disposed || !current()) return;
       mineTracks = [];
       st.set({
         mine: { kind: "error", message },
         mineBlocked: "Your code didn't run, so only the source plays.",
       });
     } else {
-      loadedCode = out.ok ? want : null;
       mineTracks = out.tracks.filter((t) => !t.startsWith(REF_PREFIX));
-      if (mineCode === null || !mineCode.trim()) st.set({ mine: { kind: "none" } });
+      if (mineCode === null || !mineCode.trim())
+        st.set({
+          mine: { kind: "none" },
+          mineBlocked: "Write some code first: A/B compares it with the source.",
+        });
       else if (mineTracks.length === 0)
         st.set({
           mine: { kind: "silent" },
@@ -241,7 +316,7 @@ export async function createPatternTransport(d: PatternTransportDeps): Promise<T
     if (!out.ok) throw new Error(firstMessage(out.diagnostics));
     if (st.get().mineBlocked !== null && st.get().side !== "source") st.set({ side: "source" });
     applyMutes();
-  };
+  });
 
   const stopPolling = () => {
     if (timer !== null) ci(timer);
@@ -249,6 +324,10 @@ export async function createPatternTransport(d: PatternTransportDeps): Promise<T
   };
   const poll = () => {
     if (!d.player.playing) {
+      if (playOn) {
+        playOn = null;
+        d.player.setLoop(null);
+      }
       stopPolling();
       if (st.get().playing) st.set({ playing: false });
       return;
@@ -256,7 +335,7 @@ export async function createPatternTransport(d: PatternTransportDeps): Promise<T
     const bar = d.player.position();
     // Once through, then the item ends at its last bar (an A–B loop plays until it is stopped). The next play
     // starts again from bar 1.
-    if (st.get().loop === null && bar >= d.bars) {
+    if (st.get().loop === null && (bar >= d.bars || (playOn !== null && bar < 0))) {
       pause();
       st.set({ time: 0 });
       return;
@@ -265,15 +344,32 @@ export async function createPatternTransport(d: PatternTransportDeps): Promise<T
   };
 
   async function play(): Promise<void> {
-    if (disposed) return;
-    await load();
-    await d.player.play();
-    st.set({ playing: true });
-    stopPolling();
-    timer = si(poll, d.pollMs ?? 50);
+    if (disposed || starting || st.get().playing) return;
+    const id = ++startId;
+    starting = true;
+    try {
+      await load();
+      if (disposed || id !== startId) return;
+      await d.player.play();
+      if (disposed || id !== startId) {
+        if (!starting && !st.get().playing) stopPlayer(d.player);
+        return;
+      }
+      st.set({ playing: true });
+      stopPolling();
+      timer = si(poll, d.pollMs ?? 50);
+    } finally {
+      if (id === startId) starting = false;
+    }
   }
   function pause(): void {
-    d.player.stop();
+    ++startId;
+    starting = false;
+    if (playOn) {
+      playOn = null;
+      d.player.setLoop(null);
+    }
+    stopPlayer(d.player);
     stopPolling();
     st.set({ playing: false });
   }
@@ -301,7 +397,7 @@ export async function createPatternTransport(d: PatternTransportDeps): Promise<T
     play,
     pause,
     async toggle() {
-      if (st.get().playing) pause();
+      if (st.get().playing || starting) pause();
       else await play();
     },
     seek() {},
@@ -318,17 +414,32 @@ export async function createPatternTransport(d: PatternTransportDeps): Promise<T
     setCents() {},
     setLoop(loop) {
       if (!loop) {
-        d.player.setLoop(null);
-        st.set({ loop: null });
+        if (st.get().playing && st.get().loop) {
+          const bar = d.player.position();
+          d.player.setLoop(null);
+          const cycle = d.player.position();
+          playOn = playOnWindow(bar, cycle, d.bars);
+          // Loop bounds use scheduler cycles. The release can follow many repeats.
+          if (playOn) d.player.setLoop({ ...playOn, untilBar: d.bars - playOn.fromBar });
+        } else if (!st.get().playing || !playOn) {
+          playOn = null;
+          d.player.setLoop(null);
+        }
+        st.set({ loop: null, ...(!st.get().playing ? { time: 0 } : {}) });
         return;
       }
+      playOn = null;
       const b = snapLoop(loop, grid);
       const bars = Math.min(b.bars, d.bars - Math.min(b.fromBar, d.bars - 1));
       const fromBar = Math.min(b.fromBar, d.bars - 1);
       d.player.setLoop({ fromBar, bars });
-      st.set({ loop: loopOfBars(grid, fromBar, bars) });
+      const next = loopOfBars(grid, fromBar, bars);
+      // The next Play starts at the selected bar. Show that position even
+      // when the learner has not started the transport yet.
+      st.set({ loop: next, ...(!st.get().playing ? { time: next.startS } : {}) });
     },
     setSide(side) {
+      if (disposed) return;
       st.set({ side: st.get().mineBlocked !== null ? "source" : side });
       applyMutes();
     },
@@ -338,6 +449,8 @@ export async function createPatternTransport(d: PatternTransportDeps): Promise<T
       applyMutes();
     },
     async setMineCode(code) {
+      if (disposed) return;
+      if (mineCode !== code) changed();
       mineCode = code;
       // Read the tracks now (and swap the playing pattern), so the A/B switch knows whether it can play "mine".
       await load().catch(() => {});
@@ -346,8 +459,7 @@ export async function createPatternTransport(d: PatternTransportDeps): Promise<T
     dispose() {
       if (disposed) return;
       disposed = true;
-      stopPolling();
-      d.player.stop();
+      pause();
       d.player.dispose();
       st.clear();
     },
@@ -378,6 +490,12 @@ export interface AudioTransportDeps {
   pollMs?: number;
   setInterval?: (cb: () => void, ms: number) => unknown;
   clearInterval?: (t: unknown) => void;
+  /** Stops the pattern player and silences ringing voices (default: `p.stop()`). */
+  stopPlayer?: (p: PatternPlayerPort) => void;
+  /** Debounce ms before restarting Strudel to re-align with the stretch engine during speed slider drags. Default 120. */
+  rateDebounceMs?: number;
+  setTimeout?: (cb: () => void, ms: number) => unknown;
+  clearTimeout?: (t: unknown) => void;
   /**
    * Oak's playback coordinator: only one source plays (ux §2.1). The file alone claims as an external source; with
    * the pattern beside it the pattern player holds the claim, and anything else taking it (an editor's Play, the
@@ -391,18 +509,30 @@ export interface AudioTransportDeps {
 }
 
 export function createAudioTransport(d: AudioTransportDeps): TranscribeTransport {
+  const stopPlayer = d.stopPlayer ?? ((p: PatternPlayerPort) => p.stop());
+  const stTimeout = d.setTimeout ?? ((cb: () => void, ms: number) => setTimeout(cb, ms));
+  const ctTimeout = d.clearTimeout ?? ((t: unknown) => clearTimeout(t as ReturnType<typeof setTimeout>));
+  const rateDebounceMs = d.rateDebounceMs ?? 120;
+  let rateTimer: unknown = null;
+  const clearRateTimer = () => {
+    if (rateTimer !== null) ctTimeout(rateTimer);
+    rateTimer = null;
+  };
   let grid = d.grid;
   const e = d.engine;
   const noGrid = "Set the tempo and the first downbeat (Tap tempo) so your bars line up with the recording.";
   const st = store({
     kind: "audio",
     ready: e.state.loaded,
+    recordingFocus: "full",
     playing: false,
     side: "source",
     time: e.state.time,
     durationS: e.state.durationS,
     rate: e.state.rate,
     semitones: e.state.semitones,
+    draftShift: 0,
+    recordingMix: 1,
     cents: e.state.cents,
     loop: e.state.loop,
     mine: { kind: "none" },
@@ -414,7 +544,10 @@ export function createAudioTransport(d: AudioTransportDeps): TranscribeTransport
   });
   let mine: PatternPlayerPort | null = null;
   let mineCode: string | null = null;
-  let loadedCode: string | null = null;
+  let returnTo = 0;
+  let reading: { loop: Loop; label: string; code: string | null } | null = null;
+  const activeCode = () => (reading ? reading.code : mineCode);
+  let starting = false;
   let mineTracks: string[] = [];
   let mineRunning = false;
   let wantLoop: Loop | null = e.state.loop;
@@ -460,38 +593,43 @@ export function createAudioTransport(d: AudioTransportDeps): TranscribeTransport
     const m = st.get().mine;
     if (m.kind === "error") return "Your code didn't run, so only the recording plays.";
     if (m.kind === "silent") return "Name your lines (bass: …, melody: …) so A/B can switch to them.";
-    if (mineCode === null || !mineCode.trim())
-      return "Write some code first: A/B compares it with the recording.";
+    if (!activeCode()?.trim()) return "Write some code first: A/B compares it with the recording.";
     return null;
   };
 
-  const loadMine = async (): Promise<boolean> => {
-    if (!grid || mineCode === null || !mineCode.trim()) return false;
-    if (mineCode === loadedCode && mineTracks.length > 0) return true;
+  const mineLoad = revisionLoader(async (current) => {
+    if (disposed) return;
+    const code = activeCode();
+    if (!grid || !code?.trim()) {
+      st.set({ mine: { kind: "none" } });
+      return;
+    }
     mine ??= d.createMine();
     st.set({ mine: { kind: "loading" } });
-    const out = await mine.load(mineCode, {
+    const out = await mine.load(code, {
       bars: 1024,
       cps: 1 / grid.barSec,
       ...(d.lint ? { lint: d.lint } : {}),
     });
-    if (disposed) return false;
+    if (disposed || !current()) return;
     if (!out.ok) {
-      loadedCode = null;
-      mineTracks = [];
+      // The player may still hold the previous valid pattern. Its track names
+      // must stay muted when a bad edit sends playback back to the recording.
       st.set({ mine: { kind: "error", message: firstMessage(out.diagnostics) } });
     } else {
-      loadedCode = mineCode;
       mineTracks = out.tracks;
       st.set({ mine: mineTracks.length ? { kind: "ok" } : { kind: "silent" } });
     }
     st.set({ mineBlocked: blockedReason() });
-    return out.ok && mineTracks.length > 0;
+  });
+  const loadMine = async (): Promise<boolean> => {
+    await mineLoad.load();
+    return !disposed && st.get().mine.kind === "ok";
   };
 
   const applySide = () => {
-    const side = st.get().side;
-    e.setGain(side === "mine" ? 0 : 1);
+    const { side, recordingMix = 1 } = st.get();
+    e.setGain(side === "mine" ? 0 : side === "both" ? recordingMix : 1);
     mine?.setMutes(mutes(side === "source" ? mineTracks : []));
   };
 
@@ -501,33 +639,60 @@ export function createAudioTransport(d: AudioTransportDeps): TranscribeTransport
    * (within `ON_LINE_SEC`) is played on exactly those lines by both, so the two passes have one length.
    */
   const engineLoop = (withMine: boolean): Loop | null => {
+    if (reading) return reading.loop;
     if (!wantLoop || !withMine || !grid || !onBarLines(wantLoop, grid)) return wantLoop;
     const b = barsOfLoop(wantLoop, grid);
     return loopOfBars(grid, b.fromBar, b.bars);
   };
 
   const stopAll = () => {
+    clearRateTimer();
     generation++;
+    starting = false;
     stopPoll();
     owner = null;
     const r = release;
     release = null;
     r?.();
     mineRunning = false;
-    mine?.stop();
+    if (mine) stopPlayer(mine);
     e.pause();
   };
 
   const start = async (): Promise<void> => {
+    if (disposed) return;
     const gen = ++generation;
+    starting = true;
+    try {
+      await startAligned(gen);
+    } finally {
+      if (gen === generation) starting = false;
+    }
+  };
+  const startAligned = async (gen: number): Promise<void> => {
+    // A late resolution may belong to a paused or replaced take. Never stop
+    // a newer take that already owns this same player.
+    const cancelled = () => {
+      if (!disposed && gen === generation) return false;
+      if (!starting && !st.get().playing && !disposed) {
+        if (mine?.playing) stopPlayer(mine);
+        if (e.state.playing) e.pause();
+      }
+      return true;
+    };
     const withMine = (await loadMine()) && grid !== null;
     if (gen !== generation || disposed) return;
-    const from = e.state.time;
+    // Match the source engines’ end-of-file replay rule *before* snapping
+    // to bars or adding the stretch run-up. Otherwise the pattern starts on
+    // a fifth bar after a four-bar file and only the final fade is heard.
+    const { time, durationS } = e.state;
+    const from = !wantLoop && !reading && time >= durationS - 0.001 ? 0 : time;
     if (!withMine || !grid || !mine) {
       st.set({ side: "source" });
       applySide();
       e.setLoop(engineLoop(false));
       await e.play({ fromS: from });
+      if (cancelled()) return;
       release = d.coordinator?.claim({ id: "transcribe-source", kind: "external", stop: halt }) ?? null;
       owner = "transcribe-source";
       st.set({ playing: true });
@@ -536,12 +701,35 @@ export function createAudioTransport(d: AudioTransportDeps): TranscribeTransport
     }
     // The pattern starts at a bar line; the file is scheduled to sound that same bar at the same moment.
     const loop = engineLoop(true);
-    const lb = loop ? loopInBars(loop, grid) : null;
-    let bar0 = Math.max(0, Math.floor(barAt(grid, from) + 1e-6));
+    // A personal reading may start exactly a bar before the first downbeat. Keep that negative
+    // offset, and the same fractional ends as the file, even inside the usual bar snapping tolerance.
+    const lb = loop ? loopInBars(loop, grid, !!reading) : null;
+    // For a pickup the first complete source bar aligns with code cycle 1.
+    // Earlier source material stays in the lead-in. File times, labels,
+    // loop edges and sections never move when the draft offset changes.
+    const lead = grid.pickupFraction ?? 0;
+    const codeOffset = lead > 0 ? 1 : 0;
+    let bar0 =
+      lead > 0 && from + 0.0005 < grid.downbeatS
+        ? -Math.min(lead, grid.downbeatS / grid.barSec)
+        : Math.max(0, cycleAt(grid, from));
     if (lb && (bar0 < lb.fromBar || bar0 >= lb.fromBar + lb.bars)) bar0 = lb.fromBar;
     mine.setRate(st.get().rate);
-    mine.setTranspose(st.get().semitones);
-    mine.setLoop(lb ? { fromBar: lb.fromBar, bars: lb.bars } : { fromBar: bar0, bars: 1024 });
+    mine.setTranspose(st.get().semitones + (st.get().draftShift ?? 0));
+    // The scheduler looks ahead of the stop poll. At a natural ending it
+    // must not send the first note of another pass. Count only the bars left
+    // from this start, allowing a fractional pickup and a partial last bar.
+    const left = (durationS - grid.downbeatS) / grid.barSec - bar0;
+    mine.setLoop(
+      lb
+        ? { fromBar: codeOffset + lb.fromBar, bars: lb.bars }
+        : {
+            fromBar: codeOffset + bar0,
+            bars: Math.max(1024, Math.ceil(left)),
+            untilBar: Math.max(1e-8, left - 0.001 / grid.barSec),
+          },
+    );
+
     applySide();
     // Both sides start from ONE moment in the near future: the pattern's first bar (cycle 0, which the scheduler
     // puts its latency ahead of the clock, about 0.11 s). The file is scheduled for that moment in the same turn
@@ -552,9 +740,10 @@ export function createAudioTransport(d: AudioTransportDeps): TranscribeTransport
     let t0 = 0;
     for (let attempt = 0; ; attempt++) {
       await mine.play();
+      if (cancelled()) return;
       mineRunning = true;
       if (d.settle) await d.settle();
-      if (gen !== generation || disposed) return;
+      if (cancelled()) return;
       t0 = d.timeOfCycle(0);
       if (t0 - d.now() >= START_MARGIN_SEC || attempt >= LATE_START_RETRIES) break;
       mine.stop();
@@ -578,6 +767,7 @@ export function createAudioTransport(d: AudioTransportDeps): TranscribeTransport
     const room = Math.max(0, (startAt - d.now() - 0.01) * st.get().rate);
     const run = preRoll(e.impl === "stretch" ? Math.min(PRE_ROLL_SEC, room) : 0, fromS, loop);
     await e.play({ at: startAt - run.pre / st.get().rate, fromS: run.from });
+    if (cancelled()) return;
     startsAt = { ctx: at, fromS };
     owner = d.coordinator?.get().activeId ?? null;
     st.set({ playing: true, time: fromS });
@@ -587,7 +777,55 @@ export function createAudioTransport(d: AudioTransportDeps): TranscribeTransport
   function halt(): void {
     stopAll();
     st.set({ playing: false });
+    if (reading) {
+      reading = null;
+      mineLoad.changed();
+      e.setLoop(wantLoop);
+      e.seek(returnTo);
+      st.set({ reading: null, beatPreview: null, side: "source", mine: { kind: "none" }, mineBlocked: null });
+      st.set({ mineBlocked: blockedReason() });
+      applySide();
+    }
   }
+  const finishReading = () => {
+    if (reading && !disposed) halt();
+  };
+  const hearReading: NonNullable<TranscribeTransport["hearReading"]> = async (trial) => {
+    if (disposed || !grid) return noGrid;
+    if (st.get().draftShift) return "Apply or reset the pitch preview before comparing.";
+    if (!reading) returnTo = e.state.time;
+    stopAll();
+    reading = trial;
+    mineLoad.changed();
+    st.set({
+      reading: trial.label,
+      beatPreview: trial.beats ? trial.loop : null,
+      playing: false,
+      side: trial.code === null ? "source" : "mine",
+      mineBlocked: null,
+    });
+    e.setLoop(trial.loop);
+    e.seek(trial.loop.startS);
+    try {
+      if (trial.code !== null) {
+        const ok = await loadMine();
+        if (reading !== trial || disposed) return null;
+        if (!ok) {
+          const status = st.get().mine;
+          finishReading();
+          return status.kind === "error"
+            ? status.message
+            : "Give the line a name and a sound before comparing.";
+        }
+      }
+      await start();
+      return null;
+    } catch (error) {
+      if (reading !== trial || disposed) return null;
+      finishReading();
+      return error instanceof Error ? error.message : "That reading could not play.";
+    }
+  };
   let release: (() => void) | null = null;
   let owner: string | null = null;
   const offCoordinator =
@@ -598,22 +836,22 @@ export function createAudioTransport(d: AudioTransportDeps): TranscribeTransport
   return {
     kind: "audio",
     canSeek: true,
+    hearReading,
+    finishReading,
     get state() {
       return st.get();
     },
     subscribe: st.subscribe,
     play: start,
     pause() {
-      stopAll();
-      st.set({ playing: false });
+      halt();
     },
     async toggle() {
-      if (st.get().playing) {
-        stopAll();
-        st.set({ playing: false });
-      } else await start();
+      if (st.get().playing || starting || reading) halt();
+      else await start();
     },
     seek(s) {
+      finishReading();
       const was = st.get().playing;
       if (was && mineRunning) {
         stopAll();
@@ -623,40 +861,70 @@ export function createAudioTransport(d: AudioTransportDeps): TranscribeTransport
     },
     setRate(r) {
       const rate = clampRate(r);
-      if (st.get().playing && mineRunning) {
-        // Both sides must change speed on the same bar: restart in step.
-        stopAll();
-        e.setRate(rate);
-        st.set({ rate });
-        void start();
-        return;
-      }
+      if (rate === st.get().rate) return;
       e.setRate(rate);
       mine?.setRate(rate);
       st.set({ rate });
+      if (st.get().playing && mineRunning) {
+        // Debounce re-alignment so dragging the speed slider does not restart Strudel on every pixel.
+        clearRateTimer();
+        rateTimer = stTimeout(() => {
+          rateTimer = null;
+          if (disposed || !st.get().playing || !mineRunning) return;
+          stopAll();
+          void start();
+        }, rateDebounceMs);
+      }
     },
     setSemitones(s) {
       const semitones = Math.round(clamp(s, -12, 12));
+      // A shared shift and a draft-only comparison are mutually exclusive.
       e.setSemitones(semitones);
       mine?.setTranspose(semitones);
-      st.set({ semitones });
+      st.set({ semitones, draftShift: 0 });
+    },
+    setRecordingMix(gain) {
+      if (disposed || !Number.isFinite(gain)) return;
+      const recordingMix = clamp(gain, 0.1, 1);
+      st.set({ recordingMix });
+      if (st.get().side === "both") e.setGain(recordingMix);
+    },
+    setDraftShift(delta) {
+      if (disposed || st.get().semitones !== 0 || st.get().cents || !Number.isFinite(delta)) return;
+      finishReading();
+      const draftShift = Math.round(clamp(delta, -12, 12));
+      mine?.setTranspose(draftShift);
+      st.set({ draftShift });
     },
     setCents(c) {
-      e.setCents(clamp(c, -50, 50));
-      st.set({ cents: clamp(c, -50, 50) });
+      const cents = clamp(c, -50, 50);
+      // Fine-tuning the recording hides the draft preview controls. Leave
+      // no hidden transposition blocking Save or changing what plays as Mine.
+      if (cents && st.get().draftShift) {
+        mine?.setTranspose(st.get().semitones);
+        st.set({ draftShift: 0 });
+      }
+      e.setCents(cents);
+      st.set({ cents });
     },
     setLoop(loop) {
-      wantLoop = loop;
-      st.set({ loop });
+      if (disposed) return;
+      finishReading();
+      const dur = st.get().durationS;
+      const clamped = loop ? (dur > 0 ? loopOf(loop.startS, loop.endS, dur) : loop) : null;
+      wantLoop = clamped;
+      st.set({ loop: clamped });
       if (st.get().playing && mineRunning) {
         stopAll();
-        if (loop) e.seek(loop.startS);
+        if (clamped) e.seek(clamped.startS);
         void start();
         return;
       }
       e.setLoop(engineLoop(false));
     },
     setSide(side) {
+      if (disposed) return;
+      finishReading();
       const blocked = blockedReason();
       st.set({ side: blocked ? "source" : side, mineBlocked: blocked });
       if (!blocked && st.get().playing && !mineRunning && side !== "source") {
@@ -668,30 +936,49 @@ export function createAudioTransport(d: AudioTransportDeps): TranscribeTransport
       applySide();
     },
     setSourceMutes() {},
+    setRecordingFocus(part) {
+      if (disposed || !e.setFocus) return;
+      e.setFocus(part);
+      st.set({ recordingFocus: part });
+    },
     async setMineCode(code) {
+      if (disposed) return;
+      finishReading();
+      if (code !== mineCode) mineLoad.changed();
       mineCode = code;
       st.set({ mineBlocked: blockedReason() });
       await loadMine();
+      if (disposed || reading) return;
       st.set({ mineBlocked: blockedReason() });
-      if (st.get().mineBlocked) {
-        st.set({ side: "source" });
-        applySide();
-      }
+      if (st.get().mineBlocked) st.set({ side: "source" });
+      applySide();
     },
     setGrid(g) {
-      const same = g && grid && g.barSec === grid.barSec && g.downbeatS === grid.downbeatS;
+      const same =
+        g &&
+        grid &&
+        g.barSec === grid.barSec &&
+        g.downbeatS === grid.downbeatS &&
+        g.pickupFraction === grid.pickupFraction;
       if (same || (!g && !grid)) return;
+      finishReading();
       const was = st.get().playing && mineRunning;
       if (was) stopAll();
       grid = g;
-      loadedCode = null;
-      st.set({ mineBlocked: blockedReason() });
+      mineLoad.changed();
+      const blocked = blockedReason();
+      st.set({
+        mineBlocked: blocked,
+        ...(blocked && st.get().side !== "source" ? { side: "source" } : {}),
+      });
+      if (blocked) applySide();
       if (was) void start();
     },
     dispose() {
       if (disposed) return;
       disposed = true;
       stopAll();
+      st.set({ playing: false });
       offEngine();
       offCoordinator();
       mine?.dispose();

@@ -193,8 +193,10 @@ export function swingPlan(chart: readonly ChartBar[], options: SwingBackingOptio
     if (options.feel === "two") bass = bar.length === 2 ? [r1, r[1] as number] : [r1, r1 + fifth];
     else {
       const three = bar.length === 2 ? (r[1] as number) : r1 + fifth;
-      // The approach: a half step under the next root when the line rises to it, over it when it falls.
-      const approach = next >= three ? next - 1 : next + 1;
+      // The approach: a half step under the next root when the line rises to it, over it when it falls;
+      // when that chromatic neighbour equals beat 3 (a half-step move), approach from the opposite side instead.
+      const preferred = next >= three ? next - 1 : next + 1;
+      const approach = preferred === three ? (next - 1 === three ? next + 1 : next - 1) : preferred;
       bass = [r1, r1 + third, three, approach];
     }
     const chords = bar.map(() => voiced[at++] as number[]);

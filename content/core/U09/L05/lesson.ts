@@ -8,9 +8,8 @@
 // Spec: content/specs/U09.md.
 //
 // How it is graded: S4 by pitch-class sets per onset on the chords (voicing output, contracts §6.7), S5 by an
-// `events` match on the bass (degrees, octave-free), S6 by the bar the bass comes in. The Make's one required
-// rule counts `.mask()` uses: content-independent, so a learner who brings their own U09.L02 song passes the
-// same way.
+// `events` match on the bass (degrees, octave-free), S6 by the bar the bass comes in. The Make checks
+// the actual entry bars of the three pitched parts over Oak’s drums.
 import { defineLesson, type HintLadder, type Matcher } from "@oak/content-kit";
 
 const BPM = 104;
@@ -25,10 +24,10 @@ const ladder = (nudge: string, pointer: string, partial: string): HintLadder => 
 ];
 
 /** The doo-wop loop, I vi IV V (C Am F G), in the verse; the chorus starts away from home, IV V I I. */
-const LOOP = 'chord("<C Am F G>").voicing()';
+const LOOP = 'chord("<C Am F G>").dict("triads").anchor("c4").voicing()';
 const chordsIntro = (mask: string) => `const chordsIntro = ${LOOP}${mask}`;
 const CHORDS_VERSE = `const chordsVerse = ${LOOP}`;
-const CHORDS_CHORUS = 'const chordsChorus = chord("<F G C C>").voicing()';
+const CHORDS_CHORUS = 'const chordsChorus = chord("<F G C C>").dict("triads").anchor("c4").voicing()';
 /** The roots an octave under the chords (U08.L01). */
 const ROOTS = 'n("<0 5 3 4>").scale("C2:major")';
 const BASS_INTRO = `const bassIntro = ${ROOTS}.mask("<0 1 1 1>")`;
@@ -49,7 +48,7 @@ const arr = (sections: [number, string][]) =>
 const tracks = (...names: string[]) => {
   const each = (role: string) => arr(names.map((n): [number, string] => [4, `${role}${n}`]));
   return [
-    `chords: ${each("chords")}.s("piano")`,
+    `chords: ${each("chords")}.s("piano").gain(.6)`,
     `bass: ${each("bass")}.s("ebass").lpf(600)`,
     `mel: ${each("mel")}.s("piano")`,
   ];
@@ -69,7 +68,7 @@ const VERSE_ONLY = code(
   MEL_VERSE,
   "",
   ...DRUMS,
-  'chords: chordsVerse.s("piano")',
+  'chords: chordsVerse.s("piano").gain(.6)',
   'bass: bassVerse.s("ebass").lpf(600)',
   'mel: melVerse.s("piano")',
 );
@@ -120,7 +119,7 @@ const MAKE_MINIMAL = make(
 );
 /**
  * Beyond the brief: the hook's intro with the tune's lead-in, a drop before each chorus, verse chorus verse
- * chorus, and hats of the learner's own that wait for bar 2.
+ * chorus, and a Rhodes pad of the learner's own that waits for bar 2.
  */
 const MAKE_RICH = make(
   [
@@ -133,11 +132,11 @@ const MAKE_RICH = make(
     MEL_INTRO,
     MEL_VERSE,
     MEL_CHORUS,
-    'const hatsIntro = s("hh*8").mask("<0 1 1 1>")',
-    'const hatsVerse = s("hh*8")',
-    'const hatsChorus = s("[hh hh oh hh]*2")',
+    'const padIntro = n("<0 5 3 4>").scale("C4:major").mask("<0 1 1 1>")',
+    'const padVerse = n("<0 5 3 4>").scale("C4:major")',
+    'const padChorus = n("<3 4 0 0>").scale("C4:major")',
   ],
-  `hats: arrange([4, hatsIntro], [4, hatsVerse], [4, hatsChorus], [4, hatsVerse], [4, hatsChorus]).gain(.5)`,
+  `pad: arrange([4, padIntro], [4, padVerse], [4, padChorus], [4, padVerse], [4, padChorus]).s("rhodes").gain(.4)`,
   ...tracks("Intro", "Verse", "Chorus", "Verse", "Chorus"),
 );
 /** An intro, but only one part is masked: the other parts all start together (the tune plays the verse's). */
@@ -171,7 +170,7 @@ const MAKE_EMPTY_MASKS = make(
 );
 
 /** Drums from the Band in the flavour's kit; chords, bass and tune are in the learner's code. */
-const BAND = { band: "band.axis-4bar", tracks: ["drums"] } as const;
+const BAND = { band: "band.axis-4bar", tracks: ["drums"], feel: "straight" } as const;
 const NONE = { roll: false, staff: false, keyboard: false } as const;
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
 const CHORDS_MATCH: Matcher = { m: "pcset", perOnset: true, bass: false, tracks: ["chords"] };
@@ -185,7 +184,7 @@ const BASS_MATCH: Matcher = {
 
 export default defineLesson({
   id: "U09.L05",
-  version: 5,
+  version: 7,
   title: "Arranging in Code",
   objective:
     "I can bring parts in and out of an arrangement by bar with .mask(): an intro that builds, a part that steps out before the chorus.",
@@ -242,9 +241,9 @@ export default defineLesson({
         bars: 8,
         mode: "choose",
         choices: [
-          { id: "from-two", label: "From bar 2 to the end of the intro" },
-          { id: "only-one", label: "Only in bar 1" },
-          { id: "alternate", label: "Every other bar" },
+          { id: "from-two", label: "In bars 2, 3 and 4" },
+          { id: "only-one", label: "Only in the first bar" },
+          { id: "alternate", label: "In every other bar" },
         ],
         correct: ["from-two"],
       },
@@ -266,11 +265,11 @@ export default defineLesson({
         skills: [{ skill: "F06", w: 1 }],
         feedbackText: {
           "investigate.wrong":
-            "Not quite. Read the `.mask()` patterns in the intro consts, one item a bar, and match them to the roll. The tune has no mask: its rests do the waiting.",
+            "Not quite. Read the `.mask()` patterns in the intro parts, one item a bar, and match them to the roll. The tune has no mask: its rests do the waiting.",
         },
         hints: ladder(
           "Find the line that is still empty on the roll when every other line has started.",
-          "Each intro const that ends in `.mask()` has one 0 or 1 per bar. Count the 0s before the first 1.",
+          "Each intro part that ends in `.mask()` has one 0 or 1 per bar. Count the 0s before the first 1.",
           "The bass's mask starts with one 0, so it enters at bar 2. Read the chords' mask the same way.",
         ),
         code: { starter: HOOK },
@@ -331,11 +330,11 @@ export default defineLesson({
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         feedbackText: {
           "harmony.pcset":
-            "Bar {bar}: the chords play {got} here, and the target has {exp}. Read your mask one item a bar.",
+            "Bar {bar}: the chords play {got} here, which does not match the target. Read your mask one item a bar.",
         },
         hints: ladder(
           "You need the method that silences a part in some bars and lets it play in others.",
-          "The bass's intro const shows it: a `.mask()` at the end, one 0 or 1 for each of the four bars.",
+          "The bass's intro part shows it: a `.mask()` at the end, one 0 or 1 for each of the four bars.",
           "The bass's mask is `<0 1 1 1>`: one silent bar. The chords need two.",
         ),
         tests: [
@@ -484,10 +483,10 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "give-it-an-intro",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Add a four-bar intro before the first verse, to open your song: an intro section in each `arrange()`, with `.mask()` so the parts come in one at a time. Done when, at least twice, a part stays silent for a whole bar while another plays. For more, drop one part out for the bar before a chorus.",
+          "Open with a four-bar intro before the verse and chorus. Give chords, bass and tune an `arrange()` each. Bring them in on three different bars, in any order, by bar 5. Use `.mask()` on at least one of them. Keep the tune and bass moving in the verse and chorus. For more, add a fourth part or another section.",
         skills: [{ skill: "F06", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [12, 32],
@@ -496,18 +495,16 @@ export default defineLesson({
           {
             id: "mask-twice",
             label:
-              "`.mask()` used, and twice or more a part is silent for a whole bar while another part plays",
+              "With `.mask()`, the chords, bass and tune start in three different bars by the first verse",
             required: true,
             skills: ["F06"],
-            // Corrections pass: the effect, not the count of `.mask()` calls (two `.mask("1")` silence nothing and
-            // passed). A part silent for a whole bar while another plays, coming in later or dropping out: twice.
             rule: "custom",
-            fn: "parts-enter",
-            params: { min: 2, alsoUses: ["tb.mask"] },
+            fn: "arrangement-goal",
+            params: { part: "intro" },
           },
           {
             id: "four-tracks",
-            label: "Four parts or more in your code, such as hats that wait for bar 2",
+            label: "Four parts or more in your code, such as a pad or second voice that waits for bar 2",
             required: false,
             skills: ["F06"],
             rule: "tracks",
@@ -522,11 +519,10 @@ export default defineLesson({
             min: 16,
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{label}: not yet. {detail}." },
         hints: ladder(
           "In the song at the start of the lesson the drums came first, then the bass, then the chords, then the tune.",
-          "Each arranged line needs an intro section before its verse. Inside an intro const, a `.mask()` decides the bars that part waits.",
+          "Each arranged line needs an intro section before its verse. Inside an intro part, a `.mask()` decides the bars that part waits.",
           "Start with `const bassIntro`: the verse's bass with a mask that keeps bar 1 silent. A part can also wait the whole intro with `silence`.",
         ),
         tests: [
@@ -542,7 +538,7 @@ export default defineLesson({
             expect: "pass",
           },
           {
-            name: "beyond the brief: lead-in, a drop before each chorus, verse chorus verse chorus, own hats",
+            name: "beyond the brief: lead-in, a drop before each chorus, verse chorus verse chorus, a fourth part",
             response: { code: MAKE_RICH },
             expect: "pass",
           },
@@ -560,6 +556,23 @@ export default defineLesson({
           {
             name: "an intro with one mask: the other parts start together",
             response: { code: MAKE_ONE_MASK },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the chords enter before the bass and the tune waits for the verse",
+            response: { code: MAKE_MINIMAL.replace("<0 1 1 1>", "<0 0 0 1>") },
+            expect: "pass",
+          },
+          {
+            name: "two entries together even though both parts waited",
+            response: { code: MAKE_MINIMAL.replace("<0 1 1 1>", "<0 0 1 1>") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "two entries but a missing tune",
+            response: { code: MAKE_MINIMAL.replace(/^mel: .*$/m, "") },
             expect: "fail",
             feedback: ["rubric.unmet"],
           },

@@ -201,7 +201,7 @@ function VoicePage({ p, voice }: { p: Profile; voice: Voice }) {
             <Switch
               id={id}
               describedBy={describedBy}
-              checked={p.solfege === "syllables"}
+              checked={(update.pendingPatch.solfege ?? p.solfege) === "syllables"}
               onChange={(on) => update.set({ solfege: on ? "syllables" : "numbers" })}
             />
           )}

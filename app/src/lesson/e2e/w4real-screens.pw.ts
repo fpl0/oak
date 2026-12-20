@@ -90,6 +90,11 @@ test("a function strip with bar 3 marked away, in both themes and sizes", async 
     await expect(page.getByTestId("step-feedback")).toHaveAttribute("data-status", "fail", {
       timeout: 30_000,
     });
+    await expect(page.getByTestId("step-feedback-summary")).toContainText("Bar 3");
+    await expect(page.getByRole("button", { name: "Hear bar 3" })).toBeEnabled();
+    await page.locator('[data-slots] [data-slot="0"]').click();
+    await expect(page.getByRole("button", { name: "Hear bar 1" })).toBeVisible();
+    await page.locator('[data-slots] [data-slot="2"]').click();
     await noOverflow(page);
     await onScreen(page, "check");
     await shoot(page, SHOTS, "w4-slots-wrong", m.theme);

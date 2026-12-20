@@ -25,9 +25,9 @@ const C = { tonic: "C", mode: "major" } as const;
 async function check(r: RubricRule, code: string, bars: number, o: Partial<RubricContext> = {}) {
   const n = await strudel(code, bars);
   const ctx: RubricContext = { meter: "4/4", code, params: {}, bars, ...o };
-  const { rows, extra } = evaluateRubric([r], n, ctx);
+  const { rows, extra, credits } = evaluateRubric([r], n, ctx);
   expect(unknownCodes([...rows.map((x) => x.diag as never), ...extra])).toEqual([]);
-  return { row: rows[0] as NonNullable<ReturnType<typeof runRubric>[number]>, extra };
+  return { row: rows[0] as NonNullable<ReturnType<typeof runRubric>[number]>, extra, credit: credits[0] };
 }
 const passes = async (r: RubricRule, code: string, bars = 1, o: Partial<RubricContext> = {}) => {
   const { row } = await check(r, code, bars, o);
@@ -131,12 +131,31 @@ test("every rule name of the content contract has an analyzer", () => {
     "rotated-copy",
     "time-shifted",
     "gap-fill",
+    "scale-line",
+    "question-answer",
+    "chord-loop",
+    "triad-phrase",
+    "modal-vamp",
+    "solo-on-chart",
+    "colour-phrase",
+    "approach-phrase",
+    "arrangement-goal",
+    "chart-phrase",
+    "minor-turn",
+    "first-riff",
+    "melody-shape",
+    "register-trio",
+    "clash-release",
+    "riff-replies",
+    "bass-against-chords",
+    "kick-with-bass",
     "kick-bass-composite",
     "hocket",
     "stepped-control",
     "no-chance",
     "depth-layers",
     "linear-drums",
+    "rhythm-form",
   ];
   // Wave 7 Build (rubric/wave7-custom.ts): every planned custom rule of the advanced tracks is built.
   expect(wave7UnbuiltCustom(built)).toEqual([]);
@@ -159,6 +178,28 @@ describe("form-free rules", () => {
     const r = rule({ rule: "tracks", min: 3, roles: ["drums", "bass", "melody"] });
     await passes(r, 'drums: s("bd sd")\nbass: note("c2 g2")\nmel: note("e4 g4")');
     await fails(r, 'drums: s("bd sd")\nmel: note("e4 g4")');
+    await fails(r, 'drums: s("bd sd")\nbass: s("hh*4")\nmel: note("e4 g4")');
+  });
+  test("two voices need two pitched lines even when both labels are right", async () => {
+    const r = rule({ rule: "tracks", min: 2, roles: ["melody"] });
+    const tune = 'mel: note("c4 e4 g4 e4")\n';
+    await passes(r, `${tune}vox: n("2 4 6 4").scale("C4:major")`);
+    const { row } = await fails(r, `${tune}vox: s("bd*2")`);
+    expect(row.diag?.params.detail).toContain("Solo `vox`");
+    await fails(r, `${tune}vox: note("e4 g4 b4 g4").s("bd")`);
+  });
+  test("lead-sheet harmony accepts inversions and short stabs but not just roots", async () => {
+    const r = rule({ rule: "tracks", min: 2, roles: ["melody", "chords"] });
+    const tune = 'mel: note("c4 e4 g4 e4")\nchords: ';
+    await passes(r, `${tune}note("[e3,g3,c4]*16")`);
+    await passes(r, `${tune}chord("C F").voicing()`);
+    await passes(r, `${tune}chord("C").voicing().arp("0 1 2 1")`);
+    await passes(r, `${tune}note("c3 e3 g3 e3")`);
+    await fails(r, `${tune}s("cp*2")`);
+    await fails(r, `${tune}note("c3 f3")`);
+    await fails(r, `${tune}note("[c3,c4] [f3,f4]")`);
+    const { row } = await fails(r, `${tune}chord("C F").rootNotes(3)`);
+    expect(row.diag?.params.detail).toContain("No chord sounds here");
   });
   test("in-key: a C-major tune is 100% in C; one F# drops it", async () => {
     const r = rule({ rule: "in-key", key: "declared", minRatio: 0.95 });
@@ -175,6 +216,30 @@ describe("form-free rules", () => {
     const r = rule({ rule: "range", track: "bass", within: ["c1", "c3"] });
     await passes(r, 'bass: note("c2 g2 c3")');
     await fails(r, 'bass: note("c2 g2 c4")');
+  });
+  test("optional pitch goals agree with what the sampled parts play", async () => {
+    const range = rule({ rule: "range", track: "chords", within: ["c3", "c5"], soundingNotes: true });
+    const distinct = rule({ rule: "distinct-pitches", track: "bass", min: 5, soundingNotes: true });
+    const piano = 'chords: note("[g4,c5,e5]").s("piano")';
+    const root = 'bass: note("c2 g2 a2 f2 d2").s("ebass")';
+    await passes(range, `${piano}.speed(.5)`);
+    await fails(range, `${piano.replace("piano", "triangle")}.speed(.5)`);
+    await fails(distinct, `${root}.speed("1 1 1 1 0")`);
+    await fails(distinct, `${root}.clip("1 1 1 1 0")`);
+    await fails(distinct, root.replace("ebass", "white"));
+    await passes(distinct, `${root.replace("d2", "c2")}.speed("1 1 1 1 .5")`);
+  });
+  test("range feedback names the high and low notes without counting analysis repeats", async () => {
+    const r = rule({ rule: "range", track: "bass", within: ["c1", "c3"] });
+    const line = 'bass: note("<[d3 g2] [a1 b2] [d3 g2] [g2 a1]>").s("ebass")';
+    const once = await fails(r, line, 4, { totalBars: 4 });
+    const loop = await fails(r, line, 64, { totalBars: 4 });
+    expect(loop.row.diag?.params.detail).toBe(once.row.diag?.params.detail);
+    expect(loop.row.diag?.params.detail).toMatch(/D3.*above.*C3/i);
+    expect(loop.credit).toBe(0.75);
+    const both = await fails(r, 'bass: note("b0 d3 g2")');
+    expect(both.row.diag?.params.detail).toMatch(/B0.*below.*C1/i);
+    expect(both.row.diag?.params.detail).toMatch(/D3.*above.*C3/i);
   });
   test("step-ratio, distinct-pitches and degree-set (C4: ♭3 and ♭6 in A minor)", async () => {
     await passes(rule({ rule: "step-ratio", track: "mel", min: 0.75 }), 'mel: note("c4 d4 e4 f4 g4")');
@@ -196,6 +261,36 @@ describe("form-free rules", () => {
     const r = rule({ rule: "motif-reuse", track: "mel", minRatio: 0.5 });
     await passes(r, 'mel: n("<[0 2 4 2] [0 2 4 2] [1 3 5 3] [0 2 4 2]>").scale("C4:major")', 4);
     await fails(r, 'mel: n("<[0 2 4 2] [7 3 0 5] [2 9 1 6] [4 0 8 3]>").scale("C4:major")', 4);
+  });
+  test("C2 counts the opening, its diatonic returns and silent bars in one eight-bar phrase", async () => {
+    const r = rule({ rule: "motif-reuse", track: "mel", minRatio: 0.5, shape: "either", fromOpening: true });
+    const line = (bars: string) => `mel: note("<${bars}>").s("piano")`;
+    // The major third and minor third are the same movement in scale steps.
+    await passes(r, line("[c4 e4] [d4 f4] g4 a4 [d4 f4] ~ [e4 g4] c4"), 8, { key: C });
+    const empty = await fails(r, line("c4 d4 e4 f4 g4 a4 b4 c5"), 8, { key: C });
+    expect(empty.row.diag?.params.detail).toContain("two different pitches");
+    const late = await fails(r, line("[c4 e4] [e4 d4] [g4 f4] [a4 g4] [b4 a4] [c5 b4] [f4 e4] c4"), 8, {
+      key: C,
+    });
+    expect(late.row.diag?.params.detail).toContain("1 of 8 bars");
+    const half = await fails(r, line("[c4 e4] [d4 f4] [e4 g4] [f4 a4] ~ ~ ~ ~"), 8, { key: C });
+    expect(half.row.diag?.params.detail).toContain("second half");
+  });
+  test("C2 can hold the lead-in chord, but the tonic must arrive in bar 8", async () => {
+    const r = rule({
+      rule: "cadence",
+      types: ["PAC", "IAC", "PC"],
+      before: ["V", "IV"],
+      at: "last",
+      arriveInBar: true,
+    });
+    const piece = (tail: string) => `chords: chord("<C G Am F C ${tail}>").voicing().s("piano")`;
+    await passes(r, piece("G@2 C"), 8, { key: C });
+    await passes(r, piece("G F C"), 8, { key: C });
+    const early = await fails(r, piece("G C C"), 8, { key: C });
+    expect(early.row.diag?.params.detail).toContain("save the last chord for bar 8");
+    await fails(r, piece("G ~ C"), 8, { key: C });
+    await fails(r, piece("G Bdim C"), 8, { key: C });
   });
   test("sounds and uses", async () => {
     await passes(
@@ -228,6 +323,12 @@ describe("rhythm and groove rules", () => {
     await passes(r, 'drums: s("bd sd bd sd")', 4);
     const { row } = await fails(r, 'drums: s("<[bd sd bd sd] [bd sd bd ~]>")', 4);
     expect(row.value).toBe(2);
+  });
+  test("the groove needs both a kick and a pitched bass even when hats play on every bass note", async () => {
+    const r = rule({ rule: "groove-lock", kick: "@drums", bass: "@bass", min: 0.5 });
+    await passes(r, 'drums: s("bd sd bd sd, hh*8")\nbass: note("c2 ~ g1 ~")');
+    await fails(r, 'hats: s("hh*8")\nbass: note("c2 ~ g1 ~")');
+    await fails(r, 'kick: s("bd*4")\nbass: s("bd*4")');
   });
   test("groove-lock: bass on every kick locks 100%; bass on the offbeats 0%", async () => {
     const r = rule({ rule: "groove-lock", kick: "drums", bass: "bass", min: 0.5 });
@@ -263,6 +364,39 @@ describe("rhythm and groove rules", () => {
     const r = rule({ rule: "syncopation", track: "bass", min: 3 });
     await passes(r, 'bass: note("c2 [~ c2] ~ [~ c2] [~ c2] ~ c2 ~".slow(2))', 2);
     await fails(r, 'bass: note("c2 c2 c2 c2")');
+  });
+  test("R1 counts the first eight bars of bass against a drum pulse, even over a longer grading window", async () => {
+    const r = rule({ rule: "syncopation", track: "bass", min: 4, overDrumsBars: 8 });
+    const bass = 'bass: note("<[e2 ~ ~ e2 ~ ~ ~ ~] c2>").s("fingerbass")';
+    const kit = 'drums: s("~ sd ~ sd")';
+    await passes(r, `${kit}\n${bass}`, 16);
+    await passes(r, 'hats: s("hh*4")\nbass: note("<[e2 ~ ~ e2] [~ e2 ~ ~]>").s("fingerbass")', 16);
+    await fails(r, bass, 16);
+    await fails(r, `${kit}\n${bass.replace("c2>", "c2 g2 d2>")}`, 16);
+    await fails(r, `${kit}\nbass: s("~ bd ~ ~ ~ ~ ~ ~")`, 16);
+    const { row } = await fails(r, `drums: s("<bd ~>")\n${bass}`, 16);
+    expect(row.diag?.params.detail).toContain("bar 2");
+  });
+  test("U13 counts actual carries across the beat, independent of how the learner writes them", async () => {
+    const r = rule({ rule: "syncopation", track: "mel", min: 2, heldAcrossBeatBars: 8 });
+    const line = (phrase: string) => `mel: note("${phrase}").s("piano")`;
+    await passes(r, line("c4@3 g4@5"), 16);
+    await passes(r, line("c4 _ _ g4 _ _ _ _"), 16);
+    await passes(r, line("<[c4@2 d4@2 e4@3 g4@5 e4@4]@2>"), 16);
+    await passes(r, `${line("c4@2 d4@2 e4@3 g4@5 e4@4")}.slow(2)`, 16);
+    await fails(r, line("<[c4 d4 e4 g4@2 e4 d4 c4]@2>"), 16); // the held G starts right on beat 4
+    await fails(r, line("~ c4 ~ ~ ~ ~ ~ ~"), 16);
+    await fails(r, line("c4@3 g4 ~@4"), 16);
+    await fails(r, line("c4@3 g4 g4@4"), 16);
+    await fails(r, `${line("c4@3 g4@5")}.clip(.15)`, 16);
+    await fails(r, `${line("c4 d4 e4 g4")}.early(1/200)`, 16);
+    await fails(r, `${line("c4 d4 e4 g4")}.late(1/200)`, 16);
+    await fails(r, `${line("c4@3 g4 ~@4")}.legato(1.02)`, 16);
+    await passes(r, `${line("c4 d4 e4 g4")}.early(1/8)`, 16);
+    await fails(r, line("<[c4@3 g4@5] c4!7>"), 16);
+    await fails(r, 'mel: s("bd@3 sd@5")', 16);
+    const { row } = await fails(r, line("<c4 [c4@3 d4 ~@4]>"), 16);
+    expect(row.diag?.params.detail).toContain("bar 2");
   });
   test("velocity-ghosts on 16th offbeats (RC1)", async () => {
     const r = rule({ rule: "velocity-ghosts", track: "snare", min: 4, on: "16th-offbeat" });
@@ -514,6 +648,32 @@ mel: arrange([8, melVerse], [8, melChorus], [${chorusBars}, melChorus]).scale("$
     const flat = `const melVerse = n("0 2 4 2")\nconst melChorus = n("0 2 4 2")\nmel: arrange([4, melVerse], [4, melChorus]).scale("C4:major")`;
     await fails(r, flat, 8);
   });
+  test("contrast densityDirection enforces which section is sparser (A2.L02)", async () => {
+    const verseSparser = rule({
+      rule: "contrast",
+      a: { section: "verse" },
+      b: { section: "chorus" },
+      axes: ["density"],
+      minAxes: 1,
+      densityDirection: "a-lower",
+    });
+    const chorusBusier = rule({
+      rule: "contrast",
+      a: { section: "chorus" },
+      b: { section: "verse" },
+      axes: ["density"],
+      minAxes: 1,
+      densityDirection: "b-lower",
+    });
+    const thinVerse = `const melVerse = n("0 ~ 2 ~")\nconst melChorus = n("0 1 2 3 4 5 6 7")\nmel: arrange([4, melVerse], [4, melChorus]).scale("C4:major")`;
+    const busyVerse = `const melVerse = n("0 1 2 3 4 5 6 7")\nconst melChorus = n("0 ~ 2 ~")\nmel: arrange([4, melVerse], [4, melChorus]).scale("C4:major")`;
+    await passes(verseSparser, thinVerse, 8);
+    await passes(chorusBusier, thinVerse, 8);
+    const f1 = await fails(verseSparser, busyVerse, 8);
+    expect(String(f1.row.diag?.params.detail)).toMatch(/no sparser than the chorus/);
+    const f2 = await fails(chorusBusier, busyVerse, 8);
+    expect(String(f2.row.diag?.params.detail)).toMatch(/no busier than the verse/);
+  });
   test("key-change: the last chorus lifted +2 with the same degrees passes (C7); +5 or too short fails", async () => {
     const r = rule({ rule: "key-change", at: "last", semitones: [1, 2], minBarsAfter: 8, sameMelody: true });
     await passes(r, piece("<C4:major!16 D4:major!8>"), 24);
@@ -543,5 +703,32 @@ describe("matches", () => {
       resolveReference: () => ref,
     });
     await fails(r, 'mel: note("c4 e4 a4 e4")', 1, { resolveReference: () => ref });
+  });
+});
+
+describe("hand-voiced comping stabs and duplicate resolution in contains-rn", () => {
+  test("hand-voiced comping stabs with < 1 bar rests merge and resolve under mustResolve", async () => {
+    const r = rule({ rule: "contains-rn", rn: ["V7"], min: 1, mustResolve: true });
+    const C = { key: { tonic: "C", mode: "major" as const } };
+    const stabs =
+      'chords: note("<[[d3,f3,a3,c4] ~ [d3,f3,a3,c4] ~] [[g3,b3,d4,f4] ~ [g3,b3,d4,f4] ~] [[c3,e3,g3,b3] ~ [c3,e3,g3,b3] ~]>")';
+    await passes(r, stabs, 3, C);
+    // Consecutive chords with different symbols in the same family (G7 → G9 → C) also resolve once.
+    const dupSym = 'chords: chord("<Dm7 G7 G9 C^7>").voicing()';
+    const row = await passes(r, dupSym, 4, C);
+    expect(row.value).toBe(1);
+    // When a short repeated stab intervenes before a non-resolving chord, fault blames the distinct next chord.
+    const stabUnresolved = 'chords: chord("<Dm7 [G7@7 G9] Am7 F^7>").voicing()';
+    const fail = await fails(r, stabUnresolved, 4, C);
+    const detail = String(fail.row.diag?.params.detail);
+    expect(detail).toContain("goes to vi (Am7), not home to I (C)");
+    expect(detail).not.toContain("goes to V (G9)");
+  });
+  test("voice-leading uses locAt for where.bar with a pickup bar", async () => {
+    const r = rule({ rule: "voice-leading", track: "chords", maxMovePerVoice: 2 });
+    // Cycle 0 is pickup (bar 0), cycle 1 is bar 1 (leaps from C4 E4 G4 to G4 B4 D5).
+    const code = 'chords: note("<[c4,e4,g4] [g4,b4,d5]>").s("piano")';
+    const res = await fails(r, code, 2, { pickup: { units: rat(1, 1) } });
+    expect(res.row.diag?.where?.bar).toBe(1);
   });
 });

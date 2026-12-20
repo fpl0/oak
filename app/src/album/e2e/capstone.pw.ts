@@ -10,6 +10,13 @@
 import { expect, type Page, test } from "@playwright/test";
 import { SCREENSHOT_MATRIX } from "../../../../e2e/support/stack.ts";
 import { shoot, useUiPrefs } from "../../../../e2e/support/ui.ts";
+import {
+  // The first release is reviewed on piano.
+  C2_FULL,
+  // For the revision only the chord sound changes. The same eight bars
+  // still need to play through when the recording tab is hidden.
+  C2_RHODES,
+} from "../../capstone/e2e/c2-pieces.ts";
 import { stack } from "./playwright.config.ts";
 import { api, blockHmr, seed, watchErrors } from "./support.ts";
 
@@ -34,13 +41,6 @@ async function shots(page: Page, name: string) {
   await page.setViewportSize({ width: 1440, height: 900 });
 }
 
-// Checked with @oak/grader against the C2 brief (C major, 96 BPM): I V vi IV I V V I under a melody that reuses
-// its bar-1 idea and lands on 1 (the capstone suite's C2_FULL); the revision moves the chords to the Rhodes.
-const LOOP = '"<[0,2,4] [4,6,8] [5,7,9] [3,5,7] [0,2,4] [4,6,8] [4,6,8] [0,2,4]>"';
-const MELODY =
-  'melody: n("<[4 4 2 ~] [4 4 1 ~] [5 5 2 ~] [3 3 0 ~] [4 4 2 ~] [4 4 1 ~] [4 4 1 ~] [0@4]>").scale("C4:major").s("piano")';
-const C2_FULL = `setcpm(96/4)\n\nchords: n(${LOOP}).scale("C3:major").s("piano")\n${MELODY}`;
-const C2_RHODES = `setcpm(96/4)\n\nchords: n(${LOOP}).scale("C3:major").s("rhodes")\n${MELODY}`;
 const EDITOR = "oak_capstone-C2_0_";
 
 async function setCode(page: Page, code: string) {
@@ -137,7 +137,7 @@ test("a new version: the tab hidden mid-take, the release's answer lost and retr
   await dialog.getByTestId("confirm-release").click();
   const callout = dialog.getByRole("status").filter({ hasText: "That didn't work" });
   await expect(callout).toContainText(
-    "The album couldn't be saved just now. Your take is kept: press Release to try again.",
+    "Oak couldn't confirm the release. Your take is still here. Press Release to try again.",
   );
   await expect(dialog).not.toContainText("HTTP");
   await expect(dialog).not.toContainText("capstones.release");

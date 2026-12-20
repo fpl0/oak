@@ -29,6 +29,7 @@ import {
 } from "@oak/api";
 import { lintStrict } from "@oak/grader";
 import { LIVE_SOURCE, type SongBand, songLengthBars } from "@oak/strudel/song-compose";
+import { takeParts } from "./take-parts.ts";
 
 /** Who a cell belongs to on screen: Oak's part, a saved take of the learner's, or the Make open now. */
 export type SongCellOwner = "oak" | "yours" | "today";
@@ -65,7 +66,7 @@ export interface SongViewCell {
   lessonId?: LessonId;
   /** The take that plays it (owner `yours`). */
   takeId?: number;
-  /** Oak's code rests here (`silence` in the part's `arrange()`): an Oak cell with nothing in it. */
+  /** A silent block. Either Oak rests here or a saved take left this part out. */
   rests: boolean;
 }
 
@@ -109,12 +110,14 @@ const SECTION_NAMES: Readonly<Record<string, string>> = {
   prechorus: "Pre-chorus",
   chorus: "Chorus",
   bridge: "Bridge",
+  turn: "Turn",
   solo: "Solo",
   break: "Break",
   head: "Head",
   vamp: "Vamp",
   lift: "Lift",
   outro: "Outro",
+  end: "End",
   ballad: "Ballad",
   drive: "Drive",
   a: "A",
@@ -122,18 +125,31 @@ const SECTION_NAMES: Readonly<Record<string, string>> = {
   c: "C",
 };
 
+/**
+ * The display kind of a section: the trailing 1-bar ring-out (`id === "end"`, `type === "outro"`) and
+ * U12's harmonic-minor turnaround (`id === "turn"`, `type === "bridge"`) are distinguished so consecutive
+ * sections read as "Outro / End" and "Bridge / Turn" (and distinct letters before `term.form`) instead of
+ * duplicate "Outro Outro" / "F F" or "Bridge Bridge".
+ */
+function sectionKind(s: Pick<UnitSongDef["sections"][number], "id" | "type">): string {
+  if (s.id === "end" && s.type === "outro") return "end";
+  if (s.id === "turn" && s.type === "bridge") return "turn";
+  return s.type;
+}
+
 /** The term a section type is named by (`verse` → `term.verse`; kinds without one wait for `term.form`). */
 export function sectionTermOf(type: string): TermId {
   return SECTION_TERMS[type] ?? FORM_TERM;
 }
 
-/** Each section's letter: its type's place among the types by first appearance (A, B, A, C…). */
+/** Each section's letter: its kind's place among the kinds by first appearance (A, B, A, C…). */
 export function sectionLetters(def: Pick<UnitSongDef, "sections">): Record<SongSectionId, string> {
   const letters = new Map<string, string>();
   const out: Record<SongSectionId, string> = {};
   for (const s of def.sections) {
-    if (!letters.has(s.type)) letters.set(s.type, String.fromCharCode(65 + (letters.size % 26)));
-    out[s.id] = letters.get(s.type) as string;
+    const kind = sectionKind(s);
+    if (!letters.has(kind)) letters.set(kind, String.fromCharCode(65 + (letters.size % 26)));
+    out[s.id] = letters.get(kind) as string;
   }
   return out;
 }
@@ -146,8 +162,9 @@ export function sectionLabels(
   const letters = sectionLetters(def);
   const out: Record<SongSectionId, string> = {};
   for (const s of def.sections) {
-    const named = introduced.has(sectionTermOf(s.type)) && SECTION_NAMES[s.type] !== undefined;
-    out[s.id] = named ? (SECTION_NAMES[s.type] as string) : (letters[s.id] as string);
+    const kind = sectionKind(s);
+    const named = introduced.has(sectionTermOf(kind)) && SECTION_NAMES[kind] !== undefined;
+    out[s.id] = named ? (SECTION_NAMES[kind] as string) : (letters[s.id] as string);
   }
   return out;
 }
@@ -308,7 +325,12 @@ export function songViewOf(
       }
       const owner = grid.get(key) ?? OAK_OWNER;
       const take = owner === OAK_OWNER ? undefined : byId.get(owner);
-      if (take)
+      // A take can intentionally replace a part with silence. It still owns the block in
+      // the playback grid (Oak stays out), but every visual grid must show the same rest.
+      const saved = take && takeParts(def, take);
+      if (saved?.played && (!saved.played.has(p.id) || saved.rests.has(key)))
+        cells.push({ part: p.id, section: s.id, owner: "oak", rests: true });
+      else if (take)
         cells.push({
           part: p.id,
           section: s.id,

@@ -93,7 +93,7 @@ describe("CF-A's brief", () => {
     ]);
     const [devices, bridge, duration, ending] = brief.rubric;
     expect(devices).toMatchObject({ devices: [...CORE_DEVICES], min: 4 });
-    expect(bridge).toMatchObject({ pattern: "*", contains: ["bridge"] });
+    expect(bridge).toMatchObject({ pattern: "*", contains: ["bridge", "verse", "chorus"] });
     expect(duration).toMatchObject({ min: 120 });
     // Any of U09.L06's endings, graded with the lesson's skill.
     expect(ending).toMatchObject({ fn: "ends-on-purpose", skills: ["F06"], label: "It ends on purpose" });
@@ -104,7 +104,8 @@ describe("CF-A's brief", () => {
       ["arc", "arc", []],
     ]);
     expect(brief.minDurationSec).toBe(120);
-    expect([cfa?.version, brief.version]).toEqual([2, 2]);
+    expect(brief.rubric.find((r) => r.id === "seam")).toMatchObject({ params: { wholeBars: true } });
+    expect([cfa?.version, brief.version]).toEqual([7, 7]);
   });
   test("each session works on its own lines; S1 opens the plan; only S4 reviews and releases", () => {
     const ids = new Set(brief.rubric.map((r) => r.id));
@@ -164,6 +165,45 @@ describe("every piece plays and lints clean when CF-A opens", () => {
 });
 
 describe("CF-A on the real grader (capstone mode)", () => {
+  function copyChorus(role: "Verse" | "Bridge", change = "") {
+    const original = CF_A_PIECES.pop;
+    return original.replace(
+      /^const (bass|chords|mel)(Verse|Bridge) = .*$/gm,
+      (line, part: string, name: string) => {
+        if (name !== role) return line;
+        const title = `const ${part}Chorus = `;
+        const source = original.split("\n").find((x) => x.startsWith(title));
+        if (!source) throw Error(title);
+        return `const ${part}${role} = ${source.slice(title.length)}${part === "mel" ? change : ""}`;
+      },
+    );
+  }
+  for (const role of ["Bridge", "Verse"] as const)
+    test(`copied ${role} cannot pass on the name and a later key change`, async () => {
+      const r = await grade(copyChorus(role));
+      expect(r.status).toBe("fail");
+      expect(requiredFailing(r)).toContain("bridge");
+      expect(detail(r, "bridge")).toContain(role.toLowerCase());
+      expect(detail(r, "bridge")).toContain("chorus");
+      expect(detail(r, "bridge")).toContain(role === "Bridge" ? "bars 33–40" : "bars 1–8");
+      expect(detail(r, "bridge")).toContain("bars 9–16");
+    });
+  test("a change of instrument alone distinguishes the bridge", async () => {
+    // Move the melody instrument from the trailing chain onto the constants.
+    const renamed = copyChorus("Bridge");
+    const sound = renamed.match(/^mel: arrange.*?(\.s\("[^"]+"\))/m)?.[1];
+    if (!sound) throw Error("No melody sound");
+    const piece = renamed
+      .replace(/^(mel: arrange.*)$/m, (line) => line.replace(sound, ""))
+      .replace(
+        /^const mel(\w+) = .*$/gm,
+        (line, name) => line + (name === "Bridge" ? '.s("rhodes")' : sound),
+      );
+    const r = await grade(piece);
+    expect(detail(r, "bridge")).not.toContain("exactly");
+    expect(requiredFailing(r)).not.toContain("bridge");
+    expect(r.status).toBe("pass");
+  });
   test("the plan: 56 bars, 134.4 s, a bridge, and none of the six devices", async () => {
     const r = await grade(stripMarkers(CF_A_PIECES.template).code);
     expect(requiredFailing(r)).toEqual(["devices"]);

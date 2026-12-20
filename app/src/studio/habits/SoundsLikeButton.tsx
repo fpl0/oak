@@ -30,13 +30,13 @@ export function SoundsLikeButton({ sketch }: EditorSlotProps) {
   return (
     <>
       <Button
-        variant="ghost"
+        variant="link"
         size="sm"
         icon={<History aria-hidden className="size-4" />}
         onClick={() => setOpen(true)}
         data-testid="sounds-like"
       >
-        {HABIT_WORDS.soundsLike}
+        Find habits
       </Button>
       <Dialog
         open={open}

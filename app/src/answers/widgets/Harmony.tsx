@@ -20,6 +20,7 @@ import { keyDisplay } from "@oak/theory";
 import { clsx } from "clsx";
 import { Play } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { onAudioStop } from "../../lib/oak.ts";
 import { Button, SegmentedControl } from "../../ui/kit/index.ts";
 import { functionStyle, type HarmonicFn } from "../../ui/theme/palette.ts";
 import { appAudio, useAnswerEnv } from "../env.tsx";
@@ -55,13 +56,20 @@ import {
   markRing,
   revealedOf,
   SubmitHint,
+  useMissedSlot,
   useThemeName,
 } from "../ui.tsx";
 
 export function QualityPadAnswer(p: AnswerWidgetProps<"quality-pad">) {
   const { spec, value, onChange, disabled, feedback } = p;
+  const env = useAnswerEnv();
   const root = useRef<HTMLDivElement>(null);
   const correct = revealedOf<ChordQuality[]>(feedback)?.[0] ?? null;
+  const oneShot = env.autoSubmit === true;
+  const [browsing, setBrowsing] = useState<ChordQuality | null>(null);
+  const answered =
+    feedback.state === "correct" || feedback.state === "wrong" || feedback.state === "revealed";
+  const hideKeys = oneShot && answered;
   useEffect(() => {
     if (p.autoFocus) focusFirst(root.current);
   }, [p.autoFocus]);
@@ -69,8 +77,11 @@ export function QualityPadAnswer(p: AnswerWidgetProps<"quality-pad">) {
     if (!disabled) onChange([q]);
   };
   const onKey = (e: React.KeyboardEvent<HTMLElement>): boolean => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return false;
+    if (disabled) return false;
     const n = digitOf(e);
     if (n !== null && n >= 1 && n <= spec.set.length) {
+      if (oneShot && e.repeat) return true;
       pick(spec.set[n - 1] as ChordQuality);
       root.current?.querySelectorAll<HTMLButtonElement>("[data-quality]")[n - 1]?.focus();
       return true;
@@ -87,10 +98,9 @@ export function QualityPadAnswer(p: AnswerWidgetProps<"quality-pad">) {
     if (at < 0) return false;
     const next = (at + dir + list.length) % list.length;
     list[next]?.focus();
-    pick(spec.set[next] as ChordQuality);
+    if (!oneShot) pick(spec.set[next] as ChordQuality);
     return true;
   };
-  const mark = markOf(feedback, 0);
   return (
     <AnswerFrame
       kind="quality-pad"
@@ -101,15 +111,30 @@ export function QualityPadAnswer(p: AnswerWidgetProps<"quality-pad">) {
       onSubmit={p.onSubmit}
       onKey={onKey}
       keys={
-        <>
-          <KeyHint keys={[`1–${spec.set.length}`]}>pick</KeyHint>
-          <SubmitHint />
-        </>
+        hideKeys ? null : (
+          <>
+            <KeyHint keys={[`1–${spec.set.length}`]}>{oneShot ? "answer" : "pick"}</KeyHint>
+            {oneShot ? <KeyHint keys={["←", "→"]}>browse</KeyHint> : null}
+            {oneShot ? <KeyHint keys={["Enter", "Space"]}>answer</KeyHint> : <SubmitHint />}
+          </>
+        )
       }
     >
-      <div ref={root} role="radiogroup" aria-label={p.label} className="flex flex-wrap gap-2">
+      <div
+        ref={root}
+        role="radiogroup"
+        aria-label={p.label}
+        aria-description={
+          oneShot && !disabled ? "Arrows browse. Enter, Space or a number answers." : undefined
+        }
+        className="flex flex-wrap gap-2"
+      >
         {spec.set.map((q, i) => {
           const on = value[0] === q;
+          const mark =
+            oneShot && on && feedback.state === "correct"
+              ? { ok: true, note: undefined }
+              : markOf(feedback, 0);
           const l = qualityLabel(q);
           const isAnswer = correct === q;
           // A seventh prints as it stands on a lead sheet, after a C: Cmaj7, C7, Cm7, Cm7♭5, C°7.
@@ -121,10 +146,13 @@ export function QualityPadAnswer(p: AnswerWidgetProps<"quality-pad">) {
               type="button"
               role="radio"
               data-quality={q}
+              data-enter={oneShot && !disabled ? "native" : undefined}
               aria-checked={on}
+              aria-description={on && mark ? (mark.ok ? "Correct" : "Incorrect") : undefined}
               aria-disabled={disabled || undefined}
               aria-label={`${i + 1}. ${l.long}${isAnswer ? " (the answer)" : ""}`}
-              tabIndex={(value[0] ?? spec.set[0]) === q ? 0 : -1}
+              tabIndex={(value[0] ?? browsing ?? spec.set[0]) === q ? 0 : -1}
+              onFocus={oneShot && !disabled ? () => setBrowsing(q) : undefined}
               onClick={() => pick(q)}
               className={clsx(
                 "relative flex min-h-12 min-w-24 flex-col items-start justify-center rounded-control border-2 px-3 py-1.5 text-left",
@@ -141,6 +169,11 @@ export function QualityPadAnswer(p: AnswerWidgetProps<"quality-pad">) {
               </span>
               <span className="text-sm text-text-2">{l.long}</span>
               {on && mark ? <MarkBadge mark={mark.ok ? "ok" : "bad"} note={mark.note} /> : null}
+              {isAnswer ? (
+                <span className="absolute -top-2 left-2 rounded bg-surface px-1 text-[0.65rem] leading-4 font-medium text-accent-2">
+                  answer
+                </span>
+              ) : null}
             </button>
           );
         })}
@@ -228,12 +261,20 @@ export function RnPaletteAnswer(p: AnswerWidgetProps<"rn-palette">) {
   const h = env.harmony;
   const root = useRef<HTMLDivElement>(null);
   const timers = useRef<number[]>([]);
+  const stopSub = useRef<(() => void) | null>(null);
+  const stopTimers = () => {
+    for (const t of timers.current) window.clearTimeout(t);
+    timers.current = [];
+    stopSub.current?.();
+    stopSub.current = null;
+  };
   const allow = spec.allow as readonly RnAllow[];
   const [flat, setFlat] = useState(false);
   const [raised, setRaised] = useState(false);
   const [of, setOf] = useState(false);
   const [kind, setKind] = useState<AppliedKindRn>("V7");
   const [slot, setSlot] = useState<number | null>(null);
+  useMissedSlot(feedback, spec.slots, setSlot);
   const [inversion, setInversion] = useState<"0" | "1" | "2" | "3">("0");
   const correct = revealedOf<string[]>(feedback);
   const slots = Array.from({ length: spec.slots }, (_, k) => value[k] ?? "");
@@ -270,12 +311,7 @@ export function RnPaletteAnswer(p: AnswerWidgetProps<"rn-palette">) {
   useEffect(() => {
     if (p.autoFocus) focusFirst(root.current);
   }, [p.autoFocus]);
-  useEffect(
-    () => () => {
-      for (const t of timers.current) window.clearTimeout(t);
-    },
-    [],
-  );
+  useEffect(() => stopTimers, []);
   // Focus follows the slot the next numeral goes into while it is in the strip.
   useEffect(() => {
     const active = document.activeElement as HTMLElement | null;
@@ -295,29 +331,45 @@ export function RnPaletteAnswer(p: AnswerWidgetProps<"rn-palette">) {
       return;
     }
     if (!key) return;
-    for (const t of timers.current) window.clearTimeout(t);
+    stopTimers();
+    const req = new AbortController();
+    stopSub.current = onAudioStop(req, stopTimers);
     if (ownKeys) {
       // Each slot in its own key, one after the other (the same chord twice when it is a pivot).
-      timers.current = slots.flatMap((rn, i) => {
+      const scheduled = slots.flatMap((rn, i) => {
         const k = keyOf(i);
         const m = k ? rnMidis(rn, k) : null;
         if (!m) return [];
-        return [
-          window.setTimeout(() => audio.playNote(m, { sound: h?.sound ?? "piano", dur: 1.1 }), i * 1200),
-        ];
+        return [{ m, at: i * 1200 }];
       });
+      if (scheduled.length === 0) {
+        stopTimers();
+        return;
+      }
+      timers.current = scheduled.map(({ m, at }) =>
+        window.setTimeout(() => audio.playNote(m, { sound: h?.sound ?? "piano", dur: 1.1 }), at),
+      );
+      const lastAt = scheduled.at(-1)?.at ?? 0;
+      timers.current.push(window.setTimeout(stopTimers, lastAt + 1100));
       return;
     }
-    timers.current = progressionHits(slots, key, {
+    const hits = progressionHits(slots, key, {
       ...(h?.bpm ? { bpm: h.bpm } : {}),
       ...(h?.beatsPerBar ? { beatsPerBar: h.beatsPerBar } : {}),
       ...(h?.slotsPerBar ? { slotsPerBar: h.slotsPerBar } : {}),
-    }).map((hit) =>
+    });
+    if (hits.length === 0) {
+      stopTimers();
+      return;
+    }
+    timers.current = hits.map((hit) =>
       window.setTimeout(
         () => audio.playNote(hit.midis, { sound: h?.sound ?? "piano", dur: hit.dur }),
         hit.at * 1000,
       ),
     );
+    const last = hits.at(-1);
+    if (last) timers.current.push(window.setTimeout(stopTimers, (last.at + last.dur) * 1000));
   };
 
   const place = (rn: string) => {
@@ -395,6 +447,12 @@ export function RnPaletteAnswer(p: AnswerWidgetProps<"rn-palette">) {
   };
 
   const onKey = (e: React.KeyboardEvent<HTMLElement>): boolean => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return false;
+    if ((e.key === "p" || e.key === "P") && canPlay) {
+      playAll();
+      return true;
+    }
+    if (disabled) return false;
     if (e.key === "/" && applied) {
       setOf(true);
       setFlat(false);
@@ -425,17 +483,12 @@ export function RnPaletteAnswer(p: AnswerWidgetProps<"rn-palette">) {
       if (rn) place(rn);
       return n >= 1 && n <= 7;
     }
-    if (e.metaKey || e.ctrlKey || e.altKey) return false;
     if (e.key === "m" || e.key === "M") {
       editCurrent(toggleCase);
       return true;
     }
     if ((e.key === "i" || e.key === "I") && allow.includes("inversions")) {
       editCurrent(cycleInversion);
-      return true;
-    }
-    if ((e.key === "p" || e.key === "P") && canPlay) {
-      playAll();
       return true;
     }
     if (e.key === "Backspace" || e.key === "Delete") {

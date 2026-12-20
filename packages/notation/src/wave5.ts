@@ -6,8 +6,8 @@
 // `toAbc` (spelling through `@oak/theory`).
 import type { KeySpec, MeterSpec, SwingSpec } from "@oak/content-kit";
 import { chordSymbol } from "@oak/theory";
-import { abcChordText } from "./abc.ts";
-import { chordDisplay, jazzChordDisplay, keySig } from "./theory-port.ts";
+import { abcChordText, kTextOf } from "./abc.ts";
+import { chordDisplay, jazzChordDisplay } from "./theory-port.ts";
 import type { NotationWarning, SectionMark } from "./types.ts";
 
 /** One section of the list `sectionsFromAst` / `formView` gives (0-based `startBar`). */
@@ -89,6 +89,8 @@ export interface ChartBar {
   sounding: string | null;
   /** A section mark at this bar. */
   section: SectionMark | null;
+  /** True for compound meters (6/8, 9/8, 12/8), where each beat divides into 3 eighths. */
+  compound?: boolean;
 }
 export interface ChartLayout {
   title: string | null;
@@ -99,10 +101,11 @@ export interface ChartLayout {
 
 /** A chord chart: bars in lines of four, chord symbols where they change, a slash per beat. */
 export function chartLayout(input: ChartInput): ChartLayout {
-  const per = Math.max(1, input.barsPerLine ?? 4);
+  const per = Math.max(1, input.barsPerLine ?? (input.meter.unitsPerBar >= 6 ? 2 : 4));
   const start = Math.max(0, Math.floor(input.startBar ?? 0));
   const sorted = [...input.chords].sort((a, b) => a.bar - b.bar || a.beat - b.beat);
   const beats = input.meter.unitsPerBar;
+  const compound = input.meter.tempoUnit === "dottedQuarter";
   const style = input.chordStyle ?? "lead-sheet";
   const chartChordText = (symbol: string): string => chartChordTextIn(symbol, style);
   // The chord sounding when the chart starts (it began in an earlier bar, or in the pickup).
@@ -127,6 +130,7 @@ export function chartLayout(input: ChartInput): ChartLayout {
       slashes: beats,
       sounding: atOne,
       section: input.sections?.find((s) => s.bar === b) ?? null,
+      ...(compound ? { compound: true } : {}),
     });
   }
   const lines: ChartBar[][] = [];
@@ -138,6 +142,22 @@ export function chartLayout(input: ChartInput): ChartLayout {
   };
 }
 
+function beatText(beat: number, compound = false): string {
+  const nearest = Math.round(beat);
+  if (Math.abs(beat - nearest) < 0.05) return `on beat ${nearest}`;
+  const whole = Math.floor(beat);
+  const frac = beat - whole;
+  if (compound) {
+    if (frac >= 0.28 && frac <= 0.39) return `on the “la” of beat ${whole}`;
+    if (frac >= 0.61 && frac <= 0.72) return `on the “li” of beat ${whole}`;
+    return `on beat ${Math.round(beat * 10) / 10}`;
+  }
+  if (frac >= 0.45 && frac <= 0.72) return `on the “and” of beat ${whole}`;
+  if (frac >= 0.2 && frac <= 0.3) return `on the “e” of beat ${whole}`;
+  if (frac >= 0.73 && frac <= 0.8) return `on the “a” of beat ${whole}`;
+  return `on beat ${Math.round(beat * 10) / 10}`;
+}
+
 /** Spoken text of one bar: "Bar 9: C7" / "Bar 6: F7, then F°7 on beat 3" / "Bar 2: F7 continues". */
 export function chartBarText(bar: ChartBar): string {
   const head = bar.section ? `${bar.section.text}, bar ${bar.bar}` : `Bar ${bar.bar}`;
@@ -146,9 +166,9 @@ export function chartBarText(bar: ChartBar): string {
   const [first, ...rest] = bar.chords;
   const parts = [
     first && first.beat > 1 && bar.sounding
-      ? `${bar.sounding}, then ${first.text} on beat ${first.beat}`
+      ? `${bar.sounding}, then ${first.text} ${beatText(first.beat, bar.compound)}`
       : (first?.text ?? ""),
-    ...rest.map((c) => `then ${c.text} on beat ${c.beat}`),
+    ...rest.map((c) => `then ${c.text} ${beatText(c.beat, bar.compound)}`),
   ];
   return `${head}: ${parts.join(", ")}`;
 }
@@ -196,14 +216,17 @@ export function chartAbc(input: ChartInput, opts: ChartAbcOptions = {}): ChartAb
   const start = Math.max(0, Math.floor(input.startBar ?? 0));
   const unit = UNIT_SIXTEENTHS[input.meter.tempoUnit];
   const slash = unit === 4 ? "4" : String(unit);
-  const ks = keySig(input.key);
+  const meterToken =
+    input.meter.grouping.length > 1 && new Set(input.meter.grouping).size > 1
+      ? `${input.meter.grouping.join("+")}/${input.meter.den}`
+      : `${input.meter.num}/${input.meter.den}`;
   const header = ["X:1"];
   if (layout.title) header.push(`T:${layout.title.replace(/\n/g, " ")}`);
-  header.push(`M:${input.meter.num}/${input.meter.den}`, "L:1/16");
+  header.push(`M:${meterToken}`, "L:1/16");
   if (layout.swingText) header.push(`Q:"${layout.swingText}"`);
   if (layout.lines.some((l) => l.some((b) => b.section))) header.push("%%partsfont Helvetica 13 bold");
   if (opts.barNumbers ?? true) header.push("%%barnumbers 0");
-  header.push("V:CH clef=treble style=rhythm", `K:${ks.notes.length > 7 ? "C" : ks.abcK}`);
+  header.push("V:CH clef=treble style=rhythm", `K:${kTextOf(input.key)}`);
   const lines: string[] = [];
   const all = layout.lines.flat();
   for (const line of layout.lines) {

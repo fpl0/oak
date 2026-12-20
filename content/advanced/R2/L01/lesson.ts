@@ -1,4 +1,4 @@
-// R2.L01 Five & Seven (spec: content/specs/R2.md). A bar of five does not split into equal beats of two or three:
+// R2.L01 Five & Seven (spec: content/specs/R2.md). Five equal beats can be grouped into a two and a three:
 // it is a group of three and a group of two (3+2, or 2+3), and seven eighths are 2+2+3 or one of its rotations.
 // The groups decide where the bar feels heavy. In code a bar is still one cycle; the tempo line divides by the
 // units in the bar: `setcpm(150/5)` is five quarter notes at 150, `setcpm(240/7)` seven eighths at 240.
@@ -181,9 +181,14 @@ const at = (beats: number[]) =>
 const NONE = { roll: false, staff: false, keyboard: false } as const;
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
+const withBass = (pattern: string, line: string) =>
+  sevenCode(pattern, [
+    `bass: n("${line}").struct("${pattern.replace(/bd|sd/g, "x")}").scale("E2:minor").s("fingerbass")`,
+  ]);
+
 export default defineLesson({
   id: "R2.L01",
-  version: 3,
+  version: 6,
   title: "Five & Seven",
   objective:
     "I can write a groove in 5/4 grouped 3+2, set its tempo line, and hear how a bar of 7/8 is grouped.",
@@ -209,13 +214,15 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "a-bar-of-five",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen to both loops and count along with the captions; the notes and sounds are the same, placed differently. Notice whether the bar feels even or leans, and where the kick starts each group.",
+          "Count from 1 to 5 with the low kick on 1. Which number gets the other kick in each loop? Listen for the snare just before it.",
         skills: [{ skill: "R16", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Say five even counts. Add a louder syllable with each kick. In which loop do the two kicks come closer together inside the bar?",
         items: [
           {
             code: HOOK,
@@ -333,6 +340,26 @@ export default defineLesson({
       exercise: {
         kind: "all",
         id: "seven-by-ear",
+        listeningRetakes: [
+          {
+            id: "walking",
+            clips: [
+              { partId: "groove-two", code: withBass("bd ~ ~ sd ~ sd ~", "<0 4>") },
+              { partId: "groove-four", code: withBass("bd ~ bd ~ sd ~ ~", "<0 4>") },
+              { partId: "groove-one", code: withBass("bd ~ sd ~ sd ~ ~", "<0 4>") },
+              { partId: "groove-three", code: withBass("bd ~ bd ~ ~ sd ~", "<0 4>") },
+            ],
+          },
+          {
+            id: "turn",
+            clips: [
+              { partId: "groove-three", code: withBass("bd ~ sd ~ ~ bd ~", "<3 0>") },
+              { partId: "groove-one", code: withBass("bd ~ sd ~ bd ~ ~", "<3 0>") },
+              { partId: "groove-two", code: withBass("bd ~ ~ sd ~ bd ~", "<3 0>") },
+              { partId: "groove-four", code: withBass("bd ~ bd ~ sd ~ ~", "<3 0>") },
+            ],
+          },
+        ],
         version: 1,
         role: "check",
         prompt:
@@ -487,8 +514,6 @@ export default defineLesson({
             max: 180,
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
         hints: ladder(
           "Mark the first beat of each group in a 3+2 bar of five: the group of three first.",
           "The kick's string has one step per beat. A group of three, then a group of two: the kick plays only on the first beat of each.",

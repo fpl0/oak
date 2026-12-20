@@ -78,7 +78,7 @@ describe("askReview sends the question", () => {
 
 test("the field says what the review reads (W5 F5)", () => {
   expect(REVIEW_ASK_COPY.readsCode).toBe(
-    "Claude reads your code and Oak's analysis; it does not hear your take.",
+    "The tutor reads your code and Oak's analysis. Your take stays private.",
   );
 });
 

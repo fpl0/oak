@@ -26,14 +26,19 @@ import {
   claimsOf,
   FLAVOUR_IDS,
   type FlavourId,
+  isCellKey,
   type LessonId,
+  type MeterId,
   parseCellKey,
+  resolveGrid,
   stepSectionIds,
   type TakeoverStep,
   type TakeStep,
   type UnitId,
   type UnitSongDef,
 } from "@oak/content-kit";
+import { lintStrict } from "@oak/grader";
+import { tempoOfCode } from "@oak/theory";
 import { tx } from "../db/index.ts";
 import type { UnitSongReleaseRow, UnitSongRow, UnitSongTakeRow } from "../db/repos/unit-songs.ts";
 import { badRequest, conflict, notFound } from "../errors.ts";
@@ -53,17 +58,11 @@ const NOTHING_PLAYED = { parts: new Set<string>(), playsChords: false } as const
 const isFlavour = (f: string): f is FlavourId => (FLAVOUR_IDS as readonly string[]).includes(f);
 
 /**
- * The tempo a Make's code sets (`setcpm(96/4)` → 96, the last uncommented one, as the last call wins), or `null`.
- * The server never evaluates code; Oak's convention writes the tempo as `setcpm(<bpm>/<beats per bar>)`.
+ * The tempo a Make's code sets (`setcpm(96/4)` → 96, `setcpm(24)` → 96 in 4/4, `setcpm(120/2)` → 120 in 6/8 or
+ * 240 in 4/4), or `null`. Delegated to `@oak/theory`'s `tempoOfCode` so meter and bare CPM are always accurate.
  */
-export function codeBpm(code: string): number | null {
-  const text = code.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`])\/\/.*$/gm, "$1");
-  let bpm: number | null = null;
-  for (const m of text.matchAll(/\bsetcpm\(\s*(\d+(?:\.\d+)?)\s*\/\s*\d+(?:\.\d+)?\s*\)/g)) {
-    const n = Number(m[1]);
-    if (Number.isFinite(n) && n > 0) bpm = n;
-  }
-  return bpm;
+export function codeBpm(code: string, meter: MeterId = "4/4"): number | null {
+  return tempoOfCode(code, meter);
 }
 
 /**
@@ -92,7 +91,17 @@ export function gapTakeAt(
 interface LiveTake {
   row: UnitSongTakeRow;
   code: string;
+  tutorAssisted: boolean;
   reviewBeforeRun: boolean;
+}
+
+/** Match the snapshot player's ownership rules. Older takes remain in history even after all their parts change. */
+function contributingTakes(def: UnitSongDef, takes: readonly LiveTake[], review: boolean): LiveTake[] {
+  const claims = takes
+    .filter((t) => t.code.trim() !== "" && !(review && lintStrict(t.code).length > 0))
+    .map(({ row }) => ({ sourceId: String(row.id), cells: row.cells.filter(isCellKey) }));
+  const owners = new Set(resolveGrid(def, claims).values());
+  return takes.filter(({ row }) => owners.has(String(row.id)));
 }
 
 export class UnitSongsService {
@@ -367,10 +376,12 @@ export class UnitSongsService {
       }
       const oakCode = def.code[flavour];
       if (oakCode === undefined) throw conflict(`This song has no ${flavour} arrangement.`);
+      const reviewBeforeRun = takes.some((t) => t.reviewBeforeRun);
+      const contributors = contributingTakes(def, takes, reviewBeforeRun);
       const album = {
         sketchId: newest.row.sketchId,
         sketchVersion: newest.row.sketchVersion,
-        linerNotesMd: this.#linerNotes(unitId, takes),
+        linerNotesMd: this.#linerNotes(unitId, contributors),
         theoryTags: [] as string[],
         attribution: null,
       };
@@ -419,10 +430,15 @@ export class UnitSongsService {
         ),
         // A take from an imported backup keeps its flag in the snapshot: album playback and export strict-lint every
         // code of a flagged release (contracts §11.3), as the live song does for a flagged take.
-        reviewBeforeRun: takes.some((t) => t.reviewBeforeRun),
+        reviewBeforeRun,
         createdAt: now,
       });
-      songs.setVersionRelease(trackId, version, releaseId);
+      songs.setVersionRelease(
+        trackId,
+        version,
+        releaseId,
+        contributors.some((t) => t.tutorAssisted),
+      );
       songs.patch(unitId, {
         status: "released",
         title,
@@ -553,7 +569,7 @@ export class UnitSongsService {
         sketchVersion: v.version,
         cells,
         labels: {},
-        bpm: codeBpm(v.code) ?? (v.bpm !== null && v.bpm > 0 ? v.bpm : def.bpm),
+        bpm: codeBpm(v.code, def.meter) ?? (v.bpm !== null && v.bpm > 0 ? v.bpm : def.bpm),
         backfilled: true,
         createdAt: gapTakeAt(v.createdAt, cells, held),
       });
@@ -586,7 +602,12 @@ export class UnitSongsService {
     for (const row of this.#repos.unitSongs.takes(unitId)) {
       const v = this.#repos.sketches.version(row.sketchId, row.sketchVersion);
       if (v === null) continue;
-      out.push({ row, code: v.code, reviewBeforeRun: v.flags.reviewBeforeRun === true });
+      out.push({
+        row,
+        code: v.code,
+        tutorAssisted: v.tutorAssisted,
+        reviewBeforeRun: v.flags.reviewBeforeRun === true,
+      });
     }
     return out;
   }
@@ -626,6 +647,7 @@ export class UnitSongsService {
   }
 
   #linerNotes(unitId: string, takes: readonly LiveTake[]): string {
+    if (takes.length === 0) return "Oak's band plays every part in this version.";
     const lessons = new Set(takes.map((t) => t.row.lessonId)).size;
     const unit = this.ctx.content.source.syllabus.units.find((u) => u.id === unitId)?.title ?? unitId;
     return `${lessons} ${lessons === 1 ? "Make" : "Makes"} from “${unit}”, with Oak's band on the rest.`;

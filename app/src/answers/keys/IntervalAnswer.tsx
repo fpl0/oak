@@ -43,8 +43,10 @@ export function IntervalAnswer(p: AnswerWidgetProps<"text">) {
   const num = parsed?.num ?? (parsed ? null : draftNum);
   // Compound: the number plus an octave (2–7 become 9–14). The pad's eight buttons stay the simple numbers.
   const [wide, setWide] = useState(false);
-  const octave = num !== null ? num > 8 : wide;
+  const octave = num !== null && num > 8 ? true : num !== null && num >= 2 && num <= 7 ? false : wide;
   const simpleNum = num === null ? null : num > 8 ? ((num - 2) % 7) + 2 : num;
+  const internalClear = useRef(false);
+  const prevValue = useRef(value);
   const quality = parsed?.q ?? null;
   const mark = markOf(feedback, 0);
   const revealed = revealedOf<string>(feedback);
@@ -68,18 +70,33 @@ export function IntervalAnswer(p: AnswerWidgetProps<"text">) {
     if (p.autoFocus) root.current?.querySelector<HTMLButtonElement>("[data-num]")?.focus();
   }, [p.autoFocus]);
 
+  useEffect(() => {
+    if (value === "" && prevValue.current !== "") {
+      if (internalClear.current) {
+        internalClear.current = false;
+      } else {
+        setDraftNum(null);
+        setWide(false);
+      }
+    } else {
+      internalClear.current = false;
+    }
+    prevValue.current = value;
+  }, [value]);
+
   const pickNum = (simple: number, up = octave) => {
     if (disabled) return;
     const n = up && simple >= 2 && simple <= 7 ? simple + 7 : simple;
     setDraftNum(n);
     const keep = quality ? composeInterval(n, quality) : null;
+    if (keep === null && value !== "") internalClear.current = true;
     onChange(keep ?? "");
   };
   const toggleOctave = () => {
     if (disabled) return;
     const next = !octave;
     setWide(next);
-    if (simpleNum !== null) pickNum(simpleNum, next);
+    if (simpleNum !== null && simpleNum >= 2 && simpleNum <= 7) pickNum(simpleNum, next);
   };
   const pickQuality = (q: IntervalQuality) => {
     if (disabled || num === null) return;
@@ -87,9 +104,36 @@ export function IntervalAnswer(p: AnswerWidgetProps<"text">) {
     if (name) onChange(name);
   };
 
+  const allowed = num === null ? [] : qualitiesFor(num);
+
   const onKey = (e: React.KeyboardEvent<HTMLElement>): boolean => {
     if ((e.target as HTMLElement).tagName === "INPUT") return false;
     if (e.metaKey || e.ctrlKey || e.altKey) return false;
+    if (disabled) return false;
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      const target = e.target as HTMLElement;
+      const delta = e.key === "ArrowRight" ? 1 : -1;
+      if (target.hasAttribute("data-num")) {
+        const cur = Number(target.dataset.num);
+        const idx = (INTERVAL_NUMBERS as readonly number[]).indexOf(cur);
+        const next = INTERVAL_NUMBERS[
+          ((idx === -1 ? 0 : idx) + delta + INTERVAL_NUMBERS.length) % INTERVAL_NUMBERS.length
+        ] as number;
+        pickNum(next);
+        root.current?.querySelector<HTMLButtonElement>(`[data-num="${next}"]`)?.focus();
+        return true;
+      }
+      if (target.hasAttribute("data-quality") && allowed.length > 0) {
+        const cur = target.dataset.quality as IntervalQuality;
+        const idx = allowed.indexOf(cur);
+        const next = allowed[
+          ((idx === -1 ? 0 : idx) + delta + allowed.length) % allowed.length
+        ] as IntervalQuality;
+        pickQuality(next);
+        root.current?.querySelector<HTMLButtonElement>(`[data-quality="${next}"]`)?.focus();
+        return true;
+      }
+    }
     const d = digitOf(e);
     if (d !== null && d >= 1 && d <= 8) {
       pickNum(d);
@@ -110,13 +154,12 @@ export function IntervalAnswer(p: AnswerWidgetProps<"text">) {
       if (!disabled) {
         onChange("");
         setDraftNum(null);
+        setWide(false);
       }
       return true;
     }
     return false;
   };
-
-  const allowed = num === null ? [] : qualitiesFor(num);
   return (
     <AnswerFrame
       kind="text"

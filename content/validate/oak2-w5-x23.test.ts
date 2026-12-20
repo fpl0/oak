@@ -114,7 +114,8 @@ describe("X23 lesson acceptance", () => {
   test("AC9 J3 Make requires stacks and m11 together, accepts So What and three-note stacks", async () => {
     const wrong = await check(J, "S6", comp(thirds, "d2 d2 e2 d2"), false);
     expect(wrong.feedback).toContain("rubric.unmet");
-    expect(wrong.messages?.join("\n")).toContain("The chords are stacks of 4ths");
+    expect(wrong.messages?.join("\n")).toContain("Stacks of fourths with gaps of 4 or 5 half steps");
+    expect(wrong.messages?.join("\n")).toContain("minor 11th chords over the bass");
     await check(J, "S6", comp(soWhat, "e2 e2 d2 e2"), true);
     await check(J, "S6", comp("[g3,c4,f4] [g3,c4,f4] [a3,d4,g4] [g3,c4,f4]", "d2 d2 e2 d2"), true);
     await check(J, "S6", starter(J, "S6"), false);
@@ -156,18 +157,15 @@ describe("X23 lesson acceptance", () => {
     expect(copy.length).toBeGreaterThan(100);
     expect(copy.filter((text) => forbidden.test(text))).toEqual([]);
   });
-  test("AC11 lesson and exercise versions follow the owner calls", () => {
-    for (const lesson of [U, R, J]) expect(lesson.version).toBe(2);
-    for (const [lesson, steps] of [
-      [U, ["S6"]],
-      [R, ["S4", "S5", "S6"]],
-      [J, ["S6"]],
+  test("AC11 the revised lessons and exercises keep their grading versions", () => {
+    // U08 now compares matched attacks and teaches how long to hold the bass.
+    // R1 checks the rhythm of each hand. J3 distinguishes the bass-led chord from its spacing.
+    expect([U.version, R.version, J.version]).toEqual([5, 6, 5]);
+    for (const [lesson, versions] of [
+      [U, { S4: 2, S5: 1, S6: 3 }],
+      [R, { S1: 2, S4: 2, S5: 2, S6: 2 }],
+      [J, { S3: 1, S4: 2, S6: 3 }],
     ] as const)
-      for (const at of steps) expect(target(lesson, at).version).toBe(2);
-    for (const [lesson, steps] of [
-      [U, ["S4", "S5"]],
-      [J, ["S3", "S4"]],
-    ] as const)
-      for (const at of steps) expect(target(lesson, at).version).toBe(1);
+      for (const [at, version] of Object.entries(versions)) expect(target(lesson, at).version).toBe(version);
   });
 });

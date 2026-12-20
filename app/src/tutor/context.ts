@@ -19,10 +19,13 @@ import {
   type ThreadKind,
   type TutorTurnRequest,
 } from "@oak/api";
+import type { ExerciseKind, MeterId, StepKind } from "@oak/content-kit";
+import { renderFeedback } from "@oak/grader";
 import { type KeySpec, keyOf } from "@oak/theory";
 import { create } from "zustand";
 import type { FormViewSection, SectionLoop } from "../lib/form-view.ts";
 import type { ChordAt, KeySpanAt } from "./harmony-chips.ts";
+import { tutorName } from "./providers.ts";
 import { displayBars, formLetters, sectionRequest, sectionsFromCode, sectionsLine } from "./sections.ts";
 import type { TrackMarks } from "./track-chips.ts";
 
@@ -113,6 +116,14 @@ export type TutorAnswer =
       /** The learner has taken the reveal for this piece (then the tutor may discuss the source). */
       revealed?: boolean;
     }
+  /** Only the result screen. No test item, correct answer or recording enters this chip. */
+  | {
+      kind: "checkpoint";
+      score: number;
+      status: "passed" | "continuing with practice" | "retry";
+      skills: string[];
+      next: string | null;
+    }
   /** A finished drill set (the tutor opens at its summary): each trial as asked, answered and checked. */
   | {
       kind: "drill-set";
@@ -135,13 +146,25 @@ export interface TutorSubject {
   lessonId?: string;
   /** Local step ID (`S5`). */
   stepId?: string;
+  /** For local coaching suggestions only. Never copy the exercise or its answer key into a request. */
+  stepKind?: StepKind;
+  exerciseKind?: ExerciseKind;
   /** Whether the current step is graded (hints and Reveal apply only then). */
   graded?: boolean;
   passed?: boolean;
+  /** A mounted draft for local listening, never sent with a turn. Absent
+   * while a learner is reviewing an import or has no editable score. */
+  editor?: { slug: string; meter: MeterId } | null;
+  /** Shown on the removable code chip. A null key also covers multiple scales. */
+  studioMusic?: TutorTurnRequest["studioMusic"] | null;
+  /** Only used to choose questions in the local composer. */
+  studioTask?: "first" | "ending" | "beat" | "reply" | "ear" | "chords" | "answer" | "revision" | null;
   /** The editor's code now (clean, markers stripped). */
   code?: string | null;
   /** The latest check of this step, if any. */
   lastResult?: GradeResult | null;
+  /** Adaptive learning: top confusion pairs for practice help or finished drill debriefs. */
+  topConfusions?: readonly { familyId: string; a: string; b: string; count: number }[];
   /** The server-side rung as last read (`StepState.rung`); the server stays authoritative. */
   rung?: HintRung;
   /** Selected code (Mod+I "Ask Claude about selection"). */
@@ -167,8 +190,14 @@ export interface TutorSubject {
   /** Wave 4: the album version a capstone or track subject shows (a review requested here is about it). */
   albumTrackId?: string;
   albumVersion?: number;
+  /** null until this capstone has a saved draft. A review names this exact save. */
+  reviewDraft?: { sketchId: string; version: number } | null;
   /** Wave 4: the transcription project version on screen (a review requested here is about it). */
   transcriptionVersion?: number;
+  /** A review sends just the named, reviewed version. Chat can discuss live edits instead. */
+  transcriptionReviewCode?: string | null;
+  /** Which instrument to listen for in this generated transcription. */
+  ladderLevel?: number;
   /**
    * Wave 5: the sections of the music on screen as the form view draws them (`model.lines.sections`; kept in step by
    * `useSubjectHarmony`). Section names in tutor text become chips that select them. Absent: read from the code's
@@ -247,7 +276,7 @@ export function chipRemovable(id: ChipId, kind: ThreadKind = "chat"): boolean {
 export interface TutorHost {
   thread: SubjectRef;
   /** Applies a card's code in the editor as one undoable change (contracts §10.7). */
-  applyCode?(code: string, card: { cardId: string; title: string }): void;
+  applyCode?(code: string, card: { cardId: string; title: string }): boolean;
   /** Loops or highlights bars `from`–`to` (1-based, inclusive) in the active Workbench. */
   showBars?(from: number, to: number): void;
   /** Takes hint 4 (Reveal) through the surface's own ladder, so reveals are always recorded the same way. */
@@ -310,6 +339,7 @@ export function barsToCycles(from: number, to: number, pickup = false): [number,
 interface TutorContextState {
   subject: TutorSubject | null;
   availability: TutorAvailability;
+  backend: Health["tutorBackend"];
   /** The `Health.tutor` value behind `off` (`missing_key`, …), for the copy. */
   offReason: Health["tutor"] | null;
   /** Asks queued for the panel, oldest first. The panel takes them with `takeAsk()`. */
@@ -318,8 +348,11 @@ interface TutorContextState {
   notice: TutorNotice | null;
   /** Bumped by `openTutor()`; the shell opens the docked panel or the drawer when it changes. */
   openRequests: number;
-  /** Chips the learner switched off; cleared when the subject's thread changes. */
-  excluded: ChipId[];
+  /** A question from a practice dialog. A temporary tutor drawer can
+   * sit above that dialog without changing the learner's panel setting. */
+  practiceOwner: string | null;
+  /** Chips the learner left out, by thread for this session (including panel overrides). */
+  exclusions: Record<string, readonly ChipId[]>;
   /** Bumped when a host registers or leaves, so the panel re-reads `tutorHostFor`. */
   hosts: number;
   /** Bumped by `focusTutor()` (Mod+I): the panel moves focus to its composer. */
@@ -331,11 +364,13 @@ interface TutorContextState {
 export const useTutorContext = create<TutorContextState>(() => ({
   subject: null,
   availability: "unknown",
+  backend: null,
   offReason: null,
   queue: [],
   notice: null,
   openRequests: 0,
-  excluded: [],
+  practiceOwner: null,
+  exclusions: {},
   hosts: 0,
   focusRequests: 0,
   lenses: null,
@@ -359,31 +394,54 @@ export function setLensState(lenses: LabelState | null): void {
 // --- subject --------------------------------------------------------------------------------------
 
 export function setSubject(subject: TutorSubject): void {
-  const cur = useTutorContext.getState().subject;
-  const same = cur !== null && sameThread(cur.thread, subject.thread);
-  useTutorContext.setState(same ? { subject, notice: null } : { subject, notice: null, excluded: [] });
+  useTutorContext.setState({ subject, notice: null, practiceOwner: null });
 }
 
 /** Updates the current subject only if it is still `thread` (a late update from a page left behind is dropped). */
 export function patchSubject(thread: SubjectRef, patch: Partial<Omit<TutorSubject, "thread">>): void {
   const cur = useTutorContext.getState().subject;
   if (!cur || !sameThread(cur.thread, thread)) return;
-  useTutorContext.setState({ subject: { ...cur, ...patch } });
+  // A selected fragment belongs to the old source, even if it is still
+  // visible in the editor. A fresh check can arrive with the new source.
+  const edited = patch.code !== undefined && patch.code !== cur.code;
+  const reset = edited ? { selection: null, lastResult: null } : {};
+  useTutorContext.setState({ subject: { ...cur, ...reset, ...patch } });
 }
 
 /** Clears the subject; with `thread`, only if it is still that one (unmount of an old page). */
 export function clearSubject(thread?: SubjectRef): void {
   const cur = useTutorContext.getState().subject;
   if (thread && cur && !sameThread(cur.thread, thread)) return;
-  useTutorContext.setState({ subject: null, excluded: [] });
+  useTutorContext.setState({ subject: null });
 }
 
-/** Switches a chip off or on for the next turns. Chips that are not removable are left alone. */
-export function toggleChip(id: ChipId): void {
-  if (!REMOVABLE_CHIPS.has(id)) return;
-  useTutorContext.setState((s) => ({
-    excluded: s.excluded.includes(id) ? s.excluded.filter((x) => x !== id) : [...s.excluded, id],
-  }));
+const none: readonly ChipId[] = [];
+export function excludedFor(thread: SubjectRef, state = useTutorContext.getState()): readonly ChipId[] {
+  return state.exclusions[threadKey(thread)] ?? none;
+}
+
+export function useExcluded(thread: SubjectRef): readonly ChipId[] {
+  return useTutorContext((state) => excludedFor(thread, state));
+}
+
+/** Switching off the editor also leaves out selected lines. The learner can then explicitly
+ * share a selection alone. Checking a by-ear line changes its chip from code to answer. */
+export function toggleChip(id: ChipId, thread = useTutorContext.getState().subject?.thread): void {
+  if (!thread || !REMOVABLE_CHIPS.has(id)) return;
+  const group: ChipId[] = id === "code" || id === "answer" ? ["code", "answer"] : [id];
+  useTutorContext.setState((s) => {
+    const excluded = new Set(excludedFor(thread, s));
+    if (excluded.has(id)) {
+      for (const chip of group) excluded.delete(chip);
+    } else {
+      for (const chip of group) excluded.add(chip);
+      if (group.includes("code")) excluded.add("selection");
+    }
+    const exclusions = { ...s.exclusions };
+    if (excluded.size) exclusions[threadKey(thread)] = [...excluded];
+    else delete exclusions[threadKey(thread)];
+    return { exclusions };
+  });
 }
 
 // --- hosts ----------------------------------------------------------------------------------------
@@ -448,6 +506,32 @@ export function sameThread(a: SubjectRef, b: SubjectRef): boolean {
   return a.subjectKind === b.subjectKind && a.subjectId === b.subjectId;
 }
 
+/** A lesson conversation spans steps, and the learner can edit while a
+ * reply streams. Keep earlier feedback separate from the current attempt. */
+export function replyNotice(
+  subject: TutorSubject,
+  asked:
+    | { stepId?: string | null; learnerCode?: string | null; studioMusic?: TutorTurnRequest["studioMusic"] }
+    | undefined,
+): string | null {
+  if (subject.thread.subjectKind === "lesson" && asked?.stepId && asked.stepId !== subject.stepId)
+    return `This reply is about ${asked.stepId}.`;
+  if (asked?.learnerCode && subject.code != null && !subject.answer && asked.learnerCode !== subject.code)
+    return "This reply is about a different draft.";
+  const before = asked?.studioMusic;
+  const now = subject.studioMusic;
+  if (
+    before &&
+    now &&
+    (before.meter !== now.meter ||
+      before.bpm !== now.bpm ||
+      before.key?.tonic !== now.key?.tonic ||
+      before.key?.mode !== now.key?.mode)
+  )
+    return "This reply is about earlier Studio settings.";
+  return null;
+}
+
 /** The subject the panel uses when no surface set one: the general thread. */
 export const GENERAL_SUBJECT: TutorSubject = {
   thread: { subjectKind: "general", subjectId: "general" },
@@ -456,7 +540,11 @@ export const GENERAL_SUBJECT: TutorSubject = {
 };
 
 /** The chips of a subject, in display order. `lenses` are the learner's shown lenses (`state.lenses`). */
-export function chipsOf(s: TutorSubject, lenses: LabelState | null = null): ContextChip[] {
+export function chipsOf(
+  s: TutorSubject,
+  lenses: LabelState | null = null,
+  hideSource = false,
+): ContextChip[] {
   const chips: ContextChip[] = [];
   if (s.lessonId && s.stepId) chips.push({ id: "step", label: `${s.lessonId} · ${s.stepId}` });
   if (s.lessonId && s.song) chips.push({ id: "song", label: `Song · ${s.song.title}` });
@@ -464,9 +552,11 @@ export function chipsOf(s: TutorSubject, lenses: LabelState | null = null): Cont
   if (s.capstoneId) chips.push({ id: "capstone", label: `Capstone ${s.capstoneId}` });
   if (s.thread.subjectKind === "track") chips.push({ id: "track", label: s.title });
   if (s.thread.subjectKind === "transcription") chips.push({ id: "transcription", label: s.title });
-  const key = subjectKey(s);
+  // Studio settings travel together with the code. A second, fixed key chip
+  // would also copy the key into the learner's message after opting out.
+  const key = s.studioMusic ? null : hideSource ? s.key : subjectKey(s);
   if (key) chips.push({ id: "key", label: `Key · ${keyLabel(key)}` });
-  const sections = subjectSections(s);
+  const sections = hideSource ? [] : subjectSections(s);
   if (sections.length > 0) {
     const types = [...new Set(sections.map((x) => x.text.replace(/\s+\d+$/, "")))];
     chips.push({ id: "form", label: `Form · ${formLetters(sections)} · ${types.join(", ")}` });
@@ -477,15 +567,37 @@ export function chipsOf(s: TutorSubject, lenses: LabelState | null = null): Cont
   const answer = s.answer ? answerChip(s.answer) : null;
   // A step answered on the staff, by voice, in words or by ear has one chip for that answer (code written by ear
   // included): a second "Your code" chip would list the same lines twice.
-  if (s.code && !s.answer) chips.push({ id: "code", label: `Your code · ${lineCount(s.code)} lines` });
+  if (s.code && !s.answer) {
+    const music = studioSettings(s);
+    const details = music
+      ? [
+          music.meter === "9/8i" ? "9/8 uneven" : music.meter,
+          `${music.bpm} BPM`,
+          ...(music.key ? [keyLabel(music.key)] : []),
+        ]
+      : [lineLabel(s.code)];
+    chips.push({ id: "code", label: ["Your code", ...details].join(" · ") });
+  }
   if (answer) chips.push({ id: "answer", label: answer });
   if (s.lastResult) chips.push({ id: "result", label: resultLabel(s.lastResult) });
   if (s.graded && !s.passed) chips.push({ id: "hints", label: `Hints ${s.rung ?? 0}/4` });
-  if (s.selection) chips.push({ id: "selection", label: `Selection · ${lineCount(s.selection)} lines` });
+  if (s.selection) chips.push({ id: "selection", label: `Selection · ${lineLabel(s.selection)}` });
   return chips;
 }
 
-const lineCount = (code: string) => code.replace(/\s+$/, "").split("\n").length;
+const lineLabel = (code: string) => plural(code.trimEnd().split("\n").length, "line", "lines");
+
+function studioSettings(s: TutorSubject) {
+  return s.thread.subjectKind === "sketch" &&
+    s.tutorOpen &&
+    s.editor &&
+    s.code?.trim() &&
+    !s.lessonId &&
+    !s.stepId &&
+    !s.answer
+    ? s.studioMusic
+    : null;
+}
 
 const ACC = (s: string) => s.replace(/#/g, "♯").replace(/b/g, "♭");
 
@@ -498,7 +610,8 @@ export function keyLabel(key: KeySpec): string {
  * The key of the music on screen: the subject's own, else the code's first `.scale("…")` (a patterned
  * `.scale("<C4:major D4:major>")` gives its first key), else none.
  */
-export function subjectKey(s: Pick<TutorSubject, "key" | "code" | "answer">): KeySpec | null {
+export function subjectKey(s: Pick<TutorSubject, "key" | "code" | "answer" | "studioMusic">): KeySpec | null {
+  if (s.studioMusic) return s.studioMusic.key;
   if (s.key) return s.key;
   if (s.answer?.kind === "staff" && s.answer.key) return s.answer.key;
   const code = s.code ?? (s.answer?.kind === "by-ear" ? s.answer.code : null);
@@ -551,7 +664,7 @@ function answerChip(a: TutorAnswer): string {
         ? "Quiet mode · nothing sung"
         : `Your singing · ${plural(a.notes.length, "note", "notes")}`;
     case "by-ear":
-      return `Your code by ear · ${lineCount(a.code)} lines`;
+      return `Your code by ear · ${lineLabel(a.code)}`;
     case "text":
       return "Your answer";
     case "chords":
@@ -563,11 +676,13 @@ function answerChip(a: TutorAnswer): string {
     case "stages":
       return `Your ${a.stage === "rn" ? "numerals" : a.stage === "quality" ? "chord qualities" : "bass"} stage`;
     case "voicing":
-      return `Your voicing · ${lineCount(a.code)} lines`;
+      return `Your voicing · ${lineLabel(a.code)}`;
     case "transcription": {
       const off = a.diff.filter((d) => d.status !== "match" && d.status !== "unchecked").length;
       return `Your transcription · ${plural(a.diff.length, "bar", "bars")}${off > 0 ? `, ${off} to recheck` : ""}`;
     }
+    case "checkpoint":
+      return `Your checkpoint · ${Math.round(a.score * 100)}% and skill marks`;
     case "drill-set":
       return `Your set · ${a.trials.filter((t) => t.ok).length} of ${a.trials.length}`;
   }
@@ -641,6 +756,12 @@ export function answerText(a: TutorAnswer): string {
         ...rows.map((r) => `// ${r}`),
       ].join("\n");
     }
+    case "checkpoint":
+      return [
+        `My finished checkpoint · ${Math.round(a.score * 100)}% overall (${a.status})`,
+        ...a.skills,
+        ...(a.next ? [a.next] : []),
+      ].join("\n");
     case "drill-set":
       return [
         `The drill set I just finished (${a.family}), trial by trial:`,
@@ -653,8 +774,8 @@ export function answerText(a: TutorAnswer): string {
 }
 
 /** The line the key and label chips add under the learner's words ("On screen: …"); null when neither applies. */
-export function onScreenLine(s: TutorSubject, lenses: LabelState | null): string | null {
-  const chips = chipsOf(s, lenses);
+export function onScreenLine(s: TutorSubject, lenses: LabelState | null, hideSource = false): string | null {
+  const chips = chipsOf(s, lenses, hideSource);
   const parts: string[] = [];
   const key = chips.find((c) => c.id === "key");
   const labels = chips.find((c) => c.id === "labels");
@@ -664,6 +785,13 @@ export function onScreenLine(s: TutorSubject, lenses: LabelState | null): string
   if (chips.some((c) => c.id === "form")) {
     const line = sectionsLine(subjectSections(s), s.pickup === true);
     if (line) parts.push(`sections ${line}`);
+  }
+  if (s.topConfusions && s.topConfusions.length > 0) {
+    const pairText = s.topConfusions
+      .slice(0, 2)
+      .map((p) => `${p.a} vs ${p.b} (${p.count}x)`)
+      .join(", ");
+    parts.push(`confusions: ${pairText}`);
   }
   return parts.length > 0 ? `${ON_SCREEN}${parts.join("; ")}.` : null;
 }
@@ -699,21 +827,26 @@ function resultLabel(r: GradeResult): string {
 /** Called from the shell with every `/api/health` answer (`useTutorAvailabilitySync`). */
 export function setAvailability(health: Pick<Health, "tutor" | "tutorBackend"> | null): void {
   if (health === null) {
-    useTutorContext.setState({ availability: "unknown", offReason: null });
+    useTutorContext.setState({ availability: "unknown", backend: null, offReason: null });
     return;
   }
   const ready = health.tutor === "ready" && health.tutorBackend !== null;
   useTutorContext.setState({
     availability: ready ? "ready" : "off",
+    backend: ready ? health.tutorBackend : null,
     offReason: ready ? null : health.tutor,
   });
 }
 
+export function useTutorName(fallback = "the tutor") {
+  return useTutorContext((s) => tutorName(s.backend, fallback));
+}
+
 const OFF_COPY: Record<Health["tutor"], string> = {
   ready: "The tutor is off. Turn it on in Settings › Tutor.",
-  missing_key: "The tutor is off: no API key and no Claude login found. Settings › Tutor explains both.",
+  missing_key: "The tutor needs a connection. With no API key, choose a signed-in CLI in Settings › Tutor.",
   invalid_key: "The tutor is off: the API key was refused. Check it in Settings › Tutor.",
-  unreachable: "The tutor can't be reached right now. Oak works fully without it.",
+  unreachable: "The tutor can't be reached right now. Check the connection and try again.",
 };
 
 // --- the imperative API -------------------------------------------------------------------------------
@@ -730,6 +863,12 @@ export function takeAsk(): TutorAsk | null {
   const [first, ...rest] = useTutorContext.getState().queue;
   if (!first) return null;
   useTutorContext.setState({ queue: rest });
+  const blocked = resendBlock(first.request);
+  if (blocked) {
+    if (isReviewKind(first.kind)) setReviewRequest(first.request.thread, "failed-early", blocked);
+    useTutorContext.setState({ notice: { kind: "no-subject", message: blocked } });
+    return null;
+  }
   return first;
 }
 
@@ -743,8 +882,12 @@ export function focusTutor(): void {
   useTutorContext.setState((s) => ({ focusRequests: s.focusRequests + 1 }));
 }
 
+// Some checks travel inside the answer even before a separate grade exists. Remember this only for
+// the lifetime of the queued turn or retry, without adding private bookkeeping to the network request.
+const embeddedChecks = new WeakSet<TutorTurnRequest>();
+
 /**
- * Builds the request body of a turn from a subject (pure). `exclude` drops the chips the learner switched off.
+ * Builds the request body of a turn from a subject. `exclude` drops the chips the learner switched off.
  * A selection has no field of its own in the request, so it travels inside the learner's message, after their
  * words, exactly as the Selection chip says.
  */
@@ -757,7 +900,7 @@ export function buildTurnRequest(
 ): TutorTurnRequest {
   const off = (id: ChipId) => exclude.includes(id) && chipRemovable(id, kind);
   const selection = subject.selection?.trim() && !off("selection") ? subject.selection.trim() : null;
-  const screen = onScreenLine(subject, lenses);
+  const screen = onScreenLine(subject, lenses, off("code") || off("answer"));
   let text = screen ? `${userText}\n\n${screen}` : userText;
   if (selection) text = `${text}${SELECTED}\`\`\`\n${selection}\n\`\`\``;
   const req: TutorTurnRequest = { thread: subject.thread, kind, userText: text };
@@ -765,9 +908,36 @@ export function buildTurnRequest(
   // otherwise the code.
   const a = subject.answer ?? null;
   if (a) {
-    if (!off("answer")) req.learnerCode = answerText(a);
-  } else if (subject.code && !off("code")) req.learnerCode = subject.code;
-  if (subject.lastResult && !off("result")) req.graderResult = gradeSnapshotOf(subject.lastResult);
+    if (!off("answer")) {
+      if (off("result") && a.kind === "transcription") req.learnerCode = a.code;
+      else if (off("result") && a.kind === "stages")
+        req.learnerCode = answerText({
+          ...a,
+          answers: a.answers.map(({ stage, values }) => ({ stage, values })),
+        });
+      else {
+        req.learnerCode = answerText(a);
+        if (a.kind === "transcription" || (a.kind === "stages" && a.answers.some((s) => s.passed)))
+          embeddedChecks.add(req);
+      }
+    }
+  } else if (subject.code && !off("code")) {
+    req.learnerCode = subject.code;
+    const music = studioSettings(subject);
+    if (kind === "chat" && music) req.studioMusic = music;
+  }
+  if (subject.lastResult && !off("result")) {
+    const grade = gradeSnapshotOf(subject.lastResult, renderDiagnostic);
+    // At higher hint rungs the checker may quote a typed answer verbatim
+    // in the actual value or its suggested correction.
+    if (off("answer") || off("code"))
+      for (const issue of grade.issues) {
+        issue.got = null;
+        issue.fix = null;
+        issue.where.code = null;
+      }
+    req.graderResult = grade;
+  }
   if (subject.lessonId) req.lessonId = subject.lessonId;
   if (subject.stepId) req.stepId = subject.stepId;
   // Wave 4: a review names the version it is about.
@@ -778,6 +948,16 @@ export function buildTurnRequest(
   ) {
     req.albumTrackId = subject.albumTrackId;
     req.albumVersion = subject.albumVersion;
+  } else if (kind === "review-capstone" && subject.reviewDraft) {
+    // Neither an edit waiting for autosave nor its key or selection belongs
+    // to the named save, even when the learner opened the review via Chat.
+    return {
+      thread: subject.thread,
+      kind,
+      userText,
+      draftSketchId: subject.reviewDraft.sketchId,
+      draftVersion: subject.reviewDraft.version,
+    };
   }
   if (kind === "review-transcription" && subject.transcriptionVersion !== undefined)
     req.transcriptionVersion = subject.transcriptionVersion;
@@ -824,6 +1004,47 @@ export function setReviewRequest(thread: SubjectRef, phase: ReviewRequestPhase, 
 export const isReviewKind = (k: ThreadKind | string): boolean =>
   k === "review-capstone" || k === "review-transcription";
 
+/** A review reads a saved version on the server. Dropping fields from
+ * a message alone cannot keep that version's code or check private. */
+export function reviewBlock(thread: SubjectRef, excluded: readonly ChipId[]) {
+  if (excluded.includes("code") || excluded.includes("answer")) return "code";
+  if (thread.subjectKind !== "sketch" && excluded.includes("result")) return "result";
+  return null;
+}
+export function savedMusicBlock(thread: SubjectRef, albumId?: string, state = useTutorContext.getState()) {
+  // Album conversation and project review have separate threads. Honour both.
+  if (albumId) {
+    const track = { subjectKind: "track" as const, subjectId: albumId };
+    const block = reviewBlock(track, excludedFor(track, state));
+    if (block) return block === "result" ? "trackResult" : "trackCode";
+  }
+  return reviewBlock(thread, excludedFor(thread, state));
+}
+export function useReviewBlock(thread: SubjectRef, albumId?: string) {
+  return useTutorContext((state) => savedMusicBlock(thread, albumId, state));
+}
+
+/** A Retry resends its original snapshot, including any selections. Recheck
+ * current permissions before retrying or sending a turn held in the queue. */
+export function resendBlock(request: TutorTurnRequest, state = useTutorContext.getState()) {
+  if (state.availability === "off") return "The tutor is off. This message cannot be sent.";
+  if (state.subject?.tutorOpen === false) return "The tutor is closed during this activity.";
+  const hidden = excludedFor(request.thread, state);
+  const quotesResponse = request.graderResult?.issues.some(
+    (issue) => issue.got !== null || issue.fix !== null || issue.where.code !== null,
+  );
+  if (
+    ((isReviewKind(request.kind) || request.kind === "listening") &&
+      savedMusicBlock(request.thread, request.albumTrackId, state)) ||
+    ((request.learnerCode || request.studioMusic || quotesResponse) &&
+      (hidden.includes("code") || hidden.includes("answer"))) ||
+    ((request.graderResult || embeddedChecks.has(request)) && hidden.includes("result")) ||
+    (hidden.includes("selection") && request.userText?.includes(SELECTED))
+  )
+    return "Your sharing choices changed. This message includes something you left out. Start a new message to use your current choices.";
+  return null;
+}
+
 function refuse(notice: TutorNotice): AskResult {
   useTutorContext.setState({ notice });
   openTutor();
@@ -840,20 +1061,22 @@ function ask(
   const st = useTutorContext.getState();
   const subj = subject ?? st.subject ?? GENERAL_SUBJECT;
   if (st.availability === "off") return refuse({ kind: "off", message: OFF_COPY[st.offReason ?? "ready"] });
-  if (!subj.tutorOpen)
+  const closed = st.subject?.tutorOpen === false ? st.subject : !subj.tutorOpen ? subj : null;
+  if (closed)
     return refuse({
       kind: "closed",
       message:
-        subj.closedNotice ??
+        closed.closedNotice ??
         "The tutor is closed here: checkpoints and drill trials are yours alone. It opens again after.",
     });
-  const request = buildTurnRequest(
-    subj,
-    kind,
-    userText,
-    st.subject && sameThread(st.subject.thread, subj.thread) ? st.excluded : [],
-    st.lenses,
-  );
+  const excluded = excludedFor(subj.thread, st);
+  const hidden = savedMusicBlock(subj.thread, subj.albumTrackId, st);
+  if (hidden && (isReviewKind(kind) || kind === "listening"))
+    return refuse({
+      kind: "no-subject",
+      message: `You left out your ${hidden === "result" || hidden === "trackResult" ? "check" : "code"}. Include it in this thread before asking for a review. Nothing was sent.`,
+    });
+  const request = buildTurnRequest(subj, kind, userText, excluded, st.lenses);
   // Oak 2.0 W4 F4: the review's one question rides on this request only, never on the thread's subject.
   if (reviewQuestion !== undefined) request.reviewQuestion = reviewQuestion;
   const a: TutorAsk = {
@@ -894,9 +1117,26 @@ export function askChat(text: string, subject?: TutorSubject): AskResult {
   return ask("chat", text, text, subject);
 }
 
+/** Adaptive learning: ask the Tutor to contrast two confused sounds/concepts on the same root/tonic. */
+export function askConfusionWhy(opts: {
+  familyId: string;
+  title: string;
+  a: string;
+  b: string;
+  count?: number;
+}): AskResult {
+  const prompt = `I keep mixing up ${opts.a} and ${opts.b} in ${opts.title}. Compare both on the same root and point out the single note or interval that separates them.`;
+  return ask("chat", prompt, `Compare ${opts.a} and ${opts.b}`, {
+    thread: { subjectKind: "general", subjectId: `practice:${opts.familyId}` },
+    title: opts.title,
+    tutorOpen: true,
+    topConfusions: [{ familyId: opts.familyId, a: opts.a, b: opts.b, count: opts.count ?? 1 }],
+  });
+}
+
 /** "Ask Claude to listen": a 2–3 sentence note on a saved sketch (contracts §10.10). */
 export function askListeningNote(sketch: { sketchId: string; title: string; code: string }): AskResult {
-  return ask("listening", "Please listen to this sketch.", "Ask Claude to listen", {
+  return ask("listening", "Please listen to this sketch.", "Ask the tutor to listen", {
     thread: { subjectKind: "sketch", subjectId: sketch.sketchId },
     title: sketch.title,
     tutorOpen: true,
@@ -914,6 +1154,7 @@ export function askReview(capstone: {
   /** Wave 4: review one album version (the accepted review is attached to it). Both or neither. */
   albumTrackId?: string;
   albumVersion?: number;
+  reviewDraft?: { sketchId: string; version: number };
   /** After the first release (revision mode): the review's try-it code may be applied (contracts §10.7). */
   released?: boolean;
   /**
@@ -928,6 +1169,7 @@ export function askReview(capstone: {
     tutorOpen: true,
     capstoneId: capstone.capstoneId,
     code: capstone.code,
+    ...(capstone.reviewDraft ? { reviewDraft: capstone.reviewDraft } : {}),
     ...(capstone.released ? { released: true } : {}),
   };
   if (capstone.albumTrackId !== undefined && capstone.albumVersion !== undefined) {
@@ -937,7 +1179,10 @@ export function askReview(capstone: {
   const question = capstone.question?.trim().slice(0, 300);
   return ask(
     "review-capstone",
-    capstone.note ?? "Please review my draft.",
+    capstone.note ??
+      (capstone.reviewDraft
+        ? `Please review version ${capstone.reviewDraft.version} of my draft.`
+        : "Please review my draft."),
     "Request review",
     subject,
     question ? question : undefined,
@@ -986,6 +1231,18 @@ export function debriefDrill(
 
 // --- grade snapshot ---------------------------------------------------------------------------------
 
+/** Renders a diagnostic through `@oak/grader`'s feedback catalog, falling back to `message` or `id`. */
+function renderDiagnostic(d: GradeResult["diagnostics"][number]): string {
+  try {
+    const text = renderFeedback(d);
+    if (text && text !== d.id) return text;
+  } catch {
+    // Unknown diagnostic ID or missing template: fall back below.
+  }
+  const message = "message" in d && typeof d.message === "string" && d.message.trim() ? d.message : null;
+  return message ?? d.id;
+}
+
 /**
  * `GradeResult` → the snapshot a turn may carry (`GradeSnapshotSchema`). The server redacts it by its own rung
  * before any model sees it, so sending everything here is safe. `render` turns a diagnostic into text
@@ -1024,6 +1281,7 @@ export function gradeSnapshotOf(
     dims,
     counts: countIssues(result.diagnostics),
     issues,
+    ...(result.rubric?.length ? { rubric: result.rubric.map(({ ruleId, ok }) => ({ ruleId, ok })) } : {}),
     warnings: result.diagnostics
       .filter((d) => d.id.startsWith("code.") && d.severity !== "error")
       .map((d) => d.id),

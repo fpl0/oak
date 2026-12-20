@@ -10,14 +10,8 @@
 // into F1 and B1 into C2 (the half step below, in the key) and F♯1 into G1 (the half step below, outside it).
 //
 // Grading: S4 compares the bass with `events` at `pitch: "absolute"`; S5 is four fixed two-bar examples. The
-// Make's required rule is `bass-line` with `approach`, which counts every bass note that sits just before a
-// chord change a step or a half step from the next root. Two things about how it counts shape the Make:
-// (1) a root that is itself a step from the next root counts (G before Am), and (2) a root a minor 3rd from
-// the next one counts as a step in the key (C before Am, E before G). So the Make is a soul vamp, I IV I V
-// (C F C G), whose roots never move by a step or a 3rd: its roots-only starter counts 0. A Make without
-// `arrange()` is graded over 16 bars (the loop four times), so an approach into F, the second C or G counts
-// four times and one into the loop's first C three times: one approach note counts at most 4, two at least 7,
-// and `min: 5` is "two of the changes". The rule's "chromatic" kind is any half step, in the key or not.
+// Make counts last-beat approaches in one pass through the chart. The target is the actual bass
+// note in the next bar, including the return to bar 1, so a leap to another octave is audible.
 import { defineLesson, type HintLadder } from "@oak/content-kit";
 
 const BPM = 92;
@@ -66,7 +60,7 @@ const SIDES = [
 ];
 const SIDE_WRONG = {
   "id.wrong":
-    "Not this one. Hum beat 4 and the next beat 1: does the line step down or up into the new root? If up, count the half steps on the keyboard: one, or two?",
+    "Not this one. Hum beat 4 and the next beat 1: does the line step down or up into the new root? If up, listen for how close it is: a tight half step (outside the key here) or a wider whole step (in the key)?",
 };
 
 /** The Make: a soul vamp, I IV I V (C F C G), roots on beats 1 and 3. */
@@ -78,20 +72,14 @@ const MAKE_STARTER = MAKE_WITH("[c2 ~ c2 ~]", "[f1 ~ f1 ~]", "[c2 ~ c2 ~]", "[g1
 const TUNE = 'mel: n("<[4 ~ 2 ~] [5 ~ 3 ~] [4 ~ 2 0] [1 ~ ~ ~]>").scale("C4:major").s("piano")';
 
 /** Drums from the Band; the chords and the bass are in the learner's code. */
-const DRUMS = { band: "band.axis-4bar", tracks: ["drums"] } as const;
+const DRUMS = { band: "band.axis-4bar", tracks: ["drums"], feel: "straight" } as const;
 const NONE = { roll: false, staff: false, keyboard: false } as const;
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
-const ROOT_BASS = {
-  m: "harmony",
-  level: "bass",
-  qualityDepth: "triad",
-  inversion: false,
-  harmonicRhythm: "given",
-} as const;
+const ROLL_KEYS = { roll: true, staff: false, keyboard: true } as const;
 
 export default defineLesson({
   id: "U08.L03",
-  version: 4,
+  version: 8,
   title: "Walking Up to It",
   objective:
     "I can lead a bass line into a chord change with an approach note a step or a half step from the next root.",
@@ -115,16 +103,18 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "leaning-forward",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen to both loops. Loop 2 changes one bass note in every bar. Listen at the end of each bar for where the bass seems to be heading.",
+          "Count “three, four, ONE” across each bar line. Sing the last bass note of one bar and the first of the next. In which loop do those pairs sound closer together?",
         skills: [{ skill: "B03", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Sing just the last bass note and the next downbeat in each loop. Which pairs are only one or two half steps apart?",
         items: [
-          { code: PLAIN, caption: "Roots on beats 1, 3 and 4.", bars: 4 },
-          { code: HOOK, caption: "The same bass with one note changed in every bar.", bars: 4 },
+          { code: PLAIN, caption: "Follow the bass on beats 1, 3 and 4.", bars: 4 },
+          { code: HOOK, caption: "One bass note changes in each bar.", bars: 4 },
         ],
       },
     },
@@ -140,7 +130,7 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Predict how the bass moves from `b1`, the last note of bar 1, to `a1`, the root of Am that starts bar 2. Pick one answer.",
+          "Bar 1 ends on `b1`. Bar 2 starts on `a1`, the root of Am. Which way does the bass move, and how far?",
         skills: [{ skill: "B03", w: 1 }],
         hints: null,
         tests: [],
@@ -160,7 +150,7 @@ export default defineLesson({
       kind: "investigate",
       title: "Just before",
       minutes: 1,
-      ui: { panels: ROLL, rollLabels: "degree", band: DRUMS },
+      ui: { panels: ROLL_KEYS, rollLabels: "degree", band: DRUMS },
       example: { id: "just-before", code: HOOK, bars: 4 },
       exercise: {
         kind: "run-investigate",
@@ -221,7 +211,7 @@ export default defineLesson({
       title: "Lead it home",
       minutes: 1.25,
       graded: true,
-      ui: { panels: ROLL, rollLabels: "degree", band: DRUMS },
+      ui: { panels: ROLL_KEYS, rollLabels: "degree", band: DRUMS },
       exercise: {
         kind: "code-modify",
         id: "lead-it-home",
@@ -243,7 +233,7 @@ export default defineLesson({
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         feedbackText: {
           "melody.wrong-degree":
-            "Bar {bar}, {beatLabel}: the bass plays {got}, the target is {exp}. This one comes from below: one half step under the C that starts the loop again.",
+            "Bar {bar}, {beatLabel}: the bass plays {got}, which does not match the target here. This one comes from below: one half step under the C that starts the loop again.",
           "melody.missing-note":
             "Bar {bar}, {beatLabel}: the target has a note here. Keep G on beats 1 and 3 and change only beat 4.",
         },
@@ -309,6 +299,7 @@ export default defineLesson({
           {
             kind: "identify",
             id: "side-b-into-a",
+            reviewPart: { track: "bass", label: "The bass alone" },
             version: 1,
             role: "check",
             prompt: "Example 1. Pick where the approach tone comes from.",
@@ -336,6 +327,7 @@ export default defineLesson({
           {
             kind: "identify",
             id: "side-f-sharp-into-g",
+            reviewPart: { track: "bass", label: "The bass alone" },
             version: 1,
             role: "check",
             prompt: "Example 2. Pick where the approach tone comes from.",
@@ -363,6 +355,7 @@ export default defineLesson({
           {
             kind: "identify",
             id: "side-g-into-a",
+            reviewPart: { track: "bass", label: "The bass alone" },
             version: 1,
             role: "check",
             prompt: "Example 3. Pick where the approach tone comes from.",
@@ -390,6 +383,7 @@ export default defineLesson({
           {
             kind: "identify",
             id: "side-d-into-c",
+            reviewPart: { track: "bass", label: "The bass alone" },
             version: 1,
             role: "check",
             prompt: "Example 4. Pick where the approach tone comes from.",
@@ -426,10 +420,10 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "lean-into-the-changes",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Write the bass for the second and fourth parts of your song. On beat 4 of at least two bars, add an approach tone: a note a step or a half step from the next chord's root, above or below it. Keep every root on beat 1 and the chords as they are.",
+          "Keep C, F, C and G. Start each bar with its root in the bass below the chords. Lead into two of the four changes. Finish beat 4 one or two half steps from the next bass note. Try approaching from above, from below, or across the repeat.",
         skills: [{ skill: "B03", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [4, 8],
@@ -437,41 +431,24 @@ export default defineLesson({
         rubric: [
           {
             id: "approaches",
-            label: "An approach tone just before two chord changes or more",
+            label: "Roots on beat 1, with at least two stepwise approaches from beat 4",
             required: true,
             skills: ["B03"],
-            rule: "bass-line",
-            track: "bass",
-            harmony: "chords",
-            approach: { min: 5 },
+            rule: "custom",
+            fn: "bass-against-chords",
+            params: { chart: ["C", "F", "C", "G"], part: "approach" },
           },
           {
-            id: "roots-on-the-one",
-            label: "The bass plays each chord's root on beat 1 of its bar, in every bar",
-            required: false,
-            skills: ["B01"],
-            rule: "matches",
-            reference: {
-              solutions: [MAKE_WITH("[c2 ~ c2 ~]", "[f1 ~ f1 ~]", "[c2 ~ c2 ~]", "[g1 ~ g1 ~]")],
-              bars: 4,
-            },
-            matcher: ROOT_BASS,
-            // "Every chord": all four changes (corrections pass).
-            min: 1,
-          },
-          {
-            id: "outside-the-key",
-            label: "At least one approach tone a half step from the next root",
+            id: "half-step",
+            label: "Approach a root by a half step",
             required: false,
             skills: ["B03"],
-            rule: "bass-line",
-            track: "bass",
-            harmony: "chords",
-            approach: { min: 1, kinds: ["chromatic"] },
+            rule: "custom",
+            fn: "bass-against-chords",
+            params: { chart: ["C", "F", "C", "G"], part: "approach", halfStep: true },
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{label}: not yet. {detail}." },
         hints: ladder(
           "Find the chord that comes after each bar. Its root is where the bass is heading.",
           "Beat 4 is empty in every bar. A note there one or two half steps from the next root leads into it.",
@@ -522,6 +499,29 @@ export default defineLesson({
             response: { code: MAKE_WITH("[c2 ~ c2 ~]", "[f1 ~ f1 ~]", "[c2 ~ c2 f#1]", "[g1 ~ g1 ~]") },
             expect: "fail",
             feedback: ["rubric.unmet"],
+          },
+          {
+            name: "two approach notes, both a beat early",
+            response: { code: MAKE_WITH("[c2 ~ e1 ~]", "f1", "[c2 ~ f#1 ~]", "g1") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the right letters, but each approach leaps into the next root",
+            response: { code: MAKE_WITH("[c2 ~ ~ e2]", "f1", "[c2 ~ ~ f#2]", "g1") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "only the approach notes, no roots",
+            response: { code: MAKE_WITH("[~ ~ ~ e1]", "[~ ~ ~ b1]", "[~ ~ ~ f#1]", "~") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "whole steps from above, including the repeat",
+            response: { code: MAKE_WITH("[c2 ~ ~ g1]", "f1", "c2", "[g1 ~ ~ d2]") },
+            expect: "pass",
           },
         ],
       },

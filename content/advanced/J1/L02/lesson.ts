@@ -1,11 +1,11 @@
 // J1.L02 Reading 7th-Chord Symbols (spec: content/specs/J1.md). A jazz chart writes the chords the learner
-// already plays with a few glyphs: ∆ is a major seventh, – minor, ø half-diminished, ° diminished; a symbol tells
-// you the notes. Two symbols are new colours: the sixth chord (F6: the triad plus the 6th, warm and settled) and
+// already plays with a few glyphs: ∆ is a major seventh, – minor, ø half-diminished, ° diminished; the player chooses
+// the voicing. Two symbols are new colours: the sixth chord (F6: the triad plus the 6th, warm and settled) and
 // the sus chord (C7sus: the 4th in place of the 3rd, floating until the 3rd comes back).
 //
 // Written for the learner at the gate (AUTHORING §20.1): J1 may be taken with U14–U17 unfinished, so the lesson
 // uses only what U13.CP guarantees plus J1's unlocks (the jazz kit, the vibraphone, the sixth and sus symbols).
-// The chords are voiced by the default dictionary: `F6`, `Csus` and `C7sus` are silent under `lefthand`.
+// The chords are voiced by the default dictionary: `Csus` and `C7sus` are silent under `lefthand`.
 //
 // The corrections-pass standard (AUTHORING §20.2):
 // - S5 reads what is HEARD: the chords' pitch classes and lowest note at every onset (`pcset`), so a `^7` where
@@ -48,12 +48,16 @@ const chart = (bars: string, ...lines: string[]) =>
 const HOOK_BARS = "F6 Dm7 Gm7 [C7sus C7]";
 const HOOK = chart(HOOK_BARS);
 /** The same chart with the two colours taken out: plain F, plain C7. */
-const PLAIN = chart("F Dm7 Gm7 C7");
+const PLAIN = chart("F Dm7 Gm7 [C7 C7]");
 
-/** S4: two cards, the same ii chord, then the 5th's chord with its 4th or with its 3rd. */
-const card = (last: string) => code(changesConst(`Gm7 ${last}`), "", BASS, chordsLine());
-const SUS_CARD = card("C7sus");
-const PLAIN_CARD = card("C7");
+/** Hold F on top. Only the voice just below it moves differently, down to C or up to the third, E. */
+const card = (inner: "c4" | "e4") =>
+  code(
+    'bass: note("<[g2 g2] [c2 c2]>").s("upright")',
+    `chords: note("<[g3,bb3,d4,f4] [g3,bb3,${inner},f4]>").s("rhodes")`,
+  );
+const SUS_CARD = card("c4");
+const ADDED_CARD = card("e4");
 
 /** S5: the page's chart is G–7 | C7 | F∆7 | F6; the starter plays it as plain triads. */
 const PAGE_STARTER = code(`const changes = "<⟪Gm C F F⟫>"`, "", RIDE, HATS, BASS, chordsLine());
@@ -70,7 +74,8 @@ const MAKE_STARTER = makeChart("F^7 Dm7 Gm7 C7");
  * A vibes line for the rich sketch over F6 | Dm7 | Gm7 | C7sus C7: A C D | A F | B♭ D F D | G E, every note a chord
  * tone of the chord under it (G over C7sus, E over C7).
  */
-const VIBES = 'mel: note("<[a4 ~ c5 d5] [a4 ~ f4 ~] [bb4 d5 f5 d5] [g4 ~ e4 ~]>").swingBy(1/3, 4).s("vibes")';
+const VIBES =
+  'mel: note("<[a4 [~ c5] d5 ~] [a4 [~ f4] ~ ~] [bb4 [d5 f5] d5 ~] [g4 ~ e4 ~]>").swingBy(1/3, 4).s("vibes")';
 
 /** The Make's one required rule: a sixth chord and a sus chord, both heard on the chords line. */
 const BOTH_COLOURS: RubricRule = {
@@ -106,7 +111,7 @@ const glyphPart = (
 ): FactEx => ({
   kind: "fact",
   id,
-  version: 1,
+  version: 2,
   role: "check",
   prompt: `${glyph} on a jazz chart: which code plays it?`,
   skills: [{ skill: "J01", w: 1 }],
@@ -136,7 +141,7 @@ const DRUMS = { band: "band.two-five-one", tracks: ["drums"] } as const;
 
 export default defineLesson({
   id: "J1.L02",
-  version: 4,
+  version: 7,
   title: "Reading 7th-Chord Symbols",
   objective:
     "I can read a jazz chart's chord symbols, sixths and sus chords included, and play them in code.",
@@ -163,10 +168,12 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "chart-in-f",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen to bar 1 and to the start of bar 4 in both takes; nothing else changes. Notice how each of those two chords feels in the first take compared with the second.",
+          "Compare bar 1, then bar 4. Both takes strike the last chord twice. In which one does the second strike change what you hear?",
+        recallCue:
+          "Hum the top Rhodes note through bar 4 of each take. Does it stay on the same pitch or move?",
         skills: [{ skill: "J01", w: 1 }],
         hints: null,
         tests: [],
@@ -178,7 +185,7 @@ export default defineLesson({
           },
           {
             code: PLAIN,
-            caption: "The same chart with a plain F triad in bar 1 and a plain C7 all through bar 4.",
+            caption: "A plain F triad in bar 1 and two strikes of C7 in bar 4.",
             bars: 4,
           },
         ],
@@ -332,21 +339,22 @@ export default defineLesson({
     {
       id: "S4",
       kind: "compare",
-      title: "Float or lean",
+      title: "What moves below F?",
       minutes: 1,
       ui: { panels: NONE, band: false },
       exercise: {
         kind: "identify",
         id: "float-or-lean",
-        version: 1,
+        reviewPart: { track: "chords", label: "The chords alone" },
+        version: 2,
         role: "practice",
         prompt:
-          "Listen to the chord on C in the second bar of each card. In one card it leans toward F; in the other it floats, neither bright nor dark, as if waiting. Pick the card that floats.",
+          "The top F stays in place. Follow D just below it. On which card does D fall to C, leaving out the third, E, over the new bass note C?",
         skills: [{ skill: "C09", w: 1 }],
         hints: ladder(
-          "Listen only to the second bar of each card. One chord wants to move on to F; the other hangs in the air.",
-          "Both chords on C have the same root and the same 7th. One note in the middle differs.",
-          "In one card the chord has no 3rd at all: a note a half step higher sits in its place.",
+          "Hum the high F through both chords, then listen for a note pressing up against it.",
+          "The moving voice begins a minor third below F. Try singing it one step down, then one step up.",
+          "When D rises to E, the top pair are a half step apart. Listen for the wider gap.",
         ),
         stimulus: { src: "code", code: SUS_CARD, bars: 2, showCode: false },
         cue: { context: "none", countInBars: 0, click: false, replays: -1 },
@@ -354,19 +362,19 @@ export default defineLesson({
           ui: "choice",
           layout: "audio-cards",
           options: [
-            { id: "sus", label: "Card A", audio: SUS_CARD },
-            { id: "plain", label: "Card B", audio: PLAIN_CARD },
+            { id: "sus", label: "Card A", audio: SUS_CARD, audioBars: 2 },
+            { id: "plain", label: "Card B", audio: ADDED_CARD, audioBars: 2 },
           ],
         },
         correct: { choice: ["sus"] },
         feedbackText: {
           "id.wrong":
-            "Listen to the middle of each chord on C. In card B you hear its 3rd, which pulls toward F; in card A the 3rd is missing, so the chord hangs.",
+            "That inner voice rose to E. Hum D with the first chord, then sing down a whole step. Which ending matches?",
         },
         tests: [
-          { name: "card A floats", response: { answer: { choice: ["sus"] } }, expect: "pass" },
+          { name: "card A replaces E with F", response: { answer: { choice: ["sus"] } }, expect: "pass" },
           {
-            name: "card B: the plain C7",
+            name: "card B adds F to C7 without losing E",
             response: { answer: { choice: ["plain"] } },
             expect: "fail",
             feedback: ["id.wrong"],
@@ -478,12 +486,10 @@ export default defineLesson({
         bars: [4, 8],
         saveAs: "sketch",
         rubric: [BOTH_COLOURS, ENDS_HOME],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
         hints: ladder(
           "The required rule asks for the two colours this lesson added: one chord with its 6th added, one with a 4th in place of its 3rd.",
           "One chord gets its 6th added to the triad; another gets the 4th in place of its 3rd. Both are written in `changes`.",
-          "Bar 4 could hold the sus chord on C for half the bar, then C7; the last chord could become a sixth chord on F.",
+          "Bar 3 could hold the sus chord on C for half the bar, then C7; bar 4 could become a sixth chord on F.",
         ),
         tests: [
           {
@@ -533,7 +539,7 @@ export default defineLesson({
             feedback: ["rubric.unmet"],
           },
           {
-            name: "F6 under the left-hand dictionary, which does not know it",
+            name: "C7sus under the left-hand dictionary, which does not know it",
             response: {
               code: makeChart("F^7 Gm7 C7sus F6").replace(
                 "chord(changes).voicing()",

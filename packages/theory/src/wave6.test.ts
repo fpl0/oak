@@ -29,6 +29,7 @@ import {
   dominantChain,
   dorianFour,
   guideToneLine,
+  guideToneLines,
   guideTones,
   intervalFacts,
   keyAtBarOfPlan,
@@ -162,6 +163,51 @@ describe("guide tones", () => {
     expect(guideToneLine(m).map((s) => s?.name)).toEqual(["D", "D", "C"]);
     expect(guideToneLine(m, { start: "seventh" }).map((s) => s?.name)).toEqual(["A", "G#", "G"]);
   });
+  test("joint bijective pairing keeps the two lines distinct and handles triad-first progressions", () => {
+    // Cmaj7 → A7 → Dm7 → G7: never collapses both lines onto C#.
+    const turn = guideToneLines(["C^7", "A7", "Dm7", "G7"].map(ch));
+    expect(turn.fromThird.map((s) => s?.name)).toEqual(["E", "G", "F", "F"]);
+    expect(turn.fromSeventh.map((s) => s?.name)).toEqual(["B", "C#", "C", "B"]);
+    // Cmaj7 → Em7: stays on distinct guide tones (G and D), never collapses onto D.
+    const em = guideToneLines(["C^7", "Em7"].map(ch));
+    expect(em.fromThird[1]?.name).not.toBe(em.fromSeventh[1]?.name);
+    expect([em.fromThird[1]?.name, em.fromSeventh[1]?.name].sort()).toEqual(["D", "G"]);
+    // Triad on bar 1: second voice begins on the first seventh chord's remaining guide tone.
+    const tri = guideToneLines(["C", "F^7", "G7", "C^7"].map(ch));
+    expect(tri.fromThird.map((s) => s?.name)).toEqual(["E", "E", "F", "E"]);
+    expect(tri.fromSeventh.map((s) => s?.name ?? null)).toEqual([null, "A", "B", "B"]);
+  });
+  test("triad-to-seventh voice-leading keeps fromThird smooth after converging on a triad", () => {
+    // Triad-first: Am → D7 (C holds as 7th), C → Dm7 (E steps to F), C → G7 (E steps to F).
+    expect(guideToneLines(["Am", "D7"].map(ch)).fromThird.map((s) => [s?.name, s?.move])).toEqual([
+      ["C", 0],
+      ["C", 0],
+    ]);
+    expect(guideToneLines(["C", "Dm7"].map(ch)).fromThird.map((s) => [s?.name, s?.move])).toEqual([
+      ["E", 0],
+      ["F", 1],
+    ]);
+    expect(guideToneLines(["C", "G7"].map(ch)).fromThird.map((s) => [s?.name, s?.move])).toEqual([
+      ["E", 0],
+      ["F", 1],
+    ]);
+    // After converging on a triad (prevA === prevB), fromThird keeps the common tone / smallest step.
+    const amD7 = guideToneLines(["C^7", "Am", "D7"].map(ch));
+    expect(amD7.fromThird.map((s) => [s?.name, s?.move])).toEqual([
+      ["E", 0],
+      ["C", -4],
+      ["C", 0],
+    ]);
+    expect(amD7.fromSeventh[2]?.name).toBe("F#");
+
+    const cDm7 = guideToneLines(["G7", "C", "Dm7"].map(ch));
+    expect(cDm7.fromThird[2]).toMatchObject({ name: "F", move: 1 });
+    expect(cDm7.fromSeventh[2]?.name).toBe("C");
+
+    const cG7 = guideToneLines(["F^7", "C", "G7"].map(ch));
+    expect(cG7.fromThird[2]).toMatchObject({ name: "F", move: 1 });
+    expect(cG7.fromSeventh[2]?.name).toBe("B");
+  });
 });
 
 describe("interval inversion and compound intervals", () => {
@@ -250,6 +296,11 @@ describe("modes", () => {
     expect(parentMajor({ tonic: "E", mode: "phrygian" })).toEqual(C);
     expect(parentMajor({ tonic: "F", mode: "lydian" })).toEqual(C);
     expect(parentMajor(Am)).toEqual(C);
+    // 6-accidental keys preserve their sharp or flat spelling.
+    expect(parentMajor({ tonic: "D#", mode: "minor" })).toEqual({ tonic: "F#", mode: "major" });
+    expect(parentMajor({ tonic: "Eb", mode: "minor" })).toEqual({ tonic: "Gb", mode: "major" });
+    expect(parentMajor({ tonic: "G#", mode: "dorian" })).toEqual({ tonic: "F#", mode: "major" });
+    expect(parentMajor({ tonic: "Ab", mode: "dorian" })).toEqual({ tonic: "Gb", mode: "major" });
     // G A B C D E F on G: only Mixolydian. Without the F: Lydian, Ionian and Mixolydian all fit.
     expect(modesContaining([7, 9, 11, 0, 2, 4, 5], 7)).toEqual(["mixolydian"]);
     expect(modesContaining([7, 9, 11, 2, 4], 7)).toEqual(["lydian", "major", "mixolydian"]);
@@ -361,6 +412,16 @@ describe("applied chords", () => {
       kind: "viio",
       resolves: true,
     });
+    // Half-diminished applied chord (viiø7/V) has kind: null, never mislabeled as "viio7".
+    expect(appliedReading(ch("F#m7b5"), C, ch("G"))).toMatchObject({
+      rn: "viiø7/V",
+      kind: null,
+      resolves: true,
+    });
+    // Context-sensitive applied chords trust `next` via romanOf (no fallback to context-free applied reading).
+    expect(appliedReading(ch("Em7b5"), C, ch("A7"))).toBeNull();
+    expect(appliedReading(ch("Ebo7"), C, ch("Dm7"))).toBeNull();
+    expect(appliedReading(ch("C7"), C, ch("G7"))).toBeNull();
     expect(appliedReading(ch("G7"), C, ch("C"))).toBeNull();
   });
   test("a dominant chain: III7–VI7–II7–V7 in C (Five Foot Two)", () => {
@@ -373,6 +434,18 @@ describe("applied chords", () => {
       "G7",
       "C7",
       "F7",
+    ]);
+    const minorChain = dominantChain(Am, 4);
+    expect(minorChain.map((x) => x.symbol)).toEqual(["C♯7", "F♯7", "B7", "E7"]);
+    expect(minorChain.map((x) => x.chainRn)).toEqual(["#III7", "#VI7", "II7", "V7"]);
+    expect(minorChain.map((x) => x.rn)).toEqual(["#III7", "#VI7", "V7/V", "V7"]);
+    expect(dominantChain(Am, 6).map((x) => x.chainRn)).toEqual([
+      "#IV7",
+      "#VII7",
+      "#III7",
+      "#VI7",
+      "II7",
+      "V7",
     ]);
   });
 });
@@ -409,8 +482,34 @@ describe("mixture", () => {
     expect(chromaticChordKind(ch("Bb"), C)).toBe("borrowed");
     expect(chromaticChordKind(ch("F#"), C)).toBe("other");
     expect(chromaticChordKind(ch("E"), Am)).toBe("diatonic");
+    expect(chromaticChordKind(ch("G#o7"), Am)).toBe("diatonic");
+    // Non-leading-tone dim7 chords in minor (iv°7, VI°7) are not diatonic even though their pcs match harmonic minor.
+    expect(chromaticChordKind(ch("Do7"), Am)).toBe("other");
+    expect(chromaticChordKind(ch("Fo7"), Am)).toBe("other");
+    expect(chromaticChordKind(ch("Do7"), { tonic: "A", mode: "harmonic minor" })).toBe("other");
+    expect(chromaticChordKind(ch("Fo7"), { tonic: "A", mode: "harmonic minor" })).toBe("other");
+    expect(chromaticChordKind(ch("G#o7"), { tonic: "A", mode: "harmonic minor" })).toBe("diatonic");
     expect(chromaticChordKind(ch("A"), Am)).toBe("picardy");
     expect(chromaticChordKind(ch("D"), Am)).toBe("dorian-iv");
+    // Minor modes check diatonicity in their own scale first (IV in D Dorian, bII in E Phrygian).
+    const Ddor: KeySpec = { tonic: "D", mode: "dorian" };
+    expect(chromaticChordKind(ch("G"), Ddor)).toBe("diatonic");
+    expect(chromaticChordKind(ch("G7"), Ddor)).toBe("diatonic");
+    expect(chromaticChordKind(ch("Em"), Ddor)).toBe("diatonic");
+    expect(outsideChordKind(ch("G"), Ddor)).toBeNull();
+    expect(chromaticChordKind(ch("Gm"), Ddor)).toBe("other");
+    expect(chromaticChordKind(ch("F"), { tonic: "E", mode: "phrygian" })).toBe("diatonic");
+    expect(outsideChordKind(ch("F"), { tonic: "E", mode: "phrygian" })).toBeNull();
+    expect(chromaticChordKind(ch("C"), { tonic: "B", mode: "locrian" })).toBe("diatonic");
+    // Pentatonic keys read harmony against their parent 7-note scale; blues keys own I/IV/V, I7/IV7/V7, and ♭VII;
+    // minor keys own tonic minor-6th (i6, melodic minor raised 6th).
+    expect(chromaticChordKind(ch("F"), { tonic: "C", mode: "major pentatonic" })).toBe("diatonic");
+    expect(chromaticChordKind(ch("G"), { tonic: "C", mode: "major pentatonic" })).toBe("diatonic");
+    expect(chromaticChordKind(ch("C7"), { tonic: "C", mode: "blues" })).toBe("diatonic");
+    expect(chromaticChordKind(ch("F7"), { tonic: "C", mode: "blues" })).toBe("diatonic");
+    expect(chromaticChordKind(ch("G7"), { tonic: "C", mode: "blues" })).toBe("diatonic");
+    expect(chromaticChordKind(ch("Bb"), { tonic: "C", mode: "blues" })).toBe("diatonic");
+    expect(chromaticChordKind(ch("Dm6"), { tonic: "D", mode: "minor" })).toBe("diatonic");
     // As a rule or an answer names them (content-kit OutsideChordKind).
     expect(outsideChordKind(ch("D7"), C, ch("G"))).toBe("secondary-dominant");
     expect(outsideChordKind(ch("F#o"), C, ch("G"))).toBe("applied-leading-tone");
@@ -450,6 +549,37 @@ describe("modulation", () => {
     });
     expect(keyDistance(C, Am).relation).toBe("relative");
     expect(keyDistance(C, { tonic: "C", mode: "minor" }).relation).toBe("parallel");
+    // Same tonic with a different mode is parallel, never "same".
+    expect(keyDistance(C, { tonic: "C", mode: "lydian" }).relation).toBe("parallel");
+    expect(keyDistance({ tonic: "D", mode: "minor" }, { tonic: "D", mode: "dorian" }).relation).toBe(
+      "parallel",
+    );
+    expect(keyDistance({ tonic: "D", mode: "dorian" }, { tonic: "D", mode: "dorian" }).relation).toBe("same");
+    // Modal key signatures honour SIG_OFFSET: relative modes of C major have fifths = 0.
+    expect(keyDistance(C, { tonic: "D", mode: "dorian" }).fifths).toBe(0);
+    expect(keyDistance(C, { tonic: "G", mode: "mixolydian" }).fifths).toBe(0);
+    expect(keyDistance(C, { tonic: "F", mode: "lydian" }).fifths).toBe(0);
+    expect(keyDistance(C, { tonic: "E", mode: "phrygian" }).fifths).toBe(0);
+    expect(keyDistance(C, { tonic: "B", mode: "locrian" }).fifths).toBe(0);
+    expect(keyDistance(C, { tonic: "C", mode: "dorian" }).fifths).toBe(-2);
+    expect(keyDistance(C, { tonic: "C", mode: "lydian" }).fifths).toBe(1);
+    expect(keyDistance(C, { tonic: "C", mode: "mixolydian" }).fifths).toBe(-1);
+    expect(keyDistance(C, { tonic: "C", mode: "phrygian" }).fifths).toBe(-4);
+    // Pentatonic and blues scales have no diatonic triads: pivotChords returns [] and keyDistance does not throw.
+    const AmPent: KeySpec = { tonic: "A", mode: "minor pentatonic" };
+    const CBlues: KeySpec = { tonic: "C", mode: "blues" };
+    const GBlues: KeySpec = { tonic: "G", mode: "blues" };
+    expect(pivotChords(C, AmPent)).toEqual([]);
+    expect(pivotChords(CBlues, GBlues)).toEqual([]);
+    expect(keyDistance(C, AmPent)).toMatchObject({ semitones: 9, fifths: 0, pivots: 0, commonTones: 5 });
+    expect(keyDistance(CBlues, GBlues)).toMatchObject({ semitones: 7, fifths: 1, pivots: 0 });
+    expect(parseKeyPlan("<A4:minor:pentatonic!4 E4:minor:pentatonic!4>")?.changes[0]?.distance).toMatchObject(
+      {
+        semitones: 7,
+        fifths: 1,
+        pivots: 0,
+      },
+    );
   });
   test("a key plan read from a patterned .scale()", () => {
     const plan = parseKeyPlan("<C4:major!16 D4:major!8>");

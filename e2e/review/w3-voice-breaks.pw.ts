@@ -55,19 +55,19 @@ test("the mic revoked mid-step: the next take says why and offers a way on; noth
     timeout: 20_000,
   });
   await shootAll(page, "w3-voice-revoked-first");
-  // The step is never stuck: Continue (or Skip) is open.
   await expect(page.getByTestId("continue")).toBeEnabled();
   // The second pattern asks for the mic again and is refused: the learner is told why, and can self-check.
   const again = page.getByRole("button", { name: /^(Sing|Try again)$/ });
   await again.last().click();
-  await expect(
-    page.getByText(/microphone is blocked|blocked for Oak|can't use the microphone/i).first(),
-  ).toBeVisible({
-    timeout: 20_000,
-  });
+  const reason = page.getByText(/microphone is blocked|blocked for Oak|can't use the microphone/i).first();
+  await expect(reason).toBeVisible({ timeout: 20_000 });
   await expect(page.getByText("Listen and self-check", { exact: true }).first()).toBeVisible();
   await shootAll(page, "w3-voice-revoked-second");
-  await page.getByRole("button", { name: "I heard it" }).first().click();
+  const heard = page.getByRole("button", { name: "I heard it" }).first();
+  await expect(heard).toBeDisabled();
+  await page.getByTestId("quiet-play").first().click();
+  await expect(heard).toBeEnabled({ timeout: 20_000 });
+  await heard.click();
   await expect(page.getByText(/^Noted\./).first()).toBeVisible();
   await expect(page.getByTestId("continue")).toBeEnabled();
   await page.getByTestId("continue").click();

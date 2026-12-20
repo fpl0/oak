@@ -2,7 +2,7 @@
 // applied-chord tokens, driven in the real Studio against the real server from the "core complete" seed (every tool
 // and lens of the core unlocked). Each test tries to break one surface:
 // - a piece that changes key five times (C, D, B♭, E, A♭, F♯): the key ribbon names six keys with signed marks
-//   (−4, −2: down a step — it said +8 and +10 before this review), every head on the staff is the pitch it says,
+//   matching the register written in the scale, every head on the staff is the pitch it says,
 //   each key's signature is drawn, the chord band reads Imaj7 in each key, and while it plays the staff lights only
 //   notes the roll lights, through the key changes;
 // - a 12/8 groove with a triplet over two eighths: one `3` bracket over those two eighths (was a 9:6 bracket over the
@@ -177,15 +177,18 @@ test("five changes of key: ribbon, signatures, heads and numerals right; the sta
       "data-keys",
       "C major → D major → B♭ major → E major → A♭ major → F♯ major",
     );
-    // The change marks, signed the shorter way (B♭ after D is 4 half steps down, F♯ after A♭ a step down).
+    // The change marks follow the written register. F♯4 after A♭3 goes up ten half steps.
     await expect(ribbon).toHaveAttribute(
       "aria-label",
-      "Key along the piece: C major from bar 1, then D major from bar 2 (+2: up a step), then B♭ major from bar 3 (−4), then E major from bar 4 (+6), then A♭ major from bar 5 (+4), then F♯ major from bar 6 (−2: down a step)",
+      "Key along the piece: C major from bar 1, then D major from bar 2 (+2: up a step), then B♭ major from bar 3 (−4), then E major from bar 4 (+6), then A♭ major from bar 5 (8 half steps lower), then F♯ major from bar 6 (10 half steps higher)",
     );
     // One-bar spans: each mark keeps its number, the words go to the hover, and every key's name is read whole
     // (the marks' words cut the names to "E m…" before this review).
-    await expect(ribbon.getByTestId("key-change")).toHaveText(["+2", "−4", "+6", "+4", "−2"]);
-    await expect(ribbon.getByTestId("key-change").last()).toHaveAttribute("data-words", "−2: down a step");
+    await expect(ribbon.getByTestId("key-change")).toHaveText(["+2", "−4", "+6", "−8", "+10"]);
+    await expect(ribbon.getByTestId("key-change").last()).toHaveAttribute(
+      "data-words",
+      "10 half steps higher",
+    );
     const cut = await ribbon
       .locator(".oak-keyribbon-name")
       .evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent));

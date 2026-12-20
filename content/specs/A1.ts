@@ -116,7 +116,7 @@ export const A1: UnitSpec = {
           kind: "listen",
           exercise: "listen",
           minutes: 0.5,
-          what: "Thin or full: the A1 loop with bass and riff on sines, then on a six-harmonic sawtooth and a square. Same notes, same drums.",
+          what: "Hear the bass and riff on sines, change only the bass to a sawtooth, then change the riff to a square. Same notes and levels across all three takes.",
         },
         {
           kind: "predict",
@@ -228,7 +228,7 @@ export const A1: UnitSpec = {
           kind: "listen",
           exercise: "listen",
           minutes: 0.5,
-          what: "Raw and filtered: the A1 loop with a raw sawtooth bass and riff, then the bass under a low-pass and the riff plucked.",
+          what: "Hear two raw sawtooths, then change the bass cutoff and resonance. Keep the bass there as the riff gains a filter envelope.",
         },
         {
           kind: "predict",
@@ -348,7 +348,7 @@ export const A1: UnitSpec = {
           kind: "listen",
           exercise: "listen",
           minutes: 0.5,
-          what: "Pluck and pad: the loop with default note shapes, then the plucked bass under a riff that swells in and rings on.",
+          what: "Hold the long riff and bass pitches, durations, filters, levels and waves fixed. Add the bass pluck, then the swell and tail on the riff.",
         },
         {
           kind: "predict",
@@ -474,7 +474,7 @@ export const A1: UnitSpec = {
           kind: "listen",
           exercise: "listen",
           minutes: 0.5,
-          what: "Dry and placed: the shaped A1 loop with no space, then with a big room on the snare and echoes on the riff.",
+          what: "Compare dry instruments, then a room on the snare, then echoes on the riff. Each addition changes a single line.",
         },
         {
           kind: "predict",
@@ -590,7 +590,7 @@ export const A1: UnitSpec = {
           kind: "listen",
           exercise: "listen",
           minutes: 0.5,
-          what: "Clean and gritty: the placed A1 loop, then the same loop with `.distort(1.5)` on the bass (turned down to match) and `.crush(5)` on the hats.",
+          what: "Trim the bass level as distortion is introduced, then add five-bit hats. Compare timbre at similar perceived levels.",
         },
         {
           kind: "predict",
@@ -702,7 +702,7 @@ export const A1: UnitSpec = {
           kind: "listen",
           exercise: "listen",
           minutes: 0.5,
-          what: "Still and moving: the loop with a pad and a long-note lead held still, then with vibrato on the lead and a slow filter sweep on the pad.",
+          what: "Hold a lead and pad still, then introduce vibrato on the lead. Add a slow filter sweep to the pad on the third pass.",
         },
         {
           kind: "predict",
@@ -829,7 +829,7 @@ export const A1: UnitSpec = {
           kind: "listen",
           exercise: "listen",
           minutes: 0.5,
-          what: "Plain and rich: the riff on a plain sine, then the same notes with FM, over a supersaw pad.",
+          what: "Hear the sine riff over a triangle pad, then the riff with FM. Change only the pad to a supersaw in the last pass.",
         },
         {
           kind: "predict",

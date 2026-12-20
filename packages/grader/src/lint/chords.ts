@@ -26,12 +26,14 @@ const SUFFIXES: Readonly<Record<string, Row>> = {
   m7b5: { family: "chord.seventh-dim", dicts: SEVENTHS },
   o7: { family: "chord.seventh-dim", dicts: SEVENTHS },
   m6: { family: "chord.sixth-sus", dicts: SEVENTHS },
-  "69": { family: "chord.sixth-sus", dicts: { ...IREAL, lefthand: "wrong", guidetones: "ok" } },
-  "6": { family: "chord.sixth-sus", dicts: { ...IREAL, guidetones: "ok" } },
+  "69": { family: "chord.sixth-sus", dicts: SEVENTHS },
+  "6": { family: "chord.sixth-sus", dicts: SEVENTHS },
   "7b9": { family: "chord.alt", dicts: SEVENTHS },
   "7#9": { family: "chord.alt", dicts: SEVENTHS },
   "7#11": { family: "chord.alt", dicts: SEVENTHS },
   "7b13": { family: "chord.alt", dicts: SEVENTHS },
+  "7b5": { family: "chord.alt", dicts: IREAL },
+  "7#5": { family: "chord.alt", dicts: IREAL },
   "7alt": { family: "chord.alt", dicts: IREAL },
   "m^7": { family: "chord.alt", dicts: IREAL },
   mM7: { family: "chord.alt", dicts: { lefthand: "ok", guidetones: "ok" } },
@@ -79,6 +81,9 @@ const SUGGEST: Readonly<Record<string, string>> = {
   ø7: "m7b5",
   mmaj7: "m^7",
   "7sus4": "7sus",
+  "m7-5": "m7b5",
+  add2: "add9",
+  "6/9": "69",
 };
 
 export interface ChordParse {
@@ -124,14 +129,17 @@ export function checkChord(symbol: string): ChordCheck {
       : lowercaseRoot
         ? `${upper}${parts.suffix}`
         : null;
+  // Strudel parses `/` as mini-notation `slow`, so slash-containing suffixes like `6/9` are never valid chord symbols.
+  if (parts.suffix.includes("/")) {
+    return { known: false, canonical: false, family: null, suggest, lowercaseRoot };
+  }
   const family = fromTheory(() => theory.chordFamilyOf(lowercaseRoot ? `${upper}${parts.suffix}` : symbol));
   const canonical = fromTheory(() => theory.isCanonicalCode(symbol));
-  const fam = family.ok ? family.value : (row?.family ?? null);
+  const fam = (family.ok ? family.value : null) ?? row?.family ?? null;
+  const rowCanonical = !lowercaseRoot && row !== undefined && row.alias === undefined;
   return {
     known: !lowercaseRoot && (row !== undefined || (family.ok && family.value !== null)),
-    canonical: canonical.ok
-      ? canonical.value
-      : !lowercaseRoot && row !== undefined && row.alias === undefined,
+    canonical: rowCanonical || (canonical.ok ? canonical.value : false),
     family: fam,
     suggest,
     lowercaseRoot,
@@ -140,13 +148,14 @@ export function checkChord(symbol: string): ChordCheck {
 
 /** Does `dict` voice `symbol`, and with the right notes? */
 export function chordInDict(symbol: string, dict: string): DictVerdict {
-  const viaTheory = fromTheory(() => theory.chordInDict(symbol, dict as theory.VoicingDict));
-  if (viaTheory.ok) return viaTheory.value;
   const parts = splitChord(symbol);
-  const row = parts ? SUFFIXES[parts.suffix] : undefined;
-  if (!parts || !row || /^[a-g]/.test(parts.root)) return "unknown-chord";
-  const verdict = row.dicts[dict as Dict];
-  return verdict ?? "missing";
+  if (!parts || /^[a-g]/.test(parts.root) || parts.suffix.includes("/")) return "unknown-chord";
+  const viaTheory = fromTheory(() => theory.chordInDict(symbol, dict as theory.VoicingDict));
+  if (viaTheory.ok && (viaTheory.value === "ok" || viaTheory.value === "wrong")) return viaTheory.value;
+  const row = SUFFIXES[parts.suffix];
+  if (row) return row.dicts[dict as Dict] ?? "missing";
+  if (viaTheory.ok) return viaTheory.value;
+  return "unknown-chord";
 }
 
 /** Dictionaries that voice `symbol` correctly: for the fix text. */

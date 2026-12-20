@@ -7,16 +7,26 @@ import type { AnswerAudio } from "../env.tsx";
 import type { Hit } from "../rhythm7.ts";
 import { digitOf, type Mark, MarkBadge, markRing } from "../ui.tsx";
 
-/** Plays hits through the host's `hits`, else as clicks (accented when loud). */
-export function playHits(audio: AnswerAudio, hits: readonly Hit[]): void {
+/** Plays hits through the host's `hits`, else as clicks (accented when loud). Returns a cancel callback. */
+export function playHits(audio: AnswerAudio, hits: readonly Hit[]): () => void {
   if (audio.hits) {
-    audio.hits(hits);
-    return;
+    return audio.hits(hits) ?? (() => {});
   }
+  let cancelled = false;
+  const stops: (() => void)[] = [];
   void audio.context().then((ctx) => {
+    if (cancelled) return;
     const t0 = ctx.currentTime + 0.15;
-    for (const h of hits) audio.click(t0 + h.at, h.gain >= 0.6);
+    for (const h of hits) {
+      const stop = audio.click(t0 + h.at, h.gain >= 0.6);
+      if (stop) stops.push(stop);
+    }
   });
+  return () => {
+    cancelled = true;
+    for (const stop of stops) stop();
+    stops.length = 0;
+  };
 }
 
 export interface PickCardProps {
@@ -73,6 +83,7 @@ export function pickKeys(
   ids: readonly string[],
   pick: (id: string) => void,
 ): boolean {
+  if (e.metaKey || e.ctrlKey || e.altKey) return false;
   const n = digitOf(e);
   const focus = (id: string) =>
     root?.querySelector<HTMLButtonElement>(`[data-option="${CSS.escape(id)}"]`)?.focus();

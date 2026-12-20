@@ -98,12 +98,14 @@ const composeDrums = (pattern: Pattern, cells: string[]) => {
 describe("the composer lives in the grader, headless", () => {
   test("song/ imports only @oak/content-kit, @strudel/core and its own files", () => {
     const IMPORT = /(?:^|\n)\s*(?:import|export)\s+(?:type\s+)?(?:[^"';]*?\sfrom\s+)?["']([^"']+)["']/g;
-    for (const file of ["compose.ts", "band-form.ts", "comments.ts", "index.ts"]) {
+    for (const file of ["compose.ts", "band-form.ts", "comments.ts", "section-name.ts", "index.ts"]) {
       const text = readFileSync(join(import.meta.dir, file), "utf8");
       for (const m of text.matchAll(IMPORT))
         expect([file, m[1]]).toEqual([
           file,
-          expect.stringMatching(/^(@oak\/content-kit|@strudel\/core|\.\/(band-form|comments|compose)\.ts)$/),
+          expect.stringMatching(
+            /^(@oak\/content-kit|@strudel\/core|\.\/(band-form|comments|compose|section-name)\.ts)$/,
+          ),
         ]);
     }
   });
@@ -405,5 +407,19 @@ describe("a take keeps the parts it saved when a later take takes some of its ce
 
   test("a saved part the song no longer has is read from what it plays", () => {
     expect(chorusNotes(compose({ $0: "tuba" }), "band.take.U01.L02.$0")).toEqual([]);
+  });
+
+  test("word-numbered section variants (melChorusTwo) resolve to numeric variants", () => {
+    const code = [
+      "drums: arrange([4, drumsVerse], [4, drumsChorus], [4, drumsChorus])",
+      "mel: arrange([4, melVerse], [4, melChorus], [4, melChorusTwo])",
+    ].join("\n");
+    expect(sourceSectionsOf(code)).toEqual([
+      { type: "verse", startBar: 0, bars: 4 },
+      { type: "chorus", startBar: 4, bars: 4 },
+      { type: "chorus", startBar: 8, bars: 4, variant: 2 },
+    ]);
+    const drone = "bass: arrange([4, bassDrone])";
+    expect(sourceSectionsOf(drone)).toEqual([{ type: "drone", startBar: 0, bars: 4 }]);
   });
 });

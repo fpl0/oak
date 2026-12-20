@@ -3,13 +3,18 @@
 import { useLessonPublic } from "../lesson/public.ts";
 import { callApi } from "../lib/api.ts";
 import { useShell } from "../lib/shell-store.ts";
-import { logBlock } from "../lib/telemetry.ts";
+import { listenForActivity, logBlock } from "../lib/telemetry.ts";
 import { browserStorage } from "./persist.ts";
 import { baselineOf, createRunner } from "./runner.ts";
 import { reportBlockDone, useSession } from "./store.ts";
 
 export const sessionRunner = createRunner({
   startSession: (body) => callApi("session.start", { body }),
+  capstoneFinished: async (item) => {
+    const state = await callApi("capstones.get", { params: { id: item.replace(/\.S\d+$/, "") } });
+    if (!state.sessions.includes(item)) return false;
+    return state.status === "released" || Number(item.split(".S")[1]) < state.sessionsTotal;
+  },
   endSession: ({ sessionId, body }) => callApi("session.end", { params: { id: sessionId }, body }),
   baseline: async () => {
     const [map, cando] = await Promise.all([
@@ -24,24 +29,7 @@ export const sessionRunner = createRunner({
   path: () => (typeof location === "undefined" ? "/" : location.pathname),
   storage: browserStorage(),
   now: () => Date.now(),
-  listen: (onActivity, onVisible) => {
-    if (typeof window === "undefined") return () => {};
-    let last = 0;
-    const act = () => {
-      const t = Date.now();
-      if (t - last < 250) return;
-      last = t;
-      onActivity();
-    };
-    const vis = () => onVisible(document.visibilityState === "visible");
-    const events = ["keydown", "pointerdown", "pointermove", "wheel", "input"] as const;
-    for (const e of events) window.addEventListener(e, act, { passive: true, capture: true });
-    document.addEventListener("visibilitychange", vis);
-    return () => {
-      for (const e of events) window.removeEventListener(e, act, { capture: true });
-      document.removeEventListener("visibilitychange", vis);
-    };
-  },
+  listen: listenForActivity,
   setInterval: (fn, ms) => setInterval(fn, ms),
   clearInterval: (h) => clearInterval(h as ReturnType<typeof setInterval>),
 });

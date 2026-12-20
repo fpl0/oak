@@ -1,5 +1,6 @@
 // OakEvent → NEvent and role inference, with golden facts (contracts §5.7, §6.2).
 import { beforeAll, describe, expect, test } from "bun:test";
+import { pitched } from "../analyze/events.ts";
 import { initRealm } from "../runtime/realm.ts";
 import { run } from "../testkit/run.ts";
 import type { NormalizeContext } from "../types.ts";
@@ -148,6 +149,16 @@ describe("normalize", () => {
     ]);
   });
 
+  test("writing a note on a drum keeps the tuning and attacks, without supplying chord tones", async () => {
+    const n = normalize(await run('note("a3 e4").s("sd piano")'), ctx);
+    expect(n.all[0]).toMatchObject({ midi: 57, written: "a3", drum: "snare" });
+    expect(pitched(n.all).map((e) => e.midi)).toEqual([64]);
+    const kit = normalize(await run('chord("Dm").voicing().s("hh")'), ctx);
+    expect(kit.all.length).toBeGreaterThan(0);
+    expect(kit.all.every((e) => e.drum === "hatClosed" && !e.chordSymbol)).toBe(true);
+    expect(pitched(kit.all)).toEqual([]);
+  });
+
   test("clip and legato set clipDur; transposed notes keep no `written` spelling", async () => {
     const n = normalize(await run('note("c4 e4").legato(.5)'), ctx).all;
     expect(n.map((e) => [e.dur, e.clipDur])).toEqual([
@@ -162,6 +173,11 @@ describe("normalize", () => {
     ]);
     const t = normalize(await run('note("c4").transpose(2)'), ctx).all;
     expect(t.map((e) => [e.midi, e.written])).toEqual([[62, undefined]]);
+    const huge = normalize(await run('note("c4").clip(1e308)'), ctx).all;
+    expect(huge[0]?.clipDur).toBeDefined();
+    expect(Number.isFinite((huge[0]?.clipDur?.[0] ?? Number.NaN) / (huge[0]?.clipDur?.[1] ?? 1))).toBe(true);
+    const hugeLegato = normalize(await run('note("c4").legato(1e308)'), ctx).all;
+    expect(hugeLegato[0]?.clipDur).toBeDefined();
   });
 
   test("roles: fixed labels, then inference for other labels and `$:` lines; Band tracks apart", async () => {
@@ -192,6 +208,17 @@ describe("normalize", () => {
       pickup: { units: [1, 1] },
     });
     expect(n.all.map((e) => e.id)).toEqual(["mel|0|2/3|60|0", "mel|1|1/1|64|0"]);
+  });
+
+  test("preserves wavetable position and envelope controls (wt, wtenv) in NEvent.controls", async () => {
+    const n = normalize(
+      await run('pad: note("<c4 f4>").s("wt_morph").wt("<0 .8>").wtenv(1)', { bars: 2 }),
+      ctx,
+    );
+    expect(n.byTrack.pad?.map((e) => [e.controls?.wt, e.controls?.wtenv])).toEqual([
+      [0, 1],
+      [0.8, 1],
+    ]);
   });
 });
 

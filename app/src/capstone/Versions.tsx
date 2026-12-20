@@ -5,7 +5,7 @@
 // A/B at matched loudness: the louder is turned down to the quieter's level, and a switch keeps the place in the
 // tune (the bar), not the second, because the tempi differ (Oak 2.0 W4: the compare is the shared `MatchedCompare`). The album holds both: the first release waits until
 // both versions meet the brief, and the second is added to the same track.
-import type { CapstoneDef, CapstoneState, UnlockableId } from "@oak/api";
+import type { CapstoneDef, CapstoneState, FlavourId, UnlockableId } from "@oak/api";
 import type { KeySpec } from "@oak/content-kit";
 import type { BandSetup } from "@oak/strudel";
 import { useQuery } from "@tanstack/react-query";
@@ -15,6 +15,7 @@ import { useEffect, useState } from "react";
 import { apiQuery, useCapstoneSessions, useCourseProgress, useUnlocks } from "../lib/queries.ts";
 import { MatchedCompare } from "../listen/MatchedCompare.tsx";
 import { bandReached } from "../studio/model.ts";
+import { ErrorState } from "../ui/kit/QueryState.tsx";
 import { checklistOf, readiness } from "./checklist.ts";
 import type { CapstoneContent } from "./content.ts";
 import { checkPiece } from "./engine.ts";
@@ -79,16 +80,36 @@ export function VersionsWorkspace({
   const currentIndex = allDone ? def.sessionDefs.length - 1 : (current?.index ?? 0);
   const indexOf = (sid: string) => def.sessionDefs.findIndex((sd) => sd.id === sid);
   const [picked, setPicked] = useState<Vid | null>(null);
-  const active: Vid = picked ?? versionOfSession(versions, allDone ? null : (current?.id ?? null), null);
+  const doneCount = Math.max(views.filter((v) => v.status === "done").length, state.sessionsDone);
+  const [prevDone, setPrevDone] = useState(doneCount);
+  const doneIncreased = doneCount > prevDone;
+  if (doneCount !== prevDone) {
+    setPrevDone(doneCount);
+    if (doneIncreased && picked !== null) setPicked(null);
+  }
+  const active: Vid =
+    (doneIncreased ? null : picked) ??
+    versionOfSession(versions, allDone ? null : (current?.id ?? null), null);
   const open = (v: Vid) => versionOpen(versions, v, indexOf, currentIndex);
   const labelOf = (v: Vid) =>
     versions.find((x) => x.id === v)?.label ?? (v === "a" ? "Version one" : "Version two");
 
   const tagsA = draftA.data?.tags ?? [];
+  const flavourA = tagsA.find((t): t is FlavourId => t.startsWith("flavour.")) ?? null;
   // Version one's draft carries the song chosen at the start; a new draft is tagged a moment after it is made.
-  const tags = [...new Set([...(active === "b" ? (draftB.data?.tags ?? []) : []), ...tagsA])];
+  // Version two inherits the song tag from version one, never version one's flavour or version tag.
+  const tags =
+    active === "b"
+      ? [
+          ...new Set([
+            ...(draftB.data?.tags ?? []),
+            ...tagsA.filter((t) => !t.startsWith("flavour.") && !t.startsWith("version:")),
+          ]),
+        ]
+      : tagsA;
   const songId = songOfDraft(def, tags);
-  const song = useSong(songId).data ?? null;
+  const songQuery = useSong(songId);
+  const song = songQuery.data ?? null;
   const melody = useSongMelody(song);
   // A version's own sketch version (a seeded AC1 keeps both versions in one sketch), else the sketch's newest.
   const versionIn = (v: Vid, d: typeof draftA.data) => {
@@ -172,14 +193,40 @@ export function VersionsWorkspace({
         ? otherCheck.ready
         : null;
 
+  const [opened, setOpened] = useState(false);
+  const loadError = !opened
+    ? list.isError && !list.data
+      ? { error: list.error, retry: () => void list.refetch() }
+      : sessionsQ.isError && !sessionsQ.data
+        ? { error: sessionsQ.error, retry: () => void sessionsQ.refetch() }
+        : ids.a !== null && !made.a && draftA.isError && !draftA.data
+          ? { error: draftA.error, retry: () => void draftA.refetch() }
+          : ids.b !== null && !made.b && draftB.isError && !draftB.data
+            ? { error: draftB.error, retry: () => void draftB.refetch() }
+            : null
+    : null;
+  if (loadError)
+    return (
+      <div className="relative flex h-full min-h-0 overflow-hidden" data-testid="capstone-workspace">
+        <div className="flex-1 p-6">
+          <ErrorState error={loadError.error} onRetry={loadError.retry} />
+        </div>
+      </div>
+    );
+
+  // Once initial hydration finishes, keep `<Loaded>` mounted: the first autosave creates a sketch whose
+  // `sketches.get` is in flight for a moment, and unmounting here would wipe the editor mid-typing.
   const pending =
-    list.isPending ||
-    sessionsQ.isPending ||
-    (ids.a !== null && !draftA.data) ||
-    (ids.b !== null && !draftB.data);
+    !opened &&
+    ((songId !== null && songQuery.isPending && !codeOf(active)) ||
+      list.isPending ||
+      sessionsQ.isPending ||
+      (ids.a !== null && !made.a && !draftA.data) ||
+      (ids.b !== null && !made.b && !draftB.data));
+  if (!pending && !opened) setOpened(true);
   if (pending)
     return (
-      <div className="flex h-full min-h-0" data-testid="capstone-workspace">
+      <div className="relative flex h-full min-h-0 overflow-hidden" data-testid="capstone-workspace">
         <div className="flex-1 p-4 text-sm text-text-3">Opening your versions…</div>
       </div>
     );
@@ -190,6 +237,7 @@ export function VersionsWorkspace({
     versions,
     starter: starterFor(active),
     other: { id: otherId, label: labelOf(otherId), code: otherCode },
+    otherFlavour: active === "b" ? flavourA : null,
     otherReady,
     // Only a sketch this version did not have yet is "made": the version's own draft saving again (a seeded AC1
     // keeps both versions in one sketch) must not lose which sketch version is this version's.
@@ -221,7 +269,11 @@ export function VersionsWorkspace({
     ),
   };
   return (
-    <div className="flex h-full min-h-0" data-testid="capstone-workspace" data-version={active}>
+    <div
+      className="relative flex h-full min-h-0 overflow-hidden"
+      data-testid="capstone-workspace"
+      data-version={active}
+    >
       <WorkbenchServicesLoader label="Loading the workbench">
         <Loaded
           key={active}

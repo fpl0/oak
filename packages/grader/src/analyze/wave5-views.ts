@@ -24,7 +24,7 @@ import { type GrooveLock, grooveLock } from "./groove.ts";
 import { keyOf } from "./key.ts";
 import { harmonySlots } from "./piece.ts";
 import { sectionsFromAst } from "./sections.ts";
-import { type SwingMeasure, swingRatio } from "./swing.ts";
+import { type SwingMeasure, trackSwing } from "./swing.ts";
 import { selectTrack, tracksOfRole } from "./tracks.ts";
 
 const learnerTracks = (n: Normalized): string[] =>
@@ -125,9 +125,15 @@ export function formView(n: Normalized, ctx: { code: string; bars?: number }): F
     };
   }
   const energy = energyCurve(n.byTrack, ast.totalBars);
-  const sections = ast.sections.map((s) => {
+  const sections = ast.sections.map((s, i) => {
     const features = sectionFeatures(n, [s.startBar, s.startBar + s.bars], energy);
-    return { ...s, tracks: features.instrumentation, features };
+    // Inline expressions have no named const in the AST. Only call a span a rest
+    // when the music also shows a rest (a continuing accompaniment may still play).
+    const name =
+      s.tag === "rest" && features.instrumentation.length > 0
+        ? { tag: `section${i + 1}`, label: `section${i + 1}` }
+        : {};
+    return { ...s, ...name, tracks: features.instrumentation, features };
   });
   return { kind: "sections", sections, totalBars: ast.totalBars, energy };
 }
@@ -367,16 +373,5 @@ export interface TrackSwing {
 /** Swing per learner track (contracts §6.10): ratio, class and subdivision. Not measured in compound meters. */
 export function swingView(n: Normalized, meter: MeterId): TrackSwing[] {
   if (METERS[meter].tempoUnit !== "quarter") return [];
-  return learnerTracks(n).map((track) => {
-    const ev = n.byTrack[track] ?? [];
-    const eighths = swingRatio(ev, meter, 8);
-    const sixteenths = swingRatio(ev, meter, 16);
-    const swung =
-      eighths.n >= 4 && eighths.cls !== "straight"
-        ? 8
-        : sixteenths.n >= 4 && sixteenths.cls !== "straight"
-          ? 16
-          : null;
-    return { track, eighths, sixteenths, swung };
-  });
+  return learnerTracks(n).map((track) => ({ track, ...trackSwing(n.byTrack[track] ?? [], meter) }));
 }

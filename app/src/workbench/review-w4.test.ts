@@ -8,8 +8,17 @@ import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { KeySpec } from "@oak/content-kit";
 import { evaluateForGrading, initRealm } from "@oak/grader";
 import { checkAbc } from "../../../packages/notation/corpus/harness.ts";
+import { NO_ANNOTATIONS } from "./annotate.ts";
 import { spelledSymbol } from "./harmony.ts";
-import { buildModel, busiestBar, type ModelOptions, staffPage, type WorkbenchModel } from "./model.ts";
+import {
+  barsPerLineFor,
+  buildModel,
+  busiestBar,
+  type ModelOptions,
+  staffPage,
+  staffPageCount,
+  type WorkbenchModel,
+} from "./model.ts";
 
 setDefaultTimeout(60_000);
 beforeAll(async () => {
@@ -38,6 +47,93 @@ describe("lens lines under a pickup", () => {
     expect(wLines(abc)).toEqual(["w:5 | 1 3 | 5 3 | 2 1 | 5 5", "w:6 4 | 3 2 | 1"]);
     // abcjs reads one syllable per note: as many syllables as notes.
     expect(checkAbc(abc).lyrics.filter((l) => l !== null)).toHaveLength(14);
+  });
+});
+
+describe("staff page turns", () => {
+  test("the bridge and final A line up with bars 9 and 13, including the note links", async () => {
+    const m = await model(
+      `const melA=note("g4 e4 g4 ~")
+const melB=note("a4 a4 c5 ~")
+mel: arrange([4,melA],[4,melA],[4,melB],[4,melA]).s("piano")`,
+      16,
+      { staff: "lead" },
+    );
+    if (!m.staffSource) throw new Error("no staff");
+    const source = { ...m.staffSource, barsPerLine: 4 };
+    expect(checkAbc(staffPage(source, 0).abc?.abc ?? "").barNumbers).toEqual([5]);
+    const p = staffPage(source, 1);
+    expect(p.score?.startBar).toBe(8);
+    expect(p.score?.sections?.map((s) => [s.bar, s.text])).toEqual([
+      [8, "B"],
+      [12, "A"],
+    ]);
+    const mid = staffPage({ ...source, pageBars: 3 }, 3);
+    expect(mid.score?.sections?.map((s) => [s.bar, s.text, s.doubleBar])).toEqual([[9, "(B)", false]]);
+    expect(checkAbc(p.abc?.abc ?? "").barNumbers).toEqual([9, 13]);
+    for (const note of p.abc?.idMap ?? [])
+      for (const id of note.eventIds) expect(note.bar).toBe(m.byId.get(id)?.bar);
+  });
+
+  test("a pickup shares the first system with four bars and shortens only the last measure of the piece", async () => {
+    const m = await model('mel: n("<[~ ~ 4] [0 2 ~]!15 [0@2 ~]>").scale("C4:major").s("piano")', 17, {
+      meter: "3/4",
+      staff: "lead",
+      pickup: { units: [1, 1] },
+      annotations: DEGREES,
+    });
+    if (!m.staffSource) throw new Error("no staff");
+    const source = { ...m.staffSource, barsPerLine: 4 };
+    expect(staffPageCount(source)).toBe(2);
+    const first = staffPage(source, 0);
+    const last = staffPage(source, 1);
+    expect([first.bars, last.startBar, last.bars]).toEqual([9, 9, 8]);
+    expect(first.score?.staves[0]?.voices[0]?.bars.map((b) => b.partial)).toEqual([
+      true,
+      ...Array(8).fill(false),
+    ]);
+    expect(last.score?.staves[0]?.voices[0]?.bars.map((b) => b.partial)).toEqual([
+      ...Array(7).fill(false),
+      true,
+    ]);
+    expect(last.abc?.idMap.at(-1)?.bar).toBe(16);
+    const check = checkAbc(last.abc?.abc ?? "");
+    expect(check.barNumbers).toEqual([9, 13]);
+    expect(check.barTotals[0]?.[0]).toEqual([...Array(7).fill(3 / 4), 1 / 2]);
+    expect(check.lyrics.filter((l) => l !== null)).toHaveLength(15);
+  });
+
+  test("a tie and its chord cross a page boundary. Neither is copied into a rest", async () => {
+    const m = await model('mel: note("c4").slow(2).s("piano")', 4, { staff: "lead", maxStaffBars: 1 });
+    if (!m.staffSource) throw new Error("no staff");
+    const attack = m.staffSource.events[0];
+    if (!attack) throw new Error("no note");
+    const source = {
+      ...m.staffSource,
+      events: [attack],
+      chordLabels: [{ bar: 0, beat: 1, symbol: "C", rn: "I", until: 2 }],
+      chordSet: { symbols: true, romans: true },
+    };
+    const held = staffPage(source, 1);
+    expect(held.score?.staves[0]?.voices[0]?.bars[0]?.items[0]?.tieFromPrev).toBe(true);
+    expect(held.abc?.idMap[0]?.eventIds).toEqual(staffPage(source, 0).abc?.idMap[0]?.eventIds);
+    expect(held.abc?.idMap[0]?.bar).toBe(2);
+    expect(held.score?.chords?.map((c) => c.bar)).toEqual([1]);
+    expect(held.score?.romans?.map((r) => r.bar)).toEqual([1]);
+    const rest = staffPage(source, 2);
+    expect(rest.abc?.idMap).toHaveLength(0);
+    expect(rest.score?.chords ?? []).toHaveLength(0);
+    expect(rest.score?.romans ?? []).toHaveLength(0);
+  });
+
+  test("a change of key on page two lands at its absolute bar", async () => {
+    const m = await model('mel: n("0 2").scale("<C4:major!10 D4:major!6>").s("piano")', 16, {
+      staff: "lead",
+    });
+    if (!m.staffSource) throw new Error("no staff");
+    const p = staffPage(m.staffSource, 1);
+    expect(p.score?.keyChanges?.map((k) => [k.bar, k.key?.tonic])).toEqual([[10, "D"]]);
+    expect(p.abc?.abc).toContain("[K:D]");
   });
 });
 
@@ -91,6 +187,25 @@ describe("the busiest bar, per staff (Wave 4 gate)", () => {
     // On one staff the chord's names and the tune's share the line: seven.
     expect(busiestBar(events)).toBe(7);
   });
+
+  test("barsPerLineFor drops narrow unannotated containers (<380px) to 2 bars/line while wide stays 4", () => {
+    // Narrow CodeMusic hosts (e.g. 260–280px in Dictate steps) drop from 4 smashed bars to 2 bars/line.
+    expect(barsPerLineFor(3, NO_ANNOTATIONS, 260)).toBe(2);
+    expect(barsPerLineFor(3, NO_ANNOTATIONS, 280)).toBe(2);
+    expect(barsPerLineFor(8, NO_ANNOTATIONS, 280)).toBe(2);
+    expect(barsPerLineFor(3, NO_ANNOTATIONS, 360)).toBe(2);
+    // Wide desktop staves keep 4 bars/line.
+    expect(barsPerLineFor(3, NO_ANNOTATIONS, 520)).toBe(4);
+    expect(barsPerLineFor(8, NO_ANNOTATIONS, 520)).toBe(4);
+    // Annotated staves still enforce wider per-note lyric spacing.
+    expect(barsPerLineFor(4, { degree: false, solfege: false, noteName: true }, 520)).toBe(2);
+    // Dense chorded / Roman-numeral lead sheets drop to 2–3 bars/line at 520–620px instead of cramming 4.
+    expect(barsPerLineFor(8, NO_ANNOTATIONS, 520, { symbols: true })).toBe(3);
+    expect(barsPerLineFor(8, NO_ANNOTATIONS, 620, { symbols: true })).toBe(3);
+    expect(barsPerLineFor(8, NO_ANNOTATIONS, 520, { symbols: true, romans: true })).toBe(2);
+    expect(barsPerLineFor(8, NO_ANNOTATIONS, 620, { symbols: true, romans: true })).toBe(3);
+    expect(barsPerLineFor(8, NO_ANNOTATIONS, 760, { symbols: true, romans: true })).toBe(4);
+  });
 });
 
 describe("chord symbols spelled in the key", () => {
@@ -115,6 +230,17 @@ describe("chord symbols spelled in the key", () => {
     expect(spelledSymbol(slot("D♭m", "iii", [1, 4, 8], 1), null)).toBe("D♭m");
     // A numeral that names another chord (a seventh read as a triad) is not used to respell.
     expect(spelledSymbol(slot("D♭m7", "iii", [1, 4, 8, 11], 1), k("A"))).toBe("D♭m7");
+  });
+
+  test("extended chord inversions keep key-aware bass spelling even when the numeral omits figures", () => {
+    // A9/C# in D major (V9 omits inversion figure): bass pc 1 spells C#, not Db.
+    expect(spelledSymbol(slot("A9/D♭", "V9", [1, 4, 7, 9, 11], 1), k("D"))).toBe("A9/C♯");
+    // E9/G# in A major (V9): bass pc 8 spells G#, not Ab.
+    expect(spelledSymbol(slot("E9/A♭", "V9", [2, 4, 6, 8, 11], 8), k("A"))).toBe("E9/G♯");
+    // C#6/E# in F# major (Vadd6): bass pc 5 spells E#, not F.
+    expect(spelledSymbol(slot("D♭6/F", "Vadd6", [1, 5, 8, 10], 5), k("F#"))).toBe("C♯6/E♯");
+    // Learner-written symbols remain untouched.
+    expect(spelledSymbol(slot("A9/D♭", "V9", [1, 4, 7, 9, 11], 1, "A9/Db"), k("D"))).toBe("A9/D♭");
   });
 
   test("on the chord band: the seven triads of A major", async () => {

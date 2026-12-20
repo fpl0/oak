@@ -27,6 +27,7 @@ import { loadContent } from "../content/loader.ts";
 import type { ContentSource } from "../content/types.ts";
 import { CONTENT_DIR, standInLesson, wave4Course } from "../testing/course.ts";
 import { gradeResult, type Harness, harness } from "../testing/harness.ts";
+import { SimLearner } from "../testing/learner.ts";
 import { dropSharedSeeds, sharedSeed } from "../testing/seed-cache.ts";
 
 let real: ContentSource;
@@ -322,6 +323,18 @@ describe("multi-session capstones (wave4.md §5.1)", () => {
         passed: true,
         revealed: false,
         attempts: 2,
+        lastCheck: { sketchId: sk.id, version: 1, score: 0.9 },
+      });
+      const revise = await check(
+        "phrase-1",
+        "X1.S1",
+        gradeResult({ exerciseId: "X1/phrase-1", score: 0.6, status: "fail", mode: "capstone" }),
+      );
+      expect(revise.body.sessions[0]?.checks[0]).toMatchObject({
+        score: 0.9,
+        passed: true,
+        attempts: 3,
+        lastCheck: { sketchId: sk.id, version: 1, score: 0.6 },
       });
       expect(ss.sessions[0]?.status).toBe("in_progress");
       // 0.84 is not a pass at X1's 0.85; a revealed phrase is not a pass either and is remembered.
@@ -337,6 +350,12 @@ describe("multi-session capstones (wave4.md §5.1)", () => {
       revealed.assist = { ...revealed.assist, rung: 4, revealed: true };
       ss = (await check("phrase-2", "X1.S1", revealed)).body;
       expect(ss.sessions[0]?.checks[1]).toMatchObject({ passed: false, revealed: true });
+      const practised = await check(
+        "phrase-2",
+        "X1.S1",
+        gradeResult({ exerciseId: "X1/phrase-2", score: 1, mode: "capstone" }),
+      );
+      expect(practised.body.sessions[0]?.checks[1]).toMatchObject({ passed: false, revealed: true });
       // Wrong check, stage given where there is none, a session not open yet.
       expect((await check("phrase-9", "X1.S1", gradeResult({ exerciseId: "X1/x" }))).status).toBe(404);
       expect((await check("phrase-1", "X1.S1", gradeResult({ exerciseId: "X1/x" }), "bass")).status).toBe(
@@ -397,6 +416,33 @@ describe("multi-session capstones (wave4.md §5.1)", () => {
       ss = await ok<CapstoneSessions>(h, "GET", "/api/capstones/X1/sessions");
       expect(ss.current).toBeNull();
       expect(ss.sessions.map((s) => s.status)).toEqual(["done", "done", "done"]);
+    } finally {
+      await h.close();
+    }
+  }, 90_000);
+
+  test("X1's strong gym sets can be on consecutive learner days, and Coda previews the second", async () => {
+    const { h } = await seeded("C2 released");
+    try {
+      const learner = new SimLearner(h, real);
+      const first = await learner.today();
+      expect(first).toMatchObject({ kind: "gym", note: "Two more gym sets open X1" });
+      const session = await learner.startSession(first);
+      await learner.gymDay(session.id, { note: first.note });
+      const summary = await learner.endSession(session.id);
+      expect((await learner.today()).kind).toBe("review");
+      expect(summary.next?.kind).toBe("gym");
+
+      h.clock.set(new Date(Date.parse(NOW) + DAY).toISOString());
+      const second = await learner.today();
+      expect(second).toMatchObject({
+        kind: "gym",
+        mapItemId: summary.next?.mapItemId,
+        note: "One more gym set opens X1",
+      });
+      const next = await learner.startSession(second);
+      await learner.gymDay(next.id, { note: second.note });
+      expect(await ok<CapstoneGate>(h, "GET", "/api/capstones/X1/gate")).toMatchObject({ open: true });
     } finally {
       await h.close();
     }
@@ -550,6 +596,162 @@ describe("the album: versions, liner notes, reviews (wave4.md §5.2)", () => {
 });
 
 describe("transcription projects (wave4.md §5.3)", () => {
+  test("alternate accents follow the meter and the first attempt keeps its own count", async () => {
+    const { h } = await seeded("own-audio project");
+    try {
+      const own = (await ok<{ items: Transcription[] }>(h, "GET", "/api/transcriptions")).items.find(
+        (t) => t.sourceKind === "own-audio",
+      );
+      if (!own) throw Error("missing recorded project");
+      const project = await ok<TranscriptionDetail>(h, "POST", "/api/transcriptions", {
+        sourceKind: "own-audio",
+        audioId: own.audioId,
+        songId: null,
+        title: "Linnet",
+        artist: "Oak",
+        ladderLevel: null,
+        templateId: "ear.linnet",
+      });
+      const path = `/api/transcriptions/${project.id}`;
+      const read = () => ok<TranscriptionDetail>(h, "GET", path);
+      await ok(h, "PATCH", path, { meter: "7/8", bpm: 154, countGrouping: [3, 2, 2] });
+      await ok(h, "PATCH", path, { bpm: 153 });
+      await ok(h, "PUT", `${path}/settings`, { useAid: "count" });
+      await ok(h, "PATCH", path, { meter: "7/8" });
+      expect((await read()).settings?.countGrouping).toEqual([3, 2, 2]);
+      for (const bad of [
+        [3, 2],
+        [4, 3],
+        [2, 2, 3, 0],
+      ]) {
+        expect((await h.json("PATCH", path, { countGrouping: bad })).status).toBe(400);
+      }
+      expect((await h.json("PUT", `${path}/settings`, { countGrouping: [3, 2] })).status).toBe(400);
+      expect((await read()).settings?.countGrouping).toEqual([3, 2, 2]);
+      await ok(h, "PATCH", path, { countGrouping: [2, 3, 2] });
+      await ok(h, "POST", `${path}/versions`, {
+        sessionId: null,
+        code: 'bass: note("a2")',
+        result: null,
+        ranOk: true,
+        machineDraft: false,
+      });
+      await ok(h, "PUT", `${path}/settings`, { useAid: "part", partDraft: { voice: "bass", version: 1 } });
+      await ok(h, "PATCH", path, { meter: "4/4" });
+      expect((await read()).settings?.countGrouping).toBeUndefined();
+      await ok(h, "PATCH", path, { meter: "5/8", countGrouping: [3, 2] });
+      await ok(h, "PATCH", path, { countGrouping: null });
+      const fresh = await read();
+      expect(fresh.settings?.countGrouping).toBeUndefined();
+      expect(fresh.settings?.firstCheck).toMatchObject({
+        meter: "7/8",
+        countGrouping: [3, 2, 2],
+        bpm: 153,
+        parts: { bass: { countGrouping: [2, 3, 2], version: 1 } },
+      });
+    } finally {
+      await h.close();
+    }
+  }, 90_000);
+
+  test("By ear keeps the count and version before help, even across repeated checks and player updates", async () => {
+    const { h } = await seeded("own-audio project");
+    try {
+      const own = (await ok<{ items: Transcription[] }>(h, "GET", "/api/transcriptions")).items.find(
+        (t) => t.sourceKind === "own-audio",
+      );
+      if (!own) throw Error("missing recorded project");
+      expect((await h.json("PUT", `/api/transcriptions/${own.id}/settings`, { useAid: "part" })).status).toBe(
+        400,
+      );
+      const project = await ok<TranscriptionDetail>(h, "POST", "/api/transcriptions", {
+        sourceKind: "own-audio",
+        audioId: own.audioId,
+        songId: null,
+        title: "Duet",
+        artist: "Oak",
+        ladderLevel: null,
+        templateId: "ear.linen",
+      });
+      const path = `/api/transcriptions/${project.id}`;
+      await ok(h, "PUT", `${path}/settings`, { useTool: "pitch" });
+      expect((await ok<TranscriptionDetail>(h, "GET", path)).settings?.firstCheck).toBeUndefined();
+      expect(await ok(h, "PATCH", path, { bpm: 104 })).toMatchObject({ meter: "4/4", bpm: 104 });
+      await ok(h, "PATCH", path, { meter: "3/4" });
+      expect(await ok(h, "PATCH", path, { bpm: 92 })).toMatchObject({ meter: "3/4", bpm: 92 });
+      await ok(h, "PATCH", path, { key: { tonic: "D", mode: "minor" } });
+      const take = {
+        sessionId: null,
+        code: 'mel: note("a4")',
+        result: null,
+        ranOk: true,
+        machineDraft: false,
+      };
+      await ok(h, "POST", `${path}/versions`, take);
+      await ok(h, "PUT", `${path}/settings`, { useAid: "pulse" });
+      await ok(h, "PATCH", path, { bpm: 88, meter: "4/4", key: { tonic: "C", mode: "major" } });
+      await ok(h, "POST", `${path}/versions`, { ...take, code: 'mel: note("c4")' });
+      await ok(h, "PUT", `${path}/settings`, { rate: 0.75 });
+      await ok(h, "PUT", `${path}/settings`, { useTool: "pitch" });
+      await ok(h, "PUT", `${path}/settings`, { useTool: "filter" });
+      await ok(h, "PUT", `${path}/settings`, { useAid: "solo" });
+      await ok(h, "PUT", `${path}/settings`, { useAid: "pulse" });
+      const current = await ok<TranscriptionDetail>(h, "GET", path);
+      expect(current.settings).toMatchObject({
+        practiceRecording: "ear.linen",
+        listeningTools: [
+          { tool: "pitch", afterVersion: 0 },
+          { tool: "filter", afterVersion: 2 },
+        ],
+        rate: 0.75,
+        firstCheck: {
+          afterVersion: 1,
+          bpm: 92,
+          meter: "3/4",
+          key: { tonic: "D", mode: "minor" },
+          aids: ["pulse", "solo"],
+        },
+      });
+      expect(current.currentVersion).toBe(2);
+      expect(current.checklist).toEqual({});
+      expect(current.selfScore).toBeNull();
+      const mark = (voice: string, version: number) => ({ useAid: "part", partDraft: { voice, version } });
+      await ok(h, "PUT", `${path}/settings`, mark("melody", 2));
+      await ok(h, "POST", `${path}/versions`, { ...take, code: 'mel: note("d4")\nbass: note("c2")' });
+      await ok(h, "PUT", `${path}/settings`, mark("melody", 3));
+      await ok(h, "PUT", `${path}/settings`, mark("bass", 2));
+      expect(
+        (await ok<TranscriptionDetail>(h, "GET", path)).settings?.firstCheck?.parts?.bass,
+      ).toBeUndefined();
+      await ok(h, "PUT", `${path}/settings`, mark("bass", 3));
+      expect((await ok<TranscriptionDetail>(h, "GET", path)).settings?.firstCheck).toEqual({
+        afterVersion: 1,
+        downbeatS: null,
+        bpm: 92,
+        meter: "3/4",
+        key: { tonic: "D", mode: "minor" },
+        aids: ["pulse", "solo", "part"],
+        parts: {
+          melody: { version: 2, meter: "4/4", bpm: 88, downbeatS: null, key: { tonic: "C", mode: "major" } },
+          bass: { version: 3, meter: "4/4", bpm: 88, downbeatS: null, key: { tonic: "C", mode: "major" } },
+        },
+      });
+      for (const bad of [
+        { firstCheck: current.settings?.firstCheck },
+        { practiceRecording: "ear.other" },
+        { useAid: "other" },
+        { listeningTools: [] },
+        { useTool: "wrong" },
+        mark("bass", 4),
+        mark("audio", 1),
+        { partDraft: { voice: "melody", version: 2 } },
+        { ...mark("drums", 2), useAid: "count" },
+      ])
+        expect((await h.json("PUT", `${path}/settings`, bad)).status).toBe(400);
+    } finally {
+      await h.close();
+    }
+  }, 90000);
   test("settings are remembered and validated; a machine draft is stored without a grade; self-reported evidence", async () => {
     const { h } = await seeded("own-audio project");
     try {
@@ -593,6 +795,10 @@ describe("transcription projects (wave4.md §5.3)", () => {
         machineDraft: true,
         result: null,
       });
+      // Each tap sends the current checklist. Filling in another row and revising one
+      // already answered must have the same effect as sending the final list once.
+      await ok(h, "PATCH", `/api/transcriptions/${own.id}`, { checklist: { contour: 0 } });
+      await ok(h, "PATCH", `/api/transcriptions/${own.id}`, { checklist: { contour: 1, rhythm: 2 } });
       // The checklist is self-reported evidence at 0.3 for the layer each item describes.
       await ok(h, "PATCH", `/api/transcriptions/${own.id}`, {
         checklist: { contour: 2, rhythm: 2, landing: 1, bass: 1 },
@@ -600,7 +806,19 @@ describe("transcription projects (wave4.md §5.3)", () => {
       const ev = h.server.deps.repos.db
         .query("SELECT score, weight, source_kind FROM evidence WHERE source_id LIKE ? ORDER BY id")
         .all(`${own.id}/%`) as { score: number; weight: number; source_kind: string }[];
-      expect(ev.length).toBeGreaterThan(0);
+      const reports = h.server.deps.repos.mastery
+        .allEvidence()
+        .filter(
+          (e) =>
+            e.day === h.server.deps.services.streak.time.day() &&
+            e.sourceId.startsWith(`${own.id}/`) &&
+            e.sourceKind === "self-transcription",
+        );
+      expect(reports.filter((e) => e.sourceId === `${own.id}/contour`).map((e) => e.score)).toEqual([1]);
+      expect(reports.filter((e) => e.sourceId === `${own.id}/rhythm`).map((e) => e.score)).toEqual([1]);
+      expect(reports.filter((e) => e.sourceId === `${own.id}/landing`).map((e) => e.score)).toEqual([0.5]);
+      expect(reports.find((e) => e.sourceId.endsWith("/rhythm"))?.skillId).toBe("E07");
+      expect(reports.find((e) => e.sourceId.endsWith("/bass"))?.skillId).toBe("E09");
       expect(ev.every((e) => e.weight === 0.3 && e.source_kind === "self-transcription")).toBe(true);
       // A pattern source keeps no fine-tune (contracts §6.12).
       const item = await ok<LadderItem>(h, "POST", "/api/ladder/items", {
@@ -956,7 +1174,7 @@ describe("the voicing gate (contracts §3.1 rule 6, wave4.md §5.6)", () => {
 });
 
 describe("sung statistics (wave4.md §5.6)", () => {
-  test("FET families report per-category sung resolutions; skipped and Quiet ones are left out", async () => {
+  test("FET families count voiced resolutions only, including off-key and partial takes", async () => {
     const { h } = await seeded("after U07.L03 (gym due)");
     try {
       const fam = real.families.find((f) => f.generator === "degree-id");
@@ -967,10 +1185,14 @@ describe("sung statistics (wave4.md §5.6)", () => {
         familyIds: [fam.id],
         warmupItemId: null,
       });
+      const missed = { midi: null, cents: null, credit: 0 };
       const sr = (passed: boolean, extra: { skipped?: boolean; quiet?: boolean } = {}) => ({
         path: ["4", "3"],
         order: "play-first",
-        notes: [],
+        notes: [
+          { midi: 65, cents: passed ? 0 : 150, credit: passed ? 1 : 0 },
+          passed ? { midi: 64, cents: 0, credit: 1 } : missed,
+        ],
         credit: passed ? 1 : 0,
         passed,
         skipped: extra.skipped ?? false,
@@ -1002,10 +1224,22 @@ describe("sung statistics (wave4.md §5.6)", () => {
           trial(3, "deg.4", sr(true, { skipped: true })),
           trial(4, "deg.2", sr(true, { quiet: true })),
           trial(5, "deg.5", null),
+          trial(6, "deg.7", { ...sr(false), notes: [missed, missed] }),
+          trial(7, "deg.2", { ...sr(false), notes: [] }),
+          { ...trial(8, "deg.2", sr(true)), modality: "quiet" },
+          { ...trial(9, "deg.2", sr(true)), modality: "fallback" },
+          { ...trial(10, "deg.2", sr(true)), revealed: true },
+          {
+            ...trial(11, "deg.2", sr(true)),
+            response: { answer: null, taps: null, sung: null, skipped: true },
+          },
         ],
       });
       const state = await ok<FamilyState>(h, "GET", `/api/drills/difficulty/${fam.id}`);
       expect(state.sungStats).toEqual({ "deg.7": { n: 2, hits: 1 }, "deg.4": { n: 1, hits: 1 } });
+      const day = h.server.deps.services.voice.time.day();
+      const notes = h.server.deps.repos.sung.between(day, day, null);
+      expect(notes.filter((n) => n.sourceId.startsWith(`${set.id}#`))).toHaveLength(5);
       const other = real.families.find((f) => f.generator !== "degree-id" && f.unlock.lesson < "U03");
       if (other !== undefined) {
         const s2 = await h.json<FamilyState>("GET", `/api/drills/difficulty/${other.id}`);

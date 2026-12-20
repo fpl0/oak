@@ -26,23 +26,23 @@ const ladder = (nudge: string, pointer: string, partial: string): HintLadder => 
 
 /** Triads stacked on the roots of `roots` (n values, one a bar), on a Rhodes with a little room. */
 const chords = (roots: string) =>
-  `chords: n("[0,2,4]").add(n("${roots}")).scale("A2:minor").s("rhodes").room(.3)`;
+  `chords: n("[0,2,4]").add(n("${roots}")).scale("A3:minor").s("rhodes").gain(.6).room(.3)`;
 /** A fingerbass on root, root, 5th (U08.L02's shape), on the same roots. */
 const bass = (roots: string) =>
   `bass: n("[0 ~ 0 4]").add(n("${roots}")).scale("A1:minor").s("fingerbass").lpf(800)`;
-const mel = (tune: string) => `mel: n("${tune}").scale("A3:minor").s("piano")`;
+const mel = (tune: string) => `mel: n("${tune}").scale("A4:minor").s("piano")`;
 
 /** i–iv–VII–III (Am Dm G C): the hook. */
 const LIFT = "<0 3 6 2>";
-/** A tune on chord notes on beat 1 of every bar: E C A | F D | G E B | E C (E over G on beat 3 is its 6th, a colour). */
-const TUNE = "<[4 ~ 2 0] [5 ~ 3 ~] [6 ~ 4 1] [4 ~ 2 ~]>";
+/** A tune on chord notes on beat 1 of every bar: E C A | F D | G E G | E C (E over G on beat 3 is its 6th, a colour). */
+const TUNE = "<[4 ~ 2 0] [5 ~ 3 ~] [6 ~ 4 6] [4 ~ 2 ~]>";
 const HOOK = code(chords(LIFT), bass(LIFT), mel(TUNE));
 /**
  * The seven triads of A minor up the scale and home, one a beat for two bars. The roots come first: `.add()`
  * keeps the rhythm of the pattern on its left (U06.L08), so a held stack on the left would play only i.
  */
 const SEVEN = code(
-  'chords: n("<[0 1 2 3] [4 5 6 7]>").add(n("[0,2,4]")).scale("A2:minor").s("rhodes").room(.3)',
+  'chords: n("<[0 1 2 3] [4 5 6 7]>").add(n("[0,2,4]")).scale("A3:minor").s("rhodes").gain(.6).room(.3)',
 );
 
 /** i–iv–v–i: every chord minor. Bars 3 and 4 are the learner's. */
@@ -50,7 +50,7 @@ const MODIFY_STARTER = code(chords("<0 3 ⟪4 0⟫>"));
 const MODIFY_SOLUTION = code(chords(LIFT));
 
 /** The loop the quiz names, in chord symbols: i VI VII i. */
-const NAMED = code('chords: chord("<Am F G Am>").voicing().s("rhodes").room(.3)');
+const NAMED = code('chords: chord("<Am F G Am>").anchor("g4").voicing().s("rhodes").gain(.6).room(.3)');
 
 /** The Make starts all minor: i–iv–v–i, no bass. */
 const MAKE_STARTER = code(chords("<0 3 4 0>"));
@@ -63,7 +63,7 @@ const MINOR = { tonic: "A", mode: "minor" } as const;
 
 export default defineLesson({
   id: "U10.L04",
-  version: 4,
+  version: 9,
   title: "Minor-Key Chords",
   objective:
     "I can name the seven chords of a minor key, i ii° III iv v VI VII, and use its three major chords to lift a minor loop.",
@@ -87,17 +87,19 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "seven-chords-then-a-groove",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen to two clips: a chord on every note of A minor, from home to home, then a groove made from four of them. Listen for the bars where the groove sounds brighter, though the key stays minor.",
+          "Hear the triads of A natural minor, then a groove using four of them. At which bar does the groove switch from minor chords to major ones?",
         skills: [{ skill: "H07", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Sing the four roots in the groove. Hear how each chord's colour shifts from minor in the first two bars to major in the last two.",
         items: [
           {
             code: SEVEN,
-            caption: "A triad on each degree of A minor, one a beat, then home. Not all of them are dark.",
+            caption: "A triad on each degree of A minor, one a beat, then home.",
             bars: 2,
           },
           { code: HOOK, caption: "The groove: four of those chords, a fingerbass and a tune.", bars: 4 },
@@ -113,10 +115,10 @@ export default defineLesson({
       exercise: {
         kind: "predict",
         id: "the-chord-on-flat-3",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Predict what kind of chord sits on degree ♭3 of A minor. Degree ♭3 is C; a triad on it skips a note twice: C, E, G. Pick an answer, then hear it.",
+          "Start on C, degree ♭3 in A minor. Skip a letter twice to build a triad. Which quality will it have?",
         skills: [{ skill: "H07", w: 1 }],
         hints: null,
         tests: [],
@@ -124,9 +126,9 @@ export default defineLesson({
         bars: 2,
         mode: "choose",
         choices: [
-          { id: "major", label: "Major: bright" },
-          { id: "minor", label: "Minor: dark" },
-          { id: "diminished", label: "Diminished: tense" },
+          { id: "major", label: "Major" },
+          { id: "minor", label: "Minor" },
+          { id: "diminished", label: "Diminished" },
         ],
         correct: ["major"],
       },
@@ -134,17 +136,17 @@ export default defineLesson({
     {
       id: "S3",
       kind: "investigate",
-      title: "Bright and dark",
+      title: "Which triads are major?",
       minutes: 1,
       ui: { panels: ROLL, rollLabels: "degree", initialPanels: ["chords"] },
       example: { id: "the-seven", code: SEVEN, bars: 2 },
       exercise: {
         kind: "run-investigate",
         id: "bright-and-dark",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Run the code: the seven triads of A minor, then home. Read each numeral in the chord band as it plays, and listen for the chords that sound bright. Then answer both questions.",
+          "Play the seven triads of A minor. Watch the numerals in the chord band and listen for the distance from the root to each 3rd.",
         skills: [{ skill: "H07", w: 1 }],
         feedbackText: {
           "investigate.wrong":
@@ -209,7 +211,7 @@ export default defineLesson({
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         feedbackText: {
           "harmony.pcset":
-            "Bar {bar}: your chord has {got}; the target has {exp}. A numeral is a degree, and `n` counts from 0: subtract one.",
+            "Bar {bar}: your chord has {got}, which does not match the target's chord. A numeral is a degree, and `n` counts from 0: subtract one.",
         },
         hints: ladder(
           "VII and III are built on two of minor's lowered degrees. Find which two.",
@@ -278,7 +280,7 @@ export default defineLesson({
         // their flats; in minor the lesson's own image is to count the root from A.
         feedbackText: {
           "harmony.rn-degree":
-            "Chord {slot}: {expChord} is {exp} in A minor, not {got}. Count its root from A, the home note.",
+            "Chord {slot}: {got} does not match {expChord} in A minor. Count its root from A, the home note.",
         },
         tests: [
           { name: "i VI VII i", response: { answer: { rn: ["i", "VI", "VII", "i"] } }, expect: "pass" },
@@ -300,6 +302,7 @@ export default defineLesson({
     {
       id: "S6",
       kind: "ear",
+      earTrials: 4,
       title: "Hear the minor bass",
       minutes: 1.25,
       graded: true,
@@ -307,14 +310,13 @@ export default defineLesson({
       exercise: {
         kind: "identify",
         id: "hear-the-minor-bass",
-        version: 1,
+        version: 2,
         role: "check",
-        prompt:
-          "Enter the bass note of each of the four bars as a degree, in order. Each loop is in a new key, and many are minor.",
+        prompt: "Enter the four bass degrees of this four-bar minor loop, one on beat 1 of each bar.",
         skills: [{ skill: "H07", w: 1 }],
         hints: [
           {
-            text: "Hum the lowest note of each bar, then hum home, the note the music rests on. Compare each bass note with home.",
+            text: "Hum the bass note on beat 1 of each bar, then compare it with do.",
           },
           {
             text: "Sing down from each bass note to do and count the steps. In minor the steps pass me, le and te.",
@@ -347,10 +349,10 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "a-minor-loop-that-lifts",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Rewrite the loop, now i iv v i, so at least two chords in bars 1–4 are the key's major chords: III, VI or VII. Those four bars play just before the first two choruses of your song, so choose where the lift comes. Then add a `bass:` line on the chord roots.",
+          "Rewrite the four bars before the chorus. Keep at least one minor chord and bring in two different major chords from III, VI and VII. Sound a chord in every bar. Try a bass on the roots or a tune that lands on chord notes.",
         skills: [{ skill: "H07", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [4, 8],
@@ -358,14 +360,12 @@ export default defineLesson({
         rubric: [
           {
             id: "two-major-chords",
-            label: "At least two chords in bars 1–4 are III, VI or VII",
+            label: "Two different major chords lift a minor loop in bars 1–4",
             required: true,
             skills: ["H07"],
-            rule: "contains-rn",
-            rn: ["III", "VI", "VII"],
-            min: 2,
-            // A four-bar loop is heard twice in an eight-bar Make: one major chord would count twice.
-            section: { bars: [1, 4] },
+            rule: "custom",
+            fn: "triad-phrase",
+            params: { part: "major-lift" },
           },
           {
             id: "a-bass-on-the-roots",
@@ -389,8 +389,7 @@ export default defineLesson({
             minRatio: 0.6,
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{label}: not yet. {detail}." },
         hints: ladder(
           "Find the three upper-case numerals of A minor, the major chords, and the degree each sits on.",
           "III, VI and VII sit on ♭3, ♭6 and ♭7. In `.add()` a chord's number is its degree minus one.",
@@ -417,7 +416,7 @@ export default defineLesson({
             name: "beyond the brief: chord names, eight bars, a bass and a tune",
             response: {
               code: code(
-                'chords: chord("<Am Dm G C Am F G G>").voicing().s("rhodes").room(.3)',
+                'chords: chord("<Am Dm G C Am F G G>").anchor("g4").voicing().s("rhodes").gain(.6).room(.3)',
                 'bass: chord("<Am Dm G C Am F G G>").rootNotes(1).struct("x ~ x x").s("fingerbass").lpf(800)',
                 mel("<[4 ~ 2 0] [5 ~ 3 ~] [6 ~ 4 1] [4 ~ 2 ~] [4 ~ 2 0] [5 ~ 7 ~] [8 ~ 6 4] [6 ~ ~ ~]>"),
               ),
@@ -429,6 +428,23 @@ export default defineLesson({
             response: { code: code(chords("<0 3 4 5>"), bass("<0 3 4 5>")) },
             expect: "fail",
             feedback: ["rubric.unmet"],
+          },
+          {
+            name: "playing C twice gives only one kind of lift",
+            response: { code: code(chords("<0 2 3 2>")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "all major with nothing to lift from",
+            response: { code: code(chords("<2 5 6 2>")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the lift comes first, then a minor answer",
+            response: { code: code(chords("<5 6 0 3>")) },
+            expect: "pass",
           },
         ],
       },

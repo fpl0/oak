@@ -8,15 +8,16 @@
 // the ear, the d16 seam for lesson ear steps, and the Practice hub (stages F and H, composites as progress).
 import { describe, expect, test } from "bun:test";
 import type { Answer, Degree, DrillSession, FamilyDef, FamilyState, Trial } from "@oak/api";
-import { createRegistry, DEFAULT_PROFILE, generateTrial, gradeTrial } from "@oak/drills";
+import { createRegistry, DEFAULT_PROFILE, generateTrial, gradeTrial, trialAudio } from "@oak/drills";
 import { midisOf } from "@oak/grader/testing";
-import { chromaticDegree, degreeSemitones, readChord } from "@oak/theory";
+import { chromaticDegree, degreeSemitones, parseChordWithBass, qualityOf, readChord } from "@oak/theory";
 import { createActor, fromCallback, fromPromise, waitFor } from "xstate";
 import { EAR_STAGES, families } from "../../../content/families.ts";
 import { promptOf } from "./copy.ts";
-import { chordSlotsOf, tonicPc } from "./harmony.ts";
+import { chordComparePlan, chordSlotsOf, slotLabels, tonicPc } from "./harmony.ts";
 import { aloneLabel, auditionPlan, earAfterAnswer } from "./listen.ts";
 import { type DrillDeps, type DrillInput, drillMachine, type TrialSource } from "./machine.ts";
+import { meterChoice, meterInstruments, meterPosition } from "./meter-choice.ts";
 import {
   categoryLabel,
   compositesProgress,
@@ -29,7 +30,7 @@ import {
   surfaceOf,
   trialAnswerOf,
 } from "./model.ts";
-import { resolutionOf, resolutionPath } from "./plans.ts";
+import { resolutionOf, resolutionPath, stagingOf } from "./plans.ts";
 import { asAsked } from "./sources.ts";
 import { expectedStaffValue, hasTriplets, staffAnswer, staffSpecOf } from "./staff.ts";
 import {
@@ -57,6 +58,7 @@ import {
   outsideLine,
   padAnswer,
   pushLine,
+  referenceQualityLine,
   seventhFactsOf,
   seventhLine,
   stageFCategoryLabel,
@@ -118,6 +120,55 @@ describe("seventh-chord quality: the two notes that tell it, and the near miss",
       }
   });
 
+  test("jazz qualities share a separate root cue and keep that root in the revealed symbol", () => {
+    const d = def("fam.chd.quality-7th");
+    const heard = new Set<boolean>();
+    for (const level of [5, 6]) {
+      for (const q of d.levels[level - 1]?.categories ?? []) {
+        for (const seed of SEEDS) {
+          const t = trialAt(d.id, level, seed, q);
+          const sound = stagingOf(t, PROFILE).stimulus;
+          if (!sound) throw new Error("Missing chord stimulus");
+          const root = t.params.rootPc as number;
+          expect(promptOf(t, d)).toContain("root alone");
+          const notes = notesAt(sound, 0.5 / t.cps);
+          expect(notes).toEqual(t.params.midis as number[]);
+          const cue = Math.min(...notes) - ((((Math.min(...notes) - root) % 12) + 12) % 12);
+          expect(notesAt(sound, 0)).toEqual([cue]);
+          expect(qualityOf(notes.map((note) => note - root))).toBe(q);
+          heard.add(t.params.rootless === true);
+          expect(pcs(notes).includes(root)).toBe(!t.params.rootless);
+          const fact = referenceQualityLine(t, false);
+          expect(fact?.includes("leaves out the root")).toBe(t.params.rootless === true);
+          if (q === "6" || q === "m6") expect(fact).toContain("major 6th");
+          if (q === "dim7") expect(fact).toContain("diminished 7th");
+          expect(referenceQualityLine(t, true)).not.toContain("undefined");
+          const reading = chordSlotsOf(t)[0]?.reading;
+          expect(reading?.inversion).toBe(t.params.inversion as number);
+          const label = slotLabels(t, { chordSymbols: true, romanNumerals: true })[0];
+          const chord = parseChordWithBass(label?.symbol ?? "");
+          expect(chord?.quality).toBe(q);
+          expect(chord?.rootPc).toBe(root);
+          expect(chord?.bassPc).toBe(Math.min(...notes) % 12);
+          const other = q === "6" ? "m6" : "6";
+          const near = nearMissOf(t, d, { qualities: [other] });
+          if (!near) throw new Error("Missing comparison");
+          expect(notesAt(near.plan, 0)).toEqual([cue]);
+          expect(qualityOf(notesAt(near.plan, 0.65).map((m) => m - root))).toBe(other);
+          expect(notesAt(near.plan, 2.55)).toEqual([cue]);
+          expect(notesAt(near.plan, 3.2)).toEqual(notes);
+          const compared = chordComparePlan(t, { qualities: [other] });
+          if (!compared) throw new Error("Missing chordComparePlan");
+          expect(notesAt(compared, 0)).toEqual([cue]);
+          expect(qualityOf(notesAt(compared, 0.65).map((m) => m - root))).toBe(other);
+          expect(notesAt(compared, 2.55)).toEqual([cue]);
+          expect(notesAt(compared, 3.2)).toEqual(notes);
+        }
+      }
+    }
+    expect(heard.size).toBe(2);
+  });
+
   test("the line names the pair in interval words; note names only with their lens", () => {
     const t = trialAt("fam.chd.quality-7th", 1, SEEDS[0] as number, "7");
     const facts = seventhFactsOf(t) as NonNullable<ReturnType<typeof seventhFactsOf>>;
@@ -166,7 +217,7 @@ describe("seventh-chord quality: the two notes that tell it, and the near miss",
     expect(optionLabel("m7b5", "chord-quality")).toBe("Half-diminished 7th");
     expect(optionLabel("maj", "chord-quality")).toBe("Major");
     expect(categoryLabel("dim7", "chord-quality")).toBe("Diminished 7th");
-    expect(levelNews(def("fam.chd.quality-7th"), 3)).toBe("half-diminished 7th joins in");
+    expect(levelNews(def("fam.chd.quality-7th"), 3)).toBe("adds half-diminished 7th");
   });
 });
 
@@ -535,7 +586,20 @@ describe("the chord from outside the key: which bar, what it is, where it leans"
     expect(stageFOptionLabel("harmony-chromatic", "V/vi")).toBe("V7/vi · leans to vi");
     expect(stageFOptionLabel("harmony-chromatic", "bVI")).toBe("♭VI · borrowed");
     expect(stageFCategoryLabel("harmony-chromatic", "V/IV")).toBe("V7/IV");
-    expect(levelNews(d, 3)).toBe("iv, ♭VI, ♭VII join in");
+    expect(levelNews(d, 3)).toBe("adds iv, ♭VI and ♭VII");
+  });
+
+  test("the last chord of a loop plays into the first chord on the isolated replay", () => {
+    for (const cat of ["V/V", "V/vi", "V/ii", "V/IV"]) {
+      const t = SEEDS.map((seed) => trialAt("fam.har.chromatic", 2, seed, cat)).find(
+        (trial) => trial.params.chromaticBar === 4,
+      ) as Trial;
+      const slots = chordSlotsOf(t);
+      const alone = wave6Alone(t);
+      expect(t.params.chromaticBar).toBe(4);
+      expect(notesAt(alone?.plan as never, 0)).toEqual(slots[3]?.midis as number[]);
+      expect(notesAt(alone?.plan as never, 1.8)).toEqual(slots[0]?.midis as number[]);
+    }
   });
 
   test("after 'which bar', one more for the ear: which chord it was (never recorded)", () => {
@@ -604,6 +668,27 @@ describe("modes: the one changed note, and the tune in the scale it is compared 
 
 describe("key changes: where home moved, which way and how far", () => {
   const d = def("fam.har.modulation");
+
+  test("the two home chords move in the direction named, and a lift undone restores each register", () => {
+    for (const cat of ["truck-driver", "dominant-pivot", "relative"]) {
+      for (const seed of SEEDS) {
+        const t = trialAt("fam.har.modulation", 3, seed, cat);
+        const alone = wave6Alone(t);
+        const before = notesAt(alone?.plan as never, 0);
+        const after = notesAt(alone?.plan as never, 1.9);
+        const delta = cat === "relative" ? -3 : cat === "dominant-pivot" ? 7 : Number(t.params.liftSemis);
+        expect(after).toEqual(before.map((m, j) => m + delta - Number(j === 2 && cat === "relative")));
+        if (cat !== "truck-driver") continue;
+        const undo = nearMissOf(t, d, null);
+        const start = Number((t.expected as Answer).choice?.[0]) - 1;
+        for (let b = 0; b < Math.min(start, 8 - start); b++) {
+          expect(notesAt(undo?.plan as never, (start + b) / t.cps)).toEqual(
+            notesAt(undo?.plan as never, b / t.cps),
+          );
+        }
+      }
+    }
+  });
 
   test("a lift is read from the two keys: the bar, the direction and the size", () => {
     for (const seed of SEEDS) {
@@ -779,6 +864,20 @@ describe("rhythm II: the push on the grid, the hats' division, triplets and the 
     expect(wave6Alone(t)?.label).toBe("Hats alone");
   });
 
+  test("the echo names the whole call before the turn to tap", () => {
+    const d = def("fam.rhy.echo");
+    for (const [level, category] of [
+      [1, "quarters"],
+      [4, "dotted"],
+      [7, "compound"],
+    ] as const) {
+      const t = trialAt(d.id, level, SEEDS[0] as number, category);
+      const bars = level === 1 ? 1 : 2;
+      expect(t.params.responseAt).toBeCloseTo(bars / t.cps);
+      expect(promptOf(t, d)).toContain(bars === 1 ? "the bar" : "both bars");
+    }
+  });
+
   test("a tapped triplet bar shows its count; a bar in 6/8 counts 1 la li 2 la li", () => {
     const trip = trialAt("fam.rhy.echo", 6, SEEDS[0] as number, "triplets");
     const marks = countMarks(trip, 2 / trip.cps);
@@ -792,7 +891,7 @@ describe("rhythm II: the push on the grid, the hats' division, triplets and the 
     expect(count.filter((m) => m.beat).length).toBe(4);
     expect(meterLine(six)).toBe("6/8: two beats to the bar, each in three (1 la li 2 la li).");
     expect(promptOf(six, def("fam.rhy.echo"))).toBe(
-      "Listen to the bar, then tap it back over the click: two beats, each in three.",
+      "Listen to both bars, then tap them back over the click. Count two beats per bar, each in three.",
     );
     // Plain duple rhythm keeps its beat lines and no count.
     const plain = trialAt("fam.rhy.echo", 2, SEEDS[0] as number);
@@ -891,9 +990,9 @@ describe("the Practice hub: stages F and H, and mixed practice as progress", () 
     expect(categoryLabel("truck-driver", "harmony-modulation")).toBe("A lift by a half or a whole step");
     expect(categoryLabel("anticipation", "rhythm-syncopation")).toBe("A kick pushed ahead of the beat");
     expect(categoryLabel("V/V", "harmony-chromatic")).toBe("V7/V");
-    expect(categoryLabel("compound", "rhythm-echo")).toBe("6/8: two beats, each in three");
-    expect(levelNews(def("fam.har.modulation"), 2)).toBe("a move to the relative minor joins in");
-    expect(levelNews(def("fam.rhy.syncopation"), 2)).toBe("off-beat eighths joins in");
+    expect(categoryLabel("compound", "rhythm-echo")).toBe("6/8, two beats each in three");
+    expect(levelNews(def("fam.har.modulation"), 2)).toBe("adds a move to the relative minor");
+    expect(levelNews(def("fam.rhy.syncopation"), 2)).toBe("adds off-beat eighths");
   });
 
   test("a composite reads as what it has gathered, never as families that went away", () => {
@@ -929,4 +1028,105 @@ describe("the Practice hub: stages F and H, and mixed practice as progress", () 
       "One family lives here now: Higher or lower? Each comes up two trials at a time, at the level you reached.",
     );
   });
+});
+
+test("the first meter grooves support counting through a hard-to-hear snare", () => {
+  const family = "fam.rhy.meter";
+  for (const [id, beats] of [
+    ["3/4", 3],
+    ["4/4", 4],
+  ] as const) {
+    const trial = trialAt(family, 1, 14, id);
+    const { events } = trialAudio(trial).stimulus;
+    const ticks = (s: string) =>
+      events.filter((e) => e.value.s === s).map((e) => Math.round(e.at * trial.cps * beats * 2));
+    const hats = Array.from({ length: 4 * beats * 2 }, (_, i) => i);
+    expect(ticks("hh")).toEqual(hats);
+    expect(ticks("bd")).toEqual(hats.filter((t) => t % (2 * beats) === 0));
+    expect(ticks("sd")).toEqual(hats.filter((t) => t % 2 === 0 && t % (2 * beats) !== 0));
+    expect(meterLine(trial)).toContain("kick");
+    expect(meterLine(trial)).toContain("every other hi-hat");
+    expect(meterLine(trial)).toContain(`${beats} &.`);
+  }
+  for (const [level, id] of [
+    [2, "2/4"],
+    [3, "6/8"],
+    [6, "9/8i"],
+  ] as const) {
+    expect(meterLine(trialAt(family, level, 14, id))).not.toContain("hi-hat");
+  }
+});
+
+test("a meter near miss plays the original count, then the learner’s choice with unchanged ticks", () => {
+  const family = "fam.rhy.meter";
+  // The number above the line counts quarter notes in 3/4, eighths in 6/8.
+  const eighths = (meter: string) => parseInt(meter, 10) * (meter.endsWith("/4") ? 2 : 1);
+  for (const [level, id, pick, counts, other] of [
+    [1, "3/4", "4/4", [0, 2, 4], [0, 2, 4, 6]],
+    [3, "6/8", "3/4", [0, 3], [0, 2, 4]],
+    [6, "9/8i", "9/8", [0, 2, 4, 6], [0, 3, 6]],
+    [6, "7/8", "9/8", [0, 2, 4], [0, 3, 6]],
+  ] as const) {
+    const t = trialAt(family, level, 115, id);
+    const a = nearMissOf(t, def(family), { choice: [pick] });
+    if (!a) throw Error(id);
+    expect(a.label).not.toContain("9/8i");
+    expect(meterLine(t)).not.toContain("9/8i");
+    expect(wave6Alone(t)?.label).toBe("Group starts");
+    const tick = 1 / (t.cps * eighths(id));
+    const taps = a.plan.events.filter((e) => e.value.s !== "hh").map((e) => Math.round(e.at / tick));
+    const end = eighths(id);
+    expect(taps).toEqual([...counts, end, ...other.map((n) => n + end + 2), end + 2 + eighths(pick)]);
+    expect(a.plan.durationSec).toBeCloseTo((end + 4 + eighths(pick)) * tick);
+  }
+});
+
+test("the visible meter follows every scheduled drum hit through both closing kicks", () => {
+  const family = "fam.rhy.meter";
+  for (const [level, id, pair] of [
+    [1, "3/4", "4/4"],
+    [2, "2/4", "3/4"],
+    [3, "6/8", "3/4"],
+    [4, "12/8", "6/8"],
+    [5, "5/4", "7/8"],
+    [6, "9/8", "9/8i"],
+    [6, "9/8i", "9/8"],
+    [6, "7/8", "9/8"],
+    [6, "6/8", "7/8"],
+  ] as const) {
+    const trial = trialAt(family, level, 115, id);
+    const near = nearMissOf(trial, def(family), { choice: [pair] });
+    const counts = near?.counts;
+    if (!near || !counts) throw Error(id);
+    expect(counts.map((c) => c.label)).toEqual([meterChoice(id), meterChoice(pair)]);
+    const hits = near.plan.events;
+    expect(meterPosition(counts, -0.01)).toBeNull();
+    expect(counts.flatMap((c) => c.ticks.map((t) => t.at))).toEqual(
+      hits.filter((e) => e.value.s === "hh").map((e) => e.at),
+    );
+    for (const [index, count] of counts.entries()) {
+      for (const [tick, t] of count.ticks.entries()) {
+        expect(meterPosition(counts, t.at)).toEqual({ index, tick });
+        expect(hits.some((e) => e.at === t.at && e.value.s !== "hh")).toBe(t.accent);
+      }
+      expect(meterPosition(counts, count.returnAt)).toEqual({ index, tick: count.ticks.length });
+      expect(hits.some((e) => e.at === count.returnAt && e.value.s === "bd")).toBe(true);
+    }
+    const second = counts[1]?.ticks[0]?.at;
+    if (!second) throw Error("No second count");
+    expect(meterPosition(counts, second - 0.0001)?.index).toBe(0);
+    expect(meterPosition(counts, second)).toEqual({ index: 1, tick: 0 });
+  }
+});
+
+test("meter feedback names the players that sound, including the group starts in isolation", () => {
+  const trial = (level: number, id: string) => trialAt("fam.rhy.meter", level, 115, id);
+  expect(meterInstruments(trial(1, "3/4"), false).sort()).toEqual(["Hi-hat", "Kick", "Snare"]);
+  expect(meterInstruments(trial(1, "3/4"), true).sort()).toEqual(["Kick", "Snare"]);
+  expect(meterInstruments(trial(2, "2/4"), true)).toEqual(["Piano"]);
+  const band = trial(6, "9/8");
+  expect(meterInstruments(band, false)).toContain("Finger bass");
+  expect(meterInstruments(band, true).join(", ")).toMatch(/^(Marimba|Piano)$/);
+  const contrast = nearMissOf(band, def("fam.rhy.meter"), { choice: ["9/8"] });
+  expect(contrast?.counts?.[1]?.label).toBe("9/8 (2+2+2+3)");
 });

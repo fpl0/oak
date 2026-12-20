@@ -1,8 +1,10 @@
 // session.*, lessons, steps, checkpoints, capstones, gym, terms.
 import { checkpointFromRouteParam, isCheckpointId } from "@oak/content-kit";
+import { tx } from "../db/index.ts";
 import type { AppDeps } from "../deps.ts";
 import { ApiError } from "../errors.ts";
 import { idempotent } from "../idempotency.ts";
+import { quickRecall } from "../services/quick-recall.ts";
 import type { SessionStartRecord } from "../services/sessions.ts";
 import { voicingGate } from "../services/voicing-gate.ts";
 import type { Mounter } from "./define.ts";
@@ -65,6 +67,9 @@ export function courseRoutes(mount: Mounter, d: AppDeps): void {
   mount("session.start", async ({ body }) =>
     s.sessions.start(body, await startRecord(d, body.targetMinutes)),
   );
+  mount("session.recall", ({ params }) =>
+    quickRecall(d.repos.db, s.sessions.openSessions(), params.id, d.clock.now()),
+  );
   mount("session.heartbeat", ({ params, body }) => {
     s.sessions.heartbeat(params.id, body);
     return { ok: true as const };
@@ -94,14 +99,25 @@ export function courseRoutes(mount: Mounter, d: AppDeps): void {
   mount("steps.newSeries", ({ params }) => s.course.newSeries(params.id, params.stepId));
   mount("lessons.complete", ({ params, body }) => s.course.complete(params.id, body));
 
-  mount("checkpoints.start", ({ params }) => s.course.checkpointStart(checkpointId(params.cpId)));
+  mount("checkpoints.start", ({ params, query }) =>
+    s.course.checkpointStart(
+      checkpointId(params.cpId),
+      query.practice === "1" ? { practice: true } : undefined,
+    ),
+  );
   mount("checkpoints.attempt", ({ params, body }) =>
     s.course.checkpointSubmit(checkpointId(params.cpId), body),
   );
 
   mount("capstones.get", ({ params }) => s.course.capstoneState(params.id));
   mount("capstones.check", ({ params, body }) => s.course.capstoneCheck(params.id, body));
-  mount("capstones.completeSession", ({ params, body }) => s.course.capstoneCompleteSession(params.id, body));
+  mount("capstones.completeSession", ({ params, body }) =>
+    tx(d.repos.db, () => {
+      const state = s.course.capstoneCompleteSession(params.id, body);
+      s.sessions.finishDirect(body.sessionId, body.capstoneSessionId);
+      return state;
+    }),
+  );
 
   mount("gym.start", ({ body }) => s.gym.start(body));
   mount("terms.introduced", () => ({ items: d.repos.terms.list() }));
@@ -110,7 +126,13 @@ export function courseRoutes(mount: Mounter, d: AppDeps): void {
   mount("session.summary", ({ params }) => s.sessions.summary(params.id));
   mount("lessons.steps", ({ params }) => s.course.lessonSteps(params.id));
   mount("lessons.position", ({ params, body }) => s.course.position(params.id, body));
-  mount("capstones.release", ({ params, body }) => s.release.release(params.id, body));
+  mount("capstones.release", ({ params, body }) =>
+    tx(d.repos.db, () => {
+      const released = s.release.release(params.id, body);
+      s.sessions.finishDirect(body.sessionId, d.content.capstoneSessionIds(params.id).at(-1));
+      return released;
+    }),
+  );
 
   // Wave 3 (docs/design/wave3.md §5.1): today's sessions on the server, Today's done state.
   // Wave 6 (d21): `?tab=` names the calling tab; `open` is then that tab's own session.

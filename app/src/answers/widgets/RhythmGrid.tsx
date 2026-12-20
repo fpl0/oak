@@ -6,7 +6,7 @@
 // 12/8). The host passes the meter (`AnswerEnv.grid.meter`); the tempo then counts the dotted quarter.
 import type { DrumRole } from "@oak/api";
 import { clsx } from "clsx";
-import { Play } from "lucide-react";
+import { Play, Square } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "../../ui/kit/index.ts";
 import { useAnswerEnv } from "../env.tsx";
@@ -39,7 +39,11 @@ export function RhythmGridAnswer(p: AnswerWidgetProps<"grid">) {
   // Many steps to a bar: narrower cells, so a bar of sixteenth-note triplets still fits a lesson column.
   const dense = spec.stepsPerBar >= 24;
   const [focus, setFocus] = useState<[number, number]>([0, 0]);
-  const [head, setHead] = useState<number | null>(null);
+  const [playState, setPlayState] = useState<{ head: number; run: number } | null>(null);
+  const head = playState?.head ?? null;
+  const playing = playState !== null;
+  const runSeq = useRef(0);
+  const stopAudition = useRef<(() => void) | null>(null);
   const correct = revealedOf<boolean[][]>(feedback);
   const one = rows.length === 1;
   const idOf = (r: number, c: number) => (one ? String(c) : `${rows[r] ?? r}:${c}`);
@@ -48,13 +52,25 @@ export function RhythmGridAnswer(p: AnswerWidgetProps<"grid">) {
     if (p.autoFocus) root.current?.querySelector<HTMLElement>("[tabindex='0']")?.focus();
   }, [p.autoFocus]);
 
+  useEffect(() => () => stopAudition.current?.(), []);
+
   // The playhead for one pass of the grid (it moves with reduced motion too: ux §7.6).
   useEffect(() => {
-    if (head === null) return;
+    if (!playState) return;
     const stepMs = ((60 / bpm) * beatsPerBar * 1000) / spec.stepsPerBar;
-    const t = setTimeout(() => setHead(head + 1 >= steps ? null : head + 1), stepMs);
+    const t = setTimeout(
+      () =>
+        setPlayState((cur) =>
+          cur && cur.run === playState.run
+            ? cur.head + 1 >= steps
+              ? null
+              : { head: cur.head + 1, run: cur.run }
+            : cur,
+        ),
+      stepMs,
+    );
     return () => clearTimeout(t);
-  }, [head, bpm, beatsPerBar, spec.stepsPerBar, steps]);
+  }, [playState, bpm, beatsPerBar, spec.stepsPerBar, steps]);
 
   const toggle = (r: number, c: number) => {
     if (disabled) return;
@@ -64,10 +80,32 @@ export function RhythmGridAnswer(p: AnswerWidgetProps<"grid">) {
     next[r] = row;
     onChange(next);
   };
+  const stop = () => {
+    runSeq.current++;
+    stopAudition.current?.();
+    stopAudition.current = null;
+    setPlayState(null);
+  };
   const play = () => {
     if (!p.audition) return;
-    p.audition(gridToCode(rows, value, { stepsPerBar: spec.stepsPerBar, bars: spec.bars, bpm, beatsPerBar }));
-    setHead(0);
+    stopAudition.current?.();
+    stopAudition.current = null;
+    const run = ++runSeq.current;
+    let ended = false;
+    const cancel = p.audition(
+      gridToCode(rows, value, { stepsPerBar: spec.stepsPerBar, bars: spec.bars, bpm, beatsPerBar }),
+      spec.bars,
+      () => {
+        ended = true;
+        if (runSeq.current === run) {
+          stopAudition.current = null;
+          setPlayState(null);
+        }
+      },
+    );
+    if (ended) return;
+    stopAudition.current = cancel ?? null;
+    setPlayState({ head: 0, run });
   };
   const move = (r: number, c: number) => {
     const rr = Math.max(0, Math.min(rows.length - 1, r));
@@ -80,12 +118,13 @@ export function RhythmGridAnswer(p: AnswerWidgetProps<"grid">) {
     if (e.metaKey || e.ctrlKey || e.altKey) return false;
     const [r, c] = focus;
     const inGrid = (e.target as HTMLElement).hasAttribute("data-cell");
-    if (e.key === "p" || e.key === "P") {
-      play();
+    if ((e.key === "p" || e.key === "P") && p.audition) {
+      if (playing) stop();
+      else play();
       return true;
     }
     if (!inGrid) return false;
-    if (e.key === "x" || e.key === "X") {
+    if ((e.key === "x" || e.key === "X") && !disabled) {
       toggle(r, c);
       return true;
     }
@@ -122,11 +161,13 @@ export function RhythmGridAnswer(p: AnswerWidgetProps<"grid">) {
           <div>
             <Button
               size="sm"
-              icon={<Play aria-hidden className="size-4" />}
-              onClick={play}
+              icon={
+                playing ? <Square aria-hidden className="size-4" /> : <Play aria-hidden className="size-4" />
+              }
+              onClick={playing ? stop : play}
               data-enter="native"
             >
-              Play the grid
+              {playing ? "Stop" : "Play the grid"}
             </Button>
           </div>
         ) : null}

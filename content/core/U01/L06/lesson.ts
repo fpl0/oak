@@ -51,7 +51,7 @@ const SOUND_MATCH = {
 
 export default defineLesson({
   id: "U01.L06",
-  version: 4,
+  version: 6,
   title: "Sixteenths & 1-e-&-a",
   objective: "I can count a beat as 1-e-&-a and write four sounds to a beat.",
   key: { tonic: "C", mode: "major" },
@@ -185,7 +185,7 @@ export default defineLesson({
         },
         hints: ladder(
           "Each beat gets four hats. How many hats does a bar of four beats need then?",
-          "The number after `*` says how many times the sound plays in the bar.",
+          "The number after `*` says how many hits fit in this slot. Here the slot is the whole bar.",
           "`hh*8` would give two per beat. You need twice that.",
         ),
         srs: [{ family: "fam.rhy.count", mode: "review-if-due" }],
@@ -249,7 +249,7 @@ export default defineLesson({
         },
         hints: ladder(
           "All four toms must fit into beat 4. How do you fit four sounds into the space of one beat?",
-          "Square brackets squeeze what is inside them into one beat. The last `~` is beat 4.",
+          "Square brackets fit their contents into one slot. The last `~` gets beat 4 here.",
           "`[ht!2 …]` plays two high toms in the first half of the beat. The mid toms take the second half.",
         ),
         srs: [{ family: "fam.rhy.count", mode: "evidence-only" }],
@@ -289,7 +289,7 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Listen to one bar of rhythm, then tap it back: one tap for every sound you heard, in the same places. Count 1-e-&-a under your breath while it plays.",
+          "Listen to the one-bar rhythm that joins the steady clicks, then tap it back. Leave a gap wherever you heard just the click. Count 1-e-&-a under your breath while it plays.",
         skills: [
           { skill: "E01", w: 0.5 },
           { skill: "R07", w: 0.5 },

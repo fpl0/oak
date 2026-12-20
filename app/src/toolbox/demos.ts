@@ -3,7 +3,7 @@
 // unlock moment and the locked teaser keep). Each uses only what its unlock site guarantees (the A1 examples stay
 // inside U03.L02's tools: note(), s(), drums, no chords), and each was played in headless Strudel
 // (demos.test.ts). The page also says which panel or probe shows the tool at work.
-import type { MeterId } from "@oak/content-kit";
+import type { KeySpec, MeterId } from "@oak/content-kit";
 import type { VisualProbe } from "@oak/strudel/probes";
 import type { PanelId } from "../workbench/panels.ts";
 import { TRACK_TOOL_DEMOS } from "./demos-w7.ts";
@@ -20,6 +20,8 @@ export interface ToolDemo {
   meter?: MeterId;
   /** Bars the example's loop takes when its alternations alone do not say it (a polymeter's period, a 12-bar form). */
   bars?: number;
+  /** The example's key when its code has no single tonic `.scale()` (chord-only or multi-scale demos). */
+  key?: KeySpec;
 }
 
 const FORM_SONG = `setcpm(100/4)
@@ -68,7 +70,7 @@ bass: note("<c2 a1 f1 g1>").struct(groove).s("sawtooth").lpf(600)`,
     code: `setcpm(90/4)
 
 drums: s("bd ~ sd ~")
-chords: chord("<C Am F G>").voicing().s("piano").gain(.5)
+chords: chord("<C Am F G>").anchor("g4").mode("below").voicing().s("piano").gain(.5)
 bass: note("<[c2 ~ c2 g1] [a1 ~ a1 e2] [f1 ~ f1 c2] [g1 ~ g1 d2]>").s("fingerbass")`,
     hint: "Root, root, then the fifth: a finger-played bass under four chords.",
   },
@@ -79,11 +81,13 @@ bass: note("<[c2 ~ c2 g1] [a1 ~ a1 e2] [f1 ~ f1 c2] [g1 ~ g1 d2]>").s("fingerbas
   // --- U09 Form ---------------------------------------------------------------------------------------
   "tb.lens.form": {
     code: FORM_SONG,
+    bars: 4,
     panels: { form: true },
     hint: "Each track is arranged the same way, so the ribbon over the roll shows a verse then a chorus. Click a section to loop it; the form map draws the energy rising into the chorus. Shift+E opens the map anywhere.",
   },
   "tb.arrange": {
     code: FORM_SONG,
+    bars: 4,
     hint: "One arrange() per labelled track, the same bars in the same order: two bars of verse, two of chorus. Swap the order in every track and press Run.",
   },
   "tb.signal": {
@@ -99,14 +103,14 @@ chords: chord("<C F>").voicing().s("piano").gain(.5)`,
 
 kick: s("bd*4")
 hats: s("hh*16").gain(saw.range(.15, .9).slow(4))
-chords: chord("<C Am F G>").voicing().s("piano").gain(.5)`,
+chords: chord("<C Am F G>").anchor("g4").mode("below").voicing().s("piano").gain(.5)`,
     hint: "saw.range(.15, .9) climbs from quiet to loud over four bars: a build-up. Change the two numbers to change how far it climbs.",
   },
   "tb.segment": {
     code: `setcpm(96/4)
 
 kick: s("bd*4")
-riser: n(saw.range(0, 7).segment(8).slow(2)).scale("C4:major").s("piano")`,
+mel: n(saw.range(0, 7).segment(8).slow(2)).scale("C4:major").s("piano")`,
     hint: "The rising saw cut into eight steps per cycle becomes a scale that climbs over two bars.",
   },
   "tb.mask": {
@@ -132,7 +136,7 @@ bass: note("<c2 c2 ab1 g1>").s("sawtooth").lpf(600)`,
 
 drums: s("bd ~ sd ~")
 mel: n("<[4 3 2 1] [6 ~ 7 ~]>").scale("A3:harmonic:minor").s("piano")
-bass: note("<a1 e2>").s("sawtooth").lpf(600)`,
+bass: note("<a1 [e2 a1]>").s("sawtooth").lpf(600)`,
     hint: "Harmonic minor raises 7 (ti): G♯ in A minor pulls hard up to A. Change harmonic:minor to minor to hear the plain G.",
   },
   "scale.melodic-minor": {
@@ -156,7 +160,7 @@ bass: note("<a1 f1 c2 g1>").s("sawtooth").lpf(500)`,
     code: `setcpm(96/4)
 
 drums: s("bd ~ sd ~")
-chords: chord("<C Am F G>").voicing().s("piano").gain(.5)
+chords: chord("<C Am F G>").anchor("g4").mode("below").voicing().s("piano").gain(.5)
 mel: n("<[0 1 2 4] [3 2 1 ~] [2 3 4 5] [4 ~ ~ ~]>").scale("C4:major:pentatonic").s("piano")`,
     hint: "Five notes, no half steps: every note of C major pentatonic fits over every chord here. Change the numbers freely.",
   },
@@ -165,7 +169,7 @@ mel: n("<[0 1 2 4] [3 2 1 ~] [2 3 4 5] [4 ~ ~ ~]>").scale("C4:major:pentatonic")
 
 drums: s("bd ~ sd ~")
 hats: s("hh*8").gain(.4)
-riff: n("0 ~ 1 2 ~ 3 2 1").scale("A3:minor:pentatonic").s("piano")
+mel: n("0 ~ 1 2 ~ 3 2 1").scale("A3:minor:pentatonic").s("piano")
 bass: note("a1 ~ a1 ~").s("sawtooth").lpf(600)`,
     hint: "A minor pentatonic: 1 ♭3 4 5 ♭7. The riff counts the scale's own notes, so n(1) is C, the ♭3.",
   },
@@ -173,7 +177,7 @@ bass: note("a1 ~ a1 ~").s("sawtooth").lpf(600)`,
     code: `setcpm(96/4)
 
 drums: s("bd ~ sd ~")
-riff: n("<[0 1 2 3] [4 ~ 3 2] [1 2 1 0] [~ ~ 0 ~]>").scale("C4:blues").s("piano")
+mel: n("<[0 1 2 3] [4 ~ 3 2] [1 2 1 0] [~ ~ 0 ~]>").scale("C4:blues").s("piano")
 bass: note("<c2 c2 f2 c2>").s("sawtooth").lpf(600)`,
     hint: "The blues scale adds the ♭5 (G♭) between 4 and 5. With the blue-note lens on, ♭3, ♭5 and ♭7 are ringed. Shift+U turns it off and on.",
   },
@@ -197,7 +201,7 @@ gtr: n("0 ~ 1 2 ~ 1 0 ~").scale("E2:minor:pentatonic").s("crunch").gain(.7)`,
 
 drums: s("bd ~ sd ~")
 hats: s("hh*8").swing(4)
-riff: n("0 ~ 2 3 4 ~ 3 2").scale("C4:blues").s("piano").swing(4)`,
+mel: n("0 ~ 2 3 4 ~ 3 2").scale("C4:blues").s("piano").swing(4)`,
     hint: "Every second eighth lands late: a shuffle. The track chips say Swing 8ths; remove .swing(4) to hear it straight.",
   },
   "tb.swingBy": {
@@ -205,7 +209,7 @@ riff: n("0 ~ 2 3 4 ~ 3 2").scale("C4:blues").s("piano").swing(4)`,
 
 drums: s("bd ~ sd ~")
 hats: s("hh*8").swingBy(1/3, 4)
-riff: n("0 ~ 2 3 4 ~ 3 2").scale("C4:blues").s("piano").swingBy(1/3, 4)`,
+mel: n("0 ~ 2 3 4 ~ 3 2").scale("C4:blues").s("piano").swingBy(1/3, 4)`,
     hint: "1/3 is a full triplet shuffle; try 1/6 for a lighter swing, 0 for straight.",
   },
   "tb.delay": {
@@ -232,7 +236,7 @@ bass: note("<c2 c2 g1 bb1>").s("sawtooth").lpf(800).scope()`,
   "tb.partials": {
     code: `setcpm(80/4)
 
-mel: note("<c3 g3 e3 c3>").s("sine").partials([1, .5, .3, .2])
+mel: note("<c3 g3 e3 c3>").s("sawtooth").partials([1, .5, .3, .2])
 kick: s("bd ~ ~ ~")`,
     probes: ["harmonics"],
     hint: "Four numbers, four harmonics: the fundamental, then each harmonic quieter. Try [1, 0, .3] for a hollow sound.",
@@ -246,7 +250,7 @@ kick: s("bd ~ ~ ~")`,
     code: `setcpm(90/4)
 
 drums: s("bd ~ sd ~")
-lead: note("<[c4 e4 g4 e4] [a3 c4 e4 c4]>").s("sawtooth").hpf(800).gain(.6)`,
+mel: note("<[c4 e4 g4 e4] [a3 c4 e4 c4]>").s("sawtooth").hpf(800).gain(.6)`,
     probes: ["filter"],
     hint: "A high-pass keeps the highs and thins the lows: the lead gets out of the bass's way.",
   },
@@ -254,14 +258,14 @@ lead: note("<[c4 e4 g4 e4] [a3 c4 e4 c4]>").s("sawtooth").hpf(800).gain(.6)`,
     code: `setcpm(90/4)
 
 drums: s("bd ~ sd ~")
-lead: note("<[c3 e3 g3 c4] [bb2 d3 f3 bb3]>").s("sawtooth").bpf(900)`,
+mel: note("<[c3 e3 g3 c4] [bb2 d3 f3 bb3]>").s("sawtooth").bpf(900)`,
     probes: ["filter"],
     hint: "A band-pass keeps a band around 900 Hz: a nasal, telephone-like voice.",
   },
   "tb.lpq": {
-    code: BASS_SAW(`note("<[c2 c2 ~ g1] [bb1 bb1 ~ f1]>").s("sawtooth").lpf(700).lpq(12)`),
+    code: BASS_SAW(`note("<[c2 c2 ~ g1] [bb1 bb1 ~ f1]>").s("sawtooth").lpf(700).lpq(12).gain(.5)`),
     probes: ["filter"],
-    hint: "Resonance lifts a peak right at the cutoff: the bass starts to sing. Try .lpq(2) and .lpq(20).",
+    hint: "Resonance lifts a peak right at the cutoff: the bass starts to sing. Try .lpq(2) and .lpq(10).",
   },
   // Sound pack v4 (A1.L01–L03): wavetables, noise, the ladder filter, the synth kick and the pitch envelope.
   "snd.wt": {
@@ -280,7 +284,9 @@ fx: s("pink*8").lpf("<800 2000 4000 8000>").gain(.5)`,
     hint: "Noise holds every frequency at once, so a filter shapes it plainly: each bar the cutoff opens. Try white and brown.",
   },
   "tb.ftype": {
-    code: BASS_SAW(`note("<[c2 c2 ~ g1] [bb1 bb1 ~ f1]>").s("sawtooth").lpf(500).lpq(16).ftype("ladder")`),
+    code: BASS_SAW(
+      `note("<[c2 c2 ~ g1] [bb1 bb1 ~ f1]>").s("sawtooth").lpf(500).lpq(12).ftype("ladder").gain(.45)`,
+    ),
     hint: 'The ladder filter squelches when the resonance is high: the acid bass sound. Remove .ftype("ladder") to hear the plain filter.',
   },
   "snd.sbd": {
@@ -359,7 +365,7 @@ bass: chord("<C^7 Am7 Dm7 G7>").rootNotes(2).s("fingerbass")`,
 drums: s("bd ~ sd ~")
 hats: s("hh*8").gain(.35)
 chords: chord("<Bm7b5 E7 Am7 [Am7 G#o7]>").voicing().s("rhodes").gain(.6)
-bass: chord("<Bm7b5 E7 Am7 [Am7 G#o7]>").rootNotes(2).s("fingerbass")`,
+bass: note("<b1 e2 a1 [a1 g#1]>").s("fingerbass")`,
     hint: "A minor's own two-five-one: Bm7♭5 (half-diminished) leans into E7, E7 into Am7. The last half bar is G♯°7, the fully diminished seventh: every note a minor third apart, pulling back to the start.",
   },
   "tb.dict.lefthand": {
@@ -369,6 +375,7 @@ drums: s("bd ~ sd ~")
 hats: s("hh*8").swing(4).gain(.35)
 chords: chord("<Dm7 G7 C^7 A7>").dict("lefthand").voicing().struct("~ x ~ x").s("piano").gain(.6)
 bass: chord("<Dm7 G7 C^7 A7>").rootNotes(2).s("fingerbass")`,
+    key: { tonic: "C", mode: "major" },
     hint: 'Left-hand voicings leave the root to the bass and keep the 3rd and the 7th close together in the middle of the piano. Delete .dict("lefthand") and press Run to hear the default voicing jump about.',
   },
   "snd.jazzgtr": {
@@ -376,8 +383,8 @@ bass: chord("<Dm7 G7 C^7 A7>").rootNotes(2).s("fingerbass")`,
 
 drums: s("bd ~ sd ~")
 hats: s("hh*8").swing(4).gain(.35)
-chords: chord("<Dm7 G7 C^7 A7>").voicing().struct("~ x ~ [~ x]").s("jazzgtr").gain(.7)
-bass: note("<[d2 f2 a2 c3] [g2 b2 d3 f2] [c2 e2 g2 b2] [a2 g2 e2 c#2]>").s("fingerbass")`,
+chords: chord("<Dm7 G7 C^7 A7>").anchor("e5").voicing().struct("~ x ~ [~ x]").swing(4).s("jazzgtr").gain(.7)
+bass: note("<[d2 f2 a2 c3] [g2 f2 d2 b1] [c2 d2 e2 g2] [a2 g2 e2 c#2]>").s("fingerbass")`,
     hint: "A jazz guitar comping seventh chords off the beat over a walking bass. Move the x's in .struct() to change where the chords fall.",
   },
   // --- U13 Rhythm II -----------------------------------------------------------------------------------
@@ -422,9 +429,9 @@ bass: note("<c2 f1>").s("fingerbass")`,
 
 drums: s("bd ~ ~ sd ~ ~")
 hats: s("hh*6").gain(.4)
-chords: chord("<C Am F G>").voicing().s("rhodes").gain(.55)
+chords: chord("<C Am F G>").dict("triads").anchor("b3").mode("below").voicing().s("rhodes").gain(.55)
 bass: note("<c2 a1 f1 g1>").s("fingerbass")
-mel: n("<[4 ~ 2 0 ~ 2] [4 ~ 5 4 ~ ~] [3 ~ 2 0 ~ 2] [1 ~ ~ ~ ~ ~]>").scale("C4:major").s("piano")`,
+mel: n("<[4 ~ 2 0 ~ 2] [5 ~ 4 2 ~ ~] [3 ~ 2 0 ~ 2] [1 ~ ~ ~ ~ ~]>").scale("C4:major").s("piano")`,
     meter: "6/8",
     hint: "6/8: two beats in a bar, each of three eighths. setcpm(60/2) sets the dotted-quarter beat to 60. The beat grid (Shift+V) counts 1 la li 2 la li over the roll; the snare falls on 2.",
   },
@@ -445,7 +452,7 @@ drums: s("bd ~ sd ~")
 hats: s("hh*8").gain(.4)
 chords: chord("<G F C G>").voicing().s("organ").gain(.5)
 bass: note("<g1 f1 c2 g1>").s("fingerbass")
-riff: n("<[0 2 4 6] [6 5 4 2] [3 5 6 5] [4 ~ 0 ~]>").scale("G4:mixolydian").s("piano")`,
+mel: n("<[0 2 4 6] [6 5 4 2] [3 5 4 3] [4 ~ 0 ~]>").scale("G4:mixolydian").s("piano")`,
     panels: { key: true },
     hint: "Mixolydian is major with a lowered 7. In G that note is F: the riff leans on it and the F chord (♭VII) is built on it. The Key panel names the mode and rings its colour note on the roll. Change mixolydian to major and press Run: F♯ comes back.",
   },
@@ -454,7 +461,7 @@ riff: n("<[0 2 4 6] [6 5 4 2] [3 5 6 5] [4 ~ 0 ~]>").scale("G4:mixolydian").s("p
 
 drums: s("bd ~ sd ~")
 hats: s("hh*8").gain(.4)
-chords: chord("<Dm G>").voicing().s("rhodes").gain(.55)
+chords: chord("<Dm G>").dict("triads").anchor("c4").mode("below").voicing().s("rhodes").gain(.55)
 bass: note("<[d2 ~ d2 a1] [g1 ~ g1 d2]>").s("fingerbass")
 mel: n("<[0 2 4 5] [5 4 2 ~]>").scale("D4:dorian").s("piano")`,
     panels: { key: true },
@@ -464,7 +471,7 @@ mel: n("<[0 2 4 5] [5 4 2 ~]>").scale("D4:dorian").s("piano")`,
     code: `setcpm(88/4)
 
 drums: s("bd ~ ~ ~, ~ ~ sd ~")
-chords: chord("<F G>").voicing().s("pad").gain(.5)
+chords: chord("<F G>").dict("triads").anchor("e4").mode("below").voicing().s("pad").gain(.5)
 bass: note("f1").s("fingerbass")
 mel: n("<[0 2 3 4] [3 ~ 2 ~]>").scale("F4:lydian").s("piano").delay(.3)`,
     panels: { key: true },
@@ -475,9 +482,9 @@ mel: n("<[0 2 3 4] [3 ~ 2 ~]>").scale("F4:lydian").s("piano").delay(.3)`,
 
 drums: s("bd ~ sd ~")
 hats: s("hh*8").gain(.4)
-chords: chord("<Em F>").voicing().s("strings").gain(.5)
+chords: chord("<Em F>").dict("triads").anchor("c4").mode("below").voicing().s("strings").gain(.5)
 bass: note("<e1 f1>").s("fingerbass")
-mel: n("<[0 1 0 ~] [4 3 1 0]>").scale("E4:phrygian").s("piano")`,
+mel: n("<[0 1 0 ~] [3 5 3 1]>").scale("E4:phrygian").s("piano")`,
     panels: { key: true },
     hint: "Phrygian is minor with a lowered 2. In E that note is F, a half step above home: the F chord (♭II) falls back onto E minor. Change phrygian to minor to hear F♯ take the tension out.",
   },
@@ -504,7 +511,7 @@ bass: note("<d2 g1>").s("fingerbass")`,
     code: `setcpm(92/4)
 
 drums: s("bd ~ sd ~")
-chords: chord("<C F F G>").voicing().s("rhodes").gain(.5)
+chords: chord("<C F F G>").anchor("g4").mode("below").voicing().s("rhodes").gain(.5)
 bass: note("<c2 f1 f1 g1>").s("fingerbass")
 mel: n("<[4 3# 4 ~] [7 6b 5 ~] [5 4# 5 ~] [4 ~ 1 ~]>").scale("C4:major").s("piano")`,
     hint: "A number with # or b is a note from outside the key. 3# is ♯4 (fi) and leans up to 5; 6b is ♭7 (te) and leans down to 6; 4# is ♯5 (si), up to 6. Turn on Degrees and Solfège to read them on the roll.",
@@ -514,8 +521,10 @@ mel: n("<[4 3# 4 ~] [7 6b 5 ~] [5 4# 5 ~] [4 ~ 1 ~]>").scale("C4:major").s("pian
 
 drums: s("bd ~ sd ~")
 hats: s("hh*8").swing(4).gain(.35)
-horns: chord("<C E7 A7 A7 D7 G7 C G7>").voicing().struct("x ~ ~ x ~ ~ x ~").s("horns").gain(.6)
-bass: chord("<C E7 A7 A7 D7 G7 C G7>").rootNotes(2).s("fingerbass")`,
+horns: chord("<C E7 A7 A7 D7 G7 C G7>").voicing().struct("x ~ ~ x ~ ~ x ~").swing(4).s("horns").gain(.6)
+bass: note("<c2 e2 a1 a1 d2 g1 c2 g1>").s("fingerbass")`,
+    bars: 8,
+    key: { tonic: "C", mode: "major" },
     hint: "Horn stabs on a chain of dominants: E7 leads to A7, A7 to D7, D7 to G7, G7 home to C. Once you know them, the chord band writes each as V7 of the chord it points at.",
   },
   "snd.trumpet": {
@@ -523,18 +532,18 @@ bass: chord("<C E7 A7 A7 D7 G7 C G7>").rootNotes(2).s("fingerbass")`,
 
 drums: s("bd ~ sd ~")
 hats: s("hh*8").swing(4).gain(.35)
-chords: chord("<C E7 A7 D7>").voicing().s("rhodes").gain(.5)
-bass: chord("<C E7 A7 D7>").rootNotes(2).s("fingerbass")
-mel: n("<[4 ~ 2 0] [4# ~ 2 1] [5 ~ 4 0#] [3# ~ 1 ~]>").scale("C4:major").s("trumpet").gain(.7)`,
+chords: chord("<C E7 A7 D7>").anchor("a4").mode("below").voicing().s("rhodes").gain(.5)
+bass: note("<c2 e2 a1 d2>").s("fingerbass")
+mel: n("<[4 ~ 2 0] [4# ~ 2 1] [5 ~ 4 0#] [3# ~ 1 ~]>").scale("C5:major").s("trumpet").gain(.7)`,
     hint: "A trumpet lead over dominants: each bar's raised note (G♯, C♯, F♯) is the new chord's 3rd, the note that pulls on to the next chord.",
   },
   "snd.tenor": {
     code: `setcpm(80/4)
 
 drums: s("bd ~ sd ~")
-chords: chord("<C Fm C [Ab Bb]>").voicing().s("rhodes").gain(.55)
+chords: chord("<C Fm C [Ab Bb]>").dict("triads").anchor("b3").mode("below").voicing().s("rhodes").gain(.55)
 bass: note("<c2 f1 c2 [ab1 bb1]>").s("fingerbass")
-mel: n("<[4 ~ 2 0] [5b ~ 3 0] [2 ~ 1 0] [5b 2b 6b 1]>").scale("C4:major").s("tenor").gain(.7)`,
+mel: n("<[4 ~ 2 0] [5b ~ 3 0] [2 1 0 ~] [5b 2b 6b 1]>").scale("C4:major").s("tenor").gain(.7)`,
     hint: "A tenor sax over chords borrowed from C minor: Fm in bar 2, then A♭ and B♭ climbing back home. The flats in the tune (5b, 2b, 6b) are the borrowed chords' own notes.",
   },
 };

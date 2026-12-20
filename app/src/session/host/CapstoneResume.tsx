@@ -2,13 +2,19 @@
 // opens by playing the draft from the top, so the learner hears where the piece stands before working on it, then
 // "On to session 2" mounts the capstone workspace. The draft plays once through and stops; Stop is always there,
 // and with no sound (or a draft that does not run) the card still leads straight on.
+
 import { sectionsFromAst } from "@oak/grader";
 import type { PatternPlayer } from "@oak/strudel";
+import { bpmToCps, tempoOfCode } from "@oak/theory";
 import { useQuery } from "@tanstack/react-query";
 import { Pause, Play } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { getOak } from "../../lib/oak.ts";
-import { apiQuery } from "../../lib/queries.ts";
+import { useCapstoneContent } from "../../capstone/content.ts";
+import { versionBandOf } from "../../capstone/export.ts";
+import { getOak, onAudioStop } from "../../lib/oak.ts";
+import { apiQuery, useCourseProgress } from "../../lib/queries.ts";
+import { useShell } from "../../lib/shell-store.ts";
+import { bandReached } from "../../studio/model.ts";
 import { useHotkeys } from "../../ui/keys/KeymapProvider.tsx";
 import { Button } from "../../ui/kit/Button.tsx";
 import { Card } from "../../ui/kit/basics.tsx";
@@ -51,71 +57,159 @@ export function CapstoneResume({
     sketch.data?.versions.at(-1);
   // A version imported from a backup runs only after review (contracts §11.3): it is not played here.
   const playable = version && !version.flags.reviewBeforeRun ? version : null;
+  const content = useCapstoneContent();
+  const progress = useCourseProgress();
+  const band =
+    playable && content.data
+      ? versionBandOf(playable.band, playable.key ?? null, {
+          bands: content.data.bands,
+          capstone: content.data.capstones.find((c) => c.id === day.capstoneId) ?? null,
+          reached: bandReached(progress.data),
+        })
+      : null;
+  const bandPending = playable?.band != null && content.isPending;
   const [playing, setPlaying] = useState(false);
   const [bar, setBar] = useState<{ at: number; of: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const generation = useRef(0);
+  const mounted = useRef(true);
   const player = useRef<PatternPlayer | null>(null);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
+  const active = useRef<{
+    item: { label: string; stop(): void };
+    abort: AbortController;
+    unsubStop: () => void;
+    unsubCoord: (() => void) | null;
+  } | null>(null);
   const continueRef = useRef<HTMLButtonElement>(null);
 
+  const release = () => {
+    const cur = active.current;
+    if (!cur) return;
+    active.current = null;
+    cur.unsubStop();
+    cur.unsubCoord?.();
+    cur.abort.abort();
+    const shell = useShell.getState();
+    if (shell.nowPlaying === cur.item) shell.setNowPlaying(null);
+  };
+
   const stop = () => {
-    player.current?.stop();
+    generation.current++;
     if (timer.current) clearInterval(timer.current);
     timer.current = null;
-    setPlaying(false);
+    release();
+    const prev = player.current;
+    player.current = null;
+    prev?.stop?.();
+    prev?.dispose();
+    if (mounted.current) {
+      setBar(null);
+      setPlaying(false);
+    }
   };
 
   const play = async () => {
     if (!playable) return;
+    stop();
+    const shell = useShell.getState();
+    shell.nowPlaying?.stop();
+    const run = ++generation.current;
+    const stale = () => !mounted.current || run !== generation.current;
+    const abort = new AbortController();
+    const item = { label: sketch.data?.title ?? "Draft resume", stop };
+    const unsubStop = onAudioStop(abort, stop);
+    const entry = { item, abort, unsubStop, unsubCoord: null as (() => void) | null };
+    active.current = entry;
+    shell.setNowPlaying(item);
+    setPlaying(true);
     setError(null);
     try {
       const oak = await getOak();
+      if (stale()) return;
       await oak.unlock();
-      player.current ??= oak.createPatternPlayer();
-      const bars = draftBars(playable.code, kind);
-      const bpm = playable.bpm ?? 90;
-      const out = await player.current.load(playable.code, {
+      if (stale()) return;
+      const spec = band
+        ? { sounds: [...oak.soundsIn(playable.code).sounds, ...oak.soundsIn(band.code).sounds] }
+        : oak.soundsIn(playable.code);
+      await oak.preload(spec);
+      if (stale()) return;
+      const audio = oak.createPatternPlayer();
+      player.current = audio;
+      const bars = playable.analysis?.bars ?? draftBars(playable.code, kind);
+      const meter = playable.meter ?? "4/4";
+      const bpm = tempoOfCode(playable.code, meter) ?? playable.bpm ?? 90;
+      const out = await audio.load(playable.code, {
         bars,
-        cps: bpm / 60 / 4,
+        cps: bpmToCps(bpm, meter),
         lint: playbackLint(playable),
+        ...(band ? { band } : {}),
       });
-      if (!out.ok) {
-        setError("The draft doesn't run as it is. It opens in the workspace, where you can look at it.");
+      if (stale()) {
+        audio.stop?.();
+        audio.dispose();
+        if (player.current === audio) player.current = null;
         return;
       }
-      await player.current.play();
-      setPlaying(true);
+      if (!out.ok) {
+        stop();
+        if (mounted.current)
+          setError("The draft doesn't run as it is. It opens in the workspace, where you can look at it.");
+        return;
+      }
+      await audio.play();
+      if (stale() || audio.playing === false) {
+        audio.stop?.();
+        audio.dispose();
+        if (player.current === audio) player.current = null;
+        if (!stale()) stop();
+        return;
+      }
+      const ownerId = oak.coordinator?.get?.().activeId ?? null;
+      if (oak.coordinator?.subscribe) {
+        entry.unsubCoord = oak.coordinator.subscribe((next) => {
+          if (run !== generation.current) return;
+          if ((ownerId !== null && next.activeId !== ownerId) || audio.playing === false) stop();
+        });
+      }
       setBar({ at: 1, of: bars });
       // Once through from the top, then stop: the position wraps when the loop comes round.
       let last = 0;
+      if (timer.current) clearInterval(timer.current);
       timer.current = setInterval(() => {
-        const pos = player.current?.position() ?? 0;
+        if (stale() || audio.playing === false) {
+          stop();
+          return;
+        }
+        const pos = audio.position();
         if (pos + 0.05 < last || pos >= bars) {
           stop();
-          setBar(null);
           return;
         }
         last = pos;
         setBar({ at: Math.min(bars, Math.floor(pos) + 1), of: bars });
       }, 200);
     } catch (e) {
+      if (stale()) return;
+      stop();
       setError(e instanceof Error ? e.message : "Sound didn't start.");
     }
   };
 
   useEffect(() => {
+    mounted.current = true;
     continueRef.current?.focus();
     return () => {
-      if (timer.current) clearInterval(timer.current);
-      player.current?.dispose();
-      player.current = null;
+      mounted.current = false;
+      tried.current = false;
+      stop();
     };
   }, []);
 
   // The draft plays by itself (the warm-up before it already woke the sound).
   const tried = useRef(false);
   useEffect(() => {
-    if (!playable || tried.current) return;
+    if (!playable || bandPending || tried.current) return;
     tried.current = true;
     void play();
   });

@@ -101,4 +101,43 @@ describe("createMasterRecorder", () => {
     expect(wav.getInt16(44, true)).toBe(0);
     expect(wav.getUint32(40, true)).toBe(40);
   });
+
+  test("cancelling while decode is in flight does not clobber a subsequent take", async () => {
+    const ctx = new FakeContext();
+    ctx.currentTime = 1;
+    const timers = new ManualTimers(ctx);
+    const firstDecode = Promise.withResolvers<AudioBuffer>();
+    let decodeCall = 0;
+    const rec = createMasterRecorderWith({
+      ctx: ctx as unknown as AudioContext,
+      tap: { stream: {} as MediaStream },
+      createRecorder: () => new FakeRecorder(ctx),
+      startOffsetSec: 0,
+      decode: async () => {
+        if (++decodeCall === 1) return firstDecode.promise;
+        return fakeBuffer(12, 2);
+      },
+      setTimeout: timers.setTimeout,
+      clearTimeout: timers.clearTimeout,
+    });
+    const take1 = rec.record({ seconds: 1, at: 1.5, tailSec: 0 });
+    await timers.runTo(3.0); // recorder stopped, decode(1) is now awaiting firstDecode.promise
+    rec.cancel();
+    await expect(take1).rejects.toThrow("cancelled");
+    expect(rec.recording).toBe(false);
+
+    // Immediately start take 2, then let take 1's stale decode resolve.
+    const take2 = rec.record({ seconds: 1, at: 4.0, tailSec: 0 });
+    expect(rec.recording).toBe(true);
+    firstDecode.resolve(fakeBuffer(12, 2));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(rec.recording).toBe(true);
+
+    await timers.runTo(6.0);
+    const r2 = await take2;
+    expect(r2.exact).toBe(true);
+    expect(r2.startAt).toBe(4.0);
+    expect(rec.recording).toBe(false);
+  });
 });

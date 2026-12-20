@@ -78,6 +78,7 @@ export function sseResponse(c: Context, produce: SseProducer, opts: SseOptions =
   const onRequestAbort = () => abort.abort();
   // Bun 1.4.4 aborts the request signal on disconnect and also cancels the body; listen to both.
   request.signal.addEventListener("abort", onRequestAbort, { once: true });
+  if (request.signal.aborted) abort.abort();
 
   const body = new ReadableStream<Uint8Array>({
     start(controller) {
@@ -99,6 +100,19 @@ export function sseResponse(c: Context, produce: SseProducer, opts: SseOptions =
         const event: TutorEvent = { type: "error", data: info };
         send(event);
       };
+      if (abort.signal.aborted) {
+        fail(new Error("aborted"));
+        request.signal.removeEventListener("abort", onRequestAbort);
+        if (open) {
+          open = false;
+          try {
+            controller.close();
+          } catch {
+            // already closed by the runtime
+          }
+        }
+        return;
+      }
       if (heartbeatMs > 0) heartbeat = setInterval(() => write(SSE_PING), heartbeatMs);
 
       let work: Promise<unknown>;

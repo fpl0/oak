@@ -406,7 +406,7 @@
       "notes": "Eb4 A4",
       "count": 2,
       "root": false,
-      "shape": "other"
+      "shape": "guide-tones"
     },
     {
       "symbol": "C6",
@@ -424,7 +424,7 @@
       "notes": "E3 A3 D4 G4 C5",
       "count": 5,
       "root": true,
-      "shape": "other"
+      "shape": "quartal"
     },
     {
       "symbol": "C6",
@@ -438,11 +438,11 @@
     {
       "symbol": "C6",
       "dict": "lefthand",
-      "verdict": "missing",
-      "notes": "",
-      "count": 0,
+      "verdict": "ok",
+      "notes": "A3 D4 E4 G4",
+      "count": 4,
       "root": false,
-      "shape": "silent"
+      "shape": "rootless-b"
     },
     {
       "symbol": "C6",
@@ -451,7 +451,7 @@
       "notes": "E4 A4",
       "count": 2,
       "root": false,
-      "shape": "other"
+      "shape": "guide-tones"
     },
     {
       "symbol": "Cm6",
@@ -487,7 +487,7 @@
       "notes": "A3 D4 Eb4 G4",
       "count": 4,
       "root": false,
-      "shape": "other"
+      "shape": "rootless-b"
     },
     {
       "symbol": "Cm6",
@@ -496,7 +496,7 @@
       "notes": "Eb4 A4",
       "count": 2,
       "root": false,
-      "shape": "other"
+      "shape": "guide-tones"
     },
     {
       "symbol": "Csus",
@@ -604,7 +604,7 @@
       "notes": "E3 A3 D4 G4 C5",
       "count": 5,
       "root": true,
-      "shape": "other"
+      "shape": "quartal"
     },
     {
       "symbol": "C69",
@@ -618,11 +618,11 @@
     {
       "symbol": "C69",
       "dict": "lefthand",
-      "verdict": "wrong",
-      "notes": "E3 G3 Bb3 D4",
+      "verdict": "ok",
+      "notes": "A3 D4 E4 G4",
       "count": 4,
       "root": false,
-      "shape": "rootless-a"
+      "shape": "rootless-b"
     },
     {
       "symbol": "C69",
@@ -631,7 +631,7 @@
       "notes": "E4 A4",
       "count": 2,
       "root": false,
-      "shape": "other"
+      "shape": "guide-tones"
     },
     {
       "symbol": "C^9",
@@ -979,7 +979,7 @@
       "symbol": "C7#11",
       "dict": "lefthand",
       "verdict": "ok",
-      "notes": "Bb3 D4 Gb4 Bb4",
+      "notes": "E3 Bb3 D4 Gb4",
       "count": 4,
       "root": false,
       "shape": "other"

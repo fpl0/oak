@@ -30,11 +30,11 @@ const ladder = (nudge: string, pointer: string, partial: string): HintLadder => 
 
 /** One string drives the chords and the bass (U08.L04): change the chords once and the bass follows. */
 const changes = (form: string) => `const changes = "${form}"\n`;
-const CHORDS = 'chords: chord(changes).voicing().s("rhodes")';
+const CHORDS = 'chords: chord(changes).voicing().s("rhodes").gain(.6)';
 /** The root of every chord, low on the upright: the voicing above does not always put it lowest. */
 const BASS = 'bass: chord(changes).rootNotes(2).s("upright")';
 /** The tune sits on harmonic minor, so its G♯ fits E7 (U10.L06). `n` counts from 0: step 6 is degree 7. */
-const mel = (pattern: string) => `mel: n("${pattern}").scale("A3:harmonic:minor").s("piano")`;
+const mel = (pattern: string) => `mel: n("${pattern}").scale("A4:harmonic:minor").s("piano")`;
 const loop = (form: string, ...lines: string[]) => code(changes(form), CHORDS, BASS, ...lines);
 
 /** The minor turn's tune: D F D over Bm7♭5, E G♯ E over E7, then C held over Am7. */
@@ -64,7 +64,7 @@ const comp = (notes: string) => code(`chords: note("[${notes}]").struct("x ~ x ~
 // Learner review: without it this Make would be the third Rhodes loop in three U12 lessons, so it is set as a torch song of its
 // own: the piano on every beat, the tune on strings. The rules read `chords` and `mel` as before.
 const TORCH_CHORDS = 'chords: chord(changes).voicing().struct("x x x x").s("piano").gain(.6)';
-const torchMel = (pattern: string) => `mel: n("${pattern}").scale("A3:harmonic:minor").s("strings")`;
+const torchMel = (pattern: string) => `mel: n("${pattern}").scale("A4:harmonic:minor").s("strings")`;
 const torch = (form: string, pattern: string) => code(changes(form), TORCH_CHORDS, BASS, torchMel(pattern));
 const DARK = "<[4 ~ 2 4] [4 ~ 2 0] [3 ~ 5 3] [4 ~ ~ ~]>";
 const DARK_TUNE = mel(DARK);
@@ -74,7 +74,7 @@ const MAKE_HALF_DIM = torch("<Am7 F^7 Bm7b5 E7>", DARK);
 const MAKE_DIM = torch("<Am7 F^7 Dm7 G#o7>", "<[4 ~ 2 4] [4 ~ 2 0] [3 ~ 5 3] [6 ~ ~ ~]>");
 
 /** Drums from the Band; chords and bass are the learner's, so the rules read them (AUTHORING §8 rule 5). */
-const DRUMS = { band: "band.axis-4bar", tracks: ["drums"] } as const;
+const DRUMS = { band: "band.axis-4bar", tracks: ["drums"], feel: "straight" } as const;
 /** Every code string whose tune has the raised 7 (G♯ over E7) is in harmonic minor, as in U10.L06. */
 const HARMONIC = { tonic: "A", mode: "harmonic minor" } as const;
 const NONE = { roll: false, staff: false, keyboard: false } as const;
@@ -85,14 +85,14 @@ const KEYS = { roll: false, staff: false, keyboard: true } as const;
 const PAD: IdentifyEx["answer"] = { ui: "quality-pad", set: ["maj7", "7", "m7", "m7b5"] };
 const earHints = (): HintLadder =>
   ladder(
-    "Does the chord sit calmly, or is there something hollow and uneasy in the middle of it?",
+    "Sing the lowest note, then the fifth you expect above it. Does that fifth match a note you hear?",
     "Listen to the three lowest notes first. A major, a minor or a diminished triad? A minor seventh chord has a minor triad there; a half-diminished seventh has the diminished one.",
     "Sing the lowest note, then the third note up. Under a major or a minor triad that leap is a clean 5th. In a half-diminished seventh it is a tritone.",
   );
 const earPart = (id: string, prompt: string, notes: string, answer: "m7" | "m7b5"): IdentifyEx => ({
   kind: "identify",
   id,
-  version: 1,
+  version: 2,
   role: "check",
   prompt,
   skills: [{ skill: "E11", w: 1 }],
@@ -104,7 +104,7 @@ const earPart = (id: string, prompt: string, notes: string, answer: "m7" | "m7b5
   feedbackText: {
     "id.quality":
       answer === "m7b5"
-        ? "Listen again to the lowest note and the third note up: here they are a tritone apart, a half step less than a clean 5th, and the chord does not sit calmly."
+        ? "Listen again to the lowest note and the third note up: here they are a tritone apart, a half step short of a perfect fifth."
         : "Listen again to the lowest note and the third note up: here they are a clean 5th apart, and the chord sits calmly.",
   },
   tests: [
@@ -121,7 +121,7 @@ const earPart = (id: string, prompt: string, notes: string, answer: "m7" | "m7b5
 const drillPart = (n: number): IdentifyEx => ({
   kind: "identify",
   id: `seventh-${n}`,
-  version: 1,
+  version: 2,
   role: "check",
   prompt: `Chord ${n}: any of the four kinds now.`,
   skills: [{ skill: "E11", w: 1 }],
@@ -135,7 +135,7 @@ const drillPart = (n: number): IdentifyEx => ({
 
 export default defineLesson({
   id: "U12.L03",
-  version: 4,
+  version: 7,
   title: "Half-Diminished & Diminished 7",
   objective:
     "I can build, write and hear the two sevenths on the diminished triad: Bm7♭5 (Bm7b5) and B°7 (Bo7), one half step apart.",
@@ -161,14 +161,16 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "the-dark-turn",
-        version: 1,
+        version: 2,
         role: "practice",
         key: HARMONIC,
         prompt:
-          "Listen to both loops. Each has one new chord: the first chord of loop 1, the second chord of loop 2. Listen for where each new chord goes: does it settle, or does it pull the music on into the next bar?",
+          "Follow the bass out of the first chord of Loop 1 and out of the second chord of Loop 2. Where does it move by just a half step?",
         skills: [{ skill: "C07", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Hum each bass change. Compare the first two roots in Loop 1 with the second and third roots in Loop 2.",
         items: [
           { code: HOOK, caption: "Loop 1: a slow turn into A minor. The new chord opens it.", bars: 4 },
           {
@@ -182,16 +184,16 @@ export default defineLesson({
     {
       id: "S2",
       kind: "predict",
-      title: "What b5 lowers",
+      title: "One note in the middle",
       minutes: 0.5,
       ui: { panels: NONE },
       exercise: {
         kind: "predict",
         id: "what-b5-lowers",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          'Predict which note of Bm7 the `b5` lowers by a half step, then run it. `chord("<Bm7 Bm7b5>")` plays Bm7 for one bar, then the first chord of the turn you just heard.',
+          "Bm7 has B, D, F♯ and A. Which change turns the bottom three notes into a diminished triad? Predict it, then sing the moving note as the chord changes.",
         skills: [{ skill: "C07", w: 1 }],
         hints: null,
         tests: [],
@@ -199,9 +201,9 @@ export default defineLesson({
         bars: 2,
         mode: "choose",
         choices: [
-          { id: "fifth", label: "The 5th: F♯ drops to F" },
-          { id: "seventh", label: "The 7th: A drops to A♭" },
-          { id: "third", label: "The 3rd: D drops to D♭" },
+          { id: "fifth", label: "F♯ drops to F" },
+          { id: "seventh", label: "A drops to A♭" },
+          { id: "third", label: "D drops to D♭" },
         ],
         correct: ["fifth"],
       },
@@ -223,7 +225,7 @@ export default defineLesson({
         skills: [{ skill: "C07", w: 1 }],
         feedbackText: {
           "investigate.wrong":
-            "Not quite. Bm7 is B D F♯ A, so the bar that keeps its top note, A, is the one with only the 5th lowered. For the count, go from B up to D one key at a time; the other gaps in bar 2 are the same size.",
+            "Not quite. Compare both bars on the roll against Bm7 (B D F♯ A) to see which one lowers only the 5th, then count the half steps between neighbouring notes in bar 2.",
         },
         hints: ladder(
           "Both bars start B, D, F. What is the fourth note of each?",
@@ -294,7 +296,7 @@ export default defineLesson({
         feedbackText: {
           "kb.extra-note":
             "{got} doesn't belong. Bm7♭5 lowers the 5th of Bm7 and stops there: its 7th stays a whole step under the next B.",
-          "kb.missing-note": "{exp} is missing. This chord is the diminished triad B D F plus the ♭7.",
+          "kb.missing-note": "A note is missing. This chord is the diminished triad B D F plus the ♭7.",
         },
         tests: [
           { name: "B D F A", response: { answer: { midi: [59, 62, 65, 69] } }, expect: "pass" },
@@ -356,7 +358,7 @@ export default defineLesson({
         // names the two spellings it teaches. `harmony.pcset` drops `{got}`: for `Bo7` it would read D F A♭ C♭.
         feedbackText: {
           "harmony.pcset":
-            "Bar {bar}: the target has {exp}. Bar 1 wants Bm7 with only its 5th lowered, F♯ to F; the other chords stay as they are.",
+            "Bar {bar}: this chord does not match the target. Bar 1 wants Bm7 with only its 5th lowered, F♯ to F; the other chords stay as they are.",
           "code.unknown-chord":
             '"{sym}" is not a chord name Strudel reads. A half-diminished seventh is the root, then `m7b5`; a diminished seventh is the root, then `o7`.',
         },
@@ -412,17 +414,17 @@ export default defineLesson({
     {
       id: "S6",
       kind: "ear",
-      title: "Calm or hollow",
+      title: "Follow the fifth",
       minutes: 1.25,
       graded: true,
       ui: { panels: NONE },
       exercise: {
         kind: "all",
         id: "calm-or-hollow",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
-          "Name the kind of each of five seventh chords, played one at a time. The pad now has four kinds: major seventh, minor seventh, dominant seventh and half-diminished seventh. Listen to the triad inside first.",
+          "The first two chords share a bass note and a top note. Find the voice that moves between them. Name each chord, then listen for the same intervals on new roots.",
         skills: [{ skill: "E11", w: 1 }],
         hints: earHints(),
         srs: [{ family: "fam.chd.quality-7th", mode: "review-if-due" }],
@@ -445,11 +447,11 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "your-dark-turn",
-        version: 1,
+        version: 2,
         role: "practice",
         key: HARMONIC,
         prompt:
-          "Darken the torch song that ends your song's bridge with one of today's chords in `changes`: put `Bm7b5` in place of Dm7, where it leads into E7, or `G#o7` in place of E7 in the last bar, where it pulls up a half step into Am7. Then shape the tune around the new chord's notes.",
+          "Put `Bm7b5` into `E7` or `G#o7` into `Am7` in the first four bars (your song's four-bar turn before the last chorus). The second chord can come as the four-bar turn restarts. Keep chords and bass in each bar and a moving tune in both halves. Try G♯ in the tune or let the bass follow the roots.",
         skills: [{ skill: "C07", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [4, 8],
@@ -457,26 +459,12 @@ export default defineLesson({
         rubric: [
           {
             id: "one-dark-seventh",
-            label:
-              "On the chords line, at least one half-diminished seventh (`m7b5`) or diminished seventh (`o7`)",
+            label: "Bm7♭5 leads into E7 or G♯°7 into Am7 in the first four bars under the tune, with bass",
             required: true,
             skills: ["C07"],
-            rule: "chord-qualities",
-            track: "chords",
-            anyOf: ["m7b5", "dim7"],
-            min: 1,
-            depth: "seventh",
-          },
-          {
-            id: "the-ache-leads-on",
-            label:
-              "The dark chord goes straight on to its target: Bm7♭5 into E7, or G♯°7 up a half step into Am7",
-            required: false,
-            skills: ["C07"],
-            rule: "contains-rn",
-            rn: ["ii°", "vii°"],
-            min: 1,
-            mustResolve: true,
+            rule: "custom",
+            fn: "minor-turn",
+            params: { seventh: true },
           },
           {
             id: "raised-seven-in-the-tune",
@@ -499,9 +487,8 @@ export default defineLesson({
             roots: { on: "change", minRatio: 0.75 },
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
         feedbackText: {
-          "rubric.unmet": "{label}: not yet. Change the code until this line of the checklist holds.",
+          "rubric.unmet": "{label}: not yet. {detail}.",
         },
         hints: ladder(
           "Pick one place for the dark chord in `changes`: the third bar, just before E7, or the last bar, on the way home to Am7. Which do you want?",
@@ -544,6 +531,29 @@ export default defineLesson({
             response: { code: loop("<Am7 F^7 Dm7 Em7>", DARK_TUNE) },
             expect: "fail",
             feedback: ["rubric.unmet"],
+          },
+          {
+            name: "one diminished seventh held throughout",
+            response: { code: torch("<G#o7>", DARK) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the half-diminished chord leads to the wrong seventh",
+            response: { code: torch("<Am7 F^7 Bm7b5 Dm7>", DARK) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the only dark turn is in bars 5 to 8",
+            response: { code: torch("<Am7 F^7 Dm7 E7 Am7 F^7 Bm7b5 E7>", DARK) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "G sharp diminished leads to Am7 inside the four bars",
+            response: { code: torch("<Am7 F^7 G#o7 Am7>", "<[4 ~ 2 4] [4 ~ 2 0] [3 ~ 5 3] [7 ~ ~ ~]>") },
+            expect: "pass",
           },
         ],
       },

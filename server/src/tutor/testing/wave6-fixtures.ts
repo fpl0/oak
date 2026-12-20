@@ -516,14 +516,12 @@ export const C6_FACTS: ReviewFacts = {
   harmonicRhythm: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
   cadences: [],
   schemas: [
-    {
-      schema: "schema.dorian-vamp",
-      bars: [1, 4],
-    },
-    {
-      schema: "schema.dorian-vamp",
-      bars: [5, 8],
-    },
+    { schema: "schema.dorian-vamp", bars: [1, 2] },
+    { schema: "schema.dorian-vamp", bars: [3, 4] },
+    { schema: "schema.dorian-vamp", bars: [5, 6] },
+    { schema: "schema.dorian-vamp", bars: [7, 8] },
+    { schema: "schema.dorian-vamp", bars: [9, 10] },
+    { schema: "schema.dorian-vamp", bars: [13, 14] },
   ],
   motifs: [
     {
@@ -658,8 +656,8 @@ export const C6_FACTS: ReviewFacts = {
       fits: ["dorian"],
       tone: {
         degree: "6",
-        count: 16,
-        strong: 12,
+        count: 14,
+        strong: 10,
       },
       outsideNotes: 0,
       homeChordShare: 0.5,
@@ -684,8 +682,8 @@ export const C6_FACTS: ReviewFacts = {
       fits: ["dorian"],
       tone: {
         degree: "6",
-        count: 8,
-        strong: 6,
+        count: 6,
+        strong: 4,
       },
       outsideNotes: 0,
       homeChordShare: 0.5,
@@ -918,6 +916,10 @@ export const C7_FACTS: ReviewFacts = {
     },
     {
       bar: 16,
+      type: "bVII-I",
+    },
+    {
+      bar: 24,
       type: "bVII-I",
     },
   ],
@@ -1593,6 +1595,10 @@ export const CFA_FACTS: ReviewFacts = {
     },
     {
       bar: 48,
+      type: "PAC",
+    },
+    {
+      bar: 56,
       type: "PAC",
     },
   ],

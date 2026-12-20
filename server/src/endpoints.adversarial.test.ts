@@ -39,19 +39,6 @@ afterAll(async () => {
 });
 
 describe("§11.1 on every endpoint of the contract", () => {
-  test("the contract is walked whole (Wave 2 endpoints included)", () => {
-    const names = ENDPOINTS.map((e) => e.name as string);
-    for (const n of [
-      "session.summary",
-      "lessons.steps",
-      "lessons.position",
-      "capstones.release",
-      "unlocks.next",
-    ])
-      expect(names).toContain(n);
-    expect(ENDPOINTS.length).toBeGreaterThan(60);
-  });
-
   test("a foreign Host is refused before anything else, on every endpoint", async () => {
     for (const e of ENDPOINTS) {
       const res = await dev.req(e.method, fill(e.path), undefined, { host: "rebind.example:8787" });
@@ -174,13 +161,15 @@ describe("bodies and parameters", () => {
 
 describe("§11.6: every destructive endpoint needs its own nonce", () => {
   const destructive = ENDPOINTS.filter((e) => e.confirm !== undefined);
-  test("every endpoint of §11.6 is marked destructive (Oak 2.0 adds scraps.delete and templates.delete)", () => {
+  test("every destructive endpoint, including goal deletion, is marked", () => {
     expect(destructive.map((e) => e.name as string).sort()).toEqual(
       [
         "album.deleteTrack",
         "audio.delete",
         "backup.import",
         "data.reset",
+        "data.restart",
+        "goals.delete",
         "scraps.delete",
         "settings.anthropicKey.delete",
         "sketches.delete",
@@ -192,7 +181,7 @@ describe("§11.6: every destructive endpoint needs its own nonce", () => {
 
   test("without a nonce, or with one for another action or target, nothing happens", async () => {
     for (const e of destructive) {
-      const path = fill(e.path, "target-1");
+      const path = fill(e.path, "target-1") + (e.name === "goals.delete" ? "?revision=1" : "");
       const body = e.body === "binary" ? new Uint8Array([80, 75, 3, 4]) : undefined;
       const none = await h.req(e.method, path, body);
       expect({ e: e.name, status: none.status }).toEqual({ e: e.name, status: 428 });

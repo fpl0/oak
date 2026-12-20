@@ -11,12 +11,19 @@ import {
 import { THREAD_DEFAULT_LIMIT, THREAD_MAX_LIMIT } from "../thread-view.ts";
 import { SUBJECT_KINDS, type ThreadKind, type TurnRequest } from "../types.ts";
 
-const base = TurnRequestSchema.omit({ kind: true, reviewQuestion: true });
+const base = TurnRequestSchema.omit({
+  kind: true,
+  reviewQuestion: true,
+  draftSketchId: true,
+  draftVersion: true,
+  studioMusic: true,
+});
 const id = z.string().min(1).max(200);
 const hasText = (s: string) => s.trim().length > 0;
 
 /** Free question. The only route where the learner must have typed something. */
 export const ChatBody = base.extend({
+  studioMusic: TurnRequestSchema.shape.studioMusic,
   userText: z.string().max(MAX_USER_TEXT_CHARS).refine(hasText, "must not be empty"),
 });
 
@@ -55,6 +62,16 @@ export const CapstoneReviewBody = reviewBody("capstone", "track")
     reviewQuestion: TurnRequestSchema.shape.reviewQuestion,
     albumTrackId: id.optional(),
     albumVersion: z.number().int().positive().optional(),
+    draftSketchId: TurnRequestSchema.shape.draftSketchId,
+    draftVersion: TurnRequestSchema.shape.draftVersion,
+  })
+  .refine((b) => (b.draftSketchId === undefined) === (b.draftVersion === undefined), {
+    path: ["draftVersion"],
+    message: "draftSketchId and draftVersion go together",
+  })
+  .refine((b) => b.draftSketchId === undefined || b.albumTrackId === undefined, {
+    path: ["draftSketchId"],
+    message: "a review can name a draft or an album release",
   })
   .refine((b) => (b.albumTrackId === undefined) === (b.albumVersion === undefined), {
     path: ["albumVersion"],

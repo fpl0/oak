@@ -12,7 +12,7 @@ import { clsx } from "clsx";
 import { useEffect, useRef, useState } from "react";
 import { degreeBackgroundCss, degreeStyle } from "../../ui/theme/palette.ts";
 import { useAnswerEnv } from "../env.tsx";
-import { degreeForDigit, digitRange, padOrder, padRows, popSlot, putSlot } from "../keys.ts";
+import { degreeForDigit, digitRange, padOrder, padPrefixNeeds, padRows, popSlot, putSlot } from "../keys.ts";
 import { degreeDisplay, degreeSpoken, SYLLABLES } from "../normalize.ts";
 import type { AnswerWidgetProps } from "../types.ts";
 import {
@@ -79,8 +79,11 @@ export function DegreePadAnswer(p: AnswerWidgetProps<"degree-pad">) {
   const root = useRef<HTMLDivElement>(null);
   const len = spec.sequenceLen ?? 1;
   const [prefix, setPrefix] = useState<"flat" | "sharp" | null>(null);
-  const [slot, setSlot] = useState<number | null>(null);
-  const lenses = useAnswerEnv().lenses;
+  const full = len > 1 && value.length === len;
+  const [slot, setSlot] = useState<number | null>(full ? 0 : null);
+  const { lenses, autoSubmit } = useAnswerEnv();
+  const oneShot = autoSubmit === true && len === 1;
+  const [browsing, setBrowsing] = useState<Degree | null>(null);
   const syllables = spec.syllables || p.solfege === "syllables" || lenses?.solfege === true;
   const set = padOrder(spec.set);
   // Two rows when the pad is chromatic; the buttons stay in number order in the DOM, so arrows walk 4 ♯4 5.
@@ -90,18 +93,26 @@ export function DegreePadAnswer(p: AnswerWidgetProps<"degree-pad">) {
   const correct = revealedOf<Degree[]>(feedback);
 
   useEffect(() => {
-    if (p.autoFocus) focusFirst(root.current);
+    if (p.autoFocus) focusFirst(root.current?.querySelector("[data-pad-layout]") ?? root.current);
   }, [p.autoFocus]);
+
+  // A retry can reopen a completed line. Keep the notes for comparison, but
+  // let the next sequence of digits replace them from the start.
+  useEffect(() => {
+    if (disabled) setSlot(full ? 0 : null);
+  }, [disabled, full]);
 
   const pick = (d: Degree) => {
     if (disabled) return;
     const at = slot !== null && slot < value.length ? slot : undefined;
     onChange(putSlot(value, len, d, at));
-    setSlot(null);
+    setSlot(at !== undefined && at + 1 < value.length ? at + 1 : null);
     setPrefix(null);
   };
 
   const onKey = (e: React.KeyboardEvent<HTMLElement>): boolean => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return false;
+    if (disabled) return false;
     if (e.key === "-" || (e.key === "b" && set.some((d) => d.startsWith("b")))) {
       setPrefix("flat");
       return true;
@@ -112,6 +123,7 @@ export function DegreePadAnswer(p: AnswerWidgetProps<"degree-pad">) {
     }
     const n = digitOf(e);
     if (n !== null) {
+      if (oneShot && e.repeat) return true;
       const d = degreeForDigit(n, set, prefix);
       setPrefix(null);
       if (d) {
@@ -121,12 +133,11 @@ export function DegreePadAnswer(p: AnswerWidgetProps<"degree-pad">) {
       return d !== null || n <= 7;
     }
     if (e.key === "Backspace" || e.key === "Delete") {
-      if (disabled) return true;
       onChange(popSlot(value));
       setSlot(null);
       return true;
     }
-    if (len > 1 && (e.key === "ArrowLeft" || e.key === "ArrowRight") && !e.altKey && !e.shiftKey) {
+    if (len > 1 && (e.key === "ArrowLeft" || e.key === "ArrowRight") && !e.shiftKey) {
       const cur = slot ?? value.length;
       const next = Math.max(0, Math.min(len - 1, cur + (e.key === "ArrowLeft" ? -1 : 1)));
       setSlot(next);
@@ -138,13 +149,15 @@ export function DegreePadAnswer(p: AnswerWidgetProps<"degree-pad">) {
       if (at < 0) return false;
       const next = (at + (e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 1) + list.length) % list.length;
       list[next]?.focus();
-      pick(set[next] as Degree);
+      // In an instant-answer drill a pick is final. Browse first, then activate the focused button.
+      if (!oneShot) pick(set[next] as Degree);
       return true;
     }
     return false;
   };
 
   const single = len === 1;
+  const prefixNeeds = padPrefixNeeds(set);
   return (
     <AnswerFrame
       kind="degree-pad"
@@ -155,13 +168,28 @@ export function DegreePadAnswer(p: AnswerWidgetProps<"degree-pad">) {
       onSubmit={p.onSubmit}
       onKey={onKey}
       keys={
-        <>
-          <KeyHint keys={[digitRange(set)]}>degree</KeyHint>
-          {set.some((d) => d.length > 1) ? <KeyHint keys={["-", "+"]}>♭ / ♯ first</KeyHint> : null}
-          {!single ? <KeyHint keys={["⌫"]}>clear last</KeyHint> : null}
-          {!single ? <KeyHint keys={["←", "→"]}>pick a slot</KeyHint> : null}
-          <SubmitHint />
-        </>
+        p.locked || (autoSubmit && disabled) ? null : (
+          <>
+            <KeyHint keys={[digitRange(set)]}>{oneShot ? "answer" : "degree"}</KeyHint>
+            {oneShot && <KeyHint keys={["←", "→"]}>browse</KeyHint>}
+            {prefixNeeds.flat && prefixNeeds.sharp ? (
+              <KeyHint keys={["-", "+"]}>♭ / ♯ first</KeyHint>
+            ) : prefixNeeds.flat ? (
+              <KeyHint keys={["-"]}>♭ first</KeyHint>
+            ) : prefixNeeds.sharp ? (
+              <KeyHint keys={["+"]}>♯ first</KeyHint>
+            ) : null}
+            {!single ? <KeyHint keys={["⌫"]}>clear last</KeyHint> : null}
+            {!single ? <KeyHint keys={["←", "→"]}>pick a slot</KeyHint> : null}
+            {oneShot ? (
+              <KeyHint keys={["Enter", "Space"]}>answer</KeyHint>
+            ) : autoSubmit ? (
+              <span>The last degree submits your answer.</span>
+            ) : (
+              <SubmitHint />
+            )}
+          </>
+        )
       }
     >
       <div ref={root} className="flex flex-col gap-3">
@@ -170,13 +198,13 @@ export function DegreePadAnswer(p: AnswerWidgetProps<"degree-pad">) {
             {Array.from({ length: len }, (_, i) => {
               const d = (value[i] as Degree | undefined) ?? null;
               const mark = markOf(feedback, i);
-              const active = slot === i || (slot === null && i === value.length && !disabled);
+              const active = !disabled && (slot === i || (slot === null && i === value.length));
               const want = correct?.[i] ?? null;
               return (
                 <li
                   key={i}
                   className="flex flex-col items-center gap-1"
-                  aria-label={`Slot ${i + 1}: ${d ? degreeSpoken(d) : "empty"}${mark ? (mark.ok ? ", right" : ", not this one") : ""}`}
+                  aria-label={`Slot ${i + 1}: ${d ? degreeSpoken(d) : "empty"}${mark ? (mark.ok ? ", right" : ", not this one") : ""}${want && !mark?.ok ? `, answer: ${degreeSpoken(want)}` : ""}`}
                 >
                   <span
                     className={clsx(
@@ -185,7 +213,23 @@ export function DegreePadAnswer(p: AnswerWidgetProps<"degree-pad">) {
                       markRing(mark ? (mark.ok ? "ok" : "bad") : null),
                     )}
                   >
-                    <DegreeChip degree={d} syllable={syllables} />
+                    {d && !disabled ? (
+                      <button
+                        type="button"
+                        data-enter="native"
+                        aria-label={`Change note ${i + 1}, degree ${degreeSpoken(d)}`}
+                        aria-pressed={active}
+                        onClick={() => {
+                          setSlot(i);
+                          setPrefix(null);
+                          root.current?.querySelector<HTMLButtonElement>("[data-degree]")?.focus();
+                        }}
+                      >
+                        <DegreeChip degree={d} syllable={syllables} />
+                      </button>
+                    ) : (
+                      <DegreeChip degree={d} syllable={syllables} />
+                    )}
                     <MarkBadge mark={mark ? (mark.ok ? "ok" : "bad") : null} note={mark?.note} />
                   </span>
                   {/* Reserved height, so a reveal never moves the pad. */}
@@ -206,6 +250,9 @@ export function DegreePadAnswer(p: AnswerWidgetProps<"degree-pad">) {
         <div
           role={single ? "radiogroup" : "group"}
           aria-label={single ? p.label : "Degree pad"}
+          aria-description={
+            oneShot && !disabled ? "Arrows browse. Enter, Space or a number answers." : undefined
+          }
           data-pad-layout={rows ? "chromatic" : "row"}
           className={rows ? "grid w-full gap-y-1.5" : "flex flex-wrap gap-2"}
           style={
@@ -221,7 +268,12 @@ export function DegreePadAnswer(p: AnswerWidgetProps<"degree-pad">) {
           {set.map((d) => {
             const on = single && value[0] === d;
             const st = degreeStyle(d, theme);
-            const mark = single ? markOf(feedback, 0) : null;
+            const mark =
+              oneShot && on && feedback.state === "correct"
+                ? { ok: true, note: undefined }
+                : single
+                  ? markOf(feedback, 0)
+                  : null;
             const isAnswer = single && correct?.[0] === d;
             return (
               // biome-ignore lint/a11y/useAriaPropsSupportedByRole: the role is chosen at runtime (radio for one answer, checkbox or group for several)
@@ -229,11 +281,14 @@ export function DegreePadAnswer(p: AnswerWidgetProps<"degree-pad">) {
                 key={d}
                 type="button"
                 data-degree={d}
+                data-enter={oneShot ? "native" : undefined}
                 role={single ? "radio" : undefined}
                 aria-checked={single ? on : undefined}
+                aria-description={oneShot && on && mark ? (mark.ok ? "Correct" : "Incorrect") : undefined}
                 aria-disabled={disabled || undefined}
                 aria-label={`${degreeSpoken(d)}${syllables ? `, ${SYLLABLES[d]}` : ""}${isAnswer ? " (the answer)" : ""}`}
-                tabIndex={single ? ((value[0] ?? set[0]) === d ? 0 : -1) : 0}
+                tabIndex={single ? ((value[0] ?? browsing ?? set[0]) === d ? 0 : -1) : 0}
+                onFocus={oneShot && !disabled ? () => setBrowsing(d) : undefined}
                 onClick={() => pick(d)}
                 className={clsx(
                   "relative flex flex-col items-center justify-center rounded-card border-2 font-semibold tabular-nums transition-[filter,border-color]",
@@ -261,10 +316,39 @@ export function DegreePadAnswer(p: AnswerWidgetProps<"degree-pad">) {
                   <span className="mt-1 text-[0.75rem] leading-none font-medium">{SYLLABLES[d]}</span>
                 ) : null}
                 {on && mark ? <MarkBadge mark={mark.ok ? "ok" : "bad"} note={mark.note} /> : null}
+                {oneShot && isAnswer && !rows && (
+                  <span className="absolute -top-2 rounded bg-surface px-1 text-[0.65rem] leading-4 font-medium text-text">
+                    answer
+                  </span>
+                )}
               </button>
             );
           })}
         </div>
+        {!single && !disabled && value.length > 0 && (
+          <div className="flex flex-wrap items-center gap-x-3 text-sm text-text-2">
+            <span aria-live="polite">
+              {slot !== null && slot < value.length
+                ? `Pick a degree to replace note ${slot + 1}.`
+                : full
+                  ? "Line full. Select a note to change it."
+                  : "Select a note to change it."}
+            </span>
+            <button
+              type="button"
+              className="min-h-9 underline"
+              data-enter="native"
+              onClick={() => {
+                setSlot(null);
+                setPrefix(null);
+                onChange([]);
+                root.current?.querySelector<HTMLButtonElement>("[data-degree]")?.focus();
+              }}
+            >
+              Clear line
+            </button>
+          </div>
+        )}
         <p className="sr-only" aria-live="polite">
           {prefix ? `${prefix} — now a digit` : ""}
         </p>

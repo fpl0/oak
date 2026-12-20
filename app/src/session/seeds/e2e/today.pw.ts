@@ -58,7 +58,7 @@ test("C1 ready: a capstone day whose warm-up sings; Alt+P pauses; a second brows
   if (warm.warmup.items.some((i) => i.mic)) await expect(row).toContainText("with singing");
   else await expect(row).not.toContainText("with singing");
   await expect(page.getByTestId("setlist").locator('[data-row="new"]')).toContainText(
-    "the draft is the Make",
+    "your draft saves as you work",
   );
   await expect(page.getByTestId("setlist").locator('[data-row="make"]')).toHaveCount(0);
   await matrix(page, "today-capstone", today);
@@ -107,12 +107,13 @@ test("C1 ready: a capstone day whose warm-up sings; Alt+P pauses; a second brows
   await page.setViewportSize({ width: 1440, height: 900 });
 
   // Another browser (its own storage, its own tab id): Today does not join the open session (decision of
-  // 2026-11-13, d21). It offers to start one of its own and says that another tab has one open.
+  // 2026-11-13, d21). It offers to start one of its own and explains how to resume the first.
   const other = await secondBrowser(browser);
   await today(other);
   await expect(other.getByTestId("today-card")).toHaveAttribute("data-state", "capstone");
   await expect(other.getByTestId("start-session")).toHaveText(/Start session/);
-  await expect(other.getByTestId("other-tab")).toContainText("Another tab has a session open.");
+  await expect(other.getByTestId("other-tab")).toContainText("One unfinished session.");
+  await expect(other.getByTestId("other-tab")).toContainText("resume there");
   await other.getByTestId("start-session").click();
   await other.waitForURL(/\/session\/?$/);
   await expect(other.getByTestId("session-header")).toBeVisible();

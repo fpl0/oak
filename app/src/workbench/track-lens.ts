@@ -7,7 +7,7 @@
 // `@oak/theory` (`chordScales`, `tritoneSub`, `backdoor`, `diminishedPassing`, `polyrhythm`, `polymeterPeriod`,
 // `lateMs`, `swingRatio`, `meterGroups`, `REGISTER_ROLES`), at the piece's own tempo. Pure: track-lens.test.ts runs it
 // on real Strudel output. A lens draws nothing for a piece with nothing to show (no clave, one pulse, one key).
-import type { KeySpec, MeterId, MeterSpec, NEvent } from "@oak/content-kit";
+import type { KeySpec, MeterId, MeterSpec, NEvent, PickupSpec } from "@oak/content-kit";
 import { R } from "@oak/content-kit";
 import {
   claveView,
@@ -15,6 +15,7 @@ import {
   feelView,
   type HarmonyView,
   type Normalized,
+  patternedSwing,
   type RegisterClashView,
   registerClashView,
   type TensionNoteView,
@@ -32,11 +33,13 @@ import {
   chordScales,
   claveSteps,
   diminishedPassing,
+  isQuartal,
   jazzSymbol,
   lateMs,
   METERS,
   meterGroups,
-  parseChordSymbol,
+  parseChordWithBass,
+  pcOf,
   polymeterPeriod,
   REGISTER_ROLES,
   toCode,
@@ -75,7 +78,7 @@ const EXTENSION_SEMIS: Readonly<Record<string, number>> = {
 /** The extension a symbol names that this note is (E in Dm9: "9"), or `null` for a 7th-chord tone or a 6. */
 export function namedExtension(chord: string, midi: number): string | null {
   try {
-    const parsed = parseChordSymbol(chord);
+    const parsed = parseChordWithBass(chord);
     if (!parsed) return null;
     const semis = (((midi - parsed.rootPc) % 12) + 12) % 12;
     const named = jazzSymbol(chord).extensions.filter((x) => x in EXTENSION_SEMIS);
@@ -126,6 +129,7 @@ export const VOICING_WORDS: Readonly<Record<string, string>> = {
   shell: "shell",
   "rootless-a": "rootless A",
   "rootless-b": "rootless B",
+  quartal: "quartal",
   close: "close",
   "drop-2": "drop-2",
   spread: "spread",
@@ -159,8 +163,9 @@ interface SlotLike {
   code: string;
 }
 
-const chordOf = (code: string): ChordId | null => parseChordSymbol(code);
+const chordOf = (code: string): ChordId | null => parseChordWithBass(code);
 const DOMINANT = new Set(["7", "9", "13", "7b9", "7#9", "7#11", "7b13", "7alt", "7sus4"]);
+const TRITONE_DOMINANT = new Set(["7", "9", "13", "7b9", "7#9", "7#11", "7b13", "7alt"]);
 const MAJORISH = new Set(["maj", "maj7", "maj9", "6", "69", "maj7#11"]);
 
 /** A substitution a chord makes before the next one, by the devices of the jazz track (theory). */
@@ -168,16 +173,22 @@ export function substitutionOf(
   a: ChordId,
   b: ChordId | null,
   prev: ChordId | null,
+  key: KeySpec | null = null,
 ): { sub: string; words: string } | null {
   if (!b) return null;
-  if (DOMINANT.has(a.quality) && mod12(a.rootPc - b.rootPc) === 1) {
+  if (TRITONE_DOMINANT.has(a.quality) && mod12(a.rootPc - b.rootPc) === 1) {
     const v = tritoneSub(a);
     return {
       sub: "tritone sub",
       words: `${chordSymbolText(toCode(a), "jazz")} stands in for ${chordSymbolText(toCode({ ...v, quality: "7" }), "jazz")}: the same 3rd and 7th, a tritone away, resolving down a half step`,
     };
   }
-  if (DOMINANT.has(a.quality) && mod12(b.rootPc - a.rootPc) === 2 && MAJORISH.has(b.quality)) {
+  if (
+    DOMINANT.has(a.quality) &&
+    mod12(b.rootPc - a.rootPc) === 2 &&
+    MAJORISH.has(b.quality) &&
+    (!key || b.rootPc === pcOf(key.tonic))
+  ) {
     return {
       sub: "backdoor",
       words: `${chordSymbolText(toCode(a), "jazz")} is ♭VII7 of ${chordSymbolText(toCode(b), "jazz")}: the backdoor, coming home from a whole step below`,
@@ -204,6 +215,8 @@ export function regionJazz(
   regionSlots: readonly number[],
   voicings: readonly VoicedChord[],
   key: KeySpec | null,
+  regionSymbols?: readonly string[],
+  keyAtBar?: (bar: number) => KeySpec | null,
 ): RegionJazz[] {
   const chords = regionSlots.map((s) => {
     const slot = slots[s];
@@ -212,22 +225,32 @@ export function regionJazz(
       : null;
   });
   return chords.map((c, i) => {
+    const regionSymbol = regionSymbols?.[i];
     if (!c?.chord)
-      return { jazz: c?.code ?? "", voicing: null, scale: null, scaleId: null, sub: null, subWords: null };
+      return {
+        jazz: regionSymbol ? chordSymbolText(regionSymbol, "jazz") : (c?.code ?? ""),
+        voicing: null,
+        scale: null,
+        scaleId: null,
+        sub: null,
+        subWords: null,
+      };
     const next = chords[i + 1]?.chord ?? null;
     const prev = chords[i - 1]?.chord ?? null;
     const to = chords[i + 1]?.from ?? Number.POSITIVE_INFINITY;
+    const bar = Math.floor(c.from + 1e-9) + 1;
+    const regionKey = keyAtBar?.(bar) ?? key;
     const scaleId =
       chordScales(c.chord, {
-        ...(key ? { key } : {}),
+        ...(regionKey ? { key: regionKey } : {}),
         ...(next ? { next } : {}),
       })[0] ?? null;
     const inRegion = voicings.filter((v) => v.at >= c.from - 1e-9 && v.at < to - 1e-9);
     // A hand voicing in the region wins over a dictionary line beside it (the learner's own shape is the point).
     const voiced = inRegion.find((v) => v.label !== "dictionary voicing") ?? inRegion[0];
-    const sub = substitutionOf(c.chord, next, prev);
+    const sub = substitutionOf(c.chord, next, prev, regionKey);
     return {
-      jazz: chordSymbolText(c.code, "jazz"),
+      jazz: chordSymbolText(regionSymbol || c.code, "jazz"),
       voicing: voiced ? voiced.label : null,
       scale: scaleId ? CHORD_SCALE_NAMES[scaleId] : null,
       scaleId,
@@ -238,23 +261,32 @@ export function regionJazz(
 }
 
 /** The ii–V brackets of the chord lens (`twoFiveView`), placed on the time axis of the chord band. */
-export function twoFiveBrackets(n: Normalized, meter: MeterId, slots: readonly SlotLike[]): TwoFiveBracket[] {
+export function twoFiveBrackets(
+  n: Normalized,
+  meter: MeterId,
+  slots: readonly SlotLike[],
+  pickup?: PickupSpec | null,
+): TwoFiveBracket[] {
   let pairs: ReturnType<typeof twoFiveView>;
   try {
-    pairs = twoFiveView(n, { meter });
+    pairs = twoFiveView(n, { meter, ...(pickup ? { pickup } : {}) });
   } catch {
     return [];
   }
+  const barShift = pickup ? 0 : 1;
   const out: TwoFiveBracket[] = [];
   for (const p of pairs) {
     // The ii's slot: the first slot of its bar that carries the ii; the V's ends the bracket.
-    const i = slots.findIndex(
-      (s, k) =>
-        Math.floor(R.toNum(s.span[0] as [number, number]) + 1e-9) + 1 === p.bar &&
-        sameChord(s.code, p.ii) &&
-        slots[k + 1] !== undefined &&
-        sameChord((slots[k + 1] as SlotLike).code, p.v),
-    );
+    const find = (shift: number) =>
+      slots.findIndex(
+        (s, k) =>
+          Math.floor(R.toNum(s.span[0] as [number, number]) + 1e-9) + shift === p.bar &&
+          sameChord(s.code, p.ii) &&
+          slots[k + 1] !== undefined &&
+          sameChord((slots[k + 1] as SlotLike).code, p.v),
+      );
+    const primary = find(barShift);
+    const i = primary >= 0 ? primary : pickup ? find(1) : -1;
     if (i < 0) continue;
     const ii = slots[i] as SlotLike;
     const v = slots[i + 1] as SlotLike;
@@ -268,8 +300,8 @@ export function twoFiveBrackets(n: Normalized, meter: MeterId, slots: readonly S
   return out;
 }
 const sameChord = (a: string, b: string): boolean => {
-  const x = parseChordSymbol(a);
-  const y = parseChordSymbol(b);
+  const x = parseChordWithBass(a);
+  const y = parseChordWithBass(b);
   return !!x && !!y && x.rootPc === y.rootPc && x.quality === y.quality;
 };
 
@@ -370,20 +402,37 @@ function evenPulses(events: readonly NEvent[], span: number, bars: number): numb
 }
 const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
 
+/** Count steps in one mini-notation layer, expanding `!n` repeats and `@n` elongation weights. */
+function layerSteps(layer: string): number {
+  let total = 0;
+  for (const tok of layer.trim().split(/\s+/).filter(Boolean)) {
+    let weight = 1;
+    for (const m of tok.matchAll(/[!@](\d+)/g)) weight *= Math.max(1, Number(m[1]));
+    total += weight;
+  }
+  return total;
+}
+
 /** "{rim rim cb}%4": the steps of a polymeter's cycle and how many play in a bar. */
 export function polymeterOf(code: string): { part: string; length: number; perBar: number } | null {
   const re = /\{([^{}]+)\}%(\d+)/g;
   for (let m = re.exec(code); m; m = re.exec(code)) {
-    const body = (m[1] as string).split(",")[0] ?? "";
-    const steps = body
-      .replace(/<[^>]*>|\[[^\]]*\]/g, " x ")
-      .split(/\s+/)
-      .filter(Boolean).length;
     const perBar = Number(m[2]);
-    if (steps < 2 || perBar < 1) continue;
+    if (perBar < 1) continue;
+    // Collapse grouped brackets first (preserving trailing !n/@n) so commas inside chords do not split layers.
+    let collapsed = m[1] as string;
+    for (let pass = 0; pass < 4; pass++) {
+      const next = collapsed.replace(/<[^<>]*>|\[[^[\]]*\]/g, "x");
+      if (next === collapsed) break;
+      collapsed = next;
+    }
     const before = code.slice(0, m.index);
     const label = [...before.matchAll(/^\s*([A-Za-z_]\w*)\s*:/gm)].pop()?.[1] ?? "";
-    return { part: label, length: steps, perBar };
+    const layers = collapsed.split(",");
+    for (const layer of layers) {
+      const steps = layerSteps(layer);
+      if (steps >= 2 && polymeterPeriod(steps, perBar) > 1) return { part: label, length: steps, perBar };
+    }
   }
   return null;
 }
@@ -434,7 +483,7 @@ export function polyLanes(n: Normalized, code: string, bars: number): PolyLanes 
           b: lane(lo),
           span,
           together,
-          text: `${hi.k} against ${lo.k}${span === 1 ? " a bar" : " a half bar"}: ${hi.p.name} and ${lo.p.name} meet only on the ${span === 1 ? "downbeat" : "beat"}`,
+          text: `${hi.k} against ${lo.k}${span === 1 ? " a bar" : " a half bar"}: ${hi.p.name} and ${lo.p.name} meet only on ${span === 1 ? "the downbeat" : "the half bar"}`,
         };
       }
   }
@@ -455,7 +504,7 @@ export interface TrackFeel {
   /** "keys: 48 ms behind the grid" / "hats: Swing 16ths · 3:2". */
   text: string;
   medianMs: number;
-  swing: { subdivision: 8 | 16; ratio: number } | null;
+  swing: { subdivision: 8 | 16; ratio: number | null } | null;
 }
 export interface MicroLens {
   marks: ReadonlyMap<string, TimingMark>;
@@ -469,10 +518,11 @@ export function ratioText(r: number): string {
     [2, 1],
     [4, 3],
     [5, 3],
+    [11, 9],
     [5, 4],
     [3, 1],
   ] as const)
-    if (Math.abs(r - a / b) < 0.03) return `${a}:${b}`;
+    if (Math.abs(r - a / b) < (b === 9 ? 0.012 : 0.03)) return `${a}:${b}`;
   return `${r.toFixed(2)}:1`;
 }
 
@@ -483,7 +533,7 @@ const msText = (ms: number): string =>
 export const ON_GRID_MS = 2;
 
 /** Divisions of a bar a note may be written on: straight, triplet, quintuplet and odd-meter grids. */
-const WRITTEN_GRIDS = [16, 12, 24, 10, 20, 14, 18, 28, 36];
+const WRITTEN_GRIDS = [16, 32, 12, 24, 10, 20, 14, 18, 28, 36];
 /** Whether a bar position lies exactly on one of the written divisions (`WRITTEN_GRIDS`). */
 export function onWrittenGrid(x: number): boolean {
   return WRITTEN_GRIDS.some((n) => Math.abs(x * n - Math.round(x * n)) < 1e-6);
@@ -498,8 +548,10 @@ export function microLens(
   n: Normalized,
   meter: MeterId | MeterSpec,
   swing: readonly { track: string; swung: 8 | 16 | null; ratio: number | null }[],
+  code = "",
 ): MicroLens {
   const m = typeof meter === "string" ? METERS[meter] : meter;
+  const byBar = patternedSwing(code, n.byTrack, m.id);
   const bpm = n.bpm || 120;
   const sixteenths = m.den === 8 ? m.num * 2 : m.unitsPerBar * 4;
   const marks = new Map<string, TimingMark>();
@@ -513,16 +565,26 @@ export function microLens(
   for (const [track, es] of Object.entries(n.byTrack)) {
     if (track.startsWith("band.") || es.length === 0) continue;
     const sw = swing.find((s) => s.track === track && s.swung !== null);
-    const grid = sw ? (sw.swung === 8 ? sixteenths / 2 : sixteenths) : sixteenths;
+    const changing = sw ? undefined : byBar.get(track);
     for (const e of es) {
       const x = R.toNum(e.onset);
       // A note on a written division (a triplet, a quintuplet, the beat of an odd meter) is on its grid: only a
       // nudge off every division is microtiming. A swung track is measured against its straight places.
-      if (!sw && onWrittenGrid(x)) continue;
-      const at = Math.round(x * grid) / grid;
+      const sub = sw?.swung ?? changing?.get(Math.floor(x))?.subdivision;
+      if (!sub && onWrittenGrid(x)) continue;
+      const grid = sub === 8 ? sixteenths / 2 : sixteenths;
+      let at = Math.round(x * grid) / grid;
+      if (sub === 8) {
+        // Measure swung 8ths against the odd 8th position (2k+1)/grid so heavy swing (e.g. 3/16 = 3:1)
+        // reads as behind the odd 8th rather than ahead of the next beat.
+        const pos = x * grid;
+        const beatFloor = Math.floor(pos / 2) * 2;
+        const frac = pos - beatFloor;
+        if (frac > 0.5 && frac <= 1.75) at = (beatFloor + 1) / grid;
+      }
       const ms = lateMs(x - at, bpm, m);
       if (Math.abs(ms) < ON_GRID_MS) continue;
-      marks.set(e.id, { kind: sw ? "swing" : "micro", gridAt: at, ms });
+      marks.set(e.id, { kind: sub ? "swing" : "micro", gridAt: at, ms });
     }
     const f = feel.find((t) => t.track === track);
     if (sw && sw.ratio !== null) {
@@ -531,6 +593,16 @@ export function microLens(
         text: `${track}: Swing ${sw.swung === 8 ? "8ths" : "16ths"} · ${ratioText(sw.ratio)}`,
         medianMs: f?.medianOffsetMs ?? 0,
         swing: { subdivision: sw.swung as 8 | 16, ratio: sw.ratio },
+      });
+    } else if (changing?.size) {
+      const changes = [...changing].sort(([a], [b]) => a - b);
+      const subdivision = changes[0]?.[1].subdivision ?? 8;
+      const labels = changes.slice(0, 4).map(([i, b]) => `bar ${i + 1} · ${ratioText(b.ratio)}`);
+      tracks.push({
+        track,
+        text: `${track}: Swing ${subdivision}ths · ${labels.join(", ")}${changes.length > 4 ? "…" : ""}`,
+        medianMs: f?.medianOffsetMs ?? 0,
+        swing: { subdivision, ratio: null },
       });
     } else if (f && Math.abs(f.medianOffsetMs) >= ON_GRID_MS) {
       tracks.push({
@@ -611,10 +683,15 @@ export function densityLens(
   meter: MeterId,
   bars: number,
   sections: readonly { startBar: number; bars: number; text: string }[],
+  includeBand = false,
 ): DensitySpan[] | null {
   let rows: ReturnType<typeof densityView>;
   try {
-    rows = densityView(n, { meter, bars });
+    const learnerBars = new Set(n.all.map((e) => R.floor(e.onset)));
+    const useBand =
+      n.band.length > 0 && (includeBand || n.band.some((e) => !learnerBars.has(R.floor(e.onset))));
+    const source = useBand ? { ...n, all: [...n.all, ...n.band] } : n;
+    rows = densityView(source, { meter, bars });
   } catch {
     return null;
   }
@@ -634,6 +711,8 @@ export function densityLens(
     const onsets = avg((x) => x.onsetsPerBar);
     const poly = avg((x) => x.polyphony);
     const partsN = r.reduce((a, x) => Math.max(a, x.parts), 0);
+    const onsetsText = round1(onsets);
+    const polyText = round1(poly);
     return {
       from: s.from,
       to: s.from + s.bars,
@@ -642,9 +721,10 @@ export function densityLens(
       polyphony: poly,
       parts: partsN,
       level: 0,
-      text: `${s.label}: ${round1(onsets)} onsets a bar, ${round1(poly)} notes each, ${partsN} part${partsN === 1 ? "" : "s"}`,
+      text: `${s.label}: ${onsetsText} onset${onsetsText === "1" ? "" : "s"} a bar, ${polyText} note${polyText === "1" ? "" : "s"} each, ${partsN} part${partsN === 1 ? "" : "s"}`,
     };
   });
+  if (out.every((s) => s.parts === 0 && s.onsetsPerBar === 0)) return null;
   const top = Math.max(1e-9, ...out.map((s) => s.onsetsPerBar * Math.max(1, s.polyphony)));
   for (const s of out) s.level = (s.onsetsPerBar * Math.max(1, s.polyphony)) / top;
   return out;
@@ -701,9 +781,17 @@ export interface TrackContext {
   code: string;
   meter: MeterSpec;
   key: KeySpec | null;
+  /** Per-bar (1-based) key lookup for modulating pieces (`keyAtBarOf(plan, bar)`). */
+  keyAtBar?: (bar: number) => KeySpec | null;
   bars: number;
-  harmony: { view: Pick<HarmonyView, "slots">; regions: readonly { slot: number }[] } | null;
+  pickup?: PickupSpec | null;
+  harmony: {
+    view: Pick<HarmonyView, "slots">;
+    regions: readonly { slot: number; symbol?: string }[];
+    piece?: Normalized;
+  } | null;
   sections: readonly { startBar: number; bars: number; text: string }[];
+  includeBandInDensity?: boolean;
   swing: readonly { track: string; swung: 8 | 16 | null; ratio: number | null }[];
 }
 
@@ -717,11 +805,12 @@ export function workbenchTrack(n: Normalized, ctx: TrackContext): WorkbenchTrack
       return fallback;
     }
   };
+  const chordPiece = ctx.harmony?.piece ?? n;
   const slots = (ctx.harmony?.view.slots ?? []) as unknown as SlotLike[];
   const jazzOf = (code: string) => safe(() => chordSymbolText(code, "jazz"), code);
   const voicings = safe(() => handVoicings(n, meter, slots), [] as VoicedChord[]);
   return {
-    tensions: safe(() => tensionMarks(tensionView(n, { meter }), jazzOf), new Map()),
+    tensions: safe(() => tensionMarks(tensionView(chordPiece, { meter }), jazzOf), new Map()),
     voicings,
     regions: safe(
       () =>
@@ -730,15 +819,17 @@ export function workbenchTrack(n: Normalized, ctx: TrackContext): WorkbenchTrack
           (ctx.harmony?.regions ?? []).map((r) => r.slot),
           voicings,
           ctx.key,
+          (ctx.harmony?.regions ?? []).map((r) => r.symbol ?? ""),
+          ctx.keyAtBar,
         ),
       [],
     ),
-    twoFives: safe(() => twoFiveBrackets(n, meter, slots), []),
+    twoFives: safe(() => twoFiveBrackets(chordPiece, meter, slots, ctx.pickup), []),
     clave: safe(() => claveLens(n, meter, ctx.bars), null),
     poly: safe(() => polyLanes(n, ctx.code, ctx.bars), null),
-    micro: safe(() => microLens(n, ctx.meter, ctx.swing), { marks: new Map(), tracks: [] }),
+    micro: safe(() => microLens(n, ctx.meter, ctx.swing, ctx.code), { marks: new Map(), tracks: [] }),
     registers: safe(() => registerLens(n, meter), null),
-    density: safe(() => densityLens(n, meter, ctx.bars, ctx.sections), null),
+    density: safe(() => densityLens(n, meter, ctx.bars, ctx.sections, ctx.includeBandInDensity), null),
     odd: oddMeterGrid(ctx.meter),
   };
 }
@@ -789,19 +880,48 @@ export function handVoicings(n: Normalized, meter: MeterId, slots: readonly Slot
       const top = midis[midis.length - 1] as number;
       const dict = dictionary.get(x);
       if (dict) {
-        out.push({ track: t, at: x, ids, top, chord: dict.chord, label: "dictionary voicing", roles: "" });
+        out.push({
+          track: t,
+          at: x,
+          ids,
+          top,
+          chord: chordSymbolText(dict.chord, "jazz"),
+          label: "dictionary voicing",
+          roles: "",
+        });
         continue;
       }
       const code =
         slots.find(at(x))?.code ??
         symbols.find((e) => R.toNum(e.onset) <= x + 1e-9 && R.toNum(R.add(e.onset, e.dur)) > x + 1e-9)
           ?.chordSymbol;
-      const chord = code ? parseChordSymbol(code) : null;
-      if (!chord || !code) continue;
+      const chord = code ? parseChordWithBass(code) : null;
+      if (!chord || !code) {
+        if (isQuartal(midis)) {
+          out.push({
+            track: t,
+            at: x,
+            ids,
+            top,
+            chord: "",
+            label: "quartal",
+            roles: "",
+          });
+        }
+        continue;
+      }
       const reading = voicingType(midis, chord);
       const label = VOICING_WORDS[reading.type] || "";
       if (!label) continue;
-      out.push({ track: t, at: x, ids, top, chord: code, label, roles: reading.roles.join(" ") });
+      out.push({
+        track: t,
+        at: x,
+        ids,
+        top,
+        chord: chordSymbolText(code, "jazz"),
+        label,
+        roles: reading.roles.map(tensionTag).join(" "),
+      });
     }
   }
   return out.sort((a, b) => a.at - b.at);

@@ -20,6 +20,10 @@
   color: var(--oak-issue);
   fill: var(--oak-issue);
 }
+.oak-si-host .oak-si-playing {
+  color: var(--oak-accent);
+  fill: var(--oak-accent);
+}
 .oak-si-surface {
   cursor: crosshair;
   touch-action: none;

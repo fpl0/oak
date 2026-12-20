@@ -73,6 +73,20 @@ export function scaleStart(spec: AnswerSpecOf<"scale-builder">): (number | strin
   return degrees.map((d) => lo + degreeSemis(d));
 }
 
+/**
+ * True when a `scale-builder` with `from` still holds the exact starting scale (sorted degree or MIDI set),
+ * so Check and "Start again" wait for the learner to move at least one note.
+ */
+export function scaleUnchanged(spec: AnswerSpecOf<"scale-builder">, value: unknown): boolean {
+  if (!spec.from || !Array.isArray(value)) return false;
+  const start = scaleStart(spec);
+  if (start.length === 0 || value.length !== start.length) return false;
+  const norm = (xs: readonly unknown[]) => [...xs].map(String).sort();
+  const a = norm(value);
+  const b = norm(start);
+  return a.every((x, i) => x === b[i]);
+}
+
 /** True when the value can be checked: every slot filled, something typed, something picked. */
 export function isComplete(spec: AnswerSpec, value: AnswerValue): boolean {
   switch (spec.ui) {
@@ -108,7 +122,7 @@ export function isComplete(spec: AnswerSpec, value: AnswerValue): boolean {
         value.every((x, i) => x !== "" || (spec.given ?? []).includes(i + 1))
       );
     case "scale-builder":
-      return Array.isArray(value) && value.length > 0;
+      return Array.isArray(value) && value.length > 0 && !scaleUnchanged(spec, value);
     // Wave 7: a grouping fills its bar with 2s and 3s; a Euclidean answer is a rhythm (1 ≤ k ≤ n, n ≥ 2).
     case "grouping":
       return Array.isArray(value) && groupingComplete(value as number[], groupingUnits(spec.meter).units);
@@ -285,7 +299,9 @@ export function incompleteReason(
       return `${n - have} of ${n} ${n - have === 1 ? "note is" : "notes are"} still empty.`;
     }
     case "scale-builder":
-      return "Pick the notes of the scale.";
+      return scaleUnchanged(spec, value)
+        ? "Move a note from the starting scale first."
+        : "Pick the notes of the scale.";
     case "grouping": {
       const { units, word } = groupingUnits(spec.meter);
       const left = units - sumOf(Array.isArray(value) ? (value as number[]) : []);

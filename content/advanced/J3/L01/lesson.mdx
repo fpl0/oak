@@ -1,7 +1,7 @@
 {/* J3.L01 Rootless A/B Voicings: prose only, one <Step> per step of lesson.ts. Code lives in lesson.ts. */}
 
 <Step id="S1">
-Your shells put the root at the bottom of every chord, where the bass already plays it. Here the trio comps a ii–V–I in F two ways, starting with your shells.
+The trio plays a ii–V–I in F two ways. Follow the space between the upright and the Rhodes.
 
 <Example id="rootless-trio" views="code,roll" autoplay />
 
@@ -13,13 +13,13 @@ What changed? The second take's chords are held a bar each here, over the bass, 
 
 <Example id="rootless-held" views="code,roll" />
 
-<OnPass>The root has gone to the bass. Gm7 is B♭ D F A, its 3rd, 5th, 7th and 9th stacked from the 3rd: an **A voicing**. C7 keeps three of those notes and moves one. B♭ D E A, its 7th, 9th, 3rd and 13th stacked from the 7th, is a **B voicing** (on a dominant the 13th stands in for the 5th). Fmaj7 is an A voicing again, so the hand hardly moves.</OnPass>
+<OnPass>The root has gone to the bass. Over the G bass the pianist colours Gm7 with B♭ D F A, its 3rd, 5th, 7th and 9th stacked from the 3rd: an **A voicing**. C7 keeps three of those notes and moves one. B♭ D E A, its 7th, 9th, 3rd and 13th stacked from the 7th, is a **B voicing** (in this dominant shape the 13th stands in for the 5th). Fmaj7 is an A voicing again, so the hand hardly moves.</OnPass>
 </Step>
 
 <Step id="S3">
 Now with your hands. Fmaj7 is F A C E, and its 9th is G.
 
-<OnPass>A C E G: Fmaj7 without its root, standing on its 3rd. Over an F in the bass it is the whole chord with a 9th on top.</OnPass>
+<OnPass>A C E G. The pianist leaves out F, starts on the 3rd and adds the 9th. Over an F in the bass it is the whole chord with a 9th on top.</OnPass>
 </Step>
 
 <Step id="S4">
@@ -35,7 +35,7 @@ The left-hand dictionary holds both shapes of each chord, so code can do what yo
 
 <Editor exercise="offset-to-b" />
 
-<OnPass>`.offset(1)` moved each chord one place up. In `lefthand` the next place is the other shape, so you hear B A B, the hand starting on F. `.offset(2)` would bring back the first shapes, an octave higher. Without an anchor the dictionary keeps every top note at or below C5, and in F that makes Fmaj7 jump to a B voicing. Set the anchor and the alternation holds.</OnPass>
+<OnPass>`.offset(-1)` moved each chord one place down into the middle of the keyboard. In `lefthand` the adjacent place is the other shape, so you hear B A B, the hand starting on F3. (`.offset(1)` gives the same B A B shapes an octave higher; `.offset(2)` or `.offset(-2)` brings back the first shapes an octave away.) Without an anchor the dictionary keeps every top note at or below C5, and in F that makes Fmaj7 jump to a B voicing. Set the anchor and the alternation holds.</OnPass>
 </Step>
 
 <Step id="S6">
@@ -43,17 +43,17 @@ With a melody on top, the comping's top note can land on the tune's own note.
 
 <Example id="duck" views="code,roll" />
 
-<OnPass>`.mode("duck")` leaves out the one note equal to the anchor, so the comping never doubles the tune: Gm7 and C7 play three notes under the vibes. The A3 in Fmaj7 stays, because only the anchor's own note is left out, not the same letter an octave lower. Duck takes nothing else away: the root was never in these shapes.</OnPass>
+<OnPass>`.mode("duck")` leaves out the note at the anchor’s exact pitch. Here the anchor follows the tune, so Gm7 and C7 play three notes under the vibes. The A3 in Fmaj7 stays, because only the anchor's own note is left out, not the same letter an octave lower. Duck takes nothing else away: the root was never in these shapes.</OnPass>
 </Step>
 
 <Step id="S7">
-Your shells gave the left hand three notes on top of the root. Now it plays four, leaves the root to the bass, and alternates between two shapes that sit close together. In your song these chords play the opening and the first four bars of each time through, under Oak's drums, bass and tune; the comping starts in shells.
+Your shells gave the left hand three notes in all, the root and two guide tones. Now it plays four, leaves the root to the bass, and alternates between two shapes that sit close together. In your song these chords play the opening and the first four bars of each time through, under Oak's drums, bass and tune; the comping starts in shells.
 
 <Make exercise="your-rootless-comping" />
 
 <CanDo id="cd.code.rootless" />
 
-Next: chords stacked in 4ths, named by the bass under them; then wider voicings, with the notes spread over two octaves.
+Try playing just the Rhodes part, then bringing back the bass. Sing the lowest Rhodes note across the first change. Which shape lets you keep the same note?
 
 <Recap />
 </Step>

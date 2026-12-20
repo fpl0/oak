@@ -58,17 +58,17 @@ export const U06: UnitSpec = {
   unit: "U06",
   title: "Diatonic Harmony",
   summary:
-    "Thirteen lessons on the chords of a key and what they do. The seven triads stacked on the seven degrees (`.add(n(\"…\"))` moves one stack onto any root) are the key's diatonic chords; they get Roman numerals, graded by degree and quality, never by string; they have jobs (home, away, tension) and phrases end with cadences. The ear learns to hear the bass first and to sing the roots, and then takes down whole loops in stages: bass, quality, numeral. The schemas the learner's genres run on are met as loops over the pop and jazz-soul Bands before they are named: the four-chord loop and its rotations (with the deceptive V→vi), doo-wop and three-chord rock (with the plagal IV→I). Then the pace of the changes (harmonic rhythm), a first taste of sevenths for the neo-soul loop, slash chords and the walking-down bass, and comping with `.struct()`. Oak 2.0 adds U06.L13, parallel chords: one shape moved by half steps, out of the key on purpose. Ear-training stage D continues (`fam.har.rn`, `fam.har.function`, `fam.har.cadence`, `fam.har.bass`, `fam.har.schema`, `fam.har.progression`). U06.CP follows U07.L01 in the default order; U06.L03 and later need U05.CP (contracts §7.6 rule 2).",
+    "Thirteen lessons on the chords of a key and what they do. The seven triads stacked on the seven degrees (`.add(n(\"…\"))` moves one stack onto any root) are the key's diatonic chords; they get Roman numerals, graded by degree and quality, never by string; they have jobs (home, away, tension) and phrases end with cadences. The ear learns to hear the bass first and to sing the roots, and then takes down whole loops in stages: bass, quality, numeral. The schemas the learner's genres run on are met as loops over the pop and jazz-soul Bands before they are named: the four-chord loop and its rotations (with the deceptive V→vi), doo-wop and three-chord rock (with the plagal IV→I). Then the pace of the changes (harmonic rhythm), a first taste of sevenths for the neo-soul loop, slash chords and the walking-down bass, and comping with `.struct()`. Oak 2.0 adds U06.L13, parallel chords: one shape moved by half steps, out of the key on purpose. Ear-training stage D continues (`fam.har.rn`, `fam.har.function`, `fam.har.cadence`, `fam.har.bass`, `fam.har.sing-bass`, `fam.har.schema`, `fam.har.progression`, `fam.har.motion`). U06.CP follows U07.L01 in the default order; U06.L03 and later need U05.CP (contracts §7.6 rule 2).",
   conventions: [
     'Chords in learner code are degree stacks moved with `.add(n("…"))`, written before `.scale()`: `n("[0,2,4]").add(n("<0 4 5 3>")).scale("C3:major")` is I V vi IV (contracts §0.4: `.add("…")` without `n()` changes nothing, and `.add(n(…))` after `.scale()` changes nothing). The number in `.add()` is the root\'s `n`, so a numeral\'s number is its degree minus one: "`n` counts from 0, so V is 4". That off-by-one (V written as 5) is the realistic mistake of the unit; every graded code step that turns numerals into code pins it.',
     '`chord()` and `.voicing()` are open (the U05.L07 gate is met by U05.L08). Learner code may use symbols anywhere a stack would do; tests include one passing answer in symbols where a step allows it. A voicing is graded only by pitch classes and the bass (contracts §6.7): never author a check on its octave, top note or note count. `chord("C/E")` is a lint error (STYLE §5.3): a slash chord is a stack whose lowest note is not the root, or a `bass:` track (U06.L11).',
     'Roman numerals from U06.L02: upper case major, lower case minor, ° diminished (`vii°`, also accepted as `viio`). Graded by degree, quality and (with `allow: ["inversions"]`, U06.L11) bass, never as strings: `rn-palette` answers, the `progression` and `contains-rn` rules, the `harmony` matcher. I against i is `harmony.rn-case`. Before U06.L02 a rule detail that prints numerals is overridden ("{label}: not yet.", U05.L01 S8); from U06.L02 the catalog text may stand. The grader prints vii° as `viio` today (reported); override where the learner reads it.',
     'Words that wait: "function", "tonic/predominant/dominant" as jobs (U06.L03; "tonic" as the home note is U03\'s), "cadence" and its kinds (U06.L04, deceptive U06.L06, plagal U06.L07), "schema" (U06.L06), "harmonic rhythm" (U06.L08), "seventh chord" (U06.L10), "pedal", "line cliché" (U06.L11), "comping" (U06.L12), "lead sheet" (U07.L09), "chord tone" (U07.L03). Seventh-chord names (Cmaj7, Dm7, G7) and their numerals (Imaj7) are U12\'s: U06.L10 says "one more 3rd" and "the 7th", and its code is `n("[0,2,4,6]")`.',
-    'Genres first: every schema is met as a loop that sounds like a record before it is named (contracts L5). `band.axis-4bar` carries the pop and jazz-soul feel (jazz-soul swings and plays sevenths, funk plays four-note chords from U06.L01). Its tracks: `["drums", "bass"]` when the learner\'s chords sit on its I V vi IV roots (U06.L02 S1, U06.L06, U06.L12); `["drums", "chords"]` when the learner writes the bass (U06.L05); `["drums"]` when the learner picks the chords (every other Make). A hook whose chords are not I V vi IV plays over the drums alone. A learner\'s chords never sound together with the Band\'s chords.',
+    'Genres first: every schema is met as a loop that sounds like a record before it is named (contracts L5). `band.axis-4bar` carries the pop and jazz-soul feel (jazz-soul swings and plays sevenths, funk plays four-note chords from U06.L01). Its tracks: `["drums", "bass"]` when the learner\'s chords sit on its I V vi IV roots (U06.L02 S1, U06.L06, U06.L12); `["drums"]` when the starter supplies piano chords and the learner writes the bass (U06.L05), or when the learner picks the chords. A hook whose chords are not I V vi IV plays over the drums alone. A learner\'s chords never sound together with the Band\'s chords.',
     "Keys: C major except where a step moves a loop to show that numerals travel (U06.L02 S2, S6–S8 in G). A step in another key declares the exercise `key`; the Make's `progression` is judged in that declared key (the grader does not yet read the learner's `.scale()`), so a Make never invites \"any key\".",
     "Staff and scaffolds (AUTHORING §6, U06 row): degree labels on the roll; the staff `grand` for chords over a bass, treble for chords alone; numerals under the staff and in the chord band from U06.L02 (`tb.feature.rn`), the function bands from U06.L03 (`tb.lens.function`). A step that opens a panel lists it in `ui.initialPanels` (planned feature `step.initial-panels`): `chords` from U06.L02, `function` from U06.L03.",
-    "Ear training stage D (contracts §7.3): `fam.har.rn` seeds in U06.L02 (concept), `fam.har.function` U06.L03, `fam.har.cadence` U06.L04 (level 2 adds IAC, level 3 PC and DC from U06.L07), `fam.har.bass` U06.L05, `fam.har.schema` U06.L06 (level 2 adds axis-vi and doo-wop from U06.L07), `fam.har.progression` U06.L09. A lesson seeds a family and plays at most one generator step of it; the engine runs the blocked-intro sets in the warm-ups.",
-    'Singing (U06.L05): the roots, on syllables with numbers shown (contracts §8.3). A sing step is never graded, never gates and declares `fallback: "identify"`; in Quiet mode it is skipped or replaced by the identify fallback.',
+    "Ear training stage D (contracts §7.3): `fam.har.rn` seeds in U06.L02 (concept), `fam.har.function` U06.L03, `fam.har.cadence` U06.L04 (level 2 adds IAC, level 3 PC and DC from U06.L07), `fam.har.bass` and `fam.har.sing-bass` U06.L05, `fam.har.schema` U06.L06 (level 2 adds axis-vi and doo-wop from U06.L07), `fam.har.progression` U06.L09. A lesson seeds a family and plays at most one generator step of it; the engine runs the blocked-intro sets in the warm-ups.",
+    'Singing (U06.L05): the roots, on syllables with numbers shown (contracts §8.3). The microphone measures the sung echo for practice. Singing never gates progress. With `fallback: "identify"`, Quiet mode lets the learner name the degrees without recording a singing score.',
     'U06\'s "Play from the page" step is U06.L11 S4: the walking bass under C G/B Am Am/G is shown on the bass staff of the grand staff only (no code, no roll), and written in code.',
     "Wave 4 shapes (AUTHORING §17) that U06 needs before some lessons can pass: `slot-choice` (U06.L03 S6, U06.L04 S5), `step.initial-panels` (U06.L03 S3, U06.L09 S2), `dictation.stage-answers` (U06.L09 S2), `by-ear.parts` (U06.L09 S3), `chord-qualities` (U06.L10 Make), `chord-inversions` (U06.L11 Make) and rn-palette inversions graded with the bass (U06.L11 S5; the grader's `sameRn` drops the inversion today). Until they move into `IMPLEMENTED`, content:check reports them; U06.L01, L02, L05–L08 and L12 use only implemented kinds.",
     'Feedback the grader emits on U06 steps (pin what `bun run content:check <id> --verbose` prints): `harmony.pcset` (a chord with other notes, the numeral read as `n`), `harmony.bass` / `harmony.inversion` (the lowest note), `harmony.rn-case` (VI for vi), `id.wrong` (override where the catalog says "Listen to both" on a reading item, U06.L02 S5), `code.unchanged`, `code.edit-outside`, `kb.missing-note` / `kb.extra-note` / `kb.bass`, `rhythm.displaced` / `rhythm.missing` (the comping steps), `melody.wrong-degree` (a bass line by ear), `rubric.unmet` (its detail names the chords in numerals from U06.L02).',
@@ -143,16 +143,13 @@ export const U06: UnitSpec = {
       wrapAt: 5,
       make: {
         brief:
-          "Write a four-bar loop from the seven chords of C with `.add()`, over the drums. Use at least one chord the four-chord loop never had: the one on degree 2, 3 or 7.",
+          "Play triads in all four bars with at least two different harmonies. Include a chord on degree 2, 3 or 7.",
         required: {
-          rule: "contains-rn",
-          label: "A chord on degree 2, 3 or 7",
-          why: '`contains-rn` with `rn: ["ii", "iii", "viio"]`, `min: 1`. The starter is the U05 loop (1 5 6 4) in `.add()` form. The rule\'s detail names numerals (U06.L02\'s): override `rubric.unmet` with "{label}: not yet."',
+          rule: "custom",
+          label: "A new chord joins a four-bar loop",
+          why: "`triad-phrase` listens for the chord on 2, 3 or 7 and at least one other chord. Multiple attacks and changes within the bar work too.",
         },
-        suggestions: [
-          'a bass line on the roots (`tracks` with `roles: ["bass"]`)',
-          'the chords between C3 and C5 (`range` `within: ["c3", "c5"]`)',
-        ],
+        suggestions: ["a bass line", "chords between C3 and C5"],
         band: "band.axis-4bar",
         tracks: ["drums"],
         flavours:
@@ -309,7 +306,7 @@ export const U06: UnitSpec = {
           exercise: "predict",
           answer: ["choice"],
           minutes: 0.5,
-          what: "Stop the loop after one of its bars: after which one do you most want to hear the next chord? (`choose`: bar 3, V)",
+          what: "Sing the four downbeats. Which bar opens on the leading tone and which chord supports it? (`choose`: bar 3, V)",
         },
         {
           kind: "investigate",
@@ -355,17 +352,13 @@ export const U06: UnitSpec = {
       ],
       wrapAt: 4,
       make: {
-        brief:
-          "Write a four- or eight-bar phrase over the drums: start at home, go away, build tension, come home. Your choice of chords for each job.",
+        brief: "Give the four bars that end the song a home opening, an away chord and a V to I close.",
         required: {
-          rule: "contains-rn",
-          label: "The tension chord goes home: V then I",
-          why: '`contains-rn` with `rn: ["V"]`, `min: 1`, `mustResolve: true`: a V followed by I. The starter is I IV I IV, which never builds tension.',
+          rule: "custom",
+          label: "Start at home, visit IV or ii, then end V to I",
+          why: "`triad-phrase` accepts I, vi or iii to begin and looks for IV or ii before the final V to I.",
         },
-        suggestions: [
-          'something away before the tension (`contains-rn` `rn: ["ii", "IV"]`, `min: 1`)',
-          'a tune that ends on 1 (`ends-on-degree` `["1"]`)',
-        ],
+        suggestions: ["a tune that ends on degree 1"],
         band: "band.axis-4bar",
         tracks: ["drums"],
         flavours: "Drums only from the Band; the jazz-soul starter plays on `rhodes`.",
@@ -415,7 +408,7 @@ export const U06: UnitSpec = {
           exercise: "identify",
           answer: ["choice"],
           minutes: 0.5,
-          what: "Two audio cards: bars 1–4 and bars 5–8 of the hook. Which phrase sounds finished?",
+          what: "Two audio cards: bars 1–4 and bars 5–8 of the hook. Which phrase ends on its opening chord?",
           term: ["term.cadence", "term.half-cadence"],
         },
         {
@@ -423,7 +416,7 @@ export const U06: UnitSpec = {
           exercise: "run-investigate",
           answer: ["choice", "number"],
           minutes: 1,
-          what: "The last two bars twice, the tune ending on 1 and then on 3 over the same V–I: which ending is more final (choice: on 1); the degree of the tune's last note in the first one (number: 1).",
+          what: "The last two bars twice, the tune ending on 1 and then on 3 over the same V–I: which ending places the tune an octave above the lowest piano note (choice: first); the degree of the tune's last note in the first one (number: 1).",
           term: "term.authentic-cadence",
         },
         {
@@ -461,16 +454,13 @@ export const U06: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          "Write eight bars of chords over the drums: let bar 4 wait on V, and bring bar 8 home with V to I. Add a tune that lands on 1 if you like.",
+          "Give both phrases chords. Move to V by the end of bar 4, then close with V to I in bars 7 and 8.",
         required: {
-          rule: "cadence",
-          label: "Bar 8 comes home: V to I",
-          why: '`cadence` with `types: ["PAC", "IAC"]`, `at: "last"`. The starter is the hook\'s first four bars twice, which ends on V.',
+          rule: "custom",
+          label: "Bar 4 waits and bar 8 comes home",
+          why: "`triad-phrase` reads all eight bars, including the actual bass of the last chord. A 3rd under the final C works, a 5th leaves G in the bass.",
         },
-        suggestions: [
-          'bar 4 waits on V (`cadence` `types: ["HC"]`, `at: { bar: 4 }`)',
-          "a tune that ends on 1 over the last I (`ends-on-degree`)",
-        ],
+        suggestions: ["a tune that ends on degree 1"],
         band: "band.axis-4bar",
         tracks: ["drums"],
         flavours:
@@ -520,7 +510,7 @@ export const U06: UnitSpec = {
           answer: ["mic"],
           minutes: 1.5,
           wave3: ["sing-degrees"],
-          what: 'Sing the roots with the loop: degrees 1 5 6 4, one a bar (`mode: "degree"`, `labels: "syllables"`, `cents: "learner"`, `fallback: "identify"`). Not graded.',
+          what: "Echo the roots of the loop, degrees 1 5 6 4, one a bar. This seeds `fam.har.sing-bass`. The sung line uses the learner’s tolerance. Quiet mode offers degree identification and leaves singing unscored.",
         },
         {
           kind: "ear",
@@ -549,28 +539,31 @@ export const U06: UnitSpec = {
           exercise: "code-make",
           answer: ["code"],
           minutes: 2.75,
-          what: "A bass line of your own under the Band's chords.",
+          what: "A bass line of your own under the chord track.",
         },
       ],
       wrapAt: 3,
       make: {
         brief:
-          "The Band plays drums and the four-chord loop. Write its bass line: a note of the chord on every downbeat (the root is the safe one), anything you like between.",
+          "Keep the four chords C, G, Am and F. Start each bar below its chord on a root, 3rd or 5th. Choose your own rhythm and notes between.",
         required: {
-          rule: "chord-tones-strong",
+          rule: "custom",
           label: "A note of the chord on every downbeat",
-          why: '`chord-tones-strong` with `melody: "bass"`, `harmony: "band.chords"`, `strength: "downbeat"`, `minRatio: 1`. The starter plays C under every bar.',
+          why: "`bass-against-chords` checks that each downbeat of the bass line is a member of its chord. The chart must still play on the chords line.",
         },
         suggestions: [
           'the line stays low (`range` on `bass`, `within: ["c1", "c3"]`)',
           "at least four different notes (`distinct-pitches` ≥ 4)",
         ],
         band: "band.axis-4bar",
-        tracks: ["drums", "chords"],
+        tracks: ["drums"],
         flavours:
-          "The Band's drums and chords follow the flavour (jazz-soul: sevenths, swung; a 7th on a downbeat is a chord note too); the bass is the learner's `ebass` or `upright`.",
+          "The Band’s drums follow the flavour. The learner writes the bass under the piano chords in the starter.",
       },
-      srs: [{ family: "fam.har.bass", mode: "seed", level: 1 }],
+      srs: [
+        { family: "fam.har.sing-bass", mode: "seed", level: 1 },
+        { family: "fam.har.bass", mode: "seed", level: 1 },
+      ],
       singOn: "syllables",
       mistakes: [
         "S4: a root a degree off (5 for 6): `melody.wrong-degree`; the right roots in a higher octave: passes (`any-octave`); the unchanged starter: `code.unchanged`",
@@ -584,7 +577,7 @@ export const U06: UnitSpec = {
       notes: [
         'Contracts §7.6 and §8: the sing step never gates and is not graded; Quiet mode replaces it with the identify fallback ("Which degrees did the bass play?").',
         "S4's stimulus is fixed code (I vi IV V in C, roots only plus the chords), so it has tests: the reference, the roots an octave up (pass), a wrong degree, the unchanged starter.",
-        "The Make reads the Band's chords (`band.chords`), so it is the first Make whose required rule depends on the Band; every flavour's chords are I V vi IV, so the rule does not change with the flavour (AUTHORING §8 rule 6).",
+        "The Make reads the starter’s `chords` track. I V vi IV stays the same in all five flavours.",
       ],
     },
     {
@@ -599,7 +592,7 @@ export const U06: UnitSpec = {
       meter: "4/4",
       bpm: 96,
       canDo: [],
-      uses: [...BASE, ...VOICED, RN, "tb.lens.function", "snd.pad"],
+      uses: [...BASE, ...VOICED, "tb.dict.triads", "tb.mode.below", RN, "tb.lens.function", "snd.pad"],
       steps: [
         { kind: "listen", exercise: "listen", minutes: 0.5, what: "The hook." },
         {
@@ -909,7 +902,12 @@ export const U06: UnitSpec = {
       canDo: ["cd.transcribe.chords"],
       uses: [...BASE, ...VOICED, RN, "tb.lens.function", "snd.pad"],
       steps: [
-        { kind: "listen", exercise: "listen", minutes: 0.5, what: "The hook, with its code hidden." },
+        {
+          kind: "listen",
+          exercise: "listen",
+          minutes: 0.5,
+          what: "Sing the four low notes from memory before listening for quality. Keep the code hidden.",
+        },
         {
           kind: "ear",
           exercise: "dictation",
@@ -1158,16 +1156,13 @@ export const U06: UnitSpec = {
       wrapAt: 5,
       make: {
         brief:
-          "Write a four- or eight-bar loop over the drums with a bass line that walks down by step, so at least one chord stands on its 3rd or 5th. Chords and bass are yours.",
+          "On the first three downbeats under C, G and Am, walk the bass down by step. Try C, B, A or E, D, C. Finish the loop your way.",
         required: {
-          rule: "chord-inversions",
-          label: "At least one chord with its 3rd or 5th in the bass",
-          why: "`chord-inversions` with `min: 1` (Wave 4, planned): the lowest sounding note across the learner's tracks at a chord's onset is not its root. The starter has a root bass.",
+          rule: "custom",
+          label: "Three descending bass notes with at least one inversion",
+          why: "`bass-against-chords` checks the sounding bass against C, G and Am. The downbeats descend by one or two half steps, with a 3rd or 5th in the bass at least once.",
         },
-        suggestions: [
-          "the bass moves by step (`step-ratio` on `bass` ≥ 0.75)",
-          "a pedal or a line cliché somewhere (no rule: listen for it)",
-        ],
+        suggestions: ["the bass moves by step (`step-ratio` on `bass` ≥ 0.75)", "a melody line on top"],
         band: "band.axis-4bar",
         tracks: ["drums"],
         flavours: "Drums only from the Band; the chords may be `piano`, `rhodes`, `organ` or `pad`.",
@@ -1241,7 +1236,7 @@ export const U06: UnitSpec = {
           exercise: "identify",
           answer: ["choice"],
           minutes: 0.5,
-          what: "Two audio cards under the same tune: chords on every beat, and comped on 2 and 4. In which one is the tune easier to hear?",
+          what: "Two audio cards under the same tune. Each has two chords per bar, on 1 and 3 or 2 and 4. Which starts both chords on the snare?",
         },
         {
           kind: "modify",
@@ -1262,16 +1257,13 @@ export const U06: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          "The Band plays drums and the 1 5 6 4 bass. Comp its four chords with `.struct()`: a rhythm that locks with the drums and leaves room for a tune.",
+          "Comp over the Band’s C, G, Am and F. Use `.struct()` on the chords, including at least one attack after a downbeat. Listen for space around the tune.",
         required: {
-          rule: "uses",
-          label: "The chords play a rhythm set with `.struct()`",
-          why: "`uses tb.struct`: the starter holds each chord for the whole bar.",
+          rule: "custom",
+          label: "Each bar has its chord, and the chord rhythm moves beyond a hit on beat 1",
+          why: "`chord-loop` checks `.struct()` on the chord line and listens for a chord attack after beat 1. A single short chord on beat 2 works as well as a busy pattern.",
         },
-        suggestions: [
-          "the chords sit on the bass (`progression` I V vi IV on `chords`)",
-          'a tune on top (`tracks` with `roles: ["melody"]`)',
-        ],
+        suggestions: ["a melody line"],
         band: "band.axis-4bar",
         tracks: ["drums", "bass"],
         flavours:
@@ -1292,7 +1284,7 @@ export const U06: UnitSpec = {
       notes: [
         '`.struct()` takes the rhythm from its pattern and the notes from the chain: on a stack, every hit plays the whole chord (evaluated: `"~ x ~ [~ x]"` hits at 1/4 and 7/8 of the bar).',
         "Comping rhythm is checked with the `events` matcher on onsets only: the chords themselves are given, so pitch is octave-free and never the point.",
-        "The Make's rule is `uses`, as in U05.L04 (`.arp()`): the idea is the tool's rhythm, and any comping rhythm the learner picks is good music.",
+        "The Make accepts different comping rhythms and instruments as long as the chord part uses `.struct()` and includes a hit after the downbeat.",
       ],
     },
     {
@@ -1419,7 +1411,7 @@ export const U06: UnitSpec = {
         H04: ["fam.har.schema"],
         H05: ["fam.har.schema"],
         E09: ["fam.har.bass", "fam.har.progression"],
-        V05: ["fam.har.bass"],
+        V05: ["fam.har.sing-bass"],
       },
       why: "H01, H06, H15 and C10 have no family: the authored code items measure them (C10 with H01 and N06 in `numerals-to-code`). H04 and H05 are concept skills drawn from `fam.har.schema` items (levels 1–2: axis, three-chord, axis-vi, doo-wop), so they gate; E09 and V05 are perceptual and production and only set levels (contracts §7.6). V05's sung items are skipped in Quiet mode.",
     },

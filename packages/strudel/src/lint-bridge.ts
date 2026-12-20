@@ -8,8 +8,8 @@ export interface CmDiagnostic {
   from: number;
   to: number;
   severity: "error" | "warning" | "info";
-  source: string;
   message: string;
+  markClass?: string;
 }
 
 const SEVERITY: Record<LintDiagnostic["severity"], CmDiagnostic["severity"]> = {
@@ -23,7 +23,12 @@ export function toCmDiagnostics(diagnostics: readonly LintDiagnostic[], docLengt
   return diagnostics.map((d) => {
     const from = Math.max(0, Math.min(d.range.from, docLength));
     const to = Math.max(from, Math.min(d.range.to, docLength));
-    return { from, to, severity: SEVERITY[d.severity], source: d.id, message: d.message };
+    const cm: CmDiagnostic = { from, to, severity: SEVERITY[d.severity], message: d.message };
+    // Unknown sounds can share this ID but have no lesson. Keep their usual diagnostic mark.
+    if (d.severity === "info" && d.id.startsWith("code.locked-") && d.params.at) {
+      cm.markClass = "oak-course-tip";
+    }
+    return cm;
   });
 }
 

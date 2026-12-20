@@ -186,7 +186,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "R2.L04",
-  version: 4,
+  version: 6,
   title: "Polyrhythm 3:2, 4:3",
   objective: "I can play three even notes against two in the same bar, and hear four against three.",
   key: { tonic: "C", mode: "minor" },
@@ -208,19 +208,21 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "two-three-both",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen to the two, the three, then both at once, at one tempo. In the last loop, notice whether the bar marches or rolls, and the one place where the two pulses land together.",
+          "Follow the kick in the first loop and sing with the cowbell in the second. In the third, pick either part and listen for the moment the two land together.",
         skills: [{ skill: "R17", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Imagine six even slots in one bar. Tap the two, then the three. Which slots does each part use? Find the one attack they share.",
         items: [
-          { code: TWO_ALONE, caption: "The kick and the bass: two even notes a bar.", bars: 2 },
-          { code: THREE_ALONE, caption: "The cowbell and the Rhodes: three even notes a bar.", bars: 2 },
+          { code: TWO_ALONE, caption: "Kick and bass play twice a bar.", bars: 2 },
+          { code: THREE_ALONE, caption: "Cowbell and Rhodes play three times a bar.", bars: 2 },
           {
             code: HOOK,
-            caption: "Both at once. Where do they land together?",
+            caption: "Both pulses together.",
             bars: 4,
           },
         ],
@@ -235,11 +237,11 @@ export default defineLesson({
       exercise: {
         kind: "tap",
         id: "tap-the-three",
-        version: 1,
+        version: 2,
         role: "practice",
         bpm: TAP_BPM,
         prompt:
-          "Tap two pulses at once, one hand per lane, for four bars. Left lane: tap with the kick, the low thud, twice a bar. Right lane: tap with the cowbell, the high clank, three times a bar. Both hands tap together on beat 1. Say “nice cup of tea”: both on nice, right on cup and tea, left on of.",
+          "Tap the kick twice per bar with F and the cowbell three times with J. Try one part first, then play both together. Use any two fingers. The first tap of each bar needs both keys.",
         skills: [{ skill: "R17", w: 1 }],
         hints: ladder(
           "Find the one place in the bar where the kick and the cowbell land together: both hands tap there.",
@@ -321,9 +323,9 @@ export default defineLesson({
             q: "choice",
             prompt: "Where do the kick and the cowbell play together?",
             options: [
-              { id: "one", label: "Only on the first beat of the bar" },
+              { id: "one", label: "Only on beat 1" },
               { id: "every-beat", label: "On every beat" },
-              { id: "never", label: "Never" },
+              { id: "never", label: "At no point" },
             ],
             correct: ["one"],
           },
@@ -481,7 +483,8 @@ export default defineLesson({
           THREE_AGAINST_TWO,
           {
             id: "four-against-three",
-            label: "The hi-hat plays four even notes a bar against the cowbell's three, for 2 bars or more",
+            label:
+              "The hi-hat (`hats:`) plays four even notes a bar against the cowbell's three, for 2 bars or more",
             required: false,
             skills: ["R17"],
             rule: "polyrhythm",
@@ -504,8 +507,6 @@ export default defineLesson({
             perBar: true,
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
         hints: ladder(
           "Start with the cowbell's string: it plays two notes a bar now, like the kick.",
           "The cowbell's string divides the bar into equal steps; it needs a number of them that the kick's two does not share, in every bar.",

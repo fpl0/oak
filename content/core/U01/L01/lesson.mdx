@@ -1,51 +1,51 @@
 {/* U01.L01 Heartbeat: prose only, one <Step> per step of lesson.ts. Code lives in lesson.ts. */}
 
 <Step id="S1">
-The loop you saved in Hello, Loop had drums under everything. Today the drums come apart, starting with the one thing every groove has.
+Walk in place for four steps, then keep going at the same pace. You can tap your fingers instead.
 
 <Example id="groove" views="code,roll" autoplay />
 
-<OnPass>Your nod lands with the kick and the snare, evenly spaced like footsteps. The hats tick twice as fast on top, but a nodding head follows the steadier step underneath.</OnPass>
+<OnPass>The kick (`bd`) and snare (`sd`) take turns on your steps. The rim (`rim`) and clap (`cp`) answer just after the snare. Mute `perc` and bring it back. The groove changes under your feet, but your pace can stay the same.</OnPass>
 </Step>
 
 <Step id="S2">
-Now put that step in your hands, the way you would tap your foot.
+The extra sounds drop out. Eight quiet ticks (`hh*8`) fit over four big sounds (`bd sd bd sd`). Follow the big sounds with your hand.
 
 <Tap exercise="tap-the-pulse" />
 
-<Callout kind="tip">Oak measures your timing against your own setup, so a little lag from your keyboard is already taken into account.</Callout>
+<Callout kind="tip">Keep tapping at the same pace even if you miss a beat. If your taps land early or late every time, try the timing check in Settings.</Callout>
 
 <OnPass>That steady beat you tapped is the **pulse**. Almost every song you know has one, and the drums usually say it out loud.</OnPass>
 </Step>
 
 <Step id="S3">
-So far the first line has read `setcpm(96/4)`.
+Keep tapping the speed you just heard. The first line was `setcpm(96/4)`. Only one number is about to change.
 
 <Predict exercise="bigger-number" />
 </Step>
 
 <Step id="S4">
-The line `setcpm(132/4)` is the speed dial for everything below it. <CodeRef fn="setcpm" />
+Read `setcpm` as “set cycles per minute”. A cycle is one trip around a pattern. Try two speeds while the drums keep the same words. <CodeRef fn="setcpm" />
 
-<OnPass>The first number is the **tempo**: how many beats go by in a minute. 132 is brisk, 70 is a slow walk, and most pop sits between 90 and 130.</OnPass>
+<OnPass>The **tempo** is the number of beats per minute. At 132 beats per minute, four beats fit together 33 times. That’s why `setcpm(132/4)` plays 33 cycles in a minute. Try `setcpm(60/4)` and check the beat against a clock.</OnPass>
 </Step>
 
 <Step id="S5">
-Strudel plays the words inside the quotes from left to right, then starts again. Watch the roll while it loops.
+Read `drums: s("bd hh hh hh")` from left to right. `drums` names the line. `s` picks sounds, and the spaces between the words divide the time equally. On the roll, time moves from left to right. Tap when each block starts.
 
-<OnPass>One trip through the quotes is one **bar**. The tempo line keeps every bar four beats long, so more words in the same bar sit closer together. The `/4` at the end of the tempo line is those four beats.</OnPass>
+<OnPass>In Oak, one cycle lasts one **bar**. The first pattern splits a bar into four equal slots. Adding two hats gives six shorter slots in the same time. Keep tapping four while the six sounds go by. Where do they meet?</OnPass>
 </Step>
 
 <Step id="S6">
-Slow grooves have their place, but this one should move.
+Aim for two big drum hits every second. Decide which number sets their speed before you type.
 
 <Editor exercise="set-120" />
 
-<OnPass>Same drums, 120 beats per minute: two beats every second.</OnPass>
+<OnPass>At 120 beats per minute, each beat lasts half a second. Each bar lasts two seconds. Count the hats and you’ll hear four in a second.</OnPass>
 </Step>
 
 <Step id="S7">
-A kick on every beat is the plainest pulse there is. Dance music builds whole tracks on it.
+Dance tracks often keep a kick under every footstep, even when everything else shifts around it.
 
 <Editor exercise="kick-every-beat" />
 
@@ -53,7 +53,9 @@ A kick on every beat is the plainest pulse there is. Dance music builds whole tr
 </Step>
 
 <Step id="S8">
-You started this lesson nodding to someone else's beat. Now write your own and choose its speed. Your beat plays the first four bars of your song, and the whole song takes your tempo. A second line on top, the way the hats rode over the first groove, is welcome, and `*` saves you typing a sound four times.
+Write one bar. Oak repeats it four times to open your song. Once you can clap along, give beat four a surprise. Try a clap (`cp`) in place of a snare (`sd`), or play two quick hits there with `sd*2`.
+
+<Callout kind="tip">For a second drum line, put `hats: s("hh*8")` underneath. Both lines start together. To leave space for the snare, try `hats: s("hh ~ hh ~")`. Each `~` takes a silent step. Keep the version that makes you want to move.</Callout>
 
 <Make exercise="your-heartbeat" />
 

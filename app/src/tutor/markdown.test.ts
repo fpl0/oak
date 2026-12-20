@@ -9,6 +9,18 @@ import {
   tokensIn,
 } from "./markdown.ts";
 
+test("the spoken reply includes music labels inside formatting but omits action markers", () => {
+  const spoken = { terms: [], tools: [], introduced: null, unlocked: null };
+  const doc = parseMarkdown(
+    '**[[deg:1]]** is home. Try `n("0")`.\n\n> Hear [[note:C4]] in [[bars:2]].\n\n- [[chord:C]]\n- [[rn:V]]\n\n[[later]][[reveal]]',
+  );
+  expect(plainText(doc, spoken)).toBe(
+    'degree 1 is home. Try n("0").\n\nHear note C4 in bar 2.\n\nchord C\nRoman numeral V',
+  );
+  expect(plainText(doc)).toBe('1 is home. Try n("0").\n\nHear C4 in 2.\n\nC\nV');
+  expect(plainText(parseMarkdown("[[deg:♭3]]"), spoken)).toBe("degree flat 3");
+});
+
 /** Every string the AST could ever hand to the DOM, flattened. */
 function strings(blocks: Block[]): string[] {
   const out: string[] = [];

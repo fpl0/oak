@@ -1,12 +1,13 @@
 // U03.CP and U04.CP in the real app from their dev seeds ("U03.CP due", "U04.CP due"): every item on screen is
-// answered, through its own widget wherever it has one (options, the degree pad, the text field, the interval
-// pad's text field, the key-signature staff by keyboard), else through the player's own grading path (code
+// answered, through its own widget wherever it has one (options, the degree pad, the text field,
+// the key-signature staff by keyboard), else through the player's own grading path (code
 // items, sung items on their targets, the Make from its passing test). The first widget item is answered wrong
 // first and saved again right (a checkpoint shows no verdict per item, only "Answer saved"). The hand-in must
 // pass, by skill, with no raw IDs anywhere on the result, and the attempt must be stored on the server. U03.CP also
 // holds what checkpoint-w3.pw.ts asked of a whole U03.CP (the key signature, sung items and the Make among the items,
 // nothing set aside out of Quiet mode, ear and voice skills only setting the practice level, N03's line).
 import type { Page } from "@playwright/test";
+import { save } from "./cpwalk.ts";
 import { expect, test, tryAgainIfShown } from "./support.ts";
 import { api, reseedFresh, seed, setQuiet } from "./w3support.ts";
 import { clickOption } from "./walk.ts";
@@ -111,6 +112,13 @@ async function fill(
   if (ui === "text" && Array.isArray(a.text)) {
     const field = step.locator('input[type="text"]').first();
     if ((await field.count()) === 0) return false;
+    if (await step.getByText(/The staff shows three pairs/).count()) {
+      await expect(step.getByRole("radio")).toHaveCount(0);
+      await field.fill("");
+      await expect(step).toContainText("Type 3 intervals in order");
+      await field.fill("perfect fourth, minor sixth, tritone");
+      await expect(step).toContainText("Reads as P4 m6 TT");
+    }
     await field.fill((a.text as string[]).join(" "));
     return true;
   }
@@ -141,13 +149,6 @@ function wrongOf(ui: string | undefined, a: Record<string, unknown>): Record<str
     return { text: [...(a.text as string[])].reverse() };
   if (ui === "number" && typeof a.number === "number") return { number: a.number + 1 };
   return null;
-}
-
-async function save(page: Page) {
-  await page.getByTestId("check").click();
-  await expect(page.getByTestId("step-feedback")).toHaveAttribute("data-status", "saved", {
-    timeout: 20_000,
-  });
 }
 
 async function walkCheckpoint(page: Page, unit: "U03" | "U04") {

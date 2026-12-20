@@ -8,7 +8,11 @@ import type { ToolEntry } from "@oak/content-kit";
 import { type ToolLabel, toolLabel, toolName } from "../lib/tool-label.ts";
 import { starterSong } from "../studio/templates.ts";
 
-export function shownToolLabel(t: Parameters<typeof toolLabel>[0]): ToolLabel {
+export function shownToolLabel(t: Parameters<typeof toolLabel>[0] & { concept?: string }): ToolLabel {
+  if (t.kind === "template" && /^recipe\s/.test(t.code)) {
+    const name = t.concept?.trim();
+    if (name) return { text: `${name[0]?.toUpperCase() ?? ""}${name.slice(1)} recipe`, mono: false };
+  }
   const l = t.kind === "sound" ? toolName(t) : toolLabel(t);
   return { ...l, text: l.text.replace(/\s*†\s*$/u, "").replace(/\s+†\s+/gu, " ") };
 }

@@ -32,6 +32,7 @@ const TEMPO = `setcpm(${BPM}/4)\n\n`;
 const code = (...lines: string[]) => `${TEMPO}${lines.join("\n")}`;
 
 const G_MAJOR: KeySpec = { tonic: "G", mode: "major" };
+const F_MAJOR: KeySpec = { tonic: "F", mode: "major" };
 
 // --- name-the-colours ---------------------------------------------------------------------------------------
 
@@ -57,7 +58,7 @@ const NO_LIFT_SONG = (chordName: string, note: string) =>
     "const melChorus = melVerse",
     "",
     'chords: arrange([4, chordsVerse], [4, chordsChorus], [4, chordsChorus]).s("piano")',
-    'bass: arrange([4, bassVerse], [4, bassChorus], [4, bassChorus]).s("ebass")',
+    'bass: arrange([4, bassVerse], [4, bassChorus], [4, bassChorus]).s("ebass").lpf(700)',
     'mel: arrange([4, melVerse], [4, melChorus], [4, melChorus]).s("piano")',
   );
 
@@ -72,9 +73,9 @@ const vcc = (role: string, last = `${role}Chorus`) =>
 /** Verse G Em C D, chorus G D Em C (I vi IV V, I V vi IV); `chordsChorus2` is the last chorus. */
 const song = (lifted: string, bassScale: string, melScale: string) =>
   `${TEMPO}${[
-    'const chordsVerse = chord("<G Em C D>").voicing().struct("x ~ x ~")',
-    'const chordsChorus = chord("<G D Em C>").voicing().struct("x*4")',
-    `const chordsChorus2 = chord("<${lifted}>").voicing().struct("x*4")`,
+    'const chordsVerse = chord("<G Em C D>").dict("triads").anchor("e4").mode("below").voicing().struct("x ~ x ~")',
+    'const chordsChorus = chord("<G D Em C>").dict("triads").anchor("e4").mode("below").voicing().struct("x*4")',
+    `const chordsChorus2 = chord("<${lifted}>").dict("triads").anchor("e4").mode("below").voicing().struct("x*4")`,
     'const bassVerse = n("<0 5 3 4>").struct("x ~ ~ x")',
     'const bassChorus = n("<0 4 5 3>").struct("x ~ x x")',
     `const melVerse = n("${VERSE_TUNE}")`,
@@ -84,8 +85,8 @@ const song = (lifted: string, bassScale: string, melScale: string) =>
     `bass: ${vcc("bass")}.scale("${bassScale}").s("ebass").lpf(700)`,
     `mel: ${vcc("mel")}.scale("${melScale}").s("piano")`,
   ].join("\n")}`;
-const LIFT_STARTER = song("⟪G D Em C⟫", "⟪G2:major⟫", "⟪G4:major⟫");
-const LIFTED = song("A E F#m D", "<G2:major!8 A2:major!4>", "<G4:major!8 A4:major!4>");
+const LIFT_STARTER = song("⟪G D Em C⟫", "⟪G1:major⟫", "⟪G4:major⟫");
+const LIFTED = song("A E F#m D", "<G1:major!8 A1:major!4>", "<G4:major!8 A4:major!4>");
 /** A lifted line is its notes, where they sound (contracts §6.8): compared in absolute pitch on every track. */
 const NOTES: Matcher = { m: "events", pitch: "absolute", rhythm: "onsets", durations: false };
 
@@ -100,27 +101,44 @@ const PIVOT = code(
 
 // --- the Make -----------------------------------------------------------------------------------------------
 
-/** The song again, everything in G. Bar 3 of the verse (C, IV) is the natural place for a colour chord. */
-const MAKE_STARTER = song("G D Em C", "G2:major", "G4:major");
+/** Distinct song in F major (lifting to G): verse F B♭ Gm C, chorus F Dm B♭ C (I vi IV V). */
+const MAKE_VERSE_TUNE = "<[0 ~ 2 4] [3 ~ 5 ~] [3 ~ 1 3] [4 ~ 1 ~]>";
+const MAKE_CHORUS_TUNE = "<[7 ~ 5 4] [5 ~ 7 ~] [5 ~ 3 5] [6 ~ 4 ~]>";
+const makeSong = (lifted: string, bassScale: string, melScale: string) =>
+  `${TEMPO}${[
+    'const chordsVerse = chord("<F Bb Gm C>").anchor("g4").voicing().struct("x ~ x ~")',
+    'const chordsChorus = chord("<F Dm Bb C>").anchor("g4").voicing().struct("x*4")',
+    `const chordsChorus2 = chord("<${lifted}>").anchor("g4").voicing().struct("x*4")`,
+    'const bassVerse = n("<0 3 1 4>").struct("x ~ ~ x")',
+    'const bassChorus = n("<0 5 3 4>").struct("x ~ x x")',
+    `const melVerse = n("${MAKE_VERSE_TUNE}")`,
+    `const melChorus = n("${MAKE_CHORUS_TUNE}")`,
+  ].join("\n")}\n\n${[
+    `chords: ${vcc("chords", "chordsChorus2")}.s("piano")`,
+    `bass: ${vcc("bass")}.scale("${bassScale}").s("ebass").lpf(700)`,
+    `mel: ${vcc("mel")}.scale("${melScale}").s("piano")`,
+  ].join("\n")}`;
+/** Everything in F major; bars 9–12 wait to lift to G. */
+const MAKE_STARTER = makeSong("F Dm Bb C", "F1:major", "F4:major");
+const MAKE_LIFTED = makeSong("G Em C D", "<F1:major!8 G1:major!4>", "<F4:major!8 G4:major!4>");
 /**
- * Beyond the brief: B7 (V7/vi) leads the verse into Em, the tune taking its D♯ (`4#`, ♯5) on the way; C turns
- * to Cm (iv, borrowed from G minor) under the held G of the chorus's last bar; the last chorus is the chorus a
- * whole step up, every line moved, with strings for the lift.
+ * Beyond the brief: D7 (V7/ii) leads the verse into Gm; B♭ turns to B♭m (iv, borrowed from F minor) in bar 3
+ * of the chorus; the last chorus lifts a whole step to G major on every line, with strings for the lift.
  */
 const MAKE_RICH = `${TEMPO}${[
-  'const chordsVerse = chord("<G B7 Em D>").voicing().struct("x ~ x ~")',
-  'const chordsChorus = chord("<G D Em [C Cm]>").voicing().struct("x*4")',
-  'const chordsChorus2 = chord("<A E F#m D>").voicing().struct("x*4")',
-  'const bassVerse = n("<0 2 5 4>").struct("x ~ ~ x")',
-  'const bassChorus = n("<0 4 5 3>").struct("x ~ x x")',
-  'const melVerse = n("<[2 ~ 2 1] [4# ~ ~ ~] [5 ~ 4 2] [1 ~ ~ ~]>")',
-  'const melChorus = n("<[4 ~ 4 5] [4 ~ 1 ~] [5 ~ 5 7] [7 ~ ~ ~]>")',
-  'const padChorus = n("<[4,7] [4,6] [5,7] [5,7]>")',
+  'const chordsVerse = chord("<F D7 Gm C>").anchor("g4").voicing().struct("x ~ x ~")',
+  'const chordsChorus = chord("<F Dm [Bb Bbm] C>").anchor("g4").voicing().struct("x*4")',
+  'const chordsChorus2 = chord("<G Em C D>").anchor("g4").voicing().struct("x*4")',
+  'const bassVerse = n("<0 5 1 4>").struct("x ~ ~ x")',
+  'const bassChorus = n("<0 5 3 4>").struct("x ~ x x")',
+  'const melVerse = n("<[0 ~ 2 4] [5 ~ 2 ~] [3 ~ 1 3] [4 ~ 1 ~]>")',
+  'const melChorus = n("<[7 ~ 5 4] [5 ~ 7 ~] [5 ~ 3 3] [6 ~ 4 ~]>")',
+  'const padChorus = n("<[4,7] [5,7] [3,5] [4,6]>")',
 ].join("\n")}\n\n${[
   `chords: ${vcc("chords", "chordsChorus2")}.s("rhodes")`,
-  `bass: ${vcc("bass")}.scale("<G2:major!8 A2:major!4>").s("ebass").lpf(700)`,
-  `mel: ${vcc("mel")}.scale("<G4:major!8 A4:major!4>").s("piano")`,
-  'pad: arrange([4, silence], [4, silence], [4, padChorus]).scale("<G3:major!8 A3:major!4>").s("strings").gain(.4)',
+  `bass: ${vcc("bass")}.scale("<F1:major!8 G1:major!4>").s("ebass").lpf(700)`,
+  `mel: ${vcc("mel")}.scale("<F4:major!8 G4:major!4>").s("piano")`,
+  'pad: arrange([4, silence], [4, silence], [4, padChorus]).scale("<F3:major!8 G3:major!4>").s("strings").gain(.4)',
 ].join("\n")}`;
 
 export const checkpoint: CheckpointDef = defineCheckpoint({
@@ -155,7 +173,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
         "harmony.rn-degree":
           "Chord {slot}: {got} does not fit {expChord} here. Check the root against G major first. A chord with a note the key does not own is either the V7 of the chord it leads to, or a chord of G minor.",
         "harmony.rn-case":
-          "Chord {slot}: {got} is close; it is {exp}. Check upper or lower case: a chord borrowed from minor can be minor where the key's own is major.",
+          "Chord {slot}: {got} is close, but check upper or lower case: a chord borrowed from minor can be minor where the key's own is major.",
       },
       tests: [
         { name: "the numerals", response: { answer: { rn: COLOURS_RN } }, expect: "pass" },
@@ -214,7 +232,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
           response: {
             code: song(
               "A E F#m D",
-              "<G2:major!4 G2:major!4 A2:major!4>",
+              "<G1:major!4 G1:major!4 A1:major!4>",
               "<G4:major!4 G4:major!4 A4:major!4>",
             ),
           },
@@ -222,25 +240,25 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
         },
         {
           name: "unchanged",
-          response: { code: song("G D Em C", "G2:major", "G4:major") },
+          response: { code: song("G D Em C", "G1:major", "G4:major") },
           expect: "fail",
           feedback: ["code.unchanged"],
         },
         {
           name: "the plans counted like one section: four and four",
-          response: { code: song("A E F#m D", "<G2:major!4 A2:major!4>", "<G4:major!4 A4:major!4>") },
+          response: { code: song("A E F#m D", "<G1:major!4 A1:major!4>", "<G4:major!4 A4:major!4>") },
           expect: "fail",
           feedback: ["melody.wrong-degree"],
         },
         {
           name: "bass and tune lifted, the chord names left in G",
-          response: { code: song("G D Em C", "<G2:major!8 A2:major!4>", "<G4:major!8 A4:major!4>") },
+          response: { code: song("G D Em C", "<G1:major!8 A1:major!4>", "<G4:major!8 A4:major!4>") },
           expect: "fail",
           feedback: ["melody.wrong-degree"],
         },
         {
           name: "a half step: A♭ for A",
-          response: { code: song("Ab Eb Fm Db", "<G2:major!8 Ab2:major!4>", "<G4:major!8 Ab4:major!4>") },
+          response: { code: song("Ab Eb Fm Db", "<G1:major!8 Ab1:major!4>", "<G4:major!8 Ab4:major!4>") },
           expect: "fail",
           feedback: ["melody.wrong-degree"],
         },
@@ -292,6 +310,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
     perSkillMin: 2,
     families: {
       H12: ["fam.har.chromatic"],
+      H13: ["fam.har.rn"],
       E12a: ["fam.deg.fet-chromatic"],
       E12b: ["fam.har.chromatic"],
       E13: ["fam.har.modulation"],
@@ -300,29 +319,30 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
   make: {
     kind: "code-make",
     id: "checkpoint-last-chorus",
-    version: 1,
+    version: 3,
     role: "checkpoint",
     title: "The last chorus lifts",
     prompt:
-      "Lift the last chorus, bars 9 to 12, a whole step from G to A. Bass and tune: a key plan after each `arrange()`, 8 bars of G major, then 4 of A major. Chords: move every name in `chordsChorus2` up a whole step. Then add one applied or borrowed chord; bar 3 of the verse is a good place.",
+      "Lift the last chorus from F to G. After each `arrange()`, give the moving tune and bass 8 bars of F major and 4 of G major. Move each chord in `chordsChorus2` up a whole step. For extra colour, try an applied or borrowed chord in the verse or chorus.",
     skills: [{ skill: "H14", w: 1 }],
     hints: null,
-    key: G_MAJOR,
+    key: F_MAJOR,
     bpm: BPM,
     code: { starter: MAKE_STARTER },
     bars: [12, 24],
     saveAs: "sketch",
     rubric: [
       {
-        id: "last-chorus-in-a",
+        id: "last-chorus-in-g",
         label:
-          "The last chorus is a whole step above the chorus before it, in A, on chords, bass and tune, for 4 bars or more",
+          "The last chorus is a whole step above the chorus before it, in G, on chords, bass and tune, for 4 bars or more",
         required: true,
         skills: ["H14"],
         rule: "key-change",
         at: "last",
         semitones: [2],
         minBarsAfter: 4,
+        requireTrio: true,
       },
       {
         id: "applied",
@@ -337,7 +357,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
       },
       {
         id: "borrowed",
-        label: "A chord borrowed from G minor, such as Cm or E♭",
+        label: "A chord borrowed from F minor, such as B♭m or D♭",
         required: false,
         skills: ["H13"],
         rule: "contains-rn",
@@ -348,60 +368,68 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
       {
         id: "same-tune-higher",
         label:
-          "The last chorus plays the same tune as the chorus before it, a half or whole step higher, for 4 bars or more",
+          "The last chorus plays the same tune as the chorus before it, a whole step higher, for 4 bars or more",
         required: false,
         skills: ["H14"],
         rule: "key-change",
         at: "last",
-        semitones: [1, 2],
+        semitones: [2],
         minBarsAfter: 4,
         sameMelody: true,
       },
     ],
-    feedbackText: { "rubric.unmet": "{label}: not yet." },
+    feedbackText: { "rubric.unmet": "{label} · {detail}" },
     tests: [
       {
-        name: "the starter: everything in G",
+        name: "the starter: everything in F",
         response: { code: MAKE_STARTER },
         expect: "fail",
         feedback: ["rubric.unmet"],
       },
       {
         name: "minimal: the last chorus lifted on every line",
-        response: { code: LIFTED },
+        response: { code: MAKE_LIFTED },
         expect: "pass",
       },
+      ...["mel", "bass", "chords"].map((track) => ({
+        name: `the ${track} line disappears`,
+        response: { code: MAKE_LIFTED.replace(new RegExp(`^${track}:.*`, "m"), "") },
+        expect: "fail" as const,
+        feedback: ["rubric.unmet" as const],
+      })),
       {
-        name: "beyond the brief: B7 into Em, a borrowed Cm, strings for the lift",
+        name: "beyond the brief: D7 into Gm, a borrowed B♭m, strings for the lift",
         response: { code: MAKE_RICH },
         expect: "pass",
       },
       {
-        name: "bass and tune lifted, the chord names left in G",
-        response: { code: song("G D Em C", "<G2:major!8 A2:major!4>", "<G4:major!8 A4:major!4>") },
+        name: "bass and tune lifted, the chord names left in F",
+        response: { code: makeSong("F Dm Bb C", "<F1:major!8 G1:major!4>", "<F4:major!8 G4:major!4>") },
         expect: "fail",
         feedback: ["rubric.unmet"],
       },
       {
-        name: "the whole song in A: the last chorus is in A, but nothing lifts",
-        response: { code: NO_LIFT_SONG("A", "a") },
+        name: "the whole song in G: the last chorus is in G, but nothing lifts",
+        response: { code: NO_LIFT_SONG("G", "g") },
         expect: "fail",
         feedback: ["rubric.unmet"],
       },
       {
-        name: "one D chord throughout: in both keys at once, and nothing lifts",
-        response: { code: NO_LIFT_SONG("D", "d") },
+        name: "one C chord throughout: in both keys at once, and nothing lifts",
+        response: { code: NO_LIFT_SONG("C", "c") },
         expect: "fail",
         feedback: ["rubric.unmet"],
       },
       {
         name: "the lift with the tune an octave higher",
-        response: { code: song("A E F#m D", "<G2:major!8 A2:major!4>", "<G5:major!8 A5:major!4>") },
+        response: { code: makeSong("G Em C D", "<F1:major!8 G1:major!4>", "<F5:major!8 G5:major!4>") },
         expect: "pass",
       },
       {
         name: "a colour chord, and no lift",
-        response: { code: song("G D Em C", "G2:major", "G4:major").replace("<G Em C D>", "<G Em Cm D>") },
+        response: {
+          code: makeSong("F Dm Bb C", "F1:major", "F4:major").replace("<F Bb Gm C>", "<F Bbm Gm C>"),
+        },
         expect: "fail",
         feedback: ["rubric.unmet"],
       },

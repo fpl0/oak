@@ -117,6 +117,22 @@ describe("normalizeRecording", () => {
     expect(out).toBe(take);
   });
 
+  test("trim only the recorder lead-in, keeping a written first rest in both channels", async () => {
+    const buf = sineTake(0.1);
+    for (const channel of [0, 1]) buf.getChannelData(channel).fill(0, 0, FS * 0.75);
+    const result = await normalizeRecording(
+      rec(),
+      { decodeAudioData: async () => buf as AudioBuffer },
+      0.125,
+    );
+    expect(result.durationS).toBe(2.875);
+    const { channels } = readWav(await result.blob.arrayBuffer());
+    for (const channel of channels) {
+      expect(channel.length).toBe(FS * 2.875);
+      expect(channel.findIndex((v) => v !== 0)).toBe(FS * 0.625 + 1);
+    }
+  });
+
   test("a take normalizeGain refuses, or more than two channels, is kept as recorded", async () => {
     const take = rec();
     const empty: DecodedTake = {
@@ -135,7 +151,21 @@ describe("recordPerformance", () => {
   function fakes(peak: number) {
     let decodes = 0;
     const take: Recording = { blob: new Blob(["x"]), mime: "audio/webm", durationS: 3 };
+    let playing = false;
     const oak = {
+      stopAll: () => {},
+      coordinator: { get: () => ({ activeId: playing ? "take" : null }), subscribe: () => () => {} },
+      createPatternPlayer: () => ({
+        get playing() {
+          return playing;
+        },
+        setEnd: () => {},
+        load: async () => ({ ok: true, diagnostics: [] }),
+        play: async () => {
+          playing = true;
+        },
+        dispose: () => undefined,
+      }),
       unlock: async () => {},
       master: { level: () => ({ rms: peak / 2, peak }) },
       recorder: {
@@ -151,11 +181,12 @@ describe("recordPerformance", () => {
       },
     } as unknown as OakStrudel;
     const handle = {
-      playing: false,
       disposed: false,
-      evaluate: async () => ({ ok: true }),
-      play: async () => {},
-      stop: () => {},
+      recordingSource: () => ({
+        code: 'kick: s("bd")',
+        band: null,
+        lessonCtx: { defaultBpm: 120, meter: "4/4" },
+      }),
     } as unknown as EditorHandle;
     return { oak, handle, take, decodes: () => decodes };
   }
@@ -172,5 +203,28 @@ describe("recordPerformance", () => {
     expect(f.decodes()).toBe(1);
     expect(out.mime).toBe("audio/wav");
     expect(out).not.toBe(f.take);
+  });
+
+  test("a take starts on its player's downbeat and stops any voices still ringing at the end", async () => {
+    const f = fakes(0.4);
+    let stops = 0;
+    f.oak.stopAll = () => void stops++;
+    f.take.startAt = 5;
+    Object.assign(f.oak, { transport: { timeOfCycle: (bar: number) => 5.11 + 2 * bar } });
+    const out = await recordPerformance(f.oak, f.handle, 4);
+    expect(out.durationS).toBeCloseTo(2.89, 5);
+    expect(stops).toBe(2);
+  });
+
+  test("take cleanup leaves a new playback owner alone", async () => {
+    const f = fakes(0.4);
+    let stops = 0;
+    f.oak.stopAll = () => void stops++;
+    f.oak.ctx.decodeAudioData = async () => {
+      f.oak.coordinator.get = () => ({ activeId: "next", kind: "pattern-player" });
+      return sineTake(0.1) as AudioBuffer;
+    };
+    await recordPerformance(f.oak, f.handle, 4);
+    expect(stops).toBe(1);
   });
 });

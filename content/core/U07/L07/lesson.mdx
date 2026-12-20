@@ -1,11 +1,11 @@
 {/* U07.L07 Call & Response: prose only, one <Step> per step of lesson.ts. Code lives in lesson.ts. */}
 
 <Step id="S1">
-In Question & Answer one line asked and the same line answered. Here two instruments share the job.
+One instrument calls and another replies. Listen for space between the two.
 
 <Example id="hook" views="code,roll" autoplay />
 
-<OnPass>They take turns: each one plays while the other is silent. Two voices trading short phrases sound like a conversation, and the gaps are what make room for the reply.</OnPass>
+<OnPass>The piano and Rhodes take turns. Listen for a breath at the end of each bar, even when the reply is short.</OnPass>
 </Step>
 
 <Step id="S2">
@@ -15,41 +15,41 @@ Two melody lines this time: `mel` on the piano and `vox` on the Rhodes.
 </Step>
 
 <Step id="S3">
-Mute one part at a time. A part on its own tells you what it leaves for the other.
+Mute each part in turn. Sing the missing part in the space it leaves.
 
 <Example id="take-turns" views="code,roll" />
 
-<OnPass>The piano plays three notes and leaves five beats of silence; the Rhodes fills them and, in bar 4, takes the tune home. One part plays a phrase and another answers it in the gap: **call and response**. It comes from West African singing and lives on in gospel and soul: a lead singer and the backing vocals, a horn section answering a guitar, a crowd answering a singer.</OnPass>
+<OnPass>The piano rests for five beats after its three notes. The Rhodes answers on beats 1 and 3 of the next bar, leaving beat 4 clear. That exchange is **call and response**. Listen for it in gospel and soul when a choir replies to a lead singer.</OnPass>
 </Step>
 
 <Step id="S4">
-Now you answer. The call is written; the gaps are yours.
+Try answering the shape of the call. If it rises, could your reply fall?
 
 <Editor exercise="answer-the-call" />
 
-<OnPass>A response that starts on a note of the new chord sounds like it was waiting for its turn. Ending on 1 in bar 4 gives the four bars their full stop.</OnPass>
+<OnPass>Ending the reply on C gives you degree 1 of the key. Hear how C sits above F in bar 4. It’s the 5th of that chord.</OnPass>
 </Step>
 
 <Step id="S5">
-The quickest answer is an echo: the same line again, moved. `.off()` plays a copy of the line, later by the time you give it, changed by the function you give it.
+Try a delayed copy of the call. The first number in `.off()` measures the delay in cycles. One cycle is a bar here. Tap the beat where you want the copy to start. How much of a bar has passed since the call began?
 
 <Editor exercise="an-echo" />
 
-<OnPass>An echo answers right away, inside the call's own bar or just after it. A second part with its own line answers in its own words. Songs use both.</OnPass>
+<OnPass>Delay by one beat and the echo begins while the call is still playing. Delay by a whole bar and it starts in the gap. How much space suits this tune?</OnPass>
 </Step>
 
 <Step id="S6">
-By ear now. The call is given; the reply in the gaps is yours to catch.
+Tap the rhythm of each reply, then hum its first and last notes. Fill in the note between them.
 
 <Editor exercise="hear-the-reply" />
 
 <Callout kind="tip">Switch between the source and your code at the same bar to compare the reply note by note.</Callout>
 
-<OnPass>B, G, D falls through the notes of V; A, F, C falls through the notes of IV and lands home. A reply often does this: it runs down the chord under it.</OnPass>
+<OnPass>The first reply falls B, G, D through the notes of V. The second falls A, F, C through IV. Both have the same rhythm.</OnPass>
 </Step>
 
 <Step id="S7">
-Your two lines play the quiet part of your song twice, before the one-bar stop, where Oak's tune calls and a second line answers. This call climbs twice and leaves room after each climb. Your response can borrow its motif, moved, or run down the chord under it like the reply you just caught.
+Your call rises twice. Try a reply that follows its rhythm, then one that leaves a longer breath. Listen to both against the quiet part of your song before the one-bar stop.
 
 <Make exercise="call-then-answer" />
 

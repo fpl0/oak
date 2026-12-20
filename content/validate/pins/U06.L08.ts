@@ -5,7 +5,7 @@
 import type { Oak2Pin } from "./types.ts";
 
 const T = "setcpm(100/4)\n\n";
-const BUSY = "<[4 2 0 2 4 2 0 2] [5 4 2 0 5 4 2 0]>";
+const BUSY = "<[7 5 4 5 4 8 5 4] [5 4 8 4 5 4 8 4]>";
 const TWICE = "[0 4] [5 3] [0 4] [5 3]";
 const chords = (roots: string, chain = "") =>
   `chords: n("${roots}").add(n("[0,2,4]")).scale("C3:major")${chain}.s("piano")`;

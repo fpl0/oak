@@ -52,7 +52,7 @@ const SAME_OR_NOT = [
 
 export default defineLesson({
   id: "U02.L05",
-  version: 4,
+  version: 7,
   title: "Moving Melodies",
   objective: "I can give a note its number and move a whole line up or down by half steps with .transpose().",
   key: { tonic: "C", mode: "major" },
@@ -122,9 +122,9 @@ export default defineLesson({
             q: "choice",
             prompt: "What does adding 1 to a number do?",
             options: [
-              { id: "half", label: "Moves the note up one key, black or white: a half step" },
-              { id: "white", label: "Moves the note up one white key" },
-              { id: "octave", label: "Moves the note up one octave" },
+              { id: "half", label: "Up one half step" },
+              { id: "white", label: "Up one white key" },
+              { id: "octave", label: "Up one full octave" },
             ],
             correct: ["half"],
           },
@@ -175,9 +175,9 @@ export default defineLesson({
             q: "choice",
             prompt: "What did `.transpose(2)` do to the riff?",
             options: [
-              { id: "all-half-steps", label: "Moved every note up two half steps: the same tune, higher" },
-              { id: "first", label: "Moved only the first note" },
-              { id: "white-keys", label: "Moved every note up two white keys" },
+              { id: "all-half-steps", label: "Raised all notes by two half steps" },
+              { id: "first", label: "Raised just the first note of the riff" },
+              { id: "white-keys", label: "Raised all notes by two white keys" },
             ],
             correct: ["all-half-steps"],
           },
@@ -357,6 +357,24 @@ export default defineLesson({
       exercise: {
         kind: "all",
         id: "moved-or-new",
+        listeningRetakes: [
+          {
+            id: "high",
+            clips: [
+              { partId: "new-shape", code: mel("<[c4 e4 g4 e4] [g4 c5 b4 d5]>") },
+              { partId: "moved-five", code: mel("<[c4 e4 g4 e4] [a4 c#5 e5 c#5]>") },
+              { partId: "moved-two", code: mel("<[c4 e4 g4 e4] [e4 g#4 b4 g#4]>") },
+            ],
+          },
+          {
+            id: "low",
+            clips: [
+              { partId: "moved-two", code: mel("<[c4 e4 g4 e4] [eb4 g4 bb4 g4]>") },
+              { partId: "moved-five", code: mel("<[c4 e4 g4 e4] [g4 b4 d5 b4]>") },
+              { partId: "new-shape", code: mel("<[c4 e4 g4 e4] [d4 g4 f4 a4]>") },
+            ],
+          },
+        ],
         version: 1,
         role: "check",
         prompt:
@@ -450,10 +468,10 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "riff-and-copy",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Your melody from The Treble Staff is in the editor, for the last loud part of your song. Play it a second time, moved with `.transpose()` and a number other than 0: on a second labelled line, or in a second bar with `< >`. Keep the melody playing too. Done when the copy keeps its shape at a new height.",
+          "Play a riff with at least two pitches in a bar on `mel:`. Bring that bar back higher or lower with `.transpose()`. Put the copy on another line or let it follow in a later bar. Keep the notes in order. You can change their rhythm.",
         skills: [{ skill: "P06", w: 1 }],
         code: { starter: riff() },
         bars: [1, 4],
@@ -462,12 +480,12 @@ export default defineLesson({
           {
             id: "moved-copy",
             // The effect, not the call: `.transpose(0)` moves nothing, and the riff must also sound unmoved.
-            label: "A copy of the riff, every note moved up or down with `.transpose()`",
+            label: "A moving bar on `mel:` comes back at another height with `.transpose()`",
             required: true,
             skills: ["P06"],
             rule: "custom",
             fn: "transposed-copy",
-            params: { rhythm: "any", alsoUses: ["tb.transpose"] },
+            params: { rhythm: "any", moveRiff: true, fromTrack: "mel", alsoUses: ["tb.transpose"] },
           },
           {
             id: "two-lines",
@@ -540,6 +558,28 @@ export default defineLesson({
             response: { code: `${riff()}\nvox: note("f4 a4 c5 a4").s("piano")` },
             expect: "fail",
             feedback: ["rubric.unmet"],
+          },
+          {
+            name: "one held note doubled up an octave",
+            response: { code: `${mel("c4")}\nvox: note("c4").transpose(12).s("piano")` },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "manual pitch change and a zero shift",
+            response: { code: `${mel("c4 e4")}\nvox: note("f4 a4").transpose(0).s("piano")` },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "one line changing height on alternate bars",
+            response: { code: riff('.transpose("<0 5>")') },
+            expect: "pass",
+          },
+          {
+            name: "a copy with a new rhythm",
+            response: { code: `${mel("c4 e4 g4 ~")}\nvox: note("c4 ~ e4 g4").transpose(12).s("piano")` },
+            expect: "pass",
           },
         ],
       },

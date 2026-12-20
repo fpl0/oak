@@ -693,17 +693,45 @@ describe("can-dos and milestones", () => {
           expect([m.id, c, candos.some((x) => x.id === c)]).toEqual([m.id, c, true]);
       }
   });
-  test("the nine milestones of ux §5.5 are all defined, then Wave 5's five, Wave 6's six and Wave 7's eight", () => {
+  test("all 28 milestones are defined in true course progression order (Core U01–U17 + Side A, then Tracks, then Course End)", () => {
     expect(milestones.map((m) => m.id)).toEqual(
       [
-        ...["ms.01", "ms.02", "ms.03", "ms.04", "ms.05", "ms.06", "ms.07", "ms.08", "ms.09"],
-        ...["ms.10", "ms.11", "ms.12", "ms.13", "ms.14"],
-        ...["ms.15", "ms.16", "ms.17", "ms.18", "ms.19", "ms.20"],
-        ...["ms.21", "ms.22", "ms.23", "ms.24", "ms.25", "ms.26", "ms.27", "ms.28"],
+        // Core in defaultOrder progression through Side A complete (ms.07)
+        "ms.01",
+        "ms.02",
+        "ms.04",
+        "ms.03",
+        "ms.10",
+        "ms.11",
+        "ms.12",
+        "ms.05",
+        "ms.13",
+        "ms.06",
+        "ms.14",
+        "ms.15",
+        "ms.16",
+        "ms.17",
+        "ms.18",
+        "ms.20",
+        "ms.19",
+        "ms.07",
+        // Tracks (Jazz, Rhythm, Arrangement & Sound), then whole course complete (ms.28)
+        "ms.21",
+        "ms.08",
+        "ms.22",
+        "ms.23",
+        "ms.09",
+        "ms.25",
+        "ms.24",
+        "ms.26",
+        "ms.27",
+        "ms.28",
       ].map((x) => x as never),
     );
-    // The end of the core (ux §5.5 "Core Finale") needs both parts of the finale: CF-T ends before U17.
-    expect(milestones.find((m) => m.id === "ms.07")?.when).toEqual({ capstones: ["CF-A", "CF-T"] });
+    // The end of the core (ux §5.5 "Core Finale") needs all twelve core capstones (Side A).
+    expect(milestones.find((m) => m.id === "ms.07")?.when).toEqual({
+      capstones: ["C0", "C1", "C2", "X1", "C3", "C4", "C5", "X2", "C6", "C7", "CF-A", "CF-T"],
+    });
   });
 });
 

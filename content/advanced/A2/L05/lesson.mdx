@@ -1,11 +1,11 @@
 {/* A2.L05 Mix & Dynamics: prose only, one <Step> per step of lesson.ts. Code lives in lesson.ts. */}
 
 <Step id="S1">
-Roles & Registers gave each part its own height. Height is one way to give a part its place; how loud it plays and which side it comes from are two more. Here is the A minor loop with a strings pad added.
+The high tune shares space with a piano and a strings pad. Listen first for the balance, which works on one speaker too.
 
 <Example id="hook" views="code,roll" autoplay />
 
-<OnPass>In loop 2 the tune is on top. The chords and the pad play quieter than it, one a little left and one a little right, so nothing stands in front of it. In loop 1 they were louder than the tune and all in the middle. No note changed; only levels and places did.</OnPass>
+<OnPass>Loop 2 lowers the piano and strings and brings up the tune. In Loop 3 the piano moves a little left, the strings a little right. The piano gains a room sound and the tune’s peaks are controlled.</OnPass>
 </Step>
 
 <Step id="S2">
@@ -15,11 +15,11 @@ Your parts already have their own heights. How loud each one plays decides what 
 </Step>
 
 <Step id="S3">
-The two controls of where a part sits: how loud, and from which side. <CodeRef fn="pan" />
+In mono, follow the level change by ear and the stereo position in the code. <CodeRef fn="pan" />
 
 <Example id="levels-and-sides" views="code" />
 
-<OnPass>Two halvings, so 12 dB down. Bars 1 and 3 come from the left, 2 and 4 from the right. Level, side and the room around each part together make the **mix**, the balance of everything that plays.</OnPass>
+<OnPass>Each halving of gain lowers the signal by about 6 decibels (dB). Two halvings lower it by about 12 dB. Listen for how loud it seems to you. Bars 1 and 3 are panned left, 2 and 4 right. Level, position and room sound all contribute to the **mix**.</OnPass>
 </Step>
 
 <Step id="S4">
@@ -31,19 +31,19 @@ The fault from the predict step, now yours to fix.
 </Step>
 
 <Step id="S5">
-A line with loud and soft notes jumps out and falls back. One control evens it out as it plays. <CodeRef fn="compressor" />
+Follow a single pitch twice in a row. One control narrows the jump between the two attacks. <CodeRef fn="compressor" />
 
 <Choice exercise="which-sits-steadier" />
 
-<OnPass>Card B: each loud note is turned down as it sounds, so the line sits steadier and closer. That is **compression**. Nearly every vocal on a pop record is compressed, so its quiet words stay as close as its loud ones. The levels you set with `.gain()` still decide which part leads.</OnPass>
+<OnPass>On card B the louder notes are reduced more than the soft ones. That is **compression**. Raising `.gain()` can push more of the sound into compression. Once the peaks are steadier, try `.postgain()` to place the line in the mix without changing how hard it hits the compressor.</OnPass>
 </Step>
 
 <Step id="S6">
-Now a balance fault with no code to read. Trust the first thing your ear lands on.
+Keep the playback volume steady. Follow one part at a time across the repeat.
 
 <Choice exercise="what-is-too-loud" />
 
-<OnPass>The bass: low and loud, it fills the bottom and pushes everything else back. A part too loud for its role covers the others, whatever its register.</OnPass>
+<OnPass>The bass gain rises from .15 to .9. A sixfold change in level can bring a part forward even when it plays only one note per bar.</OnPass>
 </Step>
 
 <Step id="S8">
@@ -51,13 +51,15 @@ Level is one way to put a part in front. Change is another: the ear follows what
 
 <Editor exercise="front-middle-back" />
 
-<OnPass>The chords stood out for one bar and sank back. The part that changes most sits in front, steadier parts in the middle, and parts that barely change at the back: the **foreground, middle ground, background** of a piece. A background part that steps forward once, for a bar, is heard as an event, not as a new lead.</OnPass>
+<OnPass>One background part stood out for one bar and sank back. Think of **foreground, middle ground, background** as layers of attention. Here a change draws a part to the front. A louder part or a new sound can do that too. A background part that steps forward once, for a bar, is heard as an event, not as a new lead.</OnPass>
 </Step>
 
 <Step id="S7">
-You can now place a part three ways: by height, by level and by side. Here every part sits at one level, all from the middle: a stack, not yet a balance. Your mix plays the last chorus of your song, where the whole band plays and a tune is easiest to lose. The orbits you met in Space help too: with the pad on `.orbit(2)`, `.duckorbit(2)` on the tune dips the pad each time the tune plays. <CodeRef fn="duckorbit" />
+First listen in the centre. Can you follow the tune when the strings come in? Oak checks the gain of each note, including velocity and postgain. The sound and register of each instrument also affect how loud it seems. Trust your ears for the final balance.
 
 <Make exercise="mix-it" />
+
+Try putting the pad on `.orbit(2)` and using `.duckorbit(2)` on the tune. Does the dip make the tune clearer? <CodeRef fn="duckorbit" />
 
 <CanDo id="cd.code.mix" />
 

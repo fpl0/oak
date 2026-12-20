@@ -148,16 +148,33 @@ function mountImperative(id: string, code: string, extra: Partial<EditorOptions>
   return oak.createEditor(el, baseOptions(id, code, extra));
 }
 
-async function maxLevel(ms: number): Promise<{ rms: number; peak: number }> {
-  const end = performance.now() + ms;
+// Strudel schedules on the audio clock. In a busy headless browser it can advance more slowly
+// than wall time, especially at startup. Count both the ring-out and the measurement in audio time.
+async function maxLevel(ms: number, { settleMs = 0 } = {}): Promise<{ rms: number; peak: number }> {
+  const start = oak.ctx.currentTime;
+  const from = start + settleMs / 1000;
+  const end = from + ms / 1000;
+  const deadline = performance.now() + settleMs + ms + 5000;
+  let samples = 0;
   let rms = 0;
   let peak = 0;
-  while (performance.now() < end) {
-    const l = oak.master.level();
-    rms = Math.max(rms, l.rms);
-    peak = Math.max(peak, l.peak);
+  for (;;) {
+    const now = oak.ctx.currentTime;
+    if (now >= end) break;
+    if (performance.now() >= deadline) {
+      throw new Error(
+        `Audio clock advanced ${Math.round((now - start) * 1000)}/${settleMs + ms} ms (context ${oak.ctx.state}, Oak ${oak.audio.get()})`,
+      );
+    }
+    if (now >= from) {
+      const l = oak.master.level();
+      rms = Math.max(rms, l.rms);
+      peak = Math.max(peak, l.peak);
+      samples++;
+    }
     await new Promise((r) => setTimeout(r, 20));
   }
+  if (!samples) throw new Error(`Missed the entire ${ms} ms audio measurement after ${settleMs} ms`);
   return { rms, peak };
 }
 

@@ -1,6 +1,15 @@
 import { describe, expect, test } from "bun:test";
+import type { FamilyId } from "@oak/api";
 import { STEP_META } from "../onboarding/flow.ts";
-import { DAY, fixtureBootstrap, fixturePlan, fixtureSession, fixtureStreak, PLANS } from "./fixtures.ts";
+import {
+  DAY,
+  fixtureBootstrap,
+  fixturePlan,
+  fixtureSession,
+  fixtureStreak,
+  PLANS,
+  warmItem,
+} from "./fixtures.ts";
 import {
   keepAlivePlan,
   learnerObjective,
@@ -29,12 +38,15 @@ const input = (over: Partial<TodayInput> = {}): TodayInput => ({
 });
 
 describe("Today states (ux §1.4)", () => {
-  test("normal day: the setlist, Start session, 20 min", () => {
+  test("the estimate follows the setlist, including a shorter first day without reviews", () => {
     const v = todayView(input());
     expect(v.state).toBe("normal");
-    expect(v.heading).toBe("Your setlist for today");
+    expect(v.heading).toBe("Heartbeat");
+    expect(v.rows.find((row) => row.key === "new")?.detail).toContain("kick drum");
+    expect(v.rows.find((row) => row.key === "make")?.detail).toContain("setcpm");
     expect(v.primary).toEqual({ action: "start", label: "Start session" });
-    expect(v.length).toBe("20 min");
+    expect(v.length).toBe("about 18 min");
+    expect(todayView(input({ plan: PLANS.noWarmup })).length).toBe("about 14 min");
     expect(v.rows.map((r) => r.key)).toEqual(["warmup", "new", "make", "coda"]);
     expect(v.keepAlive).toBe(true);
   });
@@ -69,6 +81,19 @@ describe("Today states (ux §1.4)", () => {
       label: STEP_META.welcome.label,
     });
     expect(onboardingPlace(null)).toBeNull();
+  });
+
+  test("a draft begun on the album names the project even on a different lesson day", () => {
+    const openSession = fixtureSession({ kind: "capstone", directCapstone: true, mapItemId: "C0.S1" });
+    const v = todayView(
+      input({
+        boot: fixtureBootstrap({ openSession }),
+        titleOf: (id) => (id === "C0.S1" ? "C0 Intro" : "Not this lesson"),
+      }),
+    );
+    expect(v.heading).toBe("C0 Intro");
+    expect(v.lead).toContain("draft");
+    expect(v.primary?.action).toBe("resume");
   });
 
   test("a session open today → Resume session", () => {
@@ -131,6 +156,21 @@ describe("Today states (ux §1.4)", () => {
     expect(v.state).toBe("normal");
   });
 
+  test("the open session wins over a different next lesson, and names the work left", () => {
+    const lesson = (phase: "main" | "make" | "warmup" | "coda") =>
+      todayView(
+        input({
+          boot: fixtureBootstrap({ openSession: fixtureSession({ phase }) }),
+          plan: fixturePlan({ mapItemId: "U03.L03" }),
+        }),
+      );
+    expect(lesson("main").heading).toBe("Heartbeat");
+    expect(lesson("main").lead).toContain("kick drum");
+    expect(lesson("make").lead).toContain("setcpm");
+    expect(lesson("warmup").lead).toContain("warm-up");
+    expect(lesson("coda").lead).toContain("finish");
+  });
+
   test("resume a lesson at its step", () => {
     const v = todayView(input({ plan: PLANS.resume }));
     expect(v.state).toBe("resume");
@@ -162,6 +202,23 @@ describe("Today states (ux §1.4)", () => {
     const v15 = todayView(input({ plan: PLANS.checkpoint15 }));
     expect(v15.length).toBe("about 20 min");
     expect(v15.lead).toBe("No hints, no rush. Checkpoint day: about 20 minutes.");
+    // A checkpoint with a shorter 1-min warm-up sums to 18 min (1 + 12 + 4 + 1), matching its rows.
+    const vShort = todayView(
+      input({
+        plan: {
+          ...PLANS.checkpoint,
+          mapItemId: "U14.CP",
+          warmup: { ...PLANS.checkpoint.warmup, plannedSec: 60 },
+        },
+      }),
+    );
+    expect(vShort.rows.map((r) => [r.key, r.amount])).toEqual([
+      ["warmup", 1],
+      ["new", 12],
+      ["make", 4],
+      ["coda", 1],
+    ]);
+    expect(vShort.length).toBe("about 18 min");
   });
 
   test("capstone and gym days: no separate Make row", () => {
@@ -275,10 +332,42 @@ describe("setlist details", () => {
     expect(warmupSummary(PLANS.lesson.warmup.items)).toBe("1 sure-footed set · 1 ear set · 1 fact set");
     expect(
       warmupSummary([
-        ...PLANS.lesson.warmup.items,
+        ...PLANS.lesson.warmup.items.slice(0, 2),
         { ...(PLANS.lesson.warmup.items[1] as (typeof PLANS.lesson.warmup.items)[number]), mic: true },
+        ...PLANS.lesson.warmup.items.slice(2),
       ]),
-    ).toBe("1 sure-footed set · 2 ear sets · 1 fact set · 1 with singing");
+    ).toBe("1 sure-footed set · 2 ear sets (1 with singing) · 1 fact set");
+  });
+
+  test("interleaved sets stay in order and a repeated listen-first review is not called new", () => {
+    const concept = warmItem("a", { kind: "concept-set" });
+    const intro = warmItem("b", { kind: "blocked-intro", familyId: "fam.deg.tonic" as FamilyId });
+    expect(warmupSummary([concept, intro, { ...concept, id: "c" }])).toBe(
+      "1 concept set · 1 ear set with a listening preview · 1 concept set",
+    );
+    expect(
+      warmupSummary([
+        warmItem("a", { familyId: "fam.rhy.pulse" as FamilyId }),
+        intro,
+        warmItem("c", { kind: "listen", rated: false }),
+      ]),
+    ).toBe("1 rhythm set · 1 ear set with a listening preview · 1 listening break");
+    expect(warmupSummary([{ ...intro, mic: true }])).toBe("1 ear set with a listening preview and singing");
+    expect(warmupSummary([intro, warmItem("a", { kind: "anchor" })])).toBe(
+      "1 sure-footed set · 1 ear set with a listening preview",
+    );
+  });
+
+  test("singing belongs to its set, even when a listening break separates the sets", () => {
+    const example = PLANS.lesson.warmup.items.find((item) => item.kind === "family-set");
+    if (!example) throw new Error("Missing ear set in the lesson plan");
+    expect(
+      warmupSummary([
+        { ...example, mic: true },
+        { ...example, kind: "listen", mic: false },
+        { ...example, kind: "repair", mic: true },
+      ]),
+    ).toBe("1 ear set with singing · 1 listening break · 1 repair set with singing");
   });
 
   test("budgets by target (contracts §9.1): 15 / 20 / 25", () => {
@@ -337,6 +426,20 @@ describe("helpers", () => {
     expect(k.mapItemId).toBeNull();
     expect(k.main).toBeNull();
     expect(k.warmup.items.map((i) => i.id)).toEqual(["w1"]);
+
+    // When the anchor is not at index 0 in the server payload, keepAlivePlan still picks it first via warmupOrder.
+    const reordered = fixturePlan({
+      warmup: {
+        ...PLANS.lesson.warmup,
+        items: [
+          warmItem("w-set", { kind: "family-set" }),
+          warmItem("w-anchor", { kind: "anchor", estSec: 45 }),
+        ],
+      },
+    });
+    const ka = keepAlivePlan(reordered);
+    expect(ka.warmup.items.map((i) => i.id)).toEqual(["w-anchor"]);
+    expect(ka.warmup.plannedSec).toBe(45);
   });
 });
 
@@ -405,11 +508,12 @@ describe("learnerObjective (retry pass: Today after onboarding)", () => {
       "U00.L02",
       "~12 min. Headphones (with AirPods guidance), mic, noise and bleed",
     );
-    expect(line).toContain("What you set up today is kept");
+    expect(line).toContain("low or high ending on C");
     expect(line).not.toMatch(/bleed|¢|octave folding|tonic/);
   });
-  test("other lessons keep their syllabus objective", () => {
-    expect(learnerObjective("U01.L01", "Feel pulse and beat.")).toBe("Feel pulse and beat.");
-    expect(learnerObjective("U01.L01", null)).toBeNull();
+  test("lessons have plain musical aims and new content has a fallback", () => {
+    expect(learnerObjective("U01.L01", "Feel pulse and beat.")).toContain("kick drum");
+    expect(learnerObjective("new-lesson", "Hear the beat.")).toBe("Hear the beat.");
+    expect(learnerObjective("new-lesson", null)).toBeNull();
   });
 });

@@ -11,7 +11,7 @@ import { MEASURE_LINE } from "../../lib/retry.ts";
 import { Button } from "../../ui/kit/Button.tsx";
 import { Progress } from "../../ui/kit/basics.tsx";
 import { Callout } from "../../ui/kit/Controls.tsx";
-import { liveMidi, noteReadout, type RangeLike, rangeOk, rangeWords } from "../logic.ts";
+import { liveMidi, micErrorNotice, noteReadout, type RangeLike, rangeOk, rangeWords } from "../logic.ts";
 import { PitchTrace } from "../PitchTrace.tsx";
 import { closeInput, voiceAudio } from "../services.ts";
 import { PartActions, PartFrame, type PartProps, StatusSlot, useSaveRun } from "./common.tsx";
@@ -49,11 +49,15 @@ export function RangePart({ profile, onDone, onSkip, context, back }: PartProps)
   const [takes, setTakes] = useState(0);
   const [elapsed, setElapsed] = useState(0);
   const [note, setNote] = useState<number | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ title: string; body: string } | null>(null);
   const frames = useRef<PitchFrame[]>([]);
   const stop = useRef<AbortController | null>(null);
   const alive = useRef(true);
   const run = useSaveRun();
+  const sweepGate = {
+    clarityMin: 0.85,
+    rmsMinDb: Math.max(-45, (profile.noiseFloorDb ?? -60) + 12),
+  };
 
   useEffect(() => {
     alive.current = true;
@@ -65,6 +69,7 @@ export function RangePart({ profile, onDone, onSkip, context, back }: PartProps)
   }, []);
 
   const sweep = async () => {
+    if (stop.current) return;
     setError(null);
     frames.current = [];
     setElapsed(0);
@@ -74,7 +79,7 @@ export function RangePart({ profile, onDone, onSkip, context, back }: PartProps)
     const t0 = performance.now();
     const iv = setInterval(() => {
       setElapsed((performance.now() - t0) / 1000);
-      setNote(liveMidi(frames.current));
+      setNote(liveMidi(frames.current, 5, sweepGate));
     }, 100);
     const end = (p: Phase) => {
       setTakes((n) => n + 1);
@@ -82,10 +87,23 @@ export function RangePart({ profile, onDone, onSkip, context, back }: PartProps)
     };
     try {
       const { calibration } = await voiceAudio();
-      const r = await calibration.rangeSweep((f) => {
-        frames.current.push(f);
-      }, ctl.signal);
       if (!alive.current) return;
+      if (ctl.signal.aborted) {
+        setPhase(range ? "result" : "ready");
+        return;
+      }
+      const r = await calibration.rangeSweep(
+        (f) => {
+          frames.current.push(f);
+        },
+        ctl.signal,
+        profile.noiseFloorDb !== null ? { noiseFloorDb: profile.noiseFloorDb } : undefined,
+      );
+      if (!alive.current) return;
+      if (ctl.signal.aborted) {
+        setPhase(range ? "result" : "ready");
+        return;
+      }
       if (!rangeOk(r)) {
         end("unclear");
         return;
@@ -101,20 +119,28 @@ export function RangePart({ profile, onDone, onSkip, context, back }: PartProps)
         },
       });
       if (!alive.current) return;
+      if (ctl.signal.aborted) {
+        setPhase(range ? "result" : "ready");
+        return;
+      }
       if (saved) {
         setRange(r);
         end("result");
       } else end(range ? "result" : "ready");
     } catch (e) {
       if (!alive.current) return;
+      if (ctl.signal.aborted) {
+        setPhase(range ? "result" : "ready");
+        return;
+      }
       if (e instanceof RangeError) end("unclear");
       else {
         setPhase(range ? "result" : "ready");
-        setError(e instanceof Error ? e.message : String(e));
+        setError(micErrorNotice(e, "Try the range check again"));
       }
     } finally {
       clearInterval(iv);
-      stop.current = null;
+      if (stop.current === ctl) stop.current = null;
     }
   };
 
@@ -142,6 +168,8 @@ export function RangePart({ profile, onDone, onSkip, context, back }: PartProps)
         lowMidi={36}
         highMidi={84}
         marks={marks}
+        clarityMin={sweepGate.clarityMin}
+        rmsMinDb={sweepGate.rmsMinDb}
         label="Live pitch trace of your voice"
         height={200}
       />
@@ -175,8 +203,8 @@ export function RangePart({ profile, onDone, onSkip, context, back }: PartProps)
           </Callout>
         )}
         {error && (
-          <Callout tone="issue" title="The microphone didn't open">
-            {error}
+          <Callout tone="issue" title={error.title}>
+            {error.body}
           </Callout>
         )}
       </StatusSlot>

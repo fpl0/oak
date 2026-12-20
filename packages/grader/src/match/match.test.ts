@@ -173,6 +173,60 @@ describe("melody matcher", () => {
     expect(ids(out)).toContain("melody.wrong-key");
     expect(ids(out)).not.toContain("melody.index-shift");
   });
+  test("an explicit transposed .scale() emits melody.wrong-key instead of melody.index-shift even when its notes sit in the target key", async () => {
+    const refBass = await strudel('bass: n("<0 4 5 3>").scale("C2:major").s("piano")', 4);
+    const ansD = await strudel('bass: n("<0 4 5 3>").scale("D2:major").s("piano")', 4);
+    const abs = melodyMatch(
+      refBass,
+      ansD,
+      melody("absolute", { track: "bass" }) as Extract<Matcher, { m: "melody" }>,
+      { ...C44, transcription: true },
+    );
+    expect(ids(abs)).toContain("melody.wrong-key");
+    expect(ids(abs)).not.toContain("melody.index-shift");
+    expect(abs.diagnostics.find((d) => d.id === "melody.wrong-key")?.params).toMatchObject({
+      gotKey: "D major",
+      expKey: "C major",
+    });
+    const strictKey = melodyMatch(
+      refBass,
+      ansD,
+      melody("key-relative", { track: "bass" }) as Extract<Matcher, { m: "melody" }>,
+      { ...C44, requireKey: true },
+    );
+    expect(ids(strictKey)).toContain("melody.wrong-key");
+    expect(ids(strictKey)).not.toContain("melody.index-shift");
+    expect(strictKey.diagnostics.find((d) => d.id === "melody.wrong-key")?.params).toMatchObject({
+      gotKey: "D major",
+      expKey: "C major",
+    });
+  });
+  test("melody.wrong-key folds distance to [-6, 6] in octave-free mode and keeps full shift in absolute mode", async () => {
+    const refNotes = await strudel('melody: note("<c4 e4 g4 c5>").s("piano")', 4);
+    // In octave-free mode, D3 (k = +10) folds to 2 half steps down (not 10 half steps up).
+    const d3 = await strudel('melody: note("<d3 f#3 a3 d4>").s("piano")', 4);
+    const octFree = melodyMatch(
+      refNotes,
+      d3,
+      melody("octave-free", { track: "melody" }) as Extract<Matcher, { m: "melody" }>,
+      { ...C44, transcription: true },
+    );
+    const wkFree = octFree.diagnostics.find((d) => d.id === "melody.wrong-key");
+    expect(wkFree?.params).toMatchObject({ semis: "2 half steps", dir: "down" });
+    // In absolute mode, Bb2 (k = +14) reports full 14 half steps including the octave.
+    const bb2 = await strudel('melody: note("<bb2 d3 f3 bb3>").s("piano")', 4);
+    const abs = melodyMatch(
+      refNotes,
+      bb2,
+      melody("absolute", { track: "melody" }) as Extract<Matcher, { m: "melody" }>,
+      { ...C44, transcription: true },
+    );
+    const wkAbs = abs.diagnostics.find((d) => d.id === "melody.wrong-key");
+    expect(wkAbs?.params).toMatchObject({
+      semis: "14 half steps (an octave and 2 half steps)",
+      dir: "up",
+    });
+  });
   test("one wrong note: melody.wrong-degree with degrees and syllables at its bar and beat", async () => {
     const r = await run(melody("key-relative"), ref, 'n("0 2 4 2 1 3 2 4").scale("C4:major")');
     expect(ids(r)).toEqual(["melody.wrong-degree"]);
@@ -180,6 +234,54 @@ describe("melody matcher", () => {
     expect(d?.params).toEqual({ got: "5", gotSyl: "sol", exp: "1", expSyl: "do", line: "melody" });
     expect(d?.where?.beatLabel).toBe("4&");
     expect(renderFeedback(d as never)).toBe("Bar 1, 4&: you have 5 (sol); the melody has 1 (do).");
+  });
+  test("different time and pitch: locate the learner's attack, not a rest in their draft", async () => {
+    const r = await melodyMatch(
+      await strudel('melody: note("~ d4 ~ [g4 ~]")'),
+      await strudel('melody: note("~ ~ b4 [g4 ~]")'),
+      melody("absolute", { track: "melody" }) as Extract<Matcher, { m: "melody" }>,
+      { ...C44, transcription: true },
+    );
+    const d = r.diagnostics.find((d) => d.id === "melody.wrong-degree");
+    expect(d?.where?.beatLabel).toBe("3");
+    expect(renderFeedback(d as never)).toContain("in bar 1, beat 2");
+    const first = r.diagnostics.find((d) => d.id === "melody.first-difference");
+    expect(renderFeedback(first as never)).toContain("in bar 1, beat 3");
+  });
+  test("an intact reply on top of the call is one displaced line", async () => {
+    const target = await strudel('melody: note("<~ [b4 ~ g4 d4] ~ [a4 ~ f4 c4]>")', 4);
+    const early = await strudel('melody: note("<[b4 ~ g4 d4] ~ [a4 ~ f4 c4] ~>")', 4);
+    const cfg = melody("absolute", { track: "melody" }) as Extract<Matcher, { m: "melody" }>;
+    for (const [ref, answer, at] of [
+      [target, early, 2],
+      [early, target, 1],
+    ] as const) {
+      const r = melodyMatch(ref, answer, cfg, { ...C44, transcription: true });
+      const issues = r.diagnostics.filter((d) => d.id === "melody.rhythm-note");
+      expect(issues).toHaveLength(1);
+      expect(issues[0]?.params.expAt).toContain(`bar ${at}`);
+      expect(ids(r)).not.toContain("melody.extra-note");
+      expect(ids(r)).not.toContain("melody.missing-note");
+      expect(ids(r)).not.toContain("melody.wrong-degree");
+      const first = r.diagnostics.find((d) => d.id === "melody.first-difference");
+      expect(renderFeedback(first as never)).toContain("whole line");
+      expect(r.dims.pitch?.score).toBe(1);
+      expect(r.dims.rhythm?.score).toBe(0);
+    }
+  });
+  test("an absent attack and a later extra note are two local findings, not one long jump", async () => {
+    const r = await melodyMatch(
+      await strudel('melody: note("<[d4 ~] ~ ~ c4>")', 4),
+      await strudel('melody: note("<~ ~ [g4 ~] c4>")', 4),
+      melody("absolute", { track: "melody" }) as Extract<Matcher, { m: "melody" }>,
+      { ...C44, transcription: true },
+    );
+    expect(r.diagnostics.find((d) => d.id === "melody.first-difference")?.where?.bar).toBe(1);
+    expect(r.diagnostics.find((d) => d.id === "melody.missing-note")?.where?.bar).toBe(1);
+    expect(r.diagnostics.find((d) => d.id === "melody.extra-note")?.where?.bar).toBe(3);
+    expect(ids(r)).not.toContain("melody.wrong-degree");
+    expect(r.dims.pitch?.score).toBeCloseTo(0.5);
+    expect(r.dims.rhythm?.score).toBeCloseTo(0.5);
   });
   test("an octave slip in absolute mode is melody.octave", async () => {
     const r = await run(melody("absolute"), 'note("c4 e4 g4 c5")', 'note("c4 e4 g4 c4")');
@@ -261,6 +363,26 @@ describe("harmony matcher", () => {
     expect(ids(r)).toEqual(["harmony.rn-case"]);
     expect(r.diagnostics[0]?.params).toEqual({ got: "iv", exp: "IV" });
   });
+  test("Gm (v) for G7 (V7) does not fire harmony.rn-case; Gm7 (v7) for G7 (V7) does", async () => {
+    const ref7 = 'chords: chord("<C G7 Am F>").voicing()';
+    const vTriad = await run(
+      harmony({ qualityDepth: "seventh" }),
+      ref7,
+      'chords: chord("<C Gm Am F>").voicing()',
+      C44,
+      4,
+    );
+    expect(ids(vTriad)).toEqual(["harmony.rn"]);
+    expect(vTriad.diagnostics[0]?.severity).toBe("error");
+    const v7 = await run(
+      harmony({ qualityDepth: "seventh" }),
+      ref7,
+      'chords: chord("<C Gm7 Am F>").voicing()',
+      C44,
+      4,
+    );
+    expect(ids(v7)).toEqual(["harmony.rn-case"]);
+  });
   test("A major for A minor is an applied chord, not a case slip: harmony.rn names V/ii", async () => {
     const r = await run(harmony(), axis, 'chords: chord("<C G A F>").voicing()', C44, 4);
     expect(ids(r)).toEqual(["harmony.rn"]);
@@ -329,6 +451,11 @@ describe("events and all", () => {
     expect(ids(wrong)).toEqual(["melody.wrong-degree"]);
     const drums = await run(m, 's("bd sd")', 's("bd ~")');
     expect(ids(drums)).toEqual(["rhythm.missing"]);
+    const hats = await run(m, 's("hh oh rim ~")', 's("~ ~ ~ hh")');
+    const missingRoles = hats.diagnostics.filter((d) => d.id === "rhythm.missing").map((d) => d.params.role);
+    const extraRoles = hats.diagnostics.filter((d) => d.id === "rhythm.extra").map((d) => d.params.role);
+    expect(missingRoles).toEqual([" (hi-hat)", " (open hi-hat)", " (rimshot)"]);
+    expect(extraRoles).toEqual([" (hi-hat)"]);
   });
   test("all: every member must be perfect for a perfect score", async () => {
     const m: Matcher = { m: "all", of: [rhythm({ perRole: false }), melody("absolute")] };
@@ -336,5 +463,22 @@ describe("events and all", () => {
     const r = await run(m, 'note("c4 e4")', 'note("c4 f4")');
     expect(r.score).toBeLessThan(1);
     expect(ids(r)).toEqual(["melody.wrong-degree"]);
+  });
+  test("melody.no-line humanizes @bass instead of saying melody line in `@bass`", async () => {
+    const r = await run(melody("absolute", { track: "@bass" }), 'bass: note("c2 g2")', 'drums: s("bd sd")');
+    expect(ids(r)).toEqual(["melody.no-line"]);
+    expect(r.diagnostics[0]?.params).toEqual({ line: "bass line", track: "" });
+  });
+  test("octave-free minor dictation: uniform +1 scale-degree shift triggers melody.index-shift, partial mismatch does not", async () => {
+    const Am = { tonic: "A", mode: "minor" as const };
+    const ref = 'mel: n("<[~ ~ ~ -3] [2 2 1 1] [2 2 0@2]>").scale("A4:minor")';
+    const shifted = 'mel: n("<[~ ~ ~ -2] [3 3 2 2] [3 3 1@2]>").scale("A4:minor")';
+    const partial = 'mel: n("<[~ ~ ~ -3] [3 3 1 1] [3 3 0@2]>").scale("A4:minor")';
+    const m = melody("octave-free", { track: "mel" });
+    const rShift = await run(m, ref, shifted, { meter: "4/4", key: Am }, 3);
+    expect(ids(rShift)).toContain("melody.index-shift");
+    const rPart = await run(m, ref, partial, { meter: "4/4", key: Am }, 3);
+    expect(ids(rPart)).not.toContain("melody.index-shift");
+    expect(ids(rPart)).toContain("melody.wrong-degree");
   });
 });

@@ -175,6 +175,19 @@ export function rc2BriefTests(): TestCase[] {
     pass("beyond the brief: sixteen bars with a two-bar break where the three-against-two rests", P.arranged),
     pass("the clave moved a whole loop (`.late(2)`): every stroke where it was", P.claveLateTwo),
     pass("the bell in another rotation, with `.euclidRot()`", P.bellRotated),
+    pass(
+      "a written tresillo with a sixteenth pickup",
+      rc2({ bass: `bass: note("${PLAN_ROOTS}").struct("x ~ ~ ~ ~ ~ x ~ ~ ~ ~ ~ x ~ ~ x").s("ebass")` }),
+    ),
+    pass(
+      "a written tresillo with an eighth-note pickup",
+      rc2({ bass: `bass: note("${PLAN_ROOTS}").struct("x ~ ~ x ~ ~ x x").s("ebass")` }),
+    ),
+    fail("a second kick instead of a bass", rc2({ bass: 'bass: s("bd(3,8)")' })),
+    fail(
+      "every eighth, no tresillo gaps",
+      rc2({ bass: `bass: note("${PLAN_ROOTS}").struct("x*8").s("ebass")` }),
+    ),
     // Known-wrong pieces, one per required rule (the others hold).
     fail("weak: the clave in bars 1–2 only", W.claveTwoBars),
     fail("weak: the clave 2-3 (the same strokes, the other order)", W.claveTwoThree),

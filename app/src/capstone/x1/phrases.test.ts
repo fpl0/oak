@@ -97,6 +97,39 @@ describe("checkRows", () => {
     expect(revealed.map((r) => r.open)).toEqual([true, true, true]);
   });
 
+  test("the last version can improve or slip without erasing a pass or promoting a reveal", () => {
+    const saved = { sketchId: "sk_a", version: 3 };
+    const passed = applyResult(undefined, result({ score: 0.91 }), true, saved);
+    const later = applyResult(passed, result({ score: 0.67, status: "fail" }), false, {
+      ...saved,
+      version: 5,
+    });
+    expect(later).toMatchObject({
+      score: 0.91,
+      passed: true,
+      attempts: 2,
+      lastCheck: { version: 5, score: 0.67 },
+    });
+    const fresh = { ...later, lastCheck: { ...saved, version: 6, score: 1 }, score: 1, attempts: 3 };
+    const server = [
+      {
+        ...fresh,
+        checkId: "phrase-1",
+        stage: null,
+        open: true,
+        phrase: 1,
+        layer: "melody" as const,
+        lastAt: null,
+      },
+    ];
+    expect(checkRows([P1], server, { "phrase-1": later })[0]?.lastCheck).toEqual(fresh.lastCheck);
+    const reveal = applyResult(undefined, result({ score: 1, revealed: true }), false, saved);
+    expect(applyResult(reveal, result({ score: 1 }), true, saved)).toMatchObject({
+      passed: false,
+      revealed: true,
+    });
+  });
+
   test("the server's rows merge with checks graded here: best score, passed stays passed", () => {
     const server: CapstoneCheckState[] = [
       {

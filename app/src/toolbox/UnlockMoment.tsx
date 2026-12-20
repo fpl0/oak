@@ -6,11 +6,10 @@
 //
 //   <UnlockMoment toolIds={["tb.gain"]} onDone={() => …} />
 import type { ToolEntry } from "@oak/content-kit";
-import type { PatternPlayer } from "@oak/strudel";
 import { Link } from "@tanstack/react-router";
 import { clsx } from "clsx";
 import { Play, Sparkles, Square } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef } from "react";
 import { useContent } from "../lib/content.ts";
 import { lessonTitles } from "../lib/content-model.ts";
 import { peekOak } from "../lib/oak.ts";
@@ -21,19 +20,22 @@ import { Kbd } from "../ui/kit/basics.tsx";
 import { FeatureGlimpse } from "./Glimpse.tsx";
 import { glimpseOf } from "./glimpse.ts";
 import { shownToolMeaning, shownToolLabel as toolLabel } from "./label.ts";
-import { KIND_LABEL, sitesOf, unlockArpeggio } from "./model.ts";
+import { unlockExample } from "./material.ts";
+import { KIND_LABEL, sitesOf } from "./model.ts";
+import { useUnlockPreview } from "./use-unlock-preview.ts";
 import { VoicingCompare } from "./VoicingCompare.tsx";
 
 /** The whole moment never runs longer than this (contracts §9.3). */
-export const UNLOCK_MOMENT_MAX_MS = 8000;
+export { CEREMONY_MAX_MS as UNLOCK_MOMENT_MAX_MS } from "../session/ceremony-model.ts";
 
 export interface UnlockMomentProps {
   /** The entries granted now (tool, sound, scale, chord, feature, lens or template IDs). */
   toolIds: readonly string[];
   /** The moment ended: Continue, Esc, or the demo finished and the learner moved on. */
   onDone(): void;
-  /** Play the arpeggio and the first demo by itself (default true). Needs the adapter to exist already. */
-  autoPlay?: boolean;
+  /** Automatic playback needs an existing adapter. An explicit Replay press
+   * can wake the sound engine and start the clip directly on a cold page. */
+  autoPlay?: boolean | "replay";
   /** Mark these unlocks seen (`unlocks.seen`) when the moment ends (default true). */
   markSeen?: boolean;
   /** The primary button's label (default "Continue"). */
@@ -56,44 +58,17 @@ export function UnlockMoment({
   const byId = new Map((content.data?.toolbox ?? []).map((t) => [t.id as string, t]));
   const tools = toolIds.map((id) => byId.get(id)).filter((t): t is ToolEntry => !!t);
   const titles = lessonTitles(content.data?.syllabus ?? null);
-  const [playing, setPlaying] = useState<string | null>(null);
-  const player = useRef<PatternPlayer | null>(null);
-  const stopTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const { play, stop, playing, loading, error } = useUnlockPreview();
+  const playRef = useRef(play);
+  playRef.current = play;
   const ended = useRef(false);
   const doneRef = useRef(onDone);
   doneRef.current = onDone;
 
-  const stopDemo = () => {
-    if (stopTimer.current) clearTimeout(stopTimer.current);
-    stopTimer.current = null;
-    player.current?.stop();
-    setPlaying(null);
-  };
-
-  const playDemo = async (t: ToolEntry, budgetMs = UNLOCK_MOMENT_MAX_MS) => {
-    const oak = peekOak();
-    if (!oak || !t.catalog.demo.trim()) return;
-    stopDemo();
-    player.current ??= oak.createPatternPlayer();
-    const p = player.current;
-    // The demo is authored code (strict, previews allowed): it plays whatever the learner has unlocked.
-    const out = await p.load(t.catalog.demo, {
-      bars: 2,
-      cps: 0,
-      lint: { profile: "content", unlocked: new Set(), allowPreview: true, meter: "4/4", key: null },
-    });
-    if (!out.ok || ended.current) return;
-    await p.play();
-    setPlaying(t.id);
-    const cps = oak.transport.cps() || 0.5;
-    const twoBars = (2 / cps) * 1000;
-    stopTimer.current = setTimeout(stopDemo, Math.min(twoBars, budgetMs));
-  };
-
   const finish = () => {
     if (ended.current) return;
     ended.current = true;
-    stopDemo();
+    stop();
     if (markSeen) {
       const unseen = new Set(
         (unlocks.data?.items ?? []).filter((u) => !u.seen).map((u) => u.itemId as string),
@@ -108,7 +83,7 @@ export function UnlockMoment({
   // Esc skips (capture: before the shell's own Esc, which would leave a focus route).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (e.key !== "Escape" || e.defaultPrevented || document.querySelector("dialog[open]")) return;
       e.preventDefault();
       e.stopPropagation();
       finishRef.current();
@@ -117,27 +92,12 @@ export function UnlockMoment({
     return () => window.removeEventListener("keydown", onKey, true);
   }, []);
 
-  // The arpeggio, then the first demo, inside the 8-second budget.
+  // Auto-play once per first tool. A replay works even if sound was asleep on arrival.
   const first = tools[0];
   useEffect(() => {
-    if (!autoPlay || !first) return;
-    const oak = peekOak();
-    if (!oak) return;
-    const arp = unlockArpeggio();
-    oak.ui.play(arp.map((n) => ({ midi: n.midi, at: n.at, dur: n.dur })));
-    const lead = Math.ceil(((arp.at(-1)?.at ?? 0) + 0.3) * 1000);
-    const t = setTimeout(() => void playDemo(first, UNLOCK_MOMENT_MAX_MS - lead), lead);
-    return () => clearTimeout(t);
-  }, [first?.id]);
-
-  useEffect(
-    () => () => {
-      if (stopTimer.current) clearTimeout(stopTimer.current);
-      player.current?.dispose();
-      player.current = null;
-    },
-    [],
-  );
+    if (autoPlay && first) playRef.current(first, autoPlay !== "replay" || !!peekOak());
+    return stop;
+  }, [autoPlay, first?.id]);
 
   if (tools.length === 0) return null;
   return (
@@ -177,7 +137,7 @@ export function UnlockMoment({
               .
             </p>
             <div className="mt-3 flex flex-wrap items-center gap-2">
-              {t.catalog.demo.trim() && peekOak() ? (
+              {unlockExample(t).code.trim() ? (
                 <Button
                   size="sm"
                   icon={
@@ -187,14 +147,18 @@ export function UnlockMoment({
                       <Play aria-hidden className="size-3.5" />
                     )
                   }
-                  onClick={() => (playing === t.id ? stopDemo() : void playDemo(t))}
+                  onClick={() => (playing === t.id ? stop() : play(t))}
                   aria-pressed={playing === t.id}
                 >
-                  {playing === t.id ? "Stop" : "Hear it"}
+                  {playing === t.id ? (loading ? "Cancel" : "Stop") : "Hear it"}
                 </Button>
               ) : null}
               <span className="text-sm text-text-2">
-                {t.kind === "feature" || t.kind === "lens" ? "Ready to use. " : "Now in autocomplete. "}
+                {t.kind === "feature" || t.kind === "lens"
+                  ? "Ready to use. "
+                  : unlockExample(t).song
+                    ? "Available in learning kits. "
+                    : "Now in autocomplete. "}
                 <Link to="/toolbox/$toolId" params={{ toolId: t.id }} className="text-link" onClick={finish}>
                   Read more in the toolbox
                 </Link>
@@ -203,6 +167,11 @@ export function UnlockMoment({
           </li>
         ))}
       </ul>
+      {error && (
+        <p className="text-sm text-danger" role="alert">
+          {error}
+        </p>
+      )}
       {/* voicing() arrives after voicing by hand (contracts §3.1 rule 6): the two side by side. */}
       {toolIds.includes("tb.voicing") ? <VoicingCompare /> : null}
       {/* Kept in view while a long moment (the voicing comparison) scrolls. */}

@@ -5,9 +5,8 @@
 // again after any result (docs/design/retry.md §5 row 23); Stop ends a run without keeping it.
 import { toLearnerProfile } from "@oak/api";
 import type { MicSession } from "@oak/audio";
-import { MicError } from "@oak/audio";
 import type { SingTolerance } from "@oak/content-kit";
-import { gradeSung, type PitchFrame } from "@oak/pitch";
+import { gradeSung, type PitchFrame, trackerOptionsFor } from "@oak/pitch";
 import { Play } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { formatNoteMidi } from "../../lib/notes.ts";
@@ -21,6 +20,7 @@ import {
   matchTargets,
   matchVerdict,
   matchWords,
+  micErrorNotice,
 } from "../logic.ts";
 import { PitchTrace } from "../PitchTrace.tsx";
 import { RecheckHint } from "../panels.tsx";
@@ -37,25 +37,56 @@ const MATCH_TOL: SingTolerance = {
   passHitRate: 1,
 };
 
-type Phase = "intro" | "playing" | "listening" | "between" | "done" | "bleed" | "error";
+type Phase =
+  | "intro"
+  | "opening"
+  | "playing"
+  | "listening"
+  | "between"
+  | "saving"
+  | "unsaved"
+  | "done"
+  | "bleed"
+  | "error";
 
 class Stopped extends Error {}
+
+function wait(ms: number, signal: AbortSignal) {
+  signal.throwIfAborted();
+  return new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", cancel);
+      resolve();
+    }, ms);
+    const cancel = () => {
+      clearTimeout(timer);
+      reject(signal.reason);
+    };
+    signal.addEventListener("abort", cancel, { once: true });
+  });
+}
 
 export function PitchMatchPart({ profile, onDone, onSkip, context, back }: PartProps) {
   const targets = matchTargets(profile);
   const [phase, setPhase] = useState<Phase>("intro");
   const [trial, setTrial] = useState(0);
   const [trials, setTrials] = useState<MatchTrial[]>([]);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ title: string; body: string } | null>(null);
   const frames = useRef<PitchFrame[]>([]);
   const session = useRef<MicSession | null>(null);
+  const cueStop = useRef<(() => void) | null>(null);
   const alive = useRef(true);
-  const stopped = useRef(false);
+  const active = useRef<AbortController | null>(null);
   const [runs, setRuns] = useState(0);
   const [savedOnce, setSavedOnce] = useState(false);
   const run = useSaveRun();
   const learner = toLearnerProfile(profile);
+  const gate = trackerOptionsFor(learner);
 
+  const stopCue = () => {
+    cueStop.current?.();
+    cueStop.current = null;
+  };
   const close = () => {
     session.current?.close();
     session.current = null;
@@ -64,50 +95,85 @@ export function PitchMatchPart({ profile, onDone, onSkip, context, back }: PartP
     alive.current = true;
     return () => {
       alive.current = false;
+      active.current?.abort(new Stopped());
+      stopCue();
       close();
       closeInput();
     };
   }, []);
-
-  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
   /**
    * One trial: the mic opens, the note plays (a playback-only span: the learner listens), then the learner sings
    * for MATCH_SING_SEC; graded by the one rule. A mic that heard the note itself (contracts §8.6) makes the trial
    * `bleed` instead of a pitch: speakers or leaky headphones would otherwise sing back for the learner.
    */
-  const one = async (midi: number): Promise<MatchTrial> => {
+  const one = async (midi: number, request: AbortController): Promise<MatchTrial> => {
+    const { signal } = request;
+    signal.throwIfAborted();
+    setPhase("opening");
     const { oak } = await voiceAudio();
     await oak.unlock();
+    signal.throwIfAborted();
     frames.current = [];
     const s = await openInput();
+    if (signal.aborted) {
+      s.close();
+      throw signal.reason;
+    }
     session.current = s;
+    s.interrupted?.throwIfAborted();
+    s.interrupted?.addEventListener("abort", () => request.abort(s.interrupted?.reason), { once: true });
     const off = s.onFrame((f) => frames.current.push(f));
-    setPhase("playing");
-    const noteAt = oak.ctx.currentTime + 0.05;
-    playAt(oak, { s: "piano", note: midi, gain: 0.7 }, noteAt, NOTE_SEC);
-    await wait(NOTE_SEC * 1000 + 150);
-    if (stopped.current) throw new Stopped();
-    if (!alive.current) return { midi, cents: null };
-    const from = oak.ctx.currentTime;
-    const window = { midi, on: from + 0.15, off: from + MATCH_SING_SEC - 0.1 };
-    s.singing?.({ on: from, off: from + MATCH_SING_SEC });
-    setPhase("listening");
-    await wait(MATCH_SING_SEC * 1000);
-    off();
-    close();
-    if (stopped.current) throw new Stopped();
+    let window!: { midi: number; on: number; off: number };
+    try {
+      setPhase("playing");
+      const noteAt = oak.ctx.currentTime + 0.05;
+      const stop = playAt(oak, { s: "piano", note: midi, gain: 0.7 }, noteAt, NOTE_SEC);
+      cueStop.current = typeof stop === "function" ? stop : null;
+      await wait(NOTE_SEC * 1000 + 150, signal);
+      const from = oak.ctx.currentTime;
+      window = { midi, on: from + 0.15, off: from + MATCH_SING_SEC - 0.1 };
+      s.singing?.({ on: from, off: from + MATCH_SING_SEC });
+      setPhase("listening");
+      await wait(MATCH_SING_SEC * 1000, signal);
+    } finally {
+      if (signal.aborted) stopCue();
+      else cueStop.current = null;
+      off();
+      close();
+    }
+    signal.throwIfAborted();
     const r = gradeSung(frames.current, [window], MATCH_TOL, "pitch", learner);
-    reportTake({ diagnostics: r.diagnostics, frames: frames.current, floorDb: profile.noiseFloorDb });
+    reportTake({
+      diagnostics: r.diagnostics,
+      frames: frames.current,
+      floorDb: profile.noiseFloorDb,
+      ...gate,
+    });
     if (r.diagnostics.some((d) => d.id === "sing.bleed")) return { midi, cents: null, bleed: true };
     const note = r.notes[0];
     const cents = note && note.cents !== null && note.coverage >= MATCH_TOL.minCoverage ? note.cents : null;
     return { midi, cents: cents === null ? null : Math.round(cents) };
   };
 
+  const save = async (got: MatchTrial[]) => {
+    setPhase("saving");
+    const verdict = matchVerdict(got);
+    const ok = await run.save({
+      kind: "pitch-match",
+      result: { trials: got, within: verdict.within, windowCents: MATCH_CENTS },
+      patch: {},
+    });
+    if (!alive.current) return;
+    if (ok) setSavedOnce(true);
+    setPhase(ok ? "done" : "unsaved");
+  };
+
   const start = async () => {
+    if (active.current) return;
+    const request = new AbortController();
+    active.current = request;
     setError(null);
-    stopped.current = false;
     const before = phase;
     const kept = trials;
     setTrials([]);
@@ -115,7 +181,7 @@ export function PitchMatchPart({ profile, onDone, onSkip, context, back }: PartP
     try {
       for (let i = 0; i < targets.length; i++) {
         setTrial(i);
-        const t = await one(targets[i] as number);
+        const t = await one(targets[i] as number, request);
         if (!alive.current) return;
         got.push(t);
         setTrials([...got]);
@@ -127,22 +193,16 @@ export function PitchMatchPart({ profile, onDone, onSkip, context, back }: PartP
         }
         if (i < targets.length - 1) {
           setPhase("between");
-          await wait(900);
+          await wait(900, request.signal);
         }
       }
       setRuns((n) => n + 1);
-      setPhase("done");
-      const verdict = matchVerdict(got);
-      const ok = await run.save({
-        kind: "pitch-match",
-        result: { trials: got, within: verdict.within, windowCents: MATCH_CENTS },
-        patch: {},
-      });
-      if (ok) setSavedOnce(true);
+      await save(got);
     } catch (e) {
+      stopCue();
       close();
       if (!alive.current) return;
-      if (e instanceof Stopped) {
+      if (request.signal.reason instanceof Stopped) {
         // Stop: nothing from this run is kept; the screen goes back to where it was.
         setTrials(kept);
         setPhase(before === "done" || before === "bleed" || before === "error" ? before : "intro");
@@ -150,18 +210,14 @@ export function PitchMatchPart({ profile, onDone, onSkip, context, back }: PartP
       }
       setRuns((n) => n + 1);
       setPhase("error");
-      setError(
-        e instanceof MicError && e.reason === "denied"
-          ? "The browser refused the microphone. Allow it from the icon left of the address bar, or set this up later."
-          : e instanceof Error
-            ? e.message
-            : String(e),
-      );
+      setError(micErrorNotice(e, "Try the notes again"));
+    } finally {
+      active.current = null;
     }
   };
 
-  const busy = phase === "playing" || phase === "listening" || phase === "between";
-  const shown = phase === "done" || phase === "bleed" || phase === "error";
+  const busy = phase === "opening" || phase === "playing" || phase === "listening" || phase === "between";
+  const shown = phase === "done" || phase === "bleed" || phase === "error" || phase === "unsaved";
   const verdict = phase === "done" ? matchVerdict(trials) : null;
   const current = targets[trial] as number;
   return (
@@ -178,10 +234,13 @@ export function PitchMatchPart({ profile, onDone, onSkip, context, back }: PartP
         lowMidi={Math.min(...targets) - 8}
         highMidi={Math.max(...targets) + 8}
         target={busy ? { midi: current, cents: MATCH_CENTS } : null}
+        clarityMin={gate.clarityMin}
+        rmsMinDb={gate.rmsMinDb}
         label="Live pitch trace of your voice"
         height={160}
       />
       <div aria-live="polite" className="min-h-6 text-text-2" data-testid="match-status">
+        {phase === "opening" && "Opening the microphone…"}
         {phase === "playing" && `Note ${trial + 1} of 3: listen…`}
         {phase === "listening" && `Note ${trial + 1} of 3: now sing it back.`}
         {phase === "between" && "Next note…"}
@@ -209,9 +268,14 @@ export function PitchMatchPart({ profile, onDone, onSkip, context, back }: PartP
           </Callout>
         )}
         {phase === "bleed" && <RecheckHint />}
+        {phase === "unsaved" && (
+          <Callout tone="issue" title="These results weren’t saved">
+            Choose Try again to save them without reopening the microphone.
+          </Callout>
+        )}
         {error && (
-          <Callout tone="issue" title="The microphone didn't open">
-            {error}
+          <Callout tone="issue" title={error.title}>
+            {error.body}
           </Callout>
         )}
       </StatusSlot>
@@ -220,20 +284,28 @@ export function PitchMatchPart({ profile, onDone, onSkip, context, back }: PartP
         back={back}
         onSkip={phase === "done" ? null : onSkip}
         running={
-          busy
-            ? {
-                label: "Listening…",
-                onStop: () => {
-                  stopped.current = true;
-                },
-              }
-            : null
+          phase === "saving"
+            ? { label: "Saving…" }
+            : busy
+              ? {
+                  label: "Listening…",
+                  onStop: () => {
+                    active.current?.abort(new Stopped());
+                    stopCue();
+                    close();
+                  },
+                }
+              : null
         }
         resultKey={shown ? `${phase}-${runs}` : null}
-        onRetry={shown ? () => void start() : null}
+        onRetry={shown ? () => void (phase === "unsaved" ? save(trials) : start()) : null}
         onContinue={shown ? onDone : null}
-        continueDisabled={phase !== "done" && !savedOnce}
-        continueNote="Sing the three notes to go on, or set it up later."
+        continueDisabled={phase === "unsaved" || (phase !== "done" && !savedOnce)}
+        continueNote={
+          phase === "unsaved"
+            ? "Save the results to continue."
+            : "Sing the three notes to go on, or set it up later."
+        }
         line={phase === "done" && savedOnce ? MEASURE_LINE : null}
         action={
           phase === "intro" ? (

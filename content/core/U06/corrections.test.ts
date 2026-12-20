@@ -36,7 +36,8 @@ describe("U06.L04 S7: bar 8 comes home with V, not vii° (theory-d 1)", () => {
   test("the reviewer's vii° → I fails on the required rule", async () => {
     const r = await run(L04, "S7", { code: triads("<0 3 0 4 0 3 6 0>", 88) });
     expect(r.passed).toBe(false);
-    expect(said(r)).toContain("Bars 7 and 8 go V to I: not yet.");
+    expect(said(r)).toContain("Bar 4 waits on V, then bars 7 and 8 go V to I: not yet.");
+    expect(said(r)).toContain("End bar 7 on V");
   });
   test("V → I passes, written as stacks or by name over a bass", async () => {
     for (const code of [

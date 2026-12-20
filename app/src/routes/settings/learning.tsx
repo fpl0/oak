@@ -25,7 +25,7 @@ function LearningSettings() {
                 <Select<Profile["targetMinutes"]>
                   id={id}
                   describedBy={describedBy}
-                  value={p.targetMinutes}
+                  value={profile.pendingPatch.targetMinutes ?? p.targetMinutes}
                   options={[
                     { value: 15, label: "15 min" },
                     { value: 20, label: "20 min" },
@@ -40,7 +40,7 @@ function LearningSettings() {
                 <Select<number>
                   id={id}
                   describedBy={describedBy}
-                  value={p.weeklyGoal}
+                  value={profile.pendingPatch.weeklyGoal ?? p.weeklyGoal}
                   options={[3, 4, 5, 6, 7].map((v) => ({ value: v, label: `${v} days` }))}
                   onChange={(weeklyGoal) => profile.set({ weeklyGoal })}
                 />
@@ -54,7 +54,7 @@ function LearningSettings() {
                 <Select<Profile["flavour"]>
                   id={id}
                   describedBy={describedBy}
-                  value={p.flavour}
+                  value={profile.pendingPatch.flavour ?? p.flavour}
                   options={FLAVOUR_IDS.map((f) => ({ value: f, label: styleName(f) }))}
                   onChange={(flavour) => profile.set({ flavour })}
                 />
@@ -62,14 +62,17 @@ function LearningSettings() {
             </Field>
           </Section>
           <Section title="Display">
-            <Field label="Roll labels">
+            <Field
+              label="Roll labels"
+              help="Auto follows your selected labels. Degrees and syllables appear once unlocked. Lessons can choose their own labels."
+            >
               {({ id, describedBy }) => (
                 <Select<Settings["rollLabels"]>
                   id={id}
                   describedBy={describedBy}
-                  value={s.rollLabels}
+                  value={setting.value("rollLabels", s.rollLabels)}
                   options={[
-                    { value: "auto", label: "Auto (fade with mastery)" },
+                    { value: "auto", label: "Auto" },
                     { value: "degree", label: "Degrees" },
                     { value: "degree+solfege", label: "Degrees and syllables" },
                     { value: "note", label: "Note names" },
@@ -83,17 +86,17 @@ function LearningSettings() {
                 <Switch
                   id={id}
                   describedBy={describedBy}
-                  checked={s.teaserOptIn}
+                  checked={setting.value("teaserOptIn", s.teaserOptIn)}
                   onChange={(v) => setting.set("teaserOptIn", v)}
                 />
               )}
             </Field>
-            <Field label="Claude's liner notes on the album" help="You can still choose per track.">
+            <Field label="Tutor liner notes on the album" help="You can still choose per track.">
               {({ id, describedBy }) => (
                 <Switch
                   id={id}
                   describedBy={describedBy}
-                  checked={s.linerNotesInAlbum}
+                  checked={setting.value("linerNotesInAlbum", s.linerNotesInAlbum)}
                   onChange={(v) => setting.set("linerNotesInAlbum", v)}
                 />
               )}

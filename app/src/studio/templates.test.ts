@@ -97,10 +97,51 @@ describe("the Studio's song templates", () => {
         expect({ tonic: m[1], mode: m[2] }).toEqual(song.key);
     });
   }
+
+  test("swung templates audibly swing mel and keep chords cleanly below melody", async () => {
+    const rat = (s: string) => {
+      const [a, b] = s.split("/").map(Number);
+      return b ? (a as number) / b : (a as number);
+    };
+    for (const id of ["tb.template.12-bar-shuffle", "tb.template.jazz-blues-f"]) {
+      const song = starterSong(id);
+      if (!song) throw new Error(`missing template ${id}`);
+      const mel = (await evalHeadless(song.code, song.bars)).events.filter((e) => e.track === "mel");
+      const swung = mel.some((e) => {
+        const beatFrac = e.onset % 0.25;
+        return beatFrac > 0.13 && beatFrac < 0.24;
+      });
+      expect({ id, swung }).toEqual({ id, swung: true });
+    }
+    for (const id of ["tb.template.dorian-funk-vamp", "tb.template.jazz-blues-f"]) {
+      const song = starterSong(id);
+      if (!song) throw new Error(`missing template ${id}`);
+      const es = (await evalHeadless(song.code, song.bars)).events.filter((e) => typeof e.midi === "number");
+      const ch = es.filter((e) => e.track === "chords");
+      const mel = es.filter((e) => e.track === "mel");
+      for (let bar = 0; bar < song.bars; bar++) {
+        const cm = ch.filter((e) => Math.floor(e.onset + 1e-9) === bar).map((e) => e.midi as number);
+        const mm = mel.filter((e) => Math.floor(e.onset + 1e-9) === bar).map((e) => e.midi as number);
+        if (cm.length && mm.length) {
+          expect(Math.max(...cm), `${id} bar ${bar + 1}`).toBeLessThan(Math.min(...mm));
+        }
+      }
+      for (const m of mel) {
+        const mb = rat(m.begin);
+        const me = rat(m.end);
+        for (const c of ch) {
+          if (rat(c.begin) < me - 1e-6 && rat(c.end) > mb + 1e-6) {
+            expect(Math.abs((m.midi as number) - (c.midi as number)), `${id} @${m.begin}`).not.toBe(1);
+          }
+        }
+      }
+    }
+  });
 });
 
 describe("a sketch from a template", () => {
   test("is titled after the template, never the title of a sketch already there", () => {
+    expect(templateTitle("Three notes · 2", [{ title: "Three notes · 2" }])).toBe("Three notes · 2 · take 2");
     expect(templateTitle("Four-chord pop", [{ title: "Sketch 001" }])).toBe("Four-chord pop");
     expect(templateTitle("Four-chord pop", [{ title: "Four-chord pop" }])).toBe("Four-chord pop 2");
     expect(

@@ -103,6 +103,23 @@ describe("session machine: a lesson day (contracts §9.3)", () => {
     expect(h.ends[0]?.body.wrappedEarly).toBe(true);
   });
 
+  test("CANCEL_WRAP returns from make to main so the learner can finish the lesson normally", async () => {
+    const h = harness(PLANS.lesson);
+    h.send({ type: "enter", block: "new" });
+    h.send({ type: "wrap-up" });
+    expect(h.status()).toBe("make");
+    h.send({ type: "cancel-wrap" });
+    h.actor.send({ type: "CANCEL_WRAP" });
+    expect(h.status()).toBe("main");
+    expect(h.state.wrap).toBe("none");
+    expect(h.state.wrappedEarly).toBe(false);
+    h.report({ block: "new", source: "lesson", itemId: "U01.L01", completed: true });
+    expect(h.status()).toBe("make");
+    h.report({ block: "make", source: "lesson", sketchId: "sk_1" });
+    await waitFor(h.actor, (s) => statusOf(s.value) === "coda");
+    expect(h.ends[0]?.body.wrappedEarly).toBe(false);
+  });
+
   test("the 15-minute split: part A ends at wrapAt (completed: false) and goes to the Quick sketch", () => {
     const h = harness(PLANS.splitA);
     for (const id of ["w1", "w2", "w3"]) h.report(warm(id));

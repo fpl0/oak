@@ -205,13 +205,25 @@ describe("references resolve", () => {
       for (const c of f.categories) {
         if (!lessonIds.has(c.unlockAt) && !c.id.startsWith("fam.")) bad.push(`${f.id}/${c.id} ${c.unlockAt}`);
         if (c.skill && !skillIds.has(node(c.skill))) bad.push(`${f.id}/${c.id} skill ${c.skill}`);
+        for (const ref of c.alsoSkills ?? []) {
+          const intro = R.skills.find((s) => s.id === node(ref))?.introducedBy;
+          if (!c.skill || node(c.skill) === node(ref) || !intro || !atOrBefore(g, intro, c.unlockAt))
+            bad.push(`${f.id}/${c.id} additional skill ${ref}`);
+        }
       }
       for (const v of Object.values(f.unlock.levelGates ?? {}))
         for (const l of Array.isArray(v) ? v : [v]) if (!lessonIds.has(l)) bad.push(`${f.id} gate ${l}`);
     }
     for (const d of R.decks) {
       if (!skillIds.has(d.unlock.skill) || !lessonIds.has(d.unlock.lesson)) bad.push(d.id);
-      for (const c of d.cards) if (c.gate && !lessonIds.has(c.gate)) bad.push(`${c.id} gate ${c.gate}`);
+      for (const c of d.cards) {
+        if (c.gate && !lessonIds.has(c.gate)) bad.push(`${c.id} gate ${c.gate}`);
+        if (c.skill) {
+          const intro = R.skills.find((s) => s.id === c.skill)?.introducedBy;
+          if (!intro || !atOrBefore(g, intro, c.gate ?? d.unlock.lesson))
+            bad.push(`${c.id} skill ${c.skill} before its lesson`);
+        }
+      }
     }
     expect(bad).toEqual([]);
   });

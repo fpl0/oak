@@ -90,10 +90,7 @@ const earPart = (
   answer: { ui: "choice", options: COLOURS },
   correct: { choice: [mode] },
   feedbackText: {
-    "id.wrong":
-      mode === "major"
-        ? "Listen again to the note just under home: in this phrase it sits a half step below and pulls up into it."
-        : "Listen again to the note just under home: in this phrase it sits a whole step below and does not pull.",
+    "id.wrong": "Hum home, sing the note just below it, then return. How wide was that step?",
   },
   tests: [
     { name: mode, response: { answer: { choice: [mode] } }, expect: "pass" },
@@ -119,13 +116,13 @@ const MAKE_MINIMAL = code(
 );
 
 /** Drums from the Band; the riff and the bass are the learner's (AUTHORING §8 rule 4). */
-const DRUMS = { band: "band.axis-4bar", tracks: ["drums"] } as const;
+const DRUMS = { band: "band.axis-4bar", tracks: ["drums"], feel: "straight" } as const;
 const NONE = { roll: false, staff: false, keyboard: false } as const;
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "U14.L01",
-  version: 4,
+  version: 9,
   title: "Modes as Colours",
   objective:
     "I can turn a major scale into Mixolydian by lowering its 7th, and hear the colour that one note gives.",
@@ -153,13 +150,15 @@ export default defineLesson({
         kind: "listen",
         id: "one-riff-two-colours",
         key: G_MIX,
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen for the change of mood halfway through loop 1. The numbers stay the same all the way; only the scale under them changes after bar 2. Then hear loop 2, the new scale on its own.",
+          "Keep G in mind. In Loop 1, compare how the riff comes up to G before and after the scale changes. In Loop 2, listen for that same move.",
         skills: [{ skill: "S12", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Sing the note just below G and let it rise to G. Compare the size of that step with the one in the first two bars.",
         items: [
           {
             code: HOOK,
@@ -191,6 +190,7 @@ export default defineLesson({
         hints: null,
         tests: [],
         code: TWO_SCALES,
+        showCode: false,
         bars: 2,
         mode: "choose",
         choices: [
@@ -224,7 +224,7 @@ export default defineLesson({
         skills: [{ skill: "S12", w: 1 }],
         feedbackText: {
           "investigate.wrong":
-            "Not quite. Compare the two bars note by note from the left: only the seventh differs, F♯ in bar 1 and F in bar 2. Then count the keys from F up to G.",
+            "Not quite. Compare bar 1 and bar 2 note by note on the roll to spot the one note that changes, then count the half steps from that note up to the top G.",
         },
         hints: ladder(
           "Read the roll bar by bar, note by note from the left. Which note of bar 2 has a different name from the same note in bar 1?",
@@ -282,12 +282,15 @@ export default defineLesson({
         kind: "fact",
         id: "build-g-mixolydian",
         key: G_MIX,
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
           "Build G Mixolydian on the pad. The pad opens holding G major: keep the six degrees the two scales share and change the one they do not. Done when the pad holds the seven degrees of G Mixolydian.",
         skills: [{ skill: "S12", w: 1 }],
-        srs: [{ family: "fam.key.scale-spell", mode: "review-if-due" }],
+        srs: [
+          { family: "fam.key.modal-note", mode: "seed" },
+          { family: "fam.key.scale-spell", mode: "review-if-due" },
+        ],
         hints: ladder(
           "Only one degree differs from G major. Think back to the riff: which note changed, and what took its place?",
           "Degrees 1 to 6 stay as they are in major. Degree 7 does not: its lowered form is on the pad, next to it.",
@@ -366,7 +369,7 @@ export default defineLesson({
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         feedbackText: {
           "melody.wrong-degree":
-            "Bar {bar}, {beatLabel}: your {line} plays {got} ({gotSyl}); the target has {exp} ({expSyl}). Both lines need the new scale word, and only degree 7 should move.",
+            "Bar {bar}, {beatLabel}: your {line} plays {got} ({gotSyl}), which does not match the target here. Both lines need the new scale word, and only degree 7 should move.",
         },
         srs: [{ family: "fam.deg.index", mode: "review-if-due" }],
         hints: ladder(
@@ -431,6 +434,66 @@ export default defineLesson({
       exercise: {
         kind: "all",
         id: "major-or-mixolydian",
+        listeningRetakes: [
+          {
+            id: "climb",
+            clips: [
+              {
+                partId: "phrase-in-c",
+                code: phrase("D", "major", "<[2 4 6 7] [6 5 4 0]>"),
+                key: { tonic: "D", mode: "major" },
+                prompt: "Phrase 1, home on D.",
+              },
+              {
+                partId: "phrase-in-d",
+                code: phrase("A", "mixolydian", "<[2 4 6 7] [6 5 4 0]>"),
+                key: { tonic: "A", mode: "mixolydian" },
+                prompt: "Phrase 2, home on A.",
+              },
+              {
+                partId: "phrase-in-e",
+                code: phrase("C", "mixolydian", "<[2 4 6 7] [6 5 4 0]>"),
+                key: { tonic: "C", mode: "mixolydian" },
+                prompt: "Phrase 3, home on C.",
+              },
+              {
+                partId: "phrase-in-a",
+                code: phrase("E", "major", "<[2 4 6 7] [6 5 4 0]>"),
+                key: { tonic: "E", mode: "major" },
+                prompt: "Phrase 4, home on E.",
+              },
+            ],
+          },
+          {
+            id: "answer",
+            clips: [
+              {
+                partId: "phrase-in-e",
+                code: phrase("C", "mixolydian", "<[0 2 4 5] [6 7 4 0]>"),
+                key: { tonic: "C", mode: "mixolydian" },
+                prompt: "Phrase 1, home on C.",
+              },
+              {
+                partId: "phrase-in-c",
+                code: phrase("E", "major", "<[0 2 4 5] [6 7 4 0]>"),
+                key: { tonic: "E", mode: "major" },
+                prompt: "Phrase 2, home on E.",
+              },
+              {
+                partId: "phrase-in-d",
+                code: phrase("A", "mixolydian", "<[0 2 4 5] [6 7 4 0]>"),
+                key: { tonic: "A", mode: "mixolydian" },
+                prompt: "Phrase 3, home on A.",
+              },
+              {
+                partId: "phrase-in-a",
+                code: phrase("D", "major", "<[0 2 4 5] [6 7 4 0]>"),
+                key: { tonic: "D", mode: "major" },
+                prompt: "Phrase 4, home on D.",
+              },
+            ],
+          },
+        ],
         version: 1,
         role: "check",
         prompt:
@@ -456,10 +519,10 @@ export default defineLesson({
         kind: "code-make",
         id: "your-mixolydian-riff",
         key: G_MIX,
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Write the riff for your song's first verse. It is on G Mixolydian but never plays degree 7, so its scale cannot be heard. Make the `gtr:` line play the ♭7 (F) at least once: `n` 6 above the 5th or `n` -1 just under home. Then shape it freely. Done when the riff plays an F.",
+          "Keep G in the bass and write a moving riff on `gtr:`. Use at least two note names, including F, the ♭7. Try `n` 6 above the fifth or -1 just below G. Let both parts sound in each half of the verse.",
         skills: [{ skill: "S12", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [2, 8],
@@ -467,12 +530,12 @@ export default defineLesson({
         rubric: [
           {
             id: "the-colour-note",
-            label: "The `gtr:` line plays the ♭7 (F) at least once",
+            label: "F in a moving riff over a bass that brings out G",
             required: true,
             skills: ["S12"],
-            rule: "degree-set",
-            track: "gtr",
-            contains: ["b7"],
+            rule: "custom",
+            fn: "colour-phrase",
+            params: { home: "G", track: "gtr", tone: "F", bassHome: true },
           },
           {
             id: "all-in-the-mode",
@@ -493,8 +556,7 @@ export default defineLesson({
             track: "gtr",
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{label}: not yet. {detail}." },
         hints: ladder(
           "One note makes this scale sound unlike G major. Find it in the scale, then check whether your riff plays it.",
           "The ♭7 is F. `n` counts from 0, so degree 7 is `n` 6; the F under home is `n` -1.",
@@ -538,6 +600,23 @@ export default defineLesson({
             response: { code: code(gtr("G3:major", RIFF), bass("G1:major", "0*8")) },
             expect: "fail",
             feedback: ["rubric.unmet"],
+          },
+          {
+            name: "F on its own",
+            response: { code: code(gtr("G3:mixolydian", "6*8"), bass("G1:mixolydian", "0*8")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "a riff with the bass removed",
+            response: { code: code(gtr("G3:mixolydian", RIFF)) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "letter names around home",
+            response: { code: code('gtr: note("f4 g4 ~ d4").s("crunch")', bass("G1:mixolydian", "0*4")) },
+            expect: "pass",
           },
         ],
       },

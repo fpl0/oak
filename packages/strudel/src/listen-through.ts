@@ -33,16 +33,50 @@ export interface ListenStage {
 }
 
 const dbToGain = (db: number): number => 10 ** (db / 20);
+/** Web Audio's lowpass/highpass `Q` is in dB; −10·log10(2) ≈ −3.01 dB gives a flat 2nd-order Butterworth (Q_lin = 1/√2). */
+const BUTTERWORTH_Q_DB = -10 * Math.log10(2);
+/** Exponential smoothing time constant (seconds) for click-free mode crossfades. */
+const RAMP_TAU = 0.015;
 
 /**
- * `input → [lowpass] → [highpass] → output`: only the filters the mode uses are in the path; with no mode the input
- * goes straight to the output at unity gain.
+ * Parallel dry / muffled / small-speaker branches feeding `output`. Branches stay connected for the
+ * lifetime of the stage and crossfade smoothly via `setTargetAtTime(..., 0.015)` so toggling modes
+ * while music is playing never clicks or drops a live filter node.
  */
 export function listenStage(ctx: BaseAudioContext): ListenStage {
   const input = new GainNode(ctx, { gain: 1 });
   const output = new GainNode(ctx, { gain: 1 });
-  const lowpass = new BiquadFilterNode(ctx, { type: "lowpass", frequency: 20000, Q: Math.SQRT1_2 });
-  const highpass = new BiquadFilterNode(ctx, { type: "highpass", frequency: 20, Q: Math.SQRT1_2 });
+  const dryGain = new GainNode(ctx, { gain: 1 });
+  const muffledLp = new BiquadFilterNode(ctx, {
+    type: "lowpass",
+    frequency: LISTEN_THROUGH.muffled.lowpassHz ?? 700,
+    Q: BUTTERWORTH_Q_DB,
+  });
+  const muffledGain = new GainNode(ctx, { gain: 0 });
+  const smallLp = new BiquadFilterNode(ctx, {
+    type: "lowpass",
+    frequency: LISTEN_THROUGH["small-speaker"].lowpassHz ?? 4000,
+    Q: BUTTERWORTH_Q_DB,
+  });
+  const smallHp = new BiquadFilterNode(ctx, {
+    type: "highpass",
+    frequency: LISTEN_THROUGH["small-speaker"].highpassHz ?? 400,
+    Q: BUTTERWORTH_Q_DB,
+  });
+  const smallGain = new GainNode(ctx, { gain: 0 });
+
+  input.connect(dryGain);
+  dryGain.connect(output);
+
+  input.connect(muffledLp);
+  muffledLp.connect(muffledGain);
+  muffledGain.connect(output);
+
+  input.connect(smallLp);
+  smallLp.connect(smallHp);
+  smallHp.connect(smallGain);
+  smallGain.connect(output);
+
   let mode: ListenThroughMode | null = null;
 
   const unplug = (node: AudioNode): void => {
@@ -53,26 +87,15 @@ export function listenStage(ctx: BaseAudioContext): ListenStage {
     }
   };
 
-  const wire = (): void => {
-    unplug(input);
-    unplug(lowpass);
-    unplug(highpass);
-    const setting = mode ? LISTEN_THROUGH[mode] : null;
-    let last: AudioNode = input;
-    if (setting?.lowpassHz != null) {
-      lowpass.frequency.value = setting.lowpassHz;
-      last.connect(lowpass);
-      last = lowpass;
-    }
-    if (setting?.highpassHz != null) {
-      highpass.frequency.value = setting.highpassHz;
-      last.connect(highpass);
-      last = highpass;
-    }
-    last.connect(output);
-    output.gain.value = setting ? dbToGain(setting.gainDb) : 1;
+  const apply = (): void => {
+    const now = ctx.currentTime;
+    const dryTarget = mode === null ? 1 : mode === "quiet" ? dbToGain(LISTEN_THROUGH.quiet.gainDb) : 0;
+    const muffledTarget = mode === "muffled" ? dbToGain(LISTEN_THROUGH.muffled.gainDb) : 0;
+    const smallTarget = mode === "small-speaker" ? dbToGain(LISTEN_THROUGH["small-speaker"].gainDb) : 0;
+    dryGain.gain.setTargetAtTime(dryTarget, now, RAMP_TAU);
+    muffledGain.gain.setTargetAtTime(muffledTarget, now, RAMP_TAU);
+    smallGain.gain.setTargetAtTime(smallTarget, now, RAMP_TAU);
   };
-  wire();
 
   return {
     input,
@@ -83,10 +106,12 @@ export function listenStage(ctx: BaseAudioContext): ListenStage {
     set(next) {
       if (next !== null && !(next in LISTEN_THROUGH)) return;
       mode = next;
-      wire();
+      apply();
     },
     dispose() {
-      for (const node of [input, lowpass, highpass, output]) unplug(node);
+      for (const node of [input, dryGain, muffledLp, muffledGain, smallLp, smallHp, smallGain, output]) {
+        unplug(node);
+      }
     },
   };
 }

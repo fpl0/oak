@@ -101,7 +101,7 @@ export const U15: UnitSpec = {
     'Numerals. A secondary dominant is named by where it goes: V7/V, V7/vi, V7/ii, V7/IV, vii°7/ii, vii°7/V, vii°7/vi (STYLE §5.1, @oak/theory `romanText`). Players name a chain by its roots (III7–VI7–II7–V7, as contracts §2.3 words U15.L05); the lesson gives both once and Oak answers are the "of" form. They are entered on the `rn-palette` with `allow: ["triads", "sevenths", "secondary"]` and read by degree, chroma and quality, never as strings (`viio7/ii` typed is vii°7/ii). What the grader says today, which every author pins and overrides (`--verbose`): `II7` for `V7/V`, or `ii7`, is `harmony.rn-degree`, whose catalog text calls V7/V "built on degree 5": override it with a sentence of the lesson, worded so it also fits a miss on a plain chord (the override serves every slot); `V/V` for `V7/V` (the 7th left off) is `harmony.rn-case`, whose catalog text speaks of upper and lower case: override it too; one applied chord for another (`V7/ii` for `V7/vi`) is `id.wrong` ("That was V7/vi, not V7/ii. Listen to both."): override it with which note to listen for. U15.L02 S6 shows the first two overrides.',
     'Chords in code are names, as in U12: `D7`, `E7`, `A7`, `C7`, `C#o7`. The leading-tone chord is spelled from the sharp (`C#o7`, never `Dbo7`: both sound and pass, since chords are graded as pitch classes; the pass text shows the sharp). No slash chords and no numerals inside `chord()` (`code.slash-chord`, `code.unknown-chord`). The name of a chord comes from its symbol, never from its voicing (contracts §6.7): the default dictionary voices D7 as F♯3 C4 D4 F♯4 C5, without its 5th and with the 3rd lowest, so every loop carries `bass: chord(changes).rootNotes(2)` and every step that reads the members of a chord shows a hand stack from the root (`note("[d3,f#3,a3,c4]")`).',
     'Sound. One `const changes` drives chords and bass (U08.L04). The home of the unit is the Rhodes over an upright bass with a piano tune (U15.L01–L03, L06: soul); U15.L04 moves to the organ for the gospel walk-up; U15.L05 is a 1920s dance band: `jazzgtr` on the off-beats, the upright on 1 and 3, `horns` stabs and a `trumpet` line (`snd.horns` and `snd.trumpet` unlock there; the lint of the hook proves it). The Band is `band.axis-4bar` with `tracks: ["drums"]` in every Make: chords and bass stay in the code of the learner, where the rules read them (AUTHORING §8 rule 5). No flavour swap is needed in learner code; the flavour changes the drums.',
-    'Grading, all run with the real grader for this spec. Graded today: a named chord in code as `pcset` per onset with `bass: true` on `tracks: ["chords"]`; keyboard chords as `expect: { pcs, bassPc }`; "which bar leans" as `bar-buttons`; numerals as above; a staged chord dictation (`stages: ["bass", "rn"]`, a degree pad then the palette) with applied chords in it; chromatic degrees on a `degree-pad` and in `degree-set` (`anyOf` with `minCount`); and `contains-rn` with applied numerals and `mustResolve`. How `contains-rn` reads them: by triad core, so `V/V` counts D and D7 alike; an applied numeral counts only where the chord sounds applied, so a plain C before F is not V/IV and C7 before F is; "resolves" means the root of the next chord is the root of the target, so A7 to D7 counts as V/ii (a chain passes) and the loop wraps (a visitor in the last bar resolves into bar 1); `min` counts chords, not kinds. Planned, and named where a step uses them: `contains-rn.kind` ("any secondary dominant"), `contains-rn.in-order` (a run of chords), `rn-palette.slot-keys` (slot labels such as "The chord" and "It leads to").',
+    'Grading, all run with the real grader for this spec. Graded today: a named chord in code as `pcset` per onset with `bass: true` on `tracks: ["chords"]`; keyboard chords as `expect: { pcs, bassPc }`; "which bar leans" as `bar-buttons`; numerals as above; a staged chord dictation (`stages: ["bass", "rn"]`, a degree pad then the palette) with applied chords in it; chromatic degrees on a `degree-pad` and in `degree-set` (`anyOf` with `minCount`); `approach-phrase` for the moving melody over an applied chord and its landing, and `contains-rn` with applied numerals and `mustResolve`. How `contains-rn` reads them: by triad core, so `V/V` counts D and D7 alike; an applied numeral counts only where the chord sounds applied, so a plain C before F is not V/IV and C7 before F is; "resolves" means the root of the next chord is the root of the target, so A7 to D7 counts as V/ii (a chain passes) and the loop wraps (a visitor in the last bar resolves into bar 1); `min` counts chords, not kinds. Planned, and named where a step uses them: `contains-rn.kind` ("any secondary dominant"), `contains-rn.in-order` (a run of chords), `rn-palette.slot-keys` (slot labels such as "The chord" and "It leads to").',
     "Keys. C major is the home of the unit, so the outside notes are always the black keys and the learner can see them. U15.L02, L03, L05 and L06 each move at least one graded step to another major key (F, G or B♭; the exercise carries its own `key`), so that V7/V is learned as a relation and not as the chord D7. U15.L04 stays in C, where its three diminished sevenths are all there are. Ear items state their key in the prompt and start on I.",
     'Ear training, stage F (contracts §7.3): `fam.deg.fet-chromatic` is seeded in U15.L01 at level 1 (♯4 and ♭7 among 4 5 6 7 1); levels 2 and 3 (♭3 ♭6, then ♭2 ♯5 ♯1) arrive in warm-ups. `fam.deg.index` gains level 5 (step strings) at U15.L01. `fam.har.rn` level 5 opens with its `applied` category at U15.L02. `fam.har.chromatic` ("find the chromatic chord", `bar-buttons`) is seeded in U15.L06, where `fam.har.bass` level 6 also opens. Until U15.L06 the "find the bar" steps of U15.L02–L05 are fixed items, two or three to a step.',
     'CF-T opens when U15.L01 is completed (contracts §2.4, §2.5; wave6.md §5.2). What the learner is told, in the Coda of that session, after the recap and the unlocks of the lesson: a card titled "The core finale has opened: part one", with the text "Standard Transcription. You will take down a whole song from the 1920s by ear: its form, its bass, its chords and its melody, then arrange and release it. Four sessions. They arrive in your transcription slots, about every fifth session, where the gym has been; the gym returns when the song is released. You choose the song when the first session starts: Five Foot Two, Ain\'t She Sweet or Bye Bye Blackbird. Nothing waits for it: your lessons carry on in between." Today then shows, on the day a slot falls due, "Standard Transcription · Session 1 of 4" as the New block (plan `slot: { fills: "cf-t" }`), and the learner may open it from the capstone list on any day before that (the finale spec, content/specs/CF.md, owns those surfaces; this card is the one thing the session of U15.L01 adds). The copy never says "final exam", never counts down, and never implies the lessons stop. In the default order the four sessions are 156, 161, 166 and 171, so the learner transcribes the changes of a standard (CF-T.S2, session 161) between U15.L03 and U15.L04, with exactly the chords this unit is teaching in their ears.',
@@ -116,20 +116,20 @@ export const U15: UnitSpec = {
       author: "U15a",
       idea: 'Between the seven notes of a key sit five more. Each is named by the degree it bends: raise 4 and it is ♯4, sung fi; lower 7 and it is ♭7, sung te. A raised note leans up into the next degree, a lowered one leans down. In code the step comes first and the sign after it: `n("3#")` is ♯4, `n("6b")` is ♭7.',
       hook: {
-        hear: "A tune over a soul turn, twice. First plain, on the key's own notes. Then the way a singer would bend it: four of its notes moved a half step so each leans into the note after it, sol fi sol, la si la, di up to re, te falling to la. Same chords, same rhythm; the second one sounds like a record.",
+        hear: "The same tune and rhythm. Four pitches change by a half step, with F♯ repeated in bar 5. In bar 6 the chord changes from C to C7 under B♭.",
         code: `${T(92)}${band("<C Am Dm G7 C C7 F G7>", LEANING)}`,
       },
       key: C,
       meter: "4/4",
       bpm: 92,
       canDo: ["cd.hear.chromatic-degrees", "cd.code.chromatic-degrees"],
-      uses: [...BASE],
+      uses: [...BASE, "tb.anchor"],
       steps: [
         {
           kind: "listen",
           exercise: "listen",
           minutes: 0.75,
-          what: "Two items of eight bars over the Band's drums: the tune on the key's own notes (`3`, `4`, `0`, `6` where the hook bends), then the hook. The caption of the second names the four bent notes by syllable.",
+          what: "Two items of eight bars over the Band's drums: the tune on the key's own notes (`3`, `4`, `0`, `6` where the hook bends), then the hook. Sing an upward and a downward approach from memory.",
         },
         {
           kind: "predict",
@@ -180,14 +180,14 @@ export const U15: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          "A soul turn, C Am Dm G7, with a bass and a plain tune on the key's own notes. Bend it: move at least two of its notes a half step so each leans into the note after it (try `3#` before a 4, `4#` before a 5, `6b` before a 5). Then make it yours: more bends, a new rhythm, the tune an octave up.",
+          "Hum a landing note in the intro, then a neighbour above or below it. Use two different notes outside C major and let each lead by step, with at least one half-step landing.",
         required: {
-          rule: "degree-set",
-          label: "Two notes from outside the key in your tune",
-          why: '`degree-set` on `mel` with `anyOf: ["#4", "b7", "#5", "#1", "b2", "b3", "b6"]` and `minCount: 2` (graded today): the tune of the starter has none, and no tune reaches two by accident.',
+          rule: "custom",
+          label: "Two different outside notes lead by step",
+          why: "`approach-phrase` with `goal: chromatic` checks the sounding melody. Two distinct outside pitch classes each move one or two semitones, at least one by a semitone. The rising line E F♯ G♯ A over Am passes, as do descending and mixed approaches. Two unrelated leaps or one note repeated in another octave fail.",
         },
         suggestions: [
-          "most of the tune moves by step, so the bent notes resolve (`step-ratio`, `min: 0.5`)",
+          "most of the tune moves by step (`step-ratio`, `min: 0.5`)",
           "the tune ends on 1 (`ends-on-degree`)",
           'the bass on the root of each chord (`bass-line`, `roots: { on: "change", minRatio: 0.75 }`)',
         ],
@@ -240,7 +240,7 @@ export const U15: UnitSpec = {
       meter: "4/4",
       bpm: 92,
       canDo: ["cd.write.secondary-dominant"],
-      uses: [...BASE, "snd.organ"],
+      uses: [...BASE, "tb.anchor", "snd.organ"],
       steps: [
         {
           kind: "listen",
@@ -309,15 +309,15 @@ export const U15: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          'An eight-bar verse, `"<C Am F G7 C Am Dm G7>"`, with a bass and a tune. Put a V7 of V in front of a V (bar 7 is the natural place), then fix the tune note that now rubs against the chord: its F wants to be F♯, `3#`. After that it is yours: move chords, squeeze `[D7 G7]` into one bar, rewrite the tune, try the organ.',
+          "Move from D or D7 into G or G7. Put F♯ in the moving melody over the D chord. Try the change in either half of the verse or fit both chords into one bar.",
         required: {
-          rule: "contains-rn",
-          label: "A V of V that goes to V",
-          why: '`contains-rn` with `rn: ["V/V"]`, `min: 1`, `mustResolve: true` (graded today): the Dm of the starter does not count, `Dm7` does not count, and a D7 that goes to F does not count; D or D7 followed by G or G7 does, in a whole bar or half of one.',
+          rule: "custom",
+          label: "F♯ in the melody while the V of V sounds, followed by V",
+          why: "The `approach-phrase` check joins a D major triad or D7 to G or G7. It listens for the changed note on `mel` during that D chord. A D minor chord, a G minor landing or F♯ in another bar misses the sound.",
         },
         suggestions: [
-          'the tune sings ♯4 somewhere (`degree-set`, `contains: ["#4"]`)',
-          'the bass on the root of each chord (`bass-line`, `roots: { on: "change", minRatio: 0.75 }`)',
+          "F♯ rises a half step straight into G",
+          "The bass plays the root at three of every four changes",
         ],
         band: "band.axis-4bar",
         tracks: ["drums"],
@@ -381,7 +381,7 @@ export const U15: UnitSpec = {
           exercise: "predict",
           answer: ["choice"],
           minutes: 0.5,
-          what: "E7 is E G♯ B D. A dominant seventh leans to the chord a 5th below it. Where will E7 land in C major? (`choose`: A minor, vi / F, IV / C, home)",
+          what: "Sing the G♯ of E7 up a half step to the next root. Which chord of C major arrives? (`choose`: A minor, vi / F, IV / C, home)",
         },
         {
           kind: "investigate",
@@ -429,16 +429,15 @@ export const U15: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          'The ballad turn on the key\'s own chords, `"<C Em Am C F Am Dm G7>"`, with a bass and a tune. Three of its chords sit a 5th above the chord that follows. Open at least one door: turn Em, C or Am into the V7 of the chord after it, and let the tune take the note the visitor brings (`4#`, `6b` or `0#`). Open all three if they sound right to you.',
+          "Choose a destination for the ballad chorus. Put its own dominant right before Am, Dm or F. Give the moving tune the outside note while the new chord plays.",
         required: {
-          rule: "contains-rn",
-          label: "A V7 aimed at vi, ii or IV that lands there",
-          why: '`contains-rn` with `rn: ["V/vi", "V/ii", "V/IV"]`, `min: 1`, `mustResolve: true` (graded today): the Em, C and Am of the starter do not count (a plain C before F is I, not V/IV); E7 to Am, A7 to Dm or C7 to F does.',
+          rule: "custom",
+          label: "A visitor and its outside note together, followed by the target chord",
+          why: "The `approach-phrase` check pairs E7 with G♯ going to Am, A7 with C♯ going to Dm, or C7 with B♭ going to F. E and A major triads work too. A plain C chord brings no outside note.",
         },
         suggestions: [
-          "two visitors, each landing on its chord (`contains-rn`, the same numerals, `min: 2`)",
-          'the tune takes a borrowed note (`degree-set`, `anyOf: ["#5", "#1", "b7"]`)',
-          'the bass on the root of each chord (`bass-line`, `roots: { on: "change", minRatio: 0.75 }`)',
+          "The outside note moves a half step straight into the next chord",
+          "The bass plays the root at three of every four changes",
         ],
         band: "band.axis-4bar",
         tracks: ["drums"],
@@ -478,7 +477,7 @@ export const U15: UnitSpec = {
     {
       id: "U15.L04",
       author: "U15b",
-      idea: "A chord can also be reached through its own leading-tone chord: the diminished seventh a half step below its root. C♯°7 leads into D minor, F♯°7 into G, G♯°7 into A minor. It is the visitor's V7 with the root taken away, so it pulls as hard, and the bass gets to climb by half steps. Treating a chord as home for a moment like this, with its own V7 or its own vii°7, is called tonicization.",
+      idea: "A chord can also be reached through its own leading-tone chord: the diminished seventh a half step below its root. C♯°7 leads into D minor, F♯°7 into G, G♯°7 into A minor. It shares three notes with the visitor's V7, replacing that chord's root with a note one half step above it, and the bass gets to climb by half steps. Treating a chord as home for a moment like this, with its own V7 or its own vii°7, is called tonicization.",
       hook: {
         hear: "A gospel walk-up on the organ over an upright bass: the bass climbs C, C♯, D, then F♯, G, G♯, A, and over each of the notes between the key's own a tight, restless chord squeezes into the chord above it. Slow enough to feel every push.",
         code: `${T(84)}const changes = "${WALK_UP}"\n\nchords: chord(changes).voicing().s("organ")\nbass: chord(changes).rootNotes(2).s("upright")`,
@@ -548,14 +547,14 @@ export const U15: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          'A slow turn that waits, `"<C C Dm7 Dm7 G7 G7 Am7 G7>"`, on the organ with a bass. Fill the waits: in the second bar of a pair, write the chord that pushes into the next bar, a leading-tone chord (a half step below the root you are aiming at) or a V7. Use at least one leading-tone chord, and listen to the bass climb. Then add a line on top, or change where the turn goes.',
+          "Choose a landing on Dm7, G7 or Am7 and approach it with a fully diminished seventh. Let it sound for at least one beat and listen for the bass climbing a half step.",
         required: {
-          rule: "contains-rn",
-          label: "A leading-tone chord that goes to its chord",
-          why: '`contains-rn` with `rn: ["vii°/ii", "vii°/iii", "vii°/IV", "vii°/V", "vii°/vi"]`, `min: 1`, `mustResolve: true` (graded today; read by triad core, so the diminished triad and the diminished seventh both count; the key\'s own B° before C does not). When `contains-rn.kind` is built the author may write `kind: ["applied-leading-tone"]` instead.',
+          rule: "custom",
+          label: "A diminished seventh with the bass rising into its target",
+          why: "`approach-phrase` with `goal: walk-up` checks the four sounding notes a minor third apart over the bass, the duration, the destination chord and the bass roots a half step apart. As in the Modify, a triad or half-diminished chord fails. Other applied targets (iii, IV) and half-bar approaches also work.",
         },
         suggestions: [
-          "two pushes of any kind that land (`contains-rn` with the V and vii° numerals of ii, V and vi, `min: 2`, `mustResolve`)",
+          "an approach with A, D or E as a major triad or dominant seventh into its own target (`contains-rn`)",
           'the bass on the root of each chord (`bass-line`, `roots: { on: "change", minRatio: 0.75 }`)',
           "a line on top whose strong beats are chord notes (`chord-tones-strong`)",
         ],
@@ -619,7 +618,7 @@ export const U15: UnitSpec = {
           exercise: "predict",
           answer: ["choice"],
           minutes: 0.5,
-          what: "E7 went to A7, A7 went to D7: each root a 5th below the last. Which chord comes after D7? (`choose`: G7 / C / F7)",
+          what: "Continue E7, A7, D7 by the same root movement. Which chord comes next? (`choose`: G7 / C / F7)",
         },
         {
           kind: "investigate",
@@ -727,7 +726,7 @@ export const U15: UnitSpec = {
       meter: "4/4",
       bpm: 84,
       canDo: ["cd.hear.secondary-dominants"],
-      uses: [...BASE],
+      uses: [...BASE, "tb.anchor"],
       steps: [
         {
           kind: "listen",

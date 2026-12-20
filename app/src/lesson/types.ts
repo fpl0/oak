@@ -125,7 +125,7 @@ export type LessonEvent =
   /** Wave 4: the server (or this visit) reports the voicing gate met. */
   | { type: "GATE"; passed: boolean }
   | { type: "GOTO"; stepId: string }
-  | { type: "CODE"; code: string }
+  | { type: "CODE"; code: string; restoredAssistance?: boolean }
   | { type: "CHECK" }
   | { type: "GRADED"; result: GradeResult; attempt: StepAttemptResult }
   | { type: "HINT"; reveal: boolean }

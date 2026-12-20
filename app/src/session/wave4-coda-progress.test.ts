@@ -46,6 +46,11 @@ describe("the Coda after a capstone release", () => {
     const r = releaseOf("C2", [track], detail([version(1, "2026-11-12T10:30:00.000Z")]), since);
     expect(r).toMatchObject({ place: "Side A · track 3", revision: false, version: { version: 1 } });
   });
+  test("a finished track on the Shelf has no current album slot", () => {
+    const shelved = { ...track, shelved: true };
+    const r = releaseOf("C2", [shelved], { ...shelved, versions: [version(1, track.createdAt)] }, since);
+    expect(r).toMatchObject({ place: "On the Shelf", revision: false, version: { version: 1 } });
+  });
   test("a revision released today is version 2; an older release is not today's", () => {
     const d = detail([version(1, "2026-11-01T10:00:00.000Z"), version(2, "2026-11-12T10:40:00.000Z")]);
     expect(releaseOf("C2", [track], d, since)).toMatchObject({ revision: true, version: { version: 2 } });
@@ -97,7 +102,9 @@ describe("/progress: the transcription ladder", () => {
     const rungs = ladderRungs({ level: 3, gradedPasses: { "1": 2, "3": 1 } });
     expect(rungs.map((r) => r.reached)).toEqual([true, true, true, false]);
     expect(rungs[1]).toMatchObject({ level: 2, claim: "You can now transcribe a bass line.", passes: 0 });
+    expect(rungs.map((r) => r.creditFrom)).toEqual([1, 3, 3, null]);
     expect(rungs[2]).toMatchObject({ current: true, passes: 1 });
+    expect(ladderRungs({ level: 8, gradedPasses: { "7": 1 } }).every((r) => !r.reached)).toBe(true);
     expect(ladderRungs({ level: 1, gradedPasses: {} }).every((r) => !r.reached)).toBe(true);
   });
   test("the registry: C2 makes 'You can now compose a song.'; the ladder milestones count graded passes", () => {

@@ -1,5 +1,5 @@
 // A.CP Sound & arrangement checkpoint (contracts §7.6; AUTHORING §10), the checkpoint of the Arrangement & Sound
-// track. It covers A1 and A2 (A1.L01–L07, A2.L01–L06) and, passed or soft-passed, opens AC1 "One Tune, Two Genres"
+// track. It covers A1 and A2 (A1.L01–L07, A2.L01–L09) and, passed or soft-passed, opens AC1 "One Tune, Two Genres"
 // (with U11.CP) and AC2 "Neo-Soul Ballad" (with J3.L04 and R1.L05); it gates nothing else (track checkpoints gate
 // only their track's capstones, §7.6 rule 5). Its file sits in the folder of the last unit it covers, as U09.CP and
 // U13.CP do.
@@ -56,7 +56,7 @@ const A1_BASS = (tail: string) => `bass: note("<[c2 ~ c2 g1] [f1 ~ f1 c2]>")${ta
 /** G G E G – E C – | A A F A – F C –: every note on a beat is in the chord, C then F. */
 const A1_RIFF = (tail: string) => `mel: n("<[4 4 2 4 ~ 2 0 ~] [5 5 3 5 ~ 3 0 ~]>").scale("C4:major")${tail}`;
 /** The riff on its own wave, nothing shaped: hollow and reedy on the square, bright and buzzing on the sawtooth. */
-const WAVE = at(A1_BPM, A1_RIFF('.s("square").gain(.5)'));
+const WAVE = at(A1_BPM, A1_RIFF('.s("square").gain(.3)'));
 /** The bass under the drums twice, the second time saturated and turned down to the same height. */
 const GRIT = at(
   A1_BPM,
@@ -108,10 +108,10 @@ const soundPart = (
 
 /** The break's own tempo (scripts/sounds/brk.ts), the A2 loop's bass and chords under it, in A minor. */
 const BRK_BPM = 96;
-const A2_BASS = 'bass: note("<a1 f1 c2 g1>").s("sawtooth").lpf(400)';
+const A2_BASS = 'bass: note("<a1 f1 c2 g1>").s("sawtooth").lpf(400).gain(.6)';
 const A2_CHORDS = 'chords: n("<[0,2,4] [-2,0,2] [-5,-3,-1] [-1,1,3]>").scale("A3:minor").s("piano").gain(.5)';
 const chopped = (drumsLine: string) => at(BRK_BPM, drumsLine, A2_BASS, A2_CHORDS);
-const CHOP_STARTER = at(BRK_BPM, 'drums: s("brk").slice(⟪4, "0 1 2 3"⟫)', A2_BASS, A2_CHORDS);
+const CHOP_STARTER = at(BRK_BPM, 'drums: s("brk").⟪slice(4, "0 1 2 3")⟫', A2_BASS, A2_CHORDS);
 /** Beat 4 stutters beat 2's snare: the first three quarters as recorded, then the second twice, as eighths. */
 const CHOPPED = chopped('drums: s("brk").slice(4, "0 1 2 [1 1]")');
 const CHOP_RULE: RubricRule = {
@@ -135,11 +135,11 @@ const A2_TUNE = (tail: string) =>
 /** A strings pad an octave over the chords' roots: A E | F C | C G | G D, held, in the tune's own register. */
 const A2_PAD = (tail: string) =>
   `pad: n("<[0,4] [-2,2] [-5,-1] [-1,3]>").scale("A4:minor").s("strings")${tail}`;
-const balanced = (padTail: string, tuneTail = ".gain(.3)") =>
+const balanced = (padTail: string, tuneTail = ".gain(.6)") =>
   at(A2_BPM, A2_BASS, A2_PAD(padTail), A2_TUNE(tuneTail));
-/** The pad at .6 over the tune at .3: about 6 dB above it. */
-const BALANCE_STARTER = at(A2_BPM, A2_BASS, A2_PAD("⟪.gain(.6)⟫"), A2_TUNE(".gain(.3)"));
-const BALANCED = balanced(".gain(.12)");
+/** The pad at 1 over the tune at .6: about 4.4 dB above it, while the full 3–18 dB under-tune window stays above audibleInMix's peak/16 floor. */
+const BALANCE_STARTER = at(A2_BPM, A2_BASS, A2_PAD("⟪.gain(1)⟫"), A2_TUNE(".gain(.6)"));
+const BALANCED = balanced(".gain(.24)");
 const BALANCE_RULE: RubricRule = {
   id: "tune-on-top",
   label: "The tune on top: the pad 3 to 18 dB under it where both play, still heard",
@@ -168,7 +168,7 @@ const SAME: Section = { bass: BASS_FOUR, chords: CHORDS_HELD, pad: PAD };
 const THICK: Section = { bass: BASS_EIGHT, chords: CHORDS_FOUR, pad: PAD };
 const TUNE_LINE = A2_TUNE(".gain(.5)");
 /** Eight bars: one const per section and track (STYLE §10), one `arrange()` per track, the tune throughout. */
-const song = (v: Section, c: Section, bassSound = '.s("sawtooth").lpf(400)') =>
+const song = (v: Section, c: Section, bassSound = '.s("sawtooth").lpf(400).postgain(.6)') =>
   at(
     A2_BPM,
     `const bassVerse = ${v.bass}`,
@@ -232,7 +232,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
             { id: "sawtooth", label: "Sawtooth" },
           ],
           "square",
-          "Not this one. Listen to the colour of each note: hollow and reedy, like a clarinet, with nothing bright riding on top.",
+          "Not this one. Listen to the colour of each note: hollow and reedy, like a clarinet, missing the even harmonics that give a sawtooth its buzz.",
         ),
         soundPart(
           "which-grit",
@@ -301,6 +301,11 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
           expect: "pass",
         },
         {
+          name: "the middle two swapped with splice",
+          response: { code: chopped('drums: s("brk").splice(4, "0 2 1 3")') },
+          expect: "pass",
+        },
+        {
           name: "unchanged",
           response: { code: plain(CHOP_STARTER) },
           expect: "fail",
@@ -341,11 +346,11 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
       },
       tests: [
         { name: "reference", response: { code: BALANCED }, expect: "pass" },
-        { name: "a little more of the pad", response: { code: balanced(".gain(.2)") }, expect: "pass" },
-        { name: "far back, still there", response: { code: balanced(".gain(.05)") }, expect: "pass" },
+        { name: "a little more of the pad", response: { code: balanced(".gain(.4)") }, expect: "pass" },
+        { name: "far back, still there", response: { code: balanced(".gain(.08)") }, expect: "pass" },
         {
           name: "turned down and placed to one side",
-          response: { code: balanced(".gain(.12).pan(.3)") },
+          response: { code: balanced(".gain(.24).pan(.3)") },
           expect: "pass",
         },
         {
@@ -356,19 +361,19 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
         },
         {
           name: "the right function, not far enough: level with the tune",
-          response: { code: balanced(".gain(.3)") },
+          response: { code: balanced(".gain(.6)") },
           expect: "fail",
           feedback: ["rubric.unmet"],
         },
         {
           name: "the right function, too far: the pad gone",
-          response: { code: balanced(".gain(.005)") },
+          response: { code: balanced(".gain(.01)") },
           expect: "fail",
           feedback: ["rubric.unmet"],
         },
         {
           name: "moved to one side, not turned down",
-          response: { code: balanced(".gain(.6).pan(0)") },
+          response: { code: balanced(".gain(1).pan(0)") },
           expect: "fail",
           feedback: ["rubric.unmet"],
         },
@@ -376,13 +381,19 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
     },
   ],
   recipe: {
-    items: [12, 16],
+    items: [12, 18],
     perSkillMin: 2,
     families: {
+      D02: ["fam.snd.params"],
       D03: ["fam.snd.params"],
       D04: ["fam.snd.params"],
       D05: ["fam.snd.params"],
+      D06: ["fam.snd.params"],
+      D07: ["fam.snd.params"],
       D08: ["fam.snd.roles"],
+      D09: ["fam.snd.roles"],
+      D10: ["fam.snd.roles"],
+      D11: ["fam.snd.roles"],
     },
   },
   make: {
@@ -392,7 +403,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
     role: "checkpoint",
     title: "Arrange the loop",
     prompt:
-      "The A2 loop plays in a verse and a chorus, every part the same in both. Make one section thin and the other thick by changing its consts: fewer or more notes per bar, not less volume. Then keep the chords from C3 up, and give one part grit, movement or FM. Done when one section sounds clearly fuller.",
+      "Verse and chorus start identical. Make one thin and the other thick by changing their section parts: fewer or more notes per bar, not less volume. Try keeping `chords:` from C3 up (alongside `pad:`), adding grit, movement or FM, or staggering a part across the seam. Done when one section sounds clearly fuller.",
     skills: [{ skill: "D09", w: 1 }],
     hints: null,
     key: A_MINOR,
@@ -404,7 +415,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
       DENSITY,
       {
         id: "chords-in-their-register",
-        label: "Every chord note from C3 up to C6",
+        label: "Every note on `chords:` from C3 up to C6",
         required: false,
         skills: ["D08"],
         rule: "range",
@@ -414,7 +425,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
       {
         id: "a-sound-of-your-own",
         label:
-          "A part with `.distort()` above 0.5, `.crush()` under 7, `.vib()`, `.tremolosync()`, or `.fmi()` above 0.5",
+          "A part with grit (`.distort()`, `.crush()`, `.coarse()`, ladder `.drive()`), movement (`.vib()`, `.tremolosync()`, `.phaser()`, `.lprate()`/`.lpdepth()`, `.wtrate()`), or FM (`.fm()`)",
         required: false,
         skills: ["D06", "D07"],
         rule: "custom",
@@ -423,14 +434,30 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
           anyOf: [
             { control: "distort", above: 0.5 },
             { control: "crush", below: 7 },
+            { control: "coarse", above: 3 },
+            { control: "drive", above: 0.5 },
             { control: "vib", above: 0 },
             { control: "tremolosync", above: 0 },
+            { control: "phaserrate", above: 0 },
+            { control: "lprate", above: 0 },
+            { control: "lpdepth", above: 0 },
+            { control: "wtrate", above: 0 },
+            { control: "wtenv", not: 0 },
+            { control: "wt", varies: true },
             { control: "fmi", above: 0.5 },
           ],
         },
       },
+      {
+        id: "a-fuzzy-seam",
+        label: "A staggered seam between verse and chorus: one part enters or drops out off the bar line",
+        required: false,
+        skills: ["D09"],
+        rule: "custom",
+        fn: "staggered-boundary",
+        params: { min: 1, wholeBars: true },
+      },
     ],
-    feedbackText: { "rubric.unmet": "{label}: not yet." },
     tests: [
       {
         name: "the starter: both sections the same",

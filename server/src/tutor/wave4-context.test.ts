@@ -5,7 +5,8 @@ import { buildOakContext } from "./context.ts";
 import { prepareTurn } from "./prepare.ts";
 import { PERSONA } from "./prompt/persona.ts";
 import { lessonContextView } from "./redaction.ts";
-import { factLines, midiName, motifsOf, rangesOf, reviewFactsFrom } from "./review-facts.ts";
+import { cadenceName, factLines, midiName, motifsOf, rangesOf, reviewFactsFrom } from "./review-facts.ts";
+import { w7Facts } from "./review-facts-w7.ts";
 import { makePorts } from "./testing/fakes.ts";
 import { stepState } from "./testing/fixtures.ts";
 import { CHORD_STEP, RN_STEP, SONG_FACTS, SONG_REVIEW_SOURCE, W4_LESSON } from "./testing/wave4-fixtures.ts";
@@ -141,8 +142,73 @@ describe("vocabulary: degree numbers until solfège; chord and numeral forms as 
 });
 
 describe("review facts", () => {
-  test("midi names", () => {
-    expect([60, 61, 69, 70, 36, 59].map(midiName)).toEqual(["C4", "C#4", "A4", "Bb4", "C2", "B3"]);
+  test("midi names are key-aware for sharp, flat and minor keys", () => {
+    expect([60, 61, 69, 70, 36, 59].map((m) => midiName(m))).toEqual(["C4", "C#4", "A4", "Bb4", "C2", "B3"]);
+    // Sharp keys use sharps.
+    expect([61, 63, 66, 68, 70].map((m) => midiName(m, "E major"))).toEqual([
+      "C#4",
+      "D#4",
+      "F#4",
+      "G#4",
+      "A#4",
+    ]);
+    expect([61, 66, 68].map((m) => midiName(m, "B minor"))).toEqual(["C#4", "F#4", "G#4"]);
+    // Flat keys and flat/natural minor keys use flats.
+    expect([61, 63, 66, 68, 70].map((m) => midiName(m, "Db major"))).toEqual([
+      "Db4",
+      "Eb4",
+      "Gb4",
+      "Ab4",
+      "Bb4",
+    ]);
+    expect([61, 63, 66, 68, 70].map((m) => midiName(m, "A minor"))).toEqual([
+      "Db4",
+      "Eb4",
+      "Gb4",
+      "Ab4",
+      "Bb4",
+    ]);
+    // w7Facts spells avoid notes and register clashes in the piece's key.
+    const w7Flat = w7Facts(
+      {
+        tensions: [{ at: 0, midi: 66, chord: "Db^7", role: "11", avoid: true, structural: true }],
+        registerClashes: [{ bar: 1, low: 49, high: 51, interval: 2 }],
+      },
+      { key: "Db major" },
+    );
+    expect(w7Flat.tensions?.avoid[0]?.note).toBe("Gb4");
+    expect(w7Flat.registerClashes?.[0]).toMatchObject({ low: "Db3", high: "Eb3" });
+    const w7Sharp = w7Facts(
+      {
+        registerClashes: [{ bar: 1, low: 49, high: 51, interval: 2 }],
+      },
+      { key: "E major" },
+    );
+    expect(w7Sharp.registerClashes?.[0]).toMatchObject({ low: "C#3", high: "D#3" });
+  });
+
+  test("cadenceName formats minor-key cadences with minor tonic and VI", () => {
+    expect(cadenceName("PAC", "major")).toBe("authentic cadence (V to I, melody on 1)");
+    expect(cadenceName("PAC", "minor")).toBe("authentic cadence (V to i, melody on 1)");
+    expect(cadenceName("IAC", "harmonic minor")).toBe("authentic cadence (V to i, melody not on 1)");
+    expect(cadenceName("PC", "minor")).toBe("plagal cadence (iv to i)");
+    expect(cadenceName("DC", "minor")).toBe("deceptive cadence (V to VI)");
+    expect(cadenceName("HC", "minor")).toBe("half cadence (stops on V)");
+    expect(cadenceName("bVII-I", "minor")).toBe("bVII to i");
+    const minorFacts = reviewFactsFrom({
+      key: "A minor",
+      analysis: {
+        bars: 4,
+        cadences: [
+          { bar: 2, type: "HC" },
+          { bar: 4, type: "PAC" },
+        ],
+      },
+      meter: "4/4",
+    });
+    const lines = factLines(minorFacts);
+    expect(lines).toContain("cadence: bar 2 half cadence (stops on V)");
+    expect(lines).toContain("cadence: bar 4 authentic cadence (V to i, melody on 1)");
   });
 
   test("motifs: an exact return, a transposed one (a sequence), merged runs; rhythm-only needs 3 notes", () => {
@@ -217,7 +283,7 @@ describe("review facts", () => {
       expect(ctx).toContain("cadence: bar 8 authentic cadence (V to I, melody on 1)");
       expect(ctx).toContain("schema: schema.axis bars 1-4");
       expect(ctx).toContain("motif: mel bar 1 returns exact at bar 5");
-      expect(ctx).toContain("range: mel C4-A4 (9 semitones), highest note in bar 6");
+      expect(ctx).toContain("range: mel C4-A4 (9 half steps), highest note in bar 6");
       expect(prep.ctx.review?.target).toEqual({ kind: "album", trackId: "trk-c2", version: 2 });
       expect(prep.ctx.effort).toBe("high");
       // The context is a pure function of the turn: the same inputs give the same bytes.

@@ -3,6 +3,7 @@
 // blocks a take holds, the song as it stood after any take, a release's frozen song, where the song is in its plan,
 // which tracks a part's mute or solo acts on, and which release action the song page offers. Names come from `songViewOf`, so a section or part is named only once its term is met
 // (spec §4.3). Words follow AUTHORING §5, §21 and §22.
+
 import {
   type CellKey,
   cellKey,
@@ -23,6 +24,7 @@ import { lintStrict } from "@oak/grader";
 import type { MuteMap } from "@oak/strudel";
 import type { RenderPieceRequest } from "@oak/strudel/offline";
 import {
+  labelsOf,
   oakTrackName,
   olderTakeNumbers,
   type SongBand,
@@ -31,7 +33,10 @@ import {
 } from "@oak/strudel/song-compose";
 import { bpmToCps } from "@oak/theory";
 import { songBandSetupOf } from "../lesson/band.ts";
+import { type SoloSelection, soloLabels } from "../lib/solo.ts";
 import { playableTakes, type SongView, songGridOf } from "./model.ts";
+import { ReleaseReviewError } from "./release-error.ts";
+import { takeParts } from "./take-parts.ts";
 
 // --- styles ---------------------------------------------------------------------------------------------
 
@@ -115,49 +120,84 @@ export function whereWords(view: SongView, sections: readonly SongView["sections
   );
 }
 
-/** The parts a set of cells holds (in song order) and where (`whereWords`: a repeated section told apart). */
-function cellsWhat(
-  view: SongView,
-  cells: readonly string[],
-): { names: string[]; parts: SongViewPartRef[]; where: string } | null {
+/** Group parts that still occupy exactly the same sections. A later take may have
+ * replaced only the kick in one verse, for instance. Never describe a rectangle of
+ * cells when the earlier take now has a hole in it. */
+function cellGroups(view: SongView, cells: readonly string[]) {
   const keys = new Set(cells.filter(isCellKey));
-  const parts = view.parts.filter((p) => view.sections.some((s) => keys.has(cellKey(p.id, s.id))));
-  const sections = view.sections.filter((s) => view.parts.some((p) => keys.has(cellKey(p.id, s.id))));
-  if (parts.length === 0) return null;
-  return { names: parts.map((p) => p.name), parts, where: whereWords(view, sections) };
+  const groups = new Map<string, SongViewPartRef[]>();
+  for (const p of view.parts) {
+    const sections = view.sections.filter((s) => keys.has(cellKey(p.id, s.id)));
+    if (!sections.length) continue;
+    const where = whereWords(view, sections);
+    groups.set(where, [...(groups.get(where) ?? []), p]);
+  }
+  return groups;
 }
 
-/**
- * What a set of cells holds, in the view's words: "Kick and Snare in section B", "Bass in both D sections", "Bass in
- * the chorus at bar 13". `null` for none.
- */
+/** What a set of cells holds in the view's words. */
 export function cellsSentence(view: SongView, cells: readonly string[]): string | null {
-  const what = cellsWhat(view, cells);
-  return what ? `${andList(what.names)} in ${what.where}` : null;
+  const groups = cellGroups(view, cells);
+  return (
+    [...groups].map(([where, parts]) => `${andList(parts.map((p) => p.name))} in ${where}`).join(". ") || null
+  );
 }
 
-/**
- * The sentence the Coda says about a new take: "The song now plays your kick and snare in B." `played` is the parts
- * the take's code plays (`partsPlayedByTake`): a part it took over but does not play rests there now (Oak's part is
- * masked out and the learner's code has none), and the sentence says so instead of claiming it. `null`: not known
- * (a take with no labels recorded), every part is named as played.
- */
+/** What a new take plays. Without saved labels, name only its blocks. A part the
+ * take masks without playing sits out, even when it was previously Oak's. */
 export function grewSentence(
   view: SongView,
   cells: readonly string[],
-  played: ReadonlySet<SongPartId> | null = null,
+  played?: ReadonlySet<SongPartId> | null,
+  sounds?: ReadonlyMap<SongPartId, readonly string[]>,
+  historical = false,
 ): string | null {
-  const what = cellsWhat(view, cells);
-  if (!what) return null;
-  const where = what.where;
+  const lines: string[] = [];
+  const dropouts: string[] = [];
   const names = (parts: readonly SongViewPartRef[]) => andList(parts.map((p) => lowerName(p.name)));
-  const plays = played ? what.parts.filter((p) => played.has(p.id)) : what.parts;
-  const rests = played ? what.parts.filter((p) => !played.has(p.id)) : [];
-  if (plays.length === 0)
-    return `Your code took over the ${names(rests)} in ${where}; ${rests.length === 1 ? "it rests" : "they rest"} there now.`;
-  const yours = `The song now plays your ${names(plays)} in ${where}`;
-  if (rests.length === 0) return `${yours}.`;
-  return `${yours}; the ${names(rests)} ${rests.length === 1 ? "rests" : "rest"} there now.`;
+  // A row can play in just the last chorus. Name that entrance once. If a
+  // later take replaced its only sounding block, describe the rests left over.
+  const held = new Set(cells);
+  const sounding = new Set<SongPartId>();
+  const quiet = new Map<string, SongPartId>();
+  for (const c of view.cells) {
+    const key = cellKey(c.part, c.section);
+    if (!held.has(key) || !played?.has(c.part)) continue;
+    if (c.rests) quiet.set(key, c.part);
+    else sounding.add(c.part);
+  }
+  const sparse = new Set(quiet.values());
+  for (const [where, parts] of cellGroups(
+    view,
+    cells.filter((key) => !quiet.has(key)),
+  )) {
+    if (played === null) {
+      lines.push(`Your take covers the ${names(parts)} in ${where}.`);
+      continue;
+    }
+    const plays = played ? parts.filter((p) => played.has(p.id)) : parts;
+    const rests = played ? parts.filter((p) => !played.has(p.id)) : [];
+    if (plays.length) {
+      const voices = plays.flatMap((p) => {
+        const heard = sounds?.get(p.id);
+        return heard?.length ? heard : [lowerName(p.name)];
+      });
+      const subject = historical ? "This version plays" : "The song now plays";
+      if (plays.every((p) => sparse.has(p.id)))
+        lines.push(`Listen for your ${andList(voices)} only in ${where}.`);
+      else lines.push(`${subject} your ${andList(voices)} in ${where}.`);
+    }
+    if (rests.length) {
+      const location = plays.length ? "" : ` in ${where}`;
+      dropouts.push(`Your take leaves the ${names(rests)} silent${location}.`);
+    }
+  }
+  for (const [where, parts] of cellGroups(
+    view,
+    [...quiet].filter(([, part]) => !sounding.has(part)).map(([key]) => key),
+  ))
+    dropouts.push(`Your take leaves the ${names(parts)} silent in ${where}.`);
+  return [...lines, ...dropouts].join(" ") || null;
 }
 
 type SongViewPartRef = { id: SongPartId; name: string };
@@ -166,7 +206,7 @@ type SongViewPartRef = { id: SongPartId; name: string };
  * The grid of "Your song grew", drawn as its sentence (`grewSentence`) says: a block today's take holds and plays is
  * today's; a block it holds whose part its code does not play is drawn as a rest, since nothing sounds there now (the
  * take silenced Oak's part and plays none of its own). `fresh` is today's blocks, in grid order (they fill in bar by
- * bar). `played` `null` (not known): every block it holds is today's, as the sentence names every part as played.
+ * bar). With no saved labels, report ownership alone.
  */
 export function grewView(
   view: SongView,
@@ -178,11 +218,16 @@ export function grewView(
   const cells = view.cells.map((c): SongView["cells"][number] => {
     const key = `${c.part}@${c.section}`;
     if (!heldSet.has(key)) return c;
-    if (played && !played.has(c.part)) return { part: c.part, section: c.section, owner: "oak", rests: true };
+    if (played && (!played.has(c.part) || c.rests))
+      return { part: c.part, section: c.section, owner: "oak", rests: true };
     fresh.add(key);
     return { ...c, owner: "today" };
   });
-  return { view: { ...view, cells }, fresh };
+  const today = view.sections
+    .filter((s) => view.parts.some((p) => heldSet.has(cellKey(p.id, s.id))))
+    .map((s) => s.id);
+  const sections = view.sections.map((s) => ({ ...s, today: today.includes(s.id) }));
+  return { view: { ...view, cells, sections, today }, fresh };
 }
 
 /**
@@ -194,15 +239,7 @@ export function partsPlayedByTake(
   def: UnitSongDef,
   take: Pick<UnitSongTake, "labels" | "code">,
 ): Set<SongPartId> | null {
-  const labels = Object.entries(take.labels);
-  if (labels.length === 0) return null;
-  const out = new Set<SongPartId>();
-  for (const [, part] of labels) if (part) out.add(part as SongPartId);
-  if (labels.some(([, part]) => part === null))
-    for (const [, , quoted] of take.code.matchAll(/(["'`])((?:(?!\1)[^\\]|\\.)*)\1/g))
-      for (const word of (quoted ?? "").split(/[^A-Za-z0-9_:]+/))
-        for (const p of drumPartsOfSound(def, word)) out.add(p);
-  return out;
+  return takeParts(def, take).played;
 }
 
 /** A part name inside a sentence: "Kick" → "kick"; a name that starts with two capitals (an acronym) stays. */
@@ -298,8 +335,18 @@ export function lessonsInSong(
   detail: Pick<UnitSongDetail, "takes"> | null,
 ): { done: number; of: number } {
   const takeSteps = def.plan.filter((p) => p.kind === "take").map((p) => p.lesson as string);
-  const taken = new Set((detail?.takes ?? []).map((t) => t.lessonId as string));
+  const taken = new Set(playableTakes(detail).map((t) => t.lessonId as string));
   return { done: takeSteps.filter((l) => taken.has(l)).length, of: takeSteps.length };
+}
+
+/** Rings keep every take. Liner notes credit each lesson that still owns a part of this mix. */
+export function mixCountLine(band: Pick<SongBand, "sources" | "grid">): string | null {
+  const saved = new Set(band.sources.map((t) => t.lessonId)).size;
+  const owners = new Set(band.grid.values());
+  const used = new Set(band.sources.filter((t) => owners.has(t.sourceId)).map((t) => t.lessonId)).size;
+  if (used === saved) return null;
+  if (used === 0) return "The saved takes left this mix unchanged.";
+  return `This mix uses parts from ${used} of ${saved} saved lessons. Later takes can replace earlier parts.`;
 }
 
 /**
@@ -321,11 +368,12 @@ export function cellsHeldBy(
  * backup plays its takes only after the strict lint (contracts §11.3); the others fall back to Oak.
  */
 export function snapshotBand(snapshot: UnitSongSnapshot): SongBand {
+  // Omitting oakCode makes the composer read def.code, another copy from the same imported backup.
+  if (snapshot.reviewBeforeRun && lintStrict(snapshot.oakCode).length > 0) throw new ReleaseReviewError();
   const takes = snapshot.takes.filter(
     (t) => t.code.trim() !== "" && !(snapshot.reviewBeforeRun && lintStrict(t.code).length > 0),
   );
   const asTakes = takes.map((t) => ({ id: t.takeId, cells: t.cells }));
-  const oakOk = !(snapshot.reviewBeforeRun && lintStrict(snapshot.oakCode).length > 0);
   return {
     def: snapshot.def,
     flavour: snapshot.flavour,
@@ -337,7 +385,7 @@ export function snapshotBand(snapshot: UnitSongSnapshot): SongBand {
       labels: t.labels,
     })),
     grid: songGridOf(snapshot.def, asTakes as never),
-    ...(oakOk ? { oakCode: snapshot.oakCode } : {}),
+    oakCode: snapshot.oakCode,
   };
 }
 
@@ -361,11 +409,11 @@ export function songReleaseOfVersion(
   songs: readonly Pick<UnitSongSummary, "unitId" | "releases">[] | undefined,
   trackId: string,
   version: number,
-): { unitId: string; releaseId: number } | null {
+): { unitId: string; releaseId: number; title: string; flavour: FlavourId } | null {
   for (const s of songs ?? [])
     for (const r of s.releases)
       if (r.albumTrackId === trackId && r.albumVersion === version)
-        return { unitId: s.unitId, releaseId: r.id };
+        return { unitId: s.unitId, releaseId: r.id, title: r.title, flavour: r.flavour };
   return null;
 }
 
@@ -394,7 +442,7 @@ export function lessonDots(
   today: string | null,
   completed: ReadonlySet<string> = new Set(),
 ): LessonDot[] {
-  const taken = new Set((detail?.takes ?? []).map((t) => t.lessonId as string));
+  const taken = new Set(playableTakes(detail).map((t) => t.lessonId as string));
   return def.plan.map((step) => ({
     lessonId: step.lesson,
     state:
@@ -436,7 +484,7 @@ export function partTracks(
   const older = olderTakeNumbers(takes.map((t) => ({ sourceId: String(t.id), lessonId: t.lessonId })));
   for (const t of takes) {
     if (!owners.has(String(t.id))) continue;
-    for (const label of takeLinesOf(t, partId))
+    for (const label of takeLinesOf(def, t, partId))
       out.push(takeTrackName(t.lessonId, label, older.get(String(t.id))));
   }
   return unique(out);
@@ -446,15 +494,10 @@ export function partTracks(
  * The labels of a take's lines that play a part: by its saved labels (a line labelled `null` plays several parts and
  * belongs to each); a take with no labels recorded (a backfilled take): every line it plays.
  */
-function takeLinesOf(t: Pick<UnitSongTake, "labels" | "code">, partId: SongPartId): string[] {
-  const labels = Object.entries(t.labels);
-  if (labels.length === 0) return labelsOfCode(t.code);
-  return labels.filter(([, p]) => p === partId || p === null).map(([label]) => label);
-}
-
-/** The labelled lines of a code (`drums:`, `kick:`), in order. */
-function labelsOfCode(code: string): string[] {
-  return unique([...code.matchAll(/^[ \t]*([a-z][a-z0-9_]*)[ \t]*:/gm)].map((m) => m[1] as string));
+function takeLinesOf(def: UnitSongDef, t: UnitSongTake, partId: SongPartId): string[] {
+  const { lines } = takeParts(def, t);
+  if (!lines.size) return labelsOf(t.code);
+  return [...lines].filter(([, parts]) => parts === null || parts.has(partId)).map(([label]) => label);
 }
 
 /**
@@ -469,9 +512,10 @@ function sharedLines(
   const older = olderTakeNumbers(takes.map((t) => ({ sourceId: String(t.id), lessonId: t.lessonId })));
   const shared = new Set<string>();
   for (const t of takes) {
-    const labels = Object.entries(t.labels);
-    const lines =
-      labels.length === 0 ? labelsOfCode(t.code) : labels.filter(([, p]) => p === null).map(([l]) => l);
+    const { lines: labels } = takeParts(def, t);
+    const lines = !labels.size
+      ? labelsOf(t.code)
+      : [...labels].filter(([, parts]) => !parts || parts.size > 1).map(([label]) => label);
     for (const label of lines) shared.add(takeTrackName(t.lessonId, label, older.get(String(t.id))));
   }
   const out = new Map<string, SongPartId[]>();
@@ -491,17 +535,18 @@ function sharedLines(
 export function partMutes(
   def: UnitSongDef,
   detail: Pick<UnitSongDetail, "takes"> | null,
-  state: { muted: ReadonlySet<SongPartId>; solo: SongPartId | null },
+  state: { muted: ReadonlySet<SongPartId> } & SoloSelection<SongPartId>,
   loaded: readonly string[],
 ): MuteMap {
   const shared = sharedLines(def, detail);
   const muted = new Set<string>();
   const byHit = new Set<string>();
-  for (const p of state.muted)
-    for (const t of partTracks(def, detail, p)) (shared.has(t) ? byHit : muted).add(t);
-  const solo = state.solo;
-  if (solo) {
-    const keep = new Set(partTracks(def, detail, solo));
+  const solos = soloLabels(state);
+  if (!solos.length)
+    for (const p of state.muted)
+      for (const t of partTracks(def, detail, p)) (shared.has(t) ? byHit : muted).add(t);
+  if (solos.length) {
+    const keep = new Set(solos.flatMap((solo) => partTracks(def, detail, solo)));
     for (const t of loaded) {
       if (!keep.has(t)) muted.add(t);
       else if (shared.has(t)) byHit.add(t);
@@ -524,7 +569,7 @@ export function partMutes(
     hits.set(t, (sound) => {
       const own = drumPartsOf(sound);
       const parts = own.length > 0 ? own : line;
-      return parts.some((p) => state.muted.has(p)) || (solo !== null && !parts.includes(solo));
+      return solos.length ? !parts.some((p) => solos.includes(p)) : parts.some((p) => state.muted.has(p));
     });
   }
   return { muted, solo: null, ...(hits.size > 0 && { hits }) };
@@ -598,7 +643,7 @@ export function firstTrackSong<
 
 export const SONG_STAGE_WORDS: Readonly<Record<SongStage, string>> = {
   growing: "Still growing",
-  complete: "Every lesson is in",
+  complete: "All lesson takes saved",
   ready: "Ready for the album",
   "on-album": "On the album",
   "off-album": "Off the album",

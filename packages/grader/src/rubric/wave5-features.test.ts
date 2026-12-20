@@ -162,6 +162,42 @@ describe("C5's fields: dominant sevenths, blue notes, the 12-bar form", () => {
   test("degree-set anyOf: ♭3 or ♭5 at least twice", async () => {
     const r = rule({ rule: "degree-set", track: "mel", anyOf: ["b3", "b5"], minCount: 2 });
     expect((await check(r, 'mel: note("c4 eb4 f4 gb4 g4 bb4")', 1, C_BLUES)).ok).toBe(true);
+    // Enharmonic degree matching in C major: F♯/G♭ (semitone 6) matches authored `b5`, and C♯ matches `#1`.
+    expect((await check(r, 'mel: note("c4 f#4 g4 gb4")', 1, { tonic: "C", mode: "major" })).ok).toBe(true);
+    const enhSet = rule({
+      rule: "degree-set",
+      track: "mel",
+      subsetOf: ["1", "#1", "#2", "b5", "#5", "#6"],
+      contains: ["b5", "#5"],
+    });
+    expect(
+      (await check(enhSet, 'mel: note("c4 db4 eb4 f#4 ab4 bb4")', 1, { tonic: "C", mode: "major" })).ok,
+    ).toBe(true);
+    // `subsetOf` formats degrees with ♭/♯ instead of raw ASCII `b3`.
+    const outSet = await check(
+      rule({ rule: "degree-set", track: "mel", subsetOf: ["1", "b3", "5"] }),
+      'mel: note("c4 eb4 f#4 g4")',
+      1,
+      { tonic: "C", mode: "major" },
+    );
+    expect(outSet.ok).toBe(false);
+    expect(outSet.detail).toBe("degree ♯4 is outside 1 ♭3 5");
+    // `ends-on-degree` matches enharmonic degrees (e.g. `b5`, `#5`) in major keys and formats authored degrees on fail.
+    const endEnh = await check(
+      rule({ rule: "ends-on-degree", track: "mel", degrees: ["b5"] }),
+      'mel: note("c4 e4 f#4")',
+      1,
+      { tonic: "C", mode: "major" },
+    );
+    expect(endEnh.ok).toBe(true);
+    const endEnhFail = await check(
+      rule({ rule: "ends-on-degree", track: "mel", degrees: ["b5"] }),
+      'mel: note("c4 e4 g4")',
+      1,
+      { tonic: "C", mode: "major" },
+    );
+    expect(endEnhFail.ok).toBe(false);
+    expect(endEnhFail.detail).toBe("it ends on 5; the brief asks for ♭5");
     const once = await check(r, 'mel: note("c4 eb4 f4 g4")', 1, C_BLUES);
     expect(once.ok).toBe(false);
     expect(once.detail).toBe("♭3 or ♭5 once; at least 2");

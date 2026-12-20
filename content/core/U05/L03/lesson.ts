@@ -9,8 +9,7 @@
 //
 // C augmented is not a chord of C major, so it is written as a note list (chromatic `n` steps wait for
 // U15.L01); the stack on degree 7 is `n("[6,8,10]")`. Chords are graded as chords (`pcset` with the bass).
-// The Make's one required rule is `chord-qualities` with `anyOf: ["dim", "aug"]`: at least one stack whose
-// triad core is diminished or augmented, so a cluster on 7 (B C D) does not pass.
+// The Make listens for B° rising to C or C+ moving to F, including the C from the next part.
 import { defineLesson, type HintLadder } from "@oak/content-kit";
 
 const BPM = 84;
@@ -34,8 +33,8 @@ const ladder = (nudge: string, pointer: string, partial: string): HintLadder => 
 /** C, C augmented, F, B diminished: the top note climbs G, G♯, A; B° leans back into C at the loop. */
 const HOOK_CHORDS = "<[c4,e4,g4] [c4,e4,g#4] [c4,f4,a4] [b3,d4,f4]>";
 /** The tune follows the top of each chord, then steps down inside it. */
-const HOOK_TUNE = "<[g4 ~ e4 ~] [g#4 ~ e4 ~] [a4 ~ f4 ~] [f4 ~ d4 ~]>";
-const HOOK = code(chordNotes(HOOK_CHORDS, ".gain(.7)"), melNotes(HOOK_TUNE));
+const HOOK_TUNE = "<[g5 ~ e5 ~] [g#5 ~ e5 ~] [a5 ~ f5 ~] [f5 ~ d5 ~]>";
+const HOOK = code(chordNotes(HOOK_CHORDS, ".gain(.6)"), melNotes(HOOK_TUNE));
 const HOOK_CHORDS_ONLY = code(chordNotes(HOOK_CHORDS));
 
 /** The stack on degree 7 (B D F), then the stack on 1 an octave up (C E G): where it leans. */
@@ -45,8 +44,8 @@ const SEVEN_HOME = code(chords("<[6,8,10] [7,9,11]>"));
  * The modify step: C major, then F, under a tune that sings G♯ and then A. Raising the 5th of C (G to G♯)
  * makes the augmented triad, and its G♯ rises to the A of F.
  */
-const RISE_TUNE = "<[g#4 ~ e4 ~] [a4 ~ f4 ~]>";
-const rise = (bar1: string) => code(chordNotes(`<${bar1} [c4,f4,a4]>`), melNotes(RISE_TUNE));
+const RISE_TUNE = "<[g#5 ~ e5 ~] [a5 ~ f5 ~]>";
+const rise = (bar1: string) => code(chordNotes(`<${bar1} [c4,f4,a4]>`, ".gain(.6)"), melNotes(RISE_TUNE));
 const RISE_STARTER = rise("⟪[c4,e4,g4]⟫");
 const RISE = rise("[c4,e4,g#4]");
 
@@ -62,7 +61,7 @@ const ROLL_KEYS = { roll: true, staff: false, keyboard: true } as const;
 
 export default defineLesson({
   id: "U05.L03",
-  version: 4,
+  version: 11,
   title: "Diminished & Augmented",
   objective:
     "I can build and hear the two restless triads: two minor 3rds (diminished) and two major 3rds (augmented).",
@@ -101,14 +100,14 @@ export default defineLesson({
             caption: "Four chords and a tune. Follow the top of each chord.",
             bars: 4,
           },
-          { code: HOOK_CHORDS_ONLY, caption: "The four chords alone.", bars: 4 },
+          { code: HOOK_CHORDS_ONLY, caption: "The four chords alone.", bars: 4, withoutBand: true },
         ],
       },
     },
     {
       id: "S2",
       kind: "compare",
-      title: "Which one moves on",
+      title: "Between the outer notes",
       minutes: 0.5,
       ui: { panels: NONE },
       exercise: {
@@ -116,13 +115,12 @@ export default defineLesson({
         id: "which-one-moves-on",
         version: 1,
         role: "practice",
-        prompt:
-          "Listen to both cards, each one chord on its own. Pick the chord that sounds restless, as if it has to move on to another chord.",
+        prompt: "In which chord are the lowest and highest notes a tritone apart?",
         skills: [{ skill: "C03", w: 1 }],
         hints: ladder(
-          "Imagine each card as the last chord of a song. Pick the one that could not end it.",
-          "One of them has a tritone between its outer notes: six half steps, the tense distance from Together Now.",
-          "Play card 1, then bar 1 of the hook. They are the same chord: is that one restless?",
+          "Listen first for the lowest note. Sing up to the highest note.",
+          "A tritone spans six half steps. A perfect fifth is one half step wider.",
+          "Try singing B up to F. Compare that distance with C up to G.",
         ),
         stimulus: { src: "code", code: code(chordNotes("[b3,d4,f4]")), bars: 1, showCode: false },
         cue: { context: "none", countInBars: 0, click: false, replays: -1 },
@@ -130,14 +128,15 @@ export default defineLesson({
           ui: "choice",
           layout: "audio-cards",
           options: [
-            { id: "c-e-g", label: "C, E and G", audio: code(chordNotes("[c4,e4,g4]")) },
-            { id: "b-d-f", label: "B, D and F", audio: code(chordNotes("[b3,d4,f4]")) },
+            { id: "c-e-g", label: "Card A", audio: code(chordNotes("[c4,e4,g4]")), audioBars: 1 },
+            { id: "b-d-f", label: "Card B", audio: code(chordNotes("[b3,d4,f4]")), audioBars: 1 },
           ],
         },
         correct: { choice: ["b-d-f"] },
         // The catalog's `id.wrong` names the option ids.
         feedbackText: {
-          "id.wrong": "The restless one is B, D and F. Play both cards again: C, E and G could end a song.",
+          "id.wrong":
+            "Not that one. Hum the lowest note up to the highest in each chord: one spans a steady, open fifth, while the other pulls tighter by a half step.",
         },
         tests: [
           { name: "B D F", response: { answer: { choice: ["b-d-f"] } }, expect: "pass" },
@@ -187,11 +186,11 @@ export default defineLesson({
           },
           {
             q: "choice",
-            prompt: "B up to D is three half steps too. What is the stack on degree 7 made of?",
+            prompt: "Count from B up to D as well. Which two intervals make up the stack on degree 7?",
             options: [
-              { id: "two-minor", label: "Two minor 3rds" },
-              { id: "minor-major", label: "A minor 3rd under a major 3rd, like a minor triad" },
-              { id: "major-minor", label: "A major 3rd under a minor 3rd, like a major triad" },
+              { id: "two-minor", label: "A minor 3rd, then a minor 3rd" },
+              { id: "minor-major", label: "A minor 3rd, then a major 3rd" },
+              { id: "major-minor", label: "A major 3rd, then a minor 3rd" },
             ],
             correct: ["two-minor"],
           },
@@ -223,7 +222,7 @@ export default defineLesson({
       exercise: {
         kind: "code-modify",
         id: "make-it-rise",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
           "The tune climbs G♯ to A, but bar 1's chord is plain C major, C E G, and its top note rubs against the tune. Move one note of bar 1's chord a half step to make it augmented: two major 3rds. Done when bar 1 is C augmented, C still at the bottom.",
@@ -232,8 +231,8 @@ export default defineLesson({
         reference: { solutions: [RISE], bars: 2 },
         // A chord is its notes, not its spelling: `ab4` is the same key as `g#4`, though G♯ is its name here
         // (a raised 5th keeps the letter G).
-        matcher: { m: "pcset", perOnset: true, bass: true, tracks: ["chords"] },
-        constraints: [{ c: "edit-only-regions", feedback: "code.edit-outside" }],
+        matcher: { m: "pcset", perOnset: true, allOnsets: true, bass: true, tracks: ["chords"] },
+        constraints: [{ c: "edit-only-regions", allowedCalls: [], feedback: "code.edit-outside" }],
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         feedbackText: {
           "harmony.pcset":
@@ -278,7 +277,9 @@ export default defineLesson({
           },
           {
             name: "bar 2 changed as well",
-            response: { code: code(chordNotes("<[c4,e4,g#4] [c4,a4,f4]>"), melNotes(RISE_TUNE)) },
+            response: {
+              code: code(chordNotes("<[c4,e4,g#4] [c4,a4,f4]>", ".gain(.6)"), melNotes(RISE_TUNE)),
+            },
             expect: "fail",
             feedback: ["code.edit-outside"],
           },
@@ -288,6 +289,7 @@ export default defineLesson({
     {
       id: "S5",
       kind: "ear",
+      earTrials: 8,
       title: "Four colours",
       minutes: 1.5,
       graded: true,
@@ -298,14 +300,19 @@ export default defineLesson({
         version: 1,
         role: "check",
         prompt:
-          "Oak plays one chord at a time, each on a new note. Pick its kind: major, minor, diminished or augmented.",
+          "Choose major, minor, diminished or augmented. The root and keyboard sound can change. Listen for the gaps between notes within each chord.",
         skills: [{ skill: "E08", w: 1 }],
         hints: [
-          { text: "First decide settled or restless: major and minor can end a song, the other two cannot." },
           {
-            text: "If it is settled, is it bright (major) or darker (minor)? If restless, does it sound squeezed and dark (diminished) or stretched and bright (augmented)?",
+            text: "Find the lowest note and hum it. The highest note repeats it an octave up. The note just below that repeat is the 5th.",
           },
-          { text: "Hear it again, slower, and hum the lowest and the highest note.", replay: { rate: 0.75 } },
+          {
+            text: "Count from the root to the 5th. Six half steps give diminished, eight give augmented. Major and minor share a perfect 5th of seven half steps.",
+          },
+          {
+            text: "If the 5th sounds perfect, hum the two lowest notes. Three half steps between them make a minor 3rd. Four make a major 3rd.",
+            replay: { rate: 0.75 },
+          },
           "auto",
         ],
         stimulus: { src: "generator", family: "fam.chd.quality-triad", level: 4 },
@@ -359,24 +366,24 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "tension-and-answer",
-        version: 1,
+        version: 3,
         role: "practice",
         prompt:
-          "Put one restless triad, diminished or augmented, into your four-bar loop, and let the next chord answer it: B° to C, or C+ (C, E, G♯) to F. A B° in bar 4 is answered by the first loud part's C. Done when the loop has at least one diminished or augmented triad.",
+          "Write four bars with at least two different triads leading into your song’s first loud part. Give a restless chord an answer. Move B° to C or C+ to F. If you put B° in bar 4, the next part supplies C. Listen for the note that moves up a half step.",
         skills: [{ skill: "C03", w: 1 }],
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{label}: not yet. {detail}." },
         code: { starter: MAKE_STARTER },
         bars: [4, 8],
         saveAs: "sketch",
         rubric: [
           {
             id: "a-restless-triad",
-            label: "At least one diminished or augmented triad",
+            label: "A triad in each bar and a move from B° to C or C+ to F",
             required: true,
             skills: ["C03"],
-            rule: "chord-qualities",
-            anyOf: ["dim", "aug"],
-            min: 1,
+            rule: "custom",
+            fn: "triad-phrase",
+            params: { part: "restless", soundingNotes: true },
           },
           {
             id: "a-tune",
@@ -430,6 +437,28 @@ export default defineLesson({
             response: { code: code(chords("<[0,2,4] [3,5,7] [6,7,8] [7,9,11]>")) },
             expect: "fail",
             feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the diminished chord leans but the next chord is Am",
+            response: { code: code(chords("<[0,2,4] [6,8,10] [5,7,9] [3,5,7]>")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the diminished chord sits all alone",
+            response: { code: code(chords("<[6,8,10] ~ ~ ~>")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the song’s first loud part supplies the C after B°",
+            response: { code: code(chords("<[0,2,4] [3,5,7] [4,6,8] [6,8,10]>")) },
+            expect: "pass",
+          },
+          {
+            name: "inverted augmented chord into F",
+            response: { code: code(chordNotes("<[c4,e4,g4] [e4,g#4,c5] [f4,a4,c5] [g4,b4,d5]>")) },
+            expect: "pass",
           },
         ],
       },

@@ -12,7 +12,14 @@ import { answerForms } from "../answer-guard.ts";
 import type { StepSource } from "../domain.ts";
 import { lintStrict } from "../lint/strict.ts";
 import type { TutorPorts } from "../ports.ts";
-import { compareView, disclosureLevel, findLeaks, leakMarkers, lessonContextView } from "../redaction.ts";
+import {
+  compareView,
+  disclosureLevel,
+  findLeaks,
+  leakMarkers,
+  lessonContextView,
+  sharedStepState,
+} from "../redaction.ts";
 import { type ReviewValue, reviewRulesOf } from "../reviews.ts";
 import type { Emit, ExecuteTool, ToolCall, ToolResult, TurnContext } from "../types.ts";
 import { reviewKindOf } from "../types.ts";
@@ -76,13 +83,18 @@ export function createToolSession(deps: ToolSessionDeps): ToolSession {
   ): Promise<Outcome> {
     const lint = lintStrict(input.code);
     if (lint.length > 0) return data(lintFailure(lint), "rejected by the strict lint");
+    // A verbatim Studio draft can inherit the editor's pulse. Keep the
+    // strict check above and require a tempo line on every generated card.
+    const fromStudio =
+      ctx.kind === "chat" && ctx.conversation.subjectKind === "sketch" && input.code === ctx.learnerCode;
     const run = await ports.grader.evaluate(
       {
         code: input.code,
         fromBar: clampFromBar(input.from_bar),
         bars: clampBars(input.bars),
-        key: input.key,
-        origin: "tutor",
+        key: input.key ?? ctx.music?.key ?? null,
+        ...(ctx.music ? { meter: ctx.music.meter, defaultBpm: ctx.editorBpm ?? ctx.music.bpm } : {}),
+        origin: fromStudio ? "learner" : "tutor",
       },
       signal,
     );
@@ -135,6 +147,7 @@ export function createToolSession(deps: ToolSessionDeps): ToolSession {
         fromBar: clampFromBar(input.from_bar),
         bars: clampBars(input.bars),
         mode: input.mode,
+        ...(ctx.music ? { meter: ctx.music.meter, key: ctx.music.key } : {}),
       },
       signal,
     );
@@ -155,7 +168,12 @@ export function createToolSession(deps: ToolSessionDeps): ToolSession {
     if (input.step_id === null) return data(lessonContextView(lesson, null, null, 0), `lesson ${lesson.id}`);
     const step = await ports.lessons.step(input.lesson_id, input.step_id);
     if (step === null) return fail("UNKNOWN_STEP", "unknown step");
-    const state = await ports.progress.stepState(step.lessonId, step.id);
+    const same = ctx.step?.lessonId === step.lessonId && ctx.step.id === step.id;
+    const state = sharedStepState(
+      step,
+      await ports.progress.stepState(step.lessonId, step.id),
+      same ? ctx.grade : null,
+    );
     const level = disclosureLevel(state);
     return data(lessonContextView(lesson, step, state, level), `step ${step.id} at rung ${state.rung}`);
   }
@@ -173,7 +191,7 @@ export function createToolSession(deps: ToolSessionDeps): ToolSession {
     if (reviewSubmits >= MAX_REVIEW_SUBMITS) return refused("no resubmissions left");
     reviewSubmits++;
     const rules = reviewRulesOf(ctx.review, ctx.terms, ctx.conversation.subjectId);
-    const check = await acceptReview(wanted, input, rules, ports.grader, signal);
+    const check = await acceptReview(wanted, input, rules, ports.grader, signal, ctx.music);
     if (!check.ok) return data({ accepted: false, problems: check.problems }, "review not accepted");
     review = check.value;
     emit({ type: "review", data: { reviewKind: wanted, review: check.value } });
@@ -190,8 +208,15 @@ export function createToolSession(deps: ToolSessionDeps): ToolSession {
         return evaluateStrudel(parsed.data as ToolInput<"evaluate_strudel">, signal);
       case "compare_haps":
         return compareHaps(parsed.data as ToolInput<"compare_haps">, signal);
-      case "get_learner_progress":
-        return data(progressView(await ports.progress.snapshot()), "progress");
+      case "get_learner_progress": {
+        const progress = await ports.progress.snapshot();
+        // The recent feedback list can include the exact check left out
+        // in this lesson. Keep broader course progress available as usual.
+        return data(
+          progressView(ctx.step && !ctx.grade ? { ...progress, recentFeedback: [] } : progress),
+          "progress",
+        );
+      }
       case "get_lesson_context":
         return getLessonContext(parsed.data as ToolInput<"get_lesson_context">);
       case "propose_code": {

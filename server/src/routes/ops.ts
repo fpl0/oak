@@ -128,11 +128,14 @@ export function opsRoutes(mount: Mounter, d: AppDeps): void {
       },
     });
   });
-  mount("backup.import", ({ bytes }) => {
+  mount("backup.import", async ({ bytes }) => {
     if (bytes.length === 0) throw badRequest("empty upload");
     const result = s.backup.import(bytes);
+    d.srs()?.resetCaches?.();
     // Unlocks may have moved since the backup was made; grant what its completed sessions earn (§11.7 rule 5).
     s.unlocks.backfill();
+    // Wave 6 (wave6.md §5.3, §5.5): populate track_gates and core_state for backups that predate them.
+    s.tracks.backfill();
     // Unit songs (spec 2026-11-24 §5.6a): a backup from before songs (schema < 11) carries completed lessons and no
     // songs; they are backfilled now, as at the first start-up after the update. A backup that already had songs is
     // restored as it was; its songs later gain only the takes of completed take lessons they lack (at the next read
@@ -143,6 +146,12 @@ export function opsRoutes(mount: Mounter, d: AppDeps): void {
       } catch (e) {
         d.log(`unit song backfill after import failed: ${e instanceof Error ? e.message : String(e)}`);
       }
+    }
+    // Wave 7: seed families added to content after the backup's completed lessons.
+    try {
+      await d.srs()?.backfillFamilies?.();
+    } catch (e) {
+      d.log(`family backfill after import failed: ${e instanceof Error ? e.message : String(e)}`);
     }
     return result;
   });

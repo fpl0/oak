@@ -37,11 +37,23 @@ export interface RubricRuleBase {
   section?: SectionRef;
 }
 
+/** A long arrangement can count its full length only if every verse, chorus and bridge
+ * has music in both halves. Sections under four bars need only one sounding gesture. */
+type SectionSound = "pitched" | "any";
+
 export type RubricRuleBody =
-  | { rule: "bars"; min?: number; max?: number }
-  | { rule: "duration-sec"; min: number }
+  | { rule: "bars"; min?: number; max?: number; sectionSound?: SectionSound }
+  | { rule: "duration-sec"; min: number; sectionSound?: SectionSound }
   | { rule: "tempo-bpm"; min?: number; max?: number }
-  | { rule: "tracks"; min: number; roles?: Layer[] }
+  | {
+      rule: "tracks";
+      min: number;
+      roles?: Layer[];
+      /** Count distinct drums on separate named lines, grouping open and closed hats. */
+      separateDrums?: true;
+      /** A pitched tune with at least two different notes across minBars of the piece, or in each full group of perBars. */
+      melody?: { minBars: number; perBars?: number };
+    }
   | { rule: "in-key"; key: KeySpec | "declared"; minRatio: number; tracks?: TrackRef[] }
   /**
    * `over` (Wave 5, feature `ends-on-degree.over`): the last chord under that note must be this numeral, read
@@ -59,6 +71,8 @@ export type RubricRuleBody =
       types: CadenceType[];
       at: "last" | "phrase-ends" | { bar: number };
       before?: string[];
+      /** The preceding harmony must still sound in the previous bar and resolve in this one. */
+      arriveInBar?: boolean;
     }
   | {
       rule: "chord-tones-strong";
@@ -82,6 +96,10 @@ export type RubricRuleBody =
       schema?: string;
       rn?: string[];
       allowRotation?: boolean;
+      /** Follow the progression beyond the first full turn, allowing a final partial turn. */
+      keepLooping?: boolean;
+      /** Check a complete triad on each attack of the named part, one harmony per bar. */
+      triadsOnly?: boolean;
       track?: TrackRef;
       bars?: [number, number];
     }
@@ -100,13 +118,23 @@ export type RubricRuleBody =
    */
   | {
       rule: "contains-rn";
+      /** Restrict the harmony to this part, so a duet alone cannot supply the progression. */
+      track?: TrackRef;
       rn: string[];
       min: number;
       mustResolve?: boolean;
+      /** Match a particular resolution by triad, including its quality. */
+      resolveTo?: string;
       kind?: OutsideChordKind[];
       inOrder?: boolean;
     }
-  | { rule: "range"; track: TrackRef; maxSpan?: number; within?: [string, string] | "learner-voice" }
+  | {
+      rule: "range";
+      track: TrackRef;
+      maxSpan?: number;
+      within?: [string, string] | "learner-voice";
+      soundingNotes?: boolean;
+    }
   | { rule: "step-ratio"; track: TrackRef; min: number }
   | { rule: "harmonic-rhythm"; changesPerBar: [number, number] }
   | { rule: "groove-lock"; kick: TrackRef; bass: TrackRef; min: number }
@@ -118,7 +146,15 @@ export type RubricRuleBody =
       subdivision: 8 | 16;
       ratio: [number, number];
     }
-  | { rule: "syncopation"; track: TrackRef; min: number }
+  | {
+      rule: "syncopation";
+      track: TrackRef;
+      min: number;
+      /** R1.L01: count the pitched part's pushes within the verse. A drum marks at least one beat per bar. */
+      overDrumsBars?: number;
+      /** U13.L03: count offbeat melody notes that sound beyond the next beat, in the specified window. */
+      heldAcrossBeatBars?: number;
+    }
   /**
    * Section names ('verse chorus verse chorus') or letters by first appearance ('ABAB'); `?` matches any
    * section.
@@ -132,7 +168,14 @@ export type RubricRuleBody =
    *   key (`SongDef.answerKey.sections`); sections named in `extra` (an intro, an outro, a solo chorus) may be
    *   added around and between them.
    */
-  | { rule: "form"; pattern: string; phraseBars?: number; contains?: string[]; extra?: string[] }
+  | {
+      rule: "form";
+      pattern: string;
+      phraseBars?: number;
+      contains?: string[];
+      distinctMusic?: boolean;
+      extra?: string[];
+    }
   /**
    * Smooth chord-to-chord motion of a hand-voiced chord track (contracts §6.7 item 4). Each chord (the
    * notes that start together) is a set of voices, lowest first; at each change every voice moves at most
@@ -157,6 +200,8 @@ export type RubricRuleBody =
        * back to its first is judged like every other change (one pass of the track's loop is read).
        */
       loop?: boolean;
+      /** A re-attack of the same voicing does not add another voice-leading change. */
+      changesOnly?: boolean;
       /**
        * Wave 7 (feature `voice-leading.top`): `voice: "top"` judges only the highest sounding note of each
        * chord (AC2: "top voice moves by 2 semitones or less"), on a hand-voiced track; `minRatio` is the share of
@@ -209,10 +254,12 @@ export type RubricRuleBody =
        * plan in the scales over chords that still cadence in the old key is no modulation of the harmony.
        */
       cadence?: boolean;
+      /** Hear a moving tune and a bass under the new key's chords. With cadence, finish on V–I or V–i. */
+      requireTrio?: boolean;
     }
   /**
    * The piece is in `mode` on `tonic` (contracts §6.6 C6): none of its notes is the degree the mode replaces
-   * (`MODE_CHARACTERISTIC`: no leading tone in Mixolydian, no ♭6 in Dorian), the tonic chord sounds in at least
+   * (`MODE_CHARACTERISTIC`: no leading tone in Mixolydian, no ♭6 in Dorian), the tonic chord (or bass note in a chordless vamp) sounds in at least
    * 40% of the bars, and with `requireCharacteristic` the characteristic tone falls on a strong beat at least
    * twice. Wave 6 (feature `mode.any-of`): `anyOf` lets the learner choose ("Mixolydian or Dorian", C6): the
    * piece passes when it meets the rule in one of them (`mode` is then the one the brief shows first); `tonic:
@@ -223,6 +270,8 @@ export type RubricRuleBody =
       tonic: string;
       mode: ScaleMode;
       requireCharacteristic: boolean;
+      /** Require a chord part or bass pedal to establish the tonic. */
+      requireHome?: boolean;
       anyOf?: ScaleMode[];
     }
   /**
@@ -264,7 +313,13 @@ export type RubricRuleBody =
   | { rule: "register-separation"; low: TrackRef; high: TrackRef; minGapSemis: number }
   | { rule: "no-muddy-low"; track: TrackRef }
   /** Amended: toolbox IDs, like the `must-use` constraint (Wave 6: a sound ID too). */
-  | { rule: "uses"; tool: ToolId | SoundId | (ToolId | SoundId)[]; min?: number }
+  | {
+      rule: "uses";
+      tool: ToolId | SoundId | (ToolId | SoundId)[];
+      min?: number;
+      /** Require the bass and harmony to read the same named chord pattern (JC2). */
+      sharedChanges?: boolean;
+    }
   /** One-off checks registered by name with a unit test (`walking-bass`, `allowed-tensions`, `ii-v-chain`). */
   | { rule: "custom"; fn: string; params?: Record<string, unknown> }
   /**
@@ -289,6 +344,13 @@ export type RubricRuleBody =
        * four-bar loop (`<A B A B>`) returns, while a one-bar loop (every bar the same) still fails.
        */
       loopRepeats?: boolean | number;
+      /** Count the opening melodic shape itself and its returns across the entire piece.
+       * The opening has at least two pitches and returns in the second half. */
+      fromOpening?: boolean;
+      /** Require a figure of at least two attacks with the same rhythm.
+       * Include rests in the bar count. A single landing can still count
+       * in a longer song where this flag is absent. */
+      figure?: boolean;
     }
   /**
    * pitch: mean melody pitch differs ≥ 3 st; density: onsets per bar differ ≥ 25%; harmony: RN sequences
@@ -300,6 +362,10 @@ export type RubricRuleBody =
       b: SectionRef;
       axes: ("pitch" | "density" | "harmony" | "register" | "energy")[];
       minAxes: number;
+      /** Compare the chord changes within each bar, counting exact repetitions of the same loop once. */
+      harmonyLoops?: boolean;
+      /** Require `a` to be sparser (`"a-lower"`) or busier (`"b-lower"`) than `b` on the `density` axis. */
+      densityDirection?: "a-lower" | "b-lower";
       thresholds?: {
         pitchSemis?: number;
         densityRatio?: number;
@@ -309,9 +375,19 @@ export type RubricRuleBody =
     }
   /**
    * New key = old key + one of `semitones`; the section at `at` must last ≥ `minBarsAfter` (default 8)
-   * bars; `sameMelody`: key-relative degree sequences of the two sections are equal.
+   * bars; `sameMelody`: a moving tune over multiple bars with the same degree sequence.
+   * `returnOf` requires a named section (e.g. chorus) both here and earlier in the form.
    */
-  | { rule: "key-change"; at: SectionRef; semitones: number[]; minBarsAfter?: number; sameMelody?: boolean }
+  | {
+      rule: "key-change";
+      at: SectionRef;
+      semitones: number[];
+      minBarsAfter?: number;
+      sameMelody?: boolean;
+      returnOf?: string;
+      /** Compare the played chords and bass across the lift and require a tune in both sections. */
+      requireTrio?: boolean;
+    }
   /**
    * ≥ `min` hits with effective gain ≤ `maxGain` (default 0.4) at the given positions. The effective gain is
    * `gain × velocity` (U13.L02 writes ghost notes with `.velocity("1 .3")`). Wave 6: `drum` counts only that
@@ -331,6 +407,8 @@ export type RubricRuleBody =
       rule: "onsets";
       track: TrackRef;
       drum?: DrumRole;
+      /** Also require this many distinct drums on separate named lines, including the selected drum. */
+      minDrumLines?: number;
       contains?: Rat[];
       equals?: Rat[];
       /**
@@ -358,7 +436,7 @@ export type RubricRuleBody =
    * synth wave": `{ track: "vox", anyOf: [...] }`). Default: every learner track.
    */
   | { rule: "sounds"; subsetOf?: SoundId[]; contains?: SoundId[]; anyOf?: SoundId[]; track?: TrackRef }
-  | { rule: "distinct-pitches"; track: TrackRef; min: number }
+  | { rule: "distinct-pitches"; track: TrackRef; min: number; soundingNotes?: boolean }
   /** Device names are `DEVICE_NAMES` (the grader's `detectDevices`; `AnalysisSummary.devices` lists them). */
   | { rule: "device-count"; devices: DeviceName[]; min: number }
   /** For example "melody identical to the reference" (JC4, AC1). */

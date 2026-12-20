@@ -35,10 +35,12 @@ const inBar = (es: readonly HeadlessEvent[], bar: number) =>
 const chordSet = (sym: string) =>
   new Set(chordPcs(parseChordSymbol(sym) as NonNullable<ReturnType<typeof parseChordSymbol>>) as number[]);
 async function model(id: string, bars: number, meter: MeterId = "4/4"): Promise<WorkbenchModel> {
-  const code = plain(TRACK_TOOL_DEMOS[id]?.code ?? "");
+  const demo = TRACK_TOOL_DEMOS[id];
+  const code = plain(demo?.code ?? "");
   const out = buildModel(code, await evaluateForGrading(code, { mode: "lesson", bars, lint: null, meter }), {
     meter,
-    key: null,
+    key: demo?.key ?? null,
+    ...(demo?.key ? { keyPrefer: "declared" as const } : {}),
     staff: false,
   });
   if (!out.ok) throw new Error(`${id}: ${out.error.message}`);
@@ -194,7 +196,7 @@ describe("what the jazz examples say is what plays", () => {
 
   test("duck: the chord stays at or under the tune and never plays its note", async () => {
     const es = await run("tb.mode.duck");
-    const anchor = [65, 65, 64, 64];
+    const anchor = [64, 64, 62, 62];
     for (const e of on(es, "chords")) {
       const a = anchor[Math.floor(e.onset + 1e-9)] as number;
       expect({ at: e.begin, below: (e.midi as number) < a }).toEqual({ at: e.begin, below: true });
@@ -243,7 +245,11 @@ describe("what the rhythm examples say is what plays", () => {
     // The lens draws the swung hats against their straight places.
     const m = await model("tb.swing.patterned", 4);
     const swung = m.events.filter((e) => m.track?.micro.marks.get(e.id)?.kind === "swing");
-    expect(swung.length).toBeGreaterThan(0);
+    expect(swung).toHaveLength(12);
+    expect(swung.every((e) => e.onset >= 1 && e.track === "drums")).toBe(true);
+    expect(m.track?.micro.tracks.map((t) => t.text)).toEqual([
+      "drums: Swing 8ths · bar 2 · 11:9, bar 3 · 3:2, bar 4 · 2:1",
+    ]);
     expect(swung.every((e) => e.s === "hh")).toBe(true);
     expect(Math.round(swingRatio(0.1) * 100) / 100).toBe(1.22);
   });
@@ -312,5 +318,102 @@ describe("what the sound examples say is what plays", () => {
   test("the break: sliced in four, bar 2 with the middle two swapped", async () => {
     const es = inBar(on(await run("tb.chop", 2), "drums"), 1);
     expect(es.map((e) => e.value.begin)).toEqual([0, 0.5, 0.25, 0.75]);
+  });
+
+  test("explicit keys, clean low registers, guiro scrape order, fall harmony, and lpmod hint", async () => {
+    expect((await model("scale.bebop", 4)).key).toEqual({ tonic: "C", mode: "major" });
+    expect((await model("scale.altered", 4)).key).toEqual({ tonic: "C", mode: "major" });
+    expect((await model("scale.locrian", 4)).key).toEqual({ tonic: "A", mode: "minor" });
+    expect((await model("snd.jazzkit", 4)).key).toEqual({ tonic: "C", mode: "major" });
+    expect((await model("snd.choir", 4)).key).toEqual({ tonic: "D", mode: "major" });
+    expect(TRACK_TOOL_DEMOS["tb.lpmod"]?.hint).toContain("twice a second");
+    expect(TRACK_TOOL_DEMOS["tb.lpmod"]?.hint).not.toContain("twice a cycle");
+    // tb.wt stays at or above C3 (MIDI 48) in both bars.
+    const wtNotes = on(await run("tb.wt", 2), "pad").map((e) => e.midi as number);
+    expect(Math.min(...wtNotes)).toBeGreaterThanOrEqual(48);
+    // snd.choir keeps at least an octave between bass and pad/keys in every bar.
+    const choir = await run("snd.choir", 4);
+    for (let bar = 0; bar < 4; bar++) {
+      const bass = inBar(on(choir, "bass"), bar).map((e) => e.midi as number);
+      const upper = [...inBar(on(choir, "pad"), bar), ...inBar(on(choir, "keys"), bar)].map(
+        (e) => e.midi as number,
+      );
+      expect(Math.min(...upper) - Math.max(...bass)).toBeGreaterThanOrEqual(12);
+    }
+    // snd.drum.guiro starts with the long scrape (n=3) followed by short scrapes (0, 1).
+    const guiro = inBar(on(await run("snd.drum.guiro", 1), "perc"), 0);
+    expect(guiro.map((e) => e.value.n)).toEqual([3, 0, 1]);
+    // snd.fall pairs fall:1 over F and fall:0 over Bb.
+    const fall = await run("snd.fall", 2);
+    expect(on(fall, "fx").map((e) => e.value.n)).toEqual([1, 0]);
+    expect(pcs(inBar(on(fall, "bass"), 0))).toEqual([0, 5]);
+    expect(pcs(inBar(on(fall, "bass"), 1))).toEqual([0, 10]);
+    // snd.drum.conga plays the tumbao: slap (n=2) on beat 2, open tones (n=0) on beats 4 and 4&.
+    const conga = inBar(on(await run("snd.drum.conga", 1), "perc"), 0);
+    expect(conga.map((e) => [e.begin, e.value.n])).toEqual([
+      ["1/4", 2],
+      ["3/4", 0],
+      ["7/8", 0],
+    ]);
+    // tb.drive keeps an ear-safe gain on the resonant ladder filter bass.
+    const drive = inBar(on(await run("tb.drive", 1), "bass"), 0);
+    expect(drive.length).toBeGreaterThan(0);
+    for (const e of drive) {
+      expect(Number(e.value.gain ?? 1)).toBeGreaterThanOrEqual(0.45);
+      expect(Number(e.value.gain ?? 1)).toBeLessThanOrEqual(0.55);
+    }
+  });
+
+  test("swung melodies, 2-bar 3-2 son clave, lydian-dominant key, and clean chord/melody separation", async () => {
+    expect((await model("scale.lydian-dominant", 4)).key).toEqual({ tonic: "C", mode: "major" });
+    // snd.drum.clave plays 2-bar 3-2 son clave: 3 hits in bar 1, 2 in bar 2.
+    const clave = on(await run("snd.drum.clave", 2), "perc");
+    expect(inBar(clave, 0).map((e) => Math.round(e.onset * 8))).toEqual([0, 3, 6]);
+    expect(inBar(clave, 1).map((e) => Math.round((e.onset - 1) * 8))).toEqual([2, 4]);
+    // Swung melodies have real swung eighth notes (shifted past 1/8 inside a beat).
+    for (const id of ["snd.vibes", "tb.feature.jazz-glyphs", "snd.mutetpt"]) {
+      const mel = on(await run(id, 4), "mel");
+      const swung = mel.some((e) => {
+        const beatFrac = e.onset % 0.25;
+        return beatFrac > 0.13 && beatFrac < 0.24;
+      });
+      expect({ id, swung }).toEqual({ id, swung: true });
+    }
+    // Chords stay strictly below melody with no same-octave m2 clashes.
+    const rat = (s: string) => {
+      const [a, b] = s.split("/").map(Number);
+      return b ? (a as number) / b : (a as number);
+    };
+    for (const id of [
+      "snd.vibes",
+      "tb.feature.jazz-glyphs",
+      "tb.set",
+      "tb.voicing.n",
+      "scale.locrian",
+      "scale.altered",
+      "scale.lydian-dominant",
+      "scale.bebop",
+      "snd.mutetpt",
+    ]) {
+      const es = await run(id, 4);
+      const ch = on(es, "chords").filter((e) => typeof e.midi === "number");
+      const mel = on(es, "mel").filter((e) => typeof e.midi === "number");
+      for (let bar = 0; bar < 4; bar++) {
+        const cm = inBar(ch, bar).map((e) => e.midi as number);
+        const mm = inBar(mel, bar).map((e) => e.midi as number);
+        if (cm.length && mm.length) {
+          expect(Math.max(...cm), `${id} bar ${bar + 1}`).toBeLessThan(Math.min(...mm));
+        }
+      }
+      for (const m of mel) {
+        const mb = rat(m.begin);
+        const me = rat(m.end);
+        for (const c of ch) {
+          if (rat(c.begin) < me - 1e-6 && rat(c.end) > mb + 1e-6) {
+            expect(Math.abs((m.midi as number) - (c.midi as number)), `${id} @${m.begin}`).not.toBe(1);
+          }
+        }
+      }
+    }
   });
 });

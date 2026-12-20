@@ -48,7 +48,7 @@ const ladder = (nudge: string, pointer: string, partial: string): HintLadder => 
 const KICK = 'kick: s("bd ~ bd ~")';
 const SNARE = 'snare: s("~ sd ~ sd").room(.5).roomsize(6)';
 const hats = (tail = "") => `hats: s("hh*8").gain(.5)${tail}`;
-/** C | F under the Band's I | IV: root, root, the 5th below. */
+/** C | F under the Band's I | IV: root, root, the chord’s 5th. */
 const BASS_NOTES = "<[c2 ~ c2 g1] [f1 ~ f1 c2]>";
 /** The bass as A1.L03 shaped it: a filtered sawtooth, plucked. */
 const BASS_SOUND = '.s("sawtooth").lpf(500).decay(.2).sustain(0)';
@@ -61,7 +61,8 @@ const riff = (tail = "") => `mel: n("${RIFF}").scale("C4:major")${RIFF_SOUND}${t
 
 /** The loop as A1.L04 leaves it: clean. The Make's starter. */
 const CLEAN = code(KICK, SNARE, hats(), bass(), riff());
-/** The hook: the bass saturated (turned down to match) and the hats crushed to five bits. */
+const DRIVEN_BASS = code(KICK, SNARE, hats(), bass(".distort(1.5).gain(.6)"), riff());
+/** The hook: the bass saturated (trimmed to compensate) and the hats crushed to five bits. */
 const GRITTY = code(KICK, SNARE, hats(".crush(5)"), bass(".distort(1.5).gain(.6)"), riff());
 
 /** S2: the bass over the drums, more saturation each bar. */
@@ -71,11 +72,16 @@ const FLAT_TOPS = code('bass: note("c3").s("sine").distort("<0 1 3>").gain(.5).s
 
 /** S4: the placed loop with the bass's saturation to set; only the bass line differs. */
 const warm = (bassTail: string, riffTail = "") => code(KICK, SNARE, hats(), bass(bassTail), riff(riffTail));
-const WARM_STARTER = warm(".distort(⟪0⟫)");
+const WARM_STARTER = warm(".distort(⟪0⟫)⟪⟫");
 const WARM_SOLUTION = warm(".distort(1)");
 
-/** S5: the riff over the drums, sixteen bits in bar 1, four in bar 2. */
-const FEWER_BITS = code(KICK, SNARE, hats(), riff('.crush("<16 4>")'));
+/** Hold the opening notes longer and repeat them exactly. Only the bit depth changes. */
+const FEWER_BITS = code(
+  KICK,
+  SNARE,
+  hats(),
+  `mel: n("4@2 2 0").scale("C4:major")${RIFF_SOUND}.crush("<16 4>").gain(.8)`,
+);
 
 /** S6: the placed loop twice; the second time the riff is crushed to four bits. */
 const CRUSHED_SECOND_TIME = code(KICK, SNARE, hats(), bass(), riff('.crush("<16 16 4 4>")'));
@@ -96,11 +102,11 @@ const OLD_RECORD = code(
 
 const NONE = { roll: false, staff: false, keyboard: false } as const;
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
-const CHORDS = { band: "band.two-chord-vamp", tracks: ["chords"] } as const;
+const CHORDS = { band: "band.two-chord-vamp", tracks: ["chords"], feel: "straight" } as const;
 
 export default defineLesson({
   id: "A1.L05",
-  version: 4,
+  version: 7,
   title: "Grit",
   objective:
     "I can add warmth or grit to a part with saturation and a bitcrusher, and keep it in proportion.",
@@ -126,20 +132,19 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "clean-and-gritty",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Loop 2 damages two parts on purpose, the bass and the hats. Listen to the bass in both loops, and listen for whether the damage makes it sound smaller or bigger.",
+          "Follow the bass as the groove repeats. Listen for a rough edge in its tone. Then follow the short ticks high above it. When do they turn grainy?",
         skills: [{ skill: "D06", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Imitate the bass before and after the change. Listen back at the same volume. Can you hear a different texture on the hats too?",
         items: [
-          { code: CLEAN, caption: "Loop 1: the loop as Space left it.", bars: 2 },
-          {
-            code: GRITTY,
-            caption: "Loop 2: the rest of the loop exactly as before.",
-            bars: 2,
-          },
+          { code: CLEAN, caption: "The bass and hats start clean.", bars: 2 },
+          { code: DRIVEN_BASS, caption: "A rougher bass. Its gain is trimmed.", bars: 2 },
+          { code: GRITTY, caption: "Five-bit hats over the same bass.", bars: 2 },
         ],
       },
     },
@@ -163,9 +168,9 @@ export default defineLesson({
         bars: 4,
         mode: "choose",
         choices: [
-          { id: "dirtier", label: "It gets dirtier, and louder" },
-          { id: "darker", label: "It gets darker" },
-          { id: "higher", label: "It gets higher" },
+          { id: "dirtier", label: "It gets rougher and louder" },
+          { id: "darker", label: "It gets darker and softer" },
+          { id: "higher", label: "It gets higher and thinner" },
         ],
         correct: ["dirtier"],
       },
@@ -175,7 +180,7 @@ export default defineLesson({
       kind: "investigate",
       title: "Flat tops",
       minutes: 1,
-      ui: { panels: NONE },
+      ui: { panels: NONE, initialPanels: ["scope"] },
       example: { id: "flat-tops", code: FLAT_TOPS, bars: 3 },
       exercise: {
         kind: "run-investigate",
@@ -202,9 +207,9 @@ export default defineLesson({
             q: "choice",
             prompt: "What did flattening the round sine add?",
             options: [
-              { id: "harmonics", label: "More harmonics: it buzzes" },
-              { id: "lower", label: "A lower note" },
-              { id: "echo", label: "An echo" },
+              { id: "harmonics", label: "A buzz of harmonics" },
+              { id: "lower", label: "A lower bass note" },
+              { id: "echo", label: "An echo of the note" },
             ],
             correct: ["harmonics"],
           },
@@ -320,7 +325,7 @@ export default defineLesson({
     {
       id: "S5",
       kind: "compare",
-      title: "Fewer bits",
+      title: "A grainier sound",
       minutes: 1,
       ui: { panels: NONE },
       exercise: {
@@ -329,20 +334,20 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "The riff over the drums. `.crush()` keeps a number of bits for each point of the wave: 16 in bar 1, 4 in bar 2. Listen to the riff's long notes, and pick how bar 2 sounds next to bar 1.",
+          "The same three notes play twice over the drums. Listen through the long first note of each bar. How does the sound change the second time?",
         skills: [{ skill: "D06", w: 1 }],
         hints: ladder(
           "Listen to the riff's long notes in each bar: smooth, or full of fine grain?",
           "Each bit fewer halves the number of steps the wave can stand on. Sixteen bits is the detail of a CD.",
-          "Bar 1 sounds as it did in Space. Listen for what bar 2 adds.",
+          "The same note begins each bar. Sing that pitch. Does the sound around it get smoother or grainier?",
         ),
-        stimulus: { src: "code", code: FEWER_BITS, bars: 2, showCode: true },
+        stimulus: { src: "code", code: FEWER_BITS, bars: 2, showCode: false },
         cue: { context: "none", countInBars: 0, click: false, replays: -1 },
         answer: { ui: "choice", options: [...SOUND_COMPARE_OPTIONS.grit] },
         correct: { choice: ["dirtier"] },
         feedbackText: {
           "id.wrong":
-            "Listen to bar 2 again: a fine buzz rides on every note and on the echoes. Bar 1 has none of it.",
+            "Try the tune alone. Compare the surface of the sound as the long note rings and its echo starts.",
         },
         tests: [
           { name: "dirtier", response: { answer: { choice: ["dirtier"] } }, expect: "pass" },
@@ -358,7 +363,7 @@ export default defineLesson({
     {
       id: "S6",
       kind: "ear",
-      title: "Which grit",
+      title: "What changed in the riff?",
       minutes: 1.25,
       graded: true,
       ui: { panels: NONE },
@@ -393,7 +398,7 @@ export default defineLesson({
         correct: { choice: ["crushed"] },
         feedbackText: {
           "id.wrong":
-            "Not this one. The riff kept its level, and nothing was taken off its top; what came in was a fine, hard grain on every note, like an old game console.",
+            "Try the tune alone. Compare the first two bars with the last two. Follow the sound of one echo as it fades. Does it lose its bright edge, grow thicker or pick up a fine grain?",
         },
         srs: [{ family: "fam.snd.params", mode: "review-if-due" }],
         tests: [
@@ -428,7 +433,7 @@ export default defineLesson({
         version: 2,
         role: "practice",
         prompt:
-          "This loop is clean. Give at least one part grit you can hear: saturate it with `.distort()`, or crush it with `.crush()` or `.coarse()`. Turn a saturated part down with `.gain()` so it does not win by being louder. `.drive()` and a `crackle` bed are up to you. Your loop opens and closes your song.",
+          'This loop is clean. Give at least one part grit you can hear: saturate it with `.distort()`, or crush it with `.crush()` or `.coarse()`. Turn a saturated part down with `.gain()` so it does not win by being louder. `.drive()` (on the ladder filter, `.ftype("ladder")`) and a `crackle` bed are up to you. Your loop opens and closes your song.',
         skills: [{ skill: "D06", w: 1 }],
         code: { starter: CLEAN },
         bars: [2, 8],
@@ -437,18 +442,20 @@ export default defineLesson({
           {
             id: "grit-you-can-hear",
             label:
-              "A heard part with grit: .distort() above 0.5, .crush() under 7 bits, or .coarse() above 3",
+              "A heard part with grit: .distort() above 0.5, .crush() under 7 bits, .coarse() above 3, or .drive() above 0.5 on a ladder filter",
             required: true,
             skills: ["D06"],
             rule: "custom",
             fn: "control-set",
             // Each value is past where it starts to be heard: saturation above .5 (new harmonics about −22 dB on
-            // the bass), fewer than 7 bits (8 bits is about −45 dB on the riff), `.coarse()` above 3.
+            // the bass), fewer than 7 bits (8 bits is about −45 dB on the riff), `.coarse()` above 3, or `.drive()`
+            // above .5 on a ladder filter.
             params: {
               anyOf: [
                 { control: "distort", above: 0.5 },
                 { control: "crush", below: 7 },
                 { control: "coarse", above: 3 },
+                { control: "drive", above: 0.5 },
               ],
             },
           },
@@ -476,19 +483,26 @@ export default defineLesson({
           },
           {
             id: "drive-or-a-bed",
-            label: "`.drive()`, or a bed of noise such as `crackle`, `vinyl` or `tape`",
+            label: 'A ladder filter pushed with `.drive()` above 0.5 (with `.lpf()` and `.ftype("ladder")`)',
+            required: false,
+            skills: ["D06"],
+            rule: "custom",
+            fn: "control-set",
+            params: { anyOf: [{ control: "drive", above: 0.5 }] },
+          },
+          {
+            id: "a-noise-bed",
+            label: "A bed of noise such as `crackle`, `vinyl` or `tape`",
             required: false,
             skills: ["D06"],
             rule: "uses",
-            tool: ["tb.drive", "snd.noise", "snd.textures"],
+            tool: ["snd.noise", "snd.textures"],
             min: 1,
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
         hints: ladder(
           "Choose one part to roughen first: the bass, the hats or the riff. Which would sound best with a rough edge?",
-          '`.distort()` saturates a part, `.crush()` keeps fewer bits, `.coarse()` holds each point of the wave for longer. `.distorttype("diode")` or `"fold"` changes how the saturation bends the wave.',
+          '`.distort()` saturates a part, `.crush()` keeps fewer bits, `.coarse()` holds each point of the wave for longer. `.distorttype("diode")` or `"fold"` changes how the saturation bends the wave; `.drive()` pushes the ladder filter (`.ftype("ladder")`).',
           "Saturate the bass about as much as the target in Warm the bass, then turn its `.gain()` down until it sits where it did.",
         ),
         tests: [
@@ -525,6 +539,25 @@ export default defineLesson({
             name: "beyond the brief: an old record, the ladder bass driven, crushed hats and a crackle bed",
             response: { code: OLD_RECORD },
             expect: "pass",
+          },
+          {
+            name: "ladder bass pushed with .drive(3) only",
+            response: {
+              code: code(
+                KICK,
+                SNARE,
+                hats(),
+                `bass: note("${BASS_NOTES}").s("sawtooth").lpf(500).ftype("ladder").drive(3).decay(.2).sustain(0).gain(.5)`,
+                riff(),
+              ),
+            },
+            expect: "pass",
+          },
+          {
+            name: 'right function, inaudible: .drive(3) without .ftype("ladder")',
+            response: { code: code(KICK, SNARE, hats(), bass(".drive(3)"), riff()) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
           },
           {
             name: "right function, too little: saturation you cannot hear",

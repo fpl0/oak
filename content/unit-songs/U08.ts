@@ -817,7 +817,15 @@ function code(flavour: FlavourId): string {
   const k = KITS[flavour];
   const bank = k.bank && !k.banks ? `.bank("${k.bank}")` : "";
   const syn = k.synth;
-  const sw = k.swing;
+  const sw = (id: SectionId) =>
+    k.swing && id !== "chorus1" && id !== "chorus2" && id !== "chorus3" ? k.swing : "";
+  const swing = (by: BySection): BySection =>
+    k.swing
+      ? mapSections((id) => {
+          const p = by[id];
+          return p === null ? null : `${p}${sw(id)}`;
+        })
+      : by;
   const chords = mapSections((id) => {
     const sound = k.chordSound?.[id] ?? k.sounds.chords;
     // The loud parts' triads sit higher in pop and indie; four-note chords stay low and in root position.
@@ -826,9 +834,13 @@ function code(flavour: FlavourId): string {
     const notes = id === "end" ? (k.fours ? FOURS.C : "[c3,e3,g3,c4]") : prog(id, voicing);
     return `note("${notes}").struct("${k.comp[id]}").s("${sound}")${syn?.chords[id] ?? ""}`;
   });
-  const pad = mapSections((id) =>
-    PAD_SECTIONS.includes(id) ? `note("${prog(id, PAD_NOTES)}").struct("${k.padComp}")` : null,
-  );
+  const pad = mapSections((id) => {
+    if (!PAD_SECTIONS.includes(id)) return null;
+    // At each bridge change leave beat 4 to the bass. In particular, its B leading into C
+    // can now come through without the pad's C still sounding above it (U08.L05).
+    const rhythm = id === "bridge" ? (k.padComp === "x" ? "x@3 ~" : "x x x ~") : k.padComp;
+    return `note("${prog(id, PAD_NOTES)}").struct("${rhythm}")`;
+  });
   const bass = mapSections((id) => {
     const line = k.bass[id];
     if (line === null) return null;
@@ -850,32 +862,32 @@ function code(flavour: FlavourId): string {
   const tracks = [
     track(
       "mel",
-      MEL,
-      `.s("${k.sounds.lead}")${k.leadFx ?? ""}${sw}.gain(${num(k.gain.lead)}).pan(${num(k.leadPan)}).room(${num(k.room)})`,
+      swing(MEL),
+      `.s("${k.sounds.lead}")${k.leadFx ?? ""}.gain(${num(k.gain.lead)}).pan(${num(k.leadPan)}).room(${num(k.room)})`,
     ),
     track(
       "pad",
-      pad,
-      `.s("${k.sounds.pad}")${k.padFx ?? ""}${sw}.gain(${num(k.gain.pad)}).pan(.5).room(${num(k.room)})`,
+      swing(pad),
+      `.s("${k.sounds.pad}")${k.padFx ?? ""}.gain(${num(k.gain.pad)}).pan(.5).room(${num(k.room)})`,
     ),
     track(
       "chords",
-      chords,
-      `${sw}.velocity("1 .86 .92 .86").gain(${num(k.gain.chords)}).pan(${num(k.chordsPan)}).room(${num(k.room)})`,
+      swing(chords),
+      `.velocity("1 .86 .92 .86").gain(${num(k.gain.chords)}).pan(${num(k.chordsPan)}).room(${num(k.room)})`,
     ),
     track(
       "bass",
-      bass,
-      `${syn ? "" : `.s("${k.sounds.bass}")`}.lpf(${k.lpf})${sw}.gain(${num(k.gain.bass)})`,
+      swing(bass),
+      `${syn ? "" : `.s("${k.sounds.bass}")`}.lpf(${k.lpf}).gain(${num(k.gain.bass)})`,
     ),
     track(
       "kick",
-      drums(k.kick),
-      `${bank}${sw}${/^(RolandTR808|oak808)$/.test(k.bank) ? KICK_808 : ""}.gain(${num(k.gain.kick)})`,
+      swing(drums(k.kick)),
+      `${bank}${/^(RolandTR808|oak808)$/.test(k.bank) ? KICK_808 : ""}.gain(${num(k.gain.kick)})`,
     ),
-    track("snare", drums(k.snare), `${bank}${sw}.gain(${num(k.gain.snare)})`),
-    track("hats", drums(k.hats), `${bank}${sw}.gain(${num(k.gain.hats)})`),
-    track("perc", percussion, `${sw}.gain(${num(k.gain.perc)})`),
+    track("snare", swing(drums(k.snare)), `${bank}.gain(${num(k.gain.snare)})`),
+    track("hats", swing(drums(k.hats)), `${bank}.gain(${num(k.gain.hats)})`),
+    track("perc", swing(percussion), `.gain(${num(k.gain.perc)})`),
   ];
   return [...tracks.flatMap((t) => t.consts), "", ...tracks.map((t) => t.line)].join("\n");
 }
@@ -899,7 +911,7 @@ const take = (
 export const U08_SONG = defineUnitSong({
   id: "usong.U08",
   unit: "U08",
-  version: 2,
+  version: 3,
   title: "Ground floor",
   meter: "4/4",
   key: { tonic: "C", mode: "major" },

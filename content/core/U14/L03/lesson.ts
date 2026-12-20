@@ -15,8 +15,8 @@
 // every phrase, and its familiar Dorian tune may not be the one in the registry's 1891 source).
 //
 // Evaluated (headless Strudel): the hook's tune plays A4 . B♭4 A4 . F4 D4 . | B♭4 . A4 F4 . E4 F4 . on D minor
-// and the same with B4 on D Dorian; `Dm7` voices F3 C4 D4 F4 C5, `Gm7` G3 B♭3 D4 F4 B♭4 and `G7` G3 D4 F4 G4 B4;
-// the bass plays the roots D2 and G2 in a three-three-two rhythm. `n("[3,5,7]")` plays G3 B♭3 D4 on D minor and
+// and the same with B4 on D Dorian; with `.anchor("b4").mode("below")`, `Dm7` voices D3 A3 C4 F4 A4, `Gm7` G3 B♭3 D4 F4 B♭4
+// and `G7` G3 D4 F4 G4 B4; the bass plays the roots D2 and G2 in a three-three-two rhythm. `n("[3,5,7]")` plays G3 B♭3 D4 on D minor and
 // G3 B3 D4 on D Dorian. Drunken Sailor on D4:dorian plays A A A A A A | A D F A | G G G G G G | G C E G |
 // A A A A A A | A B C D | C A G E | D D: its one B is bar 6, beat 2, the climb sol la te do.
 //
@@ -48,7 +48,8 @@ const D_DOR: KeySpec = { tonic: "D", mode: "dorian" };
 /** One string drives the chords and the bass (U08.L04). */
 const changes = (form: string) => `const changes = "${form}"\n`;
 /** Rhodes stabs between the beats and a finger bass in three-three-two: the groove of the unit's funk loops. */
-const RHODES = 'chords: chord(changes).voicing().struct("~ x ~ x ~ ~ x ~").s("rhodes")';
+const RHODES =
+  'chords: chord(changes).anchor("b4").mode("below").voicing().struct("~ x ~ x ~ ~ x ~").s("rhodes").gain(.6)';
 const FINGER = 'bass: chord(changes).rootNotes(2).struct("x ~ ~ x ~ ~ x ~").s("fingerbass").lpf(800)';
 const mel = (tune: string, scale = "D4:dorian") => `mel: n("${tune}").scale("${scale}").s("piano")`;
 const groove = (form: string, ...lines: string[]) => code(changes(form), RHODES, FINGER, ...lines);
@@ -79,8 +80,12 @@ const MODIFY_MATCHER: Matcher = {
 /** S5: Drunken Sailor's verse (see the header), with Oak's chords on a strummed guitar. */
 const SAILOR_HEAD = "[4 [4 4] 4 [4 4]] [4 0 2 4] [3 [3 3] 3 [3 3]] [3 -1 1 3] [4 [4 4] 4 [4 4]]";
 const SAILOR_TAIL = "[4 5 6 7] [6 4 3 1] [0@2 0@2]";
-const SHANTY_CHORDS = 'chords: chord("<Dm Dm C C Dm Dm C Dm>").voicing().s("acgtr").gain(.5)';
-const sailor = (tail: string) => code(SHANTY_CHORDS, mel(`<${SAILOR_HEAD} ${tail}>`));
+const SHANTY_CHORDS = 'chords: chord("<Dm Dm C C Dm Dm C Dm>").anchor("g4").voicing().s("acgtr").gain(.5)';
+const sailor = (tail: string) =>
+  code(
+    SHANTY_CHORDS,
+    `mel: arrange(\n  [5, n("<${SAILOR_HEAD}>")],\n  [3, n("<${tail}>")],\n).scale("D4:dorian").s("piano")`,
+  );
 const SAILOR = sailor(SAILOR_TAIL);
 /** The code holds bars 1 to 5; bars 6, 7 and 8 are rests until the learner writes them. */
 const PAGE_STARTER = sailor("⟪~ ~ ~⟫");
@@ -107,14 +112,14 @@ const MAKE_STARTER = groove("<Dm7 Dm7>", mel(MAKE_LINE));
 const MAKE_MINIMAL = groove("<Dm7 G7>", mel(MAKE_LINE));
 
 /** Drums from the Band; chords, bass and line are the learner's, so the rules read them (AUTHORING §8 rule 5). */
-const DRUMS = { band: "band.axis-4bar", tracks: ["drums"] } as const;
+const DRUMS = { band: "band.axis-4bar", tracks: ["drums"], feel: "straight" } as const;
 const NONE = { roll: false, staff: false, keyboard: false } as const;
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
 const LEAD = { roll: false, staff: "lead", keyboard: false } as const;
 
 export default defineLesson({
   id: "U14.L03",
-  version: 4,
+  version: 8,
   title: "Dorian ♮6",
   objective: "I can turn minor into Dorian by raising its 6th, and write a groove over i and the major IV.",
   key: { tonic: "D", mode: "minor" },
@@ -140,19 +145,21 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Listen for the change of mood after bar 2 of loop 1: does the second half sound darker or lighter? Loop 1 starts in D minor; then one note of the scale changes, and the numbers in `n` stay the same. Loop 2 plays the new groove on its own.",
+          "In loop 1, sing the first piano note of bar 2. Compare it with the first note of bar 4. What changes in the chord underneath? Loop 2 repeats the last two bars.",
         skills: [{ skill: "S12", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Sing the first two notes of each phrase. Which one would move if you changed the scale under the same numbers?",
         items: [
           {
             code: HOOK,
-            caption: "Loop 1: D minor for two bars, then the new scale.",
+            caption: "Two bars in D minor, then two bars with a different scale.",
             bars: 4,
           },
           {
             code: DORIAN_GROOVE,
-            caption: "Loop 2: the new groove by itself, round and round.",
+            caption: "Replay the last two bars.",
             bars: 2,
           },
         ],
@@ -170,11 +177,12 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Predict which note of bar 2 differs from bar 1, and which way it moves. Both bars play `n` 0 to 7, home up to home: bar 1 on `D4:minor`, bar 2 on the scale of the second groove. Pick one answer.",
+          "Bar 1 uses `D4:minor`. Bar 2 uses the scale from the second groove. Which note changes, and which way does it move?",
         skills: [{ skill: "S12", w: 1 }],
         hints: null,
         tests: [],
         code: TWO_SCALES,
+        showCode: false,
         bars: 2,
         mode: "choose",
         choices: [
@@ -198,14 +206,14 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Run the code and compare the note names of the two chords on the roll. Both are the triad on degree 4: bar 1 on D minor, bar 2 on the new scale. Then answer both questions: which chord bar 2 is, and how many half steps from A up to its 6th.",
+          "Run the code and compare the note names of the two chords on the roll. Both are the triad on degree 4: bar 1 on D minor, bar 2 on the new scale. Then answer both questions: which chord bar 2 is, and how many half steps from A up to the new scale's 6th.",
         skills: [
           { skill: "S12", w: 0.5 },
           { skill: "H11", w: 0.5 },
         ],
         feedbackText: {
           "investigate.wrong":
-            "Not quite. Read the middle note of each chord: B♭ in bar 1, B in bar 2. Then count the keys from A, degree 5, up to that B.",
+            "Not quite. Compare the three note names of bar 1 and bar 2 on the roll to spot the note that changed, then count the half steps from degree 5 (A) up to that note.",
         },
         hints: ladder(
           "Read the three note names of each chord, bottom to top. Which note of the bar 1 chord is not in the bar 2 chord?",
@@ -227,7 +235,7 @@ export default defineLesson({
           },
           {
             q: "number",
-            prompt: "In bar 2, how many half steps from degree 5, A, up to the 6th?",
+            prompt: "In bar 2's scale, how many half steps from degree 5 (A) up to degree 6?",
             correct: 2,
           },
         ],
@@ -278,9 +286,9 @@ export default defineLesson({
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         feedbackText: {
           "harmony.pcset":
-            "Bar {bar}: your chord has {got}; the target has {exp}. In D Dorian the chord on degree 4 has B, the raised 6th, and the 7th of G7 is F.",
+            "Bar {bar}: your chord has {got}, which does not match the target's chord. In D Dorian the chord on degree 4 has B, the raised 6th, and the 7th of G7 is F.",
           "melody.wrong-degree":
-            "Bar {bar}, {beatLabel}: your {line} plays {got} ({gotSyl}); the target has {exp} ({expSyl}). The tune needs the new scale word too.",
+            "Bar {bar}, {beatLabel}: your {line} plays {got} ({gotSyl}), which does not match the target here. The tune needs the new scale word too.",
         },
         srs: [
           { family: "fam.key.mode", mode: "review-if-due" },
@@ -355,7 +363,7 @@ export default defineLesson({
         srs: [{ family: "fam.deg.tonic", mode: "review-if-due" }],
         feedbackText: {
           "melody.wrong-degree":
-            "Bar {bar}, {beatLabel}: you have {got} ({gotSyl}); the page has {exp} ({expSyl}). Count lines and spaces up from home, D; `n` is the degree minus one.",
+            "Bar {bar}, {beatLabel}: you have {got} ({gotSyl}), which does not match the page here. Count lines and spaces up from home, D; `n` is the degree minus one.",
           "melody.missing-note":
             "Bar {bar}, {beatLabel}: the page has a note starting here. Bar 8 is two half notes, each two beats long.",
         },
@@ -398,7 +406,7 @@ export default defineLesson({
       title: "Sol la te do",
       minutes: 1.25,
       ui: { panels: NONE },
-      example: { id: "the-minor-climb", code: MINOR_CLIMB, bars: 2 },
+      example: { id: "the-minor-climb", code: MINOR_CLIMB, bars: 2, key: { tonic: "D", mode: "minor" } },
       exercise: {
         kind: "sing",
         id: "sol-la-te-do",
@@ -406,7 +414,7 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Sing the four notes of bar 6's climb on syllables: sol, la, te, do, one note each, ending on the held D. Listen to it first. La is the raised 6th, a whole step above sol. Sing in your own range.",
+          "Listen to bar 6's climb, then sing sol, la, te, do in your own range. Give each note one beat and land on D. La is the raised 6th, a whole step above sol.",
         skills: [
           { skill: "V03", w: 0.6 },
           { skill: "S12", w: 0.4 },
@@ -440,10 +448,10 @@ export default defineLesson({
         kind: "code-make",
         id: "your-dorian-groove",
         key: D_DOR,
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Write the groove for your song's choruses. Put the major IV, `G` or `G7`, into `changes` at least once; the groove sits on `Dm7` alone now. Then make the `mel:` line play the raised 6, B. Then push a chord or give the bass its own rhythm. Done when the loop has a G major chord.",
+          "Give the chorus a Dorian groove. Let Dm or Dm7 sound as home and bring in G or G7, the major IV. Keep chords, bass and a moving `mel:` line in both halves. Try B in the tune or push a chord ahead of the beat.",
         skills: [{ skill: "H11", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [2, 8],
@@ -451,12 +459,12 @@ export default defineLesson({
         rubric: [
           {
             id: "the-major-four",
-            label: "A G major chord, IV, in the loop at least once",
+            label: "A D minor home chord and a major IV sound with bass and a moving tune",
             required: true,
             skills: ["H11"],
-            rule: "contains-rn",
-            rn: ["IV"],
-            min: 1,
+            rule: "custom",
+            fn: "colour-phrase",
+            params: { home: "Dm", colour: "G" },
           },
           {
             id: "line-sings-la",
@@ -488,8 +496,7 @@ export default defineLesson({
             min: 2,
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{label}: not yet. {detail}." },
         hints: ladder(
           "Your loop needs the one chord D Dorian has and D minor does not. Is it in `changes` yet?",
           "The chord on degree 4 of D Dorian is G major, with B. Both chords live in `changes`.",
@@ -513,7 +520,7 @@ export default defineLesson({
             response: {
               code: code(
                 changes("<Dm7 G7 Dm7 [G7 G]>"),
-                'chords: chord(changes).voicing().struct("x ~ ~ x ~ ~ x ~").early(1/8).s("rhodes")',
+                'chords: chord(changes).anchor("b4").mode("below").voicing().struct("x ~ ~ x ~ ~ x ~").early(1/8).s("rhodes").gain(.6)',
                 'bass: chord(changes).rootNotes(2).struct("x ~ x ~ ~ x ~ x").s("fingerbass").lpf(800)',
                 mel("<[4 ~ 5 4 ~ 2 0 ~] [5 ~ 4 3 ~ 5 6 ~] [7 ~ 6 4 ~ 2 0 ~] [3 ~ 5 ~ 4 ~ ~ ~]>"),
               ),
@@ -525,6 +532,17 @@ export default defineLesson({
             response: { code: groove("<Dm7 Gm7>", mel(MAKE_LINE)) },
             expect: "fail",
             feedback: ["rubric.unmet"],
+          },
+          {
+            name: "a major IV without the D minor home",
+            response: { code: groove("<G C>", mel(MAKE_LINE)) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "triads, with a second bar on home",
+            response: { code: groove("<Dm Dm G Dm>", mel(MAKE_LINE)) },
+            expect: "pass",
           },
         ],
       },

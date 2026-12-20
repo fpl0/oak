@@ -247,6 +247,44 @@ describe("degree = n + 1, everywhere it is claimed", () => {
     expect(await midis(r.code, r.bars)).toEqual([1, 3, 4, 5, 1, 3, 4, 5].map((d) => degMidi(60, d)));
   });
 
+  test("U03.L09: the first sight read is a fresh, singable phrase and the staff matches the targets", async () => {
+    const e = exOf(U03L09, "sing-from-the-page");
+    if (e.kind !== "sing" || e.stimulus.src !== "code" || e.target.from !== "degrees")
+      throw new Error("Missing sight-reading staff or sung targets");
+    expect(e).toMatchObject({
+      mode: "sight",
+      labels: "syllables",
+      stimulus: { showStaff: true, showCode: false, bars: 2 },
+    });
+    const line = e.target.degrees.map(Number);
+    const moves = (notes: number[]) => notes.slice(1).map((n, i) => n - (notes[i] as number));
+    // A shifted starting note alone still leaves the familiar tune. Keep
+    // even a full bar's worth of moves distinct from both preceding songs.
+    const familiar = [
+      [3, 3, 4, 5, 5, 4, 3, 2, 1, 1, 2, 3, 3, 2, 2],
+      [1, 3, 4, 5, 1, 3, 4, 5],
+    ];
+    const fourNoteShapes = (notes: number[]) => {
+      const steps = moves(notes);
+      return steps.slice(2).map((_, i) => steps.slice(i, i + 3).join(","));
+    };
+    const old = new Set(familiar.flatMap(fourNoteShapes));
+    expect(fourNoteShapes(line).some((shape) => old.has(shape))).toBe(false);
+    expect(line).toHaveLength(8);
+    expect([Math.min(...line), Math.max(...line)]).toEqual([2, 5]);
+    const sizes = moves(line).map(Math.abs);
+    expect(sizes.filter((n) => n !== 1)).toEqual([2]);
+    expect([3, 5]).toContain(line.at(-1) as number);
+    const music = await evalHeadless(e.stimulus.code, 2);
+    expect(music.cps * 60 * 4).toBeCloseTo(92);
+    expect(music.events).toHaveLength(8);
+    music.events.forEach((event, i) => {
+      expect(rat(event.begin)).toBe(i / 4);
+      expect(rat(event.end)).toBe((i + 1) / 4);
+      expect(event.midi).toBe(degMidi(MIDI.C4, line[i] as number));
+    });
+  });
+
   test("U03.L10: Swing Low is 3 1 | 3 1 6, | 5, and Auld Lang Syne 1 1 1 3 | 2 1 2 3 | 1 1 3 5 | 6", async () => {
     const s = refOf(exOf(U03L10, "swing-low-by-ear"));
     expect(await midis(s.code, s.bars)).toEqual([

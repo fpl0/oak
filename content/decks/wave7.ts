@@ -1,4 +1,4 @@
-// The ten fact decks of the advanced tracks (contracts 1.8 §7.3): jazz symbols, ii–V–I in every key, voicings,
+// The eleven fact decks of the advanced tracks (contracts 1.8 §7.3): jazz symbols, ii–V–I in every key, voicings,
 // tensions and chord-scales, forms, substitutions; meters and groupings, Euclidean patterns, claves; sound
 // controls. Written from the work order Foundation left in content/decks/planned.ts, exactly those ids, with the
 // §7.3 rows' gates. Every answer is computed by @oak/theory (or content-kit's timing tables) or checked against it
@@ -8,7 +8,6 @@
 import {
   CLAVE_GRIDS,
   type DeckId,
-  defineDeck,
   type FactCardDef,
   type FactDeck,
   type FactId,
@@ -19,28 +18,57 @@ import {
   type SkillId,
 } from "@oak/content-kit";
 import { euclid } from "@oak/theory";
+import { SUSPENSIONS } from "./reading.ts";
+import { topicDeck } from "./topics.ts";
 
 /** A text card with its accepted alternatives (each alternative is a whole answer). */
 const card = (
   id: string,
   text: string,
   answer: string[],
-  opts: { gate?: LessonId; accept?: string[][] } = {},
+  opts: { gate?: LessonId; accept?: string[][]; skill?: SkillId } = {},
 ): FactCardDef => ({
   id: `fact.${id}` as FactId,
   ...(opts.gate ? { gate: opts.gate } : {}),
+  ...(opts.skill ? { skill: opts.skill } : {}),
   prompt: { text },
   answer: { text: answer },
   ...(opts.accept && opts.accept.length > 0 ? { accept: opts.accept.map((t) => ({ text: t })) } : {}),
 });
-const deck = (id: string, title: string, skill: SkillId, lesson: LessonId, cards: FactCardDef[]): FactDeck =>
-  defineDeck({
+// Assign only batches that test a different topic. A later gate alone does not change the skill.
+const TOPICS: Record<string, Partial<Record<LessonId, SkillId>>> = {
+  "deck.jzz.symbols": { "J2.L02": "J02", "J2.L03": "J02" },
+  "deck.jzz.ii-v": { "J2.L01": "J05", "J2.L02": "J06" },
+  "deck.jzz.voicings": { "J3.L01": "J09", "J3.L02": "J09" },
+  "deck.jzz.tensions": { "J2.L04": "J03" },
+  "deck.jzz.forms": { "J4.L02": "J11", "J4.L03": "J12" },
+  "deck.jzz.subs": { "J5.L03": "J14", "J5.L04": "J14" },
+  "deck.rhy.meters": { "R2.L03": "R17", "R2.L05": "R17" },
+  "deck.snd.controls": {
+    "A1.L03": "D04",
+    "A1.L04": "D05",
+    "A1.L05": "D06",
+    "A1.L06": "D07",
+    "A1.L07": "D07",
+    "A2.L05": "D10",
+  },
+};
+const deck = (
+  id: string,
+  title: string,
+  skill: SkillId,
+  lesson: LessonId,
+  cards: FactCardDef[],
+  fastRtMs = 7000,
+): FactDeck =>
+  topicDeck({
+    topics: TOPICS[id] ?? {},
     id: id as DeckId,
     title,
     unlock: { skill, lesson },
     cards,
     newPerDay: 1,
-    fastRtMs: 7000,
+    fastRtMs,
     answer: "text",
   });
 /** A spelled pitch class as prose shows it: "Bb" → "B♭". */
@@ -51,8 +79,8 @@ const slug = (s: string): string =>
     .replace("^", "maj")
     .replace(/#/g, "s")
     .replace(/[^A-Za-z0-9-]/g, "-");
-/** The other spelling of a black-key root, for the accepted alternatives ("Db" ↔ "C#"). */
-export const ENHARMONIC: Readonly<Record<string, string>> = {
+/** The other spelling of a black-key root ("Db" ↔ "C#"). */
+const BLACK_KEY_ENHARMONIC: Readonly<Record<string, string>> = {
   Db: "C#",
   "C#": "Db",
   Eb: "D#",
@@ -63,25 +91,35 @@ export const ENHARMONIC: Readonly<Record<string, string>> = {
   "G#": "Ab",
   Bb: "A#",
   "A#": "Bb",
+};
+/** The other spelling of a black-key root (plus B ↔ Cb), for the accepted alternatives ("Db" ↔ "C#"). */
+export const ENHARMONIC: Readonly<Record<string, string>> = {
+  ...BLACK_KEY_ENHARMONIC,
   B: "Cb",
   Cb: "B",
 };
 /** The same chord symbol with its root spelled the other way, when it has one. */
-export function respell(symbol: string): string | null {
+export function respell(symbol: string, map: Readonly<Record<string, string>> = ENHARMONIC): string | null {
   const m = /^([A-G][#b]?)(.*)$/.exec(symbol);
-  const other = m ? ENHARMONIC[m[1] as string] : undefined;
+  const other = m ? map[m[1] as string] : undefined;
   return other && m ? `${other}${m[2]}` : null;
 }
 /** A minor seventh may also be written with a dash, which `chord()` plays the same ("F-7"). */
 const dashMinor = (symbol: string): string | null =>
   /^[A-G][#b]?m(?!aj)/.test(symbol) ? symbol.replace("m", "-") : null;
-/** Every reasonable spelling of a sequence of chord symbols: each root respelled, minor with a dash. */
+/** Every reasonable spelling of a sequence of chord symbols: black-key respellings, full respellings, minor with a dash. */
 function spellings(symbols: readonly string[]): string[][] {
+  const seen = new Set<string>([symbols.join(" ")]);
   const out: string[][] = [];
-  const respelled = symbols.map((s) => respell(s) ?? s);
-  if (respelled.some((s, i) => s !== symbols[i])) out.push(respelled);
-  const dashed = symbols.map((s) => dashMinor(s) ?? s);
-  if (dashed.some((s, i) => s !== symbols[i])) out.push(dashed);
+  const add = (seq: string[]) => {
+    const key = seq.join(" ");
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(seq);
+  };
+  add(symbols.map((s) => respell(s, BLACK_KEY_ENHARMONIC) ?? s));
+  add(symbols.map((s) => respell(s) ?? s));
+  add(symbols.map((s) => dashMinor(s) ?? s));
   return out;
 }
 
@@ -162,11 +200,23 @@ function minorAccepts(chords: readonly string[]): string[][] {
   const [ii, v, i] = chords as [string, string, string];
   const root = v.replace("7b9", "");
   const home = i.replace("m7", "");
-  const out: string[][] = [];
+  const variants: string[][] = [[...chords]];
   for (const dom of [`${root}7b9`, `${root}7`, `${root}7alt`])
     for (const tonic of [`${home}m7`, `${home}m6`])
-      if (!(dom === v && tonic === i)) out.push([ii, dom, tonic]);
-  return [...out, ...spellings(chords)];
+      if (!(dom === v && tonic === i)) variants.push([ii, dom, tonic]);
+  const seen = new Set<string>([chords.join(" ")]);
+  const out: string[][] = [];
+  const add = (seq: string[]) => {
+    const key = seq.join(" ");
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(seq);
+  };
+  for (const variant of variants) {
+    add(variant);
+    for (const sp of spellings(variant)) add(sp);
+  }
+  return out;
 }
 export const TWO_FIVE_DECK = deck("deck.jzz.ii-v", "ii–V–I in every key", "J04", "J1.L03", [
   ...MAJOR_TWO_FIVES.map(([key, chords]) =>
@@ -231,7 +281,7 @@ export const VOICINGS_DECK = deck(
 // --- deck.jzz.tensions (J02, J03) ------------------------------------------------------------------------
 
 const TENSION_FORMAT =
-  "Write the tension as its number, with b or # before it when it is altered, or write avoid if it clashes when held: a half step above a chord tone.";
+  "Write the tension as its number, with b or # before it when it is altered, or write avoid if it clashes when held: a half step above a chord tone, except ♭9 and ♭13 on a dominant seventh.";
 /** [chord, the note, the answer]: content-kit `AVAILABLE_TENSIONS` (one table with @oak/theory `tensionsOf`). */
 export const TENSION_ROWS: readonly [string, string, string][] = [
   ["Cmaj7", "D", "9"],
@@ -245,20 +295,53 @@ export const TENSION_ROWS: readonly [string, string, string][] = [
   ["Dm7", "Eb", "avoid"],
   ["Bb7", "G", "13"],
 ];
-const SCALE_FORMAT = "Write the scale's name as one word, or two for the altered and diminished scales.";
+const SCALE_FORMAT = "Write the scale's name, with or without its root note.";
 /** [chord, its job in the key, the key, the first choice @oak/theory `chordScales` gives, accepted]. */
 export const CHORD_SCALE_ROWS: readonly [string, string, string, string, string[][]][] = [
-  ["Dm7", "ii", "C major", "Dorian", [["D Dorian"], ["dorian"]]],
-  ["G7", "V", "C major", "Mixolydian", [["G Mixolydian"], ["mixolydian"]]],
-  ["Cmaj7", "I", "C major", "Ionian", [["major"], ["C major"], ["ionian"], ["Lydian"], ["lydian"]]],
-  ["Fmaj7", "IV", "C major", "Lydian", [["F Lydian"], ["lydian"]]],
-  ["Bm7♭5", "viiø7", "C major", "Locrian", [["B Locrian"], ["locrian"]]],
+  ["Dm7", "ii", "C major", "Dorian", [["D Dorian"], ["D dorian"], ["dorian"]]],
+  ["G7", "V", "C major", "Mixolydian", [["G Mixolydian"], ["G mixolydian"], ["mixolydian"]]],
+  [
+    "Cmaj7",
+    "I",
+    "C major",
+    "Ionian",
+    [
+      ["major"],
+      ["Major"],
+      ["C major"],
+      ["ionian"],
+      ["C Ionian"],
+      ["C ionian"],
+      ["Lydian"],
+      ["lydian"],
+      ["C Lydian"],
+      ["C lydian"],
+    ],
+  ],
+  ["Fmaj7", "IV", "C major", "Lydian", [["F Lydian"], ["F lydian"], ["lydian"]]],
+  ["Bm7♭5", "viiø7", "C major", "Locrian", [["B Locrian"], ["B locrian"], ["locrian"]]],
   [
     "Em7♭5",
     "iiø7",
     "D minor",
     "Locrian",
-    [["E Locrian"], ["locrian"], ["Locrian #2"], ["Locrian natural 2"]],
+    [
+      ["E Locrian"],
+      ["E locrian"],
+      ["locrian"],
+      ["Locrian #2"],
+      ["locrian #2"],
+      ["E Locrian #2"],
+      ["E locrian #2"],
+      ["Locrian natural 2"],
+      ["locrian natural 2"],
+      ["E Locrian natural 2"],
+      ["E locrian natural 2"],
+      ["Locrian ♮2"],
+      ["locrian ♮2"],
+      ["E Locrian ♮2"],
+      ["E locrian ♮2"],
+    ],
   ],
 ];
 export const TENSIONS_DECK = deck("deck.jzz.tensions", "Tensions and avoid notes", "J02", "J2.L03", [
@@ -325,17 +408,28 @@ export const FORMS_DECK = deck(
   "Turnarounds, the jazz blues, rhythm changes",
   "J10",
   "J4.L01",
-  FORM_ROWS.map(([prompt, chords, gate, id]) =>
-    card(
+  FORM_ROWS.map(([prompt, chords, gate, id]) => {
+    const extraAccept: string[][] =
+      id === "blues-F-8"
+        ? [
+            ["Am7", "D7"],
+            ["A-7", "D7"],
+          ]
+        : [];
+    return card(
       `jzz.form.${id}`,
-      chords.length === 1 && /^\d+$/.test(chords[0] as string) ? prompt : `${prompt} ${CHORDS_FORMAT}`,
+      chords.length === 1 && /^\d+$/.test(chords[0] as string)
+        ? prompt
+        : `${prompt} ${chords.length > 1 ? CHORDS_FORMAT : CHORD_FORMAT}`,
       chords,
       {
         ...(gate ? { gate } : {}),
-        ...(/^\d+$/.test(chords[0] as string) ? { accept: [["thirty-two"]] } : { accept: spellings(chords) }),
+        ...(/^\d+$/.test(chords[0] as string)
+          ? { accept: [["thirty-two"], ["Thirty-two"], ["thirty two"], ["Thirty two"]] }
+          : { accept: [...extraAccept, ...spellings(chords)] }),
       },
-    ),
-  ),
+    );
+  }),
 );
 
 // --- deck.jzz.subs (J13, J14) ------------------------------------------------------------------------
@@ -348,7 +442,7 @@ export const SUB_ROWS: readonly [string, string[], LessonId | undefined, string,
   ["The tritone substitute of F7.", ["B7"], undefined, "tritone-F7", []],
   ["The backdoor into C: the iv7 and the ♭VII7.", ["Fm7", "Bb7"], "J5.L02", "backdoor-C", []],
   ["The backdoor into F: the iv7 and the ♭VII7.", ["Bbm7", "Eb7"], "J5.L02", "backdoor-F", []],
-  ["A ii–V into F^7 (in C, its IV).", ["Gm7", "C7"], "J5.L03", "two-five-into-F", []],
+  ["A ii–V into Fmaj7 (in C, its IV).", ["Gm7", "C7"], "J5.L03", "two-five-into-F", []],
   [
     "A ii–V into Dm7 (in C, its ii), the minor form: a half-diminished ii and a V with a ♭9.",
     ["Em7b5", "A7b9"],
@@ -363,9 +457,9 @@ export const SUB_ROWS: readonly [string, string[], LessonId | undefined, string,
     "two-five-into-Am7",
     [["Bm7b5", "E7"]],
   ],
-  ["The passing diminished chord between C^7 and Dm7.", ["C#o7"], "J5.L04", "passing-C-Dm", []],
+  ["The passing diminished chord between Cmaj7 and Dm7.", ["C#o7"], "J5.L04", "passing-C-Dm", []],
   ["The passing diminished chord between Dm7 and Em7.", ["D#o7"], "J5.L04", "passing-Dm-Em", []],
-  ["The passing diminished chord between F^7 and G7.", ["F#o7"], "J5.L04", "passing-F-G", []],
+  ["The passing diminished chord between Fmaj7 and G7.", ["F#o7"], "J5.L04", "passing-F-G", []],
 ];
 export const SUBS_DECK = deck(
   "deck.jzz.subs",
@@ -408,6 +502,14 @@ export const POLYMETER_ROWS: readonly [string, number, number][] = [
   ["{bd ~ ~ ~ ~}%4", 5, 4],
   ["{bd ~ ~ hh ~ ~}%4", 6, 4],
 ];
+const NUMBER_WORDS: Readonly<Record<number, string>> = {
+  1: "one",
+  2: "two",
+  3: "three",
+  4: "four",
+  5: "five",
+  6: "six",
+};
 export const METERS_DECK = deck("deck.rhy.meters", "Meters and groupings", "R16", "R2.L01", [
   ...GROUPING_ROWS.filter(([m, g]) =>
     (METER_GROUPINGS[m] ?? []).some((x) => x.join("+") === g.join("+")),
@@ -429,22 +531,27 @@ export const METERS_DECK = deck("deck.rhy.meters", "Meters and groupings", "R16"
     "rhy.meter.hemiola-3-4",
     "A bar of 6/8 heard as 3/4 (a hemiola): how many beats does the bar then have? Write the number.",
     ["3"],
-    { gate: "R2.L03", accept: [["three"]] },
+    { gate: "R2.L03", accept: [["three"], ["Three"]] },
   ),
   card(
     "rhy.meter.hemiola-6-8",
-    "The same six eighths heard as 6/8: how many beats? Write the number.",
+    "A bar of six eighths heard as 6/8: how many beats does the bar have? Write the number.",
     ["2"],
-    { gate: "R2.L03", accept: [["two"]] },
+    { gate: "R2.L03", accept: [["two"], ["Two"]] },
   ),
-  ...POLYMETER_ROWS.map(([mini, steps, per]) =>
-    card(
+  ...POLYMETER_ROWS.map(([mini, steps, per]) => {
+    const bars = polymeterPeriodBars(steps, per);
+    const word = NUMBER_WORDS[bars];
+    return card(
       `rhy.meter.polymeter-${steps}-${per}`,
       `\`${mini}\` lines up with the bar again after how many bars? Write the number.`,
-      [String(polymeterPeriodBars(steps, per))],
-      { gate: "R2.L05" },
-    ),
-  ),
+      [String(bars)],
+      {
+        gate: "R2.L05",
+        ...(word ? { accept: [[word], [word.charAt(0).toUpperCase() + word.slice(1)]] } : {}),
+      },
+    );
+  }),
 ]);
 
 // --- deck.rhy.euclid (R18) ------------------------------------------------------------------------
@@ -461,28 +568,39 @@ export const EUCLID_ROWS: readonly [number, number, number, LessonId | undefined
 /** The steps of E(k,n) rotated by r, as Strudel 1.2.6 plays `x(k,n,r)` (@oak/theory `euclid`; the test evaluates both). */
 export const euclidSteps = (k: number, n: number, r = 0): string[] =>
   euclid(k, n, r).map((x) => (x ? "x" : "~"));
-export const EUCLID_DECK = deck("deck.rhy.euclid", "Euclidean patterns", "R18", "R3.L01", [
-  ...EUCLID_ROWS.map(([k, n, r, gate]) =>
+export const EUCLID_DECK = deck(
+  "deck.rhy.euclid",
+  "Euclidean patterns",
+  "R18",
+  "R3.L01",
+  [
+    ...EUCLID_ROWS.map(([k, n, r, gate]) => {
+      const steps = euclidSteps(k, n, r);
+      return card(
+        `rhy.euclid.${k}-${n}${r ? `-${r}` : ""}`,
+        `\`x(${k},${n}${r ? `,${r}` : ""})\` as ${n} steps. ${STEPS_FORMAT}`,
+        steps,
+        {
+          ...(gate ? { gate } : {}),
+          accept: [steps.map((s) => (s === "x" ? "X" : s))],
+        },
+      );
+    }),
     card(
-      `rhy.euclid.${k}-${n}${r ? `-${r}` : ""}`,
-      `\`x(${k},${n}${r ? `,${r}` : ""})\` as ${n} steps. ${STEPS_FORMAT}`,
-      euclidSteps(k, n, r),
-      gate ? { gate } : {},
+      "rhy.euclid.tresillo",
+      "The tresillo (3 + 3 + 2 eighths) as a Euclidean rhythm. Write it as (k,n).",
+      ["(3,8)"],
+      { accept: [["3,8"], ["x(3,8)"], ["(3, 8)"], ["3, 8"], ["x(3, 8)"], ["E(3,8)"], ["E(3, 8)"]] },
     ),
-  ),
-  card(
-    "rhy.euclid.tresillo",
-    "The tresillo (3 + 3 + 2 eighths) as a Euclidean rhythm. Write it as (k,n).",
-    ["(3,8)"],
-    { accept: [["3,8"], ["x(3,8)"]] },
-  ),
-  card(
-    "rhy.euclid.cinquillo",
-    "The cinquillo (five hits in a bar of eight eighths) as a Euclidean rhythm. Write it as (k,n).",
-    ["(5,8)"],
-    { accept: [["5,8"], ["x(5,8)"]] },
-  ),
-]);
+    card(
+      "rhy.euclid.cinquillo",
+      "The cinquillo (five hits in a bar of eight eighths) as a Euclidean rhythm. Write it as (k,n).",
+      ["(5,8)"],
+      { accept: [["5,8"], ["x(5,8)"], ["(5, 8)"], ["5, 8"], ["x(5, 8)"], ["E(5,8)"], ["E(5, 8)"]] },
+    ),
+  ],
+  13000,
+);
 
 // --- deck.rhy.clave (R18) ------------------------------------------------------------------------
 
@@ -503,7 +621,13 @@ export const CLAVE_DECK = deck("deck.rhy.clave", "Claves", "R18", "R3.L02", [
     "rhy.clave.rumba-moves",
     "Rumba clave against son clave: which hit of the three-side moves, and to which eighth? Write the hit's number (1–3), then the eighth.",
     ["3", "8"],
-    { accept: [["third", "8"]] },
+    {
+      accept: [
+        ["third", "8"],
+        ["Third", "8"],
+        ["3rd", "8"],
+      ],
+    },
   ),
   card(
     "rhy.clave.direction",
@@ -518,7 +642,7 @@ export const CLAVE_DECK = deck("deck.rhy.clave", "Claves", "R18", "R3.L02", [
 const CONTROL_FORMAT = "Write the function with its dot, without arguments (.hpf).";
 /** [what you hear, the control, its tool (content/toolbox.ts), gate, accepted]. Only controls marked audible (contracts §3.1 rule 7). */
 export const CONTROL_ROWS: readonly [string, string, string, LessonId | undefined, string[][]][] = [
-  ["The same notes, darker: which control goes down?", ".lpf", "tb.lpf", undefined, [[".cutoff"]]],
+  ["The same notes, darker: which control goes down?", ".lpf", "tb.lpf", undefined, [[".cutoff"], [".lp"]]],
   [
     "A ringing peak at the filter's cutoff: which control goes up?",
     ".lpq",
@@ -531,17 +655,29 @@ export const CONTROL_ROWS: readonly [string, string, string, LessonId | undefine
     ".lpenv",
     "tb.lpenv",
     undefined,
-    [],
+    [[".lpe"]],
   ],
-  ["A pluck: which envelope stage is short, with the sustain at 0?", ".decay", "tb.adsr", "A1.L03", []],
-  ["A soft swell at the start of each note: which control is longer?", ".attack", "tb.adsr", "A1.L03", []],
-  ["The tail after the note ends: which control is longer?", ".release", "tb.adsr", "A1.L03", []],
+  [
+    "A pluck: which envelope stage is short, with the sustain at 0?",
+    ".decay",
+    "tb.adsr",
+    "A1.L03",
+    [[".dec"]],
+  ],
+  [
+    "A soft swell at the start of each note: which control is longer?",
+    ".attack",
+    "tb.adsr",
+    "A1.L03",
+    [[".att"]],
+  ],
+  ["The tail after the note ends: which control is longer?", ".release", "tb.adsr", "A1.L03", [[".rel"]]],
   [
     "More repeats of an echo: which control goes up?",
     ".delayfeedback",
     "tb.delayfeedback",
     "A1.L04",
-    [[".dfb"]],
+    [[".dfb"], [".delayfb"]],
   ],
   [
     "A bigger room around the same reverb amount: which control goes up?",
@@ -550,9 +686,21 @@ export const CONTROL_ROWS: readonly [string, string, string, LessonId | undefine
     "A1.L04",
     [[".size"], [".rsize"]],
   ],
-  ["The time between echoes: which control?", ".delaytime", "tb.delaytime", "A1.L04", [[".dt"]]],
+  [
+    "The time between echoes: which control?",
+    ".delaytime",
+    "tb.delaytime",
+    "A1.L04",
+    [[".dt"], [".delayt"], [".delaysync"]],
+  ],
   ["Lo-fi and grainy, fewer bits: which control?", ".crush", "tb.crush", "A1.L05", []],
-  ["Warmer, thicker and louder, a saturated tone: which control?", ".distort", "tb.distort", "A1.L05", []],
+  [
+    "Warmer, thicker and louder, a saturated tone: which control?",
+    ".distort",
+    "tb.distort",
+    "A1.L05",
+    [[".drive"]],
+  ],
   ["The pitch wobbles slowly: which control?", ".vib", "tb.vib", "A1.L06", []],
   [
     "A sweeping, swirling notch moving through the sound: which control?",
@@ -585,19 +733,75 @@ const controlAccepts = (fn: string, extra: string[][]): string[][] => [
   [`${fn.slice(1)}()`],
   ...extra,
   ...extra.map(([x]) => [(x as string).slice(1)]),
+  ...extra.map(([x]) => [`${x as string}()`]),
+  ...extra.map(([x]) => [`${(x as string).slice(1)}()`]),
 ];
-export const CONTROLS_DECK = deck(
-  "deck.snd.controls",
-  "Sound controls",
-  "D03",
-  "A1.L02",
-  CONTROL_ROWS.map(([what, fn, , gate, extra]) =>
+// The side lesson on oscillators can precede the sound checkpoint by months.
+// Recall the concepts on fresh examples. The comparison plays only after the learner answers.
+const waves = (
+  id: string,
+  question: string,
+  answer: string,
+  alternatives: string[],
+  code: string,
+  why: string,
+  gate?: LessonId,
+): FactCardDef => ({
+  ...card(`snd.wave.${id}`, question, answer.split(" "), {
+    skill: "D02",
+    ...(gate ? { gate } : {}),
+    accept: alternatives.flatMap((a) => {
+      const parts = a.split(" ");
+      return parts.length > 1 ? [parts, [a]] : [[a]];
+    }),
+  }),
+  example: { meter: "4/4", bpm: 88, bars: 1, code: `setcpm(88/4)\nmel: ${code}`, why },
+});
+const WAVE_CARDS = [
+  waves(
+    "pure",
+    "Which basic wave has only the first harmonic? Write the wave name.",
+    "sine",
+    ["Sine", "sine wave", "Sine wave", "sinusoid", "Sinusoid"],
+    'note("a3 a3").s("sine sawtooth").gain(0.35)',
+    "The sine plays first. The sawtooth adds higher harmonics at the same pitch.",
+  ),
+  waves(
+    "control",
+    "Which control sets the levels of individual harmonics with a list? Write the function name.",
+    ".partials",
+    ["partials", ".partials()", "partials()"],
+    'note("c4 c4").s("sawtooth").partials([1, 0, 0.8]).gain(0.35)',
+    "Each number gives the level of one harmonic. Here the first and third sound together.",
+  ),
+  waves(
+    "fade",
+    "A 220 Hz note fades in volume without changing pitch. Where does its second harmonic stay? Write the frequency in Hz as a number.",
+    "440",
+    ["440 Hz", "440 hz", "440Hz", "440hz"],
+    'note("a3 a4").s("sine").decay(0.55).sustain(0).gain(0.35)',
+    "The envelope changes the volume. The second harmonic stays at twice the frequency. Hear 220 and 440 Hz fade one after the other.",
+    "A1.L03",
+  ),
+  waves(
+    "ratio",
+    "In FM, a second wave bends the note at 2.5 times its frequency. Which two harmonics does that rate fall between? Write their numbers, lowest first, separated by a space.",
+    "2 3",
+    ["2, 3", "2 and 3", "2,3"],
+    'note("a3 a3").s("sine").fm(2).fmh("2 2.5").gain(0.35)',
+    "The second harmonic runs at twice the note’s frequency and the third at three times. Hear the ratio change from 2 to 2.5 on the second note.",
+    "A1.L07",
+  ),
+];
+export const CONTROLS_DECK = deck("deck.snd.controls", "Sound controls", "D03", "A1.L02", [
+  ...CONTROL_ROWS.map(([what, fn, , gate, extra]) =>
     card(`snd.control.${fn.slice(1)}`, `${what} ${CONTROL_FORMAT}`, [fn], {
       ...(gate ? { gate } : {}),
       accept: controlAccepts(fn, extra),
     }),
   ),
-);
+  ...WAVE_CARDS,
+]);
 
 /**
  * The advanced tracks' decks in the order of their first lessons (contracts 1.8 §7.3). In `decks` (content/decks
@@ -606,6 +810,7 @@ export const CONTROLS_DECK = deck(
 export const WAVE7_DECKS: readonly FactDeck[] = [
   CONTROLS_DECK,
   JAZZ_SYMBOLS_DECK,
+  SUSPENSIONS,
   TWO_FIVE_DECK,
   VOICINGS_DECK,
   TENSIONS_DECK,

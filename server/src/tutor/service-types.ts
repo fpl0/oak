@@ -47,6 +47,8 @@ export interface TutorServiceDeps {
   cardDrafts?: boolean;
   /** How long an availability answer is reused. A `claude auth status` spawn per turn would be wasteful. */
   selectionTtlMs?: number;
+  /** Clear provider login caches when the learner asks for a fresh check. */
+  resetAvailability?: () => void;
 }
 
 /**
@@ -98,6 +100,8 @@ export interface TutorService {
    * emits exactly one of them.
    */
   turn(request: TurnRequest, emit: ServiceEmit, signal: AbortSignal): Promise<TurnSummary>;
+  /** The selected provider only, for bootstrap and health polling. */
+  health(): Promise<{ tutor: TutorHealth; backend: BackendId | null }>;
   status(opts?: { refresh?: boolean }): Promise<TutorStatus>;
   warm(signal?: AbortSignal): Promise<WarmResult>;
   thread(subject: SubjectRef, opts?: { limit?: number }): Promise<ThreadView>;
@@ -105,4 +109,6 @@ export interface TutorService {
   retractNote(noteId: string): Promise<void>;
   /** Forget cached availability, e.g. after the learner pasted a key or changed the backend. */
   refreshBackends(): void;
+  /** Abort active turns and reap any backend subprocesses on server shutdown. */
+  dispose(): Promise<void>;
 }

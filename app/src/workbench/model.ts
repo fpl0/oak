@@ -11,7 +11,7 @@ import type {
   Rat,
   SwingSpec,
 } from "@oak/content-kit";
-import { R } from "@oak/content-kit";
+import { R, roleOfLabel } from "@oak/content-kit";
 import {
   type EvalResult,
   type EvalSuccess,
@@ -21,6 +21,7 @@ import {
   type Normalized,
   normalize,
   type TrackKeyContext,
+  type TrackSwing,
   trackKeyContexts,
 } from "@oak/grader";
 import {
@@ -30,11 +31,14 @@ import {
   type ChordLabelSet,
   chordLabelInput,
   clefOfTrack,
+  pageSections,
+  restateChords,
   type Score,
   type SectionMark,
   type StaffKind,
   sectionMarks,
   spelledByEvent,
+  staffSwingOf,
 } from "@oak/notation";
 import {
   barPosition,
@@ -59,6 +63,19 @@ import { linesOf, type WorkbenchLines } from "./lines.ts";
 import { type ChordRole, chordRoleOf, type PitchLabel, pitchLabel } from "./music.ts";
 import { type WorkbenchTrack, workbenchTrack } from "./track-lens.ts";
 
+/** Spoken group counts restart at one. Give a unique location wherever
+ * a single note is named outside the grid (guide, tooltip, notes table). */
+function eventBeatLabel(pos: ReturnType<typeof barPosition>, meter: MeterSpec) {
+  if (meter.tempoUnit !== "eighth") return pos.label;
+  const eighth = Math.floor(pos.beat);
+  let edge = 0;
+  const group = meter.grouping.findIndex((n) => {
+    edge += n;
+    return edge >= eighth;
+  });
+  return `${pos.label} in group ${group + 1} (eighth ${eighth})`;
+}
+
 export interface ViewEvent {
   /** `NEvent.id`: stable for the same code; the link bus, the roll and the staff share it. */
   id: string;
@@ -67,6 +84,7 @@ export interface ViewEvent {
   trackIndex: number;
   band: boolean;
   onset: number;
+  /** End of the pitched note's gate, or the end of the written drum cell. */
   end: number;
   onsetRat: Rat;
   durRat: Rat;
@@ -79,6 +97,8 @@ export interface ViewEvent {
   locs: CodeRange[];
   /** The atoms that made the event (the note, the step, the drum sound): what the views link to. */
   primary: CodeRange[];
+  /** The scale actually used by Strudel for this n() step, including its octave. */
+  nScale?: string;
   /** 1-based display bar. */
   bar: number;
   beat: number;
@@ -118,6 +138,8 @@ export interface WorkbenchModel {
   keyContexts: TrackKeyContext[];
   events: ViewEvent[];
   byId: ReadonlyMap<string, ViewEvent>;
+  /** Shared with the grader's target selector when revealing a point on this score. */
+  normalized?: Normalized;
   score: Score | null;
   abc: AbcResult | null;
   notationError: string | null;
@@ -254,7 +276,7 @@ export interface StaffSource {
   tempoBpm: number;
   /** Bars analysed. */
   bars: number;
-  /** Bars per page. */
+  /** Full bars per page. A pickup shares the first page with bar 1. */
   pageBars: number;
   /** Bars per staff line, when the view knows its width (`barsPerLineFor`); else `barsPerLineOf` decides. */
   barsPerLine?: number;
@@ -272,6 +294,8 @@ export interface StaffSource {
   swing?: SwingSpec;
   /** Wave 7: chord symbols in jazz glyphs ("C∆7", "D–7", "Bø7"); absent: lead-sheet spelling. */
   chordStyle?: "lead-sheet" | "jazz";
+  /** Song or sketch title printed above the first system of a lead sheet. */
+  title?: string;
 }
 
 export interface StaffPage {
@@ -284,26 +308,47 @@ export interface StaffPage {
   error: string | null;
 }
 
-/** Pages of a staff source (1 for loops up to `pageBars`). */
-export function staffPageCount(src: Pick<StaffSource, "bars" | "pageBars">): number {
-  return Math.max(1, Math.ceil(src.bars / Math.max(1, src.pageBars)));
+type StaffSpan = Pick<StaffSource, "bars" | "pageBars" | "pickup">;
+
+/** Match the engraver: the pickup rides on the first system, before the first full bar. */
+export function staffPageCount(src: StaffSpan): number {
+  return Math.max(1, Math.ceil((src.bars - Number(!!src.pickup)) / Math.max(1, src.pageBars)));
+}
+
+export function staffWindow(src: StaffSpan, page: number) {
+  const p = Math.max(0, Math.min(staffPageCount(src) - 1, Math.floor(page)));
+  const extra = Number(!!src.pickup);
+  const per = Math.max(1, src.pageBars);
+  const startBar = p === 0 ? 0 : p * per + extra;
+  const bars = Math.max(1, Math.min((p + 1) * per + extra, src.bars) - startBar);
+  return { page: p, startBar, bars };
 }
 
 /**
- * Engraves one page: the events whose onset falls in it, shifted to start at bar 0. Event IDs are kept, so
- * the HighlightBus links the page's notes to the roll and the code exactly as on page 0.
+ * The score, ABC and links all use the piece's absolute cycles. The notation package
+ * clips the page at both ends, including notes still sounding from the previous page.
+ * When `range` is supplied (e.g. a loop-anchored staff window), engraves that bar span directly.
  */
-export function staffPage(src: StaffSource, page: number): StaffPage {
-  const p = Math.max(0, Math.min(staffPageCount(src) - 1, Math.floor(page)));
-  const startBar = p * src.pageBars;
-  const bars = Math.max(1, Math.min(src.pageBars, src.bars - startBar));
-  const shift: Rat = [startBar, 1];
-  const events = src.events
-    .filter((e) => {
-      const on = R.toNum(e.onset);
-      return on >= startBar && on < startBar + bars;
-    })
-    .map((e) => ({ ...e, onset: R.sub(e.onset, shift) }));
+export function staffPage(
+  src: StaffSource,
+  page: number,
+  range?: { startBar: number; bars: number },
+): StaffPage {
+  const {
+    page: p,
+    startBar,
+    bars,
+  } = range
+    ? (() => {
+        const start = Math.max(0, Math.min(src.bars - 1, Math.floor(range.startBar)));
+        return {
+          page: Math.max(0, Math.floor(page)),
+          startBar: start,
+          bars: Math.max(1, Math.min(Math.floor(range.bars), src.bars - start)),
+        };
+      })()
+    : staffWindow(src, page);
+  const endsPiece = startBar + bars >= src.bars;
   try {
     const key = src.keySpans.length > 0 ? keyAtCycle(src.keySpans, startBar) : src.key;
     // A key that changes at a bar line inside the page (a patterned `.scale()`) changes the signature there,
@@ -311,7 +356,7 @@ export function staffPage(src: StaffSource, page: number): StaffPage {
     const changesIn = (spans: readonly PieceKeySpan[]) =>
       spans
         .filter((s) => Number.isInteger(s.from) && s.from > startBar && s.from < startBar + bars)
-        .map((s) => ({ bar: s.from - startBar, key: s.key }));
+        .map((s) => ({ bar: s.from, key: s.key }));
     const keyChanges = changesIn(src.keySpans);
     const trackKeys = Object.fromEntries(
       Object.entries(src.trackKeySpans ?? {}).flatMap(([track, spans]) => {
@@ -319,26 +364,29 @@ export function staffPage(src: StaffSource, page: number): StaffPage {
         return k ? [[track, { key: k, keyChanges: changesIn(spans) }] as const] : [];
       }),
     );
+    // Name a continuing section in parentheses. As in the full lead sheet,
+    // repeat a chord that still sounds, never one followed by a rest.
+    const sections = pageSections(src.sections ?? [], startBar).filter((m) => m.bar < startBar + bars);
     const labels =
       src.chordLabels && src.chordSet
         ? chordLabelInput(
-            src.chordLabels
-              .filter((l) => l.bar >= startBar && l.bar < startBar + bars)
-              .map((l) => ({ ...l, bar: l.bar - startBar })),
+            restateChords(src.chordLabels, [startBar, ...sections.map((m) => m.bar)]).filter(
+              (l) => l.bar >= startBar && l.bar < startBar + bars,
+            ),
             src.chordSet,
           )
         : {};
-    const sections = (src.sections ?? [])
-      .filter((m) => m.bar >= startBar && m.bar < startBar + bars)
-      .map((m) => ({ ...m, bar: m.bar - startBar }));
     const score = buildScore({
-      events,
+      events: [...src.events],
+      startBar,
+      endsPiece,
       meter: src.meter,
       ...labels,
-      ...(sections.length > 0 ? { sections } : {}),
-      ...(src.pickup && startBar === 0 ? { pickup: src.pickup } : {}),
+      ...(sections.length ? { sections } : {}),
+      ...(src.pickup ? { pickup: src.pickup } : {}),
       ...(src.swing ? { swing: src.swing } : {}),
       ...(src.chordStyle ? { chordStyle: src.chordStyle } : {}),
+      ...(src.title && startBar === 0 ? { title: src.title } : {}),
       key,
       ...(keyChanges.length ? { keyChanges } : {}),
       ...(Object.keys(trackKeys).length ? { trackKeys } : {}),
@@ -361,7 +409,7 @@ export function staffPage(src: StaffSource, page: number): StaffPage {
       {
         barsPerLine: src.barsPerLine ?? barsPerLineOf(score, src.annotations),
         // Only the page that ends the piece ends with the final barline.
-        finalBar: startBar + bars >= src.bars,
+        finalBar: endsPiece,
       },
       src.annotations,
       (_n, ids) => annotationText(ids.map(labelFor), src.annotations),
@@ -435,14 +483,33 @@ export function busiestBar(events: readonly NEvent[], opts: { grand?: boolean } 
 }
 
 /**
- * Bars per staff line for a staff `width` px wide: as many bars as fit with room under every note for its texts
- * (abcjs spaces notes by length, so short notes under long words collide). Note names ("F♯5") need the most room,
- * syllables less, degree numbers least; the clef, signature and time take the start of each line. 1 to 4.
+ * Bars per staff line for a staff `width` px wide: as many bars as fit with room for every note and any texts under
+ * it (abcjs spaces notes by length, so short notes under long words or inside narrow containers collide). Note names
+ * ("F♯5") need the most room, syllables less, degree numbers less still, plain staves the least; the clef, signature
+ * and time take the start of each line. 1 to 4.
  */
-export function barsPerLineFor(most: number, lines: AnnotationKinds, width: number): number {
-  if (!lines.degree && !lines.solfege && !lines.noteName) return 4;
+export function barsPerLineFor(
+  most: number,
+  lines: AnnotationKinds,
+  width: number,
+  chords?: { symbols?: boolean; romans?: boolean },
+): number {
+  const annotated = lines.degree || lines.solfege || lines.noteName;
+  const hasSymbols = chords?.symbols ?? false;
+  const hasRomans = chords?.romans ?? false;
+  const hasChords = hasSymbols || hasRomans;
+  const bothChords = hasSymbols && hasRomans;
+  if (!annotated) {
+    const need = hasChords
+      ? Math.max(bothChords ? 145 : 130, Math.max(1, most) * (bothChords ? 16 : 14) + (bothChords ? 36 : 28))
+      : Math.max(75, Math.max(1, most) * 8 + 18);
+    const room = width - 90;
+    const raw = Math.max(1, Math.min(4, Math.floor(room / need)));
+    return width < 380 ? Math.min(2, raw) : raw;
+  }
   const perNote = lines.noteName ? 40 : lines.solfege ? 30 : 18;
-  const need = Math.max(1, most) * perNote + 20;
+  const chordMin = bothChords ? 145 : hasChords ? 130 : 0;
+  const need = Math.max(chordMin, Math.max(1, most) * perNote + 20);
   const room = width - 30 - 90;
   return Math.max(1, Math.min(4, Math.floor(room / need)));
 }
@@ -484,6 +551,8 @@ export interface ModelOptions {
   maxStaffBars?: number;
   /** A declared pickup: the harmony's bar numbers and the staff's first bar follow it. */
   pickup?: PickupSpec | null;
+  /** A declared swing (contracts §6.10): prints "Swing 8ths" / "Swing 16ths" above plain eighths on the staff. */
+  swing?: SwingSpec | null;
   /** Wave 7: chord symbols on the staff in jazz glyphs (`tb.feature.jazz-glyphs`, J1.L02). Default lead-sheet. */
   chordStyle?: "lead-sheet" | "jazz";
   /**
@@ -492,6 +561,8 @@ export interface ModelOptions {
    * learner's IV into IV⁶₄ on the chord band. The roll still draws every Band part. Absent: all of them.
    */
   bandHeard?: readonly string[] | null;
+  /** Unit-song section boundaries (`In your song`), used for density spans when the learner code has no `arrange()`. */
+  songSections?: readonly { startBar: number; bars: number; text: string }[];
 }
 
 function meterSpec(m: MeterId | MeterSpec): MeterSpec {
@@ -551,15 +622,28 @@ export function buildModel(code: string, result: EvalResult, opts: ModelOptions)
   const plan = keyPlanOf(heard, {
     code,
     meter: meter.id,
-    key,
+    key: opts.key,
     bars: analysedBars,
     pickup: opts.pickup ?? null,
   });
+  // When per-bar chord-scales (e.g. A Dorian / D Mixolydian / G Major over Am7 D7 G^7, or a two-key
+  // chord-scale solo in J2.L04 S6) resolve to tonal home span(s) in `keyPlanOf`, keep the tonal home
+  // key for Transport/KeyPanel rather than bar 1's chord-scale (`A Dorian`).
+  const chordScaleCollapse =
+    keySpans.length >= 2 &&
+    keySpans.some((s) => s.source === "scale") &&
+    plan.spans.length >= 1 &&
+    (plan.spans[0]?.source === "declared" ||
+      (plan.spans.length < keySpans.length &&
+        !sameKey(plan.spans[0]?.key ?? null, keySpans[0]?.key ?? null)));
+  const pieceKey = chordScaleCollapse ? (plan.spans[0]?.key ?? key) : key;
+  const harmonyKey = plan.spans[0]?.key ?? opts.key ?? pieceKey;
   let harmony: WorkbenchHarmony | null = null;
   try {
     harmony = workbenchHarmony(heard, {
       meter: meter.id,
-      key,
+      countedMeter: meter,
+      key: harmonyKey,
       bars: analysedBars,
       ...(opts.pickup ? { pickup: opts.pickup } : {}),
       ...(plan.spans.length > 1
@@ -574,7 +658,7 @@ export function buildModel(code: string, result: EvalResult, opts: ModelOptions)
     colour = workbenchColour(heard, harmony?.piece ?? heard, harmony, plan, {
       code,
       meter: meter.id,
-      key,
+      key: opts.key,
       bars: analysedBars,
       pickup: opts.pickup ?? null,
     });
@@ -603,8 +687,11 @@ export function buildModel(code: string, result: EvalResult, opts: ModelOptions)
 
   const events: ViewEvent[] = all.map((e) => {
     const onset = R.toNum(e.onset);
-    const end = R.toNum(R.add(e.onset, e.dur));
-    const pos = barPosition(e.onset, meter);
+    // Clip and legato change the note on the roll and in the active set.
+    // The engraver still reads e.dur, and drum lanes show written cells.
+    const duration = e.midi === null ? e.dur : (e.clipDur ?? e.dur);
+    const end = R.toNum(R.add(e.onset, duration));
+    const pos = barPosition(e.onset, meter, opts.pickup ?? undefined);
     const chord = e.chordSymbol ? (parseChordSymbol(e.chordSymbol) ?? undefined) : undefined;
     const eventKey = e.midi === null ? null : keyOfEvent(e);
     const v: ViewEvent = {
@@ -615,14 +702,15 @@ export function buildModel(code: string, result: EvalResult, opts: ModelOptions)
       onset,
       end,
       onsetRat: e.onset,
-      durRat: e.dur,
+      durRat: duration,
       midi: e.midi,
       gain: e.gain,
       locs: e.locs,
       primary: primaryRanges(code, e.locs, e.midi !== null),
+      ...(e.pitchSource === "n-scale" && e.scaleCtx ? { nScale: e.scaleCtx } : {}),
       bar: pos.bar,
       beat: pos.beat,
-      beatLabel: pos.label,
+      beatLabel: eventBeatLabel(pos, meter),
       label:
         e.midi === null
           ? null
@@ -676,13 +764,20 @@ export function buildModel(code: string, result: EvalResult, opts: ModelOptions)
 
   let track: WorkbenchTrack | null = null;
   try {
+    const densitySections =
+      (lines?.sections.length ?? 0) > 1
+        ? (lines?.sections ?? [])
+        : (opts.songSections ?? lines?.sections ?? []);
     track = workbenchTrack(heard, {
       code,
       meter,
       key,
+      ...(plan.spans.length > 1 ? { keyAtBar: (bar) => keyAtBarOf(plan, bar) } : {}),
       bars: analysedBars,
-      harmony: harmony ? { view: harmony.view, regions: harmony.regions } : null,
-      sections: lines?.sections ?? [],
+      pickup: opts.pickup ?? null,
+      harmony: harmony ? { view: harmony.view, regions: harmony.regions, piece: harmony.piece } : null,
+      sections: densitySections,
+      ...(opts.songSections?.length ? { includeBandInDensity: true } : {}),
       swing: (lines?.swing ?? []).map((t) => ({
         track: t.track,
         swung: t.swung,
@@ -718,7 +813,7 @@ export function buildModel(code: string, result: EvalResult, opts: ModelOptions)
     staffSource = {
       events: learner,
       meter,
-      key,
+      key: pieceKey,
       keySpans,
       ...(Object.keys(trackKeySpans).length > 1 ? { trackKeySpans } : {}),
       staff: opts.staff,
@@ -745,7 +840,13 @@ export function buildModel(code: string, result: EvalResult, opts: ModelOptions)
       ...(lines && lines.sections.length > 0 ? { sections: sectionMarks(lines.sections) } : {}),
       ...(opts.chordStyle === "jazz" ? { chordStyle: "jazz" as const } : {}),
     };
-    const swing = staffSwingOf(lines?.swing ?? []);
+    const measuredSwing = swingForStaff(lines?.swing ?? [], learner, opts.staff);
+    // Prefer the learner's measured swing amount when it matches the declared subdivision (e.g. `.swingBy(.33, 4)`
+    // or `.swingBy(.3, 4)` inside a lesson declaring `1/3`), so decimal swing straightens cleanly on the staff.
+    const swing =
+      opts.swing && measuredSwing && measuredSwing.subdivision === opts.swing.subdivision
+        ? measuredSwing
+        : (opts.swing ?? measuredSwing);
     if (swing) staffSource.swing = swing;
     const first = staffPage(staffSource, 0);
     score = first.score;
@@ -766,11 +867,12 @@ export function buildModel(code: string, result: EvalResult, opts: ModelOptions)
       totalBars: result.totalBars,
       truncated: result.truncated,
       meter,
-      key,
+      key: pieceKey,
       keySpans,
       keyContexts,
       events,
       byId: new Map(events.map((e) => [e.id, e] as const)),
+      normalized: n,
       score,
       abc,
       notationError,
@@ -832,29 +934,22 @@ export function spellingOf(events: readonly NEvent[]): Map<string, { direction?:
   return out;
 }
 
-/**
- * The swing the staff prints for a piece (contracts §6.10 items 2–3): the subdivision and exact amount every swung
- * learner track shares (measured by the grader's `swingView`), `null` when nothing swings or the swung tracks
- * disagree (8ths in one, 16ths or another amount in another: the staff then shows what plays). Straight tracks are
- * untouched by it (only onsets at the swung position move).
- */
-export function staffSwingOf(
-  tracks: readonly {
-    swung: 8 | 16 | null;
-    eighths: { p: Rat | null };
-    sixteenths: { p: Rat | null };
-  }[],
+export { staffSwingOf };
+
+/** A drum pattern can swing under a straight melody. Only the parts on
+ * this staff may set the instruction printed above it. */
+export function swingForStaff(
+  tracks: readonly TrackSwing[],
+  events: readonly NEvent[],
+  kind: StaffKind,
 ): SwingSpec | null {
-  const swung = tracks.filter((t) => t.swung !== null);
-  const first = swung[0];
-  if (!first) return null;
-  const sub = first.swung as 8 | 16;
-  const pOf = (t: (typeof swung)[number]) => (sub === 8 ? t.eighths.p : t.sixteenths.p);
-  const p = pOf(first);
-  if (!p) return null;
-  if (swung.some((t) => t.swung !== sub || !pOf(t) || R.toNum(pOf(t) as Rat) !== R.toNum(p))) return null;
-  const amount = (2 * p[0]) / p[1] - 1;
-  return amount > 0 && amount < 1 ? { subdivision: sub, amount } : null;
+  if (kind === "auto" || kind === "rhythm") return staffSwingOf(tracks);
+  const present = new Set<string>();
+  for (const e of events) {
+    if (kind === "percussion" ? e.midi === null : e.midi !== null && (kind !== "lead" || !e.chordSymbol))
+      present.add(e.track);
+  }
+  return staffSwingOf(tracks.filter((t) => present.has(t.track)));
 }
 
 const STEP_LETTERS = "CDEFGAB";
@@ -904,7 +999,8 @@ export function alteredSteps(code: string, events: readonly NEvent[]): NEvent[] 
 
 /**
  * The melody of a lead sheet (Wave 4): the analysed melody line (the skyline of the melody track, wave4.md §3.2),
- * else every learner line that plays one note at a time, else every pitched learner note. Normalized events, so the
+ * else one monophonic line (prefer a named tune), then other pitched notes. A chord symbol alone
+ * has no melody to engrave over it. Normalized events, so the
  * lead sheet keeps the IDs that link it to the roll and the code.
  */
 export function leadEvents(model: Pick<WorkbenchModel, "staffSource" | "harmony">): NEvent[] {
@@ -924,8 +1020,13 @@ export function leadEvents(model: Pick<WorkbenchModel, "staffSource" | "harmony"
   const lines = new Set(
     [...perTrack].filter(([, m]) => [...m.values()].every((c) => c === 1)).map(([t]) => t),
   );
-  const first = all.find((e) => lines.has(e.track))?.track;
-  return first ? all.filter((e) => e.track === first) : all;
+  const notes = all.filter(
+    (e) => !e.chordSymbol && (lines.has(e.track) || roleOfLabel(e.track) !== "chords"),
+  );
+  const first =
+    notes.find((e) => lines.has(e.track) && roleOfLabel(e.track) === "tune")?.track ??
+    notes.find((e) => lines.has(e.track))?.track;
+  return first ? notes.filter((e) => e.track === first) : notes;
 }
 
 /** Events sounding at `cycle` (wrapped into the analysed bars): the clock → roll/staff highlight. */

@@ -2,18 +2,28 @@ import { describe, expect, test } from "bun:test";
 import type { DrillSession, FamilyDef, FamilyId, WarmupItem } from "@oak/api";
 import { createRegistry, DEFAULT_PROFILE } from "@oak/drills";
 import { families } from "../../../content/families.ts";
+import { fixtureStreak } from "../session/fixtures.ts";
 import {
   clearInflight,
+  clearWarmupSummary,
+  clearWarmupSummaryBySession,
   doneItems,
   inflightKey,
+  isNotFoundError,
   loadInflight,
+  loadWarmupSummary,
   markItemDone,
+  resumeFromServer,
   saveInflight,
+  saveWarmupSummary,
+  type WarmupSummary,
 } from "./inflight.ts";
 import type { ResumeState } from "./machine.ts";
 import type { TrialOutcome } from "./model.ts";
+import { factSitting } from "./retry.ts";
+import { forgetReviewCache } from "./review-storage.ts";
 import { compositeSource, plannedSource, staircaseSource } from "./sources.ts";
-import { budgetSpent, dayOfItem, itemKey, stepOf, warmupOrder } from "./warmup-model.ts";
+import { budgetSpent, dayOfItem, itemKey, stepOf, warmupOrder, warmupPosition } from "./warmup-model.ts";
 
 const defs = new Map<string, FamilyDef>(families.map((f) => [f.id, f]));
 const registry = createRegistry(families, []);
@@ -74,12 +84,41 @@ function session(familyIds: string[], over: Partial<DrillSession> = {}): DrillSe
 }
 
 describe("warm-up plan", () => {
+  test("a preview shares the set number while a listening break takes no set number", () => {
+    const preview = item({ kind: "blocked-intro" });
+    const rest = item({ kind: "listen", rated: false });
+    const plan = [item({}), preview, rest, item({ kind: "concept-set" }), rest];
+    expect(warmupPosition(plan, 1)).toEqual({ completed: 1, total: 3, position: 2 });
+    expect(warmupPosition(plan, 2)).toEqual({ completed: 2, total: 3, position: null });
+    expect(warmupPosition(plan, 3)).toEqual({ completed: 2, total: 3, position: 3 });
+    expect(warmupPosition(plan, 4)).toEqual({ completed: 3, total: 3, position: null });
+    expect(warmupPosition([rest], 0)).toEqual({ completed: 0, total: 0, position: null });
+  });
+
   test("the anchor (the easy win) goes first; otherwise the server's interleaved order stands", () => {
     const a = item({ id: "d:w:0", kind: "family-set" });
     const b = item({ id: "d:w:1", kind: "anchor", familyId: "fam.rhy.pulse" as FamilyId });
     const c = item({ id: "d:w:2", kind: "listen" });
     expect(warmupOrder([a, b, c]).map((i) => i.id)).toEqual(["d:w:1", "d:w:0", "d:w:2"]);
     expect(warmupOrder([b, a, c]).map((i) => i.id)).toEqual(["d:w:1", "d:w:0", "d:w:2"]);
+  });
+
+  test("a saved plan from before listen items kept their family can still play the break", () => {
+    const set = item({ level: 2 });
+    const old = item({ kind: "listen", familyId: null, level: null, cardIds: [], rated: false });
+    const restored = warmupOrder([set, old]);
+    expect(stepOf(restored[1] as WarmupItem, defs, false)).toEqual({
+      kind: "listen",
+      familyId: "fam.pit.compare",
+      level: 2,
+    });
+    expect(old.familyId).toBeNull();
+    const mix = item({
+      kind: "composite-set",
+      familyId: "fam.mix.pitch" as FamilyId,
+      members: [set.familyId as FamilyId],
+    });
+    expect(warmupOrder([mix, old])[1]?.familyId).toBe(set.familyId);
   });
 
   test("what each item runs as", () => {
@@ -130,8 +169,9 @@ describe("warm-up plan", () => {
     expect(stepOf(mix, defs, true)).toMatchObject({ kind: "set", familyIds: ["fam.pit.compare"] });
   });
 
-  test("budget: sets stop once the warm-up runs a quarter past its minutes", () => {
+  test("budget: offer a stopping point only once the warm-up runs a quarter past its minutes", () => {
     expect(budgetSpent(300, 300)).toBe(false);
+    expect(budgetSpent(374.9, 300)).toBe(false);
     expect(budgetSpent(375, 300)).toBe(true);
     expect(budgetSpent(1000, 0)).toBe(false);
     expect(dayOfItem("2026-11-11:w:3")).toBe("2026-11-11");
@@ -179,12 +219,81 @@ describe("the set in flight", () => {
     expect(loadInflight("k", 1, s)).toBeNull();
   });
 
+  test("a finish receipt belongs to one session slot and survives an unrelated clear", () => {
+    const s = new MemoryStorage();
+    const receipt: WarmupSummary = {
+      quiet: true,
+      before: [],
+      finish: {
+        session: session(["fam.pit.compare"], {
+          sessionId: "ses_one",
+          purpose: "repair",
+          finishedAt: "2026-11-11T10:03:00.000Z",
+        }),
+        meanCredit: 0.97,
+        medianRtMs: 2000,
+        reviews: [],
+        evidence: [],
+        streak: fixtureStreak(),
+      },
+    };
+    saveWarmupSummary("ses_one|repair", receipt, s);
+    clearWarmupSummary("ses_two|repair", s);
+    expect(loadWarmupSummary("ses_two|repair", s)).toBeNull();
+    expect(loadWarmupSummary("ses_one|repair", s)).toEqual(receipt);
+    clearWarmupSummary("ses_one|repair", s);
+    expect(loadWarmupSummary("ses_one|repair", s)).toBeNull();
+    // 404 eviction clears by drill session ID even when saved under WarmUp's JSON tuple key.
+    const tupleKey = JSON.stringify(["ses_one", 0, "wu_1", "due:fam.pit.compare"]);
+    saveWarmupSummary(tupleKey, receipt, s);
+    clearWarmupSummaryBySession("ds_other", s);
+    expect(loadWarmupSummary(tupleKey, s)).toEqual(receipt);
+    clearWarmupSummaryBySession(receipt.finish.session.id, s);
+    expect(loadWarmupSummary(tupleKey, s)).toBeNull();
+    s.setItem("oak.drills.warmup-summary.v1", "{");
+    expect(loadWarmupSummary("ses_one|repair", s)).toBeNull();
+    expect(loadWarmupSummary("ses_one|repair", null)).toBeNull();
+    saveWarmupSummary("ses_one|repair", receipt, null);
+  });
+
   test("items done today are remembered per day", () => {
     const s = new MemoryStorage();
     markItemDone("2026-11-11", "a", s);
     markItemDone("2026-11-11", "b", s);
     expect([...doneItems("2026-11-11", s)]).toEqual(["a", "b"]);
     expect(doneItems("2026-11-12", s).size).toBe(0);
+  });
+
+  test("restart drops same-day completions and practice only in their own storage areas", () => {
+    const localStorage = new MemoryStorage();
+    const sessionStorage = new MemoryStorage();
+    const date = "2026-11-11";
+    markItemDone(date, "due", localStorage);
+    saveInflight("due", state, 1000, localStorage);
+    for (const storage of [localStorage, sessionStorage]) {
+      factSitting("visit", storage).record("card", { correct: true, revealed: false });
+      storage.setItem("oak.drills.preference", "keep");
+    }
+    sessionStorage.setItem("oak.drills.done.v1", "other");
+    localStorage.setItem("oak.facts.round.v1", "other");
+    forgetReviewCache({ localStorage, sessionStorage });
+    expect(doneItems(date, localStorage).size).toBe(0);
+    expect(loadInflight("due", 1001, localStorage)).toBeNull();
+    for (const storage of [localStorage, sessionStorage]) {
+      expect(factSitting("visit", storage).first("card")).toBeNull();
+      expect(storage.getItem("oak.drills.preference")).toBe("keep");
+    }
+    expect(sessionStorage.getItem("oak.drills.done.v1")).toBe("other");
+    expect(localStorage.getItem("oak.facts.round.v1")).toBe("other");
+    sessionStorage.setItem("oak.facts.review.v1", "old");
+    forgetReviewCache({
+      get localStorage(): Storage {
+        throw new Error("blocked");
+      },
+      sessionStorage,
+    });
+    expect(sessionStorage.length).toBe(2);
+    expect(sessionStorage.getItem("oak.facts.review.v1")).toBeNull();
   });
 });
 
@@ -237,5 +346,27 @@ describe("trial sources", () => {
     expect(src.at(4, rights).trial.seed).toBe(src.at(4, rights).trial.seed);
     // Skipped trials do not move the staircase.
     expect(src.levelAt([{ ...out(false), result: { ...out(false).result, skipped: true } }])).toBe(1);
+  });
+
+  test("404 session lookups are detected and drop stale cached inflight sessions cleanly", () => {
+    expect(isNotFoundError({ status: 404 })).toBe(true);
+    expect(isNotFoundError(Object.assign(new Error("Not found"), { status: 404 }))).toBe(true);
+    expect(isNotFoundError({ status: 500 })).toBe(false);
+    expect(isNotFoundError(new Error("offline"))).toBe(false);
+    expect(isNotFoundError(null)).toBe(false);
+
+    const s = new MemoryStorage();
+    const key = inflightKey({ warmupItemId: null, familyIds: ["fam.har.rn"], purpose: "practice" });
+    const local: ResumeState = {
+      session: session(["fam.har.rn"], { purpose: "practice" }),
+      outcomes: [],
+      records: [],
+    };
+    saveInflight(key, local, 1000, s);
+    expect(loadInflight(key, 1001, s)).not.toBeNull();
+    // Server returned 404 (null detail) -> resumeFromServer drops it and clearInflight clears storage.
+    expect(resumeFromServer(local, null)).toBeNull();
+    clearInflight(key, s);
+    expect(loadInflight(key, 1002, s)).toBeNull();
   });
 });

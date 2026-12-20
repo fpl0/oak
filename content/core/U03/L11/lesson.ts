@@ -44,8 +44,8 @@ const OFF_HOME = "[1 ~ ~ ~]";
 const TOO_SOON = "[4 2 0 ~]";
 /** S6: bars 7–8, sung back: 4 3 2 | 1 (fa mi re | do). */
 const LAST_TWO = deg("<[3 2 1 ~] [0 ~ ~ ~]>");
-/** The Make's outline: a pause on 5 in bar 4, but bar 8 stops on 2. On piano until the learner picks. */
-const OUTLINE = "<[0 2 4 ~] [3 ~ 2 ~] [4 ~ ~ ~] [4 ~ ~ ~] [0 2 4 ~] [3 ~ 2 ~] [1 ~ ~ ~] [1 ~ ~ ~]>";
+/** Eight countable bars. Oak begins the question. The learner writes both endings and the reply. */
+const OUTLINE = "<[0 2 4 ~] [3 ~ 2 ~] [4 ~ ~ ~] [~ ~ ~ ~] [~ ~ ~ ~] [~ ~ ~ ~] [~ ~ ~ ~] [~ ~ ~ ~]>";
 
 /** The Band takes the key of the learner's `.scale()`. */
 const BAND = { band: "band.phrase-8bar", followsLearnerKey: true } as const;
@@ -55,7 +55,7 @@ const ROLL_STAFF = { roll: true, staff: "treble", keyboard: false } as const;
 
 export default defineLesson({
   id: "U03.L11",
-  version: 4,
+  version: 11,
   title: "Melody Workshop",
   objective: "I can write an eight-bar melody that pauses half-way and comes home to 1 at the end.",
   key: { tonic: "C", mode: "major" },
@@ -84,6 +84,7 @@ export default defineLesson({
         skills: [{ skill: "M01", w: 1 }],
         hints: null,
         tests: [],
+        recallCue: "Sing the two endings back to back. Predict the last number of each phrase in `n()`.",
         items: [
           { code: HOOK, caption: "Eight bars on acoustic guitar, one chord a bar underneath.", bars: 8 },
         ],
@@ -102,18 +103,18 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Run the tune and read the label on the last held note of each bar. One bar in the middle pauses like a comma, wanting to go on; bar 8 stops like a full stop. Answer both questions below.",
+          "Listen for the opening idea coming back after a pause. On the melody line, read the degree above the last note before that return and the last note of bar 8. Which ending sounds settled?",
         skills: [
           { skill: "M01", w: 0.7 },
           { skill: "E04", w: 0.3 },
         ],
         feedbackText: {
           "investigate.wrong":
-            "Not yet. Listen to bars 2, 4 and 6 again: which one holds a note that sounds open, not finished, just before the tune starts over? For bar 8, type the degree, not the `n`.",
+            "Several bars leave space. Listen for the opening four notes of bar 1 coming back. Which pause leads into them? For bar 8, use the degree label above the melody note. The code counts from zero.",
         },
         hints: ladder(
-          "Look at the bars that end with a held note. Which of them sounds most like a pause that wants to go on?",
-          "A comma rests on an open degree, such as 5. A full stop rests on 1. Read the labels on the held notes.",
+          "Hum the first four notes. Listen for that same group of notes again.",
+          "A comma can rest on an open degree such as 5. A full stop can rest on 1. Check the labels above the last notes.",
           "Bar 2 rests on 3, bars 4 and 6 on 5. Of those two, which one comes right before the tune starts over?",
         ),
         code: { starter: HOOK },
@@ -121,7 +122,7 @@ export default defineLesson({
         questions: [
           {
             q: "choice",
-            prompt: "Pick the bar that sounds like a comma: a pause that wants to go on.",
+            prompt: "Which bar ends with a pause just before the opening idea returns?",
             options: [
               { id: "bar-2", label: "Bar 2" },
               { id: "bar-4", label: "Bar 4" },
@@ -162,10 +163,7 @@ export default defineLesson({
         role: "check",
         prompt:
           "Change bar 8 so the tune's last note is degree 1, home; the draft's bar 8 holds degree 2. Keep bars 1 to 7 as they are.",
-        skills: [
-          { skill: "M01", w: 0.6 },
-          { skill: "E04", w: 0.4 },
-        ],
+        skills: [{ skill: "S02", w: 1 }],
         code: {
           starter: deg(`<${TUNE.slice(0, 7).join(" ")} ⟪${OFF_HOME}⟫>`),
         },
@@ -236,7 +234,7 @@ export default defineLesson({
         version: 1,
         role: "check",
         prompt:
-          "Rewrite bar 5 so it starts the second half the way bar 1 starts the first: bar 1's exact shape, every distance between notes the same. Copy bar 1's four numbers, or add 7 to each for the octave above. Keep the other bars as they are.",
+          "Bring back bar 1’s rhythm and exact jumps in bar 5. Count each jump in half steps. You can copy bar 1’s four numbers, or add 7 to each for the octave above. Keep the other bars as they are.",
         skills: [{ skill: "M01", w: 1 }],
         code: {
           starter: deg(`<${TUNE.slice(0, 4).join(" ")} ⟪${TOO_SOON}⟫ ${TUNE.slice(5).join(" ")}>`),
@@ -248,7 +246,7 @@ export default defineLesson({
           rules: [
             {
               id: "reuse",
-              label: "Bar 5 has bar 1's exact shape: the same distances between its notes, at any height",
+              label: "Bar 5 repeats bar 1’s rhythm and jumps in half steps",
               required: true,
               skills: ["M01"],
               // Corrections pass: bar 5 against bar 1 only. `motif-reuse` took any earlier bar, so bar 5 written as
@@ -266,7 +264,7 @@ export default defineLesson({
         // into minor ones and does not count, so the hint names the moves that keep the shape.
         feedbackText: {
           "rubric.unmet":
-            "{label}: not yet. Bar 5 needs bar 1's exact shape, every distance the same in half steps: its four numbers, all four plus 7 for the octave above, or the same distances from another note (F A C A keeps them).",
+            "Compare the jumps in bar 5 with bar 1. Go up four half steps, up three, then down three. Keep the same rhythm.",
         },
         hints: ladder(
           "Bar 5 must start like bar 1. Sing bar 1, then bar 5: which one sounds like a beginning?",
@@ -335,6 +333,7 @@ export default defineLesson({
     {
       id: "S5",
       kind: "ear",
+      earTrials: 6,
       title: "Any degree",
       minutes: 1.25,
       graded: true,
@@ -410,12 +409,12 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "your-eight-bars",
-        version: 1,
+        version: 3,
         role: "practice",
         // The catalog's text for a `uses` rule names the tool ID; the label says it in words.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{label}: not yet. {detail}." },
         prompt:
-          "Change the outline so the melody's last note is degree 1, home; the outline ends on 2. Then make the eight bars yours, with bar 4 pausing on an open degree such as 5. Your melody plays both loud parts of your song. Done when the last note is 1.",
+          "Each bracket holds one bar. Finish the question on degree 2, 5 or 7 in bar 4. Start your answer in bar 5 and bring it home to degree 1 in bar 8. Start the tune in bar 1 and use at least two note names in each half. Leave rests where you want to breathe.",
         skills: [{ skill: "M01", w: 1 }],
         code: { starter: deg(OUTLINE, "piano") },
         bars: [8, 16],
@@ -423,20 +422,12 @@ export default defineLesson({
         rubric: [
           {
             id: "home",
-            label: "The melody's last note is degree 1, home",
+            label: "The melody moves in both halves, pauses on 2, 5 or 7 in bar 4 and comes home in bar 8",
             required: true,
             skills: ["M01"],
-            rule: "ends-on-degree",
-            track: "@melody",
-            degrees: ["1"],
-          },
-          {
-            id: "eight",
-            label: "At least eight bars long",
-            required: false,
-            skills: ["M01"],
-            rule: "bars",
-            min: 8,
+            rule: "custom",
+            fn: "melody-shape",
+            params: { part: "open" },
           },
           {
             id: "steps",
@@ -468,9 +459,9 @@ export default defineLesson({
           },
         ],
         hints: ladder(
-          "The last note of bar 8 must be home. Listen to the outline: which bar sounds unfinished, and which degree would finish it?",
-          "The band's last chord is home's own chord. The last note of bar 8 decides how the tune ends.",
-          "Bars 1–4 can stay as they are; fill bars 5–7 with your own notes, then end bar 8 on the degree the chords end on.",
+          "Play all eight bars. Keep counting after the piano stops. Hum or imagine a pause, then an answer.",
+          "Replace rests in the fourth bracket. Try coming back to the rhythm of bar 1 in the fifth bracket, with a different note.",
+          "In `n`, degrees 2, 5 and 7 use 1, 4 and 6. Try `[1 ~ 4 ~]` for bar 4. When you reach bar 8, home can be 0 or 7.",
         ),
         tests: [
           {
@@ -480,7 +471,19 @@ export default defineLesson({
             feedback: ["rubric.unmet"],
           },
           {
-            name: "minimal: bar 8 goes home",
+            name: "just adding a final tonic leaves both phrases unfinished",
+            response: { code: deg("<[0 2 4 ~] [3 ~ 2 ~] [4 ~ ~ ~] ~ ~ ~ ~ 0>", "piano") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "a question with no answer",
+            response: { code: deg("<[0 2 4 ~] [3 ~ 2 ~] [4 ~ ~ ~] [1 ~ 4 ~] ~ ~ ~ ~>", "piano") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "a pause on 5 and an answer that brings back the opening",
             response: {
               code: deg(
                 "<[0 2 4 ~] [3 ~ 2 ~] [4 ~ ~ ~] [4 ~ ~ ~] [0 2 4 ~] [3 ~ 2 ~] [1 ~ ~ ~] [0 ~ ~ ~]>",
@@ -501,6 +504,23 @@ export default defineLesson({
             response: { code: deg(bars(with_(7, "[4 ~ ~ ~]"))) },
             expect: "fail",
             feedback: ["rubric.unmet"],
+          },
+          {
+            name: "home through all eight bars",
+            response: { code: deg("0*4") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "home too soon, also in bar 4",
+            response: { code: deg("<0 2 4 0 0 3 1 0>") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "both endings held over the bar line",
+            response: { code: deg("<0 2 6@2 5 1 0@2>") },
+            expect: "pass",
           },
         ],
       },

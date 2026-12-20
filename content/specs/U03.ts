@@ -132,17 +132,13 @@ export const U03: UnitSpec = {
       wrapAt: 5,
       make: {
         brief:
-          "Write a two-bar line over the band using only the notes of the C major scale, and let it come home to c.",
+          "Find the black key in the starter and replace it. Open your song with a tune on the white keys, using at least two note names. Let bar 2 answer bar 1 by changing a note or its timing. Try ending on `c`, home.",
         required: {
-          rule: "in-key",
-          label: "Every note is in C major",
-          why: "`in-key` on `@melody`, key C major, `minRatio: 1`. The starter has one `f#4`: fixing it is the scale idea in one edit. Note names, because `n()` is U03.L02's.",
+          rule: "custom",
+          label: "White keys only, with a moving tune and a different second bar",
+          why: "`melody-shape` checks the notes of C major in the four-bar opening, plus motion and an audible second bar. Rhythm alone can change between the bars. A closing C is a suggestion.",
         },
-        suggestions: [
-          "ends on c (`ends-on-degree` 1)",
-          "two bars that answer each other with `< >`",
-          "a rest (`uses tb.mini.rest`)",
-        ],
+        suggestions: ["Come home to C.", "Use `< >` to alternate bars.", "Leave a rest."],
         band: "band.two-chord-vamp",
         flavours:
           "The Band follows the flavour (jazz-soul plays sevenths from U03); the learner's line stays `piano`.",
@@ -192,7 +188,7 @@ export const U03: UnitSpec = {
           exercise: "predict",
           answer: ["choice"],
           minutes: 0.5,
-          what: '`n("0 2 4 ~")` over `.scale("C4:major")`: which notes? c4 e4 g4 (steps of the scale) / c4 d4 e4 (half steps) / d4 f4 a4 (counting from 1).',
+          what: 'Predict the notes of `n("0 2 4 ~")` over `.scale("C4:major")`. Choose between c4 e4 g4 (alternate white keys), c4 d4 e4 (two half steps at a time) and d4 f4 a4 (alternate white keys from D).',
         },
         {
           kind: "investigate",
@@ -200,7 +196,7 @@ export const U03: UnitSpec = {
           answer: ["choice", "number"],
           wave3: ["staff-labels"],
           minutes: 1,
-          what: '`n("0 1 2 3 4 5 6 ~")` on roll and staff, both labelled by degree: which `n` plays degree 5 (4); what the label beside `n` 0 says (1, home).',
+          what: 'Compare the first `0` of `n("0 1 2 3 4 5 6 ~")` with a rest. Read the roll and staff labels. Which `n` plays degree 5 (4)? What label appears beside `n` 0 (1, home)?',
           term: "term.scale-degree",
         },
         {
@@ -559,13 +555,13 @@ export const U03: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          "Take a two-bar tune of yours and let it visit a second key with a patterned `.scale()`. The band follows you.",
+          "Move a two-bar tune from C major to F major in bars 3–4. Keep its degrees and rhythm as you change the key in `.scale()`.",
         required: {
-          rule: "uses",
-          label: 'The key changes: a patterned `.scale("<…>")`',
-          why: "`uses tb.scale.patterned`: key as a parameter. The starter has one key, so it fails with `rubric.unmet`.",
+          rule: "custom",
+          label: "The same moving tune in C for bars 1–2 and F for bars 3–4",
+          why: "`scale-line` reads the sounding melody and its own scale pattern. The register may change. The four bars must fit the Band in the song.",
         },
-        suggestions: ["ends on 1 (`ends-on-degree`)", "four bars (`bars` min 4)"],
+        suggestions: ["finish on degree 1 of the last key (`ends-on-degree`)"],
         band: "band.two-chord-vamp",
         flavours:
           "`followsLearnerKey: true`: the Band takes the learner's whole `.scale()` argument (a pattern included), so it changes key with the tune.",
@@ -664,13 +660,13 @@ export const U03: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          "Write a two-bar line in G major over the band, in note names this time, so you apply the key signature yourself.",
+          "Write a line over the band with F♯ and at least one other note of G major. Write note names so you apply the key signature yourself.",
         required: {
-          rule: "in-key",
-          label: "Every note is in G major",
-          why: "`in-key` on `@melody`, key G major, `minRatio: 1`. The starter is in note names with one `f4` where G major has `f#4`.",
+          rule: "custom",
+          label: "The line moves within G major and includes F♯ written as `f#`",
+          why: "`scale-line` checks the notes and their spelling on `mel`. Deleting F♯ would skip the key signature.",
         },
-        suggestions: ["ends on g (`ends-on-degree` 1)", "uses `f#` (`degree-set` contains 7)"],
+        suggestions: ["ends on g (`ends-on-degree` 1)"],
         band: "band.two-chord-vamp",
         flavours: "The Band plays in the lesson's key, G major.",
       },
@@ -772,11 +768,11 @@ export const U03: UnitSpec = {
       wrapAt: 5,
       make: {
         brief:
-          "Write a two-bar line in F major over the band, in note names, with the flat in the right place.",
+          "Write a line over the band with B♭ and at least one other note of F major. Write note names so you apply the key signature yourself.",
         required: {
-          rule: "in-key",
-          label: "Every note is in F major",
-          why: "`in-key`, key F major, `minRatio: 1`. The starter has one `b4` where F major has `bb4`.",
+          rule: "custom",
+          label: "The line moves within F major and includes B♭ written as `bb`",
+          why: "`scale-line` checks the notes and their spelling on `mel`. Deleting B♭ would skip the key signature.",
         },
         suggestions: ["ends on f (`ends-on-degree` 1)", "stays between c4 and c6 (`range`)"],
         band: "band.two-chord-vamp",
@@ -867,11 +863,11 @@ export const U03: UnitSpec = {
       wrapAt: 5,
       make: {
         brief:
-          "Write a two-bar line over the band that you can sing: keep it within a sixth, then sing it on syllables.",
+          "Bring the line from Restless Neighbours into a range you can sing. Move between at least two note names and keep the whole tune within 9 half steps, the distance from do up to la. Sing it back on syllables or follow the notes silently.",
         required: {
-          rule: "range",
-          label: "Stays within a sixth (9 half steps)",
-          why: "`range` on `@melody`, `maxSpan: 9`: a line built to be sung. The starter spans an octave and a half.",
+          rule: "custom",
+          label: "The tune moves and spans at most 9 half steps, from its lowest note to its highest",
+          why: "`melody-shape` checks the sounding span and movement. Low ti and other starting pitches work just as well as do.",
         },
         suggestions: ["ends on do (`ends-on-degree` 1)", "mostly steps (`step-ratio` min 0.6)"],
         band: "band.two-chord-vamp",
@@ -945,7 +941,7 @@ export const U03: UnitSpec = {
           answer: ["mic"],
           wave3: ["sight-sing"],
           minutes: 1.5,
-          what: 'Sight-sing bars 1–2 of the Ode from the staff (`mode: "sight"`, stimulus `showStaff: true`, the chords set home first, `labels: "syllables"`, `octave: "global"`). Seeds `fam.mel.sight`.',
+          what: 'Sight-sing a new two-bar line from the staff, eight quarter notes with one small leap. Keep it out of the listening examples. The chords set home first (`mode: "sight"`, stimulus `showStaff: true`, `labels: "syllables"`, `octave: "global"`). Seeds `fam.mel.sight`.',
         },
         {
           kind: "make",
@@ -958,15 +954,16 @@ export const U03: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          "Write a four-bar tune in degrees over the band: mostly steps, a leap or two for interest, joined with `.legato()` if you like.",
+          "Aim for four bars. Shorter patterns repeat. In the first four bars, move in both halves and make at least one leap. Let 6 in 10 moves or more go to the next degree. Ignore repeated notes. Can you hear the leap stand out? Try ending on do.",
         required: {
-          rule: "step-ratio",
-          label: "Mostly steps (at least 6 moves in 10)",
-          why: "`step-ratio` on `@melody`, `min: 0.6`: M01's contour idea. The starter is an arpeggio (all leaps).",
+          rule: "custom",
+          label:
+            "In the first four bars, move in both halves, include a leap and make at least 6 in 10 moves by step",
+          why: "`melody-shape` asks for a real leap among the steps. It checks the first four bars for movement in both halves and counts the steps across those same four bars, ignoring repeated notes.",
         },
         suggestions: [
           "ends on 1 (`ends-on-degree`)",
-          "joined notes (`uses tb.legato`)",
+          "two different melody notes joined with `.legato()` (`melody-shape`)",
           "stays within a sixth (`range`)",
         ],
         band: "band.two-chord-vamp",
@@ -1039,7 +1036,7 @@ export const U03: UnitSpec = {
           answer: ["degree-pad"],
           minutes: 1.25,
           graded: true,
-          what: "Three or four stepwise notes after the chords: generator `fam.mel.dictation` level 2, answered on the degree pad. Seeds the family.",
+          what: "Hear home in the chords, find the first note, then tap three or four notes by step (`fam.mel.dictation` level 2). Four-note lines can begin on 2 or 4 and finish on a chord tone. A whole line shifted by the same number of degrees keeps its shape. Mark the first note as the place to restart. The direction of the shift appears at rung 2, the first correction at rung 3 and the drawn answer at rung 4. A correct shape alone earns no pitch credit. Seeds the family.",
         },
         {
           kind: "dictate",
@@ -1048,7 +1045,7 @@ export const U03: UnitSpec = {
           wave3: ["by-ear"],
           minutes: 1.75,
           graded: true,
-          what: 'Swing Low\'s opening by ear: the source hidden, A/B against your code (`byEar: { ab: true, rates: [1, 0.75, 0.5], accepts: "any-key" }`), `melody` matcher `pitch: "transposition-invariant"`, starter `n("⟪0 ~ ~ ~⟫")…`.',
+          what: 'Write the opening of Swing Low by ear. Compare the hidden source with your code (`byEar: { ab: true, rates: [1, 0.75, 0.5], accepts: "any-key" }`, `melody` matcher with `pitch: "transposition-invariant"` and `durations: true`). Start with `n("⟪<[0 ~ ~ ~] ~ ~ ~>⟫").scale("⟪C4⟫:major")`. A rest in place of a hold can earn partial credit with `rhythm.duration`.',
         },
         {
           kind: "sing",
@@ -1064,7 +1061,7 @@ export const U03: UnitSpec = {
           answer: ["code"],
           wave3: ["by-ear"],
           minutes: 1.75,
-          what: 'Auld Lang Syne\'s phrase by ear, the same way (`accepts: "any-key"`); hints escalate from "find home" to the first bar.',
+          what: 'Write Auld Lang Syne by ear (`accepts: "any-key"`, `durations: true`). Build four bars from `n("⟪0 ~ ~ ~⟫").scale("⟪C4⟫:major")`, one group per bar. Hear the repeated starts on home and the final sustained note.',
         },
         {
           kind: "make",
@@ -1079,11 +1076,15 @@ export const U03: UnitSpec = {
         brief:
           "Put the phrase you took down over the band, then write two more bars that answer it with the same shape at another height.",
         required: {
-          rule: "motif-reuse",
-          label: "The answer reuses the phrase's shape",
-          why: '`motif-reuse` on `@melody`, `unitBars: 1`, bars `[4, 4]` (its `minRatio` follows how the grader measures reuse; see the lesson): bars 3–4 echo bars 1–2 moved by one amount, the shape kept in degrees or in half steps (`shape: "either"`); from degree 6 the answer ends on home. The starter has the phrase and two empty bars.',
+          rule: "custom",
+          label:
+            "The call uses at least two different notes. Bars 3 and 4 move every note of the call by the same amount.",
+          why: "`transposed-copy` with `movingPhrase` compares both bars of the answer with both bars of the call on `@melody`. Keep the rhythm and move every note by the same number of degrees or the same number of half steps. Starting on degree 6 and ending on home is one option.",
         },
-        suggestions: ["ends on 1 (`ends-on-degree`)", "joined notes (`uses tb.legato`)"],
+        suggestions: [
+          "ends on 1 (`ends-on-degree`)",
+          "two different melody notes joined with `.legato()` (`melody-shape`)",
+        ],
         band: "band.two-chord-vamp",
         flavours: "The Band follows the flavour and key.",
       },
@@ -1199,24 +1200,19 @@ export const U03: UnitSpec = {
           exercise: "code-make",
           answer: ["code"],
           minutes: 3,
-          what: "Your eight-bar melody, home in bar 8.",
+          what: "Keep or change the first three bars. Write the pause and the four-bar reply, home in bar 8.",
         },
       ],
       wrapAt: 4,
       make: {
         brief:
-          "Write an eight-bar melody over the band. Let bar 4 pause on an open degree and bar 8 come home to 1. Acoustic guitar suits it.",
+          "Each bracket holds one bar. Finish the question on degree 2, 5 or 7 in bar 4. Start your answer in bar 5 and bring it home to degree 1 in bar 8. Start the tune in bar 1 and use at least two note names in each half. Leave rests where you want to breathe.",
         required: {
-          rule: "ends-on-degree",
-          label: "Ends on 1",
-          why: "`ends-on-degree` on `@melody`, `degrees: [\"1\"]`: the unit's goal. The starter's bar 8 ends on 2.",
+          rule: "custom",
+          label: "The melody moves in both halves, pauses on 2, 5 or 7 in bar 4 and comes home in bar 8",
+          why: "`melody-shape` checks the eight bars heard in the chorus. Held endings count. Reuse of the opening motif and the choice of instrument are optional.",
         },
-        suggestions: [
-          "eight bars (`bars` min 8)",
-          "mostly steps (`step-ratio` min 0.6)",
-          "bars 5–6 reuse bars 1–2 (`motif-reuse`)",
-          "on acoustic guitar (`sounds` contains `snd.acgtr`)",
-        ],
+        suggestions: ["Move mostly by step.", "Reuse an earlier bar’s shape.", "Try acoustic guitar."],
         band: "band.phrase-8bar",
         flavours:
           "The Band follows the flavour and key; `acgtr` is the indie kit's lead, unlocked here for every flavour.",
@@ -1226,7 +1222,7 @@ export const U03: UnitSpec = {
       mistakes: [
         "bar 8 ends on 5: `rubric.unmet` through the rubric matcher",
         "bars 5–6 unlike bars 1–2: `rubric.unmet`",
-        "the Make starter (ends on 2): `rubric.unmet`",
+        "the three-bar opening alone, or a pause with no reply, returns `rubric.unmet`",
       ],
       connects: {
         back: "Everything in U03: degrees, keys, steps and leaps, a phrase that comes home.",
@@ -1275,7 +1271,8 @@ export const U03: UnitSpec = {
     },
     make: {
       brief: "An eight-bar melody over `band.phrase-8bar` that comes home to 1.",
-      required: "M01: `ends-on-degree` 1 on `@melody` (with `step-ratio` 0.6 as a suggestion).",
+      required:
+        "M01 uses `melody-shape` to check a moving eight-bar melody that ends on C in bar 8. A pause on G in bar 4 and a `step-ratio` of 0.6 are suggestions.",
     },
     notes: [
       "Gated N03 is measured by the key-signature item and `fam.not.read` (its accidentals category opens at U03.L06).",

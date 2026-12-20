@@ -12,7 +12,7 @@ const ladder = (nudge: string, pointer: string, partial: string): HintLadder => 
   { text: partial },
   "auto",
 ];
-const PARTS = ["hats", "bass", "chords", "mel", "vox"] as const;
+const PARTS = ["perc", "bass", "chords", "mel", "vox"] as const;
 type Part = (typeof PARTS)[number];
 type Section = "Intro" | "Verse" | "Chorus" | "Outro";
 type Parts = Record<Part, string>;
@@ -20,14 +20,14 @@ type Changes = Partial<Record<Section, Partial<Parts>>>;
 const ORDER: Section[] = ["Intro", "Verse", "Chorus", "Outro"];
 const CHORD_DEGREES = "<[0,2,4] [-2,0,2] [-5,-3,-1] [-1,1,3]>";
 const FULL: Parts = {
-  hats: 's("hh*8")',
+  perc: 's("sh*8")',
   bass: 'note("<a1 f1 c2 g1>")',
   chords: `n("${CHORD_DEGREES}")`,
   mel: 'n("<[4 ~ 2 0] [2 ~ 0 ~] [4 2 4 ~] [1 ~ 6 ~]>")',
   vox: 'n("<[~ ~ 0 2] [~ 0 2 ~] [2 ~ ~ 4] [~ 1 ~ -1]>")',
 };
 const SOUND: Parts = {
-  hats: ".gain(.35)",
+  perc: ".gain(.35)",
   bass: '.s("ebass").lpf(700)',
   chords: '.scale("A3:minor").s("piano").gain(.5)',
   mel: '.scale("A4:minor").s("square").lpf(2000).gain(.5)',
@@ -47,44 +47,48 @@ const song = (changes: Changes = {}, peak = FULL, order = ORDER) =>
     ),
   );
 const CARVING: Changes = {
-  Intro: { hats: "silence" },
+  Intro: { perc: "silence" },
   Verse: { mel: "silence", vox: "silence" },
-  Outro: { hats: "silence", mel: "silence", vox: "silence" },
+  Outro: { perc: "silence", mel: "silence", vox: "silence" },
 };
 const REFERENCE = song(CARVING);
 const PEAK = code(...PARTS.map((part) => `${part}: ${FULL[part]}${SOUND[part]}`));
 const PEAK_FIRST = song(CARVING, FULL, ["Chorus", "Intro", "Verse", "Outro"]);
 const VERSE = code(...PARTS.map((part) => `${part}: ${CARVING.Verse?.[part] ?? FULL[part]}${SOUND[part]}`));
 const STARTER = song();
-const MODIFY_STARTER = STARTER.replace("const hatsIntro =", "⟪const hatsIntro =").replace(
-  "const voxOutro = voxChorus",
-  "const voxOutro = voxChorus⟫",
+const MODIFY_STARTER = song(
+  Object.fromEntries(
+    (["Intro", "Verse", "Outro"] as const).map((section) => [
+      section,
+      Object.fromEntries(PARTS.map((part) => [part, `⟪${part}Chorus⟫`])),
+    ]),
+  ),
 );
-const MAKE_PEAK = { ...FULL, hats: "silence", mel: "silence", vox: "silence" };
+const MAKE_PEAK = { ...FULL, perc: "silence", mel: "silence", vox: "silence" };
 const MAKE_STARTER = song({}, MAKE_PEAK);
-// Erased eighths retain their original length; hh*4 would lengthen the remaining hits.
+// Erased eighths retain their original length; sh*4 would lengthen the remaining hits.
 const ERASED = song({
-  Intro: { bass: "silence", hats: 's("hh ~ ~ ~ hh ~ ~ ~")' },
-  Verse: { hats: 's("hh ~ hh ~ hh ~ hh ~")' },
-  Outro: { hats: 's("hh ~ ~ ~ hh ~ ~ ~")' },
+  Intro: { bass: "silence", perc: 's("sh ~ ~ ~ sh ~ ~ ~")' },
+  Verse: { perc: 's("sh ~ sh ~ sh ~ sh ~")' },
+  Outro: { perc: 's("sh ~ ~ ~ sh ~ ~ ~")' },
 });
 const MASKED = song({
-  Intro: { hats: 'hatsChorus.mask("0")' },
+  Intro: { perc: 'percChorus.mask("0")' },
   Verse: { mel: 'melChorus.mask("0")', vox: 'voxChorus.mask("0")' },
-  Outro: { hats: 'hatsChorus.mask("0")', mel: 'melChorus.mask("0")', vox: 'voxChorus.mask("0")' },
+  Outro: { perc: 'percChorus.mask("0")', mel: 'melChorus.mask("0")', vox: 'voxChorus.mask("0")' },
 });
 const DIFFERENT = song({
   Intro: { mel: "silence", vox: "silence" },
-  Verse: { hats: "silence" },
-  Outro: { bass: "silence", hats: "silence" },
+  Verse: { perc: "silence" },
+  Outro: { bass: "silence", perc: "silence" },
 });
-const SAME_REMOVAL = song(Object.fromEntries(ORDER.map((section) => [section, { hats: "silence" }])));
+const SAME_REMOVAL = song(Object.fromEntries(ORDER.map((section) => [section, { perc: "silence" }])));
 const NEW_VERSE_NOTE = song({ ...CARVING, Verse: { ...CARVING.Verse, bass: 'note("<a1 f1 d2 g1>")' } });
 // The chorus retains the greatest density, but no longer contains the strings heard in the intro and verse.
 const THINNED_CHORUS = song({
   ...CARVING,
   Chorus: { vox: "silence" },
-  Intro: { hats: "silence", vox: FULL.vox },
+  Intro: { perc: "silence", vox: FULL.vox },
   Verse: { mel: "silence", vox: FULL.vox },
 });
 const MINIMAL = song({ Intro: { bass: "silence" }, Outro: { bass: "silence" } }, MAKE_PEAK);
@@ -117,7 +121,7 @@ const ARC: RubricRule = {
 const carvingHints = () =>
   ladder(
     "Compare the parts in each section with the fullest section. Where could a sound wait, so the peak has somewhere to grow?",
-    "The Intro, Verse and Outro consts choose what each part plays there. Keep the surviving notes in their original places.",
+    "The Intro, Verse and Outro parts choose what each instrument plays there. Keep the surviving notes in their original places.",
     "Let a sound wait through an opening section, then consider a different combination for the ending. A rest inside a pattern can also leave room.",
   );
 // The two musical mistakes share a code; the fidelity pins distinguish their details.
@@ -148,11 +152,11 @@ const corrections = (): TestCase[] => [
 ];
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
 const NONE = { roll: false, staff: false, keyboard: false } as const;
-const DRUMS = { band: "band.aeolian-4bar", tracks: ["drums"] } as const;
+const DRUMS = { band: "band.aeolian-4bar", tracks: ["drums"], feel: "straight" } as const;
 
 export default defineLesson({
   id: "A2.L08",
-  version: 2,
+  version: 5,
   title: "Peak First",
   objective: "Write the fullest section first, then make every other section by taking parts away.",
   key: { tonic: "A", mode: "minor" },
@@ -174,13 +178,15 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "hear-the-peak",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen for which parts sit out when the fullest loop becomes an intro, verse, chorus and outro.",
+          "Hear four bars with all five parts. Then count the song in four-bar sections. Which parts wait to enter? Where do all five first play together?",
         skills: [{ skill: "D09", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Rebuild the four sections in your head. When did the shaker enter? Where did the tune disappear? Check each section against its lines in the code.",
         items: [
           { code: PEAK, caption: "The complete palette together.", bars: 4 },
           { code: REFERENCE, caption: "The same palette spread across a song.", bars: 16 },
@@ -230,16 +236,16 @@ export default defineLesson({
             q: "choice",
             prompt: "Which labelled part was taken out of the intro?",
             options: [
-              { id: "hats", label: "hats" },
+              { id: "perc", label: "perc" },
               { id: "bass", label: "bass" },
               { id: "chords", label: "chords" },
             ],
-            correct: ["hats"],
+            correct: ["perc"],
           },
         ],
         hints: ladder(
           "Compare the opening with the fullest section. Which sound waits until later?",
-          "Follow the Intro const for each offered line, then compare it with that line's Chorus const.",
+          "Follow the Intro part for each offered line, then compare it with that line's Chorus part.",
           "A part with no notes in the intro leaves an empty row on the roll there, even while the Band plays.",
         ),
         feedbackText: {
@@ -247,7 +253,7 @@ export default defineLesson({
             "That part still sounds in the intro. Compare its row in bars 1–4 with bars 9–12, and look for the row that is empty only in the opening.",
         },
         tests: [
-          { name: "the omitted part", response: { answer: { choice: ["hats"] } }, expect: "pass" },
+          { name: "the omitted part", response: { answer: { choice: ["perc"] } }, expect: "pass" },
           {
             name: "the bass still playing",
             response: { answer: { choice: ["bass"] } },
@@ -300,7 +306,7 @@ export default defineLesson({
       id: "S5",
       kind: "compare",
       title: "Place the peak",
-      minutes: 0.5,
+      minutes: 1.75,
       ui: { panels: NONE, band: DRUMS },
       exercise: {
         kind: "identify",
@@ -308,7 +314,7 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Pick the version that builds to its fullest section and falls away afterwards. Both use exactly the same sections in a different order.",
+          "Listen to both 16-bar songs. Each uses the same four sections. Which saves the fullest section for later, then thins out again?",
         skills: [{ skill: "F06", w: 1 }],
         stimulus: { src: "code", code: REFERENCE, bars: 16, showCode: false },
         cue: { context: "none", countInBars: 0, click: false, replays: -1 },
@@ -316,8 +322,8 @@ export default defineLesson({
           ui: "choice",
           layout: "audio-cards",
           options: [
-            { id: "build", label: "Version A", audio: REFERENCE },
-            { id: "first", label: "Version B", audio: PEAK_FIRST },
+            { id: "build", label: "Version A", audio: REFERENCE, audioBars: 16 },
+            { id: "first", label: "Version B", audio: PEAK_FIRST, audioBars: 16 },
           ],
         },
         correct: { choice: ["build"] },
@@ -354,7 +360,7 @@ export default defineLesson({
         version: 2,
         role: "practice",
         prompt:
-          "Write your own fullest section in the Chorus consts, then make the intro, verse and outro by taking parts or notes away. The bass and chords are a starting point. Done when every section plays only what the fullest section plays at the same place, and at least one section leaves out a part or plays clearly fewer notes.",
+          "Write your own fullest section in the Chorus parts, then make the intro, verse and outro by taking parts or notes away. The bass and chords are a starting point. Done when every section plays only what the fullest section plays at the same place, and at least one section leaves out a part or plays clearly fewer notes.",
         skills: [
           { skill: "D09", w: 0.5 },
           { skill: "F06", w: 0.5 },
@@ -365,7 +371,7 @@ export default defineLesson({
         rubric: [CARVED, ARC],
         hints: ladder(
           "Start with what you want the fullest moment to sound like. Which of its sounds could wait elsewhere?",
-          "Write the Chorus consts before changing the Intro, Verse and Outro consts. Each later choice comes from that palette.",
+          "Write the Chorus parts before changing the Intro, Verse and Outro parts. Each later choice comes from that palette.",
           "Keep a surviving note's length and place when replacing neighbouring notes with rests. Let some sections leave out a whole sound too.",
         ),
         feedbackText: {

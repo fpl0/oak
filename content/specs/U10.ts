@@ -138,11 +138,11 @@ export const U10: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          "The loop is dark now: chords and bass in C minor over the drums. The tune only says home. Write a tune that sings me and le, degrees ♭3 and ♭6, and make it one you would loop.",
+          "Write a bridge tune on `mel:` using both me (♭3) and le (♭6). Keep the starter’s chords and root bass. Let the tune sound in both halves. Try ending on C or keeping the tune within an octave.",
         required: {
-          rule: "degree-set",
-          label: "The tune sings ♭3 and ♭6",
-          why: '`degree-set` with `contains: ["b3", "b6"]` on `@melody`, judged in C minor: me and le are the two notes that make a tune sound minor (♭7 also sits in natural minor, but a tune can be minor without it). The starter (C on beats 1 and 3) fails; the hook\'s tune in minor passes; a tune of 1 and 5 only fails.',
+          rule: "custom",
+          label: "The tune plays ♭3 and ♭6 over the C minor loop and its bass",
+          why: "`chart-phrase` listens for E♭ and A♭ in the bridge over Cm, Gm, A♭, Fm and their bass roots. A repeated four-bar tune and a longer answer both work.",
         },
         suggestions: [
           "the tune ends on 1 (`ends-on-degree`)",
@@ -255,15 +255,15 @@ export const U10: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          "A C major loop over the drums: chords, bass and a tune that ends on C. Move it to its relative minor, A minor, so the same notes find a new home and the tune ends there. Then, if you like, let it go back and forth: four bars in each key.",
+          "Move the chords, bass and tune to A minor. Keep the numbers in `n()` and change the three `.scale()` calls. Let the bass follow Am Em F Dm and the tune move home to A. You can keep bars 1–4 in C major if bars 5–8 move to A minor.",
         required: {
-          rule: "ends-on-degree",
-          label: "The tune ends on 1 in A minor",
-          why: '`ends-on-degree` with `degrees: ["1"]` on `@melody`, exercise key A minor. The starter (in C major, ending on C, which is ♭3 in A minor) fails; the three `.scale()` calls moved to `A…:minor` pass (the same `n` numbers, home on A); a patterned `.scale("<C4:major!4 A3:minor!4>")` ending in A minor passes. A tune moved to C minor (the wrong twin) ends on C and fails.',
+          rule: "custom",
+          label: "The loop and bass move to A minor, and a moving tune lands on A",
+          why: "`chart-phrase` checks Am, Em, F, Dm with bass roots and a moving line ending on A. The first four bars can stay on C, G, Am, F. The ear hears the same notes take a new home.",
         },
         suggestions: [
-          'the tune uses ♭3 (`degree-set`, `contains: ["b3"]`)',
-          "a bass on the roots (`matches` + `harmony` level `bass`, as U08.L01)",
+          "the tune uses ♭3, C (`degree-set`)",
+          "most strong beats land on chord notes (`chord-tones-strong`)",
         ],
         band: "band.axis-4bar",
         tracks: ["drums"],
@@ -360,11 +360,11 @@ export const U10: UnitSpec = {
       wrapAt: 3,
       make: {
         brief:
-          "The soul groove in A minor over the drums, with a tune of only 1 and 5. Rewrite the tune so it sings me, le and te: ♭3, ♭6 and ♭7. Lean le onto sol somewhere and let the last note land where it sounds finished to you.",
+          "Write the second verse on `mel:` using me (♭3), le (♭6) and te (♭7). Keep the chords and their bass roots. Let the tune sound in both halves. Try moving from le down to sol or bringing the last note home to A.",
         required: {
-          rule: "degree-set",
-          label: "The tune sings ♭3, ♭6 and ♭7",
-          why: '`degree-set` with `contains: ["b3", "b6", "b7"]` on `@melody`, key A minor. The starter (1 and 5) fails; the hook\'s tune extended with a G (te) passes; a tune that sings ♭3 and ♭6 but no G fails.',
+          rule: "custom",
+          label: "The tune plays ♭3, ♭6 and ♭7 over the minor groove and its bass",
+          why: "`chart-phrase` looks for C, F and G against the Am, Dm, F, Em loop with a root bass. The three notes may appear anywhere in the verse.",
         },
         suggestions: [
           "the tune ends on 1 (`ends-on-degree`)",
@@ -414,7 +414,7 @@ export const U10: UnitSpec = {
       meter: "4/4",
       bpm: 90,
       canDo: ["cd.read.minor-roman"],
-      uses: [...BASE, ...VOICED],
+      uses: [...BASE, ...VOICED, "tb.anchor"],
       steps: [
         {
           kind: "listen",
@@ -460,7 +460,7 @@ export const U10: UnitSpec = {
           answer: ["degree-pad"],
           minutes: 1.25,
           graded: true,
-          what: "From `fam.har.bass` level 5 (generator stimulus; gate U10.L04): the bass degree under each chord of a minor loop, four in a row (the pad offers `b3`, `b6`, `b7`).",
+          what: "From `fam.har.bass` level 5 (generator stimulus; gate U10.L04): the bass in minor over four bars. Enter four degrees or eight when the line moves on beat 3 (the pad offers `b3`, `b6`, `b7`).",
         },
         {
           kind: "make",
@@ -473,15 +473,15 @@ export const U10: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          "A loop in A minor over the drums, i–iv–v–i, all minor chords. Rewrite it with at least two of the key's major chords, III, VI or VII, put a bass under it, and choose where the lift comes.",
+          "Rewrite the four bars before the chorus. Keep at least one minor chord and bring in two different major chords from III, VI and VII. Sound a chord in every bar. Try a bass on the roots or a tune that lands on chord notes.",
         required: {
-          rule: "contains-rn",
-          label: "Two bars or more on III, VI or VII",
-          why: '`contains-rn` with `rn: ["III", "VI", "VII"]`, `min: 2`, key A minor (numerals graded by degree and quality: `iii` or a C minor chord does not count). The starter i–iv–v–i fails; the hook\'s i–iv–VII–III passes; i–VI–VII–i passes.',
+          rule: "custom",
+          label: "Two different major chords lift a minor loop in bars 1–4",
+          why: "`triad-phrase` listens for at least one minor chord and two different major chords from C, F and G. The lift may come anywhere in the four bars.",
         },
         suggestions: [
-          "a bass on the roots (`matches` + `harmony` level `bass`)",
-          "a tune with chord tones on beats 1 and 3 (`chord-tones-strong`, `minRatio: 0.6`)",
+          "bass on most chord roots (`bass-line`)",
+          "a tune with chord notes on beats 1 and 3 (`chord-tones-strong`)",
         ],
         band: "band.axis-4bar",
         tracks: ["drums"],
@@ -583,17 +583,13 @@ export const U10: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          "Over the drums, a minor groove that only rocks between Am and Dm. Make it the Aeolian loop, i–VI–III–VII, one chord a bar, and arrange it: a bass that drives, a sound and a room for the chords, a tune that comes home on A.",
+          "Build the first two choruses on the Aeolian loop, i VI III VII. Start on Am, one chord per bar, and start each bass bar on the same root. Keep a moving tune in both halves. Try a new sound for the chords and bring the tune home to A.",
         required: {
-          rule: "progression",
-          label: "The loop is i–VI–III–VII",
-          why: '`progression` with `schema: "schema.aeolian"`, key A minor (triad core, so Am7 Fmaj7 Cmaj7 G7 pass). The starter (i–iv–i–iv) fails; the hook passes; the loop started on VI (F C G Am) passes only if rotation is allowed: it is not (`allowRotation: false`), because starting on home is the point of the lesson.',
+          rule: "custom",
+          label: "The chords play i VI III VII with matching bass roots and a moving tune",
+          why: "`chart-phrase` checks Am, F, C, G in both turns, bass roots at each change and a moving tune. A chord can repeat within its bar and the tune can answer itself.",
         },
-        suggestions: [
-          "the tune ends on 1 (`ends-on-degree`)",
-          "a bass on the roots (`matches` + `harmony` level `bass`)",
-          "three parts or more (`tracks`, `min: 3`)",
-        ],
+        suggestions: ["the tune ends on A (`ends-on-degree`)", "the tune stays within an octave (`range`)"],
         band: "band.axis-4bar",
         tracks: ["drums"],
         flavours:
@@ -631,20 +627,20 @@ export const U10: UnitSpec = {
       author: "U10c",
       idea: "In natural minor, v (Em) leaves home without a pull: its 3rd, G, is a whole step below A. Raise degree 7 a half step (G♯) and v becomes a major V whose 3rd is a leading tone, a half step below home: V–i lands the way V–I does in major. The scale with the raised 7 is harmonic minor.",
       hook: {
-        hear: "A minor ballad loop i–iv–v–i (Am Dm Em Am) on a Rhodes, then the same four bars with E major in bar 3: the tune climbs E to G♯ to A and the loop lands. Both within 23 seconds.",
-        code: `${T(84)}chords: chord("<Am Dm Em Am Am Dm E Am>").voicing().s("rhodes").room(.3)\nbass: chord("<Am Dm Em Am Am Dm E Am>").rootNotes(2).s("fingerbass").lpf(800)\nmel: n("<[4 ~ 2 0] [3 ~ 5 3] [4 ~ 1 ~] [0 ~ ~ ~] [4 ~ 2 0] [3 ~ 5 3] [4 ~ 6 ~] [7 ~ ~ ~]>").scale("A3:harmonic:minor").s("piano")`,
+        hear: "Am Dm Em Am, then Am Dm E Am. E G A becomes E G♯ A. Only G rises in the tune and the Rhodes chord. Both climbs land on A4.",
+        code: `${T(84)}chords: chord("<Am Dm Em Am Am Dm E Am>").voicing().s("rhodes").room(.3)\nbass: chord("<Am Dm Em Am Am Dm E Am>").rootNotes(2).s("fingerbass").lpf(800)\nmel: n("<[4 ~ 2 0] [3 ~ 5 3] [4 ~ 6 ~] [7 ~ ~ ~]>").scale("<A3:minor!4 A3:harmonic:minor!4>").s("piano")`,
       },
       key: A_MINOR,
       meter: "4/4",
       bpm: 84,
       canDo: ["cd.compose.harmonic-minor"],
-      uses: [...BASE, ...VOICED, "scale.harmonic-minor"],
+      uses: [...BASE, ...VOICED, "tb.anchor", "tb.dict.triads", "tb.mode.below", "scale.harmonic-minor"],
       steps: [
         {
           kind: "listen",
           exercise: "listen",
           minutes: 0.5,
-          what: "Two items: i–iv–v–i, then i–iv–V–i with the tune's leading tone. Which one lands?",
+          what: "Sing the two approaches to A over i–iv–v–i and i–iv–V–i. Which final step is smaller?",
         },
         {
           kind: "predict",
@@ -694,15 +690,15 @@ export const U10: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          "The Aeolian loop, Am F C G, circles: G steps up to home without a pull. Give it a landing, a major V that goes home to i: E in place of G, or four more bars that end E Am. Then shape the tune around that landing. (Learner review: the Make starts from U10.L05's loop instead of repeating the modify step's Em, and the learner chooses where the V goes, the verse-and-chorus shape of C4.)",
+          "Give the last chorus a pull home. Lead E major straight into Am and let the bass move E to A with it. Keep chords and bass in each bar and a moving tune in both halves. Try replacing G with E, or end an eight-bar version on E Am. G♯ in the tune can help.",
         required: {
-          rule: "contains-rn",
-          label: "A major V that goes home to i",
-          why: '`contains-rn` with `rn: ["V"]`, `min: 1`, `mustResolve: true`, key A minor: the C4 rule, met once. The starter (Am F C G, no V) fails, and so does Am F C Em; Am F C E passes (the loop wraps home) and so does Am F C G Am F E Am; E written but followed by F fails ("one doesn\'t resolve").',
+          rule: "custom",
+          label: "E major pulls home to Am in the chords and bass, with a moving tune",
+          why: "`minor-turn` hears E to Am within the eight-bar chorus or across its loop point. The bass lands on both roots. The starter can be the learner’s U10.L05 sketch or Oak’s copy.",
         },
         suggestions: [
-          'the tune climbs through ti to do (`degree-set`, `contains: ["7"]`)',
-          "the tune ends on 1 (`ends-on-degree`)",
+          "G♯, the raised seventh, in the tune (`degree-set`)",
+          "the tune ends on A (`ends-on-degree`)",
         ],
         band: "band.axis-4bar",
         tracks: ["drums"],
@@ -748,7 +744,16 @@ export const U10: UnitSpec = {
       meter: "4/4",
       bpm: 100,
       canDo: ["cd.hear.andalusian"],
-      uses: [...BASE, ...VOICED, ...NAMES, "snd.acgtr", "scale.harmonic-minor"],
+      uses: [
+        ...BASE,
+        ...VOICED,
+        ...NAMES,
+        "tb.anchor",
+        "tb.dict.triads",
+        "tb.mode.below",
+        "snd.acgtr",
+        "scale.harmonic-minor",
+      ],
       steps: [
         {
           kind: "listen",
@@ -761,7 +766,7 @@ export const U10: UnitSpec = {
           exercise: "predict",
           answer: ["choice"],
           minutes: 0.5,
-          what: "The bass is A G F E: does it step down, step up, or leap? And what comes after E? (`choose`: back to A / on down to D / stays on E)",
+          what: "Trace only the roots A G F E. What is the next downbeat? (`choose`: back to A / on down to D / stays on E)",
         },
         {
           kind: "investigate",
@@ -805,16 +810,13 @@ export const U10: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          "The bass already walks down, A G F E, but the guitar strums Am over every note. Give each bass note its chord, i–VII–VI–V, then make the descent yours: one chord a bar or two (`<[Am G] [F E]>`, the bass to match), a tune that hangs on the V, a sound, a room. (Learner review: the Make no longer repeats the modify step's one-chord fix; the learner writes the cadence from its bass line.)",
+          "Open the song with i VII VI V over a bass walking down A G F E. Play one chord a bar, or two with `<[Am G] [F E]>`. Put the matching root first in the bass at each change. Try adding a tune that hangs on V.",
         required: {
-          rule: "progression",
-          label: "The loop is i–VII–VI–V",
-          why: '`progression` with `schema: "schema.andalusian"`, key A minor (triad core). The starter (Am over the walking bass) fails, and so does Am G F Em; Am G F E passes, on any sound and in any rhythm, two chords a bar included.',
+          rule: "custom",
+          label: "The chords play i VII VI V over a bass walking down A G F E",
+          why: "`chart-phrase` checks the first four bars. Each step in the walk must go down. One chord per bar and a repeating two-bar version both work, with room for fills.",
         },
-        suggestions: [
-          "the bass steps down (`step-ratio` on `bass`, `min: 0.5`)",
-          'the tune holds a note of the V chord in bar 4 (`chord-tones-strong`, `strength: "downbeat"`, `minRatio: 0.75`)',
-        ],
+        suggestions: ["a tune whose downbeats fit the chords (`chord-tones-strong`)"],
         band: "band.axis-4bar",
         tracks: ["drums"],
         flavours: "Drums from the Band; jazz-soul swaps `acgtr` for `rhodes` and `fingerbass` for `upright`.",
@@ -911,15 +913,15 @@ export const U10: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          "Over the drums, Am Dm E Am and a tune in natural minor that ends by jumping to A. Rewrite the end so it climbs home by steps through the raised 6 and 7, F♯ and G♯, over the E chord; come down in natural minor wherever the tune falls.",
+          "Write the four-bar ending. Keep Am Dm E Am and the bass roots. Let the tune climb F♯ to G♯ over E in bar 3, then step up to A over Am in bar 4. Try natural minor for a fall earlier in the tune, and let A be your final note.",
         required: {
-          rule: "degree-set",
-          label: "The tune climbs through raised 6 and 7",
-          why: '`degree-set` with `contains: ["6", "7"]` on `@melody`, key A minor (F♯ is 6 and G♯ is 7, spelled against major). The starter (natural minor only) fails; the hook passes; harmonic minor alone (G♯ but F) fails.',
+          rule: "custom",
+          label: "The tune climbs F♯, G♯, A over E major and Am in bars 3 and 4",
+          why: "`chart-phrase` hears raised 6 and 7 in order, rising a whole step then a half step to home in the actual four-bar ending. Repeated notes and rests between steps are welcome.",
         },
         suggestions: [
-          "the tune ends on 1 (`ends-on-degree`)",
-          'the tune also uses ♭6 or ♭7 coming down (`degree-set`, `contains: ["b6"]`)',
+          "the tune’s last note is A (`ends-on-degree`)",
+          "F natural also appears in the tune (`degree-set`)",
         ],
         band: "band.axis-4bar",
         tracks: ["drums"],
@@ -955,10 +957,10 @@ export const U10: UnitSpec = {
     {
       id: "U10.L09",
       author: "U10d",
-      idea: "Two minor spirituals, Go Down Moses and Wayfaring Stranger, carry everything in this unit: me and le, a melody that climbs with raised notes, a key home that a tune can feel without a single chord. Take one down by ear, sing the other from the page, and arrange one as a ballad with strings and a delay.",
+      idea: "Take the opening of Go Down Moses down by ear in A minor, read the answer from a lead sheet and arrange both halves over strings and upright bass. Distinguish repeated attacks from a hold and hear how the raised 7 leads home.",
       hook: {
-        hear: "Over a soft pulse: a strings pad on i–VI–VII–i in A minor, an upright bass, and a slow piano line with an echo after every note. The texture the spirituals will be arranged in.",
-        code: `${T(76)}pad: n("[0,2,4]").add(n("<0 5 6 0>")).scale("A2:minor").s("strings").gain(.6)\nbass: n("<0 5 6 0>").scale("A1:minor").s("upright")\nmel: n("<[4 ~ ~ 2] [0 ~ 2 ~] [1 ~ ~ ~] [0 ~ ~ ~]>").scale("A3:minor").s("piano").delay(.3)`,
+        hear: "A strings pad on i–VI–V–i in A minor, an upright bass and a piano line with an echo after each note. Hear the same chords under the opening of the spiritual.",
+        code: `${T(76)}pad: n("<0 5 4 0>").add(n("[0,2,4]")).scale("A2:harmonic:minor").s("strings").gain(.6)\nbass: n("<0 5 4 0>").scale("A1:harmonic:minor").s("upright")\nmel: n("<[4 ~ ~ 2] [0 ~ 2 ~] [1 ~ ~ ~] [0 ~ ~ ~]>").scale("A4:harmonic:minor").s("piano").delay(.3)`,
       },
       key: A_MINOR,
       meter: "4/4",
@@ -979,19 +981,14 @@ export const U10: UnitSpec = {
           minutes: 2,
           graded: true,
           wave3: ["by-ear"],
-          what: 'Go Down Moses, the refrain phrase ("Let my people go", from the answer key of content/repertoire/go-down-moses, in A minor): write the `mel:` line by ear over the given pad (`byEar`: A/B at the bar, rates 1, 0.75, 0.5; `accepts: "any-octave"`; `melody` matcher, `key-relative`, pass 0.85). Given: meter, key, home, the first note and the rhythm skeleton (contracts §6.12).',
+          what: "Go Down Moses, the pickup and first two full bars. A minor, given pad and bass, pickup note and rhythm on home. Write pitches by ear in any octave with bar-by-bar comparison at 1, 0.75 or 0.5 speed. `melody`, `octave-free`, `durations: true`, pass 0.85. Shortening a hold earns partial credit with `rhythm.duration`.",
         },
         {
           kind: "sing",
           exercise: "sing",
           minutes: 1.5,
           wave3: ["sight-sing"],
-          what: 'Sight-sing the first phrase of Wayfaring Stranger from the lead sheet (`mode: "sight"`, `showLeadSheet: true`, its own `meter` and pickup as the answer key gives them, `labels: "syllables"`, `fallback: "identify"`: in Quiet mode, name the phrase\'s last three degrees).',
-        },
-        {
-          kind: "see",
-          minutes: 0.5,
-          what: "The transcribed Go Down Moses phrase as a lead sheet in A minor: an empty key signature, a G♯ written as an accidental where the tune climbs, the chord symbols above.",
+          what: 'Read the four-bar second line of Go Down Moses without the pickup. The lead sheet shows Am F E Am and a G♯ accidental in the tune (`mode: "sight"`, `showLeadSheet: true`, `labels: "syllables"`, `fallback: "identify"` in Quiet mode).',
         },
         {
           kind: "modify",
@@ -999,7 +996,7 @@ export const U10: UnitSpec = {
           answer: ["code"],
           minutes: 1.25,
           graded: true,
-          what: 'Play from the page (U10\'s): the next phrase of Go Down Moses on the staff only (no code, no roll); write it as `n()` over `.scale("A3:minor")`, with the raised note as the step asks (`events`, octave-free, `tracks: ["mel"]`). Starter: `mel: n("⟪…⟫").scale("A3:minor")`.',
+          what: 'Write the two-bar answer from the page over E and Am in `mel: n("⟪…⟫").scale("A4:harmonic:minor")`. Keep the two quick G♯s, a beat of rest and a final whole note. `events`, octave-free, `onsets+durations` on `mel`.',
         },
         {
           kind: "make",
@@ -1016,7 +1013,7 @@ export const U10: UnitSpec = {
         required: {
           rule: "matches",
           label: "The tune is the spiritual's phrase",
-          why: '`matches` against the answer key\'s refrain phrase with `{ m: "melody", pitch: "key-relative", wPitch: 0.8, wRhythm: 0.2, rhythmTol: [1, 16] }`, `min: 0.85`: the learner\'s arrangement carries the tune they took down (any octave, any sound, any key with the same degrees). The starter (the phrase\'s rhythm on one note) fails.',
+          why: 'Compare the complete first line, pickup included, with `matches` on `mel` using `pitch: "key-relative"`, `wPitch: 0.8`, `wRhythm: 0.2`, `rhythmTol: [1, 16]` and `durations: true`. At `min: 0.9` a single slip passes. Two G naturals replacing the raised 7s fail.',
         },
         suggestions: [
           "an echo on the tune (`uses` `tb.delay`)",
@@ -1048,13 +1045,11 @@ export const U10: UnitSpec = {
           "The unit's second record moment: a 150-year-old spiritual the learner took down by ear, arranged with strings, an upright and an echoing piano, a minor ballad that sounds finished.",
         pace: "One idea: minor by ear and from the page, on real tunes. `strings` and `.delay()` are two sounds, not a topic (space is A1.L04's); no new theory.",
         return:
-          "The Coda says: you can transcribe and sight-sing a minor folk tune; `strings` and `.delay()` are yours. Next: the gym, then the minor checkpoint, and after it C4, your minor ballad.",
+          "The Coda names the minor tune you began by ear, pickup included. You can now use `strings` and `.delay()`. Next: the gym, then the minor checkpoint, and after it C4, your minor ballad.",
       },
       notes: [
-        "Evaluated: the hook plays Am F G Am (A C E, F A C, G B D) on `strings`, A F G A on `upright`, and E C | A C | B | A on piano with `.delay(.3)`. `snd.strings` and `tb.delay` unlock here (tb.delay's other site is A1.L04, contracts §3.1 rule 11).",
-        "Repertoire (contracts §2.8): Go Down Moses (spiritual; Jubilee Songs, as Sung by the Fisk Jubilee Singers, 1872; A minor, 4/4) and Wayfaring Stranger (trad; 3/4, D minor in content/repertoire/index.ts). author:repertoire writes both answer keys from the cited editions with `verifiedBy`; this spec does not pin their notes. The lesson uses whole phrases from the answer keys: after U07.L08 pickups are allowed (declared as `pickup` metadata), but before U13.L03 a fragment may not need a dot or a tie, so the setting plain-rhythms any dotted value (the `setting` line of the fragment says how) or the step picks a phrase that has none.",
-        "Wayfaring Stranger is sung in its own 3/4 (`meter: \"3/4\"` and `bpm` on the sing exercise); the lesson and its Band stay in 4/4. If the answer key's phrase needs a dot or a tie, the sight-singing step uses Go Down Moses's second phrase instead and Wayfaring Stranger moves to the ladder (L5).",
-        "If an answer key is not verified when the author starts, the lesson is held (check 2 names the missing song) rather than written from memory.",
+        "The hook plays Am F E Am on strings, A F E A on upright and E C | A C | B | A on piano with `.delay(.3)`.",
+        "Go Down Moses, the first two lines of the verse in 4/4. The setting simplifies the answer to two eighths followed by a quarter rest and holds home for a full bar. Wayfaring Stranger moves to ladder L5.",
       ],
     },
   ],
@@ -1146,7 +1141,7 @@ export const U10: UnitSpec = {
             "Optional: `strings` and `.delay()` (U10.L09) in the chorus only, for the lift.",
           ],
           checks: [
-            "The whole rubric of contracts §6.6 C4 (content/capstones.ts): verse `progression` = `schema.aeolian`; `contains-rn` V (major, with the raised 7) followed by i, ≥ 1 (`mustResolve: true`); melody `degree-set` contains ♭3 and ♭6; `ends-on-degree` 1 over i (planned feature `ends-on-degree.over`); `tempo-bpm` 60–95.",
+            "The whole rubric of contracts §6.6 C4 (content/capstones.ts): verse `progression` = `schema.aeolian`; `contains-rn` V (major, with the raised 7) followed by i in the first chorus, ≥ 1 (`mustResolve: true`); melody `degree-set` contains ♭3 and ♭6; `ends-on-degree` 1 over i (planned feature `ends-on-degree.over`); `tempo-bpm` 60–95.",
             'Release is allowed once every required line is met and the latest passing check graded the code being released (c1: an edited draft says "Check again before you release"); the tutor review (contracts §10.6) is offered before release and never affects pass or fail.',
           ],
           ends: "Review offered (`review: true`), then release (`release: true`): album track C4 v1 with a recording, a tree-ring cover drawn from the code, deterministic liner notes and the learner's own line. Milestone ms.06 shows once C4 and C5 are both released (content/milestones.ts).",

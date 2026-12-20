@@ -16,6 +16,7 @@ import { resolveSection, sectionsFromAst } from "../analyze/sections.ts";
 import { selectTrack } from "../analyze/tracks.ts";
 import { formView } from "../analyze/wave5-views.ts";
 import type { Normalized, SectionInfo } from "../types.ts";
+import { arrangementIssue } from "./arrangement-goals.ts";
 import type { RubricContext } from "./context.ts";
 import type { CorrectionDeps, CorrectionEval, CorrectionRule } from "./corrections-rules.ts";
 import { placeText } from "./corrections-rules.ts";
@@ -182,7 +183,11 @@ const onsetsIn = (pc: Piece, from: number, to: number): number =>
   pc.tracks.reduce((a, t) => a + t.events.filter((e) => barOf(e) >= from && barOf(e) < to).length, 0);
 const tracksIn = (pc: Piece, from: number, to: number): string[] =>
   pc.tracks.filter((t) => t.events.some((e) => barOf(e) >= from && barOf(e) < to)).map((t) => t.name);
-const sectionName = (s: SectionInfo): string => s.tag;
+const isLetterTag = (tag: string): boolean => /^[a-z]\d*$/.test(tag);
+const sectionTag = (tag: string): string => (isLetterTag(tag) ? tag.toUpperCase() : tag);
+const sectionName = (s: SectionInfo): string => sectionTag(s.tag);
+const theSection = (s: SectionInfo): string =>
+  isLetterTag(s.tag) ? `section ${sectionName(s)}` : `the ${s.tag}`;
 
 // --- ends-on-purpose ------------------------------------------------------------------------------------------
 
@@ -407,6 +412,10 @@ function finalHit(pc: Piece, ctx: RubricContext, sigs: readonly string[]): strin
 const endsOnPurpose: (deps: CorrectionDeps) => CorrectionRule = (deps) => (n, ctx, p) => {
   const pc = readPiece(n, ctx, p, deps, false);
   if (isEval(pc)) return pc;
+  if (p.song === true) {
+    const issue = arrangementIssue(n, ctx, "outro");
+    if (issue) return issue;
+  }
   const asked = strs(p, "modes")?.filter((m): m is EndMode => (END_MODES as readonly string[]).includes(m));
   const modes: readonly EndMode[] = asked && asked.length > 0 ? asked : END_MODES;
   const span: [number, number] = pc.sections
@@ -430,7 +439,7 @@ const endsOnPurpose: (deps: CorrectionDeps) => CorrectionRule = (deps) => (n, ct
   }
   const last = pc.sections?.[pc.sections.length - 1];
   const what = last
-    ? `the last section (the ${sectionName(last)}) plays on like the rest`
+    ? `the last section (${theSection(last)}) plays on like the rest`
     : `the last ${plural(span[1] - span[0], "bar")} play on like the rest`;
   return {
     ok: false,
@@ -487,6 +496,10 @@ const CARVED_THIN = 0.75;
 const carved: (deps: CorrectionDeps) => CorrectionRule = (deps) => (n, ctx, p) => {
   const pc = readPiece(n, ctx, p, deps, true);
   if (isEval(pc)) return pc;
+  if (p.song === true) {
+    const issue = arrangementIssue(n, ctx, "carve");
+    if (issue) return issue;
+  }
   const sections = pc.sections as SectionInfo[];
   const minDiffer = num(p, "minDiffer", 2);
   const d = densestSection(pc, sections);
@@ -499,7 +512,7 @@ const carved: (deps: CorrectionDeps) => CorrectionRule = (deps) => (n, ctx, p) =
         ok: false,
         value: 0,
         target: 1,
-        detail: `${nameWord(t.name)} plays in the ${where ? sectionName(where) : "piece"} but not in the ${sectionName(d)}, your fullest section: write the fullest section first with every part, then take parts out`,
+        detail: `${nameWord(t.name)} plays in ${where ? theSection(where) : "the piece"} but not in ${theSection(d)}, your fullest section: write the fullest section first with every part, then take parts out`,
         where: { track: t.name },
       };
     }
@@ -519,7 +532,7 @@ const carved: (deps: CorrectionDeps) => CorrectionRule = (deps) => (n, ctx, p) =
           ok: false,
           value: 0,
           target: 1,
-          detail: `${nameWord(t.name)} plays something in the ${sectionName(s)} (${barText(b, ctx)}) that it does not play at that place in the ${sectionName(d)}, your fullest section: make the other sections by taking parts or notes out of the ${sectionName(d)}, not by writing or moving notes`,
+          detail: `${nameWord(t.name)} plays something in ${theSection(s)} (${barText(b, ctx)}) that it does not play at that place in ${theSection(d)}, your fullest section: make the other sections by taking parts or notes out of ${theSection(d)}, not by writing or moving notes`,
           where: { bar: barNo(b, ctx), track: t.name },
         };
       }
@@ -552,13 +565,13 @@ const carved: (deps: CorrectionDeps) => CorrectionRule = (deps) => (n, ctx, p) =
       detail:
         count === 1
           ? "every section plays the same parts with about as many notes: take some parts out of some sections, or thin them out"
-          : `${count} different versions of the ${sectionName(d)}; the brief asks for ${minDiffer}: take different parts or notes out of another section`,
+          : `${count} different versions of ${theSection(d)}; the brief asks for ${minDiffer}: take different parts or notes out of another section`,
     };
   return {
     ok: true,
     value: count,
     target: minDiffer,
-    detail: `every section is the ${sectionName(d)} with parts or notes taken out (${count} different versions)`,
+    detail: `every section is ${theSection(d)} with parts or notes taken out (${count} different versions)`,
   };
 };
 
@@ -604,6 +617,30 @@ interface Shift {
 }
 
 /**
+ * A melody can repeat a rhythm while changing pitch every bar. Look for an extra rest at the seam in the
+ * occupied beats (including held notes), with at least two full repeats as evidence. Read from the seam
+ * outwards on either side. An ordinary rest in the pattern and a whole bar of silence are not partial gaps.
+ */
+function rhythmicGap(track: string, bars: string[][], edge: string[], side: "stops" | "late"): Shift | null {
+  const mask = (beats: string[]) => beats.map((beat) => (beat ? "x" : "-")).join("");
+  const pattern = bars.map(mask);
+  const period = periodOfSigs(pattern);
+  if (!period || pattern.length < 2 * period) return null;
+  const want = pattern[period - 1] as string;
+  const got = mask(edge);
+  if (got === want || !got.includes("x")) return null;
+  const gap = side === "stops" ? got.lastIndexOf("x") + 1 : got.indexOf("x");
+  if (side === "stops" ? got.slice(0, gap) !== want.slice(0, gap) : got.slice(gap) !== want.slice(gap))
+    return null;
+  // A beat that was silent in the pattern can belong to either side of the change.
+  if (side === "stops") {
+    const beats = gap - edge.length;
+    return { track, kind: side, beats, span: [beats, want.indexOf("x", gap) - edge.length] };
+  }
+  return { track, kind: side, beats: gap, span: [want.lastIndexOf("x", gap - 1) + 1, gap] };
+}
+
+/**
  * How a track moves at the seam `b` between sections `a` and `c`: off the bar line (a `Shift`), on it ("bar"), or not
  * at all (null). The bar before the seam is compared with what the track's own loop in section `a` would play there,
  * and the bar after it with what its loop in `c` plays; a difference that runs from some beat to the bar line (or
@@ -617,14 +654,34 @@ function moveAt(
   wholeBars = false,
 ): Shift[] | "bar" | null {
   const b = c.startBar;
-  const sigsOf = (bar: number): string => beatSigs(t, bar, u).join("/");
-  const aBars = Array.from({ length: a.bars - 1 }, (_, i) => sigsOf(a.startBar + i));
-  const cBars = Array.from({ length: c.bars - 1 }, (_, i) => sigsOf(b + 1 + i));
+  const before = Array.from({ length: a.bars - 1 }, (_, i) => beatSigs(t, a.startBar + i, u));
+  const after = Array.from({ length: c.bars - 1 }, (_, i) => beatSigs(t, b + 1 + i, u));
+  const aBars = before.map((beats) => beats.join("/"));
+  const cBars = after.map((beats) => beats.join("/"));
   // The bar the track's own loop would play just before the seam (from section `a`) and just after it (from `c`).
   const qa = aBars.length >= 2 ? periodOfSigs(aBars) : aBars.length === 1 ? 1 : null;
   const qc = cBars.length >= 2 ? periodOfSigs(cBars) : cBars.length === 1 ? 1 : null;
-  const expA = qa === null ? null : b - 1 - qa;
-  const expC = qc === null ? null : b + qc;
+  // A fill at the *other* end of the verse need not hide a whole bar's
+  // rest here. Insist on two complete repeats of the nearby one- or
+  // two-bar pattern, and only use this fallback for a silent bar.
+  const nearby = (bars: string[], edge: number) => {
+    if (!wholeBars || !beatSigs(t, edge, u).every((s) => s === "")) return null;
+    const run = bars.slice(0, 4);
+    const q = periodOfSigs(run);
+    return q !== null && run.length >= 2 * q ? q : null;
+  };
+  // A single crash in bar two of a four-bar section is not a two-bar
+  // pattern. Before inferring a missing bar, require evidence of the
+  // expected bar twice. Otherwise matching rests can invent a repetition.
+  const atEdge = (bars: string[], edge: number, q: number | null) => {
+    if (!wholeBars || !beatSigs(t, edge, u).every((s) => s === "")) return q;
+    if (q !== null && bars.filter((s) => s === bars[q - 1]).length >= 2) return q;
+    return nearby(bars, edge);
+  };
+  const lastPeriod = atEdge([...aBars].reverse(), b - 1, qa);
+  const firstPeriod = atEdge(cBars, b, qc);
+  const expA = lastPeriod === null ? null : b - 1 - lastPeriod;
+  const expC = firstPeriod === null ? null : b + firstPeriod;
   const shifts: Shift[] = [];
   const silent = (s: string): boolean => s === "";
   if (expA !== null) {
@@ -640,9 +697,8 @@ function moveAt(
     const atSeam = beatSigs(t, b, u);
     const wholeEarly =
       wholeBars &&
-      k === 0 &&
-      diff.every(Boolean) &&
-      (got.every(silent) || got.every((g, j) => g === atSeam[j]));
+      diff.some(Boolean) &&
+      (got.every(silent) || (diff.every(Boolean) && got.every((g, j) => g === atSeam[j])));
     if (wholeEarly)
       shifts.push({ track: t.name, beats: -u, kind: got.every(silent) ? "stops" : "early", span: [-u, -u] });
     else if (suffix) {
@@ -661,16 +717,16 @@ function moveAt(
     const got = beatSigs(t, b, u);
     const want = beatSigs(t, expC, u);
     const diff = got.map((g, j) => g !== want[j]);
-    const k = diff.lastIndexOf(true) + 1;
+    // A kick on beats 1 and 3 has rests in its ordinary bar. A whole
+    // missing bar still delays the part by a full bar, not three beats.
+    const emptyBar = wholeBars && got.every(silent) && diff.some(Boolean);
+    const k = emptyBar ? u : diff.lastIndexOf(true) + 1;
     // Carrying on is playing what the track played in `a` (its loop's bar there) past the bar line.
     const prev = beatSigs(t, expA ?? b - 1, u);
     // `wholeBars` (W5): the whole bar after the seam differs from the loop and is silence or the bar before the
     // seam (the section before, carried a bar on).
     const wholeLate =
-      wholeBars &&
-      k === u &&
-      diff.every(Boolean) &&
-      (got.every(silent) || got.every((g, j) => g === prev[j]));
+      emptyBar || (wholeBars && k === u && diff.every(Boolean) && got.every((g, j) => g === prev[j]));
     const prefix =
       (k <= u - 1 || wholeLate) &&
       k >= 1 &&
@@ -698,12 +754,17 @@ function moveAt(
     }
   }
   if (shifts.length > 0) return shifts;
+  const last = beatSigs(t, b - 1, u);
+  const first = beatSigs(t, b, u);
+  const gap =
+    rhythmicGap(t.name, before.reverse(), last, "stops") ?? rhythmicGap(t.name, after, first, "late");
+  if (gap) return [gap];
   // A track silent in the bars on both sides of the bar line does not mark it, whatever it plays later (a crash in
   // the second bar of the next section; X14 round 2, A2.L09 S7).
-  if (beatSigs(t, b - 1, u).every(silent) && beatSigs(t, b, u).every(silent)) return null;
+  if (last.every(silent) && first.every(silent)) return null;
   // No shift: does the track change at all across the seam (its bars in `a` against its bars in `c`)?
-  const setA = new Set(aBars.length > 0 ? aBars : [sigsOf(b - 1)]);
-  const setC = new Set(cBars.length > 0 ? cBars : [sigsOf(b)]);
+  const setA = new Set(aBars.length > 0 ? aBars : [last.join("/")]);
+  const setC = new Set(cBars.length > 0 ? cBars : [first.join("/")]);
   const changes = setA.size !== setC.size || [...setA].some((x) => !setC.has(x));
   return changes ? "bar" : null;
 }
@@ -717,8 +778,8 @@ const shiftText = (s: Shift, next: SectionInfo, u: number): string => {
       : s.kind === "late"
         ? `${nameWord(s.track)} comes in ${beats} late`
         : s.kind === "carries"
-          ? `${nameWord(s.track)} carries on ${beats} into the ${sectionName(next)}`
-          : `${nameWord(s.track)} changes ${beats} into the ${sectionName(next)}`;
+          ? `${nameWord(s.track)} carries on ${beats} into ${theSection(next)}`
+          : `${nameWord(s.track)} changes ${beats} into ${theSection(next)}`;
 };
 
 /** Drum onsets of the given drum tracks in [from, to) cycles. */
@@ -819,7 +880,7 @@ const staggeredBoundary: (deps: CorrectionDeps) => CorrectionRule = (deps) => (n
       continue;
     }
     found.push(
-      `at ${seam}, ${andList(shifts.map((s) => `${shiftText(s, c, pc.u)} (${placeText(rat(b * pc.u + s.beats, pc.u), ctx)})`))}${onBar > 0 ? " while the rest change on the bar line" : ""}`,
+      `at ${seam}, ${andList(shifts.map((s) => `${shiftText(s, c, pc.u)} (${placeText(rat(b * pc.u + s.beats, pc.u), ctx)})`))}${onBar > 0 ? ` while ${onBar === 1 ? "another part changes" : "other parts change"} on the bar line` : ""}`,
     );
   }
   const ok = found.length >= min;
@@ -829,7 +890,7 @@ const staggeredBoundary: (deps: CorrectionDeps) => CorrectionRule = (deps) => (n
       ? "no drum fill before a seam that leaves the downbeat empty: fill the bar before a new section and rest on its first beat"
       : "no drum fill that runs past the downbeat into a new section: let the fill carry on over the bar line"
     : (moved ??
-      "every part changes right on the bar line at each seam: let one part stop a beat or more early, carry on into the next section, or come in late");
+      "I couldn't find a staggered change. In a repeating pattern, try stopping one part a beat early while another changes on the bar line.");
   return {
     ok: false,
     value: found.length,
@@ -901,6 +962,7 @@ const uniqueEvent: (deps: CorrectionDeps) => CorrectionRule = (deps) => (n, ctx,
   const sectionAtBar = (b: number): SectionInfo | undefined =>
     sections.find((s) => b >= s.startBar && b < s.startBar + s.bars);
   const moments = new Map<number, string>();
+  let longerChange: string | null = null;
   const wholeOnce = new Set<string>();
   const tally = (xs: readonly string[]): Map<string, number> => {
     const m = new Map<string, number>();
@@ -946,13 +1008,19 @@ const uniqueEvent: (deps: CorrectionDeps) => CorrectionRule = (deps) => (n, ctx,
       if ((count.get(s.label) ?? 0) < 2) continue;
       const lo = s.startBar;
       const hi = s.startBar + s.bars;
-      if ((b - 1 >= lo && once(b - 1)) || (b + 1 < hi && once(b + 1))) continue;
+      if (b > lo && once(b - 1)) continue;
+      if (b + 1 < hi && once(b + 1)) {
+        let end = b + 2;
+        while (end < hi && once(end)) end++;
+        longerChange ??= `${nameWord(t.name)} has a one-off passage across ${barsText(b, end, ctx)}. This check looks for a change confined to one bar of a repeated section. Try a single fill in another part.`;
+        continue;
+      }
       if (!moments.has(b))
         moments.set(
           b,
           sigs[b] === ""
-            ? `${nameWord(t.name)} stops for one bar, once, in ${barText(b, ctx)} (${s.label})`
-            : `${nameWord(t.name)} plays something once, in ${barText(b, ctx)} (${s.label})`,
+            ? `${nameWord(t.name)} stops for one bar, once, in ${barText(b, ctx)} (${sectionTag(s.label)})`
+            : `${nameWord(t.name)} plays something once, in ${barText(b, ctx)} (${sectionTag(s.label)})`,
         );
     }
   }
@@ -965,7 +1033,7 @@ const uniqueEvent: (deps: CorrectionDeps) => CorrectionRule = (deps) => (n, ctx,
       const outside = new Set(sigs.filter((_, b) => !inside(b)));
       return sigs.some((x, b) => inside(b) && x !== "" && !outside.has(x));
     });
-    if (isNew) wholeOnce.add(sectionName(s));
+    if (isNew) wholeOnce.add(theSection(s));
   }
   const ok = moments.size >= min;
   const list = [...moments.entries()].sort((x, y) => x[0] - y[0]).map(([, v]) => v);
@@ -979,9 +1047,10 @@ const uniqueEvent: (deps: CorrectionDeps) => CorrectionRule = (deps) => (n, ctx,
     detail:
       moments.size > 0
         ? `${plural(moments.size, "moment")} heard once (${list.join("; ")}); the brief asks for ${min}: ${how}`
-        : whole.length > 0
-          ? `the ${andList(whole)} ${whole.length === 1 ? "plays" : "each play"} only once as a whole, and nothing happens only once inside a section you repeat: ${how}`
-          : `nothing happens only once: ${how}`,
+        : (longerChange ??
+          (whole.length > 0
+            ? `${andList(whole)} ${whole.length === 1 ? "plays" : "each play"} only once as a whole. Try a one-bar change in a repeated section, such as a fill on the return.`
+            : "I couldn't find a one-bar change in a repeated section. Try adding a single hit or fill on the return.")),
   };
 };
 
@@ -1007,6 +1076,7 @@ const arc: (deps: CorrectionDeps) => CorrectionRule = (deps) => (n, ctx, p) => {
   const dens = view.sections.map((s) => s.features.density);
   const peak = Math.max(...dens);
   const thin = dens.map((d) => d <= peak * (1 - THINNER) + 1e-9);
+  const span = (s: SectionInfo) => `${sectionName(s)} (${barsText(s.startBar, s.startBar + s.bars, ctx)})`;
   if (!thin.some(Boolean))
     return {
       ok: false,
@@ -1016,33 +1086,47 @@ const arc: (deps: CorrectionDeps) => CorrectionRule = (deps) => (n, ctx, p) => {
         "every section is about as busy: take parts out of some sections so one stands out as the fullest",
     };
   // The first peak's block (the fullest with the sections next to it that are not thinner): the side it lacks.
-  let lacks: { name: string; before: boolean } | null = null;
+  let lacks: { index: number; before: boolean } | null = null;
   for (let i = 0; i < dens.length; i++) {
     if (Math.abs((dens[i] as number) - peak) > 1e-9) continue;
     let lo = i;
     let hi = i;
     while (lo > 0 && !thin[lo - 1]) lo--;
     while (hi < dens.length - 1 && !thin[hi + 1]) hi++;
-    lacks ??= { name: sectionName(view.sections[i] as SectionInfo), before: lo === 0 };
+    lacks ??= { index: i, before: lo === 0 };
     if (lo > 0 && hi < dens.length - 1) {
-      const first = view.sections[lo] as SectionInfo;
-      const last = view.sections[hi] as SectionInfo;
+      const fullest = view.sections[i] as SectionInfo;
       return {
         ok: true,
         value: 1,
         target: 1,
-        detail: `the ${sectionName(view.sections[i] as SectionInfo)} (${barsText(first.startBar, last.startBar + last.bars, ctx)}) is the fullest, with thinner sections before and after it`,
+        detail: `${span(fullest)} is the fullest, with thinner sections before and after it`,
       };
     }
   }
-  const { name, before } = lacks ?? { name: "", before: true };
+  const { index, before } = lacks ?? { index: 0, before: true };
+  const peakSection = view.sections[index] as SectionInfo;
+  // The peak can be in the middle even if nothing on one side reaches the contrast threshold.
+  const neighbour = view.sections[index + (before ? -1 : 1)];
+  if (neighbour) {
+    const drop = Math.round(1000 * (1 - neighbour.features.density / peak)) / 10;
+    const reduction = drop >= 100 * THINNER ? `just under ${THINNER * 100}%` : `${drop}%`;
+    const comparison =
+      drop > 0 ? `${reduction} fewer note starts per bar than` : "about as many note starts per bar as";
+    return {
+      ok: false,
+      value: 0,
+      target: 1,
+      detail: `${span(neighbour)} has ${comparison} ${span(peakSection)}, the peak. For a clearer ${before ? "build" : "drop"}, aim for at least ${THINNER * 100}% fewer. Try leaving out a part for a bar.`,
+    };
+  }
   return {
     ok: false,
     value: 0,
     target: 1,
     detail: before
-      ? `nothing thinner comes before the ${name}: put a thinner section before it, so the piece builds to it`
-      : `the fullest section, the ${name}, comes last: let the piece come down after it with a thinner section`,
+      ? `nothing thinner comes before ${theSection(peakSection)}: put a thinner section before it, so the piece builds to it`
+      : `the fullest section, ${theSection(peakSection)}, comes last: let the piece come down after it with a thinner section`,
   };
 };
 

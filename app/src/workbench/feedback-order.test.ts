@@ -5,6 +5,7 @@ import { describe, expect, test } from "bun:test";
 import type { Diagnostic, GradeResult } from "@oak/content-kit";
 import { messagesOf, renderFeedback } from "@oak/grader";
 import { messageOf, viewOf } from "./FeedbackPanel.tsx";
+import { summaryText } from "./feedback.ts";
 
 const diag = (id: string, bar: number, params: Record<string, string> = {}): Diagnostic =>
   ({ id, severity: "error", params, where: { bar } }) as unknown as Diagnostic;
@@ -26,6 +27,21 @@ function result(ds: Diagnostic[], overrides?: Record<string, string>): GradeResu
     assist: { rung: 0 },
   } as unknown as GradeResult;
 }
+
+test("a duration-only miss points to note endings without revealing the expected values", () => {
+  const r = result([diag("rhythm.duration", 1), diag("rhythm.duration", 2)]);
+  r.dims = {
+    pitch: { score: 1, n: 2, weight: 0.4 },
+    rhythm: { score: 1, n: 2, weight: 0.4 },
+    duration: { score: 0, n: 2, weight: 0.2 },
+  };
+  const summary = () => summaryText(viewOf(r, 0, {}));
+  expect(summary()).toContain("note lengths");
+  expect(summary()).toContain("bars 1 and 2");
+  expect(summary()).not.toMatch(/raise|lower|longer|shorter/);
+  r.dims.pitch = { score: 0, n: 2, weight: 0.4 };
+  expect(summary()).not.toContain("note lengths");
+});
 
 describe("the step's own sentence comes first (f5)", () => {
   const own = "The two hits inside beats 2 and 4 sit an equal distance apart: lean the second one later.";
@@ -62,4 +78,23 @@ describe("the step's own sentence comes first (f5)", () => {
       "Rule 4: unmet",
     ]);
   });
+});
+
+test("rubric checks on the same beat each keep their own message", () => {
+  const ds = ["Leave a rest", "Play the first line", "Play the second line", "Play the last line"].map(
+    (label, i) => ({
+      ...diag("rubric.met", 1, { label }),
+      where: { bar: 1, beat: 1, rule: `rule-${i}` },
+    }),
+  );
+  const r = result(ds);
+  expect(ds.map((d) => messageOf(r, d))).toEqual([
+    "Leave a rest: done",
+    "Play the first line: done",
+    "Play the second line: done",
+    null,
+  ]);
+  expect(viewOf(r, 4, { render: renderFeedback }).issues.map((x) => x.what)).toEqual(
+    ds.map((d) => renderFeedback(d)),
+  );
 });

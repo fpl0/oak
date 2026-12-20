@@ -30,7 +30,9 @@ import { unlockedAt } from "../../../content/lib/course.ts";
 import { toolbox } from "../../../content/toolbox.ts";
 import type { AnswerSpec } from "../answers/types.ts";
 import { answerResponse, barAnswer } from "./answer-response.ts";
+import { quietIn } from "./check.tsx";
 import fixture, { BUNS_CODE, BUNS_WRONG, FIXTURE_CONTEXT } from "./dev/wave3-fixture.ts";
+import { answerFeedback, issueLines, revealValue, shapeOf, summaryOf, viewFor } from "./feedback.ts";
 import {
   answerTakes,
   drawnTapTargets,
@@ -349,6 +351,82 @@ describe("a typed answer of several parts", () => {
 });
 
 describe("a drawn melody written on the degree pad (U03.L10 S2)", () => {
+  test("an entire line one degree high has one place to restart, with no free answer", async () => {
+    const ex = u03l10.steps.find((s) => s.id === "S2")?.exercise as Exercise;
+    const cats = openCategories("fam.mel.dictation", "U03.L10", () => true);
+    const trial = stimulusTrial(ex, "U03.L10", 0, NEUTRAL_PROFILE, cats);
+    if (!trial) throw new Error("no trial");
+    expect(trial.expected.degrees).toEqual(["3", "2", "1"]);
+    const got = { answer: { degrees: ["4", "3", "2"] } };
+    const r = await gradeStep(deps, envOf(u03l10, "U03.L10"), ex, got, {
+      params: {},
+      attemptNo: 1,
+      rung: 0,
+      extraReplays: 0,
+      trial,
+    });
+    expect(r.status).toBe("fail");
+    expect(r.score).toBe(0);
+    expect(r.diagnostics.map((d) => d.where?.slot)).toEqual([1, 2, 3]);
+    const spec = withTrialOptions(answerSpecOf(ex), trial);
+    const reveal = revealValue(ex, spec, trial);
+    expect(reveal).toEqual(trial.expected.degrees);
+    expect(revealValue(ex, spec, null)).toBeNull();
+    const shape = shapeOf(ex);
+    for (const rung of [0, 1, 2, 3, 4] as const) {
+      const view = viewFor(r, rung, false, (d) => `requested ${d.params.exp}`);
+      const lines = issueLines(view, shape);
+      const feedback = answerFeedback({ result: r, rung, spec, checking: false, reveal });
+      expect(quietIn("checkpoint", false) ?? feedback).toEqual({ state: "idle" });
+      if (rung === 4) {
+        expect(feedback).toMatchObject({ state: "revealed", correct: ["3", "2", "1"] });
+        expect(lines.map((l) => l.fix)).toEqual(["requested 3", "requested 2", "requested 1"]);
+        continue;
+      }
+      expect(summaryOf(view, r, shape)).toContain("pattern of scale steps");
+      expect(feedback).toMatchObject({ state: "wrong", marks: [{ part: 0, ok: false }] });
+      if (feedback.state === "wrong") expect(feedback.message).toMatch(/home.*first note/);
+      expect(feedback).not.toHaveProperty("correct");
+      if (rung < 2) expect(lines).toEqual([]);
+      else {
+        expect(lines).toHaveLength(1);
+        expect(lines[0]).toMatchObject({
+          where: "Note 1",
+          what: "Your line starts too high.",
+          fix: rung === 3 ? "requested 3" : null,
+        });
+      }
+    }
+  });
+  test("a rise and fall can match with the wrong step sizes, but a repeated note changes the shape", async () => {
+    const ex = u03l10.steps.find((s) => s.id === "S2")?.exercise as Exercise;
+    const trial = stimulusTrial(
+      ex,
+      "U03.L10",
+      2,
+      NEUTRAL_PROFILE,
+      openCategories("fam.mel.dictation", "U03.L10", () => true),
+    );
+    expect(trial?.expected.degrees).toEqual(["1", "2", "1"]);
+    const shape = shapeOf(ex);
+    const read = async (degrees: string[]) => {
+      const r = await gradeStep(
+        deps,
+        envOf(u03l10, "U03.L10"),
+        ex,
+        { answer: { degrees } },
+        { params: {}, attemptNo: 1, rung: 0, extraReplays: 0, trial },
+      );
+      return summaryOf(
+        viewFor(r, 0, false, () => ""),
+        r,
+        shape,
+      );
+    };
+    expect(await read(["1", "3", "1"])).toContain("direction");
+    expect(await read(["1", "1", "1"])).toBe("Your first note matches. Listen to the next move.");
+    expect(await read(["3", "2", "3"])).not.toContain("direction");
+  });
   test("the trial's own degrees pass in its own key, a wrong note fails on its slot", async () => {
     const ex = u03l10.steps.find((s) => s.id === "S2")?.exercise as Exercise;
     const env = envOf(u03l10, "U03.L10");
@@ -360,6 +438,9 @@ describe("a drawn melody written on the degree pad (U03.L10 S2)", () => {
       if (!trial) throw new Error("no trial");
       keys.add(String((trial.params.key as { tonic: string }).tonic));
       const right = trial.expected.degrees as string[];
+      const spec = withTrialOptions(answerSpecOf(ex), trial);
+      expect(revealValue(ex, spec, trial)).toEqual(right);
+      expect(spec).toMatchObject({ ui: "degree-pad", sequenceLen: right.length });
       const o = { params: {}, attemptNo: 1, rung: 0 as const, extraReplays: 0, trial };
       expect((await gradeStep(deps, env, ex, { answer: { degrees: right } }, o)).status).toBe("pass");
       const wrong = right.map((d, i) => (i === 1 ? (d === "1" ? "2" : "1") : d));
@@ -402,6 +483,22 @@ describe("locked tools are rejected in graded steps", () => {
 });
 
 describe("d8: a step whose degree pad is minor draws minor-key trials", () => {
+  test("returning after harmonic minor leaves the original bass line and answer unchanged", () => {
+    const ex = u10l04.steps.find((s) => s.id === "S6")?.exercise as Exercise;
+    const family = (ex as { stimulus: { family: string } }).stimulus.family;
+    const early = openCategories(family, "U10.L04", (l) => l < "U10.L04");
+    const late = openCategories(family, "U10.L04", () => true);
+    expect(late).toEqual(early);
+    expect(late).not.toContain("ctx.major-v");
+    expect(late).not.toContain("ctx.andalusian");
+    expect(openCategories(family, "U10.L07", () => true)).toContain("ctx.andalusian");
+    for (let i = 0; i < 20; i++) {
+      const original = stimulusTrial(ex, "U10.L04", i, NEUTRAL_PROFILE, early);
+      const review = stimulusTrial(ex, "U10.L04", i, NEUTRAL_PROFILE, late);
+      expect(review?.expected).toEqual(original?.expected);
+      expect(review?.code).toBe(original?.code);
+    }
+  });
   test("U10.L04 S6 (a minor pad of b3, b6, b7): every drawn trial is in a minor key, every degree on the pad", () => {
     const ex = u10l04.steps.find((s) => s.id === "S6")?.exercise as Exercise;
     const stim = (ex as { stimulus: { family: string } }).stimulus;
@@ -506,6 +603,49 @@ describe("a drawn trial the step's own answer can take", () => {
     const o = { params: {}, attemptNo: 1, rung: 0 as const, extraReplays: 0, trial: t };
     expect((await gradeStep(deps, env, ex, { answer: { choice: [right] } }, o)).status).toBe("pass");
     expect((await gradeStep(deps, env, ex, { answer: { choice: [wrong] } }, o)).status).toBe("fail");
+  });
+
+  test("the guided borrowed-chord set asks both where and which, using the displayed options for grading", async () => {
+    const def = W6_LESSONS.find((d) => d.id === "U16.L05") as LessonDef;
+    const ex = w6(def.id, "S5");
+    const env = envOf(def, def.id);
+    const cats = openCategories("fam.har.chromatic", def.id, () => true);
+    for (let set = 0; set < 3; set++) {
+      let names = 0;
+      const covered = new Set<string>();
+      for (let i = 0; i < 5; i++) {
+        const index = set * 5 + i;
+        const t = stimulusTrial(ex, def.id, index, NEUTRAL_PROFILE, cats, 5);
+        if (!t) throw new Error("Missing guided trial");
+        expect(t.params.kind).toBe("borrowed");
+        expect(t.params.barCounter).toBe(true);
+        covered.add(t.category);
+        const spec = withTrialOptions(answerSpecOf(ex), t);
+        if (spec?.ui !== "choice") throw new Error("Missing trial choices");
+        const ids = spec.options.map((o) => o.id);
+        if (t.params.question === "name") {
+          names++;
+          expect(typeof t.params.markedBar).toBe("number");
+          expect(ids.every((id) => !/^\d+$/.test(id))).toBe(true);
+        } else {
+          expect(t.params.question).toBe("bar");
+          expect(t.params.markedBar).toBeUndefined();
+          expect(ids.every((id) => /^\d+$/.test(id))).toBe(true);
+        }
+        const resumed = stimulusTrial(ex, def.id, index, NEUTRAL_PROFILE, cats, 5, t.seed);
+        expect(resumed?.code === t.code && resumed.params.question === t.params.question).toBe(true);
+        const o = { params: {}, attemptNo: 1, rung: 0 as const, extraReplays: 0, trial: t };
+        let passes = 0;
+        for (const id of ids) {
+          const result = await gradeStep(deps, env, ex, { answer: { choice: [id] } }, o);
+          if (result.status === "pass") passes++;
+          else expect(result.status).toBe("fail");
+        }
+        expect(passes).toBe(1);
+      }
+      expect(covered.size).toBe(3);
+      expect([2, 3]).toContain(names);
+    }
   });
 
   test("a drawn echo (U13.L05 S2) is graded against the trial's own taps, after its response point", async () => {

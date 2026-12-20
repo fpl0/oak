@@ -38,6 +38,8 @@ export interface EvalRequest {
   /** 1 to 16 (grading mode `tutor`, contracts §6.4). */
   bars: number;
   key: string | null;
+  meter?: string;
+  defaultBpm?: number | null;
   /**
    * Who typed the code. `tutor` code must be held to the strict lint profile by the host as well
    * (the executors lint it first; the host is the second layer). `learner` code gets the base profile.
@@ -48,6 +50,8 @@ export interface EvalRequest {
 export type CompareMode = "auto" | "events" | "rhythm" | "melody" | "harmony" | "pcset";
 
 export interface CompareRequest {
+  meter?: string;
+  key?: string | null;
   learnerCode: string;
   learnerOrigin: "tutor" | "learner";
   target: { kind: "exercise"; ref: string } | { kind: "code"; code: string };
@@ -72,6 +76,10 @@ export interface GraderPort {
 // --- content -----------------------------------------------------------------------------------
 
 export interface LessonContextPort {
+  /** The tempo explicitly written by the learner. Does not execute code. */
+  editorBpm?(code: string, meter: string): number | null;
+  /** Count BPM in the same units as Studio, including the two readings of 9/8. */
+  pulse?(meter: string): { unit: "quarter" | "dottedQuarter" | "eighth"; unitsPerBar: number } | null;
   lesson(lessonId: string): Promise<LessonSource | null>;
   /**
    * Must return `null` for checkpoint items and for the current drill trial: the tutor never
@@ -119,6 +127,8 @@ export interface NewConversation {
   key: ConversationKey;
   effort: Effort;
   prefixVersion: string;
+  /** Model used to start the conversation. Later turns may use other providers. */
+  model?: string;
 }
 
 export interface NewCard extends Omit<CardData, "cardId"> {
@@ -180,7 +190,7 @@ export interface TutorNotesStore {
 // --- settings, usage, time ---------------------------------------------------------------------
 
 export interface TutorSettings {
-  /** `auto` follows the selection order: API key, then a logged-in CLI, then off. */
+  /** `auto` tries an API key, then Claude Code. Other providers require an explicit choice. */
   backend: "auto" | "off" | BackendId;
   /** Always on. Default 25. */
   softMonthlyUsd: number;

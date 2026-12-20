@@ -2,7 +2,7 @@
 import { Database, type SQLQueryBindings } from "bun:sqlite";
 import { chmodSync, mkdirSync, statSync } from "node:fs";
 import { dirname } from "node:path";
-import { migrate } from "./migrate.ts";
+import { loadMigrations, migrate } from "./migrate.ts";
 
 export type Db = Database;
 export type Bind = SQLQueryBindings;
@@ -11,6 +11,8 @@ export type Row = Record<string, unknown>;
 export interface OpenOptions {
   /** Run pending migrations (default true). */
   migrate?: boolean;
+  /** Called once before upgrading an existing database on disk. A failure leaves its schema intact. */
+  beforeUpgrade?: (db: Db, version: number) => void;
 }
 
 export function openDb(path: string, options: OpenOptions = {}): Db {
@@ -20,11 +22,22 @@ export function openDb(path: string, options: OpenOptions = {}): Db {
   const db = new Database(path, { create: true, strict: true });
   // SQLite creates the -wal and -shm files with the database file's mode: 0600 covers all three.
   if (path !== ":memory:") tightenMode(path, 0o600);
+  db.run("PRAGMA busy_timeout = 5000");
   db.run("PRAGMA journal_mode = WAL");
   db.run("PRAGMA foreign_keys = ON");
-  db.run("PRAGMA busy_timeout = 5000");
   db.run("PRAGMA synchronous = NORMAL");
-  if (options.migrate !== false) migrate(db);
+  if (options.migrate !== false) {
+    try {
+      const migrations = loadMigrations();
+      const version = schemaVersion(db);
+      if (path !== ":memory:" && version > 0 && version < migrations.length)
+        options.beforeUpgrade?.(db, version);
+      migrate(db, migrations);
+    } catch (error) {
+      db.close();
+      throw error;
+    }
+  }
   return db;
 }
 

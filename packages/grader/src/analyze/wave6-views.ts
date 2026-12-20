@@ -18,10 +18,11 @@ import {
   type ChordId,
   type ChromaticChordKind,
   characteristicTonesOf,
+  chordOfRoman,
   chromaticChordKind,
   cpsToBpm,
   type GuideToneStep,
-  guideToneLine,
+  guideToneLines,
   guideTones,
   inversionOf,
   type KeyDistance,
@@ -103,6 +104,57 @@ export function keyPlanView(n: Normalized, ctx: NormalizeContext & { code: strin
     const next = spans[i + 1];
     if (next) s.toBar = next.fromBar - 1;
   });
+  // Per-chord jazz chord-scales (e.g. `.scale("<A4:dorian D4:mixolydian G4:major>")` over `Am7 D7 G^7`) track each
+  // bar's chord root rather than modulating the song's key. Keep the declared key so numerals stay ii7–V7–Imaj7.
+  const CHORD_SCALE_MODES = new Set([
+    "dorian",
+    "mixolydian",
+    "locrian",
+    "altered",
+    "lydian dominant",
+    "bebop",
+    "bebop dominant",
+    "phrygian dominant",
+    "half-whole",
+  ]);
+  if (
+    ctx.key &&
+    spans.length >= 2 &&
+    spans.some((s) => s.source === "scale" && CHORD_SCALE_MODES.has(s.key.mode))
+  ) {
+    const barRoots = new Map<number, Set<number>>();
+    for (const e of n.all) {
+      if (!e.chordSymbol) continue;
+      const parsed = parseChordWithBass(e.chordSymbol);
+      if (!parsed) continue;
+      const b = barPosition(e.onset, ctx.meter, ctx.pickup).bar;
+      const set = barRoots.get(b) ?? new Set<number>();
+      set.add(parsed.rootPc);
+      barRoots.set(b, set);
+    }
+    const matchesBarRoot = (s: KeyPlanSpanView): boolean => {
+      const pc = pcOf(s.key.tonic);
+      return pc !== null && barRoots.get(s.fromBar)?.has(pc) === true;
+    };
+    const scaleOnly = spans.filter((s) => s.source === "scale");
+    const matchedSpans = scaleOnly.filter(matchesBarRoot);
+    const matched = matchedSpans.length;
+    const distinctMatchedTonics = new Set(matchedSpans.map((s) => pcOf(s.key.tonic))).size;
+    const allScaleFollowChords =
+      scaleOnly.length > 0 &&
+      matched === scaleOnly.length &&
+      spans.every((s) => s.source === "scale" || sameKey(s.key, ctx.key as KeySpec));
+    // Only collapse to declared key when scales actually track ≥ 2 distinct chord roots (jazz chord-scales like
+    // A Dorian / D Mixolydian / G Major). Same-tonic parallel mode changes (D minor → D Dorian) are real key spans.
+    if (distinctMatchedTonics >= 2 && (matched >= 2 || allScaleFollowChords)) {
+      const lastBar = spans[spans.length - 1]?.toBar ?? 1;
+      return {
+        track: best.track,
+        spans: [{ fromBar: 1, toBar: lastBar, key: ctx.key, source: "declared" }],
+        changes: [],
+      };
+    }
+  }
   const changes = spans.slice(1).map((s, i) => {
     const from = (spans[i] as KeyPlanSpanView).key;
     return {
@@ -205,17 +257,27 @@ export function chromaticHarmonyView(
     const nextRoot: ChordId | undefined = next ? { ...next, bassPc: next.rootPc } : undefined;
     const after = slots[i + 2]?.chord;
     const applied = appliedReading(root, key, nextRoot);
-    const g = guideTones(root);
+    const rn = romanText(root, key, nextRoot);
+    // Spell unnamed note-stack chords in the key's harmonic function (e.g. C♯°7 as vii°7/ii instead of D♭°7),
+    // so guide tones and lead-sheet symbols stay enharmonically consistent ("E" / "B♭", never "F♭" / "C♭♭").
+    const respelled = !fromSymbol && rn ? chordOfRoman(rn, key) : null;
+    const spelledRoot: ChordId =
+      respelled && respelled.rootPc === root.rootPc && respelled.quality === root.quality
+        ? { ...root, root: respelled.root }
+        : root;
+    const spelledChord: ChordId =
+      spelledRoot.root !== s.chord.root ? { ...s.chord, root: spelledRoot.root } : s.chord;
+    const g = guideTones(spelledRoot);
     chords.push({
       bar: p.bar,
       beat: p.beat,
       at: s.span[0],
-      chord: s.chord,
-      symbol: toLeadSheet(root),
-      inversion: inversionOf(s.chord),
+      chord: spelledChord,
+      symbol: toLeadSheet(spelledRoot),
+      inversion: inversionOf(spelledChord),
       source: fromSymbol ? "symbol" : "notes",
       key,
-      rn: romanText(root, key, nextRoot),
+      rn,
       seventh,
       kind: chromaticChordKind(root, key, nextRoot),
       target: applied ? applied.target.rn : null,
@@ -232,10 +294,7 @@ export function chromaticHarmonyView(
     applied: chords.filter((c) => c.kind === "applied").length,
     appliedResolved: chords.filter((c) => c.kind === "applied" && c.resolves).length,
     borrowed: chords.filter((c) => c.kind === "borrowed").length,
-    guideLines: {
-      fromThird: guideToneLine(list, { start: "third" }),
-      fromSeventh: guideToneLine(list, { start: "seventh" }),
-    },
+    guideLines: guideToneLines(list),
   };
 }
 
@@ -248,7 +307,7 @@ export interface ModeView {
   stated: KeySpec | null;
   /** The taught modes on the tonic whose scale holds every note, brightest first (one, when the colour tone sounds). */
   fits: TaughtMode[];
-  /** The colour tone of `stated` (or of the only mode that fits): how often it sounds, and on strong beats. */
+  /** The colour tone of `stated` (or of the only mode that fits): how many distinct attacks, and how many on strong beats. */
   characteristic: {
     degree: Degree;
     display: string;
@@ -309,8 +368,8 @@ export function modeView(
           degree: tone.degree,
           display: tone.display,
           name: tone.name,
-          count: hits.length,
-          strong: hits.filter((e) => isStrong(e.onset, ctx.meter, "strong")).length,
+          count: onsets(hits).length,
+          strong: onsets(hits.filter((e) => isStrong(e.onset, ctx.meter, "strong"))).length,
           noteIds: hits.map((e) => e.id),
         }
       : null,

@@ -49,14 +49,19 @@ test("the review question: chips, the placeholder wait, reviewQuestion on the re
     { timeout: 30_000 },
   );
   await request.click();
-  const body = JSON.parse((await sent).postData() ?? "{}") as { reviewQuestion?: string; kind?: string };
+  const body = (await sent).postDataJSON();
   expect(body.kind).toBe("review-capstone");
+  expect(body.draftSketchId).toBeTruthy();
+  expect(body.draftVersion).toBeGreaterThan(0);
+  expect(body.learnerCode).toBeUndefined();
+  expect(body.graderResult).toBeUndefined();
   expect(body.reviewQuestion).toBe("In bars 9 to 16, does the chorus lift?");
 
   // The fake tutor's answer (server/src/tutor-adapters/fake-backend.ts FAKE_REVIEW_ANSWER), before what works.
   const review = page.getByTestId("review-summary");
   const answer = review.getByTestId("review-answer");
   await expect(answer).toBeVisible({ timeout: 45_000 });
+  await expect(review.getByTestId("review-heading")).toHaveText(`Review of version ${body.draftVersion}`);
   await expect(answer).toContainText("Your question, answered");
   await expect(answer).toContainText(/Loop bars 1 to 4 and then the last bar/);
   const strengths = review.getByTestId("review-strengths");

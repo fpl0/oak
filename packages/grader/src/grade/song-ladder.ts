@@ -3,10 +3,9 @@
 // key-relative, ≥ 0.85, lesson mode); L6 is blues and standards ≤ 1930 graded in stages — the bass, then the
 // changes, then the melody (X2's order and marks: 0.90, 0.85, 0.85; capstone mode). Both reuse the X1 phrase
 // machinery (`phraseWindow`, `phraseReference`, `phraseCheckRequest`), so a gym L5 item and an X1 phrase grade alike.
-import type { GradeResult, Matcher, PhraseCheck, SongDef } from "@oak/content-kit";
+import type { GradeResult, Matcher, PhraseCheck } from "@oak/content-kit";
 import type { GradeContext, GradeRequest } from "../types.ts";
-import { LADDER_MATCHERS } from "./ladder.ts";
-import { phraseCheckRequest } from "./phrase-check.ts";
+import { type PhraseScore, phraseCheckRequest } from "./phrase-check.ts";
 
 export type SongLadderLevel = 5 | 6;
 /** L6 stages, in the order they open (contracts §6.6 X2: "stages in that order"). */
@@ -21,7 +20,7 @@ export const SONG_LADDER_PASS: { readonly 5: number; readonly 6: Readonly<Record
   };
 
 /**
- * The matchers: the melody key-relative (as X1); the bass as L3's bass stage; the changes by numeral at seventh
+ * The matchers: the melody key-relative (as X1); the bass as one line with its holds; the changes by numeral at seventh
  * depth, on the chords alone (`weights.bass` 0): the bass has its own check before them, so a right bass under a
  * wrong chord earns nothing for the chord (a wrong last line of a 12-bar blues fails, Wave 5 integration).
  */
@@ -31,10 +30,21 @@ export const SONG_LADDER_MATCHERS: Readonly<Record<"melody" | SongLadderStage, M
     pitch: "key-relative",
     wPitch: 0.6,
     wRhythm: 0.4,
+    durations: true,
+    lineRegister: true,
     rhythmTol: [1, 32],
     track: "@melody",
   },
-  bass: LADDER_MATCHERS[3].bass,
+  bass: {
+    m: "melody",
+    pitch: "octave-free",
+    track: "@bass",
+    wPitch: 0.7,
+    wRhythm: 0.3,
+    rhythmTol: [1, 16],
+    durations: true,
+    lineRegister: true,
+  },
   // d11 (decision of 2026-11-13): read at seventh depth, and the right root with the wrong quality earns nothing
   // for its bar (a minor chord for a dominant; a plain V where the song has V7). The pass mark stays 0.85.
   changes: {
@@ -82,7 +92,7 @@ export function songLadderCheck(item: SongLadderItem): PhraseCheck {
 
 export interface SongLadderGradeRequest {
   item: SongLadderItem;
-  song: SongDef;
+  song: PhraseScore;
   /** The learner's whole transcription code. */
   code: string;
   ctx: Omit<

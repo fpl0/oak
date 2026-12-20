@@ -4,7 +4,7 @@ import { createDetector, PitchFrameAnalyzer } from "./detector.ts";
 import { analyze } from "./fixtures.test-data.ts";
 import { dbToRms, median, rmsDb, rmsOf } from "./math.ts";
 import { concat, decodeWav16, encodeWav16, silence, tone, type Wave } from "./synth.ts";
-import { HOP_SIZE, WINDOW_SIZE } from "./types.ts";
+import { HOP_SIZE, hopSizeFor, WINDOW_SIZE, windowSizeFor } from "./types.ts";
 
 const cents = (hz: number, ref: number) => 1200 * Math.log2(hz / ref);
 
@@ -140,6 +140,33 @@ describe("PitchFrameAnalyzer", () => {
 
   test("rejects a bad sample rate", () => {
     expect(() => new PitchFrameAnalyzer(0)).toThrow(RangeError);
+  });
+
+  test("scales window and hop sizes for high sample rates and tracks E2 (82.4 Hz) accurately at 96 kHz", () => {
+    expect([windowSizeFor(44100), hopSizeFor(44100)]).toEqual([2048, 512]);
+    expect([windowSizeFor(48000), hopSizeFor(48000)]).toEqual([2048, 512]);
+    expect([windowSizeFor(88200), hopSizeFor(88200)]).toEqual([4096, 1024]);
+    expect([windowSizeFor(96000), hopSizeFor(96000)]).toEqual([4096, 1024]);
+    expect([windowSizeFor(176400), hopSizeFor(176400)]).toEqual([8192, 2048]);
+    expect([windowSizeFor(192000), hopSizeFor(192000)]).toEqual([8192, 2048]);
+
+    const sr = 96000;
+    const analyzer = new PitchFrameAnalyzer(sr);
+    expect(analyzer.windowSize).toBe(4096);
+    expect(analyzer.hopSize).toBe(1024);
+
+    const hz = 82.41; // E2
+    const sig = tone({ hz, seconds: 0.8, sampleRate: sr, wave: "voice", amp: 0.5, noiseDb: -40, seed: 82 });
+    const frames = [];
+    for (let i = 0; i + 128 <= sig.length; i += 128)
+      frames.push(...analyzer.push(sig.subarray(i, i + 128), i / sr));
+    expect(frames.length).toBeGreaterThan(50);
+    expect(frames[0]?.t).toBeCloseTo(4096 / sr, 9);
+    expect((frames[1]?.t ?? 0) - (frames[0]?.t ?? 0)).toBeCloseTo(1024 / sr, 9);
+    const c = frames.map((f) => cents(f.hz, hz));
+    expect(frames.every((f) => f.clarity >= 0.9)).toBe(true);
+    expect(Math.abs(median(c))).toBeLessThan(2);
+    expect(Math.max(...c.map(Math.abs))).toBeLessThan(5);
   });
 });
 

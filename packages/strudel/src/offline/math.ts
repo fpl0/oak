@@ -7,14 +7,16 @@ export const SILENT_PEAK = 10 ** (-70 / 20);
 export const TAIL_PEAK = 0.001;
 export const QUIET_END_S = 0.05;
 
-export function renderLength(bars: number, cps: number, sampleRate: number) {
+export function renderLength(bars: number, cps: number, sampleRate: number, pickupStart = 0) {
   if (!Number.isInteger(bars) || bars <= 0)
     throw new PieceRenderError("length", "The piece needs a readable arrangement with whole bars.");
   if (bars > MAX_PIECE_BARS)
     throw new PieceRenderError("too-long", `The piece has ${bars} bars; exports support at most 128.`);
   if (!Number.isFinite(cps) || cps <= 0)
     throw new PieceRenderError("invalid-request", "The piece needs a positive, finite tempo.");
-  const seconds = bars / cps;
+  if (!(pickupStart >= 0 && pickupStart < 1))
+    throw new PieceRenderError("invalid-request", "The pickup must start inside the first bar.");
+  const seconds = (bars - pickupStart) / cps;
   // Bound memory as well as musical length (128 bars at an almost-zero tempo is unbounded).
   if (seconds > 600)
     throw new PieceRenderError("too-long", "The piece exceeds the ten-minute export memory budget.");

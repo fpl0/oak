@@ -16,6 +16,9 @@ test("singing A4 (440 Hz) passes at A", async ({ page }) => {
   await page.keyboard.press("Enter");
   await expect(w.getByTestId("sing-phase")).toHaveText(/Get ready|Sing now/, { timeout: 30_000 });
   await expect(w.getByTestId("sing-needle")).toContainText("spot on", { timeout: 10_000 });
+  // The target fits to A3. Singing A4 is in tune, with the same octave cue on screen and spoken.
+  await expect(w.getByText("Voice one octave higher", { exact: true })).toBeVisible();
+  await expect(w.locator('p.sr-only[aria-live="polite"]')).toContainText("Voice one octave higher");
   await expect(w.getByTestId("sing-phase")).toHaveText("Done: 1 of 1 in tune.", { timeout: 15_000 });
   await expect(w.getByRole("list", { name: "Notes" })).toContainText(/A[+−]?\d+¢|A0¢/);
   await w.getByRole("button", { name: "Check" }).focus();
@@ -31,8 +34,11 @@ test("Quiet mode: listen and self-check, nothing recorded", async ({ page }) => 
   await w.getByRole("button", { name: "Can't sing now" }).focus();
   await page.keyboard.press("Enter");
   await expect(w.getByText("Listen and self-check")).toBeVisible();
+  await expect(w.getByRole("button", { name: "I heard it" })).toBeDisabled();
+  await w.getByRole("button", { name: "Play it" }).click();
+  await expect(w.getByRole("button", { name: "I heard it" })).toBeEnabled({ timeout: 15_000 });
   await w.getByRole("button", { name: "I heard it" }).focus();
   await page.keyboard.press("Enter");
   await expect(w.getByRole("button", { name: "I heard it" })).toHaveAttribute("aria-pressed", "true");
-  await expect(w).toContainText("Noted. Singing it later turns this into voice practice.");
+  await expect(w).toContainText("Noted. Replay to compare with what you imagined.");
 });

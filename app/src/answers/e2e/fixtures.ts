@@ -17,6 +17,7 @@ export const MIC_FILES = {
   sharp: "sing-a4-sharp-466.wav",
   pattern: "sing-135-a.wav",
   patternWrong: "sing-136-a.wav",
+  patternOffset: "sing-135-offset.wav",
 } as const;
 
 const hz = (midi: number) => 440 * 2 ** ((midi - 69) / 12);
@@ -110,6 +111,16 @@ export function writeMicFixtures(): void {
     ]);
   writeFileSync(`${FIXTURE_DIR}/${MIC_FILES.pattern}`, pattern(64));
   writeFileSync(`${FIXTURE_DIR}/${MIC_FILES.patternWrong}`, pattern(66));
+  writeFileSync(
+    `${FIXTURE_DIR}/${MIC_FILES.patternOffset}`,
+    wavSeq([
+      [null, 2],
+      [56.76, 1],
+      [60.7, 1],
+      [64.12, 1],
+      [null, 3],
+    ]),
+  );
 }
 
 /** Chromium flags for a fake microphone fed from one of the WAVs. */

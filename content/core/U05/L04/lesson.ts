@@ -8,8 +8,8 @@
 // Spec: content/specs/U05.md.
 //
 // How it is graded: the arpeggio step compares the notes and their onsets (`events`, absolute pitch), since
-// order and timing are the point. The Make's one required rule is `uses tb.arp`: the starter plays the same
-// four triads as blocks.
+// order and timing are the point. The Make checks the sounding notes against each bar's triad as well
+// as use of `.arp()`. A saved sketch can have short stabs or rests instead of the demo's held stacks.
 import { defineLesson, type HintLadder } from "@oak/content-kit";
 
 const BPM = 92;
@@ -43,13 +43,13 @@ const TUNE = "<[4 ~ 2 ~] [6 ~ 4 ~] [7 ~ 5 ~] [5 ~ 3 ~]>";
 const MAKE_STARTER = code(blocks(LOOP));
 
 /** The Band's drums and its bass (C G A F, a bar each); the learner plays the chords. */
-const BAND = { band: "band.axis-4bar", tracks: ["drums", "bass"] } as const;
+const BAND = { band: "band.axis-4bar", tracks: ["drums", "bass"], feel: "straight" } as const;
 const NONE = { roll: false, staff: false, keyboard: false } as const;
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "U05.L04",
-  version: 5,
+  version: 8,
   title: "Arpeggios",
   objective: "I can play a chord one note at a time with .arp().",
   key: { tonic: "C", mode: "major" },
@@ -186,7 +186,7 @@ export default defineLesson({
       exercise: {
         kind: "code-modify",
         id: "twice-as-fast",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
           "The target plays every chord up and back down twice in a bar: eight notes instead of four. Change the pattern inside `.arp()` to match it. Done when each bar plays the same up-and-down shape twice.",
@@ -195,13 +195,14 @@ export default defineLesson({
         reference: { solutions: [EIGHTHS], bars: 4 },
         // The order and the timing are the point here, so the notes are compared with their onsets.
         matcher: { m: "events", pitch: "absolute", rhythm: "onsets", durations: false, tracks: ["chords"] },
-        constraints: [{ c: "edit-only-regions", feedback: "code.edit-outside" }],
+        constraints: [{ c: "edit-only-regions", allowedCalls: [], feedback: "code.edit-outside" }],
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         // The catalog says "the melody has", and this line is the chords.
         feedbackText: {
           "melody.wrong-degree":
-            "Bar {bar}, {beatLabel}: you play {got} ({gotSyl}); the target plays {exp} ({expSyl}).",
-          "melody.missing-note": "Bar {bar}, {beatLabel}: the target plays {exp} here, and you have nothing.",
+            "Bar {bar}, {beatLabel}: you play {got} ({gotSyl}), which does not match the target here. Check which chord position should sound on this beat.",
+          "melody.missing-note":
+            "Bar {bar}, {beatLabel}: the target plays a note here, and you have nothing.",
         },
         hints: ladder(
           "The pattern needs one number for each note the target plays in a bar. Count them on the roll or by ear.",
@@ -245,28 +246,30 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "broken-chords-on-the-bass",
-        version: 1,
+        version: 3,
         role: "practice",
         prompt:
-          "Your four triads from Stacking Thirds play as blocks. Add `.arp()` to the `chords` line, after the stacks and before `.scale()`, with a pattern of your own: up, down, skipping, with gaps. Your broken chords open the song. Done when the chords play one note at a time.",
+          "Keep the four triads from Stacking Thirds. Add `.arp()` to the `chords` line, after the stacks and before `.scale()`. Check the roll. Each bar needs at least two different notes of its triad, one at a time.",
         skills: [{ skill: "C01", w: 1 }],
-        // The catalog's text is "{label}: {detail}", and a progression's detail names the chords in Roman
-        // numerals (U06.L02). The same text serves every rule, so it says only "not yet".
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: {
+          "make.silent":
+            "Nothing plays yet. Check the volume and the rests in `n()`. A position in `.arp()` can only play a note if a stack is there when it starts.",
+        },
         code: { starter: MAKE_STARTER },
         bars: [4, 8],
         saveAs: "sketch",
         rubric: [
           {
             id: "broken-with-arp",
-            label: "The `chords` line plays its stacks one note at a time, with `.arp()`",
+            label:
+              "The `chords` line uses `.arp()` to play at least two different notes of each triad, one at a time",
             required: true,
             skills: ["C01"],
             // Corrections gate (AS-41): the chords really sound one note at a time (`.arp("0")` and
             // `.arp("[0,1,2]")` do not break them), written with `.arp()`.
             rule: "custom",
             fn: "broken-chord",
-            params: { track: "chords", alsoUses: ["tb.arp"] },
+            params: { track: "chords", chart: ["C", "G", "Am", "F"], alsoUses: ["tb.arp"] },
           },
           {
             id: "gaps",
@@ -287,9 +290,9 @@ export default defineLesson({
           },
         ],
         hints: ladder(
-          "The `chords` line needs one new method that picks which note of each stack plays when, as in the hook.",
-          "`.arp()` goes after the stacks and before `.scale()`, with a pattern of positions in the stack as written: 0 the first note, here the lowest, 2 the last, here the highest.",
-          'Start from `.arp("0 1 2 1")`, then change one number, or put a `~` where a note was.',
+          "Look for a bar with fewer than two different notes on the roll. Which beats have a stack in `n()`?",
+          "In `.arp()`, 0 picks the first note you wrote, 1 the second and 2 the third. For a short stack, try two different positions inside the same beat.",
+          'If the stack plays on beat 2, `.arp("~ [1 2] ~ ~")` fits two notes into that beat. Move the group to match your own stacks. Check all four bars.',
         ),
         tests: [
           {

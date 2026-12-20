@@ -6,6 +6,8 @@ import type { CoordinatorState, PlaybackCoordinator, PlaybackSource } from "./ty
 export interface CoordinatorInternals extends PlaybackCoordinator {
   /** Stops and forgets every source (panic and dispose). */
   stopAll(): void;
+  /** Capture at Play, before the source has a claim. Stop All invalidates those starts too. */
+  readonly stopSignal: AbortSignal;
   readonly sources: ReadonlyMap<string, PlaybackSource>;
 }
 
@@ -13,6 +15,7 @@ export function createCoordinator(onPanic: () => void = () => {}): CoordinatorIn
   const store = createStore<CoordinatorState>({ activeId: null, kind: null }, shallowEqual);
   /** Everything that claimed and has not released: normally one, briefly two while a claim stops the others. */
   const sources = new Map<string, PlaybackSource>();
+  let stops = new AbortController();
 
   const publish = (): void => {
     const last = [...sources.values()].at(-1);
@@ -32,6 +35,9 @@ export function createCoordinator(onPanic: () => void = () => {}): CoordinatorIn
   const stopAll = (): void => {
     const all = [...sources.values()];
     sources.clear();
+    const previous = stops;
+    stops = new AbortController();
+    previous.abort();
     for (const s of all) safeStop(s);
     publish();
   };
@@ -40,6 +46,9 @@ export function createCoordinator(onPanic: () => void = () => {}): CoordinatorIn
     get: store.get,
     subscribe: store.subscribe,
     sources,
+    get stopSignal() {
+      return stops.signal;
+    },
     claim(source) {
       const others = [...sources.values()].filter((s) => s.id !== source.id);
       // Register first: a stop() below may synchronously release, and must not clear the new claim.

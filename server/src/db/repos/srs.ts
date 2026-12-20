@@ -2,6 +2,7 @@
 // `@oak/srs` and `services/srs.ts`; this file only stores and reads.
 import type { DrillSession, DrillTrialRecord } from "@oak/api";
 import type { Card, CardKind, CardStatus, Revlog } from "@oak/srs";
+import { voicedResolution } from "../../lib/resolution.ts";
 import { all, bool, type Db, fromJson, get, int, run, toJson, toJsonOrNull } from "../index.ts";
 
 export interface StoredCard {
@@ -41,6 +42,8 @@ function toStoredCard(r: CardRow): StoredCard {
     scheduledDays: 0,
     learningStep: 0,
     lastRatings: [],
+    consecutiveAgain: 0,
+    leechCount: 0,
     ...fsrs,
     // The columns win over the JSON copy: they are what queries and status changes write.
     id: r.card_id,
@@ -95,12 +98,23 @@ const toFamily = (r: FamRow): FamilyStateRow => ({
   updatedAt: r.updated_at,
 });
 
+/** Only lesson-generated reviews have attribution. Older rows must never be guessed from timing. */
+export type StoredReview = Revlog & {
+  lesson?: {
+    attemptId: number;
+    lastRatings: Card["lastRatings"];
+    family?: Pick<FamilyStateRow, "level" | "promoDay" | "blockedRemaining" | "updatedAt">;
+    deferUntil?: string;
+  };
+};
 export interface RevlogRow {
   id: number;
   cardId: string;
   reviewedAt: string;
   rating: 1 | 2 | 3 | 4;
-  revlog: Revlog | null;
+  revlog: StoredReview | null;
+  factSessionId?: string | null;
+  quickRecallOf?: number | null;
   drillSessionId: string | null;
   meanCredit: number | null;
   trialsTotal: number | null;
@@ -108,7 +122,10 @@ export interface RevlogRow {
 }
 
 /** The parts of a `DrillSession` that are decided when the set starts. */
-export type DrillPlan = Pick<DrillSession, "levels" | "openCategories" | "focus" | "trialsPlanned">;
+export type DrillPlan = Pick<
+  DrillSession,
+  "levels" | "openCategories" | "focus" | "trialsPlanned" | "rehabPair"
+>;
 interface DrillRow {
   id: string;
   session_id: string | null;
@@ -270,13 +287,16 @@ export class SrsRepo {
   setCardStatus(cardId: string, status: CardStatus, at: string): void {
     run(this.db, "UPDATE srs_cards SET status = ?, updated_at = ? WHERE card_id = ?", status, at, cardId);
   }
+  removeCard(cardId: string): void {
+    run(this.db, "DELETE FROM srs_cards WHERE card_id = ?", cardId);
+  }
 
   // --- revlog ---
   addRevlog(entry: Omit<RevlogRow, "id">): number {
     return run(
       this.db,
-      `INSERT INTO srs_revlog (card_id, reviewed_at, rating, revlog_json, drill_session_id, mean_credit, trials_total, median_rt_ms)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO srs_revlog (card_id, reviewed_at, rating, revlog_json, drill_session_id, mean_credit, trials_total, median_rt_ms, fact_session_id, quick_recall_of)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       entry.cardId,
       entry.reviewedAt,
       entry.rating,
@@ -285,30 +305,67 @@ export class SrsRepo {
       entry.meanCredit,
       entry.trialsTotal,
       entry.medianRtMs,
+      entry.factSessionId ?? null,
+      entry.quickRecallOf ?? null,
     ).lastInsertRowid;
   }
-  revlog(cardId: string): RevlogRow[] {
+  cardsRatedBy(attemptId: number): string[] {
+    return all<{ card_id: string }>(
+      this.db,
+      `SELECT DISTINCT card_id FROM srs_revlog WHERE drill_session_id IS NULL
+       AND CASE WHEN json_valid(revlog_json) THEN json_extract(revlog_json, '$.lesson.attemptId') END = ?`,
+      attemptId,
+    ).map((r) => r.card_id);
+  }
+  removeRating(id: number): void {
+    run(this.db, "DELETE FROM srs_revlog WHERE id = ?", id);
+  }
+  updateReview(id: number, review: StoredReview): void {
+    run(this.db, "UPDATE srs_revlog SET revlog_json = ? WHERE id = ?", toJson(review), id);
+  }
+  revlog(cardId: string, since = ""): RevlogRow[] {
     return all<{
       id: number;
       card_id: string;
       reviewed_at: string;
       rating: number;
       revlog_json: string;
+      fact_session_id: string | null;
+      quick_recall_of: number | null;
       drill_session_id: string | null;
       mean_credit: number | null;
       trials_total: number | null;
       median_rt_ms: number | null;
-    }>(this.db, "SELECT * FROM srs_revlog WHERE card_id = ? ORDER BY reviewed_at, id", cardId).map((r) => ({
+    }>(
+      this.db,
+      "SELECT * FROM srs_revlog WHERE card_id = ? AND reviewed_at >= ? ORDER BY reviewed_at, id",
+      cardId,
+      since,
+    ).map((r) => ({
       id: r.id,
       cardId: r.card_id,
       reviewedAt: r.reviewed_at,
       rating: r.rating as RevlogRow["rating"],
-      revlog: fromJson<Revlog | null>(r.revlog_json, null),
+      ...(r.fact_session_id !== null ? { factSessionId: r.fact_session_id } : {}),
+      ...(r.quick_recall_of !== null ? { quickRecallOf: r.quick_recall_of } : {}),
+      revlog: fromJson<StoredReview | null>(r.revlog_json, null),
       drillSessionId: r.drill_session_id,
       meanCredit: r.mean_credit,
       trialsTotal: r.trials_total,
       medianRtMs: r.median_rt_ms,
     }));
+  }
+  /** Fact answers only. A lesson's initial rating has no measured credit.
+   * Quick recalls take time but do not earn another streak credit. */
+  factAnswersSince(since: string, includeQuickRecall = false): string[] {
+    return all<{ reviewed_at: string }>(
+      this.db,
+      `SELECT r.reviewed_at FROM srs_revlog r JOIN srs_cards c ON c.card_id = r.card_id
+       WHERE c.kind = 'fact' AND r.drill_session_id IS NULL AND r.mean_credit IS NOT NULL
+         AND (? OR r.quick_recall_of IS NULL) AND r.reviewed_at >= ?`,
+      int(includeQuickRecall),
+      since,
+    ).map((row) => row.reviewed_at);
   }
   /** Reviews recorded on or after `since`. */
   reviewsSince(since: string): number {
@@ -355,6 +412,7 @@ export class SrsRepo {
       openCategories: d.openCategories,
       focus: d.focus,
       trialsPlanned: d.trialsPlanned,
+      ...(d.rehabPair === undefined ? {} : { rehabPair: d.rehabPair }),
     };
     run(
       this.db,
@@ -388,6 +446,12 @@ export class SrsRepo {
     const row = get<DrillRow>(this.db, "SELECT * FROM drill_sessions WHERE id = ?", id);
     return row === null ? null : toDrill(row);
   }
+  /** Same count as the grade, even when a set includes silent or skipped trials. */
+  answeredTrials(id: string): number {
+    return (
+      get<{ n: number }>(this.db, "SELECT trials_total AS n FROM drill_sessions WHERE id = ?", id)?.n ?? 0
+    );
+  }
   finishDrill(id: string, finishedAt: string, trialsTotal: number, meanCredit: number): void {
     run(
       this.db,
@@ -398,29 +462,26 @@ export class SrsRepo {
       id,
     );
   }
-  /** Stores trials; a resent index replaces the earlier row (the client may retry a batch). */
   /**
    * Wave 4 (`FamilyState.sungStats`): per category, the learner's sung resolutions in this family's trials (`n`) and
-   * how many passed (`hits`). Skipped and Quiet-mode resolutions are left out (no voice evidence, contracts §8.5).
+   * how many passed (`hits`). Use the same voiced takes as the resolution review.
    */
   sungStats(familyId: string): Record<string, { n: number; hits: number }> {
-    const rows = all<{ category: string; trial_json: string }>(
+    const rows = all<TrialRow>(
       this.db,
-      "SELECT category, trial_json FROM drill_trials WHERE family_id = ? AND trial_json LIKE '%\"sungResolution\":{%' ORDER BY id",
+      "SELECT * FROM drill_trials WHERE family_id = ? AND trial_json LIKE '%\"sungResolution\":{%' ORDER BY id",
       familyId,
     );
     const out: Record<string, { n: number; hits: number }> = {};
     for (const r of rows) {
-      const t = fromJson<{
-        sungResolution?: { passed?: boolean; skipped?: boolean; quiet?: boolean } | null;
-      }>(r.trial_json, {});
-      const sr = t.sungResolution;
-      if (sr === null || sr === undefined || sr.skipped === true || sr.quiet === true) continue;
+      const sr = voicedResolution(toTrial(r));
+      if (!sr) continue;
       const s = out[r.category] ?? { n: 0, hits: 0 };
       out[r.category] = { n: s.n + 1, hits: s.hits + (sr.passed === true ? 1 : 0) };
     }
     return out;
   }
+  /** Stores trials; a resent index replaces the earlier row (the client may retry a batch). */
   saveTrials(drillSessionId: string, trials: readonly DrillTrialRecord[]): void {
     for (const t of trials)
       run(

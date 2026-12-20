@@ -6,9 +6,10 @@
 // A side lesson (A1.L01) says it is optional in the same card, under the song's line, and drops the grid: the card
 // and a separate "Optional side lesson" box stacked to about 480 px and pushed the first step's task under the fold
 // at 1280×800. The Make's strip and Today's hero still draw the grid.
-import type { LessonId, UnitSongDef } from "@oak/api";
+import type { KeySpec, LessonId, UnitSongDef } from "@oak/api";
 import type { ReactNode } from "react";
 import { songStepOf } from "../../../content/unit-songs/index.ts";
+import { formatKey } from "../lib/format.ts";
 import { useIntroducedTerms, useUnitSong } from "./hooks.ts";
 import { nowId } from "./ids.ts";
 import { songBandOf, songViewOf } from "./model.ts";
@@ -27,14 +28,52 @@ export interface SongCardSide {
   action?: ReactNode;
 }
 
+const sameKey = (a: KeySpec, b: KeySpec) => a.tonic === b.tonic && a.mode === b.mode;
+
+/**
+ * Compact key/tempo cue for the lesson's SongCard when the song's key or tempo (or today's Make section) differs
+ * from Step 1, so playing "Your song so far" above Step 1 never surprises the learner.
+ */
+export function songCardCue(
+  def: Pick<UnitSongDef, "key" | "sections">,
+  step: UnitSongDef["plan"][number],
+  songBpm: number,
+  stepKey?: KeySpec | null,
+  stepBpm?: number | null,
+): string | null {
+  const sectionKey =
+    step.kind === "take"
+      ? (def.sections.find((s) => step.sections.includes(s.id) && s.key)?.key ?? null)
+      : null;
+  const keyDiffers =
+    (stepKey != null && !sameKey(def.key, stepKey)) ||
+    (sectionKey != null &&
+      (!sameKey(sectionKey, def.key) || (stepKey != null && !sameKey(sectionKey, stepKey))));
+  const bpmDiffers = typeof stepBpm === "number" && Math.round(stepBpm) !== Math.round(songBpm);
+  if (!keyDiffers && !bpmDiffers) return null;
+  const makePart =
+    step.kind === "take"
+      ? sectionKey && !sameKey(sectionKey, def.key)
+        ? `Make in ${formatKey(sectionKey)}`
+        : "built in the Make step"
+      : "separate from this lesson";
+  return `Song in ${formatKey(def.key)} · ${Math.round(songBpm)} BPM — ${makePart}`;
+}
+
 export function SongCard({
   lessonId,
   song: given,
+  stepKey = null,
+  stepBpm = null,
   side = null,
   orElse = null,
 }: {
   lessonId: string;
   song?: UnitSongDef;
+  /** Key of Step 1 where this card sits, used to clarify multi-key lessons. */
+  stepKey?: KeySpec | null;
+  /** Tempo of Step 1 where this card sits, used to clarify tempo differences. */
+  stepBpm?: number | null;
   /** A side lesson: its framing inside this card, in place of the grid. */
   side?: SongCardSide | null;
   /** What shows when there is no card (a lesson in no song, a song not started): the side lesson's own box. */
@@ -63,6 +102,8 @@ export function SongCard({
   const live = step.kind === "take" ? step : null;
   const view = songViewOf(def, detail, introduced, { live });
   const id = nowId(def.unit);
+  const band = songBandOf(def, detail, { flavour: view.flavour });
+  const cue = songCardCue(def, step, band.bpm, stepKey, stepBpm);
   return (
     <section
       aria-label={`Your song, “${view.title}”`}
@@ -85,6 +126,11 @@ export function SongCard({
             {/* Take lessons only (shared decision 2): a side lesson has no number. */}
             {lessonOfSongLine(def, lessonId) ?? `${view.lessonsInSong} lessons in this song`}
           </p>
+          {cue ? (
+            <p className="text-xs leading-snug text-text-3 tabular-nums" data-testid="song-card-cue">
+              {cue}
+            </p>
+          ) : null}
         </div>
       </div>
       {side ? null : <SongGrid view={view} compact follows={id} todayWord="Today" />}
@@ -106,7 +152,8 @@ export function SongCard({
       <div className="flex flex-wrap items-center gap-2">
         <SongPlayButton
           id={id}
-          band={songBandOf(def, detail, { flavour: view.flavour })}
+          band={band}
+          options={{ title: view.title }}
           label="Your song so far"
           ariaLabel={`Play “${view.title}” so far`}
           size="sm"

@@ -21,7 +21,7 @@
 // against the budget less what the fact cards need (`classBudget`); and the caller passes as `budgetSec`
 // the mean warm-up budget of the sessions the window will hold (checkpoint and capstone days are shorter).
 //   7. makeDayPicker   a rescheduled card takes the least-loaded day inside its fuzz window
-import { DECISION_2, DECISION_27, GOVERNOR, RETURN, WARMUP_BUDGET_SEC } from "./constants.ts";
+import { DECISION_2, DECISION_27, GOVERNOR, LEECH, RETURN, WARMUP_BUDGET_SEC } from "./constants.ts";
 import type {
   Card,
   GovernorConfig,
@@ -127,6 +127,130 @@ export function intakeForecast(
         : "hold";
   return { state, meanSec, maxDaySec, load, budgetSec: budget };
 }
+/** Number of practice sessions expected in the forecast, including today. */
+function forecastSessions(cfg: GovernorConfig): number {
+  return Math.max(1, (cfg.forecastDays * Math.min(7, Math.max(1, cfg.sessionsPerWeek))) / 7);
+}
+
+/** Time for first looks after existing reviews in the fact share and the whole warm-up. */
+function factHeadroom(facts: IntakeForecast, all: IntakeForecast, cfg: GovernorConfig) {
+  const limit = (cfg.todayBudgetSec ?? cfg.budgetSec) * cfg.planFraction;
+  return {
+    reserved: limit * cfg.factShare - (facts.load[0] ?? 0),
+    spare: limit - (all.load[0] ?? 0),
+  };
+}
+
+/**
+ * Deck cards are introduced last, after deferred cards. Count every new
+ * presentation against the week and its peak day, including those already
+ * waiting for their first look. Checking only at the start of a batch could
+ * introduce six cards on a day with room for one.
+ */
+export function deckRoom(
+  items: readonly ReviewItem[],
+  today: number,
+  cfg: GovernorConfig,
+  already: number,
+): number {
+  const capacity = Math.max(0, cfg.newPerDay.facts - already);
+  if (!capacity) return 0;
+  const facts = intakeForecast(items, today, cfg, 0, "facts");
+  const sessions = forecastSessions(cfg);
+  const meanRoom = (cfg.intakeMeanHigh * facts.budgetSec - facts.meanSec) * sessions;
+  const dayRoom = cfg.intakeDayHigh * facts.budgetSec - (facts.load[0] ?? 0);
+  let room = facts.state === "closed" ? 0 : Math.min(meanRoom, dayRoom);
+
+  // A peak on another day can close the week even when today's reserved
+  // fact time would sit idle. Use it if no first look is waiting. Borrow
+  // additional time only inside the whole warm-up and weekly budgets.
+  if (dayRoom >= 0 && room < capacity * GOVERNOR.factCardSec && !items.some((it) => it.fresh)) {
+    const all = intakeForecast(items, today, cfg);
+    const { reserved, spare } = factHeadroom(facts, all, cfg);
+    const spareWeek =
+      all.state === "closed" ? 0 : (cfg.intakeMeanHigh * cfg.budgetSec - all.meanSec) * sessions;
+    room = Math.max(room, Math.min(reserved, dayRoom), Math.min(spareWeek, spare));
+  }
+  return Math.max(0, Math.min(capacity, Math.floor(room / GOVERNOR.factCardSec)));
+}
+
+export interface OpenDeckCard {
+  cardId: string;
+  deckId: string;
+  newPerDay: number;
+}
+
+/**
+ * When a stalled queue would take longer than the forecast window to
+ * clear, protect decks with a slow daily pace. Rank the next card by how
+ * many visits its deck still needs, spreading ties across the decks and
+ * keeping catalog order within each deck.
+ */
+function catchUpOrder(
+  open: readonly OpenDeckCard[],
+  sessions: number,
+  used: ReadonlyMap<string, number>,
+): readonly OpenDeckCard[] {
+  const counts = new Map<string, number>();
+  for (const card of open) counts.set(card.deckId, (counts.get(card.deckId) ?? 0) + 1);
+  const next = new Map<string, number>();
+  const queue = open.map((card) => {
+    const index = next.get(card.deckId) ?? 0;
+    next.set(card.deckId, index + 1);
+    const remaining = (counts.get(card.deckId) ?? 0) - index;
+    const visits = Math.ceil(remaining / card.newPerDay);
+    return { card, visits, position: index + (used.get(card.deckId) ?? 0) };
+  });
+  if (!queue.some((entry) => entry.visits > sessions)) return open;
+  return queue.sort((a, b) => b.visits - a.visits || a.position - b.position).map((entry) => entry.card);
+}
+
+/**
+ * Select cards from the open, unissued catalog in order. A long stretch of
+ * short warm-ups can leave a deck stalled even after the learner has seen
+ * every card dealt so far. After the wait bound, allow one deferred-size
+ * batch as filler, then start the wait again. Older work takes precedence.
+ */
+export function planDeckIntake(args: {
+  open: readonly OpenDeckCard[];
+  items: readonly ReviewItem[];
+  today: number;
+  cfg: GovernorConfig;
+  newFacts: number;
+  newByDeck?: Readonly<Record<string, number>>;
+  heldSince: number | null;
+  deferredFacts: boolean;
+  deferredFamilies: boolean;
+}): { cards: OpenDeckCard[]; heldSince: number | null } {
+  const { open, items, today, cfg, newFacts } = args;
+  const capacity = cfg.newPerDay.facts - newFacts;
+  if (!open.length || args.deferredFacts || capacity <= 0) return { cards: [], heldSince: null };
+  const used = new Map(Object.entries(args.newByDeck ?? {}));
+  let queue = open;
+  let room = deckRoom(items, today, cfg, newFacts);
+  if (!room) {
+    const heldSince = args.heldSince ?? today;
+    if (
+      cfg.releaseAfterDays == null ||
+      today - heldSince < cfg.releaseAfterDays ||
+      args.deferredFamilies ||
+      items.some((it) => it.fresh || (it.cls === "fact" && today - it.dueDay >= cfg.forecastDays))
+    )
+      return { cards: [], heldSince };
+    room = Math.min(capacity, cfg.releasePerDay.facts);
+    queue = catchUpOrder(open, forecastSessions(cfg), used);
+  }
+  const cards: OpenDeckCard[] = [];
+  for (const card of queue) {
+    if (cards.length >= room) break;
+    const count = used.get(card.deckId) ?? 0;
+    if (count >= card.newPerDay) continue;
+    used.set(card.deckId, count + 1);
+    cards.push(card);
+  }
+  return { cards, heldSince: null };
+}
+
 /** The forecast of one class: seconds per expected session, the heaviest day, the per-day load. */
 function classLoad(
   items: readonly ReviewItem[],
@@ -139,20 +263,23 @@ function classLoad(
   // The window is the next `forecastDays` days, today included: day 0 … forecastDays − 1. A card capped at
   // a 7-day cadence returns exactly once inside it.
   const load = new Array<number>(cfg.forecastDays).fill(0);
+  const sessions = forecastSessions(cfg);
   for (const it of usable) {
     const step = it.repeatDays !== undefined && it.repeatDays >= 1 ? it.repeatDays : Number.POSITIVE_INFINITY;
-    let first = true;
+    // Each session can offer this card once. Seven calendar days with five
+    // visits cannot produce seven warm-ups for a daily relearning card.
+    let visits = 0;
     for (
       let d = Math.max(it.dueDay, it.deferUntilDay ?? it.dueDay, today) - today;
-      d < cfg.forecastDays;
+      d < cfg.forecastDays && visits < sessions;
       d += step
     ) {
       load[d] =
-        (load[d] ?? 0) + (first ? forecastCost(it) : forecastCost({ ...it, blockedIntroPending: false }));
-      first = false;
+        (load[d] ?? 0) +
+        (visits === 0 ? forecastCost(it) : forecastCost({ ...it, blockedIntroPending: false }));
+      visits++;
     }
   }
-  const sessions = Math.max(1, (load.length * Math.min(7, Math.max(1, cfg.sessionsPerWeek))) / 7);
   return {
     meanSec: (load.reduce((a, b) => a + b, 0) + extraSec) / sessions,
     maxDaySec: Math.max(0, ...load),
@@ -176,6 +303,23 @@ export function classBudget(
   const facts = classLoad(items, today, cfg, "facts").meanSec;
   return cfg.budgetSec - Math.min(factRoom, facts);
 }
+/** Mic visits one item contributes inside the 7-day forecast window. */
+function micVisits(it: ReviewItem, today: number, cfg: GovernorConfig, sessions: number): number {
+  if (!it.mic || it.cls === "fact") return 0;
+  const step = it.repeatDays !== undefined && it.repeatDays >= 1 ? it.repeatDays : Number.POSITIVE_INFINITY;
+  let n = 0;
+  let visits = 0;
+  for (
+    let d = Math.max(it.dueDay, it.deferUntilDay ?? it.dueDay, today) - today;
+    d < cfg.forecastDays && visits < sessions;
+    d += step
+  ) {
+    n += visits === 0 && it.blockedIntroPending ? 2 : 1;
+    visits++;
+  }
+  return n;
+}
+
 /**
  * Mic sets a session can hold are capped at `maxMicSets` (0 in Quiet mode). A production family is admitted
  * only while the 7-day forecast of mic sets per session stays under that cap × `intakeMeanHigh`, or the
@@ -183,13 +327,9 @@ export function classBudget(
  */
 export function micRoom(items: readonly ReviewItem[], today: number, cfg: GovernorConfig): boolean {
   if (cfg.quiet || cfg.maxMicSets === 0) return false;
+  const sessions = forecastSessions(cfg);
   let n = 0;
-  for (const it of items) {
-    if (!it.mic || it.cls === "fact") continue;
-    const d = Math.max(it.dueDay, it.deferUntilDay ?? it.dueDay, today) - today;
-    if (d <= cfg.forecastDays) n += it.blockedIntroPending ? 2 : 1;
-  }
-  const sessions = Math.max(1, ((cfg.forecastDays + 1) * Math.min(7, Math.max(1, cfg.sessionsPerWeek))) / 7);
+  for (const it of items) n += micVisits(it, today, cfg, sessions);
   return n / sessions < cfg.maxMicSets * cfg.intakeMeanHigh;
 }
 
@@ -266,11 +406,14 @@ export function pickReleases(
     out.push(w.cardId);
     n++;
   }
-  if (intakeForecast(items, today, cfg, 0, "facts").state === "open") {
+  const facts = intakeForecast(items, today, cfg, 0, "facts");
+  if (facts.state === "open" && waiting.some((w) => w.kind === "fact")) {
+    const { reserved, spare } = factHeadroom(facts, intakeForecast(items, today, cfg), cfg);
+    const room = Math.floor(Math.max(0, reserved, spare) / GOVERNOR.factCardSec);
     out.push(
       ...order
         .filter((w) => w.kind === "fact")
-        .slice(0, cfg.releasePerDay.facts)
+        .slice(0, Math.min(room, cfg.releasePerDay.facts))
         .map((w) => w.cardId),
     );
   }
@@ -301,8 +444,12 @@ export interface OverdueReleasePlan {
 export function overdueFirstReviews(waiting: readonly WaitingCard[], cfg: GovernorConfig): WaitingCard[] {
   const bound = cfg.releaseAfterDays ?? null;
   if (bound === null) return [];
+  const allowMic = !cfg.quiet && cfg.maxMicSets > 0;
   return waiting
-    .filter((w) => (w.kind === "perceptual" || w.kind === "production") && (w.waitedDays ?? 0) >= bound)
+    .filter(
+      (w) =>
+        (w.kind === "perceptual" || (w.kind === "production" && allowMic)) && (w.waitedDays ?? 0) >= bound,
+    )
     .sort(
       (a, b) => (b.waitedDays ?? 0) - (a.waitedDays ?? 0) || a.seq - b.seq || (a.cardId < b.cardId ? -1 : 1),
     );
@@ -320,7 +467,7 @@ export function restCandidate(active: readonly ActiveFamily[], cfg: GovernorConf
   if (minReps === null) return null;
   let best: ActiveFamily | null = null;
   for (const f of active) {
-    if (f.reps < minReps || f.blockedIntroPending) continue;
+    if (f.reps < minReps || f.blockedIntroPending || (f.consecutiveAgain ?? 0) > 0) continue;
     const last = f.lastRatings[f.lastRatings.length - 1];
     if (last === undefined || last < 3) continue;
     if (best === null || f.t90Days > best.t90Days || (f.t90Days === best.t90Days && f.cardId < best.cardId)) {
@@ -354,13 +501,26 @@ export function planOverdueReleases(args: {
   let items = [...args.items];
   let active = [...args.active];
   let slots = Math.max(0, cfg.maxActivePerceptual - args.activePerceptual);
+  const sessions = forecastSessions(cfg);
   for (const w of overdue) {
     if (out.release.length >= cfg.newPerDay.families) break;
     const needSlot = slots === 0;
     const needTime = intakeForecast(items, today, cfg, 0, "sets").state !== "open";
     const needMic = w.kind === "production" && !micRoom(items, today, cfg);
     if (needSlot || needTime || needMic) {
-      const pool = needMic ? active.filter((f) => f.mic) : active;
+      let pool: ActiveFamily[];
+      if (needMic) {
+        const micActive = active.filter((f) => f.mic);
+        const hasTrackedMic = micActive.some((f) => items.some((it) => it.cardId === f.cardId));
+        pool = hasTrackedMic
+          ? micActive.filter((f) => {
+              const it = items.find((x) => x.cardId === f.cardId);
+              return it !== undefined && micVisits(it, today, cfg, sessions) > 0;
+            })
+          : micActive;
+      } else {
+        pool = cfg.quiet ? active.filter((f) => !f.mic) : active;
+      }
       const grad = earlyGraduate(pool, cfg, "time");
       const pick = grad ?? restCandidate(pool, cfg);
       if (pick !== null) {
@@ -368,10 +528,28 @@ export function planOverdueReleases(args: {
         active = active.filter((f) => f.cardId !== pick);
         items = items.filter((it) => it.cardId !== pick);
         slots++;
-      } else if (needSlot) continue; // the 12 slots are never exceeded: it waits for one
+      } else if (needSlot || needMic) continue; // slots and mic room are never exceeded: it waits for one
     }
     out.release.push(w.cardId);
     slots--;
+    if (w.kind === "production") {
+      items.push({
+        cardId: w.cardId,
+        cls: "family",
+        family: null,
+        domain: "production",
+        sec: 0,
+        dueDay: today,
+        recall: 0,
+        mic: true,
+        perceptual: true,
+        blockedIntroPending: true,
+        linkedToNextLesson: false,
+        debt: false,
+        repair: false,
+        skills: [],
+      });
+    }
   }
   return out;
 }
@@ -379,12 +557,15 @@ export function planOverdueReleases(args: {
 /**
  * The resting family that comes back to its own card today (decision 27), or `null`: the one resting
  * longest, once no perceptual or production family is waiting, a slot is free and the set forecast is
- * open; at most one a day. A sung family also needs mic room. It comes back where it left off (its card is
+ * open. After a full forecast window, a returning member already practising in a mix may
+ * use spare time today if the projected mean still fits. A peak on another day should
+ * not keep it in the mix indefinitely. At most one a day. A sung family also needs mic
+ * room. It comes back where it left off (its card is
  * due at once, its level unchanged); a member recalled for low composite credit takes precedence (§7.4).
  */
 export function pickRestReturn(args: {
   items: readonly ReviewItem[];
-  resting: readonly { cardId: string; restedDays: number; mic: boolean }[];
+  resting: readonly { cardId: string; restedDays: number; mic: boolean; sec?: number }[];
   waitingFamilies: number;
   activePerceptual: number;
   today: number;
@@ -392,12 +573,24 @@ export function pickRestReturn(args: {
 }): string | null {
   const { cfg } = args;
   if (args.waitingFamilies > 0 || args.activePerceptual >= cfg.maxActivePerceptual) return null;
-  if (intakeForecast(args.items, args.today, cfg, 0, "sets").state !== "open") return null;
+  const forecast = intakeForecast(args.items, args.today, cfg, 0, "sets");
+  const maxMean = forecast.budgetSec * cfg.intakeMeanHigh;
+  if (forecast.meanSec > maxMean) return null;
+  const due = forecast.load[0] ?? 0;
   const order = [...args.resting].sort(
     (a, b) => b.restedDays - a.restedDays || (a.cardId < b.cardId ? -1 : 1),
   );
   for (const r of order) {
     if (r.mic && !micRoom(args.items, args.today, cfg)) continue;
+    // A light weekly mean can hide a full queue today. Keep a member in its
+    // composite until its own set fits alongside the other scheduled sets.
+    if (r.sec && r.sec + due > cfg.budgetSec * cfg.planFraction) continue;
+    if (forecast.state !== "open") {
+      if (r.restedDays < cfg.forecastDays || !r.sec) continue;
+      const sec = r.sec + (GOVERNOR.listenBlockSec[0] + GOVERNOR.listenBlockSec[1]) / 4;
+      if (sec + due > forecast.budgetSec) continue;
+      if (forecast.meanSec + sec / forecastSessions(cfg) > maxMean) continue;
+    }
     return r.cardId;
   }
   return null;
@@ -495,6 +688,7 @@ export function earlyGraduate(
   let best: (GraduationInput & { cardId: string }) | null = null;
   for (const f of active) {
     if (!atMasteryForGraduation(f)) continue;
+    if ((f.consecutiveAgain ?? 0) >= LEECH.family.warnAt) continue;
     // Never before its first review set: a waiting family can reach its mastery level from in-lesson
     // evidence alone, and must still have its own first sets (decision 27).
     if (f.lastRatings.length === 0) continue;
@@ -545,6 +739,31 @@ export function returnRank(recall: number): number {
 }
 
 /**
+ * A learner who studies weekly can return from a gap at every visit. If the
+ * last study day was still inside a spread, give it a turn to finish before
+ * spreading the queue again. Otherwise the same low-recall cards move to the
+ * end of every new window and intake never reopens. A second visit while the
+ * original window is still active keeps its promised dates. The first Light
+ * return starts its own spread. Two successive Light returns have the same
+ * risk of starvation as weekly visits. The lesson policy uses the real gap.
+ */
+export function continuingBacklog(
+  today: number,
+  gapDays: number,
+  previous: { start: number; until: number; light: boolean } | null,
+): boolean {
+  return (
+    gapDays >= RETURN.warmupGap &&
+    previous !== null &&
+    (gapDays < RETURN.lightGap || previous.light) &&
+    previous.start < today &&
+    // Intake is still frozen on the final day. A four-day cadence can
+    // land exactly there on every second visit, with no free turn at all.
+    previous.until >= today - gapDays - 1
+  );
+}
+
+/**
  * Spreads an overdue backlog over `N = clamp(ceil(overdueSeconds / budget), 5, 7)` days: card ID → the first
  * day it is offered. Items in the 0.75–0.90 band come first, highest first. FSRS state is untouched; the
  * rating uses the real elapsed time when the review happens. A family's first set is left out (offered today).
@@ -561,6 +780,10 @@ export function smoothBacklog(
   const items = (cfg.quiet ? overdue.filter((it) => !it.mic) : overdue).filter((it) => !it.firstSet);
   if (items.length === 0) return out;
   const total = items.reduce((a, it) => a + it.sec, 0);
+  if (!(total > 0) || !(cfg.budgetSec > 0)) {
+    for (const it of items) out.set(it.cardId, today);
+    return out;
+  }
   const [minDays, maxDays] = RETURN.backlogDays;
   const days = Math.min(maxDays, Math.max(minDays, Math.ceil(total / cfg.budgetSec)));
   const slice = total / days;
@@ -569,10 +792,14 @@ export function smoothBacklog(
       returnRank(b.recall) - returnRank(a.recall) || (a.cardId < b.cardId ? -1 : a.cardId > b.cardId ? 1 : 0),
   );
   let acc = 0;
+  let first = 0;
   for (const it of order) {
     // An item belongs to the day its midpoint falls in, so a day's slice is never overfilled by a whole item.
     const k = Math.min(days - 1, Math.floor((acc + it.sec / 2) / slice));
-    out.set(it.cardId, today + k);
+    // With only one or two sets, the first midpoint can fall after today. Start
+    // on the learner's return, keeping the spacing between later sets.
+    if (out.size === 0) first = k;
+    out.set(it.cardId, today + k - first);
     acc += it.sec;
   }
   return out;
@@ -658,13 +885,17 @@ export function likelyPracticeDays(
   sessionDays: readonly number[],
   today: number,
 ): ((day: number) => boolean) | undefined {
-  const first = sessionDays[0];
-  if (first === undefined) return undefined;
-  const weeksSeen = Math.min(4, Math.floor((today - Math.min(...sessionDays)) / 7));
+  const recent = new Set<number>();
+  for (const d of sessionDays) {
+    if (d >= today - 28 && d < today) recent.add(d);
+  }
+  if (recent.size === 0) return undefined;
+  let earliest = Number.POSITIVE_INFINITY;
+  for (const d of recent) if (d < earliest) earliest = d;
+  const weeksSeen = Math.min(4, Math.floor((today - earliest) / 7));
   if (weeksSeen < 2) return undefined;
   const hits = new Array<number>(7).fill(0);
-  for (const d of sessionDays) {
-    if (d < today - 28 || d >= today) continue;
+  for (const d of recent) {
     const w = ((d % 7) + 7) % 7;
     hits[w] = (hits[w] ?? 0) + 1;
   }

@@ -7,6 +7,9 @@ import {
   type Given,
   givenChips,
   lineText,
+  realismWords,
+  referenceSummary,
+  repertoireAt,
   stageStatus,
   starterCode,
   verdictText,
@@ -124,5 +127,41 @@ describe("a check as lines", () => {
       "On to the next stage",
     );
     expect(verdictText({ passed: false, result: result({ status: "error" }) }, null)).toContain("didn't run");
+  });
+});
+
+describe("what this learner can hear and practise", () => {
+  test("the drum loop has a pulse, meter and hits, with no voice, tonal key or zero-note label", () => {
+    expect(givenChips(G, 1)).toEqual(["96 BPM", "4/4", "2 bars"]);
+    expect(starterCode(1, G)).not.toContain("G major");
+    expect(referenceSummary(0, 89, 4)).toBe("89 drum hits over 4 bars");
+    expect(referenceSummary(1, 0, 1)).toBe("1 note over 1 bar");
+    expect(referenceSummary(2, 1, 2)).toBe("2 notes and 1 drum hit over 2 bars");
+    expect(realismWords(1, 4)).toContain("drum");
+    expect(realismWords(1, 4)).not.toMatch(/sung|lead|pitch|voice/);
+    expect(realismWords(3, 4)).not.toContain("sung");
+    expect(realismWords(5, 3)).toContain("quieter melody");
+    expect(realismWords(5, 4)).not.toContain("dense mix");
+    expect(realismWords(2, 2, false)).not.toContain("swing");
+    expect(realismWords(2, 2, true)).toContain("swing");
+  });
+
+  test("a closed repertoire offers no start, and an empty list never claims a review is underway", () => {
+    const checked = { level: 5, status: "locked", lockedReason: "Being checked" } as const;
+    const later = { ...checked, lockedReason: "Opens with the lesson “Dorian”" };
+    expect(repertoireAt([], 5).notice).not.toContain("checked");
+    expect(repertoireAt([checked, later], 5)).toMatchObject({ playable: false, replayOnly: false });
+    expect(repertoireAt([checked, later], 5).notice).toContain("lesson");
+    expect(repertoireAt([checked, later], 5).notice).toContain("checked");
+    expect(repertoireAt([later], 5).notice).not.toContain("checked");
+    const done = { level: 5, status: "done", lockedReason: null } as const;
+    const open = { ...done, status: "open" } as const;
+    expect(repertoireAt([checked, done], 5)).toMatchObject({
+      playable: true,
+      replayOnly: true,
+      notice: null,
+    });
+    expect(repertoireAt([checked, done, open], 5)).toMatchObject({ playable: true, replayOnly: false });
+    expect(repertoireAt([open], 6).playable).toBe(false);
   });
 });

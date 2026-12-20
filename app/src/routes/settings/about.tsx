@@ -64,7 +64,9 @@ function AboutPage() {
               <Switch
                 id={id}
                 describedBy={describedBy}
-                checked={bootstrap.data?.settings.checkForUpdates ?? true}
+                checked={
+                  setting.value("checkForUpdates", bootstrap.data?.settings.checkForUpdates ?? true) ?? true
+                }
                 disabled={!bootstrap.data}
                 onChange={(v) => setting.set("checkForUpdates", v)}
               />

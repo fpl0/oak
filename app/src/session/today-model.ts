@@ -11,6 +11,8 @@ import type {
   WarmupItem,
 } from "@oak/api";
 import { learnerDay } from "@oak/srs";
+import { warmupOrder } from "../drills/warmup-plan.ts";
+import { LESSON_AIMS } from "../lib/lesson-aims.ts";
 import { otherOpenSessions, ownOpenSession, tabId } from "../lib/tab-session.ts";
 import { FLOW, STEP_META } from "../onboarding/flow.ts";
 import { songStage } from "../song/surfaces-model.ts";
@@ -47,20 +49,7 @@ export type TodayState =
   | "normal";
 
 export type RowKey = "warmup" | "recap" | "new" | "make" | "coda";
-/**
- * The line Today shows under "Next time" for a lesson whose syllabus objective is written for authors, not for the
- * learner who just did half of it: U00.L02 repeats nothing onboarding set up (its set-up parts say "Already set
- * up"), so its line says what is new — the same words as the onboarding coda.
- */
-export const LEARNER_NEXT_LINE: Readonly<Record<string, string>> = {
-  "U00.L02":
-    "What you set up today is kept, so it goes straight to the music: you sing the loop's home note, then make the tune end on it.",
-};
-
-/** What Today says a lesson is for: the learner line when there is one, else the syllabus objective. */
-export function learnerObjective(id: string, objective: string | null): string | null {
-  return LEARNER_NEXT_LINE[id] ?? objective;
-}
+export { learnerObjective } from "../lib/lesson-aims.ts";
 
 export interface SetlistRow {
   key: RowKey;
@@ -164,24 +153,42 @@ export function onboardingPlace(
   return { n: n + 1, total: FLOW.length, label: STEP_META[o.step].label };
 }
 
-const WARMUP_LABEL: Record<WarmupItem["kind"], [string, string]> = {
+const WARMUP_LABEL: Record<WarmupItem["kind"] | "rhythm", [string, string]> = {
   anchor: ["sure-footed set", "sure-footed sets"],
   repair: ["repair set", "repair sets"],
+  rehab: ["focused contrast", "focused contrasts"],
   "family-set": ["ear set", "ear sets"],
   "composite-set": ["mixed set", "mixed sets"],
   "concept-set": ["concept set", "concept sets"],
   "fact-set": ["fact set", "fact sets"],
-  "blocked-intro": ["new family", "new families"],
-  listen: ["listening", "listenings"],
+  "blocked-intro": ["ear set", "ear sets"],
+  rhythm: ["rhythm set", "rhythm sets"],
+  listen: ["listening break", "listening breaks"],
 };
 
-/** "1 sure-footed set · 2 ear sets · 1 sing" (set counts, never raw due-card counts). */
+/** Keep the playing order. Both introductory reviews start with examples, so
+ * describe what happens instead of promising the family is new. */
 export function warmupSummary(items: readonly WarmupItem[]): string {
-  const counts = new Map<WarmupItem["kind"], number>();
-  for (const i of items) counts.set(i.kind, (counts.get(i.kind) ?? 0) + 1);
-  const parts = [...counts].map(([k, n]) => `${n} ${WARMUP_LABEL[k][n === 1 ? 0 : 1]}`);
-  const sing = items.filter((i) => i.mic).length;
-  if (sing > 0) parts.push(`${sing} with singing`);
+  const runs: { kind: keyof typeof WARMUP_LABEL; preview: boolean; total: number; singing: number }[] = [];
+  for (const item of warmupOrder(items)) {
+    const preview = item.kind === "blocked-intro";
+    const kind =
+      (preview || item.kind === "family-set") && item.familyId?.startsWith("fam.rhy.") ? "rhythm" : item.kind;
+    const prev = runs.at(-1);
+    if (prev && prev.kind === kind && prev.preview === preview) {
+      prev.total++;
+      if (item.mic) prev.singing++;
+    } else runs.push({ kind, preview, total: 1, singing: Number(item.mic) });
+  }
+  const parts = runs.map(({ kind, preview, total, singing }) => {
+    const label =
+      `${total} ${WARMUP_LABEL[kind][total === 1 ? 0 : 1]}` +
+      (preview ? (total === 1 ? " with a listening preview" : " with listening previews") : "");
+    if (!singing) return label;
+    return singing === total
+      ? `${label} ${preview ? "and" : "with"} singing`
+      : `${label} (${singing} with singing)`;
+  });
   return parts.join(" · ");
 }
 
@@ -215,7 +222,7 @@ export function setlistRows(
       label: "Recap",
       amount: 30,
       unit: "s",
-      detail: "Your last can-do and your last sketch, to pick up the thread",
+      detail: "Revisit your last sketch and the skill you used to make it",
     });
   const main = plan.main;
   const title = plan.mapItemId ? titleOf(plan.mapItemId) : plan.title;
@@ -289,7 +296,7 @@ export function setlistRows(
           unit: "min",
           detail: `${days.capstone ? days.capstone.detail : title}${
             days.cft.songTitle ? ` · ${days.cft.songTitle}` : ""
-          } · the saved draft is the Make`,
+          } · your transcription saves as you work`,
         });
         break;
       }
@@ -299,8 +306,8 @@ export function setlistRows(
         amount: b.new,
         unit: "min",
         detail: days.capstone
-          ? `${days.capstone.detail} · the draft is the Make`
-          : `${title} · the draft is the Make`,
+          ? `${days.capstone.detail} · your draft saves as you work`
+          : `${title} · your draft saves as you work`,
       });
       break;
     case "gym":
@@ -330,7 +337,7 @@ export function setlistRows(
     label: "Coda",
     amount: 1,
     unit: "min",
-    detail: "What changed today, and what's next",
+    detail: "Hear what you made and see what’s next",
   });
   return rows;
 }
@@ -475,14 +482,13 @@ export function todayView(input: TodayInput): TodayView {
     cft: input.cft ?? null,
     objectiveOf: input.objectiveOf,
   });
-  // A review day is as long as its sets, not the day's target (the server plans what is due, nothing more).
+  // The target is a preference. Show the time for the blocks actually on today's setlist.
   const rowMinutes = rows.reduce((sum, r) => sum + (r.unit === "min" ? r.amount : r.amount / 60), 0);
+  const totalMin = Math.max(1, Math.round(rowMinutes));
   const length =
-    plan.kind === "checkpoint" && plan.targetMinutes === 15
-      ? "about 20 min"
-      : plan.kind === "review"
-        ? `about ${Math.max(1, Math.round(rowMinutes))} min`
-        : `${plan.targetMinutes} min`;
+    plan.kind === "review" || totalMin !== plan.targetMinutes
+      ? `about ${totalMin} min`
+      : `${plan.targetMinutes} min`;
   let state: TodayState;
   const server = input.server && input.server.day === boot.day ? input.server : null;
   const tab = input.tab ?? tabId();
@@ -505,6 +511,38 @@ export function todayView(input: TodayInput): TodayView {
   else if (input.lastEnded && endedOn(input.lastEnded, boot.profile) === boot.day) state = "done";
   else state = activeState(input);
 
+  const open = state === "in-session" ? (server ? own : bootOwn) : null;
+  const project = open?.kind === "capstone" && open.mapItemId ? input.titleOf(open.mapItemId) : null;
+  // Only a full lesson can promise its Make today. Split days, checkpoints
+  // and review days keep their own instructions, even for the same lesson ID.
+  const lesson = state === "normal" && plan.kind === "lesson" && plan.main ? plan.mapItemId : null;
+  const aim = lesson && LESSON_AIMS[lesson];
+  const continuing = open?.kind === "lesson" ? open.mapItemId : null;
+  const focus = aim ? lesson : continuing;
+  const cue = continuing && LESSON_AIMS[continuing];
+  const resumeLead =
+    cue && open
+      ? open.phase === "make"
+        ? cue[1]
+        : open.phase === "coda"
+          ? "Hear your sketch and finish the session."
+          : open.phase === "warmup"
+            ? "Finish your warm-up, then return to the lesson."
+            : cue[0]
+      : null;
+  const sessionRows = !aim
+    ? rows
+    : rows.map((row): SetlistRow => {
+        if (row.key === "new")
+          return { key: row.key, amount: row.amount, unit: row.unit, label: "Listen & play", detail: aim[0] };
+        if (row.key === "make")
+          return {
+            ...row,
+            detail: aim[1],
+            ...(plan.song?.today && !plan.song.side ? { sub: plan.song.today } : {}),
+          };
+        return row;
+      });
   const primary: TodayView["primary"] =
     state === "first-run"
       ? { action: "onboarding", label: onboardingPlace(input.onboarding) ? "Continue" : "Begin" }
@@ -522,15 +560,21 @@ export function todayView(input: TodayInput): TodayView {
   const cft = state === "capstone" ? (input.cft ?? null) : null;
   return {
     state,
-    heading: cft
-      ? cft.fillsSlot
-        ? "Transcription slot: your standard"
-        : "Your standard"
-      : state === "first-run" && onboardingPlace(input.onboarding)
-        ? "Carry on setting up"
-        : HEADING[state],
-    lead: leadOf(state, input),
-    rows,
+    heading:
+      project ||
+      (focus && input.titleOf(focus)) ||
+      (cft
+        ? cft.fillsSlot
+          ? "Transcription slot: your standard"
+          : "Your standard"
+        : state === "first-run" && onboardingPlace(input.onboarding)
+          ? "Carry on setting up"
+          : HEADING[state]),
+    lead:
+      project && open?.directCapstone
+        ? "Your draft is open. Resume to hear it and keep working on the piece."
+        : (resumeLead ?? leadOf(state, input)),
+    rows: sessionRows,
     length,
     primary,
     restDay: active && state !== "paused-week" && isRestDay(boot.streak),
@@ -556,7 +600,7 @@ export function looserTolerance(cents: 25 | 35 | 50 | 70): 35 | 50 | 70 {
 
 /** A Keep-alive plan from today's plan: its first warm-up set (the sure win) and the optional riff. */
 export function keepAlivePlan(plan: SessionPlan): SessionPlan {
-  const first = plan.warmup.items[0];
+  const first = warmupOrder(plan.warmup.items)[0];
   return {
     ...plan,
     kind: "keepalive",
@@ -595,4 +639,42 @@ export function songReadyLine(
     title: newest.title,
     text: `Your song “${newest.title}” is finished. Release it to your album.${rest}`,
   };
+}
+
+/**
+ * Resolves the eyebrow and unit print for Today's main card.
+ * Handles single-unit checkpoints (`U14.CP · Modes`), multi-unit / track checkpoints (`J.CP1`, `J.CP2`, `R.CP`, `A.CP`)
+ * via their covered unit titles, and falls back immediately to `planTitle` while syllabus content is still loading.
+ */
+export function resolveTodayHeader(args: {
+  checkpointId: string | null;
+  unitId: string;
+  planTitle: string | null | undefined;
+  syllabus:
+    | {
+        units: readonly { id: string; title: string }[];
+        checkpoints: readonly { id: string; covers: readonly string[] }[];
+      }
+    | null
+    | undefined;
+}): { eyebrow: string | null; printUnitId: string | null } {
+  const units = args.syllabus?.units ?? [];
+  const unit = units.find((u) => u.id === args.unitId);
+  const cp = args.checkpointId
+    ? args.syllabus?.checkpoints.find((c) => c.id === args.checkpointId)
+    : undefined;
+  if (!args.checkpointId) {
+    return { eyebrow: unit?.title ?? null, printUnitId: unit?.id ?? null };
+  }
+  const coveredTitles = (cp?.covers ?? [])
+    .map((id) => units.find((u) => u.id === id)?.title)
+    .filter((t): t is string => Boolean(t));
+  const title =
+    (cp && cp.covers.length > 1 && coveredTitles.length > 0 ? coveredTitles.join(", ") : null) ??
+    unit?.title ??
+    (coveredTitles.length > 0 ? coveredTitles.join(", ") : null) ??
+    (args.planTitle ? args.planTitle.replace(/\s+checkpoint$/i, "").trim() : null);
+  const eyebrow =
+    title && title !== args.checkpointId ? `${args.checkpointId} · ${title}` : args.checkpointId;
+  return { eyebrow, printUnitId: unit?.id ?? cp?.covers.at(-1) ?? null };
 }

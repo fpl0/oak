@@ -272,11 +272,16 @@ describe("events", () => {
 });
 
 describe("errors surface instead of being swallowed", () => {
-  test("mini-notation parse error, JS syntax error with its line, unknown method", async () => {
-    expect(await fails('note("c4 [e4")')).toMatchObject({ kind: "eval" });
+  test("mini-notation parse error, JS syntax error with its line, unknown method (tagged by phase)", async () => {
+    expect(await fails('note("c4 [e4")')).toMatchObject({ kind: "eval", phase: "mini" });
     const syntax = await fails('setcpm(120/4)\nnote("c4"');
-    expect(syntax).toMatchObject({ kind: "eval", line: 2 });
-    expect((await fails('note("c4").foo()')).message).toContain("is not a function");
+    expect(syntax).toMatchObject({ kind: "eval", phase: "syntax", line: 2 });
+    const typeErr = await fails('note("c4").foo()');
+    expect(typeErr).toMatchObject({ kind: "eval", phase: "runtime" });
+    expect(typeErr.message).toContain("is not a function");
+    const refErr = await fails("s(bd)");
+    expect(refErr).toMatchObject({ kind: "eval", phase: "runtime" });
+    expect(refErr.message).toContain("bd is not defined");
   });
   test("query-time errors throw where queryArc would log and return []", async () => {
     expect(await fails('note("c4 e4").scaleTranspose(1)')).toMatchObject({
@@ -314,6 +319,18 @@ describe("errors surface instead of being swallowed", () => {
     expect(r.error.kind).toBe("lint");
     expect(r.error.lint?.map((d) => d.id)).toContain("code.mode-above");
     expect(r.lint?.ok).toBe(false);
+  });
+  test("the same typo in a chord loop gets one explanation and every code range", async () => {
+    const r = await evaluateForGrading('chords: chord("<Cmaj7 Cmaj7 Cmaj7 Cmaj7>").voicing()', {
+      mode: "capstone",
+      bars: 4,
+      lint: { profile: "graded", unlocked: new Set(), allowPreview: false, meter: "4/4", key: null },
+    });
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    const typos = r.error.lint?.filter((d) => d.id === "code.unknown-chord") ?? [];
+    expect(new Set(typos.map((d) => d.range.from)).size).toBe(4);
+    expect(r.error.message.split("C^7")).toHaveLength(2);
   });
   test("non-blocking lint findings travel with a successful result", async () => {
     const r = await evaluateForGrading('$: note("c4")', {
@@ -385,6 +402,12 @@ describe("work limits and modes", () => {
     expect((await run('note("<c4 d4 e4>")', { bars: 16 })).totalBars).toBe(3);
     expect((await run('note("c4")', { bars: 16 })).totalBars).toBe(1);
     expect((await run('note("<c4 d4 e4>")', { bars: 4 })).totalBars).toBe(4);
+    // Audible period reflects 4-bar filter/gain sweeps and 2-bar sample chops over a 1-bar rhythm.
+    expect((await run('note("c3*4").s("sawtooth").lpf("<400 800 1200 1600>")', { bars: 16 })).totalBars).toBe(
+      4,
+    );
+    expect((await run('s("bd sd").gain("<.2 .4 .6 .8>")', { bars: 16 })).totalBars).toBe(4);
+    expect((await run('s("brk").slice(4, "<[0 1 2 3] [3 2 1 0]>")', { bars: 16 })).totalBars).toBe(2);
   });
 });
 

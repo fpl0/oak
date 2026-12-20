@@ -28,7 +28,11 @@ const { CAPSTONE_SLOTS } = await import("./workspace-slots.ts");
 const { EDITOR_SLOTS } = await import("../studio/editor-slots.ts");
 const { START_SLOTS } = await import("../studio/start-slots.ts");
 
-describe("W4 registries", () => {
+const { captureEngines } = await import("../capture/engines.ts");
+
+const { cardDeck } = await import("../studio/card-deck.ts");
+
+describe("Studio and capstone registries", () => {
   test("the capstone workspace slots, all in the main column, in order", () => {
     expect(CAPSTONE_SLOTS.map((s) => [s.id, s.place])).toEqual([
       ["commit-after-session", "main"],
@@ -45,13 +49,13 @@ describe("W4 registries", () => {
       ["make-blank", "header"],
       ["sound-tools", "toolbar"],
       ["commit-guard", "aside"],
-      ["sounds-like", "header"],
+      ["sounds-like", "ideas"],
       ["transforms", "toolbar"],
       ["tempo-try", "toolbar"],
       ["variation", "aside"],
       ["cards", "aside"],
       ["catalog-lines", "aside"],
-      ["finish-anyway", "header"],
+      ["finish-anyway", "ideas"],
       ["erase-pass", "aside"],
       ["matched-compare", "aside"],
     ]);
@@ -67,5 +71,17 @@ describe("W4 registries", () => {
       expect(isDescriptive(s.detail)).toBe(true);
       expect(typeof s.Component).toBe("function");
     }
+  });
+  test("the capture engines are wired: four steady quarter taps at 120 bpm are four hits", () => {
+    const engines = captureEngines();
+    expect(engines).not.toBeNull();
+    expect(engines?.tapsToMini([0, 0.5, 1, 1.5], 120).mini).toBe("x x x x");
+    expect(typeof engines?.humFromPcm).toBe("function");
+  });
+  test("the card deck is wired: fifteen cards and the grader's checkers", () => {
+    const deck = cardDeck();
+    expect(deck).not.toBeNull();
+    expect(deck?.cards.length).toBe(15);
+    expect(deck?.habitCard("sound.bass.ebass")?.id).toBe("habit.sound.bass.ebass");
   });
 });

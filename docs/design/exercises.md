@@ -729,15 +729,17 @@ Constraint: no category more than 2× in a row, and no identical (key, category)
 
 ### 4.2 Adaptation (target ≈ 85% success)
 1. **Level staircase** (SRS sets; per family, in `family_state.level`):
-   - each set draws 25% of trials at level−1 and 75% at the current level;
-   - **promote** after two sets with mean credit ≥ 0.90 on two different calendar days;
-   - **demote** after a set < 0.60;
+   - Ordinary sets above level 1 draw 25% of trials one level down and 75% at the current level. That includes one easier trial in a four-question set. An anchor already starts one level down and stays there.
+   - **Promote** after two sets at or above the current level with mean credit ≥ 0.90 on two different calendar days. A strong set at an easier level preserves a pending strong day without adding one. A checkpoint that changes the family level clears that day.
+   - **Demote** after a set < 0.60, including a weak set at an easier level.
    - otherwise stay. Expected accuracy settles in roughly the .75–.90 band.
 2. **Blocked → interleaved introduction.** When a level adds categories:
    - first a `listen` block with 3 labeled examples;
    - then 2 "contrast sets" with 50% new categories against `contrastOf(new)` neighbours (new 6 vs 5 and 7; new b7 vs 7);
    - then normal interleaving. The UI states once: "Mixed practice feels harder and works better."
-3. **Category weighting.** `a_c = (hits+1)/(n+2)` over the last 30 trials per category; sampling weight ∝ (1 − a_c) + 0.15; every category appears at least once per 2 sets.
+3. **Category weighting.** `a_c = (hits+1)/(n+2)` over the last 30 trials per category. Base sampling weight ∝ (1 − a_c) + 0.15. Aim to cover the open categories across two sets where possible, without fixed quotas.
+   - In new single-family level 1 SRS reviews of Scale degrees (major), Higher or lower? and Half or whole step?, after the two introductory sets, multiply each weight by `2/(2+k)`, where `k` counts previous appearances of that category in the current set. The final question uses the original weights. The limit of two identical categories in a row still applies. An eligible category may still be absent.
+   - The saved set ID selects the sampling rule so a review in progress keeps its original sequence. Blocked introductions, anchors, repair sets, composites and free practice keep their own rules.
 4. **Gym (free practice) and in-lesson generator steps.** Kaernbach weighted up-down on continuous difficulty d ∈ [1, L+0.99]: correct → d += 0.10; error → d −= 0.567 (ratio .85/.15). This converges to 85%. Level = floor(d); within-level parameters (tempo, replays, window) interpolate on frac(d).
 5. **Replays** follow each level's `replays` limit. Extras count as assist and cap the rating at Hard.
 6. **Context fading** is an explicit ladder axis for degree/interval families: full cadence → short cadence → tonic chord → in-loop.

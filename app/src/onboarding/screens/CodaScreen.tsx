@@ -1,7 +1,6 @@
 // `onb.coda` (ux §8, ux §1.5 Coda-lite): what the learner did and set up, Sketch 001, the Toolbox ceremony for
 // what U00 unlocked, and what comes next. "Done for today" finishes onboarding and lands on Today.
 import type { OnboardingState, Profile } from "@oak/api";
-import { Link } from "@tanstack/react-router";
 import { Check, Circle } from "lucide-react";
 import { toolLabel } from "../../lib/tool-label.ts";
 import { styleName } from "../../song/surfaces-model.ts";
@@ -39,7 +38,7 @@ export function codaRows(st: OnboardingState, p: Profile, tutorReady: boolean): 
       value: skipped("headphones")
         ? later
         : p.outputKind === "bluetooth"
-          ? "Bluetooth: timing allows for the delay"
+          ? "Bluetooth · Oak adjusts for the delay"
           : p.outputKind === "speakers"
             ? "Speakers"
             : "Wired headphones",
@@ -77,7 +76,8 @@ export function codaRows(st: OnboardingState, p: Profile, tutorReady: boolean): 
     },
     {
       label: STEP_META.latency.label,
-      value: p.tapLatencyMs !== null && !skipped("latency") ? "Measured: Oak allows for your delay" : later,
+      value:
+        p.tapLatencyMs !== null && !skipped("latency") ? "Oak adjusts for the delay in your taps" : later,
       done: !skipped("latency") && p.tapLatencyMs !== null,
     },
     {
@@ -106,7 +106,7 @@ export function CodaScreen({
   profile: Profile;
   tutorReady: boolean;
   finishing: boolean;
-  onFinish(): void;
+  onFinish(sketchId?: string): void;
 }) {
   const rows = codaRows(state, profile, tutorReady);
   return (
@@ -117,10 +117,10 @@ export function CodaScreen({
             Done for today
           </h1>
           <p className="max-w-[60ch] font-medium text-text" data-testid="step-instruction">
-            That's today's session: stopping here is good practice.
+            {state.sketchId ? "Your first sketch is saved." : "You’ve finished your first session."}
           </p>
           <p className="max-w-[60ch] text-text-2">
-            You made a loop sound different by changing one number, and Oak now knows how you listen.
+            Can you hear the last piano note in your head? What comes next?
           </p>
         </div>
       </header>
@@ -146,14 +146,14 @@ export function CodaScreen({
           </ul>
           {state.sketchId && (
             <p className="mt-3 text-sm">
-              <Link
-                to="/studio/$sketchId"
-                params={{ sketchId: state.sketchId }}
+              <button
+                type="button"
+                disabled={finishing}
+                onClick={() => onFinish(state.sketchId ?? undefined)}
                 className="text-link underline"
               >
-                Sketch 001
-              </Link>{" "}
-              is in your sketchbook.
+                Finish and open Sketch 001 in Studio
+              </button>
             </p>
           )}
         </Card>
@@ -176,10 +176,11 @@ export function CodaScreen({
       <div className="flex flex-col gap-3 rounded-card border border-border bg-lane-in p-4">
         <p>
           {/* The next lesson in the default order is U00.L02 (contracts §2.5), as Today says too. */}
-          <span className="font-medium">Next time: Set Up &amp; First Sing.</span>{" "}
+          <span className="font-medium">Next time · Find the Home Note</span>{" "}
           <span className="text-text-2">
-            What you set up today is kept, so it goes straight to the music: you sing the loop's home note,
-            then make the tune end on it.
+            {profile.quiet
+              ? "Listen for the note that sounds like home, then make the tune end on it."
+              : "Sing the note that sounds like home, then make the tune end on it."}
           </span>
         </p>
       </div>
@@ -191,7 +192,13 @@ export function CodaScreen({
         onContinue={null}
         testId="coda-actions"
         action={
-          <Button variant="primary" onClick={onFinish} loading={finishing} data-testid="coda-done" autoFocus>
+          <Button
+            variant="primary"
+            onClick={() => onFinish()}
+            loading={finishing}
+            data-testid="coda-done"
+            autoFocus
+          >
             Done for today
           </Button>
         }

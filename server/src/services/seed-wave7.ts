@@ -288,7 +288,7 @@ export const WAVE7_CAPSTONE_DRAFTS: Readonly<Record<string, readonly string[]>> 
 /** The key of each seeded track capstone draft. */
 export const WAVE7_CAPSTONE_KEYS: Readonly<Record<string, { tonic: string; mode: string }>> = {
   JC1: { tonic: "C", mode: "major" },
-  JC2: { tonic: "F", mode: "major" },
+  JC2: { tonic: "F", mode: "blues" },
   JC3: { tonic: "Bb", mode: "major" },
   RC1: { tonic: "E", mode: "minor" },
   RC2: { tonic: "C", mode: "major" },

@@ -66,6 +66,8 @@ export interface SessionState {
   wrap: WrapState;
   /** True once "Wrap up" was taken before the Make. Sent with `session.end`. */
   wrappedEarly: boolean;
+  /** The block from which early "Wrap up" jumped to Make, so cancel-wrap returns there and warm-up wraps stay off LessonView. */
+  wrappedFrom: "warmup" | "new" | null;
   paused: boolean;
 }
 
@@ -76,6 +78,7 @@ export type SessionEvent =
   | { type: "enter"; block: SessionBlock }
   | { type: "report"; report: BlockReport }
   | { type: "wrap-up" }
+  | { type: "cancel-wrap" }
   | { type: "keep-going" }
   | { type: "pause" }
   | { type: "resume" }
@@ -90,6 +93,7 @@ export interface SessionApi extends SessionState {
   enter(block: SessionBlock): void;
   reportBlockDone(report: BlockReport): void;
   wrapUp(): void;
+  cancelWrap(): void;
   keepGoing(): void;
   pause(): void;
   resume(): void;

@@ -1,4 +1,4 @@
-// The advanced tracks' ten fact decks (`WAVE7_DECKS`, contracts 1.8 §7.3) against @oak/theory, content-kit's
+// The advanced tracks’ eleven fact decks (`WAVE7_DECKS`, contracts 1.8 §7.3) against @oak/theory, content-kit's
 // timing tables and headless Strudel: every answer is the one the theory computes or Strudel plays, every chord
 // symbol is one `chord()` plays as that chord (and so is every accepted spelling), every prompt states the form of
 // its answer and never shows the answer as its example, each card opens at a lesson its §7.3 row names, after the
@@ -21,6 +21,7 @@ import { atOrBefore, usableAt } from "../lib/course.ts";
 import { toolbox } from "../toolbox.ts";
 import { decks as CORE_DECKS } from "./index.ts";
 import { PLANNED_DECKS } from "./planned.ts";
+import { SUSPENSIONS } from "./reading.ts";
 import {
   CHORD_SCALE_ROWS,
   CLAVE_DECK,
@@ -80,6 +81,7 @@ const pcsOf = (symbol: string): number[] =>
 /** The §7.3 rows of contracts 1.8: deck → [first lesson, the later gates its parentheses name]. */
 const ROWS: Readonly<Record<string, [string, string[]]>> = {
   "deck.jzz.symbols": ["J1.L02", ["J2.L02", "J2.L03"]],
+  "deck.chd.suspensions": ["J1.L02", []],
   "deck.jzz.ii-v": ["J1.L03", ["J2.L01", "J2.L02"]],
   "deck.jzz.voicings": ["J1.L05", ["J3.L01", "J3.L02"]],
   "deck.jzz.tensions": ["J2.L03", ["J2.L04"]],
@@ -91,13 +93,13 @@ const ROWS: Readonly<Record<string, [string, string[]]>> = {
   "deck.snd.controls": ["A1.L02", ["A1.L03", "A1.L04", "A1.L05", "A1.L06", "A1.L07", "A2.L05"]],
 };
 
-describe("the ten decks: switched on, shape, gates and formats", () => {
-  test("exactly the ten §7.3 ids, in the course's catalog; none planned, none pending", () => {
+describe("the eleven decks: switched on, shape, gates and formats", () => {
+  test("exactly the eleven §7.3 ids, in the course's catalog; none planned, none pending", () => {
     expect(WAVE7_DECKS.map((d) => d.id as string).sort()).toEqual(Object.keys(ROWS).sort());
     for (const d of WAVE7_DECKS)
       expect([d.id, decks.includes(d), CORE_DECKS.includes(d)]).toEqual([d.id, true, false]);
     expect(PLANNED_DECKS).toEqual([]);
-    expect(decks.length).toBe(CORE_DECKS.length + 10);
+    expect(decks.length).toBe(CORE_DECKS.length + 11);
   });
   test("valid, one new card a day, card IDs unique across every deck of the course", () => {
     const all = decks.flatMap((d) => d.cards.map((c) => c.id as string));
@@ -151,6 +153,68 @@ describe("the ten decks: switched on, shape, gates and formats", () => {
     expect(credit(CLAVE_DECK, "rhy.clave.direction", ["3-2"])).toBe(0);
     expect(credit(SUBS_DECK, "jzz.sub.tritone-G7", ["D7"])).toBe(0);
     expect(credit(SUBS_DECK, "jzz.sub.tritone-G7", ["C#7"])).toBe(1);
+    expect(credit(TENSIONS_DECK, "jzz.chord-scale.Cmaj7-I", ["C Ionian"])).toBe(1);
+    expect(credit(TENSIONS_DECK, "jzz.chord-scale.Cmaj7-I", ["C Lydian"])).toBe(1);
+    expect(credit(TENSIONS_DECK, "jzz.chord-scale.Cmaj7-I", ["C ionian"])).toBe(1);
+    expect(credit(TENSIONS_DECK, "jzz.chord-scale.Cmaj7-I", ["C lydian"])).toBe(1);
+    expect(credit(TENSIONS_DECK, "jzz.chord-scale.Cmaj7-I", ["Major"])).toBe(1);
+    expect(credit(TENSIONS_DECK, "jzz.chord-scale.Dm7-ii", ["D dorian"])).toBe(1);
+    expect(credit(TENSIONS_DECK, "jzz.chord-scale.G7-V", ["G mixolydian"])).toBe(1);
+    expect(credit(TENSIONS_DECK, "jzz.chord-scale.Fmaj7-IV", ["F lydian"])).toBe(1);
+    expect(credit(TENSIONS_DECK, "jzz.chord-scale.Bm7b5-viih", ["B locrian"])).toBe(1);
+    expect(credit(TENSIONS_DECK, "jzz.chord-scale.Em7b5-iih", ["E locrian"])).toBe(1);
+    expect(credit(TENSIONS_DECK, "jzz.chord-scale.Em7b5-iih", ["locrian #2"])).toBe(1);
+    expect(credit(TENSIONS_DECK, "jzz.chord-scale.Em7b5-iih", ["E locrian #2"])).toBe(1);
+    expect(credit(TENSIONS_DECK, "jzz.chord-scale.Em7b5-iih", ["E locrian ♯2"])).toBe(1);
+    expect(credit(TENSIONS_DECK, "jzz.chord-scale.Em7b5-iih", ["locrian natural 2"])).toBe(1);
+    expect(credit(TENSIONS_DECK, "jzz.chord-scale.Em7b5-iih", ["E locrian natural 2"])).toBe(1);
+    expect(credit(TENSIONS_DECK, "jzz.chord-scale.Em7b5-iih", ["locrian ♮2"])).toBe(1);
+    expect(credit(TENSIONS_DECK, "jzz.chord-scale.Em7b5-iih", ["E locrian ♮2"])).toBe(1);
+    expect(credit(CONTROLS_DECK, "snd.wave.pure", ["Sine"])).toBe(1);
+    expect(credit(CONTROLS_DECK, "snd.wave.pure", ["Sine wave"])).toBe(1);
+    expect(credit(CONTROLS_DECK, "snd.wave.pure", ["Sinusoid"])).toBe(1);
+    expect(credit(CONTROLS_DECK, "snd.wave.fade", ["440 hz"])).toBe(1);
+    expect(credit(CONTROLS_DECK, "snd.wave.fade", ["440hz"])).toBe(1);
+    expect(credit(CONTROLS_DECK, "snd.wave.ratio", ["2", "and", "3"])).toBe(1);
+    expect(credit(CONTROLS_DECK, "snd.wave.ratio", ["2 and 3"])).toBe(1);
+    expect(credit(CONTROLS_DECK, "snd.wave.ratio", ["2, 3"])).toBe(1);
+    expect(credit(CONTROLS_DECK, "snd.wave.ratio", ["2,3"])).toBe(1);
+    expect(credit(METERS_DECK, "rhy.meter.hemiola-3-4", ["Three"])).toBe(1);
+    expect(credit(METERS_DECK, "rhy.meter.hemiola-6-8", ["Two"])).toBe(1);
+    expect(credit(METERS_DECK, "rhy.meter.polymeter-3-4", ["three"])).toBe(1);
+    expect(credit(METERS_DECK, "rhy.meter.polymeter-3-4", ["Three"])).toBe(1);
+    expect(credit(METERS_DECK, "rhy.meter.polymeter-5-4", ["five"])).toBe(1);
+    expect(credit(METERS_DECK, "rhy.meter.polymeter-5-4", ["Five"])).toBe(1);
+    expect(credit(METERS_DECK, "rhy.meter.polymeter-6-4", ["three"])).toBe(1);
+    expect(credit(METERS_DECK, "rhy.meter.polymeter-6-4", ["Three"])).toBe(1);
+    expect(credit(CLAVE_DECK, "rhy.clave.rumba-moves", ["Third 8"])).toBe(1);
+    expect(credit(CLAVE_DECK, "rhy.clave.rumba-moves", ["3rd 8"])).toBe(1);
+    expect(credit(EUCLID_DECK, "rhy.euclid.3-8", ["X ~ ~ X ~ ~ X ~"])).toBe(1);
+    expect(credit(EUCLID_DECK, "rhy.euclid.tresillo", ["(3, 8)"])).toBe(1);
+    expect(credit(EUCLID_DECK, "rhy.euclid.tresillo", ["3, 8"])).toBe(1);
+    expect(credit(EUCLID_DECK, "rhy.euclid.tresillo", ["x(3, 8)"])).toBe(1);
+    expect(credit(EUCLID_DECK, "rhy.euclid.tresillo", ["E(3,8)"])).toBe(1);
+    expect(credit(EUCLID_DECK, "rhy.euclid.tresillo", ["E(3, 8)"])).toBe(1);
+    expect(credit(EUCLID_DECK, "rhy.euclid.cinquillo", ["(5, 8)"])).toBe(1);
+    expect(credit(EUCLID_DECK, "rhy.euclid.cinquillo", ["5, 8"])).toBe(1);
+    expect(credit(EUCLID_DECK, "rhy.euclid.cinquillo", ["x(5, 8)"])).toBe(1);
+    expect(credit(EUCLID_DECK, "rhy.euclid.cinquillo", ["E(5,8)"])).toBe(1);
+    expect(credit(EUCLID_DECK, "rhy.euclid.cinquillo", ["E(5, 8)"])).toBe(1);
+    expect(credit(FORMS_DECK, "jzz.form.rhythm-bars", ["Thirty-two"])).toBe(1);
+    expect(credit(FORMS_DECK, "jzz.form.rhythm-bars", ["thirty two"])).toBe(1);
+    expect(credit(FORMS_DECK, "jzz.form.blues-F-8", ["Am7 D7"])).toBe(1);
+    expect(credit(FORMS_DECK, "jzz.form.blues-F-8", ["A-7 D7"])).toBe(1);
+    expect(cardOf(FORMS_DECK, "jzz.form.blues-F-2").prompt.text).not.toContain("separated by spaces");
+    expect(cardOf(FORMS_DECK, "jzz.form.blues-F-6").prompt.text).not.toContain("separated by spaces");
+    expect(cardOf(FORMS_DECK, "jzz.form.blues-F-8").prompt.text).not.toContain("separated by spaces");
+    expect(cardOf(TENSIONS_DECK, "jzz.tension.Cmaj7-F").prompt.text).toContain(
+      "a half step above a chord tone, except ♭9 and ♭13 on a dominant seventh.",
+    );
+    expect(credit(SUSPENSIONS, "suspension.d-sus", ["F Sharp"])).toBe(1);
+    expect(credit(SUSPENSIONS, "suspension.d-sus", ["F♯"])).toBe(1);
+    for (const [prompt] of SUB_ROWS) {
+      expect(prompt).not.toContain("^7");
+    }
   });
 });
 
@@ -206,6 +270,14 @@ describe("jazz: every answer is @oak/theory's, every symbol one chord() plays", 
     expect(cardOf(TWO_FIVE_DECK, "jzz.two-five.Ab-major").gate).toBe("J2.L01");
     expect(credit(TWO_FIVE_DECK, "jzz.two-five.D-minor", ["Em7b5", "A7", "Dm6"])).toBe(1);
     expect(credit(TWO_FIVE_DECK, "jzz.two-five.D-minor", ["Em7", "A7", "Dm7"])).toBeLessThan(1);
+    // Black-key respellings keep B natural as B instead of forcing Cb, while still accepting Cb where relevant.
+    expect(credit(TWO_FIVE_DECK, "jzz.two-five.E-minor", ["Gbm7b5 B7b9 Em7"])).toBe(1);
+    expect(credit(TWO_FIVE_DECK, "jzz.two-five.E-minor", ["Gbm7b5 B7 Em7"])).toBe(1);
+    expect(credit(TWO_FIVE_DECK, "jzz.two-five.E-minor", ["Gbm7b5 B7alt Em6"])).toBe(1);
+    expect(credit(TWO_FIVE_DECK, "jzz.two-five.E-major", ["Gbm7 B7 E^7"])).toBe(1);
+    expect(credit(TWO_FIVE_DECK, "jzz.two-five.B-major", ["Dbm7 Gb7 B^7"])).toBe(1);
+    expect(credit(TWO_FIVE_DECK, "jzz.two-five.B-major", ["Dbm7 Gb7 Cb^7"])).toBe(1);
+    expect(credit(SUBS_DECK, "jzz.sub.tritone-F7", ["Cb7"])).toBe(1);
   });
   test("voicings: the notes are @oak/theory's shells, rootless A/B and drop-2, and content-kit reads each as its shape", () => {
     const pcList = (midis: readonly number[]) => midis.map((m) => ((m % 12) + 12) % 12);

@@ -1,8 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { join } from "node:path";
+import { TutorEventSchema, TutorStatusSchema } from "@oak/api";
 import { createServer } from "./app.ts";
 import { testConfig } from "./config.ts";
 import { fixtureContent } from "./content/fixture.ts";
-import { BROWSER, FakeHost, gradeResult, type Harness, harness } from "./testing/harness.ts";
+import { BROWSER, FakeHost, gradeResult, type Harness, harness, offlineTutor } from "./testing/harness.ts";
+import { callUsage, createTutorService, type ServiceEvent, type TutorBackend } from "./tutor/index.ts";
 import { toGradeSnapshot } from "./tutor-adapters/grader.ts";
 import { analysisText, keyText } from "./tutor-adapters/lessons.ts";
 
@@ -19,6 +22,64 @@ const ports = () => {
   if (t === null) throw new Error("tutor not wired");
   return t.ports;
 };
+
+test("health only probes eligible providers and Check again sees a fresh CLI login immediately", async () => {
+  const probes: string[] = [];
+  let loggedIn = false;
+  const exec = async (argv: string[]) => {
+    probes.push(argv.join(" "));
+    const version = argv[1] === "--version";
+    return {
+      exitCode: version || loggedIn ? 0 : 1,
+      stdout: version ? "1.0" : JSON.stringify({ loggedIn }),
+      timedOut: false,
+      missing: false,
+    };
+  };
+  const app = await harness({
+    tutor: { cli: { cwd: h.dir, exec }, acp: { "codex-cli": { exec }, "agy-cli": { exec } } },
+  });
+  try {
+    const settings = app.server.deps.repos.settings.get("tutor");
+    const choose = async (backend: string) => {
+      const r = await app.req("PUT", "/api/settings/tutor", { value: { ...settings, backend } });
+      expect(r.status).toBe(200);
+      probes.length = 0;
+    };
+    const status = async (query = "") =>
+      TutorStatusSchema.parse((await app.json("GET", `/api/tutor/status${query}`)).body);
+    await choose("off");
+    expect((await app.req("GET", "/api/bootstrap")).status).toBe(200);
+    expect(probes).toEqual([]);
+    await choose("auto");
+    expect((await app.req("GET", "/api/health")).status).toBe(200);
+    expect(probes).toEqual(["claude --version", "claude auth status"]);
+    await choose("codex-cli");
+    expect((await app.json("GET", "/api/health")).body).toMatchObject({ tutorBackend: null });
+    expect(probes).toEqual(["codex login status"]);
+    expect((await status()).active).toBeNull();
+    loggedIn = true;
+    probes.length = 0;
+    expect((await status()).active).toBeNull();
+    expect(probes).toEqual([]);
+    const refreshed = await status("?refresh=1");
+    expect(refreshed.active).toBe("codex-cli");
+    expect(refreshed.backends.filter((b) => b.ok).map((b) => b.id)).toEqual([
+      "claude-cli",
+      "codex-cli",
+      "agy-cli",
+    ]);
+    expect((await app.json("GET", "/api/health")).body).toMatchObject({ tutorBackend: "codex-cli" });
+    expect(probes.sort()).toEqual([
+      "agy login --status",
+      "claude --version",
+      "claude auth status",
+      "codex login status",
+    ]);
+  } finally {
+    await app.close();
+  }
+});
 
 describe("LessonContextPort", () => {
   test("a lesson step is given unredacted: solutions, the four hints, known wrong variants", async () => {
@@ -47,8 +108,8 @@ describe("LessonContextPort", () => {
     const make = await ports().lessons.step("U01.L02", "S9");
     expect(make).toMatchObject({ grading: "make", solutions: [] });
     expect(make?.rubric).toEqual([
-      { label: "Uses at least one rest", required: true },
-      { label: "Something lands on beat 1", required: false },
+      { id: "has-rest", label: "Uses at least one rest", required: true },
+      { id: "downbeat", label: "Something lands on beat 1", required: false },
     ]);
   });
 
@@ -64,6 +125,50 @@ describe("LessonContextPort", () => {
       tutorOpen: true,
       title: "Count to four",
     });
+  });
+
+  test("only a finished set or the latest handed-in checkpoint opens a debrief", async () => {
+    const { checkpoints, srs } = h.server.deps.repos;
+    const time = new Date().toISOString();
+    const checkpoint = { subjectKind: "checkpoint", subjectId: "U01.CP" } as const;
+    const drill = { subjectKind: "drill", subjectId: "drl_debrief" } as const;
+    const allows = async (ref: typeof checkpoint | typeof drill) =>
+      (await ports().lessons.subject(ref)).tutorOpen;
+    checkpoints.start("U01.CP", 1, time, []);
+    srs.createDrill(
+      {
+        id: drill.subjectId,
+        familyIds: ["fam.rhy.read"],
+        setId: "set_debrief",
+        sessionId: null,
+        startedAt: time,
+        finishedAt: null,
+        purpose: "practice",
+        levels: { "fam.rhy.read": 1 },
+        openCategories: {},
+        focus: {},
+        trialsPlanned: 5,
+      },
+      null,
+    );
+    expect(await allows(drill)).toBeFalse();
+    expect(await allows(checkpoint)).toBeFalse();
+    srs.finishDrill(drill.subjectId, time, 5, 0.6);
+    checkpoints.finish("U01.CP", 1, {
+      finishedAt: time,
+      score: 0.6,
+      passed: false,
+      softPass: false,
+      perSkill: [],
+      detail: null,
+    });
+    expect(await allows(drill)).toBeTrue();
+    expect(await allows(checkpoint)).toBeTrue();
+    expect(await ports().lessons.step("U01.CP", "S1")).toBeNull();
+    expect(await ports().lessons.resolveExercise("U01.CP/cp-rest")).toBeNull();
+    checkpoints.start("U01.CP", 2, time, []);
+    expect(await allows(checkpoint)).toBeFalse();
+    expect(await allows(drill)).toBeFalse();
   });
 
   test("exercise refs resolve to their lesson step; prefix sources come from content", async () => {
@@ -135,6 +240,66 @@ describe("ProgressPort", () => {
 });
 
 describe("ConversationStore over SQLite", () => {
+  for (const [id, model] of [
+    ["codex-cli", "codex"],
+    ["agy-cli", "agy"],
+  ] as const) {
+    test(`${id}: chosen provider, transcript and usage persist without a Claude charge`, async () => {
+      const store = ports();
+      const value = { ...(await store.settings.tutor()), backend: id };
+      expect((await h.req("PUT", "/api/settings/tutor", { value })).status).toBe(200);
+      expect(await store.settings.tutor()).toEqual(value);
+      const provider: TutorBackend = {
+        id,
+        available: async () => ({ ok: true }),
+        async runTurn(input, emit) {
+          expect(input.model).toBe(model);
+          expect(input.prefix.persona).not.toContain("You are Claude");
+          emit({ type: "text", data: { delta: "Listen for the bass." } });
+          const usage = callUsage(id, { input_tokens: 31, output_tokens: 4 }, input.model);
+          return { status: "completed", stopReason: "end_turn", iterations: 1, usage, calls: [usage] };
+        },
+        async runStructured() {
+          throw new Error("not used");
+        },
+      };
+      const service = createTutorService({ ports: store, backends: [provider] });
+      expect(TutorStatusSchema.parse(await service.status())).toMatchObject({
+        tutor: "ready",
+        active: id,
+        model,
+        setting: id,
+      });
+      const events: ServiceEvent[] = [];
+      const thread = { subjectKind: "general", subjectId: "general" } as const;
+      const result = await service.turn(
+        { thread, kind: "chat", userText: "Where do I start?" },
+        (e) => events.push(e),
+        new AbortController().signal,
+      );
+      expect(result.ok).toBe(true);
+      for (const event of events) TutorEventSchema.parse(event);
+      expect(events[0]).toMatchObject({ type: "meta", data: { backend: id, model } });
+      expect(events.at(-1)).toMatchObject({
+        type: "done",
+        data: { backend: id, usage: { costUsd: null, includedInPlan: false } },
+      });
+      expect((await store.conversations.timeline(thread)).at(-1)?.backend).toBe(id);
+      const db = h.server.deps.db;
+      expect(db.query("SELECT model FROM tutor_conversations").get()).toEqual({ model });
+      expect(db.query("SELECT backend, cost_usd, served_by_json FROM tutor_usage").get()).toEqual({
+        backend: id,
+        cost_usd: null,
+        served_by_json: JSON.stringify([model]),
+      });
+      expect(await store.usage.month("2026-11")).toMatchObject({
+        inputTokens: 31,
+        outputTokens: 4,
+        costUsd: 0,
+      });
+    });
+  }
+
   test("create, find, append, read back exactly; excluded entries and records are left out", async () => {
     const c = ports().conversations;
     const key = {
@@ -383,6 +548,11 @@ describe("the tutor over HTTP", () => {
       (await h.json("POST", "/api/tutor/cards/c-prev/applied", { sketchId: null, toNewSketch: false }))
         .status,
     ).toBe(409);
+    expect(
+      (await h.json("POST", "/api/tutor/cards/c-ok/applied", { sketchId: "missing", toNewSketch: true }))
+        .status,
+    ).toBe(404);
+    expect(h.server.deps.repos.tutor.card("c-ok")?.applied).toBe(false);
     const ok = await h.json<{ applied: boolean }>("POST", "/api/tutor/cards/c-ok/applied", {
       sketchId: null,
       toNewSketch: true,
@@ -420,7 +590,7 @@ describe("the tutor over HTTP", () => {
       graders: { learner: () => learner, tutor: () => learner },
       env: {},
       log: () => {},
-      tutor: { heartbeatMs: 50 },
+      tutor: { ...offlineTutor(dir), heartbeatMs: 50 },
     });
     server.deps.repos.settings.put(
       "tutor",
@@ -466,5 +636,74 @@ describe("the tutor over HTTP", () => {
       await bun.stop(true);
       await server.close();
     }
+  });
+
+  test("claude-cli cwd defaults to <dataDir>/tutor-cwd and server.close() reaps active tutor subprocesses", async () => {
+    const seenCwds: string[] = [];
+    const kills: (number | undefined)[] = [];
+    const started = Promise.withResolvers<void>();
+    const dead = Promise.withResolvers<void>();
+    let exitedResolved = false;
+
+    const app = await harness({
+      tutor: {
+        idleTimeout: "best-effort",
+        cli: {
+          exec: async (argv) => ({
+            exitCode: 0,
+            stdout: argv[1] === "--version" ? "1.0.0" : JSON.stringify({ loggedIn: true }),
+            timedOut: false,
+            missing: false,
+          }),
+          spawn: (_argv, opts) => {
+            seenCwds.push(opts.cwd);
+            started.resolve();
+            const exit = Promise.withResolvers<number | null>();
+            const stdout = new ReadableStream<Uint8Array>({
+              async start(ctl) {
+                await dead.promise;
+                ctl.close();
+                exitedResolved = true;
+                exit.resolve(143);
+              },
+            });
+            const stderr = new ReadableStream<Uint8Array>({
+              start(ctl) {
+                ctl.close();
+              },
+            });
+            return {
+              stdout,
+              stderr,
+              exited: exit.promise,
+              kill(signal) {
+                kills.push(signal);
+                dead.resolve();
+              },
+            };
+          },
+        },
+      },
+    });
+    const settings = app.server.deps.repos.settings.get("tutor");
+    await app.req("PUT", "/api/settings/tutor", { value: { ...settings, backend: "claude-cli" } });
+
+    const ac = new AbortController();
+    const tutor = app.server.deps.tutor;
+    if (!tutor) throw new Error("tutor not wired");
+    const turnPromise = tutor.service.turn(
+      { thread: { subjectKind: "general", subjectId: "oak" }, kind: "chat", userText: "Hello" },
+      () => {},
+      ac.signal,
+    );
+    await started.promise;
+    expect(seenCwds).toEqual([join(app.dir, "tutor-cwd")]);
+
+    await app.close();
+    expect(kills.length).toBeGreaterThanOrEqual(1);
+    expect(exitedResolved).toBe(true);
+    const summary = await turnPromise;
+    expect(summary.ok).toBe(false);
+    expect(summary.errorKind).toBe("aborted");
   });
 });

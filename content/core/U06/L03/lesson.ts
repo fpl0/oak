@@ -9,8 +9,7 @@
 // (`initialPanels: ["function"]`, needs `tb.lens.function`, unlocked here); a chord sent "away" is graded
 // as a chord (`pcset` with the bass) against two reference solutions, IV or ii; the jobs of a four-bar loop
 // are a `slot-choice` strip with the standard FUNCTION_OPTIONS (their labels name the three jobs, so they
-// appear only after S3 introduces them); the Make's one required rule is `contains-rn` with
-// `mustResolve`: a V that goes to I.
+// appear only after S3 introduces them). The Make checks home, away and V to I in the song's four bars.
 import { defineLesson, FUNCTION_OPTIONS, type HintLadder } from "@oak/content-kit";
 
 const BPM = 84;
@@ -37,7 +36,7 @@ const ladder = (nudge: string, pointer: string, partial: string): HintLadder => 
  */
 const HOME_AWAY = "<0 3 4 0>";
 const HOOK_TUNE = "<[4 ~ 2 ~] [5 ~ 3 ~] [6 ~ 4 ~] [7 ~ ~ ~]>";
-const HOOK = code(triads(HOME_AWAY), mel(HOOK_TUNE));
+const HOOK = code(triads(HOME_AWAY, ".gain(.6)"), mel(HOOK_TUNE));
 /** The seven triads of C, one a bar, and home again. */
 const SEVEN = code(triads("<0 1 2 3 4 5 6 0>"));
 
@@ -46,9 +45,9 @@ const SEVEN = code(triads("<0 1 2 3 4 5 6 0>"));
  * the starter's C chord. Bar 3 is V (B G D), bar 4 lands on 3.
  */
 const AWAY_TUNE = "<[4 2 0 2] [3 ~ 5 ~] [6 4 1 ~] [2 ~ ~ ~]>";
-const MODIFY_STARTER = code(triads("<0 ⟪0⟫ 4 0>"), mel(AWAY_TUNE));
-const AWAY_IV = code(triads(HOME_AWAY), mel(AWAY_TUNE));
-const AWAY_II = code(triads("<0 1 4 0>"), mel(AWAY_TUNE));
+const MODIFY_STARTER = code(triads("<0 ⟪0⟫ 4 0>", ".gain(.6)"), mel(AWAY_TUNE));
+const AWAY_IV = code(triads(HOME_AWAY, ".gain(.6)"), mel(AWAY_TUNE));
+const AWAY_II = code(triads("<0 1 4 0>", ".gain(.6)"), mel(AWAY_TUNE));
 /** The strip's loop: I ii V I. */
 const STRIP = code(triads("<0 1 4 0>"));
 const MAKE_STARTER = code(triads("<0 3 0 3>"));
@@ -60,7 +59,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "U06.L03",
-  version: 4,
+  version: 8,
   title: "Home, Away, Tension",
   objective:
     "I can hear whether a chord sounds like home, away or tension, and write a phrase that goes away and comes home through tension.",
@@ -88,30 +87,32 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "there-and-back",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Four chords and a tune that climbs a step each bar. Listen for the bar where the loop leaves home and the bar where it arrives back.",
+          "Sing the first note of each bar as you listen. When does the music leave home? When does it come back?",
         skills: [{ skill: "H02", w: 1 }],
         hints: null,
         tests: [],
-        items: [{ code: HOOK, caption: "I, IV, V, I, and a tune that climbs a step a bar.", bars: 4 }],
+        recallCue:
+          "Sing just those four notes in order. Hear how each bar's first melody note climbs while the chords move away from home and return.",
+        items: [{ code: HOOK, caption: "Four piano chords with a tune above them.", bars: 4 }],
       },
     },
     {
       id: "S2",
       kind: "predict",
-      title: "Where would you wait?",
+      title: "One step from home",
       minutes: 0.5,
       ui: { panels: NONE },
       example: { id: "hook-again", code: HOOK, bars: 4 },
       exercise: {
         kind: "predict",
         id: "where-would-you-wait",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Picture the loop stopping after one of its bars and holding that chord. Predict after which bar you would most want to hear the next chord, and pick it.",
+          "Which bar will open with the tune on the leading tone, a half step below home? Match that bar to its chord.",
         skills: [{ skill: "H02", w: 1 }],
         hints: null,
         tests: [],
@@ -119,10 +120,10 @@ export default defineLesson({
         bars: 4,
         mode: "choose",
         choices: [
-          { id: "bar-1", label: "After bar 1, on I" },
-          { id: "bar-2", label: "After bar 2, on IV" },
-          { id: "bar-3", label: "After bar 3, on V" },
-          { id: "bar-4", label: "After bar 4, on I again" },
+          { id: "bar-1", label: "Bar 1 · I" },
+          { id: "bar-2", label: "Bar 2 · IV" },
+          { id: "bar-3", label: "Bar 3 · V" },
+          { id: "bar-4", label: "Bar 4 · I" },
         ],
         correct: ["bar-3"],
       },
@@ -190,6 +191,7 @@ export default defineLesson({
     {
       id: "S4",
       kind: "ear",
+      earTrials: 8,
       title: "Name the job",
       minutes: 1.5,
       graded: true,
@@ -250,7 +252,7 @@ export default defineLesson({
           { name: "ii", response: { code: AWAY_II }, expect: "pass" },
           {
             name: "IV an octave lower",
-            response: { code: code(triads("<0 -4 4 0>"), mel(AWAY_TUNE)) },
+            response: { code: code(triads("<0 -4 4 0>", ".gain(.6)"), mel(AWAY_TUNE)) },
             expect: "pass",
           },
           {
@@ -261,19 +263,19 @@ export default defineLesson({
           },
           {
             name: "V: tension too early",
-            response: { code: code(triads("<0 4 4 0>"), mel(AWAY_TUNE)) },
+            response: { code: code(triads("<0 4 4 0>", ".gain(.6)"), mel(AWAY_TUNE)) },
             expect: "fail",
             feedback: ["harmony.pcset"],
           },
           {
             name: "vi: still home",
-            response: { code: code(triads("<0 5 4 0>"), mel(AWAY_TUNE)) },
+            response: { code: code(triads("<0 5 4 0>", ".gain(.6)"), mel(AWAY_TUNE)) },
             expect: "fail",
             feedback: ["harmony.pcset"],
           },
           {
             name: "bar 4 changed as well",
-            response: { code: code(triads("<0 3 4 3>"), mel(AWAY_TUNE)) },
+            response: { code: code(triads("<0 3 4 3>", ".gain(.6)"), mel(AWAY_TUNE)) },
             expect: "fail",
             feedback: ["code.edit-outside"],
           },
@@ -339,10 +341,10 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "away-and-home",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Change the starter into the ending of your song: a phrase that starts at home, goes away, builds tension on V, then comes home on I. The home and away chords are your choice. Done when V is followed straight away by I, with an away chord (IV or ii) somewhere before it.",
+          "Give each of the last four bars of your song a chord. Start in the home family with I, vi or iii. Go away on IV or ii, build tension on V and end on I. Listen to the last two chords together. Can you hear the pull back to C?",
         skills: [{ skill: "H02", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [4, 8],
@@ -350,22 +352,12 @@ export default defineLesson({
         rubric: [
           {
             id: "tension-goes-home",
-            label: "V followed straight away by I",
+            label: "Start at home, visit IV or ii, then end V to I",
             required: true,
             skills: ["H02"],
-            rule: "contains-rn",
-            rn: ["V"],
-            min: 1,
-            mustResolve: true,
-          },
-          {
-            id: "away-first",
-            label: "At least one away chord: IV or ii",
-            required: false,
-            skills: ["H02"],
-            rule: "contains-rn",
-            rn: ["ii", "IV"],
-            min: 1,
+            rule: "custom",
+            fn: "triad-phrase",
+            params: { part: "functions" },
           },
           {
             id: "tune-home",
@@ -380,7 +372,7 @@ export default defineLesson({
         hints: ladder(
           "The starter goes home, away, home, away: it never builds tension. That job belongs to V.",
           "Tension is V, degree 5: the number 4 in `.add()`. Put it just before a bar that adds 0.",
-          "Bar 3 is the place: home, away, then tension, then home in bar 4. One number changes, maybe two.",
+          "Bar 3 is the place: home, away, then tension, then home in bar 4. Two numbers change: bar 3 to tension, bar 4 back to home.",
         ),
         tests: [
           {
@@ -394,9 +386,9 @@ export default defineLesson({
             name: "beyond the brief: eight bars on a Rhodes, a bass, a tune home",
             response: {
               code: code(
-                triads("<0 5 1 4 0 3 4 0>", ".gain(.7)", "rhodes"),
-                bass("<0 5 1 4 0 3 4 0>"),
-                mel("<[4 ~ 2 ~] [5 ~ 7 ~] [5 ~ 3 ~] [4 ~ 6 ~] [7 ~ 4 ~] [5 ~ 3 ~] [1 ~ 6 ~] [7 ~ ~ ~]>"),
+                triads("<0 1 4 0 5 3 4 0>", ".gain(.7)", "rhodes"),
+                bass("<0 1 4 0 5 3 4 0>"),
+                mel("<[4 ~ 2 ~] [5 ~ 3 ~] [4 ~ 6 ~] [7 ~ 4 ~] [5 ~ 7 ~] [5 ~ 3 ~] [1 ~ 6 ~] [7 ~ ~ ~]>"),
               ),
             },
             expect: "pass",
@@ -411,6 +403,29 @@ export default defineLesson({
             response: { code: code(triads("<0 3 4 5>")) },
             expect: "fail",
             feedback: ["rubric.unmet"],
+          },
+          {
+            name: "a loop of V and I alone",
+            response: { code: code(triads("<4 0>")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "a home opening with no away chord before the return",
+            response: { code: code(triads("<0 5 4 0>")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "a V to I but the phrase starts away",
+            response: { code: code(triads("<3 1 4 0>")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the quieter home of vi, then IV V I",
+            response: { code: code(triads("<5 3 4 0>")) },
+            expect: "pass",
           },
         ],
       },

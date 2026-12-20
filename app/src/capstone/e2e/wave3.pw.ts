@@ -251,7 +251,7 @@ test("the album's name: renamed in place from the keyboard, printed on the cover
 
   await page.getByTestId("rename-album").click();
   await input.fill("");
-  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(title).toHaveText("Oak Sessions");
 });
 

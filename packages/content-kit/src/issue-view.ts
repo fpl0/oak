@@ -89,6 +89,32 @@ export function countIssues(diagnostics: readonly Diagnostic[]): {
   return counts;
 }
 
+/** Older messages may have only a bar and beat. Accept a partial location
+ * only when it points to one finding, never another rule or voice there. */
+function fits(message: GradeResult["messages"][number], finding: Diagnostic) {
+  if (message.id !== finding.id) return false;
+  const a = message.where;
+  const b = finding.where;
+  if (!a) return true;
+  for (const key of ["bar", "beat", "track", "rule", "slot", "trial", "blank", "tSec"] as const) {
+    if (a[key] !== undefined && a[key] !== b?.[key]) return false;
+  }
+  return (
+    (!a.code || a.code.every(({ from, to }, i) => b?.code?.[i]?.from === from && b.code[i]?.to === to)) &&
+    (!a.noteIds || a.noteIds.every((id, i) => b?.noteIds?.[i] === id))
+  );
+}
+
+export function diagnosticMessage(result: GradeResult, d: Diagnostic): string | null {
+  const match = result.messages.filter(
+    (m) =>
+      !/^\d+ more$/.test(m.text) &&
+      fits(m, d) &&
+      result.diagnostics.filter((other) => fits(m, other)).length === 1,
+  );
+  return match.length === 1 ? (match[0]?.text ?? null) : null;
+}
+
 /**
  * Builds the view of `result` that rung `rung` allows:
  *  - every rung: status, score, facets, counts, each issue's place (track, bar, beat, code range), rubric
@@ -99,12 +125,7 @@ export function countIssues(diagnostics: readonly Diagnostic[]): {
  */
 export function toIssueView(result: GradeResult, rung: HintRung, opts: IssueViewOptions = {}): GradeView {
   const level: HintRung = opts.passed || result.status === "pass" ? 4 : rung;
-  const render =
-    opts.render ??
-    ((d: Diagnostic): string =>
-      result.messages.find(
-        (m) => m.id === d.id && m.where?.bar === d.where?.bar && m.where?.beat === d.where?.beat,
-      )?.text ?? d.id);
+  const render = opts.render ?? ((d: Diagnostic): string => diagnosticMessage(result, d) ?? d.id);
   const describe = opts.describe ?? defaultDescribe;
 
   const facets: FacetView[] = Object.entries(result.dims).map(([dim, s]) => ({
@@ -162,4 +183,28 @@ export function toIssueView(result: GradeResult, rung: HintRung, opts: IssueView
       ? { rubric: result.rubric.map((r) => ({ ruleId: r.ruleId, required: r.required, ok: r.ok })) }
       : {}),
   };
+}
+
+/** The smallest cue for a return visit. No diagnostic text, expected events,
+ * solution pitches or alternatives are saved in the project response. */
+export function firstListen(result: GradeResult) {
+  if ((result.status !== "pass" && result.status !== "fail") || result.score >= 1 - 1e-9) return null;
+  let first: number | undefined;
+  const diagnostics = result.diagnostics ?? [];
+  for (const d of [...diagnostics, ...result.messages]) {
+    const bar = d.where?.bar;
+    if (bar != null && (first === undefined || bar < first)) first = bar;
+  }
+  if (first === undefined) return null;
+  const here = diagnostics.filter((d) => d.where?.bar === first);
+  const focus: "hold" | "notes" | "time" | "part" = here.some(
+    (d) => d.id === "rhythm.duration" || d.dim === "duration",
+  )
+    ? "hold"
+    : here.some((d) => d.dim === "rhythm")
+      ? "time"
+      : here.some((d) => d.dim === "pitch")
+        ? "notes"
+        : "part";
+  return { bar: first, focus };
 }

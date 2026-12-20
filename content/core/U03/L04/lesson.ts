@@ -49,7 +49,7 @@ const NUMBERS = {
 
 export default defineLesson({
   id: "U03.L04",
-  version: 5,
+  version: 11,
   title: "Leading Tone & Six",
   objective: "I can hear degrees 6 and 7, feel 7 pull up to home, and write a run of the scale with `..`.",
   key: { tonic: "C", mode: "major" },
@@ -95,7 +95,7 @@ export default defineLesson({
         role: "practice",
         prompt:
           '`n("4 5 6 ~")` plays degrees 5, 6 and 7, then rests. Predict whether it sounds finished, and pick your answer below. Hum your guess before you hear it.',
-        skills: [{ skill: "E05", w: 1 }],
+        skills: [{ skill: "S02", w: 1 }],
         hints: null,
         tests: [],
         code: STOPS_ON_SEVEN,
@@ -122,7 +122,7 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Run the line and count the notes you hear. `0 .. 7` means every number from 0 to 7, both ends included, played in the place of one note.",
+          "Play `0 .. 7` and count the notes. Change 7 to 6 and play again. Hum the missing note before you put 7 back. Does the bar finish any sooner?",
         skills: [{ skill: "S02", w: 1 }],
         hints: ladder(
           "Count the notes as they play and read their labels on the roll. How many are there?",
@@ -209,7 +209,8 @@ export default defineLesson({
     {
       id: "S5",
       kind: "ear",
-      title: "6 or 7",
+      earTrials: 6,
+      title: "Degrees 1 to 7 by ear",
       minutes: 1.5,
       graded: true,
       ui: { panels: NONE },
@@ -277,7 +278,7 @@ export default defineLesson({
         showTrace: "live",
         feedbackText: {
           "sing.drift":
-            "You drifted {cents}¢ {dir}. Hum home again, the note the chords end on, and find each pair from it.",
+            "Across the pairs, you were typically {cents}¢ {dir}. For a closer match, hum the home note with the last chord before you sing each pair.",
         },
         srs: [{ family: "fam.deg.resolve", mode: "seed" }],
         tests: [],
@@ -292,7 +293,7 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "let-seven-lead",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
           "Your line from Restless Neighbours is in the editor, for the four bars that lead into the first loud part of your song. Make it play degree 6 (`n` 5) and degree 7 (`n` 6), each at least once. Put 7 just before a 1 so it leads home. Done when both degrees play.",
@@ -307,6 +308,7 @@ export default defineLesson({
             required: true,
             skills: ["E05"],
             rule: "degree-set",
+            section: { bars: [1, 4] },
             track: "@melody",
             contains: ["6", "7"],
           },
@@ -316,6 +318,7 @@ export default defineLesson({
             required: false,
             skills: ["E05"],
             rule: "ends-on-degree",
+            section: { bars: [1, 4] },
             track: "@melody",
             degrees: ["1"],
           },

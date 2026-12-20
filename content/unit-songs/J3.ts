@@ -266,17 +266,17 @@ const TAG_TWO = ["g1@4 c2@4", "a1@4 d2@4", "g1@4 c2@4", "g1@4 c2@4"];
 // no C♯ over a held Fmaj7, no A♭ under a pushed Cm7).
 
 const HEAD: Readonly<Record<Room, readonly string[]>> = {
-  F: ["f5@3 d5 c5@2 a4@2", "e5@3 d5 c5@2 g4@2", "e5@4 ~ c5 d5 e5", "a5@4 g5 e5 d5 b4"],
-  C: ["c5@3 d5 f5@2 a5@2", "b4@3 d5 f5@2 g5@2", "b4@4 ~ g4 a4 b4", "e5@4 g5 a5 c6 b5"],
+  F: ["f5@3 d5 c5@2 a4@2", "e5@3 d5 c5@2 g4@2", "e5@4 ~ c5 d5 e5", "a5@4 g5 e5 d5 c5"],
+  C: ["c5@3 d5 f5@2 a5@2", "b4@3 d5 f5@2 g5@2", "b4@4 ~ d5 e5 g5", "e5@4 g5 a5 c6 b5"],
   Bb: ["bb5@3 g5 f5@2 d5@2", "a5@3 g5 f5@2 c5@2", "a5@4 ~ f5 g5 a5", "d6@4 c6 a5 f5 a5"],
   // Over D7 the answer ends on E, not A: the Make's walk plays A♭ on beat 4 there.
   G: ["g5@3 e5 d5@2 b4@2", "f#5@3 e5 d5@2 e5@2", "f#5@4 ~ d5 e5 f#5", "b5@4 a5 g5 f#5 e5"],
 };
 /** The solo: lines of eighths, chord tones on the beats, a chromatic step now and then. */
 const SOLO: Readonly<Record<Room, readonly string[]>> = {
-  F: ["~ d5 f5 a5 g5 f5 d5 c5", "a4 c5 e5 g5 a5 g5 e5 c5", "g5 e5 c5 a4 g4 a4 c5 e5", "g5@2 e5 c5 a4@2 ~ b4"],
-  C: ["d5 f5 a5 c6 b5 a5 f5 d5", "b4@2 d5 f5 a5 g5 f5 d5", "e5 g5 b5 d6 b5 a5 g5 e5", "e5@2 d5 b4 a4@2 ~ ~"],
-  Bb: ["~ g4 bb4 d5 f5 g5 f5 c5", "d5 c5 a4 f4 g4 a4 c5 f5", "d5@2 f5 a5 c6@2 a5 f5", "g5@2 f5 d5 c5@2 ~ ~"],
+  F: ["~ d5 f5 a5 g5 f5 d5 c5", "a4 c5 e5 g5 a5 g5 e5 c5", "g5 e5 c5 a4 g4 a4 c5 e5", "g5@2 e5 c5 a4@2 ~ c5"],
+  C: ["d5 f5 a5 c6 b5 a5 f5 d5", "b4@2 d5 f5 a5 g5 f5 d5", "e5 g5 b5 d6 b5 a5 g5 e5", "e5@2 g5 e5 g5@2 ~ ~"],
+  Bb: ["~ g4 bb4 d5 f5 g5 f5 c5", "d5 c5 a4 g4 a4 c5 d5 f5", "d5@2 f5 a5 c6@2 a5 f5", "g5@2 f5 d5 c5@2 ~ ~"],
   // Beat 4 of each bar keeps clear of the walk's approach notes (E♭, A♭, F♯, B♭ in J3.L04's walk).
   G: [
     "~ a4 c5 e5 g5 b5 a5 g5",

@@ -17,15 +17,17 @@ import {
   EditorSelection,
   EditorState,
   type Extension,
+  Prec,
   type Range,
   RangeSet,
   StateEffect,
   StateField,
   type Transaction,
 } from "@codemirror/state";
-import { Decoration, type DecorationSet, EditorView } from "@codemirror/view";
+import { Decoration, type DecorationSet, EditorView, keymap, showPanel, WidgetType } from "@codemirror/view";
 import type { CodeRange, LintDiagnostic, UnlockableId } from "@oak/content-kit";
 import { type CompletionKind, completionSiteAt, completionsFor, type Vocabulary } from "./completion.ts";
+import { draftRanges } from "./editable-draft.ts";
 import { oakEditorTheme } from "./editor-theme.ts";
 import { toCmDiagnostics } from "./lint-bridge.ts";
 import type { EditorHooks, EditorOptions, LintFloor } from "./types.ts";
@@ -38,24 +40,42 @@ export const programmatic = Annotation.define<boolean>();
 // --- read-only regions ---------------------------------------------------------------------------
 
 /** `all`: everything editable; `none`: nothing; otherwise only these ranges. */
-export type EditableState = { kind: "all" } | { kind: "none" } | { kind: "ranges"; ranges: CodeRange[] };
+export type EditableState =
+  | { kind: "all" }
+  | { kind: "none" }
+  | {
+      kind: "ranges";
+      ranges: CodeRange[];
+      lock?: EditorOptions["readOnly"];
+      incompatible?: boolean;
+    };
 
 export const setEditableEffect = StateEffect.define<EditableState>();
 
-export function editableOf(readOnly: EditorOptions["readOnly"]): EditableState {
+export function editableOf(readOnly: EditorOptions["readOnly"], code?: string): EditableState {
   if (readOnly === undefined) return { kind: "all" };
   if (readOnly === true) return { kind: "none" };
+  if (readOnly.starter !== undefined && code !== undefined) {
+    const ranges = draftRanges(readOnly.starter, readOnly.editable, code);
+    return ranges
+      ? { kind: "ranges", ranges, lock: readOnly }
+      : { kind: "ranges", ranges: [], lock: readOnly, incompatible: true };
+  }
   return { kind: "ranges", ranges: readOnly.editable.map((r) => ({ from: r.from, to: r.to })) };
 }
 
 export const editableField = StateField.define<EditableState>({
   create: () => ({ kind: "all" }),
   update(value, tr) {
-    for (const e of tr.effects) if (e.is(setEditableEffect)) value = e.value;
+    // Explicit boxes are already in the new document's coordinates.
+    for (const e of tr.effects) if (e.is(setEditableEffect)) return e.value;
     if (value.kind !== "ranges" || !tr.docChanged) return value;
+    // CodeMirror bypasses filters for Undo and Redo. A whole-document history
+    // change would otherwise map every box onto the entire document.
+    if (value.lock && !changeAllowed(value, tr)) return editableOf(value.lock, tr.newDoc.toString());
     // Insertions at a boundary belong to the region: the start maps left, the end maps right.
     return {
-      kind: "ranges",
+      ...value,
       ranges: value.ranges.map((r) => ({
         from: tr.changes.mapPos(r.from, -1),
         to: tr.changes.mapPos(r.to, 1),
@@ -75,9 +95,78 @@ export function changeAllowed(state: EditableState, tr: Transaction): boolean {
   return ok;
 }
 
+// Reject the whole transaction, including its proposed cursor move. Offer a
+// way back to a live editable range without moving the learner on their behalf.
+const lockedMessage = "That part is locked. Edit only the outlined code.";
+const incompatibleMessage =
+  "This draft no longer matches the locked code. Copy your work before restoring the starter.";
+const showLockedEdit = StateEffect.define<boolean>();
+const lockedEdit = StateField.define<boolean>({
+  create: () => false,
+  update(visible, tr) {
+    if (tr.docChanged || tr.selection) return false;
+    for (const effect of tr.effects) {
+      if (effect.is(setEditableEffect)) return false;
+      if (effect.is(showLockedEdit)) return effect.value;
+    }
+    return visible;
+  },
+  provide: (field) => showPanel.from(field, (visible) => (visible ? lockedEditPanel : null)),
+});
+
+function dismissLockedEdit(view: EditorView) {
+  if (!view.state.field(lockedEdit)) return false;
+  view.dispatch({ effects: showLockedEdit.of(false) });
+  return true;
+}
+
+function lockedEditPanel(view: EditorView) {
+  const doc = view.dom.ownerDocument;
+  const dom = doc.createElement("div");
+  dom.className = "oak-locked-edit";
+  const editable = view.state.field(editableField);
+  dom.textContent = editable.kind === "ranges" && editable.incompatible ? incompatibleMessage : lockedMessage;
+  if (editable.kind === "ranges" && editable.ranges.length) {
+    const head = view.state.selection.main.head;
+    const distance = (r: CodeRange) => Math.max(r.from - head, head - r.to, 0);
+    const nearest = editable.ranges.reduce((a, b) => (distance(a) <= distance(b) ? a : b));
+    const select = doc.createElement("button");
+    select.type = "button";
+    select.textContent = editable.ranges.length === 1 ? "Select editable code" : "Select nearest gap";
+    select.onclick = () => {
+      focusRangesIn(view, [nearest]);
+      view.focus();
+    };
+    select.onkeydown = (event) => {
+      if (event.key === "Escape" && dismissLockedEdit(view)) {
+        event.preventDefault();
+        view.focus();
+      }
+    };
+    dom.append(select);
+  }
+  return { dom };
+}
+
 const readOnlyFilter = EditorState.transactionFilter.of((tr) => {
   if (!tr.docChanged || tr.annotation(programmatic)) return tr;
-  return changeAllowed(tr.startState.field(editableField), tr) ? tr : [];
+  const editable = tr.startState.field(editableField);
+  if (changeAllowed(editable, tr)) return tr;
+  // Announce once for a burst of keystrokes, only where there is somewhere to edit.
+  if (
+    editable.kind !== "ranges" ||
+    (!editable.ranges.length && !editable.incompatible) ||
+    tr.startState.field(lockedEdit)
+  )
+    return [];
+  return {
+    effects: [
+      showLockedEdit.of(true),
+      EditorView.announce.of(
+        editable.incompatible ? incompatibleMessage : `${lockedMessage} Press Tab to find the editable area.`,
+      ),
+    ],
+  };
 });
 
 // --- marks and flashes ---------------------------------------------------------------------------
@@ -86,11 +175,34 @@ export const setMarksEffect = StateEffect.define<readonly { range: CodeRange; ki
 export const addFlashEffect = StateEffect.define<{ id: number; ranges: readonly CodeRange[] }>();
 export const removeFlashEffect = StateEffect.define<number>();
 
-function clampedRanges(ranges: readonly CodeRange[], length: number): CodeRange[] {
+function clampedRanges(ranges: readonly CodeRange[], length: number, allowCursor = false): CodeRange[] {
   return ranges
-    .map((r) => ({ from: Math.max(0, Math.min(r.from, length)), to: Math.max(0, Math.min(r.to, length)) }))
-    .filter((r) => r.to > r.from);
+    .filter(
+      (r) =>
+        (r.from < r.to && r.from < length && r.to > 0) ||
+        (allowCursor && r.from === r.to && r.from >= 0 && r.from <= length),
+    )
+    .map((r) => ({ from: Math.max(0, Math.min(r.from, length)), to: Math.max(0, Math.min(r.to, length)) }));
 }
+
+// A starter can ask for an insertion (⟪⟫). A mark has no width there, so draw a
+// clickable slot beside the caret. Never put placeholder text into the learner's code.
+class InsertionSlot extends WidgetType {
+  toDOM(view: EditorView) {
+    const slot = view.dom.ownerDocument.createElement("span");
+    slot.className = "oak-mark oak-mark-target oak-insertion-slot";
+    slot.title = "Type here";
+    slot.setAttribute("aria-hidden", "true");
+    slot.addEventListener("mousedown", (event) => {
+      event.preventDefault();
+      const pos = view.posAtDOM(slot);
+      view.dispatch({ selection: { anchor: pos }, scrollIntoView: true });
+      view.focus();
+    });
+    return slot;
+  }
+}
+const insertionSlot = Decoration.widget({ widget: new InsertionSlot(), side: 1 });
 
 const marksField = StateField.define<DecorationSet>({
   create: () => Decoration.none,
@@ -101,8 +213,9 @@ const marksField = StateField.define<DecorationSet>({
       const len = tr.state.doc.length;
       const ranges: Range<Decoration>[] = [];
       for (const m of e.value) {
-        for (const r of clampedRanges([m.range], len)) {
-          ranges.push(Decoration.mark({ class: `oak-mark oak-mark-${m.kind}` }).range(r.from, r.to));
+        for (const r of clampedRanges([m.range], len, m.kind === "target")) {
+          if (r.from === r.to) ranges.push(insertionSlot.range(r.from));
+          else ranges.push(Decoration.mark({ class: `oak-mark oak-mark-${m.kind}` }).range(r.from, r.to));
         }
       }
       next = RangeSet.of(ranges, true);
@@ -132,9 +245,39 @@ const flashField = StateField.define<{ id: number; set: DecorationSet }[]>({
 });
 
 const oakTheme = EditorView.baseTheme({
+  ".oak-locked-edit": {
+    display: "flex",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: "2px 12px",
+    padding: "6px 12px",
+    font: "14px/1.45 var(--oak-font-ui, system-ui, sans-serif)",
+    backgroundColor: "var(--oak-surface-2, #ececea)",
+    color: "var(--oak-text, #1f1a14)",
+  },
+  ".oak-locked-edit button": {
+    color: "var(--oak-link, #1d7444)",
+    background: "transparent",
+    border: "none",
+    padding: "4px 0",
+    font: "inherit",
+    textDecoration: "underline",
+    cursor: "pointer",
+  },
+  ".oak-locked-edit button:focus-visible": { outline: "2px solid currentColor", outlineOffset: "2px" },
   ".oak-mark-hint": { backgroundColor: "rgba(255, 200, 0, 0.25)" },
   ".oak-mark-error": { textDecoration: "underline wavy rgba(230, 60, 60, 0.9)" },
   ".oak-mark-target": { outline: "1px dashed rgba(120, 160, 255, 0.9)" },
+  ".oak-insertion-slot": {
+    display: "inline-block",
+    width: "2ch",
+    height: "1.1em",
+    verticalAlign: "text-bottom",
+    borderRadius: "2px",
+    cursor: "text",
+    outline: "2px dashed var(--oak-accent, #577dcb)",
+    backgroundColor: "var(--oak-lane-in, rgba(120, 160, 255, 0.2))",
+  },
   ".oak-mark-ok": { backgroundColor: "rgba(80, 200, 120, 0.2)" },
   ".oak-flash": { backgroundColor: "rgba(120, 160, 255, 0.35)", transition: "background-color 120ms" },
 });
@@ -225,9 +368,12 @@ export function oakExtensions(deps: OakExtensionDeps): Extension[] {
       },
       { delay: 250 },
     ),
-    editableField.init(() => editableOf(deps.initialReadOnly)),
+    editableField.init((state) => editableOf(deps.initialReadOnly, state.doc.toString())),
     deps.readOnly.of(EditorState.readOnly.of(deps.initialReadOnly === true)),
+    lockedEdit,
     readOnlyFilter,
+    // CodeMirror's usual Escape collapses a selection. Dismiss this message first.
+    Prec.highest(keymap.of([{ key: "Escape", run: dismissLockedEdit }])),
     marksField,
     flashField,
     oakTheme,
@@ -240,6 +386,14 @@ export function oakExtensions(deps: OakExtensionDeps): Extension[] {
       }
     }),
     EditorView.domEventHandlers({
+      focus(_event, view) {
+        // Returning by Tab after using a transport button can leave a
+        // browser caret beside the old selection. Restore the editor's
+        // range before Chromium sends the next selectionchange. A pointer
+        // press can still place the cursor normally.
+        if (!view.state.selection.main.empty) view.focus();
+        return false;
+      },
       click(event, view) {
         if (!hooks?.onTokenClick) return false;
         const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
@@ -258,7 +412,7 @@ export function relint(view: EditorView): void {
 }
 
 export function focusRangesIn(view: EditorView, ranges: readonly CodeRange[]): void {
-  const valid = clampedRanges(ranges, view.state.doc.length);
+  const valid = clampedRanges(ranges, view.state.doc.length, true);
   if (valid.length === 0) return;
   view.dispatch({
     selection: EditorSelection.create(valid.map((r) => EditorSelection.range(r.from, r.to))),

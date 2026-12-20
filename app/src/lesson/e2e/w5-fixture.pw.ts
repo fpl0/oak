@@ -104,6 +104,9 @@ test("U11.L99 in Quiet mode: the sung step is its fallback and the rest plays on
   await expect(page.getByTestId("continue"), "singing never gates").toBeEnabled();
   // The fallback: name the degrees heard (do-based minor: ♭3 is me), never a failure.
   const identify = page.getByTestId("sing-quiet-identify");
+  await page.getByTestId("hear-it").click();
+  await expect(page.getByTestId("hear-it")).toHaveAttribute("data-playing", "1");
+  await expect(page.getByTestId("hear-it")).toHaveAttribute("data-playing", "0", { timeout: 30_000 });
   if ((await identify.count()) > 0) {
     for (const d of ["1", "2", "b3", "1"]) await identify.locator(`[data-degree="${d}"]`).click();
     await page.getByTestId("quiet-check").click();

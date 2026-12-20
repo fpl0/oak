@@ -17,7 +17,7 @@ import {
   trialAudio,
 } from "@oak/drills";
 import { syllableOf } from "@oak/theory";
-import { optionLabel } from "./model.ts";
+import { optionLabel, rhythmGridText } from "./model.ts";
 import { keyOfTrial } from "./plans.ts";
 
 /** The block as content declares it (`ListenEx.passive`), minus the family's runtime. */
@@ -81,6 +81,7 @@ const deg = (d: Degree, solfege: boolean): string =>
 export function passiveCaption(
   trial: Trial<unknown>,
   solfege: boolean,
+  numbersOnly = false,
 ): { caption: string; sub: string | null } {
   const expected = trial.expected as Answer;
   const harmonic = trial.params.shape === "harmonic" || /harmonic/.test(String(trial.params.direction ?? ""));
@@ -88,14 +89,16 @@ export function passiveCaption(
     const ds = expected.degrees as Degree[];
     if (ds.length === 1) {
       const d = ds[0] as Degree;
-      return { caption: `${deg(d, false)} · ${syllableOf(d)}`, sub: null };
+      return { caption: numbersOnly ? deg(d, false) : `${deg(d, false)} · ${syllableOf(d)}`, sub: null };
     }
-    const caption = ds.map((d) => deg(d, solfege)).join(harmonic ? " + " : " → ");
+    const caption = ds.map((d) => deg(d, solfege && !numbersOnly)).join(harmonic ? " + " : " → ");
     const generic = GENERIC[trial.category] ?? null;
     return { caption, sub: [generic, harmonic ? "together" : null].filter(Boolean).join(", ") || null };
   }
   const gen = FAMILIES.find((f) => f.id === trial.family)?.generator;
   if (expected.choice && expected.choice.length > 0) {
+    const grid = rhythmGridText(trial, expected);
+    if (grid) return { caption: grid, sub: null };
     const ids = expected.choice;
     return { caption: ids.map((id) => optionLabel(id, gen, ids)).join(", "), sub: null };
   }
@@ -110,7 +113,13 @@ export function passiveCaption(
 export function passiveItems(
   family: DrillFamilyRuntime,
   spec: Pick<PassiveSpec, "level" | "items" | "gapBeats">,
-  opts: { seed: number; openCategories: readonly string[]; profile: LearnerProfile; solfege: boolean },
+  opts: {
+    seed: number;
+    openCategories: readonly string[];
+    profile: LearnerProfile;
+    solfege: boolean;
+    numbersOnly?: boolean;
+  },
 ): PassiveItem[] {
   const def = family.def;
   const level = Math.max(1, Math.min(def.levels.length, spec.level));
@@ -131,7 +140,7 @@ export function passiveItems(
         family,
         { index: i, family: def.id, level, category: s.category, seed: s.seed },
         opts.profile,
-        cats,
+        opts.openCategories,
         previous,
       ) as Trial;
     } catch {
@@ -144,9 +153,14 @@ export function passiveItems(
     const shift = key && runKey && !newRun ? shiftBetween(key, runKey) : 0;
     const cueBars = Number(trial.params.cueBars ?? 0);
     const audio = trialAudio(trial, key);
-    const example = eventsToAudioPlan(trial.events, trial.cps, { fromBar: cueBars, transpose: shift });
+    let example: AudioPlan;
+    if (def.generator === "interval-in-key") {
+      // Move the prepared pair together. Rebuilding the raw score would discard its note releases.
+      example = audio.stimulus;
+      for (const { value } of example.events) if (typeof value.note === "number") value.note += shift;
+    } else example = eventsToAudioPlan(trial.events, trial.cps, { fromBar: cueBars, transpose: shift });
     if (example.events.length === 0) continue;
-    const { caption, sub } = passiveCaption(trial, opts.solfege);
+    const { caption, sub } = passiveCaption(trial, opts.solfege, opts.numbersOnly);
     const beatSec = 1 / trial.cps / 4;
     out.push({
       index: out.length,

@@ -58,7 +58,7 @@ const LETTERS = {
 
 export default defineLesson({
   id: "U03.L01",
-  version: 4,
+  version: 9,
   title: "Home & the Major Scale",
   objective:
     "I can hear which note is home, and spell a major scale from any note with whole and half steps, each letter once.",
@@ -106,13 +106,12 @@ export default defineLesson({
         id: "which-climb-arrives",
         version: 1,
         role: "practice",
-        prompt:
-          "Listen to both climbs, A and B. Pick the one that sounds finished: the one that does not leave you waiting for one more note.",
+        prompt: "Hum the first note of each climb. Which climb reaches that same note an octave higher?",
         skills: [{ skill: "E03", w: 1 }],
         hints: ladder(
-          "Pick the climb that could end a tune. Listen to B and keep humming after it stops: which note does your voice want next?",
-          "B stops on `b4`, one note below `c5`. A finished ending lets you stop listening; the other one makes you wait.",
-          "The note you hum after B stops is a note B never plays. One of the two climbs does play it, as its last note.",
+          "Keep humming the first note as the piano climbs. Listen for a match higher up.",
+          "Both climbs start on `c4`. One stops just below `c5`.",
+          "Sing the step from `b4` to `c5`. Which card plays both notes at the end?",
         ),
         stimulus: { src: "code", code: mel(`<[${CLIMB_HOME}] [${CLIMB_SHORT}]>`), bars: 2, showCode: false },
         cue: { context: "none", countInBars: 0, click: false, replays: -1 },
@@ -120,14 +119,14 @@ export default defineLesson({
           ui: "choice",
           layout: "audio-cards",
           options: [
-            { id: "a", label: "A, up to `c5`", audio: mel(CLIMB_HOME) },
-            { id: "b", label: "B, stops on `b4`", audio: mel(CLIMB_SHORT) },
+            { id: "a", label: "Card A", audio: mel(CLIMB_HOME), audioBars: 1 },
+            { id: "b", label: "Card B", audio: mel(CLIMB_SHORT), audioBars: 1 },
           ],
         },
         correct: { choice: ["a"] },
         feedbackText: {
           "id.wrong":
-            "Not B: it stops on `b4` and leaves you waiting. Listen to A again: it goes one note further.",
+            "Card B stops on `b4`. Sing one step higher, then listen to the last note of card A. It’s `c5`, an octave above the start.",
         },
         tests: [
           { name: "A", response: { answer: { choice: ["a"] } }, expect: "pass" },
@@ -214,7 +213,7 @@ export default defineLesson({
       exercise: {
         kind: "code-modify",
         id: "build-g-major",
-        version: 1,
+        version: 2,
         role: "check",
         // The answer is G major; the starter is the white keys from g4 (content check 13: the lesson's key).
         key: { tonic: "G", mode: "major" },
@@ -224,21 +223,14 @@ export default defineLesson({
         code: { starter: mel("⟪g4 a4 b4 c5 d5 e5 f5 g5⟫") },
         reference: { solutions: [G_MAJOR], bars: 1 },
         matcher: { m: "events", pitch: "absolute", rhythm: "onsets", durations: false },
-        // `gb5` sounds the same as `f#5` but uses the letter G twice and skips F.
-        constraints: [
-          {
-            c: "arg-matches",
-            fn: "note",
-            argIndex: 0,
-            pattern: "^(?![\\s\\S]*gb)",
-            feedback: "spell.enharmonic",
-          },
-        ],
+        constraints: [{ c: "spell-scale" }],
         target: { audible: true, showRoll: false },
         feedbackText: {
           ...LETTERS,
           "spell.enharmonic":
-            "Right sound, wrong name: `gb5` uses the letter G twice and skips F. Each letter once: write it as an F.",
+            "In G major, the pitch you wrote as `{got}` needs the letter {letter}. Use each letter once before returning to G.",
+          "code.must-call":
+            "Write each pitch as a letter with its octave in `note()` so you can check each letter of G major.",
         },
         hints: ladder(
           "Compare each step from `g4` with the pattern whole, whole, half, whole, whole, whole, half. The first steps fit. Where does the pattern break?",
@@ -283,6 +275,7 @@ export default defineLesson({
     {
       id: "S6",
       kind: "ear",
+      earTrials: 5,
       title: "Find home",
       minutes: 1.5,
       graded: true,
@@ -293,7 +286,7 @@ export default defineLesson({
         version: 1,
         role: "check",
         prompt:
-          "Listen to a short phrase over a few chords, in a different key each time. Pick the card that plays home: the note the music could end on and feel finished.",
+          "Listen to a short phrase over a few chords. The key can change. Pick the card that plays home: the note the music could end on and feel finished.",
         skills: [{ skill: "E03", w: 1 }],
         hints: [
           {
@@ -340,11 +333,9 @@ export default defineLesson({
         // Spelling is judged in D major, the scale asked for (not the lesson's C).
         key: { tonic: "D", mode: "major" },
         feedbackText: {
-          // A missing or extra slot reads "D → nothing": the eighth note is the D an octave up (S7's prompt).
-          "spell.wrong":
-            "{got} → {exp}. Check the step up to it: should it be whole or half? Seven letters, no D at the top.",
-          "spell.enharmonic":
-            "{got} sounds right, but its letter is already taken. Each letter once: write {exp}.",
+          // A missing or extra slot reads "Check D": the eighth note is the D an octave up (S7's prompt).
+          "spell.wrong": "Check {got}: is the step up to it whole or half? Seven letters, no D at the top.",
+          "spell.enharmonic": "{got} sounds right, but its letter is already taken. Use each letter once.",
         },
         hints: ladder(
           "Start from the seven letters D E F G A B C, then check each step against whole, whole, half, whole, whole, whole, half. Which steps come out too short?",
@@ -397,24 +388,23 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "stay-in-c",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Find the one note in the starter that is not in C major and change it to a note that is. Then end the line on a `c`, home, and keep `< >` so bar 2 answers bar 1. This line opens your song. Done when every note is in C major.",
+          "Find the black key in the starter and replace it. Open your song with a tune on the white keys, using at least two note names. Let bar 2 answer bar 1 by changing a note or its timing. Try ending on `c`, home.",
         skills: [{ skill: "S01", w: 1 }],
         code: { starter: mel(MAKE_STARTER) },
-        bars: [1, 4],
+        bars: [2, 4],
         saveAs: "sketch",
         rubric: [
           {
             id: "in-c",
-            label: "Every note of the line is in C major: white keys only",
+            label: "White keys only, with a moving tune and a different second bar",
             required: true,
             skills: ["S01"],
-            rule: "in-key",
-            key: { tonic: "C", mode: "major" },
-            minRatio: 1,
-            tracks: ["@melody"],
+            rule: "custom",
+            fn: "melody-shape",
+            params: { part: "opening" },
           },
           {
             id: "ends-home",
@@ -427,7 +417,7 @@ export default defineLesson({
           },
           {
             id: "answer",
-            label: "Uses `< >`, so bar 2 plays different notes from bar 1",
+            label: "Uses `< >` to alternate patterns",
             required: false,
             skills: ["R03"],
             rule: "uses",
@@ -445,7 +435,7 @@ export default defineLesson({
         // The catalog words these in degree numbers ("it ends on 5"), which wait for U03.L02.
         feedbackText: {
           "melody.ends-on": "The line does not end on `c` yet. Make its last note a `c`, home.",
-          "rubric.unmet": "{label}: not yet.",
+          "rubric.unmet": "{label}: not yet. {detail}.",
         },
         hints: ladder(
           "One note of the starter is not in C major. Listen to the starter over the band: which note sounds sour?",
@@ -472,6 +462,23 @@ export default defineLesson({
             response: { code: mel("<[c4 e4 g4 e4] [f4 ab4 g4 c4]>") },
             expect: "fail",
             feedback: ["rubric.unmet"],
+          },
+          {
+            name: "one white key repeated",
+            response: { code: mel("c4*4") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the same bar twice",
+            response: { code: mel("<[c4 e4] [c4 e4]>") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "same notes, a new rhythm",
+            response: { code: mel("<[e4 c4] [e4 ~ c4 ~ ~]>") },
+            expect: "pass",
           },
         ],
       },

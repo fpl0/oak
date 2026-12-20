@@ -82,16 +82,16 @@ export const CHECKPOINT_MAKE_BANDS: Partial<Record<CheckpointId, BandRef>> = {
   "U07.CP": { band: "band.axis-4bar" },
   // Wave 5. The learner writes drums and bass in sections; the Band's keys follow them (verse C Am F G, chorus
   // F G C C) and stay above the bass's octave.
-  "U09.CP": { band: "band.sections", tracks: ["chords"] },
+  "U09.CP": { band: "band.sections", tracks: ["chords"], feel: "straight" },
   // A minor loop of the learner's own: their chords are graded, so the Band keeps time in the ballad's groove.
-  "U10.CP": { band: "band.aeolian-4bar", tracks: ["drums"] },
+  "U10.CP": { band: "band.aeolian-4bar", tracks: ["drums"], feel: "straight" },
   // Twelve bars of the learner's own: kick and snare on the beat, the hats left to the learner (straight or swung).
   "U11.CP": { band: "band.blues-12bar", tracks: ["drums"] },
   // Wave 6. U13.CP has no Band: its drums are the learner's lines (the unit's rule), and U13.L06's Make has none.
   // U14.CP: a rock loop in D Mixolydian whose chords the rule reads, so the Band keeps time only.
-  "U14.CP": { band: "band.axis-4bar", tracks: ["drums"] },
+  "U14.CP": { band: "band.axis-4bar", tracks: ["drums"], feel: "straight" },
   // U17.CP: a song in sections whose last chorus lifts; the Band's chords would stay in the old key.
-  "U17.CP": { band: "band.axis-4bar", tracks: ["drums"] },
+  "U17.CP": { band: "band.axis-4bar", tracks: ["drums"], feel: "straight" },
   // Wave 7, the track checkpoints (their files sit in the folder of the last unit each covers:
   // content/advanced/J2/CP, J5/CP, R3/CP and A2/CP).
   // J.CP1: a ii–V–I trio in D major whose chords and bass the rule reads: the Band keeps time on its swung ride.
@@ -103,7 +103,7 @@ export const CHECKPOINT_MAKE_BANDS: Partial<Record<CheckpointId, BandRef>> = {
   // swings against the straight clave and sixteenth hats).
   "R.CP": { band: "band.son-montuno", tracks: ["chords"] },
   // A.CP: the A2 loop in A minor arranged by the learner (every part is theirs): the Band's drums only.
-  "A.CP": { band: "band.aeolian-4bar", tracks: ["drums"] },
+  "A.CP": { band: "band.aeolian-4bar", tracks: ["drums"], feel: "straight" },
 };
 
 /** Pass rules (contracts §7.6). The numbers are also in @oak/srs `CHECKPOINT`; content CI compares them. */

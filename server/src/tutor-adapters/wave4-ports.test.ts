@@ -39,6 +39,9 @@ describe("step sources (wave4.md §5.6)", () => {
     try {
       const { ContentIndex } = await import("../content/index.ts");
       const adapter = new LessonContextAdapter(new ContentIndex(real), h.server.deps.repos);
+      expect(adapter.editorBpm("setcpm(74/2)", "6/8")).toBe(74);
+      expect(adapter.editorBpm("setcpm(112/4)", "12/8")).toBe(112);
+      expect(adapter.editorBpm("setcpm(112/4)", "unknown")).toBeNull();
       const keyed = stepWith((ex) => {
         const k = (ex as { key?: { tonic: string } }).key;
         return k !== undefined && k.tonic !== "C";

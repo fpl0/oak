@@ -15,12 +15,15 @@ describe("playback of the learner's own code", () => {
     expect(playbackLint({})).toMatchObject({ meter: "4/4", key: null });
   });
 
-  test("a C2 draft with a `melody:` part plays (the content profile refused it)", () => {
-    const content = lintOak(DRAFT, { ...playbackLint({}), profile: "content" }, toolbox);
+  test("a C2 melody plays with the shared name and a personal name still plays in Studio", () => {
+    const named = lintOak(DRAFT, { ...playbackLint({}), profile: "content" }, toolbox);
+    expect(named.diagnostics.filter((d) => d.id === "code.label-unknown")).toEqual([]);
+    const personal = DRAFT.replace("melody:", "hummingbird:");
+    const content = lintOak(personal, { ...playbackLint({}), profile: "content" }, toolbox);
     expect(content.diagnostics.some((d) => d.severity === "error" && d.id === "code.label-unknown")).toBe(
       true,
     );
-    const r = lintOak(DRAFT, playbackLint({}), toolbox);
+    const r = lintOak(personal, playbackLint({}), toolbox);
     expect(r.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
   });
 });

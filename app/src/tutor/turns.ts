@@ -2,9 +2,18 @@
 // record; a live turn is shown until the timeline has caught up with it (a finished turn is stored and comes
 // back in the next timeline read), and a failed turn stays as long as the panel is open so its partial text and
 // its Retry remain (the server keeps failed tails out of the timeline: contracts §10.1 "excluded").
-import type { SubjectRef, ThreadKind, TutorEventOf, TutorTurnRequest } from "@oak/api";
+import {
+  onTutorNotice,
+  type SubjectRef,
+  type ThreadKind,
+  type TutorEventOf,
+  type TutorStreamNotice,
+  type TutorTurnRequest,
+} from "@oak/api";
 import { create } from "zustand";
 import { type RunTurnOptions, runTutorTurn, startTurn, type TurnState } from "../lib/tutor-stream.ts";
+
+import { isReviewKind, resendBlock, setReviewRequest } from "./context.ts";
 
 export interface LiveTurn {
   id: number;
@@ -21,6 +30,8 @@ export interface LiveTurn {
 export interface TurnListener {
   /** The server's facts for this turn (the rung after any advance, whether Reveal may show). */
   meta?(turn: LiveTurn, meta: TutorEventOf<"meta">["data"]): void;
+  /** An out-of-band server notice emitted on the turn stream (e.g. monthly budget soft marker). */
+  notice?(notice: TutorStreamNotice): void;
   /** The turn ended (done or error). */
   finished?(turn: LiveTurn): void;
 }
@@ -38,6 +49,10 @@ const MAX_TURNS = 40;
 const controllers = new Map<number, AbortController>();
 const listeners = new Set<TurnListener>();
 let nextId = 1;
+
+onTutorNotice((notice) => {
+  for (const l of listeners) l.notice?.(notice);
+});
 
 export const threadKeyOf = (t: SubjectRef): string => `${t.subjectKind}:${t.subjectId}`;
 
@@ -121,8 +136,9 @@ export function stopTurn(id?: number): boolean {
  */
 export function retryTurn(id: number): Promise<LiveTurn> | null {
   const t = useTurns.getState().turns.find((x) => x.id === id);
-  if (t?.state.status !== "error" || streamingTurn() !== null) return null;
+  if (t?.state.status !== "error" || streamingTurn() !== null || resendBlock(t.request)) return null;
   useTurns.setState((s) => ({ turns: s.turns.filter((x) => x.id !== id) }));
+  if (isReviewKind(t.request.kind)) setReviewRequest(t.thread, "pending");
   return sendTurn(t.request, t.label);
 }
 
@@ -152,10 +168,15 @@ export function turnsOf(turns: readonly LiveTurn[], thread: SubjectRef): LiveTur
   return turns.filter((t) => threadKeyOf(t.thread) === key);
 }
 
-/** Tests. */
-export function resetTurns(): void {
+/** Aborts in-flight turns and clears live turn state without detaching mounted `onTurns` listeners. */
+export function clearTurns(): void {
   for (const ac of controllers.values()) ac.abort();
   controllers.clear();
-  listeners.clear();
   useTurns.setState({ turns: [] });
+}
+
+/** Tests. */
+export function resetTurns(): void {
+  clearTurns();
+  listeners.clear();
 }

@@ -90,13 +90,11 @@ async function evaluateOnce(code: string, opts: EvalOptions): Promise<EvalResult
   if (opts.lint) {
     lint = lintOak(code, opts.lint, R.toolbox);
     if (!lint.ok) {
-      const err = new GraderError(
-        "lint",
-        lint.diagnostics
-          .filter((d) => d.severity === "error")
-          .map((d) => d.message)
-          .join(" "),
-      );
+      // Explain each correction once. All original character ranges still
+      // travel to the editor so every occurrence remains underlined.
+      const errors = lint.diagnostics.filter((d) => d.severity === "error");
+      const messages = new Set(errors.map((d) => d.message));
+      const err = new GraderError("lint", [...messages].join(" "));
       err.lint = lint.diagnostics;
       const first = lint.diagnostics.find((d) => d.severity === "error");
       if (first) err.line = first.line;
@@ -323,11 +321,12 @@ function evalDiagnostics(
       // Same suggestion as the lint's (code.unknown-chord names a replacement): the known alias, else
       // the bare root, which always voices.
       const parts = splitChord(sym);
-      const suggest = checkChord(sym).suggest ?? (parts ? parts.root.toUpperCase() : "C");
+      const root = parts ? `${(parts.root[0] as string).toUpperCase()}${parts.root.slice(1)}` : "C";
+      const suggest = checkChord(sym).suggest ?? root;
       out.push({
         id: "code.unknown-chord",
         severity: "error",
-        params: { sym, why: "isn't a Strudel chord name", suggest },
+        params: { sym, why: "isn't a Strudel chord name", ...(suggest !== sym ? { suggest } : {}) },
       });
     } else out.push({ id: "eval.runtime", severity: "warn", params: { fn: l.tag, detail: l.message } });
   }

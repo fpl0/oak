@@ -10,6 +10,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { apiUrl, callApi, callDestructive } from "./api.ts";
+import { syncProfileEpoch } from "./course-cache.ts";
 
 // --- generic -------------------------------------------------------------------------------------
 
@@ -21,12 +22,22 @@ export function apiKey<N extends JsonEndpointName>(name: N, input?: EndpointInpu
 export function apiQuery<N extends JsonEndpointName>(name: N, input?: EndpointInput<N>) {
   return queryOptions({
     queryKey: apiKey(name, input),
-    queryFn: ({ signal }) => callApi(name, input, { signal }),
+    queryFn: async ({ signal }) => {
+      const data = await callApi(name, input, { signal });
+      if (name === "bootstrap") {
+        const createdAt = (data as EndpointOutput<"bootstrap">).profile?.createdAt;
+        syncProfileEpoch(createdAt);
+      }
+      return data;
+    },
   });
 }
 
 function invalidate(qc: QueryClient, names: readonly JsonEndpointName[]) {
-  return Promise.all(names.map((n) => qc.invalidateQueries({ queryKey: ["api", n] })));
+  // Practice days in goals are counted from the same activity as the weekly streak.
+  const keys = new Set(names);
+  if (keys.has("streak.get")) keys.add("goals.list");
+  return Promise.all([...keys].map((n) => qc.invalidateQueries({ queryKey: ["api", n] })));
 }
 
 type MutOpts<N extends JsonEndpointName> = Omit<
@@ -69,7 +80,10 @@ export function useDestructiveMutation<N extends ConfirmEndpointName>(
     mutationKey: ["api", name],
     mutationFn: ({ target, question, input }) => callDestructive(name, target, question, input),
     onSuccess: async (data) => {
-      if (data !== null) await invalidate(qc, invalidates);
+      if (data === null) return;
+      if (name === "data.reset" || name === "data.restart" || name === "backup.import") {
+        await qc.resetQueries({ queryKey: ["api"] });
+      } else await invalidate(qc, invalidates);
     },
   });
 }
@@ -78,20 +92,32 @@ export function useDestructiveMutation<N extends ConfirmEndpointName>(
 
 export const useHealth = () => useQuery({ ...apiQuery("health"), refetchInterval: 30_000, retry: 0 });
 export const useBootstrap = () => useQuery({ ...apiQuery("bootstrap"), staleTime: 30_000 });
-export const useSettingsPut = () => useApiMutation("settings.put", ["bootstrap", "app.update"]);
+// A later choice must arrive after a slower earlier one, even across a settings page remount.
+export const useSettingsPut = () =>
+  useApiMutation("settings.put", ["bootstrap", "app.update"], { scope: { id: "settings.put" } });
 /** Desktop app only: a newer Oak on GitHub, or `null` (the server asks GitHub at most once a day). */
 export const useAppUpdate = () =>
   useQuery({ ...apiQuery("app.update"), staleTime: 60 * 60_000, refetchInterval: 6 * 60 * 60_000, retry: 0 });
 export const useAnthropicKeySet = () => useApiMutation("settings.anthropicKey.set", ["health", "bootstrap"]);
 export const useAnthropicKeyDelete = () =>
   useDestructiveMutation("settings.anthropicKey.delete", ["health", "bootstrap"]);
-export const useDataReset = () =>
-  useDestructiveMutation("data.reset", ["bootstrap", "profile.get", "lessons.progress", "skills.map"]);
+export const useCourseRestart = () => useDestructiveMutation("data.restart");
+export const useDataReset = () => useDestructiveMutation("data.reset");
 
 // --- profile ------------------------------------------------------------------------------------
 
 export const useProfile = () => useQuery(apiQuery("profile.get"));
-export const useProfileUpdate = () => useApiMutation("profile.put", ["profile.get", "bootstrap"]);
+export const useProfileUpdate = () => {
+  const qc = useQueryClient();
+  return useApiMutation("profile.put", ["profile.get", "bootstrap", "streak.get", "session.today"], {
+    scope: { id: "profile.put" },
+    onSuccess: async (_, { body }) => {
+      // The setup screens can save Quiet mode with the rest of the profile.
+      if (body.quiet !== undefined || body.inputKind !== undefined)
+        await invalidate(qc, ["voice.get", "srs.due", "skills.map", "skills.revive", "families.list"]);
+    },
+  });
+};
 export const useCalibrationRun = () =>
   useApiMutation("profile.calibration", ["profile.get", "bootstrap", "profile.calibrations"]);
 
@@ -104,6 +130,7 @@ export const useSessionStart = () =>
 export const useSessionHeartbeat = () => useApiMutation("session.heartbeat");
 export const useSessionEnd = () =>
   useApiMutation("session.end", [
+    "goals.list",
     "bootstrap",
     "session.today",
     "session.day",
@@ -132,6 +159,10 @@ export const useStepHint = () => useApiMutation("steps.hint", ["steps.state"]);
 export const useStepNewSeries = () => useApiMutation("steps.newSeries", ["steps.state"]);
 export const useLessonComplete = () =>
   useApiMutation("lessons.complete", [
+    "ladder.get",
+    "ladder.songs",
+    "gym.plan",
+    "goals.list",
     "lessons.progress",
     "unlocks.list",
     "session.today",
@@ -141,11 +172,26 @@ export const useLessonComplete = () =>
   ]);
 export const useCheckpointStart = () => useApiMutation("checkpoints.start", ["lessons.progress"]);
 export const useCheckpointAttempt = () =>
-  useApiMutation("checkpoints.attempt", ["lessons.progress", "skills.map", "session.today"]);
+  useApiMutation("checkpoints.attempt", [
+    "ladder.get",
+    "ladder.songs",
+    "gym.plan",
+    "lessons.progress",
+    "skills.map",
+    "session.today",
+  ]);
 export const useCapstone = (id: string) => useQuery(apiQuery("capstones.get", { params: { id } }));
 export const useCapstoneCheck = () => useApiMutation("capstones.check", ["capstones.get"]);
 export const useCapstoneSessionComplete = () =>
   useApiMutation("capstones.completeSession", [
+    "bootstrap",
+    "session.day",
+    "streak.get",
+    "unlocks.list",
+    "goals.list",
+    "ladder.get",
+    "ladder.songs",
+    "gym.plan",
     "capstones.get",
     "capstones.sessions",
     "lessons.progress",
@@ -167,7 +213,14 @@ export const useDue = (budgetSec?: number, more = false) =>
       },
     }),
   );
-export const useSrsReview = () => useApiMutation("srs.review", ["srs.due", "skills.map", "families.list"]);
+export const useSrsReview = () =>
+  useApiMutation("srs.review", [
+    "srs.due",
+    "skills.map",
+    "skills.revive",
+    "families.list",
+    "practice.diagnostics",
+  ]);
 export const useFamilies = () => useQuery(apiQuery("families.list"));
 export const useFamilyState = (familyId: string) =>
   useQuery(apiQuery("families.state", { params: { familyId } }));
@@ -179,10 +232,29 @@ export const useDrillFinish = () =>
     "families.state",
     "srs.due",
     "skills.map",
+    "skills.revive",
     "streak.get",
     "voice.get",
     "drills.get",
+    "progress.get",
+    "cando.list",
+    "session.today",
+    "practice.diagnostics",
   ]);
+export const usePracticeDiagnostics = () => useQuery(apiQuery("practice.diagnostics"));
+export const useLeechAction = () =>
+  useApiMutation("practice.leechAction", [
+    "practice.diagnostics",
+    "families.list",
+    "families.state",
+    "srs.due",
+    "session.today",
+  ]);
+export const usePracticeRoutines = () => useQuery(apiQuery("practice.routines.list"));
+export const useRoutineCreate = () => useApiMutation("practice.routines.create", ["practice.routines.list"]);
+export const useRoutineUpdate = () => useApiMutation("practice.routines.update", ["practice.routines.list"]);
+export const useRoutineDelete = () =>
+  useDestructiveMutation("practice.routines.delete", ["practice.routines.list"]);
 
 // --- unlocks, can-do, progress, streak ------------------------------------------------------------
 
@@ -207,7 +279,8 @@ export const useSketchCreate = () => useApiMutation("sketches.create", ["sketche
 export const useSketchAddVersion = () =>
   useApiMutation("sketches.addVersion", ["sketches.get", "sketches.list", "streak.get"]);
 export const useSketchPatch = () => useApiMutation("sketches.patch", ["sketches.get", "sketches.list"]);
-export const useSketchDelete = () => useDestructiveMutation("sketches.delete", ["sketches.list"]);
+export const useSketchDelete = () =>
+  useDestructiveMutation("sketches.delete", ["sketches.list", "goals.list"]);
 
 // --- album --------------------------------------------------------------------------------------
 
@@ -233,12 +306,23 @@ export const audioPeaksUrl = (id: string) => apiUrl("audio.getPeaks", { params: 
 export const useTranscriptions = () => useQuery(apiQuery("transcriptions.list"));
 export const useTranscription = (id: string) => useQuery(apiQuery("transcriptions.get", { params: { id } }));
 export const useTranscriptionCreate = () => useApiMutation("transcriptions.create", ["transcriptions.list"]);
-export const useTranscriptionPatch = () =>
-  useApiMutation("transcriptions.patch", ["transcriptions.get", "transcriptions.list"]);
-export const useTranscriptionAddVersion = () =>
-  useApiMutation("transcriptions.addVersion", ["transcriptions.get", "transcriptions.list", "gym.plan"]);
+// Keep rapid grid edits in the order the learner made them. A version
+// saved immediately afterwards should use the whole newly chosen count.
+const transcriptionScope = (id: string) => ({ scope: { id: `transcription:${id}` } });
+export const useTranscriptionPatch = (id: string) =>
+  useApiMutation(
+    "transcriptions.patch",
+    ["transcriptions.get", "transcriptions.list"],
+    transcriptionScope(id),
+  );
+export const useTranscriptionAddVersion = (id: string) =>
+  useApiMutation(
+    "transcriptions.addVersion",
+    ["transcriptions.get", "transcriptions.list", "gym.plan"],
+    transcriptionScope(id),
+  );
 export const useTranscriptionDelete = () =>
-  useDestructiveMutation("transcriptions.delete", ["transcriptions.list"]);
+  useDestructiveMutation("transcriptions.delete", ["transcriptions.list", "goals.list"]);
 
 // --- tutor (REST side; the streams are in tutor-stream.ts) ----------------------------------------
 
@@ -256,7 +340,7 @@ export const useTutorWarm = () => useApiMutation("tutor.warm");
 export const useTutorCardApplied = () =>
   useApiMutation("tutor.cardApplied", ["tutor.timeline", "sketches.get"]);
 export const useTutorRetractNote = () =>
-  useApiMutation("tutor.retractNote", ["tutor.notes", "session.today"]);
+  useApiMutation("tutor.retractNote", ["tutor.notes", "tutor.timeline", "session.today"]);
 
 // --- server grader, telemetry, QA -------------------------------------------------------------------
 
@@ -302,8 +386,7 @@ export async function downloadBackup(withAudio: boolean): Promise<string> {
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
   return name;
 }
-export const useBackupImport = () =>
-  useDestructiveMutation("backup.import", ["bootstrap", "profile.get", "lessons.progress", "sketches.list"]);
+export const useBackupImport = () => useDestructiveMutation("backup.import");
 
 // --- dev (OAK_DEV=1) ------------------------------------------------------------------------------
 
@@ -320,6 +403,8 @@ export const useLessonPosition = () =>
   useApiMutation("lessons.position", ["lessons.progress", "lessons.steps"]);
 export const useCapstoneRelease = () =>
   useApiMutation("capstones.release", [
+    "ladder.get",
+    "ladder.songs",
     "capstones.get",
     "capstones.sessions",
     "capstones.gate",
@@ -330,6 +415,13 @@ export const useCapstoneRelease = () =>
     "unlocks.list",
     "unlocks.next",
     "streak.get",
+    "progress.get",
+    "skills.map",
+    "session.today",
+    "tracks.list",
+    "course.completion",
+    "course.whole",
+    "cando.list",
   ]);
 export const useNextUnlocks = () => useQuery(apiQuery("unlocks.next"));
 export const useRevive = (skillId?: string, more = false) =>
@@ -368,7 +460,16 @@ export const useSessionDay = () => useQuery(apiQuery("session.day"));
 export const useVoiceState = () => useQuery(apiQuery("voice.get"));
 /** The mic chip and Settings → Voice: `{ quiet, scope: "today" | "always" }`. */
 export const useVoiceQuiet = () =>
-  useApiMutation("voice.quiet", ["voice.get", "profile.get", "bootstrap", "srs.due"]);
+  useApiMutation("voice.quiet", [
+    "voice.get",
+    "profile.get",
+    "bootstrap",
+    "srs.due",
+    "skills.map",
+    "skills.revive",
+    "session.today",
+    "families.list",
+  ]);
 /** Settings → Voice: `{ mode: "auto" }`, `{ mode: "fixed", cents }`, `{ mode: "loosen" }`. */
 export const useVoiceLadder = () => useApiMutation("voice.ladder", ["voice.get", "profile.get"]);
 /** One drill set with its stored trials. */
@@ -414,10 +515,11 @@ export const useLadder = () => useQuery(apiQuery("ladder.get"));
 /** Take an offered level-up or move down a level. */
 export const useLadderSetLevel = () => useApiMutation("ladder.setLevel", ["ladder.get", "gym.plan"]);
 /** The next generated ladder item (creates its project). */
-export const useLadderNext = () => useApiMutation("ladder.next", ["transcriptions.list"]);
+export const useLadderNext = () => useApiMutation("ladder.next", ["transcriptions.list", "ladder.songs"]);
 /** Grade a ladder answer on the server. */
 export const useLadderSubmit = () =>
   useApiMutation("ladder.submit", [
+    "ladder.songs",
     "ladder.get",
     "gym.plan",
     "transcriptions.get",

@@ -69,7 +69,7 @@ test("L5: phrase by phrase — a wrong phrase names its bars, the right one pass
   // The timeline names the phrases and numbers bars from the first full bar.
   await expect(page.getByTestId("timeline-marks")).toContainText("Phrase 1");
   await expect(page.getByTestId("timeline-marks")).toContainText("Phrase 2");
-  await expect(page.getByRole("button", { name: "Loop pickup" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Loop pickup", exact: true })).toBeVisible();
   await expect(page.getByTestId("phrase-map").locator("button").first()).toHaveAttribute(
     "data-status",
     "open",
@@ -83,11 +83,24 @@ test("L5: phrase by phrase — a wrong phrase names its bars, the right one pass
 
   // Keyboard: digits loop a phrase (its pickup bar with it), PageDown the next, C the whole song.
   await expect(page.getByTestId("transport-play")).toBeEnabled({ timeout: 30_000 });
+  const phrase = page.getByTestId("phrase-map").locator("button").first();
+  const task = page.getByTestId("timeline-task");
+  await expect(task).toContainText("Loop off");
+  await expect(phrase).toHaveAttribute("aria-current", "step");
+  await expect(phrase).toHaveAttribute("aria-pressed", "false");
+  await phrase.click();
+  await expect(phrase).toHaveAttribute("aria-pressed", "true");
+  await expect(task).toContainText("Loop on from pickup to bar 4");
+  await phrase.click();
+  await expect(task).toContainText("Loop off");
   await page.getByTestId("transcribe-project").focus();
   await page.keyboard.press("1");
   await expect(page.getByTestId("loop-label")).toHaveText("pickup + bars 1–4");
   await page.keyboard.press("PageDown");
   await expect(page.getByTestId("loop-label")).toHaveText("bars 4–8");
+  await expect(phrase).toHaveAttribute("aria-pressed", "false");
+  await expect(phrase).toHaveAttribute("aria-current", "step");
+  await expect(task).toContainText("Loop on from bar 4 to bar 8");
   await page.keyboard.press("PageUp");
   await expect(page.getByTestId("loop-label")).toHaveText("pickup + bars 1–4");
   await page.keyboard.press("c");
@@ -110,6 +123,8 @@ test("L5: phrase by phrase — a wrong phrase names its bars, the right one pass
   await shots(page, "w5-l5-failed");
 
   // The tune as heard passes phrase 1; phrase 2 opens.
+  await page.getByTestId("phrase-map").getByRole("button").first().click();
+  await expect(page.getByTestId("loop-label")).toHaveText("pickup + bars 1–4");
   await replaceLine(page, "melody", `melody: n("${FOLK_MELODY}").scale("C4:major").s("piano")`);
   await checkIt(page);
   await expect(page.getByTestId("verdict")).toHaveText("Phrase 1: that's it (100%).");
@@ -119,6 +134,7 @@ test("L5: phrase by phrase — a wrong phrase names its bars, the right one pass
   );
   await expect(page.getByTestId("check")).toHaveText("Check phrase 2");
   await expect(page.getByTestId("phrase-progress")).toHaveText("1 of 2 passed");
+  await expect(page.getByTestId("loop-label")).toHaveText("bars 4–8");
   await checkIt(page);
   await expect(page.getByTestId("song-done")).toBeVisible();
   await expect(page.getByTestId("next-item")).toHaveText("Next song");
@@ -196,13 +212,20 @@ test("L6: bass, then changes, then melody — listening to the bass alone, the c
   // The melody, line by line: line 1 open, then the rest; the song is done.
   await expect(page.getByTestId("check")).toHaveText("Check line 1");
   await expect(listen.getByRole("radio", { name: "Everything" })).toHaveAttribute("aria-checked", "true");
+  const solo = listen.getByRole("radio", { name: "Melody only" });
+  await expect(solo).toHaveCount(0);
+  await checkIt(page);
+  await solo.click();
+  await expect(solo).toHaveAttribute("aria-checked", "true");
   await replaceLine(page, "melody", `melody: n("${BLUES_MELODY}").scale("G4:major").s("piano")`);
   for (const line of [1, 2, 3]) {
     await expect(page.getByTestId("check")).toHaveText(`Check line ${line}`);
     await checkIt(page);
     await expect(page.getByTestId("verdict")).toHaveText(`Melody, line ${line}: that's it (95%).`);
   }
-  expect(server.submissions.filter((x) => x.stage === "melody").map((x) => x.phrase)).toEqual([1, 2, 3]);
+  await expect(solo).toHaveCount(0);
+  await expect(listen.getByRole("radio", { name: "Everything" })).toHaveAttribute("aria-checked", "true");
+  expect(server.submissions.filter((x) => x.stage === "melody").map((x) => x.phrase)).toEqual([1, 1, 2, 3]);
   await expect(page.getByTestId("song-done")).toBeVisible();
   await expect(stages.nth(2)).toHaveAttribute("data-status", "passed");
   await shots(page, "w5-l6-done");

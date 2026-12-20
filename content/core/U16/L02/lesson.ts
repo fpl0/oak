@@ -33,8 +33,9 @@ const G: KeySpec = { tonic: "G", mode: "major" };
 /** One string drives the chords and the bass (U08.L04): change the chords once and the bass follows. */
 const changes = (form: string) => `const changes = "${form}"\n`;
 /** An anthem: sustained organ, and a bass pumping eighth notes on each chord's root. */
-const CHORDS = 'chords: chord(changes).voicing().s("organ")';
-const BASS = 'bass: chord(changes).rootNotes(2).struct("x*8").s("ebass")';
+const CHORDS =
+  'chords: chord(changes).dict("triads").anchor("e4").mode("below").voicing().s("organ").gain(.5)';
+const BASS = 'bass: chord(changes).rootNotes(2).struct("x*8").s("ebass").lpf(700)';
 const mel = (pattern: string, scale = "C4:major") => `mel: n("${pattern}").scale("${scale}").s("crunch")`;
 const loop = (form: string, ...lines: string[]) => code(changes(form), CHORDS, BASS, ...lines);
 
@@ -48,23 +49,23 @@ const HOOK = loop("<C F [Ab Bb] C>", HOOK_TUNE);
 const HOOK_PLAIN = loop("<C F [F G] C>", HOOK_TUNE);
 
 /** S2: F minor, then A♭ major. */
-const FM_THEN_AB = code('chords: chord("<Fm Ab>").voicing().s("organ")');
+const FM_THEN_AB = code('chords: chord("<Fm Ab>").dict("triads").anchor("c4").voicing().s("organ")');
 /** S3: the three chords of the climb, one held chord a bar, with their roots in the bass. */
 const THE_CLIMB = code(
-  'chords: chord("<Ab Bb C>").voicing().s("organ")',
-  'bass: chord("<Ab Bb C>").rootNotes(2).s("ebass")',
+  'chords: chord("<Ab Bb C>").dict("triads").anchor("e4").mode("below").voicing().s("organ")',
+  'bass: chord("<Ab Bb C>").rootNotes(2).s("ebass").lpf(700)',
 );
 
-/** S4: the anthem's ending in G major; the tune is the hook's, a 4th lower (on G3), so it climbs do re mi again. */
-const G_TUNE = mel("<[2 4 7 4] [5 7 5 3] [7@2 8@2] [9@3 ~]>", "G3:major");
+/** S4: the anthem's ending in G major; the tune is the hook's, a 5th higher (on G4), so it climbs do re mi again. */
+const G_TUNE = mel("<[2 4 7 4] [5 7 5 3] [7@2 8@2] [9@3 ~]>", "G4:major");
 const ending = (form: string) => loop(form, G_TUNE);
 const MODIFY_STARTER = ending("<G C ⟪[C D]⟫ G>");
 const MODIFY_SOLUTION = ending("<G C [Eb F] G>");
 
-/** S6: the three chords held, and the bass line Oak sings first: le, te, do (A♭3, B♭3, C4). */
+/** S6: the three chords held, and the bass line Oak sings first: le, te, do (A♭4, B♭4, C5). */
 const SING = code(
-  'chords: chord("<Ab Bb C C>").voicing().s("organ")',
-  'mel: n("<5b 6b 7 ~>").scale("C3:major").s("piano")',
+  'chords: chord("<Ab Bb C C>").dict("triads").anchor("e4").mode("below").voicing().s("organ").gain(.5)',
+  'mel: n("<5b 6b 7 ~>").scale("C4:major").s("piano")',
 );
 
 /**
@@ -76,14 +77,14 @@ const MAKE_STARTER = loop("<C G Am F C G F C>", MAKE_TUNE);
 const MAKE_MINIMAL = loop("<C G Am F C G [Ab Bb] C>", MAKE_TUNE);
 
 /** Drums from the Band; chords and bass are the learner's, so the rules read them (AUTHORING §8 rule 5). */
-const DRUMS = { band: "band.axis-4bar", tracks: ["drums"] } as const;
+const DRUMS = { band: "band.axis-4bar", tracks: ["drums"], feel: "straight" } as const;
 const NONE = { roll: false, staff: false, keyboard: false } as const;
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
 const KEYS = { roll: false, staff: false, keyboard: true } as const;
 
 export default defineLesson({
   id: "U16.L02",
-  version: 4,
+  version: 9,
   title: "♭VI & ♭VII",
   objective: "I can write the ♭VI–♭VII–I ending, two borrowed major chords climbing home from below.",
   key: C,
@@ -105,13 +106,15 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "two-ways-home",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "The same tune twice, climbing do re mi at the end. The first time, bar 3 comes home through F and G; the second time, through A♭ and B♭, from below. Listen to bar 3 both times: which way into home sounds bigger?",
+          "Follow the guitar singing do re mi into the last chord. In which loop does the bass repeat its bar 2 pitch at the start of bar 3?",
         skills: [{ skill: "H13", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Hum the bass in bars 2 and 3 of each ending. Compare your notes with the chord roots, including the pair in square brackets.",
         items: [
           {
             code: HOOK_PLAIN,
@@ -135,10 +138,10 @@ export default defineLesson({
       exercise: {
         kind: "predict",
         id: "f-minor-to-a-flat",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          '`chord("<Fm Ab>")` plays the sad IV, then A♭ major. F minor is F, A♭ and C; A♭ major is A♭, C and E♭. Predict how many notes change from bar 1 to bar 2. Pick your answer, then run it.',
+          "The organ moves from F minor to A♭ major. Keep every shared note in place. How many voices need to change? Predict, then listen for the movement.",
         skills: [{ skill: "H13", w: 1 }],
         hints: null,
         tests: [],
@@ -146,7 +149,7 @@ export default defineLesson({
         bars: 2,
         mode: "choose",
         choices: [
-          { id: "one", label: "One: F steps down to E♭, and A♭ and C stay" },
+          { id: "one", label: "One" },
           { id: "two", label: "Two" },
           { id: "three", label: "All three" },
         ],
@@ -239,7 +242,7 @@ export default defineLesson({
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         feedbackText: {
           "harmony.pcset":
-            "Bar {bar}: your chord has {got}; the target has {exp}. Both chords of the climb are major, on the lowered 6th and 7th notes of G major.",
+            "Bar {bar}: your chord has {got}, which does not match the target's chord. Both chords of the climb are major, on the lowered 6th and 7th notes of G major.",
         },
         srs: [{ family: "fam.har.cadence", mode: "review-if-due" }],
         hints: ladder(
@@ -321,7 +324,7 @@ export default defineLesson({
         feedbackText: {
           "kb.extra-note":
             "{got} doesn't belong. ♭VI is a major chord: its root, a major 3rd above it, and the 5th.",
-          "kb.missing-note": "{exp} is missing. ♭VI is the major chord on the lowered 6th note.",
+          "kb.missing-note": "A note is missing. ♭VI is the major chord on the lowered 6th note.",
         },
         tests: [
           { name: "B♭ D F", response: { answer: { midi: [58, 62, 65] } }, expect: "pass" },
@@ -356,7 +359,7 @@ export default defineLesson({
       exercise: {
         kind: "sing",
         id: "le-te-do",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
           "Listen to the bass of the climb under its three chords, then sing it, one note a bar: le, te, do. Le and te are the lowered 6 and 7, each a whole step below the next. Sing in your own range.",
@@ -377,7 +380,7 @@ export default defineLesson({
         mode: "degree",
         stimulus: { src: "code", code: SING, bars: 4, showCode: false },
         cue: { context: "cadence", countInBars: 1, click: false, replays: -1 },
-        target: { from: "degrees", degrees: ["b6", "b7", "1"], octaves: [-1, -1, 0] },
+        target: { from: "degrees", degrees: ["b6", "b7", "1"], octaves: [-1, -1, 0], rhythm: "x" },
         labels: "syllables",
         tol: { cents: "learner", octave: "global", driftCompCents: 30, minCoverage: 0.4, passHitRate: 0.8 },
         showTrace: "live",
@@ -393,10 +396,10 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "your-encore",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Eight bars of an anthem, your song's chorus, whose bar 7 walks home through F. Replace the F of bar 7 with A♭ then B♭, two beats each, so bar 8's C arrives from below. Done when ♭VI, ♭VII and I play in that order. Then, if you like, give each chord a bar or rewrite the tune.",
+          "Let your eight-bar chorus climb home. Save A♭, B♭, C for the second half. Give each step at least a beat and let C ring in bar 8. Try two beats each on A♭ and B♭ in bar 7. Keep a moving tune, chords and bass in both halves. Try aiming the tune at each new chord’s third.",
         skills: [{ skill: "H13", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [4, 8],
@@ -404,13 +407,12 @@ export default defineLesson({
         rubric: [
           {
             id: "the-climb",
-            label: "♭VI, then ♭VII, then I, in that order, somewhere in the piece",
+            label: "The last three chord changes climb A♭ to B♭ to C under a moving tune with bass",
             required: true,
             skills: ["H13"],
-            rule: "contains-rn",
-            rn: ["bVI", "bVII", "I"],
-            min: 1,
-            inOrder: true,
+            rule: "custom",
+            fn: "colour-phrase",
+            params: { home: "C", climb: true },
           },
           {
             id: "bass-on-roots",
@@ -433,17 +435,8 @@ export default defineLesson({
             strength: "strong",
             minRatio: 0.6,
           },
-          {
-            id: "eight-bars",
-            label: "At least eight bars",
-            required: false,
-            skills: ["H13"],
-            rule: "bars",
-            min: 8,
-          },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{label}: not yet. {detail}." },
         hints: ladder(
           "Bar 7 comes home through the key's own F. Which two chords climb into C from below?",
           "All eight chords live in `changes`. Bar 7 is F; the climb puts two chords in that bar, two beats each, in square brackets.",
@@ -478,6 +471,17 @@ export default defineLesson({
             response: { code: loop("<C G Am F C G [Ab Bb] Am>", MAKE_TUNE) },
             expect: "fail",
             feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the climb only at the start",
+            response: { code: loop("<Ab Bb C G Am F G C>", MAKE_TUNE) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the climb in the last three bars",
+            response: { code: loop("<C G Am F Am Ab Bb C>", MAKE_TUNE) },
+            expect: "pass",
           },
         ],
       },

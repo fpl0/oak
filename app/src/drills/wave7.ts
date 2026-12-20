@@ -7,7 +7,14 @@
 // (`CLAVE_OPTIONS`, `SWING_FEELS`, `METER_GROUPINGS`), never from a local table of notes.
 import type { Answer, FamilyDef, KeySpec, MeterId, NEvent, Trial } from "@oak/api";
 import { CLAVE_OPTIONS, METER_GROUPINGS, SWING_FEELS } from "@oak/content-kit";
-import type { AudioPlan, SuperdoughValue } from "@oak/drills";
+import {
+  type AudioPlan,
+  type DrillTrialResult,
+  eventsToAudioPlan,
+  type SuperdoughValue,
+  soundContrast,
+  substitutionVoicing,
+} from "@oak/drills";
 import {
   type ChordId,
   chordOf,
@@ -21,6 +28,7 @@ import {
   meterGroups,
   polyrhythm,
   romanText,
+  spellMidi,
   toLeadSheet,
   tonicDisplay,
   tritoneSub,
@@ -40,8 +48,19 @@ const keyOf = (trial: Trial<unknown>): KeySpec | null => {
 };
 const expectedChoice = (trial: Trial<unknown>): string | null =>
   ((trial.expected as Answer).choice ?? [])[0] ?? null;
-const PC_FLAT = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"] as const;
-const show = (name: string): string => name.replace(/b/g, "♭").replace(/#/g, "♯");
+const MAJOR_TONICS = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"] as const;
+const MINOR_TONICS = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "G#", "A", "Bb", "B"] as const;
+const tonicForMode = (pc: number, mode?: string): string =>
+  (mode && /minor|aeolian|dorian|phrygian|locrian/.test(mode) ? MINOR_TONICS : MAJOR_TONICS)[
+    mod(pc, 12)
+  ] as string;
+const show = (name: string): string =>
+  name
+    .replace(/(?<=[A-G])(bb|b)(?=$|[^a-z]|(?:m(?:aj|in)?|dim|aug|sus|add|alt|o)(?![a-z]))/g, (m) =>
+      m.replace(/b/g, "♭"),
+    )
+    .replace(/(?<![A-Za-z])b(?=\d|(?:I{1,3}|IV|V|VI{1,2}|i{1,3}|iv|v|vi{1,2})(?![a-z]))/g, "♭")
+    .replace(/#/g, "♯");
 
 /** The families this module speaks for. */
 export const STAGE_G_FAMILIES = [
@@ -117,7 +136,7 @@ const II_V_CATEGORY: Readonly<Record<string, string>> = {
 };
 const GUIDE_CATEGORY: Readonly<Record<string, string>> = {
   "v7-i-voice": "which guide tone moves",
-  "sing-3-7": "sing the guide-tone line",
+  "sing-3-7": "singing the guide-tone line",
   "random-keys": "guide-tone lines in any key",
   turnarounds: "guide tones through a turnaround",
 };
@@ -145,7 +164,7 @@ const CHORD_SCALE_CATEGORY: Readonly<Record<string, string>> = {
   "avoid-notes": "avoid notes",
 };
 const POLY_CATEGORY: Readonly<Record<string, string>> = {
-  "tap-3-over-2": "tap 3 against 2, one hand each",
+  "tap-3-over-2": "tapping 3 against 2, one hand each",
   "3-vs-4-polymeter": "polymeter or polyrhythm",
   straight: "straight: 4 against 2",
 };
@@ -157,6 +176,7 @@ const SOUND_CATEGORY: Readonly<Record<string, string>> = {
   "two-changes": "two changes at once",
   roles: "which part plays which role",
   masking: "which part muddies the bass",
+  front: "which part changes most from bar to bar",
 };
 const SWING_CATEGORY: Readonly<Record<string, string>> = {
   straight: "straight",
@@ -171,7 +191,7 @@ function groupingWords(id: string): string | null {
   const m = /^(?:(\d+\/\d+i?):)?(\d(?:\+\d)+)$/.exec(id);
   if (!m) return null;
   const groups = (m[2] as string).split("+").join(" + ");
-  return m[1] ? `${m[1]} as ${groups}` : groups;
+  return m[1] ? `${m[1].replace(/i$/, "")} as ${groups}` : groups;
 }
 
 /** The learner's word for a choice of a Wave 7 family, or null when another table names it. */
@@ -396,7 +416,8 @@ export function landingKeyOf(trial: Trial<unknown>): KeySpec | null {
   const { chords } = chordsOf(trial);
   const last = chords.filter((c): c is ChordId => c !== null).at(-1);
   if (!last) return key;
-  return { tonic: last.root, mode: key.mode };
+  const tonic = last.rootPc === tonicPc(key) ? key.tonic : tonicForMode(last.rootPc, key.mode);
+  return { tonic, mode: key.mode };
 }
 
 /** The 3rds and 7ths of a progression's chords as they sound in its voicing (the guide tones, one line each). */
@@ -420,7 +441,7 @@ function guideNotesPlan(trial: Trial<unknown>): AudioPlan | null {
 function progressionOf(category: string, key: KeySpec): ChordId[] | null {
   const t = key.tonic;
   const pc = tonicPc(key);
-  const at = (semis: number) => PC_FLAT[mod(pc + semis, 12)] as string;
+  const at = (semis: number) => tonicForMode(pc + semis, key.mode);
   switch (category) {
     case "I-IV-V":
       return [chordOf(t, "maj7"), chordOf(at(5), "maj7"), chordOf(at(7), "7"), chordOf(t, "maj7")];
@@ -477,17 +498,18 @@ export function iiVFollowUp(trial: Trial<unknown>): FollowUp | null {
   if (!land) return null;
   const pc = tonicPc(land);
   // The near misses an ear reaches for: the key of the first chord (ii), of the dominant (V), and a fourth up.
-  const distract = [2, 7, 5].map((s) => PC_FLAT[mod(pc + s, 12)] as string);
+  const distract = [2, 7, 5].map((s) => tonicForMode(pc + s, land.mode));
   const ids = [land.tonic, ...distract];
   const order = mod(trial.seed, 4);
   const options = ids
     .map((tonic) => ({ id: tonic, label: keyDisplay({ tonic, mode: land.mode }) }))
     .map((o, i, all) => all[(i + order) % all.length] as typeof o);
+  const cadence = land.mode === "minor" ? "ii–V–i" : "ii–V–I";
   return {
     prompt: "Which key did it land in?",
     options,
     correct: land.tonic,
-    answer: `It lands on ${tonicDisplay(land.tonic)}: the ii–V–I of ${keyDisplay(land)}. Home is the last chord, not the first.`,
+    answer: `It lands on ${tonicDisplay(land.tonic)}: the ${cadence} of ${keyDisplay(land)}. Home is the last chord, not the first.`,
   };
 }
 
@@ -613,7 +635,7 @@ function extensionNear(trial: Trial<unknown>, got: Answer | null): Listen | null
   // The learner's wrong pick, else the plainest chord of the set (the 7 under a 9, the 9 under its alterations).
   const near = pick && pick !== asked ? pick : (options.find((o) => o !== asked) ?? null);
   if (!near) return null;
-  const root = PC_FLAT[c.rootPc] as string;
+  const root = tonicForMode(c.rootPc, keyOf(trial)?.mode);
   let chord: ChordId;
   try {
     chord = chordOf(root, near as never);
@@ -643,23 +665,33 @@ function extensionNear(trial: Trial<unknown>, got: Answer | null): Listen | null
 /** The cadence chords of a substitution trial with one slot replaced. */
 function subsNear(trial: Trial<unknown>, got: Answer | null): Listen | null {
   const key = keyOf(trial);
-  const { chords } = chordsOf(trial);
+  const { slots, chords } = chordsOf(trial);
   if (!key || chords.some((c) => c === null)) return null;
   const list = chords as ChordId[];
-  const sounds = soundsOf(trial);
+  // Keep the original performances of every unchanged bar, as well as
+  // the timing, instruments and levels on either side of the change.
+  const compare = (replacement: ChordId[]) => {
+    const voices = replacement.map((c) => substitutionVoicing(tonicPc(key), c.rootPc, c.quality));
+    const events = trial.events.map((e) => {
+      const b = Math.floor(onsetOf(e));
+      if (e.midi === null || replacement[b] === list[b]) return e;
+      const voice = slots[b]?.midis.indexOf(e.midi) ?? -1;
+      return { ...e, midi: voices[b]?.[voice] ?? e.midi };
+    });
+    return eventsToAudioPlan(events, trial.cps, { bars: barsOf(trial) });
+  };
   if (trial.category === "in-standard") {
     const bar = Number(expectedChoice(trial) ?? 0);
     const sub = list[bar - 1];
     if (!sub) return null;
     const back = list.map((c, i) => (i === bar - 1 ? tritoneSub(c) : c));
-    const plan = chordsPlan(back, trial.cps, sounds);
-    return plan ? { label: `Bar ${bar} with its V7 back`, plan } : null;
+    return { label: `Bar ${bar} with the original dominant`, plan: compare(back) };
   }
   const asked = expectedChoice(trial);
   const pick = got?.choice?.[0];
   const other = pick && pick !== asked ? pick : asked === "V7-I" ? "bII7-I" : "V7-I";
   const pc = tonicPc(key);
-  const at = (s: number) => PC_FLAT[mod(pc + s, 12)] as string;
+  const at = (s: number) => tonicForMode(pc + s, key.mode);
   const way: Readonly<Record<string, [ChordId, ChordId]>> = {
     "V7-I": [chordOf(at(2), "m7"), chordOf(at(7), "7")],
     "bII7-I": [chordOf(at(2), "m7"), chordOf(at(1), "7")],
@@ -669,17 +701,13 @@ function subsNear(trial: Trial<unknown>, got: Answer | null): Listen | null {
   if (!pair) return null;
   // The two chords before home are the way in (the generator may open with a bar of home first).
   if (list.length < 3) return null;
-  const plan = chordsPlan(
-    [...list.slice(0, -3), pair[0], pair[1], list.at(-1) as ChordId],
-    trial.cps,
-    sounds,
-  );
+  const plan = compare([...list.slice(0, -3), pair[0], pair[1], list.at(-1) as ChordId]);
   const words: Readonly<Record<string, string>> = {
     "V7-I": "the plain V7",
     "bII7-I": "the tritone substitute",
     backdoor: "the backdoor",
   };
-  return plan ? { label: other === pick ? `Yours: ${words[other]}` : `Against ${words[other]}`, plan } : null;
+  return { label: other === pick ? `Yours: ${words[other]}` : `Against ${words[other]}`, plan };
 }
 
 /** A voicing trial's answer (notes written as names, "C3 E3 B3"), played as one chord. */
@@ -980,33 +1008,35 @@ export function swingLine(trial: Trial<unknown>): string | null {
   const s = swingOf(trial);
   if (!s) return null;
   const unit = s.per === 8 ? "sixteenths" : "eighths";
-  if (s.ratio < 1.05) return `Straight ${unit}: each pair splits its beat evenly (1:1).`;
+  if (s.ratio < 1.05)
+    return `Straight ${unit}. Hear ${s.per === 8 ? "four" : "two"} even hats per beat (1:1).`;
   const feel = SWING_FEELS.reduce((a, b) =>
     Math.abs(b.ratio - s.ratio) < Math.abs(a.ratio - s.ratio) ? b : a,
   );
   const how =
     s.ratio >= 2.5 ? "much longer than" : s.ratio >= 1.8 ? "twice as long as" : "a little longer than";
   const name = feel.id === "triplet" ? "Swung (the triplet feel)" : feel.label.replace(/ \(.*\)$/, "");
-  return `${name} on the ${unit}: the long note is ${how} the short one, about ${ratioWords(s.ratio)}.`;
+  return `${name} on the ${unit}. The gap after the first hat is ${how} the next gap (about ${ratioWords(s.ratio)}).`;
 }
 
 /** The hats swung by `amount` at `per` slots a bar (Strudel's `swingBy(amount, per)`), straightened first. */
 function reswingPlan(trial: Trial<unknown>, amount: number, per: 4 | 8): AudioPlan | null {
   const s = swingOf(trial);
   if (!s) return null;
-  const from = s.per;
-  const hits: Hit[] = trial.events.map((e) => {
-    let t = onsetOf(e);
-    const slot = 1 / from;
-    const f = mod(t, slot) / slot;
-    // Straighten: an off-beat at its swung place goes back to the middle of its slot.
-    if (f > 1e-6) t = t - f * slot + 0.5 * slot;
-    // Swing again: the second half of each new slot moves later by amount/2 of it.
-    const slot2 = 1 / per;
-    const f2 = mod(t, slot2) / slot2;
-    if (f2 >= 0.5 - 1e-9) t += (amount / 2) * slot2;
-    return { at: t, dur: durOf(e), value: playValue(e) };
-  });
+  const hits: Hit[] = [];
+  for (const e of trial.events) {
+    if (e.track !== "hats") {
+      hits.push({ at: onsetOf(e), dur: durOf(e), value: playValue(e) });
+      continue;
+    }
+    // Read each hat's original grid position. Comparing sixteenths with
+    // eighths means keeping alternate hats. Sliding all sixteen attacks
+    // instead doubled a stroke at the next beat under hard swing.
+    const slot = Math.floor(onsetOf(e) * 2 * s.per + 1e-6) * (per / s.per);
+    if (!Number.isInteger(slot)) continue;
+    const at = (slot + (slot % 2 === 1 ? amount : 0)) / (2 * per);
+    hits.push({ at, dur: 1 / (2 * per), value: playValue(e) });
+  }
   return hitsPlan(hits, trial.cps, barsOf(trial));
 }
 
@@ -1063,32 +1093,6 @@ export function soundChangeLine(trial: Trial<unknown>): string | null {
   return `In bar 2, ${listWords(parts)}.${cutoff}`;
 }
 
-/** Bar 2 of a sound trial with bar 1's sound and bar 1 with bar 2's: the change run the other way. */
-function soundReversed(trial: Trial<unknown>): AudioPlan | null {
-  const bars = controlsOf(trial);
-  if (!bars || bars.length < 2) return null;
-  const hits: Hit[] = trial.events.map((e) => {
-    const bar = Math.floor(onsetOf(e) + 1e-9);
-    const v = { ...playValue(e), ...(bars[1 - Math.min(1, bar)] ?? {}) };
-    return { at: onsetOf(e), dur: durOf(e), value: v };
-  });
-  return hitsPlan(hits, trial.cps, 2);
-}
-function soundBar(trial: Trial<unknown>, bar: 0 | 1, times = 1): AudioPlan | null {
-  const bars = controlsOf(trial);
-  if (!bars) return null;
-  const hits: Hit[] = [];
-  for (let k = 0; k < times; k++)
-    for (const e of trial.events)
-      if (Math.floor(onsetOf(e) + 1e-9) === 1)
-        hits.push({
-          at: onsetOf(e) - 1 + k,
-          dur: durOf(e),
-          value: { ...playValue(e), ...(bars[bar] ?? {}) },
-        });
-  return hitsPlan(hits, trial.cps, times);
-}
-
 const ROLE_TRACK: Readonly<Record<string, string>> = { bass: "bass", pad: "pad", lead: "mel" };
 const ROLE_WORDS: Readonly<Record<string, string>> = {
   bass: "the bass (the low line)",
@@ -1097,10 +1101,11 @@ const ROLE_WORDS: Readonly<Record<string, string>> = {
 };
 type RolesAsk =
   | { kind: "masking"; muddy: "pad" | "lead" | "none" }
+  | { kind: "front"; role: "bass" | "pad" | "lead" }
   | { kind: "dropped"; role: "bass" | "pad" | "lead" }
   | { kind: "who"; role: "bass" | "pad" | "lead" };
 const isRole = (x: unknown): x is "bass" | "pad" | "lead" => x === "bass" || x === "pad" || x === "lead";
-/** What a roles trial asks: which part crowds the bass (or none), which part dropped out, or who plays a role. */
+/** What a roles trial asks: which part crowds the bass (or none), which changes bar to bar, which dropped out, or who plays a role. */
 function rolesAsk(trial: Trial<unknown>): RolesAsk | null {
   if (trial.family !== "fam.snd.roles") return null;
   const p = trial.params;
@@ -1109,6 +1114,10 @@ function rolesAsk(trial: Trial<unknown>): RolesAsk | null {
     const m = isRole(p.muddy) || p.muddy === "none" ? p.muddy : asked;
     return m === "pad" || m === "lead" || m === "none" ? { kind: "masking", muddy: m } : null;
   }
+  if (trial.category === "front" || isRole(p.front)) {
+    const f = isRole(p.front) ? p.front : asked;
+    return isRole(f) ? { kind: "front", role: f } : null;
+  }
   if (isRole(p.dropped)) return { kind: "dropped", role: p.dropped };
   if (isRole(asked)) return { kind: "dropped", role: asked };
   return isRole(p.role) ? { kind: "who", role: p.role } : null;
@@ -1116,10 +1125,12 @@ function rolesAsk(trial: Trial<unknown>): RolesAsk | null {
 const pitchedOf = (trial: Trial<unknown>, track: string): number[] =>
   trial.events.filter((e) => e.track === track && e.midi !== null).map((e) => e.midi as number);
 
-/** Who plays what, and where: which part dropped out, or which part sits in the bass's range (read from the notes). */
+/** Who plays what, and where: which part changes bar to bar, dropped out, or sits in the bass's range (read from the notes). */
 export function rolesLine(trial: Trial<unknown>): string | null {
   const ask = rolesAsk(trial);
   if (!ask) return null;
+  if (ask.kind === "front")
+    return `${cap(ROLE_WORDS[ask.role] as string)} changes from bar to bar; the other two repeat the same bar.`;
   if (ask.kind === "dropped")
     return `${cap(ROLE_WORDS[ask.role] as string)} drops out in bars 3 and 4; the other two keep playing.`;
   if (ask.kind === "who") return `${cap(ROLE_WORDS[ask.role] as string)} is the part asked about.`;
@@ -1163,8 +1174,12 @@ function stepWords(semis: number): string {
   const n = Math.abs(semis);
   return n === 1 ? "a half step" : n === 2 ? "a whole step" : `${n} half steps`;
 }
-function noteName(midi: number): string {
-  return `${show(PC_FLAT[mod(midi, 12)] as string)}${Math.floor(midi / 12) - 1}`;
+function noteName(midi: number, ctx?: { key?: KeySpec | null; chord?: ChordId | null }): string {
+  const spelled = spellMidi(midi, {
+    key: ctx?.key ?? null,
+    ...(ctx?.chord ? { chord: ctx.chord } : {}),
+  });
+  return show(spelled.name);
 }
 
 // --- the facts --------------------------------------------------------------------------------------------------
@@ -1219,24 +1234,34 @@ export function stageGFact(
       const moving = top ? v.top : v.bottom;
       const step = (moving[1] as number) - (moving[0] as number);
       const size = stepWords(step);
+      const { chords } = chordsOf(trial);
+      const from = noteName(moving[0] as number, { key, chord: chords[0] ?? null });
+      const to = noteName(moving[1] as number, { key, chord: chords[1] ?? null });
       return `The ${top ? "top" : "bottom"} voice moves ${size} ${step < 0 ? "down" : "up"}${
-        shown.noteNames ? ` (${noteName(moving[0] as number)} to ${noteName(moving[1] as number)})` : ""
+        shown.noteNames ? ` (${from} to ${to})` : ""
       }; the other holds. A 7th falls to the next chord's 3rd.`;
     }
     case "fam.jzz.extension": {
       const c = colourOf(trial);
       const q = expectedChoice(trial);
       if (!c || !q) return null;
-      const root = PC_FLAT[c.rootPc] as string;
+      const root = key
+        ? c.rootPc === tonicPc(key)
+          ? key.tonic
+          : spellMidi(60 + c.rootPc, { key }).name.replace(/\d+$/, "")
+        : tonicForMode(c.rootPc);
+      let chord: ChordId | null = null;
       let name = QUALITY_WORDS[q] ?? q;
-      if (shown.chordSymbols)
-        try {
-          name = toLeadSheet(chordOf(root, q as never));
-        } catch {
-          // keep the words
-        }
+      try {
+        chord = chordOf(root, q as never);
+        if (shown.chordSymbols) name = toLeadSheet(chord);
+      } catch {
+        // keep the words
+      }
       const colour = COLOUR_WORDS[c.semis] ?? "colour note";
-      return `${cap(name)}: the top note is the ${colour}${shown.noteNames ? ` (${noteName(c.midi)})` : ""}.`;
+      return `${cap(name)}: the top note is the ${colour}${
+        shown.noteNames ? ` (${noteName(c.midi, { key, chord })})` : ""
+      }.`;
     }
     case "fam.jzz.subs": {
       if (!key) return null;
@@ -1256,7 +1281,7 @@ export function stageGFact(
       const target = chords[n - 1];
       if (!way || !target || n < 3) return null;
       const w = chordWords(way, key, shown, target) ?? "the chord before home";
-      const fall = mod((slots[n - 2]?.bass ?? 0) - (slots[n - 1]?.bass ?? 0), 12);
+      const fall = (slots[n - 2]?.bass ?? 0) - (slots[n - 1]?.bass ?? 0);
       const asked = expectedChoice(trial);
       if (asked === "bII7-I") return `${w}: the tritone substitute. The bass slides down a half step home.`;
       if (asked === "backdoor") return `${w}: the backdoor. Home is reached from a whole step below.`;
@@ -1326,8 +1351,20 @@ export function wave7Alone(trial: Trial<unknown>): Listen | null {
         ),
       );
     }
-    case "fam.jzz.subs":
-      return plan("The bass line alone", eventsPlan(trial, trackIs("bass")));
+    case "fam.jzz.subs": {
+      const bass = eventsPlan(trial, trackIs("bass"));
+      // Hear how the final dominant lands when the loop comes round.
+      if (trial.category === "in-standard" && bass?.events[0]) {
+        const at = barsOf(trial) / trial.cps;
+        const dur = Math.min(1.5, 1 / trial.cps);
+        bass.events.push({ ...bass.events[0], at, dur });
+        bass.durationSec = at + dur;
+      }
+      return plan(
+        trial.category === "in-standard" ? "The bass into the repeat" : "The bass line alone",
+        bass,
+      );
+    }
     case "fam.jzz.voicing": {
       const right = expectedChoice(trial);
       return right ? plan("The voicing", namesPlan(right)) : null;
@@ -1344,7 +1381,7 @@ export function wave7Alone(trial: Trial<unknown>): Listen | null {
     case "fam.rhy.polyrhythm":
       return plan("The high pulse alone", eventsPlan(trial, trackIs("high")));
     case "fam.snd.params":
-      return plan("Bar 1, then bar 2, alone", sequence([soundBar(trial, 0), soundBar(trial, 1)], 0.5));
+      return plan("Bar 2 only", soundContrast(trial, "changed"));
     case "fam.snd.roles": {
       const ask = rolesAsk(trial);
       if (!ask) return null;
@@ -1441,8 +1478,8 @@ export function wave7Near(
     case "fam.rhy.swing":
       return trial.level >= 2 ? swingNear(trial) : null;
     case "fam.snd.params": {
-      const p = soundReversed(trial);
-      return p ? { label: "The change the other way", plan: p } : null;
+      const p = soundContrast(trial, "reversed");
+      return p.events.length ? { label: "The change the other way", plan: p } : null;
     }
     case "fam.snd.roles": {
       const ask = rolesAsk(trial);
@@ -1454,6 +1491,25 @@ export function wave7Near(
         }
         const p = movedPart(trial, ROLE_TRACK[ask.muddy] as string, "up");
         return p ? { label: "With that part lifted out of the bass", plan: p } : null;
+      }
+      if (ask.kind === "front") {
+        // Which part changes bar to bar: hear the learner's pick (or another steady part) alone, then the changing part.
+        const pick = got?.choice?.[0];
+        const other =
+          isRole(pick) && pick !== ask.role
+            ? pick
+            : (["bass", "pad", "lead"] as const).find((r) => r !== ask.role);
+        if (!other) return null;
+        const part = (role: string): AudioPlan | null =>
+          eventsPlan(trial, trackIs(ROLE_TRACK[role] as string));
+        const word = (r: string) => (ROLE_WORDS[r] as string).replace(/ \(.*\)$/, "");
+        const p = sequence([part(other), part(ask.role)], 0.6);
+        return p.events.length > 0
+          ? {
+              label: `${other === pick ? `Yours: ${word(other)}` : cap(word(other))}, then ${word(ask.role)}`,
+              plan: p,
+            }
+          : null;
       }
       // Which part dropped out: bars 1–2 without the learner's pick (or another part), then without the part that
       // did drop out — the same bars, so the only difference is which part is missing.
@@ -1617,30 +1673,22 @@ export function laneTaps(
 }
 
 /** A two-lane take in words: "F: 6 of 6 matched · J: 7 of 9 matched". */
-export function lanesReport(
-  lanes: readonly TapLaneSpec[],
-  taps: readonly number[],
-  voices: readonly number[] | null | undefined,
-): string {
+export function lanesReport(lanes: readonly TapLaneSpec[], result: DrillTrialResult): string | null {
+  const stats = result.tapStats;
+  if (!stats || stats.length !== lanes.length) return null;
   return lanes
-    .map((l) => {
-      const mine = laneTaps(taps, voices, l.voice);
-      const used = new Set<number>();
-      const offsets: number[] = [];
-      for (const t of l.targets) {
-        const i = mine.findIndex((x, k) => !used.has(k) && Math.abs(x - t) <= 0.15);
-        if (i >= 0) {
-          used.add(i);
-          offsets.push(((mine[i] as number) - t) * 1000);
-        }
-      }
+    .map((l, i) => {
+      const lane = stats[i];
+      if (!lane) return "";
+      const count = lane.matched + lane.extra;
+      if (lane.matched < lane.total && lane.extra > 0)
+        return `${l.key}: ${lane.matched} of ${lane.total} matched, ${count} ${count === 1 ? "tap" : "taps"} played`;
       // As the one-lane pad says it (`tapReport`): a steady lean of 15 ms or more is named.
-      const mean = offsets.length > 0 ? offsets.reduce((a, b) => a + b, 0) / offsets.length : 0;
+      const mean = lane.meanOffsetMs ?? 0;
       const lean =
-        offsets.length > 0 && Math.abs(mean) >= 15
-          ? `, about ${Math.round(Math.abs(mean))} ms ${mean > 0 ? "late" : "early"}`
-          : "";
-      return `${l.key}: ${offsets.length} of ${l.targets.length} matched${lean}`;
+        Math.abs(mean) >= 15 ? `, about ${Math.round(Math.abs(mean))} ms ${mean > 0 ? "late" : "early"}` : "";
+      const extra = lane.extra ? `, ${lane.extra} extra ${lane.extra === 1 ? "tap" : "taps"}` : "";
+      return `${l.key}: ${lane.matched} of ${lane.total} matched${lean}${extra}`;
     })
     .join(" · ");
 }
@@ -1649,6 +1697,15 @@ export function lanesReport(
 
 /** What a sung trial asks the learner to hear in their head in Quiet mode. */
 export function quietSingText(trial: Trial<unknown>): string {
+  if (trial.family === "fam.deg.sing") return "After the chords, sing the degree shown in your head.";
+  if (trial.family === "fam.deg.resolve")
+    return "From the first note, sing the notes shown in your head, one per beat.";
+  if (trial.family === "fam.mel.echo")
+    return "When the melody stops, sing it back in your head with the same rhythm.";
+  if (trial.family === "fam.int.sing")
+    return "After the starting note, sing the second note in your head in the direction shown.";
+  if (trial.family === "fam.har.sing-bass")
+    return "Follow the lowest notes. When the bass stops, sing its line in your head, two beats per note.";
   if (trial.family === "fam.jzz.guide")
     return `Quiet mode: sing the guide-tone line in your head while the chords play, from the ${
       trial.params.startsOn === "7th" ? "7th" : "3rd"
@@ -1695,18 +1752,7 @@ export function trackLockedText(
   return title ? `Opens with the lesson “${title}”` : "Opens with a later lesson of its track";
 }
 
-/**
- * What free practice of a sung family does in Quiet mode: a family with a listening half (guide tones: "which voice
- * moves") runs, its sung trials heard in the head (`listening`); a family that is only sung waits (`waits`). Null
- * when the family needs no microphone or Quiet mode is off.
- */
-export function quietPracticeOf(
-  def: Pick<FamilyDef, "mic" | "alsoKind">,
-  quiet: boolean,
-): "listening" | "waits" | null {
-  if (!quiet || def.mic !== true) return null;
-  return def.alsoKind === "perceptual" ? "listening" : "waits";
-}
+export { quietPracticeOf } from "./quiet-practice.ts";
 
 // --- two lanes heard back ------------------------------------------------------------------------------------------
 

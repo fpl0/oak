@@ -40,6 +40,7 @@ afterAll(async () => {
 interface Stack {
   port: number;
   server: OakServer;
+  clock: TestClock;
   close(): Promise<void>;
   api<T>(method: string, path: string, body?: unknown): Promise<{ status: number; body: T }>;
   turn(path: string, body: unknown): Promise<{ status: number; events: { event: string; data: unknown }[] }>;
@@ -50,11 +51,12 @@ async function stack(): Promise<Stack> {
   const port = probe.port as number;
   await probe.stop(true);
   const dir = mkdtempSync(join(tmpdir(), "oak-w4-reviews-"));
+  const clock = new TestClock(NOW);
   const server = await createServer({
     config: testConfig(dir, { port, dev: true, tutorFake: true }),
     content: real,
     graders: { learner: () => hosts.learner, tutor: () => hosts.tutor },
-    clock: new TestClock(NOW),
+    clock,
     env: {},
     log: () => {},
     tutor: { heartbeatMs: 50, log: () => {} },
@@ -75,6 +77,7 @@ async function stack(): Promise<Stack> {
   return {
     port,
     server,
+    clock,
     async close() {
       await bun.stop(true);
       await server.close();
@@ -123,6 +126,50 @@ describe("the review target on the contract routes", () => {
 });
 
 describe("capstone reviews of one album version on the fake backend", () => {
+  test("a named draft survives an autosave and cannot overwrite or borrow facts from a release", async () => {
+    const s = await stack();
+    try {
+      const { trackId } = (await s.api<DevSeedResult>("POST", "/api/dev/seed", { point: "C2 released" }))
+        .body;
+      const { repos, tutor } = s.server.deps;
+      const album = trackId ? repos.album.version(trackId, 1) : null;
+      if (!album || !tutor || !trackId) throw Error("missing release");
+      const saved = repos.sketches.version(album.sketchId, album.sketchVersion);
+      if (!saved) throw Error("missing version");
+      const thread = { subjectKind: "capstone", subjectId: "C2" } as const;
+      const request = {
+        thread,
+        kind: "review-capstone",
+        userText: `Please review version ${saved.version} of my draft.`,
+        draftSketchId: saved.sketchId,
+        draftVersion: saved.version,
+      };
+      const path = "/api/tutor/reviews/capstone";
+      expect((await s.api("POST", path, { ...request, draftVersion: undefined })).status).toBe(400);
+      expect((await s.api("POST", path, { ...request, albumTrackId: trackId, albumVersion: 1 })).status).toBe(
+        400,
+      );
+      for (const bad of [{ draftVersion: 9999 }, { draftSketchId: "not-my-draft" }])
+        expect(terminal((await s.turn(path, { ...request, ...bad })).events)).toEqual(["error"]);
+
+      const newer = { ...saved, version: saved.version + 1, code: 's("bd ~ ~ sd")', analysis: null };
+      repos.sketches.insertVersion(newer);
+      const unsent = await tutor.lessons.review(thread);
+      expect(unsent?.code).toBe(newer.code);
+      expect(unsent?.rubric.length).toBeGreaterThan(0);
+      expect(unsent?.rubric.every((r) => r.met === null)).toBeTrue();
+      expect(unsent?.analysis).toBe("No analysis yet.");
+      const actual = await s.turn(path, request);
+      expect(terminal(actual.events)).toEqual(["done"]);
+      const sent = repos.tutor.subjectEntries("capstone", "C2", { includeExcluded: false });
+      expect(sent.find((e) => e.role === "user" && e.kind === "review-capstone")?.learnerCode).toBe(
+        saved.code,
+      );
+      expect(repos.album.version(trackId, 1)?.review).toBeNull();
+    } finally {
+      await s.close();
+    }
+  });
   test("C2: a review of version 1 lands on version 1 with its conversation; the note shows only when included", async () => {
     const s = await stack();
     try {
@@ -221,8 +268,7 @@ describe("capstone reviews of one album version on the fake backend", () => {
       );
       expect(sketch.body.versions.find((v) => v.version === v1.sketchVersion)?.code).toBe(C2_SONG);
 
-      // A revision released with the note included: the release dialog already appended it, the server adds it
-      // only when it is missing — the album shows the note once.
+      // A revision released without a new review does not re-stamp version 1's already-attached review.
       const note = rec.review.linerNote;
       const rel = await s.api<{ track: AlbumTrackDetail }>("POST", "/api/capstones/C2/release", {
         sessionId: null,
@@ -230,16 +276,28 @@ describe("capstone reviews of one album version on the fake backend", () => {
         sketchVersion: v1.sketchVersion,
         title: "Four-Chord Song",
         flavour: null,
-        linerNotesMd: `Second take, same song.\n\n${note}`,
+        linerNotesMd: "Second take, same song.",
         theoryTags: [],
         includeReviewNote: true,
       });
       expect(rel.status).toBe(200);
       expect(rel.body.track.currentVersion).toBe(2);
       const v2 = rel.body.track.versions.find((v) => v.version === 2) as AlbumTrackVersion;
-      expect(v2.linerNotesMd.split(note).length - 1).toBe(1);
-      expect(v2.includeReviewNote).toBe(true);
-      // Without the note in the body, the server adds it once.
+      expect(v2.review).toBeNull();
+      expect(v2.linerNotesMd).toBe("Second take, same song.");
+      expect(v2.includeReviewNote).toBe(false);
+
+      // A fresh draft review on a later conversation attaches to version 3 on release without baking linerNote into linerNotesMd.
+      s.clock.advanceDays(1);
+      const r3 = await s.turn("/api/tutor/reviews/capstone", {
+        thread: { subjectKind: "capstone", subjectId: "C2" },
+        kind: "review-capstone",
+        userText: "How does the third take land?",
+        draftSketchId: v1.sketchId,
+        draftVersion: v1.sketchVersion,
+      });
+      expect(r3.status).toBe(200);
+      expect(terminal(r3.events)).toEqual(["done"]);
       const rel3 = await s.api<{ track: AlbumTrackDetail }>("POST", "/api/capstones/C2/release", {
         sessionId: null,
         sketchId: v1.sketchId,
@@ -252,7 +310,10 @@ describe("capstone reviews of one album version on the fake backend", () => {
       });
       expect(rel3.status).toBe(200);
       const v3 = rel3.body.track.versions.find((v) => v.version === 3) as AlbumTrackVersion;
-      expect(v3.linerNotesMd).toBe(`Third take.\n\n${note}`);
+      expect(v3.review).not.toBeNull();
+      expect(v3.linerNotesMd).toBe("Third take.");
+      expect(v3.linerNotesMd).not.toContain(note);
+      expect(v3.includeReviewNote).toBe(true);
     } finally {
       await s.close();
     }

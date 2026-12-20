@@ -21,6 +21,8 @@ export interface PitchTraceProps {
   marks?: readonly { midi: number; label: string }[];
   height?: number;
   label: string;
+  clarityMin?: number;
+  rmsMinDb?: number;
 }
 
 function token(el: Element, name: string, fallback: string): string {
@@ -33,18 +35,17 @@ export function PitchTrace(props: PitchTraceProps) {
   const wrap = useRef<HTMLDivElement>(null);
   const propsRef = useRef(props);
   propsRef.current = props;
+  const drawRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     const c = canvas.current;
     const w = wrap.current;
     if (!c || !w) return;
     let raf = 0;
+    let cancelled = false;
     let width = w.clientWidth || 600;
-    const ro = new ResizeObserver((e) => {
-      width = Math.max(200, Math.floor(e[0]?.contentRect.width ?? width));
-    });
-    ro.observe(w);
     const draw = () => {
+      if (cancelled) return;
       const p = propsRef.current;
       const h = p.height ?? 200;
       const dpr = window.devicePixelRatio || 1;
@@ -120,44 +121,73 @@ export function PitchTrace(props: PitchTraceProps) {
       g.lineWidth = 3;
       g.lineJoin = "round";
       g.beginPath();
+      const gate = {
+        ...(p.clarityMin !== undefined ? { clarityMin: p.clarityMin } : {}),
+        ...(p.rmsMinDb !== undefined ? { rmsMinDb: p.rmsMinDb } : {}),
+      };
       let pen = false;
+      let prevM: number | null = null;
       for (const f of frames) {
         if (f.t < now - win) continue;
-        if (!voiced(f)) {
+        if (!voiced(f, gate)) {
           pen = false;
+          prevM = null;
           continue;
         }
         let m = midiOfHz(f.hz);
         if (tgt) m -= Math.round((m - tgt.midi) / 12) * 12;
         if (m < lo - 1 || m > hi + 1) {
           pen = false;
+          prevM = null;
           continue;
         }
+        if (pen && prevM !== null && Math.abs(m - prevM) > 6) pen = false;
         if (pen) g.lineTo(x(f.t), y(m));
         else g.moveTo(x(f.t), y(m));
         pen = true;
+        prevM = m;
       }
       g.stroke();
       g.lineWidth = 1;
-      if (p.live) raf = requestAnimationFrame(draw);
+      if (!cancelled && p.live) raf = requestAnimationFrame(draw);
     };
+    drawRef.current = draw;
     draw();
-    if (props.live) raf = requestAnimationFrame(draw);
     // A still trace redraws when the theme or the width changes (Paper ↔ Bark).
     const redraw = () => {
       if (!propsRef.current.live) draw();
     };
+    const ro = new ResizeObserver((e) => {
+      width = Math.max(200, Math.floor(e[0]?.contentRect.width ?? width));
+      redraw();
+    });
+    ro.observe(w);
     const mo = new MutationObserver(redraw);
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
-    const ro2 = new ResizeObserver(redraw);
-    ro2.observe(w);
     return () => {
+      cancelled = true;
+      drawRef.current = null;
       cancelAnimationFrame(raf);
       ro.disconnect();
-      ro2.disconnect();
       mo.disconnect();
     };
   }, [props.live]);
+
+  useEffect(() => {
+    if (!props.live) drawRef.current?.();
+  }, [
+    props.live,
+    props.target?.midi,
+    props.target?.cents,
+    props.target?.hit,
+    props.marks,
+    props.lowMidi,
+    props.highMidi,
+    props.height,
+    props.windowSec,
+    props.clarityMin,
+    props.rmsMinDb,
+  ]);
 
   return (
     <div ref={wrap} className="w-full overflow-hidden rounded-card border border-border">

@@ -22,6 +22,8 @@ export interface DeviceReport {
 
 export type MicState = "closed" | "opening" | "live" | "denied" | "unavailable";
 export interface MicSession {
+  /** Aborts when the device, audio context or shell cuts a take short. Normal close() does not abort. */
+  readonly interrupted?: AbortSignal;
   /** Frames from the worklet, about 94 per second at 48 kHz. Returns an unsubscribe function. */
   onFrame(cb: (frame: PitchFrame) => void): () => void;
   /** Every frame since the session opened. */
@@ -61,7 +63,7 @@ export interface MicGraph {
   /** Loads the worklet module and creates the node. Call after the context is running. */
   prepare(): Promise<void>;
   /** Constraints: echoCancellation, noiseSuppression and autoGainControl off, mono. Rejects with a `MicError`. */
-  open(opts?: { deviceId?: string | null }): Promise<MicSession>;
+  open(opts?: { deviceId?: string | null; singLatencyMs?: number }): Promise<MicSession>;
   readonly state: MicState;
   /** Drives the always-visible "Mic live" indicator. */
   subscribe(cb: (state: MicState) => void): () => void;
@@ -70,7 +72,7 @@ export interface MicGraph {
   dispose(): void;
 }
 export class MicError extends Error {
-  readonly reason: "denied" | "no-device" | "worklet" | "context";
+  readonly reason: "denied" | "no-device" | "worklet" | "context" | "interrupted";
   constructor(reason: MicError["reason"], message: string) {
     super(message);
     this.name = "MicError";
@@ -83,16 +85,18 @@ export class MicError extends Error {
 export interface CalibrationDeps {
   ctx: AudioContext;
   mic: MicGraph;
-  /** Plays a click or a tone at a context time (wired to `OakStrudel.playEvents` by the app). */
-  playClick(at: number): void;
-  playTone(midi: number, at: number, durSec: number): void;
+  /** Plays a click or a tone at a context time (wired to `OakStrudel.playEvents` by the app). May return a stop callback. */
+  playClick(at: number): (() => void) | undefined;
+  playTone(midi: number, at: number, durSec: number): (() => void) | undefined;
 }
 export interface TapLatencyResult {
   /** Median of (tap − click). */
   latencyMs: number;
   /** MAD of the calibration taps. */
   jitterMs: number;
+  /** Raw presses and distinct clicks paired with a press, respectively. */
   taps: number;
+  matches: number;
   /** Above 120 ms the card says timing grades will be more forgiving. */
   high: boolean;
 }
@@ -124,16 +128,16 @@ export interface BleedCheck {
 
 export interface Calibration {
   /** Left and right test tones; the learner confirms what they heard. */
-  outputCheck(): Promise<void>;
+  outputCheck(signal?: AbortSignal): Promise<void>;
   devices(): Promise<DeviceReport>;
   /** Median input level over `seconds` of silence, dBFS. */
-  noiseFloor(seconds?: number): Promise<number>;
+  noiseFloor(seconds?: number, signal?: AbortSignal): Promise<number>;
   /** The quiet check: the noise floor and whether a voice was heard during it (then measure again). */
-  noiseCheck(seconds?: number): Promise<QuietCheck>;
+  noiseCheck(seconds?: number, signal?: AbortSignal): Promise<QuietCheck>;
   /** Plays 880, 1175 and 1568 Hz with the mic open: true when the mic hears the speakers. */
-  bleedTest(): Promise<boolean>;
+  bleedTest(signal?: AbortSignal): Promise<boolean>;
   /** The same check with what it measured (bleed.ts): what the set-up stores. */
-  bleedCheck(): Promise<BleedCheck>;
+  bleedCheck(signal?: AbortSignal): Promise<BleedCheck>;
   /**
    * 16 clicks; the learner taps along. `onClick` reports progress. `signal` (the learner's Stop) ends the take
    * early: the result is measured from the taps so far.
@@ -146,9 +150,13 @@ export interface Calibration {
   /** 8 clicks; the learner sings "da" on each. `signal` ends the take early (measured from what was heard). */
   singLatency(onClick?: (i: number) => void, signal?: AbortSignal): Promise<number>;
   /** Lowest and highest comfortable notes. `signal` ends the sweep early (estimated from what was heard). */
-  rangeSweep(onFrame?: (frame: PitchFrame) => void, signal?: AbortSignal): Promise<RangeResult>;
+  rangeSweep(
+    onFrame?: (frame: PitchFrame) => void,
+    signal?: AbortSignal,
+    opts?: { noiseFloorDb?: number },
+  ): Promise<RangeResult>;
   /** Three pitch-match trials inside the measured range; cents error of each. */
-  pitchMatch(targets: number[]): Promise<number[]>;
+  pitchMatch(targets: number[], signal?: AbortSignal): Promise<number[]>;
 }
 
 // --- taps (contracts §8.4) ----------------------------------------------------------------------

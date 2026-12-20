@@ -69,6 +69,11 @@ export interface OakConfig {
   songsAutostart: boolean;
   /** `OAK_NOW=<ISO>` with `OAK_DEV=1`: the dev clock starts at this instant and runs on (services/dev-clock.ts). */
   nowAt: string | null;
+  /**
+   * Per-launch random token set by the desktop shell (`OAK_BOOT_TOKEN`, desktop/main.cjs) and echoed on
+   * `GET /api/health` as `X-Oak-Boot` so the shell verifies it connected to its own server instance.
+   */
+  bootToken?: string | null;
 }
 
 export interface ConfigInput {
@@ -113,6 +118,7 @@ export function loadConfig(input: ConfigInput = {}): OakConfig {
     tutorFake: dev && env.OAK_TUTOR_FAKE === "1",
     songsAutostart: dev && env.OAK_SONGS_AUTOSTART === "1",
     nowAt: dev && env.OAK_NOW?.trim() && Number.isFinite(Date.parse(env.OAK_NOW)) ? env.OAK_NOW.trim() : null,
+    bootToken: env.OAK_BOOT_TOKEN?.trim() || null,
   };
 }
 
@@ -135,6 +141,7 @@ export function testConfig(dataDir: string, overrides: Partial<OakConfig> = {}):
     tutorFake: false,
     songsAutostart: false,
     nowAt: null,
+    bootToken: null,
     ...overrides,
   };
 }

@@ -62,9 +62,9 @@ const NUMERAL = "(?:VII|VI|IV|V|III|II|I|vii|vi|iv|v|iii|ii|i)";
 const RN = new RegExp(
   `^[b#]?${NUMERAL}(?:°|o|ø|\\+)?(?:maj7|\\^7|m7b5|7|6|64|65|43|42|9|11|13)?(?:/[b#]?${NUMERAL})?$`,
 );
-/** The nine core symbols of STYLE §5 plus the extended families the toolbox can unlock. */
+/** The nine core symbols of STYLE §5 plus the extended families the toolbox can unlock, with optional slash bass. */
 const CHORD =
-  /^([A-G][#b]?)(m7b5|m7|m6|m9|m11|m|o7|o|aug|\^7#11|\^7|\^9|7sus|7alt|7b9|7#9|7#11|7b13|7|69|6|9|11|13|sus)?$/;
+  /^([A-G][#b]?)(m7b5|m7|m6|m9|m11|m|o7|o|aug|\^7#11|\^7|\^9|7sus|7alt|7b9|7#9|7#11|7b13|7|69|6|9|11|13|sus)?(?:\/([A-G][#b]?))?$/;
 const LEAD_SHEET: Record<string, string> = {
   "^7": "maj7",
   "^9": "maj9",
@@ -96,13 +96,15 @@ function token(kind: TokenKind, value: string, raw: string, opts: MarkupOptions)
       if (!m) return null;
       const root = m[1] as string;
       const quality = m[2] ?? "";
+      const bass = m[3];
       const shown = LEAD_SHEET[quality] ?? quality.replace(/b(?=\d)/g, "♭").replace(/#(?=\d)/g, "♯");
+      const bassShown = bass ? `/${bass.charAt(0)}${accidentals(bass.slice(1))}` : "";
       return {
         type: "token",
         kind,
         value,
         raw,
-        display: `${root.charAt(0)}${accidentals(root.slice(1))}${shown}`,
+        display: `${root.charAt(0)}${accidentals(root.slice(1))}${shown}${bassShown}`,
       };
     }
     case "bars": {
@@ -110,7 +112,7 @@ function token(kind: TokenKind, value: string, raw: string, opts: MarkupOptions)
       if (!m) return null;
       const from = Number(m[1]);
       const to = m[2] === undefined ? from : Number(m[2]);
-      return from >= 1 && to >= from ? { type: "token", kind, value, raw, bars: [from, to] } : null;
+      return from >= 0 && to >= from ? { type: "token", kind, value, raw, bars: [from, to] } : null;
     }
     case "tool": {
       if (!/^tb\.[A-Za-z0-9]+(?:\.[A-Za-z0-9-]+)*$/.test(value)) return null;

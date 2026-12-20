@@ -119,6 +119,12 @@ describe("AC1's brief", () => {
       "fmi",
       "roomsize",
       "delaytime",
+      "delaysync",
+      "coarse",
+      "drive",
+      "lpdepth",
+      "wtrate",
+      "cutoff",
     ]);
     expect(differ).toMatchObject({
       fn: "two-versions-differ",
@@ -295,6 +301,38 @@ describe("AC1 on the real grader (capstone mode, with the song and the other ver
       expect(failing(r)).toEqual(["sound"]);
       expect(detail(r, "sound")).toContain(says);
     });
+  test("the sound label names the required space controls (.roomsize() and .delaytime()), which pass with .room() / .delay()", async () => {
+    const soundLabel = brief.rubric.find((r) => r.id === "sound")?.label ?? "";
+    for (const call of [".roomsize()", ".delaytime()", ".lprate()", ".fm()"])
+      expect(soundLabel).toContain(call);
+    const withRoomSize = await grade(
+      AC1_PIECES.funkPlain.replace('.s("organ")', '.s("organ").room(.5).roomsize(4)'),
+      AC1_PIECES.jazzSoul,
+    );
+    expect(failing(withRoomSize)).toEqual([]);
+    const withDelayTime = await grade(
+      AC1_PIECES.funkPlain.replace('.s("organ")', '.s("organ").delay(.4).delaytime(.3)'),
+      AC1_PIECES.jazzSoul,
+    );
+    expect(failing(withDelayTime)).toEqual([]);
+  });
+  test("the sound line accepts delaysync, coarse, drive, lpdepth, wtrate, and a moving cutoff", async () => {
+    const variants = [
+      AC1_PIECES.funkPlain.replace('.s("organ")', '.s("organ").delay(.4).delaysync(3/8)'),
+      AC1_PIECES.funkPlain.replace('.s("organ")', '.s("organ").coarse(6)'),
+      AC1_PIECES.funkPlain.replace(
+        '.s("sawtooth").lpf(1800)',
+        '.s("sawtooth").lpf(1800).ftype("ladder").drive(2)',
+      ),
+      AC1_PIECES.funkPlain.replace('.s("sawtooth").lpf(1800)', '.s("sawtooth").lpf(1800).lpdepth(.6)'),
+      AC1_PIECES.funkPlain.replace('.s("sawtooth").lpf(1800)', '.s("wt_morph").wtrate(1).wtdepth(.5)'),
+      AC1_PIECES.funkPlain.replace('.s("sawtooth").lpf(1800)', '.s("sawtooth").lpf(sine.range(400, 2400))'),
+    ];
+    for (const code of variants) {
+      const r = await grade(code, AC1_PIECES.jazzSoul);
+      expect(failing(r)).toEqual([]);
+    }
+  });
   test("eight bars: too short, and the tune stops before the song does", async () => {
     const r = await grade(AC1_PIECES.short, AC1_PIECES.jazzSoul);
     expect(failing(r)).toContain("bars");

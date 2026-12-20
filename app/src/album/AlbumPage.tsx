@@ -1,15 +1,19 @@
 // `/album` (ux §5.3): the album as a record sleeve. The front: the newest cover with the record peeking out, the
 // album's name, its length, Play all. The back: the tracklist by side, covers grown from the music, durations,
 // play, liner notes; empty slots say what opens them. With no track yet, the first one is made worth earning.
+
 import type { AlbumTrack, AlbumTrackDetail, UnitId } from "@oak/api";
+import { barSeconds } from "@oak/theory";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { clsx } from "clsx";
-import { Check, ChevronDown, Download, Lock, Pause, Pencil, Play, X } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { ArrowRight, Check, ChevronDown, Download, Lock, Pause, Pencil, Play, X } from "lucide-react";
+import { Fragment, useCallback, useEffect, useId, useRef, useState } from "react";
 import "./cover.css";
 import { useCapstoneContent } from "../capstone/content.ts";
-import { FLAVOUR_LABEL, formatDate, formatDuration } from "../lib/format.ts";
+import { displayLiner } from "../capstone/liner-theory.ts";
+import { ProjectStep } from "../goals/GoalGlance.tsx";
+import { FLAVOUR_LABEL, formatDate } from "../lib/format.ts";
 import { usePageTitle } from "../lib/nav.ts";
 import {
   albumAudioUrl,
@@ -19,10 +23,12 @@ import {
   useCourseProgress,
   useWholeCourse,
 } from "../lib/queries.ts";
+import { usePreview } from "../lib/use-preview.ts";
+import { previewOfSketch } from "../session/sketch-preview.ts";
 import { AlbumSongs, takeStepsOf } from "../song/AlbumSongs.tsx";
 import { useUnitSongs } from "../song/hooks.ts";
 import { releaseId } from "../song/ids.ts";
-import { playSong, stopSong, useSongPlayState } from "../song/player.ts";
+import { requestSong, stopSong, useSongPlayState } from "../song/player.ts";
 import { SongReleaseCover } from "../song/SongCover.tsx";
 import {
   firstTrackSong,
@@ -32,11 +38,27 @@ import {
   snapshotSeconds,
   songTracksOf,
 } from "../song/surfaces-model.ts";
+import { bandReached } from "../studio/model.ts";
 import { AlbumCover } from "../ui/AlbumCover.tsx";
 import { Button, buttonClass, IconButton } from "../ui/kit/Button.tsx";
 import { Chip, Page, Skeleton } from "../ui/kit/basics.tsx";
+import { InlineCodeText } from "../ui/kit/InlineCodeText.tsx";
 import { ErrorState } from "../ui/kit/QueryState.tsx";
-import { albumSides, audioFileName, runtime, type Slot, sideARecord } from "./model.ts";
+import { toast } from "../ui/kit/Toast.tsx";
+import { claimAlbumAudio } from "./audio-claim.ts";
+import firstPressing from "./first-pressing.webp";
+import {
+  albumSides,
+  alignLinerDuration,
+  audioFileName,
+  runtime,
+  type SideView,
+  type Slot,
+  sideARecord,
+  trackDuration,
+  trackMetaLine,
+  versionLinerNoteState,
+} from "./model.ts";
 import { useCoverMusic } from "./music.ts";
 import { ShelfDrawer } from "./ShelfDrawer.tsx";
 import { pauseOtherAudio, SideARecord, SideRecord } from "./SideARecord.tsx";
@@ -47,8 +69,10 @@ import { CourseCompleteHeading, PlayEverything, useWholeRecord } from "./WholeRe
 interface Playing {
   trackId: string;
   version: number;
+  title?: string;
   /** A unit-song release: it plays its frozen song through the song player, not a recording. */
   song?: SongTrackRelease;
+  live?: Extract<ReturnType<typeof previewOfSketch>, { kind: "ready" }> & { title: string };
 }
 
 export function AlbumPage() {
@@ -64,6 +88,7 @@ export function AlbumPage() {
     queries: tracks.map((t) => apiQuery("album.track", { params: { id: t.id } })),
   });
   const detailOf = new Map(details.flatMap((q) => (q.data ? [[q.data.id, q.data] as const] : [])));
+  const detailErrorOf = new Set(tracks.flatMap((t, i) => (details[i]?.isError ? [t.id] : [])));
   // The album rows that are unit-song releases, and the release each one's current version is.
   const songs = useUnitSongs();
   const songTracks = songTracksOf(songs.data?.items);
@@ -90,75 +115,184 @@ export function AlbumPage() {
     }),
   );
 
-  // One player for the page; "Play all" walks the tracks that have a recording, in record order, then the songs
+  // A B-side without a recording is still a playable performance. Read the
+  // exact released sketch version, even if the Studio draft has changed.
+  const unrecorded = tracks.flatMap((track) => {
+    if (track.side !== "Bside" || !songs.data || songTracks.has(track.id)) return [];
+    const v = detailOf.get(track.id)?.versions.find((v) => v.version === track.currentVersion);
+    return v && !v.hasAudio ? [{ track, v }] : [];
+  });
+  const sketches = useQueries({
+    queries: unrecorded.map(({ v }) => ({
+      ...apiQuery("sketches.get", { params: { id: v.sketchId } }),
+      staleTime: 60000,
+    })),
+  });
+  const liveCuts = new Map<string, NonNullable<Playing["live"]>>();
+  let liveSeconds = 0;
+  unrecorded.forEach(({ track, v }, i) => {
+    const source = sketches[i]?.data?.versions.find((s) => s.version === v.sketchVersion);
+    if (!source || source.band?.song || !content.data) return;
+    const cut = previewOfSketch(source, {
+      recap: false,
+      band: { bands: content.data.bands, capstone: null, reached: bandReached(progress.data) },
+    });
+    if (cut.kind !== "ready") return;
+    liveCuts.set(track.id, { ...cut, title: track.title });
+    const { defaultBpm, meter, pickupStart = 0 } = cut.draft.lessonCtx;
+    liveSeconds += (cut.bars - pickupStart) * barSeconds(defaultBpm, meter);
+  });
+
+  // One player for the page. Play the releases in order and then the songs
   // (each plays its frozen release once through on the song player).
   const qc = useQueryClient();
-  const audio = useRef<HTMLAudioElement>(null);
+  const audio = useRef<HTMLAudioElement | null>(null);
+  const loadingSrc = useRef(false);
+  const releaseClaim = useRef<(() => void) | null>(null);
+  const release = () => {
+    releaseClaim.current?.();
+    releaseClaim.current = null;
+  };
+  const audioRef = useCallback((el: HTMLAudioElement | null) => {
+    if (!el && audio.current) {
+      audio.current.pause();
+      releaseClaim.current?.();
+      releaseClaim.current = null;
+    }
+    audio.current = el;
+  }, []);
   const [playing, setPlaying] = useState<Playing | null>(null);
-  const [queue, setQueue] = useState<Playing[]>([]);
+  // End callbacks outlive the click that installed them. Read the queue at
+  // the end of each cut so a just-started playlist can reach track two.
+  const queue = useRef<Playing[]>([]);
+  // Stop or a new track can win the race with a snapshot read or a previous audio play() promise.
+  const generation = useRef(0);
+  const cancelSong = useRef<(() => void) | null>(null);
+  const stopAudio = () => {
+    generation.current++;
+    queue.current = [];
+    release();
+    audio.current?.pause();
+    setPlaying(null);
+  };
+  const advance = () => {
+    const [next, ...rest] = queue.current;
+    queue.current = rest;
+    play(next ?? null);
+  };
+  const rendered = usePreview(advance);
+  const renderedStopRef = useRef(rendered.stop);
+  renderedStopRef.current = rendered.stop;
+  useEffect(() => {
+    // A shell stop or an interrupted load ends the queue. A natural ending
+    // calls advance directly in the same tick.
+    if (!playing?.live || rendered.playing !== null) return;
+    setPlaying(null);
+    queue.current = [];
+    if (rendered.error) toast.error("Couldn't play this B-side", rendered.error);
+  }, [playing, rendered.playing, rendered.error]);
   const play = (p: Playing | null) => {
+    rendered.stop();
+    const request = ++generation.current;
     const el = audio.current;
     const was = playing;
+    release();
     setPlaying(p);
     if (was?.song && was.song !== p?.song) stopSong(releaseId(was.song.unitId, was.song.releaseId));
     if (!p) {
       el?.pause();
       return;
     }
+    if (p.live) {
+      pauseOtherAudio(null);
+      void rendered.toggle({
+        id: `album_${p.trackId}_${p.version}`,
+        name: p.live.title,
+        bars: p.live.bars,
+        draft: p.live.draft,
+      });
+      return;
+    }
     if (p.song) {
+      pauseOtherAudio(null);
       el?.pause();
-      void playRelease(p.song).catch(() => {
-        setQueue([]);
-        setPlaying(null);
+      const r = p.song;
+      cancelSong.current = requestSong(releaseId(r.unitId, r.releaseId), async () => {
+        const snap = await qc.fetchQuery({
+          ...apiQuery("songs.snapshot", {
+            params: { unitId: r.unitId as UnitId, releaseId: String(r.releaseId) },
+          }),
+          staleTime: Number.POSITIVE_INFINITY,
+        });
+        return { band: snapshotBand(snap), title: snap.title };
       });
       return;
     }
     if (!el) return;
     pauseOtherAudio(el);
+    loadingSrc.current = true;
     el.src = albumAudioUrl(p.trackId, p.version);
-    void el.play().catch(() => setPlaying(null));
-  };
-  const playRelease = async (r: SongTrackRelease) => {
-    const snap = await qc.fetchQuery({
-      ...apiQuery("songs.snapshot", {
-        params: { unitId: r.unitId as UnitId, releaseId: String(r.releaseId) },
-      }),
-      staleTime: Number.POSITIVE_INFINITY,
+    loadingSrc.current = false;
+    const claim = claimAlbumAudio("album:page", p.title ?? "Album", stopAudio);
+    releaseClaim.current = claim;
+    void el.play().catch((err: unknown) => {
+      if (err instanceof DOMException && err.name === "AbortError") return;
+      if (request !== generation.current) return;
+      if (releaseClaim.current === claim) release();
+      queue.current = [];
+      setPlaying(null);
+      toast.error("Sound did not start", "Press Play again.");
     });
-    await playSong(releaseId(r.unitId, r.releaseId), snapshotBand(snap), { title: snap.title });
   };
+  const playRef = useRef(play);
+  playRef.current = play;
   // A song in the queue ends when the song player lets it go after its last bar; let go earlier (its Stop in the
   // shell, another ▶), it was stopped, and the queue stops with it. A song that did not start stops the queue too.
   const songPlay = useSongPlayState();
   const songOn = playing?.song ? releaseId(playing.song.unitId, playing.song.releaseId) : null;
-  const heard = useRef<{ id: string; bar: number; of: number } | null>(null);
+  const songOnRef = useRef<string | null>(null);
+  songOnRef.current = songOn;
+  useEffect(
+    () => () => {
+      generation.current++;
+      queue.current = [];
+      releaseClaim.current?.();
+      releaseClaim.current = null;
+      cancelSong.current?.();
+      if (songOnRef.current) stopSong(songOnRef.current);
+      renderedStopRef.current();
+      audio.current?.pause();
+    },
+    [],
+  );
+  const startedSong = useRef<string | null>(null);
   useEffect(() => {
     if (!songOn) {
-      heard.current = null;
+      startedSong.current = null;
       return;
     }
     if (songPlay.id === songOn) {
-      if (songPlay.phase === "playing")
-        heard.current = { id: songOn, bar: songPlay.bar ?? 0, of: songPlay.lengthBars };
+      startedSong.current = songOn;
       return;
     }
     if (songPlay.error?.id === songOn) {
-      setQueue([]);
+      startedSong.current = null;
+      queue.current = [];
       setPlaying(null);
       return;
     }
-    const h = heard.current;
-    if (h?.id !== songOn) return;
-    heard.current = null;
-    if (h.bar >= h.of - 1) {
-      const [next, ...rest] = queue;
-      setQueue(rest);
-      play(next ?? null);
+    // Wait until the song player has actually claimed `songOn` before treating `id === null` as finished.
+    if (startedSong.current !== songOn) return;
+    startedSong.current = null;
+    if (songPlay.id === null && songPlay.endedId === songOn) {
+      const [next, ...rest] = queue.current;
+      queue.current = rest;
+      playRef.current(next ?? null);
     } else {
-      setQueue([]);
+      queue.current = [];
       setPlaying(null);
     }
-  });
+  }, [songOn, songPlay.id, songPlay.endedId, songPlay.error]);
 
   if (album.isError)
     return (
@@ -192,25 +326,29 @@ export function AlbumPage() {
     objective: c.objective,
     sessions: c.sessions,
   }));
-  const sides = albumSides(tracks, metas, progress.data?.capstones ?? [], new Set(songTracks.keys()));
+  const shelf = album.data.shelf ?? [];
+  const sides = albumSides(tracks, metas, progress.data?.capstones ?? [], new Set(songTracks.keys()), shelf);
   const ordered = sides.flatMap((s) => s.slots.flatMap((sl) => (sl.kind === "track" ? [sl.track] : [])));
   const withAudio: Playing[] = [
     ...ordered.flatMap((t) => {
       const d = detailOf.get(t.id);
       const v = d?.versions.find((x) => x.version === t.currentVersion);
-      return v?.hasAudio ? [{ trackId: t.id, version: v.version }] : [];
+      const live = liveCuts.get(t.id);
+      if (v && live) return [{ trackId: t.id, version: v.version, title: t.title, live }];
+      return v?.hasAudio ? [{ trackId: t.id, version: v.version, title: t.title }] : [];
     }),
     ...songRows.map(({ track, release }) => ({
       trackId: track.id,
       version: track.currentVersion,
+      title: track.title,
       song: release,
     })),
   ];
   const total =
     ordered.reduce((sum, t) => {
       const v = detailOf.get(t.id)?.versions.find((x) => x.version === t.currentVersion);
-      return sum + (v?.durationS ?? 0);
-    }, 0) + [...songSeconds.values()].reduce((a, b) => a + b, 0);
+      return sum + (v?.hasAudio ? (v.durationS ?? 0) : 0);
+    }, liveSeconds) + [...songSeconds.values()].reduce((a, b) => a + b, 0);
   const newest = [...tracks].sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] ?? null;
   const c0 = progress.data?.capstones.find((c) => c.capstoneId === "C0");
   // Side A finished (every core track released): the album's own page is the record (content/specs/END.md).
@@ -218,23 +356,22 @@ export function AlbumPage() {
   const finishedAt = completion.data?.stage === "complete" ? completion.data.completedAt : null;
   // Wave 7: Side B (the track capstones) beside Side A, and the whole course complete (session 259).
   const sideB = tracks.some((t) => t.side === "B");
-  const courseComplete =
-    wholeCourse.data?.stage === "complete" || (whole.record !== null && whole.record.complete);
+  const courseComplete = wholeCourse.data?.stage === "complete" || whole.record?.complete;
 
   return (
-    <Page>
+    <Page className="@container">
       {/* biome-ignore lint/a11y/useMediaCaption: instrumental recordings of the learner's own pieces. */}
       <audio
-        ref={audio}
-        onEnded={() => {
-          const [next, ...rest] = queue;
-          setQueue(rest);
-          play(next ?? null);
-        }}
+        ref={audioRef}
+        onEnded={advance}
         onPause={() => {
           // A song of the queue plays on the song player, which pauses this element when it starts.
-          if (audio.current?.ended || playing?.song) return;
-          if (playing && audio.current?.paused) setPlaying(null);
+          if (loadingSrc.current || audio.current?.ended || playing?.song || playing?.live) return;
+          if (playing && audio.current?.paused) {
+            release();
+            queue.current = [];
+            setPlaying(null);
+          }
         }}
         className="hidden"
         data-testid="album-player"
@@ -270,21 +407,26 @@ export function AlbumPage() {
           )}
         </header>
       ) : (
-        <header className="mb-10 grid items-center gap-8 md:grid-cols-[minmax(0,440px)_1fr]">
+        <header className="mb-10 grid items-center gap-6 py-2 @[41rem]:grid-cols-[min(44%,30rem)_1fr] @[41rem]:gap-9 @[55rem]:gap-14 @[55rem]:py-4">
           <Sleeve
             newest={newest}
             spinning={playing !== null}
             detail={newest ? detailOf.get(newest.id) : undefined}
+            detailError={newest ? detailErrorOf.has(newest.id) : false}
             song={newest ? songReleaseOf(newest) : null}
           />
           <div className="min-w-0">
-            <p className="text-sm tracking-[0.2em] text-text-3 uppercase">Album</p>
+            <p className="mb-1 text-xs font-semibold tracking-[0.2em] text-accent uppercase">Album</p>
             <AlbumTitleHeading />
             {tracks.length > 0 ? (
               <>
                 <p className="mt-1 text-text-2" data-testid="album-meta">
-                  {tracks.length} {tracks.length === 1 ? "track" : "tracks"} ·{" "}
-                  {withAudio.length > 0 ? runtime(total || null) : "no recordings yet"}
+                  {tracks.length} {tracks.length === 1 ? "track" : "tracks"}
+                  {withAudio.length > 0
+                    ? ` · ${runtime(total || null)}`
+                    : details.some((q) => q.isPending)
+                      ? ""
+                      : " · no playback available"}
                 </p>
                 <div className="mt-4 flex flex-wrap gap-2">
                   <Button
@@ -299,16 +441,16 @@ export function AlbumPage() {
                     disabled={withAudio.length === 0}
                     title={
                       withAudio.length === 0
-                        ? "No track has a recording yet. Open a track to play its code live and record it."
+                        ? "Open a track to check its recordings or review the saved code."
                         : undefined
                     }
                     onClick={() => {
                       if (playing) {
-                        setQueue([]);
+                        queue.current = [];
                         play(null);
                       } else {
                         const [first, ...rest] = withAudio;
-                        setQueue(rest);
+                        queue.current = rest;
                         play(first ?? null);
                       }
                     }}
@@ -319,9 +461,9 @@ export function AlbumPage() {
                     <Link
                       to="/album/$trackId"
                       params={{ trackId: newest.id }}
-                      className={buttonClass("secondary")}
+                      className={buttonClass("secondary", "md", "min-w-0 max-w-full")}
                     >
-                      Newest: {newest.title}
+                      <span className="truncate">Newest: {newest.title}</span>
                     </Link>
                   )}
                 </div>
@@ -330,39 +472,34 @@ export function AlbumPage() {
                 </p>
               </>
             ) : (
-              <FirstTrack c0={c0} song={firstTrackSong(songs.data?.items ?? [], takeStepsOf)} />
+              <FirstTrack
+                c0={c0}
+                shelved={shelf.some((track) => track.capstoneId === "C0")}
+                song={firstTrackSong(songs.data?.items ?? [], takeStepsOf)}
+              />
             )}
           </div>
         </header>
       )}
 
+      <ProjectStep page="album" />
       <div className="flex flex-col gap-10">
         {sides.map((side) => (
-          <section key={side.side} aria-labelledby={`side-${side.side}`} data-side={side.side}>
-            <div className="mb-3 flex items-baseline gap-3 border-b border-border pb-2">
-              <h2 id={`side-${side.side}`} className="font-display text-h2">
-                {side.title}
-              </h2>
-              <span className="text-sm text-text-3">{side.sub}</span>
-            </div>
-            <ol className="flex flex-col">
-              {side.slots.map((slot) => (
-                <SlotRow
-                  key={slot.kind === "track" ? slot.track.id : slot.capstone.id}
-                  slot={slot}
-                  detail={slot.kind === "track" ? detailOf.get(slot.track.id) : undefined}
-                  playing={playing}
-                  onPlay={(p) => {
-                    setQueue([]);
-                    play(p);
-                  }}
-                />
-              ))}
-            </ol>
-          </section>
+          <Tracklist
+            key={side.side}
+            side={side}
+            detailOf={detailOf}
+            detailErrorOf={detailErrorOf}
+            liveCuts={liveCuts}
+            playing={playing}
+            onPlay={(p) => {
+              queue.current = [];
+              play(p);
+            }}
+          />
         ))}
         {/* Oak 2.0 W4 F6: finished pieces kept off the album, after the sides; hidden while empty. */}
-        <ShelfDrawer shelf={album.data?.shelf ?? []} />
+        <ShelfDrawer shelf={shelf} />
         {/* Unit songs (spec 2026-11-24 §5.5 "Album"): every unit's song, open or released, after the sides, so the
             hero and Side A stay at the top of the page. */}
         <AlbumSongs />
@@ -373,9 +510,8 @@ export function AlbumPage() {
 
 /** How the covers grow, said only for the kinds of track the album holds. */
 function coversLine(songs: number, others: number): string {
-  const tracks =
-    "Every track's cover is grown from its music: one ring per bar, notes in their degree colours.";
-  const ofSongs = "A song's cover grows one ring for each lesson's Make in it.";
+  const tracks = "A capstone or B-side cover grows one ring per bar, with notes in their degree colours.";
+  const ofSongs = "A song’s cover grows one ring per saved take, including earlier takes.";
   if (songs === 0) return tracks;
   if (others === 0) return ofSongs;
   return `${tracks} ${ofSongs}`;
@@ -416,7 +552,7 @@ function AlbumTitleHeading() {
     return (
       <div className="flex items-center gap-2">
         <h1
-          className="min-w-0 font-display text-[2.6rem] leading-tight break-words"
+          className="min-w-0 font-display text-[2rem] leading-tight wrap-anywhere tracking-tight @[41rem]:text-[2.5rem] @[55rem]:text-[3.25rem]"
           data-testid="album-title"
         >
           {album.title}
@@ -489,11 +625,13 @@ function AlbumTitleHeading() {
 function Sleeve({
   newest,
   detail,
+  detailError = false,
   spinning,
   song,
 }: {
   newest: AlbumTrack | null;
   detail: AlbumTrackDetail | undefined;
+  detailError?: boolean;
   spinning: boolean;
   /** The newest track is a unit-song release: its cover is the song's rings, as on the shelf. */
   song: SongTrackRelease | null;
@@ -503,55 +641,59 @@ function Sleeve({
     version ? { sketchId: version.sketchId, sketchVersion: version.sketchVersion } : null,
     newest?.flavour ?? null,
   );
-  if (!newest)
-    return (
-      <div className="relative flex h-[300px] items-center" aria-hidden>
-        <div className="absolute left-[150px]">
-          <Vinyl size={280} empty />
-        </div>
-        <div className="relative z-10 flex size-[300px] items-center justify-center rounded-card border-2 border-dashed border-border bg-surface">
-          <span className="font-display text-h3 text-text-3">Side A · 1</span>
-        </div>
-      </div>
-    );
   return (
-    <div className="relative flex h-[300px] items-center">
-      <div className="absolute left-[130px] top-[10px]">
-        <Vinyl
-          size={280}
-          spinning={spinning}
-          label={
-            song ? (
-              <SongReleaseCover unitId={song.unitId} releaseId={song.releaseId} size={96} />
-            ) : (
-              <AlbumCover
-                seed={newest.coverSeed}
-                title={newest.title}
-                music={music}
-                loading={pending || !detail}
-                size={96}
-                plain
-              />
-            )
-          }
-        />
-      </div>
+    <div className="relative mx-auto w-full max-w-[30rem]">
+      <Vinyl
+        spinning={spinning}
+        label={
+          song ? (
+            <SongReleaseCover unitId={song.unitId} releaseId={song.releaseId} size="fill" />
+          ) : newest ? (
+            <AlbumCover
+              seed={newest.coverSeed}
+              title={newest.title}
+              music={music}
+              flavour={newest.flavour}
+              loading={!detailError && (pending || !detail)}
+              size={96}
+              className="size-full"
+              plain
+            />
+          ) : null
+        }
+      />
       {/* A song's cover has the rounded corners of its wood (8 of 64 units): the shadow follows them. */}
-      <div className={clsx("relative z-10 shadow-overlay", song && "rounded-[37.5px]")}>
-        {song ? (
+      <div
+        className={clsx(
+          "relative aspect-square w-[68%]",
+          !newest ? "oak-starter-sleeve rounded-[2px]" : "shadow-overlay",
+          newest && (song ? "rounded-[12.5%]" : "rounded-card"),
+        )}
+      >
+        {!newest ? (
+          <img
+            alt=""
+            width={1254}
+            height={1254}
+            src={firstPressing}
+            className="size-full rounded-[inherit]"
+          />
+        ) : song ? (
           <SongReleaseCover
             unitId={song.unitId}
             releaseId={song.releaseId}
-            size={300}
-            label={`The cover of “${newest.title}”: one ring for each lesson's Make in it`}
+            size="fill"
+            label={`The cover of “${newest.title}”, one ring per saved take`}
           />
         ) : (
           <AlbumCover
             seed={newest.coverSeed}
             title={newest.title}
             music={music}
-            loading={pending || !detail}
+            flavour={newest.flavour}
+            loading={!detailError && (pending || !detail)}
             size={300}
+            className="size-full"
           />
         )}
       </div>
@@ -561,23 +703,40 @@ function Sleeve({
 
 function FirstTrack({
   c0,
+  shelved,
   song,
 }: {
   c0: { status: string; lockedReason: string | null } | undefined;
+  shelved: boolean;
   /**
    * The unit song to speak of beside C0, so neither is "first" (`firstTrackSong`: a song ready to release before one
    * still growing), with where it stands.
    */
-  song: { song: { title: string; unitId: UnitId }; stage: SongStage } | null;
+  song: { song: { title: string; unitId: UnitId; releasable: boolean }; stage: SongStage } | null;
 }) {
-  const open = c0 && c0.status !== "locked";
+  const open = shelved || (c0 && c0.status !== "locked");
+  const released = shelved || c0?.status === "released";
   return (
-    <div className="mt-2 max-w-[56ch]" data-testid="album-empty">
-      <h2 className="text-h2">Side A, track 1 is waiting</h2>
+    <div className="mt-4 max-w-[50ch] wrap-anywhere" data-testid="album-empty">
+      <h2 className="text-h2">{shelved ? "Your intro is on the Shelf" : "Side A, track 1 is waiting"}</h2>
+      <p className="mt-2 leading-relaxed text-text-2">
+        {shelved ? (
+          "You’ve finished C0 Intro. Put it on the album from the Shelf below whenever you’re ready."
+        ) : released ? (
+          "You’ve finished C0 Intro. Return to it when you’re ready to release a new version."
+        ) : (
+          <>
+            For <strong className="font-medium text-text">C0 Intro</strong>, write four to eight bars of drums
+            and finish with a fill. Release it and your music becomes the cover, one ring per bar.
+          </>
+        )}
+      </p>
       <p className="mt-2 text-text-2">
-        Side A starts with <strong className="font-medium text-text">C0 Intro</strong>: four to eight bars of
-        drums you write yourself, with a fill in the last bar. When you release it, its cover grows from the
-        music, one ring per bar, and the record starts to fill.
+        To record a sketch now, open it in{" "}
+        <Link to="/studio" className="text-link">
+          Studio
+        </Link>{" "}
+        and choose All tools → Make a B-side.
       </p>
       {song && (
         <p className="mt-2 text-text-2" data-testid="album-empty-song" data-stage={song.stage}>
@@ -592,27 +751,29 @@ function FirstTrack({
                 “{song.song.title}”
               </Link>{" "}
               {song.stage === "ready"
-                ? "is ready: release it from its page."
-                : "is off the album: release it again from its page."}
+                ? "is ready to release from its page."
+                : song.song.releasable
+                  ? "is off the album. Release it again from its page."
+                  : "is off the album. You can still hear earlier releases on its page."}
             </>
           ) : (
             <>Your song “{song.song.title}” joins the album too, once you finish its unit and release it.</>
           )}
         </p>
       )}
-      <div className="mt-4 flex flex-wrap items-center gap-3">
+      <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-3">
         {open ? (
           <Link to="/capstone/$id" params={{ id: "C0" }} className={buttonClass("primary", "lg")}>
-            {c0?.status === "in_progress" ? "Back to C0 Intro" : "Start C0 Intro"}
+            {released || c0?.status === "in_progress" ? "Back to C0 Intro" : "Start C0 Intro"}
           </Link>
         ) : (
           <>
             <span className="inline-flex items-center gap-2 text-sm text-text-2">
-              <Lock aria-hidden className="size-4" />
+              <Lock aria-hidden className="size-4 shrink-0" />
               {c0?.lockedReason ?? "It opens after the Unit 1 checkpoint."}
             </span>
-            <Link to="/oak" search={{ view: "course" }} className={buttonClass("secondary")}>
-              See the way there
+            <Link to="/oak" search={{ view: "course" }} className={buttonClass("primary", "lg")}>
+              View course <ArrowRight aria-hidden className="size-4" />
             </Link>
           </>
         )}
@@ -621,124 +782,247 @@ function FirstTrack({
   );
 }
 
+function Tracklist({
+  side,
+  detailOf,
+  detailErrorOf,
+  liveCuts,
+  playing,
+  onPlay,
+}: {
+  side: SideView;
+  detailOf: ReadonlyMap<string, AlbumTrackDetail>;
+  detailErrorOf: ReadonlySet<string>;
+  liveCuts: ReadonlyMap<string, NonNullable<Playing["live"]>>;
+  playing: Playing | null;
+  onPlay(p: Playing | null): void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  // Only fold the locked tail. Always keep releases, work in progress and the next open piece in order.
+  const last = side.slots.findLastIndex(
+    (slot) => slot.kind === "track" || (slot.status !== "locked" && slot.status !== "unknown"),
+  );
+  const preview = Math.max(3, last + 1);
+  const canFold = side.slots.length > preview + 1;
+  const slots = canFold && !expanded ? side.slots.slice(0, preview) : side.slots;
+  return (
+    <section aria-labelledby={`side-${side.side}`} data-side={side.side}>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border pb-3">
+        <h2 id={`side-${side.side}`} className="font-display text-h2">
+          {side.title}
+        </h2>
+        <span className="text-sm text-text-3">{side.sub}</span>
+        {canFold && (
+          <Button
+            variant="ghost"
+            className="ml-auto"
+            aria-controls={`tracks-${side.side}`}
+            aria-expanded={expanded}
+            onClick={() => setExpanded(!expanded)}
+          >
+            {expanded ? "Show fewer" : `All ${side.slots.length} tracks`}
+            <ChevronDown aria-hidden className={clsx("size-4", expanded && "rotate-180")} />
+          </Button>
+        )}
+      </div>
+      <ol id={`tracks-${side.side}`}>
+        {slots.map((slot) => (
+          <SlotRow
+            key={slot.kind === "track" ? slot.track.id : slot.capstone.id}
+            slot={slot}
+            live={slot.kind === "track" ? liveCuts.get(slot.track.id) : undefined}
+            detail={slot.kind === "track" ? detailOf.get(slot.track.id) : undefined}
+            detailError={slot.kind === "track" ? detailErrorOf.has(slot.track.id) : false}
+            playing={playing}
+            onPlay={onPlay}
+          />
+        ))}
+      </ol>
+    </section>
+  );
+}
+
 function SlotRow({
   slot,
+  live,
   detail,
+  detailError = false,
   playing,
   onPlay,
 }: {
   slot: Slot;
+  live: Playing["live"];
   detail: AlbumTrackDetail | undefined;
+  detailError?: boolean;
   playing: Playing | null;
   onPlay(p: Playing | null): void;
 }) {
   const [open, setOpen] = useState(false);
   if (slot.kind === "empty") {
     const s = slot;
-    // Oak 2.0 W4 F6: a released capstone with no track on the album is on the Shelf (it still counts as finished).
+    // Both deleting a recording and shelving it preserve a capstone's completion.
     const where =
       s.status === "open"
         ? "Open now"
         : s.status === "in_progress"
           ? `In progress · ${s.sessionsDone} of ${s.sessionsTotal} sessions`
-          : s.status === "released"
+          : s.shelved
             ? "On the Shelf"
-            : (s.lockedReason ?? "Opens later in the course");
+            : s.status === "released"
+              ? "Completed · off the album"
+              : (s.lockedReason ?? "Opens later in the course");
     const reachable = s.status === "open" || s.status === "in_progress";
     return (
-      <li className="flex items-center gap-4 border-b border-border/60 py-3" data-slot={s.capstone.id}>
-        <span className="w-6 shrink-0 text-right font-display text-h3 text-text-3 tabular-nums">{s.no}</span>
-        <span aria-hidden className="size-14 shrink-0 rounded-card border-2 border-dashed border-border" />
-        <div className="min-w-0 flex-1">
-          <p className="text-text-2">{s.capstone.title}</p>
-          <p className="text-sm text-text-3">{where}</p>
+      <li className="flex items-center gap-4 border-b border-border/60 py-4" data-slot={s.capstone.id}>
+        <span className="w-6 shrink-0 text-center font-mono text-sm text-text-3">
+          {String(s.no).padStart(2, "0")}
+        </span>
+        <div className="grid min-w-0 flex-1 items-baseline gap-x-4 gap-y-1 @[41rem]:grid-cols-[minmax(14rem,36%)_1fr]">
+          <p className="font-medium wrap-anywhere">{s.capstone.title}</p>
+          <p className={clsx("text-sm", reachable ? "font-medium text-accent" : "text-text-2")}>{where}</p>
+          {reachable && (
+            <Link
+              to="/capstone/$id"
+              params={{ id: s.capstone.id }}
+              className={buttonClass(
+                "secondary",
+                "sm",
+                "justify-self-start @[15rem]:col-start-2 @[15rem]:row-span-2 @[15rem]:row-start-1 @[15rem]:self-center @[41rem]:col-start-3 @[41rem]:row-span-1",
+              )}
+            >
+              {s.status === "in_progress" ? "Continue" : "Start"}
+            </Link>
+          )}
         </div>
-        {reachable && (
-          <Link to="/capstone/$id" params={{ id: s.capstone.id }} className={buttonClass("secondary", "sm")}>
-            {s.status === "in_progress" ? "Continue" : "Start"}
-          </Link>
-        )}
       </li>
     );
   }
   const t = slot.track;
   const v = detail?.versions.find((x) => x.version === t.currentVersion) ?? null;
+  const liner = versionLinerNoteState(v?.linerNotesMd ?? "", v?.review ?? null, v?.includeReviewNote);
+  const { text: displayText, additional: theory } = displayLiner(liner.own, v?.theoryTags ?? []);
+  const text = alignLinerDuration(displayText, v?.durationS);
   const isPlaying = playing?.trackId === t.id;
+  const metaLine = trackMetaLine([
+    v &&
+      !v.hasAudio &&
+      (live
+        ? "Plays from code"
+        : v.takes?.some((x) => x.missing)
+          ? "Recording unavailable"
+          : "No recording yet"),
+    t.flavour ? (FLAVOUR_LABEL[t.flavour] ?? t.flavour) : null,
+    t.currentVersion > 1 ? `v${t.currentVersion}` : null,
+  ]);
   return (
     <li className="border-b border-border/60" data-track={t.id}>
-      <div className="flex items-center gap-4 py-3">
-        <span className="w-6 shrink-0 text-right font-display text-h3 text-text-3 tabular-nums">
-          {slot.no}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3">
+        <span className="w-6 shrink-0 text-center font-mono text-sm text-text-3">
+          {String(slot.no).padStart(2, "0")}
         </span>
-        <TrackThumb track={t} version={v} />
-        <div className="min-w-0 flex-1">
+        <TrackThumb track={t} version={v} detailError={detailError} />
+        <div className="min-w-0 flex-[1_1_10rem] wrap-anywhere">
           <Link to="/album/$trackId" params={{ trackId: t.id }} className="font-medium hover:underline">
             {t.title}
           </Link>
-          <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-sm text-text-2">
-            {t.flavour && <span>{FLAVOUR_LABEL[t.flavour] ?? t.flavour}</span>}
-            {t.currentVersion > 1 && <span>· v{t.currentVersion}</span>}
-            {v?.theoryTags.slice(0, 3).map((tag) => (
-              <Chip key={tag} className="h-5 text-[0.75rem]">
-                {tag}
-              </Chip>
-            ))}
-          </p>
+          {(metaLine || theory.length > 0) && (
+            <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-sm text-text-2">
+              {metaLine && <span>{metaLine}</span>}
+              {theory.slice(0, 3).map((tag) => (
+                <Chip
+                  key={tag}
+                  className="h-auto min-h-5 max-w-full whitespace-normal py-0.5 text-[0.75rem] leading-snug"
+                >
+                  {tag}
+                </Chip>
+              ))}
+            </p>
+          )}
         </div>
-        <span className="hidden w-14 text-right text-sm text-text-3 tabular-nums sm:block">
-          {v?.durationS ? formatDuration(v.durationS) : ""}
-        </span>
-        <Button
-          size="sm"
-          variant={isPlaying ? "primary" : "secondary"}
-          disabled={!v?.hasAudio}
-          title={v?.hasAudio ? undefined : "No recording of this version yet"}
-          aria-label={isPlaying ? `Stop ${t.title}` : `Play ${t.title}`}
-          icon={
-            isPlaying ? <Pause aria-hidden className="size-4" /> : <Play aria-hidden className="size-4" />
-          }
-          onClick={() => onPlay(isPlaying || !v ? null : { trackId: t.id, version: v.version })}
-        />
-        {v?.hasAudio ? (
-          <a
-            href={albumAudioUrl(t.id, v.version)}
-            download={audioFileName(t.title, v.version, v.audioMime)}
-            aria-label="Download the recording"
-            title="Download the recording"
-            className={buttonClass("ghost", "sm")}
-          >
-            <Download aria-hidden className="size-4" />
-          </a>
-        ) : null}
-        <Button
-          size="sm"
-          variant="ghost"
-          aria-expanded={open}
-          aria-controls={`liner-${t.id}`}
-          onClick={() => setOpen((o) => !o)}
-          icon={
-            <ChevronDown
-              aria-hidden
-              className={clsx("size-4 transition-transform reduced:transition-none", open && "rotate-180")}
+        <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2 @max-[13rem]:[&>:is(a,button)]:px-1.5">
+          <span className="hidden w-14 text-right text-sm text-text-3 tabular-nums @[34rem]:block">
+            {v?.durationS ? trackDuration(v.durationS) : ""}
+          </span>
+          {v && (v.hasAudio || live) ? (
+            <Button
+              size="sm"
+              variant={isPlaying ? "primary" : "secondary"}
+              title={live ? "Play the released code" : undefined}
+              aria-label={isPlaying ? `Stop ${t.title}` : `Play ${t.title}`}
+              icon={
+                isPlaying ? <Pause aria-hidden className="size-4" /> : <Play aria-hidden className="size-4" />
+              }
+              onClick={() =>
+                onPlay(
+                  isPlaying
+                    ? null
+                    : { trackId: t.id, version: v.version, title: t.title, ...(live ? { live } : {}) },
+                )
+              }
             />
-          }
-        >
-          Liner notes
-        </Button>
+          ) : (
+            <Link to="/album/$trackId" params={{ trackId: t.id }} className={buttonClass("secondary", "sm")}>
+              Open track
+            </Link>
+          )}
+          {v?.hasAudio ? (
+            <a
+              href={albumAudioUrl(t.id, v.version)}
+              download={audioFileName(t.title, v.version, v.audioMime)}
+              aria-label="Download the recording"
+              title="Download the recording"
+              className={buttonClass("ghost", "sm")}
+            >
+              <Download aria-hidden className="size-4" />
+            </a>
+          ) : null}
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-expanded={open}
+            aria-controls={`liner-${t.id}`}
+            onClick={() => setOpen((o) => !o)}
+            icon={
+              <ChevronDown
+                aria-hidden
+                className={clsx(
+                  "size-4 transition-transform @max-[13rem]:hidden reduced:transition-none",
+                  open && "rotate-180",
+                )}
+              />
+            }
+          >
+            Liner notes
+          </Button>
+        </div>
       </div>
       {open && (
         <div
           id={`liner-${t.id}`}
-          className="mb-4 ml-24 max-w-[70ch] rounded-card bg-surface-2/60 p-4 text-sm"
+          className="mb-4 max-w-[70ch] rounded-card bg-surface-2/60 p-4 text-sm wrap-anywhere @[34rem]:ml-28"
         >
           {v ? (
             <>
-              <LinerNotes text={v.linerNotesMd} attribution={v.attribution} />
-              {v.theoryTags.length > 0 && (
+              {text || !liner.showNote ? (
+                <LinerNotes text={text} attribution={v.attribution} />
+              ) : v.attribution ? (
+                <p className="text-text-3">{v.attribution}</p>
+              ) : null}
+              {liner.showNote && liner.note && (
+                <p className={clsx(text && "mt-2", "text-text-2")} data-testid="claude-liner-note">
+                  <span className="text-text-3">Listening note: </span>“{liner.note}”
+                </p>
+              )}
+              {theory.length > 0 && (
                 <div className="mt-3 flex flex-wrap items-center gap-1.5" data-testid="liner-theory">
-                  <span className="text-text-3">Theory used</span>
-                  {v.theoryTags.map((tag) => (
-                    <Chip key={tag} className="h-5 text-[0.75rem]">
+                  <span className="text-text-3">
+                    {text.includes("Theory used: ") ? "Other details" : "Theory used"}
+                  </span>
+                  {theory.map((tag) => (
+                    <Chip
+                      key={tag}
+                      className="h-auto min-h-5 max-w-full whitespace-normal py-0.5 text-[0.75rem] leading-snug"
+                    >
                       {tag}
                     </Chip>
                   ))}
@@ -757,9 +1041,11 @@ function SlotRow({
 function TrackThumb({
   track,
   version,
+  detailError = false,
 }: {
   track: AlbumTrack;
   version: AlbumTrackDetail["versions"][number] | null;
+  detailError?: boolean;
 }) {
   const { music, pending } = useCoverMusic(
     version ? { sketchId: version.sketchId, sketchVersion: version.sketchVersion } : null,
@@ -770,7 +1056,8 @@ function TrackThumb({
       seed={track.coverSeed}
       title={track.title}
       music={music}
-      loading={pending || !version}
+      flavour={track.flavour}
+      loading={!detailError && (pending || !version)}
       size={56}
       plain
     />
@@ -789,7 +1076,7 @@ export function LinerNotes({ text, attribution }: { text: string; attribution?: 
             <ul key={i} className="list-disc pl-5">
               {lines.map((l, j) => (
                 <li key={j}>
-                  <Inline text={l.slice(2)} />
+                  <InlineCodeText text={l.slice(2)} />
                 </li>
               ))}
             </ul>
@@ -797,9 +1084,15 @@ export function LinerNotes({ text, attribution }: { text: string; attribution?: 
         return (
           <p key={i}>
             {lines.map((l, j) => (
-              <span key={j} className="block">
-                <Inline text={l} />
-              </span>
+              <Fragment key={j}>
+                {j > 0 && (
+                  <>
+                    {"\n"}
+                    <br />
+                  </>
+                )}
+                <InlineCodeText text={l} />
+              </Fragment>
             ))}
           </p>
         );
@@ -807,21 +1100,5 @@ export function LinerNotes({ text, attribution }: { text: string; attribution?: 
       {attribution && <p className="text-text-3">{attribution}</p>}
       {blocks.length === 0 && <p className="text-text-3">No liner notes for this version.</p>}
     </div>
-  );
-}
-
-function Inline({ text }: { text: string }) {
-  return (
-    <>
-      {text.split("`").map((part, i) =>
-        i % 2 === 1 ? (
-          <code key={i} className="rounded bg-surface px-1 font-mono text-[0.9em]">
-            {part}
-          </code>
-        ) : (
-          <span key={i}>{part}</span>
-        ),
-      )}
-    </>
   );
 }

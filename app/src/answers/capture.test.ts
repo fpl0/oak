@@ -14,9 +14,11 @@ import {
   type SingNote,
   singFeedback,
   summarize,
+  takeNotes,
   takeProblem,
   takeSeconds,
   traceOf,
+  tuningOffset,
 } from "./sing.ts";
 import { offsetWords, padPoint, tapReport, targetSeconds } from "./tap.ts";
 
@@ -76,7 +78,7 @@ describe("tapReport (gradeTaps)", () => {
     expect(r.missed).toEqual([2]);
     expect(r.extra).toEqual([2]);
     if (r.feedback.state !== "wrong") throw new Error("expected wrong");
-    expect(r.feedback.message).toBe("3 of 4 beats matched, 1 extra.");
+    expect(r.feedback.message).toBe("3 of 4 beats matched. You tapped 4 times.");
     expect(r.feedback.marks?.find((m) => m.part === 2)).toEqual({ part: 2, ok: false, note: "no tap here" });
     expect(r.feedback.marks?.find((m) => m.part === "extra:2")?.ok).toBe(false);
   });
@@ -87,6 +89,17 @@ describe("tapReport (gradeTaps)", () => {
       state: "wrong",
       message: "No taps reached Oak. Tap with Space, or click the pad.",
     });
+  });
+
+  test("a faster pulse that slips a beat does not read as behind on the answer pad", () => {
+    const pulse = Array.from({ length: 12 }, (_, i) => ((4 + i) * 60) / 118);
+    const taps = pulse.map((_, i) => (4 * 60) / 118 - 0.154 + i * 0.478);
+    const r = tapReport(taps, pulse, PROFILE);
+    if (r.feedback.state !== "wrong") throw new Error("expected a miss");
+    expect(r.feedback.message).toContain("7 of 12 beats matched");
+    expect(r.feedback.message).toContain("478 ms apart");
+    expect(r.feedback.message).toContain("earlier as you went");
+    expect(r.feedback.message).not.toMatch(/behind|late|extra/);
   });
 });
 
@@ -144,6 +157,56 @@ describe("sing capture (gradeSung)", () => {
     const fb = singFeedback(r);
     expect(fb.state).toBe("wrong");
     expect(fb.state === "wrong" ? fb.message : "").toMatch(/^Oak didn't hear a voice\..*Quiet mode/);
+  });
+
+  test("a tuned pattern replays the measured pitches while the summary keeps the graded errors", () => {
+    const notes = [57, 59, 61, 59, 57].map((midi, i) => ({ midi, at: i, dur: 0.9 }));
+    const heard = [217, 249, 273, 243, 221];
+    const result = gradeTake(
+      heard.flatMap((hz, i) => steady(2 * hz, i, i + 0.9)),
+      notes,
+      0,
+      { ...DEFAULT_SING_TOL, octave: "global", driftCompCents: 30 },
+      "degree",
+      PROFILE,
+    );
+    const saved = summarize(result);
+    expect(saved.map((n) => Math.round(n.cents as number))).toEqual([0, 38, -3, -4, 32]);
+    expect(saved.every((n) => !("measuredCents" in n))).toBe(true);
+    const played = takeNotes(result.notes, notes);
+    expect(played.map((n) => Math.round(semis(440, n.midi - 69)))).toEqual(heard);
+    expect(takeNotes(saved, notes)[0]?.midi).toBe(57);
+    const feedback = singFeedback(result);
+    if (feedback.state !== "correct") throw new Error("expected a match");
+    const marks = feedback.marks ?? [];
+    expect(marks[0]?.note).toContain("−24¢");
+    expect(marks[4]?.note).toContain("+8¢");
+  });
+
+  test("only an applied tuning adjustment is claimed, including on partial misses", () => {
+    const notes = [57, 59, 61].map((midi, i) => ({ midi, at: i, dur: 0.9 }));
+    const sound = notes.flatMap(({ midi, at }) =>
+      steady(semis(220, midi - 57 + (at === 2 ? 0.4 : -0.2)), at, at + 0.9),
+    );
+    const take = (limit: number) =>
+      gradeTake(
+        sound,
+        notes,
+        0,
+        { ...DEFAULT_SING_TOL, driftCompCents: limit, cents: 50, passHitRate: 1 },
+        "degree",
+        PROFILE,
+      );
+    const adjusted = take(30);
+    expect(tuningOffset(adjusted)).toBe(-20);
+    const fb = singFeedback(adjusted);
+    if (fb.state !== "wrong") throw new Error("expected a partial miss");
+    expect(fb.message).toContain("after the tuning adjustment");
+    expect(fb.marks?.[2]?.note).toBe("+40¢ as sung, +60¢ after adjustment");
+    const unadjusted = take(10);
+    expect(unadjusted.driftCents).toBeCloseTo(-20);
+    expect(tuningOffset(unadjusted)).toBe(0);
+    expect(tuningOffset(null)).toBe(0);
   });
 
   test("every take the tracker could not judge says why, and what to do next", () => {

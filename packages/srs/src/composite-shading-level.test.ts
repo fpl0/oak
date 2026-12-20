@@ -132,6 +132,15 @@ describe("level staircase", () => {
 });
 
 describe("review items from stored cards", () => {
+  test("the forecast estimates a future card's next interval at its due time", async () => {
+    const srs = await createSrs({ factRetention: 0.85 });
+    const now = new Date("2026-03-16T17:00:00Z");
+    const card = srs.rate(srs.createCard("fact", "fact.id", now), 2, now).card;
+    const expected = srs.preview(card, new Date(card.dueAt))[3].scheduledDays;
+    expect(expected).toBeGreaterThan(srs.preview(card, now)[3].scheduledDays);
+    expect(reviewItem(srs, card, factMeta([]), now).repeatDays).toBe(expected);
+  });
+
   test("due by learner day, fresh only for never-reviewed facts, cadence passed to the forecast", async () => {
     const srs = await createSrs({ timeZone: "Europe/Lisbon" });
     const now = new Date("2027-03-01T10:00:00Z");

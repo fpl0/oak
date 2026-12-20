@@ -51,11 +51,12 @@ const KICK = 'kick: s("bd ~ bd ~")';
 const SNARE = 'snare: s("~ sd ~ sd")';
 const HATS = 'hats: s("hh*8").gain(.4)';
 const DRUMS = [KICK, SNARE, HATS] as const;
-const mel = (tune: string) => `mel: n("${tune}").scale("C4:major").s("piano")`;
+const mel = (tune: string, scale = "C4:major") => `mel: n("${tune}").scale("${scale}").s("piano")`;
 
 /** Bars 12–16 under the tune: C and G, then C, G, C, and G to C. */
-const PHRASE_BASS = 'bass: n("<[0 4] 0 4 0 [4 0]>").scale("C2:major").s("fingerbass").lpf(800)';
-const PHRASE_CHORDS = 'chords: chord("<[C G] C G C [G C]>").voicing().s("rhodes").gain(.6)';
+const PHRASE_BASS = 'bass: n("<[0 4] [0@2 4 0] 4 0 [4 0]>").scale("C2:major").s("fingerbass").lpf(800)';
+const PHRASE_CHORDS =
+  'chords: chord("<[C G] [C@2 G C] G C [G C]>").dict("triads").anchor("b3").mode("below").voicing().s("rhodes").gain(.6)';
 /** Ode to Joy, bars 12–16, as written (see the header). */
 const ODE = "<[0 1 -3 2@2 2 3 4]@2 [4 3 2 1] [0 0 1 2] [1@3 0 0@4]>";
 /** The same five bars flattened, every note a quarter, bar 16 as D C C: the way the tune was first played. */
@@ -70,7 +71,7 @@ const PREDICT = code(...DRUMS, mel("1@3 0 0@4"));
 /** S4: bars 15–16 with their chords, no drums (the staff shows the tune's own lengths). */
 const ENDING_PAGE = code(
   'bass: n("<0 [4 0]>").scale("C2:major").s("fingerbass").lpf(800)',
-  'chords: chord("<C [G C]>").voicing().s("rhodes").gain(.6)',
+  'chords: chord("<C [G C]>").dict("triads").anchor("b3").mode("below").voicing().s("rhodes").gain(.6)',
   mel(ENDING),
 );
 /** S5: bars 12–13 on the staff, the tune alone. */
@@ -81,12 +82,12 @@ const RIFF = "<[4@3 5@5] [4@3 2 1@2 0@2]>";
 const RIFF_BACKING = [
   ...DRUMS,
   'bass: chord("<F^7 C^7>").rootNotes(2).struct("x ~ ~ ~ x ~ ~ ~").s("fingerbass").lpf(800)',
-  'chords: chord("<F^7 C^7>").voicing().s("rhodes").gain(.5)',
+  'chords: chord("<F^7 C^7>").anchor("a4").voicing().s("rhodes").gain(.5)',
 ] as const;
-const s6 = (tune: string) => code(...RIFF_BACKING, mel(tune));
+const s6 = (tune: string) => code(...RIFF_BACKING, mel(tune, "C5:major"));
 /** The starter has the riff's notes in even values: G and A as halves, then four quarters. */
 const RIFF_EVEN = "<[4 5] [4 2 1 0]>";
-const S6_STARTER = code(...RIFF_BACKING, `mel: n("⟪${RIFF_EVEN}⟫").scale("C4:major").s("piano")`);
+const S6_STARTER = code(...RIFF_BACKING, `mel: n("⟪${RIFF_EVEN}⟫").scale("C5:major").s("piano")`);
 const PAGE_MATCH: Matcher = {
   m: "events",
   pitch: "absolute",
@@ -102,10 +103,10 @@ const LEAN_CODE = code(mel(LEAN));
 /** The Make: the U13.L01 rhythm section (the Rhodes pushed) under a tune in plain quarters. */
 const MAKE_CHANGES = 'const changes = "<C^7 Am7 F^7 G7>"';
 const MAKE_BASS = 'bass: chord(changes).rootNotes(2).struct("x ~ ~ ~ x ~ x ~").s("fingerbass").lpf(800)';
-const MAKE_CHORDS = 'chords: chord(changes).voicing().early(1/8).s("rhodes").gain(.7)';
+const MAKE_CHORDS = 'chords: chord(changes).anchor("c5").voicing().early(1/8).s("rhodes").gain(.7)';
 const make = (tune: string, hats = 'hats: s("hh*8").gain(.5)') =>
-  `${TEMPO}${MAKE_CHANGES}\n\n${[KICK, SNARE, hats, MAKE_BASS, MAKE_CHORDS, mel(tune)].join("\n")}`;
-const MAKE_TUNE = "<[4 2 4 5] [4 2 0 2] [3 5 4 3] [1 2 4 ~]>";
+  `${TEMPO}${MAKE_CHANGES}\n\n${[KICK, SNARE, hats, MAKE_BASS, MAKE_CHORDS, mel(tune, "C5:major")].join("\n")}`;
+const MAKE_TUNE = "<[4 2 4 7] [4 2 0 2] [2 5 4 5] [1 3 4 ~]>";
 const MAKE_STARTER = make(MAKE_TUNE);
 
 const NONE = { roll: false, staff: false, keyboard: false } as const;
@@ -120,7 +121,7 @@ const at = (beats: number[]) => beats.map((b) => Number((b * BEAT_SEC).toFixed(3
 
 export default defineLesson({
   id: "U13.L03",
-  version: 4,
+  version: 7,
   title: "Ties Across the Beat",
   objective:
     "I can read and write dotted and tied rhythms, in code with @ and on the staff, and I know how a push looks on paper.",
@@ -146,15 +147,21 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "flat-then-as-written",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "The notes are the same both times. Listen for where loop 2 stops marching on the beat: there are two places, one near the start of the phrase and one at its very end.",
+          "Tap once for each piano note. In Loop 2, where do you keep holding a note instead of tapping again? What changes in the final bar?",
         skills: [{ skill: "R09", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Tap the last bar, then count how many eighth notes each pitch lasts before the next note strikes.",
         items: [
-          { code: FLAT, caption: "Loop 1: every note a beat long, the way you first played it.", bars: 5 },
+          {
+            code: FLAT,
+            caption: "Loop 1. Follow the steady quarter notes into the long final note.",
+            bars: 5,
+          },
           {
             code: HOOK,
             caption: "Loop 2: the same notes in Beethoven's rhythm.",
@@ -218,10 +225,10 @@ export default defineLesson({
       exercise: {
         kind: "predict",
         id: "shares-of-the-bar",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          '`n("1@3 0 0@4")`: three notes share the bar by weight, 3 + 1 + 4, so the bar is cut into eight shares, eighth notes. Predict how long the first note lasts, then pick your answer.',
+          'Read `n("1@3 0 0@4")` as one bar of 4/4. The middle note has a weight of 1. Add the three weights before you predict the length of the first note.',
         skills: [{ skill: "R09", w: 1 }],
         hints: null,
         tests: [],
@@ -229,8 +236,8 @@ export default defineLesson({
         bars: 2,
         mode: "choose",
         choices: [
-          { id: "three-eighths", label: "Three eighth notes: a beat and a half" },
-          { id: "three-beats", label: "Three beats" },
+          { id: "three-eighths", label: "A beat and a half" },
+          { id: "three-beats", label: "Three whole beats" },
           { id: "third", label: "A third of a beat" },
         ],
         correct: ["three-eighths"],
@@ -272,10 +279,10 @@ export default defineLesson({
             options: [
               {
                 id: "half",
-                label: "Half of the note's own length: a quarter becomes a quarter and an eighth",
+                label: "Half its own length",
               },
-              { id: "beat", label: "One more beat: a quarter becomes a half note" },
-              { id: "rest", label: "A short rest after the note" },
+              { id: "beat", label: "One more full beat" },
+              { id: "rest", label: "A short rest after it" },
             ],
             correct: ["half"],
           },
@@ -309,10 +316,10 @@ export default defineLesson({
       exercise: {
         kind: "staff-read",
         id: "across-the-bar-line",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
-          "Where the phrase begins: the E on beat 4 of the first bar is joined by a curved line to the E on beat 1 of the next. Those two notes are played as one. Count how many beats that E sounds, and answer with that number.",
+          "Find the E at the end of bar 1. Follow the curve across the bar line. How many beats does that single sound last before the next attack?",
         skills: [{ skill: "N08", w: 1 }],
         feedbackText: {
           "id.wrong":
@@ -357,7 +364,7 @@ export default defineLesson({
       exercise: {
         kind: "code-modify",
         id: "play-from-the-page",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
           "The page shows a two-bar soul riff over Fmaj7 and Cmaj7. The starter has its notes, G A, then G E D C, in even lengths. Give each note the length the page shows, with `@` inside each bar's brackets. Keep the notes as they are. Done when every note starts and ends where the page has it.",
@@ -374,9 +381,9 @@ export default defineLesson({
           "melody.extra-note":
             "Bar {bar}, {beatLabel}: no note starts here on the page. Check the length of the note before it; two notes joined by a curved line are one sound, one number with one weight.",
           "melody.missing-note":
-            "Bar {bar}, {beatLabel}: the page has a note starting here. Check the note before it: a dot makes a note an eighth longer.",
+            "Bar {bar}, {beatLabel}. A note starts here on the page. Check the note before it. A dot adds half its length, so a dotted quarter takes three eighths.",
           "melody.wrong-degree":
-            "Bar {bar}, {beatLabel}: you have {got}; the page has {exp}. The rhythm can be right while the notes are not: keep the numbers of the starter.",
+            "Bar {bar}, {beatLabel}: you have {got}, which does not match the page. The rhythm can be right while the notes are not: keep the numbers of the starter.",
         },
         hints: ladder(
           "Only the lengths change. Count eighths in each bar of the page: how many does each note take?",
@@ -434,10 +441,10 @@ export default defineLesson({
       exercise: {
         kind: "staff-write",
         id: "write-the-lean",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
-          "Write the code's two bars on the staff, lengths included: C and D a beat each, E for three eighths, then G from the last eighth of bar 1, held through the first half of bar 2, then E. Join the two halves of the G with a tie.",
+          "Read the two bars from the code. Write the five notes on the staff with their lengths. One note starts in bar 1 and continues into bar 2. Join its two written parts with a tie.",
         skills: [{ skill: "N08", w: 1 }],
         feedbackText: {
           "melody.extra-note":
@@ -447,7 +454,7 @@ export default defineLesson({
         },
         hints: ladder(
           "Which note crosses the bar line, and how much of it falls in each bar?",
-          "The E is `@3` of eight: a quarter with a dot. The G starts on the last eighth of bar 1 and goes on for a half note in bar 2.",
+          "Count eight slots in each bar. The E takes three. The G starts on the last eighth of bar 1 and continues through half of bar 2.",
           "Bar 1 is C, D, a dotted quarter E, then an eighth G tied to the next bar. Bar 2 has two notes.",
         ),
         answer: {
@@ -505,10 +512,10 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "your-leaning-tune",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Rewrite the rhythm of the `mel:` line with `@` so at least two notes start between beats and ring through the next beat: one could start on an “and”, one just before a bar line. Keep the notes if you like. Your loop then plays both verses of your song, its tune in place of Oak's.",
+          "Give `mel` at least two notes in the eight-bar verse that start between beats and keep sounding past the next beat. Try `@` to hold each one. The four-bar pattern can repeat. Can you hear the drum beat under the held note?",
         skills: [{ skill: "R09", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [4, 8],
@@ -522,6 +529,7 @@ export default defineLesson({
             rule: "syncopation",
             track: "mel",
             min: 2,
+            heldAcrossBeatBars: 8,
           },
           {
             id: "writes-cleanly",
@@ -553,14 +561,10 @@ export default defineLesson({
             degrees: ["1"],
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: {
-          "rubric.unmet": "{label}: not yet. Check the tune against the item, then run it again.",
-        },
         hints: ladder(
           "Two notes need to start between beats and keep ringing past the next beat. Which notes of your tune could do that?",
           "Inside a bar's brackets `@` gives a note a weight: in a bar of eight shares, `@3` is a dotted quarter and a note after it starts on an “and”.",
-          "Try one bar as `[4@3 2@5]`: the second note starts on the “and” of 2 and holds over beat 3. Do the same in another bar.",
+          "Try `[4@3 2@5]` in one bar. The second note starts on the “and” of 2 and holds over beat 3. Try another bar your own way.",
         ),
         tests: [
           {
@@ -587,6 +591,18 @@ export default defineLesson({
           {
             name: "dotted quarters, each followed at once by its eighth",
             response: { code: make("<[4@3 2 4@3 2] [4@3 2 0@3 2] [3@3 5 4@3 3] [1@3 2 4@3 ~]>") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "syncopated eighths followed by rests, with nothing held",
+            response: { code: make("<[4@3 2 ~@4] [4 2 0 2] [3@3 5 ~@4] [1 2 4 ~]>") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "two attacks on the same note in place of a tie",
+            response: { code: make("<[4@3 2 2@4] [4 2 0 2] [3@3 5 5@4] [1 2 4 ~]>") },
             expect: "fail",
             feedback: ["rubric.unmet"],
           },

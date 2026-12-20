@@ -1,5 +1,5 @@
 // R3.L05 Rhythm Master Lab (spec: content/specs/R3.md). The lab: a son groove like the last lesson's, taken apart by ear,
-// and rhythms from the whole track named by ear. Taking a rhythm down is counting it against a ruler: the cowbell's
+// and rhythms from the whole track named by ear. Taking a rhythm down is counting it against a ruler: the hi-hat's
 // eighths, the clave's two bars, the hi-hat of a bar of 7/8. Then a figure you took down comes back displaced.
 //
 // Written for the learner at the gate (AUTHORING §20.1): R3.L05 always follows R1, R2 and R3.L01–L04, and U14–U17
@@ -63,6 +63,9 @@ const plain = (starter: string) => starter.replace(/[⟪⟫]/g, "");
 
 // --- S2: four rhythms from the track, by ear ------------------------------------------------------------------
 
+// A fresh take. Keep a downbeat and even eighths audible under either direction.
+const HATS = 'hats: s("hh*8").gain(.23)';
+const SECOND_CLAVE = code('perc: s("<[~ ~ rim ~ rim ~ ~ ~] [rim ~ ~ rim ~ ~ rim ~]>").gain(.8)', KICK, HATS);
 const part = (
   id: string,
   prompt: string,
@@ -72,11 +75,11 @@ const part = (
   answer: string,
   neighbour: string,
   wrong: string,
-  extra: Partial<Pick<IdentifyEx, "meter" | "bpm" | "swing">> = {},
+  extra: Partial<Pick<IdentifyEx, "meter" | "bpm" | "swing" | "reviewPart">> = {},
 ): IdentifyEx => ({
   kind: "identify",
   id,
-  version: 1,
+  version: id === "the-tapes-clave" ? 2 : 1,
   role: "check",
   ...extra,
   prompt,
@@ -132,13 +135,16 @@ const HARD = `${tempo(96)}${[
 
 /**
  * The bass's notes are given in order, two a bar (G2 G1, then D2 C2); its rhythm is not: `struct` takes the note
- * sounding at each slot it plays, so the right eight slots make the tape's bass exactly, pitches included.
+ * sounding at each slot it plays, so two eight-slot bars give the tape's bass exactly, pitches included.
  */
 const BASS_NOTES = "<[g2 g1] [d2 c2]>";
 const bassOf = (rhythm: string, extra = "") =>
   `bass: note("${BASS_NOTES}").struct("${rhythm}").s("upright")${extra}`;
-const S3_STARTER = tape({ bass: `bass: note("${BASS_NOTES}").struct("⟪x ~ ~ ~ ~ ~ ~ ~⟫").s("upright")` });
-const s3 = (bassLine: string) => tape({ bass: bassLine });
+// This take gives the bass a new second bar. Use even hats as the ruler and leave the piano out.
+const s3 = (bassLine: string) => code(CLAVE, HATS, KICK, bassLine);
+const BASS_TAKE = s3('bass: note("<[~ ~ ~ g2 ~ ~ g1 ~] [~ ~ d2 ~ ~ ~ c2 ~]>").s("upright")');
+const S3_STARTER = s3(bassOf("⟪<[x ~ ~ ~ ~ ~ ~ ~] [x ~ ~ ~ ~ ~ ~ ~]>⟫"));
+const S3_SOLUTION = s3(bassOf("<[~ ~ ~ x ~ ~ x ~] [~ ~ x ~ ~ ~ x ~]>"));
 
 // --- S4: the bell, by ear --------------------------------------------------------------------------------------
 
@@ -167,7 +173,17 @@ const BELL_ROTATED: RubricRule = {
 
 // --- S5: the Make ------------------------------------------------------------------------------------------
 
-const MAKE_STARTER = TAPE;
+const makeTape = (
+  lines: { perc?: string; perc2?: string; hats?: string; bass?: string; keys?: string } = {},
+) =>
+  code(
+    lines.perc ?? CLAVE,
+    lines.perc2 ?? BELL,
+    ...(lines.hats ? [lines.hats] : []),
+    lines.bass ?? BASS,
+    lines.keys ?? KEYS,
+  );
+const MAKE_STARTER = makeTape();
 const DISPLACED: RubricRule = {
   id: "bell-displaced",
   label: "The cowbell's figure from one bar comes back in another, moved by a sixteenth or more",
@@ -184,7 +200,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "R3.L05",
-  version: 4,
+  version: 5,
   title: "Rhythm Master Lab",
   objective: "I can take down syncopated, swung and odd-meter rhythms by ear.",
   key: { tonic: "C", mode: "major" },
@@ -201,23 +217,22 @@ export default defineLesson({
       kind: "listen",
       title: "The lab tape",
       minutes: 0.75,
-      ui: { panels: ROLL, rollLabels: "none", band: false },
-      example: { id: "tape", code: TAPE, bars: 4 },
+      ui: { panels: NONE, band: false },
       exercise: {
         kind: "listen",
         id: "the-lab-tape",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen to the lab tape, a son groove in C, twice through, then each line alone. For each line, notice two things: whether it plays on beat 1, and how many hits it plays in a bar.",
+          "Listen twice to the full son groove, then to each part alone. Which parts play on the first beat? How many attacks do you hear in each bar?",
         skills: [{ skill: "E14", w: 1 }],
         hints: null,
         tests: [],
         items: [
           { code: TAPE, caption: "The whole tape: rimshot, cowbell, kick, bass and piano.", bars: 4 },
           { code: code(CLAVE), caption: "The rimshot alone: the two-bar frame.", bars: 2 },
-          { code: code(BELL), caption: "The cowbell alone: five hits a bar.", bars: 2 },
-          { code: code(BASS), caption: "The bass alone, the line you take down first.", bars: 2 },
+          { code: code(BELL), caption: "The cowbell alone. Count its strokes.", bars: 2 },
+          { code: code(BASS), caption: "The bass alone. Try singing it up an octave.", bars: 2 },
           { code: code(KEYS), caption: "The piano alone: a two-bar figure in thirds.", bars: 2 },
         ],
       },
@@ -232,10 +247,9 @@ export default defineLesson({
       exercise: {
         kind: "all",
         id: "name-the-rhythm",
-        version: 1,
+        version: 2,
         role: "check",
-        prompt:
-          "Four rhythms from the whole track: the tape's clave, a bar of seven, two pulses at once, and a swing. For each, count against its ruler and pick your answer.",
+        prompt: "Four fresh takes. Find a steady part in each, then count the other line against it.",
         skills: [{ skill: "E14", w: 1 }],
         hints: earHints(),
         srs: [
@@ -248,13 +262,14 @@ export default defineLesson({
         parts: [
           part(
             "the-tapes-clave",
-            "The tape again. Which clave does the rimshot play?",
+            "The kick marks beat 1. Which clave does the rimshot play?",
             "R18",
-            TAPE,
+            SECOND_CLAVE,
             CLAVE_OPTIONS,
-            "son 3-2",
             "son 2-3",
-            "Not that one. Find the bar with three rimshots: is it the first of the pair or the second? Then listen to where its last hit falls against the cowbell.",
+            "son 3-2",
+            "Find the bar with three rimshots. Is it first or second? Compare its last hit with beat 4 using the hats to count eighths.",
+            { reviewPart: { track: "perc", label: "The rimshot alone" } },
           ),
           part(
             "a-bar-of-seven",
@@ -286,7 +301,11 @@ export default defineLesson({
             "hard",
             "triplet",
             "Not that one. Listen to one pair of hi-hat hits: how many times longer is the first than the second?",
-            { bpm: 96, swing: { subdivision: 8, amount: 0.5 } },
+            {
+              bpm: 96,
+              swing: { subdivision: 8, amount: 0.5 },
+              reviewPart: { track: "hats", label: "The hats alone" },
+            },
           ),
         ],
       },
@@ -301,24 +320,24 @@ export default defineLesson({
       exercise: {
         kind: "dictation",
         id: "take-the-bass-down",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
-          "Take down the tape's bass rhythm. In your code its notes are given, but `struct` plays only the first, on beat 1. Write `struct`'s eight slots, one per eighth note, so your bass plays what the tape's bass plays. Compare with the tape as you go.",
+          "Take down the new bass rhythm. Write one bar in each pair of brackets inside `.struct()`. Put `x` on an attack and `~` in the other slots. The pitches are given, one per half-bar. Compare both bars with the take.",
         skills: [
           { skill: "E14", w: 0.7 },
           { skill: "B04", w: 0.3 },
         ],
         hints: ladder(
-          "Listen to the tape's bass on beat 1 first: it may not play there.",
-          "Count the eighths of one bar with the cowbell, 1 to 8. The bass takes two of them, and both bars have the same rhythm.",
-          "The second bass note of each bar lands on beat 4, slot 7. Find the first one by counting back from it.",
+          "Count the hats with the kick on beat 1. Tap just the bass. Does either bar start with a bass note?",
+          "Listen to the first bass attack of each bar against beat 2. One comes earlier in the count.",
+          "Both bars have an attack on beat 4, slot 7. The earlier note moves one slot to the left in bar 2.",
         ),
         domain: "rhythm",
-        stimulus: { src: "code", code: TAPE, bars: 2, showCode: false },
+        stimulus: { src: "code", code: BASS_TAKE, bars: 2, showCode: false },
         cue: { context: "none", countInBars: 1, click: false, replays: -1 },
         answer: { ui: "code", starter: S3_STARTER },
-        reference: { solutions: [TAPE], bars: 2 },
+        reference: { solutions: [S3_SOLUTION], bars: 2 },
         matcher: {
           m: "events",
           pitch: "absolute",
@@ -336,12 +355,20 @@ export default defineLesson({
         },
         srs: [{ family: "fam.rhy.dictation", mode: "review-if-due" }],
         tests: [
-          { name: "reference", response: { code: TAPE }, expect: "pass" },
-          { name: "the eight slots", response: { code: s3(bassOf("~ ~ ~ x ~ ~ x ~")) }, expect: "pass" },
-          { name: "written with weights", response: { code: s3(bassOf("~@3 x@3 x@2")) }, expect: "pass" },
+          { name: "reference", response: { code: S3_SOLUTION }, expect: "pass" },
+          {
+            name: "written with note names",
+            response: { code: BASS_TAKE },
+            expect: "pass",
+          },
+          {
+            name: "written with weights",
+            response: { code: s3(bassOf("<[~@3 x@3 x@2] [~@2 x@4 x@2]>")) },
+            expect: "pass",
+          },
           {
             name: "written in two halves",
-            response: { code: s3(bassOf("[~ ~ ~ x] [~ ~ x ~]")) },
+            response: { code: s3(bassOf("<[[~ ~ ~ x] [~ ~ x ~]] [[~ ~ x ~] [~ ~ x ~]]>")) },
             expect: "pass",
           },
           {
@@ -351,20 +378,26 @@ export default defineLesson({
             feedback: ["code.unchanged"],
           },
           {
-            name: "two notes on beats 2 and 4: the right count in the wrong places",
+            name: "the opening take repeated unchanged",
+            response: { code: s3(bassOf("~ ~ ~ x ~ ~ x ~")) },
+            expect: "fail",
+            feedback: ["melody.extra-note", "melody.missing-note"],
+          },
+          {
+            name: "beats 2 and 4 in both bars",
             response: { code: s3(bassOf("~ ~ x ~ ~ ~ x ~")) },
             expect: "fail",
             feedback: ["melody.extra-note", "melody.missing-note"],
           },
           {
             name: "the tresillo: a note on beat 1 too",
-            response: { code: s3(bassOf("x ~ ~ x ~ ~ x ~")) },
+            response: { code: s3(bassOf("<[x ~ ~ x ~ ~ x ~] [~ ~ x ~ ~ ~ x ~]>")) },
             expect: "fail",
             feedback: ["melody.extra-note"],
           },
           {
             name: "the right slots, silent: .gain(0)",
-            response: { code: s3(bassOf("~ ~ ~ x ~ ~ x ~", ".gain(0)")) },
+            response: { code: s3(bassOf("<[~ ~ ~ x ~ ~ x ~] [~ ~ x ~ ~ ~ x ~]>", ".gain(0)")) },
             expect: "fail",
             feedback: ["melody.missing-note"],
           },
@@ -473,7 +506,7 @@ export default defineLesson({
       ui: {
         panels: ROLL,
         rollLabels: "none",
-        band: { band: "band.son-montuno", tracks: ["drums"] },
+        band: false,
       },
       exercise: {
         kind: "code-make",
@@ -515,8 +548,6 @@ export default defineLesson({
             accents: 2,
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
         hints: ladder(
           "Leave bars 1 and 2 as they are, and move the cowbell's whole figure later in bars 3 and 4.",
           "One line can play its figure as written in some bars and moved in others: give it an amount per bar inside `< >`, or write its bars out one by one.",
@@ -531,55 +562,55 @@ export default defineLesson({
           },
           {
             name: "minimal: an eighth later in bars 3 and 4",
-            response: { code: tape({ perc2: bell("cb(5,8)", '.late("<0 0 .125 .125>")') }) },
+            response: { code: makeTape({ perc2: bell("cb(5,8)", '.late("<0 0 .125 .125>")') }) },
             expect: "pass",
           },
           {
             name: "the bars written out, the moved ones as a rotation",
-            response: { code: tape({ perc2: bell("<cb(5,8) cb(5,8) cb(5,8,1) cb(5,8,1)>") }) },
+            response: { code: makeTape({ perc2: bell("<cb(5,8) cb(5,8) cb(5,8,1) cb(5,8,1)>") }) },
             expect: "pass",
           },
           {
             name: "a sixteenth later",
-            response: { code: tape({ perc2: bell("cb(5,8)", '.late("<0 0 .0625 .0625>")') }) },
+            response: { code: makeTape({ perc2: bell("cb(5,8)", '.late("<0 0 .0625 .0625>")') }) },
             expect: "pass",
           },
           {
             name: "another figure: the tresillo on the bell, moved an eighth",
-            response: { code: tape({ perc2: bell("cb(3,8)", '.late("<0 0 .125 .125>")') }) },
+            response: { code: makeTape({ perc2: bell("cb(3,8)", '.late("<0 0 .125 .125>")') }) },
             expect: "pass",
           },
           {
-            name: "beyond the brief: ghosted sixteenth hats, no kick, 104 BPM",
+            name: "beyond the brief: ghosted sixteenth hats, 104 BPM",
             response: {
-              code: tape({
+              code: makeTape({
                 perc2: bell("cb(5,8)", '.late("<0 0 .0625 .0625>")'),
-                kick: 'hats: s("hh*16").velocity("[1 .3 .6 .3]*4").gain(.4)',
+                hats: 'hats: s("hh*16").velocity("[1 .3 .6 .3]*4").gain(.4)',
               }).replace(`setcpm(${BPM}/4)`, "setcpm(104/4)"),
             },
             expect: "pass",
           },
           {
             name: "the right function, a whole bar: nothing moves inside the bar",
-            response: { code: tape({ perc2: bell("cb(5,8)", '.late("<0 0 1 1>")') }) },
+            response: { code: makeTape({ perc2: bell("cb(5,8)", '.late("<0 0 1 1>")') }) },
             expect: "fail",
             feedback: ["rubric.unmet"],
           },
           {
             name: "a feel, not a new place: a 32nd later",
-            response: { code: tape({ perc2: bell("cb(5,8)", '.late("<0 0 .03125 .03125>")') }) },
+            response: { code: makeTape({ perc2: bell("cb(5,8)", '.late("<0 0 .03125 .03125>")') }) },
             expect: "fail",
             feedback: ["rubric.unmet"],
           },
           {
             name: "a new figure in bars 3 and 4, not the same one moved",
-            response: { code: tape({ perc2: bell("<cb(5,8) cb(5,8) cb(3,8) cb(3,8)>") }) },
+            response: { code: makeTape({ perc2: bell("<cb(5,8) cb(5,8) cb(3,8) cb(3,8)>") }) },
             expect: "fail",
             feedback: ["rubric.unmet"],
           },
           {
             name: "moved, but too quiet to hear: 28 dB under the rimshot",
-            response: { code: tape({ perc2: 'perc2: s("cb(5,8)").late("<0 0 .125 .125>").gain(.03)' }) },
+            response: { code: makeTape({ perc2: 'perc2: s("cb(5,8)").late("<0 0 .125 .125>").gain(.03)' }) },
             expect: "fail",
             feedback: ["rubric.unmet"],
           },

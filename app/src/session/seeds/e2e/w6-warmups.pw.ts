@@ -9,6 +9,7 @@
 // (app/src/drills/e2e/wave6.pw.ts, free practice); here the subject is the set inside the day.
 import type { Trial } from "@oak/api";
 import { expect, type Page, test } from "@playwright/test";
+import { waitForDegreeTarget } from "../../../../../e2e/support/degree.ts";
 import { useUiPrefs } from "../../../../../e2e/support/ui.ts";
 import { api, blockHmr, seed } from "./support.ts";
 import { watch } from "./w5-helpers.ts";
@@ -202,6 +203,7 @@ async function chromaticSet(page: Page, quiet: boolean): Promise<{ leaned: numbe
       await expect(page.getByTestId("trial-prompt")).toHaveText(
         "After the cadence: which degree was the last note? Some come from outside the key.",
       );
+    await waitForDegreeTarget(page);
     await answer(page, want);
     await expect(feedback).toHaveAttribute("data-correct", "true");
     const next = page.getByTestId("next-trial");
@@ -214,7 +216,10 @@ async function chromaticSet(page: Page, quiet: boolean): Promise<{ leaned: numbe
       // Real time on purpose: the sung notes through the fake microphone.
       await page.keyboard.press("Enter");
       await expect(page.getByTestId("pitch-lane")).toBeVisible({ timeout: 20_000 });
-      await expect(feedback).toContainText(/Sung|Singing skipped/, { timeout: 30_000 });
+      await expect(feedback).toContainText(
+        /Sung home|Sung, and it leaned|Your singing matched|No steady note reached the mic/,
+        { timeout: 30_000 },
+      );
       if (leaned === 1) await frameMatrix(page, "w6-warmup-chromatic-sung");
     } else if (quiet && /Hear it (lean|home)/.test(label)) {
       leaned++;

@@ -54,9 +54,11 @@ function spelled(midi: number, letter: string, alt: number): Spelled {
 }
 /** MIDI of a Strudel note name with an octave ("c#4", "Bb3"); `null` otherwise. */
 export function noteMidi(text: string): number | null {
-  const m = /^([A-Ga-g])([#b]*)(-?\d+)$/.exec(text);
+  // Strudel accepts "fs4"/"ef4" as well as "f#4"/"eb4". The note letter itself may be F.
+  const m = /^([A-Ga-g])([#bsf]*)(-?\d+)$/.exec(text);
   if (!m) return null;
-  const acc = m[2] as string;
+  const acc = (m[2] as string).replaceAll("s", "#").replaceAll("f", "b");
+  if (acc.includes("#") && acc.includes("b")) return null;
   const alt = acc.startsWith("b") ? -acc.length : acc.length;
   return 12 * (Number(m[3]) + 1) + (LETTER_PC[(m[1] as string).toUpperCase()] as number) + alt;
 }
@@ -194,6 +196,13 @@ const DEGREE_BY_SEMITONE: readonly Degree[] = [
 export function parseDegree(degree: Degree): { num: number; alt: number } {
   const alt = degree.startsWith("b") ? -1 : degree.startsWith("#") ? 1 : 0;
   return { num: Number(degree.replace(/[#b]/g, "")), alt };
+}
+/** Degree name for 1-based scale degree `degreeNo` sitting `semis` semitones above the tonic. */
+export function degreeForStep(degreeNo: number, semis: number): Degree {
+  const num = mod(degreeNo - 1, 7) + 1;
+  const alt = mod(semis - (MAJOR[num - 1] as number) + 6, 12) - 6;
+  const prefix = alt < 0 ? "b".repeat(-alt) : alt > 0 ? "#".repeat(alt) : "";
+  return `${prefix}${num}` as Degree;
 }
 /** Semitones of a degree above the tonic: "b3" → 3, "#4" → 6. */
 export function degreeSemis(degree: Degree): number {
@@ -444,7 +453,12 @@ export function rnRootPc(chord: RnChord, key: KeySpec): number {
 }
 /** Spelled root of a progression chord in a key. */
 export function rnRoot(chord: RnChord, key: KeySpec): string {
-  return spellMidi(60 + rnRootPc(chord, key), key).pc;
+  const pc = rnRootPc(chord, key);
+  const tonic = parsePc(key.tonic);
+  const offset = (chord.of ? parseDegree(chord.of).num - 1 : 0) + (parseDegree(chord.degree).num - 1);
+  const letter = LETTERS[mod(letterIndex(tonic.letter) + offset, 7)] as string;
+  const alt = mod(pc - (LETTER_PC[letter] as number) + 6, 12) - 6;
+  return Math.abs(alt) <= 1 ? pcName(letter, alt) : spellMidi(60 + pc, key).pc;
 }
 /** The diatonic triad (or seventh) on scale degree 1 to 7 of a seven-note mode. */
 export function diatonicChord(key: KeySpec, degreeNo: number, seventh = false): RnChord {
@@ -455,7 +469,7 @@ export function diatonicChord(key: KeySpec, degreeNo: number, seventh = false): 
   const ivs = [at(degreeNo + 1) - root, at(degreeNo + 3) - root, at(degreeNo + 5) - root];
   const quality = qualityOfIntervals(seventh ? [0, ...ivs] : [0, ivs[0] as number, ivs[1] as number]);
   if (!quality) throw new RangeError(`no quality for degree ${degreeNo} of ${key.mode}`);
-  return { degree: DEGREE_BY_SEMITONE[root % 12] as Degree, quality };
+  return { degree: degreeForStep(degreeNo, root), quality };
 }
 export function qualityOfIntervals(intervals: readonly number[]): ChordQuality | null {
   const want = intervals.join(",");

@@ -15,5 +15,6 @@ export const Route = createFileRoute("/session/revive")({
 
 function RouteComponent() {
   const { skill, more } = Route.useSearch();
-  return <RevivePage skillId={skill ?? null} more={more === true} />;
+  const isMore = more === true;
+  return <RevivePage key={`${skill ?? ""}:${isMore ? "1" : "0"}`} skillId={skill ?? null} more={isMore} />;
 }

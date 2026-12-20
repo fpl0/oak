@@ -33,9 +33,11 @@ const ACCS: readonly { acc: Acc; glyph: string; word: string }[] = [
 
 interface Draft {
   letter: (typeof LETTERS)[number] | null;
-  acc: Acc;
-  quality: ChordQuality;
+  acc: Acc | null;
+  quality: ChordQuality | null;
 }
+
+const EMPTY_DRAFT: Draft = { letter: null, acc: null, quality: null };
 
 const otherStyle = (s: ChordStyle): ChordStyle => (s === "jazz" ? "lead-sheet" : "jazz");
 const STYLE_WORD: Record<ChordStyle, string> = { "lead-sheet": "on a lead sheet", jazz: "in jazz glyphs" };
@@ -47,7 +49,7 @@ export function JazzChordAnswer(p: AnswerWidgetProps<"text">) {
   const style: ChordStyle = env.harmony?.chordStyle ?? "lead-sheet";
   const input = useRef<HTMLInputElement>(null);
   const read = jazzReading(value);
-  const [draft, setDraft] = useState<Draft>({ letter: null, acc: "", quality: "maj7" });
+  const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
   const shown: Draft =
     read.state === "ok" && !read.chord.bass
       ? {
@@ -65,11 +67,14 @@ export function JazzChordAnswer(p: AnswerWidgetProps<"text">) {
   useEffect(() => {
     if (p.autoFocus) input.current?.focus();
   }, [p.autoFocus]);
+  useEffect(() => {
+    if (value.trim() === "") setDraft(EMPTY_DRAFT);
+  }, [value]);
 
   const set = (next: Draft) => {
     if (disabled) return;
     setDraft(next);
-    if (next.letter) onChange(composeJazz(`${next.letter}${next.acc}`, next.quality));
+    if (next.letter) onChange(composeJazz(`${next.letter}${next.acc ?? ""}`, next.quality ?? "maj7"));
   };
   const hear = () => {
     if (read.state !== "ok") return;
@@ -113,7 +118,10 @@ export function JazzChordAnswer(p: AnswerWidgetProps<"text">) {
               readOnly={disabled}
               placeholder="e.g. Dm9, G7♭9, C∆7, Bø"
               value={value}
-              onChange={(e) => onChange(e.target.value)}
+              onChange={(e) => {
+                if (e.target.value.trim() === "") setDraft(EMPTY_DRAFT);
+                onChange(e.target.value);
+              }}
               className={clsx(
                 "h-10 w-56 max-w-full rounded-control border-2 border-border bg-surface px-3 text-base text-text placeholder:text-text-3 focus-visible:outline-offset-2",
                 markRing(m),
@@ -185,6 +193,7 @@ export function JazzChordAnswer(p: AnswerWidgetProps<"text">) {
                   type="button"
                   data-enter="native"
                   data-root={l}
+                  disabled={disabled}
                   aria-pressed={shown.letter === l}
                   aria-disabled={disabled || undefined}
                   onClick={() => set({ ...shown, letter: l })}
@@ -194,20 +203,24 @@ export function JazzChordAnswer(p: AnswerWidgetProps<"text">) {
                 </button>
               ))}
               <span aria-hidden className="mx-1 h-5 w-px bg-border" />
-              {ACCS.map((a) => (
-                <button
-                  key={a.word}
-                  type="button"
-                  data-enter="native"
-                  aria-pressed={shown.acc === a.acc && shown.letter !== null}
-                  aria-disabled={disabled || undefined}
-                  aria-label={`Root ${a.word}`}
-                  onClick={() => set({ ...shown, acc: a.acc })}
-                  className={btn(shown.acc === a.acc && shown.letter !== null)}
-                >
-                  <span className="text-base leading-none">{a.glyph}</span>
-                </button>
-              ))}
+              {ACCS.map((a) => {
+                const on = shown.acc === a.acc;
+                return (
+                  <button
+                    key={a.word}
+                    type="button"
+                    data-enter="native"
+                    disabled={disabled}
+                    aria-pressed={on}
+                    aria-disabled={disabled || undefined}
+                    aria-label={`Root ${a.word}`}
+                    onClick={() => set({ ...shown, acc: a.acc })}
+                    className={btn(on)}
+                  >
+                    <span className="text-base leading-none">{a.glyph}</span>
+                  </button>
+                );
+              })}
             </span>
           </div>
           {JAZZ_PICKER_ROWS.map((row) => (
@@ -219,13 +232,14 @@ export function JazzChordAnswer(p: AnswerWidgetProps<"text">) {
               <span className="flex min-w-0 flex-wrap items-center gap-1">
                 {row.qualities.map((q) => {
                   const pq = pickerQuality(q, style);
-                  const on = shown.quality === q && shown.letter !== null;
+                  const on = shown.quality === q;
                   return (
                     <button
                       key={q}
                       type="button"
                       data-enter="native"
                       data-quality={q}
+                      disabled={disabled}
                       aria-pressed={on}
                       aria-disabled={disabled || undefined}
                       aria-label={pq.spoken}

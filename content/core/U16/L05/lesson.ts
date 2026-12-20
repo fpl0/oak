@@ -1,6 +1,6 @@
 // U16.L05 Mixture Lab. A tune does not own its chords: keep every note of a melody, put new chords under it,
-// and the song changes mood without changing its tune. That is reharmonization. A new chord works when the
-// tune's long notes belong to it; with the secondary dominants of U15 and the borrowed chords of U16 the
+// and the song changes mood without changing its tune. That is reharmonization. The tune's long notes can rest on
+// chord tones or add tension over a new bass; with the secondary dominants of U15 and the borrowed chords of U16 the
 // learner has a dozen to choose from, and the ear to tell which kind it hears. The tune is Aura Lee's verse,
 // the folk song of X1 and the L5 gym, played as a soul ballad on a tenor sax (which unlocks here). What the
 // learner has: secondary dominants and where they lead (U15.L02–L06, `fam.har.chromatic` from U15.L06), the
@@ -32,10 +32,10 @@ const C: KeySpec = { tonic: "C", mode: "major" };
 /** One string drives the chords and the bass (U08.L04): change the chords once and the bass follows. */
 const changes = (form: string) => `const changes = "${form}"\n`;
 /** A soul ballad: the chord held on the Rhodes, the upright on the root. */
-const CHORDS = 'chords: chord(changes).voicing().s("rhodes")';
+const CHORDS = 'chords: chord(changes).anchor("c5").mode("below").voicing().s("rhodes").gain(.6)';
 const BASS = 'bass: chord(changes).rootNotes(2).s("upright")';
-/** The tune on tenor sax. `n` counts from 0, so degree 5 is `n` 4, and `-3` is degree 5 below home (G3). */
-const mel = (pattern: string) => `mel: n("${pattern}").scale("C4:major").s("tenor")`;
+/** The tune on tenor sax. `n` counts from 0, so degree 5 is `n` 4, and `-3` is degree 5 below home (G4). */
+const mel = (pattern: string) => `mel: n("${pattern}").scale("C5:major").s("tenor")`;
 const ballad = (form: string, ...lines: string[]) => code(changes(form), CHORDS, BASS, ...lines);
 
 /**
@@ -61,7 +61,7 @@ const THREE_UNDER_D = code(
   changes("<Bb Ab Fm>"),
   CHORDS,
   BASS,
-  'mel: n("[1 1 1@2]").scale("C4:major").s("tenor")',
+  'mel: n("[1 1 1@2]").scale("C5:major").s("tenor")',
 );
 
 /** S4: the second phrase over its plain chords; bars 2 and 4 are editable. */
@@ -83,7 +83,7 @@ const LEAD_SHEET = { melody: "mel", chords: "chords", title: "Aura Lee" } as con
 
 export default defineLesson({
   id: "U16.L05",
-  version: 4,
+  version: 7,
   title: "Mixture Lab",
   objective:
     "I can put new chords under a tune without changing it, and tell a borrowed chord from a secondary dominant by ear.",
@@ -106,13 +106,15 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "same-tune-new-light",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Aura Lee's verse twice, first over its plain chords, then over new ones. Follow the sax: does the tune change at all? Then listen under it to bars 2 and 4: which chords change the colour?",
+          "Sing the sax line across bar 4. Count how many bass notes you hear under that one held note in each take.",
         skills: [{ skill: "E12b", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Replay bar 4 in your head. Check the bass roots against the long C. Which chord makes C sound like it still has somewhere to go?",
         items: [
           { code: PLAIN, caption: "C, Dm, G, C, twice: the plain chords.", bars: 8 },
           {
@@ -132,10 +134,10 @@ export default defineLesson({
       exercise: {
         kind: "predict",
         id: "three-ds",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Bar 6 of the tune is three Ds. Predict which of these three borrowed chords has D in it, so it can go under that bar. Pick your answer, then run it: the Ds play over all three chords.",
+          "The sax plays D three times in bar 6. Which borrowed triad contains D? Spell each chord, choose, then listen to the same Ds over all three.",
         skills: [{ skill: "H13", w: 1 }],
         hints: null,
         tests: [],
@@ -143,9 +145,9 @@ export default defineLesson({
         bars: 3,
         mode: "choose",
         choices: [
-          { id: "b-flat", label: "B♭ major: B♭, D, F" },
-          { id: "a-flat", label: "A♭ major: A♭, C, E♭" },
-          { id: "f-minor", label: "F minor: F, A♭, C" },
+          { id: "b-flat", label: "B♭ major" },
+          { id: "a-flat", label: "A♭ major" },
+          { id: "f-minor", label: "F minor" },
         ],
         correct: ["b-flat"],
       },
@@ -181,9 +183,9 @@ export default defineLesson({
             q: "choice",
             prompt: "What is the D7 of bar 2?",
             options: [
-              { id: "secondary", label: "A secondary dominant: the V7 of the G7 that follows" },
-              { id: "borrowed", label: "A borrowed chord from C minor" },
-              { id: "own", label: "The key's own chord on degree 2" },
+              { id: "secondary", label: "A secondary dominant leading to G7" },
+              { id: "borrowed", label: "A chord borrowed from C minor" },
+              { id: "own", label: "The key’s own chord on degree 2" },
             ],
             correct: ["secondary"],
           },
@@ -225,10 +227,7 @@ export default defineLesson({
         key: C,
         prompt:
           "The verse's second phrase over its plain chords: C, Dm, G, C. The target keeps the tune and changes bars 2 and 4. Find the target's chords by ear, bass first, and write them in `changes`: one chord in bar 2, two chords in bar 4, the first of them C.",
-        skills: [
-          { skill: "H13", w: 0.6 },
-          { skill: "E12b", w: 0.4 },
-        ],
+        skills: [{ skill: "H13", w: 1 }],
         code: { starter: MODIFY_STARTER },
         reference: { solutions: [MODIFY_SOLUTION], bars: 4 },
         // A chord is its notes: the pitch classes at each onset and the lowest one (contracts §6.7); `durations`:
@@ -238,7 +237,7 @@ export default defineLesson({
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         feedbackText: {
           "harmony.pcset":
-            "Bar {bar}: your chord has {got}; the target has {exp}. Hum the target's bass in that bar first, then find the chord on it that holds the tune's long note.",
+            "Bar {bar}: your chord has {got}, which does not match the target's chord. Hum the target's bass in that bar first, then find the chord on it that holds the tune's long note.",
         },
         srs: [
           { family: "fam.har.bass", mode: "review-if-due" },
@@ -294,6 +293,7 @@ export default defineLesson({
     {
       id: "S5",
       kind: "ear",
+      earTrials: 5,
       title: "Find the visitor",
       minutes: 1.5,
       graded: true,
@@ -304,18 +304,20 @@ export default defineLesson({
         version: 1,
         role: "check",
         prompt:
-          "Five loops of four bars. Each has one chord from outside the key: the sad IV, ♭VI or ♭VII. Answer the question each loop shows: pick the bar that holds that chord, or, where the bar is marked, pick which chord it is.",
+          "Five loops of four bars. Each has one chord from outside the key: either a secondary dominant (V7/V, V7/vi, V7/ii or V7/IV) or a borrowed chord (iv, ♭VI or ♭VII). Answer the question each loop shows: which bar holds the outside chord, which chord it is, or whether it is a secondary dominant or a borrowed chord.",
         skills: [
           { skill: "E12b", w: 0.7 },
           { skill: "H13", w: 0.3 },
         ],
         hints: [
-          { text: "Three bars sit inside the key. Which one sounds as if the light had dimmed?" },
           {
-            text: "Each of the three carries a lowered note: iv and ♭VI hold ♭6 (le), ♭VII holds ♭7 (te). Listen for the bar whose colour darkens.",
+            text: "Three bars stay inside the key. Listen for the one bar that brings a note from outside: either a bright push into the next chord, or a darker shift in colour.",
           },
           {
-            text: "Hear it again, slower, and hum the bass of that bar: iv stands on 4, ♭VI on ♭6, a half step above 5, and ♭VII on ♭7, a whole step under home.",
+            text: "Tell the two kinds apart by how the chord moves: a secondary dominant leans forward into its target a 5th below (with a raised note or ♭7 pulling by half step), while a borrowed chord (iv, ♭VI or ♭VII) darkens the key with ♭6 or ♭7.",
+          },
+          {
+            text: "Hear it again, slower, and follow the bass and the outside note: secondary dominants resolve straight to V, vi, ii or IV; borrowed chords stand on 4 (iv), ♭6 (♭VI) or ♭7 (♭VII).",
             replay: { rate: 0.75 },
           },
           "auto",
@@ -402,8 +404,6 @@ export default defineLesson({
             anyOf: ["snd.tenor"],
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
         hints: ladder(
           "Two chords must come from outside the key. Which bars hold one long note? Those are the easiest places to try one.",
           "Bar 4 and bar 8 hold C, bars 2 and 6 lean on D. Find chords from C minor, or a V7 of the next chord, that contain those notes.",
@@ -431,8 +431,8 @@ export default defineLesson({
             response: {
               code: code(
                 changes("<C [Am7 D7] G7 [Ab Bb] C Bb [Dm7 G7] [C Fm]>"),
-                'chords: chord(changes).voicing().struct("x ~ x x").s("rhodes")',
-                'bass: chord(changes).rootNotes(2).s("fingerbass")',
+                'chords: chord(changes).anchor("g4").voicing().struct("x ~ x x").s("rhodes").gain(.6)',
+                'bass: chord(changes).rootNotes(2).s("fingerbass").lpf(700)',
                 TUNE,
               ),
             },

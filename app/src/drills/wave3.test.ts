@@ -3,7 +3,14 @@
 // checked against the engine's own trials and against headless Strudel.
 import { describe, expect, test } from "bun:test";
 import type { Answer, Degree, DrillSession, FamilyDef, FamilyState, Trial } from "@oak/api";
-import { createRegistry, DEFAULT_PROFILE, generateTrial, gradeTrial, parseMiniCode } from "@oak/drills";
+import {
+  createRegistry,
+  DEFAULT_PROFILE,
+  generateTrial,
+  gradeTrial,
+  listenBlock,
+  parseMiniCode,
+} from "@oak/drills";
 import { midisOf } from "@oak/grader/testing";
 import { labelPitch } from "@oak/theory";
 import { families } from "../../../content/families.ts";
@@ -16,6 +23,7 @@ import {
   ladderCents,
   levelLine,
   planDrillSet,
+  reviewCategories,
   sungResolutionOf,
   surfaceOf,
   trialRecord,
@@ -75,6 +83,31 @@ function setOf(familyId: string, level: number, quiet = false, sungResolutions =
 }
 
 describe("the way home (FET resolution)", () => {
+  test("the first degree preview and every response pad use the same introductory contrast", () => {
+    const id = "fam.deg.fet-major";
+    const family = registry.family(id);
+    const open = ["deg.1", "deg.3", "deg.5"];
+    const session = {
+      setId: "major-introduction",
+      levels: { [id]: 1 },
+      openCategories: { [id]: open },
+      trialsPlanned: 8,
+    };
+    for (const remaining of [2, 1, 0]) {
+      const state = { blockedRemaining: remaining, categoryStats: {}, openCategories: open };
+      const categories = reviewCategories(family.def, 1, state);
+      const expected = remaining === 2 ? ["1", "5"] : ["1", "3", "5"];
+      const examples = listenBlock(family, 1, 123, categories);
+      expect(new Set(examples.map((e) => e.caption))).toEqual(new Set(expected.map((d) => `deg.${d}`)));
+      const { trials } = planDrillSet(family, session, state, DEFAULT_PROFILE);
+      for (const { trial } of trials) {
+        expect(surfaceOf(trial, family.def)).toMatchObject({
+          kind: "widget",
+          spec: { ui: "degree-pad", set: expected },
+        });
+      }
+    }
+  });
   test("paths follow ux §4.2: 2–4 step down, 5–7 step up to 1′", () => {
     expect(homeSemitones("2")).toEqual([2, 0]);
     expect(homeSemitones("3")).toEqual([4, 2, 0]);
@@ -223,7 +256,9 @@ describe("melodic dictation", () => {
       expect(surface.kind === "widget" && surface.spec.ui).toBe("code");
       const starter = codeStarterOf(t);
       const ak = t.params.answerKey as { key: { tonic: string; mode: string }; octave: number };
-      expect(starter).toBe(`n("").scale("${ak.key.tonic}${ak.octave}:${ak.key.mode}").s("piano")`);
+      expect(starter).toBe(
+        `mel: n("~ ~ ~ ~").scale("${ak.key.tonic}${ak.octave}:${ak.key.mode}").s("piano")`,
+      );
       // Write the heard notes as n steps in the learner's dialect (quarters here; the grader compares onsets).
       const src = targetMidisOf(t);
       const tonic = (trialTonicMidi(t) ?? 0) as number;
@@ -231,7 +266,7 @@ describe("melodic dictation", () => {
       const parsedTarget = t.events.filter((e) => e.track === "mel");
       expect(parsedTarget.length).toBe(src.length);
       // Strudel and the drills' reader agree on what the starter-shaped code plays.
-      const code = starter.replace('n("")', 'n("0 2 4 7")');
+      const code = starter.replace('n("~ ~ ~ ~")', 'n("0 2 4 7")');
       const heard = await midisOf(code);
       const parsed = parseMiniCode(code, 1);
       expect(parsed.ok && parsed.events.map((e) => e.midi)).toEqual(heard);
@@ -242,7 +277,7 @@ describe("melodic dictation", () => {
     const t = trialAt("fam.mel.dictation", 4, 3);
     const starter = codeStarterOf(t);
     expect(mineOf(t, starter)).toBeNull();
-    const mine = mineOf(t, starter.replace('n("")', 'n("0 1 2 3")'));
+    const mine = mineOf(t, starter.replace('n("~ ~ ~ ~")', 'n("0 1 2 3")'));
     expect(mine?.length).toBe(4);
     const r = gradeTrial(
       registry.family("fam.mel.dictation" as never),
@@ -396,9 +431,7 @@ describe("honest levels", () => {
     const d = def("fam.deg.fet-major");
     const st = (level: number, maxOpenLevel: number) => ({ level, maxOpenLevel }) as FamilyState;
     // At the highest open level, the line names the lesson that opens the next one.
-    expect(levelLine(d, undefined)).toMatch(
-      /^Level 1 of 7 · (level 2 opens with U\d\d\.L\d\d|up to level 1 for now)$/,
-    );
+    expect(levelLine(d, undefined)).toMatch(/^Level 1 of 7( · level 2 opens with U\d\d\.L\d\d)?$/);
     expect(levelLine(d, st(2, 3))).toBe("Level 2 of 7 · up to level 3 for now");
     expect(levelLine(d, st(7, 7))).toBe("Level 7 of 7");
   });

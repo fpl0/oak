@@ -105,7 +105,7 @@ test("a U06 day: the bass-degree set in the warm-up, the Four-Chord Schema, the 
   await page.keyboard.press("Shift+R");
   await expect(lens).toHaveAttribute("aria-pressed", "true");
   await expect(band.locator(".oak-chord-rn").first()).toBeVisible();
-  const numerals = await band.locator(".oak-chord-rn").allTextContents();
+  const numerals = await band.locator(".oak-chord-rn:visible").allTextContents();
   for (const rn of ["I", "V", "vi", "IV"]) expect(numerals).toContain(rn);
   await shootAll(page, "w4-journey-studio-numerals");
   expectClean(w);
@@ -124,7 +124,7 @@ test("the U06 checkpoint as a daily session, to a pass", async ({ page, request 
   const { passed } = await walkCheckpoint(page);
   expect(passed).toBe(true);
   await shootAll(page, "w4-journey-u06cp-result");
-  await page.getByTestId("checkpoint-result").getByRole("button").first().click();
+  await page.getByTestId("checkpoint-result").getByRole("button", { name: "On to the coda" }).click();
   await coda(page, { unlocks: "auto" });
   const progress = await api<{ checkpoints: { cpId: string; status: string }[] }>(
     request,

@@ -16,6 +16,15 @@ describe("realismSpec", () => {
     });
     expect(isCleanRealism(realismSpec(1))).toBe(false);
   });
+  test("songSwing applies from R0 and supersedes realism-only swung", () => {
+    const r0 = realismSpec(0, { songSwing: { amount: 1 / 3, unitsPerBar: 4 } });
+    expect(isCleanRealism(r0)).toBe(false);
+    expect(r0.songSwing).toEqual({ amount: 1 / 3, unitsPerBar: 4 });
+    expect(r0.swing).toBeNull();
+    const r2 = realismSpec(2, { swung: true, songSwing: { amount: 1 / 3 } });
+    expect(r2.songSwing).toEqual({ amount: 1 / 3 });
+    expect(r2.swing).toBeNull();
+  });
   test("the not-built error is typed", () => {
     const e = new StrudelNotBuiltError("x");
     expect(e.code).toBe("strudel_not_built");

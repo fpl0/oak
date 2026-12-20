@@ -74,7 +74,7 @@ describe("AC2's brief", () => {
     ]);
     const [ext, swing, top, rhodes, tempo, bars, tune, lean, tensions] = brief.rubric;
     expect(tune).toMatchObject({ min: 1, roles: ["melody"] });
-    expect(ext).toMatchObject({ fn: "extended-share", params: { harmony: "@chords", minRatio: 0.6 } });
+    expect(ext).toMatchObject({ fn: "extended-share", params: { harmony: "chords", minRatio: 0.6 } });
     expect(swing).toMatchObject({ track: ["hats", "@drums"], subdivision: 16, ratio: [1.2, 2.4] });
     expect(top).toMatchObject({ track: "chords", maxMovePerVoice: 2, voice: "top", minRatio: 0.8 });
     expect(rhodes).toMatchObject({ contains: ["snd.rhodes"], track: "chords" });
@@ -145,6 +145,18 @@ describe("the music the brief states, by running it", () => {
     expect(swingRatio(0.2)).toBeCloseTo(1.5, 9);
     expect(swingRatio(1 / 3)).toBeCloseTo(2, 9);
   });
+  test("16th-note kicks align with the swung 16th hi-hat grid across jazzSoul, pop, indie, and beyond", async () => {
+    for (const name of ["jazzSoul", "pop", "indie", "beyond"] as const) {
+      const r = await evaluate(AC2_PIECES[name], 1);
+      expect(r.ok).toBe(true);
+      const hatOnsets = r.events.filter((e) => e.track === "hats").map((e) => e.onset);
+      const kickOnsets = r.events.filter((e) => e.track === "kick").map((e) => e.onset);
+      expect(kickOnsets.length).toBeGreaterThanOrEqual(3);
+      for (const k of kickOnsets) {
+        expect([name, k, hatOnsets.some((h) => Math.abs(h - k) < 1e-6)]).toEqual([name, k, true]);
+      }
+    }
+  });
   test("at 76 BPM `.late(.006)` is 19 ms (a feel) and `.late(1/32)` is 99 ms (a displacement)", () => {
     expect(Math.round(lateMs(0.006, 76))).toBe(19);
     expect(Math.round(lateMs(1 / 32, 76))).toBe(99);
@@ -184,6 +196,13 @@ describe("AC2 on the real grader (capstone mode)", () => {
       const r = await grade(AC2_PIECES[piece], key);
       expect([r.status, failing(r)]).toEqual(["pass", open ?? []]);
     });
+  test("comping on the backbeat carries extensions just as it does on beat 1", async () => {
+    expect((await grade(AC2_PIECES.offbeat)).status).toBe("pass");
+  });
+  test("three bars of notes can leave room for the Rhodes to answer", async () => {
+    const r = await grade(AC2_PIECES.sparse);
+    expect(r.status).toBe("pass");
+  });
   test("the starter fails on the hats and the length: the drums and the tune are session 2's", async () => {
     const r = await grade(AC2_PIECES.template);
     expect(failing(r)).toEqual(["swing", "bars", "tune", "lean", "tensions"]);
@@ -196,6 +215,8 @@ describe("AC2 on the real grader (capstone mode)", () => {
       "voiced by the dictionary",
     ],
     ["leaping", "a hand voicing whose top leaps at three changes", "voice-leading", "it leaps 5"],
+    ["twoBars", "two bars of extensions, then six silent bars", "extensions", "25% of the bars"],
+    ["choirColour", "only the pad plays the extensions", "extensions", "0% of the bars"],
     ["triads", "triads only", "extensions", "0% of the bars"],
     ["straight", "straight 16ths", "swing", "straight 16ths"],
     [
@@ -204,20 +225,13 @@ describe("AC2 on the real grader (capstone mode)", () => {
       "swing",
       "straight 16ths",
     ],
-    [
-      "silentHats",
-      "swung hats at gain 0: nothing heard, the kick is straight",
-      "swing",
-      "plays straight 16ths",
-    ],
+    ["silentHats", "swung hats at gain 0: nothing heard, the kick is straight", "swing", "hi-hat"],
+    ["drumSwap", "the kick on the hats line", "swing", "hi-hat"],
+    ["onlyOne", "one isolated note", "tune", "at least 3 bars"],
+    ["unison", "one pitch rearticulated over eight bars", "tune", "one note"],
     ["piano", "the chords on the piano, the Rhodes doubling the tune", "rhodes", "no rhodes in `chords`"],
     ["fast", "104 BPM", "tempo", "104 BPM"],
-    [
-      "buriedTune",
-      "the tune at gain .03, more than 24 dB under the band (W7 gate)",
-      "tune",
-      "no melody part",
-    ],
+    ["buriedTune", "the tune at gain .03, more than 24 dB under the band (W7 gate)", "tune", "Add a melody"],
   ];
   for (const [piece, name, rule, says] of fails)
     test(`fails on ${rule}: ${name}`, async () => {
@@ -247,5 +261,25 @@ describe("AC2 on the real grader (capstone mode)", () => {
     expect(detail(r, "lean")).toContain("99 ms");
     // At .006 of a bar (19 ms) the same snare is a feel.
     expect(failing(await grade(AC2_PIECES.jazzSoul))).not.toContain("lean");
+  });
+  test("passing melodies and keys avoid m2/b9 clashes against the hand-voiced chords", async () => {
+    const frac = (s: string) => {
+      const [a, b] = s.split("/").map(Number);
+      return b ? (a as number) / b : (a as number);
+    };
+    for (const name of ["jazzSoul", "funk", "pop", "indie", "beyond"] as const) {
+      const ev = await evaluate(AC2_PIECES[name], 8);
+      const upper = ev.events.filter((e) => /^(mel|keys)$/.test(e.track) && e.midi !== null);
+      const ch = ev.events.filter((e) => e.track === "chords" && e.midi !== null);
+      const clashes = upper.flatMap((m) =>
+        ch
+          .filter((c) => frac(c.begin) < frac(m.end) - 1e-6 && frac(c.end) > frac(m.begin) + 1e-6)
+          .filter((c) => {
+            const d = Math.abs((c.midi as number) - (m.midi as number));
+            return d === 1 || d === 13;
+          }),
+      );
+      expect([name, clashes.length]).toEqual([name, 0]);
+    }
   });
 });

@@ -227,6 +227,7 @@ export class PitchTracker {
         seg.dipAt = -1;
         this.closeSegment();
         this.seg = { frames: [f], lagged: false, dipAt: -1 };
+        this.trail = [f.midi];
         return;
       }
     }

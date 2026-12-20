@@ -20,15 +20,17 @@ const searchSchema = z.object({
   scraps: flag,
   /** Oak 2.0 W3 (S6): the Habits tab. */
   habits: flag,
-  /** Oak 2.0 W3 (S6): the Catalogs tab; `outside` opens "Outside your lane" (offered on Today). */
+  /** Oak 2.0 W3 (S6): the Catalogs tab. */
+  catalogs: flag,
+  /** Oak 2.0 W3 (S6): deep link to the Catalogs tab; `outside` opens "Outside your lane" (offered on Today). */
   catalog: z.enum(["new", "outside"]).optional().catch(undefined),
 });
 
 /** The search that shows a sketchbook tab. */
-function searchOfTab(tab: BookTab): { scraps?: true; habits?: true; catalog?: "new" } {
+export function searchOfTab(tab: BookTab): { scraps?: true; habits?: true; catalogs?: true } {
   if (tab === "scraps") return { scraps: true };
   if (tab === "habits") return { habits: true };
-  if (tab === "catalogs") return { catalog: "new" };
+  if (tab === "catalogs") return { catalogs: true };
   return {};
 }
 
@@ -43,12 +45,14 @@ function StudioRoute() {
     try: tryTool,
     scraps: wantsScraps,
     habits: wantsHabits,
+    catalogs: wantsCatalogs,
     catalog,
   } = Route.useSearch();
   const navigate = useNavigate();
   if (tryTool)
     return (
       <TryTool
+        key={tryTool}
         toolId={tryTool}
         onHandled={() => void navigate({ to: "/studio", search: {}, replace: true })}
       />
@@ -58,6 +62,7 @@ function StudioRoute() {
       wantsNew={wantsNew === true}
       wantsScraps={wantsScraps === true}
       wantsHabits={wantsHabits === true}
+      wantsCatalogs={wantsCatalogs === true}
       wantsCatalog={catalog ?? null}
       onTabChange={(tab) => void navigate({ to: "/studio", search: searchOfTab(tab), replace: true })}
       onNewHandled={() => void navigate({ to: "/studio", search: {}, replace: true })}

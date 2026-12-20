@@ -54,7 +54,7 @@ function constant(node: Node): number | null {
         case "**":
           return a ** b;
         case "<<":
-          return a * 2 ** b;
+          return (a | 0) << (b & 31);
         default:
           return null;
       }
@@ -125,7 +125,12 @@ export const largestNumber = (code: string): number => readSource(code).largest;
  * `form: false` reads a learner's code that needs no form of its own: a unit song's take or live Make, whose length
  * is the song's (spec §5.2).
  */
-export function checkSource(code: string, authored = false, form = !authored): number | null {
+export function checkSource(
+  code: string,
+  authored = false,
+  form = !authored,
+  loopBars?: number,
+): number | null {
   const diagnostics = (authored ? lintStrict : lintBase)(code).filter((d) => d.severity === "error");
   if (diagnostics.length)
     throw new PieceRenderError(
@@ -146,7 +151,10 @@ export function checkSource(code: string, authored = false, form = !authored): n
     );
   if (authored || !form) return null;
   const sections = sectionsFromAst(code);
-  const bars = sections && ("totalBars" in sections ? sections.totalBars : sections.arrangedBars);
+  // An independent loop can name its end in Studio. Keep the original source intact (including
+  // comments, unlabelled patterns and rests), under exactly the same bounds as a form.
+  // Never mask a broken or overlong arrangement with the loop length.
+  const bars = sections ? ("totalBars" in sections ? sections.totalBars : sections.arrangedBars) : loopBars;
   if (!bars)
     throw new PieceRenderError(
       "length",

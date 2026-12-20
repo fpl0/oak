@@ -39,7 +39,7 @@
 // are straight sixteenth grooves the learner writes). The harmony is the unit's: minor seventh chords and the Bands' i7
 // VI^7 III^7 VII7, voiced the same way in every flavour (a flavour changes sounds, grooves and comp rhythms): Em7 E3 G3
 // B3 D4, C^7 C3 E3 G3 B3, G^7 G3 B3 D4 F#4, D7 D3 F#3 A3 C4, Am7 C3 E3 G3 A3, F^7 F3 A3 C4 E4, G7 F3 G3 B3 D4, Dm7 D3
-// F3 A3 C4, Gm7 F3 G3 Bb3 D4. The clav plays Em7 E4 G4 B4 D5, Cm Eb4 G4 C5, Dm7 C4 D4 F4 A4, Gm7 D4 F4 G4 Bb4; the
+// F3 A3 C4, Gm7 F3 G3 Bb3 D4. The clav plays Em7 G3 B3 D4 E4, Cm G3 Bb3 C4 Eb4, Dm7 F3 A3 C4 D4, Gm7 F3 G3 Bb3 D4; the
 // guitar's triads sit under it (G3 B3 E4 over Em7 and C^7, G3 C4 Eb4 over Cm7…). Under every chord the bass sounds its
 // root, fifth or octave (Bb, the seventh, under Cm7 in the break), so every chord reads as itself. The tune and the
 // bass hold no note a half step from a chord tone sounding with them, in any flavour (AUTHORING §13); the tune and the
@@ -125,16 +125,16 @@ interface Chord {
   gtr?: string;
 }
 const CHORD: Readonly<Record<ChordName, Chord>> = {
-  Em: { r: "e2", f: "b2", o: "e3", s: "d3", low: "e3,g3,b3,d4", keys: "e4,g4,b4,d5", gtr: "g3,b3,e4" },
-  C: { r: "c2", f: "g2", o: "c3", low: "c3,e3,g3,b3", gtr: "g3,b3,e4" },
+  Em: { r: "e2", f: "b2", o: "e3", s: "d3", low: "g3,b3,d4,e4", keys: "g3,b3,d4,e4", gtr: "g3,b3,e4" },
+  C: { r: "c2", f: "g2", o: "c3", low: "e3,g3,b3,c4", gtr: "g3,b3,e4" },
   G: { r: "g2", f: "d2", o: "g1", low: "g3,b3,d4,f#4", gtr: "g3,b3,d4" },
-  D: { r: "d2", f: "a2", o: "d3", low: "d3,f#3,a3,c4", gtr: "f#3,a3,d4" },
-  Am: { r: "a1", f: "e2", o: "a2", low: "c3,e3,g3,a3" },
+  D: { r: "d2", f: "a2", o: "d3", low: "f#3,a3,c4,d4", gtr: "f#3,a3,d4" },
+  Am: { r: "a1", f: "e2", o: "a2", low: "e3,g3,a3,c4" },
   F: { r: "f1", f: "c2", o: "f2", low: "f3,a3,c4,e4" },
   G7: { r: "g1", f: "d2", o: "g2", low: "f3,g3,b3,d4" },
-  Cm: { r: "c2", f: "g2", o: "c3", s: "bb2", low: "c3,eb3,g3,bb3", keys: "eb4,g4,c5", gtr: "g3,c4,eb4" },
-  Dm: { r: "d2", f: "a2", o: "d3", low: "d3,f3,a3,c4", keys: "c4,d4,f4,a4", gtr: "f3,a3,d4" },
-  Gm: { r: "g1", f: "d2", o: "g2", low: "f3,g3,bb3,d4", keys: "d4,f4,g4,bb4", gtr: "g3,bb3,d4" },
+  Cm: { r: "c2", f: "g2", o: "c3", s: "bb2", low: "eb3,g3,bb3,c4", keys: "g3,bb3,c4,eb4", gtr: "g3,c4,eb4" },
+  Dm: { r: "d2", f: "a2", o: "d3", low: "f3,a3,c4,d4", keys: "f3,a3,c4,d4", gtr: "f3,a3,d4" },
+  Gm: { r: "g1", f: "d2", o: "g2", low: "f3,g3,bb3,d4", keys: "f3,g3,bb3,d4", gtr: "g3,bb3,d4" },
 };
 const VERSE: ChordName[] = ["Em", "C", "G", "D"];
 const BRIDGE: ChordName[] = ["Am", "F", "C", "G7"];

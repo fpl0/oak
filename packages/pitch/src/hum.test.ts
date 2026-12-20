@@ -664,6 +664,60 @@ describe("draftFromHum, Wave 5", () => {
     expect(defaultKeepDegrees("minor")).toEqual(["6", "7"]);
     expect(defaultKeepDegrees("major")).toEqual([]);
   });
+
+  test("Cb and B# keys pick the right written octave instead of shifting by an octave", () => {
+    // Cb4 = MIDI 59, Db4 = 61, Eb4 = 63, Fb4 = 64
+    const cb = draftFromHum(
+      sung(
+        [
+          [59, 0, 1],
+          [61, 1, 1],
+          [63, 2, 1],
+          [64, 3, 1],
+        ],
+        100,
+      ),
+      { key: { tonic: "Cb", mode: "major" }, bpm: 100 },
+    );
+    expect(cb.scale).toBe("Cb4:major");
+    expect(cb.notes.map((n) => n.step)).toEqual(["0", "1", "2", "3"]);
+
+    // B#3 = MIDI 60, C##4 = 62, D##4 = 64
+    const bs = draftFromHum(
+      sung(
+        [
+          [60, 0, 1],
+          [62, 1, 1],
+          [64, 2, 2],
+        ],
+        100,
+      ),
+      { key: { tonic: "B#", mode: "major" }, bpm: 100 },
+    );
+    expect(bs.scale).toBe("B#3:major");
+    expect(bs.notes.map((n) => n.step)).toEqual(["0", "1", "2"]);
+  });
+
+  test("humToDraft honours minNoteSec < 0.1 and derives windowSec from frame hop (44.1 kHz)", () => {
+    const sr = 44100;
+    const parts = [
+      silence(0.25, sr, -60),
+      tone({ hz: 440 * 2 ** ((60 - 69) / 12), seconds: 0.08, sampleRate: sr, wave: "voice", amp: 0.4 }),
+      silence(0.22, sr, -60),
+      tone({ hz: 440 * 2 ** ((64 - 69) / 12), seconds: 0.08, sampleRate: sr, wave: "voice", amp: 0.4 }),
+      silence(0.3, sr, -60),
+    ];
+    const fr = analyze(concat(parts), sr);
+    const d = humToDraft(fr, {
+      key: C,
+      bpm: 100,
+      downbeat: 0.25,
+      minNoteSec: 0.05,
+    });
+    expect(d.sung.length).toBe(2);
+    expect(d.notes.map((n) => n.midi)).toEqual([60, 64]);
+    expect(Math.abs((d.sung[0]?.start ?? 0) - 0.25)).toBeLessThan(0.03);
+  });
 });
 
 function r9(x: number): number {

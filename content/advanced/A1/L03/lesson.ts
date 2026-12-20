@@ -42,7 +42,7 @@ const ladder = (nudge: string, pointer: string, partial: string): HintLadder => 
 
 /** The A1 loop (A1.L01): three drum lines, a bass in note names, a riff in degrees. */
 const DRUMS = ['kick: s("bd ~ bd ~")', 'snare: s("~ sd ~ sd")', 'hats: s("hh*8").gain(.5)'];
-/** C | F under the Band's I | IV: root, root, the 5th below (g1 under C, c2 under F). */
+/** C | F under the Band's I | IV: root, root, the chord's 5th (G1 below C2, C2 above F1). */
 const BASS_NOTES = "<[c2 ~ c2 g1] [f1 ~ f1 c2]>";
 /** G G E G – E C – | A A F A – F C –: every note on a beat is in the Band's chord (C, then F). */
 const RIFF = "<[4 4 2 4 ~ 2 0 ~] [5 5 3 5 ~ 3 0 ~]>";
@@ -54,17 +54,29 @@ const riffLong = (tail: string) => `mel: n("${RIFF_LONG}").scale("C4:major")${ta
 
 /** The loop as A1.L02 leaves it: filtered, every note in its default shape. The Make's starter. */
 const FILTERED = code(...DRUMS, bass('.s("sawtooth").lpf(500)'), riff('.s("square").lpf(2000).gain(.8)'));
+/** Keep the quarter-note riff, wave, gain and filters identical across the listening passes. */
+const UNCHANGED = code(
+  ...DRUMS,
+  bass('.s("sawtooth").lpf(500)'),
+  riffLong('.s("square").lpf(2000).gain(.4)'),
+);
+const PLUCKED = code(
+  ...DRUMS,
+  bass('.s("sawtooth").lpf(500).decay(.2).sustain(0)'),
+  riffLong('.s("square").lpf(2000).gain(.4)'),
+);
 /** The hook: a plucked bass under a riff that swells in and rings on. */
 const SHAPED = code(
   ...DRUMS,
   bass('.s("sawtooth").lpf(500).decay(.2).sustain(0)'),
-  riffLong('.s("square").attack(.3).release(.8).gain(.7)'),
+  riffLong('.s("square").lpf(2000).attack(.3).release(.8).gain(.4)'),
 );
 
 /** S2: one held c4, its start slower each bar. */
-const SWELL = 'mel: note("c4").s("sawtooth").attack("<0 .1 .3 .6>").gain(.7)';
+const SWELL = 'mel: note("c4").s("sawtooth").lpf(2000).attack("<0 .1 .3 .6>").gain(.4)';
 /** S3: one quarter note with all four stages set. */
-const ONE_NOTE = 'mel: note("c4 ~ ~ ~").s("sawtooth").attack(.3).decay(.2).sustain(.5).release(.8).scope()';
+const ONE_NOTE =
+  'mel: note("c4 ~ ~ ~").s("sawtooth").attack(.3).decay(.2).sustain(.5).release(.8).gain(.5).scope()';
 
 /** S4: the bass over the drums; only its shape changes. */
 const bassWith = (tail: string) => code(...DRUMS, bass(`.s("sawtooth").lpf(500)${tail}`));
@@ -72,8 +84,24 @@ const PLUCK_STARTER = bassWith("⟪⟫");
 const PLUCK_SOLUTION = bassWith(".decay(.2).sustain(0)");
 
 /** S5: the riff on quarter notes over the drums; only its shape changes. */
-const padWith = (tail: string) => code(...DRUMS, riffLong(`.s("square")${tail}.gain(.7)`));
+const padWith = (tail: string) => code(...DRUMS, riffLong(`.s("square").lpf(2000)${tail}.gain(.4)`));
 const PAD_STARTER = padWith("⟪⟫");
+// SuperDough compares the resulting stages. Allow equivalent controls and pairs,
+// while keeping the starter's pitch, instrument, gain, timing and filters intact.
+const SHAPE_CALLS = [
+  "attack",
+  "decay",
+  "sustain",
+  "release",
+  "att",
+  "dec",
+  "sus",
+  "rel",
+  "ad",
+  "ar",
+  "ds",
+  "adsr",
+];
 const PAD_SOLUTION = padWith(".attack(.3).release(.8)");
 
 /**
@@ -97,11 +125,11 @@ const SYNTH_KICK_LOOP = code(
 
 const NONE = { roll: false, staff: false, keyboard: false } as const;
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
-const CHORDS = { band: "band.two-chord-vamp", tracks: ["chords"] } as const;
+const CHORDS = { band: "band.two-chord-vamp", tracks: ["chords"], feel: "straight" } as const;
 
 export default defineLesson({
   id: "A1.L03",
-  version: 4,
+  version: 7,
   title: "Envelopes",
   objective:
     "I can shape how each note starts, falls, holds and ends with `.attack() .decay() .sustain() .release()`.",
@@ -124,20 +152,19 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "pluck-and-swell",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen to the edges of each note in loop 2: how each bass note ends, and how each riff note begins.",
+          "Listen for the gaps between low notes. When do they grow? Now listen for a high note that seems to hang in the air.",
         skills: [{ skill: "D04", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Sing a low note and a high note from the last loop. How does each one start and stop? Check where those changes appear in the code.",
         items: [
-          { code: FILTERED, caption: "Loop 1: the loop as Filters left it.", bars: 2 },
-          {
-            code: SHAPED,
-            caption: "Loop 2: the same sounds, the riff on fewer and longer notes.",
-            bars: 2,
-          },
+          { code: UNCHANGED, caption: "Listen to each note’s edges.", bars: 2 },
+          { code: PLUCKED, caption: "A fast decay clears space between bass notes.", bars: 2 },
+          { code: SHAPED, caption: "The riff swells in and rings on.", bars: 2 },
         ],
       },
     },
@@ -243,10 +270,10 @@ export default defineLesson({
       exercise: {
         kind: "code-modify",
         id: "pluck-the-bass",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
-          "In the target each bass note hits, then falls to nothing in a fraction of a second, even while it is held: a pluck. Add envelope controls to the bass line to give it that shape. Done when your fall time and held level are close to the target's.",
+          "In the target each bass note hits, then fades to silence in a fraction of a second, even while held. That’s a pluck. Change only the bass envelope. Match the fall time and held level by ear, keeping the start quick and the tail short.",
         skills: [{ skill: "D04", w: 1 }],
         code: { starter: PLUCK_STARTER },
         reference: { solutions: [PLUCK_SOLUTION], bars: 2 },
@@ -256,9 +283,15 @@ export default defineLesson({
           controls: [
             { control: "decay", scale: "linear", tol: 0.1 },
             { control: "sustain", scale: "linear", tol: 0.1 },
+            { control: "attack", scale: "linear", tol: 0.01 },
+            { control: "release", scale: "linear", tol: 0.02 },
           ],
         },
-        constraints: [{ c: "edit-only-regions", feedback: "code.edit-outside" }],
+        constraints: [{ c: "edit-only-regions", allowedCalls: SHAPE_CALLS, feedback: "code.edit-outside" }],
+        feedbackText: {
+          "code.edit-outside":
+            "Use only envelope controls on the bass. Keep the notes, wave, filter, volume and timing as they are.",
+        },
         target: { audible: true, showRoll: false },
         hints: ladder(
           "Compare one target note with yours. The target's start and tail sound like yours; which stages are left: the fall, the hold, or both?",
@@ -314,10 +347,10 @@ export default defineLesson({
       exercise: {
         kind: "code-modify",
         id: "swell-the-riff",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
-          "The riff plays longer notes: G and E, then A and F. In the target each note swells in and rings on after it ends. Add the two controls for the start and the tail to the mel line, and set them by ear. Done when both are close to the target's.",
+          "The riff plays G and E, then A and F. In the target each note swells in, holds at full level and rings on after it ends. Change only the envelope on the mel line. Match the start and tail by ear and keep the held sound full.",
         skills: [{ skill: "D04", w: 1 }],
         code: { starter: PAD_STARTER },
         reference: { solutions: [PAD_SOLUTION], bars: 2 },
@@ -327,9 +360,14 @@ export default defineLesson({
           controls: [
             { control: "attack", scale: "linear", tol: 0.15 },
             { control: "release", scale: "linear", tol: 0.3 },
+            { control: "sustain", scale: "linear", tol: 0.1 },
           ],
         },
-        constraints: [{ c: "edit-only-regions", feedback: "code.edit-outside" }],
+        constraints: [{ c: "edit-only-regions", allowedCalls: SHAPE_CALLS, feedback: "code.edit-outside" }],
+        feedbackText: {
+          "code.edit-outside":
+            "Use only envelope controls on the mel line. Keep the notes, wave, volume and timing as they are.",
+        },
         target: { audible: true, showRoll: false },
         hints: ladder(
           "Compare the start and the end of each target note with yours. Which two stages of the envelope differ?",
@@ -362,7 +400,7 @@ export default defineLesson({
             response: {
               code: code(
                 ...DRUMS,
-                'mel: n("<[4 ~ 2 ~] [5 ~ 4 ~]>").scale("C4:major").s("square").attack(.3).release(.8).gain(.7)',
+                'mel: n("<[4 ~ 2 ~] [5 ~ 4 ~]>").scale("C4:major").s("square").lpf(2000).attack(.3).release(.8).gain(.4)',
               ),
             },
             expect: "fail",
@@ -381,7 +419,7 @@ export default defineLesson({
       exercise: {
         kind: "identify",
         id: "start-or-tail",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
           "Bar 2 plays the phrase of bar 1 with one stage of the envelope changed. Listen to the start of each note and the gap after it, and pick: a softer start or a longer tail.",
@@ -418,12 +456,11 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "shape-your-loop",
-        // v2 (unit songs): the checklist gains a synth kick, `sbd` or a pitch envelope, the two things this lesson
-        // unlocks beside the envelope (not required), and the prompt invites it.
-        version: 2,
+        // v3 checks audible controls and a second part for the optional contrast.
+        version: 3,
         role: "practice",
         prompt:
-          "Every note of this loop has its default shape. Give the bass one shape and the riff another: a punchy pluck on one, a swell or a long tail on the other. A synth kick (`sbd`, or a sine with `.penv()`) is optional. Your loop plays after your song's first loud part. Done when one shape is heard.",
+          "Give one part a punchy pluck, a slow swell or a long tail. One audible shape is enough. For contrast, try a different shape on a second part. A synth kick (`sbd`, or a sine with `.penv()`) is optional. Your loop plays after your song’s first loud part.",
         skills: [{ skill: "D04", w: 1 }],
         code: { starter: FILTERED },
         bars: [2, 8],
@@ -431,8 +468,7 @@ export default defineLesson({
         rubric: [
           {
             id: "a-shape",
-            label:
-              "One heard part has a shape you can hear: a slower start, a longer tail, or a fall to a lower level",
+            label: "Shape one part with a slower start, a longer tail or a fall to a lower level",
             required: true,
             skills: ["D04"],
             // Carry f4 (corrections pass): what is heard, not the call. The envelope superdough plays must differ
@@ -444,35 +480,34 @@ export default defineLesson({
           },
           {
             id: "two-shapes",
-            label: "Two or more of .attack(), .decay(), .sustain() and .release() in the code",
+            label: "Give two parts different envelope shapes",
             required: false,
             skills: ["D04"],
-            rule: "uses",
-            tool: "tb.adsr",
-            min: 2,
+            rule: "custom",
+            fn: "control-set",
+            params: { envelope: true, contrast: true },
           },
           {
             id: "filter-envelope-too",
-            label: "A filter envelope, .lpenv(), on a part as well",
+            label: "Move a low-pass filter with `.lpenv()`",
             required: false,
             skills: ["D03"],
-            rule: "uses",
-            tool: "tb.lpenv",
+            rule: "custom",
+            fn: "control-set",
+            params: { control: "lpenv", not: 0 },
           },
           {
             id: "a-synth-kick",
             label: "The synth kick `sbd`, or a pitch envelope, `.penv()`",
             required: false,
             skills: ["D04"],
-            rule: "uses",
-            tool: ["snd.sbd", "tb.penv"],
-            min: 1,
+            rule: "custom",
+            fn: "control-set",
+            params: { control: "penv", not: 0, orSound: "sbd" },
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
         hints: ladder(
-          "Decide which part should punch and which should float, then give each its own shape. Which is which?",
+          "Choose one part. Should it punch and stop, or float into the next note?",
           "A pluck falls fast to nothing: `.decay()` with `.sustain(0)`. A swell starts slowly and rings on: `.attack()` with `.release()`.",
           "Try the bass first: a decay of a fifth of a second and nothing held.",
         ),

@@ -8,8 +8,7 @@
 //
 // How it uses the chord kinds (AUTHORING §17): a loop moved with `.add()` is graded as chords (`pcset` per
 // onset with the bass), so vi an octave lower passes; the chord on degree 2 is built on the keyboard in
-// `chord` mode; the Make's one required rule is `contains-rn`, read from the learner's own chords. Its
-// detail prints Roman numerals, which arrive next lesson, so `rubric.unmet` is overridden (U05.L01 S8).
+// `chord` mode. The Make checks four bars of triads, including the new chord, by degree.
 import { defineLesson, type HintLadder } from "@oak/content-kit";
 
 const BPM = 92;
@@ -58,7 +57,7 @@ const KEYS = { roll: false, staff: false, keyboard: true } as const;
 
 export default defineLesson({
   id: "U06.L01",
-  version: 4,
+  version: 7,
   title: "The Seven Chords",
   objective:
     'I can build a triad on any degree of a key and move one stack onto any root with .add(n("…")): seven chords, all from the key\'s own notes.',
@@ -113,9 +112,9 @@ export default defineLesson({
         bars: 2,
         mode: "choose",
         choices: [
-          { id: "moved", label: "C, then F: every note of the stack moves up three degrees" },
-          { id: "grown", label: "C, then C with a fourth note on top" },
-          { id: "same", label: "C twice: the numbers change nothing" },
+          { id: "moved", label: "C, then F as the stack moves up" },
+          { id: "grown", label: "C, then C with a fourth note added" },
+          { id: "same", label: "C again with the same three pitches" },
         ],
         correct: ["moved"],
       },
@@ -203,7 +202,7 @@ export default defineLesson({
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         feedbackText: {
           "harmony.pcset":
-            "Bar {bar}: your chord has {got}; the target has {exp}. `n` counts from 0, so the number to add is the degree minus one.",
+            "Bar {bar}: your chord has {got}, which does not match the target's chord. `n` counts from 0, so the number to add is the degree minus one.",
         },
         hints: ladder(
           "Bar 2 adds 4, and its chord sits on degree 5. Compare the number with the degree.",
@@ -312,15 +311,15 @@ export default defineLesson({
           ui: "choice",
           layout: "audio-cards",
           options: [
-            { id: "major", label: "Card A", audio: D_MAJOR },
-            { id: "minor", label: "Card B", audio: D_MINOR },
+            { id: "major", label: "Card A", audio: D_MAJOR, audioBars: 2 },
+            { id: "minor", label: "Card B", audio: D_MINOR, audioBars: 2 },
           ],
         },
         correct: { choice: ["minor"] },
         // The catalog's `id.wrong` names the option ids ("That was minor, not major").
         feedbackText: {
           "id.wrong":
-            "Card B is the one. Card A's D chord has F♯, a black key: C major has none. Play both again.",
+            "Not that one. Replay both cards right after the C chord: one D triad brings in a bright note from outside C major, while the other stays inside the key.",
         },
         tests: [
           { name: "card B", response: { answer: { choice: ["minor"] } }, expect: "pass" },
@@ -342,26 +341,24 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "loop-of-your-own",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Change at least one number in `.add()` so the loop uses a chord the four-chord loop never had: the one on degree 2, 3 or 7. Your loop plays the four bars that climb into the first loud part of your song. Done when the loop has a chord on degree 2, 3 or 7.",
+          "Change the numbers in `.add()` for the four bars before your song’s first loud part. Play a triad in every bar and use at least two different chords. Include a stack on degree 2, 3 or 7. Listen for how that new chord changes the way the loop leads into C.",
         skills: [{ skill: "H01", w: 1 }],
-        // The catalog's text is "{label}: {detail}", and this rule's detail names the chords in Roman
-        // numerals (U06.L02). The same text serves the suggestions, so it says only "not yet".
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{label}: not yet. {detail}." },
         code: { starter: MAKE_STARTER },
         bars: [4, 8],
         saveAs: "sketch",
         rubric: [
           {
             id: "a-new-chord",
-            label: "At least one chord on degree 2, 3 or 7",
+            label: "A four-bar progression with a triad on degree 2, 3 or 7",
             required: true,
             skills: ["H01"],
-            rule: "contains-rn",
-            rn: ["ii", "iii", "viio"],
-            min: 1,
+            rule: "custom",
+            fn: "triad-phrase",
+            params: { part: "new" },
           },
           {
             id: "a-bass",
@@ -416,6 +413,23 @@ export default defineLesson({
             response: { code: code(triads("<0 3 4 0>")) },
             expect: "fail",
             feedback: ["rubric.unmet"],
+          },
+          {
+            name: "one new stack repeated throughout",
+            response: { code: code(triads("1")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "a new chord fills only one bar",
+            response: { code: code(triads("<6 ~ ~ ~>")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "iii answering I before a return to home",
+            response: { code: code(triads("<0 2 4 0>")) },
+            expect: "pass",
           },
         ],
       },

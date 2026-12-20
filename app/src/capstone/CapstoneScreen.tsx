@@ -19,7 +19,7 @@ import { ownSketchOf } from "../lesson/make-start.ts";
 import { useContent } from "../lib/content.ts";
 import { formatDate } from "../lib/format.ts";
 import { usePageTitle } from "../lib/nav.ts";
-import { getOak } from "../lib/oak.ts";
+import { getOak, onAudioStop } from "../lib/oak.ts";
 import {
   apiQuery,
   useBootstrap,
@@ -29,18 +29,21 @@ import {
   useSessionDay,
   useSketches,
 } from "../lib/queries.ts";
+import { useShell } from "../lib/shell-store.ts";
 import { ownOpenSession } from "../lib/tab-session.ts";
-import { currentSessionId } from "../session/store.ts";
+import { useSession } from "../session/store.ts";
 import { Button, buttonClass } from "../ui/kit/Button.tsx";
 import { Card, Chip, EmptyState, Page, Skeleton } from "../ui/kit/basics.tsx";
 import { SegmentedControl } from "../ui/kit/Controls.tsx";
 import { Select } from "../ui/kit/Field.tsx";
+import { InlineCodeText } from "../ui/kit/InlineCodeText.tsx";
 import { ErrorState } from "../ui/kit/QueryState.tsx";
 import { toast } from "../ui/kit/Toast.tsx";
-import { FLAVOUR_TITLE, useCapstoneContent } from "./content.ts";
+import { FLAVOUR_TITLE, useCapstoneContent, usesFlavourStyle } from "./content.ts";
+import { firstBar, OWN_START, ownStart, startLabel, workedStart } from "./first-bar.ts";
 import { useCreateDraft, usePatchDraft, useStartCapstoneSession } from "./queries.ts";
 import { GROWN_FROM, planFromSketch } from "./sketch-plan.ts";
-import { arrangeStarter, picksSong, reharmStarter, songsOf, versionsOf, versionTag } from "./tracks.ts";
+import { picksSong, songsOf, usesSongDraft, versionsOf, versionTag } from "./tracks.ts";
 import { starterOf, Workspace } from "./Workspace.tsx";
 import { capstoneStarter } from "./x1/cft.ts";
 import { bassFirst } from "./x1/phrases.ts";
@@ -98,11 +101,11 @@ export function CapstoneScreen({ id }: { id: string }) {
   if (s.status === "locked") return <Locked def={def} state={s} />;
   if (def.kind === "transcribe") {
     if (!def.song?.length) return <TranscribeElsewhere def={def} />;
-    if (s.status === "open") return <Start def={def} state={s} />;
+    if (s.status === "open") return <Start key={def.id} def={def} state={s} />;
     return <X1Workspace key={def.id} def={def} state={s} content={content.data} />;
   }
   if (!def.brief) return <TranscribeElsewhere def={def} />;
-  if (s.status === "open") return <Start def={def} state={s} />;
+  if (s.status === "open") return <Start key={def.id} def={def} state={s} />;
   return <Workspace key={def.id} def={def} state={s} content={content.data} />;
 }
 
@@ -135,7 +138,9 @@ function SessionPlan({ def, state }: { def: CapstoneDef; state: Pick<CapstoneSta
           </span>
           <span className="min-w-0">
             <span className="font-medium">{sd.title}</span>
-            <span className="block text-sm text-text-2">{sd.goal}</span>
+            <span className="block text-sm text-text-2">
+              <InlineCodeText text={sd.goal} />
+            </span>
             {state.sessions.includes(sd.id) && <span className="sr-only">done</span>}
           </span>
         </li>
@@ -175,7 +180,9 @@ function Locked({ def, state }: { def: CapstoneDef; state: CapstoneState }) {
     <Page width="narrow">
       <p className="text-sm text-text-3">Capstone</p>
       <h1 className="text-h1">{def.title}</h1>
-      <p className="mt-2 text-text-2">{def.objective}</p>
+      <p className="mt-2 text-text-2">
+        <InlineCodeText text={def.objective} />
+      </p>
       <Card className="mt-6 flex items-start gap-3 p-5">
         <Lock aria-hidden className="mt-0.5 size-5 shrink-0 text-text-3" />
         <div>
@@ -184,7 +191,7 @@ function Locked({ def, state }: { def: CapstoneDef; state: CapstoneState }) {
             {g?.message ??
               tidyReason(state.lockedReason) ??
               "It opens when the checkpoint before it is passed."}{" "}
-            A capstone never holds back a lesson; it waits here until you are ready.
+            You can keep taking lessons until you’re ready.
           </p>
           {g && g.conditions.length > 0 && <GateList gate={g} />}
           <div className="mt-3 flex flex-wrap gap-2">
@@ -208,7 +215,9 @@ function TranscribeElsewhere({ def }: { def: CapstoneDef }) {
     <Page width="narrow">
       <p className="text-sm text-text-3">Capstone</p>
       <h1 className="text-h1">{def.title}</h1>
-      <p className="mt-2 text-text-2">{def.objective}</p>
+      <p className="mt-2 text-text-2">
+        <InlineCodeText text={def.objective} />
+      </p>
       <Card className="mt-6 p-5">
         <p className="font-medium">This capstone is a transcription</p>
         <p className="mt-1 text-text-2">
@@ -245,17 +254,22 @@ function Start({ def, state }: { def: CapstoneDef; state: CapstoneState }) {
   const first = def.sessionDefs[0];
   const unlocks = first ? startUnlocks(shared.data?.toolbox ?? [], first.id) : [];
   const transcribe = def.kind === "transcribe";
-  // Wave 7: JC4 and AC1 work on a song the learner picks (AC1's tunes open separately: `CapstoneGate.tunes`).
+  // Wave 7: JC4 and AC1 build their starter & metadata from a song's answer key (`songDraft`); `pickSong` gates
+  // only the multi-song radio picker (AC1's tunes open separately via `CapstoneGate.tunes`).
   const pickSong = picksSong(def);
+  const songDraft = usesSongDraft(def);
+  const hasSong = transcribe || songDraft;
   const gate = useCapstoneGate(pickSong ? def.id : null);
   const tunes = gate.data?.tunes ?? null;
-  const offered = (transcribe ? (def.song ?? []) : pickSong ? songsOf(def) : []).map((id) => {
+  const needsTuneGate = def.id === "AC1";
+  const waitingForTunes = needsTuneGate && !tunes;
+  const offered = (transcribe ? (def.song ?? []) : songDraft ? songsOf(def) : []).map((id) => {
     const tune = tunes?.find((t) => t.songId === id) ?? null;
     const written = songWritten(id);
     return {
       id,
       entry: capContent.data?.repertoire.find((r) => r.id === id) ?? null,
-      written: written && (tune === null || tune.open),
+      written: written && (needsTuneGate ? tune?.open === true : tune === null || tune.open),
       reason: !written ? null : tune && !tune.open ? (tune.reason ?? "Not open yet") : null,
     };
   });
@@ -263,11 +277,13 @@ function Start({ def, state }: { def: CapstoneDef; state: CapstoneState }) {
   // Only the chosen song's module (its answer key) is loaded; the others stay on the server.
   const chosenId =
     offered.find((o) => o.id === songId && o.written)?.id ?? offered.find((o) => o.written)?.id ?? null;
-  const chosenQuery = useSong(transcribe || pickSong ? chosenId : null);
+  const chosenQuery = useSong(hasSong ? chosenId : null);
   const chosenSong = chosenId ? { id: chosenId, song: chosenQuery.data ?? null } : null;
   // CF-A: the single starts from the plan, or from one of the learner's own sketches as its verse.
   const twoStarts = def.id === "CF-A";
-  const [startFrom, setStartFrom] = useState<"plan" | "sketch">("plan");
+  const [startFrom, setStartFrom] = useState<"plan" | "sketch" | "own">("plan");
+  const reference = workedStart(def, chosenSong?.song);
+  const bare = reference ? ownStart(def, reference) : null;
   const sketchList = useSketches();
   const ownSketches = twoStarts
     ? (sketchList.data?.items ?? [])
@@ -292,18 +308,35 @@ function Start({ def, state }: { def: CapstoneDef; state: CapstoneState }) {
     ownVamp && vampQ.data?.sketch
       ? (vampQ.data.sketch.versions.reduce((a, b) => (b.version > a.version ? b : a)).key ?? null)
       : null;
-  const [vampStart, setVampStart] = useState<"own" | "oak">("own");
+  const [vampChoice, setVampChoice] = useState<"own" | "oak" | "empty" | null>(null);
+  const vampStart = vampChoice ?? (startFrom === "own" ? "empty" : "own");
   const fromOwnVamp = ownVamp !== null && vampStart === "own";
+  const fromScratch = ownVamp ? vampStart === "empty" : startFrom === "own";
   // A tab holds one open session (d21: each tab its own; another tab's never blocks this one). Started from the
   // map while this tab's session is open, the server would hand that one back. Say so, and send the learner to
   // finish it, instead of a button that does nothing.
   const day = useSessionDay();
-  const open = ownOpenSession(day.data);
-  const blocked = !currentSessionId() && open !== null && open.mapItemId !== first?.id;
+  const runner = useSession((s) => s.session);
+  const open = runner ?? ownOpenSession(day.data);
+  const blocked = open !== null && open.mapItemId !== first?.id;
+  const pendingProject = open?.directCapstone ? open.mapItemId?.replace(/\.S\d+$/, "") : null;
+  const startBtn = useRef<HTMLButtonElement>(null);
+  const didFocus = useRef<string | null>(null);
+  const startDisabled = day.isPending || (hasSong && !chosenSong?.song) || sketchBlocked;
+  useEffect(() => {
+    if (didFocus.current === def.id || blocked || startDisabled) return;
+    const btn = startBtn.current;
+    if (!btn) return;
+    didFocus.current = def.id;
+    const active = document.activeElement;
+    if (!active || active === document.body || active.id === "main") {
+      btn.focus({ preventScroll: true });
+    }
+  }, [def.id, blocked, startDisabled]);
   const onStart = async () => {
     if (!first || !boot.data || blocked || sketchBlocked) return;
-    if ((transcribe || pickSong) && !chosenSong?.song) return;
-    const picked = pickSong && chosenSong?.song ? chosenSong.song : null;
+    if (hasSong && !chosenSong?.song) return;
+    if (fromScratch && !bare) return;
     try {
       // The draft first, so the flavour chosen here stays with it (the server stores it at completion) and the
       // workspace opens on it; then the session, which flips the capstone to "in progress" and grants its START
@@ -313,23 +346,21 @@ function Start({ def, state }: { def: CapstoneDef; state: CapstoneState }) {
           title: def.title,
           originKind: "capstone",
           originId: def.id,
-          sessionId: currentSessionId(),
+          sessionId: open?.id ?? null,
           code:
             transcribe && chosenSong?.song
               ? capstoneStarter(def, chosenSong.song)
-              : picked
-                ? def.id === "JC4"
-                  ? reharmStarter(picked)
-                  : arrangeStarter(picked)
+              : fromScratch && bare
+                ? bare
                 : grown?.ok
                   ? grown.code
                   : fromOwnVamp && ownVamp
                     ? ownVamp.code
-                    : starterOf(def),
-          bpm: (transcribe || picked) && chosenSong?.song ? chosenSong.song.bpm : null,
+                    : (reference ?? starterOf(def)),
+          bpm: hasSong && chosenSong?.song ? chosenSong.song.bpm : null,
           meter: transcribe && chosenSong?.song ? chosenSong.song.meter : def.meter,
           key:
-            (transcribe || picked) && chosenSong?.song
+            hasSong && chosenSong?.song
               ? chosenSong.song.key
               : grown?.ok
                 ? (pickedDetail.data?.versions.at(-1)?.key ?? null)
@@ -358,15 +389,17 @@ function Start({ def, state }: { def: CapstoneDef; state: CapstoneState }) {
               ? [chosenSong.id]
               : [
                   flavour,
-                  ...(picked && chosenSong ? [chosenSong.id] : []),
+                  ...(songDraft && chosenSong ? [chosenSong.id] : []),
+                  ...(fromScratch ? [OWN_START] : []),
                   ...(versionsOf(def).length === 2 ? [versionTag("a")] : []),
                 ],
         },
       });
-      if (!currentSessionId())
+      if (!open)
         await start.mutateAsync({
           body: {
             kind: "capstone",
+            directCapstone: true,
             mapItemId: first.id as never,
             targetMinutes: boot.data.profile.targetMinutes,
           },
@@ -379,7 +412,9 @@ function Start({ def, state }: { def: CapstoneDef; state: CapstoneState }) {
     <Page width="narrow">
       <p className="text-sm text-text-3">Capstone</p>
       <h1 className="text-h1">{def.title}</h1>
-      <p className="mt-2 max-w-[60ch] text-lg text-text-2">{def.brief?.prompt ?? def.objective}</p>
+      <p className="mt-2 max-w-[60ch] text-lg text-text-2">
+        <InlineCodeText text={def.brief?.prompt ?? def.objective} />
+      </p>
       <Card className="mt-6 flex flex-col gap-5 p-5">
         <div>
           <h2 className="mb-2 text-h3">The plan</h2>
@@ -390,10 +425,23 @@ function Start({ def, state }: { def: CapstoneDef; state: CapstoneState }) {
             <h2 className="mb-1 text-h3">The song</h2>
             <p className="mb-2 text-sm text-text-2">
               {def.id === "JC4"
-                ? "Pick one. Its melody and its original changes are given; the melody stays exactly as written, the chords become yours."
-                : "Pick one. Its melody is given; you arrange it twice, in two genres."}
+                ? "Choose a tune. Keep its melody and write new chords underneath."
+                : "Choose a tune to arrange in two different genres. Keep its melody in both."}
             </p>
-            {offered.some((o) => o.written) ? (
+            {waitingForTunes ? (
+              gate.isPending ? (
+                <p className="text-sm text-text-2" role="status">
+                  Checking which tunes are open…
+                </p>
+              ) : (
+                <div className="flex items-center gap-2 text-sm">
+                  <span>Couldn’t load your tune choices.</span>
+                  <Button size="sm" onClick={() => void gate.refetch()}>
+                    Try again
+                  </Button>
+                </div>
+              )
+            ) : offered.some((o) => o.written) ? (
               <SegmentedControl<string>
                 label="The song"
                 value={chosenSong?.id ?? ""}
@@ -407,26 +455,28 @@ function Start({ def, state }: { def: CapstoneDef; state: CapstoneState }) {
             ) : (
               <p className="text-sm text-text-2" data-testid="no-answer-keys">
                 Oak's renditions of {offered.map((o) => o.entry?.title ?? o.id).join(" and ")} are still being
-                written and checked against their sources. This capstone starts once one is ready; nothing
-                else waits on it.
+                written and checked against their sources. You can start once one is ready.
               </p>
             )}
-            {offered
-              .filter((o) => !o.written)
-              .map((o) => (
-                <p key={o.id} className="mt-1 text-sm text-text-3" data-testid="song-closed">
-                  {o.entry?.title ?? o.id}: {o.reason ?? "not ready yet"}.
-                </p>
-              ))}
+            {!waitingForTunes &&
+              offered
+                .filter((o) => !o.written)
+                .map((o) => (
+                  <p key={o.id} className="mt-1 text-sm text-text-3" data-testid="song-closed">
+                    {o.entry?.title ?? o.id}: {o.reason ?? "not ready yet"}.
+                  </p>
+                ))}
           </div>
         )}
         {transcribe ? (
           <div>
             <h2 className="mb-1 text-h3">The song</h2>
             <p className="mb-2 text-sm text-text-2">
-              {bassFirst(def.sessionDefs.flatMap((sd) => sd.checks ?? []))
-                ? "Pick one; you transcribe it by ear, bass first, then the changes, then the melody. Its meter, key, tempo, pickup, form and feel are given."
-                : "Pick one; you transcribe it by ear. Its meter, key, tonic, pickup and the rhythm of the first phrase are given."}
+              {def.id === "CF-T"
+                ? "Map the sections by ear. Then write the bass, the chords and the tune before arranging your version."
+                : bassFirst(def.sessionDefs.flatMap((sd) => sd.checks ?? []))
+                  ? "Listen for the bass first, then the chord changes and the melody. Oak gives you the meter, key, tempo, pickup, form and feel."
+                  : "Transcribe one phrase at a time. Oak gives you the meter, key, home note, pickup and the rhythm of the first phrase."}
             </p>
             {offered.some((o) => o.written) ? (
               <SegmentedControl<string>
@@ -441,8 +491,13 @@ function Start({ def, state }: { def: CapstoneDef; state: CapstoneState }) {
               />
             ) : (
               <p className="text-sm text-text-2" data-testid="no-answer-keys">
-                Oak's renditions of these songs are still being written and checked against their sources.
-                This capstone starts once one is ready; nothing else waits on it.
+                Oak's renditions of these songs are still being written and checked against their sources. You
+                can start once one is ready.
+              </p>
+            )}
+            {chosenSong && (
+              <p className="mt-2 text-xs text-text-3">
+                Oak checks what you hear in this arrangement. Other versions of the song may differ.
               </p>
             )}
             {offered.some((o) => !o.written) && offered.some((o) => o.written) && (
@@ -455,7 +510,7 @@ function Start({ def, state }: { def: CapstoneDef; state: CapstoneState }) {
               </p>
             )}
           </div>
-        ) : (
+        ) : usesFlavourStyle(def) ? (
           <div>
             <h2 className="mb-1 text-h3">Style</h2>
             <p className="mb-2 text-sm text-text-2">
@@ -469,7 +524,7 @@ function Start({ def, state }: { def: CapstoneDef; state: CapstoneState }) {
               onChange={setFlavour}
             />
           </div>
-        )}
+        ) : null}
         {twoStarts && (
           <div data-testid="single-start">
             <h2 className="mb-1 text-h3">Start from</h2>
@@ -477,17 +532,18 @@ function Start({ def, state }: { def: CapstoneDef; state: CapstoneState }) {
               The plan is a verse, a chorus and a bridge laid out at full length. Or take one of your own
               sketches as the verse: its parts, key and tempo stay as you wrote them.
             </p>
-            <SegmentedControl<"plan" | "sketch">
+            <SegmentedControl<"plan" | "sketch" | "own">
               label="Start from"
               value={startFrom}
               options={[
                 { value: "plan", label: "The plan" },
+                { value: "own", label: "From scratch" },
                 { value: "sketch", label: "One of your sketches", disabled: ownSketches.length === 0 },
               ]}
               onChange={setStartFrom}
             />
             {ownSketches.length === 0 && !sketchList.isPending && (
-              <p className="mt-1 text-sm text-text-3">Your sketchbook is empty, so the plan it is.</p>
+              <p className="mt-1 text-sm text-text-3">Save a sketch in Studio to use it as the verse here.</p>
             )}
             {startFrom === "sketch" && picked && (
               <div className="mt-3 flex flex-col gap-2">
@@ -529,20 +585,57 @@ function Start({ def, state }: { def: CapstoneDef; state: CapstoneState }) {
               Your vamp from the Mode Lab, “{ownVamp.title}”, can be the first bars of this one: its mode, key
               and groove stay as you wrote them. Oak's starter is a two-bar loop on G.
             </p>
-            <SegmentedControl<"own" | "oak">
+            <SegmentedControl<"own" | "oak" | "empty">
               label="Start from"
               value={vampStart}
               options={[
                 { value: "own", label: "Your Mode Lab vamp" },
                 { value: "oak", label: "Oak's starter" },
+                { value: "empty", label: "From scratch" },
               ]}
-              onChange={setVampStart}
+              onChange={setVampChoice}
             />
             {vampStart === "own" && (
               <div className="mt-2">
                 <HearSketch code={ownVamp.code} />
               </div>
             )}
+          </div>
+        )}
+        {!transcribe && !twoStarts && !ownVamp && bare && (
+          <div>
+            <h2 className="mb-1 text-h3">Start from</h2>
+            <SegmentedControl<"plan" | "own">
+              label="Start from"
+              value={startFrom === "own" ? "own" : "plan"}
+              options={[
+                { value: "plan", label: "Oak’s starter" },
+                { value: "own", label: startLabel(def.id) },
+              ]}
+              onChange={setStartFrom}
+            />
+          </div>
+        )}
+        {chosenId && chosenQuery.isError && (
+          <p role="alert" className="text-sm text-danger">
+            The tune didn’t load.{" "}
+            <Button variant="link" size="sm" onClick={() => void chosenQuery.refetch()}>
+              Try again
+            </Button>
+          </p>
+        )}
+        {fromScratch && bare && (
+          <div className="space-y-1 rounded-card bg-lane-in p-3 text-sm" role="status">
+            <p className="font-medium">{firstBar(def.id)?.listen}</p>
+            <p>
+              Start with{" "}
+              {startLabel(def.id) === "From scratch"
+                ? "just the tempo"
+                : def.id === "JC3"
+                  ? "the A chords playing on Rhodes"
+                  : "the original tune"}
+              . You can hear a pulse or open Oak’s example as you write.
+            </p>
           </div>
         )}
         {unlocks.length > 0 && (
@@ -555,7 +648,7 @@ function Start({ def, state }: { def: CapstoneDef; state: CapstoneState }) {
                   {i > 0 && (i === unlocks.length - 1 ? " and " : ", ")}
                   {t.kind === "feature" ? (
                     t.id === "tb.feature.album" ? (
-                      "your album"
+                      "capstone tracks on your album"
                     ) : (
                       t.code
                     )
@@ -570,23 +663,40 @@ function Start({ def, state }: { def: CapstoneDef; state: CapstoneState }) {
         )}
         {blocked ? (
           <div className="flex flex-col items-start gap-3" data-testid="capstone-session-open">
-            <p className="max-w-[60ch] text-sm text-text-2">
-              Today already has a session open. Finish it from Today first; {def.title} starts here after,
-              today or tomorrow.
-            </p>
-            <Link to="/" className={buttonClass("primary", "lg")}>
-              Back to Today
-            </Link>
+            {pendingProject ? (
+              <>
+                <p className="max-w-[60ch] text-sm text-text-2">
+                  Your {pendingProject} draft is still open. Finish that session first, then come back to
+                  start {def.title}.
+                </p>
+                <Link
+                  to="/capstone/$id"
+                  params={{ id: pendingProject }}
+                  className={buttonClass("primary", "lg")}
+                >
+                  Return to {pendingProject}
+                </Link>
+              </>
+            ) : (
+              <>
+                <p className="max-w-[60ch] text-sm text-text-2">
+                  Finish the open session on Today, then come back here to start {def.title}.
+                </p>
+                <Link to="/" className={buttonClass("primary", "lg")}>
+                  Back to Today
+                </Link>
+              </>
+            )}
           </div>
         ) : (
           <div className="flex flex-wrap items-center gap-3">
             <Button
+              ref={startBtn}
               variant="primary"
               size="lg"
               loading={start.isPending || create.isPending || patch.isPending}
-              disabled={((transcribe || pickSong) && !chosenSong?.song) || sketchBlocked}
+              disabled={startDisabled}
               onClick={() => void onStart()}
-              autoFocus
             >
               Start session 1 of {def.sessionDefs.length}
             </Button>
@@ -599,7 +709,7 @@ function Start({ def, state }: { def: CapstoneDef; state: CapstoneState }) {
       <p className="mt-4 flex items-center gap-2 text-sm text-text-3">
         {def.id === "C0" && <Chip tone="accent">Side A · track 1</Chip>}
         {def.id === "C0"
-          ? "This is the track that opens your album."
+          ? "Intro is the first capstone on Side A. Your unit songs and B-sides keep their own places."
           : transcribe
             ? "When you release it, your transcription joins your album with a cover grown from the music."
             : sideOfCapstone(def.id) === "B"
@@ -613,47 +723,105 @@ function Start({ def, state }: { def: CapstoneDef; state: CapstoneState }) {
 }
 
 /** Two bars of a sketch, to choose it by ear. */
-function HearSketch({ code }: { code: string | null }) {
+export function HearSketch({ code }: { code: string | null }) {
   const player = useRef<PatternPlayer | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const gen = useRef(0);
+  const mounted = useRef(true);
+  const active = useRef<{
+    item: { label: string; stop(): void };
+    abort: AbortController;
+    unsub: () => void;
+  } | null>(null);
   const [playing, setPlaying] = useState(false);
   const [busy, setBusy] = useState(false);
+  const release = () => {
+    const cur = active.current;
+    if (!cur) return;
+    active.current = null;
+    cur.unsub();
+    cur.abort.abort();
+    const shell = useShell.getState();
+    if (shell.nowPlaying === cur.item) shell.setNowPlaying(null);
+  };
   const stop = () => {
+    gen.current++;
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
+    release();
     player.current?.stop();
-    setPlaying(false);
+    if (mounted.current) {
+      setPlaying(false);
+      setBusy(false);
+    }
   };
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      gen.current++;
       if (timer.current) clearTimeout(timer.current);
+      timer.current = null;
+      release();
       player.current?.dispose();
-    },
-    [],
-  );
+      player.current = null;
+    };
+  }, []);
   // Another sketch chosen: the one that was playing stops.
   useEffect(() => stop, [code]);
   const hear = async () => {
     if (playing) return stop();
     if (!code) return;
+    stop();
+    const shell = useShell.getState();
+    shell.nowPlaying?.stop();
+    const seq = ++gen.current;
+    const stale = () => !mounted.current || seq !== gen.current;
+    const stopStale = () => {
+      if (!mounted.current) {
+        player.current?.dispose();
+        player.current = null;
+      } else {
+        player.current?.stop();
+      }
+    };
+    const abort = new AbortController();
+    const item = { label: "Sketch preview", stop };
+    const unsub = onAudioStop(abort, stop);
+    active.current = { item, abort, unsub };
+    shell.setNowPlaying(item);
     setBusy(true);
     try {
       const oak = await getOak();
+      if (stale()) return;
       await oak.unlock();
+      if (stale()) return;
       player.current ??= oak.createPatternPlayer();
       const out = await player.current.load(code, { bars: 4, cps: 0 });
+      if (stale()) {
+        stopStale();
+        return;
+      }
       if (!out.ok) {
+        release();
         toast.info("This sketch doesn't run as it is", "Open it in the Studio to fix it, or pick another.");
         return;
       }
       await player.current.play();
+      if (stale()) {
+        stopStale();
+        return;
+      }
       setPlaying(true);
       const cps = out.cps && out.cps > 0 ? out.cps : oak.transport.cps() || 0.5;
       timer.current = setTimeout(stop, Math.min(20_000, (4 / cps) * 1000));
     } catch (e) {
-      toast.error("Sound did not start", e instanceof Error ? e.message : undefined);
+      if (!stale()) {
+        release();
+        toast.error("Sound did not start", e instanceof Error ? e.message : undefined);
+      }
     } finally {
-      setBusy(false);
+      if (!stale()) setBusy(false);
     }
   };
   return (

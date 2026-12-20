@@ -83,14 +83,15 @@ describe("golden: chords as a musician spells and voices them", () => {
     const t = trial(def, 1, "PAC", ["PAC", "HC"], 0);
     expect(t.expected).toEqual({ choice: ["PAC"] });
     expect(t.code).toBe(
-      'setcpm(71/4)\n\nchords: note("[g2,g3,b3,d4] [c3,g3,c4,e4] [d3,f#3,a3,d4] [g2,g3,b3,d4]").s("rhodes").gain(.42)\nmel: n("2 3 1 0").scale("G4:major").s("piano").gain(.7)',
+      'setcpm(71/4)\n\nchords: note("[g2,b3,d4,g4] [c2,c4,e4,g4] [d2,a3,d4,f#4] [g2,b3,d4,g4]").s("rhodes").gain(.42)\nmel: n("2 3 1 0").scale("G5:major").s("piano").gain(.7)',
     );
   });
   test("U07.L04 dictation level 6: two bars over I IV | V I, a neighbour tone (A between Bs over G), ending home", () => {
     const def = fam("fam.mel.dictation");
     const t = trial(def, 6, "nct", ["nct"], 1);
     expect(t.expected).toEqual({ degrees: ["3", "1", "2", "7", "6", "7", "1"] });
-    expect(t.code).toContain('mel: n("<~ [2@2 0 1] [[6 5] 6 7@2]>").scale("C4:major")');
+    // Chords stay above low-interval limits (e3–e4), so the melody sits strictly above in C5:major.
+    expect(t.code).toContain('mel: n("<~ [2@2 0 1] [[6 5] 6 7@2]>").scale("C5:major")');
   });
 });
 
@@ -103,6 +104,7 @@ const STAGE_D = [
   "fam.har.function",
   "fam.har.cadence",
   "fam.har.bass",
+  "fam.har.sing-bass",
   "fam.har.schema",
   "fam.har.progression",
   "fam.mel.nct",
@@ -137,7 +139,7 @@ describe("the course walk U05.L02–U07.L10: every trial stays inside what the l
             }
             for (const c of t.expected.choice ?? []) {
               // A choice answer is one of the open categories (or, for an alias, names one).
-              if (id !== "fam.har.function" && id !== "fam.mel.dictation")
+              if (id !== "fam.har.function" && id !== "fam.mel.dictation" && t.category !== "chord-tone")
                 expect([...where, c, open.includes(c) || cats.includes(c)]).toEqual([...where, c, true]);
             }
             // Spelling: no double sharps or flats in any shown code before U12's sevenths.
@@ -187,7 +189,7 @@ function checkFamily(
     if (answer === "PAC") expect([...where, last]).toEqual([...where, 0]);
     if (answer === "IAC") expect([...where, [4, 7].includes(last)]).toEqual([...where, true]);
   }
-  if (id === "fam.har.bass") {
+  if (id === "fam.har.bass" || id === "fam.har.sing-bass") {
     for (const d of t.expected.degrees ?? []) expect([...where, /^[1-7]$/.test(d)]).toEqual([...where, true]);
     // A bass player's line: every move goes to the nearest octave of the next note, unless that octave is
     // outside E1–A♭3 (a line walking down off the bottom of the bass jumps up an octave).
@@ -240,6 +242,92 @@ function checkFamily(
   }
 }
 
+describe("sing the bass line", () => {
+  const def = fam("fam.har.sing-bass");
+  test("E09 names degrees, V05 sings. Chords wait for harmonic rhythm and inversions for the walking bass", () => {
+    expect(fam("fam.har.bass").skills.map((s) => s.skill)).toEqual(["E09"]);
+    expect(def.skills.map((s) => s.skill)).toEqual(["V05"]);
+    expect(def.answer).toBe("mic");
+    expect(def.mic).toBe(true);
+    expect(stateAt(def, "U06.L05").maxLevel).toBe(2);
+    expect(stateAt(def, "U06.L08").maxLevel).toBe(3);
+    expect(stateAt(def, "U06.L11").maxLevel).toBe(4);
+  });
+  test("the microphone hears a global octave shift, rejects wrong pitches and cannot be replaced by a typed answer", () => {
+    const t = trial(def, 4, "moving-bass", ["moving-bass"], 1);
+    const targets = t.params.singTargets as { midi: number; on: number; off: number }[];
+    const grade = (shift: number) => {
+      const frames = targets.flatMap(({ midi, on, off }) => {
+        const samples = [];
+        for (let time = on + 0.07; time < off - 0.08; time += 0.01)
+          samples.push({ t: time, hz: 440 * 2 ** ((midi + shift - 69) / 12), clarity: 0.97, rms: 0.2 });
+        return samples;
+      });
+      return bindFamily(def).grade(t, { rtMs: 4800, replays: 0, frames }, DEFAULT_PROFILE);
+    };
+    expect(grade(0).correct).toBe(true);
+    expect(grade(12).correct).toBe(true);
+    expect(grade(3).correct).toBe(false);
+    const typed = bindFamily(def).grade(t, { rtMs: 4800, replays: 0, answer: t.expected }, DEFAULT_PROFILE);
+    expect(typed.credit).toBe(0);
+  });
+  test("under inversions the second bass note is the third of the chord", () => {
+    const shapes = new Set<string>();
+    for (let i = 0; i < 80; i++) {
+      const t = trial(def, 4, "moving-bass", ["moving-bass"], i);
+      shapes.add(String(t.params.bassShape));
+      const bass = midisOf(t, "bass");
+      const third = bass[1] as number;
+      const notes = t.events.filter((e) => e.track === "chords" && R.toNum(e.onset) === 0.5);
+      const root = notes.some((e) => mod((e.midi as number) - third, 12) === 8);
+      expect(root).toBe(true);
+      expect(notes.every((e) => (e.midi as number) > third)).toBe(true);
+    }
+    expect([...shapes]).toEqual(expect.arrayContaining(["1 3 4 5", "1 7 6 4", "1 7 6 5"]));
+    expect(shapes.size).toBeGreaterThan(10);
+  });
+});
+
+describe("listen through the bass phrase", () => {
+  for (const [level, category, minimum] of [
+    [3, "inversions", 90],
+    [4, "two-per-bar", 150],
+  ] as const) {
+    test(`${category} has independent endings even with the same opening`, () => {
+      const def = fam("fam.har.bass");
+      const endings = new Map<string, Set<string>>();
+      const lines = new Set<string>();
+      const counts = new Map<string, number>();
+      let collisions = 0;
+      for (let i = 0; i < 240; i++) {
+        const t = trial(def, level, category, [category], i);
+        const degrees = t.expected.degrees ?? [];
+        const bass = midisOf(t, "bass");
+        expect(degrees.length).toBe(level === 4 ? 8 : 4);
+        const key = t.params.key as KeySpec;
+        const pcs = degrees.map((d) =>
+          mod(parsePc(key.tonic).pc + ([0, 2, 4, 5, 7, 9, 11][Number(d) - 1] as number), 12),
+        );
+        expect(bass.map((m) => mod(m, 12))).toEqual(pcs);
+        const shape = degrees.join(" ");
+        lines.add(shape);
+        counts.set(shape, (counts.get(shape) ?? 0) + 1);
+        const opening = degrees.slice(0, 2).join(" ");
+        const pool = endings.get(opening) ?? new Set<string>();
+        pool.add(degrees.slice(2).join(" "));
+        endings.set(opening, pool);
+        for (const e of t.events.filter((e) => e.track === "chords" && e.midi !== null)) {
+          const bottom = bass[Math.round(R.toNum(e.onset) * (level === 4 ? 2 : 1))];
+          if (bottom !== undefined && (e.midi as number) <= bottom) collisions++;
+        }
+      }
+      expect(lines.size).toBeGreaterThanOrEqual(minimum);
+      expect([...endings.values()].filter((s) => s.size >= 3).length).toBeGreaterThanOrEqual(8);
+      expect(Math.max(...counts.values())).toBeLessThan(25);
+      expect(collisions).toBe(0);
+    });
+  }
+});
 describe("level ladders follow the lessons (contracts §7.3 gates, U05–U06 specs)", () => {
   test("triad quality: dim and aug at U05.L03, inversions at U05.L05, voicings at U05.L08", () => {
     const def = fam("fam.chd.quality-triad");

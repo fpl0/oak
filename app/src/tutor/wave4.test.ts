@@ -175,7 +175,7 @@ describe("the learner's answer for the new step kinds", () => {
         ],
       },
       /as voiced, chord by chord: c4 e4 g4 \| g4 b4 d5/,
-      "Your voicing · 1 lines",
+      "Your voicing · 1 line",
     ],
     [
       {

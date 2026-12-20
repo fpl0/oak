@@ -5,13 +5,17 @@
 // grader's harmony view (`harmonyView`, never a table here). Engraving is @oak/notation's `leadSheetInput`.
 import type { Exercise, KeySpec, LeadSheetSpec, MeterId, PickupSpec, StepDef } from "@oak/api";
 import { harmonyView, normalize, selectTrack, swingView } from "@oak/grader";
-import { type ChordLabel, leadSheetInput, notate, staffHostInput } from "@oak/notation";
+import { type ChordLabel, leadSheetInput, type NotationInput, notate, staffHostInput } from "@oak/notation";
 import { renderStaff } from "@oak/notation/render";
 import { METERS } from "@oak/theory";
 import { useEffect, useRef, useState } from "react";
 import { analyzeCode } from "../lib/grader-client.ts";
+import { staffReading } from "../lib/staff-reading.ts";
 import { useStepHostOptional } from "./frame.tsx";
 import { chartLabels } from "./harmony.ts";
+import { chordStyleFor } from "./wave7.ts";
+
+const EMPTY_UNLOCKED: ReadonlySet<string> = new Set();
 
 export interface LeadSheetSource {
   code: string;
@@ -51,19 +55,36 @@ export function LeadSheetView({
   meter: meterIn,
   keySpec,
   pickup: pickupIn,
+  chordStyle: chordStyleIn,
 }: {
   spec: LeadSheetSource;
   meter?: MeterId;
   keySpec?: KeySpec;
   pickup?: PickupSpec;
+  chordStyle?: NotationInput["chordStyle"];
 }) {
   const h = useStepHostOptional();
   const meter = meterIn ?? h?.exercise?.meter ?? h?.env.meter ?? "4/4";
   const key = keySpec ?? h?.exercise?.key ?? h?.env.key ?? null;
   const pickup = pickupIn ?? h?.exercise?.pickup ?? h?.env.pickup;
   const declaredSwing = h?.exercise?.swing ?? h?.env.swing ?? null;
+  const chordStyle = chordStyleIn ?? chordStyleFor(h?.env.unlocked ?? EMPTY_UNLOCKED);
   const host = useRef<HTMLDivElement>(null);
-  const [state, setState] = useState<{ status: "drawing" | "ready" | "error"; symbols: string[] }>({
+  const [hostWidth, setHostWidth] = useState(0);
+  useEffect(() => {
+    const el = host.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const measure = () => setHostWidth(Math.round(el.clientWidth / 20) * 20);
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    measure();
+    return () => ro.disconnect();
+  }, []);
+  const [state, setState] = useState<{
+    status: "drawing" | "ready" | "error";
+    symbols: string[];
+    reading?: string;
+  }>({
     status: "drawing",
     symbols: [],
   });
@@ -109,17 +130,27 @@ export function LeadSheetView({
             ...(pickup ? { pickup } : {}),
             ...(spec.title ? { title: spec.title } : {}),
             ...(spec.degrees ? { annotations: { degree: true, solfege: false, noteName: false } } : {}),
+            chordStyle,
           }),
           { code, swing: declaredSwing ?? measured },
         );
-        const { abc } = notate(input);
+        const { abc, score } = notate(input);
         const el = host.current;
         if (!live || !el) return;
         await renderStaff(el, abc.abc, {
-          params: { staffwidth: Math.max(260, el.clientWidth - 30), jazzchords: false } as never,
+          params: {
+            staffwidth: Math.max(260, (hostWidth || el.clientWidth) - 30),
+            jazzchords: false,
+          } as never,
         });
-        if (live) setState({ status: "ready", symbols: chords.map((c) => c.symbol) });
+        if (live)
+          setState({
+            status: "ready",
+            symbols: chords.map((c) => c.symbol),
+            reading: staffReading(score, abc).text,
+          });
       } catch {
+        host.current?.replaceChildren();
         if (live) setState({ status: "error", symbols: [] });
       }
     })();
@@ -136,8 +167,12 @@ export function LeadSheetView({
     pickup?.units?.[1],
     chartKey,
     spec.melody,
+    spec.title,
+    spec.degrees,
     declaredSwing?.subdivision,
     declaredSwing?.amount,
+    chordStyle,
+    hostWidth,
   ]);
   return (
     <figure
@@ -147,8 +182,12 @@ export function LeadSheetView({
       data-status={state.status}
       data-chords={state.symbols.join(" ")}
     >
-      <figcaption className="px-1 text-sm font-medium">From the page</figcaption>
-      <div ref={host} className="text-text" />
+      <figcaption className="px-1 text-sm font-medium">
+        From the page<span className="sr-only">. {state.reading}</span>
+      </figcaption>
+      <div className="max-w-full overflow-x-auto">
+        <div ref={host} className="text-text" />
+      </div>
       {state.status === "drawing" && <p className="p-2 text-sm text-text-3">Drawing…</p>}
       {state.status === "error" && (
         <p className="p-2 text-sm text-text-2">The lead sheet could not be drawn.</p>

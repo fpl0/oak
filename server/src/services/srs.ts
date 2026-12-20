@@ -23,6 +23,7 @@ import {
   capRelearning,
   cardWeight,
   compositeSetSec,
+  continuingBacklog,
   createSrs,
   DECISION_2,
   dayFromIndex,
@@ -34,18 +35,23 @@ import {
   GOVERNOR,
   type GovernorConfig,
   gradeFor,
-  intakeForecast,
   intervalCap,
+  isDueOn,
   isPerceptualFamily,
+  LEECH,
+  landingDay,
   likelyPracticeDays,
   makeDayPicker,
   memberNeedsRecall,
+  type OpenDeckCard,
   type OtherWorkSource,
   otherWorkCredit,
+  overdueFirstReviews,
   type PlannedItem,
   pickReleases,
   pickRestReturn,
   planCompositeSet,
+  planDeckIntake,
   planOverdueReleases,
   planReviewDay,
   planWarmup,
@@ -54,7 +60,6 @@ import {
   RETURN,
   type ReviewItem,
   type ReviewOutcome,
-  type Revlog,
   recommendedGovernor,
   reviewItem,
   type Srs,
@@ -68,6 +73,7 @@ import {
   type WaitingCard,
   type WarmupPlan,
 } from "@oak/srs";
+import type { SrsRepo, StoredReview } from "../db/repos/srs.ts";
 import { monotonicDay } from "../lib/days.ts";
 
 // --- ports ----------------------------------------------------------------------------------------
@@ -98,7 +104,7 @@ export interface RevlogEntry {
   cardId: string;
   reviewedAt: string;
   rating: Rating;
-  revlog: Revlog | null;
+  revlog: StoredReview | null;
   drillSessionId: string | null;
   meanCredit: number | null;
   trialsTotal: number | null;
@@ -133,6 +139,10 @@ export interface SrsWorkingState {
   backlogUntil: string | null;
   /** The day the return-after-gap smoothing last ran (it runs once per return). */
   smoothedOn: string | null;
+  /** The previous spread followed a Light return. Older states start with a fresh Light spread. */
+  smoothedAfterLightGap?: boolean;
+  /** The learner day the open deck queue first had no room for a new card. */
+  deckHeldSince: string | null;
   /** Today's counters (reset when `day` changes). */
   today: {
     day: string;
@@ -142,6 +152,10 @@ export interface SrsWorkingState {
     deckIntro: Record<string, number>;
     /** Families the wait bound (decision 27) released today. */
     overdueReleased?: number;
+    /** Regular releases and returns already granted, across Today and Practice. */
+    releasedFamilies?: number;
+    releasedFacts?: number;
+    restReturned?: boolean;
   };
   /** Credits of the last composite trials of each graduated member, newest last. */
   compositeCredits: Record<string, number[]>;
@@ -166,6 +180,7 @@ export const EMPTY_SRS_STATE: SrsWorkingState = {
   deferUntil: {},
   backlogUntil: null,
   smoothedOn: null,
+  deckHeldSince: null,
   today: { day: "", agains: 0, newFamilies: 0, newFacts: 0, deckIntro: {} },
   compositeCredits: {},
   recallPending: [],
@@ -183,7 +198,7 @@ export interface SrsCatalogPort {
   /** A fact card (deck card or tested term): its answer speed and skills. `null` if unknown. */
   fact(cardId: string): { fastRtMs: number; skills: SkillId[] } | null;
   /** Deck cards whose gate lesson is completed, in deck order, with the deck's daily intake. */
-  openDeckCards(): { cardId: string; deckId: string; newPerDay: number }[];
+  openDeckCards(): OpenDeckCard[];
 }
 /** Things about the learner the planner weighs. */
 export interface SrsLearnerPort {
@@ -201,6 +216,11 @@ export interface SrsLearnerPort {
   debtSkills(): SkillId[];
   /** Skills the next lesson builds on. */
   nextLessonSkills(): SkillId[];
+  /** Active (`open` or `in_rehab`) leeches for cooldown throttling and rehab slot planning. */
+  activeLeeches?(): ReadonlyMap<
+    string,
+    { status: "open" | "in_rehab"; cooldownUntil: string | null; pair: [string, string] | null }
+  >;
   /** The latest learner day with recorded activity: today never runs backwards past it (`monotonicDay`). */
   dayFloor?(): string | null;
   /**
@@ -231,9 +251,31 @@ export interface SeedRequest {
   families: FamilyId[];
   /** Concept families' first-attempt `adjustedScore` in the lesson (contracts §7.2: the seeding step rates them). */
   conceptScores?: Partial<Record<FamilyId, number>>;
-  /** Tested terms (`TermDef.card.testedIn`), with the first-attempt score of the step that introduced them. */
-  terms: { factId: string; score: number }[];
+  /** Tested terms. Without a judged attempt the card starts unrated. */
+  terms: { factId: string; score: number | null }[];
+  /** Assistance on each seeding step, by family or fact ID. */
+  help?: Record<string, StepHelp>;
 }
+type StepHelp = Pick<ReviewOutcome, "extraReplays" | "hintRung" | "revealed"> & { attemptId?: number };
+
+/** FSRS already records the previous schedule. Keep the extra Oak state needed to undo a reported grade. */
+function withOrigin(
+  review: StoredReview,
+  attemptId: number | undefined,
+  lastRatings: Card["lastRatings"],
+  family?: FamilyStateRow | null,
+  deferUntil?: string,
+): StoredReview {
+  if (attemptId === undefined) return review;
+  const lesson: NonNullable<StoredReview["lesson"]> = { attemptId, lastRatings };
+  if (family) {
+    const { level, promoDay, blockedRemaining, updatedAt } = family;
+    lesson.family = { level, promoDay, blockedRemaining, updatedAt };
+  }
+  if (deferUntil !== undefined) lesson.deferUntil = deferUntil;
+  return { ...review, lesson };
+}
+
 export interface SeedResult {
   active: string[];
   deferred: string[];
@@ -298,7 +340,11 @@ export class SrsService {
           : WARMUP_BUDGET_SEC[p.targetMinutes],
     );
     while (budgets.length < n) budgets.push(WARMUP_BUDGET_SEC[p.targetMinutes]);
-    return { ...cfg, budgetSec: budgets.reduce((a, b) => a + b, 0) / budgets.length };
+    return {
+      ...cfg,
+      budgetSec: budgets.reduce((a, b) => a + b, 0) / budgets.length,
+      todayBudgetSec: budgets[0] ?? cfg.budgetSec,
+    };
   }
 
   /** Today's learner day (never earlier than the latest day with recorded activity, `monotonicDay`). */
@@ -417,27 +463,60 @@ export class SrsService {
 
   /** The planner's view of every active card. */
   reviewItems(now: Date, state?: SrsWorkingState): ReviewItem[] {
-    const s = state ?? this.loadState(now);
+    return this.collectItems(now, state ?? this.loadState(now), "forecast");
+  }
+
+  /** Cards already due, including a minute-scale step only once its clock has elapsed. */
+  dueItems(now: Date, state?: SrsWorkingState): ReviewItem[] {
+    return this.collectItems(now, state ?? this.loadState(now), "due");
+  }
+
+  /** Whether a card is due right now: intraday fact steps by exact instant, day-scale cards by learner day. */
+  isCardDue(
+    c: Pick<Card, "kind" | "dueAt" | "scheduledDays">,
+    now: Date,
+    today = this.todayIndex(now),
+  ): boolean {
+    // A 5-minute fact step counts towards today's forecast immediately. Use
+    // the exact instant for practice, even across a learner-day rollover.
+    const step = c.kind === "fact" && c.scheduledDays > 0 && c.scheduledDays < 1;
+    return step ? this.srs.isDue(c as Card, now) : isDueOn(this.srs, c, today);
+  }
+
+  private collectItems(
+    now: Date,
+    s: SrsWorkingState,
+    scope: "forecast" | "due" | "due-or-repair",
+  ): ReviewItem[] {
+    const today = this.todayIndex(now);
     const cfg = this.governor();
     const repair = new Set<string>(this.deps.learner.repairFamilies());
     const debt = new Set<string>(this.deps.learner.debtSkills());
     const next = new Set<string>(this.deps.learner.nextLessonSkills());
+    const leeches = this.deps.learner.activeLeeches?.();
+    const todayStr = this.day(now);
     const out: ReviewItem[] = [];
     for (const stored of this.deps.store.cards({ status: "active" })) {
       const c = stored.card;
+      if (scope !== "forecast" && !(scope === "due-or-repair" && repair.has(c.id))) {
+        if (!this.isCardDue(c, now, today)) continue;
+      }
       const defer = s.deferUntil[c.id];
       const deferUntilDay = defer === undefined ? undefined : dayIndex(defer);
       let meta: ReturnType<typeof factMeta>;
       if (c.kind === "fact") {
         meta = factMeta(this.deps.catalog.fact(c.id)?.skills ?? []);
       } else if (c.kind === "composite") {
-        const members = this.compositeMembers(c.id);
+        const { members } = this.compositePlan(c.id, c.reps, s, cfg.quiet);
+        // A mix keeps its history while empty. Its last member may have
+        // returned to its own card, or every member may need a mic today.
+        if (!members.length) continue;
         meta = {
           cls: "composite",
           family: c.id as FamilyId,
           domain: c.id,
           sec: compositeSetSec(members.length),
-          mic: false,
+          mic: members.some((m) => this.deps.catalog.family(m.family)?.mic === true),
           perceptual: true,
           skills: [],
         };
@@ -453,6 +532,16 @@ export class SrsService {
         });
       }
       if (deferUntilDay !== undefined) meta.deferUntilDay = deferUntilDay;
+      const leech = leeches?.get(c.id);
+      if (leech) {
+        meta.leech = true;
+        if (leech.status === "open" && leech.cooldownUntil && leech.cooldownUntil > todayStr) {
+          const coolDay = dayIndex(leech.cooldownUntil);
+          meta.deferUntilDay = Math.max(meta.deferUntilDay ?? coolDay, coolDay);
+        } else if (c.kind === "family" || c.kind === "concept") {
+          meta.rehab = true;
+        }
+      }
       meta.debt = meta.skills.some((k) => debt.has(k));
       meta.linkedToNextLesson = meta.skills.some((k) => next.has(k));
       if (cfg.quiet && meta.mic) continue; // paused in Quiet mode
@@ -461,17 +550,29 @@ export class SrsService {
     return out;
   }
 
-  /** Due today (by learner day). */
-  dueItems(now: Date, state?: SrsWorkingState): ReviewItem[] {
-    const today = this.todayIndex(now);
-    return this.reviewItems(now, state).filter((it) => it.dueDay <= today);
-  }
-
-  private compositeMembers(compositeId: string): FamilyStateRow[] {
-    return this.deps.store.families().filter((f) => f.compositeId === compositeId);
+  private compositePlan(id: string, reps: number, s: SrsWorkingState, quiet: boolean) {
+    const members = this.deps.store.families().filter((f) => f.compositeId === id);
+    return planCompositeSet(
+      members.map((m) => ({
+        family: m.familyId as FamilyId,
+        recentCredits: s.compositeCredits[m.familyId] ?? [],
+        mic: this.deps.catalog.family(m.familyId as FamilyId)?.mic ?? false,
+        recalled: s.recallPending.includes(m.familyId),
+      })),
+      { quiet, setKey: `${id}:${reps}` },
+    );
   }
 
   // --- the day ---
+
+  private continuingBacklog(today: number, gapDays: number, s: SrsWorkingState): boolean {
+    if (!s.backlogUntil || !s.smoothedOn) return false;
+    return continuingBacklog(today, gapDays, {
+      start: dayIndex(s.smoothedOn),
+      until: dayIndex(s.backlogUntil),
+      light: s.smoothedAfterLightGap === true,
+    });
+  }
 
   /**
    * Once per day before planning: backlog smoothing after a gap of 3+ days, recalled members into free
@@ -487,23 +588,18 @@ export class SrsService {
     if (!s.sessionDays.includes(day)) s.sessionDays = [...s.sessionDays, day].slice(-40);
 
     // 1. After a gap of 3 days or more, deal the overdue backlog out over 5 to 7 days (contracts §7.9).
-    if (gapDays >= RETURN.warmupGap && s.smoothedOn !== day) {
+    if (gapDays >= RETURN.warmupGap && s.smoothedOn !== day && !this.continuingBacklog(today, gapDays, s)) {
       const overdue = this.dueItems(now, { ...s, deferUntil: {} });
       const spread = smoothBacklog(overdue, today, cfg);
-      // `smoothBacklog` places an item on the day its midpoint falls in, so a small backlog (two 60 s sets
-      // over 5 days) put nothing on the first day back: the return warm-up was empty. Shift the spread so
-      // it starts today, keeping its spacing (reported to @oak/srs).
-      const first = Math.min(...spread.values());
-      if (Number.isFinite(first) && first > today)
-        for (const [id, d] of spread) spread.set(id, d - (first - today));
       s.deferUntil = {};
       let last = today;
       for (const [id, d] of spread) {
         if (d > today) s.deferUntil[id] = dayFromIndex(d);
         last = Math.max(last, d);
       }
-      s.backlogUntil = dayFromIndex(last);
+      s.backlogUntil = spread.size ? dayFromIndex(last) : null;
       s.smoothedOn = day;
+      s.smoothedAfterLightGap = gapDays >= RETURN.lightGap;
     }
     // Spent deferrals are dropped.
     for (const [id, d] of Object.entries(s.deferUntil)) if (dayIndex(d) <= today) delete s.deferUntil[id];
@@ -538,77 +634,97 @@ export class SrsService {
     // level graduates early, otherwise the most stable one rests in its composite). The forecast is
     // measured against the mean warm-up budget of the upcoming sessions.
     const intake = this.intakeGovernor();
-    const waitingNow = (): { waiting: WaitingCard[]; deferred: Map<string, StoredCard> } => {
-      const deferred = new Map(this.deps.store.cards({ status: "deferred" }).map((d) => [d.card.id, d]));
-      const waiting: WaitingCard[] = [...deferred.values()].map((d) => ({
-        cardId: d.card.id,
-        kind: this.waitingKind(d.card),
-        seq: s.deferredSeq[d.card.id] ?? 0,
-        waitedDays: Math.max(0, today - this.srs.dayOf(d.createdAt)),
-      }));
-      return { waiting, deferred };
+    const deferred = new Map(this.deps.store.cards({ status: "deferred" }).map((d) => [d.card.id, d]));
+    const waiting: WaitingCard[] = [...deferred.values()].map((d) => ({
+      cardId: d.card.id,
+      kind: this.waitingKind(d.card),
+      seq: s.deferredSeq[d.card.id] ?? 0,
+      waitedDays: Math.max(0, today - this.srs.dayOf(d.createdAt)),
+    }));
+    const release = (id: string) => {
+      const d = deferred.get(id);
+      if (!d) return;
+      this.release(d, now, s);
+      deferred.delete(id);
     };
-    {
-      const { waiting, deferred } = waitingNow();
+    if (s.today.newFamilies < intake.newPerDay.families && overdueFirstReviews(waiting, intake).length) {
       const overdue = planOverdueReleases({
         items: this.reviewItems(now, s),
         waiting,
         active: this.activeFamilies(now),
         activePerceptual: this.activePerceptual(),
         today,
-        cfg: intake,
+        cfg: {
+          ...intake,
+          newPerDay: {
+            ...intake.newPerDay,
+            families: Math.max(0, intake.newPerDay.families - s.today.newFamilies),
+          },
+        },
       });
       for (const id of overdue.graduate) this.graduate(id, now);
       for (const id of overdue.rest) {
         this.graduate(id, now);
         s.resting[id] = day;
       }
-      for (const id of overdue.release) {
-        const d = deferred.get(id);
-        if (d !== undefined) this.release(d, now, s);
-      }
+      for (const id of overdue.release) release(id);
       s.today.overdueReleased = (s.today.overdueReleased ?? 0) + overdue.release.length;
     }
     if (!backlog) {
-      // 4. Deferred cards (contracts §7.4), oldest first, while the forecast is open: `pickReleases` passes
-      // over a family that cannot start today (no active slot, or a mic family without mic room) instead of
-      // letting it hold up the ones behind it. Families the wait bound released count toward the daily cap.
-      const items = this.reviewItems(now, s);
-      const { waiting, deferred } = waitingNow();
-      const releaseCfg: GovernorConfig = {
-        ...intake,
-        releasePerDay: {
-          ...intake.releasePerDay,
-          families: Math.max(0, intake.releasePerDay.families - (s.today.overdueReleased ?? 0)),
-        },
-      };
-      for (const id of pickReleases(items, waiting, this.activePerceptual(), today, releaseCfg)) {
-        const d = deferred.get(id);
-        if (d !== undefined) this.release(d, now, s);
+      // 4. Every request sees the remainder of both daily caps, even if a
+      // previous request released cards or a lesson has just opened a deck.
+      if (deferred.size) {
+        const { releasedFamilies = 0, releasedFacts = 0, overdueReleased = 0 } = s.today;
+        const families = Math.min(
+          intake.releasePerDay.families - overdueReleased - releasedFamilies,
+          intake.newPerDay.families - s.today.newFamilies,
+        );
+        const facts = Math.min(
+          intake.releasePerDay.facts - releasedFacts,
+          intake.newPerDay.facts - s.today.newFacts,
+        );
+        const remaining = waiting.filter((w) => deferred.has(w.cardId));
+        const ids = pickReleases(this.reviewItems(now, s), remaining, this.activePerceptual(), today, {
+          ...intake,
+          releasePerDay: { families: Math.max(0, families), facts: Math.max(0, facts) },
+        });
+        for (const id of ids) {
+          if (deferred.get(id)?.card.kind === "fact")
+            s.today.releasedFacts = (s.today.releasedFacts ?? 0) + 1;
+          else s.today.releasedFamilies = (s.today.releasedFamilies ?? 0) + 1;
+          release(id);
+        }
       }
       // 5. A resting family comes back to its own card, where it left off, once nothing waits (decision 27).
       // One that reached its mastery level meanwhile (evidence from other work) simply stays graduated.
-      for (const id of Object.keys(s.resting)) {
+      const resting = [];
+      for (const [id, since] of Object.entries(s.resting)) {
         const def = this.deps.catalog.family(id as FamilyId);
         const row = this.deps.store.family(id);
-        if (!def || !row?.compositeId || row.level >= def.masteryLevel) delete s.resting[id];
-      }
-      const back = pickRestReturn({
-        items: this.reviewItems(now, s),
-        resting: Object.entries(s.resting)
-          .filter(([id]) => !s.recallPending.includes(id))
-          .map(([id, since]) => ({
+        if (!def || !row?.compositeId || row.level >= def.masteryLevel) {
+          delete s.resting[id];
+        } else if (!s.recallPending.includes(id)) {
+          resting.push({
             cardId: id,
             restedDays: today - dayIndex(since),
-            mic: this.deps.catalog.family(id as FamilyId)?.mic === true,
-          })),
-        waitingFamilies: this.deps.store
-          .cards({ status: "deferred", kind: "family" })
-          .filter((d) => this.isPerceptualCard(d.card)).length,
-        activePerceptual: this.activePerceptual(),
-        today,
-        cfg: intake,
-      });
+            mic: def.mic === true,
+            sec: def.trialsPerSet * def.estTrialSec,
+          });
+        }
+      }
+      const back =
+        s.today.restReturned || !resting.length
+          ? null
+          : pickRestReturn({
+              items: this.reviewItems(now, s),
+              resting,
+              waitingFamilies: waiting.filter(
+                (w) => deferred.has(w.cardId) && (w.kind === "perceptual" || w.kind === "production"),
+              ).length,
+              activePerceptual: this.activePerceptual(),
+              today,
+              cfg: intake,
+            });
       if (back !== null) {
         const stored = this.deps.store.card(back);
         if (stored) {
@@ -620,27 +736,40 @@ export class SrsService {
           const row = this.familyRow(back, at);
           this.deps.store.saveFamily({ ...row, compositeId: null, graduatedAt: null, updatedAt: at });
           delete s.compositeCredits[back];
+          s.today.restReturned = true;
         }
         delete s.resting[back];
       }
-      // 6. Deck cards at each deck's daily pace, while the fact forecast is not closed. Deck cards not yet
-      // created are newer than any deferred fact card: they wait while one does.
-      const factsWaiting = this.deps.store.cards({ status: "deferred", kind: "fact" }).length > 0;
-      if (!factsWaiting && intakeForecast(items, today, intake, 0, "facts").state !== "closed") {
+      // 6. Respect each deck's pace and every limit already used today.
+      const deferredFacts = waiting.some((w) => w.kind === "fact" && deferred.has(w.cardId));
+      const open: OpenDeckCard[] = [];
+      if (!deferredFacts && s.today.newFacts < intake.newPerDay.facts) {
+        const issued = new Set(this.deps.store.cards({ kind: "fact" }).map((row) => row.card.id));
         for (const dc of this.deps.catalog.openDeckCards()) {
-          if (s.today.newFacts >= cfg.newPerDay.facts) break;
-          if (this.deps.store.card(dc.cardId)) continue;
-          const used = s.today.deckIntro[dc.deckId] ?? 0;
-          if (used >= dc.newPerDay) continue;
-          s.today.deckIntro[dc.deckId] = used + 1;
-          const card = this.srs.createCard("fact", dc.cardId, now);
-          this.deps.store.saveCard(
-            card,
-            { desiredRetention: this.srs.desiredRetention("fact"), introducedBy: dc.deckId, releasedAt: at },
-            at,
-          );
-          s.today.newFacts++;
+          if (!issued.has(dc.cardId) && (s.today.deckIntro[dc.deckId] ?? 0) < dc.newPerDay) open.push(dc);
         }
+      }
+      const batch = planDeckIntake({
+        open,
+        today,
+        cfg: intake,
+        items: open.length ? this.reviewItems(now, s) : [],
+        newFacts: s.today.newFacts,
+        newByDeck: s.today.deckIntro,
+        heldSince: s.deckHeldSince === null ? null : dayIndex(s.deckHeldSince),
+        deferredFacts,
+        deferredFamilies: deferred.size > 0,
+      });
+      s.deckHeldSince = batch.heldSince === null ? null : dayFromIndex(batch.heldSince);
+      for (const dc of batch.cards) {
+        s.today.deckIntro[dc.deckId] = (s.today.deckIntro[dc.deckId] ?? 0) + 1;
+        const card = this.srs.createCard("fact", dc.cardId, now);
+        this.deps.store.saveCard(
+          card,
+          { desiredRetention: this.srs.desiredRetention("fact"), introducedBy: dc.deckId, releasedAt: at },
+          at,
+        );
+        s.today.newFacts++;
       }
     }
     this.saveState(s);
@@ -648,7 +777,9 @@ export class SrsService {
 
   private release(d: StoredCard, now: Date, s: SrsWorkingState): void {
     const at = now.toISOString();
-    const card: Card = { ...d.card, status: "active", dueAt: at };
+    // A concept that missed its seeding grade has waited since the lesson.
+    // Giving it a new due date here would erase those days of priority.
+    const card: Card = { ...d.card, status: "active", dueAt: d.card.kind === "concept" ? d.card.dueAt : at };
     this.deps.store.saveCard(card, { desiredRetention: d.desiredRetention, releasedAt: at }, at);
     delete s.deferredSeq[card.id];
     if (card.kind === "family") {
@@ -660,7 +791,8 @@ export class SrsService {
         updatedAt: at,
       });
       s.today.newFamilies++;
-    } else if (card.kind === "fact") s.today.newFacts++;
+    } else if (card.kind === "concept") s.today.newFamilies++;
+    else if (card.kind === "fact") s.today.newFacts++;
   }
 
   /**
@@ -671,12 +803,13 @@ export class SrsService {
     const s = this.loadState(now);
     const cfg = this.governor();
     const today = this.todayIndex(now);
-    const due = this.offeredDue(now, s);
+    const due = this.offeredDue(now, s, opts.gapDays);
     const plan = planWarmup(
       due,
       {
         today,
         gapDays: opts.gapDays,
+        continuingBacklog: this.continuingBacklog(today, opts.gapDays, s),
         anchorFallback: this.anchorFallback(now),
         ...(opts.budgetSec !== undefined ? { budgetSec: opts.budgetSec } : {}),
         ...(opts.micSetsUsed !== undefined ? { micSetsUsed: opts.micSetsUsed } : {}),
@@ -687,7 +820,7 @@ export class SrsService {
     return {
       plan,
       items: plan.items.map((p, i) =>
-        this.toWarmupItem(p, `${this.day(now)}:${opts.continuation ? "m" : "w"}:${i}`),
+        this.toWarmupItem(p, `${this.day(now)}:${opts.continuation ? "m" : "w"}:${i}`, s, cfg.quiet),
       ),
     };
   }
@@ -695,20 +828,26 @@ export class SrsService {
    * Due items as offered right now: while a backlog is being cleared and 3 cards have already entered
    * relearning today, items with R below 0.60 wait for tomorrow (the Again cascade of contracts §7.9).
    */
-  private offeredDue(now: Date, s: SrsWorkingState): ReviewItem[] {
+  private offeredDue(now: Date, s: SrsWorkingState, gapDays: number): ReviewItem[] {
     // Repair-queue families (a failed checkpoint's skills, §7.6) are scheduled into the next warm-ups
     // whether or not their card is due: the planner takes them right after the opener.
     const today = this.todayIndex(now);
-    const due = this.reviewItems(now, s).filter((it) => it.dueDay <= today || it.repair);
+    const due = this.collectItems(now, s, "due-or-repair");
     const backlog = s.backlogUntil !== null && dayIndex(s.backlogUntil) >= today;
-    return capRelearning(due, s.today.agains, backlog).keep;
+    return capRelearning(due, s.today.agains, backlog || gapDays >= RETURN.warmupGap).keep;
   }
   /** A reviews-only day: the budget, then "a little more" blocks up to 12 minutes. */
   planReviewDay(now: Date, gapDays: number): ReturnType<typeof planReviewDay> {
     const s = this.loadState(now);
+    const today = this.todayIndex(now);
     return planReviewDay(
-      this.offeredDue(now, s),
-      { today: this.todayIndex(now), gapDays, anchorFallback: this.anchorFallback(now) },
+      this.offeredDue(now, s, gapDays),
+      {
+        today,
+        gapDays,
+        continuingBacklog: this.continuingBacklog(today, gapDays, s),
+        anchorFallback: this.anchorFallback(now),
+      },
       this.governor(),
       // d22 (the learner's decision of 2026-11-13, reversing decision 23): the 12-minute cap covers "a little more"
       // alone, on top of whatever the first block (the warm-up) took.
@@ -727,30 +866,27 @@ export class SrsService {
       const row = this.deps.store.family(def.id);
       if (!row || row.level < def.masteryLevel || stored.card.reps === 0) continue;
       const it = reviewItem(this.srs, stored.card, familyMeta(def), now);
-      if (!best || it.recall > best.r)
+      if (!best || it.recall > best.r || (it.recall === best.r && it.cardId < best.item.cardId))
         best = { item: { ...it, sec: GOVERNOR.anchorTrials * def.estTrialSec }, r: it.recall };
     }
     return best?.item ?? null;
   }
 
-  private toWarmupItem(p: PlannedItem, id: string): WarmupItem {
-    const familyId = p.item.family;
+  private toWarmupItem(p: PlannedItem, id: string, s: SrsWorkingState, quiet: boolean): WarmupItem {
+    // The listening break reuses the preceding set, without rating it. A mix is
+    // a planner, not a sound generator, so use one of its actual sampled members.
+    let familyId = p.item.family;
+    if (p.kind === "listen" && familyId && isComposite(familyId)) {
+      const reps = this.deps.store.card(familyId)?.card.reps ?? 0;
+      familyId = this.compositePlan(familyId, reps, s, quiet).members[0]?.family ?? null;
+    }
     const row = familyId && !isComposite(familyId) ? this.deps.store.family(familyId) : null;
     const def = familyId && !isComposite(familyId) ? this.deps.catalog.family(familyId) : null;
     let members: FamilyId[] = [];
     let trials = p.kind === "fact-set" ? p.cardIds.length : 0;
     if (p.kind === "composite-set" && familyId) {
       const stored = this.deps.store.card(familyId);
-      const s = this.deps.state.get() ?? EMPTY_SRS_STATE;
-      const set = planCompositeSet(
-        this.compositeMembers(familyId).map((m) => ({
-          family: m.familyId as FamilyId,
-          recentCredits: s.compositeCredits[m.familyId] ?? [],
-          mic: this.deps.catalog.family(m.familyId as FamilyId)?.mic ?? false,
-          recalled: s.recallPending.includes(m.familyId),
-        })),
-        { quiet: this.governor().quiet, setKey: `${familyId}:${stored?.card.reps ?? 0}` },
-      );
+      const set = this.compositePlan(familyId, stored?.card.reps ?? 0, s, quiet);
       members = set.members.map((m) => m.family);
       trials = set.trials;
     } else if (def) {
@@ -764,14 +900,17 @@ export class SrsService {
     return {
       id,
       kind: p.kind,
-      familyId: p.kind === "fact-set" || p.kind === "listen" ? null : familyId,
+      familyId: p.kind === "fact-set" ? null : familyId,
       members,
       cardIds: p.cardIds,
-      level: p.kind === "listen" ? null : level,
-      trials: p.kind === "listen" ? 0 : trials,
-      estSec: p.estSec,
+      level,
+      trials: p.kind === "listen" ? 0 : p.kind === "rehab" ? 6 : trials,
+      estSec: p.kind === "rehab" ? LEECH.rehabSec : p.estSec,
       mic: p.kind !== "listen" && p.kind !== "fact-set" && p.item.mic,
       rated: p.rated,
+      ...(p.kind === "rehab"
+        ? { rehabPair: this.deps.learner.activeLeeches?.().get(p.item.cardId)?.pair ?? null }
+        : {}),
     };
   }
 
@@ -863,7 +1002,7 @@ export class SrsService {
           cardId: id,
           reviewedAt: at,
           rating: res.rating,
-          revlog: res.revlog,
+          revlog: withOrigin(res.revlog, req.help?.[id]?.attemptId, []),
           drillSessionId: null,
           meanCredit: null,
           trialsTotal: null,
@@ -886,7 +1025,10 @@ export class SrsService {
     const seedFamily = (def: FamilyDef, active: boolean, status?: CardStatus) => {
       const perceptualFam = isPerceptualFamily(def);
       const score = req.conceptScores?.[def.id];
-      const rating = active && !perceptualFam && score !== undefined ? stepGrade(score, NO_ASSIST) : null;
+      const rating =
+        active && !perceptualFam && score !== undefined
+          ? stepGrade(score, req.help?.[def.id] ?? NO_ASSIST)
+          : null;
       create(
         perceptualFam ? "family" : "concept",
         def.id,
@@ -913,7 +1055,9 @@ export class SrsService {
     for (const d of paused) seedFamily(d, false, "paused");
     tested.forEach((t, i) => {
       const active = i < admit.facts;
-      create("fact", t.factId, active ? "active" : "deferred", active ? stepGrade(t.score, NO_ASSIST) : null);
+      const rating =
+        active && t.score !== null ? stepGrade(t.score, req.help?.[t.factId] ?? NO_ASSIST) : null;
+      create("fact", t.factId, active ? "active" : "deferred", rating);
     });
     this.saveState(s);
     return out;
@@ -930,6 +1074,8 @@ export class SrsService {
       trials?: readonly { familyId: string; credit: number }[];
       disputed?: boolean;
       skipped?: boolean;
+      lessonStep?: boolean;
+      attemptId?: number;
     },
     now: Date,
   ): SrsReviewResult {
@@ -959,11 +1105,13 @@ export class SrsService {
       revealed: o.revealed,
       atOrAboveLevel: famRow === null || o.playedLevel === null || o.playedLevel >= famRow.level,
     };
-    if (def?.mic && o.meanAbsCents !== null) {
-      outcome.meanAbsCents = o.meanAbsCents;
+    if (def?.mic) {
+      if (o.meanAbsCents !== null) outcome.meanAbsCents = o.meanAbsCents;
       outcome.tolCents = this.deps.learner.profile().singToleranceCents;
     }
-    if (c.kind === "fact") {
+    if (req.lessonStep) {
+      rating = stepGrade(o.meanCredit, outcome);
+    } else if (c.kind === "fact") {
       rating = o.revealed ? 1 : factGrade(o.meanCredit >= 0.5, o.medianRtMs, fastRtMs, o.hintRung >= 1);
     } else {
       rating = gradeFor(outcome);
@@ -972,11 +1120,15 @@ export class SrsService {
     // Oak's interval policy: the governor's cadence cap and the load-balanced due day.
     const cap = intervalCap(c, this.isPerceptualCard(c), cfg);
     const items = this.reviewItems(now, s);
-    const loadByDay = new Map<number, number>();
-    for (const it of items)
-      if (it.dueDay > today && it.cardId !== c.id)
-        loadByDay.set(it.dueDay, (loadByDay.get(it.dueDay) ?? 0) + it.sec);
     const likely = likelyPracticeDays(s.sessionDays.map(dayIndex), today);
+    const loadByDay = new Map<number, number>();
+    for (const it of items) {
+      if (it.dueDay <= today || it.cardId === c.id) continue;
+      // makeDayPicker compares the days reviews will actually land on. A
+      // weekend's due cards count toward Monday for a weekday learner.
+      const day = landingDay(it.dueDay, likely);
+      loadByDay.set(day, (loadByDay.get(day) ?? 0) + it.sec);
+    }
     const res = this.srs.rate(c, rating, now, {
       pickDay: makeDayPicker(loadByDay, today, likely),
       ...(cap !== undefined ? { maxIntervalDays: cap } : {}),
@@ -987,7 +1139,16 @@ export class SrsService {
       cardId: c.id,
       reviewedAt: at,
       rating,
-      revlog: { ...res.revlog, outcome },
+      revlog: withOrigin(
+        { ...res.revlog, outcome },
+        req.attemptId,
+        c.lastRatings,
+        famRow,
+        s.deferUntil[c.id],
+      ),
+      ...(req.factSession
+        ? { factSessionId: req.factSession.id, quickRecallOf: req.factSession.recallOf ?? null }
+        : {}),
       drillSessionId: req.drillSessionId,
       meanCredit: o.meanCredit,
       trialsTotal: req.trials?.length ?? null,
@@ -1006,7 +1167,7 @@ export class SrsService {
         { level: row.level, promoDay: row.promoDay === null ? null : dayIndex(row.promoDay) },
         o.meanCredit,
         today,
-        { maxOpenLevel: lim.maxOpenLevel, topLevel: lim.topLevel },
+        { ...lim, atOrAboveLevel: outcome.atOrAboveLevel },
       );
       levelChange = stepped.change;
       row = {
@@ -1030,7 +1191,7 @@ export class SrsService {
             cfg,
           )
         ) {
-          this.graduate(def.id, now);
+          this.graduate(def.id, now, req.attemptId);
           graduated = true;
           row = this.familyRow(def.id, at);
         }
@@ -1048,11 +1209,145 @@ export class SrsService {
     }
     this.saveState(s);
     const final = this.deps.store.card(c.id)?.card ?? next;
-    return this.result(final, rating, row, levelChange, graduated);
+    return this.result(final, rating, row, levelChange, graduated, res.leechTriggered);
+  }
+
+  /**
+   * Clean rehab recovery review: after passing a 6-trial A/B contrast micro-set (`meanCredit >= 0.80`),
+   * records a standard `Good` (3) rating and resets `consecutiveAgain = 0` without inflating stability.
+   */
+  resolveRehabReview(
+    cardId: string,
+    drillSessionId: string,
+    outcome: SrsReviewRequest["outcome"],
+    now: Date,
+  ): SrsReviewResult | null {
+    const stored = this.deps.store.card(cardId);
+    if (!stored) return null;
+    const at = now.toISOString();
+    const s = this.loadState(now);
+    const c = stored.card;
+    const famRow = c.kind === "family" || c.kind === "concept" ? this.familyRow(c.id, at) : null;
+    const cfg = this.governor();
+    const cap = intervalCap(c, this.isPerceptualCard(c), cfg);
+    const res = this.srs.rate(c, 3, now, { ...(cap !== undefined ? { maxIntervalDays: cap } : {}) });
+    const next: Card = { ...res.card, consecutiveAgain: 0 };
+    this.deps.store.saveCard(next, { desiredRetention: stored.desiredRetention }, at);
+    const revOutcome: ReviewOutcome = {
+      meanCredit: outcome.meanCredit,
+      medianRtMs: outcome.medianRtMs,
+      fastRtMs: 4000,
+      extraReplays: outcome.extraReplays,
+      hintRung: outcome.hintRung as HintRung,
+      revealed: outcome.revealed,
+      atOrAboveLevel: true,
+    };
+    this.deps.store.addRevlog({
+      cardId: c.id,
+      reviewedAt: at,
+      rating: 3,
+      revlog: { ...res.revlog, outcome: revOutcome },
+      drillSessionId,
+      meanCredit: outcome.meanCredit,
+      trialsTotal: 6,
+      medianRtMs: outcome.medianRtMs,
+    });
+    delete s.deferUntil[c.id];
+    this.saveState(s);
+    return { ...this.result(next, 3, famRow, null, false, false), leechStatus: "resolved" };
+  }
+
+  /**
+   * Restore an attributed lesson rating inside the QA transaction. Keep the card unlocked and keep
+   * later work, replaying its ratings in commit order (the learner's clock can move backwards).
+   */
+  disputeStep(
+    repo: Pick<SrsRepo, "cardsRatedBy" | "revlog" | "removeRating" | "updateReview" | "removeCard">,
+    attemptId: number,
+    now: Date,
+  ): void {
+    for (const id of repo.cardsRatedBy(attemptId)) {
+      const stored = this.deps.store.card(id);
+      if (!stored) continue;
+      const rows = repo.revlog(id).sort((a, b) => a.id - b.id);
+      const start = rows.findIndex((r) => r.revlog?.lesson?.attemptId === attemptId);
+      const first = rows[start];
+      const origin = first?.revlog?.lesson;
+      if (!first?.revlog?.prev || !origin) continue;
+      const work = rows.slice(start);
+      // Never discard newer state when a legacy or incomplete log cannot explain the current card.
+      if (first.revlog.prev.reps + work.length !== stored.card.reps || work.some((r) => !r.revlog?.prev))
+        continue;
+      let card: Card = { ...stored.card, ...first.revlog.prev, lastRatings: origin.lastRatings };
+      const state = this.loadState(now);
+      const family = this.deps.store.family(id);
+      const staircase =
+        family && origin.family && family.updatedAt === work.at(-1)?.reviewedAt
+          ? { ...family, ...origin.family }
+          : null;
+      if (staircase && staircase.graduatedAt === first.reviewedAt && card.status === "graduated") {
+        card.status = "active";
+        staircase.compositeId = null;
+        staircase.graduatedAt = null;
+      }
+      if (work.length === 1 && origin.deferUntil && origin.deferUntil > state.today.day)
+        state.deferUntil[id] = origin.deferUntil;
+      for (const row of work) {
+        const log = row.revlog;
+        if (!log) continue;
+        const at = new Date(row.reviewedAt);
+        const again = row.rating === 1 && dayFromIndex(this.srs.dayOf(at)) === state.today.day;
+        if (again && log.prev.state === 2) state.today.agains = Math.max(0, state.today.agains - 1);
+        if (log.lesson?.attemptId === attemptId) {
+          repo.removeRating(row.id);
+          continue;
+        }
+        if (again && card.state === 2) state.today.agains++;
+        const cap = intervalCap(card, this.isPerceptualCard(card), this.governor());
+        const rated = this.srs.rate(card, row.rating, at, cap === undefined ? {} : { maxIntervalDays: cap });
+        repo.updateReview(
+          row.id,
+          withOrigin(
+            { ...rated.revlog, outcome: log.outcome },
+            log.lesson?.attemptId,
+            card.lastRatings,
+            staircase ?? (family && log.lesson?.family ? { ...family, ...log.lesson.family } : null),
+            log.lesson?.deferUntil,
+          ),
+        );
+        card = rated.card;
+        if (staircase && row.meanCredit !== null) {
+          const next = stepLevel(
+            {
+              level: staircase.level,
+              promoDay: staircase.promoDay === null ? null : dayIndex(staircase.promoDay),
+            },
+            row.meanCredit,
+            this.srs.dayOf(at),
+            {
+              ...this.deps.catalog.levelLimits(id as FamilyId),
+              atOrAboveLevel: log.outcome?.atOrAboveLevel ?? true,
+            },
+          );
+          staircase.level = next.level;
+          staircase.promoDay = next.promoDay === null ? null : dayFromIndex(next.promoDay);
+          staircase.blockedRemaining = Math.max(0, staircase.blockedRemaining - 1);
+          staircase.updatedAt = row.reviewedAt;
+        }
+      }
+      if (staircase) this.deps.store.saveFamily(staircase);
+      if (card.kind === "composite" && card.reps === 0) {
+        delete state.deferUntil[id];
+        repo.removeCard(id);
+      } else {
+        this.deps.store.saveCard(card, { desiredRetention: stored.desiredRetention }, now.toISOString());
+      }
+      this.saveState(state);
+    }
   }
 
   /** Graduate a family into its composite: its card is suspended and the composite card exists. */
-  private graduate(familyId: string, now: Date): void {
+  private graduate(familyId: string, now: Date, attemptId?: number): void {
     const at = now.toISOString();
     const def = this.deps.catalog.family(familyId as FamilyId);
     const stored = this.deps.store.card(familyId);
@@ -1073,7 +1368,7 @@ export class SrsService {
         cardId: compositeId,
         reviewedAt: at,
         rating: 3,
-        revlog: res.revlog,
+        revlog: withOrigin(res.revlog, attemptId, []),
         drillSessionId: null,
         meanCredit: null,
         trialsTotal: null,
@@ -1109,12 +1404,15 @@ export class SrsService {
    * review only when the card is due within 2 days. Free practice reviews only a card already due.
    */
   otherWork(
-    args: {
+    args: Partial<StepHelp> & {
       source: OtherWorkSource;
       familyId: FamilyId;
       meanCredit: number;
       medianRtMs: number;
       playedLevel: number | null;
+      /** An individual lesson check has no measured set response time, unlike a lesson drill. */
+      lessonStep?: boolean;
+      meanAbsCents?: number | null;
     },
     now: Date,
   ): { reviewed: SrsReviewResult | null; levelChange: "promoted" | "demoted" | null } {
@@ -1134,15 +1432,22 @@ export class SrsService {
       outcome: {
         meanCredit: args.meanCredit,
         medianRtMs: args.medianRtMs,
-        extraReplays: 0,
-        hintRung: 0,
-        revealed: false,
+        extraReplays: args.extraReplays ?? 0,
+        hintRung: args.hintRung ?? 0,
+        revealed: args.revealed ?? false,
         playedLevel: args.playedLevel,
-        meanAbsCents: null,
+        meanAbsCents: args.meanAbsCents ?? null,
       },
     };
     if (verdict === "review" && stored.card.kind !== "composite") {
-      const r = this.review(request, now);
+      const r = this.review(
+        {
+          ...request,
+          lessonStep: args.lessonStep === true,
+          ...(args.attemptId === undefined ? {} : { attemptId: args.attemptId }),
+        },
+        now,
+      );
       return { reviewed: r, levelChange: r.levelChange };
     }
     // Evidence only: the level staircase moves, the schedule does not.
@@ -1154,7 +1459,7 @@ export class SrsService {
       { level: row.level, promoDay: row.promoDay === null ? null : dayIndex(row.promoDay) },
       args.meanCredit,
       today,
-      lim,
+      { ...lim, atOrAboveLevel: args.playedLevel === null || args.playedLevel >= row.level },
     );
     this.deps.store.saveFamily({
       ...row,
@@ -1204,7 +1509,7 @@ export class SrsService {
     };
   }
   /**
-   * Every non-paused card with its recall, ρ and ω, for mastery's R (contracts §7.5) and map shading
+   * Every rated, non-paused card with its recall, ρ and ω, for mastery's R (contracts §7.5) and map shading
    * (§7.10). A graduated family contributes through its composite: its own row carries the composite's R.
    */
   cardRecalls(now: Date): {
@@ -1233,6 +1538,8 @@ export class SrsService {
         source = comp;
         via = comp.card.id;
       }
+      // A new card has no recall measurement yet. Its scheduler value of zero isn't a lapse.
+      if (source.card.reps === 0 || source.card.status !== "active") continue;
       out.push({
         cardId: c.id,
         kind: c.kind,
@@ -1252,6 +1559,7 @@ export class SrsService {
     row: FamilyStateRow | null,
     levelChange: "promoted" | "demoted" | null,
     graduated: boolean,
+    leechTriggered = false,
   ): SrsReviewResult {
     return {
       cardId: card.id,
@@ -1262,6 +1570,7 @@ export class SrsService {
       familyState: row ? this.familyDto(row) : null,
       levelChange,
       graduated,
+      ...(leechTriggered ? { leechTriggered: true } : {}),
     };
   }
 }

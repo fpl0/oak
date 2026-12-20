@@ -7,7 +7,8 @@
 // seeded take: the one real-time take per capstone whose brief needs it belongs to the journey (d9).
 import { expect, test } from "@playwright/test";
 import { JC3_PIECES } from "../../../../content/advanced/capstones/JC3/pieces.ts";
-import { rule, ruleId, setCode, shots, watchErrors } from "./w5-support.ts";
+import { rms } from "../../studio/e2e/helpers.ts";
+import { editor, rule, ruleId, setCode, shots, watchErrors } from "./w5-support.ts";
 import {
   AC2_BALLAD,
   AC2_MIX_TWO_BARS,
@@ -70,6 +71,46 @@ test("JC1: the keys the ii–Vs reach and the guide tones, each with its bars; o
   await checkAndRelease(page, "Three Keys");
   await expect(page.getByTestId("release-ceremony")).toContainText("Side B");
   expect(errors).toEqual([]);
+});
+
+test("JC3: Changes only plays eight bars and compares the opening tune before the bridge", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await seedPoint(page, "JC3 open");
+  await page.goto("/capstone/JC3");
+  await page.getByRole("radio", { name: "Changes only" }).click();
+  await page.getByRole("button", { name: "Start session 1 of 3" }).click();
+  await editor(page, "JC3");
+  const code = page.getByTestId("workbench").locator(".cm-content");
+  await expect(code).toContainText("chords: chord(changesA)", { timeout: 45_000 });
+  await expect(code).not.toContainText("mel:");
+  const plan = page.getByTestId("form-plan");
+  await expect(plan.locator("li").first()).toContainText("A chords playing");
+  await expect(plan.getByTestId("track-card-bars")).toHaveCount(1);
+  await expect(rule(page, "bridge-guides").getByTestId("bar-anchor")).toHaveCount(0);
+  const play = page.getByTestId("play-toggle");
+  await play.click();
+  await expect(play).toHaveAccessibleName("Stop", { timeout: 30_000 });
+  expect(await rms(page, 1800)).toBeGreaterThan(0.001);
+  await play.click();
+  const model = page.getByRole("region", { name: "Model tune" });
+  for (const name of ["Hear Oak’s tune", "Chords alone"]) {
+    await model.getByRole("button", { name }).click();
+    const stop = model.getByRole("button", { name: "Stop" });
+    await expect(stop).toBeVisible();
+    expect(await rms(page, 1800)).toBeGreaterThan(0.001);
+    await stop.click();
+  }
+  await expect(code).not.toContainText("mel:");
+  await page.getByRole("button", { name: "Add an empty part" }).click();
+  await page.keyboard.type("d5");
+  await expect(code).toContainText("d5 ~ ~ ~");
+  await setCode(page, "JC3", JC3_PIECES.oldHead);
+  await expect(page.getByTestId("session-practice")).toContainText("repeat", { timeout: 30_000 });
+  await setCode(page, "JC3", JC3_PIECES.reference);
+  await expect(page.getByTestId("session-req-count")).toContainText("3 of 3", { timeout: 30_000 });
+  await expect(page.getByTestId("session-practice")).toContainText("Opening tune heard");
 });
 
 test("JC3: the AABA plan, the bridge's chords, read from the sections; a tune of your own passes", async ({
@@ -170,12 +211,15 @@ test("AC2: choir opens with session 1; the swing as a ratio, the snare's lean in
   test.skip(!swing, "AC2's brief has no swing rule");
   await startFirstSession(page, "AC2");
   await writePiece(page, "AC2", AC2_BALLAD, swing as string);
-  await expect(foundLines(page, swing as string)).toContainText(
-    ["`hats`: swung 16ths, 1.5 : 1.", "`snare` sits 20 ms behind the grid (a lean you feel)."].map((t) =>
-      t.replaceAll("`", ""),
-    ),
-    { timeout: 45_000 },
-  );
+  await expect(foundLines(page, swing as string)).toContainText(["hats: swung 16ths, 1.5 : 1."], {
+    timeout: 45_000,
+  });
+  const lean = ruleId("AC2", "custom", (r) => r.fn === "microtiming");
+  if (lean) {
+    await expect(foundLines(page, lean)).toContainText([
+      "snare sits 20 ms behind the grid (a lean you feel).",
+    ]);
+  }
   await expect(page.getByTestId("voicings-card")).toContainText("Bar 3, F♯m7: close, top E4.");
   // The mix step (the last session): each part rendered alone and measured; a pad 34 dB down is not heard.
   await finishSession(page, "AC2", 1, 3);

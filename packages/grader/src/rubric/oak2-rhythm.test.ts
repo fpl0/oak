@@ -483,6 +483,25 @@ describe("AC6 linear-drums", () => {
       ),
       true,
     );
+    // Mixed quiet hi-hats accented against their own dynamic range pass; flat quiet hats fail.
+    const kit = [
+      'kick: s("bd ~ ~ ~ ~ ~ ~ ~ ~ ~ bd ~ ~ ~ ~ ~")',
+      'snare: s("~ ~ ~ ~ sd ~ ~ ~ ~ ~ ~ ~ ~ ~ sd ~")',
+    ].join("\n");
+    const hatsLine = 'hats: s("~ hh hh hh ~ hh hh hh hh hh ~ hh hh hh ~ hh")';
+    check(
+      await run(
+        "linear-drums",
+        `${kit}\n${hatsLine}.velocity("1 .5 .5 .5 1 .5 1 .5 .5 .5 1 .5 1 .5 1 .5").gain(.6)`,
+        { group: [3, 3, 2] },
+      ),
+      true,
+    );
+    check(
+      await run("linear-drums", `${kit}\n${hatsLine}.velocity(.7).gain(.6)`, { group: [3, 3, 2] }),
+      false,
+      /group start/,
+    );
   });
   test("rejects missed group starts, a missing downbeat marker and sparse token hits", async () => {
     check(
@@ -960,4 +979,17 @@ describe("real Strudel", () => {
       }
     });
   }
+  test("stepped-control humanizes @melody in missing and failure messages", async () => {
+    const rMissing = await run("stepped-control", 'drums: s("bd sd")', { track: "@melody", control: "lpf" });
+    expect(rMissing.ok).toBe(false);
+    expect(rMissing.detail).not.toContain("@melody");
+    expect(rMissing.detail).toContain("the melody");
+    const rFlat = await run("stepped-control", 'mel: note("c4 e4 g4 c5").s("sawtooth").lpf(800)', {
+      track: "@melody",
+      control: "lpf",
+    });
+    expect(rFlat.ok).toBe(false);
+    expect(rFlat.detail).not.toContain("@melody");
+    expect(rFlat.detail).toContain("the melody");
+  });
 });

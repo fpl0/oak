@@ -9,10 +9,12 @@ import {
   type CheckpointDef,
   type CheckpointId,
   type CheckpointMeta,
+  directFamilies,
   type Exercise,
   type FactCardDef,
   type FactDeck,
   type FamilyDef,
+  factSkill,
   flattenExercise,
   formatCapstoneSessionId,
   type GateSpec,
@@ -67,6 +69,7 @@ export class ContentIndex {
   readonly #families = new Map<string, FamilyDef>();
   readonly #decks = new Map<string, FactDeck>();
   readonly #facts = new Map<string, { deck: FactDeck; card: FactCardDef }>();
+  readonly #factsBySkill = new Map<string, string[]>();
   readonly #tools = new Map<string, ToolEntry>();
   readonly #exercises = new Map<string, ExerciseSite>();
   readonly #trackOrder = new Map<string, LessonId[]>();
@@ -103,7 +106,13 @@ export class ContentIndex {
     for (const f of source.families) this.#families.set(f.id, f);
     for (const d of source.decks) {
       this.#decks.set(d.id, d);
-      for (const card of d.cards) this.#facts.set(card.id, { deck: d, card });
+      for (const card of d.cards) {
+        this.#facts.set(card.id, { deck: d, card });
+        const skill = factSkill(d, card);
+        const ids = this.#factsBySkill.get(skill) ?? [];
+        ids.push(card.id);
+        this.#factsBySkill.set(skill, ids);
+      }
     }
     for (const t of source.toolbox) this.#tools.set(t.id, t);
     for (const lesson of source.lessons) {
@@ -269,9 +278,17 @@ export class ContentIndex {
   toolbox(): readonly ToolEntry[] {
     return this.source.toolbox;
   }
-  /** Families that train a skill (by `FamilyDef.skills`). */
+  /** Direct practice families that can demonstrate a skill. Mixed sets use their members. */
   familiesOfSkill(skillId: string): FamilyDef[] {
-    return this.source.families.filter((f) => f.skills.some((s) => skillOf(s.skill) === skillId));
+    const def = this.skill(skillId);
+    return def ? directFamilies(def, this.source.families) : [];
+  }
+  factIdsOfSkill(skillId: string): readonly string[] {
+    return this.#factsBySkill.get(skillId) ?? [];
+  }
+  /** The actual family or fact cards a warm-up needs to contain to revive this skill. */
+  practiceIds(skillId: string): string[] {
+    return [...this.familiesOfSkill(skillId).map((f) => f.id), ...this.factIdsOfSkill(skillId)];
   }
   termsOfLesson(lessonId: string): TermEntry[] {
     const fromDef = new Set((this.#lessonDefs.get(lessonId)?.terms ?? []).map((t) => t.id as string));

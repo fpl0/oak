@@ -96,6 +96,7 @@ export function ProposalsPane({ examples }: { examples: ReadonlyMap<string, Exam
   useEffect(() => () => stopProposal(), []);
 
   const select = (id: string) => {
+    if (id !== selected) stopProposal();
     setSelected(id);
     setNote(marks[id]?.note ?? "");
   };
@@ -106,7 +107,7 @@ export function ProposalsPane({ examples }: { examples: ReadonlyMap<string, Exam
   };
 
   const decide = (verdict: ProposalVerdict) => {
-    if (!current || !sound) return;
+    if (!current || !sound || storeDown || save.isPending) return;
     const id = current.def.id;
     save.mutate(
       { params: { ref: id }, body: { hash: sound.hash, verdict, note } },
@@ -228,7 +229,7 @@ export function ProposalsPane({ examples }: { examples: ReadonlyMap<string, Exam
             {list.length === 0 && (
               <li className="p-3 text-sm text-text-2">
                 {openOnly && items.length > 0
-                  ? "Every proposal has a verdict. Claude applies the adopted ones."
+                  ? "Every proposal has a verdict. Your choices are saved on this device."
                   : "No proposals."}
               </li>
             )}
@@ -273,7 +274,7 @@ export function ProposalsPane({ examples }: { examples: ReadonlyMap<string, Exam
                       variant="ghost"
                       icon={<Square aria-hidden className="size-4" />}
                       onClick={stopProposal}
-                      disabled={!playingSide}
+                      disabled={!playingSide && !loadingSide}
                     >
                       Stop
                     </Button>
@@ -298,7 +299,7 @@ export function ProposalsPane({ examples }: { examples: ReadonlyMap<string, Exam
                         variant={pressed ? "primary" : "secondary"}
                         aria-pressed={pressed}
                         title={`${PROPOSAL_VERDICT_HINT[v]} (key ${i + 1})`}
-                        disabled={storeDown || !sound}
+                        disabled={storeDown || !sound || save.isPending}
                         loading={save.isPending && save.variables?.body.verdict === v}
                         onClick={() => decide(v)}
                         data-testid={`proposal-verdict-${v}`}
@@ -317,8 +318,8 @@ export function ProposalsPane({ examples }: { examples: ReadonlyMap<string, Exam
                   className="h-8 rounded-control border border-border bg-surface px-2 text-text"
                 />
                 <p className="text-sm text-text-2">
-                  Keys 1, 2, 3 answer Keep, Adopt, Neither. Adopting records your choice; Claude makes the
-                  change in the song.
+                  Press 1 to Keep, 2 to Adopt or 3 for Neither. Oak saves your choice for review. The song
+                  stays as it is.
                 </p>
               </fieldset>
               <details className="text-sm">

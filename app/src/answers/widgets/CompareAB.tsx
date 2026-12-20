@@ -16,6 +16,7 @@ export function CompareABAnswer(p: AnswerWidgetProps<"choice"> & { pair: Compare
   const { value, onChange, disabled, feedback, pair } = p;
   const env = useAnswerEnv();
   const root = useRef<HTMLDivElement>(null);
+  const stopAudition = useRef<(() => void) | null>(null);
   const correct = revealedOf<string[]>(feedback) ?? [];
   const picked = cardOf(pair, value);
   const answerCard = correct.length > 0 ? cardOf(pair, correct) : null;
@@ -26,14 +27,18 @@ export function CompareABAnswer(p: AnswerWidgetProps<"choice"> & { pair: Compare
     if (p.autoFocus) focusFirst(root.current);
   }, [p.autoFocus]);
 
+  useEffect(() => () => stopAudition.current?.(), []);
+
   const pick = (card: "A" | "B") => {
     if (!disabled) onChange([card === "A" ? pair.a.id : pair.b.id]);
   };
   const play = (card: "A" | "B") => {
+    stopAudition.current?.();
+    stopAudition.current = null;
     if (c?.play) c.play(card);
     else {
       const code = card === "A" ? c?.a : c?.b;
-      if (code) p.audition?.(code);
+      if (code) stopAudition.current = p.audition?.(code) ?? null;
     }
   };
   const focus = (card: "A" | "B") =>
@@ -44,6 +49,7 @@ export function CompareABAnswer(p: AnswerWidgetProps<"choice"> & { pair: Compare
     const card: "A" | "B" | null =
       n === 1 || e.code === "KeyA" ? "A" : n === 2 || e.code === "KeyB" ? "B" : null;
     if (card) {
+      if (e.repeat) return true;
       if (e.shiftKey) play(card);
       else {
         pick(card);
@@ -52,7 +58,11 @@ export function CompareABAnswer(p: AnswerWidgetProps<"choice"> & { pair: Compare
       return true;
     }
     if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) {
-      const next = picked === "A" ? "B" : "A";
+      // Move from the focused card even when neither has been picked. A preview button
+      // keeps its own keys and never selects a card just by playing it.
+      const current = document.activeElement?.closest('[role="radio"]')?.closest<HTMLElement>("[data-card]");
+      if (!current || !root.current?.contains(current)) return false;
+      const next = current.dataset.card === "A" ? "B" : "A";
       pick(next);
       focus(next);
       return true;
@@ -67,9 +77,11 @@ export function CompareABAnswer(p: AnswerWidgetProps<"choice"> & { pair: Compare
       label={p.label}
       feedback={feedback}
       disabled={disabled}
+      hasReviewControls={canPlay}
       onSubmit={p.onSubmit}
       onKey={onKey}
-      caption={pair.question}
+      startCodes={["KeyA", "KeyB"]}
+      caption={env.hostQuestion === pair.question ? null : pair.question}
       keys={
         <>
           <KeyHint keys={["A", "B"]}>pick</KeyHint>

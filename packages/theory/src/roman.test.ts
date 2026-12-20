@@ -82,6 +82,44 @@ describe("diatonic chords: the quality pattern in every key", () => {
       "E",
     ]);
   });
+  test("harmonic and melodic minor triads and sevenths succeed without throwing", () => {
+    expect(diatonicChords(K("A", "harmonic minor")).map((c) => c.quality)).toEqual([
+      "min",
+      "dim",
+      "aug",
+      "min",
+      "maj",
+      "maj",
+      "dim",
+    ]);
+    expect(diatonicChords(K("A", "harmonic minor"), true).map((c) => c.quality)).toEqual([
+      "mMaj7",
+      "m7b5",
+      "aug",
+      "m7",
+      "7",
+      "maj7",
+      "dim7",
+    ]);
+    expect(diatonicChords(K("A", "melodic minor")).map((c) => c.quality)).toEqual([
+      "min",
+      "min",
+      "aug",
+      "maj",
+      "maj",
+      "dim",
+      "dim",
+    ]);
+    expect(diatonicChords(K("A", "melodic minor"), true).map((c) => c.quality)).toEqual([
+      "mMaj7",
+      "m7",
+      "aug",
+      "7",
+      "7",
+      "m7b5",
+      "m7b5",
+    ]);
+  });
 });
 
 describe("romanOf in several keys", () => {
@@ -172,6 +210,44 @@ describe("romanOf in several keys", () => {
     expect(rn("Csus", C)).toBe("Isus4");
     expect(rn("G7sus", C)).toBe("V7sus4");
   });
+  test("applied dominants use the actual 7-note mode's diatonic triads (Dorian, Lydian, Phrygian, Mixolydian)", () => {
+    const Ddor = K("D", "dorian");
+    expect(rn("B7", Ddor)).toBe("V7/ii");
+    expect(rn("E7", Ddor)).toBe("V7/V");
+    const Clyd = K("C", "lydian");
+    expect(rn("A7", Clyd)).toBe("V7/II");
+    expect(rn("D7", Clyd)).toBe("II7");
+    const Ephr = K("E", "phrygian");
+    expect(rn("C7", Ephr)).toBe("V7/bII");
+    const Gmix = K("G", "mixolydian");
+    expect(rn("C7", Gmix)).toBe("V7/bVII");
+  });
+  test("non-diatonic maj7 chords (G^7 and inverted G^7/D in C major) derive valid Roman numerals", () => {
+    const C = K("C");
+    expect(rn("G^7", C)).toBe("Vmaj7");
+    expect(rn("G^7/D", C)).toBe("Vmaj43");
+    expect(chordOfRN("Vmaj43", C)).toBe("Gmaj7/D");
+  });
+  test("applied gating with next: I7/IV7 and vii°(7)/viiø7 require resolution when next is supplied", () => {
+    const C = K("C");
+    const Gmix = K("G", "mixolydian");
+    // I7 in major: V7/IV when standalone or resolving to IV, I7 otherwise.
+    expect(rn("C7", C)).toBe("V7/IV");
+    expect(rn("C7", C, "F")).toBe("V7/IV");
+    expect(rn("C7", C, "G7")).toBe("I7");
+    // IV7 in Mixolydian: V7/bVII when standalone or resolving to bVII, IV7 otherwise.
+    expect(rn("C7", Gmix)).toBe("V7/bVII");
+    expect(rn("C7", Gmix, "F")).toBe("V7/bVII");
+    expect(rn("C7", Gmix, "G7")).toBe("IV7");
+    // Em7b5 -> A7 -> Dm7 in C major: Em7b5 is iiiø7 (not viiø7/IV).
+    expect(rn("Em7b5", C, "A7")).toBe("iiiø7");
+    expect(rn("Em7b5", C, "F")).toBe("viiø7/IV");
+    // Descending passing diminished Eb°7 -> Dm7 in C major: biiio7 (not viio7/iii).
+    expect(rn("Ebo7", C, "Dm7")).toBe("biiio7");
+    expect(rn("Ebo7", C, "Em")).toBe("viio7/iii");
+    // Non-I7/IV7 secondary dominants still read as applied even before a deceptive move.
+    expect(rn("D7", C, "F")).toBe("V7/V");
+  });
 });
 
 describe("parseRN, formatRN, rnToChord", () => {
@@ -232,10 +308,29 @@ describe("parseRN, formatRN, rnToChord", () => {
     expect(f("♭VII")).toBe("bVII");
     expect(f("IM7")).toBe("Imaj7");
     expect(f("IΔ7")).toBe("Imaj7");
+    expect(f("I∆")).toBe("Imaj7");
+    expect(f("I∆9")).toBe("Imaj9");
+    expect(f("IΔ9")).toBe("Imaj9");
+    expect(f("I∆65")).toBe("Imaj65");
+    expect(f("IΔ65")).toBe("Imaj65");
+    expect(f("I6/9")).toBe("I69");
+    expect(chordOfRN("I6/9", C)).toBe("C6/9");
     expect(f("V2")).toBe("V42");
     expect(f("IIIaug")).toBe("III+");
     expect(f("Vsus")).toBe("Vsus4");
-    for (const bad of ["", "VIII", "Io", "i+", "V8", "x", "V/"]) expect(f(bad)).toBeNull();
+    expect(f("I^7")).toBe("Imaj7");
+    expect(f("IV^7")).toBe("IVmaj7");
+    expect(f("I^9")).toBe("Imaj9");
+    expect(f("iim7")).toBe("ii7");
+    expect(f("vim7")).toBe("vi7");
+    expect(f("iim7b5")).toBe("iiø7");
+    expect(f("viim7b5")).toBe("viiø7");
+    expect(f("im^7")).toBe("imaj7");
+    expect(f("V7 / V")).toBe("V7/V");
+    expect(f("V / V")).toBe("V/V");
+    expect(f("viio7 / ii")).toBe("viio7/ii");
+    expect(f("V6/5 / V")).toBe("V65/V");
+    for (const bad of ["", "VIII", "Io", "i+", "V8", "x", "V/", "V / ", "Im7"]) expect(f(bad)).toBeNull();
   });
   test("minor keys accept bIII bVI bVII as III VI VII", () => {
     const Am = K("A", "minor");
@@ -245,12 +340,64 @@ describe("parseRN, formatRN, rnToChord", () => {
     expect(chordOfRN("VI", Am)).toBe("F");
     expect(chordOfRN("#viio7", Am)).toBe("G♯°7");
   });
+  test("minor keys distinguish natural bviio/bviiø7/bvio/bviø7 from raised viio/viiø7/vio/viø7", () => {
+    const Am = K("A", "minor");
+    const Cm = K("C", "minor");
+    // Natural 6th/7th diminished & half-diminished in A minor: G and F roots
+    expect(rn("Go", Am)).toBe("bviio");
+    expect(rn("Gm7b5", Am)).toBe("bviiø7");
+    expect(rn("Go7", Am)).toBe("bviio7");
+    expect(rn("Fo", Am)).toBe("bvio");
+    expect(rn("Fm7b5", Am)).toBe("bviø7");
+    expect(rn("Fo7", Am)).toBe("bvio7");
+    // Raised 6th/7th diminished & half-diminished in A minor: G# and F# roots
+    expect(rn("G#o", Am)).toBe("viio");
+    expect(rn("G#m7b5", Am)).toBe("viiø7");
+    expect(rn("G#o7", Am)).toBe("viio7");
+    expect(rn("F#o", Am)).toBe("vio");
+    expect(rn("F#m7b5", Am)).toBe("viø7");
+    // parseRN -> rnToChord -> romanOf round trips cleanly for both natural and raised forms
+    const pairs: [string, string][] = [
+      ["bviio", "G°"],
+      ["bviiø7", "Gm7♭5"],
+      ["bviio7", "G°7"],
+      ["bvio", "F°"],
+      ["bviø7", "Fm7♭5"],
+      ["bvio7", "F°7"],
+      ["viio", "G♯°"],
+      ["viiø7", "G♯m7♭5"],
+      ["viio7", "G♯°7"],
+      ["vio", "F♯°"],
+      ["viø7", "F♯m7♭5"],
+    ];
+    for (const [text, lead] of pairs) {
+      const parsed = parseRN(text, Am) as NonNullable<ReturnType<typeof parseRN>>;
+      const chord = rnToChord(parsed, Am);
+      expect(toLeadSheet(chord)).toBe(lead);
+      expect(formatRN(romanOf(chord, Am))).toBe(text);
+    }
+    // Same in C minor (flat key)
+    expect(chordOfRN("bviio", Cm)).toBe("B♭°");
+    expect(chordOfRN("bviiø7", Cm)).toBe("B♭m7♭5");
+    expect(chordOfRN("viio", Cm)).toBe("B°");
+    expect(chordOfRN("bvio", Cm)).toBe("A♭°");
+    expect(chordOfRN("vio", Cm)).toBe("A°");
+    expect(rn("Bbo", Cm)).toBe("bviio");
+    expect(rn("Bbm7b5", Cm)).toBe("bviiø7");
+    expect(rn("Bo", Cm)).toBe("viio");
+  });
   test("rnToChord in several keys", () => {
     expect(chordOfRN("V7", K("C"))).toBe("G7");
     expect(chordOfRN("V7/V", K("C"))).toBe("D7");
     expect(chordOfRN("V65/V", K("C"))).toBe("D7/F♯");
     expect(chordOfRN("viio7/V", K("C"))).toBe("F♯°7");
     expect(chordOfRN("V7/vi", K("C"))).toBe("E7");
+    // Applied chords targeting minor chords do not double-flat degrees 3, 6, or 7.
+    expect(chordOfRN("bVII7/ii", K("C"))).toBe("C7");
+    expect(chordOfRN("bVI/ii", K("C"))).toBe("B♭");
+    expect(chordOfRN("bIII/ii", K("C"))).toBe("F");
+    expect(chordOfRN("bVII7/vi", K("C"))).toBe("G7");
+    expect(chordOfRN("bVII7/V", K("C"))).toBe("F7");
     expect(chordOfRN("bVII", K("C"))).toBe("B♭");
     expect(chordOfRN("iv", K("C"))).toBe("Fm");
     expect(chordOfRN("I6", K("C"))).toBe("C/E");
@@ -268,6 +415,10 @@ describe("parseRN, formatRN, rnToChord", () => {
     expect(chordOfRN("V7/iv", K("C", "minor"))).toBe("C7");
     expect(chordOfRN("bII", K("C", "minor"))).toBe("D♭");
     expect(chordOfRN("Imaj7", K("Db"))).toBe("D♭maj7");
+    // 7alt has no 5th in its tone list; inversions must select by degree number, not array index.
+    expect(rnToChord({ degree: 5, alt: 0, quality: "7alt", inversion: 1 }, K("C")).bass).toBe("B");
+    expect(rnToChord({ degree: 5, alt: 0, quality: "7alt", inversion: 2 }, K("C")).bass).toBeUndefined();
+    expect(rnToChord({ degree: 5, alt: 0, quality: "7alt", inversion: 3 }, K("C")).bass).toBe("F");
   });
   test("romanOf ∘ rnToChord is the identity on numerals (C, Eb, F# major; A, C minor)", () => {
     const texts = ["I", "ii7", "V7", "V65", "vi", "viio7/V", "V7/ii", "bVII", "iv", "bVI", "I64", "IVmaj7"];
@@ -288,6 +439,10 @@ describe("parseRN, formatRN, rnToChord", () => {
   test("display form", () => {
     expect(displayRN(parseRN("viio7/V", K("C")) as never)).toBe("vii°7/V");
     expect(displayRN(parseRN("bVII", K("C")) as never)).toBe("♭VII");
+    expect(displayRN(parseRN("V7b9", K("C")) as never)).toBe("V7♭9");
+    expect(displayRN(parseRN("V7#9", K("C")) as never)).toBe("V7♯9");
+    expect(displayRN(parseRN("Imaj7#11", K("C")) as never)).toBe("Imaj7♯11");
+    expect(displayRN(parseRN("V7b13", K("C")) as never)).toBe("V7♭13");
   });
 });
 
@@ -313,6 +468,17 @@ describe("harmonic function", () => {
     expect(["iio", "iiø7", "iv"].map((t) => fn(t, Am))).toEqual(["PD", "PD", "PD"]);
     expect(["V", "V7", "viio7", "VII"].map((t) => fn(t, Am))).toEqual(["D", "D", "D", "D"]);
   });
+  test("modes: Mixolydian bVII and Lydian #iv° are dominant, not chromatic", () => {
+    const Gmix = K("G", "mixolydian");
+    expect(functionOf(romanOf(P("F"), Gmix), Gmix)).toBe("D");
+    expect(functionOf(romanOf(P("F^7"), Gmix), Gmix)).toBe("D");
+    // In C major, bVII (Bb) remains chromatic.
+    expect(functionOf(romanOf(P("Bb"), K("C")), K("C"))).toBe("chromatic");
+    const Clyd = K("C", "lydian");
+    expect(functionOf(romanOf(P("F#o"), Clyd), Clyd)).toBe("D");
+    expect(functionOf(romanOf(P("F#m7b5"), Clyd), Clyd)).toBe("D");
+    expect(fn("#iv", Clyd)).toBe("D");
+  });
 });
 
 describe("cadences", () => {
@@ -332,14 +498,37 @@ describe("cadences", () => {
     expect(cad("ii", "V")).toBe("HC");
     expect(cad("IV", "V")).toBe("HC");
     expect(cad("I", "V")).toBe("HC");
+    expect(cad("V/V", "V")).toBe("HC");
+    expect(cad("V", "V")).toBe("none");
+    expect(cad("V7", "V")).toBe("none");
+    expect(cad("V", "V7")).toBe("none");
+    expect(cad("V7", "V7")).toBe("none");
     expect(cad("bVII", "I")).toBe("bVII-I");
     expect(cad("ii", "I")).toBe("none");
+    // Aligned with cadenceAt: I64 is not a cadence arrival, PC requires maj/min triad, DC requires vi or bVI.
+    expect(cad("V", "I64")).toBe("none");
+    expect(cad("V7", "I64")).toBe("none");
+    expect(cad("ivo", "I")).toBe("none");
+    expect(cad("IV+", "I")).toBe("none");
+    expect(cad("V", "VI")).toBe("none");
+    expect(cad("V", "bvi")).toBe("none");
+    // Vmaj7/Vmaj9/Vmaj7#11 are not dominants and must not classify as PAC/DC/HC.
+    expect(cad("Vmaj7", "I")).toBe("none");
+    expect(cad("Vmaj9", "I")).toBe("none");
+    expect(cad("Vmaj7#11", "I")).toBe("none");
+    expect(cad("Vmaj7", "vi")).toBe("none");
+    expect(cad("ii", "Vmaj7")).toBe("none");
+    expect(cad("V9", "I")).toBe("PAC");
+    expect(cad("V13", "I")).toBe("PAC");
+    expect(cad("V7b9", "I")).toBe("PAC");
   });
   test("minor", () => {
     const Am = K("A", "minor");
     expect(cad("V7", "i", Am)).toBe("PAC");
     expect(cad("iv", "i", Am)).toBe("PC");
     expect(cad("V", "VI", Am)).toBe("DC");
+    expect(cad("V", "vi", Am)).toBe("none");
+    expect(cad("V", "i64", Am)).toBe("none");
     expect(cad("iv", "V", Am)).toBe("HC");
     expect(cad("VII", "i", Am)).toBe("bVII-I");
     expect(cad("V", "I", Am)).toBe("PAC"); // Picardy third

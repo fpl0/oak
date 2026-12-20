@@ -169,7 +169,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "R2.L03",
-  version: 3,
+  version: 6,
   title: "Hemiola",
   objective: "I can hear six pulses regroup from two threes into three twos, and write it into a groove.",
   key: { tonic: "A", mode: "minor" },
@@ -191,13 +191,15 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "threes-then-twos",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen to the Rhodes and the bass against the drums in both loops; the drums do not change. Notice which bars of the second loop stop swaying with the drums, and what they do instead.",
+          "Count six soft eighths with the hats. Mark the drum accents, then follow the Rhodes chords instead. In which bars do you need to change your count?",
         skills: [{ skill: "R17", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Hum the chord rhythm against six steady eighths. How many chord attacks do you hear in each bar? When do they meet both drum accents again?",
         items: [
           {
             code: GROOVE_THREES,
@@ -465,7 +467,7 @@ export default defineLesson({
             skills: ["R17"],
             rule: "custom",
             fn: "regrouped",
-            params: {},
+            params: { track: "chords" },
           },
           {
             id: "bass-regrouped",
@@ -487,8 +489,6 @@ export default defineLesson({
             perBar: true,
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
         hints: ladder(
           "Pick which bars stay with the drums and which regroup into twos.",
           "A bar of six eighths can be two groups of three or three groups of two. Give the bars their own rhythms with `< >`.",
@@ -512,11 +512,19 @@ export default defineLesson({
             expect: "pass",
           },
           {
-            name: "the bass alone regroups, written with weights",
+            name: "chords regroup written with weights",
+            response: {
+              code: make(makeChords("<[x@3 x@3] [x@3 x@3] [x@3 x@3] [x@2 x@2 x@2]>"), makeBass(THREES)),
+            },
+            expect: "pass",
+          },
+          {
+            name: "the bass alone regroups, chords stay in threes",
             response: {
               code: make(makeChords(THREES), makeBass("<[x@3 x@3] [x@3 x@3] [x@3 x@3] [x@2 x@2 x@2]>")),
             },
-            expect: "pass",
+            expect: "fail",
+            feedback: ["rubric.unmet"],
           },
           {
             name: "beyond the brief: eight bars, a cadence every four, the bass moving between chord tones",

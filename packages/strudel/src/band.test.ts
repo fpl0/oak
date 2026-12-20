@@ -3,13 +3,17 @@
 // in all twelve major keys, evaluated in headless Strudel, the way an app hands a Band to the adapter.
 import { describe, expect, test } from "bun:test";
 import { evalHeadless } from "@oak/grader/testing";
+import { belowLowIntervalLimit } from "@oak/theory";
 import { BAND_STAGES, bandCodeAt, bands } from "../../../content/bands/index.ts";
 import {
   bandCodeFor,
   bandOctave,
+  chordBandOctave,
+  firstScaleOf,
   foldBandRegister,
   keyPlanAt,
   learnerKeyPlanOf,
+  straightenBandCode,
   tonicOffset,
 } from "./band.ts";
 import type { BandSetup } from "./types.ts";
@@ -46,13 +50,23 @@ describe("register fold", () => {
     // C to F stay, F♯/G♭ to B go down an octave; Cb4 is already B3, B#3 is C4.
     expect(TONICS.map((t) => bandOctave(t, 4))).toEqual([4, 4, 4, 4, 4, 4, 3, 3, 3, 3, 3, 3]);
     expect([bandOctave("Cb", 4), bandOctave("B#", 4), bandOctave("Gb", 2)]).toEqual([4, 3, 1]);
+    // Chord tracks keep C through B at the authored octave so close voicings never drop into octave-2 LIL mud.
+    expect(TONICS.map((t) => chordBandOctave(t, 4))).toEqual([4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4]);
+    expect([chordBandOctave("Cb", 4), chordBandOctave("B#", 4)]).toEqual([5, 3]);
   });
-  test("only scale names inside .scale() strings move", () => {
+  test("only scale names inside .scale() strings move; chords: stays above the LIL floor while bass: folds", () => {
     expect(foldBandRegister('n("0").scale("A4:minor").s("piano") // A4:minor')).toBe(
       'n("0").scale("A3:minor").s("piano") // A4:minor',
     );
     expect(foldBandRegister('n("0").scale("<C4:major G4:major F#2:harmonic:minor>")')).toBe(
       'n("0").scale("<C4:major G3:major F#1:harmonic:minor>")',
+    );
+    expect(
+      foldBandRegister(
+        'bass: n("-14").scale("A4:major").s("ebass")\nchords: n("[-7,-5,-3]").scale("A4:major").s("piano")',
+      ),
+    ).toBe(
+      'bass: n("-14").scale("A3:major").s("ebass")\nchords: n("[-7,-5,-3]").scale("A4:major").s("piano")',
     );
   });
 });
@@ -71,19 +85,30 @@ describe("every band, flavour and stage keeps its register in all twelve keys", 
   });
   for (const c of cases)
     test(`${c.id} × ${c.flavour}${c.staged ? " (latest stage)" : ""}`, async () => {
-      const inC = await rangeOf(bandCodeFor(setupOf(c.code, "C"), ctx("C", "")), c.bars);
+      // Each range renders the whole arrangement. C is also the first test
+      // case, and the unfolded and folded scores are identical through F.
+      const reference = bandCodeFor(setupOf(c.code, "C"), ctx("C", ""));
+      const inC = await rangeOf(reference, c.bars);
       expect(Object.keys(inC).length).toBeGreaterThan(0);
       const wrong: string[] = [];
       let unfoldedTooHigh = false;
       for (const tonic of TONICS) {
-        const r = await rangeOf(bandCodeFor(setupOf(c.code, tonic), ctx(tonic, "")), c.bars);
+        const setup = setupOf(c.code, tonic);
+        const folded = bandCodeFor(setup, ctx(tonic, ""));
+        const r = folded === reference ? inC : await rangeOf(folded, c.bars);
         for (const [track, [lo, hi]] of Object.entries(r)) {
           const [cLo, cHi] = inC[track] as [number, number];
-          // Within a tritone below to a fourth above the Band in C, every track, every key.
-          if (lo < cLo - 6 || hi > cHi + 5) wrong.push(`${tonic} ${track} ${lo}..${hi} (C: ${cLo}..${cHi})`);
+          // Bass folds within a tritone below to a fourth above C; chords stay at or above C (up to a
+          // major seventh above) so F♯–B close voicings never drop into octave-2 low-interval mud.
+          const ok = track === "chords" ? lo >= cLo && hi <= cHi + 11 : lo >= cLo - 6 && hi <= cHi + 5;
+          if (!ok) wrong.push(`${tonic} ${track} ${lo}..${hi} (C: ${cLo}..${cHi})`);
         }
-        const raw = await rangeOf(setupOf(c.code, tonic).code, c.bars);
-        if (Object.entries(raw).some(([t, [, hi]]) => hi > (inC[t]?.[1] ?? 0) + 5)) unfoldedTooHigh = true;
+        // The negative control needs one actual out-of-range rendering.
+        // Check the playable score in every key even after finding it.
+        if (!unfoldedTooHigh && setup.code !== folded) {
+          const raw = await rangeOf(setup.code, c.bars);
+          unfoldedTooHigh = Object.entries(raw).some(([t, [, hi]]) => hi > (inC[t]?.[1] ?? 0) + 5);
+        }
       }
       expect(wrong).toEqual([]);
       // The fold is what keeps it there: read literally, some key rises more than a fourth.
@@ -98,19 +123,17 @@ function ctx(tonic: string, learnerCode: string) {
 describe("a Band that follows the learner's key", () => {
   const vamp = bands.find((b) => b.id === "band.two-chord-vamp");
   const code = vamp ? bandCodeAt(vamp, "flavour.pop", () => false) : "";
-  test("a tune in B puts the Band in B below C, not a seventh above", async () => {
+  test("a tune in B folds the bass below C while keeping chords above octave-2 LIL mud", async () => {
     const inC = await rangeOf(bandCodeFor(setupOf(code, "C", true), ctx("C", 'n("0").scale("C4:major")')), 2);
     const inB = await rangeOf(bandCodeFor(setupOf(code, "C", true), ctx("C", 'n("0").scale("B4:major")')), 2);
-    for (const track of Object.keys(inC)) {
-      const [cLo] = inC[track] as [number, number];
-      const [bLo] = inB[track] as [number, number];
-      expect([track, bLo - cLo]).toEqual([track, -1]);
-    }
+    expect((inB.bass?.[0] as number) - (inC.bass?.[0] as number)).toBe(-1);
+    expect((inB.chords?.[0] as number) - (inC.chords?.[0] as number)).toBe(11);
   });
   test("a patterned key plan moves the Band bar by bar, each key in its register", async () => {
     const learner = 'mel: n("0 2 4 2").scale("<C4:major G4:major D4:major>")';
     const band = bandCodeFor(setupOf(code, "C", true), ctx("C", learner));
     expect(band).toContain('.scale("<C4:major G3:major D4:major>")');
+    expect(band).toContain('.scale("<C4:major G4:major D4:major>")');
     const r = await evalHeadless(`setcpm(90/4)\n${learner}\n${band}`, 3);
     const keysOf = (track: string) =>
       [0, 1, 2].map((cycle) => [
@@ -118,7 +141,7 @@ describe("a Band that follows the learner's key", () => {
           r.events.filter((e) => e.track === track && Math.floor(e.onset) === cycle).map((e) => e.scale),
         ),
       ]);
-    expect(keysOf("chords")).toEqual([["C4 major"], ["G3 major"], ["D4 major"]]);
+    expect(keysOf("chords")).toEqual([["C4 major"], ["G4 major"], ["D4 major"]]);
     expect(keysOf("bass")).toEqual([["C4 major"], ["G3 major"], ["D4 major"]]);
     // The learner's line is untouched.
     expect(keysOf("mel")).toEqual([["C4 major"], ["G4 major"], ["D4 major"]]);
@@ -250,9 +273,100 @@ describe("a Band that follows the learner's key", () => {
           pcsOf(track, 4 + bar).map((pc) => (pc + 2) % 12),
         ]);
   });
-  test("without a patterned key, the Band keeps one key and the step key folds", () => {
+  test("without a patterned key, the Band keeps one key: bass folds and chords stay above LIL mud", () => {
     const band = bandCodeFor(setupOf(code, "A", true), ctx("A", 's("bd")'));
-    expect(band).toContain('.scale("A3:major")');
-    expect(band).not.toContain("A4:major");
+    const bassLine = band.split("\n").find((l) => l.startsWith("bass:")) ?? "";
+    const chordsLine = band.split("\n").find((l) => l.startsWith("chords:")) ?? "";
+    expect(bassLine).toContain('.scale("A3:major")');
+    expect(chordsLine).toContain('.scale("A4:major")');
   });
+  test("lowercase tonics and mixed-case modes are recognized and normalized", () => {
+    expect(firstScaleOf('mel: n("0 2 4").scale("g4:major")')).toEqual({
+      tonic: "G",
+      octave: 4,
+      mode: "major",
+    });
+    expect(firstScaleOf('mel: n("0 2 4").scale("f#4:Harmonic:Minor")')).toEqual({
+      tonic: "F#",
+      octave: 4,
+      mode: "harmonic:minor",
+    });
+    expect(foldBandRegister('n("0").scale("g4:Major")')).toBe('n("0").scale("G3:major")');
+    expect(keyPlanAt("<f4:Major!4 g4:MAJOR!2>", 4)).toBe("<F4:major!4 G4:major!2>");
+    expect(learnerKeyPlanOf('mel: n("0").scale("<c4:major!8 d4:Major!8>")')).toBe("<c4:major!8 d4:Major!8>");
+    const band = bandCodeFor(setupOf(code, "C", true), ctx("C", 'mel: n("0 2 4").scale("g4:major")'));
+    expect(band).toContain('.scale("G3:major")');
+    expect(band).not.toContain("C4:major");
+  });
+});
+
+describe('feel: "straight" on swung Bands', () => {
+  test("straightenBandCode strips .swingBy(...) and .swing(...) cleanly", () => {
+    expect(straightenBandCode('drums: s("rd*8").swingBy(1/3, 4).gain(.6)')).toBe('drums: s("rd*8").gain(.6)');
+    expect(straightenBandCode('drums: s("rd*6").swingBy(1/3, 3)')).toBe('drums: s("rd*6")');
+    expect(straightenBandCode('chords: n("0").swing(4).s("rhodes")')).toBe('chords: n("0").s("rhodes")');
+  });
+
+  test('bandCodeFor with feel: "straight" strips .swingBy(1/3, 4) while default keeps swing', async () => {
+    const axis = bands.find((b) => b.id === "band.axis-4bar");
+    if (!axis) throw new Error("band.axis-4bar is missing");
+    const staged = bandCodeAt(axis, "flavour.jazz-soul", () => true);
+    expect(staged).toContain(".swingBy(1/3, 4)");
+    const swungSetup: BandSetup = {
+      band: axis.id,
+      flavour: "flavour.jazz-soul" as never,
+      code: staged.replaceAll("{{key}}", "C4:major"),
+      followsLearnerKey: false,
+      tracks: ["drums", "bass", "chords"],
+    };
+    const defaultCode = bandCodeFor(swungSetup, ctx("C", ""));
+    expect(defaultCode).toContain(".swingBy(1/3, 4)");
+
+    const straightCode = bandCodeFor({ ...swungSetup, feel: "straight" }, ctx("C", ""));
+    expect(straightCode).not.toContain(".swingBy(");
+    expect(straightCode).not.toContain(".swing(");
+
+    const r = await evalHeadless(`setcpm(96/4)\n${straightCode}`, 2);
+    const drumPositions = new Set(
+      r.events.filter((e) => e.track === "drums").map((e) => Math.round(((e.onset * 4) % 1) * 1000) / 1000),
+    );
+    expect(drumPositions.has(0.5)).toBe(true);
+    expect(drumPositions.has(0.667)).toBe(false);
+  });
+});
+
+describe("chord-track register folding avoids LIL mud across all 23 bands", () => {
+  const FOLDED_KEYS = ["F#", "G", "Ab", "A", "Bb", "B"] as const;
+  test("no band produces chord-internal LIL mud in F#–B, and band.sections is LIL-clean in all 12 keys", async () => {
+    const bad: string[] = [];
+    for (const b of bands) {
+      const checkKeys = b.id === "band.sections" ? TONICS : FOLDED_KEYS;
+      const checkFlavours =
+        b.id === "band.sections" ? Object.keys(b.code) : ["flavour.pop", "flavour.jazz-soul"];
+      for (const f of checkFlavours) {
+        const raw = bandCodeAt(b, f, () => true);
+        for (const tonic of checkKeys) {
+          const folded = bandCodeFor(setupOf(raw, tonic), ctx(tonic, ""));
+          const r = await evalHeadless(`setcpm(96/4)\n${folded}`, Math.min(b.bars, 8));
+          const byOnset = new Map<number, number[]>();
+          for (const e of r.events) {
+            if (e.track !== "chords" || e.midi === null) continue;
+            const k = Math.round(e.onset * 1000);
+            byOnset.set(k, [...(byOnset.get(k) ?? []), Math.round(e.midi)]);
+          }
+          for (const midis of byOnset.values()) {
+            const uniq = [...new Set(midis)].sort((x, y) => x - y);
+            for (let i = 0; i < uniq.length; i++) {
+              for (let j = i + 1; j < uniq.length; j++) {
+                if (belowLowIntervalLimit(uniq[i] as number, uniq[j] as number)) {
+                  bad.push(`${b.id} ${f} ${tonic}: ${uniq[i]}-${uniq[j]}`);
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    expect(bad).toEqual([]);
+  }, 60_000);
 });

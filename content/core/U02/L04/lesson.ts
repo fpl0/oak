@@ -41,7 +41,7 @@ const NOTE_FEEDBACK = {
 
 export default defineLesson({
   id: "U02.L04",
-  version: 4,
+  version: 8,
   title: "The Treble Staff",
   objective: "I can read and write notes from c4 to f5 on the treble staff and play them in code.",
   key: { tonic: "C", mode: "major" },
@@ -97,7 +97,7 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Change the letter or the number of one note, listen, and watch where it moves on the five lines. Then click the note that sits on the second line from the bottom.",
+          "Change one letter and watch a note move on the five lines. Choose Restore starter, then click the note on the second line from the bottom in the original music.",
         skills: [{ skill: "N02", w: 1 }],
         feedbackText: {
           "investigate.not-here": "Not that one. The bottom line holds `e4`; count up one line from it.",
@@ -152,7 +152,7 @@ export default defineLesson({
         skills: [{ skill: "N02", w: 1 }],
         feedbackText: {
           "spell.wrong":
-            "Not {got}. Is that note on a line or in a space? Count up from the bottom line, `e4`.",
+            "Check `{got}` against the bottom line, `e4`. Move one letter for each line or space, up or down. A note below that line comes before E.",
         },
         hints: ladder(
           "Start from a line you know: the clef curls around the second line from the bottom. Which note does that line hold?",
@@ -203,7 +203,7 @@ export default defineLesson({
         prompt: "Write `c4`, `e4`, `g4` and `c5` on the staff, in that order, one note per beat.",
         skills: [{ skill: "N02", w: 1 }],
         feedbackText: {
-          "spell.wrong": "{got} → {exp}. Count lines and spaces up from the bottom line, `e4`.",
+          "spell.wrong": "Check {got}. Count lines and spaces up from the bottom line, `e4`.",
         },
         hints: ladder(
           "Place the four notes left to right, starting with `c4`. Does `c4` sit on the five lines, or below them?",
@@ -299,10 +299,10 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "on-the-staff",
-        version: 1,
+        version: 3,
         role: "practice",
         prompt:
-          "Write a melody on the `mel:` line for the first loud part of your song, and keep it on the staff: every note from `e4`, the bottom line, to `f5`, the top line, so no ledger lines. Done when no note is below `e4` or above `f5`.",
+          "Write the tune for the first loud part on `mel:`. Move between at least two pitches and keep every note on the staff, from `e4` on the bottom line up to `f5` on the top line. Try a held note for contrast.",
         skills: [{ skill: "N02", w: 1 }],
         code: { starter: mel("c4 e4 g4 c5") },
         bars: [1, 4],
@@ -310,12 +310,12 @@ export default defineLesson({
         rubric: [
           {
             id: "on-the-staff",
-            label: "Every note from `e4` to `f5`, both included: no ledger lines",
+            label: "The tune moves between pitches on the staff, E4 to F5",
             required: true,
             skills: ["N02"],
-            rule: "range",
-            track: "@melody",
-            within: ["e4", "f5"],
+            rule: "custom",
+            fn: "first-riff",
+            params: { part: "staff" },
           },
           {
             id: "five-notes",
@@ -358,6 +358,17 @@ export default defineLesson({
             response: { code: mel("<[e4 g4 c5 g4] [f4 a4 c5 a5]>") },
             expect: "fail",
             feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the same note every beat",
+            response: { code: mel("e4 e4 e4 e4") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "both edges are playable",
+            response: { code: mel("<[e4 ~ ~ ~] [f5 ~ ~ ~]>") },
+            expect: "pass",
           },
         ],
       },

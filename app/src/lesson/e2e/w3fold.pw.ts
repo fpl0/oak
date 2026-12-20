@@ -1,13 +1,13 @@
 // Integration surfaces in Paper and Bark: U03.L09 S5's sight-sing keeps the staff and the Sing button above the
 // step footer at 1280×720 (the review found both below the fold), with no syllables or degrees written out
 // before the take; and, at 1440×900 and 1280×800, the wrong-answer states this integration reworded: an ear step
-// on the degree pad ("Not this one yet"), a key signature out of order, the drawn melody of U03.L10 S2 (three or
+// on the degree pad (how far from home), a key signature out of order, the drawn melody of U03.L10 S2 (three or
 // four degrees long), and a U04.CP "Intervals in a key" item with its pad.
 import { fileURLToPath } from "node:url";
 import type { Page } from "@playwright/test";
 import { SCREENSHOT_MATRIX } from "../../../../e2e/support/stack.ts";
 import { shoot, useUiPrefs } from "../../../../e2e/support/ui.ts";
-import { expect, stepIs, test } from "./support.ts";
+import { expect, playEarTarget, stepIs, test } from "./support.ts";
 import { noOverflow, reseedFresh, seed, setQuiet } from "./w3support.ts";
 
 test.describe.configure({ mode: "serial" });
@@ -60,6 +60,7 @@ for (const m of SCREENSHOT_MATRIX) {
     // U03.L10 S2: a drawn melody of three or four degrees, one wrong.
     await page.goto("/learn/U03.L10?step=S2");
     await stepIs(page, "S2");
+    await playEarTarget(page);
     const want = await page.evaluate(
       () =>
         (globalThis as unknown as { __oakLesson: { trial(): { degrees: string[] } } }).__oakLesson.trial()
@@ -72,7 +73,7 @@ for (const m of SCREENSHOT_MATRIX) {
         .first()
         .click();
     await page.getByTestId("check").click();
-    await expect(page.getByTestId("step-feedback")).toContainText("Not this one yet. Listen again");
+    await expect(page.getByTestId("step-feedback")).toContainText("first note. How far is it from home?");
     await noOverflow(page);
     await shoot(page, SHOTS, "w3-dictation-wrong", m.theme);
 

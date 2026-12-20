@@ -117,6 +117,7 @@ export type GraderErrorKind =
 
 export interface GraderErrorInfo {
   kind: GraderErrorKind;
+  phase?: "syntax" | "mini" | "runtime";
   message: string;
   line?: number;
   pos?: number;
@@ -339,6 +340,10 @@ export interface CompareRequest {
 
 /** What a matcher or analyzer returns before it is folded into a `GradeResult`. */
 export interface MatchResult {
+  /** Full credit via a control tolerance, for the verdict wording only. */
+  closeSound?: true;
+  /** Required rule results for skill-level feedback from a code-modify task. */
+  rubric?: GradeResult["rubric"];
   score: number;
   dims: Partial<Record<Dimension, DimScore>>;
   diagnostics: Diagnostic[];

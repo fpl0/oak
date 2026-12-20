@@ -12,12 +12,13 @@ import {
   type SessionPlan,
   type SessionSummary,
 } from "@oak/api";
+import { LEVELS } from "@oak/srs";
 
 /** The rungs a learner can stand on. L7 is the learner's own audio (even slots): reported, never a level to move to. */
 export type LadderLevel = 1 | 2 | 3 | 4 | 5 | 6 | 8;
 export type Realism = 0 | 1 | 2 | 3 | 4;
 
-/** The rungs a learner sets (contracts §2.9): four generated, then public-domain songs (L5) and blues (L6). */
+/** The rungs a learner sets (contracts §2.9): short loops and melodies, then full tunes in several styles. */
 export const LADDER_LEVELS: Readonly<Record<LadderLevel, { name: string; what: string }>> = {
   1: { name: "drum loops", what: "a generated drum loop: copy each drum line by ear" },
   2: { name: "bass lines", what: "a generated bass line: write its notes and rhythm by ear" },
@@ -28,15 +29,15 @@ export const LADDER_LEVELS: Readonly<Record<LadderLevel, { name: string; what: s
   4: { name: "short melodies", what: "a generated short melody: write it down phrase by phrase" },
   5: {
     name: "folk songs",
-    what: "a public-domain folk song: write its melody down one phrase at a time, each phrase checked on its own",
+    what: "a folk melody and write it down one phrase at a time",
   },
   6: {
     name: "blues",
-    what: "a blues from before 1930, in three stages: the bass, then the changes, then the melody",
+    what: "a tune in three stages, first the bass, then the changes, then the melody",
   },
   8: {
     name: "standards",
-    what: "a standard from the 1920s, in four stages: the form map, then the bass, the changes and the melody",
+    what: "a longer jazz tune and map its form before you write the bass, chords and melody",
   },
 };
 
@@ -53,7 +54,7 @@ export const REALISM_LINES: Readonly<Record<Realism, string>> = {
   1: "timing and loudness a little human, as a player would",
   2: "a swung or shuffled feel where the style has one, and a room",
   3: "a fuller mix, with the part you write down 6 dB quieter",
-  4: "a voice-like lead, slightly out of tune",
+  4: "a quieter part in a busy mix",
 };
 
 export const levelName = (level: number): string =>
@@ -86,38 +87,60 @@ const STAGE_NAME: Record<"form" | "bass" | "changes" | "melody", string> = {
   melody: "the melody",
 };
 
-/** The song a level-5 or level-6 gym day works on: the one under way at that level, else the first open one. */
+/** Match the ladder chooser at every song level, including guided runs and replays. */
 export function currentSong(
   songs: readonly LadderSong[] | null | undefined,
   level: number | null,
 ): LadderSong | null {
   if (!songs || (level !== 5 && level !== 6 && level !== 8)) return null;
   const at = songs.filter((s) => s.level === level && s.status === "open");
-  return at.find((s) => s.passedPhrases.length > 0 || s.passedStages.length > 0) ?? at[0] ?? null;
+  return (
+    at.find(
+      (s) =>
+        (s.clearedPhrases ?? s.passedPhrases).length > 0 || (s.clearedStages ?? s.passedStages).length > 0,
+    ) ??
+    at.find((s) => s.started) ??
+    at[0] ??
+    songs.find((s) => s.level === level && s.status === "done") ??
+    null
+  );
 }
 
-/** "Shenandoah: phrase 2 of 4 next", "St. Louis Blues: the changes next", or the title alone at its start. */
+/** Shown checks open the next task but never add to the count of independent passes. */
 export function songLine(
-  song: Pick<LadderSong, "title" | "level" | "phrases" | "passedPhrases" | "passedStages">,
+  song: Pick<
+    LadderSong,
+    "title" | "level" | "phrases" | "passedPhrases" | "passedStages" | "clearedPhrases" | "clearedStages"
+  > & { status?: LadderSong["status"] },
 ): string {
+  if (song.status === "done") return `${song.title} · practise again`;
+  const cleared = song.clearedStages ?? song.passedStages;
+  const phrases = song.clearedPhrases ?? song.passedPhrases;
+  const guided =
+    cleared.some((s) => !song.passedStages.includes(s)) ||
+    phrases.some((n) => !song.passedPhrases.includes(n));
+  const title = guided ? `${song.title} · guided practice` : song.title;
+  const total = song.phrases.length;
+  const next = Array.from({ length: total }, (_, i) => i + 1).find((p) => !phrases.includes(p));
   if (song.level === 6 || song.level === 8) {
     const stages =
       song.level === 8
         ? (["form", "bass", "changes", "melody"] as const)
         : (["bass", "changes", "melody"] as const);
-    const stage = stages.find((s) => !song.passedStages.includes(s));
-    if (!stage) return `${song.title}: every stage passed`;
-    return song.passedStages.length === 0
-      ? `${song.title}, ${STAGE_NAME[stages[0]]} first`
-      : `${song.title}: ${STAGE_NAME[stage]} next`;
+    const stage = stages.find((s) => !cleared.includes(s));
+    if (!stage) return guided ? `${title} complete` : `${title}: every stage passed`;
+    if (stage !== "form" && next !== undefined && (song.level === 8 || stage === "melody")) {
+      return `${title} · ${STAGE_NAME[stage]}, ${song.level === 8 ? "section" : "line"} ${next} of ${total} next`;
+    }
+    return cleared.length === 0
+      ? `${title}, ${STAGE_NAME[stages[0]]} first`
+      : `${title}: ${STAGE_NAME[stage]} next`;
   }
-  const total = song.phrases.length;
-  const next = Array.from({ length: total }, (_, i) => i + 1).find((p) => !song.passedPhrases.includes(p));
-  if (total === 0) return song.title;
-  if (next === undefined) return `${song.title}: every phrase passed`;
-  return song.passedPhrases.length === 0
-    ? `${song.title}, phrase 1 of ${total}`
-    : `${song.title}: phrase ${next} of ${total} next`;
+  if (total === 0) return title;
+  if (next === undefined) return guided ? `${title} complete` : `${title}: every phrase passed`;
+  return phrases.length === 0
+    ? `${title}, phrase 1 of ${total}`
+    : `${title}: phrase ${next} of ${total} next`;
 }
 
 /**
@@ -167,11 +190,21 @@ export function gymDay(
   }
   const levelText = level ? `level ${level}: ${levelName(level)}` : "the ladder";
   const realismText = realism !== null ? ` · R${realism}` : "";
-  const what = level ? LADDER_LEVELS[level as LadderLevel]?.what : null;
   const song = currentSong(songs, level);
+  const study = song?.study;
+  const what = study
+    ? `an original Oak study (${study.style.toLowerCase()})`
+    : song && level === 5
+      ? "a public-domain folk song, one phrase at a time"
+      : level
+        ? LADDER_LEVELS[level as LadderLevel]?.what
+        : null;
   const songText = song ? ` · ${songLine(song)}` : "";
   const explain: string[] = [];
-  if (what) explain.push(`You hear ${what}. Tempo, meter and key are given.`);
+  const substitute = ladder && level !== null && level < ladder.level;
+  if (what)
+    explain.push(`You hear ${what}. ${level === 1 ? "Tempo and meter" : "Tempo, meter and key"} are given.`);
+  if (study) explain.push(study.listenFor);
   if (realism !== null)
     explain.push(
       `Realism R${realism}: ${REALISM_LINES[realism as Realism]}. The grading is the same at every realism level.`,
@@ -196,15 +229,21 @@ export function gymDay(
     level,
     realism,
     detail: `${tag} · Ladder, ${levelText}${songText}${realismText}`,
-    lead: fallback
-      ? "Every fifth session is a transcription slot. Even slots are for your own audio; you have none yet, so today is a ladder session one realism level up. Add a recording in Transcribe whenever you like."
-      : level === 5
-        ? "Every fifth session is a transcription slot: today, a public-domain folk song, written down in code a phrase at a time."
-        : level === 6
-          ? "Every fifth session is a transcription slot: today, a blues, written down in code stage by stage: bass, changes, melody."
-          : level === 8
-            ? "Every fifth session is a transcription slot: today, a standard, taken down stage by stage: form, bass, changes, melody."
-            : "Every fifth session is a transcription slot: you listen to a short generated piece and write it down in code.",
+    lead: substitute
+      ? `No songs are open at level ${ladder.level} yet. Today’s gym session practises ${levelName(level)} at level ${level}. Your place on the ladder stays saved.`
+      : fallback
+        ? "Every fifth session is a transcription slot. Even slots are for your own audio; you have none yet, so today is a ladder session one realism level up. Add a recording in Transcribe whenever you like."
+        : study && song
+          ? `Work by ear on “${song.title}”. ${level === 5 ? "Sing a phrase before you write it down." : level === 6 ? "Listen for the bass first, then the chords and the tune." : "Map the sections first, then listen for a single part."}`
+          : level === 5
+            ? song
+              ? "Every fifth session is a transcription slot. Today you have a public-domain folk song, written down in code a phrase at a time."
+              : "Listen to a folk melody and write it in Strudel one phrase at a time."
+            : level === 6
+              ? "Today, write a tune in three stages. Listen for the bass first, then the chords, then the melody."
+              : level === 8
+                ? "Every fifth session is a transcription slot: today, a standard, taken down stage by stage: form, bass, changes, melody."
+                : "Every fifth session is a transcription slot: you listen to a short generated piece and write it down in code.",
     explain,
   };
 }
@@ -213,18 +252,20 @@ export function gymDay(
  * The X1 line for Today (contracts §6.6: "Two more gym sets open X1"), shown while X1 waits only on the family
  * level — the U07 checkpoint passed and C2 released — never as a gate on anything else.
  */
-export function x1Line(gate: CapstoneGate | null | undefined): { title: string; body: string } | null {
+export function x1Line(gate: CapstoneGate | null | undefined) {
   if (!gate || gate.open || !gate.message) return null;
   const others = gate.conditions.filter((c) => c.kind !== "family-level");
   if (others.some((c) => !c.met)) return null;
   const fam = gate.conditions.find((c) => c.kind === "family-level" && !c.met);
   const level =
-    fam && fam.have !== null && fam.need !== null
-      ? ` ${fam.label}: level ${fam.have} now, ${fam.need} opens it.`
+    fam && fam.have !== null && fam.have > 0 && fam.need !== null
+      ? ` With melodic dictation at level ${fam.have} now, ${fam.need} opens it.`
       : "";
+  const how = `That estimate counts graded melody work. To move up a level, score at least ${Math.round(100 * LEVELS.promoteCredit)}% on two different days. Melodic dictation in Practice counts too.`;
   return {
     title: gate.message,
-    body: `X1 Folk Transcription opens when your melodic dictation is ready for a whole song.${level} Gym sets train it; nothing else waits for X1.`,
+    how,
+    body: `${how}${level} Keep going if you like, as nothing else waits for X1.`,
   };
 }
 
@@ -269,7 +310,7 @@ export function ladderCoda(ladder: LadderState | null | undefined, day: string):
   const todays = ladder.history.filter((h) => h.day === day);
   const last = todays.at(-1) ?? null;
   let realism: LadderCoda["realism"] = null;
-  if (last && last.realism !== ladder.realism) {
+  if (last && last.level === ladder.level && last.realism !== ladder.realism) {
     const up = ladder.realism > last.realism;
     realism = {
       from: last.realism,
@@ -289,17 +330,33 @@ export function ladderCoda(ladder: LadderState | null | undefined, day: string):
     : null;
   let today: LadderCoda["today"] = null;
   if (last) {
-    const best = todays.reduce((m, h) => (h.score > m.score ? h : m), last);
-    const passed = todays.some((h) => h.passed);
+    // A lower-level practice pass says nothing about a higher level also attempted today.
+    const here = todays.filter((h) => h.level === last.level);
+    const single = last.level === 1 || last.level === 2 || last.level === 4;
+    const passed = here.some((h) => h.passed);
+    // A higher score from practice must not be presented as the score of an earned pass.
+    const candidates = single && passed ? here.filter((h) => h.passed) : here;
+    const best = candidates.reduce((m, h) => (h.score > m.score ? h : m));
     const pct = `${Math.round(best.score * 100)}%`;
-    today = {
-      level: best.level,
-      realism: best.realism,
-      passed,
-      line: passed
-        ? `Level ${best.level}, ${levelName(best.level)}, at R${best.realism}: ${pct}, a graded pass.`
-        : `Level ${best.level}, ${levelName(best.level)}, at R${best.realism}: ${pct} so far. A pass is 85% or better; the item waits in Transcribe.`,
-    };
+    const heading = `Level ${best.level}, ${levelName(best.level)}, at R${best.realism}`;
+    const threshold =
+      best.level === 8
+        ? "Map every section, then aim for 90% on bass and melody and 85% on changes."
+        : best.level === 6
+          ? "Aim for 90% on bass and 85% on changes and melody."
+          : best.level === 5
+            ? "Each phrase needs 85%."
+            : "Each stage needs 85%.";
+    const line = single
+      ? passed
+        ? `${heading}: ${pct}, a graded pass.`
+        : best.score >= 0.85
+          ? `${heading} · ${pct} in practice. A fresh item needs 85% without a reveal for a graded pass.`
+          : `${heading}: ${pct} so far. A pass is 85% or better; the item waits in Transcribe.`
+      : passed
+        ? `${heading} · best score ${pct}. You passed a check.`
+        : `${heading} · ${pct} so far. ${threshold} Continue in Transcribe.`;
+    today = { level: best.level, realism: best.realism, passed, line };
   }
   if (!realism && !levelUp && !today) return null;
   return { realism, levelUp, today };

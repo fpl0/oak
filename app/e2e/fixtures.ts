@@ -156,6 +156,9 @@ const U01_SONG = {
 
 /** Response per JSON GET endpoint. Endpoints not listed answer 404 from the stub. */
 export const FIXTURES = {
+  "listening.history": { items: [] },
+  "listening.takes": { items: [] },
+  "goals.list": { items: [] },
   health: {
     ok: true,
     appVersion: "0.0.0-e2e",

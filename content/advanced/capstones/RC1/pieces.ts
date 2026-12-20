@@ -240,6 +240,12 @@ export function rc1BriefTests(): TestCase[] {
       "beyond the brief: sixteen bars with a break, the horn figure displaced in the last vamp",
       P.arranged,
     ),
+    pass(
+      "a pair of single-note stabs answer the bass",
+      rc1({ horns: 'horns: note("[~ ~ ~ ~] [~ ~ c5 ~] [~ ~ ~ ~] [~ ~ ~ f5]").s("sawtooth").gain(.45)' }),
+    ),
+    fail("a kick instead of the bass line", P.funk.replace(/^bass:.*$/m, 'bass: s("bd*16")')),
+    fail("a drum instead of the pitched stabs", rc1({ horns: 'horns: s("bd*16")' })),
     // Known-wrong pieces, one per required rule (the others hold).
     fail("weak: the hats' ghost notes at velocity 0 (not heard)", W.ghostsSilent),
     fail("weak: every hat at .3, no accents", W.hatsAllQuiet),

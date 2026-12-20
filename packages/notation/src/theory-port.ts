@@ -30,6 +30,19 @@ export function keySig(key0: KeySpec | null): KeySignature & { sig: Record<strin
   }
   return { ...ks, sig };
 }
+/** Whether `pc` is owned by `key` (in its scale, or the raised 6th/7th of harmonic/melodic minor). */
+export function keyOwnsPc(pc: number, key: KeySpec): boolean {
+  const norm = ((pc % 12) + 12) % 12;
+  if (theory.scalePcs(key).includes(norm as theory.Pc)) return true;
+  if (theory.isMinorish(key.mode) && key.mode !== "dorian") {
+    const t = theory.parseNote(`${key.tonic}4`);
+    if (t) {
+      const semis = (((norm - t.midi) % 12) + 12) % 12;
+      if (semis === 9 || semis === 11) return true;
+    }
+  }
+  return false;
+}
 /** A blue note (♭3, ♭5, ♭7 against the tonic read as major), or null. */
 export function blueNote(midi: number, key: KeySpec): theory.BlueNote | null {
   return theory.blueNoteOf(midi, key);
@@ -91,7 +104,7 @@ export function romanDisplay(rn: string): string {
   return (
     rn
       .trim()
-      .replace(/h7/g, "ø7")
+      .replace(/([iv])h(?=(?:7|65|43|42|\/|$))/g, "$1ø")
       .replace(/(^|\/)b(?=[IViv])/g, "$1♭")
       .replace(/(^|\/)#(?=[IViv])/g, "$1♯")
       .replace(/([iv])o(?=\d|\/|$)/g, "$1°")

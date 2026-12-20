@@ -140,20 +140,21 @@ function isCheckpointDef(v: unknown): v is CheckpointDef {
   );
 }
 
-/** The checkpoint's authored items and Make, or `null` when no `checkpoint.ts` defines it yet. */
-export async function loadCheckpointDef(cpId: string): Promise<CheckpointDef | null> {
-  for (const load of Object.values(CHECKPOINT_FILES)) {
-    const mod = await load().catch(() => null);
-    if (!mod) continue;
-    for (const v of Object.values(mod)) if (isCheckpointDef(v) && v.id === cpId) return v;
-  }
+/** Each checkpoint lives in the last unit it covers. Load only that unit.
+ * A missing file means it is still being written. A failed import can be retried. */
+export async function loadCheckpointDef(cpId: string, unit: string): Promise<CheckpointDef | null> {
+  const entry = Object.entries(CHECKPOINT_FILES).find(([path]) => path.endsWith(`/${unit}/CP/checkpoint.ts`));
+  if (!entry) return null;
+  const mod = await entry[1]();
+  for (const v of Object.values(mod)) if (isCheckpointDef(v) && v.id === cpId) return v;
   return null;
 }
 
-export function useCheckpointDef(cpId: string | null) {
+export function useCheckpointDef(cpId: string | null, unit: string | null) {
   return useQuery({
-    queryKey: ["checkpoint-def", cpId] as const,
-    queryFn: () => (cpId ? loadCheckpointDef(cpId) : Promise.resolve(null)),
+    queryKey: ["checkpoint-def", cpId, unit] as const,
+    queryFn: () => (cpId && unit ? loadCheckpointDef(cpId, unit) : Promise.resolve(null)),
+    retry: false,
     staleTime: Number.POSITIVE_INFINITY,
     enabled: cpId !== null,
   });

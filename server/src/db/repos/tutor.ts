@@ -89,6 +89,7 @@ interface CardRow {
   bars: number;
   apply_state: string;
   locked_tools_json: string;
+  music_json: string | null;
   applied_at: string | null;
   saved_sketch_id: string | null;
   created_at: string;
@@ -100,6 +101,7 @@ export interface StoredCard extends CardRecord {
 }
 const toCard = (r: CardRow): StoredCard => {
   // `applied` is a card that was applicable and has been applied; the stored state keeps both facts.
+  const music = fromJson<CardData["music"] | null>(r.music_json, null);
   const apply: CardData["apply"] = r.apply_state === "preview_only" ? "preview_only" : "applicable";
   return {
     cardId: r.id,
@@ -110,6 +112,7 @@ const toCard = (r: CardRow): StoredCard => {
     code: r.code,
     explanation: r.explanation,
     bars: r.bars,
+    ...(music ? { music } : {}),
     apply,
     applyAllowed: apply === "applicable",
     lockedTools: fromJson<string[]>(r.locked_tools_json, []),
@@ -317,8 +320,8 @@ export class TutorRepo {
   saveCard(card: Omit<CardRecord, "applied"> & { createdAt: string }): StoredCard {
     run(
       this.db,
-      `INSERT INTO tutor_cards (id, conversation_id, tool_use_id, kind, title, code, explanation, bars, apply_state, locked_tools_json, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO tutor_cards (id, conversation_id, tool_use_id, kind, title, code, explanation, bars, apply_state, locked_tools_json, music_json, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       card.cardId,
       card.conversationId,
       card.toolUseId,
@@ -329,6 +332,7 @@ export class TutorRepo {
       card.bars,
       card.apply,
       toJson(card.lockedTools),
+      toJsonOrNull(card.music ?? null),
       card.createdAt,
     );
     return this.card(card.cardId) as StoredCard;

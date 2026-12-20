@@ -4,6 +4,7 @@
 // card of a sung trial (hear it in your head, then Space). Keyboard-first; nothing here animates under reduced motion
 // except the playhead, which is information (ux §7.6).
 import type { Trial } from "@oak/api";
+import type { DrillTrialResult } from "@oak/drills";
 import { clsx } from "clsx";
 import { Button } from "../ui/kit/Button.tsx";
 import { Card, Kbd } from "../ui/kit/basics.tsx";
@@ -110,6 +111,7 @@ export function LaneTapPanel({
   lanes,
   stage,
   done,
+  result,
   taps,
   voices,
 }: {
@@ -117,6 +119,7 @@ export function LaneTapPanel({
   lanes: readonly TapLaneSpec[];
   stage: Stage;
   done: boolean;
+  result: DrillTrialResult | null;
   taps: number[] | null;
   voices: (0 | 1)[] | null;
 }) {
@@ -133,7 +136,7 @@ export function LaneTapPanel({
   const armed = tapNow !== null;
   const x = (t: number) => pct(t / span);
   const running = !done && (stage === "respond" || stage === "listen" || stage === "count-in");
-  const report = done ? lanesReport(lanes, taps ?? [], voices) : null;
+  const report = result ? lanesReport(lanes, result) : null;
   return (
     <div className="flex flex-col gap-3" data-keyscope="tap-pad" data-testid="lane-tap">
       {lanes.map((lane) => {

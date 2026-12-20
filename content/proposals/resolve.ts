@@ -62,7 +62,7 @@ function baseOf(def: ProposalDef, example: ExampleLookup): Played | string {
       if (!band) return `no Band ${b.band}`;
       if (!band.code[b.flavour]) return `${b.band} has no ${b.flavour}`;
       const code = bandCodeAt(band, b.flavour, () => true)
-        .replaceAll("{{key}}", `${b.key.tonic}4:${b.key.mode}`)
+        .replaceAll("{{key}}", `${b.key.tonic}4:${b.key.mode.trim().replace(/\s+/g, ":")}`)
         .replaceAll("{{bpm}}", String(b.bpm));
       return { code, bpm: b.bpm, key: b.key, meter: "4/4", bars: band.bars };
     }

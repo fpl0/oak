@@ -87,11 +87,13 @@ describe("habits side app", () => {
     const before = await get(app);
     expect(before.sketches).toBe(3);
     expect(before.habits).toContainEqual({
+      examples: expect.any(Array),
       id: "sound.bass.ebass",
       text: "3 of your 3 sketches give the bass the sound ebass.",
     });
     const fourth = await sketch(h);
     expect((await get(app)).habits).toContainEqual({
+      examples: expect.any(Array),
       id: "sound.bass.ebass",
       text: "4 of your 4 sketches give the bass the sound ebass.",
     });
@@ -106,6 +108,7 @@ describe("habits side app", () => {
     const after = await get(app);
     expect(after.sketches).toBe(4);
     expect(after.habits).toContainEqual({
+      examples: expect.any(Array),
       id: "sound.bass.ebass",
       text: "3 of your 4 sketches give the bass the sound ebass.",
     });
@@ -131,10 +134,15 @@ describe("habits side app", () => {
     const result = await get(app);
     expect(result.sketches).toBe(3);
     expect(result.habits).toContainEqual({
+      examples: expect.any(Array),
       id: "schema.aeolian",
       text: `3 of your 3 sketches use the ${SCHEMAS.find((s) => s.id === "schema.aeolian")?.title} schema.`,
     });
-    expect(result.habits).toContainEqual({ id: "key.A-minor", text: "3 of your 3 sketches are in A minor." });
+    expect(result.habits).toContainEqual({
+      examples: expect.any(Array),
+      id: "key.A-minor",
+      text: "3 of your 3 sketches are in A minor.",
+    });
   });
 
   test("AC9/AC10: Oak copies, archives and other origins are not read; scraps are", async () => {
@@ -166,9 +174,59 @@ describe("habits side app", () => {
     const control = await get(app);
     expect(control.sketches).toBe(4);
     expect(control.habits).toContainEqual({
+      examples: expect.any(Array),
       id: "sound.bass.ebass",
       text: "4 of your 4 sketches give the bass the sound ebass.",
     });
+  });
+
+  test("a copied lesson, study and toolbox contribute only later free writing, at its current save", async () => {
+    await sketch(h, { originKind: "lesson-make", originId: "U00.L01", title: "A night walk" });
+    const ids: string[] = [];
+    for (const note of [
+      "From A night walk",
+      "From the learning kit Harbour\nA study",
+      "From the toolbox: .rev()",
+    ]) {
+      ids.push((await sketch(h, { note })).id);
+    }
+    await sketch(h, { note: "Trying a revision from the tutor's review: listen again" });
+    await sketch(h, { note: "Filled from “A night walk”" });
+    await sketch(h, { originId: "write-U02.L01", note: null });
+    await sketch(h, { note: "From the form of “A night walk”" });
+    expect(await get(app)).toEqual({ sketches: 0, habits: [] });
+    for (const id of ids) {
+      const changed = await h.json("POST", `/api/sketches/${id}/versions`, {
+        ...versionBody(`${CODE}\nmel: note("~ a4").s("sine")`),
+        note: "From scraps",
+      });
+      expect(changed.status).toBe(200);
+    }
+    const result = await get(app);
+    expect(result.sketches).toBe(3);
+    expect(result.habits.map((h) => h.id)).toEqual(["sound.tune.sine"]);
+    const examples = result.habits[0]?.examples;
+    expect(examples).toHaveLength(2);
+    expect(new Set(examples?.map((e) => e.sketchId)).size).toBe(2);
+    for (const example of examples ?? []) {
+      expect(ids).toContain(example.sketchId);
+      expect(example.version).toBe(2);
+      expect(Object.keys(example).sort()).toEqual(["sketchId", "version"]);
+    }
+  });
+
+  test("the supplied waltz hats, meter and tempo do not describe an added bass", async () => {
+    for (let i = 0; i < 3; i++) {
+      const code = 'setcpm(108/3)\nhats: s("hh*6")';
+      const source = await sketch(h, { code, meter: "3/4", bpm: 108 });
+      const changed = await h.json("POST", `/api/sketches/${source.id}/versions`, {
+        ...versionBody(`${code}\nbass: note("a1 ~ e2").s("ebass")`),
+        meter: "3/4",
+        bpm: 108,
+      });
+      expect(changed.status).toBe(200);
+    }
+    expect((await get(app)).habits.map((h) => h.id)).toEqual(["sound.bass.ebass"]);
   });
 
   test("AC10: foreign Host receives 403", async () => {

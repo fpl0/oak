@@ -9,14 +9,14 @@
 // shown once in S5 and asked for nowhere.
 //
 // Evaluated (headless Strudel): `n("0 1 2 4 6 5 4 2")` plays A B C E G F♯ E C on A4 Dorian (the 1, 3, 7 and 5 of
-// Am7 on the beats, the 2, 5, 6 and 3 between), D E F♯ A C B A F♯ on D4 Mixolydian, G A B D F♯ E D B on G4 major
-// and on G4 Lydian alike (the pattern has no `n` 3, Lydian's raised note). On A4 minor the sixth note is F, on D4
+// Am7 on the beats, the 2, 5, 6 and 3 between), D E F♯ A C B A F♯ on D5 Mixolydian, G A B D F♯ E D B on G4 major
+// and on G4 Lydian alike (the pattern has no `n` 3, Lydian's raised note). On A4 minor the sixth note is F, on D5
 // major the fifth is C♯ (both off the chord's scale). F♯4 Locrian F♯ G A B C D E, B4 altered B C D E♭ F G A, D4
-// Lydian dominant D E F♯ G♯ A B C, D4 bebop D E F♯ G A B C C♯.
+// Lydian dominant D E F♯ G♯ A B C, D5 bebop D E F♯ G A B C C♯.
 //
 // The corrections-pass standard (AUTHORING §20.2) on every graded step:
 // - each required check reads what is HEARD: the line's notes in order (`melody`), and in the Make the line's long
-//   or on-beat notes against the scale of the chord sounding under them (`chord-scale-fit`);
+//   or on-beat notes against the scale of the chord sounding under them (`solo-on-chart`);
 // - each graded step pins a WRONG answer that uses the right function (a scale per bar, but A minor on the ii; a
 //   scale per bar, but each chord's own major scale; one scale held into the second key) and three other right
 //   answers.
@@ -43,7 +43,7 @@ const IN_G = "<Am7 D7 G^7 G^7>";
 const constChanges = (changes: string) => `const changes = "${changes}"`;
 /** The trio's comping on the Charleston and its bass, read from `changes`. */
 const COMP =
-  'chords: chord(changes).voicing().struct("x ~ ~ x ~ ~ ~ ~").swingBy(1/3, 4).s("rhodes").gain(.6)';
+  'chords: chord(changes).dict("lefthand").anchor("f4").voicing().struct("x ~ ~ x ~ ~ ~ ~").swingBy(1/3, 4).s("rhodes").gain(.6)';
 const BASS = 'bass: chord(changes).rootNotes(2).s("upright")';
 /** The vibes line: chord tones on the beats, scale notes between (degrees 1 2 3 5 7 6 5 3 of each bar's scale). */
 const LINE = "0 1 2 4 6 5 4 2";
@@ -52,49 +52,50 @@ const vibes = (scale: string, line = LINE, tail = "") =>
 const trio = (changes: string, mel: string, drums = true) =>
   code(constChanges(changes), "", ...(drums ? [RIDE, HATS] : []), COMP, BASS, mel);
 
-const CHORD_SCALES = "<A4:dorian D4:mixolydian G4:major G4:lydian>";
-const HOOK = trio(IN_G, vibes(CHORD_SCALES));
+const CHORD_SCALES = "<A4:dorian D5:mixolydian G4:major G4:lydian>";
+const HOOK = trio(IN_G, vibes("<A4:dorian D5:mixolydian G4:major G4:major>"));
 const ONE_SCALE = trio(IN_G, vibes("G4:major"));
 
 /** S2: A Dorian over Am7, then G major and G Lydian over Gmaj7, each run from its first note to the octave. */
 const THREE_RUNS = code(
   constChanges("<Am7 G^7 G^7>"),
   "",
-  'chords: chord(changes).voicing().s("rhodes").gain(.5)',
+  'chords: chord(changes).dict("lefthand").anchor("f4").voicing().s("rhodes").gain(.5)',
   BASS,
   'mel: n("0 1 2 3 4 5 6 7").scale("<A4:dorian G4:major G4:lydian>").s("vibes")',
 );
 
 /** S3: a ii–V–I in B♭ on the trio; the scales are the learner's to name. */
-const IN_B_FLAT = trio("<Cm7 F7 Bb^7 Bb^7>", vibes("<C4:dorian F4:mixolydian Bb4:major Bb4:major>"));
+const IN_B_FLAT = trio("<Cm7 F7 Bb^7 Bb^7>", vibes("<C5:dorian F4:mixolydian Bb4:major Bb4:major>"));
 const SCALE_OPTIONS = MODE_OPTIONS.filter((o) => ["dorian", "mixolydian", "major", "minor"].includes(o.id));
 
 /** S4: the line on G major in every bar; the scale per bar is the learner's. */
 const lineIn = (scale: string) => trio(IN_G, vibes(scale));
 const LINE_STARTER = trio(IN_G, vibes("⟪G4:major⟫"));
-const LINE_SOLUTION = lineIn("<A4:dorian D4:mixolydian G4:major G4:major>");
+const LINE_SOLUTION = lineIn("<A4:dorian D5:mixolydian G4:major G4:major>");
 const LINE_LYDIAN = lineIn(CHORD_SCALES);
 /** A starter as the learner first sees it: the editable markers stripped. */
 const plain = (starter: string) => starter.replace(/[⟪⟫]/g, "");
 
 /**
- * S5: four more scales on the chords they fit, one bar each, run up from the chord's root (evaluated): F♯ Locrian
- * over F♯m7♭5, B altered over B7alt, D Lydian dominant over D7♯11, D bebop over D7.
+ * S5: four more scales on the chords they fit, one bar each (evaluated): F♯ Locrian over F♯m7♭5, B altered over
+ * B7alt, D Lydian dominant over D7♯11 (all three ascending from the root), and D dominant bebop over D7 descending
+ * from the root D6 so chord tones (D6, C6, A5, F♯5) land on the beats and the run resolves cleanly onto E5.
  */
 const FOUR_MORE = code(
   constChanges("<F#m7b5 B7alt D7#11 D7>"),
   "",
-  'chords: chord(changes).voicing().s("rhodes").gain(.5)',
+  'chords: note("<[f#3,a3,c4,e4] [d#3,g3,a3,d4] [d3,f#3,g#3,c4] [d3,f#3,a3,c4]>").s("rhodes").gain(.5)',
   BASS,
-  'mel: n("0 1 2 3 4 5 6 7").scale("<F#4:locrian B4:altered D4:lydian:dominant D4:bebop>").s("vibes")',
+  'mel: n("<[0 1 2 3 4 5 6 7]!3 [8 7 6 5 4 3 2 1]>").scale("<F#4:locrian B4:altered D4:lydian:dominant D5:bebop>").s("vibes")',
 );
 
 /** S6: the trio plays the ii–V–I in G, then in B♭; the line starts as the learner left it in S4. */
 const TWO_KEYS = "<Am7 D7 G^7 G^7 Cm7 F7 Bb^7 Bb^7>";
 const makeAnswer = (mel: string, bpm = BPM) =>
   code(constChanges(TWO_KEYS), "", COMP, BASS, mel).replace(`setcpm(${BPM}/4)`, `setcpm(${bpm}/4)`);
-const MAKE_STARTER = makeAnswer(vibes("<A4:dorian D4:mixolydian G4:major G4:major>"));
-const BOTH_KEYS = "<A4:dorian D4:mixolydian G4:major G4:major C4:dorian F4:mixolydian Bb4:major Bb4:major>";
+const MAKE_STARTER = makeAnswer(vibes("<A4:dorian D5:mixolydian G4:major G4:major>"));
+const BOTH_KEYS = "<A4:dorian D5:mixolydian G4:major G4:major C5:dorian F4:mixolydian Bb4:major Bb4:major>";
 
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
 /** Drums from the Band: the chords and the line are the learner's, so the rules read them (AUTHORING §8 rule 5). */
@@ -102,7 +103,7 @@ const DRUMS = { band: "band.two-five-one", tracks: ["drums"] } as const;
 
 export default defineLesson({
   id: "J2.L04",
-  version: 4,
+  version: 7,
   title: "Chord-Scales",
   objective:
     "I can choose a scale that fits each chord of a ii–V–I and play a line that follows the changes.",
@@ -126,10 +127,12 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "a-line-that-follows",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen to the note each bar of the line starts on, in both takes. Notice in which take the line seems to know when the chord changes.",
+          "Compare the first vibes note of each bar. Does that note move with the bass or keep returning to one pitch?",
+        recallCue:
+          "Sing just the first notes, leaving the rest of each bar empty. Check the starting note against each chord.",
         skills: [{ skill: "J03", w: 1 }],
         hints: null,
         tests: [],
@@ -221,8 +224,10 @@ export default defineLesson({
       exercise: {
         kind: "identify",
         id: "name-the-scales",
+        reviewPart: { track: "mel", label: "The vibes alone" },
         version: 1,
         role: "check",
+        key: { tonic: "Bb", mode: "major" },
         prompt:
           "The trio plays a ii–V–I in B♭: Cm7, F7, B♭maj7. For each chord, pick the scale that starts on its root and keeps to the notes of B♭ major.",
         skills: [{ skill: "J03", w: 1 }],
@@ -292,7 +297,15 @@ export default defineLesson({
         skills: [{ skill: "J03", w: 1 }],
         swing: SWUNG,
         code: { starter: LINE_STARTER },
-        reference: { solutions: [LINE_SOLUTION, LINE_LYDIAN], bars: 4 },
+        reference: {
+          solutions: [
+            LINE_SOLUTION,
+            LINE_LYDIAN,
+            lineIn("<A4:dorian D4:mixolydian G4:major G4:major>"),
+            lineIn("<A4:dorian D4:mixolydian G4:major G4:lydian>"),
+          ],
+          bars: 4,
+        },
         // What is heard: every note of the line in order, in any octave. A scale per bar that does not fit its
         // chord (A minor on the ii, D major on the V) changes one note a bar and fails.
         matcher: {
@@ -369,11 +382,11 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "your-solo",
-        version: 1,
+        version: 2,
         role: "practice",
         title: "Two-key solo",
         prompt:
-          "Change the line's scales in bars 5 to 8: the chords move into B♭ there, but the line still runs the G scales. These eight bars are your song's second solo. Done when at least 9 in 10 of the line's long or on-beat notes fit the scale of their chord.",
+          "Keep the chords and bass roots. Bring out G in bars 1–4, then B♭ in bars 5–8. In each half use two or more note names, including one that sets that key apart. Aim for 9 in 10 long or on-beat notes in their chord’s scale. Short notes between beats are free.",
         skills: [{ skill: "J03", w: 1 }],
         swing: SWUNG,
         code: { starter: MAKE_STARTER },
@@ -382,15 +395,12 @@ export default defineLesson({
         rubric: [
           {
             id: "line-fits",
-            label:
-              "At least 9 in 10 of the line's long or on-beat notes are in the scale of the chord under them",
+            label: "The line shows both keys and at least 9 in 10 long or on-beat notes fit the changes",
             required: true,
             skills: ["J03"],
             rule: "custom",
-            fn: "chord-scale-fit",
-            // 0.9, not the spec's 0.8: the starter's G scales carried into B♭ score 0.81 and each chord's own
-            // major scale 0.81, and both must fail (apiNotes).
-            params: { melody: "@melody", harmony: "@chords", minRatio: 0.9 },
+            fn: "solo-on-chart",
+            params: { part: "scales", changes: ["Am7", "D7", "G^7", "G^7", "Cm7", "F7", "Bb^7", "Bb^7"] },
           },
           {
             id: "line-swings",
@@ -412,8 +422,7 @@ export default defineLesson({
             params: { melody: "@melody", harmony: "@chords", tensions: ["#11"], min: 2 },
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{label}: not yet. {detail}." },
         hints: ladder(
           "Look at bars 5 to 8: the chords are in B♭, but the line still runs the G scales there.",
           "The scale pattern has four entries, so it starts again at bar 5 in G. Give it eight, one per bar.",
@@ -481,6 +490,23 @@ export default defineLesson({
             response: { code: makeAnswer(vibes(BOTH_KEYS, LINE, ".gain(0)")) },
             expect: "fail",
             feedback: ["rubric.unmet"],
+          },
+          {
+            name: "one C fits both but cannot show the change",
+            response: { code: makeAnswer('mel: note("c5*4").s("vibes")') },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "no change of pitch collection in either half",
+            response: { code: makeAnswer('mel: note("c5 d5 g5 a5").s("vibes")') },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "leave space over the tonic and let one note reveal each key",
+            response: { code: makeAnswer('mel: note("<[b4 c5] a4 g4 ~ [eb5 c5] a4 bb4 ~>").s("vibes")') },
+            expect: "pass",
           },
         ],
       },

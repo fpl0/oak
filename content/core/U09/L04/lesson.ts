@@ -7,9 +7,8 @@
 // and leaving by bar with `.mask()` (U09.L05). Spec: content/specs/U09.md.
 //
 // How it is graded: S4 by the `controls` matcher on the hats' `gain`, event by event (a level gain or a
-// falling curve misses); S6 by an `events` match on the riser, with `.segment()` required. The Make's one
-// required rule is `contrast` on the energy axis, chorus against verse (|ΔE| ≥ 0.15 on the grader's energy
-// curve: onsets, active tracks, gain and register per bar).
+// falling curve misses); S6 by an `events` match on the riser, with `.segment()` required. The Make listens
+// for a rise through the build and compares the chorus with the verse in that direction.
 //
 // Oak 2.0 W2 (DeSantis, *Making Music*, "Repetition and Insistence"): S8 hears one bar of chance-made notes turn into
 // something that sounds meant once it is frozen and repeated, and the optional S9 freezes it: `matches` against the
@@ -29,13 +28,17 @@ const ladder = (nudge: string, pointer: string, partial: string): HintLadder => 
 ];
 
 /** Verse I vi IV V (C Am F G); the chorus starts away from home, IV V I I (F G C C), as in U09.L02. */
-const CHORDS_VERSE = 'const chordsVerse = chord("<C Am F G>").voicing()';
-/** The build plays the verse's chords and swells: the gain climbs from .5 to 1 over its four bars. */
-const CHORDS_BUILD = 'const chordsBuild = chord("<C Am F G>").voicing().gain(saw.range(.5, 1).slow(4))';
-const CHORDS_CHORUS = 'const chordsChorus = chord("<F G C C>").voicing()';
+const CHORDS_VERSE = 'const chordsVerse = chord("<C Am F G>").dict("triads").anchor("c4").voicing()';
+/** The build steps C Dm F Dm under the rising line and swells: the gain climbs from .5 to 1 over its four bars. */
+const CHORDS_BUILD =
+  'const chordsBuild = chord("<C Dm F Dm>").dict("triads").anchor("c4").voicing().gain(saw.range(.5, 1).slow(4))';
+/** Level chords for S4 so the starter does not show `saw.range(...).slow(4)` six lines above the hats blank. */
+const CHORDS_BUILD_FLAT =
+  'const chordsBuild = chord("<C Dm F Dm>").dict("triads").anchor("c4").voicing().gain(.7)';
+const CHORDS_CHORUS = 'const chordsChorus = chord("<F G C C>").dict("triads").anchor("c4").voicing()';
 /** The roots, one a bar in the verse and the build; on every beat in the chorus. */
 const BASS_VERSE = 'const bassVerse = n("<0 5 3 4>").scale("C2:major")';
-const BASS_BUILD = 'const bassBuild = n("<0 5 3 4>").scale("C2:major")';
+const BASS_BUILD = 'const bassBuild = n("<0 1 3 1>").scale("C2:major")';
 const BASS_CHORUS = 'const bassChorus = n("<[3 3 3 3] [4 4 4 4] [0 0 0 0] [0 0 0 0]>").scale("C2:major")';
 const HATS_VERSE = 'const hatsVerse = s("hh*8").gain(.4)';
 /** Sixteenths, rising from .2 to .9 over the four bars of the build. */
@@ -56,14 +59,14 @@ const CHORDS = 'chords: arrange([4, chordsVerse], [4, chordsBuild], [4, chordsCh
 const MEL = 'mel: arrange([4, silence], [4, silence], [4, melChorus]).s("piano")';
 const FX = 'fx: arrange([4, silence], [4, fxBuild], [4, silence]).s("sawtooth").lpf(1200).gain(.4)';
 /** Verse, build, chorus (12 bars), with the build's hats gain and riser given. */
-const song = (gain = RISE, riser = RISER) =>
+const song = (gain = RISE, riser = RISER, chorusBass = BASS_CHORUS, chordsBuild = CHORDS_BUILD) =>
   `${TEMPO}${[
     CHORDS_VERSE,
-    CHORDS_BUILD,
+    chordsBuild,
     CHORDS_CHORUS,
     BASS_VERSE,
     BASS_BUILD,
-    BASS_CHORUS,
+    chorusBass,
     HATS_VERSE,
     hatsBuild(gain),
     HATS_CHORUS,
@@ -86,33 +89,17 @@ const NO_BUILD = code(
   ...DRUMS,
   "hats: arrange([4, hatsVerse], [4, hatsChorus])",
   'bass: arrange([4, bassVerse], [4, bassChorus]).s("ebass").lpf(600)',
-  'chords: arrange([4, chordsVerse], [4, chordsChorus]).s("piano")',
+  'chords: arrange([4, chordsVerse], [4, chordsChorus]).s("piano").gain(.6)',
   'mel: arrange([4, silence], [4, melChorus]).s("piano")',
 );
 /** S2: the rising hats on their own, over the kick and snare (4 bars). */
 const RISING_HATS = code(...DRUMS, `hats: s("hh*16").gain(${RISE})`);
-/** S5, card B: the same build, then a chorus back at the verse's level: quiet hats, one bass note a bar, no tune. */
-const FLAT_CHORUS = code(
-  CHORDS_VERSE,
-  CHORDS_BUILD,
-  CHORDS_CHORUS,
-  BASS_VERSE,
-  BASS_BUILD,
-  'const bassChorus = n("<3 4 0 0>").scale("C2:major")',
-  HATS_VERSE,
-  hatsBuild(RISE),
-  'const hatsChorus = s("hh*8").gain(.4)',
-  fxBuild(RISER),
-  "",
-  ...DRUMS,
-  HATS,
-  BASS,
-  CHORDS,
-  FX,
-);
+/** S5 keeps the build, chorus tune, hats and chords. Only the bass rhythm changes. */
+const LONG_BASS = song(RISE, RISER, 'const bassChorus = n("<3 4 0 0>").scale("C2:major")');
 
-/** S4: the build's hats are level. */
-const HATS_STARTER = song("⟪.5⟫");
+/** S4: the build's hats are level, and chordsBuild stays level so it does not spoil the syntax above the blank. */
+const s4 = (gain = RISE) => song(gain, RISER, BASS_CHORUS, CHORDS_BUILD_FLAT);
+const HATS_STARTER = s4("⟪.5⟫");
 /** S6: the riser is a smooth curve and plays nothing. */
 const RISER_STARTER = song(RISE, "⟪n(saw.range(0, 8).slow(4))⟫");
 
@@ -120,8 +107,8 @@ const RISER_STARTER = song(RISE, "⟪n(saw.range(0, 8).slow(4))⟫");
  * The Make: verse and chorus at the same level of everything; the chorus has new chords only. The learner adds
  * a four-bar build between them and makes the chorus land with more energy.
  */
-const M_CHORDS_VERSE = 'const chordsVerse = chord("<C Am F G>").voicing()';
-const M_CHORDS_CHORUS = 'const chordsChorus = chord("<F G C C>").voicing()';
+const M_CHORDS_VERSE = 'const chordsVerse = chord("<C Am F G>").dict("triads").anchor("c4").voicing()';
+const M_CHORDS_CHORUS = 'const chordsChorus = chord("<F G C C>").dict("triads").anchor("c4").voicing()';
 const M_BASS_VERSE = 'const bassVerse = n("<0 5 3 4>").scale("C2:major")';
 const M_BASS_CHORUS = 'const bassChorus = n("<3 4 0 0>").scale("C2:major")';
 const M_HATS_VERSE = 'const hatsVerse = s("hh*8").gain(.5)';
@@ -136,6 +123,7 @@ const MAKE_CONSTS = [
 ];
 const make = (consts: string[], tracks: string[]) => `${TEMPO}${consts.join("\n")}\n\n${tracks.join("\n")}`;
 const MAKE_STARTER = make(MAKE_CONSTS, [
+  ...DRUMS,
   'chords: arrange([4, chordsVerse], [4, chordsChorus]).s("piano")',
   'bass: arrange([4, bassVerse], [4, bassChorus]).s("ebass").lpf(600)',
   "hats: arrange([4, hatsVerse], [4, hatsChorus])",
@@ -143,8 +131,8 @@ const MAKE_STARTER = make(MAKE_CONSTS, [
 /** Verse, build, chorus for one track. */
 const vbc = (prefix: string) => `arrange([4, ${prefix}Verse], [4, ${prefix}Build], [4, ${prefix}Chorus])`;
 const M_BUILD_CONSTS = [
-  'const chordsBuild = chord("<C Am F G>").voicing()',
-  'const bassBuild = n("<0 5 3 4>").scale("C2:major")',
+  'const chordsBuild = chord("<C Dm F Dm>").dict("triads").anchor("c4").voicing()',
+  'const bassBuild = n("<0 1 3 1>").scale("C2:major")',
   `const hatsBuild = s("hh*16").gain(${RISE})`,
 ];
 /** Minimal: a build of rising sixteenth hats, and a chorus whose hats play sixteenths, louder. */
@@ -169,7 +157,7 @@ const MAKE_RICH = make(
     CHORDS_BUILD,
     M_CHORDS_CHORUS,
     M_BASS_VERSE,
-    'const bassBuild = n("<0 5 3 4>").scale("C2:major")',
+    'const bassBuild = n("<0 1 3 1>").scale("C2:major")',
     'const bassChorus = n("<[3 3 3 3] [4 4 4 4] [0 0 0 0] [0 0 0 0]>").scale("C2:major")',
     M_HATS_VERSE,
     `const hatsBuild = s("hh*16").gain(${RISE})`,
@@ -201,8 +189,6 @@ const MAKE_FLAT = make(
   [`chords: ${vbc("chords")}.s("piano")`, `bass: ${vbc("bass")}.s("ebass").lpf(600)`, `hats: ${vbc("hats")}`],
 );
 
-/** Kick and snare from the Band; the learner's hats, chords and bass are their own. */
-const BAND = { band: "band.axis-4bar", tracks: ["drums"] } as const;
 const NONE = { roll: false, staff: false, keyboard: false } as const;
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
 const HATS_GAIN: Matcher = {
@@ -234,7 +220,7 @@ const FREEZE_STARTER = randomBar(`⟪${RANDOM_LINE}⟫`);
 
 export default defineLesson({
   id: "U09.L04",
-  version: 6,
+  version: 11,
   title: "The Energy Curve",
   objective: "I can draw a build-up with a signal so the chorus lands with more energy than the verse.",
   key: { tonic: "C", mode: "major" },
@@ -253,20 +239,21 @@ export default defineLesson({
     {
       id: "S1",
       kind: "listen",
-      title: "Which one lands",
+      title: "Before the chorus",
       minutes: 1,
       ui: { panels: ROLL, rollLabels: "degree" },
       example: { id: "hook", code: SONG, bars: 12 },
       exercise: {
         kind: "listen",
         id: "which-one-lands",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen to both versions of the same verse and chorus. Listen for which chorus hits harder: the one straight after the verse, or the one with four bars in front of it.",
+          "Listen for the same chorus in both versions. What do you hear just before it arrives? Which entrance would you choose?",
         skills: [{ skill: "F05", w: 1 }],
         hints: null,
         tests: [],
+        recallCue: "Trace the changing level of the hats with your hand. Check which section has the climb.",
         items: [
           { code: NO_BUILD, caption: "Verse, then chorus.", bars: 8 },
           { code: SONG, caption: "Verse, four new bars, then the chorus.", bars: 12 },
@@ -282,10 +269,10 @@ export default defineLesson({
       exercise: {
         kind: "predict",
         id: "read-the-curve",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          'Predict what the hats do over four bars of `s("hh*16").gain(saw.range(.2, .9).slow(4))`, then pick it. `saw` climbs from 0 to 1 over every bar, `.range(.2, .9)` makes it climb from .2 to .9 instead, and `.slow(4)` stretches one climb over four bars.',
+          'Read `s("hh*16").gain(saw.range(.2, .9).slow(4))`. What will you hear the hats do over four bars?',
         skills: [{ skill: "F05", w: 1 }],
         hints: null,
         tests: [],
@@ -331,9 +318,9 @@ export default defineLesson({
             q: "choice",
             prompt: "What happens in bars 5–8?",
             options: [
-              { id: "rise", label: "The hats double up and get louder, the chords swell, a line climbs" },
-              { id: "fade", label: "Everything gets quieter before the chorus" },
-              { id: "same", label: "The verse plays again, unchanged" },
+              { id: "rise", label: "Busier hats and swelling chords" },
+              { id: "fade", label: "A quieter lead-in to the chorus" },
+              { id: "same", label: "A repeat of the verse as it was" },
             ],
             correct: ["rise"],
           },
@@ -380,7 +367,7 @@ export default defineLesson({
           "The build's hats sit at one level, `.gain(.5)`. Replace the highlighted `.5` with a signal that rises from .2 at the start of the build to .9 at its end, once over all four bars. Done when the hats get louder through bars 5–8 without dropping back.",
         skills: [{ skill: "F05", w: 1 }],
         code: { starter: HATS_STARTER },
-        reference: { solutions: [song()], bars: 12 },
+        reference: { solutions: [s4()], bars: 12 },
         matcher: HATS_GAIN,
         constraints: [{ c: "edit-only-regions", feedback: "code.edit-outside" }],
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
@@ -390,27 +377,27 @@ export default defineLesson({
           "`saw.range(.2, .9)` starts at .2 and ends at .9, but it climbs again in every bar. Stretch it over the build.",
         ),
         tests: [
-          { name: "reference", response: { code: song() }, expect: "pass" },
+          { name: "reference", response: { code: s4() }, expect: "pass" },
           {
             name: "slow first, then range",
-            response: { code: song("saw.slow(4).range(.2, .9)") },
+            response: { code: s4("saw.slow(4).range(.2, .9)") },
             expect: "pass",
           },
           {
             name: "unchanged",
-            response: { code: song(".5") },
+            response: { code: s4(".5") },
             expect: "fail",
             feedback: ["code.unchanged"],
           },
           {
             name: "falls instead of rising",
-            response: { code: song("saw.range(.9, .2).slow(4)") },
+            response: { code: s4("saw.range(.9, .2).slow(4)") },
             expect: "fail",
             feedback: ["code.control-off"],
           },
           {
             name: "no .slow(4): rises every bar and drops back",
-            response: { code: song("saw.range(.2, .9)") },
+            response: { code: s4("saw.range(.2, .9)") },
             expect: "fail",
             feedback: ["code.control-off"],
           },
@@ -420,21 +407,20 @@ export default defineLesson({
     {
       id: "S5",
       kind: "compare",
-      title: "Which song rises",
+      title: "After the build",
       minutes: 1,
       ui: { panels: NONE },
       exercise: {
         kind: "identify",
         id: "which-song-rises",
-        version: 1,
+        version: 2,
         role: "practice",
-        prompt:
-          "Listen to both cards: the same verse and build, then two different choruses. Pick the card where the chorus keeps the energy the build raised.",
+        prompt: "Both choruses begin in bar 9. In which one does the bass strike every beat after the build?",
         skills: [{ skill: "F05", w: 1 }],
         hints: ladder(
-          "Listen to bar 9 of each card, where the chorus starts. Compare it with where the build left off.",
-          "In each card, compare the chorus with the verse: the hats, the bass, and whether a tune comes in.",
-          "In one card the chorus plays exactly as much as the verse did, on new chords. Which one keeps the lift?",
+          "Tap the beat while you follow the lowest notes.",
+          "Keep tapping when the tune arrives. Does a new bass note start on beat 2?",
+          "One bass holds the root for a whole bar. The other plays that same pitch four times.",
         ),
         stimulus: { src: "code", code: SONG, bars: 12, showCode: false },
         cue: { context: "none", countInBars: 0, click: false, replays: -1 },
@@ -442,20 +428,20 @@ export default defineLesson({
           ui: "choice",
           layout: "audio-cards",
           options: [
-            { id: "lift", label: "Card A", audio: SONG },
-            { id: "flat", label: "Card B", audio: FLAT_CHORUS },
+            { id: "lift", label: "Card A", audio: SONG, audioBars: 12 },
+            { id: "flat", label: "Card B", audio: LONG_BASS, audioBars: 12 },
           ],
         },
         correct: { choice: ["lift"] },
         feedbackText: {
           "id.wrong":
-            "In card B the chorus falls back to the verse's level: quiet hats, one bass note a bar, no tune; only its chords are new. Card A's chorus brings louder and open hats, a bass on every beat and a tune.",
+            "Not that one. Tap the beat once the chorus enters at bar 9: listen for whether the bass holds one long note per bar or strikes on every beat.",
         },
         srs: [{ family: "fam.frm.sections", mode: "review-if-due" }],
         tests: [
-          { name: "the rising chorus", response: { answer: { choice: ["lift"] } }, expect: "pass" },
+          { name: "four bass notes a bar", response: { answer: { choice: ["lift"] } }, expect: "pass" },
           {
-            name: "the flat chorus",
+            name: "one bass note a bar",
             response: { answer: { choice: ["flat"] } },
             expect: "fail",
             feedback: ["id.wrong"],
@@ -541,13 +527,15 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "chance-then-again",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen to both loops over the same drums. In the first, chance picks eight new notes every bar. In the second, its first bar comes back again and again. Does either loop start to sound chosen as it repeats? Notice when.",
+          "Both loops start with the same eight notes over drums. Which one brings those notes back? When can you sing along?",
         skills: [{ skill: "F05", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Hum the first four notes, then the next four. Hear how the same eight-note bar locks in once it repeats.",
         items: [
           { code: RANDOM, caption: "Eight new notes every bar.", bars: 4 },
           { code: FROZEN, caption: "The first of those bars, eight times.", bars: 8 },
@@ -565,7 +553,7 @@ export default defineLesson({
         kind: "code-modify",
         id: "freeze-the-bar",
         // 2 (W5, owner item 1): the label and the Done-when line drop "3 in 4".
-        version: 2,
+        version: 3,
         role: "practice",
         prompt:
           'Run the loop and read bar 1 on the roll. Replace the highlighted chance line with those eight notes as fixed numbers, `n("…")`, so the same bar plays every time. Change one note if you like. Done when no chance is left and all but a few notes match bar 1.',
@@ -607,10 +595,9 @@ export default defineLesson({
           ],
         },
         target: { audible: false },
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
         hints: ladder(
           "Bar 1 of the loop is the one to keep. The roll shows its eight notes.",
-          'Read each note of bar 1 as a degree and write the eight numbers inside `n("[ ]")`, in place of the whole `n(rand…)` call.',
+          'Read the degrees in bar 1. Subtract one from each, then put those eight numbers in `n("[ ]")` instead of `n(rand…)`.',
           "The first note is C, degree 1 (`n` 0); the second is A, degree 6. Six more to go.",
         ),
         tests: [
@@ -651,14 +638,14 @@ export default defineLesson({
       kind: "make",
       title: "Make the chorus land",
       minutes: 2.75,
-      ui: { panels: ROLL, rollLabels: "degree", band: BAND },
+      ui: { panels: ROLL, rollLabels: "degree", band: false, loopBars: 12 },
       exercise: {
         kind: "code-make",
         id: "make-the-chorus-land",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Add a build between the verse and the chorus: a four-bar section in every `arrange()`, its rise drawn with a signal. Then give the chorus more energy than the verse: more hats, a higher gain, or a new line. Done when the chorus is louder, busier or fuller than the verse.",
+          "Arrange four bars each of verse, build and chorus. Keep chords and a moving bass in each. Let one part grow through bars 5–8, then lift the chorus above the verse. Try more hits, louder playing, a climbing tune or a new line. For a smooth rise, try `saw`.",
         skills: [{ skill: "F05", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [12, 32],
@@ -666,14 +653,12 @@ export default defineLesson({
         rubric: [
           {
             id: "chorus-lands",
-            label: "The chorus is louder, busier, higher or fuller than the verse",
+            label: "A part rises through the build and the chorus lifts above the verse",
             required: true,
             skills: ["F05"],
-            rule: "contrast",
-            a: { section: "chorus" },
-            b: { section: "verse" },
-            axes: ["energy"],
-            minAxes: 1,
+            rule: "custom",
+            fn: "arrangement-goal",
+            params: { part: "build" },
           },
           {
             id: "signal-build",
@@ -683,20 +668,11 @@ export default defineLesson({
             rule: "uses",
             tool: "tb.signal",
           },
-          {
-            id: "verse-build-chorus",
-            label: "The sections play verse, build, chorus, in that order",
-            required: false,
-            skills: ["F05"],
-            rule: "form",
-            pattern: "verse build chorus",
-          },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{label}: not yet. {detail}." },
         hints: ladder(
           "Compare `hatsVerse` and `hatsChorus`: the chorus plays exactly what the verse plays. Change what the chorus plays.",
-          "Give every arranged line a third section between verse and chorus, then change what the chorus consts play: more hats, a higher gain, a new line.",
+          "Give every arranged line a third section between verse and chorus, then change what the chorus parts play: more hats, a higher gain, a new line.",
           'Try `const hatsChorus = s("hh*16")` with a higher gain, and a build whose hats rise with `saw`.',
         ),
         tests: [
@@ -720,6 +696,29 @@ export default defineLesson({
           {
             name: "a build, but the chorus is back at the verse's level",
             response: { code: MAKE_FLAT },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the hats rise in steps instead of a continuous sweep",
+            response: { code: MAKE_MINIMAL.replace(RISE, '"<.2 .4 .6 .8>"') },
+            expect: "pass",
+          },
+          {
+            name: "a quieter, sparser chorus after a real build",
+            response: { code: MAKE_MINIMAL.replace('s("hh*16").gain(.8)', 's("hh*2").gain(.2)') },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "a full chorus after a level build",
+            response: { code: MAKE_MINIMAL.replace(RISE, ".4") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "a short sweep that starts over in every bar",
+            response: { code: MAKE_MINIMAL.replace(RISE, "saw.range(.2, .9)") },
             expect: "fail",
             feedback: ["rubric.unmet"],
           },

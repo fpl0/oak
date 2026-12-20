@@ -4,7 +4,7 @@
 // This module takes the worklet URL as an argument; `createMicGraph` in index.ts supplies the default
 // `?worker&url` one, so this file also loads outside Vite (bun tests).
 import type { BleedReport, PitchFrame } from "@oak/pitch";
-import { BleedWatch, PlaybackHistory, rmsDb, SINGING_MARGIN_SEC, WINDOW_SIZE } from "@oak/pitch";
+import { BleedWatch, PlaybackHistory, rmsDb, SINGING_MARGIN_SEC, windowSizeFor } from "@oak/pitch";
 import { MicError, type MicGraph, type MicSession, type MicState } from "./types.ts";
 
 /** Name the worklet registers under. */
@@ -39,6 +39,8 @@ export interface MicGraphOptions {
    * at each `open`, so an output created after the graph still counts.
    */
   playback?: AudioNode | (() => AudioNode | null);
+  /** Calibrated singing latency in ms (or getter), subtracted from frame centre before checking BleedWatch windows. */
+  singLatencyMs?: number | (() => number);
   /** Injection points for tests. */
   mediaDevices?: Pick<MediaDevices, "getUserMedia">;
   createNode?: (ctx: BaseAudioContext, name: string, options: AudioWorkletNodeOptions) => AudioWorkletNode;
@@ -60,6 +62,7 @@ export function createMicGraphWith(
   let outputs: 0 | 1 = opts.outputs ?? 0;
   let preparing: Promise<void> | null = null;
   let session: Session | null = null;
+  let openId = 0;
   let disposed = false;
   const mediaDevices = (): Pick<MediaDevices, "getUserMedia"> | undefined =>
     opts.mediaDevices ?? (typeof navigator !== "undefined" ? navigator.mediaDevices : undefined);
@@ -84,11 +87,17 @@ export function createMicGraphWith(
     private readonly watch: BleedWatch | null;
     private readonly bleedSubs = new Set<(r: BleedReport) => void>();
     private readonly windows: { on: number; off: number }[] = [];
+    private readonly interruption = new AbortController();
+    readonly interrupted = this.interruption.signal;
+    private readonly contextChanged = () => {
+      if (ctx.state !== "running") this.interrupt();
+    };
     closed = false;
     constructor(
       private readonly stream: MediaStream,
       private readonly source: MediaStreamAudioSourceNode,
       private readonly output: AudioNode | null,
+      private readonly latencySec = 0,
     ) {
       this.history = output ? new PlaybackHistory() : null;
       this.watch = output ? new BleedWatch() : null;
@@ -96,7 +105,8 @@ export function createMicGraphWith(
       this.deviceId = track?.getSettings().deviceId ?? null;
       this.openedAt = ctx.currentTime;
       // A device that disappears (unplugged, revoked) ends the session.
-      track?.addEventListener("ended", () => this.close());
+      track?.addEventListener("ended", this.interrupt);
+      ctx.addEventListener?.("statechange", this.contextChanged);
     }
     receive(raw: PitchFrame): void {
       if (this.closed || raw.t < this.openedAt - STALE_SEC) return;
@@ -105,7 +115,7 @@ export function createMicGraphWith(
       this.lastRms = frame.rms;
       if (this.watch) {
         const was = this.watch.report.bleed;
-        const centre = frame.t - WINDOW_SIZE / 2 / ctx.sampleRate;
+        const centre = frame.t - windowSizeFor(ctx.sampleRate) / 2 / ctx.sampleRate - this.latencySec;
         const singing = this.windows.some(
           (w) => centre >= w.on - SINGING_MARGIN_SEC && centre <= w.off + SINGING_MARGIN_SEC,
         );
@@ -150,9 +160,19 @@ export function createMicGraphWith(
     levelDb(): number {
       return rmsDb(this.lastRms);
     }
+    readonly interrupt = () => {
+      if (this.closed) return;
+      this.close();
+      this.interruption.abort(
+        new MicError("interrupted", "The microphone stopped. Check your microphone and try again."),
+      );
+    };
     close(): void {
       if (this.closed) return;
       this.closed = true;
+      this.lastRms = 0;
+      this.stream.getAudioTracks()[0]?.removeEventListener?.("ended", this.interrupt);
+      ctx.removeEventListener?.("statechange", this.contextChanged);
       for (const t of this.stream.getTracks()) t.stop();
       try {
         this.source.disconnect();
@@ -168,6 +188,8 @@ export function createMicGraphWith(
           // already disconnected
         }
       }
+      node?.port.postMessage({ type: "reset" });
+      playNode?.port.postMessage({ type: "reset" });
       if (session === this) {
         session = null;
         setState("closed");
@@ -185,6 +207,7 @@ export function createMicGraphWith(
         } catch (err) {
           throw new MicError("worklet", `@oak/audio: pitch worklet failed to load: ${String(err)}`);
         }
+        if (disposed) throw new MicError("context", "@oak/audio: the mic graph was disposed");
         const options = (n: 0 | 1): AudioWorkletNodeOptions => ({
           numberOfInputs: 1,
           numberOfOutputs: n,
@@ -195,29 +218,51 @@ export function createMicGraphWith(
           processorOptions: { warmUp: opts.warmUp ?? 8 },
         });
         try {
-          node = makeNode(ctx, PITCH_PROCESSOR, options(outputs));
-        } catch (err) {
-          if (outputs === 1) throw new MicError("worklet", `@oak/audio: pitch node failed: ${String(err)}`);
-          outputs = 1;
-          node = makeNode(ctx, PITCH_PROCESSOR, options(1));
-        }
-        if (outputs === 1) {
-          sink = ctx.createGain();
-          sink.gain.value = 0;
-          node.connect(sink);
-          sink.connect(ctx.destination);
-        }
-        node.port.onmessage = (event: MessageEvent) => {
-          const f = event.data as PitchFrame | { type: string };
-          if ("t" in f) session?.receive(f);
-        };
-        if (opts.playback) {
-          playNode = makeNode(ctx, PITCH_PROCESSOR, options(outputs));
-          if (outputs === 1 && sink) playNode.connect(sink);
-          playNode.port.onmessage = (event: MessageEvent) => {
+          try {
+            node = makeNode(ctx, PITCH_PROCESSOR, options(outputs));
+          } catch (err) {
+            if (outputs === 1) throw new MicError("worklet", `@oak/audio: pitch node failed: ${String(err)}`);
+            outputs = 1;
+            node = makeNode(ctx, PITCH_PROCESSOR, options(1));
+          }
+          if (outputs === 1) {
+            sink = ctx.createGain();
+            sink.gain.value = 0;
+            node.connect(sink);
+            sink.connect(ctx.destination);
+          }
+          node.port.onmessage = (event: MessageEvent) => {
             const f = event.data as PitchFrame | { type: string };
-            if ("t" in f) session?.hearOutput(f);
+            if ("t" in f) session?.receive(f);
           };
+          if (opts.playback) {
+            playNode = makeNode(ctx, PITCH_PROCESSOR, options(outputs));
+            if (outputs === 1 && sink) playNode.connect(sink);
+            playNode.port.onmessage = (event: MessageEvent) => {
+              const f = event.data as PitchFrame | { type: string };
+              if ("t" in f) session?.hearOutput(f);
+            };
+          }
+        } catch (err) {
+          for (const n of [node, playNode]) {
+            if (!n) continue;
+            try {
+              n.port.postMessage({ type: "dispose" });
+              n.port.onmessage = null;
+              n.disconnect();
+            } catch {
+              // best effort
+            }
+          }
+          try {
+            sink?.disconnect();
+          } catch {
+            // best effort
+          }
+          node = null;
+          playNode = null;
+          sink = null;
+          throw err;
         }
       })();
       // A failure is not memoized: the next call tries again.
@@ -228,48 +273,95 @@ export function createMicGraphWith(
     return preparing;
   }
 
-  async function open(o: { deviceId?: string | null } = {}): Promise<MicSession> {
+  async function open(o: { deviceId?: string | null; singLatencyMs?: number } = {}): Promise<MicSession> {
     if (disposed) throw new MicError("context", "@oak/audio: the mic graph was disposed");
-    session?.close();
+    // Permission prompts can outlive a close and a new device selection.
+    // "opening" alone does not tell us which request still owns the mic.
+    const id = ++openId;
+    const checkCurrent = () => {
+      if (disposed || id !== openId || state !== "opening")
+        throw new MicError("context", "@oak/audio: the mic was closed while opening");
+    };
+    session?.interrupt();
     setState("opening");
+    let stream: MediaStream | undefined;
+    let source: MediaStreamAudioSourceNode | undefined;
+    let listening: AudioNode | null = null;
     try {
       if (ctx.state !== "running") {
-        await Promise.race([
-          ctx.resume(),
-          new Promise((_, reject) => setTimeout(() => reject(new Error("resume timed out")), 2000)),
-        ]).catch((err: unknown) => {
+        let resumeTimer: ReturnType<typeof setTimeout> | null = null;
+        try {
+          await Promise.race([
+            ctx.resume(),
+            new Promise((_, reject) => {
+              resumeTimer = setTimeout(() => reject(new Error("resume timed out")), 2000);
+            }),
+          ]);
+        } catch (err: unknown) {
           throw new MicError("context", `@oak/audio: the audio context is not running: ${String(err)}`);
-        });
+        } finally {
+          if (resumeTimer !== null) clearTimeout(resumeTimer);
+        }
       }
+      checkCurrent();
       await prepare();
+      checkCurrent();
       const md = mediaDevices();
-      if (!md) throw new MicError("no-device", "@oak/audio: no mediaDevices in this browser");
-      let stream: MediaStream;
+      if (!md) throw new MicError("no-device", "This browser cannot access a microphone.");
       try {
         stream = await md.getUserMedia(micConstraints(o.deviceId));
       } catch (err) {
         const name = (err as { name?: string }).name ?? "";
         if (name === "NotAllowedError" || name === "SecurityError") {
-          throw new MicError("denied", "@oak/audio: microphone permission denied");
+          throw new MicError("denied", "Allow microphone access for Oak in your browser, then try again.");
         }
-        throw new MicError("no-device", `@oak/audio: no usable microphone (${name || String(err)})`);
+        throw new MicError(
+          "no-device",
+          "Reconnect your microphone or choose another input in Settings › Voice.",
+        );
       }
-      if (disposed || state !== "opening") {
-        for (const t of stream.getTracks()) t.stop();
-        throw new MicError("context", "@oak/audio: the mic was closed while opening");
-      }
-      const source = ctx.createMediaStreamSource(stream);
+      checkCurrent();
+      const track = stream.getAudioTracks()[0];
+      if (!track || track.readyState === "ended")
+        throw new MicError("no-device", "The microphone disconnected. Reconnect it and try again.");
+      if (ctx.state !== "running")
+        throw new MicError("interrupted", "Audio stopped while waiting for the microphone. Try again.");
+      source = ctx.createMediaStreamSource(stream);
+      node?.port.postMessage({ type: "reset" });
       source.connect(node as AudioWorkletNode);
       const output = typeof opts.playback === "function" ? opts.playback() : (opts.playback ?? null);
-      const listening = output && playNode ? output : null;
-      if (listening) listening.connect(playNode as AudioWorkletNode);
-      session = new Session(stream, source, listening);
+      if (output && playNode) {
+        playNode.port.postMessage({ type: "reset" });
+        output.connect(playNode);
+        listening = output;
+      }
+      const rawLatencyMs =
+        o.singLatencyMs ??
+        (typeof opts.singLatencyMs === "function" ? opts.singLatencyMs() : opts.singLatencyMs) ??
+        0;
+      const latencySec = Number.isFinite(rawLatencyMs) ? rawLatencyMs / 1000 : 0;
+      const live = new Session(stream, source, listening, latencySec);
+      session = live;
       setState("live");
-      return session;
+      return live;
     } catch (err) {
+      // Access can already have been granted when a graph connection fails.
+      for (const track of stream?.getTracks() ?? []) track.stop();
+      try {
+        source?.disconnect();
+      } catch {
+        // already disconnected
+      }
+      if (listening && playNode) {
+        try {
+          listening.disconnect(playNode);
+        } catch {
+          // already disconnected
+        }
+      }
       const e =
         err instanceof MicError ? err : new MicError("context", `@oak/audio: mic failed: ${String(err)}`);
-      if (state === "opening")
+      if (id === openId && state === "opening")
         setState(e.reason === "denied" ? "denied" : e.reason === "no-device" ? "unavailable" : "closed");
       throw e;
     }
@@ -293,12 +385,13 @@ export function createMicGraphWith(
       return () => listeners.delete(cb);
     },
     closeAll() {
-      if (session) session.close();
+      openId++;
+      if (session) session.interrupt();
       else if (state === "opening") setState("closed");
     },
     dispose() {
       if (disposed) return;
-      session?.close();
+      session?.interrupt();
       disposed = true;
       for (const n of [node, playNode]) {
         if (!n) continue;

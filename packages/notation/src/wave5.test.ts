@@ -668,4 +668,79 @@ describe("the chart engraved", () => {
     expect(chartBarText(c.layout.lines[0]?.[0] as never)).toBe("Chorus, bar 1: F7");
     expect(chartBarText(c.layout.lines[0]?.[2] as never)).toBe("Bar 3: F7");
   });
+
+  test("chartBarText formats fractional chord beats musically (swung 3.667 -> “and” of beat 3)", () => {
+    const swung = chartLayout({
+      chords: [
+        { bar: 0, beat: 1, symbol: "F7" },
+        { bar: 0, beat: 3.667, symbol: "Bb7" },
+        { bar: 1, beat: 1, symbol: "C7" },
+        { bar: 1, beat: 2.5, symbol: "F7" },
+        { bar: 1, beat: 3.25, symbol: "Gm7" },
+        { bar: 1, beat: 4.75, symbol: "C7" },
+        { bar: 2, beat: 1, symbol: "Dm7" },
+        { bar: 2, beat: 3.333, symbol: "G7" },
+      ],
+      bars: 3,
+      meter: METERS["4/4"],
+      key: null,
+    });
+    expect(chartBarText(swung.lines[0]?.[0] as never)).toBe("Bar 1: F7, then B♭7 on the “and” of beat 3");
+    expect(chartBarText(swung.lines[0]?.[1] as never)).toBe(
+      "Bar 2: C7, then F7 on the “and” of beat 2, then Gm7 on the “e” of beat 3, then C7 on the “a” of beat 4",
+    );
+    expect(chartBarText(swung.lines[0]?.[2] as never)).toBe("Bar 3: Dm7, then G7 on beat 3.3");
+  });
+
+  test("odd/long meters default to 2 bars per line, compound meters use la/li beatText, and chartAbc uses additive meter + explicit key", () => {
+    const sevenEight = chartLayout({
+      chords: [
+        { bar: 0, beat: 1, symbol: "Am" },
+        { bar: 1, beat: 1, symbol: "G" },
+        { bar: 2, beat: 1, symbol: "F" },
+        { bar: 3, beat: 1, symbol: "E7" },
+      ],
+      bars: 4,
+      meter: METERS["7/8"],
+      key: { tonic: "A", mode: "minor" },
+    });
+    expect(sevenEight.lines.map((l) => l.length)).toEqual([2, 2]);
+    // Explicit barsPerLine overrides the default.
+    const explicit = chartLayout({
+      chords: [{ bar: 0, beat: 1, symbol: "Am" }],
+      bars: 4,
+      meter: METERS["7/8"],
+      key: null,
+      barsPerLine: 4,
+    });
+    expect(explicit.lines.map((l) => l.length)).toEqual([4]);
+
+    const compound = chartLayout({
+      chords: [
+        { bar: 0, beat: 1, symbol: "C" },
+        { bar: 0, beat: 1.333, symbol: "F" },
+        { bar: 0, beat: 1.667, symbol: "G7" },
+        { bar: 0, beat: 2, symbol: "C" },
+      ],
+      bars: 1,
+      meter: METERS["6/8"],
+      key: { tonic: "C", mode: "major" },
+    });
+    expect(chartBarText(compound.lines[0]?.[0] as never)).toBe(
+      "Bar 1: C, then F on the “la” of beat 1, then G7 on the “li” of beat 1, then C on beat 2",
+    );
+
+    const oddAbc = chartAbc({
+      chords: [
+        { bar: 0, beat: 1, symbol: "G#" },
+        { bar: 1, beat: 1, symbol: "D#7" },
+      ],
+      bars: 2,
+      meter: METERS["7/8"],
+      key: { tonic: "G#", mode: "major" },
+    });
+    expect(oddAbc.abc).toContain("M:2+2+3/8\n");
+    expect(oddAbc.abc).toContain("K:C exp ^^f ^c ^g ^d ^a ^e ^b\n");
+    expect(parsed(oddAbc.abc).warnings).toBeUndefined();
+  });
 });

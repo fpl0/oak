@@ -58,8 +58,16 @@ export function useVoiceSync(): void {
     ch.onmessage = (e: MessageEvent) => {
       if (!isVoiceChanged(e.data)) return;
       heard.current = e.data.quiet;
-      void qc.invalidateQueries({ queryKey: ["api", "voice.get"] });
-      void qc.invalidateQueries({ queryKey: ["api", "profile.get"] });
+      for (const key of [
+        "voice.get",
+        "profile.get",
+        "srs.due",
+        "skills.map",
+        "skills.revive",
+        "session.today",
+        "families.list",
+      ])
+        void qc.invalidateQueries({ queryKey: ["api", key] });
     };
     return () => {
       ch.close();

@@ -6,14 +6,17 @@
 // runs only while something plays, at most 30 frames a second (10 with reduced motion), and measures itself:
 // `data-frame-ms` on the panel is the mean cost of a frame, so a test can hold it under budget.
 import { harmonicLevels, spectrumBands, steadyWave } from "@oak/audio";
+import type { KeySpec } from "@oak/content-kit";
 import type { ScopeTap } from "@oak/strudel";
 import type { VisualProbe } from "@oak/strudel/probes";
 import { useEffect, useRef, useState } from "react";
 import { useReducedMotion } from "../ui/theme/motion.ts";
 import {
+  envelopePeak,
   fitWave,
   harmonicRows,
   isSilent,
+  measuredHarmonicDb,
   PROBE_BEFORE_RUN,
   PROBE_HINTS,
   PROBE_TITLES,
@@ -40,10 +43,16 @@ export interface ScopePanelProps {
   f0: number | null;
   /** One line under the title: what the panel listens to ("the whole mix", or why a track fell back to it). */
   sourceNote: string;
+  /** Text alternative for a lesson comparing simple waves. */
+  shapes?: string | null;
+  /** With several notes, the static probe describes the first one, not the current spectrum. */
+  firstNoteOnly?: boolean;
   /** The code has run at least once (before that a probe has nothing to read yet). */
   ran: boolean;
   /** Wave 7, the register lens (A2.L01): the register bands and each part's range on the spectrum's own axis. */
   registers?: RegisterLens | null;
+  /** Active key for key-aware enharmonic spelling in RegisterBands. */
+  keySpec?: KeySpec | null;
 }
 
 const WAVE_H = 88;
@@ -88,11 +97,18 @@ export function ScopePanel(p: ScopePanelProps) {
   const specRef = useRef<HTMLCanvasElement>(null);
   const reduced = useReducedMotion();
   const [width, setWidth] = useState(320);
+  const [themeTick, setThemeTick] = useState(0);
   const [heard, setHeard] = useState(false);
   const heardRef = useRef(false);
   const [levels, setLevels] = useState<(number | null)[] | null>(null);
   const propsRef = useRef(p);
   propsRef.current = p;
+  const envelope = (p.probe?.kind ?? p.probeKind) === "envelope";
+  const levelPeak = useRef(0);
+
+  useEffect(() => {
+    levelPeak.current = 0;
+  }, [p.tap, p.playing, envelope]);
 
   useEffect(() => {
     const el = root.current;
@@ -103,6 +119,13 @@ export function ScopePanel(p: ScopePanelProps) {
     });
     ro.observe(el);
     return () => ro.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (typeof document === "undefined" || typeof MutationObserver === "undefined") return;
+    const mo = new MutationObserver(() => setThemeTick((t) => t + 1));
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    return () => mo.disconnect();
   }, []);
 
   // A new sound (another fundamental or other harmonics) never shows the last one's measured levels.
@@ -144,17 +167,19 @@ export function ScopePanel(p: ScopePanelProps) {
         if (g) {
           g.fillStyle = c.surface;
           g.fillRect(0, 0, w, WAVE_H);
-          g.strokeStyle = c.border;
-          g.lineWidth = 1;
-          g.beginPath();
-          g.moveTo(0, WAVE_H / 2 + 0.5);
-          g.lineTo(w, WAVE_H / 2 + 0.5);
-          g.stroke();
           if (!silent) {
-            // Scaled to fit: a quiet mix still shows its shape (the caption says the height is not the level).
-            const pts = wavePoints(fitWave(steadyWave(samples)), w, WAVE_H);
+            g.strokeStyle = c.border;
+            g.lineWidth = 1;
+            g.beginPath();
+            g.moveTo(0, WAVE_H / 2 + 0.5);
+            g.lineTo(w, WAVE_H / 2 + 0.5);
+            g.stroke();
+            const wave = steadyWave(samples);
+            if (envelope) levelPeak.current = envelopePeak(wave, levelPeak.current);
+            const pts = wavePoints(fitWave(wave, envelope ? levelPeak.current : undefined), w, WAVE_H);
             g.strokeStyle = c.accent;
             g.lineWidth = 2;
+            g.lineJoin = envelope ? "round" : "miter";
             g.beginPath();
             for (const [i, [x, y]] of pts.entries()) {
               if (i === 0) g.moveTo(x, y);
@@ -183,7 +208,7 @@ export function ScopePanel(p: ScopePanelProps) {
       // every frame all the same: the analyser smooths each read with the one before, so reads half a second apart
       // would blend the sound that played before (a sine's fundamental into the sawtooth that replaced it).
       const now = performance.now();
-      if (cur.probe?.kind === "harmonics" && cur.f0) {
+      if (cur.probe?.kind === "harmonics" && cur.f0 && !cur.firstNoteOnly) {
         if (!silent) spec ??= tap.spectrum(specBuf);
         if (now - lastLevels > 500) {
           lastLevels = now;
@@ -206,7 +231,7 @@ export function ScopePanel(p: ScopePanelProps) {
     if (p.playing) raf = requestAnimationFrame(loop);
     else draw();
     return () => cancelAnimationFrame(raf);
-  }, [p.tap, p.playing, reduced, width]);
+  }, [p.tap, p.playing, p.show.wave, p.show.spectrum, reduced, width, envelope, themeTick]);
 
   const anyLive = p.show.wave || p.show.spectrum;
   return (
@@ -222,6 +247,9 @@ export function ScopePanel(p: ScopePanelProps) {
         <span className="oak-scope-source" data-testid="scope-source">
           {p.sourceNote}
         </span>
+        {envelope && p.show.wave && (
+          <span className="oak-scope-source"> · Wave height follows the sound level.</span>
+        )}
       </h3>
       {anyLive ? (
         <div className="oak-scope-live">
@@ -230,7 +258,11 @@ export function ScopePanel(p: ScopePanelProps) {
               ref={waveRef}
               className="oak-scope-canvas"
               role="img"
-              aria-label="The wave of what plays now, scaled to fit"
+              aria-label={
+                envelope
+                  ? "Wave height follows the sound level through attack, decay, sustain and release."
+                  : (p.shapes ?? "The wave of what plays now, scaled to fit")
+              }
               data-testid="scope-wave"
             />
           ) : null}
@@ -245,18 +277,25 @@ export function ScopePanel(p: ScopePanelProps) {
           ) : null}
           {!heard ? (
             <p className="oak-scope-idle" data-testid="scope-idle">
-              {p.playing ? "Listening… nothing sounds yet." : "Press Play to see the wave."}
+              {p.playing
+                ? envelope
+                  ? "Quiet now."
+                  : "Listening… nothing sounds yet."
+                : "Press Play to see the wave."}
             </p>
           ) : null}
         </div>
       ) : null}
-      {p.show.spectrum && p.registers ? <RegisterBands registers={p.registers} /> : null}
+      {p.show.spectrum && p.registers ? (
+        <RegisterBands registers={p.registers} keySpec={p.keySpec ?? null} />
+      ) : null}
       {p.probeKind || p.probe ? (
         <ProbeView
           probe={p.probe}
           kind={(p.probe?.kind ?? p.probeKind) as VisualProbe["kind"]}
           f0={p.f0}
-          levels={levels}
+          levels={p.firstNoteOnly ? null : levels}
+          firstNoteOnly={p.firstNoteOnly ?? false}
           ran={p.ran}
         />
       ) : null}
@@ -273,12 +312,14 @@ export function ProbeView({
   kind,
   f0,
   levels,
+  firstNoteOnly,
   ran,
 }: {
   probe: VisualProbe | null;
   kind: VisualProbe["kind"];
   f0: number | null;
   levels?: readonly (number | null)[] | null;
+  firstNoteOnly?: boolean;
   ran: boolean;
 }) {
   if (!probe)
@@ -290,10 +331,13 @@ export function ProbeView({
     );
   const geo = probeGeometry(probe, PW, PH);
   const rows = probe.kind === "harmonics" ? harmonicRows(probe, f0) : [];
-  const fundamental = levels?.[0] ?? null;
   return (
     <div className="oak-probe" data-testid="probe" data-kind={probe.kind}>
-      <h4 className="oak-probe-title">{PROBE_TITLES[probe.kind]}</h4>
+      <h4 className="oak-probe-title">
+        {firstNoteOnly && probe.kind === "harmonics"
+          ? "Harmonics of the first note"
+          : PROBE_TITLES[probe.kind]}
+      </h4>
       <svg
         viewBox={`0 -14 ${PW} ${PH + 46}`}
         className="oak-probe-svg"
@@ -314,13 +358,28 @@ export function ProbeView({
             </text>
           </g>
         ))}
-        {geo.marks.map((m) => (
-          <g key={`${m.label}-${m.x}`}>
-            <line x1={m.x} y1={0} x2={m.x} y2={PH} className="oak-probe-mark" />
-            <text x={Math.min(PW - 2, m.x + 3)} y={-3} className="oak-probe-label">
-              {m.label}
-            </text>
-          </g>
+        {geo.marks.map((m) => {
+          const rightEdge = m.x > PW - 56;
+          return (
+            <g key={`${m.label}-${m.x}`}>
+              <line x1={m.x} y1={0} x2={m.x} y2={PH} className="oak-probe-mark" />
+              {!geo.stages && (
+                <text
+                  x={rightEdge ? Math.max(2, m.x - 3) : Math.min(PW - 2, m.x + 3)}
+                  y={-3}
+                  textAnchor={rightEdge ? "end" : undefined}
+                  className="oak-probe-label"
+                >
+                  {m.label}
+                </text>
+              )}
+            </g>
+          );
+        })}
+        {geo.stages?.map((stage) => (
+          <text key={stage.label} x={stage.x} y={-3} textAnchor="middle" className="oak-probe-label">
+            {stage.label}
+          </text>
         ))}
         <text x={0} y={PH + 26} className="oak-probe-label">
           {geo.axis.left}
@@ -335,11 +394,7 @@ export function ProbeView({
       {rows.length > 0 ? (
         <ol className="oak-harmonics" aria-label="Harmonics" data-testid="harmonics">
           {rows.map((r, i) => {
-            const lv = levels?.[i];
-            const rel =
-              lv != null && fundamental != null && Number.isFinite(lv) && Number.isFinite(fundamental)
-                ? Math.round(lv - fundamental)
-                : null;
+            const rel = measuredHarmonicDb(rows[0]?.amp, levels?.[0], levels?.[i]);
             return (
               <li key={r.n} data-amp={r.amp.toFixed(3)}>
                 <b>{r.n}</b>

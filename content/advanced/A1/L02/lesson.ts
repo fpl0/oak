@@ -15,13 +15,13 @@
 // Unit song (content/unit-songs/A1.ts, "Turn the dial"): the Make's loop takes the first chorus of the A1 song, and
 // opens with the authored starter (`startFrom: 'oak'`: the lesson before is an optional side lesson the
 // learner may have skipped, AUTHORING §23.9 rule 2).
-// Make v2: the prompt invites the acid bass (in every style the song's chorus squelches on the ladder), and the
-// checklist gains a suggestion, not required: the ladder filter or a noise sound (`uses tb.ftype | snd.noise`).
+// Make v3: a moving low-pass on any audible part. A filtered bass, extra resonance and a different
+// filter type or noise are independent suggestions.
 //
 // How it is graded: S4 and S6 are "match this sound" steps on the `controls` matcher (the cutoff within half
 // an octave; the filter envelope's depth and decay), with `edit-only-regions` keeping the notes; S5 (not
 // graded) rings the resonance; S7 is a `fam.snd.params` level 1 ear step (brighter or darker), which seeds the
-// family; the Make requires a filter envelope (`uses tb.lpenv`). S3 opens the scope panel and S3, S4 and S6
+// family; the Make requires a moving filter envelope. S3 opens the scope panel and S3, S4 and S6
 // draw the `filter` probe beside the part they change (`ui.probe`, feature `step.probe`).
 import { defineLesson, type HintLadder } from "@oak/content-kit";
 
@@ -38,7 +38,7 @@ const ladder = (nudge: string, pointer: string, partial: string): HintLadder => 
 
 /** The A1 loop (A1.L01): three drum lines, a bass in note names, a riff in degrees. */
 const DRUMS = ['kick: s("bd ~ bd ~")', 'snare: s("~ sd ~ sd")', 'hats: s("hh*8").gain(.5)'];
-/** C | F under the Band's I | IV: root, root, the 5th below (g1 under C, c2 under F). */
+/** C | F under the Band's I | IV: root, root, the chord's 5th (G1 below C2, C2 above F1). */
 const BASS_NOTES = "<[c2 ~ c2 g1] [f1 ~ f1 c2]>";
 /** G G E G – E C – | A A F A – F C –: every note on a beat is in the Band's chord (C, then F). */
 const RIFF = "<[4 4 2 4 ~ 2 0 ~] [5 5 3 5 ~ 3 0 ~]>";
@@ -46,27 +46,34 @@ const bass = (tail: string) => `bass: note("${BASS_NOTES}")${tail}`;
 const riff = (tail: string) => `mel: n("${RIFF}").scale("C4:major")${tail}`;
 
 /** The loop as A1.L01 leaves it: a raw sawtooth bass and a square riff, nothing taken away. The Make's starter. */
-const RAW = code(...DRUMS, bass('.s("sawtooth")'), riff('.s("square").gain(.8)'));
+const RAW = code(...DRUMS, bass('.s("sawtooth").gain(.5)'), riff('.s("square").gain(.5)'));
+// The Make also offers a square riff. Here both waves stay sawtooths to isolate filtering.
+const OPEN = code(...DRUMS, bass('.s("sawtooth").gain(.5)'), riff('.s("sawtooth").gain(.5)'));
+const SOFTER_BASS = code(
+  ...DRUMS,
+  bass('.s("sawtooth").lpf(400).lpq(4).gain(.5)'),
+  riff('.s("sawtooth").gain(.5)'),
+);
 /** The hook: the bass under a low-pass with a little resonance, the riff plucked by a filter envelope. */
 const FILTERED = code(
   ...DRUMS,
-  bass('.s("sawtooth").lpf(400).lpq(4)'),
-  riff('.s("sawtooth").lpf(300).lpenv(4).lpd(.2).gain(.8)'),
+  bass('.s("sawtooth").lpf(400).lpq(4).gain(.5)'),
+  riff('.s("sawtooth").lpf(300).lpenv(4).lpd(.2).gain(.5)'),
 );
 
 /** S2–S3: the riff on a sawtooth, the low-pass closing a bar at a time. */
-const CLOSING = riff('.s("sawtooth").lpf("<4000 2000 1000 500>").gain(.8)');
+const CLOSING = riff('.s("sawtooth").lpf("<4000 2000 1000 500>").gain(.5)');
 
 /** S4: the bass over the drums; only the low-pass changes. */
-const bassWith = (lpf: string) => code(...DRUMS, bass(`.s("sawtooth").${lpf}`));
+const bassWith = (lpf: string) => code(...DRUMS, bass(`.s("sawtooth").${lpf}.gain(.5)`));
 const MATCH_STARTER = bassWith("⟪lpf(4000)⟫");
 const MATCH_SOLUTION = bassWith("lpf(400)");
 
 /** S5: the riff with a low-pass and the resonance at nothing. */
 const ringWith = (lpf: string, lpq: string) =>
-  code(...DRUMS, riff(`.s("sawtooth").lpf(${lpf}).lpq(${lpq}).gain(.7)`));
+  code(...DRUMS, riff(`.s("sawtooth").lpf(${lpf}).lpq(${lpq}).gain(.25)`));
 const RING_STARTER = ringWith("⟪800⟫", "⟪0⟫");
-const RING_SOLUTION = ringWith("800", "20");
+const RING_SOLUTION = ringWith("800", "10");
 
 /** S6: the riff on a closed low-pass; the target opens it on every note and closes it fast. */
 const pluckWith = (tail: string) => code(...DRUMS, riff(`.s("sawtooth").lpf(300)${tail}.gain(.8)`));
@@ -80,24 +87,24 @@ const PLUCK_SOLUTION = pluckWith(".lpenv(4).lpd(.2)");
  */
 const ACID_AND_RISER = code(
   ...DRUMS,
-  bass('.s("sawtooth").lpf(300).lpq(18).ftype("ladder").lpenv(4).lpd(.15)'),
+  bass('.s("sawtooth").lpf(300).lpq(14).ftype("ladder").lpenv(4).lpd(.15).gain(.35)'),
   'fx: s("<~ pink>").lpf(300).lpenv(5).lpa(2.4).gain(.3)',
 );
 
 /** The Make, beyond the brief: an acid bass as in S8 (the ladder filter, `tb.ftype`) under the riff on a low-pass. */
 const ACID = code(
   ...DRUMS,
-  bass('.s("sawtooth").lpf(300).lpq(16).ftype("ladder").lpenv(4).lpd(.15)'),
+  bass('.s("sawtooth").lpf(300).lpq(12).ftype("ladder").lpenv(4).lpd(.15).gain(.35)'),
   riff('.s("square").lpf(2000).gain(.8)'),
 );
 
 const NONE = { roll: false, staff: false, keyboard: false } as const;
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
-const CHORDS = { band: "band.two-chord-vamp", tracks: ["chords"] } as const;
+const CHORDS = { band: "band.two-chord-vamp", tracks: ["chords"], feel: "straight" } as const;
 
 export default defineLesson({
   id: "A1.L02",
-  version: 4,
+  version: 7,
   title: "Filters & Filter Envelopes",
   objective: "I can darken a sound with `.lpf()`, make it ring with `.lpq()` and pluck it with `.lpenv()`.",
   key: { tonic: "C", mode: "major" },
@@ -123,31 +130,26 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "raw-and-round",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Loop 2 plays the same notes with part of each sound taken away. Listen to the top of the bass and the riff in both loops, and listen for which part of their sound is gone.",
+          "Hum the first low C in each pass. Listen to the buzz above it. Then compare the start of each high note with the sound just after it.",
         skills: [{ skill: "D03", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Trace the brightness of a low note and a high note with a hand or your voice. Which change holds steady? Which repeats on every attack?",
         items: [
-          {
-            code: RAW,
-            caption: "Loop 1: the bass and the riff as Waves & Harmonics left them.",
-            bars: 2,
-          },
-          {
-            code: FILTERED,
-            caption: "Loop 2: listen to the top of each sound, and to the start of each riff note.",
-            bars: 2,
-          },
+          { code: OPEN, caption: "Both parts use sawtooth waves.", bars: 2 },
+          { code: SOFTER_BASS, caption: "The bass loses some high buzz.", bars: 2 },
+          { code: FILTERED, caption: "The riff brightens briefly with each note.", bars: 2 },
         ],
       },
     },
     {
       id: "S2",
       kind: "predict",
-      title: "Four bars down",
+      title: "Four passes",
       minutes: 0.5,
       ui: { panels: NONE },
       exercise: {
@@ -156,7 +158,7 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "The riff plays on a sawtooth while the `.lpf()` number falls bar by bar: 4000, 2000, 1000, 500. Predict what changes in the sound from bar to bar, and pick it.",
+          "The riff keeps the same sawtooth sound. The value in `.lpf()` drops from 4000 to 2000, then to 1000 and 500. What will you hear as it falls?",
         skills: [{ skill: "D03", w: 1 }],
         hints: null,
         tests: [],
@@ -246,7 +248,7 @@ export default defineLesson({
       exercise: {
         kind: "code-modify",
         id: "match-the-bass",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
           "Your bass still buzzes; the target is the same bass, round and low. Lower the number in `.lpf()` on the bass line until yours sounds like the target. Keep `.lpf()`; change only its number. Done when your cutoff is close to the target's.",
@@ -255,11 +257,16 @@ export default defineLesson({
         reference: { solutions: [MATCH_SOLUTION], bars: 2 },
         matcher: { m: "controls", track: "bass", controls: [{ control: "lpf", scale: "log", tol: 0.5 }] },
         constraints: [
-          { c: "edit-only-regions", feedback: "code.edit-outside" },
+          {
+            c: "edit-only-regions",
+            allowedCalls: ["lpf", "lp", "cutoff", "ctf"],
+            feedback: "code.edit-outside",
+          },
           { c: "must-use", tool: "tb.lpf", feedback: "code.must-use" },
         ],
         target: { audible: true, showRoll: false },
         feedbackText: {
+          "code.edit-outside": "Keep the original bass sound and change just its low-pass cutoff.",
           // `{how}` says which way: a cutoff below the target's is darker, and lowering it further would
           // take it further away (corrections pass, theory-b 9).
           "code.control-off":
@@ -313,27 +320,29 @@ export default defineLesson({
       exercise: {
         kind: "code-modify",
         id: "make-it-ring",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "`.lpq()` adds a peak at the `.lpf()` number. On the mel line, change the `.lpq()` number from 0 to a number from 10 to 30, and listen for a whistle in the riff. Then move the `.lpf()` number and hear the whistle move with it.",
+          "On the mel line, try an `.lpq()` number from 6 to 14. Press Play and listen for a whistle in the riff. Check looks at that number. Then experiment with `.lpf()` and hear the whistle move.",
         skills: [{ skill: "D03", w: 1 }],
         code: { starter: RING_STARTER },
         reference: { solutions: [RING_SOLUTION], bars: 2 },
-        matcher: { m: "controls", track: "mel", controls: [{ control: "lpq", scale: "linear", tol: 10 }] },
-        constraints: [{ c: "edit-only-regions", feedback: "code.edit-outside" }],
+        matcher: { m: "controls", track: "mel", controls: [{ control: "lpq", scale: "linear", tol: 4 }] },
+        constraints: [{ c: "edit-only-regions", allowedCalls: [], feedback: "code.edit-outside" }],
         target: { audible: false, showRoll: false },
         feedbackText: {
-          "code.control-off": "Not yet: yours is {how}. The brief asks for an `.lpq()` number from 10 to 30.",
+          "code.edit-outside": "Keep the original riff and change only the two filter numbers.",
+          "code.control-off":
+            "Try an `.lpq()` number from 6 to 14 on the mel line. Leave `.lpf()` where it is for now.",
         },
         hints: ladder(
           "Only one number on the mel line sets how big the peak is. Which call holds it?",
-          "`.lpq()` sets the peak; at 0 there is none. Above about 10 it starts to whistle.",
-          "At 5 you hear a slight edge. Go higher.",
+          "`.lpq()` sets the peak; at 0 there is none. Above about 6 it starts to ring clearly.",
+          "At 3 you hear a slight edge. Go higher.",
         ),
         tests: [
           { name: "reference", response: { code: RING_SOLUTION }, expect: "pass" },
-          { name: "12, with the number moved", response: { code: ringWith("1500", "12") }, expect: "pass" },
+          { name: "8, with the number moved", response: { code: ringWith("1500", "8") }, expect: "pass" },
           {
             name: "unchanged",
             response: { code: ringWith("800", "0") },
@@ -342,23 +351,23 @@ export default defineLesson({
           },
           {
             name: "too small to whistle",
-            response: { code: ringWith("800", "4") },
+            response: { code: ringWith("800", "3") },
             expect: "fail",
             feedback: ["code.control-off"],
           },
           {
-            name: "past the brief's 30: a scream, not a whistle",
-            response: { code: ringWith("800", "45") },
+            name: "past the brief's 14: too harsh, not a gentle ring",
+            response: { code: ringWith("800", "22") },
             expect: "fail",
             feedback: ["code.control-off"],
           },
-          { name: "30, the top of the range", response: { code: ringWith("800", "30") }, expect: "pass" },
+          { name: "14, the top of the range", response: { code: ringWith("800", "14") }, expect: "pass" },
           {
             name: "the riff's notes changed as well",
             response: {
               code: code(
                 ...DRUMS,
-                'mel: n("<[4 4 2 4 ~ 2 0 ~] [5 5 3 5 ~ 3 2 ~]>").scale("C4:major").s("sawtooth").lpf(800).lpq(20).gain(.7)',
+                'mel: n("<[4 4 2 4 ~ 2 0 ~] [5 5 3 5 ~ 3 2 ~]>").scale("C4:major").s("sawtooth").lpf(800).lpq(10).gain(.25)',
               ),
             },
             expect: "fail",
@@ -377,10 +386,10 @@ export default defineLesson({
       exercise: {
         kind: "code-modify",
         id: "pluck-the-riff",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
-          "The riff sits under `.lpf(300)`: dull. `.lpenv(n)` opens the low-pass n octaves above 300 on each note; `.lpd(s)` closes it again in s seconds. Add both to the mel line and set their numbers by ear to match the target. Done when both numbers are close to the target's.",
+          "On the mel line, add `.lpenv(n)` after `.lpf(300)`. It opens the filter by n octaves on each note. Compare A with B. To change how quickly it closes, add `.lpd(s)` with a time in seconds. Aim for a similar sweep and timing by ear.",
         skills: [{ skill: "D03", w: 1 }],
         code: { starter: PLUCK_STARTER },
         reference: { solutions: [PLUCK_SOLUTION], bars: 2 },
@@ -392,8 +401,18 @@ export default defineLesson({
             { control: "lpd", scale: "linear", tol: 0.1 },
           ],
         },
-        constraints: [{ c: "edit-only-regions", feedback: "code.edit-outside" }],
+        constraints: [
+          {
+            c: "edit-only-regions",
+            allowedCalls: ["lpenv", "lpe", "lpd", "lpdecay"],
+            feedback: "code.edit-outside",
+          },
+        ],
         target: { audible: true, showRoll: false },
+        feedbackText: {
+          "code.edit-outside":
+            "Keep the riff and its starting cutoff. Change the sweep with `.lpenv()` and its timing with `.lpd()`.",
+        },
         hints: ladder(
           "Listen to one target note from start to end. Does it start bright and turn dull, or stay the same all the way?",
           "`.lpenv()` sets how far up the low-pass jumps on each note, in octaves; `.lpd()` how long it takes to fall back, in seconds.",
@@ -426,7 +445,7 @@ export default defineLesson({
     {
       id: "S7",
       kind: "ear",
-      title: "Brighter or darker",
+      title: "Hear the filter move",
       minutes: 1.25,
       graded: true,
       ui: { panels: NONE },
@@ -436,7 +455,7 @@ export default defineLesson({
         version: 1,
         role: "check",
         prompt:
-          "One phrase plays twice, and between bar 1 and bar 2 the low-pass moved. Listen to the top of the sound and pick whether bar 2 got brighter or darker.",
+          "The same phrase plays in bar 1 and bar 2. Listen for the high buzz. Did the sound get brighter or darker in bar 2?",
         skills: [{ skill: "D03", w: 1 }],
         hints: [
           { text: "Listen to the top of the sound in each bar: buzzy or muffled?" },
@@ -472,11 +491,11 @@ export default defineLesson({
         kind: "code-make",
         id: "filter-your-loop",
         // v2 (unit songs): the checklist gains the ladder filter or a noise sound, the two things this lesson
-        // unlocks (not required), and the prompt invites the acid bass the song's first loud part is built on.
-        version: 2,
+        // unlocks (not required). The bass is one of several places for the sweep.
+        version: 3,
         role: "practice",
         prompt:
-          'This is the raw loop: a sawtooth bass and a square riff with nothing taken away. Put the bass under a low-pass with `.lpf()`. Then give one part an `.lpenv()` other than 0, so its sound opens on every note. For an acid bass, add `.ftype("ladder")` and a high `.lpq()`. Your loop then plays your song\'s first loud part.',
+          "Choose a part for your song’s first loud section. On that same line, set a low-pass with `.lpf()` and make its cutoff move with a nonzero `.lpenv()`. Try the bass or the riff. Listen for a change in brightness as each note plays.",
         skills: [{ skill: "D03", w: 1 }],
         code: { starter: RAW },
         bars: [2, 8],
@@ -484,7 +503,7 @@ export default defineLesson({
         rubric: [
           {
             id: "filter-envelope",
-            label: "One heard part has an .lpenv() number other than 0",
+            label: "A low-pass filter moves on one audible part with a nonzero `.lpenv()`",
             required: true,
             skills: ["D03"],
             // Corrections gate (fix:leftovers notDone): an envelope you can hear; `.lpenv(0)` moves nothing.
@@ -494,23 +513,25 @@ export default defineLesson({
           },
           {
             id: "bass-low-pass",
-            label: "A low-pass, .lpf(), on at least one part",
+            label: "Try a low-pass filter on the bass",
             required: false,
             skills: ["D03"],
-            rule: "uses",
-            tool: "tb.lpf",
+            rule: "custom",
+            fn: "control-set",
+            params: { track: "@bass", control: "cutoff", call: "lpf", above: 0 },
           },
           {
             id: "resonance",
-            label: "Resonance, .lpq(), on at least one part",
+            label: "Raise resonance with `.lpq()` above 1 on a filtered part",
             required: false,
             skills: ["D03"],
-            rule: "uses",
-            tool: "tb.lpq",
+            rule: "custom",
+            fn: "control-set",
+            params: { control: "resonance", call: "lpq", above: 1 },
           },
           {
             id: "ladder-or-noise",
-            label: 'The ladder filter, `.ftype("ladder")`, or a noise sound such as `pink`',
+            label: "Try a filter type with `.ftype()` or add noise such as `pink`",
             required: false,
             skills: ["D03"],
             rule: "uses",
@@ -518,8 +539,6 @@ export default defineLesson({
             min: 1,
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
         hints: ladder(
           "Choose the part that should open on every note, the bass or the riff. Which one would you like to hear move?",
           "`.lpenv()` moves a low-pass, so the part needs one: `.lpf()` sets where it rests, `.lpenv()` how far it jumps, `.lpd()` how fast it falls back.",

@@ -122,17 +122,17 @@ interface Chord {
   ninth?: string;
 }
 const C_BASS = { r: "c2", t: "e2", f: "g2", s: "a2", b: "bb2", o: "c3", n: "d2" } as const;
-const F_BASS = { r: "f2", t: "a2", f: "c3", s: "d3", b: "eb3", o: "f3", n: "g2" } as const;
+const F_BASS = { r: "f1", t: "a1", f: "c2", s: "d2", b: "eb2", o: "f2", n: "g1" } as const;
 const CHORD: Readonly<Record<ChordName, Chord>> = {
   Am7: {
     bass: { r: "a1", t: "c2", f: "e2", s: "f#2", b: "g2", o: "a2", n: "b1" },
-    low: "g3,a3,c4,e4",
+    low: "e3,g3,a3,c4",
     high: "a3,c4,e4,g4",
-    triad: "a3,c4,e4",
+    triad: "e3,a3,c4",
   },
-  C: { bass: C_BASS, low: "e3,g3,c4,d4", high: "g3,c4,d4,e4", triad: "e3,g3,c4" },
-  F: { bass: F_BASS, low: "f3,a3,c4,g4", high: "a3,c4,f4,g4", triad: "f3,a3,c4" },
-  C7: { bass: C_BASS, low: "e3,g3,bb3,c4", high: "bb3,c4,e4,g4", ninth: "e3,bb3,d4,g4" },
+  C: { bass: { ...C_BASS, f: "g1", o: "c2" }, low: "c3,e3,g3,a3", high: "g3,c4,d4,e4", triad: "e3,g3,c4" },
+  F: { bass: F_BASS, low: "f3,g3,a3,c4", high: "a3,c4,f4,g4", triad: "f3,a3,c4" },
+  C7: { bass: C_BASS, low: "g3,bb3,c4,e4", high: "bb3,c4,e4,g4", ninth: "e3,bb3,d4,g4" },
   F7: { bass: F_BASS, low: "eb3,f3,a3,c4", high: "a3,c4,eb4,f4" },
   G7: {
     bass: { r: "g1", t: "b1", f: "d2", s: "e2", b: "f2", o: "g2", n: "a1" },
@@ -214,17 +214,17 @@ const bars = (b: readonly string[]): string => `<${b.map((x) => (x === "~" ? "~"
 // with a new figure. The ending tags the call and holds C.
 
 const INTRO_RIFF = [
-  "a2 ~ c3 a2 d3 ~ e3 ~",
-  "g3 ~ e3 d3 c3 ~ a2 ~",
-  "a2 ~ c3 a2 d3 ~ e3 ~",
-  "g3 ~ e3 d3 c3 d3 e3 g3",
+  "a3 ~ c4 a3 d4 ~ e4 ~",
+  "g4 ~ e4 d4 c4 ~ a3 ~",
+  "a3 ~ c4 a3 d4 ~ e4 ~",
+  "g4 ~ e4 d4 c4 d4 e4 g4",
 ];
-const VAMP_RIFF = ["c3 ~ c3 eb3 e3 ~ g3 ~", "a3 ~ c4 a3 g3 ~ eb3 ~"];
-const BLUES_RIFF = ["c3 ~ eb3 f3 gb3 g3 ~ eb3", "f3 ~ eb3 c3 eb3 f3 ~ c3"];
+const VAMP_RIFF = ["c4 ~ c4 eb4 e4 ~ g4 ~", "a4 ~ c5 a4 g4 ~ eb4 ~"];
+const BLUES_RIFF = ["c4 ~ eb4 f4 gb4 g4 ~ eb4", "f4 ~ eb4 c4 eb4 f4 ~ c4"];
 /** The riff's answer in bars 3–4 and 7–8 of a chorus in C, and its turnaround in bars 11–12. */
-const ANSWER_C = ["~ g3 bb3 c4 eb4 e4 ~ c4", "bb3 ~ g3 ~ c3@4"];
-const TURN_C = ["~ g3 bb3 c4 eb4 e4 ~ c4", "b3 ~ d4 ~ f4 d4 b3 g3"];
-const TURN_C_QUICK = ["c4 ~ bb3 g3 a3 ~ c4 eb4", "e4 ~ c4 bb3 b3 ~ d4 f4"];
+const ANSWER_C = ["~ g4 bb4 c5 eb5 e5 ~ c5", "bb4 ~ g4 ~ c4@4"];
+const TURN_C = ["~ g4 bb4 c5 eb5 e5 ~ c5", "b4 ~ d5 ~ f5 d5 b4 g4"];
+const TURN_C_QUICK = ["c5 ~ bb4 g4 a4 ~ c5 eb5", "e5 ~ c5 bb4 b4 ~ d5 f5"];
 const ANSWER_G = ["~ d4 f4 g4 bb4 b4 ~ g4", "f4 ~ d4 ~ g3@4"];
 const TURN_G = ["g4 ~ f4 d4 e4 ~ g4 bb4", "b4 ~ g4 f4 f#4 ~ a4 c5"];
 const REST2 = ["~", "~"];
@@ -233,8 +233,9 @@ const SING_A = ["g4 ~ c5 c5 eb5@2 d5 c5", "d5@2 c5 ~ g4@4"];
 const SING_B = ["d5@3 a4 d5 f5@3", "eb5@3 c5 a4@4"];
 const SING_A_G = ["d5 ~ g5 g5 bb5@2 a5 g5", "a5@2 g5 ~ d5@4"];
 const SING_B_G = ["a5@3 f#5 d5@4", "g5@3 e5 c5@4"];
-/** U11.L08's call: the same two bars in every line. */
+/** U11.L08's call: the same two bars in lines 1–2, adjusted over G7 in line 3 to avoid m9 clashes. */
 const CALL = ["c5 ~ eb5 f5 ~ eb5 c5 bb4", "c5@3 g4 ~ ~ ~ ~"];
+const CALL_B = ["d5 ~ f5 g5 ~ f5 d5 b4", CALL[1] as string];
 const ANSWERS = [
   ["~ g4 bb4 c5 ~ bb4 g4 eb4", "e4@4 c4@4"],
   ["~ eb5 d5 c5 ~ bb4 g4 ~", "g4@2 a4 g4 e4@4"],
@@ -255,7 +256,7 @@ const MEL: BySection<string | null> = {
   chorus1: `note("${bars(chorusOf(SING_B, REST2, [SING_A, SING_A], REST2))}")`,
   chorus2: `note("${bars(chorusOf(SING_B_G, REST2, [SING_A_G, SING_A_G], REST2))}")`,
   chorus3: `note("${bars(chorusOf(SING_B, REST2, [SING_A, SING_A], REST2))}")`,
-  chorus4: `note("${bars(chorusOf(CALL, REST2, [CALL, CALL], REST2))}")`,
+  chorus4: `note("${bars(chorusOf(CALL_B, REST2, [CALL, CALL], REST2))}")`,
   outro: `note("${bars([...CALL, "~", "c5@8"])}")`,
 };
 const RIFF: BySection<string | null> = {
@@ -368,7 +369,7 @@ const LINES = (first: string, rest: string): string =>
 const POP: Kit = {
   bank: "",
   depth: "triad",
-  high: new Set(["chorus2", "chorus4"]),
+  high: new Set(["chorus2"]),
   swingAll: false,
   sounds: { bass: "ebass", chords: "piano", lead: "organ", riff: "crunch", vox: "horns" },
   gain: {
@@ -453,7 +454,7 @@ const POP: Kit = {
 const INDIE: Kit = {
   bank: "rockkit",
   depth: "triad",
-  high: new Set(["chorus2", "chorus4"]),
+  high: new Set(["chorus2"]),
   swingAll: false,
   sounds: { bass: "ebass", chords: "cleangtr", lead: "acgtr", riff: "crunch", vox: "organ" },
   gain: {
@@ -547,7 +548,7 @@ const JAZZ_COMP = "x [~ x] ~ x";
 const JAZZ: Kit = {
   bank: "jazzkit",
   depth: "four",
-  high: new Set(["chorus2", "chorus4"]),
+  high: new Set(["chorus2"]),
   swingAll: true,
   sounds: { bass: "upright", chords: "rhodes", lead: "vibes", riff: "jazzgtr", vox: "tenor" },
   gain: {
@@ -598,7 +599,7 @@ const JAZZ: Kit = {
     outro: v("<[~ hh ~ hh]!3 ~>"),
   },
   perc: {
-    intro: v(`<[${RIDE}] [${RIDE}] [cr, ${RIDE}] [${RIDE}]>`, V8),
+    intro: v("<[rd*8] [rd*8] [cr, rd*8] [rd*8]>", V8),
     vamp1: v(`<[cr, ${RIDE}] [${RIDE}]!3>`, V8),
     vamp2: v(`<[cr, ${RIDE}] [${RIDE}]!3>`, V8),
     chorus1: v(LINES(`cr, ${RIDE}`, RIDE), V8),
@@ -645,7 +646,7 @@ const FUNK_SHUFFLE = "{r} ~ {f} {b} ~ {s} {f} ~";
 const FUNK: Kit = {
   bank: "oak808",
   depth: "four",
-  high: new Set(["intro", "vamp1", "vamp2", "chorus1", "chorus2", "chorus3", "chorus4", "outro"]),
+  high: new Set(["chorus2"]),
   swingAll: false,
   sounds: { bass: "fingerbass", chords: "clav", lead: "organ", riff: "cleangtr", vox: "horns" },
   gain: {
@@ -760,7 +761,7 @@ const ELECTRONIC: Kit = {
   bank: "oak909",
   banks: { intro: "lofikit", vamp1: "lofikit", vamp2: "lofikit" },
   depth: "four",
-  high: new Set(["chorus2", "chorus4"]),
+  high: new Set(["chorus2"]),
   swingAll: false,
   sounds: { bass: "sawtooth", chords: "sawtooth", lead: "square", riff: "wt_pwm", vox: "supersaw" },
   gain: {
@@ -859,7 +860,8 @@ const ELECTRONIC: Kit = {
       chorus2: ACID,
       chorus3: ACID,
       chorus4: ACID,
-      outro: ACID,
+      outro:
+        '.lpq("<12!3 1>").ftype("ladder").lpenv("<3!3 0>").lpd(.14).lps(0).decay("<.2!3 2>").sustain("<.4!3 .6>").postgain("<1!3 .5>")',
     },
     chords: {
       intro: PAD,
@@ -920,8 +922,8 @@ function chordLine(id: SectionId, k: Kit): string {
 function code(flavour: FlavourId): string {
   const k = KITS[flavour];
   const syn = k.synth;
-  /** A section's own swing, where the kit does not swing the whole track. */
-  const sw = (id: SectionId): string => (!k.swingAll && SHUFFLE.has(id) ? SWING : "");
+  /** A section's own swing: jazz-soul swings every section except the straight-8th intro take; others shuffle SHUFFLE only. */
+  const sw = (id: SectionId): string => ((k.swingAll && id !== "intro") || SHUFFLE.has(id) ? SWING : "");
   const swung = (by: BySection<string | null>): BySection<string | null> =>
     mapSections((id) => {
       const p = by[id];
@@ -944,7 +946,6 @@ function code(flavour: FlavourId): string {
       return `${p}${bank}${sw(id)}`;
     });
   const bank = k.bank && !k.banks ? `.bank("${k.bank}")` : "";
-  const all = k.swingAll ? SWING : "";
   /** The kick, in the sections played on an 808 (`oak808`, `RolandTR808`), gets its decay (KICK_808). */
   const kick808 = (by: ReturnType<typeof drums>): ReturnType<typeof drums> =>
     mapSections((id) => {
@@ -955,32 +956,28 @@ function code(flavour: FlavourId): string {
     track(
       "mel",
       swung(MEL),
-      `${all}.s("${k.sounds.lead}")${syn?.lead ?? ""}.gain(${num(k.gain.lead)}).pan(${num(k.leadPan)}).room(${num(k.room)})`,
+      `.s("${k.sounds.lead}")${syn?.lead ?? ""}.gain(${num(k.gain.lead)}).pan(${num(k.leadPan)}).room(${num(k.room)})`,
     ),
     track(
       "gtr",
       swung(RIFF),
-      `${all}.s("${k.sounds.riff}")${syn?.riff ?? ""}.gain(${num(k.gain.riff)}).pan(${num(k.riffPan)}).room(${num(k.room)})`,
+      `.s("${k.sounds.riff}")${syn?.riff ?? ""}.gain(${num(k.gain.riff)}).pan(${num(k.riffPan)}).room(${num(k.room)})`,
     ),
     track(
       "vox",
       swung(VOX),
-      `${all}.s("${k.sounds.vox}")${syn?.vox ?? ""}.gain(${num(k.gain.vox)}).pan(.55).room(${num(k.room)})`,
+      `.s("${k.sounds.vox}")${syn?.vox ?? ""}.gain(${num(k.gain.vox)}).pan(.55).room(${num(k.room)})`,
     ),
     track(
       "chords",
       chords,
-      `${all}.velocity("${V4}").gain(${num(k.gain.chords)}).pan(${num(k.chordsPan)}).room(${num(k.room)})`,
+      `.velocity("${V4}").gain(${num(k.gain.chords)}).pan(${num(k.chordsPan)}).room(${num(k.room)})`,
     ),
-    track(
-      "bass",
-      bass,
-      `${all}${syn ? "" : `.s("${k.sounds.bass}")`}.lpf(${k.lpf}).gain(${num(k.gain.bass)})`,
-    ),
-    track("kick", kick808(drums(k.kick)), `${bank}${all}.gain(${num(k.gain.kick)})`),
-    track("snare", drums(k.snare), `${bank}${all}.gain(${num(k.gain.snare)})`),
-    track("hats", drums(k.hats), `${bank}${all}.gain(${num(k.gain.hats)})`),
-    track("perc", drums(k.perc), `${bank}${all}.gain(${num(k.gain.perc)})`),
+    track("bass", bass, `${syn ? "" : `.s("${k.sounds.bass}")`}.lpf(${k.lpf}).gain(${num(k.gain.bass)})`),
+    track("kick", kick808(drums(k.kick)), `${bank}.gain(${num(k.gain.kick)})`),
+    track("snare", drums(k.snare), `${bank}.gain(${num(k.gain.snare)})`),
+    track("hats", drums(k.hats), `${bank}.gain(${num(k.gain.hats)})`),
+    track("perc", drums(k.perc), `${bank}.gain(${num(k.gain.perc)})`),
   ];
   return [...tracks.flatMap((t) => t.consts), "", ...tracks.map((t) => t.line)].join("\n");
 }
@@ -1086,7 +1083,7 @@ export const U11_SONG = defineUnitSong({
       ["chorus2"],
       ["chords", "bass", "riff"],
       "oak",
-      "Your twelve bars in G play the second chorus, where the song moves up from C to G.",
+      "By the end of this lesson, your twelve bars in G play the second chorus, moving up to G.",
       ["lead", "vox"],
     ),
     take(

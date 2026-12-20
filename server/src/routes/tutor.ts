@@ -16,6 +16,7 @@ import type { Hono } from "hono";
 import type { AppDeps } from "../deps.ts";
 import { ApiError, badRequest, conflict, errorResponse, notFound } from "../errors.ts";
 import { stableJson } from "../services/library.ts";
+import { bunServerOf } from "../tutor/http/sse.ts";
 import { LANES } from "../tutor/types.ts";
 import { MAX_JSON_BYTES, type Mounter, readBounded } from "./define.ts";
 
@@ -148,12 +149,13 @@ export function tutorRoutes(mount: Mounter, d: AppDeps): void {
   mount("tutor.cardApplied", async ({ params, body }) => {
     const before = d.repos.tutor.card(params.id);
     if (before === null) throw notFound(`card ${params.id}`);
+    // Validate the target before applyCard marks the suggestion as used.
+    if (body.sketchId !== null && d.repos.sketches.get(body.sketchId) === null)
+      throw notFound(`sketch ${body.sketchId}`);
     // Preview-only cards are refused here too, not only by a missing button (contracts §10.7).
     const outcome = await tutor().service.applyCard(params.id);
     if (outcome === "unknown") throw notFound(`card ${params.id}`);
     if (outcome === "refused") throw conflict("this card is a preview: it cannot be applied");
-    if (body.sketchId !== null && d.repos.sketches.get(body.sketchId) === null)
-      throw notFound(`sketch ${body.sketchId}`);
     d.repos.tutor.markApplied(params.id, d.clock.now().toISOString(), body.sketchId);
     return card(params.id);
   });
@@ -188,10 +190,21 @@ const REVIEW_KINDS = new Set<TutorTurnRequest["kind"]>(["review-capstone", "revi
  */
 export function reviewTargetOf(
   kind: TutorTurnRequest["kind"],
-  req: Pick<TutorTurnRequest, "albumTrackId" | "albumVersion" | "transcriptionVersion">,
+  req: Pick<
+    TutorTurnRequest,
+    "albumTrackId" | "albumVersion" | "draftSketchId" | "draftVersion" | "transcriptionVersion"
+  >,
 ): Record<string, string | number> | string {
   const album = req.albumTrackId !== undefined || req.albumVersion !== undefined;
+  const draft = req.draftSketchId !== undefined || req.draftVersion !== undefined;
   const transcription = req.transcriptionVersion !== undefined;
+  if (draft) {
+    if (kind !== "review-capstone" || album || transcription)
+      return "a draft belongs to a single capstone review";
+    if (req.draftSketchId === undefined || req.draftVersion === undefined)
+      return "draftSketchId and draftVersion go together";
+    return { draftSketchId: req.draftSketchId, draftVersion: req.draftVersion };
+  }
   if (kind === "review-capstone") {
     if (transcription) return "transcriptionVersion belongs to a transcription review";
     if (!album) return {};
@@ -270,6 +283,8 @@ export function tutorTurnRoutes(app: Hono, d: AppDeps): void {
       headers.set("content-type", "application/json");
       const url = new URL(c.req.url);
       url.pathname = `${API_PREFIX}${TUTOR_PATH_OF[kind]}`;
+      // Lift Bun's idle timeout on the real incoming request before constructing a forwarded Request.
+      bunServerOf(c)?.timeout(c.req.raw, 0);
       const forwarded = new Request(url.href, {
         method: "POST",
         headers,

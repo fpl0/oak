@@ -9,6 +9,7 @@
 import { fileURLToPath } from "node:url";
 import type { DrillTrialRecord, Trial } from "@oak/api";
 import { expect, type Page, test } from "@playwright/test";
+import { waitForDegreeTarget } from "../../../../e2e/support/degree.ts";
 import { SCREENSHOT_MATRIX } from "../../../../e2e/support/stack.ts";
 import { shoot, useUiPrefs } from "../../../../e2e/support/ui.ts";
 import { stack } from "./playwright.config.ts";
@@ -141,6 +142,7 @@ test("minor degrees: the minor cadence, the ♭3 ♭6 ♭7 pad, and the way home
       await shoot(page, SHOTS, "w5-minor-answering", "paper");
     }
     const want = (t.expected.degrees ?? [])[0] as string;
+    await waitForDegreeTarget(page);
     await page.keyboard.press(digit(want));
     const feedback = page.getByTestId("trial-feedback");
     await expect(feedback).toHaveAttribute("data-correct", "true");
@@ -152,7 +154,10 @@ test("minor degrees: the minor cadence, the ♭3 ♭6 ♭7 pad, and the way home
       sung++;
       await page.keyboard.press("Enter");
       await expect(page.getByTestId("pitch-lane")).toBeVisible();
-      await expect(feedback).toContainText(/Sung home|Sung\. The trace|Singing skipped/, { timeout: 30_000 });
+      await expect(feedback).toContainText(
+        /Sung home|Sung, and it leaned|Your singing matched|No steady note reached the mic/,
+        { timeout: 30_000 },
+      );
       // The way home in the learner's words, do-based (♭3 2 1 · me re do).
       const home = page.getByTestId("way-home");
       await expect(home).toBeVisible();
@@ -195,6 +200,7 @@ test("minor degrees in Quiet mode: the way home is heard and imagined, and the m
   let heard = 0;
   for (let i = 0; i < 8; i++) {
     const t = await trialNo(page, i + 1, 8);
+    await waitForDegreeTarget(page);
     await page.keyboard.press(digit((t.expected.degrees ?? [])[0] as string));
     await expect(page.getByTestId("trial-feedback")).toBeVisible();
     const next = page.getByTestId("next-trial");
@@ -251,10 +257,10 @@ async function writeLine(page: Page, line: BassLine, code: string, shot?: string
   await expect(page.getByTestId("dictation-mode")).toBeVisible();
   await page.getByTestId("dictation-mode").locator('[data-mode="code"]').click();
   await expect(page.getByTestId("trial-prompt")).toHaveText(
-    "Write the bass line as code: n is the degree − 1, in any octave.",
+    "Write the bass in n(). Home is 0. Put two notes in the same bar in brackets. Any octave counts.",
   );
   const box = page.getByRole("textbox", { name: "Your answer: the code" });
-  await expect(box).toHaveValue(/^n\("<>"\)\.scale\("[A-G][b#]?\d:(major|minor)"\)\.s\("/);
+  await expect(box).toHaveValue(/^n\("<~ ~ ~ ~>"\)\.scale\("[A-G][b#]?\d:(major|minor)"\)\.s\("/);
   await box.fill(code);
   await expect(page.getByTestId("play-mine")).toBeEnabled();
   if (shot) await shoot(page, SHOTS, shot, "paper");
@@ -378,7 +384,7 @@ test("form by ear: the sections labelled on the form widget, right and then wron
   await startPractice(page, "fam.frm.sections", 1);
   const t1 = await trialNo(page, 1, 4);
   await expect(page.getByTestId("trial-prompt")).toHaveText(
-    "Label the sections: the same music gets the same letter.",
+    "Give each four-bar idea a letter. Keep its letter when the opening returns with a new ending.",
   );
   const widget = page.getByRole("group", { name: "Your answer: a letter for each section" });
   await expect(widget).toBeVisible();
@@ -494,10 +500,13 @@ test("the hub's stage E: minor, form and the blues with honest levels; graduatio
     "fam.rhy.groove-lock",
   ])
     await expect(stage.locator(`[data-family="${id}"]`)).toHaveCount(1);
-  // A graduated family says where it lives now and that its level is kept: never loss.
+  // Mastery alone doesn’t move a card into a mix. In this history, form has graduated and minor hasn’t.
   const minor = stage.locator('[data-family="fam.deg.fet-minor"]');
   await expect(minor).toHaveAttribute("data-status", "mastered");
-  await expect(minor.getByTestId("family-graduated")).toHaveText(/^Graduated to Mixed pitch/);
+  await expect(minor.getByTestId("family-graduated")).toHaveCount(0);
+  await expect(stage.locator('[data-family="fam.frm.sections"]').getByTestId("family-graduated")).toHaveText(
+    /^Graduated to Mixed harmony.*keeps its level/,
+  );
   await expect(stage).not.toContainText(/slips|lost|lose/);
   // A level the lessons have not opened is never shown.
   const mode = stage.locator('[data-family="fam.key.mode"]');

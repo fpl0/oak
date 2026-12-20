@@ -10,6 +10,7 @@
 import { fileURLToPath } from "node:url";
 import type { DrillTrialRecord, Trial, VoiceState } from "@oak/api";
 import { expect, type Page, test } from "@playwright/test";
+import { waitForDegreeTarget } from "../../../../e2e/support/degree.ts";
 import { SCREENSHOT_MATRIX } from "../../../../e2e/support/stack.ts";
 import { shoot, useUiPrefs } from "../../../../e2e/support/ui.ts";
 import { stack } from "./playwright.config.ts";
@@ -141,11 +142,12 @@ test("a degree set: cadence, the degree pad, hear it resolve, and the way home s
     await expect(counter).toHaveText(`Trial ${i + 1} of 8`);
     if (i === 0) {
       // The key is set first, then the target.
-      await expect(page.getByTestId("stage-text")).toHaveText(/Setting the key|Listening|Your turn/);
+      await expect(page.getByTestId("stage-text")).toHaveText(/Setting the key|Answer now|Your turn/);
       await expect(page.getByRole("group", { name: "Your answer: which degree?" })).toBeVisible();
       await shoot(page, SHOTS, "fet-answering", "paper");
     }
     await expect(page.getByRole("group", { name: /Your answer/ })).toBeVisible();
+    await waitForDegreeTarget(page);
     await page.keyboard.press("1");
     const feedback = page.getByTestId("trial-feedback");
     await expect(feedback).toHaveCount(1);
@@ -163,7 +165,10 @@ test("a degree set: cadence, the degree pad, hear it resolve, and the way home s
         });
         await shoot(page, SHOTS, "fet-sing-home", "paper");
       }
-      await expect(feedback).toContainText(/Sung home|Sung\. The trace|Singing skipped/, { timeout: 30_000 });
+      await expect(feedback).toContainText(
+        /Sung home|Sung, and it leaned|Your singing matched|No steady note reached the mic/,
+        { timeout: 30_000 },
+      );
     } else {
       // Every answered degree walks home (or yours vs it); "Hear it resolve" is there to hear it again.
       await expect(page.getByRole("button", { name: /Hear it resolve/ })).toBeVisible();
@@ -217,6 +222,7 @@ test("the same set in Quiet mode: the way home is heard, imagined with Space, an
   for (let i = 0; i < 8; i++) {
     await expect(counter).toHaveText(`Trial ${i + 1} of 8`);
     await expect(page.getByRole("group", { name: /Your answer/ })).toBeVisible();
+    await waitForDegreeTarget(page);
     // Show me on the first trial: recorded as revealed, no credit.
     if (i === 0) await page.getByRole("button", { name: "Show me" }).click();
     else await page.keyboard.press("3");
@@ -316,11 +322,16 @@ test("melodic dictation: degrees by ear with Play mine and A/B by bar, one trial
   const want = t0.expected.degrees ?? [];
   expect(want.length).toBeGreaterThan(1);
   const tools = page.getByTestId("dictation-tools");
+  await expect(tools).toContainText("the tune first, then your bar");
+  await expect(tools).toContainText("uses one replay");
+  await expect(page.getByTestId("replay-budget")).toContainText("Replays 0 of");
   await expect(page.getByTestId("play-mine")).toBeDisabled();
   for (const d of want) await page.keyboard.press(d.replace(/^[b#]/, ""));
   await expect(page.getByTestId("play-mine")).toBeEnabled();
   await page.getByTestId("play-mine").click();
+  await expect(page.getByTestId("replay-budget")).toContainText("Replays 0 of");
   await tools.getByRole("button", { name: /A\/B bar 1/ }).click();
+  await expect(page.getByTestId("replay-budget")).toContainText("Replays 1 of");
   await shoot(page, SHOTS, "dictation-answering", "paper");
   await page.getByRole("button", { name: /^Check/ }).click();
   const feedback = page.getByTestId("trial-feedback");
@@ -350,6 +361,7 @@ test("the trial frame with lenses, both themes, both sizes; keyboard reaches the
   await startPractice(page, "fam.deg.fet-major");
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("trial-counter")).toHaveText("Trial 1 of 8", { timeout: 60_000 });
+  await waitForDegreeTarget(page);
   await page.keyboard.press("1");
   await expect(page.getByTestId("trial-feedback")).toBeVisible();
   // The note-name lens is always available; turning it on names the asked note in the details line.

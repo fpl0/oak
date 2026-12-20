@@ -9,7 +9,14 @@ export interface ToolLabel {
   text: string;
   /** Code (monospace) or a plain feature name. */
   mono: boolean;
+  /** Distinguish the method from the particular sound unlocked with it. */
+  action?: string;
 }
+
+type LabelSource = Pick<ToolEntry, "kind" | "code"> & {
+  id?: string;
+  catalog?: { signature?: string };
+};
 
 const PROSE = /(^|\s)[a-z][a-z-]{2,}\s+[a-z][a-z-]{2,}(\s|$)/i;
 
@@ -18,9 +25,7 @@ function bare(code: string): string {
   return code.replace(/"[^"]*"|'[^']*'|\([^)]*\)/g, " ");
 }
 
-export function toolLabel(
-  t: Pick<ToolEntry, "kind" | "code"> & { catalog?: { signature?: string } },
-): ToolLabel {
+export function toolLabel(t: LabelSource): ToolLabel {
   const l = rawToolLabel(t);
   return { ...l, text: withoutAuthorMark(l.text) };
 }
@@ -33,7 +38,11 @@ export function withoutAuthorMark(text: string): string {
   return text.replace(/\s*†\s*$/u, "").replace(/\s+†\s+/gu, " ");
 }
 
-function rawToolLabel(t: Pick<ToolEntry, "kind" | "code"> & { catalog?: { signature?: string } }): ToolLabel {
+function rawToolLabel(t: LabelSource): ToolLabel {
+  // The catalog signatures for these methods use the first sound as their
+  // example. The example is a separate unlock with its own code and demo.
+  if (t.id === "tb.s.pitched") return { text: '.s("…")', mono: true, action: "Choose an instrument" };
+  if (t.id === "tb.bank") return { text: '.bank("…")', mono: true, action: "Choose a drum bank" };
   // A recipe template is code ("recipe note(…).s(\"sawtooth\").lpf(600)"): its last "(600)" is the code's own
   // argument, not an editorial note, so it is shown whole, as code, without the registry's "recipe" word.
   if (t.kind === "template" && /^recipe\s/.test(t.code))
@@ -43,7 +52,8 @@ function rawToolLabel(t: Pick<ToolEntry, "kind" | "code"> & { catalog?: { signat
     return { text: plain || t.code, mono: false };
   }
   const sig = t.catalog?.signature?.trim();
-  if (sig && PROSE.test(bare(t.code))) return { text: sig, mono: true };
+  if (sig && (PROSE.test(bare(t.code)) || /\)\s+\([a-z]+\s+[a-z]+/i.test(t.code)))
+    return { text: sig, mono: true };
   return { text: t.code, mono: true };
 }
 
@@ -53,9 +63,7 @@ function rawToolLabel(t: Pick<ToolEntry, "kind" | "code"> & { catalog?: { signat
  * sample-bank note ("ebass (gm_electric_bass_pick:0)"), and a scale row (written with a placeholder tonic,
  * "X4:major", or a colon inside the name, "X4:harmonic:minor") is the scale named in words ("the harmonic minor scale").
  */
-export function toolName(
-  t: Pick<ToolEntry, "kind" | "code"> & { catalog?: { signature?: string } },
-): ToolLabel {
+export function toolName(t: LabelSource): ToolLabel {
   const sig = t.catalog?.signature?.trim();
   if (t.kind === "sound") {
     const alias = /^([\w-]+)\s*\(/.exec(t.code)?.[1];

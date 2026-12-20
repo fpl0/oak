@@ -1,6 +1,6 @@
 // Step params with seeded generators (contracts §5.5) and the starter-code markers (exercises §2.2).
 import type { Degree, ScaleMode } from "./schema/common.ts";
-import type { ExBase, KeyPool, ParamGen, ParamValues } from "./schema/exercise.ts";
+import type { AllEx, ExBase, Exercise, KeyPool, ParamGen, ParamValues } from "./schema/exercise.ts";
 
 /** Deterministic 32-bit PRNG. Returns floats in [0, 1). */
 export function mulberry32(seed: number): () => number {
@@ -120,13 +120,50 @@ export function drawParams(params: Record<string, ParamGen> | undefined, seed: n
   return out;
 }
 
+/** A new draw changes the music, so a previous pass cannot reveal its answer. */
+export function rotatesListening(ex: Exercise | undefined): boolean {
+  if (!ex) return false;
+  if (ex.kind === "all") return !!ex.listeningRetakes || ex.parts.some(rotatesListening);
+  return (ex.kind === "identify" || ex.kind === "dictation") && ex.stimulus?.src === "generator";
+}
+
 /** The values for one attempt series of an exercise. A retry inside the series keeps them. */
 export function drawExerciseParams(
-  ex: Pick<ExBase<string>, "params">,
+  ex: Pick<ExBase<string>, "params"> & Pick<AllEx, "listeningRetakes">,
   exerciseGlobalId: string,
   seriesNo: number,
 ): ParamValues {
+  if (ex.listeningRetakes) {
+    // Draw by series, replay by id. Ordinary retries preserve both music and answer order.
+    const index = seriesNo % (1 + ex.listeningRetakes.length);
+    return { listeningSet: ex.listeningRetakes[index - 1]?.id ?? "opening" };
+  }
   return drawParams(ex.params, paramSeed(exerciseGlobalId, seriesNo));
+}
+
+/** Resolve the same authored set for playback, the answer key, the tutor and grading. */
+export function resolveExerciseParams<E extends Exercise>(ex: E, params: ParamValues): E {
+  if (ex.kind !== "all" || !ex.listeningRetakes)
+    return Object.keys(params).length === 0 ? ex : substituteParams(ex, params);
+  const { listeningRetakes, ...base } = ex;
+  // Previously saved attempts have no set id. Keep their original answers.
+  if (params.listeningSet === undefined || params.listeningSet === "opening") return base as E;
+  const set = listeningRetakes.find((s) => s.id === params.listeningSet);
+  if (!set) throw new Error(`Unknown listening set ${params.listeningSet} for ${ex.id}`);
+  const parts = set.clips.map((clip, i) => {
+    const part = ex.parts.find((p) => p.id === clip.partId);
+    const slot = ex.parts[i];
+    if (!slot || part?.kind !== "identify" || part.stimulus.src !== "code")
+      throw new Error(`Invalid listening clip ${clip.partId} in ${ex.id}/${set.id}`);
+    return {
+      ...part,
+      prompt: clip.prompt ?? slot.prompt,
+      ...(clip.key ? { key: clip.key } : {}),
+      hints: ex.hints,
+      stimulus: { ...part.stimulus, code: clip.code },
+    };
+  });
+  return { ...base, parts } as E;
 }
 
 const PARAM_TOKEN = /\{\{param:([A-Za-z][A-Za-z0-9_]*)\}\}/g;

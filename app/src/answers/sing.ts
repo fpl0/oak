@@ -7,11 +7,15 @@ import {
   fitToRange,
   gradeSung,
   gradeSungLive,
+  HOP_SIZE,
+  hopSecOf,
   type PitchFrame,
   PitchTracker,
+  type SungNoteResult,
   type SungResult,
   type SungTarget,
   trackerOptionsFor,
+  WINDOW_SIZE,
 } from "@oak/pitch";
 import { degreeOf } from "@oak/theory";
 import { degreeDisplay, degreeSpoken, SYLLABLES } from "./normalize.ts";
@@ -62,8 +66,9 @@ export function targetLabel(
 export function targetSpoken(
   n: Pick<SingNote, "label" | "degree">,
   labels: "numbers" | "syllables" = "numbers",
+  index?: number,
 ): string {
-  if (!n.degree) return n.label ?? "a note";
+  if (!n.degree) return n.label?.trim() || (index === undefined ? "a note" : `note ${index + 1}`);
   return `degree ${degreeSpoken(n.degree)}${labels === "syllables" ? `, ${SYLLABLES[n.degree]}` : ""}`;
 }
 
@@ -110,19 +115,29 @@ export function cadenceChords(tonic: number, mode: "major" | "minor" = "major"):
   ];
 }
 
-/**
- * "Hear my singing": the pitch the learner sang on each target, in the target's octave (target + error), at the
- * target's time. Missed notes are silent. Nothing here is audio: only the tracked pitches.
- */
+/** A fresh take can include a tuning adjustment. Use the actual measurement for its
+ * display and piano replay. Stored summaries only have the grade's relative error. */
+export function heardCents(note: Pick<SungNoteResult, "cents" | "measuredCents">): number | null {
+  return note.measuredCents ?? note.cents;
+}
+
+/** Match the diagnostic's rounding, only when this take actually received an adjustment. */
+export function tuningOffset(result: SungResult | null): number {
+  if (!result?.notes.some((n) => n.measuredCents !== undefined)) return 0;
+  return Math.sign(result.driftCents) * Math.round(Math.abs(result.driftCents));
+}
+
+/** Reproduce the pitches in the exercise's octave and rhythm. Missed notes are silent. */
 export function takeNotes(
-  summaries: readonly SungSummary[],
+  summaries: readonly (SungSummary | SungNoteResult)[],
   notes: readonly SingNote[],
 ): { midi: number; at: number; dur: number }[] {
   const out: { midi: number; at: number; dur: number }[] = [];
   summaries.forEach((s, i) => {
     const n = notes[i];
-    if (!n || s.cents === null) return;
-    out.push({ midi: n.midi + s.cents / 100, at: n.at, dur: n.dur });
+    const cents = heardCents(s);
+    if (!n || cents === null) return;
+    out.push({ midi: n.midi + cents / 100, at: n.at, dur: n.dur });
   });
   return out;
 }
@@ -181,20 +196,59 @@ export function foldTo(midi: number, ref: number): { midi: number; octaves: numb
   return { midi: m, octaves };
 }
 
+/** A positive shift moves a lower voice up to the displayed pitch. Describe what the singer sang. */
+export function voiceOctave(folded: number): string {
+  if (!folded) return "";
+  const count = Math.abs(folded);
+  return `Voice ${count === 1 ? "one octave" : `${count} octaves`} ${folded > 0 ? "lower" : "higher"}`;
+}
+
 export interface TracePoint {
   /** Seconds after the take's start (window centre). */
   t: number;
   /** Folded to the nearest target in time, fractional MIDI; `null` = unvoiced (a gap in the trace). */
   midi: number | null;
-  /** Octaves the point was folded by (the 8va/8vb badge). */
+  /** Whole octaves added to the voice for display. */
   folded: number;
+}
+
+function modeOf(values: readonly number[]): number {
+  if (values.length === 0) return 0;
+  const counts = new Map<number, number>();
+  for (const v of values) counts.set(v, (counts.get(v) ?? 0) + 1);
+  let best = 0;
+  let bestCount = -1;
+  for (const [v, c] of counts) {
+    if (
+      c > bestCount ||
+      (c === bestCount && (Math.abs(v) < Math.abs(best) || (Math.abs(v) === Math.abs(best) && v > best)))
+    ) {
+      best = v;
+      bestCount = c;
+    }
+  }
+  return best;
+}
+
+function nearestNote(notes: readonly SingNote[], t: number): SingNote {
+  let ref = notes[0] as SingNote;
+  let best = Number.POSITIVE_INFINITY;
+  for (const n of notes) {
+    const d = t < n.at ? n.at - t : t > n.at + n.dur ? t - n.at - n.dur : 0;
+    if (d < best) {
+      best = d;
+      ref = n;
+    }
+  }
+  return ref;
 }
 
 /**
  * The live trace: frames through the same tracker the grader uses (clarity gate, median of 5, octave repair),
- * folded onto the target that is active at that moment (or the nearest one). With `octave: "global"` (a sung
- * pattern) the whole take folds by one shift — onto the pattern's middle — so a voice that stays on 1 draws a
- * flat line under 3 and 5 instead of leaping above them (per-target folding moved a held C4 a fourth ABOVE G4).
+ * folded onto the target that is active at that moment (or the nearest one). With `octave: "exact"`, no octave
+ * folding is applied. With `octave: "global"` (a sung pattern), a single session-level octave shift (matching
+ * `gradeSung`) is applied uniformly across all frames so a voice that stays on 1 draws a flat line under 3 and 5
+ * without wrapping wide (1-octave+) patterns around their midpoint.
  */
 export function traceOf(
   frames: readonly PitchFrame[],
@@ -203,37 +257,56 @@ export function traceOf(
   profile: LearnerProfile,
   octave: SingTolerance["octave"] = "per-note",
 ): TracePoint[] {
-  const centre =
-    octave === "global" && notes.length > 1
-      ? (Math.min(...notes.map((n) => n.midi)) + Math.max(...notes.map((n) => n.midi))) / 2
-      : null;
-  const tracker = new PitchTracker({ ...trackerOptionsFor(profile) });
-  const out: TracePoint[] = [];
+  const hop = hopSecOf(frames);
+  const windowSec = (WINDOW_SIZE / HOP_SIZE) * hop;
+  const latency = (Number.isFinite(profile.singLatencyMs) ? profile.singLatencyMs : 0) / 1000;
+  const tracker = new PitchTracker({ ...trackerOptionsFor(profile), windowSec });
+  const tracked: { t: number; midi: number | null }[] = [];
   for (const f of frames) {
     const tr = tracker.push(f);
-    const t = tr.t - startAt;
-    if (tr.midi === null || notes.length === 0) {
-      out.push({ t, midi: null, folded: 0 });
-      continue;
-    }
-    if (centre !== null) {
-      const g = foldTo(tr.midi, centre);
-      out.push({ t, midi: g.midi, folded: g.octaves });
-      continue;
-    }
-    let ref = notes[0] as SingNote;
-    let best = Number.POSITIVE_INFINITY;
-    for (const n of notes) {
-      const d = t < n.at ? n.at - t : t > n.at + n.dur ? t - n.at - n.dur : 0;
-      if (d < best) {
-        best = d;
-        ref = n;
-      }
-    }
-    const f2 = foldTo(tr.midi, ref.midi);
-    out.push({ t, midi: f2.midi, folded: f2.octaves });
+    const t = tr.t - windowSec / 2 - latency - startAt;
+    tracked.push({ t, midi: tr.midi });
   }
-  return out;
+  let globalShift = 0;
+  if (octave === "global" && notes.length > 0) {
+    const active: number[] = [];
+    const all: number[] = [];
+    for (const pt of tracked) {
+      if (pt.midi === null) continue;
+      const hit = notes.find((n) => pt.t >= n.at && pt.t < n.at + n.dur);
+      const ref = hit ?? nearestNote(notes, pt.t);
+      const raw = (pt.midi - ref.midi) * 100;
+      all.push(raw);
+      if (hit) active.push(raw);
+    }
+    const valid = active.length > 0 ? active : all;
+    const nearOctave = valid.filter((r) => Math.abs(r - 1200 * Math.round(r / 1200)) <= 250 + 1e-9);
+    const voters = nearOctave.length > 0 ? nearOctave : valid;
+    globalShift = modeOf(voters.map((r) => Math.round(r / 1200)));
+  }
+  return tracked.map(({ t, midi }) => {
+    if (midi === null || notes.length === 0) return { t, midi: null, folded: 0 };
+    if (octave === "exact") return { t, midi, folded: 0 };
+    if (octave === "global") {
+      return { t, midi: midi - 12 * globalShift, folded: globalShift === 0 ? 0 : -globalShift };
+    }
+    const f2 = foldTo(midi, nearestNote(notes, t).midi);
+    return { t, midi: f2.midi, folded: f2.octaves };
+  });
+}
+
+/** The visible and spoken needles must describe the same frame of the current target. */
+export function liveNeedle(
+  notes: readonly SingNote[],
+  trace: readonly TracePoint[],
+  now: number,
+): { index: number; cents: number; folded: number } | null {
+  const index = notes.findIndex((n) => now >= n.at && now < n.at + n.dur);
+  const active = notes[index];
+  const last = trace.at(-1);
+  if (!active || !last || last.midi === null || last.t < active.at || last.t >= active.at + active.dur)
+    return null;
+  return { index, cents: (last.midi - active.midi) * 100, folded: last.folded };
 }
 
 /** The needle (ux §4.3): words and an arrow, never red/green. `null` cents = nothing heard. */
@@ -260,9 +333,19 @@ export function centsText(cents: number): string {
  * A settled note's mark as the lane prints it: signed cents near the note (`−30¢`), and "another note" once the
  * voice is a semitone or more away — folded cents like `+440¢` for a held 1 under a 5 say nothing to a learner.
  */
-export function noteMarkText(cents: number | null): string {
+export function noteMarkText(cents: number | null, accepted = false): string {
   if (cents === null) return "not heard";
-  return Math.abs(cents) >= 100 ? "another note" : centsText(cents);
+  return !accepted && Math.abs(cents) >= 100 ? "another note" : centsText(cents);
+}
+
+/** A short voiced fragment or a jump between octaves can measure 0¢ and still miss the target. */
+export function noteIssue(
+  note: Pick<SungNoteResult, "cents"> & Partial<Pick<SungNoteResult, "feedback">>,
+): string | null {
+  if (note.cents === null) return "not heard";
+  if (note.feedback === "sing.missed") return "too short";
+  if (note.feedback === "sing.octave-jump") return "octave jump";
+  return null;
 }
 
 /** What an attempt stores for each target note: the sung pitch (folded), its error and credit. Never audio. */
@@ -285,6 +368,12 @@ export type TakeProblemKind = "no-voice" | "too-noisy" | "too-short" | "clipped"
 export function takeProblem(
   diagnostics: readonly { id: string; params?: Record<string, unknown> }[],
 ): { kind: TakeProblemKind; text: string } | null {
+  // Match the mic hint when playback also prevented a voice reading.
+  if (diagnostics.some((d) => d.id === "sing.bleed"))
+    return {
+      kind: "bleed",
+      text: "The mic hears the playback. Use wired headphones, then try again. No headphones today? Quiet mode lets you hear it in your head instead.",
+    };
   const nv = diagnostics.find((d) => d.id === "sing.no-voice");
   if (nv) {
     const reason = nv.params?.reason;
@@ -303,12 +392,6 @@ export function takeProblem(
       text: "Oak didn't hear a voice. Sing or hum a little closer to the microphone, then try again. No mic today? Quiet mode lets you hear it in your head instead.",
     };
   }
-  // The mic hears the playback (wave4 audio: runtime bleed detection): the fix is headphones, or Quiet mode.
-  if (diagnostics.some((d) => d.id === "sing.bleed"))
-    return {
-      kind: "bleed",
-      text: "The mic hears the playback; use wired headphones, then try again. No headphones today? Quiet mode lets you hear it in your head instead.",
-    };
   if (diagnostics.some((d) => d.id === "sing.clipped"))
     return {
       kind: "clipped",
@@ -322,23 +405,35 @@ export function singFeedback(
   result: SungResult,
   labels: readonly (string | undefined)[] = [],
 ): AnswerFeedback {
+  const adjusted = tuningOffset(result) !== 0;
   const marks: PartMark[] = result.notes.map((n, i) => {
     const name = labels[i] ? `${labels[i]}: ` : "";
-    if (n.cents === null || n.feedback === "sing.missed")
-      return { part: i, ok: false, note: `${name}not heard` };
-    const words = needleWords(n.cents, result.tolCents).words;
-    return { part: i, ok: n.credit >= 1, note: `${name}${words}, ${centsText(n.cents)}` };
+    const issue = noteIssue(n);
+    if (issue || n.cents === null) return { part: i, ok: false, note: `${name}${issue}` };
+    const cents = heardCents(n) ?? n.cents;
+    if (adjusted)
+      return {
+        part: i,
+        ok: n.credit >= 1,
+        note: `${name}${centsText(cents)} as sung, ${centsText(n.cents)} after adjustment`,
+      };
+    const words = needleWords(cents, result.tolCents).words;
+    return { part: i, ok: n.credit >= 1, note: `${name}${words}, ${centsText(cents)}` };
   });
   if (result.pass) return { state: "correct", marks };
   const problem = takeProblem(result.diagnostics);
   const noVoice = problem !== null && problem.kind !== "clipped";
   const missed = result.notes.filter((n) => n.feedback === "sing.missed").length;
-  const off = result.notes.filter((n) => n.credit < 1 && n.feedback !== "sing.missed").length;
+  const jumped = result.notes.some((n) => n.feedback === "sing.octave-jump");
+  const off = result.notes.filter((n) => n.credit < 1 && noteIssue(n) === null).length;
   const message = noVoice
     ? problem.text
     : [
-        off ? `${off} ${off === 1 ? "note was" : "notes were"} outside ±${result.tolCents}¢` : null,
+        off
+          ? `${off} ${off === 1 ? "note was" : "notes were"} outside ±${result.tolCents}¢${adjusted ? " after the tuning adjustment" : ""}`
+          : null,
         missed ? `${missed} ${missed === 1 ? "note was" : "notes were"} too short to hear` : null,
+        jumped ? "try singing the whole pattern in one comfortable octave" : null,
       ]
         .filter(Boolean)
         .join("; ")

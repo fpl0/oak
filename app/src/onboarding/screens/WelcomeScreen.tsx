@@ -1,11 +1,11 @@
 // `onb.welcome` (ux §8; the onboarding frame, docs/design/retry.md §6.1): one sentence, one button. "Start sound" is the real user gesture that unlocks audio
 // (the AudioContext may only start from one); it then warms the loop's sounds so the loop starts at once.
-import { Volume2 } from "lucide-react";
+import { Headphones, Volume2 } from "lucide-react";
 import { useState } from "react";
 import { Button } from "../../ui/kit/Button.tsx";
 import { Progress } from "../../ui/kit/basics.tsx";
 import { Callout } from "../../ui/kit/Controls.tsx";
-import { PartActions, PartFrame, StatusSlot } from "../../voice/parts/common.tsx";
+import firstListen from "../first-listen.webp";
 import { ONBOARDING_LOOP } from "../loop.ts";
 import { onboardingServices } from "../services.ts";
 
@@ -38,7 +38,7 @@ export function WelcomeScreen({ onStarted }: { onStarted(): void }) {
     setState("waking");
     try {
       const { oak } = await onboardingServices();
-      await oak.unlock();
+      if (!(await oak.unlock())) throw new Error("Oak couldn’t connect to your audio output");
       setState("loading");
       await oak.preload(oak.soundsIn(ONBOARDING_LOOP), (done, total) => setProgress({ done, total }));
       onStarted();
@@ -49,27 +49,49 @@ export function WelcomeScreen({ onStarted }: { onStarted(): void }) {
   };
 
   return (
-    <PartFrame
-      testId="screen-welcome"
-      context="onboarding"
-      title="Welcome"
-      instruction="Put headphones on if you have them, then start the sound."
-      lead={
-        <>
-          <span className="flex items-center gap-3 font-display text-h3 text-text">
-            <Rings className="size-10 shrink-0 text-accent" />
-            Learn music by making it.
-          </span>
-          <span className="mt-2 block">
-            You'll hear a short loop, change one number in its code, and hear what changes. Then Oak sets up
-            your headphones and microphone. About ten minutes.
-          </span>
-        </>
-      }
+    <section
+      aria-labelledby="welcome-title"
+      data-testid="screen-welcome"
+      className="@container overflow-hidden rounded-sheet border border-border bg-surface"
     >
-      <StatusSlot>
+      <img src={firstListen} alt="" className="block aspect-[3/1] w-full object-cover" />
+      <div className="grid items-end gap-6 p-6 @[44rem]:grid-cols-[1fr_auto] @[44rem]:p-9">
+        <header className="flex flex-col items-start gap-3">
+          <div className="flex items-center gap-2 text-sm font-medium text-accent">
+            <Rings className="size-6" />
+            Welcome to Oak <span aria-hidden>·</span> About 10 min
+          </div>
+          <h1
+            id="welcome-title"
+            tabIndex={-1}
+            className="text-[clamp(2rem,4.4cqw,3rem)] leading-[1.1] tracking-tight outline-none"
+          >
+            Learn music by making it.
+          </h1>
+          <p className="max-w-[53ch] text-base leading-relaxed text-text-2">
+            Hear the band build a loop, one part at a time. Then change the last piano note in Strudel, a
+            language for making music with code, and save your first sketch.
+          </p>
+          <p data-testid="step-instruction" className="flex items-center gap-2 text-sm font-medium">
+            <Headphones className="size-4 shrink-0" aria-hidden />
+            Headphones help. A microphone is optional.
+          </p>
+        </header>
+        <div data-testid="welcome-actions">
+          <Button
+            variant="primary"
+            size="lg"
+            onClick={() => void start()}
+            loading={state === "waking" || state === "loading"}
+            icon={<Volume2 aria-hidden className="size-5" />}
+            data-testid="start-sound"
+            autoFocus
+          >
+            Start sound
+          </Button>
+        </div>
         {state === "loading" && (
-          <div className="w-full max-w-sm" aria-live="polite">
+          <div className="col-span-full w-full max-w-sm" aria-live="polite">
             <Progress
               value={progress.done}
               max={Math.max(1, progress.total)}
@@ -79,30 +101,13 @@ export function WelcomeScreen({ onStarted }: { onStarted(): void }) {
           </div>
         )}
         {state === "error" && error && (
-          <Callout tone="issue" title="Sound didn't start">
-            {error}. Press Start sound to try again.
-          </Callout>
+          <div className="col-span-full">
+            <Callout tone="issue" title="Sound didn't start">
+              {error}. Press Start sound to try again.
+            </Callout>
+          </div>
         )}
-      </StatusSlot>
-      <PartActions
-        context="onboarding"
-        resultKey={null}
-        onRetry={null}
-        onContinue={null}
-        testId="welcome-actions"
-        action={
-          <Button
-            variant="primary"
-            onClick={() => void start()}
-            loading={state === "waking" || state === "loading"}
-            icon={<Volume2 aria-hidden className="size-4" />}
-            data-testid="start-sound"
-            autoFocus
-          >
-            Start sound
-          </Button>
-        }
-      />
-    </PartFrame>
+      </div>
+    </section>
   );
 }

@@ -106,7 +106,7 @@ const at = (sixteenths: number[]) => sixteenths.map((s) => Number(((s * BAR_SEC)
 
 export default defineLesson({
   id: "U13.L02",
-  version: 4,
+  version: 7,
   title: "Sixteenth Grooves & Ghost Notes",
   objective:
     "I can give every hit of a groove its own strength with .velocity(), and write a sixteenth-note groove with ghost notes.",
@@ -132,19 +132,21 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Listen to the snare first, then the hats. Notice which loop sounds like a drum machine and which like a band playing, and what changes inside the snare from hit to hit.",
+          "Tap along with the snare in loop 1. In loop 2, copy how hard the drummer plays each stroke. Which strokes almost disappear? Try the same thing with the hi-hat.",
         skills: [{ skill: "R10", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Tap the second snare part on your knee. Mark which strokes stand out and which ones drop to a whisper.",
         items: [
           {
             code: STIFF,
-            caption: "Loop 1: every hit of every part at one strength.",
+            caption: "Each instrument plays at a steady volume.",
             bars: 4,
           },
           {
             code: HOOK,
-            caption: "Loop 2: the same hits in the same places. Follow the snare.",
+            caption: "The same hits with different accents.",
             bars: 4,
           },
         ],
@@ -162,7 +164,7 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Tap with the kick for two bars: three taps a bar, on 1, the “and” of 2 and the “and” of 3. Six taps in all. Do not tap the snare or beat 4. Done when every tap lands with a kick.",
+          "Tap on 1, the “and” of 2 and the “and” of 3. Leave beat 4 clear. That’s three taps per bar, six in all.",
         skills: [{ skill: "R10", w: 1 }],
         hints: ladder(
           "Tap the kick only, three times a bar. Which of its three hits falls on a beat, and which two fall between beats?",
@@ -233,7 +235,7 @@ export default defineLesson({
         skills: [{ skill: "R10", w: 1 }],
         feedbackText: {
           "investigate.wrong":
-            "Not quite. Read the two strings side by side: under each `sd` is its number. The hits on beats 2 and 4 have a 1; the three in between have .3.",
+            "Not quite. Line up the snare's rhythm string and `.velocity()` string step by step: check which hits carry the smaller numbers, and count how many entries `.velocity()` holds.",
         },
         hints: ladder(
           "Count the steps of the snare's rhythm string. Does the velocity string have as many?",
@@ -249,10 +251,10 @@ export default defineLesson({
             options: [
               {
                 id: "between",
-                label: "The three between the backbeats: the “a” of 2, the “e” of 3 and the “a” of 4",
+                label: "The three off the backbeats",
               },
               { id: "backbeat", label: "The two on beats 2 and 4" },
-              { id: "every-other", label: "Every other hit, starting on beat 2" },
+              { id: "every-other", label: "Every other hit from beat 2" },
             ],
             correct: ["between"],
           },
@@ -391,6 +393,7 @@ export default defineLesson({
     {
       id: "S6",
       kind: "ear",
+      earTrials: 5,
       title: "Find the push",
       minutes: 1.25,
       graded: true,
@@ -401,7 +404,7 @@ export default defineLesson({
         version: 1,
         role: "check",
         prompt:
-          "A two-bar drum groove, a new one each time. One kick lands on a sixteenth between the eighths, the “e” or the “a” of a beat. Pick the spot where it lands.",
+          "Listen to two bars of drums. One kick lands on a sixteenth between the eighths, the “e” or the “a” of a beat. Pick the spot where it lands.",
         skills: [{ skill: "R10", w: 1 }],
         hints: [
           { text: "The hats play the eighths. Which kick does not land with a hat?" },
@@ -462,10 +465,6 @@ export default defineLesson({
             contains: ["snd.cleangtr"],
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: {
-          "rubric.unmet": "{label}: not yet. Check that line against the item, then run it again.",
-        },
         hints: ladder(
           "The snare needs whispers between its loud backbeats. Which of its hits could whisper?",
           "`.velocity()` after the snare's `s(…)`, one number per sixteenth step: 1 for beats 2 and 4, .4 or less for the hits in between.",

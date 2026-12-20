@@ -3,6 +3,7 @@
 // is not a function") are accurate but unreadable for a learner. This maps them to one calm sentence and,
 // where the raw error carries no position, finds the place in the code it is about. Pure: tested under Bun.
 import type { CodeRange } from "@oak/content-kit";
+import { stripComments } from "./comments.ts";
 
 export interface FriendlyError {
   /** One or two short sentences for the learner. */
@@ -26,16 +27,13 @@ interface StringLit {
   body: string;
 }
 
-/** Double-quoted and backtick string literals (Strudel parses both as mini-notation). Unclosed ones run to EOL. */
-export function stringLiterals(code: string): StringLit[] {
+/** Double-quoted, single-quoted and backtick string literals (Strudel parses them as mini-notation). Unclosed ones run to EOL. */
+export function stringLiterals(source: string): StringLit[] {
+  const code = stripComments(source);
   const out: StringLit[] = [];
   let i = 0;
   while (i < code.length) {
     const ch = code[i];
-    if (ch === "/" && code[i + 1] === "/") {
-      while (i < code.length && code[i] !== "\n") i++;
-      continue;
-    }
     if (ch === '"' || ch === "`" || ch === "'") {
       const quote = ch;
       const start = i;
@@ -45,8 +43,7 @@ export function stringLiterals(code: string): StringLit[] {
         i++;
       }
       const end = Math.min(i + 1, code.length);
-      if (quote !== "'")
-        out.push({ from: start, to: end, body: code.slice(start + 1, Math.max(start + 1, i)) });
+      out.push({ from: start, to: end, body: code.slice(start + 1, Math.max(start + 1, i)) });
       i = end;
       continue;
     }
@@ -98,12 +95,22 @@ export function stripPrefixes(raw: string): string {
   }
 }
 
+const escapeRe = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+function prefixed(line: string, body: string): string {
+  return line ? `${line}${body}` : body.charAt(0).toUpperCase() + body.slice(1);
+}
+
 function findWord(code: string, word: string, before: RegExp | null, after: RegExp | null): CodeRange | null {
-  const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const re = new RegExp(`${before ? before.source : "\\b"}(${escaped})${after ? after.source : "\\b"}`, "g");
+  const text = stripComments(code);
+  const escaped = escapeRe(word);
+  const re = new RegExp(
+    `(${before ? `(?:${before.source})` : "\\b"})(${escaped})${after ? `(?:${after.source})` : "\\b"}`,
+    "g",
+  );
   let last: CodeRange | null = null;
-  for (let m = re.exec(code); m; m = re.exec(code)) {
-    const at = m.index + m[0].indexOf(m[1] as string);
+  for (let m = re.exec(text); m; m = re.exec(text)) {
+    const at = m.index + (m[1] as string).length;
     last = { from: at, to: at + word.length };
   }
   return last;
@@ -137,16 +144,31 @@ export function friendlyEvalError(raw: string, code: string, offset?: number | n
     const range = known ?? (lit ? at(lit.from, lit.to) : null);
     const line = range ? `Line ${lineAt(code, range.from)}: ` : "";
     return {
-      message: `${line}a pattern in quotes has a typo the mini-notation can't read${found && found !== '\\"' ? ` (near "${found}")` : ""}. Check its brackets and symbols.`,
+      message: prefixed(
+        line,
+        `a pattern in quotes has a typo the mini-notation can't read${found && found !== '\\"' ? ` (near "${found}")` : ""}. Check its brackets and symbols.`,
+      ),
       range,
       detail,
     };
   }
 
-  const notFn = /([A-Za-z_$][\w$]*)(?:\(\.\.\.\))?\s+is not a function/.exec(detail);
+  const calledResult = /([A-Za-z_$][\w$]*)\([^)]*\)\s+is not a function/.exec(detail);
+  if (calledResult) {
+    const name = calledResult[1] as string;
+    const range = known ?? findWord(code, name, /(?:\.|\b)/, /\s*\(/);
+    const line = range ? `Line ${lineAt(code, range.from)}: ` : "";
+    return {
+      message: `${line}\`${name}(...)\` can't be followed directly by \`(...)\`. Remove the extra parentheses, or add a \`.\` and a function name between them.`,
+      range,
+      detail,
+    };
+  }
+
+  const notFn = /([A-Za-z_$][\w$]*)\s+is not a function/.exec(detail);
   if (notFn) {
     const name = notFn[1] as string;
-    const range = known ?? findWord(code, name, /\.?/, /\s*\(/);
+    const range = known ?? findWord(code, name, /(?:\.|\b)/, /\s*\(/);
     const line = range ? `Line ${lineAt(code, range.from)}: ` : "";
     return {
       message: `${line}\`${name}\` isn't a Strudel function. Check its spelling, or remove it.`,
@@ -160,9 +182,28 @@ export function friendlyEvalError(raw: string, code: string, offset?: number | n
     const name = notDefined[1] as string;
     const range = known ?? findWord(code, name, null, null);
     const line = range ? `Line ${lineAt(code, range.from)}: ` : "";
+    if (/^setbpm$/i.test(name)) {
+      return {
+        message: `${line}Strudel uses \`setcpm(bpm/4)\` for tempo, not \`${name}\`.`,
+        range,
+        detail,
+      };
+    }
+    const stripped = stripComments(code);
+    const isCall =
+      range && stripped.slice(range.from, range.from + name.length) === name
+        ? /^\s*\(/.test(stripped.slice(range.from + name.length))
+        : new RegExp(`\\b${escapeRe(name)}\\s*\\(`).test(stripped);
+    if (isCall) {
+      return {
+        message: `${line}\`${name}\` isn't something Strudel knows. Check the spelling of the function name.`,
+        range,
+        detail,
+      };
+    }
     // A part named for a section (`drumsChorus`, `melA`) or used inside `arrange()`: it is a const the learner
     // has not written yet, not a pattern that wants quotes.
-    const inArrange = new RegExp(`arrange\\s*\\([^;]*\\b${name}\\b`).test(code);
+    const inArrange = new RegExp(`arrange\\s*\\([^;]*\\b${escapeRe(name)}\\b`).test(stripped);
     if (inArrange || /^[a-z]+[A-Z][A-Za-z0-9]*$/.test(name))
       return {
         message: `${line}\`${name}\` isn't defined yet. Write \`const ${name} = …\` above the line that uses it, or check the spelling against the const you wrote.`,
@@ -178,13 +219,13 @@ export function friendlyEvalError(raw: string, code: string, offset?: number | n
 
   if (/Unterminated string|Unterminated template/i.test(detail)) {
     const line = known ? `Line ${lineAt(code, known.from)}: ` : "";
-    return { message: `${line}a quote is never closed.`, range: known, detail };
+    return { message: prefixed(line, "a quote is never closed."), range: known, detail };
   }
 
   if (/Unexpected (token|character|end of input)|Unexpected/i.test(detail)) {
     const line = known ? `Line ${lineAt(code, known.from)}: ` : "";
     return {
-      message: `${line}the code can't be read here. Check brackets, commas and quotes.`,
+      message: prefixed(line, "the code can't be read here. Check brackets, commas and quotes."),
       range: known,
       detail,
     };

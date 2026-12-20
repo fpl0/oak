@@ -27,7 +27,8 @@ const ladder = (nudge: string, pointer: string, partial: string): HintLadder => 
 ];
 
 /** Chords by name on a Rhodes with a little room: indie and soul both use it. */
-const chords = (changes: string) => `chords: chord("${changes}").voicing().s("rhodes").room(.3)`;
+const chords = (changes: string, anchor = "e4") =>
+  `chords: chord("${changes}").dict("triads").anchor("${anchor}").mode("below").voicing().s("rhodes").gain(.6).room(.3)`;
 /** The root of each chord, low, on a fingerbass (U08.L01's root bass). */
 const bass = (changes: string) => `bass: chord("${changes}").rootNotes(2).s("fingerbass").lpf(800)`;
 /**
@@ -40,31 +41,34 @@ const mel = (tune: string, scale = "A3:harmonic:minor") => `mel: n("${tune}").sc
 /** i–iv–v–i, then i–iv–V–i. */
 const NO_PULL = "<Am Dm Em Am>";
 const PULL = "<Am Dm E Am>";
-/** The tune of the first four bars sits on chord notes and never touches degree 7. */
+/** S5 and its retakes keep degree 7 out of the tune so only the chord tells v from V. */
 const TUNE_A = "<[4 ~ 2 0] [3 ~ 5 3] [4 ~ 1 ~] [0 ~ ~ ~]>";
-/** The same tune with a climb in bar 3: sol, ti, then do an octave above home. */
-const TUNE_B = "<[4 ~ 2 0] [3 ~ 5 3] [4 ~ 6 ~] [7 ~ ~ ~]>";
+/** The opening compares the same ascent into A4, raising only G in the tune and on the Rhodes. */
+const TUNE_B = "<[7 ~ 9 7] [7 ~ 10 7] [8 ~ 6 ~] [7 ~ ~ ~]>";
 const HOOK = code(
   chords("<Am Dm Em Am Am Dm E Am>"),
   bass("<Am Dm Em Am Am Dm E Am>"),
-  mel("<[4 ~ 2 0] [3 ~ 5 3] [4 ~ 1 ~] [0 ~ ~ ~] [4 ~ 2 0] [3 ~ 5 3] [4 ~ 6 ~] [7 ~ ~ ~]>"),
+  mel(TUNE_B, "<A3:minor!4 A3:harmonic:minor!4>"),
 );
-const HOOK_A = code(chords(NO_PULL), bass(NO_PULL), mel(TUNE_A));
-const HOOK_B = code(chords(PULL), bass(PULL), mel(TUNE_B));
+/** Hear the changed letter first. S2 plays the same pitches using the two scales. */
+const climb = (seventh: "g4" | "g#4") =>
+  `mel: note("<[a4 ~ c5 a4] [a4 ~ d5 a4] [b4 ~ ${seventh} ~] [a4 ~ ~ ~]>").s("piano")`;
+const HOOK_A = code(chords(NO_PULL), bass(NO_PULL), climb("g4"));
+const HOOK_B = code(chords(PULL), bass(PULL), climb("g#4"));
 
 /**
  * The two scales from A to A, natural then harmonic, over a held A; then bar 3, a triad stacked on ♭3 of
  * harmonic minor: C E G♯, augmented. The reason this lesson writes its chords by name.
  */
 const RUN = code(
-  'chords: n("<~ ~ [2,4,6]>").scale("A2:harmonic:minor").s("rhodes").room(.3)',
+  'chords: n("<~ ~ [2,4,6]>").scale("A2:harmonic:minor").s("rhodes").gain(.6).room(.3)',
   'bass: n("<0 0 2>").scale("A1:minor").s("fingerbass").lpf(800)',
-  'mel: n("<[0 .. 7] [0 .. 7] ~>").scale("<A3:minor A3:harmonic:minor>").s("piano")',
+  'mel: n("<[0 .. 7] [0 .. 7] ~>").scale("<A3:minor A3:harmonic:minor!2>").s("piano")',
 );
 
 /** The modify step: the tune already climbs through G♯ in bar 3, but the chord under it is still Em. */
 const MODIFY_STARTER = code(
-  `chords: chord("<Am Dm ⟪Em⟫ Am>").voicing().s("rhodes").room(.3)`,
+  `chords: chord("<Am Dm ⟪Em⟫ Am>").dict("triads").anchor("e4").mode("below").voicing().s("rhodes").gain(.6).room(.3)`,
   ROOTS,
   mel(TUNE_B),
 );
@@ -79,7 +83,8 @@ const RN_MATCH: Matcher = {
 };
 
 /** The ear step: four short cadences, i iv (v or V) i, with a tune that leaves degree 7 out. */
-const cadence = (changes: string, scale: string) => code(chords(changes), bass(changes), mel(TUNE_A, scale));
+const cadence = (changes: string, scale: string, tune = TUNE_A) =>
+  code(chords(changes, "d4"), bass(changes), mel(tune, scale));
 const SIDES = [
   { id: "minor-v", label: "v: the minor chord on 5" },
   { id: "major-v", label: "V: the major chord on 5" },
@@ -126,7 +131,7 @@ const part = (
 });
 
 /** Sung: sol ti do over the last two chords of i–iv–V–i. */
-const SING = code(chords(PULL), bass(PULL), mel("<~ ~ [4 ~ 6 ~] 7>"));
+const SING = code(chords(PULL, "e4"), bass(PULL), mel("<~ ~ [4 6] [7 ~]>"));
 
 /**
  * The Make starts from the Aeolian loop of U10.L05, i VI III VII, which circles: VII steps up to home with no
@@ -134,12 +139,21 @@ const SING = code(chords(PULL), bass(PULL), mel("<~ ~ [4 ~ 6 ~] 7>"));
  * of VII (Am F C E), or in four more bars that land (Am F E Am). One `const` feeds the chords and the bass.
  */
 const AEOLIAN_CHANGES = 'const changes = "<Am F C G>"\n';
-const LOOP_CHORDS = 'chords: chord(changes).voicing().s("rhodes").room(.3)';
+const LOOP_CHORDS =
+  'chords: chord(changes).dict("triads").anchor("e4").mode("below").voicing().s("rhodes").gain(.6).room(.3)';
 const LOOP_BASS = 'bass: chord(changes).rootNotes(2).s("fingerbass").lpf(800)';
 const LOOP_TUNE = "<[4 ~ 2 0] [2 ~ ~ ~] [4 ~ 2 4] [1 ~ ~ ~]>";
-const loop = (changes: string, tune = LOOP_TUNE, scale = "A3:minor") =>
+/** Straight-eighth kit matching U10.L05's sketch so S7 never collides with a swung Band ride. */
+const STRAIGHT_DRUMS = 'drums: s("bd ~ sd ~, hh*8").gain(.4)';
+const loop = (changes: string, tune = LOOP_TUNE, scale = "A4:minor") =>
   code(`const changes = "${changes}"\n`, LOOP_CHORDS, LOOP_BASS, mel(tune, scale));
-const MAKE_STARTER = code(AEOLIAN_CHANGES, LOOP_CHORDS, LOOP_BASS, mel(LOOP_TUNE, "A3:minor"));
+const MAKE_STARTER = code(
+  AEOLIAN_CHANGES,
+  LOOP_CHORDS,
+  LOOP_BASS,
+  mel(LOOP_TUNE, "A4:minor"),
+  STRAIGHT_DRUMS,
+);
 
 /** Drums from the Band; the chords, the bass and the tune are in the learner's code. */
 const DRUMS = { band: "band.axis-4bar", tracks: ["drums"] } as const;
@@ -148,9 +162,13 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 const MINOR = { tonic: "A", mode: "minor" } as const;
 const HARMONIC = { tonic: "A", mode: "harmonic minor" } as const;
 
+// Both tunes leave the dominant third to the Rhodes.
+const FALLING = "<[7 ~ 4 2] [5 ~ 3 0] [4 ~ 1 ~] [0 ~ ~ ~]>";
+const RISING = "<[0 ~ 2 4] [0 ~ 3 5] [1 ~ 4 ~] [7 ~ ~ ~]>";
+
 export default defineLesson({
   id: "U10.L06",
-  version: 5,
+  version: 10,
   title: "Raise the Seventh",
   objective: "I can raise degree 7 of a minor key to make its v a major V that pulls home to i.",
   key: MINOR,
@@ -173,19 +191,21 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "which-one-lands",
-        version: 1,
+        version: 2,
         role: "practice",
         key: HARMONIC,
         prompt:
-          "Listen to two versions of a four-bar minor loop; version 2 changes one chord in bar 3. Listen to the arrival home in bar 4: which version lands, and which only stops?",
+          "Keep the final A in mind. Compare the last two piano notes of each loop. In which loop do they sit closer together?",
         skills: [{ skill: "H09", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Sing both approaches to A. Compare the note right before A in each loop—which one pulls harder into home?",
         items: [
-          { code: HOOK_A, caption: "Version 1: the tune comes down to home.", bars: 4 },
+          { code: HOOK_A, caption: "Listen to the last two notes of the tune.", bars: 4 },
           {
             code: HOOK_B,
-            caption: "Version 2: one chord changed in bar 3, and the tune climbs into home.",
+            caption: "Compare the tune and the chord in bar 3.",
             bars: 4,
           },
         ],
@@ -203,12 +223,12 @@ export default defineLesson({
         version: 1,
         role: "practice",
         key: HARMONIC,
-        prompt:
-          "Predict which note of Em (E, G, B) changes to make E, the chord the second loop plays in bar 3. Pick an answer, then hear both loops.",
+        prompt: "Em contains E, G and B. Which of those notes has to move to turn Em into E major?",
         skills: [{ skill: "H09", w: 1 }],
         hints: null,
         tests: [],
         code: HOOK,
+        showCode: false,
         bars: 8,
         mode: "choose",
         choices: [
@@ -339,6 +359,58 @@ export default defineLesson({
       exercise: {
         kind: "all",
         id: "v-or-big-v",
+        listeningRetakes: [
+          {
+            id: "down",
+            clips: [
+              {
+                partId: "cadence-d",
+                code: cadence("<Am Dm Em Am>", "A4:minor", FALLING),
+                key: { tonic: "A", mode: "minor" },
+              },
+              {
+                partId: "cadence-a",
+                code: cadence("<Em Am B Em>", "E4:minor", FALLING),
+                key: { tonic: "E", mode: "minor" },
+              },
+              {
+                partId: "cadence-g",
+                code: cadence("<Dm Gm A Dm>", "D4:minor", FALLING),
+                key: { tonic: "D", mode: "minor" },
+              },
+              {
+                partId: "cadence-e",
+                code: cadence("<Gm Cm Dm Gm>", "G4:minor", FALLING),
+                key: { tonic: "G", mode: "minor" },
+              },
+            ],
+          },
+          {
+            id: "up",
+            clips: [
+              {
+                partId: "cadence-e",
+                code: cadence("<Dm Gm Am Dm>", "D4:minor", RISING),
+                key: { tonic: "D", mode: "minor" },
+              },
+              {
+                partId: "cadence-g",
+                code: cadence("<Gm Cm D Gm>", "G4:minor", RISING),
+                key: { tonic: "G", mode: "minor" },
+              },
+              {
+                partId: "cadence-d",
+                code: cadence("<Em Am Bm Em>", "E4:minor", RISING),
+                key: { tonic: "E", mode: "minor" },
+              },
+              {
+                partId: "cadence-a",
+                code: cadence("<Am Dm E Am>", "A4:minor", RISING),
+                key: { tonic: "A", mode: "minor" },
+              },
+            ],
+          },
+        ],
         version: 1,
         role: "check",
         prompt:
@@ -351,10 +423,10 @@ export default defineLesson({
         ],
         tests: [],
         parts: [
-          part("cadence-a", 1, "<Am Dm E Am>", "A3:minor", "A", "major-v"),
+          part("cadence-a", 1, "<Am Dm E Am>", "A4:minor", "A", "major-v"),
           part("cadence-d", 2, "<Dm Gm Am Dm>", "D4:minor", "D", "minor-v"),
           part("cadence-e", 3, "<Em Am Bm Em>", "E4:minor", "E", "minor-v"),
-          part("cadence-g", 4, "<Gm Cm D Gm>", "G3:minor", "G", "major-v"),
+          part("cadence-g", 4, "<Gm Cm D Gm>", "G4:minor", "G", "major-v"),
         ],
       },
     },
@@ -367,11 +439,11 @@ export default defineLesson({
       exercise: {
         kind: "sing",
         id: "sol-ti-do",
-        version: 1,
+        version: 2,
         role: "practice",
         key: HARMONIC,
         prompt:
-          "Listen once, then sing three notes over the last two chords: sol and ti on the V, then do on home. Sing in your own range.",
+          "Listen for sol and ti over the V and do on the last chord. After the count-in, start straight away on sol. Sing sol, ti, do in your own range, two beats per note.",
         skills: [
           { skill: "V02", w: 0.6 },
           { skill: "S07", w: 0.4 },
@@ -388,7 +460,7 @@ export default defineLesson({
         stimulus: { src: "code", code: SING, bars: 4, showCode: false },
         cue: { context: "cadence", countInBars: 1, click: false, replays: -1 },
         // Sol and ti below the high do: one climb of three notes.
-        target: { from: "degrees", degrees: ["5", "7", "1"], octaves: [0, 0, 1] },
+        target: { from: "degrees", degrees: ["5", "7", "1"], octaves: [0, 0, 1], rhythm: "x x" },
         labels: "syllables",
         tol: { cents: "learner", octave: "global", driftCompCents: 30, minCoverage: 0.4, passHitRate: 0.8 },
         showTrace: "live",
@@ -400,14 +472,14 @@ export default defineLesson({
       kind: "make",
       title: "A loop that lands",
       minutes: 2.75,
-      ui: { panels: ROLL, rollLabels: "degree", band: DRUMS, initialPanels: ["chords"] },
+      ui: { panels: ROLL, rollLabels: "degree", band: false, initialPanels: ["chords"] },
       exercise: {
         kind: "code-make",
         id: "a-loop-that-lands",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Your chorus loop circles: G steps up to home without a pull. For your song's last chorus, give the chords and the bass a major V (E) that goes straight home to i (Am): E in place of G, or four more bars that end E Am. Then shape the tune around that landing; a climb through G♯ helps.",
+          "Give the last chorus a pull home. Lead E major straight into Am and let the bass move E to A with it. Keep chords and bass in each bar and a moving tune in both halves. Try replacing G with E, or end an eight-bar version on E Am. G♯ in the tune can help.",
         skills: [{ skill: "H09", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [4, 8],
@@ -418,13 +490,12 @@ export default defineLesson({
         rubric: [
           {
             id: "v-goes-home",
-            label: "The chords play a major V (E) followed by i (Am)",
+            label: "E major pulls home to Am in the chords and bass, with a moving tune",
             required: true,
             skills: ["H09"],
-            rule: "contains-rn",
-            rn: ["V"],
-            min: 1,
-            mustResolve: true,
+            rule: "custom",
+            fn: "minor-turn",
+            params: { seventh: false },
           },
           {
             id: "ti-to-do",
@@ -445,12 +516,11 @@ export default defineLesson({
             track: "@melody",
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{label}: not yet. {detail}." },
         hints: ladder(
           "Which chord comes right before home in this loop, and does it lean into A?",
           "G is VII: its G natural is a whole step below home. The chord that leans is E, the major V, with G♯.",
-          'Change the chords to `"<Am F C E>"`, or to eight bars such as `"<Am F C G Am F E Am>"`, and give the bass the same roots. For the tune, `"A3:harmonic:minor"` gives `n` 6 as G♯.',
+          'Change the chords to `"<Am F C E>"`, or to eight bars such as `"<Am F C G Am F E Am>"`, and give the bass the same roots. For the tune, `"A4:harmonic:minor"` gives `n` 6 as G♯.',
         ),
         tests: [
           {
@@ -476,7 +546,10 @@ export default defineLesson({
                 'const changes = "<Am F C G Am F E Am>"\n',
                 LOOP_CHORDS,
                 'bass: chord(changes).rootNotes(2).struct("x ~ x x").s("fingerbass").lpf(800)',
-                mel("<[4 ~ 2 0] [2 ~ ~ ~] [4 ~ 2 4] [1 ~ ~ ~] [4 ~ 2 0] [2 ~ 0 2] [4 ~ 6 ~] [7 ~ ~ ~]>"),
+                mel(
+                  "<[4 ~ 2 0] [2 ~ ~ ~] [4 ~ 2 4] [1 ~ ~ ~] [4 ~ 2 0] [2 ~ 0 2] [4 ~ 6 ~] [7 ~ ~ ~]>",
+                  "A4:harmonic:minor",
+                ),
               ),
             },
             expect: "pass",
@@ -490,6 +563,24 @@ export default defineLesson({
           {
             name: "a V that does not go home: E then Dm",
             response: { code: code(chords("<Am Dm E Dm>"), bass("<Am Dm E Dm>"), mel(TUNE_A, "A3:minor")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the chords land while the bass still circles",
+            response: { code: code(chords("<Am F C E>"), bass("<Am F C G>"), mel(LOOP_TUNE, "A3:minor")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "only E and no tune",
+            response: { code: code(chords("<E>"), bass("<E>")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the right landing comes after the eight bars",
+            response: { code: loop("<Am F C G Am F C G E Am>") },
             expect: "fail",
             feedback: ["rubric.unmet"],
           },

@@ -9,15 +9,19 @@ import type { MicGraph, MicSession, MicState } from "./types.ts";
 
 type World = (tc: number) => { midi: number | null; rms?: number };
 
-function rig(world: (played: { midi: number; at: number; dur: number }[]) => World) {
+function rig(world: (played: { midi: number; at: number; dur: number }[]) => World, interruptAt?: number) {
   const ctx = new FakeContext();
   const played: { midi: number; at: number; dur: number }[] = [];
+  const stoppedTones: number[] = [];
   const clicks: number[] = [];
+  const stoppedClicks: number[] = [];
   const panned: [number, number][] = [];
+  const stoppedPanned: number[] = [];
   let open: { frames: PitchFrame[]; subs: Set<(f: PitchFrame) => void>; closed: boolean } | null = null;
   let opens = 0;
   const taps: AudioNode[] = [];
   const untaps: AudioNode[] = [];
+  const interrupted = new AbortController();
   let state: MicState = "closed";
   const mic: MicGraph = {
     prepare: async () => {},
@@ -27,6 +31,7 @@ function rig(world: (played: { midi: number; at: number; dur: number }[]) => Wor
       const s = { frames: [] as PitchFrame[], subs: new Set<(f: PitchFrame) => void>(), closed: false };
       open = s;
       const session: MicSession = {
+        interrupted: interrupted.signal,
         onFrame: (cb) => {
           s.subs.add(cb);
           return () => s.subs.delete(cb);
@@ -56,6 +61,8 @@ function rig(world: (played: { midi: number; at: number; dur: number }[]) => Wor
   const sleep = async (ms: number) => {
     const from = ctx.currentTime;
     ctx.advance(ms / 1000);
+    if (interruptAt !== undefined && ctx.currentTime >= interruptAt)
+      interrupted.abort(new Error("Microphone stopped"));
     const s = open;
     if (s && !s.closed) {
       for (const f of framesBetween(from, ctx.currentTime, world(played))) {
@@ -68,17 +75,56 @@ function rig(world: (played: { midi: number; at: number; dur: number }[]) => Wor
   const cal = createCalibration({
     ctx: ctx as unknown as AudioContext,
     mic,
-    playClick: (at) => clicks.push(at),
-    playTone: (midi, at, dur) => played.push({ midi, at, dur }),
-    playPanned: (hz, pan) => panned.push([hz, pan]),
+    playClick: (at) => {
+      clicks.push(at);
+      return () => {
+        stoppedClicks.push(at);
+      };
+    },
+    playTone: (midi, at, dur) => {
+      played.push({ midi, at, dur });
+      return () => {
+        stoppedTones.push(midi);
+      };
+    },
+    playPanned: (hz, pan) => {
+      panned.push([hz, pan]);
+      return () => {
+        stoppedPanned.push(hz);
+      };
+    },
     sleep,
   });
-  return { ctx, cal, played, clicks, panned, taps, untaps, state: () => state, opens: () => opens };
+  return {
+    ctx,
+    cal,
+    played,
+    stoppedTones,
+    clicks,
+    stoppedClicks,
+    panned,
+    stoppedPanned,
+    taps,
+    untaps,
+    state: () => state,
+    opens: () => opens,
+  };
 }
 
 const silent: World = () => ({ midi: null, rms: 10 ** (-62 / 20) });
 
 describe("calibration", () => {
+  test("lost input stops every microphone measurement before it can return a partial result", async () => {
+    for (const take of ["noiseCheck", "bleedCheck", "rangeSweep", "singLatency", "pitchMatch"] as const) {
+      const r = rig(() => silent, 0.25);
+      const result = take === "pitchMatch" ? r.cal.pitchMatch([60, 62]) : r.cal[take]();
+      await expect(result).rejects.toThrow("Microphone stopped");
+      expect(r.ctx.currentTime).toBeLessThan(0.5);
+      expect(r.state()).toBe("closed");
+      expect(r.untaps.length).toBe(r.taps.length);
+    }
+  });
+
   test("output check plays left then right", async () => {
     const r = rig(() => silent);
     await r.cal.outputCheck();
@@ -202,6 +248,29 @@ describe("calibration", () => {
     expect(Math.abs(ms - 140)).toBeLessThan(12);
   });
 
+  test("polling the click clock keeps one outstanding read and counts distinct beats", async () => {
+    const r = rig(() => silent);
+    let waiting: ((value: IteratorResult<number>) => void) | null = null;
+    const taps: AsyncIterable<number> = {
+      [Symbol.asyncIterator]() {
+        return {
+          next: () => {
+            if (waiting) throw new Error("read started while still waiting for the same tap");
+            return new Promise<IteratorResult<number>>((resolve) => {
+              waiting = resolve;
+            });
+          },
+        };
+      },
+    };
+    const result = await r.cal.tapLatency(taps, (i) => {
+      const read = waiting;
+      waiting = null;
+      read?.({ done: false, value: (r.clicks[i] as number) + 0.05 });
+    });
+    expect(result).toMatchObject({ taps: 16, matches: 16 });
+  });
+
   test("range sweep: lowest and highest sustained notes, comfort inside", async () => {
     const r = rig(() => (tc) => {
       const k = Math.floor((tc - 0.5) / 0.35);
@@ -262,10 +331,70 @@ describe("calibration", () => {
     expect(Math.abs(ms - 140)).toBeLessThan(15);
   });
 
+  test("aborting signal stops scheduled clicks immediately in tapLatency and singLatency", async () => {
+    const t = rig(() => silent);
+    const tapStop = new AbortController();
+    async function* taps() {
+      while (t.clicks.length === 0) await Promise.resolve();
+      for (const c of t.clicks.slice(0, 4)) yield c + 0.05;
+      expect(t.stoppedClicks).toEqual([]);
+      tapStop.abort();
+      // Stopping happens synchronously on abort, before the loop even polls again.
+      expect(t.stoppedClicks).toEqual(t.clicks);
+      await new Promise(() => {});
+    }
+    await t.cal.tapLatency(taps(), undefined, tapStop.signal);
+    expect(t.stoppedClicks.length).toBe(16);
+
+    let clicks: number[] = [];
+    const s = rig(() => (tc) => {
+      const c = clicks.find((x) => tc >= x + 0.14 && tc < x + 0.44);
+      return c === undefined ? { midi: null } : { midi: 57 };
+    });
+    const singStop = new AbortController();
+    const p = s.cal.singLatency((i) => {
+      if (i === 4) {
+        expect(s.stoppedClicks).toEqual([]);
+        singStop.abort();
+        expect(s.stoppedClicks).toEqual(s.clicks);
+      }
+    }, singStop.signal);
+    clicks = s.clicks;
+    await p;
+    expect(s.stoppedClicks.length).toBe(8);
+
+    // A pre-aborted signal schedules no clicks at all.
+    const pre = rig(() => silent);
+    const already = new AbortController();
+    already.abort();
+    await expect(pre.cal.singLatency(undefined, already.signal)).rejects.toBeInstanceOf(RangeError);
+    expect(pre.clicks).toEqual([]);
+  });
+
   test("range sweep with no voice rejects", async () => {
     const r = rig(() => silent);
     await expect(r.cal.rangeSweep()).rejects.toBeInstanceOf(RangeError);
     expect(r.state()).toBe("closed");
+  });
+
+  test("range sweep passes calibrated noiseFloorDb from noiseCheck to estimateRange", async () => {
+    // Phase 1 (noiseCheck, t < 1.5): noisy room at -36 dBFS (unvoiced).
+    // Phase 2 (rangeSweep, t >= 1.5): quiet hum at -32 dBFS (midi 36, below -36 + 12 = -24 dBFS) plus
+    // real singing at -18 dBFS (midi 48..60).
+    const r = rig(() => (tc) => {
+      if (tc < 1.5) return { midi: null, rms: 10 ** (-36 / 20) };
+      if (tc < 2.2) return { midi: 36, rms: 10 ** (-32 / 20) };
+      if (tc < 3.0) return { midi: 48, rms: 10 ** (-18 / 20) };
+      if (tc < 3.8) return { midi: 60, rms: 10 ** (-18 / 20) };
+      return { midi: null, rms: 10 ** (-36 / 20) };
+    });
+    const q = await r.cal.noiseCheck(1);
+    expect(q.voiced).toBe(false);
+    expect(q.floorDb).toBeCloseTo(-36, 1);
+    const res = await r.cal.rangeSweep();
+    // The -32 dBFS hum at MIDI 36 is gated out by calibrated floor (-36 + 12 = -24 dBFS).
+    expect(res.lowMidi).toBe(48);
+    expect(res.highMidi).toBe(60);
   });
 
   test("pitch match: cents error of each trial, folded; NaN when nothing is sung", async () => {
@@ -279,5 +408,117 @@ describe("calibration", () => {
     expect(errs[0]).toBeCloseTo(20, 3);
     expect(errs[1]).toBeCloseTo(20, 3);
     expect(Number.isNaN(errs[2])).toBe(true);
+  });
+
+  test("outputCheck, noiseCheck, and bleedCheck support AbortSignal and cancel scheduled tones immediately", async () => {
+    // outputCheck: abort stops both panned tones immediately and returns early.
+    const out = rig(() => silent);
+    const outCtl = new AbortController();
+    const outP = out.cal.outputCheck(outCtl.signal);
+    expect(out.panned.length).toBe(2);
+    outCtl.abort();
+    expect(out.stoppedPanned).toEqual([440, 660]);
+    await outP;
+    expect(out.ctx.currentTime).toBeLessThan(0.5);
+
+    // bleedCheck: abort stops all scheduled tones immediately and closes the mic.
+    const bl = rig(() => silent);
+    const blCtl = new AbortController();
+    const blP = bl.cal.bleedCheck(blCtl.signal);
+    await Promise.resolve();
+    await Promise.resolve();
+    blCtl.abort();
+    await expect(blP).rejects.toThrow();
+    expect(bl.stoppedTones.length).toBe(bl.played.length);
+    expect(bl.state()).toBe("closed");
+
+    // noiseCheck: pre-aborted signal does not open the mic at all.
+    const n = rig(() => silent);
+    const nCtl = new AbortController();
+    nCtl.abort();
+    await expect(n.cal.noiseCheck(1, nCtl.signal)).rejects.toThrow();
+    expect(n.opens()).toBe(0);
+
+    // rangeSweep & singLatency: pre-aborted signal does not open the mic.
+    const rs = rig(() => silent);
+    const rsCtl = new AbortController();
+    rsCtl.abort();
+    await expect(rs.cal.rangeSweep(undefined, rsCtl.signal)).rejects.toBeInstanceOf(RangeError);
+    expect(rs.opens()).toBe(0);
+    await expect(rs.cal.singLatency(undefined, rsCtl.signal)).rejects.toBeInstanceOf(RangeError);
+    expect(rs.opens()).toBe(0);
+  });
+
+  test("singLatency, rangeSweep and pitchMatch abort cleanly during mic.open() and pitchMatch stops tones on abort", async () => {
+    // Abort while mic.open() is pending: singLatency & rangeSweep close the mic and do not schedule work.
+    for (const kind of ["singLatency", "rangeSweep", "pitchMatch"] as const) {
+      const openGate = Promise.withResolvers<void>();
+      let closed = false;
+      const ctx = new FakeContext();
+      const played: number[] = [];
+      const stopped: number[] = [];
+      const clicks: number[] = [];
+      const mic: MicGraph = {
+        prepare: async () => {},
+        async open() {
+          await openGate.promise;
+          return {
+            onFrame: () => () => {},
+            frames: () => [],
+            levelDb: () => -60,
+            deviceId: "mic",
+            sampleRate: 48000,
+            close: () => {
+              closed = true;
+            },
+          };
+        },
+        state: "closed",
+        subscribe: () => () => {},
+        closeAll: () => {},
+        dispose: () => {},
+      };
+      const cal = createCalibration({
+        ctx: ctx as unknown as AudioContext,
+        mic,
+        playClick: (at) => {
+          clicks.push(at);
+          return undefined;
+        },
+        playTone: (midi) => {
+          played.push(midi);
+          return () => stopped.push(midi);
+        },
+        sleep: async (ms) => {
+          ctx.advance(ms / 1000);
+          await Promise.resolve();
+        },
+      });
+      const ctl = new AbortController();
+      const p =
+        kind === "singLatency"
+          ? cal.singLatency(undefined, ctl.signal)
+          : kind === "rangeSweep"
+            ? cal.rangeSweep(undefined, ctl.signal)
+            : cal.pitchMatch([60, 64], ctl.signal);
+      ctl.abort(new Error("cancelled during open"));
+      openGate.resolve();
+      await expect(p).rejects.toThrow("cancelled during open");
+      expect(closed).toBe(true);
+      expect(clicks).toEqual([]);
+      expect(played).toEqual([]);
+    }
+
+    // pitchMatch aborted mid-trial stops scheduled tones and closes the mic.
+    const pm = rig(() => silent);
+    const pmCtl = new AbortController();
+    const pmP = pm.cal.pitchMatch([60, 64, 67], pmCtl.signal);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(pm.played).toHaveLength(1);
+    pmCtl.abort(new Error("stopped"));
+    await expect(pmP).rejects.toThrow("stopped");
+    expect(pm.stoppedTones).toEqual([60]);
+    expect(pm.state()).toBe("closed");
   });
 });

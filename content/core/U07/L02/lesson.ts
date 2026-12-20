@@ -60,7 +60,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "U07.L02",
-  version: 4,
+  version: 7,
   title: "Motif & Variation",
   objective:
     "I can build a tune from one short idea: repeat it, move it to another degree, and play it backwards.",
@@ -90,11 +90,13 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Listen to the four bars. Does each one sound like a new idea, or the same idea in a new place?",
+          "Draw the rise and fall of the first bar with your hand. Keep tracing the tune as the bass moves. Which gestures do you repeat?",
         skills: [{ skill: "M02", w: 1 }],
         hints: null,
         tests: [],
-        items: [{ code: HOOK, caption: "Four notes in the code, four bars over I V vi IV.", bars: 4 }],
+        recallCue:
+          "Sing the opening figure from a new starting note. Hear how the same rising-and-falling shape holds together over each new chord.",
+        items: [{ code: HOOK, caption: "Four bars over I, V, vi and IV.", bars: 4 }],
       },
     },
     {
@@ -109,8 +111,7 @@ export default defineLesson({
         id: "backwards",
         version: 1,
         role: "practice",
-        prompt:
-          "`.rev()` plays a pattern backwards. Read the four numbers in `n`, predict the order the notes will play in, and pick it below.",
+        prompt: "Look at the four numbers in `n`. Which order will you hear when Strudel applies `.rev()`?",
         skills: [{ skill: "M02", w: 1 }],
         hints: null,
         tests: [],
@@ -159,7 +160,7 @@ export default defineLesson({
           },
           {
             q: "choice",
-            prompt: "Bar 2 plays bar 1's shape, higher. By how many degrees has it moved up?",
+            prompt: "How many scale steps higher does bar 2 begin than bar 1?",
             options: [
               { id: "one", label: "1 degree" },
               { id: "four", label: "4 degrees" },
@@ -206,7 +207,7 @@ export default defineLesson({
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         feedbackText: {
           "melody.wrong-degree":
-            "Bar {bar}: {got} where the target has {exp}. Each bar starts one degree above the bar before.",
+            "Bar {bar}: your note is {got}, which does not match the target here. Each bar starts one degree above the bar before.",
           // The catalog's text is about `n` counting from 0, which is not the slip here.
           "melody.index-shift": "Every note is one degree {dir}. Bar 1 stays where it is: its value is 0.",
         },
@@ -276,7 +277,7 @@ export default defineLesson({
         target: { audible: true, showRoll: false },
         feedbackText: {
           "melody.wrong-degree":
-            "Bar {bar}: {got} where the target has {exp}. Read bar 1 from right to left and write what you read.",
+            "Bar {bar}: your note is {got}, which does not match the target here. Read bar 1 from right to left and write what you read.",
         },
         hints: ladder(
           "Which note of bar 1 comes last? That is where bar 2 starts.",
@@ -310,7 +311,7 @@ export default defineLesson({
     {
       id: "S6",
       kind: "compare",
-      title: "Which one keeps you?",
+      title: "Where does the motif move?",
       minutes: 0.5,
       ui: { panels: NONE },
       exercise: {
@@ -318,13 +319,12 @@ export default defineLesson({
         id: "which-one-keeps-you",
         version: 1,
         role: "practice",
-        prompt:
-          "Play both cards: two four-bar tunes over the same chords, both built from the motif 1 3 5 3. Pick the one that still holds your attention in bars 3 and 4.",
+        prompt: "Hum the first note of bar 1. In which tune does bar 3 start higher?",
         skills: [{ skill: "M02", w: 1 }],
         hints: ladder(
-          "By bar 3 of each card, do you know what comes next?",
-          "One card repeats the motif exactly; the other moves it and turns it round. Which one surprises you?",
-          "Card A plays 1 3 5 3 four times. Play bar 3 of card B: is it the same?",
+          "Listen to the upper piano line. Count four beats to a bar.",
+          "Keep humming the first note through bar 2. Match it to the start of bar 3.",
+          "The first note is C. Listen for the C an octave above it at the start of bar 3.",
         ),
         stimulus: { src: "code", code: VARIED, bars: 4, showCode: false },
         cue: { context: "none", countInBars: 0, click: false, replays: -1 },
@@ -332,14 +332,14 @@ export default defineLesson({
           ui: "choice",
           layout: "audio-cards",
           options: [
-            { id: "same", label: "Card A: the motif four times", audio: SAME },
-            { id: "varied", label: "Card B: the motif moved and turned round", audio: VARIED },
+            { id: "same", label: "Card A", audio: SAME, audioBars: 4 },
+            { id: "varied", label: "Card B", audio: VARIED, audioBars: 4 },
           ],
         },
         correct: { choice: ["varied"] },
         feedbackText: {
           "id.wrong":
-            "Card A is the motif four times as it is: by bar 3 nothing is left to hear. Card B keeps the idea and changes where it goes.",
+            "Not that one. Hum bar 1's opening note and carry it into bar 3: listen for whether bar 3 stays on that same pitch or starts higher.",
         },
         tests: [
           { name: "varied", response: { answer: { choice: ["varied"] } }, expect: "pass" },
@@ -361,10 +361,11 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "one-idea-four-bars",
-        version: 1,
+        version: 2,
         role: "practice",
+        feedbackText: { "rubric.unmet": "{label} · {detail}" },
         prompt:
-          "Write the first loud part of your song from one motif: the starter bar you like best, as bar 1. Build bars 2 to 4 from it: repeat it, move it with `.scaleTranspose()`, or turn it round with `.rev()`. Done when at least two bars repeat an earlier bar's shape, the same or moved, and not all four are identical.",
+          "Choose a bar you like with at least two notes. Bring its rhythm and shape back in two later bars. Repeat the notes or move them with `.scaleTranspose()`. Make one bar different. Try turning it round with `.rev()`.",
         skills: [{ skill: "M02", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [4, 8],
@@ -375,11 +376,13 @@ export default defineLesson({
           {
             id: "motif-comes-back",
             label:
-              "At least half the bars repeat the shape of an earlier bar, the same or moved to other degrees; four identical bars do not count",
+              "At least half the bars bring back the rhythm and shape of two or more notes. Leave one bar different.",
             required: true,
             skills: ["M02"],
             rule: "motif-reuse",
             track: "@melody",
+            figure: true,
+            loopRepeats: 4,
             // Two of the four bars bring an earlier bar back (0.25 lets four unrelated bars through on contour
             // alone). Four bars all the same are read as a one-bar loop, which brings nothing back; the brief
             // says both (corrections pass: it used to say "at least two bars", which this never checked).
@@ -403,6 +406,18 @@ export default defineLesson({
         ),
         tests: [
           {
+            name: "two isolated attacks",
+            response: { code: code(mel("<0 ~ 2 ~>")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "only one return and two empty bars",
+            response: { code: code(mel("<[0 2] ~ [1 3] ~>")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
             name: "the starter as it is",
             response: { code: MAKE_STARTER },
             expect: "fail",
@@ -411,6 +426,11 @@ export default defineLesson({
           {
             name: "minimal: bar 1 moved onto each chord by hand",
             response: { code: code(mel("<[4 ~ 2 0] [8 ~ 6 4] [9 ~ 7 5] [7 ~ 5 3]>")) },
+            expect: "pass",
+          },
+          {
+            name: "two returns and a silent bar",
+            response: { code: code(mel("<[0 2] [2 4] ~ [1 3]>")) },
             expect: "pass",
           },
           {

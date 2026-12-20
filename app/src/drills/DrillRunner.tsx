@@ -3,24 +3,25 @@
 // header (family, level, trial n of N, results so far), the stimulus panel, the answer surface, the feedback
 // line and the key-labelled controls. Keyboard-first: digits answer inside the pad, Space or R replays, C
 // replays the cadence, Enter checks or moves on, A plays the answer, P compares, Shift+S skips a sung part.
-import {
-  type Answer,
-  type ChordQuality,
-  type Degree,
-  type DrillFinish,
-  type FamilyDef,
-  type FamilyId,
-  type KeySpec,
-  OakApiError,
-  type Trial,
+import type {
+  Answer,
+  ChordQuality,
+  Degree,
+  DrillFinish,
+  FamilyDef,
+  FamilyId,
+  KeySpec,
+  Trial,
 } from "@oak/api";
 import { formLetters } from "@oak/content-kit";
-import { labelPitch } from "@oak/theory";
+import { repairSkill } from "@oak/drills";
+import { keyDisplay, labelPitch } from "@oak/theory";
 import { useMachine } from "@xstate/react";
 import { clsx } from "clsx";
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import { AnswerEnvProvider } from "../answers/env.tsx";
 import { rnDisplay } from "../answers/keys.ts";
+import { AnswerNavigation, type StartAnswer } from "../answers/navigation.ts";
 import { emptyValue, isComplete } from "../answers/response.ts";
 import { type AnswerFeedback, type AnswerValue, AUTO_SUBMIT_KINDS } from "../answers/types.ts";
 import { useLenses } from "../lib/lenses.ts";
@@ -32,6 +33,7 @@ import type { Binding } from "../ui/keys/keymap.ts";
 import { Button } from "../ui/kit/Button.tsx";
 import { Card, Chip, Kbd } from "../ui/kit/basics.tsx";
 import { Callout } from "../ui/kit/Controls.tsx";
+import { InlineCodeText } from "../ui/kit/InlineCodeText.tsx";
 import { ErrorState, LoadingState } from "../ui/kit/QueryState.tsx";
 import { ResultActions } from "../ui/kit/ResultActions.tsx";
 import { RecheckHint } from "../voice/panels.tsx";
@@ -40,17 +42,26 @@ import { useVoiceSync } from "../voice/sync.ts";
 import { useVoice } from "../voice/use-voice.ts";
 import { answerWidgetLabel } from "./answer-label.ts";
 import { drillWidgetFor } from "./answer-widget.tsx";
+import { CountPlayback } from "./CountPlayback.tsx";
+import { codeDifference, codeReference } from "./code-hearing.ts";
 import {
-  BASS_LINE_PROMPTS,
-  DICTATION_PROMPTS,
+  bassLinePrompt,
+  dictationPrompt,
   LINE_STEP_PROMPTS,
   levelMoveText,
+  mixedLevelText,
   promptOf,
+  readyPrompt,
+  resolutionText,
   STEP_PROMPTS,
   stageText,
   stepRetryText,
+  sungListenLabels,
+  sungRetryText,
 } from "./copy.ts";
+import { countReview } from "./count-review.ts";
 import { DictationTools, isDictation, mineOf } from "./DictationTools.tsx";
+import { homeCueLocation } from "./degree-summary.ts";
 import { ChordStrip, QualityRow, StepsSoFar, StepTrack } from "./HarmonyPanels.tsx";
 import {
   bassAloneWhileAnswering,
@@ -59,6 +70,7 @@ import {
   chordSlotsOf,
   contextKeyOf,
   gradeStep,
+  hideRnChordSymbols,
   isBassTrial,
   isHarmonyTrial,
   slotLabels,
@@ -66,10 +78,23 @@ import {
   slotSymbol,
   stagedKeyOf,
   stepSpecOf,
+  widgetHarmonyKey,
 } from "./harmony.ts";
-import { clearInflight, inflightKey, loadInflight, resumeFromServer } from "./inflight.ts";
+import {
+  clearInflight,
+  clearWarmupSummary,
+  clearWarmupSummaryBySession,
+  inflightKey,
+  isNotFoundError,
+  loadInflight,
+  outcomeOfRecord,
+  resumeFromServer,
+  type WarmupSummary,
+} from "./inflight.ts";
+import { intervalSpelling, spellingComparison } from "./interval-spelling.ts";
 import { hidesNoteLenses, LensSwitches } from "./LensSwitches.tsx";
-import { aloneLabel as aloneLabelOf, alonePlan } from "./listen.ts";
+import { aloneLabel as aloneLabelOf, alonePlan, stepComparison } from "./listen.ts";
+import { MeterPlayback } from "./MeterPlayback.tsx";
 import {
   type DrillPurpose,
   drillMachine,
@@ -77,7 +102,9 @@ import {
   type ResumeState,
   type StepsState,
   shownOutcome,
+  waitingForListeningTarget,
 } from "./machine.ts";
+import { meterInstruments } from "./meter-choice.ts";
 import {
   DICTATION_MODE_LABELS,
   type DictationMode,
@@ -86,25 +113,41 @@ import {
   dictationSurface,
   expectedText,
   expectedValueOf,
+  gridDifference,
+  rhythmGridText,
   type Surface,
+  sequenceCue,
   surfaceOf,
   type TrialOutcome,
+  tapFeedback,
   trialAnswerOf,
   wrongMarks,
 } from "./model.ts";
 import {
   answerPlan,
+  CODE_REVIEW_RATE,
   comparePlan,
   cuePlan,
+  gridTakePlan,
+  intervalReview,
   isFetTrial,
   keyOfTrial,
   minePlan,
+  presentationPlan,
   resolutionOf,
+  SOUND_REVIEW_RATE,
   stagingOf,
   targetMidisOf,
 } from "./plans.ts";
-import { type DrillRowState, drillLine, drillResultKey } from "./retry.ts";
-import { auditionCode, drillDeps, drillImplementations } from "./runtime.ts";
+import { quietHeardShortcut } from "./quiet-practice.ts";
+import {
+  AUTO_WRONG_GUARD_MS,
+  type DrillRowState,
+  drillLine,
+  drillResultKey,
+  isAutoWrongGuarded,
+} from "./retry.ts";
+import { auditionCode, drillDeps, drillImplementations, useLive } from "./runtime.ts";
 import { SetSummary } from "./SetSummary.tsx";
 import { SingPanel } from "./SingPanel.tsx";
 import { BarChart, SectionsBar } from "./StageEPanels.tsx";
@@ -118,13 +161,16 @@ import {
   RHYTHM_PITCH,
   staffAnswer,
 } from "./staff.ts";
+import { STEP_HINT } from "./step-hearing.ts";
 import { TapPanel } from "./TapPanel.tsx";
 import { KeyHighlight, TrialStaff } from "./TrialVisual.tsx";
+import { useCodeAnswer } from "./use-code-answer.ts";
 import type { DrillData } from "./use-drill-data.ts";
 import { usePlanPlayer } from "./use-plan-player.ts";
 import {
   bassLineCodeOf,
   bassLineTrialOf,
+  bassUsesNotes,
   bluesChartOf,
   formModeOf,
   foundBassOf,
@@ -154,6 +200,7 @@ import {
   outsideChordOf,
   outsideLine,
   pushLine,
+  referenceQualityLine,
   seventhFactsOf,
   seventhLine,
   wave6Alone,
@@ -185,9 +232,21 @@ export interface DrillRunnerProps {
   /** Shown in the header: the family's title, or the composite's. */
   title: string;
   warmupItemId?: string | null;
+  /** Exclude the melodies modelled in this item's sight-singing introduction. */
+  sightLines?: readonly string[];
   sessionId?: string | null;
+  /** The learner explicitly chose "Start the set" for the current activity. */
+  tapStarted?: boolean;
+  /** Only the session host puts this runner under its Pause overlay. */
+  inSession?: boolean;
+  /** Finished and awaiting Next in this exact session slot. */
+  summary?: WarmupSummary;
+  /** The storage key `WarmUp` saved `summary` under, so 404 eviction clears the exact entry. */
+  summaryKey?: string | null;
   /** Free practice: the level the staircase starts at. */
   practiceLevel?: number | null;
+  /** An optional focus chosen on the skill map. Never used for a scheduled review. */
+  practiceSkill?: string | null;
   /** Warm-up: open with an easy trial. */
   easyFirst?: boolean;
   /** FET sets: sung resolutions in this set (3 in the first set of the day, else 2). */
@@ -213,7 +272,7 @@ function instrumentsOf(trial: Trial<unknown>): string[] {
 function keyText(trial: Trial<unknown>): string | null {
   const k = keyOfTrial(trial);
   if (!k) return null;
-  return `${k.tonic.replace(/b$/, "♭").replace(/#$/, "♯")} ${k.mode}`;
+  return keyDisplay(k);
 }
 
 /**
@@ -227,44 +286,119 @@ export function DrillRunner(props: DrillRunnerProps) {
     warmupItemId: props.warmupItemId ?? null,
     familyIds: props.familyIds,
     purpose: props.purpose,
+    practiceSkill: props.practiceSkill ?? null,
   });
-  const [local] = useState(() => loadInflight(key));
-  const detail = useDrillSession(local?.session.id ?? null);
+  const [local] = useState(() => {
+    if (props.summary) return null;
+    const saved = loadInflight(key);
+    if (props.inSession && saved?.session.sessionId !== props.sessionId) return null;
+    return saved;
+  });
+  const id = props.summary?.finish.session.id ?? local?.session.id ?? null;
+  const detail = useDrillSession(id);
+  const saved = detail.data?.session;
+  const finished =
+    props.inSession &&
+    saved?.id === id &&
+    saved.finishedAt &&
+    saved.sessionId === props.sessionId &&
+    saved.purpose === props.purpose &&
+    saved.familyIds.join(",") === props.familyIds.join(",")
+      ? detail.data
+      : null;
   // Decided once: later renders (a refetch of the family data) must never touch the set that runs by then.
   const [settled, setSettled] = useState<{ resume: ResumeState | null } | null>(() =>
-    local ? null : { resume: null },
+    local || props.summary ? null : { resume: null },
   );
   useEffect(() => {
-    if (settled || !local || detail.isPending) return;
-    const notFound = detail.error instanceof OakApiError && detail.error.status === 404;
+    if (settled || detail.isPending || detail.isFetching) return;
+    // The server might have committed just before a reload, while the browser
+    // still had only the in-flight pointer. In either case never finish twice.
+    if (finished) {
+      const records = [...finished.trials].sort((a, b) => a.idx - b.idx);
+      setSettled({
+        resume: {
+          session: finished.session,
+          outcomes: records.map(outcomeOfRecord),
+          records,
+          ...(props.summary ? { finish: props.summary.finish } : {}),
+        },
+      });
+      return;
+    }
+    const notFound = isNotFoundError(detail.error);
+    if (!local) {
+      if (props.summary && notFound) {
+        if (props.summaryKey) clearWarmupSummary(props.summaryKey);
+        clearWarmupSummaryBySession(props.summary.finish.session.id);
+        setSettled({ resume: null });
+      }
+      return;
+    }
     const resume = resumeFromServer(local, detail.data ?? (notFound ? null : undefined));
     if (!resume) clearInflight(key);
     setSettled({ resume });
-  }, [settled, local, detail.isPending, detail.error, detail.data, key]);
+  }, [
+    settled,
+    local,
+    detail.isPending,
+    detail.isFetching,
+    detail.error,
+    detail.data,
+    key,
+    props.summary,
+    props.summaryKey,
+    finished,
+  ]);
+  if (!settled && props.summary && !detail.isPending && !detail.isFetching && !finished)
+    return (
+      <ErrorState
+        error={detail.error ?? new Error("Couldn’t load the finished set.")}
+        onRetry={() => void detail.refetch()}
+      />
+    );
   if (!settled)
     return (
       <Card className="p-6">
         <LoadingState rows={3} label="Picking up the set" />
       </Card>
     );
-  return <RunnerCore {...props} inflight={key} resume={settled.resume} />;
+  const { summary: _summary, ...restProps } = props;
+  const activeSummary = settled.resume?.finish ? props.summary : undefined;
+  return (
+    <RunnerCore
+      {...restProps}
+      {...(activeSummary ? { summary: activeSummary } : {})}
+      inflight={key}
+      resume={settled.resume}
+    />
+  );
 }
 
 function RunnerCore(props: DrillRunnerProps & { inflight: string; resume: ResumeState | null }) {
   const { data, purpose, familyIds } = props;
   const key = props.inflight;
+  // Finishing refreshes family history while the summary is visible. Compare with the
+  // same pre-set state used to plan the trials, before this set's credit was added.
+  const [startStates] = useState(() =>
+    props.summary ? new Map(props.summary.before.map((s) => [s.familyId, s])) : data.states,
+  );
+  const onFinishedRef = useRef(props.onFinished);
+  onFinishedRef.current = props.onFinished;
   const [machine] = useState(() =>
     drillMachine.provide(
       drillImplementations({
         registry: data.registry,
         defs: data.defs,
-        states: data.states,
-        profile: data.profile,
+        states: startStates,
+        sightLines: props.sightLines ?? [],
+        profile: props.summary ? { ...data.profile, quiet: props.summary.quiet } : data.profile,
         easyFirst: props.easyFirst ?? false,
         sungResolutions: props.sungResolutions ?? 2,
         practiceLevel: props.practiceLevel ?? null,
+        practiceSkill: props.practiceSkill ?? null,
         inflightKey: key,
-        ...(props.onFinished ? { onFinished: props.onFinished } : {}),
+        onFinished: (finish) => onFinishedRef.current?.(finish),
       }),
     ),
   );
@@ -275,6 +409,7 @@ function RunnerCore(props: DrillRunnerProps & { inflight: string; resume: Resume
       familyIds,
       warmupItemId: props.warmupItemId ?? null,
       sessionId: props.sessionId ?? null,
+      tapStarted: props.tapStarted ?? false,
       quiet: data.profile.quiet,
       tolCents: data.profile.singTolCents,
       resume,
@@ -288,21 +423,22 @@ function RunnerCore(props: DrillRunnerProps & { inflight: string; resume: Resume
   useEffect(() => {
     send({ type: "QUIET", quiet: liveQuiet });
   }, [liveQuiet, send]);
-  const thread = { subjectKind: "drill" as const, subjectId: familyIds.join("+") };
-  const region = useRef<HTMLDivElement>(null);
+  const thread = { subjectKind: "drill" as const, subjectId: ctx.session?.id ?? familyIds.join("+") };
+  const region = useRef<HTMLFieldSetElement>(null);
+  const [starts] = useState(() => new Set<StartAnswer>());
 
   // The tutor never sees a trial in progress (contracts §10.4); it opens again at the summary.
   useEffect(() => {
     setSubject({ thread, title: props.title, tutorOpen: false });
     return () => clearSubject(thread);
-  }, []);
+  }, [thread.subjectId, props.title]);
   const atSummary = snap.matches("summary");
   // At the summary the tutor gets the finished set, trial by trial (tutor/context.ts `debriefDrill`).
   useEffect(() => {
     if (atSummary)
       debriefDrill(thread, { family: props.title, trials: debriefTrials(ctx.trials, ctx.records) });
     else patchSubject(thread, { tutorOpen: false });
-  }, [atSummary]);
+  }, [atSummary, thread.subjectId, props.title]);
 
   if (snap.matches("loading"))
     return (
@@ -327,9 +463,16 @@ function RunnerCore(props: DrillRunnerProps & { inflight: string; resume: Resume
     );
   if (atSummary) {
     const def = data.defs.get(familyIds[0] as string) as FamilyDef;
+    // A reply lost after commit leaves the stored trial credits, but no
+    // finish payload. Use the same answered-trial filter as drills.finish.
+    const scored = ctx.records.filter(
+      (r) =>
+        !r.response.skipped && (!data.defs.get(r.familyId)?.mic || (r.modality ?? "normal") === "normal"),
+    );
+    const savedMean = scored.length ? scored.reduce((sum, r) => sum + r.credit, 0) / scored.length : 0;
     const result: SetResult = {
       drillSessionId: ctx.session?.id ?? null,
-      meanCredit: ctx.finish?.meanCredit ?? null,
+      meanCredit: ctx.finish?.meanCredit ?? (ctx.session?.finishedAt ? savedMean : null),
       finish: ctx.finish,
       outcomes: ctx.outcomes,
       lastLevel: ctx.trials[ctx.trials.length - 1]?.level ?? null,
@@ -337,13 +480,22 @@ function RunnerCore(props: DrillRunnerProps & { inflight: string; resume: Resume
     return (
       <SetSummary
         data={data}
+        before={ctx.session?.finishedAt && !ctx.finish ? null : (startStates.get(def.id) ?? null)}
         def={def}
         title={props.title}
         familyIds={familyIds}
         context={ctx}
         purpose={purpose}
         primary={
-          <Button variant="primary" size="lg" autoFocus onClick={() => props.onContinue(result)}>
+          <Button
+            variant="primary"
+            size="lg"
+            autoFocus
+            onClick={() => {
+              props.onContinue(result);
+              if (ctx.session?.finishedAt && !ctx.finish) clearInflight(key);
+            }}
+          >
             {props.continueLabel} <Kbd tone="inverse">Enter</Kbd>
           </Button>
         }
@@ -353,16 +505,45 @@ function RunnerCore(props: DrillRunnerProps & { inflight: string; resume: Resume
   }
   if (!ctx.current) return <LoadingState rows={2} />;
   return (
-    <div
+    <fieldset
       ref={region}
+      aria-label="Practice trial"
+      onKeyDown={(e) => {
+        // Audition controls disappear while playing. From the region or
+        // another playback button the next digit still reaches the sole pad.
+        if (
+          e.defaultPrevented ||
+          e.repeat ||
+          e.nativeEvent.isComposing ||
+          starts.size !== 1 ||
+          openDialog() ||
+          !snap.matches("trial")
+        )
+          return;
+        const target = e.target;
+        if (
+          !(target instanceof HTMLElement) ||
+          (target !== e.currentTarget && !target.closest("[data-drill-audition]"))
+        )
+          return;
+        for (const start of starts) start(e);
+      }}
       tabIndex={-1}
       {...keyScope("answer-pad")}
-      className="outline-none"
+      className="min-w-0 outline-none"
       data-testid="drill-runner"
     >
       {/* A practice take ("Try again") opens the same trial afresh: a new answer, nothing carried over. */}
-      <TrialView key={`${ctx.index}:${ctx.retries}`} props={props} snap={snap} send={send} region={region} />
-    </div>
+      <AnswerNavigation value={{ starts, next: null }}>
+        <TrialView
+          key={`${ctx.index}:${ctx.retries}`}
+          props={props}
+          snap={snap}
+          send={send}
+          region={region}
+        />
+      </AnswerNavigation>
+    </fieldset>
   );
 }
 
@@ -390,7 +571,7 @@ function TrialView({
   props: DrillRunnerProps;
   snap: Snap;
   send: Send;
-  region: React.RefObject<HTMLDivElement | null>;
+  region: React.RefObject<HTMLFieldSetElement | null>;
 }) {
   const { data } = props;
   const lenses = useLenses();
@@ -411,14 +592,26 @@ function TrialView({
     snap.matches({ trial: "cueing" }) ||
     snap.matches({ trial: "bassAlone" });
   const answering = snap.matches({ trial: "answering" });
-  // A sung trial waits for Start (clarity pass, 2026-11-22): nothing plays and the mic stays closed until then.
+  // Timed taps and live singing can wait here, before playback or capture begins.
   const ready = snap.matches({ trial: "ready" });
   const singingPart = snap.matches({ trial: "singingPart" });
   const auditioning = snap.matches({ feedback: "auditioning" });
   const resolving = snap.matches({ resolution: "running" });
   const imagining = snap.matches({ resolution: "imagining" });
   const fet = isFetTrial(trial);
+  const waitingTarget = !inFeedback && waitingForListeningTarget(ctx);
+  const waitingShape = waitingTarget && trial.params.ui === "contour";
   const harmony = isHarmonyTrial(trial);
+  const bassEcho = trial.family === "fam.har.sing-bass";
+  // The first echoes have guide notes. Once chords join in, let the ear find the bass
+  // before showing the learner its pitches alongside the take.
+  const hideBassPitches = bassEcho && harmony && !inFeedback;
+  // Only the introductory sight-singing level names the degrees before the take.
+  const readFromStaff =
+    trial.params.singMode === "sight" && trial.params.degreeLabels === false && !inFeedback;
+  const echo = trial.family === "fam.mel.echo";
+  const singInterval = trial.family === "fam.int.sing";
+  const singByEar = (echo || singInterval) && trial.level > 1 && !inFeedback;
   // Rhythm and form families label no pitch: the note lenses would switch nothing on screen, so they are not shown.
   const unlabelled = hidesNoteLenses(def);
   // Stage D chord dictation: bass → quality → numerals, one step open at a time (the last one is the answer).
@@ -439,7 +632,10 @@ function TrialView({
     isBassTrial(trial) ? "degrees" : preferredDictationMode(dictModes),
   );
   const bassMode = isBassTrial(trial) && dictModes.length > 0;
-  const lineTrial = bassMode && dictMode !== "degrees" ? bassLineTrialOf(trial) : null;
+  const lineTrial = useMemo(
+    () => (bassMode && dictMode !== "degrees" ? bassLineTrialOf(trial) : null),
+    [bassMode, dictMode, trial],
+  );
   // The trial a written answer is read against (the bass line of a bass trial, else the trial itself).
   const answerTrial = lineTrial ?? trial;
   const formMode = formModeOf(trial);
@@ -476,13 +672,29 @@ function TrialView({
     (lineStaged && lineStep === "line" && spec?.ui !== "degree-pad");
   // A staff answer is graded (and played back as "mine") as the code it spells (staff.ts).
   const staffTrial = spec?.ui === "staff-input";
+  const written = useCodeAnswer(
+    answerTrial,
+    spec?.ui === "code" && !inFeedback && typeof value === "string" && value !== spec.starter ? value : null,
+  );
   const mine =
     dictation && !inFeedback
-      ? mineOf(answerTrial, staffTrial ? staffAnswer(answerTrial, String(value ?? ""))?.text?.[0] : value)
+      ? spec?.ui === "code"
+        ? written.mine
+        : mineOf(answerTrial, staffTrial ? staffAnswer(answerTrial, String(value ?? ""))?.text?.[0] : value)
       : null;
   // A full pad checks itself, except in dictation (the learner plays theirs back first) and in a staged trial
   // (each step is checked with Enter).
   const autoSubmit = spec !== null && AUTO_SUBMIT_KINDS.includes(spec.ui) && !dictation && !steps;
+  const autoWrong =
+    autoSubmit &&
+    inFeedback &&
+    outcome != null &&
+    !outcome.result.correct &&
+    !outcome.result.skipped &&
+    !outcome.revealed;
+  const autoWrongAt = useRef<number | null>(null);
+  if (autoWrong && autoWrongAt.current === null) autoWrongAt.current = performance.now();
+  else if (!autoWrong && autoWrongAt.current !== null) autoWrongAt.current = null;
   const isSing = surface.kind === "sing";
   // Wave 7: a sung trial in Quiet mode is heard in the head while it plays (the mic never opens), then Space.
   const quietSing = isSing && quietNow;
@@ -491,7 +703,15 @@ function TrialView({
   const micRow = ctx.micError !== null && !inFeedback;
   const total = ctx.source?.total ?? 0;
   const hasCue = !isTap && !isSing && cuePlan(trial, data.profile) !== null;
-  const cueLabel = Number(trial.params.cueBars ?? 0) > 0 || harmony ? "Cadence" : "Hear the key";
+  const codeCue = codeReference(trial);
+  const homeChord = hasCue && (presenting || answering) ? homeCueLocation(trial) : null;
+  const cueLabel =
+    codeCue?.label ??
+    (trial.cue.countInBars > 0
+      ? "Count-in"
+      : Number(trial.params.cueBars ?? 0) > 0 || harmony
+        ? "Cadence"
+        : "Hear the key");
   // A sung part before the pick (the roots of a bass-degree trial): never in Quiet mode.
   const sungPartOffered = isBassTrial(trial) && !quietNow;
   // The bass line by itself before the answer (a bass trial, a staged bass step): counts as a replay.
@@ -500,8 +720,36 @@ function TrialView({
   const sungPart = ctx.sungPart;
   // A trial read from the page (playFirst: false) is not played before the answer: its sound is the reveal.
   const staged = stagingOf(trial, data.profile);
+  const sungListen = sungListenLabels(trial);
+  const replayLabel = sungListen?.again ?? "Hear it again";
   // A chord trial's "answer" is the passage itself (Hear it again): its own listening is bass, broken, in its key.
-  const audibleAnswer = !harmony && answerPlan(trial).events.length > 0;
+  const interval = inFeedback ? intervalReview(trial) : null;
+  const stepsListen = inFeedback ? stepComparison(trial) : null;
+  const spellingPair = inFeedback ? spellingComparison(trial, outcome, data.completed.has("U04.L02")) : null;
+  const playingPair = player.playing === "spelling-pair";
+  const exampleLabel = useLive((s) => (ctx.audition === "answer" ? s.exampleLabel : null));
+  const audibleAnswer =
+    trial.family === "fam.pit.steps"
+      ? stepsListen !== null
+      : (!harmony || bassEcho) && answerPlan(trial).events.length > 0;
+  const answerListenLabel = codeCue
+    ? `Play at ${Math.round(CODE_REVIEW_RATE * 100)}%`
+    : trial.family === "fam.snd.params"
+      ? `Play at ${Math.round(SOUND_REVIEW_RATE * 100)}%`
+      : (sungListen?.answer ??
+        interval?.answerLabel ??
+        stepsListen?.label ??
+        (fet ? "Hear it resolve" : bassEcho ? "Hear it in your range" : "Hear the answer"));
+  const listenLabel = spellingPair
+    ? playingPair
+      ? "Stop comparison"
+      : "Hear minor then major"
+    : answerListenLabel;
+  const playAnswer = () => {
+    if (!spellingPair) send({ type: "AUDITION", what: "answer" });
+    else if (playingPair) player.stop();
+    else player.play("spelling-pair", spellingPair.plan);
+  };
   const canReplay = inFeedback
     ? !resolving && (staged.stimulus !== null || audibleAnswer)
     : answering && (isTap || isSing || staged.stimulus !== null);
@@ -512,8 +760,11 @@ function TrialView({
   const prevLevel = ctx.index > 0 ? ctx.trials[ctx.index - 1]?.level : undefined;
   const levelMove =
     props.purpose === "practice" && prevLevel !== undefined ? levelMoveText(prevLevel, trial.level) : null;
+  const repair = props.purpose === "repair" ? repairSkill(ctx.session?.focus[trial.family]) : null;
+  const focusName = repair ? data.content.skills.nodes.find((s) => s.id === repair)?.name : null;
   const setLevel = ctx.session?.levels[trial.family] ?? trial.level;
   const shownLevel = props.purpose === "practice" ? trial.level : setLevel;
+  const reviewLevel = mixedLevelText(shownLevel, trial.level);
   const replayLimit = trial.cue.replays;
   // Wave 5, stage E: after every answer, the thing alone and the thing in context (the passage again), and where
   // it helps the other version (the other feel, the chord without its seventh) or the scale it was in.
@@ -527,9 +778,31 @@ function TrialView({
     wave6Alone(trial) !== null ||
     (!harmony && stageEFamily && alonePlan(trial) !== null);
   const aloneLabel = aloneLabelOf(trial);
-  const near = inFeedback
-    ? (wave7Near(trial, def, ctx.captured.answer) ?? nearMissOf(trial, def, ctx.captured.answer))
-    : null;
+  const follow =
+    snap.matches("feedback") && outcome && !outcome.result.skipped
+      ? (followUpOf(trial, def) ?? wave7FollowUp(trial))
+      : null;
+  const [reply, setReply] = useState<{ pick: string | null } | null>(null);
+  // Keep the first grade and listening controls. The key ribbon, chord
+  // chart and even the name of the comparison can answer the ear question.
+  const pendingEar = follow !== null && reply === null;
+  const hideComparison = pendingEar && !wave7;
+  const near = useMemo(
+    () =>
+      inFeedback && !hideComparison
+        ? (wave7Near(trial, def, ctx.captured.answer) ?? nearMissOf(trial, def, ctx.captured.answer))
+        : null,
+    [inFeedback, hideComparison, trial, def, ctx.captured.answer],
+  );
+  const comparingMeters = auditioning && ctx.audition === "near" ? near?.counts : null;
+  const count = inFeedback ? countReview(trial) : null;
+  const instruments = !inFeedback
+    ? []
+    : trial.family === "fam.rhy.meter"
+      ? meterInstruments(trial, ctx.audition === "alone")
+      : sungListen
+        ? [...new Set(presentationPlan(staged).events.map((e) => e.value.s))]
+        : instrumentsOf(trial);
   // Wave 7: a two-lane take (one hand per pulse), the rhythm drawn as lanes once answered (the clave grid and the
   // pulse lanes follow their track lenses; an odd bar's groups are the answer itself), a sung trial in Quiet mode.
   const tapLanes = tapLanesOf(trial);
@@ -549,13 +822,6 @@ function TrialView({
         : ([] as const);
   const lean = chromaticAskedOf(trial) !== null;
   const keyChange = inFeedback ? keyChangeOf(trial) : null;
-  const follow =
-    snap.matches("feedback") && outcome && !outcome.result.skipped
-      ? (followUpOf(trial, def) ?? wave7FollowUp(trial))
-      : null;
-  const [followPick, setFollowPick] = useState<string | null>(null);
-  // Wave 7: "which key did it land in?" is asked by ear, so the key and the chords stay unsaid until it is answered.
-  const keyAsked = follow !== null && followPick === null && wave7FollowUp(trial) !== null;
   const otherLabel =
     trial.family === "fam.rhy.swing"
       ? playedSwung(trial)
@@ -593,15 +859,13 @@ function TrialView({
       (globalThis as { __oakDrillLanes?: unknown }).__oakDrillLanes = tapLanesOf(trial);
       // Wave 5: a bass trial's roots and its line as the learner would write it in code.
       const line = isBassTrial(trial) ? bassLineTrialOf(trial) : null;
-      const ak = line?.params.answerKey as { key: KeySpec; octave: number } | undefined;
-      (globalThis as { __oakDrillBassLine?: unknown }).__oakDrillBassLine =
-        line && ak && bassLineCodeOf(trial)
-          ? {
-              code: `${bassLineCodeOf(trial)}.scale("${ak.key.tonic}${ak.octave}:${ak.key.mode}")`,
-              roots: rootsOf(trial),
-              staged: isBassLineTrial(trial),
-            }
-          : null;
+      (globalThis as { __oakDrillBassLine?: unknown }).__oakDrillBassLine = line?.params.answerCode
+        ? {
+            code: line.params.answerCode,
+            roots: rootsOf(trial),
+            staged: isBassLineTrial(trial),
+          }
+        : null;
     }
   }, [trial, def]);
 
@@ -637,7 +901,27 @@ function TrialView({
 
   // After the quiet "I heard it" button goes, focus comes back to the region (Enter moves on).
   // Wave 7: a sung trial in Quiet mode keeps focus on its "I heard it" button until it is answered.
-  // A trial waiting for Start keeps focus on Start (its autoFocus), so the next action shows its focus ring.
+  // The Pause overlay makes the trial inert, so restore Start focus when the overlay goes away.
+  const sessionPaused = useRunnerView((v) => props.inSession === true && v.paused);
+  // A slow comparison must not start over the question when Replay, a cue or Pause wins the race.
+  const stopAudition = player.stop;
+  const pairAvailable = !!spellingPair && !sessionPaused;
+  useEffect(() => {
+    if (sessionPaused) stopAudition();
+  }, [sessionPaused, stopAudition]);
+  useEffect(() => {
+    if (playingPair && !pairAvailable) stopAudition();
+  }, [playingPair, pairAvailable, stopAudition]);
+  useEffect(() => {
+    if (dictation && !answering) stopAudition();
+  }, [dictation, answering, stopAudition]);
+  const startButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!ready) return;
+    useLive.getState().reset();
+    if (!sessionPaused) startButton.current?.focus();
+  }, [ready, sessionPaused]);
+
   useEffect(() => {
     if (ready || imagining || (quietSing && !inFeedback)) return;
     if (inFeedback || isTap || isSing) region.current?.focus({ preventScroll: true });
@@ -645,8 +929,10 @@ function TrialView({
 
   // The session's Pause (Alt+P) puts the page under an overlay: a sung part listening then stops at once (it
   // counts as skipped, no penalty), so the mic is never live behind "Paused".
-  const sessionPaused = useRunnerView((v) => v.paused);
   const listening = (isSing && !quietSing && (presenting || answering)) || resolving || singingPart;
+  useEffect(() => {
+    if (sessionPaused && isTap && presenting) send({ type: "PAUSE_TAP" });
+  }, [sessionPaused, isTap, presenting, send]);
   useEffect(() => {
     if (sessionPaused && listening) {
       player.stop();
@@ -658,6 +944,7 @@ function TrialView({
   // (app/src/voice/recheck.ts), shown under the feedback; once per trial.
   const reported = useRef(false);
   const footer = useRef<HTMLElement>(null);
+  const verdictRef = useRef<HTMLDivElement>(null);
   const verdictId = useId();
   useEffect(() => {
     if (!outcome || !isSing || reported.current || outcome.result.skipped) return;
@@ -687,6 +974,7 @@ function TrialView({
 
   const complete = (v: AnswerValue | null): boolean => {
     if (!spec || v === null) return false;
+    if (spec.ui === "code") return typeof v === "string" && !!v.trim() && v !== spec.starter;
     if (step === "quality") {
       const qs = v as (ChordQuality | undefined)[];
       return qs.length === qualityCount && qs.every((q) => q !== undefined);
@@ -694,7 +982,7 @@ function TrialView({
     return isComplete(spec, v);
   };
   const submit = (v: AnswerValue | null = value) => {
-    if (!spec || v === null) return;
+    if (waitingTarget || !spec || v === null) return;
     if (!complete(v)) return;
     player.stop();
     const answer =
@@ -704,13 +992,26 @@ function TrialView({
           ? staffAnswer(answerTrial, v as string)
           : trialAnswerOf(trial, spec, v);
     if (answer === null) return;
+    if (spec.ui === "code") {
+      written.check((performed) => send({ type: "SUBMIT", answer, performed }));
+      return;
+    }
     // An inner step (bass, quality) is checked on its own; the last step is the trial's answer.
     send(innerStep ? { type: "STEP_CHECK", answer } : { type: "SUBMIT", answer });
   };
   const change = (v: AnswerValue) => {
+    if (waitingTarget) return;
     setValue(v);
     if (autoSubmit && spec && complete(v)) submit(v);
   };
+
+  const heardShortcut = quietHeardShortcut({
+    imagining,
+    quietSing,
+    targetFailed: ctx.targetFailed,
+    presenting,
+    answering,
+  });
 
   const bindings: Binding[] = [
     {
@@ -718,7 +1019,7 @@ function TrialView({
       keys: "R",
       scope: "answer-pad",
       group: "Drills",
-      description: "Hear it again",
+      description: replayLabel,
       when: () => canReplay,
       run: () => (inFeedback ? send({ type: "AUDITION", what: "again" }) : send({ type: "REPLAY" })),
     },
@@ -727,7 +1028,7 @@ function TrialView({
       keys: "Space",
       scope: "answer-pad",
       group: "Drills",
-      description: "Hear it again (when no button has focus)",
+      description: `${replayLabel} (when no button has focus)`,
       when: (k) => !k.onControl && canReplay,
       run: () => (inFeedback ? send({ type: "AUDITION", what: "again" }) : send({ type: "REPLAY" })),
     },
@@ -736,7 +1037,7 @@ function TrialView({
       keys: "C",
       scope: "answer-pad",
       group: "Drills",
-      description: "Cadence (or the key) again",
+      description: codeCue?.label ?? "Cadence (or the key) again",
       when: () => hasCue && (answering || snap.matches({ feedback: "idle" })),
       run: () => (inFeedback ? send({ type: "AUDITION", what: "cue" }) : send({ type: "CUE" })),
     },
@@ -745,9 +1046,9 @@ function TrialView({
       keys: "A",
       scope: "answer-pad",
       group: "Drills",
-      description: fet ? "Hear it resolve" : "Hear the answer",
-      when: () => snap.matches("feedback") && audibleAnswer,
-      run: () => send({ type: "AUDITION", what: "answer" }),
+      description: listenLabel,
+      when: () => snap.matches("feedback") && (audibleAnswer || pairAvailable),
+      run: playAnswer,
     },
     {
       id: "drill-compare",
@@ -763,10 +1064,11 @@ function TrialView({
       keys: "P",
       scope: "answer-pad",
       group: "Drills",
-      description: "Play mine (dictation)",
+      description: "Play or stop mine (dictation)",
       when: (k) => !k.inEditable && answering && mine !== null,
       run: () => {
-        if (mine) player.play("mine", minePlan(trial, mine));
+        if (player.playing === "mine") player.stop();
+        else if (mine) player.play("mine", minePlan(trial, mine));
       },
     },
     {
@@ -774,7 +1076,7 @@ function TrialView({
       keys: "V",
       scope: "answer-pad",
       group: "Drills",
-      description: "Sing the roots before you pick them",
+      description: "Sing the bass before you pick the degrees",
       when: (k) => !k.inEditable && answering && sungPartOffered,
       run: () => send({ type: "SING_PART" }),
     },
@@ -784,7 +1086,8 @@ function TrialView({
       scope: "answer-pad",
       group: "Drills",
       description: "Hear the bass alone",
-      when: () => (snap.matches("feedback") && harmony) || bassAloneNow,
+      when: () =>
+        ((snap.matches("feedback") && harmony) || bassAloneNow) && trial.family !== "fam.chd.quality-7th",
       run: () =>
         snap.matches("feedback") ? send({ type: "AUDITION", what: "bass" }) : send({ type: "BASS_ALONE" }),
     },
@@ -833,7 +1136,7 @@ function TrialView({
       when: () => snap.matches("feedback") && near !== null,
       run: () => send({ type: "AUDITION", what: "near" }),
     },
-    ...(follow && followPick === null
+    ...(follow && pendingEar
       ? follow.options.map(
           (o, i): Binding => ({
             id: `drill-follow-${i + 1}`,
@@ -842,7 +1145,7 @@ function TrialView({
             group: "Drills",
             description: `One more for the ear: ${o.label}`,
             when: (k) => !k.inEditable && snap.matches("feedback"),
-            run: () => setFollowPick(o.id),
+            run: () => setReply({ pick: o.id }),
           }),
         )
       : []),
@@ -861,7 +1164,7 @@ function TrialView({
       scope: "answer-pad",
       group: "Drills",
       description: "Heard it in my head (Quiet mode)",
-      when: () => imagining || (quietSing && (presenting || answering)),
+      when: () => heardShortcut.active,
       run: () => send({ type: "HEARD" }),
     },
     {
@@ -870,7 +1173,11 @@ function TrialView({
       scope: "answer-pad",
       group: "Drills",
       description: "Check, or next trial",
-      when: (k) => !k.onControl && (inFeedback ? !resolving : answering && spec !== null),
+      when: (k) =>
+        !k.onControl &&
+        (inFeedback
+          ? !resolving && !(autoWrong && isAutoWrongGuarded(autoWrongAt.current, performance.now()))
+          : answering && spec !== null),
       run: () => (imagining ? send({ type: "HEARD" }) : inFeedback ? send({ type: "NEXT" }) : submit()),
     },
     {
@@ -879,7 +1186,8 @@ function TrialView({
       scope: "answer-pad",
       group: "Drills",
       description: "Skip the sung part (no penalty)",
-      when: () => (isSing && (ready || presenting || answering)) || resolving || imagining || singingPart,
+      when: () =>
+        (isSing && (ready || presenting || answering)) || micRow || resolving || imagining || singingPart,
       run: () => send({ type: "SKIP_SUNG" }),
     },
     {
@@ -887,8 +1195,8 @@ function TrialView({
       keys: "Enter",
       scope: "answer-pad",
       group: "Drills",
-      description: "Start the sung trial",
-      when: (k) => !k.onControl && ready,
+      description: isTap ? "Start the tapping trial" : "Start the sung trial",
+      when: (k) => !k.onControl && ready && !sessionPaused,
       run: () => send({ type: "START" }),
     },
   ];
@@ -897,17 +1205,19 @@ function TrialView({
     bindings.filter(
       (b) =>
         (b.id !== "drill-cue" || hasCue) &&
+        (b.id !== "drill-start" || ready) &&
         (b.id !== "drill-compare" || compare !== null) &&
         (b.id !== "drill-skip-sung" || isSing || trial.params.sungResolution === true || sungPartOffered) &&
         (b.id !== "drill-play-mine" || dictation) &&
         (b.id !== "drill-sing-part" || sungPartOffered) &&
-        (!["drill-bass", "drill-arpeggio"].includes(b.id) || harmony) &&
+        (b.id !== "drill-bass" || (harmony && trial.family !== "fam.chd.quality-7th")) &&
+        (b.id !== "drill-arpeggio" || harmony) &&
         (b.id !== "drill-context" || contextOk) &&
         (b.id !== "drill-alone" || aloneOk) &&
         (b.id !== "drill-other" || otherLabel !== null) &&
         (b.id !== "drill-near" || near !== null) &&
         (b.id !== "drill-scale" || scaleOk) &&
-        (b.id !== "drill-heard" || imagining),
+        (b.id !== "drill-heard" || heardShortcut.registered),
     ),
   );
 
@@ -920,9 +1230,54 @@ function TrialView({
         ? formMode.expected
         : expectedValueOf(spec, expected);
   const stepResult = steps && (step || lineStep) ? steps.results[(step ?? lineStep) as ChordStep] : undefined;
+  // Editing one chord clears its mark without hiding the others.
+  const checked = stepResult?.answer?.qualities ?? stepResult?.answer?.degrees;
+  const stepMarks =
+    innerStep && stepResult && !stepResult.passed && stepResult.tries > 0
+      ? stepResult.marks.map((ok, i) =>
+          checked && Array.isArray(value) && checked[i] !== value[i] ? undefined : ok,
+        )
+      : null;
+  const stepCorrection =
+    stepResult && stepMarks?.some((ok) => ok !== undefined) && (step || lineStep)
+      ? stepMarks.includes(undefined)
+        ? "The remaining marks are from your last check. Check again when you’re ready."
+        : stepRetryText(lineStep ? "bass" : (step as ChordStep), stepResult.marks)
+      : null;
+  // Keep the verdict banner clearly above the sticky footer when feedback appears on shorter viewports (1280×800).
+  // Oak scrolls inside <main overflow-auto>, not window, so scroll the nearest scrollable ancestor after layout.
+  useEffect(() => {
+    if (!outcome && !stepCorrection) return;
+    const el = verdictRef.current;
+    const bar = footer.current;
+    if (!el || !bar || typeof window === "undefined") return;
+    const scrollIt = () => {
+      const vRect = el.getBoundingClientRect();
+      const fRect = bar.getBoundingClientRect();
+      const overlap = vRect.bottom - (fRect.top - 12);
+      if (overlap <= 0) return;
+      const delta = Math.ceil(overlap);
+      let node: HTMLElement | null = el.parentElement;
+      while (node) {
+        const oy = window.getComputedStyle(node).overflowY;
+        if ((oy === "auto" || oy === "scroll") && node.scrollHeight > node.clientHeight + 1) {
+          node.scrollTop += delta;
+          return;
+        }
+        node = node.parentElement;
+      }
+      if (typeof window.scrollBy === "function") window.scrollBy(0, delta);
+    };
+    const raf =
+      typeof window.requestAnimationFrame === "function" ? window.requestAnimationFrame(scrollIt) : null;
+    if (raf === null) scrollIt();
+    return () => {
+      if (raf !== null && typeof window.cancelAnimationFrame === "function") window.cancelAnimationFrame(raf);
+    };
+  }, [outcome, stepCorrection]);
   const feedback: AnswerFeedback = innerStep
-    ? stepResult && !stepResult.passed && stepResult.tries > 0
-      ? { state: "wrong", marks: stepResult.marks.map((ok, part) => ({ part, ok })) }
+    ? stepCorrection && stepMarks
+      ? { state: "wrong", marks: stepMarks.flatMap((ok, part) => (ok === undefined ? [] : [{ part, ok }])) }
       : { state: "idle" }
     : !outcome
       ? { state: "idle" }
@@ -939,24 +1294,47 @@ function TrialView({
   const Widget = spec ? drillWidgetFor(spec) : null;
   // After a key change every chord is read in the key in force at its bar, never in the first key.
   const chordLabels =
-    harmony && inFeedback
+    harmony && inFeedback && !pendingEar
       ? keyChange?.to
         ? keyChangeLabels(trial, lenses.chords.shown)
         : slotLabels(trial, lenses.chords.shown)
       : [];
-  const stage = imagining
-    ? "Hear it in your head, then press Space."
-    : tapLanes && ctx.stage === "respond"
-      ? "Your turn: F for the left hand, J for the right."
-      : quietSing && ctx.stage === "listen"
-        ? "Hear it in your head while it plays…"
-        : stageText(ctx.stage, trial.params.mode);
+  const stage =
+    echo && ctx.stage === "cue"
+      ? "Listen to the chords. The melody comes next."
+      : sungListen && ctx.stage === "listen"
+        ? echo && quietSing
+          ? "Listen to the whole melody. When it stops, echo it silently."
+          : `${sungListen.listen} Leave one quiet beat.`
+        : imagining
+          ? "Hear it in your head, then press Space."
+          : tapLanes && ctx.stage === "respond"
+            ? "Your turn: F for the left hand, J for the right."
+            : quietSing && ctx.stage === "listen"
+              ? bassEcho
+                ? "Follow the bass…"
+                : "Hear it in your head while it plays…"
+              : trial.family === "fam.rhy.pulse" && ctx.stage === "listen"
+                ? "Listening · Count four beats, then start tapping on the next beat."
+                : ctx.stage === "cue" && codeCue
+                  ? codeCue.label
+                  : stageText(ctx.stage, trial.params.mode);
   const auditionText =
     ctx.audition === "resolve"
       ? "Hear it walk home…"
       : ctx.audition === "compare"
-        ? "Yours, then it…"
-        : "Playing…";
+        ? isTap
+          ? "Your taps first, then Oak’s rhythm"
+          : spec?.ui === "grid"
+            ? "Your hits first, then Oak’s rhythm"
+            : singInterval
+              ? "Your pitch first, then the target"
+              : isSing
+                ? "Your pitches first, then the melody"
+                : harmony
+                  ? "Your chord first, then Oak’s chord"
+                  : "Your answer first, then Oak’s answer"
+        : (exampleLabel ?? "Playing…");
   const showKey = typeof trial.params.showKey === "number" ? trial.params.showKey : null;
   // The result row (docs/design/retry.md §2.2, §3.3): which result is on screen, and the primary's words. Its
   // primary keeps the drill's own test id ("next-trial"), which the drill, session and review suites address.
@@ -966,6 +1344,28 @@ function TrialView({
       ? "resolution"
       : "running";
   const resultKey = drillResultKey({ index: ctx.index, retries: ctx.retries, state: rowState });
+  // After an auto-submitted wrong answer, hold auto-focus on Next trial for AUTO_WRONG_GUARD_MS so a habitual
+  // pick -> Enter cannot advance before the learner sees the reveal, then hand focus over if they stayed idle.
+  useEffect(() => {
+    if (!autoWrong) return;
+    const elapsed = autoWrongAt.current === null ? 0 : performance.now() - autoWrongAt.current;
+    const wait = Math.max(0, AUTO_WRONG_GUARD_MS - elapsed);
+    const id = window.setTimeout(() => {
+      if (openDialog()) return;
+      const active = document.activeElement;
+      const stillIdle =
+        active === null ||
+        active === document.body ||
+        active === region.current ||
+        (active instanceof Element && active.closest("[data-answer]") !== null);
+      if (stillIdle) {
+        footer.current
+          ?.querySelector<HTMLButtonElement>('[data-testid="next-trial"]:not(:disabled)')
+          ?.focus();
+      }
+    }, wait);
+    return () => window.clearTimeout(id);
+  }, [autoWrong, resultKey, region]);
   const continueLabel =
     snap.matches("feedback") && trial.params.sungResolution === true && !ctx.outcomes[ctx.index]?.revealed
       ? lean
@@ -991,14 +1391,31 @@ function TrialView({
           <p className="text-sm text-text-2">
             {props.position ? `Set ${props.position.index + 1} of ${props.position.total} · ` : ""}
             {props.title}
+            {focusName && ` · ${focusName}`}
           </p>
           <h2 className="text-h3" data-testid="trial-prompt">
-            {bassMode
-              ? BASS_LINE_PROMPTS[dictMode]
-              : dictModes.length > 0
-                ? DICTATION_PROMPTS[dictMode]
-                : promptOf(trial, def)}
+            {bassMode ? (
+              bassLinePrompt(dictMode, bassUsesNotes(trial), lineStep === "bass")
+            ) : dictModes.length > 0 ? (
+              dictationPrompt(trial, dictMode)
+            ) : quietSing && bassEcho ? (
+              "Listen for the bass line."
+            ) : (
+              <InlineCodeText text={promptOf(trial, def)} />
+            )}
           </h2>
+          {homeChord && (
+            <p className="mt-0.5 text-sm text-text-2" data-testid="degree-home-guide">
+              Find home (1{solfegeShown ? ", do" : ""}) in the lowest note of the {homeChord} chord. Keep it
+              in mind or hum it in your range. {answering && "C replays just the chords."}
+            </p>
+          )}
+          {codeCue && !inFeedback && (
+            <p className="mt-0.5 text-sm text-text-2" data-testid="code-guide">
+              {codeCue.guide}
+            </p>
+          )}
+          {reviewLevel && <p className="mt-0.5 text-sm text-text-2">{reviewLevel}</p>}
           {steps && step && !inFeedback && (
             <p className="mt-0.5 text-sm text-text-2" data-testid="step-prompt">
               {STEP_PROMPTS[step]}
@@ -1011,7 +1428,13 @@ function TrialView({
           )}
         </div>
         <div className="flex items-center gap-3">
-          <Chip title={props.purpose === "practice" ? "Free practice adapts the level as you go" : undefined}>
+          <Chip
+            title={
+              props.purpose === "practice" && !props.practiceSkill
+                ? "Free practice adapts the level as you go"
+                : undefined
+            }
+          >
             Level {shownLevel} of {def.levels.length}
           </Chip>
           <span className="text-sm tabular-nums text-text-2" data-testid="trial-counter">
@@ -1023,11 +1446,17 @@ function TrialView({
 
       <Card
         className={clsx(
-          "flex flex-col items-center justify-center gap-3 p-5 text-center",
-          // Once answered, a panel with nothing to look at gives its height to the answer and the listening.
-          inFeedback && !chart && !keyChange && sections.length === 0 && trial.params.showStaff !== true
-            ? "min-h-24"
-            : "min-h-36",
+          "flex flex-col items-center justify-center gap-3 text-center",
+          // Keep audio-only stimulus panels compact so tall answer widgets (staff input + shortcut hint + feedback)
+          // clear the sticky footer at 1280×800 without overlap; give full height when a visual lives in the card.
+          chart ||
+            keyChange ||
+            (sections.length > 0 && inFeedback) ||
+            trial.params.showStaff === true ||
+            showKey !== null ||
+            (lanesShown && Boolean(lanesDrawing))
+            ? "min-h-36 p-5"
+            : "min-h-20 p-4",
         )}
         data-testid="stimulus-panel"
       >
@@ -1038,24 +1467,55 @@ function TrialView({
               className="size-2.5 animate-pulse rounded-full bg-accent reduced:animate-none"
             />
           )}
-          <span data-testid="stage-text">
-            {stage ??
-              (inFeedback
-                ? auditioning
-                  ? auditionText
-                  : "Listen back, try again, or move on."
-                : answering
-                  ? quietSing
-                    ? "Hear it in your head, then press Space."
-                    : isTap || isSing
-                      ? "Ready."
-                      : "Your turn."
-                  : snap.matches({ trial: "bassAlone" })
-                    ? "The bass alone…"
-                    : ready
-                      ? "Press Start when you are ready: you hear the note, then sing it back."
-                      : "Getting ready…")}
-          </span>
+          {answering && ctx.targetFailed && canReplay ? (
+            <span data-testid="stage-text">
+              {singInterval
+                ? "The starting note didn’t finish."
+                : echo || trial.params.ui === "contour"
+                  ? "The full melody didn’t play."
+                  : "The sound stopped before the question."}{" "}
+              No replay used. Press R to retry.
+            </span>
+          ) : waitingShape ? (
+            <span data-testid="stage-text">Listen through the last note. Then choose the shape.</span>
+          ) : waitingTarget ? (
+            <span data-testid="stage-text">
+              Setting the key… Wait for{" "}
+              {Array.isArray(trial.params.steps) && trial.params.steps.length > 1
+                ? "the melody."
+                : "your note."}
+            </span>
+          ) : fet && snap.matches({ trial: "presenting" }) && ctx.targetPlay === "heard" ? (
+            <span data-testid="stage-text">Answer now, or keep listening.</span>
+          ) : inFeedback && trial.family === "fam.int.spell" ? (
+            <span data-testid="stage-text">{spellingPair?.description ?? "Try again or move on."}</span>
+          ) : comparingMeters ? (
+            <MeterPlayback counts={comparingMeters} />
+          ) : count ? (
+            <CountPlayback
+              review={count}
+              playing={auditioning ? (ctx.audition === "answer" ? "slow" : "original") : null}
+            />
+          ) : (
+            <span data-testid="stage-text">
+              {stage ??
+                (inFeedback
+                  ? auditioning
+                    ? auditionText
+                    : "Listen back, try again, or move on."
+                  : answering
+                    ? quietSing
+                      ? "Hear it in your head, then press Space."
+                      : isTap || isSing
+                        ? "Ready."
+                        : "Your turn."
+                    : snap.matches({ trial: "bassAlone" })
+                      ? "The bass alone…"
+                      : ready
+                        ? readyPrompt(trial, !!tapLanes)
+                        : "Getting ready…")}
+            </span>
+          )}
         </div>
         {trial.params.showStaff === true && <TrialStaff trial={trial} />}
         {chart && (
@@ -1078,7 +1538,7 @@ function TrialView({
             onPlay={(i) => send({ type: "AUDITION", what: "part", part: i })}
           />
         )}
-        {keyChange && (
+        {keyChange && !pendingEar && (
           <KeyRibbon
             change={keyChange}
             onPlayBar={(bar) => send({ type: "AUDITION", what: "part", part: bar })}
@@ -1086,24 +1546,27 @@ function TrialView({
         )}
         {showKey !== null && <KeyHighlight highlight={showKey} />}
         {lanesShown && lanesDrawing && <RhythmLanesView lanes={lanesDrawing} />}
-        {inFeedback && (keyText(trial) || harmony || instrumentsOf(trial).length > 0) && (
-          <p className="text-sm text-text-3" data-testid="trial-details">
-            {[
-              keyChange?.to || keyAsked
-                ? null
-                : keyText(trial)
-                  ? `In ${keyText(trial)}`
-                  : harmony && contextKeyOf(trial)
-                    ? `Heard in ${keyName(contextKeyOf(trial) as KeySpec)}`
-                    : null,
-              harmony ? loneChordText(trial, lenses.chords.shown) : null,
-              noteNamesText(trial, lenses.shown),
-              instrumentsOf(trial).join(", ") || null,
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-          </p>
-        )}
+        {inFeedback &&
+          !count &&
+          !comparingMeters &&
+          (keyText(trial) || harmony || instruments.length > 0) && (
+            <p className="text-sm text-text-3" data-testid="trial-details">
+              {[
+                keyChange?.to || (pendingEar && wave7)
+                  ? null
+                  : keyText(trial)
+                    ? `In ${keyText(trial)}`
+                    : harmony && contextKeyOf(trial)
+                      ? `Heard in ${keyName(contextKeyOf(trial) as KeySpec)}`
+                      : null,
+                harmony ? loneChordText(trial, lenses.chords.shown) : null,
+                pendingEar ? null : noteNamesText(trial, lenses.shown),
+                instruments.join(", ") || null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </p>
+          )}
         {levelMove && <p className="text-sm text-text-2">{levelMove}</p>}
       </Card>
 
@@ -1146,6 +1609,7 @@ function TrialView({
             lanes={tapLanes}
             stage={ctx.stage}
             done={inFeedback}
+            result={inFeedback && outcome ? outcome.result : null}
             taps={inFeedback ? ctx.captured.taps : null}
             voices={inFeedback ? (ctx.captured.voices ?? null) : null}
           />
@@ -1155,10 +1619,11 @@ function TrialView({
             trial={trial}
             stage={ctx.stage}
             done={inFeedback}
+            result={inFeedback && outcome ? outcome.result : null}
             taps={inFeedback ? ctx.captured.taps : null}
           />
         )}
-        {quietSing && (presenting || answering) && (
+        {quietSing && !ctx.targetFailed && (presenting || answering) && (
           <QuietSingCard trial={trial} onHeard={() => send({ type: "HEARD" })} />
         )}
         {imagining && (
@@ -1177,6 +1642,7 @@ function TrialView({
             trial={trial}
             targets={singTargets}
             tolCents={data.profile.singTolCents}
+            compact={resolving}
             labels={
               (resolving ? leanLabels(trial, data.solfege === "syllables") : null) ??
               singLabelsOf(trial, singTargets, data.solfege)
@@ -1185,47 +1651,57 @@ function TrialView({
             micOpen={
               (presenting || resolving || singingPart) &&
               !ctx.micError &&
-              (ctx.stage === "sing" || ctx.stage === "listen" || ctx.stage === "resolution")
+              (ctx.stage === "sing" ||
+                ctx.stage === "listen" ||
+                ctx.stage === "resolution" ||
+                (echo && ctx.stage === "cue") ||
+                ((echo || singInterval) && ctx.stage === "breath"))
             }
+            guideOnly={singInterval && trial.level === 1 && !inFeedback}
             label={
               resolving
                 ? lean
                   ? "Sing the note, then the note it leans to."
                   : "Sing the way home."
                 : singingPart
-                  ? "Sing each root while its chord plays:"
-                  : "Sing the note."
+                  ? "Sing the bass."
+                  : bassEcho
+                    ? "Sing back the bass."
+                    : singTargets.length > 1
+                      ? "Sing the line."
+                      : "Sing the note."
             }
-            blind={singingPart ? [data.profile.comfLow - 3, data.profile.comfHigh + 3] : undefined}
+            blind={
+              singingPart || hideBassPitches || readFromStaff || singByEar
+                ? [data.profile.comfLow - 3, data.profile.comfHigh + 3]
+                : undefined
+            }
           />
         )}
         {sungPart && !inFeedback && !singingPart && (
           <p className="text-sm text-text-2" data-testid="sung-part-line">
             {sungPart.skipped
-              ? "Singing skipped. Pick the roots on the pad."
+              ? "Singing skipped. Pick the bass notes on the pad."
               : sungPart.degrees.some((d) => d !== null)
                 ? `You sang ${sungPart.degrees.map((d) => (d === null ? "–" : d.replace(/^b/, "♭").replace(/^#/, "♯"))).join(" ")}. Check them on the pad, then press Enter.`
-                : "No steady note reached the mic. Pick the roots on the pad."}
+                : "No steady note reached the mic. Pick the bass notes on the pad."}
           </p>
         )}
         {step === "quality" && spec?.ui === "quality-pad" && !inFeedback && (
-          <QualityRow
-            spec={spec}
-            count={qualityCount}
-            value={(Array.isArray(value) ? value : []) as (ChordQuality | undefined)[]}
-            onChange={(v) => setValue(v as unknown as AnswerValue)}
-            onSubmit={() => submit()}
-            disabled={!(answering || presenting)}
-            marks={feedback.state === "wrong" ? (stepResult?.marks ?? null) : null}
-            captions={qualityCaptions(trial)}
-            idBase={`drill-${ctx.index}-quality`}
-            autoFocus
-          />
-        )}
-        {innerStep && stepResult && !stepResult.passed && stepResult.tries > 0 && (step || lineStep) && (
-          <p className="text-sm text-text-2" data-testid="step-retry" role="status">
-            {stepRetryText(lineStep ? "bass" : (step as ChordStep), stepResult.marks)}
-          </p>
+          <AnswerEnvProvider value={{ hostVerdictId: verdictId }}>
+            <QualityRow
+              spec={spec}
+              count={qualityCount}
+              value={(Array.isArray(value) ? value : []) as (ChordQuality | undefined)[]}
+              onChange={(v) => setValue(v as unknown as AnswerValue)}
+              onSubmit={() => submit()}
+              disabled={!(answering || presenting)}
+              marks={stepMarks}
+              captions={qualityCaptions(trial)}
+              idBase={`drill-${ctx.index}-quality`}
+              autoFocus
+            />
+          </AnswerEnvProvider>
         )}
         {spec &&
           !resolving &&
@@ -1236,13 +1712,21 @@ function TrialView({
           (Widget ? (
             <AnswerEnvProvider
               value={{
+                hostVerdictId: verdictId,
+                nameKey: showKey !== null,
+                textParts: (trial.expected as Answer).text?.length ?? 1,
                 lenses: {
                   degrees: lenses.shown.degrees,
                   solfege: lenses.shown.solfege,
                   noteNames: lenses.shown.noteNames,
-                  chordSymbols: lenses.chords.shown.chordSymbols,
+                  chordSymbols: hideRnChordSymbols(trial, spec.ui, inFeedback)
+                    ? false
+                    : lenses.chords.shown.chordSymbols,
                   romanNumerals: lenses.chords.shown.romanNumerals,
                 },
+                ...(spec.ui === "grid"
+                  ? { grid: { bpm: trial.cps * 60 * meterOf(trial).unitsPerBar, meter: meterOf(trial) } }
+                  : {}),
                 ...(staffTrial
                   ? {
                       staff: {
@@ -1260,28 +1744,30 @@ function TrialView({
                         play: (i: number) => {
                           const plan = sectionPlan(trial, i);
                           if (!plan) return;
-                          send({ type: "LISTENED" });
-                          player.play(`section${i}`, plan);
+                          player.play(`section${i}`, plan, () => send({ type: "LISTENED" }));
                         },
                       },
                     }
                   : {}),
-                ...(harmony && keyOfTrial(trial)
-                  ? {
-                      harmony: {
-                        key: keyOfTrial(trial) as KeySpec,
-                        bpm: Number(trial.params.bpm ?? 90),
-                        // c8: in the numerals step, the numerals that fit the bass the learner found are lit
-                        // (in minor too: ♭3 ♭6 ♭7 are degrees like any other).
-                        ...(step === "rn" && steps
-                          ? (() => {
-                              const found = foundBassOf(steps.results.bass, stagedKeyOf(trial)?.bass ?? []);
-                              return found ? { bassDegrees: found } : {};
-                            })()
-                          : {}),
-                      },
-                    }
-                  : {}),
+                ...(() => {
+                  const hKey = widgetHarmonyKey(trial, spec.ui);
+                  return hKey
+                    ? {
+                        harmony: {
+                          key: hKey,
+                          bpm: Number(trial.params.bpm ?? 90),
+                          // c8: in the numerals step, the numerals that fit the bass the learner found are lit
+                          // (in minor too: ♭3 ♭6 ♭7 are degrees like any other).
+                          ...(step === "rn" && steps
+                            ? (() => {
+                                const found = foundBassOf(steps.results.bass, stagedKeyOf(trial)?.bass ?? []);
+                                return found ? { bassDegrees: found } : {};
+                              })()
+                            : {}),
+                        },
+                      }
+                    : {};
+                })(),
                 ...(autoSubmit ? { autoSubmit: true } : {}),
               }}
             >
@@ -1290,14 +1776,34 @@ function TrialView({
                 value={value as never}
                 onChange={(v) => change(v as AnswerValue)}
                 onSubmit={() => submit()}
-                disabled={inFeedback || singingPart}
+                disabled={inFeedback || singingPart || waitingShape}
                 feedback={feedback}
                 autoFocus={!inFeedback}
                 label={answerWidgetLabel(spec)}
                 solfege={solfegeShown ? "syllables" : "numbers"}
                 {...(spec.ui === "choice" && spec.options.some((o) => o.audio)
-                  ? { audition: auditionCode }
-                  : {})}
+                  ? {
+                      audition: auditionCode,
+                      auditionDisabled: sessionPaused || !(answering || snap.matches({ feedback: "idle" })),
+                    }
+                  : spec.ui === "grid" && answering
+                    ? {
+                        audition: (_code, _bars, onDone) => {
+                          player.play(
+                            "grid",
+                            gridTakePlan(
+                              trial,
+                              (value as boolean[][] | null)?.[0] ?? [],
+                              spec.stepsPerBar,
+                              spec.bars,
+                            ),
+                            undefined,
+                            onDone,
+                          );
+                          return () => player.stop();
+                        },
+                      }
+                    : {})}
                 idBase={`drill-${ctx.index}`}
               />
             </AnswerEnvProvider>
@@ -1308,11 +1814,17 @@ function TrialView({
           ))}
       </section>
 
+      {written.error && (
+        <p className="text-sm text-text-2" role="status">
+          {written.error}
+        </p>
+      )}
       {dictation && (answering || presenting) && (
         <DictationTools
           trial={answerTrial}
           mine={mine}
           player={player}
+          presenting={presenting}
           onSourceHeard={() => send({ type: "LISTENED" })}
         />
       )}
@@ -1320,23 +1832,37 @@ function TrialView({
       {/* One live region for the whole trial, filled by its verdict (docs/design/retry.md §2.3): a region added
           together with its content is not announced, so the verdict would go unheard before the focus reaches
           Next trial. It reads out what the feedback says, before the row in reading order. */}
-      <div role="status" id={verdictId} data-testid="trial-live" className={outcome ? undefined : "sr-only"}>
+      <div
+        ref={verdictRef}
+        role="status"
+        id={verdictId}
+        data-testid="trial-live"
+        className={outcome || stepCorrection ? "pb-2" : "sr-only"}
+      >
+        {stepCorrection && (
+          <p className="text-sm text-text-2" data-testid="step-retry">
+            {stepCorrection}
+          </p>
+        )}
         {outcome && (
           <FeedbackLine
             outcome={outcome}
+            countWhere={count?.where}
+            code={ctx.captured.answer?.text?.[0]}
             text={
               lineTrial && bassLineCodeOf(trial)
-                ? `${bassLineCodeOf(trial)}, roots ${expectedText(null, expected) ?? ""}`
+                ? `${bassLineCodeOf(trial)}, degrees ${expectedText(null, expected) ?? ""}`
                 : (clickCellText(trial) ??
+                  rhythmGridText(trial, expected) ??
                   expectedText(spec, expected, data.solfege === "syllables", def.generator))
             }
             def={def}
-            trial={trial}
+            trial={answerTrial}
             resolving={resolving || imagining}
             lean={lean}
             quiet={quietNow}
             resolutionDone={snap.matches({ resolution: "done" })}
-            answer={ctx.captured.answer}
+            solfege={data.solfege === "syllables"}
             micError={ctx.micError}
             onQuietToday={() => void voice.setQuiet(true, "today")}
             heardInHead={(ctx.practice ? quietNow : ctx.records[ctx.index]?.modality === "quiet") && isSing}
@@ -1344,7 +1870,15 @@ function TrialView({
           />
         )}
       </div>
-      {outcome && isSing && !quietSing && inFeedback && <RecheckHint />}
+      {interval &&
+        outcome &&
+        !outcome.result.skipped &&
+        (outcome.result.correct || trial.category !== "i8" || outcome.revealed) && (
+          <p data-testid="interval-description" className="text-sm text-text-2">
+            {interval.description}
+          </p>
+        )}
+      {outcome && !outcome.result.skipped && isSing && !quietSing && inFeedback && <RecheckHint />}
       {fet &&
         outcome &&
         !outcome.result.skipped &&
@@ -1356,18 +1890,27 @@ function TrialView({
               : `The way home: ${wayHomeText(trial, data.solfege === "syllables")}`}
           </p>
         )}
-      {outcome && !outcome.result.skipped && inFeedback && !keyAsked && (
-        <FactLine
-          trial={trial}
-          shown={{
-            chordSymbols: lenses.chords.shown.chordSymbols,
-            romanNumerals: lenses.chords.shown.romanNumerals,
-            noteNames: lenses.shown.noteNames,
-            syllables: lenses.shown.solfege,
-          }}
-        />
+      {comparingMeters ? (
+        <p className="text-sm text-text-2">
+          Tap on the kick and each rim click. The hi-hat keeps the same tick. The last kick returns to one.
+        </p>
+      ) : (
+        outcome &&
+        !outcome.result.skipped &&
+        inFeedback &&
+        !pendingEar && (
+          <FactLine
+            trial={trial}
+            shown={{
+              chordSymbols: lenses.chords.shown.chordSymbols,
+              romanNumerals: lenses.chords.shown.romanNumerals,
+              noteNames: lenses.shown.noteNames,
+              syllables: lenses.shown.solfege,
+            }}
+          />
+        )
       )}
-      {follow && <FollowUpCard follow={follow} picked={followPick} onPick={setFollowPick} />}
+      {follow && <FollowUpCard follow={follow} reply={reply} onPick={(pick) => setReply({ pick })} />}
       {chordLabels.length > 0 && (
         <ChordStrip
           labels={chordLabels}
@@ -1395,14 +1938,15 @@ function TrialView({
             micRow
               ? quietNow
                 ? null
-                : () => send({ type: "REPLAY" })
+                : () => send({ type: sungPartOffered ? "SING_PART" : "REPLAY" })
               : resultKey !== null
                 ? () => send({ type: "RETRY" })
                 : null
           }
           // A tapped take ends on the learner's keys: a late Space must never land on Next trial, so the focus
-          // stays in the runner (Enter still moves on, ⌥R tries again).
-          focusOnResult={!isTap}
+          // stays in the runner (Enter still moves on, ⌥R tries again). An auto-submitted wrong answer also holds
+          // auto-focus for AUTO_WRONG_GUARD_MS so a habitual pick -> Enter cannot skip the reveal.
+          focusOnResult={!isTap && !autoWrong}
           retryFocus={() =>
             region.current && !region.current.contains(document.activeElement) ? region.current : null
           }
@@ -1422,7 +1966,7 @@ function TrialView({
             !autoSubmit && (
               <Button
                 variant="primary"
-                disabled={value === null || !complete(value)}
+                disabled={waitingTarget || value === null || !complete(value)}
                 onClick={() => submit()}
                 data-testid="check-answer"
               >
@@ -1439,7 +1983,7 @@ function TrialView({
           {ready && (
             <Button
               variant="primary"
-              autoFocus
+              ref={startButton}
               onClick={() => send({ type: "START" })}
               data-testid="drill-start"
             >
@@ -1448,36 +1992,45 @@ function TrialView({
           )}
           {canReplay && (
             <Button
+              data-drill-audition=""
               onClick={() =>
                 inFeedback ? send({ type: "AUDITION", what: "again" }) : send({ type: "REPLAY" })
               }
               {...(contextAgain ? { "data-testid": "hear-in-context" } : {})}
             >
-              {contextAgain
-                ? "Hear it in context"
-                : isTap || isSing
-                  ? inFeedback
-                    ? "Hear it again"
-                    : "Once more"
-                  : "Hear it again"}{" "}
+              {answering && ctx.targetFailed
+                ? "Retry sound"
+                : contextAgain
+                  ? "Hear it in context"
+                  : isTap || isSing
+                    ? inFeedback
+                      ? replayLabel
+                      : "Once more"
+                    : "Hear it again"}{" "}
               <Kbd>R</Kbd>
             </Button>
           )}
           {hasCue && (answering || snap.matches({ feedback: "idle" })) && (
             <Button
+              data-drill-audition=""
               onClick={() => (inFeedback ? send({ type: "AUDITION", what: "cue" }) : send({ type: "CUE" }))}
             >
               {cueLabel} <Kbd>C</Kbd>
             </Button>
           )}
-          {snap.matches("feedback") && audibleAnswer && (
-            <Button onClick={() => send({ type: "AUDITION", what: "answer" })}>
-              {fet ? "Hear it resolve" : "Hear the answer"} <Kbd>A</Kbd>
+          {snap.matches("feedback") && (audibleAnswer || pairAvailable) && (
+            <Button onClick={playAnswer}>
+              {listenLabel} <Kbd>A</Kbd>
             </Button>
           )}
           {snap.matches("feedback") && compare && (
             <Button onClick={() => send({ type: "AUDITION", what: "compare" })}>
-              Compare <Kbd>P</Kbd>
+              {codeCue
+                ? "Your choice, then the target"
+                : spec?.ui === "grid"
+                  ? "Compare my hits with the answer"
+                  : "Compare"}{" "}
+              <Kbd>P</Kbd>
             </Button>
           )}
           {snap.matches("feedback") && harmony && (
@@ -1517,13 +2070,17 @@ function TrialView({
             </Button>
           )}
           {bassAloneNow && (
-            <Button onClick={() => send({ type: "BASS_ALONE" })} data-testid="hear-bass-now">
+            <Button
+              data-drill-audition=""
+              onClick={() => send({ type: "BASS_ALONE" })}
+              data-testid="hear-bass-now"
+            >
               Bass alone <Kbd>B</Kbd>
             </Button>
           )}
-          {answering && sungPartOffered && (
+          {answering && sungPartOffered && !micRow && (
             <Button onClick={() => send({ type: "SING_PART" })} data-testid="sing-part">
-              Sing the roots <Kbd>V</Kbd>
+              Sing the bass <Kbd>V</Kbd>
             </Button>
           )}
           {(answering || presenting) && innerStep && (step || lineStep) && (
@@ -1544,16 +2101,31 @@ function TrialView({
               Skip singing <Kbd>⇧S</Kbd>
             </Button>
           )}
-          {answering && replayLimit >= 0 && ctx.replays > 0 && !isTap && !isSing && (
-            <span className="text-sm text-text-3">
-              {ctx.replays <= replayLimit
-                ? `Replays ${ctx.replays} of ${replayLimit}`
-                : "Extra replays count as help; that's fine."}
-            </span>
-          )}
+          {(answering || presenting) &&
+            replayLimit >= 0 &&
+            !isTap &&
+            !isSing &&
+            (staged.stimulus || dictation || bassAloneNow) && (
+              <span
+                data-testid="replay-budget"
+                aria-live="polite"
+                className="text-sm text-text-2 tabular-nums"
+              >
+                {ctx.replays < replayLimit
+                  ? `Replays ${ctx.replays} of ${replayLimit}`
+                  : ctx.replays === replayLimit
+                    ? "Your next replay counts as help."
+                    : "Extra replays count as help."}
+                {bassAloneNow && ctx.replays < replayLimit && " Bass alone uses one."}
+              </span>
+            )}
           {/* Wave 7: the jazz families' sentences name chords, so their chord lenses switch here too. */}
           {!unlabelled && (
-            <LensSwitches lenses={lenses} chords={harmony || trial.family.startsWith("fam.jzz.")} />
+            <LensSwitches
+              lenses={lenses}
+              chords={harmony || trial.family.startsWith("fam.jzz.")}
+              hideNoteNames={!inFeedback || pendingEar}
+            />
           )}
           {unlabelled && trackLensIds.length > 0 && (
             <LensSwitches lenses={lenses} notes={false} track={trackLensIds} />
@@ -1620,6 +2192,8 @@ function TrialDots({
 
 function FeedbackLine({
   outcome,
+  countWhere,
+  code,
   text,
   def,
   trial,
@@ -1627,13 +2201,15 @@ function FeedbackLine({
   lean,
   quiet,
   resolutionDone,
-  answer,
+  solfege,
   micError,
   onQuietToday,
   heardInHead = false,
   practice = false,
 }: {
   outcome: TrialOutcome;
+  countWhere: string | undefined;
+  code: string | undefined;
   /** The sung part is a chromatic degree's lean to the note beside it, not the walk home. */
   lean: boolean;
   text: string | null;
@@ -1642,7 +2218,7 @@ function FeedbackLine({
   resolving: boolean;
   quiet: boolean;
   resolutionDone: boolean;
-  answer: Answer | null;
+  solfege: boolean;
   micError: string | null;
   onQuietToday(): void;
   /** Wave 7: a sung trial heard in the head in Quiet mode (its record says `quiet`). */
@@ -1653,28 +2229,44 @@ function FeedbackLine({
   const r = outcome.result;
   let line: string;
   const mode = trial.params.mode;
+  const miniWrite = trial.family === "fam.code.mini" && mode === "code";
+  const example = miniWrite ? text : trial.params.answerCode;
+  const spelling = r.skipped
+    ? null
+    : intervalSpelling(trial, outcome.revealed ? undefined : r.confusion?.[1]);
   // When the mic advice shows under the feedback (RecheckHint), it says why and what to do: the line only reports.
   const micAdvice = useRecheck();
   if (r.skipped && heardInHead)
     line =
       "Heard in your head. Nothing is recorded for it, and nothing counts against you. Hear the line to check yours.";
   else if (r.skipped) line = "Skipped. No penalty, and nothing counted.";
+  else if (countWhere) {
+    const placement = `The clap lands on ${countWhere} in bar 2.`;
+    line = outcome.revealed
+      ? `${placement} Hear it, then move on.`
+      : `${r.correct ? "That's it." : "Not quite."} ${placement}`;
+  } else if (miniWrite) {
+    if (outcome.revealed) line = "Here’s one way to write the pattern.";
+    else if (r.correct) line = "Your drum sounds and timing match.";
+    else if (r.diagnostics.some((d) => d.where?.bar)) line = "Check the first difference.";
+    else line = "Check the drum names, spaces and brackets, then play your pattern.";
+  } else if (outcome.revealed && spelling) line = "Here’s how to work it out.";
   else if (outcome.revealed) line = text ? `It was ${text}. Hear it, then move on.` : "Here is the answer.";
-  else if (mode === "tap")
-    line = r.correct ? "In time." : "Not quite in time yet. Hear it again, or compare.";
-  else if (mode === "sing")
-    line = r.correct
-      ? "In tune."
-      : outcome.sung?.[0]?.midi === null
-        ? micAdvice
-          ? "No voice heard."
-          : "No steady note reached the mic. Hum a little louder next time."
-        : "Close. Hear the target, then compare.";
+  else if (mode === "tap") line = tapFeedback(r, trial);
+  else if (mode === "sing") line = r.correct ? "In tune." : sungRetryText(outcome.sung, Boolean(micAdvice));
   else if (r.correct) line = text ? `That's it: ${text}.` : "That's it.";
   else line = text ? `It was ${text}.` : "Not this time.";
-  const got = answer?.choice?.[0] ?? answer?.degrees?.[0] ?? answer?.qualities?.[0];
-  const exp = (trial.expected as Answer).choice?.[0] ?? (trial.expected as Answer).degrees?.[0];
-  const tip = !r.correct && got && exp ? def.confusionTips?.[`${exp}|${got}`] : undefined;
+  const tip = r.confusion ? def.confusionTips?.[r.confusion.join("|")] : undefined;
+  const difference = codeDifference(trial, r.confusion?.[1]);
+  const cue =
+    !outcome.revealed && !r.correct && !r.skipped
+      ? difference
+        ? `${difference.tip} Press P to hear both versions of bar ${difference.bar}.`
+        : trial.family === "fam.pit.steps"
+          ? STEP_HINT
+          : ((r.confusion && gridDifference(def.generator, r.confusion.join("|"))?.feedback) ??
+            sequenceCue(trial, r, solfege, code))
+      : null;
   return (
     <div
       data-testid="trial-feedback"
@@ -1685,7 +2277,22 @@ function FeedbackLine({
         r.correct ? "border-accent/40 bg-lane-in" : "border-border bg-surface-2",
       )}
     >
-      <p className="font-medium">{line}</p>
+      <p className="font-medium [overflow-wrap:anywhere] [&_span]:whitespace-normal">
+        <InlineCodeText text={line} />
+      </p>
+      {miniWrite && outcome.revealed && typeof example === "string" ? (
+        <pre className="mt-1 whitespace-pre-wrap break-words text-xs">{example}</pre>
+      ) : (
+        (outcome.revealed || (!r.skipped && !r.correct)) &&
+        typeof example === "string" && (
+          <details className="mt-1 text-sm">
+            <summary className="cursor-pointer">See one way to write it</summary>
+            <pre className="mt-1 whitespace-pre-wrap break-words text-xs">{example}</pre>
+          </details>
+        )
+      )}
+      {spelling && <p className="mt-1 text-sm text-text-2">{spelling}</p>}
+      {cue && <p className="mt-1 text-sm text-text-2">{cue}</p>}
       {tip && <p className="mt-1 text-sm text-text-2">{tip}</p>}
       {(resolving || resolutionDone) && (
         <p className="mt-1 text-sm text-text-2">
@@ -1701,14 +2308,8 @@ function FeedbackLine({
                   ? lean
                     ? "Heard the lean, in your head."
                     : "Heard home, in your head."
-                  : outcome.resolutionCredit !== null
-                    ? outcome.resolutionCredit >= 0.8
-                      ? lean
-                        ? "Sung, and it leaned where it should."
-                        : "Sung home, in tune."
-                      : outcome.resolutionCredit >= 0.3
-                        ? "Sung home. The trace shows where it drifted."
-                        : "Sung. The trace shows where it was against the way home."
+                  : outcome.sungResolution
+                    ? resolutionText(outcome.sungResolution, lean)
                     : "Resolution heard."}
         </p>
       )}
@@ -1737,6 +2338,8 @@ function factOf(
   const w7 = stageGFact(trial, shown);
   if (w7) return w7;
   const key = keyOfTrial(trial);
+  const referenced = referenceQualityLine(trial, shown.noteNames);
+  if (referenced) return referenced;
   const seventh = trial.family === "fam.chd.quality-7th" ? seventhFactsOf(trial) : null;
   if (seventh) return seventhLine(seventh, shown);
   const outside = outsideChordOf(trial);
@@ -1783,9 +2386,9 @@ function singLabelsOf(
   });
 }
 
-/** "B♭ major". */
+/** "B♭ major", "G Mixolydian". */
 function keyName(k: KeySpec): string {
-  return `${k.tonic.replace(/b$/, "♭").replace(/#$/, "♯")} ${k.mode}`;
+  return keyDisplay(k);
 }
 
 /** A lone chord's name and its numeral in the key it was heard in, as the chord lenses allow ("Bm · vi"). */
@@ -1807,7 +2410,7 @@ const DICTATION_MODE_KEY = "oak.drills.dictation-mode";
 
 /** A bass trial's answer modes: the roots on the pad, or the line as code or on the bass staff. */
 const BASS_MODE_LABELS: Readonly<Record<DictationMode, string>> = {
-  degrees: "Roots",
+  degrees: "Degrees",
   code: "Line as code",
   staff: "Line on the staff",
 };

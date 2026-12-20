@@ -193,7 +193,6 @@ export function rhythmMatch(
       perNote.push(diag("rhythm.extra", { role }, locOf(e, pos), "rhythm"));
     }
     const okIds = new Set(m.pairs.map(([, j]) => (aOn[j] as NEvent).onset).map(ratKey));
-    for (const e of g.answer) overlay.answer.push({ id: e.id, ok: okIds.has(ratKey(e.onset)) });
 
     // 3. Durations, for monophonic pitched lines only.
     if (cfg.durations && g.pitchedLine && isMonophonic(g.target) && isMonophonic(g.answer)) {
@@ -207,7 +206,8 @@ export function rhythmMatch(
         const ad = effectiveDur(ae, aOn[j + 1]?.onset);
         durPairs++;
         if (R.eq(td, ad)) durHits++;
-        else
+        else {
+          okIds.delete(ratKey(ae.onset));
           perNote.push(
             diag(
               "rhythm.duration",
@@ -216,8 +216,10 @@ export function rhythmMatch(
               "duration",
             ),
           );
+        }
       }
     }
+    for (const e of g.answer) overlay.answer.push({ id: e.id, ok: okIds.has(ratKey(e.onset)) });
   }
   const F1 = totalW === 0 ? 1 : weighted / totalW;
   const durAcc = durPairs === 0 ? 1 : durHits / durPairs;

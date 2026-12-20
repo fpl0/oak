@@ -3,9 +3,12 @@
 // code in a read-only workbench, triage status, and "Copy as test case" so a grader false negative becomes a
 // regression test.
 import type { LintContext, QaReport, UnlockableId } from "@oak/api";
+import { useQuery } from "@tanstack/react-query";
 import { Copy, Play, Square } from "lucide-react";
 import { useState } from "react";
 import { toolbox } from "../../../../../content/toolbox.ts";
+import { lessonQuery } from "../../../lesson/content.ts";
+import { isDesktopApp } from "../../../lib/app-update.ts";
 import { usePageTitle } from "../../../lib/nav.ts";
 import { useQaReports, useQaUpdate } from "../../../lib/queries.ts";
 import { appWorkbenchServices } from "../../../lib/workbench-services.ts";
@@ -18,7 +21,15 @@ import { toast } from "../../../ui/kit/Toast.tsx";
 import { ServicesGate } from "../../../workbench/ServicesGate.tsx";
 import { Workbench } from "../../../workbench/Workbench.tsx";
 import { NotesList } from "./NotesList.tsx";
-import { codeOf, countByStatus, QA_STATUS_LABEL, QA_STATUSES, type QaStatus, toTestCase } from "./qa.ts";
+import {
+  codeOf,
+  countByStatus,
+  QA_STATUS_LABEL,
+  QA_STATUSES,
+  type QaStatus,
+  replayContext,
+  toTestCase,
+} from "./qa.ts";
 
 const KIND_LABEL: Record<QaReport["kind"], string> = {
   "lesson-step": "Lesson step",
@@ -42,6 +53,32 @@ function when(at: string): string {
   return Number.isNaN(d.getTime())
     ? at
     : d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+}
+
+function ReportReplay({ r, code }: { r: QaReport; code: string }) {
+  const lessonQ = useQuery({
+    ...lessonQuery(r.lessonId ?? ""),
+    enabled: r.lessonId !== null,
+  });
+  if (r.lessonId !== null && lessonQ.isPending) {
+    return <p className="text-sm text-text-3">Loading lesson context…</p>;
+  }
+  const ctx = replayContext(r, lessonQ.data?.def);
+  const lint: LintContext = { ...REPLAY_LINT, meter: ctx.meter, key: ctx.key };
+  return (
+    <ServicesGate load={appWorkbenchServices} auto>
+      <Workbench
+        id={`qa-${r.id}`}
+        code={code}
+        lessonCtx={ctx}
+        lint={lint}
+        views={["roll"]}
+        readOnly
+        variant="compact"
+        autoPlay
+      />
+    </ServicesGate>
+  );
 }
 
 function ReportCard({
@@ -68,7 +105,9 @@ function ReportCard({
     } catch {
       toast.error(
         "Could not copy",
-        "The browser refused clipboard access. Open the test case below and copy it by hand.",
+        isDesktopApp()
+          ? "Oak could not access the clipboard. Open the test case below and copy it by hand."
+          : "The browser refused clipboard access. Open the test case below and copy it by hand.",
       );
     }
   };
@@ -137,20 +176,7 @@ function ReportCard({
             <pre className="max-h-48 overflow-auto rounded-control border border-border bg-surface-2 p-3 font-mono text-sm whitespace-pre-wrap">
               {code}
             </pre>
-            {replaying && (
-              <ServicesGate load={appWorkbenchServices} auto>
-                <Workbench
-                  id={`qa-${r.id}`}
-                  code={code}
-                  lessonCtx={{ key: null, meter: "4/4", defaultBpm: 90, loopBars: 4 }}
-                  lint={REPLAY_LINT}
-                  views={["roll"]}
-                  readOnly
-                  variant="compact"
-                  autoPlay
-                />
-              </ServicesGate>
-            )}
+            {replaying && <ReportReplay r={r} code={code} />}
           </>
         ) : (
           <pre className="max-h-48 overflow-auto rounded-control border border-border bg-surface-2 p-3 font-mono text-sm whitespace-pre-wrap">

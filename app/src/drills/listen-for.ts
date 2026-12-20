@@ -2,8 +2,9 @@
 // sentences per family saying where to put the ear and why it matters, so a block of examples is never just
 // sounds playing. Written in the words the learner has by the family's unlock lesson (content/families.ts
 // `unlock`): no term before the lesson that introduces it (content/terms.ts). Voice rules of AUTHORING §5.
-import type { FamilyDef } from "@oak/api";
-import { optionLabel } from "./model.ts";
+import type { FamilyDef, Trial } from "@oak/api";
+import { categoryLabel } from "./model.ts";
+import { cellCount } from "./wave6.ts";
 
 const BY_FAMILY: Readonly<Record<string, string>> = {
   // Rhythm
@@ -12,11 +13,11 @@ const BY_FAMILY: Readonly<Record<string, string>> = {
   "fam.rhy.echo":
     "Count the beats under each rhythm and notice where every hit lands: on a count, halfway between two counts, or held across one.",
   "fam.rhy.read":
-    "Follow the written rhythm while it plays. Each note's shape tells you how long it lasts before the next sound: open heads last longer, flags make a note shorter.",
+    "Count along with the first bar of clicks. Then follow the written rhythm and notice where the hits land on or between the beats.",
   "fam.rhy.count":
-    "Count with the hats, out loud if you can: 1 and 2 and 3 and 4 and. Notice which word each clap falls on.",
+    "Count out loud with the hats. Start at 1 each time the strongest tick comes back. Notice which word lands with the clap.",
   "fam.rhy.meter":
-    "Find the strongest beat, then count until it comes round again. Two, three or four counts to a bar is what tells a march from a waltz from a rock groove.",
+    "Tap the strongest beat each time it returns. Count the beats in between. If you hear quick ticks underneath, listen for groups of two or three.",
   "fam.rhy.dictation":
     "Keep the beat going in your head and place every hit against it: on a number, on an and, or between the two.",
   "fam.rhy.syncopation":
@@ -35,11 +36,11 @@ const BY_FAMILY: Readonly<Record<string, string>> = {
     "Two even pulses at once that meet only on beat 1. Follow one, then switch to the other. The roll you feel is the two of them rubbing against each other.",
   // Pitch, degrees, melody, intervals
   "fam.pit.match":
-    "One note at a time. Hum each one quietly before the next arrives: you are teaching your voice to find a note it hears. Higher or lower than the piano is fine.",
+    "Hold the note in your head after the sound fades. Hum it back softly. If your voice starts above or below the note, slide towards it and hold it steady.",
   "fam.pit.compare":
     "Two notes each time, and one question: did the second go up, down or stay put? Let your voice follow it under your breath.",
   "fam.pit.steps":
-    "Two neighbouring notes. A half step is the smallest move on the keyboard and sounds close, almost a smear. A whole step sounds like a clear stride.",
+    "Hum each pair. A half step goes to the very next key, black or white. A whole step leaves room for one key in between.",
   "fam.key.mode":
     "Find home first, then listen to the 3rd above it: bright for major, darker for minor. Other colours differ from these by one telltale note against home.",
   "fam.deg.tonic":
@@ -51,13 +52,13 @@ const BY_FAMILY: Readonly<Record<string, string>> = {
   "fam.deg.fet-chromatic":
     "After the key is set, some notes come from outside it. They sound borrowed and want to move a half step: ♯4 up to 5, ♭7 down to 6.",
   "fam.deg.sing":
-    "The key is set, then a degree is named. Hear it in your head before you sing: find 1, then walk up the scale in your mind to the target.",
+    "The chords set the key. Then you’ll hear the named degree on its own. Hum it back. On a singing turn, supply that note yourself after the chords.",
   "fam.deg.resolve":
-    "Each line starts away from home. Notice how every note pulls toward the next, and how the last one lands on 1.",
+    "After the chords, follow the whole line. Notice which way it moves and where it settles. On a singing turn, you hear just the starting note after the chords. Wait one beat and sing the line.",
   "fam.mel.dictation":
     "Follow the shape first: up or down, step or leap. Then fix the first note against home; the rest follow from it.",
   "fam.mel.echo":
-    "Take in the whole phrase before you sing: its shape, its first note against home, and where it ends.",
+    "After the chord, follow the tune up and down. When it stops, hear the first few notes again in your head.",
   "fam.mel.sight":
     "Follow the staff as it plays: a step moves to the next line or space, a leap skips over some. Try to hear each note just before it sounds.",
   "fam.mel.nct":
@@ -65,14 +66,14 @@ const BY_FAMILY: Readonly<Record<string, string>> = {
   "fam.int.in-key":
     "Two degrees of the key. Feel the distance: a 2nd is a step, a 3rd skips one note, a 5th sounds open and bare, the octave sounds like the same note higher.",
   "fam.int.sing":
-    "A note, then the interval above it. Hear the second note in your head before you sing it, and notice how wide it feels.",
+    "Listen to the two notes. Does the second move up or down, and how far? On a singing turn, you hear the first note and sing the second.",
   "fam.int.isolated":
     "No key around them, just the distance. Pin each interval to its colour: a minor 2nd grinds, a perfect 5th sounds open, the tritone hangs unresolved.",
   // Harmony and form
   "fam.chd.quality-triad":
-    "Listen to the middle note against the bottom. Major sounds bright and settled, minor darker. Diminished sounds tight and restless, augmented stretched and unresolved.",
+    "Find the root and hum the 3rd above it. A major 3rd sits a half step higher than a minor 3rd. Keep listening for that difference when the notes change places.",
   "fam.chd.quality-7th":
-    "Hear the triad first, then the note on top. A major 7th sits just under the next root and shimmers; a dominant 7th leans toward home; a diminished 7th is all tension.",
+    "Listen for the 3rd and the 7th against the root. A major 7th sits a half step below the next root. A minor 7th leaves a whole step. When the root sounds alone first, keep humming it.",
   "fam.chd.inversion":
     "Listen only to the lowest note. With the root at the bottom a chord sounds solid; with the 3rd, lighter and on the move; with the 5th, unsettled.",
   "fam.har.motion":
@@ -83,6 +84,8 @@ const BY_FAMILY: Readonly<Record<string, string>> = {
     "Listen to the last two chords of each phrase. Landing on I sounds final; stopping on V sounds like a question; a turn elsewhere sounds like a surprise.",
   "fam.har.bass":
     "Let the top go and hum the lowest notes. Each one is a degree of the key: find 1 first, then measure the others from it.",
+  "fam.har.sing-bass":
+    "Follow the lowest notes. Notice where the line rises, falls or changes direction. Keep the first note in mind and hum the shape in your own range.",
   "fam.har.schema":
     "Each loop has its own bass shape and its own mood. Hum the bass line under each one: it usually gives the loop away.",
   "fam.har.progression":
@@ -103,10 +106,10 @@ const BY_FAMILY: Readonly<Record<string, string>> = {
   "fam.jzz.extension":
     "The same chord with one colour added on top. Listen above the 7th: a 9th sounds open, a ♭9 tense, a 13th warm.",
   "fam.jzz.subs":
-    "The same arrival, reached by another road. Follow the bass into the last chord: down a 5th, down a half step, or up a whole step.",
+    "Follow the bass into each arrival. Does it fall a fifth, slide down a half step or rise a whole step? Listen through the repeat if the change comes at the end.",
   // Sound and arrangement
   "fam.snd.params":
-    "The notes stay the same; one thing about the sound changes. Is it brighter or darker, does it ring, does each note start or end differently, or is there space around it?",
+    "The notes repeat. Listen for changes in brightness, the start of each note and what you hear in the gaps.",
   "fam.snd.roles":
     "Pick out who plays what: the tune, the harmony, the low end. Where two parts sit at the same height, they blur into each other.",
 };
@@ -118,8 +121,18 @@ const BY_DOMAIN: Readonly<Record<string, string>> = {
 };
 
 /** What to listen for in a family's examples; never empty. */
-export function listenFor(def: Pick<FamilyDef, "id" | "domain"> | undefined): string {
+export function listenFor(def: Pick<FamilyDef, "id" | "domain"> | undefined, level?: number): string {
   if (!def) return "Hear each one through and notice what changes from one to the next.";
+  if (def.id === "fam.mel.dictation" && level === 1)
+    return "After the chords, trace the tune with your finger. Does it keep moving in one direction, or turn partway through?";
+  if (def.id === "fam.snd.params") {
+    if (level === 1)
+      return "The notes repeat. Does the buzz get brighter or darker in the second bar? Listen to the high sounds above each note.";
+    if (level === 2)
+      return "Listen to the buzz above each note. Does the whole sound get brighter or darker, or does one high sound ring out?";
+    if (level === 5)
+      return "Two things can change together. Listen to the start of each note, its brightness and the sound left in the gaps.";
+  }
   return (
     BY_FAMILY[def.id] ??
     BY_DOMAIN[def.domain] ??
@@ -130,6 +143,24 @@ export function listenFor(def: Pick<FamilyDef, "id" | "domain"> | undefined): st
 /** What one example of a family is called when every example is the same kind ("Note 3", not "Example 3"). */
 export function exampleNoun(familyId: string): string {
   return familyId === "fam.pit.match" ? "Note" : "Example";
+}
+
+/** A text alternative for the ungraded rhythm preview. Each attack is sounded once, even across a tie. */
+export function readingPreviewCounts(trial: Trial<unknown>): string | null {
+  if (trial.family !== "fam.rhy.read" || trial.params.meter !== "4/4" || !trial.events.length) return null;
+  const bars = Array.from({ length: Number(trial.params.bars ?? 1) }, () => [] as string[]);
+  for (const { onset } of trial.events) {
+    const cell = (16 * onset[0]) / onset[1];
+    const bar = bars[Math.floor(cell / 16)];
+    if (!bar || !Number.isInteger(cell)) return null;
+    bar.push(cellCount(cell).replace("&", "and"));
+  }
+  return bars
+    .map((hits, index) => {
+      const start = bars.length > 1 ? `Bar ${index + 1}. ` : "";
+      return start + (hits.length ? `Hits on ${hits.join(", ")}.` : "No new hits.");
+    })
+    .join(" ");
 }
 
 /**
@@ -144,6 +175,6 @@ export function listenExampleLines(
 ): string[] {
   const same = captions.length > 1 && captions.every((c) => c === captions[0]);
   return captions.map((c, i) =>
-    same ? `${exampleNoun(familyId)} ${i + 1}` : `${i + 1}. ${optionLabel(c, generator)}`,
+    same ? `${exampleNoun(familyId)} ${i + 1}` : `${i + 1}. ${categoryLabel(c, generator)}`,
   );
 }

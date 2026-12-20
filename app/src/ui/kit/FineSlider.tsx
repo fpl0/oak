@@ -135,10 +135,13 @@ export function FineSlider({
           style={{ left: `${at * 100}%` }}
         />
       </div>
-      <output aria-hidden className="min-w-12 shrink-0 text-sm text-text tabular-nums">
+      <output
+        aria-hidden
+        className="min-w-12 shrink-0 whitespace-nowrap text-right text-sm text-text tabular-nums"
+      >
         {text}
       </output>
-      {keyHint}
+      {keyHint && <span className="inline-flex shrink-0 items-center pl-0.5"> {keyHint}</span>}
       {defaultValue !== undefined && (
         <IconButton
           size="sm"

@@ -8,7 +8,7 @@
 import type { LensId, LensPrefs } from "@oak/api";
 import type { AnnotationKinds } from "./annotate.ts";
 
-export type RollLabelMode = "none" | "note" | "degree" | "degree+solfege";
+export type RollLabelMode = "none" | "note" | "degree" | "solfege" | "degree+solfege";
 export type RollColorMode = "degree" | "chordTone" | "part" | "mono";
 /** A lesson step's `ui.staffLabels`, plus the Wave 2 lyric lines a host may still name. */
 export type StaffLabelMode = "none" | "note" | "degree" | "solfege" | "degree+solfege" | "counts";
@@ -51,7 +51,7 @@ export interface ViewLabelsInput {
 function fromRollMode(m: RollLabelMode): AnnotationKinds {
   return {
     degree: m === "degree" || m === "degree+solfege",
-    solfege: m === "degree+solfege",
+    solfege: m === "solfege" || m === "degree+solfege",
     noteName: m === "note",
   };
 }
@@ -70,6 +70,7 @@ function gated(k: AnnotationKinds, a: Record<LensId, boolean>): AnnotationKinds 
 
 function gutterOf(k: AnnotationKinds): RollLabelMode {
   if (k.degree) return k.solfege ? "degree+solfege" : "degree";
+  if (k.solfege) return "solfege";
   return "note";
 }
 

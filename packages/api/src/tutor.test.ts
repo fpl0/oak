@@ -137,7 +137,7 @@ describe("music tokens (contracts §10.7)", () => {
   test("every token kind of the grammar", () => {
     expect(
       tokens(
-        "[[deg:5]] [[deg:b3]] [[deg:#4]] [[rn:V7]] [[rn:V7/vi]] [[rn:bVII]] [[note:F#4]] [[chord:Am7]] [[chord:C^7]] [[bars:3-4]] [[bars:7]] [[tool:tb.voicing]] [[term:cadence]] [[reveal]]",
+        "[[deg:5]] [[deg:b3]] [[deg:#4]] [[rn:V7]] [[rn:V7/vi]] [[rn:bVII]] [[note:F#4]] [[note:c4]] [[chord:Am7]] [[chord:C^7]] [[chord:G/B]] [[chord:Bbm/Db]] [[bars:3-4]] [[bars:7]] [[tool:tb.voicing]] [[term:cadence]] [[reveal]]",
       ),
     ).toEqual([
       { kind: "deg", value: "5" },
@@ -147,8 +147,11 @@ describe("music tokens (contracts §10.7)", () => {
       { kind: "rn", value: "V7/vi" },
       { kind: "rn", value: "bVII" },
       { kind: "note", value: "F#4" },
+      { kind: "note", value: "C4" },
       { kind: "chord", value: "Am7" },
       { kind: "chord", value: "C^7" },
+      { kind: "chord", value: "G/B" },
+      { kind: "chord", value: "Bbm/Db" },
       { kind: "bars", value: "3-4" },
       { kind: "bars", value: "7" },
       { kind: "tool", value: "tb.voicing" },
@@ -158,7 +161,8 @@ describe("music tokens (contracts §10.7)", () => {
   });
 
   test("unknown or malformed tokens render as plain text", () => {
-    const text = "Try [[deg:8]], [[deg:]], [[key:C]], [[bars:a-b]], [[tool:voicing]] and [[reveal:now]].";
+    const text =
+      "Try [[deg:8]], [[deg:]], [[key:C]], [[note:h4]], [[chord:G/H]], [[chord:G/]], [[bars:a-b]], [[tool:voicing]] and [[reveal:now]].";
     expect(parseTutorText(text)).toEqual([{ type: "text", text }]);
   });
 

@@ -8,19 +8,13 @@
 // only when a session ends (the change is announced once in that Coda, never mid-session). It never loosens
 // by itself: the learner fixes a value, goes back to Auto, or takes the one-tap loosen after a 21-day gap.
 // Voice evidence never gates anything: nothing here is read by a gate, an unlock or a rubric.
-import type {
-  DrillTrialRecord,
-  SungResolution,
-  VoiceLadder,
-  VoiceLadderSet,
-  VoiceQuietSet,
-  VoiceState,
-} from "@oak/api";
+import type { DrillTrialRecord, VoiceLadder, VoiceLadderSet, VoiceQuietSet, VoiceState } from "@oak/api";
 import type { Exercise } from "@oak/content-kit";
 import { RETURN } from "@oak/srs";
 import type { LadderChange, SungNoteRow } from "../db/repos/voice.ts";
 import { conflict } from "../errors.ts";
 import { addDays, dayIndex } from "../lib/days.ts";
+import { voicedResolution } from "../lib/resolution.ts";
 import { LearnerTime, type ServiceContext } from "./context.ts";
 import type { GatesService } from "./gates.ts";
 
@@ -59,7 +53,7 @@ interface WireNote {
 }
 function graded(notes: readonly WireNote[] | null | undefined): { absCents: number; credit: number }[] {
   return (notes ?? [])
-    .filter((n) => typeof n.cents === "number" && Number.isFinite(n.cents))
+    .filter((n) => Number.isFinite(n.midi) && Number.isFinite(n.cents))
     .map((n) => ({ absCents: Math.abs(n.cents as number), credit: n.credit }));
 }
 
@@ -299,9 +293,8 @@ export class VoiceService {
     const tol = this.#repos.profile.get().singToleranceCents;
     const sung = mic && !quiet && !t.response.skipped && t.revealed !== true ? graded(t.response.sung) : [];
     this.#write("trial", id, sung, tol);
-    const r: SungResolution | null | undefined = t.sungResolution;
-    const resolution = r && !r.skipped && !r.quiet && !quiet ? graded(r.notes) : [];
-    this.#write("resolution", id, resolution, r?.tolCents ?? tol);
+    const r = voicedResolution(t);
+    this.#write("resolution", id, graded(r?.notes), r?.tolCents ?? tol);
   }
 
   #write(

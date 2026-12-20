@@ -3,7 +3,8 @@
 // gotchas of spike S1 fixed. It is not the production realm (no lint, no fuel, no lockdown): production
 // code calls `evaluateForGrading` or a `GraderHost`.
 //
-// It imports Strudel and nothing from Oak's other packages, so any package's tests may use it.
+// It imports Strudel and the voicing-dictionary patch from @oak/theory, so any package's tests may use it.
+import { patchOakVoicings } from "@oak/theory";
 import * as core from "@strudel/core";
 import * as mini from "@strudel/mini";
 import * as tonal from "@strudel/tonal";
@@ -61,6 +62,7 @@ let scope: Promise<unknown> | undefined;
 function ready(): Promise<unknown> {
   // evalScope(mini) would overwrite the global SyntaxError with the parser's class: leave it out.
   const { SyntaxError: _peggy, ...miniScope } = mini;
+  patchOakVoicings(tonal.voicingRegistry);
   const loaded: Promise<unknown> = scope ?? core.evalScope(core, miniScope, tonal);
   scope = loaded;
   // Re-apply the tempo stubs on every call: another realm in the same test process may have replaced them.

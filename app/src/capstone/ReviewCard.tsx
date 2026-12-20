@@ -7,11 +7,10 @@
 import type { CapstoneReview } from "@oak/api";
 import { clsx } from "clsx";
 import { Check, FilePlus2 } from "lucide-react";
-import { useState } from "react";
-import { readDone, writeDone } from "../tutor/review-done.ts";
+import { useReviewDone } from "../tutor/review-done.ts";
 import { Button } from "../ui/kit/Button.tsx";
 
-export const REVIEW_HEADER = "Claude's comments never affect pass or fail.";
+export const REVIEW_HEADER = "Tutor comments never affect pass or fail.";
 /** Oak 2.0 W4 F4: the heading over the answer to the learner's question. */
 export const REVIEW_ANSWER_HEADING = "Your question, answered";
 
@@ -52,6 +51,7 @@ export function BarLink({
 }
 
 export function ReviewCard({
+  reviewAuthor,
   review,
   onBars,
   onTry,
@@ -64,6 +64,7 @@ export function ReviewCard({
   heading,
 }: {
   review: CapstoneReview;
+  reviewAuthor?: string | null;
   onBars?: (from: number, to: number) => void;
   /** Opens revision `i` in a copy; absent: no button. */
   onTry?: (i: number) => void;
@@ -83,13 +84,7 @@ export function ReviewCard({
   const H = headingLevel === 2 ? "h2" : "h3";
   const answer =
     typeof review.answer === "string" && review.answer.trim() !== "" ? review.answer.trim() : null;
-  const [done, setDone] = useState<number[]>(() => (doneId ? readDone(doneId) : []));
-  const toggle = (i: number) => {
-    if (!doneId) return;
-    const next = done.includes(i) ? done.filter((x) => x !== i) : [...done, i].sort((a, b) => a - b);
-    setDone(next);
-    writeDone(doneId, next);
-  };
+  const { done, toggle } = useReviewDone(doneId);
   return (
     <div className={clsx("flex flex-col gap-3 text-sm", compact && "gap-2")} data-testid="review-card">
       {heading && (
@@ -97,7 +92,9 @@ export function ReviewCard({
           {heading}
         </p>
       )}
-      <p className="text-text-3">{REVIEW_HEADER}</p>
+      <p className="text-text-3">
+        {reviewAuthor ? `${reviewAuthor}'s comments never affect pass or fail.` : REVIEW_HEADER}
+      </p>
       {answer !== null && (
         <div data-testid="review-answer">
           <H className="mb-1 font-sans text-sm font-semibold text-text-2">{REVIEW_ANSWER_HEADING}</H>
@@ -168,7 +165,7 @@ export function ReviewCard({
       </div>
       {showLinerNote && (
         <div>
-          <H className="mb-1 font-sans text-sm font-semibold text-text-2">Claude's liner note</H>
+          <H className="mb-1 font-sans text-sm font-semibold text-text-2">Liner note</H>
           <p className="text-text-2">“{review.linerNote}”</p>
         </div>
       )}

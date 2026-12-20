@@ -7,7 +7,8 @@ import type { SpelledPitch } from "@oak/theory";
 import { drumPlace, isFoot } from "./drums.ts";
 import { GHOST_MAX_GAIN } from "./ghost.ts";
 import { abcjsLimitWarnings } from "./limits.ts";
-import { type Grid, gridOf } from "./meter.ts";
+import { beatStart, type Grid, gridOf } from "./meter.ts";
+import { labelSpelled } from "./options.ts";
 import { toRat } from "./q.ts";
 import { type QItem, quantizeBar, type Seg, writtenOf } from "./quantize.ts";
 import {
@@ -16,10 +17,11 @@ import {
   chordForSpelling,
   chordPcs,
   countLabel,
-  degreeLabel,
   isDominantSeventh,
   jazzChordDisplay,
   keyFromScaleCtx,
+  keyOwnsPc,
+  keySig,
   parseNoteName,
   romanDisplay,
   spell,
@@ -151,15 +153,31 @@ export function straightenSwing(
       const start = slotOf(e.onset);
       if (R.eq(R.sub(e.onset, start), R.mul(slot, [1, 3]))) triplets.add(`${e.track}|${R.str(start)}`);
     }
+  const slotNum = R.toNum(slot);
+  const swungAtNum = R.toNum(swungAt);
+  const straightHalf = R.mul(slot, [1, 2]);
+  // Accept close decimal approximations of a declared swing (e.g. `.swingBy(.33, 4)` for `1/3` swing)
+  // without ever touching straight subdivisions or genuine triplets.
+  const swingTol = Math.min(0.02 * slotNum, Math.max(1e-9, Math.abs(swungAtNum - slotNum / 2) * 0.25));
   return events.map((e) => {
     const start = slotOf(e.onset);
     const inSlot = R.sub(e.onset, start);
-    if (Math.abs(R.toNum(inSlot) - R.toNum(swungAt)) >= 1e-9) return e;
     if (triplets.has(`${e.track}|${R.str(start)}`)) return e;
-    const onset = R.sub(e.onset, shift);
-    const slotEnd = R.add(start, slot);
     const stop = end(e);
-    const newStop = R.lt(stop, slotEnd) ? R.sub(stop, shift) : R.max(R.sub(stop, shift), slotEnd);
+    const inSlotNum = R.toNum(inSlot);
+    if (Math.abs(inSlotNum) < 1e-9) {
+      const endInSlot = R.toNum(R.sub(stop, start));
+      if (Math.abs(endInSlot - swungAtNum) < swingTol) {
+        const newStop = R.add(start, straightHalf);
+        return { ...e, dur: R.sub(newStop, e.onset) };
+      }
+      return e;
+    }
+    if (Math.abs(inSlotNum - swungAtNum) >= swingTol) return e;
+    const onset = R.add(start, straightHalf);
+    const slotEnd = R.add(start, slot);
+    const actualShift = R.sub(e.onset, onset);
+    const newStop = R.lt(stop, slotEnd) ? R.sub(stop, actualShift) : R.max(R.sub(stop, actualShift), slotEnd);
     return { ...e, onset, dur: R.sub(newStop, onset) };
   });
 }
@@ -210,12 +228,23 @@ export function snapToGrid(events: NEvent[], steps: number): { events: NEvent[];
 function pitchedClef(midis: number[]): "treble" | "bass" {
   return median(midis) >= 57 ? "treble" : "bass";
 }
-/** Track names that read in the bass clef whatever they play: bass, bassline, lh, left, low, b (and `x.bass`). */
-const BASS_TRACK = /^(?:.*[._-])?(?:bass(?:line)?\d*|lh|left|low|b)$/i;
+/** Track names that unambiguously read in the bass clef: bass, bassline, lh, left, low (and `x.bass`). */
+const BASS_TRACK = /^(?:.*[._-])?(?:bass(?:line)?\d*|lh|left|low)$/i;
+/** Short `b` (or `x.b`): bass clef only when its notes are not in treble register (a:/b: treble duets stay treble). */
+const SHORT_BASS_TRACK = /^(?:.*[._-])?b$/i;
+
+export function isBassNamedTrack(track: string, midis: readonly number[] = []): boolean {
+  if (BASS_TRACK.test(track)) return true;
+  if (!SHORT_BASS_TRACK.test(track)) return false;
+  if (midis.length === 0) return true;
+  const lo = Math.min(...midis);
+  return !(lo >= 60 || median([...midis]) >= 64);
+}
 
 /**
  * The clef a pitched track reads in: `trackClefs[track]` when given; else bass for a track named like a
- * bass (bass, bassline, lh, left, low, b), else by register (median below `split`, default 60, is bass).
+ * bass (bass, bassline, lh, left, low; or `b` when not in treble register), else by register (median below
+ * `split`, default 60, is bass).
  */
 export function clefOfTrack(
   track: string,
@@ -224,7 +253,7 @@ export function clefOfTrack(
 ): "treble" | "bass" {
   const set = opts.trackClefs?.[track];
   if (set) return set;
-  if (BASS_TRACK.test(track)) return "bass";
+  if (isBassNamedTrack(track, midis)) return "bass";
   return midis.length && median([...midis]) < (opts.split ?? 60) ? "bass" : "treble";
 }
 
@@ -318,15 +347,19 @@ function planStaves(input: NotationInput, events: NEvent[], warnings: NotationWa
         const lo = Math.min(...ms);
         const hi = Math.max(...ms);
         // Every track named for one clef (trackClefs, or bass-named tracks that stay low enough to read).
-        const named = tracks.every((t) => input.trackClefs?.[t] !== undefined || BASS_TRACK.test(t));
+        const trackMidis = new Map(
+          tracks.map((t) => [t, pitched.filter((e) => e.track === t).map((e) => e.midi as number)]),
+        );
+        const isNamedBass = (t: string) => isBassNamedTrack(t, trackMidis.get(t) ?? []);
+        const named = tracks.every((t) => input.trackClefs?.[t] !== undefined || isNamedBass(t));
         const agreed = new Set(trackClef.values());
-        const namedBass = lowTracks.some((t) => input.trackClefs?.[t] === "bass" || BASS_TRACK.test(t));
+        const namedBass = lowTracks.some((t) => input.trackClefs?.[t] === "bass" || isNamedBass(t));
         if (tracks.length > 1 && byTrack && (namedBass || (lo < 55 && hi > 64))) out.push(...grand());
         else if (named && agreed.size === 1 && (agreed.has("treble") || hi <= 67))
           out.push(single([...agreed][0] as "treble" | "bass"));
         else if (lo >= 55) out.push(single("treble"));
         else if (hi <= 64) out.push(single("bass"));
-        else if (hi - lo > 24 || tracks.length > 1) out.push(...grand());
+        else if (hi - lo > 24 || (lo < 52 && hi > 65) || tracks.length > 1) out.push(...grand());
         else out.push(single(pitchedClef(ms)));
       }
       if (drums.length) out.push(drumStaff());
@@ -470,7 +503,7 @@ function drumVoices(events: NEvent[]): Slot[][] {
     const slots = [...byOnset.values()]
       .map((evs) => ({ onset: (evs[0] as NEvent).onset, evs }))
       .sort((a, b) => R.cmp(a.onset, b.onset));
-    return slots.map((s, i) => {
+    return slots.flatMap((s, i) => {
       const next = slots[i + 1]?.onset;
       let stop = s.evs.map(end).reduce((a, b) => R.min(a, b));
       if (next && R.lt(next, stop)) stop = next;
@@ -479,17 +512,20 @@ function drumVoices(events: NEvent[]): Slot[][] {
         .filter((x) => x.p !== null)
         .map((x) => ({ e: x.e, p: x.p as NonNullable<typeof x.p>, sp: parseNoteName(x.p?.pitch ?? "B4") }))
         .sort((a, b) => (a.sp?.midi ?? 0) - (b.sp?.midi ?? 0));
-      // One notehead per staff position.
-      const uniq = placed.filter((x, i) => placed.findIndex((y) => y.p.pitch === x.p.pitch) === i);
+      // One notehead per staff position; skip unpitched non-drum samples (e.g. speech, noise) that have no drum placement.
+      const uniq = placed.filter((x, idx) => placed.findIndex((y) => y.p.pitch === x.p.pitch) === idx);
+      if (uniq.length === 0) return [];
       const extra = placed.filter((x) => !uniq.includes(x));
-      return {
-        onset: s.onset,
-        end: stop,
-        events: [...uniq.map((x) => x.e), ...extra.map((x) => x.e)],
-        pitches: uniq.map((x) => toSpelled(x.p.pitch)),
-        drums: uniq.map((x) => ({ s: x.p.s, head: x.p.head })),
-        n: null,
-      };
+      return [
+        {
+          onset: s.onset,
+          end: stop,
+          events: [...uniq.map((x) => x.e), ...extra.map((x) => x.e)],
+          pitches: uniq.map((x) => toSpelled(x.p.pitch)),
+          drums: uniq.map((x) => ({ s: x.p.s, head: x.p.head })),
+          n: null,
+        },
+      ];
     });
   });
 }
@@ -584,6 +620,20 @@ function spellVoice(
         const own = spell(midi, { key });
         if (!WHITE_ENHARMONIC.test(own.name)) plain = own;
       }
+      // Chromatic notes not owned by the key (nor harmonic/melodic minor's raised 6/7) avoid unnecessary
+      // double accidentals and white-key enharmonics (Ebb/Bbb/Fb/Cb in Db/Ab/Gb major, F##/C## in C#m/G#m)
+      // whenever the opposite enharmonic direction yields a simple spelling. Seven-accidental keys keep their
+      // theoretical spellings (e.g. F## as #4 in C# major).
+      if (
+        !chordTone &&
+        key &&
+        Math.abs(keySig(key).accidentals) <= 6 &&
+        !keyOwnsPc(pc, key) &&
+        (Math.abs(plain.alt) > 1 || WHITE_ENHARMONIC.test(plain.name))
+      ) {
+        const alt = spell(midi, { key, direction: plain.alt < 0 ? 1 : -1 });
+        if (Math.abs(alt.alt) <= 1 && !WHITE_ENHARMONIC.test(alt.name)) plain = alt;
+      }
       const dir = direction ?? approach;
       if (!dir || chordTone) return plain;
       const toward = spell(midi, { key, direction: dir });
@@ -659,8 +709,9 @@ export function buildScore(input: NotationInput): Score {
   const pickupCycles = input.pickup ? R.div(input.pickup.units, [meter.unitsPerBar, 1]) : null;
   const pickupDeclared = pickupCycles !== null && R.lt([0, 1], pickupCycles) && R.lt(pickupCycles, [1, 1]);
   const pickupStart: Rat | null = pickupDeclared ? R.sub([1, 1], pickupCycles as Rat) : null;
-  if (pickupStart && startBar === 0)
-    events = events.filter((e) => !(isDrum(e) && R.lt(e.onset, pickupStart)));
+  const lead =
+    pickupStart && (startBar === 0 || input.phrasePickup) ? R.add([startBar, 1], pickupStart) : null;
+  if (lead) events = events.filter((e) => !(isDrum(e) && R.lt(e.onset, lead)));
 
   // 2. key
   const ctx = events.find((e) => e.scaleCtx)?.scaleCtx;
@@ -797,12 +848,12 @@ export function buildScore(input: NotationInput): Score {
   // Decide the pickup from the sounding slots before quantizing, so a refused cut never splits a note.
   const allSlots = staffVoices.flat(2);
   const silent = (from: Rat, to: Rat) => allSlots.every((s) => R.lte(s.end, from) || R.lte(to, s.onset));
-  const pickup = pickupStart !== null && startBar === 0 && nBars > 0 && silent([0, 1], pickupStart);
-  if (pickupStart !== null && startBar === 0 && nBars > 0 && !pickup) {
+  const pickup = lead !== null && nBars > 0 && silent([startBar, 1], lead);
+  if (lead !== null && nBars > 0 && !pickup) {
     warnings.push({
       code: "out-of-range",
-      bar: 0,
-      message: "notes sound before the declared pickup; bar 0 is written in full",
+      bar: startBar,
+      message: `notes sound before the declared pickup; bar ${startBar} is written in full`,
     });
   }
   // The last bar of the piece loses trailing rests as long as the pickup (also on a later page of the piece).
@@ -820,7 +871,7 @@ export function buildScore(input: NotationInput): Score {
         const a = changeAt(k, upb);
         if (R.floor(a) === c) cuts.push(R.mul(R.sub(a, [c, 1]), W));
       }
-    if (pickupCut && ((pickup && c === 0) || (shortenLast && c === stop - 1))) cuts.push(pickupCut);
+    if (pickupCut && ((pickup && c === startBar) || (shortenLast && c === stop - 1))) cuts.push(pickupCut);
     return cuts.filter(inBar).sort(R.cmp);
   };
   /** Where the labels of a voice stand in bar `c` (symbols on the top staff, numerals on the bottom one). */
@@ -896,7 +947,11 @@ export function buildScore(input: NotationInput): Score {
         const wanted = labelCutsFor(si, vi, c).filter((x) => !res.items.some((it) => R.eq(it.start, x)));
         const kept = wanted.filter((x) => {
           const host = res.items.find((it) => R.lt(it.start, x) && R.lt(x, R.add(it.start, it.dur)));
-          return !host?.inTuplet;
+          if (host?.inTuplet) return false;
+          // Additive /8 meters count every eighth-note beat; other meters split only on beat boundaries
+          // (so an off-beat anticipation like `.early(1/8)` at beat 4.5 does not split a beat-4 quarter).
+          if (gb.meter.tempoUnit === "eighth") return R.div(x, gb.unit)[1] === 1;
+          return gb.beats.some((b) => R.eq(b, x));
         });
         if (kept.length) res = quantizeBar(gb, segs, [...fixed, ...kept].sort(R.cmp), tuplet);
         if (res.approximate) approximate = true;
@@ -987,7 +1042,7 @@ export function buildScore(input: NotationInput): Score {
           if (si === lyricStaff && vi === 0 && slot && !it.tieFromPrev && labels !== "none") {
             const first = slot.events[0];
             const k = first ? spellKey(item.onset, first) : keyAtPlan(sigPlanOf(si), item.onset, upb);
-            const lyric = lyricOf(labels, item, p.kind, k, it.start, b.c, input);
+            const lyric = lyricOf(labels, item, p.kind, k, it.start, b.c, input, blues);
             if (lyric) item.lyric = lyric;
           }
           return item;
@@ -1009,16 +1064,35 @@ export function buildScore(input: NotationInput): Score {
   // a snapped bar there may be none: it is drawn on the item sounding there, and the Score warns.
   const anchor = (list: ScoreAnnotation[], si: number, what: string) => {
     const items = staves[si]?.voices[0]?.bars.flatMap((b) => b.items) ?? [];
+    const occupied = new Set<string>();
+    for (const a of list) {
+      if (items.some((it) => R.eq(it.onset, a.at))) occupied.add(R.str(a.at));
+    }
     for (const a of list) {
       if (items.some((it) => R.eq(it.onset, a.at))) continue;
       const host = items.find((it) => R.lte(it.onset, a.at) && R.lt(a.at, R.add(it.onset, it.dur)));
       if (!host) continue;
       a.drawnAt = host.onset;
-      warnings.push({
-        code: "abcjs-limit",
-        bar: a.bar,
-        message: `the ${what} "${a.source}" falls inside a tuplet: drawn at the note sounding there`,
-      });
+      const hostKey = R.str(host.onset);
+      const gb = gridForBar(a.bar);
+      const hostInBar = R.mul(R.sub(host.onset, [a.bar, 1]), W);
+      const labelInBar = R.mul(R.sub(a.at, [a.bar, 1]), W);
+      const sameBeat =
+        R.floor(host.onset) === a.bar && R.eq(beatStart(gb, hostInBar), beatStart(gb, labelInBar));
+      if (host.inTuplet) {
+        warnings.push({
+          code: "abcjs-limit",
+          bar: a.bar,
+          message: `the ${what} "${a.source}" falls inside a tuplet: drawn at the note sounding there`,
+        });
+      } else if (occupied.has(hostKey) || !sameBeat) {
+        warnings.push({
+          code: "abcjs-limit",
+          bar: a.bar,
+          message: `the ${what} "${a.source}" falls off the beat: drawn at the note sounding there`,
+        });
+      }
+      occupied.add(hostKey);
     }
   };
   anchor(chords, 0, "chord symbol");
@@ -1063,7 +1137,9 @@ export function buildScore(input: NotationInput): Score {
     ...(romans.length ? { romans } : {}),
     ...(annotations ? { annotations } : {}),
     ...(input.title ? { title: input.title } : {}),
-    ...(pickupStart !== null && (pickup || startBar > 0) ? { pickupNumbering: true as const } : {}),
+    // If early notes prevent trimming the lead-in, that full measure
+    // still belongs to bar 0. Bar 1 must not move on this page alone.
+    ...(pickupStart !== null ? { pickupNumbering: true as const } : {}),
     ...(input.staff === "lead" ? { lead: true as const } : {}),
     ...(sections.length ? { sections } : {}),
     ...(blues ? { blues: true as const } : {}),
@@ -1095,14 +1171,15 @@ function lyricOf(
   start: Rat,
   c: number,
   input: NotationInput,
+  blues = false,
 ): string | undefined {
   if (labels === "counts") return countLabel(R.div(start, gridOf(input.meter).W), input.meter) || undefined;
   if (kind !== "pitched") return undefined;
   const top = item.pitches[item.pitches.length - 1];
   if (!top) return undefined;
-  const d = degreeLabel(top, key ?? { tonic: "C", mode: "major" });
+  const d = labelSpelled(top, key ?? { tonic: "C", mode: "major" }, blues);
   void c;
-  return labels === "degree" ? d.degree.replace(/b/g, "♭").replace(/#/g, "♯") : d.syllable;
+  return labels === "degree" ? d.degree : d.syllable;
 }
 
 /** A key plan: the signature at the start and its changes inside the engraved bars. */

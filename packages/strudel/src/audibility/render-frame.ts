@@ -4,6 +4,7 @@
 import * as core from "@strudel/core";
 import { transpiler } from "@strudel/transpiler";
 import * as webaudio from "@strudel/webaudio";
+import { prepareOfflineTables } from "../offline/wavetable.ts";
 import { prebake } from "../pack.ts";
 
 export interface RenderRequest {
@@ -33,8 +34,9 @@ async function renderOffline(req: RenderRequest, soundsRoot: string) {
   const ctx = new OfflineAudioContext(2, Math.ceil(req.seconds * req.sampleRate), req.sampleRate);
   webaudio.setAudioContext(ctx);
   webaudio.setSuperdoughAudioController(null); // lazily rebuilt for the offline context
-  await webaudio.initAudio({ maxPolyphony: 128 });
   await prebake(soundsRoot);
+  await prepareOfflineTables(ctx);
+  await webaudio.initAudio({ maxPolyphony: 128 });
   if (req.events) {
     for (const ev of req.events) await webaudio.superdough({ ...ev.value }, ev.at, ev.dur, 1, ev.at);
     const out = await ctx.startRendering();

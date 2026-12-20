@@ -4,10 +4,12 @@ import { join } from "node:path";
 import {
   DEGREE_COLOURS,
   degreeBackgroundCss,
+  degreeCanvasFill,
   degreeStyle,
   degreeText,
   functionStyle,
   NEUTRAL,
+  PARTS_PALETTE,
   parseDegree,
   type ThemeName,
   TREE_COLOURS,
@@ -80,6 +82,7 @@ describe("tokens.css (ux §7.2, §7.9: WCAG 2.2 AA in both themes)", () => {
         for (const bg of ["bg", "surface", "surface-2"])
           expect(contrast(t[fg] as string, t[bg] as string), `${fg} on ${bg}`).toBeGreaterThanOrEqual(4.5);
       expect(contrast(t["on-danger"] as string, t.danger as string)).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(t["on-issue"] as string, t.issue as string)).toBeGreaterThanOrEqual(4.5);
     });
     test(`${theme}: a secondary control stands off a card (border ≥ 1.75:1) and its label reads (Wave 4)`, () => {
       for (const bg of ["surface", "bg"])
@@ -97,6 +100,27 @@ describe("tokens.css (ux §7.2, §7.9: WCAG 2.2 AA in both themes)", () => {
     expect(tokens("bark").bg).toBe("#0e0e10");
     expect(tokens("paper").accent).toBe("#1d7444");
     expect(tokens("bark").accent).toBe("#72d494");
+  });
+
+  test("disabled primary buttons and unselected scale-builder degree tiles preserve WCAG AA contrast", () => {
+    const appCss = readFileSync(join(import.meta.dir, "../../styles/app.css"), "utf8");
+    expect(appCss).toContain(".bg-accent:not(:disabled) kbd");
+    expect(appCss).toContain(".bg-accent:disabled kbd");
+    const buttonTsx = readFileSync(join(import.meta.dir, "../kit/Button.tsx"), "utf8");
+    expect(buttonTsx).toContain("disabled:text-text-2 disabled:border-control-border");
+    expect(buttonTsx).not.toContain("disabled:opacity-50 disabled:pointer-events-none");
+    const scaleBuilderTsx = readFileSync(
+      join(import.meta.dir, "../../answers/widgets/ScaleBuilder.tsx"),
+      "utf8",
+    );
+    expect(scaleBuilderTsx).not.toContain("opacity-55");
+    expect(appCss).toContain("--color-on-issue: var(--oak-on-issue);");
+    const answersUi = readFileSync(join(import.meta.dir, "../../answers/ui.tsx"), "utf8");
+    const keyCircle = readFileSync(join(import.meta.dir, "../../answers/keys/KeyCircle.tsx"), "utf8");
+    expect(answersUi).toContain("bg-issue text-on-issue");
+    expect(answersUi).not.toContain("bg-issue text-white");
+    expect(keyCircle).toContain("bg-issue text-on-issue");
+    expect(keyCircle).not.toContain("bg-issue text-white");
   });
 });
 
@@ -172,6 +196,81 @@ describe("music palette (ux §7.3)", () => {
     expect(functionStyle("D", "bark").fill).toBe(DEGREE_COLOURS.bark[5].fill);
     expect(functionStyle("D", "paper", true).dashed).toBe(true);
     expect(functionStyle("D", "paper").text).toBe("D");
+  });
+
+  test("PARTS_PALETTE swatches hold WCAG AA (4.5:1) against white PianoRoll labels and 3:1 on Bark", () => {
+    for (const fill of PARTS_PALETTE) {
+      expect(contrast(fill, "#FFFFFF"), `${fill} vs #FFFFFF`).toBeGreaterThanOrEqual(4.5);
+      expect(
+        contrast(fill, tokens("bark").surface as string),
+        `${fill} vs bark surface`,
+      ).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  test("degreeCanvasFill picks hatch stroke from style.label contrast and keys cache by label", () => {
+    const strokes: string[] = [];
+    const created: { stroke: string }[] = [];
+    const prevOffscreen = globalThis.OffscreenCanvas;
+    class FakeOffscreenCanvas {
+      width: number;
+      height: number;
+      strokeStyle = "";
+      fillStyle = "";
+      lineWidth = 0;
+      constructor(w: number, h: number) {
+        this.width = w;
+        this.height = h;
+      }
+      getContext() {
+        return {
+          set fillStyle(v: string) {
+            void v;
+          },
+          set strokeStyle(v: string) {
+            strokes.push(v);
+            this._stroke = v;
+          },
+          get strokeStyle() {
+            return this._stroke;
+          },
+          _stroke: "",
+          lineWidth: 0,
+          fillRect() {},
+          beginPath() {},
+          moveTo() {},
+          lineTo() {},
+          stroke() {},
+        };
+      }
+    }
+    Object.assign(globalThis, { OffscreenCanvas: FakeOffscreenCanvas });
+    try {
+      const host = {
+        createPattern() {
+          const p = { stroke: strokes[strokes.length - 1] ?? "" };
+          created.push(p);
+          return p as unknown as CanvasPattern;
+        },
+      };
+      // Paper degree b6 has white label (#FFFFFF) -> dark hatch stroke.
+      const lightLabel = degreeCanvasFill(degreeStyle("b6", "paper"), host);
+      expect(strokes.at(-1)).toBe("rgba(0,0,0,0.28)");
+      // Paper degree b7 has dark label (#1F1A14) -> light hatch stroke.
+      const darkLabel = degreeCanvasFill(degreeStyle("b7", "paper"), host);
+      expect(strokes.at(-1)).toBe("rgba(255,255,255,0.38)");
+      expect(lightLabel).not.toBe(darkLabel);
+      // Same fill & hatchAngle but different label contrast must not collide in patternCache.
+      const sameFillDarkLabel = degreeCanvasFill({ ...degreeStyle("b6", "paper"), label: "#1F1A14" }, host);
+      expect(sameFillDarkLabel).not.toBe(lightLabel);
+      expect(strokes.at(-1)).toBe("rgba(255,255,255,0.38)");
+      // Cache hit on identical style does not recreate pattern.
+      const countBefore = created.length;
+      expect(degreeCanvasFill(degreeStyle("b6", "paper"), host)).toBe(lightLabel);
+      expect(created.length).toBe(countBefore);
+    } finally {
+      Object.assign(globalThis, { OffscreenCanvas: prevOffscreen });
+    }
   });
 });
 

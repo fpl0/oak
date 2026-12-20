@@ -91,10 +91,10 @@ function track(label: string, by: BySection, tail: string): { consts: string[]; 
 
 // ---- Harmony (every flavour) --------------------------------------------------------------------------------
 //
-// One chord a bar. Voiced close and low (G2 to F3) so every change moves each voice a step or two and the tune, from
+// One chord a bar. Voiced close and low (C3 to D4) so every change moves each voice a step or two and the tune, from
 // A3 up, has the register above the chords to itself; the choruses lift the voicing to G3–F4 under a tune that sits
 // round C5. The Andalusian intro moves its top voice E D F E over the falling bass; the bridge's voices move a step at
-// a time through C minor (G C E♭, G B♭ D, A♭ C E♭, A♭ C F).
+// a time through C minor (E♭ G C, D G B♭, E♭ A♭ C, F A♭ C).
 
 type ChordName = "Am" | "Em" | "F" | "Dm" | "G" | "C" | "E" | "Cm" | "Gm" | "Ab" | "Fm" | "G7";
 interface Chord {
@@ -106,37 +106,37 @@ interface Chord {
 const CHORD: Readonly<Record<ChordName, Chord>> = {
   Am: {
     minor: true,
-    triad: { low: "a2,c3,e3", high: "a3,c4,e4" },
-    four: { low: "a2,c3,e3,g3", high: "g3,a3,c4,e4" },
+    triad: { low: "e3,a3,c4", high: "a3,c4,e4" },
+    four: { low: "e3,g3,a3,c4", high: "g3,a3,c4,e4" },
   },
-  Em: { minor: true, triad: { low: "g2,b2,e3" }, four: { low: "g2,b2,d3,e3" } },
+  Em: { minor: true, triad: { low: "e3,g3,b3" }, four: { low: "e3,g3,b3,d4" } },
   F: {
     minor: false,
-    triad: { low: "a2,c3,f3", high: "a3,c4,f4" },
-    four: { low: "a2,c3,d3,f3", high: "a3,c4,d4,f4" },
+    triad: { low: "c3,f3,a3", high: "a3,c4,f4" },
+    four: { low: "d3,f3,a3,c4", high: "a3,c4,d4,f4" },
   },
-  Dm: { minor: true, triad: { low: "a2,d3,f3" }, four: { low: "a2,c3,d3,f3" } },
+  Dm: { minor: true, triad: { low: "d3,f3,a3" }, four: { low: "d3,f3,a3,c4" } },
   G: {
     minor: false,
-    triad: { low: "g2,b2,d3", high: "g3,b3,d4" },
-    four: { low: "g2,b2,d3,g3", high: "g3,b3,d4" },
+    triad: { low: "d3,g3,b3", high: "g3,b3,d4" },
+    four: { low: "d3,g3,a3,b3", high: "g3,b3,d4" },
   },
   C: {
     minor: false,
-    triad: { low: "g2,c3,e3", high: "g3,c4,e4" },
-    four: { low: "g2,c3,d3,e3", high: "g3,c4,d4,e4" },
+    triad: { low: "e3,g3,c4", high: "g3,c4,e4" },
+    four: { low: "e3,g3,c4,d4", high: "g3,c4,d4,e4" },
   },
   E: {
     minor: false,
-    triad: { low: "g#2,b2,e3", high: "g#3,b3,e4" },
-    four: { low: "g#2,b2,d3,e3", high: "g#3,b3,d4,e4" },
+    triad: { low: "e3,g#3,b3", high: "g#3,b3,e4" },
+    four: { low: "e3,g#3,b3,d4", high: "g#3,b3,d4,e4" },
   },
-  Cm: { minor: true, triad: { low: "g2,c3,eb3" }, four: { low: "g2,bb2,c3,eb3" } },
-  Gm: { minor: true, triad: { low: "g2,bb2,d3" }, four: { low: "g2,bb2,d3,f3" } },
-  Ab: { minor: false, triad: { low: "ab2,c3,eb3" }, four: { low: "ab2,c3,eb3,f3" } },
-  Fm: { minor: true, triad: { low: "ab2,c3,f3" }, four: { low: "ab2,c3,eb3,f3" } },
+  Cm: { minor: true, triad: { low: "eb3,g3,c4" }, four: { low: "eb3,g3,bb3,c4" } },
+  Gm: { minor: true, triad: { low: "d3,g3,bb3" }, four: { low: "d3,f3,g3,bb3" } },
+  Ab: { minor: false, triad: { low: "eb3,ab3,c4" }, four: { low: "eb3,f3,ab3,c4" } },
+  Fm: { minor: true, triad: { low: "f3,ab3,c4" }, four: { low: "eb3,f3,ab3,c4" } },
   // V of C minor, ending the bridge: in A minor it is VII, the chord the choruses end on.
-  G7: { minor: false, triad: { low: "g2,b2,d3" }, four: { low: "g2,b2,d3,f3" } },
+  G7: { minor: false, triad: { low: "d3,g3,b3" }, four: { low: "d3,f3,g3,b3" } },
 };
 
 const AEOLIAN: ChordName[] = ["Am", "F", "C", "G"];
@@ -158,15 +158,15 @@ const PROGRESSION: Readonly<Record<SectionId, ChordName[]>> = {
  */
 const ROOTS: Readonly<Record<SectionId, string[]>> = {
   intro: ["a1", "g1", "f1", "e1"],
-  verse1: ["a1", "e2", "f2", "d2", "a1", "e2", "f2", "d2"],
-  pre1: ["f1", "g1", "c2", "e2"],
+  verse1: ["a1", "e1", "f1", "d2", "a1", "e1", "f1", "d2"],
+  pre1: ["f1", "g1", "c2", "e1"],
   chorus1: ["a1", "f1", "c2", "g1", "a1", "f1", "c2", "g1"],
-  verse2: ["a1", "d2", "f2", "e2", "a1", "d2", "f2", "e2"],
-  pre2: ["f1", "g1", "c2", "e2"],
+  verse2: ["a1", "d2", "f1", "e1", "a1", "d2", "f1", "e1"],
+  pre2: ["f1", "g1", "c2", "e1"],
   chorus2: ["a1", "f1", "c2", "g1", "a1", "f1", "c2", "g1"],
   bridge: ["c2", "g1", "ab1", "f1", "c2", "g1", "ab1", "g1"],
   chorus3: ["a1", "f1", "c2", "g1", "a1", "f1", "e1", "a1"],
-  outro: ["a1", "d2", "e2", "a1"],
+  outro: ["a1", "d2", "e1", "a1"],
 };
 /** The choruses sit higher; everything else low. */
 const HIGH = new Set<SectionId>(["chorus1", "chorus2", "chorus3"]);
@@ -190,33 +190,33 @@ const nameOf = (midi: number, flats: boolean): string =>
 // ---- The tune (every flavour) -------------------------------------------------------------------------------
 //
 // Eight slots to a bar (`@` holds). Every note held a beat or more is a note of its chord; the steps between are
-// eighths. The verses sit low (A3–A4), each bar starting off the beat; the first verse's question stops open on D
+// eighths. The verses sit cleanly above the chords (C4–B4), each bar starting off the beat; the first verse's question stops open on D
 // over Dm and its answer comes home on A (U10.L02), the second verse climbs to te and leans le onto sol over Em (C F G,
 // U10.L03). The four bars before the first two choruses climb the major chords' own notes. The chorus hook is a 3+3+2 figure
 // round C5 (E D C over Am, C A C over F), peaking on G5 in bar 7; the last chorus lands, E D B G♯ over E, then A. The
 // bridge rises through C minor's chords in long notes; the ending climbs E F♯ G♯ A over E and Am (U10.L08).
 
 const V1 = [
-  "~ a3 c4 e4@2 e4 d4 c4",
-  "b3@4 ~ g3 a3 b3",
-  "~ a3 c4 f4@2 f4 e4 c4",
+  "~ c4 d4 e4@2 e4 d4 c4",
+  "e4@4 ~ d4 e4 g4",
+  "~ c4 d4 f4@2 f4 e4 c4",
   "d4@4 ~@4",
-  "~ a3 c4 e4@2 e4 d4 c4",
-  "b3@3 e4@3 g4@2",
+  "~ c4 d4 e4@2 e4 d4 c4",
+  "e4@3 g4@3 b4@2",
   "a4@3 g4 f4@2 c4@2",
-  "f4@3 e4 d4 a3@3",
+  "d4@2 f4@2 a4@4",
 ];
 const V2 = [
-  "~ a3 c4 e4@2 e4 d4 c4",
-  "d4@4 ~ a3 c4 d4",
-  "~ a3 c4 f4@2 f4 e4 c4",
-  "b3@2 e4@2 g4@4",
-  "~ a3 c4 e4@2 e4 d4 c4",
-  "f4@3 e4 d4 a3@3",
+  "~ c4 d4 e4@2 e4 d4 c4",
+  "d4@4 ~ c4 d4 f4",
+  "~ c4 d4 f4@2 f4 e4 c4",
+  "d4@2 e4@2 g4@4",
+  "~ c4 d4 e4@2 e4 d4 c4",
+  "a4@3 g4 f4 d4@3",
   "a4@3 g4 f4@2 c4@2",
   "g4@3 f4 e4@4",
 ];
-const PRE = ["c4@2 f4@2 a4@4", "b3@2 d4@2 g4@4", "c4@2 e4@2 g4@2 c5@2", "b4@4 g#4@2 b4@2"];
+const PRE = ["c4@2 f4@2 a4@4", "b3@2 d4@2 g4@4", "e4@2 g4@2 c5@4", "b4@4 g#4@2 b4@2"];
 const HOOK = [
   "e5@3 d5@3 c5@2",
   "c5@3 a4@3 c5@2",
@@ -792,7 +792,13 @@ function code(flavour: FlavourId): string {
       if (p === null || !k.banks) return p;
       return `${p}.bank("${k.banks[id] ?? k.bank}")`;
     });
-  const sw = k.swing;
+  const STRAIGHT = new Set<SectionId>(["chorus1", "chorus2", "chorus3"]);
+  const sw = (id: SectionId): string => (k.swing && !STRAIGHT.has(id) ? k.swing : "");
+  const swung = (by: BySection): BySection =>
+    mapSections((id) => {
+      const p = by[id];
+      return p === null ? null : `${p}${sw(id)}`;
+    });
   /** The kick, in the sections played on an 808 (`oak808`, `RolandTR808`), gets its decay (KICK_808). */
   const kick808 = (by: ReturnType<typeof drums>): ReturnType<typeof drums> =>
     mapSections((id) => {
@@ -802,28 +808,28 @@ function code(flavour: FlavourId): string {
   const tracks = [
     track(
       "mel",
-      MEL,
-      `${sw}.s("${k.sounds.lead}")${syn?.lead ?? ""}.gain(${num(k.gain.lead)}).pan(${num(k.leadPan)}).room(${num(k.room)})`,
+      swung(MEL),
+      `.s("${k.sounds.lead}")${syn?.lead ?? ""}.gain(${num(k.gain.lead)}).pan(${num(k.leadPan)}).room(${num(k.room)})`,
     ),
     track(
       "vox",
-      VOX,
-      `${sw}.s("${k.sounds.vox}")${syn?.vox ?? ""}.gain(${num(k.gain.vox)}).pan(.45).room(${num(k.room)})`,
+      swung(VOX),
+      `.s("${k.sounds.vox}")${syn?.vox ?? ""}.gain(${num(k.gain.vox)}).pan(.45).room(${num(k.room)})`,
     ),
     track(
       "chords",
-      chords,
-      `${sw}.velocity("${V4}").gain(${num(k.gain.chords)}).pan(${num(k.chordsPan)}).room(${num(k.room)})`,
+      swung(chords),
+      `.velocity("${V4}").gain(${num(k.gain.chords)}).pan(${num(k.chordsPan)}).room(${num(k.room)})`,
     ),
     track(
       "bass",
-      bass,
-      `${sw}${syn ? "" : `.s("${k.sounds.bass}")`}.lpf(${k.lpf}).gain(${num(k.gain.bass)})`,
+      swung(bass),
+      `${syn ? "" : `.s("${k.sounds.bass}")`}.lpf(${k.lpf}).gain(${num(k.gain.bass)})`,
     ),
-    track("kick", kick808(drums(k.kick)), `${bank}${sw}.gain(${num(k.gain.kick)})`),
-    track("snare", drums(k.snare), `${bank}${sw}.gain(${num(k.gain.snare)})`),
-    track("hats", drums(k.hats), `${bank}${sw}.gain(${num(k.gain.hats)})`),
-    track("perc", drums(k.perc), `${bank}${sw}.gain(${num(k.gain.perc)})`),
+    track("kick", swung(kick808(drums(k.kick))), `${bank}.gain(${num(k.gain.kick)})`),
+    track("snare", swung(drums(k.snare)), `${bank}.gain(${num(k.gain.snare)})`),
+    track("hats", swung(drums(k.hats)), `${bank}.gain(${num(k.gain.hats)})`),
+    track("perc", swung(drums(k.perc)), `${bank}.gain(${num(k.gain.perc)})`),
   ];
   return [...tracks.flatMap((t) => t.consts), "", ...tracks.map((t) => t.line)].join("\n");
 }

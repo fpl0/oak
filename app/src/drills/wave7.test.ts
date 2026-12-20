@@ -7,14 +7,23 @@
 import { describe, expect, test } from "bun:test";
 import type { Answer, DrillSession, FamilyDef, Trial } from "@oak/api";
 import { CLAVE_GRIDS, SWING_FEELS } from "@oak/content-kit";
-import { type AudioPlan, createRegistry, DEFAULT_PROFILE, generateTrial, tapLanesOfTrial } from "@oak/drills";
+import {
+  type AudioPlan,
+  createRegistry,
+  DEFAULT_PROFILE,
+  generateTrial,
+  tapLanesOfTrial,
+  trialAudio,
+} from "@oak/drills";
+import { evalHeadless } from "@oak/grader/testing";
 import { chordOf, chordPcs, claveOf, guideTones, readChord, tritoneSub } from "@oak/theory";
 import { createActor, fromCallback, fromPromise, waitFor } from "xstate";
 import { EAR_STAGES, families } from "../../../content/families.ts";
+import { createKeymap, type KeyContext } from "../ui/keys/keymap.ts";
 import { promptOf } from "./copy.ts";
 import { chordSlotsOf } from "./harmony.ts";
 import { aloneLabel, alonePlan, auditionPlan, earAfterAnswer } from "./listen.ts";
-import { type DrillDeps, type DrillInput, drillMachine } from "./machine.ts";
+import { type AuditionInput, type DrillDeps, type DrillInput, drillMachine } from "./machine.ts";
 import {
   categoryLabel,
   choiceOptionsOf,
@@ -23,7 +32,9 @@ import {
   levelLine,
   optionLabel,
   surfaceOf,
+  tapFeedback,
 } from "./model.ts";
+import { quietHeardShortcut } from "./quiet-practice.ts";
 import {
   _test,
   claveLine,
@@ -353,9 +364,33 @@ describe("substitutions: V7 against its tritone substitute; the backdoor", () =>
     const std = trialAt("fam.jzz.subs", 3, SEEDS[2] as number, "in-standard");
     const bar = Number((std.expected as Answer).choice?.[0]);
     const n = wave7Near(std, def("fam.jzz.subs"), null);
-    expect(n?.label).toBe(`Bar ${bar} with its V7 back`);
+    expect(n?.label).toBe(`Bar ${bar} with the original dominant`);
     expect(stageGFact(std, NONE_SHOWN)).toContain(`Bar ${bar}:`);
-    expect(wave7Alone(std)?.label).toBe("The bass line alone");
+    expect(wave7Alone(std)?.label).toBe("The bass into the repeat");
+  });
+
+  test("the long comparison changes one bar and preserves both guide tones, even on the way round", () => {
+    for (const seed of SEEDS) {
+      const t = trialAt("fam.jzz.subs", 3, seed, "in-standard");
+      const bar = Number((t.expected as Answer).choice?.[0]) - 1;
+      const a = stimulus(t) as AudioPlan;
+      const b = wave7Near(t, def("fam.jzz.subs"), null)?.plan as AudioPlan;
+      const inBar = (e: AudioPlan["events"][number]) => Math.round(e.at * t.cps) === bar;
+      expect(a.events.filter((e) => !inBar(e))).toEqual(b.events.filter((e) => !inBar(e)));
+      const pitches = (p: AudioPlan) =>
+        p.events
+          .filter(inBar)
+          .map((e) => e.value.note as number)
+          .sort((a, b) => a - b);
+      const before = pitches(a);
+      const after = pitches(b);
+      expect(Math.abs((after[0] as number) - (before[0] as number))).toBe(6);
+      expect(before.filter((note) => after.includes(note))).toHaveLength(2);
+      const solo = wave7Alone(t)?.plan.events.map((e) => e.value.note as number) ?? [];
+      expect(solo).toHaveLength(9);
+      expect(solo.at(-1)).toBe(solo[0]);
+      expect((solo[bar] as number) - (solo[bar + 1] as number)).toBe(1);
+    }
   });
 });
 
@@ -566,9 +601,25 @@ describe("polyrhythm: 3:2 against 4:3, and two hands on two pulses", () => {
       PROFILE,
     );
     expect(rushing.diagnostics.map((d) => d.id)).toContain("tap.lane-rushing");
-    expect(lanesReport(lanes, take(two, three).taps, take(two, three).tapVoices)).toBe(
-      "F: 6 of 6 matched · J: 9 of 9 matched",
+    expect(lanesReport(lanes, good)).toBe("F: 6 of 6 matched · J: 9 of 9 matched");
+    expect(lanesReport(lanes, oneHand)).toBe("F: 0 of 6 matched · J: 9 of 9 matched");
+    // Outside the actual level-three window, though inside 150 ms.
+    const late = gradeDrillTrial(
+      fam,
+      t,
+      take(
+        two.map((x) => x + 0.14),
+        three,
+      ),
+      PROFILE,
     );
+    expect(lanesReport(lanes, late)).toBe("F: 0 of 6 matched, 6 taps played · J: 9 of 9 matched");
+    const gap = (three[1] as number) - (three[0] as number);
+    const quick = three.map((t, i) => t - gap * (0.25 + 0.09 * i));
+    const slipped = gradeDrillTrial(fam, t, take(two, quick), PROFILE);
+    expect(tapFeedback(slipped)).toContain("Your J taps got earlier");
+    expect(lanesReport(lanes, slipped)).toContain("9 taps played");
+    expect(lanesReport(lanes, slipped)).not.toContain("late");
     expect(laneTaps([0.1, 0.2, 0.3], [0, 1, 0], 0)).toEqual([0.1, 0.3]);
   });
 });
@@ -576,19 +627,36 @@ describe("polyrhythm: 3:2 against 4:3, and two hands on two pulses", () => {
 // --- stage H: swing ratio --------------------------------------------------------------------------------------------
 
 describe("swing ratio: straight, light, hard; eighths against sixteenths", () => {
+  test("the eighths replay plays eight distinct hats per bar, exactly like the equivalent Strudel line", async () => {
+    for (const feel of ["light", "swung", "hard"]) {
+      const t = drawWhere("fam.rhy.swing", 4, feel, (x) => swingOf(x)?.per === 8);
+      const near = wave7Near(t, def("fam.rhy.swing"), null);
+      const hats = near?.plan.events.filter((e) => e.value.s === "hh") ?? [];
+      const code = t.code.replace("hh*16", "hh*8").replace(", 8)", ", 4)");
+      const reference = (await evalHeadless(code, 2)).events.filter((e) => e.track === "hats");
+      expect(hats).toHaveLength(16);
+      expect(reference).toHaveLength(16);
+      for (const [i, hat] of hats.entries()) {
+        expect(hat.at * t.cps).toBeCloseTo(reference[i]?.onset ?? -1, 7);
+        expect(hat.at * t.cps).toBeLessThan(2);
+      }
+      const unchanged = (p: AudioPlan | undefined) => p?.events.filter((e) => e.value.s !== "hh");
+      expect(unchanged(near?.plan)).toEqual(unchanged(stimulus(t)));
+    }
+  });
   test("the ratio is measured from the hats and named against content-kit's SWING_FEELS", () => {
     const hard = trialAt("fam.rhy.swing", 2, SEEDS[0] as number, "hard");
     expect(swingOf(hard)?.ratio).toBeCloseTo(3, 6);
     expect(swingLine(hard)).toBe(
-      "Hard swing on the eighths: the long note is much longer than the short one, about 3:1.",
+      "Hard swing on the eighths. The gap after the first hat is much longer than the next gap (about 3:1).",
     );
     const swung = trialAt("fam.rhy.swing", 1, SEEDS[0] as number, "swung");
     expect(swingOf(swung)?.ratio).toBeCloseTo(2, 6);
     expect(swingLine(swung)).toBe(
-      "Swung (the triplet feel) on the eighths: the long note is twice as long as the short one, about 2:1.",
+      "Swung (the triplet feel) on the eighths. The gap after the first hat is twice as long as the next gap (about 2:1).",
     );
     const straight = trialAt("fam.rhy.swing", 1, SEEDS[0] as number, "straight");
-    expect(swingLine(straight)).toBe("Straight eighths: each pair splits its beat evenly (1:1).");
+    expect(swingLine(straight)).toBe("Straight eighths. Hear two even hats per beat (1:1).");
     // The fixture's own feels: 3:2 is light, 2:1 triplet, 3:1 hard.
     expect(SWING_FEELS.map((f) => f.ratio)).toEqual([1, 1.5, 2, 3]);
     expect(_test.ratioWords(1.4)).toBe("7:5");
@@ -628,7 +696,72 @@ describe("sound: which control changed; brighter or darker; who plays what", () 
     // The change the other way: bar 1 now carries bar 2's cutoff.
     const firstBar = near?.plan.events.filter((e) => e.at < 1 / t.cps - 1e-6) ?? [];
     expect(firstBar.every((e) => e.value.cutoff === bars[1]?.cutoff)).toBe(true);
-    expect(wave7Alone(t)?.label).toBe("Bar 1, then bar 2, alone");
+    expect(wave7Alone(t)?.label).toBe("Bar 2 only");
+  });
+
+  test("sound comparisons leave gaps and keep the last tail inside the listening window without timing clues", () => {
+    for (const [level, category, tail] of [
+      [3, "attack-release", 0.9],
+      [4, "room-delay", 1.2],
+      [5, "two-changes", 1.8],
+    ] as const) {
+      for (const seed of SEEDS) {
+        const t = trialAt("fam.snd.params", level, seed, category);
+        const { cue, stimulus } = trialAudio(t);
+        expect(cue).toBeNull();
+        const bar = 1 / t.cps;
+        const last = stimulus.events.at(-1);
+        if (!last) throw new Error("Missing final sound");
+        // The window depends only on the rhythm and level, never the chosen effect.
+        expect(stimulus.durationSec).toBeCloseTo(Math.max(2 * bar, last.at + last.dur + tail));
+        const half = stimulus.events.length / 2;
+        for (const [i, event] of stimulus.events.slice(0, half).entries()) {
+          expect(event.dur).toBeGreaterThan(0.25);
+          expect(event.dur + 0.05).toBeLessThan(0.35);
+          const second = stimulus.events[half + i];
+          if (!second) throw new Error("Missing repeat");
+          expect(second.at - event.at).toBeCloseTo(bar);
+          expect(second.dur).toBeCloseTo(event.dur);
+          expect(second.value.note).toBe(event.value.note);
+          expect(second.value.s).toBe(event.value.s);
+        }
+      }
+    }
+  });
+
+  test("sound reviews keep the same pitches, envelopes and echo time through isolation, reversal and 75% replay", () => {
+    for (const seed of SEEDS) {
+      const t = trialAt("fam.snd.params", 4, seed, "room-delay");
+      const full = trialAudio(t).stimulus;
+      const review = earAfterAnswer(t, PROFILE);
+      expect(review.context?.plan).toEqual(full);
+      const changed = full.events.slice(full.events.length / 2);
+      const original = full.events.slice(0, changed.length);
+      const solo = review.alone?.plan;
+      if (!solo) throw new Error("Missing isolated sound");
+      expect(solo.events).toHaveLength(changed.length);
+      expect(solo.durationSec + 1 / t.cps).toBeCloseTo(full.durationSec);
+      for (const [i, e] of solo.events.entries()) {
+        expect(e.value).toEqual(changed[i]?.value);
+        expect(e.at + 1 / t.cps).toBeCloseTo(changed[i]?.at as number);
+      }
+      const reversed = wave7Near(t, null, null)?.plan;
+      if (!reversed) throw new Error("Missing contrast");
+      expect(reversed.events.map((e) => e.value)).toEqual([...changed, ...original].map((e) => e.value));
+      const last = reversed.events[changed.length - 1];
+      const first = reversed.events[changed.length];
+      if (!last || !first) throw new Error("Missing one side of the contrast");
+      expect(first.at - last.at - last.dur).toBeGreaterThan(1.7);
+      const slower = stimulus(t);
+      if (!slower) throw new Error("Missing slower replay");
+      for (const [i, e] of slower.events.entries()) {
+        const source = full.events[i];
+        if (!source) throw new Error("Missing original sound");
+        expect(e.value).toEqual(source.value);
+        expect(e.at * 0.75).toBeCloseTo(source.at);
+        expect(e.dur).toBeCloseTo(source.dur);
+      }
+    }
   });
 
   test("roles: which part dropped out; masking: which part sits in the bass's range, or neither", () => {
@@ -674,6 +807,23 @@ describe("sound: which control changed; brighter or darker; who plays what", () 
       expect(lifted).toBeGreaterThan(Math.max(...bass));
     }
   });
+
+  test("roles level 3 (front): describes the part changing bar to bar and compares against a steady part", () => {
+    for (const front of ["bass", "pad", "lead"] as const) {
+      const t = drawWhere("fam.snd.roles", 3, "front", (x) => (x.expected as Answer).choice?.[0] === front);
+      const fact = stageGFact(t, NONE_SHOWN) as string;
+      expect(fact).toMatch(/changes from bar to bar; the other two repeat the same bar\.$/);
+      expect(fact).not.toContain("drops out");
+      expect(wave7Alone(t)?.label).toBe(`The ${front} alone`);
+      const wrong = (["bass", "pad", "lead"] as const).find((r) => r !== front) as string;
+      const nearWrong = wave7Near(t, def("fam.snd.roles"), { choice: [wrong] });
+      expect(nearWrong?.label).toBe(`Yours: the ${wrong}, then the ${front}`);
+      expect(nearWrong?.plan.events.length ?? 0).toBeGreaterThan(0);
+      const nearRight = wave7Near(t, def("fam.snd.roles"), { choice: [front] });
+      expect(nearRight?.label).toMatch(new RegExp(`^The (bass|pad|lead), then the ${front}$`));
+      expect(nearRight?.plan.events.length ?? 0).toBeGreaterThan(0);
+    }
+  });
 });
 
 // --- every Wave 7 family is heard after its answer -----------------------------------------------------------------
@@ -691,6 +841,7 @@ describe("after every answer: alone, in context, against its near miss", () => {
     ["fam.rhy.polyrhythm", 1, "3:2"],
     ["fam.snd.params", 3, "attack-release"],
     ["fam.snd.roles", 1, "roles"],
+    ["fam.snd.roles", 3, "front"],
   ];
   test("each plays something by itself, and the listen seam the lessons use offers alone and context", () => {
     for (const [id, level, cat] of CASES) {
@@ -750,7 +901,11 @@ function sessionOf(familyId: string, trials: number, level: number): DrillSessio
     finishedAt: null,
   };
 }
-function runMachine(trials: Trial[], deps: DrillDeps, opts: { quiet?: boolean; presented?: unknown[] } = {}) {
+function runMachine(
+  trials: Trial[],
+  deps: DrillDeps,
+  opts: { quiet?: boolean; presented?: unknown[]; auditions?: AuditionInput[] } = {},
+) {
   const s = sessionOf(trials[0]?.family as string, trials.length, trials[0]?.level ?? 1);
   const machine = drillMachine.provide({
     actors: {
@@ -774,7 +929,8 @@ function runMachine(trials: Trial[], deps: DrillDeps, opts: { quiet?: boolean; p
         opts.presented?.push(input);
         return () => {};
       }),
-      audition: fromCallback(({ sendBack }) => {
+      audition: fromCallback(({ input, sendBack }) => {
+        opts.auditions?.push(input);
         sendBack({ type: "AUDITION_DONE" });
         return () => {};
       }),
@@ -832,9 +988,18 @@ describe("a two-lane take heard back: both pulses through, and your two hands on
     const lanes = tapLanesOf(t) as NonNullable<ReturnType<typeof tapLanesOf>>;
     const f = (lanes[0]?.targets ?? []).map((x) => x - 0.03);
     const j = lanes[1]?.targets ?? [];
-    expect(lanesReport(lanes, [...f, ...j], [...f.map(() => 0 as const), ...j.map(() => 1 as const)])).toBe(
-      "F: 6 of 6 matched, about 30 ms early · J: 9 of 9 matched",
+    const graded = gradeDrillTrial(
+      registry.family(t.family),
+      t,
+      {
+        taps: [...f, ...j],
+        tapVoices: [...f.map(() => 0 as const), ...j.map(() => 1 as const)],
+        rtMs: 0,
+        replays: 0,
+      },
+      PROFILE,
     );
+    expect(lanesReport(lanes, graded)).toBe("F: 6 of 6 matched, about 30 ms early · J: 9 of 9 matched");
   });
 });
 
@@ -843,6 +1008,8 @@ describe("the machine: a two-lane take, hand by hand", () => {
     const t = trialAt("fam.rhy.polyrhythm", 3, SEEDS[3] as number, "tap-3-over-2");
     const lanes = tapLanesOf(t) as NonNullable<ReturnType<typeof tapLanesOf>>;
     const actor = runMachine([t], deps());
+    await waitFor(actor, (st) => st.matches({ trial: "ready" }));
+    actor.send({ type: "START" });
     await waitFor(actor, (st) => st.matches({ trial: "presenting" }));
     const taps = [...(lanes[0]?.targets ?? []), ...(lanes[1]?.targets ?? [])];
     const voices = [
@@ -862,6 +1029,8 @@ describe("the machine: a two-lane take, hand by hand", () => {
     const t = trialAt("fam.rhy.polyrhythm", 3, SEEDS[3] as number, "tap-3-over-2");
     const lanes = tapLanesOf(t) as NonNullable<ReturnType<typeof tapLanesOf>>;
     const actor = runMachine([t], deps());
+    await waitFor(actor, (st) => st.matches({ trial: "ready" }));
+    actor.send({ type: "START" });
     await waitFor(actor, (st) => st.matches({ trial: "presenting" }));
     const taps = [...(lanes[0]?.targets ?? []), ...(lanes[1]?.targets ?? [])].sort((a, b) => a - b);
     actor.send({ type: "CAPTURED", taps, voices: taps.map(() => 1 as const) });
@@ -870,31 +1039,61 @@ describe("the machine: a two-lane take, hand by hand", () => {
   });
 });
 
-describe("the machine: a sung guide-tone line in Quiet mode", () => {
+test("Compare plays the sung bass, leaving a gap for a missed note, then the model in the same tempo", async () => {
+  const t = trialAt("fam.har.sing-bass", 3, 909, "under-chords");
+  const targets = (t.expected as Answer).midi as number[];
+  const auditions: AuditionInput[] = [];
+  const take = targets.map((midi, i) => ({
+    midi: i === 1 ? null : midi + 1,
+    cents: i === 1 ? null : 100,
+    credit: 0,
+  }));
+  const actor = runMachine(
+    [t],
+    deps(() => take),
+    { auditions },
+  );
+  await waitFor(actor, (st) => st.matches({ trial: "ready" }));
+  actor.send({ type: "START" });
+  actor.send({ type: "CAPTURED", frames: [] });
+  await waitFor(actor, (st) => st.matches({ feedback: "idle" }));
+  actor.send({ type: "AUDITION", what: "compare" });
+  const input = auditions[0] as AuditionInput;
+  const replay = auditionPlan(input.trial, input.what, input.captured, PROFILE);
+  expect(replay?.events.map((e) => e.value.note)).toEqual([
+    ...take.flatMap((s) => (s.midi === null ? [] : [s.midi])),
+    ...targets,
+  ]);
+  expect(replay?.events[1]?.at).toBeCloseTo(1 / t.cps, 6);
+  expect(replay?.events[3]?.at).toBeCloseTo(2 / t.cps + 0.6, 6);
+});
+
+describe("the machine: singing in Quiet mode", () => {
   const guide = () => trialAt("fam.jzz.guide", 2, SEEDS[4] as number, "sing-3-7");
 
-  test("heard in the head: Space moves on, nothing is graded or sung, the record says quiet", async () => {
-    let graded = 0;
-    const d = deps(() => {
-      graded++;
-      return [];
+  for (const t of [guide(), trialAt("fam.har.sing-bass", 4, SEEDS[4] as number, "moving-bass")])
+    test(`${t.family} heard in the head: Space moves on, nothing is graded or sung, the record says quiet`, async () => {
+      let graded = 0;
+      const d = deps(() => {
+        graded++;
+        return [];
+      });
+      const presented: unknown[] = [];
+      const actor = runMachine([t], d, { quiet: true, presented });
+      await waitFor(actor, (st) => st.matches({ trial: "presenting" }));
+      // The present actor is told it is Quiet mode (it plays the chords and never opens the mic).
+      expect((presented[0] as { quiet: boolean }).quiet).toBe(true);
+      actor.send({ type: "PRESENTED" });
+      await waitFor(actor, (st) => st.matches({ trial: "answering" }));
+      actor.send({ type: "HEARD" });
+      await waitFor(actor, (st) => st.matches({ feedback: "idle" }));
+      const rec = actor.getSnapshot().context.records[0];
+      expect(graded).toBe(0);
+      expect(rec?.modality).toBe("quiet");
+      expect(rec?.response.skipped).toBe(true);
+      expect(rec?.response.sung).toBeNull();
+      expect(rec?.credit).toBe(0);
     });
-    const presented: unknown[] = [];
-    const actor = runMachine([guide()], d, { quiet: true, presented });
-    await waitFor(actor, (st) => st.matches({ trial: "presenting" }));
-    // The present actor is told it is Quiet mode (it plays the chords and never opens the mic).
-    expect((presented[0] as { quiet: boolean }).quiet).toBe(true);
-    actor.send({ type: "PRESENTED" });
-    await waitFor(actor, (st) => st.matches({ trial: "answering" }));
-    actor.send({ type: "HEARD" });
-    await waitFor(actor, (st) => st.matches({ feedback: "idle" }));
-    const rec = actor.getSnapshot().context.records[0];
-    expect(graded).toBe(0);
-    expect(rec?.modality).toBe("quiet");
-    expect(rec?.response.skipped).toBe(true);
-    expect(rec?.response.sung).toBeNull();
-    expect(rec?.credit).toBe(0);
-  });
 
   test("HEARD does nothing outside Quiet mode; with the mic, the take is graded from its frames", async () => {
     let graded = 0;
@@ -939,5 +1138,175 @@ describe("the machine: a sung guide-tone line in Quiet mode", () => {
     actor.send({ type: "SUBMIT", answer: { choice: [(t.expected as Answer).choice?.[0] as string] } });
     await waitFor(actor, (st) => st.matches({ feedback: "idle" }));
     expect(actor.getSnapshot().context.records[0]?.correct).toBe(true);
+  });
+
+  test("Quiet-mode Space ('I heard it') shortcut is registered for quietSing and beats Space replay", () => {
+    const keyCtx: KeyContext = {
+      chain: ["answer-pad", "global"],
+      inEditable: false,
+      onControl: false,
+      focusRoute: true,
+      isMac: true,
+      macCtrl: false,
+    };
+    const space = { key: " ", code: "Space", altKey: false, ctrlKey: false, metaKey: false, shiftKey: false };
+    const runWith = (state: Parameters<typeof quietHeardShortcut>[0]) => {
+      const heard = quietHeardShortcut(state);
+      const calls: string[] = [];
+      const km = createKeymap();
+      const all = [
+        {
+          id: "drill-replay-space",
+          keys: "Space",
+          scope: "answer-pad" as const,
+          group: "Drills" as const,
+          description: "Replay",
+          when: (k: KeyContext) => !k.onControl,
+          run: () => calls.push("replay"),
+        },
+        {
+          id: "drill-heard",
+          keys: "Space",
+          scope: "answer-pad" as const,
+          group: "Drills" as const,
+          description: "Heard it in my head (Quiet mode)",
+          when: () => heard.active,
+          run: () => calls.push("heard"),
+        },
+      ].filter((b) => b.id !== "drill-heard" || heard.registered);
+      km.register(all);
+      km.handle(space, keyCtx);
+      return { registered: all.some((b) => b.id === "drill-heard"), calls };
+    };
+
+    expect(
+      runWith({ imagining: false, quietSing: true, targetFailed: false, presenting: true, answering: false }),
+    ).toEqual({ registered: true, calls: ["heard"] });
+    expect(
+      runWith({ imagining: false, quietSing: true, targetFailed: false, presenting: false, answering: true }),
+    ).toEqual({ registered: true, calls: ["heard"] });
+    expect(
+      runWith({
+        imagining: false,
+        quietSing: true,
+        targetFailed: false,
+        presenting: false,
+        answering: false,
+      }),
+    ).toEqual({ registered: true, calls: ["replay"] });
+    expect(
+      runWith({ imagining: false, quietSing: true, targetFailed: true, presenting: false, answering: true }),
+    ).toEqual({ registered: true, calls: ["replay"] });
+    expect(
+      runWith({
+        imagining: false,
+        quietSing: false,
+        targetFailed: false,
+        presenting: false,
+        answering: true,
+      }),
+    ).toEqual({ registered: false, calls: ["replay"] });
+  });
+
+  test("key/chord-aware spelling: D major guide tones use F♯4, #11 uses F♯4, and minor iiVFollowUp uses ii–V–i and sharp minor keys", () => {
+    const guideD = {
+      family: "fam.jzz.guide",
+      category: "v7-i-voice",
+      cps: 0.5,
+      events: [
+        {
+          id: "0",
+          track: "bass",
+          onset: [0, 1],
+          dur: [1, 1],
+          midi: 45,
+          pitchSource: "note",
+          gain: 0.7,
+          locs: [],
+        },
+        {
+          id: "1",
+          track: "chords",
+          onset: [0, 1],
+          dur: [1, 1],
+          midi: 61,
+          pitchSource: "note",
+          gain: 0.7,
+          locs: [],
+        },
+        {
+          id: "2",
+          track: "chords",
+          onset: [0, 1],
+          dur: [1, 1],
+          midi: 67,
+          pitchSource: "note",
+          gain: 0.7,
+          locs: [],
+        },
+        {
+          id: "3",
+          track: "bass",
+          onset: [1, 1],
+          dur: [1, 1],
+          midi: 38,
+          pitchSource: "note",
+          gain: 0.7,
+          locs: [],
+        },
+        {
+          id: "4",
+          track: "chords",
+          onset: [1, 1],
+          dur: [1, 1],
+          midi: 61,
+          pitchSource: "note",
+          gain: 0.7,
+          locs: [],
+        },
+        {
+          id: "5",
+          track: "chords",
+          onset: [1, 1],
+          dur: [1, 1],
+          midi: 66,
+          pitchSource: "note",
+          gain: 0.7,
+          locs: [],
+        },
+      ],
+      params: { key: { tonic: "D", mode: "major" }, mode: "choice", bars: 2 },
+      expected: { choice: ["top"] },
+    } as unknown as Trial;
+    const guideFact = stageGFact(guideD, ALL_SHOWN);
+    expect(guideFact).toContain("(G4 to F♯4)");
+    expect(guideFact).not.toContain("G♭4");
+
+    const extSharp11 = {
+      family: "fam.jzz.extension",
+      category: "#11",
+      cps: 0.5,
+      events: [],
+      params: { key: { tonic: "C", mode: "major" }, rootPc: 0, midis: [48, 52, 59, 66] },
+      expected: { choice: ["maj7#11"] },
+    } as unknown as Trial;
+    const extFact = stageGFact(extSharp11, ALL_SHOWN);
+    expect(extFact).toContain("(F♯4)");
+    expect(extFact).not.toContain("G♭4");
+
+    const minorIiV = {
+      family: "fam.jzz.ii-v",
+      category: "minor-ii-V",
+      seed: 1,
+      cps: 0.5,
+      events: [],
+      params: { key: { tonic: "F#", mode: "minor" }, bars: 4 },
+      expected: { choice: ["minor-ii-V"] },
+    } as unknown as Trial;
+    const follow = iiVFollowUp(minorIiV);
+    expect(follow?.answer).toContain("ii–V–i of F♯ minor");
+    expect(follow?.options.map((o) => o.label)).toContain("C♯ minor");
+    expect(follow?.options.map((o) => o.label)).not.toContain("G♭ minor");
+    expect(follow?.options.map((o) => o.label)).not.toContain("D♭ minor");
   });
 });

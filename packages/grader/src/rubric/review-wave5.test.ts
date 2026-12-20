@@ -193,7 +193,7 @@ describe("ladder L6 on Careless Love (the shipped answer key)", () => {
     });
   });
   test("the bass written an octave up in one unlabelled line is still the bass (it scored 0, 'no line')", async () => {
-    const code = `note("<f3 c3 f3 f3 f3 f3 c3 c3 f3 f3 bb2 bb2 f3 c3 f3 f3>").s("piano")`;
+    const code = `note("<f3 c3 f3 f3 f3 f3 c3 c3 f3 f3 bb3 bb3 f3 c3 f3 f3>").s("piano")`;
     const r = await gradeWith(songLadderRequest({ item: item("bass"), song, code, ctx }), deps);
     expect(r.status).toBe("pass");
     expect(r.score).toBe(1);

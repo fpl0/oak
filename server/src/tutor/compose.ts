@@ -1,11 +1,14 @@
-// The default wiring: both real backends, the selection, the service and the Hono app, with the
+// The default wiring: the ACP agents, the selection, the service and the Hono app, with the
 // CLI backend's MCP endpoint mounted beside the tutor routes. The server calls this once and adds
 // its own adapters for the ports; everything else in this folder is reached through the result.
 //
 //   const tutor = createDefaultTutor({ ports, apiKey: () => secrets.anthropicKey() });
 //   root.route("/", tutor.app);                       // /api/tutor/* and /mcp/tutor
 //   Bun.serve({ hostname: "127.0.0.1", port: 8787, fetch: root.fetch });
+
 import type { Context, Hono } from "hono";
+import { viaAcp } from "./backends/acp/anthropic.ts";
+import { type AcpSettings, createExternalAgent } from "./backends/acp/index.ts";
 import { type AnthropicApiOptions, createAnthropicApiBackend } from "./backends/api/index.ts";
 import {
   type ClaudeCliBackend,
@@ -50,6 +53,7 @@ export interface DefaultTutorDeps {
   api?: Pick<AnthropicApiOptions, "fetch" | "baseURL" | "maxRetries" | "contextPlacement" | "tailCache">;
   /** Process options of the CLI backend (tests pass a fake `claudePath`). */
   cli?: Omit<ClaudeCliDeps, "registry" | "mcpUrl" | "mcpHeaders" | "log">;
+  acp?: AcpSettings;
   log?: (entry: TutorLogEntry) => void;
   /** Where an accepted review is stored (`review_json`, contracts §10.6). */
   onReview?: TutorServiceDeps["onReview"];
@@ -66,10 +70,12 @@ export interface DefaultTutor {
   service: TutorService;
   /** The allowlist the tutor routes use; put `oakSecurity(security)` on the rest of `/api/*`. */
   security: SecurityOptions;
-  backends: { api: TutorBackend; cli: ClaudeCliBackend };
+  backends: { api: TutorBackend; cli: ClaudeCliBackend; codex: TutorBackend; agy: TutorBackend };
   mcp: { url: string; path: string; registry: TurnRegistry };
   /** Call after the learner pasted or removed a key, signed in to Claude Code, or changed the backend. */
   refresh(): void;
+  /** Abort active turns and reap any tutor subprocesses on server shutdown. */
+  dispose(): Promise<void>;
 }
 
 /**
@@ -131,22 +137,31 @@ export function createDefaultTutor(deps: DefaultTutorDeps): DefaultTutor {
     });
   };
   const readKey = typeof deps.apiKey === "function" ? deps.apiKey : () => deps.apiKey as string | null;
-  const api = keyedApiBackend(readKey, { ...deps.api, onWarmUsage: recordWarm });
+  const api = viaAcp(keyedApiBackend(readKey, { ...deps.api, onWarmUsage: recordWarm }));
 
   // The CLI is told the server's own address, so the endpoint accepts that Host and no dev port.
   const mcp = createMcpEndpoint({ hosts: localSecurity(port).allowedHosts });
   const mcpUrl = `http://127.0.0.1:${port}${mcpPath}`;
-  const cli = createClaudeCliBackend({
-    ...deps.cli,
-    registry: mcp.registry,
-    mcpUrl,
-    log: (line) => log({ level: "warn", msg: line }),
-  });
+  const cli = viaAcp(
+    createClaudeCliBackend({
+      ...deps.cli,
+      registry: mcp.registry,
+      mcpUrl,
+      log: (line) => log({ level: "warn", msg: line }),
+    }),
+  );
+  const codex = createExternalAgent("codex-cli", deps.acp?.["codex-cli"]);
+  const agy = createExternalAgent("agy-cli", deps.acp?.["agy-cli"]);
 
   const service = createTutorService({
     ports,
     // Selection order when the setting is `auto`: the API key first, then the logged-in CLI.
-    backends: [api, cli],
+    backends: [api, cli, codex, agy],
+    resetAvailability() {
+      cli.detector.reset();
+      codex.reset();
+      agy.reset();
+    },
     log,
     ...(deps.onReview === undefined ? {} : { onReview: deps.onReview }),
     ...(deps.cardDrafts === undefined ? {} : { cardDrafts: deps.cardDrafts }),
@@ -168,11 +183,9 @@ export function createDefaultTutor(deps: DefaultTutorDeps): DefaultTutor {
     app,
     service,
     security,
-    backends: { api, cli },
+    backends: { api, cli, codex, agy },
     mcp: { url: mcpUrl, path: mcpPath, registry: mcp.registry },
-    refresh() {
-      cli.detector.reset();
-      service.refreshBackends();
-    },
+    refresh: service.refreshBackends,
+    dispose: service.dispose,
   };
 }

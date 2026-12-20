@@ -16,6 +16,7 @@ export function createAppRouter(queryClient: QueryClient) {
     // Server data is cached by TanStack Query; the router does not cache loader results itself.
     defaultPreloadStaleTime: 0,
     scrollRestoration: true,
+    scrollToTopSelectors: ["#main"],
     defaultPendingComponent: () => (
       <div className="p-6">
         <LoadingState />

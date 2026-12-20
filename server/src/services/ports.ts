@@ -15,6 +15,7 @@ import type {
   SrsReviewResult,
 } from "@oak/api";
 import type { HintRung } from "@oak/content-kit";
+import type { Card } from "@oak/srs";
 import type { z } from "zod";
 
 type MaybePromise<T> = T | Promise<T>;
@@ -23,6 +24,7 @@ export type DrillSessionCreate = z.infer<typeof DrillSessionCreateSchema>;
 
 /** One graded lesson step, for `review-if-due` and the step grade map (contracts §7.2, §7.4). */
 export interface StepReviewInput {
+  attemptId: number;
   lessonId: string;
   stepId: string;
   /** Global exercise ID. */
@@ -54,8 +56,16 @@ export interface SrsPort {
   backfillFamilies?(): MaybePromise<string[]>;
   /** A graded lesson step that reviews a linked card when it is due within 2 days. */
   afterStep(input: StepReviewInput): MaybePromise<SrsReviewResult[]>;
+  /** Called inside the same transaction that marks this attempt disputed. */
+  disputeStep?(attemptId: number): void;
+  /** Drop readings calculated inside a transaction that was subsequently rolled back. */
+  invalidateRecall?(): void;
+  /** Clear in-memory caches after the underlying database is replaced or reset. */
+  resetCaches?(): void;
   /** Current recall of a card for mastery R and shading; `null` for an unknown or never-reviewed card. */
   recall(cardId: string): { retrievability: number; desiredRetention: number } | null;
+  /** Historical recall for a card snapshot, before a later review changed its schedule. */
+  recallAt?(snapshot: Card, at: Date): number;
   /** Seconds of review due per day for the next 7 days (Progress › Your sessions). */
   forecast?(): MaybePromise<number[]>;
   /**

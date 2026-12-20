@@ -13,6 +13,7 @@ import {
   claveDirectionOf,
   METER_GROUPINGS,
   SWING_RATIO_OPTIONS,
+  skillOf,
   swingRatio,
   type VoicedChord,
   voicingShapeOf,
@@ -21,12 +22,13 @@ import { chordScales, claveOf, swingOffbeat } from "@oak/theory";
 import { Note } from "tonal";
 import { FAMILIES } from "./catalog/families.ts";
 import { bindFamily, DEFAULT_PROFILE, generateTrial, gradeTrial, maxOpenLevel } from "./engine.ts";
-import { EXTENSION_TARGET_BAR } from "./gen/jazz.ts";
+import { EXTENSION_TARGET_BAR, substitutionVoicing } from "./gen/jazz.ts";
 import { gradeAnswer, sameEuclid } from "./grade.ts";
 import { mod, parsePc } from "./kernel.ts";
 import { EARLY_ORDER, LATE_ORDER, TRACK_SESSIONS } from "./legal-orders.test-util.ts";
 import { trialSeed } from "./rng.ts";
 import { flattenEvents, strudelEvents } from "./testing.test-util.ts";
+import { trialSkills } from "./trial-skills.ts";
 
 const fam = (id: string): FamilyDef => FAMILIES.find((f) => f.id === id) as FamilyDef;
 const num = (x: readonly [number, number]) => x[0] / x[1];
@@ -212,6 +214,28 @@ describe("golden: voicings (fam.jzz.voicing)", () => {
     }
     expect([...asked].sort()).toEqual(["A", "B"]);
   });
+  test("sharp-key rootless voicings spell their 9th and 13th sharply (no mixed Ab in F#m7)", () => {
+    const def = fam("fam.jzz.voicing");
+    const open = early(def, "J3.L01").open;
+    let sawSharpChord = false;
+    for (let i = 0; i < 60; i++) {
+      const t = trial(def, 2, "rootless", open, i);
+      const chord = t.params.chord as string;
+      const answer = (t.expected.choice as string[])[0] as string;
+      if (
+        chord.startsWith("F♯") ||
+        chord.startsWith("C♯") ||
+        chord.startsWith("E") ||
+        chord.startsWith("B")
+      ) {
+        if (!chord.startsWith("E♭") && !chord.startsWith("B♭")) {
+          sawSharpChord = true;
+          expect(answer).not.toMatch(/[A-G]b\d/);
+        }
+      }
+    }
+    expect(sawSharpChord).toBe(true);
+  });
 });
 
 describe("golden: chord-scales (fam.jzz.chord-scale)", () => {
@@ -233,6 +257,21 @@ describe("golden: chord-scales (fam.jzz.chord-scale)", () => {
       }
     expect(checked).toBe(120);
   });
+  test("♯I°7 (whole-half) always offers half-whole as a distractor", () => {
+    const def = fam("fam.jzz.chord-scale");
+    const open = def.categories.map((c) => c.id);
+    const lvl = def.levels.findIndex((l) => l.categories.includes("half-dim-dim")) + 1;
+    let sawDim = 0;
+    for (let i = 0; i < 60; i++) {
+      const t = trial(def, lvl, "half-dim-dim", open, i);
+      if (t.expected.choice?.[0] === "whole-half") {
+        sawDim++;
+        expect(t.params.options as string[]).toContain("half-whole");
+        expect(new Set(t.params.options as string[]).size).toBe(3);
+      }
+    }
+    expect(sawDim).toBeGreaterThan(10);
+  });
   test("in C major: Fmaj7 (IV) is Lydian, never Ionian beside it; Dm7 Dorian; G7 Mixolydian", () => {
     expect(chordScales("F^7", { key: { tonic: "C", mode: "major" } })[0]).toBe("lydian");
     expect(chordScales("Dm7", { key: { tonic: "C", mode: "major" } })[0]).toBe("dorian");
@@ -250,6 +289,34 @@ describe("golden: chord-scales (fam.jzz.chord-scale)", () => {
 });
 
 describe("golden: substitutions (fam.jzz.subs)", () => {
+  test("the bass plays the actual interval named in the three ways home", () => {
+    const seen = new Set<string>();
+    for (let i = 0; i < 48; i++) {
+      const t = at("fam.jzz.subs", "J5.L02", 2, "backdoor", i);
+      const path = t.expected.choice?.[0] as string;
+      const approach = bar(t, "bass", 2)[0] as number;
+      const home = bar(t, "bass", 3)[0] as number;
+      expect(approach - home).toBe(path === "backdoor" ? -2 : path === "bII7-I" ? 1 : 7);
+      seen.add(path);
+    }
+    expect(seen).toEqual(new Set(["V7-I", "bII7-I", "backdoor"]));
+  });
+
+  test("in an eight-bar loop any offered bar can slide down a semitone into the next root", async () => {
+    const positions = new Set<number>();
+    for (let i = 0; i < 80; i++) {
+      const t = at("fam.jzz.subs", "J5.L02", 3, "in-standard", i);
+      const asked = Number(t.expected.choice?.[0]);
+      const sub = bar(t, "bass", asked - 1)[0] as number;
+      const next = bar(t, "bass", asked % 8)[0] as number;
+      expect(sub - next).toBe(1);
+      const voicing = bar(t, "chords", asked - 1);
+      expect(voicing.map((m) => mod(m - sub, 12)).sort((a, b) => a - b)).toEqual([4, 7, 10]);
+      if (!positions.has(asked)) await sameAsStrudel(t);
+      positions.add(asked);
+    }
+    expect(positions).toEqual(new Set([2, 3, 4, 5, 6, 7, 8]));
+  });
   test("J5.L01: home first, then ii and either V7 or ♭II7 (sharing the tritone), then home", async () => {
     const v = at("fam.jzz.subs", "J5.L01", 1, "V7-I", 1);
     for (let i = 0; i < 12; i++) {
@@ -278,6 +345,26 @@ describe("golden: substitutions (fam.jzz.subs)", () => {
       expect(pcsRel(bar(t, "bass", 2), key)).toEqual([10]);
     }
     expect(backdoors).toBeGreaterThan(3);
+  });
+
+  test("substitutionVoicing keeps upright bass roots in [E1, C♯3] and ≥ P5 below upper voices in all 12 keys", () => {
+    for (let tonic = 0; tonic < 12; tonic++) {
+      for (const [offset, quality] of [
+        [0, "maj7"],
+        [1, "7"],
+        [2, "m7"],
+        [3, "7"],
+        [5, "m7"],
+        [7, "7"],
+        [9, "7"],
+        [10, "7"],
+      ] as const) {
+        const [bass, ...upper] = substitutionVoicing(tonic, (tonic + offset) % 12, quality);
+        expect(bass).toBeGreaterThanOrEqual(28);
+        expect(bass).toBeLessThanOrEqual(49);
+        expect((upper[0] as number) - (bass as number)).toBeGreaterThanOrEqual(7);
+      }
+    }
   });
 });
 
@@ -412,9 +499,101 @@ describe("golden: odd groupings (fam.rhy.odd-grouping)", () => {
     expect(gradeAnswer(t, { answer: { grouping: [3, 2, 2] }, rtMs: 900, replays: 0 }).credit).toBe(0);
     expect(gradeAnswer(t, { answer: { choice: ["2+2+3"] }, rtMs: 900, replays: 0 }).credit).toBe(1);
   });
+  test("L4 melodyOnly separates beat 1 (d5, gain 1), inner group starts (a4, gain 0.85) and weak eighths (d4/e4/f#4, gain 0.6)", async () => {
+    const def = fam("fam.rhy.odd-grouping");
+    const open = def.categories.map((c) => c.id);
+    for (const cat of ["7/8:2+2+3", "7/8:3+2+2", "5/4:2+3", "9/8i:2+2+2+3"]) {
+      for (let i = 0; i < 6; i++) {
+        const t = trial(def, 4, cat, open, i);
+        const groups = t.params.grouping as number[];
+        const total = groups.reduce((s, g) => s + g, 0);
+        const starts = new Set(groups.map((_, k) => groups.slice(0, k).reduce((s, g) => s + g, 0)));
+        const bar0 = t.events
+          .filter((e) => e.track === "mel" && num(e.onset) < 1)
+          .sort((a, b) => num(a.onset) - num(b.onset));
+        expect(bar0).toHaveLength(total);
+        for (const [step, ev] of bar0.entries()) {
+          if (step === 0) {
+            expect(ev.midi).toBe(74); // d5
+            expect(ev.gain).toBe(1);
+          } else if (starts.has(step)) {
+            expect(ev.midi).toBe(69); // a4
+            expect(ev.gain).toBe(0.85);
+          } else {
+            expect([62, 64, 66]).toContain(ev.midi as number); // d4, e4, f#4 — never a4 or d5
+            expect(ev.gain).toBe(0.6);
+          }
+        }
+      }
+    }
+    await sameAsStrudel(trial(def, 4, "7/8:2+2+3", open, 0));
+  });
+});
+
+test("either guide tone can be above the other in either cadence", async () => {
+  const seen = new Set<string>();
+  const d = fam("fam.jzz.guide");
+  for (let i = 0; i < 64; i++) {
+    const t = trial(d, 1, "v7-i-voice", ["v7-i-voice"], i);
+    const before = bar(t, "chords", 0);
+    const after = bar(t, "chords", 1);
+    const moves = after.map((m, j) => m - (before[j] as number));
+    const choice = t.expected.choice?.[0];
+    expect(moves).toEqual(choice === "top" ? [0, -1] : [-1, 0]);
+    const root = bar(t, "bass", 0)[0] as number;
+    const held = before[choice === "top" ? 0 : 1] as number;
+    const third = mod(held - root, 12);
+    expect([3, 4]).toContain(third);
+    const id = `${third}:${choice}`;
+    if (!seen.has(id)) await sameAsStrudel(t);
+    seen.add(id);
+  }
+  expect(seen).toEqual(new Set(["3:top", "3:bottom", "4:top", "4:bottom"]));
+});
+
+test("fam.jzz.guide singing trials use guide-tones singMode and include key + chord progression in prompt", () => {
+  const d = fam("fam.jzz.guide");
+  for (const [level, cat, expectedBars] of [
+    [2, "sing-3-7", 3],
+    [4, "turnarounds", 4],
+  ] as const) {
+    const t = trial(d, level, cat, [cat], 7);
+    expect(t.params.mode).toBe("sing");
+    expect(t.params.singMode).toBe("guide-tones");
+    const chords = t.params.chords as string[];
+    expect(chords).toHaveLength(expectedBars);
+    const prompt = String(t.params.prompt);
+    expect(prompt).toContain(chords.join(" → "));
+    expect(prompt).toMatch(/In [A-G][♯♭]? major \(/);
+  }
 });
 
 describe("golden: polyrhythm (fam.rhy.polyrhythm)", () => {
+  test("ratios at the same level show exactly the same choices", () => {
+    const options = ["3:2", "2:3", "straight", "4:3"];
+    for (const cat of options) {
+      const t = at("fam.rhy.polyrhythm", "R2.L04", 2, cat);
+      expect(t.params.options).toEqual(options);
+      expect(t.expected.choice).toEqual([cat]);
+    }
+  });
+
+  test("a three-step cycle and three even beats both stay clear of the reference hat", async () => {
+    const answers = new Set<string>();
+    for (let i = 0; i < 32; i++) {
+      const t = at("fam.rhy.polyrhythm", "R2.L05", 4, "3-vs-4-polymeter", i);
+      const pulse = t.events.filter((e) => e.track === "pulse");
+      const layer = t.events.filter((e) => e.track === "layer");
+      const answer = t.expected.choice?.[0] as string;
+      expect(pulse.every((e) => e.s === "hh")).toBe(true);
+      expect(layer.every((e) => e.s !== "hh")).toBe(true);
+      expect(pulse).toHaveLength(12);
+      expect(layer).toHaveLength(answer === "3:4" ? 9 : 12);
+      if (!answers.has(answer)) await sameAsStrudel(t);
+      answers.add(answer);
+    }
+    expect(answers).toEqual(new Set(["3:4", "3-vs-4-polymeter"]));
+  });
   test("R2.L04: 3 against 2 is three even rims over two kicks in the same bar; 5:4 is never asked", async () => {
     const t = at("fam.rhy.polyrhythm", "R2.L04", 1, "3:2");
     const of = (track: string) =>
@@ -660,5 +839,198 @@ describe("Wave 7 levels play in headless Strudel exactly as written", () => {
         expect([id, level, cat, i, got.flat]).toEqual([id, level, cat, i, flattenEvents(t.events)]);
       }
     }
+  });
+});
+
+test("identify grouped eighths without seeing a count, including both nines at identical tick rates", async () => {
+  const id = "fam.rhy.meter";
+  const def = fam(id);
+  const atFive = early(def, "R2.L01");
+  expect(atFive.maxLevel).toBe(5);
+  expect(atFive.open).toContain("7/8");
+  expect(atFive.open).not.toContain("5/8");
+  expect(atFive.open).not.toContain("9/8");
+  expect(atFive.open).not.toContain("9/8i");
+  expect(early(def, "R2.L02").maxLevel).toBe(6);
+  const starts = { "6/8": [0, 3], "7/8": [0, 2, 4], "9/8": [0, 3, 6], "9/8i": [0, 2, 4, 6] };
+  for (let i = 0; i < 5; i++) {
+    const rates = new Set<number>();
+    for (const [meter, heads] of Object.entries(starts)) {
+      const t = at(id, "R2.L02", 6, meter, i);
+      const ticks = parseInt(meter, 10);
+      expect(t.params.meter).toBe(meter);
+      expect(t.params.options).toEqual(Object.keys(starts));
+      expect(t.expected.choice).toEqual([meter]);
+      expect(t.cue.countInBars).toBe(0);
+      expect(t.cue.click).toBe(false);
+      expect(t.params.prompt).not.toMatch(/[0-9]/);
+      const loc = (track: string, bar: number) =>
+        t.events
+          .filter((e) => e.track === track && Math.floor(num(e.onset)) === bar)
+          .map((e) => Math.round((num(e.onset) - bar) * ticks));
+      for (let bar = 0; bar < 4; bar++) {
+        expect(loc("bass", bar)).toEqual([0]);
+        expect(loc("mel", bar)).toEqual(heads);
+        expect(loc("hats", bar)).toEqual(Array.from({ length: ticks }, (_, j) => j));
+      }
+      rates.add(Math.round(t.cps * ticks * 6000));
+      await sameAsStrudel(t);
+    }
+    expect(rates.size).toBe(1);
+  }
+});
+
+test("fam.rhy.meter level 2 melodyOnly distinguishes strong beats with longer/louder notes across a 4-bar phrase", async () => {
+  const def = fam("fam.rhy.meter");
+  const open = ["4/4", "3/4", "2/4"];
+  for (const [meter, strong, eighths] of [
+    ["2/4", [0], 4],
+    ["3/4", [0], 6],
+    ["4/4", [0, 4], 8],
+  ] as const) {
+    const t = trial(def, 2, meter, open, 7);
+    const mel = t.events.filter((e) => e.track === "mel");
+    expect(mel.length).toBeGreaterThan(4);
+    for (const e of mel) {
+      const eighth = Math.round((num(e.onset) % 1) * eighths);
+      const durEighths = Math.round(num(e.dur) * eighths);
+      if ((strong as readonly number[]).includes(eighth)) {
+        expect(durEighths).toBe(2);
+        expect(e.gain).toBeGreaterThanOrEqual(0.8);
+      } else {
+        expect(durEighths).toBe(1);
+        expect(e.gain).toBeLessThan(0.7);
+      }
+    }
+    // Uses a 4-bar phrase rather than repeating one bar verbatim.
+    const barSignatures = Array.from({ length: 4 }, (_, b) =>
+      mel
+        .filter((e) => Math.floor(num(e.onset)) === b)
+        .map((e) => `${Math.round((num(e.onset) - b) * eighths)}:${e.midi}`)
+        .join(","),
+    );
+    expect(new Set(barSignatures).size).toBeGreaterThan(1);
+    await sameAsStrudel(t);
+  }
+});
+
+describe("checkpoint coverage drill categories", () => {
+  test("fam.chd.spell dom7 opens at U11.L04 for C06 while sevenths waits for U12.L01", () => {
+    const def = fam("fam.chd.spell");
+    const u11 = stateIn(LATE_ORDER, def, "U11.L04");
+    expect(u11.maxLevel).toBe(3);
+    expect(u11.open).toContain("dom7");
+    expect(u11.open).not.toContain("sevenths");
+    expect(u11.open).not.toContain("sevenths-dim");
+    for (let i = 0; i < 12; i++) {
+      const t = trial(def, 3, "dom7", u11.open, i);
+      expect(t.params.quality).toBe("7");
+      expect(trialSkills(def, t.category, t.params).map(skillOf)).toContain("C06");
+      expect(full(t)).toBe(1);
+    }
+    expect(stateIn(LATE_ORDER, def, "U12.L01").open).toContain("sevenths");
+  });
+
+  test("fam.har.bass L4 includes major-only lines from U08.L03 and L7 walking isolates B05", async () => {
+    const def = fam("fam.har.bass");
+    const u08 = stateIn(LATE_ORDER, def, "U08.L03");
+    expect(u08.maxLevel).toBe(4);
+    expect(u08.open).toContain("lines");
+    for (let i = 0; i < 16; i++) {
+      const t = trial(def, 4, "lines", u08.open, i);
+      expect((t.params.key as KeySpec).mode).toBe("major");
+    }
+    const allOpen = def.categories.map((c) => c.id);
+    for (let i = 0; i < 12; i++) {
+      const t = trial(def, 7, "walking", allOpen, i);
+      expect(t.params.options).toEqual(["1", "2", "3"]);
+      expect(trialSkills(def, t.category, t.params).map(skillOf)).toEqual(["B05"]);
+      const broken = Number(t.expected.choice?.[0]);
+      expect([1, 2, 3]).toContain(broken);
+      const bassBar = (b: number) =>
+        t.events
+          .filter((e) => e.track === "bass" && e.midi !== null && Math.floor(num(e.onset)) === b)
+          .sort((a, b2) => num(a.onset) - num(b2.onset))
+          .map((e) => e.midi as number);
+      for (let b = 0; b < 3; b++) {
+        const cur = bassBar(b);
+        const nxt = bassBar(b + 1);
+        expect(cur).toHaveLength(4);
+        const leap = Math.abs((nxt[0] as number) - (cur[3] as number));
+        if (b + 1 === broken) expect(leap).toBeGreaterThanOrEqual(5);
+        else expect(leap).toBeLessThanOrEqual(2);
+      }
+      expect(full(t)).toBe(1);
+    }
+    await sameAsStrudel(trial(def, 7, "walking", allOpen, 0));
+  });
+
+  test("fam.code.functions L3 opens at U07.L02 and L5 arrange/mask open at U09.L05–L06 for F06", () => {
+    const def = fam("fam.code.functions");
+    const u07 = stateIn(LATE_ORDER, def, "U07.L02");
+    expect(u07.maxLevel).toBe(3);
+    expect(u07.open).not.toContain("root-notes");
+    const u09 = stateIn(LATE_ORDER, def, "U09.L06");
+    expect(u09.maxLevel).toBe(5);
+    expect(u09.open).toContain("arrange");
+    expect(u09.open).toContain("mask");
+    for (const cat of ["arrange", "mask"]) {
+      for (let i = 0; i < 6; i++) {
+        const t = trial(def, 5, cat, u09.open, i);
+        const opts = t.params.options as string[];
+        expect(opts).toHaveLength(3);
+        expect(new Set(opts).size).toBe(3);
+        expect(opts).toContain(t.expected.choice?.[0] as string);
+        expect(trialSkills(def, t.category, t.params).map(skillOf)).toEqual(["F06"]);
+      }
+    }
+  });
+
+  test("fam.snd.params wave/grit/modulation and fam.snd.roles front map to D02, D06, D07 and D10", () => {
+    const params = fam("fam.snd.params");
+    const open = params.categories.map((c) => c.id);
+    for (const [level, cat, skill, expectedOpts] of [
+      [6, "wave", "D02", ["triangle", "square", "sawtooth"]],
+      [7, "grit", "D06", ["saturated", "crushed"]],
+      [8, "modulation", "D07", ["vibrato", "tremolo", "phaser"]],
+    ] as const) {
+      for (let i = 0; i < 6; i++) {
+        const t = trial(params, level, cat, open, i);
+        expect(t.params.options).toEqual([...expectedOpts]);
+        expect(trialSkills(params, t.category, t.params).map(skillOf)).toEqual([skill]);
+        expect(full(t)).toBe(1);
+      }
+    }
+    const roles = fam("fam.snd.roles");
+    expect(trialSkills(roles, "roles", {}).map(skillOf)).toEqual(["D08"]);
+    expect(trialSkills(roles, "masking", {}).map(skillOf)).toEqual(["D08"]);
+    expect(trialSkills(roles, "front", {}).map(skillOf)).toEqual(["D10"]);
+  });
+
+  test("fam.jzz.ii-v turnaround (J10, non-mic) and fam.frm.blues rhythm-changes (J12) play cleanly", async () => {
+    const iiv = fam("fam.jzz.ii-v");
+    expect(Boolean(iiv.mic)).toBe(false);
+    expect(early(iiv, "J4.L01").maxLevel).toBe(5);
+    for (let i = 0; i < 9; i++) {
+      const t = at("fam.jzz.ii-v", "J4.L01", 5, "turnaround", i);
+      expect(t.params.options).toEqual(["I-vi-ii-V", "iii-VI-ii-V", "I-VI-ii-V"]);
+      expect(trialSkills(iiv, t.category, t.params).map(skillOf)).toEqual(["J10"]);
+      const key = t.params.key as KeySpec;
+      expect(pcsRel(bar(t, "bass", 0), key)).toEqual([0]);
+      expect(pcsRel(bar(t, "bass", 3), key)).toEqual([0]);
+      expect(full(t)).toBe(1);
+    }
+    await sameAsStrudel(at("fam.jzz.ii-v", "J4.L01", 5, "turnaround", 0));
+
+    const blues = fam("fam.frm.blues");
+    expect(early(blues, "J4.L03").maxLevel).toBe(5);
+    for (let i = 0; i < 9; i++) {
+      const t = at("fam.frm.blues", "J4.L03", 5, "rhythm-changes", i);
+      expect(t.params.options).toEqual(["rhythm-a", "rhythm-bridge", "blues-8"]);
+      expect(t.params.bars).toBe(8);
+      expect(trialSkills(blues, t.category, t.params).map(skillOf)).toEqual(["J12"]);
+      expect(full(t)).toBe(1);
+    }
+    await sameAsStrudel(at("fam.frm.blues", "J4.L03", 5, "rhythm-changes", 0));
   });
 });

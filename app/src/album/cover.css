@@ -59,6 +59,69 @@
   }
 }
 
+/* A glossy pressing. Reflections stay in the room as the record turns. */
+.oak-vinyl {
+  background: conic-gradient(
+    from 8deg,
+    #101013,
+    #353437 28deg,
+    #5b595b 36deg,
+    #1b1a1d 60deg,
+    #101013 79deg,
+    #232327 107deg,
+    #4b484a 124deg,
+    #1a1a1d 141deg,
+    #101013 160deg
+  );
+  box-shadow:
+    inset 0 0 0 1px #ffffff42,
+    inset 0 0 0 4px #0f1012,
+    inset 0 0 0 5px #ffffff24,
+    0 8px 14px -6px #0005;
+}
+
+.oak-vinyl-grooves {
+  position: relative;
+  background:
+    radial-gradient(closest-side, transparent 57%, #0008 58%, transparent 59% 77%, #0008 78%, transparent 79%),
+    repeating-radial-gradient(closest-side, #0003 0 1px, #fff1 1px 2px, #0001 2px 3px);
+}
+
+.oak-vinyl-label {
+  background: radial-gradient(
+    closest-side,
+    #f8b733 47%,
+    #f8cc67 48%,
+    #f8b733 50% 88%,
+    #392720 89% 90%,
+    #f8b733 91%
+  );
+}
+
+.oak-vinyl-label::after {
+  content: "";
+  position: absolute;
+  inset: 46%;
+  background: var(--oak-surface);
+  border-radius: 50%;
+  box-shadow: inset 0 1px 2px #0008;
+}
+
+.oak-starter-sleeve {
+  box-shadow:
+    1px 2px 2px #140c0466,
+    5px 6px 12px -4px #140c0480;
+}
+
+.oak-starter-sleeve::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #0003, #fff4 0.6%, #0003 1%, transparent 2%);
+  box-shadow: inset 0 0 0 1px #ffffff30;
+}
+
 /* The record turns slowly while the album plays (33⅓ rpm would be a blur; this is a gesture). */
 .oak-vinyl-spin {
   animation: oak-vinyl 7.2s linear infinite;
@@ -70,4 +133,14 @@
 }
 [data-motion="reduced"] .oak-vinyl-spin {
   animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .oak-vinyl-spin {
+    animation: none;
+  }
+}
+
+/* Keep the stage pill row aligned across Songs grid cards with 1-line and 2-line titles. */
+[data-testid="album-songs"] [data-testid="song-shelf-tile"] > :last-child {
+  margin-top: auto;
 }

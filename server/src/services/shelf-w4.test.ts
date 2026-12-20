@@ -4,7 +4,7 @@
 // piece counts as finished (it stays released, its side still counts it), `album.get` lists it under `shelf` only,
 // its sketch's lines stay scraps, and a backup keeps it. Nothing the learner made is lost (contracts §13.4 rule 3).
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import type { Album, AlbumTrackDetail, CapstoneReleaseResult, Scrap } from "@oak/api";
+import type { Album, AlbumTrackDetail, CapstoneReleaseResult, Scrap, Session } from "@oak/api";
 import { Hono } from "hono";
 import { ApiError, errorResponse } from "../errors.ts";
 import { createMounter } from "../routes/define.ts";
@@ -87,6 +87,63 @@ const bside = (sketchId: string, over: Record<string, unknown> = {}) => ({
 const ids = (xs: readonly { id: string }[] | undefined) => (xs ?? []).map((t) => t.id);
 
 describe("the Shelf on the album", () => {
+  test("a Studio B-side freezes a seven-eighth groove and its selected length across later edits", async () => {
+    const api = sideApp(h);
+    const code = 'setcpm(240/7)\nkick: s("bd@2 sd@2 bd@3")';
+    const id = await sketch({
+      code,
+      meter: "7/8",
+      bpm: 240,
+      originKind: "lesson-make",
+      originId: "R2.L02",
+      analysis: {
+        key: [],
+        bpm: 240,
+        bars: 8,
+        durationSec: 14,
+        roles: { drums: "kick" },
+        slots: [],
+        schemas: [],
+        cadences: [],
+        form: "loop",
+        energy: [],
+        devices: [],
+      },
+    });
+    const made = await api<AlbumTrackDetail>(
+      "POST",
+      "/api/album/tracks",
+      bside(id, { title: "Turn around" }),
+    );
+    expect(made.status).toBe(200);
+    expect(made.body).toMatchObject({ capstoneId: null, side: "Bside", shelved: false });
+    const album = await api<Album>("GET", "/api/album");
+    expect(ids(album.body.tracks)).toContain(made.body.id);
+    const { title, originId, originKind, ...version } = SKETCH;
+    const next = await api("POST", `/api/sketches/${id}/versions`, version);
+    expect(next.status).toBe(200);
+    const source = await api("GET", `/api/album/tracks/${made.body.id}/versions/1/source`);
+    expect(source.status).toBe(200);
+    expect(source.body).toMatchObject({ code, meter: "7/8", bpm: 240, loopBars: 8, band: null });
+  });
+
+  test("a B-side keeps its saved pulse without changing the learner's code", async () => {
+    const api = sideApp(h);
+    const code = 'mel: note("f4 a4 c5").s("piano")';
+    const id = await sketch({ code, meter: "3/4", bpm: 108 });
+    const made = await api<AlbumTrackDetail>("POST", "/api/album/tracks", bside(id));
+    const { title, originId, originKind, ...version } = SKETCH;
+    const next = await api("POST", `/api/sketches/${id}/versions`, {
+      ...version,
+      code,
+      meter: "6/8",
+      bpm: 70,
+    });
+    expect(next.status).toBe(200);
+    const source = await api("GET", `/api/album/tracks/${made.body.id}/versions/1/source`);
+    expect(source.body).toMatchObject({ code, meter: "3/4", bpm: 108 });
+  });
+
   test("a B-side created shelved never appears in tracks", async () => {
     const api = sideApp(h);
     const made = await api<AlbumTrackDetail>(
@@ -242,6 +299,117 @@ const releaseBody = (sketchId: string, over: Record<string, unknown> = {}) => ({
   theoryTags: ["backbeat"],
   includeReviewNote: false,
   ...over,
+});
+
+describe("handing in an album project", () => {
+  // This fixture splits C0 into a sketch and a release.
+  async function start(tabId: string, direct = true, item = "C0.S2") {
+    const res = await h.json<Session>("POST", "/api/session/start", {
+      kind: "capstone",
+      mapItemId: item,
+      targetMinutes: 20,
+      tabId,
+      ...(direct ? { directCapstone: true } : {}),
+    });
+    expect(res.status).toBe(200);
+    return res.body;
+  }
+
+  test("only a successful hand-in closes this tab’s direct session", async () => {
+    const sk = await c0Ready();
+    const direct = await start("direct-first");
+    const other = await start("direct-other");
+    const sessions = h.server.deps.repos.sessions;
+    expect(direct.phase).toBe("main");
+    expect(sessions.get(direct.id)?.directCapstone).toBe(true);
+    expect((await start("direct-first")).id).toBe(direct.id);
+    await h.json("POST", `/api/session/${direct.id}/heartbeat`, {
+      phase: "main",
+      stepId: null,
+      activeMs: 153000,
+    });
+    const bad = await h.json(
+      "POST",
+      "/api/capstones/C0/release",
+      releaseBody(sk, { sessionId: direct.id, sketchVersion: 8 }),
+    );
+    expect(bad.status).toBeGreaterThanOrEqual(400);
+    expect(sessions.get(direct.id)?.endedAt).toBeNull();
+    const rel = await h.json("POST", "/api/capstones/C0/release", releaseBody(sk, { sessionId: direct.id }));
+    expect(rel.status).toBe(200);
+    expect(sessions.get(direct.id)?.phase).toBe("done");
+    expect(sessions.get(direct.id)?.activeMinutes).toBeCloseTo(2.55);
+    expect(sessions.get(other.id)?.endedAt).toBeNull();
+    expect(sessions.summary(direct.id)).not.toBeNull();
+  });
+
+  test("finishing an intermediate sketch closes the matching direct session", async () => {
+    const sk = await c0Ready();
+    const direct = await start("direct-sketch", true, "C0.S1");
+    const final = await start("direct-final");
+    for (const id of [final.id, direct.id, direct.id]) {
+      const result = await h.json("POST", "/api/capstones/C0/sessions", {
+        sessionId: id,
+        capstoneSessionId: "C0.S1",
+        sketchId: sk,
+        flavour: null,
+      });
+      expect(result.status).toBe(200);
+    }
+    const sessions = h.server.deps.repos.sessions;
+    expect(sessions.get(direct.id)?.phase).toBe("done");
+    expect(sessions.get(final.id)?.phase).toBe("main");
+  });
+
+  test("setting a draft aside keeps its time and progress without awarding a finished session", async () => {
+    await c0Ready();
+    const repos = h.server.deps.repos;
+    const before = repos.goals.counts().sessions;
+    const project = repos.capstones.get("C0");
+    const direct = await start("direct-pause");
+    const other = await start("other-tab");
+    const end = await h.json("POST", `/api/session/${direct.id}/end`, {
+      wrappedEarly: true,
+      phaseMs: { warmup: 0, main: 150000, make: 0, coda: 0 },
+    });
+    expect(end.status).toBe(200);
+    expect(repos.sessions.get(direct.id)).toMatchObject({
+      setAside: true,
+      phase: "done",
+      activeMinutes: 2.5,
+    });
+    expect(repos.capstones.get("C0")?.sessions).toEqual(project?.sessions);
+    expect(repos.goals.counts().sessions).toBe(before);
+    expect(repos.sessions.endedCount()).toBe(before);
+    const day = await h.json<{ summarySessionId: string | null }>("GET", "/api/session/day");
+    expect(day.body.summarySessionId).not.toBe(direct.id);
+    expect((await start("direct-pause")).id).not.toBe(direct.id);
+    expect((await start("other-tab")).id).toBe(other.id);
+  });
+  test("a scheduled project still ends through its Coda", async () => {
+    const sk = await c0Ready();
+    const scheduled = await start("today-runner", false);
+    const rel = await h.json(
+      "POST",
+      "/api/capstones/C0/release",
+      releaseBody(sk, { sessionId: scheduled.id }),
+    );
+    expect(rel.status).toBe(200);
+    expect(h.server.deps.repos.sessions.get(scheduled.id)?.endedAt).toBeNull();
+  });
+
+  test("direct mode is only valid for a project", async () => {
+    expect(
+      (
+        await h.json("POST", "/api/session/start", {
+          kind: "lesson",
+          mapItemId: "U01.L01",
+          targetMinutes: 20,
+          directCapstone: true,
+        })
+      ).status,
+    ).toBe(400);
+  });
 });
 
 describe("a capstone released to the Shelf", () => {

@@ -5,6 +5,8 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { LAYER_TRIMS } from "./layer-trims.ts";
 import {
+  FETCH_JSON_TIMEOUT_MS,
+  fetchJson,
   kitGainOf,
   layeredIndex,
   layerGains,
@@ -242,5 +244,26 @@ describe("v4 velocity layers", () => {
 
   test("the v4 kits are the runtime's default kit list", () => {
     expect([...OAK_KITS]).toEqual(["jazzkit", "rockkit", "lofikit", "oak909", "oak808"]);
+  });
+});
+
+describe("fetchJson", () => {
+  test("passes an AbortSignal timeout and rejects when a fetch stalls", async () => {
+    expect(FETCH_JSON_TIMEOUT_MS).toBeGreaterThan(0);
+    const origFetch = globalThis.fetch;
+    let seenSignal: AbortSignal | null | undefined;
+    globalThis.fetch = ((_input: unknown, init?: RequestInit) => {
+      seenSignal = init?.signal;
+      return new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(init.signal?.reason ?? new Error("aborted")));
+      });
+    }) as typeof fetch;
+    try {
+      await expect(fetchJson("/sounds/manifest.json", 25)).rejects.toThrow();
+      expect(seenSignal).toBeDefined();
+      expect(seenSignal?.aborted).toBe(true);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
   });
 });

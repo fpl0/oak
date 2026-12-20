@@ -14,6 +14,20 @@ test.afterEach(async ({ page }) => {
   await page.evaluate(() => window.__offline?.dispose());
 });
 
+test("offline: a saved take keeps the first rest in 3/4 and starts on the live editor's beat", async ({
+  page,
+}) => {
+  await open(page);
+  const r = await page.evaluate(() => window.__offlineChecks.albumTiming());
+  expect(r.mime).toBe("audio/wav");
+  expect(r.live).toBeGreaterThan(60 / 84);
+  expect(r.live).toBeLessThan(60 / 84 + 0.05);
+  expect(Math.abs(r.exported - r.live)).toBeLessThan(0.01);
+  // Allow a codec frame or two, but never the scheduler's entire lead-in.
+  expect(Math.abs(r.saved - r.live)).toBeLessThan(0.04);
+  expect(r.after).toBeLessThan(0.0001);
+});
+
 test("offline: complete two-track source, WAV, exact repeat, duration and tail", async ({ page }) => {
   await open(page);
   const r = await page.evaluate((input) => window.__offlineChecks.short(input), SHORT);
@@ -146,4 +160,31 @@ test("offline: effects changing every beat on shared orbits sound as the live en
   for (const db of r.barDeltaDb) expect(Math.abs(db)).toBeLessThan(0.25);
   for (const db of r.deltaDb) expect(Math.abs(db)).toBeLessThan(0.5);
   expect(Math.max(...r.frozenDeltaDb.map(Math.abs))).toBeGreaterThan(1);
+});
+
+test("offline: a wavetable melody keeps all four attacks and repeats sample for sample", async ({ page }) => {
+  await open(page);
+  const result = await page.evaluate(async () => {
+    const w = window.__offline;
+    const code = 'setcpm(120/4)\nmelody: arrange([1,note("c3 e3 g3 c4").s("wt_morph").wtdecay(.3).wtenv(1)])';
+    await w.seed(code);
+    const a = await w.renderPiece({ code });
+    const b = await w.renderPiece({ code });
+    const beats = Array.from({ length: 4 }, (_, i) => {
+      const start = Math.round((i * a.sampleRate) / 2);
+      const slice = a.left.subarray(start, start + Math.floor(a.sampleRate / 8));
+      return Math.sqrt(slice.reduce((sum, x) => sum + x * x, 0) / slice.length);
+    });
+    return {
+      beats,
+      same:
+        a.left.length === b.left.length &&
+        a.left.every((x, i) => x === b.left[i]) &&
+        a.right.every((x, i) => x === b.right[i]),
+      missing: a.missingSounds,
+    };
+  });
+  expect(result.missing).toEqual([]);
+  expect(Math.min(...result.beats)).toBeGreaterThan(0.001);
+  expect(result.same).toBe(true);
 });

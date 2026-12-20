@@ -43,7 +43,8 @@ const perc = (pattern: string, extra = "") => `perc: s("${pattern}").gain(.8)${e
 const KICK = 'kick: s("bd ~ bd ~").gain(.7)';
 const HATS = 'hats: s("hh*8").gain(.3)';
 const BASS = 'bass: note("<c2 g1>").struct("x ~ ~ x ~ ~ x ~").s("upright")';
-const CHORDS = 'chords: chord("<C G7>").voicing().struct("~ x ~ x").s("rhodes").gain(.5)';
+const CHORDS =
+  'chords: chord("<C G7>").anchor("e4").mode("below").voicing().struct("~ x ~ x").s("rhodes").gain(.5)';
 /** The hook's tune: E G C on the three-side's hits, D B on the two-side's (evaluated: five of five meet 3-2). */
 const HOOK_MEL = 'mel: note("<[e4 ~ ~ g4 ~ ~ c5 ~] [~ ~ d5 ~ b4 ~ ~ ~]>").s("piano")';
 const HOOK = code(perc(SON_32), KICK, HATS, BASS, CHORDS, HOOK_MEL);
@@ -78,17 +79,18 @@ const SON_THEN_RUMBA = code(
   HATS,
 );
 
-/** S6: four two-bar grooves; the kick, the hats and the bass that marks bar 1 never change. */
+/** S6: four two-bar grooves; the second pair adds a backbeat. Each pair tests both directions. */
 const EAR_OPTIONS = [
   { id: "son 3-2", label: "Son clave, 3-2" },
   { id: "son 2-3", label: "Son clave, 2-3" },
 ] as const;
 type EarAnswer = (typeof EAR_OPTIONS)[number]["id"];
-const earCode = (pattern: string) =>
+const earCode = (pattern: string, backbeat: boolean) =>
   code(
     'kick: s("bd ~ bd ~").gain(.6)',
     'hats: s("hh*8").gain(.25)',
     'bass: note("<c2 g1>").struct("x ~").s("upright").gain(.7)',
+    ...(backbeat ? ['snare: s("~ sd ~ sd").gain(.36)'] : []),
     perc(pattern),
   );
 const earHints = (): HintLadder =>
@@ -97,15 +99,22 @@ const earHints = (): HintLadder =>
     "The bass plays C in the first bar and the G below it in the second. Count the rimshots in the bar on C.",
     "Three in the first bar is one direction, two in the first bar the other: the name says which side comes first.",
   );
-const earPart = (id: string, prompt: string, pattern: string, answer: EarAnswer): IdentifyEx => ({
+const earPart = (
+  id: string,
+  prompt: string,
+  pattern: string,
+  answer: EarAnswer,
+  backbeat = false,
+): IdentifyEx => ({
   kind: "identify",
   id,
-  version: 1,
+  version: backbeat ? 2 : 1,
+  reviewPart: { track: "perc", label: "The rimshot alone" },
   role: "check",
   prompt,
   skills: [{ skill: "R18", w: 1 }],
   hints: earHints(),
-  stimulus: { src: "code", code: earCode(pattern), bars: 2, showCode: false },
+  stimulus: { src: "code", code: earCode(pattern, backbeat), bars: 2, showCode: false },
   cue: { context: "none", countInBars: 1, click: false, replays: -1 },
   answer: { ui: "choice", options: [...EAR_OPTIONS] },
   correct: { choice: [answer] },
@@ -149,12 +158,12 @@ const MAKE_MEL = 'mel: note("<[e4 ~ ~ g4 ~ ~ c5 ~] [~ ~ b4 ~ g4 ~ ~ ~]>").s("pia
 const FACES_CLAVE: RubricRule = {
   id: "tune-faces-clave",
   label:
-    "In every two bars the tune's two bars differ, and at least 3 of its notes land with a clave hit, more than land between them",
+    "A moving tune in both bars, with different rhythms and at least three hits facing the clave each time",
   required: true,
   skills: ["R18"],
   rule: "custom",
   fn: "clave-aligned",
-  params: { track: "mel", clave: "perc", min: 3 },
+  params: { track: "mel", clave: "perc", min: 3, voice: "tune" },
 };
 
 /** Seconds from the start of a tap stimulus of the eighth-note positions (0 = beat 1 of bar 1) at `BPM`. */
@@ -165,7 +174,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "R3.L02",
-  version: 4,
+  version: 7,
   title: "Clave Direction",
   objective: "I can hear which way a clave runs and write a tune that faces it.",
   key: { tonic: "C", mode: "major" },
@@ -187,13 +196,15 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "one-tune-two-rimshots",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen to each tune note against the rimshot in both loops; only the rimshot changes. Notice in which loop the tune and the rimshot speak together, and in which they talk past each other.",
+          "The piano keeps the same tune while the rimshot changes. In which loop do the two lines strike together? Try following just the start of each bar.",
         skills: [{ skill: "R18", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Sing the five tune notes from memory and tap the rim with them. Hear how every note aligns in the first loop and pulls apart when the two rimshot bars trade places.",
         items: [
           {
             code: HOOK,
@@ -403,6 +414,7 @@ export default defineLesson({
       exercise: {
         kind: "identify",
         id: "one-hit-moves",
+        reviewPart: { track: "perc", label: "The rimshot alone" },
         version: 1,
         role: "practice",
         prompt:
@@ -418,9 +430,9 @@ export default defineLesson({
         answer: {
           ui: "choice",
           options: [
-            { id: "third-later", label: "The third hit of the three-side, one eighth later" },
-            { id: "two-side", label: "The first hit of the two-side" },
-            { id: "nothing", label: "Nothing moved" },
+            { id: "third-later", label: "The last hit on the three-side moves later" },
+            { id: "two-side", label: "The first hit on the two-side moves later" },
+            { id: "nothing", label: "All five hits stay in their original places" },
           ],
         },
         correct: { choice: ["third-later"] },
@@ -455,10 +467,10 @@ export default defineLesson({
       exercise: {
         kind: "all",
         id: "which-side-first",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
-          "Four grooves, two bars each, after a one-bar count. The kick, the hats and the bass never change; only the rimshot does. For each, pick 3-2 or 2-3.",
+          "After the count-in, hear two bars and name the rimshot’s direction. In the last two grooves a snare joins on beats 2 and 4. Keep counting the dry clicks over it.",
         skills: [{ skill: "R18", w: 1 }],
         hints: earHints(),
         srs: [
@@ -473,8 +485,8 @@ export default defineLesson({
         parts: [
           earPart("groove-one", "Groove 1.", SON_32, "son 3-2"),
           earPart("groove-two", "Groove 2.", SON_23, "son 2-3"),
-          earPart("groove-three", "Groove 3.", SON_23, "son 2-3"),
-          earPart("groove-four", "Groove 4.", SON_32, "son 3-2"),
+          earPart("groove-three", "Groove 3.", SON_23, "son 2-3", true),
+          earPart("groove-four", "Groove 4.", SON_32, "son 3-2", true),
         ],
       },
     },
@@ -493,11 +505,11 @@ export default defineLesson({
         kind: "code-make",
         id: "your-tune-on-the-clave",
         // v2 (unit songs): the checklist gains the claves, `clave`, the sound this lesson unlocks (not required).
-        version: 2,
+        version: 4,
         role: "practice",
         title: "Tune on the clave",
         prompt:
-          "Write a two-bar piano tune for your song's chorus, over C then G7, that faces your clave on `perc`: son or rumba, 3-2 or 2-3. Done when at least three tune notes land with clave hits in every two bars, and its two bars differ. Also on the checklist: the sound `clave`, a tempo of 90 to 120.",
+          "Over C then G7, keep a son or rumba clave going on `perc`, 3-2 or 2-3. In each pair of bars, play a tune across both bars with at least two note names. Give the bars different rhythms. Meet at least three clave hits, more than you would with its bars swapped.",
         skills: [{ skill: "R18", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [2, 8],
@@ -515,8 +527,7 @@ export default defineLesson({
             max: 120,
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{label}: not yet. {detail}." },
         hints: ladder(
           "Mark where the rimshots fall in each of your clave's two bars: those are the places for your tune's notes.",
           "Write the tune on eight slots a bar, like the clave, one bracket per bar inside `< >`. Put notes in the slots where the clave plays.",
@@ -599,6 +610,20 @@ export default defineLesson({
           {
             name: "no clave on the rimshot: the tresillo in every bar",
             response: { code: make(perc("rim(3,8)"), MAKE_MEL) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "only the first half of the two-bar tune",
+            response: { code: make(perc(SON_32), `${MAKE_MEL}.mask("<1 0>")`) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "a single note on the rhythm",
+            response: {
+              code: make(perc(SON_32), 'mel: note("<[e4 ~ ~ e4 ~ ~ e4 ~] [~ ~ e4 ~ e4 ~ ~ ~]>").s("piano")'),
+            },
             expect: "fail",
             feedback: ["rubric.unmet"],
           },

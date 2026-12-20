@@ -5,14 +5,15 @@
 // focus. The content is app/src/tutor/TutorChat.tsx.
 import { clsx } from "clsx";
 import { Leaf, PanelRightClose, PanelRightOpen } from "lucide-react";
-import type { KeyboardEvent, PointerEvent } from "react";
+import { type KeyboardEvent, type PointerEvent, useEffect, useRef } from "react";
 import { useShell } from "../../lib/shell-store.ts";
 import { useIsLarge } from "../../lib/use-media.ts";
-import { focusTutor, patchSubject, useTutorContext } from "../../tutor/context.ts";
+import { focusTutor, patchSubject, useTutorContext, useTutorName } from "../../tutor/context.ts";
 import { installTutorDevHook } from "../../tutor/dev-hook.ts";
+import { closePracticeQuestion } from "../../tutor/drafts.ts";
 import { TutorChat } from "../../tutor/TutorChat.tsx";
 import { useHotkeys } from "../keys/KeymapProvider.tsx";
-import { IconButton } from "../kit/Button.tsx";
+import { Button, IconButton } from "../kit/Button.tsx";
 import { Drawer } from "../kit/Dialog.tsx";
 import { TUTOR_WIDTH, usePrefs } from "../theme/prefs.ts";
 import { useTutorToggle } from "./status.tsx";
@@ -22,18 +23,29 @@ installTutorDevHook();
 function ResizeHandle() {
   const width = usePrefs((s) => s.tutorWidth);
   const set = usePrefs((s) => s.set);
+  const stopDrag = useRef<(() => void) | null>(null);
+  useEffect(() => () => stopDrag.current?.(), []);
   const clamp = (w: number) => Math.round(Math.min(TUTOR_WIDTH.max, Math.max(TUTOR_WIDTH.min, w)));
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
+    stopDrag.current?.();
     const startX = e.clientX;
     const start = width;
-    e.currentTarget.setPointerCapture(e.pointerId);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Synthetic or unsupported pointer capture in tests/browsers.
+    }
     const move = (ev: globalThis.PointerEvent) => set({ tutorWidth: clamp(start + (startX - ev.clientX)) });
-    const up = () => {
+    const stop = () => {
       window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointerup", stop);
+      window.removeEventListener("pointercancel", stop);
+      if (stopDrag.current === stop) stopDrag.current = null;
     };
+    stopDrag.current = stop;
     window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
+    window.addEventListener("pointerup", stop);
+    window.addEventListener("pointercancel", stop);
   };
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const step = e.shiftKey ? 40 : 10;
@@ -71,13 +83,14 @@ function editorSelection(): string | null {
 }
 
 function useAskKey(open: boolean, toggle: () => void) {
+  const tutor = useTutorName();
   useHotkeys([
     {
       id: "tutor-ask",
       keys: "Mod+I",
       scope: "global",
       group: "Global",
-      description: "Ask Claude (focus the tutor; again to close it)",
+      description: `Ask ${tutor} (focus the tutor; again to close it)`,
       allowInInput: true,
       run: () => {
         const inPanel = document.activeElement?.closest("[data-tutor-panel]");
@@ -96,6 +109,7 @@ function useAskKey(open: boolean, toggle: () => void) {
 
 /** The collapsed panel: a slim rail that keeps the tutor one click (or Mod+J) away. */
 function Rail({ onOpen }: { onOpen(): void }) {
+  const tutor = useTutorName("Tutor");
   const availability = useTutorContext((s) => s.availability);
   return (
     <aside
@@ -112,7 +126,7 @@ function Rail({ onOpen }: { onOpen(): void }) {
       />
       <span
         aria-hidden
-        title={availability === "ready" ? "Claude is ready" : "Tutor off"}
+        title={availability === "ready" ? `${tutor} is ready` : "Tutor off"}
         className={clsx("size-2 rounded-full", availability === "ready" ? "bg-accent" : "bg-text-3")}
       />
       <Leaf aria-hidden className="mt-1 size-4 text-text-3" />
@@ -127,7 +141,33 @@ export function TutorPanel() {
   const width = usePrefs((s) => s.tutorWidth);
   const drawerOpen = useShell((s) => s.tutorDrawerOpen);
   const setDrawer = useShell((s) => s.setTutorDrawerOpen);
-  useAskKey(open, toggle);
+  const practice = useTutorContext((s) => s.practiceOwner);
+  const close = () => {
+    if (practice) closePracticeQuestion(practice);
+  };
+  useAskKey(!!practice || open, practice ? close : toggle);
+  if (practice)
+    return (
+      <Drawer
+        key={practice}
+        open
+        onClose={close}
+        title="Tutor · Ear practice"
+        width={460}
+        description="General chat. Your exercise, audio and code stay out of the question. Edit it before you send."
+      >
+        <div data-tutor-panel data-keyscope="tutor-composer" className="h-full">
+          <TutorChat
+            variant="drawer"
+            headerEnd={
+              <Button size="sm" onClick={close}>
+                Back to my music
+              </Button>
+            }
+          />
+        </div>
+      </Drawer>
+    );
   if (!large)
     return (
       <Drawer open={drawerOpen} onClose={() => setDrawer(false)} title="Tutor" width={400}>

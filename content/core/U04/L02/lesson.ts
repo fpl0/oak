@@ -51,7 +51,7 @@ const HARMONY_SEMIS = Array.from({ length: 47 }, (_, i) => i - 23).filter((k) =>
 
 export default defineLesson({
   id: "U04.L02",
-  version: 4,
+  version: 11,
   title: "Major, Minor, Perfect",
   objective:
     'I can tell a major interval from a minor one by its half steps, and move a line by a named interval with .transpose("3M").',
@@ -77,11 +77,13 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "`vox` plays the riff again, moved up by a named distance. Listen for whether the copy blends with `mel` into one thicker sound or stands apart as a second tune.",
+          "Trace the lower piano line in the air. On the next pass, trace the higher line. When the lower line turns back down, what does the higher one do?",
         skills: [{ skill: "I02", w: 1 }],
         hints: null,
         tests: [],
-        items: [{ code: HOOK, caption: "The riff in `mel`, its named copy in `vox`.", bars: 2 }],
+        recallCue:
+          "Trace the two voices with your hands from memory. What happens to the distance between your hands?",
+        items: [{ code: HOOK, caption: "Two piano lines. The higher one is quieter.", bars: 2 }],
       },
     },
     {
@@ -98,7 +100,7 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Bar 1 plays C up to E and bar 2 plays E up to G: both are 3rds. Run the code, watch the keyboard, and count the half steps each 3rd climbs. Then answer both questions below.",
+          "Watch the keyboard as C moves up to E in bar 1 and E moves up to G in bar 2. Count the half steps in each jump.",
         skills: [{ skill: "I02", w: 1 }],
         feedbackText: {
           "investigate.wrong":
@@ -159,7 +161,7 @@ export default defineLesson({
       exercise: {
         kind: "code-modify",
         id: "name-the-distance",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
           "`vox` follows `mel` four half steps higher, written as the number in `.transpose(4)`. Replace the 4 with that interval's name, in quotes, as in the table. Done when `vox` plays exactly the same notes as before, moved by a name.",
@@ -171,8 +173,8 @@ export default defineLesson({
           starter: `${TEMPO}${notes("mel", RIFF)}\n${notes("vox", RIFF, ".transpose(⟪4⟫)", ".gain(.6)")}`,
         },
         reference: { solutions: [pair('.transpose("3M")')], bars: 2 },
-        matcher: { m: "events", pitch: "absolute", rhythm: "onsets", durations: false },
-        constraints: [{ c: "must-use", tool: "tb.transpose.interval", feedback: "code.must-use" }],
+        matcher: { m: "events", pitch: "absolute", rhythm: "onsets", durations: false, soundingVoices: true },
+        constraints: [{ c: "named-transpose", from: "mel", to: "vox", feedback: "code.must-use" }],
         target: { audible: true, showRoll: true },
         feedbackText: {
           "code.must-use": "Name the distance: a string in quotes inside `.transpose()`, not a number.",
@@ -231,7 +233,7 @@ export default defineLesson({
       exercise: {
         kind: "identify",
         id: "spell-it",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
           "Oak names a bottom note and an interval above it. Type the top note, with its sharp or flat if it has one. Count letters for the number first, then half steps for major, minor or perfect.",
@@ -252,6 +254,7 @@ export default defineLesson({
     {
       id: "S6",
       kind: "ear",
+      earTrials: 6,
       title: "Back to home",
       minutes: 1.25,
       graded: true,
@@ -259,10 +262,10 @@ export default defineLesson({
       exercise: {
         kind: "identify",
         id: "back-to-home",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
-          "Chords set home, then you hear one note and then home below it. Enter both degrees: the degree of the first note, then 1.",
+          "Chords set home. Listen for the jump down to home. Enter the first degree, then 1. For a whole octave, enter 1 twice.",
         skills: [{ skill: "E06", w: 1 }],
         hints: [
           { text: "The last note is home, do. Hum the first note again and find its syllable." },
@@ -292,7 +295,7 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "named-harmony",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
           "Change the number in `vox`'s `.transpose(7)` to an interval name in quotes. Try a major 3rd, a major 6th and a perfect 5th, and keep the one you like for both loud parts of your song. Done when `vox` follows `mel` by a named interval.",
@@ -317,7 +320,7 @@ export default defineLesson({
               together: true,
               minRatio: 1,
               semis: HARMONY_SEMIS,
-              alsoUses: ["tb.transpose.interval"],
+              namedHarmony: true,
             },
           },
           {

@@ -92,6 +92,12 @@ describe("chord-qualities (U05 Makes)", () => {
       'chords: chord("<C Bo Am F>").voicing().s("piano")',
     );
   });
+  test("chord().rootNotes(2) plays single bass notes, not chords: fails chord-qualities while .voicing() passes", async () => {
+    const r = rule({ rule: "chord-qualities", anyOf: ["maj7", "m7", "7"], min: 3, depth: "seventh" });
+    await passes(r, 'chords: chord("<C^7 Dm7 G7 C^7>").voicing().s("piano")');
+    const f = await fails(r, 'chords: chord("<C^7 Dm7 G7 C^7>").rootNotes(2).s("piano")');
+    expect(f.row.value).toBe(0);
+  });
 });
 
 describe("chord-inversions (U05.L05, U06.L11)", () => {
@@ -107,6 +113,14 @@ describe("chord-inversions (U05.L05, U06.L11)", () => {
     // C/G is a second inversion: it does not count when only first inversions are asked for.
     const f = await fails(rule({ rule: "chord-inversions", min: 1, of: [1] }), chords("[4,7,9] [4,6,8]"), 2);
     expect(f.detail).toContain("bar 1 has the 5th lowest");
+    // When bar 1 is root position and bar 3 has the wrong inversion, where.bar highlights bar 3.
+    const f3 = await fails(
+      rule({ rule: "chord-inversions", min: 1, of: [1] }),
+      chords("[0,2,4] [4,6,8] [4,7,9] [0,2,4]"),
+      4,
+    );
+    expect(f3.detail).toContain("bar 3 has the 5th lowest");
+    expect(f3.row.diag?.where?.bar).toBe(3);
   });
 });
 
@@ -149,7 +163,18 @@ describe("voice-leading: the voicing gate (U05.L07 hand-voiced-cadence)", () => 
   test("B D G after C F A: F moves a minor 3rd to D, named with the nearest note (G)", async () => {
     const f = await fails(gate, voiced("[c4,e4,g4] [c4,f4,a4] [b3,d4,g4] [c4,e4,g4]"));
     expect(f.detail).toContain("bar 3: the voice on F4 moves 3 half steps to D4; G4 is 2 away");
-    expect(Number(f.row.value)).toBeGreaterThan(0.9);
+    expect(Number(f.row.value)).toBeCloseTo(8 / 9, 2);
+    // Dead noCrossing branch does not inflate score relative to noCrossing: false.
+    const withoutCrossing = rule({
+      rule: "voice-leading",
+      track: "chords",
+      maxMovePerVoice: 2,
+      voices: 3,
+      commonTones: true,
+      noCrossing: false,
+    });
+    const f2 = await fails(withoutCrossing, voiced("[c4,e4,g4] [c4,f4,a4] [b3,d4,g4] [c4,e4,g4]"));
+    expect(f.row.value).toBe(f2.row.value);
   });
   test("root-position jumps (C E G → F A C → G B D) fail: each leap is named with its nearest note", async () => {
     const f = await fails(gate, voiced("[c4,e4,g4] [f4,a4,c5] [g4,b4,d5] [c4,e4,g4]"));
@@ -161,9 +186,8 @@ describe("voice-leading: the voicing gate (U05.L07 hand-voiced-cadence)", () => 
     expect(f.extra.some((d) => d.id === "harmony.common-tone")).toBe(true);
     expect(Number(f.row.value)).toBeLessThan(0.9);
   });
-  test("corrections gate: a stack written out of order is heard from the bottom up, so `[d4,b4,g4]` is D G B", async () => {
-    // The ear hears D4 G4 B4 whatever order the stack is written in; the old written-order reading failed the
-    // smooth path written this way as crossing voices (attack:still-passes, notes for the gate).
+  test("written voice order: bottom-up sorting treats [c4,a4,f4] as [c4,f4,a4] (U05.L07 Corrections gate)", async () => {
+    await passes(gate, voiced("[c4,g4,e4] [c4,a4,f4] [d4,b4,g4] [e4,c5,g4]"));
     await passes(gate, voiced("[c4,e4,g4] [c4,a4,f4] [d4,b4,g4] [e4,c5,g4]"));
     // A real leap is still a leap, however the stack is written.
     const f = await fails(gate, voiced("[c4,e4,g4] [c4,f4,a4] [g3,d4,b4] [c4,e4,g4]"));
@@ -220,6 +244,24 @@ describe("voice-leading: the voicing gate (U05.L07 hand-voiced-cadence)", () => 
     const n = await strudel(voiced(SMOOTH), 4);
     const m = rubricMatch([gate], n, { meter: "4/4", key: C, code: "", params: {}, bars: 4 });
     expect(m.score).toBe(1);
+  });
+  test("maxTotal violation records a voice-total fault and fails voiceLeadingGateRule", async () => {
+    const withTotal = rule({
+      rule: "voice-leading",
+      track: "chords",
+      maxMovePerVoice: 2,
+      maxTotal: 4,
+      voices: 3,
+    });
+    // C4 E4 G4 -> D4 F4 A4: voices move 2 + 1 + 2 = 5 (> maxTotal 4), even though each voice moves <= 2.
+    const f = await fails(withTotal, voiced("[c4,e4,g4] [d4,f4,a4] [c4,e4,g4] [d4,f4,a4]"));
+    const totals = f.extra.filter((d) => d.id === "harmony.voice-total");
+    expect(totals.length).toBeGreaterThan(0);
+    expect(renderFeedback(totals[0] as never)).toBe(
+      "Bar 2: the voices move 5 half steps in all; keep the total move to 4 or less.",
+    );
+    // C4 E4 G4 -> C4 F4 A4 (3) -> C4 E4 G4 (3) -> B3 D4 G4 (3): each voice <= 2 and total <= 4: passes.
+    await passes(withTotal, voiced("[c4,e4,g4] [c4,f4,a4] [c4,e4,g4] [b3,d4,g4]"));
   });
 });
 
@@ -313,6 +355,28 @@ describe("non-chord-tones (U07.L04–L05)", () => {
       tune("[2 ~ 0 ~] [4 ~ 1 ~] [5 ~ 2 ~] [3 ~ 0 ~]"),
     );
     expect(f.detail).toContain("0 ");
+    expect(f.detail).toContain("Step into a note outside the chord and step on");
+  });
+  test("unmet guidance matches requested roles: lean roles never advise a passing tone", async () => {
+    const plain = tune("[2 ~ 0 ~] [4 ~ 1 ~] [5 ~ 2 ~] [3 ~ 0 ~]");
+    const lean = await fails(
+      rule({ rule: "non-chord-tones", track: "mel", roles: ["appoggiatura", "suspension"], min: 1 }),
+      plain,
+    );
+    expect(lean.detail).toContain("Hold a note over into the next chord or leap onto a non-chord tone");
+    expect(lean.detail).not.toContain("Step into a note outside the chord");
+
+    const susp = await fails(
+      rule({ rule: "non-chord-tones", track: "mel", roles: ["suspension"], min: 1 }),
+      plain,
+    );
+    expect(susp.detail).toContain("Hold a note over into the next chord");
+
+    const appog = await fails(
+      rule({ rule: "non-chord-tones", track: "mel", roles: ["appoggiatura"], min: 1 }),
+      plain,
+    );
+    expect(appog.detail).toContain("Leap onto a non-chord tone");
   });
 });
 

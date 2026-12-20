@@ -58,6 +58,55 @@ export const bunSpawn: SpawnFn = (argv, opts) => {
   return { stdout: proc.stdout, stderr: proc.stderr, exited: proc.exited, kill: (s) => proc.kill(s) };
 };
 
+/** Wrap a `SpawnFn` so every live child is tracked until its `exited` promise settles. */
+export function trackSpawn(base: SpawnFn = bunSpawn): { spawn: SpawnFn; active: Set<SpawnedProcess> } {
+  const active = new Set<SpawnedProcess>();
+  const spawn: SpawnFn = (argv, opts) => {
+    const proc = base(argv, opts);
+    active.add(proc);
+    void proc.exited.finally(() => active.delete(proc));
+    return proc;
+  };
+  return { spawn, active };
+}
+
+/** Terminate and reap active subprocesses with a bounded SIGTERM -> SIGKILL window (default <= 1.7 s). */
+export async function reapProcesses(
+  procs: ReadonlySet<SpawnedProcess>,
+  graceMs = 1_200,
+  hardWaitMs = 500,
+): Promise<void> {
+  const targets = [...procs];
+  if (targets.length === 0) return;
+  for (const p of targets) {
+    try {
+      p.kill();
+    } catch {
+      // Already gone.
+    }
+  }
+  const waitSettled = (list: SpawnedProcess[], ms: number) =>
+    new Promise<void>((resolve) => {
+      const t = setTimeout(resolve, ms);
+      t.unref?.();
+      void Promise.allSettled(list.map((p) => p.exited)).finally(() => {
+        clearTimeout(t);
+        resolve();
+      });
+    });
+  await waitSettled(targets, graceMs);
+  const remaining = targets.filter((p) => procs.has(p));
+  if (remaining.length === 0) return;
+  for (const p of remaining) {
+    try {
+      p.kill(SIGKILL);
+    } catch {
+      // Already gone.
+    }
+  }
+  await waitSettled(remaining, hardWaitMs);
+}
+
 export type StreamLine = Record<string, unknown>;
 
 export interface RunClaudeOptions {

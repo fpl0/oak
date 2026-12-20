@@ -161,6 +161,17 @@ function FormLabels(p: AnswerWidgetProps<"form">) {
 
   const onKey = (e: React.KeyboardEvent<HTMLElement>): boolean => {
     if (e.metaKey || e.ctrlKey || e.altKey) return false;
+    if ((e.key === "p" || e.key === "P") && play) {
+      play(at);
+      return true;
+    }
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      const next = Math.max(0, Math.min(n - 1, at + (e.key === "ArrowLeft" ? -1 : 1)));
+      if ((e.target as HTMLElement).closest("[data-form-blocks]")) focusBlock(next);
+      else setSel(next);
+      return true;
+    }
+    if (disabled) return false;
     if (!letters) {
       const d = digitOf(e);
       if (d !== null && !e.shiftKey) {
@@ -175,18 +186,7 @@ function FormLabels(p: AnswerWidgetProps<"form">) {
         return true;
       }
     }
-    if ((e.key === "p" || e.key === "P") && play) {
-      play(at);
-      return true;
-    }
-    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-      const next = Math.max(0, Math.min(n - 1, at + (e.key === "ArrowLeft" ? -1 : 1)));
-      if ((e.target as HTMLElement).closest("[data-form-blocks]")) focusBlock(next);
-      else setSel(next);
-      return true;
-    }
     if (e.key === "Backspace" || e.key === "Delete") {
-      if (disabled) return true;
       const r = clearLabel(slots, n, at);
       onChange(r.value);
       setSel(r.at);
@@ -361,17 +361,26 @@ function FormOrder(p: AnswerWidgetProps<"form">) {
   const onKey = (e: React.KeyboardEvent<HTMLElement>): boolean => {
     if (e.metaKey || e.ctrlKey) return false;
     const inLine = (e.target as HTMLElement).closest("[data-form-line]");
-    if (e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight") && inLine && sel !== null) {
-      if (disabled) return true;
-      const r = shiftCard(slots, sel, e.key === "ArrowLeft" ? -1 : 1);
-      onChange(r.value);
-      setSel(r.at);
-      // Both slots are filled before and after the move: the target card exists now, so focus follows at once.
-      focusPlaced(r.at);
-      requestAnimationFrame(() => focusPlaced(r.at));
+    if (!disabled && e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+      if (inLine && sel !== null) {
+        const r = shiftCard(slots, sel, e.key === "ArrowLeft" ? -1 : 1);
+        onChange(r.value);
+        setSel(r.at);
+        // Both slots are filled before and after the move: the target card exists now, so focus follows at once.
+        focusPlaced(r.at);
+        requestAnimationFrame(() => focusPlaced(r.at));
+      }
       return true;
     }
     if (e.altKey) return false;
+    if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && inLine && placed > 0) {
+      const cur = sel ?? 0;
+      const next = Math.max(0, Math.min(placed - 1, cur + (e.key === "ArrowLeft" ? -1 : 1)));
+      setSel(next);
+      focusPlaced(next);
+      return true;
+    }
+    if (disabled) return false;
     if (!letters) {
       const d = digitOf(e);
       if (d !== null && !e.shiftKey) {
@@ -386,15 +395,8 @@ function FormOrder(p: AnswerWidgetProps<"form">) {
         return true;
       }
     }
-    if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && inLine && placed > 0) {
-      const cur = sel ?? 0;
-      const next = Math.max(0, Math.min(placed - 1, cur + (e.key === "ArrowLeft" ? -1 : 1)));
-      setSel(next);
-      focusPlaced(next);
-      return true;
-    }
     if (e.key === "Backspace" || e.key === "Delete") {
-      if (disabled || placed === 0) return true;
+      if (placed === 0) return true;
       const at = sel !== null && sel < placed ? sel : placed - 1;
       onChange(removeCard(slots, n, at));
       const next = Math.max(0, Math.min(at, placed - 2));

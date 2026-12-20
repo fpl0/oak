@@ -45,6 +45,7 @@ const ALL_UNLOCKED: ReadonlySet<UnlockableId> = new Set(toolbox.map((t) => t.id 
 const players: Partial<Record<Side, PatternPlayer>> = {};
 const loaded: Partial<Record<Side, string>> = {};
 let unsubscribe: (() => void) | null = null;
+let generation = 0;
 const LABEL = "Proposal: ";
 
 function playerFor(oak: OakStrudel, side: Side): PatternPlayer {
@@ -66,6 +67,7 @@ function playerFor(oak: OakStrudel, side: Side): PatternPlayer {
 }
 
 export function stopProposal(): void {
+  generation++;
   players.now?.stop();
   players.proposed?.stop();
   useProposalPlayer.setState({ playing: null, loading: null });
@@ -75,12 +77,17 @@ export function stopProposal(): void {
 
 /** Plays one side of a proposal from the first bar of its loop; the other side stops. */
 export async function playSide(sound: ProposalSound, side: Side, title: string): Promise<void> {
+  const my = ++generation;
+  players.now?.stop();
+  players.proposed?.stop();
   useProposalPlayer.setState((s) => ({
+    playing: null,
     loading: { id: sound.id, side },
     errors: { ...s.errors, [sound.id]: "" },
   }));
   try {
     const oak = await getOak();
+    if (my !== generation) return;
     const other: Side = side === "now" ? "proposed" : "now";
     players[other]?.stop();
     const p = playerFor(oak, side);
@@ -88,6 +95,7 @@ export async function playSide(sound: ProposalSound, side: Side, title: string):
     const code = side === "now" ? sound.before : sound.after;
     const tag = `${sound.id}#${sound.hash}`;
     if (loaded[side] !== tag) {
+      delete loaded[side];
       const lint: LintContext = {
         profile: sound.profile,
         unlocked: ALL_UNLOCKED,
@@ -100,8 +108,8 @@ export async function playSide(sound: ProposalSound, side: Side, title: string):
         cps: bpmToCps(sound.bpm, sound.meter),
         lint,
       });
+      if (my !== generation) return;
       if (!outcome.ok) {
-        delete loaded[side];
         const first = outcome.diagnostics.find((d) => d.severity === "error") ?? outcome.diagnostics[0];
         throw new Error(first?.message ?? "Oak could not run this code.");
       }
@@ -109,12 +117,17 @@ export async function playSide(sound: ProposalSound, side: Side, title: string):
     }
     p.setLoop(sound.loop ?? { fromBar: 0, bars: Math.max(1, Math.min(64, sound.bars)) });
     await p.play();
+    if (my !== generation) {
+      if (useProposalPlayer.getState().playing?.side !== side) p.stop();
+      return;
+    }
     useProposalPlayer.setState({ playing: { id: sound.id, side }, loading: null });
     useShell.getState().setNowPlaying({
       label: `${LABEL}${title} (${side === "now" ? "now" : "proposed"})`,
       stop: stopProposal,
     });
   } catch (e) {
+    if (my !== generation) return;
     useProposalPlayer.setState((s) => ({
       loading: null,
       playing: null,
@@ -125,6 +138,7 @@ export async function playSide(sound: ProposalSound, side: Side, title: string):
 
 /** Tests and HMR. */
 export function disposeProposalPlayer(): void {
+  generation++;
   unsubscribe?.();
   unsubscribe = null;
   for (const side of ["now", "proposed"] as const) {

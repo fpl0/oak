@@ -27,7 +27,7 @@ const ladder = (nudge: string, pointer: string, partial: string): HintLadder => 
 
 /** The four-chord loop as stacks (U06.L01), on a Rhodes with a little room: indie and soul both use it. */
 const chords = (key: string) =>
-  `chords: n("[0,2,4]").add(n("<0 4 5 3>")).scale("${key}").s("rhodes").room(.3)`;
+  `chords: n("[0,2,4]").add(n("<0 4 5 3>")).scale("${key}").s("rhodes").gain(.6).room(.3)`;
 /** The root bass of U08.L01, an octave below the chords. */
 const bass = (key: string) => `bass: n("<0 4 5 3>").scale("${key}").s("ebass").lpf(600)`;
 /** The U05.L01 tune: chord notes on every beat it plays, so it stays on the chords in either key. */
@@ -68,7 +68,7 @@ const MINOR = { tonic: "C", mode: "minor" } as const;
 
 export default defineLesson({
   id: "U10.L01",
-  version: 4,
+  version: 8,
   title: "The Dark Twin",
   objective:
     "I can turn a tune minor by lowering degrees 3, 6 and 7, and sing the minor scale as do re me fa sol le te.",
@@ -79,30 +79,32 @@ export default defineLesson({
   practises: [],
   terms: [{ id: "term.natural-minor", step: "S3" }],
   canDo: ["cd.write.minor-scale"],
-  flavours: { "flavour.jazz-soul": { sounds: { "snd.piano": "snd.rhodes", "snd.ebass": "snd.upright" } } },
+  flavours: { "flavour.jazz-soul": { sounds: { "snd.ebass": "snd.upright" } } },
   wrapAt: "S4",
   steps: [
     {
       id: "S1",
       kind: "listen",
-      title: "One word darker",
+      title: "One word changes the tune",
       minutes: 0.5,
       ui: { panels: ROLL, rollLabels: "degree", band: DRUMS },
       example: { id: "hook", code: TWINS, bars: 8 },
       exercise: {
         kind: "listen",
         id: "one-word-darker",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen to all eight bars. Bars 5–8 repeat bars 1–4 with one word changed in every line. Listen for the bar where the mood turns, and for whether the tune sounds brighter or darker after it.",
+          "Keep the first three notes in mind. When the tune starts again in bar 5, which of those notes has moved? How does that change the mood for you?",
         skills: [{ skill: "S05", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Trace the start of each half from memory. Which part of the Strudel line do you expect to change?",
         items: [
           {
             code: TWINS,
-            caption: "Bars 1–4 as you know them; bars 5–8 with one word changed in every line.",
+            caption: "Compare the opening of bar 1 with the opening of bar 5.",
             bars: 8,
           },
         ],
@@ -219,7 +221,7 @@ export default defineLesson({
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         feedbackText: {
           "melody.wrong-degree":
-            "Bar {bar}: the tune plays {got}, the minor tune has {exp}. Minor lowers degrees 3, 6 and 7 of C: E, A and B.",
+            "Bar {bar}: the tune plays {got}, which does not match the minor tune here. Minor lowers degrees 3, 6 and 7 of C: E, A and B.",
           "melody.octave":
             "Bar {bar}: the right letter in the wrong octave. Keep the number after each letter as it was.",
         },
@@ -269,6 +271,7 @@ export default defineLesson({
     {
       id: "S5",
       kind: "ear",
+      earTrials: 6,
       title: "Major or minor?",
       minutes: 1.25,
       graded: true,
@@ -279,15 +282,15 @@ export default defineLesson({
         version: 1,
         role: "check",
         prompt:
-          "Name each short tune as major or minor; each one is in a new key. Listen to the note the tune comes home to: bright means major, dark means minor.",
+          "Name each tune as major or minor. Hum home, then listen for the third above it. Does it match mi or me?",
         // S05, not E10: the node E10 (minor degrees by ear) is introduced in U10.L03; `fam.key.mode` gives the
-        // drill's own evidence from tomorrow's warm-up on.
+        // drill's own evidence in later reviews.
         skills: [{ skill: "S05", w: 1 }],
         hints: [
           {
-            text: "Hum the note the tune comes home to, then listen to the notes just above it. Bright or dark?",
+            text: "Sing do re mi, then do re me. Hear how the last note changes?",
           },
-          { text: "Listen for degree 3, a few steps above home: in minor it sits a half step lower." },
+          { text: "Major uses mi. Minor uses me, a half step lower." },
           {
             text: "Hear it again, slower, and sing home, then two steps up: do re mi, or do re me?",
             replay: { rate: 0.75 },
@@ -317,10 +320,10 @@ export default defineLesson({
       exercise: {
         kind: "sing",
         id: "sing-the-dark-scale",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen, then sing seven notes: do re me fa sol le sol. Climb from do up to le, then fall a half step back to sol. Sing in your own range.",
+          "Listen, then echo do re me fa sol le sol. Sing in a comfortable range or follow the notes silently for a self-check. Feel the last half step down to sol.",
         skills: [
           { skill: "V02", w: 0.6 },
           { skill: "S05", w: 0.4 },
@@ -333,7 +336,7 @@ export default defineLesson({
           { text: "Hear it again, slower, and hum along before you sing.", replay: { rate: 0.75 } },
           "auto",
         ],
-        // Quiet mode or no microphone: name the degrees instead (contracts §8.5); singing never gates.
+        // Quiet mode or no microphone: the player offers listening and self-check.
         fallback: "identify",
         mode: "degree",
         stimulus: { src: "code", code: SING, bars: 2, showCode: false },
@@ -354,10 +357,10 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "a-dark-tune",
-        version: 1,
+        version: 3,
         role: "practice",
         prompt:
-          "Rewrite the `mel:` line, which now plays only home, as a tune of your own that sings me and le, degrees ♭3 and ♭6. Your loop plays the bridge of your song. Keep the chords and bass as they are. Done when the tune plays both ♭3 and ♭6.",
+          "Write a bridge tune on `mel:` using both me (♭3) and le (♭6). Keep the starter’s chords and root bass. Let the tune sound in both halves. Try ending on C or keeping the tune within an octave.",
         skills: [{ skill: "S05", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [4, 8],
@@ -365,12 +368,12 @@ export default defineLesson({
         rubric: [
           {
             id: "me-and-le",
-            label: "The tune plays both ♭3 (me) and ♭6 (le)",
+            label: "The tune plays ♭3 and ♭6 over the C minor loop and its bass",
             required: true,
             skills: ["S05"],
-            rule: "degree-set",
-            track: "@melody",
-            contains: ["b3", "b6"],
+            rule: "custom",
+            fn: "chart-phrase",
+            params: { part: "bridge", bars: 8, chart: ["Cm", "Gm", "Ab", "Fm"] },
           },
           {
             id: "comes-home",
@@ -391,8 +394,7 @@ export default defineLesson({
             maxSpan: 12,
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{label}: not yet. {detail}." },
         hints: ladder(
           "The tune needs two of the lowered notes: ♭3 and ♭6. Where in the `mel:` line could they go?",
           'In `n()` over `"C4:minor"`, degree ♭3 is `n` 2 and degree ♭6 is `n` 5: the same numbers as in major.',
@@ -417,9 +419,9 @@ export default defineLesson({
                 ...DARK,
                 mel(
                   "C4:minor",
-                  "<[4 ~ 2 4] [5 ~ 4 ~] [2 ~ 1 2] [1 ~ 0 ~] [4 ~ 2 4] [5 ~ 4 ~] [6 ~ 5 4] [0 ~ ~ ~]>",
+                  "<[4 ~ 2 4] [4 ~ 3 ~] [2 ~ 1 2] [1 ~ 0 ~] [4 ~ 2 4] [4 ~ 3 ~] [6 ~ 5 4] [0 ~ ~ ~]>",
                 ),
-                'vox: note("<~ [~ ~ eb5 d5] ~ [~ ~ c5 ~]>").s("piano").gain(.6)',
+                'vox: note("<~ [~ ~ d5 c5] ~ [~ ~ c5 ~]>").s("piano").gain(.6)',
               ),
             },
             expect: "pass",
@@ -427,6 +429,18 @@ export default defineLesson({
           {
             name: "a tune on 1 and 5 only",
             response: { code: code(...DARK, mel("C4:minor", "<[0 ~ 4 ~] [4 ~ 0 ~]>")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the lowered notes alone without their minor backing",
+            response: { code: code(mel("C4:minor", "2 5")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "minor tune over the original major loop",
+            response: { code: code(chords("C3:major"), bass("C2:major"), mel("C4:minor")) },
             expect: "fail",
             feedback: ["rubric.unmet"],
           },

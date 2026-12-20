@@ -1,15 +1,15 @@
 {/* U04.L02 Major, Minor, Perfect: prose only, one <Step> per step of lesson.ts. Code lives in lesson.ts. */}
 
 <Step id="S1">
-In Moving Melodies you moved a line with `.transpose()` and a number of half steps. This `vox` moves by a name instead: find `.transpose("5P")` in its line.
+In Moving Melodies you counted half steps. Here the `vox` line uses a name for the distance, `.transpose("5P")`.
 
 <Example id="hook" views="code,roll" autoplay />
 
-<OnPass>`"5P"` puts the copy a 5th above, seven half steps. The two lines blend almost into one thicker riff, open and bare where last lesson's 3rds sounded sweet. Rock guitarists get the same hollow strength by playing a note together with its 5th.</OnPass>
+<OnPass>Both lines turn together. `"5P"` moves every note up a perfect fifth, seven half steps. Try the same two notes on a guitar. A note and its fifth make a power chord.</OnPass>
 </Step>
 
 <Step id="S2">
-In Steps Apart a 3rd was three degrees, counted from both ends. Every 3rd has the same count. Does every 3rd have the same size?
+To name a third, count both ends. C, D, E makes three, and so does E, F, G. Are the two jumps the same size?
 
 <Example id="two-thirds" views="code,roll" />
 
@@ -17,7 +17,9 @@ In Steps Apart a 3rd was three degrees, counted from both ends. Every 3rd has th
 </Step>
 
 <Step id="S3">
-Count the letters for the number, then the half steps for the size. Most numbers come in a major and a minor size. The 4th, the 5th and the octave come in one usual size, called perfect.
+Count both letters, but start counting half steps at zero. C up to D spans two letters and two half steps. Lower D to D♭. Still two letters. How many half steps now?
+
+Read each pair in order. A minor 2nd spans one half step, a major 2nd spans two. Use lowercase `m` for minor, uppercase `M` for major and `P` for perfect.
 
 | Half steps | Name | In code |
 |---|---|---|
@@ -29,17 +31,17 @@ Count the letters for the number, then the half steps for the size. Most numbers
 | 10 / 11 | minor / major 7th | `"7m"` / `"7M"` |
 | 12 | octave | `"8P"` |
 
-Six half steps has a name of its own: next lesson.
+Next time, name the missing interval.
 
 <Example id="from-c" views="code,roll" />
 </Step>
 
 <Step id="S4">
-A number of half steps works, but it hides what you meant. A name says it.
+Read the number in a name as the letter count. The letter that follows it is case sensitive. Use `m` for minor, `M` for major and `P` for perfect.
 
 <Editor exercise="name-the-distance" />
 
-<OnPass>`.transpose("3M")` (a major 3rd up) plays the same notes as `.transpose(4)`, and now the code says what you hear. Major, minor or perfect is the **interval quality**, the exact size of an interval in half steps.</OnPass>
+<OnPass>`.transpose("3M")` (a major 3rd up) plays the same notes as `.transpose(4)`. Major, minor or perfect describes the **interval quality**. The number and quality together tell you exactly how many half steps to move.</OnPass>
 </Step>
 
 <Step id="S5">

@@ -48,7 +48,7 @@ export const U07: UnitSpec = {
     "Randomness (`?`, `.degradeBy()`, `.sometimesBy()`, U07.L10) is never under an exact-match grader (STYLE §11 rule 6): only in rubric-graded Makes and ungraded steps.",
     'Words that wait: "cadence" kinds are U06\'s and may be used; "form", "verse", "chorus" (U09), "riff" in the blues sense (U11.L08), "syncopation" (U13), "anticipation" and "escape tone" (later). "Hook" is plain English (no glossary term); "phrase" is plain English from U03.',
     "Wave 4 shapes (AUTHORING §17) U07 needs before its lessons can pass: `step.initial-panels` (L01, L03, L09), `lead-sheet` (L09), `slot-choice` (L03 S4), the `pickup` rule (L09's Make suggestion; L08 uses an implemented `onsets` rule instead). The rubric rule `non-chord-tones` (count passing / neighbour / appoggiatura / suspension notes from `harmonyView`) is implemented, so L04 and L05 require their own idea with it. The grader is not given the Band's code, so a rule that reads harmony reads a `chords:` line in the learner's code (`harmony: \"chords\"`), never `band.chords`; those steps play the Band on drums and bass.",
-    'U07\'s "Play from the page" step is U07.L09 S3: phrase 1 of Amazing Grace shown only as a lead sheet, written in code.',
+    "U07.L09 S3 is guided practice reading the familiar Amazing Grace phrase. S6 asks for a chord and a note from a new page in G. The checkpoint asks for both lines of a different waltz.",
     'Feedback the grader emits on U07 code steps (seen in U07.L08\'s tests): `melody.wrong-degree`, `melody.missing-note`, `melody.rhythm-only`, `melody.rhythm-note`, `melody.index-shift`, `rhythm.pickup-missing` (only from the `rhythm` matcher: put it in an `all` with `melody` where a pickup matters), `code.unchanged`, `code.edit-outside`, `rubric.unmet`. Override `rubric.unmet` with "{label}: not yet." where a rule\'s own detail says nothing a learner can use (`onsets`: "the onsets differ from the brief").',
   ],
   lessons: [
@@ -140,16 +140,13 @@ export const U07: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          "The Band plays an eight-bar phrase. Write a tune over it that moves mostly by step, reaches its highest note once, in the second half, and comes home.",
+          "Write two moving phrases beginning in bars 1 and 5. Take at least 6 in 10 moves by step. Reach your highest note just once, in bars 5–8, and end on C in bar 8. Try singing the shape before choosing the numbers.",
         required: {
-          rule: "step-ratio",
-          label: "Mostly steps, with a leap or two",
-          why: '`step-ratio` on `track: "@melody"`, `min: 0.6`: the starter leaps on every note (arpeggios of the chords). There is no climax rule; the high point is the brief and a suggestion.',
+          rule: "custom",
+          label: "Mostly steps, one high point in bars 5–8 and a return to C in bar 8",
+          why: "`melody-shape` checks both moving phrases, a single highest note in the second half and a final tonic, while leaving its octave and the register of the peak free.",
         },
-        suggestions: [
-          "within an octave and a 3rd (`range` `maxSpan: 16`)",
-          "ends on home (`ends-on-degree` 1)",
-        ],
+        suggestions: ["Try a range within 17 half steps, an octave and a fourth."],
         band: "band.phrase-8bar",
         flavours:
           "All three Band tracks, in the flavour's kit; the tune is the learner's `piano` (jazz-soul and funk play sixth chords on I and IV, so a tune resting on 6 over I is a chord tone there).",
@@ -238,11 +235,11 @@ export const U07: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          "Write a one-bar motif and build four bars from it over the Band: repeat it, move it to another degree, turn it round. At least two bars must be the motif in some form.",
+          "Write a bar with at least two notes. Bring its rhythm and shape back in two later bars. Leave one bar different.",
         required: {
           rule: "motif-reuse",
-          label: "Your bar-1 idea comes back, the same or moved",
-          why: '`motif-reuse` on `track: "@melody"`, `minRatio: 0.5`, `shape: "either"` (a sequence by degrees counts). The starter is four unrelated bars.',
+          label: "At least half the bars repeat an earlier figure, the same or moved",
+          why: '`motif-reuse` on `track: "@melody"`, `minRatio: 0.5`, `figure: true`, `loopRepeats: 4` and `shape: "either"`. A sequence by degrees counts. The starter is four unrelated bars.',
         },
         suggestions: [
           "the motif lands on chord tones (`chord-tones-strong` ≥ 0.6 against `band.chords`)",
@@ -441,7 +438,7 @@ export const U07: UnitSpec = {
           minutes: 1.5,
           graded: true,
           wave3: ["by-ear"],
-          what: 'By ear over the chords: a two-bar tune that lands on chord tones (degrees 5 3 | 2 7 down to 1 shape); write it in `n` (`melody`, `absolute`, `accepts: "exact"`: the given chords are in C). Hint 2: "on beat 1 the note is in the chord: start from those".',
+          what: 'By ear over the chords: a two-bar tune that lands on chord tones (degrees 5 3 | 2 7 1, with 7 below home); write it in `n` (`melody`, `absolute`, `accepts: "exact"`: the given chords are in C). Hint 2: "on beat 1 the note is in the chord: start from those".',
         },
         {
           kind: "make",
@@ -454,11 +451,11 @@ export const U07: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          "Write a four-bar tune over the four-chord Band. Land on a note of the chord on beats 1 and 3; between them, go where you like.",
+          "Keep the chords C G Am F under your tune. Start a note on beat 1 or 3 in each bar. Move between at least two note names and land on a chord tone at least 6 times in 10 on those beats. Between them, go where you like.",
         required: {
-          rule: "chord-tones-strong",
-          label: "Chord notes on beats 1 and 3",
-          why: '`chord-tones-strong` `minRatio: 0.6`, `melody: "@melody"`, `harmony: "band.chords"`, `strength: "strong"` (contracts §6.6 uses the same rule and ratio in C2). The starter lands a step off on most strong beats.',
+          rule: "custom",
+          label: "Over C G Am F, the melody lands in each bar and at least 6 in 10 strong beats fit",
+          why: "`chord-loop` checks the voiced chart and reads the melody’s strong attacks across both turns. Movement between the beats can be chromatic. One landing per bar is enough.",
         },
         suggestions: [
           "the bar-1 idea comes back (`motif-reuse` ≥ 0.5)",
@@ -704,7 +701,7 @@ export const U07: UnitSpec = {
           exercise: "predict",
           answer: ["choice"],
           minutes: 0.5,
-          what: "Bars 1–4 alone: does the music stop or end at bar 4? (`choose`: it stops and waits / it ends)",
+          what: "Bars 1–4 alone. Compare the pitch at the start with the last note before three rests (`choose`: a step above home or back on home).",
         },
         {
           kind: "investigate",
@@ -720,7 +717,7 @@ export const U07: UnitSpec = {
           answer: ["code"],
           minutes: 1.25,
           graded: true,
-          what: "Answer the question: bars 5–8 copy bars 1–4, so the tune stops open twice. Rewrite bars 7–8 (edit-only-regions) so it lands on 1. `rubric` matcher: `ends-on-degree` 1 and `chord-tones-strong` ≥ 0.75 against `band.chords`.",
+          what: "Rewrite bars 7–8 to answer the question. `question-answer` checks that the answer reaches degree 1 over I in bar 8. `chord-tones-strong` checks every note on beats 1 and 3 against the written `chords` line.",
         },
         {
           kind: "investigate",
@@ -742,22 +739,19 @@ export const U07: UnitSpec = {
           exercise: "code-make",
           answer: ["code"],
           minutes: 2.75,
-          what: "An eight-bar question and answer over the Band's phrase.",
+          what: "Hear the question, then invent a four-bar reply over the Band.",
         },
       ],
       wrapAt: 4,
       make: {
         brief:
-          "The Band plays eight bars that stop on V in bar 4 and come home in bar 8. Write a question for bars 1–4 and an answer for bars 5–8 that starts the same way and lands on home.",
+          "Write bars 5–8, starting with the question’s first two notes in order. End the question on a note of V in bar 4 and the answer on degree 1 over I in bar 8.",
         required: {
-          rule: "ends-on-degree",
-          label: "The answer comes home: the last note is degree 1",
-          why: '`ends-on-degree` `degrees: ["1"]`, `track: "@melody"`. The starter plays a four-bar question twice, ending open both times.',
+          rule: "custom",
+          label: "Two matching opening notes, an open question in bar 4 and home in bar 8",
+          why: "`question-answer` accepts changes of rhythm and octave, other continuations and held notes. The starter leaves the four-bar reply empty. Repeating the question unaltered still fails.",
         },
-        suggestions: [
-          "the answer starts like the question (`motif-reuse` ≥ 0.5, `unitBars: 2`)",
-          "chord notes on beats 1 and 3 (`chord-tones-strong` ≥ 0.6)",
-        ],
+        suggestions: ["repeat a two-bar shape (`motif-reuse` ≥ 0.25, `unitBars: 2`, `loopRepeats: 8`)"],
         band: "band.phrase-8bar",
         flavours: "All Band tracks; funk plays sixths and G7 from U06, which the hook's notes fit.",
       },
@@ -822,7 +816,7 @@ export const U07: UnitSpec = {
           exercise: "code-modify",
           answer: ["code"],
           minutes: 1,
-          what: "An echo: `.off(1/4, x => x.scaleTranspose(2))` on the call plays it again a beat later, a 3rd higher (evaluated). Change the delay and the step; practice, not graded (`must-use tb.off`).",
+          what: "With `.off(1/4, x => x.scaleTranspose(2))`, the call repeats a beat later and a 3rd higher. Change the delay, the step or both. The `echo` check expects a delayed copy and `must-use tb.off`.",
         },
         {
           kind: "dictate",
@@ -831,7 +825,7 @@ export const U07: UnitSpec = {
           minutes: 1.5,
           graded: true,
           wave3: ["by-ear"],
-          what: 'By ear: the call is given in code; the response (two bars, `fam.mel.dictation` level 5 material) is hidden. Write it in the `vox` line (`melody`, `transposition-invariant`, `track: "vox"`, `accepts: "any-key"`).',
+          what: 'By ear: the call is given in code; the response (two bars, `fam.mel.dictation` level 5 material) is hidden. Write it in the `vox` line (`melody`, `octave-free`, `track: "vox"`, `accepts: "any-octave"`).',
         },
         {
           kind: "make",
@@ -844,16 +838,13 @@ export const U07: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          "Over the four-chord Band, write a call on one sound and a response on another: the call leaves a gap, the response fills it. Let the response end somewhere the call did not.",
+          "Write a `vox:` reply in bars 2 and 4 while `mel` rests. Choose Rhodes, organ or piano. Let the two parts take turns. For an extra challenge, end `vox` on degree 1, the C above F.",
         required: {
-          rule: "tracks",
+          rule: "custom",
           label: "Two parts that take turns",
-          why: "`tracks` `min: 2` (learner tracks only; the Band's are not counted). The starter has the call alone. The turn-taking itself is the starter's shape and a suggestion.",
+          why: "`call-response` checks that `mel` and `vox` have notes and take turns. Copying all of `mel` at the same time fails.",
         },
-        suggestions: [
-          "the response ends on home (`ends-on-degree` 1 on the response's track)",
-          "chord notes on beats 1 and 3 in both parts (`chord-tones-strong` ≥ 0.6)",
-        ],
+        suggestions: ["the response ends on degree 1 over IV (`ends-on-degree` 1 on `vox`)"],
         band: "band.axis-4bar",
         flavours: "All Band tracks; the response's sound is the learner's (`rhodes`, `organ` or `piano`).",
       },
@@ -914,7 +905,7 @@ export const U07: UnitSpec = {
           answer: ["code"],
           minutes: 1.25,
           graded: true,
-          what: "Write the lead-in: an Oak tune whose two-note pickup (degrees 3 4 climbing into 5) is heard in the target; bar 0 is empty (edit-only-regions). `melody`, absolute, with `pickup: { units: [2, 1] }`; the roll appears after one failed try.",
+          what: "Write a two-note pickup climbing into 5. The chord line starts with a full bar of rest. Compare `[~ ~ 2 3]` on beats 3 and 4 with `[2 3]` on beats 1 and 3. Bar 1 stays in place. Absolute `melody` match with `pickup: { units: [2, 1] }` and an editable bar 0. The roll appears after one failed try.",
         },
         {
           kind: "dictate",
@@ -923,7 +914,7 @@ export const U07: UnitSpec = {
           minutes: 1.5,
           graded: true,
           wave3: ["by-ear"],
-          what: "By ear: a one-beat pickup on 5 leaping a 4th up to the high 1 (G4 | C5 B4 C5 | A4 G4 | E4 C4). The starter has bar 0. `all` of `melody` (absolute) and `rhythm`, `pickup: { units: [1, 1] }`, so a tune written from the bar line earns `rhythm.pickup-missing`.",
+          what: "By ear, a one-beat pickup on 5 leaps a 4th up to the high 1 (G4 | C5 B4 C5 | A4 G4 | E4 C4). The starter has bar 0. Match absolute pitches and entrances with `melody` and `rhythm` at 0.98 (`pickup: { units: [1, 1] }`). A tune starting on the bar line earns `rhythm.pickup-missing`. Compare the gaps with sustained notes after checking.",
         },
         {
           kind: "see",
@@ -941,11 +932,11 @@ export const U07: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          "A plain tune over I IV V I, the chords resting in bar 0. The note in bar 0 comes on beat 1 and just sits there. Move it, or write two, so it leads into bar 1. Then make the tune yours.",
+          "Begin the melody near the end of bar 0 and lead into the first beat of bar 1. Listen to the pickup against the count, then change the rest of the tune.",
         required: {
-          rule: "onsets",
-          label: "A pickup: a note on beat 4 of bar 0, leading into bar 1",
-          why: '`onsets` on `track: "@melody"`, `contains: [[3, 4]]`, `perBar: false` (an onset at beat 4 of cycle 0, read absolutely). The starter has its note on beat 1. A pickup of two beats or two eighths passes; one that is only the last eighth does not, which the brief avoids by asking for beat 4. Switch to the planned `pickup` rule (`track`, optional `units`) when the grader implements it and keep the tests.',
+          rule: "pickup",
+          label: "Bar 0 starts with a rest, sounds on beat 4 and leads into the downbeat of bar 1",
+          why: "`pickup` with `leadsIn` checks the opening space, the approach and the arrival. Filling all of bar 0 hides the pickup.",
         },
         suggestions: [
           "chord notes on beats 1 and 3 (`chord-tones-strong` ≥ 0.6 against the code's `chords`)",
@@ -1013,7 +1004,7 @@ export const U07: UnitSpec = {
           minutes: 1.5,
           graded: true,
           features: ["lead-sheet"],
-          what: 'Play from the page: phrase 1 (pickup and bars 1–4) shown only as a lead sheet (no code, no roll): write the tune in `n` over `.scale("F4:major")`. `events` (absolute, `onsets+durations`), `pickup: { units: [1, 1] }`; the eighths of bar 1 are on the page.',
+          what: "Read the familiar pickup and bars 1–4 from the lead sheet. Tap the rhythm, identify the two beamed eighths and trace the tune from F. Write it in `n` with exact notes, onsets and durations. S2 already showed the code.",
         },
         {
           kind: "sing",
@@ -1021,7 +1012,7 @@ export const U07: UnitSpec = {
           answer: ["mic"],
           minutes: 1.25,
           features: ["lead-sheet"],
-          what: 'Sing from the page: phrase 1 from the lead sheet, `mode: "sight"`, `showLeadSheet: true`, on syllables; only the cue plays (tonic chord, one-bar count-in in 3). `fallback: "skip"`; never gates.',
+          what: "Sight-sing an original tune from a lead sheet on syllables. Keep the previous page’s pickup, rhythm and chord symbols. Start after a tonic chord and a one-bar count in three. The model comes afterwards. Quiet practice is available.",
         },
         {
           kind: "modify",
@@ -1130,7 +1121,7 @@ export const U07: UnitSpec = {
           answer: ["code"],
           minutes: 1.25,
           graded: true,
-          what: 'Tighten a four-bar noodle into a hook: keep bar 1 and make bars 2–4 bring it back, the same or moved. `rubric` matcher: `motif-reuse` `minRatio: 0.66`, `shape: "either"`, and `range` `maxSpan: 12`.',
+          what: 'Tighten a four-bar noodle into a hook: keep bar 1 and make bars 2–4 bring it back, the same or moved. `rubric` matcher: `motif-reuse` with `fromOpening`, `figure`, `minRatio: 0.75` including the first bar, `shape: "either"`, and `range` `maxSpan: 12`.',
         },
         {
           kind: "modify",
@@ -1154,17 +1145,17 @@ export const U07: UnitSpec = {
           exercise: "code-make",
           answer: ["code"],
           minutes: 2.75,
-          what: "A hook over the four-chord Band, varied by chance.",
+          what: "A hook over the four-chord Band with optional variations by chance.",
         },
       ],
       wrapAt: 4,
       make: {
         brief:
-          "Write a hook over the four-chord Band: one or two bars that come back, easy to sing. Then let chance change a few repeats so it never sounds pasted.",
+          "Bring back the rhythm and shape of at least two notes from one bar over the four-chord Band. Leave a contrasting bar. Try dropping one passing note by chance.",
         required: {
           rule: "motif-reuse",
           label: "The hook comes back",
-          why: '`motif-reuse` on `track: "@melody"`, `minRatio: 0.5`, `shape: "either"`. The starter is four bars that never repeat. Chance lowers the ratio a little, which is the trade the lesson is about.',
+          why: '`motif-reuse` on `track: "@melody"`, `minRatio: 0.25`, `shape: "either"`, `loopRepeats: 4`, `figure: true`. Two or more notes must return with the same rhythm among contrasting bars. Only the return earns hook-writing evidence.',
         },
         suggestions: [
           "chance changes a repeat (`uses` any of `tb.mini.maybe`, `tb.degradeBy`, `tb.sometimesBy`)",
@@ -1204,8 +1195,8 @@ export const U07: UnitSpec = {
       {
         id: "answer-the-question",
         kind: "code-modify",
-        skills: ["M06", "M02", "F01"],
-        what: "A four-bar question over I IV I V; write the four-bar answer over I IV V I that starts like it and ends on 1 (`rubric`: `ends-on-degree` 1, `motif-reuse` ≥ 0.25 `unitBars: 2`: one 2-bar group of four repeats, which is the answer starting like the question; 0.5 is out of reach for a 4 + 4 pair). It also measures varying a motif (M02).",
+        skills: ["M06", "M07", "F01", "M02"],
+        what: "Answer the piano’s four-bar question on the Rhodes. `call-response` checks the handoff in bar 5 (M07). `transposed-copy` compares bars 1–2 of `mel` with bars 5–6 of `vox`, at the same pitch or moved together (M02 and F01). `question-answer` checks that `vox` comes home to C over I in bar 8 (M06).",
       },
       {
         id: "from-the-page",
@@ -1226,12 +1217,12 @@ export const U07: UnitSpec = {
     },
     make: {
       brief:
-        "A hook over the four-chord Band: a motif that comes back, landing on chord tones, with a pickup or a call and response if you like.",
+        "Write a one-bar hook over I V vi IV. Use at least two note names, bring back the shape in a later bar and give it a contrasting bar.",
       required:
-        "M09: `motif-reuse` `minRatio: 0.5` on `@melody`. Suggestions: a response on a second track (M07) and the motif moved with `.scaleTranspose()` (M02).",
+        "M09 uses `transposed-copy` in hook mode. A bar can return at the same pitch or shifted, with a different rhythm if desired. A higher or lower return and a reply that takes turns with the call are optional.",
     },
     notes: [
-      "Contracts §7.6 allows two or three authored items, so the spec's earlier five became three: `vary-the-motif` (M02) is measured by `answer-the-question`'s `motif-reuse` and the Make's `.scaleTranspose()` suggestion, `respond` (M07) by the Make's two-track suggestion.",
+      "`answer-the-question` measures the handoff between two voices as well as the opening motif and the answer’s ending. The Make offers a further chance to try a reply.",
       "The checkpoint follows U08.L01 and GYM.03 in the default order (session 78). It opens C2 (contracts §2.4) and is one of X1's conditions.",
       "Authored items use only implemented kinds; the lead-sheet item needs the planned `lead-sheet` feature: until it lands, show the page as the treble staff with the chord symbols as the step's text (and keep the lead sheet for C3).",
       "No by-ear item is gated: `fam.mel.dictation` (E07) belongs to U03.CP; its level is what opens X1, and the gym raises it.",
@@ -1261,7 +1252,7 @@ export const U07: UnitSpec = {
             "Voice the chords by hand or with `chord().voicing()` (both unlocked since U05.L08); sevenths are fine (the rubric compares the triad core).",
           ],
           checks: [
-            '`capstones.check` runs the whole rubric on each save; the chord lines are the session\'s: `bars` = 8, `progression` `schema: "schema.axis"`, `allowRotation: true`, `bars: [1, 6]` (planned feature `progression.bars`), `cadence` `types: ["PAC", "IAC", "PC"]`, `at: "last"`.',
+            '`capstones.check` runs the whole rubric on each save; the chord lines are the session\'s: `bars` = 8, `progression` `schema: "schema.axis"`, `allowRotation: true`, `bars: [1, 6]`, `cadence` `types: ["PAC", "IAC", "PC"]`, `at: "last"`.',
             "Nothing blocks saving; the draft is the session's Make (contracts §9.1). The session is done when a draft is saved (`capstones.saveDraft`, then `capstones.completeSession`).",
           ],
           ends: 'Draft saved and bound to C2.S1; the Coda says "Next time: the tune" and shows the chord lines that are met. No review, no release.',
@@ -1274,14 +1265,14 @@ export const U07: UnitSpec = {
           hear: "The learner's drums, chords and bass under the tune as it grows; A/B between the draft and the last version; the release recording plays the final version once in full.",
           see: 'The same workspace with the chord-tone and range lenses (`chord-tones`, `range` panels); the checklist now live on every line; the "Review" and "Release" actions at the end. Session bar: "Session 2 of 2: Tune and release".',
           work: [
-            "A bar-1 idea (a motif) on chord tones; repeat it or vary it (sequence, retrograde) at least once.",
+            "Start on two different pitches or more. Bring the bar-1 shape back in at least three other bars, including one in the second half. Keep the notes or move them by the same steps over another chord.",
             "Chord tones on beats 1 and 3 (the lens shows the share); passing and neighbour tones between, a lean where it helps.",
             "One high point; the whole tune within 19 half steps.",
             "End on 1 over the last I (a suggestion; with the bass on the root it makes the cadence perfect).",
             "Optional: a pickup into bar 1, a call and response with a second part.",
           ],
           checks: [
-            'The whole rubric of contracts §6.6 C2 (content/capstones.ts): `bars` = 8; `tracks` roles chords + melody; `progression` (bars 1–6 the loop in any rotation, one chord per bar); `cadence` PAC, IAC or PC at bars 7–8 ending on I; `chord-tones-strong` ≥ 0.6 on beats 1 and 3; melody `range` ≤ 19 st; `motif-reuse` ≥ 0.5, labelled "Repeat or vary your bar-1 idea at least once". Suggestion: the melody ends on 1.',
+            "The whole rubric of contracts §6.6 C2 (content/capstones.ts): `bars` = 8; `tracks` roles chords + melody; `progression` (bars 1–6 the loop in any rotation, one chord per bar); `cadence` PAC, IAC or PC at bars 7–8 ending on I; `chord-tones-strong` ≥ 0.6 on beats 1 and 3; melody `range` ≤ 19 st; `motif-reuse` ≥ 0.5 with `fromOpening`, counting the opening itself. Suggestion: the melody ends on 1.",
             "Release is allowed once every required line is met; the tutor review (contracts §10.6, `reviewRevisions: 1`) is offered before release and never affects pass or fail.",
           ],
           ends: "Review offered (`review: true`), then release (`release: true`): album track C2 v1 with a recording (`OakStrudel.recorder`, `album.putAudio`), a tree-ring cover drawn from the code, deterministic liner notes and the learner's own line; `tb.template.four-chord-pop` unlocks (contracts §3.2). Revising later makes v2.",
@@ -1296,10 +1287,10 @@ export const U07: UnitSpec = {
         "The starter fails (`bars` and the cadence lines unmet).",
         'Per shipped flavour, one passing piece (contracts §6.6): pop, I V vi IV ×1.5 then V–I, a tune on chord tones whose bar 1 returns in bar 5; indie, the rotation vi IV I V then IV–I (plagal); jazz-soul, `chord("<Cmaj7 G7 Am7 Fmaj7 Cmaj7 G7 G7 Cmaj7>").voicing()` with a root bass (sevenths pass on the triad core); funk, the same at 112 BPM with a sixteenth-note bass.',
         "Fails: the loop broken in bar 3 (`rubric.unmet` progression); bars 7–8 still looping, no cadence (cadence); a tune with no repeated idea (motif); a tune leaping across two octaves (range); a tune a step off the chord on most strong beats (chord tones); 12 bars (bars).",
-        "A cluster stack (C D E) in place of a triad is the known `progression` gap (content lead's result): add one failing test where the loop is clusters, so the grader fix is pinned when `chord-qualities` lands.",
+        "A cluster in place of a triad fails the progression. A tonic that arrives a bar early fails the cadence. One root note per bar gives the tune no shape to bring back.",
       ],
       notes: [
-        "content/capstones.ts is author:songs': its C2 `schema` rule needs `bars: [1, 6]` (planned feature `progression.bars`) so bars 7–8 belong to the `cadence` rule alone; until it lands, the progression rule reads all eight bars and a cadence that differs from the loop may fail it. Write the tests now and mark the bars-window one pending.",
+        "The progression checks bars 1–6. The cadence reads the approach in bar 7 and a fresh arrival on I in bar 8. The tune can end on a different chord tone.",
         'Bars 5–6 are "its first two chords" of the chosen rotation (§6.6); `schema.axis` with `allowRotation: true` must accept bars 5–6 as the start of a second turn. Pin both a rotation and the canonical order in the tests.',
         "PAC needs the melody on 1 over a root-position I (`cadenceOf`), so the brief's template gives a bass of roots: the learner always has a way to put the root in the bass (§6.7 item 5).",
         "After editing content/capstones.ts, run `bun scripts/content/spec.ts`: this document renders C2's rubric from it.",
@@ -1327,7 +1318,7 @@ export const U07: UnitSpec = {
             "Hints follow the normal ladder; a reveal shows the phrase, gives no evidence and is named in the liner notes.",
           ],
           checks: [
-            '`PhraseCheck` `phrase-1`, `phrase-2`: `melody`, `pitch: "key-relative"`, `wPitch: 0.8`, `wRhythm: 0.2`, `rhythmTol: [1, 16]`, pass ≥ 0.85, with the song\'s `pickup` in the context (graded in the browser in capstone mode, recorded with `capstones.recordCheck`).',
+            '`PhraseCheck` `phrase-1`, `phrase-2`: `melody`, `pitch: "key-relative"`, `durations: true`, `lineRegister: true`, `wPitch: 0.8`, `wRhythm: 0.2`, `rhythmTol: [1, 16]`, combined with a rhythm check including holds, pass ≥ 0.85, with the song\'s `pickup` in the context (graded in the browser in capstone mode, recorded with `capstones.recordCheck`).',
             "A phrase written from the bar line where the song has a pickup: add the `rhythm` matcher in an `all` so the learner reads `rhythm.pickup-missing`, not a list of wrong rhythms (as U07.L08 S5).",
           ],
           ends: 'Draft saved (the transcription code so far) and bound to X1.S1; the session completes when both checks are recorded (passed or revealed). Coda: "Phrases 1–2 done; next time 3–4".',
@@ -1456,7 +1447,8 @@ export const U07: UnitSpec = {
           "A phrase of a public-domain folk tune from the pool with a verified answer key (Aura Lee, Red River Valley, Shenandoah, Simple Gifts, Oh! Susanna; the Dorian ones from U14).",
         source: "content/repertoire, Oak's rendition played as a pattern source.",
         given: "Tempo, meter, key and tonic, the pickup, the phrase's bars.",
-        grading: "Per phrase: `melody`, key-relative (as X1).",
+        grading:
+          "Each phrase checks pitch in the given key, rhythm, holds and the shape of the line. Moving the whole phrase by an octave is fine.",
       },
       {
         level: 6,

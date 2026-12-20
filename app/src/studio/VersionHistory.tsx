@@ -8,13 +8,14 @@ import { clsx } from "clsx";
 import { useState } from "react";
 import { formatDate } from "../lib/format.ts";
 import { Chip } from "../ui/kit/basics.tsx";
-import { isNamed, needsReview, sinceText } from "./model.ts";
+import { isNamed, laterTools, needsReview, sinceText } from "./model.ts";
 import { showCutWords } from "./takes.ts";
 
 export function VersionHistory({
   versions,
   current,
   comparing,
+  available,
   onCompare,
   onOpen,
   showCut = false,
@@ -24,6 +25,7 @@ export function VersionHistory({
   versions: readonly SketchVersion[];
   current: number;
   comparing: number | null;
+  available?: ReadonlySet<string>;
   onCompare(v: SketchVersion | null): void;
   onOpen(v: SketchVersion): void;
   /** Oak 2.0 W1: list cut takes too (shared with the takes panel). */
@@ -82,10 +84,29 @@ export function VersionHistory({
               data-version={v.version}
             >
               <div className="flex items-baseline justify-between gap-2">
-                <span className={clsx("min-w-0 truncate", named ? "font-semibold text-text" : "text-text")}>
-                  v{v.version}
-                  {named ? <span className="font-normal"> · {v.note}</span> : null}
-                </span>
+                {named && v.note && (v.note.length > 42 || v.note.includes("\n")) ? (
+                  <details className="min-w-0 flex-1 text-text group">
+                    <summary className="cursor-pointer rounded-control font-semibold">
+                      v{v.version} ·{" "}
+                      <span className="font-normal text-link group-open:hidden">Read note</span>
+                      <span className="hidden font-normal text-link group-open:inline">Hide note</span>
+                      <span className="block truncate font-normal text-text-2 group-open:hidden">
+                        {v.note.split("\n")[0]}
+                      </span>
+                    </summary>
+                    <p className="pt-1 font-normal whitespace-pre-wrap [overflow-wrap:anywhere]">{v.note}</p>
+                  </details>
+                ) : (
+                  <span
+                    className={clsx(
+                      "min-w-0 [overflow-wrap:anywhere]",
+                      named ? "font-semibold text-text" : "text-text",
+                    )}
+                  >
+                    v{v.version}
+                    {named ? <span className="font-normal"> · {v.note}</span> : null}
+                  </span>
+                )}
                 <span className="shrink-0 text-sm text-text-3">
                   {sinceText(v.createdAt, now, (iso) => formatDate(iso, true))}
                 </span>
@@ -93,7 +114,7 @@ export function VersionHistory({
               <div className="mt-1 flex flex-wrap items-center gap-1">
                 {isCurrent ? <Chip tone="accent">newest</Chip> : null}
                 {v.tutorAssisted ? <Chip tone="amber">tutor-assisted</Chip> : null}
-                {v.flags.lockedTools.length > 0 ? <Chip tone="amber">tools ahead</Chip> : null}
+                {laterTools(v, available).length > 0 ? <Chip>From later lessons</Chip> : null}
                 {needsReview(v) ? <Chip tone="issue">imported</Chip> : null}
                 {v.takeState ? (
                   <Chip tone="neutral" data-testid="take-chip">

@@ -24,8 +24,10 @@ import type {
   FactSwing,
   ReviewFacts,
 } from "./domain.ts";
-import { type W7FactsInput, w7FactLines, w7Facts } from "./review-facts-w7.ts";
+import { midiName, type W7FactsInput, w7FactLines, w7Facts } from "./review-facts-w7.ts";
 import { DEGREE_SYLLABLES, keyMoveText, MODE_COLOUR, modeOf } from "./vocabulary.ts";
+
+export { midiName };
 
 /** The part of `@oak/grader`'s `HarmonyView` the facts read. */
 export interface HarmonyViewLike {
@@ -220,14 +222,6 @@ export interface CheckLike {
 export const MAX_FACT_BARS = 32;
 export const MAX_MOTIFS = 6;
 
-const NAMES = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
-
-/** MIDI number to a note name with octave (`60` → `C4`). Spelling is plain (sharps and Eb Ab Bb). */
-export function midiName(midi: number): string {
-  const m = Math.round(midi);
-  return `${NAMES[((m % 12) + 12) % 12]}${Math.floor(m / 12) - 1}`;
-}
-
 const keyText = (k: { tonic: string; mode: string } | null | undefined) =>
   k ? `${k.tonic} ${k.mode}` : null;
 const round3 = (n: number) => Math.round(n * 1000) / 1000;
@@ -324,7 +318,7 @@ export function motifsOf(track: string, notes: readonly NoteLike[]): FactMotif[]
   return motifs;
 }
 
-export function rangesOf(notes: readonly NoteLike[]): FactRange[] {
+export function rangesOf(notes: readonly NoteLike[], key?: string | null): FactRange[] {
   const byTrack = new Map<string, NoteLike[]>();
   for (const n of notes) byTrack.set(n.track, [...(byTrack.get(n.track) ?? []), n]);
   const out: FactRange[] = [];
@@ -337,8 +331,8 @@ export function rangesOf(notes: readonly NoteLike[]): FactRange[] {
     }
     out.push({
       track,
-      low: midiName(low.midi),
-      high: midiName(high.midi),
+      low: midiName(low.midi, key),
+      high: midiName(high.midi, key),
       semitones: high.midi - low.midi,
       highBar: high.bar,
     });
@@ -529,21 +523,23 @@ export function reviewFactsFrom(input: ReviewFactsInput): ReviewFacts {
   const stages = stageFacts(input.checks);
   if (stages.length > 0) w5.stages = stages;
   Object.assign(w5, w6Facts({ ...input, pickupBars: pickup }, form));
+  // The key the brief gives wins over an estimate (contracts §6.8 item 1); a minor piece is never read in its
+  // relative major.
+  const key = input.key ?? keyText(view?.key) ?? keyText(analysis?.key?.[0]?.key) ?? null;
   // Wave 7: the advanced tracks' views (ii–Vs, voicings, walking bass, devices, clave, feel, registers, levels …).
   Object.assign(
     w5,
     w7Facts(input, {
       pickup,
       bars,
+      key,
       ...(form?.kind === "sections"
         ? { sections: form.sections.map((x) => ({ name: x.name, bars: x.bars })) }
         : {}),
     }),
   );
   return {
-    // The key the brief gives wins over an estimate (contracts §6.8 item 1); a minor piece is never read in its
-    // relative major.
-    key: input.key ?? keyText(view?.key) ?? keyText(analysis?.key?.[0]?.key) ?? null,
+    key,
     meter: input.meter ?? null,
     bars,
     pickup,
@@ -555,7 +551,7 @@ export function reviewFactsFrom(input: ReviewFactsInput): ReviewFacts {
       bars: [Number(s.bars[0]), Number(s.bars[1] ?? s.bars[0])] as [number, number],
     })),
     motifs,
-    ranges: rangesOf(notes),
+    ranges: rangesOf(notes, key),
     chordToneShare: view?.chordToneShare ?? null,
     ...w5,
   };
@@ -568,20 +564,23 @@ const span = ([a, b]: readonly [number, number]) => (a === b ? `bar ${a}` : `bar
  * review that read "PAC" wrote "perfect authentic cadence", a name the glossary does not have. The glossary's terms
  * are authentic, half, plagal and deceptive cadence; where the melody lands is said in plain words.
  */
-export function cadenceName(type: string): string {
+export function cadenceName(type: string, mode?: string | null): string {
+  const m = modeOf(mode);
+  const minor =
+    m === "minor" || m === "harmonic minor" || m === "melodic minor" || m === "dorian" || m === "phrygian";
   switch (type) {
     case "PAC":
-      return "authentic cadence (V to I, melody on 1)";
+      return `authentic cadence (V to ${minor ? "i" : "I"}, melody on 1)`;
     case "IAC":
-      return "authentic cadence (V to I, melody not on 1)";
+      return `authentic cadence (V to ${minor ? "i" : "I"}, melody not on 1)`;
     case "HC":
       return "half cadence (stops on V)";
     case "PC":
-      return "plagal cadence (IV to I)";
+      return `plagal cadence (${minor ? "iv to i" : "IV to I"})`;
     case "DC":
-      return "deceptive cadence (V to vi)";
+      return `deceptive cadence (${minor ? "V to VI" : "V to vi"})`;
     case "bVII-I":
-      return "bVII to I";
+      return minor ? "bVII to i" : "bVII to I";
     default:
       return type;
   }
@@ -606,14 +605,15 @@ export function factLines(f: ReviewFacts): string[] {
   if (byBar.size === 0) lines.push("chords: none found");
   if (f.harmonicRhythm.length > 0)
     lines.push(`harmonic_rhythm (changes per bar): ${f.harmonicRhythm.join(" ")}`);
-  for (const c of f.cadences) lines.push(`cadence: bar ${c.bar} ${cadenceName(c.type)}`);
+  const mode = modeOf(f.key);
+  for (const c of f.cadences) lines.push(`cadence: bar ${c.bar} ${cadenceName(c.type, mode)}`);
   for (const s of f.schemas) lines.push(`schema: ${s.schema} ${span(s.bars)}`);
   for (const m of f.motifs)
     lines.push(`motif: ${m.track} ${span(m.bars)} returns ${m.how} at ${m.at.map(span).join(", ")}`);
   if (f.motifs.length === 0) lines.push("motif: no bar of the melody returns");
   for (const r of f.ranges)
     lines.push(
-      `range: ${r.track} ${r.low}-${r.high} (${r.semitones} semitones), highest note in bar ${r.highBar}`,
+      `range: ${r.track} ${r.low}-${r.high} (${r.semitones} half step${r.semitones === 1 ? "" : "s"}), highest note in bar ${r.highBar}`,
     );
   if (f.chordToneShare !== null)
     lines.push(`chord_tones_on_strong_beats: ${Math.round(f.chordToneShare * 100)}%`);

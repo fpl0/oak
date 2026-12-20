@@ -5,7 +5,7 @@ import { strudel } from "../analyze/__support__/fixtures.ts";
 import { normalizedFromEvents } from "../analyze/tracks.ts";
 import type { Normalized } from "../types.ts";
 import type { RubricContext } from "./context.ts";
-import { oak2PitchRules } from "./oak2-pitch.ts";
+import { oak2PitchRules, usesMethodOnTracks } from "./oak2-pitch.ts";
 import { CUSTOM_DEPS } from "./rules.ts";
 
 setDefaultTimeout(30_000);
@@ -100,6 +100,39 @@ describe("same-shape", () => {
       false,
     );
     await check("same-shape", piece('chords: note("c3 e3 g3").clip(.1).s("piano")'), false);
+  });
+  test("usesMethodOnTracks handles main, $: tracks, shadowed labels and member properties", () => {
+    expect(
+      usesMethodOnTracks('setcpm(96/4)\nchord("<C G>").voicing().s("piano")', new Set(["main"]), ["voicing"]),
+    ).toBe(true);
+    expect(
+      usesMethodOnTracks(
+        '_$: chord("C").voicing()\n$: note("[c4,e4,g4]")\n$: chord("G").voicing()',
+        new Set(["$0"]),
+        ["voicing"],
+      ),
+    ).toBe(false);
+    expect(
+      usesMethodOnTracks(
+        '_$: chord("C").voicing()\n$: note("[c4,e4,g4]")\n$: chord("G").voicing()',
+        new Set(["$1"]),
+        ["voicing"],
+      ),
+    ).toBe(true);
+    expect(
+      usesMethodOnTracks(
+        'chords: chord("C").voicing()\nchords: note("[c4,e4,g4]").s("piano")',
+        new Set(["chords"]),
+        ["voicing"],
+      ),
+    ).toBe(false);
+    expect(
+      usesMethodOnTracks(
+        'const s = chord("C").voicing()\nchords: note("[c4,e4,g4]").s("piano")',
+        new Set(["chords"]),
+        ["voicing"],
+      ),
+    ).toBe(false);
   });
 });
 
@@ -273,6 +306,13 @@ describe("time-shifted", () => {
       true,
       pairParams,
     );
+  });
+  test("source silent during the checked window fails cleanly instead of crashing", async () => {
+    const code = pair('note("<~ ~ ~ ~ [c4 e4 g4 d4]>")', 'note("<~ ~ ~ ~ [c4 e4 g4 d4]>").late(1/4)');
+    const n = await strudel(code, 5);
+    const r = await run("time-shifted", code, pairParams, { bars: 4, totalBars: 4 }, () => n);
+    expect(r.ok).toBe(false);
+    expect(r.detail).toMatch(/sounding notes/i);
   });
 });
 

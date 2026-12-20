@@ -191,6 +191,9 @@ describe("toneRole: chord tones and non-chord tones (U07.L03–L05)", () => {
   });
   test("anticipation: a tone of the next chord on a weak position", () => {
     expect(toneRole(67, P("F"), { prev: 69, next: 67, strong: false, nextChord: Cmaj })).toBe("anticipation");
+    // Passing and escape tones before a chord change are not anticipations even when they belong to nextChord.
+    expect(toneRole(67, P("F"), { prev: 69, next: 65, strong: false, nextChord: Cmaj })).toBe("passing");
+    expect(toneRole(62, Cmaj, { prev: 60, next: 55, strong: false, nextChord: P("G") })).toBe("escape");
   });
   test("escape tone: step in, leap out the other way", () => {
     expect(toneRole(62, Cmaj, { prev: 60, next: 55, strong: false })).toBe("escape");

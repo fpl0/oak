@@ -117,8 +117,8 @@ export function QualityRow({
   onChange(next: (ChordQuality | undefined)[]): void;
   onSubmit(): void;
   disabled: boolean;
-  /** Per chord, after a check: right or not. */
-  marks: readonly boolean[] | null;
+  /** Per chord after a check. An edited chord is unmarked until the next check. */
+  marks: readonly (boolean | undefined)[] | null;
   /** One caption per chord ("Chord 1 · bass 1"). */
   captions: readonly string[];
   idBase: string;
@@ -147,7 +147,7 @@ export function QualityRow({
         const feedback: AnswerFeedback =
           marks && marks[i] !== undefined
             ? marks[i]
-              ? { state: "correct" }
+              ? { state: "correct", marks: [{ part: 0, ok: true }] }
               : { state: "wrong", marks: [{ part: 0, ok: false }] }
             : { state: "idle" };
         return (

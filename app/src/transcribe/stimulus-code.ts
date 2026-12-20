@@ -9,7 +9,7 @@ import { R } from "@oak/content-kit";
 /** Label prefix of the reference's tracks inside a combined pattern (A/B mutes them by this prefix). */
 export const REF_PREFIX = "ref_";
 
-/** Slots per line above which the line falls back to weighted steps (`@`), still exact to a float. */
+/** Beyond this length write a weight per attack or rest instead of spelling every grid slot. */
 const MAX_GRID_SLOTS = 768;
 
 const gcd = (a: number, b: number): number => (b === 0 ? Math.abs(a) : gcd(b, a % b));
@@ -111,10 +111,15 @@ export function lineMini(steps: readonly Step[], bars: number): string {
     for (; pos < slots; pos++) out.push("~");
     return out.join(" ");
   }
-  // Weighted steps: `x@w` with w in cycles (sum = bars).
+  // Relative weights keep e.g. a 1/32 tap on a ninth of a bar exact even
+  // with a long rest between repetitions. Avoid large literals for a free
+  // performance with many unrelated denominators.
   const out: string[] = [];
   let pos: Rat = [0, 1];
-  const w = (a: Rat, b: Rat) => String(Math.round(R.toNum(R.sub(b, a)) * 1e6) / 1e6);
+  const w = (a: Rat, b: Rat) => {
+    const cycles = R.toNum(R.sub(b, a));
+    return String(slots <= 100_000 ? Math.round(cycles * L) : Math.round(cycles * 1e6) / 1e6);
+  };
   for (const s of steps) {
     if (R.lt(pos, s.at)) out.push(`~@${w(pos, s.at)}`);
     out.push(`${atomText(s.atoms)}@${w(s.at, s.end)}`);

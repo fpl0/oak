@@ -20,8 +20,12 @@ import {
   type ToolEntry,
 } from "@oak/content-kit";
 import type { BandSetup, MuteMap } from "@oak/strudel";
+import { leavesOf, stringArgsOf, stripComments } from "@oak/strudel/sounds-in";
+import { METERS, tempoLine, tempoOfCode } from "@oak/theory";
 import { bandCodeAt } from "../../../content/bands/index.ts";
+import { countedMeter, meterWithCount, pulseName } from "../lib/meter.ts";
 import { toolName } from "../lib/tool-label.ts";
+import type { WorkbenchModel } from "../workbench/model.ts";
 
 // --- starters -------------------------------------------------------------------------------------
 
@@ -30,9 +34,14 @@ import { toolName } from "../lib/tool-label.ts";
 // names are re-exported here unchanged.
 export { BLANK_CODE, DEFAULT_KEY, OAK_DEFAULTS, OVER_BAND_CODE, OVER_BAND_CODE_3_4, START_LINES };
 
-/** Over a Band's starting code and tempo for a meter (only 3/4 differs; Over a Band offers 4/4 and 3/4). */
+/** Over a Band's starting code and tempo for a meter. */
 export function overBandStart(meter: MeterId): { code: string; bpm: number } {
-  return meter === "3/4" ? { code: OVER_BAND_CODE_3_4, bpm: 108 } : { code: OVER_BAND_CODE, bpm: 90 };
+  if (meter === "4/4") return { code: OVER_BAND_CODE, bpm: 90 };
+  if (meter === "3/4") return { code: OVER_BAND_CODE_3_4, bpm: 108 };
+  const spec = METERS[meter];
+  const bpm = spec.tempoUnit === "dottedQuarter" ? 60 : 90;
+  const eighths = Math.round((spec.num * 8) / spec.den);
+  return { code: `${tempoLine(bpm, meter)}\n\nhats: s("hh*${eighths}")\n`, bpm };
 }
 
 /** The flavour kits that ship in Wave 2 (contracts §5.10 table: pop and jazz-soul). */
@@ -64,11 +73,7 @@ export function nextSketchTitle(existing: readonly { title: string }[]): string 
 
 // --- the Band layer -------------------------------------------------------------------------------
 
-export interface SketchBand {
-  bandId: BandDef["id"];
-  flavour: FlavourId;
-  mutes: ("drums" | "bass" | "chords")[];
-}
+export type SketchBand = NonNullable<SketchVersion["band"]>;
 
 /** A Band's scale argument for a key: `C4:major`, `F#4:minor` (Band code is written as degrees). */
 export function bandKeyArg(key: KeySpec | null): string {
@@ -148,9 +153,12 @@ export const BAND_FIRST_LESSON: Readonly<Record<string, string>> = {
   "band.waltz-vamp": "U01.L08",
   "band.phrase-8bar": "U03.L11",
   "band.axis-4bar": "U05.L01",
+  "band.doo-wop": "U06.L07",
   "band.aeolian-4bar": "U16.L04",
   "band.two-five-one": "J1.L01",
-  "band.blues-12bar": "J4.L02",
+  "band.ii-v-i-comp": "J3.L04",
+  "band.jazz-blues": "J4.L02",
+  "band.blues-12bar": "J5.L04",
   "band.soul-68": "R2.L03",
   "band.son-montuno": "R3.L01",
 };
@@ -247,7 +255,7 @@ export function lockedHints(
     }
     hints.set(id, {
       id,
-      code: entry.code,
+      code: toolName(entry).text,
       kind: entry.kind,
       at,
       atTitle: sitesTitle(at, titles),
@@ -277,6 +285,7 @@ export interface VersionDraft {
   key: KeySpec | null;
   band: SketchBand | null;
   lockedTools: string[];
+  previewTools?: readonly string[];
   note: string | null;
   ranOk: boolean;
   sessionId: string | null;
@@ -286,26 +295,43 @@ export function versionBody(d: VersionDraft): SketchVersionCreate {
   return {
     sessionId: d.sessionId,
     code: d.code,
-    bpm: d.bpm,
+    bpm: tempoOfCode(d.code, d.meter) ?? d.bpm,
     meter: d.meter,
     key: d.key,
     analysis: null,
     note: d.note,
     tutorAssisted: false,
     band: d.band,
-    flags: { lockedTools: [...d.lockedTools], previewTools: [] },
+    flags: { lockedTools: [...d.lockedTools], previewTools: [...(d.previewTools ?? [])] },
     ranOk: d.ranOk,
   };
 }
 
 const sameKey = (a: KeySpec | null, b: KeySpec | null) =>
   (a === null && b === null) || (a !== null && b !== null && a.tonic === b.tonic && a.mode === b.mode);
+/** Use the scales Oak heard in the learner's parts. A guess from a few
+ * pitches, an accompaniment and competing scales cannot choose a Band key. */
+export function sketchScale({ keyContexts }: Pick<WorkbenchModel, "keyContexts">): KeySpec | null {
+  let result: KeySpec | null = null;
+  for (const part of keyContexts) {
+    if (part.band) continue;
+    for (const span of part.spans) {
+      if (span.source !== "scale") continue;
+      if (result && !sameKey(result, span.key)) return null;
+      result = span.key;
+    }
+  }
+  return result;
+}
+
 const sameBand = (a: SketchBand | null, b: SketchBand | null) =>
   (a === null && b === null) ||
   (a !== null &&
     b !== null &&
     a.bandId === b.bandId &&
     a.flavour === b.flavour &&
+    a.song?.unitId === b.song?.unitId &&
+    a.song?.takeIds.join() === b.song?.takeIds.join() &&
     [...a.mutes].sort().join() === [...b.mutes].sort().join());
 
 /** Whether the workbench differs from the latest saved version (code, key, meter or Band). */
@@ -324,7 +350,8 @@ export function differsFrom(
 
 /** "v7 · Chorus idea", "v3". */
 export function versionLabel(v: Pick<SketchVersion, "version" | "note">): string {
-  return v.note ? `v${v.version} · ${v.note}` : `v${v.version}`;
+  const name = v.note?.split("\n")[0]?.trim();
+  return name ? `v${v.version} · ${name}` : `v${v.version}`;
 }
 
 /** Named versions are the ones saved with Mod+S (they carry a note). */
@@ -347,20 +374,26 @@ export function sinceText(iso: string, now: number, formatDate: (iso: string) =>
 
 // --- liner flags, export ----------------------------------------------------------------------------
 
+/** Course suggestions age as the learner progresses. The saved version
+ * retains its original flags for export. */
+export function laterTools(v: Pick<SketchVersion, "flags">, available?: ReadonlySet<string>) {
+  return v.flags.lockedTools.filter((id) => !available?.has(id) && !v.flags.previewTools.includes(id));
+}
+
 /** Liner-note lines a version carries (contracts §3.1 rule 4, §5.10 rule 5, §11.3). */
 export function linerFlags(
   v: Pick<SketchVersion, "flags" | "band" | "tutorAssisted"> | null,
   toolbox: readonly ToolEntry[],
   flavourLabel: (id: string) => string,
+  available?: ReadonlySet<string>,
 ): string[] {
   if (!v) return [];
   const out: string[] = [];
   // A tool by the name a learner reads (`toolName`), never the registry's raw code column with its editorial notes.
   const codeOf = new Map(toolbox.map((t) => [t.id as string, toolName(t).text]));
-  if (v.flags.lockedTools.length > 0)
-    out.push(
-      `Uses tools not yet unlocked: ${v.flags.lockedTools.map((id) => codeOf.get(id) ?? id).join(", ")}`,
-    );
+  const later = laterTools(v, available);
+  if (later.length > 0)
+    out.push(`From later lessons · ${later.map((id) => codeOf.get(id) ?? id).join(", ")}`);
   if (v.band) out.push(`Band: Oak (${flavourLabel(v.band.flavour)} style)`);
   if (v.tutorAssisted) out.push("Tutor-assisted version");
   if (v.flags.reviewBeforeRun) out.push("Imported: review before running");
@@ -379,24 +412,60 @@ export function exportFileName(title: string, version: number): string {
   return `${slug}-v${version}.js`;
 }
 
-/** The exported text: a comment header (title, version, date, liner flags), then the code as it is. */
+export function exportContents(band: SketchVersion["band"] = null): string {
+  return band
+    ? "Strudel code only. This file leaves out Oak's sound pack and backing band."
+    : "Strudel code only. This file leaves out Oak's sound pack.";
+}
+
+/** A few literal names to check, never a compatibility verdict. No code runs and no samples load. */
+function exportSoundNotes(code: string): string[] {
+  const source = stripComments(code);
+  const names = (calls: string[]) => {
+    const found = new Set<string>();
+    for (const arg of stringArgsOf(source, calls)) {
+      if (arg.includes("${")) continue;
+      for (const { s } of leavesOf(arg)) {
+        if (s.length <= 48) found.add(s);
+        if (found.size === 8) return [...found];
+      }
+    }
+    return [...found];
+  };
+  const kits = names(["bank"]);
+  const sounds = names(["s", "sound"]);
+  return [
+    ...(kits.length ? [`Check kit names in .bank(...), including ${kits.join(", ")}.`] : []),
+    ...(sounds.length ? [`Check sound names in s(...) or sound(...), including ${sounds.join(", ")}.`] : []),
+  ];
+}
+
+/** Keep title and liner text inside line comments. The saved source follows byte for byte. */
 export function exportText(
   sketch: Pick<Sketch, "title">,
-  v: Pick<SketchVersion, "version" | "createdAt" | "code" | "key" | "meter" | "bpm">,
+  v: Pick<SketchVersion, "version" | "createdAt" | "code" | "key" | "meter" | "bpm"> &
+    Partial<Pick<SketchVersion, "analysis" | "band">>,
   flags: readonly string[],
 ): string {
+  const bpm = tempoOfCode(v.code, v.meter ?? "4/4") ?? v.bpm;
+  const bars = v.analysis?.bars;
   const facts = [
     v.key ? `${v.key.tonic} ${v.key.mode}` : null,
-    v.meter,
-    v.bpm ? `${Math.round(v.bpm)} BPM` : null,
+    v.meter ? meterLabel(v.meter, v.analysis?.countGrouping) : null,
+    bpm
+      ? `${bpm} BPM${v.meter && METERS[v.meter].tempoUnit !== "quarter" ? ` (${pulseName(METERS[v.meter])})` : ""}`
+      : null,
   ].filter(Boolean);
   const header = [
-    `// ${sketch.title} (v${v.version}, ${v.createdAt.slice(0, 10)})`,
-    ...(facts.length > 0 ? [`// ${facts.join(" · ")}`] : []),
-    ...flags.map((f) => `// ${f}`),
-    "// Made in Oak with Strudel (strudel.cc).",
+    `${sketch.title} (v${v.version}, ${v.createdAt.slice(0, 10)})`,
+    ...(facts.length > 0 ? [facts.join(" · ")] : []),
+    ...(bars ? [`Saved analysis · ${bars} ${bars === 1 ? "bar" : "bars"}`] : []),
+    ...flags,
+    `Made in Oak. ${exportContents(v.band)}`,
+    ...exportSoundNotes(v.code),
   ];
-  return `${header.join("\n")}\n\n${v.code.replace(/\s+$/, "")}\n`;
+  const comments = header.map((line) => `// ${line.replace(/[\r\n\u2028\u2029]+/g, " ")}`);
+  return `${comments.join("\n")}\n\n${v.code}`;
 }
 
 // --- the tree-ring cover ------------------------------------------------------------------------------
@@ -561,25 +630,37 @@ export function studioModes(
 export const ODD_METERS: readonly MeterId[] = ["5/4", "5/8", "7/8", "9/8i"];
 
 /**
- * The meters a sketch can be set to: 12/8 joins 6/8 once the compound meters are taught (U13.L04), the odd meters
+ * The meters a sketch can be set to: 9/8 and 12/8 join 6/8 once compound meters are taught (U13.L04), the odd meters
  * once R2.L01 opens their tempo lines (`tb.meter.odd`). A meter the sketch already has stays selectable.
  */
 export function studioMeters(unlocked: ReadonlySet<string>, current?: MeterId | null): MeterId[] {
   const out: MeterId[] = [...STUDIO_METERS];
-  if (unlocked.has("tb.meter.compound") || current === "12/8") out.push("12/8");
+  if (unlocked.has("tb.meter.compound")) out.push("9/8", "12/8");
   if (unlocked.has("tb.meter.odd")) out.push(...ODD_METERS);
   return current && !out.includes(current) ? [...out, current] : out;
 }
 
+/** Meters unlocked for Studio that have at least one matching Band backing. */
+export function overBandMeters(
+  unlocked: ReadonlySet<string>,
+  bands: readonly BandDef[],
+  meterOf: (id: string) => MeterId,
+  current?: MeterId | null,
+): MeterId[] {
+  return studioMeters(unlocked, current).filter((m) => bandsForMeter(bands, m, meterOf).length > 0);
+}
+
 /** How the meter menu names a meter: an odd meter with its grouping ("7/8 (2+2+3)", "9/8 (2+2+2+3)"). */
-export function meterLabel(m: MeterId): string {
-  const groups: Partial<Record<MeterId, string>> = {
-    "5/4": "5/4 (3+2)",
-    "5/8": "5/8 (2+3)",
-    "7/8": "7/8 (2+2+3)",
-    "9/8i": "9/8 (2+2+2+3)",
-  };
-  return groups[m] ?? m;
+export function meterLabel(m: MeterId, grouping?: readonly number[]): string {
+  return meterWithCount(countedMeter(m, grouping));
+}
+
+/** Distinguish the seven little clicks of 7/8 from the two big beats of 6/8. */
+export function studioTempo(bpm: number, meter: MeterId | null): string {
+  const pace = Math.round(bpm * 10) / 10;
+  return meter && METERS[meter].tempoUnit !== "quarter"
+    ? `${pace} ${pulseName(METERS[meter])}s/min`
+    : `${pace} BPM`;
 }
 
 /** What a sketch does that the Wave 6 lenses can show (read from its analysed model). */
@@ -771,4 +852,11 @@ export function trackLensTips(
   return (Object.keys(facts) as TrackLensId[]).flatMap((id) =>
     facts[id] && open[id] ? [TRACK_LENS_TIP[id]] : [],
   );
+}
+
+/** Confirmation prompt when deleting a sketch, pluralized for 1 vs N versions. */
+export function deleteSketchQuestion(title: string, versions: number): string {
+  return versions === 1
+    ? `Delete the sketch “${title}” and its version? This cannot be undone.`
+    : `Delete the sketch “${title}” and all ${versions} versions? This cannot be undone.`;
 }

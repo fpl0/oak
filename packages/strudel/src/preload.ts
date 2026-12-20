@@ -37,6 +37,7 @@ export function soundKeyOf(value: { s?: unknown; bank?: unknown }): string | nul
 type Resolved =
   | { kind: "sample"; value: HapValue; samples: unknown }
   | { kind: "font"; font: string }
+  | { kind: "wavetable"; value: HapValue; tables: unknown; frameLen: number }
   | { kind: "synth" }
   | { kind: "missing" };
 
@@ -46,7 +47,7 @@ function resolve(value: HapValue): Resolved {
   if (key === null) return { kind: "synth" };
   const sound = webaudio.getSound(key) as SoundEntry | undefined;
   if (!sound) return { kind: "missing" };
-  const { type, samples, fonts, layers, split } = sound.data ?? {};
+  const { type, samples, fonts, tables, frameLen, layers, split } = sound.data ?? {};
   if (type === "sample") {
     // A v4 layered sound plays the file its velocity picks (pack.ts sampleAliasTrigger / trimKits).
     const n =
@@ -60,7 +61,52 @@ function resolve(value: HapValue): Resolved {
   if (type === "soundfont" && fonts && fonts.length > 0) {
     return { kind: "font", font: fonts[core.getSoundIndex(value.n ?? 0, fonts.length)] as string };
   }
+  if (type === "wavetable" && tables) {
+    const hasTables = Array.isArray(tables) ? tables.length > 0 : typeof tables === "object";
+    if (hasTables) {
+      return {
+        kind: "wavetable",
+        value: { ...value, s: key },
+        tables,
+        frameLen: typeof frameLen === "number" ? frameLen : 2048,
+      };
+    }
+  }
   return { kind: "synth" };
+}
+
+/** True when `onTriggerSynth` got past `getPayload` (fetch + decode) and only failed to build the worklet node. */
+function isWorkletUnavailableError(err: unknown): boolean {
+  if (typeof err !== "object" || err === null) return false;
+  const name = "name" in err && typeof err.name === "string" ? err.name : "";
+  const message = "message" in err && typeof err.message === "string" ? err.message : "";
+  if (name === "ReferenceError") return /\bAudioWorkletNode\b/.test(message);
+  return (
+    (name === "InvalidStateError" || name === "NotSupportedError") &&
+    /AudioWorkletNode|wavetable-oscillator-processor|processor/i.test(message)
+  );
+}
+
+async function warmWavetable(value: HapValue, tables: unknown, frameLen: number): Promise<void> {
+  try {
+    await webaudio.onTriggerSynth(
+      -0.001,
+      { ...value, duration: 0.001, release: 0.001 },
+      () => undefined,
+      tables,
+      1,
+      frameLen,
+    );
+  } catch (err) {
+    // Before initAudio() registers the worklet processor (or in non-browser tests), onTriggerSynth throws at
+    // `new AudioWorkletNode(...)` AFTER getPayload() has already fetched and decoded the wavetable into
+    // superdough's loadCache.
+    if (!isWorkletUnavailableError(err)) throw err;
+  } finally {
+    // Always clear seenKeys so the first real voice posts frames to the worklet from loadCache
+    // (avoids missing frames when preloading before initAudio, and MessagePort races in offline renders).
+    webaudio.resetSeenKeys();
+  }
 }
 
 /** Warm the buffer one hap value will need. Mirrors what superdough does at trigger time. */
@@ -74,6 +120,10 @@ export async function warmValue(value: HapValue): Promise<WarmResult> {
     await soundfonts.getFontBufferSource(r.font, value, webaudio.getAudioContext());
     return "warmed";
   }
+  if (r.kind === "wavetable") {
+    await warmWavetable(r.value, r.tables, r.frameLen);
+    return "warmed";
+  }
   return r.kind;
 }
 
@@ -84,10 +134,17 @@ export async function warmValue(value: HapValue): Promise<WarmResult> {
 export function valuesOfSpec(spec: PreloadSpec["sounds"][number]): HapValue[] {
   const base: HapValue = { s: spec.s, n: spec.n ?? 0 };
   if (spec.bank !== undefined) base.bank = spec.bank;
-  if (spec.notes && spec.notes.length > 0) return spec.notes.map((note) => ({ ...base, note }));
   const key = soundKeyOf(base);
   const sound = key ? (webaudio.getSound(key) as SoundEntry | undefined) : undefined;
   const data = sound?.data;
+  if (spec.notes && spec.notes.length > 0) {
+    if (data?.type === "sample" && data.layers && data.layers > 1) {
+      return spec.notes.flatMap((note) =>
+        layerVelocities(data).map((v) => withVelocity({ ...base, note }, v)),
+      );
+    }
+    return spec.notes.map((note) => ({ ...base, note }));
+  }
   if (
     data?.type === "sample" &&
     data.samples &&
@@ -107,6 +164,13 @@ export function valuesOfSpec(spec: PreloadSpec["sounds"][number]): HapValue[] {
     ).flat();
   }
   if (data?.type === "soundfont") return fontWarmNotes(data.range).map((note) => ({ ...base, note }));
+  if (data?.type === "wavetable") {
+    const tables = data.tables;
+    if (Array.isArray(tables) && spec.n === undefined)
+      return Array.from({ length: tables.length }, (_, n) => ({ ...base, n }));
+    if (tables && typeof tables === "object" && !Array.isArray(tables))
+      return Object.keys(tables).map((note) => ({ ...base, note }));
+  }
   return [base];
 }
 
@@ -140,6 +204,9 @@ export function fileKeyOf(v: HapValue): string {
       if (typeof url === "string") return `sample ${url}`;
     } else if (r.kind === "font") {
       return `font ${JSON.stringify([r.font, v.note ?? "c3", v.freq])}`;
+    } else if (r.kind === "wavetable") {
+      const url = (webaudio.getSampleInfo(r.value, r.tables) as { url?: unknown }).url;
+      if (typeof url === "string") return `wavetable ${url}`;
     }
   } catch {
     // an unexpected value shape: fall back to the value itself

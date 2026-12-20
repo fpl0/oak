@@ -60,9 +60,14 @@ interface Ctx {
 function annotationKinds(score: Score): ("degree" | "solfege" | "noteName")[] {
   const a = score.annotations;
   if (!a) return [];
+  const hasKey = Boolean(
+    score.key ||
+      (score.keyChanges?.length ?? 0) > 0 ||
+      score.staves.some((s) => s.key || (s.keyChanges?.length ?? 0) > 0),
+  );
   const kinds: ("degree" | "solfege" | "noteName")[] = [];
-  if (a.degree && score.key) kinds.push("degree");
-  if (a.solfege && score.key) kinds.push("solfege");
+  if (a.degree && hasKey) kinds.push("degree");
+  if (a.solfege && hasKey) kinds.push("solfege");
   if (a.noteName) kinds.push("noteName");
   return kinds;
 }
@@ -103,6 +108,7 @@ function accidentals(
   score: Score,
   sigOf: (bi: number, si: number) => Record<string, number>,
   midBar: (bi: number, si: number) => { at: Rat; sig: Record<string, number> }[],
+  systemBreaks: ReadonlySet<number>,
 ): Map<string, string> {
   const out = new Map<string, string>();
   score.staves.forEach((staff, si) => {
@@ -110,6 +116,7 @@ function accidentals(
     const nBars = staff.voices[0]?.bars.length ?? 0;
     /** Letter+octave → the alteration an explicit accidental left in effect at the end of the last bar. */
     let carried = new Map<string, number>();
+    let prevBarSig: Record<string, number> | null = null;
     for (let bi = 0; bi < nBars; bi++) {
       const entries: { onset: Rat; vi: number; ii: number; it: NoteItem; first: boolean }[] = [];
       staff.voices.forEach((v, vi) => {
@@ -118,37 +125,120 @@ function accidentals(
         });
       });
       entries.sort((a, b) => R.cmp(a.onset, b.onset) || a.vi - b.vi);
+      // Pre-scan simultaneous pitches across all voices on this staff at each onset so conflicting
+      // alterations on the same letter emit explicit accidentals in every voice ([=F^f], V1 ^f with V2 =F).
+      const onsetAlts = new Map<string, Map<string, Set<number>>>();
+      for (const e of entries) {
+        const ok = R.str(e.onset);
+        let byLetter = onsetAlts.get(ok);
+        if (!byLetter) {
+          byLetter = new Map();
+          onsetAlts.set(ok, byLetter);
+        }
+        for (const p of e.it.pitches) {
+          const alts = byLetter.get(p.letter);
+          if (alts) alts.add(p.alt);
+          else byLetter.set(p.letter, new Set([p.alt]));
+        }
+      }
       let sig = sigOf(bi, si);
+      let prevSig: Record<string, number> | null = null;
       let state = new Map<string, number>();
+      /** Letter+octave → alteration carried silently into this bar by a cross-bar tie. */
+      let tiedState = new Map<string, number>();
+      /** Letter+octave → onset sequence index when that octave's alteration was last set in this bar. */
+      let stateSeq = new Map<string, number>();
+      let onsetSeq = 0;
+      let lastOnsetKey = "";
       /** Letter+octave → the voice whose accidental set `state` there. */
       const owner = new Map<string, number>();
+      /** `${vi}|${letter}${oct}` already emitted after the most recent mid-bar key change. */
+      let seenAfterChange = new Set<string>();
       const changes = midBar(bi, si);
       for (const e of entries) {
+        const ok = R.str(e.onset);
+        if (ok !== lastOnsetKey) {
+          onsetSeq++;
+          lastOnsetKey = ok;
+        }
         // A key change inside the bar: its signature holds from here; what an accidental altered before it is
         // restated where it differs from the new signature.
-        while (changes.length && R.lte((changes[0] as { at: Rat }).at, e.onset)) {
-          const ch = changes.shift() as { at: Rat; sig: Record<string, number> };
-          const before = state;
-          sig = ch.sig;
-          state = new Map();
-          carried = new Map([...carried, ...before].filter(([k, alt]) => alt !== (sig[k[0] as string] ?? 0)));
+        if (changes.length && R.lte((changes[0] as { at: Rat }).at, e.onset)) {
+          prevSig = sig;
+          while (changes.length && R.lte((changes[0] as { at: Rat }).at, e.onset)) {
+            const ch = changes.shift() as { at: Rat; sig: Record<string, number> };
+            const before = new Map([...tiedState, ...state]);
+            sig = ch.sig;
+            state = new Map();
+            tiedState = new Map();
+            stateSeq = new Map();
+            seenAfterChange = new Set();
+            carried = new Map(
+              [...carried, ...before].filter(([k, alt]) => alt !== (sig[k[0] as string] ?? 0)),
+            );
+          }
         }
+        const chordAlts = onsetAlts.get(ok);
         e.it.pitches.forEach((p, pi) => {
           const k = `${p.letter}${p.oct}`;
+          const vk = `${e.vi}|${k}`;
           const id = `${si}|${bi}|${e.vi}|${e.ii}|${pi}`;
-          if (e.it.tieFromPrev && e.first) {
-            // Tied in over the bar line: not restated; the courtesy for a later note still applies.
-            out.set(id, "");
+          const sigAlt = sig[p.letter] ?? 0;
+          if (e.it.tieFromPrev) {
+            // Intra-bar tied continuations never restate an accidental unless a mid-bar key change
+            // altered this letter's signature and the tied pitch now differs from the new signature.
+            if (!e.first) {
+              if (
+                prevSig !== null &&
+                !seenAfterChange.has(vk) &&
+                (prevSig[p.letter] ?? 0) !== sigAlt &&
+                p.alt !== sigAlt
+              ) {
+                state.set(k, p.alt);
+                stateSeq.set(k, onsetSeq);
+                owner.set(k, e.vi);
+                seenAfterChange.add(vk);
+                out.set(id, ACC[p.alt] ?? "");
+                return;
+              }
+              seenAfterChange.add(vk);
+              out.set(id, "");
+              return;
+            }
+            // Cross-bar ties carry their accidental within the same system, but restate it at a system break
+            // (or the first bar of a standalone excerpt) when altered against the key signature, and whenever a
+            // key signature change at the barline alters this letter. Track the carried alteration in `tiedState`
+            // so full-measure ties preserve carried state for the next bar and courtesy accidentals in other
+            // octaves, while still restating an explicit accidental if the same pitch is re-articulated in this bar.
+            if (bi > 0 && !systemBreaks.has(bi) && (prevBarSig?.[p.letter] ?? 0) === sigAlt) {
+              tiedState.set(k, p.alt);
+              stateSeq.set(k, onsetSeq);
+              seenAfterChange.add(vk);
+              out.set(id, "");
+              return;
+            }
+            if (p.alt === sigAlt) {
+              seenAfterChange.add(vk);
+              out.set(id, "");
+              return;
+            }
+            state.set(k, p.alt);
+            stateSeq.set(k, onsetSeq);
+            owner.set(k, e.vi);
+            seenAfterChange.add(vk);
+            out.set(id, ACC[p.alt] ?? "");
             return;
           }
-          const sigAlt = sig[p.letter] ?? 0;
+          seenAfterChange.add(vk);
           const current = state.get(k) ?? sigAlt;
           const prevBar = state.has(k) ? undefined : carried.get(k);
           let otherOctave = false;
-          if (!state.has(k))
-            for (const [kk, alt] of state)
-              if (kk !== k && kk[0] === p.letter && alt !== p.alt) otherOctave = true;
-          const courtesy = (prevBar !== undefined && prevBar !== p.alt) || otherOctave;
+          const mySeq = state.has(k) ? (stateSeq.get(k) ?? 0) : -1;
+          for (const [kk, alt] of new Map([...tiedState, ...state]))
+            if (kk !== k && kk[0] === p.letter && alt !== p.alt && (stateSeq.get(kk) ?? 0) > mySeq)
+              otherOctave = true;
+          const chordConflict = (chordAlts?.get(p.letter)?.size ?? 0) > 1;
+          const courtesy = (prevBar !== undefined && prevBar !== p.alt) || otherOctave || chordConflict;
           // Two voices on one staff: an accidental another voice wrote earlier in the bar is restated (engraving
           // convention; a reader of the second part must not have to find it in the first).
           const otherVoice = state.has(k) && owner.get(k) !== e.vi && p.alt !== sigAlt;
@@ -157,11 +247,14 @@ function accidentals(
             return;
           }
           state.set(k, p.alt);
+          stateSeq.set(k, onsetSeq);
           owner.set(k, e.vi);
           out.set(id, ACC[p.alt] ?? "");
         });
       }
-      carried = new Map([...state].filter(([k, alt]) => alt !== (sig[k[0] as string] ?? 0)));
+      while (changes.length) sig = (changes.shift() as { at: Rat; sig: Record<string, number> }).sig;
+      prevBarSig = sig;
+      carried = new Map([...tiedState, ...state].filter(([k, alt]) => alt !== (sig[k[0] as string] ?? 0)));
     }
   });
   return out;
@@ -193,12 +286,18 @@ function annotationsAt(list: Score["chords"], onset: Rat): string[] {
 }
 
 /**
- * A chord symbol as written into the ABC. abcjs reads a "/" in a chord symbol as the start of a bass note and drops
- * what follows when it is not one (`translateChord`): "C6/9" was drawn "C6". A slash that does not start a bass note
- * is written as the division slash "∕", which looks the same and which abcjs leaves alone.
+ * A chord symbol as written into the ABC. abcjs only converts a single accidental after a root/bass letter
+ * (`Ebb7` → `E♭b7`, `F##7` → `F♯#7`) and only converts `o` → `°` after at most one accidental, so double
+ * accidentals are written in Unicode. abcjs also reads a "/" as the start of a single-accidental bass note
+ * and drops anything else (`translateChord`: "C6/9" → "C6", "C/E♭♭" → "C/E♭"), so any other slash is written
+ * as the division slash "∕", which looks the same and which abcjs leaves alone.
  */
 export function abcChordText(text: string): string {
-  return text.replace(/\/(?![A-G](?:[#b♯♭])?(?:$|\n))/g, "∕");
+  return text
+    .replace(/(^|[\n/])([A-G])bb/g, "$1$2♭♭")
+    .replace(/(^|[\n/])([A-G])##/g, "$1$2♯♯")
+    .replace(/(^|\n)([A-G](?:♭♭|♯♯))o(?=$|[^A-Za-z])/g, "$1$2°")
+    .replace(/\/(?![A-G](?:[#b♯♭])?(?:$|\n))/g, "∕");
 }
 
 function emitBar(
@@ -215,8 +314,13 @@ function emitBar(
   if (!bar) return "";
   let out = "";
   bar.items.forEach((it, ii) => {
-    const change = ii > 0 ? keysAt.find((k) => R.eq(k.at, it.onset)) : undefined;
-    if (change) out += ` [K:${change.text}] `;
+    const change =
+      ii > 0
+        ? keysAt.find((k) => R.eq(k.at, it.onset))
+        : bar.partial && bi === 0
+          ? keysAt.filter((k) => R.lte(k.at, it.onset)).at(-1)
+          : undefined;
+    if (change) out += ii > 0 ? ` [K:${change.text}] ` : `[K:${change.text}] `;
     else if (ii > 0) out += it.breakBefore ? " " : "";
     if (it.tupletStart) out += `(${it.tupletStart.p}:${it.tupletStart.q}:${it.tupletStart.r}`;
     if (flags.chords)
@@ -319,10 +423,6 @@ export function toAbc(score: Score, opts: AbcOptions = {}): AbcResult {
       if (c.bar < barCycle(bi) || (c.bar === barCycle(bi) && (c.beat ?? 1) <= 1)) key = c.key;
     return key === score.key ? ks.sig : keySig(key).sig;
   };
-  const kTextOf = (key: KeySpec | null) => {
-    const k = keySig(key);
-    return k.notes.length > 7 ? explicitKey(k.sig) : k.abcK;
-  };
   // Changes inside a bar (`beat` > 1), per staff and bar index.
   const midBarOf = (si: number, bi: number): { at: Rat; key: KeySpec | null }[] =>
     (shownChangesOf[si] ?? [])
@@ -332,7 +432,21 @@ export function toAbc(score: Score, opts: AbcOptions = {}): AbcResult {
     score.staves[si]?.clef === "perc"
       ? []
       : midBarOf(si, bi).map((c) => ({ at: c.at, sig: keySig(c.key).sig }));
-  const ctx: Ctx = { score, prefix, sig: ks.sig, acc: accidentals(score, sigOfBar, midBarSigs), ann };
+  const nBars = score.staves[0]?.voices[0]?.bars.length ?? 0;
+  // The pickup bar does not count towards the first system's bars.
+  const lineStarts: number[] = [];
+  for (let from = 0; from < nBars; ) {
+    lineStarts.push(from);
+    from += from === 0 && score.pickup ? perLine + 1 : perLine;
+  }
+  const systemBreaks = new Set(lineStarts.slice(1));
+  const ctx: Ctx = {
+    score,
+    prefix,
+    sig: ks.sig,
+    acc: accidentals(score, sigOfBar, midBarSigs, systemBreaks),
+    ann,
+  };
   const above = score.annotations?.position === "above";
   const pitchedStaves = score.staves.filter((s) => s.clef !== "perc");
   const voices = score.staves.flatMap((s, si) => s.voices.map((v, vi) => ({ s, si, v, vi })));
@@ -391,18 +505,20 @@ export function toAbc(score: Score, opts: AbcOptions = {}): AbcResult {
     const own = s && s.clef !== "perc" && s.key !== undefined ? kTextOf(s.key) : kText;
     header.push(`K:${own}${s && s.clef !== "treble" ? ` ${clefOf(s)}` : ""}`);
   }
-  const nBars = score.staves[0]?.voices[0]?.bars.length ?? 0;
   const sectionAt = new Map((score.sections ?? []).map((m) => [m.bar, m] as const));
+  const anyKeyChangeAt = (cycle: number) =>
+    score.staves.some((st, idx) => st.clef !== "perc" && (changeAtOf[idx]?.has(cycle) ?? false));
   const lines: string[] = [];
   const topStaff = 0;
   const romanStaff = score.staves.reduce((acc, s, i) => (s.clef !== "perc" ? i : acc), 0);
-  // The pickup bar does not count towards the first system's bars.
-  const lineStarts: number[] = [];
-  for (let from = 0; from < nBars; ) {
-    lineStarts.push(from);
-    from += from === 0 && score.pickup ? perLine + 1 : perLine;
-  }
+  const hasChords = (score.chords?.length ?? 0) > 0;
+  const hasRomans = (score.romans?.length ?? 0) > 0;
+  const hasAnnotations = annotationKinds(score).length > 0;
+  const hasLyrics = score.staves[0]?.voices[0]?.bars.some((b) => b.items.some((it) => !!it.lyric)) ?? false;
+  const systemVskip =
+    hasChords && hasRomans ? 20 : hasChords || hasRomans || hasLyrics || hasAnnotations ? 12 : 0;
   for (const [li, from] of lineStarts.entries()) {
+    if (li > 0 && systemVskip > 0) lines.push(`%%vskip ${systemVskip}`);
     const to = Math.min(nBars, lineStarts[li + 1] ?? nBars);
     for (const { s, si, v, vi } of voices) {
       if (multi) lines.push(`V:${v.id}`);
@@ -424,11 +540,15 @@ export function toAbc(score: Score, opts: AbcOptions = {}): AbcResult {
         const part = si === 0 && vi === 0 ? sectionAt.get(barCycle(bi)) : undefined;
         if (part) body += `[P:${partText(part.text)}]`;
         body += emitBar(ctx, s, si, v, vi, bi, flags, keysAt);
-        // A key change is preceded by a double barline, as engravers mark it; so is a new section.
-        const nextChanges = bi + 1 < nBars && s.clef !== "perc" && changeAt.has(barCycle(bi + 1));
+        // A key change is preceded by a double barline across every staff (percussion too); so is a new section.
+        const anyKeyChangeNext = bi + 1 < nBars && anyKeyChangeAt(barCycle(bi + 1));
         const nextSection = bi + 1 < nBars && !!sectionAt.get(barCycle(bi + 1))?.doubleBar;
         body +=
-          bi === nBars - 1 && opts.finalBar !== false ? " |]" : nextChanges || nextSection ? " ||" : " |";
+          bi === nBars - 1 && opts.finalBar !== false
+            ? " |]"
+            : anyKeyChangeNext || nextSection
+              ? " ||"
+              : " |";
         if (bi < to - 1) body += " ";
       }
       lines.push(body);
@@ -459,10 +579,10 @@ export function toAbc(score: Score, opts: AbcOptions = {}): AbcResult {
   // id map
   const idMap: IdMapEntry[] = [];
   const byEvent = new Map<string, number>();
-  for (const s of score.staves) {
-    for (const v of s.voices) {
-      for (const b of v.bars) {
-        for (const it of b.items) {
+  for (const [si, s] of score.staves.entries()) {
+    for (const [vi, v] of s.voices.entries()) {
+      for (const [bi, b] of v.bars.entries()) {
+        for (const [ii, it] of b.items.entries()) {
           if (it.n === null) continue;
           const existing = idMap[it.n];
           if (existing) {
@@ -470,8 +590,12 @@ export function toAbc(score: Score, opts: AbcOptions = {}): AbcResult {
             continue;
           }
           const { bar, beat } = barBeat(score, it.onset);
+          const printed = it.pitches.map((p, pi) =>
+            ctx.acc.get(`${si}|${bi}|${vi}|${ii}|${pi}`) ? p.alt : null,
+          );
           idMap[it.n] = {
             n: it.n,
+            ...(printed.some((alt) => alt !== null) ? { printedAccidentals: printed } : {}),
             eventIds: it.eventIds,
             locs: dedupeLocs(it.locs ?? []),
             pitches: it.drums
@@ -506,6 +630,12 @@ function explicitKey(sig: Record<string, number>): string {
   const flats = "BEADGCF".split("").filter((l) => (sig[l] ?? 0) < 0);
   const tok = (l: string) => `${ACC[sig[l] ?? 0]}${l.toLowerCase()}`;
   return `C exp ${[...sharps, ...flats].map(tok).join(" ")}`;
+}
+
+/** ABC `K:` field text for a key, using explicit accidentals for theoretical (>7) signatures. */
+export function kTextOf(key: KeySpec | null): string {
+  const k = keySig(key);
+  return k.notes.length > 7 ? explicitKey(k.sig) : k.abcK;
 }
 
 function dedupeLocs(locs: CodeRange[]): CodeRange[] {

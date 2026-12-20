@@ -55,7 +55,8 @@ type Registry = { [K in AnswerKind]: AnswerWidget<K> | null };
 
 /** Text answers: an interval gets the number-then-quality pad, a key the circle of fifths, the rest a text field. */
 function TextKindAnswer(p: AnswerWidgetProps<"text">) {
-  if (p.spec.normalize === "interval") return <IntervalAnswer {...p} />;
+  const { textParts = 1 } = useAnswerEnv();
+  if (p.spec.normalize === "interval" && textParts === 1) return <IntervalAnswer {...p} />;
   if (p.spec.normalize === "key") return <KeyAnswer {...p} />;
   if (p.spec.normalize === "chord" && p.spec.jazz) return <JazzChordAnswer {...p} />;
   if (p.spec.normalize === "chord") return <ChordNameAnswer {...p} />;
@@ -64,10 +65,13 @@ function TextKindAnswer(p: AnswerWidgetProps<"text">) {
 
 /** A single choice among claves, tensions or an A/B sound pair gets its own drawing; the rest the choice cards. */
 function ChoiceKindAnswer(p: AnswerWidgetProps<"choice">) {
+  const { compare } = useAnswerEnv();
   if (!p.spec.multi) {
     if (isClaveChoice(p.spec.options)) return <ClavePickAnswer {...p} />;
     if (isTensionChoice(p.spec.options)) return <TensionPickAnswer {...p} />;
-    const pair = comparePairOf(p.spec.options);
+    // A continuous before/after phrase can use the same ids as two cards. In that case
+    // "brighter" describes bar 2, whereas picking A would claim bar 1 was brighter.
+    const pair = compare?.play || (compare?.a && compare.b) ? comparePairOf(p.spec.options) : null;
     if (pair) return <CompareABAnswer {...p} pair={pair} />;
   }
   return <ChoiceAnswer {...p} />;

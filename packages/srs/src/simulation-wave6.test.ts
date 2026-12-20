@@ -1,10 +1,10 @@
 // The contract gate of §7.4 on the whole core: every family of the catalog as content/families.ts tunes it
 // (Wave 6: ear stages E and F and the rhythm part of H, the level gates U12–U17 open) and every fact deck, the
-// six U12–U17 decks among them (content/decks `WAVE6_DECKS`, in `decks` since contracts 1.7: seventh chords,
-// diatonic sevenths, modes, secondary dominants, borrowed chords, pivots; one new card a day each), introduced in
-// the default course order to its last session, CF-A.S4 (session 185 of the order since contracts 1.6), and on
-// into the tracks. The decks are the core's (content/decks/index.ts `decks`): the advanced tracks' ten are
-// simulated with the whole course, all 259 sessions in every order, in simulation-wave7.test.ts.
+// seven U12–U17 decks among them (content/decks `WAVE6_DECKS`, in `decks` since contracts 1.7: seventh chords,
+// diatonic sevenths, reading divisions, modes, secondary dominants, borrowed chords, pivots; one new card a day each), introduced in
+// the default course order to its last session, CF-A.S4 (session 191), and on
+// into the tracks. The decks are the core's (content/decks/index.ts `decks`): the advanced tracks’ eleven are
+// simulated with the whole course, all 270 sessions in every order, in simulation-wave7.test.ts.
 //
 // At 20 and 25 minutes a lesson is one session and about 300 days hold the whole core and four weeks of tracks. At
 // 15 minutes a lesson takes two, so the run is about 480 days: the first time the 15-minute learner's review load
@@ -144,7 +144,7 @@ const padded = TARGETS.flatMap((t) => SEEDS.map((seed) => run(t, seed, 3)));
 const TERM_CARDS = terms.filter((x) => (x as { card?: unknown }).card !== undefined).length;
 const written = TARGETS.flatMap((t) => GATE_SEEDS.map((seed) => run(t, seed, TERM_CARDS === 0 ? 0 : 3)));
 
-const cards = catalog.deckBatches.reduce((n, b) => n + (b[2] as number), 0);
+const cards = catalog.deckBatches.reduce((n, b) => n + b[2].length, 0);
 const line = ({ t, seed, s, w }: (typeof padded)[number]) =>
   `${t} ${seed} | ${w.sessions} (${w.day}) | ${Math.round(w.plannedP95)} | ${w.activeMax} | ${w.oldestP95} | ${w.waitMax} (${w.wave6WaitMax}) [${w.waitCensored}] | ${Math.round(w.reviewDayP95)} | ${Math.round(w.reviewOpenP95)} | ${Math.round(w.reviewMoreP95)} | ${w.seeded} / ${w.activeAtEnd} | ${w.deckPendingAtEnd} || ${Math.round(s.plannedSec.p95)} | ${s.maxActivePerceptual} | ${s.oldestUndeliveredDays.p95} | ${s.firstReviewWait.all.max} [${s.firstReviewWait.all.censored}] | ${Math.round(s.reviewDaySec.p95)} | ${Math.round(s.reviewDayOpenSec.p95)} | ${Math.round(s.reviewMoreSec.p95)} | ${s.families.graduated}+${s.families.resting} | ${s.deckPending.atEnd} | ${s.factCards}`;
 const header = (name: string) =>
@@ -155,10 +155,17 @@ console.log(
 console.log([header(`as written (${TERM_CARDS} term cards)`), ...written.map(line)].join("\n"));
 
 describe("§7.4 over the whole core with the U12–U17 families and decks", () => {
-  test("the catalog: the six U12–U17 decks card by card in their lessons, the seven families the stretch seeds, the order to CF-A.S4", () => {
+  test("the catalog: the U12–U17 decks card by card in their lessons, the seven families the stretch seeds, the order to CF-A.S4", () => {
     const ids = new Set(catalog.deckBatches.map(([id]) => id));
     for (const d of WAVE6_DECKS) expect([d.id, decks.includes(d), ids.has(d.id)]).toEqual([d.id, true, true]);
     expect(ids.size).toBe(decks.length);
+    expect(catalog.deckBatches.flatMap(([, , cards]) => [...cards]).sort()).toEqual(
+      decks.flatMap((d) => d.cards.map((c) => c.id)).sort(),
+    );
+    const ordered = decks.flatMap((d) => d.cards.map((c) => ({ id: c.id, fastRtMs: d.fastRtMs })));
+    expect([...catalog.deckCards]).toEqual(
+      ordered.map(({ id, fastRtMs }, index) => [id, { index, fastRtMs }]),
+    );
     for (const [id, lesson] of catalog.deckBatches)
       if (WAVE6_DECKS.some((d) => d.id === id))
         expect([
@@ -257,10 +264,8 @@ describe("§7.4 over the whole core with the U12–U17 families and decks", () =
   });
 
   test("as written, the decks drain: a few dozen cards of the last units are still to come when the core ends, a handful at the end of the run", () => {
-    // U16 and U17 open their decks 20 and 13 sessions before the core ends, at one new card a day each, so their
-    // last cards are dealt after it (measured: 0 at 15 minutes, up to 31 of 341 at 20 and 25; 1 at most at the end
-    // of the run). Oak 2.0 W2 (191 sessions): 0 at 15 minutes, up to 15 at 20 and 25, none at the end of the run;
-    // with the run still 300 days long its tail after the core was 8 days shorter and 20 d4 ended with 11.
+    // U16 and U17 open decks near the end of the core, at one new card per day
+    // each. Check both the queue at CF-A.S4 and its size after the extra weeks.
     for (const { t, seed, s, w } of written) {
       expect([t, seed, w.deckPendingAtEnd <= 40]).toEqual([t, seed, true]);
       expect([t, seed, s.deckPending.atEnd <= 5]).toEqual([t, seed, true]);

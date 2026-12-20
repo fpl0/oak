@@ -25,13 +25,14 @@ const WAVE6_SITE = /^U1[2-7]\./;
 
 describe("the Wave 6 tool examples (U12–U17)", () => {
   const build = async (id: string, bars: number, meter: "4/4" | "6/8" = "4/4") => {
-    const code = TOOL_DEMOS[id]?.code ?? "";
+    const demo = TOOL_DEMOS[id];
+    const code = demo?.code ?? "";
     const out = buildModel(
       code,
       await evaluateForGrading(code, { mode: "lesson", bars, lint: null, meter }),
       {
         meter,
-        key: null,
+        key: demo?.key ?? null,
         staff: false,
       },
     );
@@ -169,6 +170,33 @@ describe("the Wave 6 tool examples (U12–U17)", () => {
       expect({ id, clash: clash.length }).toEqual({ id, clash: 0 });
     }
   });
+
+  test("explicit keys, sawtooth partials, swung comping, and clean bass-to-chord register separation", async () => {
+    expect(TOOL_DEMOS["tb.partials"]?.code).toContain('.s("sawtooth")');
+    expect(TOOL_DEMOS["tb.dict.lefthand"]?.key).toEqual({ tonic: "C", mode: "major" });
+    expect(TOOL_DEMOS["snd.horns"]?.key).toEqual({ tonic: "C", mode: "major" });
+    expect(TOOL_DEMOS["snd.horns"]?.bars).toBe(8);
+    expect(TOOL_DEMOS["snd.horns"]?.code).toContain(".swing(4)");
+    expect(TOOL_DEMOS["snd.jazzgtr"]?.code).toContain(".swing(4)");
+    for (const [id, bars] of [
+      ["snd.jazzgtr", 4],
+      ["snd.horns", 8],
+      ["snd.trumpet", 4],
+      ["chord.seventh-dim", 4],
+    ] as const) {
+      const events = (await evalHeadless(TOOL_DEMOS[id]?.code ?? "", bars)).events;
+      for (let bar = 0; bar < bars; bar++) {
+        const inBar = events.filter((e) => typeof e.midi === "number" && Math.floor(e.onset + 1e-9) === bar);
+        const bass = inBar.filter((e) => e.track === "bass").map((e) => e.midi as number);
+        const upper = inBar
+          .filter((e) => e.track === "chords" || e.track === "horns")
+          .map((e) => e.midi as number);
+        if (bass.length > 0 && upper.length > 0) {
+          expect(Math.min(...upper) - Math.max(...bass), `${id} bar ${bar + 1}`).toBeGreaterThanOrEqual(12);
+        }
+      }
+    }
+  });
 });
 
 describe("the Wave 5 tool examples", () => {
@@ -226,5 +254,90 @@ describe("the Wave 5 tool examples", () => {
     expect(out.model.lines?.sections[1]?.energy ?? 0).toBeGreaterThan(
       out.model.lines?.sections[0]?.energy ?? 1,
     );
+  });
+
+  test("ear-safe resonant filter & distortion gains, safe lpq hint, and A3 mode.root example", async () => {
+    expect(TOOL_DEMOS["tb.lpq"]?.hint).toContain(".lpq(10)");
+    expect(TOOL_DEMOS["tb.lpq"]?.hint).not.toContain(".lpq(20)");
+    for (const id of ["tb.lpq", "tb.ftype"] as const) {
+      const es = (await evalHeadless(TOOL_DEMOS[id]?.code ?? "", 2)).events.filter((e) => e.track === "bass");
+      expect(es.length, id).toBeGreaterThan(0);
+      for (const e of es) {
+        expect(Number(e.value.gain ?? 1), id).toBeGreaterThanOrEqual(0.45);
+        expect(Number(e.value.gain ?? 1), id).toBeLessThanOrEqual(0.55);
+        expect(Number(e.value.resonance ?? 0), id).toBeLessThanOrEqual(12);
+      }
+    }
+    for (const id of ["tb.lpq", "tb.ftype", "tb.drive", "tb.distort", "tb.distorttype"] as const) {
+      const entry = toolbox.find((t) => t.id === id);
+      const es = (await evalHeadless(entry?.catalog.demo ?? "", 1)).events.filter((e) => e.track === "bass");
+      expect(es.length, `catalog ${id}`).toBeGreaterThan(0);
+      for (const e of es) {
+        expect(Number(e.value.gain ?? 1), `catalog ${id}`).toBeGreaterThanOrEqual(0.45);
+        expect(Number(e.value.gain ?? 1), `catalog ${id}`).toBeLessThanOrEqual(0.55);
+        expect(Number(e.value.resonance ?? 0), `catalog ${id}`).toBeLessThanOrEqual(12);
+      }
+    }
+    const modeRoot = toolbox.find((t) => t.id === "tb.mode.root");
+    expect(modeRoot?.catalog.signature).toBe('.mode("root:a3")');
+    expect(modeRoot?.catalog.demo).toContain('.mode("root:a3")');
+    const rootNotes = (await evalHeadless(modeRoot?.catalog.demo ?? "", 4)).events
+      .map((e) => e.midi)
+      .filter((m): m is number => typeof m === "number");
+    expect(rootNotes.length).toBeGreaterThan(0);
+    expect(Math.min(...rootNotes)).toBeGreaterThanOrEqual(48);
+  });
+
+  test("harmonic-minor bass resolves on beat 3 and chords stay below melody without m2 clashes", async () => {
+    const hmBass = (await evalHeadless(TOOL_DEMOS["scale.harmonic-minor"]?.code ?? "", 2)).events
+      .filter((e) => e.track === "bass" && Math.floor(e.onset + 1e-9) === 1)
+      .map((e) => [e.begin, e.midi]);
+    expect(hmBass).toEqual([
+      ["1", 40],
+      ["3/2", 33],
+    ]);
+    // Beat 1 of bar 2 is a chord tone in tb.meter.compound (Am -> A4) and scale.phrygian (F -> A4).
+    const compoundBar2 = (await evalHeadless(TOOL_DEMOS["tb.meter.compound"]?.code ?? "", 2)).events.find(
+      (e) => e.track === "mel" && e.begin === "1",
+    );
+    expect((compoundBar2?.midi as number) % 12).toBe(9);
+    const phrygianBar2 = (await evalHeadless(TOOL_DEMOS["scale.phrygian"]?.code ?? "", 2)).events.find(
+      (e) => e.track === "mel" && e.begin === "1",
+    );
+    expect((phrygianBar2?.midi as number) % 12).toBe(9);
+    const rat = (s: string) => {
+      const [a, b] = s.split("/").map(Number);
+      return b ? (a as number) / b : (a as number);
+    };
+    for (const id of [
+      "tb.meter.compound",
+      "scale.phrygian",
+      "scale.dorian",
+      "scale.lydian",
+      "snd.trumpet",
+      "snd.tenor",
+    ]) {
+      const es = (await evalHeadless(TOOL_DEMOS[id]?.code ?? "", 4)).events.filter(
+        (e) => typeof e.midi === "number",
+      );
+      const ch = es.filter((e) => e.track === "chords");
+      const mel = es.filter((e) => e.track === "mel");
+      for (let bar = 0; bar < 4; bar++) {
+        const cm = ch.filter((e) => Math.floor(e.onset + 1e-9) === bar).map((e) => e.midi as number);
+        const mm = mel.filter((e) => Math.floor(e.onset + 1e-9) === bar).map((e) => e.midi as number);
+        if (cm.length && mm.length) {
+          expect(Math.max(...cm), `${id} bar ${bar + 1}`).toBeLessThan(Math.min(...mm));
+        }
+      }
+      for (const m of mel) {
+        const mb = rat(m.begin);
+        const me = rat(m.end);
+        for (const c of ch) {
+          if (rat(c.begin) < me - 1e-6 && rat(c.end) > mb + 1e-6) {
+            expect(Math.abs((m.midi as number) - (c.midi as number)), `${id} @${m.begin}`).not.toBe(1);
+          }
+        }
+      }
+    }
   });
 });

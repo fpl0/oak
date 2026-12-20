@@ -5,19 +5,20 @@
 //   /api/*                    never intercepted
 //   /dev/*                    never intercepted: the dev screens exist only with OAK_DEV (contracts §11.1 rule 7),
 //                             so offline they must not fall back to the cached index (W7 gate)
-//   other same-origin GET     the app shell: stale-while-revalidate into `oak-shell-v1`
+//   navigations               network first, with one offline SPA index and a separate export document
+//   other same-origin GET     shell resources: stale-while-revalidate into `oak-shell-v1`
 // Messages (reply on event.ports[0]):
 //   { type: "precache", urls: string[] }  download the whole pack for offline use ("Download all sounds")
 //   { type: "warm-shell", urls: string[] } cache the shell the page already loaded (index, chunks, CSS, fonts):
 //                                          the page was fetched before this worker controlled it, so without
 //                                          this the first offline reload would find nothing
 //   { type: "stats" }                     counters and the number of cached sound files
-// Navigations that miss the cache and the network fall back to the cached index ("/"): the app is a SPA. The offline
-// renderer's frame (/offline-render.html) is warmed with the shell and never falls back to the index.
 const PACK_VERSION = new URL(self.location.href).searchParams.get("pack") || "v1";
 const SOUNDS_PREFIX = `/sounds/${PACK_VERSION}/`;
+const SOUNDS_MANIFEST = "/sounds/manifest.json";
 const SOUNDS_CACHE = `oak-sounds-${PACK_VERSION}`;
 const SHELL_CACHE = "oak-shell-v1";
+const EXPORT_FRAME = "/offline-render.html";
 const stats = { soundsFromCache: 0, soundsFromNetwork: 0, shellFromCache: 0, shellFromNetwork: 0, failed: 0 };
 
 self.addEventListener("install", (event) => {
@@ -37,6 +38,7 @@ self.addEventListener("activate", (event) => {
 
 /** Only complete, successful, same-origin responses are cached (never a 206 or an error page). */
 const cacheable = (response) => response.status === 200 && response.type === "basic";
+const html = (response) => /^text\/html\b/i.test(response.headers.get("content-type") || "");
 
 async function cacheFirst(request) {
   const cache = await caches.open(SOUNDS_CACHE);
@@ -53,22 +55,63 @@ async function cacheFirst(request) {
   return response;
 }
 
+// A cache write failure must not discard the new document or the chunks it needs.
+async function rememberShell(key, response, cache) {
+  stats.shellFromNetwork++;
+  try {
+    const shell = cache ?? (await caches.open(SHELL_CACHE));
+    await shell.put(key, response.clone());
+  } catch {
+    stats.failed++;
+  }
+}
+
+// A stale index can point to lazy chunks that vanished in the last upgrade. All app routes serve the
+// same document. Prefer its newest copy offline, even if an old worker cached a particular route.
+async function navigate(request, pathname) {
+  const key = pathname === EXPORT_FRAME ? EXPORT_FRAME : "/";
+  let response;
+  try {
+    response = await fetch(request, { cache: "no-cache" });
+  } catch (error) {
+    const cache = await caches.open(SHELL_CACHE);
+    const hit = (await cache.match(key)) ?? (await cache.match(request, { ignoreSearch: true }));
+    if (hit) {
+      stats.shellFromCache++;
+      return hit;
+    }
+    stats.failed++;
+    throw error;
+  }
+  if (cacheable(response) && html(response)) await rememberShell(key, response);
+  return response;
+}
+
+async function networkFirst(request) {
+  const cache = await caches.open(SHELL_CACHE);
+  try {
+    const response = await fetch(request, { cache: "no-cache" });
+    if (cacheable(response) && !html(response)) await rememberShell(request, response, cache);
+    return response;
+  } catch (error) {
+    const hit = await cache.match(request, { ignoreSearch: true });
+    if (hit) {
+      stats.shellFromCache++;
+      return hit;
+    }
+    stats.failed++;
+    throw error;
+  }
+}
+
 async function staleWhileRevalidate(event) {
   const { request } = event;
   const cache = await caches.open(SHELL_CACHE);
-  const navigate = request.mode === "navigate";
-  // The offline renderer's frame (/offline-render.html, Export) is its own document: never the SPA index in its
-  // place, which would load the whole app into the frame and leave Export waiting until it times out.
-  const spa = navigate && new URL(request.url).pathname !== "/offline-render.html";
-  const hit =
-    (await cache.match(request, { ignoreSearch: navigate })) ??
-    (spa ? await cache.match("/", { ignoreSearch: true }) : undefined);
+  const hit = await cache.match(request);
   const refresh = fetch(request)
     .then(async (response) => {
-      if (cacheable(response)) {
-        stats.shellFromNetwork++;
-        await cache.put(request, response.clone());
-      }
+      // The server can return the SPA fallback for a removed chunk. Keep the cached script intact.
+      if (cacheable(response) && !html(response)) await rememberShell(request, response, cache);
       return response;
     })
     .catch((err) => {
@@ -97,16 +140,21 @@ function isDevScreen(pathname) {
   return /^\/dev(\/|$)/i.test(p);
 }
 
+function networkOnly(pathname) {
+  return pathname === "/api" || pathname.startsWith("/api/") || isDevScreen(pathname);
+}
+
 self.addEventListener("fetch", (event) => {
   const { request } = event;
   if (request.method !== "GET") return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return; // never touch third-party requests
-  if (url.pathname.startsWith("/api/")) return; // the API is never cached
-  if (isDevScreen(url.pathname)) return; // dev screens: the network only
+  if (networkOnly(url.pathname)) return;
   if (url.pathname.startsWith(SOUNDS_PREFIX)) event.respondWith(cacheFirst(request));
+  else if (url.pathname === SOUNDS_MANIFEST) event.respondWith(networkFirst(request));
   else if (url.pathname.startsWith("/sounds/"))
     return; // another pack version: straight to the network
+  else if (request.mode === "navigate") event.respondWith(navigate(request, url.pathname));
   else event.respondWith(staleWhileRevalidate(event));
 });
 
@@ -141,27 +189,31 @@ self.addEventListener("message", (event) => {
         }
         // The offline renderer's document (Export renders in a frame of it) is warmed with the shell, so a first
         // Export works offline too; its scripts are in the manifest.
-        listed.push("/offline-render.html");
+        listed.push(EXPORT_FRAME);
         // Oak's mark in the side bar (and the tab icon) is a public file, not in the manifest.
         listed.push("/favicon.svg");
+        // The sound pack manifest is needed on offline reload to initialize Strudel and offline WAV export.
+        listed.push(SOUNDS_MANIFEST);
         const urls = [...(Array.isArray(data.urls) ? data.urls : []), ...listed].filter((u) => {
           if (typeof u !== "string") return false;
           const url = new URL(u, self.location.origin);
           return (
             url.origin === self.location.origin &&
-            !url.pathname.startsWith("/api/") &&
-            !url.pathname.startsWith("/sounds/") &&
+            !networkOnly(url.pathname) &&
+            (!url.pathname.startsWith("/sounds/") || url.pathname === SOUNDS_MANIFEST) &&
             !url.pathname.startsWith("/sw.js")
           );
         });
         let added = 0;
         await Promise.all(
-          [...new Set(urls)].map(async (u) => {
+          [...new Set(urls.map((u) => new URL(u, self.location.origin).href))].map(async (u) => {
             try {
-              if (await cache.match(u)) return;
+              const path = new URL(u).pathname;
+              const document = path === "/" || path === EXPORT_FRAME;
+              if (!document && path !== SOUNDS_MANIFEST && (await cache.match(u))) return;
               const response = await fetch(u, { cache: "no-cache" });
-              if (cacheable(response)) {
-                await cache.put(u, response);
+              if (cacheable(response) && html(response) === document) {
+                await cache.put(document || path === SOUNDS_MANIFEST ? path : u, response);
                 added++;
               }
             } catch {

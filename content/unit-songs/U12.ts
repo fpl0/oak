@@ -129,26 +129,26 @@ const CHORD: Readonly<Record<ChordName, Chord>> = {
     f: "g2",
     t: "e2",
     o: "c3",
-    low: "c3,e3,g3,b3",
-    high: "c3,e3,g3,b3",
-    nine: "c3,e3,g3,b3,d4",
+    low: "e3,g3,b3,c4",
+    high: "e3,g3,b3,c4",
+    nine: "e3,g3,b3,c4,d4",
   },
-  Am7: { r: "a1", f: "e2", t: "c2", o: "a2", low: "c3,e3,g3,a3", high: "c3,e3,g3,a3" },
-  Dm7: { r: "d2", f: "a2", t: "f2", o: "d3", low: "c3,d3,f3,a3", high: "d3,f3,a3,c4" },
-  G7: { r: "g2", f: "d3", t: "b2", o: "g3", low: "b2,d3,f3,g3", high: "g3,b3,d4,f4", nine: "b2,d3,f3,g3,a3" },
-  Fmaj7: { r: "f2", f: "c3", t: "a2", o: "f3", low: "f3,a3,c4,e4", high: "f3,a3,c4,e4" },
-  Em7: { r: "e2", f: "b2", t: "g2", o: "e3", low: "e3,g3,b3,d4", high: "e3,g3,b3,d4" },
+  Am7: { r: "a1", f: "e2", t: "c2", o: "a2", low: "e3,g3,a3,c4", high: "e3,g3,a3,c4" },
+  Dm7: { r: "d2", f: "a2", t: "f2", o: "d3", low: "f3,a3,c4,d4", high: "f3,a3,c4,d4" },
+  G7: { r: "g1", f: "d2", t: "b1", o: "g2", low: "d3,f3,g3,b3", high: "g3,b3,d4,f4", nine: "d3,f3,g3,a3,b3" },
+  Fmaj7: { r: "f1", f: "c2", t: "a1", o: "f2", low: "f3,a3,c4,e4", high: "f3,a3,c4,e4" },
+  Em7: { r: "e1", f: "b1", t: "g1", o: "e2", low: "e3,g3,b3,d4", high: "e3,g3,b3,d4" },
   C7: {
     r: "c2",
     f: "g2",
     t: "e2",
     o: "c3",
-    low: "c3,e3,g3,bb3",
-    high: "c3,e3,g3,bb3",
-    nine: "c3,e3,g3,bb3,d4",
+    low: "e3,g3,bb3,c4",
+    high: "e3,g3,bb3,c4",
+    nine: "e3,g3,bb3,c4,d4",
   },
-  Bm7b5: { r: "b1", f: "f2", t: "d2", o: "b2", low: "b2,d3,f3,a3", high: "b2,d3,f3,a3" },
-  E7: { r: "e2", f: "b2", t: "g#2", o: "e3", low: "b2,d3,e3,g#3", high: "b2,d3,e3,g#3" },
+  Bm7b5: { r: "b1", f: "f2", t: "d2", o: "b2", low: "d3,f3,a3,b3", high: "d3,f3,a3,b3" },
+  E7: { r: "e1", f: "b1", t: "g#1", o: "e2", low: "e3,g#3,b3,d4", high: "e3,g#3,b3,d4" },
 };
 const SOUL: ChordName[] = ["Cmaj7", "Am7", "Dm7", "G7"];
 const LEAN: ChordName[] = ["Cmaj7", "C7", "Fmaj7", "G7"];
@@ -511,6 +511,7 @@ const JAZZ: Kit = {
     bridge: v("<[cr, rd*4] [rd*4]!7>"),
     outro: v(`<[cr, ${RIDE}] [${RIDE}]!3>`, V8),
     only: {
+      verse1: v("<[cr, rd*8] [rd*8]!3>", V8),
       turn: v("<[cr, rd*4] [rd*4]!3>"),
       // The second chorus: the tambourine joins the ride on 2 and 4 in its last four bars.
       chorus2: v("<[cr, rd*8] [rd*8]!3 [cr, rd*8, [~ tb]*2] [rd*8, [~ tb]*2]!3>", V8),
@@ -787,7 +788,9 @@ function bassLine(id: SectionId, bar: BassBar): string {
 function voicings(id: SectionId, nines: boolean): string {
   if (id === "end") return bars([nines ? END.nine : END.plain]);
   return bars(
-    PROGRESSION[id].map((name) => {
+    PROGRESSION[id].map((name, i) => {
+      // Bar 1 of the intro has no bass yet, so Dm7 keeps D3 on the bottom to read as Dm7.
+      if (id === "intro" && i === 0 && name === "Dm7") return "d3,f3,a3,c4";
       const c = CHORD[name];
       if (HIGH.has(id)) return c.high;
       return nines ? (c.nine ?? c.low) : c.low;
@@ -798,6 +801,11 @@ function voicings(id: SectionId, nines: boolean): string {
 /** Where the pad holds the chords: the opening, the choruses, the bridge and the last bar. */
 const PADDED = new Set<SectionId>(["intro", "chorus1", "chorus2", "bridge", "chorus3", "end"]);
 
+// U12.L05 traces the thirds and sevenths through the cycle. Let the pad model that thread
+// in two voices, adding the flat fifth to define Bø7. The bass supplies the roots, leaving room
+// for C over Bm7♭5 and E7 without doubling a low B on the sustained pad.
+const BRIDGE_PAD = bars(["f4,c4", "f4,b3", "e4,b3", "e4,a3", "d4,f3,a3", "d4,g#3", "c4,g3", "c4,g3"]);
+
 /** One flavour's song: the tune first, then the pad, the chords, the bass and the drums, each one arranged track. */
 function code(flavour: FlavourId): string {
   const k = KITS[flavour];
@@ -807,9 +815,12 @@ function code(flavour: FlavourId): string {
     const sound = k.chordSound?.[id] ?? k.sounds.chords;
     return `note("${voicings(id, k.nines)}").struct("${pick(k.comp, id)}").s("${sound}")${syn ? pick(syn.chords, id) : ""}`;
   });
-  const pad = mapSections((id) =>
-    PADDED.has(id) ? `note("${voicings(id, k.nines)}").struct("${k.padStruct}")` : null,
-  );
+  const pad = mapSections((id) => {
+    if (!PADDED.has(id)) return null;
+    // Two sustained voices need a little more level than the full chords either side.
+    if (id === "bridge") return `note("${BRIDGE_PAD}").struct("${k.padStruct}").postgain(1.3)`;
+    return `note("${voicings(id, k.nines)}").struct("${k.padStruct}")`;
+  });
   const bass = mapSections((id) => {
     const line = `note("${bassLine(id, pick(k.bass, id))}")`;
     return syn ? `${line}.s("${pick(syn.bassSound, id)}")${pick(syn.bass, id)}` : line;
@@ -821,7 +832,12 @@ function code(flavour: FlavourId): string {
       if (p === null || !k.banks) return p;
       return `${p}.bank("${k.banks[id] ?? k.bank}")`;
     });
-  const sw = k.swing;
+  const sw = (id: SectionId): string => (k.swing && id !== "verse1" ? k.swing : "");
+  const swung = (by: BySection): BySection =>
+    mapSections((id) => {
+      const p = by[id];
+      return p === null ? null : `${p}${sw(id)}`;
+    });
   /** The kick, in the sections played on an 808 (`oak808`, `RolandTR808`), gets its decay (KICK_808). */
   const kick808 = (by: ReturnType<typeof drums>): ReturnType<typeof drums> =>
     mapSections((id) => {
@@ -831,28 +847,28 @@ function code(flavour: FlavourId): string {
   const tracks = [
     track(
       "mel",
-      MEL,
-      `${sw}.s("${k.sounds.lead}")${syn?.lead ?? ""}.gain(${num(k.gain.lead)}).pan(${num(k.leadPan)}).room(${num(k.room)})`,
+      swung(MEL),
+      `.s("${k.sounds.lead}")${syn?.lead ?? ""}.gain(${num(k.gain.lead)}).pan(${num(k.leadPan)}).room(${num(k.room)})`,
     ),
     track(
       "pad",
-      pad,
-      `${sw}.s("${k.sounds.pad}")${syn?.pad ?? ".attack(.3).release(.6)"}.gain(${num(k.gain.pad)}).pan(.5).room(${num(k.room)})`,
+      swung(pad),
+      `.s("${k.sounds.pad}")${syn?.pad ?? ".attack(.3).release(.6)"}.gain(${num(k.gain.pad)}).pan(.5).room(${num(k.room)})`,
     ),
     track(
       "chords",
-      chords,
-      `${sw}.velocity("${V4}").gain(${num(k.gain.chords)}).pan(${num(k.chordsPan)}).room(${num(k.room)})`,
+      swung(chords),
+      `.velocity("${V4}").gain(${num(k.gain.chords)}).pan(${num(k.chordsPan)}).room(${num(k.room)})`,
     ),
     track(
       "bass",
-      bass,
-      `${sw}${syn ? "" : `.s("${k.sounds.bass}")`}.lpf(${k.lpf}).gain(${num(k.gain.bass)})`,
+      swung(bass),
+      `${syn ? "" : `.s("${k.sounds.bass}")`}.lpf(${k.lpf}).gain(${num(k.gain.bass)})`,
     ),
-    track("kick", kick808(drums(k.kick)), `${bank}${sw}.gain(${num(k.gain.kick)})`),
-    track("snare", drums(k.snare), `${bank}${sw}.gain(${num(k.gain.snare)})`),
-    track("hats", drums(k.hats), `${bank}${sw}.gain(${num(k.gain.hats)})`),
-    track("perc", drums(k.perc), `${bank}${sw}.gain(${num(k.gain.perc)})`),
+    track("kick", swung(kick808(drums(k.kick))), `${bank}.gain(${num(k.gain.kick)})`),
+    track("snare", swung(drums(k.snare)), `${bank}.gain(${num(k.gain.snare)})`),
+    track("hats", swung(drums(k.hats)), `${bank}.gain(${num(k.gain.hats)})`),
+    track("perc", swung(drums(k.perc)), `${bank}.gain(${num(k.gain.perc)})`),
   ];
   return [...tracks.flatMap((t) => t.consts), "", ...tracks.map((t) => t.line)].join("\n");
 }
@@ -880,7 +896,7 @@ const PITCHED: SongPartId[] = ["lead", "chords", "bass"];
 export const U12_SONG = defineUnitSong({
   id: "usong.U12",
   unit: "U12",
-  version: 2,
+  version: 3,
   title: "Seventh heaven",
   meter: "4/4",
   key: { tonic: "C", mode: "major" },
@@ -956,7 +972,7 @@ export const U12_SONG = defineUnitSong({
       ["verse1"],
       PITCHED,
       "oak",
-      "Your trio, with the chords for the left hand, plays the first verse of the song.",
+      "Your quartet, with the chords for the left hand, plays the first verse of the song.",
     ),
   ],
   // U12 has no checkpoint of its own (U13.CP covers U12 and U13) and no capstone: the song is released after its last

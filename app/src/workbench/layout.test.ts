@@ -121,6 +121,18 @@ describe("music labels", () => {
 });
 
 describe("roll layout", () => {
+  test("shorter gates leave visible gaps and a zero-length gate draws no note", () => {
+    const r = layoutRoll([ev("zero", 0, 0, 60), ev("short", 0.25, 0.375, 60), ev("full", 0.5, 0.75, 60)], {
+      width: 800,
+      meter: METERS["4/4"],
+      key: null,
+      bars: 1,
+    });
+    expect(r.rects.map((v) => v.id)).toEqual(["short", "full"]);
+    const [short, full] = r.rects;
+    if (!short || !full) throw new Error("Missing roll notes");
+    expect((short.w + 1) * 2).toBeCloseTo(full.w + 1);
+  });
   test("pitch range is content ±2 semitones and at least 13 rows", () => {
     expect(pitchRange([60, 64, 67])).toEqual({ lo: 57, hi: 69 });
     expect(pitchRange([48, 84])).toEqual({ lo: 46, hi: 86 });
@@ -187,6 +199,9 @@ describe("roll layout", () => {
     expect(cycleAtX(L, 244)).toBe(0.5);
     expect(playheadCycle(5.25, 4)).toBe(1.25);
     expect(playheadCycle(Number.NaN, 4)).toBe(0);
+    // Negative output-latency lead before cycle 0 clamps to 0 instead of wrapping to the last bar/page.
+    expect(playheadCycle(-0.04, 16)).toBe(0);
+    expect(playheadCycle(-1, 4)).toBe(0);
   });
 });
 
@@ -216,8 +231,20 @@ describe("transport", () => {
     m = toggleSolo(m, "mel");
     expect(chipState("mel", m)).toBe("solo");
     expect(chipState("drums", m)).toBe("silenced");
+    m = toggleSolo(m, "bass");
+    expect(chipState("bass", m)).toBe("solo");
+    expect(isSilenced(m, "bass")).toBe(false);
+    expect(isSilenced(m, "mel")).toBe(false);
+    expect(isSilenced(m, "drums")).toBe(true);
+    m = toggleMute(m, "snare");
+    expect(chipState("bass", m)).toBe("solo");
     m = toggleSolo(m, "mel");
+    expect(chipState("mel", m)).toBe("silenced");
+    expect(m.solo).toBe("bass");
+    m = toggleSolo(m, "bass");
     expect(m.solo).toBeNull();
+    expect(chipState("bass", m)).toBe("muted");
+    expect(chipState("snare", m)).toBe("muted");
     m = toggleMute(m, "bass");
     expect(chipState("bass", m)).toBe("on");
   });
@@ -240,6 +267,35 @@ describe("keyboard", () => {
     expect(typedMidi("E", { tonic: "D", mode: "major" }, 4)).toBe(65);
     expect(typedMidi("k", null, 4)).toBe(72);
     expect(typedMidi("q", null, 4)).toBeNull();
+  });
+  test("a tonic or extreme on a black key keeps both registers visible", () => {
+    for (const tonic of ["Bb", "C", "F#"] as const) {
+      for (const [low, high] of [
+        [58, 82],
+        [60, 84],
+        [54, 78],
+        [36, 90],
+      ] as const) {
+        const { lo, hi } = keyboardRange({ tonic, mode: "major" }, [low, high]);
+        expect(lo).toBeLessThanOrEqual(low);
+        expect(hi).toBeGreaterThanOrEqual(high);
+        expect(isBlack(lo) || isBlack(hi)).toBe(false);
+        expect(hi - lo).toBeLessThanOrEqual(high - low + 2);
+      }
+    }
+  });
+  test("any chromatic span includes every key once and both end keys fit", () => {
+    for (let lo = 48; lo < 60; lo++) {
+      for (let hi = lo; hi <= lo + 24; hi++) {
+        const rects = keyRects(lo, hi, 300).sort((a, b) => a.midi - b.midi);
+        expect(rects.map((r) => r.midi)).toEqual(Array.from({ length: hi - lo + 1 }, (_, i) => lo + i));
+        for (const r of rects) {
+          expect(r.x).toBeGreaterThanOrEqual(-1e-8);
+          expect(r.w).toBeGreaterThan(0);
+          expect(r.x + r.w).toBeLessThanOrEqual(300 + 1e-8);
+        }
+      }
+    }
   });
 });
 
@@ -291,7 +347,9 @@ describe("feedback", () => {
     expect(whereText(view.issues[0] as GradeView["issues"][number])).toBe("Bar 2, beat 3");
     // A finding with no place says nothing in front of its words (never "Somewhere in the piece").
     expect(whereText({ where: {} })).toBe("");
-    expect(summaryText({ ...view, status: "pass" })).toBe("That's it.");
+    expect(summaryText({ ...view, status: "pass" })).toContain("polish your take, listen to bar 2");
+    expect(summaryText({ ...view, status: "pass", issues: [] })).toBe("That's it.");
+    expect(whereText({ where: { bar: 0, beat: 4 } })).toBe("Pickup, beat 4");
   });
   test("issues map to roll rings, editor marks and bar markers; ghosts become roll events", () => {
     const marks = marksOf(view);

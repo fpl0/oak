@@ -5,6 +5,7 @@ import { toolbox } from "../../../content/toolbox.ts";
 import {
   BUILD_BARS,
   editableRange,
+  endingPreview,
   isChanged,
   LAYERS,
   lineRanges,
@@ -15,10 +16,32 @@ import {
   readEdit,
   SLOT_MIDI,
   STARTER_VALUE,
+  secondGroup,
+  sketchComparison,
   withEdit,
 } from "./loop.ts";
 
 describe("the onboarding loop", () => {
+  test("replays the changed bars and keeps the band in place", () => {
+    const before = withEdit(ONBOARDING_LOOP, 6);
+    const after = before.replace("0 ~ ~ 2", "0 ~ 2 ~");
+    expect(sketchComparison(before, before)).toBeNull();
+    expect(sketchComparison(before, before.replace("0 ~ ~ 2", " 0  ~ ~ 2 "))).toBeNull();
+    expect(sketchComparison(before, after)).toEqual({ fromBar: 1, bars: 1 });
+    expect(sketchComparison(before, after.replace("[6 ~ ~ ~]", "[1 ~ ~ ~]"))).toEqual({
+      fromBar: 1,
+      bars: 3,
+    });
+    expect(sketchComparison(before, after.replace("[0 ~ 2 ~]", "[0 ~] [2 ~]"))).toEqual({
+      fromBar: 0,
+      bars: 4,
+    });
+    expect(sketchComparison(before, after.replace("[0 ~ 2 ~]", "[[0 1] ~ 2 ~]"))).toEqual({
+      fromBar: 0,
+      bars: 4,
+    });
+  });
+
   test("is the unit spec's loop, character for character", () => {
     expect(ONBOARDING_LOOP).toBe(SPEC_LOOP);
   });
@@ -37,6 +60,11 @@ describe("the onboarding loop", () => {
     expect(readEdit(withEdit(ONBOARDING_LOOP, 0)).value).toBe(0);
     expect(readEdit(withEdit(ONBOARDING_LOOP, 9))).toEqual({ text: "9", value: null });
     expect(readEdit(withEdit(ONBOARDING_LOOP, "12"))).toEqual({ text: "12", value: null });
+    for (const text of ["6 7", "6 ~", "[6]", "4] [6"]) {
+      const code = withEdit(ONBOARDING_LOOP, text);
+      expect(readEdit(code)).toEqual({ text, value: null });
+      expect(withEdit(code, 4)).toBe(ONBOARDING_LOOP);
+    }
     expect(readEdit(withEdit(ONBOARDING_LOOP, ""))).toEqual({ text: "", value: null });
     expect(isChanged(4)).toBe(false);
     expect(isChanged(null)).toBe(false);
@@ -91,6 +119,15 @@ describe("the reactions (verified against headless Strudel)", () => {
       expect(new Set(chord)).toEqual(new Set([7, 11, 2]));
       const bass = res.events.find((e) => e.track === "bass" && e.onset === 3);
       expect((bass?.midi ?? 0) % 12).toBe(7);
+      const { events } = await evalHeadless(endingPreview(v), 2);
+      // The A/B controls start at the edit and land on the opening bar, with the original accompaniment.
+      const sound = (e: (typeof events)[number]) => [e.track, e.onset % 1, e.midi, e.s];
+      const piano = await evalHeadless(endingPreview(v, true), 2);
+      expect(piano.events.map(sound)).toEqual(events.filter((e) => e.track === "mel").map(sound));
+      expect(events.map(sound)).toEqual([
+        ...res.events.filter((e) => e.onset >= 3).map(sound),
+        ...res.events.filter((e) => e.onset < 1).map(sound),
+      ]);
     }
   });
 
@@ -108,5 +145,11 @@ describe("the reactions (verified against headless Strudel)", () => {
 
 test("Sketch 001 may change the whole melody pattern and nothing else", () => {
   const r = melodyRange(ONBOARDING_LOOP);
-  expect(r && ONBOARDING_LOOP.slice(r.from, r.to)).toBe("[4 ~ 2 4] [0 ~ ~ 2] [5 ~ 3 5] [4 ~ ~ ~]");
+  expect(r && ONBOARDING_LOOP.slice(r.from, r.to)).toBe(
+    "[4 ~ 2 4 5 ~ 4 ~] [0 ~ ~ 2] [5 ~ 3 5 7 ~ 5 ~] [4 ~ ~ ~]",
+  );
+  const bar = secondGroup(ONBOARDING_LOOP);
+  expect(bar && ONBOARDING_LOOP.slice(bar.from, bar.to)).toBe("0 ~ ~ 2");
+  expect(secondGroup(ONBOARDING_LOOP.replace("[0 ~ ~ 2]", "0"))).toBeNull();
+  expect(secondGroup(ONBOARDING_LOOP.replace("[0 ~ ~ 2]", "[[0 1] ~ ~ 2]"))).toBeNull();
 });

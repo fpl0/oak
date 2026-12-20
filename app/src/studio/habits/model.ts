@@ -16,14 +16,16 @@ export function notThisTime(cards: Sketch["cards"], habitId: string, at: string)
 /** Every string of the Habits tab and "Sounds like something you made before?" (descriptive: model.test.ts). */
 export const HABIT_WORDS = {
   tab: "Habits",
-  intro:
-    "What your sketches have in common so far. Oak reads your own sketches; its starting lines and defaults are left out.",
-  empty: "Nothing to mirror yet. Habits show once a few of your sketches share something.",
+  intro: "Oak looks for patterns in your free sketches and leaves out its own starting parts and defaults.",
+  empty:
+    "A pattern appears when it turns up in at least three sketches and at least half the sketches Oak can read.",
+  listen: "Open a pattern to compare two sketches.",
+  compare: "What do you hear in both? Which detail would you keep while changing something else?",
   soundsLike: "Sounds like something you made before?",
   sameAsk: "What sounds the same as before?",
   reveal: "Show what Oak reads across your sketches",
   soundsLikeIntro:
-    "What your sketches share so far. “Not this time” puts that habit on this sketch as a card.",
+    "Which detail would you keep? For one you’d like to change, “Not this time” adds a card to this sketch.",
   notThisTime: "Not this time",
   onThisSketch: "On this sketch as a card",
   close: "Close",

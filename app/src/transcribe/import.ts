@@ -4,7 +4,7 @@
 // machine: the server is on 127.0.0.1 and the tutor only ever gets code (ux §7.11 "Own audio").
 import { AUDIO_UPLOAD_MAX_BYTES, OWN_AUDIO_CHECKLIST } from "@oak/api";
 
-export const PRIVACY_COPY = "Your audio file stays on this device. Claude only sees your transcription code.";
+export const PRIVACY_COPY = "Your audio file stays on this device. The tutor never receives your recording.";
 
 /** The audio files the browser can usually decode (the server keeps whatever it is given, up to the limit). */
 /** For the kit's FileDropZone (`accept`): audio types and the extensions browsers decode. */

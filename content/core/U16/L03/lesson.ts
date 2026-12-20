@@ -41,27 +41,24 @@ const G: KeySpec = { tonic: "G", mode: "major" };
 /** One string drives the chords and the bass (U08.L04): change the chords once and the bass follows. */
 const changes = (form: string) => `const changes = "${form}"\n`;
 /** Organ stabs in 3 + 3 + 2, the riff-rock and soul push. */
-const CHORDS = 'chords: chord(changes).voicing().struct("x ~ ~ x ~ ~ x ~").s("organ")';
-const BASS = 'bass: chord(changes).rootNotes(2).s("ebass")';
+const CHORDS =
+  'chords: chord(changes).dict("triads").anchor("e4").mode("below").voicing().struct("x ~ ~ x ~ ~ x ~").s("organ").gain(.5)';
+const BASS = 'bass: chord(changes).rootNotes(2).s("ebass").lpf(700)';
 const mel = (pattern: string, scale = "C4:major") => `mel: n("${pattern}").scale("${scale}").s("crunch")`;
 const loop = (form: string, ...lines: string[]) => code(changes(form), CHORDS, BASS, ...lines);
 /** One chord a bar, held: the graded steps read (and report) each chord once. */
-const HELD = 'chords: chord(changes).voicing().s("organ")';
+const HELD = 'chords: chord(changes).dict("triads").anchor("e4").mode("below").voicing().s("organ").gain(.5)';
 const held = (form: string, ...lines: string[]) => code(changes(form), HELD, BASS, ...lines);
 
 /**
- * The hook's tune: G, the note C major and E♭ major share, opens each bar; B♭ (`6b`, ♭7) passes over E♭, and
- * A♭ (`5b`, ♭6) replaces A over F minor. No note sits a half step above a chord note.
+ * The opening riffs: G, the note C major and E♭ major share, opens bars 1 and 2; B (`6`) passes over the key's own
+ * E minor in `HOOK_PLAIN`, while B♭ (`6b`, ♭7) passes over the borrowed E♭ in `HOOK_BORROWED`.
  */
-const HOOK_TUNE = mel(
-  "<[4 ~ 4 2] [4 ~ 6b 4] [5 ~ 5 3] [4 ~ ~ ~] [4 ~ 4 2] [4 ~ 6b 4] [5b ~ 5b 3] [4 ~ ~ ~]>",
-);
-const HOOK = loop("<C Eb F C C Eb Fm C>", HOOK_TUNE);
-/** The same riff with the key's own chord on 3, E minor, and B (`6`) in its place over it. */
 const HOOK_PLAIN = loop("<C Em F C>", mel("<[4 ~ 4 2] [4 ~ 6 4] [5 ~ 5 3] [4 ~ ~ ~]>"));
+const HOOK_BORROWED = loop("<C Eb F C>", mel("<[4 ~ 4 2] [4 ~ 6b 4] [5 ~ 5 3] [4 ~ ~ ~]>"));
 
 /** S2: C minor, then E♭ major. */
-const CM_THEN_EB = code('chords: chord("<Cm Eb>").voicing().s("organ")');
+const CM_THEN_EB = code('chords: note("<[c4,eb4,g4] [bb3,eb4,g4]>").s("organ")');
 /** S3: home, ♭III, IV and iv, one held chord a bar. */
 const FOUR_CHORDS = held("<C Eb F Fm>");
 
@@ -85,9 +82,9 @@ const NUMBER_IT = held("<G Bb C Cm>");
 
 /** S6: an ending heard and not seen: a bar of home, the chord before it, home again. */
 const ENDING_OPTIONS = [
-  { id: "authentic", label: "V to I" },
-  { id: "plagal", label: "IV to I: the plagal cadence" },
-  { id: "minor-plagal", label: "iv to I: the plagal cadence with a minor IV" },
+  { id: "authentic", label: "V to I, authentic" },
+  { id: "plagal", label: "IV to I, major plagal" },
+  { id: "minor-plagal", label: "iv to I, minor plagal" },
 ];
 type Ending = "authentic" | "plagal" | "minor-plagal";
 /**
@@ -95,22 +92,31 @@ type Ending = "authentic" | "plagal" | "minor-plagal";
  * for). The hint ladder then says what each close does, and the reveal gives the answer.
  */
 const LISTEN_AGAIN =
-  "Not that one. Listen to the chord before home: is it bright or dark? Then hum the note inside it that moves as home arrives: does it climb a half step into home, or fall onto sol, by a whole step or a half step?";
+  "Follow the highest organ note into the last chord. Does it rise into home or fall into the fifth? If it falls, how far?";
 const endingHints = (): HintLadder =>
   ladder(
-    "Is the chord before home bright or dark? Does any note in it pull up into home?",
-    "V has the leading note that rises to home. IV and iv do not: both fall into home, and only iv sounds minor.",
-    "Hear it again, slower. Hum the note that moves inside the chord as home arrives: a whole step down, or a half step?",
+    "Sing the highest note of each chord, one note per bar.",
+    "In these endings, V rises from the leading note to home. Both kinds of IV descend to the fifth.",
+    "On top, la falls a whole step to sol from IV. From iv, the lowered la falls only a half step.",
   );
 const OTHER: Record<Ending, Ending> = {
   authentic: "plagal",
   plagal: "minor-plagal",
   "minor-plagal": "plagal",
 };
-const ending = (id: string, prompt: string, key: KeySpec, form: string, answer: Ending): IdentifyEx => ({
+// Exact three-part voicings keep the cadence in the top voice and the bass on roots.
+const ending = (
+  id: string,
+  prompt: string,
+  key: KeySpec,
+  form: string,
+  home: string,
+  approach: string,
+  answer: Ending,
+): IdentifyEx => ({
   kind: "identify",
   id,
-  version: 1,
+  version: 2,
   role: "check",
   key,
   prompt,
@@ -121,10 +127,7 @@ const ending = (id: string, prompt: string, key: KeySpec, form: string, answer: 
   hints: endingHints(),
   stimulus: {
     src: "code",
-    code: code(
-      `chords: chord("${form}").voicing().s("organ")`,
-      `bass: chord("${form}").rootNotes(2).s("ebass")`,
-    ),
+    code: close(form, home, approach),
     bars: 3,
     showCode: false,
   },
@@ -153,13 +156,20 @@ const MAKE_MINIMAL = loop("<C Eb F Fm>", RIFF);
 
 /** Drums from the Band; chords and bass are the learner's, so the rules read them (AUTHORING §8 rule 5). */
 const DRUMS = { band: "band.axis-4bar", tracks: ["drums"] } as const;
+const DRUMS_STRAIGHT = { band: "band.axis-4bar", tracks: ["drums"], feel: "straight" } as const;
 const NONE = { roll: false, staff: false, keyboard: false } as const;
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
 const LEAD = { roll: false, staff: "lead", keyboard: false } as const;
 
+const close = (form: string, home: string, approach: string) =>
+  code(
+    `chords: note("<[${home}] [${approach}] [${home}]>").s("organ")`,
+    `bass: chord("${form}").rootNotes(2).s("ebass").lpf(700)`,
+  );
+
 export default defineLesson({
   id: "U16.L03",
-  version: 4,
+  version: 9,
   title: "♭III & Minor Plagal",
   objective:
     "I can use ♭III beside iv, ♭VI and ♭VII, name all four as C minor's chords, and hear iv close into I.",
@@ -177,28 +187,30 @@ export default defineLesson({
       kind: "listen",
       title: "Three chords climbing",
       minutes: 0.75,
-      ui: { panels: ROLL, rollLabels: "degree", band: DRUMS },
-      example: { id: "hook", code: HOOK, bars: 8 },
+      ui: { panels: ROLL, rollLabels: "degree", band: DRUMS_STRAIGHT },
+      example: { id: "hook", code: HOOK_BORROWED, bars: 4 },
       exercise: {
         kind: "listen",
         id: "three-chords-climbing",
-        version: 1,
+        version: 3,
         role: "practice",
         prompt:
-          "A riff on organ stabs and an overdriven guitar, twice. The first time bar 2 is E minor; the second time it is a new chord, E♭ major, and the sad IV comes in near the end. Listen to bar 2 each time: how does the riff's colour change?",
+          "Compare the second bar of these four-bar riffs. Listen for the bass note that changes, then for the guitar’s answer on beat three.",
         skills: [{ skill: "H13", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Hum the bass change. Now sing the three guitar notes above it. Check how a flat on one number changes the middle note.",
         items: [
           {
             code: HOOK_PLAIN,
-            caption: "C, E minor, F, C: the key's own chords.",
+            caption: "Riff 1. Find the second bass note.",
             bars: 4,
           },
           {
-            code: HOOK,
-            caption: "C, E♭, F, C, then C, E♭, F minor, C. Listen to bar 2, then to bar 7.",
-            bars: 8,
+            code: HOOK_BORROWED,
+            caption: "Riff 2. Compare the same spot.",
+            bars: 4,
           },
         ],
       },
@@ -212,10 +224,10 @@ export default defineLesson({
       exercise: {
         kind: "predict",
         id: "step-the-root-down",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          '`chord("<Cm Eb>")` starts on C minor, the home chord of the parallel minor: C, E♭ and G. Step its C down a whole step to B♭ and keep the rest. Predict which chord B♭, E♭ and G make. Pick your answer, then run it.',
+          "Start on C minor. E♭ and G stay still while C drops a whole step to B♭. Which chord will that make? Choose, then sing the moving voice as you listen.",
         skills: [{ skill: "H13", w: 1 }],
         hints: null,
         tests: [],
@@ -223,7 +235,7 @@ export default defineLesson({
         bars: 2,
         mode: "choose",
         choices: [
-          { id: "eb-major", label: "E♭ major: E♭, G and B♭" },
+          { id: "eb-major", label: "E♭ major" },
           { id: "g-minor", label: "G minor" },
           { id: "bb-major", label: "B♭ major" },
         ],
@@ -314,7 +326,7 @@ export default defineLesson({
         target: { audible: true, showRoll: false },
         feedbackText: {
           "harmony.pcset":
-            "Bar {bar}: your chord has {got}; the page wants {exp}. Find each root's degree in D major first, then lower it where the numeral has a flat.",
+            "Bar {bar}: your chord has {got}, which does not match the page. Find each root's degree in D major first, then lower it where the numeral has a flat.",
         },
         srs: [{ family: "fam.har.rn", mode: "review-if-due" }],
         hints: ladder(
@@ -426,10 +438,70 @@ export default defineLesson({
       exercise: {
         kind: "all",
         id: "which-close",
-        version: 1,
+        listeningRetakes: [
+          {
+            id: "return",
+            clips: [
+              {
+                partId: "close-in-f",
+                code: close("<G C G>", "g3,b3,d4", "g3,c4,e4"),
+                key: { tonic: "G", mode: "major" },
+                prompt: "Ending 1, in G major.",
+              },
+              {
+                partId: "close-in-g",
+                code: close("<C Fm C>", "c3,e3,g3", "c3,f3,ab3"),
+                key: { tonic: "C", mode: "major" },
+                prompt: "Ending 2, in C major.",
+              },
+              {
+                partId: "close-in-d",
+                code: close("<F Bbm F>", "f3,a3,c4", "f3,bb3,db4"),
+                key: { tonic: "F", mode: "major" },
+                prompt: "Ending 3, in F major.",
+              },
+              {
+                partId: "close-in-c",
+                code: close("<D A D>", "f#3,a3,d4", "e3,a3,c#4"),
+                key: { tonic: "D", mode: "major" },
+                prompt: "Ending 4, in D major.",
+              },
+            ],
+          },
+          {
+            id: "change",
+            clips: [
+              {
+                partId: "close-in-c",
+                code: close("<G D G>", "b3,d4,g4", "a3,d4,f#4"),
+                key: { tonic: "G", mode: "major" },
+                prompt: "Ending 1, in G major.",
+              },
+              {
+                partId: "close-in-d",
+                code: close("<A Dm A>", "a3,c#4,e4", "a3,d4,f4"),
+                key: { tonic: "A", mode: "major" },
+                prompt: "Ending 2, in A major.",
+              },
+              {
+                partId: "close-in-f",
+                code: close("<D G D>", "d3,f#3,a3", "d3,g3,b3"),
+                key: { tonic: "D", mode: "major" },
+                prompt: "Ending 3, in D major.",
+              },
+              {
+                partId: "close-in-g",
+                code: close("<E Am E>", "e3,g#3,b3", "e3,a3,c4"),
+                key: { tonic: "E", mode: "major" },
+                prompt: "Ending 4, in E major.",
+              },
+            ],
+          },
+        ],
+        version: 2,
         role: "check",
         prompt:
-          "Four endings, heard and not seen, each in its own key: a bar of home, one chord, and home again. For each ending, pick the chord in the middle bar: V, IV or the sad iv.",
+          "Each ending has three chords. Follow the top organ note from the middle bar into the last one. Which chord led home, V, IV or iv?",
         skills: [
           { skill: "H13", w: 0.6 },
           { skill: "H03", w: 0.4 },
@@ -437,10 +509,26 @@ export default defineLesson({
         hints: endingHints(),
         tests: [],
         parts: [
-          ending("close-in-c", "Ending 1, in C major.", C, "<C G C>", "authentic"),
-          ending("close-in-f", "Ending 2, in F major.", F, "<F Bb F>", "plagal"),
-          ending("close-in-g", "Ending 3, in G major.", G, "<G Cm G>", "minor-plagal"),
-          ending("close-in-d", "Ending 4, in D major.", D, "<D Gm D>", "minor-plagal"),
+          ending(
+            "close-in-g",
+            "Ending 1, in G major.",
+            G,
+            "<G Cm G>",
+            "g3,b3,d4",
+            "g3,c4,eb4",
+            "minor-plagal",
+          ),
+          ending("close-in-c", "Ending 2, in C major.", C, "<C G C>", "e3,g3,c4", "d3,g3,b3", "authentic"),
+          ending("close-in-f", "Ending 3, in F major.", F, "<F Bb F>", "f3,a3,c4", "f3,bb3,d4", "plagal"),
+          ending(
+            "close-in-d",
+            "Ending 4, in D major.",
+            D,
+            "<D Gm D>",
+            "d3,f#3,a3",
+            "d3,g3,bb3",
+            "minor-plagal",
+          ),
         ],
       },
     },
@@ -449,14 +537,14 @@ export default defineLesson({
       kind: "make",
       title: "Your riff",
       minutes: 2.75,
-      ui: { panels: ROLL, rollLabels: "degree", band: DRUMS, initialPanels: ["chords"] },
+      ui: { panels: ROLL, rollLabels: "degree", band: DRUMS_STRAIGHT, initialPanels: ["chords"] },
       exercise: {
         kind: "code-make",
         id: "your-riff",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "A riff over C and F that opens your song. C, F and G come from C major; E♭, A♭, B♭ and F minor from C minor. Write a four-bar loop in `changes` with E♭, ♭III, in at least one bar. Then, if you like, add a second chord from C minor and close on F minor into C.",
+          "Open with a riff over four bars of chords. Include C major and E♭ major, the borrowed ♭III, within those four bars. Keep chords, bass and a moving riff in both halves. Try another chord from C minor, or let F minor lead back to C.",
         skills: [{ skill: "H13", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [4, 8],
@@ -464,12 +552,12 @@ export default defineLesson({
         rubric: [
           {
             id: "flat-three",
-            label: "At least one bar plays E♭ major, ♭III",
+            label: "C major and E♭ major in the first four bars, under a moving riff with bass",
             required: true,
             skills: ["H13"],
-            rule: "contains-rn",
-            rn: ["bIII"],
-            min: 1,
+            rule: "custom",
+            fn: "colour-phrase",
+            params: { home: "C", colour: "Eb", bars: 4 },
           },
           {
             id: "two-borrowed",
@@ -491,7 +579,7 @@ export default defineLesson({
             anyOf: ["b3", "b7"],
           },
           {
-            id: "minor-plagal-close",
+            id: "plagal-close",
             // `cadence` PC is IV or iv into I: the label says so, and the brief suggests the minor one.
             label: "The last chord is C, coming from F or F minor",
             required: false,
@@ -501,8 +589,7 @@ export default defineLesson({
             at: "last",
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{label}: not yet. {detail}." },
         hints: ladder(
           "The loop needs ♭III. Which of the seven chords stands on the lowered 3rd of C major?",
           "All the chords live in `changes`. Degree 3 of C major is E; lowered it is E♭, and ♭III is the major chord on it.",
@@ -535,6 +622,17 @@ export default defineLesson({
             response: { code: loop("<C Em F Fm>", RIFF) },
             expect: "fail",
             feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the E♭ chord starts after the four-bar intro",
+            response: { code: loop("<C F C F C Eb F C>", RIFF) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "open on the borrowed chord",
+            response: { code: loop("<Eb F G C>", RIFF) },
+            expect: "pass",
           },
         ],
       },

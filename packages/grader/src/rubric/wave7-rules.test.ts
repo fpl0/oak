@@ -6,6 +6,7 @@
 // fail with a line that names the fault.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { KeySpec, MeterId, RubricRule } from "@oak/content-kit";
+import { rat } from "@oak/content-kit";
 import type { Normalized } from "../types.ts";
 import type { RubricContext } from "./context.ts";
 import { evalRule } from "./rules.ts";
@@ -199,7 +200,9 @@ describe("euclid, register-separation, no-muddy-low (PLANNED since Wave 0)", () 
       },
     );
     await fails(r, 'chords: note("[c2,e2,g2]")', /4 half steps apart this low/, { bars: 1 });
-    await fails(r, 'chords: note("[g2,a2]")', /blur into mud/, { bars: 1 });
+    await fails(r, 'chords: note("[g2,a2]")', /the lower note G2.*blur into mud/, { bars: 1 });
+    // Non-adjacent muddy interval: Eb2–D3 is 11 semitones (M7 below F2 limit) even though Eb2–Bb2 and Bb2–D3 pass.
+    await fails(r, 'chords: note("[eb2,bb2,d3]")', /11 half steps apart this low.*E♭2/, { bars: 1 });
   });
 });
 
@@ -217,13 +220,39 @@ describe("voice-leading top (feature voice-leading.top, AC2; w7plan A7)", () => 
     );
   });
   test("a voicing() line fails with a reason; a top voice that leaps fails", async () => {
-    await fails(r, 'chords: chord("<Dm9 G13 C^9 C^9>").voicing()', /voiced by the dictionary/, { bars: 4 });
+    await fails(
+      r,
+      'chords: chord("<Dm9 G13 C^9 C^9>").voicing()',
+      /^The `chords` track is voiced by the dictionary/,
+      { bars: 4 },
+    );
     await fails(
       r,
       'chords: note("<[d3,f3,c4,e4] [g2,f3,b3,g4] [c3,e3,b3,c4] [a2,g3,c4,a4]>").s("rhodes")',
       /leaps/,
       { bars: 4 },
     );
+  });
+  test("wrap-around is checked only when loop is true, and 12-bar loops probe cleanly without truncating", async () => {
+    // Top voice climbs by whole steps: C4 -> D4 -> E4 -> F#4 (moves: 2, 2, 2; wrap back F#4 -> C4 is 6).
+    const climb = 'chords: note("<[c3,g3,c4] [d3,a3,d4] [e3,b3,e4] [f#3,c#4,f#4]>").s("rhodes")';
+    const strict = { rule: "voice-leading", track: "chords", maxMovePerVoice: 2, voice: "top", minRatio: 1 };
+    await passes(strict, [climb], { bars: 4 });
+    await fails({ ...strict, loop: true }, climb, /bar 5: it leaps 6/, { bars: 4 });
+    // A 12-bar progression queried over 24 bars detects its 12-bar period cleanly.
+    const blues12 =
+      'chords: note("<[c3,e3,c4] [d3,f3,d4] [e3,g3,e4] [d3,f3,d4] [c3,e3,c4] [d3,f3,d4] [e3,g3,e4] [d3,f3,d4] [c3,e3,c4] [d3,f3,d4] [e3,g3,e4] [f#3,a3,f#4]>").s("rhodes")';
+    await passes(strict, [blues12], { bars: 24 });
+    await fails({ ...strict, loop: true }, blues12, /bar 13: it leaps 6/, { bars: 24 });
+  });
+  test("voice-leading top uses locAt for detail bar and where.bar with a pickup bar", async () => {
+    const strict = { rule: "voice-leading", track: "chords", maxMovePerVoice: 2, voice: "top", minRatio: 1 };
+    const code = 'chords: note("<[c3,e3,c4] [c3,e3,d4] [c3,e3,c5]>").s("rhodes")';
+    const res = await fails(strict, code, /bar 2: it leaps 10/, {
+      bars: 3,
+      extra: { pickup: { units: rat(1, 1) } },
+    });
+    expect(res.where?.bar).toBe(2);
   });
 });
 
@@ -325,6 +354,31 @@ describe("blues-form jazz: bar 4's ii–V of IV and bar 2 on I (J3/J4 spec)", ()
       bars: 12,
       key: F,
     });
+    // Quality checks: bar 6 #IV must be diminished (not Bm), bar 9 ii must be minor (not G7), bar 1 must be major (not Fm7).
+    await fails(
+      r,
+      'chords: chord("<F7 Bb7 F7 [Cm7 F7] Bb7 Bm F7 D7 Gm7 C7 [F7 D7] [Gm7 C7]>").voicing()',
+      /bar 6.*♯iv \(Bm\)/,
+      { bars: 12, key: F },
+    );
+    await fails(
+      r,
+      'chords: chord("<F7 Bb7 F7 [Cm7 F7] Bb7 Bo7 F7 D7 G7 C7 [F7 D7] [Gm7 C7]>").voicing()',
+      /bar 9.*II7 \(G7\)/,
+      { bars: 12, key: F },
+    );
+    await fails(
+      r,
+      'chords: chord("<Fm7 Bb7 F7 [Cm7 F7] Bb7 Bo7 F7 D7 Gm7 C7 [F7 D7] [Gm7 C7]>").voicing()',
+      /bar 1.*i7 \(Fm7\)/,
+      { bars: 12, key: F },
+    );
+    await fails(
+      { rule: "blues-form", variant: "standard" },
+      'chords: chord("<Fm7 F7 F7 F7 Bb7 Bb7 F7 F7 C7 Bb7 F7 C7>").voicing()',
+      /bar 1.*i \(Fm7\)/,
+      { bars: 12, key: F },
+    );
   });
 });
 

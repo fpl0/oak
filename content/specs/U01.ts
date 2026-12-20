@@ -7,7 +7,7 @@ export const U01: UnitSpec = {
   unit: "U01",
   title: "Pulse & Rhythm I",
   summary:
-    "Nine lessons that turn 'I can't keep time' into 'I can write, read and copy a drum groove'. Everything is drums: no pitch until U02. Every Make is a groove over the Band's bass and chords (`tracks: [\"bass\", \"chords\"]`), so a one-bar beat already sounds like a record. The unit closes with U01.CP (after U02.L01 in the default order) and opens C0, the first album track.",
+    "Nine lessons that turn 'I can't keep time' into 'I can write, read and copy a drum groove'. Everything is drums: no pitch until U02. Every Make is a groove over the Band's bass and chords (`tracks: [\"bass\", \"chords\"]`), so a one-bar beat already sounds like a record. The unit closes with U01.CP (after U02.L01 in the default order) and opens C0, the first capstone on Side A.",
   conventions: [
     "Labels from day one: `drums:` for a whole kit on one line (U01.L01–L02), then one labelled line per drum (`kick:` `snare:` `hats:`) from U01.L03. Never `$:`, never a capital letter (STYLE §2).",
     "Tempo line `setcpm(bpm/4)` in every code string (`setcpm(bpm/3)` in U01.L08). Keep tempos between 84 and 124 so the Band sounds natural; one tempo per lesson unless the step is about tempo.",
@@ -24,8 +24,8 @@ export const U01: UnitSpec = {
       author: "content-lead",
       idea: "Music has a steady beat; the first line of the code sets how fast it goes, and the code in quotes is one bar.",
       hook: {
-        hear: "A two-line drum groove (kick-snare on the beats, hats twice as fast) over the Band's bass and piano, 96 BPM. The learner nods along before reading anything.",
-        code: 'setcpm(96/4)\n\ndrums: s("bd sd bd sd")\nhats: s("hh*8")',
+        hear: "A two-line drum groove (kick and snare mark the beat, rim and clap answer between the hats) over the Band's bass and piano, 96 BPM. The learner nods along before reading anything.",
+        code: 'setcpm(96/4)\n\ndrums: s("bd sd bd sd")\nperc: s("hh hh hh rim hh hh hh cp")',
       },
       key: C,
       meter: "4/4",
@@ -36,6 +36,7 @@ export const U01: UnitSpec = {
         "tb.setcpm",
         "tb.mini.seq",
         "tb.mini.repeat",
+        "tb.mini.rest",
         "tb.label",
         "snd.drum.bd",
         "snd.drum.sd",
@@ -139,8 +140,8 @@ export const U01: UnitSpec = {
       author: "U01a",
       idea: "Beat 1 is where the bar starts, and a silent beat still counts.",
       hook: {
-        hear: "A crash on every beat 1 over a steady kick and hats, so 'one' jumps out before it is named.",
-        code: 'setcpm(96/4)\n\ndrums: s("cr bd bd bd")\nhats: s("hh*8")',
+        hear: "A crash followed by three kicks. The last hat drops out to make room for the crash on beat 1.",
+        code: 'setcpm(96/4)\n\ndrums: s("cr bd bd bd").gain(".5 .7 .8 .7")\nhats: s("hh hh hh oh hh hh hh ~").gain(".5 .25 .4 .25")',
       },
       key: C,
       meter: "4/4",
@@ -217,11 +218,12 @@ export const U01: UnitSpec = {
       ],
       wrapAt: 5,
       make: {
-        brief: "Write a one-bar groove with at least one rest. Any of your drum sounds.",
+        brief:
+          "Write a drum groove with a whole beat of silence across all parts. Keep counting while the instruments rest.",
         required: {
-          rule: "uses",
-          label: "Uses at least one rest",
-          why: "`uses tb.mini.rest`: the lesson's idea is the silent beat that still counts.",
+          rule: "custom",
+          label: "One whole beat is silent, including the hats",
+          why: "`silent-beat` checks the sound across the drum lines and looks for `~`. A gap in one line can still have a hit in another.",
         },
         suggestions: ["something on beat 1 of every bar (`onsets` contains 0)", "an accent with `.gain()`"],
         band: "band.two-chord-vamp",
@@ -248,8 +250,8 @@ export const U01: UnitSpec = {
       author: "U01a",
       idea: "Kick on 1 and 3, snare on 2 and 4: the backbeat, written one line per drum.",
       hook: {
-        hear: "A classic backbeat on a TR-808 over the Band; then the snare drops out for two bars and comes back.",
-        code: 'setcpm(100/4)\n\nkick: s("bd ~ bd ~").bank("RolandTR808")\nsnare: s("~ sd ~ sd").bank("RolandTR808")\nhats: s("hh*8").bank("RolandTR808").gain(.6)',
+        hear: "A classic backbeat over the Band on an 808 kit with alternating hat accents and an open hat. Compare four bars with the snare and four without.",
+        code: 'setcpm(100/4)\n\nkick: s("bd ~ bd ~").bank("RolandTR808").gain(.5)\nsnare: s("~ sd ~ sd").bank("RolandTR808").gain(.6)\nhats: s("hh hh hh hh hh hh hh oh").bank("RolandTR808").gain(".5 .26 .4 .26")',
       },
       key: C,
       meter: "4/4",
@@ -447,13 +449,14 @@ export const U01: UnitSpec = {
       ],
       wrapAt: 5,
       make: {
-        brief: "Write a groove where at least one line plays two sounds in one beat.",
+        brief:
+          "Write a groove for both loud parts of the song. Use `[ ]` to put a drum sound halfway through a beat. You can play both halves, `[hh hh]`, or leave the first half empty, `[~ bd]`. Try it on any drum.",
         required: {
-          rule: "uses",
-          label: "Splits a beat with `[ ]`",
-          why: "`uses tb.mini.sub`. `hh*8` alone is eighths too but is U01.L01's trick; the lesson's tool is the bracket.",
+          rule: "custom",
+          label: "At least one beat split in two on any line, with `[ ]`",
+          why: "`split-beat` checks for a hit exactly halfway through a beat inside a bracketed group. The first half may rest. Three equal hits in a beat give a different rhythm.",
         },
-        suggestions: ["snare on 2 and 4 (`onsets`)", "a kick on an 'and' (`onsets` contains 3/8 or 7/8)"],
+        suggestions: ["snare on beats 2 and 4 (`onsets`)", "a kick on the and of 2 (`onsets`)"],
         band: "band.two-chord-vamp",
         tracks: ["bass", "chords"],
         flavours: "Band only.",
@@ -514,7 +517,7 @@ export const U01: UnitSpec = {
           exercise: "run-investigate",
           answer: ["choice"],
           minutes: 1,
-          what: "`@2` and `_`: `bd@2 sd sd` and `bd _ sd sd` sound the same; which beat does the kick fill?",
+          what: "Compare `bd@2 sd sd`, `bd ~ sd sd` and `bd _ sd sd`. The kick has two beats of written duration in the first and last versions. The next hit starts on beat 3 in all three.",
           term: ["term.quarter-note", "term.eighth-note"],
         },
         {
@@ -551,11 +554,12 @@ export const U01: UnitSpec = {
       ],
       wrapAt: 4,
       make: {
-        brief: "Write a groove that mixes long and short sounds: something must last longer than one beat.",
+        brief:
+          "Mix long and short sounds in the ending. Use `@` or `_` to give one hit at least two beats, or twice the time of a shorter hit on the same line. Keep a shorter sound in that bar too. Try the crash, `cr`.",
         required: {
-          rule: "uses",
-          label: "Holds a sound with `@` or `_`",
-          why: '`uses: ["tb.mini.elongate", "tb.mini.hold"]` (either counts).',
+          rule: "custom",
+          label: "One sound held with `@` or `_` and a shorter sound in the same bar",
+          why: "`held` looks for a lengthened hit and an audible shorter rhythm. The longer hit gets at least two beats or twice another hit’s length on the same line. Either hold notation counts.",
         },
         suggestions: ["a rest somewhere (`uses tb.mini.rest`)", "eighth notes too (`uses tb.mini.sub`)"],
         band: "band.two-chord-vamp",
@@ -773,11 +777,12 @@ export const U01: UnitSpec = {
       ],
       wrapAt: 5,
       make: {
-        brief: "Write a four-bar drum phrase over the band that ends with a fill in bar 4.",
+        brief:
+          "Use `< >` to make a drum phrase with a fill in bar 4. Play a groove in bar 3. In bar 4, play at least two hits at different times and add a hit or change a drum. A two-bar pattern played twice also works.",
         required: {
-          rule: "uses",
-          label: "Changes a bar with `< >`",
-          why: "`uses tb.mini.alt`: bar-level variation is the idea; the same proxy C0 uses for its fill.",
+          rule: "custom",
+          label: "A new drum hit or sound in bar 4 answers bar 3, written with `< >`",
+          why: "`bars-differ` compares the drum attacks of bars 3 and 4. A changed hit on any line can carry the fill. A two-bar question and answer repeated twice is welcome.",
         },
         suggestions: [
           "four bars long (`bars` min 4)",
@@ -983,7 +988,7 @@ export const U01: UnitSpec = {
           exercise: "identify",
           answer: ["choice"],
           minutes: 0.75,
-          what: "Straight hats vs a lazier, rolling version: which one leans back? The rolling one is an `example` with `preview: true` (`swingBy` stays locked); no term.",
+          what: "Which version leans back? Play two equal-length audio cards with the same groove. After answering, isolate the hats in each. The sound previews `swingBy` before the term and code appear.",
         },
         {
           kind: "make",
@@ -997,9 +1002,9 @@ export const U01: UnitSpec = {
       make: {
         brief: "Write a groove, then make it half-time or double-time with one function, over the band.",
         required: {
-          rule: "uses",
-          label: "Uses `.slow()` or `.fast()`",
-          why: '`uses: ["tb.slow", "tb.fast"]`.',
+          rule: "custom",
+          label: "Change the speed of at least one audible line with `.slow()` or `.fast()`",
+          why: "`speed-change` checks the combined effect. A line with `.slow(1)` or `.slow(2).fast(2)` keeps its original speed.",
         },
         suggestions: ["a new kit (`uses tb.bank`)", "shaker or cowbell (`sounds`)"],
         band: "band.two-chord-vamp",
@@ -1072,9 +1077,9 @@ export const U01: UnitSpec = {
       id: "C0",
       author: "U00",
       intent:
-        "The first album track: a 4–8 bar drum intro with a backbeat, steady hats and a fill in the last bar. It opens after U01.CP, so every U01 tool (and U02.L01's `note()`) is available; the album unlocks when it starts.",
+        "Open Side A with a 4–8 bar drum intro, a backbeat, steady hats and a last-bar fill. Keep the preceding bar audible so you can compare them. C0 opens after U01.CP with every U01 tool and U02.L01’s `note()` available. A unit song may already be on the album.",
       notes: [
-        "The rubric is in content/capstones.ts. Two §6.6 checks (`hats-grid`, `fill-last-bar`) are custom rules @oak/grader does not register yet, so C0 grades them with implemented rules: closed hats on every eighth of bar 1, the snare on 2 and 4 in bars 1–3, and the fill as `uses tb.mini.alt`. When the grader registers the custom rules, switch back and keep the tests.",
+        "The rubric reads closed hats on every eighth of bar 1, the snare on 2 and 4 in bars 1–3, and a fill using `< >`. The final drum bar answers a sounding bar with at least two attacks and at least one new sound or attack. A change to another instrument alone leaves the fill open.",
         "Tests live in the brief (`tests`): the starter fails, two pieces pass (a four-bar intro with a tom fill; an eight-bar intro with sixteenth hats and a crash), two fail (no backbeat; too fast). Check with `bun run content:check C0`.",
         "The prose brief (`brief.mdx`) is optional in Wave 2: the brief string in capstones.ts is what the app shows.",
       ],

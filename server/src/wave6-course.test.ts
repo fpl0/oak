@@ -441,6 +441,34 @@ describe("d1: the promoted fact decks reach a learner already past their lessons
 });
 
 describe("d19: the gym slot on review-only days", () => {
+  test("a review-only day advances the slot once, extra practice after the gym adds no day", async () => {
+    const h = await seeded("C3 released");
+    try {
+      const me = new SimLearner(h, real);
+      const gym = await ok<{ next: { gymId: string } }>(h, "GET", "/api/gym");
+      const start = (kind: "gym" | "review", mapItemId: string | null) =>
+        ok<Session>(h, "POST", "/api/session/start", { kind, mapItemId, targetMinutes: 20 });
+      const session = await start("gym", gym.next.gymId);
+      await me.gymDay(session.id);
+      await me.endSession(session.id);
+      const review = async () => {
+        h.clock.advance(15 * 60_000);
+        return me.endSession((await start("review", null)).id);
+      };
+      await review();
+      for (let day = 1; day <= 4; day++) {
+        h.clock.advance(86_400_000);
+        await review();
+        const summary = await review();
+        expect([day, summary.next?.kind === "gym"]).toEqual([day, day === 4]);
+      }
+      h.clock.advance(86_400_000);
+      expect((await me.today()).kind).toBe("gym");
+    } finally {
+      await h.close();
+    }
+  }, 90_000);
+
   test("reviews-only sessions count towards the every-5th-session slot", () => {
     const history = ["U07.L01", "U07.L02", "GYM.01", "U07.L03"];
     expect(transcriptionSlotDue(history, null, 0)).toBe(false);

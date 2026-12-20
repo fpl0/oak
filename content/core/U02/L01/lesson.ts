@@ -20,11 +20,11 @@ const ROLL_KEYS = { roll: true, staff: false, keyboard: true } as const;
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 /** The hook: a line that climbs through three octaves of C and falls back, over the band. */
-const HOOK = mel("<[c3 ~ c4 c5] [~ c5 c4 c3]>");
+const HOOK = mel("<[c3@2 ~ c3 c4 ~ c5@2] [~ c5 c5 c4 ~ c4 c3@2]>", '.gain(".9 .7 .85 .7")');
 
 export default defineLesson({
   id: "U02.L01",
-  version: 4,
+  version: 9,
   title: "High & Low",
   objective: "I can hear which of two notes is higher and move a line up or down by an octave in code.",
   key: { tonic: "C", mode: "major" },
@@ -49,14 +49,22 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "up-and-down",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
           "Listen for how many different heights the piano uses over the two bars. Let your hand rise as it climbs and sink as it falls.",
         skills: [{ skill: "P01", w: 1 }],
         hints: null,
         tests: [],
-        items: [{ code: HOOK, caption: "Bar 1 climbs; bar 2 takes the same steps back down.", bars: 2 }],
+        recallCue:
+          "Point to each height in the air as you replay the piano line in your head. How many different numbers will you need after the letter?",
+        items: [
+          {
+            code: HOOK,
+            caption: "A piano call and reply over the band. Trace each change of height.",
+            bars: 2,
+          },
+        ],
       },
     },
     {
@@ -125,11 +133,11 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Change the number after one `c` at a time, and listen after each change. Then answer the two questions below: which change makes a note higher, and how many different heights the line plays.",
+          "Play the original line and count how many different rows it uses on the roll. Change the first `c3` to `c4` and play again. Which way did the first note move?",
         skills: [{ skill: "P01", w: 1 }],
         feedbackText: {
           "investigate.wrong":
-            "Not quite. Change one number at a time and watch the roll. Then count the heights, not the notes: a height that comes back counts once.",
+            "Use Restore starter if you changed the line. Watch how the first note moves when you add 1 to its number. Count each row of the original line once.",
         },
         hints: ladder(
           "Change one number, listen, and compare with before. When the number went up, did the note go up or down?",
@@ -152,7 +160,7 @@ export default defineLesson({
           {
             q: "number",
             prompt:
-              "How many different heights does `c3 c4 c5 c4` play? A height that comes back counts once.",
+              "How many different heights were in the original line `c3 c4 c5 c4`? A height that comes back counts once.",
             correct: 3,
           },
         ],
@@ -184,7 +192,7 @@ export default defineLesson({
         version: 1,
         role: "check",
         prompt:
-          "Lift the line: make each number after a `c` one bigger, so `c2` becomes `c3` and `c3` becomes `c4`. Keep the letters and the `~` where they are. Done when all three notes play one number higher.",
+          "Raise every C by one number. For example, `c2` becomes `c3`. Keep the rest `~` on beat 2 and listen for the jump on the last beat.",
         skills: [{ skill: "P01", w: 1 }],
         code: { starter: mel("⟪c2 ~ c2 c3⟫") },
         reference: { solutions: [mel("c3 ~ c3 c4")], bars: 1 },
@@ -209,6 +217,12 @@ export default defineLesson({
         srs: [{ family: "fam.pit.compare", mode: "evidence-only" }],
         tests: [
           { name: "reference", response: { code: mel("c3 ~ c3 c4") }, expect: "pass" },
+          {
+            name: "a bare C sounds as C3",
+            response: { code: mel("c ~ c3 c4") },
+            expect: "pass",
+            feedback: ["code.octave-default"],
+          },
           {
             name: "same notes, a little softer",
             response: { code: mel("c3 ~ c3 c4", ".gain(.8)") },
@@ -244,6 +258,7 @@ export default defineLesson({
     {
       id: "S6",
       kind: "ear",
+      earTrials: 6,
       title: "Higher or lower?",
       minutes: 1.5,
       graded: true,
@@ -254,7 +269,7 @@ export default defineLesson({
         version: 1,
         role: "check",
         prompt:
-          "Listen to two notes, one after the other. Pick whether the second note is higher than the first, lower, or the same note. Six pairs in all.",
+          "Listen to two notes, one after the other. Pick whether the second note is higher than the first, lower, or the same note.",
         skills: [{ skill: "E02", w: 1 }],
         hints: [
           {
@@ -290,10 +305,10 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "riff-three-heights",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Write the riff that opens your song: a piano riff on the `mel:` line that plays `c` at **three or more** different heights, such as `c3`, `c4` and `c5`. It plays the first four bars, in place of Oak's tune. Done when at least three different numbers follow the `c`s.",
+          "Write a piano riff for the opening four bars on `mel:`. Play C at three or more different heights. Try `c3`, `c4` and `c5` in any order. Leave a rest if you want to hear each jump more clearly.",
         skills: [{ skill: "P01", w: 1 }],
         code: { starter: mel("c3 ~ c4 ~") },
         bars: [1, 4],
@@ -301,12 +316,12 @@ export default defineLesson({
         rubric: [
           {
             id: "three-heights",
-            label: "Three or more different pitches on the `mel:` line",
+            label: "C sounds at three different heights on `mel:`",
             required: true,
             skills: ["P01"],
-            rule: "distinct-pitches",
-            track: "@melody",
-            min: 3,
+            rule: "custom",
+            fn: "first-riff",
+            params: { part: "octaves" },
           },
           {
             id: "space",
@@ -353,6 +368,17 @@ export default defineLesson({
             response: { code: mel("c3 ~ c4 ~") },
             expect: "fail",
             feedback: ["rubric.unmet"],
+          },
+          {
+            name: "three letters instead of three Cs",
+            response: { code: mel("c4 e4 g4 ~") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "descending with space",
+            response: { code: mel("c5 c4 ~ c3") },
+            expect: "pass",
           },
         ],
       },

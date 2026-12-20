@@ -80,7 +80,7 @@ export function standardLadderPassed(stage: StandardCodeStage, result: GradeResu
 
 export interface StandardLadderGradeRequest {
   item: StandardLadderItem & { stage: StandardCodeStage };
-  song: SongDef;
+  song: SongLadderGradeRequest["song"];
   /** The learner's whole transcription code. */
   code: string;
   ctx: SongLadderGradeRequest["ctx"];
@@ -166,25 +166,12 @@ export function songFormOf(
   });
 }
 
-/**
- * Grades a form map (contracts §6.6 CF-T "form map correct"): a section counts when it starts on the right bar and
- * carries the right label by shape, so `A A B A`, `verse verse bridge verse` and `X X Y X` are the same answer. A
- * section in the wrong place costs its own credit and, as an extra section, lowers the score through the count.
- */
-export function gradeFormMap(
-  answer: FormMapAnswer,
-  song: Pick<SongDef, "answerKey">,
-  pass: number = STANDARD_LADDER_PASS.form,
+function scoreFormMap(
+  given: readonly { label: string; bar: number }[],
+  sections: readonly { label: string; bars: [number, number] }[],
+  pass: number,
 ): FormMapResult {
-  const key = formMapKey(song);
-  if (!key) throw new RangeError("@oak/grader: the song has no form map (answerKey.sections)");
-  const sections = song.answerKey.sections ?? [];
-  const n = Math.min(answer.sections.length, answer.bars.length);
-  const given = Array.from({ length: n }, (_, i) => ({
-    label: answer.sections[i] as string,
-    bar: answer.bars[i] as number,
-  }));
-  const expected = key.letters;
+  const expected = formLetters(sections.map((s) => s.label));
   const got = formLetters(given.map((g) => g.label));
   // Compare shapes on the sections both sides have: letters by first appearance over the aligned starts only, so
   // one missing boundary does not rename every later section.
@@ -207,9 +194,39 @@ export function gradeFormMap(
       ok: hit !== null && labelOk,
     };
   });
-  const starts = new Set(key.bars);
+  const starts = new Set(sections.map((s) => s.bars[0]));
   const extra = given.filter((g) => !starts.has(g.bar)).map((g) => g.bar);
   const right = rows.filter((r) => r.ok).length;
   const score = right / Math.max(sections.length, given.length, 1);
   return { score, passed: score >= pass - 1e-9, expected, got, sections: rows, extra };
+}
+
+/**
+ * Grades a form map (contracts §6.6 CF-T "form map correct"): a section counts when it starts on the right bar and
+ * carries the right label by shape, so `A A B A`, `verse verse bridge verse` and `X X Y X` are the same answer. A
+ * section in the wrong place costs its own credit and, as an extra section, lowers the score through the count.
+ * When `answerKey.altForms` lists alternative defensible label sequences over the same boundaries, the highest
+ * scoring reading is used.
+ */
+export function gradeFormMap(
+  answer: FormMapAnswer,
+  song: Pick<SongDef, "answerKey">,
+  pass: number = STANDARD_LADDER_PASS.form,
+): FormMapResult {
+  const key = formMapKey(song);
+  if (!key) throw new RangeError("@oak/grader: the song has no form map (answerKey.sections)");
+  const sections = song.answerKey.sections ?? [];
+  const n = Math.min(answer.sections.length, answer.bars.length);
+  const given = Array.from({ length: n }, (_, i) => ({
+    label: answer.sections[i] as string,
+    bar: answer.bars[i] as number,
+  }));
+  let best = scoreFormMap(given, sections, pass);
+  for (const alt of song.answerKey.altForms ?? []) {
+    if (alt.length !== sections.length) continue;
+    const altSections = sections.map((s, i) => ({ ...s, label: alt[i] as string }));
+    const cand = scoreFormMap(given, altSections, pass);
+    if (cand.score > best.score || (cand.passed && !best.passed)) best = cand;
+  }
+  return best;
 }

@@ -28,8 +28,8 @@ const ladder = (nudge: string, pointer: string, partial: string): HintLadder => 
   "auto",
 ];
 
-/** The lesson's shape: a minor chord on C with one more 3rd on top (C Eb G Bb), gaps 3 4 3. */
-const SHAPE = "[c3,eb3,g3,bb3]";
+/** The lesson's shape: a minor chord on C with one more 3rd on top (C Eb G Bb), gaps 3 4 3, in octave 4 so downward transpositions stay ≥ C3. */
+const SHAPE = "[c4,eb4,g4,bb4]";
 /** A `chords:` line: notes, then anything between them and the sound (a move, a rhythm), then the sound. */
 const chords = (notes: string, chain = "", sound = "piano", tail = "") =>
   `chords: note("${notes}")${chain}.s("${sound}")${tail}`;
@@ -46,7 +46,7 @@ const HOOK = code(
 
 /** S2: the hook's four chords, voice-led (each note to the nearest note of the next chord), and parallel. */
 const VOICE_LED = code(
-  chords("<[c3,eb3,g3,bb3] [c3,eb3,f3,ab3] [db3,eb3,gb3,bb3] [db3,f3,ab3,bb3]>", "", "rhodes"),
+  chords("<[c4,eb4,g4,bb4] [c4,eb4,f4,ab4] [db4,eb4,gb4,bb4] [db4,f4,ab4,bb4]>", "", "rhodes"),
 );
 const PARALLEL = code(chords(SHAPE, '.transpose("<0 5 3 -2>")', "rhodes"));
 const SHAPE_ONCE = code(chords(SHAPE, "", "rhodes"));
@@ -57,17 +57,18 @@ const S4_REFERENCE = code(chords(SHAPE, `.transpose("${MOVES}")`));
 const S4_STARTER = code(chords(SHAPE));
 const s4 = (chain: string, notes = SHAPE, tail = "") => code(chords(notes, chain, "piano", tail));
 /** The S4 target written out bar by bar: C Eb G Bb, Bb Db F Ab, Eb Gb Bb Db, F Ab C Eb. */
-const BY_HAND = "<[c3,eb3,g3,bb3] [bb2,db3,f3,ab3] [eb3,gb3,bb3,db4] [f3,ab3,c4,eb4]>";
+const BY_HAND = "<[c4,eb4,g4,bb4] [bb3,db4,f4,ab4] [eb4,gb4,bb4,db5] [f4,ab4,c5,eb5]>";
 
 /** S5: parallel minor triads on C, A, F, G, and the key's own triads on the same roots (C Am F G). */
-const PARALLEL_TRIADS = code(chords("[c3,eb3,g3]", '.transpose("<0 -3 5 7>")'));
-const KEY_TRIADS = code('chords: n("[0,2,4]").add(n("<0 5 3 4>")).scale("C3:major").s("piano")');
-const C_MINOR = code(chords("[c3,eb3,g3]"));
+const PARALLEL_TRIADS = code(chords("[c4,eb4,g4]", '.transpose("<0 -3 5 7>")'));
+const KEY_TRIADS = code('chords: n("[0,2,4]").add(n("<0 5 3 4>")).scale("C4:major").s("piano")');
+const C_MINOR = code(chords("[c4,eb4,g4]"));
 
 /** The Make: the shape struck on every "and", standing still. */
 const MAKE_STARTER = code(chords(SHAPE, '.struct("[~ x]*4")', "rhodes"));
 
 const DRUMS = { band: "band.axis-4bar", tracks: ["drums"] } as const;
+const DRUMS_STRAIGHT = { band: "band.axis-4bar", tracks: ["drums"], feel: "straight" } as const;
 const NONE = { roll: false, staff: false, keyboard: false } as const;
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
 const KEYS = { roll: true, staff: false, keyboard: true } as const;
@@ -82,7 +83,7 @@ const sameShape = (minShifts: number) =>
 
 export default defineLesson({
   id: "U06.L13",
-  version: 2,
+  version: 4,
   title: "Parallel Chords",
   objective:
     "I can move one chord shape by half steps, so every chord keeps its colour and the loop leaves the key.",
@@ -100,7 +101,7 @@ export default defineLesson({
       kind: "listen",
       title: "One colour, four places",
       minutes: 0.5,
-      ui: { panels: ROLL, band: DRUMS },
+      ui: { panels: ROLL, band: DRUMS_STRAIGHT },
       example: { id: "hook", code: HOOK, bars: 4 },
       exercise: {
         kind: "listen",
@@ -140,15 +141,15 @@ export default defineLesson({
           ui: "choice",
           layout: "audio-cards",
           options: [
-            { id: "close", label: "Card A", audio: VOICE_LED },
-            { id: "block", label: "Card B", audio: PARALLEL },
+            { id: "close", label: "Card A", audio: VOICE_LED, audioBars: 4 },
+            { id: "block", label: "Card B", audio: PARALLEL, audioBars: 4 },
           ],
         },
         correct: { choice: ["block"] },
         srs: [{ family: "fam.har.motion", mode: "seed" }],
         feedbackText: {
           "id.wrong":
-            "Card A keeps its notes close: from bar 1 to bar 2 the C and the Eb stay put. Card B lifts all four notes together. Play both again.",
+            "Not that one. Follow the top notes into bar 2: in one card some notes stay put while the chord shifts, and in the other the whole stack slides together.",
         },
         tests: [
           { name: "card B", response: { answer: { choice: ["block"] } }, expect: "pass" },
@@ -166,7 +167,7 @@ export default defineLesson({
       kind: "investigate",
       title: "How far it slides",
       minutes: 1,
-      ui: { panels: KEYS, band: DRUMS },
+      ui: { panels: KEYS, band: DRUMS_STRAIGHT },
       example: { id: "how-far", code: HOOK, bars: 4 },
       exercise: {
         kind: "run-investigate",
@@ -259,7 +260,7 @@ export default defineLesson({
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         feedbackText: {
           "harmony.pcset":
-            "Bar {bar}: your chord has {got}; the target has {exp}. Count the half steps from the first chord to that bar's chord, and mind which way it moves.",
+            "Bar {bar}: your chord has {got}, which does not match the target's chord. Count the half steps from the first chord to that bar's chord, and mind which way it moves.",
           "rubric.unmet": "{label}: not yet. {detail}.",
         },
         hints: ladder(
@@ -277,7 +278,7 @@ export default defineLesson({
           { name: "moved with .add()", response: { code: s4(`.add(note("${MOVES}"))`) }, expect: "pass" },
           {
             name: "an octave higher, quieter",
-            response: { code: s4(`.transpose("${MOVES}")`, "[c4,eb4,g4,bb4]", ".gain(.6)") },
+            response: { code: s4(`.transpose("${MOVES}")`, "[c5,eb5,g5,bb5]", ".gain(.6)") },
             expect: "pass",
           },
           { name: "unchanged", response: { code: S4_STARTER }, expect: "fail", feedback: ["code.unchanged"] },
@@ -302,7 +303,7 @@ export default defineLesson({
           {
             name: "the right chords, each in the inversion nearest the last",
             response: {
-              code: code(chords("<[c3,eb3,g3,bb3] [bb2,db3,f3,ab3] [bb2,db3,eb3,gb3] [c3,eb3,f3,ab3]>")),
+              code: code(chords("<[c4,eb4,g4,bb4] [bb3,db4,f4,ab4] [bb3,db4,eb4,gb4] [c4,eb4,f4,ab4]>")),
             },
             expect: "fail",
             feedback: ["rubric.unmet"],
@@ -336,14 +337,14 @@ export default defineLesson({
           ui: "choice",
           layout: "audio-cards",
           options: [
-            { id: "parallel", label: "Card A", audio: PARALLEL_TRIADS },
-            { id: "in-key", label: "Card B", audio: KEY_TRIADS },
+            { id: "parallel", label: "Card A", audio: PARALLEL_TRIADS, audioBars: 4 },
+            { id: "in-key", label: "Card B", audio: KEY_TRIADS, audioBars: 4 },
           ],
         },
         correct: { choice: ["parallel"] },
         feedbackText: {
           "id.wrong":
-            "Card B moves major and minor chords inside the key: its colour changes as it goes. Card A keeps one minor shape on every root. Play both again.",
+            "Not that one. Listen to the mood of each chord in turn: in one card the colour shifts between major and minor, while in the other every chord keeps the same colour.",
         },
         tests: [
           { name: "card A", response: { answer: { choice: ["parallel"] } }, expect: "pass" },
@@ -361,7 +362,7 @@ export default defineLesson({
       kind: "make",
       title: "Your sliding loop",
       minutes: 2.75,
-      ui: { panels: KEYS, band: DRUMS },
+      ui: { panels: KEYS, band: DRUMS_STRAIGHT },
       exercise: {
         kind: "code-make",
         id: "your-sliding-loop",

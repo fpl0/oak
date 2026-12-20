@@ -2,9 +2,10 @@
 // template…". The server keeps the saved version's tempo, meter and sounds and none of its notes (templateOfCode,
 // X7), and the result is shown read-only, so the learner sees exactly what their Blank or template writes.
 import type { UserTemplate } from "@oak/api";
-import { ChevronDown } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { FilePlus2, LayoutTemplate } from "lucide-react";
+import { useState } from "react";
 import { errorWords } from "../lib/error-words.ts";
+import { ActionMenu } from "../ui/kit/ActionMenu.tsx";
 import { Button } from "../ui/kit/Button.tsx";
 import { Dialog } from "../ui/kit/Dialog.tsx";
 import type { EditorSlotProps } from "./editor-slots.ts";
@@ -15,71 +16,24 @@ import { useTemplateCreate } from "./templates-queries.ts";
 type Mode = "blank" | "template";
 
 export function MakeBlankButton({ sketch, version, liveCode }: EditorSlotProps) {
-  const [menu, setMenu] = useState(false);
   const [mode, setMode] = useState<Mode | null>(null);
-  const ids = useId();
-  const wrap = useRef<HTMLDivElement>(null);
-
-  // The menu closes on Escape and on a click outside it.
-  useEffect(() => {
-    if (!menu) return;
-    const onDown = (e: PointerEvent) => {
-      if (!wrap.current?.contains(e.target as Node)) setMenu(false);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setMenu(false);
-    };
-    document.addEventListener("pointerdown", onDown);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("pointerdown", onDown);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [menu]);
-
-  const pick = (m: Mode) => {
-    setMenu(false);
-    setMode(m);
-  };
-
   return (
-    <div ref={wrap} className="relative">
-      <Button
-        size="sm"
-        variant="ghost"
-        aria-haspopup="menu"
-        aria-expanded={menu}
-        aria-controls={`${ids}-menu`}
-        onClick={() => setMenu((v) => !v)}
-        icon={<ChevronDown aria-hidden className="size-3.5" />}
-      >
-        {TEMPLATE_COPY.menu}
-      </Button>
-      {menu ? (
-        <div
-          id={`${ids}-menu`}
-          role="menu"
-          aria-label={TEMPLATE_COPY.menu}
-          className="absolute right-0 z-20 mt-1 flex min-w-56 flex-col rounded-control border border-border bg-surface p-1 shadow-lg"
-        >
-          <button
-            type="button"
-            role="menuitem"
-            className="rounded-control px-3 py-2 text-left text-sm hover:bg-surface-2"
-            onClick={() => pick("blank")}
-          >
-            {TEMPLATE_COPY.makeBlank}
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            className="rounded-control px-3 py-2 text-left text-sm hover:bg-surface-2"
-            onClick={() => pick("template")}
-          >
-            {TEMPLATE_COPY.saveTemplate}
-          </button>
-        </div>
-      ) : null}
+    <div>
+      <ActionMenu
+        label={TEMPLATE_COPY.menu}
+        items={[
+          {
+            label: TEMPLATE_COPY.makeBlank,
+            icon: <FilePlus2 aria-hidden className="size-4 text-accent" />,
+            run: () => setMode("blank"),
+          },
+          {
+            label: TEMPLATE_COPY.saveTemplate,
+            icon: <LayoutTemplate aria-hidden className="size-4 text-accent" />,
+            run: () => setMode("template"),
+          },
+        ]}
+      />
       <Dialog
         open={mode !== null}
         onClose={() => setMode(null)}

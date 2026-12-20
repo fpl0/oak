@@ -2,13 +2,14 @@
 // note roles; `notates` (C3) through @oak/notation with `approximate = false`; a rule read on one section or bar
 // window (`RubricRuleBase.section`, feature `rubric.section`); and the Wave 5 fields of `ends-on-degree` (`over`),
 // `degree-set` (`anyOf`) and `blues-form` (`choruses`, `quickChangeOk`). Every detail line names the actual fault.
-import type { NEvent, Rat, RubricRule, SectionRef, SwingSpec } from "@oak/content-kit";
+import type { Degree, NEvent, Rat, RubricRule, SectionRef, SwingSpec } from "@oak/content-kit";
 import { R, rat } from "@oak/content-kit";
-import { buildScore, leadSheetInput } from "@oak/notation";
+import { buildScore, leadSheetInput, staffSwingOf } from "@oak/notation";
 import type { ChordId, KeySpec } from "@oak/theory";
 import {
   chordOf,
   degreeOf,
+  degreeSemitones,
   jazzBlues,
   METERS,
   parseChordSymbol,
@@ -27,7 +28,7 @@ import { bluesForm, chordPerBar, romanShown, slotAt } from "../analyze/chords.ts
 import { mod12, pitched } from "../analyze/events.ts";
 import { keyOf } from "../analyze/key.ts";
 import { resolveSection, sectionsFromAst } from "../analyze/sections.ts";
-import { swingRatio } from "../analyze/swing.ts";
+import { trackSwing } from "../analyze/swing.ts";
 import { selectTrack } from "../analyze/tracks.ts";
 import { bassNotes } from "../analyze/wave5-views.ts";
 import { diag } from "../feedback/catalog.ts";
@@ -55,7 +56,13 @@ export function bassLineRule(
   ) => import("../analyze/chords.ts").ChordSlot[],
 ): RuleEval {
   const bass = pitched(selectTrack(n, r.track));
-  if (bass.length === 0) return { ok: false, detail: `no bass notes on ${r.track}` };
+  if (bass.length === 0)
+    return {
+      ok: false,
+      detail: r.track.startsWith("@")
+        ? `no bass notes on the ${r.track.slice(1)} line`
+        : `no bass notes on ${r.track}`,
+    };
   const key = keyOf(n.all, ctx.key ?? null);
   const slots = slotsOf(n, r.harmony, { exclude: r.track });
   if (!slots.some((s) => s.chord)) return { ok: false, detail: "no chords to play the bass against" };
@@ -132,12 +139,7 @@ export function bassLineRule(
  */
 export function sketchSwing(events: readonly NEvent[], ctx: RubricContext): SwingSpec | null {
   if (ctx.swing) return ctx.swing;
-  for (const sub of [8, 16] as const) {
-    const m = swingRatio(events, ctx.meter, sub);
-    if (m.n >= 4 && m.cls !== "straight" && Number.isFinite(m.ratio))
-      return { subdivision: sub, amount: Math.round(((m.ratio - 1) / (m.ratio + 1)) * 1000) / 1000 };
-  }
-  return null;
+  return staffSwingOf([trackSwing(events, ctx.meter)]);
 }
 
 /**
@@ -324,9 +326,15 @@ export function scopeToSection(
 export function unscope(e: RuleEval, ref: SectionRef, from: number): RuleEval {
   const where = e.where?.bar !== undefined ? { ...e.where, bar: e.where.bar + from } : e.where;
   const prefix = sectionText(ref);
+  // A location in the prose must agree with the jump target, too. In particular
+  // a missed first downbeat in the bridge is bar 17 of AABA, not bar 1.
+  const detail =
+    from && where?.bar !== undefined && e.where?.bar !== undefined
+      ? e.detail.replace(new RegExp(`\\b(bar )${e.where.bar}\\b`, "gi"), (_, word) => word + where.bar)
+      : e.detail;
   return {
     ...e,
-    detail: `${prefix.charAt(0).toUpperCase()}${prefix.slice(1)}: ${e.detail}`,
+    detail: `${prefix.charAt(0).toUpperCase()}${prefix.slice(1)}: ${detail}`,
     ...(where ? { where } : {}),
     ...(e.extra
       ? {
@@ -381,9 +389,19 @@ export function degreeAnyOf(
   anyOf: readonly string[],
   min: number,
 ): { ok: boolean; count: number; detail: string } {
-  const degs = pitched(events).map((e) => degreeOf(e.midi, key).degree as string);
-  const count = degs.filter((d) => anyOf.includes(d)).length;
-  const names = anyOf.map((d) => d.replace(/^b/, "♭").replace(/^#/, "♯")).join(" or ");
+  const want = new Set<number>();
+  const labels: string[] = [];
+  for (const d of anyOf) {
+    const semi = mod12(degreeSemitones(d as Degree));
+    if (want.has(semi)) continue;
+    want.add(semi);
+    labels.push(d.replace(/^b/, "♭").replace(/^#/, "♯"));
+  }
+  const count = pitched(events).filter((e) => want.has(degreeOf(e.midi, key).semitones)).length;
+  const names =
+    labels.length <= 2
+      ? labels.join(" or ")
+      : `${labels.slice(0, -1).join(", ")} or ${labels[labels.length - 1]}`;
   return {
     ok: count >= min,
     count,
@@ -447,6 +465,19 @@ const JAZZ_NUMERALS: readonly (readonly string[])[] = [
  * A missed bar of a jazz blues, said against the jazz chart (Wave 7 integration; build-author-capstones-jazz-a): the
  * standard twelve-bar plan said "bar 8 should stay on I (F7); it is I (F7)" to U11's blues under a jazz brief.
  */
+/** Format a blues-plan numeral reflecting the chord's actual triad quality (e.g. Bm on #IV is ♯iv, not ♯iv°). */
+function bluesGotNumeral(per: ChordId, k: KeySpec): string {
+  const planNum = PLAN_NUMERAL[mod12(per.rootPc - pcOf(k.tonic))];
+  const q = triadCore(per).quality;
+  if (!planNum) return romanShown(romanOf(per, k));
+  const acc = planNum.startsWith("♯") ? "♯" : planNum.startsWith("♭") ? "♭" : "";
+  const letters = planNum.replace(/^[♯♭]/, "").replace(/°$/, "");
+  if (q === "maj") return `${acc}${letters.toUpperCase()}`;
+  if (q === "min") return `${acc}${letters.toLowerCase()}`;
+  if (q === "dim") return `${acc}${letters.toLowerCase()}°`;
+  if (q === "aug") return `${acc}${letters.toUpperCase()}+`;
+  return romanShown(romanOf(per, k));
+}
 function jazzBluesMiss(
   wrongBars: readonly number[],
   slots: readonly ChordSlot[],
@@ -465,23 +496,23 @@ function jazzBluesMiss(
   const want = nums.map((n, j) => `${n} (${names[j] ?? ""})`).join(" then ");
   const prev = i === 0 ? null : (JAZZ_NUMERALS[i - 1] ?? []).join(" ");
   const verb = i === 0 ? "be" : prev === nums.join(" ") ? "stay on" : "move to";
-  const per = chordPerBar(slots, bar)[bar - 1] ?? null;
-  // The numeral by root and triad quality, as the twelve-bar text says it (F7 in F is I, never V7/IV).
-  const planNum = per ? PLAN_NUMERAL[mod12(per.rootPc - pcOf(k.tonic))] : undefined;
-  const q = per ? triadCore(per).quality : null;
-  const num = !per
-    ? ""
-    : planNum && /^[IV]+$/.test(planNum) && q !== "maj"
-      ? q === "min"
-        ? planNum.toLowerCase()
-        : q === "dim"
-          ? `${planNum.toLowerCase()}°`
-          : romanShown(romanOf(per, k))
-      : (planNum ?? romanShown(romanOf(per, k)));
+  const b0 = bar - 1;
   // Sevenths written as the jazz chart writes them (I7, ii7), beside the chart's own numerals.
   const seventh: Record<string, string> = { "7": "7", m7: "7", maj7: "maj7", m7b5: "ø7", dim7: "7" };
-  const shown = per && !/\d/.test(num) ? `${num}${seventh[per.quality] ?? ""}` : num;
-  const got = per ? `${shown} (${toLeadSheet({ ...per, bassPc: per.rootPc })})` : "no chord";
+  const formatGot = (c: ChordId): string => {
+    // The numeral by root and triad quality, as the twelve-bar text says it (F7 in F is I, never V7/IV).
+    const num = bluesGotNumeral(c, k);
+    const shown = !/\d/.test(num) ? `${num}${seventh[c.quality] ?? ""}` : num;
+    return `${shown} (${toLeadSheet({ ...c, bassPc: c.rootPc })})`;
+  };
+  const distinct = [
+    ...new Set(
+      slots
+        .filter((s) => s.chord && R.lt(s.span[0], rat(b0 + 1)) && R.lt(rat(b0), s.span[1]))
+        .map((s) => formatGot(s.chord as ChordId)),
+    ),
+  ];
+  const got = distinct.length > 0 ? distinct.join(" then ") : "no chord";
   const more =
     wrongBars.length > 1 ? ` (and ${wrongBars.length - 1} more bar${wrongBars.length > 2 ? "s" : ""})` : "";
   return {
@@ -489,7 +520,7 @@ function jazzBluesMiss(
     value: 0,
     target: choruses,
     credit: Math.max(0, 1 - wrongBars.length / Math.max(12, windowBars)),
-    detail: `bar ${bar} of a jazz blues should ${verb} ${want}; it ${per ? `is ${got}` : "has no chord"}${more}`,
+    detail: `bar ${bar} of a jazz blues should ${verb} ${want}; it ${distinct.length > 0 ? `is ${got}` : "has no chord"}${more}`,
     where: { bar },
     extra: [diag("harmony.blues-bar", { bar, exp: want, got }, { bar })],
   };
@@ -588,17 +619,7 @@ export function bluesFormRule(
   const tonicPc = pcOf(k.tonic);
   const per = chordPerBar(slots, bar)[bar - 1] ?? null;
   // The numeral by root and triad quality: Gm7 on the fifth is v, never V.
-  const planNum = per ? PLAN_NUMERAL[mod12(per.rootPc - tonicPc)] : undefined;
-  const q = per ? triadCore(per).quality : null;
-  const gotNum = per
-    ? planNum && /^[IV]+$/.test(planNum) && q !== "maj"
-      ? q === "min"
-        ? planNum.toLowerCase()
-        : q === "dim"
-          ? `${planNum.toLowerCase()}°`
-          : romanShown(romanOf(per, k))
-      : (planNum ?? romanShown(romanOf(per, k)))
-    : null;
+  const gotNum = per ? bluesGotNumeral(per, k) : null;
   const prevWant = bar % 12 === 1 ? null : (plan[(bar - 2) % 12] ?? "").replace("7", "");
   const verb = bar % 12 === 1 ? "be" : prevWant === want ? "stay on" : "move to";
   const rootName = spellMidi(60 + mod12(tonicPc + wantSemis), { key: k }).name.replace(/-?\d+$/, "");

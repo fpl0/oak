@@ -144,7 +144,7 @@ describe("CF-T's sessions (contracts §6.6 CF-T, CF.md)", () => {
       ["CF-T.S1", "form-map", ["bass-1", "bass-2", "bass-3", "bass-4"], [], false],
       ["CF-T.S2", null, ["changes-1", "changes-2", "changes-3", "changes-4"], [], false],
       ["CF-T.S3", null, ["melody-1", "melody-2", "melody-3", "melody-4"], [], false],
-      ["CF-T.S4", null, [], ["roles", "form", "changes"], true],
+      ["CF-T.S4", null, [], ["roles", "form", "changes", "quote"], true],
     ]);
     expect(cft?.inGymSlots).toBe(true);
     expect(cft?.opensAfter).toEqual({ lessonsCompleted: ["U15.L01"] });
@@ -183,14 +183,16 @@ describe("CF-T's sessions (contracts §6.6 CF-T, CF.md)", () => {
         ]);
       }
   });
-  test("the release asks what the form told the learner; the S4 rubric is the arrangement's three lines", () => {
+  test("the release asks about form and S4 asks for one audible phrase of the tune", () => {
     expect(CAPSTONE_LINER_PROMPTS["CF-T"]).toBe("What did the form tell you before you wrote a note?");
     expect(CAPSTONE_LINER_SEEDS["CF-T"]?.length).toBe(3);
     expect(CF_T_ARRANGE_RUBRIC.map((r) => [r.id, r.rule, r.required])).toEqual([
       ["roles", "tracks", true],
       ["form", "form", true],
       ["changes", "custom", true],
+      ["quote", "custom", true],
     ]);
+    expect(CF_T_ARRANGE_RUBRIC.find((r) => r.id === "quote")?.skills).toEqual([]);
   });
 });
 
@@ -315,22 +317,34 @@ describe("CF-T.S4: the arrangement's rubric on the whole piece, with the song's 
     code: { starter: "" },
     rubric: CF_T_ARRANGE_RUBRIC,
   } as unknown as ExerciseOf<"compose-brief">;
-  const songForm = grader.songFormOf(STAND_IN) ?? [];
-  const gradeArrangement = (code: string) =>
-    grader.gradeExercise({
+  const gradeArrangement = async (code: string, song: SongDef = STAND_IN) => {
+    const meter = song.meter;
+    const heard = await grader.evaluateForGrading(`mel: ${song.answerKey.layers.melody}`, {
+      meter,
+      mode: "capstone",
+      bars: song.answerKey.bars,
+      lint: null,
+    });
+    if (!heard.ok) throw Error(heard.error.message);
+    const songMelody = grader
+      .normalize(heard, { meter })
+      .all.flatMap(({ onset, dur, midi }) => (midi === null ? [] : [{ onset, dur, midi }]));
+    return grader.gradeExercise({
       exercise,
       response: { code },
       ctx: {
         ...ctx,
         exerciseGlobalId: "CF-T/session-rubric",
         mode: "capstone",
-        key: STAND_IN.key,
-        meter: "4/4",
-        bpm: 132,
-        songForm,
+        key: song.key,
+        meter: song.meter,
+        bpm: song.bpm,
+        songForm: grader.songFormOf(song) ?? [],
+        songMelody,
         lint: lintCtx("CF-T.S4"),
       },
     });
+  };
   /** The learner's arrangement: one const per distinct section and track, as the skeleton writes it. */
   const arrangement = (o: { order?: string[]; drums?: boolean } = {}) => {
     const order = o.order ?? ["A", "A", "B", "A"];
@@ -358,7 +372,7 @@ describe("CF-T.S4: the arrangement's rubric on the whole piece, with the song's 
         : [
             'hats: s("rd*8").swingBy(1/3, 4).gain(.4)',
             'kick: s("bd ~ bd ~").gain(.7)',
-            'snare: s("~ sd ~ sd").velocity("1 .4 1 .4").gain(.5)',
+            'snare: s("~ sd ~ sd").gain(.25)',
           ]),
       `bass: ${arr("bass")}.scale("C2:major").s("upright").lpf(800)`,
       `chords: ${arr("chords")}.s("rhodes").gain(.5).room(.3)`,
@@ -367,6 +381,26 @@ describe("CF-T.S4: the arrangement's rubric on the whole piece, with the song's 
   };
   const failing = (r: GradeResult) => (r.rubric ?? []).filter((x) => !x.ok).map((x) => x.ruleId);
 
+  test("all three transcribed standards pass S4 with an AABA drum arrangement", async () => {
+    expect(cft?.song).toHaveLength(3);
+    for (const id of cft?.song ?? []) {
+      const song = (await import(join(REPERTOIRE, id.replace(/^song\./, ""), "song.ts"))).default as SongDef;
+      const code = song.answerKey.code.replace(
+        /^drums: .*$/m,
+        [
+          'const drumsA = s("bd ~ bd ~, ~ sd ~ sd, rd*8")',
+          'const drumsB = s("bd*4, ~ sd ~ sd, rd*8")',
+          "drums: arrange([8, drumsA], [8, drumsA], [8, drumsB], [8, drumsA]).gain(.4)",
+        ].join("\n"),
+      );
+      const r = await gradeArrangement(code, song);
+      expect([id, r.status, failing(r)]).toEqual([id, "pass", []]);
+      for (const vamp of ['note("c4 d4")', `n("0 2 4 2").scale("${song.key.tonic}4:major")`]) {
+        const blank = code.replace(/^mel: .*$/m, `mel: ${vamp}.s("piano")`);
+        expect([id, vamp, failing(await gradeArrangement(blank, song))]).toEqual([id, vamp, ["quote"]]);
+      }
+    }
+  });
   test("drums, bass, chords and melody in the song's own sections pass", async () => {
     const r = await gradeArrangement(arrangement());
     expect([r.status, failing(r)]).toEqual(["pass", []]);
@@ -377,6 +411,37 @@ describe("CF-T.S4: the arrangement's rubric on the whole piece, with the song's 
   });
   test("no drums fails `roles`", async () => {
     expect(failing(await gradeArrangement(arrangement({ drums: false })))).toEqual(["roles"]);
+  });
+  test("leave space, change register and answer the tune, keeping real parts audible", async () => {
+    const sparse = arrangement()
+      .replace(/^const melA = .*$/m, 'const melA = n("<~ [0 2 4 ~] ~ ~ 2 ~ ~ ~>")')
+      .replace(/^const melB = .*$/m, 'const melB = n("<~ ~ ~ [4 8] ~ ~ ~ ~>")');
+    expect(failing(await gradeArrangement(sparse))).toEqual(["quote"]);
+    const answered = sparse.replace(/^const melA = .*$/m, 'const melA = n("<~ [4 ~ 2 4] 2 3 2 ~ ~ ~>")');
+    expect((await gradeArrangement(answered)).status).toBe("pass");
+    const one = sparse.replace(/^(const mel[AB] = ).*$/gm, '$1n("0")');
+    expect(failing(await gradeArrangement(one))).toEqual(["roles", "quote"]);
+    const drumBass = answered.replace(/^bass: .*$/m, 'bass: s("bd*4")');
+    const bass = await gradeArrangement(drumBass);
+    expect(failing(bass)).toEqual(["roles"]);
+    expect(bass.rubric?.find((x) => x.ruleId === "roles")?.diag?.params.detail).toContain("Solo `bass`");
+    const pianoDrums = `${arrangement({ drums: false })}\ndrums: note("c4").s("piano")`;
+    const drums = await gradeArrangement(pianoDrums);
+    expect(failing(drums)).toEqual(["roles"]);
+    expect(drums.rubric?.find((x) => x.ruleId === "roles")?.diag?.params.detail).toContain("Solo `drums`");
+  });
+  test("a five-note pickup, transposed and moved to another bar, keeps the phrase by ear", async () => {
+    // G E G | E | F becomes A F# A | F# | G, beginning on beat four.
+    const quote = 'mel: note("<~ [~ ~ ~ a4] [~ f#4 a4 f#4] [~ ~ ~ g4] ~ ~ ~ ~>").s("rhodes")';
+    const moved = arrangement().replace(/^mel: .*$/m, quote);
+    expect(failing(await gradeArrangement(moved))).toEqual([]);
+    const wrongPitch = moved.replace("~ ~ ~ g4", "~ ~ ~ c4");
+    const wrongEntry = moved.replace("~ ~ ~ g4", "~ ~ g4 ~");
+    for (const miss of [wrongPitch, wrongEntry]) {
+      const report = await gradeArrangement(miss);
+      expect(failing(report)).toEqual(["quote"]);
+      expect(report.rubric?.find((r) => r.ruleId === "quote")?.diag?.params.detail).toContain("Tap where");
+    }
   });
   test("the song's sections and parts, but one chord throughout, fail `changes` (corrections pass, theory-g 3)", async () => {
     const one = arrangement()

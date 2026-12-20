@@ -179,7 +179,13 @@ export function FormPlanCard({
   form,
   onBars,
   bridgeChords,
+  opening,
+  heardBars,
+  children,
 }: {
+  opening: boolean;
+  heardBars: number;
+  children?: React.ReactNode;
   pattern: string;
   totalBars: number;
   form: PieceForm | null;
@@ -194,7 +200,7 @@ export function FormPlanCard({
           <li
             key={`${b.letter}-${i}`}
             data-letter={b.letter}
-            data-state={b.ok ? "ok" : b.have ? "other" : "missing"}
+            data-state={b.ok ? "ok" : b.have ? "other" : opening && !i ? "draft" : "missing"}
             className={clsx(
               "flex min-w-0 flex-col gap-1 rounded-control border px-2 py-1.5",
               b.ok ? "border-accent/50 bg-lane-in" : "border-dashed border-border",
@@ -202,10 +208,18 @@ export function FormPlanCard({
           >
             <span className="flex items-baseline justify-between gap-1">
               <span className="font-display text-h3">{b.letter}</span>
-              <BarButton from={b.from} to={b.to} onBars={onBars} />
+              <BarButton from={b.from} to={b.to} onBars={b.to <= heardBars ? onBars : undefined} />
             </span>
             <span className="text-text-2">
-              {b.bridge ? "The bridge" : b.have ? b.have.text : "Not written yet"}
+              {opening && i === 0
+                ? "A chords playing"
+                : b.bridge
+                  ? "The bridge"
+                  : b.have
+                    ? b.have.text
+                    : b.to <= heardBars
+                      ? "To arrange"
+                      : "Not written yet"}
               {b.have && !b.ok ? ` (reads as ${b.have.letter})` : ""}
             </span>
           </li>
@@ -216,6 +230,7 @@ export function FormPlanCard({
           The bridge plays {bridgeChords}.
         </p>
       )}
+      {children}
     </CardFrame>
   );
 }
@@ -476,9 +491,10 @@ export function MixCard({
   const { oak } = useWorkbenchServices();
   const rows = mixRows(n, bars, code);
   const meter = useRef<MasterMeter | null>(null);
+  const measurement = useRef(0);
   const mounted = useRef(true);
   const [measuring, setMeasuring] = useState(false);
-  const [reading, setReading] = useState<MasterReading | null>(null);
+  const [reading, setReading] = useState<{ code: string; value: MasterReading } | null>(null);
   // The parts measured from renders (each part alone, then the whole): the level that reaches the ears.
   const partsAbort = useRef<AbortController | null>(null);
   const [parts, setParts] = useState<
@@ -492,32 +508,48 @@ export function MixCard({
     mounted.current = true;
     return () => {
       mounted.current = false;
-      meter.current?.stop();
+      measurement.current++;
+      meter.current?.dispose();
+      meter.current = null;
       partsAbort.current?.abort();
     };
   }, []);
+  // Discard any in-flight or stale live reading when the draft changes (matches MasterCard).
+  useEffect(() => {
+    measurement.current++;
+    meter.current?.dispose();
+    meter.current = null;
+    setMeasuring(false);
+    setReading((prev) => (prev && prev.code === code ? prev : null));
+  }, [code]);
   const measure = async () => {
     if (measuring) {
-      meter.current?.stop();
+      if (meter.current?.measuring) meter.current.stop();
+      else {
+        measurement.current++;
+        setMeasuring(false);
+      }
       return;
     }
+    const seq = ++measurement.current;
+    const src = code;
+    const stale = () => !mounted.current || measurement.current !== seq;
+    setMeasuring(true);
     try {
       await oak.unlock();
+      if (stale()) return;
       meter.current ??= createMasterMeter(oak.ctx, { pre: oak.master.input, post: oak.master.analyser });
-      setMeasuring(true);
-      try {
-        const r = await meter.current.measure({ seconds: 12 });
-        if (mounted.current) setReading(r);
-      } finally {
-        if (mounted.current) setMeasuring(false);
-      }
+      const r = await meter.current.measure({ seconds: 12 });
+      if (stale()) return;
+      setReading({ code: src, value: r });
     } catch (e) {
-      if (!mounted.current) return;
-      setMeasuring(false);
+      if (stale()) return;
       toast.error(
         "The meter didn't start",
         e instanceof Error ? e.message.replace(/@oak\/\S+/g, "") : undefined,
       );
+    } finally {
+      if (!stale()) setMeasuring(false);
     }
   };
   const measureParts = async () => {
@@ -679,10 +711,10 @@ export function MixCard({
           {parts.text}
         </p>
       )}
-      {reading && (
+      {reading && reading.code === code && (
         <p className="text-text-2 tabular-nums" data-testid="mix-reading">
-          Measured {Math.round(reading.seconds)} s: average {levelText(reading.levelDb)}, loudest moment{" "}
-          {levelText(reading.outPeakDb)}. {limiterWords(reading)}
+          Measured {Math.round(reading.value.seconds)} s: average {levelText(reading.value.levelDb)}, loudest
+          moment {levelText(reading.value.outPeakDb)}. {limiterWords(reading.value)}
         </p>
       )}
     </CardFrame>

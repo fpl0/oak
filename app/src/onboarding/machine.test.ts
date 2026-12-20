@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { OnboardingState } from "@oak/api";
+import type { OnboardingState, OnboardingStep } from "@oak/api";
 import { createActor } from "xstate";
 import {
   canVisit,
@@ -18,6 +18,7 @@ import {
   applyEdited,
   applyQuiet,
   applySkip,
+  listenNow,
   type OnboardingContext,
   onboardingMachine,
   patchOf,
@@ -29,6 +30,36 @@ const ctx = (over: Partial<OnboardingContext> = {}): OnboardingContext => ({
   ...over,
 });
 
+test("one Quiet mode choice preserves the first note, actual setup work and the learner’s edit", () => {
+  const prefs = ctx({ step: "prefs", firstEdit: 6, completed: ["welcome", "loop", "edit", "react"] });
+  const after = listenNow(prefs);
+  expect(after.step).toBe("first-sing");
+  expect(after.quiet).toBe(true);
+  expect(after.completed).toEqual([...prefs.completed, "prefs", "mic"]);
+  expect(after.skipped).toEqual(["tutor", "headphones", "range", "latency"]);
+  expect(after.firstEdit).toBe(6);
+  expect(prevBefore(after, "first-sing")).toBe("prefs");
+  expect(railOf(after, "first-sing").map((s) => s.id)).toEqual([
+    "welcome",
+    "loop",
+    "edit",
+    "react",
+    "prefs",
+    "first-sing",
+    "sketch",
+    "coda",
+  ]);
+  const setup = applyDone({ ...after, step: "prefs" }, { type: "DONE", step: "prefs" });
+  expect(setup.step).toBe("tutor");
+  expect(setup.quiet).toBe(true);
+  expect(canVisit(setup, "tutor")).toBe(true);
+  expect(setup.skipped).toEqual([]);
+  expect(frontier(setup)).toBe("tutor");
+  expect(canVisit(after, "sketch")).toBe(false);
+  expect(listenNow({ ...prefs, completed: [...prefs.completed, "tutor"] }).skipped).not.toContain("tutor");
+  expect(listenNow(after)).toBe(after);
+  expect(applyQuiet(after, false).skipped).not.toContain("range");
+});
 describe("flow", () => {
   test("covers every API step exactly once", () => {
     expect(new Set(FLOW).size).toBe(13);
@@ -57,7 +88,7 @@ describe("flow", () => {
     expect(nextAfter("mic", false)).toEqual({ next: "range", autoSkipped: [] });
     expect(nextAfter("coda", false)).toEqual({ next: null, autoSkipped: [] });
   });
-  test("Back goes to the previous completed step, never to welcome", () => {
+  test("Back includes screens set aside manually and skips automatic steps and welcome", () => {
     expect(prevBefore({ completed: ["welcome", "loop", "edit"], skipped: [] }, "react")).toBe("edit");
     expect(prevBefore({ completed: ["welcome"], skipped: [] }, "loop")).toBeNull();
     expect(
@@ -65,7 +96,18 @@ describe("flow", () => {
         { completed: ["welcome", "loop", "edit", "react", "prefs"], skipped: ["tutor"] },
         "headphones",
       ),
-    ).toBe("prefs");
+    ).toBe("tutor");
+    const route = {
+      ...freshState(),
+      completed: FLOW.slice(0, 8),
+      skipped: ["range", "latency"] as OnboardingStep[],
+      quiet: true,
+    };
+    expect(prevBefore(route, "first-sing")).toBe("latency");
+    expect(prevBefore(route, "latency")).toBe("mic");
+    expect(canVisit(route, "range")).toBe(false);
+    expect(railOf(route, "latency").map((s) => s.id)).toEqual(FLOW.filter((s) => s !== "range"));
+    expect(prevBefore({ ...route, quiet: false }, "latency")).toBe("range");
   });
   test("the rail marks done, current, skipped and to do", () => {
     const rail = railOf({ completed: ["welcome"], skipped: ["tutor"] }, "loop");

@@ -2,7 +2,15 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { childEnv, ensureCwd, runClaude, type SpawnFn, type StreamLine } from "./process.ts";
+import {
+  childEnv,
+  ensureCwd,
+  reapProcesses,
+  runClaude,
+  type SpawnFn,
+  type StreamLine,
+  trackSpawn,
+} from "./process.ts";
 
 const enc = new TextEncoder();
 
@@ -238,5 +246,16 @@ describe("the child's environment and directory", () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+
+  test("trackSpawn + reapProcesses sends SIGTERM and escalates to SIGKILL for stubborn children", async () => {
+    const stubborn = fakeProc({ chunks: [], hang: true, stubborn: true });
+    const tracked = trackSpawn(stubborn.spawn);
+    const proc = tracked.spawn(["claude", "-p"], { cwd: "/tmp", env: {}, stdin: "" });
+    expect(tracked.active.size).toBe(1);
+    await reapProcesses(tracked.active, 25, 200);
+    await proc.exited;
+    expect(stubborn.kills).toEqual([undefined, 9]);
+    expect(tracked.active.size).toBe(0);
   });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { AttemptResponseSchema } from "@oak/api";
-import { emptyValue, isComplete, responseOf } from "./response.ts";
+import { emptyValue, incompleteReason, isComplete, responseOf, scaleUnchanged } from "./response.ts";
 import type { AnswerSpec } from "./types.ts";
 
 const SPECS: AnswerSpec[] = [
@@ -111,5 +111,41 @@ describe("Wave 3 staff answers", () => {
     expect(r).toEqual({ answer: { text: ["F#", "C#"] } });
     expect(AttemptResponseSchema.safeParse(r).success).toBe(true);
     expect(isComplete(spec, "Bb")).toBe(true);
+  });
+});
+
+describe("scale-builder unchanged-scale guard", () => {
+  test("blocks Check when a scale-builder with from still equals its starting scale", () => {
+    const deg: Extract<AnswerSpec, { ui: "scale-builder" }> = {
+      ui: "scale-builder",
+      tonic: "G",
+      input: "degrees",
+      from: "major",
+    };
+    const startDeg = emptyValue(deg);
+    expect(scaleUnchanged(deg, startDeg)).toBe(true);
+    expect(scaleUnchanged(deg, [...startDeg].reverse())).toBe(true);
+    expect(isComplete(deg, startDeg)).toBe(false);
+    expect(incompleteReason(deg, startDeg)).toBe("Move a note from the starting scale first.");
+
+    const movedDeg = ["1", "2", "3", "4", "5", "6", "b7"];
+    expect(scaleUnchanged(deg, movedDeg)).toBe(false);
+    expect(isComplete(deg, movedDeg)).toBe(true);
+    expect(incompleteReason(deg, movedDeg)).toBeNull();
+    expect(incompleteReason(deg, [])).toBe("Pick the notes of the scale.");
+
+    const keys: Extract<AnswerSpec, { ui: "scale-builder" }> = {
+      ui: "scale-builder",
+      tonic: "D",
+      input: "keyboard",
+      from: "minor",
+    };
+    const startKeys = emptyValue(keys);
+    expect(scaleUnchanged(keys, startKeys)).toBe(true);
+    expect(isComplete(keys, startKeys)).toBe(false);
+    expect(incompleteReason(keys, startKeys)).toBe("Move a note from the starting scale first.");
+    const movedKeys = [62, 64, 65, 67, 69, 71, 72];
+    expect(scaleUnchanged(keys, movedKeys)).toBe(false);
+    expect(isComplete(keys, movedKeys)).toBe(true);
   });
 });

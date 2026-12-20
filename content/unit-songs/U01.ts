@@ -14,6 +14,7 @@
 // - The stop is one bar: the band hits V on beat 1 and goes quiet, the snare picks up into the chorus.
 // - The chorus is the hook, high (F4–E5): a falling three-note cell, E D C, D C B, C B A, sung over I V vi IV.
 //   Chords and bass move to eighths, the snare doubles with a clap, the hats open, a crash every four bars.
+//   After the bridge, the hook comes back for four bars, then its answer climbs back up to E5.
 // - The bridge drops to half-time over vi IV V V: kick on 1, snare on 3, a ride (pop), a tambourine (indie) or a
 //   shaker (funk, electronic) in place of the hats (jazz-soul keeps its ride), long tune notes, and a snare roll into
 //   the last chorus.
@@ -23,9 +24,9 @@
 // note held a beat or more is a chord tone, except verse bar 8's D4 over F (a major sixth above F3, F's added
 // colour); every bass note is a root, fifth or octave. So nothing held sits a half step from a chord tone in any
 // flavour. The passing notes (D5 over C, C5 over G, B4 over Am, G4 over F) last an eighth and step to a chord tone.
-// Chords are close root-position triads, D3–C4, each voice moving a third at most: C (E3 G3 C4), F (F3 A3 C4),
-// G (D3 G3 B3), Am (E3 A3 C4). The bass plays its roots on C2–A2 under them; fifths and octave pops reach A3. The
-// tune sits on top, C4–E5.
+// Chords are close triads, D3–C4, each voice moving a third at most: C (E3 G3 C4), F (F3 A3 C4),
+// G (D3 G3 B3), Am (E3 A3 C4). The bass plays its roots on C2–A2 under them; fifths and octave jumps stay below the
+// chords. The tune sits on top, C4–E5.
 //
 // One builder writes all five flavours (AUTHORING §23.2), so the roots, the bass downbeats and the tune cannot drift.
 // A flavour changes only the kit, the grooves inside a section (kick, hats, comp and bass rhythm) and production.
@@ -85,6 +86,15 @@ const HOOK = {
   onVi: "[7 ~ 7 6 ~ 5@3]", // C5 . C5 B4 . A4——, over Am
   onIV: "[5 ~ 5 4 ~ 3@3]", // A4 . A4 G4 . F4——, over F
 };
+const CALL = [HOOK.onI, HOOK.onV, HOOK.onVi, "[3@2 5@2 7@4]"];
+// Bars 30–33. Invert the direction of the hook, then take a breath before the ending.
+const LAST_CHORUS = [
+  ...CALL,
+  "[4 ~ 7 8 9@3 ~]", // G C D E
+  "[8@3 6 ~ 4@3]", // D B G
+  "[5 ~ 7 8 9@2 7@2]", // A C D E C
+  "[5@2 4 3 ~ 5@2 ~]", // A G F A
+];
 const TUNE: Partial<Record<Kind, string[]>> = {
   verse: [
     "[~ ~ 0 2 4@2 2@2]", // C: . . C E G— E—
@@ -96,7 +106,7 @@ const TUNE: Partial<Record<Kind, string[]>> = {
     "[~ ~ 4 4 2@2 0@2]", // C: . . G G E— C—
     "[3@2 1@6]", // F: F— D————— (the sixth of F, leaning to the stop on G)
   ],
-  chorus: [HOOK.onI, HOOK.onV, HOOK.onVi, "[3@2 5@2 7@4]", HOOK.onI, HOOK.onV, HOOK.onVi, HOOK.onIV],
+  chorus: [...CALL, HOOK.onI, HOOK.onV, HOOK.onVi, HOOK.onIV],
   bridge: ["[9@4 7@4]", "[5@4 7@4]", "[6@4 8@4]", "[8@6 ~ ~]"], // E5 C5 | A4 C5 | B4 D5 | D5———
   outro: [HOOK.onI, HOOK.onIV, HOOK.onV, "7"], // the hook's cell over C F G, then one C5 held to the end
 };
@@ -280,13 +290,17 @@ const bridgeInto =
   (r, i, n) =>
     i === n - 1 ? run(r, i, n) : held(r, i, n);
 
+/** Fifth of root `r`, staying below the chords (`D3`–`C4`): up for C/F, down for G/Am. */
+const fifth = (r: number) => (r >= 4 ? r - 3 : r + 4);
+/** Octave jump of root `r`, staying below the chords: up to C3 for C, down an octave for F/G/Am. */
+const oct = (r: number) => (r === 0 ? r + 7 : r - 7);
 const POP_CHORUS_BASS: BassBar = (r) => `${r}*8`;
-const INDIE_CHORUS_BASS: BassBar = (r) => `[${r} ${r + 7}]*4`;
-const JAZZ_CHORUS_BASS: BassBar = (r) => `[${r} ${r + 4} ${r + 7} ${r + 4}]`;
-const FUNK_CHORUS_BASS: BassBar = (r) => `[${r} ~ ~ ${r} ~ ~ ${r} ~ ${r} ~ ~ ${r} ~ ${r + 7} ~ ~]`;
-/** Electronic: the acid line of the chorus, on every sixteenth but two, the octave on the off-beat sixteenths. */
+const INDIE_CHORUS_BASS: BassBar = (r) => `[${r} ${oct(r)}]*4`;
+const JAZZ_CHORUS_BASS: BassBar = (r) => `[${r} ${fifth(r)} ${oct(r)} ${fifth(r)}]`;
+const FUNK_CHORUS_BASS: BassBar = (r) => `[${r} ~ ~ ${r} ~ ~ ${r} ~ ${r} ~ ~ ${r} ~ ${oct(r)} ~ ~]`;
+/** Keep the root on 1, then leave beats 2, 3 and 4 to the kick. Each octave lands on an offbeat. */
 const ACID_CHORUS: BassBar = (r) =>
-  `[${r} ${r} ${r + 7} ${r} ~ ${r} ${r + 7} ${r} ${r} ~ ${r + 7} ${r} ${r} ${r} ${r + 7} ~]`;
+  `[${r} ~ ${oct(r)} ${r} ~ ${r} ${oct(r)} ${r} ~ ${r} ${oct(r)} ${r} ~ ${r} ${oct(r)} ~]`;
 /** The TB-303 recipe: a resonant ladder filter whose envelope opens on an accent pattern, short notes. */
 const ACID = '.lpq(12).ftype("ladder").lpenv("<3 1.5 2 4>*8").lpd(.14).lps(0).decay(.2).sustain(.4)';
 /** The chorus: the same line with the envelope opened wider on the accents. */
@@ -383,7 +397,7 @@ const KITS: Record<FlavourId, Kit> = {
       lpf: 750,
       groove: {
         intro: (r) => `[${r}@3 ${r}@3 ${r}@2]`,
-        verse: (r) => `[${r}@3 ${r}@3 ${r + 4}@2]`,
+        verse: (r) => `[${r}@3 ${r}@3 ${fifth(r)}@2]`,
         break: STOP,
         chorus: INDIE_CHORUS_BASS,
         bridge: bridgeInto(WHOLE, INDIE_CHORUS_BASS),
@@ -448,11 +462,11 @@ const KITS: Record<FlavourId, Kit> = {
       sound: "upright",
       lpf: 900,
       groove: {
-        intro: (r) => `[${r}@2 ${r + 4}@2]`,
-        verse: (r) => `[${r}@2 ${r + 4}@2]`,
+        intro: (r) => `[${r}@2 ${fifth(r)}@2]`,
+        verse: (r) => `[${r}@2 ${fifth(r)}@2]`,
         break: STOP,
         chorus: JAZZ_CHORUS_BASS,
-        bridge: bridgeInto((r) => `[${r}@2 ${r + 4}@2]`, JAZZ_CHORUS_BASS),
+        bridge: bridgeInto((r) => `[${r}@2 ${fifth(r)}@2]`, JAZZ_CHORUS_BASS),
         outro: ending(JAZZ_CHORUS_BASS),
       },
     },
@@ -508,11 +522,11 @@ const KITS: Record<FlavourId, Kit> = {
       sound: "fingerbass",
       lpf: 850,
       groove: {
-        intro: (r) => `[${r} ~ ~ ~ ~ ~ ~ ~ ${r} ~ ~ ~ ~ ~ ${r + 7} ~]`,
-        verse: (r) => `[${r} ~ ~ ~ ~ ~ ~ ${r} ~ ~ ${r} ~ ~ ${r + 7} ~ ~]`,
+        intro: (r) => `[${r} ~ ~ ~ ~ ~ ~ ~ ${r} ~ ~ ~ ~ ~ ${oct(r)} ~]`,
+        verse: (r) => `[${r} ~ ~ ~ ~ ~ ~ ${r} ~ ~ ${r} ~ ~ ${oct(r)} ~ ~]`,
         break: STOP,
         chorus: FUNK_CHORUS_BASS,
-        bridge: bridgeInto((r) => `[${r}@4 ~ ~ ~ ~ ~ ~ ~ ~ ${r} ~ ${r + 7} ~]`, FUNK_CHORUS_BASS),
+        bridge: bridgeInto((r) => `[${r}@4 ~ ~ ~ ~ ~ ~ ~ ~ ${r} ~ ${oct(r)} ~]`, FUNK_CHORUS_BASS),
         outro: ending(FUNK_CHORUS_BASS),
       },
     },
@@ -577,7 +591,7 @@ const KITS: Record<FlavourId, Kit> = {
       lpf: 700,
       groove: {
         intro: HALVES,
-        verse: (r) => `[${r} ~ ${r} ${r + 7} ${r} ~ ${r} ~ ${r} ~ ${r + 7} ${r} ${r} ~ ~ ${r}]`,
+        verse: (r) => `[${r} ~ ${r} ${oct(r)} ~ ~ ${r} ~ ~ ${r} ${oct(r)} ~ ~ ~ ${r} ~]`,
         break: STOP,
         chorus: ACID_CHORUS,
         bridge: bridgeInto(WHOLE, ACID_CHORUS),
@@ -586,11 +600,11 @@ const KITS: Record<FlavourId, Kit> = {
       sounds: { intro: "sine", bridge: "sine" },
       fx: {
         // The sine sub at half level: at full level it reads over the acid of the loud parts (songs.pw.ts).
-        intro: ".decay(1.2).sustain(.6).postgain(.5)",
+        intro: ".decay(.3).sustain(0).postgain(.5)",
         verse: ACID,
         break: ACID,
         chorus: ACID_OPEN,
-        bridge: ".decay(1.2).sustain(.6).postgain(.5)",
+        bridge: ".decay(.3).sustain(0).postgain(.5)",
         outro: ACID,
       },
     },
@@ -674,6 +688,8 @@ function code(f: FlavourId): string {
     ),
     `.scale("C2:major")${tailSound(k.bass)}.lpf(${k.bass.lpf}).gain(${num(k.gains.bass)})`,
   );
+  // Both pop parts use the same piano. Soften the chords and put the tune closer.
+  const piano = f === "flavour.pop";
   const chords = track(
     "chords",
     Object.fromEntries(
@@ -682,7 +698,7 @@ function code(f: FlavourId): string {
         `n("${perBar(chordsOf(kind).map((c) => c.voicing))}").struct("${perBar(k.chords.comp[kind])}")${voiced(k.chords, kind)}${velocity(k.chords.accents[kind])}`,
       ]),
     ),
-    `.scale("C3:major")${tailSound(k.chords)}.gain(${num(k.gains.chords)}).pan(${num(k.chords.pan)}).room(${num(k.room)})`,
+    `.scale("C3:major")${tailSound(k.chords)}${piano ? ".lpf(2200)" : ""}.gain(${num(k.gains.chords)}).pan(${num(k.chords.pan)}).room(${num(piano ? 0.4 : k.room)})`,
   );
   const mel = track(
     "mel",
@@ -692,7 +708,8 @@ function code(f: FlavourId): string {
         return tune ? [[kind, `n("${perBar(tune)}")`]] : [];
       }),
     ),
-    `.scale("C4:major").s("${k.lead.sound}")${k.lead.fx ?? ""}.gain(${num(k.gains.lead)}).pan(${num(k.lead.pan)}).room(${num(k.room)})`,
+    `.scale("C4:major").s("${k.lead.sound}")${k.lead.fx ?? ""}.gain(${num(k.gains.lead)}).pan(${num(k.lead.pan)}).room(${num(piano ? 0.15 : k.room)})`,
+    { chorus2: `n("${perBar(LAST_CHORUS)}")` },
   );
   const tracks = [drum("kick"), drum("snare"), drum("hats"), drum("perc"), bass, chords, mel];
   return [...tracks.flatMap((t) => t.consts), "", ...tracks.map((t) => t.line)].join("\n");
@@ -714,7 +731,7 @@ const KIT = ["kick", "snare", "hats"];
 export const U01_SONG = defineUnitSong({
   id: "usong.U01",
   unit: "U01",
-  version: 2,
+  version: 3,
   title: "Count me in",
   meter: "4/4",
   key: { tonic: "C", mode: "major" },
@@ -749,67 +766,42 @@ export const U01_SONG = defineUnitSong({
   // lift the last chorus, the four-bar phrase with a fill replaces the verse, half-time is the bridge. A Make that
   // grows the learner's own earlier loop opens with it (`startFrom`); none of those loops meets today's rule yet.
   plan: [
-    take(
-      "U01.L01",
-      ["intro"],
-      KIT,
-      "oak",
-      "Your first drum beat opens the song, and the speed you choose becomes the speed of the whole song.",
-    ),
-    take(
-      "U01.L02",
-      ["stop"],
-      KIT,
-      "U01.L01",
-      "Your beat with one silent beat in it plays the one-bar stop before the first loud part.",
-    ),
-    take(
-      "U01.L03",
-      ["verse"],
-      KIT,
-      "oak",
-      "Kick, snare and hats, one line each, play the second part of the song, where the tune comes in.",
-    ),
+    take("U01.L01", ["intro"], KIT, "oak", "Your drums open the song and set the pace for the whole band."),
+    take("U01.L02", ["stop"], KIT, "U01.L01", "A gap in your drums makes the first loud part hit harder."),
+    take("U01.L03", ["verse"], KIT, "oak", "Your kick, snare and hats play together as the tune comes in."),
     take(
       "U01.L04",
       ["chorus1", "chorus2"],
       KIT,
       "U01.L03",
-      "Your backbeat, with a beat split in two, drives both loud parts of the song.",
+      "Your backbeat drives both loud parts, with an extra sound between beats.",
     ),
     take(
       "U01.L05",
       ["outro"],
       [...KIT, "perc"],
       "oak",
-      "Your groove of long and short sounds plays the ending of the song, its last four bars.",
+      "Your long and short drum sounds close the song in four bars.",
     ),
-    take(
-      "U01.L06",
-      ["chorus2"],
-      KIT,
-      "U01.L04",
-      "Your groove, with four drum sounds in beat 1, lifts the last loud part of the song.",
-    ),
+    take("U01.L06", ["chorus2"], KIT, "U01.L04", "Four quick hits on beat 1 launch the last loud part."),
     take(
       "U01.L07",
       ["verse"],
       [...KIT, "perc"],
       "U01.L03",
-      "A four-bar groove that changes in its last bar takes over the second part of the song.",
+      "Your drums change every fourth bar while the first tune plays.",
     ),
     {
       lesson: "U01.L08",
       kind: "side",
-      reason:
-        "This lesson counts three to a bar and the song counts four, so this beat stays a sketch of its own.",
+      reason: "Your beat gets its own sketch because it counts to three while the band counts to four.",
     },
     take(
       "U01.L09",
       ["bridge"],
       KIT,
       "U01.L03",
-      "Your backbeat at a new speed plays the quiet part before the last loud part.",
+      "In the quiet part, your drums change speed while the band keeps the same pulse.",
     ),
   ],
   releaseAfter: "U01.CP",

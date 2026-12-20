@@ -35,7 +35,8 @@ const E_PHR: KeySpec = { tonic: "E", mode: "phrygian" };
 
 /** One string drives the strum and the bass (U08.L04). The strum is three-three-two: beats 1, 2-and and 4. */
 const changes = (form: string) => `const changes = "${form}"\n`;
-const STRUM = 'chords: chord(changes).voicing().struct("x ~ ~ x ~ ~ x ~").s("acgtr").gain(.6)';
+const STRUM =
+  'chords: chord(changes).dict("triads").anchor("d4").mode("below").voicing().struct("x ~ ~ x ~ ~ x ~").s("acgtr").gain(.6)';
 const BASS = 'bass: chord(changes).rootNotes(2).s("ebass").lpf(600)';
 const gtr = (riff: string, scale: string) => `gtr: n("${riff}").scale("${scale}").s("acgtr")`;
 const piece = (form: string, riff: string, scale: string) =>
@@ -57,7 +58,11 @@ const TWO_SCALES = code('mel: n("0 1 2 3 4 5 6 7").scale("<E4:minor E4:phrygian>
 const DEGREE_TWO = code('chords: n("[1,3,5]").scale("<E3:minor E3:phrygian>").s("piano")');
 
 /** S4: the loop by name, one chord a bar, held, so each chord is read once. */
-const NUMBER_IT = code(changes("<Em F Em F>"), 'chords: chord(changes).voicing().s("acgtr")', BASS);
+const NUMBER_IT = code(
+  changes("<Em F Em F>"),
+  'chords: chord(changes).dict("triads").anchor("d4").mode("below").voicing().s("acgtr")',
+  BASS,
+);
 
 /** S5: the riff in E minor over one chord; the target is the Phrygian loop. */
 const MODIFY_STARTER = piece("<Em ⟪Em⟫>", RIFF, "E4:⟪minor⟫");
@@ -74,13 +79,13 @@ const MINIMAL_RIFF = "<[0 ~ 1 0 ~ 4 2 0] [4 ~ 2 ~ 0 ~ ~ ~]>";
 const MAKE_MINIMAL = piece("<Em Em>", MINIMAL_RIFF, "E4:phrygian");
 
 /** Drums from the Band; the strum, the bass and the riff are the learner's (AUTHORING §8 rule 4). */
-const DRUMS = { band: "band.axis-4bar", tracks: ["drums"] } as const;
+const DRUMS = { band: "band.axis-4bar", tracks: ["drums"], feel: "straight" } as const;
 const NONE = { roll: false, staff: false, keyboard: false } as const;
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "U14.L05",
-  version: 4,
+  version: 8,
   title: "Phrygian Edge",
   objective: "I can turn minor into Phrygian by lowering its 2nd, and give a riff its edge over i and ♭II.",
   key: { tonic: "E", mode: "minor" },
@@ -103,13 +108,15 @@ export default defineLesson({
         kind: "listen",
         id: "the-riff-turns-dark",
         key: E_PHR,
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen for two changes from bar 3 of loop 1, where the scale under the riff changes and its numbers stay the same: what happens to the mood, and how the riff lands on home. Loop 2 plays the new scale on its own.",
+          "Hum the first four guitar notes in Loop 1, then compare them with bar 3. Does the note just above E get closer to home or farther away?",
         skills: [{ skill: "S13", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Sing the two ways down to E. In the code, check which number plays the neighbour above home.",
         items: [
           {
             code: HOOK,
@@ -141,6 +148,7 @@ export default defineLesson({
         hints: null,
         tests: [],
         code: TWO_SCALES,
+        showCode: false,
         bars: 2,
         mode: "choose",
         choices: [
@@ -164,7 +172,7 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Run the code and read the note names of bar 2's chord on the roll. Both bars play the chord on degree 2: bar 1 on E minor (F♯ A C, diminished), bar 2 on the new scale. Then answer both questions: which chord bar 2 is, and how many half steps from E up to F.",
+          "Run the code and read the note names of bar 2's chord on the roll. Both bars play the chord on degree 2: bar 1 on E minor (F♯ A C, diminished), bar 2 on the new scale. Then answer both questions: which chord bar 2 is, and how many half steps from home (E) up to degree 2.",
         skills: [{ skill: "S13", w: 1 }],
         feedbackText: {
           "investigate.wrong":
@@ -190,7 +198,7 @@ export default defineLesson({
           },
           {
             q: "number",
-            prompt: "In bar 2, how many half steps from home (E) up to the 2nd (F)?",
+            prompt: "In bar 2, how many half steps from home (E) up to the 2nd?",
             correct: 1,
           },
         ],
@@ -296,9 +304,9 @@ export default defineLesson({
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         feedbackText: {
           "harmony.pcset":
-            "Bar {bar}: your chord has {got}; the target has {exp}. The chord a half step above home is major, built from the lowered 2nd: F, A and C.",
+            "Bar {bar}: your chord has {got}, which does not match the target's chord. The chord a half step above home is a plain major chord on the lowered 2nd.",
           "melody.wrong-degree":
-            "Bar {bar}, {beatLabel}: your riff plays {got}; the target has {exp}. The riff needs the new scale word as well.",
+            "Bar {bar}, {beatLabel}: your riff plays {got}, which does not match the target here. The riff needs the new scale word as well.",
         },
         hints: ladder(
           "Two highlighted places decide the colour: the scale word under the riff, and the second chord. Check that each one is changed.",
@@ -342,6 +350,7 @@ export default defineLesson({
     {
       id: "S6",
       kind: "ear",
+      earTrials: 5,
       title: "All six colours",
       minutes: 1.25,
       graded: true,
@@ -393,10 +402,10 @@ export default defineLesson({
         kind: "code-make",
         id: "your-phrygian-riff",
         key: E_PHR,
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Write your song's bridge. Make the `gtr:` line play the lowered 2nd, F (`n` 1), at least once, right next to home; without it the riff could be plain E minor. Then let the chords move to F and back. Then choose your guitar: `acgtr` for flamenco, or `crunch` with `.distort()`. Done when the riff plays an F.",
+          "Write the bridge over E minor. Make F, the lowered 2nd, and E neighbours in the `gtr:` riff. Let one move to the other by a half step, up or down. Keep the chords, bass and riff in both halves. Try an F chord or change the guitar sound.",
         skills: [{ skill: "S13", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [2, 8],
@@ -404,12 +413,12 @@ export default defineLesson({
         rubric: [
           {
             id: "the-lowered-two",
-            label: "The `gtr:` line plays the lowered 2nd (F) at least once",
+            label: "A half step between F and E in the riff, with E minor and a bass line",
             required: true,
             skills: ["S13"],
-            rule: "degree-set",
-            track: "gtr",
-            contains: ["b2"],
+            rule: "custom",
+            fn: "colour-phrase",
+            params: { home: "Em", track: "gtr", tone: "F", neighbour: true },
           },
           {
             id: "the-chord-above-home",
@@ -440,8 +449,7 @@ export default defineLesson({
             roots: { on: "change", minRatio: 0.75 },
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{label}: not yet. {detail}." },
         hints: ladder(
           "One note makes this scale sound unlike E minor. Find it, then check whether your riff plays it.",
           "The lowered 2nd is F. `n` counts from 0, so degree 2 is `n` 1.",
@@ -469,7 +477,7 @@ export default defineLesson({
             response: {
               code: code(
                 changes("<Em F Em [F Em]>"),
-                'chords: chord(changes).voicing().struct("x ~ ~ x ~ ~ x ~").s("acgtr").gain(.3)',
+                'chords: chord(changes).dict("triads").anchor("d4").mode("below").voicing().struct("x ~ ~ x ~ ~ x ~").s("acgtr").gain(.3)',
                 BASS,
                 'gtr: n("<[0 0 1 0 ~ 2 1 0] [1 ~ 5 1 ~ 0 -1 0] [0 0 1 0 ~ 4 3 2] [1 1 1 ~ 0 ~ ~ ~]>").scale("E3:phrygian").s("crunch").distort(1)',
               ),
@@ -487,6 +495,17 @@ export default defineLesson({
             response: { code: piece("<Em Em>", MINIMAL_RIFF, "E4:minor") },
             expect: "fail",
             feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the right two notes separated by a leap",
+            response: { code: piece("<Em F>", "0 8 4", "E4:phrygian") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "a rising neighbour",
+            response: { code: piece("<Em Em>", "4 0 1 4", "E4:phrygian") },
+            expect: "pass",
           },
         ],
       },

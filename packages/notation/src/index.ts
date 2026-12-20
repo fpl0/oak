@@ -14,6 +14,7 @@ export {
   buildScore,
   clefOfTrack,
   estimateKey,
+  isBassNamedTrack,
   keyAtBar,
   keyAtOnset,
   straightenSwing,

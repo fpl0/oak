@@ -1,7 +1,7 @@
 // The node panel (ux §5.2 "Inspector"): what the skill is in one sentence, where it was introduced, the
 // evidence so far, what it builds on and leads to, its drill families, and the one next action
 // ("Practise this", or "Revive" while it is drying).
-import type { FamilyDef, FamilyState, SkillState, SrsCard } from "@oak/api";
+import type { FactDeck, FamilyDef, FamilyState, SkillState, SrsCard } from "@oak/api";
 import { Link } from "@tanstack/react-router";
 import { ArrowRight, MicOff, X } from "lucide-react";
 import { useEffect, useRef } from "react";
@@ -13,7 +13,7 @@ import { lessonWords, opensWithNote } from "../ui/kit/lock-notes.ts";
 import { blurbOf } from "./blurbs.ts";
 import { familyStatus } from "./family-status.ts";
 import type { MapGraph, MapNode } from "./graph.ts";
-import { familiesOf, type PractiseTarget, practiseTarget } from "./guide.ts";
+import { decksOf, familiesOf, type PractiseTarget, practiseTarget } from "./guide.ts";
 import { LeafSwatch } from "./Leaf.tsx";
 import { minutesOf, type ReviveAction, reviveAction, WAITING_MIC, waitingMicLine } from "./revive.ts";
 import { freshnessLabel, leafView, pctText, STATUS_HELP, STATUS_LABEL } from "./state.ts";
@@ -32,6 +32,7 @@ export interface NodePanelProps {
   states: ReadonlyMap<string, SkillState>;
   graph: MapGraph;
   families: readonly FamilyDef[];
+  decks: readonly FactDeck[];
   cards: readonly Pick<SrsCard, "cardId" | "status">[];
   /** The families' states: a family resting in mixed practice (decision 27) says so, never "mastered". */
   familyStates?: readonly FamilyState[];
@@ -61,7 +62,7 @@ function ReviveLink({ action }: { action: Extract<ReviveAction, { kind: "revive"
   if (empty && more)
     return (
       <p className="text-sm text-text-2" data-testid="revive-none">
-        A little faded, and nothing of it is due today: tomorrow's reviews will pick it up.
+        No matching review is due now. You can still practise this topic.
       </p>
     );
   return (
@@ -79,10 +80,12 @@ function ReviveLink({ action }: { action: Extract<ReviveAction, { kind: "revive"
 
 function PractiseAction({
   target,
+  leaf,
   branch = null,
   authored,
 }: {
   target: PractiseTarget;
+  leaf: string;
   branch?: { title: string; note: string } | null;
   authored?: ReadonlySet<string> | undefined;
 }) {
@@ -91,10 +94,24 @@ function PractiseAction({
       <Link
         to="/practice/$familyId"
         params={{ familyId: target.familyId }}
+        search={target.focus ? { skill: target.focus } : {}}
         className={buttonClass("primary", "md", "w-full")}
         data-testid="practise-this"
       >
-        Practise this: {target.title} <ArrowRight aria-hidden className="size-4" />
+        <span className="truncate">Practise this · {target.title}</span>
+        <ArrowRight aria-hidden className="size-4 shrink-0" />
+      </Link>
+    );
+  if (target.kind === "cards")
+    return (
+      <Link
+        to="/practice"
+        search={{ deck: target.deckId, leaf }}
+        className={buttonClass("primary", "md", "w-full")}
+        data-testid="practise-this"
+      >
+        <span className="truncate">Practise cards · {target.title}</span>
+        <ArrowRight aria-hidden className="size-4 shrink-0" />
       </Link>
     );
   if (target.kind === "lesson")
@@ -106,8 +123,10 @@ function PractiseAction({
         className={buttonClass("primary", "md", "w-full")}
         data-testid="practise-this"
       >
-        {target.completed ? "Revisit" : "Open"} {target.lessonId} · {target.title}{" "}
-        <ArrowRight aria-hidden className="size-4" />
+        <span className="truncate">
+          {target.completed ? "Revisit" : "Open"} {target.lessonId} · {target.title}
+        </span>
+        <ArrowRight aria-hidden className="size-4 shrink-0" />
       </Link>
     );
   if (branch && target.kind === "locked")
@@ -148,11 +167,13 @@ export function NodePanel(p: NodePanelProps) {
   const prereqs = graph.edges.filter(([, b]) => b === node.id).map(([a]) => a);
   const leadsTo = graph.edges.filter(([a]) => a === node.id).map(([, b]) => b);
   const names = new Map(graph.nodes.map((n) => [n.id, n.name]));
-  const fams = familiesOf(node.id, p.families);
+  const fams = familiesOf(node, p.families);
   const cardStatus = new Map(p.cards.map((c) => [c.cardId, c.status]));
   const famState = new Map((p.familyStates ?? []).map((f) => [f.familyId as string, f]));
   const target = practiseTarget(node, p);
+  const otherDecks = decksOf(node, p).filter((d) => target.kind !== "cards" || d.id !== target.deckId);
   const introStatus = node.introducedBy ? (p.lessonStatus.get(node.introducedBy) ?? "locked") : "locked";
+  const unwritten = !!node.introducedBy && !!p.authored?.size && !p.authored.has(node.introducedBy);
   const tracked = v.status === "introduced" || v.status === "practising" || v.status === "mastered";
   const revive = reviveAction(node, v, p.quiet ? { quiet: p.quiet.on, reason: p.quiet.reason } : null);
 
@@ -217,7 +238,7 @@ export function NodePanel(p: NodePanelProps) {
           </p>
           <p className="text-sm text-text-2">
             {p.branch && v.status === "locked"
-              ? node.introducedBy && p.authored?.has(node.introducedBy)
+              ? node.introducedBy && !unwritten
                 ? // Wave 7: the track's lessons are written; this leaf waits for its lesson in the track's order.
                   `Its branch is open. It grows with ${lessonWords(node.introducedBy, titled({ lessonId: node.introducedBy, title: p.lessonTitle(node.introducedBy) }))}, in the track's order.`
                 : "Its branch is open. Its lesson is still being written."
@@ -230,13 +251,12 @@ export function NodePanel(p: NodePanelProps) {
             Introduced in
           </h3>
           {node.introducedBy ? (
-            introStatus === "locked" ||
-            (p.authored && p.authored.size > 0 && !p.authored.has(node.introducedBy)) ? (
+            introStatus === "locked" || unwritten ? (
               <p className="text-sm">
                 <span className="font-mono text-text-3">{node.introducedBy}</span>{" "}
                 {p.lessonTitle(node.introducedBy)}
                 <span className="text-text-3">
-                  {introStatus === "locked" && !p.branch ? " · not open yet" : " · still being written"}
+                  {unwritten ? " · still being written" : " · not open yet"}
                 </span>
               </p>
             ) : (
@@ -265,22 +285,32 @@ export function NodePanel(p: NodePanelProps) {
             <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-sm" data-testid="oak-evidence">
               <dt className="text-text-2">Strength</dt>
               <dd className="text-right tabular-nums">{pctText(state.M)}</dd>
-              <dt className="text-text-2">Accuracy</dt>
+              <dt className="text-text-2">Estimated score</dt>
               <dd className="text-right tabular-nums">{pctText(state.P)}</dd>
               <dt className="text-text-2">Solid days (60 d)</dt>
               <dd className="text-right tabular-nums">{state.D}</dd>
               <dt className="text-text-2">Recall</dt>
               <dd className="text-right tabular-nums">
-                {state.R === null ? "no cards yet" : pctText(state.R)}
+                {state.R === null ? "No estimate" : pctText(state.R)}
               </dd>
               <dt className="text-text-2">Freshness</dt>
               <dd className="text-right">
-                {revive.kind === "waiting-mic" ? "Waits for the mic" : freshnessLabel(v.freshness)}
+                {revive.kind === "waiting-mic"
+                  ? "Waits for the mic"
+                  : state.R === null
+                    ? "No estimate"
+                    : freshnessLabel(v.freshness)}
               </dd>
             </dl>
           ) : (
             <p className="text-sm text-text-2">
               None yet. It starts counting the first time you use this skill in a lesson.
+            </p>
+          )}
+          {(v.status === "practising" || v.status === "mastered") && (
+            <p className="text-sm text-text-2">
+              Your level reflects the checks you passed. Older checks count less in the estimate, so strength
+              can fade between reviews.
             </p>
           )}
           {revive.kind === "waiting-mic" && (
@@ -301,10 +331,13 @@ export function NodePanel(p: NodePanelProps) {
             <ul className="flex flex-col gap-1 text-sm">
               {fams.map((f) => {
                 const st = familyStatus(f, {
+                  skillId: node.id,
                   card: cardStatus.get(f.id),
                   state: famState.get(f.id),
                   states: famState,
                   lessonStatus: p.lessonStatus,
+                  quiet: p.quiet?.on === true,
+                  production: node.kind === "production",
                 });
                 return (
                   <li
@@ -324,6 +357,23 @@ export function NodePanel(p: NodePanelProps) {
           </section>
         )}
 
+        {otherDecks.length > 0 && (
+          <section aria-labelledby="oak-cards" className="flex flex-col gap-1">
+            <h3 id="oak-cards" className="font-sans text-sm font-semibold text-text-2">
+              Practise with cards
+            </h3>
+            {otherDecks.map((d) => (
+              <Link
+                key={d.id}
+                to="/practice"
+                search={{ deck: d.id, leaf: node.id }}
+                className="flex items-center gap-1 py-1 text-sm text-link hover:underline"
+              >
+                {d.title} <ArrowRight aria-hidden className="size-4 shrink-0" />
+              </Link>
+            ))}
+          </section>
+        )}
         {prereqs.length > 0 && (
           <section aria-labelledby="oak-builds" className="flex flex-col gap-1.5">
             <h3 id="oak-builds" className="font-sans text-sm font-semibold text-text-2">
@@ -343,6 +393,16 @@ export function NodePanel(p: NodePanelProps) {
       </div>
       <div className="flex shrink-0 flex-col gap-2 border-t border-border p-4">
         {(revive.kind === "revive" || revive.kind === "revive-more") && <ReviveLink action={revive} />}
+        {target.kind === "lesson" && target.completed && revive.kind !== "waiting-mic" && (
+          <p className="text-sm text-text-2">
+            Revisiting a completed lesson is for practice. Your recorded result stays the same.
+          </p>
+        )}
+        {target.kind === "cards" && (
+          <p className="text-sm text-text-2">
+            Practise here as often as you like. Scheduled card reviews count toward this skill.
+          </p>
+        )}
         {revive.kind === "waiting-mic" ? (
           <Link
             to="/settings/voice"
@@ -352,7 +412,7 @@ export function NodePanel(p: NodePanelProps) {
             Quiet mode and the mic: Settings → Voice
           </Link>
         ) : (
-          <PractiseAction target={target} branch={p.branch ?? null} authored={p.authored} />
+          <PractiseAction target={target} leaf={node.id} branch={p.branch ?? null} authored={p.authored} />
         )}
       </div>
     </aside>

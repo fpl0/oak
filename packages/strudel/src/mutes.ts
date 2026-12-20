@@ -5,7 +5,7 @@ export const NO_MUTES: MuteMap = Object.freeze({ muted: new Set<string>(), solo:
 
 /** Solo wins: with a solo set, every other track is silent, Band tracks included. */
 export function isMuted(track: string, mutes: MuteMap): boolean {
-  if (mutes.solo !== null) return track !== mutes.solo;
+  if (mutes.solo !== null) return track !== mutes.solo && !mutes.alsoSolo?.includes(track);
   return mutes.muted.has(track);
 }
 
@@ -14,6 +14,8 @@ export function copyMutes(mutes: MuteMap): MuteMap {
   return {
     muted: new Set(mutes.muted),
     solo: mutes.solo,
+    ...(mutes.solo !== null && mutes.alsoSolo?.length && { alsoSolo: [...mutes.alsoSolo] }),
+    ...(mutes.enterAt?.size && { enterAt: new Map(mutes.enterAt) }),
     ...(mutes.hits && mutes.hits.size > 0 && { hits: new Map(mutes.hits) }),
   };
 }

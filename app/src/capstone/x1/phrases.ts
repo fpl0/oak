@@ -10,6 +10,7 @@ import { lineSpans, type SongGiven, songStarter } from "../../transcribe/song.ts
 export type Stage = "bass" | "quality" | "rn";
 
 export interface LocalCheck {
+  lastCheck?: CapstoneCheckState["lastCheck"];
   score: number | null;
   passed: boolean;
   revealed: boolean;
@@ -47,7 +48,16 @@ function best(a: LocalCheck | undefined, b: LocalCheck | undefined): LocalCheck 
       : b?.score === null || b?.score === undefined
         ? a.score
         : Math.max(a.score, b.score);
+  const last =
+    a?.lastCheck && b?.lastCheck
+      ? a.lastCheck.sketchId !== b.lastCheck.sketchId ||
+        a.lastCheck.version > b.lastCheck.version ||
+        (a.lastCheck.version === b.lastCheck.version && a.attempts > b.attempts)
+        ? a.lastCheck
+        : b.lastCheck
+      : (a?.lastCheck ?? b?.lastCheck);
   return {
+    ...(last ? { lastCheck: last } : {}),
     score,
     passed: (a?.passed ?? false) || (b?.passed ?? false),
     revealed: (a?.revealed ?? false) || (b?.revealed ?? false),
@@ -77,7 +87,15 @@ export function checkRows(
       const key = rowKey(c.id, stage);
       const s = fromServer.get(key);
       const merged = best(
-        s ? { score: s.score, passed: s.passed, revealed: s.revealed, attempts: s.attempts } : undefined,
+        s
+          ? {
+              lastCheck: s.lastCheck,
+              score: s.score,
+              passed: s.passed,
+              revealed: s.revealed,
+              attempts: s.attempts,
+            }
+          : undefined,
         local[key],
       );
       const stageOpen = stage === null ? true : prevSettled || (s?.open ?? false);
@@ -126,13 +144,19 @@ export function checkName(c: Pick<PhraseCheck, "layer" | "phrase" | "stages">): 
 }
 
 /** Folds one graded result into the local record of a row. */
-export function applyResult(prev: LocalCheck | undefined, result: GradeResult, passed: boolean): LocalCheck {
+export function applyResult(
+  prev: LocalCheck | undefined,
+  result: GradeResult,
+  passed: boolean,
+  saved?: { sketchId: string; version: number },
+): LocalCheck {
   const revealed = result.assist.revealed;
   return best(prev, {
     score: result.status === "error" ? (prev?.score ?? null) : result.score,
-    passed: passed && !revealed,
+    ...(saved ? { lastCheck: { ...saved, score: result.status === "error" ? null : result.score } } : {}),
+    passed: passed && !revealed && !prev?.revealed,
     revealed,
-    attempts: (prev?.attempts ?? 0) + 1,
+    attempts: (prev?.attempts ?? 0) + Number(result.status !== "error"),
   });
 }
 

@@ -62,6 +62,9 @@ describe("the tracks' vocabulary, as it is met", () => {
   test("each jazz lesson switches its own forms on, and only its own", () => {
     const at = (...re: RegExp[]) => lines(upTo(...re))[1] as string;
     expect(at(/^J1\.L0[1-3]$/)).toContain(
+      "sixth and sus chords: [[chord:C6]] (1-3-5-6), [[chord:G7sus]] (1-4-5-b7)",
+    );
+    expect(at(/^J1\.L0[1-3]$/)).toContain(
       "the ii–V–I as [[rn:ii7]] [[rn:V7]] [[rn:Imaj7]], named by the key it lands in; the minor ii–V–i only as a preview",
     );
     expect(at(/^J1\.L0[1-3]$/)).toContain("voicing types only as a preview");
@@ -88,7 +91,7 @@ describe("the tracks' vocabulary, as it is met", () => {
   test("each rhythm lesson switches its own forms on; the pocket is never a defined term", () => {
     const at = (...re: RegExp[]) => lines(upTo(...re))[1] as string;
     expect(at(/^R1\.L0[1-2]$/)).toContain(
-      "swing as a long:short ratio with its amount in code: 3:2 light (.swingBy(0.2, 8)), 2:1 triplet (.swingBy(1/3, 8)), 3:1 hard (.swingBy(0.5, 8))",
+      "swing as a long:short ratio with its amount in code: 3:2 light (.swingBy(0.2, 4)), 2:1 triplet (.swingBy(1/3, 4)), 3:1 hard (.swingBy(0.5, 4)); 16th swing with 8",
     );
     expect(at(/^R1\./)).toContain("the pocket and 'the one' in plain words");
     expect(at(/^R1\./)).toContain(

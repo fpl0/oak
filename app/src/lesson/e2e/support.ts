@@ -63,6 +63,22 @@ export async function stepIs(page: Page, id: string): Promise<void> {
   await expect(page.getByTestId("lesson-step")).toHaveAttribute("data-step", id, { timeout: 30_000 });
 }
 
+/** Generated guided questions need the target onset. A silent reading or
+ * optional review has no such prompt. Keep the keyboard walk keyboard-only. */
+export async function playEarTarget(page: Page, keyboard = false) {
+  const play = page.getByTestId("play-stimulus");
+  if (!(await play.count()) || !(await play.getAttribute("aria-describedby"))?.endsWith("-check-why")) return;
+  if (keyboard) {
+    for (let i = 0; i < 25; i++) {
+      if (await play.evaluate((el) => el === document.activeElement)) break;
+      await page.keyboard.press("Tab");
+    }
+    await expect(play).toBeFocused();
+    await page.keyboard.press("Enter");
+  } else await play.click();
+  await expect(play).not.toHaveAttribute("aria-describedby", /-check-why$/, { timeout: 30_000 });
+}
+
 /**
  * A verdict locks the answer until "Try again" (docs/design/retry.md §2.5): a helper that answers a step again
  * presses it first, as a learner would. Nothing when no verdict is on screen.
@@ -99,7 +115,7 @@ export async function next(page: Page): Promise<void> {
 
 type Dev = {
   submit(r: unknown): Promise<{ status: string } | null>;
-  trial(): { degrees?: string[]; choice?: string[] } | null;
+  trial(): { degrees?: string[]; choice?: string[]; qualities?: string[] } | null;
   snapshot(): { stepId: string; status: string; rung: number; code: string | null } | null;
 };
 
@@ -112,7 +128,9 @@ export function submit(page: Page, response: unknown): Promise<{ status: string 
 }
 
 /** The expected answer of the step's generated trial (a generator stimulus). */
-export function trialAnswer(page: Page): Promise<{ degrees?: string[]; choice?: string[] } | null> {
+export function trialAnswer(
+  page: Page,
+): Promise<{ degrees?: string[]; choice?: string[]; qualities?: string[] } | null> {
   return page.evaluate(() => (globalThis as unknown as { __oakLesson: Dev }).__oakLesson.trial());
 }
 

@@ -13,7 +13,7 @@
 // Oak 2.0 W1: `[[later]]` (exactly that, no value) is the tutor's offer to park the question on the Later list; the
 // renderer decides whether it becomes a button (chat, hint and explain threads) or nothing.
 import { type MusicToken, parseTutorText } from "@oak/api";
-import { canonicalTokenRaw } from "./music-tokens.ts";
+import { canonicalTokenRaw, describeToken, type TokenContext } from "./music-tokens.ts";
 
 export type Inline =
   | { t: "text"; text: string }
@@ -382,8 +382,9 @@ export function tokensIn(blocks: Block[]): TutorToken[] {
   return out;
 }
 
-/** The plain text of a document (for aria-live announcements and the copy of a message). */
-export function plainText(blocks: Block[]): string {
+/** With a listening context, speak the same music labels as the buttons.
+ * Copies and review titles keep the original short values. */
+export function plainText(blocks: Block[], spoken?: TokenContext): string {
   const inl = (nodes: Inline[]): string =>
     nodes
       .map((n) => {
@@ -393,8 +394,13 @@ export function plainText(blocks: Block[]): string {
             return n.text;
           case "br":
             return "\n";
-          case "token":
-            return n.token.kind === "reveal" || n.token.kind === "later" ? "" : n.token.value;
+          case "token": {
+            if (n.token.kind === "reveal" || n.token.kind === "later") return "";
+            if (!spoken) return n.token.value;
+            const info = describeToken(n.token, spoken);
+            // In a sentence, “listen to bar 2” reads more naturally than “listen to Show bar 2”.
+            return (n.token.kind === "bars" ? info?.label : info?.aria) ?? n.token.value;
+          }
           default:
             return inl(n.children);
         }
@@ -410,7 +416,7 @@ export function plainText(blocks: Block[]): string {
         case "ol":
           return b.items.map(inl).join("\n");
         case "quote":
-          return plainText(b.children);
+          return plainText(b.children, spoken);
         case "pre":
           return b.text;
         default:

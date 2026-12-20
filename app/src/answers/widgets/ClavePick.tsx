@@ -58,6 +58,7 @@ export function claveSentence(id: string): string | null {
 export function ClavePickAnswer(p: AnswerWidgetProps<"choice">) {
   const { spec, value, onChange, disabled, feedback } = p;
   const root = useRef<HTMLDivElement>(null);
+  const stopAudition = useRef<(() => void) | null>(null);
   const correct = revealedOf<string[]>(feedback) ?? [];
   const ids = spec.options.map((o) => o.id);
   const types = new Set(spec.options.map((o) => claveParts(o.id)?.type));
@@ -72,11 +73,21 @@ export function ClavePickAnswer(p: AnswerWidgetProps<"choice">) {
     if (p.autoFocus) focusFirst(root.current);
   }, [p.autoFocus]);
 
+  useEffect(
+    () => () => {
+      stopAudition.current?.();
+      stopAudition.current = null;
+    },
+    [p.auditionDisabled],
+  );
+
   const pick = (id: string) => {
     if (!disabled) onChange([id]);
   };
   const play = (o: Choice) => {
-    if (o.audio) p.audition?.(o.audio);
+    if (!o.audio || !p.audition || p.auditionDisabled) return;
+    stopAudition.current?.();
+    stopAudition.current = p.audition(o.audio, o.audioBars) ?? null;
   };
   const onKey = (e: React.KeyboardEvent<HTMLElement>): boolean => {
     const n = digitOf(e);
@@ -95,6 +106,7 @@ export function ClavePickAnswer(p: AnswerWidgetProps<"choice">) {
       label={p.label}
       feedback={feedback}
       disabled={disabled}
+      hasReviewControls={canPlay}
       onSubmit={p.onSubmit}
       onKey={onKey}
       keys={
@@ -141,9 +153,10 @@ export function ClavePickAnswer(p: AnswerWidgetProps<"choice">) {
                   type="button"
                   data-enter="native"
                   tabIndex={-1}
+                  disabled={p.auditionDisabled}
                   aria-label={`Hear ${plainMd(o.label)}`}
                   onClick={() => play(o)}
-                  className="inline-flex w-9 shrink-0 items-center justify-center rounded-control border border-border bg-surface text-text-2 hover:bg-surface-2"
+                  className="inline-flex w-9 shrink-0 items-center justify-center rounded-control border border-border bg-surface text-text-2 hover:bg-surface-2 disabled:opacity-50"
                 >
                   <Play aria-hidden className="size-4" />
                 </button>

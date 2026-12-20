@@ -73,7 +73,7 @@ function useMelodyModel(): { model: WorkbenchModel | null; error: string | null 
   return state;
 }
 
-const audition = (code: string) => auditionCode(code, 2);
+const audition = auditionCode;
 
 function LiveWidget({ f, env }: { f: Fixture; env: AnswerEnv }) {
   const [value, setValue] = useState<AnswerValue>(() => stateOf(f, "idle").value);

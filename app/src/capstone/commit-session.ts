@@ -67,7 +67,8 @@ export function showCommitOffer(o: {
 }
 
 export const COMMIT_SESSION_COPY = {
-  offer: "Happy with how the parts sound? Commit them, so the next sessions arrange and mix.",
+  offer:
+    "Want to keep these sounds? Oak can ask before you change them. You can still adjust the notes and the mix.",
   commit: "Commit the sounds",
   committed: "The sounds are committed. Changing one asks first.",
   needsSave: "Run the draft once so it is saved, then commit its sounds.",

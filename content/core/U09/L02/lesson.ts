@@ -8,18 +8,12 @@
 // phrases and 8-bar sections by ear (U09.L01). Not yet: AABA and strophic (U09.L03), the energy curve
 // (U09.L04), entries and exits with `.mask()` (U09.L05). Spec: content/specs/U09.md.
 //
-// How it is graded (AUTHORING §18.2): the planned `form` and `contrast` rules wait for the grader's golden
-// tests, so every check here uses implemented shapes. A track's arrangement is an `events` match on that
-// track over the whole 16-bar song (the bass in degrees, octave-free; the tambourine by drum role). The
-// Make's required rule reads the song's chords in order, verse chorus verse chorus, with a `matches` rule and
-// a `harmony` matcher at level `rn`: the chords of the two sections differ, so the order of the sections is
-// the order of the chords. When the grader lists `form`, the Make switches to
-// `form` "verse chorus verse chorus" and keeps its tests.
+// Parts are matched over the whole 16-bar song. The Make reads the section plan and
+// checks that the bass goes with the chords while the tune can repeat or change.
 import { defineLesson, type HintLadder, type Matcher } from "@oak/content-kit";
 
 const BPM = 100;
 const TEMPO = `setcpm(${BPM}/4)\n\n`;
-const code = (...lines: string[]) => `${TEMPO}${lines.join("\n")}`;
 
 const ladder = (nudge: string, pointer: string, partial: string): HintLadder => [
   { text: nudge },
@@ -29,8 +23,8 @@ const ladder = (nudge: string, pointer: string, partial: string): HintLadder => 
 ];
 
 /** Verse I vi IV V (C Am F G, the doo-wop order), chorus IV V I I (F G C C): the chorus starts away from home. */
-const CHORDS_VERSE = 'const chordsVerse = chord("<C Am F G>").voicing()';
-const CHORDS_CHORUS = 'const chordsChorus = chord("<F G C C>").voicing()';
+const CHORDS_VERSE = 'const chordsVerse = chord("<C Am F G>").dict("triads").anchor("c4").voicing()';
+const CHORDS_CHORUS = 'const chordsChorus = chord("<F G C C>").dict("triads").anchor("c4").voicing()';
 /** The roots, an octave under the chords (U08.L01: the bass takes the chords' own numbers). */
 const BASS_VERSE = 'const bassVerse = n("<0 5 3 4>").scale("C2:major")';
 const BASS_CHORUS = 'const bassChorus = n("<3 4 0 0>").scale("C2:major")';
@@ -53,14 +47,14 @@ const CONSTS = [
 /** One `arrange()` for a track: verse, chorus, verse, chorus, four bars each. */
 const vcvc = (verse: string, chorus: string) =>
   `arrange([4, ${verse}], [4, ${chorus}], [4, ${verse}], [4, ${chorus}])`;
-const CHORDS = `chords: ${vcvc("chordsVerse", "chordsChorus")}.s("piano")`;
+const CHORDS = `chords: ${vcvc("chordsVerse", "chordsChorus")}.s("piano").gain(.6)`;
 const BASS = `bass: ${vcvc("bassVerse", "bassChorus")}.s("ebass").lpf(600)`;
 const MEL = `mel: ${vcvc("melVerse", "melChorus")}.s("piano")`;
 const PERC = `perc: ${vcvc("silence", "percChorus")}`;
 /** The song: four tracks, each with one arrange() of the same four sections (16 bars). */
 const SONG = `${TEMPO}${CONSTS}\n\n${[CHORDS, BASS, MEL, PERC].join("\n")}`;
 /** The first section on its own, looping: what the song would be without a second section. */
-const VERSE_ONLY = `${TEMPO}${[CHORDS_VERSE, BASS_VERSE, MEL_VERSE].join("\n")}\n\nchords: chordsVerse.s("piano")\nbass: bassVerse.s("ebass").lpf(600)\nmel: melVerse.s("piano")`;
+const VERSE_ONLY = `${TEMPO}${[CHORDS_VERSE, BASS_VERSE, MEL_VERSE].join("\n")}\n\nchords: chordsVerse.s("piano").gain(.6)\nbass: bassVerse.s("ebass").lpf(600)\nmel: melVerse.s("piano")`;
 
 /** S4: the bass plays the verse's roots all through, so under the chorus it fights the chords. */
 const BASS_WITH = (bass: string) =>
@@ -83,23 +77,10 @@ const MAKE_CONSTS = [CHORDS_VERSE, CHORDS_CHORUS, BASS_VERSE, BASS_CHORUS, MEL_V
 );
 const MAKE = (...tracks: string[]) => `${TEMPO}${MAKE_CONSTS}\n\n${tracks.join("\n")}`;
 const MAKE_STARTER = MAKE(
-  'chords: chordsVerse.s("piano")',
+  'chords: chordsVerse.s("piano").gain(.6)',
   'bass: bassVerse.s("ebass").lpf(600)',
   'mel: melVerse.s("piano")',
 );
-/**
- * The chords and their roots in order, verse chorus verse chorus: what the required rule reads. The bass is in
- * the reference so that the lowest note under each chord is its root (under C, `.voicing()` puts E lowest).
- */
-const FORM_REFERENCE = code(CHORDS_VERSE, CHORDS_CHORUS, BASS_VERSE, BASS_CHORUS, "", CHORDS, BASS);
-const CHORD_ORDER: Matcher = {
-  m: "harmony",
-  level: "rn",
-  qualityDepth: "triad",
-  inversion: false,
-  harmonicRhythm: "given",
-};
-
 /** Drums from the Band; chords, bass, tune and the tambourine are in the learner's code. */
 const DRUMS = { band: "band.axis-4bar", tracks: ["drums"] } as const;
 const NONE = { roll: false, staff: false, keyboard: false } as const;
@@ -122,7 +103,7 @@ const PERC_MATCH: Matcher = {
 
 export default defineLesson({
   id: "U09.L02",
-  version: 4,
+  version: 8,
   title: "Verse & Chorus",
   objective:
     "I can build a song from two contrasting sections, verse and chorus, with one arrange() per track.",
@@ -150,16 +131,18 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "two-sections",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen to both loops. In loop 2, a second block of four bars takes over from the first at bar 5. Listen for how the feel of the song changes when it arrives.",
+          "Follow the tune from bar 4 into bar 5 in each loop. What changes in Loop 2? Tap the new percussion part when it enters.",
         skills: [{ skill: "F02", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Tap the part that tells the audience to come in. How many bars would you leave empty before its first hit?",
         items: [
-          { code: VERSE_ONLY, caption: "One four-bar section, looping.", bars: 8 },
-          { code: SONG, caption: "The same four bars, then four new ones, then both again.", bars: 16 },
+          { code: VERSE_ONLY, caption: "The same opening four bars twice.", bars: 8 },
+          { code: SONG, caption: "The opening in a sixteen-bar song.", bars: 16 },
         ],
       },
     },
@@ -175,7 +158,7 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Predict what the chords play over the 16 bars, then pick it. Each part's music is in a `const`, and the chords line plays them with `arrange([4, chordsVerse], [4, chordsChorus], [4, chordsVerse], [4, chordsChorus])`.",
+          "Read the `chords` line from left to right. In what order will the two patterns play over sixteen bars?",
         skills: [{ skill: "F02", w: 1 }],
         hints: null,
         tests: [],
@@ -276,7 +259,7 @@ export default defineLesson({
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         feedbackText: {
           "melody.wrong-degree":
-            "Bar {bar}: the bass plays {got}, the chord's root is {exp}. Check the order and the lengths of your sections against the chords line.",
+            "Bar {bar}: the bass plays {got}, which does not match the chord's root there. Check the order and the lengths of your sections against the chords line.",
         },
         hints: ladder(
           "The chords line already says which section plays when. The bass can copy that plan.",
@@ -327,10 +310,10 @@ export default defineLesson({
       exercise: {
         kind: "code-modify",
         id: "bring-something-in",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
-          "The tambourine plays all the way through, so the chorus brings nothing new. Replace the highlighted `percChorus` with an `arrange()`: `silence` in the verses, `percChorus` in the choruses, four bars each. Done when the tambourine plays only in bars 5–8 and 13–16.",
+          "Replace `percChorus` with an `arrange()` that brings the tambourine in just for the choruses, bars 5–8 and 13–16. Use `silence` for each verse.",
         skills: [{ skill: "F02", w: 1 }],
         code: { starter: PERC_STARTER },
         reference: { solutions: [PERC_SOLUTION], bars: 16 },
@@ -383,10 +366,10 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "give-it-a-chorus",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Give the chords and the bass each an `arrange()`: verse, chorus, verse, chorus, four bars each. Then make the chorus lift: a higher tune in `melChorus`, or a fourth track. Done when the chords play in that order over 16 bars. Your verse then plays every verse of your song, your chorus every chorus.",
+          "Arrange the chords and bass with one `arrange()` each. Play verse, chorus, verse, chorus, four bars each. Keep C Am F G in each verse and F G C C in each chorus, with the roots in the bass. Move the tune between notes in every section. Try a higher chorus tune or a fourth part.",
         skills: [{ skill: "F02", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [16, 32],
@@ -394,13 +377,13 @@ export default defineLesson({
         rubric: [
           {
             id: "verse-chorus",
-            label: "The chords play verse, chorus, verse, chorus, four bars each",
+            label:
+              "The chords and their bass roots turn together through two verses and choruses under a moving tune",
             required: true,
             skills: ["F02"],
-            rule: "matches",
-            reference: { solutions: [FORM_REFERENCE], bars: 16 },
-            matcher: CHORD_ORDER,
-            min: 0.85,
+            rule: "custom",
+            fn: "arrangement-goal",
+            params: { part: "verse" },
           },
           {
             id: "every-part",
@@ -420,8 +403,7 @@ export default defineLesson({
             min: 4,
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{label}: not yet. {detail}." },
         hints: ladder(
           "List the lines that change when the chorus comes in: the chords and the bass at least.",
           "Each of those lines needs one `arrange()` with the same four sections, like the chords line in the song you heard.",
@@ -438,7 +420,7 @@ export default defineLesson({
             name: "minimal: chords and bass arranged",
             response: {
               code: MAKE(
-                `chords: ${vcvc("chordsVerse", "chordsChorus")}.s("piano")`,
+                `chords: ${vcvc("chordsVerse", "chordsChorus")}.s("piano").gain(.6)`,
                 `bass: ${vcvc("bassVerse", "bassChorus")}.s("ebass").lpf(600)`,
                 'mel: melVerse.s("piano")',
               ),
@@ -461,11 +443,39 @@ export default defineLesson({
             name: "both verses first, then both choruses",
             response: {
               code: MAKE(
-                'chords: arrange([4, chordsVerse], [4, chordsVerse], [4, chordsChorus], [4, chordsChorus]).s("piano")',
+                'chords: arrange([4, chordsVerse], [4, chordsVerse], [4, chordsChorus], [4, chordsChorus]).s("piano").gain(.6)',
                 'bass: arrange([4, bassVerse], [4, bassVerse], [4, bassChorus], [4, bassChorus]).s("ebass").lpf(600)',
                 'mel: melVerse.s("piano")',
               ),
             },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "a new bass rhythm in the chorus and a through-going tune",
+            response: {
+              code: MAKE(CHORDS, BASS, 'mel: melVerse.s("piano")').replace(
+                "<3 4 0 0>",
+                "<[3 ~ 3 ~] 4 [0 ~ 0 ~] 0>",
+              ),
+            },
+            expect: "pass",
+          },
+          {
+            name: "the chords alone do not arrange the whole song",
+            response: { code: MAKE(CHORDS) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the bass returns to the verse under the chorus chords",
+            response: { code: MAKE(CHORDS, BASS, MEL).replace("<3 4 0 0>", "<0 5 3 4>") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the verse and chorus have lost their tune",
+            response: { code: MAKE(CHORDS, BASS) },
             expect: "fail",
             feedback: ["rubric.unmet"],
           },

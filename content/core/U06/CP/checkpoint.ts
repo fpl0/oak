@@ -1,7 +1,7 @@
 // U06.CP Diatonic checkpoint (contracts §7.6; AUTHORING §10). The generated items come from the numeral
 // family (N06), function (H02), cadences (H03), schemas (H04 and H05: the four-chord loop, three-chord rock
-// and doo-wop at levels 1–2), and the bass-degree and progression ear families (E09, V05: level-setting, and
-// V05's sung items are skipped in Quiet mode). These authored items cover what no family asks, each in code:
+// and doo-wop at levels 1–2), bass degrees and progressions (E09), and sung bass lines (V05). Both E09 and
+// V05 set levels. Quiet mode skips the sung items. These authored items cover what no family asks, each in code:
 // writing numerals as chords in a key whose letters are not C's, with the 7th on ii and V (H01, N06, C10);
 // walking a bass down by step under a loop so one chord stands on its 3rd (H15); and doubling the harmonic
 // rhythm of a loop's last two bars while the chords lock to the snare (H06). Then the checkpoint Make: the
@@ -27,7 +27,9 @@ const stacks = (pattern: string, key = "F3:major", extra = "") =>
  * [5,7,9], ii7 [1,3,5,7] and V7 [4,6,8,10]: the 7th is one more 3rd on top.
  */
 const NUMERALS = "<[0,2,4] [5,7,9] [1,3,5,7] [4,6,8,10]>";
-const NUMERALS_STARTER = code(stacks("<[0,2,4] ⟪[0,2,4] [0,2,4] [0,2,4]⟫>"));
+const NUMERALS_STARTER = code(
+  'chords: ⟪n("<[0,2,4] [0,2,4] [0,2,4] [0,2,4]>")⟫.scale("F3:major").s("piano")',
+);
 /** The same chords as one triad or seventh moved by `.add()`. */
 const NUMERALS_ADD = code(
   'chords: n("<[0,2,4] [0,2,4] [0,2,4,6] [0,2,4,6]>").add(n("<0 5 1 4>")).scale("F3:major").s("piano")',
@@ -35,8 +37,8 @@ const NUMERALS_ADD = code(
 
 // --- walk-it-down -------------------------------------------------------------------------------------
 
-/** C G Am Am, close to C: E G C | D G B | E A C | E A C. */
-const WALK_CHORDS = 'chords: note("<[e3,g3,c4] [d3,g3,b3] [e3,a3,c4] [e3,a3,c4]>").s("piano").gain(.7)';
+/** C G Am Am, close to C: G C E | G B D | A C E | A C E. */
+const WALK_CHORDS = 'chords: note("<[g3,c4,e4] [g3,b3,d4] [a3,c4,e4] [a3,c4,e4]>").s("piano").gain(.7)';
 const walkBass = (notes: string) => `bass: note("${notes}").s("ebass").lpf(800)`;
 /** C B A G: G stands on its 3rd (G/B), and the last A minor gets G under it (Am/G). */
 const WALK_DOWN = "<c3 b2 a2 g2>";
@@ -52,11 +54,11 @@ const PACE = "<[0,2,4] [4,6,8] [[5,7,9] [3,5,7]] [[1,3,5] [4,6,8]]>";
 const SNARE = '.struct("~ x ~ x")';
 const pace = (pattern: string, extra = "") => code(stacks(pattern, "C3:major", extra));
 /**
- * The editable region holds the whole `n(…)`, not only its pattern, so the learner can write the bars the
- * way Harmonic Rhythm taught them, roots first with `.add()`, as well as stacks in brackets (teaching
- * review: with the region inside the quotes, `.add()` could only go after `.s()`, where it does nothing).
+ * The editable region holds the whole chord expression so the learner can write the bars the way Harmonic
+ * Rhythm taught them (roots first with `.add()`), place `.struct()` before `.s("piano")` as in Comping
+ * Patterns, or write `chord(…).voicing().struct(…)`.
  */
-const PACE_STARTER = code(`chords: ⟪n("${PACE_START}")⟫.scale("C3:major").s("piano")⟪⟫`);
+const PACE_STARTER = code(`chords: ⟪n("${PACE_START}").scale("C3:major").s("piano")⟫`);
 const PACE_MATCHER: Matcher = {
   m: "all",
   of: [
@@ -86,7 +88,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
   covers: ["U06"],
   gated: ["H01", "H02", "H03", "H04", "H05", "H06", "H15", "N06", "C10"],
   levelSetting: ["E09", "V05"],
-  version: 2,
+  version: 3,
   authored: [
     {
       kind: "code-modify",
@@ -107,7 +109,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
       matcher: { m: "pcset", perOnset: true, bass: true, tracks: ["chords"] },
       feedbackText: {
         "harmony.pcset":
-          "Bar {bar}: your chord has {got}; it should have {exp}. Count up the scale of F from 1, and take one away for `n`.",
+          "Bar {bar}: your chord has {got}, which does not match that bar's numeral. Count up the scale of F from 1, take one away for `n`, and stack in 3rds.",
       },
       target: { audible: true, showRoll: false },
       tests: [
@@ -163,7 +165,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
       constraints: [{ c: "edit-only-regions", feedback: "code.edit-outside" }],
       feedbackText: {
         "harmony.pcset":
-          "Bar {bar}: with the bass, the notes are {got}; the walk gives {exp}. The bass moves one letter down each bar from C.",
+          "Bar {bar}: with the bass, the notes are {got}. Check the bass note in that bar: it should step one letter down each bar from C.",
       },
       target: { audible: true, showRoll: false },
       tests: [
@@ -200,7 +202,10 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
       role: "checkpoint",
       prompt:
         "The loop plays I V vi IV, one held chord a bar. Make bars 3 and 4 hold two chords each, half a bar each: vi IV in bar 3, ii V in bar 4. Then make every chord strike only on beats 2 and 4, with the snare.",
-      skills: [{ skill: "H06", w: 1 }],
+      skills: [
+        { skill: "H06", w: 0.7 },
+        { skill: "H04", w: 0.3 },
+      ],
       hints: null,
       code: { starter: PACE_STARTER },
       reference: { solutions: [pace(PACE, SNARE)], bars: 4 },
@@ -208,7 +213,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
       constraints: [{ c: "edit-only-regions", feedback: "code.edit-outside" }],
       feedbackText: {
         "harmony.pcset":
-          "Bar {bar}: the chord there is {got}; the loop needs {exp}. Bars 3 and 4 each hold two chords, half a bar each.",
+          "Bar {bar}: the chord there is {got}, which does not match the progression. Bars 3 and 4 each hold two chords, half a bar each.",
       },
       target: { audible: true, showRoll: false },
       tests: [
@@ -228,6 +233,15 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
           response: {
             code: code(
               'chords: n("<0 4 [5 3] [1 4]>").add(n("[0,2,4]")).scale("C3:major").s("piano").struct("~ x ~ x")',
+            ),
+          },
+          expect: "pass",
+        },
+        {
+          name: ".struct() before .s(), as in Comping Patterns",
+          response: {
+            code: code(
+              'chords: n("<0 4 [5 3] [1 4]>").add(n("[0,2,4]")).scale("C3:major").struct("~ x ~ x").s("piano")',
             ),
           },
           expect: "pass",
@@ -254,16 +268,20 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
     },
   ],
   recipe: {
-    items: [12, 16],
+    items: [12, 18],
     perSkillMin: 2,
     families: {
+      H01: ["fam.code.functions"],
       N06: ["fam.har.rn"],
       H02: ["fam.har.function"],
       H03: ["fam.har.cadence"],
       H04: ["fam.har.schema"],
       H05: ["fam.har.schema"],
+      H06: ["fam.har.bass"],
+      H15: ["fam.har.progression"],
+      C10: ["fam.code.functions"],
       E09: ["fam.har.bass", "fam.har.progression"],
-      V05: ["fam.har.bass"],
+      V05: ["fam.har.sing-bass"],
     },
   },
   make: {
@@ -273,7 +291,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
     role: "checkpoint",
     title: "The loop, your way",
     prompt:
-      "The starter plays doo-wop. Rewrite it as the four-chord loop, I V vi IV, started on any of its chords. Comp it or break it into a rhythm, and end the phrase with a cadence if you like. Done when the chords go I V vi IV in order, from any start.",
+      "The starter plays doo-wop. Rewrite it as I V vi IV from any chord, and update the bass to match. Comp it or break it into a rhythm, and end with a cadence if you like. Done when the chords go I V vi IV in order, from any start.",
     skills: [{ skill: "H04", w: 1 }],
     hints: null,
     key: { tonic: "C", mode: "major" },

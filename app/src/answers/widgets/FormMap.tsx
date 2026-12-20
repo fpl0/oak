@@ -107,6 +107,37 @@ export function FormMapAnswer(p: AnswerWidgetProps<"form">) {
   const onKey = (e: React.KeyboardEvent<HTMLElement>): boolean => {
     if (e.metaKey || e.ctrlKey || e.altKey) return false;
     const onBar = (e.target as HTMLElement).hasAttribute("data-map-bar");
+    if ((e.key === "p" || e.key === "P") && play) {
+      play(sel);
+      return true;
+    }
+    if (onBar) {
+      if (e.key === "ArrowRight") {
+        focusBar(at + 1);
+        return true;
+      }
+      if (e.key === "ArrowLeft") {
+        focusBar(at - 1);
+        return true;
+      }
+      if (e.key === "ArrowDown") {
+        focusBar(Math.min(bars, at + perRow));
+        return true;
+      }
+      if (e.key === "ArrowUp") {
+        focusBar(Math.max(1, at - perRow));
+        return true;
+      }
+      if (e.key === "Home") {
+        focusBar(1);
+        return true;
+      }
+      if (e.key === "End") {
+        focusBar(bars);
+        return true;
+      }
+    }
+    if (disabled) return false;
     if (e.key === "x" || e.key === "X") {
       cut(at);
       return true;
@@ -125,12 +156,7 @@ export function FormMapAnswer(p: AnswerWidgetProps<"form">) {
         return true;
       }
     }
-    if ((e.key === "p" || e.key === "P") && play) {
-      play(sel);
-      return true;
-    }
     if (e.key === "Backspace" || e.key === "Delete") {
-      if (disabled) return true;
       const r = clearSection(value, sel, bars);
       onChange(r.value);
       const b = formMapSections(r.value, bars)[r.at];
@@ -138,15 +164,7 @@ export function FormMapAnswer(p: AnswerWidgetProps<"form">) {
       else if (b) setBar(b.bar);
       return true;
     }
-    if (!onBar) return false;
-    if (e.key === "ArrowRight") focusBar(at + 1);
-    else if (e.key === "ArrowLeft") focusBar(at - 1);
-    else if (e.key === "ArrowDown") focusBar(Math.min(bars, at + perRow));
-    else if (e.key === "ArrowUp") focusBar(Math.max(1, at - perRow));
-    else if (e.key === "Home") focusBar(1);
-    else if (e.key === "End") focusBar(bars);
-    else return false;
-    return true;
+    return false;
   };
 
   const readsId = `${p.idBase}-reads`;

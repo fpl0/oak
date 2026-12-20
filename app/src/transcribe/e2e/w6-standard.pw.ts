@@ -8,8 +8,9 @@
 import { expect, type Page, test } from "@playwright/test";
 import { SCREENSHOT_MATRIX } from "../../../../e2e/support/stack.ts";
 import { shoot, useUiPrefs } from "../../../../e2e/support/ui.ts";
+import { skeletonOfForm } from "../standard.ts";
 import { A_CHART, STANDARD_ID, standardPool, standardStandIn } from "./standard-fixtures.ts";
-import { checkIt, seed } from "./support.ts";
+import { api, checkIt, seed } from "./support.ts";
 
 const SHOTS = new URL("./screenshots", import.meta.url).pathname;
 const URL_OF = `/transcribe/${STANDARD_ID}`;
@@ -138,8 +139,17 @@ test("L8, the form map: a wrong map marks its sections and says what to compare;
   await page.reload();
   await expect(page.getByTestId("form-map")).toHaveAttribute("data-form", "AABA");
 
+  await expect(page.getByTestId("transport-play")).toBeEnabled({ timeout: 30_000 });
+  await page.getByTestId("form-section").last().click();
+  await expect(page.getByTestId("loop-label")).toHaveText("bars 25–32");
   await checkIt(page);
   await expect(page.getByTestId("verdict")).toHaveText("The form: that's it, A A B A.");
+  await expect(page.getByTestId("loop-label")).toHaveText("bars 1–8");
+  const section1 = page.getByTestId("phrase-map").getByRole("button").first();
+  await expect(section1).toHaveAttribute("aria-current", "step");
+  await expect(section1).toHaveAttribute("aria-pressed", "true");
+  await section1.click();
+  await expect(page.getByTestId("loop-label")).toHaveText("Off");
   await expect(page.getByTestId("stages").locator("li").nth(0)).toHaveAttribute("data-status", "passed");
   await expect(page.getByTestId("stages").locator("li").nth(1)).toHaveAttribute("data-status", "open");
   // The draft's skeleton: one const per distinct section and track, the sections in order.
@@ -198,18 +208,83 @@ test("L8, a stage section by section: the changes fail naming their bars, pass o
   await expect(page.getByTestId("bar-marks")).toHaveText("bar 2, bar 7");
   expect(server.submissions.at(-1)).toMatchObject({ stage: "changes", phrase: 1, rung: 0 });
 
+  // A correction near the end must not shift input on the next section.
+  const chart = page.getByTestId("changes-chart");
+  await chart.locator('[data-bar="5"]').click();
+  await expect(chart.getByRole("group", { name: "Chords for bar 6" })).toBeVisible();
+
   // Written as heard: it passes, and the next section opens.
   await setConst(page, "chordsA", `chord("<${A_CHART.join(" ")}>").voicing().s("piano").gain(.6)`);
   await checkIt(page);
   await expect(page.getByTestId("verdict")).toHaveText("Changes, section 1 (A): that's it (96%).");
   await expect(page.getByTestId("phrase-progress")).toHaveText("1 of 4 passed");
   await expect(page.getByTestId("check")).toHaveText(/Check section 2 \(A\)/);
+  await expect(page.getByTestId("loop-label")).toHaveText("bars 9–16");
+  await expect(chart.getByRole("group", { name: "Chords for bar 9" })).toBeVisible();
+  await expect(chart.locator('[data-bar="0"]')).toHaveAccessibleName(/^Bar 9:/);
   // The A that comes back is the same const: it passes as it stands.
   await checkIt(page);
   await expect(page.getByTestId("phrase-progress")).toHaveText("2 of 4 passed");
   await expect(page.getByTestId("chart-title")).toHaveText("Section 3 (B): bars 17–24");
   expect(server.submissions.at(-1)).toMatchObject({ stage: "changes", phrase: 2 });
+  await expect(chart.getByRole("group", { name: "Chords for bar 17" })).toBeVisible();
+  await chart.locator('[data-bar="0"]').click();
+  await page.keyboard.press("1");
+  await page.keyboard.press("5");
+  await expect(chart.getByRole("group", { name: "Chords for bar 19" })).toBeVisible();
+  await expect.poll(() => editorText(page)).toMatch(/const chordsB = chord\("<[^~]+ [^~]+ ~ /);
+  await expect(page.getByTestId("pattern-draft")).toContainText("kept in this tab");
   await shots(page, "w6-standard-changes");
+});
+
+test("L8: write a variation on a single return without changing the first statement", async ({ page }) => {
+  await seed(page, "own-audio project");
+  const source = skeletonOfForm(
+    {
+      songId: "song.test-standard",
+      title: "Test Standard",
+      year: 1925,
+      bpm: 132,
+      meter: "4/4",
+      key: { tonic: "C", mode: "major" },
+      pickupBeats: null,
+      bars: 32,
+      phrases: [
+        [1, 8],
+        [9, 16],
+        [17, 24],
+        [25, 32],
+      ],
+      swing: true,
+      form: null,
+    },
+    { bars: 32, cuts: [1, 9, 17, 25], labels: ["A", "A", "B", "A"] },
+  ).replace(/^const melA = .*$/m, 'const melA = note("g4 f4").s("piano")');
+  await standardStandIn(page, {
+    passed: ["form", "bass", "changes", "melody"],
+    regions: MAPPED,
+    completedCode: source,
+  });
+  await page.goto(URL_OF);
+  const card = page.getByTestId("transcription-variation");
+  await expect(card).toContainText("keep them linked");
+  const part = page.getByLabel("Recheck a part");
+  await part.selectOption({ label: "Melody 4 · bars 25–32" });
+  await expect(page.getByTestId("check")).toHaveText("Check section 4 (A)");
+  await part.selectOption({ label: "Bass 3 · bars 17–24" });
+  await expect(page.getByTestId("check")).toHaveText("Check section 3 (B)");
+  await part.selectOption("");
+  await card.getByTestId("choose-return").selectOption({ label: "Separate A · bars 25–32" });
+  await expect(card).toContainText("melA2");
+  await expect(page.locator(".cm-content").first()).not.toContainText("melA2");
+  await card.getByRole("button", { name: "Write in Studio" }).click();
+  await expect(page).toHaveURL(/\/studio\/[^/?]+$/, { timeout: 30000 });
+  const sketchId = page.url().split("/").at(-1);
+  const copy = await api<{ versions: { code: string }[] }>(page, "GET", `/sketches/${sketchId}`);
+  expect(copy.body.versions[0]?.code).toContain("mel: arrange([8, melA], [8, melA], [8, melB], [8, melA2])");
+  await expect(page.getByTestId("variation-source")).toContainText("In melA2");
+  await page.goto(URL_OF);
+  await expect(page.locator(".cm-content").first()).toContainText("[8, melB], [8, melA])");
 });
 
 test("L8: the key plan is a ribbon over the bars and follows the player's transposition; the form strip in both themes", async ({

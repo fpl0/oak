@@ -5,7 +5,7 @@ export const U01_PROPOSALS: readonly ProposalDef[] = [
   defineProposal({
     id: "U01.acid-gaps",
     area: "U01",
-    title: "The acid bass leaves more gaps",
+    title: "The acid bass leaves beats 2, 3 and 4 to the kick",
     listenFor: "Does the kick come through more clearly between the bass notes?",
     source:
       "docs/decisions.md › Listen (Oak 2.0 W2) › U01: electronic `ACID_CHORUS` → `[r ~ r+7 r ~ r r+7 r ~ r r+7 r ~ r r+7 r]`",
@@ -16,19 +16,18 @@ export const U01_PROPOSALS: readonly ProposalDef[] = [
     },
     edits: [
       {
-        find: 'const bassChorus = n("<[0 0 7 0 ~ 0 7 0 0 ~ 7 0 0 0 7 ~] [4 4 11 4 ~ 4 11 4 4 ~ 11 4 4 4 11 ~] [5 5 12 5 ~ 5 12 5 5 ~ 12 5 5 5 12 ~] [3 3 10 3 ~ 3 10 3 3 ~ 10 3 3 3 10 ~]>").s("sawtooth").lpq(14).ftype("ladder").lpenv("<4 2 3 6>*8").lpd(.16).lps(0).decay(.2).sustain(.4)',
+        find: 'const bassChorus = n("<[0 0 7 0 ~ 0 7 0 0 ~ 7 0 0 0 7 ~] [4 4 11 4 ~ 4 11 4 4 ~ 11 4 4 4 11 ~] [5 5 12 5 ~ 5 12 5 5 ~ 12 5 5 5 12 ~] [3 3 10 3 ~ 3 10 3 3 ~ 10 3 3 3 10 ~]>")',
         replace:
-          'const bassChorus = n("<[0 ~ 7 0 ~ 0 7 0 ~ 0 7 0 ~ 0 7 0] [4 ~ 11 4 ~ 4 11 4 ~ 4 11 4 ~ 4 11 4] [5 ~ 12 5 ~ 5 12 5 ~ 5 12 5 ~ 5 12 5] [3 ~ 10 3 ~ 3 10 3 ~ 3 10 3 ~ 3 10 3]>").s("sawtooth").lpq(14).ftype("ladder").lpenv("<4 2 3 6>*8").lpd(.16).lps(0).decay(.2).sustain(.4)',
+          'const bassChorus = n("<[0 ~ 7 0 ~ 0 7 0 ~ 0 7 0 ~ 0 7 ~] [4 ~ 11 4 ~ 4 11 4 ~ 4 11 4 ~ 4 11 ~] [5 ~ 12 5 ~ 5 12 5 ~ 5 12 5 ~ 5 12 ~] [3 ~ 10 3 ~ 3 10 3 ~ 3 10 3 ~ 3 10 ~]>")',
       },
       {
-        find: 'const bassBridge = n("<5 3 4 [4 4 11 4 ~ 4 11 4 4 ~ 11 4 4 4 11 ~]>").s("sine").decay(1.2).sustain(.6).postgain(.5)',
-        replace:
-          'const bassBridge = n("<5 3 4 [4 ~ 11 4 ~ 4 11 4 ~ 4 11 4 ~ 4 11 4]>").s("sine").decay(1.2).sustain(.6).postgain(.5)',
+        find: 'const bassBridge = n("<5 3 4 [4 4 11 4 ~ 4 11 4 4 ~ 11 4 4 4 11 ~]>")',
+        replace: 'const bassBridge = n("<5 3 4 [4 ~ 11 4 ~ 4 11 4 ~ 4 11 4 ~ 4 11 ~]>")',
       },
       {
-        find: 'const bassOutro = n("<[0 0 7 0 ~ 0 7 0 0 ~ 7 0 0 0 7 ~] [3 3 10 3 ~ 3 10 3 3 ~ 10 3 3 3 10 ~] [4 4 11 4 ~ 4 11 4 4 ~ 11 4 4 4 11 ~] 0>").s("sawtooth").lpq(12).ftype("ladder").lpenv("<3 1.5 2 4>*8").lpd(.14).lps(0).decay(.2).sustain(.4)',
+        find: 'const bassOutro = n("<[0 0 7 0 ~ 0 7 0 0 ~ 7 0 0 0 7 ~] [3 3 10 3 ~ 3 10 3 3 ~ 10 3 3 3 10 ~] [4 4 11 4 ~ 4 11 4 4 ~ 11 4 4 4 11 ~] 0>")',
         replace:
-          'const bassOutro = n("<[0 ~ 7 0 ~ 0 7 0 ~ 0 7 0 ~ 0 7 0] [3 ~ 10 3 ~ 3 10 3 ~ 3 10 3 ~ 3 10 3] [4 ~ 11 4 ~ 4 11 4 ~ 4 11 4 ~ 4 11 4] 0>").s("sawtooth").lpq(12).ftype("ladder").lpenv("<3 1.5 2 4>*8").lpd(.14).lps(0).decay(.2).sustain(.4)',
+          'const bassOutro = n("<[0 ~ 7 0 ~ 0 7 0 ~ 0 7 0 ~ 0 7 ~] [3 ~ 10 3 ~ 3 10 3 ~ 3 10 3 ~ 3 10 ~] [4 ~ 11 4 ~ 4 11 4 ~ 4 11 4 ~ 4 11 ~] 0>")',
       },
     ],
     loop: {
@@ -36,7 +35,7 @@ export const U01_PROPOSALS: readonly ProposalDef[] = [
       bars: 8,
     },
     authorNote:
-      "Expands the literal degree cell at each existing ACID_CHORUS use, including the bridge pickup and outro; the downbeat root stays.",
+      "The current line keeps the first root and leaves beats 2, 3 and 4 to the kick. Its extra rest on the last sixteenth gives the next downbeat space. The same change is in the bridge pickup and outro.",
   }),
   defineProposal({
     id: "U01.short-sub",
@@ -51,21 +50,22 @@ export const U01_PROPOSALS: readonly ProposalDef[] = [
     },
     edits: [
       {
-        find: 'const bassIntro = n("<[0@2 0@2] [3@2 3@2] [0@2 0@2] [4@2 4 4]>").s("sine").decay(1.2).sustain(.6).postgain(.5)',
+        find: 'const bassIntro = n("<[0@2 0@2] [3@2 3@2] [0@2 0@2] [4@2 4 4]>").s("sine").decay(1.2).sustain(.6)',
         replace:
-          'const bassIntro = n("<[0@2 0@2] [3@2 3@2] [0@2 0@2] [4@2 4 4]>").s("sine").decay(.3).sustain(0).postgain(.5)',
+          'const bassIntro = n("<[0@2 0@2] [3@2 3@2] [0@2 0@2] [4@2 4 4]>").s("sine").decay(.3).sustain(0)',
       },
       {
-        find: 'const bassBridge = n("<5 3 4 [4 4 11 4 ~ 4 11 4 4 ~ 11 4 4 4 11 ~]>").s("sine").decay(1.2).sustain(.6).postgain(.5)',
+        find: 'const bassBridge = n("<5 3 4 [4 ~ 11 4 ~ 4 11 4 ~ 4 11 4 ~ 4 11 ~]>").s("sine").decay(1.2).sustain(.6)',
         replace:
-          'const bassBridge = n("<5 3 4 [4 4 11 4 ~ 4 11 4 4 ~ 11 4 4 4 11 ~]>").s("sine").decay(.3).sustain(0).postgain(.5)',
+          'const bassBridge = n("<5 3 4 [4 ~ 11 4 ~ 4 11 4 ~ 4 11 4 ~ 4 11 ~]>").s("sine").decay(.3).sustain(0)',
       },
     ],
     loop: {
       fromBar: 0,
       bars: 4,
     },
-    authorNote: "Changes only the intro and bridge sine envelopes; preserves postgain(.5).",
+    authorNote:
+      "Both sine parts already use the short decay. The bridge keeps its revised pickup and postgain.",
   }),
   defineProposal({
     id: "U01.warmer-chords",
@@ -80,16 +80,15 @@ export const U01_PROPOSALS: readonly ProposalDef[] = [
     },
     edits: [
       {
-        find: 'chords: arrange([4, chordsIntro], [8, chordsVerse], [1, chordsBreak], [8, chordsChorus], [4, chordsBridge], [8, chordsChorus], [4, chordsOutro]).scale("C3:major").s("piano").gain(.23).pan(.42).room(.25)',
-        replace:
-          'chords: arrange([4, chordsIntro], [8, chordsVerse], [1, chordsBreak], [8, chordsChorus], [4, chordsBridge], [8, chordsChorus], [4, chordsOutro]).scale("C3:major").s("piano").gain(.23).pan(.42).lpf(2200).room(.4)',
+        find: '.scale("C3:major").s("piano").gain(.23).pan(.42).room(.25)',
+        replace: '.scale("C3:major").s("piano").lpf(2200).gain(.23).pan(.42).room(.4)',
       },
     ],
     loop: {
       fromBar: 4,
       bars: 8,
     },
-    authorNote: "Applies the filter and room change to pop chords only.",
+    authorNote: "The pop piano now has its 2200 Hz filter before gain and a room setting of .4.",
   }),
   defineProposal({
     id: "U01.closer-tune",
@@ -104,16 +103,15 @@ export const U01_PROPOSALS: readonly ProposalDef[] = [
     },
     edits: [
       {
-        find: 'mel: arrange([4, silence], [8, melVerse], [1, silence], [8, melChorus], [4, melBridge], [8, melChorus], [4, melOutro]).scale("C4:major").s("piano").gain(.61).pan(.58).room(.25)',
-        replace:
-          'mel: arrange([4, silence], [8, melVerse], [1, silence], [8, melChorus], [4, melBridge], [8, melChorus], [4, melOutro]).scale("C4:major").s("piano").gain(.61).pan(.58).room(.15)',
+        find: '.scale("C4:major").s("piano").gain(.61).pan(.58).room(.25)',
+        replace: '.scale("C4:major").s("piano").gain(.61).pan(.58).room(.15)',
       },
     ],
     loop: {
       fromBar: 4,
       bars: 8,
     },
-    authorNote: "The tune change follows the pop chords clause; heard in pop.",
+    authorNote: "Both pop choruses share the closer room setting on the tune.",
   }),
   defineProposal({
     id: "U01.bass-fifths",

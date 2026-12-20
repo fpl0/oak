@@ -1,5 +1,6 @@
 // The server: `createServer(options)` opens the database, builds the content index, the services, the
 // tutor wiring and the Hono app. `main.ts` adds Bun.serve; tests call `app.request()` directly.
+import { join } from "node:path";
 import { Hono } from "hono";
 import type { OakConfig } from "./config.ts";
 import { ConfirmStore } from "./confirm.ts";
@@ -14,6 +15,7 @@ import { checkHistoryRoutes } from "./routes/check-history.ts";
 import { courseRoutes } from "./routes/course.ts";
 import { createMounter } from "./routes/define.ts";
 import { feedbackRoutes } from "./routes/feedback.ts";
+import { goalsRoutes } from "./routes/goals.ts";
 import { habitsRoutes } from "./routes/habits.ts";
 import { laterRoutes } from "./routes/later.ts";
 import { libraryRoutes } from "./routes/library.ts";
@@ -30,7 +32,7 @@ import { ladderGenerator, patternStimulus } from "./seams.ts";
 import { anthropicKeyValidator, type KeyValidator, redactSecrets, Secrets } from "./secrets.ts";
 import { apiSecurity, cspOnHtml, hostOnly } from "./security.ts";
 import { type FetchLike, settingsUpdateStore, UpdateChecker } from "./services/app-update.ts";
-import { dailyBackup } from "./services/backup.ts";
+import { dailyBackup, safetyCopy } from "./services/backup.ts";
 import { type Clock, LearnerTime, systemClock, systemTimeZone } from "./services/context.ts";
 import { DevClock } from "./services/dev-clock.ts";
 import { createServices } from "./services/index.ts";
@@ -99,6 +101,7 @@ export function buildApp(d: AppDeps): Hono {
   opsRoutes(mount, d);
   // "Felt off" notes and proposal verdicts (migration 0013).
   feedbackRoutes(mount, d);
+  goalsRoutes(mount, d.services.goals);
   // Oak 2.0 W1: scraps, the learner's templates, the Later list (contracts §13).
   scrapsRoutes(mount, d.services.scraps);
   templatesRoutes(mount, d.services.templates);
@@ -177,7 +180,10 @@ export async function createServer(o: ServerOptions): Promise<OakServer> {
   // In dev the clock can be moved (`/api/dev/clock`, `OAK_NOW`); production reads the real one.
   const devClock = o.config.dev ? new DevClock(o.clock ?? systemClock, { at: o.config.nowAt }) : null;
   const clock: Clock = devClock ?? o.clock ?? systemClock;
-  const db: Db = openDb(o.config.dbPath);
+  const db: Db = openDb(o.config.dbPath, {
+    beforeUpgrade: (db, version) =>
+      safetyCopy(db, o.config.backupsDir, `pre-migration-v${version}`, clock.now()),
+  });
   const repos = createRepos(db, { timezone: systemTimeZone(), now: () => clock.now() });
   const content = new ContentIndex(o.content);
   const ctx = { repos, content, clock, appVersion: o.config.appVersion };
@@ -237,7 +243,13 @@ export async function createServer(o: ServerOptions): Promise<OakServer> {
       now: () => clock.now(),
       port: o.config.port,
       devPorts: o.config.devPorts,
-      ...(o.tutor === undefined ? {} : { tutor: o.tutor }),
+      tutor: {
+        ...o.tutor,
+        cli: {
+          cwd: join(o.config.dataDir, "tutor-cwd"),
+          ...o.tutor?.cli,
+        },
+      },
       ...(tutorFake ? { fake: true } : {}),
     });
     if (tutorFake) log("tutor: the scripted fake backend answers (OAK_TUTOR_FAKE=1); no model is called");
@@ -257,6 +269,7 @@ export async function createServer(o: ServerOptions): Promise<OakServer> {
     app,
     deps,
     async close() {
+      await deps.tutor?.dispose?.();
       await o.graders.dispose?.();
       db.close();
     },

@@ -65,7 +65,7 @@ export function ReviewCards({
   const items = reviews.data.items;
   if (items.length === 0) return <>{empty ?? null}</>;
   return (
-    <ul className="flex flex-col gap-3" aria-label="Claude's reviews" data-testid="review-cards">
+    <ul className="flex flex-col gap-3" aria-label="Tutor reviews" data-testid="review-cards">
       {items.map((r) => (
         <li key={r.conversationId}>
           <ReviewCard record={r} />

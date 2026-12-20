@@ -5,7 +5,7 @@ import { toolbox } from "../../../content/toolbox.ts";
 import { createPcmRecorder } from "../../audio/src/pcm-recorder.ts";
 import { createOakStrudel, type EditorHandle } from "../src/index.ts";
 import { renderPiece } from "../src/offline/index.ts";
-import type { BandSetup } from "../src/types.ts";
+import type { BandSetup, LessonCtx } from "../src/types.ts";
 import { offlineChecks } from "./offline-checks.ts";
 import { SOUNDS_ROOT } from "./pack-root.ts";
 
@@ -21,7 +21,11 @@ const logs: string[] = [];
 oak.onLog((log) => logs.push(log.message));
 let editor: EditorHandle | null = null;
 
-async function seed(code: string, band: BandSetup | null = null) {
+async function seed(
+  code: string,
+  band: BandSetup | null = null,
+  pulse: Pick<LessonCtx, "meter" | "defaultBpm"> = { meter: "4/4", defaultBpm: 120 },
+) {
   await oak.ready;
   await oak.unlock();
   await recorder.prepare();
@@ -32,13 +36,13 @@ async function seed(code: string, band: BandSetup | null = null) {
   editor = oak.createEditor(root, {
     id: "oak_offline-test_",
     initialCode: code,
-    lessonCtx: { key: null, meter: "4/4", defaultBpm: 120, loopBars: 1 },
+    lessonCtx: { key: null, ...pulse, loopBars: 1 },
     lint: {
       profile: "studio",
       unlocked: new Set(toolbox.map((tool) => tool.id)),
       allowPreview: true,
       key: null,
-      meter: "4/4",
+      meter: pulse.meter,
     },
     band,
   });

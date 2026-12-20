@@ -1,4 +1,4 @@
-import { isMiniLiteral, parseProgram, programInfo, stringArgs } from "../lint/ast.ts";
+import { isMiniLiteral, parseProgram, programInfo, type StringLit, stringArgs } from "../lint/ast.ts";
 import { type MiniAtom, readMini } from "../lint/mini.ts";
 import { type MiniNode, miniAst } from "../runtime/strudel.ts";
 
@@ -10,7 +10,11 @@ function degrees(code: string, label: string): MiniAtom[] {
   const literal = stringArgs(part.expr)
     .filter((arg) => arg.callee === "n" && isMiniLiteral(arg))
     .sort((a, b) => a.node.start - b.node.start)[0];
-  if (!literal) return [];
+  return literal ? degreeAtoms(code, literal) : [];
+}
+
+/** Source degrees only, excluding repetition counts and other timing operands. */
+export function degreeAtoms(code: string, literal: StringLit): MiniAtom[] {
   const content = code.slice(literal.contentStart, literal.node.end - 1);
   const mini = readMini(content, literal.contentStart);
   if (mini.error) return [];

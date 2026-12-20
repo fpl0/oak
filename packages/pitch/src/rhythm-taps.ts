@@ -424,7 +424,7 @@ export function gradeRhythmTaps(
   // Compound meters: a bar tapped in quarter notes. The quarter pulse falls on every second eighth; the ones
   // that are not on a dotted-quarter beat and have no target of their own are the giveaway.
   const quarterBars: number[] = [];
-  if (m.tempoUnit === "dottedQuarter") {
+  if (m.tempoUnit === "dottedQuarter" && m.num % 2 === 0) {
     const bars = Math.max(1, Math.ceil(Math.max(...classes.map((c) => c.bar + c.pos), 0) + EPS));
     const eighths = m.num;
     for (let b = 0; b < bars; b++) {

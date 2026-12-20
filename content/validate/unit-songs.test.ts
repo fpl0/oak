@@ -2,9 +2,26 @@
 // registered song and every step of its plan passes the checks `content:check` runs as section 15, and each check
 // names the problem it was built for, by its issue code, on a fixture that has exactly that problem.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import type { FlavourId, LessonDef, LessonId, TakeoverStep, TakeStep, UnitSongDef } from "@oak/content-kit";
+import {
+  FLAVOUR_IDS,
+  type FlavourId,
+  type LessonDef,
+  type LessonId,
+  type TakeoverStep,
+  type TakeStep,
+  type UnitSongDef,
+} from "@oak/content-kit";
+import { belowLowIntervalLimit } from "@oak/theory";
 import { unitSongById, unitSongs } from "../unit-songs/index.ts";
-import { checkPlanCoverage, checkSong, checkSongStep, loadLessonDef, type SongIssue } from "./unit-songs.ts";
+import { evaluate } from "./harness.ts";
+import {
+  checkPlanCoverage,
+  checkSong,
+  checkSongStep,
+  loadLessonDef,
+  type SongIssue,
+  songCode,
+} from "./unit-songs.ts";
 
 setDefaultTimeout(120_000);
 
@@ -64,6 +81,38 @@ describe("every registered song", () => {
           [],
         ]);
     });
+    // Also cover the melody exercises whose default backing formerly obscured
+    // a transposition or an answer. Jazz walking lines can use deliberate tension.
+    const clearBacking = (lesson: string) =>
+      song.unit === "U02" ||
+      ["U03.L05", "U03.L09", "U03.L10", "U04.L04", "U07.L02", "U07.L07", "U07.L10"].includes(lesson);
+    const guardedTakes = song.plan.filter(
+      (s): s is TakeStep => s.kind === "take" && (clearBacking(s.lesson) || !!s.oakKeeps?.length),
+    );
+    if (guardedTakes.length)
+      test(`${song.id} keeps room for alternative passing takes in all five flavours`, async () => {
+        for (const step of guardedTakes) {
+          const base = await lesson(step.lesson);
+          const last = base.steps.at(-1);
+          const make = last?.exercise;
+          if (!last || make?.kind !== "code-make") throw new Error(`${step.lesson} has no code Make`);
+          // checkSongStep reads the first passing test as the reference. Give each other passing
+          // answer a turn there. Extra instruments are welcome on these less minimal takes.
+          const passing = make.tests.filter((t) => t.expect === "pass" && "code" in t.response);
+          for (const example of clearBacking(step.lesson) ? passing : passing.slice(1)) {
+            const alternative = {
+              ...base,
+              steps: [...base.steps.slice(0, -1), { ...last, exercise: { ...make, tests: [example] } }],
+            };
+            const issues = await checkSongStep(song, step, alternative);
+            const errors = issues
+              .filter((i) => i.code === "usong.clash" || i.code === "usong.reference")
+              .filter((i) => clearBacking(step.lesson) || i.severity === "error")
+              .map((i) => i.message);
+            expect(errors, `${step.lesson} — ${example.name}`).toEqual([]);
+          }
+        }
+      });
   }
 });
 
@@ -324,5 +373,38 @@ describe("checkPlanCoverage names what is wrong", () => {
     expect(codesOf(checkPlanCoverage({ ...U02, releaseAfter: "U02.L99" as LessonId }))).toContain(
       "usong.release",
     );
+  });
+});
+
+describe("usong.U03 chord voicing quality", () => {
+  test("usong.U03 has 0 LIL violations and 0 buried melody bars across all 5 flavours", async () => {
+    const U03 = unitSongById.get("usong.U03") as UnitSongDef;
+    const bars = U03.sections.reduce((n, s) => n + s.bars, 0);
+    const frac = (s: string) => {
+      const [a, b] = s.split("/").map(Number);
+      return b ? (a as number) / b : (a as number);
+    };
+    const issues: string[] = [];
+    for (const fl of FLAVOUR_IDS) {
+      const r = await evaluate(songCode(U03, fl), bars);
+      const ev = r.events.filter((e) => e.midi !== null);
+      const ch = ev.filter((e) => e.track === "chords");
+      const mel = ev.filter((e) => e.track === "mel");
+      const byOnset = new Map<string, number[]>();
+      for (const e of ch) byOnset.set(e.begin, [...(byOnset.get(e.begin) ?? []), e.midi as number]);
+      for (const [at, ms] of byOnset) {
+        const s = [...new Set(ms)].sort((a, b) => a - b);
+        for (let i = 0; i < s.length; i++)
+          for (let j = i + 1; j < s.length; j++)
+            if (belowLowIntervalLimit(s[i] as number, s[j] as number))
+              issues.push(`${fl}: LIL @${at} [${s.join(",")}]`);
+      }
+      for (const m of mel) {
+        const s = ch.filter((x) => frac(x.begin) < frac(m.end) - 1e-6 && frac(x.end) > frac(m.begin) + 1e-6);
+        if (s.length && Math.max(...s.map((x) => x.midi as number)) > (m.midi as number))
+          issues.push(`${fl}: buried @${m.begin}`);
+      }
+    }
+    expect(issues).toEqual([]);
   });
 });

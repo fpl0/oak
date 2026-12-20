@@ -4,7 +4,7 @@
 // advanced tracks as open branches: their unit rows sit after the core's, and a row behind an open gate is one the
 // map can name as open.
 import { describe, expect, test } from "bun:test";
-import { TRACK_GATES } from "@oak/api";
+import { TRACK_GATES, type TrackState } from "@oak/api";
 import { skills } from "../../../content/skills.ts";
 import { syllabus } from "../../../content/syllabus.ts";
 import { skillGraphFromDefs } from "../lib/content-model.ts";
@@ -113,6 +113,33 @@ describe("the U12–U17 strands", () => {
 });
 
 describe("the tracks as branches on the map", () => {
+  test("a branch keeps the planner's session ID and falls back to lessons only on older servers", () => {
+    const jazz: TrackState = {
+      trackId: "J",
+      title: "Jazz Harmony",
+      status: "open",
+      openedAt: null,
+      gates: [],
+      sessionsDone: 1,
+      sessionsTotal: 35,
+      next: "J4.L03",
+      note: "Open.",
+    };
+    const project = {
+      kind: "capstone",
+      mapItemId: "JC3.S2",
+      title: "JC3 Rhythm-Changes Contrafact",
+      estMinutes: 20,
+    } as const;
+    expect(trackRows([jazz])[0]?.nextId).toBe("J4.L03");
+    expect(trackRows([{ ...jazz, nextSession: project }])[0]).toMatchObject({
+      nextId: "JC3.S2",
+      next: "JC3 Rhythm-Changes Contrafact · session 2",
+    });
+    expect(trackRows([{ ...jazz, nextSession: null }])[0]?.nextId).toBeNull();
+    expect(trackRows([{ ...jazz, status: "locked", nextSession: project }])[0]?.nextId).toBeNull();
+  });
+
   test("every track unit's row comes after the last core row, so the core reads top to bottom first", () => {
     const coreMax = Math.max(...layout.rows.filter((r) => r.track === "core").map((r) => r.y));
     const trackRowsOnMap = layout.rows.filter((r) => r.track !== "core");

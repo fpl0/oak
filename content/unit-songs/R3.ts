@@ -384,8 +384,8 @@ const HOOK = [
   "c5:3 c5:3 e5:2 g5:4 a5:4",
   "~:4 g5:4 f5:4 d5:4",
 ];
-/** Two calls for the montuno, between the refrain's halves. */
-const CALL1 = ["~:2 g5:2 a5:2 g5:2 e5:4 c5:4", "~:4 d5:2 e5:2 f5:4 ~:4"];
+/** The first call climbs to G, shared by G7 and the C7 in R3.L04's alternative in F. */
+const CALL1 = ["~:2 g5:2 a5:2 g5:2 e5:4 c5:4", "~:4 d5:2 e5:2 g5:4 ~:4"];
 const CALL2 = ["c6:4 ~:2 a5:2 g5:4 e5:4", "~:4 d5:4 b4:4 ~:4"];
 const REST_BAR = "~:16";
 const octaveDown = (line: string): string =>
@@ -1104,7 +1104,7 @@ const take = (
 export const R3_SONG = defineUnitSong({
   id: "usong.R3",
   unit: "R3",
-  version: 1,
+  version: 2,
   title: "Wood and iron",
   meter: "4/4",
   key: { tonic: "C", mode: "major" },
@@ -1193,7 +1193,7 @@ export const R3_SONG = defineUnitSong({
       ["mambo"],
       ["clave", "bell", "kick", "bass", "keys"],
       "oak",
-      "Your son band, its cowbell moved later in bars 3 and 4, plays the horns' section after the vamp.",
+      "Your son band, its cowbell moved in bars 3 and 4 of each four-bar loop, plays the horns' section.",
       ["lead", "horns"],
     ),
   ],

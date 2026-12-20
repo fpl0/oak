@@ -62,6 +62,24 @@ describe("reading the learner's sections", () => {
     ).toBeNull();
     // A commented-out arrange is not code.
     expect(learnerSectionsOf('// mel: arrange([4, melVerse])\nmel: n("0")')).toBeNull();
+    // An arrange( inside a string literal is not a call.
+    expect(
+      learnerSectionsOf(
+        "const tip = \"arrange([8, bad])\"\nconst a = 'arrange([4, x])'\nconst b = `arrange([4, y])`\nmel: arrange([4, melVerse], [4, melChorus])",
+      ),
+    ).toEqual([
+      { ident: "melVerse", type: "verse", bars: 4 },
+      { ident: "melChorus", type: "chorus", bars: 4 },
+    ]);
+    // Word-numbered variants (melChorusTwo) win over plain labels on other tracks.
+    expect(
+      learnerSectionsOf(
+        "drums: arrange([4, drumsVerse], [4, drumsChorus])\nmel: arrange([4, melVerse], [4, melChorusTwo])",
+      ),
+    ).toEqual([
+      { ident: "drumsVerse", type: "verse", bars: 4 },
+      { ident: "melChorusTwo", type: "chorus", bars: 4 },
+    ]);
   });
 });
 

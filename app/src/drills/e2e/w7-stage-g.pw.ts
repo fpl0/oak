@@ -325,7 +325,7 @@ test("a rhythm day's 3 against 2 with two hands: F keeps the 2, J taps the 3; th
   await expect(page.getByTestId("trial-feedback")).toBeVisible({ timeout: 20_000 });
   // Each hand is read on its own (a steady lean is named: this learner's calibrated tap latency moves every tap).
   await expect(page.getByTestId("lane-report")).toHaveText(
-    /^F: \d of 6 matched(, about \d+ ms (early|late))? · J: \d of 9 matched(, about \d+ ms (early|late))?$/,
+    /^F: (?:[0-5] of 6 matched, 6 taps played|6 of 6 matched(, about \d+ ms (early|late))?) · J: (?:[0-8] of 9 matched, 9 taps played|9 of 9 matched(, about \d+ ms (early|late))?)$/,
   );
   await frameMatrix(page, "w7-lanes-feedback");
   await expect.poll(() => posts.get(0)?.response.taps?.length ?? 0).toBe(hits.length);
@@ -379,5 +379,61 @@ test("the hub: the tracks' families grouped by track, each honest about what ope
     await tracks.scrollIntoViewIfNeeded();
     await shoot(page, SHOTS, "w7-hub-tracks", m.theme);
   }
+  expect(problems).toEqual([]);
+});
+
+test("a blind meter choice lets the learner hear the two counts at the same tick rate", async ({
+  page,
+}, info) => {
+  const problems = watch(page);
+  const posts = trialPosts(page);
+  await seed(page, "R3.L02 next");
+  await prepare(page, { 0: { category: "9/8i", level: 6 }, 1: { category: "9/8", level: 6 } });
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await startPractice(page, "fam.rhy.meter");
+  expect((await firstTrial(page)).category).toBe("9/8i");
+  await expect(page.getByTestId("trial-fact")).toHaveCount(0);
+  await expect(page.locator("body")).not.toContainText("9/8i");
+  await expect(page.getByText("9/8 (3+3+3)", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("9/8 (2+2+2+3)", { exact: true }).first()).toBeVisible();
+  await page.screenshot({ path: info.outputPath("before.png") });
+  await pickByKey(page, "9/8");
+  await expect(page.getByTestId("trial-feedback")).toHaveAttribute("data-correct", "false");
+  await expect(page.getByTestId("trial-fact")).toContainText("1 2 · 1 2 · 1 2 · 1 2 3");
+  await expect(page.getByTestId("hear-near")).toContainText("Count 9/8 (2+2+2+3) then 9/8 (3+3+3)");
+  await expect(page.getByTestId("hear-alone")).toContainText("Group starts");
+  await expect(page.locator("body")).not.toContainText("9/8i");
+  const details = page.getByTestId("trial-details");
+  const stage = page.getByTestId("stage-text");
+  const count = page.getByTestId("trial-fact");
+  await expect(details).toContainText("Finger bass");
+  await expect(details).toContainText(/Marimba|Piano/);
+  await expect(details).toContainText("Hi-hat");
+  await page.screenshot({ path: info.outputPath("after.png") });
+  await page.keyboard.press("n");
+  await expect(stage).toHaveText("First count · 9/8 (2+2+2+3)");
+  await expect(details).toHaveText("Kick, rim, hi-hat");
+  await expect(count).toContainText("1 2 · 1 2 · 1 2 · 1 2 3");
+  await expect(count.locator('[data-active="true"]')).toHaveCount(1);
+  await page.screenshot({ path: info.outputPath("first.png") });
+  await expect(stage).toHaveText("Second count · 9/8 (3+3+3)");
+  await expect(count).toContainText("1 la li · 2 la li · 3 la li");
+  await expect(count).toBeInViewport();
+  await expect(page.getByTestId("next-trial")).toBeInViewport();
+  await page.screenshot({ path: info.outputPath("second.png") });
+  // A fresh N restarts from the first count, and L cancels the comparison.
+  await page.keyboard.press("n");
+  await expect(stage).toHaveText("First count · 9/8 (2+2+2+3)");
+  await expect(count.locator('[data-active="true"]')).toHaveCount(1);
+  await plays(page, "l");
+  await expect(details).toHaveText(/^(Marimba|Piano)$/);
+  await expect(count).toContainText("1 2 · 1 2 · 1 2 · 1 2 3");
+  await page.getByTestId("hear-near").click();
+  await expect(stage).toHaveText("Second count · 9/8 (3+3+3)");
+  await expect(stage).toHaveText("Listen back, try again, or move on.");
+  await expect(count).toContainText("1 2 · 1 2 · 1 2 · 1 2 3");
+  await expect(details).toContainText("Finger bass");
+  await expect.poll(() => posts.get(0)?.familyId).toBe("fam.rhy.meter");
+  expect(posts.size).toBe(1);
   expect(problems).toEqual([]);
 });

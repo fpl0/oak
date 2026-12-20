@@ -6,7 +6,9 @@ import {
   atMasteryForGraduation,
   capLessonFacts,
   capRelearning,
+  continuingBacklog,
   DECISION_27,
+  deckRoom,
   earlyGraduate,
   forecastLoad,
   type GovernorConfig,
@@ -19,6 +21,7 @@ import {
   otherWorkCredit,
   pickReleases,
   pickRestReturn,
+  planDeckIntake,
   planOverdueReleases,
   RECOMMENDED_GOVERNOR,
   type ReviewItem,
@@ -143,6 +146,11 @@ describe("forecast and intake throttle", () => {
       3 * once,
       6,
     );
+    const daily = item({ dueDay: T, repeatDays: 1, cls: "fact", sec: 8, perceptual: false });
+    for (const sessionsPerWeek of [1, 3, 5, 7]) {
+      const forecast = intakeForecast([daily], T, { ...cfg, sessionsPerWeek }, 0, "facts");
+      expect(forecast.meanSec).toBe(daily.sec);
+    }
     const blocked = intakeForecast(
       [item({ dueDay: T, repeatDays: 3, blockedIntroPending: true })],
       T,
@@ -291,6 +299,84 @@ describe("forecast and intake throttle", () => {
       rest: ["fam.sing"],
       release: ["fam.echo"],
     });
+    // Without an active mic family to free room, needMic is not bypassed even when slots are free.
+    expect(
+      planOverdueReleases({
+        items: mics,
+        waiting: sung,
+        active: [active[0] as ActiveFamily],
+        activePerceptual: 4,
+        today: T,
+        cfg,
+      }),
+    ).toEqual({ graduate: [], rest: [], release: [] });
+    // Quiet mode never releases production cards or evicts active mic families.
+    const quietCfg = { ...cfg, quiet: true };
+    expect(
+      planOverdueReleases({ items: [], waiting: sung, active, activePerceptual: 4, today: T, cfg: quietCfg }),
+    ).toEqual({ graduate: [], rest: [], release: [] });
+    expect(
+      planOverdueReleases({
+        items: busy,
+        waiting: [{ cardId: "fam.ear2", kind: "perceptual", seq: 1, waitedDays: 3 }],
+        active: [fam({ cardId: "fam.sing", mic: true, t90Days: 40 })],
+        activePerceptual: 12,
+        today: T,
+        cfg: quietCfg,
+      }),
+    ).toEqual({ graduate: [], rest: [], release: [] });
+  });
+
+  test("planOverdueReleases: needMic only rests mic families contributing to the 7-day window and updates mic load between releases", () => {
+    // Out-of-window mic family has higher t90Days than in-window mic family: must rest the in-window one.
+    const far = fam({ cardId: "fam.sing.far", mic: true, t90Days: 60 });
+    const near = fam({ cardId: "fam.sing.near", mic: true, t90Days: 15 });
+    const windowMics = [
+      ...Array.from({ length: 8 }, (_, i) => item({ cardId: `m${i}`, mic: true, dueDay: T })),
+      item({ cardId: "fam.sing.near", mic: true, dueDay: T }),
+      item({ cardId: "fam.sing.far", mic: true, dueDay: T + 10 }),
+    ];
+    const sung: WaitingCard[] = [{ cardId: "fam.echo", kind: "production", seq: 1, waitedDays: 3 }];
+    expect(
+      planOverdueReleases({
+        items: windowMics,
+        waiting: sung,
+        active: [far, near],
+        activePerceptual: 4,
+        today: T,
+        cfg,
+      }),
+    ).toEqual({ graduate: [], rest: ["fam.sing.near"], release: ["fam.echo"] });
+
+    // If the only restable active mic family is outside the 7-day window, do not rest it or release the waiting family.
+    expect(
+      planOverdueReleases({
+        items: windowMics,
+        waiting: sung,
+        active: [far],
+        activePerceptual: 4,
+        today: T,
+        cfg,
+      }),
+    ).toEqual({ graduate: [], rest: [], release: [] });
+
+    // Releasing a production family appends a synthetic forecast item so a second overdue production family
+    // does not see stale micRoom === true (7 visits / 5 = 1.4 < 1.7; after +2 blocked-intro visits -> 9/5 = 1.8 >= 1.7).
+    const edgeMics = Array.from({ length: 7 }, (_, i) => item({ cardId: `e${i}`, mic: true, dueDay: T }));
+    const twoSung: WaitingCard[] = [
+      { cardId: "fam.sung1", kind: "production", seq: 1, waitedDays: 4 },
+      { cardId: "fam.sung2", kind: "production", seq: 2, waitedDays: 3 },
+    ];
+    expect(
+      planOverdueReleases({
+        items: edgeMics,
+        waiting: twoSung,
+        active: [],
+        activePerceptual: 4,
+        today: T,
+        cfg,
+      }),
+    ).toEqual({ graduate: [], rest: [], release: ["fam.sung1"] });
   });
 
   test("pickRestReturn: the longest-resting family comes back once nothing waits and there is room", () => {
@@ -311,12 +397,111 @@ describe("forecast and intake throttle", () => {
     ).toBeNull();
   });
 
+  test("a long rest may end during a hold only when the returning set fits", () => {
+    const available = { ...cfg, budgetSec: 300, sessionsPerWeek: 5 };
+    const items = Array.from({ length: 5 }, (_, i) => item({ sec: 210, dueDay: T + i }));
+    expect(intakeForecast(items, T, available, 0, "sets").state).toBe("hold");
+    const back = (restedDays: number, sec: number) =>
+      pickRestReturn({
+        resting: [{ cardId: "old", restedDays, sec, mic: false }],
+        items,
+        waitingFamilies: 0,
+        activePerceptual: 5,
+        today: T,
+        cfg: available,
+      });
+    expect(back(2, 50)).toBeNull();
+    expect(back(10, 50)).toBe("old");
+    expect(back(10, 120)).toBeNull();
+  });
+  test("a future peak alone cannot strand a family already practising in its mix", () => {
+    const tomorrow = Array.from({ length: 4 }, () => item({ sec: 100, dueDay: T + 1 }));
+    const back = (items: ReviewItem[], restedDays: number) =>
+      pickRestReturn({
+        resting: [{ cardId: "old", mic: false, restedDays, sec: 72 }],
+        items,
+        waitingFamilies: 0,
+        activePerceptual: 4,
+        today: T,
+        cfg,
+      });
+    expect(intakeForecast(tomorrow, T, cfg, 0, "sets").state).toBe("closed");
+    expect(back(tomorrow, 1)).toBeNull();
+    expect(back(tomorrow, 8)).toBe("old");
+    expect(back([...tomorrow, item({ sec: 240 })], 8)).toBeNull();
+    expect(back([...tomorrow, ...tomorrow, ...tomorrow], 8)).toBeNull();
+  });
   test("earlyGraduate never takes a family before its first review set", () => {
     const g = { level: 4, masteryLevel: 4, maxOpenLevel: 7, t90Days: 0 };
     expect(earlyGraduate([{ ...g, cardId: "fam.unreviewed", lastRatings: [] }], cfg, "time")).toBeNull();
     expect(earlyGraduate([{ ...g, cardId: "fam.reviewed", lastRatings: [3] }], cfg, "time")).toBe(
       "fam.reviewed",
     );
+  });
+
+  test("an open week still limits fact releases to today's available time", () => {
+    const waiting = Array.from({ length: 5 }, (_, seq) => ({
+      kind: "fact" as const,
+      cardId: `f${seq}`,
+      seq,
+    }));
+    const due = item({ cls: "fact", perceptual: false, sec: 96 });
+    const full = [due, item({ sec: 200 })];
+    expect(pickReleases(full, waiting, 0, T, cfg)).toEqual(["f0", "f1"]);
+    expect(pickReleases(full, waiting, 0, T, { ...cfg, todayBudgetSec: 180 })).toEqual([]);
+    expect(pickReleases([due], waiting, 0, T, cfg)).toEqual(["f0", "f1", "f2", "f3"]);
+  });
+
+  test("deck intake counts today's releases and respects both peak day and weekly share", () => {
+    const full = { ...cfg, budgetSec: 300, sessionsPerWeek: 5 };
+    const busy = item({ sec: 280 });
+    const fact = (sec: number, d = 0) => item({ cls: "fact", perceptual: false, sec, dueDay: T + d });
+    expect(deckRoom([], T, full, 4)).toBe(2);
+    expect(deckRoom([busy], T, full, 0)).toBe(6);
+    expect(deckRoom([busy, fact(142)], T, full, 0)).toBe(1);
+    expect(deckRoom([busy, fact(151)], T, full, 0)).toBe(0);
+    expect(
+      deckRoom([busy, fact(100), fact(100, 1), fact(100, 2), fact(100, 3), fact(101, 4)], T, full, 0),
+    ).toBe(1);
+  });
+
+  test("decks only borrow spare time when the whole forecast is light and no new fact waits", () => {
+    const due = item({ cls: "fact", perceptual: false, sec: 144 });
+    expect(deckRoom([{ ...due, sec: 160 }], T, cfg, 0)).toBe(0);
+    expect(deckRoom([due], T, cfg, 0)).toBe(6);
+    // A three-minute checkpoint leaves room for just three cards at the planner's 94% limit.
+    expect(deckRoom([due], T, { ...cfg, todayBudgetSec: 180 }, 0)).toBe(3);
+    expect(deckRoom([{ ...due, fresh: true }], T, cfg, 0)).toBe(0);
+    const tomorrow = [item({ sec: 180, dueDay: T + 1 }), item({ sec: 180, dueDay: T + 1 })];
+    expect(deckRoom([due, ...tomorrow], T, cfg, 0)).toBe(0);
+  });
+
+  test("a stalled deck keeps its pace and yields to deferred work, first looks and old facts", () => {
+    const due = item({ cls: "fact", perceptual: false, sec: 160 });
+    const cards = (deckId: string, count: number, newPerDay: number) =>
+      Array.from({ length: count }, (_, n) => ({ deckId, cardId: `${deckId}.${n}`, newPerDay }));
+    const fast = cards("fast", 6, 4);
+    const slow = cards("slow", 8, 1);
+    const batch = {
+      open: [...fast, ...slow],
+      today: T,
+      cfg,
+      items: [due],
+      newFacts: 0,
+      deferredFacts: false,
+      deferredFamilies: false,
+      heldSince: T - DECISION_27.releaseAfterDays,
+    };
+    expect(planDeckIntake({ ...batch, heldSince: null })).toEqual({ cards: [], heldSince: T });
+    const caughtUp = planDeckIntake(batch);
+    expect(caughtUp.cards).toEqual([...slow.slice(0, 1), ...fast.slice(0, 3)]);
+    expect(caughtUp.heldSince).toBeNull();
+    expect(planDeckIntake({ ...batch, newFacts: 5, newByDeck: { slow: 1 } }).cards).toEqual(fast.slice(0, 1));
+    expect(planDeckIntake({ ...batch, items: [] }).cards).toEqual([...fast.slice(0, 4), ...slow.slice(0, 1)]);
+    expect(planDeckIntake({ ...batch, deferredFacts: true }).cards).toEqual([]);
+    expect(planDeckIntake({ ...batch, deferredFamilies: true }).cards).toEqual([]);
+    expect(planDeckIntake({ ...batch, items: [{ ...due, fresh: true }] }).cards).toEqual([]);
+    expect(planDeckIntake({ ...batch, items: [{ ...due, dueDay: T - cfg.forecastDays }] }).cards).toEqual([]);
   });
 
   test("admitNew releases 1 family and 4 facts a day while open, within the active cap and mic room", () => {
@@ -328,6 +513,19 @@ describe("forecast and intake throttle", () => {
     expect(micRoom(mics, T, cfg)).toBe(false);
     expect(admitNew(mics, { families: 1, facts: 0, nextFamilyMic: true }, 0, T, cfg).families).toBe(0);
     expect(micRoom([], T, { ...cfg, quiet: true })).toBe(false);
+  });
+
+  test("micRoom accumulates repeatDays across forecastDays (< cfg.forecastDays)", () => {
+    // 3 repeating mic families every 2 days: d = 0, 2, 4, 6 → 4 visits each = 12 visits / 5 sessions = 2.4 >= 1.7.
+    const repeating = Array.from({ length: 3 }, (_, i) =>
+      item({ cardId: `mr${i}`, mic: true, dueDay: T, repeatDays: 2 }),
+    );
+    expect(micRoom(repeating, T, cfg)).toBe(false);
+    // Items due on day T + forecastDays (day 7) fall outside the 7-day window [0, 7).
+    const outside = Array.from({ length: 12 }, (_, i) =>
+      item({ cardId: `mo${i}`, mic: true, dueDay: T + cfg.forecastDays }),
+    );
+    expect(micRoom(outside, T, cfg)).toBe(true);
   });
 
   test("admitCreated: daily caps, the active cap, closed classes and one production family a day", () => {
@@ -438,6 +636,20 @@ describe("return policy (contracts §7.9)", () => {
       0.89, 0.76, 0.92, 0.95, 0.74, 0.6,
     ]);
   });
+  test("a repeat return gives the previous spread a turn, with fresh plans for a later break", () => {
+    const spread = (start: number, days = 1, light = false) => ({ start, until: start + days - 1, light });
+    expect(continuingBacklog(T, 6, null)).toBe(false);
+    expect(continuingBacklog(T, 6, spread(T))).toBe(false);
+    expect(continuingBacklog(T, 6, spread(T - 7))).toBe(true);
+    expect(continuingBacklog(T, 3, spread(T - 8, 5))).toBe(true);
+    expect(continuingBacklog(T, 3, spread(T - 9, 5))).toBe(false);
+    expect(continuingBacklog(T, 6, spread(T - 3))).toBe(true);
+    expect(continuingBacklog(T, 6, spread(T - 8))).toBe(false);
+    expect(continuingBacklog(T, 10, spread(T - 11))).toBe(false);
+    expect(continuingBacklog(T, 13, spread(T - 14, 5, true))).toBe(true);
+    expect(continuingBacklog(T, 21, spread(T - 22, 5, true))).toBe(true);
+    expect(continuingBacklog(T, 21, spread(T - 27, 5, true))).toBe(false);
+  });
   test("smoothBacklog spreads over clamp(ceil(total / budget), 5, 7) days, band first", () => {
     const overdue = Array.from({ length: 40 }, (_, i) =>
       item({ cardId: `o${i}`, recall: 0.5 + (i % 10) * 0.05, sec: 60 }),
@@ -457,6 +669,26 @@ describe("return policy (contracts §7.9)", () => {
     expect(smoothBacklog(overdue.slice(0, 2), T, cfg).size).toBe(2);
     expect(Math.max(...smoothBacklog(overdue.slice(0, 2), T, cfg).values())).toBeLessThanOrEqual(T + 4);
     expect(smoothBacklog([item({ mic: true })], T, { ...cfg, quiet: true }).size).toBe(0);
+  });
+  test("a small backlog offers a set on the day back and keeps the spacing to the next", () => {
+    const due = [item({ cardId: "first", recall: 0.88 }), item({ cardId: "second", recall: 0.7 })];
+    expect([...smoothBacklog(due, T, cfg)]).toEqual([
+      ["first", T],
+      ["second", T + 2],
+    ]);
+  });
+
+  test("smoothBacklog assigns all items to today when total <= 0 or budgetSec <= 0", () => {
+    const zeroSec = [item({ cardId: "z1", sec: 0 }), item({ cardId: "z2", sec: 0 })];
+    expect([...smoothBacklog(zeroSec, T, cfg)]).toEqual([
+      ["z1", T],
+      ["z2", T],
+    ]);
+    const normal = [item({ cardId: "b1", sec: 60 }), item({ cardId: "b2", sec: 60 })];
+    expect([...smoothBacklog(normal, T, { ...cfg, budgetSec: 0 })]).toEqual([
+      ["b1", T],
+      ["b2", T],
+    ]);
   });
   test("the Again cascade: after the third Again in a backlog, items with R < 0.60 wait", () => {
     const rest = [item({ recall: 0.5 }), item({ recall: 0.7 }), item({ recall: 0.1, fresh: true })];
@@ -506,5 +738,16 @@ describe("evidence from other work and day picking", () => {
     expect(likely).toBeDefined();
     expect(likely?.(T + (7 - (T % 7)))).toBe(false);
     expect(likely?.(T + (8 - (T % 7)))).toBe(true);
+  });
+
+  test("likelyPracticeDays deduplicates days in [today-28, today) and requires >=2 weeks of recent history", () => {
+    // Old session 60 days ago + only 1 recent session 3 days ago: recent span < 2 weeks → undefined.
+    expect(likelyPracticeDays([T - 60, T - 3], T)).toBeUndefined();
+    // Only sessions outside [today - 28, today) → undefined.
+    expect(likelyPracticeDays([T - 40, T - 35, T], T)).toBeUndefined();
+    // Duplicate sessions on a single day 28 days ago cannot inflate hits above 1/4 (< 0.5).
+    const duped = likelyPracticeDays([T - 28, T - 28, T - 28, T - 28], T);
+    expect(duped).toBeDefined();
+    expect(duped?.(T - 28)).toBe(false);
   });
 });

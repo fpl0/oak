@@ -121,6 +121,7 @@ describe("the form in words", () => {
   test("the summary names the labels as written and the lengths", () => {
     expect(formSummary(AABA)).toBe("A A B A · 4 sections of 8 bars");
     expect(formSummary(name(cut(emptyFormMap(32), 17, 25), "A", "B", "A"))).toBe("A B A · 16 + 8 + 8 bars");
+    expect(formSummary(name(cut(emptyFormMap(16), 9), "Verse", ""))).toBe("Verse — · 2 sections of 8 bars");
   });
   test("what is still missing before a check, in the learner's words", () => {
     expect(formMapProblem(emptyFormMap(32))).toContain("Cut the tune");
@@ -131,6 +132,8 @@ describe("the form in words", () => {
   });
   test("a comment line for the code", () => {
     expect(formComment(AABA)).toBe("// Form: A (bars 1–8) · A (9–16) · B (17–24) · A (25–32)");
+    expect(formComment(name(cut(emptyFormMap(4), 2), "Intro", "A"))).toBe("// Form: Intro (bar 1) · A (2–4)");
+    expect(formComment(name(emptyFormMap(1), "A"))).toBe("// Form: A (bar 1)");
   });
   test("the comment goes under the tempo line and header comments, and replaces an earlier one", () => {
     const code = 'setcpm(120/4)\n// My song · C major\n\nmelody: n("0").scale("C4:major").s("piano")\n';
@@ -270,5 +273,12 @@ describe("the map as the project's regions", () => {
   test("whole bars of a recording from bar 1 on", () => {
     expect(barsInRecording(64.5, { firstBarS: 0.5, barSec: 2 })).toBe(32);
     expect(barsInRecording(1, { firstBarS: 0.5, barSec: 2 })).toBe(1);
+    const clock = { firstBarS: 0, barSec: 240 / 88 };
+    const exact = 4 * clock.barSec;
+    expect(barsInRecording(Math.floor(exact * 44100) / 44100 - 1 / 48000, clock)).toBe(4);
+    expect(barsInRecording(exact - 0.01, clock)).toBe(4);
+    expect(barsInRecording(exact, { ...clock, firstBarS: 0.049 })).toBe(4);
+    expect(barsInRecording(exact - 0.12, clock)).toBe(3);
+    expect(barsInRecording(1.13, { firstBarS: 0, barSec: 0.3 })).toBe(3);
   });
 });

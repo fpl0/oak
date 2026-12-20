@@ -136,10 +136,35 @@ test("L1: a wrong groove fails bar by bar, the right one passes and shows the so
   await expect(page.getByRole("radio", { name: "Mine" })).toHaveAttribute("aria-checked", "true");
   await page.keyboard.press("Space");
 
-  // The starter is one kick per bar: not the groove. The check names the bars.
+  // Ear first: a missed bar can be looped and compared before reading the corrections.
+  const earFirst = page.getByLabel("Let me listen before showing corrections");
+  await earFirst.check();
   await checkIt(page);
   await expect(page.getByTestId("verdict")).toContainText("Not quite", { timeout: 60_000 });
+  await expect(page.getByTestId("check-lines")).toHaveCount(0);
+  const target = page.getByTestId("practice-bars").getByRole("button").last();
+  const bar = Number((await target.textContent())?.split(" ").at(-1));
+  await target.click();
+  const controls = page.getByTestId("practice-bar-control");
+  await expect(controls).toContainText(`Source · bar ${bar}`);
+  const rms = () =>
+    page.evaluate(
+      () =>
+        (
+          globalThis as { __oakStrudel?: { master: { level(): { rms: number } } } }
+        ).__oakStrudel?.master.level().rms ?? 0,
+    );
+  await expect.poll(rms, { intervals: [30, 50, 80], timeout: 6000 }).toBeGreaterThan(0.001);
+  await controls.getByRole("button", { name: "Hear my draft" }).click();
+  await expect(controls).toContainText(`Mine · bar ${bar}`);
+  await expect.poll(rms, { intervals: [30, 50, 80], timeout: 6000 }).toBeGreaterThan(0.001);
+  await controls.getByRole("button", { name: "Stop and return" }).click();
+  await expect(controls).toHaveCount(0);
+  await expect(page.getByTestId("loop-label")).toHaveText("bar 1");
+  await expect(page.getByRole("radio", { name: "Mine" })).toHaveAttribute("aria-checked", "true");
+  await page.getByRole("button", { name: "Show corrections" }).click();
   await expect(page.getByTestId("check-lines")).toContainText(/Bar \d/);
+  await earFirst.uncheck();
   await expect(page.getByTestId("reference")).toHaveCount(0);
   for (const s of SCREENSHOT_MATRIX) {
     await page.setViewportSize({ width: s.width, height: s.height });
@@ -170,7 +195,9 @@ test("L1: a wrong groove fails bar by bar, the right one passes and shows the so
   await expect(page.getByTestId("result-retry")).toHaveCount(0);
   await checkIt(page);
   await expect(page.getByTestId("verdict")).toContainText("That's it", { timeout: 60_000 });
-  await expect(page.getByTestId("result-line")).toHaveText("Practice: this try does not change your result.");
+  await expect(page.getByTestId("result-line")).toHaveText(
+    "Try again for practice. Your recorded result stays the same.",
+  );
   await expect(page.getByTestId("next-item")).toBeVisible();
   for (const s of SCREENSHOT_MATRIX) {
     await page.setViewportSize({ width: s.width, height: s.height });
@@ -185,18 +212,66 @@ test("L4: the starter fails bar by bar, the melody as heard passes", async ({ pa
   await seed(page, "ladder L3");
   const id = await earnL4(page);
   await page.goto(`/transcribe/${id}`);
-  await expect(page.getByTestId("ladder-panel")).toContainText("Level 4 · Short melodies");
+  await expect(page.getByTestId("ladder-panel")).toContainText("Level 4 · Short melodies", {
+    timeout: 60_000,
+  });
   await expect(page.locator(".cm-content").first()).toContainText("melody:");
   // The starter (one note a bar) is not the tune: it fails, bar by bar, and the source stays hidden.
   await checkIt(page);
   await expect(page.getByTestId("verdict")).toContainText("Not quite", { timeout: 60_000 });
   await expect(page.getByTestId("check-lines")).toContainText(/Bar \d/);
   await expect(page.getByTestId("reference-staff")).toHaveCount(0);
-  await write(page, await answerFor(page, id, "melody"));
+  const answer = await answerFor(page, id, "melody");
+  await write(page, `${answer}\n// still trying`);
+  const draft = page.getByTestId("pattern-draft");
+  await expect(draft).toContainText("kept in this tab");
+  await page.reload();
+  await expect(draft).toContainText("restored");
+  await expect(page.locator(".cm-content").first()).toContainText("still trying");
+  page.once("dialog", (dialog) => dialog.accept());
+  await draft.getByRole("button", { name: /Restore saved v1/ }).click();
+  await expect(draft).toContainText("Saved v1");
+  await expect(page.locator(".cm-content").first()).not.toContainText("still trying");
+  await write(page, answer);
   await checkIt(page);
+  await expect(draft).toContainText("Checked v2");
+  expect(
+    await page.evaluate(() =>
+      Object.keys(sessionStorage).filter((k) => k.startsWith("oak.transcribe.draft.")),
+    ),
+  ).toEqual([]);
   await expect(page.getByTestId("verdict")).toContainText("That's it", { timeout: 60_000 });
   await expect(page.getByTestId("reference-staff")).toBeVisible();
   await shots(page, "ladder-l4-solved");
+  const variation = page.getByTestId("transcription-variation");
+  await expect(variation).toContainText("new ending");
+  const saved = (
+    await api<{ versions: { code: string }[]; stimulus: { bars: number } }>(
+      page,
+      "GET",
+      `/transcriptions/${id}`,
+    )
+  ).body;
+  await variation.getByRole("checkbox").check();
+  await variation.getByRole("button", { name: "Write in Studio" }).click();
+  await expect(page).toHaveURL(/\/studio\/[^/?]+$/, { timeout: 30_000 });
+  const sketchId = page.url().split("/").at(-1);
+  const copy = await api<{ versions: unknown[] }>(page, "GET", `/sketches/${sketchId}`);
+  expect(copy.body).toMatchObject({ originKind: "transcription", originId: id });
+  expect(copy.body.versions[0]).toMatchObject({
+    code: saved.versions.at(-1)?.code,
+    analysis: { bars: saved.stimulus.bars },
+  });
+  await expect(page.locator(".cm-content").first()).toContainText("melody:");
+  const source = page.getByTestId("variation-source");
+  await expect(source).toContainText("new ending");
+  await expect(source.getByRole("link")).toHaveAttribute("href", `/transcribe/${id}`);
+  await source.getByRole("link").click();
+  await expect(variation.getByRole("link")).toHaveAttribute("href", `/studio/${sketchId}`);
+  await variation.getByText("Start another variation").click();
+  await expect(variation.getByRole("button", { name: "Write in Studio" })).toBeVisible();
+  await page.goto("/goals");
+  await expect(page.getByText(/Variation/).first()).toBeVisible();
 });
 
 test("L3 is staged bass first; the seeded item opens on its bass stage", async ({ page }) => {

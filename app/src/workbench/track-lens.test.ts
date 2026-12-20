@@ -2,23 +2,48 @@
 // about a piece, and that it says nothing where a piece has nothing to show. Every musical claim below was read off
 // the evaluated events.
 import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import type { MeterId } from "@oak/content-kit";
+import type { KeySpec, MeterId, PickupSpec } from "@oak/content-kit";
 import { evaluateForGrading, initRealm } from "@oak/grader";
-import { lateMs, METERS, swingRatio } from "@oak/theory";
+import { chordOf, lateMs, METERS, swingRatio } from "@oak/theory";
 import { buildModel, type WorkbenchModel } from "./model.ts";
-import { namedExtension, oddMeterGrid, polymeterOf, ratioText, tensionTag } from "./track-lens.ts";
+import {
+  namedExtension,
+  oddMeterGrid,
+  onWrittenGrid,
+  polymeterOf,
+  ratioText,
+  regionJazz,
+  substitutionOf,
+  tensionTag,
+} from "./track-lens.ts";
 
 setDefaultTimeout(60_000);
 beforeAll(async () => {
   await initRealm({ toolbox: [], lockdown: false });
 });
 
-async function model(code: string, bars: number, meter: MeterId = "4/4"): Promise<WorkbenchModel> {
-  const out = buildModel(code, await evaluateForGrading(code, { mode: "lesson", bars, lint: null, meter }), {
-    meter,
-    key: null,
-    staff: false,
-  });
+async function model(
+  code: string,
+  bars: number,
+  meter: MeterId = "4/4",
+  opts: { key?: KeySpec | null; pickup?: PickupSpec | null; band?: string } = {},
+): Promise<WorkbenchModel> {
+  const out = buildModel(
+    code,
+    await evaluateForGrading(code, {
+      mode: "lesson",
+      bars,
+      lint: null,
+      meter,
+      ...(opts.band ? { band: opts.band } : {}),
+    }),
+    {
+      meter,
+      key: opts.key ?? null,
+      pickup: opts.pickup ?? null,
+      staff: false,
+    },
+  );
   if (!out.ok) throw new Error(out.error.message);
   return out.model;
 }
@@ -79,10 +104,58 @@ bass: chord("<Dm7 G7 C^7>").rootNotes(2).s("fingerbass")`,
     // The harmony reads no chord band here (five notes with the bass: see the grader note); the roll's labels come
     // from the changes line's symbols.
     expect(m.track?.voicings.map((v) => `${v.chord} ${v.label} ${v.roles}`)).toEqual([
-      "Dm7 rootless A b3 5 b7 9",
-      "G7 rootless B b7 9 3 13",
-      "C^7 rootless A 3 5 7 9",
+      "D–7 rootless A ♭3 5 ♭7 9",
+      "G7 rootless B ♭7 9 3 13",
+      "C∆7 rootless A 3 5 7 9",
     ]);
+  });
+
+  test("J3.L02 S6 2nd-inversion close and drop-2 voicings are labelled on every bar", async () => {
+    const close = await model(
+      `setcpm(112/4)\nchords: note("<[d4,f4,a4,c5] [d4,f4,g4,b4] [c4,e4,g4,b4] [g4,b4,c5,e5]>").s("rhodes")`,
+      8,
+    );
+    expect(close.track?.voicings.map((v) => v.label)).toEqual([
+      "close",
+      "close",
+      "close",
+      "close",
+      "close",
+      "close",
+      "close",
+      "close",
+    ]);
+    const drop = await model(
+      `setcpm(112/4)\nchords: note("<[a3,d4,f4,c5] [g3,d4,f4,b4] [g3,c4,e4,b4] [c4,g4,b4,e5]>").s("rhodes")`,
+      8,
+    );
+    expect(drop.track?.voicings.map((v) => v.label)).toEqual([
+      "drop-2",
+      "drop-2",
+      "drop-2",
+      "drop-2",
+      "drop-2",
+      "drop-2",
+      "drop-2",
+      "drop-2",
+    ]);
+  });
+
+  test("J3.L05 S6 quartal stacks are labelled quartal over both sus and m11 basses", async () => {
+    const sus = await model(
+      `setcpm(132/4)
+chords: note("<[d3,g3,c4,f4] [d3,g3,c4,f4] [e3,a3,d4,g4] [d3,g3,c4,f4]>").s("rhodes")
+bass: note("<g1 g1 a1 g1>").s("upright")`,
+      4,
+    );
+    expect(sus.track?.voicings.map((v) => v.label)).toEqual(["quartal", "quartal", "quartal", "quartal"]);
+    const m11 = await model(
+      `setcpm(132/4)
+chords: note("<[d3,g3,c4,f4] [d3,g3,c4,f4] [e3,a3,d4,g4] [d3,g3,c4,f4]>").s("rhodes")
+bass: note("<d2 d2 e2 d2>").s("upright")`,
+      4,
+    );
+    expect(m11.track?.voicings.map((v) => v.label)).toEqual(["quartal", "quartal", "quartal", "quartal"]);
   });
 
   test("substitutions: the tritone sub, the backdoor and the passing diminished chord", async () => {
@@ -181,6 +254,16 @@ kick: s("bd ~ bd ~")`,
     const swung = sw.events.filter((e) => sw.track?.micro.marks.get(e.id)?.kind === "swing");
     expect(swung.length).toBe(16);
     expect(ratioText(swingRatio(0.2))).toBe("3:2");
+    expect(ratioText(swingRatio(0.1))).toBe("11:9");
+    expect(ratioText(5 / 4)).toBe("5:4");
+  });
+  test("patterned 16ths mark only changed bars and leave the staff and other parts straight", async () => {
+    const m = await model('setcpm(96/4)\nhats: s("hh*16").swingBy("<.2 0 .33>", 8)\nkick: s("bd*8")', 3);
+    const marks = m.events.filter((e) => m.track?.micro.marks.get(e.id)?.kind === "swing");
+    expect(marks).toHaveLength(16);
+    expect(marks.every((e) => e.track === "hats" && Math.floor(e.onset) !== 1)).toBe(true);
+    expect(m.track?.micro.tracks[0]?.swing).toEqual({ subdivision: 16, ratio: null });
+    expect(m.lines?.swing.find((t) => t.track === "hats")?.swung ?? null).toBeNull();
   });
 
   test("odd meters: the groups and their counts", () => {
@@ -251,5 +334,170 @@ describe("namedExtension: a tension the symbol names is still named by the lens"
     expect(namedExtension("Dm9", 72)).toBeNull();
     expect(namedExtension("Dm7", 76)).toBeNull();
     expect(namedExtension("C6", 69)).toBeNull();
+  });
+});
+
+describe("track-lens edge cases: band harmony, substitutions, spelling, swing, polymeter, density", () => {
+  test("band chords feed tensionView and twoFiveView while voicings remain learner-only", async () => {
+    const m = await model(
+      `setcpm(110/4)
+mel: note("<[e4 f4 a4 c5] [a4 ~ e5 ~] [d5 ~ e5 ~] [f5 ~ ~ ~]>").s("vibes")`,
+      4,
+      "4/4",
+      {
+        band: `chords: chord("<Dm7 G7 C^7 C^7>").voicing().s("piano")
+bass: chord("<Dm7 G7 C^7 C^7>").rootNotes(2).s("fingerbass")`,
+      },
+    );
+    expect(tagsOf(m, "mel")).toEqual(["9", "-", "-", "-", "9", "13", "9", "-", "11!"]);
+    expect(m.track?.twoFives).toEqual([{ from: 0, to: 2, text: "ii–V → C major", resolved: true }]);
+    expect(m.track?.voicings).toEqual([]);
+  });
+
+  test("7sus4 is never a tritone sub and IV7 -> V is not a backdoor in the active key", () => {
+    expect(
+      substitutionOf(chordOf("Db", "7sus4"), chordOf("C", "maj7"), null, { tonic: "C", mode: "major" }),
+    ).toBeNull();
+    expect(
+      substitutionOf(chordOf("F", "7"), chordOf("G", "maj"), null, { tonic: "C", mode: "major" }),
+    ).toBeNull();
+    expect(
+      substitutionOf(chordOf("Bb", "7"), chordOf("C", "maj7"), null, { tonic: "C", mode: "major" })?.sub,
+    ).toBe("backdoor");
+  });
+
+  test("regionJazz preserves key-aware sharp spelling and slash bass in jazz glyphs", () => {
+    const slots = [
+      {
+        span: [
+          [0, 1],
+          [1, 1],
+        ] as const,
+        code: "Gbm7",
+      },
+    ];
+    const [r] = regionJazz(slots, [0], [], { tonic: "A", mode: "major" }, ["F♯m7/A"]);
+    expect(r?.jazz).toBe("F♯–7/A");
+  });
+
+  test("regionJazz and buildModel resolve chord-scales and substitutions against each bar's modulated key", async () => {
+    const F: KeySpec = { tonic: "F", mode: "major" };
+    const G: KeySpec = { tonic: "G", mode: "major" };
+    const slot = (bar0: number, code: string) => ({
+      span: [
+        [bar0, 1],
+        [bar0 + 1, 1],
+      ] as const,
+      code,
+    });
+    const slots = [
+      slot(0, "F"),
+      slot(1, "Dm"),
+      slot(2, "Bb"),
+      slot(3, "C"),
+      slot(4, "G"),
+      slot(5, "Em"),
+      slot(6, "C/E"),
+      slot(7, "D"),
+    ];
+    const regions = regionJazz(
+      slots,
+      slots.map((_, i) => i),
+      [],
+      F,
+      undefined,
+      (bar) => (bar >= 5 ? G : F),
+    );
+    expect(regions.slice(4).map((r) => r.scale)).toEqual([
+      "Ionian (major)",
+      "Aeolian (natural minor)",
+      "Lydian",
+      "Mixolydian",
+    ]);
+
+    // End-to-end through buildModel on a U17.L04-style F major -> G major modulation:
+    const m = await model(
+      `setcpm(104/4)
+chords: chord("<F Dm Bb C G Em C D>").voicing().s("piano")
+mel: n("<[2 ~ 4 2] [0 ~ 2 ~] [3 ~ 5 3] [1 ~ ~ ~]>").scale("<F4:major!4 G4:major!4>").s("piano")`,
+      8,
+      "4/4",
+      { key: F },
+    );
+    expect(m.track?.regions.slice(4).map((r) => r.scale)).toEqual([
+      "Ionian (major)",
+      "Aeolian (natural minor)",
+      "Lydian",
+      "Mixolydian",
+    ]);
+
+    // Backdoor substitution in a modulated section checks the modulated tonic (F7 -> G is backdoor in G major).
+    const subSlots = [slot(0, "F"), slot(4, "F7"), slot(5, "Gmaj7")];
+    const subRegions = regionJazz(subSlots, [0, 1, 2], [], F, undefined, (bar) => (bar >= 5 ? G : F));
+    expect(subRegions[1]?.sub).toBe("backdoor");
+  });
+
+  test("polymeterOf expands !n/@n weights and inspects comma layers; half-bar polyrhythm names the half bar", async () => {
+    expect(polymeterOf(`perc: s("{rim!2 cb}%4")`)).toEqual({ part: "perc", length: 3, perBar: 4 });
+    expect(polymeterOf(`perc: s("{rim@2 cb}%4")`)).toEqual({ part: "perc", length: 3, perBar: 4 });
+    expect(polymeterOf(`perc: s("{bd sd, rim rim cb}%4")`)).toEqual({ part: "perc", length: 3, perBar: 4 });
+    const half = await model(`setcpm(90/4)\nthree: s("rim*6")\ntwo: s("bd*4")`, 2);
+    expect(half.track?.poly?.kind).toBe("polyrhythm");
+    expect(half.track?.poly?.text).toContain("meet only on the half bar");
+  });
+
+  test("32nd notes sit on the written grid and 3:1 swung eighths read as behind the odd 8th", async () => {
+    expect(onWrittenGrid(1 / 32)).toBe(true);
+    const heavy = await model(`setcpm(100/4)\nhats: s("hh*8").swingBy(0.5, 4)`, 2);
+    const marks = [...(heavy.track?.micro.marks.values() ?? [])];
+    expect(marks.length).toBeGreaterThan(0);
+    expect(marks.every((m) => m.kind === "swing" && m.ms > 0)).toBe(true);
+  });
+
+  test("density text uses singular for 1 onset a bar and plural for >1", async () => {
+    const m = await model(
+      `setcpm(100/4)
+const sparse = s("bd ~ ~ ~")
+const busy = s("bd hh sd hh")
+drums: arrange([2, sparse], [2, busy])`,
+      4,
+    );
+    const d = m.track?.density ?? [];
+    expect(d[0]?.text).toContain("1 onset a bar");
+    expect(d[0]?.text).toContain("1 note each");
+    expect(d[1]?.text).toContain("4 onsets a bar");
+  });
+
+  test("densityLens returns null when every span has zero parts and zero onsets", async () => {
+    const m = await model(
+      `setcpm(100/4)
+const quietA = s("~")
+const quietB = s("~")
+drums: arrange([2, quietA], [2, quietB])`,
+      4,
+    );
+    expect(m.track?.density).toBeNull();
+  });
+
+  test("unit-song densityLens combines heard.band on bars where heard.all is empty", async () => {
+    // Learner plays only in bars 5–8 (section 2), while Oak's band plays across all 8 bars.
+    const m = await model(
+      `setcpm(100/4)
+const rest4 = s("~")
+const play4 = s("bd hh sd hh")
+drums: arrange([4, rest4], [4, play4])`,
+      8,
+      "4/4",
+      {
+        band: `bass: note("c2 g2 c2 g2").s("ebass")
+chords: chord("<C Am F G>").voicing().s("piano")`,
+      },
+    );
+    const d = m.track?.density ?? [];
+    expect(d.length).toBe(2);
+    // Bars 1–4 (Oak's active section where learner is silent) must show Oak's density, not 0.0/bar · 0 parts.
+    expect(d[0]?.onsetsPerBar).toBeGreaterThan(0);
+    expect(d[0]?.parts).toBeGreaterThan(0);
+    expect(d[1]?.parts).toBeGreaterThan(d[0]?.parts ?? 0);
   });
 });

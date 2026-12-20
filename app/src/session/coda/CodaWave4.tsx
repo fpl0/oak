@@ -9,6 +9,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ArrowRight } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { releaseTags } from "../../album/model.ts";
 import { TrackCover } from "../../album/TrackCover.tsx";
 import { useContent } from "../../lib/content.ts";
 import { lessonTitles } from "../../lib/content-model.ts";
@@ -44,7 +45,8 @@ type CodaSession = { kind: string; mapItemId: string | null; startedAt: string; 
 export function ReleaseCard({ session }: { session: CodaSession }) {
   const capstoneId = capstoneOfSession(session as never);
   const album = useAlbum();
-  const track = capstoneId ? album.data?.tracks.find((t) => t.capstoneId === capstoneId) : undefined;
+  const tracks = [...(album.data?.tracks ?? []), ...(album.data?.shelf ?? [])];
+  const track = capstoneId ? tracks.find((t) => t.capstoneId === capstoneId) : undefined;
   // No track yet (a capstone session that did not release): nothing to read.
   const detail = useQuery({
     ...apiQuery("album.track", { params: { id: track?.id ?? "none" } }),
@@ -52,7 +54,7 @@ export function ReleaseCard({ session }: { session: CodaSession }) {
   });
   const release = releaseOf(
     capstoneId,
-    album.data?.tracks ?? [],
+    tracks,
     track && detail.data?.id === track.id ? detail.data : null,
     session.startedAt,
   );
@@ -80,7 +82,8 @@ export function ReleaseCard({ session }: { session: CodaSession }) {
   const x1Open = x1Gate.data?.open === true;
   const course = useCourseProgress();
   if (!release) return null;
-  const code = sketch.data?.versions.find((v) => v.version === release.version.sketchVersion)?.code ?? null;
+  const frozen = sketch.data?.versions.find((v) => v.version === release.version.sketchVersion);
+  const code = frozen?.code ?? null;
   const toolbox = content.data?.toolbox ?? [];
   const order = (content.data?.syllabus?.defaultOrder ?? []) as readonly string[];
   const tools =
@@ -95,7 +98,7 @@ export function ReleaseCard({ session }: { session: CodaSession }) {
           return { id: t.id as string, label: l.mono ? codeShape(l.text) : l.text, mono: l.mono };
         })
       : [];
-  const used = usedOnRelease(release.version.theoryTags, tools);
+  const used = usedOnRelease(releaseTags(release.version.theoryTags, frozen?.analysis), tools);
   const { track: t } = release;
   const titles = lessonTitles(content.data?.syllabus ?? null);
   // C2 → X1 keeps its own lines (the gym gate); every later release names the album's next track (Wave 5).
@@ -109,7 +112,7 @@ export function ReleaseCard({ session }: { session: CodaSession }) {
           (id) => (/\.CP\d?$/.test(id) ? `the ${itemTitle(id, titles)}` : itemTitle(id, titles)),
         )
       : null;
-  const count = release.revision ? null : albumCountLine(album.data?.tracks.length ?? 0);
+  const count = release.revision || t.shelved ? null : albumCountLine(album.data?.tracks.length ?? 0);
   return (
     <section
       aria-labelledby="coda-release-title"
@@ -119,7 +122,7 @@ export function ReleaseCard({ session }: { session: CodaSession }) {
       <Link
         to="/album/$trackId"
         params={{ trackId: t.id }}
-        aria-label={`${t.title} on your album`}
+        aria-label={`${t.title} ${t.shelved ? "on the Shelf" : "on your album"}`}
         className="shrink-0 self-start rounded-full"
       >
         <TrackCover track={t} size={136} />
@@ -130,7 +133,11 @@ export function ReleaseCard({ session }: { session: CodaSession }) {
             {release.place} · version {release.version.version}
           </p>
           <h2 id="coda-release-title" className="font-display text-h2">
-            {release.revision ? `${t.title}, revised` : `${t.title} joins your album`}
+            {release.revision
+              ? `${t.title}, revised`
+              : t.shelved
+                ? `${t.title} is on the Shelf`
+                : `${t.title} joins your album`}
           </h2>
         </div>
         {(used.theory.length > 0 || used.tools.length > 0) && (
@@ -170,7 +177,7 @@ export function ReleaseCard({ session }: { session: CodaSession }) {
         {x1 && capstoneId === "C2" && (
           <p className="text-sm text-text-2" data-testid="coda-release-next">
             <span className="font-medium text-text">Next on the album: X1 Folk Transcription.</span>{" "}
-            {`${x1.title}: they come with your gym slots, or sooner with an extra gym session from Today.`}
+            {x1.title}. {x1.how}
           </p>
         )}
         <div className="flex flex-wrap items-center gap-2">

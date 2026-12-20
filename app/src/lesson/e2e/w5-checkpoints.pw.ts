@@ -13,7 +13,6 @@ import {
   oneSkillOut,
   RAW,
   startAttempt,
-  type Unit,
   visibleText,
   written,
 } from "./cpwalk.ts";
@@ -116,11 +115,22 @@ test("U10.CP in Quiet mode: sung items set aside, ear items set levels, the gati
   expect(await cpStatus(page, "U10")).toMatchObject({ status: "passed" });
 });
 
+// Vite serves a TS module in development and a lazy chunk in a packaged build.
+const checkpointFile = /\/(?:CP\/checkpoint\.ts|assets\/checkpoint-[\w-]+\.js)(?:\?.*)?$/;
+
 test("a Wave 5 checkpoint whose items are not written yet says so calmly and starts nothing", async ({
   page,
 }) => {
-  const unit = (["U09", "U10", "U11"] as const).find((u) => !written(u));
-  test.skip(unit === undefined, "every Wave 5 checkpoint is written");
+  const unwritten = (["U09", "U10", "U11"] as const).find((u) => !written(u));
+  const unit = unwritten ?? "U09";
+  // All three are currently written. Simulate an empty draft without changing a real lesson.
+  if (!unwritten)
+    await page.route(checkpointFile, (route) =>
+      route.fulfill({
+        contentType: "text/javascript",
+        body: "export const checkpoint = null; export default null;",
+      }),
+    );
   test.setTimeout(90_000);
   await seed(page, `${unit}.CP due`);
   await page.goto(`/checkpoint/${unit}`);
@@ -129,5 +139,24 @@ test("a Wave 5 checkpoint whose items are not written yet says so calmly and sta
   await expect(intro).toContainText("Not written yet");
   await expect(page.getByTestId("start-checkpoint")).toHaveCount(0);
   expect(await visibleText(page, "checkpoint-intro")).not.toMatch(RAW);
-  expect(await cpStatus(page, unit as Unit), "nothing was started").toMatchObject({ attempts: 0 });
+  expect(await cpStatus(page, unit), "nothing was started").toMatchObject({ attempts: 0 });
+});
+
+test("a failed checkpoint download can be retried without starting an attempt", async ({ page }) => {
+  await seed(page, "U09.CP due");
+  const loads: string[] = [];
+  await page.route(checkpointFile, (route) => {
+    loads.push(route.request().url());
+    return route.abort("connectionfailed");
+  });
+  await page.goto("/checkpoint/U09");
+  const retry = page.getByRole("button", { name: "Reload checkpoint" });
+  await expect(retry).toBeVisible({ timeout: 30000 });
+  expect(loads).toHaveLength(1);
+  await expect(page.getByText("Not written yet")).toHaveCount(0);
+  expect(await cpStatus(page, "U09")).toMatchObject({ attempts: 0 });
+  await page.unroute(checkpointFile);
+  await retry.click();
+  await expect(page.getByTestId("start-checkpoint")).toBeEnabled({ timeout: 30000 });
+  expect(await cpStatus(page, "U09")).toMatchObject({ attempts: 0 });
 });

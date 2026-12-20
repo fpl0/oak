@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { PieceRenderError, renderFailure } from "./errors.ts";
+import { effectivePickupStart, offlineDefaultBpm } from "./frame.ts";
 import { MAX_TAIL_S, renderLength, trimAndMeasure } from "./math.ts";
 import { localUrl, validateRequest } from "./request.ts";
 import { encodeWav } from "./wav.ts";
@@ -65,6 +66,31 @@ describe("form and tail", () => {
       }
     }
   });
+  test("measured pickup padding is a fraction of the first cycle, never a guess from silence", () => {
+    const source = { code: 'mel: note("~ ~ ~ c4")', loopBars: 9 };
+    expect(validateRequest(source).pickupStart).toBeUndefined();
+    expect(validateRequest({ ...source, pickupStart: 0.75 }).pickupStart).toBe(0.75);
+    const cps = 108 / 240;
+    expect(renderLength(9, cps, 48000, 0.75).seconds).toBeCloseTo(18 + 1 / 3);
+    expect(renderLength(9, cps, 48000).seconds).toBeCloseTo(20);
+    for (const pickupStart of [-0.25, 1, 2, NaN, Infinity]) {
+      expect(() => validateRequest({ ...source, pickupStart })).toThrow(PieceRenderError);
+      expect(() => renderLength(9, cps, 48000, pickupStart)).toThrow(PieceRenderError);
+    }
+    // Mirror editor.ts: drop [0, pickupStart) only when the lead-in has no note onset.
+    const emptyLeadIn = { queryArc: () => [] };
+    const filledLeadIn = {
+      queryArc: () => [{ hasOnset: () => true, whole: { begin: { valueOf: () => 0.25 } } }],
+    };
+    const onsetAtBoundary = {
+      queryArc: () => [{ hasOnset: () => true, whole: { begin: { valueOf: () => 0.75 } } }],
+    };
+    expect(effectivePickupStart(emptyLeadIn as never, 0.75, 9)).toBe(0.75);
+    expect(effectivePickupStart(onsetAtBoundary as never, 0.75, 9)).toBe(0.75);
+    expect(effectivePickupStart(filledLeadIn as never, 0.75, 9)).toBe(0);
+    expect(effectivePickupStart(emptyLeadIn as never, undefined, 9)).toBe(0);
+  });
+
   test("retains intentional ending rests, measures both channels and trims only the tail", () => {
     const left = new Float32Array(14000);
     const right = new Float32Array(14000);
@@ -99,6 +125,20 @@ describe("requests and errors", () => {
   });
   test("empty code, bad sample rates and timeouts fail before creating a realm", () => {
     expect(() => validateRequest({ code: " " })).toThrow(PieceRenderError);
+    const code = 'kick: s("bd")';
+    expect(validateRequest({ code, defaultCps: 0.6 })).toMatchObject({ code, defaultCps: 0.6 });
+    expect(validateRequest({ code, defaultCps: 84 / 180, meter: "3/4" })).toMatchObject({
+      code,
+      defaultCps: 84 / 180,
+      meter: "3/4",
+    });
+    expect(() => validateRequest({ code, meter: "99/9" as never })).toThrow(PieceRenderError);
+    expect(offlineDefaultBpm({ defaultCps: 84 / 180, meter: "3/4", band: null })).toBe(84);
+    expect(offlineDefaultBpm({ defaultCps: 90 / 240, band: null })).toBe(90);
+    expect(offlineDefaultBpm({ defaultCps: 96 / 120, meter: "6/8", band: null })).toBe(96);
+    expect(offlineDefaultBpm({ band: null })).toBe(120);
+    for (const defaultCps of [0, -1, NaN, Infinity])
+      expect(() => validateRequest({ code, defaultCps })).toThrow(PieceRenderError);
     for (const sampleRate of [0, 44100.5, NaN, Infinity, 192000])
       expect(() => validateRequest({ code: "silence", sampleRate })).toThrow(PieceRenderError);
     for (const timeoutMs of [0, -1, NaN, 300001])

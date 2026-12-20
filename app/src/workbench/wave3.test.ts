@@ -7,9 +7,12 @@ import { evaluateForGrading, initRealm } from "@oak/grader";
 import { midisOf } from "@oak/grader/testing";
 import { labelPitch } from "@oak/theory";
 import { annotateAbc, annotationText, NO_ANNOTATIONS } from "./annotate.ts";
+import { circleHubLabel } from "./CircleOfFifths.tsx";
 import { PLAYGROUND_EXAMPLES } from "./examples.ts";
 import { signatureAbc } from "./KeyPanel.tsx";
 import {
+  circleBar,
+  hasStandardSignature,
   keyName,
   keyOfSlot,
   keySummary,
@@ -308,6 +311,16 @@ describe("which labels each view shows (wave3.md §4.3)", () => {
     expect(viewLabels({ lenses: early, hasKey: true, rollSetting: "degree" }).note.degree).toBe(false);
   });
 
+  test("solfege without degrees selects solfege gutter mode", () => {
+    const solOnly = {
+      shown: { degrees: false, solfege: true, noteNames: false },
+      available: all,
+    };
+    const v = viewLabels({ lenses: solOnly, hasKey: true });
+    expect(v.note).toEqual({ degree: false, solfege: true, noteName: false });
+    expect(v.gutter).toBe("solfege");
+  });
+
   test("outside the app (no lens state) the Wave 2 labels hold", () => {
     const v = viewLabels({ lenses: null, hasKey: true });
     expect(v.mode).toBe("content");
@@ -329,6 +342,21 @@ describe("key tools", () => {
     expect(signatureText({ tonic: "D", mode: "major" })).toBe("2 sharps: F♯ C♯");
     expect(signatureText({ tonic: "F", mode: "major" })).toBe("1 flat: B♭");
     expect(signatureText({ tonic: "A", mode: "minor" })).toBe("no sharps or flats");
+    // Blues and pentatonic modes have no standard 7-note diatonic key signature.
+    expect(hasStandardSignature({ tonic: "C", mode: "blues" })).toBe(false);
+    expect(hasStandardSignature({ tonic: "G", mode: "major pentatonic" })).toBe(false);
+    expect(hasStandardSignature({ tonic: "A", mode: "minor pentatonic" })).toBe(false);
+    expect(hasStandardSignature({ tonic: "D", mode: "major" })).toBe(true);
+    expect(signatureText({ tonic: "C", mode: "blues" })).toBe(
+      "written in C major (no sharps or flats) — blue notes marked inline",
+    );
+    expect(signatureText({ tonic: "F", mode: "blues" })).toBe(
+      "written in F major (1 flat: B♭) — blue notes marked inline",
+    );
+    expect(keySummary([], 0, 1, { tonic: "F", mode: "blues" })).toBe("F blues · 1♭");
+    expect(signatureText({ tonic: "G", mode: "major pentatonic" })).toBe(
+      "no standard key signature — accidentals written inline",
+    );
     expect(spelledScale({ tonic: "Eb", mode: "major" }).map((n) => n.name)).toEqual([
       "E♭",
       "F",
@@ -383,11 +411,86 @@ describe("key tools", () => {
     expect(keyOfSlot(1, "dorian")).toEqual({ tonic: "A", mode: "dorian" });
   });
 
+  test("the guided circle roll follows the register played in all twelve keys and preserves the plan", async () => {
+    const code = 'mel: n("0 1 4 6").scale("<C4:major D4:major>").s("piano")';
+    const plan = await model(code, 2, { staff: false });
+    const pitches = plan.events.map((e) => e.midi);
+    for (const { major } of ring()) {
+      const bar = circleBar(plan, major);
+      const heard = await midisOf(moveKey(code, C, major).code as string, 1);
+      expect(bar.bars).toBe(1);
+      expect(bar.events.map((e) => e.midi)).toEqual(heard);
+      expect(bar.events.map((e) => bar.byId.get(e.id)?.label?.name)).toEqual(
+        heard.map((midi) => (midi === null ? undefined : labelPitch(midi, major).name)),
+      );
+      expect(bar.events.map((e) => e.id)).toEqual(plan.events.slice(0, 4).map((e) => e.id));
+    }
+    expect(plan.events.map((e) => e.midi)).toEqual(pitches);
+  });
+
   test("the signature staff writes the scale under the signature with no repeated accidental", () => {
     expect(signatureAbc({ tonic: "D", mode: "major" })).toBe(
       "X:1\nM:none\nL:1/4\nK:D clef=treble\nD E F G A B c d |]\n",
     );
     expect(signatureAbc({ tonic: "A", mode: "minor" })).toContain("A, B, C D E F G A |]");
+    // Monotonic octaves and bar-level accidental cancellation on blues and pentatonic scales.
+    // Blues uses the tonic's major key signature (matching StaffView) with blue notes marked inline.
+    expect(signatureAbc({ tonic: "C", mode: "blues" })).toContain("K:C clef=treble\nC _E F _G =G _B c |]");
+    expect(signatureAbc({ tonic: "F", mode: "blues" })).toContain("K:F clef=treble\nF _A B _c =c _e f |]");
+    expect(signatureAbc({ tonic: "G", mode: "major pentatonic" })).toContain("G A B d e g |]");
+    // Double sharps in G# and D# harmonic minor stay double sharps (^^), never naturals (=).
+    expect(signatureAbc({ tonic: "G#", mode: "harmonic minor" })).toContain("^^f");
+    expect(signatureAbc({ tonic: "D#", mode: "harmonic minor" })).toContain("^^c");
+    // Keys exceeding 7 accidentals fall back cleanly to K:C with inline accidentals instead of throwing.
+    const gSharpMaj = signatureAbc({ tonic: "G#", mode: "major" });
+    expect(gSharpMaj).toContain("K:C clef=treble");
+    expect(gSharpMaj).toContain("^^f");
+  });
+
+  test("keyOfSlot keeps every sharp-side modal and minor-variant mode instead of flipping to major", () => {
+    expect(keyOfSlot(6, "dorian")).toEqual({ tonic: "G#", mode: "dorian" });
+    expect(keyOfSlot(6, "harmonic minor")).toEqual({ tonic: "D#", mode: "harmonic minor" });
+    expect(keyOfSlot(6, "melodic minor")).toEqual({ tonic: "D#", mode: "melodic minor" });
+    expect(keyOfSlot(5, "phrygian")).toEqual({ tonic: "D#", mode: "phrygian" });
+    expect(keyOfSlot(6, "phrygian")).toEqual({ tonic: "A#", mode: "phrygian" });
+    expect(keyOfSlot(6, "mixolydian")).toEqual({ tonic: "C#", mode: "mixolydian" });
+    const modes = ["dorian", "phrygian", "lydian", "mixolydian", "harmonic minor", "melodic minor"] as const;
+    for (const mode of modes) {
+      for (let i = 0; i < 12; i++) {
+        const k = keyOfSlot(i, mode);
+        expect(k.mode).toBe(mode);
+        expect(slotOf(k)).toBe(i);
+      }
+    }
+  });
+
+  test("spelledScale reports true major-relative scale degrees and circleHubLabel names non-minor modes", () => {
+    expect(spelledScale({ tonic: "C", mode: "blues" }).map((n) => n.degree)).toEqual([
+      "1",
+      "♭3",
+      "4",
+      "♭5",
+      "5",
+      "♭7",
+    ]);
+    expect(spelledScale({ tonic: "F", mode: "lydian" }).map((n) => n.degree)).toEqual([
+      "1",
+      "2",
+      "3",
+      "♯4",
+      "5",
+      "6",
+      "7",
+    ]);
+    expect(circleHubLabel({ tonic: "D", mode: "dorian" })).toBe("D Dor");
+    expect(circleHubLabel({ tonic: "G", mode: "mixolydian" })).toBe("G Mix");
+    expect(circleHubLabel({ tonic: "A", mode: "minor" })).toBe("Am");
+    expect(circleHubLabel({ tonic: "C", mode: "major" })).toBe("C");
+    expect(circleHubLabel({ tonic: "F#", mode: "minor pentatonic" as never })).toBe("F♯ m pent");
+    expect(circleHubLabel({ tonic: "C", mode: "whole tone" as never })).toBe("C WT");
+    expect(circleHubLabel({ tonic: "Bb", mode: "diminished" as never })).toBe("B♭ dim");
+    expect(circleHubLabel({ tonic: "G", mode: "altered" as never })).toBe("G alt");
+    expect(circleHubLabel({ tonic: "D", mode: "lydian dominant" as never })).toBe("D Lyd♭7");
   });
 
   test("moving the piece's key: every .scale() token, octave across C, the mode kept", async () => {

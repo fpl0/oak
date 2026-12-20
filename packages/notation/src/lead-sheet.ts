@@ -3,6 +3,7 @@
 // seconds offset by abcjs, the pickup bar) is the existing `buildScore` + `toAbc`; the DOM layer gives the drawn
 // labels stable classes (`tagChordLabels` in `@oak/notation/render`).
 import type { KeySpec, MeterSpec, NEvent, PickupSpec, SwingSpec } from "@oak/content-kit";
+import { isBassNamedTrack } from "./build.ts";
 import type { AnnotationSet } from "./options.ts";
 import type { AbcOptions, NotationInput, Score, SectionMark, StaffKind } from "./types.ts";
 
@@ -34,6 +35,8 @@ export interface ChordLabel {
   beat: number;
   /** Code spelling ("Co", "Caug", "G/B" is allowed here: a label, not code); translated for display. */
   symbol: string;
+  /** Exclusive end in cycles, when known. A rest after it stays empty across page and section breaks. */
+  until?: number;
   /** Roman numeral in Oak's dialect ("V6", "viio"), when the view knows the key. */
   rn?: string | null;
 }
@@ -82,6 +85,8 @@ export interface LeadSheetInput {
   sections?: readonly SectionMark[];
   /** Wave 5: blue-note spelling (`NotationInput.blues`); default from the key and the changes. */
   blues?: boolean;
+  /** Wave 7: chord-symbol dialect (`NotationInput.chordStyle`, default `"lead-sheet"`). */
+  chordStyle?: NotationInput["chordStyle"];
 }
 
 /**
@@ -95,7 +100,7 @@ export function restateChords(labels: readonly ChordLabel[], at: readonly number
   for (const bar of new Set(at)) {
     if (sorted.some((l) => l.bar === bar && l.beat <= 1)) continue;
     const before = sorted.filter((l) => l.bar < bar).pop();
-    if (before) out.push({ ...before, bar, beat: 1 });
+    if (before && (before.until === undefined || before.until > bar)) out.push({ ...before, bar, beat: 1 });
   }
   return out.sort((a, b) => a.bar - b.bar || a.beat - b.beat);
 }
@@ -124,6 +129,7 @@ export function leadSheetInput(i: LeadSheetInput): NotationInput {
     ...(i.annotations ? { annotations: i.annotations } : {}),
     ...(i.sections?.length ? { sections: i.sections } : {}),
     ...(i.blues === undefined ? {} : { blues: i.blues }),
+    ...(i.chordStyle === undefined ? {} : { chordStyle: i.chordStyle }),
   };
 }
 
@@ -154,9 +160,9 @@ export interface LeadSheetLayout {
   staffwidth: number;
 }
 /** Room one lead-sheet bar needs: a chord symbol per half bar and a melody of eighths stay clear of each other. */
-export const LEAD_SHEET_BAR_PX = 190;
+export const LEAD_SHEET_BAR_PX = 155;
 /** The clef, key and time signature at the start of a system, and the margins. */
-const LEAD_SHEET_LINE_PX = 80;
+const LEAD_SHEET_LINE_PX = 64;
 
 /**
  * The layout of a lead sheet in a host `width` CSS pixels wide: as many bars a system as fit (1 to 4, never a bar
@@ -228,8 +234,10 @@ export function leadSheetPages(i: LeadSheetInput, layout: LeadSheetLayout): Lead
 
 /**
  * What a lesson host passes for a step's staff (contracts §5.8 `StepUi.panels.staff`): the `StaffKind`, and for
- * a grand staff the per-track clefs, so a `bass:` track always reads in the bass clef (U05.L06). `trackClefs`
- * comes from the step's labelled tracks: `bass`/`lh` → bass, everything else → treble.
+ * a grand staff with both bass-labelled (`bass`/`lh`/`left`/`low`, including prefixed `x.bass`, `song_bass`, and
+ * short `b`) and upper tracks, the per-track clefs so the bass track always reads in the bass clef (U05.L06).
+ * Without an explicit bass track alongside upper tracks, `planStaves` splits by register instead of forcing
+ * every track onto the treble staff.
  */
 export function stepStaffInput(
   staff: "treble" | "bass" | "grand" | "perc" | "lead",
@@ -237,8 +245,11 @@ export function stepStaffInput(
 ): Pick<NotationInput, "staff" | "trackClefs" | "split"> {
   const kind: StaffKind = staff === "perc" ? "percussion" : staff;
   if (kind !== "grand") return { staff: kind };
+  const hasBass = tracks.some((t) => isBassNamedTrack(t));
+  const hasUpper = tracks.some((t) => !isBassNamedTrack(t));
+  if (!hasBass || !hasUpper) return { staff: "grand" };
   const trackClefs: Record<string, "treble" | "bass"> = {};
-  for (const t of tracks) trackClefs[t] = /^(bass|lh|left|low)/i.test(t) ? "bass" : "treble";
+  for (const t of tracks) trackClefs[t] = isBassNamedTrack(t) ? "bass" : "treble";
   return { staff: "grand", split: "track", trackClefs };
 }
 

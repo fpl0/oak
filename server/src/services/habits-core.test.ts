@@ -1,7 +1,8 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { type Habits, isDescriptive, OAK_DEFAULTS } from "@oak/api";
+import { studioStarter } from "@oak/content-kit";
 import { evalHeadless } from "@oak/grader/testing";
-import { SCHEMAS } from "@oak/theory";
+import { METERS, SCHEMAS } from "@oak/theory";
 import { terms } from "../../../content/terms.ts";
 import {
   HABIT_MIN_SKETCHES,
@@ -84,13 +85,12 @@ const GOLDEN = [S1, S2, S3, S4, S5, S6, S7, S8, S9];
 const EXPECTED: Habits = {
   sketches: 8,
   habits: [
-    { id: "form.loop", text: "6 of your 8 sketches are one loop, with no sections." },
     { id: "mode.minor", text: "5 of your 8 sketches are in a minor key." },
     { id: "sound.bass.ebass", text: "5 of your 8 sketches give the bass the sound ebass." },
+    { id: "form.loop", text: "5 of your 8 sketches are one loop, with no sections." },
     { id: "tempo.84-92", text: "4 of your 8 sketches sit between 84 and 92 BPM." },
     { id: "kit.oak909", text: "4 of your 8 sketches use the drum kit oak909." },
     { id: "drums.bd_~_sd_~", text: '4 of your 8 sketches share the drum line "bd ~ sd ~".' },
-    { id: "first.drums", text: "4 of your 8 sketches start with the drums." },
     { id: "schema.aeolian", text: "4 of your 8 sketches use the Aeolian loop (i–VI–III–VII) schema." },
   ],
 };
@@ -123,8 +123,21 @@ const KIT_ITEMS = ["oak909", "oak909", "oak909", "oak808", "oak707", "oak606", "
   item(`drums: s("bd*${i + 2}").bank("${bank}")`, { sketchId: `sk_kit${i}` }),
 );
 const ALL_KINDS = item(
-  'setcpm(108/3)\ndrums: s("bd ~ sd").bank("oak909")\nbass: note("a1").s("ebass")\nchords: arrange([2, note("[a3,c4,e4]")], [2, note("[f3,a3,c4]")]).s("piano")\nmel: note("a4 c5 e5").s("sine")',
-  { bpm: 108, meter: "3/4", key: A_MINOR, analysis: aeolian },
+  'setcpm(108/3)\ndrums: s("bd ~ sd").bank("oak909")\nbass: note("~ a1").s("ebass")\nchords: arrange([2, note("~ [a3,c4,e4]")], [2, note("[f3,a3,c4]")]).s("piano")\nmel: note("~ c5 e5").s("sine")',
+  {
+    bpm: 108,
+    meter: "3/4",
+    key: A_MINOR,
+    analysis: {
+      ...aeolian,
+      entrances: [
+        { track: "drums", onset: [0, 1] },
+        { track: "bass", onset: [1, 2] },
+        { track: "chords", onset: [1, 2] },
+        { track: "mel", onset: [1, 3] },
+      ],
+    },
+  },
 );
 const DORIAN = item('setcpm(90/4)\nmel: n("0 2 4").scale("D4:dorian").s("sine")', {
   key: { tonic: "D", mode: "dorian" },
@@ -176,7 +189,7 @@ describe("habits core", () => {
       facts(S9)
         .map((f) => `${f.kind}:${f.id}`)
         .sort(),
-    ).toEqual(["first:first.bass", "form:form.loop", "sound:sound.bass.ebass"]);
+    ).toEqual(["sound:sound.bass.ebass"]);
     const bass = item('setcpm(90/4)\nbass: note("c2").s("ebass")');
     for (const kind of ["tempo", "meter", "mode", "key"])
       expect(facts(bass).some((f) => f.kind === kind)).toBe(false);
@@ -311,7 +324,6 @@ describe("habits core", () => {
     );
     expect(ids(repeated).sort()).toEqual([
       "drums.bd_~_sd",
-      "first.drums",
       "form.loop",
       "kit.oak909",
       "schema.aeolian",
@@ -354,4 +366,134 @@ describe("habits core", () => {
       if (fixture === S9) expect(counts).toEqual({ hats: 32, bass: 8 });
     });
   }
+});
+
+describe("learner choices and their evidence", () => {
+  for (const spec of Object.values(METERS)) {
+    test(`guided ${spec.id} piano and beat leave no personal fingerprints`, () => {
+      const plan = studioStarter(spec);
+      const played = item(`${plan.melody}\n${plan.beat}`, { meter: spec.id });
+      expect(summary(triple(played))).toEqual({ sketches: 0, habits: [] });
+      const start = { ...played, supplied: false };
+      const revised = { ...played, start, code: played.code.replace("g4", "a4") };
+      expect(summary(triple(revised))).toEqual({ sketches: 3, habits: [] });
+      expect(ids({ ...revised, code: revised.code.replace("piano", "sine") })).toEqual(["sound.tune.sine"]);
+      expect(ids({ ...revised, code: revised.code.replace("~", "bd") })).toEqual([
+        `drums.${plan.beat.split('"')[1]?.replace("~", "bd").replaceAll(" ", "_")}`,
+      ]);
+    });
+  }
+
+  test("renaming, moving and reformatting the original lines leaves them supplied", () => {
+    const code =
+      'kick: sound( "bd   hh ~ hh" ).gain(.5)\n  vox: note(\'c4 d4 e4 g4\').sound("piano") // my label';
+    expect(facts(item(code))).toEqual([]);
+    const plan = studioStarter(METERS["4/4"]);
+    const revised = item(`${plan.melody.replace("g4", "a4")}\n${plan.beat}`, {
+      start: { ...item("setcpm(90/4)"), supplied: false },
+    });
+    expect(summary(triple(revised))).toEqual({ sketches: 3, habits: [] });
+  });
+
+  test("a new sound alternating with the example piano counts once on its own", () => {
+    const plan = studioStarter(METERS["4/4"]);
+    const start = { ...item(plan.melody), supplied: false };
+    const edited = item(plan.melody.replace("piano", "<piano sine>"), { start });
+    expect(ids(edited)).toEqual(["sound.tune.sine"]);
+  });
+
+  test("the supplied beat stays out after a gain or bank change", () => {
+    const plan = studioStarter(METERS["4/4"]);
+    const code = `${plan.melody}\n${plan.beat}`;
+    expect(summary(triple(item(code.replace(".5", "0.5"))))).toEqual({ sketches: 0, habits: [] });
+    expect(ids(item(`${code.replace(".5", ".2")}.bank("oak808")`))).toEqual(["kit.oak808"]);
+  });
+
+  test("ignore the plain starter timbre, retain a deliberate new instrument and bass part", () => {
+    const start = { ...item('mel: note("~").s("plainlead")'), supplied: false };
+    const changed = item('mel: note("f4 a4").s("plainlead")\nbass: note("f2").s("ebass")', { start });
+    expect(ids(changed)).toEqual(["sound.bass.ebass", "form.loop"]);
+    expect(ids({ ...changed, code: changed.code.replace("plainlead", "piano") })).toContain(
+      "sound.tune.piano",
+    );
+  });
+
+  test("a const change counts but its supplied kit, key, schema, form and tempo stay out", () => {
+    const code = 'const pulse = "bd ~"\ndrums: s(pulse).bank("oak909")\nmel: note("a4").s("sine")';
+    const base = item(code, {
+      key: null,
+      bpm: 84,
+      analysis: { key: [{ key: A_MINOR }], schemas: aeolian.schemas },
+    });
+    const start = { ...base, supplied: true };
+    const changed = { ...base, start, code: code.replace("bd ~", "bd sd") };
+    expect(summary(triple(changed))).toEqual({ sketches: 3, habits: [] });
+    expect(
+      ids({ ...changed, code: changed.code.replace("oak909", "oak808"), bpm: 108, key: A_MINOR }),
+    ).toEqual(["tempo", "mode.minor", "key.A-minor", "kit.oak808"]);
+    expect(
+      ids({
+        ...changed,
+        code: changed.code.replace('note("a4")', 'arrange([2, note("c4")],[2, note("d4")])'),
+      }),
+    ).toContain("form.sections");
+  });
+
+  test("the kick sounds first, a tie has no leader, old saves with no timing make no claim", () => {
+    const code = 'mel: note("~ ~ ~ a4").s("piano")\ndrums: s("bd ~ sd ~")';
+    const measured = item(code, {
+      analysis: {
+        key: [],
+        schemas: [],
+        entrances: [
+          { track: "mel", onset: [3, 4] },
+          { track: "drums", onset: [0, 1] },
+        ],
+      },
+    });
+    expect(ids(measured)).toContain("first.drums");
+    expect(ids(measured)).not.toContain("first.tune");
+    const tied = item(code.replace("~ ~ ~ a4", "a4"), {
+      analysis: {
+        key: [],
+        schemas: [],
+        entrances: [
+          { track: "mel", onset: [0, 1] },
+          { track: "drums", onset: [0, 1] },
+        ],
+      },
+    });
+    for (const v of [tied, item(code)]) expect(ids(v).some((id) => id.startsWith("first."))).toBe(false);
+    const starter = studioStarter(METERS["4/4"]);
+    const drumFirst = item(`mel: note("~ ~ ~ a4").s("sine")\n${starter.beat}`, {
+      analysis: measured.analysis,
+    });
+    expect(ids(drumFirst)).toEqual(["sound.tune.sine"]);
+  });
+
+  test("comments, strings and muted tracks cannot suggest sections", () => {
+    for (const text of [
+      "// arrange([1,a],[2,b])",
+      'const hint = "arrange("',
+      "_mel: arrange([1,n(0)],[1,n(2)])",
+    ]) {
+      const sketch = item(`${text}\ndrums: s("bd")`);
+      expect(ids(sketch)).toContain("form.loop");
+      expect(ids(sketch)).not.toContain("form.sections");
+    }
+  });
+
+  test("an arranged track with no audible events cannot make sections", () => {
+    const score = item('mel: arrange([2, n("~")], [2, n("~")])\ndrums: s("bd")', {
+      analysis: { key: [], schemas: [], entrances: [{ track: "drums", onset: [0, 1] }] },
+    });
+    expect(ids(score)).toContain("form.loop");
+    expect(ids(score)).not.toContain("form.sections");
+  });
+
+  test("the two recent examples of a tempo habit come from its winning range", () => {
+    const rows = tempoItems([142, 105, 98, 102, 107]);
+    const tempo = summarizeHabits(rows, defaults, true).habits.find((h) => h.id.startsWith("tempo."));
+    expect(tempo?.examples).toEqual(rows.slice(1, 3).map(({ sketchId, version }) => ({ sketchId, version })));
+  });
 });

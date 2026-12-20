@@ -36,7 +36,7 @@
 // that pass between chord tones or lead into the next bar (the pre-chorus's last B, on the "and" of 4, into the
 // chorus's C). Over V the tune never holds C. The bass plays roots, fifths and octaves held, and its walks (jazz-soul)
 // step to the next root from a whole step above, so no bass note held a beat sits a half step under a chord tone.
-// Chords sit from B2 to D4, the tune from C4 to G5.
+// Chords sit from C3 to E4 (clear of low-interval limits), the tune from C4 to G5.
 //
 // One builder writes all five flavours (AUTHORING §23.2), so the roots, the bass downbeats and the tune cannot drift.
 // A flavour changes the kit, the grooves inside a section, the comp and bass rhythms, swing and chord colour (jazz-soul
@@ -152,8 +152,8 @@ const CHORD_KEYS = keyPlan({ C: 3, G: 2, F: 2 });
 const BASS_KEYS = keyPlan({ C: 2, G: 2, F: 2 });
 
 /**
- * The bass's root of a chord, as a degree on the bass key plan (C2, G2, F2): C2 F2 G1; G1 C2 (G1, so the chord's low
- * B2 sits a tenth above it, not a muddy third); F2 B♭2.
+ * The bass's root of a chord, as a degree on the bass key plan (C2, G2, F2): C2 F2 G1; G1 C2 (G1, so the chord sits
+ * well clear above it); F2 B♭2.
  */
 const ROOT: Readonly<Record<Key, Partial<Record<Fn, number>>>> = {
   C: { I: 0, IV: 3, V: -3 },
@@ -163,20 +163,21 @@ const ROOT: Readonly<Record<Key, Partial<Record<Fn, number>>>> = {
 const rootOf = (b: Bar): number => ROOT[b.key][b.fn] as number;
 
 /**
- * Chord voicings, degrees on the chord key plan (C3, G2, F2), close and low so the tune has the register above C4 to
- * itself. Low: C (C3 E3 G3), F (C3 F3 A3), G (B2 D3 G3) (four notes: F6 as F3 A3 C4 D4, G7 as G2 B2 D3 F3, root
- * first, so the chord reads as IV and V even where the bass rests); in G, G (B2 D3 G3) and C (C3 E3 G3); in F, F (C3 F3 A3) and
- * B♭ (D3 F3 B♭3). High, in the loud parts: C (E3 G3 C4), F (F3 A3 C4), G (D3 G3 B3); in F, F (F3 A3 C4) and B♭ (F3 B♭3
- * D4). Four notes (jazz-soul): the same with the sixth on I and IV and the seventh on V (C6, F6, G7; G6 and C6 in G;
- * F6 and B♭6 in F), never a major seventh (a B under a tune resting on C).
+ * Chord voicings, degrees on the chord key plan (C3, G2, F2), close, LIL-clean (at or above C3, no 2nds below E♭3 or
+ * 3rds below C3), and sitting below the tune. Low: C (C3 E3 G3), F (C3 F3 A3), G (D3 G3 B3) (four notes: F6 as F3 A3
+ * C4 D4 where the bass rests, or D3 F3 A3 C4 in verse1/vamp so it stays under C4; G7 as D3 F3 G3 B3); in G, G (D3 G3
+ * B3; G6 as G3 B3 D4 E4 under the G4 melody) and C (C3 E3 G3); in F, F (C3 F3 A3; F6 as F3 A3 C4 D4 under the F4
+ * melody) and B♭ (D3 F3 B♭3). High, in the loud parts: C (E3 G3 C4), F (F3 A3 C4), G (D3 G3 B3); in F, F (F3 A3 C4)
+ * and B♭ (F3 B♭3 D4). Four notes (jazz-soul): the same with the sixth on I and IV and the seventh on V (C6, F6, G7;
+ * G6 and C6 in G; F6 and B♭6 in F), never a major seventh (a B under a tune resting on C).
  */
 type Register = "low" | "high";
 type Depth = "triad" | "four";
 const VOICING: Readonly<Record<Key, Record<Register, Record<Depth, Partial<Record<Fn, string>>>>>> = {
   C: {
     low: {
-      triad: { I: "0,2,4", IV: "0,3,5", V: "-1,1,4" },
-      four: { I: "0,2,4,5", IV: "3,5,7,8", V: "-3,-1,1,3" },
+      triad: { I: "0,2,4", IV: "0,3,5", V: "1,4,6" },
+      four: { I: "0,2,4,5", IV: "3,5,7,8", V: "1,3,4,6" },
     },
     high: {
       triad: { I: "2,4,7", IV: "3,5,7", V: "1,4,6" },
@@ -184,11 +185,11 @@ const VOICING: Readonly<Record<Key, Record<Register, Record<Depth, Partial<Recor
     },
   },
   G: {
-    low: { triad: { I: "2,4,7", IV: "3,5,7" }, four: { I: "2,4,5,7", IV: "3,5,7,8" } },
-    high: { triad: { I: "2,4,7", IV: "3,5,7" }, four: { I: "2,4,5,7", IV: "3,5,7,8" } },
+    low: { triad: { I: "4,7,9", IV: "3,5,7" }, four: { I: "7,9,11,12", IV: "3,5,7,8" } },
+    high: { triad: { I: "4,7,9", IV: "3,5,7" }, four: { I: "7,9,11,12", IV: "3,5,7,8" } },
   },
   F: {
-    low: { triad: { I: "4,7,9", IV: "5,7,10" }, four: { I: "4,5,7,9", IV: "5,7,8,10" } },
+    low: { triad: { I: "4,7,9", IV: "5,7,10" }, four: { I: "7,9,11,12", IV: "5,7,8,10" } },
     high: { triad: { I: "7,9,11", IV: "7,10,12" }, four: { I: "7,9,11,12", IV: "7,8,10,12" } },
   },
 };
@@ -206,9 +207,18 @@ const REGISTER: Readonly<Record<SectionId, Register>> = {
   end: "low",
 };
 /** The chords of a section, one a bar, as an `n()` pattern (the last bar adds the top C: C3 E3 G3 C4). */
-function chordNotes(id: SectionId, depth: Depth): string {
+function chordNotes(id: SectionId, depth: Depth, register: Register): string {
   if (id === "end") return depth === "four" ? "[0,2,4,5,7]" : "[0,2,4,7]";
-  const bars = HARMONY[id].map((b) => `[${VOICING[b.key][REGISTER[id]][depth][b.fn] as string}]`);
+  const bars = HARMONY[id].map((b, i) => {
+    // Both writing tasks can hold F in bar 3. Leave the third of C for
+    // the tune. In the last answer a low B can lean into C without the
+    // jazz piano already holding that C right next to it.
+    if ((id === "verse1" || id === "outro") && i % 4 === 2) return "[0,4]";
+    if (id === "outro" && i === 3 && depth === "four") return "[0,3,5,8]";
+    // Keep F6 at or below C4 (D3 F3 A3 C4) where the melody drops to C4 over IV; the bass holds F2 underneath.
+    if ((id === "verse1" || id === "vamp") && b.fn === "IV" && depth === "four") return "[1,3,5,7]";
+    return `[${VOICING[b.key][register][depth][b.fn] as string}]`;
+  });
   return `<${shortest(bars).join(" ")}>`;
 }
 /** A one-a-bar list cut to its shortest repeating period, so `<C F C F>` is written `<C F>`. */
@@ -268,6 +278,11 @@ const V16 = "[1 .86 .94 .86]*4";
 const V4 = "1 .86 .92 .86";
 const v = (mini: string, velocity?: string): string =>
   velocity ? `s("${mini}").velocity("${velocity}")` : `s("${mini}")`;
+
+/** Fifth below (`r - 3`) when `r` is on C2/F2/B♭2, fifth above (`r + 4`) for G1 (`r = -3` or `-7`), staying below C3. */
+const fifth = (r: number) => (r === -3 || r === -7 ? r + 4 : r - 3);
+/** Octave jump up only from G1 (`r = -3` or `-7` → G2); otherwise drop to the lower fifth so bass never crosses chords. */
+const oct = (r: number) => (r === -3 || r === -7 ? r + 7 : r - 3);
 
 /**
  * One bar of bass on the root `r` (a degree on the bass key plan): `i` is the bar's place in its section, `next` the
@@ -405,7 +420,7 @@ const POP: Kit = {
     verse1: each((r) => `[${r}@3 ${r} ${r}@3 ${r + 2}]`),
     pre: each((r) => `[${r}*8]`),
     chorus1: each((r) => `[${r} ${r} ${r} ${r} ${r} ${r} ${r} ${r + 2}]`),
-    vamp: each((r) => `[${r} ${r + 4}]`),
+    vamp: each((r) => `[${r} ${fifth(r)}]`),
     verse2: each((r) => `[${r}@3 ${r} ${r}@3 ${r + 2}]`),
     bridge: each((r) => `${r}`),
     lift: each((r) => `[${r}*8]`),
@@ -500,12 +515,12 @@ const INDIE: Kit = {
     intro: fromBar3((r) => `[${r} ${r}]`),
     verse1: each((r) => `[${r}@5 ${r}@3]`),
     pre: each((r) => `[${r}*8]`),
-    chorus1: each((r) => `[${r} ${r + 7}]*4`),
-    vamp: each((r) => `[${r} ${r + 4}]`),
+    chorus1: each((r) => `[${r} ${oct(r)}]*4`),
+    vamp: each((r) => `[${r} ${fifth(r)}]`),
     verse2: each((r) => `[${r}@3 ${r}@2 ${r}@3]`),
     bridge: each((r) => `${r}`),
     lift: each((r) => `[${r}*8]`),
-    chorus2: each((r) => `[${r} ${r + 7}]*4`),
+    chorus2: each((r) => `[${r} ${oct(r)}]*4`),
     outro: each((r) => `[${r}@3 ~]`),
     end: each((r) => `${r}`),
   },
@@ -530,8 +545,8 @@ const RIDE = "rd ~ rd rd rd ~ rd rd";
  * A walking bar: root, its octave, the fifth, then a whole step above the next root (the fifth again at a section's
  * end). The root holds through beat 2, under the comp's push.
  */
-const walk: Cell = (r, _i, next) => `[${r} ${r + 7} ${r + 4} ${next === null ? r + 4 : next + 1}]`;
-const twoFeel = each((r) => `[${r}@2 ${r + 4}@2]`);
+const walk: Cell = (r, _i, next) => `[${r} ${r} ${fifth(r)} ${next === null ? fifth(r) : next + 1}]`;
+const twoFeel = each((r) => `[${r}@2 ${fifth(r)}@2]`);
 
 /**
  * Jazz-soul: Oak's jazz kit (sticks and brushes), Rhodes, upright bass, vibes. From U03 the kit swings its eighths and
@@ -602,7 +617,7 @@ const JAZZ: Kit = {
     end: v("cr"),
   },
   bass: {
-    intro: fromBar3((r) => `[${r}@2 ${r + 4}@2]`),
+    intro: fromBar3((r) => `[${r}@2 ${fifth(r)}@2]`),
     verse1: twoFeel,
     pre: walk,
     chorus1: walk,
@@ -636,8 +651,9 @@ const FOUR_16 = "bd ~ ~ ~ bd ~ ~ ~ bd ~ ~ ~ bd ~ ~ ~";
 const EIGHTS_16 = "bd ~ bd ~ bd ~ bd ~ bd ~ bd ~ bd ~ bd ~";
 const FUNK_BACKBEAT = "~ ~ ~ ~ sd ~ ~ ~ ~ ~ ~ ~ sd ~ ~ ~";
 const FUNK_CLAP = "~ ~ ~ ~ [sd,cp] ~ ~ ~ ~ ~ ~ ~ [sd,cp] ~ ~ ~";
-const funkBass = (r: number): string => `[${r} ~ ~ ${r} ~ ~ ${r + 7} ~ ~ ~ ${r} ~ ~ ~ ~ ~]`;
-const funkPush = (r: number): string => `[${r} ~ ${r + 7} ${r} ~ ~ ${r + 7} ~ ${r} ~ ${r} ~ ${r + 7} ~ ~ ~]`;
+const funkBass = (r: number): string => `[${r} ~ ~ ${r} ~ ~ ${oct(r)} ~ ~ ~ ${r} ~ ~ ~ ~ ~]`;
+const funkPush = (r: number): string =>
+  `[${r} ~ ${oct(r)} ${r} ~ ~ ${oct(r)} ~ ${r} ~ ${r} ~ ${oct(r)} ~ ~ ~]`;
 
 /**
  * Funk: Oak's 808 (`RolandTR808`), clavinet, finger bass, organ lead, strings in the bridge. Sixteenths, straight, in
@@ -710,7 +726,7 @@ const FUNK: Kit = {
     verse1: each(funkBass),
     pre: each((r) => `[${r} ~ ${r} ~]*4`),
     chorus1: each(funkPush),
-    vamp: each((r) => `[${r}@8 ${r + 7}@4 ${r}@4]`),
+    vamp: each((r) => `[${r}@8 ${oct(r)}@4 ${r}@4]`),
     verse2: each(funkBass),
     bridge: each((r) => `${r}`),
     lift: each((r) => `[${r} ~ ${r} ~]*4`),
@@ -738,7 +754,7 @@ const FUNK: Kit = {
 // accent pattern), a sine sub, sawtooth stabs and a supersaw pad. The octave jumps fall between the beats; every
 // downbeat is the chord's root, as in every kit.
 const acid = (r: number): string => {
-  const o = r + 7;
+  const o = oct(r);
   return `[${r} ~ ${r} ${o} ${r} ~ ${r} ~ ${r} ~ ${o} ${r} ${r} ~ ~ ${r}]`;
 };
 const ACID = '.lpq(12).ftype("ladder").lpenv("<3 1.5 2 4>*8").lpd(.14).lps(0).decay(.2).sustain(.4)';
@@ -926,7 +942,12 @@ function code(flavour: FlavourId): string {
   const syn = k.synth;
   const chords = mapSections((id) => {
     const sound = k.chordSound?.[id] ?? k.sounds.chords;
-    return `n("${chordNotes(id, k.depth)}").struct("${k.comp[id]}").s("${sound}")${syn?.chords[id] ?? ""}`;
+    // Keep the repeated guitar attacks below the tune in both choruses. Leave room
+    // for a sparse piano or acoustic melody without changing the learner's gain.
+    const indieChorus = flavour === "flavour.indie" && (id === "chorus1" || id === "chorus2");
+    const notes = chordNotes(id, k.depth, indieChorus ? "low" : REGISTER[id]);
+    const trim = indieChorus ? ".postgain(.72)" : "";
+    return `n("${notes}").struct("${k.comp[id]}").s("${sound}")${syn?.chords[id] ?? ""}${trim}`;
   });
   const bass = mapSections((id) => {
     const cell = k.bass[id];
@@ -982,7 +1003,7 @@ const take = (
 export const U03_SONG = defineUnitSong({
   id: "usong.U03",
   unit: "U03",
-  version: 1,
+  version: 2,
   title: "Home in three keys",
   meter: "4/4",
   key: { tonic: "C", mode: "major" },
@@ -1022,7 +1043,7 @@ export const U03_SONG = defineUnitSong({
       ["intro"],
       ["lead"],
       "oak",
-      "Your line on the white keys, ending on c, opens the song in its first four bars.",
+      "Your line on the white keys, ending on C, opens the song in its first four bars.",
     ),
     take(
       "U03.L02",

@@ -4,22 +4,36 @@
 import { describe, expect, test } from "bun:test";
 import type { CheckpointItemSpec } from "@oak/api";
 import { createRegistry, DECKS, FAMILIES, generateTrial, gradeTrial } from "@oak/drills";
+import { keyName, midiRange } from "../../answers/normalize.ts";
+import { promptOf } from "../../drills/copy.ts";
+import { expectedText, expectedValueOf, surfaceOf, trialAnswerOf, wrongMarks } from "../../drills/model.ts";
+import { expectedStaffValue } from "../../drills/staff.ts";
+import { answerResponse, savedInput, savedPart } from "../answer-response.ts";
 import { NEUTRAL_PROFILE } from "../grading.ts";
+import { withTrialOptions } from "../model.ts";
 import {
   authoredTitle,
+  checkpointPercent,
+  clearRecords,
   familyAnswerSpec,
   familyResponse,
   hasSavedRecords,
   isSungTrial,
+  loadCodeDrafts,
+  loadRecords,
   progressLine,
   quietNote,
   resultCopy,
+  retakeAdvice,
   reviewTitle,
+  savedMake,
+  saveRecords,
   scoreLocal,
   skillLine,
   statusWord,
   sungItemScore,
   sungTargetsOf,
+  trialTapLanes,
 } from "./model.ts";
 
 const item = (idx: number, skillId: string, role: CheckpointItemSpec["role"]): CheckpointItemSpec =>
@@ -75,6 +89,82 @@ describe("the local score (contracts §7.6)", () => {
 
 describe("family items", () => {
   const reg = createRegistry(FAMILIES, DECKS);
+  test("reopening every kind of generated written answer restores the learner's response and grade", () => {
+    const seen = new Set<string>();
+    for (const def of FAMILIES) {
+      if (def.id.startsWith("fam.mix.")) continue;
+      const family = reg.family(def.id);
+      const cats = def.categories.map((c) => c.id);
+      for (const [i, level] of def.levels.entries()) {
+        const category = level.categories[0];
+        if (!category) continue;
+        const trial = generateTrial(
+          family,
+          { index: 0, family: def.id, level: i + 1, category, seed: 14769 + i },
+          NEUTRAL_PROFILE,
+          cats,
+        );
+        if (trial.params.mode === "tap" || isSungTrial(trial)) continue;
+        const spec = withTrialOptions(familyAnswerSpec(def.answer, trial, cats, def), trial);
+        if (!spec) throw Error(def.id);
+        seen.add(spec.ui);
+        const key =
+          spec.ui === "code"
+            ? String(trial.params.answerCode ?? trial.code)
+            : spec.ui === "staff-input"
+              ? expectedStaffValue(trial)
+              : expectedValueOf(spec, trial.expected);
+        if (key === null) throw Error(def.id);
+        const response = answerResponse("identify", spec, key);
+        const restored = savedInput(spec, response);
+        expect(answerResponse("identify", spec, restored)).toEqual(response);
+        const take = familyResponse(response, 2400, 0, 0, trial.expected, trial);
+        expect([def.id, i, gradeTrial(family, trial, take, NEUTRAL_PROFILE).credit]).toEqual([def.id, i, 1]);
+      }
+    }
+    for (const ui of [
+      "choice",
+      "quality-pad",
+      "rn-palette",
+      "code",
+      "degree-pad",
+      "staff-input",
+      "form",
+      "grid",
+    ])
+      expect(seen.has(ui)).toBe(true);
+    // A wrong answer also comes back exactly as given. A new performance needs a new take.
+    const part = savedPart({ parts: [{ answer: { number: 0 } }] }, 0);
+    if (!part) throw Error();
+    expect(savedInput({ ui: "number" }, part)).toBe(0);
+    expect(savedPart({ parts: [{ incorrect: true }] }, 0)).toBeUndefined();
+    expect(savedInput({ ui: "tap" }, { taps: [0, 1] })).toBeNull();
+    expect(savedInput(null, { sung: [{ midi: 60, cents: 3, credit: 1 }] })).toBeNull();
+  });
+  test("a seventh-chord pad waits for minor-major sevenths and the checkpoint asks for one answer", () => {
+    const family = reg.family("fam.chd.quality-7th");
+    const open = family.def.categories.map((c) => c.id).filter((c) => c !== "mMaj7");
+    const trial = generateTrial(
+      family,
+      { index: 0, family: family.def.id, level: 5, category: "6", seed: 15 },
+      NEUTRAL_PROFILE,
+      open,
+    );
+    const spec = familyAnswerSpec(family.def.answer, trial, open, family.def);
+    if (spec?.ui !== "quality-pad") throw Error();
+    expect(spec.set).toContain("6");
+    expect(spec.set).not.toContain("mMaj7");
+    expect(surfaceOf(trial, family.def)).toMatchObject({ kind: "widget", spec });
+    const progression = reg.family("fam.har.progression");
+    const chords = generateTrial(
+      progression,
+      { index: 0, family: progression.def.id, level: 3, category: "inversions", seed: 32 },
+      NEUTRAL_PROFILE,
+      ["inversions"],
+    );
+    expect(promptOf(chords, progression.def)).toContain("quality");
+    expect(promptOf(chords, progression.def, false)).toContain("one Roman numeral per chord");
+  });
   const draw = (id: string, seed = 11) => {
     const fam = reg.family(id as never);
     const cats = fam.def.categories.map((c) => c.id);
@@ -121,6 +211,120 @@ describe("family items", () => {
     );
     expect(ok.credit).toBe(1);
     expect(no.credit).toBeLessThan(1);
+  });
+
+  test("a form strip grades the same heard sections as Practice, even with other letters", () => {
+    const { fam, cats } = draw("fam.frm.sections");
+    for (const [category, right, other] of [
+      ["AABA", "BBAB", "ABAB"],
+      ["verse-chorus", "BABA", "AABA"],
+    ] as const) {
+      const trial = generateTrial(
+        fam,
+        { index: 0, family: fam.def.id, level: 1, category, seed: 11 },
+        NEUTRAL_PROFILE,
+        cats,
+      );
+      const spec = familyAnswerSpec(fam.def.answer, trial, cats, fam.def);
+      if (spec?.ui !== "form") throw new Error("Missing section strip");
+      const grade = (labels: string) =>
+        gradeTrial(
+          fam,
+          trial,
+          familyResponse(answerResponse("identify", spec, [...labels]), 1500, 1, 0, trial.expected, trial),
+          NEUTRAL_PROFILE,
+        );
+      expect(grade(right).credit).toBe(1);
+      expect(grade(other).credit).toBeLessThan(1);
+    }
+  });
+
+  test("form feedback follows the pattern even if the learner names the first section B", () => {
+    const { fam, cats, trial } = draw("fam.frm.sections");
+    const spec = familyAnswerSpec(fam.def.answer, trial, cats, fam.def);
+    if (spec?.ui !== "form") throw new Error("Missing section strip");
+    expect(wrongMarks(spec, [..."BBAA"], [..."AABA"]).map((m) => m.ok)).toEqual([true, true, true, false]);
+  });
+
+  test("enharmonics ask for a piano key in Practice and checkpoints, with the same reveal and grading", () => {
+    const { fam, cats } = draw("fam.pit.keyboard");
+    const names = new Set<string>();
+    for (let seed = 0; seed < 20; seed++) {
+      const trial = generateTrial(
+        fam,
+        { index: 0, family: fam.def.id, level: 3, category: "enharmonic", seed },
+        NEUTRAL_PROFILE,
+        cats,
+      );
+      const practice = surfaceOf(trial, fam.def);
+      const spec = familyAnswerSpec(fam.def.answer, trial, cats, fam.def);
+      expect(practice).toEqual({ kind: "widget", spec });
+      if (spec?.ui !== "keyboard") throw new Error("Missing piano");
+      expect(spec.mode).toBe("single");
+      const [lo, hi] = midiRange(spec.range);
+      expect([lo % 12, hi - lo]).toEqual([0, 11]);
+      const m = trial.expected.midi?.[0] as number;
+      expect(m).toBeGreaterThanOrEqual(lo);
+      expect(m).toBeLessThanOrEqual(hi);
+      expect(expectedValueOf(spec, trial.expected)).toEqual([m]);
+      const name = keyName(m);
+      names.add(name.slice(0, -1));
+      expect(expectedText(spec, trial.expected)).toBe(name);
+      const grade = (pick: number) => {
+        const take = familyResponse(
+          answerResponse("identify", spec, [pick]),
+          1500,
+          1,
+          0,
+          trial.expected,
+          trial,
+        );
+        expect(take.answer).toEqual(trialAnswerOf(trial, spec, [pick]));
+        return gradeTrial(fam, trial, take, NEUTRAL_PROFILE).credit;
+      };
+      expect(grade(m)).toBe(1);
+      expect(grade(m + 12)).toBe(1);
+      expect(grade(m === hi ? m - 1 : m + 1)).toBe(0);
+    }
+    expect([...names].sort()).toEqual(["B", "C", "E", "F"]);
+  });
+
+  test("the chromatic pad keeps the exercise's contrast set all the way to the widget", () => {
+    const { fam, cats } = draw("fam.deg.fet-chromatic");
+    for (const [i, level] of fam.def.levels.entries()) {
+      for (const category of level.categories) {
+        const trial = generateTrial(
+          fam,
+          { index: 0, family: fam.def.id, level: i + 1, category, seed: 11 },
+          NEUTRAL_PROFILE,
+          cats,
+        );
+        const spec = familyAnswerSpec(fam.def.answer, trial, cats, fam.def);
+        if (spec?.ui !== "degree-pad") throw new Error("Missing chromatic pad");
+        expect(withTrialOptions(spec, trial)).toEqual(spec);
+        if (i === 0) expect(spec.set).toEqual(["1", "4", "#4", "5", "6", "b7", "7"]);
+      }
+    }
+  });
+
+  test("a two-handed polyrhythm switches from choices to taps and scores each hand", () => {
+    const { fam, cats, trial: early } = draw("fam.rhy.polyrhythm");
+    expect(familyAnswerSpec(fam.def.answer, early, cats, fam.def)?.ui).toBe("choice");
+    const trial = generateTrial(
+      fam,
+      { index: 0, family: fam.def.id, level: 3, category: "tap-3-over-2", seed: 11 },
+      NEUTRAL_PROFILE,
+      cats,
+    );
+    expect(surfaceOf(trial, fam.def)).toEqual({ kind: "tap", twoVoices: true });
+    expect(familyAnswerSpec(fam.def.answer, trial, cats, fam.def)).toEqual({ ui: "tap" });
+    expect(trialTapLanes(trial)?.map((l) => l.key)).toEqual(["f", "j"]);
+    const hands = (trial.params.tapLanes as { targets: number[] }[]).map((l) => l.targets);
+    const grade = (lanes: number[][]) =>
+      gradeTrial(fam, trial, familyResponse({ lanes }, 1500, 1, 0, trial.expected, trial), NEUTRAL_PROFILE);
+    expect(grade(hands).credit).toBe(1);
+    expect(grade([hands[0] as number[], []]).correct).toBe(false);
+    expect(grade([...hands].reverse()).correct).toBe(false);
   });
 
   test("grid, number, text and degree families get their surfaces", () => {
@@ -283,10 +487,36 @@ describe("Wave 3 checkpoint items (U03.CP, U04.CP)", () => {
 });
 
 describe("intro wording", () => {
+  test("a retake depends on its own mark, even after a high first attempt", () => {
+    expect(retakeAdvice(null)).toBeNull();
+    expect(retakeAdvice({ status: "open", attempts: 0 })).toBeNull();
+    expect(retakeAdvice({ status: "soft-passed", attempts: 2 })).toBeNull();
+    expect(retakeAdvice({ status: "failed", attempts: 1 })).toContain("75% or more on this retake");
+    expect(retakeAdvice({ status: "failed", attempts: 2 })).toContain("at any score");
+    expect(scoreLocal(ITEMS, rec([0.74, 0.74, 0.74, 0.74, 1, 1]), 2).softPassOffered).toBe(false);
+  });
+
+  test("a very close miss never appears to have earned the offer, skill mark or pass", () => {
+    expect(checkpointPercent(0.849)).toBe("just under 85%");
+    expect(checkpointPercent(0.7498)).toBe("just under 75%");
+    expect(checkpointPercent(0.85 - Number.EPSILON)).toBe("85%");
+    const line = skillLine({ skillId: "R03", role: "gating", mean: 0.698, items: 2, ok: false });
+    expect(line.text).toContain("just under 70%");
+  });
+
+  test("moving on promises neither a drill nor another core lesson after U17", () => {
+    const core = resultCopy({ cpId: "U06.CP", passed: false, softPass: true });
+    expect(core.body).toContain("The next lessons are open");
+    expect(core.body).not.toMatch(/warm-ups|next checkpoint/);
+    const final = resultCopy({ cpId: "U17.CP", passed: false, softPass: true });
+    expect(final.body).not.toContain("next lessons");
+  });
+
   test("the status chip says a word, never the raw status", () => {
     expect(statusWord("open")).toBe("Ready");
     expect(statusWord("failed")).toBe("Not yet");
-    expect(statusWord("soft-passed")).toBe("Passed");
+    expect(statusWord("soft-passed")).toBe("Continued with practice");
+    expect(statusWord("passed")).toBe("Passed");
     expect(statusWord(undefined)).toBe("Locked");
   });
   test("a pending attempt resumes only with answers saved in this browser", () => {
@@ -303,12 +533,68 @@ describe("intro wording", () => {
     const was = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
     Object.defineProperty(globalThis, "localStorage", { value: fake, configurable: true });
     try {
-      expect(hasSavedRecords("U04.CP")).toBe(false);
+      const current = {
+        cpId: "U04.CP",
+        attemptNo: 2,
+        startedAt: "2026-02-01T10:00:00Z",
+        items: [
+          {
+            ...ITEMS[0],
+            source: {
+              kind: "family",
+              familyId: "fam.int.in-key",
+              category: "i2",
+              level: 1,
+              seed: 43,
+            },
+          } as CheckpointItemSpec,
+        ],
+      } as const;
+      const ref = { ...current, items: [...current.items] };
+      expect(hasSavedRecords(ref)).toBe(false);
+      saveRecords(ref, [], null, { 0: "unsaved draft", 7: "outside this attempt" });
+      expect(hasSavedRecords(ref)).toBe(true);
+      expect(loadCodeDrafts(ref)).toEqual({ 0: "unsaved draft" });
+      expect(loadRecords(ref)).toEqual([]);
+      clearRecords(ref);
+      expect(loadCodeDrafts(ref)).toEqual({});
       store.set("oak.checkpoint.U04.CP.2", "[]");
-      expect(hasSavedRecords("U04.CP")).toBe(false);
-      store.set("oak.checkpoint.U04.CP.2", JSON.stringify([{ idx: 0, skipped: true }]));
-      expect(hasSavedRecords("U04.CP")).toBe(true);
-      expect(hasSavedRecords("U05.CP")).toBe(false);
+      expect(hasSavedRecords(ref)).toBe(false);
+      const records = [
+        { idx: 0, skipped: true, score: 0, response: { skipped: true as const }, result: null },
+      ];
+      store.set("oak.checkpoint.U04.CP.2", JSON.stringify(records));
+      expect(hasSavedRecords(ref)).toBe(true);
+      expect(hasSavedRecords({ ...ref, cpId: "U05.CP" })).toBe(false);
+      expect(hasSavedRecords({ ...ref, attemptNo: 3 })).toBe(false);
+      expect(loadRecords(ref)).toEqual(records);
+      const source = current.items[0].source;
+      if (source.kind !== "family") throw Error();
+      const fresh = {
+        ...ref,
+        startedAt: "2026-02-05T10:00:00Z",
+        items: [
+          {
+            ...current.items[0],
+            source: { ...source, openCategories: ["i2"], seed: 95 },
+          },
+        ],
+      };
+      expect(loadRecords(fresh)).toEqual([]);
+      saveRecords(ref, records, "my-make", { 0: "unfinished replacement" });
+      expect(loadCodeDrafts(ref)).toEqual({ 0: "unfinished replacement" });
+      expect(loadCodeDrafts(fresh)).toEqual({});
+      expect(savedMake(ref)).toBe("my-make");
+      expect(savedMake(fresh)).toBeNull();
+      expect(loadRecords(ref)).toEqual(records);
+      expect(loadRecords(fresh)).toEqual([]);
+      expect(hasSavedRecords(fresh)).toBe(false);
+      saveRecords(fresh, records);
+      saveRecords(ref, []);
+      clearRecords(ref);
+      expect(loadRecords(fresh)).toEqual(records);
+      clearRecords(fresh);
+      expect(hasSavedRecords(fresh)).toBe(false);
     } finally {
       if (was) Object.defineProperty(globalThis, "localStorage", was);
       else delete (globalThis as { localStorage?: unknown }).localStorage;

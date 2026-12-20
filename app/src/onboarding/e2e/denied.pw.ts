@@ -54,7 +54,7 @@ test("denied permission: explained, retryable, and Set up later carries on in Qu
   await page.getByTestId("part-skip").click();
   await expectStep(page, "first-sing");
   await page.getByTestId("first-sing-start").click();
-  await expect(page.getByText("That note is 1: home.")).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText("You heard C, the home note.")).toBeVisible({ timeout: 10_000 });
   await partContinue(page).click();
   await expectStep(page, "sketch");
 });

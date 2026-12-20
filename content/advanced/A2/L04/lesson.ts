@@ -55,11 +55,11 @@ const ladder = (nudge: string, pointer: string, partial: string): HintLadder => 
 
 /** The A2 loop's bass: the roots of Am F C G. */
 const BASS = 'bass: note("<a1 f1 c2 g1>").s("sawtooth").lpf(400)';
-/** Am F C G as close triads that move by the shortest way (A C E, F A C, C E G, G B D). */
+/** Am F C G as root-position close triads (A C E, F A C, C E G, G B D). */
 const CHORDS = 'chords: n("<[0,2,4] [-2,0,2] [-5,-3,-1] [-1,1,3]>").scale("A3:minor").s("piano").gain(.5)';
 /** E C A | C A | E C E | B G: every note on a beat is in its chord. */
 const TUNE =
-  'mel: n("<[4 ~ 2 0] [2 ~ 0 ~] [4 2 4 ~] [1 ~ 6 ~]>").scale("A4:minor").s("square").lpf(2000).gain(.4)';
+  'mel: n("<[4 ~ 2 0] [2 ~ 0 ~] [4 2 4 ~] [1 ~ 6 ~]>").scale("A4:minor").s("square").lpf(2000).gain(.55)';
 
 /** The break as recorded, one bar of it every bar. */
 const RECORDED = 'drums: s("brk")';
@@ -80,8 +80,8 @@ const SWAP_STARTER = code('drums: s("brk").slice(4, "0 ⟪1 2⟫ 3")', BASS, CHO
 const swapped = (line: string) => code(line, BASS, CHORDS);
 const SWAP_SOLUTION = swapped(drums("0 2 1 3"));
 
-/** S5: the stimulus, the middle swapped, drums alone so the order is plain. */
-const MIDDLE_SWAPPED = code(drums("0 2 1 3"));
+/** S5: hear the original order as a reference immediately before the changed bar. */
+const MIDDLE_SWAPPED = code(drums("<[0 1 2 3] [0 2 1 3]>"));
 
 /**
  * S8 (Oak 2.0, Sampling the Old-Fashioned Way): on an old sampler, speed, pitch and length are one dial. Three bars
@@ -125,7 +125,7 @@ const AT_ITS_TEMPO = songCode(
 );
 
 /** The Make: the boom-bap break in its own order, an empty line for found sounds, the tune; the Band plays the rest. */
-const boombap = (order: string, tail = "") => `drums: s("brkboombap").slice(8, "${order}")${tail}`;
+const boombap = (order: string, tail = ".gain(.7)") => `drums: s("brkboombap").slice(8, "${order}")${tail}`;
 const NO_FOUND_SOUNDS = 'perc: s("~")';
 const MAKE_STARTER = songCode(boombap(OWN_ORDER), NO_FOUND_SOUNDS, TUNE);
 const flipped = (drumsLine: string, perc = NO_FOUND_SOUNDS) => songCode(drumsLine, perc, TUNE);
@@ -138,7 +138,7 @@ const BAND = { band: "band.aeolian-4bar", tracks: ["bass", "chords"] } as const;
 
 export default defineLesson({
   id: "A2.L04",
-  version: 6,
+  version: 8,
   title: "Sampling",
   objective: "I can cut a drum recording into pieces and play them back in an order of my own.",
   key: { tonic: "A", mode: "minor" },
@@ -163,13 +163,15 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "one-drummer-two-grooves",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Count along with both loops. Loop 2 plays the same recording, cut into four and put back together in a new order each bar. Listen for whether loop 2 still sounds like one drummer playing.",
+          "Count four beats with the original drum break. In the second loop, which bar first changes the pattern? Listen for a beat that gets cut in half near the end.",
         skills: [{ skill: "D11", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Tap the last bar from memory. Which beat had two quick attacks? Count slices from zero as you look for it in the code.",
         items: [
           { code: AS_RECORDED, caption: "Loop 1: the drum bar as it was recorded, four times.", bars: 4 },
           {
@@ -200,9 +202,9 @@ export default defineLesson({
         bars: 1,
         mode: "choose",
         choices: [
-          { id: "beats", label: "The four beats in reverse order, each one still played forwards" },
-          { id: "tape", label: "The whole bar played backwards, like a tape" },
-          { id: "same", label: "The bar as it was recorded" },
+          { id: "beats", label: "Beats in reverse order, each still played forwards" },
+          { id: "tape", label: "The whole recording played backwards like a tape" },
+          { id: "same", label: "Beats in the recorded order, each played forwards" },
         ],
         correct: ["beats"],
       },
@@ -356,14 +358,14 @@ export default defineLesson({
       exercise: {
         kind: "identify",
         id: "which-order",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
-          "Listen to the break alone, cut into four and played back in one order. Count the beats and pick the order you hear.",
+          "Bar 1 plays the four slices in their recorded order. Compare bar 2 with it. Which order does the drummer play in bar 2?",
         skills: [{ skill: "D11", w: 1 }],
         hints: [
           {
-            text: "Count one, two, three, four along with it. On which beat does the first loud snare come?",
+            text: "Count through both bars. Does the first loud snare fall on the same beat each time?",
           },
           {
             text: "As recorded, a loud snare lands on beats 2 and 4 and a kick on beats 1 and 3. Listen for which of those moved.",
@@ -372,7 +374,7 @@ export default defineLesson({
           "auto",
         ],
         stimulus: { src: "code", code: MIDDLE_SWAPPED, bars: 2, showCode: false },
-        cue: { context: "none", countInBars: 1, click: true, replays: -1 },
+        cue: { context: "none", countInBars: 1, click: false, replays: -1 },
         answer: {
           ui: "choice",
           options: [
@@ -384,7 +386,7 @@ export default defineLesson({
         correct: { choice: ["middle"] },
         feedbackText: {
           "id.wrong":
-            "Not this one. Count the beats again and listen for the first loud snare: in this order it is not where the recording put it.",
+            "Try the slower replay. Tap through the four clicks, then keep tapping. Say “kick” or “snare” on each tap. Where does the first loud snare land in each bar?",
         },
         tests: [
           { name: "the middle swapped", response: { answer: { choice: ["middle"] } }, expect: "pass" },
@@ -662,7 +664,6 @@ export default defineLesson({
           },
         ],
         // The override serves every rule of the rubric, the suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
         hints: ladder(
           "A new drummer on the same kit plays the same pieces in a different order. Which numbers decide the order?",
           'The pattern in `.slice()` names one piece a beat: "<[0 1 2 3] [4 5 6 7]>" plays bar 1 of the break, then bar 2. Piece 0 holds the first kick, piece 1 the first snare.',

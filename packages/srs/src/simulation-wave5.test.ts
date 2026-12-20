@@ -87,7 +87,7 @@ const runs = TARGETS.flatMap((t) =>
 );
 console.log(
   [
-    `Wave 5 catalog (families + every deck, ${catalog.deckBatches.reduce((n, b) => n + (b[2] as number), 0)} fact cards): target seed | through ${END}: sessions (day) | planned warm-up p95 s | active max | oldest undelivered p95 d | first-review wait max d (U08–U11 families) [never] | review day p95 s || 300 days: planned p95 | active max | oldest p95 | wait max [never] | review day p95 | fact cards`,
+    `Wave 5 catalog (families + every deck, ${catalog.deckBatches.reduce((n, b) => n + b[2].length, 0)} fact cards): target seed | through ${END}: sessions (day) | planned warm-up p95 s | active max | oldest undelivered p95 d | first-review wait max d (U08–U11 families) [never] | review day p95 s || 300 days: planned p95 | active max | oldest p95 | wait max [never] | review day p95 | fact cards`,
     ...runs.map(
       ({ t, seed, s, w }) =>
         `${t} ${seed} | ${w.sessions} (${w.day}) | ${Math.round(w.plannedP95)} | ${w.activeMax} | ${w.oldestP95} | ${w.waitMax} (${w.wave5WaitMax}) [${w.waitCensored}] | ${Math.round(w.reviewDayP95)} || ${Math.round(s.plannedSec.p95)} | ${s.maxActivePerceptual} | ${s.oldestUndeliveredDays.p95} | ${s.firstReviewWait.all.max} [${s.firstReviewWait.all.censored}] | ${Math.round(s.reviewDaySec.p95)} | ${s.factCards}`,

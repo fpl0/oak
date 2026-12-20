@@ -1,6 +1,7 @@
 // A key-free contrast: the same chord members and roots, either moved together or kept nearby.
 import { buildPiece } from "../build.ts";
 import { mod, spellMidi } from "../kernel.ts";
+import { lowIntervalOk } from "../music.ts";
 import { alt, chordOf } from "../pat.ts";
 import { cueOf, type Generator, pickSound, pickTempo, trialOf } from "./common.ts";
 
@@ -102,7 +103,7 @@ export const harmonyMotion: Generator = {
       if (
         !checks[answer] ||
         checks.parallel === checks["voice-led"] ||
-        chords.flat().some((n) => n < 36 || n > 84)
+        chords.some((c) => !lowIntervalOk(c) || Math.min(...c) < 48 || Math.max(...c) > 84)
       )
         continue;
       const piece = buildPiece({

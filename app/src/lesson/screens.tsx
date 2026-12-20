@@ -6,7 +6,8 @@ import { Link } from "@tanstack/react-router";
 import { Check } from "lucide-react";
 import { useState } from "react";
 import { type ContentBundle, lessonTitles } from "../lib/content-model.ts";
-import { toolName as learnerToolName } from "../lib/tool-label.ts";
+import { toolName as learnerToolName, type ToolLabel } from "../lib/tool-label.ts";
+import { StudyLink } from "../listen/StudyRoom.tsx";
 import { useSongAfterSave } from "../song/hooks.ts";
 import { SongGrew } from "../song/SongGrew.tsx";
 import { newestTakeOfLesson } from "../song/surfaces-model.ts";
@@ -17,12 +18,14 @@ import { Dialog } from "../ui/kit/Dialog.tsx";
 import { Workbench, type WorkbenchProps } from "../workbench/Workbench.tsx";
 import { openedText, tracksOpenedCopy } from "./checkpoint/model.ts";
 import { InlineMd } from "./frame.tsx";
+import { practiceAim, voiceGoal } from "./quiet-goal.ts";
 import type { OriginLink, SideInfo } from "./side.ts";
 import { songMakeOf } from "./song-make.ts";
 
 export function CompleteScreen({
   lesson,
   completion,
+  quiet = false,
   sketchId,
   wrapped,
   partA,
@@ -35,6 +38,7 @@ export function CompleteScreen({
 }: {
   lesson: LessonDef;
   completion: LessonCompleteResult | null;
+  quiet?: boolean;
   sketchId: string | null;
   wrapped: boolean;
   partA: boolean;
@@ -51,11 +55,17 @@ export function CompleteScreen({
   // The learner's name for a tool (lib/tool-label.ts, as Today and the Coda say it): a feature by its plain name
   // ("Sing panel", never the registry's editorial note in parentheses, as in "Sing panel (PitchLane)"), a code row by
   // its code, a sound by the code the learner types, never the catalog's "†" author mark.
-  const toolName = (id: string) => {
+  const toolName = (id: string): ToolLabel => {
     const entry = content?.toolbox.find((t) => t.id === id);
     return entry ? learnerToolName(entry) : { text: id, mono: true };
   };
-  const canDo = (id: string) => content?.candos.find((c) => c.id === id)?.statement ?? id;
+  const canDo = (id: string) => {
+    const goal = content?.candos.find((c) => c.id === id);
+    if (quiet && id === "cd.sing.first-note")
+      return "Listening goal · Hear C in your head and choose a low or high ending.";
+    if (quiet && goal?.area === "sing") return `Voice goal for later · ${voiceGoal(goal.statement)}`;
+    return goal?.statement ?? id;
+  };
   const term = (id: string) => content?.terms.find((t) => t.id === id)?.term ?? id;
   // What opens is named by title ("Blues checkpoint"), never by ID.
   const opened = openedText(completion?.opened ?? [], lessonTitles(content?.syllabus ?? null));
@@ -72,10 +82,10 @@ export function CompleteScreen({
         ? "Side lesson complete"
         : "Lesson complete";
   const body = partA
-    ? "Your quick sketch is saved. Part B picks up right after this step next time."
+    ? "Your quick sketch is saved. Next time you’ll start with part B."
     : wrapped
       ? "Your quick sketch is saved. The lesson resumes at the next unfinished step."
-      : `${lesson.title}: ${lesson.objective}`;
+      : `${lesson.title} · ${practiceAim(lesson, quiet)}`;
   // A take lesson finished outside a session (a side lesson from Today, a lesson from the map): its Make went into
   // the unit's song, so the recap shows the song as it grew and leads to it (spec §5.5). Inside a session the Coda
   // shows the same card, so the recap stays short there.
@@ -104,13 +114,13 @@ export function CompleteScreen({
       {side && !partA && !wrapped && (
         <p className="text-sm text-text-2" data-testid="side-complete-note">
           {nextSide
-            ? `It was optional, and your course carries on where it was. ${nextSide.title}, the next side lesson, is there whenever you want it.`
-            : "It was optional, and your course carries on where it was."}
+            ? `It was optional, so your place in the course stays the same. You can try ${nextSide.title} whenever you like.`
+            : "It was optional, so your place in the course stays the same."}
         </p>
       )}
       {preview && (
         <p className="rounded-control bg-surface-2 px-3 py-2 text-sm text-text-2">
-          This was a preview: nothing was saved to your progress.
+          This was a preview, so nothing was saved to your progress.
         </p>
       )}
       {completion && (
@@ -128,6 +138,7 @@ export function CompleteScreen({
                       tone="amber"
                       className="h-auto min-h-6 max-w-full whitespace-normal py-0.5 [overflow-wrap:anywhere]"
                     >
+                      {name.action && <span className="mr-1">{name.action}</span>}
                       {name.mono ? <code className="font-mono">{name.text}</code> : name.text}
                     </Chip>
                   );
@@ -197,6 +208,20 @@ export function CompleteScreen({
           <StudioLink sketchId={sketchId} />
         )}
       </div>
+      {!preview &&
+        !wrapped &&
+        !partA &&
+        sketchId &&
+        sketchId !== "preview" &&
+        /^R2\.L0[1-3]$/.test(lesson.id) && (
+          <p className="text-sm text-text-2">
+            Your groove has its own meter. In Studio, choose <strong>Make a B-side</strong> to hear it with a
+            one-bar count-in. Try a different grouping, then save it on your album if you like.
+          </p>
+        )}
+      {!preview && !wrapped && !partA && (!grew || songCard === "missing" || !sketchId) && (
+        <StudyLink lessonId={lesson.id} />
+      )}
       {grew && sketchId && (
         <SongGrew
           lessonId={lesson.id}
@@ -272,8 +297,8 @@ export function QuickSketch({
         </h2>
         <p className="mt-1 max-w-[60ch] text-text-2">
           {partA
-            ? "That's part A. Save what you have as a sketch; part B starts right after this next time."
-            : "Save what you have as a sketch. The lesson keeps your place and picks up at the next unfinished step."}
+            ? "That's part A. Save your sketch here. Next time you’ll start with part B."
+            : "Save your work as a sketch. Next time you’ll start with the first unfinished step."}
         </p>
       </div>
       <Workbench {...workbench} id="l-quick" code={current} onChange={setCurrent} />
@@ -316,11 +341,13 @@ export function ReportDialog({
   onClose,
   onSend,
   busy,
+  error,
 }: {
   open: boolean;
   onClose(): void;
   onSend(note: string): void;
   busy: boolean;
+  error?: string | null;
 }) {
   const [note, setNote] = useState("");
   return (
@@ -356,6 +383,11 @@ export function ReportDialog({
           data-testid="report-note"
         />
       </label>
+      {error && (
+        <p role="alert" className="mt-2 text-sm text-danger" data-testid="report-error">
+          {error}
+        </p>
+      )}
     </Dialog>
   );
 }

@@ -154,7 +154,8 @@ export function capstoneDay(
   const total = def?.sessionDefs.length || status?.sessionsTotal || parsed.n;
   const sDef = def?.sessionDefs[parsed.n - 1] ?? null;
   const title = capstoneDayTitle(def?.title ?? plan.title);
-  const sessionTitle = sDef?.title ?? null;
+  const part = sDef?.title;
+  const sessionTitle = part && title !== part && title !== `${parsed.capstone} ${part}` ? part : null;
   const releases = sDef?.release ?? parsed.n === total;
   const own = sessions?.sessions.find((s) => s.capstoneSessionId === parsed.session) ?? null;
   const draft = resumeDraft(sessions, parsed.session, status);

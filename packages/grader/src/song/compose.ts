@@ -44,6 +44,7 @@ import {
 import * as core from "@strudel/core";
 import { learnerSectionsOf } from "./band-form.ts";
 import { stripComments } from "./comments.ts";
+import { sectionName } from "./section-name.ts";
 
 type Pattern = Strudel.Pattern;
 type Hap = Strudel.Hap;
@@ -207,7 +208,8 @@ export function sourceSectionsOf(code: string): SourceSection[] | null {
   if (!sections) return null;
   let at = 0;
   return sections.map((s) => {
-    const digit = s.type === null ? null : /(\d+)$/.exec(s.ident);
+    const tag = s.type === null ? null : (sectionName(s.ident)?.tag ?? null);
+    const digit = tag === null ? null : /(\d+)$/.exec(tag);
     const out: SourceSection = { type: s.type, startBar: at, bars: s.bars };
     if (digit) out.variant = Number(digit[1]);
     at += s.bars;

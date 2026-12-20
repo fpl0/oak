@@ -1,6 +1,6 @@
 // Wave 4 review regressions in the tutor panel's tokens:
 // - a bar range written backwards ("[[bars:4-2]]") says and lights bars 2–4 (the chip said "bar 2");
-// - a slash chord ("[[chord:G/B]]", outside the token grammar) reads as its lead-sheet text, never as raw brackets.
+// - a slash chord ("[[chord:G/B]]") parses as a first-class playable chord token, never raw brackets.
 import { describe, expect, test } from "bun:test";
 import { barsToCycles } from "./context.ts";
 import { parseMarkdown, plainText, tokensIn } from "./markdown.ts";
@@ -30,13 +30,19 @@ describe("bar links", () => {
 });
 
 describe("slash chords from a model", () => {
-  test("[[chord:G/B]] is the text G/B; F♯/A♯ and B♭m/D♭ keep their accidentals", () => {
-    expect(canonicalTokenRaw("[[chord:G/B]]")).toBe("G/B");
-    expect(canonicalTokenRaw("[[chord:F#/A#]]")).toBe("F♯/A♯");
-    expect(canonicalTokenRaw("[[chord:Bbm/Db]]")).toBe("B♭m/D♭");
+  test("[[chord:G/B]], [[chord:F#/A#]] and [[chord:Bbm/Db]] stay playable chord tokens", () => {
+    expect(canonicalTokenRaw("[[chord:G/B]]")).toBe("[[chord:G/B]]");
+    expect(canonicalTokenRaw("[[chord:F♯/A♯]]")).toBe("[[chord:F#/A#]]");
+    expect(canonicalTokenRaw("[[chord:B♭m/D♭]]")).toBe("[[chord:Bbm/Db]]");
     const blocks = parseMarkdown("Try [[chord:G/B]] then [[chord:C]].");
     expect(plainText(blocks)).toBe("Try G/B then C.");
-    expect(tokensIn(blocks)).toEqual([{ kind: "chord", value: "C" }]);
+    expect(tokensIn(blocks)).toEqual([
+      { kind: "chord", value: "G/B" },
+      { kind: "chord", value: "C" },
+    ]);
+    const info = describeToken({ kind: "chord", value: "G/B" }, CTX);
+    expect(info?.label).toBe("G/B");
+    expect(info?.play?.[0]?.[0]).toBe(47);
   });
 });
 

@@ -4,7 +4,6 @@
 import type {
   CapstoneStatus,
   CheckpointItemSpec,
-  CheckpointOutcome,
   CheckpointStatus,
   CourseProgress,
   LessonProgress,
@@ -12,19 +11,49 @@ import type {
 import { TRACK_CHECKPOINTS } from "@oak/api";
 import {
   type CapstoneMeta,
-  type FamilyId,
+  type Exercise,
+  firstStepAfterWrap,
   type GateSpec,
   hashSeed,
   type LessonId,
+  pastLessonWrap,
+  practiceCategories,
   type SessionId,
   type SkillId,
   skillOf,
 } from "@oak/content-kit";
-import { CHECKPOINT, MASTERY } from "@oak/srs";
+import { focusForSkill, levelUsesMic } from "@oak/drills";
+import { CHECKPOINT, MASTERY, scoreCheckpoint, softPassOffered } from "@oak/srs";
+import { measuresSkill } from "../content/evidence.ts";
 import { dayIndex } from "../lib/days.ts";
+import { checkpointSampler } from "./checkpoint-sampling.ts";
 import { LearnerTime, type ServiceContext } from "./context.ts";
 import { openFamilyLevels } from "./family-levels.ts";
 import { TRACK_ORDER } from "./track-plan.ts";
+
+type Draft = Omit<CheckpointItemSpec, "idx">;
+
+/** Record who earned which marks at composition time. An optional goal never creates a new gate. */
+function authoredTargets(ex: Exercise): NonNullable<Draft["skills"]> {
+  const weights = new Map<SkillId, number>();
+  for (const ref of ex.skills) {
+    const id = skillOf(ref.skill);
+    if (ref.w > 0) weights.set(id, (weights.get(id) ?? 0) + ref.w);
+  }
+  return Array.from(weights, ([skillId, weight]) => {
+    const parts =
+      ex.kind === "all"
+        ? ex.parts.flatMap((p, i) => (p.skills.some((ref) => skillOf(ref.skill) === skillId) ? [i] : []))
+        : [];
+    const rules =
+      ex.kind === "code-modify" && ex.matcher.m === "rubric"
+        ? ex.matcher.rules
+            .filter((rule) => rule.required && rule.skills.some((s) => skillOf(s) === skillId))
+            .map((r) => r.id)
+        : [];
+    return { skillId, weight, ...(parts.length ? { parts } : {}), ...(rules.length ? { rules } : {}) };
+  });
+}
 
 export type LessonStatus = LessonProgress["status"];
 
@@ -96,12 +125,13 @@ export class GatesService {
       }
       return true;
     }
-    // Rule 5: track gates plus the previous lesson of the track; optional lessons can be passed over.
+    // Rule 5: track gates plus the previous lesson of the track; optional lessons can be passed over
+    // by non-side lessons, while side lessons still open in order (A1.L02 after A1.L01).
     for (const gate of this.#content.trackGatesFor(id, site.unit.id)) if (!this.gateMet(gate)) return false;
     for (let k = index - 1; k >= 0; k--) {
       const prev = order[k] as string;
       const prevMeta = this.#content.lessonSite(prev)?.meta;
-      if (prevMeta?.optional === true) continue;
+      if (prevMeta?.optional === true && site.meta.side !== true) continue;
       return this.lessonCompleted(prev);
     }
     return true;
@@ -116,6 +146,29 @@ export class GatesService {
   lessonProgress(id: string): LessonProgress {
     const stored = this.#repos.lessons.progress(id);
     const status = this.lessonStatus(id);
+    if (stored?.splitPart && status === "in_progress") {
+      // Older players also stored the half being played. Keep their place without rewriting history.
+      const def = this.#content.lessonDef(id);
+      if (def && pastLessonWrap(def, stored.currentStep)) return { ...stored, status, splitPart: "A" };
+      if (def && stored.currentStep === def.wrapAt) {
+        // Old part A saves sat on the midpoint. Require a Quick sketch and, for a graded midpoint,
+        // the pass or reveal that let the learner advance. Otherwise resume the unfinished step.
+        const step = def.steps.find((s) => s.id === def.wrapAt);
+        const state = this.#repos.lessons.stepState(id, def.wrapAt);
+        const finished = !step?.graded || state?.passed || state?.rung === 4;
+        const next = firstStepAfterWrap(def);
+        if (finished && next && this.#repos.sketches.hasLessonSketch(id)) {
+          // A saved seed identifies guided work. A pre-set single-question pass remains valid.
+          if (step?.graded && step.earTrials && step.exercise && state?.rung !== 4) {
+            const draws = this.#repos.lessons.earSeries(id, def.wrapAt, step.exercise.id);
+            if (draws.length < step.earTrials && draws.some((d) => d.earTrialSeed !== null))
+              return { ...stored, status, splitPart: null };
+          }
+          return { ...stored, status, splitPart: "A", currentStep: next };
+        }
+      }
+      return { ...stored, status, splitPart: null };
+    }
     if (stored !== null) return { ...stored, status };
     return {
       lessonId: id as LessonId,
@@ -145,6 +198,17 @@ export class GatesService {
     return lessons.every((l) => this.lessonCompleted(l));
   }
 
+  /** For scheduling a retake (§7.6). An open checkpoint can still be started from the map. */
+  checkpointFailedOn(cpId: string): string | null {
+    const last = this.#repos.checkpoints.attempts(cpId).findLast((a) => a.finishedAt !== null);
+    if (!last?.finishedAt || last.passed || last.softPass) return null;
+    // Keep the learner day at hand-in across clock changes. Older attempts store only the instant.
+    const day = (last.detail as { learnerDay?: unknown } | null)?.learnerDay;
+    return typeof day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(day)
+      ? day
+      : this.time.day(new Date(last.finishedAt));
+  }
+
   checkpointStatus(cpId: string): CheckpointStatus {
     const attempts = this.#repos.checkpoints.attempts(cpId);
     const finished = attempts.filter((a) => a.finishedAt !== null);
@@ -157,13 +221,27 @@ export class GatesService {
     else if (last !== null) status = "failed";
     else status = "open";
     const nextNo = finished.length + 1;
+    const makeSketchId = (last?.detail as { makeSketchId?: unknown } | null)?.makeSketchId;
     return {
       cpId: cpId as CheckpointStatus["cpId"],
       status,
       attempts: finished.length,
       lastScore: last?.score ?? null,
-      softPassAvailable: softPassOffered(nextNo, last?.score ?? 0) && status === "failed",
-      pendingAttemptAt: pending?.startedAt ?? null,
+      // This flag means a retake can qualify. Only its own score determines the actual offer.
+      softPassAvailable: status === "failed" && softPassOffered(nextNo, CHECKPOINT.softPass),
+      pendingAttemptAt: pending && !this.attemptStale(pending.startedAt) ? pending.startedAt : null,
+      lastAttempt:
+        last !== null && last.finishedAt !== null && last.score !== null
+          ? {
+              attemptNo: last.attemptNo,
+              finishedAt: last.finishedAt,
+              score: last.score,
+              passed: last.passed,
+              softPass: last.softPass,
+              perSkill: last.perSkill as NonNullable<CheckpointStatus["lastAttempt"]>["perSkill"],
+              makeSketchId: typeof makeSketchId === "string" ? makeSketchId : null,
+            }
+          : null,
     };
   }
 
@@ -286,11 +364,7 @@ export class GatesService {
     return kind === "perceptual" || kind === "production" ? "level-setting" : "gating";
   }
 
-  /**
-   * Composes a fresh attempt: ≥ 2 items per skill in range from the recipe's families at each
-   * family's mastery level, the authored items, up to 3 debt re-tests, the Make; 12 to 18 items,
-   * interleaved. Items that need the mic (sung skills) are left out in Quiet mode; tapping stays.
-   */
+  /** Cover each available skill before doubling up. The authored work and final Make always fit. */
   composeCheckpoint(
     cpId: string,
     attemptNo: number,
@@ -300,167 +374,124 @@ export class GatesService {
     const meta = this.#content.checkpointMeta(cpId);
     if (meta === null) return [];
     const salt = opts.salt ?? "";
-    // Quiet mode skips the items that need the microphone: sung skills (the voice category, or a production
-    // skill whose families are all mic families). Tapping needs no mic and stays (contracts §8.5).
-    const needsMic = (skill: string) => {
-      const sk = this.#content.skill(skill);
-      if (sk === null || sk.kind !== "production") return false;
-      if (sk.category === "voice") return true;
-      const fams = familiesFor(skill).map((f) => this.#content.family(f));
-      return fams.length > 0 && fams.every((f) => f?.mic === true);
-    };
-    const skip = (skill: string) => opts.quiet && needsMic(skill);
-    type Draft = Omit<CheckpointItemSpec, "idx">;
-    const drafts: Draft[] = [];
-    let n = 0;
-    // The recipe's families for a skill that exist in the catalog (a recipe may name a planned family). A checkpoint
-    // with no definition yet (its items are still being written) draws on the catalog's own families of each skill,
-    // so an attempt never ends up without the gating items that decide it.
-    const familiesFor = (skill: string): string[] => {
-      const listed = ((def?.recipe.families[skill as SkillId] ?? []) as string[]).filter(
-        (f) => this.#content.family(f) !== null,
-      );
-      if (def !== null) return listed;
-      return this.#content
-        .familiesOfSkill(skill)
-        .filter((f) => !f.id.startsWith("fam.mix."))
-        .map((f) => f.id as string);
-    };
-    const familyItem = (skill: string, debt: boolean): Draft | null => {
-      const fams = familiesFor(skill);
-      const familyId = fams[n % Math.max(1, fams.length)];
-      n += 1;
-      if (familyId === undefined) return null;
-      const fam = this.#content.family(familyId);
-      // A sung item (a mic family) is production whatever the skill it gives evidence for: level-setting, never
-      // blocking, and left out in Quiet mode (contracts §7.6 "Singing never gates anything", §8.5). J.CP1 draws its
-      // J07 items (a concept skill) from the sung guide-tone family: they set the level and never decide the pass.
-      const sung = fam?.mic === true;
-      if (sung && opts.quiet) return null;
-      // At the mastery level, but never above the family's open level (§7.3): a checkpoint never asks for
-      // material whose lesson is still ahead, and its level-setting result cannot carry the family past it.
-      const open = fam === null ? 1 : openFamilyLevels(fam, (l) => this.lessonCompleted(l)).maxOpenLevel;
-      const level = Math.max(1, Math.min(fam?.masteryLevel ?? 1, fam?.levels.length ?? 1, open));
-      return {
-        skillId: skill as SkillId,
-        role: sung ? "level-setting" : this.roleOf(skill),
-        source: {
-          kind: "family",
-          familyId: familyId as FamilyId,
-          level,
-          category: null,
-          seed: hashSeed(cpId, attemptNo, salt, n),
-        },
-        debt,
-      } as Draft;
-    };
+    const [min, max] = def?.recipe.items ?? CHECKPOINT.items;
     const perSkill = def?.recipe.perSkillMin ?? CHECKPOINT.perSkillMin;
-    const authoredBySkill = new Map<string, number>();
+    const drafts: Draft[] = [];
+    const counts = new Map<string, number>();
+    const count = (id: string) => counts.get(id) ?? 0;
+    const add = (item: Draft) => {
+      drafts.push(item);
+      for (const { skillId } of item.skills ?? [item]) counts.set(skillId, count(skillId) + 1);
+    };
+    const make = def && skillOf(def.make.skills[0]?.skill ?? meta.gated[0] ?? "");
+    const space = () => max - drafts.length - (make ? 1 : 0);
+    if (make) counts.set(make, 1);
     for (const ex of def?.authored ?? []) {
-      const skill = skillOf(ex.skills[0]?.skill ?? meta.gated[0] ?? "");
-      if (skip(skill)) continue;
-      authoredBySkill.set(skill, (authoredBySkill.get(skill) ?? 0) + 1);
-      drafts.push({
-        skillId: skill as SkillId,
-        role: this.roleOf(skill),
+      const skillId = skillOf(ex.skills[0]?.skill ?? meta.gated[0] ?? "");
+      const sk = this.#content.skill(skillId);
+      if (opts.quiet && sk?.kind === "production" && sk.category === "voice") continue;
+      const skills = authoredTargets(ex);
+      add({
+        skillId,
+        ...(skills.length > 1 ? { skills } : {}),
+        role: this.roleOf(skillId),
         source: { kind: "authored", exerciseId: `${cpId}/${ex.id}` },
         debt: false,
       });
     }
-    const skills = [...meta.gated, ...meta.levelSetting].filter((s) => !skip(s));
-    for (const skill of skills) {
-      const need = perSkill - (authoredBySkill.get(skill) ?? 0);
-      for (let i = 0; i < need; i++) {
-        const item = familyItem(skill, false);
-        if (item !== null) drafts.push(item);
+
+    // A named recipe restricts the pool. Without one, use the catalog. Rotate within
+    // each skill so alternating two other skills never strands a family on the same side.
+    const pool = (skillId: SkillId, debt = false) => {
+      const families =
+        def && !debt
+          ? (def.recipe.families[skillId] ?? []).map((id) => this.#content.family(id))
+          : this.#content.familiesOfSkill(skillId);
+      const sk = this.#content.skill(skillId);
+      const eligible = families.flatMap((fam) => {
+        if (!fam || !measuresSkill(fam, sk) || !this.lessonCompleted(fam.unlock.lesson)) return [];
+        const { maxOpenLevel, openCategories } = openFamilyLevels(fam, (l) => this.lessonCompleted(l));
+        const wanted = (debt && this.#repos.srs.family(fam.id)?.level) || fam.masteryLevel;
+        const focus = focusForSkill(fam, skillId, openCategories, maxOpenLevel, wanted);
+        // A triad cannot test spelling a seventh. Use the first open level containing the
+        // requested skill when it only enters later than the family's graduation level.
+        if (!focus && practiceCategories(fam, skillId).length) return [];
+        const level = focus?.level ?? Math.max(1, Math.min(wanted, fam.levels.length, maxOpenLevel));
+        if (opts.quiet && levelUsesMic(fam, level)) return [];
+        const categories =
+          focus?.targets ?? fam.levels[level - 1]?.categories.filter((c) => openCategories.includes(c)) ?? [];
+        // Keep the entire open pool with the item. The target alone cannot tell the player
+        // which key signatures, syllables or accompanying harmonies the learner has met.
+        if (!categories.length) return [];
+        const sample = checkpointSampler(fam, level, skillId, categories, openCategories);
+        return [{ fam, level, sample, openCategories }];
+      });
+      let next = attemptNo - 1;
+      const draw = () => {
+        const picked = eligible[next++ % eligible.length];
+        if (!picked || !space()) return;
+        const { fam, level, sample, openCategories } = picked;
+        const { category, seed } = sample(hashSeed(cpId, attemptNo, salt, drafts.length));
+        add({
+          skillId,
+          // A sung trial, even for a concept skill, only sets the level.
+          role: levelUsesMic(fam, level) ? "level-setting" : this.roleOf(skillId),
+          source: {
+            kind: "family",
+            familyId: fam.id,
+            level,
+            category,
+            openCategories,
+            seed,
+          },
+          debt,
+        });
+      };
+      return eligible.length ? { skillId, draw } : null;
+    };
+    const inRange = new Set([...meta.gated, ...meta.levelSetting]);
+    const pools = Array.from(inRange, (id) => pool(id)).filter((p) => p !== null);
+    for (const p of pools) if (count(p.skillId) === 0) p.draw();
+    // Only usable re-tests take a slot. No mixed family, future lesson or hidden mic trial.
+    let debts = 0;
+    for (const state of this.#repos.mastery.allStates()) {
+      if (!space() || debts >= MASTERY.maxDebtItemsPerCheckpoint) break;
+      if (!state.debt || inRange.has(state.skillId as SkillId)) continue;
+      const retest = pool(state.skillId as SkillId, true);
+      if (retest) {
+        retest.draw();
+        debts++;
       }
     }
-    // Debt from earlier checkpoints: up to 3 re-test items (§7.6 soft pass, §7.7).
-    const inRange = new Set<string>(skills);
-    const debts = this.#repos.mastery
-      .allStates()
-      .filter((s) => s.debt && !inRange.has(s.skillId) && !skip(s.skillId))
-      .slice(0, MASTERY.maxDebtItemsPerCheckpoint);
-    for (const d of debts) {
-      const fam = this.#content.familiesOfSkill(d.skillId)[0];
-      if (fam === undefined) continue;
-      n += 1;
-      drafts.push({
-        skillId: d.skillId as SkillId,
-        role: this.roleOf(d.skillId),
-        source: {
-          kind: "family",
-          familyId: fam.id,
-          level: Math.max(1, this.#repos.srs.family(fam.id)?.level ?? fam.masteryLevel),
-          category: null,
-          seed: hashSeed(cpId, attemptNo, salt, "debt", n),
-        },
-        debt: true,
-      });
+    // More skills than seats (e.g. U03): give ties to a different skill on the next attempt.
+    // Bring every gated skill up to `perSkill` first, then spend remaining seats on level-setting skills.
+    // Avoid ending a short recipe early because one skill has no generator.
+    const gatedSet = new Set<string>(meta.gated);
+    const rotate = <T>(xs: readonly T[]): T[] => {
+      if (!xs.length) return [];
+      const o = (attemptNo - 1) % xs.length;
+      return [...xs.slice(o), ...xs.slice(0, o)];
+    };
+    const gatedOrder = rotate(pools.filter((p) => gatedSet.has(p.skillId)));
+    const levelOrder = rotate(pools.filter((p) => !gatedSet.has(p.skillId)));
+    while (space() > 0 && gatedOrder.length) {
+      const least = Math.min(...gatedOrder.map((p) => count(p.skillId)));
+      if (least >= perSkill) break;
+      gatedOrder.find((p) => count(p.skillId) === least)?.draw();
     }
-    // Pad to the minimum with extra items for gated skills; trim level-setting extras above the maximum.
-    const [min, max] = def?.recipe.items ?? (CHECKPOINT.items as unknown as [number, number]);
-    const makeCount = def === null ? 0 : 1;
-    const gated = meta.gated.filter((s) => !skip(s));
-    for (let k = 0; drafts.length + makeCount < min && gated.length > 0 && k < 64; k++) {
-      const item = familyItem(gated[k % gated.length] as string, false);
-      if (item !== null) drafts.push(item);
-      else if (k >= gated.length) break;
-    }
-    while (drafts.length + makeCount > max) {
-      const counts = new Map<string, number>();
-      for (const d of drafts) counts.set(d.skillId, (counts.get(d.skillId) ?? 0) + 1);
-      const i = drafts.findLastIndex(
-        (d) => d.source.kind === "family" && !d.debt && (counts.get(d.skillId) ?? 0) > perSkill,
-      );
-      if (i < 0) break;
-      drafts.splice(i, 1);
+    const order = [...levelOrder, ...gatedOrder];
+    while (space() > 0 && order.length) {
+      const least = Math.min(...order.map((p) => count(p.skillId)));
+      if (least >= perSkill && max - space() >= min) break;
+      order.find((p) => count(p.skillId) === least)?.draw();
     }
     const ordered = interleave(drafts, hashSeed(cpId, attemptNo, salt, "order"));
-    if (def !== null) {
-      const makeSkill = skillOf(def.make.skills[0]?.skill ?? meta.gated[0] ?? "");
-      ordered.push({ skillId: makeSkill as SkillId, role: "gating", source: { kind: "make" }, debt: false });
-    }
+    if (make) ordered.push({ skillId: make, role: "gating", source: { kind: "make" }, debt: false });
     return ordered.map((d, idx) => ({ ...d, idx }));
   }
 
   /** The score of a submitted attempt (§7.6 "Pass", "Soft pass"). Pure. */
-  static scoreCheckpoint(
-    items: readonly CheckpointItemSpec[],
-    scores: ReadonlyMap<number, { score: number; skipped: boolean }>,
-    attemptNo: number,
-  ): Pick<CheckpointOutcome, "score" | "passed" | "softPassOffered" | "perSkill"> {
-    const bySkill = new Map<string, { role: CheckpointItemSpec["role"]; sum: number; n: number }>();
-    let gSum = 0;
-    let gN = 0;
-    for (const item of items) {
-      const s = scores.get(item.idx);
-      // A skipped level-setting item (Quiet mode, no mic) is left out; a skipped gating item scores 0.
-      if (s?.skipped === true && item.role === "level-setting") continue;
-      const score = s === undefined || s.skipped ? 0 : Math.max(0, Math.min(1, s.score));
-      const agg = bySkill.get(item.skillId) ?? { role: item.role, sum: 0, n: 0 };
-      agg.sum += score;
-      agg.n += 1;
-      bySkill.set(item.skillId, agg);
-      if (item.role === "gating") {
-        gSum += score;
-        gN += 1;
-      }
-    }
-    const perSkill = [...bySkill.entries()].map(([skillId, a]) => {
-      const mean = a.n === 0 ? 0 : a.sum / a.n;
-      return {
-        skillId: skillId as SkillId,
-        role: a.role,
-        mean,
-        items: a.n,
-        ok: mean >= CHECKPOINT.perSkillPass - SCORE_EPS,
-      };
-    });
-    const score = gN === 0 ? 1 : gSum / gN;
-    const passed = score >= CHECKPOINT.pass - SCORE_EPS && perSkill.every((p) => p.role !== "gating" || p.ok);
-    return { score, passed, softPassOffered: !passed && softPassOffered(attemptNo, score), perSkill };
-  }
+  static scoreCheckpoint = scoreCheckpoint;
 
   /** An unfinished attempt older than 3 days restarts with new items. */
   attemptStale(startedAt: string): boolean {
@@ -469,17 +500,7 @@ export class GatesService {
   }
 }
 
-/**
- * Scores are means of item scores: twelve items at exactly 0.85 sum to 10.199999999999998, a mean just under
- * the bar. A learner who scores the bar on every item has met it (contracts §7.6 "≥ 0.85").
- */
-const SCORE_EPS = 1e-9;
-
-/** "Continue anyway": a retake (attempt ≥ 2) scoring ≥ 0.75, or any attempt from the third on. */
-export function softPassOffered(attemptNo: number, score: number): boolean {
-  if (attemptNo >= CHECKPOINT.softPassAlwaysFromAttempt) return true;
-  return attemptNo >= 2 && score >= CHECKPOINT.softPass - SCORE_EPS;
-}
+export { softPassOffered };
 
 /** Deterministic interleave: a seeded shuffle that then avoids two items of one skill in a row where it can. */
 export function interleave<T extends { skillId: string }>(items: readonly T[], seed: number): T[] {

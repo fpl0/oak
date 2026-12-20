@@ -95,7 +95,7 @@ const BELL_RULE: RubricRule = {
 };
 
 /** S5: the snare on the grid for two bars, then 26 ms behind it (`lateMs(.01, 92)`). */
-const LEAN = code(KICK, 'snare: s("~ sd ~ sd").late("<0 0 .01 .01>")', HATS, BASS);
+const LEAN = code(KICK, 'snare: s("~ sd ~ sd").late("<0 0 .01 .01>")', 'hats: s("hh*8").gain(.65)');
 
 /** S6: the drums and the bass keep the bar; the clav plays its figure on the one in every bar. */
 const MAKE_STARTER = ON_THE_ONE;
@@ -106,7 +106,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "R1.L05",
-  version: 4,
+  version: 6,
   title: "Displacement & Laid-Back Feel",
   objective:
     "I can move a figure to another place in the bar, and tell a moved rhythm from a groove that leans back.",
@@ -132,13 +132,15 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "same-figure-new-place",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen to the clav's three short chords against the kick; the drums and the bass hold still. Notice in which bars the clav sounds like a new rhythm, and where its first chord lands in those bars.",
+          "The kick and bass hold steady under a short clav figure. Follow its first attack against the kick in each bar. Where does it move?",
         skills: [{ skill: "R15", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Tap the three clav attacks. Shift the whole figure later without changing its gaps. In which bars did you hear the shift?",
         items: [
           {
             code: ON_THE_ONE,
@@ -358,10 +360,10 @@ export default defineLesson({
       exercise: {
         kind: "identify",
         id: "ahead-or-behind",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Four bars. In bars 1 and 2 the snare lands exactly with the hi-hat on 2 and 4. In bars 3 and 4 it moves by a few milliseconds. Pick where it sits there.",
+          "In bars 1 and 2, the snare and hat hit together on 2 and 4. In bars 3 and 4, listen for a tiny split. Which sound comes first? Choose where the snare lands relative to the hat.",
         skills: [{ skill: "R15", w: 1 }],
         hints: ladder(
           "Listen to beats 2 and 4 of bars 3 and 4: the snare and the hi-hat no longer sound as one hit.",
@@ -374,7 +376,7 @@ export default defineLesson({
         correct: { choice: ["behind"] },
         feedbackText: {
           "id.wrong":
-            "In bars 3 and 4 the snare comes 26 ms after the hi-hat it used to land with: behind the beat, by far too little to change the rhythm.",
+            "Not that one. Listen closely to beats 2 and 4 in bars 3 and 4: the hi-hat and snare split slightly—listen for which sound arrives first.",
         },
         tests: [
           { name: "behind", response: { answer: { choice: ["behind"] } }, expect: "pass" },
@@ -442,8 +444,6 @@ export default defineLesson({
             perBar: true,
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
         hints: ladder(
           "Give the figure's line a different `.late()` amount in some bars, so it moves while its rhythm stays.",
           "Give the figure's line an amount per bar inside `< >`: nothing in some bars, a move in others. The rhythm itself stays as written.",

@@ -349,6 +349,8 @@ export interface Choice {
   label: Md;
   /** Strudel code played when the card is auditioned. */
   audio?: string;
+  /** Number of complete cycles to play when comparing a multi-bar phrase. Defaults to one. */
+  audioBars?: number;
   thumb?: "roll" | "staff";
 }
 export interface Answer {
@@ -456,6 +458,9 @@ export type Matcher =
       /** Also compare lengths (implied by `onsets+durations` and `exact`). */
       durations: boolean;
       sound?: "ignore" | "s" | "drum-role";
+      /** Match sounding pitches including sampled playback rate. True also
+       * keeps each voice on its labelled line. "anyTrack" allows renaming it. */
+      soundingVoices?: boolean | "anyTrack";
       tracks?: TrackRef[];
     }
   | {
@@ -487,6 +492,9 @@ export type Matcher =
        * onsets only.
        */
       durations?: boolean;
+      /** Keep the shape of the whole line in a key-relative or octave-free check.
+       * A single octave displacement of the phrase is allowed, independent jumps are heard. */
+      lineRegister?: boolean;
     }
   | {
       m: "harmony";
@@ -510,7 +518,16 @@ export type Matcher =
    * (halfway through the target chord the answer still sounds its notes): `[G7@0.01 ~@0.99]` is not a bar of G7.
    * A wrong length halves that chord's credit and reads `rhythm.duration`.
    */
-  | { m: "pcset"; perOnset: boolean; bass: boolean; tracks?: TrackRef[]; durations?: boolean }
+  | {
+      m: "pcset";
+      perOnset: boolean;
+      bass: boolean;
+      tracks?: TrackRef[];
+      durations?: boolean;
+      /** Check later attacks inside a held chord as well as the reference attacks.
+       * "perChord" gives each reference chord one vote, using its weakest attack. */
+      allOnsets?: boolean | "perChord";
+    }
   | { m: "rubric"; rules: RubricRule[] }
   /**
    * Wave 5. "Match this sound" (A1.L01–L04): the sound controls of the learner's code against the hidden
@@ -567,15 +584,29 @@ export type AstConstraint = {
  */ & (
   | { c: "must-use"; tool: ToolId | SoundId | (ToolId | SoundId)[]; min?: number }
   | { c: "must-not-use"; tool: ToolId | SoundId | (ToolId | SoundId)[]; why?: Md }
-  /** `pattern` is a regex source. */
-  | { c: "arg-matches"; fn: string; argIndex: number; pattern: string }
+  /** `pattern` is a regex source. With `effectiveControl`, require a matching
+   * evaluated setting and one consistent value per affected track. With
+   * `beforeMethod`, require a single call directly feeding that method. */
+  | {
+      c: "arg-matches";
+      fn: string;
+      argIndex: number;
+      pattern: string;
+      effectiveControl?: string;
+      beforeMethod?: string;
+    }
+  /** Require written note names for the sounding pitches, spelled in the exercise key. */
+  | { c: "spell-scale" }
+  /** A named .transpose() accounts for the shift between two parts. */
+  | { c: "named-transpose"; from: string; to: string }
   | { c: "labels"; min?: number; max?: number; names?: string[] }
   /** `within` defaults to ['n', 'note']. */
   | { c: "no-note-names"; within?: string[] }
   | { c: "no-randomness" }
   /** Token diff against the starter. */
   | { c: "max-changed-tokens"; n: number }
-  | { c: "edit-only-regions" }
+  /** Optionally limit which calls may be added or replaced in a box. An empty list keeps all calls. */
+  | { c: "edit-only-regions"; allowedCalls?: string[] }
   /** Compared in BPM through the lesson meter's tempoUnit (contracts §6.9). */
   | { c: "tempo"; bpm: Num; tol?: number }
   | { c: "max-chars"; n: number }
@@ -612,6 +643,8 @@ export interface LearnerProfile {
   /** MIDI numbers. */
   rangeLow: number;
   rangeHigh: number;
+  /** False when using the practice range. Older saved grading contexts omit this. */
+  hasMeasuredRange?: boolean;
   comfLow: number;
   comfHigh: number;
   tapLatencyMs: number;
@@ -635,6 +668,8 @@ export interface PredictEx extends ExBase<"predict"> {
   choices?: Choice[];
   correct?: string[] | number;
   humTrack?: TrackRef;
+  /** Hide `code` until the learner locks in a guess (defaults to true). */
+  showCode?: boolean;
 }
 export interface RunInvestigateEx extends ExBase<"run-investigate"> {
   code: CodeSpec;
@@ -712,6 +747,8 @@ export interface CodeMakeEx extends ExBase<"code-make"> {
 export interface IdentifyEx extends ExBase<"identify"> {
   stimulus: Stimulus;
   cue: Cue;
+  /** After a response, isolate this line of the stimulus or of each audio card that contains it. */
+  reviewPart?: { track: string; label: string };
   answer: AnswerUi;
   correct: Answer;
   partial?: PartialMap;
@@ -728,6 +765,8 @@ export interface KeyboardEx extends ExBase<"keyboard"> {
   expect: {
     midi?: number[];
     pcs?: number[];
+    /** A pitch-class chord that asks for exactly one key per note name, in any octave. */
+    noDoubling?: boolean;
     bassPc?: number;
     sequence?: number[];
     /**
@@ -944,15 +983,27 @@ export interface ComposeBriefEx extends ExBase<"compose-brief"> {
   code: CodeSpec;
   rubric: RubricRule[];
   minDurationSec?: number;
+  /** Read the pitches played by the selected instruments, including sampled playback rates. */
+  soundingNotes?: boolean;
   album?: { slot: string };
   /** The review runs on the `review` thread at its fixed effort (contracts §10.2). */
   review: { tutor: "auto" | "offer" };
 }
 export interface ListenEx extends ExBase<"listen"> {
   /** At least one item, unless `passive` is set. */
-  items: { code: string; caption: Md; bars: number }[];
+  items: {
+    code: string;
+    caption: Md;
+    bars: number;
+    /** Play only this loop's written parts, leaving the step's Band on for other loops. */
+    withoutBand?: boolean;
+  }[];
   /** Wave 3. A passive-listen block (contracts U04.L04): see `PassiveListen`. */
   passive?: PassiveListen;
+  /** A short action to try from memory before inspecting the loop in Strudel. */
+  recallCue?: Md;
+  /** Show the listening observation after every loop has played, even with the code hidden. */
+  showObservationByEar?: boolean;
 }
 /**
  * A passive-listen block: a stream of generated examples from a drill family, each labelled as it plays
@@ -967,10 +1018,21 @@ export interface PassiveListen {
   reveal: "with" | "after";
   gapBeats: number;
 }
+/**
+ * An additional rendition of a listening check. Each original part supplies one clip's
+ * answer, controls, feedback and duration. Its position can change. Prompts name the slot
+ * on screen or, for a new key, the particular clip. The step's hints apply to every set.
+ * The id is saved with each attempt. Keep it stable and retain earlier sets for replay.
+ */
+export interface ListeningRetake {
+  id: string;
+  clips: { partId: string; code: string; prompt?: Md; key?: KeySpec }[];
+}
 /** Multi-part step graded as one check: every part must pass. Parts may be any non-'all' kind. */
 export interface AllEx extends ExBase<"all"> {
   parts: Exclude<Exercise, AllEx>[];
   weights?: number[];
+  listeningRetakes?: ListeningRetake[];
 }
 
 export type Exercise =

@@ -22,7 +22,7 @@ const BPM = 92;
 const TEMPO = `setcpm(${BPM}/4)\n\n`;
 const code = (...lines: string[]) => `${TEMPO}${lines.join("\n")}`;
 /** A tune in degrees of C. */
-const mel = (pattern: string) => `mel: n("${pattern}").scale("C4:major").s("piano")`;
+const mel = (pattern: string, scale = "C4:major") => `mel: n("${pattern}").scale("${scale}").s("piano")`;
 /** Triads stacked in degrees, an octave under the tune. */
 const chords = (pattern: string) => `chords: n("${pattern}").scale("C3:major").s("piano").gain(.6)`;
 
@@ -35,13 +35,13 @@ const ladder = (nudge: string, pointer: string, partial: string): HintLadder => 
 
 /** I V vi IV, a bar each: C, G, Am, F. */
 const LOOP = chords("<[0,2,4] [4,6,8] [5,7,9] [3,5,7]>");
-const with_ = (tune: string) => code(LOOP, mel(tune));
+const with_ = (tune: string, scale = "C4:major") => code(LOOP, mel(tune, scale));
 
 const HOOK_TUNE = "<[4 3 2 3] [4 ~ 1 2] [2 1 0 1] [0 ~ ~ ~]>";
-const HOOK = with_(HOOK_TUNE);
+const HOOK = with_(HOOK_TUNE, "C5:major");
 /** The same rhythm one degree higher: A F | A E | F D | D on beats 1 and 3, none of them in its chord. */
 const STEP_UP_TUNE = "<[5 4 3 4] [5 ~ 2 3] [3 2 1 2] [1 ~ ~ ~]>";
-const STEP_UP = with_(STEP_UP_TUNE);
+const STEP_UP = with_(STEP_UP_TUNE, "C5:major");
 
 /**
  * S4: a new tune over the same chords. Marked notes: bar 1 beat 1 E over C (yes), bar 2 beat 3 A over G (no),
@@ -72,7 +72,7 @@ const LANDING = (bar2: string, bar4: string, bar1 = "[7 ~ 4 5]") =>
 const LANDING_STARTER = code(LOOP, mel("<[7 ~ 4 5] [⟪5⟫ ~ 4 ~] [5 4 2 ~] [⟪2⟫ ~ 0 ~]>"));
 
 /** S6, by ear: 5 3 over C, then 2 7 over G and home on 1 over C. G E | D B C. */
-const DICT_CHORDS = chords("<[0,2,4] [[4,6,8] [0,2,4]]>");
+const DICT_CHORDS = chords("<[0,2,4] [[-3,1,6] [0,2,4]]>");
 const HEARD = "<[4 ~ 2 ~] [1 -1 0@2]>";
 const DICT = (tune: string) => code(DICT_CHORDS, mel(tune));
 const DICT_STARTER = code(DICT_CHORDS, mel("<⟪[0 ~ ~ ~] [0 ~ ~ ~]⟫>"));
@@ -89,13 +89,13 @@ const DICT_MATCHER: Matcher = {
 const MAKE_STARTER = with_("<[1 ~ 5 ~] [5 ~ 2 ~] [6 ~ 1 ~] [4 ~ 1 ~]>");
 
 /** The Band's drums and bass (roots of I V vi IV, in C); the chords are the code's own line. */
-const BAND = { band: "band.axis-4bar", tracks: ["drums", "bass"] } as const;
+const BAND = { band: "band.axis-4bar", tracks: ["drums", "bass"], feel: "straight" } as const;
 const NONE = { roll: false, staff: false, keyboard: false } as const;
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "U07.L03",
-  version: 4,
+  version: 8,
   title: "Landing on Chord Tones",
   objective:
     "I can write a tune that lands on a note of the chord on beats 1 and 3, and moves freely between.",
@@ -118,13 +118,15 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "a-tune-that-sits",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen for how the tune sits on its chords: does it sound settled, or does it rub against them?",
+          "Tap beats 1 and 3. Hum the tune where your hand comes down. Do those notes belong to the chords below?",
         skills: [{ skill: "M03", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Sing the notes on beat 1, one per bar. Check each against the three numbers in its chord, allowing for octaves.",
         items: [{ code: HOOK, caption: "Four bars over C, G, Am and F, a chord a bar.", bars: 4 }],
       },
     },
@@ -140,12 +142,12 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Play both cards. Listen hardest to beat 1 of each bar, where the chord changes, and pick the tune that sounds settled on the chords.",
+          "Listen to the first beat of each bar. In which tune does that note always belong to the chord underneath it?",
         skills: [{ skill: "M03", w: 1 }],
         hints: ladder(
-          "In which card does the tune sound at rest with the chords on beat 1?",
-          "Hum along with bar 1 of each card. On beat 1, does the tune's note blend with the C chord or rub against it?",
-          "Card B is card A moved up one degree. Play bar 4 of each: which one rests on the F chord?",
+          "Hum the first note of the tune, then find it in the opening chord.",
+          "The first chord is C major. Sing C E G. Is the first melody note one of those?",
+          "The last chord is F major. Listen for the version whose melody lands on C, the fifth of F.",
         ),
         stimulus: { src: "code", code: HOOK, bars: 4, showCode: false },
         cue: { context: "none", countInBars: 0, click: false, replays: -1 },
@@ -153,14 +155,14 @@ export default defineLesson({
           ui: "choice",
           layout: "audio-cards",
           options: [
-            { id: "hook", label: "Card A", audio: HOOK },
-            { id: "step-up", label: "Card B", audio: STEP_UP },
+            { id: "hook", label: "Card A", audio: HOOK, audioBars: 4 },
+            { id: "step-up", label: "Card B", audio: STEP_UP, audioBars: 4 },
           ],
         },
         correct: { choice: ["hook"] },
         feedbackText: {
           "id.wrong":
-            "Card B is the same tune one degree higher. Play bar 4 of both: card A ends on C, inside the F chord; card B ends on D, outside it.",
+            "Not that one. Listen to the melody note on beat 1 against the chord underneath it, especially in the last bar: one version blends into the chord, while the other rubs against it.",
         },
         tests: [
           { name: "hook", response: { answer: { choice: ["hook"] } }, expect: "pass" },
@@ -190,7 +192,7 @@ export default defineLesson({
         skills: [{ skill: "M03", w: 1 }],
         feedbackText: {
           "investigate.wrong":
-            "Not quite. Take bar 2: its chord is `[4,6,8]`, degrees 5 7 2, G B D. The tune's first note there is `n` 4, degree 5.",
+            "Not quite. Check each melody note on beats 1 and 3 against the three notes of that bar's chord, then check which member of bar 2's chord its beat-1 note is.",
         },
         hints: ladder(
           "Bar 1's chord is C: C, E and G. The tune plays G on beat 1 and E on beat 3. Are they in it?",
@@ -246,12 +248,12 @@ export default defineLesson({
         version: 1,
         role: "check",
         prompt:
-          "A new tune over the same four chords. For each of four marked notes, one at a time, pick whether it is a chord tone of the chord under it or not.",
+          "A new tune over the same four chords. For each of four named notes, one at a time, pick whether it is a chord tone of the chord under it or not.",
         skills: [{ skill: "M03", w: 1 }],
         hints: ladder(
           "What are the three notes of each chord in the loop?",
           "C is C E G, G is G B D, Am is A C E, F is F A C.",
-          "Find the marked note's letter, then look for it in that bar's chord.",
+          "Check the note named above, then look for its letter in that bar's chord.",
         ),
         tests: [],
         parts: [
@@ -429,10 +431,10 @@ export default defineLesson({
       exercise: {
         kind: "dictation",
         id: "hear-where-it-lands",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
-          "Write the tune you hear in the `mel` line, as degrees of C in `n`: five notes over two bars. The chords, C and then G and C, are already in the code. Done when each note's degree and beat match what you hear.",
+          "Write the five notes you hear in `mel`. Match their pitches and beats across two bars. The chords C, G and C are already in place.",
         skills: [
           { skill: "M03", w: 0.5 },
           { skill: "E07", w: 0.5 },
@@ -492,10 +494,10 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "land-on-the-chords",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Rewrite the tune of your song's second loud part so its notes on beats 1 and 3 are chord tones of the chord in their bar. Between them, go where you like. Done when at least 6 in 10 of the notes on beats 1 and 3 are chord tones.",
+          "Keep the chords C G Am F under your tune. Start a note on beat 1 or 3 in each bar. Move between at least two note names and land on a chord tone at least 6 times in 10 on those beats. Between them, go where you like.",
         skills: [{ skill: "M03", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [4, 8],
@@ -503,14 +505,12 @@ export default defineLesson({
         rubric: [
           {
             id: "chord-tones",
-            label: "At least 6 in 10 notes on beats 1 and 3 are notes of the chord under them",
+            label: "Over C G Am F, the melody lands in each bar and at least 6 in 10 strong beats fit",
             required: true,
             skills: ["M03"],
-            rule: "chord-tones-strong",
-            minRatio: 0.6,
-            melody: "@melody",
-            harmony: "chords",
-            strength: "strong",
+            rule: "custom",
+            fn: "chord-loop",
+            params: { part: "landing", chart: ["C", "G", "Am", "F"] },
           },
           {
             id: "motif",
@@ -562,6 +562,23 @@ export default defineLesson({
             response: { code: STEP_UP },
             expect: "fail",
             feedback: ["rubric.unmet"],
+          },
+          {
+            name: "C repeated meets the percentage but never moves",
+            response: { code: with_("0*4") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "a bar without a landing",
+            response: { code: with_("<0 ~ 5 3>") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "one landing a bar, space on beat 1",
+            response: { code: with_("<[~ 2] [~ 1] [~ 0] [~ 3]>") },
+            expect: "pass",
           },
         ],
       },

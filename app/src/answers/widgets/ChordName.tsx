@@ -56,10 +56,12 @@ const display = (n: string) => n.replace("#", "♯").replace(/^([A-G])b/, "$1♭
 
 interface Draft {
   letter: Letter | null;
-  acc: Acc;
-  quality: ChordQuality;
+  acc: Acc | null;
+  quality: ChordQuality | null;
   bass: ChordParts["bass"];
 }
+
+const EMPTY_DRAFT: Draft = { letter: null, acc: null, quality: null, bass: null };
 
 const pcText = (letter: Letter, acc: Acc) => `${letter}${acc === 1 ? "#" : acc === -1 ? "b" : ""}`;
 
@@ -70,7 +72,7 @@ export function ChordNameAnswer(p: AnswerWidgetProps<"text">) {
   const input = useRef<HTMLInputElement>(null);
   const parsed = chordParts(value);
   // What the picker shows: the typed chord when Oak can read it, else the learner's half-built draft.
-  const [draft, setDraft] = useState<Draft>({ letter: null, acc: 0, quality: "maj", bass: null });
+  const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
   const shown: Draft = parsed ?? draft;
   const read = readsAs("chord", value);
   const mark = markOf(feedback, 0);
@@ -86,11 +88,22 @@ export function ChordNameAnswer(p: AnswerWidgetProps<"text">) {
   useEffect(() => {
     if (p.autoFocus) input.current?.focus();
   }, [p.autoFocus]);
+  useEffect(() => {
+    if (value.trim() === "") setDraft(EMPTY_DRAFT);
+  }, [value]);
 
   const set = (next: Draft) => {
     if (disabled) return;
     setDraft(next);
-    if (next.letter) onChange(composeChord({ ...next, letter: next.letter }));
+    if (next.letter)
+      onChange(
+        composeChord({
+          letter: next.letter,
+          acc: next.acc ?? 0,
+          quality: next.quality ?? "maj",
+          bass: next.bass,
+        }),
+      );
   };
   const inversion = parsed ? inversionOfParts(parsed) : null;
   const hear = () => {
@@ -141,7 +154,10 @@ export function ChordNameAnswer(p: AnswerWidgetProps<"text">) {
               readOnly={disabled}
               placeholder={showSevenths ? "e.g. Cmaj7, Dm7, G7, Bø" : "e.g. C, Am, B°, G/B"}
               value={value}
-              onChange={(e) => onChange(e.target.value)}
+              onChange={(e) => {
+                if (e.target.value.trim() === "") setDraft(EMPTY_DRAFT);
+                onChange(e.target.value);
+              }}
               className={clsx(
                 "h-10 w-56 max-w-full rounded-control border-2 border-border bg-surface px-3 text-base text-text placeholder:text-text-3 focus-visible:outline-offset-2 disabled:opacity-80",
                 markRing(mark ? (mark.ok ? "ok" : "bad") : null),
@@ -197,6 +213,7 @@ export function ChordNameAnswer(p: AnswerWidgetProps<"text">) {
                 type="button"
                 data-enter="native"
                 data-root={l}
+                disabled={disabled}
                 aria-pressed={shown.letter === l}
                 aria-disabled={disabled || undefined}
                 onClick={() => set({ ...shown, letter: l })}
@@ -206,46 +223,55 @@ export function ChordNameAnswer(p: AnswerWidgetProps<"text">) {
               </button>
             ))}
             <span aria-hidden className="mx-1 h-5 w-px bg-border" />
-            {([-1, 0, 1] as const).map((a) => (
-              <button
-                key={a}
-                type="button"
-                data-enter="native"
-                aria-pressed={shown.acc === a}
-                aria-disabled={disabled || undefined}
-                aria-label={`Root ${ACC_WORD[a]}`}
-                onClick={() => set({ ...shown, acc: a })}
-                className={btn(shown.acc === a && shown.letter !== null)}
-              >
-                <span className="text-base leading-none">{ACC_GLYPH[a]}</span>
-              </button>
-            ))}
+            {([-1, 0, 1] as const).map((a) => {
+              const on = shown.acc === a;
+              return (
+                <button
+                  key={a}
+                  type="button"
+                  data-enter="native"
+                  disabled={disabled}
+                  aria-pressed={on}
+                  aria-disabled={disabled || undefined}
+                  aria-label={`Root ${ACC_WORD[a]}`}
+                  onClick={() => set({ ...shown, acc: a })}
+                  className={btn(on)}
+                >
+                  <span className="text-base leading-none">{ACC_GLYPH[a]}</span>
+                </button>
+              );
+            })}
           </div>
           {/* biome-ignore lint/a11y/useSemanticElements: see above */}
           <div role="group" aria-label="Quality" className="flex flex-wrap items-center gap-1">
             <span aria-hidden className="w-14 text-[0.8125rem] text-text-3">
               Quality
             </span>
-            {qualities.map((q) => (
-              <button
-                key={q.quality}
-                type="button"
-                data-enter="native"
-                data-quality={q.quality}
-                aria-pressed={shown.quality === q.quality}
-                aria-disabled={disabled || undefined}
-                aria-label={q.spoken}
-                title={q.spoken}
-                onClick={() => set({ ...shown, quality: q.quality })}
-                className={btn(shown.quality === q.quality && shown.letter !== null)}
-              >
-                {q.label}
-              </button>
-            ))}
+            {qualities.map((q) => {
+              const on = shown.quality === q.quality;
+              return (
+                <button
+                  key={q.quality}
+                  type="button"
+                  data-enter="native"
+                  data-quality={q.quality}
+                  disabled={disabled}
+                  aria-pressed={on}
+                  aria-disabled={disabled || undefined}
+                  aria-label={q.spoken}
+                  title={q.spoken}
+                  onClick={() => set({ ...shown, quality: q.quality })}
+                  className={btn(on)}
+                >
+                  {q.label}
+                </button>
+              );
+            })}
             {!showSevenths ? (
               <button
                 type="button"
                 data-enter="native"
+                disabled={disabled}
                 onClick={() => setShowSevenths(true)}
                 className="ml-1 rounded-control px-1.5 text-[0.8125rem] text-text-2 underline decoration-dotted hover:text-text"
               >

@@ -57,7 +57,7 @@ const MAKE_STARTER = code(chords("<[0,2,4] ~ ~ ~>"));
 
 export default defineLesson({
   id: "U05.L01",
-  version: 4,
+  version: 8,
   title: "Stacking Thirds",
   objective: 'I can stack a triad on any degree of a key with n("[0,2,4]"): root, 3rd and 5th.',
   key: { tonic: "C", mode: "major" },
@@ -91,7 +91,12 @@ export default defineLesson({
         tests: [],
         items: [
           { code: HOOK, caption: "Drums, bass, a tune, and the stacks under it.", bars: 4 },
-          { code: LOOP_ONLY, caption: "The stacks alone, without the tune. Listen bar by bar.", bars: 4 },
+          {
+            code: LOOP_ONLY,
+            caption: "The stacks alone, without the tune. Listen bar by bar.",
+            bars: 4,
+            withoutBand: true,
+          },
         ],
       },
     },
@@ -140,7 +145,7 @@ export default defineLesson({
         skills: [{ skill: "C01", w: 1 }],
         feedbackText: {
           "investigate.wrong":
-            "Not quite. Count the labels inside one stack on the roll: 1, 3, 5 skips a degree each time.",
+            "Not quite. Read the degree labels inside bar 1's stack from bottom to top, and check how many degrees sit between each pair. Then compare `n` with the degree in bar 2.",
         },
         hints: ladder(
           "In bar 1 the labels are 1, 3 and 5. Which degrees are left out between them?",
@@ -193,7 +198,7 @@ export default defineLesson({
       exercise: {
         kind: "code-modify",
         id: "build-bar-three",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
           "In bar 3 the bass plays A, degree 6, but the stack there has only one note, `n` 5. Add two more notes to it, built the same way as the other bars. Change only bar 3. Done when bar 3 stacks three notes on degree 6.",
@@ -202,12 +207,12 @@ export default defineLesson({
         reference: { solutions: [code(chords(LOOP))], bars: 4 },
         // A chord is its notes, not its spelling in code: the pitch classes at each onset and the lowest one.
         // `[9,7,5]` and `[-2,0,2]` (the same notes listed top down, or an octave lower) pass.
-        matcher: { m: "pcset", perOnset: true, bass: true, tracks: ["chords"] },
-        constraints: [{ c: "edit-only-regions", feedback: "code.edit-outside" }],
+        matcher: { m: "pcset", perOnset: true, allOnsets: true, bass: true, tracks: ["chords"] },
+        constraints: [{ c: "edit-only-regions", allowedCalls: [], feedback: "code.edit-outside" }],
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         feedbackText: {
           "harmony.pcset":
-            "Bar {bar}: your chord has {got}; the target has {exp}. Stack from the bass note: skip a degree, then skip another.",
+            "Bar {bar}: your chord has {got}, which does not match the target's chord. Stack from the bass note: skip a degree, then skip another.",
         },
         hints: ladder(
           "Bar 1 starts on `n` 0 and goes `0, 2, 4`: the same amount is added each time. Do the same from `n` 5.",
@@ -263,10 +268,10 @@ export default defineLesson({
       exercise: {
         kind: "keyboard",
         id: "triad-on-f",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
-          "Play the triad on F, degree 4 of C major: F as the lowest note, then two more white keys above it, each a 3rd above the last, all three at once.",
+          "Play the triad on F, degree 4 of C major. Use three white keys at once, with F lowest. Try building it in 3rds by skipping one white key each time. The same three note names work in other octaves too.",
         skills: [{ skill: "C01", w: 1 }],
         hints: ladder(
           "Start on F. Each new note is a 3rd above the last one, so it skips one letter.",
@@ -274,7 +279,7 @@ export default defineLesson({
           "F and A are the first two. Skip B for the third note.",
         ),
         answer: { ui: "keyboard", range: ["c3", "c5"], mode: "chord" },
-        expect: { pcs: [5, 9, 0], bassPc: 5 },
+        expect: { noDoubling: true, pcs: [5, 9, 0], bassPc: 5 },
         pitchMode: "octave-free",
         tests: [
           { name: "F A C", response: { answer: { midi: [53, 57, 60] } }, expect: "pass" },
@@ -319,13 +324,12 @@ export default defineLesson({
         id: "stack-or-cluster",
         version: 1,
         role: "practice",
-        prompt:
-          "Each card plays three notes at once. Pick the card stacked in 3rds; the other plays three neighbouring notes squeezed together.",
+        prompt: "Each card plays three notes at once. Which one stacks two thirds?",
         skills: [{ skill: "C01", w: 1 }],
         hints: ladder(
-          "Listen to both cards for the one that sounds open and settled, and the one that rubs.",
-          "Neighbours a step apart clash, the way a 2nd did in U04. Notes a 3rd apart sit well together.",
-          "Play card 2, then the first stack of the loop from this lesson. Are they the same sound?",
+          "Sing the lowest note of each chord, then listen for the highest.",
+          "In one card the notes are neighbours. In the other you could fit another white key between each pair.",
+          "Hum C E G from the opening chord. Which card matches all three notes?",
         ),
         stimulus: { src: "code", code: code(chords("[0,2,4]@4")), bars: 1, showCode: false },
         cue: { context: "none", countInBars: 0, click: false, replays: -1 },
@@ -333,14 +337,15 @@ export default defineLesson({
           ui: "choice",
           layout: "audio-cards",
           options: [
-            { id: "cluster", label: "Three neighbours", audio: code(chords("[0,1,2]@4")) },
-            { id: "stack", label: "Stacked in 3rds", audio: code(chords("[0,2,4]@4")) },
+            { id: "cluster", label: "Card A", audio: code(chords("[0,1,2]@4")), audioBars: 1 },
+            { id: "stack", label: "Card B", audio: code(chords("[0,2,4]@4")), audioBars: 1 },
           ],
         },
         correct: { choice: ["stack"] },
         // The catalog's `id.wrong` names the option ids ("That was stack, not cluster").
         feedbackText: {
-          "id.wrong": "That was the stack in 3rds. Play both cards again: the cluster is the one that rubs.",
+          "id.wrong":
+            "Not that one. Listen to how tightly the notes sit together: one chord crowds three neighbours side by side, while the other opens up by skipping notes.",
         },
         tests: [
           { name: "stack", response: { answer: { choice: ["stack"] } }, expect: "pass" },
@@ -362,14 +367,11 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "chords-on-the-bass",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
           "Write the chords of your song's second part. Oak's bass plays degrees 1, 5, 6 and 4 there, one a bar: in the `chords` line, stack a triad on each bass note, in that order. Then give the chords a rhythm if you like. Done when the four bars play triads on 1, 5, 6 and 4.",
         skills: [{ skill: "C01", w: 1 }],
-        // The catalog's text is "{label}: {detail}", and a progression's detail names the chords in Roman
-        // numerals (U06.L02). The same text serves the suggestions, so it says only "not yet".
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
         code: { starter: MAKE_STARTER },
         bars: [4, 8],
         saveAs: "sketch",
@@ -381,6 +383,8 @@ export default defineLesson({
             skills: ["C01"],
             rule: "progression",
             rn: ["I", "V", "vi", "IV"],
+            bars: [1, 4],
+            triadsOnly: true,
             track: "chords",
           },
           {

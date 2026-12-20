@@ -37,6 +37,8 @@ export interface GradeSnapshot {
   issues: RawIssue[];
   /** Lint warnings on the learner's own code (feedback codes). */
   warnings: string[];
+  /** A snapshot of the current draft. Never used to determine a pass or hint rung. */
+  rubric?: { ruleId: string; ok: boolean }[];
 }
 
 export interface EvalEvent {
@@ -110,7 +112,7 @@ export interface StepSource {
   prompt: string;
   starterCode: string | null;
   constraints: string[];
-  rubric: { label: string; required: boolean }[] | null;
+  rubric: { id?: string; label: string; required: boolean }[] | null;
   /** The fixed ladder: nudge, pointer, partial, reveal. `null` where the exercise has none. */
   hints: readonly [string, string, string, string] | null;
   knownMistakes: { feedback: string; description: string; variantCode: string | null }[];
@@ -134,6 +136,8 @@ export interface StepSource {
   keyPlan?: readonly { bar: number; key: string }[] | null;
   /** Wave 6: the step's own meter when it differs from the lesson's (a 6/8 step inside a 4/4 lesson). */
   meter?: string | null;
+  /** A listening or playing step can have its own pulse. */
+  bpm?: number;
 }
 
 /** Server-side state of the learner on one step. The hint rung lives here and nowhere else. */
@@ -141,14 +145,24 @@ export interface StepState {
   rung: Rung;
   passed: boolean;
   attempts: number;
-  /** Aligned with `StepSource.rubric`; `null` before the first check. */
-  rubricMet: boolean[] | null;
+  /** Aligned with `StepSource.rubric`. A missing or unshared check has no verdict. */
+  rubricMet: (boolean | null)[] | null;
   /** Feedback codes of the known wrong variants the learner's latest attempt matched. */
   matchedMistakes: string[];
 }
 
+/** These fields come from the learner's visible piece or exercise, never a hidden reference. */
+export interface PieceMusic {
+  meter: string;
+  key: string | null;
+  bpm: number | null;
+}
+
 /** Facts about a tutor subject that decide whether the tutor is on and whether cards may be applied. */
 export interface SubjectFacts {
+  music?: PieceMusic;
+  /** The authored task for a capstone chat. No saved grades or private writing. */
+  brief?: { prompt: string; rubric: NonNullable<StepSource["rubric"]> };
   /** False during a checkpoint and during drill trials (contracts §10.2, §10.4). */
   tutorOpen: boolean;
   closedReason: string | null;
@@ -157,16 +171,23 @@ export interface SubjectFacts {
   released: boolean | null;
   /** Transcriptions only. */
   transcriptionSource: "own-audio" | "ladder" | null;
+  /** Which listening task, without sharing the target. */
+  ladderLevel?: number;
+  /** A finished project, even when it was self-assessed. Passing a phrase is insufficient. */
+  transcriptionDone?: boolean;
+  /** Top confusion pairs for the current family/debrief (only when tutorOpen is true, never during active trials). */
+  topConfusions?: readonly { familyId: string; a: string; b: string; count: number }[];
 }
 
 /** What a review receives (contracts §10.6). */
 export interface ReviewSource {
+  music?: PieceMusic;
   title: string;
   code: string;
   brief: string;
   /** The deterministic `AnalysisSummary`, already rendered as text. */
   analysis: string;
-  rubric: { label: string; required: boolean; met: boolean }[];
+  rubric: { label: string; required: boolean; met: boolean | null }[];
   learnerNote: string | null;
   /** Transcriptions: the self-assessment checklist. */
   checklist: string[];
@@ -201,6 +222,7 @@ export interface ReviewSource {
 /** Wave 4: the version a review is about (contracts §10.6 storage; wave4.md §5.2). */
 export type ReviewTarget =
   | { kind: "album"; trackId: string; version: number }
+  | { kind: "draft"; sketchId: string; version: number }
   | { kind: "transcription"; version: number };
 
 /** One chord as the analysis reads it in one bar. */
@@ -435,6 +457,7 @@ export interface ReviewVersion {
   id: "a" | "b";
   label: string;
   code: string;
+  music?: PieceMusic;
   facts: ReviewFacts | null;
 }
 

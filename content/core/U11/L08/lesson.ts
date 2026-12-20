@@ -4,24 +4,9 @@
 // scale and `crunch` (U11.L03), the minor pentatonic riff (U11.L02), call and response and the motif (U07.L02,
 // U07.L07), `organ` (U05.L08). Nothing new in rhythm or harmony. Spec: content/specs/U11.md.
 //
-// How it is graded. S4's answer is judged by a `rubric` matcher on the `vox:` line: it ends on 1, every note
-// is in C blues, at least three different notes. The Make's one required rule is `motif-reuse` over both
-// melody parts (`@melody`, two-bar units): the guitar's call (`mel:`) and the organ's answers (`vox:`, STYLE
-// §2's second lead line) fall in different bars, so
-// together they make one twelve-bar line of six two-bar units, call, answer, call, answer, call, answer. When
-// the call comes back in lines 2 and 3, two of the six units repeat an earlier one: 0.33. The rule cannot read
-// the guitar alone: `motif-reuse` reads one period of a line (AUTHORING §17.6), and a riff written
-// `<call1 call2 ~ ~>` is a 4-bar loop with one idea in it, which scores 0 however often it comes back. The
-// starter's guitar plays a new figure in every line (0 of 6), so it fails until the call returns. For the same
-// reason the brief asks for answers that change: one answer repeated in every line makes the whole chorus a
-// 4-bar loop (call, answer), which scores 0; S4 practises one answer, the Make three.
-//
-// Repertoire (contracts §2.8): the spec's S5 plays the first line of the 12-bar strain of St. Louis Blues
-// (W. C. Handy, 1914) from `content/repertoire/st-louis-blues/song.ts`. That answer key does not exist yet
-// (author:repertoire), and the spec says to ship nothing that names the song's notes until a human has checked
-// them against the 1914 sheet. S5 therefore plays Oak's own four-bar blues line in the same shape, a tune and
-// then a fill on another instrument, and asks the same question; `LINE` is the one constant to replace once the
-// verified key lands. The prose names the song only as the model of the form, never its notes or words.
+// S4 checks one reply in C blues. S5 is an original vocal-style line with an organ fill.
+// The Make checks the call and all three answers in the first 12 bars with riff-replies.
+// The first reply is supplied. The repeating guitar idea and two new replies are the learner's.
 //
 // Band: none (`band: false`), as in U11.L07: the code carries its own swung `hats:` and `drums:` lines, and
 // the drum track of `band.axis-4bar` would play straight hats against them.
@@ -45,11 +30,11 @@ const CHANGES = `const changes = "${FORM}"\n`;
 const HATS = `hats: s("hh*8")${SWING}.gain(.5)`;
 const DRUMS = 'drums: s("bd ~ sd ~")';
 const BASS = 'bass: chord(changes).rootNotes(2).struct("x x x x").s("ebass").lpf(600)';
-const CHORDS = 'chords: chord(changes).voicing().s("piano").gain(.6)';
+const CHORDS = 'chords: chord(changes).anchor("a4").voicing().s("piano").gain(.6)';
 /** The call: C · E♭ F · G F · | G♭ F C ·, in bars 1–2 of every four (eighths, so the swing is heard). */
 const CALL = "[0 ~ 1 2 ~ 4 2 ~] [3 2 0 ~]";
-const call = (pattern: string) => `mel: n("${pattern}").scale("C3:blues")${SWING}.s("crunch")`;
-const answer = (pattern: string) => `vox: n("${pattern}").scale("C4:blues")${SWING}.s("organ")`;
+const call = (pattern: string) => `mel: n("${pattern}").scale("C5:blues")${SWING}.s("crunch")`;
+const answer = (pattern: string) => `vox: n("${pattern}").scale("C5:blues")${SWING}.s("organ")`;
 /** The rhythm section under every step: changes, hats, drums, bass, chords (STYLE §1 order). */
 const piece = (...lines: string[]) => code(CHANGES, HATS, DRUMS, BASS, CHORDS, ...lines);
 
@@ -79,18 +64,17 @@ const LINE = code(
   HATS,
   DRUMS,
   'bass: note("c2*4").s("ebass").lpf(600)',
-  'chords: chord("C7").voicing().s("piano").gain(.5)',
-  `mel: n("<[~ 4 4 5 4 ~ 2 ~] [1 ~ 0 ~ 1 2 ~ 1] [0@4 ~ ~ ~ ~] ~>").scale("C4:blues")${SWING}.s("piano")`,
-  `vox: n("<~ ~ [~ ~ ~ ~ 4 5 6 5] [4 2 1 0 ~ ~ ~ ~]>").scale("C4:blues")${SWING}.s("organ")`,
+  'chords: chord("C7").anchor("a4").voicing().s("piano").gain(.5)',
+  `mel: n("<[~ 4 4 5 4 ~ 2 ~] [1 ~ 0 ~ 1 2 ~ 1] [0@4 ~ ~ ~ ~] ~>").scale("C5:blues")${SWING}.s("piano")`,
+  `vox: n("<~ ~ [~ ~ ~ ~ 4 5 6 5] [4 2 1 0 ~ ~ ~ ~]>").scale("C5:blues")${SWING}.s("organ")`,
 );
 
-/** S6: the call's first bar on its own, for singing back: do me fa sol. */
+/** S6: the first four notes of the call, for singing back: do me fa sol. */
 const ECHO = code(HATS, `mel: n("[0 ~ 1 2 ~ 4 ~ ~]").scale("C4:blues")${SWING}.s("piano")`);
 const ECHO_DEGREES: Degree[] = ["1", "b3", "4", "5"];
 
-/** The Make: three answers, but the guitar plays a new figure in every line, so nothing calls. */
-const WANDERING = call(`<${CALL} ~ ~ [4 ~ 4 5 ~ 4 2 ~] [1 ~ ~ ~] ~ ~ [5 4 2 0 ~ 0 ~ ~] [2 3 4 ~] ~ ~>`);
-const MAKE_STARTER = piece(WANDERING, ANSWERS);
+/** A four-bar space for the repeating call and a twelve-bar space for the changing replies. */
+const MAKE_STARTER = piece(call("<~ ~ ~ ~>"), answer(`<~ ~ ${ANSWER_1} ~ ~ ~ ~ ~ ~ ~ ~>`));
 
 const SHUFFLE = { subdivision: 8, amount: 1 / 3 } as const;
 const NONE = { roll: false, staff: false, keyboard: false } as const;
@@ -98,7 +82,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "U11.L08",
-  version: 4,
+  version: 9,
   title: "Riffs & Response",
   objective: "I can write a blues riff that comes back in every line and answer it on another part.",
   key: { tonic: "C", mode: "blues" },
@@ -106,12 +90,12 @@ export default defineLesson({
   bpm: BPM,
   swing: SHUFFLE,
   introduces: ["M08"],
-  practises: ["M07"],
+  practises: ["M07", "M09"],
   terms: [],
   canDo: ["cd.compose.riff-response"],
   flavours: {
     "flavour.jazz-soul": {
-      sounds: { "snd.piano": "snd.rhodes", "snd.ebass": "snd.upright", "snd.organ": "snd.rhodes" },
+      sounds: { "snd.piano": "snd.rhodes", "snd.ebass": "snd.upright" },
     },
   },
   wrapAt: "S4",
@@ -126,16 +110,18 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "call-then-answer",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen to a twelve-bar shuffle in C twice: the guitar riff alone, then the same riff with the organ. Listen to the gap after each riff: how does the music feel with that space empty, and with it filled?",
+          "Hear the guitar riff first, then the organ replies. Follow the first note of each reply. Do the replies always start the same way?",
         skills: [
           { skill: "M08", w: 0.5 },
           { skill: "M07", w: 0.5 },
         ],
         hints: null,
         tests: [],
+        recallCue:
+          "Sing the call and invent one reply in the gap. Hear which bars the organ rests and where it answers.",
         items: [
           { code: CALLS_ONLY, caption: "The riff alone. Listen to the room it leaves.", bars: 12 },
           { code: HOOK, caption: "The same riff, with the organ.", bars: 12 },
@@ -283,10 +269,9 @@ export default defineLesson({
         },
         constraints: [{ c: "edit-only-regions", feedback: "code.edit-outside" }],
         target: { audible: false },
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
         hints: ladder(
           "The riff climbs from C and drops back. What could answer it from higher up?",
-          "Bar 3 and bar 4 are one entry each: `[ ]` with eight slots for eighths, `~` for a rest. In `C4:blues`, `n` 0 is C, and 4 is G.",
+          "Bar 3 and bar 4 are one entry each: `[ ]` with eight slots for eighths, `~` for a rest. In `C5:blues`, `n` 0 is C, and 4 is G.",
           "Start bar 3 on a rest so the call has room, then come down: `[~ 4 5 4 ~ 2 ~ ~]`. Bar 4 still has to reach home.",
         ),
         tests: [
@@ -384,10 +369,10 @@ export default defineLesson({
       exercise: {
         kind: "sing",
         id: "sing-the-call-back",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Hear the first bar of the riff, then sing it back, four notes: do, me, fa, sol. After that, sing an answer of your own over the hats. Only the four-note echo is checked.",
+          "Hear the first four notes of the riff. Sing do, me, fa, sol back with the same swing. When Oak finishes listening, try singing a reply of your own. Only the four-note echo is checked.",
         skills: [
           { skill: "V05", w: 0.6 },
           { skill: "M07", w: 0.4 },
@@ -403,7 +388,9 @@ export default defineLesson({
         mode: "echo",
         stimulus: { src: "code", code: ECHO, bars: 1, showCode: false },
         cue: { context: "tonic-chord", countInBars: 1, click: false, replays: -1 },
-        target: { from: "degrees", degrees: ECHO_DEGREES },
+        // In 24ths of the bar the swung attacks land on 0, 6, 10 and 16.
+        // Each played eighth lasts three slots, including on the offbeats.
+        target: { from: "degrees", degrees: ECHO_DEGREES, rhythm: "x@3 ~@3 x@3 ~ x@3 ~@3 x@3 ~@5" },
         labels: "syllables",
         tol: { cents: "learner", octave: "global", driftCompCents: 30, minCoverage: 0.4, passHitRate: 0.8 },
         showTrace: "live",
@@ -419,12 +406,13 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "riff-and-response",
-        version: 1,
+        version: 3,
         role: "practice",
         prompt:
-          "Write the last chorus of your song. The guitar plays a new figure in every line, so nothing calls: change the `mel:` line so one riff plays in bars 1–2 of every line, and keep the three organ answers different. Then make riff and answers your own. Done when the riff returns in bars 5–6 and 9–10.",
+          "Write a two-bar guitar hook in `mel`, then leave two bars for `vox`. Keep that call and rhythm each time. The first reply is there. Add different replies in bars 7–8 and 11–12. Use two or more note names per turn and leave the other part silent.",
         skills: [
-          { skill: "M08", w: 0.7 },
+          { skill: "M08", w: 0.4 },
+          { skill: "M09", w: 0.3 },
           { skill: "M07", w: 0.3 },
         ],
         code: { starter: MAKE_STARTER },
@@ -433,22 +421,12 @@ export default defineLesson({
         rubric: [
           {
             id: "call-comes-back",
-            label: "The riff of bars 1–2 comes back in bars 5–6 and 9–10, while the answers change",
+            label: "One riff calls three times and a second part plays three different answers in the gaps",
             required: true,
-            skills: ["M08"],
-            rule: "motif-reuse",
-            track: "@melody",
-            unitBars: 2,
-            minRatio: 0.3,
-          },
-          {
-            id: "two-parts",
-            label: "Two melody lines: one for the riff, one for the answers",
-            required: false,
-            skills: ["M07"],
-            rule: "tracks",
-            min: 2,
-            roles: ["melody"],
+            skills: ["M08", "M07", "M09"],
+            rule: "custom",
+            fn: "riff-replies",
+            params: {},
           },
           {
             id: "blue-call",
@@ -460,12 +438,11 @@ export default defineLesson({
             contains: ["b3"],
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{label}: not yet. {detail}." },
         hints: ladder(
-          "Only the `mel:` line needs to change. Which two bars of its first line should come back in the second and third lines?",
-          "The guitar's pattern has twelve entries, a new figure every four bars. A pattern of four entries starts again every four bars.",
-          "Keep the first four entries of the `mel:` pattern and delete the rest: the riff, its second bar and two bars of rest.",
+          "Try a short guitar shape with a rest inside it. Listen to the first reply. Which of its notes would make a good start for your second reply?",
+          "In `mel`, replace the first two rests with bracketed groups. Leave the last two rests so the guitar stops when the organ enters.",
+          "On `vox` keep two silent entries after each reply. Try moving the first reply up a step the second time, then changing its rhythm the third time.",
         ),
         tests: [
           {
@@ -484,7 +461,7 @@ export default defineLesson({
                 DRUMS,
                 BASS,
                 CHORDS,
-                'mel: n("<[4 ~ 3 2 ~ 1 0 ~] [~ 0 1 0 ~ ~ ~ ~] ~ ~>").scale("C3:minor:pentatonic").swingBy(1/3, 4).s("crunch")',
+                'mel: n("<[4 ~ 3 2 ~ 1 0 ~] [~ 0 1 0 ~ ~ ~ ~] ~ ~>").scale("C5:minor:pentatonic").swingBy(1/3, 4).s("crunch")',
                 answer(
                   "<~ ~ [~ 4 5 6 ~ 5 ~ ~] [4 ~ 0 ~] ~ ~ [~ 1 2 3 4 ~ ~ ~] [2 1 0 ~] ~ ~ [6 5 4 2 ~ 1 ~ ~] [0 ~ ~ ~]>",
                 ),
@@ -510,6 +487,23 @@ export default defineLesson({
             },
             expect: "fail",
             feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the guitar calls but nobody replies",
+            response: { code: CALLS_ONLY },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the riff never moves",
+            response: { code: piece(call("<0 0 ~ ~>"), ANSWERS) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "a shorter call and the supplied three replies",
+            response: { code: piece(call("<[4 2] [1 0] ~ ~>"), ANSWERS) },
+            expect: "pass",
           },
         ],
       },

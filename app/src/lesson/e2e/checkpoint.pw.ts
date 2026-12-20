@@ -3,6 +3,7 @@
 // answered from their drawn trials, a practice-level tap item skipped, the hand-in body, the "Not yet" result
 // with its practice plan and per-skill bars, "Continue anyway" on a retake, and the tutor opening only after.
 import type { Page, Route } from "@playwright/test";
+import { rms } from "../../studio/e2e/helpers.ts";
 import { completeLessons, expect, resetLessons, test } from "./support.ts";
 
 test.describe.configure({ mode: "serial" });
@@ -35,7 +36,12 @@ const ITEMS = [
   { idx: 3, skillId: "R05", role: "gating", fam: "fam.rhy.count", seed: 404 },
 ] as const;
 
-async function mockAttempt(page: Page, attemptNo: number, outcome: Record<string, unknown>) {
+async function mockAttempt(
+  page: Page,
+  attemptNo: number,
+  outcome: Record<string, unknown>,
+  items: readonly { idx: number; skillId: string; role: string; fam: string; seed: number }[] = ITEMS,
+) {
   const sent: unknown[] = [];
   await page.route("**/api/lessons/progress", async (route: Route) => {
     const res = await route.fetch();
@@ -60,7 +66,7 @@ async function mockAttempt(page: Page, attemptNo: number, outcome: Record<string
         cpId: "U01.CP",
         attemptNo,
         startedAt: new Date().toISOString(),
-        items: ITEMS.map((i) => ({
+        items: items.map((i) => ({
           idx: i.idx,
           skillId: i.skillId,
           role: i.role,
@@ -76,6 +82,42 @@ async function mockAttempt(page: Page, attemptNo: number, outcome: Record<string
   });
   return sent;
 }
+
+test("listen before tapping an echo, read without hearing the answer, and stop on leaving a take", async ({
+  page,
+}) => {
+  await mockAttempt(page, 1, {}, [
+    { idx: 0, skillId: "E01", role: "level-setting", fam: "fam.rhy.echo", seed: 11 },
+    { idx: 1, skillId: "N01", role: "gating", fam: "fam.rhy.read", seed: 11 },
+    { idx: 2, skillId: "R05", role: "gating", fam: "fam.rhy.count", seed: 101 },
+  ]);
+  await page.goto("/checkpoint/U01");
+  await page.getByTestId("start-checkpoint").click();
+  const tap = page.getByRole("button", { name: "Start tapping" });
+  const phase = page.getByTestId("tap-phase");
+  const skip = page.getByTestId("skip-item");
+  await expect(phase).toContainText("2 bars of 4/4");
+  await expect(phase).toContainText(/Copy the (hi-hat|handclap|rimshot) rhythm/);
+  await tap.click();
+  await expect(phase).toHaveText(/Count-in/);
+  await expect(phase).toHaveText(/Listen to the (hi-hat|handclap|rimshot)\. Echo it in bar 2\./);
+  await expect(phase).toHaveText(/Tap now/);
+  // There is sound through the reply. A missing window click would leave only the tail of the call.
+  expect(await rms(page, 1250)).toBeGreaterThan(0.001);
+  await skip.click();
+
+  await expect(page.getByTestId("trial-staff").locator("svg").first()).toBeVisible();
+  await expect(phase).toContainText("1 bar of 4/4");
+  await tap.click();
+  await expect(phase).toHaveText(/Count-in/);
+  await expect(phase).toHaveText(/Tap now/);
+  expect(await rms(page, 1100)).toBeGreaterThan(0.001);
+  await skip.click();
+  await expect(page.getByTestId("lesson-step")).toHaveAttribute("data-step", "I3");
+  // Let any already struck rim finish, then listen across more than a full beat.
+  await rms(page, 450);
+  expect(await rms(page, 1150)).toBeLessThan(0.001);
+});
 
 async function answerItems(page: Page, wrongFirst: boolean) {
   for (let n = 0; n < ITEMS.length; n++) {
@@ -130,12 +172,25 @@ test("a whole attempt: answers, a skipped practice item, hand in, Not yet with a
   await page.getByTestId("start-checkpoint").click();
   await answerItems(page, true);
   await expect(page.getByTestId("checkpoint-review")).toBeVisible();
+  await expect(page.getByTestId("checkpoint-answers")).toHaveCount(0);
   await expect(page.getByTestId("continue-anyway")).toHaveCount(0);
   await page.getByTestId("hand-in").click();
 
   await expect(page.getByTestId("checkpoint-result")).toHaveAttribute("data-passed", "0");
   await expect(page.getByRole("heading", { name: "Not yet" })).toBeVisible();
   await expect(page.getByText("Your practice plan")).toBeVisible();
+  const review = page.getByTestId("checkpoint-answers");
+  await expect(review).toContainText("1 to revisit");
+  await review.getByRole("button", { name: /Review my answers/ }).click();
+  await expect(review.locator("[data-review-item]")).toHaveCount(4);
+  const first = review.locator('[data-review-item="1"]');
+  await expect(first).toContainText("Your answer");
+  await expect(first).toContainText("Compare with");
+  await expect(first.getByTestId("answer-detail")).not.toContainText(/undefined|NaN|fam\.|tb\.|\{\w+\}/);
+  const third = review.locator('[data-review-item="3"]');
+  await expect(third).toContainText("Practice level only");
+  await expect(third).toContainText("Skipped");
+  await review.getByRole("button", { name: /Close answer review/ }).click();
   await expect(page.getByText(/worth another look/)).toBeVisible();
   const body = sent[0] as {
     attemptNo: number;
@@ -253,4 +308,26 @@ test("the real U01.CP against the server: every item answered from its reference
     await page.request.get("/api/lessons/progress", { headers: { "X-Oak": "1" } })
   ).json()) as { checkpoints: { cpId: string; status: string }[] };
   expect(progress.checkpoints.find((c) => c.cpId === "U01.CP")?.status).toBe("passed");
+
+  const sent: { learnerCode?: string; userText: string }[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "POST" && r.url().endsWith("/api/tutor/chat")) sent.push(r.postDataJSON());
+  });
+  await page.getByTestId("debrief").click();
+  const box = page.getByTestId("composer");
+  await expect(box).toHaveValue("Can we go over my checkpoint together?");
+  await expect(box).toBeFocused();
+  const marks = page.locator("[data-chip=answer]");
+  await expect(marks).toHaveText(/Your checkpoint/);
+  await marks.click();
+  await expect(marks).toHaveAttribute("aria-pressed", "false");
+  await box.fill("Can I practise pulse on a new loop?");
+  expect(sent).toHaveLength(0);
+  await box.press("Enter");
+  await expect(page.getByTestId("tutor-message").last()).toHaveAttribute("data-status", "done", {
+    timeout: 30_000,
+  });
+  expect(sent).toHaveLength(1);
+  expect(sent[0]?.learnerCode).toBeUndefined();
+  expect(sent[0]?.userText).toContain("practise pulse");
 });

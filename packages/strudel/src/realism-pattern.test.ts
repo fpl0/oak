@@ -84,6 +84,25 @@ describe("applyRealism", () => {
     expect(applyRealism(p, realismSpec(0), { cps: 0.5, tracks: TRACKS })).toBe(p);
   });
 
+  test("a humanised opening and a newly looped bar both start with every downbeat voice", () => {
+    for (const level of [1, 2, 3, 4] as const) {
+      for (const seed of [1, 3, 42, 99]) {
+        for (const origin of [0, 1, 7]) {
+          const p = applyRealism(item(), realismSpec(level, { seed }), {
+            cps: 0.5,
+            tracks: TRACKS,
+            origin: (c) => origin + c,
+          });
+          const first = onsets(p, 0, 0.02);
+          expect(first.map(trackOf).sort(), `R${level}, seed ${seed}, bar ${origin + 1}`).toEqual(
+            [...TRACKS].sort(),
+          );
+          expect(first.every((h) => begin(h) >= 0 && begin(h) <= 0.0075 + 1e-9)).toBe(true);
+        }
+      }
+    }
+  });
+
   test("R1 moves each onset by at most ±15 ms, the same way every time, and keeps every note", () => {
     const cps = 0.5; // 120 bpm in 4/4
     const spec = realismSpec(1, { seed: 42 });
@@ -150,6 +169,15 @@ describe("applyRealism", () => {
     expect(onsets(p, 0, 1).every((h) => v(h).room === 0.3)).toBe(true);
   });
 
+  test("R2 respects swing.unitsPerBar for non-4/4 meters (e.g. 3/4)", () => {
+    const hats3 = tagged(core.s(core.sequence("hh", "hh", "hh", "hh", "hh", "hh")) as Pattern, "ref_drums");
+    const spec = { ...realismSpec(2, { seed: 1, swung: true, unitsPerBar: 3 }), timingMs: 0 };
+    const p = applyRealism(hats3, spec, { cps: 0.5, tracks: ["ref_drums"] });
+    const hits = onsets(p, 0, 1).map((h) => begin(h).toFixed(9));
+    // Six straight eighths in 3/4: beats at 0, 1/3, 2/3; off-beats swung to last triplet of each beat (2/9, 5/9, 8/9).
+    expect(hits).toEqual([0, 2 / 9, 1 / 3, 5 / 9, 2 / 3, 8 / 9].map((x) => x.toFixed(9)));
+  });
+
   test("R3 buries the target 6 dB; R4 puts it on the lead sound with a quantized drift of at most ±30 cents", () => {
     const r3 = applyRealism(item(), realismSpec(3, { seed: 9, target: "mel" }), {
       cps: 0.5,
@@ -157,9 +185,17 @@ describe("applyRealism", () => {
     });
     for (const h of onsets(r3, 0, 1)) {
       if (trackOf(h) === "ref_mel")
-        expect((v(h).gain as number).toFixed(4)).toBe((10 ** (-6 / 20)).toFixed(4));
+        expect((v(h).gain as number).toFixed(4)).toBe((0.8 * 10 ** (-6 / 20)).toFixed(4));
       else expect(v(h).gain).toBeUndefined();
     }
+    const explicitGain = tagged(core.note(core.sequence(60, 62)).s("piano").gain(0.5) as Pattern, "ref_mel");
+    const r3Explicit = applyRealism(explicitGain, realismSpec(3, { seed: 9, target: "mel" }), {
+      cps: 0.5,
+      tracks: ["ref_mel"],
+    });
+    expect((v(onsets(r3Explicit, 0, 1)[0] as Hap).gain as number).toFixed(4)).toBe(
+      (0.5 * 10 ** (-6 / 20)).toFixed(4),
+    );
     const spec4 = realismSpec(4, { seed: 9, target: "mel", vocalLead: "tenor" });
     const r4 = applyRealism(item(), spec4, { cps: 0.5, tracks: TRACKS });
     const mel = onsets(r4, 0, 8).filter((h) => trackOf(h) === "ref_mel");
@@ -194,5 +230,37 @@ describe("applyRealism", () => {
     expect(
       mine.every((h) => v(h).s === "piano" && v(h).velocity === undefined && v(h).room === undefined),
     ).toBe(true);
+  });
+
+  test("songSwing swings every scoped track including melody from R0 without touching learner tracks", () => {
+    const learner = tagged(core.note(core.sequence(60, 62, 64, 65, 67, 65, 64, 62)).s("piano"), "mel");
+    const p = core.stack(item(), learner) as Pattern;
+    const spec = realismSpec(0, { target: "mel", songSwing: { amount: 1 / 3, unitsPerBar: 4 } });
+    const out = applyRealism(p, spec, { cps: 0.5, tracks: [...TRACKS, "mel"] });
+    const refMel = onsets(out, 0, 1).filter((h) => trackOf(h) === "ref_mel");
+    const refDrums = onsets(out, 0, 1).filter((h) => trackOf(h) === "ref_drums");
+    const mine = onsets(out, 0, 1).filter((h) => trackOf(h) === "mel");
+    // Both melody and ride swing to the last triplet (1/6) even at R0.
+    expect(refMel.map((h) => begin(h).toFixed(9)).slice(0, 4)).toEqual(
+      [0, 1 / 6, 0.25, 0.25 + 1 / 6].map((x) => x.toFixed(9)),
+    );
+    expect(refDrums.map((h) => begin(h).toFixed(9)).slice(0, 4)).toEqual(
+      [0, 1 / 6, 0.25, 0.25 + 1 / 6].map((x) => x.toFixed(9)),
+    );
+    // Learner's own track remains unswung.
+    expect(near(begin(mine[1] as Hap), 1 / 8)).toBe(true);
+  });
+
+  test("R4 leadSound and detune apply strictly to melody tracks, never bass or chords", () => {
+    const chords = tagged(core.note(core.sequence(60, 64, 67, 71)).s("jazzgtr") as Pattern, "ref_chords");
+    const full = core.stack(item(), chords) as Pattern;
+    for (const nonMel of ["bass", "chords"] as const) {
+      const spec = realismSpec(4, { seed: 9, target: nonMel, vocalLead: "choir" });
+      const out = applyRealism(full, spec, { cps: 0.5, tracks: [...TRACKS, "ref_chords"] });
+      const bass = onsets(out, 0, 4).filter((h) => trackOf(h) === "ref_bass");
+      const ch = onsets(out, 0, 4).filter((h) => trackOf(h) === "ref_chords");
+      expect(bass.every((h) => v(h).s === "upright" && Number.isInteger(v(h).note))).toBe(true);
+      expect(ch.every((h) => v(h).s === "jazzgtr" && Number.isInteger(v(h).note))).toBe(true);
+    }
   });
 });

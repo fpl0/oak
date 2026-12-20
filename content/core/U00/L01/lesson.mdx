@@ -1,7 +1,7 @@
 {/* U00.L01 Hello, Loop: prose only, one <Step> per step of lesson.ts. Code lives in lesson.ts. */}
 
 <Step id="S1">
-Everything you are about to hear is four short lines of code, and each line is one player.
+Listen for four players joining one at a time. Each gets a line of code.
 
 <Example id="loop" views="code,roll" autoplay />
 
@@ -9,23 +9,21 @@ Everything you are about to hear is four short lines of code, and each line is o
 </Step>
 
 <Step id="S2">
-Each line starts with a name and a colon: `drums`, `bass`, `chords`, `mel`. The name tells you who plays.
+Find the labels before the colons. `drums` keeps time, `chords` plays notes together and `mel` is short for melody, the tune. Try listening to `bass` on its own.
 
-<OnPass>A deep bass, soft keys, a bright piano and a kit of drums. They can play the same note and still sound nothing alike. That colour of a sound is its **timbre**.</OnPass>
+<OnPass>The label helps you find the part. On the `mel` line, `.s("piano")` picks the sound. A piano and a bass can play the same note and still sound different. That colour is **timbre**.</OnPass>
 </Step>
 
 <Step id="S3">
-Your first edit: one number in the tune.
+Look inside the quotes after `n` on the `mel` line. Each number plays a note. Even `0` plays one. A `~` leaves a gap.
 
 <Editor exercise="change-one-number" />
 
-<OnPass>One number changed, and the tune now ends on a different note. Every number in that line is a note you can move.</OnPass>
+<OnPass>Each group in square brackets here holds a stretch of the tune. You changed the last note. Try singing your ending as the loop comes round.</OnPass>
 </Step>
 
 <Step id="S4">
-The panel on the right is your tutor. It sees the step you are on and the code in the editor, and it answers in plain words. Ask it about anything you hear, or why a line sounds the way it does.
-
-A good first question: "What is each line of this code doing?"
+If you connect the tutor, you can ask about the music while you work. Try asking “What should I listen for when the bass comes in?” You can edit the question before you send it.
 
 The tutor is optional. Every step works without it, and the hints under each exercise are always there.
 
@@ -33,7 +31,7 @@ The tutor is optional. Every step works without it, and the hints under each exe
 </Step>
 
 <Step id="S5">
-A few minutes ago this loop was someone else's. Now the whole tune is open, not only its last note. The version you save becomes Sketch 001.
+Which beat would you leave empty? Try moving a note in the `mel` line. For example, turn `[0 ~ ~ 2]` into `[0 ~ 2 ~]`. Play it again. Listen for a gap where the second note used to be. Save the version you prefer as Sketch 001.
 
 <Make exercise="sketch-001" />
 

@@ -55,8 +55,10 @@ test("solo: starting one editor stops the other; stop is silent; coordinator fol
     const { oak, maxLevel, events } = (window as unknown as W).__oak;
     const [a, b] = ids.map((id: string) => oak.editors.get(id));
     const outA = await a.play();
+    if (!a.playing) throw new Error(`Editor A did not start: ${JSON.stringify(outA.diagnostics)}`);
     const rmsA = (await maxLevel(600)).rms;
-    await b.play();
+    const outB = await b.play();
+    if (!b.playing) throw new Error(`Editor B did not start: ${JSON.stringify(outB.diagnostics)}`);
     const after = {
       a: a.playing,
       b: b.playing,
@@ -65,19 +67,17 @@ test("solo: starting one editor stops the other; stop is silent; coordinator fol
     };
     const rmsB = (await maxLevel(600)).rms;
     const cycle1 = oak.transport.cycle();
-    await new Promise((x) => setTimeout(x, 300));
+    await maxLevel(300);
     const cycle2 = oak.transport.cycle();
     b.stop();
-    await new Promise((x) => setTimeout(x, 1500));
-    const rmsStopped = (await maxLevel(300)).rms;
+    const rmsStopped = (await maxLevel(300, { settleMs: 1500 })).rms;
     return {
       outA,
       rmsA,
       rmsB,
       rmsStopped,
       after,
-      cycle1,
-      cycle2,
+      progress: cycle2 - cycle1,
       toggles: events.toggles[ids[0]],
       active: oak.coordinator.get().activeId,
     };
@@ -87,7 +87,7 @@ test("solo: starting one editor stops the other; stop is silent; coordinator fol
   expect(r.rmsA).toBeGreaterThan(0.02);
   expect(r.after).toEqual({ a: false, b: true, active: ids[1], transport: ids[1] });
   expect(r.rmsB).toBeGreaterThan(0.02);
-  expect(r.cycle2).toBeGreaterThan(r.cycle1);
+  expect(r.progress).toBeGreaterThan(0);
   expect(r.toggles).toEqual([true, false]);
   expect(r.rmsStopped).toBeLessThan(0.001);
   expect(r.active).toBeNull();
@@ -101,6 +101,7 @@ test("mute and solo by label act live, without re-evaluation, and never touch th
     const e = oak.editors.get(id);
     const code = e.getCode();
     const out = await e.play();
+    if (!e.playing) throw new Error(`Editor did not start: ${JSON.stringify(out.diagnostics)}`);
     const count = () => {
       const c: Record<string, number> = {};
       for (const h of e.queryHaps(0, 1)) c[h.value.s] = (c[h.value.s] ?? 0) + 1;
@@ -113,8 +114,8 @@ test("mute and solo by label act live, without re-evaluation, and never touch th
     e.setMutes({ muted: new Set(), solo: "drums" });
     const onlyDrums = count();
     e.setMutes({ muted: new Set(["drums", "bass"]), solo: null });
-    await new Promise((x) => setTimeout(x, 1500)); // notes already triggered ring out (1 s at cps 0.5)
-    const silent = (await maxLevel(500)).rms;
+    // Let notes already triggered ring out (the bass lasts 1 s at cps 0.5).
+    const silent = (await maxLevel(500, { settleMs: 1500 })).rms;
     e.setMutes({ muted: new Set(), solo: null });
     const back = (await maxLevel(800)).rms;
     e.stop();
@@ -330,4 +331,79 @@ test("audio unlocks only from a real gesture; a failed unlock does not dead-lock
     return (await maxLevel(600)).rms;
   });
   expect(after).toBeGreaterThan(0.02);
+});
+
+test("empty insertion boxes support click and Edit outlined code without changing the starter", async ({
+  page,
+}) => {
+  await openPage(page);
+  const code = 'setcpm(96/4)\n\nbass: n("0 2").scale("C2:major")';
+  await page.evaluate((code) => {
+    const w = window as unknown as W;
+    const slot = { from: code.length, to: code.length };
+    const e = w.__oak.mountImperative("oak_insert_0_", code, { readOnly: { editable: [slot] } });
+    e.setMarks([{ range: slot, kind: "target" }]);
+  }, code);
+  const box = page.locator('[data-testid="oak_insert_0_"] .oak-insertion-slot');
+  await expect(box).toBeVisible();
+  await box.click();
+  const read = () =>
+    page.evaluate(() => {
+      const e = (window as unknown as W).__oak.oak.editors.get("oak_insert_0_");
+      return [e.getCode(), e.view.state.selection.main.head];
+    });
+  expect(await read()).toEqual([code, code.length]);
+  await page.evaluate(() => {
+    const e = (window as unknown as W).__oak.oak.editors.get("oak_insert_0_");
+    e.view.dispatch({ selection: { anchor: 0 } });
+    e.focusRanges(e.editableRanges());
+    e.view.focus();
+  });
+  expect(await read()).toEqual([code, code.length]);
+  await page.keyboard.insertText(".clip(.5)");
+  expect(await read()).toEqual([`${code}.clip(.5)`, code.length + 9]);
+});
+
+test("the highlighted note follows the audible pickup, live tempo and restart", async ({ page }) => {
+  const errors = await openPage(page);
+  const samples = await page.evaluate(async () => {
+    const { oak, mountImperative, maxLevel } = (window as unknown as W).__oak;
+    const id = "oak_sync_0_";
+    const notes = ["~", "c4", "d4", "e4"];
+    const frames: { expected: string; lit: string[] }[] = [];
+    oak.transport.setVisualOffset(120);
+    const editor = mountImperative(id, 'mel: note("~ c4 d4 e4").s("sine")', {
+      lessonCtx: { key: null, meter: "4/4", defaultBpm: 120, loopBars: 1, pickupStart: 0.25 },
+      onPaint({ audibleCycle }: { audibleCycle: number }) {
+        const beat = 4 * audibleCycle;
+        // Avoid a beat boundary where the audio clock may advance between the two callbacks.
+        if (beat % 1 < 0.15 || beat % 1 > 0.85) return;
+        const spans = document.querySelectorAll(`[data-testid="${id}"] .cm-content span[style*="outline"]`);
+        const lit = [...spans].map((s) => s.textContent ?? "").filter((s) => notes.includes(s));
+        frames.push({ expected: notes[Math.floor(beat)] ?? "outside the pickup", lit });
+      },
+    });
+    const collect = async (ms: number) => {
+      const { rms } = await maxLevel(ms);
+      return { rms, frames: frames.splice(0) };
+    };
+    await editor.play();
+    const initial = await collect(2300);
+    oak.transport.setCps(0.375);
+    const slower = await collect(2300);
+    editor.stop();
+    await editor.play();
+    const restarted = await collect(1300);
+    editor.stop();
+    editor.dispose();
+    return { initial, slower, restarted };
+  });
+  for (const { rms, frames } of Object.values(samples)) {
+    expect(rms).toBeGreaterThan(0.01);
+    expect(new Set(frames.map((f) => f.expected)).size).toBeGreaterThanOrEqual(2);
+    expect(frames.filter((f) => f.lit.length !== 1 || f.lit[0] !== f.expected)).toEqual([]);
+  }
+  expect(samples.initial.frames[0]?.expected).toBe("c4");
+  expect(samples.restarted.frames[0]?.expected).toBe("c4");
+  expect(errors).toEqual([]);
 });

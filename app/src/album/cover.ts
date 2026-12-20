@@ -19,9 +19,11 @@ import {
 } from "../ui/theme/palette.ts";
 
 export const COVER_SIZE = 1000;
-const C = COVER_SIZE / 2;
+const CX = COVER_SIZE / 2;
+/** Slightly above geometric centre so the rings leave clear bands for the album name (top) and title (bottom). */
+export const CY = 484;
 export const PITH_R = 58;
-export const OUTER_R = 432;
+export const OUTER_R = 394;
 /** Rings never get thinner than this; longer pieces fold their later bars onto the outer rings. */
 const MIN_RING = 2.5;
 
@@ -197,7 +199,7 @@ export function functionDegree(rn: string): BaseDegree | null {
 // --- the model ------------------------------------------------------------------------------------
 
 /** How far the outermost ring's centre drifts from the pith: trees grow a little off-centre. */
-const DRIFT = 14;
+const DRIFT = 10;
 
 /** The title's line: from x 52 to 948 along the bottom edge (a halo keeps the rings' lowest line off its letters). */
 export const TITLE_WIDTH = 896;
@@ -261,7 +263,7 @@ export function coverModel(input: CoverInput): CoverModel {
   const drift = rnd() * Math.PI * 2;
   const centre = (i: number): Pt => {
     const k = ((i + 1) / shown) * DRIFT;
-    return [C + k * Math.cos(drift), C + k * Math.sin(drift)];
+    return [CX + k * Math.cos(drift), CY + k * Math.sin(drift)];
   };
   const groups: CoverGroup[] = [];
 
@@ -269,7 +271,7 @@ export function coverModel(input: CoverInput): CoverModel {
   const outer = centre(shown - 1);
   const ground: Prim[] = [{ t: "circle", cx: outer[0], cy: outer[1], r: OUTER_R, fill: wood.early, op: 0.5 }];
   const rayAngle = rnd() * Math.PI * 2;
-  const [rx0, ry0] = polar([C, C], PITH_R + 4, rayAngle);
+  const [rx0, ry0] = polar([CX, CY], PITH_R + 4, rayAngle);
   const [rx1, ry1] = polar(outer, OUTER_R - 6, rayAngle);
   ground.push({ t: "line", x1: rx0, y1: ry0, x2: rx1, y2: ry1, stroke: wood.line, sw: 1.4, op: 0.2 });
   groups.push({ kind: "ground", items: ground });
@@ -451,14 +453,14 @@ export function coverModel(input: CoverInput): CoverModel {
   groups.push({
     kind: "pith",
     items: [
-      { t: "circle", cx: C, cy: C, r: PITH_R, fill: one.fill },
+      { t: "circle", cx: CX, cy: CY, r: PITH_R, fill: one.fill },
       ...((plainPith
         ? []
         : [
             {
               t: "text",
-              x: C,
-              y: C + 6,
+              x: CX,
+              y: CY + 6,
               text: label.big,
               size: label.big.length > 2 ? 30 : 40,
               fill: one.label,
@@ -468,8 +470,8 @@ export function coverModel(input: CoverInput): CoverModel {
             },
             {
               t: "text",
-              x: C,
-              y: C + 30,
+              x: CX,
+              y: CY + 30,
               text: label.small,
               size: 14,
               fill: one.label,
@@ -505,7 +507,7 @@ export function coverModel(input: CoverInput): CoverModel {
       {
         t: "text",
         x: 52,
-        y: 952,
+        y: 958,
         text: titleFit.text,
         size: titleFit.size,
         fill: wood.ink,
@@ -516,7 +518,7 @@ export function coverModel(input: CoverInput): CoverModel {
       {
         t: "text",
         x: 948,
-        y: 66,
+        y: 50,
         text: albumFit.text,
         size: albumFit.size,
         fill: wood.ink,

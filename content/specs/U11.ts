@@ -38,7 +38,7 @@ const BASE = [
   "tb.feature.rn",
   "tb.feature.chord-symbols",
 ] as const;
-const VOICED = ["tb.chord", "tb.voicing", "tb.rootNotes", "chord.triad"] as const;
+const VOICED = ["tb.chord", "tb.anchor", "tb.voicing", "tb.rootNotes", "chord.triad"] as const;
 const DRUMS = ["snd.drum.bd", "snd.drum.sd", "snd.drum.hh"] as const;
 const NAMES = ["tb.note", "tb.note.names", "tb.note.accidentals"] as const;
 
@@ -54,14 +54,14 @@ const blues = (form: string, ...lines: string[]) =>
     `const changes = "${form}"`,
     "",
     ...lines,
-    'chords: chord(changes).voicing().s("piano")',
+    'chords: chord(changes).anchor("a4").voicing().s("piano")',
     'bass: chord(changes).rootNotes(2).struct("x x x x").s("ebass").lpf(600)',
   ].join("\n");
 const HATS = 'hats: s("hh*8").gain(.5)';
 const SWUNG_HATS = 'hats: s("hh*8").swingBy(1/3, 4).gain(.5)';
 const BACKBEAT = 'drums: s("bd ~ sd ~")';
 /** The blues-scale riff of U11.L03 and L05: C E♭ F G | G♭ F C. */
-const RIFF = 'gtr: n("<[0 1 2 4] [3 2 0 ~]>").scale("C3:blues").s("crunch")';
+const RIFF = 'gtr: n("<[0 1 2 4] [3 2 0 ~]>").scale("C4:blues").s("crunch")';
 /**
  * The shuffle riff of U11.L07–L08, in eighths so swing moves it (quarter notes are unchanged by `swingBy`):
  * C · E♭ F · G F · | G♭ F C.
@@ -72,7 +72,7 @@ export const U11: UnitSpec = {
   unit: "U11",
   title: "Pentatonic & Blues",
   summary:
-    'Eight lessons and a checkpoint on the sound of the blues and of most rock, soul and funk melody. Two five-note scales first: the major pentatonic, the major scale without its two half steps, where no note clashes with the four-chord loop ("five notes, no wrong ones": improvise by editing over a Band), and the minor pentatonic, the same five notes from 6, the scale of a riff. Then the blue notes: ♭3, ♭5 and ♭7 against a major sound, gathered in the blues scale (`.scale("C4:blues")`), and the chord that carries them, the dominant seventh (`C7`). The form follows: twelve bars of I7, IV7 and V7 in a fixed order (U11.L05, the exemplar), its two standard variations, the quick change and the turnaround, then the shuffle: swung eighths with `.swingBy(1/3, 4)`, written straight and printed "Swing 8ths". The unit closes with riffs that answer each other and the first line of St. Louis Blues (1914). U11.L01 sits before U10.CP in the default order (session 112); U11.L02–L08 follow C4, with GYM.10 after L05 and U12.L01 and GYM.11 before U11.CP (session 127). Then C5 "12-Bar Shuffle" (sessions 128–129) and X2 "Blues Transcription" (130–131).',
+    'Eight lessons and a checkpoint on the sound of the blues and of most rock, soul and funk melody. Two five-note scales first: the major pentatonic, the major scale without its two half steps, where the same note can settle or pull against the four-chord loop, and the minor pentatonic, the same five notes from 6, the scale of a riff. Then the blue notes: ♭3, ♭5 and ♭7 against a major sound, gathered in the blues scale (`.scale("C4:blues")`), and the chord that carries them, the dominant seventh (`C7`). The form follows: twelve bars of I7, IV7 and V7 in a fixed order (U11.L05, the exemplar), its two standard variations, the quick change and the turnaround, then the shuffle: swung eighths with `.swingBy(1/3, 4)`, written straight and printed "Swing 8ths". The unit closes with riffs that answer each other and the first line of St. Louis Blues (1914). U11.L01 sits before U10.CP in the default order (session 112); U11.L02–L08 follow C4, with GYM.10 after L05 and U12.L01 and GYM.11 before U11.CP (session 127). Then C5 "12-Bar Shuffle" (sessions 128–129) and X2 "Blues Transcription" (130–131).',
   conventions: [
     "Degrees are spelled against major and sung do-based (contracts §8.3; content-kit `MODE_DEGREES`, `DEGREE_SYLLABLES`): the major pentatonic is 1 2 3 5 6 (do re mi sol la), the minor pentatonic 1 ♭3 4 5 ♭7 (do me fa sol te), the blues scale 1 ♭3 4 ♭5 5 ♭7 (do me fa se sol te). The blue notes are ♭3, ♭5 and ♭7 (theory `BLUE_NOTES`); the lens spells ♭5 as F♯ going up and G♭ going down (wave5.md §0).",
     'In a pentatonic or blues scale `n` counts that scale\'s own notes, so "degree − 1" no longer holds: in `C4:major:pentatonic` n 0–4 are C D E G A (n 3 is degree 5, n 4 is degree 6); in `A3:minor:pentatonic` n 0–4 are A C D E G (n 1 is ♭3); in `C4:blues` n 0–5 are C E♭ F G♭ G B♭ (evaluated: MIDI 60 63 65 66 67 70). Writing degree − 1 on a pentatonic (degree 5 as n 4, which plays A) is the realistic mistake of U11.L01–L03: every graded step that moves a line onto one of these scales pins it (`melody.wrong-degree`), and the degree labels on the roll always show the degree, never the `n`.',
@@ -93,10 +93,10 @@ export const U11: UnitSpec = {
     {
       id: "U11.L01",
       author: "U11a",
-      idea: 'The major pentatonic is the major scale without its two half steps: 1 2 3 5 6, no 4 and no 7. Over the four-chord loop none of its notes clashes with a chord (the worst one does is add a colour: E over F, C over G), so you can improvise by editing: change any number and it still fits. In code it is `.scale("C4:major:pentatonic")`, and `n` counts its five notes (n 3 is degree 5).',
+      idea: 'The major pentatonic is the major scale without its two half steps: 1 2 3 5 6, no 4 and no 7. Hold E while the band moves from C to F. Hear a chord tone become a major seventh. Decide whether to lean on that tension or move on. In code it is `.scale("C4:major:pentatonic")`, and `n` counts its five notes (n 3 is degree 5).',
       hook: {
-        hear: "The four-chord loop under a tune on the major scale whose F and B rub against two chords, then the same rhythm on the major pentatonic: nothing rubs. Both play within the first 30 seconds.",
-        code: `${T(96)}${stacks(AXIS)}\nbass: n("${AXIS}").scale("C2:major").s("ebass").lpf(600)\nmel: n("<[4 3 2 1] [0 1 2 ~] [3 4 5 4] [2 1 0 ~]>").scale("C4:major:pentatonic").s("piano")`,
+        hear: "The loop supports the same rhythm twice. Compare F against E in the first C chord with A against the same chord in the other tune.",
+        code: `${T(96)}${stacks(AXIS)}\nbass: n("${AXIS}").scale("C2:major").s("ebass").lpf(600)\nmel: n("<[4 3 2 1] [1 2 3 ~] [3 4 5 4] [2 1 0 ~]>").scale("C4:major:pentatonic").s("piano")`,
       },
       key: C,
       meter: "4/4",
@@ -108,7 +108,7 @@ export const U11: UnitSpec = {
           kind: "listen",
           exercise: "listen",
           minutes: 0.5,
-          what: "Two items over the loop: a tune on all seven notes (F on beat 1 under C, B under F: they rub), then the same rhythm on the major pentatonic.",
+          what: "Compare two four-bar tunes over C–G–Am–F. Hum the first note of each against the chord and describe the difference.",
         },
         {
           kind: "predict",
@@ -139,7 +139,7 @@ export const U11: UnitSpec = {
           answer: ["choice"],
           minutes: 1,
           graded: true,
-          what: "Four short runs over a C chord, fixed code stimuli: five notes or seven? (`choice`: the major pentatonic / the major scale; the half steps E–F and B–C give the scale away.)",
+          what: "Listen to four eight-attack phrases over C. Each pair shares its register, endpoints and contour. Identify C major or C major pentatonic by the presence or absence of E–F and B–C.",
         },
         {
           kind: "quiz",
@@ -147,28 +147,28 @@ export const U11: UnitSpec = {
           answer: ["scale-builder"],
           minutes: 1,
           graded: true,
-          what: 'Build G major pentatonic on the keyboard (`scale-builder`, `tonic: "G"`, `input: "keyboard"`, `range: ["g3", "g4"]`; `correct.degrees` 1 2 3 5 6: G A B D E). PLANNED answer UI: fails check 2 until the answers engineer lists `scale-builder`; until then the author may ship it as a `keyboard` step with `expect.pcs`.',
+          what: "Listen to a two-bar phrase with G as home. Find its five distinct notes on the keyboard with the scale builder. G A B D E form G major pentatonic.",
         },
         {
           kind: "make",
           exercise: "code-make",
           answer: ["code"],
           minutes: 2.75,
-          what: "Improvise by editing over the Band: five notes, no wrong ones.",
+          what: "Improvise over the Band. Keep one note as the chords move and listen for a change in colour.",
         },
       ],
       wrapAt: 4,
       make: {
         brief:
-          "The Band plays the four-chord loop. Your tune is on the major scale and rubs in two places. Move it onto the major pentatonic, then edit freely: change numbers, rests and rhythm, and keep what you like. Every note fits.",
+          "Move a tune onto C major pentatonic and improvise over the four-chord loop. Keep a note as the chord changes and listen for the difference.",
         required: {
-          rule: "in-key",
-          label: "Every note of the tune from C major pentatonic",
-          why: '`in-key` with `key: { tonic: "C", mode: "major pentatonic" }`, `minRatio: 1`, `tracks: ["mel"]`. The starter (degrees 4 and 7 on two beats) fails; any tune on `.scale("C4:major:pentatonic")` passes, whatever its numbers, which is the point of the lesson. Override `rubric.unmet` with "{label}: not yet."',
+          rule: "custom",
+          label: "The tune moves between at least two of C D E G A and uses only those five notes",
+          why: "`scale-line` checks the sounding notes of `mel`. A two-note tune is enough. An octave doubling of one pitch leaves out the movement.",
         },
         suggestions: [
-          'the tune ends on 1 (`ends-on-degree`, `degrees: ["1"]`, `track: "mel"`)',
-          'an idea that comes back (`motif-reuse`, `track: "mel"`, `minRatio: 0.5`)',
+          "end the tune on C (`ends-on-degree` 1)",
+          "repeat the shape of an earlier bar in at least half the bars (`motif-reuse` with `loopRepeats: 4`)",
         ],
         band: "band.axis-4bar",
         tracks: ["drums", "chords"],
@@ -192,10 +192,10 @@ export const U11: UnitSpec = {
           "The learner improvises for the first time: they change numbers at will over the Band's four-chord loop and every change still sounds like a tune, so the Make is a melody they found by playing.",
         pace: "One idea: five notes with no half steps. The minor pentatonic, blue notes and the blues form each wait for their own lesson; no new rhythm, no new chord.",
         return:
-          "The Coda says: you can write a melody on the major pentatonic, and any note you choose will fit the loop. Next: the same five notes from 6, the minor pentatonic riff.",
+          "The Coda says: you can write a melody on the major pentatonic, and hear how a held note changes colour over a new chord. Next: the same five notes from 6, the minor pentatonic riff.",
       },
       notes: [
-        'Evaluated: `n("0 1 2 3 4 5").scale("C4:major:pentatonic")` plays C4 D4 E4 G4 A4 C5 (MIDI 60 62 64 67 69 72). The hook\'s tune is A G E D | C D E | G A C5 A | E D C under C G Am F: no 4 (F) or 7 (B) anywhere. "No wrong ones" is honest, not absolute: E over F sounds as Fmaj7 and C over G as a suspended 4th, colours a pop tune uses; the half-step rubs (F over C or Am, B over C or F) are the ones the pentatonic removes. The pass text says "no clashes", never "every note is a chord tone".',
+        'Evaluated: `n("0 1 2 3 4 5").scale("C4:major:pentatonic")` plays C4 D4 E4 G4 A4 C5 (MIDI 60 62 64 67 69 72). The hook\'s tune is A G E D | D E G | G A C5 A | E D C under C G Am F: no 4 (F) or 7 (B) anywhere. E over F adds a major seventh. The gaps within the scale leave room for tension with the band.',
         "U11.L01 is session 112, the day before U10.CP: it asks for nothing from U10, so a learner who has not yet passed the minor checkpoint meets nothing minor here.",
         "The quiz step needs the planned `scale-builder`; the compare step is graded with fixed items, because no drill family generates scale colour yet.",
       ],
@@ -267,20 +267,17 @@ export const U11: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          "The drums and a riff on A natural minor that leans on F and B. Move it onto the minor pentatonic, then make it yours: a bar or two, notes and rests, doubled by the bass if you like.",
+          "Move a riff from A natural minor onto the minor pentatonic. Play with its rests and try a different ending the second time round.",
         required: {
-          rule: "in-key",
-          label: "Every note of the riff from A minor pentatonic",
-          why: '`in-key` with `key: { tonic: "A", mode: "minor pentatonic" }`, `minRatio: 1`, `tracks: ["gtr"]`. The starter on `A2:minor` (n 1 and n 5 are B and F) fails; a riff on `A2:minor:pentatonic` passes.',
+          rule: "custom",
+          label: "The riff moves between at least two of A C D E G and uses only those five notes",
+          why: "`scale-line` checks for movement on `gtr` within the four bars of the song’s intro. The starter leans on B and F. A short two-note riff with its own rhythm can work.",
         },
-        suggestions: [
-          'the bass doubles the riff (`tracks`, `min: 2`, `roles: ["melody", "bass"]`)',
-          'a two-bar riff whose second bar answers the first (`motif-reuse`, `track: "gtr"`, `minRatio: 0.5`, `unitBars: 1`)',
-        ],
+        suggestions: ["end the riff on A (`ends-on-degree` 1), as in the earlier edit"],
         band: "band.axis-4bar",
         tracks: ["drums"],
         flavours:
-          "Drums from the Band in the flavour's kit; funk keeps `fingerbass` for the doubling, jazz-soul swaps `acgtr` for `rhodes`.",
+          "Drums from the Band in the flavour's kit. Jazz-soul swaps `acgtr` for `rhodes` in the starter.",
       },
       srs: [
         { family: "fam.key.mode", mode: "review-if-due" },
@@ -316,8 +313,8 @@ export const U11: UnitSpec = {
       author: "U11a",
       idea: 'Blue notes are ♭3, ♭5 and ♭7 played against a major sound: a minor-sounding note over a major chord, a rub that is the blues. The blues scale gathers them: the minor pentatonic with ♭5 added between 4 and 5, 1 ♭3 4 ♭5 5 ♭7. In code `.scale("C4:blues")`; a single blue note is a note name, `note("eb4")`.',
       hook: {
-        hear: "Over a C–F vamp on the organ, the same riff twice: first on the major pentatonic (sweet), then on the blues scale through the crunch guitar (the bite).",
-        code: `${T(92)}chords: chord("<C F>").voicing().s("organ").gain(.5)\nbass: chord("<C F>").rootNotes(2).s("ebass").lpf(600)\ngtr: n("<[0 1 2 3] [4 ~ 3 2]>").scale("C3:blues").s("crunch").distort(.8)`,
+        hear: "The guitarist keeps the same sound and rhythm over C and F. The first riff uses major pentatonic and the second uses the blues scale.",
+        code: `${T(92)}chords: chord("<C F>").anchor("a4").voicing().s("organ").gain(.5)\nbass: chord("<C F>").rootNotes(2).s("ebass").lpf(600)\ngtr: n("<[0 1 2 3] [4 ~ 3 2]>").scale("C4:blues").s("crunch").distort(.8)`,
       },
       key: C_BLUES,
       meter: "4/4",
@@ -339,14 +336,14 @@ export const U11: UnitSpec = {
           kind: "listen",
           exercise: "listen",
           minutes: 0.5,
-          what: "Two items over the vamp: the riff on the major pentatonic, then on the blues scale with `crunch`.",
+          what: "Two four-bar clips use the same distorted guitar, organ and rhythm. Sing back the opening to hear the pitch difference without the distortion.",
         },
         {
           kind: "predict",
           exercise: "predict",
           answer: ["choice"],
           minutes: 0.5,
-          what: '`n("0 1 2 3 4 5").scale("C4:blues")` against the minor pentatonic: which note is new? (`choose`: G♭, between F and G / D / B)',
+          what: '`n("0 1 2 3 4 5").scale("C4:blues")` adds which note to C minor pentatonic? Look for G♭ between F and G.',
         },
         {
           kind: "investigate",
@@ -370,7 +367,7 @@ export const U11: UnitSpec = {
           answer: ["choice"],
           minutes: 1.25,
           graded: true,
-          what: "Four licks over a C chord, fixed code stimuli: major pentatonic, minor pentatonic or blues scale (`SCALE_COLOUR_OPTIONS`)? The blues scale's ♭5 passing between 4 and 5 gives it away.",
+          what: "Four eight-attack licks over C. Compare E with E♭ and listen for G♭ between F and G. The two descending phrases start and end together and have the same contour.",
         },
         {
           kind: "see",
@@ -388,16 +385,13 @@ export const U11: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          "The C–F vamp and a sweet riff on the major pentatonic. Give it the blues: move it to the blues scale or bend a note in from a blue note below. Then try `crunch` and a touch of `.distort()`.",
+          "Write a moving riff on `gtr:` for the four bars after the opening. Keep the C–F vamp and its bass roots. Let the riff sound in both halves and include a blue note, ♭3, ♭5 or ♭7. Try the blues scale or write `eb4` by hand. For a bend, slide from E♭ up to E.",
         required: {
-          rule: "degree-set",
-          label: "The riff has the blue third, ♭3",
-          why: '`degree-set` with `track: "gtr"`, `contains: ["b3"]` (degrees against C). The starter on the major pentatonic has no ♭3 and fails; the riff on `C3:blues` or with an `eb` note name passes. With the feature `degree-set.any-of` the rule becomes `anyOf: ["b3", "b5", "b7"]`, `minCount: 1`.',
+          rule: "custom",
+          label: "The gtr line plays at least one blue note: ♭3, ♭5 or ♭7",
+          why: "`chart-phrase` checks that the guitar moves and plays E♭, G♭ or B♭ inside the four-bar takeover, supported by the C and F vamp with bass. Any of the three blue notes can carry the colour.",
         },
-        suggestions: [
-          'the crunch guitar (`sounds`, `contains: ["snd.crunch"]`)',
-          'the riff resolves a blue note up a half step (♭3 to 3) somewhere (`degree-set`, `contains: ["3"]`)',
-        ],
+        suggestions: ["a crunch guitar (`sounds`)", "both E♭ and E in the riff (`degree-set`)"],
         band: "band.axis-4bar",
         tracks: ["drums"],
         flavours:
@@ -431,10 +425,10 @@ export const U11: UnitSpec = {
     {
       id: "U11.L04",
       author: "U11b",
-      idea: 'A dominant seventh is a major triad with a minor 7th on top: C7 is C E G B♭, ten half steps from root to 7th. It sounds restless and wants to move. Its symbol is `C7` and its code `chord("C7")`; in a major key the one dominant seventh among the stacked sevenths is on 5 (G7, `n("[0,2,4,6]").add(n("4"))`), and the blues puts one on every chord.',
+      idea: "A dominant seventh adds a minor seventh to a major triad. In C7 the notes are C E G B♭. Hear G7 resolve to C, then listen to how the blues can make C7 itself feel like home.",
       hook: {
         hear: "A C–F vamp as plain triads, then the same vamp as C7–F7: the B♭ and the E♭ turn it into the blues.",
-        code: `${T(90)}chords: chord("<C7 F7>").voicing().s("piano")\nbass: chord("<C7 F7>").rootNotes(2).struct("x x x x").s("ebass").lpf(600)\ngtr: n("<[0 1 2 4] [3 2 0 ~]>").scale("C3:blues").s("crunch")`,
+        code: `${T(90)}chords: chord("<C7 F7>").anchor("a4").voicing().s("piano")\nbass: chord("<C7 F7>").rootNotes(2).struct("x x x x").s("ebass").lpf(600)\ngtr: n("<[0 1 2 4] [3 2 0 ~]>").scale("C4:blues").s("crunch")`,
       },
       key: C_BLUES,
       meter: "4/4",
@@ -446,14 +440,14 @@ export const U11: UnitSpec = {
           kind: "listen",
           exercise: "listen",
           minutes: 0.5,
-          what: "Two items: the vamp as triads, then as dominant sevenths with the riff on top.",
+          what: "Hear the full riff. Then compare two C–F loops without guitar. Keep each triad and lower its doubled root by a whole step to hear the dominant seventh.",
         },
         {
           kind: "predict",
           exercise: "predict",
           answer: ["choice"],
           minutes: 0.5,
-          what: '`chord("<G G7>")`: what does the 7 add? (`choose`: F, a minor 7th above G / F♯, the 7th note of G major / G an octave up)',
+          what: "A piano holds G, B and D. Predict which pitch joins them to make G7 in bar two, then sing the new top note.",
         },
         {
           kind: "investigate",
@@ -485,7 +479,7 @@ export const U11: UnitSpec = {
           answer: ["choice"],
           minutes: 1.25,
           graded: true,
-          what: "Four chords in several keys and voicings, fixed code stimuli: a major triad or a dominant seventh? (`choice`; `fam.chd.quality-7th` opens at U12.L02, so no generator yet.)",
+          what: "Four chords, four piano keys each, played twice in root position. Listen for an octave or a minor seventh on top. E7, A, B♭, D7.",
         },
         {
           kind: "make",
@@ -556,7 +550,7 @@ export const U11: UnitSpec = {
           kind: "listen",
           exercise: "listen",
           minutes: 1.25,
-          what: "Two items, twelve bars each (about 29 seconds at 100 BPM): chords and bass, then the same with the riff.",
+          what: "Two passes of twelve bars, chords and bass then the same with the riff. Sing the roots of the last line and locate the return.",
         },
         {
           kind: "predict",
@@ -777,7 +771,7 @@ export const U11: UnitSpec = {
       idea: 'Swing plays eighth notes long–short instead of even: each off-beat eighth lands two thirds of the way through its beat. A shuffle is a groove built on swung eighths, the beat of the blues. Rhythms stay written straight; `.swingBy(1/3, 4)` on each line that swings does the rest, and the staff prints "Swing 8ths" over plain eighths.',
       hook: {
         hear: "The twelve bars with straight hats, then with the hats and the riff swung: the same notes, a lope instead of a march.",
-        code: `${T(112)}${blues(FORM, SWUNG_HATS, BACKBEAT, `gtr: n("<${SHUFFLE_RIFF}>").scale("C3:blues").swingBy(1/3, 4).s("crunch")`)}`,
+        code: `${T(112)}${blues(FORM, SWUNG_HATS, BACKBEAT, `gtr: n("<${SHUFFLE_RIFF}>").scale("C4:blues").swingBy(1/3, 4).s("crunch")`)}`,
       },
       key: C_BLUES,
       meter: "4/4",
@@ -898,10 +892,10 @@ export const U11: UnitSpec = {
     {
       id: "U11.L08",
       author: "U11c",
-      idea: "A blues line is a call and its answer: a two-bar riff, then two bars that answer it, three times over the twelve bars. The riff stays the same as the chords change under it; the answer can change. W. C. Handy's St. Louis Blues (1914) opens this way: a sung line, then a fill that answers it.",
+      idea: "A two-bar blues riff keeps its identity over changing chords. Three different replies in the gaps make one twelve-bar chorus.",
       hook: {
         hear: "A shuffle in C: the crunch-guitar riff in bars 1–2 of each line, the organ answering in bars 3–4, over the twelve bars.",
-        code: `${T(108)}${blues(FORM, SWUNG_HATS, BACKBEAT, `gtr: n("<${SHUFFLE_RIFF} ~ ~>").scale("C3:blues").swingBy(1/3, 4).s("crunch")`, 'keys: n("<~ ~ [~ 4 5 4 ~ 2 ~ ~] [1 ~ 0 ~]>").scale("C4:blues").swingBy(1/3, 4).s("organ")')}`,
+        code: `${T(108)}${blues(FORM, SWUNG_HATS, BACKBEAT, `gtr: n("<${SHUFFLE_RIFF} ~ ~>").scale("C4:blues").swingBy(1/3, 4).s("crunch")`, 'keys: n("<~ ~ [~ 4 5 4 ~ 2 ~ ~] [1 ~ 0 ~]>").scale("C5:blues").swingBy(1/3, 4).s("organ")')}`,
       },
       key: C_BLUES,
       meter: "4/4",
@@ -952,7 +946,7 @@ export const U11: UnitSpec = {
           answer: ["bar-buttons"],
           minutes: 1,
           graded: true,
-          what: "The first line of the 12-bar strain of St. Louis Blues (1914), Oak's plain setting in G from content/repertoire (`song.st-louis-blues`): four bars, the tune and then a fill. In which bar does the answer begin? (`bar-buttons`, `bars: 4`; the bar comes from the verified answer key.)",
+          what: "An original four-bar blues line. Hear when the organ comes in after the piano, on beat 3 of bar 3.",
         },
         {
           kind: "sing",
@@ -965,22 +959,19 @@ export const U11: UnitSpec = {
           exercise: "code-make",
           answer: ["code"],
           minutes: 2.75,
-          what: "A chorus of riff and response over the shuffle.",
+          what: "Over a shuffle, write a repeating two-bar hook in a four-bar loop and two fresh answers after the supplied reply.",
         },
       ],
       wrapAt: 4,
       make: {
         brief:
-          "The swung twelve bars with a new guitar line every two bars that never repeats. Turn it into a call and response: a riff in bars 1–2 of each line that comes back each time, and an answer on another part in bars 3–4.",
+          "Write a two-bar guitar hook in `mel`, then leave two bars for `vox`. Keep that call and rhythm each time. The first reply is there. Add different replies in bars 7–8 and 11–12. Use two or more note names per turn and leave the other part silent.",
         required: {
-          rule: "motif-reuse",
-          label: "The riff comes back in every line",
-          why: '`motif-reuse` with `track: "gtr"`, `minRatio: 0.5`, `unitBars: 2`: the 2-bar call returns in three of the six 2-bar units (the answers are on `keys`). The through-composed starter fails. The author pins with `content:check --verbose` what the analyzer returns for a `<call call2 ~ ~>` riff over twelve bars (period 4) and sets `minRatio` so the hook passes and the starter fails.',
+          rule: "custom",
+          label: "One riff calls three times and a second part plays three different answers in the gaps",
+          why: "`riff-replies` checks the first twelve bars for an actual handoff. Calls can change octave, and answers can change notes, register or rhythm. The supplied backing does not count as a reply.",
         },
-        suggestions: [
-          'an answer on a second part (`tracks`, `min: 2`, `roles: ["melody"]`)',
-          'a blue note in the call (`degree-set`, `track: "gtr"`, `contains: ["b3"]`)',
-        ],
+        suggestions: ["Play E♭, the blue third, in the riff."],
         band: false,
         flavours:
           "No Band (as built): the shuffle's swung hats and its kick and snare are in the learner's code, as in U11.L07; jazz-soul swaps `organ` for `rhodes` on the answer and `piano` for `rhodes` on the chords; funk keeps `crunch`.",
@@ -1005,13 +996,12 @@ export const U11: UnitSpec = {
       epr: {
         enjoyment:
           "Two instruments talk across a swung blues, guitar calling and organ answering: the learner's Make is a full chorus of blues conversation they wrote, the closest yet to a finished blues track.",
-        pace: "One idea: the call stays, the answer changes. The St. Louis Blues line is heard, not transcribed (that is X2's), and nothing new in rhythm or harmony is added.",
+        pace: "Listen to the answering fill, then write a repeating guitar call and complete the organ line.",
         return:
           "The Coda says: you can write a blues riff and answer it. Next: the blues checkpoint, then C5, a 12-bar shuffle of your own for the album.",
       },
       notes: [
-        "No `repertoire` fragment is pinned in this spec: content/repertoire has no answer key for `song.st-louis-blues` yet, and its notes must come from Handy's 1914 sheet as checked by a human (contracts §2.8 `verifiedBy`). author:repertoire writes `content/repertoire/st-louis-blues/song.ts` (12-bar strain, key G, Oak's plain setting: no dotted value or tie before U13, as the specs test requires of a lesson fragment; the pickup, if the strain has one, declared). The S5 step reads its first four bars and the bar where the answering fill starts from that key; until it exists the step is pending and the author ships nothing that names the song's notes.",
-        "The lyric of the strain is not shown or sung (Oak ships no lyrics of a non-PD text; the 1914 words are PD, but the step does not need them).",
+        "The melody and fill in S5 are original. X2 uses its own verified song choices.",
         "Evaluated: the hook's call is C3 · E♭3 F3 · G3 F3 · | G♭3 F3 C3 in bars 1–2 of each four (the off-beat F and G swung to 2/3 of their beats); the answer · G4 B♭4 G4 · F4 | E♭4 C4 in bars 3–4 ends on 1. Both lines are written in eighths so the swing is heard: a riff in quarters is unchanged by `swingBy`.",
       ],
     },
@@ -1068,7 +1058,7 @@ export const U11: UnitSpec = {
       id: "C5",
       author: "capstones",
       intent:
-        "The fourth composed track on the album (sessions 128–129 in the default order): two choruses of a 12-bar blues in the learner's key, every chord a dominant seventh, a shuffle on the hats, a turnaround in bar 12, a riff that answers itself and the blue notes in the tune. Session 1 builds one chorus (changes, feel, riff); session 2 adds the second chorus with call and response, checks the whole rubric and releases. Everything was taught in U08–U11; nothing new is introduced. From C5 on the tutor review carries two revisions (`reviewRevisions: 2`).",
+        "Two 12-bar blues choruses in C with dominant sevenths, a shuffle feel, a turnaround and a riff. The first session builds the changes, feel and riff. The second brings the riff back, tries a different answer and releases the song. From C5 on the tutor review offers two revisions.",
       opens:
         "When U11.CP is passed or soft-passed (contracts §2.4). Today then offers C5.S1 as the New block; a learner who puts it off keeps going into U12 (a capstone never gates a lesson). In progress, no gym slot interrupts it: the slot waits until C5.S2 is done (§2.5). Its release opens X2.",
       band: "None: a capstone is the learner's whole song, so the starter carries its own `hats:` and `drums:` lines; the swing rule reads the learner's hats. The flavour sets the starter's kit and sounds (§5.10 rule 8: jazz-soul swaps `piano` for `rhodes`; a bass line the learner adds takes `upright` in jazz-soul and `fingerbass` in funk) and never changes the rubric (§6.6).",
@@ -1081,12 +1071,12 @@ export const U11: UnitSpec = {
           hear: "The starter looping its twelve bars; A/B against the last saved draft; the chord band reads I7 IV7 V7.",
           see: 'The capstone workspace: the Workbench (code, roll with degree labels, chord band with symbols and numerals), the 12-bar chart view of the changes (notation `chartLayout`, four bars a line, "Swing 8ths" over it) and the C5 checklist with the S1 lines live: "Every chord a dominant seventh", "Swung 8ths on the hats", "Bar 12 contains V", "The riff comes back"; the S2 lines ("two choruses", "♭3 or ♭5 in the tune twice") greyed with "next session". Session bar: "Session 1 of 2: Changes and riff".',
           work: [
-            "The changes: the standard form or the quick change, every chord a `7` (C7 F7 G7 in C, or the learner's key).",
+            "Play the standard changes or the quick change in C. Use C7, F7 and G7.",
             "The feel: `.swingBy(1/3, 4)` on the hats and on the riff; the bass on quarters stays as it is (contracts §6.10 item 4).",
-            "The riff: two bars from the blues scale, the same over I and IV; bar 12 turns around on V.",
+            "Write a one-bar riff that moves between at least two pitches. Try moving its intervals with the chords. Turn around on G7 in bar 12.",
           ],
           checks: [
-            '`capstones.check` runs the whole rubric on each save; the session\'s lines are `sevenths` (`chord-qualities` `subsetOf: ["7"]`, `depth: "seventh"`), `swing` (`track: ["hats", "@drums"]`, `drums: ["hatClosed", "hatOpen", "ride"]`, `subdivision: 8`, `ratio: [1.6, 2.4]`), `turnaround` (`contains-rn` `rn: ["V", "V7"]`, `min: 1`, `section: { bars: [12, 12] }`) and `riff` (`motif-reuse` `track: "@melody"`, `minRatio: 0.6`).',
+            '`capstones.check` runs the whole rubric on each save; the session\'s lines are `sevenths` (`chord-qualities` `subsetOf: ["7"]`, `depth: "seventh"`), `swing` (`track: ["hats", "@drums"]`, `drums: ["hatClosed", "hatOpen", "ride"]`, `subdivision: 8`, `ratio: [1.6, 2.4]`), `turnaround` (`contains-rn` `rn: ["V", "V7"]`, `min: 1`, `section: { bars: [12, 12] }`) and `riff` (`motif-reuse` `track: "@melody"`, `minRatio: 0.6`, `fromOpening: true`).',
             "Nothing blocks saving; the draft is the session's Make (contracts §9.1). The session is done when a draft is saved (`capstones.saveDraft`, then `capstones.completeSession`).",
           ],
           ends: 'Draft saved and bound to C5.S1; the Coda says "Next time: the second chorus" and lists the lines already met. No review, no release.',
@@ -1099,13 +1089,13 @@ export const U11: UnitSpec = {
           hear: "The two choruses through, 24 bars; A/B between the draft and the last version; the release recording plays the final version once in full.",
           see: 'The same workspace with every checklist line live, the form map showing `chorus chorus2` (U09.L02\'s lens), the blue-note lens (`blueNotes`, wave5.md §4.3) marking ♭3 and ♭5 in the tune, and the "Review" and "Release" actions at the end. Session bar: "Session 2 of 2: Second chorus and release".',
           work: [
-            "The second chorus: call and response, the riff's call in bars 1–2 of each line and an answer in bars 3–4 (U11.L08), on the tune line or a second part.",
+            "Bring the opening shape back in the second chorus. Try a call in the first two bars of each line and answer in the next two. The answer can come from another player.",
             "Blue notes: ♭3 or ♭5 in the tune at least twice (the lens counts them).",
             "The turnaround: bar 12 on V (or `[C7 F7] [C7 G7]`); the very last bar may end on I (the grader's `bluesForm` accepts I or V in bar 12).",
             "Optional: a quick change, an intro, a second sound for the answer, a lighter swing on the tune.",
           ],
           checks: [
-            'The whole rubric of contracts §6.6 C5 (content/capstones.ts): `blues-form` `variant: "standard"`, `quickChangeOk: true`, `choruses: 2`; every chord a dominant seventh; `swing` on the hats, ratio [1.6, 2.4]; bar 12 contains V; `degree-set` `track: "@melody"`, `anyOf: ["b3", "b5"]`, `minCount: 2`; `motif-reuse` ≥ 0.6. Tempo 80–140 from the brief\'s `bpm`.',
+            "The full C5 rubric checks two standard or quick-change choruses, dominant sevenths throughout, swung hats or ride (ratio 1.6–2.4), V in bar 12, and two or more melody notes on ♭3 or ♭5. The moving shape of bar 1 plays in at least 60% of the bars including bar 1, with a return in the second half. For 24 bars that means 15. Try 80–140 BPM.",
             'Release is allowed once every required line is met and the latest check graded the code being released (c1: an edited draft says "Check again before you release"); the tutor review (contracts §10.6, `reviewRevisions: 2`) is offered before release and never affects pass or fail.',
           ],
           ends: "Review offered (`review: true`), then release (`release: true`): album track C5 v1 with a recording, a tree-ring cover, deterministic liner notes and the learner's own line. ms.06 (C4 + C5) shows when both are released. Revising later makes v2. X2 opens.",
@@ -1118,13 +1108,13 @@ export const U11: UnitSpec = {
       ],
       tests: [
         "The starter fails (`form`: one chorus; `blue-notes` may already pass from the riff's ♭3: pin what it says).",
-        "Per shipped flavour, one passing piece (contracts §6.6): pop, the standard form in C at 112 with swung hats, a crunch riff and a call and response in chorus 2; indie, the quick change in A at 96 with a lighter swing on the tune (`.swingBy(.25, 4)`) and swung hats; jazz-soul, `rhodes` and `upright`, F blues with the turnaround `[F7 Bb7] [F7 C7]` at 132; funk, `fingerbass` and swung hats at 100, the riff doubled by the bass.",
+        "Per shipped flavour, one passing piece (contracts §6.6): pop, the standard form in C at 112 with swung hats, a crunch riff and a call and response in chorus 2; indie, the quick change in C at 96 with a lighter swing on the tune (`.swingBy(.25, 4)`) and swung hats; jazz-soul, `rhodes` and `upright`, C blues with the turnaround `[C7 F7] [C7 G7]` at 132; funk, `fingerbass` and swung hats at 100, the riff doubled by the bass.",
         "Fails: one chorus only (`blues-form`, choruses); a C triad in bar 1 (`sevenths`); straight hats (`swing`, `rhythm.swing-missing`); bar 12 on I in both choruses (`turnaround`); a tune with no ♭3 or ♭5 (`blue-notes`); a tune that never repeats (`riff`); IV and V swapped (`blues-form`).",
         "A two-chorus piece written as one 24-bar `const changes` passes `blues-form` as well as the `arrange()` version (capstone mode reads `totalBars` from `arrange()` or the period, contracts §6.4).",
       ],
       notes: [
-        "content/capstones.ts is author:capstones': C5's rubric still uses `custom` rules (`blues-form-any`, `all-dominant-sevenths`, `bar-contains-rn`, `blue-notes`). Replace them with the Wave 5 shapes above (foundation-content-lead apiNotes; `packages/content-kit/src/wave5.test.ts` holds parsing versions to copy): `blues-form` + `choruses`/`quickChangeOk`, `chord-qualities` + `depth`, `contains-rn` + `section`, `degree-set` + `anyOf`. Each is planned until the grader lists it; `bun run content:check C5` names them.",
-        "C5's `sessionDefs` (built by `compose()` from its `sessions` pairs) already carry the goals above word for word (contracts §2.4), `review` and `release` on S2 and `reviewRevisions: 2` (from C5 on); keep them when the rubric changes.",
+        "The grader checks the intervals of the opening riff. Moving that riff to a new chord works. One repeated note or a later idea that never uses the opening cannot stand in for the riff.",
+        "The learner decides how to answer. Try a new ending, a change of register, or a gap for another player. Keeping the same riff through the second chorus also passes.",
         'The swing rule reads `hats` first, then any drum line\'s closed hat, open hat or ride (contracts §6.6 "Which track a swing rule measures"); a learner who swings only the riff fails it with a message naming `hats`.',
         "After editing content/capstones.ts, run `bun scripts/content/spec.ts`: this document renders C5's rubric from it.",
       ],
@@ -1151,7 +1141,7 @@ export const U11: UnitSpec = {
             "Hints follow the normal ladder; a reveal shows the stage's answer, gives no evidence and is named in the liner notes.",
           ],
           checks: [
-            '`PhraseCheck` `bass`: `phrase: [1, 12]` (16 for Careless Love), `layer: "bass"`, the L3 bass matcher (`melody` on `@bass`, octave-free; `SONG_LADDER_MATCHERS.bass`), pass ≥ 0.90.',
+            '`PhraseCheck` `bass`: `phrase: [1, 12]` (16 for Careless Love), `layer: "bass"`, the L6 bass matcher (`melody` on `@bass`, including holds and allowing one octave offset across the line, `SONG_LADDER_MATCHERS.bass`), pass ≥ 0.90.',
             '`PhraseCheck` `changes`, `after: ["bass"]` (feature `capstone.check-after`): `layer: "chords"`, `{ m: "harmony", level: "rn", qualityDepth: "seventh", inversion: false, harmonicRhythm: "given", weights: { bass: 0 }, wrongQuality: "none" }` (Wave 6, d11: the dominant sevenths are part of the answer, and a wrong quality earns nothing, as on ladder L6), pass ≥ 0.85. Graded in capstone mode (contracts §6.4) and recorded with `capstones.recordCheck`.',
           ],
           ends: 'Draft saved and bound to X2.S1; the session completes when both checks are recorded (passed or revealed). Coda: "Bass and changes are down; next time the melody".',
@@ -1169,7 +1159,7 @@ export const U11: UnitSpec = {
             "Arrange: melody, bass, changes and, if wanted, drums and a second sound; swing the lines that swing. The arrangement is the learner's (not graded).",
           ],
           checks: [
-            '`PhraseCheck` `melody-1` … `melody-3` (`melody-4` for Careless Love), each `after: ["changes"]`, one 4-bar line each: `melody`, `pitch: "key-relative"`, `wPitch: 0.8`, `wRhythm: 0.2`, `rhythmTol: [1, 16]`, pass ≥ 0.85, with the song\'s `pickup` and `swing` in the context (contracts §6.6 X2: melody ≥ 0.85; `TRANSCRIBE_PASS.X2`).',
+            '`PhraseCheck` `melody-1` … `melody-3` (`melody-4` for Careless Love), each `after: ["changes"]`, one 4-bar line each: `melody`, `pitch: "key-relative"`, `durations: true`, `lineRegister: true`, `wPitch: 0.8`, `wRhythm: 0.2`, `rhythmTol: [1, 16]`, combined with a rhythm check including holds, pass ≥ 0.85, with the song\'s `pickup` and `swing` in the context (contracts §6.6 X2: melody ≥ 0.85; `TRANSCRIBE_PASS.X2`).',
             "Release needs the bass, the changes and every melody line recorded (passed or revealed); the arrangement is not graded.",
           ],
           ends: 'Tutor transcription review offered (`review: true`, contracts §10.6: sections, plausibility flags, next focus; never pass or fail; two revisions), then release (`release: true`): album track X2 v1, recording, cover, liner notes. ms.14 "You can now transcribe a blues" shows. The ladder counts the release as an L6 pass.',
@@ -1232,7 +1222,7 @@ export const U11: UnitSpec = {
         given:
           'Tempo, meter, key and tonic, the pickup ("the tune starts on beat 3 of bar 0" or "on beat 1"), the phrase\'s bars. No rhythm skeleton (X1 gave one). At R2+ the key may be transposed up to ±5 semitones; the given key says so.',
         grading:
-          'Per phrase: `melody`, `pitch: "key-relative"`, `wPitch: 0.8`, `wRhythm: 0.2`, `rhythmTol: [1, 16]`, with the pickup in the context (`SONG_LADDER_MATCHERS.melody`), lesson mode, pass ≥ 0.85 (`SONG_LADDER_PASS[5]`); a phrase written from the bar line where the song has a pickup gets `rhythm.pickup-missing`.',
+          'Per phrase: `melody`, `pitch: "key-relative"`, `durations: true`, `lineRegister: true`, `wPitch: 0.6`, `wRhythm: 0.4`, `rhythmTol: [1, 32]`, with the pickup in the context (`SONG_LADDER_MATCHERS.melody`), lesson mode, pass ≥ 0.85 (`SONG_LADDER_PASS[5]`); a phrase written from the bar line where the song has a pickup gets `rhythm.pickup-missing`.',
       },
       {
         level: 6,
@@ -1243,7 +1233,7 @@ export const U11: UnitSpec = {
         given:
           'Tempo, meter, key and tonic, the form ("one 12-bar strain", "a 16-bar verse"), the pickup, the feel ("Swing 8ths": grading straightens the reference, so a straight answer still matches), the harmonic rhythm (one chord a bar; two-chord bars marked).',
         grading:
-          "Staged, in order (`SONG_LADDER_STAGES`, `nextSongStage`): `bass` (melody on `@bass`, octave-free) ≥ 0.90 → `changes` (`harmony`, level `rn`, seventh depth, a wrong quality earns nothing: Wave 6, d11) ≥ 0.85 → `melody` (key-relative, per 4-bar line) ≥ 0.85 (`SONG_LADDER_PASS[6]`, as X2); capstone mode (contracts §6.4: gym L6 is graded like a capstone); each stage opens after the one before passed.",
+          "Staged, in order (`SONG_LADDER_STAGES`, `nextSongStage`): `bass` (melody on `@bass`, including holds, with the whole line in a consistent register) ≥ 0.90 → `changes` (`harmony`, level `rn`, seventh depth, a wrong quality earns nothing: Wave 6, d11) ≥ 0.85 → `melody` (key-relative, per 4-bar line) ≥ 0.85 (`SONG_LADDER_PASS[6]`, as X2); capstone mode (contracts §6.4: gym L6 is graded like a capstone); each stage opens after the one before passed.",
       },
     ],
     realism: [

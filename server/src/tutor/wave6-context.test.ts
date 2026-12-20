@@ -96,7 +96,9 @@ describe("the U12–U17 vocabulary, as it is met", () => {
     expect(at(W6_TERMS.chromaticDegree)).toContain(
       "sung #4 fi, b7 te, #5 si, #1 di, b2 ra, b3 me, b6 le; raised notes lean up (#4 to 5), lowered notes lean down (b7 to 6)",
     );
-    expect(at(W6_TERMS.chromaticDegree)).toContain('("3#" is #4)');
+    expect(at(W6_TERMS.chromaticDegree)).toContain(
+      'both raised and lowered degrees use the 0-based scale step (degree - 1) followed by # or b ("3#" is #4 and "6b" is b7)',
+    );
     expect(at(W6_TERMS.secondaryDominant)).toContain(
       'secondary dominants as [[rn:V7/V]], said "five of five": name the chord it leans into and whether it resolves there; applied vii° only as a preview',
     );
@@ -256,8 +258,30 @@ describe("the step's key, mode and key plan", () => {
     const ports = portsFor(lydian);
     ports.progress.set(lydian.id, { rung: 2 });
     const ctx = (await prepareTurn(request(lydian, "Which note?"), ports)).user.oakContext;
-    expect(ctx).toContain("scale: lydian · its degrees are this step's answer: withheld until the reveal");
+    expect(ctx).toContain("scale: withheld until the reveal");
+    expect(ctx).not.toContain("scale: lydian");
     expect(ctx).not.toContain("#4");
+  });
+
+  test("on a mode-identification step whose key names the mode, both key and scale are withheld until rung 4", async () => {
+    const dorianQuiz = {
+      ...MODE_STEP,
+      id: "U14.L06/S6",
+      key: "D dorian",
+      solutions: ["Dorian (minor with ♮6)"],
+    };
+    const ports = portsFor(dorianQuiz, { key: "D dorian" });
+    for (const rung of [0, 2, 3] as const) {
+      ports.progress.set(dorianQuiz.id, { rung });
+      const ctx = (await prepareTurn(request(dorianQuiz, "Which mode is this?"), ports)).user.oakContext;
+      expect(ctx).toContain("key: withheld · meter: 4/4");
+      expect(ctx).toContain("scale: withheld until the reveal");
+      expect(ctx.toLowerCase()).not.toContain("dorian");
+    }
+    ports.progress.set(dorianQuiz.id, { rung: 4 });
+    const open = (await prepareTurn(request(dorianQuiz, "Which mode is this?"), ports)).user.oakContext;
+    expect(open).toContain("key: D dorian · meter: 4/4");
+    expect(open).toContain("scale: dorian · degrees 1 2 b3 4 5 6 b7");
   });
 });
 
@@ -265,8 +289,8 @@ describe("the persona carries the Wave 6 rules", () => {
   test("teaching, withholding, vocabulary and review rules name the new things", () => {
     for (const text of [
       "`C^7` (major seventh), `Cm7`, `C7`, `Cm7b5` (half-diminished), `Co7` (diminished seventh)",
-      "A mode is a scale the learner already knows with one note changed",
-      'raised degree is written on the step below it (`"3#"` is #4)',
+      "Compare a mode with a familiar parallel major or minor scale on the same home note",
+      'both raised and lowered degrees use the 0-based scale step (degree minus 1) followed by `#` or `b` (`"3#"` is #4 and `"6b"` is b7)',
       'said "five of five"',
       "When `key_plan` is in the context the music changes key",
       'counted "1 la li 2 la li"',

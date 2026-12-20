@@ -8,10 +8,11 @@ import { toAbc } from "./abc.ts";
 import { buildScore } from "./build.ts";
 import { type BarGeometry, barFraction } from "./geometry.ts";
 import { parseNoteList, toNoteList, withIds } from "./notelist.ts";
-import { keySig, makePitch, parseNoteName, spell } from "./theory-port.ts";
+import { keyOwnsPc, keySig, makePitch, parseNoteName, spell } from "./theory-port.ts";
 import type { AbcOptions, AbcResult, NotationInput, Score } from "./types.ts";
 
 const LETTERS = "CDEFGAB";
+const WHITE_ENHARMONIC = /^(?:E#|B#|Cb|Fb)(?=-?\d)/;
 /** Diatonic index (C0 = 0) of the top staff line: treble F5, bass A3. */
 const TOP_LINE: Record<"treble" | "bass", number> = { treble: 5 * 7 + 3, bass: 3 * 7 + 5 };
 
@@ -42,9 +43,16 @@ export function nudgePitch(
 ): SpelledPitch {
   if (by === "octave") return makePitch(LETTERS.indexOf(p.letter), p.alt, p.midi + 12 * dir);
   if (by === "semitone") {
-    const alt = p.alt + dir;
-    if (Math.abs(alt) <= 1) return makePitch(LETTERS.indexOf(p.letter), alt, p.midi + dir);
-    return spell(p.midi + dir, { key: null, direction: dir });
+    const target = p.midi + dir;
+    const spelled = spell(target, { key, direction: dir });
+    if (
+      (Math.abs(spelled.alt) > 1 || WHITE_ENHARMONIC.test(spelled.name)) &&
+      !(key && keyOwnsPc(target, key) && spell(target, { key }).name === spelled.name)
+    ) {
+      const alt = spell(target, { key, direction: spelled.alt < 0 ? 1 : -1 });
+      if (Math.abs(alt.alt) <= 1 && !WHITE_ENHARMONIC.test(alt.name)) return alt;
+    }
+    return spelled;
   }
   return stepToPitch(pitchToStep(p, "treble") - dir, "treble", key);
 }
@@ -64,9 +72,11 @@ export function xToOnset(
     (x >= (bars[bars.length - 1]?.x1 ?? 0) ? bars[bars.length - 1] : undefined);
   if (!bar) return null;
   const W = rat(meter.num, meter.den);
-  const steps = R.toNum(R.div(W, grid));
+  const stepsRat = R.div(W, grid);
+  const steps = R.toNum(stepsRat);
+  const maxK = Math.max(0, Math.floor((stepsRat[0] - 1) / stepsRat[1]));
   const frac = barFraction(bar, x);
-  const k = Math.min(Math.round(frac * steps), steps - 1);
+  const k = Math.max(0, Math.min(Math.round(frac * steps), maxK));
   return R.add([bar.cycle, 1], R.div(R.mul(rat(k), grid), W));
 }
 /** A written value (1 = whole … 32, dots) as a length in cycles. */
@@ -221,13 +231,17 @@ export function applyEdit(input: NotationInput, edit: StaffEdit): NotationInput 
       const target = events.find((e) => e.id === edit.eventId);
       if (!target) return input;
       // A grand-staff note only displaces notes on its own staff (a shorter right-hand note never cuts the
-      // left hand's note under it).
+      // left hand's note under it). Simultaneous chord tones at the same onset keep their own onset and
+      // duration; only notes starting elsewhere (or matching the same pitch) are cut.
+      const samePitch = (e: NEvent) =>
+        target.midi !== null ? e.midi === target.midi : e.midi === null && e.s === target.s;
+      const cuts = (e: NEvent) => onSide(target.midi)(e) && (!R.eq(e.onset, target.onset) || samePitch(e));
       const others = cutSpan(
         events.filter((e) => e.id !== edit.eventId),
         target.onset,
         R.add(target.onset, edit.dur),
         target.track,
-        onSide(target.midi),
+        cuts,
       );
       const { id: _id, ...rest } = target;
       return { ...input, events: sortEv([...strip(others), { ...rest, dur: edit.dur }]) };
@@ -555,9 +569,12 @@ export function editNoteList(
     if (edit.op !== "rest" && !ties && !singleValue(R.mul(dur, W), dots, ctx.triplets ?? false))
       return refuse(singleValue(R.mul(dur, W), true) ? "needs-dot" : "needs-tie");
     if (clipped && edit.op === "move") {
-      // A moved note keeps its length up to the bar line: shorten it in place (its id does not depend on
-      // its length), then move it.
-      const shortened = applyEdit(before, { op: "resize", eventId: edit.eventId, dur });
+      // A moved note keeps its length up to the bar line: shorten only the moved event (without cutting
+      // other notes at its source onset), then move it.
+      const shortened: NotationInput = {
+        ...before,
+        events: before.events.map((ev) => (ev.id === edit.eventId ? { ...ev, dur } : ev)),
+      };
       const next = applyEdit(shortened, edit);
       const value = noteListOf(next, { ...ctx, dots });
       return build(value, value !== list, { clipped });

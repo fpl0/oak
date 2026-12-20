@@ -18,8 +18,8 @@
 // Departures from the spec:
 // - bass-into-the-changes is graded by the `bass-line` rule the spec names (now implemented), split into four
 //   required rules so the learner reads which part is missing: roots on every change (B01); only roots, 5ths,
-//   octaves and approach notes (B02); a 5th or an octave in a quarter of the notes or more, which with three
-//   notes a bar is "most bars" (B02); approach notes into three of the four changes (B03). The spec asks for
+//   octaves and approach notes (B02); a 5th or an octave in a fifth of the notes or more, which covers up to
+//   five notes a bar with one 5th or octave per bar (B02); approach notes into three of the four changes (B03). The spec asks for
 //   two, but over I vi IV V a bass on roots alone already scores two: the rule counts C before A (a 3rd that
 //   is a step in the key) and F before G. The spec's fallback (a fixed bass read from the staff) is not
 //   needed.
@@ -67,11 +67,11 @@ const BASS_RULES: RubricRule[] = [
   },
   {
     id: "fifths",
-    label: "At least a quarter of the bass notes are 5ths or octaves",
+    label: "At least one in five bass notes is a 5th or an octave",
     required: true,
     skills: ["B02"],
     ...BASS_RULE,
-    members: { allowed: ["fifth", "octave"], minRatio: 0.25 },
+    members: { allowed: ["fifth", "octave"], minRatio: 0.2 },
   },
   {
     id: "approach",
@@ -86,11 +86,11 @@ const BASS_RULES: RubricRule[] = [
 // --- arrange-and-enter --------------------------------------------------------------------------------
 
 /** The doo-wop loop in the intro and the verse; the chorus starts away from home, IV V I I (U09.L02). */
-const LOOP = 'chord("<C Am F G>").voicing()';
+const LOOP = 'chord("<C Am F G>").dict("triads").anchor("c4").voicing()';
 const CHORDS_CONSTS = [
   `const chordsIntro = ${LOOP}`,
   `const chordsVerse = ${LOOP}`,
-  'const chordsChorus = chord("<F G C C>").voicing()',
+  'const chordsChorus = chord("<F G C C>").dict("triads").anchor("c4").voicing()',
 ];
 const ROOTS = 'n("<0 5 3 4>").scale("C2:major")';
 const bassIntro = (mask: string) => `const bassIntro = ${ROOTS}${mask}`;
@@ -98,7 +98,7 @@ const BASS_CONSTS = [`const bassVerse = ${ROOTS}`, 'const bassChorus = n("<3 4 0
 /** The tune's lead-in, G A on beats 3 and 4 of the intro's last bar, then U09.L05's verse and chorus tunes. */
 const MEL_CONSTS = [
   'const melIntro = n("<~ ~ ~ [~ ~ 4 5]>").scale("C4:major")',
-  'const melVerse = n("<[7 ~ 4 2] [0 ~ 2 ~] [3 ~ 5 3] [4 ~ ~ ~]>").scale("C4:major")',
+  'const melVerse = n("<[7 ~ 4 2] [5 ~ 7 ~] [3 ~ 5 3] [4 ~ ~ ~]>").scale("C4:major")',
   'const melChorus = n("<[7 ~ 5 ~] [6 ~ 4 ~] [7 ~ 9 7] [7 ~ ~ ~]>").scale("C4:major")',
 ];
 const DRUMS = 'drums: s("bd ~ sd ~, hh*8").gain(.7)';
@@ -221,12 +221,18 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
       matcher: { m: "rubric", rules: BASS_RULES },
       constraints: [{ c: "edit-only-regions", feedback: "code.edit-outside" }],
       target: { audible: true, showRoll: false },
-      feedbackText: { "rubric.unmet": "{label}: not yet." },
       tests: [
         { name: "reference", response: { code: changes(WALKED) }, expect: "pass" },
         {
           name: "octaves, and approaches from above and below on beat 4",
           response: { code: changes("<[c2 ~ c3 b1] [a1 ~ e2 g1] [f1 ~ c2 f#1] [g1 ~ g2 b1]>") },
+          expect: "pass",
+        },
+        {
+          name: "five notes a bar with a 5th in every bar",
+          response: {
+            code: changes("<[c2 c2 g2 c2 b1] [a1 a1 e2 a1 g1] [f1 f1 c2 f1 f#1] [g1 g1 d2 g1 b1]>"),
+          },
           expect: "pass",
         },
         {
@@ -362,9 +368,14 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
     items: [12, 16],
     perSkillMin: 2,
     families: {
+      B01: ["fam.code.functions"],
+      B02: ["fam.har.bass"],
+      B03: ["fam.har.bass"],
       B04: ["fam.rhy.groove-lock"],
       F02: ["fam.frm.sections"],
       F03: ["fam.frm.sections"],
+      F05: ["fam.frm.sections"],
+      F06: ["fam.code.functions"],
     },
   },
   make: {
@@ -374,7 +385,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
     role: "checkpoint",
     title: "Verse and chorus",
     prompt:
-      "The chorus copies the verse's groove. Change `drumsChorus` or `bassChorus` so the chorus has more energy, more notes or higher notes than the verse. Keep the sections four bars each, arranged verse, chorus, verse, chorus; the band's keys follow them. For more, put the bass on the kick.",
+      "The chorus copies the verse's groove. Change `drumsChorus` or `bassChorus` so the chorus differs from the verse in energy, number of notes, or how high or low it sits. Keep the sections four bars each, arranged verse, chorus, verse, chorus; the band's keys follow them. For more, put the bass on the kick.",
     skills: [{ skill: "F05", w: 1 }],
     hints: null,
     key: { tonic: "C", mode: "major" },
@@ -385,7 +396,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
     rubric: [
       {
         id: "lift",
-        label: "The chorus has more energy, more notes or higher notes than the verse",
+        label: "The chorus differs from the verse in energy, number of notes, or how high or low it sits",
         required: true,
         skills: ["F05"],
         rule: "contrast",
@@ -413,7 +424,6 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
         pattern: "verse chorus verse chorus",
       },
     ],
-    feedbackText: { "rubric.unmet": "{label}: not yet." },
     tests: [
       {
         name: "the starter: the chorus grooves like the verse",

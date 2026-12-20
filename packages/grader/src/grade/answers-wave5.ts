@@ -4,7 +4,7 @@
 // never by string; the scale builder as a set of degrees (or pitch classes against the tonic). Every miss names
 // the actual fault: "Section 3 is a repeat of section 1, not a new section"; "Bar 5: IV7 (F7), not I7 (C7). In a
 // 12-bar blues, bar 5 moves to IV"; "The blues scale also has ♭5 (se), the note G♭".
-import type { Answer, AnswerUi, Degree, Diagnostic, KeySpec } from "@oak/content-kit";
+import type { Answer, AnswerUi, ChordQuality, Degree, Diagnostic, KeySpec } from "@oak/content-kit";
 import { formLetters } from "@oak/content-kit";
 import type { ChordId } from "@oak/theory";
 import {
@@ -269,16 +269,35 @@ export function barGridCheck(
   if (missing > 0) diagnostics.push(diag("id.missing", { n: missing }, undefined, "choice"));
   return result(slots, diagnostics, scored);
 }
-const QUALITY_PHRASE: Readonly<Record<string, string>> = {
+const QUALITY_PHRASE: Readonly<Record<ChordQuality, string>> = {
   maj: "a major triad",
   min: "a minor triad",
   dim: "a diminished triad",
   aug: "an augmented triad",
-  "7": "a dominant seventh",
+  sus2: "a suspended second",
+  sus4: "a suspended fourth",
   maj7: "a major seventh",
+  "7": "a dominant seventh",
   m7: "a minor seventh",
   m7b5: "half-diminished",
-  o7: "a diminished seventh",
+  dim7: "a diminished seventh",
+  mMaj7: "a minor-major seventh",
+  "6": "a major sixth",
+  m6: "a minor sixth",
+  "69": "a six-nine chord",
+  add9: "an add-nine chord",
+  "9": "a dominant ninth",
+  maj9: "a major ninth",
+  m9: "a minor ninth",
+  m11: "a minor eleventh",
+  "7b9": "a dominant seventh flat nine",
+  "7#9": "a dominant seventh sharp nine",
+  "7#11": "a dominant seventh sharp eleven",
+  "7b13": "a dominant seventh flat thirteen",
+  "13": "a dominant thirteenth",
+  "7alt": "an altered dominant",
+  "maj7#11": "a major seventh sharp eleven",
+  "7sus4": "a dominant seventh suspended fourth",
 };
 
 // --- the scale builder ----------------------------------------------------------------------------------------

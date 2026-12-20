@@ -24,7 +24,9 @@ export function TransportControls({
   onSide,
   state,
   grid,
+  hasDraft,
   pendingA = null,
+  loopNotice = null,
   onRate,
   onSemitones,
   onCents,
@@ -37,11 +39,16 @@ export function TransportControls({
   setCents,
 }: {
   onPlay(): void;
-  onSide(side: Side): void;
+  /** Omit when the host has no learner code editor (no A/B Source/Mine/Both switch). */
+  onSide?(side: Side): void;
   state: TransportState;
   grid: BarGrid | null;
+  /** A comparison re-reads the editor. Its latest text can be playable before Run or after a failed attempt. */
+  hasDraft?: boolean;
   /** A marked with [ and no loop yet: the loop starts there when ] is pressed. */
   pendingA?: number | null;
+  /** Inline feedback when [ or ] cannot set a loop edge (e.g. stopped at 0:00). */
+  loopNotice?: string | null;
   /** A step of the rate (the keys `,` `.`), when `setRate` is not given. */
   onRate(dir: 1 | -1): void;
   onSemitones(dir: 1 | -1): void;
@@ -56,7 +63,10 @@ export function TransportControls({
   setSemitones?(st: number): void;
   setCents?(cents: number): void;
 }) {
-  const mineOk = state.mineBlocked === null;
+  const mineOk =
+    hasDraft === undefined
+      ? state.mineBlocked === null
+      : (hasDraft && (state.kind === "pattern" || !!grid)) || !!state.reading;
   const sideOptions: AbOption<Side>[] = [
     { value: "source", letter: "A", label: "Source" },
     { value: "mine", letter: "B", label: "Mine", disabled: !mineOk },
@@ -128,21 +138,34 @@ export function TransportControls({
             B <Kbd>]</Kbd>
           </button>
         </div>
-        <div data-testid="tr-ab">
-          <AbSwitch
-            label="What you hear (V switches, O plays both)"
-            value={state.side}
-            options={sideOptions}
-            onChange={onSide}
-            keyHint="V"
-            disabled={!state.ready}
-          />
-        </div>
+        {(state.reading || onSide) && (
+          <div data-testid="tr-ab">
+            {state.reading ? (
+              <button type="button" className={btn} onClick={onPlay}>
+                Stop · {state.reading}
+              </button>
+            ) : onSide ? (
+              <AbSwitch
+                label="What you hear (V switches, O plays both)"
+                value={state.side}
+                options={sideOptions}
+                onChange={onSide}
+                keyHint="V"
+                disabled={!state.ready}
+              />
+            ) : null}
+          </div>
+        )}
         {extra}
       </TransportBar>
-      {state.mineBlocked && state.mine.kind !== "none" ? (
+      {state.mineBlocked && (state.mine.kind !== "none" || (hasDraft && !mineOk)) ? (
         <p className="px-1 text-sm text-text-2" data-testid="ab-blocked">
           {state.mineBlocked}
+        </p>
+      ) : null}
+      {loopNotice ? (
+        <p role="status" className="px-1 text-sm text-text-2" data-testid="loop-notice">
+          {loopNotice}
         </p>
       ) : null}
     </section>

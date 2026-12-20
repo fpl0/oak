@@ -7,7 +7,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import * as grader from "@oak/grader";
 import { capstones } from "../../../content/capstones.ts";
 import { registries } from "../../../content/index.ts";
-import * as P from "./e2e/w7-pieces.ts";
+import { AC2_BALLAD, JC1_BALLAD, JC3_AABA, RC2_CLAVE } from "./e2e/w7-pieces.ts";
 import {
   exportBandOf,
   muteMapOf,
@@ -43,7 +43,7 @@ describe("renderableCode", () => {
   ] as const)(
     "%s: the loop's length, every note the same, an arrangement the renderer reads",
     async (name, bars) => {
-      const code = P[name];
+      const code = { AC2_BALLAD, JC1_BALLAD, RC2_CLAVE }[name];
       expect(statedBars(code)).toBeNull();
       expect(await pieceLength(code, analyze)).toBe(bars);
       const out = renderableCode(code, bars);
@@ -59,9 +59,9 @@ describe("renderableCode", () => {
     expect(await notes(out, 2)).toEqual(await notes(code, 2));
   });
   test("a piece with its own arrangement is left as it is", async () => {
-    expect(statedBars(P.JC3_AABA)).toBe(32);
-    expect(renderableCode(P.JC3_AABA, 8)).toBe(P.JC3_AABA);
-    expect(await pieceLength(P.JC3_AABA, analyze)).toBe(32);
+    expect(statedBars(JC3_AABA)).toBe(32);
+    expect(renderableCode(JC3_AABA, 8)).toBe(JC3_AABA);
+    expect(await pieceLength(JC3_AABA, analyze)).toBe(32);
   });
 });
 

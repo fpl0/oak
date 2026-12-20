@@ -3,8 +3,10 @@
 // goals: "Done" moves an item under "Done (n)", which is a list, not a score.
 import type { LaterItem } from "@oak/api";
 import { type FormEvent, useId, useState } from "react";
+import { errorWords } from "../../lib/error-words.ts";
 import { Button } from "../../ui/kit/Button.tsx";
 import { Card } from "../../ui/kit/basics.tsx";
+import { toast } from "../../ui/kit/Toast.tsx";
 import { useLaterCreate, useLaterDone, useLaterOpen, useLaterPatch } from "./later-queries.ts";
 
 export const LATER_COPY = {
@@ -45,10 +47,19 @@ export function LaterList() {
     e.preventDefault();
     const t = text.trim();
     if (t === "") return;
-    create.mutate({ body: { text: t.slice(0, 500), source: "learner" } }, { onSuccess: () => setText("") });
+    create.mutate(
+      { body: { text: t.slice(0, 500), source: "learner" } },
+      {
+        onSuccess: () => setText(""),
+        onError: (err) => toast.error(errorWords(err)),
+      },
+    );
   };
   const toggle = (item: LaterItem) =>
-    patch.mutate({ params: { id: item.id }, body: { done: item.doneAt === null } });
+    patch.mutate(
+      { params: { id: item.id }, body: { done: item.doneAt === null } },
+      { onError: (err) => toast.error(errorWords(err)) },
+    );
 
   const openItems = open.data?.items ?? [];
   const doneItems = done.data?.items ?? [];

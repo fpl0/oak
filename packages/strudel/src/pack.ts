@@ -16,6 +16,7 @@
 // - v4: a soft velocity layer of a kit or of a short-sounding instrument is trimmed to its top layer's level
 //   (`layerGains`, layer-trims.ts), so velocity alone sets the level and the layer only the timbre. Sounds whose soft
 //   layer swells in (strings, brass) are left as recorded: no fixed window measures them fairly.
+import { patchOakVoicings } from "@oak/theory";
 import * as core from "@strudel/core";
 import * as draw from "@strudel/draw";
 import * as mini from "@strudel/mini";
@@ -98,6 +99,7 @@ export interface SoundEntry {
     range?: [number, number];
     /** Wavetables (`wt_*` map keys): the table files. */
     tables?: string[];
+    frameLen?: number;
     /** v4 velocity layers (sample aliases: per pitch; kit roles: per variant, files variant-major). */
     layers?: number;
     split?: number[];
@@ -271,8 +273,14 @@ function curateSoundfonts(manifest: PackManifest): void {
   webaudio.soundMap.set(next);
 }
 
-async function fetchJson<T>(url: string): Promise<T> {
-  const res = await fetch(url);
+export const FETCH_JSON_TIMEOUT_MS = 10_000;
+
+export async function fetchJson<T>(url: string, timeoutMs = FETCH_JSON_TIMEOUT_MS): Promise<T> {
+  const signal =
+    typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
+      ? AbortSignal.timeout(timeoutMs)
+      : undefined;
+  const res = await fetch(url, signal ? { signal } : undefined);
   if (!res.ok) throw new Error(`@oak/strudel: ${url} answered HTTP ${res.status}`);
   return (await res.json()) as T;
 }
@@ -290,6 +298,7 @@ export function assertLocal(url: string): void {
  */
 export async function prebake(soundsRoot: string): Promise<PackManifest> {
   const root = soundsRoot.replace(/\/+$/, "");
+  patchOakVoicings(tonal.voicingRegistry);
   await core.evalScope(core, mini, tonal, draw, webaudio, soundfonts);
   stubVisualMethods(core.Pattern);
   const manifest = await fetchJson<PackManifest>(`${root}/manifest.json`);

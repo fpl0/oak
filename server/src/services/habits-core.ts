@@ -1,6 +1,7 @@
 import type { Habits, KeySpec, MeterId } from "@oak/api";
-import { chainLinks, isDescriptive, labelledLines, roleOfLabel } from "@oak/content-kit";
+import { isDescriptive, type Rat } from "@oak/content-kit";
 import { SCHEMAS } from "@oak/theory";
+import { habitParts } from "./habits-parts.ts";
 
 export interface HabitItem {
   sketchId: string;
@@ -9,7 +10,9 @@ export interface HabitItem {
   bpm: number | null;
   meter: MeterId | null;
   key: KeySpec | null;
+  start?: Pick<HabitItem, "code" | "bpm" | "meter" | "key"> & { supplied: boolean };
   analysis: {
+    entrances?: readonly { track: string; onset: Rat }[];
     key: readonly { key: KeySpec }[];
     schemas: readonly { schema: string }[];
   } | null;
@@ -68,34 +71,13 @@ const KINDS: readonly HabitKind[] = [
 ];
 const schemaTitles = new Map<string, string>(SCHEMAS.map(({ id, title }) => [id, title]));
 
-/** Read literal contents only; a const or computed argument is never executed. */
-function literal(args: string): string | null {
-  const match = /^(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)')$/s.exec(args.trim());
-  const contents = match?.[1] ?? match?.[2];
-  if (contents === undefined) return null;
-  return contents.replace(/\\(u\{[\da-f]+\}|u[\da-f]{4}|x[\da-f]{2}|\r\n|[\s\S])/gi, (_, escaped: string) => {
-    if (escaped.startsWith("u{") || /^u[\da-f]{4}$/i.test(escaped) || /^x[\da-f]{2}$/i.test(escaped)) {
-      const hex = escaped.startsWith("u{") ? escaped.slice(2, -1) : escaped.slice(1);
-      const point = Number.parseInt(hex, 16);
-      return point <= 0x10ffff ? String.fromCodePoint(point) : `\\${escaped}`;
-    }
-    const escapes: Record<string, string> = {
-      n: "\n",
-      r: "\r",
-      t: "\t",
-      b: "\b",
-      f: "\f",
-      v: "\v",
-      "0": "\0",
-      "\n": "",
-      "\r": "",
-      "\r\n": "",
-    };
-    return escapes[escaped] ?? escaped;
-  });
-}
+const sounds = (links: readonly { name: string; raw: string | null }[] = []) =>
+  links.flatMap(({ name, raw }) => (name === "s" && raw ? raw.split(/[\s[\]<>{}(),:*/!@?|%~]+/) : []));
 
-export function habitFacts(item: HabitItem, defaults: HabitDefaults): HabitFact[] {
+function readHabit(item: HabitItem, defaults: HabitDefaults): HabitFact[] | null {
+  if (item.start?.supplied && item.code === item.start.code) return null;
+  const { choices, first, form, seed, pitchedSeed } = habitParts(item, defaults);
+  if (!choices.length) return null;
   const facts: HabitFact[] = [];
   const add = (kind: HabitKind, id: string, value: string) => {
     // Long ids are dropped, never truncated: truncation could turn different patterns into one habit.
@@ -105,66 +87,60 @@ export function habitFacts(item: HabitItem, defaults: HabitDefaults): HabitFact[
       return;
     facts.push({ kind, id, value });
   };
-  if (item.bpm !== null && item.bpm !== defaults.bpm) {
+  if (item.bpm !== null && item.bpm !== defaults.bpm && item.bpm !== seed?.bpm) {
     // A tempo fact uses `tempo`; only the whole set determines its `tempo.<lo>-<hi>` habit id.
     add("tempo", "tempo", String(Math.round(item.bpm)));
   }
-  if (item.meter !== null && item.meter !== defaults.meter)
+  if (item.meter !== null && item.meter !== defaults.meter && item.meter !== seed?.meter)
     add("meter", `meter.${item.meter.replace("/", "-")}`, item.meter);
-  const key = item.key ?? item.analysis?.key[0]?.key;
-  if (key && (key.tonic !== defaults.key.tonic || key.mode !== defaults.key.mode)) {
+  const key = item.key ?? (pitchedSeed ? null : item.analysis?.key[0]?.key);
+  if (
+    key &&
+    (key.tonic !== defaults.key.tonic || key.mode !== defaults.key.mode) &&
+    (key.tonic !== seed?.key?.tonic || key.mode !== seed?.key?.mode)
+  ) {
     add("mode", `mode.${key.mode}`, key.mode);
     add("key", `key.${key.tonic}-${key.mode}`, `${key.tonic} ${key.mode}`);
   }
 
-  let counted = 0;
-  for (const line of labelledLines(item.code)) {
-    if (line.muted || defaults.lines.includes(line.text.trim())) continue;
-    const links = chainLinks(line.text.slice(line.text.indexOf(":") + 1));
-    if (
-      links?.some(
-        (link, i) =>
-          (i === 0 || link.name === "n" || link.name === "note" || link.name === "struct") &&
-          (link.args === '"~"' || link.args === "'~'"),
-      )
-    )
-      continue;
-    const role = roleOfLabel(line.label);
-    if (counted === 0 && role !== "other") add("first", `first.${role}`, role);
-    counted++;
+  if (first) add("first", `first.${first}`, first);
+  for (const { role, links, baseline } of choices) {
+    // Changing the notes leaves the supplied sound intact, and vice versa.
+    const inherited = (name: string, raw: string) =>
+      baseline?.links?.some((l) => l.name === name && l.raw === raw);
     if (role === "drums") {
-      for (const link of links ?? []) {
-        const bank = link.name === "bank" ? literal(link.args) : null;
-        if (bank !== null) add("kit", `kit.${bank}`, bank);
+      for (const { name, raw } of links ?? []) {
+        if (name === "bank" && raw && !inherited(name, raw)) add("kit", `kit.${raw}`, raw);
       }
       const head = links?.[0];
-      const raw = head && (head.name === "s" || head.name === "sound") ? literal(head.args) : null;
-      if (raw !== null) {
-        const rhythm = raw.trim().replace(/\s+/g, " ");
+      if (head?.name === "s" && head.raw && !inherited("s", head.raw)) {
+        const rhythm = head.raw;
         add("drums", `drums.${rhythm.replace(/[^A-Za-z0-9*~]/g, "_")}`, rhythm);
       }
     } else if (role !== "other") {
-      for (const link of links ?? []) {
-        const sounds = link.name === "s" || link.name === "sound" ? literal(link.args) : null;
-        for (const name of sounds?.split(/[\s[\]<>{}(),:*/!@?|%~]+/) ?? []) {
-          if (name === "" || Number.isFinite(Number(name))) continue;
-          add("sound", `sound.${role}.${name}`, name);
-        }
+      const inheritedSounds = new Set(sounds(baseline?.links));
+      for (const name of sounds(links)) {
+        if (name === "" || Number.isFinite(Number(name)) || inheritedSounds.has(name)) continue;
+        add("sound", `sound.${role}.${name}`, name);
       }
     }
   }
-  for (const { schema } of item.analysis?.schemas ?? []) {
+  for (const { schema } of pitchedSeed ? [] : (item.analysis?.schemas ?? [])) {
     const title = schemaTitles.get(schema);
     if (title !== undefined) add("schema", schema, title);
   }
-  if (counted > 0) {
-    const form = /arrange\s*\(/.test(item.code) ? "sections" : "loop";
-    add("form", `form.${form}`, form);
-  }
+  if (form) add("form", `form.${form}`, form);
   return facts;
 }
 
+export function habitFacts(item: HabitItem, defaults: HabitDefaults): HabitFact[] {
+  return readHabit(item, defaults) ?? [];
+}
+
+type Example = Pick<HabitItem, "sketchId" | "version">;
+
 interface CountedFact extends HabitFact {
+  examples: Example[];
   count: number;
 }
 
@@ -200,27 +176,34 @@ function ending(fact: HabitFact): string {
 
 const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
-export function summarizeHabits(items: readonly HabitItem[], defaults: HabitDefaults): Habits {
+export function summarizeHabits(
+  items: readonly HabitItem[],
+  defaults: HabitDefaults,
+  includeExamples = false,
+): Habits {
   const counts = new Map<string, CountedFact>();
-  const tempos: number[] = [];
+  const observed: { bpm: number; example: Example }[] = [];
   let sketches = 0;
   for (const item of items) {
-    const facts = habitFacts(item, defaults);
-    if (facts.length === 0) continue;
+    const facts = readHabit(item, defaults);
+    if (!facts) continue;
+    const example = { sketchId: item.sketchId, version: item.version };
     sketches++;
     for (const fact of facts) {
       if (fact.kind === "tempo") {
-        tempos.push(Number(fact.value));
+        observed.push({ bpm: Number(fact.value), example });
         continue;
       }
       // Group by the actual value too: punctuation-normalised drum ids can collide.
       const group = JSON.stringify([fact.id, fact.value]);
       const previous = counts.get(group);
-      if (previous) previous.count++;
-      else counts.set(group, { ...fact, count: 1 });
+      if (previous) {
+        previous.count++;
+        if (previous.examples.length < 2) previous.examples.push(example);
+      } else counts.set(group, { ...fact, count: 1, examples: [example] });
     }
   }
-  tempos.sort((a, b) => a - b);
+  const tempos = observed.map((o) => o.bpm).sort((a, b) => a - b);
   let best: CountedFact | undefined;
   let right = 0;
   for (let left = 0; left < tempos.length; left++) {
@@ -230,10 +213,17 @@ export function summarizeHabits(items: readonly HabitItem[], defaults: HabitDefa
     // Ascending starts and strict improvement retain the lowest window on a tie.
     if (!best || count > best.count) {
       const value = `${lo}-${tempos[right - 1]}`;
-      best = { kind: "tempo", id: `tempo.${value}`, value, count };
+      best = { kind: "tempo", id: `tempo.${value}`, value, count, examples: [] };
     }
   }
-  if (best && best.id.length <= HABIT_ID_MAX) counts.set(best.id, best);
+  if (best && best.id.length <= HABIT_ID_MAX) {
+    const [lo, hi] = best.value.split("-").map(Number);
+    best.examples = observed
+      .filter(({ bpm }) => bpm >= Number(lo) && bpm <= Number(hi))
+      .slice(0, 2)
+      .map((o) => o.example);
+    counts.set(best.id, best);
+  }
   const habits = [...counts.values()]
     .filter(({ count }) => count >= HABIT_MIN_SKETCHES && HABIT_SHARE_DENOMINATOR * count >= sketches)
     .sort(
@@ -243,7 +233,11 @@ export function summarizeHabits(items: readonly HabitItem[], defaults: HabitDefa
         compare(a.id, b.id) ||
         compare(a.value, b.value),
     )
-    .map((fact) => ({ id: fact.id, text: `${fact.count} of your ${sketches} sketches${ending(fact)}` }))
+    .map((fact) => ({
+      id: fact.id,
+      ...(includeExamples && { examples: fact.examples }),
+      text: `${fact.count} of your ${sketches} sketches${ending(fact)}`,
+    }))
     // A learner's own sound or kit name can contain verdict words too; never echo those as Studio advice.
     .filter(({ text }) => isDescriptive(text));
   return { sketches, habits };

@@ -12,7 +12,7 @@ export function revisionCopyCode(
   rev: Pick<Revision, "title" | "bars" | "why" | "tryCode">,
 ): string {
   const lines = [
-    `// Revision to try, from Claude's review (${barsText(rev.bars)}): ${rev.title}`,
+    `// Revision to try, from the tutor's review (${barsText(rev.bars)}): ${rev.title}`,
     ...wrap(rev.why, 100).map((l) => `// ${l}`),
   ];
   const tryLines = rev.tryCode.trim() ? rev.tryCode.trim().split("\n") : [];

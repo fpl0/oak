@@ -11,9 +11,10 @@ import type { SketchDetail } from "@oak/api";
 GlobalRegistrator.register();
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
+const shelved = mock(async (_input: unknown) => ({ title: "Shelved" }));
 mock.module(new URL("../album/shelf-queries.ts", import.meta.url).pathname, () => ({
   useShelveSketch: () => ({
-    mutateAsync: async () => ({ title: "Shelved" }),
+    mutateAsync: shelved,
     isError: false,
     isPending: false,
   }),
@@ -42,6 +43,10 @@ const HALF = [
 const WHOLE = 'drums: arrange([4, s("bd*4")], [4, s("bd sd")])';
 
 const sketch = { id: "sk_w5", title: "Loop", versions: [] } as unknown as SketchDetail;
+const savePerformance = mock(
+  async (_code: string, _note: string): Promise<{ version: number } | { error: string }> => ({ version: 7 }),
+);
+const target = { kind: "sketch" as const, sketch, editor: null, savePerformance };
 
 let container: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
@@ -51,6 +56,8 @@ beforeAll(() => {
 });
 afterEach(() => {
   act(() => root?.unmount());
+  shelved.mockClear();
+  savePerformance.mockClear();
 });
 afterAll(async () => {
   await GlobalRegistrator.unregister();
@@ -68,7 +75,7 @@ function Host({ start, abandon }: { start: string; abandon: boolean }) {
       onClose={() => {}}
       code={code}
       applyCode={setCode}
-      target={{ kind: "sketch", sketch, liveCode: code }}
+      target={target}
       abandon={abandon ? { kind: "delete", goOn: () => {} } : undefined}
     />
   );
@@ -109,6 +116,48 @@ describe("The Shelf after Fill it all (S6)", () => {
     expect((byTest("shelve") as HTMLButtonElement).disabled).toBe(false);
     expect(byTest("shelf-fill-first")).toBeNull();
   });
+
+  test("anonymous parts have separate, reversible controls", () => {
+    mount('$: arrange([2, s("bd")], [2, s("hh")])\n$: arrange([2, note("e4")], [2, note("g4")])');
+    const first = byTest("carve-$-1-1") as HTMLInputElement;
+    const second = byTest("carve-$-2-1") as HTMLInputElement;
+    expect(second.getAttribute("aria-label")).toBe("$ 2, section 2: plays here");
+    act(() => second.click());
+    expect(first.checked).toBe(true);
+    expect(second.checked).toBe(false);
+    act(() => second.click());
+    expect(second.checked).toBe(true);
+  });
+
+  test("the unchecked grid stays editable and a silent arrangement cannot go on the Shelf", () => {
+    mount(WHOLE);
+    click("carve-drums-0");
+    click("carve-drums-1");
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("silent");
+    click("shelve");
+    expect(savePerformance).not.toHaveBeenCalled();
+    click("carve-drums-0");
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect((byTest("shelve") as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  test("the Shelf links only the checked version of the live edit", async () => {
+    mount(WHOLE);
+    savePerformance.mockResolvedValueOnce({ error: "No notes in these bars." });
+    await act(async () => byTest("shelve")?.click());
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("No notes");
+    expect(shelved).not.toHaveBeenCalled();
+    click("carve-drums-1");
+    await act(async () => byTest("shelve")?.click());
+    expect(savePerformance).toHaveBeenLastCalledWith(
+      WHOLE.replace('s("bd sd")', 'silence /* s("bd sd") */'),
+      "Finished anyway",
+    );
+    expect(shelved).toHaveBeenCalledTimes(1);
+    expect(shelved.mock.calls[0]?.[0]).toMatchObject({
+      body: { sketchId: sketch.id, sketchVersion: 7, shelved: true },
+    });
+  });
 });
 
 describe("Finish it anyway owner calls (X25)", () => {
@@ -116,11 +165,15 @@ describe("Finish it anyway owner calls (X25)", () => {
     localStorage.removeItem("oak.studio.length.sk_w5");
   });
 
-  for (const sections of [3, 4]) {
-    test(`an unarranged sketch fills 64 bars with ${sections} sections`, async () => {
+  for (const [sections, liveBars, expected] of [
+    [3, null, [24, 20, 20]],
+    [4, null, [16, 16, 16, 16]],
+    [3, 8, [24, 24, 16]],
+  ] as const) {
+    test(`an unarranged sketch fills 64 bars with ${sections} sections using the ${liveBars ?? 4}-bar loop`, async () => {
       const { writeLength } = await import("./draft.ts");
       const { sectionsFromAst } = await import("@oak/grader");
-      writeLength("sk_w5", 4);
+      if (!liveBars) writeLength("sk_w5", 4);
       let received = "";
       function FillHost() {
         const [code, setCode] = useState('drums: s("bd*4")\nbass: note("c2").s("sine")\n');
@@ -133,7 +186,7 @@ describe("Finish it anyway owner calls (X25)", () => {
               received = next;
               setCode(next);
             }}
-            target={{ kind: "sketch", sketch, liveCode: code }}
+            target={liveBars ? { ...target, loopBars: liveBars } : target}
           />
         );
       }
@@ -152,7 +205,7 @@ describe("Finish it anyway owner calls (X25)", () => {
       const read = sectionsFromAst(received);
       if (!read || !("sections" in read)) throw new Error("filled sections could not be read");
       expect(read.totalBars).toBe(64);
-      expect(read.sections.map((s) => s.bars)).toEqual(sections === 3 ? [24, 20, 20] : [16, 16, 16, 16]);
+      expect(read.sections.map((s) => s.bars)).toEqual([...expected]);
     });
   }
 
@@ -172,7 +225,7 @@ describe("Finish it anyway owner calls (X25)", () => {
             received = next;
             setCode(next);
           }}
-          target={{ kind: "sketch", sketch, liveCode: code }}
+          target={target}
         />
       );
     }

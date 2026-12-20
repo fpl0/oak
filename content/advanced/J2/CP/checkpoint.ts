@@ -105,6 +105,7 @@ const KEYS_STARTER = code(
   ...CHART_LINES,
 );
 const E_MAJOR = "F#m7 B7 E^7 E^7";
+const E_MAJOR_6 = "F#m7 B7 E6 E6";
 const G_MINOR = "Am7b5 D7b9 Gm7 Gm7";
 const KEYS_SOLUTION = chart(E_MAJOR, G_MINOR);
 
@@ -116,14 +117,14 @@ const shellChords = (voicings: string, tail = "") =>
   `chords: note("<${voicings}>").struct("x ~ ~ x ~ ~ ~ ~").swingBy(1/3, 4).s("rhodes")${tail}`;
 const comp = (chordsLine: string) => code(RIDE, HATS, SHELL_BASS, chordsLine);
 const SHELL_STARTER = comp(
-  'chords: note("<⟪[bb2,db3,f3] [eb2,g2,bb2] [ab2,c3,eb3] [ab2,c3,eb3]⟫>").struct("x ~ ~ x ~ ~ ~ ~").swingBy(1/3, 4).s("rhodes")',
+  'chords: note("<⟪[bb3,db4,f4] [eb3,g3,bb3] [ab3,c4,eb4] [ab3,c4,eb4]⟫>").struct("x ~ ~ x ~ ~ ~ ~").swingBy(1/3, 4).s("rhodes")',
 );
 /**
- * Root, then the 3rd and the 7th in the order that keeps the top voice moving least: B♭ D♭ A♭ | E♭ D♭ G | A♭ C G.
- * The top notes, A♭ G G G, are the guide-tone thread (the 7th of B♭m7 falls to the 3rd of E♭7, which holds as the
- * 7th of A♭maj7), with D♭ D♭ C under them.
+ * Root, then the 7th and the 3rd in the order that keeps the top voice moving least and every interval above its
+ * low-interval limit: B♭ A♭ D♭ | E♭ G D♭ | A♭ G C. The top notes, D♭ D♭ C C, are the guide-tone thread (the 3rd of
+ * B♭m7 holds as the 7th of E♭7, then falls to the 3rd of A♭maj7), with A♭ G G under them.
  */
-const SHELLS = "[bb2,db3,ab3] [eb2,db3,g3] [ab2,c3,g3] [ab2,c3,g3]";
+const SHELLS = "[bb2,ab3,db4] [eb3,g3,db4] [ab2,g3,c4] [ab2,g3,c4]";
 const SHELL_SOLUTION = comp(shellChords(SHELLS));
 const SHELL_RULES: RubricRule[] = [
   {
@@ -157,7 +158,7 @@ const trio = (changes: string, tail = "", ...more: string[]) =>
   code(
     `const changes = "<${changes}>"`,
     "",
-    `chords: chord(changes).voicing().struct("x ~ ~ x ~ ~ ~ ~").swingBy(1/3, 4).s("rhodes")${tail}`,
+    `chords: chord(changes).dict("lefthand").voicing().struct("x ~ ~ x ~ ~ ~ ~").swingBy(1/3, 4).s("rhodes")${tail}`,
     'bass: chord(changes).rootNotes(2).struct("x ~ x ~").s("upright")',
     ...more,
   );
@@ -170,15 +171,15 @@ const MAKE_MINIMAL = trio("Em7 A7 D^7 D^7");
 const MAKE_RICH = code(
   'chords: note("<[e3,g3,d4] [a2,g3,c#4] [d3,f#3,c#4] [d3,f#3,c#4] [d3,f3,c4] [g2,f3,b3] [c3,e3,b3] [c3,e3,b3]>").struct("x ~ ~ x ~ ~ ~ ~").swingBy(1/3, 4).s("rhodes")',
   'bass: note("<[e2 b1] [a1 e2] [d2 a1] [d2 f#2] [d2 a1] [g1 d2] [c2 g1] [c2 e2]>").s("upright")',
-  'mel: note("<[b4 ~ g4 ~] [a4 e4 c#5 ~] [d5 ~ a4 ~] [f#4 ~ ~ ~] [a4 ~ f4 ~] [g4 d4 b4 ~] [c5 ~ g4 ~] [e4 ~ ~ ~]>").swingBy(1/3, 4).s("vibes")',
+  'mel: note("<[b4 ~ g4 ~] [a4 e4 c#5 ~] [e5 ~ a4 ~] [f#4 ~ ~ ~] [a4 ~ f4 ~] [g4 d4 b4 ~] [d5 ~ g4 ~] [e4 ~ ~ ~]>").swingBy(1/3, 4).s("vibes")',
 );
 const TWO_FIVE_ONE_IN_D: RubricRule = {
   id: "two-five-one-in-d",
-  label: "Your chords play ii7, V7 and Imaj7 of D major, in that order",
+  label: "Your chords play ii7, V7 and a major tonic (I) of D major, in that order",
   required: true,
   skills: ["J04"],
   rule: "contains-rn",
-  rn: ["ii7", "V7", "Imaj7"],
+  rn: ["ii7", "V7", "I"],
   inOrder: true,
   min: 1,
 };
@@ -223,7 +224,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
         ),
         symbolPart(
           "d-seven-sus",
-          "D7sus",
+          "D7sus4",
           "C09",
           ["D7", "D7sus", "Dsus"],
           "D7sus",
@@ -246,19 +247,22 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
       role: "checkpoint",
       key: { tonic: "E", mode: "major" },
       prompt:
-        "Rewrite the eight-bar chart in `changes`, still in C, by name. Bars 1–4: the ii–V–I of E major. Bars 5–8: the minor ii–V–i of G minor, with a half-diminished ii and a dominant with a flat 9. One chord a bar; the home chord fills two bars in each half.",
+        "The starter is still in C. Rewrite the eight-bar chart in `changes` by name. Bars 1–4: the ii–V–I of E major. Bars 5–8: the minor ii–V–i of G minor, with a half-diminished ii and a dominant with a flat 9. One chord a bar; the home chord fills two bars in each half.",
       skills: [
         { skill: "J05", w: 0.5 },
         { skill: "J06", w: 0.5 },
       ],
       hints: null,
       code: { starter: KEYS_STARTER },
-      // The minor home may be any minor tonic J2.L02 offers (Dm7, Dm6, Dm(maj7)): graded against the closest.
+      // The major home may be E∆7 or E6; the minor home may be any minor tonic J2.L02 offers (Gm7, Gm6, Gm(maj7)).
       reference: {
         solutions: [
           KEYS_SOLUTION,
           chart(E_MAJOR, "Am7b5 D7b9 Gm6 Gm6"),
           chart(E_MAJOR, "Am7b5 D7b9 Gm^7 Gm^7"),
+          chart(E_MAJOR_6, G_MINOR),
+          chart(E_MAJOR_6, "Am7b5 D7b9 Gm6 Gm6"),
+          chart(E_MAJOR_6, "Am7b5 D7b9 Gm^7 Gm^7"),
         ],
         bars: 8,
       },
@@ -267,7 +271,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
       target: { audible: true, showRoll: false, revealRollAfter: 1 },
       feedbackText: {
         "harmony.pcset":
-          "Not yet: some bars do not sound like the target. Listen to each half on its own: does the first land on a major home chord a 4th below its V, and does the second land on a minor one?",
+          "Not yet: some bars do not sound like the target. Listen to each half on its own: does the first land on a major home chord a 5th below its V, and does the second land on a minor one?",
         "harmony.shifted":
           "Not yet: the chords sound in a different place from the target's. Keep one chord a bar, the home chord held for two.",
       },
@@ -291,6 +295,11 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
         {
           name: "the minor home as Gm6, as J2.L02 allows",
           response: { code: chart(E_MAJOR, "Am7b5 D7b9 Gm6 Gm6") },
+          expect: "pass",
+        },
+        {
+          name: "the major home as E6",
+          response: { code: chart(E_MAJOR_6, G_MINOR) },
           expect: "pass",
         },
         {
@@ -350,18 +359,18 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
       tests: [
         { name: "reference", response: { code: SHELL_SOLUTION }, expect: "pass" },
         {
-          name: "the 7th under the 3rd first: the thread one note higher",
-          response: { code: comp(shellChords("[bb2,ab3,db4] [eb3,g3,db4] [ab2,g3,c4] [ab2,g3,c4]")) },
+          name: "the 3rd under the 7th first: the thread an octave up",
+          response: { code: comp(shellChords("[bb3,db4,ab4] [eb3,db4,g4] [ab3,c4,g4] [ab3,c4,g4]")) },
           expect: "pass",
         },
         {
           name: "the roots an octave lower",
-          response: { code: comp(shellChords("[bb1,db3,ab3] [eb2,db3,g3] [ab1,c3,g3] [ab1,c3,g3]")) },
+          response: { code: comp(shellChords("[bb1,ab3,db4] [eb2,g3,db4] [ab1,g3,c4] [ab1,g3,c4]")) },
           expect: "pass",
         },
         {
           name: "the last bar's root dropped an octave",
-          response: { code: comp(shellChords("[bb2,db3,ab3] [eb2,db3,g3] [ab2,c3,g3] [ab1,c3,g3]")) },
+          response: { code: comp(shellChords("[bb2,ab3,db4] [eb3,g3,db4] [ab2,g3,c4] [ab1,g3,c4]")) },
           expect: "pass",
         },
         {
@@ -399,11 +408,14 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
     items: [16, 18],
     perSkillMin: 2,
     families: {
+      J01: ["fam.jzz.voicing"],
+      J02: ["fam.jzz.extension"],
       J04: ["fam.jzz.ii-v"],
       J05: ["fam.jzz.ii-v"],
+      J06: ["fam.jzz.ii-v"],
       J07: ["fam.jzz.guide"],
       J08: ["fam.jzz.voicing"],
-      J02: ["fam.jzz.extension"],
+      C09: ["fam.chd.spell"],
       V06: ["fam.jzz.guide"],
     },
   },
@@ -444,7 +456,6 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
         params: { track: "chords", unitBars: 4 },
       },
     ],
-    feedbackText: { "rubric.unmet": "{label}: not yet." },
     tests: [
       {
         name: "the starter: the trio still in C",
@@ -453,6 +464,8 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
         feedback: ["rubric.unmet"],
       },
       { name: "minimal: the chords named in D", response: { code: MAKE_MINIMAL }, expect: "pass" },
+      { name: "D6 as the major tonic", response: { code: trio("Em7 A7 D6 D6") }, expect: "pass" },
+      { name: "D69 as the major tonic", response: { code: trio("Em7 A7 D69 D69") }, expect: "pass" },
       {
         name: "beyond the brief: shells, a two-feel, a vibes line and a second key",
         response: { code: MAKE_RICH },
@@ -498,6 +511,12 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
       {
         name: "D major's chords without the V: Em7 Bm7 D∆7",
         response: { code: trio("Em7 Bm7 D^7 D^7") },
+        expect: "fail",
+        feedback: ["rubric.unmet"],
+      },
+      {
+        name: "wrong tonic quality: Em7 A7 Dm7",
+        response: { code: trio("Em7 A7 Dm7 Dm7") },
         expect: "fail",
         feedback: ["rubric.unmet"],
       },

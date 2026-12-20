@@ -120,3 +120,10 @@ export async function typeAtEnd(page: Page, text: string): Promise<void> {
   await page.keyboard.press("ControlOrMeta+End");
   await page.keyboard.type(text);
 }
+
+/** A new learner chooses the full Studio in the same live sketch. */
+export async function allStudioTools(page: Page) {
+  const all = page.getByTestId("studio-tools").getByRole("radio", { name: "All tools" });
+  if (!(await all.isChecked())) await all.click();
+  await expect(all).toBeChecked();
+}

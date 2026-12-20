@@ -236,11 +236,11 @@ describe("a checkpoint and a capstone", () => {
   });
 
   test("checking the same capstone version again is practice: its rules count once", async () => {
-    // The fixture's C0 has no brief: this one test runs on the real course, seeded past U02.CP (C0 open).
+    // The fixture's C0 has no brief. Seed before C0's first draft, not after its release.
     const real = await harness({ dev: true, content: await realCourse(), now: "2026-11-11T12:00:00.000Z" });
     try {
       real.server.deps.repos.profile.patch({ timezone: "UTC" });
-      expect((await real.json("POST", "/api/dev/seed", { point: "after U02.CP" })).status).toBe(200);
+      expect((await real.json("POST", "/api/dev/seed", { point: "C0 ready" })).status).toBe(200);
       const made = await real.json<{ sketch: { id: string } }>("POST", "/api/sketches", {
         ...SKETCH,
         originKind: "capstone",
@@ -262,10 +262,12 @@ describe("a checkpoint and a capstone", () => {
       const rubricRows = () =>
         get<{ n: number }>(
           real.server.deps.repos.db,
-          "SELECT COUNT(*) AS n FROM evidence WHERE source_id = ?",
-          `C0:${sk}#v1`,
+          "SELECT COUNT(*) AS n FROM evidence WHERE instr(source_id, ?) = 1",
+          `C0:${sk}#v1/C0.S1/`,
         )?.n ?? 0;
       expect((await checkTrack()).status).toBe(200);
+      expect(real.server.deps.repos.mastery.hasEvidenceFrom(`C0:${sk}#v1`)).toBe(true);
+      expect(real.server.deps.repos.mastery.hasEvidenceFrom(`C0:${sk}#v2`)).toBe(false);
       const once = rubricRows();
       expect(once).toBeGreaterThan(0);
       const again = await checkTrack();

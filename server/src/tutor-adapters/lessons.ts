@@ -12,8 +12,8 @@ import type {
   StepDef,
   TestCase,
 } from "@oak/content-kit";
-import { stripMarkers } from "@oak/content-kit";
-import { signatureOf } from "@oak/theory";
+import { drawExerciseParams, resolveExerciseParams, stripMarkers } from "@oak/content-kit";
+import { METERS, signatureOf, tempoOfCode } from "@oak/theory";
 import type { ContentIndex } from "../content/index.ts";
 import type { Repos } from "../db/repos/index.ts";
 import type { StoredTranscription } from "../db/repos/library.ts";
@@ -33,11 +33,19 @@ import type { LessonContextPort } from "../tutor/ports.ts";
 import type { CheckLike } from "../tutor/review-facts.ts";
 import { revisionCountFor } from "../tutor/reviews.ts";
 import type { SubjectRef } from "../tutor/types.ts";
+import { releasePairAt } from "./release-pair.ts";
 import type { ReviewFactsPort, ReviewW7Port } from "./review-facts.ts";
 import { songOfCapstone, type W7ViewPlan, w7PlanFor } from "./review-facts-w7.ts";
 
 /** One version of a two-version capstone (AC1) as the review reads it. */
-type VersionCode = { id: "a" | "b"; label: string; code: string };
+type VersionCode = {
+  id: "a" | "b";
+  label: string;
+  code: string;
+  key: KeySpec | null;
+  meter: MeterId | null;
+  bpm: number | null;
+};
 
 /** A reviewed piece before its facts: a capstone's (Wave 7: its plan's inputs and AC1's versions) or a transcription's. */
 interface CapstoneReviewSource {
@@ -57,6 +65,14 @@ interface CapstoneReviewSource {
  */
 export function localStepId(lessonId: string, stepId: string): string {
   return stepId.startsWith(`${lessonId}/`) ? stepId.slice(lessonId.length + 1) : stepId;
+}
+
+function musicOf(
+  piece: { meter?: MeterId | null; key?: KeySpec | null; bpm?: number | null } | null | undefined,
+) {
+  return piece?.meter
+    ? { music: { meter: piece.meter, key: keyText(piece.key), bpm: piece.bpm ?? null } }
+    : {};
 }
 
 export function keyText(key: KeySpec | null | undefined): string | null {
@@ -93,7 +109,11 @@ function starterOf(ex: Exercise): string | null {
 function hintsOf(ex: Exercise, solutions: readonly string[]): StepSource["hints"] {
   if (ex.hints === null) return null;
   const [a, b, c, d] = ex.hints;
-  const reveal = d === "auto" ? (solutions[0] ?? "Show the solution.") : (d.patch ?? d.text);
+  const fallback =
+    ex.kind === "dictation" && ex.stimulus.src === "generator"
+      ? "Use the answer shown in this exercise. Each new draw plays a different line."
+      : "Show the solution.";
+  const reveal = d === "auto" ? (solutions[0] ?? fallback) : (d.patch ?? d.text);
   return [a.text, b.text, c.text, reveal];
 }
 
@@ -177,6 +197,9 @@ export function answerKindOf(step: StepDef, ex: Exercise | undefined): string | 
  */
 export function referenceAnswers(ex: Exercise | undefined): string[] {
   if (ex === undefined) return [];
+  // A generated dictation's static reference is a content validation
+  // example, never the answer to this learner's particular draw.
+  if (ex.kind === "dictation" && ex.stimulus.src === "generator") return [];
   const out: string[] = [];
   if ("reference" in ex && ex.reference !== undefined && ex.reference !== null && "solutions" in ex.reference)
     out.push(...(ex.reference as { solutions: string[] }).solutions);
@@ -264,12 +287,19 @@ export function responseText(r: TestCase["response"]): string | null {
   return null;
 }
 
-export function stepSource(lessonId: string, step: StepDef): StepSource {
-  const ex = step.exercise;
+export function stepSource(lessonId: string, step: StepDef, seriesNo = 0): StepSource {
+  let ex = step.exercise;
+  let orderedKey: string | null = null;
+  if (ex?.kind === "all" && ex.listeningRetakes) {
+    ex = resolveExerciseParams(ex, drawExerciseParams(ex, `${lessonId}/${ex.id}`, seriesNo));
+    // Keep repeated answers in the reveal. The solution guard below de-duplicates them.
+    orderedKey = ex.parts.map((part, i) => `${i + 1}. ${referenceAnswers(part).join(", ")}`).join("\n");
+  }
   const solutions = referenceAnswers(ex);
   const rubric =
     ex !== undefined && "rubric" in ex && Array.isArray(ex.rubric)
-      ? (ex.rubric as { label: string; required: boolean }[]).map((r) => ({
+      ? (ex.rubric as { id: string; label: string; required: boolean }[]).map((r) => ({
+          id: r.id,
           label: r.label,
           required: r.required,
         }))
@@ -292,7 +322,7 @@ export function stepSource(lessonId: string, step: StepDef): StepSource {
     starterCode: ex === undefined ? null : starterOf(ex),
     constraints,
     rubric,
-    hints: ex === undefined ? null : hintsOf(ex, solutions),
+    hints: ex === undefined ? null : hintsOf(ex, orderedKey ? [orderedKey] : solutions),
     knownMistakes:
       ex?.tests
         .filter((t) => t.expect === "fail")
@@ -309,6 +339,12 @@ export function stepSource(lessonId: string, step: StepDef): StepSource {
 /** Unit songs (contracts §5.11 rule 19): the song a lesson is in, as `LessonSource.song`. */
 export interface LessonSongPort {
   songOf(lessonId: string): LessonSong | null;
+}
+
+/** Adaptive learning: top confusion pairs injected on finished drill debriefs and Practice general chats. */
+export interface ConfusionLookupPort {
+  forFamily(familyId: string): readonly { familyId: string; a: string; b: string; count: number }[];
+  top(): readonly { familyId: string; a: string; b: string; count: number }[];
 }
 
 /**
@@ -336,7 +372,19 @@ export class LessonContextAdapter implements LessonContextPort {
     private readonly w7?: ReviewW7Port,
     /** Unit songs: the song a lesson is in; absent: no lesson carries a song. */
     private readonly songs?: LessonSongPort,
+    /** Adaptive learning: top confusion pairs for debriefs and practice help; absent: omitted. */
+    private readonly confusions?: ConfusionLookupPort,
   ) {}
+
+  editorBpm(code: string, meter: string): number | null {
+    return Object.hasOwn(METERS, meter) ? tempoOfCode(code, meter as MeterId) : null;
+  }
+
+  pulse(meter: string) {
+    if (!Object.hasOwn(METERS, meter)) return null;
+    const { tempoUnit: unit, unitsPerBar } = METERS[meter as MeterId];
+    return { unit, unitsPerBar };
+  }
 
   async lesson(lessonId: string): Promise<LessonSource | null> {
     const def = this.content.lessonDef(lessonId);
@@ -369,6 +417,10 @@ export class LessonContextAdapter implements LessonContextPort {
     if (this.content.checkpointMeta(lessonId) !== null) return null;
     const step = this.content.stepDef(lessonId, localStepId(lessonId, stepId));
     if (step === null) return null;
+    const series =
+      step.exercise?.kind === "all" && step.exercise.listeningRetakes
+        ? (this.repos.lessons.stepState(lessonId, step.id)?.seriesNo ?? 0)
+        : 0;
     // Wave 4 (wave4.md §5.6): the key the step is in, the exercise's own, else the lesson's.
     const key = keyText(step.exercise?.key ?? this.content.lessonDef(lessonId)?.key ?? null);
     // Wave 6: a step that changes key carries its key plan (contracts §6.8), each key with the bar it starts on, and
@@ -379,7 +431,8 @@ export class LessonContextAdapter implements LessonContextPort {
     const plan = (ex?.keyPlan ?? []).map((e) => ({ bar: e.bar, key: keyText(e.key) as string }));
     const lessonMeter = this.content.lessonDef(lessonId)?.meter ?? null;
     return {
-      ...stepSource(lessonId, step),
+      ...stepSource(lessonId, step, series),
+      ...(typeof step.exercise?.bpm === "number" ? { bpm: step.exercise.bpm } : {}),
       key,
       ...(plan.length > 1 ? { keyPlan: plan } : {}),
       ...(ex?.meter !== undefined && ex.meter !== lessonMeter ? { meter: ex.meter } : {}),
@@ -393,33 +446,72 @@ export class LessonContextAdapter implements LessonContextPort {
   }
 
   async subject(ref: SubjectRef): Promise<SubjectFacts> {
+    const checkpointClosed = "Do this checkpoint on your own. The tutor opens again after you hand it in.";
+    const activeCheckpoint = this.repos.checkpoints.allAttempts().some((a) => !a.finishedAt);
     const open = (title: string | null, extra: Partial<SubjectFacts> = {}): SubjectFacts => ({
-      tutorOpen: true,
-      closedReason: null,
+      tutorOpen: !activeCheckpoint,
+      closedReason: activeCheckpoint ? checkpointClosed : null,
       title,
       released: null,
       transcriptionSource: null,
       ...extra,
     });
     switch (ref.subjectKind) {
-      case "checkpoint":
+      case "checkpoint": {
+        const title = this.content.checkpointMeta(ref.subjectId)?.title ?? null;
+        // A new attempt closes the debrief again, even if an earlier attempt passed.
+        const last = this.repos.checkpoints.attempts(ref.subjectId).at(-1);
+        if (last?.finishedAt) return open(title);
         return {
-          ...open(this.content.checkpointMeta(ref.subjectId)?.title ?? null),
+          ...open(title),
           tutorOpen: false,
-          closedReason: "Checkpoints are done on your own: the tutor opens again afterwards.",
+          closedReason: checkpointClosed,
         };
-      case "drill":
+      }
+      case "drill": {
+        // A family ID says nothing about whether this particular set has finished.
+        const session = this.repos.srs.drill(ref.subjectId);
+        const title =
+          (session?.familyIds ?? [ref.subjectId])
+            .map((id) => this.content.family(id)?.title)
+            .filter(Boolean)
+            .join(" · ") || null;
+        if (session?.finishedAt) {
+          const pairs = (session.familyIds ?? [])
+            .flatMap((fid) => this.confusions?.forFamily(fid) ?? [])
+            .slice(0, 2);
+          return open(title, pairs.length > 0 ? { topConfusions: pairs } : {});
+        }
         return {
-          ...open(this.content.family(ref.subjectId)?.title ?? null),
+          ...open(title),
           tutorOpen: false,
           closedReason: "The tutor is off during drill trials.",
         };
+      }
       case "lesson":
         return open(this.content.lessonTitle(ref.subjectId));
-      case "capstone":
+      case "capstone": {
+        const project = this.repos.capstones.get(ref.subjectId);
+        const sketch = project?.sketchId ? this.repos.sketches.get(project.sketchId) : null;
+        const saved = sketch ? this.repos.sketches.version(sketch.id, sketch.currentVersion) : null;
+        const def = this.content.capstoneDef(ref.subjectId);
         return open(this.content.capstoneMeta(ref.subjectId)?.title ?? null, {
-          released: this.repos.capstones.get(ref.subjectId)?.status === "released",
+          ...(def?.brief
+            ? {
+                brief: {
+                  prompt: def.brief.prompt,
+                  rubric: def.brief.rubric.map(({ id, label, required }) => ({ id, label, required })),
+                },
+              }
+            : {}),
+          ...musicOf({
+            meter: saved?.meter ?? def?.meter ?? null,
+            key: saved?.key ?? def?.key ?? null,
+            bpm: saved?.bpm ?? null,
+          }),
+          released: project?.status === "released",
         });
+      }
       case "track": {
         const track = this.content.source.syllabus.tracks.find((t) => t.id === ref.subjectId);
         const released = (track?.capstones ?? []).some(
@@ -430,11 +522,30 @@ export class LessonContextAdapter implements LessonContextPort {
       case "transcription": {
         const t = this.repos.transcriptions.get(ref.subjectId);
         return open(t?.title ?? null, {
+          ...musicOf(t),
+          ...(t?.sourceKind !== "own-audio" && t?.ladderLevel != null ? { ladderLevel: t.ladderLevel } : {}),
+          transcriptionDone: t?.status === "done",
           transcriptionSource: t === null ? null : t.sourceKind === "own-audio" ? "own-audio" : "ladder",
         });
       }
-      case "sketch":
-        return open(this.repos.sketches.get(ref.subjectId)?.title ?? null);
+      case "sketch": {
+        const sketch = this.repos.sketches.get(ref.subjectId);
+        const version = sketch ? this.repos.sketches.version(sketch.id, sketch.currentVersion) : null;
+        return open(sketch?.title ?? null, musicOf(version));
+      }
+      case "general": {
+        if (ref.subjectId === "practice") {
+          const pairs = (this.confusions?.top() ?? []).slice(0, 2);
+          return open("Practice", pairs.length > 0 ? { topConfusions: pairs } : {});
+        }
+        if (ref.subjectId.startsWith("practice:")) {
+          const famId = ref.subjectId.slice("practice:".length);
+          const famTitle = this.content.family(famId)?.title ?? famId;
+          const pairs = (this.confusions?.forFamily(famId) ?? []).slice(0, 2);
+          return open(famTitle, pairs.length > 0 ? { topConfusions: pairs } : {});
+        }
+        return open(null);
+      }
       default:
         return open(null);
     }
@@ -443,7 +554,7 @@ export class LessonContextAdapter implements LessonContextPort {
   async review(ref: SubjectRef, target: ReviewTarget | null = null): Promise<ReviewSource | null> {
     const source: CapstoneReviewSource | null =
       ref.subjectKind === "capstone"
-        ? this.#capstoneReview(ref.subjectId, target?.kind === "album" ? target : null)
+        ? this.#capstoneReview(ref.subjectId, target?.kind === "transcription" ? null : target)
         : ref.subjectKind === "transcription"
           ? this.#transcriptionReview(ref.subjectId, target?.kind === "transcription" ? target.version : null)
           : null;
@@ -457,12 +568,13 @@ export class LessonContextAdapter implements LessonContextPort {
       w7 = w7PlanFor(def, song, melody);
     }
     // Wave 4: what Oak's analysis found in the reviewed code, so every comment can point at a real bar.
-    const factsOf = (code: string) =>
+    const factsOf = (code: string, setting?: VersionCode) =>
       this.facts === undefined
         ? Promise.resolve(null)
         : this.facts(code, {
-            key: source.key,
-            meter: source.meter,
+            key: setting ? setting.key : source.key,
+            meter: setting ? setting.meter : source.meter,
+            defaultBpm: setting ? setting.bpm : (source.source.music?.bpm ?? null),
             checks: source.checks ?? null,
             pickup: source.pickup === true,
             ...(w7 === null ? {} : { w7 }),
@@ -473,12 +585,16 @@ export class LessonContextAdapter implements LessonContextPort {
     const vs = source.versions ?? [];
     if (vs.length >= 2) {
       const versions: ReviewVersion[] = [];
-      for (const v of vs) versions.push({ ...v, facts: await factsOf(v.code) });
+      for (const v of vs)
+        versions.push({
+          id: v.id,
+          label: v.label,
+          code: v.code,
+          ...musicOf(v),
+          facts: await factsOf(v.code, v),
+        });
       const [a, b] = vs as [VersionCode, VersionCode];
-      const versionsCompared =
-        this.w7 === undefined
-          ? null
-          : await this.w7.compare(a.code, b.code, { key: source.key, meter: source.meter });
+      const versionsCompared = this.w7 === undefined ? null : await this.w7.compare(a.code, b.code, a, b);
       const lengths = versions.map((v) => v.facts?.bars ?? 0);
       const totalBars = Math.max(source.source.totalBars ?? 0, ...lengths) || source.source.totalBars;
       return { ...source.source, totalBars, facts, target: source.target, versions, versionsCompared };
@@ -487,12 +603,12 @@ export class LessonContextAdapter implements LessonContextPort {
   }
 
   /**
-   * The capstone's piece: the album version the review is about (Wave 4: `albumTrackId` + `albumVersion`), else
-   * the capstone's current draft.
+   * Bind an album or draft review to the version the learner saw when they asked.
+   * An older client can omit a target to ask about the current draft.
    */
   #capstoneReview(
     id: string,
-    target: { trackId: string; version: number } | null,
+    target: Exclude<ReviewTarget, { kind: "transcription" }> | null,
   ): CapstoneReviewSource | null {
     const meta = this.content.capstoneMeta(id);
     const row = this.repos.capstones.get(id);
@@ -500,13 +616,23 @@ export class LessonContextAdapter implements LessonContextPort {
     let sketchId = row.sketchId;
     let sketchVersion: number | null = null;
     let reviewTarget: ReviewTarget | null = null;
-    if (target !== null) {
+    if (target?.kind === "album") {
       const track = this.repos.album.track(target.trackId);
       const v = track?.capstoneId === id ? this.repos.album.version(target.trackId, target.version) : null;
       if (v === null || v === undefined) return null;
       sketchId = v.sketchId;
       sketchVersion = v.sketchVersion;
-      reviewTarget = { kind: "album", trackId: target.trackId, version: target.version };
+      reviewTarget = target;
+    } else if (target?.kind === "draft") {
+      // AC1 has two distinct drafts. Both must belong to this capstone.
+      if (
+        target.sketchId !== row.sketchId &&
+        !this.repos.capstoneVersions.of(id).some((v) => v.sketchId === target.sketchId)
+      )
+        return null;
+      sketchId = target.sketchId;
+      sketchVersion = target.version;
+      reviewTarget = target;
     }
     if (sketchId === null) return null;
     const sketch = this.repos.sketches.get(sketchId);
@@ -515,16 +641,25 @@ export class LessonContextAdapter implements LessonContextPort {
     if (version === null) return null;
     const def = this.content.capstoneDef(id);
     const authored = def?.brief?.rubric ?? [];
-    const results = row.lastResult?.rubric ?? [];
+    // The accepted version and a later draft share a project, not a check.
+    // Never use the current draft's verdicts or analysis on an older release.
+    const checked =
+      row.checked?.sketchId === sketch.id && row.checked.version === version.version ? row.lastResult : null;
+    const results = checked?.rubric ?? [];
     const rubric = authored.map((r) => ({
       label: r.label,
       required: r.required,
-      met: results.find((x) => x.ruleId === r.id)?.ok ?? false,
+      met: results.find((x) => x.ruleId === r.id)?.ok ?? null,
     }));
-    const analysis = version.analysis ?? row.lastResult?.analysis ?? null;
+    const analysis = version.analysis ?? checked?.analysis ?? null;
     return {
       source: {
         title: sketch.title,
+        ...musicOf({
+          meter: version.meter ?? def?.meter ?? null,
+          key: version.key ?? def?.key ?? null,
+          bpm: version.bpm,
+        }),
         code: version.code,
         brief: def?.brief?.prompt ?? meta.objective,
         analysis: analysisText(analysis),
@@ -550,30 +685,48 @@ export class LessonContextAdapter implements LessonContextPort {
 
   /**
    * Wave 7 (AC1, `CapstoneDef.versions`): the code of each version, labelled as the brief labels it. A released
-   * track holds version one as album version 1 and version two as album version 2 (the capstone engineer's
-   * release); a draft reads the latest save of each version (`capstone_versions`). Fewer than two: none.
+   * track uses the pair at that release. A draft reads the named save and its companion (`capstone_versions`).
    */
   #versionCodes(
     id: string,
     def: CapstoneDef | null,
-    target: { trackId: string; version: number } | null,
+    target: Exclude<ReviewTarget, { kind: "transcription" }> | null,
   ): { versions?: VersionCode[] } {
     const defs = (def as { versions?: { id: string; label?: string }[] } | null)?.versions ?? [];
     if (defs.length < 2) return {};
+    const pair =
+      target?.kind === "album"
+        ? releasePairAt(this.repos.album.versions(target.trackId), target.version)
+        : null;
+    if (target?.kind === "album" && !pair) return {};
+    const drafts = this.repos.capstoneVersions.of(id);
+    const shared = drafts.length === 2 && drafts[0]?.sketchId === drafts[1]?.sketchId;
+    if (
+      target?.kind === "draft" &&
+      !drafts.some((v) => v.sketchId === target.sketchId && (!shared || v.sketchVersion === target.version))
+    )
+      return {};
     const out: VersionCode[] = [];
     defs.forEach((d, i) => {
       const vid = d.id === "a" || d.id === "b" ? d.id : null;
       if (vid === null) return;
-      let code: string | null = null;
-      if (target !== null) {
-        const v = this.repos.album.version(target.trackId, i + 1);
-        if (v) code = this.repos.sketches.version(v.sketchId, v.sketchVersion)?.code ?? null;
-      }
-      if (code === null) {
-        const row = this.repos.capstoneVersions.of(id).find((r) => r.versionId === vid);
-        if (row) code = this.repos.sketches.version(row.sketchId, row.sketchVersion)?.code ?? null;
-      }
-      if (code !== null) out.push({ id: vid, label: d.label ?? `Version ${vid}`, code });
+      const ref = pair ? pair[i] : drafts.find((v) => v.versionId === vid);
+      if (!ref) return;
+      const at =
+        !shared && target?.kind === "draft" && target.sketchId === ref.sketchId
+          ? target.version
+          : ref.sketchVersion;
+      const save = this.repos.sketches.version(ref.sketchId, at);
+      if (!save) return;
+      const meter = save.meter ?? def?.meter ?? null;
+      out.push({
+        id: vid,
+        label: d.label ?? `Version ${vid}`,
+        code: save.code,
+        meter,
+        key: save.key ?? def?.key ?? null,
+        bpm: (meter && tempoOfCode(save.code, meter)) ?? save.bpm,
+      });
     });
     return out.length >= 2 ? { versions: out } : {};
   }
@@ -685,6 +838,7 @@ export class LessonContextAdapter implements LessonContextPort {
     const reference = t.sourceKind !== "own-audio" && passed ? t.hiddenCode : null;
     const checklist = Object.entries(t.checklist).map(([item, score]) => `${item}: ${score}/2`);
     const source: ReviewSource = {
+      ...musicOf(t),
       title: t.title,
       code: latest.code,
       brief:

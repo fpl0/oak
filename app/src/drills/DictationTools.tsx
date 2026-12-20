@@ -33,11 +33,13 @@ export function DictationTools({
   trial,
   mine,
   player,
+  presenting = false,
   onSourceHeard,
 }: {
   trial: Trial;
   mine: MineNote[] | null;
   player: ReturnType<typeof usePlanPlayer>;
+  presenting?: boolean;
   /** A/B played the source again (a replay). */
   onSourceHeard(): void;
 }) {
@@ -48,32 +50,47 @@ export function DictationTools({
       className="flex flex-wrap items-center gap-2 rounded-control border border-border bg-surface-2 px-3 py-2"
       data-testid="dictation-tools"
     >
-      <span className="text-sm text-text-2">Check by ear:</span>
+      <span className="text-sm font-medium">Check by ear</span>
       <Button
         size="sm"
-        disabled={!mine}
-        onClick={() => mine && player.play("mine", minePlan(trial, mine))}
+        disabled={presenting || (!mine && player.playing !== "mine")}
+        onClick={() => {
+          if (player.playing === "mine") player.stop();
+          else if (mine) player.play("mine", minePlan(trial, mine));
+        }}
         data-testid="play-mine"
+        data-drill-audition=""
       >
-        {player.playing === "mine" ? "Playing yours…" : "Play mine"} <Kbd>P</Kbd>
+        {player.playing === "mine" ? "Stop mine" : "Play mine"} <Kbd>P</Kbd>
       </Button>
-      {Array.from({ length: bars }, (_, b) => (
-        <Button
-          key={b}
-          size="sm"
-          variant="ghost"
-          disabled={!mine}
-          aria-label={`A/B bar ${b + 1}: the tune's bar, then yours`}
-          onClick={() => {
-            if (!mine) return;
-            onSourceHeard();
-            player.play(`ab${b}`, abBarPlan(trial, mine, b));
-          }}
-        >
-          {player.playing === `ab${b}` ? `Bar ${b + 1}: A, then B…` : `A/B bar ${b + 1}`}
-        </Button>
-      ))}
+      {Array.from({ length: bars }, (_, b) => {
+        const active = player.playing === `ab${b}`;
+        const both = !mine || minePlan(trial, mine, b).events.length > 0;
+        const action = `${both ? "A/B" : "Hear"} bar ${b + 1}`;
+        return (
+          <Button
+            key={b}
+            size="sm"
+            variant="ghost"
+            disabled={presenting || (!mine && !active)}
+            data-drill-audition=""
+            aria-label={
+              active ? `Stop ${action}` : `${action}. ${both ? "The tune, then yours" : "The tune only"}`
+            }
+            onClick={() => {
+              if (active) player.stop();
+              else if (mine) player.play(`ab${b}`, abBarPlan(trial, mine, b), onSourceHeard);
+            }}
+          >
+            {active ? `Stop ${action}` : action}
+          </Button>
+        );
+      })}
       {!mine && <span className="text-sm text-text-3">Enter a note to hear yours.</span>}
+      <p className="basis-full text-sm text-text-2">
+        A/B plays the tune first, then your bar. With no notes in that bar, you hear the tune alone.
+        {trial.cue.replays >= 0 ? " Each listen to the tune uses one replay. Play mine is unlimited." : ""}
+      </p>
     </section>
   );
 }

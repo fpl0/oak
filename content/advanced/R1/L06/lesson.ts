@@ -14,11 +14,11 @@
 // - owner W5 item 3: a drum playing every eighth of the bar fails (every sixteenth included, and extra hits
 //   between eighths); sparse even parts such as a kick on 1 and 3 and a snare on 2 and 4 may share the line;
 // - with `group: [3, 3, 2]`, the hits on 1, the "and" of 2 and 4 must each be a different drum from the hit before
-//   them, or the loudest hit of the bar, in three bars of four (Oak's call).
+//   them, or the loudest hit of its drum, in three bars of four (Oak's call).
 //
 // The corrections-pass standard (AUTHORING §20.2) on every graded step: the reference, three other right answers,
 // the unchanged starter, a wrong answer that uses the right tool and fails on the effect (the hats moved but left
-// with the kick on 1; accents written with `.velocity()` but quieter than the kick), and the fidelity pins of
+// with the kick on 1; flat-velocity hats with no accent on the group starts), and the fidelity pins of
 // content/validate/pins/R1.L06.ts (the hats kept on every eighth fails; toms and a ride pass; 2+3+3 fails; accents
 // by `.velocity()` pass). Feedback below rung 4 never names the answer.
 import { defineLesson, type HintLadder, type RubricRule } from "@oak/content-kit";
@@ -36,7 +36,7 @@ const ladder = (nudge: string, pointer: string, partial: string): HintLadder => 
 
 const kick = (steps: string, tail = "") => `kick: s("${steps}")${tail}`;
 const snare = (steps: string, tail = "") => `snare: s("${steps}")${tail}`;
-const hats = (steps: string, tail = "") => `hats: s("${steps}")${tail}`;
+const hats = (steps: string, tail = ".gain(.55)") => `hats: s("${steps}")${tail}`;
 const plain = (starter: string) => starter.replace(/[⟪⟫]/g, "");
 
 /** The bass on the kick of the S4 groove: E on 1 and on the "and" of 3. */
@@ -80,7 +80,7 @@ const FROM_BOTTOM = code(
 
 const S4_KICK = kick("bd ~ ~ ~ ~ ~ ~ ~ ~ ~ bd ~ ~ ~ ~ ~");
 const S4_SNARE = snare("~ ~ ~ ~ sd ~ ~ ~ ~ ~ ~ ~ sd ~ ~ sd");
-const HATS_STARTER = code(S4_KICK, S4_SNARE, `hats: s("⟪hh*8⟫")`, BASS);
+const HATS_STARTER = code(S4_KICK, S4_SNARE, `hats: s("⟪hh*8⟫").gain(.55)`, BASS);
 const hatsAnswer = (line: string) => code(S4_KICK, S4_SNARE, line, BASS);
 /** The four eighths the kick and the snare leave: the "and" of 1, the "and" of 2, beat 3, the "and" of 4. */
 const GAP_HATS = "~ ~ hh ~ ~ ~ hh ~ hh ~ ~ ~ ~ ~ hh ~";
@@ -92,8 +92,13 @@ const HATS_SOLUTION = hatsAnswer(hats(GAP_HATS));
 const S5_KICK = "bd ~ ~ ~ ~ ~ ~ ~ ~ ~ bd ~ ~ ~ ~ ~";
 const S5_SNARE = "~ ~ ~ ~ sd ~ ~ ~ ~ ~ ~ ~ ~ ~ sd ~";
 const S5_HATS = "~ hh hh hh ~ hh hh hh hh hh ~ hh hh hh ~ hh";
-const GROUP_STARTER = code(`kick: s("⟪${S5_KICK}⟫")`, `snare: s("⟪${S5_SNARE}⟫")`, `hats: s("⟪${S5_HATS}⟫")`);
-const groups = (k: string, s: string, h: string, hatTail = "") => code(kick(k), snare(s), hats(h, hatTail));
+const GROUP_STARTER = code(
+  `kick: s("⟪${S5_KICK}⟫")`,
+  `snare: s("⟪${S5_SNARE}⟫")`,
+  `hats: s("⟪${S5_HATS}⟫").gain(.55)⟪⟫`,
+);
+const groups = (k: string, s: string, h: string, hatTail = ".gain(.55)") =>
+  code(kick(k), snare(s), hats(h, hatTail));
 /** A kick on the "and" of 2 and a snare on 4, where the hats were. */
 const GROUP_SOLUTION = groups(
   "bd ~ ~ ~ ~ ~ bd ~ ~ ~ bd ~ ~ ~ ~ ~",
@@ -117,7 +122,7 @@ const ONE_LINE_LABEL =
 const ONE_LINE = LINEAR_RULE({ minHitsPerBar: 6 }, ONE_LINE_LABEL, "one-line");
 const THREE_THREE_TWO = LINEAR_RULE(
   { group: [3, 3, 2] },
-  "The drums still take turns, and in most bars the hits on 1, the and of 2 and 4 are each a new drum or the loudest hit of the bar",
+  "The drums still take turns, and in most bars the hits on 1, the and of 2 and 4 are each a new drum or the loudest hit of its drum",
   "three-three-two",
 );
 
@@ -132,7 +137,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "R1.L06",
-  version: 2,
+  version: 6,
   title: "One Drummer, One Line",
   objective: "I can write a beat where no two drums hit together, one line handed from drum to drum.",
   key: { tonic: "E", mode: "minor" },
@@ -154,13 +159,15 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "together-or-in-turn",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Two grooves over the same bass and the same kick. Listen for any moment where two drums hit at once, and notice which groove never has one.",
+          "Follow the hi-hat against the kick. Do they ever strike together? In the busier groove, listen for a gap where another drum takes the hat’s place.",
         skills: [{ skill: "R14", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Say the first beat slowly in four slots. Give each slot to the drum you heard. Does any slot need two sounds? Check each drum row on the roll.",
         items: [
           {
             code: ORDINARY,
@@ -183,12 +190,12 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Both grooves keep every drum to its own places. One was built from the top: a cymbal figure first, then the kick and snare in its holes. The other was built from the bottom: kick and snare first, hats in what is left. Pick the one built from the cymbal.",
+          "Tap the sixteenths through each groove. Which version leaves some of those places empty, even when you count the cymbal?",
         skills: [{ skill: "R14", w: 1 }],
         hints: ladder(
-          "Listen to the cymbal in each card: is it the part you would hum, or a tick filling every gap?",
-          "In one card the cymbal plays a figure with holes of its own and the kick and snare are few; in the other the kick and snare make a busy pattern and the hats fill every place around it.",
-          "The card built from the cymbal has fewer kick and snare hits, and its cymbal is louder than its drums.",
+          "Listen to the silence between the cymbal hits. Does another drum fill every gap?",
+          "Follow the first beat of each groove. Count four sixteenths within that beat.",
+          "Listen for a rest right after the first ride hit. The kick enters on the third sixteenth.",
         ),
         stimulus: { src: "code", code: FROM_BOTTOM, bars: 2, showCode: false },
         cue: { context: "none", countInBars: 0, click: false, replays: -1 },
@@ -196,14 +203,14 @@ export default defineLesson({
           ui: "choice",
           layout: "audio-cards",
           options: [
-            { id: "bottom", label: "Card A", audio: FROM_BOTTOM },
-            { id: "top", label: "Card B", audio: FROM_TOP },
+            { id: "bottom", label: "Card A", audio: FROM_BOTTOM, audioBars: 2 },
+            { id: "top", label: "Card B", audio: FROM_TOP, audioBars: 2 },
           ],
         },
         correct: { choice: ["top"] },
         feedbackText: {
           "id.wrong":
-            "Listen to card A again: its kick and snare play a full pattern of their own, and soft hats fill every place they leave. That one grew from the bottom.",
+            "Not that card. Count four sixteenths inside beat 1 of each card and listen for whether every sixteenth has a hit—even a quiet hat—or whether a gap stays empty.",
         },
         tests: [
           { name: "the cymbal figure", response: { answer: { choice: ["top"] } }, expect: "pass" },
@@ -324,7 +331,9 @@ export default defineLesson({
           {
             name: "an open hat on beat 3, soft and loud",
             response: {
-              code: hatsAnswer(hats("~ ~ hh ~ ~ ~ hh ~ oh ~ ~ ~ ~ ~ hh ~", '.velocity("[1 .6]*8")')),
+              code: hatsAnswer(
+                hats("~ ~ hh ~ ~ ~ hh ~ oh ~ ~ ~ ~ ~ hh ~", '.velocity("[1 .6]*8").gain(.55)'),
+              ),
             },
             expect: "pass",
           },
@@ -386,8 +395,8 @@ export default defineLesson({
         ],
         code: { starter: GROUP_STARTER },
         reference: { solutions: [GROUP_SOLUTION], bars: 4 },
-        // Heard: the hit on each group start is a different drum from the hit before it, or the loudest of the bar.
-        // A 2+3+3 split, accents that stay quieter than the kick, or a kick added on top of a hat all fail.
+        // Heard: the hit on each group start is a different drum from the hit before it, or the loudest hit of its drum.
+        // A 2+3+3 split, flat-velocity hats with no accent, or a kick added on top of a hat all fail.
         matcher: { m: "rubric", rules: [THREE_THREE_TWO] },
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         hints: ladder(
@@ -457,7 +466,7 @@ export default defineLesson({
             feedback: ["rubric.unmet"],
           },
           {
-            name: "the right accents with .velocity, but the hats held under the kick by .gain(.6)",
+            name: "the right accents with .velocity, and the hats mixed under the kick with .gain(.6)",
             response: {
               code: groups(
                 S5_KICK,
@@ -465,6 +474,13 @@ export default defineLesson({
                 S5_HATS,
                 '.velocity("1 .5 .5 .5 1 .5 1 .5 .5 .5 1 .5 1 .5 1 .5").gain(.6)',
               ),
+            },
+            expect: "pass",
+          },
+          {
+            name: "flat-velocity hats mixed with .gain(.6): no accent on the starts",
+            response: {
+              code: groups(S5_KICK, S5_SNARE, S5_HATS, ".velocity(.7).gain(.6)"),
             },
             expect: "fail",
             feedback: ["rubric.unmet"],
@@ -553,7 +569,7 @@ export default defineLesson({
               code: make(
                 kick("bd ~ ~ ~ ~ ~ bd ~ ~ ~ ~ ~ bd ~ ~ ~"),
                 snare("~ ~ ~ sd ~ ~ ~ ~ ~ sd ~ ~ ~ sd ~ ~"),
-                hats("~ hh hh ~ hh hh ~ hh hh ~ hh hh ~ ~ hh hh", '.velocity("[.4 1]*8")'),
+                hats("~ hh hh ~ hh hh ~ hh hh ~ hh hh ~ ~ hh hh", '.velocity("[.4 1]*8").gain(.55)'),
               ),
             },
             expect: "pass",

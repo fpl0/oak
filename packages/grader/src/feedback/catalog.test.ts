@@ -4,10 +4,12 @@ import { isFeedbackId } from "@oak/content-kit";
 import {
   catalogSeverity,
   diag,
+  EXTRA_SLOTS,
   FEEDBACK_CATALOG,
   messagesOf,
   renderFeedback,
   sortDiagnostics,
+  unfilledSlots,
   unknownCodes,
 } from "./catalog.ts";
 
@@ -160,11 +162,29 @@ describe("feedback catalog", () => {
 });
 
 describe("rendering", () => {
+  test("tempo feedback relates the speed to the bar without writing the correction", () => {
+    for (const [id, got] of [
+      ["code.tempo", 60],
+      ["code.tempo-factor", 480],
+    ] as const) {
+      const text = renderFeedback(diag(id, { got, expected: 120, beats: 4 }));
+      expect(text).toContain(`${got} BPM`);
+      expect(text).toContain("120 BPM");
+      expect(text).toContain("4 beats");
+      expect(text).not.toContain("120/4");
+    }
+  });
+
   test("slots come from params, then from where; the pickup bar reads as 'Pickup'", () => {
     const d = diag("rhythm.missing", { role: " (snare)" }, { bar: 3, beatLabel: "2&" });
     expect(renderFeedback(d)).toBe("Bar 3, 2&: missing hit (snare).");
     expect(renderFeedback(diag("rhythm.missing", { role: "" }, { bar: 0, beatLabel: "3" }))).toBe(
       "Pickup, 3: missing hit.",
+    );
+    expect(renderFeedback(diag("code.mode-above", { what: "`.voicings()`" }))).toContain("`.voicings()`");
+    expect(renderFeedback(diag("code.mode-above", { what: "`.voicings()`" }))).not.toContain('mode("above")');
+    expect(renderFeedback(diag("melody.no-line", { line: "bass line", track: "" }))).toBe(
+      "No bass line found.",
     );
   });
   test("an exercise may override the text, never the code", () => {
@@ -219,5 +239,30 @@ describe("rendering", () => {
     expect(
       unknownCodes([diag("rhythm.missing"), { id: "rhythm.nope", severity: "info", params: {} }]),
     ).toEqual(["rhythm.nope"]);
+  });
+  test("unfilledSlots applies SLOT_DEFAULTS and EXTRA_SLOTS advertises guaranteed emitter params", () => {
+    const legacy = diag(
+      "melody.wrong-degree",
+      { got: "5", gotSyl: "sol", exp: "1", expSyl: "do" },
+      { bar: 2, beatLabel: "4" },
+    );
+    expect(unfilledSlots(legacy)).toEqual([]);
+    expect(EXTRA_SLOTS["spell.enharmonic"]).toContain("letter");
+  });
+  test("renderFeedback collapses accidental double trailing periods while preserving ellipses and ranges", () => {
+    expect(renderFeedback(diag("rubric.unmet", { label: "Tune", detail: "Add a melody." }))).toBe(
+      "Tune: Add a melody.",
+    );
+    expect(
+      renderFeedback(diag("rubric.unmet", { label: "Tune", detail: "Wait..." }), {
+        "rubric.unmet": "{label}: {detail}",
+      }),
+    ).toBe("Tune: Wait...");
+    expect(renderFeedback(diag("rubric.unmet", { label: "Tune", detail: "Wait... then play." }))).toBe(
+      "Tune: Wait... then play.",
+    );
+    expect(renderFeedback(diag("code.range-spacing", { text: "0..7", suggest: "0 .. 7" }))).toBe(
+      'Strudel reads "0..7" as one word, not a range. Put a space on each side of the dots: "0 .. 7".',
+    );
   });
 });

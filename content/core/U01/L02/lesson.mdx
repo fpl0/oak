@@ -1,11 +1,11 @@
 {/* U01.L02 Count to Four: prose only, one <Step> per step of lesson.ts. Code lives in lesson.ts. */}
 
 <Step id="S1">
-Heartbeat gave you four even beats to a bar. Counting them tells you which beat is which.
+Start counting in the middle of the loop. What makes you want to say “one” again?
 
 <Example id="hook" views="code,roll" autoplay />
 
-<OnPass>The crash: it comes once a bar and sends your count back to one. The three kicks after it carry the count on to four.</OnPass>
+<OnPass>The crash (`cr`) marks one. The hat line ends with a little space, so the crash has room to ring out. Listen again with the hats muted. Can you still find one?</OnPass>
 </Step>
 
 <Step id="S2">
@@ -23,7 +23,7 @@ The `~` has been in your loop since Hello, Loop. Here it sits where a kick used 
 </Step>
 
 <Step id="S4">
-Watch the roll while it loops: three kicks, and a gap the size of one beat.
+Count through the gap. Then try deleting `~` and run the shorter line once. Put `~` back. Which version leaves beat 3 empty?
 
 <Example id="gap-run" views="code,roll" />
 </Step>
@@ -33,11 +33,11 @@ One careful edit. The bar shares its length among however many words it holds, s
 
 <Editor exercise="silence-beat-3" />
 
-<OnPass>That `~` is a **rest**: a beat with no sound that still takes its place in the bar. The count goes on through it, which is why the snare on beat 4 still lands on 4.</OnPass>
+<OnPass>A **rest** (`~`) holds a place in time. Deleting a word makes the other words share the bar again. Replacing it with `~` keeps the snare on beat 4.</OnPass>
 </Step>
 
 <Step id="S6">
-Drummers rarely hit every beat equally hard. `.gain()` sets loudness from 0 (silent) to 1 (full). <CodeRef fn="gain" />
+A drummer’s hands rarely hit with equal force. `.gain()` controls loudness. Here, `1` leaves the level alone and `.5` turns it down. Listen once, then swap the first and third numbers. Where does your count want to start now? Choose **Restore starter** and play it again to answer both questions about the original beat. <CodeRef fn="gain" />
 
 <OnPass>A louder downbeat helps a band stay together: everyone can hear where 1 is.</OnPass>
 </Step>
@@ -51,7 +51,7 @@ Many pop and rock grooves stand on a kick that plays every other beat.
 </Step>
 
 <Step id="S8">
-In Heartbeat every beat needed a sound; now you choose which beats stay silent. Your beat from Heartbeat is in the editor, and it becomes your song's stop: the band hits once on beat 1 and leaves the rest of the bar to your drums. A crash or a louder `.gain()` can mark the 1, and any drum you have works: `bd`, `sd`, `hh`, `oh`, `cr`, `rd`, `cp`, `rim`.
+Your drums have a whole bar to themselves after the band hits beat 1. Try marking the start with `cr`, then leave two empty beats before an answer on 4. Move the answer to 3 and listen for the longer pause before the band returns.
 
 <Make exercise="groove-with-air" />
 

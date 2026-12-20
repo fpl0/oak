@@ -4,24 +4,28 @@
 import type { Calibration, MicGraph, MicSession } from "@oak/audio";
 import type { OakStrudel } from "@oak/strudel";
 import { closeMic, getMicGraph, openMic } from "../lib/mic.ts";
+import { inputDevice } from "../lib/mic-device.ts";
 import { getOak } from "../lib/oak.ts";
+
+export { inputDevice, setInputDevice } from "../lib/mic-device.ts";
 
 export interface VoiceAudio {
   oak: OakStrudel;
   calibration: Calibration;
 }
 
-/** Plays one sound at a context time on top of whatever plays (never stops the loop). */
+/** Plays one sound at a context time on top of whatever plays (never stops the loop). Returns a stop handle. */
 export function playAt(
   oak: OakStrudel,
   value: { s: string; note?: number; gain?: number },
   at: number,
   dur: number,
-): void {
-  oak.playEvents(
+): () => void {
+  const handle = oak.playEvents(
     { events: [{ at: 0, dur, value: { gain: 0.8, ...value } }], durationSec: dur, preload: [value.s] },
     { at, exclusive: false },
   );
+  return handle.stop;
 }
 
 /** A graph that opens `deviceId` unless told otherwise (AirPods mode: the built-in mic, contracts §8.6). */
@@ -40,15 +44,6 @@ function withDevice(g: MicGraph, deviceId: () => string | null): MicGraph {
 }
 
 let pending: Promise<VoiceAudio> | null = null;
-let device: string | null = null;
-
-/** The input the set-up chose (null: the system default). Measurements open this one. */
-export function setInputDevice(id: string | null): void {
-  device = id;
-}
-export function inputDevice(): string | null {
-  return device;
-}
 
 /** Call from a user gesture: it may create the adapter and resume the context. */
 export function voiceAudio(): Promise<VoiceAudio> {
@@ -59,7 +54,7 @@ export function voiceAudio(): Promise<VoiceAudio> {
     await oak.preload({ sounds: [{ s: "rim" }, { s: "piano" }] }).catch(() => undefined);
     const calibration = createCalibration({
       ctx: oak.ctx,
-      mic: withDevice(graph, () => device),
+      mic: withDevice(graph, inputDevice),
       playClick: (at) => playAt(oak, { s: "rim", gain: 0.9 }, at, 0.08),
       playTone: (midi, at, dur) => playAt(oak, { s: "sine", note: midi, gain: 0.35 }, at, dur),
     });
@@ -73,7 +68,7 @@ export function voiceAudio(): Promise<VoiceAudio> {
 
 /** Opens the chosen input through `lib/mic.ts`. */
 export function openInput(): Promise<MicSession> {
-  return openMic({ deviceId: device });
+  return openMic();
 }
 
 /** Closes whatever is open (leaving a screen mid-measurement). */

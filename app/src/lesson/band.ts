@@ -4,13 +4,14 @@
 // four-note chords and swings from U03 on). A checkpoint's Make plays the Band content/checkpoints.ts names for it
 // (`CHECKPOINT_MAKE_BANDS`), else the Band of its unit's last Make.
 import type { BandId, BandRef, CheckpointId, FlavourId, KeySpec, LessonDef, SessionId } from "@oak/api";
-import type { BandSetup } from "@oak/strudel";
+import { type BandSetup, straightenBandCode } from "@oak/strudel";
 import { type SongBand, songBandTracks } from "@oak/strudel/song-compose";
 import { bandById, bandCodeAt } from "../../../content/bands/index.ts";
 import { CHECKPOINT_MAKE_BANDS } from "../../../content/checkpoints.ts";
 import { courseGraph } from "../../../content/index.ts";
 import { atOrBefore } from "../../../content/lib/course.ts";
 import { keyArg } from "./model.ts";
+import type { SongMakeHost } from "./song-make.ts";
 
 /**
  * The Band a step plays. With `song` (a take step's Make inside its unit song, spec §5.3), the setup plays the song
@@ -39,6 +40,7 @@ export function songBandSetupOf(own: BandSetup | null, song: SongBand): BandSetu
     code: own?.code ?? "",
     followsLearnerKey: false,
     tracks: songBandTracks(song),
+    ...(own?.feel ? { feel: own.feel } : {}),
     song,
   };
 }
@@ -56,7 +58,8 @@ function plainBandSetupOf(
   const staged = bandCodeAt(def, flavour, (from) =>
     graph && at ? atOrBefore(graph, from as SessionId, at) : false,
   );
-  const code = staged.replaceAll("{{key}}", keyArg(o.key)).replaceAll("{{bpm}}", String(o.bpm));
+  const raw = staged.replaceAll("{{key}}", keyArg(o.key)).replaceAll("{{bpm}}", String(o.bpm));
+  const code = ref.feel === "straight" ? straightenBandCode(raw) : raw;
   if (!code) return null;
   return {
     band: ref.band as BandId,
@@ -64,6 +67,7 @@ function plainBandSetupOf(
     code,
     followsLearnerKey: ref.followsLearnerKey === true,
     tracks: [...(ref.tracks ?? def.roles)],
+    ...(ref.feel ? { feel: ref.feel } : {}),
   };
 }
 
@@ -71,8 +75,30 @@ function plainBandSetupOf(
  * The Band parts a step leaves out (`ui.band.tracks`), as a sketch's `band.mutes`: a Make saved over the drums
  * alone opens in Studio with the Band's bass and chords still muted, so it sounds as it did in the lesson.
  */
-export function bandMutesOf(setup: Pick<BandSetup, "tracks">): ("drums" | "bass" | "chords")[] {
-  return (["drums", "bass", "chords"] as const).filter((r) => !setup.tracks.includes(r));
+export function bandMutesOf(
+  setup: Pick<BandSetup, "tracks">,
+  muted?: ReadonlySet<string>,
+): ("drums" | "bass" | "chords")[] {
+  return (["drums", "bass", "chords"] as const).filter(
+    (r) => !setup.tracks.includes(r) || muted?.has(`band.${r}`),
+  );
+}
+
+/** Store the song even when the Make has no standalone Band (e.g. U13).
+ * The song's chosen style can differ from the profile's current Band style. */
+export function savedMakeBand(
+  plain: BandSetup | null,
+  take: Pick<SongMakeHost, "setup" | "unitId" | "takeIds"> | null,
+  muted?: ReadonlySet<string>,
+) {
+  const setup = take?.setup ?? plain;
+  if (!setup) return null;
+  return {
+    bandId: setup.band,
+    flavour: setup.flavour,
+    mutes: plain ? bandMutesOf(plain, take ? undefined : muted) : [],
+    ...(take ? { song: { unitId: take.unitId, takeIds: take.takeIds.slice(-256) } } : {}),
+  };
 }
 
 /** The Band of a lesson's Make (its last step that declares one). */

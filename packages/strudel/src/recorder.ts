@@ -81,7 +81,12 @@ export function createRecorder(deps: RecorderDeps): Recorder & { dispose(): void
     },
     record(opts) {
       if (active) return Promise.reject(new Error("@oak/strudel: a recording is already running"));
-      const mime = pickMimeType(opts.mimeType, (m) => MediaRecorder.isTypeSupported(m));
+      if (typeof MediaRecorder === "undefined")
+        return Promise.reject(new Error("@oak/strudel: MediaRecorder is not available"));
+      const mime =
+        typeof MediaRecorder.isTypeSupported === "function"
+          ? pickMimeType(opts.mimeType, (m) => MediaRecorder.isTypeSupported(m))
+          : undefined;
       const { delayS, durationS } = recordingWindow(opts, {
         playing: deps.playing(),
         cycle: deps.transport.cycle(),
@@ -145,6 +150,7 @@ export function createRecorder(deps: RecorderDeps): Recorder & { dispose(): void
                 blob: new Blob(chunks, { type }),
                 mime: type,
                 durationS: deps.ctx.currentTime - startedAt,
+                startAt: startedAt,
               });
             };
             recorder.start(250);

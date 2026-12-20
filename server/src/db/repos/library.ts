@@ -6,6 +6,8 @@ import {
   type AudioFile,
   DEFAULT_TRANSCRIPTION_SETTINGS,
   type Sketch,
+  SketchCoverMetadataSchema,
+  type SketchListing,
   type SketchVersion,
   type TakeState,
   type Transcription,
@@ -86,7 +88,16 @@ const toSketchVersion = (r: SketchVersionRow): SketchVersion => ({
 
 export class SketchesRepo {
   constructor(private readonly db: Db) {}
-  list(filter: { origin?: string; archived?: boolean } = {}): Sketch[] {
+  hasLessonSketch(id: string): boolean {
+    return (
+      get(
+        this.db,
+        "SELECT 1 FROM sketches WHERE origin_kind = 'lesson-make' AND origin_id = ? LIMIT 1",
+        id,
+      ) !== null
+    );
+  }
+  list(filter: { origin?: string; archived?: boolean; view?: "covers" | "flavours" } = {}): SketchListing[] {
     const where: string[] = [];
     const params: (string | number)[] = [];
     if (filter.origin !== undefined) {
@@ -97,11 +108,51 @@ export class SketchesRepo {
       where.push("archived = ?");
       params.push(int(filter.archived));
     }
-    return all<SketchRow>(
-      this.db,
-      `SELECT * FROM sketches ${where.length > 0 ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY updated_at DESC, id`,
-      ...params,
-    ).map(toSketch);
+    const tail = `${where.length > 0 ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY s.updated_at DESC, s.id`;
+    if (filter.view === "flavours") {
+      // Today's Band suggestions must remember *earlier* styles too. No
+      // version code, notes, analysis or song snapshots need to leave SQLite.
+      const rows = all<SketchRow & { flavours: string }>(
+        this.db,
+        `SELECT s.*, (SELECT json_group_array(DISTINCT json_extract(v.band_json, '$.flavour'))
+          FROM sketch_versions v WHERE v.sketch_id = s.id AND json_valid(v.band_json))
+          AS flavours FROM sketches s ${tail}`,
+        ...params,
+      );
+      return rows.map((r) => ({
+        ...toSketch(r),
+        flavours: fromJson<unknown[]>(r.flavours, []).filter((x): x is string => typeof x === "string"),
+      }));
+    }
+    if (filter.view === "covers") {
+      type CoverRow = SketchRow &
+        Pick<SketchVersionRow, "bpm" | "meter" | "key" | "flags_json"> & {
+          version: number | null;
+          flavour: string | null;
+          grouping: string | null;
+        };
+      const rows = all<CoverRow>(
+        this.db,
+        `SELECT s.*, v.version, v.bpm, v.meter, v.key, v.flags_json,
+          CASE WHEN json_valid(v.band_json) THEN json_extract(v.band_json, '$.flavour') END AS flavour,
+          CASE WHEN json_valid(v.analysis_json) THEN json_extract(v.analysis_json, '$.countGrouping') END AS grouping
+          FROM sketches s LEFT JOIN sketch_versions v ON v.sketch_id = s.id AND v.version = s.current_version
+          ${tail}`,
+        ...params,
+      );
+      return rows.map((r) => {
+        const cover = SketchCoverMetadataSchema.safeParse({
+          bpm: r.bpm,
+          meter: r.meter,
+          key: fromJson(r.key, null),
+          flags: fromJson(r.flags_json, NO_FLAGS),
+          flavour: r.flavour,
+          countGrouping: fromJson(r.grouping, null),
+        });
+        return { ...toSketch(r), cover: cover.success && r.version !== null ? cover.data : null };
+      });
+    }
+    return all<SketchRow>(this.db, `SELECT s.* FROM sketches s ${tail}`, ...params).map(toSketch);
   }
   get(id: string): Sketch | null {
     const row = get<SketchRow>(this.db, "SELECT * FROM sketches WHERE id = ?", id);

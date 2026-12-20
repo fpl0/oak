@@ -26,6 +26,11 @@ test("a staged dictation: a missed bass offers Show me, which reveals every stag
   await enterStage(page, ex as never, "bass", ["1", "3", "5", "4"]);
   await page.getByTestId("check-stage").click();
   await expect(page.getByTestId("stage-verdict")).toHaveAttribute("data-status", "fail", { timeout: 30_000 });
+  await expect(page.getByTestId("stage-verdict")).toBeInViewport();
+  await page.getByRole("button", { name: "Listen to bar 3" }).click();
+  await expect(page.getByTestId("loop-bar-3")).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByTestId("play-source")).toHaveAttribute("data-playing", "1");
+  await page.getByTestId("play-source").click();
   await expect(page.getByRole("button", { name: "Show me" })).toHaveCount(0);
   // Whole answers checked wrong (a revisit after earlier tries), through the player's own path.
   const wrong = (ex as unknown as { tests: { expect: string; response: unknown }[] }).tests.filter(

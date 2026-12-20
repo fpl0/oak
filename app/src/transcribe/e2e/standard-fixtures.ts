@@ -210,10 +210,20 @@ export interface StandardStandIn {
  */
 export async function standardStandIn(
   page: Page,
-  o: { passed?: string[]; keyPlan?: boolean; regions?: ReturnType<typeof standardProject>["regions"] } = {},
+  o: {
+    completedCode?: string;
+    passed?: string[];
+    keyPlan?: boolean;
+    regions?: ReturnType<typeof standardProject>["regions"];
+  } = {},
 ): Promise<StandardStandIn> {
   const project = standardProject(o.keyPlan ? { keyPlan: true } : {});
   if (o.regions) project.regions = o.regions;
+  if (o.completedCode) {
+    project.status = "done";
+    project.currentVersion = 1;
+    project.versions = [{ transcriptionId: project.id, version: 1, code: o.completedCode, createdAt: NOW }];
+  }
   const state: StandardStandIn = { submissions: [], regions: project.regions };
   const passedStages = [...(o.passed ?? [])];
   const passedLines: number[] = [];

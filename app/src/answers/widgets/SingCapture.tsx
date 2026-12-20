@@ -3,20 +3,29 @@
 // green), and the per-note credit from `gradeSungLive` while singing and `gradeSung` at the end: the fill, the tick
 // and the grade come from the one rule. Wave 3: degree patterns and sight-singing — targets labelled with numbers or
 // syllables (`SingEnv.labels`), the tolerance from the server's ladder (`tolCents`), a count-in with numerals, the
-// reference (home, and a few chords that set it), "Hear it" (after the take in sight mode) and "Hear my singing" (the
+// reference (home, and a few chords that set it), "Hear it" (after the take in sight mode) and "Play my pitches" (the
 // tracked pitches played back; never audio). Quiet mode or no usable mic: "listen and self-check" (contracts §8.5),
 // which reports quiet evidence and records nothing. Wave 4: the live trace wears the degree colour of the target it is
 // in band of (neutral out of band), each coloured run labelled with its degree.
 import type { MicSession } from "@oak/audio";
 import type { KeySpec, LearnerProfile } from "@oak/content-kit";
-import type { PitchFrame, SungResult } from "@oak/pitch";
+import { LENIENT_CENTS, type PitchFrame, type SungResult } from "@oak/pitch";
 import { clsx } from "clsx";
 import { Check, Ear, Home, Mic, Music2, Play, RotateCcw, Square, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { type Ref, useEffect, useRef, useState } from "react";
+import { isDesktopApp } from "../../lib/app-update.ts";
+import { onAudioStop } from "../../lib/oak.ts";
 import { Button, dbToLevel, MicLevelMeter } from "../../ui/kit/index.ts";
 import { degreeStyle, type ThemeName } from "../../ui/theme/palette.ts";
 import { useThemeName } from "../../ui/theme/use-theme-name.ts";
-import { appAudio, NEUTRAL_PROFILE, type QuietEvidence, useAnswerEnv } from "../env.tsx";
+import { beginVoiceTake } from "../../voice/recheck.ts";
+import {
+  appAudio,
+  NEUTRAL_PROFILE,
+  type QuietEvidence,
+  type SingPreparation,
+  useAnswerEnv,
+} from "../env.tsx";
 import {
   cadenceChords,
   centsText,
@@ -24,18 +33,24 @@ import {
   fitNotes,
   gradeLive,
   gradeTake,
+  heardCents,
+  liveNeedle,
   needleWords,
+  noteIssue,
   noteMarkText,
   type SingNote,
   summarize,
   type TracePoint,
   takeNotes,
+  takeProblem,
   takeSeconds,
   targetLabel,
   targetSpoken,
   traceKey,
   traceOf,
   traceSegments,
+  tuningOffset,
+  voiceOctave,
 } from "../sing.ts";
 import type { AnswerWidgetProps } from "../types.ts";
 import {
@@ -46,6 +61,7 @@ import {
   TakeRetryLabel,
   useTakeRetryKey,
 } from "../ui.tsx";
+import { FindHome } from "./FindHome.tsx";
 
 type Phase = "idle" | "cue" | "opening" | "singing" | "done" | "quiet";
 
@@ -59,7 +75,7 @@ function drawLane(
   canvas: HTMLCanvasElement,
   notes: readonly SingNote[],
   trace: readonly TracePoint[],
-  graded: readonly { cents: number | null; credit: number }[] | null,
+  graded: readonly { cents: number | null; measuredCents?: number; credit: number }[] | null,
   tolCents: number,
   span: number,
   now: number | null,
@@ -101,7 +117,7 @@ function drawLane(
     g.lineTo(w, Math.round(y(m)) + 0.5);
     g.stroke();
   }
-  // Ribbons: ±tolerance; filled by credit once graded (opacity ∝ accuracy), with a tick at the mean error.
+  // Fill shows credit. The tick follows the measured pitch, like the live trace.
   notes.forEach((n, i) => {
     const top = y(n.midi + tolCents / 100);
     const bottom = y(n.midi - tolCents / 100);
@@ -115,7 +131,7 @@ function drawLane(
       g.fillStyle = c.accent;
       g.fillRect(x0, top, x1 - x0, bottom - top);
       g.globalAlpha = 1;
-      const ty = y(n.midi + Math.max(-100, Math.min(100, nr.cents)) / 100);
+      const ty = y(n.midi + Math.max(-100, Math.min(100, heardCents(nr) ?? nr.cents)) / 100);
       g.strokeStyle = c.text;
       g.lineWidth = 2;
       g.beginPath();
@@ -138,16 +154,20 @@ function drawLane(
     const path = (pts: readonly { t: number; midi: number }[]) => {
       g.beginPath();
       let pen = false;
+      let prevM: number | null = null;
       for (const pt of pts) {
         if (pt.t < 0 || pt.t > span) {
           pen = false;
+          prevM = null;
           continue;
         }
+        if (pen && prevM !== null && Math.abs(pt.midi - prevM) > 6) pen = false;
         const px = x(pt.t);
         const py = y(Math.max(lo, Math.min(hi, pt.midi)));
         if (pen) g.lineTo(px, py);
         else g.moveTo(px, py);
         pen = true;
+        prevM = pt.midi;
       }
     };
     g.lineJoin = "round";
@@ -200,6 +220,43 @@ function drawLane(
   }
 }
 
+export function SingNoteStatus({
+  preparation,
+  onRetry,
+  retryRef,
+}: {
+  preparation: SingPreparation;
+  onRetry?: () => void;
+  retryRef?: Ref<HTMLButtonElement>;
+}) {
+  if (preparation.state === "loading")
+    return (
+      <p role="status" className="text-sm text-text-2">
+        Preparing the notes…
+      </p>
+    );
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <p role="alert" className="text-sm text-issue">
+        {preparation.state === "empty"
+          ? "Oak couldn’t find any notes in this part."
+          : "Oak couldn’t prepare the notes."}
+      </p>
+      <Button
+        ref={retryRef ?? null}
+        size="sm"
+        data-enter="native"
+        onClick={() => {
+          onRetry?.();
+          preparation.retry();
+        }}
+      >
+        Retry loading notes
+      </Button>
+    </div>
+  );
+}
+
 export function SingCaptureAnswer(p: AnswerWidgetProps<"mic">) {
   const { value, onChange, disabled, feedback } = p;
   const env = useAnswerEnv();
@@ -212,7 +269,7 @@ export function SingCaptureAnswer(p: AnswerWidgetProps<"mic">) {
       : baseProfile;
   const audio = env.audio ?? appAudio;
   const tol = setup?.tol ?? DEFAULT_SING_TOL;
-  const tolCents = tol.cents === "learner" ? profile.singTolCents : tol.cents;
+  const tolCents = tol.lenient ? LENIENT_CENTS : tol.cents === "learner" ? profile.singTolCents : tol.cents;
   const showTrace = setup?.showTrace ?? "live";
   const labels = setup?.labels ?? "numbers";
   const beat = setup?.countIn ? 60 / setup.countIn.bpm : 0;
@@ -230,6 +287,11 @@ export function SingCaptureAnswer(p: AnswerWidgetProps<"mic">) {
   );
 
   const [phase, setPhase] = useState<Phase>(env.quiet ? "quiet" : value.length > 0 ? "done" : "idle");
+  const onQuietChange = useRef(setup?.onQuietChange);
+  onQuietChange.current = setup?.onQuietChange;
+  useEffect(() => {
+    onQuietChange.current?.(phase === "quiet");
+  }, [phase]);
   // Why the self-check is showing: Quiet mode (server state), the learner's choice, or the mic.
   const [quietBy, setQuietBy] = useState<"mode" | "choice" | "mic">(env.quiet ? "mode" : "choice");
   const [problem, setProblem] = useState<string | null>(null);
@@ -245,9 +307,45 @@ export function SingCaptureAnswer(p: AnswerWidgetProps<"mic">) {
   const startAt = useRef(0);
   const ctxRef = useRef<AudioContext | null>(null);
   const btn = useRef<HTMLButtonElement>(null);
+  const retried = useRef(false);
+  useEffect(() => {
+    if (!retried.current || env.singPreparation?.state === "loading") return;
+    retried.current = false;
+    if (document.activeElement === document.body) btn.current?.focus();
+  }, [env.singPreparation]);
+  const request = useRef<AbortController | null>(null);
+  const [playback, setPlayback] = useState<"target" | "take" | null>(null);
+  const listening = playback !== null;
+  const [heardTarget, setHeardTarget] = useState(false);
+  // Two prompts can share a page. An earlier loop must not start a take
+  // after a second prompt has already become active.
+  const cancel = () => {
+    if (!request.current) return;
+    request.current.abort();
+    request.current = null;
+    setPlayback(null);
+    session.current?.close();
+    session.current = null;
+    setPhase((ph) => (ph === "cue" || ph === "opening" || ph === "singing" ? "idle" : ph));
+  };
+  const begin = () => {
+    window.dispatchEvent(new Event("oak:sing-start"));
+    const active = new AbortController();
+    request.current = active;
+    onAudioStop(active, cancel);
+    return active.signal;
+  };
+  useEffect(() => {
+    window.addEventListener("oak:sing-start", cancel);
+    return () => window.removeEventListener("oak:sing-start", cancel);
+  }, []);
 
   useEffect(() => {
     if (env.quiet) {
+      request.current?.abort();
+      setPlayback(null);
+      session.current?.close();
+      session.current = null;
       setPhase("quiet");
       setQuietBy("mode");
     } else if (quietBy === "mode" && phase === "quiet") {
@@ -266,26 +364,80 @@ export function SingCaptureAnswer(p: AnswerWidgetProps<"mic">) {
   useEffect(() => clearTimers, []);
   const playSeq = (seq: readonly { midi: number | readonly number[]; at: number; dur: number }[]) => {
     clearTimers();
-    const t0 = seq[0]?.at ?? 0;
     for (const n of seq)
       timers.current.push(
-        window.setTimeout(() => audio.playNote(n.midi, { dur: n.dur }), Math.max(0, n.at - t0) * 1000),
+        window.setTimeout(() => audio.playNote(n.midi, { dur: n.dur }), Math.max(0, n.at) * 1000),
       );
   };
-  const playTarget = () => {
-    if (setup?.playTarget) setup.playTarget();
-    else playSeq(notes);
+  // The standalone widget has notes instead of a lesson player. Use the same
+  // sequence timing, including the duration of its last note, before reporting.
+  const playNotes = async (seq: readonly SingNote[], signal: AbortSignal) => {
+    if (!seq.length) throw new Error("Missing notes");
+    playSeq(seq);
+    await new Promise<void>((resolve) => {
+      const cancel = () => {
+        clearTimers();
+        resolve();
+      };
+      signal.addEventListener("abort", cancel, { once: true });
+      timers.current.push(
+        window.setTimeout(() => {
+          signal.removeEventListener("abort", cancel);
+          resolve();
+        }, takeSeconds(seq) * 1000),
+      );
+    });
+  };
+  const listen = async (which: "target" | "take" = "target", automatic = false) => {
+    if (playback === which) {
+      cancel();
+      return;
+    }
+    const signal = begin();
+    setPlayback(which);
+    setProblem(null);
+    try {
+      if (which === "take") {
+        const captured = takeNotes(result?.notes ?? value, notes).map((n) => ({
+          ...n,
+          at: Math.max(0, n.at - leadIn),
+        }));
+        await (setup?.playPitches ?? playNotes)(captured, signal);
+      } else {
+        if (ref?.findHome) {
+          if (!setup?.playCue) throw new Error("Missing loop");
+          await setup.playCue(signal);
+        } else if (setup?.playTarget) await setup.playTarget(signal, automatic);
+        else
+          await playNotes(
+            notes.map((n) => ({ ...n, at: n.at - leadIn })),
+            signal,
+          );
+        if (!signal.aborted) setHeardTarget(true);
+      }
+    } catch {
+      if (!signal.aborted) setProblem("The music didn’t start. Try playing it again.");
+    } finally {
+      if (!signal.aborted) setPlayback(null);
+    }
   };
   // Home and the chords that set it are the shared singing reference (@oak/strudel/reference) when the host
   // has it, so every sung step and trial hears the same home; else the piano.
   const playHome = () => {
     if (refTonic === null) return;
+    window.dispatchEvent(new Event("oak:sing-start"));
     clearTimers();
     if (audio.reference) audio.reference("tonic", refTonic);
     else audio.playNote(refTonic, { dur: 1.2 });
   };
   const playChords = () => {
     if (refTonic === null) return;
+    window.dispatchEvent(new Event("oak:sing-start"));
+    if (ref?.tonicChord) {
+      clearTimers();
+      audio.playNote(ref.tonicChord, { dur: 1.5 });
+      return;
+    }
     if (audio.reference) {
       clearTimers();
       audio.reference("cadence", refTonic, ref?.mode ?? "major");
@@ -295,7 +447,6 @@ export function SingCaptureAnswer(p: AnswerWidgetProps<"mic">) {
       cadenceChords(refTonic, ref?.mode ?? "major").map((c, i) => ({ midi: c, at: i * 0.75, dur: 0.7 })),
     );
   };
-  const playTake = () => playSeq(takeNotes(value, notes));
   useEffect(() => {
     if (p.autoFocus) btn.current?.focus();
   }, [p.autoFocus]);
@@ -308,15 +459,37 @@ export function SingCaptureAnswer(p: AnswerWidgetProps<"mic">) {
     if (phase !== "quiet" && phase !== "singing" && phase !== "opening" && phase !== "cue") void sing();
   }, [p.retake]);
   const locked = p.locked === true;
-  useEffect(() => () => session.current?.close(), []);
+  useEffect(
+    () => () => {
+      request.current?.abort();
+      session.current?.close();
+    },
+    [],
+  );
 
   // What the lane and the chips show: the live or final result, else a stored take's summary (`value`).
-  const graded: readonly { cents: number | null; credit: number }[] | null =
-    result?.notes ?? (value.length > 0 ? value : null);
-  // Redraw on every change (cheap: a few hundred points), a theme switch included: the canvas reads the
-  // theme's tokens when it draws, and a Paper lane stayed on a Bark page after the theme changed.
+  const hideVerdict = env.submitVerb === "save";
+  const graded = result?.notes ?? (value.length > 0 ? value : null);
+  const savedPattern = !result && value.length > 1;
+  const matched = value.filter((n) => n.credit >= 1).length;
+  const offset = tuningOffset(result);
+  const takeIssue = result ? takeProblem(result.diagnostics) : null;
+  const done = hideVerdict
+    ? takeIssue
+      ? `Take recorded. ${takeIssue.text}`
+      : "Take recorded."
+    : takeIssue
+      ? `Done. ${takeIssue.text}`
+      : savedPattern
+        ? `Saved score. ${matched} of ${value.length} matched. Cents show the pitches used for scoring.`
+        : offset
+          ? `Done. ${matched} of ${value.length} matched. Cents show what Oak heard against each target. Oak allowed for the pattern being ${Math.abs(offset)}¢ ${offset < 0 ? "flat" : "sharp"} overall.`
+          : `Done: ${matched} of ${value.length} in tune.`;
+  // Redraw on every change (cheap: a few hundred points), a theme switch or canvas resize included: the canvas
+  // reads the theme's tokens and clientWidth when it draws.
   const theme = useThemeName();
-  useEffect(() => {
+  const drawRef = useRef<() => void>(() => {});
+  drawRef.current = () => {
     void theme;
     const el = canvas.current;
     if (!el || notes.length === 0) return;
@@ -324,7 +497,7 @@ export function SingCaptureAnswer(p: AnswerWidgetProps<"mic">) {
       el,
       notes,
       trace,
-      graded,
+      hideVerdict ? null : graded,
       tolCents,
       span,
       phase === "singing" ? now : null,
@@ -332,10 +505,22 @@ export function SingCaptureAnswer(p: AnswerWidgetProps<"mic">) {
       laneKey,
       theme,
     );
+  };
+  useEffect(() => {
+    drawRef.current();
   });
+  const hasCanvas = phase !== "quiet" && notes.length > 0;
+  useEffect(() => {
+    const el = canvas.current;
+    if (!hasCanvas || !el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => drawRef.current());
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [hasCanvas]);
 
-  // The take: frames in, live grade and trace out (10 per second); the end closes the mic and grades.
-  const lastSr = useRef(0);
+  // Keep the count close to the click. Once the singing starts, update grade and trace ten times per second.
+  const counting = !!setup?.countIn && (now ?? -1) < leadIn;
+  const lastSr = useRef<{ index: number; at: number } | null>(null);
   const tick = useRef<() => void>(() => {});
   tick.current = () => {
     const s = session.current;
@@ -344,38 +529,42 @@ export function SingCaptureAnswer(p: AnswerWidgetProps<"mic">) {
     const t = ctx.currentTime - startAt.current;
     setNow(t);
     setLevel(dbToLevel(s.levelDb()));
+    if (setup?.countIn && t < leadIn) return;
     const fs = frames.current;
     const tr = traceOf(fs, notes, startAt.current, profile, tol.octave);
     setTrace(tr);
     setResult(gradeLive(fs, notes, startAt.current, tol, setup?.mode ?? "pitch", profile, ctx.currentTime));
-    if (performance.now() - lastSr.current > 1500) {
-      lastSr.current = performance.now();
-      const active = notes.findIndex((n) => t >= n.at && t <= n.at + n.dur);
-      const last = [...tr].reverse().find((pt) => pt.midi !== null);
-      if (active >= 0 && last && last.midi !== null) {
-        const cents = (last.midi - (notes[active] as SingNote).midi) * 100;
-        const n = needleWords(cents, tolCents);
-        const target = notes[active] as SingNote;
-        setSrLine(
-          `Target ${target.degree ? targetSpoken(target, labels) : (target.label ?? active + 1)}. You're ${n.words}, ${centsText(cents)}.`,
-        );
-      }
+    const reading = liveNeedle(notes, tr, t);
+    if (!reading) setSrLine("");
+    else if (lastSr.current?.index !== reading.index || t - lastSr.current.at > 1.5) {
+      const { cents, index } = reading;
+      lastSr.current = { index, at: t };
+      const target = targetSpoken(notes[index] as SingNote, labels, index);
+      const octave = voiceOctave(reading.folded);
+      setSrLine(
+        `Target ${target}. You're ${needleWords(cents, tolCents).words}, ${centsText(cents)}.${octave ? ` ${octave}.` : ""}`,
+      );
     }
     if (t >= span) stop(true);
   };
   useEffect(() => {
     if (phase !== "singing") return;
-    const id = window.setInterval(() => tick.current(), 100);
+    const id = window.setInterval(() => tick.current(), counting ? 25 : 100);
     return () => window.clearInterval(id);
-  }, [phase]);
+  }, [phase, counting]);
 
   const stop = (grade: boolean) => {
+    request.current?.abort();
     const s = session.current;
     session.current = null;
     s?.close();
     setNow(null);
     setLevel(0);
     if (!grade) {
+      frames.current = [];
+      setTrace([]);
+      setResult(null);
+      setSrLine("");
       setPhase("idle");
       return;
     }
@@ -390,39 +579,98 @@ export function SingCaptureAnswer(p: AnswerWidgetProps<"mic">) {
       frames: frames.current.length,
       pitchFrames: frames.current,
     });
+    // The mic is closed. Compare once per completed read, even without Check.
+    // Saved results, aborted takes and changes of page never start a model.
+    if (sight) void listen("target", true);
   };
 
   const sing = async () => {
-    if (disabled || !setup) return;
+    if (disabled || !setup || env.quiet) return;
+    // A long call may still be playing when the learner changes steps,
+    // switches to Quiet or starts another take. Never open a stale mic.
+    const signal = begin();
+    beginVoiceTake();
+    lastSr.current = null;
+    setSrLine("");
     setProblem(null);
     setResult(null);
     setTrace([]);
+    setNow(null);
     onChange([]);
-    try {
-      if (setup.playCue) {
-        setPhase("cue");
-        await setup.playCue();
+    let startCount: ((signal: AbortSignal, interrupted: () => void) => number) | undefined;
+    if (setup.countIn && audio.prepareCountIn) {
+      setPhase("cue");
+      try {
+        startCount = await audio.prepareCountIn(setup.countIn.beats, beat);
+      } catch {
+        if (!signal.aborted) {
+          setProblem("The count-in couldn’t load. Check the audio status and press Sing to try again.");
+          setPhase("idle");
+        }
+        return;
       }
+      if (signal.aborted) return;
+    }
+    if (setup.playCue) {
+      setPhase("cue");
+      try {
+        await setup.playCue(signal);
+      } catch {
+        if (!signal.aborted) {
+          setProblem("The singing cue didn’t finish. Press Sing to try again.");
+          setPhase("idle");
+        }
+        return;
+      }
+      if (signal.aborted) return;
+    }
+    try {
       setPhase("opening");
       const [{ openMic }, ctx] = await Promise.all([import("../../lib/mic.ts"), audio.context()]);
+      if (signal.aborted) return;
       const s = await openMic();
+      if (signal.aborted) {
+        s.close();
+        return;
+      }
       session.current = s;
+      const interrupted = () => {
+        if (signal.aborted || session.current !== s) return;
+        stop(false);
+        setProblem(
+          "The microphone stopped. This take didn’t count. Check your microphone and press Sing to try again.",
+        );
+      };
+      if (s.interrupted?.aborted) return interrupted();
+      s.interrupted?.addEventListener("abort", interrupted, { once: true });
       frames.current = [];
       s.onFrame((f) => frames.current.push(f));
       ctxRef.current = ctx;
-      startAt.current = ctx.currentTime;
-      if (setup.countIn)
-        for (let i = 0; i < setup.countIn.beats; i++) audio.click(startAt.current + 0.05 + i * beat, i === 0);
+      // The response window and the numerals must share the downbeat's clock, including scheduling lead.
+      const countInterrupted = () => {
+        if (signal.aborted || session.current !== s) return;
+        stop(false);
+        setProblem("The count-in stopped. This take didn’t count. Press Sing to try again.");
+      };
+      startAt.current = startCount
+        ? startCount(signal, countInterrupted)
+        : ctx.currentTime + (setup.countIn ? 0.12 : 0);
+      for (const n of notes) s.singing?.({ on: startAt.current + n.at, off: startAt.current + n.at + n.dur });
+      if (setup.countIn && !startCount)
+        for (let i = 0; i < setup.countIn.beats; i++) audio.click(startAt.current + i * beat, i === 0);
       setPhase("singing");
     } catch (e) {
+      if (signal.aborted) return;
       const reason = (e as { reason?: string }).reason;
       session.current?.close();
       session.current = null;
       if (reason === "denied" || reason === "no-device") {
         setProblem(
           reason === "denied"
-            ? "The microphone is blocked for Oak. You can listen and self-check instead."
-            : "No microphone was found. You can listen and self-check instead.",
+            ? isDesktopApp()
+              ? "Oak doesn't have microphone access. Open System Settings › Privacy & Security › Microphone, switch Oak on, and choose Sing it after all, or listen and self-check."
+              : "The microphone is blocked for Oak. Allow microphone access in your browser and choose Sing it after all, or listen and self-check."
+            : "The selected microphone is unavailable. Reconnect it, choose another in Settings › Voice or listen and self-check.",
         );
         setQuietBy("mic");
         setPhase("quiet");
@@ -438,7 +686,9 @@ export function SingCaptureAnswer(p: AnswerWidgetProps<"mic">) {
   // The take's own Try again (before a verdict): Alt+R as the button, the same key as the host's row after one.
   useTakeRetryKey(phase === "done" && !locked && !disabled && !!setup, () => void sing());
 
+  const canReport = !disabled && !listening && (sight || heardTarget);
   const report = (check: QuietEvidence["selfCheck"]) => {
+    if (!canReport) return;
     setSelfCheck(check);
     setup?.onQuietEvidence?.({
       modality: quietBy === "mode" ? "quiet" : "fallback",
@@ -446,38 +696,76 @@ export function SingCaptureAnswer(p: AnswerWidgetProps<"mic">) {
       at: Date.now(),
     });
   };
+  const offerMic = () => {
+    request.current?.abort();
+    setPlayback(null);
+    setSelfCheck(null);
+    setProblem(null);
+    setPhase(value.length > 0 ? "done" : "idle");
+  };
 
   if (!setup)
     return (
       <AnswerFrame kind="mic" idBase={p.idBase} label={p.label} feedback={feedback} onSubmit={p.onSubmit}>
-        <p className="text-sm text-text-2">This step has no notes to sing yet.</p>
+        {env.singPreparation ? (
+          <SingNoteStatus
+            preparation={env.singPreparation}
+            retryRef={btn}
+            onRetry={() => {
+              retried.current = true;
+            }}
+          />
+        ) : (
+          <p role="alert" className="text-sm text-issue">
+            Oak couldn’t find music for this exercise.
+          </p>
+        )}
       </AnswerFrame>
     );
 
   const quiet = phase === "quiet";
-  const lastCents = (() => {
-    if (phase !== "singing" || now === null) return null;
-    const active = notes.find((n) => now >= n.at && now <= n.at + n.dur);
-    const last = trace.at(-1);
-    if (!active || !last || last.midi === null) return null;
-    return { cents: (last.midi - active.midi) * 100, folded: last.folded };
-  })();
+  // The staff is the sight-reading task. A second pitch diagram or a live
+  // correction would supply the contour before an after-only take was done.
+  const showLane = !sight || phase === "done" || (phase === "singing" && showTrace === "live" && !counting);
+  const lastCents = showLane && phase === "singing" && now !== null ? liveNeedle(notes, trace, now) : null;
   const needle = needleWords(lastCents?.cents ?? null, tolCents);
 
   const countNum =
-    phase === "singing" && setup.countIn && now !== null && now >= 0 && now < (notes[0]?.at ?? 0)
+    phase === "singing" && setup.countIn && now !== null && now >= 0 && counting
       ? Math.min(setup.countIn.beats, Math.floor(now / beat) + 1)
       : null;
   const targets = (
-    <ol className="flex min-h-7 flex-wrap items-start gap-2 text-sm" aria-label="Notes">
+    <ol
+      className="flex min-h-7 flex-wrap items-start gap-2 text-sm"
+      aria-label="Notes"
+      data-testid={quiet ? undefined : "sing-targets"}
+    >
       {notes.map((n, i) => {
         const r = graded?.[i];
-        const settled = (phase === "done" || (phase !== "singing" && value.length > 0)) && r;
-        const ok = settled ? r.credit >= 1 : null;
+        const settled = !hideVerdict && (phase === "done" || (phase !== "singing" && value.length > 0)) && r;
+        const ok = settled && r.credit >= 1;
+        const issue = settled ? noteIssue(r) : null;
+        const markWord = !settled
+          ? "open"
+          : r.cents === null || ("feedback" in r && r.feedback === "sing.missed")
+            ? "missed"
+            : r.credit >= 1
+              ? "on"
+              : r.credit >= 0.5
+                ? "close"
+                : "off";
+        const mark = settled ? (issue ?? noteMarkText(heardCents(r), ok)) : null;
+        const adjusted =
+          settled && !issue && offset && r.cents !== null ? `${centsText(r.cents)} after adjustment` : "";
+        const verdict =
+          !settled || issue ? "" : ok ? (adjusted ? ", matched" : ", in tune") : ", outside the band";
         return (
           <li
             key={i}
-            aria-label={`${n.degree ? targetSpoken(n, labels) : (n.label ?? `note ${i + 1}`)}${settled ? (r.cents === null ? ", not heard" : `, ${noteMarkText(r.cents)}, ${ok ? "in tune" : "outside the band"}`) : ""}`}
+            data-target={i + 1}
+            data-mark={markWord}
+            aria-label={`${targetSpoken(n, labels, i)}${mark ? `, ${mark}${adjusted ? ` as sung, ${adjusted}` : ""}${verdict}` : ""}`}
+            title={adjusted || undefined}
             className={clsx(
               "inline-flex items-center gap-1 rounded-control border px-2 py-0.5",
               settled ? (ok ? "border-accent" : "border-issue") : "border-border",
@@ -491,16 +779,14 @@ export function SingCaptureAnswer(p: AnswerWidgetProps<"mic">) {
               )
             ) : null}
             <span className="font-semibold">{n.label || i + 1}</span>
-            {quiet ? null : (
-              <span className="text-text-2 tabular-nums">{settled ? noteMarkText(r.cents) : "·"}</span>
-            )}
+            {quiet ? null : <span className="text-text-2 tabular-nums">{mark ?? "·"}</span>}
           </li>
         );
       })}
     </ol>
   );
   const refButtons =
-    refTonic !== null ? (
+    refTonic !== null && (!ref?.findHome || phase === "done") ? (
       <>
         <Button
           size="sm"
@@ -508,7 +794,7 @@ export function SingCaptureAnswer(p: AnswerWidgetProps<"mic">) {
           data-enter="native"
           icon={<Home aria-hidden className="size-4" />}
           onClick={playHome}
-          disabled={disabled || phase === "singing" || phase === "opening"}
+          disabled={disabled || listening || phase === "singing" || phase === "opening" || phase === "cue"}
         >
           Home
         </Button>
@@ -519,14 +805,29 @@ export function SingCaptureAnswer(p: AnswerWidgetProps<"mic">) {
             data-enter="native"
             icon={<Music2 aria-hidden className="size-4" />}
             onClick={playChords}
-            disabled={disabled || phase === "singing" || phase === "opening"}
+            disabled={disabled || listening || phase === "singing" || phase === "opening" || phase === "cue"}
           >
-            Chords
+            {ref.tonicChord ? "Home chord" : "Chords"}
           </Button>
         ) : null}
       </>
     ) : null;
 
+  if (quiet && ref?.findHome && refTonic !== null)
+    return (
+      <FindHome
+        id={`${p.idBase}-home`}
+        tonic={ref.tonic}
+        play={() => void listen()}
+        listening={listening}
+        heard={heardTarget}
+        home={playHome}
+        problem={problem}
+        disabled={!!disabled}
+        report={(correct) => report(correct ? "heard-it" : "not-sure")}
+        sing={quietBy === "mode" ? null : offerMic}
+      />
+    );
   return (
     <AnswerFrame
       kind="mic"
@@ -534,47 +835,84 @@ export function SingCaptureAnswer(p: AnswerWidgetProps<"mic">) {
       label={p.label}
       feedback={feedback}
       disabled={disabled}
-      onSubmit={p.onSubmit}
+      onSubmit={() => {
+        if (!quiet) p.onSubmit();
+      }}
       keys={
-        <>
-          {quiet ? null : <KeyHint keys={["⌘/Ctrl ⇧ M"]}>close the mic</KeyHint>}
-          <SubmitHint />
-        </>
+        quiet ? null : (
+          <>
+            <KeyHint keys={["⌘/Ctrl ⇧ M"]}>close the mic</KeyHint>
+            <SubmitHint />
+          </>
+        )
       }
     >
       {quiet ? (
         <div
-          className="flex max-w-[40rem] flex-col gap-3 rounded-card border border-border bg-surface p-3"
+          className={clsx(
+            "flex max-w-[40rem] flex-col gap-3",
+            !setup.quietSet && "rounded-card border border-border bg-surface p-3",
+          )}
           data-testid="sing-quiet"
           data-quiet-by={quietBy}
         >
-          <p className="flex items-center gap-2 font-medium">
-            <Ear aria-hidden className="size-4 text-text-2" />
-            Listen and self-check
-          </p>
-          <p className="text-sm text-text-2">
-            {/* "Quiet mode" only when it is on; a blocked or missing mic says why below instead. */}
-            {quietBy === "mode" ? "Quiet mode: play it" : "Play it"}, then sing it in your head or aloud and
-            say how it went. Nothing is recorded, and there is no penalty.
-          </p>
-          {problem ? <p className="text-sm text-text-2">{problem}</p> : null}
-          {notes.length > 1 || notes[0]?.degree ? targets : null}
+          {!setup.quietSet && (
+            <>
+              <p className="flex items-center gap-2 font-medium">
+                <Ear aria-hidden className="size-4 text-text-2" />
+                Listen and self-check
+              </p>
+              <p className="text-sm text-text-2">
+                {/* "Quiet mode" only when it is on; a blocked or missing mic says why below instead. */}
+                {sight ? (
+                  "Read the staff and sing the phrase in your head. Choose how it went to hear the music."
+                ) : setup.cueLabel ? (
+                  "Play the cue, sing the notes shown in your head, then say how it went."
+                ) : (
+                  <>
+                    {quietBy === "mode" ? "In Quiet mode, play the whole phrase" : "Play the whole phrase"},
+                    then hear it in your head and say how it went.
+                  </>
+                )}{" "}
+                Nothing is recorded, and there is no penalty.
+              </p>
+            </>
+          )}
+          {problem ? (
+            <p role="alert" className="text-sm text-text-2">
+              {problem}
+            </p>
+          ) : null}
+          {(!sight || selfCheck !== null) && (notes[0]?.degree || (!setup.quietSet && notes.length > 1))
+            ? targets
+            : null}
           <div className="flex flex-wrap items-center gap-2">
-            <Button
-              data-enter="native"
-              icon={<Play aria-hidden className="size-4" />}
-              onClick={playTarget}
-              disabled={disabled}
-            >
-              Play it
-            </Button>
-            {refButtons}
+            {(!sight || selfCheck !== null) && (
+              <Button
+                ref={btn}
+                data-enter="native"
+                data-testid="quiet-play"
+                data-playing={listening ? "1" : "0"}
+                icon={
+                  listening ? (
+                    <Square aria-hidden className="size-4" />
+                  ) : (
+                    <Play aria-hidden className="size-4" />
+                  )
+                }
+                onClick={() => void listen()}
+                disabled={disabled}
+              >
+                {listening ? "Stop" : (setup.cueLabel ?? "Play it")}
+              </Button>
+            )}
+            {setup.mode !== "echo" && refButtons}
             <Button
               data-enter="native"
               variant={selfCheck === "heard-it" ? "primary" : "secondary"}
               aria-pressed={selfCheck === "heard-it"}
               onClick={() => report("heard-it")}
-              disabled={disabled}
+              disabled={!canReport}
             >
               I heard it
             </Button>
@@ -583,17 +921,29 @@ export function SingCaptureAnswer(p: AnswerWidgetProps<"mic">) {
               variant={selfCheck === "not-sure" ? "primary" : "secondary"}
               aria-pressed={selfCheck === "not-sure"}
               onClick={() => report("not-sure")}
-              disabled={disabled}
+              disabled={!canReport}
             >
               Not sure yet
             </Button>
           </div>
           <p className="min-h-5 text-sm text-text-2" aria-live="polite">
-            {selfCheck === "heard-it"
-              ? "Noted. Singing it later turns this into voice practice."
-              : selfCheck === "not-sure"
-                ? "Noted. Play it again as often as you like."
-                : ""}
+            {setup.cueLabel
+              ? listening
+                ? "Listen to the cue."
+                : selfCheck
+                  ? "Noted. Replay the cue to try again."
+                  : heardTarget
+                    ? "How did it go?"
+                    : ""
+              : listening
+                ? "Listen to the whole phrase."
+                : selfCheck === "heard-it"
+                  ? "Noted. Replay to compare with what you imagined."
+                  : selfCheck === "not-sure"
+                    ? "Noted. Try holding just the first note in your head, then play it again."
+                    : heardTarget
+                      ? "Now hear it again in your head. How did it go?"
+                      : ""}
           </p>
           {quietBy !== "mode" ? (
             <Button
@@ -602,11 +952,7 @@ export function SingCaptureAnswer(p: AnswerWidgetProps<"mic">) {
               className="w-fit"
               data-enter="native"
               icon={<Mic aria-hidden className="size-4" />}
-              onClick={() => {
-                setSelfCheck(null);
-                setProblem(null);
-                setPhase(value.length > 0 ? "done" : "idle");
-              }}
+              onClick={offerMic}
               disabled={disabled}
             >
               Sing it after all
@@ -650,11 +996,26 @@ export function SingCaptureAnswer(p: AnswerWidgetProps<"mic">) {
                 size="sm"
                 variant="ghost"
                 data-enter="native"
-                icon={<Play aria-hidden className="size-4" />}
-                onClick={playTarget}
-                disabled={disabled || phase === "singing" || phase === "opening"}
+                icon={
+                  playback === "target" ? (
+                    <Square aria-hidden className="size-4" />
+                  ) : (
+                    <Play aria-hidden className="size-4" />
+                  )
+                }
+                onClick={() => void listen()}
+                disabled={
+                  (disabled && playback !== "target") ||
+                  phase === "singing" ||
+                  phase === "opening" ||
+                  phase === "cue"
+                }
               >
-                Hear it
+                {playback === "target"
+                  ? "Stop"
+                  : ref?.findHome
+                    ? "Play the loop"
+                    : (setup.cueLabel ?? "Hear it")}
               </Button>
             ) : null}
             {phase === "done" && value.some((n) => n.cents !== null) ? (
@@ -662,11 +1023,26 @@ export function SingCaptureAnswer(p: AnswerWidgetProps<"mic">) {
                 size="sm"
                 variant="ghost"
                 data-enter="native"
-                icon={<Ear aria-hidden className="size-4" />}
-                onClick={playTake}
-                disabled={disabled}
+                icon={
+                  playback === "take" ? (
+                    <Square aria-hidden className="size-4" />
+                  ) : (
+                    <Ear aria-hidden className="size-4" />
+                  )
+                }
+                onClick={() => void listen("take")}
+                title={
+                  savedPattern && !hideVerdict
+                    ? "Hear the pitches used for scoring, in the exercise’s octave and rhythm."
+                    : "Hear the notes Oak detected on piano, in the exercise’s octave and rhythm."
+                }
+                disabled={disabled && playback !== "take"}
               >
-                Hear my singing
+                {playback === "take"
+                  ? "Stop"
+                  : savedPattern && !hideVerdict
+                    ? "Play graded pitches"
+                    : "Play my pitches"}
               </Button>
             ) : null}
             {phase !== "singing" && !locked ? (
@@ -675,6 +1051,7 @@ export function SingCaptureAnswer(p: AnswerWidgetProps<"mic">) {
                 size="sm"
                 data-enter="native"
                 onClick={() => {
+                  cancel();
                   setQuietBy("choice");
                   setPhase("quiet");
                 }}
@@ -686,7 +1063,7 @@ export function SingCaptureAnswer(p: AnswerWidgetProps<"mic">) {
           </div>
           <p className="min-h-5 text-sm text-text-2" aria-live="polite" data-testid="sing-phase">
             {phase === "idle"
-              ? `${notes.length === 1 ? "One note" : `${notes.length} notes`}, within ±${tolCents}¢.${sight ? " Press Sing, wait for the count-in, then sing the notes on the staff: Oak plays them after." : ""} Your voice is analysed live on this computer. Nothing is recorded or sent.`
+              ? `${notes.length === 1 ? "One note" : `${notes.length} notes`}, within ±${tolCents}¢.${sight ? " Press Sing, wait for the count-in, then sing from the staff. Oak plays the music after you sing." : ""} Your voice is analysed live on this computer. Nothing is recorded or sent.`
               : phase === "cue"
                 ? "Listen first."
                 : phase === "opening"
@@ -697,15 +1074,23 @@ export function SingCaptureAnswer(p: AnswerWidgetProps<"mic">) {
                         ? `Count-in: ${countNum}`
                         : "Get ready…"
                       : "Sing now."
-                    : `Done: ${value.filter((n) => n.credit >= 1).length} of ${value.length} in tune.`}
+                    : playback === "take"
+                      ? "Playing the pitches Oak heard."
+                      : sight && playback === "target"
+                        ? `${done} Playing the music on the staff.`
+                        : done}
           </p>
-          {problem ? <p className="text-sm text-issue">{problem}</p> : null}
-          <div className="relative">
+          {problem ? (
+            <p role="alert" className="text-sm text-issue">
+              {problem}
+            </p>
+          ) : null}
+          <div className={clsx("relative", !showLane && countNum !== null && "h-20")}>
             <canvas
               ref={canvas}
               role="img"
-              aria-label={`Pitch lane: ${notes.map((n) => n.label ?? "").join(", ")}; band ±${tolCents}¢`}
-              className="block w-full rounded-card border border-border"
+              aria-label={`Pitch lane: ${notes.map((n, i) => targetSpoken(n, labels, i)).join(", ")}; band ±${tolCents}¢`}
+              className={clsx("w-full rounded-card border border-border", showLane ? "block" : "hidden")}
               style={{ height: LANE_H }}
             />
             {countNum !== null ? (
@@ -721,7 +1106,7 @@ export function SingCaptureAnswer(p: AnswerWidgetProps<"mic">) {
               <span
                 className={clsx(
                   "rounded-control bg-surface/90 px-2 py-0.5 font-medium tabular-nums",
-                  phase !== "singing" && "invisible",
+                  (!showLane || phase !== "singing") && "invisible",
                 )}
                 data-testid="sing-needle"
               >
@@ -731,17 +1116,17 @@ export function SingCaptureAnswer(p: AnswerWidgetProps<"mic">) {
               </span>
               {lastCents && lastCents.folded !== 0 ? (
                 <span className="rounded-control bg-surface/90 px-1.5 text-[0.75rem] text-text-2">
-                  {lastCents.folded > 0 ? "8vb" : "8va"}
+                  {voiceOctave(lastCents.folded)}
                 </span>
               ) : null}
             </div>
           </div>
           <div className="grid items-start gap-3 sm:grid-cols-[minmax(0,1fr)_14rem]">
-            {targets}
+            {showLane ? targets : <span />}
             <MicLevelMeter level={level} live={phase === "singing"} segments={16} />
           </div>
           <p className="sr-only" aria-live="polite">
-            {srLine}
+            {showLane && phase === "singing" ? srLine : ""}
           </p>
         </div>
       )}

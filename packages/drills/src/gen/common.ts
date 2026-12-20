@@ -133,10 +133,13 @@ export function metKeys(
  * (when there is more than one).
  */
 export function pickKey(ctx: GenCtx, mode: ScaleMode, pool = ctx.level.keys): KeySpec {
+  return ctx.rng.pick(trialKeys(ctx, mode, pool));
+}
+export function trialKeys(ctx: GenCtx, mode: ScaleMode, pool = ctx.level.keys): KeySpec[] {
   const keys = metKeys(ctx, pool, mode);
   const prev = ctx.previous?.params.key as KeySpec | undefined;
   const fresh = keys.filter((k) => !sameKey(k, prev));
-  return ctx.rng.pick(fresh.length > 0 ? fresh : keys);
+  return fresh.length > 0 ? fresh : keys;
 }
 /** Code I: one instrument of the level's list, as a Strudel sound name. */
 export function pickSound(ctx: GenCtx, fallback = "piano"): string {

@@ -52,17 +52,17 @@ const TWINS_MATCHER: Matcher = {
 /** Dm B♭ F C | Dm Gm A Dm: the Aeolian loop, then iv and the major V home. */
 const SONG = code(
   DRUMS,
-  'chords: chord("<Dm Bb F C Dm Gm A Dm>").voicing().s("rhodes").room(.3)',
+  'chords: chord("<Dm Bb F C Dm Gm A Dm>").anchor("e5").voicing().s("rhodes").room(.3)',
   'bass: n("<0 5 2 6 0 3 4 0>").scale("D2:minor").s("ebass").lpf(600)',
 );
 
 // --- up-and-down --------------------------------------------------------------------------------------
 
-/** B C♯ D♯ E up to home over the major V, then E D C B down over Em. */
-const LINE = "<[4 5 6 7] [7 6 5 4]>";
+/** B C♯ D♯ climbing toward home over the major V, then E D C B down over Em. */
+const LINE = "<[4@2 5 6] [7 6 5 4]>";
 const upDown = (chords: string, scales: string) =>
   code(
-    `chords: chord("${chords}").voicing().s("piano").gain(.6)`,
+    `chords: chord("${chords}").dict("triads").anchor("f#4").voicing().s("piano").gain(.6)`,
     `mel: n("${LINE}").scale("${scales}").s("piano")`,
   );
 const UP_DOWN_STARTER = upDown("<⟪Bm⟫ Em>", "⟪<E4:minor E4:minor>⟫");
@@ -79,7 +79,10 @@ const UP_DOWN_MATCHER: Matcher = {
 
 /** Eight bars of chords by name, a root bass, and a tune on top. */
 const ballad = (chords: string, ...extra: string[]) =>
-  code(`chords: chord("${chords}").voicing().s("piano").room(.3)`, ...extra);
+  code(
+    `chords: chord("${chords}").dict("triads").anchor("e4").mode("below").voicing().s("piano").room(.3)`,
+    ...extra,
+  );
 const ROOT_BASS = (roots: string) => `bass: n("${roots}").scale("A1:minor").s("ebass").lpf(600)`;
 /** The starter: home and iv, nothing else. */
 const MAKE_STARTER = ballad("<Am Am Dm Dm Am Am Dm Am>", ROOT_BASS("<0 0 3 3 0 0 3 0>"));
@@ -91,7 +94,7 @@ const AEOLIAN_TURN = "<Am F C G Dm Dm E Am>";
  * lands on A.
  */
 const BALLAD_TUNE =
-  'mel: n("<[4 ~ 2 ~] [5 ~ 2 ~] [4 ~ 2 ~] [1 ~ ~ ~] [5 ~ 3 ~] [5 4 3 ~] [4 ~ 1 ~] [7 ~ ~ ~]>").scale("A3:minor").s("piano")';
+  'mel: n("<[4 ~ 2 ~] [5 ~ 2 ~] [4 ~ 2 ~] [1 ~ ~ ~] [5 ~ 3 ~] [5 4 3 ~] [4 ~ 1 ~] [7 ~ ~ ~]>").scale("A4:minor").s("piano")';
 
 export const checkpoint: CheckpointDef = defineCheckpoint({
   id: "U10.CP",
@@ -172,7 +175,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
       order: "sequence",
       feedbackText: {
         "harmony.rn-degree":
-          "Chord {slot}: {expChord} is {exp} in D minor, not {got}. Count its root from D, the home note.",
+          "Chord {slot}: {got} does not fit {expChord} in D minor. Count its root from D, the home note.",
       },
       tests: [
         {
@@ -201,7 +204,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
       role: "checkpoint",
       key: { tonic: "E", mode: "melodic minor" },
       prompt:
-        "A line in E minor climbs from 5 to home in bar 1, then falls back in bar 2. Change bar 1's scale name so the climb goes through raised 6 and 7; keep bar 2 in natural minor. Then change the chord under the climb, Bm, to the major V.",
+        "A line in E minor climbs from 5 toward home in bar 1, then lands on home and falls back in bar 2. Change bar 1's scale name so the climb goes through raised 6 and 7; keep bar 2 in natural minor. Then change the chord under the climb, Bm, to the major V.",
       skills: [
         { skill: "S07", w: 0.4 },
         { skill: "S08", w: 0.4 },
@@ -246,7 +249,11 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
     perSkillMin: 2,
     families: {
       E10: ["fam.deg.fet-minor", "fam.key.mode"],
+      S05: ["fam.key.scale-spell"],
       S06: ["fam.key.circle"],
+      S07: ["fam.key.scale-spell"],
+      S08: ["fam.key.scale-spell"],
+      H07: ["fam.har.rn"],
     },
   },
   make: {
@@ -267,12 +274,46 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
     rubric: [
       {
         id: "aeolian",
-        label: "Bars 1–4 play the Aeolian loop, i VI III VII (Am F C G)",
+        label: "Eight bars or more: bars 1–4 play i VI III VII (Am F C G), and the loop comes home on i (Am)",
         required: true,
         skills: ["H08"],
-        rule: "progression",
-        schema: "schema.aeolian",
-        bars: [1, 4],
+        rule: "matches",
+        min: 1,
+        reference: {
+          solutions: [ballad(AEOLIAN_TURN, ROOT_BASS("<0 5 2 6 3 3 4 0>"))],
+          bars: 8,
+        },
+        matcher: {
+          m: "rubric",
+          rules: [
+            {
+              id: "aeolian-bars",
+              label: "Bars 1–4 play the Aeolian loop, i VI III VII (Am F C G)",
+              required: true,
+              skills: ["H08"],
+              rule: "progression",
+              schema: "schema.aeolian",
+              bars: [1, 4],
+            },
+            {
+              id: "eight-bars",
+              label: "At least 8 bars long",
+              required: true,
+              skills: ["H08"],
+              rule: "bars",
+              min: 8,
+            },
+            {
+              id: "home-on-i",
+              label: "The last bar comes home on i (Am)",
+              required: true,
+              skills: ["H08"],
+              rule: "custom",
+              fn: "last-chord",
+              params: { rn: ["i"] },
+            },
+          ],
+        },
       },
       {
         id: "major-v",
@@ -294,7 +335,6 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
         contains: ["b3", "b6"],
       },
     ],
-    feedbackText: { "rubric.unmet": "{label}: not yet." },
     tests: [
       {
         name: "the starter: i and iv only",
@@ -321,6 +361,18 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
       {
         name: "the Andalusian descent instead: i VII VI V",
         response: { code: ballad("<Am G F E Am G F E>", ROOT_BASS("<0 6 5 4 0 6 5 4>")) },
+        expect: "fail",
+        feedback: ["rubric.unmet"],
+      },
+      {
+        name: "only four bars: the Aeolian loop with no bars 5–8",
+        response: { code: ballad("<Am F C G>", ROOT_BASS("<0 5 2 6>")) },
+        expect: "fail",
+        feedback: ["rubric.unmet"],
+      },
+      {
+        name: "eight bars, but bar 8 stays on iv instead of coming home on i",
+        response: { code: ballad("<Am F C G Dm Dm Dm Dm>", ROOT_BASS("<0 5 2 6 3 3 3 3>")) },
         expect: "fail",
         feedback: ["rubric.unmet"],
       },

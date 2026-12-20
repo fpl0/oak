@@ -10,16 +10,14 @@
 // per track (U09.L02), modulation through a pivot chord (U17.L01). Not yet: hearing where a key
 // changes (U17.L03), transcribing through one (U17.L04). Spec: content/specs/U17.md.
 //
-// How it is graded (AUTHORING §19.7): the planned `key-plan` feature and `key-change` rule are not used, so
-// every check here is an implemented shape. A lifted line is an `events` match in absolute pitch over the
+// How it is graded (AUTHORING §19.7): in the guided steps a lifted line is an `events` match in absolute pitch over the
 // whole example (a line a half step up, a plan counted per section or a line left in C all differ from the
 // target note by note); `.transpose()` after `.scale()` would sound right and is refused by a `must-not-use`
 // constraint, as contracts §6.8 item 2 asks. Until `key-plan` reads each bar in its own key the grader words a
 // wrong note of the lifted bars in degrees of C, so those steps override `melody.wrong-degree` with text that
 // names the bars and the two keys. The Make's one required rule is `key-change` on the last section, +2 for
-// four bars or more: the last chorus is a whole step above the chorus before it, so a song that sits in D (or
-// on one chord) from the start fails, as do chord names left in C under a lifted tune and a tune left in C over
-// lifted chords (corrections pass: `in-key` on the last section alone passed a song that never moved).
+// four bars or more. The tune repeats its degrees in D. The first bass note and main chord in each
+// bar move too. A missing player or an unchanged arrangement in D cannot demonstrate the lift.
 import { defineLesson, type HintLadder, type Matcher } from "@oak/content-kit";
 
 const BPM = 112;
@@ -38,7 +36,8 @@ const ladder = (nudge: string, pointer: string, partial: string): HintLadder => 
 /** The chorus tune: G G A | G D | A A C | C A over C G Am F, a chord note on every strong beat. */
 const CHORUS_TUNE = "<[4 ~ 4 5] [4 ~ 1 ~] [5 ~ 5 7] [7 ~ 5 ~]>";
 /** The chorus chords, then the same four a whole step up: every name moves, the numerals stay I V vi IV. */
-const LOOP_CHORDS = 'chords: chord("<C G Am F D A Bm G>").voicing().struct("x*4").s("piano")';
+const LOOP_CHORDS =
+  'chords: chord("<C G Am F D A Bm G>").dict("triads").anchor("e4").mode("below").voicing().struct("x*4").s("piano").gain(.6)';
 const loopBass = (scale: string) =>
   `bass: n("<0 4 5 3>").struct("x ~ x x").scale("${scale}").s("ebass").lpf(700)`;
 const loopMel = (scale: string) => `mel: n("${CHORUS_TUNE}").scale("${scale}").s("piano")`;
@@ -54,7 +53,7 @@ const TUNE_STARTER = chorusLoop("⟪C4:major⟫");
 /** S5: two bars of the chorus, then the same two bars lifted: by a whole step, or by a half step. */
 const shortLift = (names: string, tonic: string) =>
   code(
-    `chords: chord("<C G ${names}>").voicing().struct("x*4").s("piano")`,
+    `chords: chord("<C G ${names}>").dict("triads").anchor("e4").mode("below").voicing().struct("x*4").s("piano").gain(.6)`,
     `bass: n("<0 4>").struct("x ~ x x").scale("<C2:major!2 ${tonic}2:major!2>").s("ebass").lpf(700)`,
     `mel: n("<[4 ~ 4 5] [4 ~ 1 ~]>").scale("<C4:major!2 ${tonic}4:major!2>").s("piano")`,
   );
@@ -62,7 +61,7 @@ const WHOLE_STEP = shortLift("D A", "D");
 const HALF_STEP = shortLift("Db Ab", "Db");
 /** The two bars with no lift, as the question's context. */
 const NO_LIFT = code(
-  'chords: chord("<C G>").voicing().struct("x*4").s("piano")',
+  'chords: chord("<C G>").dict("triads").anchor("e4").mode("below").voicing().struct("x*4").s("piano").gain(.6)',
   loopBass("C2:major").replace("<0 4 5 3>", "<0 4>"),
   'mel: n("<[4 ~ 4 5] [4 ~ 1 ~]>").scale("C4:major").s("piano")',
 );
@@ -71,10 +70,13 @@ const NO_LIFT = code(
 
 /** The verse tune, low and close: E E D | C | F F E | D over C Am F G. */
 const VERSE_TUNE = "<[2 ~ 2 1] [0 ~ ~ ~] [3 ~ 3 2] [1 ~ ~ ~]>";
-const CHORDS_VERSE = 'const chordsVerse = chord("<C Am F G>").voicing().struct("x ~ x ~")';
-const CHORDS_CHORUS = 'const chordsChorus = chord("<C G Am F>").voicing().struct("x*4")';
+const CHORDS_VERSE =
+  'const chordsVerse = chord("<C Am F G>").dict("triads").anchor("d4").mode("below").voicing().struct("x ~ x ~")';
+const CHORDS_CHORUS =
+  'const chordsChorus = chord("<C G Am F>").dict("triads").anchor("e4").mode("below").voicing().struct("x*4")';
 /** The lifted chorus: a variant of the chorus (the digit), so every track still lists verse, chorus, chorus. */
-const chordsChorus2 = (names: string) => `const chordsChorus2 = chord("<${names}>").voicing().struct("x*4")`;
+const chordsChorus2 = (names: string) =>
+  `const chordsChorus2 = chord("<${names}>").dict("triads").anchor("e4").mode("below").voicing().struct("x*4")`;
 const BASS_VERSE = 'const bassVerse = n("<0 5 3 4>").struct("x ~ ~ x")';
 const BASS_CHORUS = 'const bassChorus = n("<0 4 5 3>").struct("x ~ x x")';
 const melVerse = (tail = "", tune = VERSE_TUNE) => `const melVerse = n("${tune}")${tail}`;
@@ -83,7 +85,7 @@ const melChorus = (tail = "", tune = CHORUS_TUNE) => `const melChorus = n("${tun
 /** One `arrange()` per track: verse, chorus, chorus, four bars each (12 bars). */
 const vcc = (role: string, last = `${role}Chorus`) =>
   `arrange([4, ${role}Verse], [4, ${role}Chorus], [4, ${last}])`;
-const CHORDS = `chords: ${vcc("chords", "chordsChorus2")}.s("piano")`;
+const CHORDS = `chords: ${vcc("chords", "chordsChorus2")}.s("piano").gain(.6)`;
 const bass = (scale: string) => `bass: ${vcc("bass")}.scale("${scale}").s("ebass").lpf(700)`;
 const mel = (tail: string) => `mel: ${vcc("mel")}${tail}.s("piano")`;
 const scale = (s: string) => `.scale("${s}")`;
@@ -126,7 +128,7 @@ const HOOK = `${TEMPO}${[
   CHORDS_VERSE,
   CHORDS_CHORUS,
   chordsChorus2("D A Bm G"),
-  'const chordsOutro = chord("D").voicing()',
+  'const chordsOutro = chord("D").dict("triads").anchor("e4").mode("below").voicing()',
   BASS_VERSE,
   BASS_CHORUS,
   'const bassOutro = n("0")',
@@ -134,7 +136,7 @@ const HOOK = `${TEMPO}${[
   melChorus(),
   'const melOutro = n("7")',
 ].join("\n")}\n\n${[
-  'chords: arrange([4, chordsVerse], [4, chordsChorus], [4, chordsChorus2], [1, chordsOutro]).s("piano")',
+  'chords: arrange([4, chordsVerse], [4, chordsChorus], [4, chordsChorus2], [1, chordsOutro]).s("piano").gain(.6)',
   'bass: arrange([4, bassVerse], [4, bassChorus], [4, bassChorus], [1, bassOutro]).scale("<C2:major!8 D2:major!5>").s("ebass").lpf(700)',
   'mel: arrange([4, melVerse], [4, melChorus], [4, melChorus], [1, melOutro]).scale("<C4:major!8 D4:major!5>").s("piano")',
 ].join("\n")}`;
@@ -155,7 +157,7 @@ const NO_LIFT_SONG = (chordName: string, note: string) =>
     "const melChorus = melVerse",
     "",
     'chords: arrange([4, chordsVerse], [4, chordsChorus], [4, chordsChorus]).s("piano")',
-    'bass: arrange([4, bassVerse], [4, bassChorus], [4, bassChorus]).s("ebass")',
+    'bass: arrange([4, bassVerse], [4, bassChorus], [4, bassChorus]).s("ebass").lpf(700)',
     'mel: arrange([4, melVerse], [4, melChorus], [4, melChorus]).s("piano")',
   );
 
@@ -198,7 +200,7 @@ const C_MAJOR = { tonic: "C", mode: "major" } as const;
 
 export default defineLesson({
   id: "U17.L02",
-  version: 6,
+  version: 9,
   title: "Truck-Driver & Direct Modulation",
   objective:
     'I can lift a last chorus into a new key: a key plan in .scale("<…>") on every line written in degrees, after arrange(), and new names for the chords.',
@@ -221,13 +223,15 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "the-last-chorus",
-        version: 2,
+        version: 3,
         role: "practice",
         prompt:
-          "Listen to the song: a verse, a chorus, then the chorus again from bar 9. Listen for what the band does to the chorus at bar 9: higher, lower or the same? Then notice what that does to the energy of the song.",
+          "A verse, two choruses and a final chord. Sing the opening note of each chorus. When the chorus repeats, does the band move with the tune?",
         skills: [{ skill: "H14", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Sing the two starting notes back to back. Hear the whole chorus lift up a step when it repeats, then settle on the extra bar at the end.",
         items: [
           {
             code: HOOK,
@@ -246,10 +250,10 @@ export default defineLesson({
       exercise: {
         kind: "predict",
         id: "two-keys-one-tune",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Predict what bars 5 to 8 of the chorus tune play, and pick it. Its `.scale()` holds two keys: `C4:major!4` for bars 1 to 4, then `D4:major!4` for bars 5 to 8. The numbers in `n()` stay the same all through.",
+          'The tune repeats every four bars and starts on `n(4)`. With `.scale("<C4:major!4 D4:major!4>")`, what will you hear on the first beat of bars 1 and 5? Sing both pitches, then listen.',
         skills: [{ skill: "H14", w: 1 }],
         hints: null,
         tests: [],
@@ -257,9 +261,9 @@ export default defineLesson({
         bars: 8,
         mode: "choose",
         choices: [
-          { id: "same-tune-higher", label: "The same tune, every note a whole step higher" },
-          { id: "new-tune", label: "A different tune: other numbers of the scale" },
-          { id: "same-notes", label: "The same notes as bars 1 to 4: only the scale's name changes" },
+          { id: "same-tune-higher", label: "G4, then A4" },
+          { id: "new-tune", label: "G4, then A♭4" },
+          { id: "same-notes", label: "G4 both times" },
         ],
         correct: ["same-tune-higher"],
       },
@@ -411,15 +415,15 @@ export default defineLesson({
           ui: "choice",
           layout: "audio-cards",
           options: [
-            { id: "first", label: "Card 1", audio: WHOLE_STEP },
-            { id: "second", label: "Card 2", audio: HALF_STEP },
+            { id: "first", label: "Card 1", audio: WHOLE_STEP, audioBars: 4 },
+            { id: "second", label: "Card 2", audio: HALF_STEP, audioBars: 4 },
           ],
         },
         correct: { choice: ["second"] },
         // The catalog's `id.wrong` names the option ids ("That was second, not first").
         feedbackText: {
           "id.wrong":
-            "Card 2 is the half step: C to D♭, the smallest lift there is. Card 1 goes a whole step, C to D. Play both again.",
+            "Not that one. Hum the first note of the chorus before and after the lift in each card: listen for which jump is the tighter half step rather than a whole step.",
         },
         tests: [
           { name: "card 2", response: { answer: { choice: ["second"] } }, expect: "pass" },
@@ -533,10 +537,10 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "your-last-chorus",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Lift the last chorus, bars 9 to 12, a whole step to D. Bass and tune: after each `arrange()`, write a key plan of 8 bars of C major, then 4 of D major. Chords: in `chordsChorus2`, move every chord name up a whole step. Done when all three lines lift. The lifted chorus becomes your song's last chorus.",
+          "Lift the last chorus, bars 9 to 12, a whole step from C to D. Keep the same moving tune. Give the bass and tune a key plan after each `arrange()`, with 8 bars in C major and 4 in D major. In `chordsChorus2`, move each chord name up a whole step. Listen for all three lines rising together.",
         skills: [{ skill: "H14", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [12, 24],
@@ -544,13 +548,15 @@ export default defineLesson({
         rubric: [
           {
             id: "last-chorus-in-d",
-            label: "Bars 9 to 12 are in D major, a whole step up, with the tune and the chords both lifted",
+            label: "The last chorus lifts the tune, bass and chords a whole step from C to D",
             required: true,
             skills: ["H14"],
             rule: "key-change",
             at: "last",
             semitones: [2],
             minBarsAfter: 4,
+            sameMelody: true,
+            requireTrio: true,
           },
           {
             id: "before-it-in-c",
@@ -580,10 +586,9 @@ export default defineLesson({
             min: 4,
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{label} · {detail}" },
         hints: ladder(
-          "Sort the lines: the bass and the tune are written in numbers and follow a key plan; the chords are written by name and do not. Each kind lifts its own way.",
+          "Hum the tune at bar 5 and again at bar 9. Did the tune rise? Listen again for the first bass note under it, then for the chord.",
           "The bass and the tune are numbers: each needs a key plan after its `arrange()`, eight bars of C major and four of D major. The chords are names: in `chordsChorus2`, move each one up a whole step.",
           'C goes up to D, and G to A; Am and F are yours to move. For the bass, write `.scale("<C2:major!8 …>")` and finish it.',
         ),
@@ -598,6 +603,39 @@ export default defineLesson({
             name: "minimal: two key plans and four new names",
             response: { code: MAKE_MINIMAL },
             expect: "pass",
+          },
+          {
+            name: "late entries and gaps in the tune, with the same degrees over the lift",
+            response: { code: song({ chorusTune: "<~ [4 ~ 1 ~] ~ [7 ~ 5 ~]>" }) },
+            expect: "pass",
+          },
+          {
+            name: "broken chords and a hand-written bass in a different register",
+            response: {
+              code: MAKE_MINIMAL.replaceAll('.struct("x*4")', '.arp("0 1 2 3")').replace(
+                /^bass:.*/m,
+                'bass: note("<c2 a2 f2 g2 c2 g2 a2 f2 d2 a2 b2 g2>").s("upright")',
+              ),
+            },
+            expect: "pass",
+          },
+          ...["mel", "bass", "chords"].map((track) => ({
+            name: `the ${track} line is missing even though the other two lift`,
+            response: { code: MAKE_MINIMAL.replace(new RegExp(`^${track}:.*`, "m"), "") },
+            expect: "fail" as const,
+            feedback: ["rubric.unmet" as const],
+          })),
+          {
+            name: "one repeated B flat while chords and bass lift",
+            response: { code: MAKE_MINIMAL.replace(/^mel:.*/m, 'mel: note("bb4*4").s("piano")') },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "only the second chord of the return was left behind",
+            response: { code: song({ lifted: "D G Bm G" }) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
           },
           {
             name: "beyond the brief: five sections, a new chorus tune, Rhodes, strings for the lift",

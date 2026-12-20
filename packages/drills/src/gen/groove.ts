@@ -19,13 +19,36 @@ import {
 
 // --- fam.rhy.groove-lock ------------------------------------------------------------------------
 
-/** Kick patterns on a 16-step bar (positions of the kick), and the snare's backbeat. */
-const KICKS_8: readonly number[][] = [
+/** Two rhythms with equal numbers of attacks and only beat one in common.
+ * Either line can be the kick or bass. Each line alone fits both answers. */
+const LOCK_PAIRS: readonly [number[], number[]][] = [
+  [
+    [0, 8],
+    [0, 10],
+  ],
+  [
+    [0, 6, 8],
+    [0, 4, 10],
+  ],
+  [
+    [0, 8, 10],
+    [0, 2, 12],
+  ],
+  [
+    [0, 4, 8, 12],
+    [0, 2, 6, 10],
+  ],
+];
+// Every anticipatable kick must leave room for an audible bass attack one eighth before it.
+// The close pair [0,6,8] doubles an existing bass note at 6 if we move the kick at 8 forward.
+const PUSH_KICKS: readonly number[][] = [
   [0, 8],
-  [0, 6, 8],
+  [0, 6, 12],
   [0, 8, 10],
   [0, 4, 8, 12],
   [0, 6, 10],
+  [0, 4, 10],
+  [0, 2, 8, 12],
 ];
 const KICKS_16: readonly number[][] = [
   [0, 3, 8, 11],
@@ -70,30 +93,26 @@ export const grooveLock: Generator = {
     const sound = pickSound(ctx, "ebass");
     const cat = ctx.category;
     const funk = cat === "funk";
-    const kick = [...ctx.rng.pick(funk ? KICKS_16 : KICKS_8)];
-    let bass: number[] = [...kick];
+    let kick: number[];
+    let bass: number[];
     let answer: string;
     let params: Record<string, unknown>;
     if (cat === "locked" || cat === "independent") {
-      if (cat === "independent") {
-        // Independent: a bass line on its own grid, at most one onset shared with the kick past beat 1.
-        const free = [0, 2, 3, 5, 6, 7, 9, 10, 11, 13, 14].filter((i) => !kick.includes(i) || i === 0);
-        bass = [0, ...ctx.rng.shuffle(free.filter((i) => i !== 0)).slice(0, ctx.rng.int(3, 4))].sort(
-          (a, b) => a - b,
-        );
-        // Never by accident the same as the kick.
-        if (bass.every((b) => kick.includes(b))) bass = [0, 3, 7, 10, 14];
-      }
+      const pair = ctx.rng.pick(LOCK_PAIRS);
+      const side = ctx.rng.pick([0, 1] as const);
+      kick = [...pair[side]];
+      bass = cat === "locked" ? [...kick] : [...pair[side === 0 ? 1 : 0]];
       answer = cat;
       params = { mode: "choice", options: ["locked", "independent"] };
     } else {
       // Anticipating (8ths) or funk (16ths): the bass doubles the kick except one note that comes just before
-      // a kick (an 8th or a 16th early) and ties over it. Click that note.
+      // a kick (an 8th or a 16th early). Click that note.
+      kick = [...ctx.rng.pick(funk ? KICKS_16 : PUSH_KICKS)];
       const early = funk ? 1 : 2;
       const targets = kick.filter(
         (k) => k - early > 0 && !kick.includes(k - early) && !SNARE.includes(k - early),
       );
-      const k = ctx.rng.pick(targets.length > 0 ? targets : [8]);
+      const k = ctx.rng.pick(targets);
       bass = [...kick.filter((x) => x !== k), k - early].sort((a, b) => a - b);
       // The runner names the cells of one bar c0 … c7 (8ths) or c0 … c15 (16ths); the groove repeats.
       answer = funk ? `c${k - early}` : `c${(k - early) / 2}`;
@@ -132,7 +151,7 @@ export const grooveLock: Generator = {
       prompt:
         cat === "locked" || cat === "independent"
           ? "Does the bass lock with the kick?"
-          : "Click the bass note that comes before the kick.",
+          : "The same bar plays twice. Mark the one bass note that comes early, just before a kick.",
     });
   },
 };
@@ -155,8 +174,9 @@ export const polyrhythm: Generator = {
   generate(ctx) {
     const bank = pickKit(ctx);
     const kit = bank ? { bank } : {};
-    const hi = ctx.rng.pick(["cb", "rim", "hh"]);
     const cat = ctx.category;
+    // The four-beat reference is always a hi-hat in the polymeter question.
+    const hi = ctx.rng.pick(cat === "3-vs-4-polymeter" ? ["cb", "rim"] : ["cb", "rim", "hh"]);
     if (cat === "tap-3-over-2") {
       // Bar 1 plays both layers; bars 2–4 only the 2, and the learner taps the 3 from bar 2.
       const bars = 4;
@@ -233,15 +253,11 @@ export const polyrhythm: Generator = {
         { label: "high", src: "s", pat: seq([atom(hi, h)]), gain: jitter(ctx, 0.7), ...kit },
       ],
     });
-    // Options: the open categories of the level plus the mirror image (3:2 against 2:3), never the tap task.
-    const mirror = `${l}:${h}`;
-    const options = [
-      ...new Set([
-        ...ctx.level.categories.filter((c) => c in POLY && (ctx.openCategories.includes(c) || c === cat)),
-        ...(mirror in POLY ? [mirror] : []),
-        cat,
-      ]),
-    ];
+    // Keep the four patterns taught in R2.L04 in the same order. A fifth,
+    // unasked option (3:4) used to appear only on a 4:3 question.
+    const options = ctx.level.categories.filter(
+      (c) => c in POLY && (ctx.openCategories.includes(c) || c === cat),
+    );
     return trialOf(piece, { choice: [cat] }, cueOf(ctx), {
       mode: "choice",
       options,

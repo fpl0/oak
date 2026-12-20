@@ -3,8 +3,17 @@
 // at bar/beat with their code ranges (click: select the token and the notes), the hint ladder, and the
 // A/B "hear the difference" controls once the rung allows them.
 import type { Diagnostic, GradeResult, GradeView, HintLadder, HintRung } from "@oak/content-kit";
-import { toIssueView } from "@oak/content-kit";
-import { rungName, summaryText, unlocks, visibleHints, whereText } from "./feedback.ts";
+import { diagnosticMessage, toIssueView } from "@oak/content-kit";
+import { useRef } from "react";
+import {
+  hitDescription,
+  rungName,
+  spellingCue,
+  summaryText,
+  unlocks,
+  visibleHints,
+  whereText,
+} from "./feedback.ts";
 import type { HighlightBus } from "./highlight-bus.ts";
 
 export interface ABControls {
@@ -19,6 +28,7 @@ export interface ABControls {
 
 export interface FeedbackPanelProps {
   result: GradeResult | null;
+  playback?: "ready" | "playing" | "changed" | "played" | "preview";
   rung: HintRung;
   hintPending?: boolean;
   passed?: boolean;
@@ -58,6 +68,7 @@ export function InlineCode({ text }: { text: string }) {
 const DIM_LABEL: Partial<Record<string, string>> = {
   pitch: "Pitch",
   rhythm: "Rhythm",
+  coverage: "Coverage",
   duration: "Length",
   contour: "Contour",
   bass: "Bass",
@@ -69,24 +80,7 @@ const DIM_LABEL: Partial<Record<string, string>> = {
   constraints: "Code",
 };
 
-/** The grader's "3 more" line after its first messages: a count, never the text of a finding. */
-const MORE = /^\d+ more$/;
-
-/**
- * The result's own rendered message for a diagnostic (same ID and place): the grader renders it with the step's own
- * `feedbackText` where the step overrides that finding, so it is the step's sentence, else the catalog's.
- */
-export function messageOf(result: GradeResult, d: Diagnostic): string | null {
-  return (
-    result.messages.find(
-      (m) =>
-        m.id === d.id &&
-        m.where?.bar === d.where?.bar &&
-        m.where?.beat === d.where?.beat &&
-        !MORE.test(m.text),
-    )?.text ?? null
-  );
-}
+export const messageOf = diagnosticMessage;
 
 /**
  * The redacted view. The step's own sentence comes first (carry f5): the result's own message for the finding, which
@@ -124,7 +118,17 @@ export function FeedbackPanel(props: FeedbackPanelProps) {
     const free = unlocks(rung, { ...(props.abAudible === undefined ? {} : { abAudible: props.abAudible }) });
     return (
       <section className="oak-feedback" data-testid="feedback-panel" aria-label="Feedback">
-        <p className="oak-muted">Run your code to check it.</p>
+        <p className="oak-muted">
+          {props.playback === "preview"
+            ? "Previewing the first bar in the selected key. Your code stays the same."
+            : props.playback === "playing"
+              ? "Playing your code."
+              : props.playback === "changed"
+                ? "An earlier version is playing. Stop and play again to hear your edits."
+                : props.playback === "played"
+                  ? "You’ve played this version."
+                  : "Press Play to hear your code."}
+        </p>
         {props.ab && free.ab ? <ABButtons ab={props.ab} labels={props.abLabels ?? null} /> : null}
       </section>
     );
@@ -133,11 +137,23 @@ export function FeedbackPanel(props: FeedbackPanelProps) {
     ...(props.passed === undefined ? {} : { passed: props.passed }),
     ...(props.render ? { render: props.render } : {}),
   });
+  const issues = view.issues.filter((i) => i.id !== "pass.close");
   const can = unlocks(rung, {
     ...(props.abAudible === undefined ? {} : { abAudible: props.abAudible }),
     ...(props.passed === undefined ? {} : { passed: props.passed }),
   });
   const hints = visibleHints(props.ladder, rung);
+  const remaining = view.rubric?.flatMap((rule, i) => {
+    if (
+      issues.some(
+        (issue) =>
+          issue.where.rule === rule.ruleId && (issue.id === "rubric.met" || issue.id === "rubric.unmet"),
+      )
+    )
+      return [];
+    const label = result.rubric?.[i]?.diag?.params.label;
+    return [{ ...rule, label: typeof label === "string" ? label : `Check ${i + 1}` }];
+  });
 
   return (
     <section
@@ -150,65 +166,83 @@ export function FeedbackPanel(props: FeedbackPanelProps) {
       <header className="oak-feedback-head">
         {/* No "score n%": the panel sits under a lesson step that already gives the verdict in words, and a bare
             "score 0%" read as a mark against the learner. */}
-        <strong data-testid="feedback-summary">{summaryText(view)}</strong>
+        <strong data-testid="feedback-summary">
+          {(view.status === "fail" ? spellingCue(result.diagnostics) : null) ?? summaryText(view)}
+        </strong>
       </header>
       {view.facets.length > 0 ? (
         <ul className="oak-facets" aria-label="Checks">
           {view.facets.map((f) => (
             <li key={f.dim} className={f.score >= 0.999 ? "oak-chip ok" : "oak-chip"} data-dim={f.dim}>
-              {f.score >= 0.999 ? "✓" : "✗"} {DIM_LABEL[f.dim] ?? f.dim}
+              {f.score >= 0.999 ? "✓" : view.status === "pass" ? "○" : "✗"}{" "}
+              {f.dim === "coverage" && issues.some((i) => i.dim === "rhythm")
+                ? "Sounds"
+                : (DIM_LABEL[f.dim] ?? f.dim)}
               {f.n !== undefined && f.score < 0.999 ? ` ${Math.round(f.score * f.n)}/${f.n}` : ""}
             </li>
           ))}
         </ul>
       ) : null}
-      {view.issues.length > 0 ? (
+      {issues.length > 0 ? (
         <ol className="oak-issues">
-          {view.issues.map((issue, i) => {
+          {issues.map((issue, i) => {
             // A finding with no place in the music says only what it is (no "where" in front).
             const where = whereText(issue);
+            const { noteIds: notes, code, bar } = issue.where;
+            const pointable = !!(notes?.length || code?.length || (bar !== undefined && props.onIssueBar));
+            const message = (
+              <>
+                {where ? <span className="oak-issue-where">{where}</span> : null}
+                {issue.what ? (
+                  <span className="oak-issue-what">
+                    {where ? " · " : null}
+                    <InlineCode text={hitDescription(issue.id) ?? issue.what} />
+                  </span>
+                ) : null}
+                {issue.fix ? (
+                  <span className="oak-issue-fix">
+                    {" "}
+                    → <InlineCode text={issue.fix} />
+                  </span>
+                ) : null}
+              </>
+            );
             return (
               <li
                 key={`${i}-${issue.where.bar ?? "x"}-${issue.where.beat ?? "x"}`}
                 data-severity={issue.severity}
               >
-                <button
-                  type="button"
-                  className="oak-issue-row"
-                  data-testid="issue-row"
-                  onClick={() => {
-                    const sel = {
-                      ...(issue.where.noteIds ? { events: issue.where.noteIds } : {}),
-                      ...(issue.where.code ? { code: issue.where.code } : {}),
-                    };
-                    bus.select(sel.events || sel.code ? sel : null, "feedback");
-                    if (issue.where.bar !== undefined) props.onIssueBar?.(issue.where.bar);
-                  }}
-                >
-                  {where ? <span className="oak-issue-where">{where}</span> : null}
-                  {issue.what ? (
-                    <span className="oak-issue-what">
-                      {where ? " · " : null}
-                      <InlineCode text={issue.what} />
-                    </span>
-                  ) : null}
-                  {issue.fix ? (
-                    <span className="oak-issue-fix">
-                      {" "}
-                      → <InlineCode text={issue.fix} />
-                    </span>
-                  ) : null}
-                </button>
+                {pointable ? (
+                  <button
+                    type="button"
+                    className="oak-issue-row"
+                    data-testid="issue-row"
+                    onClick={() => {
+                      if (notes?.length || code?.length)
+                        bus.select(
+                          { ...(notes?.length ? { events: notes } : {}), ...(code?.length ? { code } : {}) },
+                          "feedback",
+                        );
+                      if (bar !== undefined) props.onIssueBar?.(bar);
+                    }}
+                  >
+                    {message}
+                  </button>
+                ) : (
+                  <span className="oak-issue-row" data-testid="issue-row">
+                    {message}
+                  </span>
+                )}
               </li>
             );
           })}
         </ol>
       ) : null}
-      {view.rubric && view.rubric.length > 0 ? (
+      {remaining && remaining.length > 0 ? (
         <ul className="oak-facets" aria-label="Rules">
-          {view.rubric.map((r) => (
+          {remaining.map((r) => (
             <li key={r.ruleId} className={r.ok ? "oak-chip ok" : "oak-chip"}>
-              {r.ok ? "✓" : "○"} {r.ruleId}
+              {r.ok ? "✓" : "○"} {r.label}
               {r.required ? " (required)" : ""}
             </li>
           ))}
@@ -246,24 +280,52 @@ export function FeedbackPanel(props: FeedbackPanelProps) {
   );
 }
 
-function ABButtons({ ab, labels }: { ab: ABControls; labels: { a: string; b: string } | null }) {
+export function ABButtons({ ab, labels }: { ab: ABControls; labels: { a: string; b: string } | null }) {
   const a = `A · ${labels?.a ?? "yours"}`;
   const b = `B · ${labels?.b ?? "target"}`;
+  const active = useRef<HTMLButtonElement>(null);
   return (
     <span className="oak-ab" data-testid="ab-controls">
-      <button type="button" aria-pressed={ab.active === "A"} onClick={ab.playA} data-testid="ab-a">
+      <button
+        type="button"
+        className="oak-ab-btn"
+        aria-pressed={ab.active === "A"}
+        ref={ab.active === "A" ? active : null}
+        onClick={ab.playA}
+        data-testid="ab-a"
+      >
         {a}
         {ab.pendingSide === "A" ? " …" : ""}
       </button>
-      <button type="button" aria-pressed={ab.active === "B"} onClick={ab.playB} data-testid="ab-b">
+      <button
+        type="button"
+        className="oak-ab-btn"
+        aria-pressed={ab.active === "B"}
+        ref={ab.active === "B" ? active : null}
+        onClick={ab.playB}
+        data-testid="ab-b"
+      >
         {b}
         {ab.pendingSide === "B" ? " …" : ""}
       </button>
       {ab.active ? (
         <span className="oak-ab-now" data-testid="ab-now">
-          {ab.active === "A" ? a : b}
-          <button type="button" onClick={ab.stop}>
-            Stop
+          <span className="sr-only" role="status">
+            Playing {ab.active === "A" ? a : b}
+          </span>
+          <button
+            className="oak-ab-btn"
+            type="button"
+            onClick={() => {
+              active.current?.focus();
+              ab.stop();
+            }}
+          >
+            Stop {ab.active}
+            <span className="sr-only">
+              {" "}
+              · {ab.active === "A" ? (labels?.a ?? "yours") : (labels?.b ?? "target")}
+            </span>
           </button>
         </span>
       ) : null}

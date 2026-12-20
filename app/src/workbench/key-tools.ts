@@ -10,11 +10,13 @@ import {
   fifthsOfKey,
   keyFromFifths,
   keyFromScaleCtx,
+  scaleDefOf,
   scaleNotes,
   signatureOf,
   transposeKey,
 } from "@oak/theory";
-import type { PieceKeySpan } from "./model.ts";
+import type { PieceKeySpan, WorkbenchModel } from "./model.ts";
+import { pitchLabel } from "./music.ts";
 
 /** "F#" → "F♯", "Bb" → "B♭". */
 export function glyph(name: string): string {
@@ -37,8 +39,22 @@ export function keyName(k: KeySpec): string {
 export const sameKey = (a: KeySpec | null, b: KeySpec | null): boolean =>
   a === b || (a !== null && b !== null && a.tonic === b.tonic && a.mode === b.mode);
 
+/** Whether a key uses a standard 7-note diatonic key signature (blues, pentatonic, and >7 accidental keys do not). */
+export function hasStandardSignature(k: KeySpec): boolean {
+  if (/blues|pentatonic/i.test(k.mode)) return false;
+  const f = fifthsOfKey(k);
+  return scaleNotes(k).length === 7 && Number.isInteger(f) && f >= -7 && f <= 7;
+}
+
 /** The signature of a key in words: "2 sharps: F♯ C♯", "1 flat: B♭", "no sharps or flats". */
 export function signatureText(k: KeySpec): string {
+  if (/blues/i.test(k.mode)) {
+    const major: KeySpec = { tonic: k.tonic, mode: "major" };
+    if (hasStandardSignature(major)) {
+      return `written in ${keyName(major)} (${signatureText(major)}) — blue notes marked inline`;
+    }
+  }
+  if (!hasStandardSignature(k)) return "no standard key signature — accidentals written inline";
   const sig = signatureOf(k);
   const list = sig.sharps.length ? sig.sharps : sig.flats;
   if (list.length === 0) return "no sharps or flats";
@@ -60,9 +76,14 @@ export function signatureShort(fifths: number): string {
   return fifths > 0 ? `${fifths}♯` : `${-fifths}♭`;
 }
 
-/** The key's scale spelled from its tonic, degree numbers alongside: [{ degree: 1, name: "D" }, …]. */
-export function spelledScale(k: KeySpec): { degree: number; name: string }[] {
-  return scaleNotes(k).map((n, i) => ({ degree: i + 1, name: glyph(n) }));
+/** The key's scale spelled from its tonic, major-relative degrees alongside: [{ degree: "♭3", rawDegree: "b3", name: "E♭" }, …]. */
+export function spelledScale(k: KeySpec): { degree: string; rawDegree: string; name: string }[] {
+  const degrees = scaleDefOf(k.mode)?.degrees;
+  return scaleNotes(k).map((n, i) => {
+    const rawDegree = degrees?.[i] ?? String(i + 1);
+    const degree = rawDegree.replace(/^b/, "♭").replace(/^#/, "♯");
+    return { degree, rawDegree, name: glyph(n) };
+  });
 }
 
 /** The panel's neighbours: one fifth either way, the relative and the parallel key. */
@@ -108,11 +129,33 @@ export function slotOf(k: KeySpec): number {
   return (((f % 12) + 12) % 12) as number;
 }
 
-/** The key with slot `index`'s signature in `mode` (a minor piece stays minor when it moves). */
+/** 0-based diatonic degree index in the relative major scale for each mode sharing its signature. */
+const MODE_DEGREE_INDEX: Readonly<Partial<Record<KeySpec["mode"], number>>> = {
+  major: 0,
+  "major pentatonic": 0,
+  dorian: 1,
+  phrygian: 2,
+  lydian: 3,
+  mixolydian: 4,
+  minor: 5,
+  "harmonic minor": 5,
+  "melodic minor": 5,
+  "minor pentatonic": 5,
+  blues: 5,
+  locrian: 6,
+};
+
+/** The key with slot `index`'s signature in `mode` (a minor or modal piece stays in its mode when it moves). */
 export function keyOfSlot(index: number, mode: KeySpec["mode"]): KeySpec {
   const fifths = index <= 6 ? index : index - 12;
   if (mode === "major" || mode === "minor") return keyFromFifths(fifths, mode);
-  // Any other mode keeps its mode: the tonic whose key in that mode has this signature.
+  // Derive the tonic directly from the diatonic scale degree of the slot's major scale so sharp-side
+  // modal and minor-variant slots (e.g. G♯ Dorian, D♯ harmonic minor) never fall back to Major.
+  const degreeIdx = MODE_DEGREE_INDEX[mode];
+  if (degreeIdx !== undefined) {
+    const tonic = scaleNotes(keyFromFifths(fifths, "major"))[degreeIdx];
+    if (tonic) return { tonic, mode };
+  }
   for (let g = -7; g <= 7; g++) {
     const k: KeySpec = { tonic: keyFromFifths(g, "major").tonic, mode };
     if (fifthsOfKey(k) === fifths) return k;
@@ -287,4 +330,30 @@ export function moveKey(code: string, from: KeySpec, to: KeySpec): KeyMove {
   }
   out += code.slice(at);
   return { code: out, changes, shift };
+}
+
+/** The introductory ring repeats one major-scale line. Keep the editor's event
+ * IDs and code ranges, but show only the bar and register heard in the preview. */
+export function circleBar(model: WorkbenchModel, key: KeySpec): WorkbenchModel {
+  const from = model.keySpans[0]?.key;
+  if (!from) return model;
+  const { shift, changes } = moveKey(model.code, from, key);
+  const scale = changes[0]?.insert;
+  const events = model.events
+    .filter((e) => e.onset < 1)
+    .map((e) => {
+      if (e.midi === null || !e.nScale || !scale) return e;
+      const midi = e.midi + shift;
+      return { ...e, midi, nScale: scale, label: pitchLabel(midi, key) };
+    });
+  return {
+    ...model,
+    bars: 1,
+    totalBars: 1,
+    key,
+    keySpans: [{ from: 0, to: 1, key, source: "scale" }],
+    colour: null,
+    events,
+    byId: new Map(events.map((e) => [e.id, e])),
+  };
 }

@@ -14,12 +14,13 @@ export class KeyedQueue {
     });
     const tail = prev.then(() => mine);
     this.#tails.set(key, tail);
-    const release = () => {
-      open();
+    // An aborted waiter finishes its own work immediately, but the preceding turn may still
+    // be running. Keep the chain until both are done so a new arrival cannot jump the queue.
+    void tail.then(() => {
       if (this.#tails.get(key) === tail) this.#tails.delete(key);
-    };
+    });
     if (signal.aborted) {
-      release();
+      open();
       throw new TutorError("aborted");
     }
     let onAbort: (() => void) | undefined;
@@ -30,11 +31,11 @@ export class KeyedQueue {
     try {
       await Promise.race([prev, aborted]);
     } catch (e) {
-      release();
+      open();
       throw e;
     } finally {
       if (onAbort) signal.removeEventListener("abort", onAbort);
     }
-    return release;
+    return open;
   }
 }

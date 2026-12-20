@@ -69,6 +69,20 @@ export function stepFromParam(param: string): OnboardingStep | null {
 
 export const indexOf = (s: OnboardingStep): number => FLOW.indexOf(s);
 
+type Route = Pick<OnboardingState, "completed" | "skipped"> & { quiet?: boolean };
+const setup: readonly OnboardingStep[] = ["tutor", "headphones", "mic", "range", "latency"];
+/** The quiet choice on Preferences covers the mic question and defers all
+ * of setup together. The same saved choices survive a restart. */
+export function deferredSetup(st: Route) {
+  return (
+    !!st.quiet &&
+    st.completed.includes("mic") &&
+    setup.every((step) => step === "mic" || st.skipped.includes(step))
+  );
+}
+const onRoute = (st: Route, step: OnboardingStep) =>
+  !(deferredSetup(st) && setup.includes(step)) && (!st.quiet || !STEP_META[step].needsMic);
+
 const isDone = (st: Pick<OnboardingState, "completed" | "skipped">, s: OnboardingStep) =>
   st.completed.includes(s) || st.skipped.includes(s);
 
@@ -78,8 +92,8 @@ export function frontier(st: Pick<OnboardingState, "completed" | "skipped">): On
 }
 
 /** Whether the learner may open `s` now: any finished step, and the frontier itself. Never a step ahead of it. */
-export function canVisit(st: Pick<OnboardingState, "completed" | "skipped">, s: OnboardingStep): boolean {
-  return indexOf(s) <= indexOf(frontier(st));
+export function canVisit(st: Route, s: OnboardingStep): boolean {
+  return onRoute(st, s) && indexOf(s) <= indexOf(frontier(st));
 }
 
 /**
@@ -103,26 +117,22 @@ export function nextAfter(
 }
 
 /** The previous visitable step (Back), passing over steps that were skipped automatically. */
-export function prevBefore(st: Pick<OnboardingState, "completed" | "skipped">, s: OnboardingStep) {
+export function prevBefore(st: Route, s: OnboardingStep) {
   for (let i = indexOf(s) - 1; i >= 0; i--) {
     const cand = FLOW[i] as OnboardingStep;
     // "react" only exists after an edit; "welcome" re-unlocks audio and is not worth going back to.
     if (cand === "welcome") return null;
-    if (st.completed.includes(cand)) return cand;
+    if (onRoute(st, cand) && isDone(st, cand)) return cand;
   }
   return null;
 }
 
 /**
- * The focus header's step rail: one dot per screen, done / current / skipped / to do (a step set up later, or
- * passed over in Quiet mode, reads "skipped"), and the current step's own sub-step ("2 of 3: a quiet moment").
+ * One dot per visitable screen. Show learner skips, omit automatic skips.
+ * Keep the saved step IDs and the 13-step route intact for returning to microphone setup.
  */
-export function railOf(
-  st: Pick<OnboardingState, "completed" | "skipped">,
-  current: OnboardingStep,
-  sub: string | null = null,
-): RailStep[] {
-  return FLOW.map((s) => {
+export function railOf(st: Route, current: OnboardingStep, sub: string | null = null): RailStep[] {
+  return FLOW.filter((s) => s === current || onRoute(st, s)).map((s) => {
     const step: RailStep = {
       id: s,
       label: STEP_META[s].label,

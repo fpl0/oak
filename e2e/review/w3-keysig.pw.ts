@@ -23,7 +23,7 @@ test("U03.L06 S4: D major's sharps by mouse and by keyboard, wrong ways first", 
   await expect(surface).toBeVisible();
   await expect(page.getByRole("radiogroup", { name: /circle of fifths/i })).toHaveCount(0);
   await expect(page.getByText("Or pick the key")).toHaveCount(0);
-  await expect(page.getByText(/· graded/i)).toBeVisible();
+  await expect(page.getByTestId("lesson-step").getByText("Graded", { exact: true })).toBeVisible();
   await shootAll(page, "w3-keysig-empty");
 
   // The staff is large enough to aim at: its five lines span at least 44 px (11 px a space).

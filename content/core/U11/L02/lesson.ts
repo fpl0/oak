@@ -9,8 +9,8 @@
 //
 // How it is graded: S4 lands the riff on home (`events`, octave-free, so n 0 and n 5 both pass); writing home
 // as n 1 plays C, ♭3, and earns `melody.wrong-degree`. S5 is four fixed riffs and tunes in four keys, each over
-// a drone on its home note. The Make's required rule is `in-key` with an A minor pentatonic key on the riff's
-// track: the starter on A natural minor leans on B and F and fails; any riff on `A2:minor:pentatonic` passes.
+// a drone on its home note. The Make checks that the riff moves within A minor pentatonic.
+// The starter on A natural minor leans on B and F.
 // The riff needs no chords: the Band's drums keep time and the rule reads only the riff.
 import { defineLesson, type HintLadder, SCALE_COLOUR_OPTIONS } from "@oak/content-kit";
 
@@ -45,36 +45,36 @@ const LAND_STARTER = code(...KIT, gtr("0 ~ 1 2 3 2 ⟪2⟫ ~"));
 const LAND_SOLUTION = code(...KIT, gtr("0 ~ 1 2 3 2 0 ~"));
 
 /** S5: a short line over a drone on its home note, one key each. */
-const colour = (tonic: string, mode: "minor" | "major", line: string, octave = 3) =>
+const colour = (tonic: string, mode: "minor" | "major", line: string) =>
   code(
     `bass: n("0").scale("${tonic}2:${mode}:pentatonic").s("fingerbass").lpf(800)`,
-    `gtr: n("${line}").scale("${tonic}${octave}:${mode}:pentatonic").s("acgtr")`,
+    `gtr: n("${line}").scale("${tonic}3:${mode}:pentatonic").s("acgtr")`,
   );
 const E_MINOR_RIFF = colour("E", "minor", "0 ~ 1 2 3 2 1 0");
-const G_MAJOR_TUNE = colour("G", "major", "0 1 2 4 3 ~ 1 0", 4);
+const G_MAJOR_TUNE = colour("G", "major", "0 ~ 1 2 3 2 1 0");
 const D_MINOR_FROM_B3 = colour("D", "minor", "1 ~ 0 1 2 ~ 1 0");
-const F_MAJOR_TUNE = colour("F", "major", "2 1 0 ~ 4 3 2 ~", 4);
+const F_MAJOR_TUNE = colour("F", "major", "2 ~ 0 2 3 ~ 2 0");
 const COLOURS = SCALE_COLOUR_OPTIONS.filter((o) => o.id !== "blues");
 const COLOUR_WRONG = {
   "id.wrong":
-    "Not this one. Find home first, the low note under the line: is the note a 3rd above it a minor or a major 3rd?",
+    "Hum the low note, then the third above it. Major pentatonic uses mi and minor pentatonic uses me.",
 };
 
 /** S6: sung up and down, do me fa sol te do, and back. */
-const SING = code(gtr("<[0 1 2 3] [4 5 ~ ~] [5 4 3 2] [1 0 ~ ~]>", `A3:${PENTA}`), bass("0"));
+const SING = code(gtr("<[0 1 2 3] [4 5 5 4] [3 2 1 0]>", `A3:${PENTA}`), bass("0"));
 
 /** The Make starts with a riff on A natural minor: A B C D F E | D C B A. B and F are not in the pentatonic. */
 const MAKE_RIFF = "<[0 ~ 1 2 3 ~ 5 4] [3 2 1 ~ 0 ~ ~ ~]>";
 const MAKE_STARTER = code(gtr(MAKE_RIFF, "A2:minor"));
 
-/** Drums from the Band in the Make; the riff, and the bass if the learner adds one, are the learner's. */
-const DRUMS = { band: "band.axis-4bar", tracks: ["drums"] } as const;
+/** The learner's riff opens the song. The Band keeps time in the editor. */
+const DRUMS = { band: "band.axis-4bar", tracks: ["drums"], feel: "straight" } as const;
 const NONE = { roll: false, staff: false, keyboard: false } as const;
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "U11.L02",
-  version: 4,
+  version: 10,
   title: "The Minor Pentatonic Riff",
   objective: "I can write a riff on the minor pentatonic, 1 ♭3 4 5 ♭7, and sing it as do me fa sol te.",
   key: { tonic: "A", mode: "minor pentatonic" },
@@ -97,15 +97,17 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "a-riff",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen to the six-note riff alone, then doubled by a bass over a rock beat. Listen for the riff's last note before the gap: does it sound finished, or does it lean into the next bar?",
+          "Hum the last note of the guitar riff before the gap. Does doubling the line on bass change where you hear the riff beginning?",
         skills: [{ skill: "S10", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Tap all six notes and leave the gaps. Hum the first three pitches of the guitar riff and hear how the loop turns back around.",
         items: [
-          { code: RIFF_ALONE, caption: "The riff alone: A C D E D C, round and round.", bars: 2 },
+          { code: RIFF_ALONE, caption: "Guitar alone. Listen for the gap after the last note.", bars: 2 },
           { code: HOOK, caption: "A bass doubles it an octave down, over a rock beat.", bars: 4 },
         ],
       },
@@ -119,10 +121,9 @@ export default defineLesson({
       exercise: {
         kind: "predict",
         id: "which-five",
-        version: 1,
+        version: 2,
         role: "practice",
-        prompt:
-          'Predict which five notes `n("0 1 2 3 4")` plays on `.scale("A2:minor:pentatonic")`, the riff\'s scale. Pick one answer, then listen to check it.',
+        prompt: 'Read `n("0 1 2 3 4").scale("A3:minor:pentatonic")`. Which five notes will you hear?',
         skills: [{ skill: "S10", w: 1 }],
         hints: null,
         tests: [],
@@ -219,7 +220,7 @@ export default defineLesson({
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         feedbackText: {
           "melody.wrong-degree":
-            "Bar {bar}, {beatLabel}: the riff ends on {got}, the target is {exp}. On this scale `n` counts five notes, A C D E G, so `n` 1 is C, degree ♭3. Write the number that plays A.",
+            "Bar {bar}, {beatLabel}: the riff ends on {got}, which does not match the target here. On this scale `n` counts five notes, A C D E G, so `n` 1 is C, degree ♭3. Write the number that plays A.",
         },
         hints: ladder(
           "Find the riff's first note and its last note on the roll. Which note should the last one be?",
@@ -264,14 +265,66 @@ export default defineLesson({
       exercise: {
         kind: "all",
         id: "major-or-minor-five",
+        listeningRetakes: [
+          {
+            id: "turn",
+            clips: [
+              {
+                partId: "line-2",
+                code: colour("E", "major", "0 1 2 ~ 4 3 2 0"),
+                key: { tonic: "E", mode: "major pentatonic" },
+              },
+              {
+                partId: "line-3",
+                code: colour("G", "minor", "0 1 2 ~ 4 3 2 0"),
+                key: { tonic: "G", mode: "minor pentatonic" },
+              },
+              {
+                partId: "line-1",
+                code: colour("F", "minor", "3 4 3 ~ 1 2 1 0"),
+                key: { tonic: "F", mode: "minor pentatonic" },
+              },
+              {
+                partId: "line-4",
+                code: colour("D", "major", "3 4 3 ~ 1 2 1 0"),
+                key: { tonic: "D", mode: "major pentatonic" },
+              },
+            ],
+          },
+          {
+            id: "answer",
+            clips: [
+              {
+                partId: "line-4",
+                code: colour("A", "major", "0 ~ 1 2 4 3 1 0"),
+                key: { tonic: "A", mode: "major pentatonic" },
+              },
+              {
+                partId: "line-1",
+                code: colour("C", "minor", "3 ~ 4 3 2 1 2 0"),
+                key: { tonic: "C", mode: "minor pentatonic" },
+              },
+              {
+                partId: "line-2",
+                code: colour("F", "major", "3 ~ 4 3 2 1 2 0"),
+                key: { tonic: "F", mode: "major pentatonic" },
+              },
+              {
+                partId: "line-3",
+                code: colour("G", "minor", "0 ~ 1 2 4 3 1 0"),
+                key: { tonic: "G", mode: "minor pentatonic" },
+              },
+            ],
+          },
+        ],
         version: 1,
         role: "check",
         prompt:
-          "Listen to four short lines, each over a low note on its home. For each line, pick major pentatonic or minor pentatonic. Listen for the note a 3rd above the low note: 3 sounds bright, ♭3 dark.",
+          "Listen to four lines over a low home note. For each line, pick major pentatonic or minor pentatonic. Compare the third above home with the mi or me you’d sing.",
         skills: [{ skill: "S10", w: 1 }],
         hints: ladder(
-          "Hold the low note in your ear: it is home. Does the line sound bright or dark against it?",
-          "Home is the low note underneath. The major pentatonic has 3 above it; the minor pentatonic has ♭3.",
+          "Sing the low note in a comfortable octave. Listen for that same note in the tune.",
+          "The major pentatonic has 3 above home. The minor pentatonic has ♭3.",
           "Hum home, then the note a 3rd above it in the line. Do re mi, or do me?",
         ),
         srs: [
@@ -289,7 +342,7 @@ export default defineLesson({
             prompt: "Line 1. Major pentatonic or minor pentatonic?",
             skills: [{ skill: "S10", w: 1 }],
             hints: ladder(
-              "Is the line bright or dark against the low note?",
+              "Sing the first two notes over the bass.",
               "The line starts on home and climbs. Listen to its second note.",
               "Hum home, then the second note of the line. Is it a half step closer to home than mi would be?",
             ),
@@ -321,8 +374,8 @@ export default defineLesson({
             prompt: "Line 2. Major pentatonic or minor pentatonic?",
             skills: [{ skill: "S10", w: 1 }],
             hints: ladder(
-              "Is the line bright or dark against the low note?",
-              "The line climbs from home in steps. Listen to its third note.",
+              "Sing the first three notes and hold the third.",
+              "The first note is home. Compare the third note with the first.",
               "Hum home and climb two notes with the line: do re mi, or do me fa?",
             ),
             stimulus: { src: "code", code: G_MAJOR_TUNE, bars: 2, showCode: false },
@@ -387,8 +440,8 @@ export default defineLesson({
             prompt: "Line 4. Major pentatonic or minor pentatonic?",
             skills: [{ skill: "S10", w: 1 }],
             hints: ladder(
-              "Is the line bright or dark against the low note?",
-              "The line starts a 3rd above home and walks down to it.",
+              "Compare the first two notes with the bass.",
+              "The line starts a third above home and drops to home on its second note.",
               "Hum the first note of the line, then home. Is the gap two whole steps, or a step and a half?",
             ),
             stimulus: { src: "code", code: F_MAJOR_TUNE, bars: 2, showCode: false },
@@ -425,7 +478,7 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Sing the minor pentatonic up and back down, 12 notes: do me fa sol te do, do te sol fa me do. Hear it first, then sing it in your own range. The numbers 1 ♭3 4 5 ♭7 1 stay on screen.",
+          "Hear the minor pentatonic up and back down. Sing do me fa sol te do, do te sol fa me do in your own range. Keep one note per beat, singing the top do twice in a row. The numbers 1 ♭3 4 5 ♭7 1 stay on screen.",
         skills: [
           { skill: "V02", w: 0.6 },
           { skill: "S10", w: 0.4 },
@@ -439,8 +492,8 @@ export default defineLesson({
         // Quiet mode or no microphone: name the degrees instead (contracts §8.5); singing never gates.
         fallback: "identify",
         mode: "degree",
-        stimulus: { src: "code", code: SING, bars: 4, showCode: false },
-        cue: { context: "cadence", countInBars: 1, click: false, replays: -1 },
+        stimulus: { src: "code", code: SING, bars: 3, showCode: false },
+        cue: { context: "tonic-chord", countInBars: 1, click: false, replays: -1 },
         target: {
           from: "degrees",
           degrees: ["1", "b3", "4", "5", "b7", "1", "1", "b7", "5", "4", "b3", "1"],
@@ -461,12 +514,12 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "a-riff-of-your-own",
-        version: 1,
+        version: 2,
         role: "practice",
         // The starter sits on A natural minor; the rule names its own key.
         key: { tonic: "A", mode: "minor" },
         prompt:
-          "Write the riff that opens your song. The riff you start with is on A natural minor and leans on B and F: change its scale to the minor pentatonic. Then rework it into one or two bars of your own by changing numbers and rests. Done when every note of the gtr line is on A minor pentatonic.",
+          "Write the riff that opens your song. Move `gtr` from A natural minor to A minor pentatonic. Use at least two of A C D E G in the first four bars. Try a rest before a note you want to stand out, then listen to the riff come round again.",
         skills: [{ skill: "S10", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [2, 8],
@@ -474,36 +527,23 @@ export default defineLesson({
         rubric: [
           {
             id: "pentatonic-riff",
-            label: "Every note of the gtr line is on A minor pentatonic (A C D E G)",
+            label: "The `gtr` riff moves between at least two of A C D E G and uses only those five notes",
             required: true,
             skills: ["S10"],
-            rule: "in-key",
-            key: { tonic: "A", mode: "minor pentatonic" },
-            minRatio: 1,
-            tracks: ["gtr"],
+            rule: "custom",
+            fn: "scale-line",
+            params: { track: "gtr", key: "A minor pentatonic", withinBars: 4 },
           },
           {
-            id: "doubled",
-            label: "A bass line playing beside the riff",
-            required: false,
-            skills: ["B01"],
-            rule: "tracks",
-            min: 2,
-            roles: ["melody", "bass"],
-          },
-          {
-            id: "answered",
-            label: "At least half the bars of the gtr line repeat the shape of an earlier bar",
+            id: "ends-home",
+            label: "The `gtr` riff finishes on A, home",
             required: false,
             skills: ["M01"],
-            rule: "motif-reuse",
+            rule: "ends-on-degree",
             track: "gtr",
-            minRatio: 0.5,
-            unitBars: 1,
+            degrees: ["1"],
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
         hints: ladder(
           "Look at the scale in the gtr line: it says `A2:minor`. Which two of its notes are not in the minor pentatonic?",
           "The scale word decides which notes the numbers reach. On the minor pentatonic every number lands on A, C, D, E or G.",
@@ -517,17 +557,31 @@ export default defineLesson({
             feedback: ["rubric.unmet"],
           },
           {
+            name: "the first change arrives after the song's intro",
+            response: { code: code(gtr("<0!4 1!4>")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "one note in two octaves",
+            response: { code: code(gtr("0 0 ~ 5")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
             name: "minimal: the starter's numbers on the pentatonic",
             response: { code: code(gtr(MAKE_RIFF)) },
             expect: "pass",
           },
           {
-            name: "beyond the brief: a two-bar riff, doubled by the bass",
+            name: "two notes and a rest",
+            response: { code: code(gtr("0 1 ~ 0")) },
+            expect: "pass",
+          },
+          {
+            name: "beyond the brief: two bars and a different answer the second time",
             response: {
-              code: code(
-                gtr("<[0 ~ 0 1 2 ~ 1 0] [3 ~ 2 1 0 ~ 4 ~]>"),
-                bass("<[0 ~ 0 1 2 ~ 1 0] [3 ~ 2 1 0 ~ 4 ~]>"),
-              ),
+              code: code(gtr("<[0 ~ 0 1 2 ~ 1 0] [3 ~ 2 1 0 ~ 4 ~] [0 ~ 0 1 2 ~ 1 0] [3 ~ 2 1 5@2 ~ ~]>")),
             },
             expect: "pass",
           },

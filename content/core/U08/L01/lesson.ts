@@ -8,17 +8,16 @@
 // Spec: content/specs/U08.md.
 //
 // How it is graded (AUTHORING §18): a bass line written as degrees is an `events` match on the `bass` track
-// with `pitch: "octave-free"`, so a root an octave lower passes; the Make's required rule reads the lowest note
-// under each chord change against a root bass (`matches` with a `harmony` matcher at level `bass`), so a bass
-// that repeats, holds or decorates its roots passes as long as each change lands on its root. The chords sit in
-// the learner's code (the Band plays the drums only), because the grader is not given the Band.
+// with `pitch: "octave-free"`. The Make checks the actual bass line on every downbeat under the
+// given four chords. The learner can repeat, hold or decorate the roots between downbeats.
 import { defineLesson, type HintLadder } from "@oak/content-kit";
 
 const BPM = 92;
 const TEMPO = `setcpm(${BPM}/4)\n\n`;
 const code = (...lines: string[]) => `${TEMPO}${lines.join("\n")}`;
 /** Triads stacked on `roots` (n values, one a bar), as in U06.L01. */
-const chords = (roots: string) => `chords: n("[0,2,4]").add(n("${roots}")).scale("C3:major").s("piano")`;
+const chords = (roots: string) =>
+  `chords: n("[0,2,4]").add(n("${roots}")).scale("C3:major").s("piano").gain(.6)`;
 /** A bass line in degrees, an octave below the chords, with the C1 bass preset. */
 const bass = (pattern: string) => `bass: n("${pattern}").scale("C2:major").s("ebass").lpf(600)`;
 
@@ -49,20 +48,13 @@ const SING = code(chords(DOO_WOP), bass(DOO_WOP));
 const MAKE_STARTER = code(chords(AXIS), bass("0"));
 
 /** Drums from the Band; the chords and the bass are in the learner's code. */
-const DRUMS = { band: "band.axis-4bar", tracks: ["drums"] } as const;
+const DRUMS = { band: "band.axis-4bar", tracks: ["drums"], feel: "straight" } as const;
 const NONE = { roll: false, staff: false, keyboard: false } as const;
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
-const ROOT_BASS = {
-  m: "harmony",
-  level: "bass",
-  qualityDepth: "triad",
-  inversion: false,
-  harmonicRhythm: "given",
-} as const;
 
 export default defineLesson({
   id: "U08.L01",
-  version: 4,
+  version: 7,
   title: "Roots Down Low",
   objective:
     "I can write a bass line that plays each chord's root on its downbeat, in degrees or from chord names.",
@@ -119,9 +111,9 @@ export default defineLesson({
         bars: 4,
         mode: "choose",
         choices: [
-          { id: "root", label: "The note each chord is stacked on, an octave or two lower" },
+          { id: "root", label: "The root of each chord" },
           { id: "top", label: "The top note of each chord" },
-          { id: "tune", label: "The tune's first note in each bar" },
+          { id: "tune", label: "The first tune note in each bar" },
         ],
         correct: ["root"],
       },
@@ -214,7 +206,7 @@ export default defineLesson({
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         feedbackText: {
           "melody.wrong-degree":
-            "Bar {bar}: the bass plays degree {got} ({gotSyl}); the chord's root is degree {exp} ({expSyl}). Read the chord's number in `.add()`: the bass takes the same `n` number, one less than the degree.",
+            "Bar {bar}: the bass plays degree {got} ({gotSyl}), which is not the chord's root. Read the chord's number in `.add()`: the bass takes the same `n` number, one less than the degree.",
         },
         hints: ladder(
           "The chords' `.add()` already says which number each chord is stacked on. The bass needs the same four numbers.",
@@ -281,7 +273,7 @@ export default defineLesson({
         feedbackText: {
           "code.must-use": "This step is for `.rootNotes()`: let the chord names give the bass its notes.",
           "melody.wrong-degree":
-            "Bar {bar}: the bass plays {got}, the chord's root is {exp}. Copy the chord names in the same order.",
+            "Bar {bar}: the bass plays {got}, which is not the chord's root. Copy the chord names in the same order.",
         },
         hints: ladder(
           "The chords line already has the names C, G, Am and F. The bass needs the same names, in the same order.",
@@ -325,7 +317,7 @@ export default defineLesson({
       exercise: {
         kind: "sing",
         id: "sing-the-floor",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
           "Listen to the doo-wop loop with its bass. Then sing its four roots, one note a bar: do, la, fa, sol. Sing in your own range; your voice does not need to reach the bass.",
@@ -344,7 +336,7 @@ export default defineLesson({
         mode: "degree",
         stimulus: { src: "code", code: SING, bars: 4, showCode: false },
         cue: { context: "cadence", countInBars: 1, click: false, replays: -1 },
-        target: { from: "degrees", degrees: ["1", "6", "4", "5"] },
+        target: { from: "degrees", degrees: ["1", "6", "4", "5"], rhythm: "x" },
         labels: "syllables",
         tol: { cents: "learner", octave: "global", driftCompCents: 30, minCoverage: 0.4, passHitRate: 0.8 },
         showTrace: "live",
@@ -360,10 +352,10 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "a-floor-for-the-loop",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Write the bass for the opening and the ending of your song. Change it so it plays each chord's root on beat 1 of that chord's bar, all four bars. Then give it any rhythm you like. Keep the chords as they are.",
+          "Give the opening and ending of your song a bass line. Keep the chords C, G, Am and F. Start each bar on beat 1 with its root on the `bass` line, below the chords. Hold that note or give it a rhythm of your own.",
         skills: [{ skill: "B01", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [4, 8],
@@ -371,14 +363,12 @@ export default defineLesson({
         rubric: [
           {
             id: "roots-on-the-one",
-            label: "The bass plays each chord's root on beat 1 of its bar, in every bar",
+            label: "The bass starts each bar on its chord’s root below the chords",
             required: true,
             skills: ["B01"],
-            rule: "matches",
-            reference: { solutions: [code(chords(AXIS), bass(AXIS))], bars: 4 },
-            matcher: ROOT_BASS,
-            // "Each chord its root": every change, not three of four (corrections pass).
-            min: 1,
+            rule: "custom",
+            fn: "bass-against-chords",
+            params: { chart: ["C", "G", "Am", "F"], part: "root" },
           },
           {
             id: "low-down",
@@ -399,8 +389,7 @@ export default defineLesson({
             roles: ["melody"],
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{label}: not yet. {detail}." },
         hints: ladder(
           "Each chord is stacked on one number in the chords' `.add()`. The bass needs that number in each bar.",
           "The bass can take the chords' numbers: the same `<…>` of four, one a bar.",
@@ -456,6 +445,29 @@ export default defineLesson({
           {
             name: "roots held, a push on beat 4",
             response: { code: code(chords(AXIS), bass("<[0@3 0] [4@3 4] [5@3 5] [3@3 3]>")) },
+            expect: "pass",
+          },
+          {
+            name: "chords only, with the right roots at the bottom",
+            response: { code: code(chords(AXIS)) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the bass track has kicks instead of pitches",
+            response: { code: code(chords(AXIS), 'bass: s("bd*2")') },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "only the first downbeat",
+            response: { code: code(chords(AXIS), bass("<0 ~ ~ ~>")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "move the G and A down an octave, leave space on beat 3",
+            response: { code: code(chords(AXIS), bass("<0 -3 [-2 ~] 3>")) },
             expect: "pass",
           },
         ],

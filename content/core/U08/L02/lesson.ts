@@ -7,17 +7,16 @@
 // and `const` (U08.L04). Spec: content/specs/U08.md.
 //
 // Grading: S4 and S5 compare the bass with `events` at `pitch: "absolute"` (the octave is the point, so an
-// octave written below or as 8 must fail). The Make's required rule is `bass-line` with `members`: the share of
-// bass notes that are the root, 5th or octave of the chord sounding with them. The chords sit in the learner's
-// code (the Band plays drums only), because the grader is not given the Band.
+// octave written below or as 8 must fail). The Make counts the share of roots, fifths and octaves,
+// with at least one moving cell. A root-only line belongs to the preceding lesson.
 import { defineLesson, type HintLadder } from "@oak/content-kit";
 
 const BPM = 100;
 const TEMPO = `setcpm(${BPM}/4)\n\n`;
 const code = (...lines: string[]) => `${TEMPO}${lines.join("\n")}`;
-/** Triads stacked on `roots` (n values, one a bar), as in U06.L01. */
-const chords = (roots: string) => `chords: n("[0,2,4]").add(n("${roots}")).scale("C3:major").s("piano")`;
-/** A bass cell moved onto each root with `.add()`, an octave below the chords, with the C1 bass preset. */
+/** Triads stacked on `roots` (n values, one a bar), high enough to stay clear of the octave bounce. */
+const chords = (roots: string) => `chords: n("[0,2,4]").add(n("${roots}")).scale("C4:major").s("piano")`;
+/** A bass cell moved onto each root with `.add()`, below the chords, with the C1 bass preset. */
 const bass = (cell: string, roots = AXIS) =>
   `bass: n("${cell}").add(n("${roots}")).scale("C2:major").s("ebass").lpf(600)`;
 
@@ -61,10 +60,10 @@ const OCTAVE_CARD = code(LOOP, bass("[0 ~ 7 ~]"));
 
 /** The Make starts with a bass that walks from the root to the 3rd in every bar. */
 const MAKE_STARTER = code(LOOP, bass("[0 ~ 2 ~]"));
-const TUNE = 'mel: n("<[4 ~ 2 4] [6 ~ 4 ~] [5 ~ 7 5] [5 ~ 3 ~]>").scale("C4:major").s("piano")';
+const TUNE = 'mel: n("<[4 ~ 2 4] [6 ~ 4 ~] [5 ~ 7 5] [5 ~ 3 ~]>").scale("C5:major").s("piano")';
 
 /** Drums from the Band; the chords and the bass are in the learner's code. */
-const DRUMS = { band: "band.axis-4bar", tracks: ["drums"] } as const;
+const DRUMS = { band: "band.axis-4bar", tracks: ["drums"], feel: "straight" } as const;
 const NONE = { roll: false, staff: false, keyboard: false } as const;
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
 /** "Play from the page": the bass staff alone, no code view of the target, no roll, no keys. */
@@ -72,7 +71,7 @@ const BASS_STAFF = { roll: false, staff: "bass", keyboard: false } as const;
 
 export default defineLesson({
   id: "U08.L02",
-  version: 4,
+  version: 7,
   title: "Root–Five–Octave",
   objective:
     "I can write a bass line from each chord's root, its 5th and its octave, as one cell moved onto every root.",
@@ -130,9 +129,9 @@ export default defineLesson({
         bars: 4,
         mode: "choose",
         choices: [
-          { id: "fifth", label: "The 5th of each chord, four steps above its root" },
+          { id: "fifth", label: "The 5th above each root" },
           { id: "fourth", label: "The 4th above each root" },
-          { id: "tune", label: "A note of the tune" },
+          { id: "tune", label: "The tune’s note on beat 3" },
         ],
         correct: ["fifth"],
       },
@@ -225,13 +224,13 @@ export default defineLesson({
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         feedbackText: {
           "melody.wrong-degree":
-            "Bar {bar}, {beatLabel}: the bass plays {got}, the target is {exp}. Count the steps from the root: 7 lands on the same letter, 8 goes one past it.",
+            "Bar {bar}, {beatLabel}: the bass plays {got}, which does not match the target here. Count the steps from the root: 7 lands on the same letter, 8 goes one past it.",
           "melody.octave":
             "Bar {bar}, {beatLabel}: the right letter, but {dir} than the target. The bounce jumps up from the root, so its number is above 0.",
         },
         hints: ladder(
           "Find the number that, added to a root, lands on the same letter one octave higher.",
-          "In S3, `n` counted seven steps from the root to reach the root again. The cell's second number is the one that jumps.",
+          "In Up and back, `n` counted seven steps from the root to reach the root again. The cell's second number is the one that jumps.",
           "Keep the first number of the pair at 0 and keep the `*4`. Only the second number changes.",
         ),
         tests: [
@@ -344,16 +343,15 @@ export default defineLesson({
         id: "which-one-jumps",
         version: 1,
         role: "practice",
-        prompt:
-          "Listen to both cards. Each bass moves on beat 3: one to the chord's 5th, the other to its root an octave up. Pick the card that jumps to the octave.",
+        prompt: "Listen for the bass on beats 1 and 3. Which card jumps up an octave?",
         skills: [
           { skill: "B02", w: 0.6 },
           { skill: "I02", w: 0.4 },
         ],
         hints: ladder(
           "Compare beat 1 and beat 3 in each card. In which card does beat 3 sound like the same note, only higher?",
-          "The octave keeps the letter: the two notes blend into one. The 5th is a different note that sits between them.",
-          "Play card 1, then hum its beat 1 and beat 3. Do you hum one note at two heights, or two notes?",
+          "The octave keeps the same letter name. The other card moves a fifth, a smaller jump.",
+          "Hum the first bar. Listen for C jumping up to the next C, or C jumping up to G.",
         ),
         stimulus: { src: "code", code: OCTAVE_CARD, bars: 4, showCode: false },
         cue: { context: "none", countInBars: 0, click: false, replays: -1 },
@@ -361,15 +359,15 @@ export default defineLesson({
           ui: "choice",
           layout: "audio-cards",
           options: [
-            { id: "fifth", label: "Root, then 5th", audio: FIFTH_CARD },
-            { id: "octave", label: "Root, then the octave", audio: OCTAVE_CARD },
+            { id: "fifth", label: "Card A", audio: FIFTH_CARD, audioBars: 4 },
+            { id: "octave", label: "Card B", audio: OCTAVE_CARD, audioBars: 4 },
           ],
         },
         correct: { choice: ["octave"] },
         // The catalog's `id.wrong` names the option ids.
         feedbackText: {
           "id.wrong":
-            "The octave is in the second card: its beat 3 is the root again, so the two notes blend. The first card's beat 3 is a different note, the 5th.",
+            "Not that one. Hum beat 1 then beat 3 in each card: one makes a smaller jump to a different pitch, while the other leaps up to the same note an octave higher.",
         },
         srs: [{ family: "fam.int.in-key", mode: "review-if-due" }],
         tests: [
@@ -392,10 +390,10 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "your-bass-groove",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Write the bass for the three loud parts of your song. The cell `[0 ~ 2 ~]` plays each root, then its 3rd: replace the 2 with the 5th (4) or the octave (7). Then build your own cell from 0, 4 and 7, in any rhythm and order. Keep the chords as they are.",
+          "Keep C, G, Am and F. Give each bar a low bass part. In at least one bar, pair the root with its 5th or octave in either order. Try 0, 4 and 7 in any rhythm. At least 9 in 10 notes should be roots, 5ths or octaves.",
         skills: [{ skill: "B02", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [4, 8],
@@ -403,13 +401,13 @@ export default defineLesson({
         rubric: [
           {
             id: "three-notes",
-            label: "At least 9 in 10 bass notes are a root, 5th or octave of the chord above",
+            label:
+              "Bass in every bar, a root paired with a 5th or octave, and at least 90% roots, 5ths or octaves",
             required: true,
             skills: ["B02"],
-            rule: "bass-line",
-            track: "bass",
-            harmony: "chords",
-            members: { allowed: ["root", "fifth", "octave"], minRatio: 0.9 },
+            rule: "custom",
+            fn: "bass-against-chords",
+            params: { chart: ["C", "G", "Am", "F"], part: "cell" },
           },
           {
             id: "more-than-roots",
@@ -431,8 +429,7 @@ export default defineLesson({
             roles: ["melody"],
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{label}: not yet. {detail}." },
         hints: ladder(
           "The cell counts from each root. Find the number in it that plays the 3rd.",
           "The 5th is four steps above the root and the octave seven. The cell's numbers count from each root.",
@@ -465,6 +462,23 @@ export default defineLesson({
             response: { code: code(LOOP, bass("[0 2 4 2]")) },
             expect: "fail",
             feedback: ["rubric.unmet"],
+          },
+          {
+            name: "roots alone repeat the last lesson",
+            response: { code: code(LOOP, bass("0")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "one cell followed by three empty bars",
+            response: { code: code(LOOP, 'bass: note("<[c2 g2] ~ ~ ~>").s("ebass").lpf(600)') },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the 5th below answers with the root after a rest",
+            response: { code: code(LOOP, bass("[~ -3 0 ~]")) },
+            expect: "pass",
           },
         ],
       },

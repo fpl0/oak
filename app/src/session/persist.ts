@@ -69,19 +69,36 @@ function write(kv: KeyValue | null, key: string, value: unknown): void {
   }
 }
 
+// d21 gives each tab its own session. Retain the most recently written session at the root for v1 readers.
+function sessions(kv: KeyValue | null): SavedActive[] {
+  const saved = read<SavedActive & { others?: SavedActive[] }>(kv, ACTIVE_KEY);
+  if (!saved) return [];
+  const { others, ...latest } = saved;
+  return [latest, ...(Array.isArray(others) ? others : [])].filter(
+    (item) => item?.v === 1 && item.state?.session?.id && item.state.plan,
+  );
+}
+
 export function saveActive(kv: KeyValue | null, saved: SavedActive): void {
-  write(kv, ACTIVE_KEY, saved);
+  const own = saved.state.session;
+  if (!own) return;
+  // d52 allows a session opened before 04:00 to resume after rollover. Keep yesterday as
+  // well as today, and never let a tab left open on an older day evict a newer session.
+  const earliest = Date.parse(own.day) - 86_400_000;
+  const others = sessions(kv).filter(
+    ({ state }) => state.session && state.session.id !== own.id && Date.parse(state.session.day) >= earliest,
+  );
+  write(kv, ACTIVE_KEY, others.length ? { ...saved, others } : saved);
 }
 
 /** The saved state of `sessionId` (another session's leftovers are ignored). */
 export function loadActive(kv: KeyValue | null, sessionId: string): SavedActive | null {
-  const s = read<SavedActive>(kv, ACTIVE_KEY);
-  if (s?.v !== 1 || s.state?.session?.id !== sessionId || !s.state.plan) return null;
-  return s;
+  return sessions(kv).find((s) => s.state.session?.id === sessionId) ?? null;
 }
 
-export function clearActive(kv: KeyValue | null): void {
-  write(kv, ACTIVE_KEY, null);
+export function clearActive(kv: KeyValue | null, sessionId: string): void {
+  const [next, ...others] = sessions(kv).filter((s) => s.state.session?.id !== sessionId);
+  write(kv, ACTIVE_KEY, next && others.length ? { ...next, others } : (next ?? null));
 }
 
 export function saveEnded(kv: KeyValue | null, rec: EndedRecord): void {

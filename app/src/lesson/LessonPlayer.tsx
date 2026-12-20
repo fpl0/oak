@@ -12,6 +12,7 @@ import {
   type LessonDef,
   type LessonProgress,
   OakApiError,
+  rotatesListening,
   type SessionId,
   SIDE_LESSON_IDS,
   type StepDef,
@@ -21,18 +22,21 @@ import {
   toLearnerProfile,
   type UnlockableId,
 } from "@oak/api";
+import type { MuteMap } from "@oak/strudel";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useActorRef, useSelector } from "@xstate/react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { type ActorRefFrom, waitFor } from "xstate";
 import { courseGraph } from "../../../content/index.ts";
 import { unlockedAt } from "../../../content/lib/course.ts";
+import { QuickRecallStrip } from "../drills/QuickRecall.tsx";
 import { callApi } from "../lib/api.ts";
 import { useContent } from "../lib/content.ts";
 import type { ContentBundle } from "../lib/content-model.ts";
 import { applyToEditor } from "../lib/editors.ts";
 import { usePageTitle } from "../lib/nav.ts";
+import { stopAllAudio } from "../lib/oak.ts";
 import { initialPanelsOf } from "../lib/panels.ts";
 import { useCourseProgress, useHealth, useProfile, useUnlocks, useVoiceState } from "../lib/queries.ts";
 import { retryLine } from "../lib/retry.ts";
@@ -48,32 +52,48 @@ import {
 import { NewSong } from "../song/NewSong.tsx";
 import { SongCard } from "../song/SongCard.tsx";
 import {
-  askChat,
-  askExplain,
   askHint,
   clearSubject,
+  focusTutor,
   registerTutorHost,
   setSubject,
   useTutorContext,
 } from "../tutor/context.ts";
+import { onTurns, useTurns } from "../tutor/turns.ts";
 import { useSubjectHarmony } from "../tutor/use-subject-harmony.ts";
 import { useHotkeys } from "../ui/keys/KeymapProvider.tsx";
 import { Button, buttonClass } from "../ui/kit/Button.tsx";
 import { EmptyState, Page } from "../ui/kit/basics.tsx";
 import { Callout } from "../ui/kit/Controls.tsx";
 import { ErrorState, LoadingState } from "../ui/kit/QueryState.tsx";
+import { toast } from "../ui/kit/Toast.tsx";
 import { useFocusHeaderContent } from "../ui/shell/focus-header.ts";
 import { useVoiceSync } from "../voice/sync.ts";
 import { ServicesGate } from "../workbench/ServicesGate.tsx";
 import "../workbench/workbench.css";
+import {
+  Workbench,
+  type WorkbenchEditor,
+  type WorkbenchMusic,
+  type WorkbenchPlayback,
+} from "../workbench/Workbench.tsx";
 import { lessonWidgetFor } from "./answers.tsx";
-import { bandMutesOf, bandSetupOf } from "./band.ts";
+import { BeatGrid } from "./BeatGrid.tsx";
+import { bandSetupOf, savedMakeBand } from "./band.ts";
 import { checkReasonId } from "./check.tsx";
 import { type LoadedLesson, useLessonContent } from "./content.ts";
-import { clearStepDrafts } from "./drafts.ts";
+import { clearStepDrafts, codeDraftKey, loadCodeDraft, previousMakeDraft, saveDraft } from "./drafts.ts";
+import { earTiming, listeningSeconds } from "./ear-timing.ts";
 import { FeatureMoment, useFeatureSwitch } from "./feature-moment.tsx";
 import { renderer as feedbackRenderer } from "./feedback.ts";
-import { InlineMd, type StepHost, StepHostContext, StepLayout, useStepHost } from "./frame.tsx";
+import {
+  InlineMd,
+  type MakeVisit,
+  type StepHost,
+  StepHostContext,
+  StepLayout,
+  useStepHost,
+} from "./frame.tsx";
 import { continueNote, gatedIds, gateNeedsFreshTry, withoutGated } from "./gate.ts";
 import { CONTENT_GATE, gateBoxFor, lessonHasGate, useGateState } from "./gate-ui.tsx";
 import {
@@ -86,11 +106,14 @@ import {
   stimulusTrial,
 } from "./grading.ts";
 import { devSingTargets, isCodeInput, lessonTakes, starterOf } from "./inputs.tsx";
+import { MakeBacking } from "./MakeBacking.tsx";
 import { codeOf, type LessonDeps, latestCode, lessonMachine, progressOf, snapshotOf } from "./machine.ts";
+import { keepPair, readPair } from "./make-practice.ts";
 import { lessonMdxComponents, MdxStepProvider } from "./mdx.tsx";
 import {
   canContinue,
   continueLabel,
+  earProgress,
   globalExerciseId,
   initialTabOf,
   isCheckable,
@@ -103,6 +126,7 @@ import {
   viewsOf,
   withParams,
 } from "./model.ts";
+import { PatternGuide } from "./PatternGuide.tsx";
 import {
   clearLesson,
   lessonSubject,
@@ -118,7 +142,10 @@ import { answerFocus } from "./result-row.tsx";
 import {
   featureMoment,
   featuresUnlockedAt,
+  labelledInvestigation,
   labelsBefore,
+  onlySinging,
+  scaleGuideFor,
   staffLabelsOf,
   workbenchStaffLabels,
 } from "./rules.ts";
@@ -139,6 +166,28 @@ import {
 import { LockedLine } from "./track-ui.tsx";
 import { answerMissing, registryHas, stepScopePanel } from "./wave5.ts";
 import { stepMusicLenses } from "./wave6.ts";
+
+/** True when a lesson step mounts a Workbench (or needs synchronous `WorkbenchServices`). */
+function exerciseNeedsWorkbench(ex: Exercise): boolean {
+  if (ex.kind === "all") return ex.parts.some(exerciseNeedsWorkbench);
+  if (
+    ex.kind === "listen" ||
+    ex.kind === "predict" ||
+    ex.kind === "code-fill" ||
+    ex.kind === "run-investigate" ||
+    ex.kind === "code-make" ||
+    isCodeInput(ex)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export function stepNeedsWorkbench(step: StepDef): boolean {
+  if (step.kind === "make") return true;
+  if (!step.exercise) return step.kind !== "reflect" && Boolean(step.example);
+  return exerciseNeedsWorkbench(step.exercise);
+}
 
 /** U00.L01 and U00.L02 run on the onboarding loop, a preview context (contracts §3.1 rule 5a). */
 const ONBOARDING_PREVIEW = new Set(["U00.L01", "U00.L02"]);
@@ -253,39 +302,35 @@ export function LessonPlayer({ lessonId, step, preview, from }: LessonPlayerProp
   const moment = songGate.show && !locked ? newSongMoment(songGate) : null;
   if (moment) return <Page>{moment}</Page>;
   return (
-    <ServicesGate load={lessonServices} auto>
-      <PlayerCore
-        key={lessonId}
-        loaded={loaded.data}
-        lp={lp}
-        preview={sample || locked}
-        profile={
-          // The tolerance the server's ladder holds (wave3.md §5.3) wins over the profile's copy.
-          profile.data
-            ? {
-                ...toLearnerProfile(profile.data),
-                ...(voice.data ? { singTolCents: voice.data.ladder.cents, quiet: voice.data.quiet } : {}),
-              }
-            : NEUTRAL_PROFILE
-        }
-        voice={{
-          quiet: voice.data?.quiet ?? profile.data?.quiet ?? false,
-          labels: voice.data?.labels ?? null,
-        }}
-        flavour={profile.data?.flavour ?? "flavour.pop"}
-        profileTarget={profile.data?.targetMinutes ?? 20}
-        serverUnlocked={(unlocks.data?.items ?? []).map((u) => u.itemId as UnlockableId)}
-        completed={
-          new Set(
-            (progress.data?.lessons ?? []).filter((l) => l.status === "completed").map((l) => l.lessonId),
-          )
-        }
-        bundle={bundle.data ?? null}
-        searchStep={step}
-        side={isSideLesson(lessonId, meta) ? sideInfo(lessonId, meta, sideMinutes(loaded.data.def)) : null}
-        from={from}
-      />
-    </ServicesGate>
+    <PlayerCore
+      key={lessonId}
+      loaded={loaded.data}
+      lp={lp}
+      preview={sample || locked}
+      profile={
+        // The tolerance the server's ladder holds (wave3.md §5.3) wins over the profile's copy.
+        profile.data
+          ? {
+              ...toLearnerProfile(profile.data),
+              ...(voice.data ? { singTolCents: voice.data.ladder.cents, quiet: voice.data.quiet } : {}),
+            }
+          : NEUTRAL_PROFILE
+      }
+      voice={{
+        quiet: voice.data?.quiet ?? profile.data?.quiet ?? false,
+        labels: voice.data?.labels ?? null,
+      }}
+      flavour={profile.data?.flavour ?? "flavour.pop"}
+      profileTarget={profile.data?.targetMinutes ?? 20}
+      serverUnlocked={(unlocks.data?.items ?? []).map((u) => u.itemId as UnlockableId)}
+      completed={
+        new Set((progress.data?.lessons ?? []).filter((l) => l.status === "completed").map((l) => l.lessonId))
+      }
+      bundle={bundle.data ?? null}
+      searchStep={step}
+      side={isSideLesson(lessonId, meta) ? sideInfo(lessonId, meta, sideMinutes(loaded.data.def)) : null}
+      from={from}
+    />
   );
 }
 
@@ -319,6 +364,7 @@ function useStepStates(def: LessonDef, enabled: boolean) {
     queryKey: ["api", "lessons.steps", { params: { id: def.id } }, "lesson-player"],
     enabled,
     staleTime: 0,
+    refetchOnMount: "always",
     queryFn: async (): Promise<StepState[]> => {
       try {
         return (await callApi("lessons.steps", { params: { id: def.id } })).steps;
@@ -369,7 +415,9 @@ function PlayerCore(props: CoreProps) {
   const target: TargetMinutes = (inSession ? plan?.targetMinutes : undefined) ?? props.profileTarget;
   const splitPart = preview ? null : splitPartFor(def, target, lp);
   const states = useStepStates(def, !preview);
-  const tutorAvailable = useTutorContext((s) => s.availability) !== "off";
+  const tutorAvailable = useTutorContext((s) => s.availability === "ready");
+  const tutorBusy = useTurns((s) => s.turns.some((t) => t.state.status === "streaming"));
+  const tutorQueued = useTutorContext((s) => s.queue.length > 0);
   // The voicing gate (contracts §3.1 rule 6), for U05.L07 and U05.L08 only.
   const hasGate = lessonHasGate(def, loaded.gate);
   const secondChance = def.steps.some((s) => s.gateCheck === true);
@@ -423,19 +471,35 @@ function PlayerCore(props: CoreProps) {
   const envRef = useRef(env);
   envRef.current = env;
 
-  const bandOf = (step: StepDef | undefined) =>
-    bandSetupOf(step?.ui.band, {
-      flavour: props.flavour,
-      key: def.key,
-      bpm: def.bpm,
-      at: def.id as SessionId,
-    });
   // Unit songs (spec §5.3): the Make of a take step plays inside its song, recomputed from the song every time the
   // lesson opens; a side step's Make stays a sketch of its own.
   const songMake = useSongMake(def, { flavour: props.flavour });
   const songRef = useRef<SongMakeState>(songMake);
   songRef.current = songMake;
   const songTakeOf = () => (songRef.current.kind === "take" ? songRef.current : null);
+
+  // The lesson actor is created once. Its save callback must read the choice that was last heard.
+  const [backing, setBacking] = useState<FlavourId | "off" | null>(null);
+  // Only deliberate mutes on Oak's own backing travel with a standalone sketch.
+  // Temporary solos and edits to the learner's parts stay in this audition.
+  const mutedBand = useRef(new Map<string, ReadonlySet<string>>());
+  const choice = useRef(backing);
+  choice.current = backing;
+  const bandOf = (step: StepDef | undefined) => {
+    const standalone =
+      step?.kind === "make" && (songRef.current.kind === "none" || songRef.current.kind === "side");
+    const selection = standalone ? choice.current : null;
+    const tracks = step?.ui.band ? step.ui.band.tracks : undefined;
+    const jazzKit = standalone && /^J\d+\./.test(def.id) && tracks?.length === 1 && tracks[0] === "drums";
+    const band = bandSetupOf(step?.ui.band, {
+      flavour:
+        selection && selection !== "off" ? selection : jazzKit ? "flavour.jazz-soul" : ref.current.flavour,
+      key: step?.exercise?.key ?? def.key,
+      bpm: typeof step?.exercise?.bpm === "number" ? step.exercise.bpm : def.bpm,
+      at: def.id as SessionId,
+    });
+    return { band: selection === "off" ? null : band, options: standalone ? band : null };
+  };
 
   const actorRef = useRef<ActorRefFrom<typeof lessonMachine> | null>(null);
   const deps = useRef<LessonDeps>(
@@ -450,16 +514,11 @@ function PlayerCore(props: CoreProps) {
           activeMs: () => clock.current.peek(),
           band: (stepId) => {
             const step = def.steps.find((s) => s.id === stepId);
-            const b = bandOf(step);
-            if (!b) return null;
-            // The parts the step leaves out stay muted in the sketch (Studio plays what the lesson played).
-            const take = step?.kind === "make" ? songTakeOf() : null;
-            return {
-              bandId: b.band,
-              flavour: b.flavour,
-              mutes: bandMutesOf(b),
-              ...(take ? { song: { unitId: take.unitId, takeIds: take.takeIds.slice(-256) } } : {}),
-            };
+            return savedMakeBand(
+              bandOf(step).band,
+              step?.kind === "make" ? songTakeOf() : null,
+              mutedBand.current.get(stepId),
+            );
           },
           ranOk: (stepId) => actorRef.current?.getSnapshot().context.done[stepId] === true,
           gradeMake: async (code) => {
@@ -534,10 +593,25 @@ function PlayerCore(props: CoreProps) {
   actorRef.current = actor;
 
   // Load once the step states are in (or at once in a preview).
+  const [draftTitle, setDraftTitle] = useState<string | null>(null);
+  const makeVisit = useRef<MakeVisit>({ kept: { sketch: null, oak: null }, onTitle: setDraftTitle });
+  const [heardDraw, setHeardDraw] = useState<string | null>(null);
+  const [reviewInputs] = useState(() => ({
+    answers: new Map<string, unknown>(),
+    plays: new Map<string, number[]>(),
+    checkedCode: new Map<string, string>(),
+  }));
+  const loading = useSelector(actor, (s) => s.matches("loading"));
   const loadedOnce = useRef(false);
   useEffect(() => {
+    if (!loading) {
+      loadedOnce.current = false;
+      return;
+    }
     if (loadedOnce.current) return;
-    if (!preview && !states.isSuccess) return;
+    // LOADED runs once. A successful cached snapshot on a return visit can
+    // predate the last answer (including its seed, verdict and practice status).
+    if (!preview && (!states.isSuccess || !states.isFetchedAfterMount)) return;
     // A lesson that holds the gate waits for it (an error reads as unmet: the server still guards completion).
     if (hasGate && gateQ.isPending) return;
     loadedOnce.current = true;
@@ -546,15 +620,57 @@ function PlayerCore(props: CoreProps) {
     actor.send({
       type: "LOADED",
       lesson: def,
-      resumeStep: props.searchStep ?? lp?.currentStep ?? null,
+      resumeStep: props.searchStep ?? (lp?.status === "completed" ? null : (lp?.currentStep ?? null)),
       splitPart,
       reachedStep: reached,
       gate: hasGate ? (gateQ.data ?? { rule: loaded.gate ?? CONTENT_GATE, passed: false }) : null,
     });
     for (const st of states.data ?? []) actor.send({ type: "STATE", state: st });
+    const opened = actor.getSnapshot().context;
+    if (preview) return;
+    if (lp?.status === "completed") {
+      makeVisit.current.replay = {
+        updated: lp.completedVersion !== null && lp.completedVersion < def.version,
+      };
+    }
+    // A direct review link can open earlier than the active answer. Restore that answer
+    // too, without visiting it or recording a position change. Paired Makes restore per tab.
+    for (const index of new Set([opened.index, opened.furthest])) {
+      const step = opened.steps[index];
+      if (!step) continue;
+      const series = opened.states[step.id]?.seriesNo ?? 0;
+      const key = codeDraftKey(def.id, step.id, def.version, series);
+      const draft = loadCodeDraft(key);
+      if (step.kind === "make" && step.exercise)
+        makeVisit.current.previousDraft = previousMakeDraft(
+          def.id,
+          step.id,
+          step.exercise.id,
+          def.version,
+          series,
+        );
+      const pair = step.kind === "make" ? readPair(def.id, def.version) : null;
+      if (step.kind === "make" && (pair || draft))
+        makeVisit.current.restoredCode = pair ? pair[pair.active].code : (draft?.code ?? "");
+      if (draft && !pair)
+        actor.send(
+          index === opened.index
+            ? { type: "CODE", code: draft.code, restoredAssistance: draft.assisted }
+            : { type: "RESTORE_RESUME_DRAFT", code: draft.code, assisted: draft.assisted },
+        );
+      if (
+        step.kind === "make" &&
+        draft?.title !== undefined &&
+        (!pair || draft.code === pair[pair.active].code)
+      ) {
+        makeVisit.current.title = draft.title;
+        setDraftTitle(draft.title);
+      }
+    }
   }, [
     preview,
     states.isSuccess,
+    states.isFetchedAfterMount,
     states.data,
     actor,
     def,
@@ -565,6 +681,7 @@ function PlayerCore(props: CoreProps) {
     hasGate,
     gateQ.isPending,
     gateQ.data,
+    loading,
   ]);
   // The server's word that the gate is met (a refetch after a pass) reaches the machine.
   useEffect(() => {
@@ -590,6 +707,13 @@ function PlayerCore(props: CoreProps) {
     const exKey = ex && "key" in ex && ex.key ? ex.key : null;
     setSubject(
       lessonSubject(snap, {
+        exerciseKind: ex?.kind,
+        editor: snap.code
+          ? {
+              slug: `l-${snap.stepId.toLowerCase()}`,
+              meter: ex && "meter" in ex && ex.meter ? ex.meter : def.meter,
+            }
+          : null,
         key: exKey ?? def.key,
         labels: stepDef ? stepLabels(stepDef) : null,
         answer: stepAnswer.stepId === snap.stepId ? stepAnswer.answer : null,
@@ -608,13 +732,26 @@ function PlayerCore(props: CoreProps) {
     setLessonSink((ev) => actor.send(ev));
     // The tutor panel's Apply and Reveal go through the lesson's own machine (contracts §10.7): an applied card
     // marks the step tutor-assisted, a reveal is recorded on the lesson's hint ladder like the footer's.
+    // The tutor may advance the same server ladder from either the panel or the footer.
+    // Listen here even if the drawer closes while the turn is in flight.
+    const unsubscribe = onTurns({
+      meta(turn, meta) {
+        const { stepId, lessonId } = turn.request;
+        if (preview || lessonId !== def.id || !stepId || meta.rung === null) return;
+        const state = actor.getSnapshot().context.states[stepId];
+        if (state && meta.rung > state.rung) {
+          actor.send({ type: "STATE", state: { ...state, rung: meta.rung } });
+        }
+      },
+    });
     const unregister = registerTutorHost({
       thread: { subjectKind: "lesson", subjectId: def.id },
       applyCode: (code, card) => {
         // Into the step's own editor (its onChange updates the step), then marked tutor-assisted.
         const stepId = snapshotOf(actor.getSnapshot())?.stepId;
-        if (stepId) applyToEditor(`l-${stepId.toLowerCase()}`, code);
+        if (!stepId || !applyToEditor(`l-${stepId.toLowerCase()}`, code)) return false;
         actor.send({ type: "APPLY_CARD", code, cardId: card.cardId });
+        return true;
       },
       reveal: () => {
         actor.send({ type: "HINT", reveal: true });
@@ -622,9 +759,10 @@ function PlayerCore(props: CoreProps) {
     });
     return () => {
       setLessonSink(null);
+      unsubscribe();
       unregister();
     };
-  }, [actor, def.id]);
+  }, [actor, def.id, preview]);
 
   const ctx = useSelector(actor, (s) => s.context);
   // A gate pass in this visit opens the gated tools at once (the server grants them with the attempt).
@@ -656,6 +794,13 @@ function PlayerCore(props: CoreProps) {
   const quickSaving = useSelector(actor, (s) => s.matches({ wrapping: "saving" }));
 
   const step = ctx.steps[ctx.index] ?? null;
+  const ear = step?.earTrials ? earProgress(step, progressOf(ctx, step.id)) : null;
+  const timedStep = status === "active" && ear?.required ? step : null;
+  const audioSeconds = useMemo(
+    () => (timedStep ? listeningSeconds(def, timedStep, profile, props.completed) : null),
+    [def, timedStep, profile, props.completed],
+  );
+  const timing = ear && earTiming(audioSeconds, ear.total, ear.answered);
   // The verdicts counted when this step came on screen: one that appears later moves the focus to the result row
   // (docs/design/retry.md §2.4); coming back to a step that already shows one leaves the focus on its title.
   const visit = useRef<{ stepId: string | null; resultNo: number }>({ stepId: null, resultNo: 0 });
@@ -700,14 +845,46 @@ function PlayerCore(props: CoreProps) {
     } else reportBlockDone({ block: "make", source: "lesson", sketchId: ctx.sketchId });
   }, [status, ctx.sketchId, ctx.wrapReason, preview, inSession, def.id, lp?.currentStep]);
 
-  // d4: an unchecked answer is kept per step on this device; leaving the step (or ending the lesson) forgets it.
+  // d4: reviewing a previous step leaves the active answer and Make intact, including on reload.
   const draftStep = useRef<string | null>(null);
-  const stepIdNow = status === "active" ? (step?.id ?? null) : null;
+  const stepIdNow = status === "complete" ? null : (step?.id ?? null);
+  useEffect(() => () => stopAllAudio(), [stepIdNow]);
+  const resumeId = status === "complete" ? null : ctx.steps[ctx.furthest]?.id;
+  const edit = stepIdNow ? ctx.code[stepIdNow] : undefined;
+  const editTitle = step?.kind === "make" ? draftTitle : null;
+  const makeId = step?.kind === "make" ? (step.exercise?.id ?? null) : null;
+  const assisted = !!stepIdNow && ctx.tutorAssisted[stepIdNow] === true;
+  const editSeries = stepIdNow ? (ctx.states[stepIdNow]?.seriesNo ?? 0) : 0;
+  const previousDraw = useRef({ stepIdNow, editSeries });
   useEffect(() => {
+    const before = previousDraw.current;
+    previousDraw.current = { stepIdNow, editSeries };
+    if (!step?.earTrials || !stepIdNow || before.stepIdNow !== stepIdNow || before.editSeries === editSeries)
+      return;
+    // The renderer remounts on each draw. Let its heading announce the new step
+    // before putting the next listen within reach of the keyboard.
+    const frame = requestAnimationFrame(() => {
+      document
+        .querySelector<HTMLElement>('[data-testid="lesson-step"] [data-testid="play-stimulus"]')
+        ?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [step?.earTrials, stepIdNow, editSeries]);
+  useEffect(() => {
+    if (preview || !stepIdNow || edit === undefined) return;
+    saveDraft(
+      codeDraftKey(def.id, stepIdNow, def.version, editSeries),
+      { code: edit, assisted, makeId, ...(editTitle !== null && { title: editTitle }) },
+      null,
+    );
+  }, [preview, def.id, def.version, stepIdNow, editSeries, edit, assisted, editTitle, makeId]);
+  useEffect(() => {
+    if (preview) return;
     const before = draftStep.current;
-    if (before !== null && before !== stepIdNow) clearStepDrafts(def.id, before);
+    if (before !== null && before !== stepIdNow && before !== resumeId) clearStepDrafts(def.id, before);
+    if (status === "complete") keepPair(def.id, def.version, null);
     draftStep.current = stepIdNow;
-  }, [stepIdNow, def.id]);
+  }, [preview, stepIdNow, resumeId, status, def.id, def.version]);
 
   // The step this visit opened at (a resumed side lesson says it is optional there, not only on step 1).
   const [openedAt, setOpenedAt] = useState<number | null>(null);
@@ -724,8 +901,9 @@ function PlayerCore(props: CoreProps) {
   // The session's own "Wrap up" (the non-modal line) reaches the lesson here.
   const sessionWrap = useSession((s) => s.wrap);
   useEffect(() => {
-    if (sessionWrap === "wrapping" && inSession && status === "active") actor.send({ type: "WRAP_UP" });
-  }, [sessionWrap, inSession, status, actor]);
+    if (sessionWrap === "wrapping" && inSession && status === "active" && !checking && !hintBusy)
+      actor.send({ type: "WRAP_UP" });
+  }, [sessionWrap, inSession, status, actor, checking, hintBusy]);
 
   // --- keys --------------------------------------------------------------------------------------------
   const check = useRef<(() => void) | null>(null);
@@ -767,8 +945,18 @@ function PlayerCore(props: CoreProps) {
       scope: "global",
       group: "Lesson",
       description: "Continue",
-      when: (k) => !inPad(k.chain) && !k.inEditable && !k.onControl,
-      run: () => actor.send({ type: "CONTINUE" }),
+      // Skipping an unfinished question takes an explicit press of its own button.
+      when: (k) =>
+        !inPad(k.chain) &&
+        !k.inEditable &&
+        !k.onControl &&
+        !!step &&
+        (continueLabel(step, progressOf(ctx, step.id)) !== "Skip" ||
+          !!earProgress(step, progressOf(ctx, step.id))?.next),
+      run: () => {
+        if (step && earProgress(step, progressOf(ctx, step.id))?.next) actor.send({ type: "NEW_SERIES" });
+        else actor.send({ type: "CONTINUE" });
+      },
     },
     {
       id: "lesson-back",
@@ -816,32 +1004,55 @@ function PlayerCore(props: CoreProps) {
 
   const [reportOpen, setReportOpen] = useState(false);
   const [reportBusy, setReportBusy] = useState(false);
+  const [reportError, setReportError] = useState<string | null>(null);
   // The tutor's chord map and sections follow what the step's Workbench analysed (tutor apiNote 5): section
   // names in tutor text then select the sections the form ribbon draws, and chord chips light their real bars.
   const onModel = useSubjectHarmony({ subjectKind: "lesson", subjectId: def.id } as SubjectRef);
 
   // --- screens -----------------------------------------------------------------------------------------
+  const gate = (blocking: boolean, content: ReactNode) => (
+    <ServicesGate load={lessonServices} auto blocking={blocking}>
+      {content}
+    </ServicesGate>
+  );
   if (status === "loading" || !step)
-    return states.isError ? (
-      <Page width="narrow">
-        <ErrorState error={states.error} onRetry={() => void states.refetch()} />
-      </Page>
-    ) : (
-      <Page width="narrow">
-        <LoadingState label="Opening the lesson" />
-      </Page>
+    return gate(
+      false,
+      states.isError ? (
+        <Page width="narrow">
+          <ErrorState error={states.error} onRetry={() => void states.refetch()} />
+        </Page>
+      ) : (
+        <Page width="narrow">
+          <LoadingState label="Opening the lesson" />
+        </Page>
+      ),
     );
   if (status === "error")
-    return (
+    return gate(
+      false,
       <Page width="narrow">
         <EmptyState
           title="The lesson stopped"
-          action={<Button onClick={() => actor.send({ type: "RETRY" })}>Try again</Button>}
+          action={
+            <Button
+              onClick={() => {
+                loadedOnce.current = false;
+                actor.send({ type: "RETRY" });
+              }}
+            >
+              Try again
+            </Button>
+          }
         >
           {ctx.error}
         </EmptyState>
-      </Page>
+      </Page>,
     );
+  const st = ctx.states[step.id] ?? null;
+  const p = progressOf(ctx, step.id);
+  const rung = st?.rung ?? 0;
+  const passed = st?.passed === true || p.result?.status === "pass";
   const stepLenses = (s: StepDef) =>
     stepMusicLenses({ lessonId: def.id, meter: s.exercise?.meter ?? def.meter });
   const workbenchBase = (s: StepDef) => {
@@ -854,7 +1065,7 @@ function PlayerCore(props: CoreProps) {
     // last bar, where the tune has to land on home, was never on screen.
     const makeBars = ex && ex.kind === "code-make" ? ex.bars[1] : null;
     const staff = s.ui.panels.staff;
-    const band = bandOf(s);
+    const { band, options } = bandOf(s);
     // Code with long lines (the onboarding loop is ~90 characters wide) gets the full width, with the music
     // under it: side by side, the editor cut the lines off, and the highlighted number with them.
     const shown = s.example?.code ?? (ex ? starterOf(ex).code : "");
@@ -863,21 +1074,58 @@ function PlayerCore(props: CoreProps) {
     const staffLabels = staffLabelsOf(s, def.id);
     return {
       ...(wide ? { variant: "compact" as const } : {}),
+      // Silence at the end of an investigation is part of the phrase to count.
+      ...(ex?.kind === "run-investigate" ? { fullSpan: true } : {}),
       // A step in its own key or meter (a 3/4 tune in a 4/4 lesson) is read, labelled and linted in it, as
       // it is graded (grading.ts) and as content CI lints it.
       lessonCtx: {
-        key: ex?.key ?? def.key,
-        meter: ex?.meter ?? def.meter,
-        defaultBpm: def.bpm,
-        loopBars: s.ui.loopBars ?? s.example?.bars ?? refBars ?? makeBars ?? (band ? 2 : 1),
+        key: ex?.key ?? s.example?.key ?? def.key,
+        meter: ex?.meter ?? s.example?.meter ?? def.meter,
+        defaultBpm: typeof ex?.bpm === "number" ? ex.bpm : (s.example?.bpm ?? def.bpm),
+        loopBars: s.ui.loopBars ?? s.example?.bars ?? refBars ?? makeBars ?? (band || options ? 2 : 1),
       },
-      lint: gradedLint({ ...env, key: ex?.key ?? env.key, meter: ex?.meter ?? env.meter }),
+      lint: gradedLint({
+        ...env,
+        key: ex?.key ?? s.example?.key ?? env.key,
+        meter: ex?.meter ?? s.example?.meter ?? env.meter,
+      }),
+      editorHeader: (editor: WorkbenchEditor) => (
+        <PatternGuide
+          key={s.id}
+          editor={editor}
+          toolbox={bundle?.toolbox ?? []}
+          unlocked={unlocked}
+          starter={status !== "wrapping" && ex?.kind === "run-investigate" ? starterOf(ex).code : null}
+          allowGuide={
+            status === "wrapping" ||
+            (!!ex &&
+              !s.testOut &&
+              (ex.kind === "listen" ||
+                ex.kind === "code-make" ||
+                (ex.kind === "run-investigate" && ex.questions.length === 0) ||
+                (ex.kind !== "predict" && (passed || rung >= 4))))
+          }
+        />
+      ),
+      // The first groove unit starts with a drum machine. Link each hit in the learner's
+      // part to its own code. Oak's backing band remains visible in the score underneath.
+      ...(def.id.startsWith("U01.") &&
+      (ex?.kind === "listen" ||
+        ex?.kind === "code-modify" ||
+        ex?.kind === "code-make" ||
+        ex?.kind === "run-investigate")
+        ? {
+            musicHeader: (music: WorkbenchMusic) => <BeatGrid {...music} />,
+          }
+        : {}),
       ...((ex?.pickup ?? def.pickup) ? { pickup: ex?.pickup ?? def.pickup } : {}),
       views: viewsOf(s),
       onModel,
       // A step that asks for the roll and the bass clef or grand staff wants both read ("watch the bass on the
       // lower staff"): when the Workbench has to tab them (the height rule), it opens on Both, not the roll alone.
-      ...(initialTabOf(s) === "both" ? { initialTab: "both" as const } : {}),
+      ...(initialTabOf(s) === "both" || (def.id === "U01.L05" && s.ui.panels.roll && staff)
+        ? { initialTab: "both" as const }
+        : {}),
       // Wave 4: a step may open Workbench panels (the key panel, the chord band …); its choice wins.
       ...(initialPanelsOf(s.ui) ? { initialPanels: initialPanelsOf(s.ui) ?? {} } : {}),
       // Wave 5: the scope / spectrum panel and a visual probe the step asks for (A1); the code's own .scope()
@@ -888,11 +1136,36 @@ function PlayerCore(props: CoreProps) {
       // the lens a step is about is shown whatever the learner's switch says (the beat grid in 6/8, the key ribbon
       // through U17).
       lessonId: loaded.context ?? def.id,
+      ...(s.ui.guideTonesOnRequest ? { guideTonesOnRequest: true } : {}),
       ...(Object.keys(stepLenses(s)).length > 0 ? { musicLenses: stepLenses(s) } : {}),
       band,
+      ...(options
+        ? {
+            initialMutes: { muted: mutedBand.current.get(s.id) ?? new Set<string>(), solo: null },
+            onMutes: ({ muted }: MuteMap) => {
+              mutedBand.current.set(s.id, new Set([...muted].filter((label) => label.startsWith("band."))));
+            },
+            playbackHeader: (controls: WorkbenchPlayback) => (
+              <MakeBacking
+                controls={controls}
+                tracks={options.tracks}
+                value={band?.flavour ?? "off"}
+                choose={setBacking}
+              />
+            ),
+          }
+        : {}),
       roll: {
         labels: moment.length > 0 && !featureSwitch.on ? labelsBefore(rollLabels, moment) : rollLabels,
         color: "part" as const,
+        drumLengths: def.id === "U01.L05",
+        scaleGuide: scaleGuideFor(def.id, s, p.result?.status === "pass"),
+        readMelody: labelledInvestigation(s),
+        // The learner is measuring the distance. Show the key names without supplying the number.
+        compareKeys:
+          ex?.kind === "run-investigate" &&
+          ex.questions.some((q) => q.q === "number") &&
+          p.result?.status !== "pass",
       },
       ...(staff
         ? {
@@ -904,13 +1177,27 @@ function PlayerCore(props: CoreProps) {
             },
           }
         : {}),
+      ...(() => {
+        const ls = s.ui.leadSheet;
+        if (!ls) return {};
+        const chart = typeof ls.chords === "object" && "chart" in ls.chords ? ls.chords.chart : undefined;
+        if (!chart && !ls.title) return {};
+        return {
+          leadSheet: {
+            ...(chart ? { chart } : {}),
+            ...(ls.title ? { title: ls.title } : {}),
+          },
+        };
+      })(),
     };
   };
   if (status === "complete")
-    return (
+    return gate(
+      false,
       <CompleteScreen
         lesson={def}
         completion={ctx.completion}
+        quiet={props.voice.quiet}
         sketchId={ctx.sketchId}
         wrapped={ctx.wrapReason === "wrap-up"}
         partA={ctx.wrapReason === "split"}
@@ -920,10 +1207,11 @@ function PlayerCore(props: CoreProps) {
         side={props.side}
         origin={originLink(props.from)}
         nextSide={nextSideOf(def.id, bundle)}
-      />
+      />,
     );
   if (status === "wrapping")
-    return (
+    return gate(
+      true,
       <QuickSketch
         code={latestCode(ctx)}
         partA={ctx.wrapReason === "split"}
@@ -933,15 +1221,24 @@ function PlayerCore(props: CoreProps) {
         workbench={{ ...workbenchBase(step), views: ["roll"] }}
         defaultTitle={`${def.title} (quick sketch)`}
         onSave={(code, title) => actor.send({ type: "SAVE_QUICK", code, title })}
-        onCancel={() => actor.send({ type: "CANCEL_WRAP" })}
-      />
+        onCancel={() => {
+          actor.send({ type: "CANCEL_WRAP" });
+          const next = snapshotOf(actor.getSnapshot());
+          if (next) publishLesson(next);
+          if (inSession) useSession.getState().cancelWrap();
+        }}
+      />,
     );
 
   // --- the step on screen ------------------------------------------------------------------------------
-  const st = ctx.states[step.id] ?? null;
-  const p = progressOf(ctx, step.id);
   const seriesNo = st?.seriesNo ?? 0;
   const rawEx = step.exercise;
+  const listeningSets = rawEx?.kind === "all" && rawEx.listeningRetakes !== undefined;
+  // The earlier pass still opens Continue. Hints, solutions and the post-listening
+  // explanation belong to the music on screen.
+  const freshEar = !!ear && (!ear.complete || ear.number > ear.total);
+  const freshSet = (rotatesListening(rawEx) && seriesNo > 0) || freshEar;
+  const passedHere = freshSet ? p.result?.status === "pass" : passed;
   const params = rawEx ? stepParams(def.id, rawEx, seriesNo) : {};
   const ex: Exercise | undefined = rawEx ? withParams(rawEx, params) : undefined;
   const trials = ex
@@ -953,18 +1250,31 @@ function PlayerCore(props: CoreProps) {
               seriesNo,
               profile,
               openCategories(part.stimulus.family, def.id, (l) => props.completed.has(l)),
+              step.earTrials,
+              st?.earSet?.currentSeed,
             )
           : null,
       )
     : [];
   const generator = trials.some((t) => t !== null);
   const trial = ex && ex.kind !== "all" ? (trials[0] ?? null) : null;
-  const rung = st?.rung ?? 0;
+  // The target must have started on this question. Earlier draws in a set
+  // can already have passed the step. An intentionally silent reading has no Play.
+  const drawKey = `${step.id}:${seriesNo}`;
+  const waitForTarget =
+    ear?.required &&
+    !ear.next &&
+    lp?.status !== "completed" &&
+    trial &&
+    trial.params.playFirst !== false &&
+    trial.events.length > 0 &&
+    heardDraw !== drawKey &&
+    !reviewInputs.plays.get(drawKey)?.[0];
+  const attemptParams = step.earTrials && trial ? { ...params, earTrialSeed: trial.seed } : params;
   // A revealed voicing-gate check never opens the gate: offer a fresh series (rung 0) to write it again.
   const freshGateTry = gateNeedsFreshTry(ctx.gate, ex ? globalExerciseId(def.id, ex) : null, rung);
-  const passed = st?.passed === true || p.result?.status === "pass";
   // Looking back at a step, or any step of a completed lesson: it works as practice (the server stores it so).
-  const review = ctx.index < ctx.furthest && (passed || p.done);
+  const review = !freshSet && ctx.index < ctx.furthest && (passed || p.done);
   // A verdict on screen locks the answer until "Try again" (docs/design/retry.md §2.5).
   const retried = ctx.retried[step.id] ?? 0;
   const shown = resultOnScreen(step, p, retried);
@@ -973,7 +1283,7 @@ function PlayerCore(props: CoreProps) {
     ? `${step.id}:${seriesNo}:${ctx.resultNo}:${retried}:${checking ? "saving" : "saved"}`
     : null;
   const codeStep = ex !== undefined && partsOf(ex).some((x) => isCodeInput(x));
-  const quietSing = ex?.kind === "sing" && props.voice.quiet;
+  const quietSing = onlySinging(ex) && props.voice.quiet;
   const practiceLine =
     ex && isCheckable(ex) && step.kind !== "make" && !quietSing
       ? retryLine({
@@ -996,7 +1306,7 @@ function PlayerCore(props: CoreProps) {
     lastResponse.current.set(step.id, response);
     publishStepAnswer(
       step.id,
-      tutorAnswerOf(target, response, { key: env.key, tolCents: profile.singTolCents }),
+      tutorAnswerOf(target, response, { key: target.key ?? env.key, tolCents: profile.singTolCents }),
     );
     try {
       return await gradeStep(browserGrader, env, target, response, {
@@ -1022,7 +1332,7 @@ function PlayerCore(props: CoreProps) {
     if ("answer" in response)
       publishStepAnswer(
         step.id,
-        tutorAnswerOf(target, response, { key: env.key, tolCents: profile.singTolCents }),
+        tutorAnswerOf(target, response, { key: target.key ?? env.key, tolCents: profile.singTolCents }),
       );
     return gradeStep(browserGrader, env, target, response, {
       params,
@@ -1057,7 +1367,7 @@ function PlayerCore(props: CoreProps) {
           extraReplays: 0,
           exercise: ex,
           seriesNo,
-          params,
+          params: attemptParams,
         } as const;
         // A SUBMIT while the previous attempt is still being posted is dropped by the machine: the hook waits for
         // a state that takes it (beside other suites a second answer sent right after a first one was lost).
@@ -1072,6 +1382,7 @@ function PlayerCore(props: CoreProps) {
   const graded = step.graded === true;
   const sendReport = async (note: string) => {
     setReportBusy(true);
+    setReportError(null);
     try {
       if (!preview)
         await callApi("qa.report", {
@@ -1093,23 +1404,18 @@ function PlayerCore(props: CoreProps) {
         });
       actor.send({ type: "DISPUTED", stepId: step.id });
       setReportOpen(false);
-    } catch {
-      actor.send({ type: "FAILED", message: "The report could not be saved." });
+      setReportError(null);
+    } catch (e) {
+      setReportError("The report could not be saved.");
+      toast.error("The report could not be saved.", e instanceof Error ? e.message : undefined);
     } finally {
       setReportBusy(false);
     }
   };
-  const refreshState = (delays: number[]) => {
-    if (preview) return;
-    for (const ms of delays)
-      window.setTimeout(() => {
-        void callApi("steps.state", { params: { id: def.id, stepId: step.id } })
-          .then((s) => actor.send({ type: "STATE", state: s }))
-          .catch(() => null);
-      }, ms);
-  };
-
-  const testOutTarget = ctx.steps.find((s) => s.testOut?.skips.includes(step.id));
+  const lookingBack = ctx.index < ctx.furthest;
+  const canLookBack = ctx.index > ctx.range[0];
+  const busy = checking || hintBusy || reportBusy;
+  const testOutTarget = !lookingBack && ctx.steps.find((s) => s.testOut?.skips.includes(step.id));
   const gateBox = gateBoxFor({
     ownerId: def.id,
     step,
@@ -1135,9 +1441,16 @@ function PlayerCore(props: CoreProps) {
         </Callout>
       </div>
     ) : null;
+  const recallSession =
+    !preview && inSession && plan?.kind === "lesson" && step.kind === "make" && status === "active"
+      ? sessionIdHere()
+      : null;
   const banner: ReactNode = (
     <>
       {gateBox}
+      {recallSession && bundle && (
+        <QuickRecallStrip key={recallSession} content={bundle} sessionId={recallSession} />
+      )}
       {moment.length > 0 && (
         <FeatureMoment
           tools={moment}
@@ -1155,6 +1468,10 @@ function PlayerCore(props: CoreProps) {
       {ctx.index === ctx.range[0] ? (
         <SongCard
           lessonId={def.id}
+          stepKey={step.exercise?.key ?? step.example?.key ?? def.key}
+          stepBpm={
+            typeof step.exercise?.bpm === "number" ? step.exercise.bpm : (step.example?.bpm ?? def.bpm)
+          }
           side={
             sideHere && props.side ? { heading: props.side.heading, text: sideText, action: sideLeave } : null
           }
@@ -1176,20 +1493,22 @@ function PlayerCore(props: CoreProps) {
           Last time you got as far as “{ctx.steps[ctx.range[0] - 1]?.title ?? def.title}”. {def.objective}
         </Callout>
       )}
-      {ctx.index < ctx.furthest && (
-        <Callout
-          tone="info"
-          title="Looking back"
-          className="mt-3"
-          actions={
-            <Button
-              size="sm"
-              onClick={() => actor.send({ type: "GOTO", stepId: ctx.steps[ctx.furthest]?.id ?? step.id })}
-            >
-              Back to step {ctx.furthest + 1}
-            </Button>
-          }
-        />
+      {lookingBack && (
+        <div
+          role="status"
+          data-testid="looking-back-banner"
+          className="mt-2 flex items-center justify-between gap-2 rounded-control border border-border bg-surface-2/60 px-2.5 py-1.5 text-sm"
+        >
+          <span className="font-medium text-text">Looking back</span>
+          <Button
+            size="sm"
+            disabled={busy}
+            className="h-7 shrink-0 px-2.5 text-xs"
+            onClick={() => actor.send({ type: "GOTO", stepId: ctx.steps[ctx.furthest]?.id ?? step.id })}
+          >
+            Back to step {ctx.furthest + 1}
+          </Button>
+        </div>
       )}
       {testOutTarget && !p.done && (
         <Callout
@@ -1210,6 +1529,37 @@ function PlayerCore(props: CoreProps) {
 
   const host: StepHost = {
     mode: "lesson",
+    ...(waitForTarget ? { onEarStart: () => setHeardDraw(drawKey) } : {}),
+    makeVisit: makeVisit.current,
+    reviewInputs,
+    reviewControls: (canLookBack || lookingBack) && (
+      <span className="-my-1.5 ml-auto inline-flex shrink-0 gap-1">
+        {canLookBack && (
+          <button
+            type="button"
+            disabled={busy}
+            aria-keyshortcuts="Alt+ArrowLeft"
+            title="Review the previous step (Alt + ←)"
+            className="h-7 rounded-control bg-text/[0.06] px-2 font-semibold text-text hover:bg-text/[0.11] disabled:opacity-50"
+            onClick={() => actor.send({ type: "BACK" })}
+          >
+            Previous<span className={lookingBack ? "sr-only" : ""}> step</span>
+          </button>
+        )}
+        {lookingBack && (
+          <button
+            type="button"
+            disabled={busy}
+            aria-keyshortcuts="Alt+ArrowRight"
+            title="Return one step (Alt + →)"
+            className="h-7 rounded-control bg-text/[0.06] px-2 font-semibold text-text hover:bg-text/[0.11] disabled:opacity-50"
+            onClick={() => actor.send({ type: "FORWARD" })}
+          >
+            Next<span className="sr-only"> step</span>
+          </button>
+        )}
+      </span>
+    ),
     lesson: def,
     step,
     exercise: ex,
@@ -1220,7 +1570,7 @@ function PlayerCore(props: CoreProps) {
     state: st,
     result: p.result,
     rung,
-    passed: passed || rung >= 4,
+    passed: passedHere || rung >= 4,
     checking,
     review,
     locked: shown,
@@ -1232,7 +1582,8 @@ function PlayerCore(props: CoreProps) {
     trial,
     trials,
     code: ctx.code[step.id] ?? null,
-    setCode: (code) => actor.send({ type: "CODE", code }),
+    tutorAssisted: ctx.tutorAssisted[step.id] === true,
+    setCode: (code, restoredAssistance = false) => actor.send({ type: "CODE", code, restoredAssistance }),
     grade,
     gradeQuiet,
     preview: (result) => actor.send({ type: "LOCAL_RESULT", stepId: step.id, result }),
@@ -1247,12 +1598,39 @@ function PlayerCore(props: CoreProps) {
         value={{
           lesson: def,
           step,
-          passed: passed || rung >= 4,
+          // Passive listening and question-free runs finish through playback, without a graded pass.
+          quiet: props.voice.quiet,
+          foldExplanation: review && !!ex && isCheckable(ex) && p.result?.status !== "pass",
+          passed:
+            (ear ? ear.complete && passed : passedHere) ||
+            rung >= 4 ||
+            (p.done &&
+              ((ex?.kind === "listen" && !!ex.passive) ||
+                (ex?.kind === "run-investigate" && ex.questions.length === 0))),
           content: bundle,
           markDone,
         }}
       >
         <loaded.Mdx components={lessonMdxComponents} />
+        {def.id === "U00.L02" && step.id === "S1" && (
+          <details className="mt-4 text-sm text-text-2">
+            <summary className="cursor-pointer">Sound and microphone settings</summary>
+            <p className="mt-2">
+              {props.voice.quiet
+                ? "Quiet mode is on. Listen and imagine the echo. No microphone is needed."
+                : "You can hum the echo at a comfortable height."}{" "}
+              Check your{" "}
+              <Link className="underline" to="/settings/audio">
+                headphones and timing
+              </Link>{" "}
+              or{" "}
+              <Link className="underline" to="/settings/voice">
+                voice and microphone
+              </Link>{" "}
+              at any time.
+            </p>
+          </details>
+        )}
       </MdxStepProvider>
     ) : null,
     banner,
@@ -1265,16 +1643,22 @@ function PlayerCore(props: CoreProps) {
         revealAvailable={st?.revealAvailable === true}
         attempts={st?.attempts ?? 0}
         failed={failed}
-        passed={passed}
+        passed={passedHere}
         busy={checking}
         hintBusy={hintBusy}
         notice={ctx.notice}
-        canContinue={canContinue(step, p)}
+        canContinue={canContinue(step, p, ctx.gate)}
+        ear={ear}
+        earTiming={timing && { ...timing, inSession }}
         resultKey={resultKey}
         onRetry={shown ? () => actor.send({ type: "TRY_AGAIN" }) : null}
         retryFocus={() => answerFocus(codeStep)}
         focusOnResult={ctx.resultNo > visit.current.resultNo}
-        line={practiceLine}
+        line={
+          ear && !ear.complete && st?.practiceNext
+            ? "Keep listening for practice. Your recorded result stays the same."
+            : practiceLine
+        }
         reasonId={checkReasonId("lesson", step.id)}
         continueLabel={
           ctx.splitPart === "A" && ctx.index >= ctx.range[1] ? "Finish part A" : continueLabel(step, p)
@@ -1283,35 +1667,46 @@ function PlayerCore(props: CoreProps) {
         tutorAvailable={tutorAvailable}
         onHint={(reveal) => actor.send({ type: "HINT", reveal })}
         onContinue={() => actor.send({ type: "CONTINUE" })}
-        onAsk={() => {
-          const r = p.result?.status === "error" ? askExplain() : askChat("I'm stuck on this step.");
-          if (r.ok) refreshState([4000]);
-        }}
-        onNudge={
-          graded && !passed && ladder
+        onAsk={focusTutor}
+        tutorBusy={tutorBusy || tutorQueued}
+        onNudge={graded && !passedHere && ladder && rung < 4 ? () => void askHint() : null}
+        onReport={
+          p.result && p.result.status !== "ungraded" && p.result.status !== "pass" && !p.disputed
             ? () => {
-                const r = askHint();
-                if (r.ok) refreshState([1500, 6000]);
+                setReportError(null);
+                setReportOpen(true);
               }
             : null
         }
-        onReport={
-          p.result && p.result.status !== "ungraded" && p.result.status !== "pass" && !p.disputed
-            ? () => setReportOpen(true)
-            : null
-        }
         onNewSeries={
-          (Object.keys(params).length > 0 || generator || freshGateTry) && !checking
-            ? () => actor.send({ type: "NEW_SERIES" })
+          (listeningSets
+            ? (st?.attempts ?? 0) > 0 || passed
+            : Object.keys(params).length > 0 || generator || freshGateTry) &&
+          (!checking || ear)
+            ? () => {
+                if (rotatesListening(rawEx) || ear) {
+                  publishStepAnswer(step.id, null);
+                  lastResponse.current.delete(step.id);
+                }
+                actor.send({ type: "NEW_SERIES" });
+              }
             : null
         }
+        {...(listeningSets ? { newSeriesLabel: "Try a different set" } : {})}
         {...(freshGateTry ? { newSeriesLabel: "Start a fresh try" } : {})}
         continueNote={continueNote(step, ctx.gate)}
-        onWrapUp={step.kind !== "make" && !preview ? () => actor.send({ type: "WRAP_UP" }) : null}
+        onWrapUp={
+          step.kind !== "make" && !preview && !lookingBack ? () => actor.send({ type: "WRAP_UP" }) : null
+        }
         // The lesson's own resting place (`wrapAt`), said once by the app rather than in every lesson's prose.
         // A 15-minute day already ends part A there, so the line is for the longer days only.
         stopPoint={
-          !preview && step.id === def.wrapAt && passed && ctx.splitPart !== "A" && step.kind !== "make"
+          !preview &&
+          step.id === def.wrapAt &&
+          passed &&
+          !ear?.required &&
+          ctx.splitPart !== "A" &&
+          step.kind !== "make"
         }
         onDismissNotice={() => actor.send({ type: "DISMISS_NOTICE" })}
       />
@@ -1347,36 +1742,60 @@ function PlayerCore(props: CoreProps) {
         extraReplays: input.extraReplays,
         exercise: ex,
         seriesNo,
-        params,
+        params: attemptParams,
       }),
     onHint: (reveal: boolean) => actor.send({ type: "HINT", reveal }),
     onNewSeries: () => actor.send({ type: "NEW_SERIES" }),
     onContinue: () => actor.send({ type: "CONTINUE" }),
     onCode: (code: string) => actor.send({ type: "CODE", code }),
   };
-  return (
+  return gate(
+    stepNeedsWorkbench(step),
     <StepHostContext value={host}>
       <Renderer key={`${step.id}:${seriesNo}`} {...rendererProps} />
       <ReportDialog
         open={reportOpen}
-        onClose={() => setReportOpen(false)}
+        onClose={() => {
+          setReportOpen(false);
+          setReportError(null);
+        }}
         onSend={(n) => void sendReport(n)}
         busy={reportBusy}
+        error={reportError}
       />
-    </StepHostContext>
+    </StepHostContext>,
   );
 }
 
 const loadedSample = (l: LoadedLesson) => l.sample;
 
-/** Steps without an exercise (`see`, `concept`, `reflect`): prose, and for reflect a can-do self-rating. */
+/** A See or Concept step owns its example, like an exercise owns its stimulus. */
 function ProseStep() {
   const h = useStepHost();
   const [rating, setRating] = useState<string | null>(null);
   useEffect(() => {
     if (h.step.kind !== "reflect") h.markDone();
   }, [h.step.kind, h.markDone]);
-  if (h.step.kind !== "reflect") return <StepLayout />;
+  if (h.step.kind !== "reflect") {
+    const example = h.step.example;
+    return (
+      <StepLayout
+        stage={
+          example ? (
+            <Workbench
+              {...h.workbench}
+              id={`l-${h.step.id.toLowerCase()}-example`}
+              // Only this read-only authored clip can preview tools before their lesson.
+              lint={example.preview ? { ...h.workbench.lint, allowPreview: true } : h.workbench.lint}
+              code={example.code}
+              readOnly
+              initialTab="both"
+            />
+          ) : null
+        }
+      />
+    );
+  }
   return (
     <StepLayout
       answer={

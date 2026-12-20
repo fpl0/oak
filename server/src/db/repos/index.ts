@@ -1,6 +1,8 @@
 // Every repository over one connection. Services take this bundle; nothing else writes SQL.
 import type { Db } from "../index.ts";
+import { AdaptiveRepo } from "./adaptive.ts";
 import { FeedbackRepo } from "./feedback.ts";
+import { GoalsRepo } from "./goals.ts";
 import { LessonsRepo } from "./lessons.ts";
 import { AlbumRepo, AudioRepo, SketchesRepo, TranscriptionsRepo } from "./library.ts";
 import { MasteryRepo } from "./mastery.ts";
@@ -34,6 +36,7 @@ export interface Repos {
   checkpoints: CheckpointsRepo;
   capstones: CapstonesRepo;
   sketches: SketchesRepo;
+  goals: GoalsRepo;
   album: AlbumRepo;
   audio: AudioRepo;
   transcriptions: TranscriptionsRepo;
@@ -59,6 +62,8 @@ export interface Repos {
   capstoneVersions: CapstoneVersionsRepo;
   /** Unit songs (0011). */
   unitSongs: UnitSongsRepo;
+  /** Migration 0030: SRS leeches and lifelong practice routines. */
+  adaptive: AdaptiveRepo;
 }
 
 export function createRepos(db: Db, defaults: { timezone: string; now: () => Date }): Repos {
@@ -78,6 +83,7 @@ export function createRepos(db: Db, defaults: { timezone: string; now: () => Dat
     checkpoints: new CheckpointsRepo(db),
     capstones: new CapstonesRepo(db),
     sketches: new SketchesRepo(db),
+    goals: new GoalsRepo(db),
     album: new AlbumRepo(db),
     audio: new AudioRepo(db),
     transcriptions: new TranscriptionsRepo(db),
@@ -98,16 +104,19 @@ export function createRepos(db: Db, defaults: { timezone: string; now: () => Dat
     courseState: new CourseStateRepo(db),
     capstoneVersions: new CapstoneVersionsRepo(db),
     unitSongs: new UnitSongsRepo(db),
+    adaptive: new AdaptiveRepo(db),
   };
 }
 
 export {
+  AdaptiveRepo,
   AlbumRepo,
   AudioRepo,
   CanDoRepo,
   CapstonesRepo,
   CheckpointsRepo,
   FeedbackRepo,
+  GoalsRepo,
   GymRepo,
   IdempotencyRepo,
   LessonsRepo,

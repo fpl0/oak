@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import { useShell } from "./shell-store.ts";
 
 export type NavId =
+  | "goals"
   | "today"
   | "oak"
   | "practice"
@@ -27,6 +28,7 @@ const under = (prefix: string) => (p: string) => p === prefix || p.startsWith(`$
 
 export const NAV_ITEMS: readonly NavItem[] = [
   { id: "today", label: "Today", to: "/", gKey: "T", match: (p) => p === "/" },
+  { id: "goals", label: "Goals", to: "/goals", gKey: "G", match: under("/goals") },
   { id: "oak", label: "The Oak", to: "/oak", gKey: "O", match: under("/oak") },
   { id: "practice", label: "Practice", to: "/practice", gKey: "P", match: under("/practice") },
   { id: "studio", label: "Studio", to: "/studio", gKey: "S", match: under("/studio") },
@@ -76,14 +78,43 @@ export interface ReturnTarget {
 const RETURN_KEY = "oak.returnTo";
 let returnTo: ReturnTarget | null = null;
 
-/** The page's name as the back button says it: its NavRail item ("Toolbox", "The Oak"), else "Today". */
+const EXTRA_RETURN_LABELS: readonly { match: (path: string) => boolean; label: string }[] = [
+  { match: under("/capstone"), label: "Capstone" },
+];
+
+/** The page's name as the back button says it: its NavRail item ("Toolbox", "The Oak"), a shell route ("Capstone"), else "Today". */
 export function returnLabelOf(path: string): string {
-  return NAV_ITEMS.find((n) => n.match(path))?.label ?? "Today";
+  return (
+    NAV_ITEMS.find((n) => n.match(path))?.label ??
+    EXTRA_RETURN_LABELS.find((e) => e.match(path))?.label ??
+    "Today"
+  );
+}
+
+/** Whether a pathname belongs to a known shell destination (never a 404). */
+export function isReturnTargetPath(path: string): boolean {
+  return NAV_ITEMS.some((n) => n.match(path)) || EXTRA_RETURN_LABELS.some((e) => e.match(path));
+}
+
+/** Strips transient sub-session params (like `/practice?deck=...`) so `< Practice` returns to the hub. */
+export function cleanReturnHref(path: string, href: string): string {
+  if (path === "/practice" && href.includes("?")) {
+    const q = href.indexOf("?");
+    const hash = href.indexOf("#", q);
+    const params = new URLSearchParams(hash === -1 ? href.slice(q + 1) : href.slice(q + 1, hash));
+    params.delete("deck");
+    params.delete("leaf");
+    const rest = params.toString();
+    const suffix = hash === -1 ? "" : href.slice(hash);
+    return rest ? `${path}?${rest}${suffix}` : `${path}${suffix}`;
+  }
+  return href;
 }
 
 /** Records an ordinary (non-focus) page as the place to return to. */
 export function noteReturnTarget(path: string, href: string): void {
-  returnTo = { href, label: returnLabelOf(path) };
+  if (!isReturnTargetPath(path)) return;
+  returnTo = { href: cleanReturnHref(path, href), label: returnLabelOf(path) };
   try {
     sessionStorage.setItem(RETURN_KEY, JSON.stringify(returnTo));
   } catch {
@@ -96,8 +127,15 @@ export function returnTarget(): ReturnTarget {
   try {
     const raw = sessionStorage.getItem(RETURN_KEY);
     const v = raw ? (JSON.parse(raw) as Partial<ReturnTarget>) : null;
-    if (v && typeof v.href === "string" && v.href.startsWith("/") && typeof v.label === "string") {
-      returnTo = { href: v.href, label: v.label };
+    const storedPath = typeof v?.href === "string" ? (v.href.split(/[?#]/, 1)[0] ?? "") : "";
+    if (
+      v &&
+      typeof v.href === "string" &&
+      v.href.startsWith("/") &&
+      isReturnTargetPath(storedPath) &&
+      typeof v.label === "string"
+    ) {
+      returnTo = { href: cleanReturnHref(storedPath, v.href), label: v.label };
       return returnTo;
     }
   } catch {

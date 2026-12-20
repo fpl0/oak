@@ -1,10 +1,9 @@
-// The tutor's own model: threads, turns, and the TutorBackend contract that the two backends
-// ('anthropic-api' and 'claude-cli') implement. Backends and routes build on these types, so they
-// change only with care.
+// The tutor's shared model: threads, turns and the contract every TutorBackend implements.
 import type {
   GradeSnapshot,
   IntroducedTerms,
   LessonSource,
+  PieceMusic,
   ProgressSnapshot,
   ReviewSource,
   ReviewTarget,
@@ -19,11 +18,19 @@ import type { ReviewKind } from "./reviews.ts";
 
 export type { Rung } from "./domain.ts";
 
-/** One model on every route (PLAN resolution 10). */
+/** The model used by the Anthropic API and Claude Code. */
 export const MODEL = "claude-opus-5-5";
 
-export type BackendId = "anthropic-api" | "claude-cli";
-export const BACKEND_IDS = ["anthropic-api", "claude-cli"] as const satisfies readonly BackendId[];
+/** Settings display order. Auto deliberately uses only the Anthropic backends. */
+export const BACKEND_IDS = ["anthropic-api", "claude-cli", "codex-cli", "agy-cli"] as const;
+export type BackendId = (typeof BACKEND_IDS)[number];
+
+/** External CLIs choose their own model. Use their command name when the exact model is unknown. */
+export function backendModel(id: BackendId): string {
+  if (id === "codex-cli") return "codex";
+  if (id === "agy-cli") return "agy";
+  return MODEL;
+}
 
 export type Effort = "low" | "medium" | "high";
 
@@ -129,6 +136,8 @@ export interface TurnRequest {
   userText: string;
   /** The code in the subject's editor. */
   learnerCode?: string;
+  /** Shared with a Studio draft only. Never authoritative for a lesson or review. */
+  studioMusic?: { meter: string; bpm: number; key: { tonic: string; mode: string } | null };
   /** The latest check result as the browser saw it. Redacted by the server's rung before use. */
   graderResult?: GradeSnapshot;
   lessonId?: string;
@@ -139,15 +148,19 @@ export interface TurnRequest {
    */
   albumTrackId?: string;
   albumVersion?: number;
+  draftSketchId?: string;
+  draftVersion?: number;
   /** Wave 4: a transcription review of one version of the project (default: its latest). */
   transcriptionVersion?: number;
   reviewQuestion?: string;
 }
 
-/** The version a review request names, if any (both album fields, or the transcription version). */
+/** The version a review request names, if any. */
 export function reviewTargetOf(request: TurnRequest): ReviewTarget | null {
   if (request.albumTrackId !== undefined && request.albumVersion !== undefined)
     return { kind: "album", trackId: request.albumTrackId, version: request.albumVersion };
+  if (request.draftSketchId !== undefined && request.draftVersion !== undefined)
+    return { kind: "draft", sketchId: request.draftSketchId, version: request.draftVersion };
   if (request.transcriptionVersion !== undefined)
     return { kind: "transcription", version: request.transcriptionVersion };
   return null;
@@ -185,6 +198,9 @@ export interface TurnContext {
   apply: ApplyState;
   /** Lesson steps, checkpoints, capstones, drills and ladder transcriptions: locked tools never get Apply. */
   gradedContext: boolean;
+  music?: PieceMusic;
+  pulse?: { unit: "quarter" | "dottedQuarter" | "eighth"; unitsPerBar: number };
+  editorBpm?: number | null;
   learnerCode: string | null;
   grade: GradeSnapshot | null;
   progress: ProgressSnapshot;

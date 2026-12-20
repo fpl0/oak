@@ -8,8 +8,8 @@ const TEMPO = `setcpm(${BPM}/4)\n\n`;
 /** One drum line, optionally with something chained after `s("…")`. */
 const drums = (pattern: string, extra = "") => `${TEMPO}drums: s("${pattern}")${extra}`;
 const HATS = 'hats: s("hh*8").gain(.6)';
-/** The hook: a crash on every beat 1 over steady kicks and eighth hats. */
-const HOOK = `${drums("cr bd bd bd")}\n${HATS}`;
+/** Leave the last hat out so each crash lands in the space it opens. */
+const HOOK = `${drums("cr bd bd bd", '.gain(".5 .7 .8 .7")')}\nhats: s("hh hh hh oh hh hh hh ~").gain(".5 .25 .4 .25")`;
 
 const ladder = (nudge: string, pointer: string, partial: string): HintLadder => [
   { text: nudge },
@@ -44,7 +44,7 @@ const TAP_FEEDBACK = {
 
 export default defineLesson({
   id: "U01.L02",
-  version: 4,
+  version: 6,
   title: "Count to Four",
   objective: "I can find beat 1, count a bar of four, and leave a beat silent without losing my place.",
   key: { tonic: "C", mode: "major" },
@@ -69,14 +69,22 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "where-the-count-starts",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
           "Count along under your breath, one, two, three, four, and keep going around. Listen for the sound that tells you to start again at one.",
         skills: [{ skill: "R03", w: 1 }],
         hints: null,
         tests: [],
-        items: [{ code: HOOK, caption: "Four hits a bar under quick hats.", bars: 4 }],
+        recallCue:
+          "Stop the loop. Count another bar out loud and clap where you expect the crash. Start again on your clap.",
+        items: [
+          {
+            code: HOOK,
+            caption: "Four hits under a swishing hat. Listen for the gap just before the count starts again.",
+            bars: 4,
+          },
+        ],
       },
     },
     {
@@ -88,7 +96,7 @@ export default defineLesson({
       exercise: {
         kind: "tap",
         id: "tap-the-one",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
           "Tap only on the crash, the long splashy cymbal that opens every bar: one tap per bar, four taps in all. Count the other three beats of each bar in your head without tapping them.",

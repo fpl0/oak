@@ -41,7 +41,7 @@ import {
 import type { SequenceItem } from "./sequence.ts";
 
 type Tab = "siblings" | "generations";
-type Ctx = Pick<EditorSlotProps, "sketch" | "meter" | "keySpec">;
+type Ctx = Pick<EditorSlotProps, "sketch" | "meter" | "keySpec" | "versionPreview">;
 
 /** The bars Oak reads and plays of a version: its `arrange()` total, else the sketch's loop length. */
 function barsOf(code: string, sketchId: string): number {
@@ -54,13 +54,15 @@ function barsOf(code: string, sketchId: string): number {
   return readLength(sketchId) ?? 4;
 }
 
-const itemOf = (v: SketchVersion, label: string, ctx: Ctx): SequenceItem => ({
-  id: `v${v.version}`,
-  label,
-  code: v.code,
-  bars: barsOf(v.code, ctx.sketch.id),
-  meter: v.meter ?? ctx.meter,
-});
+const itemOf = (v: SketchVersion, label: string, ctx: Ctx): SequenceItem => {
+  const source = ctx.versionPreview?.(v);
+  const base = { id: `v${v.version}`, label, code: v.code, meter: v.meter ?? ctx.meter };
+  if (source?.kind === "ready") {
+    const { lessonCtx, lint, band } = source.draft;
+    return { ...base, bars: source.bars, fromBar: source.fromBar, context: { lessonCtx, lint, band } };
+  }
+  return { ...base, bars: barsOf(v.code, ctx.sketch.id), unavailable: !!source };
+};
 
 export function VariationPanel(props: EditorSlotProps) {
   const { sketch, version, liveCode, jam, editor, applyCode, saveVersion } = props;
@@ -76,10 +78,12 @@ export function VariationPanel(props: EditorSlotProps) {
   const [keeping, setKeeping] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const idBase = useId();
+  if (props.offerVariation === false && !state.draft && !state.chainStart && !state.siblingParent && !picking)
+    return null;
   const versions = sketch.versions;
   const byVersion = new Map(versions.map((v) => [v.version, v]));
   // The editor holds code that is not the version it shows: a draft cannot start from it until a Run saves it.
-  const unsaved = liveCode !== version.code;
+  const unsaved = props.changedSinceSave ?? liveCode !== version.code;
   const draft = state.draft;
 
   const startDraft = (mode: VariationMode) => {
@@ -101,7 +105,8 @@ export function VariationPanel(props: EditorSlotProps) {
       return;
     }
     setNotice(null);
-    applyCode(parent.code);
+    if (props.startVariation) props.startVariation(parent);
+    else applyCode(parent.code);
     setState({ ...next, draft: { mode, parentVersion, dimension: pick } });
     setPicking(null);
     setPick(null);
@@ -246,7 +251,12 @@ export function VariationPanel(props: EditorSlotProps) {
       </div>
     ) : null;
 
-  const ctx: Ctx = { sketch, meter: props.meter, keySpec: props.keySpec };
+  const ctx: Ctx = {
+    sketch,
+    meter: props.meter,
+    keySpec: props.keySpec,
+    ...(props.versionPreview && { versionPreview: props.versionPreview }),
+  };
 
   return (
     <section
@@ -435,7 +445,7 @@ function ChangeLine({
   const readOf = (v: SketchVersion) => {
     const meter = v.meter ?? ctx.meter;
     const key = v.key ?? ctx.keySpec;
-    const bars = barsOf(v.code, ctx.sketch.id);
+    const bars = itemOf(v, "", ctx).bars;
     return {
       queryKey: [
         "oak2",
@@ -447,7 +457,8 @@ function ChangeLine({
         key?.mode ?? "",
         bars,
       ],
-      queryFn: ({ signal }: { signal: AbortSignal }) => readPiece(v.code, { meter, key, bars }, signal),
+      queryFn: ({ signal }: { signal: AbortSignal }) =>
+        readPiece(v.code, { meter, key, bars, defaultBpm: v.bpm }, signal),
       staleTime: Number.POSITIVE_INFINITY,
       retry: false,
     } as const;

@@ -38,15 +38,16 @@ const F_MAJOR: KeySpec = { tonic: "F", mode: "major" };
 /** One string drives the guitar, the bass and the horns (U08.L04). */
 const changes = (form: string) => `const changes = "${form}"\n`;
 /** The guitar chops on 2 and 4, the upright plays roots on 1 and 3: a dance band of the 1920s. */
-const GUITAR = 'chords: chord(changes).voicing().struct("~ x ~ x").s("jazzgtr")';
+const GUITAR = 'chords: chord(changes).anchor("a4").mode("below").voicing().struct("~ x ~ x").s("jazzgtr")';
 const BASS = 'bass: chord(changes).rootNotes(2).struct("x ~ x ~").s("upright")';
-const HORNS = 'horns: chord(changes).voicing().struct("x ~ ~ ~ ~ ~ ~ x").s("horns").gain(.6)';
-const trumpet = (pattern: string) => `mel: n("${pattern}").scale("C4:major").s("trumpet")`;
+const HORNS =
+  'horns: chord(changes).anchor("a4").mode("below").voicing().struct("x ~ ~ ~ ~ ~ ~ x").s("horns").gain(.6)';
+const trumpet = (pattern: string) => `mel: n("${pattern}").scale("C5:major").s("trumpet")`;
 const band = (form: string, ...lines: string[]) => code(changes(form), GUITAR, BASS, ...lines);
 
 /**
- * The hook: the changes that open Five Foot Two, under a trumpet line of Oak's that takes the note each link
- * brings and resolves it: G♯ over E7, C♯ over A7, F♯ over D7. Evaluated: G E G | G♯ B G♯ | C♯ E G | A |
+ * The hook: the changes that open Five Foot Two, under a trumpet line of Oak's that highlights
+ * each link’s new note: G♯ over E7, C♯ over A7, F♯ over D7. Evaluated: G E G | G♯ B G♯ | C♯ E G | A |
  * F♯ A F♯ | G F D | E.
  */
 const FIVE_FOOT_TWO = "<C E7 A7 A7 D7 G7 C G7>";
@@ -55,12 +56,12 @@ const HOOK = band(FIVE_FOOT_TWO, HORNS, trumpet(HOOK_TUNE));
 /** S1, second item: the chain of Sweet Georgia Brown set in C, one link later and two bars a chord. */
 const GEORGIA = band("<A7 A7 D7 D7 G7 G7 C C>", HORNS);
 
-/** S2: two links of the chain, then the question of where D7 goes. */
-const TWO_LINKS = band("<E7 A7 D7 D7>");
+/** S2: the chain through four links, revealed after the learner predicts where D7 goes. */
+const TWO_LINKS = band("<E7 A7 D7 G7>");
 
 /**
  * S3: the chain reduced to two notes a chord over its bass. Each voice falls a half step at every change:
- * G♯ G F♯ F above, D C♯ C B below it; the 3rd of one chord becomes the 7th of the next, and the 7th the 3rd.
+ * D C♯ C B above, G♯ G F♯ F below it; the 3rd of one chord becomes the 7th of the next, and the 7th the 3rd.
  */
 const THREAD = code(
   'chords: note("<[g#3,d4] [g3,c#4] [f#3,c4] [f3,b3]>").s("jazzgtr")',
@@ -77,28 +78,29 @@ const GEORGIA_IN_F = band("<D7 D7 G7 G7 C7 C7 F F>");
 /** S6: the bass of a chain under its chords, six bars, every bass note a different root. */
 const HEARD_CHAIN = code(
   changes("<C E7 A7 D7 G7 C>"),
-  'chords: chord(changes).voicing().struct("~ x ~ x").s("jazzgtr")',
+  'chords: chord(changes).anchor("a4").mode("below").voicing().struct("~ x ~ x").s("jazzgtr")',
   'bass: chord(changes).rootNotes(2).struct("x ~ x ~").s("upright")',
 );
 
 /**
  * The Make: an eight-bar turn on the key's own chords whose roots already fall by 5ths from E to C (Em Am Dm G7
- * C), with a trumpet tune on the key's own notes. Turning Em, Am and Dm into dominant sevenths makes the chain;
- * the tune's G, C and F then want to become G♯, C♯ and F♯ (`4#`, `0#`, `3#`).
+ * C), with a trumpet tune whose notes stay consonant over both the diatonic chords and the dominant chain (no C
+ * natural against A7's C♯ or F natural against D7's F♯).
  */
 const MAKE_FORM = "<C Em Am Am Dm G7 C G7>";
-const MAKE_TUNE = "<[4 ~ 2 4] [4 ~ 6 4] [0 ~ 2 4] [5 ~ ~ ~] [3 ~ 5 3] [4 ~ 3 1] [2 ~ ~ ~] ~>";
+const MAKE_TUNE = "<[4 ~ 2 4] [4 ~ 6 4] [2 ~ 5 2] [5 ~ ~ ~] [1 ~ 5 1] [4 ~ 3 1] [2 ~ ~ ~] ~>";
 const MAKE_STARTER = band(MAKE_FORM, trumpet(MAKE_TUNE));
 const MAKE_MINIMAL = band("<C Em A7 A7 D7 G7 C G7>", trumpet(MAKE_TUNE));
 
 /** Drums from the Band; chords and bass are the learner's, so the rules read them (AUTHORING §8 rule 5). */
 const DRUMS = { band: "band.axis-4bar", tracks: ["drums"] } as const;
+const DRUMS_STRAIGHT = { band: "band.axis-4bar", tracks: ["drums"], feel: "straight" } as const;
 const NONE = { roll: false, staff: false, keyboard: false } as const;
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "U15.L05",
-  version: 5,
+  version: 7,
   title: "Dominant Chains",
   objective: "I can write a chain of dominant sevenths that falls by 5ths, each the V7 of the next.",
   key: C_MAJOR,
@@ -115,18 +117,20 @@ export default defineLesson({
       kind: "listen",
       title: "Tumbling home",
       minutes: 0.75,
-      ui: { panels: ROLL, rollLabels: "note", band: DRUMS },
+      ui: { panels: ROLL, rollLabels: "note", band: DRUMS_STRAIGHT },
       example: { id: "hook", code: HOOK, bars: 8 },
       exercise: {
         kind: "listen",
         id: "tumbling-home",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen to two loops for a 1920s dance band: the opening changes of Five Foot Two, then the chain of Sweet Georgia Brown. Listen for the bar where the music finally comes to rest. Until then, does any chord sound settled?",
+          "Follow the low notes in two dance-band progressions. When does the bass reach C near the end? Does it stay there in both versions?",
         skills: [{ skill: "H12", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Sing the last four bass roots of each loop, including repeats. Compare where the horns lead back to C.",
         items: [
           {
             code: HOOK,
@@ -150,20 +154,20 @@ export default defineLesson({
       exercise: {
         kind: "predict",
         id: "the-next-link",
-        version: 1,
+        version: 2,
         role: "practice",
-        prompt:
-          "E7 went to A7, and A7 went to D7: each root a 5th below the one before, each chord the V7 of the next. The code stops on D7. Predict which chord it wants next, then pick it.",
+        prompt: "Imagine continuing E7, A7, D7 by the same root movement. Which chord comes next?",
         skills: [{ skill: "H12", w: 1 }],
         hints: null,
         tests: [],
         code: TWO_LINKS,
+        showCode: false,
         bars: 4,
         mode: "choose",
         choices: [
-          { id: "g7", label: "G7: a 5th below D, and the V7 of home" },
-          { id: "c", label: "C: home, straight away" },
-          { id: "f7", label: "F7: a 3rd below D" },
+          { id: "g7", label: "G7" },
+          { id: "c", label: "C" },
+          { id: "f7", label: "F7" },
         ],
         correct: ["g7"],
       },
@@ -185,11 +189,11 @@ export default defineLesson({
         skills: [{ skill: "H12", w: 1 }],
         feedbackText: {
           "investigate.wrong":
-            "Not quite. Read the upper line bar by bar, G♯ G F♯ F, and count the keys between neighbours. For the second question, list A7 from its root, A C♯ E G, and find G in it.",
+            "Not quite. Track each of the two upper lines across the bar lines on the roll to count how far they step, then check which chord member of A7 the G is.",
         },
         hints: ladder(
           "Two answers: a number of half steps, then a member of a chord. How far is G♯ from G on the keyboard?",
-          "Each of the two upper notes moves to the key right below it at every change: G♯ G F♯ F above, D C♯ C B under it.",
+          "Each of the two upper notes moves to the key right below it at every change: D C♯ C B above, G♯ G F♯ F under it.",
           "A7 is A, C♯, E, G from the root. Count up from A to G: which member of the chord is that?",
         ),
         code: { starter: THREAD },
@@ -312,7 +316,7 @@ export default defineLesson({
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         feedbackText: {
           "harmony.pcset":
-            "Bar {bar}: your chord has {got}; the target has {exp}. Each link is a dominant seventh whose root is a 5th above the next chord's root.",
+            "Bar {bar}: your chord has {got}, which does not match the target's chord. Each link is a dominant seventh whose root is a 5th above the next chord's root.",
         },
         srs: [{ family: "fam.har.rn", mode: "review-if-due" }],
         hints: ladder(
@@ -431,14 +435,14 @@ export default defineLesson({
       kind: "make",
       title: "Your own 1920s turn",
       minutes: 2.75,
-      ui: { panels: ROLL, rollLabels: "degree", band: DRUMS, initialPanels: ["chords"] },
+      ui: { panels: ROLL, rollLabels: "degree", band: DRUMS_STRAIGHT, initialPanels: ["chords"] },
       exercise: {
         kind: "code-make",
         id: "your-own-1920s-turn",
         version: 1,
         role: "practice",
         prompt:
-          "In `changes`, keep every root and change chord kinds so that at least three dominant sevenths in a row, each the V7 of the next, lead through G7 into C. Then add horn stabs: copy the chords line, label it `horns`, sound it with `horns`, and give it a `.struct()` of your own. Your loop plays your song's ending.",
+          "In `changes`, keep every root and change chord kinds so that at least three dominant sevenths in a row, each the V7 of the next, lead through G7 into C. Try adding horn stabs too: copy the chords line, label it `horns`, sound it with `horns`, and give it a `.struct()` of your own. Your loop plays your song's ending.",
         skills: [{ skill: "H12", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [4, 8],
@@ -466,7 +470,7 @@ export default defineLesson({
           {
             id: "a-link-earlier",
             label:
-              "The chain starts a link earlier: a V7 of vi (E7), at least a beat long, moving straight into Am",
+              "The chain starts a link earlier: a V or V7 of vi (E or E7), at least a beat long, moving straight into A7 (or Am)",
             required: false,
             skills: ["H12"],
             rule: "contains-rn",
@@ -481,13 +485,11 @@ export default defineLesson({
             skills: ["E12a"],
             rule: "degree-set",
             track: "mel",
-            // The theory names a raised 5 or 1 by its pitch class in a major key (♭6, ♭2), so both spellings count.
-            anyOf: ["#5", "b6", "#1", "b2", "#4"],
+            // Pitch-class match counts both sharp and flat spellings; list each raised degree once.
+            anyOf: ["#5", "#1", "#4"],
             minCount: 1,
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
         hints: ladder(
           "Which chords of the turn are minor? Each one stands a 5th above the chord that follows it.",
           "Em, Am and Dm each fall a 5th into the next chord. A dominant seventh on the same root would lean into that chord as its V7.",
@@ -506,7 +508,7 @@ export default defineLesson({
             response: {
               code: band(
                 FIVE_FOOT_TWO,
-                'horns: chord(changes).voicing().struct("x ~ ~ x ~ ~ x ~").s("horns").gain(.5)',
+                'horns: chord(changes).anchor("a4").mode("below").voicing().struct("x ~ ~ x ~ ~ x ~").s("horns").gain(.5)',
                 trumpet(
                   "<[4 ~ 2 4] [4# ~ 6 4#] [0# ~ 2 4] [5 ~ 0# 2] [3# ~ 5 3#] [4 ~ 3 1] [2 ~ 0 ~] [4 ~ 6 ~]>",
                 ),

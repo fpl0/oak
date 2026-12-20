@@ -109,30 +109,30 @@ const CHORD: Readonly<Record<ChordName, Chord>> = {
     r: "c2",
     f: "g2",
     o: "c3",
-    triad: { low: "c3,e3,g3", high: "g3,c4,e4" },
-    four: { low: "c3,e3,g3,a3", high: "e3,g3,a3,c4" },
+    triad: { low: "e3,g3,c4", high: "g3,c4,e4" },
+    four: { low: "e3,g3,a3,c4", high: "e3,g3,a3,c4" },
   },
   Am: {
     r: "a1",
     f: "e2",
     o: "a2",
-    triad: { low: "c3,e3,a3", high: "a3,c4,e4" },
-    four: { low: "a2,c3,e3,g3", high: "g3,a3,c4,e4" },
+    triad: { low: "e3,a3,c4", high: "a3,c4,e4" },
+    four: { low: "e3,g3,a3,c4", high: "g3,a3,c4,e4" },
   },
   F: {
     r: "f1",
     f: "c2",
     o: "f2",
     triad: { low: "c3,f3,a3", high: "f3,a3,c4" },
-    four: { low: "c3,d3,f3,a3", high: "f3,a3,c4,d4" },
+    four: { low: "f3,a3,c4,d4", high: "f3,a3,c4,d4" },
   },
-  // F in the riff, its bass an octave up so the riff's bass climbs C E♭ F.
+  // F in the riff, its bass an octave up so the riff's bass climbs C E♭ F (o stays on f2 so it never crosses F3).
   F2: {
     r: "f2",
     f: "c3",
-    o: "f3",
-    triad: { low: "c3,f3,a3", high: "f3,a3,c4" },
-    four: { low: "c3,d3,f3,a3", high: "f3,a3,c4,d4" },
+    o: "f2",
+    triad: { low: "f3,a3,c4", high: "f3,a3,c4" },
+    four: { low: "f3,a3,c4,d4", high: "f3,a3,c4,d4" },
   },
   // The sad iv: F6 with its A lowered to A♭ (la to le), one note moving.
   Fm: {
@@ -140,66 +140,66 @@ const CHORD: Readonly<Record<ChordName, Chord>> = {
     f: "c2",
     o: "f2",
     triad: { low: "c3,f3,ab3", high: "f3,ab3,c4" },
-    four: { low: "c3,d3,f3,ab3", high: "f3,ab3,c4,d4" },
+    four: { low: "f3,ab3,c4,d4", high: "f3,ab3,c4,d4" },
   },
   Fm2: {
     r: "f2",
     f: "c3",
-    o: "f3",
-    triad: { low: "c3,f3,ab3", high: "f3,ab3,c4" },
-    four: { low: "c3,d3,f3,ab3", high: "f3,ab3,c4,d4" },
+    o: "f2",
+    triad: { low: "f3,ab3,c4", high: "f3,ab3,c4" },
+    four: { low: "f3,ab3,c4,d4", high: "f3,ab3,c4,d4" },
   },
   G: {
     r: "g1",
     f: "d2",
     o: "g2",
-    triad: { low: "b2,d3,g3", high: "g3,b3,d4" },
-    four: { low: "b2,d3,f3,g3", high: "f3,g3,b3,d4" },
+    triad: { low: "d3,g3,b3", high: "g3,b3,d4" },
+    four: { low: "d3,f3,g3,b3", high: "f3,g3,b3,d4" },
   },
   Eb: {
     r: "eb2",
     f: "bb2",
     o: "eb3",
-    // `high` is only the pad's (no chorus plays E♭): it sits under the four-note chord's D4, not a half step above it.
-    triad: { low: "bb2,eb3,g3", high: "eb3,g3,bb3" },
-    four: { low: "bb2,eb3,g3,d4", high: "g3,bb3,d4,eb4" },
+    triad: { low: "g3,bb3,eb4", high: "g3,bb3,eb4" },
+    four: { low: "g3,bb3,d4,eb4", high: "g3,bb3,d4,eb4" },
   },
   Ab: {
     r: "ab1",
     f: "eb2",
     o: "ab2",
-    triad: { low: "c3,eb3,ab3", high: "ab3,c4,eb4" },
-    four: { low: "c3,eb3,g3,ab3", high: "g3,ab3,c4,eb4" },
+    triad: { low: "eb3,ab3,c4", high: "ab3,c4,eb4" },
+    four: { low: "g3,ab3,c4,eb4", high: "g3,ab3,c4,eb4" },
   },
   Bb: {
     r: "bb1",
     f: "f2",
     o: "bb2",
-    triad: { low: "bb2,d3,f3", high: "f3,bb3,d4" },
-    four: { low: "bb2,d3,f3,ab3", high: "f3,ab3,bb3,d4" },
+    triad: { low: "d3,f3,bb3", high: "f3,bb3,d4" },
+    four: { low: "d3,f3,ab3,bb3", high: "f3,ab3,bb3,d4" },
   },
-  // The secondary dominant of the solo (V of V): a bar and a half, then home to G in the middle of the next bar.
+  // The secondary dominant of the solo (V of V): keeps its 7th (C4) in every flavour so it leans into G and supports
+  // Aura Lee's C5, voiced above D3 to clear the bass octave.
   D7: {
     r: "d2",
     f: "a2",
     o: "d3",
-    triad: { low: "a2,d3,f#3", high: "a3,d4,f#4" },
-    four: { low: "c3,d3,f#3,a3", high: "f#3,a3,c4,d4" },
+    triad: { low: "f#3,a3,c4,d4", high: "a3,c4,d4,f#4" },
+    four: { low: "f#3,a3,c4,d4", high: "f#3,a3,c4,d4" },
   },
   // The bridge's bright IV in A minor.
   D: {
     r: "d2",
-    f: "a2",
+    f: "a1",
     o: "d3",
-    triad: { low: "a2,d3,f#3", high: "a3,d4,f#4" },
-    four: { low: "a2,b2,d3,f#3", high: "f#3,a3,b3,d4" },
+    triad: { low: "d3,f#3,a3", high: "a3,d4,f#4" },
+    four: { low: "d3,f#3,a3,b3", high: "f#3,a3,b3,d4" },
   },
   E: {
     r: "e1",
     f: "b1",
     o: "e2",
-    triad: { low: "b2,e3,g#3", high: "g#3,b3,e4" },
-    four: { low: "b2,d3,e3,g#3", high: "g#3,b3,d4,e4" },
+    triad: { low: "e3,g#3,b3", high: "g#3,b3,e4" },
+    four: { low: "e3,g#3,b3,d4", high: "g#3,b3,d4,e4" },
   },
   // The bridge's last chord: A major where A minor was home.
   A: {
@@ -239,14 +239,14 @@ const bars = (b: readonly string[]): string => `<${b.map((x) => (x === "~" ? "~"
 // Eighth notes to a bar (`@` holds). Every note held a beat or more is a tone of its chord; no note that starts off
 // the beat runs to a barline (jazz-soul's swing would carry it into the next chord).
 //
-// The riff (intro, ending) answers each stab in 3 + 3 + 2 and bends to ♭7 (B♭) over I and over ♭III; the ending
+// The riff (intro, ending) answers each stab in 3 + 3 + 2 and bends to ♭7 (B♭) over ♭III; the ending
 // holds le (A♭) over iv and lands sol then do over the last C. The verse sings low (C4–C5): each half climbs to A over
 // F and falls a half step to A♭ over F minor, and the next bar arrives on G (la, le, sol). The chorus hook climbs
 // to A5 in its third bar and comes home do, re, mi over A♭, B♭ and C. The solo is Aura Lee's verse an octave up
 // (G4–D5). The bridge sings A minor through the bright IV's F♯ to C♯ over the last A major.
 
-const RIFF = ["c5@3 g4@3 bb4 c5", "bb4@3 g4@3 f4 g4", "c5@3 a4@3 bb4 c5", "g4@3 e4@3 c4@2"];
-const ENDING = ["c5@3 g4@3 bb4 c5", "bb4@3 g4@3 f4 g4", "c5@2 ab4@6", "g4@2 c5@6"];
+const RIFF = ["c5@3 g4@3 a4 c5", "bb4@3 g4@3 f4 g4", "c5@3 a4@3 g4 c5", "g4@3 e4@3 c4@2"];
+const ENDING = ["c5@3 g4@3 a4 c5", "bb4@3 g4@3 f4 g4", "c5@2 ab4@6", "g4@2 c5@6"];
 const VERSE_TUNE = [
   "c4 d4 e4@3 g4 e4@2",
   "c4@2 e4@2 a4@3 g4",
@@ -267,7 +267,7 @@ const HOOK = [
   "c5@4 d5@4",
   "e5@6 ~@2",
 ];
-/** Aura Lee's verse (U16.L05, content/repertoire/aura-lee), every note an octave above the lesson's tenor. */
+/** Aura Lee's verse (U16.L05, content/repertoire/aura-lee), in the same octave as the lesson's tenor. */
 const AURA_LEE = [
   "g4@2 c5@2 b4@2 c5@2",
   "d5@2 a4@2 d5@4",
@@ -560,7 +560,7 @@ const JAZZ: Kit = {
     outro: v("<[~ hh ~ hh]!3 ~>"),
   },
   perc: {
-    intro: v(`<[cr, ${RIDE}] [${RIDE}]!3>`, V8),
+    intro: v("<[cr, rd*8] [rd*8]!3>", V8),
     verse: v(`<[cr, ${RIDE}] [${RIDE}]!7>`, V8),
     chorus: v("<[cr, rd*8] [rd*8]!3 [cr, rd*8] [rd*8]!3>", V8),
     solo: v(`<[cr, ${RIDE}] [${RIDE}]!7>`, V8),
@@ -761,7 +761,15 @@ const ELECTRONIC: Kit = {
       bridge: "sine",
       outro: "<sawtooth!3 sine>",
     },
-    bass: { intro: ACID, verse: SUB, chorus: ACID, solo: SUB, bridge: SUB, outro: ACID },
+    bass: {
+      intro: ACID,
+      verse: SUB,
+      chorus: ACID,
+      solo: SUB,
+      bridge: SUB,
+      outro:
+        '.lpq("<12!3 1>").ftype("ladder").lpenv("<3!3 0>").lpd(.14).lps(0).decay("<.2!3 2>").sustain("<.4!3 .6>").postgain("<1!3 .5>")',
+    },
     chords: {
       intro: STAB,
       verse: STAB,
@@ -824,7 +832,8 @@ function chordLine(id: SectionId, depth: Kit["depth"]): string {
 }
 
 /** The held chords: triads in the middle register, a whole bar (or half) each. */
-const padLine = (id: SectionId): string => bars(PROGRESSION[id].map((b) => voiced(b, (c) => c.triad.high)));
+const padLine = (id: SectionId): string =>
+  bars(PROGRESSION[id].map((b) => voiced(b, (c) => c.triad[HIGH.has(id) ? "high" : "low"])));
 
 /** One flavour's song: the tune first, then the held chords, the chords, the bass and the drums. */
 function code(flavour: FlavourId): string {
@@ -856,7 +865,13 @@ function code(flavour: FlavourId): string {
       if (p === null || !k.banks) return p;
       return `${p}.bank("${k.banks[id] ?? k.bank}")`;
     });
-  const sw = k.swing;
+  const STRAIGHT = new Set<SectionId>(["intro", "chorus1", "chorus2", "chorus3"]);
+  const sw = (id: SectionId): string => (k.swing && !STRAIGHT.has(id) ? k.swing : "");
+  const swung = (by: BySection): BySection =>
+    mapSections((id) => {
+      const p = by[id];
+      return p === null ? null : `${p}${sw(id)}`;
+    });
   /** The kick, in the sections played on an 808 (`oak808`, `RolandTR808`), gets its decay (KICK_808). */
   const kick808 = (by: ReturnType<typeof drums>): ReturnType<typeof drums> =>
     mapSections((id) => {
@@ -864,22 +879,22 @@ function code(flavour: FlavourId): string {
       return p && /^(RolandTR808|oak808)$/.test(k.banks?.[id] ?? k.bank) ? `${p}${KICK_808}` : p;
     });
   const tracks = [
-    track("mel", mel, `${sw}.gain(${num(k.gain.lead)}).pan(${num(k.leadPan)}).room(${num(k.room)})`),
-    track("pad", pad, `${sw}.gain(${num(k.gain.pad)}).pan(.5).room(${num(k.room)})`),
+    track("mel", swung(mel), `.gain(${num(k.gain.lead)}).pan(${num(k.leadPan)}).room(${num(k.room)})`),
+    track("pad", swung(pad), `.gain(${num(k.gain.pad)}).pan(.5).room(${num(k.room)})`),
     track(
       "chords",
-      chords,
-      `${sw}.velocity("${V4}").gain(${num(k.gain.chords)}).pan(${num(k.chordsPan)}).room(${num(k.room)})`,
+      swung(chords),
+      `.velocity("${V4}").gain(${num(k.gain.chords)}).pan(${num(k.chordsPan)}).room(${num(k.room)})`,
     ),
     track(
       "bass",
-      bass,
-      `${sw}${syn ? "" : `.s("${k.sounds.bass}")`}.lpf(${k.lpf}).gain(${num(k.gain.bass)})`,
+      swung(bass),
+      `${syn ? "" : `.s("${k.sounds.bass}")`}.lpf(${k.lpf}).gain(${num(k.gain.bass)})`,
     ),
-    track("kick", kick808(drums(k.kick)), `${bank}${sw}.gain(${num(k.gain.kick)})`),
-    track("snare", drums(k.snare), `${bank}${sw}.gain(${num(k.gain.snare)})`),
-    track("hats", drums(k.hats), `${bank}${sw}.gain(${num(k.gain.hats)})`),
-    track("perc", drums(k.perc), `${bank}${sw}.gain(${num(k.gain.perc)})`),
+    track("kick", swung(kick808(drums(k.kick))), `${bank}.gain(${num(k.gain.kick)})`),
+    track("snare", swung(drums(k.snare)), `${bank}.gain(${num(k.gain.snare)})`),
+    track("hats", swung(drums(k.hats)), `${bank}.gain(${num(k.gain.hats)})`),
+    track("perc", swung(drums(k.perc)), `${bank}.gain(${num(k.gain.perc)})`),
   ];
   return [...tracks.flatMap((t) => t.consts), "", ...tracks.map((t) => t.line)].join("\n");
 }

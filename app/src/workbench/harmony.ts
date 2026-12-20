@@ -3,11 +3,22 @@
 // function comes from the grader's `harmonyView` (the same chord slots the rubric grades), never from a table
 // here. When the learner plays no chords over a Band that does, the Band's chords and bass are read instead, so
 // a melody over the Band still shows what it sits on. Pure: tested in harmony.test.ts.
-import type { KeySpec, MeterId, NEvent, PickupSpec } from "@oak/content-kit";
+import type { KeySpec, MeterId, MeterSpec, NEvent, PickupSpec } from "@oak/content-kit";
 import { R } from "@oak/content-kit";
 import { type HarmonyView, harmonyView, type MelodyNoteRole, type Normalized } from "@oak/grader";
 import type { ChordLabel, ChordLabelSet } from "@oak/notation";
-import { chordOfRoman, chordPcs, displayRN, METERS, parseRN, toLeadSheet } from "@oak/theory";
+import {
+  chordNotes,
+  chordOfRoman,
+  chordPcs,
+  displayRN,
+  METERS,
+  type Pc,
+  parseRN,
+  pcOf,
+  spellMidi,
+  toLeadSheet,
+} from "@oak/theory";
 
 export type ChordFunction = "T" | "PD" | "D" | "chromatic";
 
@@ -32,6 +43,15 @@ export interface MelodyMark {
   strongBeat: boolean;
 }
 
+/** Keep the end of each region so a rest stays blank at a page turn, at every harmony depth. */
+export function regionLabels(regions: readonly ChordRegion[], unitsPerBar: number): ChordLabel[] {
+  return regions.map((r) => {
+    const bar = Math.floor(r.from + 1e-9);
+    const beat = Math.round(((r.from - bar) * unitsPerBar + 1) * 1000) / 1000;
+    return { bar, beat, symbol: r.symbol, rn: r.rn, until: r.to };
+  });
+}
+
 export interface WorkbenchHarmony {
   view: HarmonyView;
   /** Whose chords these are: the learner's code, or the Band's under a learner melody. */
@@ -49,6 +69,7 @@ export interface WorkbenchHarmony {
 
 export interface HarmonyContext {
   meter: MeterId;
+  countedMeter?: MeterSpec;
   key: KeySpec | null;
   bars: number;
   pickup?: PickupSpec;
@@ -63,10 +84,9 @@ export interface HarmonyContext {
 /** The numeral as printed: Oak's dialect ("viio", "bVII") in display form ("vii°", "♭VII"), through theory. */
 export function rnDisplay(rn: string | null, key: KeySpec | null): string | null {
   if (!rn) return null;
-  if (!key) return rn;
+  if (!key) return figureGlyphs(rn);
   const parsed = parseRN(rn, key);
-  // An applied chord ("V7/V") keeps its written form; theory's display covers the primary numeral only.
-  if (!parsed || rn.includes("/")) return figureGlyphs(rn.replace(/o/g, "°"));
+  if (!parsed) return figureGlyphs(rn.replace(/o/g, "°"));
   return figureGlyphs(displayRN(parsed));
 }
 
@@ -82,6 +102,7 @@ function view(n: Normalized, ctx: HarmonyContext): HarmonyView | null {
   try {
     return harmonyView(n, {
       meter: ctx.meter,
+      ...(ctx.countedMeter && { countedMeter: ctx.countedMeter }),
       ...(ctx.key ? { key: ctx.key } : {}),
       bars: Math.max(1, ctx.bars),
       ...(ctx.pickup ? { pickup: ctx.pickup } : {}),
@@ -132,11 +153,18 @@ export function spelledSymbol(
 ): string {
   if (s.written || !key || !s.rn) return s.symbol;
   const chord = chordOfRoman(s.rn, key);
-  if (!chord || chord.bassPc !== s.bassPc) return s.symbol;
+  if (!chord) return s.symbol;
   const want = new Set(chordPcs(chord));
   const have = new Set(s.pcs);
   if (want.size !== have.size || [...want].some((pc) => !have.has(pc))) return s.symbol;
-  return toLeadSheet(chord);
+  if (chord.bassPc === s.bassPc) return toLeadSheet(chord);
+  // Extended chord numerals (9, 13, 6, 7b9, sus…) omit inversion figures, so `chordOfRoman` returns root
+  // position even when the chord is inverted; keep key-aware bass spelling from the chord's tones or key.
+  if (chord.bassPc !== chord.rootPc) return s.symbol;
+  const bass =
+    chordNotes(chord).find((n) => pcOf(n) === s.bassPc) ??
+    spellMidi(60 + s.bassPc, { key }).name.replace(/-?\d+$/, "");
+  return toLeadSheet({ ...chord, bassPc: s.bassPc as Pc, bass });
 }
 
 /** The harmony the Workbench shows for a normalized piece, or null when it has no chords at all. */
@@ -179,8 +207,15 @@ export function workbenchHarmony(n: Normalized, ctx: HarmonyContext): WorkbenchH
     const s = sv.slots[i] ?? s0;
     const key = sv.key;
     const symbol = spelledSymbol(s, key);
+    const rn = rnDisplay(s.rn, key);
     const last = regions[regions.length - 1];
-    if (last && last.symbol === symbol && Math.abs(last.to - from) < 1e-9) {
+    if (
+      last &&
+      last.symbol === symbol &&
+      last.rn === rn &&
+      last.fn === s.function &&
+      Math.abs(last.to - from) < 1e-9
+    ) {
       last.to = to;
       continue;
     }
@@ -189,16 +224,12 @@ export function workbenchHarmony(n: Normalized, ctx: HarmonyContext): WorkbenchH
       from,
       to,
       symbol,
-      rn: rnDisplay(s.rn, key),
+      rn,
       fn: s.function,
       inversion: s.inversion,
     });
   }
-  const labels: ChordLabel[] = regions.map((r) => {
-    const bar = Math.floor(r.from + 1e-9);
-    const beat = Math.round(((r.from - bar) * units + 1) * 1000) / 1000;
-    return { bar, beat, symbol: r.symbol, rn: r.rn };
-  });
+  const labels = regionLabels(regions, units);
   const melody = new Map<string, MelodyMark>();
   let total = 0;
   let chordTones = 0;

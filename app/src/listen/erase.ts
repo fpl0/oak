@@ -163,26 +163,47 @@ export function crowdedSentence(p: CrowdedPair): string {
 export const ERASE_COPY = {
   title: "Erase and listen",
   intro:
-    "Mute each part in turn and listen. Keep every part you would miss; this is not about having fewer parts.",
-  start: "Start",
+    "Compare the music with and without each part. Nothing changes in the code until you choose an edit.",
+  start: "Start listening",
   now: (label: string) => `Now without ${label}. Do you miss it?`,
   missIt: "I miss it",
-  dontMissIt: "I don't",
-  next: "Next",
-  finish: "Finish",
+  dontMissIt: "I don’t miss it",
+  next: "Skip",
+  finish: "Skip and finish",
   close: "Close",
   hide: "Hide",
-  noneLeft: "There is no part to mute yet: label a line (drums: …) to hear it on its own.",
-  keptAll: "You would miss every part: they all stay.",
-  notMissed: "Parts you would not miss. Leave one out, or thin it, in your code:",
-  leaveOut: "Leave it out in the code",
+  noneLeft: "Give a line a name like drums or bass to try this comparison.",
+  noneAudible: "No named part is available here. Unmute a part or choose a different loop.",
+  keptAll: "You’d miss each part you tried. Keep the mix as it is.",
+  skippedAll: "You skipped every part. You can listen again when you’re ready.",
+  notMissed: "Try one change to a part you didn’t miss. Each button edits your code in one undoable step.",
+  leaveOut: "Mute in code",
   everyOtherBar: "Every other bar",
   shorter: "Shorter notes",
   readingTitle: "Oak's reading",
   showReading: "Show Oak's reading now",
-  noCrowding: "No two parts share a register at the same moment.",
-  runFirst: "Run the code once, then Oak can read where the parts sit.",
-  noEditor: "The editor is not ready yet: run the code once, then start.",
-  readingNote:
-    "Two parts near each other in pitch at the same moment can blur; you decide whether that is what you want.",
+  noCrowding: "In this passage Oak found no overlapping notes close in pitch across parts.",
+  noPitch: "For a rhythm, listen for hits that land together. Which ones help you feel the beat?",
+  runFirst: "Oak couldn’t read the notes in this passage. You can still compare by ear.",
+  noEditor: "The editor is still opening. Try again in a moment.",
+  cannotPlay: "Playback didn’t start. Check the code and audio, then try again.",
+  changed: "Your draft changed. Start again to compare the new version.",
+  mixChanged: "The player’s mix changed. Start again to use your new settings.",
+  readingNote: "Close pitches can blend. Can you follow both parts, or do you like the way they merge?",
 } as const;
+
+/** One question about the part the learner actually chose to test. */
+export function listenFor(label: string): string {
+  switch (roleOfLabel(label)) {
+    case "drums":
+      return "Tap along. Can you still feel the beat when this part drops out?";
+    case "bass":
+      return "Follow the lowest notes. What holds the music together when they drop out?";
+    case "chords":
+      return "Follow the tune. Does it feel different over the notes that remain?";
+    case "tune":
+      return "Trace the line from memory. What draws your ear when it drops out?";
+    case "other":
+      return "Which other sound gets easier to pick out when this part drops out?";
+  }
+}

@@ -569,11 +569,11 @@ describe("Wave 5 robustness: random learners from X1 through C3–C5 and X2, and
 describe("the ladder refuses a level it has not offered, and says what opens it", () => {
   test("a jump of several levels, and L6 asked for at L5 before two songs", async () => {
     for (const [point, level, message] of [
-      ["after X1 (U08.L02 next)", 6, "the ladder moves up one level at a time: L2 is next"],
+      ["after X1 (U08.L02 next)", 6, "The ladder moves up one level at a time. Level 2 is next."],
       [
         "ladder L5",
         6,
-        "L6 opens after two folk songs transcribed at L5 (a released X1 counts as one), once U11.L05 is done",
+        "L6 opens after U11.L05 and two different folk songs. A released X1 counts for its tune.",
       ],
     ] as const) {
       const h = await harness({ dev: true, content: course, now: new Date(START).toISOString() });

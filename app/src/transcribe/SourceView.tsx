@@ -6,6 +6,7 @@ import type { TranscriptionPlayer } from "@oak/audio";
 import type { WaveView } from "@oak/audio/waveview";
 import { clsx } from "clsx";
 import { type PointerEvent, useEffect, useRef, useState } from "react";
+import { countedMeter, pulseWeight } from "../lib/meter.ts";
 import {
   type BarGrid,
   barLabelEvery,
@@ -15,13 +16,14 @@ import {
   claveSideOfBar,
   claveStrokesInBar,
   claveText,
+  draggedLoop,
   feelText,
   formatTime,
   type GridFeel,
   type GridTick,
   gridTicks,
+  isCompound,
   type Loop,
-  loopOf,
 } from "./grid.ts";
 import type { KeyRibbonSegment } from "./keyplan.ts";
 import type { TranscribeTransport, TransportState } from "./transport.ts";
@@ -43,7 +45,13 @@ const withAlpha = (color: string, a: number) =>
     : color;
 
 interface RegionsLike {
-  addRegion(o: Record<string, unknown>): { id: string; start: number; end: number; remove(): void };
+  addRegion(o: Record<string, unknown>): {
+    id: string;
+    start: number;
+    end: number;
+    element?: HTMLElement | null;
+    remove(): void;
+  };
   enableDragSelection(o: Record<string, unknown>, threshold?: number): () => void;
   on(ev: string, cb: (r: { id: string; start: number; end: number; remove(): void }) => void): () => void;
   getRegions(): { id: string; remove(): void }[];
@@ -64,6 +72,7 @@ export function Waveform({
   feel,
   grouping = null,
   clave = null,
+  checkBar = null,
 }: {
   transport: TranscribeTransport;
   state: TransportState;
@@ -88,11 +97,20 @@ export function Waveform({
   grouping?: readonly number[] | null;
   /** Wave 7: the two-bar clave grid laid over the bars (K cycles it), each stroke marked. */
   clave?: ClaveSpec | null;
+  /** One-based downbeat being checked on a personal recording. */
+  checkBar?: number | null;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<WaveView | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const regionsRef = useRef<RegionsLike | null>(null);
+  const freeDrag = useRef(false);
+  const ticks =
+    meter !== undefined
+      ? gridTicks(meter, feel ?? (swing ? "swing" : "straight"), grouping)
+      : beatTicks(unitsPerBar, swing);
+  const count = useRef({ grid, ticks });
+  count.current = { grid, ticks };
   const tRef = useRef(transport);
   tRef.current = transport;
 
@@ -119,6 +137,7 @@ export function Waveform({
       const accent = cssVar("--oak-accent", "#4a6b52");
       v = createWaveView({
         container: el,
+        selectThroughLoop: true,
         player,
         peaks: computePeaks(buffer),
         durationS: buffer.duration,
@@ -145,7 +164,14 @@ export function Waveform({
         offs.push(
           regions.on("region-created", (r) => {
             if (!r.id.startsWith("region-")) return;
-            const loop = loopOf(r.start, r.end, buffer.duration);
+            const loop = draggedLoop(
+              r.start,
+              r.end,
+              buffer.duration,
+              freeDrag.current ? null : count.current.grid,
+              count.current.ticks,
+              v?.wavesurfer.getWrapper().scrollWidth ?? el.clientWidth,
+            );
             r.remove();
             if (loop) tRef.current.setLoop(loop);
           }),
@@ -163,9 +189,10 @@ export function Waveform({
     // A new spectrogram setting or theme redraws the view (wavesurfer has no live colour or plugin swap).
   }, [buffer, spectrogram, theme]);
 
+  const displayLoop = state.beatPreview ?? state.loop;
   useEffect(() => {
-    view?.setLoopRegion(state.loop);
-  }, [view, state.loop?.startS, state.loop?.endS]);
+    view?.setLoopRegion(displayLoop);
+  }, [view, displayLoop?.startS, displayLoop?.endS]);
   useEffect(() => {
     view?.setSections(
       sections.map((s) => ({ id: `sec-${s.id}`, startS: s.startS, endS: s.endS, label: s.label })),
@@ -178,7 +205,7 @@ export function Waveform({
   useEffect(() => {
     const regions = regionsRef.current;
     if (!view || !regions) return;
-    const made: { remove(): void }[] = [];
+    const made: ReturnType<RegionsLike["addRegion"]>[] = [];
     view.wavesurfer.once("ready", () => undefined);
     if (grid) {
       const lines = barLines(grid, buffer.duration);
@@ -186,18 +213,22 @@ export function Waveform({
       const pxPerSec = zoom > 0 ? zoom : width / Math.max(1e-3, buffer.duration);
       const every = barLabelEvery(pxPerSec * grid.barSec, lines.length);
       const color = cssVar("--oak-text-2", "#555");
+      const accent = cssVar("--oak-accent", "#4a6b52");
       // Bar lines a few pixels apart would paint the waveform over: then only the numbered ones are drawn.
       const crowded = pxPerSec * grid.barSec < 6;
       for (const l of lines) {
-        if (crowded && l.bar % every !== 0) continue;
+        const selected = l.bar + 1 === checkBar;
+        if (!selected && crowded && l.bar % every !== 0) continue;
+        const nearCheck = checkBar !== null && Math.abs(checkBar - 1 - l.bar) * pxPerSec * grid.barSec < 28;
+        const numbered = selected || (!nearCheck && l.bar % every === 0);
         made.push(
           regions.addRegion({
             id: `bar-${l.bar}`,
             start: l.t,
             drag: false,
             resize: false,
-            color: withAlpha(color, l.bar % 4 === 0 ? 0.55 : 0.25),
-            ...(l.bar % every === 0 ? { content: String(l.bar + 1) } : {}),
+            color: selected ? accent : withAlpha(color, l.bar % 4 === 0 ? 0.55 : 0.25),
+            ...(numbered ? { content: String(l.bar + 1) } : {}),
           }),
         );
       }
@@ -230,23 +261,28 @@ export function Waveform({
           }
       }
       if (pxPerBeat >= 18 && lines.length * beats <= 1600) {
+        const five = meter === "5/4" ? countedMeter(meter, grouping ?? undefined) : null;
         const ticks = all.filter((t) => t.at > 0 && (t.kind === "beat" || pxPerBeat >= 36));
         for (const l of lines)
           for (const t of ticks) {
             const at = l.t + t.at * grid.barSec;
             if (at > buffer.duration) continue;
+            const group = five && t.kind === "beat" && pulseWeight(five, Math.round(t.at * 5)) === "group";
             made.push(
               regions.addRegion({
                 id: `tick-${l.bar}-${t.at.toFixed(4)}`,
                 start: at,
                 drag: false,
                 resize: false,
-                color: withAlpha(color, t.kind === "beat" ? 0.14 : marked ? 0.12 : 0.07),
+                color: withAlpha(color, group ? 0.3 : t.kind === "beat" ? 0.14 : marked ? 0.12 : 0.07),
               }),
             );
           }
       }
     }
+    // Grid lines and clave strokes are also passive. A learner often
+    // starts a selection exactly on one of these downbeats.
+    for (const marker of made) if (marker.element) marker.element.style.pointerEvents = "none";
     return () => {
       for (const r of made) r.remove();
     };
@@ -254,6 +290,7 @@ export function Waveform({
     view,
     grid?.barSec,
     grid?.downbeatS,
+    checkBar,
     buffer,
     zoom,
     unitsPerBar,
@@ -271,8 +308,11 @@ export function Waveform({
         ref={host}
         className="oak-wave min-h-[128px] overflow-hidden rounded-control bg-surface-2"
         data-testid="waveform"
+        onPointerDownCapture={(e) => {
+          freeDrag.current = e.altKey;
+        }}
         role="img"
-        aria-label={`Waveform of your recording, ${formatTime(buffer.duration)} long. Drag across it to set a loop.${clave ? ` ${claveText(clave)} marked over the bars.` : ""}`}
+        aria-label={`Waveform of your recording, ${formatTime(buffer.duration)} long. Drag across it to set a loop. Hold Alt when starting to drag for a free selection. Drag a loop edge to resize it, or its handle to move it.${clave ? ` ${claveText(clave)} marked over the bars.` : ""}`}
       />
       {failed ? <p className="mt-1 text-sm text-issue">The waveform could not be drawn: {failed}</p> : null}
     </div>
@@ -372,7 +412,9 @@ export function BarTimeline({
   const divided = theFeel !== "straight" || allTicks.length > beatCount * 2;
   // Many bars (a whole tune): the beats alone, so the bars stay readable; the feel is still named beside them.
   const ticks = allTicks.filter((t) => (divided && bars <= 16) || t.kind === "beat");
-  const compound = allTicks.length > beatCount * 2 && theFeel !== "triplet";
+  let beatNum = 0;
+  const numberedTicks = ticks.map((t) => ({ ...t, beatNo: t.kind === "beat" ? ++beatNum : null }));
+  const compound = isCompound(meter ?? null);
   const named = meter !== undefined ? feelText(meter ?? null, theFeel, grouping) : null;
   const feelLabel = compound
     ? `${meter} · ${beatCount} beats, each in three`
@@ -389,27 +431,40 @@ export function BarTimeline({
   return (
     <div>
       {hasMarks ? (
-        <div className="relative mb-1 h-5 text-sm" data-testid="timeline-marks">
-          {marks.map((m) => (
-            <span
-              key={`${m.cycle}-${m.text}`}
-              className={clsx(
-                "absolute top-0 truncate border-l-2 pl-1 leading-5",
-                m.kind === "section" ? "border-accent font-medium text-text" : "border-border text-text-3",
-              )}
-              style={{
-                left: `${(m.cycle / Math.max(1, bars)) * 100}%`,
-                maxWidth: `${(4 / Math.max(1, bars)) * 100}%`,
-              }}
-            >
-              {m.text}
-            </span>
-          ))}
+        <div className="mb-1 flex flex-col gap-0.5 text-sm" data-testid="timeline-marks">
           {feelLabel || claveLabel ? (
-            <span className="absolute top-0 right-0 flex gap-3 bg-surface pl-2 leading-5 text-text-2">
+            <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-0.5 leading-5 text-text-2">
               {claveLabel ? <span data-testid="clave-label">{claveLabel}</span> : null}
               {feelLabel ? <span data-testid="swing-label">{feelLabel}</span> : null}
-            </span>
+            </div>
+          ) : null}
+          {marks.length > 0 ? (
+            <div className="relative h-5">
+              {marks.map((m) => {
+                const nextCycle = marks.reduce(
+                  (best, o) => (o.cycle > m.cycle && o.cycle < best ? o.cycle : best),
+                  bars,
+                );
+                const span = Math.max(1, nextCycle - m.cycle);
+                return (
+                  <span
+                    key={`${m.cycle}-${m.text}`}
+                    className={clsx(
+                      "absolute top-0 truncate border-l-2 pl-1 leading-5",
+                      m.kind === "section"
+                        ? "border-accent font-medium text-text"
+                        : "border-border text-text-3",
+                    )}
+                    style={{
+                      left: `${(m.cycle / Math.max(1, bars)) * 100}%`,
+                      maxWidth: `${(span / Math.max(1, bars)) * 100}%`,
+                    }}
+                  >
+                    {m.text}
+                  </span>
+                );
+              })}
+            </div>
           ) : null}
         </div>
       ) : null}
@@ -450,7 +505,7 @@ export function BarTimeline({
         </div>
       ) : null}
       <div
-        className="relative flex touch-none select-none overflow-hidden rounded-control border border-border bg-surface-2"
+        className="relative flex touch-none select-none overflow-hidden rounded-control border border-text-3/75 bg-surface-2"
         style={{ height }}
         data-testid="bar-timeline"
         onPointerDown={(e) => {
@@ -463,7 +518,12 @@ export function BarTimeline({
         }}
         onPointerUp={(e) => {
           if (drag.current === null) return;
-          setBars(drag.current, barOf(e));
+          const endBar = barOf(e);
+          if (drag.current === endBar && loopFrom === endBar && loopTo === endBar + 1) {
+            transport.setLoop(null);
+          } else {
+            setBars(drag.current, endBar);
+          }
           drag.current = null;
           setHover(null);
         }}
@@ -476,31 +536,83 @@ export function BarTimeline({
           const inLoop = loopFrom !== null && loopTo !== null && b >= loopFrom && b < loopTo;
           const inDrag = hover !== null && b >= Math.min(...hover) && b <= Math.max(...hover);
           const mark = barMarks?.get(b);
+          const barNo = pickup ? b : b + 1;
           const section = marks.find((m) => m.cycle === b && b > 0);
           return (
             <div
               key={b}
               data-mark={mark}
+              title={label(b)}
               className={clsx(
-                "relative flex min-w-0 flex-1 items-end border-border pb-1.5 text-sm text-text-2",
-                dense ? "px-1" : "px-2",
-                b > 0 && (section?.kind === "section" ? "border-l-2 border-l-accent" : "border-l"),
-                inLoop && "bg-lane-in",
+                "@container/bar relative flex min-w-0 flex-1 items-end justify-center pb-1.5 text-sm text-text-2",
+                b > 0 &&
+                  (section?.kind === "section"
+                    ? "border-l-2 border-l-accent"
+                    : "border-l border-l-text-3/75"),
+                inLoop && "border-y-2 border-y-accent bg-accent/12",
                 inDrag && "bg-accent/15",
               )}
             >
-              <span className="truncate">{dense ? short(b) : label(b)}</span>
-              <span aria-hidden className="absolute inset-x-0 top-3 h-6">
-                {ticks.map((t) => (
-                  <span
-                    key={t.at}
-                    className={clsx(
-                      "absolute top-0 w-px",
-                      t.kind === "beat" ? "h-6" : "h-3",
-                      t.at === 0 ? "bg-text-3" : t.kind === "beat" ? "bg-border" : "bg-text-3/50",
-                    )}
-                    style={{ left: `${t.at * 100}%` }}
-                  />
+              {!dense && (
+                <span aria-hidden className="pointer-events-none absolute inset-0">
+                  {numberedTicks.map((t) =>
+                    t.kind === "beat" && t.at > 0 ? (
+                      <span
+                        key={t.at}
+                        className="absolute inset-y-0 w-px bg-text-3/20"
+                        style={{ left: `${t.at * 100}%` }}
+                      />
+                    ) : null,
+                  )}
+                </span>
+              )}
+              {/* On a long strip, thin the labels instead of truncating every
+                  two-digit number to “1…”. Loop targets always keep their full names. */}
+              <span
+                data-bar-label={barNo}
+                className={clsx(
+                  "shrink-0 whitespace-nowrap text-[0.8125rem] tabular-nums @[2rem]/bar:text-sm",
+                  !dense && "@[4rem]/bar:hidden",
+                  barNo === 0
+                    ? "hidden @[1rem]/bar:block"
+                    : (barNo - 1) % 4 === 0
+                      ? "hidden @[0.375rem]/bar:block"
+                      : (barNo - 1) % 2 === 0
+                        ? "hidden @[0.625rem]/bar:block"
+                        : "hidden @[1.125rem]/bar:block",
+                )}
+              >
+                {barNo}
+              </span>
+              {!dense && <span className="hidden whitespace-nowrap @[4rem]/bar:block">{label(b)}</span>}
+              <span aria-hidden className="pointer-events-none absolute inset-x-0 top-2.5 h-6">
+                {numberedTicks.map((t) => (
+                  <span key={t.at}>
+                    <span
+                      className={clsx(
+                        "absolute top-0",
+                        t.at === 0
+                          ? "h-6 w-0.5 bg-text-2"
+                          : t.kind === "beat"
+                            ? "h-6 w-px bg-text-3/80"
+                            : "h-3.5 w-px bg-text-3/65",
+                      )}
+                      style={{ left: t.at === 0 && b === 0 ? "3px" : `${t.at * 100}%` }}
+                    />
+                    {!dense && t.beatNo !== null ? (
+                      <span
+                        className={clsx(
+                          "absolute top-0 hidden text-[0.7rem] leading-none font-medium tabular-nums @[5rem]/bar:inline",
+                          t.at === 0 ? "text-text-2" : "text-text-3",
+                        )}
+                        style={{
+                          left: t.at === 0 ? (b === 0 ? "8px" : "5px") : `calc(${t.at * 100}% + 4px)`,
+                        }}
+                      >
+                        {t.beatNo}
+                      </span>
+                    ) : null}
+                  </span>
                 ))}
               </span>
               {clave && claveBar(b) >= 0 ? (
@@ -535,7 +647,7 @@ export function BarTimeline({
         {current ? (
           <div
             aria-hidden
-            className="pointer-events-none absolute inset-y-0 rounded-control border-2 border-accent/70"
+            className="pointer-events-none absolute bottom-0 border-b-2 border-dashed border-text-2"
             style={{
               left: `${(current.fromBar / Math.max(1, bars)) * 100}%`,
               width: `${(current.bars / Math.max(1, bars)) * 100}%`,
@@ -549,9 +661,29 @@ export function BarTimeline({
           style={{ left: `calc(${pos * 100}% - 1px)` }}
         />
       </div>
+      {state.loop && !state.playing && loopFrom !== null && loopTo !== null && (
+        <p className="text-sm text-text-2" data-testid="loop-ready">
+          {loopFrom === loopTo - 1
+            ? `Selected ${label(loopFrom)}.`
+            : `Selected ${label(loopFrom)} to ${label(loopTo - 1)}.`}{" "}
+          Press Play to listen.
+        </p>
+      )}
+      {current && (
+        <p className="text-sm text-text-2" data-testid="timeline-task">
+          <span
+            className="mr-1 inline-block w-5 align-middle border-b-2 border-dashed border-text-2"
+            aria-hidden
+          />
+          Practice from {label(current.fromBar)} to {label(current.fromBar + current.bars - 1)}.{" "}
+          {state.loop && loopFrom !== null && loopTo !== null
+            ? `Loop on from ${label(loopFrom)} to ${label(loopTo - 1)}.`
+            : "Loop off. Press Space to play through."}
+        </p>
+      )}
       <p className="sr-only" aria-live="polite">
         {state.loop
-          ? `Looping ${loopFrom !== null ? label(loopFrom) : ""} to ${loopTo !== null ? label(loopTo - 1) : ""}`
+          ? `${state.playing ? "Looping" : "Ready to play"} ${loopFrom !== null ? label(loopFrom) : ""} to ${loopTo !== null ? label(loopTo - 1) : ""}`
           : ""}
       </p>
       {barMarks && barMarks.size > 0 ? (

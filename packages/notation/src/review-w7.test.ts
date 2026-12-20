@@ -37,6 +37,12 @@ describe("chord symbols as abcjs draws them", () => {
     expect(abcChordText("C7/E")).toBe("C7/E");
     expect(abcChordText("C/B♭")).toBe("C/B♭");
     expect(abcChordText("D♭6/9/F")).toBe("D♭6∕9/F");
+    expect(abcChordText("Ebb7")).toBe("E♭♭7");
+    expect(abcChordText("Bbb")).toBe("B♭♭");
+    expect(abcChordText("F##7")).toBe("F♯♯7");
+    expect(abcChordText("C/Ebb")).toBe("C∕E♭♭");
+    expect(drawn(abcChordText("C/Ebb")).replace(/∕/g, "/")).toBe("C/E♭♭");
+    expect(drawn(abcChordText("C/F##")).replace(/∕/g, "/")).toBe("C/F♯♯");
   });
 
   test("a 64-bar chart of altered chords: every symbol on the staff is the symbol of its bar", () => {

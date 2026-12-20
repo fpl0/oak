@@ -7,5 +7,5 @@ export const Route = createFileRoute("/checkpoint/$unitId")({ component: Checkpo
 
 function CheckpointRoute() {
   const { unitId } = Route.useParams();
-  return <CheckpointPlayer unitId={unitId} />;
+  return <CheckpointPlayer key={unitId} unitId={unitId} />;
 }

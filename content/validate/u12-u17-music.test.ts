@@ -9,12 +9,13 @@
 // break a mode; and every sung target fits in one comfortable span. Written in the Wave 6 content
 // integration.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { type Exercise, flattenExercise } from "@oak/content-kit";
+import { type Exercise, flattenExercise, type SessionId } from "@oak/content-kit";
 import { evalHeadless } from "@oak/grader/testing";
 import { exerciseCode } from "../../scripts/content/generate.ts";
 import { capstones } from "../capstones.ts";
 import { CHECKPOINT_MAKE_BANDS } from "../checkpoints.ts";
 import { loadCheckpointFiles, loadLessons } from "../lib/load.bun.ts";
+import { grade } from "./harness.ts";
 
 setDefaultTimeout(600_000);
 
@@ -154,6 +155,40 @@ describe("register", () => {
           out.push(`${c.where}: ${name(e.midi)} at ${e.begin}`);
     expect(out).toEqual([]);
   });
+  test("U17.L04 S5 accepts the whole bass line an octave either way within its register", async () => {
+    const lesson = w6.find((l) => l.def.id === "U17.L04")?.def;
+    const ex = lesson?.steps.find((s) => s.id === "S5")?.exercise;
+    if (!lesson || ex?.kind !== "dictation") throw new Error("Missing U17.L04 S5 bass dictation");
+    const code = ex.reference.solutions[0];
+    if (!code) throw new Error("Missing bass reference");
+    const pitches = (source: string) =>
+      played
+        .find(({ c }) => c.code === source)
+        ?.r?.events.filter((e) => e.track === "bass")
+        .map((e) => e.midi);
+    const roots = [39, 44, 37, 40, 45, 38, 47, 40, 45];
+    expect(pitches(code)).toEqual(roots);
+    // Both authored alternatives go down. Reverse the comparison to test going up without playing B3.
+    const lower = ex.tests.flatMap((t) =>
+      t.expect === "pass" && /octave/.test(t.name) && "code" in t.response ? [t.response.code] : [],
+    );
+    expect(lower.length).toBeGreaterThanOrEqual(2);
+    for (const low of lower) {
+      expect(pitches(low)).toEqual(roots.map((midi) => midi - 12));
+      for (const [source, answer] of [
+        [low, code],
+        [code, low],
+      ] as const) {
+        const result = await grade(
+          { ...ex, reference: { ...ex.reference, solutions: [source] } },
+          { name: "whole line one octave away", response: { code: answer }, expect: "pass" },
+          lesson,
+          lesson.id as SessionId,
+        );
+        expect(result.passed).toBe(true);
+      }
+    }
+  });
   test("seventh chords and their voicings sit in a keyboard's middle, E2 to C6, never wider than two octaves", () => {
     const out = new Set<string>();
     for (const { c, r } of played) {
@@ -182,32 +217,35 @@ describe("register", () => {
 /** A rub in one of CF-A's passing pieces, by test name and the two notes. */
 const cfa = (test: string, rub: string) => `CF-A brief/brief test:${test}: ${rub}`;
 const ALLOWED_RUBS: Record<string, string> = {
-  "U13.L03 S1": "Ode to Joy's own passing F (e f g) over the C chord, as in U02.L08",
-  "U14.L02 S6/old-joe-clark stimulus":
-    "Old Joe Clark's own fa, passing from sol down to mi over the strummed A",
+  "U13.L03 S1/flat-then-as-written item:0: C4 over B3 at 17/4":
+    "the flattened version puts C4 on beat 2 over the G chord before bar 16 resolves to C on beat 3",
   "U14.L04 S1": "the hook's major half: B♭ weighs on A over F, the heaviness the Lydian half lifts off",
   "U15.L01 S1/bend-the-tune item:0":
     "the plain tune first: fa as a lower neighbour of sol over C, the note the bend to fi replaces",
+  "U16.L05 S1":
+    "Aura Lee's 4–3 cadential suspension on beat 1 of bars 3 and 7: C5 over G/G7's B3 before resolving to B4",
+  "U16.L05 S3":
+    "Aura Lee's 4–3 cadential suspension on beat 1 of bars 3 and 7: C5 over G7's B3 before resolving to B4",
+  "U16.L05 S4/borrow-by-ear":
+    "Aura Lee's phrase-2 4–3 cadential suspension on beat 1 of bar 3: C5 over G's B3 before resolving to B4",
+  "U16.L05 S6/your-reharmonization":
+    "Aura Lee's 4–3 cadential suspension on beat 1 of bars 3 and 7: C5 over G/G7's B3 before resolving to B4",
   // A whole piece is one code: the key names the rub itself, so nothing else in the song is waved through.
   [cfa(
     "pop, five devices: E7 to Am in the chorus, Fm and A♭–B♭ in the bridge, the lift, a 4–3, a pushed bass",
-    "C5 over B4",
+    "C5 over B3",
   )]: "the verse's cadence is the 4–3 suspension the brief counts as a device: C held over G, then down to B",
-  [cfa("pop, all six: the same single with a Mixolydian verse, I–♭VII–IV–V", "C5 over B4")]:
+  [cfa("pop, all six: the same single with a Mixolydian verse, I–♭VII–IV–V", "C5 over B3")]:
     "the same single: its verse cadence holds C over G before it falls to B, the 4–3 suspension",
-  [cfa(
-    "jazz-soul, exactly four: sevenths at 76, the borrowed B♭m7, a chain of dominants, a pushed upright, a 4–3",
-    "F5 over E4",
-  )]: "the verse's cadence holds F over C7 and falls to E, the 4–3 suspension the brief counts as a device",
   // Oak 2.0 W4: the pop single's two other endings keep its verse, and with it the same cadence.
   [cfa(
     "ends on one last hit: a new last bar, every part on beat 1 with a crash, then silence",
-    "C5 over B4",
+    "C5 over B3",
   )]:
     "the pop single ending on one hit: its verse cadence holds C over G before it falls to B, the 4–3 suspension",
   [cfa(
     "ends with a fade: the outro loops IV–I while every part falls to a tenth of its level",
-    "C5 over B4",
+    "C5 over B3",
   )]:
     "the pop single ending in a fade: its verse cadence holds C over G before it falls to B, the 4–3 suspension",
 };

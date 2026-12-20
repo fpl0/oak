@@ -441,7 +441,8 @@ const BASELINE: readonly [string, number, string, string][] = [
   ["fam.code.functions", 3, "transpose", "2170148e55aa12d87a686f6c77290c6580a6ddc114784b02f68efe3fb6fca298"],
   ["fam.code.functions", 3, "arp", "bbcad649d2845105ed5c27ce0cc8da3d7ce0264745f8f70705e110a66d8b242b"],
   ["fam.code.functions", 3, "add", "aae4f9b98a4a362185c2f7725b7784b25e46e83fe6f259e3d49bc772092a5ca1"],
-  ["fam.code.functions", 3, "rev", "8f9137ed54e22f59ea092a5ac7b085293bc89714ef1a2cc1e2c77e5da26e3596"],
+  // Updated after code.ts passed `pattern.spare` to `pickCandidates` so `rev` always yields 3 choices.
+  ["fam.code.functions", 3, "rev", "f2f519a22125e109dd22c57428a3376f191e9a82350f20509b563e125685bd6a"],
   [
     "fam.code.functions",
     3,

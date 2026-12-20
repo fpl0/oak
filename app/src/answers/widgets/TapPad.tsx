@@ -10,9 +10,12 @@
 // first and J the second, each lane drawn and marked on its own (`lanesReport`); in an odd meter (5/4, 7/8, 9/8i)
 // the pad's strong lines fall on the meter's group starts, counted "1 2 | 1 2 | 1 2 3".
 import { createTapInput, type TapEvent, type TapInput, type TapInputExtras } from "@oak/audio";
+import { microtimingSummary } from "@oak/drills";
 import { clsx } from "clsx";
-import { Hand, RotateCcw } from "lucide-react";
+import { Hand, RotateCcw, Square } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { PocketScatter } from "../../drills/PocketScatter.tsx";
+import { pulseName, pulseWeight, timeSignature } from "../../lib/meter.ts";
 import { Button } from "../../ui/kit/index.ts";
 import { appAudio, NEUTRAL_PROFILE, useAnswerEnv } from "../env.tsx";
 import { padGrid, padPoint } from "../tap.ts";
@@ -29,6 +32,10 @@ import {
 
 type Phase = "idle" | "starting" | "count-in" | "taking" | "done";
 
+const displayKey = (k: string): string => (/^[a-z]$/i.test(k) ? k.toUpperCase() : k);
+const keyCodeFor = (k: string): string =>
+  /^[a-z]$/i.test(k) ? `Key${k.toUpperCase()}` : /^[0-9]$/.test(k) ? `Digit${k}` : k;
+
 export function TapPadAnswer(p: AnswerWidgetProps<"tap">) {
   const { value, onChange, disabled, feedback } = p;
   const env = useAnswerEnv();
@@ -38,18 +45,38 @@ export function TapPadAnswer(p: AnswerWidgetProps<"tap">) {
   const pad = useRef<HTMLDivElement>(null);
   const input = useRef<(TapInput & TapInputExtras) | null>(null);
   const ctxRef = useRef<AudioContext | null>(null);
+  const alive = useRef(true);
+  const startSeq = useRef(0);
+  const setupRef = useRef(setup);
+  setupRef.current = setup;
+  const activeTake = useRef(false);
+  const clickStops = useRef<(() => void)[]>([]);
+  const startAtRef = useRef<number | null>(null);
+  const lastBeatRef = useRef<number | null>(null);
+  const headPosRef = useRef<number | null>(null);
+  const headRefs = useRef<Map<string, HTMLSpanElement>>(new Map());
   const [phase, setPhase] = useState<Phase>(value.length > 0 ? "done" : "idle");
+  const [pressedVoice, setPressedVoice] = useState<0 | 1 | null>(null);
   const [takeStart, setStartAt] = useState<number | null>(null);
   const startAt = takeStart ?? setup?.startAt ?? null;
   const [live, setLive] = useState<TapEvent[]>([]);
+  useEffect(() => {
+    if (phase === "done" && value.length === 0 && live.length === 0) setPhase("idle");
+  }, [phase, value.length, live.length]);
   const [beat, setBeat] = useState<number | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
 
   const bars = setup?.bars ?? 1;
+  const listenBars = setup?.listenBars ?? 0;
+  const lanes = setup?.lanes && setup.lanes.length >= 2 ? setup.lanes : null;
+  const rawLaneKeys: [string, string] = [lanes?.[0]?.key?.trim() || "f", lanes?.[1]?.key?.trim() || "j"];
+  const laneKeys: [string, string] = [displayKey(rawLaneKeys[0]), displayKey(rawLaneKeys[1])];
+  const twoVoices = setup?.twoVoices === true || lanes !== null;
   const grid = padGrid({
     ...(setup?.meter ? { meter: setup.meter } : {}),
     ...(setup?.beatsPerBar !== undefined ? { beatsPerBar: setup.beatsPerBar } : {}),
     ...(setup?.stepsPerBeat !== undefined ? { stepsPerBeat: setup.stepsPerBeat } : {}),
+    ...(setup?.slotsPerBar !== undefined ? { slotsPerBar: setup.slotsPerBar } : {}),
   });
   const beatsPerBar = grid.beatsPerBar;
   const stepsPerBeat = grid.stepsPerBeat;
@@ -57,19 +84,56 @@ export function TapPadAnswer(p: AnswerWidgetProps<"tap">) {
   const cps = 1 / barSec;
   const countIn = setup?.countInBars ?? 1;
 
+  const stopClicks = () => {
+    for (const stop of clickStops.current) stop();
+    clickStops.current = [];
+  };
+
   useEffect(() => {
     if (p.autoFocus) pad.current?.querySelector<HTMLElement>("button")?.focus();
   }, [p.autoFocus]);
-  useEffect(() => () => input.current?.dispose(), []);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+      startSeq.current++;
+      stopClicks();
+      if (activeTake.current) {
+        activeTake.current = false;
+        setupRef.current?.stop?.();
+      }
+      input.current?.dispose();
+      input.current = null;
+    };
+  }, []);
 
-  // The clock: count-in numerals, the playhead, and the end of the take.
+  const updateHeads = (posBar: number | null) => {
+    headPosRef.current = posBar;
+    for (const [key, el] of headRefs.current) {
+      const bar = Number(key.split(":")[0]);
+      if (posBar !== null && posBar >= bar && posBar < bar + 1) {
+        el.style.display = "";
+        el.style.left = `${(posBar - bar) * 100}%`;
+      } else {
+        el.style.display = "none";
+      }
+    }
+  };
+
+  // The clock: count-in numerals, smooth playhead movement, and the end of the take.
   const frame = useRef<() => boolean>(() => false);
   frame.current = () => {
     const ctx = ctxRef.current;
     if (!ctx || startAt === null) return false;
     const t = ctx.currentTime - startAt;
-    setBeat(Math.floor(t / (barSec / beatsPerBar)));
+    const nextBeat = Math.floor(t / (barSec / beatsPerBar));
+    if (nextBeat !== lastBeatRef.current) {
+      lastBeatRef.current = nextBeat;
+      setBeat(nextBeat);
+    }
     if (t >= 0 && phase === "count-in") setPhase("taking");
+    const posBar = t >= 0 && t < bars * barSec ? t / barSec : null;
+    updateHeads(posBar);
     if (t >= bars * barSec + 0.35) {
       finish();
       return false;
@@ -89,42 +153,98 @@ export function TapPadAnswer(p: AnswerWidgetProps<"tap">) {
   const finish = () => {
     const tin = input.current;
     if (!tin || startAt === null) return;
+    activeTake.current = false;
+    stopClicks();
     tin.disarm();
-    const lo = startAt - barSec / 4;
+    const responseStart = startAt + listenBars * barSec;
+    const lo = responseStart - barSec / 4;
     const hi = startAt + bars * barSec + barSec / 4;
     const taps = tin.taps().filter((t) => t.time >= lo && t.time <= hi);
+    lastBeatRef.current = null;
+    headPosRef.current = null;
+    setPressedVoice(null);
     setPhase("done");
     setBeat(null);
     onChange(taps.map((t) => t.time));
     setup?.onTake?.({ startAt, cps, taps: taps.map((t) => t.time), voices: taps.map((t) => t.voice) });
   };
 
+  const abort = () => {
+    startSeq.current++;
+    activeTake.current = false;
+    stopClicks();
+    setup?.stop?.();
+    input.current?.dispose();
+    input.current = null;
+    startAtRef.current = null;
+    lastBeatRef.current = null;
+    headPosRef.current = null;
+    setPressedVoice(null);
+    setStartAt(null);
+    setLive([]);
+    setBeat(null);
+    setProblem(null);
+    setPhase("idle");
+  };
+
   const start = async () => {
     if (disabled || !setup || !pad.current) return;
+    const my = ++startSeq.current;
+    const stale = () => !alive.current || my !== startSeq.current || !pad.current;
+    activeTake.current = true;
+    stopClicks();
+    startAtRef.current = null;
+    lastBeatRef.current = null;
+    headPosRef.current = null;
     setProblem(null);
     setPhase("starting");
     try {
       const ctx = await audio.context();
+      if (stale()) return;
       ctxRef.current = ctx;
       input.current?.dispose();
       const tin = createTapInput(ctx, { target: pad.current, latencyMs: profile.tapLatencyMs });
       input.current = tin;
-      tin.onTap((t) => setLive((xs) => [...xs, t]));
+      tin.onTap((t) => {
+        if (!alive.current || my !== startSeq.current) return;
+        const sAt = startAtRef.current;
+        if (sAt !== null && listenBars > 0 && t.time < sAt + listenBars * barSec - barSec / 4) return;
+        setLive((xs) => [...xs, t]);
+      });
       setLive([]);
       onChange([]);
-      tin.arm({ twoVoices: setup.twoVoices === true || Boolean(setup.lanes) });
+      tin.arm(lanes ? { twoVoices: true, keys: rawLaneKeys } : { twoVoices: setup.twoVoices === true });
       let at: number;
-      if (setup.start) at = await setup.start();
-      else {
+      if (setup.start) {
+        at = await setup.start();
+        if (stale()) {
+          setup.stop?.();
+          tin.dispose();
+          if (input.current === tin) input.current = null;
+          return;
+        }
+      } else {
         const beatSec = barSec / beatsPerBar;
         at = ctx.currentTime + 0.25 + countIn * barSec;
-        for (let i = 0; i < countIn * beatsPerBar; i++)
-          audio.click(at - (countIn * beatsPerBar - i) * beatSec, i % beatsPerBar === 0);
+        stopClicks();
+        for (let i = 0; i < countIn * beatsPerBar; i++) {
+          const stop = audio.click(
+            at - (countIn * beatsPerBar - i) * beatSec,
+            setup.meter ? pulseWeight(setup.meter, i) !== "plain" : i % beatsPerBar === 0,
+          );
+          if (stop) clickStops.current.push(stop);
+        }
       }
+      startAtRef.current = at;
       setStartAt(at);
       setPhase("count-in");
-      pad.current.querySelector<HTMLElement>("[data-tap-surface]")?.focus();
+      pad.current?.querySelector<HTMLElement>("[data-tap-surface]")?.focus();
     } catch (e) {
+      activeTake.current = false;
+      stopClicks();
+      input.current?.dispose();
+      input.current = null;
+      if (!alive.current || my !== startSeq.current) return;
       setPhase("idle");
       setProblem(e instanceof Error ? `Sound did not start: ${e.message}` : "Sound did not start.");
     }
@@ -143,9 +263,13 @@ export function TapPadAnswer(p: AnswerWidgetProps<"tap">) {
   }, [p.retake]);
 
   const onKey = (e: React.KeyboardEvent<HTMLElement>): boolean => {
-    // The tap input already took Space/F/J while armed; keep them from scrolling or reaching the workbench.
+    // The tap input already took Space or the lane keys while armed; keep them from scrolling or reaching the workbench.
     const armed = phase === "count-in" || phase === "taking";
-    if (armed && (e.code === "Space" || e.code === "KeyF" || e.code === "KeyJ")) return true;
+    if (
+      armed &&
+      (e.code === "Space" || e.code === keyCodeFor(rawLaneKeys[0]) || e.code === keyCodeFor(rawLaneKeys[1]))
+    )
+      return true;
     if (armed && e.key === "Enter") return true;
     return false;
   };
@@ -164,7 +288,7 @@ export function TapPadAnswer(p: AnswerWidgetProps<"tap">) {
         label={p.label}
         feedback={feedback}
         onSubmit={p.onSubmit}
-        keyscope="tap"
+        keyscope="tap-pad"
       >
         <p className="text-sm text-text-2">This step has no beat to tap to yet.</p>
       </AnswerFrame>
@@ -179,15 +303,16 @@ export function TapPadAnswer(p: AnswerWidgetProps<"tap">) {
     feedback.state !== "pending" &&
     startAt !== null &&
     (setup.targets || setup.lanes);
-  const steps = beatsPerBar * stepsPerBeat;
+  const steps = grid.counts.length;
+  const twoCol = !lanes && bars >= 4 && steps <= 8;
+  const compactBars = !twoCol && bars >= 4;
+  const compactEcho = !twoCol && bars >= 4 && steps > 8 && listenBars > 0;
   const countNumeral =
-    phase === "count-in" && beat !== null && beat < 0
-      ? (((beat % beatsPerBar) + beatsPerBar) % beatsPerBar) + 1
+    phase === "count-in" && beat !== null && beat < 0 && beat >= -countIn * beatsPerBar
+      ? (grid.beatCounts?.[((beat % beatsPerBar) + beatsPerBar) % beatsPerBar] ??
+        grid.counts[(((beat % beatsPerBar) + beatsPerBar) % beatsPerBar) * stepsPerBeat])
       : null;
-  const headPos = phase === "taking" && beat !== null && beat >= 0 ? beat / beatsPerBar : null;
-  const lanes = setup.lanes && setup.lanes.length >= 2 ? setup.lanes : null;
   const laneLabel = (v: 0 | 1) => lanes?.[v]?.label ?? "";
-  const twoVoices = setup.twoVoices === true || lanes !== null;
   /** A lane's taps, sorted, with their index in the take (marks name a lane's extra taps by sorted index). */
   const laneTaps = (lane: 0 | 1) =>
     taps
@@ -212,12 +337,28 @@ export function TapPadAnswer(p: AnswerWidgetProps<"tap">) {
         ) : null}
       </span>
     ));
-  const head = (bar: number) =>
-    headPos !== null && Math.floor(headPos) === bar ? (
+  const head = (bar: number, lane = 0) =>
+    phase === "taking" ? (
       <span
         aria-hidden
-        className="absolute top-0 h-full w-0.5 bg-accent"
-        style={{ left: `${(headPos - bar) * 100}%` }}
+        data-tap-playhead
+        ref={(el) => {
+          const key = `${bar}:${lane}`;
+          if (!el) {
+            headRefs.current.delete(key);
+            return;
+          }
+          headRefs.current.set(key, el);
+          const pos = headPosRef.current;
+          if (pos !== null && pos >= bar && pos < bar + 1) {
+            el.style.display = "";
+            el.style.left = `${(pos - bar) * 100}%`;
+          } else {
+            el.style.display = "none";
+          }
+        }}
+        className="pointer-events-none absolute top-0 h-full w-0.5 bg-accent"
+        style={{ display: "none" }}
       />
     ) : null;
   const target = (onset: number, i: number, bar: number, part: number | string, place: string) => {
@@ -264,23 +405,27 @@ export function TapPadAnswer(p: AnswerWidgetProps<"tap">) {
       disabled={disabled}
       onSubmit={p.onSubmit}
       onKey={onKey}
-      keyscope="tap"
+      keyscope="tap-pad"
       keys={
         <>
-          <KeyHint keys={twoVoices ? ["F", "J"] : ["Space"]}>tap</KeyHint>
+          <KeyHint keys={twoVoices ? laneKeys : ["Space"]}>tap</KeyHint>
           <SubmitHint />
         </>
       }
     >
       <div
         ref={pad}
-        className="flex flex-col gap-2"
+        className={clsx("flex flex-col", bars >= 4 ? "gap-1.5" : "gap-2")}
         data-start-at={startAt ?? undefined}
         data-phase={phase}
         data-taps={taps.map((t) => (startAt === null ? 0 : Math.round((t.time - startAt) * 1000))).join(" ")}
       >
-        <div className="flex min-h-10 flex-wrap items-center gap-3">
-          {(phase === "idle" || phase === "done") && p.locked !== true ? (
+        <div className="flex min-h-10 flex-wrap items-center gap-x-3 gap-y-1">
+          {phase === "starting" || phase === "count-in" || phase === "taking" ? (
+            <Button data-enter="native" icon={<Square aria-hidden className="size-4" />} onClick={abort}>
+              Stop
+            </Button>
+          ) : (phase === "idle" || phase === "done") && p.locked !== true ? (
             <Button
               variant={phase === "idle" ? "primary" : "secondary"}
               data-enter="native"
@@ -304,23 +449,28 @@ export function TapPadAnswer(p: AnswerWidgetProps<"tap">) {
               : phase === "count-in"
                 ? `Count-in: ${countNumeral ?? ""}`
                 : phase === "taking"
-                  ? `Tap now: ${live.length} ${live.length === 1 ? "tap" : "taps"}`
+                  ? beat !== null && beat >= 0 && beat < listenBars * beatsPerBar
+                    ? setup.echoSound
+                      ? `Listen to the ${setup.echoSound}. Echo it in bar ${listenBars + 1}.`
+                      : `Listen. Join in bar ${listenBars + 1}.`
+                    : `Tap now: ${live.length} ${live.length === 1 ? "tap" : "taps"}`
                   : phase === "done"
                     ? `${value.length} ${value.length === 1 ? "tap" : "taps"} recorded.`
-                    : `${bars} ${bars === 1 ? "bar" : "bars"}${setup.meter ? ` of ${setup.meter.id}` : ""} at ${setup.bpm} BPM${grid.compound ? " (the dotted quarter)" : ""}, after a ${countIn}-bar count-in.`}
+                    : `${bars} ${bars === 1 ? "bar" : "bars"}${setup.meter ? ` of ${timeSignature(setup.meter)}` : ""} · ${setup.bpm} BPM${setup.meter && setup.meter.tempoUnit !== "quarter" ? ` (${pulseName(setup.meter)})` : ""}${countIn ? ` · ${countIn}-bar count-in` : ""}${setup.echoSound ? ` · Copy the ${setup.echoSound} rhythm.` : ""}`}
           </span>
           {problem ? <span className="text-sm text-issue">{problem}</span> : null}
         </div>
         <div
           data-tap-surface
-          // biome-ignore lint/a11y/noNoninteractiveTabindex: the pad takes Space/F/J taps while armed
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: the pad takes Space/lane-key taps while armed
           tabIndex={0}
           role="application"
           aria-roledescription="tap pad"
-          aria-label={`Tap pad: ${lanes ? `F for ${laneLabel(0)}, J for ${laneLabel(1)}` : twoVoices ? "F for the low voice, J for the high voice" : "tap with Space"}, or click`}
+          aria-label={`Tap pad: ${lanes ? `${laneKeys[0]} for ${laneLabel(0)}, ${laneKeys[1]} for ${laneLabel(1)}` : twoVoices ? "F for the low voice, J for the high voice" : "tap with Space"}, or click`}
           onPointerDown={twoVoices ? undefined : pointerTap(0)}
           className={clsx(
-            "relative flex touch-none flex-col gap-1 rounded-card border-2 bg-surface p-2 select-none",
+            "relative flex touch-none flex-col gap-1 rounded-card border-2 bg-surface select-none",
+            bars >= 4 ? "p-1.5" : "p-2",
             phase === "taking" ? "border-accent" : phase === "count-in" ? "border-accent-2" : "border-border",
           )}
         >
@@ -332,63 +482,154 @@ export function TapPadAnswer(p: AnswerWidgetProps<"tap">) {
               {countNumeral}
             </span>
           ) : null}
-          {Array.from({ length: bars }, (_, bar) => (
-            <div key={bar} className="flex items-stretch gap-2">
-              <span className="w-10 shrink-0 pt-1 text-right text-[0.7rem] text-text-3">bar {bar + 1}</span>
-              {lanes ? (
-                <div className="flex min-w-0 flex-1 flex-col gap-1" data-lanes>
-                  {([0, 1] as const).map((lane) => (
+          <div
+            data-tap-bars={twoCol ? "grid" : "stack"}
+            className={twoCol ? "grid grid-cols-1 gap-x-3 gap-y-1.5 sm:grid-cols-2" : "flex flex-col gap-1"}
+          >
+            {Array.from({ length: bars }, (_, bar) => {
+              const isListen = bar < listenBars;
+              return (
+                <div key={bar} className="flex items-stretch gap-2">
+                  <span
+                    className={clsx(
+                      "w-10 shrink-0 text-right text-[0.7rem] text-text-3",
+                      compactEcho || isListen ? "flex flex-col justify-center leading-tight" : "pt-1",
+                    )}
+                  >
+                    bar {bar + 1}
+                    {listenBars > 0 && (
+                      <span className="block font-medium">{isListen ? "listen" : "tap"}</span>
+                    )}
+                  </span>
+                  {lanes ? (
+                    <div className="flex min-w-0 flex-1 flex-col gap-1" data-lanes>
+                      {([0, 1] as const).map((lane) => (
+                        <div
+                          key={lane}
+                          className={clsx(
+                            "relative min-w-0 rounded-[6px] bg-surface-2",
+                            isListen ? "h-7" : compactBars ? "h-8" : "h-10",
+                          )}
+                          data-lane={lane}
+                        >
+                          <span
+                            aria-hidden
+                            className="absolute bottom-0.5 left-0.5 font-mono text-[0.6rem] leading-none text-text-3"
+                          >
+                            {laneKeys[lane]}
+                          </span>
+                          <div className="absolute inset-y-0 right-3 left-3">
+                            {gridLines(lane === 0 && !isListen)}
+                            {head(bar, lane)}
+                            {showTargets
+                              ? (lanes[lane]?.targets ?? []).map((onset, i) =>
+                                  target(onset, i, bar, `${lane}:${i}`, "bottom-1"),
+                                )
+                              : null}
+                            {laneTaps(lane).map((t, j) =>
+                              tick(
+                                t,
+                                t.i,
+                                bar,
+                                `${lane}:extra:${j}`,
+                                compactBars ? "top-1.5 h-5" : "top-2 h-6",
+                              ),
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
                     <div
-                      key={lane}
-                      className="relative h-10 min-w-0 rounded-[6px] bg-surface-2"
-                      data-lane={lane}
+                      data-tap-bar-role={isListen ? "listen" : "tap"}
+                      className={clsx(
+                        "relative min-w-0 flex-1 rounded-[6px] bg-surface-2",
+                        isListen
+                          ? "h-7"
+                          : compactEcho
+                            ? "h-8"
+                            : compactBars
+                              ? "h-10"
+                              : twoCol
+                                ? "h-12"
+                                : "h-14",
+                      )}
                     >
-                      <span
-                        aria-hidden
-                        className="absolute bottom-0.5 left-0.5 font-mono text-[0.6rem] leading-none text-text-3"
-                      >
-                        {lane === 0 ? "F" : "J"}
-                      </span>
                       <div className="absolute inset-y-0 right-3 left-3">
-                        {gridLines(lane === 0)}
-                        {head(bar)}
+                        {gridLines(!isListen)}
+                        {head(bar, 0)}
                         {showTargets
-                          ? (lanes[lane]?.targets ?? []).map((onset, i) =>
-                              target(onset, i, bar, `${lane}:${i}`, "bottom-1"),
-                            )
+                          ? (setup.targets ?? []).map((onset, i) => target(onset, i, bar, i, "bottom-1"))
                           : null}
-                        {laneTaps(lane).map((t, j) => tick(t, t.i, bar, `${lane}:extra:${j}`, "top-2 h-6"))}
+                        {taps.map((t, i) =>
+                          tick(
+                            t,
+                            i,
+                            bar,
+                            `extra:${i}`,
+                            compactEcho
+                              ? t.voice === 1
+                                ? "top-2.5 h-4"
+                                : "top-1.5 h-5"
+                              : compactBars
+                                ? t.voice === 1
+                                  ? "top-3.5 h-5"
+                                  : "top-2.5 h-6"
+                                : twoCol
+                                  ? t.voice === 1
+                                    ? "top-4 h-5"
+                                    : "top-2.5 h-7"
+                                  : t.voice === 1
+                                    ? "top-5 h-6"
+                                    : "top-3 h-8",
+                          ),
+                        )}
                       </div>
                     </div>
-                  ))}
+                  )}
                 </div>
-              ) : (
-                <div className="relative h-14 min-w-0 flex-1 rounded-[6px] bg-surface-2">
-                  <div className="absolute inset-y-0 right-3 left-3">
-                    {gridLines(true)}
-                    {head(bar)}
-                    {showTargets
-                      ? (setup.targets ?? []).map((onset, i) => target(onset, i, bar, i, "bottom-1"))
-                      : null}
-                    {taps.map((t, i) =>
-                      tick(t, i, bar, `extra:${i}`, t.voice === 1 ? "top-5 h-6" : "top-3 h-8"),
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-          ))}
+              );
+            })}
+          </div>
           {twoVoices ? (
             <div className="mt-1 grid grid-cols-2 gap-2">
-              {([0, 1] as const).map((v) => (
-                <div
-                  key={v}
-                  onPointerDown={pointerTap(v)}
-                  className="flex h-12 items-center justify-center rounded-control border border-border bg-surface-2 text-sm text-text-2"
-                >
-                  {lanes ? `${v === 0 ? "F" : "J"}: ${laneLabel(v)}` : v === 0 ? "Low (F)" : "High (J)"}
-                </div>
-              ))}
+              {([0, 1] as const).map((v) => {
+                const armed = phase === "count-in" || phase === "taking";
+                const voiceLabel = lanes
+                  ? `Tap ${laneLabel(v)} (key ${laneKeys[v]})`
+                  : v === 0
+                    ? "Tap low voice (key F)"
+                    : "Tap high voice (key J)";
+                return (
+                  <button
+                    key={v}
+                    type="button"
+                    data-enter="native"
+                    data-voice-pad={v}
+                    data-pressed={pressedVoice === v ? "true" : undefined}
+                    aria-label={voiceLabel}
+                    onPointerDown={(e) => {
+                      if (armed) setPressedVoice(v);
+                      pointerTap(v)(e);
+                    }}
+                    onPointerUp={() => setPressedVoice((cur) => (cur === v ? null : cur))}
+                    onPointerCancel={() => setPressedVoice((cur) => (cur === v ? null : cur))}
+                    onPointerLeave={() => setPressedVoice((cur) => (cur === v ? null : cur))}
+                    onClick={(e) => {
+                      if (e.detail !== 0 || !armed) return;
+                      input.current?.tapAt(v, e.timeStamp);
+                    }}
+                    className={clsx(
+                      "flex h-12 items-center justify-center rounded-control border text-sm font-medium transition-colors active:scale-[0.98] active:border-accent active:bg-lane-in active:text-text",
+                      pressedVoice === v
+                        ? "scale-[0.98] border-accent bg-lane-in text-text"
+                        : "border-border bg-surface-2 text-text-2 hover:border-text-3",
+                    )}
+                  >
+                    {lanes ? `${laneKeys[v]}: ${laneLabel(v)}` : v === 0 ? "Low (F)" : "High (J)"}
+                  </button>
+                );
+              })}
             </div>
           ) : null}
         </div>
@@ -405,6 +646,17 @@ export function TapPadAnswer(p: AnswerWidgetProps<"tap">) {
               : `${feedback.marks?.filter((m) => m.ok && typeof m.part === "number").length ?? 0} of ${setup.targets?.length ?? 0} ${setup.targetWord ?? "beat"}s matched`
             : ""}
         </p>
+        {showTargets && !twoVoices && setup?.targets && setup.targets.length > 0 && value.length > 0 && (
+          <div className="mt-2">
+            <PocketScatter
+              compact
+              summary={microtimingSummary([{ targets: setup.targets, taps: value }], {
+                meter: typeof setup.meter === "string" ? setup.meter : "4/4",
+                cps,
+              })}
+            />
+          </div>
+        )}
       </div>
     </AnswerFrame>
   );

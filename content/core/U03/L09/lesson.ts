@@ -27,8 +27,8 @@ const ladder = (nudge: string, pointer: string, partial: string): HintLadder => 
 
 /** Ode to Joy, bars 1–4, as degrees: 3 3 4 5 | 5 4 3 2 | 1 1 2 3 | 3 2 2 (held). */
 const ODE = "<[2 2 3 4] [4 3 2 1] [0 0 1 2] [2 1 1@2]>";
-/** Ode to Joy, bars 1–2: 3 3 4 5 | 5 4 3 2. */
-const ODE_1_2 = "<[2 2 3 4] [4 3 2 1]>";
+/** Original two-bar line for a first reading. Keep it out of the listening examples. */
+const SIGHT = "<[4 3 4 2] [1 2 3 2]>";
 /** When the Saints, as degrees: rest 1 3 4 | 5 (whole bar), twice ("oh when the saints | go marching in"). */
 const SAINTS = "<[~ 0 2 3] [4@4] [~ 0 2 3] [4@4]>";
 /** Both tunes, one after the other: the Ode in bars 1–4, the Saints in bars 5–8. */
@@ -61,10 +61,10 @@ const MAKE_STARTER = deg("<[0 2 4 7] [5 3 5 7] [4 2 0 2] [5 3 5 ~]>");
 
 export default defineLesson({
   id: "U03.L09",
-  version: 5,
+  version: 8,
   title: "Tunes by Number",
   objective:
-    "I can write a known tune as degrees, tell its steps from its leaps, join its notes with .legato(), and sing it from the staff.",
+    "I can write a known tune as degrees, tell its steps from its leaps, join its notes with .legato(), and sing a new tune from the staff.",
   key: { tonic: "C", mode: "major" },
   meter: "4/4",
   bpm: BPM,
@@ -241,7 +241,7 @@ export default defineLesson({
         version: 1,
         role: "check",
         prompt:
-          "Change the number in `.legato()` so every note lasts until the next one begins. Like `.clip()`, `.legato()` sets how long each note sounds as a share of its time: at `.4`, less than half. Done when the notes join with no gaps.",
+          "Change the number in `.legato()` so every note lasts exactly until the next one begins. Like `.clip()`, it sets the share of each note’s time that you hear. At `.4`, that’s less than half. Join the notes without gaps or overlaps.",
         skills: [{ skill: "M01", w: 1 }],
         code: { starter: `${TEMPO}mel: n("${ODE}").scale("C4:major").s("piano").legato(⟪.4⟫)` },
         reference: { solutions: [deg(ODE, "C4:major", ".legato(1)")], bars: 4 },
@@ -250,7 +250,7 @@ export default defineLesson({
         target: { audible: true, showRoll: true },
         feedbackText: {
           "rhythm.duration":
-            "Bar {bar}, {beatLabel}: the note sounds {got}, but its time is {expected}. Raise the number in `.legato()` until each note fills its whole time.",
+            "In bar {bar} on {beatLabel}, the note lasts {got} and should last {expected}. Raise `.legato()` for gaps, lower it for overlaps.",
         },
         hints: ladder(
           "Each note must fill all of its time. On the roll, how much of its space does each note's block fill now?",
@@ -294,29 +294,31 @@ export default defineLesson({
       exercise: {
         kind: "sing",
         id: "sing-from-the-page",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Sing the two bars on the staff on syllables after the chords set home: eight notes, one to a beat. Do is home, the note the chords end on. Oak plays the bars after you sing.",
+          "Once the chords set home (do), sing the two new bars on syllables, one note per beat. After your take, press Hear it to listen again.",
         skills: [
           { skill: "V04", w: 0.7 },
           { skill: "V03", w: 0.3 },
         ],
         hints: [
           {
-            text: "Start from do: hum the note the chords end on. Then find the first note on the staff: how many lines and spaces above do is it?",
+            text: "Hum do, then sing up the scale to the first syllable on the staff. Hold that starting note in your head.",
           },
-          { text: "Mi mi fa sol: up by neighbours. Then back down the same way, one further." },
+          {
+            text: "In bar 1, the first three notes go down a step and back. Practise the leap from the third note to the fourth on its own.",
+          },
           { text: "Hear the two bars once, slower, then sing them from the page.", replay: { rate: 0.75 } },
           "auto",
         ],
         // Quiet mode or no microphone: "hear it in your head" (contracts §8.5); singing never gates.
         fallback: "skip",
-        // Sight-singing: the target is shown on the staff and only the cue plays first; Oak plays it after.
+        // Sight-singing: only the cue plays first. The tune is available after the take.
         mode: "sight",
-        stimulus: { src: "code", code: deg(ODE_1_2), bars: 2, showCode: false, showStaff: true },
+        stimulus: { src: "code", code: deg(SIGHT), bars: 2, showCode: false, showStaff: true },
         cue: { context: "cadence", countInBars: 1, click: false, replays: -1 },
-        target: { from: "degrees", degrees: ["3", "3", "4", "5", "5", "4", "3", "2"] },
+        target: { from: "degrees", degrees: ["5", "4", "5", "3", "2", "3", "4", "3"] },
         labels: "syllables",
         tol: { cents: "learner", octave: "global", driftCompCents: 30, minCoverage: 0.4, passHitRate: 0.8 },
         showTrace: "after",
@@ -336,12 +338,12 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "a-tune-by-numbers",
-        version: 1,
+        version: 3,
         role: "practice",
         // The catalog's text for a `uses` rule names the tool ID; the label says it in words.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{label}: not yet. {detail}." },
         prompt:
-          "Rewrite the starter's tune so most moves go to the next degree, up or down; the starter leaps on every move. Keep a leap or two for interest. Your tune takes over the eight bars after the opening of your song. Done when at least 6 in 10 moves to a new note are steps.",
+          "Aim for four bars. Shorter patterns repeat. In the first four bars, move in both halves and make at least one leap. Let 6 in 10 moves or more go to the next degree. Ignore repeated notes. Can you hear the leap stand out? Try ending on do.",
         skills: [{ skill: "M01", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [2, 8],
@@ -349,12 +351,13 @@ export default defineLesson({
         rubric: [
           {
             id: "mostly-steps",
-            label: "At least 6 in 10 moves to a new note are steps, to the next degree up or down",
+            label:
+              "In the first four bars, move in both halves, include a leap and make at least 6 in 10 moves by step",
             required: true,
             skills: ["M01"],
-            rule: "step-ratio",
-            track: "@melody",
-            min: 0.6,
+            rule: "custom",
+            fn: "melody-shape",
+            params: { part: "steps" },
           },
           {
             id: "ends-home",
@@ -367,11 +370,12 @@ export default defineLesson({
           },
           {
             id: "joined",
-            label: "Uses `.legato()` to join the notes",
+            label: "Use `.legato()` to join two different melody notes without a gap or overlap",
             required: false,
             skills: ["M01"],
-            rule: "uses",
-            tool: "tb.legato",
+            rule: "custom",
+            fn: "melody-shape",
+            params: { part: "joined" },
           },
           {
             id: "singable",
@@ -413,6 +417,17 @@ export default defineLesson({
             response: { code: deg("<[0 2 4 2] [3 5 7 5] [4 2 0 2] [5 3 0 ~]>") },
             expect: "fail",
             feedback: ["rubric.unmet"],
+          },
+          {
+            name: "only steps, no leap",
+            response: { code: deg("<[0 1 2] [3 4 5] [4 3 2] [1 0 ~]>") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "a quiet leap near the end",
+            response: { code: deg("<0 [1 2] [3 1] 0>") },
+            expect: "pass",
           },
         ],
       },

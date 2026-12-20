@@ -34,7 +34,7 @@ const F_LYD: KeySpec = { tonic: "F", mode: "lydian" };
 
 /** One string drives the pad (U08.L04); the bass holds F under every chord, a pedal (U06.L11). */
 const changes = (form: string) => `const changes = "${form}"\n`;
-const PAD = 'pad: chord(changes).voicing().s("pad").gain(.6)';
+const PAD = 'pad: chord(changes).anchor("a4").voicing().s("pad").gain(.6)';
 const BASS = 'bass: note("f2").s("ebass").lpf(600)';
 const mel = (line: string, scale: string) => `mel: n("${line}").scale("${scale}").s("piano").delay(.3)`;
 const piece = (form: string, line: string, scale: string) => code(changes(form), PAD, BASS, mel(line, scale));
@@ -57,9 +57,10 @@ const MODIFY_SOLUTION = piece("<F G>", LINE, "F4:lydian");
 
 /** S6: a two-bar phrase over a held home note, on a home note the lesson has not used. */
 type Colour = "major" | "lydian" | "mixolydian";
-const phrase = (tonic: string, mode: Colour, tune: string) =>
+// The fourth and seventh are always audible, in the same position in the phrase.
+const phrase = (tonic: string, mode: Colour, line = "<[0 2 3 4] [6 7@2 ~]>") =>
   code(
-    `mel: n("${tune}").scale("${tonic}4:${mode}").s("piano")`,
+    `mel: n("${line}").scale("${tonic}${tonic === "A" || tonic === "G" ? 3 : 4}:${mode}").s("piano")`,
     `bass: note("${tonic.toLowerCase()}2").s("ebass").lpf(600)`,
   );
 const COLOURS = [
@@ -67,34 +68,29 @@ const COLOURS = [
   { id: "lydian", label: "Lydian (major with ♯4)" },
   { id: "mixolydian", label: "Mixolydian (major with ♭7)" },
 ];
-const HEARD: Record<Colour, string> = {
-  major:
-    "Listen again to the middle and the top: in this phrase the 4th sits a half step above the 3rd, and the note under home is a half step below it, pulling up.",
-  lydian:
-    "Listen again to the middle of the phrase: here the 4th sits only a half step under 5, raised, and the phrase floats.",
-  mixolydian:
-    "Listen again to the top of the phrase: here the 4th is where major has it, but the note under home is a whole step below it and does not pull.",
-};
 const earHints = (): HintLadder =>
   ladder(
     "Hum the held bass note: that is home. Which side of the scale sounds unlike major, the middle or the top?",
-    "Lydian changes the 4th, in the middle of the scale. Mixolydian changes the 7th, just under home. Major changes neither.",
+    "In Lydian the 4th sits only a half step under 5. In Mixolydian the 7th sits a whole step under home. Major changes neither note.",
     "Sing the 3rd, then the 4th as the phrase plays it: a half step up, or a whole step? Then the note under home.",
   );
-const earPart = (id: string, prompt: string, tonic: string, mode: Colour, tune: string): IdentifyEx => ({
+const earPart = (id: string, prompt: string, tonic: string, mode: Colour): IdentifyEx => ({
   kind: "identify",
   id,
   key: { tonic, mode },
-  version: 1,
+  version: 2,
   role: "check",
   prompt,
   skills: [{ skill: "S13", w: 1 }],
   hints: earHints(),
-  stimulus: { src: "code", code: phrase(tonic, mode, tune), bars: 2, showCode: false },
+  stimulus: { src: "code", code: phrase(tonic, mode), bars: 2, showCode: false },
   cue: { context: "none", countInBars: 0, click: false, replays: -1 },
   answer: { ui: "choice", options: COLOURS },
   correct: { choice: [mode] },
-  feedbackText: { "id.wrong": HEARD[mode] },
+  feedbackText: {
+    "id.wrong":
+      "Sing the last pair of notes from each bar. Does one pair sound closer together, or are the gaps the same?",
+  },
   tests: [
     { name: mode, response: { answer: { choice: [mode] } }, expect: "pass" },
     {
@@ -118,12 +114,13 @@ const MAKE_MINIMAL = piece("<F F F F>", MINIMAL_LINE, "F4:lydian");
 
 /** Drums from the Band; the pad, the bass and the line are the learner's (AUTHORING §8 rule 4). */
 const DRUMS = { band: "band.axis-4bar", tracks: ["drums"] } as const;
+const DRUMS_STRAIGHT = { band: "band.axis-4bar", tracks: ["drums"], feel: "straight" } as const;
 const NONE = { roll: false, staff: false, keyboard: false } as const;
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "U14.L04",
-  version: 4,
+  version: 10,
   title: "Lydian Glow",
   objective: "I can turn a major scale into Lydian by raising its 4th, and make it float over I and II.",
   key: { tonic: "F", mode: "major" },
@@ -146,13 +143,15 @@ export default defineLesson({
         kind: "listen",
         id: "the-music-lifts",
         key: F_LYD,
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen for the moment in loop 1 when the music lifts off the ground: one note of the scale changes at bar 3. Then listen through loop 2, all on the new scale: does the music ever settle back down?",
+          "Follow the last piano note of bar 1, then of bar 3. Does it move up or down? Listen for it again when the second loop begins.",
         skills: [{ skill: "S13", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Hum the end of each piano phrase over the low F. Hear how the 4th scale degree lifts by a half step when the scale shifts.",
         items: [
           {
             code: HOOK,
@@ -184,6 +183,7 @@ export default defineLesson({
         hints: null,
         tests: [],
         code: TWO_SCALES,
+        showCode: false,
         bars: 2,
         mode: "choose",
         choices: [
@@ -207,7 +207,7 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Run the code and read the note names of the two chords on the roll. Both are the chord on degree 2, stacked from its root: bar 1 on F major, bar 2 on the new scale. Then answer both questions: which chord bar 2 is, and how many half steps from B up to C.",
+          "Run the code and read the note names of the two chords on the roll. Both are the chord on degree 2, stacked from its root: bar 1 on F major, bar 2 on the new scale. Then answer both questions: which chord bar 2 is, and how many half steps from the raised 4th up to degree 5 (C).",
         skills: [{ skill: "S13", w: 1 }],
         feedbackText: {
           "investigate.wrong":
@@ -233,7 +233,7 @@ export default defineLesson({
           },
           {
             q: "number",
-            prompt: "In bar 2, how many half steps from the raised 4th (B) up to degree 5 (C)?",
+            prompt: "In bar 2, how many half steps from the raised 4th up to degree 5 (C)?",
             correct: 1,
           },
         ],
@@ -265,12 +265,15 @@ export default defineLesson({
         kind: "fact",
         id: "build-f-lydian",
         key: F_LYD,
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
           "Build F Lydian on the pad. It opens holding F major: untick the one degree Lydian changes and tick its raised form. Done when the pad holds the seven degrees of F Lydian.",
         skills: [{ skill: "S13", w: 1 }],
-        srs: [{ family: "fam.key.scale-spell", mode: "review-if-due" }],
+        srs: [
+          { family: "fam.key.modal-colour", mode: "seed" },
+          { family: "fam.key.scale-spell", mode: "review-if-due" },
+        ],
         hints: ladder(
           "Only one degree differs from F major. Which note moved when the music lifted?",
           "Degrees 1, 2, 3, 5, 6 and 7 stay as they are in major. Degree 4 does not: its raised form is next to it on the pad.",
@@ -350,9 +353,9 @@ export default defineLesson({
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         feedbackText: {
           "harmony.pcset":
-            "Bar {bar}: your pad has {got}; the target has {exp}. The second chord is the plain major chord on degree 2: G, B and D, nothing added.",
+            "Bar {bar}: your pad has {got}, which does not match the target's chord. The second chord is a plain major chord on degree 2, nothing added.",
           "melody.wrong-degree":
-            "Bar {bar}, {beatLabel}: your line plays {got}; the target has {exp}. The line needs the new scale word as well.",
+            "Bar {bar}, {beatLabel}: your line plays {got}, which does not match the target here. The line needs the new scale word as well.",
         },
         hints: ladder(
           "Two highlighted places decide the colour: the scale word under the line, and the second chord. Check that each one is changed.",
@@ -403,19 +406,79 @@ export default defineLesson({
       exercise: {
         kind: "all",
         id: "which-colour",
-        version: 1,
+        listeningRetakes: [
+          {
+            id: "pickup",
+            clips: [
+              {
+                partId: "phrase-in-a",
+                code: phrase("C", "major", "<[1 2 3 4] [6 7@2 ~]>"),
+                key: { tonic: "C", mode: "major" },
+                prompt: "Phrase 1, home on C.",
+              },
+              {
+                partId: "phrase-in-c",
+                code: phrase("A", "lydian", "<[1 2 3 4] [6 7@2 ~]>"),
+                key: { tonic: "A", mode: "lydian" },
+                prompt: "Phrase 2, home on A.",
+              },
+              {
+                partId: "phrase-in-d",
+                code: phrase("G", "mixolydian", "<[1 2 3 4] [6 7@2 ~]>"),
+                key: { tonic: "G", mode: "mixolydian" },
+                prompt: "Phrase 3, home on G.",
+              },
+              {
+                partId: "phrase-in-g",
+                code: phrase("D", "lydian", "<[1 2 3 4] [6 7@2 ~]>"),
+                key: { tonic: "D", mode: "lydian" },
+                prompt: "Phrase 4, home on D.",
+              },
+            ],
+          },
+          {
+            id: "hold",
+            clips: [
+              {
+                partId: "phrase-in-d",
+                code: phrase("C", "mixolydian", "<[0@2 [2 3] 4] [6 7@2 ~]>"),
+                key: { tonic: "C", mode: "mixolydian" },
+                prompt: "Phrase 1, home on C.",
+              },
+              {
+                partId: "phrase-in-g",
+                code: phrase("G", "lydian", "<[0@2 [2 3] 4] [6 7@2 ~]>"),
+                key: { tonic: "G", mode: "lydian" },
+                prompt: "Phrase 2, home on G.",
+              },
+              {
+                partId: "phrase-in-a",
+                code: phrase("D", "major", "<[0@2 [2 3] 4] [6 7@2 ~]>"),
+                key: { tonic: "D", mode: "major" },
+                prompt: "Phrase 3, home on D.",
+              },
+              {
+                partId: "phrase-in-c",
+                code: phrase("A", "lydian", "<[0@2 [2 3] 4] [6 7@2 ~]>"),
+                key: { tonic: "A", mode: "lydian" },
+                prompt: "Phrase 4, home on A.",
+              },
+            ],
+          },
+        ],
+        version: 2,
         role: "check",
         prompt:
-          "Name the scale of each of the four phrases: major, Lydian or Mixolydian. Each plays over its held home note. Listen to the 4th: raised, a half step under 5, means Lydian. Then listen to the note under home: a whole step below means Mixolydian. Neither change means major.",
+          "Hum the step into 5 at the end of bar one. Then hum the last step up to home in bar two. Which scale fits both steps?",
         skills: [{ skill: "S13", w: 1 }],
         hints: earHints(),
         srs: [{ family: "fam.key.mode", mode: "review-if-due" }],
         tests: [],
         parts: [
-          earPart("phrase-in-c", "Phrase 1, home on C.", "C", "lydian", "<[0 2 4 3] [4 ~ 3 ~]>"),
-          earPart("phrase-in-a", "Phrase 2, home on A.", "A", "major", "<[0 2 3 2] [6 ~ 7 ~]>"),
-          earPart("phrase-in-g", "Phrase 3, home on G.", "G", "lydian", "<[4 3 4 6] [7 ~ 3 4]>"),
-          earPart("phrase-in-d", "Phrase 4, home on D.", "D", "mixolydian", "<[0 2 3 4] [6 ~ 4 ~]>"),
+          earPart("phrase-in-c", "Phrase 1, home on C.", "C", "lydian"),
+          earPart("phrase-in-a", "Phrase 2, home on A.", "A", "major"),
+          earPart("phrase-in-g", "Phrase 3, home on G.", "G", "lydian"),
+          earPart("phrase-in-d", "Phrase 4, home on D.", "D", "mixolydian"),
         ],
       },
     },
@@ -424,15 +487,15 @@ export default defineLesson({
       kind: "make",
       title: "Your floating piece",
       minutes: 2.75,
-      ui: { panels: ROLL, rollLabels: "degree", band: DRUMS, initialPanels: ["chords"] },
+      ui: { panels: ROLL, rollLabels: "degree", band: DRUMS_STRAIGHT, initialPanels: ["chords"] },
       exercise: {
         kind: "code-make",
         id: "your-floating-piece",
         key: F_LYD,
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Write the opening of your song. Make the `mel:` line play the raised 4th, B (`n` 3), at least once; without it the line could be plain F major. Put it on a long note or a beat. Then let the pad move to G and back over the held F. Done when the line plays a B.",
+          "Write an opening in F Lydian with a pad on F major and F in the bass. Let `mel:` move between notes. Put B, the raised 4th, on a beat or hold it for a beat. Keep all three parts in both halves. Try moving the pad to G and back.",
         skills: [{ skill: "S13", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [2, 8],
@@ -440,12 +503,12 @@ export default defineLesson({
         rubric: [
           {
             id: "the-raised-four",
-            label: "The `mel:` line plays the raised 4th (B) at least once",
+            label: "A moving tune brings out B on a beat or a long note over a vamp rooted on F",
             required: true,
             skills: ["S13"],
-            rule: "degree-set",
-            track: "mel",
-            contains: ["#4"],
+            rule: "custom",
+            fn: "colour-phrase",
+            params: { home: "F", tone: "B", pad: true, accent: true },
           },
           {
             id: "the-chord-on-two",
@@ -466,8 +529,7 @@ export default defineLesson({
             minRatio: 1,
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{label}: not yet. {detail}." },
         hints: ladder(
           "One note makes this scale sound unlike F major. Find it, then check whether your line plays it.",
           "The raised 4th is B. `n` counts from 0, so degree 4 is `n` 3.",
@@ -490,7 +552,7 @@ export default defineLesson({
             response: {
               code: code(
                 changes("<F G F [G F]>"),
-                'pad: chord(changes).voicing().s("pad").gain(.5)',
+                'pad: chord(changes).anchor("a4").voicing().s("pad").gain(.5)',
                 BASS,
                 'mel: n("<[0 ~ 2 3] [5@3 3] [7 ~ 6 4] [3@3 ~]>").scale("F4:lydian").s("piano").delay(.5)',
               ),
@@ -508,6 +570,23 @@ export default defineLesson({
             response: { code: piece("<F F F F>", MINIMAL_LINE, "F4:major") },
             expect: "fail",
             feedback: ["rubric.unmet"],
+          },
+          {
+            name: "B on a short offbeat only",
+            response: { code: piece("<F F>", "<[0 3 2 0 4 2 0 ~] 0>", "F4:lydian") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "only a B",
+            response: { code: piece("<F G>", "3*4", "F4:lydian") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "B held across a beat after a rest",
+            response: { code: piece("<F G>", "<[~ 3@3 2@4] 0>", "F4:lydian") },
+            expect: "pass",
           },
         ],
       },

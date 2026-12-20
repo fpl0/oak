@@ -5,27 +5,23 @@
 // learner only ever edits an `n` value. No tool is named in the prose. Spec: content/specs/U00.md.
 import { defineLesson, type HintLadder } from "@oak/content-kit";
 
-const BPM = 92;
-const TEMPO = `setcpm(${BPM}/4)\n\n`;
-const DRUMS = 'drums: s("bd ~ sd ~, hh*8").bank("RolandTR808").gain(.8)';
-const BASS = 'bass: note("<c2 a1 f1 g1>").s("ebass").lpf(800)';
-const CHORDS = 'chords: chord("<C Am F G>").voicing().s("rhodes").gain(.5)';
-/** The melody's four cells, one per pass of the chords; the last cell is the one the learner changes. */
-const mel = (last = "4", cells = `[4 ~ 2 4] [0 ~ ~ 2] [5 ~ 3 5] [${last} ~ ~ ~]`) =>
-  `mel: n("<${cells}>").scale("C4:major").s("piano")`;
-const loopOf = (...lines: string[]) => `${TEMPO}${lines.join("\n")}`;
+import {
+  LOOP_BPM as BPM,
+  bassLine,
+  cellsOf,
+  chordLine,
+  DRUMS,
+  ONBOARDING_LOOP as LOOP,
+  loopOf,
+  mel,
+} from "../../../lib/first-loop.ts";
 
-/** The onboarding loop (STYLE §14, `ONBOARDING_LOOP` in content/specs/U00.ts), character for character. */
-const LOOP = loopOf(DRUMS, BASS, CHORDS, mel());
+const BASS = bassLine();
+const CHORDS = chordLine();
 /** The same loop with its last melody number marked as the one editable region. */
 const LOOP_ONE_NUMBER = loopOf(DRUMS, BASS, CHORDS, mel("⟪4⟫"));
 /** The Make: the whole melody pattern is the learner's. */
-const LOOP_MELODY_OPEN = loopOf(
-  DRUMS,
-  BASS,
-  CHORDS,
-  'mel: n("<⟪[4 ~ 2 4] [0 ~ ~ 2] [5 ~ 3 5] [4 ~ ~ ~]⟫>").scale("C4:major").s("piano")',
-);
+const LOOP_MELODY_OPEN = loopOf(DRUMS, BASS, CHORDS, mel("4", `⟪${cellsOf()}⟫`));
 
 const ladder = (nudge: string, pointer: string, partial: string): HintLadder => [
   { text: nudge },
@@ -38,7 +34,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "U00.L01",
-  version: 4,
+  version: 7,
   title: "Hello, Loop",
   objective: "I can start, stop and change a loop in code, and hear what each of its lines plays.",
   key: { tonic: "C", mode: "major" },
@@ -64,7 +60,7 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "it-builds",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
           "Listen to the four parts in order: the players come in one at a time. Let each part play until the music comes back to where it started, then go on to the next.",
@@ -84,18 +80,18 @@ export default defineLesson({
       kind: "investigate",
       title: "Four players",
       minutes: 0.75,
-      ui: { panels: ROLL, band: false },
+      ui: { panels: ROLL, band: false, loopBars: 4 },
       exercise: {
         kind: "run-investigate",
         id: "four-players",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
           "Mute one line at a time with the button beside it and listen to what goes missing. Leave the code as it is. Then answer the two questions below.",
         skills: [{ skill: "D01", w: 1 }],
         feedbackText: {
           "investigate.wrong":
-            "Not quite. Mute every line but one and listen, then do the same for the next line. Find the line that sits lowest, then count the notes it plays before it repeats.",
+            "Not quite. Mute every line but one and listen, then do the same for the next line. Find the line that sits lowest, then count the different notes it plays. If you hear the same note several times, count it only once.",
         },
         hints: ladder(
           "You are looking for the line with the deepest notes. Mute lines one at a time: what disappears each time?",
@@ -146,7 +142,7 @@ export default defineLesson({
       exercise: {
         kind: "code-modify",
         id: "change-one-number",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
           "Change the highlighted number in the `mel` line to any other number from 0 to 7. It is the tune's last note. Listen to how the end of the tune changes. Done when the new number plays.",
@@ -182,7 +178,7 @@ export default defineLesson({
           {
             name: "changed the first number instead",
             response: {
-              code: loopOf(DRUMS, BASS, CHORDS, mel("4", "[2 ~ 2 4] [0 ~ ~ 2] [5 ~ 3 5] [4 ~ ~ ~]")),
+              code: loopOf(DRUMS, BASS, CHORDS, mel("4", cellsOf().replace("[4", "[2"))),
             },
             expect: "fail",
             feedback: ["code.edit-outside"],
@@ -201,13 +197,13 @@ export default defineLesson({
       id: "S5",
       kind: "make",
       title: "Sketch 001",
-      minutes: 1.5,
+      minutes: 2.5,
       // The onboarding loop is already a full band; a Band layer would double every part.
       ui: { panels: ROLL, band: false },
       exercise: {
         kind: "code-make",
         id: "sketch-001",
-        version: 1,
+        version: 2,
         // The default title of the saved sketch, as the step heading and the prose promise.
         title: "Sketch 001",
         role: "practice",

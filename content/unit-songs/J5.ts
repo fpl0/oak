@@ -22,11 +22,9 @@
 // Each take is the section in the key of its lesson's Make (`sections[].key`): J5.L01's turnaround is the intro in
 // B♭; J5.L03's tune in G is the first A; J5.L04's Aura Lee is the solo in C; J5.L02's loop in F is the last A, whose
 // back door lands on the tag's F. J5.L01's Make writes chords and bass only, so Oak's lead keeps its intro line
-// over it (`oakKeeps`): every note the line holds in bars 2, 4, 6 and 8 is a guide tone that both a dominant and its
-// tritone substitute share (B for G7 and D♭7, E♭ for F7 and B7), and none sits a half step from the reference's
-// chords or bass (content/validate/unit-songs.ts checks it). Bars 1–2 are bars 5–6, so the same B5 is heard over G7
-// and then over D♭7; it sits above the left hand's D♭7 (`lefthand`: B3 E♭4 F4 B♭4, evaluated) as that voicing's own
-// B3 does, never a half step over its B♭4 (a learner who swaps G7 alone). F5 would rub against the G7's E4.
+// over it (`oakKeeps`). In bars 2, 4, 6 and 8 the lead answers the two left-hand stabs with the two guide tones
+// that a dominant and its substitute share (F and B over G7 and D♭7, A and E♭ over F7 and B7). The rest lets the
+// substitutions speak first. The B arrives after D♭7's B♭4 and the E♭ after F7's D4, whichever chord is swapped.
 //
 // Every flavour plays the same notes (tune, bass roots on every downbeat, chords as voiced below); a flavour changes
 // sounds, grooves, comp and bass rhythms and swing (§10a call 6: in the jazz track each flavour is an idiomatic take
@@ -143,33 +141,33 @@ interface Chord {
   v: string;
 }
 const CHORD: Readonly<Record<ChordName, Chord>> = {
-  "Bb^7": { r: "bb1", f: "f2", t: "d2", o: "bb2", v: "bb2,f3,a3,d4" },
-  G7: { r: "g1", f: "d2", t: "b1", o: "g2", v: "g2,f3,b3,d4" },
-  Cm7: { r: "c2", f: "g1", t: "eb2", o: "c3", v: "c3,g3,bb3,eb4" },
-  B7: { r: "b1", f: "f#2", t: "d#2", o: "b2", v: "b2,f#3,a3,d#4" },
-  Db7: { r: "db2", f: "ab1", t: "f2", o: "db3", v: "db3,ab3,b3,f4" },
-  F7: { r: "f1", f: "c2", t: "a1", o: "f2", v: "f2,c3,eb3,a3" },
-  "G^7": { r: "g1", f: "d2", t: "b1", o: "g2", v: "g2,d3,f#3,b3" },
-  Bm7: { r: "b1", f: "f#2", t: "d2", o: "b2", v: "b2,f#3,a3,d4" },
-  E7: { r: "e2", f: "b1", t: "g#2", o: "e3", v: "e3,g#3,b3,d4" },
-  Am7: { r: "a1", f: "e2", t: "c2", o: "a2", v: "a2,e3,g3,c4" },
-  D7: { r: "d2", f: "a1", t: "f#2", o: "d3", v: "d3,f#3,a3,c4" },
-  Em7: { r: "e2", f: "b1", t: "g2", o: "e3", v: "e3,g3,b3,d4" },
-  A7: { r: "a1", f: "e2", t: "c#2", o: "a2", v: "a2,e3,g3,c#4" },
-  Dm7: { r: "d2", f: "a1", t: "f2", o: "d3", v: "d3,f3,a3,c4" },
-  Cadd9: { r: "c2", f: "g1", t: "e2", o: "c3", v: "c3,e3,g3,d4" },
-  "C#o7": { r: "c#2", f: "g2", t: "e2", o: "c#3", v: "c#3,e3,g3,bb3" },
+  "Bb^7": { r: "bb1", f: "f2", t: "d2", o: "bb2", v: "f3,a3,bb3,d4" },
+  G7: { r: "g1", f: "d2", t: "b1", o: "g2", v: "f3,g3,b3,d4" },
+  Cm7: { r: "c2", f: "g1", t: "eb2", o: "c3", v: "g3,bb3,c4,eb4" },
+  B7: { r: "b1", f: "f#2", t: "d#2", o: "b2", v: "f#3,a3,b3,d#4" },
+  Db7: { r: "db2", f: "ab1", t: "f2", o: "db3", v: "f3,ab3,b3,db4" },
+  F7: { r: "f1", f: "c2", t: "a1", o: "f2", v: "f3,a3,c4,eb4" },
+  "G^7": { r: "g1", f: "d2", t: "b1", o: "g2", v: "g3,b3,d4,f#4" },
+  Bm7: { r: "b1", f: "f#2", t: "d2", o: "b2", v: "f#3,a3,b3,d4" },
+  E7: { r: "e2", f: "b1", t: "g#2", o: "e3", v: "g#3,b3,d4,e4" },
+  Am7: { r: "a1", f: "e2", t: "c2", o: "a2", v: "g3,a3,c4,e4" },
+  D7: { r: "d2", f: "a1", t: "f#2", o: "d3", v: "f#3,a3,c4,d4" },
+  Em7: { r: "e2", f: "b1", t: "g2", o: "e3", v: "g3,b3,d4,e4" },
+  A7: { r: "a1", f: "e2", t: "c#2", o: "a2", v: "g3,a3,c#4,e4" },
+  Dm7: { r: "d2", f: "a1", t: "f2", o: "d3", v: "f3,a3,c4,d4" },
+  Cadd9: { r: "c2", f: "g1", t: "e2", o: "c3", v: "g3,c4,d4,e4" },
+  "C#o7": { r: "c#2", f: "g2", t: "e2", o: "c#3", v: "g3,bb3,c#4,e4" },
   // The solo's G7, with C (the tune's note) in place of B, and its D♭7: root, 3rd and 7th (C♭, written B), its bass
   // walking to the 3rd, not to A♭.
-  G7sus: { r: "g1", f: "d2", t: "d2", o: "g2", v: "g2,d3,f3,c4" },
-  Db7s: { r: "db2", f: "f2", t: "f2", o: "db3", v: "db3,f3,b3" },
-  C7: { r: "c2", f: "g1", t: "e2", o: "c3", v: "c3,e3,g3,bb3" },
-  "F^7": { r: "f1", f: "c2", t: "a1", o: "f2", v: "f2,c3,e3,a3" },
-  Gm7: { r: "g1", f: "d2", t: "bb1", o: "g2", v: "g2,d3,f3,bb3" },
-  Bbm7: { r: "bb1", f: "f2", t: "db2", o: "bb2", v: "bb2,f3,ab3,db4" },
-  Eb7: { r: "eb2", f: "bb1", t: "g2", o: "eb3", v: "eb3,g3,bb3,db4" },
-  Gb7: { r: "gb1", f: "db2", t: "bb1", o: "gb2", v: "gb2,db3,e3,bb3" },
-  Fadd9: { r: "f1", f: "c2", t: "a1", o: "f2", v: "f2,c3,g3,a3" },
+  G7sus: { r: "g1", f: "d2", t: "d2", o: "g2", v: "f3,g3,c4,d4" },
+  Db7s: { r: "db2", f: "f2", t: "f2", o: "db3", v: "f3,b3,db4" },
+  C7: { r: "c2", f: "g1", t: "e2", o: "c3", v: "g3,bb3,c4,e4" },
+  "F^7": { r: "f1", f: "c2", t: "a1", o: "f2", v: "f3,a3,c4,e4" },
+  Gm7: { r: "g1", f: "d2", t: "bb1", o: "g2", v: "g3,bb3,d4,f4" },
+  Bbm7: { r: "bb1", f: "f2", t: "db2", o: "bb2", v: "f3,ab3,bb3,db4" },
+  Eb7: { r: "eb2", f: "bb1", t: "g2", o: "eb3", v: "g3,bb3,db4,eb4" },
+  Gb7: { r: "gb1", f: "db2", t: "bb1", o: "gb2", v: "gb3,bb3,db4,e4" },
+  Fadd9: { r: "f1", f: "c2", t: "a1", o: "f2", v: "f3,g3,a3,c4" },
 };
 /** A bar: its chords, each with its length in eighths (the eight of a bar). */
 type Bar = readonly (readonly [ChordName, number])[];
@@ -250,16 +248,16 @@ const PADDED = new Set<SectionId>(["a2", "a3", "outro"]);
 
 const INTRO = [
   "d5@4 e5 f5 a5@2",
-  "b5@8",
+  "~@5 f5 b5@2",
   "g5@4 f5 eb5 d5@2",
-  "eb5@8",
+  "~@5 a4 eb5@2",
   "d5@4 e5 f5 a5@2",
-  "b5@8",
+  "~@5 f5 b5@2",
   "bb5@5 a5 g5 f5",
-  "eb5@6 ~@2",
+  "~@5 a4 eb5@2",
 ];
-const A_HEAD = ["d5@5 c5 b4 a4", "b4@3 ~ g#4 a4 b4 d5", "e5@5 d5 c5 b4", "f#5@6 e5 d5"];
-const A1 = [...A_HEAD, "d5@5 c5 b4 a4", "g5@3 ~ f#5 e5 d5 b4", "e5@3 ~ c#5 d5 e5@2", "f#5@8"];
+const A_HEAD = ["d5@4 e5 d5 b4 a4", "b4@3 ~ g#4 b4 d5 e5", "e5@5 d5 c5 b4", "f#5@6 e5 d5"];
+const A1 = [...A_HEAD, "d5@4 e5 d5 b4 a4", "g5@3 ~ f#5 e5 d5 b4", "e5@3 ~ c#5 b4 e5@2", "f#5@8"];
 const A2 = [...A_HEAD, "f#5@5 e5 d5 b4", "g#5@5 f#5 e5 d5", "c5@2 e5@2 a5@4", "f5@4 d5@2 b4@2"];
 /** Aura Lee's verse at J5.L04's pitches (its `n("…").scale("C5:major")`): G4 to D5. */
 const AURA_LEE = [
@@ -273,19 +271,19 @@ const AURA_LEE = [
   "c5@8",
 ];
 const A3 = [
-  "c5@5 bb4 a4 g4",
-  "a4@3 ~ f#4 g4 a4 c5",
+  "c5@4 d5 c5 a4 g4",
+  "a4@3 ~ f#4 a4 c5 d5",
   "d5@5 c5 bb4 a4",
   "e5@6 d5 c5",
-  "c5@5 bb4 a4 g4",
+  "c5@4 d5 c5 a4 g4",
   "f5@3 ~ e5 d5 c5@2",
   "db5@4 c5 bb4 ab4@2",
   "g4@4 bb4@2 db5@2",
 ];
 const OUTRO = [
-  "c5@5 bb4 a4 g4",
-  "bb4@3 ~ e4 f4 g4@2",
-  "c5@3 ~ f#4 g4 a4 c5",
+  "c5@4 d5 c5 a4 g4",
+  "bb4@3 ~ e4 g4 a4 g4",
+  "c5@3 ~ f#4 a4 c5 d5",
   "d5@3 ~ bb4@4",
   "c5@4 d5 f5 a5@2",
   "ab5@4 g5@4",
@@ -786,7 +784,10 @@ function code(flavour: FlavourId): string {
   const mel = mapSections((id) => {
     const tune = `note("${bars(MEL[id])}")`;
     if (id === "solo") return `${tune}.s("${k.soloLead}")${syn?.solo ?? ""}`;
-    return `${tune}.s("${k.sounds.lead}")${syn?.lead ?? ""}`;
+    // The short replies need a little lift on the funk lead. The electronic echo already fills the rests.
+    const trim =
+      id !== "intro" ? "" : k === FUNK ? ".postgain(1.08)" : k === ELECTRONIC ? ".postgain(.92)" : "";
+    return `${tune}.s("${k.sounds.lead}")${syn?.lead ?? ""}${trim}`;
   });
   const chords = mapSections((id) => {
     const sound = k.chordSound?.[id] ?? k.sounds.chords;
@@ -847,7 +848,7 @@ const PITCHED: SongPartId[] = ["lead", "chords", "bass"];
 export const J5_SONG = defineUnitSong({
   id: "usong.J5",
   unit: "J5",
-  version: 1,
+  version: 2,
   title: "Home by another door",
   meter: "4/4",
   key: { tonic: "F", mode: "major" },
@@ -886,20 +887,20 @@ export const J5_SONG = defineUnitSong({
       "J5.L01",
       ["intro"],
       ["chords", "bass"],
-      "Your turnaround in B♭, chords and bass, opens the song, with Oak's line still playing over it.",
+      "By the end of this lesson, your turnaround in B♭ opens the song, with Oak's line playing over it.",
       ["lead"],
     ),
     take(
       "J5.L02",
       ["a3"],
       PITCHED,
-      "Your loop in F plays the song's last A section, and its last two bars lead into the ending.",
+      "By the end of this lesson, your loop in F plays the last A section, leading into the ending.",
     ),
     take(
       "J5.L03",
       ["a1"],
       PITCHED,
-      "Your tune in G plays the song's first A section, right after the turnaround that opens it.",
+      "By the end of this lesson, your tune in G plays the first A section, after the opening turnaround.",
     ),
     // J5.L04's reference plays its own ride and hi-hat (`drums:` `rd`, `hats:` `hh`), so the solo's hats and
     // cymbals are its too.

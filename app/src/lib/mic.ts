@@ -10,6 +10,7 @@
 // surface opened it (a lesson's sing step, a drill's sung resolution, the set-up's pitch match).
 import type { MicGraph, MicSession, MicState } from "@oak/audio";
 import { reportBleed } from "../voice/recheck.ts";
+import { inputDevice, singLatencyMs } from "./mic-device.ts";
 import { useShell } from "./shell-store.ts";
 
 let graph: Promise<MicGraph> | null = null;
@@ -37,7 +38,7 @@ export function getMicGraph(): Promise<MicGraph> {
       import("@oak/audio"),
       import("./oak.ts").then((m) => m.getOak()),
     ]);
-    const g = audio.createMicGraph(oak.ctx, { playback: () => oak.master.analyser });
+    const g = audio.createMicGraph(oak.ctx, { playback: () => oak.master.analyser, singLatencyMs });
     bindMicState(g, () => oak.ui.suppress("mic"));
     return g;
   })().catch((e: unknown) => {
@@ -48,9 +49,11 @@ export function getMicGraph(): Promise<MicGraph> {
 }
 
 /** Opens the mic (rejects with a `MicError`). Close the session, or press Cmd/Ctrl+Shift+M, to close it. */
-export async function openMic(opts: { deviceId?: string | null } = {}): Promise<MicSession> {
+export async function openMic(
+  opts: { deviceId?: string | null; singLatencyMs?: number } = {},
+): Promise<MicSession> {
   const g = await getMicGraph();
-  const session = await g.open(opts);
+  const session = await g.open({ deviceId: inputDevice(), ...opts });
   watchBleed(session);
   return session;
 }

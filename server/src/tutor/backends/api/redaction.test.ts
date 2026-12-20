@@ -73,7 +73,14 @@ describe("the scan can fail: what a rung allows IS in the request", () => {
   async function bodiesAt(state: { rung: Rung; passed?: boolean }): Promise<string> {
     const r = rig(greedy());
     r.ports.progress.set(STEP_ID, { ...state, matchedMistakes: ["melody.degree-off-by-one"] });
-    await runOn(r);
+    // A previous match only applies to the specific result shared in this turn.
+    const graderResult = {
+      ...GRADE,
+      issues: GRADE.issues.map((issue, i) =>
+        i === 0 ? { ...issue, feedback: "melody.degree-off-by-one" } : issue,
+      ),
+    };
+    await runOn(r, lessonRequest({ graderResult }));
     return flat(r.wire.map((w) => w.bodyText).join("\n"));
   }
   const [first, second] = GRADE.issues;

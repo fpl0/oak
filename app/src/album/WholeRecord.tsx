@@ -4,11 +4,12 @@
 // recording is skipped and the line says so. Keyboard: the one button plays and stops; Escape is not needed.
 import type { WholeCourse } from "@oak/api";
 import { Play, Square } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { formatDate } from "../lib/format.ts";
 import { albumAudioUrl } from "../lib/queries.ts";
 import { Button } from "../ui/kit/Button.tsx";
 import { toast } from "../ui/kit/Toast.tsx";
+import { claimAlbumAudio } from "./audio-claim.ts";
 import {
   atTrackEnd,
   runtime,
@@ -20,55 +21,105 @@ import {
 import { pauseOtherAudio, useSideRecord } from "./SideARecord.tsx";
 
 /** Both sides as one queue, from the album's tracks. `null` while they load. */
-export function useWholeRecord(): { record: WholeRecord | null; sideTotals: Record<"A" | "B", number> } {
+export function useWholeRecord(): {
+  record: WholeRecord | null;
+  sideTotals: Record<"A" | "B", number>;
+  /** True while any released track's detail (Side A or Side B) is still loading. */
+  detailsPending: boolean;
+} {
   const a = useSideRecord("A");
   const b = useSideRecord("B");
-  if (!a.record || !b.record) return { record: null, sideTotals: { A: 12, B: 8 } };
-  return { record: wholeRecord(a.record, b.record), sideTotals: { A: a.record.total, B: b.record.total } };
+  const detailsPending = a.detailsPending.size > 0 || b.detailsPending.size > 0;
+  if (!a.record || !b.record) return { record: null, sideTotals: { A: 12, B: 8 }, detailsPending };
+  return {
+    record: wholeRecord(a.record, b.record),
+    sideTotals: { A: a.record.total, B: b.record.total },
+    detailsPending,
+  };
 }
 
 export function PlayEverything() {
-  const { record, sideTotals } = useWholeRecord();
-  const audio = useRef<HTMLAudioElement>(null);
+  const { record, sideTotals, detailsPending } = useWholeRecord();
+  const audio = useRef<HTMLAudioElement | null>(null);
+  const releaseClaim = useRef<(() => void) | null>(null);
+  const release = () => {
+    releaseClaim.current?.();
+    releaseClaim.current = null;
+  };
+  const audioRef = useCallback((el: HTMLAudioElement | null) => {
+    if (!el && audio.current) {
+      audio.current.pause();
+      releaseClaim.current?.();
+      releaseClaim.current = null;
+    }
+    audio.current = el;
+  }, []);
   const gap = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [at, setAt] = useState<number | null>(null);
+  const loadingSrc = useRef(false);
+  const latest = useRef(record);
+  latest.current = record;
+  const [playingId, setPlayingId] = useState<string | null>(null);
+  const playingIdRef = useRef<string | null>(null);
   const [elapsed, setElapsed] = useState(0);
   useEffect(
     () => () => {
       if (gap.current) clearTimeout(gap.current);
+      gap.current = null;
+      releaseClaim.current?.();
+      releaseClaim.current = null;
+      audio.current?.pause();
     },
     [],
   );
   if (!record || record.queue.length === 0) return null;
-  const now = at === null ? null : (record.queue[at] ?? null);
+  const now = playingId === null ? null : (record.queue.find((t) => t.trackId === playingId) ?? null);
   const clearGap = () => {
     if (gap.current) clearTimeout(gap.current);
     gap.current = null;
   };
   const stop = () => {
     clearGap();
+    release();
     audio.current?.pause();
-    setAt(null);
+    playingIdRef.current = null;
+    setPlayingId(null);
     setElapsed(0);
   };
-  const play = (i: number) => {
+  const play = (t: WholeRecord["queue"][number] | undefined) => {
     clearGap();
-    const t = record.queue[i];
     const el = audio.current;
     if (!t?.trackId || t.version === null || !el) return stop();
-    setAt(i);
-    setElapsed(0);
+    release();
     pauseOtherAudio(el);
+    loadingSrc.current = true;
     el.src = albumAudioUrl(t.trackId, t.version);
+    loadingSrc.current = false;
+    const claim = claimAlbumAudio("album:everything", `Side ${t.side} · ${t.title}`, stop);
+    releaseClaim.current = claim;
+    playingIdRef.current = t.trackId;
+    setPlayingId(t.trackId);
+    setElapsed(0);
     void el.play().catch((err: unknown) => {
       if (err instanceof DOMException && err.name === "AbortError") return;
-      setAt(null);
+      if (releaseClaim.current !== claim) return;
+      release();
+      playingIdRef.current = null;
+      setPlayingId(null);
       toast.error("The record didn't start", "Press Play everything again.");
     });
   };
   const next = () => {
-    if (at === null || at + 1 >= record.queue.length) return stop();
-    gap.current = setTimeout(() => play(at + 1), TRACK_GAP_MS);
+    const q = latest.current?.queue;
+    const id = playingIdRef.current;
+    if (!id || !q) return stop();
+    const idx = q.findIndex((t) => t.trackId === id);
+    const upcoming = idx >= 0 ? q[idx + 1] : undefined;
+    if (!upcoming?.trackId) return stop();
+    const upcomingId = upcoming.trackId;
+    gap.current = setTimeout(() => {
+      const fresh = latest.current?.queue.find((t) => t.trackId === upcomingId);
+      play(fresh);
+    }, TRACK_GAP_MS);
   };
   const skipped = record.released - record.queue.length;
   return (
@@ -79,14 +130,16 @@ export function PlayEverything() {
     >
       {/* biome-ignore lint/a11y/useMediaCaption: instrumental recordings of the learner's own pieces. */}
       <audio
-        ref={audio}
+        ref={audioRef}
         className="hidden"
         data-testid="everything-player"
         onTimeUpdate={(e) => setElapsed(e.currentTarget.currentTime)}
         onPause={(e) => {
-          if (gap.current !== null) return;
+          if (loadingSrc.current || gap.current !== null) return;
           if (e.currentTarget.ended || atTrackEnd(e.currentTarget)) return next();
-          setAt(null);
+          release();
+          playingIdRef.current = null;
+          setPlayingId(null);
           setElapsed(0);
         }}
         onEnded={() => {
@@ -97,7 +150,7 @@ export function PlayEverything() {
         <Button
           variant="primary"
           icon={now ? <Square aria-hidden className="size-4" /> : <Play aria-hidden className="size-4" />}
-          onClick={() => (now ? stop() : play(0))}
+          onClick={() => (now ? stop() : play(record.queue[0]))}
           data-testid="play-everything"
         >
           {now ? "Stop" : "Play everything"}
@@ -110,7 +163,7 @@ export function PlayEverything() {
       <p className="min-h-5 text-sm text-text-2 tabular-nums" aria-live="polite" data-testid="everything-now">
         {now
           ? wholeNowPlaying(now, sideTotals[now.side], elapsed)
-          : skipped > 0
+          : !detailsPending && skipped > 0
             ? `${skipped} released ${skipped === 1 ? "track has" : "tracks have"} no recording yet; ${skipped === 1 ? "it is" : "they are"} skipped.`
             : ""}
       </p>

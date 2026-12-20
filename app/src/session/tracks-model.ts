@@ -6,6 +6,7 @@
 // (`TRACK_GATES`) is read against course progress here, so Progress and the Oak never show a hole. Pure.
 import {
   type CourseProgress,
+  parseCapstoneSessionId,
   type SessionPlan,
   TRACK_GATES,
   TRACK_IDS,
@@ -39,7 +40,9 @@ export interface TrackRow {
   open: boolean;
   /** The one honest line (the server's `note`). */
   note: string;
-  /** The track's next lesson, when one can be started; null in this wave for J and R. */
+  /** The planner's actual item, including the session number for projects. */
+  nextId: string | null;
+  /** Display label, never parsed for navigation. */
   next: string | null;
   /** Its gates, in course order: what each opens and whether it is met. */
   gates: {
@@ -60,34 +63,37 @@ const listOf = (names: readonly string[]): string =>
 const gateUnits = (gateId: string): readonly string[] =>
   TRACK_GATES.find((g) => g.gateId === gateId)?.units ?? [];
 
-/** "J1.L01 Swing Feel & the Ride" for a bare lesson id the title table knows; the id (or null) otherwise. */
-const named = (id: string | null, titleOf?: (id: string) => string): string | null => {
-  const title = id ? titleOf?.(id) : undefined;
-  return id && title && title !== id ? `${id} ${title}` : id;
-};
+/** Capstone titles often already include their code. Keep the project's name and any later session number. */
+export function mapItemLabel(id: string, title: string | undefined, separator = " "): string {
+  const session = parseCapstoneSessionId(id);
+  const code = session?.capstone ?? id;
+  const trimmed = title?.trim();
+  const name = trimmed?.startsWith(`${code} `) ? trimmed.slice(code.length + 1).trim() : trimmed;
+  const label = name && name !== code && name !== id ? `${code}${separator}${name}` : code;
+  return session && session.n > 1 ? `${label} · session ${session.n}` : label;
+}
 
-/**
- * Whether every session of a track is done (its lessons, checkpoints and capstones) with nothing left to start. The
- * server's note then still reads as for an unwritten lesson ("its next lessons are still being written"), which
- * would be false: `trackNote` says what is true instead.
- */
-export function trackComplete(
-  t: Pick<TrackState, "status" | "sessionsDone" | "sessionsTotal" | "next" | "nextSession">,
-): boolean {
+/** A saved final session can still be waiting for release on an older profile. */
+type TrackCompletion = Pick<
+  TrackState,
+  "status" | "sessionsDone" | "sessionsTotal" | "next" | "nextSession" | "capstones"
+>;
+export function trackComplete(t: TrackCompletion): boolean {
   return (
     t.status === "open" &&
     t.sessionsTotal > 0 &&
     t.sessionsDone >= t.sessionsTotal &&
+    !t.capstones?.some((c) => c.status !== "released") &&
     !t.nextSession &&
     (t.next === null || t.next === undefined)
   );
 }
 
 /** The track's honest line: the server's own, or for a complete track what it now is. */
-export function trackNote(
-  t: Pick<TrackState, "status" | "sessionsDone" | "sessionsTotal" | "next" | "nextSession" | "note">,
-): string {
-  return trackComplete(t) ? `All ${t.sessionsTotal} sessions done. Its lessons stay open to replay.` : t.note;
+export function trackNote(t: TrackCompletion & Pick<TrackState, "note">): string {
+  return trackComplete(t)
+    ? `All ${t.sessionsTotal} sessions done. Its lessons stay open to replay.`
+    : t.note.replace(/\s+\.$/, ".");
 }
 
 /** The rows Progress, the Oak and the finale read, from the server's track states. */
@@ -102,18 +108,17 @@ export function trackRows(
     if (!t) continue;
     const openUnits = new Set<string>();
     for (const g of t.gates) if (g.open) for (const u of gateUnits(g.gateId)) openUnits.add(u);
+    // Older servers only offered lessons. An explicit null from the planner means nothing is available.
+    const nextId =
+      t.status !== "open" ? null : t.nextSession === undefined ? t.next : (t.nextSession?.mapItemId ?? null);
     out.push({
       trackId: id,
       title: t.title || TRACK_TITLES[id],
       what: TRACK_WHAT[id],
       open: t.status === "open",
       note: trackNote(t),
-      // Wave 7: the next thing of the track the learner may start (a lesson, its checkpoint or a capstone session).
-      next: t.nextSession
-        ? t.nextSession.title.startsWith(t.nextSession.mapItemId)
-          ? t.nextSession.title
-          : `${t.nextSession.mapItemId} ${t.nextSession.title}`
-        : named(t.next, titleOf),
+      nextId,
+      next: nextId ? mapItemLabel(nextId, t.nextSession?.title ?? titleOf?.(nextId)) : null,
       gates: t.gates.map((g) => ({
         gateId: g.gateId,
         opens: g.opens,

@@ -8,6 +8,8 @@ interface FocusHeader {
   steps: RailStep[] | null;
   /** Session start for the subtle elapsed timer (ms since epoch). */
   startedAt: number | null;
+  /** Freeze a completed session at the duration recorded by the server, including on reload. */
+  completedMinutes: number | null;
   /** Show "Step N of M · name" beside the rail (onboarding, docs/design/retry.md §6.1). */
   position: boolean;
   /** Done and skipped dots open their step. */
@@ -19,6 +21,7 @@ export const useFocusHeader = create<FocusHeader>((set) => ({
   title: null,
   steps: null,
   startedAt: null,
+  completedMinutes: null,
   position: false,
   onVisit: null,
   set: (patch) => set(patch),
@@ -27,9 +30,15 @@ export const useFocusHeader = create<FocusHeader>((set) => ({
 export function useFocusHeaderContent(
   title: string,
   steps: RailStep[] | null = null,
-  opts: { position?: boolean; onVisit?: ((id: string) => void) | null } = {},
+  opts: {
+    completedMinutes?: number | null;
+    position?: boolean;
+    onVisit?: ((id: string) => void) | null;
+  } = {},
 ): void {
   const set = useFocusHeader((s) => s.set);
+  const mounted = useRef(Date.now());
+  const completedMinutes = opts.completedMinutes;
   const signature = JSON.stringify(steps);
   const visit = useRef(opts.onVisit ?? null);
   visit.current = opts.onVisit ?? null;
@@ -39,10 +48,19 @@ export function useFocusHeaderContent(
     set({
       title,
       steps,
-      startedAt: Date.now(),
+      startedAt: completedMinutes === undefined ? mounted.current : null,
+      completedMinutes: completedMinutes ?? null,
       position,
       onVisit: visitable ? (id: string) => visit.current?.(id) : null,
     });
-    return () => set({ title: null, steps: null, startedAt: null, position: false, onVisit: null });
-  }, [title, signature, set, position, visitable]);
+    return () =>
+      set({
+        title: null,
+        steps: null,
+        startedAt: null,
+        completedMinutes: null,
+        position: false,
+        onVisit: null,
+      });
+  }, [title, signature, set, position, visitable, completedMinutes]);
 }

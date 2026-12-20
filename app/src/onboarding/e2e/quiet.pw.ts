@@ -7,6 +7,7 @@ import { useUiPrefs } from "../../../../e2e/support/ui.ts";
 import {
   expectStep,
   fakeMic,
+  fromTheReaction,
   noHmr,
   partContinue,
   position,
@@ -22,6 +23,102 @@ test.use({ launchOptions: { args: fakeMic("voice.wav") } });
 test.beforeEach(async ({ request }) => resetData(request, stack.apiURL));
 
 const H = { "x-oak": "1" };
+
+test("the first tutor question is an editable draft with no automatic send", async ({ page, request }) => {
+  await noHmr(page);
+  const sent: string[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "POST" && r.url().endsWith("/api/tutor/chat")) sent.push(r.url());
+  });
+  await fromTheReaction(page, request, stack.apiURL, 6);
+  await reactContinue(page).click();
+  await page.getByTestId("prefs-continue").click();
+  await expectStep(page, "tutor");
+  await page.getByTestId("tutor-ask").click();
+  const box = page.getByTestId("composer");
+  await expect(box).toHaveValue(/I changed the last piano note .* to 6/);
+  await expect(box).toBeFocused();
+  const question = await box.inputValue();
+  await box.fill(`What changed?\n${question}`);
+  await page.getByTestId("tutor-ask").click();
+  await expect(box).toHaveValue(`What changed?\n${question}`);
+  expect(sent).toHaveLength(0);
+});
+
+test("all five styles play a preview, and coming back keeps the chosen band", async ({ page, request }) => {
+  await noHmr(page);
+  const problems = watchErrors(page);
+  await fromTheReaction(page, request, stack.apiURL, 6);
+  for (const id of ["ending-4", "ending-6"]) {
+    await page.getByTestId(id).click();
+    await expect(page.getByTestId(id)).toHaveText("Stop", { timeout: 15_000 });
+  }
+  await expect(page.getByTestId("ending-4")).toHaveAttribute("aria-pressed", "false");
+
+  await reactContinue(page).click();
+  await expectStep(page, "prefs");
+  await expect(page.getByRole("radiogroup", { name: "Style" }).getByRole("radio")).toHaveCount(5);
+  for (const style of ["pop", "indie", "jazz-soul", "funk", "electronic"]) {
+    const preview = page.getByTestId(`preview-${style}`);
+    await preview.click();
+    await expect(preview).toHaveText("Stop", { timeout: 15_000 });
+    await expect(page.getByRole("button", { name: /^Stop the .* style$/ })).toHaveCount(1);
+  }
+  await page.getByTestId("flavour-electronic").click();
+  await page.getByTestId("prefs-continue").click();
+  await expectStep(page, "tutor");
+  await page.getByTestId("onb-back").click();
+  await expectStep(page, "prefs");
+  await expect(page.getByTestId("flavour-electronic")).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByTestId("preview-electronic")).toHaveText("Hear it");
+  expect(problems).toEqual([]);
+});
+
+test("one Quiet mode choice saves my preferences and takes me straight to listening on return", async ({
+  page,
+  request,
+}) => {
+  await noHmr(page);
+  const problems = watchErrors(page);
+  await page.addInitScript(() => {
+    if (!navigator.mediaDevices) return;
+    navigator.mediaDevices.getUserMedia = () => {
+      sessionStorage.setItem("mic-request", "yes");
+      return Promise.reject(Error("no microphone for this test"));
+    };
+  });
+  await fromTheReaction(page, request, stack.apiURL, 6);
+  await reactContinue(page).click();
+  await expectStep(page, "prefs");
+  await page.getByTestId("flavour-electronic").click();
+  await page.getByRole("button", { name: "Play in Quiet mode" }).press("Enter");
+  await expectStep(page, "first-sing");
+  await expect(page.getByTestId("onboarding")).toHaveAttribute("data-quiet", "1");
+  const saved = async () => (await request.get(`${stack.apiURL}/api/onboarding`, { headers: H })).json();
+  await expect.poll(async () => (await saved()).step).toBe("first-sing");
+  const state = await saved();
+  expect(state.firstEdit).toBe(6);
+  expect([...state.skipped].sort()).toEqual(["headphones", "latency", "range", "tutor"]);
+  expect(state.completed).not.toContain("first-sing");
+  const profile = await (await request.get(`${stack.apiURL}/api/profile`, { headers: H })).json();
+  expect(profile.quiet).toBe(true);
+  expect(profile.inputKind).toBe("none");
+  await page.reload();
+  await expectStep(page, "first-sing");
+  await expect(position(page)).toHaveText("Step 6 of 8 · Your first note");
+  await expect(page.getByTestId("onb-back")).toHaveText("Back: Your sound and your week");
+  await page.getByTestId("onb-back").click();
+  await expectStep(page, "prefs");
+  await page.getByTestId("prefs-listen").click();
+  await expectStep(page, "first-sing");
+  await page.getByTestId("first-sing-start").click();
+  await expect(page.getByTestId("first-sing-heard")).toBeVisible({ timeout: 15000 });
+  expect(await page.evaluate(() => sessionStorage.getItem("mic-request"))).toBeNull();
+  await partContinue(page).click();
+  await expectStep(page, "sketch");
+  await expect(page.locator(".cm-content")).toBeVisible({ timeout: 30000 });
+  expect(problems).toEqual([]);
+});
 
 test("Quiet mode: the whole onboarding without a microphone, keyboard only", async ({ page, request }) => {
   await noHmr(page);
@@ -54,7 +151,7 @@ test("Quiet mode: the whole onboarding without a microphone, keyboard only", asy
 
   // No mic: "Set up later" is Quiet mode (said on screen), and the mic never opens.
   await expectStep(page, "mic");
-  await expect(page.getByTestId("onb-back")).toHaveText("Back: Your tutor");
+  await expect(page.getByTestId("onb-back")).toHaveText("Back: Headphones");
   await expect(page.getByText(/Set up later; you can switch the mic on/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Go back to 7. Headphones (skipped)" })).toBeVisible();
   await shootAll(page, "08-mic-ask");
@@ -62,7 +159,8 @@ test("Quiet mode: the whole onboarding without a microphone, keyboard only", asy
   await page.keyboard.press("Enter");
   await expectStep(page, "latency");
   await expect(page.getByTestId("onboarding")).toHaveAttribute("data-quiet", "1");
-  await expect(position(page)).toHaveText("Step 10 of 13 · Timing");
+  await expect(position(page)).toHaveText("Step 9 of 12 · Timing");
+  await expect(page.getByTestId("onb-back")).toHaveText("Back: Microphone");
   await expect(page.getByTestId("latency-sing")).toHaveCount(0);
   await expect(page.getByText("Singing timing is measured when the mic is on")).toBeVisible();
   await expect(page.getByTestId("tap-start")).toBeFocused();
@@ -72,10 +170,16 @@ test("Quiet mode: the whole onboarding without a microphone, keyboard only", asy
 
   // The first note, as a listening step: hear it, learn its name, go on.
   await expectStep(page, "first-sing");
+  await expect(position(page)).toHaveText("Step 10 of 12 · Your first note");
+  await expect(page.getByTestId("onb-back")).toHaveText("Back: Timing");
+  await page.getByTestId("onb-back").click();
+  await expectStep(page, "latency");
+  await page.getByTestId("part-skip").click();
+  await expectStep(page, "first-sing");
   await expect(page.getByTestId("first-sing-start")).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("first-sing-heard")).toBeVisible({ timeout: 10_000 });
-  await expect(page.getByText("That note is 1: home.")).toBeVisible();
+  await expect(page.getByText("You heard C, the home note.")).toBeVisible();
   await expect(partContinue(page)).toBeFocused();
   await shootAll(page, "10-first-note-listening");
   await page.keyboard.press("Enter");
@@ -83,6 +187,23 @@ test("Quiet mode: the whole onboarding without a microphone, keyboard only", asy
   await expectStep(page, "sketch");
   await expect(page.locator('[data-testid="workbench"]')).toBeVisible({ timeout: 30_000 });
   await shootAll(page, "11-sketch");
+  await page.getByTestId("select-melody").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".cm-content")).toBeFocused();
+  await page.keyboard.type("0 ~ 2 ~");
+  await expect(page.locator(".cm-content")).toContainText("[0 ~ 2 ~]");
+  const unheard = page.getByText("Press Play to hear your version before saving.");
+  await expect(unheard).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await expect(unheard).toBeHidden();
+  const compare = page.getByRole("button", { name: "Hear bar 2 before and after" });
+  await expect(page.getByText("Which version leaves a gap at the end?")).toBeVisible();
+  await compare.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("back-to-back-now")).toContainText("Playing before");
+  await expect(page.getByTestId("back-to-back-now")).toContainText("Playing after", { timeout: 10000 });
+  await expect(compare).toBeVisible({ timeout: 10000 });
+  await expect(page.locator(".cm-content")).toContainText("[0 ~ 2 ~]");
   await page.getByTestId("sketch-save").focus();
   await page.keyboard.press("Enter");
   await expectStep(page, "coda");
@@ -92,8 +213,18 @@ test("Quiet mode: the whole onboarding without a microphone, keyboard only", asy
   await expect(page.getByTestId("coda-rows")).toContainText("Heard: that note is home");
   await expect(page.getByTestId("coda-done")).toBeFocused();
   await shootAll(page, "12-coda");
+  await page.getByTestId("onb-back").focus();
   await page.keyboard.press("Enter");
-  await expect(page).toHaveURL(/\/$/, { timeout: 15_000 });
+  await expectStep(page, "sketch");
+  await expect(page.locator(".cm-content")).toContainText("[0 ~ 2 ~]");
+  await page.getByTestId("sketch-save").focus();
+  await page.keyboard.press("Enter");
+  await expectStep(page, "coda");
+  await expect(page.getByTestId("coda-done")).toBeFocused();
+  await page.getByRole("button", { name: "Finish and open Sketch 001 in Studio" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/studio\/[^/]+$/, { timeout: 15_000 });
+  await expect(page.locator(".cm-content")).toContainText("[0 ~ 2 ~]", { timeout: 30000 });
   await expect(page.getByRole("button", { name: /Microphone is live/ })).toHaveCount(0);
 
   const profile = await (await request.get(`${stack.apiURL}/api/profile`, { headers: H })).json();
@@ -103,6 +234,7 @@ test("Quiet mode: the whole onboarding without a microphone, keyboard only", asy
   const onb = await (await request.get(`${stack.apiURL}/api/onboarding`, { headers: H })).json();
   expect([...onb.skipped].sort()).toEqual(["headphones", "latency", "range"]);
   expect(onb.completed).toContain("first-sing");
+  expect(onb.completed).toContain("coda");
   expect(problems).toEqual([]);
 });
 
@@ -115,7 +247,7 @@ test("resumes on the same screen after a reload, and never ahead of the work don
   await page.reload();
   await expectStep(page, "react");
   await page.getByTestId("gate-start").click();
-  await expect(page.getByText("3 plays F, the restless one")).toBeVisible();
+  await expect(page.getByText("3 plays F above a low G")).toBeVisible();
   await reactContinue(page).click();
   await expectStep(page, "prefs");
   await page.getByTestId("flavour-pop").click();
@@ -139,4 +271,66 @@ test("resumes on the same screen after a reload, and never ahead of the work don
   await page.getByRole("button", { name: "Go back to 2. Your first loop (done)" }).click();
   await expectStep(page, "loop");
   expect(problems).toEqual([]);
+});
+
+test("a first edit works with visible controls alone, from the band to the isolated piano", async ({
+  page,
+}, info) => {
+  await noHmr(page);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto("/onboarding/1");
+  await expectStep(page, "welcome");
+  await page.getByTestId("start-sound").click();
+  await expectStep(page, "loop", 60000);
+  const transport = page.getByTestId("transport");
+  const button = (label: string) => page.getByRole("button", { name: label, exact: true });
+  await expect(transport.getByTestId("play-toggle")).toHaveText(/Stop/, { timeout: 20000 });
+  await expect(page.getByTestId("bar-counter")).toHaveText(/Bar \d · Beat \d of 4/);
+  await expect(page.locator('[data-layer="mel"]')).toContainText("Next pass");
+  await page.getByTestId("loop-continue").click({ timeout: 30000 });
+  await expectStep(page, "edit");
+  await transport.getByTestId("play-toggle").click();
+  await expect(transport.getByTestId("play-toggle")).toContainText("Play");
+  await transport.getByTestId("mute-mel").click();
+  await expect(page.getByText("The piano is muted")).toBeVisible();
+  await transport.getByTestId("mute-mel").click();
+  await expect(page.getByText("The piano is muted")).toBeHidden();
+  await button("Select the boxed number").click();
+  await expect(page.getByRole("textbox", { name: "Strudel code" })).toBeFocused();
+  await page.keyboard.type("2");
+  await expect(page.locator(".oak-mark-target")).toHaveText("2");
+  await page.screenshot({ path: info.outputPath("first-note.png") });
+  await button("Play my edit").click();
+  await expectStep(page, "react");
+  const level = () =>
+    page.evaluate(
+      () =>
+        (
+          globalThis as { __oakStrudel?: { master: { level(): { rms: number } } } }
+        ).__oakStrudel?.master.level().rms ?? 0,
+    );
+  await button("Piano alone").click();
+  await expect(button("Bring back the band")).not.toHaveAttribute("aria-pressed");
+  await expect(page.getByTestId("ending-2")).toContainText("Stop");
+  await expect.poll(level).toBeGreaterThan(0.001);
+  await page.getByTestId("ending-4").click();
+  await expect(page.getByTestId("ending-4")).toContainText("Stop");
+  await button("Bring back the band").click();
+  await expect(page.getByTestId("ending-4")).toContainText("Stop");
+  await expect.poll(level).toBeGreaterThan(0.001);
+  await page.screenshot({ path: info.outputPath("compare-endings.png") });
+  await page.getByTestId("ending-4").click();
+  await expect.poll(level).toBeLessThan(0.001);
+  await page
+    .getByTestId("react-actions")
+    .getByRole("button", { name: /Try again/i })
+    .click();
+  await expect(page.getByRole("textbox", { name: "Strudel code" })).toBeFocused();
+  await page.keyboard.type("6");
+  await expect(page.getByTestId("react-reaction")).toBeHidden();
+  await expect(page.getByText("Your last ending used 2")).toBeVisible();
+  await button("Hear and keep the new ending").click();
+  await expect(page.getByTestId("ending-6")).toBeVisible();
+  await reactContinue(page).click();
+  await expectStep(page, "prefs");
 });

@@ -28,7 +28,7 @@ const ladder = (nudge: string, pointer: string, partial: string): HintLadder => 
 
 // ---- One loop, every part: the doo-wop loop of Arranging in Code -----------------------------------------------
 
-const LOOP = 'chord("<C Am F G>").voicing()';
+const LOOP = 'chord("<C Am F G>").dict("triads").anchor("c4").voicing()';
 /** Roots on beats 1, 3 and 4. */
 const ROOTS = 'n("<[0 ~ 0 0] [5 ~ 5 5] [3 ~ 3 3] [4 ~ 4 4]>").scale("C2:major")';
 const TUNE = 'n("<[7 ~ 4 2] [0 ~ 2 ~] [3 ~ 5 3] [4 ~ ~ ~]>").scale("C4:major")';
@@ -52,7 +52,7 @@ function carved(
     hats: 's("hh*8").gain(.4)',
   };
   const tails: Record<string, string> = {
-    chords: '.s("piano")',
+    chords: '.s("piano").gain(.6)',
     bass: '.s("ebass").lpf(600)',
     mel: '.s("piano")',
     drums: "",
@@ -107,8 +107,8 @@ const S5_STARTER = seam('⟪s("hh*8")⟫.gain(.4)');
 // ---- S6: verse, chorus, verse, chorus, with drums; one bar of the second verse happens once ---------------------
 
 const VC_CONSTS = [
-  'const chordsVerse = chord("<C Am F G>").voicing()',
-  'const chordsChorus = chord("<F G C C>").voicing()',
+  'const chordsVerse = chord("<C Am F G>").dict("triads").anchor("c4").voicing()',
+  'const chordsChorus = chord("<F G C C>").dict("triads").anchor("c4").voicing()',
   'const bassVerse = n("<0 5 3 4>").scale("C2:major")',
   'const bassChorus = n("<[3 3 3 3] [4 4 4 4] [0 0 0 0] [0 0 0 0]>").scale("C2:major")',
   `const melVerse = ${TUNE}`,
@@ -121,7 +121,7 @@ const vc = (verse2: string, more: string[] = [], chorus2 = "drumsChorus") =>
     [...VC_CONSTS, ...more],
     [
       `drums: arrange([4, drumsVerse], [4, drumsChorus], [4, ${verse2}], [4, ${chorus2}])`,
-      'chords: arrange([4, chordsVerse], [4, chordsChorus], [4, chordsVerse], [4, chordsChorus]).s("piano")',
+      'chords: arrange([4, chordsVerse], [4, chordsChorus], [4, chordsVerse], [4, chordsChorus]).s("piano").gain(.6)',
       'bass: arrange([4, bassVerse], [4, bassChorus], [4, bassVerse], [4, bassChorus]).s("ebass").lpf(600)',
       'mel: arrange([4, melVerse], [4, melChorus], [4, melVerse], [4, melChorus]).s("piano")',
     ],
@@ -130,7 +130,7 @@ const vc = (verse2: string, more: string[] = [], chorus2 = "drumsChorus") =>
 const FILL_BAR = "[bd hh sd hh sd sd sd sd]";
 const DRUMS_VERSE2 = `const drumsVerse2 = s("<[bd hh sd hh bd hh sd hh]!3 ${FILL_BAR}>").gain(.8)`;
 const ONCE = vc("drumsVerse2", [DRUMS_VERSE2]);
-const S6_STARTER = vc("⟪drumsVerse⟫");
+const S6_STARTER = vc("⟪drumsVerse⟫").replace("\n\ndrums:", "\n⟪⟫\ndrums:");
 
 const NONE = { roll: false, staff: false, keyboard: false } as const;
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
@@ -148,18 +148,20 @@ const rule = (id: string, fn: string, label: string, required: boolean, params =
 });
 // "Clearly fewer notes" is `carved`'s own threshold (CARVED_THIN, a quarter fewer: Oak's call, kept in the rule and
 // never shown as a target; W5, owner item 1).
-const CARVED_RULE = (required: boolean) =>
+const CARVED_RULE = (required: boolean, song = false) =>
   rule(
     "carved",
     "carved",
-    "The fullest section has every part, every other section plays only what it plays at the same place with parts or notes taken out, and at least one section leaves out a part or plays clearly fewer notes",
+    song
+      ? "The fullest section has every part and a thinner one leaves parts or notes out"
+      : "The fullest section has every part, every other section plays only what it plays at the same place with parts or notes taken out, and at least one section leaves out a part or plays clearly fewer notes",
     required,
-    { minDiffer: 2 },
+    { minDiffer: 2, ...(song ? { song: true } : {}) },
   );
 
 export default defineLesson({
   id: "U09.L07",
-  version: 2,
+  version: 5,
   title: "Carve It",
   objective:
     "I can arrange by taking parts away from a loop where everything plays, blur one seam and let one moment happen once.",
@@ -180,7 +182,7 @@ export default defineLesson({
       id: "S1",
       kind: "listen",
       title: "Everything, then less",
-      minutes: 0.5,
+      minutes: 1,
       ui: { panels: ROLL, rollLabels: "degree", initialPanels: ["form"] },
       example: { id: "hook", code: HOOK, bars: 16 },
       exercise: {
@@ -189,13 +191,13 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Listen to both versions of the same four sections. In the second, listen for which parts sit out of the opening, the second section and the end.",
+          "Hear all four parts in one loop. Then listen to the song made from it. When do you first hear all four parts together again?",
         skills: [{ skill: "F06", w: 1 }],
         hints: null,
         tests: [],
         items: [
-          { code: HOOK_FULL, caption: "Every part plays in every section.", bars: 16 },
-          { code: HOOK, caption: "The same loop with parts taken out of three sections.", bars: 16 },
+          { code: HOOK_FULL, caption: "Four bars with drums, chords, bass and tune.", bars: 4 },
+          { code: HOOK, caption: "Sixteen bars built from that loop.", bars: 16 },
         ],
       },
     },
@@ -243,7 +245,7 @@ export default defineLesson({
         hints: ladder(
           "Click each section on the form map and look at which lines have notes on the roll.",
           "In the code, each `arrange()` lists the four sections in order. Count the `silence` entries in the bass's.",
-          "The bass rests where the tune also leaves the song. Only one section has no `silence` anywhere.",
+          "The bass rests in the same two sections as the drums, before the verse and after the chorus. Only one section has no `silence` anywhere.",
         ),
         code: { starter: HOOK },
         mustPlayLoops: 1,
@@ -455,7 +457,7 @@ export default defineLesson({
         version: 1,
         role: "check",
         prompt:
-          "Verse, chorus, verse, chorus: the second verse plays the first one's drums. Write a `drumsVerse2` const and put it in the highlighted place, so the last bar of the second verse, bar 12, plays a drum fill or a stop. Done when that bar is heard once in the whole song.",
+          "Verse, chorus, verse, chorus: the second verse plays the first one's drums. Declare `drumsVerse2` on the highlighted blank line. Use its name in the highlighted part of `arrange()` so bar 12, the last bar of verse two, plays a fill or a stop. Done when that bar is heard once in the whole song.",
         skills: [{ skill: "F06", w: 1 }],
         code: { starter: S6_STARTER },
         reference: { solutions: [ONCE], bars: 16 },
@@ -542,16 +544,16 @@ export default defineLesson({
         kind: "code-make",
         id: "carve-your-song",
         // 3 (W5, owner item 1): the label and the Done-when line drop "a quarter of the notes".
-        version: 3,
+        version: 4,
         role: "practice",
         prompt:
-          "Every part of your song plays in every section, over Oak's drums. Carve it by deleting only: rest parts with `silence`, mask bars, or take notes out of a part, and keep one section whole. Done when at least one section leaves out a part or plays clearly fewer notes.",
+          "Carve this loop over Oak’s drums. Keep the four-bar intro, verse and chorus. Keep the chords, moving bass and tune through both halves of one section. In at least one other section, rest a part with `silence`, mask bars or cut enough notes to hear the difference. Leave the remaining pitches and timing alone.",
         skills: [{ skill: "F06", w: 1 }],
         code: { starter: FULL },
         bars: [16, 32],
         saveAs: "sketch",
         rubric: [
-          CARVED_RULE(true),
+          CARVED_RULE(true, true),
           rule(
             "seam",
             "staggered-boundary",
@@ -565,8 +567,7 @@ export default defineLesson({
           }),
           rule("arc", "arc", "The fullest section has a thinner section before it and after it", false),
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{label}: not yet. {detail}." },
         hints: ladder(
           "Choose the section that keeps every part. Each of the others loses something.",
           "Write `[4, silence]` for a part in a section, or `.mask()` on its const there. Thinning notes is fine too, as long as you add none.",
@@ -611,7 +612,7 @@ export default defineLesson({
                   `const melChorus = ${TUNE}`,
                 ],
                 [
-                  'chords: arrange([4, chordsIntro], [4, chordsVerse], [4, chordsChorus], [4, chordsVerse2], [4, chordsChorus]).s("piano")',
+                  'chords: arrange([4, chordsIntro], [4, chordsVerse], [4, chordsChorus], [4, chordsVerse2], [4, chordsChorus]).s("piano").gain(.6)',
                   'bass: arrange([4, silence], [4, bassVerse], [4, bassChorus], [4, bassVerse2], [4, bassChorus]).s("ebass").lpf(600)',
                   'mel: arrange([4, silence], [4, silence], [4, melChorus], [4, silence], [4, melChorus]).s("piano")',
                 ],
@@ -639,6 +640,18 @@ export default defineLesson({
                 mel: { Intro: 'n("<[9 ~ 7 ~] [7 ~ 5 ~] [8 ~ 6 ~] [6 ~ ~ ~]>").scale("C4:major")' },
               }),
             },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the chords are missing even from the fullest section",
+            response: { code: CARVED.replace(/^chords: .*$/m, "") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "a new note in place of the moving tune",
+            response: { code: CARVED.replaceAll(TUNE, 'note("c4")') },
             expect: "fail",
             feedback: ["rubric.unmet"],
           },

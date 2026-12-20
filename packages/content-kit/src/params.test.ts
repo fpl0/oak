@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { toIssueView } from "./issue-view.ts";
+import { diagnosticMessage, toIssueView } from "./issue-view.ts";
 import {
   collectParamRefs,
   drawExerciseParams,
@@ -239,6 +239,26 @@ describe("hint rungs and the grade view (contracts §5.3, §10.5)", () => {
     },
   };
   const secrets = (view: unknown): string => JSON.stringify(view);
+
+  test("a stored cue with only a bar and beat is used only if it identifies one finding", () => {
+    const melody = result.diagnostics[1];
+    if (!melody) throw Error("missing tune");
+    const bass = { ...melody, where: { ...melody.where, track: "bass" } };
+    const pair = { ...result, diagnostics: [melody, bass] };
+    expect(diagnosticMessage(result, melody)).toBe(result.messages[1]?.text ?? null);
+    expect(diagnosticMessage(pair, melody)).toBeNull();
+    expect(diagnosticMessage(pair, bass)).toBeNull();
+    const precise = {
+      ...pair,
+      messages: [
+        ...pair.messages,
+        { id: bass.id, where: { bar: 1, beat: 4, track: "bass" }, text: "Move the bass down." },
+        { id: melody.id, where: { bar: 1, beat: 4, track: "mel" }, text: "4 more" },
+      ],
+    };
+    expect(diagnosticMessage(precise, melody)).toBeNull();
+    expect(diagnosticMessage(precise, bass)).toBe("Move the bass down.");
+  });
 
   test("rungs 0 and 1: where and how many, plus the learner's own lint in full", () => {
     for (const rung of [0, 1] as const) {

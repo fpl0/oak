@@ -11,6 +11,12 @@
 //      qualities, then numerals) and the release (a seeded take); the album's X1 track names the song in its liner
 //      notes.
 import { expect, type Page, test } from "@playwright/test";
+import {
+  // Day 1 saves the loop and the landing with one placeholder melody note.
+  C2_CHORDS,
+  // Day 2 keeps those chords and adds the opening shape in bars 1–6.
+  C2_FULL,
+} from "../../app/src/capstone/e2e/c2-pieces.ts";
 import { seedTake } from "../../app/src/capstone/e2e/seeded-take.ts";
 import { fakeMic } from "../../app/src/onboarding/e2e/helpers.ts";
 import auraLee from "../../content/repertoire/aura-lee/song.ts";
@@ -20,12 +26,6 @@ import { doneForToday, sessionState, setCapstoneCode, skipWarmup, startSession, 
 
 test.use({ launchOptions: { args: fakeMic("voice.wav") }, permissions: ["microphone"] });
 test.describe.configure({ mode: "serial" });
-
-// Checked with @oak/grader against the C2 brief (content/capstones.ts; C major, 96 BPM; the capstone suite's
-// pieces): the axis loop I V vi IV twice round, then V–I with the melody landing on 1.
-const LOOP = '"<[0,2,4] [4,6,8] [5,7,9] [3,5,7] [0,2,4] [4,6,8] [4,6,8] [0,2,4]>"';
-const C2_CHORDS = `setcpm(96/4)\n\nchords: n(${LOOP}).scale("C3:major").s("piano")\nmelody: n("<0 ~ ~ ~ ~ ~ ~ ~>").scale("C4:major").s("piano")`;
-const C2_FULL = `setcpm(96/4)\n\nchords: n(${LOOP}).scale("C3:major").s("piano")\nmelody: n("<[4 4 2 ~] [4 4 1 ~] [5 5 2 ~] [3 3 0 ~] [4 4 2 ~] [4 4 1 ~] [4 4 1 ~] [0@4]>").scale("C4:major").s("piano")`;
 
 interface Sessions {
   sessions: {

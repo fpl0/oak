@@ -1,8 +1,5 @@
-// Honest NavRail states (Wave 4). Two destinations open properly only later in the course: the Transcription Gym
-// starts with U07 (`tb.feature.transcribe`, granted at U07.L01) and the album gets its first track with the first
-// capstone session (`tb.feature.album`, granted when C0.S1 starts). Before that the rail shows the item quieter,
-// with a small lock and a tooltip that says when it opens. Neither is ever gated (contracts §7.6 rule 6): the
-// page stays reachable, by click and by `G R` / `G A`. Pure, so the rule is unit-tested (nav-state.test.ts).
+// The guided gym begins at U07. The Album is already available through
+// Studio, even before a learner releases a course project.
 import type { NavId } from "../../lib/nav.ts";
 
 export interface NavGate {
@@ -14,7 +11,6 @@ export interface NavGate {
 
 export const NAV_GATES: Readonly<Partial<Record<NavId, NavGate>>> = {
   transcribe: { unlock: "tb.feature.transcribe", opens: "the Transcription Gym opens with U07 · Melody" },
-  album: { unlock: "tb.feature.album", opens: "your first track arrives with your first capstone" },
 };
 
 export interface NavItemState {

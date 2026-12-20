@@ -21,7 +21,7 @@ import {
 import type { SongCellOwner, SongView, SongViewCell, SongViewPart, SongViewSection } from "./model.ts";
 import { songPartTones } from "./part-tones.ts";
 import { subscribeFrames, useSongPlayState } from "./player.ts";
-import { whereWords } from "./surfaces-model.ts";
+import { cellsSentence } from "./surfaces-model.ts";
 import "./song.css";
 
 export interface SongGridProps {
@@ -65,24 +65,94 @@ const matches = (f: string | ((id: string) => boolean), id: string) =>
   typeof f === "function" ? f(id) : f === id;
 
 /**
- * The narrowest a section's column gets, in px: a one-bar section in a long song would otherwise be a sliver a few
- * px wide, too thin to see today's block in it or to read its letter.
+ * The narrowest a section's column gets in compact mode, in px: wide enough to read clean section abbreviations
+ * ("Vrs", "Pre", "Ch", "Br", "Out", "End") without falling back to cryptic single letters.
  */
-export const MIN_SECTION_PX = 14;
+export const MIN_SECTION_PX = 24;
+/** The narrowest a section's column gets in non-compact grids, wide enough for full labels or clean abbreviations. */
+export const MIN_FULL_SECTION_PX = 56;
 
-/** The grid's section tracks: one per section, as wide as its bars, never under MIN_SECTION_PX. */
-export function sectionTracks(sections: readonly Pick<SongViewSection, "bars">[]): string {
-  return sections.map((s) => `minmax(${MIN_SECTION_PX}px, ${Math.max(1, s.bars)}fr)`).join(" ");
+/** Target inner width of the compact sidebar song card (`SongCard`) at 1280×800, in px. */
+const COMPACT_FIT_PX = 268;
+/** Target inner width of the full song strip/grid section area at 1280×800, in px. */
+const FULL_FIT_PX = 720;
+
+function sectionMinPx(
+  sections: readonly Pick<SongViewSection, "bars">[],
+  bars: number,
+  compact = false,
+): number {
+  const n = sections.length;
+  const gap = 2;
+  if (compact) {
+    return n > 0 && n * MIN_SECTION_PX + Math.max(0, n - 1) * gap > COMPACT_FIT_PX
+      ? Math.max(12, Math.floor((COMPACT_FIT_PX - Math.max(0, n - 1) * gap) / n))
+      : MIN_SECTION_PX;
+  }
+  if (n > 0 && n * MIN_FULL_SECTION_PX + Math.max(0, n - 1) * gap > FULL_FIT_PX) {
+    const fullMin = Math.max(26, Math.floor((FULL_FIT_PX - Math.max(0, n - 1) * gap) / n));
+    return bars <= 1 ? Math.min(fullMin, 24) : fullMin;
+  }
+  return MIN_FULL_SECTION_PX;
 }
+
+/** The grid's section tracks: one per section, as wide as its bars, never under the mode's minimum width. */
+export function sectionTracks(sections: readonly Pick<SongViewSection, "bars">[], compact = false): string {
+  return sections
+    .map((s) => `minmax(${sectionMinPx(sections, s.bars, compact)}px, ${Math.max(1, s.bars)}fr)`)
+    .join(" ");
+}
+
+/**
+ * Clean readable abbreviations used when a named section's full label doesn't fit, avoiding awkward mid-word clips
+ * ("Bri…", "Ball…", "Intrc") and cryptic single-letter fallbacks once section terms are unlocked.
+ */
+const CLEAN_ABBREV: Readonly<Record<string, string>> = {
+  Intro: "Int",
+  Verse: "Vrs",
+  "Pre-chorus": "Pre",
+  Chorus: "Ch",
+  Bridge: "Br",
+  Turn: "Trn",
+  Break: "Brk",
+  Vamp: "Vmp",
+  Ballad: "Bal",
+  Solo: "Sol",
+  Outro: "Out",
+  End: "End",
+  Head: "Hd",
+  Lift: "Lft",
+  Drive: "Drv",
+};
+
+/** Shorter two-character abbreviations for ultra-narrow compact columns (e.g., 18-section jazz forms). */
+const TIGHT_ABBREV: Readonly<Record<string, string>> = {
+  Intro: "In",
+  Verse: "Vr",
+  "Pre-chorus": "Pr",
+  Chorus: "Ch",
+  Bridge: "Br",
+  Turn: "Tn",
+  Break: "Bk",
+  Vamp: "Vm",
+  Ballad: "Bl",
+  Solo: "So",
+  Outro: "Ou",
+  End: "En",
+  Head: "Hd",
+  Lift: "Lf",
+  Drive: "Dr",
+};
 
 /** What a section header shows in a column `width` px wide. */
 export interface HeadText {
   text: string;
   /**
-   * What the text is: the whole label, the start of the name cut short ("Bri…", its full name in the title and the
-   * accessible name), or the section's letter (only in the narrowest columns).
+   * What the text is: the whole label, a clean abbreviation ("Pre", "Ch"), the start of the name cut short
+   * ("Bri…", its full name in the title and the accessible name), or the section's letter (only in the narrowest
+   * columns).
    */
-  form: "label" | "cut" | "letter";
+  form: "label" | "abbrev" | "cut" | "letter";
   /** The text is not the label: it stands for a name ("Bri…" or "C" for "Bridge"). */
   letterForName: boolean;
   /** Set in the header's smaller type (a name that fits only at that size, a cut name, a letter with no padding). */
@@ -104,6 +174,10 @@ export interface HeadOpts {
    * (`headTexts` works it out; at least 3).
    */
   minCut?: number;
+  /** Allow clean abbreviations ("Pre", "Ch") before mid-word ellipsis; defaults to true. */
+  allowAbbrev?: boolean;
+  /** Allow two-character abbreviations ("Vr", "Ou", "En") in ultra-narrow compact columns; defaults to true. */
+  allowTightAbbrev?: boolean;
   /** How wide a text is in a header type (default: measured in the page's font, else estimated). */
   measure?(text: string, type: "full" | "small" | "cut" | "compact"): number;
 }
@@ -139,7 +213,7 @@ export function measureHead(text: string, type: HeadType): number | null {
   const t = TYPE[type];
   canvas.font = `${t.weight} ${t.px}px ${uiFont}`;
   const w = canvas.measureText(text).width;
-  return Number.isFinite(w) && w > 0 ? w : null;
+  return Number.isFinite(w) && w > 0 ? Math.ceil(w) : null;
 }
 
 /** `text`'s width in px at a header type: measured, else estimated (about 0.58em a character, 0.78em the ellipsis). */
@@ -176,7 +250,8 @@ export function headText(
       width >= textW + (icon ? ICON_PX : 0) + 5 + String(s.startBar + 1).length * 7 + 4;
     return { icon, bars };
   };
-  const fullW = measure(s.label, full) + TYPE[full].pad;
+  const fullPad = opts.compact ? TYPE.compact.pad + 4 : TYPE[full].pad;
+  const fullW = measure(s.label, full) + fullPad;
   if (width >= fullW)
     return {
       text: s.label,
@@ -197,6 +272,33 @@ export function headText(
       ...extras(smallW, true),
     };
   if (named) {
+    const abbrev = opts.allowAbbrev !== false ? CLEAN_ABBREV[s.label] : undefined;
+    if (abbrev) {
+      const abbrevW = measure(abbrev, cut) + TYPE[cut].pad;
+      const fits = width >= abbrevW;
+      if (!fits && opts.allowTightAbbrev !== false) {
+        const tightAbbrev = TIGHT_ABBREV[s.label];
+        if (tightAbbrev && tightAbbrev !== abbrev) {
+          const tightW = measure(tightAbbrev, cut) + 2;
+          return {
+            text: tightAbbrev,
+            form: "abbrev",
+            letterForName: true,
+            small: true,
+            tight: width < tightW,
+            ...extras(width >= tightW ? tightW : measure(tightAbbrev, cut), false),
+          };
+        }
+      }
+      return {
+        text: abbrev,
+        form: "abbrev",
+        letterForName: true,
+        small: true,
+        tight: !fits,
+        ...extras(fits ? abbrevW : measure(abbrev, cut), false),
+      };
+    }
     const least = Math.max(MIN_CUT, opts.minCut ?? 0);
     for (let keep = s.label.length - 1; keep >= least; keep--) {
       const text = `${s.label.slice(0, keep).trimEnd()}…`;
@@ -240,9 +342,28 @@ export function headTexts(
   opts: (s: Pick<SongViewSection, "label">, i: number) => HeadOpts = () => ({}),
 ): HeadText[] {
   const labels = [...new Set(sections.map((s) => s.label))];
-  const heads = sections.map((s, i) =>
-    headText(s, widths[i] ?? 0, { ...opts(s, i), minCut: minCutOf(s.label, labels) }),
-  );
+  const heads = sections.map((s, i) => {
+    const abbrev = CLEAN_ABBREV[s.label];
+    const allowAbbrev =
+      !abbrev ||
+      !labels.some((other) => other !== s.label && (other === abbrev || CLEAN_ABBREV[other] === abbrev));
+    const tightAbbrev = TIGHT_ABBREV[s.label];
+    const allowTightAbbrev =
+      !tightAbbrev ||
+      !labels.some(
+        (other) =>
+          other !== s.label &&
+          (other === tightAbbrev ||
+            CLEAN_ABBREV[other] === tightAbbrev ||
+            TIGHT_ABBREV[other] === tightAbbrev),
+      );
+    return headText(s, widths[i] ?? 0, {
+      ...opts(s, i),
+      minCut: minCutOf(s.label, labels),
+      allowAbbrev,
+      allowTightAbbrev,
+    });
+  });
   const clashes = (text: string, label: string, skip: number) =>
     sections.some((o, j) => j !== skip && o.label !== label && (o.label === text || heads[j]?.text === text));
   sections.forEach((s, i) => {
@@ -298,9 +419,20 @@ export function useSectionWidths(sections: readonly Pick<SongViewSection, "bars"
   return { grid, heads, widths };
 }
 
-/** A section's width before the grid is measured: its share of a typical grid. */
-export const estimatedWidth = (s: Pick<SongViewSection, "bars">, total: number, compact: boolean) =>
-  (Math.max(1, s.bars) / total) * (compact ? 320 : 640);
+/** A section's width before the grid is measured: its share of a typical grid, never under its track min. */
+export const estimatedWidth = (
+  s: Pick<SongViewSection, "bars">,
+  total: number,
+  compact: boolean,
+  sections?: readonly Pick<SongViewSection, "bars">[],
+) => {
+  const minPx = sections
+    ? sectionMinPx(sections, s.bars, compact)
+    : compact
+      ? MIN_SECTION_PX
+      : MIN_FULL_SECTION_PX;
+  return Math.max(minPx, (Math.max(1, s.bars) / total) * (compact ? COMPACT_FIT_PX : 640));
+};
 
 /** How a block is drawn for its state: the class and the style every song grid gives it. */
 export function cellLook(
@@ -324,26 +456,23 @@ export function cellLook(
 }
 
 /** The plain-words summary of the grid, for screen readers. */
-export function gridSummary(view: SongView, todayWord = "Today"): string {
-  const say = (owner: SongViewCell["owner"]) => {
-    const out: string[] = [];
-    for (const p of view.parts) {
-      // The sections said as every song sentence says them (`whereWords`): "in B" alone reads as the key of B.
-      const where = view.sections.filter((s) =>
-        view.cells.some((c) => c.part === p.id && c.section === s.id && c.owner === owner),
-      );
-      if (where.length > 0) out.push(`${p.name} in ${whereWords(view, where)}`);
-    }
-    return out;
-  };
-  const yours = say("yours");
-  const today = say("today");
-  const parts = [
-    yours.length > 0 ? `Yours: ${yours.join("; ")}.` : "Oak plays every part.",
-    today.length > 0 ? `${todayWord}: ${today.join("; ")}.` : "",
-    yours.length > 0 || today.length > 0 ? "Oak plays the rest." : "",
-  ];
-  return parts.filter(Boolean).join(" ");
+export function gridSummary(view: SongView, todayWord = "Today", todaySaved = false): string {
+  const say = (filter: (c: SongViewCell) => boolean) =>
+    cellsSentence(
+      view,
+      view.cells.filter(filter).map((c) => `${c.part}@${c.section}`),
+    );
+  const yours = say((c) => c.owner === "yours");
+  const today = say((c) => c.owner === "today");
+  const rests = say((c) => c.rests);
+  const oak = view.cells.some((c) => c.owner === "oak" && !c.rests);
+  const parts: string[] = [];
+  if (today) parts.push(todaySaved ? `You saved ${today}.` : `${todayWord} you work on ${today}.`);
+  if (yours) parts.push(`Your saved parts include ${yours}.`);
+  if (rests) parts.push(`Silent blocks include ${rests}.`);
+  if (oak)
+    parts.push(today || yours ? "Oak supplies the remaining parts." : "Oak supplies all sounding parts.");
+  return parts.join(" ");
 }
 
 /**
@@ -462,14 +591,14 @@ export function SongGrid({
   const offset = compact ? 1 : 2;
   const cols: CSSProperties = {
     gridTemplateColumns: compact
-      ? sectionTracks(view.sections)
-      : `fit-content(${rowControls ? "13.25rem" : "10rem"}) ${sectionTracks(view.sections)}`,
+      ? sectionTracks(view.sections, true)
+      : `fit-content(${rowControls ? "13.25rem" : "10rem"}) ${sectionTracks(view.sections, false)}`,
   };
   const tones = songPartTones(view.parts);
   const { grid, heads, widths } = useSectionWidths(view.sections);
   const texts = headTexts(
     view.sections,
-    view.sections.map((s, i) => widths?.[i] ?? estimatedWidth(s, total, compact)),
+    view.sections.map((s, i) => widths?.[i] ?? estimatedWidth(s, total, compact, view.sections)),
     (_, i) => ({ compact, showBars, looping: loopSection === view.sections[i]?.id }),
   );
   const cellOf = (part: string, section: string) =>
@@ -489,159 +618,173 @@ export function SongGrid({
 
   return (
     <figure className={clsx("m-0 flex min-w-0 flex-col gap-1.5", className)} data-testid={testId}>
-      <div
-        ref={grid}
-        className={clsx("relative grid min-w-0", compact ? "gap-x-px gap-y-[3px]" : "gap-x-0.5 gap-y-1")}
-        style={cols}
-      >
-        {/* the section headers */}
-        {!compact && <span aria-hidden className="row-start-1" />}
-        {view.sections.map((s, i) => {
-          const looping = loopSection === s.id;
-          const head = texts[i] as HeadText;
-          const name = `${headName(s, head)}${showBars ? `, ${barsWords(s)}` : ""}`;
-          const inner = (
-            <>
-              <span className={clsx("min-w-0", !head.tight && "truncate")}>{head.text}</span>
-              {head.bars && (
-                // After a hairline, so a bar number never reads as part of the name ("A 5").
-                <span
-                  aria-hidden
-                  className="shrink-0 border-l border-text-3/40 pl-1 text-[0.6875rem] leading-none font-normal text-text-3 tabular-nums"
-                >
-                  {s.startBar + 1}
-                </span>
-              )}
-              {head.icon && <Repeat aria-hidden className="size-3 shrink-0 text-accent" strokeWidth={2.25} />}
-            </>
-          );
-          const common = {
-            ref: (el: HTMLElement | null) => {
-              heads.current[i] = el;
-            },
-            "data-section": s.id,
-            "data-bars": s.bars,
-            "data-today": s.today ? "1" : "0",
-            "data-playing": playingSection === s.id ? "1" : "0",
-            title: name,
-            style: { gridColumn: offset + i, gridRow: 1 },
-          } as const;
-          const look = clsx(
-            "relative flex min-w-0 items-center gap-1 overflow-hidden text-left",
-            compact
-              ? "h-4 justify-center rounded-[3px] text-[0.625rem] font-semibold text-text-3"
-              : // One size class only: two arbitrary font sizes on one element resolve by stylesheet order.
-                clsx(
-                  "h-7 rounded-control font-medium text-text-2",
-                  head.small ? "text-[0.6875rem]" : "text-[0.8125rem]",
-                ),
-            head.tight
-              ? "justify-center px-0"
-              : compact || head.form === "cut"
-                ? "px-0.5"
-                : head.small
-                  ? "px-1"
-                  : "px-1.5",
-            // Today's section is marked in the header too, so a one-bar today column is easy to find.
-            s.today
-              ? compact
-                ? "bg-accent/15 text-text"
-                : "bg-accent/10 text-text"
-              : !compact && "bg-surface-2",
-            looping && "shadow-[inset_0_0_0_1.5px_var(--oak-accent)] text-text",
-          );
-          return onLoop ? (
-            <button
-              key={s.id}
-              type="button"
-              {...common}
-              aria-pressed={looping}
-              aria-label={`${looping ? "Stop looping" : "Loop"} ${name}`}
-              onClick={() => onLoop(looping ? null : s)}
-              className={clsx(look, "transition-colors duration-150 hover:bg-text/[0.08]")}
-            >
-              {inner}
-            </button>
-          ) : (
-            <span key={s.id} {...common} className={look}>
-              {inner}
-            </span>
-          );
-        })}
-
-        {/* one row per part */}
-        {view.parts.map((p, row) => {
-          const tone = tones.get(p.id) as string;
-          const quiet = silent?.(p) === true;
-          return (
-            <div key={p.id} className="contents" data-part={p.id} data-silent={quiet ? "1" : undefined}>
-              {!compact && (
-                <div
-                  className="flex min-w-0 items-center gap-1.5 pr-2"
-                  style={{ gridColumn: 1, gridRow: row + 2 }}
-                >
+      <div className={clsx("min-w-0 overflow-x-auto overflow-y-hidden", !compact && "py-0.5")}>
+        <div
+          ref={grid}
+          className={clsx("relative grid min-w-0", compact ? "gap-x-0.5 gap-y-[3px]" : "gap-x-0.5 gap-y-1")}
+          style={cols}
+        >
+          {/* the section headers */}
+          {!compact && <span aria-hidden className="row-start-1" />}
+          {view.sections.map((s, i) => {
+            const looping = loopSection === s.id;
+            const head = texts[i] as HeadText;
+            const repeats = view.sections.filter((other) => other.label === s.label);
+            const which = repeats.length > 1 ? `, ${repeats.indexOf(s) + 1} of ${repeats.length}` : "";
+            const name = `${headName(s, head)}${showBars ? `, ${barsWords(s)}` : which}`;
+            const inner = (
+              <>
+                <span className={clsx(head.tight ? "shrink-0" : "min-w-0 truncate")}>{head.text}</span>
+                {head.bars && (
+                  // After a hairline, so a bar number never reads as part of the name ("A 5").
                   <span
                     aria-hidden
-                    className={clsx("size-2 shrink-0 rounded-full", quiet && "opacity-35")}
-                    style={{ background: tone }}
-                  />
-                  <span
-                    className={clsx(
-                      "line-clamp-2 min-w-0 flex-1 text-[0.8125rem] leading-tight break-words",
-                      quiet ? "text-text-3 line-through" : "text-text-2",
-                    )}
-                    title={p.name}
-                    data-testid="song-part-name"
+                    className="shrink-0 border-l border-text-3/40 pl-1 text-[0.6875rem] leading-none font-normal text-text-3 tabular-nums"
                   >
-                    {p.name}
+                    {s.startBar + 1}
                   </span>
-                  {rowControls?.(p)}
-                </div>
-              )}
-              {view.sections.map((s, i) => {
-                const c = cellOf(p.id, s.id);
-                const owner = c?.owner ?? "oak";
-                const key = `${p.id}@${s.id}`;
-                const order = freshOrder.get(key);
-                const rests = owner === "oak" && c?.rests === true;
-                const drawn = cellLook(owner, rests, tone, tintOak, todaySaved);
-                return (
-                  <span
-                    key={s.id}
-                    aria-hidden
-                    data-cell={key}
-                    data-owner={owner}
-                    data-rests={rests ? "1" : undefined}
-                    data-playing={playingSection === s.id ? "1" : "0"}
-                    className={clsx(
-                      "oak-song-cell relative min-w-0 self-center",
-                      compact ? "h-1.5 rounded-[2px]" : "h-[1.125rem] rounded-[4px]",
-                      drawn.className,
-                      quiet && "opacity-35",
-                      order !== undefined && "oak-song-fresh",
-                    )}
-                    style={{
-                      gridColumn: offset + i,
-                      gridRow: row + 2,
-                      ...drawn.style,
-                      ...(order !== undefined ? ({ "--i": order } as CSSProperties) : {}),
-                    }}
-                  />
-                );
-              })}
-            </div>
-          );
-        })}
+                )}
+                {head.icon && (
+                  <Repeat aria-hidden className="size-3 shrink-0 text-accent" strokeWidth={2.25} />
+                )}
+              </>
+            );
+            const common = {
+              ref: (el: HTMLElement | null) => {
+                heads.current[i] = el;
+              },
+              "data-section": s.id,
+              "data-bars": s.bars,
+              "data-today": s.today ? "1" : "0",
+              "data-playing": playingSection === s.id ? "1" : "0",
+              title: name,
+              style: { gridColumn: offset + i, gridRow: 1 },
+            } as const;
+            const colW = widths?.[i] ?? estimatedWidth(s, total, compact, view.sections);
+            const look = clsx(
+              "relative flex min-w-0 items-center overflow-hidden text-left",
+              compact
+                ? clsx(
+                    "h-4 justify-center rounded-[3px] leading-none font-semibold text-text-3",
+                    colW < 17
+                      ? "text-[0.5rem] tracking-[-0.03em]"
+                      : head.tight
+                        ? "text-[0.5625rem] tracking-[-0.02em]"
+                        : "text-[0.625rem]",
+                  )
+                : // One size class only: two arbitrary font sizes on one element resolve by stylesheet order.
+                  clsx(
+                    "h-7 gap-1 rounded-control font-medium text-text-2",
+                    head.small ? "text-[0.6875rem]" : "text-[0.8125rem]",
+                  ),
+              head.tight
+                ? "justify-center px-[1px]"
+                : compact || head.form === "cut" || head.form === "abbrev"
+                  ? "px-0.5"
+                  : head.small
+                    ? "px-1"
+                    : "px-1.5",
+              // Today's section is marked in the header too, so a one-bar today column is easy to find.
+              s.today
+                ? compact
+                  ? "bg-accent/15 text-text"
+                  : "bg-accent/10 text-text"
+                : !compact && "bg-surface-2",
+              looping && "shadow-[inset_0_0_0_1.5px_var(--oak-accent)] text-text",
+            );
+            return onLoop ? (
+              <button
+                key={s.id}
+                type="button"
+                {...common}
+                aria-pressed={looping}
+                aria-label={`${looping ? "Stop looping" : "Loop"} ${name}`}
+                onClick={() => onLoop(looping ? null : s)}
+                className={clsx(look, "transition-colors duration-150 hover:bg-text/[0.08]")}
+              >
+                {inner}
+              </button>
+            ) : (
+              <span key={s.id} {...common} className={look}>
+                {inner}
+              </span>
+            );
+          })}
 
-        <Playhead
-          sections={view.sections}
-          heads={heads}
-          widths={widths}
-          total={total}
-          bar={playheadBar}
-          follows={follows}
-          style={{ gridColumn: `${offset} / -1`, gridRow: `1 / ${view.parts.length + 2}` }}
-        />
+          {/* one row per part */}
+          {view.parts.map((p, row) => {
+            const tone = tones.get(p.id) as string;
+            const quiet = silent?.(p) === true;
+            return (
+              <div key={p.id} className="contents" data-part={p.id} data-silent={quiet ? "1" : undefined}>
+                {!compact && (
+                  <div
+                    className="flex min-w-0 items-center gap-1.5 pr-2"
+                    style={{ gridColumn: 1, gridRow: row + 2 }}
+                  >
+                    <span
+                      aria-hidden
+                      className={clsx("size-2 shrink-0 rounded-full", quiet && "opacity-35")}
+                      style={{ background: tone }}
+                    />
+                    <span
+                      className={clsx(
+                        "line-clamp-2 min-w-0 flex-1 text-[0.8125rem] leading-tight break-words",
+                        quiet ? "text-text-3 line-through" : "text-text-2",
+                      )}
+                      title={p.name}
+                      data-testid="song-part-name"
+                    >
+                      {p.name}
+                    </span>
+                    {rowControls?.(p)}
+                  </div>
+                )}
+                {view.sections.map((s, i) => {
+                  const c = cellOf(p.id, s.id);
+                  const owner = c?.owner ?? "oak";
+                  const key = `${p.id}@${s.id}`;
+                  const order = freshOrder.get(key);
+                  const rests = owner === "oak" && c?.rests === true;
+                  const drawn = cellLook(owner, rests, tone, tintOak, todaySaved);
+                  return (
+                    <span
+                      key={s.id}
+                      aria-hidden
+                      data-cell={key}
+                      data-owner={owner}
+                      data-rests={rests ? "1" : undefined}
+                      data-playing={playingSection === s.id ? "1" : "0"}
+                      className={clsx(
+                        "oak-song-cell relative min-w-0 self-center",
+                        compact ? "h-1.5 rounded-[2px]" : "h-[1.125rem] rounded-[4px]",
+                        drawn.className,
+                        quiet && "opacity-35",
+                        order !== undefined && "oak-song-fresh",
+                      )}
+                      style={{
+                        gridColumn: offset + i,
+                        gridRow: row + 2,
+                        ...drawn.style,
+                        ...(order !== undefined ? ({ "--i": order } as CSSProperties) : {}),
+                      }}
+                    />
+                  );
+                })}
+              </div>
+            );
+          })}
+
+          <Playhead
+            sections={view.sections}
+            heads={heads}
+            widths={widths}
+            total={total}
+            bar={playheadBar}
+            follows={follows}
+            style={{ gridColumn: `${offset} / -1`, gridRow: `1 / ${view.parts.length + 2}` }}
+          />
+        </div>
       </div>
       <figcaption className={clsx(!legend && "sr-only")}>
         {legend && (
@@ -655,7 +798,7 @@ export function SongGrid({
           />
         )}
         <span className="sr-only" data-testid="song-grid-summary">
-          {gridSummary(view, todayWord)}
+          {gridSummary(view, todayWord, todaySaved)}
         </span>
       </figcaption>
     </figure>
@@ -742,7 +885,7 @@ function Playhead({
       <span
         ref={line}
         data-testid="song-playhead"
-        className="oak-song-playhead absolute -top-0.5 -bottom-0.5 w-0.5 -translate-x-1/2 rounded-full"
+        className="oak-song-playhead absolute inset-y-0 w-0.5 -translate-x-1/2 rounded-full"
         style={{
           opacity: fixed ? 1 : 0,
           left: fixed ? `${((bar + 0.5) / total) * 100}%` : "0%",

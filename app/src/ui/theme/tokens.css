@@ -22,6 +22,7 @@
   --oak-link: #1d7444;
   /* ux §7.2 lists #B4532A; darkened a step for AA (4.5:1) as small text on --oak-bg and --oak-surface-2. */
   --oak-issue: #a84c25;
+  --oak-on-issue: #ffffff;
   --oak-lane-in: rgba(29, 116, 68, 0.06);
   --oak-danger: #a4262c;
   --oak-on-danger: #ffffff;
@@ -48,7 +49,7 @@
   --oak-code-caret: #1d7444;
   --oak-code-gutter: #85858c;
   --oak-code-active-line: rgba(23, 23, 26, 0.04);
-  --oak-code-selection: rgba(29, 116, 68, 0.2);
+  --oak-code-selection: rgba(29, 116, 68, 0.3);
   /* Wave 7: the illustrated Oak (app/src/map/illustrated) draws with these, mirrored in palette.ts TREE_COLOURS for
      its SVG (tested equal in theme.test.ts). Chrome tokens where the tree shares a meaning (paper, ground, ink,
      accent, issue, the acorn's amber); wood, grain and the practising leaf are the tree's own. Every leaf fill
@@ -80,6 +81,7 @@
   --oak-accent-2: #e0a54a;
   --oak-link: #7fdca0;
   --oak-issue: #f0895c;
+  --oak-on-issue: #0e0e10;
   --oak-lane-in: rgba(114, 212, 148, 0.06);
   /* Lifted from #E5484D for AA as text on --oak-surface-2 (danger chips, "Delete" labels). */
   --oak-danger: #ec6468;
@@ -108,7 +110,7 @@
   --oak-code-caret: #72d494;
   --oak-code-gutter: #86868e;
   --oak-code-active-line: rgba(237, 237, 238, 0.04);
-  --oak-code-selection: rgba(114, 212, 148, 0.22);
+  --oak-code-selection: rgba(114, 212, 148, 0.34);
   --oak-tree-bg: var(--oak-surface);
   --oak-tree-ground: var(--oak-surface-2);
   --oak-tree-wood: #887460;

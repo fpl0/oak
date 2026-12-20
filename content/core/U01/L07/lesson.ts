@@ -53,7 +53,7 @@ const FILL_LAST: string[][] = GROOVES.flatMap((a) =>
 
 export default defineLesson({
   id: "U01.L07",
-  version: 4,
+  version: 8,
   title: "Four-Bar Phrases & Fills",
   objective: "I can write a four-bar drum phrase with < > and end it with a fill.",
   key: { tonic: "C", mode: "major" },
@@ -82,6 +82,7 @@ export default defineLesson({
         skills: [{ skill: "R04", w: 1 }],
         hints: null,
         tests: [],
+        recallCue: "Count four bars without the player. Tap the change in the last bar and land back on one.",
         items: [{ code: HOOK, caption: "A backbeat, four bars to a loop, played twice through.", bars: 8 }],
       },
     },
@@ -118,7 +119,7 @@ export default defineLesson({
       kind: "investigate",
       title: "Which bar breaks?",
       minutes: 1,
-      ui: { panels: ROLL },
+      ui: { panels: ROLL, loopBars: 4 },
       exercise: {
         kind: "run-investigate",
         id: "which-bar-breaks",
@@ -149,7 +150,7 @@ export default defineLesson({
           },
           {
             q: "number",
-            prompt: "In which bar of the four does the snare leave the backbeat?",
+            prompt: "In which bar does the snare leave the backbeat?",
             correct: 4,
           },
         ],
@@ -173,7 +174,7 @@ export default defineLesson({
       exercise: {
         kind: "parsons",
         id: "end-on-the-fill",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
           "Put the four snare bars in order so the phrase ends on the fill, the bar with the toms. The other three can go in any order. You can hear each block before you place it.",
@@ -289,7 +290,7 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Listen to two bars of rhythm, then tap them back: one tap for every sound, in the same places. Bar 2 is different from bar 1.",
+          "Listen to the two-bar rhythm that joins the steady clicks, then tap it back. Leave a gap wherever you heard just the click. Bar 2 is different from bar 1.",
         skills: [{ skill: "E01", w: 1 }],
         hints: ladder(
           "Tap both bars, every sound in its place. Does bar 2 copy bar 1, or answer it?",
@@ -315,10 +316,10 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "four-bar-phrase",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Write a four-bar drum phrase for the second part of your song, with `< >`, so that at least one line plays two or more different bars before it repeats. End the phrase with a fill in bar 4.",
+          "Use `< >` to make a drum phrase with a fill in bar 4. Play a groove in bar 3. In bar 4, play at least two hits at different times and add a hit or change a drum. A two-bar pattern played twice also works.",
         skills: [
           { skill: "R04", w: 0.5 },
           { skill: "R07", w: 0.5 },
@@ -329,13 +330,13 @@ export default defineLesson({
         rubric: [
           {
             id: "alt",
-            label: "One line plays at least two different bars, using `< >`",
+            label: "A new drum hit or sound in bar 4 answers bar 3, written with `< >`",
             required: true,
             skills: ["R04"],
             // The effect, not the brackets: `<[~ sd ~ sd]>` holds one choice and plays the same bar every time.
             rule: "custom",
             fn: "bars-differ",
-            params: { min: 2, alsoUses: ["tb.mini.alt"] },
+            params: { min: 2, fourth: true, alsoUses: ["tb.mini.alt"] },
           },
           {
             id: "four-bars",
@@ -430,6 +431,29 @@ export default defineLesson({
             response: { code: withSnare("~ sd [ht mt] [lt lt]") },
             expect: "fail",
             feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the only fill is at the start",
+            response: { code: withSnare("<[sd sd lt lt] [~ sd ~ sd]!3>") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "one alternating hit per bar",
+            response: { code: code('drums: s("<bd sd>")') },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "bar 4 falls silent",
+            response: { code: code('drums: s("<[bd sd bd sd]!3 ~>")') },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "an answering fill on every second bar",
+            response: { code: withSnare("<[~ sd ~ sd] [~ sd ~ [lt lt]]>") },
+            expect: "pass",
           },
         ],
       },

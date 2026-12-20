@@ -115,7 +115,7 @@ describe("the heading and the road", () => {
 
   test("one line of the learner's own numbers", () => {
     expect(roadLine(completion().stats, L)).toBe(
-      "Since 3 March: 185 sessions on 172 days, about 58 hours of practice. 125 lessons, 12 tracks, 3 transcriptions, 140 sketches.",
+      "Since 3 March: 185 sessions on 172 days, about 58 hours of practice. 125 lessons, 12 tracks, 3 full transcriptions, 140 sketches.",
     );
     expect(dayMonth("2026-03-03", L)).toBe("3 March");
     expect(longDate("2026-11-14T19:42:00.000Z", L)).toBe("14 November 2026");
@@ -299,6 +299,24 @@ describe("your Oak", () => {
 });
 
 describe("what is open now", () => {
+  test("the track opens its scheduled checkpoint or returns to its project", () => {
+    const list = openList(
+      ["J.CP1", "JC1.S2", "A.CP", "AC2.S3"].map((id) => ({
+        kind: "track",
+        id,
+        title: "Track",
+        note: "Open",
+        available: true,
+      })),
+    );
+    expect(list.startable.map((r) => r.to)).toEqual([
+      { to: "/checkpoint/$unitId", params: { unitId: "J.CP1" } },
+      { to: "/capstone/$id", params: { id: "JC1" } },
+      { to: "/checkpoint/$unitId", params: { unitId: "A.CP" } },
+      { to: "/capstone/$id", params: { id: "AC2" } },
+    ]);
+  });
+
   test("no track lesson written: reviews are tomorrow, the tracks are quiet rows with no link", () => {
     const l = openList(open());
     expect(l.tomorrow).toBe("Tomorrow: reviews. 14 due. They keep the Oak green.");
@@ -450,7 +468,7 @@ describe("the line that stays on Progress", () => {
     expect(progressEnding(completion(), L)).toEqual({
       title: "You finished the core. Side A is complete.",
       dateLine: "14 November 2026",
-      road: "Since 3 March: 185 sessions on 172 days, about 58 hours of practice. 125 lessons, 12 tracks, 3 transcriptions, 140 sketches.",
+      road: "Since 3 March: 185 sessions on 172 days, about 58 hours of practice. 125 lessons, 12 tracks, 3 full transcriptions, 140 sketches.",
     });
     expect(progressEnding(completion({ stage: "lessons-done", completedAt: null }), L)).toBeNull();
     expect(progressEnding(null, L)).toBeNull();

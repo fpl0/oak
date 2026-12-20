@@ -44,13 +44,15 @@ export interface KeyContext {
   chain: readonly Scope[];
   /** Focus is in a text field, textarea, select or contenteditable (CodeMirror included). */
   inEditable: boolean;
-  /** Focus is on a button, link or other control that Space would activate. */
+  /** A control, native disclosure or focused dialog owns Enter and Space. */
   onControl: boolean;
   /** Lesson, drill, checkpoint and onboarding routes. */
   focusRoute: boolean;
   isMac: boolean;
   /** "Strudel-compatible Ctrl on macOS": Ctrl also counts as the Mod key. */
   macCtrl: boolean;
+  /** A modal `<dialog open>` is currently open on the page. */
+  inModal?: boolean;
 }
 
 export interface Binding {
@@ -63,6 +65,8 @@ export interface Binding {
   group?: string;
   /** Fires even while typing in a text field (Mod+K, Mod+J, panic stop). */
   allowInInput?: boolean;
+  /** Fires even while a modal `<dialog open>` is open (panic stop, close mic, dialog-owned bindings). */
+  allowInModal?: boolean;
   /** Extra condition; the key passes through when false. */
   when?: (ctx: KeyContext) => boolean;
   run: (ctx: KeyContext) => void;
@@ -232,6 +236,7 @@ function isGSequence(b: Binding): boolean {
 /** Whether a binding may fire in this context, before key matching. */
 export function bindingActive(b: Binding, ctx: KeyContext): boolean {
   if (!ctx.chain.includes(b.scope)) return false;
+  if (ctx.inModal && b.scope === "global" && !b.allowInModal) return false;
   if (ctx.inEditable && !b.allowInInput) return false;
   if (isGSequence(b) && (ctx.focusRoute || ctx.chain.some((s) => G_PREFIX_BLOCKERS.has(s)))) return false;
   if (b.when && !b.when(ctx)) return false;

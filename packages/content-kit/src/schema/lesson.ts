@@ -70,6 +70,9 @@ export interface StepUi {
    * lesson in every legal order (`WORKBENCH_PANEL_TOOLS`; content check 4). The learner can close it.
    */
   initialPanels?: WorkbenchPanelId[];
+  /** A listening or writing question where the guide lines would answer
+   * the question. Start hidden and let the learner show them for this step. */
+  guideTonesOnRequest?: boolean;
   /**
    * Wave 4. The staff panel shows a lead sheet (`panels.staff: "lead"`, `lead-sheet.staff-panel`): the
    * melody on one treble staff with the chord symbols above it, in the lesson's meter, with the pickup bar
@@ -146,6 +149,8 @@ export interface BandRef {
   /** The Band takes the tonic and mode of the learner's first `.scale()` after each evaluation. */
   followsLearnerKey?: boolean;
   tracks?: readonly ("drums" | "bass" | "chords")[];
+  /** Override a swung flavour's Band to play straight eighths (strips `.swingBy(...)` / `.swing(...)`). */
+  feel?: "straight";
 }
 /** Glossary entry; a fact card only if a later lesson tests it. */
 export interface TermDef {
@@ -160,6 +165,10 @@ export interface StepExample {
   bars: number;
   /** Read-only, may use locked tools, never the target of a graded step. */
   preview?: boolean;
+  /** Override the lesson/step key, meter, or tempo for this example alone. */
+  key?: KeySpec;
+  meter?: MeterId;
+  bpm?: number;
 }
 export interface StepDef {
   id: StepLocalId;
@@ -170,6 +179,8 @@ export interface StepDef {
   ui: StepUi;
   /** Absent for concept, see, reflect. */
   exercise?: Exercise;
+  /** Number of fresh questions in a generated ear or quiz mini-set. Retries stay on the same question. */
+  earTrials?: number;
   example?: StepExample;
   /** True for the lesson's ≤ 3 graded checks. */
   graded?: boolean;
@@ -316,7 +327,7 @@ export interface CheckpointDef extends CheckpointMeta {
   version: number;
   /** 2 to 3 authored items; every exercise has role 'checkpoint' and `hints: null`. */
   authored: Exercise[];
-  /** 12 to 18 items in all, at least 2 per skill in range, generated fresh at each skill's mastery level. */
+  /** 12 to 18 items including the Make. Cover skills first, then aim for perSkillMin within that limit. */
   recipe: {
     items: [min: number, max: number];
     perSkillMin: number;

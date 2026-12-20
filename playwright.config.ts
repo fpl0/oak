@@ -115,7 +115,7 @@ const fromArea = (a: Area): Suite => ({
 
 /**
  * Area suites are found by convention, not listed by hand (docs/design/wave3.md §6): every
- * `app/src/<any depth>/e2e/playwright.config.ts`, `e2e/<suite>/playwright.config.ts` and `packages/<pkg>/e2e/playwright.config.ts`
+ * `app/src/<any depth>/e2e/playwright.config.ts` (including `e2e-*` suites), `e2e/<suite>/playwright.config.ts` and `packages/<pkg>/e2e/playwright.config.ts`
  * that exports `area: Area` (`e2e/support/stack.ts`) becomes a project named `area.name`. A config without an
  * `area` export (the strudel and audio pages) is configured explicitly below. Two areas may not claim the same
  * web-server name (`oak-api:<port>`, `oak-vite:<port>`) with different commands: that is a port clash.
@@ -124,6 +124,7 @@ async function discoverAreas(): Promise<Area[]> {
   const files = globSync(
     [
       "app/src/**/e2e/playwright.config.ts",
+      "app/src/**/e2e-*/playwright.config.ts",
       "e2e/*/playwright.config.ts",
       "packages/*/e2e/playwright.config.ts",
     ],

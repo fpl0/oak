@@ -34,8 +34,9 @@ export function sortEvents<T extends NEvent>(events: readonly T[]): T[] {
   );
 }
 
+/** Drum samples can carry MIDI for tuning, but do not supply a melody or harmony. */
 export const pitched = (events: readonly NEvent[]): (NEvent & { midi: number })[] =>
-  events.filter((e): e is NEvent & { midi: number } => e.midi !== null);
+  events.filter((e): e is NEvent & { midi: number } => e.midi !== null && !e.drum);
 
 /** Events with an onset in cycles [from, to). */
 export function inCycles<T extends NEvent>(events: readonly T[], from: number, to: number): T[] {

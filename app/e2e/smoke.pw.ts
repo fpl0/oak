@@ -32,6 +32,7 @@ const ROUTES: { path: string; title: RegExp; focus?: boolean }[] = [
   { path: "/toolbox", title: /Toolbox/ },
   { path: "/toolbox?cat=feature", title: /Toolbox/ },
   { path: "/toolbox/tb.feature.roll", title: /./ },
+  { path: "/goals", title: /Goals/ },
   { path: "/progress", title: /Progress/ },
   { path: "/settings/audio", title: /Audio/ },
   { path: "/settings/voice", title: /Voice/ },
@@ -190,6 +191,8 @@ test.describe("keyboard", () => {
     await expect(page.getByRole("link", { name: "Skip to content" })).toBeFocused();
     await page.keyboard.press("Tab");
     await page.keyboard.press("Tab");
+    await expect(page.locator(":focus")).toHaveAttribute("data-nav", "goals");
+    await page.keyboard.press("Tab");
     await expect(page.locator(":focus")).toHaveAttribute("data-nav", "oak");
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(/\/oak(\?view=tree)?$/);
@@ -197,6 +200,29 @@ test.describe("keyboard", () => {
       "aria-current",
       "page",
     );
+  });
+
+  test("the tutor picker fits at the window edge and Escape preserves the current choice", async ({
+    page,
+  }) => {
+    await installStubApi(page);
+    await page.setViewportSize({ width: 960, height: 640 });
+    await page.goto("/settings/tutor");
+    const select = page.getByRole("combobox", { name: "Tutor provider" });
+    await select.focus();
+    const before = await select.inputValue();
+    await page.keyboard.press("Space");
+    await page.keyboard.press("ArrowDown");
+    const menu = await select.evaluate((el: HTMLSelectElement) => {
+      const row = Array.from(el.options)
+        .find((o) => o.value === "agy-cli")
+        ?.getBoundingClientRect();
+      return el.matches(":open") && !!row && row.width > 0 && row.left >= 0 && row.right <= window.innerWidth;
+    });
+    expect(menu).toBe(true);
+    await page.keyboard.press("Escape");
+    await expect(select).toHaveValue(before);
+    await expect(select).toBeFocused();
   });
 
   test("tabs move with the arrow keys and keep the view in the URL", async ({ page }) => {

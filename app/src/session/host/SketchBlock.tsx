@@ -4,27 +4,27 @@
 // that writes a sketch. Saving is never blocked ("Save anyway"); a sketch counts for the day once it has run.
 import type { SketchCreate } from "@oak/api";
 import type { LintContext, UnlockableId } from "@oak/content-kit";
-import type { EvalOutcome } from "@oak/strudel";
-import { useQuery } from "@tanstack/react-query";
+import type { EvalOutcome, MuteMap } from "@oak/strudel";
+import { cpsToBpm, METERS, tempoOfCode } from "@oak/theory";
 import { useRef, useState } from "react";
 import { useLessonPublic } from "../../lesson/public.ts";
-import {
-  apiQuery,
-  useBootstrap,
-  useLessonPosition,
-  useSketchCreate,
-  useSketches,
-} from "../../lib/queries.ts";
+import { useBootstrap, useLessonPosition, useSketchCreate, useSketches } from "../../lib/queries.ts";
+import { writeLength } from "../../studio/draft.ts";
+import { bandMutesOf } from "../../studio/model.ts";
+import { analysisForSave } from "../../studio/piece-read.ts";
 import { Button } from "../../ui/kit/Button.tsx";
 import { Callout } from "../../ui/kit/Controls.tsx";
 import { LoadingState } from "../../ui/kit/QueryState.tsx";
 import { toast } from "../../ui/kit/Toast.tsx";
 import "../../workbench/index.ts";
 import { appWorkbenchServices } from "../../lib/workbench-services.ts";
+import { pieceSpan } from "../../workbench/piece-span.ts";
 import { ServicesGate } from "../../workbench/ServicesGate.tsx";
 import { Workbench } from "../../workbench/Workbench.tsx";
 import { sessionRunner } from "../live.ts";
+import { previewRange, savedSongTrackLabel } from "../sketch-preview.ts";
 import { currentSessionId, reportBlockDone, useSession } from "../store.ts";
+import { useSketchSource } from "../use-sketch-source.ts";
 
 /** A loop to start from when nothing else is in hand: drums, a I–V bass and a two-note melody in C. */
 export const STARTER_RIFF = `setcpm(90/4)
@@ -43,7 +43,7 @@ const COPY: Record<SketchMode, { title: string; body: string; save: string }> = 
   },
   light: {
     title: "Light session",
-    body: "The Make of a lesson you know, with one new idea. Run it, change it, save it.",
+    body: "Play it, change one thing, then listen again and save a new sketch.",
     save: "Save sketch",
   },
   riff: {
@@ -60,21 +60,26 @@ export function seedCode(lessonCode: string | null | undefined, seed: string | n
   return STARTER_RIFF;
 }
 
-/** The code of the learner's latest sketch (from this lesson when there is one), once it is known. */
-function useLastSketchCode(preferOrigin: string | null): { code: string | null; ready: boolean } {
+/** A Light lesson revisits its own Make even when a different sketch played in Recap. */
+function useLastSketch(preferOrigin: string | null) {
   const list = useSketches();
   const items = list.data?.items ?? [];
-  const pick = (preferOrigin ? items.find((s) => s.originId === preferOrigin) : undefined) ?? items[0];
-  const detail = useQuery({
-    ...apiQuery("sketches.get", { params: { id: pick?.id ?? "" } }),
-    enabled: !!pick,
-  });
-  if (list.isPending) return { code: null, ready: false };
-  if (!pick || list.isError) return { code: null, ready: true };
-  if (detail.isPending) return { code: null, ready: false };
-  const d = detail.data;
-  const v = d?.versions.find((x) => x.version === d.currentVersion) ?? d?.versions.at(-1);
-  return { code: v && !v.flags.reviewBeforeRun ? v.code : null, ready: true };
+  const pick =
+    (preferOrigin
+      ? items.find((s) => s.originId === preferOrigin && s.originKind === "lesson-make")
+      : undefined) ?? items[0];
+  const saved = useSketchSource(pick?.id ?? null);
+  const source = saved.source;
+  return {
+    ready: !list.isPending && !saved.pending,
+    source: source?.kind === "ready" ? source : null,
+    review: source?.kind === "review",
+    title: saved.detail?.title,
+    origin: saved.detail?.originId ?? null,
+    pickup: saved.detail?.versions.find((v) => v.version === 1 && v.meter === saved.version?.meter)?.analysis
+      ?.pickup,
+    assisted: saved.version?.tutorAssisted ?? false,
+  };
 }
 
 export function SketchBlock({
@@ -88,48 +93,87 @@ export function SketchBlock({
 }) {
   const boot = useBootstrap();
   const lessonCode = useLessonPublic((s) =>
-    s.lesson && (!lessonId || s.lesson.lessonId === lessonId) ? s.lesson.code : null,
+    mode === "quick" && lessonId && s.lesson?.lessonId === lessonId ? s.lesson.code : null,
   );
-  const last = useLastSketchCode(lessonId);
+  const last = useLastSketch(lessonId);
   const create = useSketchCreate();
   const position = useLessonPosition();
   const wrappedEarly = useSession((s) => s.wrappedEarly);
   const plan = useSession((s) => s.plan);
   const [code, setCode] = useState<string | null>(null);
-  const [ranOk, setRanOk] = useState(false);
-  // The seed is fixed once known: a later change of the Workbench's `code` prop would replace the editor text.
-  const seed = useRef<string | null>(null);
-  if (seed.current === null && (last.ready || lessonCode))
-    seed.current = seedCode(mode === "riff" ? null : lessonCode, last.code);
-  const initial = seed.current;
+  const [ran, setRan] = useState<EvalOutcome | null>(null);
+  const [saving, setSaving] = useState(false);
+  const mutes = useRef<MuteMap | null>(null);
+  // Pin code, playback and attribution together. Query refreshes must not change what's in the editor.
+  const seed = useRef<(typeof last & { code: string }) | null>(null);
+  if (!seed.current && (last.ready || lessonCode?.trim())) {
+    seed.current = {
+      ...last,
+      ...(lessonCode?.trim() && { source: null, review: false }),
+      code: seedCode(lessonCode, last.source?.draft.code),
+    };
+  }
+  const source = seed.current?.source;
+  const initial = seed.current?.code ?? null;
   const current = code ?? initial ?? STARTER_RIFF;
+  const ranOk = ran?.code === current;
   const copy = COPY[mode];
-
+  const lessonCtx = source?.draft.lessonCtx ?? {
+    key: null,
+    meter: "4/4" as const,
+    defaultBpm: 90,
+    loopBars: 4,
+  };
+  const { key, meter, loopBars, defaultBpm } = lessonCtx;
+  const pickup = source ? seed.current?.pickup : undefined;
+  const song = source?.draft.band?.song;
   const unlocked = new Set((boot.data?.unlocks ?? []).map((u) => u.itemId as UnlockableId));
-  const lint: LintContext = { profile: "studio", unlocked, allowPreview: true, meter: "4/4", key: null };
-  const lessonCtx = { key: null, meter: "4/4" as const, defaultBpm: 90, loopBars: 4 };
+  const lint: LintContext = { profile: "studio", unlocked, allowPreview: true, meter, key };
 
   const save = async () => {
+    if (!initial || saving) return;
+    setSaving(true);
     const sessionId = currentSessionId();
+    const bars = song && source ? source.bars : pieceSpan(current, loopBars);
+    const bpm =
+      tempoOfCode(current, meter) ??
+      (ranOk && ran?.cps ? Math.round(cpsToBpm(ran.cps, METERS[meter]) * 10) / 10 : defaultBpm);
+    const band = source?.savedBand ?? null;
+    // Keep the length heard here, including any silence at the end. Analysis is optional,
+    // just as in Studio. An unfinished draft can still be saved.
+    const analysis = await analysisForSave(current, {
+      key,
+      meter,
+      bars,
+      keepLength: true,
+      defaultBpm: bpm,
+      ...(pickup ? { pickup } : {}),
+    });
     const body: SketchCreate = {
       title: mode === "riff" ? "Riff of the day" : mode === "light" ? "Light session" : "Quick sketch",
-      originKind: mode === "riff" ? "keepalive" : lessonId ? "lesson-make" : "free",
-      originId: lessonId,
+      // A variation is independent work. Only the lesson player creates a lesson Make
+      // (which the server can recover into a missing song take).
+      originKind: mode === "riff" ? "keepalive" : "free",
+      originId: source && (song || seed.current?.origin === lessonId) ? (seed.current?.origin ?? null) : null,
       sessionId,
       code: current,
-      bpm: null,
-      meter: null,
-      key: null,
-      analysis: null,
+      bpm,
+      meter,
+      key,
+      analysis,
       note: constraint,
-      tutorAssisted: false,
-      band: null,
-      flags: { lockedTools: [], previewTools: [] },
+      tutorAssisted: source ? (seed.current?.assisted ?? false) : false,
+      band:
+        band && !song && mutes.current
+          ? { ...band, mutes: [...new Set([...band.mutes, ...bandMutesOf(mutes.current)])] }
+          : band,
+      flags: { lockedTools: ranOk ? (ran?.lint?.lockedTools ?? []) : [], previewTools: [] },
       ranOk,
     };
     try {
       const saved = await create.mutateAsync({ body });
       const sketchId = saved.sketch.id;
+      if (!analysis) writeLength(sketchId, bars);
       // "Wrap up" in a lesson: the lesson stays in progress and resumes at its step next time (contracts §9.4).
       const snap = useLessonPublic.getState().lesson;
       if (
@@ -150,6 +194,8 @@ export function SketchBlock({
       reportBlockDone({ block: "make", source: mode === "light" ? "lesson" : "quick-sketch", sketchId });
     } catch (e) {
       toast.error("The sketch didn't save", e instanceof Error ? e.message : undefined);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -171,16 +217,29 @@ export function SketchBlock({
           <Button
             variant="primary"
             onClick={() => void save()}
-            loading={create.isPending}
+            loading={saving}
+            disabled={!initial}
             data-testid="save-sketch"
           >
             {ranOk ? copy.save : `${copy.save} anyway`}
           </Button>
         </div>
       </div>
+      {source && seed.current?.title && (
+        <p className="text-sm text-text-2" data-testid="sketch-source">
+          From “{seed.current.title}”
+          {song && ` · ${previewRange(source.fromBar, source.bars, loopBars)} in your song`}. Your original
+          stays in Studio.
+        </p>
+      )}
+      {seed.current?.review && (
+        <p className="text-sm text-text-2">
+          Review the imported sketch in Studio before playing it. Here’s a fresh loop to try.
+        </p>
+      )}
       {constraint && (
         <Callout tone="info" title="Today's new idea">
-          {constraint}
+          {constraint} If that doesn’t fit this loop, try changing a rest or a sound.
         </Callout>
       )}
       {initial === null ? (
@@ -191,19 +250,29 @@ export function SketchBlock({
             id={`session-${mode}`}
             code={initial}
             lessonCtx={lessonCtx}
+            pickup={pickup ?? null}
+            band={source?.draft.band ?? null}
+            {...(song &&
+              source && {
+                trackLabel: savedSongTrackLabel,
+                loopRequest: { seq: 0, region: { from: source.fromBar, bars: source.bars } },
+              })}
+            onMutes={(map) => {
+              mutes.current = map;
+            }}
             lint={lint}
             views={["roll"]}
             variant="compact"
             onChange={(c) => setCode(c)}
             onEvaluated={(o: EvalOutcome) => {
-              if (o.ok) setRanOk(true);
+              setRan(o.ok ? o : null);
             }}
           />
         </ServicesGate>
       )}
       {!ranOk && (
         <p className="text-sm text-text-3">
-          Run it once (Ctrl+Enter) to hear it; a sketch that has run counts for today.
+          Run this version once (Ctrl+Enter) to hear it and count the sketch for today.
         </p>
       )}
     </section>

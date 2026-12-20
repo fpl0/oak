@@ -27,29 +27,34 @@ const ladder = (nudge: string, pointer: string, partial: string): HintLadder => 
 
 /** One string drives the chords and the bass (U08.L04): change the chords once and the bass follows. */
 const changes = (form: string) => `const changes = "${form}"\n`;
-const CHORDS = 'chords: chord(changes).voicing().s("piano")';
+const CHORDS = 'chords: chord(changes).anchor("a4").voicing().s("piano")';
 /** The root of every chord on every beat. */
 const BASS = 'bass: chord(changes).rootNotes(2).struct("x x x x").s("ebass").lpf(600)';
-/** A two-bar riff on the blues scale (U11.L03): C E♭ F G | G♭ F C. */
-const RIFF = 'gtr: n("<[0 1 2 4] [3 2 0 ~]>").scale("C3:blues").s("crunch")';
+/** A two-bar riff on the blues scale (U11.L03): C · F G | F E♭ C. */
+const RIFF = 'gtr: n("<[0 ~ 2 4] [2 1 0 ~]>").scale("C5:blues").s("crunch")';
 const vamp = (form: string, ...lines: string[]) => code(changes(form), CHORDS, BASS, ...lines);
 
 const HOOK = vamp("<C7 F7>", RIFF);
-const TRIADS = vamp("<C F>");
+// In the comparison each hand keeps its triad. Only the doubled root on top moves down.
+const compareVamp = (tops: string) => code(changes("<C F>"), `chords: note("${tops}").s("piano")`, BASS);
+const TRIADS = compareVamp("<[c3,e3,g3,c4] [f3,a3,c4,f4]>");
+const DOMINANTS = compareVamp("<[c3,e3,g3,bb3] [f3,a3,c4,eb4]>");
 const SEVENTHS = vamp("<C7 F7>");
 /** S2: G, then G7. */
 const G_THEN_G7 = code('chords: chord("<G G7>").voicing().s("piano")');
-/** S3: the vamp's two chords, then G7 pulling home to C. */
-const PULL = vamp("<C7 F7 G7 C>");
+/** S3: the vamp's two chords, then G7 pulling home to C, in four-note root-position close voicing. */
+const PULL = code(
+  changes("<C7 F7 G7 C>"),
+  'chords: note("<[c3,e3,g3,bb3] [f3,a3,c4,eb4] [g3,b3,d4,f4] [c3,e3,g3,c4]>").s("piano")',
+  BASS,
+);
 
 /** S5: four triads, the one thing to change is the string. */
 const MODIFY_STARTER = vamp("<⟪C F G C⟫>");
 const MODIFY_SOLUTION = vamp("<C7 F7 G7 C7>");
 
-/** S6: one chord a bar, comped twice, in several keys and voicings. */
-const comp = (sym: string) => code(`chords: chord("${sym}").voicing().struct("x ~ x ~").s("piano")`);
-/** D7 by hand, close and in root position: D F♯ A C, so the 7th is the top note. */
-const D7_BY_HAND = code('chords: note("[d3,f#3,a3,c4]").struct("x ~ x ~").s("piano")');
+/** S6: four notes in root position throughout. On a triad the upper note doubles the root. */
+const comp = (notes: string) => code(`chords: note("[${notes}]").struct("x ~ x ~").s("piano")`);
 
 /** The Make starts from the vamp in triads, chords and bass, without a riff. */
 // Learner review: the Make starts with the hook's riff over the plain triads, so the vamp sounds like a record
@@ -68,14 +73,14 @@ const TRIAD_OR_SEVENTH = [
 ];
 const earHints = (): HintLadder =>
   ladder(
-    "Does the chord sound settled, or does it lean somewhere?",
-    "A dominant seventh adds a ♭7 on top of the major triad: a note a whole step below the root's octave, with a rub in it.",
-    "Play the hook's C7 in your head, then this chord. Do they share that lean?",
+    "Find the lowest and highest notes. Sing them one after the other.",
+    "Try singing the lowest note an octave higher. Does that match the highest piano note?",
+    "A triad here doubles its root on top. A dominant seventh stops a whole step short of that octave.",
   );
 const earPart = (id: string, prompt: string, stimulus: string, answer: "triad" | "seventh"): IdentifyEx => ({
   kind: "identify",
   id,
-  version: 1,
+  version: 2,
   role: "check",
   prompt,
   skills: [{ skill: "C06", w: 1 }],
@@ -85,10 +90,7 @@ const earPart = (id: string, prompt: string, stimulus: string, answer: "triad" |
   answer: { ui: "choice", options: TRIAD_OR_SEVENTH },
   correct: { choice: [answer] },
   feedbackText: {
-    "id.wrong":
-      answer === "seventh"
-        ? "That was a dominant seventh. Listen for the top: does it lean down a step?"
-        : "That was a plain major triad: three different notes, nothing leaning.",
+    "id.wrong": "Sing the root an octave higher. Does the piano reach your note or stop a whole step below?",
   },
   tests: [
     { name: answer, response: { answer: { choice: [answer] } }, expect: "pass" },
@@ -103,7 +105,7 @@ const earPart = (id: string, prompt: string, stimulus: string, answer: "triad" |
 
 export default defineLesson({
   id: "U11.L04",
-  version: 4,
+  version: 8,
   title: "The Dominant Seventh",
   objective: "I can build, name and hear a dominant seventh: a major triad with a ♭7 on top, written C7.",
   key: { tonic: "C", mode: "blues" },
@@ -126,16 +128,18 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "one-more-note",
-        version: 1,
+        version: 3,
         role: "practice",
         prompt:
-          "Listen to the C–F vamp in plain triads, then the same vamp with one note added to each chord and a riff on top. Listen to the chords: does the added note make them more settled, or more restless?",
+          "Listen to the piano without the guitar. Hum the highest note of each chord in loop 1. In loop 2, has that voice moved up or down?",
         skills: [{ skill: "C06", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Sing the top note of the first chord in each loop. Check the last letter in each piano stack. Which notes stayed put underneath?",
         items: [
-          { code: TRIADS, caption: "The vamp in plain triads.", bars: 4 },
-          { code: HOOK, caption: "One note added to each chord, and the blues-scale riff on top.", bars: 4 },
+          { code: TRIADS, caption: "Follow the highest note over C, then F.", bars: 4 },
+          { code: DOMINANTS, caption: "Same bass and rhythm. Compare the top notes.", bars: 4 },
         ],
       },
     },
@@ -148,10 +152,10 @@ export default defineLesson({
       exercise: {
         kind: "predict",
         id: "what-the-seven-adds",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          '`chord("<G G7>")` plays G for a bar, then G7. Predict which note the 7 adds to the G chord. Pick one answer, then listen to check it.',
+          "The piano plays G, B and D. Predict which note joins them to make G7 in bar two, then listen for it.",
         skills: [{ skill: "C06", w: 1 }],
         hints: null,
         tests: [],
@@ -159,9 +163,9 @@ export default defineLesson({
         bars: 2,
         mode: "choose",
         choices: [
-          { id: "flat-seven", label: "F: a minor 7th above G, a whole step below the next G" },
-          { id: "major-seven", label: "F♯: the 7th note of G major" },
-          { id: "octave", label: "G again, an octave up" },
+          { id: "flat-seven", label: "F, a whole step below the next G" },
+          { id: "major-seven", label: "F♯, a half step below the next G" },
+          { id: "octave", label: "G, one octave above the root" },
         ],
         correct: ["flat-seven"],
       },
@@ -183,7 +187,7 @@ export default defineLesson({
         skills: [{ skill: "C06", w: 1 }],
         feedbackText: {
           "investigate.wrong":
-            "Not quite. Stop on bar 1: the labels read 1, 3 and 5, plus one more, ♭7. Count the keys from C up to it.",
+            "Not quite. Read bar 1's four notes on the roll from bottom to top, then count the half steps from C up to the top note.",
         },
         hints: ladder(
           "Bar 1 is the C chord with something added. Which label on the roll is new?",
@@ -254,7 +258,7 @@ export default defineLesson({
         feedbackText: {
           "kb.extra-note":
             "{got} doesn't belong. A dominant seventh has the ♭7: a whole step below the octave, not a half step.",
-          "kb.missing-note": "{exp} is missing. A dominant seventh is the major triad plus the ♭7.",
+          "kb.missing-note": "A note is missing. A dominant seventh is the major triad plus the ♭7.",
         },
         srs: [{ deck: "deck.chd.symbols", cards: ["fact.chord.C7", "fact.chord.G7"], mode: "seed" }],
         tests: [
@@ -308,7 +312,7 @@ export default defineLesson({
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         feedbackText: {
           "harmony.pcset":
-            "Bar {bar}: your chord has {got}; the target has {exp}. Every chord needs its ♭7: write the root's name, then 7.",
+            "Bar {bar}: your chord has {got}, which does not match the target's chord. Every chord needs its ♭7: write the root's name, then 7.",
         },
         hints: ladder(
           "Look only at the `changes` string. What does each chord name need so that it plays the ♭7?",
@@ -372,18 +376,38 @@ export default defineLesson({
       exercise: {
         kind: "all",
         id: "triad-or-seventh",
-        version: 1,
+        listeningRetakes: [
+          {
+            id: "other-top",
+            clips: [
+              { partId: "chord-on-b-flat", code: comp("e3,g#3,b3,e4"), prompt: "Chord 1, on E." },
+              { partId: "chord-on-e", code: comp("a3,c#4,e4,g4"), prompt: "Chord 2, on A." },
+              { partId: "chord-on-d", code: comp("bb3,d4,f4,ab4"), prompt: "Chord 3, on B♭." },
+              { partId: "chord-on-a", code: comp("d3,f#3,a3,d4"), prompt: "Chord 4, on D." },
+            ],
+          },
+          {
+            id: "new-roots",
+            clips: [
+              { partId: "chord-on-a", code: comp("ab3,c4,eb4,ab4"), prompt: "Chord 1, on A♭." },
+              { partId: "chord-on-d", code: comp("f3,a3,c4,eb4"), prompt: "Chord 2, on F." },
+              { partId: "chord-on-b-flat", code: comp("c3,e3,g3,c4"), prompt: "Chord 3, on C." },
+              { partId: "chord-on-e", code: comp("g3,b3,d4,f4"), prompt: "Chord 4, on G." },
+            ],
+          },
+        ],
+        version: 2,
         role: "check",
         prompt:
-          "Listen to four chords, one at a time, each in its own key and voicing. For each chord, pick a plain major triad or a dominant seventh. Listen for a note that leans and rubs: that is the ♭7.",
+          "Each chord sounds twice. Match the top note to the bass. Do you hear the root doubled an octave higher or a ♭7 just below it?",
         skills: [{ skill: "C06", w: 1 }],
         hints: earHints(),
         tests: [],
         parts: [
-          earPart("chord-on-e", "Chord 1, on E.", comp("E7"), "seventh"),
-          earPart("chord-on-a", "Chord 2, on A.", comp("A"), "triad"),
-          earPart("chord-on-d", "Chord 3, on D, played by hand.", D7_BY_HAND, "seventh"),
-          earPart("chord-on-b-flat", "Chord 4, on B♭.", comp("Bb"), "triad"),
+          earPart("chord-on-e", "Chord 1, on E.", comp("e3,g#3,b3,d4"), "seventh"),
+          earPart("chord-on-a", "Chord 2, on A.", comp("a3,c#4,e4,a4"), "triad"),
+          earPart("chord-on-b-flat", "Chord 3, on B♭.", comp("bb3,d4,f4,bb4"), "triad"),
+          earPart("chord-on-d", "Chord 4, on D.", comp("d3,f#3,a3,c4"), "seventh"),
         ],
       },
     },
@@ -436,8 +460,6 @@ export default defineLesson({
             roots: { on: "change", minRatio: 0.75 },
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
         hints: ladder(
           "Look at the `changes` string: both chords are plain triads. Which symbol turns a C chord into one with a ♭7 on top?",
           "Both chords live in `changes`. Each name needs a 7 after its letter.",
@@ -456,9 +478,9 @@ export default defineLesson({
             response: {
               code: code(
                 changes("<G7 C7 G7 F7>"),
-                'chords: chord(changes).voicing().s("organ").gain(.6)',
+                'chords: chord(changes).anchor("a4").voicing().s("organ").gain(.6)',
                 BASS,
-                'gtr: n("<[4 ~ 3 2] [0 ~ 1 0] [5 4 2 ~] [3 2 1 0]>").scale("C3:blues").s("crunch")',
+                'gtr: n("<[4 ~ 3 2] [0 ~ 1 0] [5 4 2 ~] [3 2 1 0]>").scale("C5:blues").s("crunch")',
               ),
             },
             expect: "pass",

@@ -16,7 +16,7 @@ export async function renderPiece(request: RenderPieceRequest): Promise<Rendered
   // Read the source here, before a frame exists: a refusal costs no realm, and a piece that could never end
   // never reaches the frame, which shares this page's main thread (bounds.ts).
   // A unit song's length is the song's form: the code itself (the live Make, or none) needs no form of its own.
-  checkSource(data.code, false, !data.band?.song);
+  checkSource(data.code, false, !data.band?.song, data.loopBars);
   const frameUrl = localUrl(request.frameUrl ?? "/offline-render.html", location.href);
   data.soundsRoot = localUrl(data.soundsRoot, location.href);
   return new Promise((resolve, reject) => {

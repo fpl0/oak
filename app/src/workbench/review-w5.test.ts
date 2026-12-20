@@ -6,9 +6,11 @@
 //   triplets; tracks that swing differently leave the staff as it plays.
 import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { evaluateForGrading, initRealm } from "@oak/grader";
+import U11L07 from "../../../content/core/U11/L07/lesson.ts";
 import { checkAbc, readBack } from "../../../packages/notation/corpus/harness.ts";
+import { codeMusicSwing } from "../lesson/model.ts";
 import { keySummary, staffFifths } from "./key-tools.ts";
-import { clipSections, cutText, formLetters, letterNamed, pieceBarsOf } from "./lines.ts";
+import { clipSections, cutText, formLetters, letterNamed, pieceBarsOf, swingBadges } from "./lines.ts";
 import { buildModel, staffPage, staffSwingOf, type WorkbenchModel } from "./model.ts";
 
 setDefaultTimeout(60_000);
@@ -144,6 +146,17 @@ describe("a blues key's staff facts", () => {
 });
 
 describe("swing on the Workbench staff", () => {
+  test("four even notes in a waltz keep their dotted eighths on the page and have no swing badge", async () => {
+    const code = 'setcpm(96/3)\nmel: note("c4 d4 e4 g4").s("piano")';
+    const r = await evaluateForGrading(code, { mode: "lesson", bars: 8, meter: "3/4", lint: null });
+    const out = buildModel(code, r, { meter: "3/4", key: null, staff: "treble" });
+    if (!out.ok) throw new Error(out.error.message);
+    const m = out.model;
+    expect(swingBadges(m.lines?.swing ?? []).size).toBe(0);
+    expect(m.staffSource?.swing).toBeUndefined();
+    expect(m.abc?.abc).not.toContain("Swing");
+    expect(m.abc?.idMap.slice(0, 4).map((n) => n.beat)).toEqual([1, 1.75, 2.5, 3.25]);
+  });
   test("swung hats and a swung riff print straight under Swing 8ths; the drawn notes keep their pitches", async () => {
     const m = await model(
       'setcpm(112/4)\nriff: n("[0 1 2 3 4 3 2 1]").scale("C4:blues").swingBy(1/3, 4).s("piano")\nhats: s("hh*8").swing(4)',
@@ -162,6 +175,18 @@ describe("swing on the Workbench staff", () => {
     expect(midis.filter((x) => x > 0).slice(0, 8)).toEqual([60, 63, 65, 66, 67, 66, 65, 63]);
   });
 
+  test("swung hats do not put a swing instruction above a straight lead sheet", async () => {
+    const code = 'mel: note("c4 d4 e4 g4").s("piano")\nhats: s("hh*6").swingBy(1/3,3)';
+    const r = await evaluateForGrading(code, { mode: "lesson", bars: 4, meter: "3/4", lint: null });
+    for (const staff of ["lead", "treble", "percussion"] as const) {
+      const out = buildModel(code, r, { meter: "3/4", key: null, staff });
+      if (!out.ok) throw new Error(out.error.message);
+      const m = out.model;
+      expect([...swingBadges(m.lines?.swing ?? [])]).toEqual([["hats", "Swing 8ths"]]);
+      expect(m.staffSource?.swing?.subdivision).toBe(staff === "percussion" ? 8 : undefined);
+      expect(m.score?.swingText).toBe(staff === "percussion" ? "Swing 8ths" : undefined);
+    }
+  });
   test("a straight piece has no swing; tracks that swing differently leave the staff as it plays", async () => {
     const straight = await model('mel: n("0 1 2 3 4 3 2 1").scale("C4:major").s("piano")', 1);
     expect(straight.staffSource?.swing).toBeUndefined();
@@ -183,5 +208,38 @@ describe("swing on the Workbench staff", () => {
       9,
     );
     expect(staffSwingOf([{ swung: null, eighths: { p: null }, sixteenths: { p: null } }])).toBeNull();
+  });
+
+  test('U11.L07 S5: a straight page example with a declared swing prints "Swing 8ths" over plain eighths', async () => {
+    const s5 = U11L07.steps.find((s) => s.id === "S5");
+    if (!s5?.example || !s5.exercise) throw new Error("U11.L07 S5 missing");
+    const declared = codeMusicSwing(undefined, { exercise: s5.exercise, env: {} });
+    expect(declared).toEqual({ subdivision: 8, amount: 1 / 3 });
+    expect(codeMusicSwing(null, { exercise: s5.exercise, env: {} })).toBeNull();
+    expect(codeMusicSwing(undefined, { env: { swing: { subdivision: 16, amount: 0.25 } } })).toEqual({
+      subdivision: 16,
+      amount: 0.25,
+    });
+    const r = await evaluateForGrading(s5.example.code, {
+      mode: "lesson",
+      bars: s5.example.bars,
+      lint: null,
+      meter: U11L07.meter,
+    });
+    const out = buildModel(s5.example.code, r, {
+      meter: U11L07.meter,
+      key: U11L07.key,
+      staff: "auto",
+      swing: declared,
+    });
+    if (!out.ok) throw new Error(out.error.message);
+    const m = out.model;
+    expect(m.staffSource?.swing).toEqual({ subdivision: 8, amount: 1 / 3 });
+    expect(m.score?.swingText).toBe("Swing 8ths");
+    const abc = m.abc?.abc ?? "";
+    expect(abc).toContain('Q:"Swing 8ths"');
+    expect(abc).not.toMatch(/\(3/);
+    expect(m.score?.approximate).toBe(false);
+    expect(checkAbc(abc).warnings ?? []).toEqual([]);
   });
 });

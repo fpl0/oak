@@ -13,6 +13,7 @@ export interface CeremonyData {
   title: string;
   side: "A" | "B" | "Bside";
   trackNo: number;
+  shelved: boolean;
   version: number;
   coverSeed: string;
   music: CoverMusic | null;
@@ -23,6 +24,11 @@ export interface CeremonyData {
 
 export function sideLabel(side: CeremonyData["side"]): string {
   return side === "Bside" ? "B-side" : `Side ${side}`;
+}
+
+export function releasePlace(track?: { shelved?: boolean | undefined }): string {
+  if (!track) return "Released";
+  return track.shelved ? "On the Shelf" : "On the album";
 }
 
 export function Ceremony({
@@ -42,12 +48,16 @@ export function Ceremony({
         <AlbumCover seed={data.coverSeed} title={data.title} music={data.music} size={300} draw />
         <div>
           <p className="text-sm text-text-3">
-            {sideLabel(data.side)} · track {data.trackNo}
+            {data.shelved ? "On the Shelf" : `${sideLabel(data.side)} · track ${data.trackNo}`}
             {data.version > 1 ? ` · version ${data.version}` : ""}
           </p>
           <h2 className="font-display text-h1">{data.title}</h2>
           <p className="mt-1 text-text-2" aria-live="polite">
-            {data.version > 1 ? `Version ${data.version} is on the album.` : "It's on the album."}
+            {data.shelved
+              ? "This piece counts as finished. Open the track to put it on the album anytime."
+              : data.version > 1
+                ? `Version ${data.version} is on the album.`
+                : "It's on the album."}
           </p>
         </div>
         {data.audioError && (
@@ -69,7 +79,7 @@ export function Ceremony({
             </Button>
           ) : (
             <Link to="/album" className={buttonClass("primary", "lg")} autoFocus>
-              See the album
+              {data.shelved ? "See the album and Shelf" : "See the album"}
             </Link>
           )}
         </div>

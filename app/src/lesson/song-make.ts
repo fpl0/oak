@@ -9,6 +9,7 @@
 //    the cells come from the claims model (`claimsOf`);
 //  - the transport's chips: today's code line by line, then one chip per part of the song ("Kick (yours and Oak)").
 // Grading stays the learner's code alone (spec §4.1); only `make.unchanged` learns the opening code (grading.ts).
+
 import {
   type CodeRange,
   claimsOf,
@@ -32,6 +33,7 @@ import type { EvalResult } from "@oak/grader";
 import type { BandSetup, MuteMap } from "@oak/strudel";
 import { makeClaimsOfEvents, makeReading, type SongTrackRole } from "@oak/strudel/song-compose";
 import { songStepOf } from "../../../content/unit-songs/index.ts";
+import { soloLabels, soloSelection } from "../lib/solo.ts";
 import { playableTakes, type SongView } from "../song/model.ts";
 import { cellsSentence, partMutes, partTracks } from "../song/surfaces-model.ts";
 import { chipName } from "../workbench/chip-words.ts";
@@ -91,6 +93,20 @@ export interface SongMakeHost {
   chips: SongChips;
 }
 
+/**
+ * A form brief needs one pass through the written sections before hearing the parts that fit the song. The
+ * upper grading limit can contain two passes (or cut one in half). The Workbench extends this baseline for
+ * a longer written arrange() or key plan. An explicit loop on the lesson still wins.
+ */
+export function songPreviewOf(
+  step: TakeStep,
+  brief: Extract<Exercise, { kind: "code-make" }>,
+  loopBars?: number,
+) {
+  if (!step.hearCodeFirst) return null;
+  return { bars: loopBars ?? brief.bars[0], note: `${step.hearCodeFirst} ${step.today}` };
+}
+
 /** A lesson whose Make takes over cells of its unit's song. */
 export interface SongMake {
   def: UnitSongDef;
@@ -122,14 +138,14 @@ export function newSongGateOf(
 
 /**
  * The line beside a take Make's Save (spec §5.3): what Save does to the song, in the grid's words. "Save puts your
- * code into “Turn the dial”, where it plays Kick and Snare in B." Today's code that takes no cell (it plays nothing
+ * code into “Turn the dial”. It takes over Kick and Snare in section B." Today's code that takes no cell (it plays nothing
  * the song has yet) still goes into the song.
  */
 export function songSaveLine(view: SongView): string {
   const today = view.cells.filter((c) => c.owner === "today").map((c) => `${c.part}@${c.section}`);
   const what = cellsSentence(view, today);
   return what
-    ? `Save puts your code into “${view.title}”, where it plays ${what}.`
+    ? `Save puts your code into “${view.title}”. It takes over ${what}.`
     : `Save puts your code into “${view.title}”.`;
 }
 
@@ -498,14 +514,21 @@ export function songChipLabel(
 export interface SongChip {
   /** Today's code's own track label (`drums`), `part:<id>` for a part of the song, or a band track's full name. */
   id: string;
+  /** Full descriptive label, preserved in `aria-label` and `title`. */
   label: string;
+  /** Concise visible label (e.g. `"Bass"`, `"Kick"`). */
+  shortLabel?: string;
+  /** Short visible role tag (`"Today"`, `"Yours"`, `"Oak"`). */
+  role?: "Today" | "Yours" | "Oak";
+  /** Editable tracks from today's code vs backing tracks of the song. */
+  group?: "today" | "song";
 }
 
 /** The chips a song Make's transport shows, and the player's mutes for their state (Workbench `trackChips`). */
 export interface SongChips {
   chipsOf(tracks: readonly string[]): SongChip[];
   /** The mutes that play what the chips say: a muted or soloed part acts on every track of it (`partMutes`). */
-  mutesOf(state: Pick<MuteMap, "muted" | "solo">, tracks: readonly string[]): MuteMap;
+  mutesOf(state: Pick<MuteMap, "muted" | "solo" | "alsoSolo">, tracks: readonly string[]): MuteMap;
 }
 
 const PART_CHIP = "part:";
@@ -531,7 +554,14 @@ export function songChips(
         .map((t) => {
           // A line that is a part of the song says the part's name, as that part's own chip does (`chipName`).
           const part = def.parts.find((p) => p.label === t);
-          return { id: t, label: `${part ? o.partName(part.id) : chipName(t)} (today's code)` };
+          const name = part ? o.partName(part.id) : chipName(t);
+          return {
+            id: t,
+            label: `${name} (today's code)`,
+            shortLabel: name,
+            role: "Today",
+            group: "today",
+          };
         });
       const grouped = new Set<string>();
       for (const p of byPart) {
@@ -541,12 +571,27 @@ export function songChips(
         const oak = mine.some((t) => t.startsWith(OAK_PREFIX));
         const yours = mine.some((t) => t.startsWith(TAKE_PREFIX));
         const whose = yours && oak ? "yours and Oak" : yours ? "yours" : "Oak";
-        out.push({ id: `${PART_CHIP}${p.id}`, label: `${o.partName(p.id)} (${whose})` });
+        const name = o.partName(p.id);
+        out.push({
+          id: `${PART_CHIP}${p.id}`,
+          label: `${name} (${whose})`,
+          shortLabel: name,
+          role: yours ? "Yours" : "Oak",
+          group: "song",
+        });
       }
       // A band track no part claims (a take line the song no longer places) keeps a chip of its own.
       for (const t of tracks)
-        if (t.startsWith("band.") && !grouped.has(t))
-          out.push({ id: t, label: songChipLabel(t, { partName: () => null, lessonTitle: () => null }) });
+        if (t.startsWith("band.") && !grouped.has(t)) {
+          const full = songChipLabel(t, { partName: () => null, lessonTitle: () => null });
+          out.push({
+            id: t,
+            label: full,
+            shortLabel: full.replace(/\s*\([^)]*\)$/, ""),
+            role: t.startsWith(TAKE_PREFIX) ? "Yours" : "Oak",
+            group: "song",
+          });
+        }
       return out;
     },
     mutesOf(state, tracks) {
@@ -559,12 +604,15 @@ export function songChips(
         if (p) mutedParts.add(p);
         else mutedTracks.add(id);
       }
-      const soloPart = partOf(state.solo);
-      const base = partMutes(def, detail, { muted: mutedParts, solo: soloPart }, tracks);
+      const solos = soloLabels(state);
+      const parts = solos.map(partOf).filter((part): part is SongPartId => part !== null);
+      // A solo of labelled tracks only uses the player's live filter.
+      if (solos.length && !parts.length) return { muted: mutedTracks, ...soloSelection(solos) };
+      // A part may span several tracks or share hits with other parts.
+      const base = partMutes(def, detail, { muted: mutedParts, ...soloSelection(parts) }, tracks);
       const muted = new Set([...base.muted, ...mutedTracks]);
-      // A line of today's code (or a lone band track) soloed: the player's own solo silences every other track.
-      const solo = state.solo !== null && soloPart === null ? state.solo : null;
-      return { muted, solo, ...(base.hits && solo === null ? { hits: base.hits } : {}) };
+      for (const id of solos) if (partOf(id) === null) muted.delete(id);
+      return { ...base, muted };
     },
   };
 }

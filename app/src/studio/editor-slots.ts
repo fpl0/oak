@@ -3,7 +3,8 @@
 // (`lastRunCode`, `meter`, `keySpec`, `saveVersion`); W4 added `compareWith`.
 import type { KeySpec, MeterId, SketchDetail, SketchDimension, SketchVersion } from "@oak/api";
 import type { EditorHandle } from "@oak/strudel";
-import type { ComponentType } from "react";
+import type { ComponentType, RefObject } from "react";
+import type { WorkbenchListening } from "../workbench/Workbench.tsx";
 import { CommitGuard } from "./CommitGuard.tsx";
 import { CardsPanel } from "./cards/CardsPanel.tsx";
 import { CatalogLines } from "./catalog/CatalogLines.tsx";
@@ -18,6 +19,8 @@ import { TransformMenu } from "./variation/TransformMenu.tsx";
 import { VariationPanel } from "./variation/VariationPanel.tsx";
 
 export interface EditorSlotProps {
+  /** Keep a variation in progress visible even when the learner switches back to Follow course. */
+  offerVariation?: boolean;
   sketch: SketchDetail;
   version: SketchVersion;
   /** The editor's code as it is now (may be ahead of `version.code`). */
@@ -28,12 +31,25 @@ export interface EditorSlotProps {
   cursorLabel: string | null;
   /** The workbench's meter and key as they are now (W3; the key is `null` when none is chosen). */
   meter: MeterId;
+  loopBars?: number;
+  liveBand?: SketchVersion["band"];
+  /** A sibling starts from the parent's music including settings. Each recording
+   * uses its own playback context even if the current version changed meter. */
+  startVariation?(version: SketchVersion): void;
+  versionPreview?(
+    version: SketchVersion,
+  ): ReturnType<typeof import("../session/sketch-preview.ts").previewOfSketch>;
+  livePreview?(): ReturnType<typeof import("../session/sketch-preview.ts").previewOfSketch>;
+  changedSinceSave?: boolean;
   keySpec: KeySpec | null;
   /** Jam is on: a slot shows no hint, tip or compare (PLAN §2, W1 fidelity rule 2). */
   jam: boolean;
   editor: EditorHandle | null;
+  listeningRef?: RefObject<WorkbenchListening | null>;
   /** Writes code into the editor as one undoable change (the tutor's Apply path). */
   applyCode(code: string): void;
+  /** Check the live performance and save it through the editor queue before linking it to the album or Shelf. */
+  savePerformance(code: string, note: string): Promise<{ version: number } | { error: string }>;
   /**
    * Oak 2.0 W3: saves the live draft as a child of `parentVersion` (a sibling or the next generation), through the
    * editor's own save queue: one version, the editor's saved state updated, so the next Run of the same code saves
@@ -49,7 +65,7 @@ export interface EditorSlotProps {
   compareWith: SketchVersion | null;
 }
 
-export type EditorSlotPlace = "header" | "toolbar" | "aside";
+export type EditorSlotPlace = "header" | "toolbar" | "aside" | "ideas";
 
 export interface EditorSlot {
   id: string;
@@ -62,14 +78,14 @@ export const EDITOR_SLOTS: readonly EditorSlot[] = [
   { id: "sound-tools", place: "toolbar", Component: SoundTools },
   { id: "commit-guard", place: "aside", Component: CommitGuard },
   // Oak 2.0 W3 (PLAN S5, S6), wired in stage B.
-  { id: "sounds-like", place: "header", Component: SoundsLikeButton },
+  { id: "sounds-like", place: "ideas", Component: SoundsLikeButton },
   { id: "transforms", place: "toolbar", Component: TransformMenu },
   { id: "tempo-try", place: "toolbar", Component: TempoTry },
   { id: "variation", place: "aside", Component: VariationPanel },
   { id: "cards", place: "aside", Component: CardsPanel },
   { id: "catalog-lines", place: "aside", Component: CatalogLines },
   // Oak 2.0 W4 (PLAN F6, F3, F5), wired in stage B. The matched compare is Studio's only version compare.
-  { id: "finish-anyway", place: "header", Component: FinishAnywaySlot },
+  { id: "finish-anyway", place: "ideas", Component: FinishAnywaySlot },
   { id: "erase-pass", place: "aside", Component: ErasePassSlot },
   { id: "matched-compare", place: "aside", Component: MatchedVersionCompare },
 ];

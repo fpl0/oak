@@ -1,3 +1,4 @@
+import { METERS } from "@oak/theory";
 import pack from "../../../../sounds/pack.lock.json";
 import type { SongBand } from "../song-compose.ts";
 import { PieceRenderError } from "./errors.ts";
@@ -11,6 +12,12 @@ export function validateRequest(request: RenderPieceRequest): FrameRequest {
   const songAlone = !!request?.band?.song && typeof request.code === "string" && !request.code.trim();
   if (!request || typeof request.code !== "string" || (!request.code.trim() && !songAlone))
     throw new PieceRenderError("invalid-request", "Choose a piece with code to export.");
+  if (request.defaultCps !== undefined && (!Number.isFinite(request.defaultCps) || request.defaultCps <= 0))
+    throw new PieceRenderError("invalid-request", "The saved tempo needs to be positive.");
+  if (request.meter !== undefined && !(request.meter in METERS))
+    throw new PieceRenderError("invalid-request", "The piece's meter is not recognised.");
+  if (request.pickupStart !== undefined && !(request.pickupStart >= 0 && request.pickupStart < 1))
+    throw new PieceRenderError("invalid-request", "The pickup must start inside the first bar.");
   const sampleRate = request.sampleRate ?? 48000;
   if (!Number.isInteger(sampleRate) || sampleRate < 8000 || sampleRate > 96000)
     throw new PieceRenderError("invalid-request", "Use a whole sample rate between 8000 and 96000 Hz.");
@@ -33,6 +40,10 @@ export function validateRequest(request: RenderPieceRequest): FrameRequest {
     );
   return {
     code: songAlone ? "silence" : request.code,
+    ...(request.defaultCps !== undefined ? { defaultCps: request.defaultCps } : {}),
+    ...(request.meter !== undefined ? { meter: request.meter } : {}),
+    ...(request.loopBars !== undefined ? { loopBars: request.loopBars } : {}),
+    ...(!song && request.pickupStart ? { pickupStart: request.pickupStart } : {}),
     band: request.band
       ? {
           ...request.band,
@@ -45,6 +56,7 @@ export function validateRequest(request: RenderPieceRequest): FrameRequest {
     key: request.key ? { ...request.key } : null,
     muted: [...(request.mutes?.muted ?? [])],
     solo: request.mutes?.solo ?? null,
+    ...(request.mutes?.alsoSolo?.length && { alsoSolo: [...request.mutes.alsoSolo] }),
     sampleRate,
     soundsRoot: request.soundsRoot ?? pack.publicRoot,
   };

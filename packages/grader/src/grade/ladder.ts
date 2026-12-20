@@ -14,7 +14,7 @@ import type {
 } from "@oak/content-kit";
 import { R } from "@oak/content-kit";
 import { arrangedTotal, sectionsFromAst } from "../analyze/sections.ts";
-import { periodOf } from "../analyze/tracks.ts";
+import { audiblePeriodOf } from "../analyze/tracks.ts";
 import type { GradeContext, GradeRequest } from "../types.ts";
 import { MODE_LIMITS } from "../types.ts";
 
@@ -215,7 +215,7 @@ export function capstoneLength(code: string, events: readonly NEvent[], cps: num
   const ast = sectionsFromAst(code);
   const fromAst = arrangedTotal(ast);
   const last = events.reduce((m, e) => Math.max(m, R.floor(e.onset) + 1), 0);
-  const totalBars = fromAst ?? Math.max(1, periodOf(events, Math.max(1, Math.min(cap, last || 1))));
+  const totalBars = fromAst ?? Math.max(1, audiblePeriodOf(events, Math.max(1, Math.min(cap, last || 1))));
   return {
     totalBars,
     queriedBars: Math.min(totalBars, cap),

@@ -101,7 +101,7 @@ export const J3: UnitSpec = {
     'What the dictionaries really do (evaluated for this spec; never describe them otherwise, STYLE §5.2, AUTHORING §20.5). `.dict("lefthand")` holds TWO rootless shapes for most qualities (A: 3rd lowest; B: 7th lowest), not one: `voicing()` places each chord of it with its top note at or below the anchor (default C5), choosing the shape and octave that fits. So the default in C plays Dm7 C4 E4 F4 A4 (B), G7 B3 E4 F4 A4 (A), Cmaj7 B3 D4 E4 G4 (B): B A B; in F it plays Gm7 B♭3 D4 F4 A4 (A), C7 B♭3 D4 E4 A4 (B), Fmaj7 E4 G4 A4 C5 (B), A B B, a jump at Fmaj7; with `.anchor("a4")` in F it plays A B A (B♭3 D4 F4 A4 | B♭3 D4 E4 A4 | A3 C4 E4 G4). The alternation comes from the register, not from the dictionary. `.offset(n)` before `.voicing()` moves every chord n placements up its list: `.offset(1)` turns each chord to its other shape (A B A → B A B), `.offset(2)` gives the first shapes an octave higher, `.offset(-1)` the other shapes lower; written after `.voicing()` it does nothing. `.mode("duck")` leaves out the one note EQUAL to the anchor (anchored on A4: Gm7 B♭3 D4 F4, C7 B♭3 D4 E4; the A3 of Fmaj7 stays): it keeps the comping off the melody\'s note and never removes a root. `lefthand` exceptions to keep out of every J3 example: `Cm7b5` keeps its root (E♭ G♭ B♭ C), `7#9` has three notes, `7alt` is silent, `C6` and `F6` are unknown ("[voicing]: unknown chord"), `C69` plays a dominant ninth (E G B♭ D, wrong).',
     "Shapes are taught by hand and graded by what is heard. A rootless chord in this unit is four notes: no root, the 9th in (on a dominant the 13th in place of the 5th); a drop-2 is four notes, not close, that become a close voicing when the lowest goes up an octave and lands second from the top (`isDropTwo`, @oak/content-kit). The shape rule `voicing-shape` (`TRACK_CUSTOM_RULES`) and the keyboard's `keyboard.voicing` are planned: a step written today grades a rootless chord by `pcset` per onset with `bass: true` on the chords track (pitch classes and lowest note, which for these four-note shapes IS the A or B shape, J3.L01) and a drop-2 by an `events` match with absolute pitch (the drop of a given close voicing has one answer, J3.L02); a Make that wants any register, rhythm or key uses `voicing-shape` once it is built. A `voicing()` line is never graded by shape (contracts §6.7 item 1): `lefthand` output is graded by `pcset` + `bass` against a reference in the same dictionary, with `voiced-with` when the step is about the dictionary.",
     'Swing and the kit (J1 conventions hold): `.swingBy(1/3, 4)` on every line with off-beats, swing declared on the lesson (`swing: { subdivision: 8, amount: 1/3 }`), the ride on a `drums:` line, the hi-hat on 2 and 4 on `hats:`, the bass on `upright`, comping on `rhodes` (or `piano`), tunes on `vibes`. A rhythm check on swung comping is a `rhythm` matcher (feel-aligned: it reads the straightened grid) on the chords, never a bare `onsets` rule (which reads raw onsets: the swung "and" of 2 is 5/12 of the bar, not 3/8, evaluated). Quarter notes do not swing: a walking bass is never what a `swing` rule reads.',
-    "Keys rotate (pre-flight B1): J3.L01 in F, J3.L02 in C (the drop is the idea; no accidentals in the way), J3.L03 in B♭, J3.L04 in G; J3.L05 sits on C major's notes (Dm11 and Em11 as stacks of 4ths) without naming a mode. Each lesson's Band is `band.two-five-one` with `params.key` the lesson's key; its chords are guide tones of ii–V–I with I as a sixth chord. J3.L05's learner writes the chords and the bass, so its Band plays `[\"drums\"]` only.",
+    "Keys rotate (pre-flight B1): J3.L01 in F, J3.L02 in C (the drop is the idea; no accidentals in the way), J3.L03 in B♭, J3.L04 in G; J3.L05 sits on C major's notes (Dm11 and Em11 as stacks of 4ths) without naming a mode. J3.L01–L03 and J3.L05 use `band.two-five-one` with `params.key` the lesson's key (J3.L05's learner writes the chords and the bass, so its Band plays `[\"drums\"]` only); J3.L04 uses `band.ii-v-i-comp` (drums and comping chords) so the learner walks the bass.",
     'Grading (AUTHORING §20.2, the corrections-pass standard): every required rule checks what is heard. For every graded step: the reference, at least three other right answers, the unchanged starter (`code.unchanged`), and at least ONE WRONG ANSWER THAT USES THE RIGHT FUNCTION, named in each lesson below. `feedbackText` overrides describe the sound and the place and never name the notes of the answer below rung 4 (the catalog\'s `harmony.pcset` line names the target notes: override it on every graded chord step and in every Make whose required rule is a `matches`). A Make has exactly one required rule; the rest are suggestions with a neutral "{label}: not yet.".',
     'Words that wait: "tension" and "avoid note" are J2.L03\'s and may be used; "chord-scale" is J2.L04\'s and may NOT be (J2.L04 can be passed over); "turnaround" (U11) may be used, "head" (J4.L04) and "jazz blues" (J4.L02) may not; "register" is A2.L01\'s term (say "how high it sits"); "density" A2\'s. New terms: A voicing / B voicing (L01, a pair), quartal voicing (L05), drop-2 voicing and close position (L02), Charleston rhythm (L03), walking bass (L04). J3.L05 names chords only with the words of J1–J2.L03: m11 (the extensions of J2.L03), 7sus (J1.L02).',
     "Ear training (stage G, contracts §7.3): `fam.jzz.voicing` levels 2 (rootless, gate J3.L01) and 3 (drop-2, gate J3.L02) open here; their lessons `review-if-due` it at that level (the family is seeded in J1.L05). `deck.jzz.voicings` deals its rootless cards from J3.L01 and its drop-2 cards from J3.L02 once the drills engine writes it (`content/decks/planned.ts`; until then the lessons name it in notes only). Stage H: `fam.rhy.syncopation` and `fam.rhy.swing` are reviewed in J3.L03.",
@@ -261,7 +261,7 @@ export const J3: UnitSpec = {
           answer: ["code"],
           minutes: 1.25,
           graded: true,
-          what: 'The stack on D held a bar at a time over a bass on G and C (G7sus). Change the bass notes (`edit-only-regions`) so the stack reads as Dm11. Graded: `custom` `bass-names-chord { chords: "chords", bass: "bass", quality: "m11" }`.',
+          what: "Under D G C F, change the bass from G and C to D throughout the bar. The `bass-names-chord` rule reads the full sounding duration.",
         },
         {
           kind: "compare",
@@ -281,11 +281,11 @@ export const J3: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          "Make your loop with stacks of 4ths in any rhythm, every gap 4 or 5 half steps (a 3rd on top is fine), and a bass that makes each a minor 11th.",
+          "Build stacks of fourths on the Rhodes, choosing your own rhythm. Find bass notes that turn those stacks into minor 11th chords.",
         required: {
           rule: "custom",
           label:
-            "The chords are stacks of 4ths (every gap 4 or 5 half steps, a 3rd on top is fine), and the bass under them makes a minor 11th chord most of the time",
+            "Stacks of fourths with gaps of 4 or 5 half steps sound as minor 11th chords over the bass for most of the loop",
           why: '`bass-names-chord { chords: "chords", bass: "bass", quality: "m11", min: 0.75, stack: [5, 4] }` combines the quality and neighbouring-gap checks in one required rule. Oak\'s call: matches cover three quarters of sounding time. Minor 11ths voiced in 3rds fail; So What and three-note stacks over D/E pass.',
         },
         suggestions: [],
@@ -381,11 +381,11 @@ export const J3: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          "The Band plays the drums and the bass on Dm7 G7 Cmaj7 Cmaj7. Write a tune for the vibes, one or two notes a bar (or keep C B B E), and voice the Rhodes under it in drop-2: build each chord close under the tune's note, then drop its second note from the top an octave. Your tune, your rhythm, your sound.",
+          "Harmonise Dm7, G7, Cmaj7, Cmaj7. Keep each top note fixed and drop the second voice from the top an octave. Try a new tune on the vibes.",
         required: {
           rule: "custom",
-          label: "Your chords are drop-2 voicings",
-          why: '`custom` `voicing-shape` (planned) with `track: "chords"`, `shape: ["drop-2"]`, `changes: ["Dm7", "G7", "C^7", "C^7"]`, `minRatio: 0.75`: close voicings fail, drop-3 and the second-from-bottom dropped fail, a `voicing()` line fails with a message (dictionary output is never graded by shape), any drop-2 of the right chord in any register passes. Until the grader builds `voicing-shape`, the lesson fails check 2 and says so; a fallback that passes CI today is a `matches` on the given tune C B B E with an `events` matcher (absolute), which loses the free tune.',
+          label: "Drop-2 in at least three chart bars and on at least 75% of attacks",
+          why: "`voicing-shape` with `minRatio: 0.75` and `minBars: 3` accepts offbeat voicings and room for a rest. Close voicings, drop-3, dictionary chords and one good bar alone all fail.",
         },
         suggestions: [
           "the tune is each chord's top note (`events` on `mel` against the top voice is not a rule: listen)",
@@ -463,7 +463,7 @@ export const J3: UnitSpec = {
           answer: ["choice", "number"],
           minutes: 0.75,
           panels: ["chords"],
-          what: 'The comping with `.early(1/8)` before `.swingBy(1/3, 4)`: on which count each chord now starts (choice: the swung "and" of 4 of the bar before, 11/12 of the bar); how many chords sound in bar 1 the first time through (number: 0, the first chord would have begun before the music did). U13.L01\'s push, now swung.',
+          what: 'The comping with `.early(1/8)` before `.swingBy(1/3, 4)`: on which count each chord now starts (choice: the swung "and" of 4 of the bar before, 11/12 of the bar); how many chords begin inside bar 1 the first time through (number: 1 — the first chord would have begun before the music did, and the second chord pushes in on the "and" of 4 of bar 1). U13.L01\'s push, now swung.',
         },
         {
           kind: "modify",
@@ -486,12 +486,13 @@ export const J3: UnitSpec = {
         brief:
           "The Band plays the drums and the bass in B♭. Comp the ii–V–I with rootless voicings in a rhythm that talks: the Charleston, a push into the next bar, hits that change from bar to bar with `< >`. At least three chords should land off the beat in four bars.",
         required: {
-          rule: "syncopation",
-          label: "At least three chords land off the beat",
-          why: '`syncopation` with `track: "chords"`, `min: 3` (four-bar loop): evaluated in B♭ with the lesson\'s comping: the Charleston gives 4, the push (`.early(1/8)`) gives 3 (the first bar waits), whole bars and `.struct("x x x x")` give 0, and `.early(1/8)` written before `.struct("x ~ x ~ x ~ x ~")` (the right call, moving the chords under an unmoved rhythm) gives 0 and fails.',
+          rule: "custom",
+          label:
+            "At least three chords start between two beats, swung with the ride, with no chord on the beat after them",
+          why: '`swung-offbeats` (`rule: "custom"`, `track: "chords"`, `min: 3`, `minSyncopation: 3`): checks that at least three chords start on swung off-beats with no chord on the following beat. Evaluated in B♭ with the lesson\'s comping: the Charleston gives 4, the push (`.early(1/8)`) gives 3, while whole bars, `.struct("x x x x")`, `.early(1/8)` written before `.struct("x ~ x ~ x ~ x ~")`, and a straight Charleston (`.swingBy` before `.struct`) all fail.',
         },
         suggestions: [
-          "the comping changes from bar to bar (`bars-differ` on `chords`)",
+          "a vibes line plays over the comping (`sounds` contains `snd.vibes`)",
           "a tempo between 120 and 200 (`tempo-bpm`)",
         ],
         band: "band.two-five-one",
@@ -522,7 +523,7 @@ export const J3: UnitSpec = {
       notes: [
         "Evaluated: `" +
           L03_COMP +
-          '.early(1/8).swingBy(1/3, 4)` sounds at 11/12, 23/12, 35/12 and 47/12 (Cm7 B, F7 A, B♭maj7 B: B A B): the push lands on the swung "and" of 4; bar 1 is empty the first time through. `syncopation` (min 4 here) counted 4 for the Charleston and 3 for the push over four bars, so the Make asks for 3.',
+          '.early(1/8).swingBy(1/3, 4)` sounds at 11/12, 23/12, 35/12 and 47/12 (Cm7 B, F7 A, B♭maj7 B: B A B): the push lands on the swung "and" of 4; bar 1 holds only the push into bar 2 the first time through. `swung-offbeats` counts 4 for the Charleston and 3 for the push over four bars, so the Make asks for 3.',
         'A bare `onsets` rule reads raw onsets: the swung "and" of 2 is at 5/12 of the bar, not 3/8. Grade comping rhythms with a `rhythm` matcher (feel-aligned), as J1.L01 S4 does.',
         "Without `.voicing()` before `.struct()` the comping has no notes (evaluated: `chord(…).struct(…)` plays bare events): every example voices first.",
       ],
@@ -561,7 +562,7 @@ export const J3: UnitSpec = {
           answer: ["code"],
           minutes: 1.25,
           graded: true,
-          what: 'The walk\'s beat 4s all repeat beat 3 (A C E E | D F♯ A A | …): give each bar line an approach note on beat 4. Graded with `bass-line` `approach: { min: 3, kinds: ["chromatic", "diatonic"] }` (the changes Am7→D7, D7→G, G→Am7) plus `onsets` `contains [0, 1/4, 1/2, 3/4]` `perBar` on `bass` (still four to the bar), in a `rubric` matcher. Passes the reference (E♭, A♭, F♯ from below, B♭), approaches from below (G♯ into A, C♯ into D), whole-step approaches (B into A, E into D), and the reference at `.gain(.8)`; fails the starter, the WRONG ANSWER WITH THE RIGHT IDEA IN THE WRONG PLACE (the approach note on beat 1 of the new bar, the root a beat late), an approach a 3rd away, and four notes crowded into beat 4 (`[e2 eb2 d2 db2]`: the bar loses its quarters).',
+          what: "Replace beat 4 with an approach note into each bar, including the repeat. The walking-bass check listens for the root on beat 1 and a half or whole step across every bar line. Four quarter-note attacks are required. Only beat 4 is editable.",
         },
         {
           kind: "ear",
@@ -582,17 +583,17 @@ export const J3: UnitSpec = {
       wrapAt: 3,
       make: {
         brief:
-          "The Band plays the drums and the comping on Am7 D7 Gmaj7 Gmaj7 in G. The bass is yours: walk it, a note on every beat, the root on 1, a chord tone on 3, and beat 4 a step or a half step from the next bar's first note. Up or down, high or low, is your choice.",
+          "Walk four beats to the bar through Am7, D7, Gmaj7, Gmaj7. Start three bars on roots. In at least two bars each, use three pitches and hit a chord tone on beat 3. Approach at least two new bars by step.",
         required: {
           rule: "custom",
           label: "Your bass walks: every beat, roots on 1, approaches on 4",
-          why: '`custom` `walking-bass` (planned, rebuilt to its content-kit definition: pre-flight A3) with `bass: "bass"`, `changes: ["Am7", "D7", "G^7", "G^7"]`, `rootOnOne: 0.75`, `chordToneOnThree: 0.5`, `approachOnFour: 0.5`, `maxSemis: 2`: four attacks crowded into beat 1 fail, a two-feel fails, four roots a bar fail (beat 4 repeats the next root: not an approach), a walk with roots on 1 and no approaches fails; the hook\'s walk and any walk that meets the shares pass. Until the grader rebuilds the rule, the lesson fails check 2 and says so.',
+          why: "`walking-bass` hears one bass entry per beat, roots on 75% of downbeats, chord tones on 50% of third beats, at least three pitches in 50% of bars and one- or two-semitone moves at 50% of internal bar lines.",
         },
         suggestions: [
           "beat 3 is a chord tone in every bar (`walking-bass` `chordToneOnThree: 1`)",
           "a tempo between 120 and 200 (`tempo-bpm`)",
         ],
-        band: "band.two-five-one",
+        band: "band.ii-v-i-comp",
         tracks: ["drums", "chords"],
         flavours: "The Band's drums and comping in the flavour's sounds; the learner's bass on `upright`.",
       },

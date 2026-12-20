@@ -12,7 +12,7 @@
 //      ±detuneCents (a sine over 8 bars, quantized to 10-cent steps so the preloader can warm every pitch).
 import * as core from "@strudel/core";
 import { TRACK_KEY } from "./haps.ts";
-import type { RealismSpec } from "./realism.ts";
+import { isCleanRealism, type RealismSpec } from "./realism.ts";
 
 type Pattern = Strudel.Pattern;
 type Hap = Strudel.Hap;
@@ -59,6 +59,11 @@ export function isTargetTrack(track: string | null | undefined, target: string |
   const bare = track.startsWith(REFERENCE_PREFIX) ? track.slice(REFERENCE_PREFIX.length) : track;
   const safe = target.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
   return bare === target || bare === safe || new RegExp(`^${escapeRe(safe)}_\\d+$`).test(bare);
+}
+
+/** Whether a track is a melody track (`mel` / `ref_mel`) eligible for R4 vocal-like lead sound and detune. */
+export function isMelodyTrack(track: string | null | undefined): boolean {
+  return isTargetTrack(track, "mel") || isTargetTrack(track, "melody");
 }
 
 /**
@@ -141,10 +146,10 @@ export function realismValue(
   if (spec.room > 0 && value.room === undefined) out.room = spec.room;
   const isTarget = isTargetTrack(at.track, target);
   if (isTarget && spec.buried) {
-    const g = typeof value.gain === "number" ? value.gain : 1;
+    const g = typeof value.gain === "number" ? value.gain : 0.8;
     out.gain = g * 10 ** (spec.buried.db / 20);
   }
-  if (isTarget && spec.leadSound && value.note !== undefined) {
+  if (isTarget && isMelodyTrack(at.track) && spec.leadSound && value.note !== undefined) {
     const midi = midiOf(value.note);
     if (midi !== null) {
       out.s = spec.leadSound;
@@ -164,7 +169,12 @@ function humanizeTiming(pattern: Pattern, maxCycles: number, offsetOf: (hap: Hap
     const wide = new core.TimeSpan(span.begin.sub(F(maxCycles)), span.end.add(F(maxCycles)));
     const out: Hap[] = [];
     for (const hap of pattern.query(state.setSpan(wide))) {
-      const off = F(offsetOf(hap));
+      // Playback begins at cycle zero, including after ribbon() maps a later
+      // phrase to the origin. An early downbeat before zero would never be
+      // triggered. Clamp only that opening, never the start of each query.
+      const at = beginOf(hap);
+      const offset = offsetOf(hap);
+      const off = F(at >= 0 ? Math.max(-at, offset) : offset);
       const shift = (s: Span | undefined): Span | undefined => s?.withTime((t) => t.add(off));
       const whole = shift(hap.whole as Span | undefined);
       const part = shift(hap.part as Span)?.intersection(span);
@@ -180,16 +190,7 @@ function humanizeTiming(pattern: Pattern, maxCycles: number, offsetOf: (hap: Hap
  * humanisation is in the item's own milliseconds whatever rate the learner listens at.
  */
 export function applyRealism(pattern: Pattern, spec: RealismSpec, ctx: RealismContext): Pattern {
-  if (
-    spec.timingMs === 0 &&
-    spec.velocity === 0 &&
-    spec.swing === null &&
-    spec.room === 0 &&
-    spec.buried === null &&
-    spec.leadSound === null &&
-    spec.detuneCents === 0
-  )
-    return pattern;
+  if (isCleanRealism(spec)) return pattern;
   const inScope = realismScope(ctx.tracks);
   const origin = ctx.origin ?? ((c: number) => c);
   const target = ctx.target !== undefined ? ctx.target : (spec.target ?? spec.buried?.track ?? null);
@@ -197,9 +198,13 @@ export function applyRealism(pattern: Pattern, spec: RealismSpec, ctx: RealismCo
   const scoped = pattern.filterHaps((h: Hap) => inScope(trackOf(h)));
   const rest = pattern.filterHaps((h: Hap) => !inScope(trackOf(h)));
   let out = scoped;
-  if (spec.swing) {
+  if (spec.songSwing) {
+    const { amount, unitsPerBar = 4 } = spec.songSwing;
+    out = (out.swingBy as (amount: number, n: number) => Pattern).call(out, amount, unitsPerBar);
+  } else if (spec.swing) {
+    const { amount, unitsPerBar = 4 } = spec.swing;
     const swingBy = (p: Pattern): Pattern =>
-      (p.swingBy as (amount: number, n: number) => Pattern).call(p, spec.swing?.amount ?? 0, 4);
+      (p.swingBy as (amount: number, n: number) => Pattern).call(p, amount, unitsPerBar);
     const isT = (h: Hap) => isTargetTrack(trackOf(h), target);
     out = core.stack(swingBy(out.filterHaps((h: Hap) => !isT(h))), out.filterHaps(isT)) as Pattern;
   }

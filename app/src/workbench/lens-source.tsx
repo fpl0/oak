@@ -53,9 +53,12 @@ export interface MusicLensSource {
 export interface TrackLensSource {
   /** The stored preference (absent = on), whatever is open. */
   prefs: Record<TrackLensId, boolean>;
+  /** Raw stored preferences (present only when the learner explicitly toggled a lens). */
+  explicit?: Partial<Record<TrackLensId, boolean | undefined>>;
   /** Which of them the learner's tools or completed lessons open. */
   available: Record<TrackLensId, boolean>;
   toggle(id: TrackLensId): void;
+  set?(id: TrackLensId, on: boolean): void;
 }
 
 export interface LineLensSource {
@@ -124,8 +127,10 @@ export function useAppLensSource(): LensSource {
     },
     track: {
       prefs: lenses.track.prefs,
+      explicit: lenses.prefs,
       available: lenses.track.available,
       toggle: (id) => lenses.track.set(id, !trackLensPrefs(stored())[id]),
+      set: (id, on) => lenses.track.set(id, on),
     },
     completedLessons,
   };

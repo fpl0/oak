@@ -5,7 +5,7 @@
 import { PitchDetector } from "pitchy";
 import { rmsOf } from "./math.ts";
 import type { Detector, DetectorOptions, PitchFrame } from "./types.ts";
-import { HOP_SIZE, WINDOW_SIZE } from "./types.ts";
+import { hopSizeFor, WINDOW_SIZE, windowSizeFor } from "./types.ts";
 
 /** Default RMS gate of the detector, dBFS (amplitude convention). */
 export const MIN_VOLUME_DB = -45;
@@ -152,13 +152,13 @@ export class PitchFrameAnalyzer {
   constructor(sampleRate: number, options: DetectorOptions & { hopSize?: number; warmUp?: number } = {}) {
     if (!(sampleRate > 0)) throw new RangeError(`PitchFrameAnalyzer: bad sample rate ${sampleRate}`);
     this.sampleRate = sampleRate;
-    this.windowSize = options.windowSize ?? WINDOW_SIZE;
-    this.hopSize = options.hopSize ?? HOP_SIZE;
+    this.windowSize = options.windowSize ?? windowSizeFor(sampleRate);
+    this.hopSize = options.hopSize ?? hopSizeFor(sampleRate);
     if (!(this.hopSize > 0) || !(this.windowSize > 1))
       throw new RangeError("PitchFrameAnalyzer: bad geometry");
     this.ring = new Float32Array(this.windowSize);
     this.scratch = new Float32Array(this.windowSize);
-    this.detector = createDetector(options);
+    this.detector = createDetector({ ...options, windowSize: this.windowSize });
     if (options.warmUp && options.warmUp > 0) this.warmUp(options.warmUp);
   }
 

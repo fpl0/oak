@@ -7,7 +7,7 @@ import type { Exercise } from "@oak/content-kit";
 import { flattenExercise } from "@oak/content-kit";
 import { capstones } from "../../../../content/capstones.ts";
 import { loadCheckpointFiles, loadLessons } from "../../../../content/lib/load.bun.ts";
-import { FEEDBACK_CATALOG } from "./catalog.ts";
+import { EXTRA_SLOTS, FEEDBACK_CATALOG } from "./catalog.ts";
 
 const WHERE_SLOTS = new Set(["bar", "beat", "beatLabel", "track", "slot", "rule", "blank"]);
 
@@ -41,7 +41,10 @@ describe("feedback overrides in the course", () => {
             bad.push(`${where} ${x.id}: "${code}" is not a feedback code`);
             continue;
           }
-          const own = new Set([...entry.template.matchAll(/\{(\w+)\}/g)].map((m) => m[1] as string));
+          const own = new Set([
+            ...[...entry.template.matchAll(/\{(\w+)\}/g)].map((m) => m[1] as string),
+            ...(EXTRA_SLOTS[code] ?? []),
+          ]);
           for (const m of String(text).matchAll(/\{(\w+)\}/g)) {
             const slot = m[1] as string;
             if (!own.has(slot) && !WHERE_SLOTS.has(slot))

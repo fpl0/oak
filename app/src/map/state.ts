@@ -34,8 +34,8 @@ export const STATUS_HELP: Record<LeafStatus, string> = {
   locked: "Its lesson opens later in the course.",
   available: "Its lesson is open. Nothing to keep up yet.",
   introduced: "You have met it. Practice makes it hold.",
-  practising: "Solid on most days. Reviews keep it fresh.",
-  mastered: "Reliable over many days, and checked.",
+  practising: "You’ve shown this skill in checked work. Practising on different days helps it stick.",
+  mastered: "You earned this with strong results on at least two days and the required checks.",
 };
 
 export const MIN_OPACITY = 0.35;

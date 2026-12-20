@@ -119,6 +119,21 @@ describe("PitchTracker", () => {
     expect(notes.length).toBe(3);
   });
 
+  test("dipDb re-articulation resets the pitch trail so an immediate pitch change splits cleanly", () => {
+    // Long note on C4 (60), level dip on C4, brief re-attack on C4 then immediate step up to D4 (62).
+    const fr = frames(
+      [
+        { midi: 60, from: 0.1, to: 0.5, rms: 0.25 },
+        { midi: 60, from: 0.5, to: 0.56, rms: 0.02 },
+        { midi: 60, from: 0.56, to: 0.68, rms: 0.25 },
+        { midi: 62, from: 0.68, to: 1.05, rms: 0.25 },
+      ],
+      1.2,
+    );
+    const notes = pitchFramesToNotes(fr);
+    expect(notes.map((n) => Math.round(n.midi))).toEqual([60, 60, 62]);
+  });
+
   test("minimum note length drops blips", () => {
     const fr = frames(
       [

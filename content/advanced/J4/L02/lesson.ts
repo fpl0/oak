@@ -4,8 +4,8 @@
 // common chart among several (Am7 D7 in bar 8 and F7 in bar 2 are named once as variants), so the lesson says "a"
 // jazz blues.
 //
-// What the trio really plays (evaluated): `.dict("guidetones")` voices every chord as its 3rd and 7th (B°7 as D4
-// A♭4, F7 as E♭4 A4, D7 as G♭4 C5); the walking bass of the hook has the root on every beat 1 and reaches every bar
+// What the trio really plays (evaluated): `.dict("guidetones").anchor("e4")` voices every chord as its 3rd and 7th
+// below the muted-trumpet head (B°7 as A♭3 D4, F7 as A3 E♭4, D7 as F♯3 C4); the walking bass of the hook has the root on every beat 1 and reaches every bar
 // line by a step or a half step; the muted trumpet's head plays a tone of the chord sounding on every beat it plays
 // (bar 4: G over Cm7, A over F7; bar 11: A over F7, F♯ over D7; bar 12: G over Gm7, E over C7).
 //
@@ -46,9 +46,12 @@ const F = { tonic: "F", mode: "major" } as const;
 const RIDE = 'drums: s("rd [rd rd] rd [rd rd]").swingBy(1/3, 4).bank("jazzkit")';
 const HATS = 'hats: s("~ hh ~ hh").bank("jazzkit")';
 /** The comping: guide tones (3rd and 7th) on 1, the "and" of 2 and the "and" of 3, swung, so every chord sounds. */
-const COMP_RHYTHM = '.struct("x ~ ~ x ~ x ~ ~").swingBy(1/3, 4)';
-const comp = (dict = '.dict("guidetones")', rhythm = COMP_RHYTHM, sound = '.s("rhodes").gain(.6)') =>
-  `chords: chord(changes)${dict}.voicing()${rhythm}${sound}`;
+const COMP_RHYTHM = '.struct("x ~ ~ x ~ x ~ ~").swingBy(1/3, 4).clip(.65)';
+const comp = (
+  dict = '.dict("guidetones").anchor("e4")',
+  rhythm = COMP_RHYTHM,
+  sound = '.s("rhodes").gain(.6)',
+) => `chords: chord(changes)${dict}.voicing()${rhythm}${sound}`;
 const COMP = comp();
 /** A bass on every beat from the changes: the root, four to the bar (U11's bass rhythm). */
 const ROOTS_FOUR = 'bass: chord(changes).rootNotes(2).struct("x x x x").s("upright")';
@@ -66,9 +69,9 @@ const JAZZ_BLUES = "<F7 Bb7 F7 [Cm7 F7] Bb7 Bo7 F7 D7 Gm7 C7 [F7 D7] [Gm7 C7]>";
  */
 const WALK =
   'bass: note("<[f2 a2 c3 b2] [bb2 a2 ab2 g2] [f2 a2 c3 db3] [c3 eb3 f2 a2] [bb2 ab2 f2 c3] [b2 ab2 f2 e2] [f2 a2 c3 c#3] [d3 c3 a2 ab2] [g2 bb2 d3 db3] [c3 bb2 g2 gb2] [f2 a2 d2 f#2] [g2 bb2 c3 e2]>").s("upright")';
-/** The head on the muted trumpet: a tone of the sounding chord on every beat it plays. */
+/** The head on the muted trumpet: swung off-beat eighths, a tone of the sounding chord on every beat it plays. */
 const HEAD =
-  'mel: note("<[f4 a4 c5 eb5] [d5 ~ bb4 ~] [c5 a4 f4 ~] [g4 ~ a4 ~] [bb4 d5 f5 ab5] [f5 ~ d5 ~] [c5 a4 f4 ~] [f#4 ~ a4 ~] [bb4 ~ d5 ~] [e5 ~ c5 ~] [a4 ~ f#4 ~] [g4 ~ e4 ~]>").swingBy(1/3, 4).s("mutetpt")';
+  'mel: note("<[f4 [a4 c5] eb5 ~] [d5 [~ bb4] ~ ~] [c5 a4 f4 ~] [g4 ~ a4 ~] [bb4 [d5 f5] ab5 ~] [f5 [~ d5] ~ ~] [c5 a4 f4 ~] [f#4 ~ a4 ~] [bb4 [~ d5] ~ ~] [e5 [~ c5] ~ ~] [a4 ~ f#4 ~] [g4 ~ e4 ~]>").swingBy(1/3, 4).s("mutetpt")';
 
 const HOOK = code(changes(JAZZ_BLUES), RIDE, HATS, WALK, COMP, HEAD);
 const U11_TRIO = code(changes(U11_BLUES), RIDE, HATS, ROOTS_FOUR, COMP);
@@ -94,11 +97,12 @@ const BLUES_STARTER = code(changes(`⟪${U11_BLUES}⟫`), RIDE, ROOTS, COMP);
 const BLUES_SOLUTION = modify("<F7 Bb7 F7 [Cm7 F7] Bb7 Bo7 F7 D7 Gm7 C7 F7 [Gm7 C7]>");
 const BLUES_AM7 = modify("<F7 Bb7 F7 [Cm7 F7] Bb7 Bo7 F7 [Am7 D7] Gm7 C7 F7 [Gm7 C7]>");
 const BLUES_D7_11 = modify(JAZZ_BLUES);
+const BLUES_AM7_D7_11 = modify("<F7 Bb7 F7 [Cm7 F7] Bb7 Bo7 F7 [Am7 D7] Gm7 C7 [F7 D7] [Gm7 C7]>");
 
 /** S5: the Band plays the drums; the learner's trio starts on U11's blues, with no head yet. */
-const MAKE_STARTER = code(changes(U11_BLUES), RIDE, HATS, ROOTS, COMP);
+const MAKE_STARTER = code(changes(U11_BLUES), ROOTS, COMP);
 const make = (form: string, ...lines: string[]) =>
-  code(changes(form), RIDE, HATS, ...(lines.length ? lines : [ROOTS, COMP]));
+  code(changes(form), ...(lines.length ? lines : [ROOTS, COMP]));
 
 /** The Make's one idea, heard: the root of the chord sounding in each bar follows a jazz blues. */
 const JAZZ_FORM: RubricRule = {
@@ -114,11 +118,11 @@ const JAZZ_FORM: RubricRule = {
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
 const NONE = { roll: false, staff: false, keyboard: false } as const;
 /** Drums from the Band: the chords and the bass are the learner's, so the rules read them (AUTHORING §8 rule 5). */
-const DRUMS = { band: "band.blues-12bar", tracks: ["drums"] } as const;
+const DRUMS = { band: "band.jazz-blues", tracks: ["drums"] } as const;
 
 export default defineLesson({
   id: "J4.L02",
-  version: 4,
+  version: 7,
   title: "Jazz Blues in F",
   objective:
     "I can play and chart a jazz blues: the twelve bars with ii–Vs, a diminished chord and a turnaround in them.",
@@ -149,6 +153,8 @@ export default defineLesson({
         skills: [{ skill: "J11", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Tap once at each chord change in the jazz version. Which bars need two chord names in Strudel?",
         items: [
           {
             code: U11_TRIO,
@@ -238,7 +244,7 @@ export default defineLesson({
         role: "check",
         key: F,
         prompt:
-          "Fill in the chart of the jazz blues in F you heard: for each empty bar, write one chord, its root and its kind of seventh. Bar 1 and the three bars that hold two chords (4, 11 and 12) are given.",
+          "Fill in the chart of the jazz blues in F you heard: for each empty bar, write one chord, its root and its kind of seventh. Bar 1 and the starting chords of the three two-chord bars (4: Cm7→F7, 11: F7→D7, 12: Gm7→C7) are already filled in.",
         skills: [{ skill: "J11", w: 1 }],
         hints: ladder(
           "Start with the bars that did not change from the plain blues; then listen to the others one at a time.",
@@ -317,7 +323,7 @@ export default defineLesson({
         skills: [{ skill: "J11", w: 1 }],
         swing: SWUNG,
         code: { starter: BLUES_STARTER },
-        reference: { solutions: [BLUES_SOLUTION, BLUES_AM7, BLUES_D7_11], bars: 12 },
+        reference: { solutions: [BLUES_SOLUTION, BLUES_AM7, BLUES_D7_11, BLUES_AM7_D7_11], bars: 12 },
         // Heard: the pitch classes and the lowest note of every chord that sounds, over the comping and the bass
         // together (the bass reads `rootNotes`). B7 for B°7 and Dm7 for D7 fail on a note; the right string over
         // silent comping leaves only the roots.
@@ -340,6 +346,11 @@ export default defineLesson({
           { name: "reference", response: { code: BLUES_SOLUTION }, expect: "pass" },
           { name: "Am7 D7 in bar 8", response: { code: BLUES_AM7 }, expect: "pass" },
           { name: "F7 D7 in bar 11", response: { code: BLUES_D7_11 }, expect: "pass" },
+          {
+            name: "Am7 D7 in bar 8 and F7 D7 in bar 11",
+            response: { code: BLUES_AM7_D7_11 },
+            expect: "pass",
+          },
           {
             name: "the comping on the piano",
             response: {
@@ -424,7 +435,7 @@ export default defineLesson({
             required: false,
             skills: ["J11"],
             rule: "chord-tones-strong",
-            melody: "mel",
+            melody: "@melody",
             harmony: "chords",
             strength: "strong",
             minRatio: 0.6,
@@ -432,7 +443,6 @@ export default defineLesson({
         ],
         // The override serves every rule of the rubric, suggestions included, so it stays neutral: the
         // blues-form detail names the chord a bar should move to.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
         hints: ladder(
           "Start from the chart you wrote two steps ago: the same six bars change from the plain blues.",
           "Bar 4 leads into bar 5 with a ii–V, bar 6 climbs back through a diminished chord, bars 8 to 10 lead into the last line, and bar 12 turns around.",

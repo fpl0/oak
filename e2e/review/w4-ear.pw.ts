@@ -58,7 +58,7 @@ test("bass degrees: the bass alone, by key and by button, while answering; it co
   await page.keyboard.press("b");
   await expect(page.getByTestId("stage-text")).toHaveText("The bass alone…", { timeout: 10_000 });
   await expect(page.getByTestId("stage-text")).toHaveText("Your turn.", { timeout: 30_000 });
-  await expect(page.getByText(/^Replays 1 of \d+$/)).toBeVisible();
+  await expect(page.getByTestId("replay-budget")).toHaveText(/^Replays 1 of \d+ Bass alone uses one\.$/);
   // Then answered by key: the expected degrees.
   const t = await trialNow(page);
   await page.locator("[data-degree]").first().focus();

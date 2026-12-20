@@ -18,7 +18,8 @@ import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { SongDef } from "@oak/content-kit";
 import * as grader from "@oak/grader";
 import { evalHeadless } from "@oak/grader/testing";
-import { chordPcs, parseChordSymbol } from "@oak/theory";
+import { belowLowIntervalLimit, chordPcs, parseChordSymbol } from "@oak/theory";
+import { ladder } from "../gym/ladder.ts";
 import { songLadderGaps } from "../gym/songs.ts";
 import { standardLadderGaps } from "../gym/standards.ts";
 import { U14 } from "../specs/U14.ts";
@@ -32,7 +33,7 @@ import { PENDING_VERIFIER } from "./fragment.ts";
 import georgia from "./georgia-on-my-mind/song.ts";
 import { songById } from "./index.ts";
 import oldJoeClark from "./old-joe-clark/song.ts";
-import { SWING_8THS } from "./standards.ts";
+import { rootAndFifth, SWING_8THS, voicingOf } from "./standards.ts";
 import sweetGeorgia from "./sweet-georgia-brown/song.ts";
 
 setDefaultTimeout(180_000);
@@ -54,6 +55,8 @@ interface Source {
    * reader gives them (moved into Oak's key and named), and what Oak's chart has.
    */
   chartDiffs: Record<number, { source: string; oak: string }>;
+  /** Bars whose melody differs from the source transcription (e.g., octave typos in the ABC). */
+  noteDiffs?: Record<number, { source: string[]; oak: string[] }>;
   /** Source chord spellings Oak writes in its own palette (the setting says so). */
   rename?: Record<string, string>;
   /** Compare the chords of the source at all (Old Joe Clark's source has none). */
@@ -68,7 +71,7 @@ const SOURCES: Record<string, Source> = {
     chords: true,
     rename: { D9: "D7" },
     chartDiffs: {
-      8: { source: "D7 Dm7 G7", oak: "G7" },
+      8: { source: "D7 Dm7 G7", oak: "C G7" },
       14: { source: "Dm7 G7", oak: "G7" },
       15: { source: "C Dm7", oak: "C" },
       31: { source: "C Bb", oak: "C" },
@@ -109,9 +112,18 @@ K:Eb
     chords: true,
     rename: { C7b9: "C7", D7b9: "D7", Fma7: "F^7", Abdim: "Abo7", "Gm7 (Bbma7)": "Gm7", "Am7(Ao7)": "Am7" },
     chartDiffs: {
+      4: { source: "F^7", oak: "F" },
+      5: { source: "Am", oak: "F" },
       9: { source: "Gm7 /F#", oak: "Gm" },
       10: { source: "D7/F /E", oak: "Gm7 C7" },
+      15: { source: "F^7", oak: "F" },
       32: { source: "Gm7 C7", oak: "F" },
+    },
+    noteDiffs: {
+      15: {
+        source: ["56+2:67", "58+6:65"],
+        oak: ["56+2:67", "58+4:65"],
+      },
     },
     abc: `L:1/4
 M:4/4
@@ -152,17 +164,32 @@ K:G
     shift: 0,
     scale: 1,
     chords: true,
-    rename: { Fma7: "F^7", F6: "F" },
+    rename: { Fma7: "F^7" },
     chartDiffs: {
       3: { source: "Dm7 /C", oak: "Dm7" },
-      4: { source: "Bm7", oak: "Bm7b5" },
+      4: { source: "Bm7", oak: "G7" },
+      8: { source: "Gm7 C7", oak: "Gm7 C7b13" },
       11: { source: "Dm7 /C", oak: "Dm7" },
-      12: { source: "Bm7 Eb7", oak: "Bm7b5" },
-      18: { source: "Dm7 Bb A7", oak: "Dm7 A7" },
+      12: { source: "Bm7 Eb7", oak: "G7" },
+      15: { source: "F^7 Bb7", oak: "F6 Bb7" },
+      18: { source: "Dm7 Bb A7", oak: "Dm7 Bb7" },
       20: { source: "Bb/C G7", oak: "C7 G7" },
       22: { source: "Dm7/C B7 E7", oak: "Dm7 E7" },
+      23: { source: "A7 D7", oak: "Am7 D7" },
+      24: { source: "Gm7 C7", oak: "Gm7 C7b13" },
       27: { source: "Dm7 /C", oak: "Dm7" },
-      28: { source: "Bm7", oak: "Bm7b5" },
+      28: { source: "Bm7", oak: "G7" },
+      31: { source: "F^7", oak: "F6" },
+    },
+    noteDiffs: {
+      14: {
+        source: ["52+1:70", "53+1:62", "54+1:69", "55+1:69"],
+        oak: ["52+1:70", "53+1:74", "54+1:69", "55+1:69"],
+      },
+      30: {
+        source: ["116+1:70", "117+1:62", "118+1:69", "119+1:69"],
+        oak: ["116+1:70", "117+1:74", "118+1:69", "119+1:69"],
+      },
     },
     abc: `M:4/4
 L:1/4
@@ -189,7 +216,7 @@ A2 AA A2 AA | A2 D2 F2 A2 | G2 GG G2 GG | G2 C2 E2 G2 | A2 AA A2 AA | A2 B2 c2 d
   },
   "song.old-joe-clark": {
     from: 'The Digital Tradition, "Old Joe Clark" (abc_dtrad JOECLARK, in D Mixolydian, 2/4); Oak doubles its values and moves it to A',
-    shift: -5,
+    shift: 7,
     scale: 2,
     chords: false,
     chartDiffs: {},
@@ -346,7 +373,16 @@ describe("each answer key plays the notes of a separate transcription", () => {
           m.set(bar(x.beat), [...(m.get(bar(x.beat)) ?? []), `${x.beat}+${x.len}:${x.midi}`]);
         return [...m.entries()];
       };
-      expect(by(got)).toEqual(by(want));
+      const gotBy = new Map(by(got));
+      const wantBy = new Map(by(want));
+      for (const [b, diff] of Object.entries(src.noteDiffs ?? {})) {
+        const barNo = Number(b);
+        expect([barNo, wantBy.get(barNo)]).toEqual([barNo, diff.source]);
+        expect([barNo, gotBy.get(barNo)]).toEqual([barNo, diff.oak]);
+        wantBy.delete(barNo);
+        gotBy.delete(barNo);
+      }
+      expect([...gotBy.entries()]).toEqual([...wantBy.entries()]);
     });
     if (src.chords)
       test(`${s.id}: the chart is the transcription's chords, except where the setting says`, () => {
@@ -479,10 +515,14 @@ describe("the registry and the shape each use needs", () => {
     expect([1, 5, 9, 13].map(firstOfBar)).toEqual(["D7", "G7", "C7", "F^7"]);
     expect(songLadderGaps(s, 6)).toEqual([]);
   });
-  test("Old Joe Clark is a complete L6 item, Drunken Sailor a complete L5 one", () => {
+  test("Old Joe Clark is a complete L6 item, Drunken Sailor a complete L5 one", async () => {
     expect(songLadderGaps(oldJoeClark, 6)).toEqual([]);
     expect(songLadderGaps(drunkenSailor, 5)).toEqual([]);
     expect(oldJoeClark.pickup).toEqual({ units: [1, 1] });
+    const melMidis = (await trackOf(oldJoeClark, "melody")).map((n) => n.midi);
+    const chordMidis = (await trackOf(oldJoeClark, "chords")).map((n) => n.midi);
+    expect([Math.min(...melMidis), Math.max(...melMidis)]).toEqual([67, 79]);
+    expect(Math.min(...melMidis)).toBeGreaterThan(Math.max(...chordMidis));
   });
   test("the modal tunes: Old Joe Clark's only G is natural (♭7), Drunken Sailor's only B is natural (raised 6) and is in bar 6", async () => {
     const joe = await trackOf(oldJoeClark, "melody");
@@ -559,11 +599,23 @@ describe("L8 and CF-T: the standards through the real grader", () => {
             expect([stage, p, r.status, r.score]).toEqual([stage, p, "pass", 1]);
           }
       });
-      test("the form map passes with the key's sections (any letters of that shape) and fails with ABCA", () => {
+      test("the form map passes with the key's sections (any letters of that shape) and fails with wrong readings", () => {
         const bars = [1, 9, 17, 25];
         expect(grader.gradeFormMap({ sections: ["A", "A", "B", "A"], bars }, s).passed).toBe(true);
         expect(grader.gradeFormMap({ sections: ["X", "X", "Y", "X"], bars }, s).passed).toBe(true);
-        expect(grader.gradeFormMap({ sections: ["A", "B", "C", "A"], bars }, s).passed).toBe(false);
+        if (s.id === "song.bye-bye-blackbird") {
+          expect(grader.gradeFormMap({ sections: ["A", "B", "C", "A"], bars }, s)).toMatchObject({
+            score: 1,
+            passed: true,
+          });
+          expect(grader.gradeFormMap({ sections: ["A", "B", "A", "C"], bars }, s)).toMatchObject({
+            score: 1,
+            passed: true,
+          });
+        } else {
+          expect(grader.gradeFormMap({ sections: ["A", "B", "C", "A"], bars }, s).passed).toBe(false);
+        }
+        expect(grader.gradeFormMap({ sections: ["A", "B", "A", "B"], bars }, s).passed).toBe(false);
         expect(grader.gradeFormMap({ sections: ["A", "B"], bars: [1, 17] }, s).passed).toBe(false);
       });
       test("a bass a bar late fails its section", async () => {
@@ -584,11 +636,30 @@ describe("L8 and CF-T: the standards through the real grader", () => {
           (i) => i >= 24 && /^\[[^,[\] ]+(,[^,[\] ]+){3}\]$/.test(groups[i] as string),
         );
         expect(sevenths.length).toBeGreaterThanOrEqual(2);
-        const triad = (g: string) => g.replace(/\[([^,\]]+),([^,\]]+),([^,\]]+),[^,\]]+\]/g, "[$1,$2,$3]");
+        const seventhPcAt = (barIndex: number) => {
+          const sym = s.answerKey.chords?.find((c) => c.bar === barIndex + 1)?.symbol;
+          const parsed = sym ? parseChordSymbol(sym) : null;
+          return parsed ? (chordPcs(parsed)[3] ?? -1) : -1;
+        };
+        const pcOfNote = (name: string) => {
+          const m = /^([a-g])(#|b)?-?\d$/.exec(name);
+          if (!m) return -1;
+          return (
+            ((LETTER[(m[1] as string).toUpperCase()] as number) +
+              (m[2] === "#" ? 1 : m[2] === "b" ? -1 : 0) +
+              12) %
+            12
+          );
+        };
+        const dropSeventh = (g: string, barIndex: number) => {
+          const sev = seventhPcAt(barIndex);
+          const notes = g.slice(1, -1).split(",");
+          return `[${notes.filter((n) => pcOfNote(n) !== sev).join(",")}]`;
+        };
         const one = [...groups];
-        one[sevenths[0] as number] = triad(one[sevenths[0] as number] as string);
+        one[sevenths[0] as number] = dropSeventh(one[sevenths[0] as number] as string, sevenths[0] as number);
         const two = [...one];
-        two[sevenths[1] as number] = triad(two[sevenths[1] as number] as string);
+        two[sevenths[1] as number] = dropSeventh(two[sevenths[1] as number] as string, sevenths[1] as number);
         const rebuild = (gs: string[]) => chords.replace(groups.join(" "), gs.join(" "));
         const r1 = await grade("changes", 4, withLayer(s, "chords", rebuild(one)));
         expect([r1.status, r1.score]).toEqual(["pass", 0.875]);
@@ -673,9 +744,12 @@ describe("Georgia on My Mind, the standard JC4 reharmonizes", () => {
     expect(grader.gradeFormMap({ sections: ["A", "B", "C", "A"], bars }, s).passed).toBe(false);
   });
   test("its sections are cut 8 bars long, so it is not an L6 item (JC4 uses it, the gym does not)", () => {
-    expect(songLadderGaps(s, 6)).toContain("a line of the strain is not 4 bars");
+    const gaps = songLadderGaps(s, 6);
+    expect(gaps).toContain("the repertoire lists it for no ladder level");
+    expect(gaps).toContain("a line of the strain is not 4 bars");
+    expect(ladder[5]?.pool?.includes("song.georgia-on-my-mind")).toBe(false);
   });
-  test("what the song file says: each A opens 3 5 | 3 2 (A C, A G), the bridge stays between the D below and C, and the B natural sounds once, over G7 in bar 20", async () => {
+  test("what the song file says: each A opens 3 5 | 3 2 (A C, A G), the bridge stays between the D below and E5, and the B natural sounds once, over G7 in bar 20", async () => {
     const mel = await trackOf(s, "melody");
     const bar = (b: number) => mel.filter((n) => n.beat >= (b - 1) * 4 && n.beat < b * 4).map((n) => n.midi);
     for (const b of [1, 9, 25]) expect([b, bar(b), bar(b + 1)]).toEqual([b, [69, 72], [69, 67]]);
@@ -691,5 +765,47 @@ describe("Georgia on My Mind, the standard JC4 reharmonizes", () => {
     expect([at(24)?.midi, at(24)?.len]).toEqual([72, 4]);
     expect([at(56)?.midi, at(56)?.len]).toEqual([65, 5]);
     expect([at(120)?.midi, at(120)?.len]).toEqual([65, 6]);
+  });
+  test("standards voicingOf sits at or above C3, stays <= D4 with no LIL clashes, and rootAndFifth avoids tritones on o7/m7b5", () => {
+    const symbols = ["C", "C7", "F^7", "G7", "Abo7", "Bm7b5", "Dm7", "Am7", "Bb7", "Db7", "Caug"];
+    const midiOf = (name: string) => {
+      const m = /^([a-g])(#|b)?(-?\d)$/.exec(name);
+      if (!m) throw new Error(`bad note ${name}`);
+      const base = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11 }[m[1] as string] as number;
+      const acc = m[2] === "#" ? 1 : m[2] === "b" ? -1 : 0;
+      return 12 * (Number(m[3]) + 1) + base + acc;
+    };
+    for (const sym of symbols) {
+      const voice = voicingOf(sym).map(midiOf);
+      const bass = rootAndFifth(sym).map(midiOf);
+      expect([sym, Math.min(...voice) >= 48, Math.max(...voice) <= 62]).toEqual([sym, true, true]);
+      expect([sym, Math.min(...bass) >= 36, Math.max(...bass) <= 47]).toEqual([sym, true, true]);
+      expect([sym, Math.max(...bass) < Math.min(...voice)]).toEqual([sym, true]);
+      for (const b of bass) {
+        const stack = [b, ...voice];
+        for (let i = 0; i < stack.length; i++)
+          for (let j = i + 1; j < stack.length; j++)
+            expect([sym, b, belowLowIntervalLimit(stack[i] as number, stack[j] as number)]).toEqual([
+              sym,
+              b,
+              false,
+            ]);
+      }
+      if (sym === "Abo7" || sym === "Bm7b5") {
+        expect([sym, Math.abs((bass[1] as number) - (bass[0] as number)) % 12]).not.toEqual([sym, 6]);
+      }
+    }
+  });
+  test("standards layers use acoustic kits (jazzkit on ballads, lofikit in core), low-passed upright, clipped comping, and gentler ballad feel for bpm < 100", () => {
+    for (const st of [...STANDARDS, sweetGeorgia]) {
+      expect(st.answerKey.layers.drums).toContain('.bank("lofikit")');
+      expect(st.answerKey.layers.bass).toContain('.s("upright").lpf(900)');
+      expect(st.answerKey.layers.chords).toContain(".clip(");
+    }
+    expect(georgia.answerKey.layers.drums).toContain('.bank("jazzkit")');
+    expect(georgia.answerKey.layers.drums).not.toContain("bd ~ bd ~");
+    expect(georgia.answerKey.layers.bass).toContain('.s("upright").lpf(900)');
+    expect(georgia.answerKey.layers.chords).toContain(".clip(");
+    expect(georgia.answerKey.layers.chords).not.toContain('.struct("~ x ~ x")');
   });
 });

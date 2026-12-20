@@ -134,8 +134,11 @@ export function anchorsOf(
       continue;
     }
     const fromEvents = n ? anchorFor(r, n, totalBars) : null;
+    const section = sectionOfRule(r, sections, totalBars);
+    const named = fromEvents ?? anchorFromText(details[r.id], totalBars);
+    // A detail can mention earlier bars for context. Keep the jump inside the assessed section.
     out[r.id] =
-      fromEvents ?? anchorFromText(details[r.id], totalBars) ?? sectionOfRule(r, sections, totalBars);
+      section && named && (named.from < section.from || named.to > section.to) ? section : (named ?? section);
   }
   return out;
 }
@@ -177,7 +180,8 @@ export function sectionRefAnchor(
   }
   if ("bars" in ref) {
     const from = Math.max(1, ref.bars[0]);
-    const to = Math.min(Math.max(totalBars, from), ref.bars[1]);
+    if (from > totalBars) return null;
+    const to = Math.min(totalBars, ref.bars[1]);
     return { from, to: Math.max(from, to) };
   }
   const want = ref.section.toLowerCase();

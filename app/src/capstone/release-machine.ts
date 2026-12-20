@@ -17,8 +17,8 @@ export interface ReleaseDetails {
   line: string;
   includeReviewNote: boolean;
   /**
-   * Oak 2.0 W4 F6: "Put it on the Shelf, not on the album". `true` releases to the Shelf, `false` to the album;
-   * absent until the learner chooses (the workspace then sends the track's current place).
+   * Oak 2.0 W4 F6: "Put it on the Shelf". `true` releases to the Shelf, `false` to the album.
+   * Absent until the learner chooses, so a revision preserves the track's current place on the server.
    */
   shelved?: boolean;
 }

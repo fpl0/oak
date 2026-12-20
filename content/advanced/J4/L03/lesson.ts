@@ -1,6 +1,6 @@
 // J4.L03 Rhythm Changes (spec: content/specs/J4.md). The 32-bar AABA chords of I Got Rhythm (1930): each A section
 // is a string of I–vi–ii–V turns in B♭, and the bridge is four dominant sevenths a 4th apart, two bars each, D7 G7 C7
-// F7, every one pulling to the next and the last one back home. Half the bebop tunes ever written are new melodies on
+// F7, every one pulling to the next and the last one back home. Many bebop tunes use new melodies on
 // these chords. The learner hears the form, names the bridge by numeral, writes the bridge into a form whose A section
 // is given, and then puts the whole form together for the trio.
 //
@@ -12,21 +12,21 @@
 // The form as it sounds (evaluated): `arrange([8, chord(A)], [8, chord(A)], [8, chord(B)], [8, chord(A3)])` plays 32
 // bars with the bridge's roots D D G G C C F F in bars 17–24 and B♭ alone in bar 32. The spec's comping figure, the
 // Charleston (beat 1 and the "and" of 2), never reaches the second chord of a two-chord bar: both hits fall in the
-// bar's first half, so Gm7, F7, B♭7, E°7 and G7 would be heard only in the bass. The comping here adds beat 3
-// (`"x ~ ~ x x ~ ~ ~"`), so every chord of the A section sounds in the Rhodes; the bass plays roots on 1 and 3.
-// The hook's vibes riff is Oak's own (not I Got Rhythm's melody, which J4.L04 reads): every note on a beat or a
+// bar's first half, so Gm7, F7, B♭7, E°7 and G7 would be heard only in the bass. The comping here adds beat 4
+// (`"x ~ ~ x ~ ~ x ~"`), so every chord of the A section sounds cleanly in the Rhodes without the swung "and" of 2
+// bleeding across beat 3; the bass plays roots on 1 and 3.
+// The hook's vibes riff is Oak's own: every note on a beat or a
 // swung "and" is a tone of the chord sounding under it, and it rests in the bridge so the form is heard.
 //
 // The corrections-pass standard (AUTHORING §20.2):
 // - S4 reads what is heard: the pitch classes and the lowest note at every onset of the comping and the bass over the
 //   32 bars (`pcset`, `bass: true`), so the right chords one bar each (the right function, the wrong length), Dm7 for
 //   D7, or the right bridge on a silent comping line (the bass's roots alone) fail;
-// - the Make's one required rule is `progression` over bars 17–24 read on the comping line itself (`track:
-//   "chords"`): the bridge one bar per chord, the bridge before the second A (ABAA), the bebop ii–V variant, Dm7 for
+// - the Make's `rhythm-form` rule reads the bridge, the A turns, the last landing and the bass: the bridge one bar per chord, the bridge before the second A (ABAA), the bebop ii–V variant, Dm7 for
 //   D7, and the right bridge on a silent or 24 dB quieter comping line all fail;
 // - every graded step pins a wrong answer that uses the right function and three other right answers. The
-//   `progression` detail names the expected chord, so the Make overrides `rubric.unmet` with "{label}: not yet.".
-import { defineLesson, type HintLadder, type KeySpec, type RubricRule } from "@oak/content-kit";
+//   `rhythm-form` detail names the expected chord, so the Make overrides `rubric.unmet` with "{label}: not yet.".
+import { defineLesson, type HintLadder, type KeySpec } from "@oak/content-kit";
 
 const BPM = 176;
 const TEMPO = `setcpm(${BPM}/4)\n\n`;
@@ -57,8 +57,8 @@ const RIDE = 'drums: s("rd [rd rd] rd [rd rd]").swingBy(1/3, 4).bank("jazzkit")'
 const HATS = 'hats: s("~ hh ~ hh").bank("jazzkit")';
 /** The four sections in order, one `arrange()` per labelled line (STYLE §10). */
 const FORM = "arrange([8, chord(A)], [8, chord(A)], [8, chord(B)], [8, chord(A3)])";
-/** Comping: beat 1, the "and" of 2, beat 3, so the second chord of a two-chord bar sounds too. */
-const COMP_RHYTHM = '.struct("x ~ ~ x x ~ ~ ~").swingBy(1/3, 4)';
+/** Comping: beat 1, the "and" of 2, and beat 4, so both chords of a two-chord bar sound cleanly without beat-3 bleed. */
+const COMP_RHYTHM = '.struct("x ~ ~ x ~ ~ x ~").swingBy(1/3, 4).clip(.65)';
 const comp = (source = FORM, sound = '.s("rhodes").gain(.6)', rhythm = COMP_RHYTHM) =>
   `chords: ${source}.dict("lefthand").anchor("a4").voicing()${rhythm}${sound}`;
 /** The upright on the roots, half notes on 1 and 3: a two-feel at this tempo (each root sounds under every comping hit). */
@@ -134,21 +134,6 @@ const make = (...lines: string[]) => code(CONST_A, CONST_A3, ...lines);
 const formOf = (a: string, b: string, c: string, d: string) =>
   `arrange([8, chord(${a})], [8, chord(${b})], [8, chord(${c})], [8, chord(${d})])`;
 
-/**
- * The Make's one required rule: bars 17–24 of the comping line are the bridge, D7 G7 C7 F7 two bars each, read by
- * degree, chroma and quality in B♭ (D7 is III7, the V7 of vi). Reading bars 17–24 also needs A A before it.
- */
-const BRIDGE_RULE: RubricRule = {
-  id: "bridge",
-  label: "Bars 17–24 play the bridge: D7, G7, C7, F7, two bars each",
-  required: true,
-  skills: ["J12"],
-  rule: "progression",
-  rn: ["III7", "III7", "VI7", "VI7", "II7", "II7", "V7", "V7"],
-  track: "chords",
-  bars: [17, 24],
-};
-
 const NONE = { roll: false, staff: false, keyboard: false } as const;
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
 /** Drums from the Band: the chords and the bass are the learner's, so the rule reads them (AUTHORING §8 rule 5). */
@@ -156,7 +141,7 @@ const DRUMS = { band: "band.two-five-one", tracks: ["drums"] } as const;
 
 export default defineLesson({
   id: "J4.L03",
-  version: 4,
+  version: 7,
   title: "Rhythm Changes",
   objective: "I can play rhythm changes: the 32-bar AABA of I Got Rhythm, with its bridge of dominants.",
   key: B_FLAT,
@@ -179,10 +164,12 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "thirty-two-bars",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Follow the form lens and listen for the stretch where the vibes stop. Notice how its chords feel against the bars around it.",
+          "Count bars in groups of eight. Raise a hand when the vibes go quiet. Keep counting until the riff comes back.",
+        recallCue:
+          "Name the first and last bars without vibes. Sing the bass there and check your count against the form.",
         skills: [{ skill: "J12", w: 1 }],
         hints: null,
         tests: [],
@@ -206,7 +193,7 @@ export default defineLesson({
       exercise: {
         kind: "run-investigate",
         id: "read-the-form",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
           "Run it and answer two questions: how many bars one section lasts in the form lens, and what the chord band shows in B, the section the vibes leave out.",
@@ -228,8 +215,11 @@ export default defineLesson({
             q: "choice",
             prompt: "What does section B play?",
             options: [
-              { id: "dominants", label: "Four dominant sevenths, two bars each, each a 4th above the last" },
-              { id: "two-fives", label: "A ii–V in every bar" },
+              {
+                id: "dominants",
+                label: "Dominant sevenths around the circle",
+              },
+              { id: "two-fives", label: "A ii–V in each successive bar" },
               { id: "a-moved-up", label: "The A section moved up a 4th" },
             ],
             correct: ["dominants"],
@@ -342,7 +332,10 @@ export default defineLesson({
         skills: [{ skill: "J12", w: 1 }],
         swing: SWUNG,
         code: { starter: S4_STARTER },
-        reference: { solutions: [S4_SOLUTION], bars: 32 },
+        reference: {
+          solutions: [S4_SOLUTION, s4(B_BARS, comp(FORM, '.s("rhodes").gain(.6)', ""))],
+          bars: 32,
+        },
         // A chord is its notes: the pitch classes and the lowest note at every onset of the comping and the bass,
         // over all 32 bars. One bar per chord, a minor seventh for D7, or a silent comping line all fail.
         matcher: { m: "pcset", perOnset: true, bass: true, tracks: ["chords", "bass"], durations: true },
@@ -405,25 +398,26 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "your-rhythm-changes",
-        version: 1,
+        version: 2,
         role: "practice",
         title: "Rhythm changes",
         prompt:
-          "Your trio only loops the A section. Build the whole form: write `const B`, then use `arrange()` on the comping and the bass for A A B A, eight bars each, the last A from `A3`. Required: the bridge in bars 17 to 24. Also on the checklist: 32 bars or more, and a vibes riff.",
+          "Choose drums or add your own. Write the bridge as `const B`. Replace `chord(A)` on chords and bass with `arrange()` playing A, A, B and A3 for eight bars each. Compare the turn in bar 16 with the landing in bar 32. What makes the last A feel finished? A vibes riff is optional.",
         skills: [{ skill: "J12", w: 1 }],
         swing: SWUNG,
         code: { starter: MAKE_STARTER },
         bars: [32, 64],
         saveAs: "sketch",
         rubric: [
-          BRIDGE_RULE,
           {
-            id: "whole-form",
-            label: "The piece is at least 32 bars long",
-            required: false,
+            id: "bridge",
+            label:
+              "Chords and bass play A A B A3. D7, G7, C7, F7 take two bars each in the bridge. Finish on B♭maj7.",
+            required: true,
             skills: ["J12"],
-            rule: "bars",
-            min: 32,
+            rule: "custom",
+            fn: "rhythm-form",
+            params: {},
           },
           {
             id: "riff",
@@ -434,9 +428,8 @@ export default defineLesson({
             contains: ["snd.vibes"],
           },
         ],
-        // The `progression` detail names the chord it expected, and the override serves every rule of the rubric,
+        // The `rhythm-form` detail names the chord it expected, and the override serves every rule of the rubric,
         // suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
         hints: ladder(
           "The form needs the bridge third, between the second A and the last one. Write it as its own `const` first.",
           "Write `const B` as in the last step, then give the comping and the bass the four sections in order with `arrange()`, eight bars each.",
@@ -494,6 +487,31 @@ export default defineLesson({
           {
             name: "the bridge one bar per chord",
             response: { code: make(constB("D7 G7 C7 F7"), "", comp(), bass()) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the bridge for the full thirty-two bars never plays A",
+            response: { code: make(constB(B_BARS), "", comp("chord(B)"), bass("chord(B)")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the bridge is right but the bass never leaves A",
+            response: { code: make(constB(B_BARS), "", comp(), bass("chord(A)")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the last A turns around again instead of settling on B flat",
+            response: {
+              code: make(
+                constB(B_BARS),
+                "",
+                comp(formOf("A", "A", "B", "A")),
+                bass(formOf("A", "A", "B", "A")),
+              ),
+            },
             expect: "fail",
             feedback: ["rubric.unmet"],
           },

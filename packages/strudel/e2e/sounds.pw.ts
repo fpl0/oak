@@ -268,6 +268,37 @@ test("preload(spec) warms named sounds at their pitches and reports missing name
   ]);
 });
 
+test("master bus fades a sustained note when Stop disconnects the source immediately", async ({ page }) => {
+  await openPage(page);
+  const { held, last, step } = await page.evaluate(async () => {
+    const oak = (window as unknown as W).__oak.oak;
+    await oak.unlock();
+    const ctx: AudioContext = oak.ctx;
+    // Stop at a known nonzero amplitude, never by chance at a zero crossing.
+    const tone = new ConstantSourceNode(ctx, { offset: 0.1 });
+    const meter = ctx.createAnalyser();
+    meter.fftSize = 16384;
+    oak.master.analyser.connect(meter);
+    tone.connect(oak.master.input);
+    tone.start();
+    await new Promise((resolve) => setTimeout(resolve, 180));
+    oak.stopAll();
+    tone.stop();
+    await new Promise((resolve) => setTimeout(resolve, 65));
+    const pcm = new Float32Array(meter.fftSize);
+    meter.getFloatTimeDomainData(pcm);
+    oak.master.analyser.disconnect(meter);
+    let step = 0;
+    for (let i = pcm.length - Math.round(ctx.sampleRate * 0.12); i < pcm.length; i++) {
+      step = Math.max(step, Math.abs((pcm[i] ?? 0) - (pcm[i - 1] ?? 0)));
+    }
+    return { held: pcm[pcm.length - Math.round(ctx.sampleRate * 0.12)], last: pcm.at(-1), step };
+  });
+  expect(held).toBeGreaterThan(0.08);
+  expect(last).toBeCloseTo(0, 5);
+  expect(step).toBeLessThan(0.005);
+});
+
 test("master bus: limiter + trim, re-attach after a panic rebuilds superdough's output; recorder makes audio", async ({
   page,
 }) => {
@@ -434,6 +465,27 @@ test("pattern player: hidden code, rate as cps scale, live transpose and loop, c
   expect(r.haps).toEqual([67, 68]); // bars 3–4 (e4 f4) up a minor third: G4 Ab4
   expect(r.domains).toEqual({ active: "pattern-player", playing: true, positionOk: true });
   expect(r.after).toEqual({ player: false, editor: true });
+});
+
+test("closing a preview while its piano sample loads leaves the transport free", async ({ page }) => {
+  await openPage(page);
+  let closed = false;
+  await page.route("**/sounds/**", async (route) => {
+    if (!closed) {
+      closed = true;
+      await page.evaluate(() => (window as unknown as W).__oak.preview.dispose());
+    }
+    await route.continue();
+  });
+  const result = await page.evaluate(async () => {
+    const w = (window as unknown as W).__oak;
+    const preview = w.oak.createPatternPlayer();
+    w.preview = preview;
+    const loaded = await preview.load('mel: note("c4").s("piano")', { bars: 1, cps: 0.5 });
+    return { ok: loaded.ok, active: w.oak.transport.activeEditorId };
+  });
+  expect(closed).toBe(true);
+  expect(result).toEqual({ ok: false, active: null });
 });
 
 test("Service Worker: CacheFirst /sounds/*, precache of the whole pack, sounds served offline", async ({

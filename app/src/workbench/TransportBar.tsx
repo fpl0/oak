@@ -1,9 +1,10 @@
 // TransportBar (ux §3.4, 44 px): play/stop, the bar.beat counter from the adapter's clock, the tempo the
 // code's own setcpm set, meter and key, the practice tempo, and one mute/solo chip per track label (the
 // adapter's live mute: the code is never rewritten).
-import type { KeySpec, MeterSpec } from "@oak/content-kit";
+import { type KeySpec, METER_GROUPINGS, type MeterSpec } from "@oak/content-kit";
 import type { MuteMap } from "@oak/strudel";
-import { useEffect, useRef } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { meterWithCount, pulseName, pulseWeight, timeSignature } from "../lib/meter.ts";
 import { defaultTrackLabel } from "./chip-words.ts";
 import type { WorkbenchClock } from "./clock.ts";
 import { keyName } from "./key-tools.ts";
@@ -30,6 +31,8 @@ export interface TransportSwitch {
   keys: string;
   /** What the switch does, for its tooltip. */
   title: string;
+  /** Why the current music or settings leave the switch without a visible mark. */
+  hint?: string;
 }
 
 /** The lens bar (Wave 3): label lenses and the key panels, each only once unlocked. */
@@ -39,6 +42,7 @@ export interface TransportLenses {
   /** Wave 7: the advanced tracks' lenses (tensions, voicings, chord-scales, clave, pulse lanes, …), each once open. */
   track?: TransportSwitch[];
   onToggle(id: string): void;
+  notice?: string;
 }
 
 /** The metronome control (`M`) and its visual twin (a beat dot per tempo unit). */
@@ -47,26 +51,42 @@ export interface TransportMetronome {
   onToggle(): void;
 }
 
+/** Optional visual metadata for a track chip: concise label, short role tag, and primary vs song-backing group. */
+export interface TransportChipMeta {
+  shortLabel?: string;
+  role?: string;
+  group?: "today" | "song";
+}
+
 export interface TransportBarProps {
   playing: boolean;
   busy?: boolean;
+  /** True before the editor handle is mounted; unlike `busy`, cannot be clicked to cancel. */
+  disabled?: boolean;
   onToggle(): void;
   clock: WorkbenchClock;
   meter: MeterSpec;
   /** cps of the analysed or playing code; null before the first analysis. */
   cps: number | null;
-  /** True when the code never set a tempo (the default 0.5 cps applies). */
+  /** True when the editor supplies the tempo. */
   cpsDefault?: boolean;
   loopBars: number;
+  pickup?: boolean;
   keySpec: KeySpec | null;
+  lessonKey?: boolean;
+  estimatedKey?: boolean;
   tracks: readonly string[];
   /** The words on a track's chip (a unit song: "Kick (Oak)", "Drums (yours, from …)"). Default: `defaultTrackLabel`. */
   trackLabel?(track: string): string;
+  /** Optional concise display metadata and grouping for track chips (unit song Make). */
+  chipMeta?: ReadonlyMap<string, TransportChipMeta>;
   /** Wave 5: a badge per track label ("Swing 8ths" on a swung track, contracts §6.10). */
   badges?: ReadonlyMap<string, string>;
   mutes: MuteMap;
   onMute(label: string): void;
+  playText?: boolean;
   onSolo(label: string): void;
+  onClearSolo?(): void;
   practiceTempo: PracticeTempo;
   onPracticeTempo(): void;
   readOnly?: boolean;
@@ -79,6 +99,7 @@ export interface TransportBarProps {
   loop?: TransportLoop;
   /** Metronome (absent: no metronome control). */
   metronome?: TransportMetronome;
+  onGrouping?(grouping: number[]): void;
   /** Lens switches and panel toggles (absent: none, e.g. inside a lesson step or before U03.L02). */
   lenses?: TransportLenses;
 }
@@ -106,7 +127,9 @@ function SwitchGroup({
           aria-pressed={it.on}
           aria-keyshortcuts={it.keys || undefined}
           onClick={() => onToggle(it.id)}
-          title={it.keys ? `${it.title} (${it.keys})` : it.title}
+          title={`${it.title}${it.keys ? ` (${it.keys})` : ""}${it.hint ? `. ${it.hint}` : ""}`}
+          aria-description={it.hint ?? it.title}
+          data-pending={it.hint ? "1" : undefined}
           data-testid={`lens-${it.id}`}
         >
           {it.label}
@@ -126,9 +149,14 @@ const ROLL_LENS_PANELS: ReadonlySet<string> = new Set(["function", "chord-tones"
 export { defaultTrackLabel };
 
 /** The mute half's tooltip: what a click will do, and why the part is silent when another part is soloed. */
-export function chipMuteTitle(label: string, state: "on" | "muted" | "solo" | "silenced"): string {
+export function chipMuteTitle(
+  label: string,
+  state: "on" | "muted" | "solo" | "silenced",
+  oakBacking = false,
+): string {
   if (state === "muted") return `${label} is muted: click to hear it again`;
   if (state === "silenced") return `${label} is silent while another part is soloed`;
+  if (oakBacking) return "Oak backing track — plays with your code; click to mute";
   return `Mute ${label}`;
 }
 
@@ -153,13 +181,25 @@ function keyText(k: KeySpec | null): string | null {
   return k ? keyName(k) : null;
 }
 
+function readPosition(p: TransportBarProps, cycle: number) {
+  const pos = barBeat(cycle, p.meter, p.loopBars, p.pickup);
+  if (!p.minimal || !p.playText || p.pickup) return pos.text;
+  const unit =
+    p.meter.tempoUnit === "dottedQuarter" ? "Big beat" : p.meter.tempoUnit === "eighth" ? "Eighth" : "Beat";
+  const bar = p.loopBars > 1 ? `Bar ${pos.bar} · ` : "";
+  return `${bar}${unit} ${pos.beat} of ${p.meter.unitsPerBar}`;
+}
+
 export function TransportBar(p: TransportBarProps) {
+  const counts = METER_GROUPINGS[p.meter.id];
   const counter = useRef<HTMLSpanElement>(null);
   const lastText = useRef("");
+  const [songMixOpen, setSongMixOpen] = useState(false);
+  const songMixId = useId();
   useEffect(() => {
     const paint = () => {
       const f = p.clock.get();
-      const text = barBeat(f.playing ? f.audibleCycle : 0, p.meter, p.loopBars).text;
+      const text = readPosition(p, f.playing ? f.audibleCycle : 0);
       if (text !== lastText.current && counter.current) {
         counter.current.textContent = text;
         lastText.current = text;
@@ -167,7 +207,7 @@ export function TransportBar(p: TransportBarProps) {
     };
     paint();
     return p.clock.subscribe(paint);
-  }, [p.clock, p.meter, p.loopBars]);
+  }, [p.clock, p.meter, p.loopBars, p.pickup, p.minimal, p.playText]);
 
   // The metronome's visual twin: one dot per tempo unit, the current beat lit while playing.
   const beats = useRef<HTMLSpanElement>(null);
@@ -189,40 +229,157 @@ export function TransportBar(p: TransportBarProps) {
   }, [p.clock, p.meter, metronomeOn]);
 
   const bpm = p.cps ? bpmText(p.cps * p.practiceTempo, p.meter) : null;
+  const hasExplicitSongGroup = !p.minimal && p.tracks.some((t) => p.chipMeta?.get(t)?.group === "song");
+  const hasDenseBandGroup =
+    !hasExplicitSongGroup &&
+    !p.minimal &&
+    p.tracks.length > 5 &&
+    p.tracks.some((t) => t.startsWith("band.")) &&
+    p.tracks.some((t) => !t.startsWith("band."));
+  const groupedChips = hasExplicitSongGroup || hasDenseBandGroup;
+  const primaryTracks = hasExplicitSongGroup
+    ? p.tracks.filter((t) => p.chipMeta?.get(t)?.group !== "song")
+    : hasDenseBandGroup
+      ? p.tracks.filter((t) => !t.startsWith("band."))
+      : p.tracks;
+  const songTracks = hasExplicitSongGroup
+    ? p.tracks.filter((t) => p.chipMeta?.get(t)?.group === "song")
+    : hasDenseBandGroup
+      ? p.tracks.filter((t) => t.startsWith("band."))
+      : [];
+  const songMutedCount = songTracks.filter((t) => p.mutes.muted.has(t)).length;
+  const songSoloCount = songTracks.filter((t) => chipState(t, p.mutes) === "solo").length;
+  const songMixStatus = [
+    songSoloCount > 0 ? `${songSoloCount} solo` : null,
+    songMutedCount > 0 ? `${songMutedCount} muted` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  useEffect(() => {
+    if (songTracks.length === 0) setSongMixOpen(false);
+  }, [songTracks.length]);
+
+  const renderChip = (t: string) => {
+    const st = chipState(t, p.mutes);
+    // One name for the part in the words, the tooltips and what a screen reader says: never the raw track id.
+    const label = p.trackLabel ? p.trackLabel(t) : defaultTrackLabel(t);
+    const meta = p.chipMeta?.get(t);
+    const visibleName = meta?.shortLabel ?? label;
+    const isOakBacking = t.startsWith("band.") || label.includes("(Oak)") || meta?.role === "Oak";
+    // The learner's own mute stays visible while another part is soloed (it applies again after the solo).
+    const userMuted = p.mutes.muted.has(t);
+    return (
+      <span
+        key={t}
+        className={`oak-track-chip ${st}${userMuted && st !== "muted" ? " user-muted" : ""}`}
+        data-track={t}
+        data-state={st}
+        data-group={meta?.group}
+      >
+        <button
+          type="button"
+          aria-pressed={userMuted}
+          aria-label={`Mute ${label}`}
+          onClick={() => p.onMute(t)}
+          title={chipMuteTitle(label, userMuted ? "muted" : st, isOakBacking)}
+          data-testid={`mute-${t}`}
+        >
+          {userMuted ? <SpeakerOff /> : null}
+          <span>{visibleName}</span>
+          {meta?.role ? (
+            <span className="oak-chip-role" aria-hidden="true">
+              {meta.role}
+            </span>
+          ) : null}
+        </button>
+        {p.badges?.get(t) ? (
+          <span
+            className="oak-swing-badge"
+            data-testid={`swing-${t}`}
+            title="This line swings: its off-beats land late"
+          >
+            {p.badges.get(t)}
+          </span>
+        ) : null}
+        {p.minimal ? null : (
+          <button
+            type="button"
+            aria-pressed={st === "solo"}
+            aria-label={`Solo ${label}`}
+            onClick={() => p.onSolo(t)}
+            title={
+              st === "solo"
+                ? p.mutes.alsoSolo?.length
+                  ? `Remove ${label} from the solo group`
+                  : "Return to the previous mix"
+                : p.mutes.solo === null
+                  ? `Solo ${label}. Choose S on another part to hear both.`
+                  : `Add ${label} to the solo group`
+            }
+            data-testid={`solo-${t}`}
+          >
+            S
+          </button>
+        )}
+      </span>
+    );
+  };
+
+  const loopHelp = p.loop?.on
+    ? "Turn off Loop to play the full piece."
+    : p.pickup || p.loopBars === 1
+      ? "The full piece plays."
+      : `All ${p.loopBars} bars play. Turn on Loop to repeat the selected bars.`;
   return (
     <div className="oak-transport" role="toolbar" aria-label="Transport" data-testid="transport">
       <button
         type="button"
-        className="oak-play"
+        className={p.playText ? "oak-play oak-play-text" : "oak-play"}
         // aria-disabled, not disabled: Chromium moves the focus of a disabled button to <body>, so a keyboard
-        // learner pressing Enter on Play would lose their place while the audio starts.
-        onClick={p.busy ? undefined : p.onToggle}
-        aria-disabled={p.busy || undefined}
+        // learner pressing Enter on Play would lose their place while the audio starts. While `busy` (preloading
+        // samples), clicking the button cancels the in-flight start instead of locking out Stop.
+        onClick={p.disabled ? undefined : p.onToggle}
+        aria-disabled={p.disabled || undefined}
         aria-busy={p.busy || undefined}
         aria-pressed={p.playing}
         data-testid="play-toggle"
-        aria-label={p.playing ? "Stop" : "Play"}
+        aria-label={p.playing || p.busy ? "Stop" : "Play"}
       >
-        {p.playing ? "■" : "▶"}
+        <span aria-hidden>{p.playing || p.busy ? "■" : "▶"}</span>
+        {p.playText && (p.busy && !p.playing ? "Starting…" : p.playing ? "Stop" : "Play")}
       </button>
       <span className="oak-counter" ref={counter} data-testid="bar-counter" aria-live="off">
-        1.1 / {p.loopBars}
+        {readPosition(p, 0)}
       </span>
       {p.minimal ? null : (
         <>
           <span className="oak-tempo" data-testid="tempo">
             {/* No tempo until the code has run once: show the meter alone rather than a dash. */}
             {bpm ? `${bpm} BPM · ` : ""}
-            {p.meter.id}
+            {timeSignature(p.meter)}
+            {p.meter.tempoUnit !== "quarter" ? ` · ${pulseName(p.meter)}` : ""}
             {p.cpsDefault ? (
-              <span className="oak-muted" title="No setcpm line: Strudel's default tempo">
+              <span
+                className="oak-muted"
+                title="This music uses the editor’s tempo. Add setcpm to choose another."
+              >
                 {" "}
                 (default)
               </span>
             ) : null}
           </span>
           {keyText(p.keySpec) ? (
-            <span className="oak-key-name" data-testid="transport-key">
+            <span
+              className="oak-key-name"
+              data-testid="transport-key"
+              title={
+                p.lessonKey
+                  ? "The lesson uses this key as a reference. Individual chords can change."
+                  : undefined
+              }
+            >
+              {p.estimatedKey ? "Likely " : p.lessonKey ? "Lesson key · " : ""}
               {keyText(p.keySpec)}
             </span>
           ) : null}
@@ -242,48 +399,53 @@ export function TransportBar(p: TransportBarProps) {
             type="button"
             className="oak-toggle"
             aria-pressed={p.loop.on}
+            aria-description={loopHelp}
+            aria-keyshortcuts="L"
             onClick={p.loop.onToggle}
-            title="Loop a region (L; [ and ] change its length, Shift+[ and Shift+] move it)"
+            title={`${loopHelp} L toggles Loop. [ and ] change its length. Shift+[ and Shift+] move it.`}
             data-testid="loop-toggle"
           >
             Loop {p.loop.label}
+            {p.loopBars > 1 && <span aria-hidden> · {p.loop.on ? "On" : "Off"}</span>}
           </button>
-          <button
-            type="button"
-            aria-label="Loop one bar shorter"
-            title="Shorter ([)"
-            disabled={!p.loop.can.shrink}
-            onClick={() => p.loop?.onStep("shrink")}
-          >
-            −
-          </button>
-          <button
-            type="button"
-            aria-label="Loop one bar longer"
-            title="Longer (])"
-            disabled={!p.loop.can.extend}
-            onClick={() => p.loop?.onStep("extend")}
-          >
-            +
-          </button>
-          <button
-            type="button"
-            aria-label="Move the loop one bar earlier"
-            title="Earlier (Shift+[)"
-            disabled={!p.loop.can.earlier}
-            onClick={() => p.loop?.onStep("earlier")}
-          >
-            ‹
-          </button>
-          <button
-            type="button"
-            aria-label="Move the loop one bar later"
-            title="Later (Shift+])"
-            disabled={!p.loop.can.later}
-            onClick={() => p.loop?.onStep("later")}
-          >
-            ›
-          </button>
+          <span className="oak-loop-buttons">
+            <button
+              type="button"
+              aria-label="Loop one bar shorter"
+              title="Shorter ([)"
+              disabled={!p.loop.can.shrink}
+              onClick={() => p.loop?.onStep("shrink")}
+            >
+              −
+            </button>
+            <button
+              type="button"
+              aria-label="Loop one bar longer"
+              title="Longer (])"
+              disabled={!p.loop.can.extend}
+              onClick={() => p.loop?.onStep("extend")}
+            >
+              +
+            </button>
+            <button
+              type="button"
+              aria-label="Move the loop one bar earlier"
+              title="Earlier (Shift+[)"
+              disabled={!p.loop.can.earlier}
+              onClick={() => p.loop?.onStep("earlier")}
+            >
+              ‹
+            </button>
+            <button
+              type="button"
+              aria-label="Move the loop one bar later"
+              title="Later (Shift+])"
+              disabled={!p.loop.can.later}
+              onClick={() => p.loop?.onStep("later")}
+            >
+              ›
+            </button>
+          </span>
         </span>
       ) : null}
       {p.metronome ? (
@@ -292,18 +454,46 @@ export function TransportBar(p: TransportBarProps) {
           className="oak-toggle"
           aria-pressed={p.metronome.on}
           onClick={p.metronome.onToggle}
-          title="Metronome (M): a click on every beat, never written into the code"
+          title={`Metronome (M) · ${meterWithCount(p.meter)} · one click per ${pulseName(p.meter)}. The first is strongest.`}
           data-testid="metronome-toggle"
         >
           Metronome
           {p.metronome.on ? (
             <span className="oak-beats" ref={beats} aria-hidden data-testid="metronome-beats">
               {Array.from({ length: Math.max(1, Math.round(p.meter.unitsPerBar)) }, (_, i) => (
-                <i key={i} data-accent={i === 0 ? "1" : "0"} data-on="0" />
+                <i
+                  key={i}
+                  data-accent={i === 0 ? "1" : "0"}
+                  data-group={pulseWeight(p.meter, i) === "group" ? "1" : undefined}
+                  data-on="0"
+                />
               ))}
             </span>
           ) : null}
         </button>
+      ) : null}
+      {p.metronome && p.onGrouping && counts ? (
+        <label
+          className="flex items-center gap-1"
+          title="Move the click accents and the Roll’s group lines. Your notes and tempo stay the same."
+        >
+          Count
+          <select
+            className="rounded-control border border-control-border bg-control px-1 py-1 text-text"
+            aria-label="Group the count"
+            value={p.meter.grouping.join("+")}
+            onChange={(e) => {
+              const next = counts.find((g) => g.join("+") === e.target.value);
+              if (next) p.onGrouping?.([...next]);
+            }}
+          >
+            {counts.map((g) => (
+              <option key={g.join("+")} value={g.join("+")}>
+                {g.join("+")}
+              </option>
+            ))}
+          </select>
+        </label>
       ) : null}
       {p.lenses ? (
         <>
@@ -328,61 +518,71 @@ export function TransportBar(p: TransportBarProps) {
             onToggle={p.lenses.onToggle}
             testId="roll-lens-switch"
           />
+          {p.lenses.notice ? (
+            <span className="oak-lens-notice" data-testid="lens-notice" role="status">
+              {p.lenses.notice}
+            </span>
+          ) : null}
         </>
       ) : null}
-      <span className="oak-chips">
-        {p.tracks.map((t) => {
-          const st = chipState(t, p.mutes);
-          // One name for the part in the words, the tooltips and what a screen reader says: never the raw track id.
-          const label = p.trackLabel ? p.trackLabel(t) : defaultTrackLabel(t);
-          // The learner's own mute stays visible while another part is soloed (it applies again after the solo).
-          const userMuted = p.mutes.muted.has(t);
-          return (
-            <span
-              key={t}
-              className={`oak-track-chip ${st}${userMuted && st !== "muted" ? " user-muted" : ""}`}
-              data-track={t}
-              data-state={st}
-            >
-              <button
-                type="button"
-                aria-pressed={userMuted}
-                aria-label={`Mute ${label}`}
-                onClick={() => p.onMute(t)}
-                title={chipMuteTitle(label, userMuted ? "muted" : st)}
-                data-testid={`mute-${t}`}
-              >
-                {userMuted ? <SpeakerOff /> : null}
-                {label}
-              </button>
-              {p.badges?.get(t) ? (
-                <span
-                  className="oak-swing-badge"
-                  data-testid={`swing-${t}`}
-                  title="This line swings: its off-beats land late"
-                >
-                  {p.badges.get(t)}
-                </span>
-              ) : null}
-              {p.minimal ? null : (
+      <span className={groupedChips ? "oak-chips oak-chips--grouped" : "oak-chips"}>
+        {groupedChips ? (
+          <>
+            <span className="oak-chips-row">
+              <span className="oak-chips-strip" data-testid="primary-chips">
+                {primaryTracks.map(renderChip)}
+              </span>
+              <span className="oak-chips-actions">
                 <button
                   type="button"
-                  aria-pressed={st === "solo"}
-                  aria-label={`Solo ${label}`}
-                  onClick={() => p.onSolo(t)}
-                  title={
-                    st === "solo"
-                      ? `Stop soloing ${label}: hear every part again`
-                      : `Solo ${label}: hear only this part`
-                  }
-                  data-testid={`solo-${t}`}
+                  className="oak-toggle oak-song-mix-toggle"
+                  aria-expanded={songMixOpen}
+                  aria-controls={songMixId}
+                  data-testid="song-mix-toggle"
+                  onClick={() => setSongMixOpen((open) => !open)}
                 >
-                  S
+                  Song mix ({songTracks.length})
+                  {songMixStatus ? (
+                    <span className="oak-song-mix-badge" data-testid="song-mix-status">
+                      · {songMixStatus}
+                    </span>
+                  ) : null}
                 </button>
-              )}
+                {!p.minimal && p.mutes.solo !== null && p.onClearSolo && (
+                  <button
+                    type="button"
+                    className="shrink-0 rounded-control px-2 py-1 text-sm font-medium hover:bg-surface-2"
+                    onClick={p.onClearSolo}
+                    title="Return to the previous mix, keeping your mutes"
+                    data-testid="clear-solo"
+                  >
+                    Clear solo
+                  </button>
+                )}
+              </span>
             </span>
-          );
-        })}
+            {songMixOpen ? (
+              <span id={songMixId} className="oak-chips-song" data-testid="song-mix-panel">
+                {songTracks.map(renderChip)}
+              </span>
+            ) : null}
+          </>
+        ) : (
+          <>
+            {p.tracks.map(renderChip)}
+            {!p.minimal && p.mutes.solo !== null && p.onClearSolo && (
+              <button
+                type="button"
+                className="rounded-control px-2 py-1 text-sm font-medium hover:bg-surface-2"
+                onClick={p.onClearSolo}
+                title="Return to the previous mix, keeping your mutes"
+                data-testid="clear-solo"
+              >
+                Clear solo
+              </button>
+            )}
+          </>
+        )}
       </span>
       {p.readOnly && !p.minimal ? <span className="oak-badge">read-only</span> : null}
     </div>

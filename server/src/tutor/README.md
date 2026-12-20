@@ -1,19 +1,18 @@
 # Tutor
 
-Oak's tutor service: a shared core (threads, redaction, tools, lint, markup, reviews), two
-backends behind one `TutorBackend` interface (`backends/api`: the Anthropic Messages API;
-`backends/cli`: one `claude -p` process per turn on the learner's own login), the service that
-picks a backend and serialises turns, and the HTTP routes. `compose.ts` wires all of it.
+Oak uses the Agent Client Protocol (ACP v1) for all four providers. `compose.ts` wires
+the selected `TutorBackend` to the same conversation queue, lesson safeguards, tools,
+review validator and HTTP routes. The browser receives Oak's existing SSE events.
 
-Nothing here imports from another server folder or from a package: everything outside is reached
-through the ports in `ports.ts`. Each backend has its own README (`backends/api/README.md`,
-`backends/cli/README.md`) with its request shape, gotchas and what was not verified live.
+The core reaches the rest of the server through `ports.ts`. For Anthropic request formats
+and fixtures, see [Messages API](backends/api/README.md) and [Claude Code](backends/cli/README.md).
 
 Binding spec: `docs/design/contracts.md` §10 (tutor) and §11 (security). Where this folder and the
 contracts disagree, the contracts are right and this folder has a bug.
 
 ```sh
-bun test server/src/tutor                                  # hermetic: no network, no CLI, no key
+# The HTTP fixtures bind to loopback. No real CLI, model, or API key is needed.
+bun test --isolate server/src/tutor/backends/acp server/src/tutor/compose.test.ts
 bunx tsc --noEmit -p server/src/tutor/tsconfig.json
 bunx biome ci server/src/tutor
 ```
@@ -36,20 +35,21 @@ Bun.serve({ hostname: "127.0.0.1", port: 8787, fetch: root.fetch }); // c.env is
 ```
 
 - **Mount at the root.** The app carries its own prefixes: the tutor routes under `basePath`
-  (`/api`), the CLI backend's tool endpoint at `mcpPath` (`/mcp/tutor`). The `claude` process sends
+  (`/api`), the Claude Code tool endpoint at `mcpPath` (`/mcp/tutor`). The `claude` process sends
   no `Origin` and no `X-Oak`, so that endpoint must stay outside `/api`; `createDefaultTutor`
   throws if it is put under it. It answers only an allowlisted `Host`, refuses any `Origin`, and
   every call needs a live per-turn token.
 - **`Bun.serve({ fetch: root.fetch })`**, so that `c.env` is the Bun server and
   `server.timeout(req, 0)` can be called. The default `idleTimeout: "require"` answers 500 on a
   stream when it cannot. If the server passes its own bindings, give `bunServer: (c) => ...`.
-- **After the learner pastes or removes a key, signs in to Claude Code or changes the backend
-  setting**, call `tutor.refresh()`. Availability is otherwise cached (30 s; 5 s when nothing is
-  available; 60 s inside the CLI detector).
-- **`/api/health`**: `(await tutor.service.status()).tutor` is the enum of contracts §10.1.
-- **To build the pieces yourself** (another mount, one backend only), see `compose.ts`: it is plain
-  wiring over `createAnthropicApiBackend`, `createMcpEndpoint`, `createClaudeCliBackend`,
-  `createTutorService` and `createTutorApp`.
+- Call `tutor.refresh()` after the learner changes a key, signs in to a CLI or changes the
+  backend setting. The service caches selection for 30 seconds, or 5 seconds if unavailable.
+  Each CLI caches its own availability for 60 seconds. Check again in Settings clears both
+  the selection cache and the individual login caches.
+- **`/api/health`** and bootstrap use `tutor.service.health()` to check only the providers
+  eligible for the selected setting. With the tutor off, these calls run no CLI probes.
+- When composing a custom service, wrap the Anthropic providers in `viaAcp`. Use
+  `createExternalAgent` for `codex-cli` and `agy-cli`. The two constructors live in `backends/acp/`.
 
 ### Ports to implement (`ports.ts`)
 
@@ -60,24 +60,66 @@ Bun.serve({ hostname: "127.0.0.1", port: 8787, fetch: root.fetch }); // c.env is
 | `TutorNotesStore`   | `tutor_notes` with `retracted_at`; `recent` returns non-retracted notes of one subject, newest first.                                                                                                                                                                                                                      |
 | `LessonContextPort` | Content index: `lesson`, `step` (**`null` for checkpoint items and the current drill trial**), `resolveExercise`, `subject` (`tutorOpen: false` during a checkpoint and during drill trials; `released`), `review` (reference only after a pass; `revisions` from `revisionCountFor`), the generated syllabus and catalog. |
 | `ProgressPort`      | `stepState` (the rung is `step_attempts.hint_rung`, max over the attempt series), `advanceHintRung` (writes it and counts a tutor hint), `snapshot`, `termsIntroduced`.                                                                                                                                                    |
-| `SettingsPort`      | `tutor.backend` (`auto`, `off`, `anthropic-api`, `claude-cli`), `tutor.softMonthlyUsd` (25), the month the soft-marker toast was shown. There is no hard cap (removed 2026-11-11).                                                                                                                                              |
+| `SettingsPort`      | `tutor.backend` (`auto`, `off`, `anthropic-api`, `claude-cli`, `codex-cli`, `agy-cli`), `tutor.softMonthlyUsd` (25), the month the soft-marker toast was shown. There is no hard cap (removed 2026-11-11).                                                                                                                                              |
 | `UsageSink`         | `tutor_usage`: one row per model call; `month(YYYY-MM)` totals. Warm-ups arrive with `conversationId: "warm"`.                                                                                                                                                                                                             |
 | `Clock`             | `now()` and the learner's IANA time zone (the day rolls over at 04:00 there).                                                                                                                                                                                                                                              |
 
 ### Environment and settings
 
-- **No environment variable is read here.** The API key is passed in (`apiKey`); the server reads
-  `ANTHROPIC_API_KEY` or `~/.oak/secrets/anthropic.key` itself and deletes the variable from its
-  own environment before anything is spawned (contracts §11.4, §11.5). The CLI backend removes
-  `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` from the child's environment in any case, and a
-  CLI that reports an API key in use fails the turn.
-- **Selection** (`tutor.backend = "auto"`): the API when a key is present, else a logged-in
-  `claude` on the PATH (`claude auth status` prints JSON with `loggedIn`), else the tutor is off.
-  An explicit setting is never silently replaced by the other backend.
-- **CLI working directory**: `~/.oak/tutor-cwd` (created on demand); override with
-  `cli: { cwd }`. `cli: { claudePath }` points at another binary.
-- **Model** `claude-opus-5-5` on every route. **Effort** by thread kind: hint, explain-mistake and
-  listening note low; chat medium; reviews high.
+**Auto** tries the Anthropic API first and then Claude Code. If neither is available, Oak
+can still serve lessons and their built-in hints. Codex and agy require explicit selection.
+Choosing a specific provider disables fallback. Settings can show the availability of all
+four providers, including when the tutor is off. A status check never sends learner content.
+
+| Setting | How Oak checks availability | Model shown | Billing |
+| --- | --- | --- | --- |
+| `anthropic-api` | Server-supplied key | `claude-opus-5-5` | API list-price estimate |
+| `claude-cli` | `claude --version` and `claude auth status` | `claude-opus-5-5` | Claude plan |
+| `codex-cli` | `codex login status` | `codex` | External |
+| `agy-cli` | `agy login --status` | `agy` | External |
+
+The server supplies the Anthropic key through `apiKey`. Claude Code uses its own login,
+strips Anthropic credentials and rejects a run that reports API-key billing. Its default
+working directory is `~/.oak/tutor-cwd`. Set `cli.cwd` or `cli.claudePath` to override it.
+For either Anthropic provider, hints, mistake explanations and listening notes use low
+effort. Chat uses medium effort and reviews use high effort.
+
+Sign in to an external CLI with `codex login` or `agy login` in a terminal. The
+`acp["codex-cli"].program` and `acp["agy-cli"].program` options can select an executable
+outside the PATH. These CLIs choose the actual model. Their command names identify the
+provider in Oak, and `billing: "external"` leaves `costUsd` null and `includedInPlan` false.
+Oak records calls even when the CLI supplies no token counts.
+
+### ACP sessions and trust boundaries
+
+Each tutor turn opens a private ACP connection using `@agentclientprotocol/sdk`.
+After `initialize` and `session/new`, Oak sends `session/prompt`, handles `session/update`
+and forwards Stop as `session/cancel`. The connection closes when the turn ends.
+
+- **Anthropic API and Claude Code** run behind in-process ACP agents. Text and thoughts
+  stream as standard content chunks. Private metadata carries the redacted turn fields
+  and results. The `_oak/tool` request calls the existing executor and `_oak/event` forwards
+  status and usage. These extensions are available only inside the server. Review
+  submissions still go through `acceptReview`. The API alone supports prefix warm-up.
+- **Codex** uses an in-process ACP adapter around ephemeral, read-only `codex exec --json`
+  calls. Follow-up prompts in one turn include earlier replies and redacted tool results.
+  Oak reads token counts from this adapter, separating cached from uncached input.
+- **agy** speaks ACP over newline-delimited JSON on stdio. Oak does not grant filesystem
+  or terminal capabilities. Permission requests are declined and subprocess metadata
+  cannot set Oak's usage or error fields.
+
+Codex and agy run in a fresh temporary directory with an allowlisted environment.
+A turn uses a bounded replay of the Oak transcript. It never saves an external session ID
+or appends to the Anthropic provider record log. The selected provider receives the
+redacted lesson context, learner text and relevant code. Changing providers can therefore
+send earlier conversation excerpts to the new provider.
+
+The external adapters assemble text before displaying it so a JSON tool request cannot
+appear as an answer. Oak validates the tool name and input, runs its own executor and
+sends the result back in the same ACP session. Reviews use the supplied JSON schema
+and the server validator, with one opportunity to correct an invalid submission.
+The default external turn timeout is three minutes. A reply over 262,144 characters ends
+the turn with `max_tokens`. Stop and failure both dispose of the agent and its workspace.
 
 ### What else the server must do
 
@@ -114,13 +156,13 @@ Bun.serve({ hostname: "127.0.0.1", port: 8787, fetch: root.fetch }); // c.env is
 ```
 browser ──POST──▶ route
                    │ parseTurnRequest(body)                 request.ts   (no rung, no "passed", no apply)
-                   │ selectBackend(setting, backends)       select.ts    (setting → API key → CLI → off)
+                   │ selectBackend(setting, backends)       select.ts    (explicit, Auto or off)
                    │ prepareTurn(request, ports)            prepare.ts   (server state → TurnContext,
                    │                                                      rung coupling, <oak_context>)
                    ▼
             runTurn / runReview(prep, backend, emit, signal, ports)      run.ts, run-review.ts
                    │   emits meta ─────────────────────────────────────▶ SSE (encodeSse, events.ts)
-                   │   backend.runTurn(BackendTurn, emit, signal)
+                   │   backend.runTurn / backend.runStructured → ACP session
                    │        │  text / thinking / status / usage ──────▶ guarded (markup-guard.ts) ─▶ SSE
                    │        └─ executeTool(call) ─▶ tools/execute.ts ─▶ ports (grader, lessons, progress)
                    │                                 └ tool_start / tool_result / card / review ───▶ SSE
@@ -132,7 +174,7 @@ browser ──POST──▶ route
 
 | File                                       | What it holds                                                                                                                                       |
 | ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `compose.ts`                               | `createDefaultTutor`: both backends, selection, service, routes and the MCP mount. Start here.                                                      |
+| `compose.ts`                               | `createDefaultTutor` wires four providers, the service, routes and the Claude MCP mount.                                                      |
 | `index.ts`                                 | The public surface of the core, service and routes. Import from here.                                                                               |
 | `types.ts`                                 | `ThreadKey`, `ThreadKind`, `Lane`, `effortFor`, `limitsFor`, `TurnRequest`, `TurnContext`, `TranscriptEntry`, `MODEL`. Re-exports `backend.ts`.     |
 | `backend.ts`                               | The `TutorBackend` contract: `BackendTurn`, `StructuredTurn`, `TurnOutcome`, `BackendContinuity`, `ExecuteTool`, `Prefix`.                          |
@@ -140,7 +182,7 @@ browser ──POST──▶ route
 | `ports.ts`                                 | `GraderPort`, `ConversationStore`, `TutorNotesStore`, `LessonContextPort`, `ProgressPort`, `SettingsPort`, `UsageSink`, `Clock`.                    |
 | `events.ts`                                | The SSE protocol (`TutorEvent`), `encodeSse`, `SseParser`, `UsageSummary`. Browser-safe.                                                            |
 | `errors.ts`                                | `TutorErrorKind`, `TutorError`, fixed learner-facing copy, classifiers for thrown errors, HTTP status, stop reasons and CLI exits, `redactSecrets`. |
-| `usage.ts`, `pricing.ts`                   | Token accounting for both backends; list-price estimate for the API.                                                                                |
+| `usage.ts`, `pricing.ts`                   | Token accounting for each provider and API price estimates.                                                                                |
 | `redaction.ts`                             | The rung matrix of §10.5 for `get_lesson_context`, `compare_haps` and `<oak_context>`.                                                              |
 | `leak-markers.ts`                          | `leakMarkers`, `findLeaks`, `forbiddenKeys`: what must not appear below which rung. Leak tests; grader error messages.                              |
 | `answer-guard.ts`                          | Wave 4: the answer forms of a graded step (numerals, chord symbols, notes, degree lines) and the streaming guard that withholds them below hint 4 in text, thinking and cards. |
@@ -167,8 +209,11 @@ browser ──POST──▶ route
 | `http/sse.ts`, `http/security.ts`          | The SSE response (heartbeat, idle timeout, abort, guaranteed terminal event); the Host / Origin / `X-Oak` middleware, reusable app-wide.            |
 | `backends/api/`                            | The `anthropic-api` backend: request builder, manual streaming tool loop, cassettes on a fake `fetch`.                                              |
 | `backends/cli/`                            | The `claude-cli` backend: command line, process, stream-json translation, the MCP tool endpoint, a fake `claude` executable for tests.              |
+| `backends/acp/anthropic.ts` | In-process ACP agents for Anthropic API and Claude Code. |
+| `backends/acp/agents.ts`, `backends/acp/index.ts` | External CLI transports, ACP client, tool loop and structured responses. |
+| `backends/acp/*.test.ts` | Fixtures for streaming, cancellation, redaction, usage, permissions and review retries. |
 | `testing/`                                 | Fakes for every port, a fixture lesson, a scripted backend, `composed.ts` (the whole app on a socket). Test code only.                              |
-| `compose.test.ts`, `adversarial.*.test.ts` | End to end over real HTTP on both backends; attempts to break the invariants.                                                                       |
+| `compose.test.ts`, `adversarial.*.test.ts` | HTTP integration tests for the Anthropic providers and their safeguards.                                                                       |
 
 ## Threads
 
@@ -189,21 +234,22 @@ Implement `TutorBackend` (`backend.ts`). You are handed a `BackendTurn`:
 
 - `prefix` (persona, syllabus, catalog) and `tools`: frozen and byte-identical in every request.
   API: `tools: [...input.tools]`, `system` from `systemBlocks(prefix)` with the 1-hour breakpoint
-  on the last block. CLI: `--system-prompt systemText(prefix)`, tools over MCP.
+  on the last block. Claude Code: `--system-prompt systemText(prefix)`, tools over MCP.
 - `user`: `{ oakContext, learnerCode, text }`, kept apart so each transport can place them.
   `userTurnBlocks(user)` gives the contract's three text blocks (§10.1); `renderUserTurn(user)`
-  joins them for the CLI's stdin. Contracts §10.1 does not allow a mid-conversation system message
+  joins them for the CLI providers. Contracts §10.1 does not allow a mid-conversation system message
   until a live S6 run proves it, so the API backend should send the blocks in the user turn.
 - `executeTool(call, signal)`: runs a tool under the turn's server-side rung and returns
   `{ content, isError }`. Pass `content` to the model unchanged. It emits `tool_start`,
   `tool_result`, `card` and `review` itself. If you announce a tool call early (API:
   `content_block_start`), emit `tool_start` yourself; it will not be emitted twice.
 - `continuity`: your own append-only memory of the conversation. API: commit the message params
-  of the turn verbatim (thinking blocks and signatures included). CLI: commit `{ sessionId }`.
-  Commit once per turn; pass `{ excluded: true }` for a refused, truncated or aborted tail.
+  of the turn verbatim (thinking blocks and signatures included). Claude Code commits its
+  session ID. Both write once per turn and exclude refused, truncated or aborted tails.
+  The external providers rely on the transcript alone.
 - `transcript`: prior turns in app-level form. If `continuity.records` is empty but `transcript`
   is not (the learner switched backends, or a CLI session file is gone), seed from it.
-- `effort`, `model`, `limits.maxTokens`, `limits.maxIterations`: use as given.
+- Honour `limits.maxIterations`. Anthropic requests also use the supplied model, effort and token limits.
 
 Emit only `status`, `text`, `thinking`, `tool_start`, `tool_input` and `usage`. The runner emits
 `meta`, `done` and `error` and drops anything else. Return a `TurnOutcome`; do not throw for
@@ -211,7 +257,7 @@ upstream failures (build the error with `classifyThrown`, `classifyStopReason`, 
 
 `runStructured` serves the reviews. API: the model calls `input.submitTool`; run the tool loop and
 return once `input.accepted()` is set; if the model ends without submitting, send `input.reminder`
-once. CLI: pass `input.jsonSchema` to `--json-schema`, read `result.structured_output`, call
+once. Claude Code: pass `input.jsonSchema` to `--json-schema`, read `result.structured_output`, call
 `input.validate(raw, signal)`; on `{ ok: false }` send the problems back, at most
 `input.maxResubmits` times. Throw a `TutorError` when no valid review arrives.
 
@@ -224,7 +270,7 @@ once. CLI: pass `input.jsonSchema` to `--json-schema`, read `result.structured_o
    a turn is prepared and again at every tool call (`tools/execute.test.ts`).
 2. **Redaction by rung**, per the matrix of §10.5, in tool results and in `<oak_context>`. Views
    are built field by field; a withheld field is absent. `redaction.test.ts` checks every row at
-   every rung. `adversarial.leaks.test.ts` runs a greedy model on BOTH real backends at rungs 0–3
+   every rung. `adversarial.leaks.test.ts` runs a greedy model on both Anthropic providers at rungs 0–3
    over HTTP and scans what actually left: the API's raw request bodies, the CLI's stdin prompt
    and MCP tool results, every SSE frame, the threads route and the store. It also covers a
    backend switch (reseeding), a failed tail, forged `<oak_context>` in learner text and notes, and
@@ -247,7 +293,7 @@ once. CLI: pass `input.jsonSchema` to `--json-schema`, read `result.structured_o
     the API key is in no response, SSE frame or log line (`compose.test.ts`).
 11. **One turn at a time per conversation**, in arrival order; a Stop before the first byte, during
     a tool call or after `done` leaves an excluded tail or nothing (`adversarial.misuse.test.ts`).
-12. **At most 24 tool calls per turn** on either backend (`MAX_TOOL_CALLS_PER_TURN`).
+12. **At most 24 tool calls per turn** across providers (`MAX_TOOL_CALLS_PER_TURN`).
 
 The tests were mutation-checked: lowering a matrix threshold, skipping the card lint, making
 graded cards applicable, leaving the context unredacted, or removing any one of the hardening
@@ -286,14 +332,14 @@ steps listed under "Review" below each fails at least one test.
 - **Card limits** for chat (6 per turn) and reviews (2) are this folder's numbers; the contracts
   only fix the hint limit (1).
 - **`event: notice`** carries the one soft-marker toast (§10.9); the contracts name no carrier.
-- **`<oak_context>` is the first text block of the user turn on both backends** (§10.1). The
+- **`<oak_context>` is the first text block of the user turn on both Anthropic providers** (§10.1). The
   blueprint's trailing system message is an option of the API backend, off until a live call.
-- **Reviews on the CLI use `--json-schema`**, not the `submit_*` tools (amendment §10.A: five
+- **Reviews on Claude Code use `--json-schema`**, not the `submit_*` tools (amendment §10.A: five
   tools); on the API they use the submit tool. One validator (`acceptReview`) serves both.
 - **Persona is a TypeScript constant** (`prompt/persona.ts`), not `persona.md`: the prefix must be
   byte-stable and a module constant cannot be edited on disk between two requests.
 - **There is no hard cap.** It was removed on 2026-11-11 (contracts §10.9 v1.2); spend past the
-  soft marker never refuses a turn or a warm-up, on either backend.
+  soft marker never refuses a turn or a warm-up, across providers.
 - **`compare_haps` refuses an exercise whose step the content port withholds** (checkpoint item,
   current drill trial), and withholds a grader error message that quotes the reference below
   hint 4. The contracts do not mention either case.
@@ -333,11 +379,11 @@ How the browser reads an answer:
 What the service adds on top of `prepareTurn` and `runTurn` / `runReview`:
 
 - **Backend selection is cached** for 30 s (5 s when nothing is available), so a turn does not
-  spawn `claude auth status`. `GET /tutor/status?refresh=1`, a change of the setting, a turn that
+  repeat CLI availability checks. `GET /tutor/status?refresh=1`, a change of the setting, a turn that
   ends in `auth` or `network`, and `tutor.refresh()` all drop the cache.
 - **One turn at a time per conversation** (subject and lane), in arrival order. A queued turn
   that is aborted leaves without running: no rung is spent and nothing is stored.
-- **The warm-up is sent at most once per 50 minutes** per backend and prefix, concurrent calls
+- **API warm-up runs at most once per 50 minutes** per prefix. Concurrent calls
   share one request. Spend past the soft marker never skips it.
 - **A review's bounded retry is the core's**: `maxResubmits` (one resubmission) is handed to the
   backend; the service does not add a second, paid attempt on top. When it fails the stream ends in
@@ -347,13 +393,13 @@ What the service adds on top of `prepareTurn` and `runTurn` / `runReview`:
 
 - `lint/strict.ts`: HTML-style comments rejected; `samples` only as a direct call.
 - `tools/execute.ts`: withheld steps are not comparable; grader error messages are checked against
-  the step's leak markers; 24 tool calls per turn on both backends.
+  the step's leak markers; 24 tool calls per turn across providers.
 - `markup.ts`: links with whitespace or a line break before the destination, single-quoted or
   parenthesised titles and angle-bracket destinations are rewritten like any other; reference
   definitions the line rule misses are defused.
 - `run.ts`: a backend gets frozen copies of the transcript and of its records.
 - `run-review.ts`, `errors.ts`: a review that fails after model calls still logs their usage
-  (`StructuredTurnError`, now thrown by both backends).
+  (`StructuredTurnError`).
 - `service.ts`: `onReview`. `compose.ts`: the wiring, a key that can change at run time, warm-up
   usage recorded. Duplicated status labels moved to `tools/labels.ts`; dead exports removed.
 
@@ -362,7 +408,7 @@ What the service adds on top of `prepareTurn` and `runTurn` / `runReview`:
 - No SQLite adapter and no grader adapter: the server wires those into the ports.
 - **No live call has been made on the API backend** (no key, no spend approved): its cassettes are
   authored from the documented wire format. `backends/api/README.md` lists what is unverified.
-  The CLI path was verified live in spike S8; `backends/cli/live-smoke.ts` refuses to run without
+  The Claude Code path was verified live in spike S8; `backends/cli/live-smoke.ts` refuses to run without
   `--yes` and was not run.
 - **`POST /api/settings/anthropic-key`, `/api/health` and `GET tutor/usage?range=`** are not tutor
   routes here. `service.status()` gives the health enum and this month's totals; per-thread-kind
@@ -381,7 +427,7 @@ What the service adds on top of `prepareTurn` and `runTurn` / `runReview`:
   "recent" lists are complete (count ≤ list length); otherwise the UI resolves them.
 - **A queued turn holds its SSE stream open** (heartbeats only) until the turn ahead of it ends;
   there is no "busy" answer. The UI should keep the composer disabled while a turn streams.
-- **Recorded cassettes**: none on the API (see above); the CLI fixtures are ported from spike S8.
+- **Recorded cassettes**: none on the API (see above); the Claude Code fixtures are ported from spike S8.
 - **Context deltas.** Every turn carries the full `<oak_context>`; the blueprint's "only changed
   lines" is not implemented.
 - **Prefix pinning.** `prefixVersion` is stored per conversation, but a turn always uses the

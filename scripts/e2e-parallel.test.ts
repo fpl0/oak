@@ -485,6 +485,7 @@ describe("budgets", () => {
       "tutor",
       "studio",
       "workbench-w3",
+      "workbench-w5",
       "kit",
       "platform",
       "app",

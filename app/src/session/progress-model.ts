@@ -1,19 +1,22 @@
 // /progress (ux §2.3, §5.5) and Today's next-unlock card: pure helpers over server data. Honest numbers only:
 // counts the server stored, nothing estimated here except the next-unlock fallback, which counts map sessions in
 // the default order exactly as `GET /unlocks/next` does.
-import type { CanDoEntry, CourseProgress, NextUnlock, StreakDay } from "@oak/api";
+import type { CanDoEntry, CourseProgress, NextUnlock, ProgressReport, StreakDay } from "@oak/api";
 import type { SyllabusDef, ToolEntry } from "@oak/content-kit";
 
 /** The ledger is a status history: the current status is the latest row; `firstAt` is the first evidence. */
-export function ledger(entries: readonly CanDoEntry[]): Map<string, { latest: CanDoEntry; firstAt: string }> {
+export function ledger(
+  entries: Readonly<ProgressReport["canDo"]>,
+): Map<string, { latest: CanDoEntry; firstAt: string }> {
   const out = new Map<string, { latest: CanDoEntry; firstAt: string }>();
   for (const e of entries) {
     const cur = out.get(e.candoId);
-    if (!cur) out.set(e.candoId, { latest: e, firstAt: e.at });
+    const firstAt = e.firstAt ?? e.at;
+    if (!cur) out.set(e.candoId, { latest: e, firstAt });
     else
       out.set(e.candoId, {
         latest: cur.latest.at <= e.at ? e : cur.latest,
-        firstAt: [e.at, cur.firstAt].sort()[0] as string,
+        firstAt: [firstAt, cur.firstAt].sort()[0] as string,
       });
   }
   return out;
@@ -107,10 +110,21 @@ export function doneItems(course: CourseProgress): Set<string> {
   for (const l of course.lessons) if (l.status === "completed") done.add(l.lessonId);
   for (const c of course.checkpoints)
     if (c.status === "passed" || c.status === "soft-passed") done.add(c.cpId);
-  for (const c of course.capstones)
-    for (let i = 1; i <= c.sessionsDone; i++) done.add(`${c.capstoneId}.S${i}`);
+  for (const c of course.capstones) {
+    const n = c.status === "released" ? Math.max(c.sessionsDone, c.sessionsTotal) : c.sessionsDone;
+    for (let i = 1; i <= n; i++) done.add(`${c.capstoneId}.S${i}`);
+  }
   for (const g of course.gym) done.add(g.gymId);
   return done;
+}
+
+/** Core map session counts (strictly `syllabus.defaultOrder`, excluding optional track and side sessions). */
+export function coreSessionCounts(
+  order: readonly string[],
+  course: CourseProgress,
+): { done: number; total: number } {
+  const done = doneItems(course);
+  return { done: order.filter((id) => done.has(id)).length, total: order.length };
 }
 
 function kindOfItem(id: string): NextUnlock["remainingKind"] {
@@ -249,6 +263,8 @@ export interface LadderRung {
   passes: number;
   /** A graded pass at this level or higher. */
   reached: boolean;
+  /** Credit can come from a higher rung without a separate pass on this skill. */
+  creditFrom: RungLevel | null;
   /** The learner's current level. */
   current: boolean;
 }
@@ -272,13 +288,13 @@ export function ladderRungs(ladder: { level: number; gradedPasses: Record<string
           : 4;
   const levels = ([1, 2, 3, 4, 5, 6, 8] as const).filter((l) => l <= top);
   return levels.map((level) => {
-    let higher = 0;
-    for (let l = level; l <= 8; l++) higher += passes(l);
+    const creditFrom = levels.find((l) => l >= level && passes(l) > 0) ?? null;
     return {
       level,
       ...LADDER_CLAIMS[level],
       passes: passes(level),
-      reached: higher > 0,
+      reached: creditFrom !== null,
+      creditFrom,
       current: ladder.level === level,
     };
   });
@@ -413,10 +429,14 @@ export interface EvidenceItem {
 
 export interface EvidenceContext {
   course: Pick<CourseProgress, "lessons" | "checkpoints" | "capstones" | "gym"> | null;
+  /** Finished pieces kept off the album still earn their milestones. */
+  shelf?: readonly { capstoneId: string | null }[];
   /** Graded ladder passes per level (`LadderState.gradedPasses`; X1 counts at 5 and X2 at 6). */
   gradedPasses: Readonly<Record<string, number>> | null;
   /** Can-dos with evidence now (emerging or better). */
   canDoShown?: ReadonlySet<string>;
+  /** Whether the server reports this milestone as reached (distinguishes pre-`after` ladder passes). */
+  reached?: boolean;
   titleOf: (id: string) => string;
 }
 
@@ -438,7 +458,14 @@ function conditionEvidence(c: MilestoneConditionLike, ctx: EvidenceContext): Evi
         kind: "checkpoint",
         label: title || id,
         met,
-        detail: met ? "passed, graded without hints" : cp?.status === "failed" ? "retake open" : "ahead",
+        detail:
+          cp?.status === "soft-passed"
+            ? "continued with practice"
+            : met
+              ? "passed, graded without hints"
+              : cp?.status === "failed"
+                ? "retake open"
+                : "ahead",
       });
     } else {
       const done = course ? doneItems(course as CourseProgress).has(id) : false;
@@ -454,7 +481,9 @@ function conditionEvidence(c: MilestoneConditionLike, ctx: EvidenceContext): Evi
       label: ctx.titleOf(id) || id,
       met,
       detail: met
-        ? "released to your album: every check passed"
+        ? ctx.shelf?.some((t) => t.capstoneId === id)
+          ? "on the Shelf, every check passed"
+          : "released to your album: every check passed"
         : cap?.status === "in_progress"
           ? `in progress, ${cap.sessionsDone} of ${cap.sessionsTotal} sessions`
           : cap?.status === "open"
@@ -468,9 +497,22 @@ function conditionEvidence(c: MilestoneConditionLike, ctx: EvidenceContext): Evi
   }
   if (c.ladder) {
     const lvl = c.ladder.level;
+    const afterId = c.ladder.after;
     let n = 0;
     for (const [k, v] of Object.entries(ctx.gradedPasses ?? {})) if (Number(k) >= lvl) n += Math.max(0, v);
-    const met = n > 0;
+    const afterDone =
+      afterId === undefined ? true : course ? doneItems(course as CourseProgress).has(afterId) : false;
+    const otherConditionsMet = out.every((e) => e.met);
+    // When `after` is given, only a graded pass on or after completing `after` counts (server `conditionReachedAt`).
+    // Never render `met` before `after` is completed, or when the milestone is unreached despite all other
+    // conditions holding (meaning every recorded pass happened before `after`).
+    const met = n > 0 && afterDone && !(afterId !== undefined && ctx.reached === false && otherConditionsMet);
+    const afterTitle = afterId ? ctx.titleOf(afterId) : "";
+    const afterLabel = afterId
+      ? afterTitle && afterTitle !== afterId
+        ? `${afterId} ${afterTitle}`
+        : afterId
+      : "";
     out.push({
       id: `ladder:${lvl}`,
       kind: "ladder",
@@ -478,7 +520,11 @@ function conditionEvidence(c: MilestoneConditionLike, ctx: EvidenceContext): Evi
       met,
       detail: met
         ? `${n} graded ${n === 1 ? "pass" : "passes"}: 85% or better, nothing revealed`
-        : "a graded pass still to come: 85% or better, nothing revealed",
+        : afterId && !afterDone
+          ? `starts after ${afterLabel}`
+          : afterId
+            ? `a graded pass after ${afterLabel} still to come: 85% or better, nothing revealed`
+            : "a graded pass still to come: 85% or better, nothing revealed",
     });
   }
   return out;

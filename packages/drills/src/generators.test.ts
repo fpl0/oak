@@ -175,6 +175,12 @@ async function checkAnswer(
         min: "m",
         dim: "dim",
         aug: "aug",
+        sus4: "sus4",
+        sus2: "sus2",
+        add9: "Madd9",
+        "6": "6",
+        m6: "m6",
+        "7sus4": "7sus4",
         maj7: "maj7",
         "7": "7",
         m7: "m7",
@@ -189,9 +195,45 @@ async function checkAnswer(
         "7#11": "7#11",
         m11: "m11",
       };
-      const notes = Chord.getChord(tonalName[p.quality as string] as string, p.root as string).notes;
+      const baseNotes = Chord.getChord(tonalName[p.quality as string] as string, p.root as string).notes;
+      const inv = typeof p.inversion === "number" ? p.inversion : 0;
+      const notes = inv > 0 ? [...baseNotes.slice(inv), ...baseNotes.slice(0, inv)] : baseNotes;
       // tonal orders 13ths as 1 3 5 b7 9 13; same set and order as ours.
       expect(exp.text).toEqual(notes);
+      break;
+    }
+    case "key-modal-note": {
+      const first = await midisOf("mel");
+      const second = await midisOf("vox");
+      expect(first.length).toBe(second.length);
+      const changed = first.flatMap((m, i) => (m === second[i] ? [] : [i]));
+      expect(changed).toHaveLength(1);
+      const at = changed[0] as number;
+      const before = first[at] as number;
+      const after = second[at] as number;
+      expect(Math.abs(after - before)).toBe(1);
+      // Spelling, not just pitch: the answer keeps the same letter in the two keys.
+      const k = key as KeySpec;
+      const source = ["mixolydian", "lydian"].includes(k.mode) ? "major" : "minor";
+      const from = tonalScale({ ...k, mode: source });
+      const mode = tonalScale(k);
+      const i = from.findIndex((note, j) => note !== mode[j]);
+      const both = [from[i], mode[i]] as string[];
+      if (pcOfName(both[0] as string) !== before % 12) both.reverse();
+      expect(both.map(pcOfName)).toEqual([before % 12, after % 12]);
+      expect(exp.text).toEqual(trial.level === 3 ? both : [mode[i] as string]);
+      break;
+    }
+    case "harmony-modal-chord": {
+      const k = key as KeySpec;
+      const second = trial.events.filter((e) => e.onset[0] === e.onset[1]);
+      const pcs = second.map((e) => (e.midi as number) % 12);
+      const offset = k.mode === "mixolydian" ? 6 : k.mode === "dorian" ? 3 : 1;
+      const names = tonalScale(k);
+      const triad = [0, 2, 4].map((i) => names[(i + offset) % 7] as string);
+      expect(exp.text).toEqual(triad);
+      expect(new Set(pcs)).toEqual(new Set(triad.map(pcOfName)));
+      expect(pcOfName(triad[0] as string)).toBe(pcs[0] as number);
       break;
     }
     case "key-scale-spell": {
@@ -240,9 +282,38 @@ async function checkAnswer(
       }
       break;
     }
+    case "harmony-sing-bass": {
+      const bass = await midisOf("bass");
+      const targets = p.singTargets as { midi: number; on: number; off: number }[];
+      checkComfort(targets);
+      expect(bass).toHaveLength(trial.category === "two-roots" ? 2 : 4);
+      const shift = (targets[0]?.midi as number) - (bass[0] as number);
+      expect(shift % 12).toBe(0);
+      expect(targets.map((t) => t.midi)).toEqual(exp.midi as number[]);
+      expect(targets.map((t) => t.midi)).toEqual(bass.map((m) => m + shift));
+      for (const [i, t] of targets.entries()) {
+        expect(t.on).toBeCloseTo(i / (2 * trial.cps), 9);
+        expect(t.off).toBeCloseTo((i + 1) / (2 * trial.cps), 9);
+      }
+      expect(Number(p.responseAt)).toBeCloseTo(Number(p.bars) / trial.cps, 9);
+      break;
+    }
     case "harmony-bass": {
       const bass = await midisOf("bass");
-      expect(bass.map((m) => degreeOf(m, key as KeySpec))).toEqual(exp.degrees as Degree[]);
+      if (trial.category === "walking") {
+        expect(bass).toHaveLength(16);
+        const broken = Number(p.brokenBar) - 1;
+        expect(exp.choice).toEqual([String(broken + 1)]);
+        for (let b = 0; b < 4; b++) {
+          const b4 = bass[b * 4 + 3] as number;
+          const nextRoot = bass[((b + 1) % 4) * 4] as number;
+          const gap = Math.abs(b4 - nextRoot);
+          if (b === broken) expect(gap).toBeGreaterThanOrEqual(5);
+          else expect(gap).toBeLessThanOrEqual(2);
+        }
+      } else {
+        expect(bass.map((m) => degreeOf(m, key as KeySpec))).toEqual(exp.degrees as Degree[]);
+      }
       break;
     }
     case "harmony-schema": {
@@ -314,6 +385,12 @@ async function checkAnswer(
       const r = await evalHeadless(trial.code, 2);
       const clap = r.events.find((e) => e.track === "perc");
       expect(clap).toBeDefined();
+      const hats = r.events.filter((e) => e.track === "hats");
+      for (const bar of [0, 1]) {
+        const levels = hats.filter((e) => Math.floor(e.onset) === bar).map((e) => Number(e.value.gain));
+        expect(levels[0]).toBeGreaterThan(Math.max(...levels.slice(1)));
+        expect(new Set(levels).size).toBe(3);
+      }
       expect(p.options as string[]).toContain(exp.choice?.[0] as string);
       break;
     }
@@ -323,7 +400,7 @@ async function checkAnswer(
       const r = await evalHeadless(trial.code, 1);
       const total = groups.reduce((s, g) => s + g, 0);
       const accents = r.events
-        .filter((e) => (e.value.gain as number) === 1 || e.track === "kick")
+        .filter((e) => (e.value.gain as number) >= 0.85 || e.track === "kick")
         .map((e) => Math.round(e.onset * total));
       let at = 0;
       for (const g of groups) {
@@ -335,6 +412,11 @@ async function checkAnswer(
     case "rhythm-syncopation": {
       const { evalHeadless } = await import("@oak/grader/testing");
       const r = await evalHeadless(trial.code, 1);
+      if (trial.category === "displaced") {
+        const keys = r.events.filter((e) => e.track === "keys").map((e) => Math.round(e.onset * 8));
+        expect(keys[0]).toBe(exp.choice?.[0] === "displaced" ? 1 : 0);
+        break;
+      }
       const kicks = r.events.filter((e) => e.track === "kick").map((e) => Math.round(e.onset * 16));
       for (const c of exp.choice as string[]) expect(kicks).toContain(Number(c.slice(1)));
       break;
@@ -407,9 +489,14 @@ function checkLevel(def: FamilyDef, trial: Trial<Answer>, levelNo: number) {
   const key = trial.params.key as KeySpec | undefined;
   if (
     key &&
-    ["degree-id", "interval-in-key", "harmony-cadence", "harmony-schema", "harmony-bass"].includes(
-      def.generator,
-    )
+    [
+      "degree-id",
+      "interval-in-key",
+      "harmony-cadence",
+      "harmony-schema",
+      "harmony-bass",
+      "harmony-sing-bass",
+    ].includes(def.generator)
   ) {
     expect(keysFor(level.keys, key.mode).some((k) => k.tonic === key.tonic)).toBe(true);
   }

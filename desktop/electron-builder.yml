@@ -30,8 +30,11 @@ mac:
   identity: "-"
   hardenedRuntime: false
   gatekeeperAssess: false
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
   minimumSystemVersion: "13.0"
   extendInfo:
     NSMicrophoneUsageDescription: Oak listens when you sing, so it can grade your pitch.
+    NSAudioCaptureUsageDescription: Oak listens when you sing, so it can grade your pitch.
 dmg:
   title: Oak

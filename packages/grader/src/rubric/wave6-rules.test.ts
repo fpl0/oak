@@ -74,7 +74,7 @@ mel: n("<[6 4 2 4] [6 ~ 4 2] [0 2 4 2] [6 4 2 0]>").scale("G4:mixolydian").s("pi
     expect((await run(fixed, VAMP, C, 16)).ok).toBe(true);
     const out = await run(either, VAMP, C, 16);
     expect(out.ok).toBe(true);
-    expect(out.detail).toBe("G Mixolydian: ♭7 (F) on a strong beat 20 times, home in 50% of the bars");
+    expect(out.detail).toBe("G Mixolydian: ♭7 (F) on a strong beat 12 times, home in 50% of the bars");
   });
   test("a leading tone fails, is located, and is not let through as the other mode", async () => {
     const bad = VAMP.replace('n("<[6 4 2 4]', 'n("<[6# 4 2 4]');
@@ -96,7 +96,7 @@ mel: n("<[6 4 2 4] [6 ~ 4 2] [0 2 4 2] [6 4 2 0]>").scale("G4:mixolydian").s("pi
   test("Dorian passes on its own tonic; natural minor is told what Dorian changes", async () => {
     const dorian = `chords: chord("<Dm G Dm G>").voicing()\nmel: n("<[5 4 2 4] [5 ~ 4 2]>").scale("D4:dorian").s("piano")`;
     expect((await run(either, dorian, C, 16)).detail).toBe(
-      "D Dorian: 6 (B) on a strong beat 24 times, home in 50% of the bars",
+      "D Dorian: 6 (B) on a strong beat 16 times, home in 50% of the bars",
     );
     const minor = `chords: chord("<Dm Gm Dm Gm>").voicing()\nmel: n("<[5 4 2 4] [5 ~ 4 2]>").scale("D4:minor").s("piano")`;
     const out = await run(either, minor, C, 16);
@@ -117,6 +117,19 @@ mel: n("<[6 4 2 4] [6 ~ 4 2] [0 2 4 2] [6 4 2 0]>").scale("G4:mixolydian").s("pi
       ),
     ).toBe(true);
   });
+  test("one doubled attack cannot make two strong beats, and the riff needs a bass or chord at home", async () => {
+    const riff = `mel: n("<[6,13] 0!15>").scale("G4:mixolydian").s("piano")`;
+    const c6 = { ...either, requireHome: true };
+    const one = await run(c6, `chords: chord("G").voicing()\n${riff}`, C, 16);
+    expect(one.ok).toBe(false);
+    expect(one.detail).toContain("on a strong beat once");
+    const noPedal = await run(c6, riff.replace("0!15", "6 0!14"), C, 16);
+    expect(noPedal.ok).toBe(false);
+    expect(noPedal.detail).toContain("G bass pedal");
+    expect(
+      (await run(c6, `bass: note("g2").s("sawtooth")\n${riff.replace("0!15", "6 0!14")}`, C, 16)).ok,
+    ).toBe(true);
+  });
   test("a riff over a bass pedal with no chords line has its home in the bass", async () => {
     const pedal = `bass: note("g2*4").s("sawtooth")\nmel: n("<[6 4 2 4] [6 ~ 4 2]>").scale("G4:mixolydian").s("piano")`;
     expect((await run(either, pedal, C, 16)).detail).toBe(
@@ -125,7 +138,7 @@ mel: n("<[6 4 2 4] [6 ~ 4 2] [0 2 4 2] [6 4 2 0]>").scale("G4:mixolydian").s("pi
     const away = pedal.replace('note("g2*4")', 'note("<g2 c2 c2 c2>").struct("x*4")');
     const out = await run(either, away, C, 16);
     expect(out.ok).toBe(false);
-    expect(out.detail).toBe("the G bass note is in 25% of the bars; the home chord needs at least 40%");
+    expect(out.detail).toBe("the G bass note is in 25% of the bars; the home bass note needs at least 40%");
   });
 });
 
@@ -186,6 +199,26 @@ describe("contains-rn: a chord of a kind, a run in order, the key in force (C7, 
     expect(visitors.ok).toBe(false);
     expect(visitors.detail).toBe("V/ii is there from bar 2, but then comes ii (Dm), not V/V (D)");
   });
+  test("contains-rn inOrder checks seventh presence and seventh quality (Imaj7, viio7, V7, 69)", async () => {
+    const doms = { rule: "contains-rn", rn: ["V7/ii", "V7/V", "V7"], min: 1, inOrder: true };
+    // Extensions (9, 13, 7b9) preserve the dominant seventh family.
+    expect((await run(doms, `chords: chord("<C A9 D13 G7b9 C>").voicing()`, C, 5)).ok).toBe(true);
+    // Major sevenths and 69 chords do not satisfy dominant sevenths.
+    expect((await run(doms, `chords: chord("<C A^7 D^7 G^7 C>").voicing()`, C, 5)).ok).toBe(false);
+    expect((await run(doms, `chords: chord("<C A69 D69 G69 C>").voicing()`, C, 5)).ok).toBe(false);
+    // Imaj7 requires a major seventh (or maj9), rejecting plain triads, 69, dominant 7, and minor 7.
+    const twoFiveOne = { rule: "contains-rn", rn: ["ii7", "V7", "Imaj7"], min: 1, inOrder: true };
+    expect((await run(twoFiveOne, `chords: chord("<Dm7 G7 C^9>").voicing()`, C, 3)).ok).toBe(true);
+    expect((await run(twoFiveOne, `chords: chord("<Dm7 G7 C>").voicing()`, C, 3)).ok).toBe(false);
+    expect((await run(twoFiveOne, `chords: chord("<Dm7 G7 C69>").voicing()`, C, 3)).ok).toBe(false);
+    expect((await run(twoFiveOne, `chords: chord("<Dm7 G7 C7>").voicing()`, C, 3)).ok).toBe(false);
+    expect((await run(twoFiveOne, `chords: chord("<Dm7 G7 Cm7>").voicing()`, C, 3)).ok).toBe(false);
+    // viio7 requires a diminished seventh, rejecting plain dim triad and half-diminished m7b5.
+    const dimRes = { rule: "contains-rn", rn: ["viio7", "I"], min: 1, inOrder: true };
+    expect((await run(dimRes, `chords: chord("<Bo7 C>").voicing()`, C, 2)).ok).toBe(true);
+    expect((await run(dimRes, `chords: chord("<Bdim C>").voicing()`, C, 2)).ok).toBe(false);
+    expect((await run(dimRes, `chords: chord("<Bm7b5 C>").voicing()`, C, 2)).ok).toBe(false);
+  });
   const LIFT = `setcpm(100/4)
 const chordsVerse = chord("<C Am F G>").voicing()
 const chordsChorus = chord("<F G C Am>").voicing()
@@ -203,6 +236,43 @@ mel: arrange([8, melVerse], [8, melChorus], [8, melVerse], [8, melChorus]).scale
     const last = await run({ rule: "contains-rn", rn: ["V"], min: 1, section: "last" }, LIFT, C);
     expect(last.ok).toBe(true);
   });
+  test("a lifted chorus can begin with chords alone, but it needs a tune in both keys", async () => {
+    const lift = {
+      rule: "key-change",
+      at: "last",
+      returnOf: "chorus",
+      semitones: [2],
+      minBarsAfter: 8,
+      sameMelody: true,
+    };
+    const sparse = LIFT.replace("[7 6 4 2] [4 ~ 2 ~]", "~ [7 9 ~ 7] 6 ~");
+    expect((await run(lift, sparse, C)).detail).toBe("C major → D major at bar 25");
+    const late = sparse.replace("<G A D Bm>", "<F A D Bm>");
+    expect((await run(lift, late, C)).detail).toContain("the key changes at bar 26");
+    const silent = LIFT.replace(/^mel:.*$/m, "");
+    expect((await run(lift, silent, C)).detail).toContain("two different notes");
+    expect((await run(lift, LIFT.replace("[7 6 4 2] [4 ~ 2 ~]", "7 7"), C)).ok).toBe(false);
+  });
+  test("a three-part lift compares each player with the earlier chorus, even across a verse", async () => {
+    const lift = { rule: "key-change", at: "last", semitones: [2], requireTrio: true };
+    const song = `${LIFT}
+const bassVerse = note("<c2 a2 f2 g2>")
+const bassChorus = note("<f2 g2 c2 a2>")
+const bassChorus2 = note("<g1 a1 d2 b1>")
+bass: arrange([8, bassVerse], [8, bassChorus], [8, bassVerse], [8, bassChorus2]).s("upright")`;
+    expect((await run(lift, song, C)).ok).toBe(true);
+    expect((await run(lift, LIFT, C)).where).toMatchObject({ track: "bass", bar: 25 });
+    const still = song.replace("<g1 a1 d2 b1>", "<g1 a1 c2 b1>");
+    expect((await run(lift, still, C)).where).toMatchObject({ track: "bass", bar: 27 });
+    const chord = song.replace("<G A D Bm>", "<G A D Am>");
+    expect((await run(lift, chord, C)).where).toMatchObject({ track: "chords", bar: 28 });
+    const missing = song.replace(/^bass:.*$/m, 'bass: s("bd*4")');
+    expect((await run(lift, missing, C)).ok).toBe(false);
+    const high = song.replace("<g1 a1 d2 b1>", "<g5 a5 d5 b5>");
+    expect((await run(lift, high, C)).where).toMatchObject({ track: "bass", bar: 25 });
+    const colour = song.replace("<F G C Am>", "<F G C [Am A7]>");
+    expect((await run(lift, colour, C)).ok).toBe(true);
+  });
   test("key-change: the lift passes; chord names left in the old key are named with their bar", async () => {
     const lift = { rule: "key-change", at: "last", semitones: [1, 2], minBarsAfter: 8, sameMelody: true };
     expect((await run(lift, LIFT, C)).detail).toBe("C major → D major at bar 25");
@@ -211,6 +281,30 @@ mel: arrange([8, melVerse], [8, melChorus], [8, melVerse], [8, melChorus]).scale
     expect(stuck.detail).toBe(
       "the tune of chorus2 is in D major, but its chords are still the C major ones: bar 25 is F; lifted, it is G",
     );
+  });
+  test("key-change at `{ section: 'chorus', nth: -1 }` targets the last chorus even before a trailing outro", async () => {
+    const withOutro = `${LIFT.replace(
+      "arrange([8, chordsVerse], [8, chordsChorus], [8, chordsVerse], [8, chordsChorus2])",
+      "arrange([8, chordsVerse], [8, chordsChorus], [8, chordsVerse], [8, chordsChorus2], [4, chordsOutro])",
+    )
+      .replace(
+        'arrange([8, melVerse], [8, melChorus], [8, melVerse], [8, melChorus]).scale("<C4:major!24 D4:major!8>")',
+        'arrange([8, melVerse], [8, melChorus], [8, melVerse], [8, melChorus], [4, melOutro]).scale("<C4:major!24 D4:major!12>")',
+      )
+      .replace(
+        'const chordsChorus2 = chord("<G A D Bm>").voicing()',
+        'const chordsChorus2 = chord("<G A D Bm>").voicing()\nconst chordsOutro = chord("D").voicing()\nconst melOutro = n("0 ~ ~ ~")',
+      )}`;
+    const liftLastChorus = {
+      rule: "key-change",
+      at: { section: "chorus", nth: -1 },
+      semitones: [1, 2],
+      minBarsAfter: 8,
+      sameMelody: true,
+    };
+    const out = await run(liftLastChorus, withOutro, C);
+    expect(out.ok).toBe(true);
+    expect(out.detail).toBe("C major → D major at bar 25");
   });
 });
 
@@ -277,6 +371,14 @@ chords: arrange([4, chordsVerse], [4, chordsBridge]).s("piano")
 mel: arrange([4, melVerse], [4, melBridge]).s("piano")`;
     const r = { rule: "modulation", to: "relative", atBar: 5 };
     expect((await run(r, REL, C)).detail).toBe("moves to A minor at bar 5");
+    const trio = { ...r, cadence: true, requireTrio: true };
+    const bass = '\nbass: note("<c2 a2 f2 g2 a2 d2 gs2 a2>").s("upright")';
+    expect((await run(trio, REL + bass, C)).ok).toBe(true);
+    expect((await run(trio, REL, C)).where).toMatchObject({ track: "bass" });
+    const misses = REL + bass.replace("gs2", "g2");
+    expect((await run(trio, misses, C)).where).toMatchObject({ track: "bass", bar: 7 });
+    const leaves = REL.replace("<Am Dm E7 Am>", "<E7 Am Dm G>") + bass.replace("a2 d2 gs2 a2", "e2 a2 d2 g2");
+    expect((await run(trio, leaves, C)).detail).toContain("End the bridge");
     const stays = REL.replace("A3:harmonic:minor", "C4:major").replace("<Am Dm E7 Am>", "<Am Dm G C>");
     expect((await run(r, stays, C)).ok).toBe(false);
   });
@@ -355,6 +457,32 @@ describe("velocity-ghosts: one drum, with accents beside the ghost notes (U13.L0
       4,
     );
     expect(out.ok).toBe(true);
+  });
+  test("hats mixed at .gain(.4) with velocity contrast pass; flat quiet or un-ghosted tracks still fail", async () => {
+    const hats16 = { rule: "velocity-ghosts", track: "hats", min: 4, on: "16th-offbeat", accents: 4 };
+    const good = await run(hats16, `hats: s("hh*16").velocity("[1 .3 .7 .3]*4").gain(.4)`, C, 4);
+    expect(good.ok).toBe(true);
+    expect(good.detail).toBe("8 ghost note(s) on 16th off-beats beside 4 accent(s)");
+    const goodAny = await run(
+      { rule: "velocity-ghosts", track: "hats", min: 4, on: "any", accents: 4 },
+      `hats: s("hh*16").velocity("[1 .3 .7 .3]*4").gain(.4)`,
+      C,
+      4,
+    );
+    expect(goodAny.ok).toBe(true);
+    expect(goodAny.value).toBe(8);
+    // Well-mixed quiet hats (.gain(.2)–.24 with clear accent/ghost contrast) also pass.
+    for (const g of [".2", ".24"]) {
+      const quietGood = await run(hats16, `hats: s("hh*16").velocity("[1 .3 .7 .3]*4").gain(${g})`, C, 4);
+      expect(quietGood.ok).toBe(true);
+      expect(quietGood.detail).toBe("8 ghost note(s) on 16th off-beats beside 4 accent(s)");
+    }
+    // Flat tracks (all quiet at .gain(.4), .gain(.25), .gain(.2), .velocity(.2), or full .velocity(1)) must still fail.
+    expect((await run(hats16, `hats: s("hh*16").gain(.4)`, C, 4)).ok).toBe(false);
+    expect((await run(hats16, `hats: s("hh*16").gain(.25)`, C, 4)).ok).toBe(false);
+    expect((await run(hats16, `hats: s("hh*16").gain(.2)`, C, 4)).ok).toBe(false);
+    expect((await run(hats16, `hats: s("hh*16").velocity(.2)`, C, 4)).ok).toBe(false);
+    expect((await run(hats16, `hats: s("hh*16").velocity(1)`, C, 4)).ok).toBe(false);
   });
   test("without the new fields: ghost notes of one pass of the loop", async () => {
     const out = await run({ rule: "velocity-ghosts", track: "snare", min: 3 }, SNARE, C, 4);
@@ -439,6 +567,20 @@ mel: arrange([8, melVerse], [8, melChorus], [8, melVerse], [8, melChorus], [8, m
       "[8, melChorus], [8, melChorus], [8, melChorus]).scale",
     );
     expect((await run({ rule: "duration-sec", min: 120 }, long, C)).ok).toBe(true);
+  });
+  test("short phrases allow a rest and the sound check reads only complete windows", async () => {
+    const body = { rule: "bars", min: 10, sectionSound: "pitched" };
+    const code = `const melVerse = note("<~ e4>")
+const melChorusTwo = note("g4")
+mel: arrange([2, melVerse], [8, melChorusTwo]).s("piano")`;
+    expect((await run(body, code, C)).ok).toBe(true);
+    const cut = `${code}.mask("<1!6 0!4>")`;
+    expect((await run(body, cut, C)).detail).toContain("chorus, bars 7–10");
+    expect((await run(body, cut, C, 6, { totalBars: 10 })).ok).toBe(true);
+    expect((await run(body, `${code}.mask("<1!2 0!8>")`, C, 6, { totalBars: 10 })).detail).toContain(
+      "chorus, bars 3–6",
+    );
+    expect((await run({ rule: "bars", min: 10 }, cut, C)).ok).toBe(true);
   });
 });
 
@@ -550,7 +692,20 @@ describe("progression by chord changes: a held chord is one chord on both sides"
     const chain = { rule: "progression", rn: ["I", "V/vi", "V/ii", "V/ii", "V/V", "V", "I"] };
     const five = `chords: chord("<C E7 A7 A7 D7 G7 C G7>").voicing()`;
     expect((await run(chain, five, C)).ok).toBe(true);
-    expect((await run(chain, five.replace("D7", "Dm7"), C)).ok).toBe(false);
+    const wrong = await run(chain, five.replace("D7", "Dm7"), C);
+    expect(wrong.ok).toBe(false);
+    expect(wrong.detail).toContain("chord 4 is ii65, the brief wants V/V");
+  });
+  test("folded mismatch in schema.rhythm-a blames bars 7–8 rather than the folded I–I7 in bar 5", async () => {
+    const Bb: KeySpec = { tonic: "Bb", mode: "major" };
+    const rhythmA = { rule: "progression", schema: "schema.rhythm-a" };
+    const badTurnaround =
+      'chords: chord("<[Bb^7 Gm7] [Cm7 F7] [Bb^7 Gm7] [Cm7 F7] [Bb^7 Bb7] [Eb^7 Ebm7] [Bb^7 Gm7] [Cm7 F7]>").voicing()';
+    const out = await run(rhythmA, badTurnaround, Bb, 8);
+    expect(out.ok).toBe(false);
+    expect(out.where).toEqual({ slot: 13 });
+    expect(out.detail).toContain("chord 13 is vi7, the brief wants V");
+    expect(out.detail).not.toContain("chord 10");
   });
 });
 
@@ -592,6 +747,93 @@ describe("contains-rn with mustResolve: a leading-tone chord resolves up a half 
       C,
       4,
     );
+    expect(r.ok).toBe(true);
+  });
+});
+
+describe("rnChordFits, dominant family and quality-aware memberWord", () => {
+  const D: KeySpec = { tonic: "D", mode: "major" };
+  test("contains-rn rejects D7/D9/D7alt as major tonic I while accepting D, D^7, D^9, D6, D69, Dadd9", async () => {
+    const runRule = { rule: "contains-rn", rn: ["ii7", "V7", "I"], min: 1, inOrder: true };
+    for (const dom of ["D7", "D9", "D7alt"]) {
+      const r = await run(runRule, `chords: chord("<Em7 A7 ${dom} ${dom}>").voicing()`, D, 4);
+      expect([dom, r.ok]).toEqual([dom, false]);
+      expect(r.detail).toMatch(/dominant seventh/i);
+    }
+    for (const home of ["D", "D^7", "D^9", "D6", "D69", "Dadd9"]) {
+      const r = await run(runRule, `chords: chord("<Em7 A7 ${home} ${home}>").voicing()`, D, 4);
+      expect([home, r.ok]).toEqual([home, true]);
+    }
+  });
+  test("non-inOrder contains-rn enforces seventh family (G and G^7 fail V7, G7 passes)", async () => {
+    const v7 = { rule: "contains-rn", rn: ["V7"], min: 1 };
+    expect((await run(v7, 'chords: chord("<C F G C>").voicing()', C, 4)).ok).toBe(false);
+    expect((await run(v7, 'chords: chord("<C F G^7 C>").voicing()', C, 4)).ok).toBe(false);
+    expect((await run(v7, 'chords: chord("<C F G7 C>").voicing()', C, 4)).ok).toBe(true);
+  });
+  test("modulation rejects 7alt as home arrival and suggests non-dominant tonic options", async () => {
+    const G: KeySpec = { tonic: "G", mode: "major" };
+    const code = [
+      'chords: chord("<C F G C Am D7 G7alt G7alt>").voicing()',
+      'mel: n("<[0 2 4 2] [3 5 4 2] [4 2 1 2] [0 2 4 2] [5 4 3 2] [4 2 1 0] [0 2 4 2] [0 2 4 0]>").scale("<C4:major!4 G4:major!4>")',
+    ].join("\n");
+    const r = await run({ rule: "modulation", to: G, cadence: true }, code, C, 8);
+    expect(r.ok).toBe(false);
+    expect(r.detail).toContain("with no dominant 7th (try G or Gmaj7)");
+  });
+  test("guide-tones memberWord respects chord quality (♯11 over Cmaj7, ♭5 over Cm7b5, ♭13, ♭9)", async () => {
+    const rule = { rule: "guide-tones", track: "mel", harmony: "chords", at: "change", minRatio: 0.75 };
+    const sharp11 = await run(rule, 'chords: chord("<C^7 G7>").voicing()\nmel: note("<f#4 f4>")', C, 2);
+    expect(sharp11.ok).toBe(false);
+    expect(sharp11.detail).toContain("the ♯11");
+    expect(sharp11.detail).not.toContain("the 5th");
+    const flat5 = await run(rule, 'chords: chord("<Cm7b5 G7>").voicing()\nmel: note("<gb4 f4>")', C, 2);
+    expect(flat5.detail).toContain("the ♭5");
+    const flat13 = await run(rule, 'chords: chord("<C^7 G7>").voicing()\nmel: note("<ab4 f4>")', C, 2);
+    expect(flat13.detail).toContain("the ♭13");
+    const flat9 = await run(rule, 'chords: chord("<C^7 G7>").voicing()\nmel: note("<db4 f4>")', C, 2);
+    expect(flat9.detail).toContain("the ♭9");
+  });
+  test("guide-tones includes octaves on an octave leap instead of (E to E)", async () => {
+    const rule = {
+      rule: "guide-tones",
+      track: "mel",
+      harmony: "chords",
+      at: "change",
+      minRatio: 1,
+      maxMoveSemis: 2,
+    };
+    const leap = await run(rule, 'chords: chord("<C^7 F^7>").voicing()\nmel: note("<e4 e5>")', C, 2);
+    expect(leap.ok).toBe(false);
+    expect(leap.detail).toContain("(E4 to E5)");
+  });
+  test("reharmonize includes octaves and direction when a note is shifted by an octave", async () => {
+    const orig = 'chords: chord("<C F G C>").voicing()\nmel: note("<e4 f4 d4 c4>")';
+    const ref = await strudel(orig, 4);
+    const r = { rule: "reharmonize", melody: "mel", reference: { solutions: [orig], bars: 4 }, min: 1 };
+    const hi = await run(r, 'chords: chord("<Am F G C>").voicing()\nmel: note("<e5 f4 d4 c4>")', C, 4, {
+      resolveReference: () => ref,
+    });
+    expect(hi.ok).toBe(false);
+    expect(hi.detail).toContain("the tune has E4 here; yours has E5, an octave higher");
+    const lo = await run(r, 'chords: chord("<Am F G C>").voicing()\nmel: note("<e3 f4 d4 c4>")', C, 4, {
+      resolveReference: () => ref,
+    });
+    expect(lo.ok).toBe(false);
+    expect(lo.detail).toContain("the tune has E4 here; yours has E3, an octave lower");
+    const twoOct = await run(r, 'chords: chord("<Am F G C>").voicing()\nmel: note("<e6 f4 d4 c4>")', C, 4, {
+      resolveReference: () => ref,
+    });
+    expect(twoOct.ok).toBe(false);
+    expect(twoOct.detail).toContain("the tune has E4 here; yours has E6, in another octave");
+  });
+  test("modulation via pivot recognizes C9 → F as dominant of F major", async () => {
+    const F: KeySpec = { tonic: "F", mode: "major" };
+    const code = [
+      'chords: chord("<C G Am Dm C9 F Bb C7>").voicing()',
+      'mel: n("<[0 2 4 2] [4 2 1 2] [5 4 2 0] [1 2 3 2] [0 2 4 6b] [0 2 4 2] [3 2 1 0] [4 2 1 0]>").scale("<C4:major!4 F4:major!4>")',
+    ].join("\n");
+    const r = await run({ rule: "modulation", to: F, via: "pivot" }, code, C, 8);
     expect(r.ok).toBe(true);
   });
 });

@@ -9,6 +9,9 @@ const of = (id: string) => {
 };
 
 describe("toolLabel", () => {
+  test("a call followed by a teaching note keeps only the signature", () => {
+    expect(of("tb.lpf")).toEqual({ text: ".lpf(hz)", mono: true });
+  });
   test("features drop the contract's editorial notes", () => {
     expect(of("tb.feature.band")).toEqual({ text: "Band layer", mono: false });
     expect(of("tb.feature.tuner")).toEqual({ text: "Sing panel", mono: false });
@@ -40,6 +43,17 @@ describe("toolLabel", () => {
 });
 
 describe("toolName (Today, the Coda, the ceremony)", () => {
+  test("a method and the sound unlocked beside it have distinct names", () => {
+    const labels = (lesson: string) => toolbox.filter((t) => t.unlock.at === lesson).map(toolName);
+    const piano = labels("U02.L01");
+    expect(piano.filter((l) => l.text === '.s("piano")')).toHaveLength(1);
+    expect(piano).toContainEqual({ text: '.s("…")', mono: true, action: "Choose an instrument" });
+    expect(piano).toContainEqual({ text: '.s("plainkeys")', mono: true });
+    const drums = labels("U01.L03");
+    expect(drums.filter((l) => l.text === '.bank("RolandTR909")')).toHaveLength(1);
+    expect(drums).toContainEqual({ text: '.bank("…")', mono: true, action: "Choose a drum bank" });
+  });
+
   test("a sound is the code the learner types, a scale row its name, anything else its label", () => {
     expect(toolName({ kind: "sound", code: "ebass (gm_electric_bass_pick:0)" } as never)).toEqual({
       text: '.s("ebass")',

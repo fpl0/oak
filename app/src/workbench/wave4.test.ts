@@ -15,6 +15,7 @@ import {
   rnDisplay,
   staffChordLabels,
 } from "./harmony.ts";
+import { lensHelp, lensTab, lensView } from "./lens-place.ts";
 import { buildModel, leadEvents, type ModelOptions, staffPage, type WorkbenchModel } from "./model.ts";
 import {
   chordDisplay,
@@ -211,6 +212,16 @@ describe("chord labels on the staff and the lead sheet", () => {
     expect(staffChordLabels(m.harmony, { symbols: true })).toHaveLength(2);
   });
 
+  test("lead sheets prefer a named tune without harmony and wait for a tune over chord symbols", async () => {
+    const m = await model('bass: note("c2 g2").s("ebass")\nmel: note("c4 d4 e4 g4").s("piano")', 1);
+    expect(leadEvents(m).map((e) => e.midi)).toEqual([60, 62, 64, 67]);
+    expect(leadEvents(await model('chords: chord("<C F>").voicing().s("piano")', 2))).toEqual([]);
+    expect(leadEvents(await model('chords: note("[c4,e4,g4]").s("piano")', 1))).toEqual([]);
+    expect(leadEvents(await model('drums: s("bd sd")', 1))).toEqual([]);
+    // A tune does not have to be called mel.
+    expect(leadEvents(await model('riff: note("f4 a4").s("piano")', 1)).map((e) => e.midi)).toEqual([65, 69]);
+  });
+
   test("the lead sheet is the melody line alone, and a pickup bar is engraved as bar 0", async () => {
     // 3/4 with a one-beat pickup: the pickup note G4, then C E G over C and F A C over F.
     const code = `setcpm(90/3)
@@ -236,6 +247,42 @@ mel: n("<[~ ~ 4] [0 2 4] [3 5 7]>").scale("C4:major").s("piano")`;
 });
 
 describe("panels: the lenses outside a step, the step inside one", () => {
+  test("show the view each overlay needs, preserving stacked or Both and shared labels", () => {
+    expect(lensView("lead", false, false)).toBe("staff");
+    for (const id of [
+      "function",
+      "chord-tones",
+      "range",
+      "bassRoles",
+      "blueNotes",
+      "keyPlan",
+      "beatGrid",
+      "tensions",
+      "clave",
+      "density",
+    ]) {
+      expect(lensTab(lensView(id, false, false), "tabs", "staff")).toBe("roll");
+    }
+    expect(lensTab("staff", "tabs", "roll")).toBe("staff");
+    expect(lensTab("staff", "stacked", "roll")).toBe("roll");
+    expect(lensTab("roll", "tabs", "both")).toBe("both");
+    expect(lensTab(lensView("degrees", false, false), "tabs", "staff")).toBe("staff");
+    expect(lensView("degrees", true, false)).toBe("staff");
+    expect(lensView("chordSymbols", false, true)).toBe("roll");
+    expect(lensView("registers", false, false)).toBeNull();
+  });
+
+  test("when a setting has nothing to draw, name a musical next step", async () => {
+    const drums = await model('drums: s("bd sd")', 1);
+    expect(lensHelp("noteNames", drums, false)).toContain("pitched notes");
+    expect(lensHelp("sections", drums, false)).toContain("arrange()");
+    expect(lensHelp("bassRoles", drums, false)).toContain("bass line");
+    expect(lensHelp("function", drums, false)).toContain("chord");
+    const song = await model('mel: note("c4 eb4 e4 g4")\nchords: chord("C").voicing()', 1, { key: C });
+    expect(lensHelp("blueNotes", song, false)).toBeNull();
+    expect(lensHelp("romanNumerals", song, false)).toBeNull();
+    expect(lensHelp("solfege", song, true)).toContain("Settings");
+  });
   const all = new Set([...Object.values(PANEL_UNLOCKS), "tb.arp", "tb.feature.chord-symbols"]);
   const ctx = { allowed: true, unlocked: all, hasStaff: true, hasRoll: true } as const;
 

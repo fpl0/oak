@@ -20,6 +20,25 @@ import type {
 import type { AnswerPolicy } from "./types.ts";
 import { keyPlanLine } from "./vocabulary.ts";
 
+/** A Make or capstone can have an unsaved live check. Only the rule ids
+ * shared with this draft can supply verdicts for the authored criteria. */
+export function sharedRule(grade: GradeSnapshot | null, id: string | undefined): boolean | null {
+  if (!id || !grade?.rubric || grade.status === "error") return null;
+  const found = grade.rubric.filter((r) => r.ruleId === id);
+  return found.length === 1 ? (found[0]?.ok ?? null) : null;
+}
+
+/** Rungs and earned credit stay authoritative. A previous attempt's diagnosis
+ * must never fill in for a hidden, edited or as-yet unchecked attempt. */
+export function sharedStepState(step: StepSource, state: StepState, grade: GradeSnapshot | null): StepState {
+  const shared = new Set(grade?.issues.map((i) => i.feedback));
+  return {
+    ...state,
+    rubricMet: grade?.rubric && step.rubric ? step.rubric.map((r) => sharedRule(grade, r.id)) : null,
+    matchedMistakes: state.matchedMistakes.filter((code) => shared.has(code)),
+  };
+}
+
 /** First level at which each row of the matrix may be returned. */
 export const MIN_LEVEL = {
   hintNudge: 1,
@@ -211,11 +230,11 @@ export interface LessonContextView {
 }
 
 /** The step's key plan as one line, or `"withheld"` while it names what the learner is asked to find. */
-function keyPlanView(step: StepSource, level: Rung): string | null {
+function keyPlanView(step: StepSource, forms: readonly AnswerForm[], level: Rung): string | null {
   const line = keyPlanLine(step.keyPlan);
   if (line === null) return null;
   const text = line.replace(/^key_plan: /, "");
-  return answerLeaks(text, answerForms(step), level).length > 0 ? "withheld" : text;
+  return answerLeaks(text, forms, level).length > 0 ? "withheld" : text;
 }
 
 /** The `get_lesson_context` result. `level` must be `disclosureLevel(state)` for this very step. */
@@ -245,26 +264,35 @@ export function lessonContextView(
     };
   if (step === null) return view;
 
+  const forms = answerForms(step);
+  if (view.lesson.key !== null && answerLeaks(view.lesson.key, forms, level).length > 0)
+    view.lesson.key = "withheld";
+
   // Known mistakes: from level 2 the variant the learner's attempt matched; all of them, with
   // their code, only at level 4.
   const matched = new Set(state?.matchedMistakes ?? []);
   const mistakes: NonNullable<LessonContextView["step"]>["known_mistakes"] = [];
   if (level >= MIN_LEVEL.knownMistakes) {
     for (const m of step.knownMistakes) {
+      const description = forms.length > 0 ? maskAnswers(m.description, forms, level) : m.description;
       if (level >= MIN_LEVEL.variantCode) {
-        mistakes.push({ feedback: m.feedback, description: m.description, code: m.variantCode });
+        mistakes.push({ feedback: m.feedback, description, code: m.variantCode });
       } else if (matched.has(m.feedback)) {
-        mistakes.push({ feedback: m.feedback, description: m.description });
+        mistakes.push({ feedback: m.feedback, description });
       }
     }
   }
+
+  const rawStepKey = step.key ?? lesson.key;
+  const stepKey =
+    rawStepKey !== null && answerLeaks(rawStepKey, forms, level).length > 0 ? "withheld" : rawStepKey;
 
   view.step = {
     id: step.id,
     kind: step.kind,
     grading: step.grading,
-    key: step.key ?? lesson.key,
-    key_plan: keyPlanView(step, level),
+    key: stepKey,
+    key_plan: keyPlanView(step, forms, level),
     meter: step.meter ?? lesson.meter,
     prompt: step.prompt,
     starter_code: step.starterCode,

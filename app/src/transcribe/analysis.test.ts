@@ -67,6 +67,21 @@ describe("a numeral is graded by degree, chroma and bass, never by string", () =
     expect(judgeNumeral("iv7", slots[4] as ChartSlot)).toBe("degree");
     expect(expectedNumerals(slots)).toEqual(["Imaj7", "ii7", "V7", "Imaj7", "ii7", "V7"]);
   });
+
+  test("expectedNumerals does not treat a chord as applied across a keyPlan modulation boundary", () => {
+    const Am = { tonic: "A", mode: "minor" } as const;
+    // Within A minor, G7 → C^7 is an applied V7/III.
+    const sameKey = chartSlots(src([["Am7"], ["G7"], ["C^7"]], Am));
+    expect(expectedNumerals(sameKey)[1]).toBe("V7/III");
+    // When bar 3 modulates to C major via keyPlan, bar 2's G7 must NOT look across the boundary into C major.
+    const modulated = chartSlots(
+      src([["Am7"], ["G7"], ["C^7"]], Am, [
+        { bar: 1, key: Am },
+        { bar: 3, key: C },
+      ]),
+    );
+    expect(expectedNumerals(modulated)).toEqual(["i7", "VII7", "Imaj7"]);
+  });
 });
 
 describe("ii–V brackets", () => {

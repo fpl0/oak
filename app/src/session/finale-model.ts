@@ -6,6 +6,7 @@
 // with nothing, counts nothing down. Pure; the Coda, Today and Progress render it.
 import type { CanDoEntry, CoreCompletion, SessionPlan } from "@oak/api";
 import { learnerDay } from "@oak/srs";
+import { routeOfItem, type Target } from "../lib/session-route.ts";
 
 /** The copy of the ending, word for word (END.md). Sentences end with a full stop, never an exclamation mark. */
 export const FINALE_COPY = {
@@ -69,7 +70,7 @@ export function roadLine(stats: Stats, locale?: string): string {
   const second: string[] = [];
   if (stats.lessons > 0) second.push(plural(stats.lessons, "lesson"));
   if (stats.tracksReleased > 0) second.push(plural(stats.tracksReleased, "track"));
-  if (stats.transcriptions > 0) second.push(plural(stats.transcriptions, "transcription"));
+  if (stats.transcriptions > 0) second.push(plural(stats.transcriptions, "full transcription"));
   if (stats.sketches > 0) second.push(plural(stats.sketches, "sketch", "sketches"));
   const a = first.length > 0 ? `${since}${first.join(", ")}.` : "";
   const b = second.length > 0 ? `${second[0]?.[0]?.toUpperCase()}${second.join(", ").slice(1)}.` : "";
@@ -235,11 +236,7 @@ export function oakLines(counts: {
 
 type OpenEntry = CoreCompletion["open"][number];
 
-export type OpenTarget =
-  | { to: "/" }
-  | { to: "/studio" }
-  | { to: "/learn/$lessonId"; params: { lessonId: string } }
-  | { to: "/capstone/$id"; params: { id: string } };
+export type OpenTarget = Target;
 
 export interface OpenRow {
   kind: OpenEntry["kind"];
@@ -260,10 +257,7 @@ function targetOf(e: OpenEntry): OpenTarget | null {
     case "capstone":
       return e.id ? { to: "/capstone/$id", params: { id: e.id } } : { to: "/" };
     case "track":
-      // A track with a next lesson (a later wave): the entry's id is then the lesson, not the track letter.
-      return e.id && /\.L\d+$/.test(e.id)
-        ? { to: "/learn/$lessonId", params: { lessonId: e.id } }
-        : { to: "/" };
+      return e.id ? routeOfItem(e.id) : { to: "/" };
     default:
       // Reviews and the gym start from Today.
       return { to: "/" };

@@ -14,6 +14,26 @@ import { checkConstraints, editsOnlyRegions } from "./constraints.ts";
 setDefaultTimeout(30_000);
 const input = (code: string) => ({ code, starter: "", params: {}, meter: "4/4" as const });
 
+test("effective control checks the setting that plays without changing lexical argument checks", async () => {
+  const literal: AstConstraint = { c: "arg-matches", fn: "orbit", argIndex: 0, pattern: "^[2-9]$" };
+  const heard: AstConstraint = { ...literal, effectiveControl: "orbit" };
+  expect(AstConstraintSchema.safeParse(heard).success).toBe(true);
+  for (const [edit, expected] of [
+    [".orbit(3 + 2)", [false, true]],
+    [".o(5)", [false, true]],
+    [".orbit(3).orbit(1)", [true, false]],
+    ['.orbit(4).orbit("<4 4 1>")', [true, false]],
+  ] as const) {
+    const code = `lead: note("f3 b3")${edit}`;
+    const events = (await strudel(code, 4)).all;
+    const checks = checkConstraints([literal, heard], { ...input(code), events });
+    expect(
+      checks.map((check) => check.ok),
+      edit,
+    ).toEqual([...expected]);
+  }
+});
+
 describe("must-use and must-not-use take a sound", () => {
   const rhodes: AstConstraint = { c: "must-use", tool: "snd.rhodes" };
   test("the schema accepts a sound ID beside a toolbox ID", () => {
@@ -119,6 +139,25 @@ describe("edit-only-regions: an edit between two regions is outside them", () =>
       editsOnlyRegions('mel: n("0 2").scale("C4:major")⟪⟫', 'mel: n("0 2").scale("C4:major").early(1/8)'),
     ).toBe(true);
   });
+});
+
+test("edit-only-regions limits new method calls without prescribing the arithmetic or order", () => {
+  const c: AstConstraint = { c: "edit-only-regions", allowedCalls: ["lpenv", "lpe", "lpd", "lpdecay"] };
+  const start = 'mel: note("f3").s("square").lpf(615)';
+  const check = (inside: string) =>
+    checkConstraints([c], {
+      code: `${start}${inside}.gain(.6)`,
+      starter: `${start}⟪⟫.gain(.6)`,
+      params: {},
+      meter: "4/4",
+    })[0]?.ok;
+  expect(check(".lpd(1/8).lpenv(2+1)")).toBe(true);
+  expect(check(".lpdecay(.13) /* .gain(1) */ .lpe(2.5)")).toBe(true);
+  expect(check(".lpenv(Math.max(2, 1))")).toBe(true);
+  expect(check(".lpenv(2).lpf(0)")).toBe(false);
+  expect(check('.lpenv(2).s("sine")')).toBe(false);
+  expect(check('.lpenv(2)["cutoff"](0)')).toBe(false);
+  expect(AstConstraintSchema.safeParse(c).success).toBe(true);
 });
 
 test("edit-only-regions: punctuation beside a region delimits itself (A1.L01: a list written tight)", () => {

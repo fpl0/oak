@@ -18,24 +18,31 @@ import {
   rhythmView,
   swingView,
 } from "@oak/grader";
-import type { ChordLabel } from "@oak/notation";
 import {
+  appliedReading,
+  barPosition,
   beatGrid,
   type ChordId,
   type ChromaticChordKind,
   characteristicTonesOf,
   chordOfRoman,
   chordPcs,
+  chromaticChordKind,
   type GuideToneStep,
   keyDisplay,
+  keyDistance,
+  keyFromScaleCtx,
   METERS,
   modeColour,
+  noteToMidi,
   parallelKey,
   parseKeyPlan,
   pcOf,
   romanText,
   toLeadSheet,
+  transposeKey,
   triadCore,
+  twoFiveTarget,
 } from "@oak/theory";
 import { chordLensText, degreeLensText, type HarmonyDepth } from "../lib/harmony-lens.ts";
 import { type ChordRegion, rnDisplay, type WorkbenchHarmony } from "./harmony.ts";
@@ -59,8 +66,8 @@ const RELATION_WORDS: Readonly<Record<string, string>> = {
   same: "the same key",
   relative: "to the relative key",
   parallel: "to the parallel key",
-  dominant: "to the key a fifth up",
-  subdominant: "to the key a fifth down",
+  dominant: "the dominant key, one step clockwise on the circle of fifths",
+  subdominant: "the subdominant key, one step anticlockwise on the circle of fifths",
   "up-half": "up a half step",
   "up-step": "up a step",
   "down-step": "down a step",
@@ -76,37 +83,88 @@ export function signedSemitones(semitones: number): number {
   return s > 6 ? s - 12 : s;
 }
 
-/** "+2: up a step", "−2: down a step", "−5: to the key a fifth up", "+3" (wave6.md §4.3). */
-export function keyChangeText(d: { semitones: number; relation: string }): string {
-  const s = signedSemitones(d.semitones);
-  const n = s > 0 ? `+${s}` : s < 0 ? `−${-s}` : "0";
-  const words = RELATION_WORDS[d.relation] ?? "";
-  return words ? `${n}: ${words}` : n;
+export function signedMove(s: number): string {
+  return s > 0 ? `+${s}` : s < 0 ? `−${-s}` : "0";
+}
+
+/** A key relationship alone cannot say which octave the tune moved to. */
+function keyMove(d: { semitones: number; relation: string }, move?: number) {
+  const nearest = signedSemitones(d.semitones);
+  const semitones = move ?? nearest;
+  const relation = RELATION_WORDS[d.relation] ?? "";
+  const fifth = d.relation === "dominant" || d.relation === "subdominant";
+  if (move !== undefined && (fifth || move !== nearest)) {
+    const text = `${Math.abs(move)} half steps ${move < 0 ? "lower" : "higher"}`;
+    return { text, semitones, description: fifth ? `${text} (${relation})` : text };
+  }
+  const n = signedMove(nearest);
+  const steps = Math.abs(nearest);
+  return {
+    text: relation && !fifth ? `${n}: ${relation}` : n,
+    semitones,
+    description: relation || `${steps} half step${steps === 1 ? "" : "s"} ${nearest < 0 ? "down" : "up"}`,
+  };
+}
+
+export function keyChangeText(d: { semitones: number; relation: string }, move?: number): string {
+  return keyMove(d, move).text;
 }
 
 /** The ribbon's spans from a key plan (1-based inclusive bars → cycles), the last one running to `bars`. */
-export function keyRibbonOf(plan: Pick<KeyPlanView, "spans" | "changes">, bars: number): KeyRibbonSpan[] {
+export function keyRibbonOf(
+  plan: Pick<KeyPlanView, "spans" | "changes">,
+  bars: number,
+  track: readonly NEvent[] = [],
+): KeyRibbonSpan[] {
+  // Use the scale root, not the melody's first note (it might start on any degree). A key plan
+  // omits octaves. Only a trusted scale on its own track tells us which direction the home moved.
+  const homes = new Map<number, number>();
+  if (plan.changes.length) {
+    for (const e of track) {
+      if (e.midi === null || !e.scaleCtx) continue;
+      const bar = R.floor(e.onset) + 1;
+      if (homes.has(bar)) continue;
+      // Strudel uses octave 3 when the scale names only a pitch class.
+      const root = noteToMidi(e.scaleCtx.split(" ")[0] ?? "");
+      if (root !== null) homes.set(bar, root);
+    }
+  }
+  const anchors = plan.spans.map((s) => {
+    if (s.source !== "scale" || !homes.size) return null;
+    // Consecutive bars in the same key share one span even when the octave changes.
+    const tonic = pcOf(s.key.tonic);
+    let first: number | undefined;
+    let last: number | undefined;
+    for (let b = s.fromBar; b <= s.toBar; b++) {
+      const root = homes.get(b);
+      if (root === undefined || root % 12 !== tonic) continue;
+      first ??= root;
+      last = root;
+    }
+    return { first, last };
+  });
   return plan.spans.map((s, i) => {
     const change = plan.changes.find((c) => c.bar === s.fromBar) ?? null;
     const next = plan.spans[i + 1];
+    const from = anchors[i - 1]?.last;
+    const to = anchors[i]?.first;
+    const move = from !== undefined && to !== undefined ? to - from : undefined;
+    let mark: KeyRibbonSpan["change"] = null;
+    if (i > 0 && change) {
+      const { distance } = change;
+      const { text, semitones, description } = keyMove(distance, move);
+      mark = {
+        text,
+        words: `${keyDisplay(change.from)} to ${keyDisplay(change.to)}, ${description}. ${distance.commonTones} note${distance.commonTones === 1 ? "" : "s"} in common.`,
+        semitones,
+      };
+    }
     return {
       from: s.fromBar - 1,
       to: next ? next.fromBar - 1 : Math.max(s.toBar, bars),
       key: s.key,
       text: keyDisplay(s.key),
-      change:
-        i > 0 && change
-          ? {
-              text: keyChangeText(change.distance),
-              words: `${keyDisplay(change.from)} to ${keyDisplay(change.to)}, ${
-                RELATION_WORDS[change.distance.relation] ||
-                `${Math.abs(signedSemitones(change.distance.semitones))} half steps ${
-                  signedSemitones(change.distance.semitones) < 0 ? "down" : "up"
-                }`
-              }; ${change.distance.commonTones} notes in common`,
-              semitones: signedSemitones(change.distance.semitones),
-            }
-          : null,
+      change: mark,
     };
   });
 }
@@ -305,16 +363,55 @@ function nearestOctave(midi: number, near: number): number {
   return m;
 }
 
+/** Collapse consecutive restrikes of the same chord so comping stabs don't flood the guide-tone summary. */
+function collapseGuideRestrikes(line: readonly GuidePoint[]): GuidePoint[] {
+  const out: GuidePoint[] = [];
+  for (const p of line) {
+    const prev = out[out.length - 1];
+    if (prev && prev.chord === p.chord && prev.name === p.name && prev.role === p.role) continue;
+    out.push(p);
+  }
+  return out;
+}
+
 /** "F → F → E": a guide line in words (the roll's accessible summary and the fact over it). */
 export function guideLineText(line: readonly GuidePoint[]): string {
   // Written as everywhere else on screen: F♯, B♭ (the points keep the code's "F#", "Bb").
-  return line.map((p) => glyph(p.name)).join(" → ");
+  return collapseGuideRestrikes(line)
+    .map((p) => glyph(p.name))
+    .join(" → ");
+}
+
+/** Name the two parts only when both lines sound and never cross. */
+export function guideLineLabels(lines: GuideTones["lines"], short = false): string[] {
+  const name = short ? guideLineShort : guideLineText;
+  const [a, b] = lines;
+  const below = (lo: GuidePoint[], hi: GuidePoint[]) =>
+    lo.every((l, i) => {
+      const h = hi[i];
+      return (
+        h && l.from === h.from && l.to === h.to && l.eventId !== null && h.eventId !== null && l.midi < h.midi
+      );
+    });
+  if (
+    lines.length === 2 &&
+    a &&
+    b &&
+    a.length === b.length &&
+    collapseGuideRestrikes(a).length > 1 &&
+    collapseGuideRestrikes(b).length > 1
+  ) {
+    if (below(a, b)) return [`Upper · ${name(b)}`, `Lower · ${name(a)}`];
+    if (below(b, a)) return [`Upper · ${name(a)}`, `Lower · ${name(b)}`];
+  }
+  return lines.filter((line) => collapseGuideRestrikes(line).length > 1).map((line) => name(line));
 }
 
 /** The same, short enough for the line over the roll: the first four notes and the last of a long line. */
 export function guideLineShort(line: readonly GuidePoint[], most = 6): string {
-  if (line.length <= most) return guideLineText(line);
-  const names = line.map((p) => glyph(p.name));
+  const collapsed = collapseGuideRestrikes(line);
+  if (collapsed.length <= most) return collapsed.map((p) => glyph(p.name)).join(" → ");
+  const names = collapsed.map((p) => glyph(p.name));
   return `${names.slice(0, 4).join(" → ")} → … → ${names[names.length - 1]}`;
 }
 
@@ -466,28 +563,13 @@ export function tripletBeats(events: readonly NEvent[], meter: MeterId): Set<str
   return out;
 }
 
-/**
- * The learner tracks that swing and do nothing else off the straight grid (`swingView`): every onset sits on a
- * beat or on its swung off-beat. A line of real triplets (`.ply(3)`) also measures as swung, but it has notes on
- * the first third of the beat, which no swung eighth has: it is not in this set.
- */
+/** The same consistent subdivision drives both the beat grid and the staff. */
 export function swungOnly(n: Normalized, meter: MeterId): Set<string> {
-  const m = METERS[meter];
-  const out = new Set<string>();
-  for (const t of swingView(n, meter)) {
-    if (t.swung === null) continue;
-    const p = t.swung === 8 ? t.eighths.p : t.sixteenths.p;
-    if (!p) continue;
-    const off = R.toNum(p);
-    const allowed = t.swung === 8 ? [0, off] : [0, off / 2, 0.5, 0.5 + off / 2];
-    const fits = (n.byTrack[t.track] ?? []).every((e) => {
-      const inBeats = R.toNum(e.onset) * m.unitsPerBar;
-      const frac = inBeats - Math.floor(inBeats + 1e-9);
-      return allowed.some((a) => Math.abs(frac - a) < 1e-6);
-    });
-    if (fits) out.add(t.track);
-  }
-  return out;
+  return new Set(
+    swingView(n, meter)
+      .filter((t) => t.swung !== null)
+      .map((t) => t.track),
+  );
 }
 
 /**
@@ -550,15 +632,97 @@ export interface ColourContext {
   pickup?: PickupSpec | null;
 }
 
+const TONIC_MAJOR_MODES = new Set(["major", "ionian", "lydian"]);
+const TONIC_MINOR_MODES = new Set(["minor", "aeolian"]);
+
+/** Maps a diatonic chord-scale to the home major/minor key it belongs to, plus whether it states the tonic itself. */
+function parentHomeKey(k: KeySpec): { home: KeySpec; isTonic: boolean } | null {
+  if (TONIC_MAJOR_MODES.has(k.mode)) return { home: { tonic: k.tonic, mode: "major" }, isTonic: true };
+  if (TONIC_MINOR_MODES.has(k.mode)) return { home: { tonic: k.tonic, mode: "minor" }, isTonic: true };
+  if (k.mode === "dorian")
+    return { home: transposeKey({ tonic: k.tonic, mode: "major" }, 10), isTonic: false };
+  if (k.mode === "mixolydian")
+    return { home: transposeKey({ tonic: k.tonic, mode: "major" }, 5), isTonic: false };
+  if (k.mode === "phrygian")
+    return { home: transposeKey({ tonic: k.tonic, mode: "major" }, 8), isTonic: false };
+  if (k.mode === "locrian")
+    return { home: transposeKey({ tonic: k.tonic, mode: "major" }, 1), isTonic: false };
+  return null;
+}
+
+/**
+ * Recovers multi-key modulations written with per-bar jazz chord-scales (e.g. `J2.L04` S6:
+ * `<A4:dorian D5:mixolydian G4:major G4:major C5:dorian F5:mixolydian Bb5:major Bb5:major>`),
+ * which `keyPlanView` collapses to the declared key because each bar's scale follows its chord root.
+ * Only triggers when ≥ 2 distinct tonal centres appear, each lasting ≥ 2 bars and naming its own tonic scale.
+ */
+function chordScaleKeyPlan(n: Normalized, track: string, ctx: ColourContext): KeyPlanView | null {
+  const events = n.byTrack[track] ?? [];
+  const barScale = new Map<number, KeySpec>();
+  for (const e of events) {
+    if (e.midi === null || !e.scaleCtx) continue;
+    const bar = barPosition(e.onset, ctx.meter, ctx.pickup ?? undefined).bar;
+    if (bar < 1 || bar > ctx.bars || barScale.has(bar)) continue;
+    const parsed = keyFromScaleCtx(e.scaleCtx);
+    if (parsed) barScale.set(bar, parsed);
+  }
+  if (barScale.size < 4) return null;
+  const bars = [...barScale.keys()].sort((a, b) => a - b);
+  const groups: { fromBar: number; toBar: number; key: KeySpec; hasTonic: boolean }[] = [];
+  for (const b of bars) {
+    const mapped = parentHomeKey(barScale.get(b) as KeySpec);
+    if (!mapped) return null;
+    const last = groups[groups.length - 1];
+    if (last && pcOf(last.key.tonic) === pcOf(mapped.home.tonic) && last.key.mode === mapped.home.mode) {
+      last.toBar = b;
+      if (mapped.isTonic) {
+        last.hasTonic = true;
+        // Prefer the explicit tonic's spelling (e.g. Bb major over A# major).
+        last.key = mapped.home;
+      }
+    } else {
+      groups.push({ fromBar: b, toBar: b, key: mapped.home, hasTonic: mapped.isTonic });
+    }
+  }
+  const distinctKeys = new Set(groups.map((g) => `${pcOf(g.key.tonic)}:${g.key.mode}`));
+  if (distinctKeys.size < 2) return null;
+  if (!groups.every((g) => g.hasTonic && g.toBar - g.fromBar + 1 >= 2)) return null;
+  const spans = groups.map((g, i) => ({
+    fromBar: g.fromBar,
+    toBar:
+      i + 1 < groups.length
+        ? (groups[i + 1] as (typeof groups)[number]).fromBar - 1
+        : Math.max(g.toBar, ctx.bars),
+    key: g.key,
+    source: "scale" as const,
+  }));
+  const changes = spans.slice(1).map((s, i) => {
+    const from = (spans[i] as (typeof spans)[number]).key;
+    return {
+      bar: s.fromBar,
+      from,
+      to: s.key,
+      distance: keyDistance(from, s.key),
+      barsAfter: s.toBar - s.fromBar + 1,
+    };
+  });
+  return { track, spans, changes };
+}
+
 /** The key plan of the piece (never throws: a view is an aid). */
 export function keyPlanOf(n: Normalized, ctx: ColourContext): KeyPlanView {
   try {
-    return keyPlanView(n, {
+    const plan = keyPlanView(n, {
       meter: ctx.meter,
       code: ctx.code,
       ...(ctx.key ? { key: ctx.key } : {}),
       ...(ctx.pickup ? { pickup: ctx.pickup } : {}),
     });
+    if (plan.track && plan.spans.length === 1 && plan.spans[0]?.source === "declared") {
+      const recovered = chordScaleKeyPlan(n, plan.track, ctx);
+      if (recovered) return recovered;
+    }
+    return plan;
   } catch {
     return { track: null, spans: [], changes: [] };
   }
@@ -588,6 +752,112 @@ export function workbenchColour(
       view = null;
     }
   }
+  // Reconcile `chromaticHarmonyView`'s per-chord keys against the resolved `plan`:
+  // 1. Explicit modal scales (`.scale("F4:lydian")`, `.scale("<F4:major!2 F4:lydian!2>")`) where `keysByBar`
+  //    flattens same-tonic mode changes back to the declared lesson key (`F major`).
+  // 2. Per-bar jazz chord-scales (e.g. `J2.L04` S6) where `keysByBar` misreads `D5:mixolydian` as `D major`
+  //    or misses a multi-key chord-scale modulation recovered in `plan`.
+  // Preserves valid modulation-dominant lookaheads into a following span.
+  if (view && plan.spans.length > 0) {
+    const spanAt = (cycle: number) =>
+      plan.spans.find((sp) => cycle >= sp.fromBar - 1 - 1e-9 && cycle < sp.toBar - 1e-9) ??
+      plan.spans[plan.spans.length - 1] ??
+      null;
+    const reread = (
+      c: ChordColourView,
+      key: KeySpec,
+      nextChord: ChordColourView | undefined,
+    ): ChordColourView => {
+      const root: ChordId = { ...c.chord, bassPc: c.chord.rootPc };
+      const nextRoot: ChordId | undefined = nextChord
+        ? { ...nextChord.chord, bassPc: nextChord.chord.rootPc }
+        : undefined;
+      const applied = appliedReading(root, key, nextRoot);
+      return {
+        ...c,
+        key,
+        rn: romanText(root, key, nextRoot),
+        kind: chromaticChordKind(root, key, nextRoot),
+        target: applied ? applied.target.rn : null,
+        resolves: applied ? applied.resolves : null,
+      };
+    };
+    const reconciled = view.chords.map((c, i) => {
+      const span = spanAt(R.toNum(c.at));
+      if (!span) return c;
+      if (span.key.tonic === c.key.tonic && span.key.mode === c.key.mode) return c;
+      const nextChord = view?.chords[i + 1];
+      const nextSpan = nextChord ? spanAt(R.toNum(nextChord.at)) : null;
+      if (
+        nextSpan &&
+        nextSpan !== span &&
+        nextSpan.key.tonic === c.key.tonic &&
+        nextSpan.key.mode === c.key.mode
+      ) {
+        const root: ChordId = { ...c.chord, bassPc: c.chord.rootPc };
+        const nextRoot: ChordId | undefined = nextChord
+          ? { ...nextChord.chord, bassPc: nextChord.chord.rootPc }
+          : undefined;
+        // Only preserve a modulation-dominant lookahead into `nextSpan` when the chord is actually outside
+        // `span.key` and belongs to `nextSpan.key` (never misattribute a Dorian IV like A7 in E Dorian to E minor).
+        if (
+          chromaticChordKind(root, span.key, nextRoot) !== "diatonic" &&
+          chromaticChordKind(root, nextSpan.key, nextRoot) === "diatonic"
+        ) {
+          return c;
+        }
+      }
+      return reread(c, span.key, nextChord);
+    });
+    // When a single-key plan accompanies a modulating chord chart containing a resolved foreign ii–V–I
+    // (e.g. `Cm7 – F7 – B♭maj7` in `G major`, `Am7 – D7 – Gmaj7` / `Gm7 – C7 – Fmaj7` in `J2.L01` or `J1.L03 S5`),
+    // read that ii–V–I in its target tonic key rather than mislabelling V7 as borrowed or dropping numerals.
+    if (plan.spans.length === 1 && reconciled.length >= 3) {
+      for (let i = 0; i + 2 < reconciled.length; i++) {
+        const cIi = reconciled[i] as ChordColourView;
+        const cV = reconciled[i + 1] as ChordColourView;
+        const cI = reconciled[i + 2] as ChordColourView;
+        const rIi: ChordId = { ...cIi.chord, bassPc: cIi.chord.rootPc };
+        const rV: ChordId = { ...cV.chord, bassPc: cV.chord.rootPc };
+        const rI: ChordId = { ...cI.chord, bassPc: cI.chord.rootPc };
+        const target = twoFiveTarget(rIi, rV);
+        if (!target) continue;
+        const coreI = triadCore(rI);
+        const matchesI =
+          coreI.rootPc === target.tonicPc &&
+          (target.mode === "major" ? coreI.quality === "maj" : coreI.quality === "min");
+        if (!matchesI) continue;
+        const targetKey: KeySpec = { tonic: rI.root, mode: target.mode };
+        if (pcOf(targetKey.tonic) === pcOf(cI.key.tonic) && targetKey.mode === cI.key.mode) continue;
+        const iiDiatonic = chromaticChordKind(rIi, cIi.key, rV) === "diatonic";
+        const vDiatonic = chromaticChordKind(rV, cV.key, rI) === "diatonic";
+        const iDiatonic = chromaticChordKind(rI, cI.key) === "diatonic";
+        // Re-key when the target tonic is outside the current key (with a non-diatonic ii or V),
+        // OR when both ii and V are outside the current key and the whole progression sits in targetKey
+        // (e.g. J1.L03 S5 `Gm7 – C7 – Fmaj7` inside a C-major lesson, or J2.L01 circle-of-fifths tour).
+        const wholeFitsTarget =
+          !iiDiatonic &&
+          !vDiatonic &&
+          reconciled.every((ch) => {
+            const rootCh: ChordId = { ...ch.chord, bassPc: ch.chord.rootPc };
+            return chromaticChordKind(rootCh, targetKey) === "diatonic";
+          });
+        const foreignDestination = !iDiatonic && (!iiDiatonic || !vDiatonic);
+        if (!foreignDestination && !wholeFitsTarget) continue;
+        reconciled[i] = reread(cIi, targetKey, cV);
+        reconciled[i + 1] = reread(cV, targetKey, cI);
+        reconciled[i + 2] = reread(cI, targetKey, reconciled[i + 3]);
+        i += 2;
+      }
+    }
+    view = {
+      ...view,
+      chords: reconciled,
+      applied: reconciled.filter((c) => c.kind === "applied").length,
+      appliedResolved: reconciled.filter((c) => c.kind === "applied" && c.resolves).length,
+      borrowed: reconciled.filter((c) => c.kind === "borrowed").length,
+    };
+  }
   const byOnset = new Map<string, ChordColourView>();
   for (const c of view?.chords ?? []) byOnset.set(R.toNum(c.at).toFixed(6), c);
   const regions = (harmony?.regions ?? []).map((r) => byOnset.get(r.from.toFixed(6)) ?? null);
@@ -607,7 +877,7 @@ export function workbenchColour(
     harmony: view,
     regions,
     keyPlan: plan,
-    keys: keyRibbonOf(plan, ctx.bars),
+    keys: keyRibbonOf(plan, ctx.bars, plan.track ? n.byTrack[plan.track] : undefined),
     guide: view
       ? guideTonesOf(view, chordPiece.all, ctx.bars)
       : { marks: new Map<string, GuideMark>(), lines: [] },
@@ -660,6 +930,49 @@ function heldTriad(c: ChordColourView): ChordId {
     : triad;
 }
 
+const DOMINANT_QUALITIES = new Set(["7", "9", "13", "7b9", "7#9", "7#11", "7b13", "7alt", "7sus4"]);
+
+/**
+ * Functional jazz/blues chords that `chromaticChordKind` buckets as `"other"` (not diatonic, applied, or
+ * parallel-minor borrowed) yet carry a standard taught Roman numeral on the Chord Band:
+ * - Blues dominant `I7` / `IV7` (U11 / C5 / J4.L02 / JC2)
+ * - Passing diminished `♯iv°7` / `°7` (J4.L02 / J4.L03 / J5.L03)
+ * - Tritone substitution `♭II7` resolving down a half step (J5.L02 / J5.L04)
+ * - Related `ii7` preceding an applied `V7/x` (e.g. `Cm7 → F7 → B♭7` in J4.L02, `Fm7 → B♭7 → E♭maj7` in J4.L03)
+ */
+function functionalJazzOrBluesRn(
+  c: ChordColourView,
+  next: ChordColourView | null,
+  depth: HarmonyDepth,
+): string | null {
+  if (c.kind !== "other" || !c.rn) return null;
+  const tonicPc = pcOf(c.key.tonic);
+  const semis = mod12(c.chord.rootPc - tonicPc);
+  const isDom = DOMINANT_QUALITIES.has(c.chord.quality);
+  // Blues I7 / IV7 in major keys (e.g. C7 / F7 in C major, F7 / B♭7 in F major).
+  if (depth.sevenths && isDom && (semis === 0 || semis === 5)) {
+    return rnDisplay(c.rn, c.key);
+  }
+  if (!depth.applied) return null;
+  // Passing diminished seventh/triad (e.g. B°7 in F major → ♯iv°7, E°7 in B♭ major → ♯iv°7).
+  if (c.chord.quality === "dim7" || c.chord.quality === "dim") {
+    return rnDisplay(c.rn, c.key);
+  }
+  // Tritone sub (dominant resolving down a half step to the next chord, e.g. D♭7 → C, B7 → B♭).
+  if (isDom && next && mod12(c.chord.rootPc - next.chord.rootPc) === 1) {
+    return rnDisplay(c.rn, c.key);
+  }
+  // Related ii7 before an applied V7/x (e.g. Cm7 → F7 in F major, Fm7 → B♭7 in B♭ major).
+  if (next) {
+    const rThis: ChordId = { ...c.chord, bassPc: c.chord.rootPc };
+    const rNext: ChordId = { ...next.chord, bassPc: next.chord.rootPc };
+    if (twoFiveTarget(rThis, rNext)) {
+      return rnDisplay(c.rn, c.key);
+    }
+  }
+  return null;
+}
+
 /**
  * The chord band at a depth: one entry per region of the harmony. A region keeps what the grader's `harmonyView`
  * wrote (its inversion figure, its spelling in the key) wherever the depth changes nothing; a seventh closed to
@@ -686,7 +999,28 @@ export function bandChords(
     const t = chordLensText(c, depth);
     const held = !depth.sevenths && c.chord.quality !== triadCore(c.chord).quality;
     let symbol = r.symbol;
-    let rn: string | null = t.rn === null ? null : r.rn;
+    let rn: string | null =
+      t.rn === null ? functionalJazzOrBluesRn(c, colours[i + 1] ?? colours[0] ?? null, depth) : r.rn;
+    // When a chord was re-keyed by a resolved foreign ii–V–I (e.g. Cm7 – F7 – B♭maj7 in G major) while
+    // `harmony.regions` stayed in the single piece key, adopt the re-keyed diatonic numeral so the band
+    // prints `ii7 – V7 – Imaj7` consistently instead of mixing `iv7` / `♭VII7` with a diatonic reading.
+    if (rn !== null && c.kind === "diatonic" && r.inversion === 0 && c.rn) {
+      const localRn = rnDisplay(c.rn, c.key);
+      if (localRn && localRn !== rn) rn = localRn;
+    }
+    let reduced = t.reduced;
+    let kind: ChromaticChordKind = c.kind;
+    // A diatonic chord read as applied only by its resolution (e.g. G7 → Cmaj7 as V7/III in A minor) still
+    // carries its diatonic numeral (VII7) before secondary dominants are taught in U15.L02.
+    if (t.rn === null && c.kind === "applied" && !depth.applied) {
+      const rootPos: ChordId = { ...c.chord, bassPc: c.chord.rootPc };
+      if (chromaticChordKind(rootPos, c.key) === "diatonic") {
+        const chordForRn = held ? heldTriad(c) : c.chord;
+        rn = rnDisplay(romanText(chordForRn, c.key), c.key);
+        reduced = held;
+        kind = "diatonic";
+      }
+    }
     if (held) {
       const triad = heldTriad(c);
       symbol = toLeadSheet(triad);
@@ -695,32 +1029,19 @@ export function bandChords(
         rn = rnDisplay(romanText(triad, c.key, next ? { ...next, bassPc: next.rootPc } : undefined), c.key);
       }
     }
-    const applied = c.kind === "applied" && depth.applied && c.target !== null;
-    const lent = BORROWED_KINDS.includes(c.kind) && depth.borrowed;
+    const applied = kind === "applied" && depth.applied && c.target !== null;
+    const lent = BORROWED_KINDS.includes(kind) && depth.borrowed;
     return {
       symbol,
       rn,
-      reduced: t.reduced,
-      kind: c.kind,
+      reduced,
+      kind,
       arrow: applied
         ? { target: rnDisplay(c.target, c.key) ?? (c.target as string), resolves: c.resolves === true }
         : null,
       borrowed: lent ? borrowedWords(c) : null,
       key: c.key,
     };
-  });
-}
-
-/** The chord labels of the staff and the lead sheet for the band as written (bar = 0-based cycle). */
-export function bandLabels(
-  regions: readonly ChordRegion[],
-  band: readonly BandChord[],
-  unitsPerBar: number,
-): ChordLabel[] {
-  return regions.map((r, i) => {
-    const bar = Math.floor(r.from + 1e-9);
-    const beat = Math.round(((r.from - bar) * unitsPerBar + 1) * 1000) / 1000;
-    return { bar, beat, symbol: band[i]?.symbol ?? r.symbol, rn: band[i] ? band[i].rn : r.rn };
   });
 }
 

@@ -10,6 +10,11 @@ import {
   stripMarkers,
 } from "@oak/api";
 
+/** The Workbench pulse until the learner's code sets a tempo. */
+export function capstoneBpm(def: Pick<CapstoneDef, "bpm">): number {
+  return def.bpm ? Math.round((def.bpm[0] + def.bpm[1]) / 2) : 100;
+}
+
 /** The code a session opens with when there is no draft yet: its own starter, else the brief's. */
 export function starterOf(def: Pick<CapstoneDef, "sessionDefs" | "brief">, sessionIndex = 0): string {
   const own = def.sessionDefs[sessionIndex]?.starter;

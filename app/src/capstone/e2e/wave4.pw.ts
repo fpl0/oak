@@ -15,21 +15,21 @@ import { expect, type Page, test } from "@playwright/test";
 import { capstones } from "../../../../content/capstones.ts";
 import { SCREENSHOT_MATRIX } from "../../../../e2e/support/stack.ts";
 import { shoot, useUiPrefs } from "../../../../e2e/support/ui.ts";
+import {
+  // The V–I landing meets all three session 1 rules.
+  // Leave the opening note alone until the melody session.
+  C2_CHORDS,
+  // The sequence over the same chords meets the whole brief.
+  C2_FULL,
+  // Only the cadence is still open. Keep the tune's shape so that
+  // the missed requirement points to bars 7–8 alone.
+  C2_HALF,
+} from "./c2-pieces.ts";
 import { stack } from "./playwright.config.ts";
 import { seedTake } from "./seeded-take.ts";
 
 const SHOTS = fileURLToPath(new URL("./screenshots", import.meta.url));
 const H = { "content-type": "application/json", origin: stack.baseURL, "x-oak": "1" };
-
-// Checked with @oak/grader against the C2 brief of content/capstones.ts (C major, 96 BPM): the axis loop
-// I V vi IV twice round, then V–I with the melody landing on 1 (a perfect authentic cadence).
-const LOOP = '"<[0,2,4] [4,6,8] [5,7,9] [3,5,7] [0,2,4] [4,6,8] [4,6,8] [0,2,4]>"';
-const MELODY =
-  'melody: n("<[4 4 2 ~] [4 4 1 ~] [5 5 2 ~] [3 3 0 ~] [4 4 2 ~] [4 4 1 ~] [4 4 1 ~] [0@4]>").scale("C4:major").s("piano")';
-const C2_CHORDS = `setcpm(96/4)\n\nchords: n(${LOOP}).scale("C3:major").s("piano")\nmelody: n("<0 ~ ~ ~ ~ ~ ~ ~>").scale("C4:major").s("piano")`;
-const C2_FULL = `setcpm(96/4)\n\nchords: n(${LOOP}).scale("C3:major").s("piano")\n${MELODY}`;
-// The last two chords vi–V: a half cadence, so "Bars 7–8 land on I" stays open.
-const C2_HALF = `setcpm(96/4)\n\nchords: n("<[0,2,4] [4,6,8] [5,7,9] [3,5,7] [0,2,4] [4,6,8] [5,7,9] [4,6,8]>").scale("C3:major").s("piano")\n${MELODY}`;
 
 const X1 = capstones.find((c) => c.id === "X1");
 
@@ -143,6 +143,7 @@ test("C2 session 1 from “C2 open”: the session's brief, bar-anchored feedbac
   await anchor.focus();
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("req-count")).toHaveText("6 of 7 met");
+  await expect(page.getByTestId("session-req-count")).toHaveText("2 of 3 met for this session");
   await shots(page, "c2-s1-anchor");
 
   // The chords of session 1, a full turn and the landing; the draft saves and the session finishes.
@@ -150,12 +151,44 @@ test("C2 session 1 from “C2 open”: the session's brief, bar-anchored feedbac
   await expect(cadence).toHaveAttribute("data-state", "met", { timeout: 60_000 });
   await expect(page.locator('[data-rule="schema"]')).toHaveAttribute("data-state", "met");
   await expect(page.getByTestId("saved-state")).toContainText(/Version \d+ saved/, { timeout: 30_000 });
+  await expect(page.getByTestId("session-req-count")).toHaveText("3 of 3 met for this session");
+  await page.getByTestId("check-track").click();
+  await expect(page.getByText("Chords ready · 3 of 3 met for this session.")).toBeVisible();
+  await expect(page.getByTestId("check-result-actions")).toHaveCount(0);
   await page.getByTestId("finish-session").click();
   await expect(page.getByRole("status").filter({ hasText: "Session 1 of 2 done." })).toBeVisible({
     timeout: 30_000,
   });
   const state = await api<{ sessions: string[]; sketchId: string | null }>(page, "GET", "/capstones/C2");
   expect(state.sessions).toContain("C2.S1");
+  await expect(page.getByTestId("session-req-count")).toHaveCount(0);
+  const day = await api<{
+    openSessions: { mapItemId: string | null }[];
+    ended: { mapItemId: string | null }[];
+  }>(page, "GET", "/session/day");
+  expect(day.openSessions.map((s) => s.mapItemId)).not.toContain("C2.S1");
+  expect(day.ended.map((s) => s.mapItemId)).toContain("C2.S1");
+  const resume = page.getByTestId("continue-project");
+  await expect(resume).toHaveText("Start session 2 of 2");
+  await resume.click();
+  await expect(resume).toHaveCount(0);
+  await page.goto("/");
+  await expect(page.getByTestId("start-session")).toContainText("Resume session");
+  await page.getByRole("button", { name: "Set project aside" }).click();
+  await expect(page.getByRole("button", { name: "Set project aside" })).toHaveCount(0);
+  const parked = await api<{
+    ended: { setAside?: boolean; mapItemId: string | null }[];
+    summarySessionId: string | null;
+  }>(page, "GET", "/session/day");
+  expect(parked.ended.some((s) => s.mapItemId === "C2.S2" && s.setAside)).toBe(true);
+  await page.goto("/capstone/C2");
+  await expect(page.getByTestId("capstone-workspace")).toBeVisible();
+  await expect(resume).toHaveText("Start session 2 of 2");
+  await resume.click();
+  await expect(resume).toHaveCount(0);
+  const again = await api<{ sessions: string[]; sketchId: string | null }>(page, "GET", "/capstones/C2");
+  expect(again.sessions).toEqual(["C2.S1"]);
+  expect(again.sketchId).toBe(state.sketchId);
   expect(state.sketchId).not.toBeNull();
   // With the Wave 4 endpoint, the saved draft is bound to the session it was written in.
   if ((await status(page, "GET", "/capstones/C2/sessions")) === 200) {
@@ -189,10 +222,17 @@ test("C2 session 2 from “C2.S1 done”: from the top, review with bar links, r
   await shots(page, "c2-s2-resume");
   await fromTop.click();
   await expect(page.getByTestId("stop-from-top")).toBeVisible({ timeout: 30_000 });
+  const player = page.getByTestId("play-toggle");
+  await expect(player).toHaveAccessibleName("Stop");
+  await player.click();
+  await expect(fromTop).toBeVisible();
+  await fromTop.click();
   await page.getByTestId("stop-from-top").click();
+  await expect(player).toHaveAccessibleName("Play");
 
   // The melody: every requirement met; the check is recorded.
   await setCode(page, "C2", C2_FULL);
+  await expect(fromTop).toHaveCount(0);
   await expect(page.getByTestId("req-count")).toHaveText("7 of 7 met", { timeout: 60_000 });
   await page.getByTestId("check-track").click();
   await expect(page.getByRole("status").filter({ hasText: /every requirement is met/ })).toBeVisible({
@@ -337,7 +377,7 @@ test("X1 session 1 from “X1 open” in Quiet mode: the song, the givens, a phr
   // Phrase 1 from the starter: not yet.
   const p1 = page.locator('[data-check="phrase-1"]');
   await p1.getByTestId("check-phrase").click();
-  await expect(page.getByTestId("x1-feedback")).toContainText(/% of 85 %/, { timeout: 60_000 });
+  await expect(page.getByTestId("x1-feedback")).toContainText(/% of 85%/, { timeout: 60_000 });
   await expect(p1).toHaveAttribute("data-state", "open");
 
   // The melody as heard: phrase 1 passes.

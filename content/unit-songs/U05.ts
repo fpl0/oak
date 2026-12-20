@@ -15,7 +15,8 @@
 // - the four bars before the first loud part climb through a restless chord, C to C+ (the tune's G rises to G#, then
 //   A) and B° (B, D, F) leaning into the loud part's C (U05.L03);
 // - the loud parts are the hook: the tune climbs each chord from its root, root, 3rd, 5th (C E G, G B D, A C E), high
-//   (G4–G5), over block chords in eighths and a pad (U05.L07 and L08 take them, voice-led and named);
+//   (G4–G5), over block chords in eighths and a pad. The last chorus answers the climb with a walk and a fall
+//   (U05.L07 and L08 take the chords, voice-led and named);
 // - the part after the first loud part keeps the chords and walks the floor down, C, G/B, Am, F: the bass plays
 //   C B A F (U05.L05, inversions);
 // - the half-time part is a chart, C F Am G, long tune notes, a snare roll in its last bar into the hook (U05.L09);
@@ -110,13 +111,13 @@ const PROG: Readonly<Record<SectionId, readonly Chord[]>> = {
 };
 
 /**
- * Voicings. Low (the two quiet parts): B2–A3, under a tune that reaches down to A3. Mid (everything else): D3–C4,
+ * Voicings. Low (the two quiet parts): C3–C4, under a tune that reaches down to A3. Mid (everything else): D3–C4,
  * each voice moving a third at most, and B° (D3 F3 B3) stepping up into the loud part's C (E3 G3 C4). Jazz-soul's
  * four-note chords take a 6th on I and IV (a major 7th would sit a half step under a tune on C or F) and a 7th on V
  * and vi.
  */
 const TRIADS: Readonly<Record<"low" | "mid", Partial<Record<Chord, string>>>> = {
-  low: { C: "c3,e3,g3", G: "b2,d3,g3", "G/B": "b2,d3,g3", Am: "c3,e3,a3", F: "c3,f3,a3" },
+  low: { C: "e3,g3,c4", G: "d3,g3,b3", "G/B": "d3,g3,b3", Am: "e3,a3,c4", F: "f3,a3,c4" },
   mid: {
     C: "e3,g3,c4",
     G: "d3,g3,b3",
@@ -127,7 +128,7 @@ const TRIADS: Readonly<Record<"low" | "mid", Partial<Record<Chord, string>>>> = 
   },
 };
 const FOURS: Readonly<Record<"low" | "mid", Partial<Record<Chord, string>>>> = {
-  low: { C: "c3,e3,g3,a3", G: "b2,d3,f3,g3", "G/B": "b2,d3,f3,g3", Am: "c3,e3,g3,a3", F: "c3,d3,f3,a3" },
+  low: { C: "e3,g3,a3,c4", G: "d3,f3,g3,b3", "G/B": "d3,f3,g3,b3", Am: "e3,g3,a3,c4", F: "d3,f3,a3,c4" },
   mid: {
     C: "e3,g3,a3,c4",
     G: "d3,f3,g3,b3",
@@ -160,6 +161,9 @@ const PAD_NOTES: Readonly<Record<Chord, string>> = {
   Caug: "g#3,c4,e4",
   Bdim: "f3,b3,d4",
 };
+// In the last chorus, leave the third of G to the player's keyboard. The open G–D–A
+// also fits the F in the alternative Am F C G loop, where a held B would rub against C.
+const LAST_PAD = { ...PAD_NOTES, G: "g3,a3,d4" };
 /** The opening's broken chords: four notes of each chord, from the bottom (single notes, never two at once). */
 const ARP_NOTES: Readonly<Partial<Record<Chord, readonly string[]>>> = {
   C: ["c4", "e4", "g4", "c5"],
@@ -169,17 +173,16 @@ const ARP_NOTES: Readonly<Partial<Record<Chord, readonly string[]>>> = {
 };
 
 /**
- * The bass's notes in a bar: R its lowest note (the root, or the B of G/B), F the chord's 5th (the 3rd over C+ and
- * the B° bar), O the root an octave away (down from G, A and F, so the bass stays under C3), U the root an octave up
- * (funk's pops, the acid line's jumps). Every one is a chord tone: nothing the bass plays sits a half step from the
- * chord over it.
+ * The bass's notes in a bar: R its lowest note (the root, or the B of G/B, with F–A in octave 1), F the chord's 5th
+ * (the 3rd over C+ and the B° bar), O and U the root an octave up (staying strictly below the chords). Every one is a
+ * chord tone: nothing the bass plays sits a half step from the chord over it.
  */
 const BASS_NOTES: Readonly<Record<Chord, { R: string; F: string; O: string; U: string }>> = {
   C: { R: "c2", F: "g2", O: "c3", U: "c3" },
-  G: { R: "g2", F: "d2", O: "g1", U: "g3" },
-  "G/B": { R: "b1", F: "d2", O: "b2", U: "b2" },
-  Am: { R: "a2", F: "e2", O: "a1", U: "a3" },
-  F: { R: "f2", F: "c2", O: "f1", U: "f3" },
+  G: { R: "g1", F: "d2", O: "g2", U: "g2" },
+  "G/B": { R: "b1", F: "d2", O: "b2", U: "d2" },
+  Am: { R: "a1", F: "e2", O: "a2", U: "a2" },
+  F: { R: "f1", F: "c2", O: "f2", U: "f2" },
   Caug: { R: "c2", F: "e2", O: "c3", U: "c3" },
   Bdim: { R: "b1", F: "d2", O: "b2", U: "b2" },
 };
@@ -211,7 +214,7 @@ const ARP = "0 1 2 3 2 1 2 1";
 const VERSE = [
   "~ e4 g4 e4 d4@2 c4@2",
   "~ d4 e4 d4 b3@4",
-  "~ c4 e4 c4 a3@4",
+  "~ c4 e4 g4 e4@4",
   "~ c4 d4 f4 a4@2 g4@2",
   "~ e4 g4 e4 d4@2 c4@2",
   "~ d4 e4 g4 b4@4",
@@ -228,6 +231,18 @@ const HOOK = [
   "g4@2 b4@2 d5@3 g4",
   "a4@2 c5@2 e5@2 g5@2",
   "f5@2 c5@2 a4@4",
+];
+// Keep the first and third climbs. Answer on G–A–D, then fall through F–D–A.
+// The return leaves a beat of air for the change into the ending.
+const LAST_HOOK = [
+  "c5@2 e5@2 g5@3 e5",
+  "g4@2 a4@2 d5@3 g4",
+  "a4@2 c5@2 e5@3 g5",
+  "f5@3 d5@3 a4@2",
+  "c5@2 e5@2 g5@3 e5",
+  "g4@2 a4@2 d5@3 g4",
+  "a4@2 c5@2 e5@2 g5@2",
+  "f5@2 d5@2 a4@2 ~@2",
 ];
 const CHART = [
   "g4@4 e4@4",
@@ -248,7 +263,7 @@ const MEL: BySection = {
   chorus1: `note("${alt(HOOK)}")`,
   verse2: `note("${alt(VERSE)}")`,
   bridge: `note("${alt(CHART)}").room(.4)`,
-  chorus2: `note("${alt(HOOK)}")`,
+  chorus2: `note("${alt(LAST_HOOK)}")`,
   outro: `note("${alt(COME_HOME)}").room(.4)`,
   end: null,
 };
@@ -322,8 +337,8 @@ const CHART_SNARE = `<[~ ~ sd ~]!7 ${ROLL}>`;
 const CHART_HATS = "<[~ hh]*4 [~ hh]*4 [~ hh]*4 [~ hh]*4 [hh*8]!4>";
 /** The bass in the chart: a bar per note, then a 5th on beat 3, then eighths into the last loud part. */
 const CHART_BASS = ["R@8", "R@8", "R@8", "R@8", "R@4 F@4", "R@4 F@4", "R@4 F@4", "R*8"];
-/** Jazz-soul's chart: the 5th comes after the half-note chord, so every chord is struck over its root. */
-const CHART_BASS_JAZZ = ["R@8", "R@8", "R@8", "R@8", "R@6 F@2", "R@6 F@2", "R@6 F@2", "R*8"];
+/** Jazz-soul's chart: the 5th comes after the half-note chord, so every chord is struck over its root; bar 8 ties the last two eighths so swing never drags G across the barline into C. */
+const CHART_BASS_JAZZ = ["R@8", "R@8", "R@8", "R@8", "R@6 F@2", "R@6 F@2", "R@6 F@2", "R R R R R R R@2"];
 const WHOLE = ["R@8"];
 
 /** Pop: the default kit, piano, picked bass, piano tune, strings. Cross-stick quiet parts, clap on the loud ones. */
@@ -823,7 +838,7 @@ function code(flavour: FlavourId): string {
   });
   const pad = mapSections((id) =>
     PAD_SECTIONS.has(id)
-      ? `note("${perBar(id, (c) => PAD_NOTES[c])}").struct("${k.padComp?.[id] ?? "x"}")`
+      ? `note("${perBar(id, (c) => (id === "chorus2" ? LAST_PAD : PAD_NOTES)[c])}").struct("${k.padComp?.[id] ?? "x"}")`
       : null,
   );
   const bass = mapSections((id) => {
@@ -891,7 +906,7 @@ const take = (
 export const U05_SONG = defineUnitSong({
   id: "usong.U05",
   unit: "U05",
-  version: 1,
+  version: 2,
   title: "Climb the chord",
   meter: "4/4",
   key: { tonic: "C", mode: "major" },

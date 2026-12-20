@@ -107,7 +107,7 @@ function glyphs(name: string): string {
 export function rowLabel(
   midi: number,
   key: KeySpec | null,
-  mode: "none" | "note" | "degree" | "degree+solfege",
+  mode: "none" | "note" | "degree" | "solfege" | "degree+solfege",
   lateSyllables = true,
 ): string {
   if (mode === "none") return "";
@@ -116,6 +116,7 @@ export function rowLabel(
   // Before chromatic solfège (U15.L01) a row outside the key is its degree alone: no di, ri, fi, si, li or ra.
   const syllable =
     !lateSyllables && !p.degree.inKey && LATE_SYLLABLES.has(p.degree.syllable) ? "" : p.degree.syllable;
+  if (mode === "solfege") return syllable;
   return mode === "degree+solfege" && syllable ? `${p.degree.label} ${syllable}` : p.degree.label;
 }
 

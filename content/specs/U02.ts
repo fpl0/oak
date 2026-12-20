@@ -23,8 +23,8 @@ export const U02: UnitSpec = {
       author: "content-lead",
       idea: "Notes sound higher or lower, and the number after the letter moves a note up or down by an octave.",
       hook: {
-        hear: "A piano line climbing through three octaves of C and falling back, over the full Band, 92 BPM.",
-        code: 'setcpm(92/4)\n\nmel: note("<[c3 ~ c4 c5] [~ c5 c4 c3]>").s("piano")',
+        hear: "A piano call and response climbing through three heights of C and falling back with a different rhythm over the Band, 92 BPM.",
+        code: 'setcpm(92/4)\n\nmel: note("<[c3@2 ~ c3 c4 ~ c5@2] [~ c5 c5 c4 ~ c4 c3@2]>").s("piano").gain(".9 .7 .85 .7")',
       },
       key: C,
       meter: "4/4",
@@ -98,11 +98,12 @@ export const U02: UnitSpec = {
       ],
       wrapAt: 5,
       make: {
-        brief: "Write a riff for the piano over the band. Use `c` at three or more different heights.",
+        brief:
+          "Write a piano riff for the opening four bars on `mel:`. Play C at three or more different heights. Try `c3`, `c4` and `c5` in any order. Leave a rest if you want to hear each jump more clearly.",
         required: {
-          rule: "distinct-pitches",
-          label: "At least three different pitches",
-          why: "`distinct-pitches` on `@melody`, min 3: with only `c` available, three heights means three octaves. The starter has two, so the first edit is the lesson.",
+          rule: "custom",
+          label: "C sounds at three different heights on `mel:`",
+          why: "`first-riff` counts distinct sounding Cs in the opening. The same note twice adds no height, and an E cannot stand in for another C.",
         },
         suggestions: [
           "a rest (`uses tb.mini.rest`)",
@@ -191,16 +192,14 @@ export const U02: UnitSpec = {
       ],
       wrapAt: 4,
       make: {
-        brief: "Write a riff on the white keys over the band, with at least four different notes.",
+        brief:
+          "For the second part of the song, write a riff on `mel:` with four different white-key letters. The starter has C and E. Add two more letters from A to G. Different heights of the same letter count once.",
         required: {
-          rule: "distinct-pitches",
-          label: "At least four different pitches",
-          why: "`distinct-pitches` on `@melody`, min 4: the learner has to use letters other than c.",
+          rule: "custom",
+          label: "Four different white-key letters sound on `mel:`",
+          why: "`first-riff` checks four different white-key pitch classes in the tune. This step moves from heights of C to the other white keys.",
         },
-        suggestions: [
-          "stays within one octave (`range` maxSpan 12)",
-          "ends on a c (`ends-on-degree` [\"1\"] reads as 'ends on c' in C)",
-        ],
+        suggestions: ["the tune fits in one octave (`range`)", "uses `< >` for an answering bar (`uses`)"],
         band: "band.two-chord-vamp",
         flavours: "Band only.",
       },
@@ -296,11 +295,12 @@ export const U02: UnitSpec = {
       ],
       wrapAt: 4,
       make: {
-        brief: "Write a riff over the band that uses at least one sharp or flat.",
+        brief:
+          "Give your white-key riff a turn on a black key. On `mel:`, use at least two different pitches, including a black key written with `#` or `b`. Try `f#4` into `g4` in the first bar, or let `bb4` fall to `a4` across the bar line.",
         required: {
-          rule: "uses",
-          label: "Uses a sharp or a flat",
-          why: "`uses tb.note.accidentals`: the black keys are the new tool.",
+          rule: "custom",
+          label: "At least two different pitches on `mel:`, including a black key written with `#` or `b`",
+          why: "`black-keys` checks the moving riff itself. An isolated black key, an accidental on another part or E♯ sounding F cannot carry the change.",
         },
         suggestions: ["moves by half steps somewhere (`step-ratio`)", "at least four different pitches"],
         band: "band.two-chord-vamp",
@@ -401,11 +401,11 @@ export const U02: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          "Write a melody over the band that you could read back from the staff: every note between e4 and f5.",
+          "Write the tune for the first loud part on `mel:`. Move between at least two pitches and keep every note on the staff, from `e4` on the bottom line up to `f5` on the top line. Try a held note for contrast.",
         required: {
-          rule: "range",
-          label: "Every note on the staff (e4 to f5)",
-          why: '`range` on `@melody`, `within: ["e4", "f5"]`: the five lines and four spaces.',
+          rule: "custom",
+          label: "The tune moves between pitches on the staff, E4 to F5",
+          why: "`first-riff` checks all sounding pitches against both staff edges and asks for a real move before this riff is reused in the next two lessons.",
         },
         suggestions: ["at least five different pitches", "a half note somewhere (`uses tb.mini.elongate`)"],
         band: "band.two-chord-vamp",
@@ -518,8 +518,12 @@ export const U02: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          "Write a riff, then play it again higher or lower with `.transpose()` on a second line or in a second bar.",
-        required: { rule: "uses", label: "Moves a line with `.transpose()`", why: "`uses tb.transpose`." },
+          "Play a riff with at least two pitches in a bar on `mel:`. Bring that bar back higher or lower with `.transpose()`. Put the copy on another line or let it follow in a later bar. Keep the notes in order. You can change their rhythm.",
+        required: {
+          rule: "custom",
+          label: "A moving bar on `mel:` comes back at another height with `.transpose()`",
+          why: "`transposed-copy` follows a bar of mel whose pitch changes. The heard pitches on the copy must move together from the written notes. A second labelled line can come before or after mel in the code.",
+        },
         suggestions: [
           "two lines (`tracks` min 2: the riff and its copy together)",
           'a number note (`note("60")`)',
@@ -574,11 +578,11 @@ export const U02: UnitSpec = {
       steps: [
         { kind: "listen", exercise: "listen", minutes: 0.5, what: "The hook." },
         {
-          kind: "compare",
+          kind: "ear",
           exercise: "identify",
           answer: ["choice"],
-          minutes: 0.75,
-          what: "Two audio cards, same notes: are they the same tune?",
+          minutes: 1.5,
+          what: "Compare the final piano and synth notes by ear across three hidden pairs, with fresh sets on retry.",
         },
         {
           kind: "investigate",
@@ -615,11 +619,12 @@ export const U02: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          "Write a line and play it on two different sounds at once, or hand it from one sound to another.",
+          "Give `mel:` a partner on another sound. In every bar where `mel:` plays, double each note at the same time and height, or one or two octaves away. Try a soft `vox:` line on `sine`. Listen for both sounds together.",
         required: {
-          rule: "tracks",
-          label: "Two pitched parts",
-          why: "`tracks` min 2 (roles melody/chords): the lesson's idea is the same line in two timbres. Suggestion, not rule: one of them a synth wave.",
+          rule: "custom",
+          label:
+            "In every bar, a second line plays the same notes at the same time on another sound, at the same height or one or two octaves away",
+          why: "`transposed-copy` checks every active bar of mel, regardless of which label comes first. The second sound matches the notes and timing. Unison and octave doublings are both valid.",
         },
         suggestions: [
           "a synth wave (`sounds` contains one of `snd.wave.*`)",
@@ -645,7 +650,7 @@ export const U02: UnitSpec = {
     {
       id: "U02.L07",
       author: "U02b",
-      idea: "Your voice can match a note and echo a short phrase; hearing higher and lower is what makes that possible.",
+      idea: "Keep one note steady in your ear, compare a new sound with it and tune the ending of an answer in Strudel.",
       hook: {
         hear: "A two-note call (c4 e4) on the piano and a gap the same length: room for the learner's echo.",
         code: 'setcpm(80/4)\n\nmel: note("<[c4 e4 ~ ~] [~ ~ ~ ~]>").s("piano")',
@@ -660,6 +665,8 @@ export const U02: UnitSpec = {
         "tb.note.accidentals",
         "tb.s.pitched",
         "snd.piano",
+        "snd.wave.triangle",
+        "tb.gain",
         "tb.setcpm",
         "tb.mini.seq",
         "tb.mini.rest",
@@ -688,27 +695,28 @@ export const U02: UnitSpec = {
           exercise: "sing",
           answer: ["mic"],
           minutes: 1.5,
-          what: 'Echo a two-note phrase (`mode: "echo"`, `fam.pit.match` level 3).',
+          what: "Echo two piano calls of two and three notes. In Quiet mode, listen and self-check each one.",
         },
         {
           kind: "modify",
           exercise: "code-modify",
           answer: ["code"],
-          minutes: 1.25,
+          minutes: 2.25,
           graded: true,
-          what: "Write the phrase you just sang back (three notes, shown on the roll after the first try).",
+          what: "Recall the piano call. Write it and a synth answer by ear. Play both on piano to check one pitch against the other. The target roll appears after two missed attempts.",
         },
         { kind: "make", exercise: "code-make", answer: ["code"], minutes: 2.5, what: "A call you can sing." },
       ],
       wrapAt: 3,
       make: {
-        brief: "Write a short call over the band that fits your voice, then sing it back to yourself.",
+        brief:
+          "Give the first bar on `mel:` at least two different pitches. Stay within your saved range, or C3 to C5 until you measure one. Leave bar 2 empty. Sing the call there or replay it in your head.",
         required: {
-          rule: "range",
-          label: "Fits your voice",
-          why: '`range` on `@melody`, `within: "learner-voice"`: from the U00.L02 range. Singing is never graded in a Make; the rule only checks the notes.',
+          rule: "custom",
+          label: "Two different pitches in the call and a whole bar of space for the echo",
+          why: "`first-riff` checks the notes against the learner’s saved range or the default practice range of C3 to C5. The call starts in bar 1 and every one-bar call leaves the following bar open on mel. A quiet answer on vox is welcome and singing is never graded here.",
         },
-        suggestions: ["at most three different pitches", "leaves a gap for the echo (`uses tb.mini.rest`)"],
+        suggestions: ["the tune spans at most seven half steps (`range`)"],
         band: "band.two-chord-vamp",
         flavours: "Band only.",
       },
@@ -718,15 +726,17 @@ export const U02: UnitSpec = {
       ],
       mistakes: [
         "wrote the echo an octave off: `melody.octave`",
-        "second note wrong: `melody.wrong-degree`",
+        "copied the piano ending into bar two, or moved it too far down, triggering `melody.wrong-degree`",
         "unchanged: `code.unchanged`",
       ],
       connects: {
-        back: "U00.L02's first sung note and U02.L01's higher/lower.",
-        forward: "U03.L02 sings degrees on numbers; the echo becomes melodic dictation in U03.L10.",
+        back: "U00.L02's first sung note, the octave change at C from U02.L02, and the change of instrument in U02.L06.",
+        forward:
+          "In Practice, try Follow a melody for a new three-note pair. In the listening room, Write by ear offers Three silver keys. The echo becomes melodic dictation in U03.L10.",
       },
       notes: [
-        'Sing steps: `fallback: "identify"`, `tol: { cents: "learner", octave: "per-note", driftCompCents: 20, minCoverage: 0.6, passHitRate: 0.8 }`, targets stimulus-relative so the engine folds them into the learner\'s range. Copy: \'Your voice is analysed live on this computer. Nothing is recorded or sent.\' Never claim the app heard more than it measured.',
+        "The single note allows octave folding. Each echo takes one shift for the whole phrase. Quiet mode gives a comparison for one note and a self-check for each echo. The editor checks the written pitches in the specified octave.",
+        "The target plays E4 D4 C4 on piano, then E4 D4 B3 on triangle. Each leaves beat four silent. Either line can be written on another pitched sound. Copying the first contour alone misses the second ending.",
         "Sing tests are pending in content CI (no recorded fixtures); the check lists them as pending, never as passes.",
       ],
     },
@@ -803,13 +813,13 @@ export const U02: UnitSpec = {
       wrapAt: 3,
       make: {
         brief:
-          "Arrange Ode to Joy or When the Saints over the band: your sound, your room, your note lengths.",
+          "Arrange Ode to Joy or When the Saints for the ending. Keep the first four notes on `mel:`, in any rhythm or at a new height. Give at least half the notes a room you can hear, above `.02`. Try `.room(.4)`. For a shorter sound, add `.clip(.5)`.",
         required: {
-          rule: "uses",
-          label: "Puts the tune in a room with `.room()`",
-          why: "`uses tb.room`: D05 (reverb) is the skill this lesson introduces; the reading was graded in the modify steps.",
+          rule: "custom",
+          label: "At least half of the tune's notes play with `.room()` above 0, such as `.room(.4)`",
+          why: "`control-set` checks the intervals between the first four notes of either opening, with free rhythm and transposition. It listens for room above .02 on at least half of mel. A wet doubling line cannot supply the room on a dry tune.",
         },
-        suggestions: ["four or more bars (`bars` min 4)", "short notes somewhere (`uses tb.clip`)"],
+        suggestions: ["at least four bars (`bars`)", "uses `.clip()` to set note length (`uses`)"],
         band: "band.two-chord-vamp",
         flavours: "Band only.",
       },
@@ -846,7 +856,7 @@ export const U02: UnitSpec = {
         what: "c4 is 60: what number is c5, one octave up? (number, 72)",
       },
       {
-        id: "which-sound",
+        id: "which-is-square",
         kind: "identify",
         skills: ["D01"],
         what: "Same line twice: which one is the square wave? (two audio cards, code stimulus)",
@@ -882,8 +892,8 @@ export const U02: UnitSpec = {
       intent:
         "A 4-bar loop: drums, a bass line written with note names (ebass and `.lpf()` unlock when C1 starts) and a 2-bar riff on top. It opens after U02.CP; in the default order it follows U03.L01.",
       notes: [
-        "Rubric (content/capstones.ts) follows §6.6 exactly with implemented rules: roles drums + bass + melody, exactly 4 bars, snare on 2 and 4 in every bar, bass within c1–c3 with ≥ 3 distinct pitches, riff span ≤ 15 semitones, tempo 70–140.",
-        "Tests: the one-bar starter fails (`bars`); a four-bar loop and a two-bar-riff loop at 120 pass; a bass in octave 3 and a loop without a melody fail. Check with `bun run content:check C1`.",
+        "Rubric (content/capstones.ts) follows §6.6 exactly with implemented rules: roles drums + bass + melody, exactly 4 bars, snare on 2 and 4 in every bar, bass within c1–c3 with ≥ 3 distinct pitches, two adjacent bars with pitched riff notes and a change of pitch, timing or duration, riff span ≤ 15 semitones, tempo 70–140.",
+        "Tests: the one-bar starter fails (`bars`); a four-bar loop and a two-bar-riff loop at 120 pass; a bass above C3, a loop without a melody and a one-bar riff over a moving bass fail. Check with `bun run content:check C1`.",
         "Riff examples may use accidentals and any letter (U02 is done); no `n()`/`.scale()` (U03.L02).",
       ],
     },

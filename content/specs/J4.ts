@@ -83,30 +83,45 @@ const RC_A = "<[Bb^7 Gm7] [Cm7 F7] [Bb^7 Gm7] [Cm7 F7] [Fm7 Bb7] [Eb^7 Eo7] [Dm7
 const RC_A3 = "<[Bb^7 Gm7] [Cm7 F7] [Bb^7 Gm7] [Cm7 F7] [Fm7 Bb7] [Eb^7 Eo7] [Cm7 F7] Bb^7>";
 const RC_B = "<D7 D7 G7 G7 C7 C7 F7 F7>";
 const RC_FORM = "[8, chord(A)], [8, chord(A)], [8, chord(B)], [8, chord(A3)]";
-const L03_HOOK = `${T(176)}const A = "${RC_A}"\nconst A3 = "${RC_A3}"\nconst B = "${RC_B}"\n\n${RIDE}\n${HATS}\nchords: arrange(${RC_FORM}).dict("lefthand").anchor("a4").voicing().struct("x ~ ~ x ~ ~ ~ ~").swingBy(1/3, 4).s("rhodes").gain(.6)\nbass: arrange(${RC_FORM}).rootNotes(2).s("upright")`;
+const A_RIFF = "[d5 ~ f5 d5 ~ g5 ~ ~] [c5 ~ bb4 g4 ~ a4 ~ ~]";
+const A_OPENING = `${A_RIFF} ${A_RIFF} [c5 ~ eb5 c5 ~ d5 ~ ~] [g4 ~ bb4 g4 ~ db5 ~ ~]`;
+const L03_HOOK = `${T(176)}const A = "${RC_A}"
+const A3 = "${RC_A3}"
+const B = "${RC_B}"
+const riff = "<${A_OPENING} [a4 ~ c5 a4 ~ b4 ~ ~] [c5 ~ ~ ~ ~ a4 ~ ~]>"
+const riff3 = "<${A_OPENING} [c5 ~ bb4 g4 ~ a4 ~ ~] [d5 ~ ~ ~ ~ ~ ~ ~]>"
 
-/**
- * J4.L04: the first four bars of the A section's changes with a STAND-IN head written for this spec (an Oak
- * original, a chord tone on every beat it plays). The lesson itself reads I Got Rhythm's own head from the
- * repertoire answer key once author:repertoire has written and checked it against the 1930 refrain.
- */
-const STANDIN = "[d5 ~ bb4 d5] [eb5 ~ a4 ~] [d5 ~ bb4 g4] [c5 ~ a4 ~]";
-const L04_HOOK = `${T(160)}const changes = "<[Bb^7 Gm7] [Cm7 F7] [Bb^7 Gm7] [Cm7 F7]>"\n\n${RIDE}\n${HATS}\nbass: chord(changes).rootNotes(2).s("upright")\n${COMP("changes")}\nmel: note("<${STANDIN}>").swingBy(1/3, 4).s("vibes")`;
+${RIDE}
+${HATS}
+chords: arrange(${RC_FORM}).dict("lefthand").anchor("a4").voicing().struct("x ~ ~ x x ~ ~ ~").swingBy(1/3, 4).s("rhodes").gain(.6)
+bass: arrange(${RC_FORM}).rootNotes(2).struct("x x").s("upright")
+mel: arrange([8, note(riff)], [8, note(riff)], [8, note("~")], [8, note(riff3)]).swingBy(1/3, 4).s("vibes")`;
+
+/** J4.L04 guided version. The graded page varies bars 1, 3, 5, 6 and 7. */
+const HEAD =
+  "[d5 f5 d5@2] [eb5@2 a4@2] [d5@2 g4 bb4] [c5 [bb4 a4] f4 ~] [c5 ab4 bb4@2] [g4@2 db5 bb4] [f4 a4 d5 b4] [c5@2 a4@2]";
+const L04_HOOK = `${T(160)}const changes = "${RC_A}"
+
+${RIDE}
+${HATS}
+bass: chord(changes).rootNotes(2).struct("x x").s("upright")
+chords: chord(changes).dict("guidetones").anchor("a4").voicing().struct("x ~ ~ x ~ ~ x ~").swingBy(1/3, 4).s("rhodes").gain(.5)
+mel: note("<${HEAD}>").swingBy(1/3, 4).s("vibes")`;
 
 export const J4: UnitSpec = {
   unit: "J4",
   title: "Forms: Turnarounds, the Jazz Blues, Rhythm Changes and a Standard",
   summary:
-    "The four lessons where the jazz track's chords become whole tunes (contracts §2.6). The turnaround that sends a tune back to its top, I–vi–ii–V and its brighter cousin iii–VI–ii–V (J4.L01); the twelve-bar blues the learner knows from U11 with jazz chords in it, ii–Vs into bars 5, 9 and the top, a diminished chord in bar 6 (J4.L02, the muted trumpet unlocks with it); rhythm changes, the 32-bar AABA on I Got Rhythm's chords, I–vi–ii–V turns in the A sections and a bridge of dominants a 4th apart (J4.L03); and a 1930 standard read from its lead sheet, head and changes (J4.L04). J4 opens after U15.L06 (secondary dominants by name, which the VI7 of a turnaround and the bridge of rhythm changes are) and may interleave with U16–U17; most learners reach it with the core finished. J4.L04 opens JC2, \"Jazz Blues in F\" (content/specs/JC2.ts). Every Make is a whole form the trio plays: a turnaround loop, a twelve-bar chorus, 32 bars of rhythm changes, a standard's A section.",
+    "The four lessons where the jazz track's chords become whole tunes (contracts §2.6). The turnaround that sends a tune back to its top, I–vi–ii–V and its brighter cousin iii–VI–ii–V (J4.L01); the twelve-bar blues the learner knows from U11 with jazz chords in it, ii–Vs into bars 5, 9 and the top, a diminished chord in bar 6 (J4.L02, the muted trumpet unlocks with it); rhythm changes, the 32-bar AABA on I Got Rhythm's chords, I–vi–ii–V turns in the A sections and a bridge of dominants a 4th apart (J4.L03); and Oak’s own eight-bar melody on these changes, read from a lead sheet (J4.L04). J4 opens after U15.L06 (secondary dominants by name, which the VI7 of a turnaround and the bridge of rhythm changes are) and may interleave with U16–U17; most learners reach it with the core finished. J4.L04 opens JC2, \"Jazz Blues in F\" (content/specs/JC2.ts). Every Make is a whole form the trio plays: a turnaround loop, a twelve-bar chorus, 32 bars of rhythm changes, a standard's A section.",
   conventions: [
     "Written for the learner at the gate (contracts §7.6 rule 5, AUTHORING §20.1): J4 is taken after U15.L06, J1–J3, J.CP1 and JC1, possibly before U16–U17 and J2.L04. So U14's modes, U15's chromatic degrees (`n(\"3#\")`), secondary dominants by name (V7/ii, V7/vi: U15.L02–L05), `horns` and `trumpet` may be used; borrowed chords by name (U16), key changes (U17), `tenor` and chord-scales (J2.L04) may not. J4.L02 unlocks `mutetpt` (contracts §3.2) for the blues head.",
     'Every J4 tune is a form, and the form is the lesson: changes are written once (`const changes = "<…>"`, one entry a bar, two chords in a bar as `[Cm7 F7]`), and every line that plays chords reads them: the comping `chord(changes).dict("lefthand").anchor("a4").voicing()` (J3.L01) or `.dict("guidetones")`, the bass `chord(changes).rootNotes(2)` (two-feel) or a walk in note names (J3.L04). A 32-bar form is `arrange([8, chord(A)], [8, chord(A)], [8, chord(B)], [8, chord(A3)])` on the chords and on the bass, one `arrange` per labelled line (STYLE §10).',
     'The charts are pinned to @oak/theory (`turnaround`, `jazzBlues`, `rhythmChanges`; contracts §2.8 for I Got Rhythm). Jazz blues in F, one common chart (the lesson says "a" jazz blues, not "the"): F7 | B♭7 | F7 | Cm7 F7 | B♭7 | B°7 | F7 | D7 | Gm7 | C7 | F7 D7 | Gm7 C7; common variants (Am7 D7 in bar 8, F7 in bar 2) are named once as variants. Rhythm changes in B♭: A = B♭maj7 Gm7 | Cm7 F7 | B♭maj7 Gm7 | Cm7 F7 | Fm7 B♭7 | E♭maj7 E°7 | Dm7 G7 | Cm7 F7, the last A ending Cm7 F7 | B♭maj7; the bridge D7 D7 G7 G7 C7 C7 F7 F7. I Got Rhythm\'s published refrain is 34 bars (8 + 8 + 8 + 10, a two-bar tag on the last A); rhythm changes are its 32 bars without the tag (repertoire entry, pre-flight B4): say both once, in J4.L03, never "I Got Rhythm is 32 bars".',
-    "Repertoire and copyright (contracts §2.8): I Got Rhythm (1930) is US public domain since 2026 for the published composition; Oak uses its melody and original changes only, never its lyrics, never a later arrangement or recording. The answer key (melody and changes of the 1930 refrain) is author:repertoire's to write and check; until it is `verified`, J4.L04 runs on the stand-in head of its hook over the same changes and says so in the notes, the pre-flight's fallback (\"an Oak-original melody over the intended harmonic form\").",
+    "J4.L03 teaches a 32-bar rhythm changes form. J4.L04 uses an original Oak melody over its A section, separate from the historical song.",
     "Keys: J4.L01 in E♭ (rotation), J4.L02 and JC2 in F (the jazz blues' home key), J4.L03 and J4.L04 in B♭ (rhythm changes' home key). Swing, the kit and the sounds as in J1–J3; the jazz blues head is on `mutetpt`, other tunes on `vibes`.",
     'Grading (AUTHORING §20.2): every required rule checks what is heard, in the lesson\'s key: forms by their chords (`contains-rn`, `blues-form`, `progression` with `bars`), never by a string. Each graded step names its WRONG ANSWER THAT USES THE RIGHT FUNCTION. Rule details that name the expected chord (`progression`: "the loop wants V/vi (D7) there"; `blues-form`: "bar 4 should stay on I (F7)") are overridden with a neutral "{label}: not yet." in a Make, and a `harmony.pcset` override on chord steps describes the sound, not the notes.',
     'Words that wait: "contrafact" and "head" are J4.L04\'s terms (J4.L01–L03 say "tune" and "melody"); "tritone substitution", "backdoor" and "secondary ii–V" are J5\'s (J4 says "a ii–V into bar 5" in prose without the term); "register" (A2.L01) and "density" wait. New terms: jazz blues (L02), rhythm changes (L03), head and contrafact (L04). J4.L01 introduces none ("turnaround" is U11\'s).',
-    'Bands: J4.L01, L03 and L04 use `band.two-five-one` with `tracks: ["drums"]` (the learner\'s chords and bass are what the rules read; AUTHORING §8 rule 5). J4.L02 uses `band.blues-12bar` with `tracks: ["drums"]` (twelve bars of the flavour\'s drums; its jazz-soul kit swings). No Band plays a jazz-blues bass or rhythm changes yet: a `band.jazz-blues` and a `band.rhythm-changes` are requested from the bands\' owner (author:CP) for the Studio after J4; the lessons do not need them.',
+    'Bands: J4.L01, L03 and L04 use `band.two-five-one` with `tracks: ["drums"]` (the learner\'s chords and bass are what the rules read; AUTHORING §8 rule 5). J4.L02 uses `band.jazz-blues` with `tracks: ["drums"]` (twelve bars of the flavour\'s drums; its jazz-soul kit swings).',
     'Ear training and decks (contracts §7.3): `fam.frm.blues` level 4 ("jazz-blues", gate J4.L02) is reviewed from J4.L02; `fam.jzz.ii-v` and `fam.jzz.guide` (its "turnarounds" level) are reviewed through J4. `deck.jzz.forms` deals its turnaround cards from J4.L01, the jazz blues bar by bar from J4.L02 and rhythm changes from J4.L03 once the drills engine writes it (`content/decks/planned.ts`; until then it is named in notes only).',
     "Feedback the grader emits on J4 steps (pin what `bun run content:check <id> --verbose` prints): `harmony.pcset`, `harmony.bass`, `harmony.rn-quality` / `harmony.rn-degree` on numeral answers, `harmony.blues-bar` (the bar that breaks the jazz blues), `rubric.unmet` (`contains-rn`, `blues-form`, `progression`, the planned `song-melody-kept`), `melody.wrong-degree` / `rhythm.*` on reading a head, `code.unchanged`, `code.unknown-chord` (`Bdim7`, `Bmaj7`), `id.wrong`.",
   ],
@@ -129,7 +144,7 @@ export const J4: UnitSpec = {
           kind: "listen",
           exercise: "listen",
           minutes: 0.5,
-          what: "I–vi–ii–V four times round, then iii–VI–ii–V. The caption names the chord that changed colour (Cm7 became C7).",
+          what: "Hear the original turnaround, then both endings together. Sing the roots before naming the chord qualities. Listen for Cm7 becoming C7.",
         },
         {
           kind: "investigate",
@@ -178,7 +193,7 @@ export const J4: UnitSpec = {
         required: {
           rule: "contains-rn",
           label: "A iii–VI–ii–V turnaround",
-          why: '`contains-rn` with `rn: ["iii7", "VI7", "ii7", "V7"]`, `inOrder: true`, `min: 1` in E♭ (run for this spec): `<Eb^7 Cm7 Fm7 Bb7 Gm7 C7 Fm7 Bb7>` passes ("iii7 → VI7 → ii7 → V7 from bar 5"), two chords a bar passes, I–vi–ii–V alone fails, and the right roots with the WRONG QUALITY, I–VI7–ii–V (`Eb^7 C7 Fm7 Bb7`, no iii), fails. Read by degree, chroma and quality: C7 is "V/ii", which the rule counts as VI7.',
+          why: "`contains-rn` reads `chords` in bars 5–8 for iii7–VI7–ii7–V7 in order. One chord per bar or two in a bar both pass. A turnaround heard only in bars 1–4 fails.",
         },
         suggestions: [
           "the turnaround in the last two bars, two chords a bar (`harmonic-rhythm` `changesPerBar: [1, 2]`)",
@@ -229,14 +244,14 @@ export const J4: UnitSpec = {
         {
           kind: "listen",
           exercise: "listen",
-          minutes: 0.5,
+          minutes: 1,
           what: "The blues of U11 in F (quick change: F7 B♭7 F7 F7 | B♭7 B♭7 F7 F7 | C7 B♭7 F7 C7), then the jazz blues, the same bass rhythm and drums. The caption says where to listen: bars 4, 6 and 8–10.",
         },
         {
           kind: "investigate",
           exercise: "run-investigate",
           answer: ["choice", "number"],
-          minutes: 1,
+          minutes: 1.25,
           panels: ["chords"],
           what: "Both charts in the chord band: which bar now holds a ii–V into bar 5 (choice: bar 4); how many bars differ from the U11 blues (number: 7: bars 4, 6, 8, 9, 10, 11, 12). The pass text names the jazz blues and says it is one common chart among several.",
           term: "term.jazz-blues",
@@ -272,14 +287,14 @@ export const J4: UnitSpec = {
         required: {
           rule: "blues-form",
           label: "A jazz blues: twelve bars with its jazz chords",
-          why: '`blues-form` with `variant: "jazz"` in F (run for this spec): the U11 blues fails, F7 in bar 4 passes, and the chart this lesson teaches, Cm7 F7 in bar 4, FAILS TODAY ("bar 4 should stay on I (F7); it is v (Cm7)"): the grader\'s jazz form (`BLUES_FORMS.jazz`, packages/grader/src/analyze/chords.ts) accepts only the tonic on bar 4\'s downbeat. Requested: bar 4 `[0, 7]` (and bar 2 `[5, 0]`). Until the grader accepts it the lesson\'s Make fails check 7 on its own reference, and the author writes the tests that pin it.',
+          why: '`blues-form` with `variant: "jazz"` in F: accepts the taught chart with `[Cm7 F7]` in bar 4 as well as F7 in bar 2 and `[Am7 D7]` in bar 8; rejects U11\'s plain blues, eleven bars, and muted comping.',
         },
         suggestions: [
           "the head on the muted trumpet (`sounds` contains `snd.mutetpt` on `mel`)",
           "the bass walks (`bass-line` `approach: { min: 6 }`)",
           'the head lands on chord tones (`chord-tones-strong` `minRatio: 0.6`, `strength: "strong"`)',
         ],
-        band: "band.blues-12bar",
+        band: "band.jazz-blues",
         tracks: ["drums"],
         flavours:
           "The Band's twelve bars of drums in the flavour's kit; the learner's lines start on `rhodes`, `upright` and `mutetpt`.",
@@ -288,7 +303,7 @@ export const J4: UnitSpec = {
       mistakes: [
         "bar-grid: B7 in bar 6, Dm7 in bar 8: `harmony.rn-quality`",
         "modify: `B7` for `Bo7`, `Dm7` for `D7`: `harmony.pcset`; `Bdim7`: `code.unknown-chord`; the unchanged starter: `code.unchanged`",
-        "Make: the U11 blues, eleven bars, F7 in bar 2 (until the grader accepts it): `rubric.unmet`",
+        "Make: the U11 blues, eleven bars, silent comping: `rubric.unmet`",
       ],
       connects: {
         back: "U11.L05–L06 played the twelve-bar blues and the quick change; J1.L03 the ii–V; U12.L03 the diminished seventh; J3.L03–L04 the comping and the walk.",
@@ -303,7 +318,7 @@ export const J4: UnitSpec = {
           "The Coda says: you can now play and chart a jazz blues, and the muted trumpet is yours. Next: rhythm changes, the other form every jazz musician knows.",
       },
       notes: [
-        "Run for this spec (real grader, `blues-form` jazz in F): `<F7 Bb7 F7 [Cm7 F7] Bb7 Bo7 F7 D7 Gm7 C7 F7 [Gm7 C7]>` FAILS at bar 4 (\"it is v (Cm7)\"); the same chart with F7 in bar 4 passes; Am7 D7 in bar 8 fails at bar 4 likewise. The grader's jazz form must take Cm7 on bar 4's downbeat before this Make (and JC2) can pass with the chart @oak/theory's `jazzBlues` and `term.jazz-blues` both teach.",
+        "Verified with `blues-form` jazz in F: `<F7 Bb7 F7 [Cm7 F7] Bb7 Bo7 F7 D7 Gm7 C7 F7 [Gm7 C7]>`, F7 in bar 2, and `[Am7 D7]` in bar 8 all pass.",
         'Evaluated: the hook\'s walk has the root on every beat 1 and approaches every bar line by a step or a half step (B→B♭, G→F, D♭→C, A→B♭, C→B, E→F, C♯→D, A♭→G, D♭→C, G♭→F, F♯→G, E→F); its head plays a chord tone of the chord sounding on every beat it plays. `.dict("guidetones")` voices B°7 as D4 A♭4.',
         '`deck.jzz.forms` (planned) deals "bar 6 of a jazz blues in F" → `Bo7` from here.',
       ],
@@ -311,7 +326,7 @@ export const J4: UnitSpec = {
     {
       id: "J4.L03",
       author: "J4b",
-      idea: "Rhythm changes are the 32-bar AABA chords of I Got Rhythm (1930): each A section is a string of I–vi–ii–V turns in B♭, and the bridge (B) is four dominant sevenths a 4th apart, two bars each, D7 G7 C7 F7, each one pulling to the next and the last back home to B♭. Half the bebop tunes ever written are new melodies on these chords.",
+      idea: "Rhythm changes are the 32-bar AABA chords of I Got Rhythm (1930): each A section is a string of I–vi–ii–V turns in B♭, and the bridge (B) is four dominant sevenths a 4th apart, two bars each, D7 G7 C7 F7, each one pulling to the next and the last back home to B♭. Many bebop tunes use new melodies on these chords.",
       hook: {
         hear: "Thirty-two bars of rhythm changes in B♭ at a brisk 176: the turns of the A section twice, the bridge's chain of dominants, and the last A landing home.",
         code: L03_HOOK,
@@ -325,14 +340,14 @@ export const J4: UnitSpec = {
         {
           kind: "listen",
           exercise: "listen",
-          minutes: 0.75,
-          what: "The whole form once (32 bars at 176 is about 44 seconds) with the form lens showing A A B A as it plays.",
+          minutes: 1,
+          what: "Hear the 32 bars without the chart first, locating the bridge by the absence of the vibes. Check the bass and form after listening.",
         },
         {
           kind: "investigate",
           exercise: "run-investigate",
           answer: ["number", "choice"],
-          minutes: 1,
+          minutes: 1.25,
           panels: ["form", "chords"],
           what: "How many bars each section has (number: 8); what the bridge's chords are (choice: dominant sevenths a 4th apart, two bars each; not a ii–V in each bar, not the A section moved up). The pass text names rhythm changes and says the published refrain of I Got Rhythm is 34 bars (a two-bar tag on its last A); jazz musicians play the 32 without it.",
           term: "term.rhythm-changes",
@@ -366,14 +381,12 @@ export const J4: UnitSpec = {
         brief:
           "The Band plays the drums. Put rhythm changes together for your trio: the A section is given; write the bridge (D7, G7, C7, F7, two bars each), arrange the 32 bars as A A B A, comp them and give them a bass. A riff on the vibes over the A sections is yours to add.",
         required: {
-          rule: "progression",
-          label: "The bridge in bars 17–24: D7 G7 C7 F7, two bars each",
-          why: '`progression` with `rn: ["III7", "III7", "VI7", "VI7", "II7", "II7", "V7", "V7"]`, `bars: [17, 24]` in B♭ (run for this spec on the hook\'s arrangement): the right bridge passes ("V7/vi V7/vi V7/ii V7/ii V7/V V7/V V7 V7"); one bar per chord fails at bar 18; Dm7 for D7 fails; the bebop variant with a ii–V in each pair (Am7 D7 | D7 | Dm7 G7 …) fails too, so the brief asks for the plain dominants. Because it reads bars 17–24, the rule also needs A A before the bridge. Override `rubric.unmet` with "{label}: not yet." (the rule\'s detail names the expected chord).',
+          rule: "custom",
+          label:
+            "Chords and bass play A A B A3. D7, G7, C7, F7 take two bars each in the bridge. Finish on B♭maj7.",
+          why: "`rhythm-form` follows the comping and bass through all 32 bars. It listens for the opening of each A, two Cm7 to F7 turnarounds, the four pairs of bridge dominants and the final B♭maj7. The bass marks the start and end of each A and each change of dominant. A repeated bridge alone cannot establish the form.",
         },
-        suggestions: [
-          'AABA, 32 bars (`form` `pattern: "AABA"`; `bars` 32–32)',
-          "a riff on the vibes in the A sections (`sounds` contains `snd.vibes`)",
-        ],
+        suggestions: ["a riff on the vibes in the A sections (`sounds` contains `snd.vibes`)"],
         band: "band.two-five-one",
         tracks: ["drums"],
         flavours: "Drums in the flavour's kit; the starter is on `rhodes` and `upright`.",
@@ -386,15 +399,14 @@ export const J4: UnitSpec = {
       ],
       connects: {
         back: "U09.L03 named AABA; J4.L01 the I–vi–ii–V turnaround; U15 the secondary dominants the bridge is made of; J3 the comping and the walk.",
-        forward:
-          "J4.L04 reads I Got Rhythm's own head on these changes; JC3 writes a new head over them (a contrafact).",
+        forward: "J4.L04 reads Oak’s own head on these changes. JC3 asks the learner to write a contrafact.",
       },
       epr: {
         enjoyment:
           "Thirty-two bars of fast, swinging rhythm changes that the learner put together, the bridge's dominants pulling round the circle to home: a form they will hear in every bebop record.",
         pace: "One idea: the form and its bridge. The A section is given (the turnaround is J4.L01's); the variants of the A section and the bebop bridge are named, not taught; a new head over it is JC3's.",
         return:
-          "The Coda says: you can now play rhythm changes. Next: reading a 1930 standard, head and changes, from its lead sheet.",
+          "The Coda says: you can now play rhythm changes. Next: reading Oak’s head and changes from a lead sheet.",
       },
       notes: [
         "Run for this spec (real grader, `progression` with `bars: [17, 24]` in B♭ over the hook's 32 bars): right bridge passes; one bar per chord, Dm7 for D7 and the bebop ii–V variant all fail.",
@@ -405,9 +417,9 @@ export const J4: UnitSpec = {
     {
       id: "J4.L04",
       author: "J4b",
-      idea: "A standard is a melody and its changes on one page: the head, the tune a band plays at the start and the end with solos over its changes in between. Reading I Got Rhythm's A section from its lead sheet, the learner plays the head on the vibes over the trio comping the chords above it, and hears how a head and its changes fit: chord tones on the strong beats, steps between them.",
+      idea: "Read a melody from a lead sheet over the trio playing its chord symbols. Follow chord tones on the downbeats and hear how the first phrase ends.",
       hook: {
-        hear: "Four bars of the A section in B♭ from a lead sheet: the vibes play a head over the trio comping the changes written above the staff. (The hook is a stand-in head written for this spec over the A section's changes; the lesson plays I Got Rhythm's own head from the repertoire answer key.)",
+        hear: "Eight bars of the A section in B♭, with Oak’s original melody on the vibes. Sing the opening over the second take with the melody omitted.",
         code: L04_HOOK,
       },
       key: Bb,
@@ -420,7 +432,7 @@ export const J4: UnitSpec = {
           kind: "listen",
           exercise: "listen",
           minutes: 0.5,
-          what: "The A section of I Got Rhythm played from its lead sheet (the staff panel in `leadSheet` mode, symbols above the staff), then the changes alone.",
+          what: "Tap the first two bars of melody by ear and follow the page to the phrase ending. Check the chord symbols against the trio.",
         },
         {
           kind: "investigate",
@@ -428,16 +440,8 @@ export const J4: UnitSpec = {
           answer: ["choice", "number"],
           minutes: 1,
           panels: ["chords"],
-          what: "Reading the lead sheet: in which bar the first phrase ends (number, from the answer key); what the head plays on the first beat of each chord (choice: a chord tone; not the root every time). The pass text names the head and says what a contrafact is (a new head over borrowed changes: JC3's job).",
+          what: "Follow the guided page. Count the two quarters and a half in bar 1, find where the first phrase ends and identify what lands on beat 1 of each bar. Point out the swung pair in bar 4. Name the head and the contrafact.",
           term: ["term.head", "term.contrafact"],
-        },
-        {
-          kind: "quiz",
-          exercise: "staff-read",
-          answer: ["code"],
-          minutes: 1.25,
-          graded: true,
-          what: 'Read the head\'s first two bars from the staff and type them as `note()` on `mel` (`events`, `pitch: "absolute"`, `rhythm: "onsets"`, `durations: true`, against the answer key). Passes the reference, note names with flats or sharps for the same keys, the line on `piano`, and with `.swingBy(1/3, 4)`; fails an octave off (`melody.octave`), the rhythm shifted an eighth (`rhythm.displaced`), and the WRONG ANSWER WITH THE RIGHT NOTES IN THE WRONG RHYTHM (every note a quarter).',
         },
         {
           kind: "modify",
@@ -445,29 +449,34 @@ export const J4: UnitSpec = {
           answer: ["code"],
           minutes: 1.25,
           graded: true,
-          what: "The head plays over a chords line with two wrong bars; read the symbols above the staff and fix the changes. `pcset` per onset with `bass: true` over `chords` and `bass`. Passes the reference, the comping on `piano`, the comping held a whole bar, the dictionary at another anchor; fails the starter, `G7` for Gm7 (`harmony.pcset`: the right root, the wrong quality, the WRONG ANSWER WITH THE RIGHT FUNCTION).",
+          what: "Read a new opening over the same changes. Play the first two bars solo. The two printed half-bar chords stay visible. Match pitch, octave, onset and duration. The earlier take starts from the same D with a different rhythm.",
+        },
+        {
+          kind: "modify",
+          exercise: "code-modify",
+          answer: ["code"],
+          minutes: 1.25,
+          graded: true,
+          what: "The trio returns for those two bars. Read the symbols and correct two chord qualities. Check pitch classes and lowest notes across comping and bass. There is no repeated pair in the starter to copy.",
         },
         {
           kind: "make",
           exercise: "code-make",
           answer: ["code"],
           minutes: 2.75,
-          what: "Play the A section of I Got Rhythm for your trio: the head as written, the changes as written, your comping, bass and tempo.",
+          what: "Finish the new page from bar 3. Copying the earlier take or just its final six bars falls short. Choose the backing and tempo. Try composing a two-bar pickup after saving. This page remains the model for JC3.",
         },
       ],
       wrapAt: 3,
       make: {
         brief:
-          "Play the first eight bars of I Got Rhythm as the 1930 lead sheet gives them: the head on the vibes, note for note, over the changes above it. The arrangement is yours: the tempo, the comping rhythm, a walk or a two-feel, the sound of the head.",
+          "Play Oak’s melody as the lead sheet gives it. Complete bars 3–8 of the starter, choose the lead sound and arrange the backing.",
         required: {
           rule: "matches",
-          label: "The head is I Got Rhythm's, note for note",
-          why: '`matches` with a `melody` matcher (`pitch: "absolute"`) on `mel` against the head the page shows, at its threshold: the starter\'s changes with no head fail, the head a step off or a bar late fails, the head as written in any comping or tempo passes. song.i-got-rhythm has no answer key yet (author:repertoire: the 1930 scans were not opened), so the lesson runs on the stand-in head of the hook and says so; once the key exists and `GradeContext.songMelody` is filled for lessons, the rule becomes `custom` `song-melody-kept` (`melody: "mel"`, `pitch: "absolute"`).',
+          label: "At least a 90% match to the eight-bar head in pitch and rhythm",
+          why: "The `melody` matcher on `@melody` scores absolute pitches and rhythm with weights of 80% and 20%. The reference is Oak’s eight-bar tune. The lead instrument and comping can change.",
         },
-        suggestions: [
-          "the changes are the lead sheet's (`matches`, `pcset` without `bass`, ≥ 0.85)",
-          "the bass walks (`bass-line` `approach: { min: 3 }`)",
-        ],
+        suggestions: ["Try a tempo of 120 to 220 BPM."],
         band: "band.two-five-one",
         tracks: ["drums"],
         flavours: "Drums in the flavour's kit; the head on `vibes`, the starter on `rhodes` and `upright`.",
@@ -485,15 +494,13 @@ export const J4: UnitSpec = {
       },
       epr: {
         enjoyment:
-          "A real 1930 standard, I Got Rhythm's A section, played by the learner's own trio from the lead sheet: the head they have heard all their life, in their arrangement.",
+          "Arrange a full melody from the page, then try a pickup of your own that leads into its first note.",
         pace: "One idea: read a head and its changes from the page and play them. The form is J4.L03's; the bridge and the last A, and soloing, are out of scope; the contrafact is named and left to JC3.",
         return:
           "The Coda says: you can now play a standard's head and changes from a lead sheet, and JC2, Jazz Blues in F, is open. Next: your own jazz blues, two choruses with a head of yours.",
       },
       notes: [
-        "Copyright (contracts §2.8): the 1930 published composition is US public domain since 2026; Oak uses the melody and the original changes of the refrain only, never the lyrics, never a later arrangement or recording. The answer key (melody, changes, the 34-bar form with its tag marked) is author:repertoire's; nothing in this spec reproduces the melody.",
-        "The hook's head is a stand-in written for this spec: D B♭ D | E♭ A | D B♭ G | C A over B♭maj7 Gm7 | Cm7 F7 | B♭maj7 Gm7 | Cm7 F7 (evaluated: a chord tone on every beat it plays). The lesson replaces it with the answer key's head; if the key is not `verified` by the end of the Build, the lesson keeps the stand-in and its brief says \"a head in the style of\", the pre-flight's fallback.",
-        "Requested: `GradeContext.songMelody` (carry f4) for `song-melody-kept`; the lead-sheet staff panel (`leadSheet`) reading the answer key's chords.",
+        "The melody and chord symbols on the page come from the same eight bars heard in the hook. The first phrase ends with a rest in bar 4. Every downbeat starts on a chord tone.",
       ],
     },
   ],

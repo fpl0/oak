@@ -77,6 +77,48 @@ describe("gradeTaps", () => {
     expect(r.diagnostics.find((d) => d.id === "tap.rushing")?.params.ms).toBe(56);
   });
 
+  test("partial matches on adjacent beats leave scoring alone and report only supported drift", () => {
+    const targets = Array.from({ length: 12 }, (_, i) => ((4 + i) * 60) / 118);
+    for (const [start, step, matched, drift, score] of [
+      [-154, 478, 7, -335, 0.5722861178369643],
+      [-87, 478, 4, -335, 0.278672316384181],
+      [154, 539, 7, 336, 0.5720591202582719],
+    ] as const) {
+      const taps = targets.map((_, i) => (4 * 60) / 118 + (start + step * i) / 1000).reverse();
+      const r = gradeTaps(taps, targets, TAP_TOL, PROFILE);
+      expect(r.pass).toBe(false);
+      expect(r.score).toBeCloseTo(score, 10);
+      expect(r.windowMs).toBe(120);
+      expect(r.pairs).toHaveLength(matched);
+      expect(r.extra).toHaveLength(12 - matched);
+      expect(r.missed).toHaveLength(12 - matched);
+      expect(r.spacing?.tapMs).toBeCloseTo(step);
+      expect(r.spacing?.targetMs).toBeCloseTo(60_000 / 118);
+      expect(r.diagnostics.filter((d) => d.dim === "timing")).toMatchObject([
+        {
+          id: drift < 0 ? "tap.rushing" : "tap.dragging",
+          params: { ms: Math.abs(drift) },
+        },
+      ]);
+    }
+  });
+
+  test("an irregular, incomplete, or unevenly targeted take gets no pulse estimate", () => {
+    const partial = BEATS.map((t, i) => t - 0.15 - i * 0.04);
+    const uneven = BEATS.map((t, i) => (i === 4 ? t + 0.025 : t));
+    for (const [times, targets] of [
+      [partial.slice(1), BEATS],
+      [partial.map((t, i) => (i === 2 ? t + 0.08 : t)), BEATS],
+      [partial, uneven],
+    ] as const) {
+      const r = gradeTaps(times, targets, TAP_TOL, PROFILE);
+      expect(r.missed.length).toBeGreaterThan(0);
+      expect(r.extra.length).toBeGreaterThan(0);
+      expect(r.spacing).toBeUndefined();
+      expect(r.diagnostics.some((d) => d.dim === "timing")).toBe(false);
+    }
+  });
+
   test("free tempo: a steady 10 % faster performance aligns and reports the tempo ratio", () => {
     const taps = BEATS.map((t) => 3 + (t - 1) / 1.1);
     const locked = gradeTaps(taps, BEATS, TAP_TOL, PROFILE);
@@ -127,5 +169,9 @@ describe("calibrateTapLatency", () => {
   });
   test("too few taps throw", () => {
     expect(() => calibrateTapLatency([2.04], clicks)).toThrow(RangeError);
+  });
+  test("double taps on four clicks give four timing measurements", () => {
+    const taps = clicks.slice(0, 4).flatMap((t) => [t + 0.02, t + 0.06]);
+    expect(calibrateTapLatency(taps, clicks).matches).toBe(4);
   });
 });

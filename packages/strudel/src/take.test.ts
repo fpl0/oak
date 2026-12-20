@@ -3,6 +3,7 @@
 // at a tenth of full scale.
 import { describe, expect, test } from "bun:test";
 import { mini } from "@strudel/mini";
+import { onceCyclesFor } from "./editor.ts";
 import { playOnce } from "./play-once.ts";
 import { scheduleTakeFade, TAKE_FADE_GUARD_SEC, TAKE_FADE_SEC } from "./recorder.ts";
 
@@ -26,6 +27,20 @@ describe("playOnce", () => {
     const r = { scheduler: { pattern: p } };
     playOnce(r, 0);
     expect(r.scheduler.pattern).toBe(p);
+  });
+
+  test("pickup ribbon + onceCyclesFor plays pass 1 completely and cuts off pass 2", () => {
+    // 4-bar score with a 1-beat pickup at 0.75 (bar 0: ~ ~ ~ p, bars 1–3: a, b, c).
+    const score = mini("<[~ ~ ~ p] a b c>") as unknown as Strudel.Pattern;
+    const pickup = { from: 0.75, bars: 3.25 };
+    const ribboned = (score.ribbon as (offset: number, cycles: number) => Strudel.Pattern)(
+      pickup.from,
+      pickup.bars,
+    );
+    const repl = { scheduler: { pattern: ribboned } };
+    playOnce(repl, onceCyclesFor(4, pickup));
+    const haps = repl.scheduler.pattern.queryArc(0, 8).filter((h) => h.hasOnset());
+    expect(haps.map((h) => h.value)).toEqual(["p", "a", "b", "c"]);
   });
 });
 

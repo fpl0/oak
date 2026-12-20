@@ -57,6 +57,27 @@ export class ActivityClock {
   }
 }
 
+/** The same listening and playing time rules apply inside Today and in a project from the map. */
+export function listenForActivity(onActivity: () => void, onVisible: (visible: boolean) => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  let last = 0;
+  const act = () => {
+    const t = Date.now();
+    if (t - last < 250) return;
+    last = t;
+    onActivity();
+  };
+  const vis = () => onVisible(document.visibilityState === "visible");
+  const events = ["keydown", "pointerdown", "pointermove", "wheel", "input"] as const;
+  for (const e of events) window.addEventListener(e, act, { passive: true, capture: true });
+  vis();
+  document.addEventListener("visibilitychange", vis);
+  return () => {
+    for (const e of events) window.removeEventListener(e, act, { capture: true });
+    document.removeEventListener("visibilitychange", vis);
+  };
+}
+
 export interface TelemetryDeps {
   sendSteps(steps: StepTelemetry[]): Promise<unknown>;
   sendHeartbeat(sessionId: string, beat: Heartbeat): Promise<unknown>;

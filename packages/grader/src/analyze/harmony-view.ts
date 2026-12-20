@@ -1,7 +1,7 @@
 // Wave 4 seam (docs/design/wave4.md §3.2): the analysed piece, bar by bar and beat by beat, as the chord
 // lenses, the chord band, the capstone checklist, the tutor and the liner notes read it. Built on the same
 // chord slots, numerals and non-chord-tone rules the rubric uses, so a view can never disagree with a grade.
-import type { ChordQuality, KeySpec, Rat } from "@oak/content-kit";
+import type { ChordQuality, KeySpec, MeterSpec, Rat } from "@oak/content-kit";
 import { R, rat } from "@oak/content-kit";
 import type { ChordId, HarmonicFunction } from "@oak/theory";
 import {
@@ -179,7 +179,12 @@ function sounding(
  * The harmony view of a normalized piece. `bars` defaults to the last onset's bar. Chords come from
  * `chord()` symbols when present, else from the chord-role tracks; the bass is the lowest learner note.
  */
-export function harmonyView(n: Normalized, ctx: NormalizeContext & { bars?: number }): HarmonyView {
+export function harmonyView(
+  n: Normalized,
+  ctx: NormalizeContext & { bars?: number; countedMeter?: MeterSpec },
+): HarmonyView {
+  // A change from 2+2+3 to 3+2+2 moves strong notes, even at the same tempo.
+  const counted = ctx.countedMeter?.id === ctx.meter ? ctx.countedMeter : METERS[ctx.meter];
   const bars = ctx.bars ?? n.all.reduce((m, e) => Math.max(m, R.floor(e.onset) + 1), 0);
   const key = keyOf(n.all, ctx.key ?? null);
   // A cluster (C D E) is no chord here either, as in the rubric (`unclustered`).
@@ -227,7 +232,7 @@ export function harmonyView(n: Normalized, ctx: NormalizeContext & { bars?: numb
       bar: pos.bar,
       beat: pos.beat,
       onBeat: isStrong(note.onset, ctx.meter, "beat"),
-      strongBeat: isStrong(note.onset, ctx.meter, "strong"),
+      strongBeat: isStrong(note.onset, counted, "strong"),
       chord: idx,
       role,
     };

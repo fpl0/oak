@@ -17,21 +17,32 @@ import { Check, ChevronRight, CircleAlert, Leaf, Loader2, RotateCcw, Square, X }
 import { useEffect, useState } from "react";
 import { formatDate } from "../lib/format.ts";
 import { useStepHint } from "../lib/queries.ts";
+import { useShell } from "../lib/shell-store.ts";
 import { retryAt, type TurnState } from "../lib/tutor-stream.ts";
 import { Button } from "../ui/kit/Button.tsx";
 import { CodeCard } from "./CodeCard.tsx";
-import { patchSubject, splitUserText, type TutorSubject, tutorHostFor } from "./context.ts";
+import {
+  patchSubject,
+  replyNotice,
+  resendBlock,
+  splitUserText,
+  type TutorSubject,
+  tutorHostFor,
+  useTutorContext,
+  useTutorName,
+} from "./context.ts";
 import { Markdown } from "./Markdown.tsx";
 import type { TokenContext } from "./music-tokens.ts";
+import { tutorName } from "./providers.ts";
 import { ReviewView, reviewOf } from "./ReviewView.tsx";
 import { dismissTurn, type LiveTurn, retryTurn, stopTurn, useTurns } from "./turns.ts";
 
 /** What a tool call looks like to the learner. Fixed copy: nothing the tool saw is shown. */
 export const TOOL_ACTIVITY: Record<string, { running: string; ok: string; failed: string }> = {
   evaluate_strudel: {
-    running: "Playing your code headlessly",
-    ok: "Played your code headlessly",
-    failed: "Your code did not run headlessly",
+    running: "Checking your pattern without playing sound",
+    ok: "Checked your pattern without playing sound",
+    failed: "Could not run your pattern",
   },
   compare_haps: {
     running: "Comparing with the target",
@@ -69,9 +80,11 @@ const toolCopy = (name: string) =>
 
 const ERROR_TITLE: Partial<Record<TutorErrorKind, string>> = {
   aborted: "Stopped",
-  rate_limit: "Claude is cooling down",
+  rate_limit: "The tutor is cooling down",
   auth: "The tutor is not signed in",
-  refusal: "Claude did not answer that",
+  bad_request: "The tutor couldn’t use this request",
+  network: "The connection was interrupted",
+  refusal: "The tutor did not answer that",
 };
 
 // --- day grouping -----------------------------------------------------------------------------------
@@ -116,10 +129,10 @@ function YouBubble({ text }: { text: string }) {
   );
 }
 
-function ClaudeMark() {
+function TutorMark({ name }: { name: string }) {
   return (
     <span className="flex items-center gap-1.5 text-xs font-medium text-text-2">
-      <Leaf aria-hidden className="size-3.5 text-accent" /> Claude
+      <Leaf aria-hidden className="size-3.5 text-accent" /> {name}
     </span>
   );
 }
@@ -143,7 +156,8 @@ function RevealButton({ subject }: { subject: TutorSubject }) {
         });
         await qc.invalidateQueries({ queryKey: ["api", "steps.state"] });
       }
-      patchSubject(subject.thread, { rung: 4 });
+      if (useTutorContext.getState().subject?.stepId === subject.stepId)
+        patchSubject(subject.thread, { rung: 4 });
       setDone(true);
     } catch (e) {
       setConfirm(false);
@@ -193,11 +207,13 @@ function revealRenderer(allowed: boolean, subject: TutorSubject) {
 }
 
 function Cards({
+  stepId,
   cards,
   subject,
   thread,
   ctx,
 }: {
+  stepId: string | null;
   cards: (CardData | CardRecord)[];
   subject: TutorSubject;
   thread: SubjectRef;
@@ -209,6 +225,7 @@ function Cards({
       {cards.map((c) => (
         <CodeCard
           key={c.cardId}
+          otherStep={thread.subjectKind === "lesson" && stepId && subject.stepId !== stepId ? stepId : null}
           card={c}
           subject={subject}
           thread={thread}
@@ -228,27 +245,32 @@ export function HistoryEntry({
   subject,
   ctx,
   revealAllowed,
+  notice,
 }: {
   entry: TranscriptEntry;
   cards: CardRecord[];
   subject: TutorSubject;
   ctx: TokenContext;
   revealAllowed: boolean;
+  notice: string | null;
 }) {
   if (entry.role === "user") return <YouBubble text={entry.text} />;
+  const name = tutorName(entry.backend);
   const review = entry.review ? reviewOf(entry.review) : null;
   return (
     <div className="flex flex-col gap-2" data-testid="tutor-message" data-status="done">
-      <ClaudeMark />
+      <TutorMark name={name} />
+      {notice && <p className="text-xs text-text-3">{notice}</p>}
       {entry.text.trim() && (
         <Markdown
           text={entry.text}
           ctx={ctx}
           thread={subject.thread}
-          renderReveal={revealRenderer(revealAllowed, subject)}
+          renderReveal={revealRenderer(!notice && revealAllowed, subject)}
         />
       )}
       <Cards
+        stepId={entry.stepId}
         cards={cards.filter((c) => entry.cardIds.includes(c.cardId))}
         subject={subject}
         thread={subject.thread}
@@ -256,6 +278,7 @@ export function HistoryEntry({
       />
       {review && (
         <ReviewView
+          author={name}
           data={review}
           subject={subject}
           thread={subject.thread}
@@ -265,7 +288,7 @@ export function HistoryEntry({
       )}
       {!entry.text.trim() && !review && entry.cardIds.length === 0 && (
         <p className="text-sm text-text-2">
-          Claude had nothing to add this time. Try asking in a different way.
+          {name} had nothing to add this time. Try asking in a different way.
         </p>
       )}
     </div>
@@ -303,16 +326,19 @@ function Cooldown({ until, onReady, busy }: { until: number; onReady(): void; bu
 }
 
 /** Why Retry waits: turns run one at a time. */
-const BUSY_TITLE = "Claude is answering another message. Retry when it has finished.";
+const BUSY_TITLE = "The tutor is answering another message. Retry when it has finished.";
 
 function TurnError({ turn, onRephrase }: { turn: LiveTurn; onRephrase(text: string): void }) {
+  const active = useTutorName("Tutor");
+  const name = tutorName(turn.state.done?.backend ?? turn.state.meta?.backend, active);
   const err = turn.state.error as NonNullable<TurnState["error"]>;
   const busy = useTurns((s) => s.turns.some((t) => t.state.status === "streaming"));
   const retry = () => void retryTurn(turn.id);
+  const blocked = useTutorContext((s) => resendBlock(turn.request, s));
   const until = retryAt(turn.state, turn.finishedAt ?? Date.now());
   const title = err.stalled
-    ? "Claude stopped responding"
-    : (ERROR_TITLE[err.kind] ?? `Claude was interrupted (${err.kind.replace("_", " ")})`);
+    ? `${name} stopped responding`
+    : (ERROR_TITLE[err.kind] ?? `${name} was interrupted (${err.kind.replace("_", " ")})`);
   return (
     <div
       role="status"
@@ -330,7 +356,7 @@ function TurnError({ turn, onRephrase }: { turn: LiveTurn; onRephrase(text: stri
           <span className="text-text-2">
             {err.kind === "aborted"
               ? turn.state.text
-                ? "What Claude wrote so far is kept."
+                ? `What ${name} wrote so far is kept.`
                 : "Nothing was written."
               : err.message || TUTOR_ERROR_COPY[err.kind]}
             {turn.state.text && err.kind !== "aborted" ? " The partial answer is kept above." : ""}
@@ -341,6 +367,7 @@ function TurnError({ turn, onRephrase }: { turn: LiveTurn; onRephrase(text: stri
         {err.kind === "auth" ? (
           <Link
             to="/settings/tutor"
+            onClick={() => useShell.getState().setTutorDrawerOpen(false)}
             className="text-sm font-medium text-link underline-offset-2 hover:underline"
           >
             Open Settings › Tutor
@@ -349,6 +376,8 @@ function TurnError({ turn, onRephrase }: { turn: LiveTurn; onRephrase(text: stri
           <Button size="sm" onClick={() => onRephrase(turn.label)}>
             Rephrase
           </Button>
+        ) : blocked ? (
+          <p className="text-sm text-text-2">{blocked}</p>
         ) : until > Date.now() ? (
           <Cooldown until={until} onReady={retry} busy={busy} />
         ) : (
@@ -403,21 +432,46 @@ function Thinking({ text, live }: { text: string; live: boolean }) {
   );
 }
 
+/** Matches a finished live review turn to its settled transcript entry id (`conversationId-seq`), or null. */
+export function settledReviewEntryId(
+  turn: Pick<LiveTurn, "startedAt" | "state">,
+  entries: readonly Pick<TranscriptEntry, "conversationId" | "seq" | "role" | "review" | "at">[],
+): string | null {
+  if (!turn.state.review) return null;
+  const convId = turn.state.meta?.conversationId ?? null;
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const e = entries[i];
+    if (e?.role !== "assistant" || !e.review) continue;
+    if (convId && e.conversationId === convId) return `${e.conversationId}-${e.seq}`;
+  }
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const e = entries[i];
+    if (e?.role !== "assistant" || !e.review) continue;
+    if (Date.parse(e.at) >= turn.startedAt - 60_000) return `${e.conversationId}-${e.seq}`;
+  }
+  return null;
+}
+
 export function LiveTurnView({
   turn,
   subject,
   ctx,
   onRephrase,
+  reviewId,
 }: {
   turn: LiveTurn;
   subject: TutorSubject;
   ctx: TokenContext;
   onRephrase(text: string): void;
+  reviewId?: string | null;
 }) {
   const s = turn.state;
+  const active = useTutorName("Tutor");
+  const name = tutorName(s.done?.backend ?? s.meta?.backend, active);
   const streaming = s.status === "streaming";
   const empty = s.status === "done" && !s.text.trim() && s.cards.length === 0 && !s.review;
   const drafting = Object.keys(s.drafts).length > 0;
+  const notice = replyNotice(subject, turn.request);
   return (
     <>
       <YouBubble text={turn.label} />
@@ -428,7 +482,7 @@ export function LiveTurnView({
         aria-busy={streaming}
       >
         <div className="flex items-center justify-between gap-2">
-          <ClaudeMark />
+          <TutorMark name={name} />
           {streaming && (
             <Button
               size="sm"
@@ -441,11 +495,12 @@ export function LiveTurnView({
             </Button>
           )}
         </div>
+        {notice && <p className="text-xs text-text-3">{notice}</p>}
         <Thinking text={s.thinking} live={streaming && !s.text} />
         {s.tools.length > 0 && (
           <ul
             className="flex flex-col gap-0.5 text-xs text-text-3"
-            aria-label="What Claude did"
+            aria-label={`What ${name} did`}
             data-testid="tool-activity"
           >
             {s.tools.map((t) => {
@@ -470,7 +525,13 @@ export function LiveTurnView({
             text={s.text}
             ctx={ctx}
             thread={turn.thread}
-            renderReveal={revealRenderer(s.meta?.revealAllowed ?? false, subject)}
+            renderReveal={revealRenderer(
+              !notice &&
+                !!s.meta?.revealAllowed &&
+                !!turn.request.stepId &&
+                turn.request.stepId === subject.stepId,
+              subject,
+            )}
           />
         )}
         {streaming && (
@@ -479,22 +540,29 @@ export function LiveTurnView({
               aria-hidden
               className="size-1.5 animate-pulse rounded-full bg-accent reduced:animate-none"
             />
-            {drafting ? "Drafting a code card…" : (s.phase?.label ?? "Waiting for Claude…")}
+            {drafting ? "Drafting a code card…" : (s.phase?.label ?? `Waiting for ${name}…`)}
           </p>
         )}
-        <Cards cards={s.cards} subject={subject} thread={turn.thread} ctx={ctx} />
+        <Cards
+          stepId={turn.request.stepId ?? null}
+          cards={s.cards}
+          subject={subject}
+          thread={turn.thread}
+          ctx={ctx}
+        />
         {s.review && (
           <ReviewView
+            author={name}
             data={s.review as Parameters<typeof ReviewView>[0]["data"]}
             subject={subject}
             thread={turn.thread}
             ctx={ctx}
-            id={`live-${turn.id}`}
+            id={reviewId ?? `live-${turn.id}`}
           />
         )}
         {empty && (
           <p className="text-sm text-text-2">
-            Claude had nothing to add this time. Try asking in a different way.
+            {name} had nothing to add this time. Try asking in a different way.
           </p>
         )}
         {s.status === "error" && <TurnError turn={turn} onRephrase={onRephrase} />}

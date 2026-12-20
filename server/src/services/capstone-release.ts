@@ -2,19 +2,32 @@
 // release creates the capstone's track (Side A for core capstones, Side B for track capstones); a release of
 // an already released capstone is a revision and becomes the next version. One transaction: the last
 // capstone session (when it is still open), the track version, the capstone state, unlocks and can-dos.
-import type { AlbumTrackDetail, CanDoEntry, CapstoneRelease, CapstoneReleaseResult, Unlock } from "@oak/api";
+import type {
+  AlbumTrackDetail,
+  AlbumTrackVersion,
+  CanDoEntry,
+  CapstoneRelease,
+  CapstoneReleaseResult,
+  Unlock,
+} from "@oak/api";
 import { CapstoneReviewSchema } from "@oak/api";
 import { tx } from "../db/index.ts";
 import { conflict, notFound } from "../errors.ts";
 import type { CanDoService } from "./cando.ts";
+import { readCheckedPair } from "./capstone-checked.ts";
 import type { CapstoneSessionsService } from "./capstone-sessions.ts";
 import { LearnerTime, type ServiceContext } from "./context.ts";
 import type { CourseService } from "./course.ts";
 import type { GatesService } from "./gates.ts";
-import type { LibraryService } from "./library.ts";
+import { type LibraryService, stableJson } from "./library.ts";
 import type { StreakService } from "./streak.ts";
 import type { TracksService } from "./tracks.ts";
 import type { UnlocksService } from "./unlocks.ts";
+
+type SketchRef = Pick<CapstoneRelease, "sketchId" | "sketchVersion">;
+function sameSketch(a: SketchRef, b: SketchRef): boolean {
+  return a.sketchId === b.sketchId && a.sketchVersion === b.sketchVersion;
+}
 
 export interface ReleaseDeps {
   course: CourseService;
@@ -72,13 +85,36 @@ export class CapstoneReleaseService {
       );
       if (cleared === true && sessionRubric && (row.lastResult === null || row.lastResult.status !== "pass"))
         throw conflict("the arrangement's required lines have to pass before release; run the check first");
+      const [a, b] = this.d.capstoneSessions?.versions(id)?.map((v) => v.draft) ?? [];
       // The first release must be of the code that passed: a draft checked, then edited, is checked again. (A
       // revision of a released track is the album's Revise flow; "completed stays completed", contracts §11.7.)
       if (cleared === null && row.status !== "released" && row.checked) {
-        const checkedCode = repos.sketches.version(row.checked.sketchId, row.checked.version)?.code;
-        const releasedCode = repos.sketches.version(body.sketchId, body.sketchVersion)?.code;
-        if (checkedCode === undefined || checkedCode.trim() !== releasedCode?.trim())
-          throw conflict("the draft changed since its last check; run the check again before release");
+        const sameCode = (
+          x: { sketchId: string; version: number } | null,
+          y: { sketchId: string; version: number } | null,
+        ) => {
+          if (x === null || y === null) return false;
+          const cx = repos.sketches.version(x.sketchId, x.version)?.code;
+          const cy = repos.sketches.version(y.sketchId, y.version)?.code;
+          return cx !== undefined && cy !== undefined && cx.trim() === cy.trim();
+        };
+        const pair = readCheckedPair(repos.db, id, row.checked);
+        if (pair !== null && a && b) {
+          const releaseRef = { sketchId: body.sketchId, version: body.sketchVersion };
+          const aRef = { sketchId: a.sketchId, version: a.sketchVersion };
+          const bRef = { sketchId: b.sketchId, version: b.sketchVersion };
+          const ok =
+            sameCode(pair.a, aRef) &&
+            sameCode(pair.b, bRef) &&
+            (sameCode(pair.a, releaseRef) || sameCode(pair.b, releaseRef));
+          if (!ok)
+            throw conflict("the draft changed since its last check; run the check again before release");
+        } else {
+          const checkedCode = repos.sketches.version(row.checked.sketchId, row.checked.version)?.code;
+          const releasedCode = repos.sketches.version(body.sketchId, body.sketchVersion)?.code;
+          if (checkedCode === undefined || checkedCode.trim() !== releasedCode?.trim())
+            throw conflict("the draft changed since its last check; run the check again before release");
+        }
       }
       const all = this.ctx.content.capstoneSessionIds(id);
       const missing = all.filter((s) => !row.sessions.includes(s));
@@ -91,48 +127,61 @@ export class CapstoneReleaseService {
       const sessions = [...row.sessions, ...missing];
       for (const s of missing) unlocks.push(...this.d.unlocks.onComplete(s));
 
-      const review = CapstoneReviewSchema.safeParse(repos.tutor.latestReview("capstone", id));
-      const note = review.success && body.includeReviewNote ? review.data.linerNote.trim() : "";
+      const existing = repos.album.trackOfCapstone(id);
+      const latestReviewRow = repos.tutor.reviewsOf("capstone", id)[0] ?? null;
+      const parsedReview =
+        latestReviewRow === null ? null : CapstoneReviewSchema.safeParse(latestReviewRow.review);
+      const reviewJson = parsedReview?.success ? stableJson(parsedReview.data) : null;
+      const existingVersions = existing === null ? [] : repos.album.versions(existing.id);
+      const reviewAlreadyAttached =
+        latestReviewRow !== null &&
+        reviewJson !== null &&
+        existingVersions.some((v) => {
+          if (v.review === null || stableJson(v.review) !== reviewJson) return false;
+          const cid = repos.album.reviewConversation(v.trackId, v.version);
+          return cid === null || cid === latestReviewRow.conversationId;
+        });
+      const attachReview =
+        latestReviewRow !== null && parsedReview?.success && !reviewAlreadyAttached
+          ? { data: parsedReview.data, conversationId: latestReviewRow.conversationId }
+          : null;
       // A revealed check is named in the liner notes (contracts §6.6), once.
       const revealed = (this.d.capstoneSessions?.revealedLines(id) ?? []).filter(
         (l) => !body.linerNotesMd.includes(l),
       );
-      const own = [body.linerNotesMd.trimEnd(), ...revealed].filter((x) => x !== "").join("\n\n");
-      // The app may already have appended the review's note (the release dialog does): never twice.
-      const linerNotesMd = note === "" || own.includes(note) ? own : `${own}\n\n${note}`.trim();
+      const linerNotesMd = [body.linerNotesMd.trimEnd(), ...revealed].filter((x) => x !== "").join("\n\n");
       const version = {
         sketchId: body.sketchId,
         sketchVersion: body.sketchVersion,
         linerNotesMd,
         theoryTags: body.theoryTags,
         attribution: null,
-        includeReviewNote: body.includeReviewNote,
+        includeReviewNote: attachReview !== null && body.includeReviewNote,
       };
-      const existing = repos.album.trackOfCapstone(id);
-      // The same release sent twice (a retried request, a second tab) is not a revision: when the track's
-      // current version already is this sketch version with these notes and tags, nothing new is made.
-      if (existing !== null && row.status === "released") {
-        const current = this.d.library.track(existing.id);
-        const latest = current.versions.find((v) => v.version === current.currentVersion);
-        if (
-          latest !== undefined &&
-          latest.sketchId === body.sketchId &&
-          latest.sketchVersion === body.sketchVersion &&
-          latest.linerNotesMd === linerNotesMd &&
-          JSON.stringify(latest.theoryTags) === JSON.stringify(body.theoryTags)
-        ) {
+      const first = row.status !== "released";
+      if (existing !== null && !first) {
+        const latest = repos.album.version(existing.id, existing.currentVersion);
+        const matches = (v: AlbumTrackVersion | null, draft: SketchRef) =>
+          v !== null &&
+          sameSketch(v, draft) &&
+          v.linerNotesMd === linerNotesMd &&
+          JSON.stringify(v.theoryTags) === JSON.stringify(body.theoryTags);
+        // Either editor can submit AC1. A retry from A must match both adjacent versions, since B is last.
+        const retryFromA =
+          a &&
+          b &&
+          sameSketch(body, a) &&
+          matches(latest, b) &&
+          matches(repos.album.version(existing.id, existing.currentVersion - 1), a);
+        if (matches(latest, body) || retryFromA) {
           // Only where the track sits may differ (Oak 2.0 W4 F6): no new version for it.
           if (body.shelved !== undefined) repos.album.setShelved(existing.id, body.shelved);
           return { trackId: existing.id, unlocks, canDo: [] as CanDoEntry[] };
         }
       }
-      // Wave 7 (content-kit `CapstoneDef.versions`, AC1): a two-version capstone is released as ONE album track
-      // holding both versions, version one first (track version 1) and version two after it (track version 2).
-      const drafts = this.d.capstoneSessions?.versions(id) ?? null;
-      const both =
-        existing === null && drafts !== null && drafts.every((v) => v.draft !== null)
-          ? drafts.map((v) => v.draft as { sketchId: string; sketchVersion: number })
-          : null;
+      // Restarting the course keeps the album. Append this run's A then B to the same track on first release.
+      const both = (first || existing === null) && a && b;
+      const initial = both ? { ...version, ...a, includeReviewNote: false } : version;
       let track =
         existing === null
           ? this.d.library.createTrack({
@@ -140,20 +189,18 @@ export class CapstoneReleaseService {
               side: this.sideOf(id),
               title: body.title,
               flavour: body.flavour,
-              ...version,
-              ...(both === null ? {} : (both[0] as { sketchId: string; sketchVersion: number })),
+              ...initial,
             })
-          : this.d.library.addTrackVersion(existing.id, version);
-      if (both !== null)
-        for (const d of both.slice(1)) track = this.d.library.addTrackVersion(track.id, { ...version, ...d });
-      if (review.success) repos.album.setReview(track.id, track.currentVersion, review.data);
+          : this.d.library.addTrackVersion(existing.id, initial);
+      if (both) track = this.d.library.addTrackVersion(track.id, { ...version, ...b });
+      if (attachReview !== null)
+        repos.album.setReview(track.id, track.currentVersion, attachReview.data, attachReview.conversationId);
       // Oak 2.0 W4 F6: `true` puts the track on the Shelf, `false` on the album, absent keeps where it is (a first
       // release: the album). The release itself is unchanged: released, unlocks, can-dos, the side's count.
       if (body.shelved !== undefined && body.shelved !== (track.shelved === true)) {
         repos.album.setShelved(track.id, body.shelved);
         track = this.d.library.track(track.id);
       }
-      const first = row.status !== "released";
       repos.capstones.save({
         ...row,
         status: "released",
@@ -170,10 +217,11 @@ export class CapstoneReleaseService {
       if (first) {
         unlocks.push(...this.d.unlocks.onComplete(id));
         canDo = this.d.cando.evaluate({ sourceId: id, evidence: { kind: "track", id } });
-        // The last piece of the core: the instant is kept; the session's Coda carries the moment (`sessions.end`).
-        this.d.tracks?.syncCore(
-          body.sessionId !== null && repos.sessions.get(body.sessionId) !== null ? body.sessionId : null,
-        );
+        // The last piece of the core / whole course: the instant is kept; the session's Coda carries the moment (`sessions.end`).
+        const sid =
+          body.sessionId !== null && repos.sessions.get(body.sessionId) !== null ? body.sessionId : null;
+        this.d.tracks?.syncCore(sid);
+        this.d.tracks?.syncWhole(sid);
       }
       return { trackId: track.id, unlocks, canDo };
     });

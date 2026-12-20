@@ -76,7 +76,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "U07.L05",
-  version: 4,
+  version: 7,
   title: "Leaning & Holding",
   objective:
     "I can make a tune lean: a note outside the chord on the strong beat, held over or leapt to, that falls a step into the chord.",
@@ -124,12 +124,12 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Play both cards: two bars, IV then V. Over V, one tune goes to B at once; the other holds the C into the new bar before it falls to B. Pick the card that makes the G chord wait.",
+          "Both cards move from F to G. Which melody holds C across the chord change before falling to B?",
         skills: [{ skill: "M05", w: 1 }],
         hints: ladder(
-          "In which card does the second chord sound settled the moment it arrives?",
-          "B is a note of the G chord; C is not. Listen to beat 1 of the second bar in each card.",
-          "Play card 2 and hum along with the tune: does the C still sound when the chord changes?",
+          "Sing the high C with the tune. Keep it going as the second bar starts.",
+          "Listen for the moment the piano moves down a half step. Does that happen with the chord change or after it?",
+          "Listen to beat 1 of bar 2. If you still hear C, the B is yet to come.",
         ),
         stimulus: { src: "code", code: HELD, bars: 2, showCode: false },
         cue: { context: "none", countInBars: 0, click: false, replays: -1 },
@@ -137,15 +137,15 @@ export default defineLesson({
           ui: "choice",
           layout: "audio-cards",
           options: [
-            { id: "straight", label: "B at once", audio: STRAIGHT },
-            { id: "held", label: "C held, then B", audio: HELD },
+            { id: "straight", label: "Card A", audio: STRAIGHT, audioBars: 2 },
+            { id: "held", label: "Card B", audio: HELD, audioBars: 2 },
           ],
         },
         correct: { choice: ["held"] },
         // The catalog's `id.wrong` names the option ids.
         feedbackText: {
           "id.wrong":
-            "The lean is in the second card: the C stays while the chord changes to G, rubs, then falls to B. Play both again.",
+            "Not that one. Hum the high C as bar 2 begins: listen for whether the tune drops right on the chord change or holds C over it before stepping down.",
         },
         tests: [
           { name: "held", response: { answer: { choice: ["held"] } }, expect: "pass" },
@@ -189,7 +189,7 @@ export default defineLesson({
             q: "choice",
             prompt: "Which tune note sounds on beat 1 of bar 3, against the G chord?",
             options: [
-              { id: "held-c", label: "C, held over from bar 2: not in the G chord" },
+              { id: "held-c", label: "C held over from bar 2" },
               { id: "b", label: "B, the 3rd of the G chord" },
               { id: "g", label: "G, the root of the G chord" },
             ],
@@ -250,9 +250,9 @@ export default defineLesson({
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         feedbackText: {
           "melody.missing-note":
-            "Bar {bar}, {beatLabel}: note {exp} missing. After the long C, the tune still falls to B on beat 3 of bar 3.",
+            "Bar {bar}, {beatLabel}: a note is missing here. After the held note, the tune still steps down on beat 3 of bar 3.",
           "melody.extra-note":
-            "Bar {bar}, {beatLabel}: extra note {got}. Hold the C as one long note, `7@4`, instead of playing it again.",
+            "Bar {bar}, {beatLabel}: extra note {got}. Hold the bar 2 note across the bar line as one long note instead of playing it again.",
         },
         hints: ladder(
           "Two `@` numbers change: the C in bar 2 and the B after it. Which one needs to last longer, and which one shorter?",
@@ -345,6 +345,7 @@ export default defineLesson({
     {
       id: "S6",
       kind: "ear",
+      earTrials: 6,
       title: "Name the note",
       minutes: 1.25,
       graded: true,
@@ -355,20 +356,20 @@ export default defineLesson({
         version: 1,
         role: "check",
         prompt:
-          "Listen to a one-bar tune over two chords. One note, marked on the staff, is not in its chord. Pick its kind from how the tune reaches it and leaves it: passing tone, neighbour tone, appoggiatura or suspension.",
+          "Listen to a one-bar tune over two chords. One melody note is not in its chord. Pick its kind from how the tune reaches it and leaves it: passing tone, neighbour tone, appoggiatura or suspension.",
         skills: [
           { skill: "M05", w: 0.7 },
           { skill: "M04", w: 0.3 },
         ],
         hints: [
           {
-            text: "Does the marked note fall on a beat, or between beats? Is it there before its chord starts?",
+            text: "Does the note outside the chord fall on a beat, or between beats? Is it there before its chord starts?",
           },
           {
             text: "Held over from the chord before, then down a step: suspension. Leapt to on the beat, then a step: appoggiatura. A step in and a step out: passing or neighbour.",
           },
           {
-            text: "Hear it again, slower, and hum the note before the marked one. Is it the same note, a step away, or further?",
+            text: "Hear it again, slower, and hum the note before the non-chord tone. Is it the same note, a step away, or further?",
             replay: { rate: 0.75 },
           },
           "auto",
@@ -403,9 +404,6 @@ export default defineLesson({
         prompt:
           "Make the tune that ends your song lean at least once. Either hold a note from one bar into the next chord, where it is not a chord tone, or leap to a note outside the chord on beat 1. Then move that note one step down into the chord.",
         skills: [{ skill: "M05", w: 1 }],
-        // The rule's own detail ends "step into a note outside the chord and step on", which describes a
-        // passing tone, not a lean; the same text serves the suggestions, so it says only "not yet".
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
         code: { starter: MAKE_STARTER },
         bars: [4, 8],
         saveAs: "sketch",

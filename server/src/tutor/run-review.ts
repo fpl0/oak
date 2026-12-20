@@ -45,7 +45,7 @@ export async function runReview(
     jsonSchema: reviewJsonSchema(kind),
     submitTool: kind === "capstone" ? "submit_capstone_review" : "submit_transcription_review",
     validate: async (raw, sig) => {
-      const check = await acceptReview(kind, raw, rules, ports.grader, sig);
+      const check = await acceptReview(kind, raw, rules, ports.grader, sig, ctx.music);
       if (check.ok && direct === undefined && session.review === undefined) {
         direct = check.value;
         emit({ type: "review", data: { reviewKind: kind, review: check.value } });

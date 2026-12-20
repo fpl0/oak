@@ -1,29 +1,32 @@
 // One toolbox entry (ux §5.1): what it is and does, the concept behind it, where it is learned and which
-// lessons use it. Unlocked: a live, editable two-bar example in a small Workbench, "Open in Studio" with the
-// example as it is now, and the unlock moment to replay. Locked: the unlock condition and a listen-only teaser
-// (you can hear it, not open it; contracts §3.1 rule 4).
+// lessons use it. Unlocked: an editable pattern and a separate attempt in a small Workbench, "Open in Studio" with the
+// example as it is now, and the unlock moment to replay. A locked tool has a listen-only teaser. Separate
+// four-beat experiments are free Studio previews, including before the corresponding lesson.
 import type { ToolEntry, UnlockableId } from "@oak/content-kit";
-import type { PatternPlayer } from "@oak/strudel";
+import { lintOak } from "@oak/grader";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { clsx } from "clsx";
-import { ChevronLeft, Lock, NotebookPen, Play, Sparkles, Square } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { ChevronLeft, Copy, Lock, NotebookPen, Play, Sparkles, Square } from "lucide-react";
+import { type ReactNode, useState } from "react";
 import { useContent } from "../lib/content.ts";
 import { lessonTitles } from "../lib/content-model.ts";
 import { formatDate } from "../lib/format.ts";
 import { usePageTitle } from "../lib/nav.ts";
-import { getOak } from "../lib/oak.ts";
-import { useCourseProgress, useSketchCreate, useSketches, useUnlocks } from "../lib/queries.ts";
+import { peekOak } from "../lib/oak.ts";
+import { useCourseProgress, useSketches, useUnlocks } from "../lib/queries.ts";
+import { useShell } from "../lib/shell-store.ts";
+import { usePreview } from "../lib/use-preview.ts";
 import { appWorkbenchServices } from "../lib/workbench-services.ts";
 import { currentSessionId } from "../session/store.ts";
 import { InlineCodeText } from "../session/today/SideOffer.tsx";
-import { writeLength } from "../studio/draft.ts";
+import { studioLint } from "../studio/model.ts";
 import { useUnlockedSet } from "../studio/queries.ts";
-import { starterSong, templateSketchBody, templateTitle } from "../studio/templates.ts";
+
+import { useStartSketch } from "../studio/use-start-sketch.ts";
 import { Button, buttonClass } from "../ui/kit/Button.tsx";
 import { Card, Chip, EmptyState, Page } from "../ui/kit/basics.tsx";
 import { Dialog } from "../ui/kit/Dialog.tsx";
-import { LoadingState } from "../ui/kit/QueryState.tsx";
+import { ErrorState, LoadingState } from "../ui/kit/QueryState.tsx";
 import { toast } from "../ui/kit/Toast.tsx";
 import { shownConcept, shownToolMeaning, shownToolLabel as toolLabel } from "./label.ts";
 import "../workbench/index.ts";
@@ -31,40 +34,54 @@ import { errorWords } from "../lib/error-words.ts";
 import type { PanelId } from "../workbench/panels.ts";
 import { ServicesGate } from "../workbench/ServicesGate.tsx";
 import { Workbench } from "../workbench/Workbench.tsx";
-import { toolDemo } from "./demos.ts";
 import { FeatureGlimpse } from "./Glimpse.tsx";
 import { glimpseOf } from "./glimpse.ts";
+import { featureDestination, startFromTool, toolClip, toolMaterial, unlockExample } from "./material.ts";
 import {
   courseSort,
   demoBars,
-  demoKey,
-  demoMeter,
   KIND_LABEL,
   sitesOf,
   siteText,
   siteTitle,
-  toolSketchBody,
   unlockText,
   usedInGroups,
 } from "./model.ts";
+import { experiment, hasPattern, memoryPrompt, memoryStart } from "./practice.ts";
+import { SoundPattern } from "./SoundPattern.tsx";
 import { creditText, packSoundOf, soundIndex, useSoundCredits } from "./sound-credits.ts";
+import { soundPattern } from "./sound-pattern.ts";
 import { UnlockMoment } from "./UnlockMoment.tsx";
 import { useToolUsage } from "./usage.ts";
+import { useUnlockPreview } from "./use-unlock-preview.ts";
+
+function Placeholder({ children }: { children: ReactNode }) {
+  usePageTitle("Toolbox");
+  return <Page width="narrow">{children}</Page>;
+}
 
 export function ToolPage({ toolId }: { toolId: string }) {
   const content = useContent();
   const unlocks = useUnlocks();
   const tool = content.data?.toolbox.find((t) => t.id === toolId);
-  usePageTitle(tool ? toolLabel(tool).text : "Toolbox");
-  if (content.isPending)
+  if ((content.isError && !content.data) || (unlocks.isError && !unlocks.data)) {
+    const failed = content.isError && !content.data ? content : unlocks;
     return (
-      <Page width="narrow">
+      <Placeholder>
+        <BackLink />
+        <ErrorState error={failed.error} onRetry={() => void failed.refetch()} />
+      </Placeholder>
+    );
+  }
+  if (content.isPending || unlocks.isPending)
+    return (
+      <Placeholder>
         <LoadingState label="Opening the tool" />
-      </Page>
+      </Placeholder>
     );
   if (!tool)
     return (
-      <Page width="narrow">
+      <Placeholder>
         <BackLink />
         <h1 className="sr-only">Toolbox</h1>
         <EmptyState
@@ -77,7 +94,7 @@ export function ToolPage({ toolId }: { toolId: string }) {
         >
           “{toolId}” is not one of Oak's tools. The toolbox lists every one, unlocked or not.
         </EmptyState>
-      </Page>
+      </Placeholder>
     );
   const unlock = unlocks.data?.items.find((u) => u.itemId === tool.id) ?? null;
   return <ToolDetail key={tool.id} tool={tool} unlockedAt={unlock?.unlockedAt ?? null} />;
@@ -100,6 +117,8 @@ function ToolDetail({ tool, unlockedAt }: { tool: ToolEntry; unlockedAt: string 
   const usage = useToolUsage();
   const open = unlockedAt !== null;
   const [replay, setReplay] = useState(false);
+  const [memory, setMemory] = useState(false);
+  usePageTitle(memory ? "Write from memory" : toolLabel(tool).text);
   const progress = useCourseProgress();
   const coreOrder = content.data?.syllabus?.defaultOrder ?? [];
   const lessons = courseSort(
@@ -110,8 +129,8 @@ function ToolDetail({ tool, unlockedAt }: { tool: ToolEntry; unlockedAt: string 
   const done = new Set(
     (progress.data?.lessons ?? []).filter((l) => l.status === "completed").map((l) => l.lessonId as string),
   );
-  const hasDemo =
-    tool.catalog.demo.trim() !== "" || toolDemo(tool.id) !== null || starterSong(tool.id) !== null;
+  const source = toolMaterial(tool);
+  const destination = featureDestination(tool.id);
 
   return (
     <Page width="narrow">
@@ -119,11 +138,14 @@ function ToolDetail({ tool, unlockedAt }: { tool: ToolEntry; unlockedAt: string 
       <header className="mb-5">
         <p className="text-sm text-text-2">{KIND_LABEL[tool.kind]}</p>
         <h1
-          className={clsx("mt-0.5 flex items-center gap-2 text-h2", toolLabel(tool).mono && "font-mono")}
+          className={clsx(
+            "mt-0.5 flex items-center gap-2 text-h2 [overflow-wrap:anywhere]",
+            !memory && toolLabel(tool).mono && "font-mono",
+          )}
           data-testid="tool-name"
         >
           {open ? null : <Lock aria-label="locked" className="size-5 text-text-3" />}
-          {toolLabel(tool).text}
+          {memory ? "Write from memory" : toolLabel(tool).text}
         </h1>
         <p className="mt-2 flex flex-wrap gap-2">
           {open ? (
@@ -133,30 +155,47 @@ function ToolDetail({ tool, unlockedAt }: { tool: ToolEntry; unlockedAt: string 
           )}
           {tool.audible === false ? <Chip tone="issue">Not audible in this sound pack</Chip> : null}
         </p>
-        {tool.kind === "sound" ? <SoundCreditLine signature={tool.catalog.signature} /> : null}
+        {!memory && tool.kind === "sound" ? <SoundCreditLine signature={tool.catalog.signature} /> : null}
       </header>
 
       <div className="flex flex-col gap-4">
-        <Card className="p-4">
-          <h2 className="mb-1 font-sans text-sm font-semibold text-text-2">
-            {open ? "Why it's in your toolbox" : "The idea behind it"}
-          </h2>
-          <p className="text-text">{capitalised(shownConcept(tool))}.</p>
-          <h2 className="mt-4 mb-1 font-sans text-sm font-semibold text-text-2">What it does</h2>
-          <p className="whitespace-pre-wrap">
-            <InlineCodeText text={shownToolMeaning(tool)} />
-          </p>
-          {/* An app feature has no code signature (its catalog row repeats its name): nothing to show. */}
-          {tool.catalog.signature !== tool.code || !["feature", "lens", "template"].includes(tool.kind) ? (
-            <>
-              <h2 className="mt-4 mb-1 font-sans text-sm font-semibold text-text-2">Signature</h2>
-              <code className="font-mono">{tool.catalog.signature}</code>
-            </>
-          ) : null}
-        </Card>
+        {!memory && (
+          <Card className="p-4">
+            <h2 className="mb-1 font-sans text-sm font-semibold text-text-2">
+              {open ? "Why it's in your toolbox" : "The idea behind it"}
+            </h2>
+            <p className="text-text">{capitalised(shownConcept(tool))}.</p>
+            <h2 className="mt-4 mb-1 font-sans text-sm font-semibold text-text-2">What it does</h2>
+            <p className="whitespace-pre-wrap">
+              <InlineCodeText text={shownToolMeaning(tool)} />
+            </p>
+            {/* An app feature has no code signature (its catalog row repeats its name): nothing to show. */}
+            {tool.catalog.signature !== tool.code || !["feature", "lens", "template"].includes(tool.kind) ? (
+              <>
+                <h2 className="mt-4 mb-1 font-sans text-sm font-semibold text-text-2">Signature</h2>
+                <code className="font-mono [overflow-wrap:anywhere]">{tool.catalog.signature}</code>
+              </>
+            ) : null}
+          </Card>
+        )}
 
-        {open && hasDemo ? (
-          <LiveExample tool={tool} />
+        {!memory && soundPattern(tool.id) && <PatternPreview tool={tool} />}
+
+        {open && (destination || source.band) ? (
+          <Card className="flex flex-col items-start gap-3 p-4">
+            {source.band && <p>{source.demo?.hint}</p>}
+            {destination ? (
+              <Link {...destination.link} className={buttonClass("primary", "sm")}>
+                {destination.label}
+              </Link>
+            ) : (
+              <Link to="/studio" search={{ try: tool.id }} className={buttonClass("primary", "sm")}>
+                Play with the Band
+              </Link>
+            )}
+          </Card>
+        ) : open && source.code.trim() ? (
+          <LiveExample tool={tool} memory={memory} setMemory={setMemory} />
         ) : !open ? (
           <LockedTeaser tool={tool} titles={titles} />
         ) : null}
@@ -168,13 +207,26 @@ function ToolDetail({ tool, unlockedAt }: { tool: ToolEntry; unlockedAt: string 
             {sitesOf(tool).map((s, i) => (
               <span key={s}>
                 {i > 0 ? " or " : null}
-                <span title={siteText(s, titles)}>{siteTitle(s, titles)}</span>
+                {done.has(s) && /^[A-Z]+\d*\.L\d+$/.test(s) ? (
+                  <Link
+                    to="/learn/$lessonId"
+                    params={{ lessonId: s }}
+                    title={siteText(s, titles)}
+                    className="text-link underline-offset-2 hover:underline"
+                  >
+                    {siteTitle(s, titles)}
+                  </Link>
+                ) : (
+                  <span title={siteText(s, titles)}>{siteTitle(s, titles)}</span>
+                )}
               </span>
             ))}
             .
           </p>
           {usage.isPending ? (
             <p className="mt-1 text-sm text-text-3">Looking through the lessons…</p>
+          ) : usage.isError ? (
+            <p className="mt-1 text-sm text-text-3">Couldn’t check other lessons right now.</p>
           ) : lessons.length > 0 ? (
             <UsedIn
               lessons={lessons}
@@ -190,7 +242,13 @@ function ToolDetail({ tool, unlockedAt }: { tool: ToolEntry; unlockedAt: string 
 
         {open ? (
           <div className="flex flex-wrap gap-2">
-            <Button icon={<Sparkles aria-hidden className="size-4" />} onClick={() => setReplay(true)}>
+            <Button
+              icon={<Sparkles aria-hidden className="size-4" />}
+              onClick={() => {
+                peekOak()?.stopAll();
+                setReplay(true);
+              }}
+            >
               Replay the unlock moment
             </Button>
           </div>
@@ -204,7 +262,12 @@ function ToolDetail({ tool, unlockedAt }: { tool: ToolEntry; unlockedAt: string 
         className="w-[min(94vw,40rem)]"
       >
         {replay ? (
-          <UnlockMoment toolIds={[tool.id]} onDone={() => setReplay(false)} markSeen={false} />
+          <UnlockMoment
+            toolIds={[tool.id]}
+            onDone={() => setReplay(false)}
+            markSeen={false}
+            autoPlay="replay"
+          />
         ) : null}
       </Dialog>
     </Page>
@@ -333,6 +396,9 @@ const FEATURE_DEMOS: Record<string, { panels?: Partial<Record<PanelId, boolean>>
     panels: { circle: true },
     hint: "Choose a key on the ring to hear this code in it; nothing in the code changes until you press Use. Shift+C opens it anywhere.",
   },
+  "tb.feature.chord-symbols": {
+    hint: "Read the chord names on the roll and above the staff. Hum the lowest note as each name changes. Shift+H toggles the names.",
+  },
   "tb.feature.grand-staff": {
     hint: "The chords sit on the treble staff and the bass track on the bass clef below; middle C lies between the two.",
   },
@@ -374,36 +440,46 @@ const CHORD_TOOLS = new Set([
   "snd.pad",
 ]);
 
-/** A small Workbench with the tool's two-bar example: editable, played and drawn like any other code. */
-function LiveExample({ tool }: { tool: ToolEntry }) {
+/** Keep edits to the example and the independent attempt separate. Remounting the editor
+ * also stops its transport and keeps undo from leaking example text into an empty attempt. */
+function LiveExample({
+  tool,
+  memory,
+  setMemory,
+}: {
+  tool: ToolEntry;
+  memory: boolean;
+  setMemory(v: boolean): void;
+}) {
   const navigate = useNavigate();
-  const create = useSketchCreate();
+  const create = useStartSketch();
   const { unlocked } = useUnlockedSet();
-  // Waves 5 and 6: the tools of U08–U17 and A1 play inside a short groove (demos.ts), with their panel or probe.
-  // A Studio template plays its starter song (studio/templates.ts), and starts a sketch from it.
-  const song = starterSong(tool.id);
-  const wave5 = toolDemo(tool.id) ?? (song ? { code: song.code, bars: song.bars, hint: song.hint } : null);
-  const demo = wave5?.code ?? tool.catalog.demo;
-  const [code, setCode] = useState(demo);
-  const meter = song?.meter ?? wave5?.meter ?? demoMeter(demo);
-  const key = (song?.key ?? demoKey(demo)) as { tonic: string; mode: "major" } | null;
+  const { song, demo: example, code: demo, meter, key, bars } = toolMaterial(tool);
+  const [editable, setEditable] = useState(demo);
+  const [attempt, setAttempt] = useState(() => memoryStart(tool, demo));
+  const code = memory ? attempt : editable;
+  const prompt = memoryPrompt(tool);
+  const reference = usePreview();
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(code);
+      toast.success("Pattern copied");
+    } catch {
+      toast.info("Select the code in the editor and copy it with your keyboard.");
+    }
+  };
   const sketches = useSketches();
   // A feature's page shows the feature at work: roll and staff side by side, its panel open, its lens switch.
   const feature =
-    FEATURE_DEMOS[tool.id] ?? (wave5?.panels ? { panels: wave5.panels, hint: wave5.hint } : null);
-  const chordTool = CHORD_TOOLS.has(tool.id) || (wave5 !== null && !feature);
+    FEATURE_DEMOS[tool.id] ?? (example?.panels ? { panels: example.panels, hint: example.hint } : null);
+  const chordTool = CHORD_TOOLS.has(tool.id) || (example !== null && !feature);
 
   const openInStudio = async () => {
+    reference.stop();
     try {
-      const body = song
-        ? templateSketchBody(
-            { ...song, code },
-            templateTitle(song.name, sketches.data?.items ?? []),
-            currentSessionId(),
-          )
-        : toolSketchBody(tool, code, wave5?.meter);
-      const saved = await create.mutateAsync({ body });
-      if (song) writeLength(saved.sketch.id, song.bars);
+      const saved = await create.mutateAsync(
+        startFromTool(tool, sketches.data?.items ?? [], currentSessionId(), code),
+      );
       void navigate({ to: "/studio/$sketchId", params: { sketchId: saved.sketch.id } });
     } catch (e) {
       toast.error("Couldn't open it in the Studio", errorWords(e));
@@ -414,28 +490,58 @@ function LiveExample({ tool }: { tool: ToolEntry }) {
     <Card className="flex flex-col gap-3 p-4" data-testid="tool-example">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="font-sans text-sm font-semibold text-text-2">
-          {song ? "Hear it: press Play" : "Try it: change a number and press Run"}
+          {memory
+            ? "Your version"
+            : song
+              ? "Press Play to hear the song"
+              : "Play the example and try a change"}
         </h2>
-        <Button
-          variant="primary"
-          size="sm"
-          icon={<NotebookPen aria-hidden className="size-4" />}
-          loading={create.isPending}
-          onClick={() => void openInStudio()}
-          data-testid="open-in-studio"
-        >
-          {song ? "Start a sketch from it" : "Open in Studio"}
-        </Button>
+        {prompt && (
+          <Button
+            size="sm"
+            disabled={create.isPending}
+            onClick={() => {
+              reference.stop();
+              reference.clearError();
+              setMemory(!memory);
+            }}
+          >
+            {memory ? "Back to example" : hasPattern(attempt) ? "Back to my version" : "Try from memory"}
+          </Button>
+        )}
       </div>
-      {feature || wave5 ? (
-        <p className="text-sm text-text-2" data-testid="tool-hint">
-          {feature?.hint ?? wave5?.hint}
-        </p>
-      ) : null}
+      <p className="text-sm text-text-2" data-testid="tool-hint">
+        {memory ? prompt : (feature?.hint ?? example?.hint ?? experiment(tool))}
+      </p>
+      {(memory || editable !== demo) && (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            size="sm"
+            aria-pressed={!!reference.playing}
+            icon={
+              reference.playing ? (
+                <Square aria-hidden className="size-3.5" />
+              ) : (
+                <Play aria-hidden className="size-3.5" />
+              )
+            }
+            onClick={() => void reference.toggle(toolClip(tool, "reference"))}
+          >
+            {reference.loading ? "Cancel" : reference.playing ? "Stop original" : "Hear original"}
+          </Button>
+          <span className="text-sm text-text-2">Use Play to hear your version.</span>
+          {reference.error && (
+            <p role="alert" className="text-sm text-danger">
+              {reference.error}
+            </p>
+          )}
+        </div>
+      )}
       <ServicesGate load={appWorkbenchServices} auto>
         <Workbench
-          id={`tool${tool.id.replace(/[^a-z0-9]/gi, "").slice(-12)}`}
-          code={demo}
+          id={`tool${tool.id.replace(/[^a-z0-9]/gi, "")}`}
+          key={memory ? "attempt" : "example"}
+          code={code}
           {...(feature
             ? {
                 variant: "compact" as const,
@@ -446,8 +552,8 @@ function LiveExample({ tool }: { tool: ToolEntry }) {
             : chordTool
               ? { variant: "compact" as const, views: ["roll"] as "roll"[] }
               : { variant: "mini" as const })}
-          lessonCtx={{ key, meter, defaultBpm: 90, loopBars: wave5?.bars ?? demoBars(demo) }}
-          {...(wave5?.probes ? { probeKinds: wave5.probes } : {})}
+          lessonCtx={{ key, meter, defaultBpm: 90, loopBars: Math.max(bars, demoBars(code)) }}
+          {...(example?.probes ? { probeKinds: example.probes } : {})}
           lint={{
             profile: "studio",
             unlocked: unlocked as ReadonlySet<UnlockableId>,
@@ -455,9 +561,39 @@ function LiveExample({ tool }: { tool: ToolEntry }) {
             meter,
             key,
           }}
-          onChange={setCode}
+          onChange={memory ? setAttempt : setEditable}
+          onPlaybackChange={(playing) => {
+            if (playing) {
+              reference.stop();
+              useShell.getState().nowPlaying?.stop();
+            }
+          }}
         />
       </ServicesGate>
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {(memory || editable !== demo) && (
+          <span className="mr-auto text-sm text-text-2">Open in Studio to keep this version.</span>
+        )}
+        <Button
+          size="sm"
+          icon={<Copy aria-hidden className="size-4" />}
+          disabled={!hasPattern(code)}
+          onClick={() => void copy()}
+        >
+          Copy pattern
+        </Button>
+        <Button
+          variant="primary"
+          size="sm"
+          icon={<NotebookPen aria-hidden className="size-4" />}
+          disabled={!hasPattern(code)}
+          loading={create.isPending}
+          onClick={() => void openInStudio()}
+          data-testid="open-in-studio"
+        >
+          {song ? "Start a sketch from it" : "Open in Studio"}
+        </Button>
+      </div>
     </Card>
   );
 }
@@ -483,51 +619,38 @@ function lockedNote(tool: ToolEntry, titles: ReadonlyMap<string, string>): strin
   }
 }
 
-/** Locked: the condition, and the example to hear (not to open). */
-function LockedTeaser({ tool, titles }: { tool: ToolEntry; titles: ReadonlyMap<string, string> }) {
-  const [playing, setPlaying] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const player = useRef<PatternPlayer | null>(null);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const stop = () => {
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = null;
-    player.current?.stop();
-    setPlaying(false);
-  };
-  const hear = async () => {
-    if (playing) return stop();
-    setBusy(true);
+function PatternPreview({ tool }: { tool: ToolEntry }) {
+  const navigate = useNavigate();
+  const create = useStartSketch();
+  const content = useContent();
+  const sketches = useSketches();
+  const open = async (code: string) => {
     try {
-      const oak = await getOak();
-      await oak.unlock();
-      player.current ??= oak.createPatternPlayer();
-      const out = await player.current.load(starterSong(tool.id)?.code ?? tool.catalog.demo, {
-        bars: starterSong(tool.id)?.bars ?? 2,
-        cps: 0,
-        lint: { profile: "content", unlocked: new Set(), allowPreview: true, meter: "4/4", key: null },
+      const { body } = startFromTool(tool, sketches.data?.items ?? [], currentSessionId(), code);
+      // Like a Studio starter, the supplied tools are previews for this sketch only.
+      const preview = lintOak(
+        code,
+        studioLint(new Set(), body.meter ?? "4/4", body.key),
+        content.data?.toolbox ?? [],
+      );
+      const saved = await create.mutateAsync({
+        body: { ...body, flags: { ...body.flags, previewTools: [...preview.locked] } },
+        bars: 1,
       });
-      if (!out.ok) {
-        toast.info("This example cannot play here");
-        return;
-      }
-      await player.current.play();
-      setPlaying(true);
-      const cps = oak.transport.cps() || 0.5;
-      timer.current = setTimeout(stop, Math.min(8000, (2 / cps) * 1000));
+      void navigate({ to: "/studio/$sketchId", params: { sketchId: saved.sketch.id } });
     } catch (e) {
-      toast.error("Sound did not start", errorWords(e));
-    } finally {
-      setBusy(false);
+      toast.error("Couldn't open the experiment in Studio", errorWords(e));
     }
   };
-  useEffect(
-    () => () => {
-      if (timer.current) clearTimeout(timer.current);
-      player.current?.dispose();
-    },
-    [],
-  );
+  return <SoundPattern toolId={tool.id} onOpen={(code) => void open(code)} opening={create.isPending} />;
+}
+
+/** Locked: the condition, and the example to hear (not to open). */
+function LockedTeaser({ tool, titles }: { tool: ToolEntry; titles: ReadonlyMap<string, string> }) {
+  const { code, song } = unlockExample(tool);
+  const preview = useUnlockPreview();
+  const playing = !!preview.playing;
+  const active = playing || preview.loading;
   return (
     <Card className="border-dashed p-4" data-testid="tool-locked">
       <h2 className="mb-1 font-sans text-sm font-semibold text-text-2">Not in your toolbox yet</h2>
@@ -541,24 +664,24 @@ function LockedTeaser({ tool, titles }: { tool: ToolEntry; titles: ReadonlyMap<s
         <p className="mt-1 text-sm text-text-2">{lockedNote(tool, titles)}</p>
       ) : null}
       {/* A lens is something to see: an audio-only teaser would play sound and show nothing of it. */}
-      {(tool.catalog.demo.trim() || starterSong(tool.id)) && tool.kind !== "lens" ? (
+      {code.trim() && tool.kind !== "lens" ? (
         <div className="mt-3">
           <Button
             size="sm"
-            loading={busy}
             icon={
-              playing ? (
-                <Square aria-hidden className="size-3.5" />
-              ) : (
-                <Play aria-hidden className="size-3.5" />
-              )
+              active ? <Square aria-hidden className="size-3.5" /> : <Play aria-hidden className="size-3.5" />
             }
-            aria-pressed={playing}
-            onClick={() => void hear()}
+            aria-pressed={active}
+            onClick={() => (active ? preview.stop() : preview.play(tool))}
             data-testid="teaser"
           >
-            {playing ? "Stop" : starterSong(tool.id) ? "Hear it" : "Hear an example"}
+            {preview.loading ? "Cancel" : playing ? "Stop" : song ? "Hear it" : "Hear an example"}
           </Button>
+          {preview.error && (
+            <p role="alert" className="mt-2 text-sm text-danger">
+              {preview.error}
+            </p>
+          )}
         </div>
       ) : null}
     </Card>

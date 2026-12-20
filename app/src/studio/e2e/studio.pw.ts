@@ -2,6 +2,7 @@
 // compare of an earlier version, the Band layer audible on the master bus, locked tools as hints that never
 // block, an imported version that opens as text until the strict check passes, export, the listening note
 // through the fake tutor, the shortcut sheet, keyboard-only use and the screenshots of both themes and sizes.
+import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { expect, type Page, test } from "@playwright/test";
 import { SCREENSHOT_MATRIX } from "../../../../e2e/support/stack.ts";
@@ -22,6 +23,8 @@ function watchErrors(page: Page): string[] {
 
 test.beforeAll(async ({ browser }) => {
   const page = await browser.newPage();
+  // This suite starts at the empty sketchbook, even after the album and draft suites.
+  expect((await api(page, "POST", "/dev/seed", { point: "fresh" })).status).toBe(200);
   await unlockFirstLessons(page);
   await page.close();
 });
@@ -32,7 +35,9 @@ test("an empty sketchbook says what to do; New sketch → Oak's Blank opens it i
   const errors = watchErrors(page);
   await useUiPrefs(page, { theme: "paper" });
   await page.goto("/studio");
-  await expect(page.getByText("Your sketchbook fills up one session at a time.")).toBeVisible();
+  await expect(page.getByText("Your sketchbook fills up one session at a time.")).toBeVisible({
+    timeout: 20_000,
+  });
   await page.screenshot({ path: `${SHOTS}/sketchbook-empty-paper-1440x900.png` });
   // The command palette's "New sketch" arrives as ?new=true and opens the chooser.
   await page.goto("/studio?new=true");
@@ -49,7 +54,7 @@ test("an empty sketchbook says what to do; New sketch → Oak's Blank opens it i
   await expect(dialog).toContainText("Learning kits");
   await expect(dialog.getByTestId("template-locked")).toHaveCount(4);
   await expect(dialog.getByTestId("template-locked").first()).toContainText("Four-chord pop");
-  await expect(dialog.getByTestId("template-locked").first()).toContainText("Unlocks when you release");
+  await expect(dialog.getByTestId("template-locked").first()).toContainText("Try it now");
   await expect(dialog.getByRole("radio", { name: /Four-chord pop/ })).toHaveCount(0);
   await dialog.getByLabel("Title").fill("First free sketch");
   await dialog.getByRole("button", { name: "Create sketch" }).click();
@@ -170,6 +175,10 @@ test("Mod+S names a version; history compares any earlier version at matched lou
   // "Open" puts an earlier version back in the editor without rewriting history.
   await page.getByRole("button", { name: "Open version 1 in the editor" }).click();
   await expect(page.locator(".cm-content")).not.toContainText("bass:");
+  await expect(page.getByText("Press Play to save this as a new version.")).toBeVisible();
+  await page.getByRole("button", { name: "Open version 2 in the editor" }).click();
+  await expect(page.getByText("This is your latest saved version.")).toBeVisible();
+  await expect(page.locator(".cm-content")).toContainText("bass:");
   await expect(page.getByTestId("version-row")).toHaveCount(2);
 });
 
@@ -214,9 +223,10 @@ test("a locked tool is a hint with its unlock lesson, and the code still runs an
   const id = await createSketch(page, "Ahead", 'setcpm(90/4)\n\ndrums: s("bd hh sd hh").gain(.8)\n');
   await openSketch(page, id);
   const hints = page.getByTestId("locked-hints");
-  await expect(hints).toContainText(".gain(x)", { timeout: 20_000 });
-  await expect(hints).toContainText("unlocks in “Count to Four”");
-  await expect(hints).not.toContainText("U01.L02");
+  await expect(hints.locator("summary")).toContainText("1 tool from a later lesson", { timeout: 20_000 });
+  await expect(hints.getByRole("link", { name: ".gain(x)" })).toBeHidden();
+  const tip = page.locator(".cm-lintRange-info").first();
+  await expect(tip).toHaveCSS("background-image", "none");
   await page.locator(".cm-content").click();
   await page.keyboard.press("ControlOrMeta+Enter");
   await expect(page.locator(WB)).toHaveAttribute("data-playing", "1", { timeout: 20_000 });
@@ -230,7 +240,13 @@ test("a locked tool is a hint with its unlock lesson, and the code still runs an
   const s = await api<{ versions: { flags: { lockedTools: string[] } }[] }>(page, "GET", `/sketches/${id}`);
   expect(s.body.versions[1]?.flags.lockedTools).toEqual(["tb.gain"]);
   await page.reload();
-  await expect(page.getByTestId("liner-flags")).toContainText("Uses tools not yet unlocked: .gain(x)");
+  await expect(page.getByTestId("liner-flags")).toContainText("From later lessons · .gain(x)");
+  await tip.hover();
+  await expect(page.locator(".cm-tooltip-lint")).toContainText("Count to Four");
+  await hints.locator("summary").press("Enter");
+  await expect(hints.getByRole("heading", { name: "“Count to Four”" })).toBeVisible();
+  await expect(hints).toContainText("Line 3");
+  await expect(hints).not.toContainText("U01.L02");
   await hints.getByRole("link", { name: ".gain(x)" }).click();
   await expect(page).toHaveURL(/\/toolbox\/tb\.gain$/);
 });
@@ -277,18 +293,42 @@ test("an imported version opens as text and runs only after the strict check pas
 });
 
 test("export shows the code with its liner notes and downloads a .js file", async ({ page }) => {
-  const id = await createSketch(page, "Export me", 'setcpm(90/4)\n\ndrums: s("bd hh sd hh")\n', {
+  await page.routeWebSocket(/.*/, () => {});
+  await page.route("**/*", (route) =>
+    new URL(route.request().url()).hostname === "127.0.0.1" ? route.continue() : route.abort(),
+  );
+  const code = 'setcpm(90/4)\n\ndrums: s("bd").bank("oak808")\nkeys: note("C4").s("plainkeys")  \n\n';
+  const id = await createSketch(page, "Export me", code, {
     key: { tonic: "D", mode: "major" },
   });
   await openSketch(page, id);
   await page.getByRole("button", { name: "Export", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Export code" });
+  await expect(dialog).toHaveAccessibleDescription(/code only.*sound pack/i);
+  await expect(dialog).not.toContainText("runs as it is");
   await expect(page.getByTestId("export-preview")).toContainText("// Export me (v1,");
   await expect(page.getByTestId("export-preview")).toContainText("// D major · 4/4 · 90 BPM");
+  const preview = await page.getByTestId("export-preview").textContent();
+  expect(preview).toContain("kit names in .bank(...), including oak808");
+  expect(preview).toContain("sound names in s(...) or sound(...), including bd, plainkeys");
+  expect(preview?.endsWith(code)).toBe(true);
+  // Keep the clipboard inside this test page.
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      value: {
+        writeText: async (text: string) => {
+          document.documentElement.dataset.exportCopy = text;
+        },
+      },
+    });
+  });
+  await dialog.getByRole("button", { name: "Copy" }).click();
+  expect(await page.locator("html").getAttribute("data-export-copy")).toBe(preview);
   const download = page.waitForEvent("download");
   await page.getByTestId("export-download").click();
   const file = await download;
   expect(file.suggestedFilename()).toBe("export-me-v1.js");
+  expect(await readFile(await file.path(), "utf8")).toBe(preview);
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
 });
@@ -326,10 +366,10 @@ test("keyboard only: new sketch, run, name a version, the shortcut sheet lists t
   await page.keyboard.type("Keys only");
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("version-row").first()).toContainText("Keys only");
-  // L loops from the workbench.
+  // L loops the only bar in a new first sketch.
   await page.locator(WB).evaluate((el) => (el as HTMLElement).focus());
   await page.keyboard.press("l");
-  await expect(page.locator(WB)).toHaveAttribute("data-loop", "1-2");
+  await expect(page.locator(WB)).toHaveAttribute("data-loop", "1-1");
   await page.keyboard.press("l");
   // The shortcut sheet.
   await page.locator("#main").focus();

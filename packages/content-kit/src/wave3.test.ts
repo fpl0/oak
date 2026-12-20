@@ -143,6 +143,11 @@ describe("by-ear transcription", () => {
 describe("passive listening", () => {
   const listen = (o: object) => ({ ...base, kind: "listen", id: "lab", hints: null, items: [], ...o });
   const passive = { family: "fam.int.in-key", level: 2, items: 12, reveal: "with", gapBeats: 2 };
+  test("one comparison can omit the step's Band without affecting other loops", () => {
+    const item = { code: MEL, caption: "c", bars: 1 };
+    expect(parses(listen({ items: [item, { ...item, withoutBand: true }] }))).toBe(true);
+    expect(parses(listen({ items: [{ ...item, withoutBand: "true" }] }))).toBe(false);
+  });
   test("a passive block stands in for the items", () => {
     expect(parses(listen({ passive }))).toBe(true);
     expect(parses(listen({ items: [{ code: MEL, caption: "c", bars: 1 }], passive }))).toBe(true);

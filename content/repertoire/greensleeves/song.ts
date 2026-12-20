@@ -9,7 +9,7 @@
 // transcription differs: bar 16 holds 1 (E), not 5 below; bars 18 and 26 are ♭7 dotted quarter, ♯6 eighth, 5
 // quarter; bar 29 has the passing 2 (F♯), as bar 13 does.
 // Harmony, one chord a bar (Oak's, after the usual accompaniment): i III VII v | i VI V V | i III VII v | i V i i,
-// the refrain III VII VII v | i VI V V | III VII VII v | i V i i.
+// the refrain III III VII v | i VI V V | III III VII v | i V i i.
 import { noteSong } from "../tunes.ts";
 
 export const setting =
@@ -48,10 +48,10 @@ export default noteSong({
     "[e4@2 ~]",
   ],
   harmony: [
-    ...["Em", "G", "D", "Bm", "Em", "C", "B", "B"],
+    ...["Em", "G", "D", "Bm", "Em", "C", "B", { symbol: "B", hold: 2, beats: 3 }],
     ...["Em", "G", "D", "Bm", "Em", "B", "Em", "Em"],
-    ...["G", "D", "D", "Bm", "Em", "C", "B", "B"],
-    ...["G", "D", "D", "Bm", "Em", "B", "Em", "Em"],
+    ...["G", "G", "D", "Bm", "Em", "C", "B", "B"],
+    ...["G", "G", "D", "Bm", "Em", "B", "Em", "Em"],
   ],
   phrases: [
     [1, 4],

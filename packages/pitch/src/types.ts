@@ -12,9 +12,24 @@ import type {
   SwingSpec,
 } from "@oak/content-kit";
 
-/** Analysis geometry shared by the worklet and the graders. */
+/** Analysis geometry shared by the worklet and the graders (44.1–48 kHz base). */
 export const WINDOW_SIZE = 2048;
 export const HOP_SIZE = 512;
+
+function rateScale(sampleRate: number): number {
+  if (!Number.isFinite(sampleRate) || sampleRate <= 0) return 1;
+  return Math.max(1, 2 ** Math.round(Math.log2(Math.max(1, sampleRate / 48000))));
+}
+
+/** Analysis window length in samples for `sampleRate` (2048 at 44.1–48 kHz, 4096 at 88.2–96 kHz, 8192 at 176.4–192 kHz). */
+export function windowSizeFor(sampleRate: number): number {
+  return WINDOW_SIZE * rateScale(sampleRate);
+}
+
+/** Analysis hop length in samples for `sampleRate` (512 at 44.1–48 kHz, 1024 at 88.2–96 kHz, 2048 at 176.4–192 kHz). */
+export function hopSizeFor(sampleRate: number): number {
+  return HOP_SIZE * rateScale(sampleRate);
+}
 
 /** One analysis frame as the worklet posts it. */
 export interface PitchFrame {
@@ -146,8 +161,11 @@ export interface SungNoteResult {
   targetMidi: number;
   /** After octave folding and drift compensation; `null` when the note was missed. */
   sungMidi: number | null;
-  /** Signed error in cents. */
+  /** Signed error used for grading, after any tuning adjustment. */
   cents: number | null;
+  /** When the phrase was re-centred, the octave-folded measurement before that adjustment.
+   * Only for showing or replaying the live take. Stored summaries keep the graded error. */
+  measuredCents?: number;
   /** Voiced share of the target window. */
   coverage: number;
   /** 1, 0.5 or 0 (contracts §8.1 rule 5). */
@@ -208,6 +226,8 @@ export interface TapResult {
   timing: number;
   /** Constant offset in ms (positive = late); forgiven at levels 1 and 2. */
   offsetMs: number;
+  /** Full-take pulse spacing when partial matching could have shifted taps onto neighbouring beats. */
+  spacing?: { tapMs: number; targetMs: number };
   /** Window actually used, ms. */
   windowMs: number;
   /** `tempo: 'free'` only: the learner's tempo over the target tempo (1.1 = 10 % faster). */

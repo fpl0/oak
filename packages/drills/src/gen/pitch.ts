@@ -102,7 +102,8 @@ export const keyboard: Generator = {
     if (ctx.category === "enharmonic") {
       const [name, pc] = ctx.rng.pick(ENHARMONIC);
       const midi = 12 * (octave + 1) + pc;
-      return silentTrial({ midi: [midi] }, cue, { ui: "keyboard", pcOnly: true, prompt: `Click ${name}.` });
+      const shown = name.replace("#", "♯").replace("b", "♭");
+      return silentTrial({ midi: [midi] }, cue, { ui: "keyboard", pcOnly: true, prompt: `Click ${shown}.` });
     }
     const black = ctx.category === "black";
     const pcs = black ? [1, 3, 6, 8, 10] : WHITE;

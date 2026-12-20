@@ -109,7 +109,9 @@ const at4 = (...lines: string[]) => code(...lines);
 
 // S5: a slow line of repeated notes, one sound against a sound per note.
 const SLOW = "<[4 4 4 4] [2 2 2 2] [0 0 0 0] [1 1 1 1]>";
-const COLOUR = code(`mel: n("${SLOW}").scale("A4:minor").s("square piano triangle piano").gain(.5)`);
+const COLOUR = code(
+  `mel: n("${SLOW}").scale("A4:minor").s("square piano triangle piano").lpf(2000).gain(.5)`,
+);
 const PLAIN = code(`mel: n("${SLOW}").scale("A4:minor").s("square").lpf(2000).gain(.5)`);
 
 // S6, the Make: the A2 loop with the line on `mel` and an empty `vox`.
@@ -133,7 +135,7 @@ const HOCKET_RULE: RubricRule = {
 
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
 const NONE = { roll: false, staff: false, keyboard: false } as const;
-const DRUMS = { band: "band.aeolian-4bar", tracks: ["drums"] } as const;
+const DRUMS = { band: "band.aeolian-4bar", tracks: ["drums"], feel: "straight" } as const;
 
 /** Right answers and the book's misses, for S4 (line alone) and the Make (`wrap` adds the loop). */
 const corrections = (wrap: (...lines: string[]) => string): TestCase[] => [
@@ -190,7 +192,7 @@ const corrections = (wrap: (...lines: string[]) => string): TestCase[] => [
 
 export default defineLesson({
   id: "A2.L07",
-  version: 2,
+  version: 5,
   title: "Hocket",
   objective: "One line split across two sounds, note by note.",
   key: { tonic: "A", mode: "minor" },
@@ -212,13 +214,15 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "one-tune-two-sounds",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen to loop 1, a tune on one sound, then loop 2, the same tune passed between two sounds. Listen for whether loop 2 still sounds like one tune.",
+          "Sing the rising and falling tune on one syllable. When the colour changes, listen for a missing note, a doubled note or a change of instrument.",
         skills: [{ skill: "D09", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Tap the piano’s entries in the second take. What plays between them? Follow the rests across the two lines to check for gaps.",
         items: [
           { code: ONE_SOUND, caption: "Loop 1: the tune on one sound.", bars: 4 },
           { code: HOCKET, caption: "Loop 2: the same tune, its notes shared by two sounds.", bars: 4 },
@@ -351,7 +355,7 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Both versions play the same slow tune, each bar one note four times. Pick the version where the repeated notes still seem to move.",
+          "Each bar repeats one pitch four times. In which version does a piano answer the synth on beats 2 and 4?",
         skills: [{ skill: "D09", w: 1 }],
         stimulus: { src: "code", code: COLOUR, bars: 4, showCode: false },
         cue: { context: "none", countInBars: 0, click: false, replays: -1 },
@@ -359,19 +363,19 @@ export default defineLesson({
           ui: "choice",
           layout: "audio-cards",
           options: [
-            { id: "colour", label: "Version A", audio: COLOUR },
-            { id: "plain", label: "Version B", audio: PLAIN },
+            { id: "colour", label: "Version A", audio: COLOUR, audioBars: 4 },
+            { id: "plain", label: "Version B", audio: PLAIN, audioBars: 4 },
           ],
         },
         correct: { choice: ["colour"] },
         hints: ladder(
-          "Listen to one bar of each version: four times the same note. What changes from one to the next?",
-          "In one version every repeat sounds the same. Listen to the other for what is different from note to note.",
-          "Follow the sound of each note, not its pitch.",
+          "Tap four beats as one bar plays. Compare the first two sounds.",
+          "The piano has a sharp start that fades. The synth holds its sound more evenly.",
+          "Listen for the piano on every second tap while the pitch stays the same.",
         ),
         feedbackText: {
           "id.wrong":
-            "In that version every repeat has the same sound. Listen to the other one for the sound changing from note to note.",
+            "Not that version. Play the first bar of each version and listen to beats 2 and 4: does the tone colour stay the same on every beat, or does a piano answer the synth?",
         },
         tests: [
           { name: "the colours", response: { answer: { choice: ["colour"] } }, expect: "pass" },

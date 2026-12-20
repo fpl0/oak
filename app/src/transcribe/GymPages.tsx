@@ -5,6 +5,7 @@
 // again inside two weeks.
 import type { SongId } from "@oak/content-kit";
 import type { ChordSymbolStyle } from "@oak/notation";
+import { bpmToCps } from "@oak/theory";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowLeft } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -157,7 +158,7 @@ function ItemBody({ item }: { item: GymItem }) {
             onRetry={checked || revealed ? tryAgain : null}
             retryFocus={() =>
               document.querySelector<HTMLElement>(
-                '[data-testid="gym-item"] :is([data-testid="chart-cell"], [role="radio"][tabindex="0"], [data-testid="step"])',
+                '[data-testid="gym-item"] :is([data-testid="chart-cell"], [role="radio"][tabindex="0"], input[type="radio"], [data-testid="step"])',
               )
             }
             onContinue={passed ? () => void navigate({ to: "/transcribe" }) : null}
@@ -226,7 +227,6 @@ export function AnalysisPage({ songId }: { songId: string }) {
       </>
     );
   const source = analysisSourceOf(def);
-  const units = def.meter === "3/4" ? 3 : def.meter === "2/4" ? 2 : 4;
   return (
     <div className="flex flex-col gap-4" data-testid="analysis-page" data-song={def.id}>
       <Back />
@@ -236,10 +236,11 @@ export function AnalysisPage({ songId }: { songId: string }) {
       />
       <Card className="p-4">
         <PatternSource
+          key={def.id}
           stimulus={songStimulus(def.answerKey.layers)}
           bars={def.answerKey.bars + (def.pickup ? 1 : 0)}
           pickup={def.pickup !== undefined}
-          cps={def.bpm / 60 / units}
+          cps={bpmToCps(def.bpm, def.meter)}
           meter={def.meter}
           feel={def.swing ? "swing" : "straight"}
           preload={["piano", "upright", "rd", "bd", "sd"]}
@@ -249,7 +250,7 @@ export function AnalysisPage({ songId }: { songId: string }) {
         />
       </Card>
       <Card className="p-4">
-        <AnalysisStage source={source} style={style} />
+        <AnalysisStage key={def.id} source={source} style={style} />
       </Card>
     </div>
   );

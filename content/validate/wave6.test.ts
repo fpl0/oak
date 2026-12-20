@@ -13,6 +13,7 @@ import {
   type LessonId,
   type SessionId,
 } from "@oak/content-kit";
+import { evalHeadless } from "@oak/grader/testing";
 import { candos } from "../candos.ts";
 import { capstones, TRANSCRIBE_PASS, X1_CHECKS } from "../capstones.ts";
 import U05L04 from "../core/U05/L04/lesson.ts";
@@ -162,8 +163,8 @@ describe("contracts 1.6", () => {
       expect(decks).toContain(d);
       expect([d.id, d.newPerDay]).toEqual([d.id, 1]);
     }
-    // Plus the six U12–U17 decks since contracts 1.7 (content/decks/wave6-decks.test.ts).
-    expect(decks.length).toBe(18);
+    // Plus seven U12–U17 decks including compound-meter reading (content/decks/wave6-decks.test.ts).
+    expect(decks.length).toBe(19);
     // In course order of their unlock lessons.
     const sites = decks.map((d) => at(d.unlock.lesson));
     expect(sites).toEqual([...sites].sort((a, b) => a - b));
@@ -280,8 +281,10 @@ describe("the registries hold U12–U17 before their lessons are written", () =>
     });
     expect(when("ms.19")).toMatchObject({ title: "You can now change key.", when: { capstones: ["C7"] } });
     expect(when("ms.20")).toMatchObject({ when: { capstones: ["CF-T"] } });
-    // CF-T.S4 is session 171, before U17: "either finale" would end the core fourteen sessions early.
-    expect(when("ms.07")?.when).toEqual({ capstones: ["CF-A", "CF-T"] });
+    // The end of the core needs all twelve core capstones (Side A).
+    expect(when("ms.07")?.when).toEqual({
+      capstones: ["C0", "C1", "C2", "X1", "C3", "C4", "C5", "X2", "C6", "C7", "CF-A", "CF-T"],
+    });
     expect(at("CF-T.S4")).toBeLessThan(at("U17.L01"));
   });
   test("the recorded gates of the J and R tracks, and of the lessons that wait for U14–U17", () => {
@@ -352,14 +355,29 @@ describe("the registries hold U12–U17 before their lessons are written", () =>
 
 describe("the U12 spec and its exemplar", () => {
   const spec = unitSpecs.find((s) => s.unit === "U12");
-  test("six lessons, each with its enjoyment, pace and return lines; U12.L01 is the content lead's", () => {
+  test("six lessons, each with its enjoyment, pace and return lines; U12.L01 is the content lead's", async () => {
     expect(spec?.lessons.map((l) => l.id)).toEqual(
       ["U12.L01", "U12.L02", "U12.L03", "U12.L04", "U12.L05", "U12.L06"].map((x) => x as LessonId),
     );
     for (const l of spec?.lessons ?? []) {
       expect([l.id, Boolean(l.epr?.enjoyment && l.epr.pace && l.epr.return)]).toEqual([l.id, true]);
-      // Every hook is a loop of seventh chords by name.
-      expect([l.id, /chord\(/.test(l.hook.code) && /\^7|m7|7/.test(l.hook.code)]).toEqual([l.id, true]);
+      if (l.id === "U12.L02") {
+        // Hand-voiced Cmaj7 and Fmaj7 become C7 and F7. Only the inner seventh drops.
+        const { events } = await evalHeadless(l.hook.code, 4);
+        const voicings = [0, 1, 2, 3].map((bar) =>
+          events
+            .flatMap((e) => (e.track === "chords" && e.onset === bar && e.midi !== null ? [e.midi] : []))
+            .sort((a, b) => a - b),
+        );
+        expect(voicings).toEqual([
+          [48, 52, 59, 67],
+          [53, 57, 64, 72],
+          [48, 52, 58, 67],
+          [53, 57, 63, 72],
+        ]);
+      } else {
+        expect([l.id, /chord\(/.test(l.hook.code) && /\^7|m7|7/.test(l.hook.code)]).toEqual([l.id, true]);
+      }
     }
     expect(spec?.lessons[0]?.author).toBe("content-lead");
     // The U06.L10 preview is called back where the unit starts.
@@ -427,12 +445,14 @@ describe("a Make that opens with an earlier sketch (make.from-sketch, d15)", () 
     // A side lesson is never guaranteed before a core lesson, so its sketch may not exist.
     expect(fromSketchIssues(make("A1.L01"), "S7/m", "U12.L01").length).toBe(1);
   });
-  test('the three Makes that say "your loop" or "your blues" name their lesson', () => {
+  test("the Makes that build on an earlier sketch name their lesson", () => {
     const of = (def: LessonDef) => {
       const e = def.steps.at(-1)?.exercise;
       return e?.kind === "code-make" ? e.fromSketch : undefined;
     };
-    expect([of(U06L10), of(U10L06), of(U11L07)]).toEqual(["U05.L01", "U10.L05", "U11.L06"]);
+    expect([of(U06L10), of(U10L06)]).toEqual(["U06.L06", "U10.L05"]);
+    // U11.L07 is a C-blues shuffle whose rubric grades `hats:`; U11.L06's G-blues sketch has no hats line.
+    expect(of(U11L07)).toBeUndefined();
     expect(of(U12L01)).toBeUndefined();
   });
 });

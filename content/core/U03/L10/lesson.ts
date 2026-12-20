@@ -53,24 +53,28 @@ const BY_EAR_MATCHER: Matcher = {
   wPitch: 0.8,
   wRhythm: 0.2,
   rhythmTol: [1, 16],
+  durations: true,
 };
 /**
  * Under `any-key` the learner's line is lined up with the source by its first note, so a slip reads as a
  * chromatic degree ("you have b2 (ra)") the learner has not met. Say where, and send them back to listen.
  */
 const BY_EAR_TEXT = {
+  "rhythm.duration":
+    "Bar {bar}, {beatLabel}. Your note lasts {got}. Listen again for how long it holds. A `~` leaves a gap. Use `@` for a hold.",
   "melody.wrong-degree":
     "Bar {bar}, {beatLabel}: this note is not the tune's. Play both from this bar and sing the two notes: higher or lower?",
   // Heard, not typed: a whole tune one degree off started on the wrong note, so the fix is the first note.
   "melody.index-shift":
     "Every note is one degree {dir}: the shape is there, the start is not. Hum home, then the tune's first note, and count again.",
 } as const;
-const STARTER = `${TEMPO}mel: n("⟪0 ~ ~ ~⟫").scale("C4:major").s("piano")`;
-const STARTER_PLAIN = `${TEMPO}mel: n("0 ~ ~ ~").scale("C4:major").s("piano")`;
+const starter = (line: string) => deg(`⟪${line}⟫`, "⟪C4⟫:major");
+const FOUR_BARS = "<[0 ~ ~ ~] ~ ~ ~>";
+const ONE_BAR = "0 ~ ~ ~";
 
 export default defineLesson({
   id: "U03.L10",
-  version: 5,
+  version: 13,
   title: "By-Ear Transcription I",
   objective: "I can hear a short tune, find home and its first note, and write the rest down in degrees.",
   key: { tonic: "C", mode: "major" },
@@ -95,16 +99,17 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Listen to the four bars. Hum the tune's first note, then hum home, the note the tune keeps coming back to. Listen for whether they are the same note.",
+          "Hum the piano’s first note. Keep that pitch in mind as the band plays. Does it sound like home? Decide before the fourth bar ends.",
         skills: [{ skill: "E07", w: 1 }],
         hints: null,
         tests: [],
-        items: [{ code: deg(AULD), caption: "Four bars on the piano, nothing to read.", bars: 4 }],
+        items: [{ code: deg(AULD), caption: "Four bars of piano over the band.", bars: 4 }],
       },
     },
     {
       id: "S2",
       kind: "ear",
+      earTrials: 4,
       title: "Three or four notes",
       minutes: 1.25,
       graded: true,
@@ -112,23 +117,26 @@ export default defineLesson({
       exercise: {
         kind: "dictation",
         id: "three-or-four-notes",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
-          "Listen to the chords that set home, then to three or four notes, each one step from the one before. Tap their degrees on the pad in order, one tap per note.",
+          "Listen for home in the chords. Hum the first note of the tune, then follow each step up or down. Tap one degree for each note of the tune.",
         skills: [{ skill: "E07", w: 1 }],
         hints: [
           {
-            text: "Find the first note's degree first. Sing the notes back on syllables: is the first one home, or above it?",
+            text: "Hold home in your ear as the chords fade. Does the tune start there or above it?",
           },
           {
-            text: "Find the first note by singing down to do. Then each note moves one degree up or down: follow them.",
+            text: "Sing from the first note down to do, one step at a time. Count back up with do as degree 1.",
           },
-          { text: "Hear it again, slower, and sing each note as it plays.", replay: { rate: 0.75 } },
+          {
+            text: "Listen slowly. Trace the tune with your hand, rising or falling one step at a time.",
+            replay: { rate: 0.75 },
+          },
           "auto",
         ],
         domain: "melody",
-        // A drill trial (level 2: stepwise, degrees 1 to 5); its own notes become the reference when it plays.
+        // A drill trial (level 2: stepwise, degrees 1 to 5); the pad and reveal both follow this draw.
         stimulus: { src: "generator", family: "fam.mel.dictation", level: 2 },
         cue: { context: "cadence", countInBars: 0, click: false, replays: 3 },
         answer: { ui: "degree-pad", set: ["1", "2", "3", "4", "5"], syllables: true },
@@ -156,10 +164,10 @@ export default defineLesson({
       exercise: {
         kind: "dictation",
         id: "swing-low-by-ear",
-        version: 1,
+        version: 3,
         role: "check",
         prompt:
-          "Write the hidden tune in `n`: four bars inside `< >`, the fourth bar a silent `~`. Compare yours with the tune bar by bar, slower if you need. Any key passes, as long as every degree and its timing are right.",
+          "Write the tune in `n`, one bar at a time. Match the starts and lengths of the notes. Leave bar 4 silent. Slow the recording down if needed. Change `C4` to choose another home.",
         skills: [
           { skill: "E07", w: 0.8 },
           { skill: "S02", w: 0.2 },
@@ -172,7 +180,7 @@ export default defineLesson({
         domain: "melody",
         stimulus: { src: "code", code: deg(SWING), bars: 4, showCode: false },
         cue: { context: "tonic-chord", countInBars: 1, click: false, replays: -1 },
-        answer: { ui: "code", starter: STARTER },
+        answer: { ui: "code", starter: starter(FOUR_BARS) },
         reference: { solutions: [deg(SWING)], bars: 4 },
         matcher: BY_EAR_MATCHER,
         byEar: BY_EAR,
@@ -185,10 +193,11 @@ export default defineLesson({
             name: "the held notes written as rests",
             response: { code: deg("<[2 ~ 0 ~] [2 ~ 0 -2] [-3 ~ ~ ~] ~>") },
             expect: "pass",
+            feedback: ["rhythm.duration"],
           },
           {
             name: "unchanged",
-            response: { code: STARTER_PLAIN },
+            response: { code: deg(FOUR_BARS) },
             expect: "fail",
             feedback: ["code.unchanged"],
           },
@@ -260,23 +269,23 @@ export default defineLesson({
       exercise: {
         kind: "dictation",
         id: "auld-lang-syne-by-ear",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Write the tune from the start of the lesson in `n`: four bars inside `< >`, the last note held through bar 4. Compare yours with the tune bar by bar, slower if you need. Any key passes, as long as every degree and its timing are right.",
+          "Write four bars inside `< >` in `n`. Compare your tune with the recording bar by bar and hold the final note through bar 4. Use any major key. Listen for both the steps and the rhythm.",
         skills: [
           { skill: "E07", w: 0.8 },
           { skill: "S02", w: 0.2 },
         ],
         hints: ladder(
           "Find home first: hum the note the chords keep coming back to. Is the tune's first note the same?",
-          "It starts on home and stays there for three beats. `n` counts from 0, so home is `n` 0.",
+          "Home sounds three times before the tune moves on. In `n`, home starts at 0.",
           "Bar 1 is `[0 0 0 2]`. Bar 2 moves between degree 2 and home: `n` 1, then 0, then 1, then up a step.",
         ),
         domain: "melody",
         stimulus: { src: "code", code: deg(AULD), bars: 4, showCode: false },
         cue: { context: "tonic-chord", countInBars: 1, click: false, replays: -1 },
-        answer: { ui: "code", starter: STARTER },
+        answer: { ui: "code", starter: starter(ONE_BAR) },
         reference: { solutions: [deg(AULD)], bars: 4 },
         matcher: BY_EAR_MATCHER,
         byEar: BY_EAR,
@@ -291,8 +300,14 @@ export default defineLesson({
             expect: "pass",
           },
           {
+            name: "released the last note early",
+            response: { code: deg("<[0 0 0 2] [1 0 1 2] [0 0 2 4] [5 ~ ~ ~]>") },
+            expect: "pass",
+            feedback: ["rhythm.duration"],
+          },
+          {
             name: "unchanged",
-            response: { code: STARTER_PLAIN },
+            response: { code: deg(ONE_BAR) },
             expect: "fail",
             feedback: ["code.unchanged"],
           },
@@ -327,10 +342,11 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "answer-the-phrase",
-        version: 1,
+        version: 3,
         role: "practice",
+        feedbackText: { "rubric.unmet": "{label} · {detail}" },
         prompt:
-          "Write bars 3 and 4 as a copy of bars 1 and 2 at another height: add the same number to every `n`. Start bar 3 on degree 6, `n` 5, and the answer ends on home. Your four bars end your song. Done when bars 3 and 4 are bars 1 and 2 moved by one amount.",
+          "Keep at least two different notes in the opening phrase. Copy it into bars 3 and 4, then add or subtract the same number from every `n` in your copy. With the starter, try beginning the answer on 5 in code. Can you hear it land on home?",
         skills: [
           { skill: "E07", w: 0.5 },
           { skill: "M01", w: 0.5 },
@@ -354,7 +370,7 @@ export default defineLesson({
             // "either"`: an exact move in half steps, out of the key, also keeps the shape.
             rule: "custom",
             fn: "transposed-copy",
-            params: { track: "@melody", unitBars: 2, steps: "either", pairs: [[1, 3]] },
+            params: { track: "@melody", unitBars: 2, steps: "either", pairs: [[1, 3]], movingPhrase: true },
           },
           {
             id: "ends-home",
@@ -367,11 +383,12 @@ export default defineLesson({
           },
           {
             id: "joined",
-            label: "Uses `.legato()` to join the notes",
+            label: "Use `.legato()` to join two different melody notes without a gap or overlap",
             required: false,
             skills: ["M01"],
-            rule: "uses",
-            tool: "tb.legato",
+            rule: "custom",
+            fn: "melody-shape",
+            params: { part: "joined" },
           },
         ],
         hints: ladder(
@@ -381,6 +398,12 @@ export default defineLesson({
         ),
         tests: [
           {
+            name: "one note in each phrase",
+            response: { code: deg("<0 ~ 1 ~>") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
             name: "the starter as it is",
             response: { code: deg(PHRASE) },
             expect: "fail",
@@ -389,6 +412,11 @@ export default defineLesson({
           {
             name: "minimal: the phrase again from 6, ending on home",
             response: { code: deg("<[0 0 0 2] [1 0 1 2] [5 5 5 7] [6 5 6 7]>") },
+            expect: "pass",
+          },
+          {
+            name: "a two-note call with space between answers",
+            response: { code: deg("<[0 2] ~ [5 7] ~>") },
             expect: "pass",
           },
           {

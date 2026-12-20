@@ -226,6 +226,53 @@ describe("the app refuses what the rules refuse", () => {
     for (const path of ["/api/health", "/api/bootstrap"])
       expect(await (await h.req("GET", path)).text()).not.toContain(key);
   });
+
+  test("/api/health echoes X-Oak-Boot only when bootToken is configured", async () => {
+    expect((await h.req("GET", "/api/health")).headers.get("x-oak-boot")).toBeNull();
+    const { createServer } = await import("./app.ts");
+    const { fixtureContent } = await import("./content/fixture.ts");
+    const s = await createServer({
+      config: { ...h.server.deps.config, dbPath: ":memory:", bootToken: "tok-desktop-123" },
+      content: fixtureContent(),
+      graders: { learner: () => h.learner, tutor: () => h.tutorHost },
+      tutor: false,
+      env: {},
+      log: () => {},
+    });
+    try {
+      const res = await s.app.request("http://127.0.0.1:8787/api/health", {
+        headers: { host: "127.0.0.1:8787", "x-oak": "1" },
+      });
+      expect(res.status).toBe(200);
+      expect(res.headers.get("x-oak-boot")).toBe("tok-desktop-123");
+      expect(((await res.json()) as { ok: boolean }).ok).toBe(true);
+
+      // ?ready=1 is the desktop shell's fast readiness probe: echoes X-Oak-Boot without invoking tutor.status().
+      let statusCalls = 0;
+      (s.deps as { tutor: unknown }).tutor = {
+        status: async () => {
+          statusCalls++;
+          return { tutor: "ready" as const, backend: null };
+        },
+      };
+      const ready = await s.app.request("http://127.0.0.1:8787/api/health?ready=1", {
+        headers: { host: "127.0.0.1:8787", "x-oak": "1" },
+      });
+      expect(ready.status).toBe(200);
+      expect(ready.headers.get("x-oak-boot")).toBe("tok-desktop-123");
+      expect(await ready.json()).toEqual({ ok: true });
+      expect(statusCalls).toBe(0);
+
+      // Full /api/health still queries tutor.status().
+      const full = await s.app.request("http://127.0.0.1:8787/api/health", {
+        headers: { host: "127.0.0.1:8787", "x-oak": "1" },
+      });
+      expect(full.status).toBe(200);
+      expect(statusCalls).toBe(1);
+    } finally {
+      await s.close();
+    }
+  });
 });
 
 describe("static files", () => {

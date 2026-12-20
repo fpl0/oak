@@ -32,18 +32,20 @@ export function Field({
   const id = useId();
   const helpId = useId();
   return (
-    <div className="grid gap-2 py-3 first:pt-0 last:pb-0 sm:grid-cols-[14rem_1fr] sm:items-center">
-      <div>
-        <label htmlFor={id} className="font-medium">
-          {label}
-        </label>
-        {help && (
-          <p id={helpId} className="text-sm text-text-2">
-            {help}
-          </p>
-        )}
+    <div className="@container/field py-3 first:pt-0 last:pb-0">
+      <div className="grid gap-2 @xl/field:grid-cols-[14rem_minmax(0,1fr)] @xl/field:items-center">
+        <div>
+          <label htmlFor={id} className="font-medium">
+            {label}
+          </label>
+          {help && (
+            <p id={helpId} className="text-sm text-text-2">
+              {help}
+            </p>
+          )}
+        </div>
+        <div className="min-w-0">{children({ id, describedBy: help ? helpId : undefined })}</div>
       </div>
-      <div className="min-w-0">{children({ id, describedBy: help ? helpId : undefined })}</div>
     </div>
   );
 }
@@ -122,7 +124,7 @@ export function Select<V extends string | number>({
         const hit = options.find((o) => String(o.value) === e.target.value);
         if (hit) onChange(hit.value);
       }}
-      className="h-8 rounded-control border border-control-border bg-control px-2 text-text hover:bg-control-hover disabled:opacity-50"
+      className="min-h-9 max-w-full min-w-[min(100%,8.5rem)] rounded-control border border-control-border bg-control px-3 text-text hover:bg-control-hover disabled:opacity-50"
     >
       {options.map((o) => (
         <option key={String(o.value)} value={String(o.value)}>
@@ -164,7 +166,7 @@ export function Slider({
         aria-describedby={describedBy}
         aria-valuetext={format ? format(value) : undefined}
         onChange={(e) => onChange(Number(e.target.value))}
-        className="w-56 accent-[var(--oak-accent)]"
+        className="w-56 min-w-0 accent-[var(--oak-accent)]"
       />
       <span className="w-14 text-sm text-text-2 tabular-nums">{format ? format(value) : value}</span>
     </div>

@@ -1,10 +1,8 @@
-// The learner's audio as Transcribe plays it (contracts §6.12, architecture §6.8): the decoded file through
-// signalsmith-stretch into the master bus (`OakStrudel.master.input`), so the master tap hears it and UI sounds
-// never do. The Wave 4 engine is `createStretchPlayer` (@oak/audio, the audio engineer's); until it is built it
-// throws `AudioNotBuiltError` and the Wave 1 `createTranscriptionPlayer` (the same stretch node, already built)
-// plays instead. Both are seen through one `SourceEngine`.
+// Own recordings play through a temporary listening filter before joining
+// the master bus. Only the recording flows through it.
 import type { StretchPlayer, TranscriptionPlayer } from "@oak/audio";
 import type { StretchNode } from "signalsmith-stretch";
+import { type RecordingFocus, recordingBus } from "./recording-focus.ts";
 
 /**
  * How the stretch cuts the audio (carry f7). signalsmith-stretch's default preset analyses 120 ms blocks every
@@ -52,6 +50,7 @@ export interface SourceEngine {
   setLoop(loop: { startS: number; endS: number } | null): void;
   /** 0–1: the source's level (A/B mutes it with 0). */
   setGain(g: number): void;
+  setFocus?(part: RecordingFocus): void;
   subscribe(cb: (s: SourceEngineState) => void): () => void;
   dispose(): void;
 }
@@ -128,6 +127,35 @@ export async function createSourceEngine(
   output: AudioNode,
   buffer: AudioBuffer,
 ): Promise<SourceEngine> {
+  const bus = recordingBus(ctx, output, buffer);
+  try {
+    const engine = await loadEngine(ctx, bus.input, buffer);
+    return {
+      ...engine,
+      get state() {
+        return engine.state;
+      },
+      setFocus: bus.focus,
+      setSemitones(s) {
+        engine.setSemitones(s);
+        bus.tune(s, engine.state.cents);
+      },
+      setCents(c) {
+        engine.setCents(c);
+        bus.tune(engine.state.semitones, c);
+      },
+      dispose() {
+        engine.dispose();
+        bus.dispose();
+      },
+    };
+  } catch (error) {
+    bus.dispose();
+    throw error;
+  }
+}
+
+async function loadEngine(ctx: AudioContext, output: AudioNode, buffer: AudioBuffer): Promise<SourceEngine> {
   const audio = await import("@oak/audio");
   try {
     // `createStretch` is the engine's own injection point (`StretchEngineDeps`), passed through the seam.

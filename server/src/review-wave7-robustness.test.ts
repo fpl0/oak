@@ -717,7 +717,10 @@ describe("a failed track checkpoint holds back its capstones and nothing else (Â
       const plan = await me.today();
       expect([plan.kind, plan.mapItemId]).toEqual(["checkpoint", "J.CP1"]);
       const ses = await me.startSession(plan);
+      const at = h.clock.now().toISOString();
+      h.clock.advanceDays(-1);
       const { start, outcome } = await me.checkpoint("J.CP1", ses.id, { gating: 0.5, levelSetting: 0.9 });
+      h.clock.set(at);
       expect(outcome.passed).toBe(false);
       // The same submission retried (a lost answer): it is that attempt again, never a second one, so the soft pass
       // of the second attempt is not offered early.
@@ -745,6 +748,10 @@ describe("a failed track checkpoint holds back its capstones and nothing else (Â
       const gate = await me.api<CapstoneGate>("GET", "/api/capstones/JC1/gate");
       expect(gate.open).toBe(false);
       expect(gate.conditions.some((c) => /J\.CP1/.test(JSON.stringify(c)))).toBe(true);
+      // Hand-in while the clock was a day behind still belongs to this learner day.
+      const later = await me.today();
+      expect(later.day).toBe(plan.day);
+      expect(later.mapItemId).toBe("J2.L04");
       // The next day: never JC1. The retake may come back as the New block ("a retake on any later day"), but the
       // track's next lesson is open beside it (J2.L04, U14.CP being passed in the core), and taking it works.
       day();

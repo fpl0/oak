@@ -53,12 +53,13 @@ test("a short-code Make keeps the side-by-side layout", async ({ page, request }
   await expect(page.locator(".oak-workbench--full")).toHaveCount(1);
   // U01.L01's Make plays inside the unit song (spec 2026-11-24-unit-songs-design.md §5.3): the transport counts the
   // whole song (37 bars) and starts looping today's section, the 4-bar opening. "Today's code" plays the Make alone,
-  // and the transport counts its own two bars again.
+  // and the transport counts the one-bar drum pattern again.
   const wb = page.getByTestId("workbench").first();
   await expect(wb).toContainText("/ 37");
   await expect(wb).toHaveAttribute("data-loop", "1-4");
   await page.getByRole("radio", { name: "Today's code" }).click();
-  await expect(wb).toContainText("/ 2");
+  await expect(wb.getByTestId("bar-counter")).toHaveText("1.1 / 1");
+  await expect(wb.getByRole("button", { name: "Loop bar 1", exact: true })).toBeVisible();
   await expect(page.locator(".oak-workbench--full")).toHaveCount(1);
   void u01l01;
 });

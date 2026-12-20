@@ -97,7 +97,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "J3.L03",
-  version: 4,
+  version: 5,
   title: "Comping Rhythms",
   objective: "I can comp a ii–V–I with the Charleston rhythm and with pushes into the next bar.",
   key: { tonic: "Bb", mode: "major" },
@@ -120,10 +120,12 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "three-conversations",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "The ride, the bass and the chords' notes never change. Listen to when the Rhodes plays against the ride in each take. Notice how each take changes the conversation between them.",
+          "Follow the Rhodes against the bass in all three takes. Does the new chord arrive with the bass or get there first?",
+        recallCue:
+          "Keep the beat with your foot and clap the piano entries. Can you start a chord just before beat 1 and let it ring?",
         skills: [{ skill: "H06", w: 1 }],
         hints: null,
         tests: [],
@@ -543,12 +545,13 @@ export default defineLesson({
         rubric: [
           {
             id: "off-the-beat",
-            label: "At least three chords start between two beats, with no chord on the beat after them",
+            label:
+              "At least three chords start between two beats, swung with the ride, with no chord on the beat after them",
             required: true,
             skills: ["R10"],
-            rule: "syncopation",
-            track: "chords",
-            min: 3,
+            rule: "custom",
+            fn: "swung-offbeats",
+            params: { track: "chords", min: 3, minSyncopation: 3 },
           },
           {
             id: "tune-on-top",
@@ -568,8 +571,6 @@ export default defineLesson({
             max: 200,
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
         hints: ladder(
           "Right now every chord starts on beat 1. Move some of them between two beats.",
           "What counts is a hit that starts between two beats, with no new hit on the beat after it. `.struct()` places hits; `.early()` moves the whole line.",
@@ -613,6 +614,14 @@ export default defineLesson({
             name: "the right call, before a rhythm on the beats: nothing lands off the beat",
             response: {
               code: make(`chords: ${VOICED}.early(1/8).struct("x ~ x ~ x ~ x ~")${SWING}.s("rhodes")`),
+            },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the swing call before the rhythm: a straight Charleston",
+            response: {
+              code: make(`chords: ${VOICED}${SWING}${CHARLESTON}.s("rhodes")`),
             },
             expect: "fail",
             feedback: ["rubric.unmet"],

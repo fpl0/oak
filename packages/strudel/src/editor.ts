@@ -1,5 +1,6 @@
 // The one place a StrudelMirror is constructed (architecture §2.1, promoted from
 // spikes/s2-editors/src/oakStrudel.ts with every gotcha of docs/spikes.md s2).
+import { isolateHistory } from "@codemirror/commands";
 import { setDiagnostics } from "@codemirror/lint";
 import { Compartment, EditorState, Prec, StateEffect, Transaction } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
@@ -12,6 +13,8 @@ import * as webaudio from "@strudel/webaudio";
 import * as WT from "worker-timers";
 import { type PreparedBand, prepareBandFor } from "./band.ts";
 import { formBarsOf } from "./band-form.ts";
+import { emptyDraft, inspectPattern } from "./draft.ts";
+import { sameStarter } from "./editable-draft.ts";
 import {
   type EvalSession,
   evaluatePreparedBand,
@@ -70,14 +73,36 @@ interface MirrorLike {
   repl: {
     scheduler: CyclistLike & { stop(): void; start(): Promise<void>; pattern?: Strudel.Pattern };
     state: { pattern?: Strudel.Pattern };
+    evaluate(code: string, autostart: boolean): Promise<unknown>;
     start(): Promise<void>;
     setCps(cps: number): unknown;
   };
-  drawer: { stop(): void };
+  drawer: {
+    visibleHaps: Array<Strudel.Hap & { isActive(time: number): boolean }>;
+    stop(): void;
+  };
   evaluate(autostart?: boolean): Promise<void>;
   clear(): void;
   flash(ms?: number): void;
   highlight(haps: Strudel.Hap[], time: number): void;
+}
+
+/** Cycle window calm highlighting queries at `time`, clamped so a wrapped pickup bar never reads the prior pass. */
+export function calmHighlightWindow(
+  time: number,
+  pickupWindow: { from: number; bars: number } | null,
+): { cycle: number; start: number; end: number } {
+  const pass = pickupWindow ? Math.floor(Math.max(0, time) / pickupWindow.bars) : 0;
+  const passStart = pickupWindow ? pass * pickupWindow.bars : 0;
+  const pad = pickupWindow ? pickupWindow.from * (1 + pass) : 0;
+  const cycle = Math.floor(time + pad) - pad;
+  return { cycle, start: Math.max(passStart, cycle), end: cycle + 1 };
+}
+
+/** Cycles to hand `playOnce` when a pickup ribbon shifts score cycle `from` to scheduler cycle 0. */
+export function onceCyclesFor(once: number, pickupWindow: { from: number; bars: number } | null): number {
+  if (!pickupWindow) return once;
+  return Math.min(pickupWindow.bars, Math.max(0, once - pickupWindow.from));
 }
 
 export type InternalEditor = EditorHandle & { evict(): void };
@@ -98,6 +123,8 @@ export function createEditor(rt: Runtime, root: HTMLElement, opts: EditorOptions
 
   let disposed = false;
   let playing = false;
+  let stopEpoch = 0;
+  const cancelled = new Error("Playback was cancelled");
   let mutes: MuteMap = NO_MUTES;
   /** Oak 2.0 W1 listening aid: read live by `finalizePattern` per hap; never touches the code. */
   let plain = false;
@@ -108,18 +135,56 @@ export function createEditor(rt: Runtime, root: HTMLElement, opts: EditorOptions
   let external: LintDiagnostic[] = [];
   let session: EvalSession = newSession();
   let lastPattern: Strudel.Pattern | undefined;
+  let pickupWindow: { from: number; bars: number } | null = null;
   let tracks: string[] = [];
   let flashId = 0;
   const flashTimers = new Set<ReturnType<typeof setTimeout>>();
   const intervals = new Set<number>();
   const offscreen = document.createElement("canvas").getContext("2d");
   const readOnly = new Compartment();
+  let permissions = opts.readOnly;
   const drawWindow = opts.drawWindow ?? [-2, 2];
   const releaseCoordinator: { fn: (() => void) | null } = { fn: null };
   let pendingBand: PreparedBand | null = null;
   let bandFailure: unknown = null;
+  /** Practice tempo scale applied before eval, during tempo calls, and before start. */
+  let cpsScale = 1;
+  /** Unscaled tempo of the last successful evaluation (cps at rate 1). */
+  let baseCps: number | null = null;
+  let evalBaseCps: number | null = null;
+  let restoreTempo: (() => void) | null = null;
   /** The background warm of a long piece's later bars (cancelled by the next evaluation and by dispose). */
   let ahead: WarmAhead | null = null;
+
+  const numericTempo = (v: unknown): number | null => {
+    const raw = v && typeof v === "object" && "_Pattern" in v ? (v as { __pure?: unknown }).__pure : v;
+    return typeof raw === "number" && Number.isFinite(raw) && raw > 0 ? raw : null;
+  };
+
+  const installScaledTempo = (): (() => void) => {
+    const g = globalThis as Record<string, unknown>;
+    const names = ["setcpm", "setCpm", "setcps", "setCps"] as const;
+    const saved = names.map((name) => [name, Object.getOwnPropertyDescriptor(g, name)] as const);
+    const wrap = (orig: unknown, divisor: number) => (val: unknown) => {
+      const n = numericTempo(val);
+      if (n !== null) {
+        const unscaled = n / divisor;
+        evalBaseCps = unscaled;
+        return mirror.repl.setCps(unscaled * cpsScale);
+      }
+      return typeof orig === "function" ? (orig as (x: unknown) => unknown)(val) : undefined;
+    };
+    g.setcpm = wrap(g.setcpm, 60);
+    g.setCpm = wrap(g.setCpm, 60);
+    g.setcps = wrap(g.setcps, 1);
+    g.setCps = wrap(g.setCps, 1);
+    return () => {
+      for (const [name, desc] of saved) {
+        if (desc) Object.defineProperty(g, name, desc);
+        else delete g[name];
+      }
+    };
+  };
 
   root.classList.add("oak-editor");
 
@@ -129,7 +194,11 @@ export function createEditor(rt: Runtime, root: HTMLElement, opts: EditorOptions
       haps.filter((h) => h.hasOnset()).map((h) => toLiveHap(h)),
       tracks,
     );
-    opts.onPaint({ haps: live, cycle: time, audibleCycle: rt.transport.audibleCycle() });
+    const heard = rt.transport.audibleCycle();
+    // The scheduler plays the short first bar. Paint the same position in
+    // the original score, in which the first complete bar starts at cycle 1.
+    const audibleCycle = pickupWindow ? pickupWindow.from + (Math.max(0, heard) % pickupWindow.bars) : heard;
+    opts.onPaint({ haps: live, cycle: time, audibleCycle });
   };
 
   const constructed = captureMessageListeners(
@@ -166,7 +235,23 @@ export function createEditor(rt: Runtime, root: HTMLElement, opts: EditorOptions
             scopeTrack: rt.scope.track,
             plain: () => plain,
           });
-          return (out.onPaint as (fn: unknown) => Strudel.Pattern)(
+          const { pickupStart: from = 0, loopBars } = opts.lessonCtx;
+          // Run can beat the editor's debounced analysis. Never mute an earlier
+          // note the learner just put in the previously empty lead-in.
+          pickupWindow =
+            from > 0 &&
+            from < 1 &&
+            loopBars > from &&
+            !pat.queryArc(0, from).some((h) => h.hasOnset() && Number(h.whole?.begin.valueOf()) < from - 1e-9)
+              ? { from, bars: loopBars - from }
+              : null;
+          const play = pickupWindow
+            ? (out.ribbon as (offset: number, cycles: number) => Strudel.Pattern)(
+                pickupWindow.from,
+                pickupWindow.bars,
+              )
+            : out;
+          return (play.onPaint as (fn: unknown) => Strudel.Pattern)(
             (_ctx: unknown, time: number, haps: Strudel.Hap[]) => paint(time, haps),
           );
         },
@@ -175,7 +260,10 @@ export function createEditor(rt: Runtime, root: HTMLElement, opts: EditorOptions
           const song = pendingBand?.kind === "song" ? pendingBand.song : null;
           const { defaultBpm, meter } = opts.lessonCtx;
           const bpm = song ? song.bpm : defaultBpm;
-          if (bpm > 0) mirror.repl.setCps(bpmToCps(bpm, song ? song.def.meter : meter));
+          if (bpm > 0) {
+            evalBaseCps = bpmToCps(bpm, song ? song.def.meter : meter);
+            mirror.repl.setCps(evalBaseCps * cpsScale);
+          }
           installTrackWrapper(session, () => mutes);
           if (pendingBand) {
             try {
@@ -186,14 +274,19 @@ export function createEditor(rt: Runtime, root: HTMLElement, opts: EditorOptions
               bandFailure = err;
             }
           }
+          restoreTempo?.();
+          restoreTempo = installScaledTempo();
         },
         beforeStart: async () => {
+          const epoch = stopEpoch;
+          const stop = rt.coordinator.stopSignal;
           const ok = await rt.unlock();
+          if (epoch !== stopEpoch || stop.aborted) throw cancelled;
           if (!ok) throw new Error("oak: audio is locked (needs a user gesture)");
           if (disposed) throw new Error("oak: editor was disposed before start");
         },
         afterEval: () => {
-          // nothing: the locked evaluate reads the repl state after rawEvaluate returns
+          // nothing: the locked evaluate reads the repl state after evaluation
         },
         onEvalError: (err: unknown) => {
           session.error = err;
@@ -229,19 +322,29 @@ export function createEditor(rt: Runtime, root: HTMLElement, opts: EditorOptions
   // Calm highlighting: instead of the haps active this frame (an outline that blinks with every `~`), light
   // every token that plays somewhere in the current cycle; it changes only at cycle boundaries.
   const rawHighlight = mirror.highlight.bind(mirror);
-  let calmKey: { cycle: number; pattern: Strudel.Pattern | undefined } | null = null;
+  let calmKey: { cycle: number; start: number; pattern: Strudel.Pattern | undefined } | null = null;
   let calmHaps: Strudel.Hap[] = [];
-  mirror.highlight = (haps: Strudel.Hap[], time: number) => {
-    if (!rt.calm()) {
-      calmKey = null;
-      rawHighlight(haps, time);
+  mirror.highlight = (haps: Strudel.Hap[], scheduled: number) => {
+    // Strudel selects the current frame at scheduler.now(), ahead of the sound. Use the same
+    // clock as the roll and staff and the drawer's existing window, without re-querying the
+    // pattern on every frame. These haps are already in playback time, including a pickup.
+    const active = playing && rt.transport.activeEditorId === opts.id;
+    const time = active ? rt.transport.audibleCycle() : scheduled;
+    if (time < 0) {
+      rawHighlight([], time);
       return;
     }
-    const cycle = Math.floor(time);
-    if (!calmKey || calmKey.cycle !== cycle || calmKey.pattern !== lastPattern) {
-      calmKey = { cycle, pattern: lastPattern };
+    if (!rt.calm()) {
+      calmKey = null;
+      rawHighlight(active ? mirror.drawer.visibleHaps.filter((h) => h.isActive(time)) : haps, time);
+      return;
+    }
+    // A shortened opening bar shifts every following whole-bar boundary.
+    const { cycle, start, end } = calmHighlightWindow(time, pickupWindow);
+    if (!calmKey || calmKey.cycle !== cycle || calmKey.start !== start || calmKey.pattern !== lastPattern) {
+      calmKey = { cycle, start, pattern: lastPattern };
       try {
-        calmHaps = lastPattern ? lastPattern.queryArc(cycle, cycle + 1).filter((h) => h.hasOnset()) : [];
+        calmHaps = lastPattern ? lastPattern.queryArc(start, end).filter((h) => h.hasOnset()) : [];
       } catch {
         calmHaps = [];
       }
@@ -253,7 +356,7 @@ export function createEditor(rt: Runtime, root: HTMLElement, opts: EditorOptions
     id: opts.id,
     scheduler: mirror.repl.scheduler,
     pattern: () => lastPattern,
-    meter: () => opts.lessonCtx.meter,
+    meter: () => session.song?.built.band.def.meter ?? opts.lessonCtx.meter,
     trackOrder: () => tracks,
   };
 
@@ -261,6 +364,7 @@ export function createEditor(rt: Runtime, root: HTMLElement, opts: EditorOptions
   const onChange = opts.onChange;
   view.dispatch({
     effects: StateEffect.appendConfig.of([
+      opts.wrap ? EditorView.lineWrapping : [],
       oakExtensions({
         vocabulary: () => rt.vocabulary,
         unlocked: () => lintCtx.unlocked,
@@ -294,7 +398,7 @@ export function createEditor(rt: Runtime, root: HTMLElement, opts: EditorOptions
             key: "Mod-.",
             preventDefault: true,
             run: () => {
-              if (!disposed) mirror.repl.scheduler.stop();
+              if (!disposed) stopAndCut();
               return true;
             },
           },
@@ -305,7 +409,6 @@ export function createEditor(rt: Runtime, root: HTMLElement, opts: EditorOptions
 
   // Every evaluation goes through the one mutex, including StrudelMirror's own entry points (the
   // Ctrl-Enter keymap, toggle() and the 'repl-evaluate' document event all call `this.evaluate`).
-  const rawEvaluate = mirror.evaluate.bind(mirror);
   mirror.evaluate = (autostart = true) => evaluate({ autostart }).then(() => undefined);
 
   function lintNow(code: string) {
@@ -357,8 +460,13 @@ export function createEditor(rt: Runtime, root: HTMLElement, opts: EditorOptions
 
   function evaluate(evalOpts: EvaluateOptions = {}): Promise<EvalOutcome> {
     const autostart = evalOpts.autostart ?? true;
+    const code = view.state.doc.toString();
+    // Stop can precede this editor's turn in the mutex or arrive during
+    // sample loading. Keep the evaluation, but cancel its request to play.
+    const epoch = stopEpoch;
+    const stop = rt.coordinator.stopSignal;
+    const stopped = () => epoch !== stopEpoch || stop.aborted;
     return rt.mutex.run(async (): Promise<EvalOutcome> => {
-      const code = view.state.doc.toString();
       const done = (outcome: EvalOutcome): EvalOutcome => {
         if (!disposed) opts.onEvaluated?.(outcome);
         return outcome;
@@ -376,6 +484,11 @@ export function createEditor(rt: Runtime, root: HTMLElement, opts: EditorOptions
       }
       const lint = linted.result;
       lintCache = { code, diagnostics: lint.diagnostics };
+      if (!code.trim()) {
+        const d = emptyDraft(code);
+        pushExternal([d]);
+        return done(outcomeOf(code, { diagnostics: [d, ...lint.diagnostics], lint }));
+      }
       if (!lint.ok || hasError(lint.diagnostics)) {
         relint(view);
         return done(outcomeOf(code, { diagnostics: [...lint.diagnostics], lint }));
@@ -393,8 +506,8 @@ export function createEditor(rt: Runtime, root: HTMLElement, opts: EditorOptions
         return done(outcomeOf(code, { diagnostics: [d], lint }));
       }
       const extra: LintDiagnostic[] = [];
-      let start = autostart;
-      if (autostart && !(await rt.unlock())) {
+      let start = autostart && !stopped();
+      if (start && !(await rt.unlock())) {
         start = false;
         extra.push(
           diagnostic(
@@ -417,6 +530,7 @@ export function createEditor(rt: Runtime, root: HTMLElement, opts: EditorOptions
         const prepared = prepareBandFor(band, {
           key: opts.lessonCtx.key,
           defaultBpm: opts.lessonCtx.defaultBpm,
+          meter: opts.lessonCtx.meter,
           learnerCode: code,
         });
         // A song checks each of its codes as it evaluates them (`bandCheck`); a broken take falls back to Oak.
@@ -426,7 +540,18 @@ export function createEditor(rt: Runtime, root: HTMLElement, opts: EditorOptions
       // 4. Evaluate without starting; then warm what the first two cycles trigger; then start.
       session = newSession();
       scopeRequests.clear();
-      await rawEvaluate(false);
+      const prevCps = mirror.repl.scheduler.cps;
+      const prevBaseCps = baseCps;
+      evalBaseCps = null;
+      // StrudelMirror.evaluate reads the current document again. An edit
+      // during unlock must not play unchecked text or save the wrong take.
+      if (view.state.doc.toString() === code) mirror.flash();
+      try {
+        await mirror.repl.evaluate(code, false);
+      } finally {
+        restoreTempo?.();
+        restoreTempo = null;
+      }
       pendingBand = null;
       if (bandFailure) {
         extra.push(
@@ -440,30 +565,49 @@ export function createEditor(rt: Runtime, root: HTMLElement, opts: EditorOptions
       }
       const repl = mirror.repl;
       if (session.error) {
+        if (playing) {
+          repl.setCps(prevCps);
+          baseCps = prevBaseCps;
+          rt.transport.refresh();
+        }
         const d = errorToDiagnostic(session.error, code);
         pushExternal([d]);
         return done(outcomeOf(code, { diagnostics: [...lint.diagnostics, d, ...extra], lint }));
       }
-      lastPattern = repl.state.pattern;
+      const nextPattern = repl.state.pattern;
+      // A pattern that runs but makes no notes (`silence`, a `mask("0")`) is not an error,
+      // but the learner hears nothing: say so instead of looking broken. Mutes are the learner's choice.
+      const cycles = Math.max(1, Math.min(opts.lessonCtx.loopBars || 1, 16));
+      const checked = inspectPattern(code, nextPattern, cycles);
+      if (!checked.ok) {
+        if (playing) {
+          repl.setCps(prevCps);
+          baseCps = prevBaseCps;
+          rt.transport.refresh();
+          stopAndCut();
+        }
+        pushExternal([checked.diagnostic]);
+        return done(
+          outcomeOf(code, { diagnostics: [checked.diagnostic, ...lint.diagnostics, ...extra], lint }),
+        );
+      }
+      baseCps = evalBaseCps ?? (cpsScale > 0 ? repl.scheduler.cps / cpsScale : repl.scheduler.cps);
+      lastPattern = nextPattern;
       tracks = [...session.tracks, ...session.band.map((b) => b.track)];
       // Once (a take): the scheduler plays only what starts before the last bar's end, from a stopped start (cycle 0).
-      if (evalOpts.once !== undefined) playOnce(repl, evalOpts.once);
-      // A pattern that runs but makes no notes (`silence`, a `mask("0")`, an empty string) is not an error,
-      // but the learner hears nothing: say so instead of looking broken. Mutes are the learner's choice.
-      if (mutes.muted.size === 0 && mutes.solo === null) {
-        const cycles = Math.max(1, Math.min(opts.lessonCtx.loopBars || 1, 16));
-        if (queryLiveHaps(lastPattern, 0, cycles, tracks).length === 0) {
-          extra.push(
-            diagnostic(ADAPTER_FEEDBACK.silent, "info", "The code ran, but it plays no notes yet.", code),
-          );
-        }
+      // When a pickup ribbon shifts score cycle `from` to scheduler cycle 0, adjust and clamp to one pass.
+      if (evalOpts.once !== undefined) playOnce(repl, onceCyclesFor(evalOpts.once, pickupWindow));
+      if (mutes.muted.size === 0 && mutes.solo === null && !checked.haps.some((h) => h.hasOnset())) {
+        extra.push(
+          diagnostic(ADAPTER_FEEDBACK.silent, "info", "The code ran, but it plays no notes yet.", code),
+        );
       }
       const panels = [...scopeRequests] as ScopePanel[];
       rt.scope.setPanels(opts.id, panels);
       if (!rt.transport.active || !rt.transport.get().playing) rt.transport.setActive(clockSource);
       ahead?.cancel();
       ahead = null;
-      if (start && lastPattern && !disposed) {
+      if (start && lastPattern && !disposed && !stopped()) {
         const from = repl.scheduler.started ? repl.scheduler.now() : 0;
         const warm = rt.preloadPattern(lastPattern, from, from + 2);
         // A song in sections (a 90-second C3) brings sounds and pitches the first bars never play: warm them,
@@ -471,7 +615,7 @@ export function createEditor(rt: Runtime, root: HTMLElement, opts: EditorOptions
         const pattern = lastPattern;
         const songBars = session.song ? songLengthBars(session.song.built.band.def) : null;
         void warm.then(() => {
-          if (disposed || lastPattern !== pattern) return;
+          if (disposed || stopped() || lastPattern !== pattern) return;
           const form = songBars ?? formBarsOf(code);
           const bars = Math.min(form ?? WARM_AHEAD_BARS, WARM_AHEAD_BARS);
           ahead = rt.warmAhead(pattern, from + 2, from + Math.max(2, bars));
@@ -480,18 +624,21 @@ export function createEditor(rt: Runtime, root: HTMLElement, opts: EditorOptions
           await withTimeout(warm, PRELOAD_BUDGET_MS, () => new Error("preload budget")).catch(
             () => undefined,
           );
-          if (!disposed) {
+          if (!disposed && !stopped()) {
             try {
+              if (baseCps > 0) repl.setCps(baseCps * cpsScale);
               await repl.start();
+              if (disposed || stopped()) repl.scheduler.stop();
             } catch (err) {
-              extra.push(
-                diagnostic(
-                  ADAPTER_FEEDBACK.audioLocked,
-                  "warn",
-                  String((err as Error)?.message ?? err),
-                  code,
-                ),
-              );
+              if (err !== cancelled)
+                extra.push(
+                  diagnostic(
+                    ADAPTER_FEEDBACK.audioLocked,
+                    "warn",
+                    String((err as Error)?.message ?? err),
+                    code,
+                  ),
+                );
             }
           }
         }
@@ -501,7 +648,7 @@ export function createEditor(rt: Runtime, root: HTMLElement, opts: EditorOptions
       const meta = (repl.state as { miniLocations?: [number, number][] }).miniLocations ?? [];
       const outcome = outcomeOf(code, {
         ok: true,
-        cps: repl.scheduler.cps,
+        cps: baseCps,
         diagnostics: [...lint.diagnostics, ...extra],
         lint,
         miniLocations: meta.map(([a, b]) => [a, b] as [number, number]),
@@ -522,14 +669,17 @@ export function createEditor(rt: Runtime, root: HTMLElement, opts: EditorOptions
 
   function teardown(): void {
     if (disposed) return;
+    const wasPlaying = playing;
     disposed = true;
+    playing = false;
     ahead?.cancel();
     ahead = null;
+    restoreTempo?.();
+    restoreTempo = null;
     rt.editors.delete(opts.id);
     rt.budget.delete(opts.id);
     const release = releaseCoordinator.fn;
     releaseCoordinator.fn = null;
-    const wasPlaying = playing;
     try {
       mirror.repl.scheduler.stop(); // -> onToggle(false) -> drawer.stop + updateMiniLocations + cleanupDraw
     } catch {
@@ -566,12 +716,16 @@ export function createEditor(rt: Runtime, root: HTMLElement, opts: EditorOptions
     } catch {
       // ignore
     }
+    if (wasPlaying) opts.onToggle?.(false);
   }
 
   // The learner's Stop: the scheduler stops, and the notes it already started stop with it (a 4-second pad no
   // longer rings on for seconds; review:surfaces). Only when this editor was playing, so a Stop on a silent
   // editor never cuts another source's tail; the master ducks for 40 ms, so the cut does not click.
   function stopAndCut(): void {
+    stopEpoch++;
+    ahead?.cancel();
+    ahead = null;
     const wasPlaying = playing;
     mirror.repl.scheduler.stop();
     const active = rt.coordinator.get().activeId;
@@ -588,11 +742,26 @@ export function createEditor(rt: Runtime, root: HTMLElement, opts: EditorOptions
       return disposed;
     },
     getCode: () => view.state.doc.toString(),
+    recordingSource: () => ({
+      code: view.state.doc.toString(),
+      band,
+      lint: lintCtx,
+      lessonCtx: opts.lessonCtx,
+    }),
     setCode(code, setOpts) {
       if (disposed) return;
       view.dispatch({
         changes: { from: 0, to: view.state.doc.length, insert: code },
-        annotations: [programmatic.of(true), Transaction.addToHistory.of(setOpts?.undoable ?? true)],
+        ...(typeof permissions === "object" && permissions.starter !== undefined
+          ? { effects: setEditableEffect.of(editableOf(permissions, code)) }
+          : {}),
+        // A whole-draft change touches every recent edit. Without a history boundary,
+        // typing just before or after an Apply can disappear with that Apply on Undo.
+        annotations: [
+          programmatic.of(true),
+          Transaction.addToHistory.of(setOpts?.undoable ?? true),
+          isolateHistory.of("full"),
+        ],
       });
       opts.onChange?.(code);
     },
@@ -643,10 +812,11 @@ export function createEditor(rt: Runtime, root: HTMLElement, opts: EditorOptions
       return st.ranges.map((r) => ({ from: r.from, to: r.to }));
     },
     setEditable(next) {
-      if (disposed) return;
+      if (disposed || sameStarter(permissions, next)) return;
+      permissions = next;
       view.dispatch({
         effects: [
-          setEditableEffect.of(editableOf(next)),
+          setEditableEffect.of(editableOf(next, view.state.doc.toString())),
           readOnly.reconfigure(EditorState.readOnly.of(next === true)),
         ],
       });
@@ -679,6 +849,18 @@ export function createEditor(rt: Runtime, root: HTMLElement, opts: EditorOptions
         // view destroyed meanwhile
       }
       relint(view);
+    },
+    setCpsScale(scale) {
+      const next = Number.isFinite(scale) && scale > 0 ? scale : 1;
+      if (next === cpsScale) return;
+      const prev = cpsScale;
+      cpsScale = next;
+      if (disposed) return;
+      const unscaled = baseCps ?? (mirror.repl.scheduler.cps > 0 ? mirror.repl.scheduler.cps / prev : null);
+      if (unscaled !== null && unscaled > 0) {
+        mirror.repl.setCps(unscaled * cpsScale);
+        rt.transport.refresh();
+      }
     },
     dispose() {
       teardown();

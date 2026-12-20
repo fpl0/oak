@@ -5,12 +5,12 @@
 // Naming, to match what the service emits:
 //   ThreadKind = what a request asks for (six UI entry points);
 //   Lane       = the `thread_kind` of contracts §10.2 (the four conversations a subject has per day).
-import { SUBJECT_KINDS } from "@oak/content-kit";
+import { METER_IDS, SUBJECT_KINDS, schemas } from "@oak/content-kit";
 import { z } from "zod";
 
 export const TUTOR_MODEL = "claude-opus-5-5";
 
-export const BACKEND_IDS = ["anthropic-api", "claude-cli"] as const;
+export const BACKEND_IDS = ["anthropic-api", "claude-cli", "codex-cli", "agy-cli"] as const;
 export type BackendId = (typeof BACKEND_IDS)[number];
 
 export const THREAD_KINDS = [
@@ -99,6 +99,11 @@ export const GradeSnapshotSchema = z.strictObject({
   counts: z.strictObject({ missing: z.number(), extra: z.number(), wrong: z.number() }),
   issues: z.array(RawIssueSchema),
   warnings: z.array(z.string()),
+  /** Shared checks only. The server supplies the rule text and decides disclosure. */
+  rubric: z
+    .array(z.strictObject({ ruleId: z.string().min(1).max(200), ok: z.boolean() }))
+    .max(200)
+    .exactOptional(),
 });
 export type GradeSnapshot = z.infer<typeof GradeSnapshotSchema>;
 
@@ -108,6 +113,14 @@ export const TutorTurnRequestSchema = z.strictObject({
   kind: z.enum(THREAD_KINDS),
   userText: z.string().max(8000),
   learnerCode: z.string().max(60_000).exactOptional(),
+  /** Current Studio settings, shared only with the draft code in sketch chat. */
+  studioMusic: z
+    .strictObject({
+      meter: z.enum(METER_IDS),
+      bpm: z.number().positive(),
+      key: schemas.KeySpecSchema.nullable(),
+    })
+    .exactOptional(),
   graderResult: GradeSnapshotSchema.exactOptional(),
   lessonId: z.string().exactOptional(),
   stepId: z.string().exactOptional(),
@@ -117,6 +130,9 @@ export const TutorTurnRequestSchema = z.strictObject({
    */
   albumTrackId: z.string().exactOptional(),
   albumVersion: z.number().int().positive().exactOptional(),
+  /** A capstone draft is independent of its album releases. */
+  draftSketchId: z.string().min(1).max(200).exactOptional(),
+  draftVersion: z.number().int().positive().exactOptional(),
   /** Wave 4: a transcription review of one version of the subject's project (default: its current version). */
   transcriptionVersion: z.number().int().nonnegative().exactOptional(),
   /**
@@ -205,7 +221,7 @@ export const UsageSummarySchema = z.object({
   cacheCreationInputTokens: z.number(),
   cacheCreation1hInputTokens: z.number(),
   cacheCreation5mInputTokens: z.number(),
-  /** List-price estimate for the API backend; `null` for the CLI ("included in your Claude plan"). */
+  /** Anthropic list-price estimate for API calls. CLI billing is handled outside Oak. */
   costUsd: z.number().nullable(),
   includedInPlan: z.boolean(),
   servedBy: z.array(z.string()),
@@ -223,6 +239,7 @@ export const CardDataSchema = z.object({
   code: z.string(),
   explanation: z.string(),
   bars: z.number(),
+  music: z.object({ meter: z.string(), key: z.string().nullable(), bpm: z.number().nullable() }).optional(),
   /** Decided by the server from the subject (contracts §10.7); the model cannot ask for it. */
   apply: z.enum(APPLY_STATES),
   applyAllowed: z.boolean(),
@@ -426,7 +443,7 @@ export const TutorTimelineSchema = z.object({
 export type TutorTimeline = z.infer<typeof TutorTimelineSchema>;
 
 export const TutorSettingsSchema = z.strictObject({
-  /** `auto`: an API key if present, then a logged-in `claude` on the PATH, otherwise off. */
+  /** `auto` tries an API key, then Claude Code. Other providers require an explicit choice. */
   backend: z.enum(["auto", "off", ...BACKEND_IDS]),
   /** Always on. Default 25. */
   softMonthlyUsd: z.number().nonnegative(),
@@ -486,7 +503,7 @@ export const TutorStatusSchema = z.object({
       active: z.boolean(),
       reason: z.string().nullable(),
       guidance: z.string().nullable(),
-      billing: z.enum(["api", "plan"]),
+      billing: z.enum(["api", "plan", "external"]),
     }),
   ),
   budget: z.object({
@@ -519,8 +536,8 @@ const TOKEN = /\[\[(?:(reveal)|(deg|rn|note|chord|bars|tool|term):([^\][\n]{1,64
 const TOKEN_VALUE: Readonly<Record<MusicTokenKind, RegExp>> = {
   deg: /^[b#]?[1-7]$/,
   rn: /^[b#]?[IiVv]+[^\s\]]{0,12}$/,
-  note: /^[A-G][#b]?-?\d$/,
-  chord: /^[A-G][#b]?[A-Za-z0-9^#+-]{0,10}$/,
+  note: /^[A-Ga-g][#b]?-?\d$/,
+  chord: /^[A-G][#b]?[A-Za-z0-9^#+-]{0,10}(?:\/[A-G][#b]?)?$/,
   bars: /^\d{1,3}(?:-\d{1,3})?$/,
   tool: /^tb\.[A-Za-z0-9]+(?:\.[A-Za-z0-9-]+)*$/,
   term: /^(?:term\.)?[a-z0-9-]+$/,
@@ -545,8 +562,10 @@ export function parseTutorText(markdown: string): TutorTextPart[] {
     else {
       const kind = m[2] as MusicTokenKind;
       const value = (m[3] as string).trim();
-      if (TOKEN_VALUE[kind].test(value)) parts.push({ type: "token", token: { kind, value }, raw });
-      else pushText(raw);
+      if (TOKEN_VALUE[kind].test(value)) {
+        const normalized = kind === "note" ? `${value.charAt(0).toUpperCase()}${value.slice(1)}` : value;
+        parts.push({ type: "token", token: { kind, value: normalized }, raw });
+      } else pushText(raw);
     }
   }
   pushText(markdown.slice(last));

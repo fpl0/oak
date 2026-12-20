@@ -120,8 +120,24 @@ export function guideToneFallback(
 }
 
 /** What pressing Sing does, in one line, for each way a sung step runs (shown above the mic). */
-export function singHowText(o: { mode: string; countIn: boolean; labels: "numbers" | "syllables" }): string {
+export function singHowText(o: {
+  mode: string;
+  countIn: boolean;
+  labels: "numbers" | "syllables";
+  checkpointCall?: boolean;
+}): string {
+  if (o.mode === "pitch")
+    return "Press Sing and listen to the note. When it stops, hum it back in a comfortable octave.";
   const on = o.labels === "syllables" ? "the syllables (the numbers work too)" : "the numbers or any vowel";
+  if (o.checkpointCall) {
+    if (o.mode === "degree") return `Press Sing to hear the key. At “Sing now”, sing the note on ${on}.`;
+    if (o.mode === "resolution")
+      return `Press Sing to hear the key and the first note. At “Sing now”, sing the whole line from that first note on ${on}.`;
+    if (o.mode === "echo")
+      return "Press Sing to hear the key and then the phrase. At “Sing now”, sing the phrase back.";
+  }
+  if (o.mode === "bassline")
+    return "Press Sing to hear the line. When the bass stops, sing it back on any vowel.";
   if (o.mode === "echo") return "Press Sing: Oak plays it once, then you sing it back.";
   const lead = `Press Sing: the chords set home${o.countIn ? ", a bar of clicks counts you in" : ""}`;
   if (o.mode === "guide-tones")

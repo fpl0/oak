@@ -1,5 +1,5 @@
 // The schema library (exercises §3.5) and matching on root-semitones + triad quality over rotations.
-import type { KeySpec } from "@oak/content-kit";
+import type { AnalysisSummary, KeySpec } from "@oak/content-kit";
 import { triadQuality } from "./chords.ts";
 import { mod, pcOfSpelled } from "./pitch.ts";
 import { parseRN, rnToChord } from "./roman.ts";
@@ -210,4 +210,24 @@ export function schemaMatch(
     }
   }
   return null;
+}
+
+/** A progression family admits rotations. The catalog order alone would put
+ * the tonic first even when the learner started on vi. Use only changes
+ * inside this match, with a shorter label for long forms and older records. */
+export function progressionLabel(
+  match: AnalysisSummary["schemas"][number],
+  slots?: AnalysisSummary["slots"],
+): string {
+  const definition = SCHEMAS.find((row) => row.id === match.schema);
+  const title = definition?.title ?? match.schema.replace(/^schema\./, "").replaceAll("-", " ");
+  if (!match.bars) return title;
+  const [from, to] = match.bars;
+  const span = from === to ? `bar ${from}` : `bars ${from}–${to}`;
+  const name = title.replace(/\s*\(.*$/, "");
+  const inRange = slots?.filter((slot) => slot.bar >= from && slot.bar <= to) ?? [];
+  if (!definition || inRange.length !== definition.rn.length || inRange.length > 4)
+    return `${name} (${span})`;
+  const changes = inRange.map((slot) => slot.symbol).join("–");
+  return `${name} · ${changes} (${span})`;
 }

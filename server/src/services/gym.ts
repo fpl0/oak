@@ -73,7 +73,7 @@ export class GymService {
     const audio = this.audioProject();
     const ladder = n % 2 === 1 || audio === null;
     const fallback = n % 2 === 0 && audio === null;
-    const level = this.ctx.repos.ladder.state().level;
+    const level = this.d.ladder.gymLevel();
     const x1 =
       this.ctx.content.capstoneMeta(GYM_GATED_CAPSTONE) === null
         ? null
@@ -153,12 +153,15 @@ export class GymService {
         },
       };
     }
-    const row = this.ctx.repos.ladder.session(sessionId);
+    const row = this.d.ladder.sessionFor(sessionId, g.gymId, g.ladderLevel);
     const state = this.ctx.repos.ladder.state();
     const level = g.ladderLevel ?? row?.level ?? state.level;
     const realism = g.realism ?? row?.startRealism ?? state.realism;
     const realismChange =
-      row !== null && row.level === state.level && row.startRealism !== state.realism
+      row !== null &&
+      row.level === state.level &&
+      !/:R\d+$/.test(row.sessionKey) &&
+      row.startRealism !== state.realism
         ? { from: row.startRealism, to: state.realism }
         : null;
     return {
@@ -207,7 +210,7 @@ export class GymService {
       if (n > MAX_GYM) throw conflict(`GYM.${MAX_GYM} was the last gym session`);
       if (body.transcriptionId !== null && this.ctx.repos.transcriptions.get(body.transcriptionId) === null)
         throw notFound(`transcription ${body.transcriptionId}`);
-      const level = this.ctx.repos.ladder.state().level;
+      const level = this.d.ladder.gymLevel();
       const fallback = body.kind === "ladder" && n % 2 === 0 && this.audioProject() === null;
       return this.ctx.repos.gym.insert({
         gymId: `GYM.${String(n).padStart(2, "0")}`,

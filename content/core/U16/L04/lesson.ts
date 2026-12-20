@@ -37,32 +37,33 @@ const D_MINOR: KeySpec = { tonic: "D", mode: "minor" };
 /** One string drives the chords, the bass and the pad (U08.L04): change the chords once and all three follow. */
 const changes = (form: string) => `const changes = "${form}"\n`;
 /** A minor ballad: piano on every beat, upright on the root, a quiet strings pad. */
-const CHORDS = 'chords: chord(changes).voicing().struct("x x x x").s("piano")';
+const CHORDS =
+  'chords: chord(changes).anchor("b4").mode("below").voicing().struct("x x x x").s("piano").gain(.6)';
 const BASS = 'bass: chord(changes).rootNotes(2).s("upright")';
-const PAD = 'pad: chord(changes).voicing().s("strings").gain(.4)';
+const PAD = 'pad: chord(changes).anchor("b4").mode("below").voicing().s("strings").gain(.4)';
 /** The tune on acoustic guitar. `n` counts from 0, so degree 5 is `n` 4; `2#` is the raised 3rd, C♯ in A minor. */
-const mel = (pattern: string, scale = "A3:minor") => `mel: n("${pattern}").scale("${scale}").s("acgtr")`;
+const mel = (pattern: string, scale = "A4:minor") => `mel: n("${pattern}").scale("${scale}").s("acgtr")`;
 const ballad = (form: string, ...lines: string[]) => code(changes(form), CHORDS, BASS, PAD, ...lines);
 /** One chord a bar, held: the graded steps read (and report) each chord once. */
-const HELD = 'chords: chord(changes).voicing().s("piano")';
+const HELD = 'chords: chord(changes).anchor("b4").mode("below").voicing().s("piano")';
 const held = (form: string, ...lines: string[]) => code(changes(form), HELD, BASS, ...lines);
 
 /**
  * The hook: A minor, D major, F, E, twice, ending on A major. The tune is E C A | F♯ D | F D C | B | E C A |
- * F♯ D | C B B E | C♯: `5#` is F♯ over D (the raised 6), `2#` is C♯ over the last A (the raised 3rd).
+ * F♯ D | C A B E | C♯: `5#` is F♯ over D (the raised 6), `2#` is C♯ over the last A (the raised 3rd).
  */
 const HOOK = ballad(
   "<Am D F E Am D [F E] A>",
-  mel("<[4 ~ 2 0] [5# ~ 3 ~] [5 ~ 3 2] [1 ~ ~ ~] [4 ~ 2 0] [5# ~ 3 ~] [2 1 1 4] [2#@3 ~]>"),
+  mel("<[4 ~ 2 0] [5# ~ 3 ~] [5 ~ 3 2] [1 ~ ~ ~] [4 ~ 2 0] [5# ~ 3 ~] [2 0 1 4] [2#@3 ~]>"),
 );
 /** The same eight bars with nothing borrowed: D minor in bars 2 and 6 (the tune on F), A minor at the end (on C). */
 const HOOK_PLAIN = ballad(
   "<Am Dm F E Am Dm [F E] Am>",
-  mel("<[4 ~ 2 0] [5 ~ 3 ~] [5 ~ 3 2] [1 ~ ~ ~] [4 ~ 2 0] [5 ~ 3 ~] [2 1 1 4] [2@3 ~]>"),
+  mel("<[4 ~ 2 0] [5 ~ 3 ~] [5 ~ 3 2] [1 ~ ~ ~] [4 ~ 2 0] [5 ~ 3 ~] [2 0 1 4] [2@3 ~]>"),
 );
 
 /** S2: A minor, then A major. */
-const AM_THEN_A = code('chords: chord("<Am A>").voicing().s("piano")');
+const AM_THEN_A = code('chords: chord("<Am A>").dict("triads").anchor("e4").voicing().s("piano")');
 /** S3: the two pairs stacked by hand from the root, so the roll shows which note moves in each. */
 const TWO_PAIRS = code('chords: note("<[a3,c4,e4] [a3,c#4,e4] [d3,f3,a3] [d3,f#3,a3]>").s("piano")');
 
@@ -75,14 +76,14 @@ const NUMBER_IT = held("<Dm G A D>");
 
 /** S6: the home chord sung down twice, once over A minor and once over A major; one note a bar, then a rest. */
 const SING_MINOR = code(
-  'chords: chord("Am").voicing().s("piano")',
+  'chords: chord("Am").anchor("b4").mode("below").voicing().s("piano").gain(.6)',
   'bass: chord("Am").rootNotes(2).s("upright")',
   mel("<4 2 0 ~>"),
 );
 const SING_MAJOR = code(
-  'chords: chord("A").voicing().s("piano")',
+  'chords: chord("A").anchor("b4").mode("below").voicing().s("piano").gain(.6)',
   'bass: chord("A").rootNotes(2).s("upright")',
-  mel("<4 2 0 ~>", "A3:major"),
+  mel("<4 2 0 ~>", "A4:major"),
 );
 
 /**
@@ -92,7 +93,7 @@ const SING_MAJOR = code(
  */
 const MAKE_FORM = "<Am Dm F E Am Dm E Am>";
 const makeTune = (bar8: string) =>
-  mel(`<[4 ~ 2 0] [3 ~ 0 ~] [5 ~ 2 ~] [1 ~ ~ ~] [4 ~ 2 0] [3 ~ 4 3] [1 ~ 6# ~] ${bar8}>`);
+  mel(`<[4 ~ 2 0] [3 ~ 0 ~] [5 ~ 2 ~] [1 ~ ~ ~] [4 ~ 2 0] [3 ~ 0 3] [1 ~ -1# ~] ${bar8}>`);
 const MAKE_STARTER = ballad(MAKE_FORM, makeTune("[0@3 ~]"));
 const MAKE_MINIMAL = ballad("<Am Dm F E Am Dm E A>", makeTune("[0@3 ~]"));
 const MAKE_SUNLIT = ballad("<Am D F E Am Dm E A>", makeTune("[2#@3 ~]"));
@@ -144,7 +145,7 @@ const singPart = (
 
 export default defineLesson({
   id: "U16.L04",
-  version: 5,
+  version: 9,
   title: "Picardy & Dorian IV",
   objective:
     "I can end a minor piece on the major home chord and brighten its iv into IV, one raised note each.",
@@ -167,17 +168,19 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "the-last-chord-opens",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Eight bars of a minor ballad, twice. The second time, the chords of bars 2, 6 and 8 change. Listen to the last chord each time: does the verse end in the dark, or somewhere brighter?",
+          "Compare the guitar at the start of bars 2 and 6. Does the same note change over the last chord, or a different one?",
         skills: [{ skill: "H13", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Sing the two versions of bar 2, then the two endings. Find the raised notes in the second guitar line. Which chord changed under each?",
         items: [
           {
             code: HOOK_PLAIN,
-            caption: "Am, Dm, F, E, twice, ending on A minor: the key's own chords.",
+            caption: "Am, Dm, F, E. The second phrase fits F and E into one bar to land on Am.",
             bars: 8,
           },
           {
@@ -197,10 +200,10 @@ export default defineLesson({
       exercise: {
         kind: "predict",
         id: "a-minor-becomes-a",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          '`chord("<Am A>")` plays A minor for a bar, then A major. A minor is A, C and E. Predict which one of those three notes moves in bar 2, and in which direction. Pick your answer, then run it.',
+          "The pianist starts on A, C and E. Which half-step move would turn this A minor chord into A major? Choose, then hum the change as you listen.",
         skills: [{ skill: "H13", w: 1 }],
         hints: null,
         tests: [],
@@ -304,7 +307,7 @@ export default defineLesson({
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         feedbackText: {
           "harmony.pcset":
-            "Bar {bar}: your chord has {got}; the target has {exp}. In bars 2 and 4 one note of the minor chord rises a half step: its 3rd.",
+            "Bar {bar}: your chord has {got}, which does not match the target's chord. In bars 2 and 4 one note of the minor chord rises a half step: its 3rd.",
         },
         hints: ladder(
           "Only bars 2 and 4 change. In A minor, Dm became D and Am became A. What are the same two moves on this phrase's chords?",
@@ -468,10 +471,10 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "end-in-sunlight",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Eight bars in A minor with a bass, a strings pad and a tune: your song's bridge. In `changes`, make the last chord that sounds A major. Done when the eight bars end on A major. Then, if you like, let the tune end on C♯ (`2#`) or put the bright IV, D major, in an earlier bar.",
+          "Establish A minor in the bridge. Keep the chords, bass and moving tune in both halves. Let bar 8 end on A major for at least a beat. Listen for C turning to C♯. Try that change in the tune or use D major in an earlier bar.",
         skills: [{ skill: "H13", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [8, 8],
@@ -484,8 +487,8 @@ export default defineLesson({
             required: true,
             skills: ["H13"],
             rule: "custom",
-            fn: "last-chord",
-            params: { rn: ["I"] },
+            fn: "colour-phrase",
+            params: { home: "Am", picardy: true },
           },
           {
             id: "the-bright-four",
@@ -507,8 +510,7 @@ export default defineLesson({
             over: "I",
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{label}: not yet. {detail}." },
         hints: ladder(
           "The piece must end on A major. Which chord does the last bar of `changes` hold now?",
           "All eight chords live in `changes`. Bar 8 is A minor; the major chord on the same root has its 3rd, C, raised to C♯.",
@@ -532,7 +534,7 @@ export default defineLesson({
             response: {
               code: code(
                 changes("<Am D F E Am D [F G] [E A]>"),
-                'chords: chord(changes).voicing().struct("x ~ x x").s("rhodes")',
+                'chords: chord(changes).anchor("b4").mode("below").voicing().struct("x ~ x x").s("rhodes")',
                 BASS,
                 PAD,
                 mel("<[0 2 4 7] [5# ~ 3 ~] [5 4 2 ~] [1@3 ~] [0 2 4 7] [5# 4 3 ~] [2 ~ 1 ~] [1 ~ 2#@2]>"),
@@ -566,6 +568,18 @@ export default defineLesson({
           {
             name: "A major in bar 1, the ending still minor",
             response: { code: ballad("<A Dm F E Am Dm E Am>", makeTune("[0@3 ~]")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "A major from the first bar",
+            response: { code: ballad("<A A>", makeTune("[0@3 ~]")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "only the pad keeps the changes",
+            response: { code: MAKE_MINIMAL.replace(/^chords:.*$/m, "") },
             expect: "fail",
             feedback: ["rubric.unmet"],
           },

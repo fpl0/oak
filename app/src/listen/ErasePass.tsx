@@ -1,33 +1,64 @@
-// Oak 2.0 W4 F3 "Erase and listen" (The Power of Erasing), shared by Studio's aside slot (`ErasePassSlot`) and the
-// capstone workspace (`ErasePassCard`). The learner mutes each part in turn ("Now without bass. Do you miss it?") and
-// listens; their own mutes are read once at the start and put back when the pass ends, is closed, or the card goes
-// away. Only after the pass does Oak say where two parts crowd one register at the same moment; "Show Oak's reading
-// now" brings it earlier, and is offered only once the learner has answered "Do you miss it?" for a part (decision
-// 127: the question first, then Oak's reading; PLAN §2 rule 3). Every change to the code is offered, never applied
-// without a click, and is one undoable edit. There is no quota: keeping every part is a fine result, and the copy
-// says so.
-import type { EditorHandle, MuteMap } from "@oak/strudel";
-import { Eraser } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+// One part at a time. The listener makes a choice before Oak offers any reading
+// of the notes. Only the explicit edit buttons can change the sketch.
+import type { EditorHandle } from "@oak/strudel";
+import { Eraser, Play, Square } from "lucide-react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import { Button } from "../ui/kit/Button.tsx";
+import type { WorkbenchListening } from "../workbench/Workbench.tsx";
 import {
   type CrowdedPair,
   crowdedPairs,
   crowdedSentence,
-  crowdingHaps,
   ERASE_COPY,
   erasableParts,
   leaveOut,
+  listenFor,
   thinLine,
-  withPartMuted,
 } from "./erase.ts";
+import { ErasePlayback } from "./erase-playback.ts";
 
-/** In Oak one cycle is one bar (contracts §6; the offline renderer reads code the same way). */
-const CYCLES_PER_BAR = 1;
-/** Bars read when the piece's length is not known yet (Oak's call). */
-const DEFAULT_BARS = 8;
+type Phase = "idle" | "listening" | "after";
+type Reading = CrowdedPair[] | "no-haps" | "rhythm";
+type Answer = "miss" | "keep-out";
+const names = new Intl.ListFormat("en", { type: "conjunction" });
 
-type Phase = { kind: "idle" } | { kind: "listening"; index: number } | { kind: "after" };
+interface EraseProps {
+  code: string;
+  editor(): EditorHandle | null;
+  applyCode(code: string): void;
+  bars: number | null;
+  testId?: string;
+  listeningRef?: RefObject<WorkbenchListening | null> | undefined;
+  onClose?(): void;
+}
+
+/** Studio and capstone share the entry point and the return focus. */
+export function ErasePassControl(props: EraseProps) {
+  const [open, setOpen] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
+  if (open)
+    return (
+      <ErasePass
+        {...props}
+        onClose={() => {
+          setOpen(false);
+          requestAnimationFrame(() => opener.current?.focus());
+        }}
+      />
+    );
+  return (
+    <Button
+      ref={opener}
+      size="sm"
+      className="self-start"
+      icon={<Eraser aria-hidden className="size-4" />}
+      onClick={() => setOpen(true)}
+      data-testid="erase-open"
+    >
+      {ERASE_COPY.title}
+    </Button>
+  );
+}
 
 export function ErasePass({
   code,
@@ -35,131 +66,259 @@ export function ErasePass({
   applyCode,
   bars,
   testId = "erase-pass",
-}: {
-  /** The editor's code now. */
-  code: string;
-  editor(): EditorHandle | null;
-  applyCode(code: string): void;
-  /** Bars of the piece, when known (Oak's reading covers them). */
-  bars: number | null;
-  testId?: string;
-}) {
-  const [phase, setPhase] = useState<Phase>({ kind: "idle" });
-  const [parts, setParts] = useState<string[]>([]);
-  const [answers, setAnswers] = useState<Record<string, "miss" | "keep-out">>({});
-  const [reading, setReading] = useState<CrowdedPair[] | "no-haps" | null>(null);
+  listeningRef,
+  onClose,
+}: EraseProps) {
+  const [phase, setPhase] = useState<Phase>("idle");
+  const [index, setIndex] = useState(0);
+  const [without, setWithout] = useState(false);
+  const [compared, setCompared] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [answers, setAnswers] = useState<Map<string, Answer>>(new Map());
+  const [reading, setReading] = useState<Reading | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const before = useRef<MuteMap | null>(null);
-  const codeRef = useRef(code);
-  codeRef.current = code;
-  // Read at call time: the unmount cleanup must reach the editor as it is then, not as it was at the first render.
-  const editorRef = useRef(editor);
-  editorRef.current = editor;
+  const [applied, setApplied] = useState<string | null>(null);
+  const [pass, setPass] = useState<ErasePlayback | null>(null);
+  const active = useRef<ErasePlayback | null>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const first = useRef<HTMLButtonElement>(null);
+  const readingHeading = useRef<HTMLHeadingElement>(null);
+  const parts = pass?.parts ?? [];
+  const part = parts[index];
+  const handle = editor();
 
-  const restore = () => {
-    const m = before.current;
-    before.current = null;
-    const h = editorRef.current();
-    if (m && h && !h.disposed) h.setMutes(m);
+  const reset = (why: string | null = null) => {
+    active.current?.close();
+    active.current = null;
+    setPass(null);
+    setPhase("idle");
+    setReading(null);
+    setLoading(false);
+    setProblem(why);
+    setApplied(null);
   };
-  // Closing the card or leaving the page puts the learner's own mutes back.
-  useEffect(() => () => restore(), []);
+  useEffect(
+    () => () => {
+      active.current?.close();
+      active.current = null;
+    },
+    [],
+  );
+  useEffect(() => {
+    if (pass && (handle !== pass.editor || code !== pass.code)) reset(ERASE_COPY.changed);
+  }, [pass, handle, code]);
+  useEffect(() => {
+    // An edit elsewhere can cancel the pass. Never take focus from that edit.
+    const focused = document.activeElement;
+    if (focused && focused !== document.body && !heading.current?.closest("section")?.contains(focused))
+      return;
+    if (phase === "idle") first.current?.focus();
+    else heading.current?.focus();
+  }, [phase, index]);
+  // The early reading replaces the button that requested it.
+  useEffect(() => {
+    if (reading !== null && phase === "listening") readingHeading.current?.focus();
+  }, [reading, phase]);
+  useEffect(() => {
+    if (!pass || phase !== "listening" || loading) return;
+    // The global stop key or a different audio source can stop playback at any time.
+    const timer = window.setInterval(() => {
+      if (active.current !== pass) return;
+      if (pass.mixChanged) reset(ERASE_COPY.mixChanged);
+      else setPlaying(pass.observePlaying());
+    }, 200);
+    return () => window.clearInterval(timer);
+  }, [pass, phase, loading]);
 
-  const muteFor = (part: string | null) => {
-    const h = editor();
-    if (h && !h.disposed && before.current) h.setMutes(withPartMuted(before.current, part));
+  const play = async (test: ErasePlayback) => {
+    setLoading(true);
+    const started = await test.play();
+    if (active.current !== test) return;
+    if (!started || !test.current) return reset(started ? ERASE_COPY.changed : ERASE_COPY.cannotPlay);
+    setPlaying(true);
+    setLoading(false);
+    setPhase("listening");
   };
-
   const start = () => {
     const h = editor();
-    const list = erasableParts(code);
-    setProblem(null);
     if (!h || h.disposed) return setProblem(ERASE_COPY.noEditor);
-    if (list.length === 0) return setProblem(ERASE_COPY.noneLeft);
-    before.current = h.getMutes();
-    setParts(list);
-    setAnswers({});
+    const test = new ErasePlayback(h, code, listeningRef);
+    if (!test.current) return setProblem(ERASE_COPY.changed);
+    if (!test.parts.length)
+      return setProblem(erasableParts(code).length ? ERASE_COPY.noneAudible : ERASE_COPY.noneLeft);
+    setProblem(null);
+    setApplied(null);
+    active.current = test;
+    setPass(test);
+    setAnswers(new Map());
     setReading(null);
-    muteFor(list[0] as string);
-    setPhase({ kind: "listening", index: 0 });
+    setIndex(0);
+    // When stopped, start with the whole mix. Otherwise the learner may never hear
+    // the missing part at all, and a one-line sketch would start in silence.
+    const cut = !test.needsStart && test.parts.length > 1;
+    setWithout(cut);
+    setCompared(cut);
+    test.compare(cut ? (test.parts[0] ?? null) : null);
+    if (test.needsStart) {
+      setPhase("idle");
+      void play(test);
+    } else {
+      setPlaying(true);
+      setPhase("listening");
+    }
   };
 
-  const readNow = () => {
-    const h = editor();
-    if (!h || h.disposed) return setReading("no-haps");
-    const haps = h.queryHaps(0, Math.max(1, bars ?? DEFAULT_BARS) * CYCLES_PER_BAR);
-    if (haps.length === 0) return setReading("no-haps");
-    setReading(
-      crowdedPairs(crowdingHaps(haps), {
-        cyclesPerBar: CYCLES_PER_BAR,
-        order: erasableParts(codeRef.current),
-      }),
-    );
+  const readNow = (test: ErasePlayback) => {
+    const notes = test.notes(Math.max(1, bars ?? 8));
+    if (!notes.length) return setReading("no-haps");
+    if (notes.every((note) => note.midi === null)) return setReading("rhythm");
+    setReading(crowdedPairs(notes, { cyclesPerBar: 1, order: test.parts }));
   };
 
-  const finish = () => {
-    restore();
-    setPhase({ kind: "after" });
-    readNow();
+  const advance = (answer?: Answer) => {
+    if (!pass || !part) return;
+    if (answer) setAnswers(new Map(answers).set(part, answer));
+    const next = parts[index + 1];
+    if (!next) {
+      if (answer || answers.size > 0) readNow(pass);
+      pass.close();
+      active.current = null;
+      setPhase("after");
+      return;
+    }
+    pass.compare(next);
+    setWithout(true);
+    setCompared(playing);
+    setIndex(index + 1);
   };
 
-  const advance = (index: number) => {
-    const next = index + 1;
-    if (next >= parts.length) return finish();
-    muteFor(parts[next] as string);
-    setPhase({ kind: "listening", index: next });
+  const edit = (label: string, change: "omit" | "shorter" | "every-other-bar") => {
+    if (!pass?.current || editor() !== pass.editor) return reset(ERASE_COPY.changed);
+    const next = change === "omit" ? leaveOut(code, label) : thinLine(code, label, change);
+    if (next === code) return setProblem("Oak couldn’t edit that line. Your code is unchanged.");
+    reset();
+    applyCode(next);
+    setApplied(`Updated ${label}. Play the draft to compare, or undo the edit in the editor.`);
   };
-
-  const answer = (index: number, a: "miss" | "keep-out") => {
-    const part = parts[index] as string;
-    setAnswers((s) => ({ ...s, [part]: a }));
-    advance(index);
-  };
-
   const close = () => {
-    restore();
-    setReading(null);
-    setPhase({ kind: "idle" });
+    reset();
+    onClose?.();
   };
-
-  const notMissed = parts.filter((p) => answers[p] === "keep-out");
+  const keep = parts.filter((p) => answers.get(p) === "miss");
+  const notMissed = parts.filter((p) => answers.get(p) === "keep-out");
+  const skipped = parts.filter((p) => !answers.has(p));
 
   return (
     <section
       aria-labelledby={`${testId}-title`}
-      className="flex flex-col gap-2 rounded-card border border-border bg-surface px-3 py-2.5 text-sm"
+      className="flex flex-col gap-3 rounded-card border border-border bg-surface px-3 py-3 text-sm"
       data-testid={testId}
-      data-phase={phase.kind}
+      data-phase={phase}
     >
-      <h2 id={`${testId}-title`} className="flex items-center gap-2 font-sans text-sm font-semibold">
-        <Eraser aria-hidden className="size-4 text-text-3" />
-        {ERASE_COPY.title}
-      </h2>
-      <p className="text-text-2">{ERASE_COPY.intro}</p>
-
-      {phase.kind === "idle" && (
-        <div className="flex flex-wrap gap-2">
-          <Button size="sm" onClick={start} data-testid="erase-start">
-            {ERASE_COPY.start}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2
+          id={`${testId}-title`}
+          ref={heading}
+          tabIndex={-1}
+          className="flex items-center gap-2 font-sans text-sm font-semibold"
+        >
+          <Eraser aria-hidden className="size-4 text-text-3" />
+          {ERASE_COPY.title}
+          {phase === "listening" && (
+            <span className="font-normal text-text-2">
+              {index + 1} of {parts.length}
+            </span>
+          )}
+        </h2>
+        {(onClose || phase !== "idle" || loading) && (
+          <Button size="sm" variant="ghost" onClick={close} data-testid="erase-close">
+            {ERASE_COPY.close}
           </Button>
-        </div>
+        )}
+      </div>
+      {phase === "idle" && (
+        <>
+          <p className="text-text-2">{ERASE_COPY.intro}</p>
+          {applied && (
+            <p role="status" data-testid="erase-applied">
+              {applied}
+            </p>
+          )}
+          <Button
+            size="sm"
+            variant="primary"
+            ref={first}
+            className="self-start"
+            onClick={start}
+            loading={loading}
+            icon={<Play className="size-4" aria-hidden />}
+            data-testid="erase-start"
+          >
+            {loading ? "Starting…" : ERASE_COPY.start}
+          </Button>
+        </>
       )}
       {problem && (
-        <p className="text-text-3" role="status">
+        <p className="text-issue" role="alert">
           {problem}
         </p>
       )}
 
-      {phase.kind === "listening" && (
-        <div className="flex flex-col gap-2" data-testid="erase-step" data-part={parts[phase.index]}>
-          <p className="font-medium" aria-live="polite">
-            {ERASE_COPY.now(parts[phase.index] as string)}
+      {phase === "listening" && pass && part && (
+        <div className="flex flex-col gap-2" data-testid="erase-step" data-part={part}>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              variant="secondary"
+              loading={loading}
+              data-testid="erase-play"
+              onClick={() => {
+                if (pass.playing) {
+                  pass.stop();
+                  setPlaying(false);
+                } else {
+                  if (without) setCompared(true);
+                  void play(pass);
+                }
+              }}
+              icon={
+                playing ? <Square aria-hidden className="size-3" /> : <Play aria-hidden className="size-3" />
+              }
+            >
+              {playing ? "Stop" : "Play"}
+            </Button>
+            <Button
+              size="sm"
+              variant="primary"
+              data-testid="erase-compare"
+              disabled={loading}
+              onClick={() => {
+                pass.compare(without ? null : part);
+                setWithout(!without);
+                if (!without) setCompared(true);
+                if (!pass.playing) void play(pass);
+              }}
+            >
+              {without ? `Bring back ${part}` : `Hear without ${part}`}
+            </Button>
+          </div>
+          <p className="font-medium" role="status">
+            {!playing
+              ? "Playback stopped."
+              : without
+                ? ERASE_COPY.now(part)
+                : `Playing with ${part}. Listen for its sound.`}
           </p>
+          <p className="text-text-2">{listenFor(part)}</p>
+          {parts.length === 1 && <p className="text-text-2">With one part, muting it may leave silence.</p>}
+          {pass.solo && <p className="text-text-2">Solo returns after the comparison.</p>}
           <div className="flex flex-wrap gap-2">
             <Button
               size="sm"
               variant="secondary"
-              onClick={() => answer(phase.index, "miss")}
+              disabled={!compared || loading}
+              onClick={() => advance("miss")}
               data-testid="erase-miss"
             >
               {ERASE_COPY.missIt}
@@ -167,84 +326,114 @@ export function ErasePass({
             <Button
               size="sm"
               variant="secondary"
-              onClick={() => answer(phase.index, "keep-out")}
+              disabled={!compared || loading}
+              onClick={() => advance("keep-out")}
               data-testid="erase-dont-miss"
             >
               {ERASE_COPY.dontMissIt}
             </Button>
-            <Button size="sm" variant="ghost" onClick={() => advance(phase.index)} data-testid="erase-next">
-              {phase.index + 1 >= parts.length ? ERASE_COPY.finish : ERASE_COPY.next}
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={loading}
+              onClick={() => advance()}
+              data-testid="erase-next"
+            >
+              {index + 1 >= parts.length ? ERASE_COPY.finish : ERASE_COPY.next}
             </Button>
-            <Button size="sm" variant="ghost" onClick={close} data-testid="erase-close">
-              {ERASE_COPY.close}
-            </Button>
-            {reading === null && Object.keys(answers).length >= 1 && (
-              <Button size="sm" variant="ghost" onClick={readNow} data-testid="erase-show-reading">
-                {ERASE_COPY.showReading}
-              </Button>
-            )}
           </div>
+          {reading === null && answers.size > 0 && (
+            <Button
+              size="sm"
+              variant="link"
+              className="self-start"
+              onClick={() => readNow(pass)}
+              data-testid="erase-show-reading"
+            >
+              {ERASE_COPY.showReading}
+            </Button>
+          )}
         </div>
       )}
 
-      {phase.kind === "after" && (
+      {phase === "after" && (
         <div className="flex flex-col gap-2" data-testid="erase-after">
-          {notMissed.length === 0 ? (
-            <p className="text-text-2">{ERASE_COPY.keptAll}</p>
-          ) : (
+          <div role="status" className="text-text-2">
+            {keep.length === parts.length ? (
+              <p>{ERASE_COPY.keptAll}</p>
+            ) : (
+              keep.length > 0 && <p>You wanted to bring back {names.format(keep)}.</p>
+            )}
+            {skipped.length === parts.length ? (
+              <p>{ERASE_COPY.skippedAll}</p>
+            ) : (
+              skipped.length > 0 && <p>You skipped {names.format(skipped)}.</p>
+            )}
+            {notMissed.length > 0 && <p>You didn’t miss {names.format(notMissed)}.</p>}
+          </div>
+          {notMissed.length > 0 && (
             <>
-              <p className="text-text-2">{ERASE_COPY.notMissed}</p>
-              <ul className="flex flex-col gap-1.5">
-                {notMissed.map((part) => (
-                  <li
-                    key={part}
-                    className="flex flex-wrap items-center gap-2"
-                    data-testid="erase-part"
-                    data-part={part}
-                  >
-                    <span className="font-mono">{part}</span>
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => applyCode(leaveOut(codeRef.current, part))}
-                      data-testid="erase-leave-out"
-                    >
-                      {ERASE_COPY.leaveOut}
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => applyCode(thinLine(codeRef.current, part, "every-other-bar"))}
-                      data-testid="erase-every-other-bar"
-                    >
-                      {ERASE_COPY.everyOtherBar}
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => applyCode(thinLine(codeRef.current, part, "shorter"))}
-                      data-testid="erase-shorter"
-                    >
-                      {ERASE_COPY.shorter}
-                    </Button>
+              <p>{ERASE_COPY.notMissed}</p>
+              <ul className="flex flex-col gap-2">
+                {notMissed.map((label) => (
+                  <li key={label} className="flex flex-col gap-1" data-testid="erase-part" data-part={label}>
+                    <span className="font-mono">{label}</span>
+                    <div className="flex flex-wrap gap-1">
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        aria-label={`${ERASE_COPY.leaveOut} · ${label}`}
+                        onClick={() => edit(label, "omit")}
+                        data-testid="erase-leave-out"
+                      >
+                        {ERASE_COPY.leaveOut}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        aria-label={`${ERASE_COPY.everyOtherBar} · ${label}`}
+                        onClick={() => edit(label, "every-other-bar")}
+                        data-testid="erase-every-other-bar"
+                      >
+                        {ERASE_COPY.everyOtherBar}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        aria-label={`${ERASE_COPY.shorter} · ${label}`}
+                        onClick={() => edit(label, "shorter")}
+                        data-testid="erase-shorter"
+                      >
+                        {ERASE_COPY.shorter}
+                      </Button>
+                    </div>
                   </li>
                 ))}
               </ul>
             </>
           )}
-          <div>
-            <Button size="sm" variant="ghost" onClick={close} data-testid="erase-close">
-              {ERASE_COPY.close}
-            </Button>
-          </div>
+          <Button
+            size="sm"
+            variant="link"
+            className="self-start"
+            onClick={start}
+            disabled={loading}
+            data-testid="erase-again"
+          >
+            Listen again
+          </Button>
         </div>
       )}
 
       {reading !== null && (
         <div className="flex flex-col gap-1 border-t border-border pt-2" data-testid="erase-reading">
-          <h3 className="font-sans text-sm font-semibold text-text-2">{ERASE_COPY.readingTitle}</h3>
+          <h3 ref={readingHeading} tabIndex={-1} className="font-sans text-sm font-semibold text-text-2">
+            {ERASE_COPY.readingTitle}
+          </h3>
           {reading === "no-haps" ? (
             <p className="text-text-3">{ERASE_COPY.runFirst}</p>
+          ) : reading === "rhythm" ? (
+            <p className="text-text-2">{ERASE_COPY.noPitch}</p>
           ) : reading.length === 0 ? (
             <p className="text-text-2">{ERASE_COPY.noCrowding}</p>
           ) : (

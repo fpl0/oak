@@ -10,7 +10,7 @@
 //
 // How it is graded (AUTHORING §17, §19.1): the interval quiz is three typed interval names (`normalize:
 // "interval"`), so a wrong quality and a wrong number get different feedback. The modify step grades the
-// left-hand loop as pitch classes and lowest note per onset against a reference in the same dictionary, with
+// left-hand loop as pitch classes per onset against a reference in the same dictionary, with
 // `must-use tb.dict.lefthand`: `.dict("lefthand")` written after `.voicing()` changes nothing and is named by
 // `harmony.pcset`. The ear step is five trials of `fam.chd.quality-7th` at level 4, all five qualities. The
 // Make's one required rule is `voiced-with lefthand` on `chords`: the chords themselves must be voiced by that
@@ -38,24 +38,28 @@ const COMP = '.struct("~ x ~ ~ x ~ ~ ~")';
  */
 const WALK = 'bass: chord(changes).rootNotes(2).struct("x x x x").s("upright")';
 /** The guitar answers the comping: A F over Dm7, B G over G7, G B over Cmaj7, then a bar of space. */
-const GTR = 'gtr: n("<[~ 5 ~ 3] [~ 6 ~ 4] [~ 4 6 ~] ~>").scale("C4:major").s("jazzgtr")';
+const GTR = 'gtr: n("<[~ 5 ~ 3] [~ 6 ~ 4] [~ 4 6 ~] ~>").scale("C5:major").s("jazzgtr")';
 const TRIO = "<Dm7 G7 C^7 C^7>";
+/** Straight-eighth kit matching COMP so it never clashes with a swung Band ride in jazz-soul. */
+const STRAIGHT_DRUMS = 'drums: s("bd ~ sd ~").gain(.4)\nhats: s("hh*8").gain(.4)';
 
 /** The trio loop with the chords in the dictionary given (`""` is the default one). */
 const trio = (dict: string, sound = "rhodes") =>
-  code(changes(TRIO), `chords: chord(changes)${dict}.voicing()${COMP}.s("${sound}")`, WALK, GTR);
+  code(
+    changes(TRIO),
+    `chords: chord(changes)${dict}.voicing()${COMP}.s("${sound}").gain(.6)`,
+    WALK,
+    GTR,
+    STRAIGHT_DRUMS,
+  );
 const LEFT = '.dict("lefthand")';
 const HOOK = trio(LEFT);
-/** S1, first item: the same three chords held, one a bar, in the default voicing over a root bass. */
-const PLAIN = code(
-  changes(TRIO),
-  'chords: chord(changes).voicing().s("rhodes")',
-  'bass: chord(changes).rootNotes(2).s("upright")',
-);
+/** S1: keep the same comping, bass and guitar. Only the chord voicing changes. */
+const PLAIN = trio("");
 
 /** S2: Cmaj7 for the left hand over a low C. */
 const LEFT_CMAJ7 = code(
-  'chords: chord("C^7").dict("lefthand").voicing().s("rhodes")',
+  'chords: chord("C^7").dict("lefthand").voicing().s("rhodes").gain(.6)',
   'bass: note("c2").s("upright")',
 );
 /**
@@ -63,8 +67,8 @@ const LEFT_CMAJ7 = code(
  * the bass. D4 is the one note that is not in the stack: 14 half steps above C3, a 9th.
  */
 const STACK_THEN_LEFT = code(
-  'keys: note("<[c3,e3,g3,b3] ~>").s("rhodes")',
-  'chords: chord("<~ C^7>").dict("lefthand").voicing().s("rhodes")',
+  'keys: note("<[c3,e3,g3,b3] ~>").s("rhodes").gain(.6)',
+  'chords: chord("<~ C^7>").dict("lefthand").voicing().s("rhodes").gain(.6)',
   'bass: note("<~ c3>").s("upright")',
 );
 
@@ -80,10 +84,8 @@ const MAKE_LINE = 'mel: n("<[6 ~ 4 ~] [4 ~ 2 ~] [3 ~ 5 ~] [3 ~ 1 ~]>").scale("C5
 const MAKE_BASS = WALK;
 const make = (form: string, chords: string, ...rest: string[]) =>
   code(changes(form), `chords: chord(changes)${chords}`, ...rest);
-const MAKE_STARTER = make("<C^7 Am7 Dm7 G7>", '.voicing().s("rhodes")', MAKE_BASS, MAKE_LINE);
+const MAKE_STARTER = make("<C^7 Am7 Dm7 G7>", '.voicing().s("rhodes").gain(.6)', MAKE_BASS, MAKE_LINE);
 
-/** Drums from the Band; chords and bass are the learner's, so the rules read them (AUTHORING §8 rule 5). */
-const DRUMS = { band: "band.axis-4bar", tracks: ["drums"] } as const;
 const NONE = { roll: false, staff: false, keyboard: false } as const;
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
@@ -109,9 +111,9 @@ const factPart = (
   correct: { text: [answer] },
   feedbackText: {
     "id.interval-quality":
-      "Right number, a {generic}, but {exp} ({expLong}), not {got}. Count the half steps: {semis}.",
+      "Right number, a {generic}, but not {got}. Count the half steps between the two notes to check the quality.",
     "id.interval-number":
-      "That was {exp} ({expLong}), not {got}. Count the letter names from the lower note, both ends included.",
+      "Not {got}. Count the letter names from the lower note to the upper note, both ends included.",
     // An answer the interval reader cannot parse ("4" without its quality): the catalog
     // would say "Listen to both", which a typed name cannot act on.
     "id.wrong":
@@ -162,7 +164,7 @@ const earPart = (n: number): IdentifyEx => ({
 
 export default defineLesson({
   id: "U12.L06",
-  version: 4,
+  version: 6,
   title: "Seventh Ear Lab & Left-Hand Voicings",
   objective:
     'I can voice seventh chords the way a pianist\'s left hand does with .dict("lefthand"), name the 9th on top as a 2nd an octave up, turn an interval upside down, and hear all five sevenths.',
@@ -184,24 +186,25 @@ export default defineLesson({
       kind: "listen",
       title: "Two pianists",
       minutes: 0.75,
-      ui: { panels: ROLL, rollLabels: "note", band: DRUMS },
+      ui: { panels: ROLL, rollLabels: "note", band: false },
       example: { id: "hook", code: HOOK, bars: 4 },
       exercise: {
         kind: "listen",
         id: "two-pianists",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen to both loops and follow the chords on the roll, not the band. In loop 2, listen and look for two things: where the chords sit on the keyboard, and how far their notes move from one chord to the next.",
+          "Follow the Rhodes between the bass and guitar. Which loop keeps the chord notes closer together on the keyboard? Listen again for how far they move.",
         skills: [{ skill: "C07", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Sing the lowest Rhodes note from Dm7 to G7 in Loop 2. Find those two notes in the roll and check which other fingers can stay put.",
         items: [
-          { code: PLAIN, caption: "Loop 1: Dm7, G7, Cmaj7 in the voicing you know, one a bar.", bars: 4 },
+          { code: PLAIN, caption: "Loop 1. Listen to the Rhodes over the upright bass.", bars: 4 },
           {
             code: HOOK,
-            caption:
-              "Loop 2: the same chords from a pianist, with the bass on every beat and a guitar answering.",
+            caption: "Loop 2. Same rhythm, bass and guitar.",
             bars: 4,
           },
         ],
@@ -251,7 +254,7 @@ export default defineLesson({
         skills: [{ skill: "I04", w: 1 }],
         feedbackText: {
           "investigate.wrong":
-            "Not quite. Go from C up to the next C, an octave, 12 half steps. The D is one more letter on: C to D is a 2nd, 2 half steps. Add them.",
+            "Not quite. Find the C an octave above the low C on the roll, see how far past it the D sits, and add that distance to an octave (12 half steps).",
         },
         hints: ladder(
           "Find the next C above the low one on the roll. How far past it is the D?",
@@ -371,7 +374,7 @@ export default defineLesson({
       title: "Voice it for the left hand",
       minutes: 1.25,
       graded: true,
-      ui: { panels: ROLL, rollLabels: "degree", band: DRUMS, initialPanels: ["chords"] },
+      ui: { panels: ROLL, rollLabels: "degree", band: false, initialPanels: ["chords"] },
       exercise: {
         kind: "code-modify",
         id: "voice-it-for-the-left-hand",
@@ -385,14 +388,14 @@ export default defineLesson({
         ],
         code: { starter: trio("") },
         reference: { solutions: [HOOK], bars: 4 },
-        // A chord is its notes: the pitch classes at each onset and the lowest one, against the same loop in
-        // the left-hand dictionary (contracts §6.7).
-        matcher: { m: "pcset", perOnset: true, bass: true, tracks: ["chords"] },
+        // A chord is its notes: the pitch classes at each onset against the same loop in the left-hand
+        // dictionary, ignoring voicing inversion so learners may add `.anchor(...)` (contracts §6.7).
+        matcher: { m: "pcset", perOnset: true, bass: false, tracks: ["chords"] },
         constraints: [{ c: "must-use", tool: "tb.dict.lefthand", feedback: "code.must-use" }],
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         feedbackText: {
           "harmony.pcset":
-            "Bar {bar}: your chord has {got}; the left hand plays {exp}. `.voicing()` reads the dictionary, so the dictionary goes before it, on the chords line.",
+            "Bar {bar}: your chord has {got}, which does not match the left-hand voicing. `.voicing()` reads the dictionary, so the dictionary goes before it, on the chords line.",
           "code.must-use":
             "The chords line needs the left hand's dictionary: `.dict()` with its name, before `.voicing()`.",
         },
@@ -416,6 +419,19 @@ export default defineLesson({
             expect: "pass",
           },
           {
+            name: "with .anchor() shifting the voicing inversion",
+            response: {
+              code: code(
+                changes(TRIO),
+                `chords: chord(changes)${LEFT}.anchor("c4").voicing()${COMP}.s("rhodes").gain(.6)`,
+                WALK,
+                GTR,
+                STRAIGHT_DRUMS,
+              ),
+            },
+            expect: "pass",
+          },
+          {
             name: "unchanged",
             response: { code: trio("") },
             expect: "fail",
@@ -426,7 +442,7 @@ export default defineLesson({
             response: {
               code: code(
                 changes(TRIO),
-                `chords: chord(changes).voicing()${LEFT}${COMP}.s("rhodes")`,
+                `chords: chord(changes).voicing()${LEFT}${COMP}.s("rhodes").gain(.6)`,
                 WALK,
                 GTR,
               ),
@@ -445,7 +461,7 @@ export default defineLesson({
             response: {
               code: code(
                 changes(TRIO),
-                `chords: chord(changes).voicing()${COMP}.s("rhodes")`,
+                `chords: chord(changes).voicing()${COMP}.s("rhodes").gain(.6)`,
                 'bass: chord(changes).dict("lefthand").rootNotes(2).struct("x x x x").s("upright")',
                 GTR,
               ),
@@ -482,7 +498,7 @@ export default defineLesson({
       kind: "make",
       title: "Your trio",
       minutes: 2.75,
-      ui: { panels: ROLL, rollLabels: "degree", band: DRUMS, initialPanels: ["chords"] },
+      ui: { panels: ROLL, rollLabels: "degree", band: false, initialPanels: ["chords"] },
       exercise: {
         kind: "code-make",
         id: "your-trio",
@@ -541,10 +557,6 @@ export default defineLesson({
             at: "change",
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: {
-          "rubric.unmet": "{label}: not yet. Change the code until this line of the checklist holds.",
-        },
         hints: ladder(
           "The first line of the checklist is about how the chords are voiced. Which line of the code decides that?",
           "The chords line reads the default dictionary. The left hand's dictionary goes before `.voicing()`, as in the trio you fixed.",
@@ -560,14 +572,19 @@ export default defineLesson({
           {
             name: "minimal: the same loop for the left hand",
             response: {
-              code: make("<C^7 Am7 Dm7 G7>", `${LEFT}.voicing().s("rhodes")`, MAKE_BASS, MAKE_LINE),
+              code: make("<C^7 Am7 Dm7 G7>", `${LEFT}.voicing().s("rhodes").gain(.6)`, MAKE_BASS, MAKE_LINE),
             },
             expect: "pass",
           },
           {
             name: "the hint's comping rhythm, for the left hand",
             response: {
-              code: make("<C^7 Am7 Dm7 G7>", `${LEFT}.voicing()${COMP}.s("rhodes")`, MAKE_BASS, MAKE_LINE),
+              code: make(
+                "<C^7 Am7 Dm7 G7>",
+                `${LEFT}.voicing()${COMP}.s("rhodes").gain(.6)`,
+                MAKE_BASS,
+                MAKE_LINE,
+              ),
             },
             expect: "pass",
           },
@@ -576,7 +593,7 @@ export default defineLesson({
             response: {
               code: make(
                 "<Dm7 G7 C^7 Am7>",
-                `${LEFT}.voicing().struct("x ~ ~ x ~ ~ x ~").s("jazzgtr")`,
+                `${LEFT}.voicing().struct("x ~ ~ x ~ ~ x ~").swingBy(1/3, 4).s("jazzgtr")`,
                 MAKE_BASS,
                 'mel: n("<[3 ~ 2 ~] [3 ~ ~ 1] [6 ~ 4 ~] [4 ~ 6 ~]>").scale("C5:major").s("rhodes").swingBy(1/3, 4)',
               ),
@@ -586,7 +603,7 @@ export default defineLesson({
           {
             name: "the dictionary written after .voicing(): the chords keep the default voicing",
             response: {
-              code: make("<C^7 Am7 Dm7 G7>", `.voicing()${LEFT}.s("rhodes")`, MAKE_BASS, MAKE_LINE),
+              code: make("<C^7 Am7 Dm7 G7>", `.voicing()${LEFT}.s("rhodes").gain(.6)`, MAKE_BASS, MAKE_LINE),
             },
             expect: "fail",
             feedback: ["rubric.unmet"],
@@ -596,7 +613,7 @@ export default defineLesson({
             response: {
               code: make(
                 "<C^7 Am7 Dm7 G7>",
-                '.voicing().s("rhodes")',
+                '.voicing().s("rhodes").gain(.6)',
                 'bass: chord(changes).dict("lefthand").rootNotes(2).struct("x x x x").s("upright")',
                 MAKE_LINE,
               ),

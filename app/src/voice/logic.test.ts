@@ -19,6 +19,7 @@ import {
   matchTargets,
   matchVerdict,
   matchWords,
+  micErrorNotice,
   micProblemOf,
   micResumeAt,
   noiseVerdict,
@@ -35,6 +36,7 @@ import {
   singLatencyVerdict,
   takeWords,
   tapVerdict,
+  voiced,
 } from "./logic.ts";
 
 const frames = (midi: number, n: number, t0 = 0, hop = 512 / 48000): PitchFrame[] =>
@@ -119,6 +121,15 @@ describe("verdicts", () => {
     expect(tapVerdict({ latencyMs: -118, jitterMs: 8, taps: 16 }).title).toBe(
       "Your taps land 118 ms before the click",
     );
+  });
+  test("eight presses on four clicks and a full set with no alignment ask for a new rhythm", () => {
+    const repeated = tapVerdict({ latencyMs: 42, jitterMs: 8, taps: 8, matches: 4 });
+    expect(repeated.ok).toBe(false);
+    expect(repeated.body).toContain("4");
+    const off = tapVerdict({ latencyMs: Number.NaN, jitterMs: 0, taps: 16 });
+    expect(off.ok).toBe(false);
+    expect(off.title).not.toContain("Not enough taps");
+    expect(off.body).not.toContain("16 of 16");
   });
   test("sing latency: implausible values are not stored", () => {
     expect(singLatencyVerdict(Number.NaN).ok).toBe(false);
@@ -215,9 +226,12 @@ describe("range", () => {
       "Your singing zone: A2–E4 (comfortable C3–C4). Oak will choose keys that sit there.",
     );
   });
-  test("a one-note 'range' is not believable", () => {
+  test("a one-note 'range' is not believable; high sopranos up to G6 (MIDI 91) are accepted", () => {
     expect(rangeOk({ lowMidi: 57, highMidi: 57, comfortLowMidi: 57, comfortHighMidi: 57 })).toBe(false);
     expect(rangeOk({ lowMidi: 45, highMidi: 64, comfortLowMidi: 48, comfortHighMidi: 60 })).toBe(true);
+    expect(rangeOk({ lowMidi: 60, highMidi: 88, comfortLowMidi: 64, comfortHighMidi: 84 })).toBe(true);
+    expect(rangeOk({ lowMidi: 60, highMidi: 91, comfortLowMidi: 64, comfortHighMidi: 86 })).toBe(true);
+    expect(rangeOk({ lowMidi: 60, highMidi: 92, comfortLowMidi: 64, comfortHighMidi: 86 })).toBe(false);
   });
 });
 
@@ -258,6 +272,17 @@ describe("readouts", () => {
     expect(liveMidi([])).toBeNull();
     expect(noteReadout(57.12)).toBe("A3 +12¢");
     expect(noteReadout(null)).toBe("—");
+  });
+  test("voiced and liveMidi enforce both clarityMin and rmsMinDb (low-voice & noise-floor gating)", () => {
+    const quiet = { t: 0.1, hz: midiToHz(45), clarity: 0.98, rms: 0.001 }; // -60 dBFS < -45 dBFS
+    expect(voiced(quiet)).toBe(false);
+    const lowVoice = { t: 0.1, hz: midiToHz(43), clarity: 0.87, rms: 0.05 }; // -26 dBFS, clarity 0.87
+    expect(voiced(lowVoice)).toBe(false);
+    expect(voiced(lowVoice, { clarityMin: 0.85, rmsMinDb: -45 })).toBe(true);
+    expect(voiced(lowVoice, { clarityMin: 0.85, rmsMinDb: -20 })).toBe(false);
+    const lowFrames: PitchFrame[] = Array.from({ length: 6 }, (_, i) => ({ ...lowVoice, t: i * 0.01 }));
+    expect(liveMidi(lowFrames)).toBeNull();
+    expect(liveMidi(lowFrames, 5, { clarityMin: 0.85, rmsMinDb: -45 })).toBeCloseTo(43, 6);
   });
   test("needle words", () => {
     expect(centsWords(-5)).toBe("spot on");
@@ -372,6 +397,19 @@ describe("Quiet mode as chosen, and a mic that fails mid-step", () => {
     expect(micProblemOf(new DOMException("no", "NotAllowedError"))).toEqual({ problem: "denied" });
     expect(micProblemOf(mic("worklet"))).toEqual({ message: "x" });
     expect(micProblemOf("boom")).toEqual({ message: "boom" });
+    expect(micErrorNotice(mic("denied"), "Fallback", true)).toEqual({
+      title: "Microphone access is off",
+      body: expect.stringContaining("System Settings › Privacy & Security › Microphone"),
+    });
+    expect(micErrorNotice(mic("denied"), "Fallback", false)).toEqual({
+      title: "Microphone access is off",
+      body: expect.stringContaining("address bar"),
+    });
+    expect(micErrorNotice(mic("no-device"), "Fallback", false).title).toBe("No microphone found");
+    expect(micErrorNotice(new Error("boom"), "Fallback", false)).toEqual({
+      title: "Fallback",
+      body: "boom",
+    });
   });
   test("latencies in words: early, late, on the click", () => {
     expect(latencyWords(-136.4)).toBe("136 ms early");

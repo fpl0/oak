@@ -47,7 +47,7 @@ const HATS = 'hats: s("~ hh ~ hh").bank("jazzkit")';
  * its first chord on 1 and the and of 2 and its second on 4, and a chord on beat 4 (`[C^7@3 C#o7]`) sounds too.
  */
 const comp = (changes: string) =>
-  `chords: chord(${changes}).dict("lefthand").voicing().struct("x ~ ~ x ~ ~ x ~")${SWING}.s("rhodes").gain(.6)`;
+  `chords: chord(${changes}).dict("lefthand").anchor("e4").mode("below").voicing().struct("x ~ ~ x ~ ~ x ~")${SWING}.s("rhodes").gain(.6)`;
 /** A bass in two from the same string: the root on 1 and 3. */
 const ROOTS = 'bass: chord(changes).rootNotes(2).struct("x ~ x ~").s("upright")';
 /** A bass in four from the same string, so a chord on beat 4 gets its root: S5 and S6. */
@@ -61,7 +61,7 @@ const loop = (changes: string, bassLine: string, ...extra: string[]) =>
  */
 const PLAIN = "<C^7 Am7 Dm7 G7>";
 const AIMED = "<C^7 [Em7 A7] Dm7 G7>";
-const VIBES = `mel: note("<[g4 ~ e4 ~] [e4 ~ ~ ~] [a4 ~ f4 ~] [b4 ~ ~ ~]>")${SWING}.s("vibes")`;
+const VIBES = `mel: note("<[g4 [~ e4] ~ ~] [e4 ~ ~ ~] [a4 [~ f5] ~ ~] [b4 ~ ~ ~]>")${SWING}.s("vibes")`;
 const HOOK_PLAIN = loop(PLAIN, ROOTS, VIBES);
 const HOOK = loop(AIMED, ROOTS, VIBES);
 
@@ -69,8 +69,10 @@ const HOOK = loop(AIMED, ROOTS, VIBES);
 const inBb = (changes: string, bassLine = ROOTS) => loop(changes, bassLine);
 const AIM_STARTER = inBb("<Bb^7 ⟪Gm7⟫ Cm7 F7>");
 const AIM_SOLUTION = inBb("<Bb^7 [Dm7 G7] Cm7 F7>");
-/** Cm7 is a minor chord, so the minor ii–V aims at it too: the second reference. */
+/** Cm7 is a minor chord, so the minor ii–V (with half-diminished ii and/or ♭9 on V) aims at it too. */
 const AIM_MINOR = inBb("<Bb^7 [Dm7b5 G7] Cm7 F7>");
+const AIM_MINOR_B9 = inBb("<Bb^7 [Dm7b5 G7b9] Cm7 F7>");
+const AIM_B9 = inBb("<Bb^7 [Dm7 G7b9] Cm7 F7>");
 
 /** S5 and S6: C to Dm7, plain and with the diminished seventh on beat 4 of bar 1; the bass in four climbs. */
 const STEP_UP = loop("<C^7 Dm7 G7 C^7>", FOUR);
@@ -81,7 +83,7 @@ const SLIP_STARTER = loop("<⟪C^7⟫ Dm7 G7 C^7>", FOUR);
  * S7: a tune in G over the Band's drums, a hand-written bass (root and 5th) and the vibes on long notes. The bass
  * is written by hand so the rule hears the chords from the chords line only (grader gap 1 of the spec). The
  * vibes play D | B | E | F♯ on beats 1 and 4 (the quarter grid): the 5th of Gmaj7, of Em7 and of Am7 and the 3rd
- * of D7, and they fit every ii–V aimed inside the loop (evaluated): D over F♯m7♭5 and B7 (♭13, ♯9), B over Bm7
+ * of D7. Examples of possible pairings: D over F♯m7♭5 and B7 (♭13, ♯9), B over Bm7
  * and E7 (root, 5th), E over Em7 and A7 (root, 5th).
  */
 const MAKE_MEL = `mel: note("<[d5 ~ ~ d5] [b4 ~ ~ b4] [e5 ~ ~ e5] [f#5 ~ ~ ~]>").s("vibes")`;
@@ -95,7 +97,7 @@ const MAKE_STARTER = tuneG("<G^7 Em7 Am7 D7>");
 const SECONDARY: RubricRule = {
   id: "secondary-ii-v",
   label:
-    "A ii–V aims at a chord other than home: a minor seventh, then the dominant seventh a 5th above that chord",
+    "A ii–V aims at a chord other than home: a minor seventh or half-diminished seventh, then the dominant seventh a 5th above that chord",
   required: true,
   skills: ["J14"],
   rule: "device-count",
@@ -124,7 +126,7 @@ const DRUMS = { band: "band.two-five-one", tracks: ["drums"] } as const;
 
 export default defineLesson({
   id: "J5.L03",
-  version: 4,
+  version: 7,
   title: "Secondary ii–Vs & Diminished Passing Chords",
   objective: "I can aim a ii–V at any chord of a tune, so it sounds like a little home of its own.",
   key: C,
@@ -147,10 +149,11 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "a-bar-that-leans",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen to the move from bar 2 into bar 3 in both takes. Notice in which take bar 3 feels like an arrival, not just the next chord.",
+          "Listen to bar 2 in each take. Which bass line plays two different pitches in that bar? Follow it into the chord that comes next.",
+        recallCue: "Sing the bass line into bar 3. Which root is new in bar 2, and where does it lead?",
         skills: [{ skill: "J14", w: 1 }],
         hints: null,
         tests: [],
@@ -171,7 +174,7 @@ export default defineLesson({
     {
       id: "S2",
       kind: "predict",
-      title: "Which pair leans",
+      title: "The note that pulls",
       minutes: 0.5,
       ui: { panels: NONE, band: false },
       exercise: {
@@ -180,7 +183,7 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Bar 2 will hold two chords instead of Am7. Predict which pair makes Dm7 in bar 3 sound like a home of its own, and pick it.",
+          "Bar 2 plays Em7 then A7, aiming at Dm7 in bar 3. Which note in that pair comes from outside C major and pulls up a half step into bar 3?",
         skills: [{ skill: "J14", w: 1 }],
         hints: null,
         tests: [],
@@ -188,11 +191,11 @@ export default defineLesson({
         bars: 4,
         mode: "choose",
         choices: [
-          { id: "em-a", label: "Em7 A7" },
-          { id: "am-d", label: "Am7 D7" },
-          { id: "fm-bb", label: "Fm7 B♭7" },
+          { id: "c-sharp", label: "C♯" },
+          { id: "f-sharp", label: "F♯" },
+          { id: "b-flat", label: "B♭" },
         ],
-        correct: ["em-a"],
+        correct: ["c-sharp"],
       },
     },
     {
@@ -205,18 +208,18 @@ export default defineLesson({
       exercise: {
         kind: "run-investigate",
         id: "a-ii-v-in-d-minor",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Run it and read the bass on the roll from bar 2 into bar 3: E, A, then D. Answer two questions: how each root moves to the next, and in which bar the chord A7 points at sounds.",
+          "Trace the upright from bar 2 into bar 3 on the roll. Which way does it move each time? Where does A7 land?",
         skills: [{ skill: "J14", w: 1 }],
         feedbackText: {
           "investigate.wrong":
-            "Not quite. Name the note a 5th below E and the note a 5th below A, and compare them with the roots that follow. A dominant seventh points at the chord a 5th below its root.",
+            "Look for the low notes on beats 1 and 3 of bar 2, then beat 1 of bar 3. Count up or down with the roll for each move.",
         },
         hints: ladder(
-          "Compare with the ii–V–I you know, Dm7 G7 C: each root moves the same distance to the next.",
-          "Count down the letter names from E to A: E, D, C, B, A. How many letters is that, counting both ends? Then from A to D.",
+          "Hum just the three bass notes. Which one sits highest?",
+          "Find E2, A2 and D2 on the roll. Count letter names in the direction you hear, including both ends.",
           "A7 is V7 of D. Find the bar where the D chord sounds.",
         ),
         code: { starter: HOOK },
@@ -224,11 +227,11 @@ export default defineLesson({
         questions: [
           {
             q: "choice",
-            prompt: "E, A, D: how does each root move to the next?",
+            prompt: "How does the bass play E, A, D here?",
             options: [
-              { id: "fifths", label: "Down a 5th each time, like D, G, C into home" },
-              { id: "steps", label: "Down a whole step each time" },
-              { id: "half", label: "Down a half step each time, like a tritone substitute" },
+              { id: "fifths", label: "Up a fourth, then down a fifth" },
+              { id: "steps", label: "Down a fifth both times" },
+              { id: "half", label: "Up a fourth both times" },
             ],
             correct: ["fifths"],
           },
@@ -273,7 +276,7 @@ export default defineLesson({
         skills: [{ skill: "J14", w: 1 }],
         swing: SWUNG,
         code: { starter: AIM_STARTER },
-        reference: { solutions: [AIM_SOLUTION, AIM_MINOR], bars: 4 },
+        reference: { solutions: [AIM_SOLUTION, AIM_MINOR, AIM_MINOR_B9, AIM_B9], bars: 4 },
         // The chords that sound and their lowest note, onset by onset: both new chords must be the right
         // qualities on the right roots (one string drives the comping and the bass).
         matcher: { m: "pcset", perOnset: true, bass: true, tracks: ["chords"], durations: true },
@@ -290,6 +293,12 @@ export default defineLesson({
         tests: [
           { name: "reference", response: { code: AIM_SOLUTION }, expect: "pass" },
           { name: "the minor ii–V: Dm7b5 G7", response: { code: AIM_MINOR }, expect: "pass" },
+          {
+            name: "the minor ii–V with flat 9: Dm7b5 G7b9",
+            response: { code: AIM_MINOR_B9 },
+            expect: "pass",
+          },
+          { name: "Dm7 with G7b9", response: { code: AIM_B9 }, expect: "pass" },
           {
             name: "the bass written by hand",
             response: {
@@ -348,13 +357,13 @@ export default defineLesson({
       exercise: {
         kind: "identify",
         id: "a-bass-that-climbs",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
           "Two cards: C to Dm7, then G7 and home. In one of them, beat 4 of bar 1 holds a chord between C and Dm7. Pick the card whose bass climbs by half steps into Dm7.",
         skills: [{ skill: "J14", w: 1 }],
         hints: ladder(
-          "Hum the bass of each card from bar 1 into bar 2, and count the notes it takes to get from C to D.",
+          "Hum the bass across the bar line. Does beat 4 repeat the pitch on beat 3?",
           "C and D are a whole step apart. A bass that climbs by half steps needs a note between them.",
           "Listen to beat 4 of bar 1 only: in one card the bass is still on C there.",
         ),
@@ -364,14 +373,14 @@ export default defineLesson({
           ui: "choice",
           layout: "audio-cards",
           options: [
-            { id: "step", label: "Card A", audio: STEP_UP },
-            { id: "climb", label: "Card B", audio: CLIMB },
+            { id: "climb", label: "Card A", audio: CLIMB, audioBars: 4 },
+            { id: "step", label: "Card B", audio: STEP_UP, audioBars: 4 },
           ],
         },
         correct: { choice: ["climb"] },
         feedbackText: {
           "id.wrong":
-            "Not this one. In card A the bass plays C four times in bar 1 and steps up a whole step to D. Listen for a different note on beat 4.",
+            "You heard four Cs, then a whole step to D. Sing a note between C and D on beat 4 and listen for that climb.",
         },
         tests: [
           { name: "the climbing bass", response: { answer: { choice: ["climb"] } }, expect: "pass" },
@@ -494,11 +503,10 @@ export default defineLesson({
           },
         ],
         // The override serves every rule, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
         hints: ladder(
           "Pick one chord of the loop, not Gmaj7, to arrive at like a small homecoming. The ii–V goes in the bar before it.",
-          "Pick a target that is not Gmaj7. Its V7 sits a 5th above it; the ii sits a 5th above that V and is a minor seventh. Both go in the bar before the target, sharing it.",
-          "To aim at Am7, its V7 is E7: put it on the second half of bar 2, and the minor seventh a 4th below E on the first half. Move the bass to both roots.",
+          "Pick a target that is not Gmaj7. Its V7 sits a 5th above it; the ii sits a 5th above that V and is a minor seventh or half-diminished seventh. Both go in the bar before the target, sharing it.",
+          "To aim at Am7, its V7 is E7: put it on the second half of bar 2, and the minor seventh or half-diminished seventh a 4th below E on the first half. Move the bass to both roots.",
         ),
         tests: [
           {
@@ -518,7 +526,7 @@ export default defineLesson({
               code: tuneG(
                 "<G^7 [Bm7 E7] [Em7 A7] D7>",
                 "[g1 d2] [b1 e2] [e2 a1] [d2 a1]",
-                `mel: note("<[d5 ~ b4 a4] [b4 ~ d5 b4] [e5 ~ g4 e5] [f#5 ~ ~ ~]>")${SWING}.s("vibes")`,
+                `mel: note("<[d5 [~ b4] a4 ~] [b4 [~ d5] b4 ~] [e5 [~ g4] e5 ~] [f#5 ~ ~ ~]>")${SWING}.s("vibes")`,
               ).replace(`setcpm(${BPM}/4)`, "setcpm(160/4)"),
             },
             expect: "pass",

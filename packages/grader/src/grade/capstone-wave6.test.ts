@@ -107,6 +107,7 @@ const C6 = brief([
     mode: "mixolydian",
     anyOf: ["mixolydian", "dorian"],
     requireCharacteristic: true,
+    requireHome: true,
   }),
   req("bars", { rule: "bars", min: 16 }),
 ]);
@@ -238,13 +239,27 @@ const C7 = brief(
     req("secondary", {
       rule: "contains-rn",
       rn: [],
+      track: "@chords",
       kind: ["secondary-dominant"],
       min: 1,
       mustResolve: true,
     }),
-    req("mixture", { rule: "contains-rn", rn: ["bVI", "bVII", "I"], min: 1, inOrder: true }),
-    req("lift", { rule: "key-change", at: "last", semitones: [1, 2], minBarsAfter: 8, sameMelody: true }),
-    req("bars", { rule: "bars", min: 32 }),
+    req("mixture", {
+      rule: "contains-rn",
+      track: "@chords",
+      rn: ["bVI", "bVII", "I"],
+      min: 1,
+      inOrder: true,
+    }),
+    req("lift", {
+      rule: "key-change",
+      at: "last",
+      semitones: [1, 2],
+      minBarsAfter: 8,
+      sameMelody: true,
+      returnOf: "chorus",
+    }),
+    req("bars", { rule: "bars", min: 32, sectionSound: "any" }),
   ],
   { key: C },
 );
@@ -366,8 +381,13 @@ describe("C7 Chromatic Colour (contracts §6.6)", () => {
 const CFA = brief(
   [
     req("devices", { rule: "device-count", devices: [...CORE_DEVICES], min: 4 }),
-    req("bridge", { rule: "form", pattern: "*", contains: ["bridge"] }),
-    req("duration", { rule: "duration-sec", min: 120 }),
+    req("bridge", {
+      rule: "form",
+      pattern: "*",
+      contains: ["bridge", "verse", "chorus"],
+      distinctMusic: true,
+    }),
+    req("duration", { rule: "duration-sec", min: 120, sectionSound: "any" }),
   ],
   { key: C, minDurationSec: 120 },
 );

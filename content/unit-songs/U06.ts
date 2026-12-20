@@ -144,37 +144,37 @@ const HARMONY: Readonly<Record<Kind, readonly string[]>> = {
   bridge: ["C", "Am", "F", "G"],
   outro: ["C", "F", "G", "C"],
 };
-/** Close triads, E3 to D4 (pop, indie, electronic, and the pad in every kit). */
+/** Close triads, E3 to E4 (pop, indie, electronic, and the pad in every kit). */
 const TRIADS: Readonly<Record<Chord, string>> = {
   C: "e3,g3,c4",
-  G: "d3,g3,b3",
-  GI: "d3,g3,b3",
+  G: "g3,b3,d4",
+  GI: "g3,b3,d4",
   Am: "e3,a3,c4",
   F: "f3,a3,c4",
   Em: "e3,g3,b3",
-  Dm: "d3,f3,a3",
-  D: "d3,f#3,a3",
+  Dm: "f3,a3,d4",
+  D: "f#3,a3,d4",
 };
-/** Four-note chords (jazz-soul, funk): Cadd9 G7 Am7 Fadd9 Em7 Dm7, and Gadd9 D7 in G; the minor ones from the root. */
+/** Four-note chords (jazz-soul, funk): Cadd9 G7 Am7 Fadd9 Em7 Dm7, and Gadd9 D7 in G; voiced above the bass. */
 const FOURS: Readonly<Record<Chord, string>> = {
   C: "e3,g3,c4,d4",
-  G: "d3,f3,g3,b3",
-  GI: "d3,g3,a3,b3",
+  G: "f3,g3,b3,d4",
+  GI: "g3,a3,b3,d4",
   Am: "e3,g3,a3,c4",
   F: "f3,g3,a3,c4",
   Em: "e3,g3,b3,d4",
   Dm: "d3,f3,a3,c4",
-  D: "d3,f#3,a3,c4",
+  D: "f#3,a3,c4,d4",
 };
-/** The bass's root (C2 to A2), its fifth (under the root for G, A and F, so the line stays low) and its octave pop. */
+/** The bass's root (E1 to D2), its fifth and its octave pop (staying strictly below the chords). */
 const BASS: Readonly<Record<Chord, { r: string; f: string; o: string }>> = {
   C: { r: "c2", f: "g2", o: "c3" },
-  G: { r: "g2", f: "d2", o: "g3" },
-  GI: { r: "g2", f: "d2", o: "g3" },
-  Am: { r: "a2", f: "e2", o: "a3" },
-  F: { r: "f2", f: "c2", o: "f3" },
-  Em: { r: "e2", f: "b2", o: "e3" },
-  Dm: { r: "d2", f: "a2", o: "d3" },
+  G: { r: "g1", f: "d2", o: "g2" },
+  GI: { r: "g1", f: "d2", o: "g2" },
+  Am: { r: "a1", f: "e2", o: "a2" },
+  F: { r: "f1", f: "c2", o: "f2" },
+  Em: { r: "e1", f: "b1", o: "e2" },
+  Dm: { r: "d2", f: "a1", o: "d2" },
   D: { r: "d2", f: "a2", o: "d3" },
 };
 const chordsOfBar = (bar: string): Chord[] => bar.split(" ") as Chord[];
@@ -258,8 +258,8 @@ interface Kit {
   banks?: Partial<Record<Kind, string>>;
   sounds: { bass: string; chords: string; pad: string; lead: string };
   four: boolean;
-  /** Sections whose every track swings its eighths (jazz-soul; never the doo-wop part, already in threes). */
-  swing?: readonly Kind[];
+  /** Sections whose every track swings its eighths (jazz-soul; never the doo-wop part or straight-8th take sections). */
+  swing?: readonly SectionId[];
   /** Levels per part, levelled by packages/strudel/e2e/songs.pw.ts against sound-songs.json. */
   gain: {
     kick: number;
@@ -452,7 +452,7 @@ const JAZZ: Kit = {
   bank: "jazzkit",
   sounds: { bass: "upright", chords: "rhodes", pad: "strings", lead: "vibes" },
   four: true,
-  swing: ["intro", "verse", "pre", "chorus", "lift", "outro"],
+  swing: ["intro", "verse1", "pre1", "chorus1", "pre2", "lift", "outro"],
   gain: { kick: 0.3, snare: 0.3, hats: 0.21, perc: 0.21, bass: 0.82, chords: 0.37, pad: 0.13, lead: 0.37 },
   room: 0.35,
   lpf: 900,
@@ -489,7 +489,7 @@ const JAZZ: Kit = {
   perc: {
     intro: v("rd ~ rd rd rd ~ rd rd", V8),
     verse: v("<[cr, rd ~ rd rd rd ~ rd rd] [rd ~ rd rd rd ~ rd rd]!7>", V8),
-    verse2: v("<[cr, rd ~ rd rd rd ~ rd rd, [~ sh]*4] [rd ~ rd rd rd ~ rd rd, [~ sh]*4]!7>", V8),
+    verse2: v("<[cr, rd*8, [~ sh]*4] [rd*8, [~ sh]*4]!7>", V8),
     pre: v("rd*8", V8),
     chorus: v("<[cr, rd*8] [rd*8]!3 [cr, rd*8] [rd*8]!3>", V8),
     chorus2: v("<[cr, rd*8, [~ tb]*4] [rd*8, [~ tb]*4]!3 [cr, rd*8, [~ tb]*4] [rd*8, [~ tb]*4]!3>", V8),
@@ -679,7 +679,7 @@ const ELECTRONIC: Kit = {
     chorus2: v("<[cr, rd*4] [rd*4]!3 [cr, rd*4] [rd*4]!3>"),
     chorus3: v("<[cr, [~ rd]*4] [~ rd]*4!3 [cr, [~ rd]*4] [~ rd]*4!3>"),
     lift: v("<cr ~!3>"),
-    bridge: v("<cr ~!2 [~ ~ [lt lt] [ht ht]]>"),
+    bridge: v("<cr ~!2 [~ ~ [lt lt lt] [ht ht ht]]>"),
     outro: v("<cr ~!2 cr>"),
   },
   bass: {
@@ -749,24 +749,24 @@ const mapSections = (f: (id: SectionId, kind: Kind) => string | null): BySection
 function code(flavour: FlavourId): string {
   const k = KITS[flavour];
   const syn = k.synth;
-  const swing = (kind: Kind, p: string): string => (k.swing?.includes(kind) ? `${p}.swingBy(1/3, 4)` : p);
+  const swing = (id: SectionId, p: string): string => (k.swing?.includes(id) ? `${p}.swingBy(1/3, 4)` : p);
   const table = k.four ? FOURS : TRIADS;
-  const mel = mapSections((_, kind) => {
+  const mel = mapSections((id, kind) => {
     const line = MEL[kind];
-    return line === null ? null : swing(kind, `note("${line}")`);
+    return line === null ? null : swing(id, `note("${line}")`);
   });
-  const chords = mapSections((_, kind) =>
-    swing(kind, `note("${chordNotes(kind, table)}").struct("${k.comp[kind]}")${syn ? syn.chords[kind] : ""}`),
+  const chords = mapSections((id, kind) =>
+    swing(id, `note("${chordNotes(kind, table)}").struct("${k.comp[kind]}")${syn ? syn.chords[kind] : ""}`),
   );
   const pad = mapSections((_, kind) => {
     const rhythm = k.pad[kind];
     return rhythm === undefined ? null : `note("${chordNotes(kind, TRIADS)}").struct("${rhythm}")`;
   });
-  const bass = mapSections((_, kind) => {
+  const bass = mapSections((id, kind) => {
     const line = k.bass[kind];
     if (line === null) return null;
     return swing(
-      kind,
+      id,
       syn ? `note("${line}").s("${syn.bassSound[kind]}")${syn.bass[kind]}` : `note("${line}")`,
     );
   });
@@ -776,7 +776,7 @@ function code(flavour: FlavourId): string {
       const p = (REPEATS.includes(id) ? by[id as Repeat] : undefined) ?? by[kind];
       if (p === null) return null;
       const bank = k.banks ? `.bank("${k.banks[kind] ?? k.bank}")` : "";
-      return swing(kind, `${p}${bank}`);
+      return swing(id, `${p}${bank}`);
     });
   const bank = k.bank && !k.banks ? `.bank("${k.bank}")` : "";
   const tracks = [
@@ -875,7 +875,7 @@ export const U06_SONG = defineUnitSong({
       ["lift"],
       ["chords"],
       "oak",
-      "Your loop in G plays the four bars where the song moves into G, after the second loud part.",
+      "By the end of this lesson, your loop in G plays four bars where the song moves into G.",
       ["bass", "lead"],
     ),
     take(

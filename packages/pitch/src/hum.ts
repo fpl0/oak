@@ -12,7 +12,7 @@
 import type { Degree, KeySpec, LearnerProfile, MeterId, Rat, ScaleMode, SwingSpec } from "@oak/content-kit";
 import { barSeconds, labelPitch, METERS, strudelStep, swingByArgs, tempoLine } from "@oak/theory";
 import { median } from "./math.ts";
-import { pitchFramesToNotes, trackerOptionsFor } from "./tracker.ts";
+import { hopSecOf, pitchFramesToNotes, trackerOptionsFor } from "./tracker.ts";
 import type {
   HumDraft,
   HumDraftNote,
@@ -22,6 +22,7 @@ import type {
   PitchFrame,
   SungNote,
 } from "./types.ts";
+import { HOP_SIZE, WINDOW_SIZE } from "./types.ts";
 
 /** Semitones of each scale from its tonic, as Strudel's `.scale()` (tonal) resolves them. */
 export const SCALE_INTERVALS: Readonly<Record<ScaleMode, readonly number[]>> = {
@@ -286,7 +287,7 @@ export function draftFromHum(notes: readonly SungNote[], opts: HumDraftOptions):
     let bestCount = -1;
     octave = 4;
     for (let o = 0; o <= 8; o++) {
-      const t = 12 * (o + 1) + pc;
+      const t = tonicMidi(key0.tonic, o);
       const count = corrected.filter((x) => x >= t - 0.5 && x < t + 11.5).length;
       if (count > bestCount) {
         bestCount = count;
@@ -731,9 +732,13 @@ export interface HumToDraftResult extends HumDraft {
 export function humToDraft(frames: readonly PitchFrame[], opts: HumToDraftOptions): HumToDraftResult {
   const profile = opts.profile ?? { rangeLow: 48, noiseFloorDb: -70, singLatencyMs: 0 };
   const minSec = opts.minNoteSec ?? HUM_MIN_NOTE_SEC;
-  const sung = pitchFramesToNotes(frames, trackerOptionsFor(profile)).filter(
-    (n) => n.end - n.start >= minSec && Number.isFinite(n.midi),
-  );
+  const hop = hopSecOf(frames);
+  const windowSec = (WINDOW_SIZE / HOP_SIZE) * hop;
+  const sung = pitchFramesToNotes(frames, {
+    ...trackerOptionsFor(profile),
+    minNoteSec: minSec,
+    windowSec,
+  }).filter((n) => n.end - n.start >= minSec && Number.isFinite(n.midi));
   const latencyMs = opts.latencyMs ?? (Number.isFinite(profile.singLatencyMs) ? profile.singLatencyMs : 0);
   const draft = draftFromHum(sung, { ...opts, latencyMs });
   return {

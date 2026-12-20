@@ -1,11 +1,11 @@
 {/* A1.L04 Space: prose only, one <Step> per step of lesson.ts. Code lives in lesson.ts. */}
 
 <Step id="S1">
-Envelopes left your loop filtered, shaped and dry: every part plays right next to your ear, with nothing around it. Here it is as you left it, then with some space added.
+A rest gives you a place to hear what happens after a note. Listen for two different kinds of tail.
 
 <Example id="hook" views="code,roll" autoplay />
 
-<OnPass>The snare and the riff moved back. The snare rings in a big room, a wash after every hit, and the riff repeats each note half a beat later, filling its rests. The kick, the hats and the bass stay dry and up front, and beside them the other two sound far.</OnPass>
+<OnPass>First the snare gains a smooth wash. Then the riff repeats each note half a beat later. The kick and bass stay dry. Can you still hear their edges under those tails?</OnPass>
 </Step>
 
 <Step id="S2">
@@ -19,23 +19,23 @@ An echo timed to the music lands on the same grid as the notes: a beat later, or
 
 <Example id="half-a-beat" views="code" />
 
-<OnPass>Half of 0.6 is 0.3, so each echo lands half a beat after its note and the riff's rests fill with echoes. Echoes of a sound repeating after a set time are a **delay**. `.delay()` sets how much of the part goes to it, `.delaytime()` when the echoes come. In bar 2 they keep coming for longer.</OnPass>
+<OnPass>Divide 60 by the tempo in BPM to get seconds per beat. At 100 BPM that gives 0.6 seconds. Half of that is 0.3, so the first echo lands half a beat after its note. Listen for further repeats at the same spacing. Echoes of a sound repeating after a set time are a **delay**. `.delay()` sets how much of the part goes to it, `.delaytime()` when the echoes come. In bar 2 they keep coming for longer.</OnPass>
 </Step>
 
 <Step id="S4">
-The riff's echo in the opening came half a beat late and faded after a few repeats. Set one like it by ear: when it comes, and how long it keeps going.
+The riff’s echo in the opening came half a beat late and faded after a few repeats. Listen for two things. When does the first echo arrive? How quickly do the repeats fade?
 
 <Editor exercise="match-the-echo" />
 
-<OnPass>Half a beat later, two or three repeats, then gone. How much of each echo goes back into the delay is its **feedback**. At 0.3 each repeat comes back at 0.3 times the level of the one before; at 0.7 they hang on for a long time.</OnPass>
+<OnPass>Your echo matches by ear. The target’s echo starts half a beat later and fades after a few repeats. **Feedback** is how much of each echo goes back into the delay. At 0.3, each repeat has 30% of the previous one’s level. At 0.7, the echoes linger.</OnPass>
 </Step>
 
 <Step id="S5">
-One more rule of space in Strudel: parts on the same orbit share one reverb and one delay. Each part can send more or less into them, but the room size and the echo time belong to the orbit. <CodeRef fn="orbit" />
+Parts on the same **orbit** share one reverb and one delay. Each part can send more or less into them, but they share the room size and the echo time. Give the parts different orbit numbers when they need different rooms. <CodeRef fn="orbit" />
 
 <Editor exercise="two-rooms" />
 
-<OnPass>Two orbits, two rooms: the snare keeps its big hall and the riff its small one, and neither cuts the other's tail. Give a part its own orbit whenever it needs a space the others do not share.</OnPass>
+<OnPass>The two parts now have separate reverbs. Listen to the sound after each snare hit. Its big hall can ring on while the riff plays in a small room.</OnPass>
 </Step>
 
 <Step id="S6">
@@ -43,7 +43,7 @@ The opening put both kinds of space in one loop. Here you get one at a time, by 
 
 <Choice exercise="room-or-echoes" />
 
-<OnPass>A room sends back thousands of reflections, too close together to hear one by one, so they blur into a wash. A delay sends back one copy at a time, far enough apart to hear each.</OnPass>
+<OnPass>A room sends back thousands of reflections, too close together to hear one by one, so they blur into a wash. The delay here leaves enough time between repeats to hear each one. Shorten it and the copies can blend into the original sound.</OnPass>
 </Step>
 
 <Step id="S8">
@@ -55,13 +55,13 @@ A room fills the time after each note with its wash. The gaps between notes can 
 </Step>
 
 <Step id="S7">
-In your song, this loop fills the quiet part where Oak's drums stop: there Oak's tune plays slow notes into a big room, with echoes three sixteenths later (0.45 seconds at 100 BPM), on an orbit of its own. Place each part of the dry loop: what is near, what is far, what echoes. Keep the plucked bass dry, since a room on the low end fills the gap you cleared for the kick in Envelopes. Time the echoes to the beat so they move with the drums, and give a part its own orbit if it needs a different space.
+Your loop plays in the quiet section. Choose a room or try echoes. To line up echoes with the beat, divide 60 by the BPM. At 100 BPM a beat lasts 0.6 seconds. Compare half a beat with three quarters of a beat, or try another timing. Which rhythm leaves enough space for the next note?
 
 <Make exercise="place-your-loop" />
 
 <CanDo id="cd.code.space" />
 
-Your loop now has harmonics you chose, filters, shaped notes and a space of its own: four tools for any track you write. Next in this track, once the bass-and-form checkpoint is behind you: grit, then movement, then FM and wide synths.
+You’ve practised choosing harmonics, filtering a sound, shaping a note and giving it space. The next lessons open after the bass-and-form checkpoint. You’ll explore grit, movement, FM and wide synths.
 
 <Recap />
 </Step>

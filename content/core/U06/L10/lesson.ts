@@ -17,7 +17,7 @@ const TEMPO = `setcpm(${BPM}/4)\n\n`;
 const code = (...lines: string[]) => `${TEMPO}${lines.join("\n")}`;
 /** One stack (`shape`) moved onto each root of the loop with U06.L01's `.add()`, on the Rhodes. */
 const stacks = (shape: string, roots = LOOP, extra = "") =>
-  `chords: n("${shape}").add(n("${roots}")).scale("C3:major").s("rhodes")${extra}`;
+  `chords: n("${shape}").add(n("${roots}")).scale("C3:major").s("rhodes").gain(.6)${extra}`;
 /** The upright bass on the roots, one a bar. */
 const bass = (roots = LOOP) => `bass: n("${roots}").scale("C2:major").s("upright")`;
 /** A melody line in degrees. */
@@ -62,7 +62,7 @@ const modifyWith = (shape: string, roots = LOOP) => code(stacks(shape, roots), b
  * Cmaj7 G7 Am7 Fmaj7; which chords take the 7th is the learner's choice.
  */
 const AXIS = "<0 4 5 3>";
-const AXIS_TUNE = "<[4 ~ 2 4] [6 ~ 4 ~] [5 ~ 7 5] [5 ~ 3 ~]>";
+const AXIS_TUNE = "<[4 ~ 2 4] [6 ~ 4 ~] [5 ~ 7 5] [5 ~ 7 ~]>";
 const MAKE_STARTER = code(stacks(TRIAD, AXIS), bass(AXIS), mel(AXIS_TUNE));
 
 /** Drums only from the Band (the jazz-soul flavour swings them; the prose says "lean back"): the learner's chords and bass set the harmony. */
@@ -73,7 +73,7 @@ const KEYS = { roll: false, staff: false, keyboard: true } as const;
 
 export default defineLesson({
   id: "U06.L10",
-  version: 5,
+  version: 6,
   title: "Seventh Colour (preview)",
   objective: 'I can stack one more 3rd on a triad, n("[0,2,4,6]"), and colour a chord loop with it.',
   key: { tonic: "C", mode: "major" },
@@ -180,9 +180,9 @@ export default defineLesson({
             q: "choice",
             prompt: "Where does the new top note sit?",
             options: [
-              { id: "third-above-fifth", label: "A 3rd above the 5th, one step under the root an octave up" },
-              { id: "octave", label: "On the root again, an octave up" },
-              { id: "step-above-fifth", label: "One step above the 5th" },
+              { id: "third-above-fifth", label: "A 3rd above the 5th" },
+              { id: "octave", label: "An octave above the root" },
+              { id: "step-above-fifth", label: "A step above the 5th" },
             ],
             correct: ["third-above-fifth"],
           },
@@ -233,7 +233,7 @@ export default defineLesson({
         srs: [{ family: "fam.har.rn", mode: "review-if-due" }],
         feedbackText: {
           "harmony.pcset":
-            "Bar {bar}: your chord has {got}; the target has {exp}. Keep stacking in 3rds: skip a degree each time.",
+            "Bar {bar}: your chord has {got}, which does not match the target's chord. Keep stacking in 3rds: skip a degree each time.",
         },
         hints: ladder(
           "The stack goes 0, 2, 4: each number is 2 more than the one before. Continue the pattern.",
@@ -299,15 +299,15 @@ export default defineLesson({
           ui: "choice",
           layout: "audio-cards",
           options: [
-            { id: "four", label: "Card A", audio: SEVENTHS_ONLY },
-            { id: "three", label: "Card B", audio: TRIADS_ONLY },
+            { id: "four", label: "Card A", audio: SEVENTHS_ONLY, audioBars: 4 },
+            { id: "three", label: "Card B", audio: TRIADS_ONLY, audioBars: 4 },
           ],
         },
         correct: { choice: ["four"] },
         // The catalog's `id.wrong` names the option ids ("That was four, not three").
         feedbackText: {
           "id.wrong":
-            "That was the plain triads. Play both cards again: the one with the extra 3rd sounds softer and fuller.",
+            "Not that one. Listen to the top of each chord across both cards: one sounds plain and open, while the other adds a soft, slightly blurred colour.",
         },
         tests: [
           { name: "four", response: { answer: { choice: ["four"] } }, expect: "pass" },
@@ -383,13 +383,12 @@ export default defineLesson({
         skills: [{ skill: "C10", w: 1 }],
         // The catalog's text is "{label}: {detail}", and this rule's detail names the kinds of four-note
         // chord (major 7th, dominant 7th), which wait for U12. The same text serves the suggestions.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
         code: { starter: MAKE_STARTER },
         bars: [4, 8],
         saveAs: "sketch",
-        // Decision of 2026-11-13 (d15): this Make opens with the learner's own sketch from U05.L01 when one is
+        // Decision of 2026-11-13 (d15): this Make opens with the learner's own sketch from U06.L06 when one is
         // saved, with "Start from Oak's copy" to put the starter back; without one it opens with the starter.
-        fromSketch: "U05.L01",
+        fromSketch: "U06.L06",
         rubric: [
           {
             id: "two-sevenths",
@@ -440,7 +439,7 @@ export default defineLesson({
             name: "two of the four coloured, by hand: Cmaj7 and Am7",
             response: {
               code: code(
-                'chords: n("<[0,2,4,6] [4,6,8] [5,7,9,11] [3,5,7]>").scale("C3:major").s("rhodes")',
+                'chords: n("<[0,2,4,6] [4,6,8] [5,7,9,11] [3,5,7]>").scale("C3:major").s("rhodes").gain(.6)',
                 bass(AXIS),
                 mel(AXIS_TUNE),
               ),
@@ -451,7 +450,7 @@ export default defineLesson({
             name: "beyond the brief: two chords coloured, a new loop, a tune, the room",
             response: {
               code: code(
-                'chords: n("<[3,5,7,9] [2,4,6] [1,3,5,7] [4,6,8]>").scale("C3:major").s("rhodes").room(.3)',
+                'chords: n("<[3,5,7,9] [2,4,6] [1,3,5,7] [4,6,8]>").scale("C3:major").s("rhodes").gain(.6).room(.3)',
                 bass("<3 2 1 4>"),
                 mel("<[5 ~ 2 0] [4 ~ 2 ~] [3 ~ 5 7] [6 ~ 4 ~]>"),
               ),
@@ -462,7 +461,7 @@ export default defineLesson({
             name: "only one chord coloured",
             response: {
               code: code(
-                'chords: n("<[0,2,4,6] [4,6,8] [5,7,9] [3,5,7]>").scale("C3:major").s("rhodes")',
+                'chords: n("<[0,2,4,6] [4,6,8] [5,7,9] [3,5,7]>").scale("C3:major").s("rhodes").gain(.6)',
                 bass(AXIS),
               ),
             },

@@ -7,6 +7,7 @@ import type { LintContext, LintProfile, SessionId } from "@oak/content-kit";
 import { courseGraph } from "../../../../content/index.ts";
 import { unlockedAt } from "../../../../content/lib/course.ts";
 import { toolbox } from "../../../../content/toolbox.ts";
+import { strudel } from "../analyze/__support__/fixtures.ts";
 import { lintOak } from "./oak.ts";
 
 const T = "setcpm(100/4)\n\n";
@@ -100,6 +101,106 @@ describe("U08–U11 and A1 tools: locked before their lesson, accepted from it o
       [],
     );
   });
+});
+
+test("A1.L04 room, orbit and delay shorthands have the same sound and lesson gate", async () => {
+  for (const [call, tool, expected] of [
+    [".o(6)", "tb.orbit", { orbit: 6 }],
+    [".room(.2).size(5)", "tb.roomsize", { roomsize: 5 }],
+    [".room(.2).sz(5)", "tb.roomsize", { roomsize: 5 }],
+    [".room(.2).rsize(5)", "tb.roomsize", { roomsize: 5 }],
+    [".delay(.2).delayt(.31)", "tb.delaytime", { delaytime: 0.31 }],
+    [".delay(.2).dt(.31)", "tb.delaytime", { delaytime: 0.31 }],
+    [".delay(.2).delayfb(.42)", "tb.delayfeedback", { delayfeedback: 0.42 }],
+    [".delay(.2).dfb(.42)", "tb.delayfeedback", { delayfeedback: 0.42 }],
+    ['.delay(".2:.31:.42")', "tb.delay", { delay: 0.2, delaytime: 0.31, delayfeedback: 0.42 }],
+  ] as const) {
+    const code = `${T}lead: note("d4").s("square")${call}`;
+    const n = await strudel(code, 1);
+    expect(n.all[0]?.controls, call).toMatchObject(expected);
+    for (const profile of ["graded", "studio"] as const) {
+      const { diagnostics } = lintOak(code, ctx(profile, before("A1.L04")), toolbox);
+      const issue = diagnostics.find((d) => d.id === "code.locked-tool" && d.params.id === tool);
+      expect(issue?.severity, call).toBe(profile === "graded" ? "error" : "info");
+    }
+    const open = lintOak(code, ctx("graded", at("A1.L04")), toolbox);
+    expect(open.ok, call).toBe(true);
+    expect(open.used).toContain(tool);
+    expect(
+      open.diagnostics.some((d) => d.id === "code.uncatalogued"),
+      call,
+    ).toBe(false);
+  }
+});
+
+test("A1 envelope aliases and pairs turn into the same controls and follow the ADSR lesson gate", async () => {
+  for (const [call, expected] of [
+    [".att(.32).rel(.6)", { attack: 0.32, release: 0.6 }],
+    [".dec(.16).sus(.15)", { decay: 0.16, sustain: 0.15 }],
+    ['.ar(".33:.81")', { attack: 0.33, release: 0.81 }],
+    ['.ad(".23:.34")', { attack: 0.23, decay: 0.34 }],
+    [".ds(.27)", { decay: 0.27, sustain: 0 }],
+    ['.adsr(".16:.3:.52:.74")', { attack: 0.16, decay: 0.3, sustain: 0.52, release: 0.74 }],
+  ] as const) {
+    const code = `${T}mel: note("a3").s("square")${call}`;
+    const n = await strudel(code, 1);
+    expect(n.all[0]?.controls, call).toMatchObject(expected);
+    const locked = before("A1.L03");
+    for (const profile of ["graded", "studio"] as const) {
+      const { diagnostics } = lintOak(code, ctx(profile, locked), toolbox);
+      const issue = diagnostics.find((d) => d.id === "code.locked-tool" && d.params.id === "tb.adsr");
+      expect(issue?.severity, call).toBe(profile === "graded" ? "error" : "info");
+      expect(issue && code.slice(issue.range.from, issue.range.to), call).toContain(
+        call.split("(")[0]?.slice(1) ?? "",
+      );
+    }
+    const open = lintOak(code, ctx("graded", at("A1.L03")), toolbox);
+    expect(open.ok).toBe(true);
+    expect(open.used).toContain("tb.adsr");
+    expect(open.diagnostics.some((d) => d.id === "code.uncatalogued")).toBe(false);
+  }
+});
+
+describe("A1 low-pass aliases follow their tool through the real engine and lesson gates", () => {
+  const methods = [
+    ["tb.lpf", "cutoff", 490, ["lpf", "cutoff", "lp", "ctf"]],
+    ["tb.lpq", "resonance", 18, ["lpq", "resonance"]],
+    ["tb.lpenv", "lpenv", 2, ["lpenv", "lpe"]],
+    ["tb.lpenv", "lpattack", 0.18, ["lpa", "lpattack"]],
+    ["tb.lpenv", "lpdecay", 0.25, ["lpd", "lpdecay"]],
+    ["tb.lpenv", "lpsustain", 0.4, ["lps", "lpsustain"]],
+    ["tb.lpenv", "lprelease", 0.08, ["lpr", "lprelease"]],
+  ] as const;
+  for (const [tool, key, value, names] of methods)
+    test(key, async () => {
+      for (const name of names) {
+        const code = `${T}mel: note("a3").s("square")${key === "cutoff" ? "" : ".lpf(615)"}.${name}(${value})`;
+        const n = await strudel(code, 1);
+        expect(n.all[0]?.controls?.[key], name).toBe(value);
+        const locked = before("A1.L02");
+        const graded = lintOak(code, ctx("graded", locked), toolbox);
+        expect(graded.locked, name).toContain(tool);
+        const usage = graded.diagnostics.find((d) => d.id === "code.locked-tool" && d.params.id === tool);
+        expect(usage?.severity, name).toBe("error");
+        expect(usage && code.slice(usage.range.from, usage.range.to), name).toContain(name);
+        const studio = lintOak(code, ctx("studio", locked), toolbox);
+        expect(studio.ok).toBe(true);
+        expect(
+          studio.diagnostics.find((d) => d.id === "code.locked-tool" && d.params.id === tool)?.severity,
+        ).toBe("info");
+        const open = lintOak(code, ctx("graded", at("A1.L02")), toolbox);
+        expect(open.ok).toBe(true);
+        expect(open.used).toContain(tool);
+        expect(open.diagnostics.some((d) => d.id === "code.uncatalogued")).toBe(false);
+        // The core fallback is granted on completion of U03.L03. It covers the low-pass only.
+        expect(lintOak(code, ctx("graded", at("U03.L03")), toolbox).locked as string[]).toContain("tb.lpf");
+        for (const site of ["C1.S1", "U03.L04"]) {
+          const fallback = lintOak(code, ctx("graded", at(site)), toolbox);
+          expect(fallback.locked as string[]).not.toContain("tb.lpf");
+          expect(fallback.ok).toBe(tool === "tb.lpf");
+        }
+      }
+    });
 });
 
 describe("the lint errors of §6.3, §6.8 and §6.10 on the Wave 5 tools", () => {

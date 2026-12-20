@@ -1,5 +1,4 @@
-// Token accounting shared by both backends. The API and the CLI report usage in the same
-// snake_case shape, so one structural type covers both and this file needs no SDK import.
+// Token accounting shared by all backends. The CLIs report what they can in this same shape.
 import type { UsageSummary } from "./events.ts";
 import { estimateCostUsd, priceFor } from "./pricing.ts";
 import type { BackendId } from "./types.ts";
@@ -17,7 +16,6 @@ export interface WireUsage {
 }
 
 export function emptyUsage(backend: BackendId): UsageSummary {
-  const included = backend === "claude-cli";
   return {
     backend,
     requests: 0,
@@ -27,8 +25,8 @@ export function emptyUsage(backend: BackendId): UsageSummary {
     cacheCreationInputTokens: 0,
     cacheCreation1hInputTokens: 0,
     cacheCreation5mInputTokens: 0,
-    costUsd: included ? null : 0,
-    includedInPlan: included,
+    costUsd: backend === "anthropic-api" ? 0 : null,
+    includedInPlan: backend === "claude-cli",
     servedBy: [],
   };
 }
@@ -54,7 +52,7 @@ export function callUsage(backend: BackendId, wire: WireUsage, model: string, re
     cacheCreation5mInputTokens: c5m,
     servedBy: [model],
   };
-  if (!u.includedInPlan) u.costUsd = estimateCostUsd(u, priceFor(model));
+  if (backend === "anthropic-api") u.costUsd = estimateCostUsd(u, priceFor(model));
   return u;
 }
 

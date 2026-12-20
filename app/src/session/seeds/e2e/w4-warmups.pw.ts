@@ -287,9 +287,9 @@ test("a U06 day: the bass-degree set, its roots sung on the mic before they are 
   const total = await totalOf(page);
   expect(total).toBe(BASS_TRIALS);
   const t0 = await trialNo(page, 1, total);
-  await expect(page.getByTestId("trial-prompt")).toHaveText(
-    "Hear the bass first: which degree is each root?",
-  );
+  // The learner follows the actual bass line in order. A chord's
+  // lowest note need not be its root.
+  await expect(page.getByTestId("trial-prompt")).toHaveText("Which degrees does the bass play in order?");
   await expect(page.getByTestId("stage-text")).toHaveText("Your turn.", { timeout: 40_000 });
   await expect(page.getByTestId("sing-part")).toBeVisible();
   await page.keyboard.press("v");

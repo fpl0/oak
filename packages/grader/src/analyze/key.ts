@@ -103,19 +103,72 @@ export function keyEstimate(
       ranked = [best, ...out.filter((k) => k !== best)];
   } else {
     const [a, b] = out as [(typeof out)[number], (typeof out)[number]];
-    const relatives =
-      a.minor !== b.minor && mod12((a.minor ? a.t + 3 : b.t + 3) - (a.minor ? b.t : a.t)) === 0;
-    if (
-      relatives &&
+    const fitsAll = (k: (typeof out)[number]): boolean => h.every((w, pc) => w === 0 || inScale(pc, k.key));
+    const isRelative = (x: (typeof out)[number], y: (typeof out)[number]): boolean =>
+      x.minor !== y.minor && mod12((x.minor ? x.t + 3 : y.t + 3) - (x.minor ? y.t : x.t)) === 0;
+    const aBass = bassTonicEvidence(notes, a.t);
+    // Extended harmony (9ths/11ths) can bias the raw histogram toward the dominant key's common tones even when
+    // every sounding pitch class fits an exact diatonic key with stronger bass-tonic grounding (e.g. Dmaj9–Em11–F#m7–Bm9).
+    const exactFits = !fitsAll(a)
+      ? out.filter(
+          (k) =>
+            k !== a &&
+            k.r >= EXACT_FIT_MIN_R &&
+            a.r - k.r <= EXACT_FIT_MARGIN &&
+            fitsAll(k) &&
+            bassTonicEvidence(notes, k.t) > aBass,
+        )
+      : [];
+    if (exactFits.length > 0) {
+      let winner = exactFits[0] as (typeof out)[number];
+      const rel = exactFits.find(
+        (k) =>
+          isRelative(winner, k) &&
+          winner.r - k.r < RELATIVE_MARGIN &&
+          bassTonicEvidence(notes, k.t) > bassTonicEvidence(notes, winner.t),
+      );
+      if (rel) winner = rel;
+      ranked = [winner, ...out.filter((k) => k !== winner)];
+    } else if (
+      isRelative(a, b) &&
       a.r - b.r < RELATIVE_MARGIN &&
       tonicEvidence(notes, triad(b)) > tonicEvidence(notes, triad(a))
-    )
+    ) {
       ranked = [b, a, ...out.slice(2)];
+    }
   }
   return ranked.map(({ key, r }) => ({ key, r }));
 }
 /** How close two relative keys' correlations must be for the tonic evidence to decide between them. */
 export const RELATIVE_MARGIN = 0.12;
+const EXACT_FIT_MIN_R = 0.55;
+const EXACT_FIT_MARGIN = 0.22;
+
+/**
+ * Downbeat and boundary bass-root support for a candidate tonic pitch class: +2 for each bar line whose lowest
+ * note is the tonic, +3 when the piece's first lowest note is the tonic, and +3 when its last lowest note is.
+ */
+function bassTonicEvidence(notes: readonly (NEvent & { midi: number })[], tonicPc: number): number {
+  if (notes.length === 0) return 0;
+  const lowestAt = new Map<string, number>();
+  for (const e of notes) {
+    const k = `${e.onset[0]}/${e.onset[1]}`;
+    lowestAt.set(k, Math.min(lowestAt.get(k) ?? Number.POSITIVE_INFINITY, e.midi));
+  }
+  let score = 0;
+  for (const e of notes) {
+    if (!R.isInt(e.onset)) continue;
+    if (lowestAt.get(`${e.onset[0]}/${e.onset[1]}`) !== e.midi) continue;
+    if (mod12(e.midi) === tonicPc) score += 2;
+  }
+  const sorted = [...notes].sort((a, b) => R.cmp(a.onset, b.onset) || a.midi - b.midi);
+  const first = sorted[0] as NEvent & { midi: number };
+  const lastOnset = (sorted[sorted.length - 1] as NEvent & { midi: number }).onset;
+  const last = sorted.find((e) => R.eq(e.onset, lastOnset)) as NEvent & { midi: number };
+  if (mod12(first.midi) === tonicPc) score += 3;
+  if (mod12(last.midi) === tonicPc) score += 3;
+  return score;
+}
 
 /**
  * How strongly the music leans on a tonic triad (`[tonic, third, fifth]` pitch classes): every note that starts on

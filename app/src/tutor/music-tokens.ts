@@ -37,6 +37,7 @@ import {
   relativeKey,
   rnToChord,
   romanOf,
+  scaleDefOf,
   scaleNotes,
   signatureOf,
   syllableOf,
@@ -181,26 +182,26 @@ export function chordMidis(rootPc: number, pcs: readonly number[]): number[] {
   return pcs.map((pc) => root + ((((pc - rootPc) % 12) + 12) % 12));
 }
 
-/** The modes whose home chord is minor: their cadence is i iv V i (V from the raised 7, as Oak teaches minor). */
-const MINOR_HOME = new Set([
-  "minor",
-  "harmonic minor",
-  "melodic minor",
-  "dorian",
-  "phrygian",
-  "minor pentatonic",
-]);
+/** Mode-true cadences for modal and blues keys so degree chips never sound contradicting non-diatonic chords. */
+const MODAL_CADENCE: Partial<Record<KeySpec["mode"], readonly string[]>> = {
+  dorian: ["i", "IV", "i"],
+  mixolydian: ["I", "bVII", "I"],
+  lydian: ["I", "II", "I"],
+  phrygian: ["i", "bII", "i"],
+  locrian: ["io", "bII", "io"],
+  blues: ["I7", "IV7", "V7", "I7"],
+};
+
+/** The minor modes whose cadence is i iv V i (V from the raised 7, as Oak teaches minor). */
+const MINOR_HOME = new Set(["minor", "harmonic minor", "melodic minor", "minor pentatonic"]);
 
 /**
- * I IV V I in a key (i iv V i in the minor modes, I7 IV7 V7 I7 in a blues key): what sets up the key before a degree
- * is played (ux §6.4). Wave 5: a harmonic-minor or minor-pentatonic key is set up in minor, never in major.
+ * I IV V I in a key (i iv V i in the minor modes, mode-true cadences in the church modes, I7 IV7 V7 I7 in a
+ * blues key): what sets up the key before a degree is played (ux §6.4).
  */
 export function cadenceIn(key: KeySpec): number[][] {
-  const plan = MINOR_HOME.has(key.mode)
-    ? ["i", "iv", "V", "i"]
-    : key.mode === "blues"
-      ? ["I7", "IV7", "V7", "I7"]
-      : ["I", "IV", "V", "I"];
+  const plan =
+    MODAL_CADENCE[key.mode] ?? (MINOR_HOME.has(key.mode) ? ["i", "iv", "V", "i"] : ["I", "IV", "V", "I"]);
   return plan.map((t) => {
     const rn = parseRN(t, key);
     const chord = rn ? rnToChord(rn, key) : null;
@@ -223,15 +224,19 @@ function degreeInfo(value: string, ctx: TokenContext): TokenInfo {
   const syl = syllableOf(value as Degree);
   const sylText = sylOn ? ` (${syl})` : "";
   const label = pretty(value);
-  const n = num - 1;
   const key = ctx.key ?? PLAY_KEY;
+  const idx = scaleDefOf(key.mode).degrees.indexOf(value as Degree);
   const tonic = tonicMidi(key);
   const midi = tonic + degreeSemitones(value as Degree);
   const name = displayName(labelPitch(midi, key).name.replace(/-?\d+$/, ""));
   const hear = `Hear it after a cadence ${where(ctx.key)}${ctx.key ? ` (${name})` : ""}.`;
-  const title = alt
-    ? `Degree ${label}${sylText}: degree ${num} ${alt}. ${hear}`
-    : `Degree ${num}${sylText}: the ${ORDINAL[num - 1]} note of the key. In code it is n("${n}"), because n counts from 0. ${hear}`;
+  const keyLabel = ctx.key ? keyName(ctx.key) : "the key";
+  const title =
+    idx >= 0
+      ? `Degree ${label}${sylText}: the ${ORDINAL[idx] ?? `${idx + 1}th`} note of ${keyLabel}. In code it is n("${idx}"), because n counts from 0. ${hear}`
+      : alt
+        ? `Degree ${label}${sylText}: degree ${num} ${alt}, a chromatic pitch outside ${keyName(key)}. ${hear}`
+        : `Degree ${label}${sylText}: a chromatic pitch outside ${keyName(key)}. ${hear}`;
   return {
     kind: "deg",
     label,
@@ -376,13 +381,15 @@ function chordInfo(value: string, ctx: TokenContext): TokenInfo {
   };
 }
 
-function barsInfo(value: string): TokenInfo {
+function barsInfo(value: string, ctx: TokenContext): TokenInfo {
   // The same bars the highlight lights (`barsToCycles`): a range written backwards ("4-2") is bars 2–4, not bar 2.
   const [a, b0] = value.split("-").map(Number) as [number, number | undefined];
   const b = b0 ?? a;
-  const from = Math.max(1, Math.min(a, b));
+  const minBar = ctx.pickup === true ? 0 : 1;
+  const from = Math.max(minBar, Math.min(a, b));
   const to = Math.max(from, a, b);
-  const label = from === to ? `bar ${from}` : `bars ${from}–${to}`;
+  const label =
+    from === 0 && to === 0 ? "pickup (bar 0)" : from === to ? `bar ${from}` : `bars ${from}–${to}`;
   return {
     kind: "bars",
     label,
@@ -495,14 +502,16 @@ function intervalInfo(name: string, ctx: TokenContext, glossary?: TermEntry): To
   };
 }
 
-/** A key from a slug: "g-major", "e-flat-major", "f-sharp-minor", "bb-major", "c-sharp-minor". */
+/** A key from a slug: "g-major", "e-flat-major", "f-sharp-minor", "a-harmonic-minor", "c-blues", "b-locrian". */
 export function keyFromSlug(slug: string): KeySpec | null {
-  const m = /^([a-g])(?:-?(flat|sharp|b|s))?-(major|minor|dorian|mixolydian|lydian|phrygian)$/.exec(
-    slug.toLowerCase(),
-  );
+  const m =
+    /^([a-g])(?:-?(flat|sharp|b|s))?-(major|minor|harmonic-minor|melodic-minor|dorian|mixolydian|lydian|phrygian|locrian|blues|major-pentatonic|minor-pentatonic)$/.exec(
+      slug.toLowerCase(),
+    );
   if (!m) return null;
   const acc = m[2] === "flat" || m[2] === "b" ? "b" : m[2] === "sharp" || m[2] === "s" ? "#" : "";
-  return keyOf(`${(m[1] as string).toUpperCase()}${acc} ${m[3]}`);
+  const mode = (m[3] as string).replace(/-/g, " ");
+  return keyOf(`${(m[1] as string).toUpperCase()}${acc} ${mode}`);
 }
 
 function signatureText(fifths: number): string {
@@ -549,18 +558,24 @@ function keyLocated(
 
 /** A key chip: in a piece that changes key it lights the bars in that key and switches the key lens on. */
 function keyInfo(key: KeySpec, ctx: TokenContext): TokenInfo {
-  const sig = signatureText(signatureOf(key).fifths);
+  let sig: string | null = null;
+  try {
+    sig = signatureText(signatureOf(key).fifths);
+  } catch {
+    sig = null;
+  }
   const colour = key.mode === "major" || key.mode === "minor" ? null : modeColour(key.mode);
+  const rel = relativeKey(key);
   const related = colour
     ? ` The notes of ${keyName(parentMajor(key))} from ${displayName(key.tonic)}; its colour note is ${pretty(colour.colour)}.`
-    : ` Its relative ${key.mode === "major" ? "minor" : "major"} is ${keyName(relativeKey(key))}.`;
+    : ` Its relative ${rel.mode.startsWith("minor") ? "minor" : "major"} is ${keyName(rel)}.`;
   const at = keyLocated(ctx, (k) => sameKey(k, key));
   const plan = (ctx.keyPlan?.length ?? 0) > 1 && at.title !== "";
   return {
     kind: "term",
     variant: "key",
     label: keyName(key),
-    title: `${keyName(key)}: a key signature of ${sig}.${related}${at.title} Click to hear its scale${plan ? " and turn the Key lens on" : ""}.`,
+    title: `${keyName(key)}:${sig ? ` a key signature of ${sig}.` : ""}${related}${at.title} Click to hear its scale${plan ? " and turn the Key lens on" : ""}.`,
     aria: `key ${keyName(key)}${at.aria}`,
     play: scalePlay(key),
     ...at.info,
@@ -742,7 +757,7 @@ export function describeToken(token: MusicToken, ctx: TokenContext): TokenInfo |
     case "chord":
       return chordInfo(token.value, ctx);
     case "bars":
-      return barsInfo(token.value);
+      return barsInfo(token.value, ctx);
     case "tool":
       return toolInfo(token.value, ctx);
     case "term":
@@ -802,12 +817,10 @@ export function canonicalTokenRaw(raw: string): string {
   // The half-diminished sign has two spellings (ø, and the diameter sign ⌀ some fonts offer for it).
   if (m[1] === "rn" || m[1] === "chord") value = value.replace(/⌀/g, "ø");
   if (m[1] === "deg") value = SYLLABLE_DEGREE[value.toLowerCase()] ?? value;
-  // A slash chord (`[[chord:G/B]]`) is not in the token grammar (contracts §10.7: a code symbol): it reads as the
-  // lead-sheet text it names, never as raw brackets.
-  const slash = m[1] === "chord" ? /^([A-G][#b]?[^/\s]{0,10})\/([A-G][#b]?)$/.exec(value) : null;
-  if (slash) {
-    const glyphs = (t: string) => t.replace(/(?<=^[A-G])b|(?<=[A-G])b(?=$)/g, "♭").replace(/#/g, "♯");
-    return `${glyphs(slash[1] as string)}/${glyphs(slash[2] as string)}`;
-  }
+  if (m[1] === "note")
+    value = value.replace(
+      /^([a-g])([#b]?-?\d)$/,
+      (_, l: string, rest: string) => `${l.toUpperCase()}${rest}`,
+    );
   return `[[${m[1]}:${value}]]`;
 }

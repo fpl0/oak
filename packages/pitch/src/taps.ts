@@ -12,6 +12,26 @@ export const TAP_DRIFT_REPORT_MS = 30;
 /** Free tempo: the fitted tempo ratio stays inside this range. */
 export const FREE_TEMPO_RANGE: readonly [number, number] = [0.8, 1.25];
 
+/** A description for feedback only. When the alignment skips both targets and taps, a tap may
+ * match a neighbouring beat. The matched offsets cannot describe the whole take. For an even
+ * pulse with one tap per target, compare the actual gaps if they all point the same way.
+ * Both inputs are sorted, in seconds, before any offset allowance. */
+function tapSpacing(taps: readonly number[], targets: readonly number[]) {
+  const n = targets.length;
+  if (n < 4 || taps.length !== n) return null;
+  const target = (targets[1] as number) - (targets[0] as number);
+  const span = (taps[n - 1] as number) - (taps[0] as number);
+  const drift = span - target * (n - 1);
+  if (target <= 0 || Math.abs(drift * 1000) <= TAP_DRIFT_REPORT_MS) return null;
+  for (let i = 1; i < n; i++) {
+    const gap = (taps[i] as number) - (taps[i - 1] as number);
+    const expected = (targets[i] as number) - (targets[i - 1] as number);
+    if (gap <= 0 || Math.abs(expected - target) > EPS || (gap - target) * Math.sign(drift) <= EPS)
+      return null;
+  }
+  return { tapMs: (span * 1000) / (n - 1), targetMs: target * 1000 };
+}
+
 /** The window floor: 50 ms, 70 on Bluetooth output, 80 when the calibration jitter exceeds 25 ms. */
 export function tapFloorMs(profile: Pick<LearnerProfile, "outputKind" | "tapJitterMs">): number {
   let floor = 50;
@@ -180,7 +200,9 @@ export function gradeTaps(
   );
   const errors = pairs.map(([i, j]) => (mapped[j] as number) - shift - (T[i] as number));
 
-  if (Math.abs(offsetMs) > TAP_OFFSET_REPORT_MS && pairs.length > 0) {
+  const partial = pairs.length < T.length && pairs.length < A.length;
+  const spacing = partial && tol.tempo === "locked" ? tapSpacing(A, T) : null;
+  if (!partial && Math.abs(offsetMs) > TAP_OFFSET_REPORT_MS && pairs.length > 0) {
     diagnostics.push({
       id: "tap.offset",
       severity: forgiven ? "info" : "warn",
@@ -188,19 +210,21 @@ export function gradeTaps(
       params: { ms: Math.round(Math.abs(offsetMs)), dir: offsetMs > 0 ? "late" : "early" },
     });
   }
-  // Drift: regression slope of e over t; reported when it adds up to more than 30 ms over the phrase.
-  if (errors.length >= 4) {
+  // The slope of the aligned errors can reverse when the alignment crosses a beat. In that case
+  // only report drift supported by the complete sequence. Neither reading changes the score.
+  let driftMs = spacing ? (spacing.tapMs - spacing.targetMs) * (T.length - 1) : 0;
+  if (!partial && errors.length >= 4) {
     const ts = pairs.map(([i]) => T[i] as number);
     const span = (ts[ts.length - 1] as number) - (ts[0] as number);
-    const driftMs = slope(ts, errors) * span * 1000;
-    if (Math.abs(driftMs) > TAP_DRIFT_REPORT_MS) {
-      diagnostics.push({
-        id: driftMs < 0 ? "tap.rushing" : "tap.dragging",
-        severity: "warn",
-        dim: "timing",
-        params: { ms: Math.round(Math.abs(driftMs)), dir: driftMs < 0 ? "sped up" : "slowed down" },
-      });
-    }
+    driftMs = slope(ts, errors) * span * 1000;
+  }
+  if (Math.abs(driftMs) > TAP_DRIFT_REPORT_MS) {
+    diagnostics.push({
+      id: driftMs < 0 ? "tap.rushing" : "tap.dragging",
+      severity: "warn",
+      dim: "timing",
+      params: { ms: Math.round(Math.abs(driftMs)), dir: driftMs < 0 ? "sped up" : "slowed down" },
+    });
   }
 
   const matchedT = new Set(pairs.map(([i]) => i));
@@ -248,6 +272,7 @@ export function gradeTaps(
     offsetMs,
     windowMs,
   };
+  if (spacing) result.spacing = spacing;
   if (tempoRatio !== null) result.tempoRatio = tempoRatio;
   return result;
 }
@@ -264,7 +289,7 @@ export const TAP_LATENCY_SEARCH_MS: readonly [number, number] = [-150, 450];
 export function calibrateTapLatency(
   taps: readonly number[],
   clicks: readonly number[],
-): { latencyMs: number; jitterMs: number } {
+): { latencyMs: number; jitterMs: number; matches: number } {
   const C = [...clicks].sort((x, y) => x - y);
   const A = [...taps].sort((x, y) => x - y);
   const near = 0.06;
@@ -298,5 +323,5 @@ export function calibrateTapLatency(
   if (diffs.length < 4) {
     throw new RangeError(`@oak/pitch: calibrateTapLatency needs 4 taps on clicks, got ${diffs.length}`);
   }
-  return { latencyMs: median(diffs), jitterMs: mad(diffs) };
+  return { latencyMs: median(diffs), jitterMs: mad(diffs), matches: pairs.length };
 }

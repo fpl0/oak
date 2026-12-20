@@ -35,7 +35,8 @@ export function staffChordGroups(
     .sort((a, b) => R.cmp(a.at, b.at));
 }
 
-const letters = (names: readonly string[]): string[] => names.map((n) => n.replace(/-?\d+$/, "")).sort();
+const letters = (names: readonly string[]): string[] =>
+  [...new Set(names.map((n) => n.replace(/-?\d+$/, "")))].sort();
 
 export function staffChordsCheck(
   expect: StaffChordsExpect,
@@ -130,12 +131,21 @@ export function staffChordsCheck(
       const shouldBe = chordNotes(chord);
       const got = letters(wrote);
       const exp = letters(shouldBe);
-      const same = got.length === exp.length && got.every((x, k) => x === exp[k]);
+      const same = expect.voicing
+        ? got.every((w) => {
+            const expectedForPc = shouldBe.find((sb) => sameSound(sb, w));
+            return expectedForPc === undefined || expectedForPc === w;
+          })
+        : got.length === exp.length && got.every((x, k) => x === exp[k]);
       if (same) spellOk++;
       else {
         spellCredit = 0.5;
         // Name the first misspelled note: the written note whose pitch class is right but whose name is not.
-        const bad = wrote.find((w) => !shouldBe.includes(w.replace(/-?\d+$/, "")));
+        const bad = wrote.find((w) => {
+          const wl = w.replace(/-?\d+$/, "");
+          const expectedForPc = shouldBe.find((sb) => sameSound(sb, wl));
+          return expectedForPc !== undefined ? expectedForPc !== wl : !expect.voicing;
+        });
         const target1 = bad ? shouldBe.find((sb) => sameSound(sb, bad)) : undefined;
         diagnostics.push(
           bad && target1

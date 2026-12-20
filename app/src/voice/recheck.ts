@@ -4,7 +4,7 @@
 // quiet check. Any sing surface (lesson steps, drills, the set-up parts) reports its finished take with
 // `reportTake`; Settings › Voice and the set-up parts show the suggestion with `RecheckHint`.
 import type { PitchFrame } from "@oak/pitch";
-import { rmsDb } from "@oak/pitch";
+import { rmsDb, TRACKER_DEFAULTS, trackerOptionsFor } from "@oak/pitch";
 import { useSyncExternalStore } from "react";
 
 /** ux §4.7: more than 40 % of the loud frames of a take with low clarity. */
@@ -19,15 +19,36 @@ export interface RecheckAdvice {
   body: string;
 }
 
+function gateFor(take: {
+  floorDb: number | null;
+  clarityMin?: number | undefined;
+  rmsMinDb?: number | undefined;
+  rangeLow?: number | null | undefined;
+}): { clarityMin: number; rmsMinDb: number } {
+  const base = trackerOptionsFor({
+    rangeLow: take.rangeLow ?? Number.NaN,
+    noiseFloorDb: take.floorDb ?? Number.NaN,
+  });
+  return {
+    clarityMin: take.clarityMin ?? base.clarityMin,
+    rmsMinDb: take.rmsMinDb ?? base.rmsMinDb,
+  };
+}
+
 /** Of the frames loud enough to be a voice, the share the detector could not hear a pitch in. */
-export function noisyShare(frames: readonly PitchFrame[], floorDb: number | null): number {
-  const gate = Math.max(-45, (floorDb ?? -60) + 12);
+export function noisyShare(
+  frames: readonly PitchFrame[],
+  floorDb: number | null,
+  opts?: { clarityMin?: number; rmsMinDb?: number },
+): number {
+  const gate = opts?.rmsMinDb ?? Math.max(-45, (floorDb ?? -60) + 12);
+  const clarityMin = opts?.clarityMin ?? TRACKER_DEFAULTS.clarityMin;
   let loud = 0;
   let unclear = 0;
   for (const f of frames) {
     if (rmsDb(f.rms) < gate) continue;
     loud++;
-    if (f.clarity < 0.9 || !(f.hz > 0)) unclear++;
+    if (f.clarity < clarityMin || !(f.hz > 0)) unclear++;
   }
   return loud >= 20 ? unclear / loud : 0;
 }
@@ -50,6 +71,9 @@ export function takeAdvice(take: {
   diagnostics: readonly { id: string; params?: Record<string, unknown> }[];
   frames?: readonly PitchFrame[];
   floorDb: number | null;
+  clarityMin?: number;
+  rmsMinDb?: number;
+  rangeLow?: number | null;
 }): RecheckAdvice | null {
   if (take.diagnostics.some((d) => d.id === "sing.bleed")) return BLEED_ADVICE;
   const nv = take.diagnostics.find((d) => d.id === "sing.no-voice");
@@ -78,7 +102,7 @@ export function takeAdvice(take: {
       body: "Check that the microphone Oak listens on is the one you sing into, then run the quiet check again. Or switch on Quiet mode for today.",
     };
   }
-  if (take.frames && noisyShare(take.frames, take.floorDb) > NOISY_SHARE) {
+  if (take.frames && noisyShare(take.frames, take.floorDb, gateFor(take)) > NOISY_SHARE) {
     return {
       kind: "noisy",
       title: "The mic sounds noisy today",
@@ -117,10 +141,25 @@ function write(v: Stored | null): void {
   for (const cb of subs) cb();
 }
 
+/** A new capture supersedes the last take's room advice. Playback bleed needs its own check. */
+export function beginVoiceTake(): void {
+  if (current && current.kind !== "bleed") write(null);
+}
+
 /** A sing surface reports its finished take; returns the advice it left behind, if any. */
 export function reportTake(take: Parameters<typeof takeAdvice>[0]): RecheckAdvice | null {
   const advice = takeAdvice(take);
   if (advice) write({ ...advice, at: Date.now() });
+  // Some hosts (notably drills) report only a finished take. A new voice can be clear even when off pitch.
+  else if (
+    current &&
+    !take.diagnostics.some((d) => d.id === "sing.no-voice") &&
+    (() => {
+      const { clarityMin, rmsMinDb } = gateFor(take);
+      return take.frames?.some((f) => f.hz > 0 && f.clarity >= clarityMin && rmsDb(f.rms) >= rmsMinDb);
+    })()
+  )
+    beginVoiceTake();
   return advice;
 }
 /**

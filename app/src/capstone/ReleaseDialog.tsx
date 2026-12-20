@@ -16,6 +16,7 @@ import { Disc3, Mic2, RotateCcw, Square } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { fromPromise } from "xstate";
 import { ALBUM_TITLE_MAX, DEFAULT_ALBUM_TITLE, useAlbumTitle } from "../album/title.ts";
+import { isDesktopApp } from "../lib/app-update.ts";
 import { useAlbum } from "../lib/queries.ts";
 import { Button } from "../ui/kit/Button.tsx";
 import { Progress } from "../ui/kit/basics.tsx";
@@ -34,9 +35,9 @@ import { releaseErrorText } from "./release-text.ts";
 
 /** Oak 2.0 W4 F6: releasing to the Shelf, in words (each one passes `isDescriptive`). */
 export const SHELF_RELEASE_COPY = {
-  label: "Put it on the Shelf, not on the album",
-  line: "A piece on the Shelf counts as finished and opens what a release opens; it stays off the album.",
-  released: "On the Shelf: finished, and kept off the album.",
+  label: "Put it on the Shelf",
+  line: "A track on the Shelf stays off the album. It still counts as finished and opens the same next steps.",
+  released: "Finished and saved to the Shelf.",
 } as const;
 
 /** The checked piece being released: its code and saved version, its first pass and its analysis. */
@@ -58,8 +59,10 @@ export interface ReleaseDialogProps {
   /** Flavours the learner may choose at release; absent or one: no choice shown. */
   shipping?: readonly FlavourId[];
   sessionId: string | null;
+  flushTime?(): Promise<void>;
   sketchId: string;
   review: CapstoneReview | null;
+  reviewAuthor?: string | null;
   includeReviewDefault: boolean;
   /** The liner notes (≤ 60 words) for the learner's one line. */
   notesFor(line: string): string;
@@ -85,11 +88,15 @@ export function ReleaseDialog(p: ReleaseDialogProps) {
   const albumQ = useAlbum();
   const albumTracks = albumQ.data?.tracks.length;
   const namesAlbum = p.state.trackId === null && !album.named && albumTracks === 0;
-  // Oak 2.0 W4 F6: a revision of a track on the Shelf starts with "Put it on the Shelf" ticked.
-  const onShelfNow =
-    p.state.trackId !== null && (albumQ.data?.shelf ?? []).some((t) => t.id === p.state.trackId);
-  const onShelfRef = useRef(onShelfNow);
-  onShelfRef.current = onShelfNow;
+  // The list can be loading or stale. Use it for the initial switch only, never to move a track.
+  const isNew = p.state.trackId === null;
+  const onShelfNow = isNew
+    ? false
+    : albumQ.data?.shelf?.some((t) => t.id === p.state.trackId)
+      ? true
+      : albumQ.data?.tracks.some((t) => t.id === p.state.trackId)
+        ? false
+        : undefined;
   const [albumName, setAlbumName] = useState(album.title);
   const [flavour, setFlavour] = useState<FlavourId | null>(p.flavour);
   const flavourRef = useRef(flavour);
@@ -98,11 +105,11 @@ export function ReleaseDialog(p: ReleaseDialogProps) {
   albumNameRef.current = namesAlbum ? albumName : null;
 
   // Stop (or Esc, or leaving the page) during a take cancels the recorder: the take is dropped, the piece stops.
-  const stopped = useRef(false);
+  const take = useRef<AbortController | null>(null);
   const [snapshot, send] = useMachine(
     releaseMachine.provide({
       actors: {
-        record: fromPromise(async () => {
+        record: fromPromise(async ({ signal }) => {
           const handle = p.editor();
           if (!handle || handle.disposed)
             throw new Error("The editor isn't ready yet. Try again in a moment.");
@@ -110,15 +117,23 @@ export function ReleaseDialog(p: ReleaseDialogProps) {
             throw new Error(
               "The code changed since the check. Close this, check your track again, then release.",
             );
-          stopped.current = false;
+          const controller = new AbortController();
+          take.current = controller;
+          const abort = () => controller.abort();
+          signal.addEventListener("abort", abort, { once: true });
           try {
-            return await recordPerformance(oak, handle, outcome.bars);
+            return await recordPerformance(oak, handle, outcome.bars, controller.signal);
           } catch (e) {
-            if (stopped.current) throw new Error("Recording stopped. Record again when you're ready.");
+            if (controller.signal.aborted)
+              throw new Error("Recording stopped. Record again when you're ready.");
             throw e;
+          } finally {
+            signal.removeEventListener("abort", abort);
+            if (take.current === controller) take.current = null;
           }
         }),
         release: fromPromise(async ({ input }: { input: ReleaseActorInput }) => {
+          await p.flushTime?.();
           const out = await releaseTrack({
             def: p.def,
             state: p.state,
@@ -130,7 +145,7 @@ export function ReleaseDialog(p: ReleaseDialogProps) {
             linerNotesMd: notesFor(input.line),
             theoryTags: tags,
             includeReviewNote: input.includeReviewNote && p.review !== null,
-            shelved: input.shelved ?? onShelfRef.current,
+            ...(input.shelved === undefined ? {} : { shelved: input.shelved }),
             reviewNote: p.review?.linerNote ?? null,
             recording: input.recording,
             otherTakes: input.otherTakes,
@@ -138,7 +153,8 @@ export function ReleaseDialog(p: ReleaseDialogProps) {
             throw new Error(releaseErrorText(e, input.recording !== null));
           });
           const name = albumNameRef.current?.trim();
-          if (name && name !== DEFAULT_ALBUM_TITLE) await album.set(name).catch(() => {});
+          if (!out.track.shelved && name && name !== DEFAULT_ALBUM_TITLE)
+            await album.set(name).catch(() => {});
           if (out.track.shelved === true) toast.success(SHELF_RELEASE_COPY.released);
           const music = outcome.n
             ? {
@@ -156,6 +172,7 @@ export function ReleaseDialog(p: ReleaseDialogProps) {
             title: out.track.title,
             side: out.track.side,
             trackNo: out.track.trackNo,
+            shelved: out.track.shelved === true,
             version: out.version,
             coverSeed: out.track.coverSeed,
             music,
@@ -173,24 +190,8 @@ export function ReleaseDialog(p: ReleaseDialogProps) {
   const ctx = snapshot.context;
   const phase = snapshot.value as "details" | "recording" | "take" | "releasing" | "released";
   const busy = phase === "recording" || phase === "releasing";
-  const stopTake = () => {
-    if (!oak.recorder.recording) return;
-    stopped.current = true;
-    oak.recorder.cancel();
-  };
-  const recordingNow = useRef(false);
-  useEffect(() => {
-    recordingNow.current = phase === "recording";
-  }, [phase]);
-  useEffect(
-    () => () => {
-      if (recordingNow.current && oak.recorder.recording) {
-        stopped.current = true;
-        oak.recorder.cancel();
-      }
-    },
-    [oak],
-  );
+  const stopTake = () => take.current?.abort();
+  useEffect(() => () => take.current?.abort(), []);
 
   // Listen back to the take.
   const [takeUrl, setTakeUrl] = useState<string | null>(null);
@@ -224,7 +225,7 @@ export function ReleaseDialog(p: ReleaseDialogProps) {
     return () => clearInterval(t);
   }, [phase]);
 
-  const isNew = p.state.trackId === null;
+  const shelving = ctx.shelved ?? onShelfNow;
   return (
     <Dialog
       open
@@ -233,11 +234,11 @@ export function ReleaseDialog(p: ReleaseDialogProps) {
         if (phase === "recording") stopTake();
         p.onClose();
       }}
-      title={isNew ? "Release to the album" : "Release a new version"}
+      title={isNew ? (shelving ? "Release to the Shelf" : "Release to the album") : "Release a new version"}
       description={
         isNew
-          ? "Name the track, add a line for the liner notes, and record the performance."
-          : "The album keeps every version; this one becomes the current one."
+          ? "Name your track and record the whole arrangement. Practice loops, mutes and speed changes stay out of the take."
+          : "The track keeps earlier versions. This take records the full arrangement at its written tempo."
       }
       className="w-[min(94vw,36rem)]"
       footer={
@@ -324,7 +325,7 @@ export function ReleaseDialog(p: ReleaseDialogProps) {
             </p>
           </div>
         )}
-        {namesAlbum && (
+        {namesAlbum && !shelving && (
           <div className="grid gap-1.5">
             <label htmlFor="rel-album" className="font-medium">
               Album name
@@ -340,7 +341,7 @@ export function ReleaseDialog(p: ReleaseDialogProps) {
               data-testid="release-album-name"
             />
             <p id="rel-album-hint" className="text-sm text-text-3">
-              Your first track starts the album. Its name is printed on every cover; you can change it later.
+              You can change the name later on the Album page.
             </p>
           </div>
         )}
@@ -358,25 +359,35 @@ export function ReleaseDialog(p: ReleaseDialogProps) {
             className="h-9 rounded-control border border-border bg-surface px-2"
           />
         </div>
-        <div className="flex items-start justify-between gap-3 rounded-card border border-border p-3">
-          <div className="min-w-0 text-sm">
-            <label className="font-medium" htmlFor="rel-shelf">
-              {SHELF_RELEASE_COPY.label}
-            </label>
-            <p className="mt-0.5 text-text-2">{SHELF_RELEASE_COPY.line}</p>
+        {shelving === undefined ? (
+          <p className="text-sm text-text-2">
+            This track will stay in its current place. You can move it later from the track page.
+          </p>
+        ) : (
+          <div className="flex items-start justify-between gap-3 rounded-card border border-border p-3">
+            <div className="min-w-0 text-sm">
+              <label className="font-medium" htmlFor="rel-shelf">
+                {SHELF_RELEASE_COPY.label}
+              </label>
+              <p className="mt-0.5 text-text-2">
+                {SHELF_RELEASE_COPY.line}
+                {!isNew &&
+                  " Changing this moves the whole track, including every saved version and recording."}
+              </p>
+            </div>
+            <Switch
+              id="rel-shelf"
+              checked={shelving}
+              disabled={busy}
+              onChange={(v: boolean) => send({ type: "EDIT", patch: { shelved: v } })}
+            />
           </div>
-          <Switch
-            id="rel-shelf"
-            checked={ctx.shelved ?? onShelfNow}
-            disabled={busy}
-            onChange={(v: boolean) => send({ type: "EDIT", patch: { shelved: v } })}
-          />
-        </div>
+        )}
         {p.review ? (
           <div className="flex items-start justify-between gap-3 rounded-card border border-border p-3">
             <div className="min-w-0 text-sm">
               <label className="font-medium" htmlFor="rel-claude">
-                Include Claude's liner note
+                Include {p.reviewAuthor ? `${p.reviewAuthor}'s` : "the tutor's"} liner note
               </label>
               <p className="mt-0.5 text-text-2">“{p.review.linerNote}”</p>
             </div>
@@ -416,7 +427,7 @@ export function ReleaseDialog(p: ReleaseDialogProps) {
             {ctx.takes.length > 1 ? (
               <fieldset className="flex flex-col gap-1" data-testid="release-takes">
                 <legend className="text-sm font-medium">
-                  Which take plays on the album?{" "}
+                  Which take plays by default?{" "}
                   <span className="font-normal text-text-3">Every take is kept with the track.</span>
                 </legend>
                 <div className="flex flex-wrap gap-x-4 gap-y-1">
@@ -447,7 +458,7 @@ export function ReleaseDialog(p: ReleaseDialogProps) {
         )}
         {phase === "releasing" && (
           <p className="text-sm text-text-2" aria-live="polite">
-            Putting it on the album…
+            Saving this version…
           </p>
         )}
         {ctx.error && (
@@ -457,7 +468,9 @@ export function ReleaseDialog(p: ReleaseDialogProps) {
         )}
         {!canRecord() && (
           <p className="text-sm text-text-3">
-            This browser cannot record audio. The album will show the track without a recording.
+            {isDesktopApp()
+              ? "Oak cannot record audio here. You can release this version without a recording."
+              : "This browser cannot record audio. You can release this version without a recording."}
           </p>
         )}
       </div>

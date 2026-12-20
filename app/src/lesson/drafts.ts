@@ -4,6 +4,7 @@
 // and the exercise; cleared when the step is checked or left. Never sent anywhere, never evidence: the server
 // learns of an answer only when it is checked. Storage may be missing or full: every call is safe without it.
 import type { AnswerSpec } from "../answers/types.ts";
+import type { WorkingCopy } from "./make-practice.ts";
 
 /** The answer surfaces whose unchecked value is kept (the ones built from several picks). */
 export const DRAFT_UIS: ReadonlySet<AnswerSpec["ui"]> = new Set<AnswerSpec["ui"]>([
@@ -42,6 +43,62 @@ export function draftKey(o: {
 /** The prefix every draft of one step shares (any series, any part). */
 export function stepPrefix(ownerId: string, stepId: string): string {
   return `${PREFIX}${ownerId}.${stepId}.`;
+}
+
+export function codeDraftKey(ownerId: string, stepId: string, version: number, seriesNo: number): string {
+  return `${stepPrefix(ownerId, stepId)}code.${version}.${seriesNo}`;
+}
+
+/** Unfinished edits carry the tutor flag to the next visit. No result or score is restored here. */
+export function loadCodeDraft(
+  key: string,
+  s: DraftStore | null = store(),
+  forMake?: string,
+): (WorkingCopy & { title?: string }) | null {
+  try {
+    const copy = JSON.parse(s?.getItem(key) ?? "{}")?.v;
+    if (typeof copy?.code !== "string" || typeof copy.assisted !== "boolean") return null;
+    // Older builds stored no exercise ID. Those copies are offered for
+    // inspection only, never silently loaded into an updated lesson.
+    if (forMake !== undefined && copy.makeId !== undefined && copy.makeId !== forMake) return null;
+    const title = typeof copy.title === "string" && copy.title.length <= 120 ? { title: copy.title } : {};
+    return { code: copy.code, assisted: copy.assisted, ...title };
+  } catch {
+    return null;
+  }
+}
+
+/** The newest earlier Make at the same position, for explicit recovery
+ * only. The current version's autosave and any attempt records stay separate. */
+export function previousMakeDraft(
+  lessonId: string,
+  stepId: string,
+  makeId: string,
+  version: number,
+  seriesNo: number,
+  s: DraftStore | null = store(),
+): ReturnType<typeof loadCodeDraft> {
+  if (!s || version <= 1) return null;
+  const prefix = `${stepPrefix(lessonId, stepId)}code.`;
+  let latest = 0;
+  let copy: ReturnType<typeof loadCodeDraft> = null;
+  try {
+    for (let i = 0; i < s.length; i++) {
+      const key = s.key(i);
+      if (!key?.startsWith(prefix)) continue;
+      const match = /^(\d+)\.(\d+)$/.exec(key.slice(prefix.length));
+      if (!match || Number(match[2]) !== seriesNo) continue;
+      const candidate = Number(match[1]);
+      if (candidate <= latest || candidate >= version) continue;
+      const draft = loadCodeDraft(key, s, makeId);
+      if (!draft) continue;
+      latest = candidate;
+      copy = draft;
+    }
+    return copy;
+  } catch {
+    return null;
+  }
 }
 
 export interface DraftStore {

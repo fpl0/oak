@@ -4,14 +4,23 @@
 // tooltips and the link to code and staff through the HighlightBus. Layout maths: ./roll-layout.ts.
 import type { KeySpec, MeterSpec } from "@oak/content-kit";
 import type { BlueNote } from "@oak/theory";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import { phraseLength } from "../lib/pickup.ts";
 import { degreeCanvasFill, functionStyle } from "../ui/theme/palette.ts";
 import type { AnnotationKinds } from "./annotate.ts";
 import type { WorkbenchClock } from "./clock.ts";
 import {
   type BandChord,
   type GuideTones,
-  guideLineShort,
+  guideLineLabels,
   guideLineText,
   type KeyRibbonSpan,
   type ModeMark,
@@ -22,24 +31,44 @@ import {
 import { type ChordRegion, type MelodyMark, type RangeLine, ROLE_TAG, ROLE_WORDS } from "./harmony.ts";
 import type { BusState, HighlightBus } from "./highlight-bus.ts";
 import { KeyRibbon } from "./KeyRibbon.tsx";
+import { isBlack } from "./keyboard-layout.ts";
 import { noteText, type RollColorMode, type RollLabelMode } from "./lens-view.ts";
 import { type BassMark, blueTag, blueWords } from "./lines.ts";
 import type { ViewEvent, WorkbenchModel } from "./model.ts";
 import { pitchLabel, tooltipText } from "./music.ts";
 import { degreeStyle, neutralSwatch, partColor, type ThemeName, themeOf } from "./palette.ts";
 import {
+  beatGridLabelSlot,
+  chordDegrees,
   contentWindow,
+  type DegreeCell,
+  type DegreeStack,
+  degreeLine,
   followWindow,
   hitTest,
+  type LabelBox,
   layoutRoll,
   microLabelAt,
+  pitchHeightCap,
+  placeAboveNoteLabel,
+  placeBassRolePill,
+  placeFallbackNoteLabel,
+  placeGutterLabel,
+  placeTagBadge,
+  placeTensionBadge,
+  placeVoicingLabel,
   playheadCycle,
   type RollInputEvent,
   type RollLayout,
   type RollRect,
+  rollFocusScrollTop,
+  visiblePitchGutterRows,
+  voicingBadgeText,
   xOfCycle,
 } from "./roll-layout.ts";
+import { ScaleGuide } from "./ScaleGuide.tsx";
 import { SectionRibbon, type SectionRibbonProps } from "./SectionRibbon.tsx";
+import { type ScaleStep, scaleSteps } from "./scale-guide.ts";
 import { ClaveStrip, DensityStrip, JazzRow, PulseLanes } from "./TrackStrips.tsx";
 import type {
   ClaveLens,
@@ -68,6 +97,16 @@ export interface PianoRollProps {
   noteLabels?: AnnotationKinds;
   /** Degree and syllable in hover text and the notes table (their unlocks). Default both. */
   hover?: { degree: boolean; solfege: boolean };
+  /** Link the actual n() steps of a visible lesson example or draft to the roll. */
+  scaleGuide?: "open" | "available" | "off";
+  /** The lesson explicitly pairs a visible melody with its printed labels. */
+  readMelody?: boolean;
+  /** Show the enabled degree numbers directly on a single part's stacks. */
+  readStacks?: boolean;
+  /** The staff already names each of these notes for assistive technology. */
+  staffReadsMelody?: boolean;
+  /** Show the written length behind the onset diamond in percussion lessons. */
+  drumLengths?: boolean;
   /** Target notes drawn as dashed outlines (rung ≥ 3). */
   ghosts?: readonly GhostNote[];
   /** Issues without note IDs: a marker at the bar (and beat) on the ruler. */
@@ -78,6 +117,7 @@ export interface PianoRollProps {
   onAudition?: (e: ViewEvent) => void;
   /** Smallest window in bars (zoom to content otherwise). */
   minBars?: number;
+  pickupStart?: number;
   /** Show the analysis is not what is playing. */
   stale?: boolean;
   /**
@@ -114,6 +154,12 @@ export interface PianoRollProps {
   music?: RollMusic;
   /** Wave 7: the advanced tracks' lenses on the roll (track-lens.ts). Each part is drawn only when given. */
   track?: RollTrack;
+  /** Track to center vertically when the roll overflows its scroll container (e.g. an editable track or "bass"). */
+  focusTrack?: string | null;
+  /** Identity key for initial auto-scroll (e.g. step/workbench id): resets auto-scroll when the step changes. */
+  scrollKey?: string;
+  /** Optional compact title folded into the left side of the roll header (e.g. "The target, on the roll"). */
+  title?: string;
 }
 
 /** What the advanced tracks add to the roll (docs/design/wave7.md §4.2). */
@@ -155,6 +201,8 @@ export interface RollMusic {
   modeTones?: ReadonlyMap<string, ModeMark> | null;
   /** The key lens: the key in force along the timeline (drawn only when the piece changes key). */
   keys?: readonly KeyRibbonSpan[] | null;
+  /** Show the existing degree labels clearly for a key comparison, without opening the code guide. */
+  compareKeys?: boolean;
   /** The bar that plays (0-based), for the ribbon's current key; `null` when stopped. */
   currentBar?: number | null;
   /** False before U15.L01: a gutter row outside the key shows its degree without a chromatic syllable. */
@@ -262,6 +310,7 @@ function noteStyle(
     if (kinds) return noteText(e.label, kinds);
     if (labels === "none") return "";
     if (labels === "note" || !deg) return e.label?.display ?? e.s ?? "";
+    if (labels === "solfege") return deg.syllable;
     if (labels === "degree+solfege") return `${deg.label} ${deg.syllable}`;
     return deg.label;
   };
@@ -332,12 +381,33 @@ export function PianoRoll(props: PianoRollProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [width, setWidth] = useState(600);
   const [tip, setTip] = useState<{ x: number; y: number; text: string } | null>(null);
+  const tipRef = useRef<HTMLDivElement>(null);
   const [table, setTable] = useState(false);
+  const [guideChoice, setGuideChoice] = useState<boolean | null>(null);
+  const hasGuide = props.scaleGuide === "open" || props.scaleGuide === "available";
+  const steps = useMemo(
+    () => (hasGuide ? scaleSteps(model.code, model.events) : null),
+    [hasGuide, model.code, model.events],
+  );
+  const guideOpen = guideChoice ?? props.scaleGuide === "open";
   const busState = useRef<BusState>(bus.get());
   const playPageRef = useRef<number | null>(null);
   const frame = useRef(0);
   const propsRef = useRef(props);
   propsRef.current = props;
+
+  // The hover point is relative to the canvas. The tooltip sits inside the roll, below its toolbar.
+  useLayoutEffect(() => {
+    const tag = tipRef.current;
+    const canvas = canvasRef.current;
+    if (!tip || !tag || !canvas) return;
+    const x = canvas.offsetLeft + tip.x;
+    const y = canvas.offsetTop + tip.y;
+    const right = width - tag.offsetWidth - 4;
+    tag.style.left = `${Math.max(4, x + 12 <= right ? x + 12 : Math.min(right, x - tag.offsetWidth - 12))}px`;
+    const below = canvas.getBoundingClientRect().top + tip.y + 12 + tag.offsetHeight <= window.innerHeight;
+    tag.style.top = `${below ? y + 12 : Math.max(0, y - 12 - tag.offsetHeight)}px`;
+  }, [tip, width]);
 
   useEffect(() => {
     const el = wrapRef.current;
@@ -350,15 +420,19 @@ export function PianoRoll(props: PianoRollProps) {
     return () => ro.disconnect();
   }, []);
 
+  // A fixed axis cannot describe several keys with the degrees of the first.
+  // Keep the same pitch reference when the key ribbon is switched off.
+  const keyChanges = model.keySpans.length > 1 || (model.colour?.keys.length ?? 0) > 1;
   const inputs = useMemo<RollInputEvent[]>(
     () =>
       model.events.map((e) => {
         const r: RollInputEvent = { id: e.id, onset: e.onset, end: e.end, midi: e.midi, track: e.track };
+        if (keyChanges && e.label) r.pitchName = e.label.display;
         if (e.s !== undefined) r.s = e.s;
         if (e.drum !== undefined) r.drum = e.drum;
         return r;
       }),
-    [model],
+    [model, keyChanges],
   );
 
   // Long loops: a page of `followBars` bars that follows the playhead (manual page while stopped).
@@ -384,12 +458,21 @@ export function PianoRoll(props: PianoRollProps) {
   // section: page 1 showed Oak's intro and none of the learner's bars). A page turned by hand stays until the region
   // moves again; while playing, the playhead pages as before.
   const loopFrom = props.loop?.from ?? null;
+  const followBars = props.followBars ?? 0;
+  const contentStart = content[0];
   useEffect(() => {
-    const size = props.followBars ?? 0;
-    if (loopFrom === null || size <= 0) return;
-    setManualPage(Math.max(0, Math.floor((loopFrom - content[0] + 1e-9) / size)));
+    if (loopFrom === null || followBars <= 0) return;
+    setManualPage(Math.max(0, Math.floor((loopFrom - contentStart + 1e-9) / followBars)));
     setHeldPage(null);
-  }, [loopFrom]);
+  }, [loopFrom, followBars, contentStart]);
+
+  const maxPitchHeight = useMemo(() => {
+    const drumSounds = new Set<string>();
+    for (const e of inputs) {
+      if (e.midi === null) drumSounds.add(e.s ?? e.track);
+    }
+    return pitchHeightCap(props.height, drumSounds.size);
+  }, [inputs, props.height]);
 
   const layout: RollLayout = useMemo(
     () =>
@@ -397,12 +480,20 @@ export function PianoRoll(props: PianoRollProps) {
         width,
         meter: model.meter as MeterSpec,
         key: model.key as KeySpec | null,
+        keyChanges,
         bars: model.bars,
+        pickup: !!model.pickup,
         minBars: props.minBars ?? 1,
-        ...(follow ? { window: follow.window } : {}),
+        ...(props.pickupStart && (!follow || follow.window[0] === 0)
+          ? { window: [props.pickupStart, (follow?.window[1] ?? model.bars) - props.pickupStart] as const }
+          : follow
+            ? { window: follow.window }
+            : {}),
         labels: props.labels ?? (model.key ? "degree" : "note"),
         extra: props.ghosts ?? [],
         pitchHeight: props.height ?? 180,
+        maxPitchHeight,
+        drumLengths: !!props.drumLengths,
         // The beat grid writes its counts on a second line of the ruler.
         ...(props.music?.grid || props.track?.odd ? { rulerHeight: COUNT_RULER_PX } : {}),
         ...(props.music?.chromaticSyllables === false ? { lateSyllables: false } : {}),
@@ -411,10 +502,14 @@ export function PianoRoll(props: PianoRollProps) {
       inputs,
       width,
       model,
+      keyChanges,
       props.minBars,
+      props.pickupStart,
       props.labels,
       props.ghosts,
       props.height,
+      maxPitchHeight,
+      props.drumLengths,
       follow?.window[0],
       follow?.window[1],
       props.music?.grid,
@@ -430,6 +525,38 @@ export function PianoRoll(props: PianoRollProps) {
   }, [model]);
   const layoutRef = useRef(layout);
   layoutRef.current = layout;
+  // Use only visible teaching labels. An investigation can ask for a reading without
+  // showing the mapping from the learner's code or any hidden reference melody.
+  const paired = props.labels === "degree+solfege" && (hasGuide || props.readMelody === true);
+  const showDegrees = paired || (props.labels === "degree" && (hasGuide || props.music?.compareKeys));
+  const degrees = useMemo(
+    () => (showDegrees && !props.chordTones ? degreeLine(layout.rects, model.byId, paired) : null),
+    [showDegrees, paired, props.chordTones, layout, model],
+  );
+  const stacks = useMemo(
+    () =>
+      props.readStacks &&
+      props.labels === "degree" &&
+      props.noteLabels?.degree &&
+      !props.noteLabels.noteName &&
+      !props.noteLabels.solfege &&
+      !props.chordTones &&
+      !props.ghosts?.length &&
+      !degrees
+        ? chordDegrees(layout.rects, model.byId)
+        : null,
+    [
+      props.readStacks,
+      props.labels,
+      props.noteLabels,
+      props.chordTones,
+      props.ghosts,
+      degrees,
+      layout,
+      model,
+    ],
+  );
+  const hasDegreeLine = degrees !== null || stacks !== null;
 
   const draw = useCallback(() => {
     frame.current = 0;
@@ -454,12 +581,43 @@ export function PianoRoll(props: PianoRollProps) {
     g.fillStyle = c.surface;
     g.fillRect(0, 0, L.width, L.height);
     g.font = "10px var(--font-mono, ui-monospace, monospace)";
+    g.textAlign = "left";
     g.textBaseline = "middle";
+    const measureGutter = (s: string) => {
+      const m = g.measureText(s);
+      return {
+        width: Math.max(m.width, m.actualBoundingBoxRight ?? 0),
+        leftOverhang: Math.max(0, m.actualBoundingBoxLeft ?? 0),
+      };
+    };
 
     // scale lanes
     if (L.pitch) {
-      for (const row of L.pitch.rows) {
-        if (model.key && row.inKey) {
+      if (keyChanges && p.labels !== "none") {
+        g.fillStyle = c.text;
+        g.font = "bold 11px ui-monospace, monospace";
+        g.fillText("Pitch", 4, L.rulerHeight / 2);
+      } else if (hasDegreeLine) {
+        g.fillStyle = c.text2;
+        g.font = "bold 12px ui-monospace, monospace";
+        g.fillText("Bar", 4, L.rulerHeight / 2);
+      }
+      const pitchFont = Math.min(10, Math.max(8, L.pitch.rowH));
+      const visibleGutter = visiblePitchGutterRows(
+        L.pitch.rows,
+        L.pitch.rowH,
+        Boolean(model.key) && !keyChanges,
+      );
+      for (let i = 0; i < L.pitch.rows.length; i++) {
+        const row = L.pitch.rows[i];
+        if (!row) continue;
+        if (keyChanges) {
+          // A neutral piano-key stripe. A note can belong to one key and lie outside the next.
+          if (isBlack(row.midi)) {
+            g.fillStyle = c.surface2;
+            g.fillRect(L.gutter, row.y, L.width - L.gutter, L.pitch.rowH);
+          }
+        } else if (model.key && row.inKey) {
           g.fillStyle = c.laneIn;
           g.fillRect(L.gutter, row.y, L.width - L.gutter, L.pitch.rowH);
         } else if (model.key) {
@@ -489,19 +647,25 @@ export function PianoRoll(props: PianoRollProps) {
           g.globalAlpha = 1;
         }
         g.fillStyle = row.tonic ? c.text : c.text2;
-        g.font = `${row.tonic ? "bold " : ""}10px ui-monospace, monospace`;
-        if (row.label) g.fillText(row.label, 4, row.y + L.pitch.rowH / 2);
+        g.font = `${row.tonic ? "bold " : ""}${pitchFont}px ui-monospace, "SF Mono", Menlo, "Segoe UI Symbol", monospace`;
+        if (row.label && visibleGutter.has(i)) {
+          const cy = row.y + L.pitch.rowH / 2;
+          const placed = placeGutterLabel(row.label, L.gutter, measureGutter);
+          if (placed) g.fillText(placed.text, placed.x, cy, placed.maxWidth);
+        }
       }
     }
     if (L.drums) {
-      g.font = "10px ui-monospace, monospace";
+      const drumFont = Math.min(10, Math.max(8, L.drums.laneH - 5));
+      g.font = `${drumFont}px ui-monospace, monospace`;
       for (const lane of L.drums.lanes) {
         g.fillStyle = c.surface2;
         g.globalAlpha = 0.5;
         g.fillRect(L.gutter, lane.y, L.width - L.gutter, L.drums.laneH - 1);
         g.globalAlpha = 1;
         g.fillStyle = c.text2;
-        g.fillText(lane.sound, 4, lane.y + L.drums.laneH / 2);
+        const placed = placeGutterLabel(lane.sound, L.gutter, measureGutter);
+        if (placed) g.fillText(placed.text, placed.x, lane.y + L.drums.laneH / 2, placed.maxWidth);
       }
     }
 
@@ -516,8 +680,8 @@ export function PianoRoll(props: PianoRollProps) {
       g.stroke();
       g.globalAlpha = 1;
       if (line.kind === "bar" && line.bar !== undefined && line.label && line.x < L.width - 8) {
-        g.fillStyle = c.text2;
-        g.font = "10px ui-monospace, monospace";
+        g.fillStyle = hasDegreeLine ? c.text : c.text2;
+        g.font = hasDegreeLine ? "bold 14px ui-monospace, monospace" : "10px ui-monospace, monospace";
         g.fillText(String(line.bar), line.x + 3, Math.min(L.rulerHeight / 2, 9));
       }
     }
@@ -560,8 +724,10 @@ export function PianoRoll(props: PianoRollProps) {
       g.fillStyle = c.accent;
       g.globalAlpha = 0.13;
       const eighth = L.pxPerCycle / 8;
+      const pickupShift = model.pickup ? 1 : 0;
       for (let b = Math.floor(L.from); b < Math.ceil(L.to); b++) {
-        const inWindow = b % 2;
+        if (pickupShift && b < pickupShift) continue;
+        const inWindow = (b - pickupShift) % 2;
         for (const step of clave.steps) {
           if (Math.floor(step / 8) !== inWindow) continue;
           const cyc = b + (step % 8) / 8;
@@ -580,8 +746,9 @@ export function PianoRoll(props: PianoRollProps) {
       for (let b = Math.floor(L.from); b < Math.ceil(L.to); b++) {
         const lines = beatGridOn.linesOf(b);
         if (lines.length === 0) continue;
-        const gap = pxPerBar / lines.length;
-        for (const line of lines) {
+        for (let i = 0; i < lines.length; i++) {
+          const line = lines[i];
+          if (!line) continue;
           const cyc = b + line.at;
           if (cyc < L.from - 1e-9 || cyc >= L.to - 1e-9) continue;
           const x = Math.round(xOfCycle(L, cyc)) + 0.5;
@@ -597,10 +764,11 @@ export function PianoRoll(props: PianoRollProps) {
             g.setLineDash([]);
             g.globalAlpha = 1;
           }
-          if (line.label && (gap >= 13 || (line.level === "beat" && gap * beatGridOn.beats >= 13))) {
+          const slot = beatGridLabelSlot(lines, i, pxPerBar, beatGridOn.beats);
+          if (slot.show) {
             g.fillStyle = line.level === "beat" ? c.text : line.triplet ? c.accent : c.text2;
             g.font = `${line.level === "beat" ? "bold " : ""}9px ui-monospace, monospace`;
-            g.fillText(line.label, x + 2, L.rulerHeight - 7, Math.max(8, gap - 3));
+            g.fillText(line.label, x + 2, L.rulerHeight - 7, slot.maxWidth);
             if (b === Math.floor(L.from)) counts.push(line.label);
           } else if (b === Math.floor(L.from) && line.label) counts.push(line.label);
         }
@@ -617,12 +785,14 @@ export function PianoRoll(props: PianoRollProps) {
     if (p.ghosts && p.ghosts.length > 0) {
       const ghostLayout = layoutRoll(p.ghosts, {
         width: L.width,
+        gutter: L.gutter,
         meter: model.meter,
         key: model.key,
         bars: model.bars,
         window: [L.from, L.to - L.from],
         extra: inputs,
         pitchHeight: p.height ?? 180,
+        maxPitchHeight: pitchHeightCap(p.height, L.drums?.lanes.length ?? 0),
       });
       g.save();
       g.setLineDash([4, 3]);
@@ -642,9 +812,56 @@ export function PianoRoll(props: PianoRollProps) {
       g.restore();
     }
 
+    // the guide-tone lens: connecting lines drawn behind note rectangles so they never cross note label text
+    const guide = p.music?.guide;
+    if (guide && L.pitch) {
+      const pitchTop = L.pitch.top;
+      const hi = L.pitch.hi;
+      const lo = L.pitch.lo;
+      const rowH = L.pitch.rowH;
+      const yOf = (midi: number) => pitchTop + (hi - midi) * rowH + rowH / 2;
+      guide.lines.forEach((line, li) => {
+        const path = () => {
+          g.beginPath();
+          let pen = false;
+          for (const pt of line) {
+            // A chord whose voicing leaves the guide tone out breaks the line; so does a row off the roll.
+            if (pt.eventId === null || pt.midi > hi || pt.midi < lo || pt.to <= L.from) {
+              pen = false;
+              continue;
+            }
+            if (pt.from >= L.to) break;
+            const x0 = xOfCycle(L, Math.max(L.from, pt.from));
+            const x1 = xOfCycle(L, Math.min(L.to, pt.to));
+            const y = yOf(pt.midi);
+            if (pen) g.lineTo(x0, y);
+            else g.moveTo(x0, y);
+            g.lineTo(x1, y);
+            pen = true;
+          }
+        };
+        g.save();
+        g.lineJoin = "round";
+        // A light edge under the line keeps it readable across the grid and gaps between notes.
+        g.strokeStyle = c.surface;
+        g.lineWidth = 5;
+        g.globalAlpha = 0.9;
+        path();
+        g.stroke();
+        g.strokeStyle = c.text;
+        g.lineWidth = 2;
+        g.globalAlpha = 1;
+        if (li === 1) g.setLineDash([6, 3]);
+        path();
+        g.stroke();
+        g.restore();
+      });
+    }
+
     // notes
     const hover = new Set(s.hover.events);
     const selected = new Set(s.selected.events);
+    const placedAbove: LabelBox[] = [];
     for (const r of L.rects) {
       const e = model.byId.get(r.id);
       if (!e) continue;
@@ -665,6 +882,18 @@ export function PianoRoll(props: PianoRollProps) {
       const ghost = p.music?.ghosts?.has(e.id) === true && level < 1;
       const base = silent ? 0.22 : e.band ? 0.55 : playing ? 1 : 0.8;
       g.globalAlpha = base * (level < 1 ? 0.5 + 0.5 * level : 1);
+      if (r.durationEnd !== undefined) {
+        const x = r.x + r.w / 2;
+        const w = r.durationEnd - x - 1;
+        if (w > 0) {
+          g.save();
+          g.globalAlpha *= 0.65;
+          g.fillStyle = st.fill;
+          roundRect(g, x, r.y + r.h / 4, w, r.h / 2, 2);
+          g.fill();
+          g.restore();
+        }
+      }
       if (playing && !silent) {
         g.shadowColor = typeof st.fill === "string" ? st.fill : c.accent;
         g.shadowBlur = 8;
@@ -702,17 +931,85 @@ export function PianoRoll(props: PianoRollProps) {
         g.stroke();
         g.restore();
       }
-      if (st.label && r.kind === "note" && r.w >= 18 && r.h >= 9) {
+      // When a part has dedicated labels, leave the notes and pitch axis in place without
+      // interleaving tiny backing degrees and melody labels. Every part remains in the notes table.
+      const guideReserve = p.music?.guide?.marks.has(r.id) ? 14 : 0;
+      const maxW = r.w - 4 - guideReserve;
+      let drewInside = false;
+      if (!hasDegreeLine && st.label && r.kind === "note" && r.w >= 18 && r.h >= 8 && maxW >= 10) {
         g.fillStyle = st.labelColor;
+        const spaceAt = st.label.indexOf(" ");
+        const minFont = r.h < 9 ? 8 : 9;
+        g.font = `bold ${minFont}px ui-monospace, monospace`;
+        const minMeasured = g.measureText(st.label).width;
+        if (spaceAt > 0 && minMeasured > maxW && r.h >= 19) {
+          // Tall enough for stacked degree + solfège without crushing them onto one narrow line.
+          const top = st.label.slice(0, spaceAt);
+          const bottom = st.label.slice(spaceAt + 1);
+          g.font = "bold 9px ui-monospace, monospace";
+          g.fillText(top, r.x + 3, r.y + r.h / 2 - 4.5, maxW);
+          g.font = "500 8.5px ui-monospace, monospace";
+          g.fillText(bottom, r.x + 3, r.y + r.h / 2 + 5, maxW);
+          drewInside = true;
+        } else {
+          // If combined `degree syllable` would squash below 75% width inside a tight bar, show degree cleanly.
+          const drawnLabel = spaceAt > 0 && minMeasured > maxW / 0.75 ? st.label.slice(0, spaceAt) : st.label;
+          const drawnMeasured = drawnLabel === st.label ? minMeasured : g.measureText(drawnLabel).width;
+          // Skip extreme horizontal squashing on dense 16-bar notes; let collision-checked above/beside placement try instead.
+          if (drawnMeasured <= maxW / 0.75) {
+            // Scale a short name with the available note height. Dense arrangements
+            // retain their compact labels and longer text still fits inside its note.
+            const size =
+              r.h < 9
+                ? 8
+                : Math.max(
+                    9,
+                    Math.min(13, Math.floor(r.h - 2), Math.floor(maxW / (drawnLabel.length * 0.65))),
+                  );
+            g.font = `bold ${size}px ui-monospace, monospace`;
+            g.fillText(drawnLabel, r.x + 3, r.y + r.h / 2 + 0.5, maxW);
+            drewInside = true;
+          }
+        }
+      }
+      if (!drewInside && !hasDegreeLine && st.label && r.kind === "note" && r.w >= 10) {
+        // Rows too thin to hold the text: place the label above its note only when it will not collide.
         g.font = "bold 9px ui-monospace, monospace";
-        g.fillText(st.label, r.x + 3, r.y + r.h / 2 + 0.5, r.w - 4);
-      } else if (st.label && r.kind === "note" && r.w >= 10 && r.y - L.rulerHeight >= 9) {
-        // Rows too thin to hold the text: the label sits just above its note, in the text colour.
-        g.fillStyle = c.text;
-        g.font = "bold 9px ui-monospace, monospace";
-        g.textBaseline = "bottom";
-        g.fillText(st.label, r.x + 1, r.y - 0.5, Math.max(r.w + 8, 24));
-        g.textBaseline = "middle";
+        const placement = placeAboveNoteLabel(
+          st.label,
+          r,
+          (t) => g.measureText(t).width,
+          placedAbove,
+          L.rects,
+          L.rulerHeight,
+        );
+        if (placement) {
+          placedAbove.push(placement.box);
+          g.fillStyle = c.text;
+          g.textBaseline = "bottom";
+          g.fillText(placement.text, r.x + 1, r.y - 0.5);
+          g.textBaseline = "middle";
+        } else {
+          // Blocked above (e.g. a chord tone 1 semitone under another note): fall back inside or beside the bar.
+          const fontSize = r.h >= 10 ? 9 : 8;
+          g.font = `bold ${fontSize}px ui-monospace, monospace`;
+          const fb = placeFallbackNoteLabel(
+            st.label,
+            r,
+            (t) => g.measureText(t).width,
+            placedAbove,
+            L.rects,
+            L.gutter,
+            L.width,
+            guideReserve,
+          );
+          if (fb) {
+            placedAbove.push(fb.box);
+            g.fillStyle = fb.inside ? st.labelColor : c.text;
+            g.textBaseline = "middle";
+            g.fillText(fb.text, fb.x, fb.y);
+          }
+        }
       }
       g.globalAlpha = 1;
       const issue = s.issues.get(e.id);
@@ -755,16 +1052,27 @@ export function PianoRoll(props: PianoRollProps) {
           roundRect(g, r.x - 2.5, r.y - 2.5, r.w + 5, r.h + 5, 4.5);
           g.stroke();
           const tag = ROLE_TAG[m.role];
-          if (tag && r.y - L.rulerHeight >= 12) {
+          if (tag) {
             g.setLineDash([]);
             g.font = "bold 9px ui-monospace, monospace";
-            // On a chip of the roll's surface: it stands where a thin row's degree label stands (review:surfaces,
-            // "♭3" was struck through "♭3 me"); the tag replaces the label's degree, its syllable still shows.
-            tagChip(g, tag, r.x, r.y - 3, c.surface);
-            g.fillStyle = c.text;
-            g.textBaseline = "bottom";
-            g.fillText(tag, r.x, r.y - 3);
-            g.textBaseline = "middle";
+            const badge = placeTagBadge(
+              r,
+              tag,
+              (s) => g.measureText(s).width,
+              placedAbove,
+              L.rects,
+              L.rulerHeight,
+              L.gutter,
+              L.width,
+            );
+            if (badge) {
+              placedAbove.push(reserveBadgeBox(badge.box));
+              tagChip(g, tag, badge.x, badge.y, c.surface);
+              g.fillStyle = c.text;
+              g.textBaseline = "bottom";
+              g.fillText(tag, badge.x, badge.y);
+              g.textBaseline = "middle";
+            }
           }
         }
         g.restore();
@@ -781,14 +1089,24 @@ export function PianoRoll(props: PianoRollProps) {
         g.lineWidth = 2;
         roundRect(g, r.x - 2, r.y - 2, r.w + 4, r.h + 4, 4);
         g.stroke();
-        if (r.y - L.rulerHeight >= 11) {
-          g.font = "bold 9px ui-monospace, monospace";
-          // On a chip of the roll's surface: it stands where a thin row's degree label stands (review:surfaces,
-          // "♭3" was struck through "♭3 me"); the tag replaces the label's degree, its syllable still shows.
-          tagChip(g, blueTag(b), r.x, r.y - 3, c.surface);
+        const tag = blueTag(b);
+        g.font = "bold 9px ui-monospace, monospace";
+        const badge = placeTagBadge(
+          r,
+          tag,
+          (s) => g.measureText(s).width,
+          placedAbove,
+          L.rects,
+          L.rulerHeight,
+          L.gutter,
+          L.width,
+        );
+        if (badge) {
+          placedAbove.push(reserveBadgeBox(badge.box));
+          tagChip(g, tag, badge.x, badge.y, c.surface);
           g.fillStyle = c.blue;
           g.textBaseline = "bottom";
-          g.fillText(blueTag(b), r.x, r.y - 3);
+          g.fillText(tag, badge.x, badge.y);
           g.textBaseline = "middle";
         }
         g.restore();
@@ -806,71 +1124,38 @@ export function PianoRoll(props: PianoRollProps) {
         g.lineWidth = 2;
         roundRect(g, r.x - 2, r.y - 2, r.w + 4, r.h + 4, 4);
         g.stroke();
-        if (r.y - L.rulerHeight >= 11) {
-          g.font = "bold 9px ui-monospace, monospace";
-          // On a chip of the roll's surface: it stands where a thin row's degree label stands (review:surfaces,
-          // "♭3" was struck through "♭3 me"); the tag replaces the label's degree, its syllable still shows.
-          tagChip(g, m.display, r.x, r.y - 3, c.surface);
+        g.font = "bold 9px ui-monospace, monospace";
+        const badge = placeTagBadge(
+          r,
+          m.display,
+          (s) => g.measureText(s).width,
+          placedAbove,
+          L.rects,
+          L.rulerHeight,
+          L.gutter,
+          L.width,
+        );
+        if (badge) {
+          placedAbove.push(reserveBadgeBox(badge.box));
+          tagChip(g, m.display, badge.x, badge.y, c.surface);
           g.fillStyle = c.issue;
           g.textBaseline = "bottom";
-          g.fillText(m.display, r.x, r.y - 3);
+          g.fillText(m.display, badge.x, badge.y);
           g.textBaseline = "middle";
         }
         g.restore();
       }
     }
 
-    // the guide-tone lens: the line the 3rds and 7ths make across the changes, then a tag on each of them
-    const guide = p.music?.guide;
+    // the guide-tone lens: 3rd/7th tag chips on the right end of each guide-tone note
     if (guide && L.pitch) {
-      const pitchTop = L.pitch.top;
-      const hi = L.pitch.hi;
-      const lo = L.pitch.lo;
-      const rowH = L.pitch.rowH;
-      const yOf = (midi: number) => pitchTop + (hi - midi) * rowH + rowH / 2;
-      guide.lines.forEach((line, li) => {
-        const path = () => {
-          g.beginPath();
-          let pen = false;
-          for (const pt of line) {
-            // A chord whose voicing leaves the guide tone out breaks the line; so does a row off the roll.
-            if (pt.eventId === null || pt.midi > hi || pt.midi < lo || pt.to <= L.from) {
-              pen = false;
-              continue;
-            }
-            if (pt.from >= L.to) break;
-            const x0 = xOfCycle(L, Math.max(L.from, pt.from));
-            const x1 = xOfCycle(L, Math.min(L.to, pt.to));
-            const y = yOf(pt.midi);
-            if (pen) g.lineTo(x0, y);
-            else g.moveTo(x0, y);
-            g.lineTo(x1, y);
-            pen = true;
-          }
-        };
-        g.save();
-        g.lineJoin = "round";
-        // A light edge under the line keeps it readable over a note of any colour.
-        g.strokeStyle = c.surface;
-        g.lineWidth = 5;
-        g.globalAlpha = 0.9;
-        path();
-        g.stroke();
-        g.strokeStyle = c.text;
-        g.lineWidth = 2;
-        g.globalAlpha = 1;
-        if (li === 1) g.setLineDash([6, 3]);
-        path();
-        g.stroke();
-        g.restore();
-      });
       for (const r of L.rects) {
         const m = guide.marks.get(r.id);
         if (!m || r.kind !== "note") continue;
         g.save();
         const w = 11;
         const x = r.x + r.w - w - 1;
-        if (r.w >= w + 4) {
+        if (r.w >= w + 4 && r.h >= 8) {
           g.fillStyle = c.text;
           roundRect(g, x, r.y + 1, w, Math.max(6, r.h - 2), 2.5);
           g.fill();
@@ -900,22 +1185,35 @@ export function PianoRoll(props: PianoRollProps) {
         roundRect(g, r.x - 2, r.y - 2, r.w + 4, r.h + 4, 4);
         g.stroke();
         if (r.y - L.rulerHeight >= 11) {
-          // On a chip of the roll's own surface, so the tag reads over the row labels and the lanes.
+          // On a chip of the roll's own surface, constrained inside the note's bar so it never bleeds into the next bar.
           g.setLineDash([]);
           g.font = "bold 9px ui-monospace, monospace";
-          const text = t.avoid ? `avoid ${t.tag}` : t.tag;
-          const w = g.measureText(text).width + 4;
-          // At the note's end, clear of its own label at its start (or just past a short note).
-          const x = r.w >= w + 24 ? r.x + r.w - w : r.x + r.w + 2;
-          g.fillStyle = c.surface;
-          g.globalAlpha = 0.92;
-          roundRect(g, x - 1, r.y - 13, w, 10, 2);
-          g.fill();
-          g.globalAlpha = 1;
-          g.fillStyle = t.avoid ? c.issue : c.blue;
-          g.textBaseline = "bottom";
-          g.fillText(text, x + 1, r.y - 3);
-          g.textBaseline = "middle";
+          const barIdx = Math.max(0, Math.floor((r.x - L.gutter) / L.pxPerCycle + 1e-6));
+          const barLeft = L.gutter + barIdx * L.pxPerCycle + 1;
+          const barRight = Math.min(L.width - 1, L.gutter + (barIdx + 1) * L.pxPerCycle - 1);
+          const badge = placeTensionBadge(
+            r,
+            t.tag,
+            t.avoid,
+            (s) => g.measureText(s).width,
+            barLeft,
+            barRight,
+            placedAbove,
+            L.rects,
+            L.rulerHeight,
+          );
+          if (badge) {
+            placedAbove.push(reserveBadgeBox(badge.box));
+            g.fillStyle = c.surface;
+            g.globalAlpha = 0.92;
+            roundRect(g, badge.x - 1, badge.y - 10, badge.w, 10, 2);
+            g.fill();
+            g.globalAlpha = 1;
+            g.fillStyle = t.avoid ? c.issue : c.blue;
+            g.textBaseline = "bottom";
+            g.fillText(badge.text, badge.x + 1, badge.y);
+            g.textBaseline = "middle";
+          }
         }
         g.restore();
       }
@@ -923,45 +1221,69 @@ export function PianoRoll(props: PianoRollProps) {
     // Wave 7, the voicing lens: the type of each hand-voiced chord over its top note (when there is room for it)
     const voicings = p.track?.voicings;
     if (voicings && voicings.length > 0 && L.pitch) {
+      const hasHandVoiced = voicings.some((v) => v.label !== "dictionary voicing");
       g.save();
       g.font = "bold 9px ui-monospace, monospace";
       g.textBaseline = "bottom";
       let lastRight = Number.NEGATIVE_INFINITY;
       let lastText = "";
+      let lastChord = "";
+      let lastAt = Number.NEGATIVE_INFINITY;
+      let drawnDict = false;
       for (const v of voicings) {
         if (v.at < L.from - 1e-9 || v.at >= L.to - 1e-9 || v.top > L.pitch.hi || v.top < L.pitch.lo) continue;
-        const x = xOfCycle(L, v.at);
-        const text = v.label;
+        const isDict = v.label === "dictionary voicing";
+        // Skip drawing canvas voicing badges for default .voicing() dictionary chords when the piece has no hand-voiced chords.
+        if (isDict && !hasHandVoiced) continue;
+        // Avoid stamping the default dictionary-voicing label repeatedly across every bar on the page.
+        if (isDict && drawnDict) continue;
+        const barLeft = Math.max(L.gutter + 1, xOfCycle(L, Math.floor(v.at)) + 1);
+        const barRight = Math.min(L.width - 1, xOfCycle(L, Math.floor(v.at) + 1) - 1);
+        const text = voicingBadgeText(v.label, barRight - barLeft, (s) => g.measureText(s).width);
+        if (!text) continue;
+        const baseX = xOfCycle(L, v.at);
         const w = g.measureText(text).width;
-        // Over the top note's own degree label when the row above is free there (it stood on that label, which
-        // showed through it as stray strokes); else on the top note's row, on an opaque chip.
         const yRow = L.pitch.top + (L.pitch.hi - v.top) * L.pitch.rowH - 2;
-        const lifted = yRow - 10;
-        const y =
-          lifted - L.rulerHeight >= 10 &&
-          !L.rects.some((o) => o.x < x + w + 4 && o.x + o.w > x && o.y < lifted && o.y + o.h > lifted - 10)
-            ? lifted
-            : yRow;
-        // A run of the same type is labelled once; a label never runs into the one before it.
+        const placed = placeVoicingBadgeSafe(
+          baseX,
+          w,
+          yRow,
+          isDict,
+          L.rulerHeight,
+          L.width,
+          L.height,
+          L.rects,
+          placedAbove,
+          barRight,
+          barLeft,
+        );
+        if (!placed) continue;
+        const { x, y } = placed;
+        // Repeated comping hits of the same chord within one bar are labelled once; every new bar or chord gets its label.
         if (
-          (text === lastText && x - lastRight < L.pxPerCycle) ||
+          (text === lastText && v.chord === lastChord && v.at - lastAt < 1 - 1e-6) ||
           x < lastRight + 4 ||
           y - L.rulerHeight < 10
         )
           continue;
+        placedAbove.push(reserveBadgeBox({ x, y: y - 10, right: x + w + 4, bottom: y }));
         g.fillStyle = c.surface;
         g.fillRect(x, y - 10, w + 4, 10);
-        g.fillStyle = v.label === "dictionary voicing" ? c.text2 : c.text;
+        g.fillStyle = isDict ? c.text2 : c.text;
         g.fillText(text, x + 2, y);
         lastRight = x + w + 4;
         lastText = text;
+        lastChord = v.chord;
+        lastAt = v.at;
+        if (isDict) drawnDict = true;
       }
       g.restore();
     }
-    // Wave 7, the microtiming view: from the grid place to the note, the distance in ms over the first of each bar
+    // Wave 7, the microtiming view: from the grid place to the note, the distance in ms once per track (or when offset shifts)
     const micro = p.track?.micro;
     if (micro && micro.marks.size > 0) {
       const labelled = new Set<string>();
+      const lastLabelledMs = new Map<string, number>();
       for (const r of L.rects) {
         const mk = micro.marks.get(r.id);
         const e = model.byId.get(r.id);
@@ -978,16 +1300,27 @@ export function PianoRoll(props: PianoRollProps) {
         g.lineTo(r.x, y);
         g.stroke();
         const key = `${e.track}:${e.bar}`;
-        if (!labelled.has(key)) {
+        const roundedMs = Math.round(mk.ms);
+        const prevMs = lastLabelledMs.get(e.track);
+        const sameOffset = prevMs !== undefined && Math.abs(roundedMs - prevMs) < 2;
+        if (!labelled.has(key) && !sameOffset) {
           // On the note's own row, in the free space before where it should have started or after it ends:
           // above the note it sat on the note's degree label ("+48 ms" over "1 do"). With no free space on either
           // side the next note of the bar takes the label (the facts line under the roll says it in words).
           const text = `${mk.ms >= 0 ? "+" : "−"}${Math.round(Math.abs(mk.ms))} ms`;
           g.font = "bold 9px ui-monospace, monospace";
           const tw = g.measureText(text).width;
-          const at = microLabelAt(L.rects, r, xg, tw, L.gutter, L.width);
+          const at = microLabelAt(L.rects, r, xg, tw, L.gutter, L.width, {
+            top: L.rulerHeight + 1,
+            bottom: L.height - 1,
+            placed: placedAbove,
+          });
           if (at) {
             labelled.add(key);
+            lastLabelledMs.set(e.track, roundedMs);
+            placedAbove.push(
+              reserveBadgeBox({ x: at.x - 2, y: at.y - 6, right: at.x + tw + 2, bottom: at.y + 6 }),
+            );
             g.fillStyle = c.surface;
             g.fillRect(at.x - 2, at.y - 6, tw + 4, 12);
             g.fillStyle = mk.kind === "swing" ? c.accent : c.issue;
@@ -1046,26 +1379,41 @@ export function PianoRoll(props: PianoRollProps) {
       g.restore();
     }
 
-    // the bass-role lens: R, 5, 8, 3, 7 or → just under each bass note
+    // the bass-role lens: R, 5, 8, 3, 7 or → cleanly placed under, inside (right edge), above, or beside each bass note
     if (p.bassMarks && p.bassMarks.size > 0) {
+      const pitchBottom = L.pitch ? L.pitch.top + L.pitch.rows.length * L.pitch.rowH : L.height;
       for (const r of L.rects) {
         const m = p.bassMarks.get(r.id);
         if (!m || r.kind !== "note") continue;
-        const y = Math.min(L.height - 6, r.y + r.h + 7);
         g.save();
         g.font = "bold 9px ui-monospace, monospace";
         g.textBaseline = "middle";
         const w = g.measureText(m.tag).width + 6;
-        g.fillStyle = c.surface;
-        g.globalAlpha = 0.9;
-        roundRect(g, r.x, y - 6, w, 12, 3);
-        g.fill();
-        g.globalAlpha = 1;
-        g.strokeStyle = m.role === "approach" ? c.accent : c.text3;
-        g.lineWidth = 1;
-        g.stroke();
-        g.fillStyle = c.text;
-        g.fillText(m.tag, r.x + 3, y + 0.5);
+        const guideReserve = p.music?.guide?.marks.has(r.id) ? 14 : 0;
+        const pill = placeBassRolePill(
+          r,
+          w,
+          pitchBottom,
+          placedAbove,
+          L.rects,
+          L.rulerHeight,
+          L.gutter,
+          L.width,
+          guideReserve,
+        );
+        if (pill) {
+          placedAbove.push(pill.box);
+          g.fillStyle = c.surface;
+          g.globalAlpha = 0.9;
+          roundRect(g, pill.x, pill.y - pill.h / 2, w, pill.h, 3);
+          g.fill();
+          g.globalAlpha = 1;
+          g.strokeStyle = m.role === "approach" ? c.accent : c.text3;
+          g.lineWidth = 1;
+          g.stroke();
+          g.fillStyle = c.text;
+          g.fillText(m.tag, pill.x + 3, pill.y + 0.5);
+        }
         g.restore();
       }
     }
@@ -1119,7 +1467,7 @@ export function PianoRoll(props: PianoRollProps) {
 
     // bar-level issue markers on the ruler
     for (const m of p.barMarks ?? []) {
-      const at = m.bar - 1 + ((m.beat ?? 1) - 1) / model.meter.unitsPerBar;
+      const at = m.bar - (model.pickup ? 0 : 1) + ((m.beat ?? 1) - 1) / model.meter.unitsPerBar;
       if (at < L.from || at > L.to) continue;
       const x = xOfCycle(L, at);
       g.fillStyle = c.issue;
@@ -1149,12 +1497,39 @@ export function PianoRoll(props: PianoRollProps) {
       canvas.dataset.playhead = f.playing ? playheadCycle(f.audibleCycle, model.bars).toFixed(3) : "";
       canvas.dataset.counts = counts.join(" ");
     }
-  }, [model, clock, inputs, loudest]);
+  }, [model, clock, inputs, loudest, hasDegreeLine, keyChanges]);
 
   const invalidate = useCallback(() => {
     if (frame.current) return;
     frame.current = requestAnimationFrame(draw);
   }, [draw]);
+
+  const autoScrolledRef = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const wrap = wrapRef.current;
+    if (!wrap || (!layout.pitch && !layout.drums)) return;
+    if (wrap.scrollHeight <= wrap.clientHeight + 1) return;
+    const key = `${props.scrollKey ?? ""}|${props.focusTrack ?? ""}`;
+    if (autoScrolledRef.current === key) return;
+    const canvas = canvasRef.current;
+    const plot = canvas?.offsetParent as HTMLElement | null;
+    const offsetTop =
+      (plot && plot !== wrap && wrap.contains(plot) ? plot.offsetTop : 0) + (canvas?.offsetTop ?? 0);
+    const headH = wrap.querySelector<HTMLElement>(".oak-view-head")?.offsetHeight ?? 0;
+    const target = rollFocusScrollTop(
+      layout,
+      model.events,
+      wrap.clientHeight,
+      wrap.scrollHeight,
+      offsetTop,
+      props.focusTrack,
+      headH,
+    );
+    if (target !== null) {
+      wrap.scrollTop = target;
+      autoScrolledRef.current = key;
+    }
+  }, [layout, model.events, props.scrollKey, props.focusTrack]);
 
   useEffect(() => {
     invalidate();
@@ -1222,13 +1597,18 @@ export function PianoRoll(props: PianoRollProps) {
     };
   }, [invalidate]);
 
+  // During an authored feature reveal the printed degrees can be available
+  // before the global lens. The table must still read those same values.
+  const hoverLabels = props.hover
+    ? { ...props.hover, degree: props.hover.degree || !!stacks }
+    : { degree: true, solfege: true };
   const pointAt = (ev: React.MouseEvent<HTMLCanvasElement>) => {
     const r = ev.currentTarget.getBoundingClientRect();
     return { x: ev.clientX - r.left, y: ev.clientY - r.top };
   };
   const onMove = (ev: React.MouseEvent<HTMLCanvasElement>) => {
     const pt = pointAt(ev);
-    const id = hitTest(layout, pt.x, pt.y);
+    const id = hitTest(layout, pt.x, pt.y, stacks?.stacks);
     if (id) {
       const e = model.byId.get(id);
       bus.hover({ events: [id] }, "roll");
@@ -1244,7 +1624,7 @@ export function PianoRoll(props: PianoRollProps) {
             label: e.label,
           },
           model.key,
-          props.hover ?? { degree: true, solfege: true },
+          hoverLabels,
         );
         const role = props.chordTones?.marks.get(id)?.role;
         const bass = props.bassMarks?.get(id);
@@ -1291,7 +1671,7 @@ export function PianoRoll(props: PianoRollProps) {
   };
   const onClick = (ev: React.MouseEvent<HTMLCanvasElement>) => {
     const pt = pointAt(ev);
-    const id = hitTest(layout, pt.x, pt.y);
+    const id = hitTest(layout, pt.x, pt.y, stacks?.stacks);
     if (!id) {
       bus.select(null, "roll");
       return;
@@ -1304,11 +1684,14 @@ export function PianoRoll(props: PianoRollProps) {
     bus.select({ events: [id] }, "roll");
   };
 
-  const guideLines = (props.music?.guide?.lines ?? []).map(guideLineText).filter((t) => t.includes("→"));
+  const guideVoices = props.music?.guide?.lines ?? [];
+  const guideLines = guideVoices.map(guideLineText).filter((t) => t.includes("→"));
+  const guideSummary = guideLineLabels(guideVoices);
 
   return (
     <div className="oak-roll" ref={wrapRef} data-testid="piano-roll">
-      <div className="oak-view-head">
+      <div className="oak-view-head" data-has-guide={steps?.size ? true : undefined}>
+        {props.title ? <span className="oak-view-title">{props.title}</span> : null}
         {follow ? (
           <span className="oak-roll-pager" data-testid="roll-pager">
             <button
@@ -1321,7 +1704,11 @@ export function PianoRoll(props: PianoRollProps) {
               ‹
             </button>
             <span aria-live="polite">
-              Bars {follow.window[0] + 1}–{follow.window[0] + follow.window[1]} of {content[1]}
+              {model.pickup && !follow.window[0]
+                ? "Pickup + bars 1"
+                : `Bars ${follow.window[0] + (model.pickup ? 0 : 1)}`}
+              –{follow.window[0] + follow.window[1] - (model.pickup ? 1 : 0)} of{" "}
+              {content[1] - (model.pickup ? 1 : 0)}
             </span>
             <button
               type="button"
@@ -1333,11 +1720,13 @@ export function PianoRoll(props: PianoRollProps) {
               ›
             </button>
           </span>
+        ) : props.pickupStart ? (
+          <span className="oak-roll-fact">{phraseLength(model.bars, true)}</span>
         ) : null}
         {props.chordTones ? (
-          <span className="oak-roll-fact" data-testid="chord-tone-pct">
+          <span className="oak-roll-fact oak-chord-count" tabIndex={-1} data-testid="chord-tone-pct">
             {props.chordTones.percent === null
-              ? "No melody notes on strong beats under a chord yet"
+              ? "Play a melody on the strong beats to hear how it fits the chords"
               : `Chord tones on strong beats: ${props.chordTones.strong?.chordTones ?? 0} of ${props.chordTones.strong?.total ?? 0} · ${props.chordTones.percent}%`}
           </span>
         ) : null}
@@ -1354,17 +1743,13 @@ export function PianoRoll(props: PianoRollProps) {
           <span
             className="oak-roll-fact"
             data-testid="guide-facts"
-            title={`Guide tones: ${guideLines.join(" · ")}`}
+            title={`Guide tones: ${guideSummary.join(" · ")}`}
           >
-            Guide tones:{" "}
-            {(props.music?.guide?.lines ?? [])
-              .map((l) => guideLineShort(l))
-              .filter((t) => t.includes("→"))
-              .join(" · ")}
+            Guide tones: {guideLineLabels(guideVoices, true).join(" · ")}
           </span>
         ) : null}
         {props.music?.grid ? (
-          <span className="oak-roll-fact" data-testid="beat-grid-facts">
+          <span className="oak-roll-fact oak-roll-fact--wrap" data-testid="beat-grid-facts">
             {props.music.grid.text}
           </span>
         ) : null}
@@ -1372,6 +1757,16 @@ export function PianoRoll(props: PianoRollProps) {
           <span className="oak-badge" data-testid="roll-stale">
             preview · not playing
           </span>
+        ) : null}
+        {steps?.size ? (
+          <button
+            type="button"
+            className="oak-link-button oak-scale-toggle"
+            aria-expanded={guideOpen}
+            onClick={() => setGuideChoice(!guideOpen)}
+          >
+            Code and degrees
+          </button>
         ) : null}
         <button
           type="button"
@@ -1420,41 +1815,73 @@ export function PianoRoll(props: PianoRollProps) {
           }}
         />
       ) : null}
-      <canvas
-        ref={canvasRef}
-        className="oak-roll-canvas"
-        role="img"
-        aria-label={[
-          `Piano roll, ${model.events.length} notes in ${model.bars} bars`,
-          guideLines.length > 0 ? `guide tones ${guideLines.join("; ")}` : null,
-          props.music?.grid ? props.music.grid.text : null,
-        ]
-          .filter(Boolean)
-          .join(". ")}
-        data-loop={props.loop ? `${props.loop.from}:${props.loop.bars}` : undefined}
-        data-guide={props.music?.guide ? props.music.guide.marks.size : undefined}
-        data-guide-lines={guideLines.length > 0 ? guideLines.join(" | ") : undefined}
-        data-beat-grid={props.music?.grid ? (props.music.grid.compound ? "compound" : "triplets") : undefined}
-        data-pushes={props.music?.pushes ? props.music.pushes.size : undefined}
-        data-ghosts={props.music?.ghosts ? props.music.ghosts.size : undefined}
-        data-mode-tones={props.music?.modeTones ? props.music.modeTones.size : undefined}
-        data-tensions={
-          props.track?.tensions
-            ? [...props.track.tensions.values()].map((t) => (t.avoid ? `avoid ${t.tag}` : t.tag)).join(" ")
-            : undefined
-        }
-        data-voicings={
-          props.track?.voicings ? props.track.voicings.map((v) => v.label).join(" | ") : undefined
-        }
-        data-micro={props.track?.micro ? props.track.micro.marks.size : undefined}
-        data-odd={props.track?.odd ? props.track.odd.count : undefined}
-        onMouseMove={onMove}
-        onMouseLeave={onLeave}
-        onClick={onClick}
-        data-testid="roll-canvas"
-        data-notes={layout.rects.length}
-        data-window={`${layout.from}-${layout.to}`}
-      />
+      {degrees && (
+        <MelodyDegrees
+          cells={degrees.cells}
+          paired={paired}
+          grouped={degrees.grouped}
+          decorative={paired && (props.staffReadsMelody === true || table)}
+          bus={bus}
+          layout={layout}
+          muted={props.silenced?.(degrees.track) ?? false}
+        />
+      )}
+      <div className="oak-roll-plot">
+        <canvas
+          ref={canvasRef}
+          className="oak-roll-canvas"
+          style={{ height: layout.height }}
+          role="img"
+          aria-label={[
+            `Piano roll, ${model.events.length} notes in ${phraseLength(model.bars, !!model.pickup)}`,
+            keyChanges && layout.pitch && props.labels !== "none"
+              ? degrees
+                ? "Rows show pitch names. Melody degrees follow each bar’s key"
+                : "Rows show pitch names"
+              : null,
+            props.drumLengths && layout.drums
+              ? "Diamonds mark drum hits. Line length shows written duration"
+              : null,
+            guideLines.length > 0 ? `guide tones ${guideSummary.join("; ")}` : null,
+            props.music?.grid ? props.music.grid.text : null,
+          ]
+            .filter(Boolean)
+            .join(". ")}
+          data-loop={props.loop ? `${props.loop.from}:${props.loop.bars}` : undefined}
+          data-guide={props.music?.guide ? props.music.guide.marks.size : undefined}
+          data-guide-lines={guideLines.length > 0 ? guideLines.join(" | ") : undefined}
+          data-beat-grid={
+            props.music?.grid ? (props.music.grid.compound ? "compound" : "triplets") : undefined
+          }
+          data-pushes={props.music?.pushes ? props.music.pushes.size : undefined}
+          data-ghosts={props.music?.ghosts ? props.music.ghosts.size : undefined}
+          data-mode-tones={props.music?.modeTones ? props.music.modeTones.size : undefined}
+          data-tensions={
+            props.track?.tensions
+              ? [...props.track.tensions.values()].map((t) => (t.avoid ? `avoid ${t.tag}` : t.tag)).join(" ")
+              : undefined
+          }
+          data-voicings={
+            props.track?.voicings ? props.track.voicings.map((v) => v.label).join(" | ") : undefined
+          }
+          data-micro={props.track?.micro ? props.track.micro.marks.size : undefined}
+          data-odd={props.track?.odd ? props.track.odd.count : undefined}
+          onMouseMove={onMove}
+          onMouseLeave={onLeave}
+          onClick={onClick}
+          data-testid="roll-canvas"
+          data-notes={layout.rects.length}
+          data-window={`${layout.from}-${layout.to}`}
+        />
+        {stacks && (
+          <ChordDegrees
+            stacks={stacks.stacks}
+            bus={bus}
+            muted={props.silenced?.(stacks.track) ?? false}
+            decorative={table}
+          />
+        )}
+      </div>
       {props.chordBand ? <ChordBand band={props.chordBand} layout={layout} /> : null}
       {props.chordBand && props.track?.jazz ? (
         <JazzRow
@@ -1466,7 +1893,9 @@ export function PianoRoll(props: PianoRollProps) {
           axis={axisOf(layout)}
         />
       ) : null}
-      {props.track?.clave ? <ClaveStrip clave={props.track.clave} axis={axisOf(layout)} /> : null}
+      {props.track?.clave ? (
+        <ClaveStrip clave={props.track.clave} axis={axisOf(layout)} pickup={Boolean(model.pickup)} />
+      ) : null}
       {props.track?.poly ? <PulseLanes poly={props.track.poly} axis={axisOf(layout)} /> : null}
       {props.track?.density ? <DensityStrip spans={props.track.density} axis={axisOf(layout)} /> : null}
       {props.track?.odd || props.track?.clave || (props.track?.micro?.tracks.length ?? 0) > 0 ? (
@@ -1480,17 +1909,15 @@ export function PianoRoll(props: PianoRollProps) {
         </p>
       ) : null}
       {tip ? (
-        <div
-          className="oak-tooltip"
-          role="tooltip"
-          style={{ left: tip.x + 12, top: tip.y + 12 }}
-          data-testid="roll-tooltip"
-        >
+        <div ref={tipRef} className="oak-tooltip" role="tooltip" data-testid="roll-tooltip">
           {tip.text}
         </div>
       ) : null}
+      {steps?.size && guideOpen ? <ScaleGuide steps={steps} bus={bus} audition={props.onAudition} /> : null}
       {table ? (
-        <NotesTable model={model} bus={bus} show={props.hover ?? { degree: true, solfege: true }} />
+        <div className="oak-notes-scroll">
+          <NotesTable model={model} bus={bus} show={hoverLabels} steps={steps?.size ? steps : null} />
+        </div>
       ) : null}
     </div>
   );
@@ -1530,29 +1957,221 @@ function rangeText(r: RangeLine, model: WorkbenchModel): string {
   return `${r.track}: ${name(r.low.midi)}–${name(r.high.midi)}, ${r.span} half step${r.span === 1 ? "" : "s"}, high point bar ${r.high.bar}`;
 }
 
+/** The visible labels sit at each note's pitch. Read in time order and
+ * from the bottom of each chord up. The canvas keeps all pointer events. */
+function ChordDegrees({
+  stacks,
+  bus,
+  muted,
+  decorative,
+}: {
+  stacks: DegreeStack[];
+  bus: HighlightBus;
+  muted: boolean;
+  decorative: boolean;
+}) {
+  const subscribe = useCallback((cb: () => void) => bus.subscribe(cb), [bus]);
+  const playing = useSyncExternalStore(subscribe, () => bus.get().playing);
+  return (
+    <ol
+      className="oak-degree-stacks"
+      aria-label={muted ? "Chord degrees, low to high, muted" : "Chord degrees, low to high"}
+      aria-hidden={decorative || undefined}
+      data-muted={muted || undefined}
+    >
+      {stacks.map(({ bar, beat, notes }) => (
+        <li key={notes[0]?.id} aria-current={(!muted && notes.some((n) => playing.has(n.id))) || undefined}>
+          <span className="sr-only">
+            Bar {bar}, beat {beat}. Degrees{" "}
+          </span>
+          {notes.map(({ id, degree, x, y, w }, i) => (
+            <span key={id}>
+              {i > 0 && <span className="sr-only">, </span>}
+              <span
+                className="oak-degree-note"
+                data-note={id}
+                data-playing={(!muted && playing.has(id)) || undefined}
+                style={{ left: x, top: y, width: w }}
+              >
+                {degree}
+              </span>
+            </span>
+          ))}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** Keep the moving highlight separate from the learner's selection. Do not announce every note. */
+function MelodyDegrees({
+  cells,
+  paired,
+  grouped,
+  decorative,
+  bus,
+  layout,
+  muted,
+}: {
+  cells: DegreeCell[];
+  paired: boolean;
+  grouped: boolean;
+  decorative: boolean;
+  bus: HighlightBus;
+  layout: RollLayout;
+  muted: boolean;
+}) {
+  const subscribe = useCallback((cb: () => void) => bus.subscribe(cb), [bus]);
+  const active = useSyncExternalStore(subscribe, () => {
+    const playing = bus.get().playing;
+    return cells.find((c) => playing.has(c.id))?.id;
+  });
+  const bars = useMemo(() => {
+    if (!grouped) return null;
+    const groups = new Map<number, DegreeCell[]>();
+    for (const cell of cells) {
+      const bar = groups.get(cell.bar);
+      if (bar) bar.push(cell);
+      else groups.set(cell.bar, [cell]);
+    }
+    return [...groups];
+  }, [grouped, cells]);
+  const note = (c: DegreeCell) => {
+    const Tag = grouped ? "span" : "li";
+    return (
+      <Tag
+        key={c.id}
+        className="oak-degree-note"
+        data-note={c.id}
+        aria-current={!muted && active === c.id ? true : undefined}
+        style={grouped ? undefined : { left: c.x, width: c.w }}
+      >
+        <span className="sr-only">
+          Bar {c.bar}, beat {c.beat}, degree{" "}
+        </span>
+        <span className="oak-degree-number">{c.degree}</span>
+        {c.syllable && <span className="oak-degree-syllable"> {c.syllable}</span>}
+      </Tag>
+    );
+  };
+  return (
+    <ol
+      className="oak-degree-line"
+      aria-label={muted ? "Melody degrees, muted" : "Melody degrees"}
+      aria-hidden={decorative || undefined}
+      data-paired={paired || undefined}
+      data-grouped={grouped || undefined}
+      data-muted={muted || undefined}
+    >
+      {bars ? (
+        bars.map(([number, notes]) => (
+          <li key={number} className="oak-degree-bar">
+            <span aria-hidden>Bar {number}</span>
+            {notes.map(note)}
+          </li>
+        ))
+      ) : (
+        <>
+          <li className="oak-degree-gutter" aria-hidden style={{ width: layout.gutter }}>
+            Degree
+            {paired && <span>Solfège</span>}
+          </li>
+          {cells.map(note)}
+        </>
+      )}
+    </ol>
+  );
+}
+
+/**
+ * True when a chord region's visible text fits inside its box with a 2 px right margin.
+ * Checks both `scrollWidth <= clientWidth` and every visible child's bounding box so subpixel
+ * overflow or webfont glyph overhang never clips the end of a chord name (e.g. `IIImaj7`).
+ */
+export function fitsChordRegion(li: HTMLElement): boolean {
+  if (li.scrollWidth > li.clientWidth) return false;
+  const box = li.getBoundingClientRect();
+  if (box.width > 0) {
+    const maxRight = box.right - 2;
+    for (const child of li.children) {
+      const rect = child.getBoundingClientRect();
+      if (rect.width === 0 && rect.height === 0) continue;
+      if (rect.right > maxRight) return false;
+    }
+  }
+  return true;
+}
+
+/** Assigns the loosest `data-fit` tier that keeps every chord region's visible text unclipped. */
+export function measureChordBand(
+  ul: HTMLElement | null,
+  band: Pick<ChordBandProps, "symbols" | "romans">,
+): void {
+  for (const li of ul?.querySelectorAll<HTMLElement>("li.oak-chord-region") ?? []) {
+    li.dataset.fit = "all";
+    if (fitsChordRegion(li)) continue;
+    // Wave 6: the arrow's target and the "borrowed" word go first (the border and the title still say them).
+    li.dataset.fit = "rn";
+    if (fitsChordRegion(li)) continue;
+    // Keep both chord symbol and Roman numeral together in compact type (e.g. "E♭ ♭III") before dropping the numeral.
+    if (
+      band.symbols &&
+      band.romans &&
+      li.querySelector(".oak-chord-symbol") &&
+      li.querySelector(".oak-chord-rn")
+    ) {
+      li.dataset.fit = "rn-compact";
+      if (fitsChordRegion(li)) continue;
+    }
+    // When chord symbols are on, keep symbols consistently visible before falling back to numeral-only.
+    if (band.symbols && li.querySelector(".oak-chord-symbol")) {
+      li.dataset.fit = "symbol";
+      if (fitsChordRegion(li)) continue;
+      li.dataset.fit = "compact";
+      if (fitsChordRegion(li)) continue;
+    }
+    if (band.romans && li.querySelector(".oak-chord-rn")) {
+      li.dataset.fit = "numeral";
+      if (fitsChordRegion(li)) continue;
+      li.dataset.fit = "numeral-compact";
+      if (fitsChordRegion(li)) continue;
+    }
+    li.dataset.fit = "none";
+  }
+}
+
 /** The chord band (DOM, so its labels are text): regions placed with the roll's own time axis. */
 function ChordBand({ band, layout }: { band: ChordBandProps; layout: RollLayout }) {
   const [theme, setTheme] = useState<ThemeName>(() => themeOf(document.documentElement));
+  const [fontsTick, setFontsTick] = useState(0);
   useEffect(() => {
     const mo = new MutationObserver(() => setTheme(themeOf(document.documentElement)));
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     return () => mo.disconnect();
   }, []);
+  // Re-evaluate fit tiers once webfonts finish loading (metric shifts can turn a fitting label into overflow).
+  useEffect(() => {
+    const fonts = document.fonts;
+    if (!fonts) return;
+    let alive = true;
+    const bump = () => {
+      if (alive) setFontsTick((n) => n + 1);
+    };
+    void fonts.ready.then(bump);
+    fonts.addEventListener?.("loadingdone", bump);
+    return () => {
+      alive = false;
+      fonts.removeEventListener?.("loadingdone", bump);
+    };
+  }, []);
   const visible = band.regions.filter((r) => r.to > layout.from + 1e-9 && r.from < layout.to - 1e-9);
-  // A label is shown whole or not at all: a region too narrow for "C♯m7 iii7" drops the numeral, then the symbol
-  // (its title and accessible name still say both). Clipped text would read as another chord ("C♯m7" as "C").
+  // Never clip a chord name ("C♯m7" might look like "C"). In a long arrangement a bar can
+  // be too narrow for both labels. Keep the requested numeral visible if it fits on its own.
+  // The title and accessible name always retain the complete reading.
   const ref = useRef<HTMLUListElement>(null);
   useLayoutEffect(() => {
-    for (const li of ref.current?.querySelectorAll<HTMLElement>("li.oak-chord-region") ?? []) {
-      li.dataset.fit = "all";
-      if (li.scrollWidth <= li.clientWidth + 0.5) continue;
-      // Wave 6: the arrow's target and the "borrowed" word go first (the border and the title still say them).
-      li.dataset.fit = "rn";
-      if (li.scrollWidth <= li.clientWidth + 0.5) continue;
-      li.dataset.fit = "symbol";
-      if (li.scrollWidth > li.clientWidth + 0.5) li.dataset.fit = "none";
-    }
-  });
+    measureChordBand(ref.current, band);
+  }, [layout.width, layout.from, layout.to, band, theme, fontsTick]);
   return (
     <ul
       ref={ref}
@@ -1565,9 +2184,12 @@ function ChordBand({ band, layout }: { band: ChordBandProps; layout: RollLayout 
       <li className="oak-chord-band-gutter" style={{ width: layout.gutter }} aria-hidden>
         {band.source === "band" ? "Band" : "Chords"}
       </li>
-      {visible.map((r) => {
+      {visible.map((r, vi) => {
+        const nextFrom = visible[vi + 1]?.from ?? Math.floor(r.from) + 1;
+        // Extend short staccato comping hits across trailing same-bar silence up to the next chord so symbols fit.
+        const displayTo = Math.max(r.to, Math.min(nextFrom, Math.floor(r.from) + 1));
         const left = Math.max(layout.gutter, xOfCycle(layout, r.from));
-        const right = Math.min(layout.width, xOfCycle(layout, r.to));
+        const right = Math.min(layout.width, xOfCycle(layout, displayTo));
         const fn = band.fn && r.fn ? r.fn : null;
         const st = fn && fn !== "chromatic" ? functionStyle(fn, theme) : null;
         const text = [band.symbols ? r.symbol : null, band.romans ? r.rn : null].filter(Boolean);
@@ -1646,18 +2268,44 @@ function NotesTable({
   model,
   bus,
   show,
+  steps,
 }: {
   model: WorkbenchModel;
   bus: HighlightBus;
   show: { degree: boolean; solfege: boolean };
+  steps: ReadonlyMap<string, ScaleStep> | null;
 }) {
+  const [focused, setFocused] = useState<string | null>(null);
+  const current = focused && model.byId.has(focused) ? focused : model.events[0]?.id;
+  const move = (event: React.KeyboardEvent<HTMLButtonElement>, i: number) => {
+    const next =
+      event.key === "ArrowDown"
+        ? i + 1
+        : event.key === "ArrowUp"
+          ? i - 1
+          : event.key === "Home"
+            ? 0
+            : event.key === "End"
+              ? model.events.length - 1
+              : null;
+    if (next === null) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.currentTarget.closest("tbody")?.rows.item(next)?.querySelector("button")?.focus();
+  };
   return (
-    <table className="oak-notes-table" data-testid="notes-table">
+    <table className="oak-notes-table" data-testid="notes-table" aria-label="Piano roll notes">
+      <caption>Use the up and down arrows to move between notes. Press Enter to select one.</caption>
       <thead>
         <tr>
           <th>Bar</th>
           <th>Beat</th>
           <th>Part</th>
+          {steps ? (
+            <th aria-label="Strudel n step">
+              <code>n()</code>
+            </th>
+          ) : null}
           {show.degree ? <th>Degree</th> : null}
           {show.solfege ? <th>Syllable</th> : null}
           <th>Note</th>
@@ -1665,14 +2313,30 @@ function NotesTable({
         </tr>
       </thead>
       <tbody>
-        {model.events.map((e) => (
+        {model.events.map((e, i) => (
           <tr key={e.id} onClick={() => bus.select({ events: [e.id] }, "roll")}>
             <td>{e.bar}</td>
             <td>{e.beatLabel}</td>
             <td>{e.track}</td>
+            {steps ? (
+              <td>
+                <code>{steps.get(e.id)?.token ?? "—"}</code>
+              </td>
+            ) : null}
             {show.degree ? <td>{e.label?.degree?.label ?? "—"}</td> : null}
             {show.solfege ? <td>{e.label?.degree?.syllable || "—"}</td> : null}
-            <td>{e.label?.display ?? e.s ?? "—"}</td>
+            <td>
+              <button
+                type="button"
+                className="oak-link-button"
+                tabIndex={current === e.id ? 0 : -1}
+                aria-label={`Select ${e.label?.display ?? e.s ?? "note"} on ${e.track}, bar ${e.bar}, beat ${e.beatLabel}`}
+                onFocus={() => setFocused(e.id)}
+                onKeyDown={(ev) => move(ev, i)}
+              >
+                {e.label?.display ?? e.s ?? "—"}
+              </button>
+            </td>
             <td>
               {e.durRat[0]}/{e.durRat[1]}
             </td>
@@ -1695,4 +2359,78 @@ function tagChip(
   g.fillStyle = surface;
   g.fillRect(x - 1, bottom - 10, g.measureText(text).width + 2, 11);
   g.fillStyle = prev;
+}
+
+/** Pads a badge's horizontal reservation so adjacent tags/tensions (e.g. NCT, avoid 11, Ant in 7/8) keep crisp spacing without blocking vertical tier-2 stacking. */
+export function reserveBadgeBox(box: LabelBox, padX = 2.5): LabelBox {
+  return { x: box.x - padX, y: box.y, right: box.right + padX, bottom: box.bottom };
+}
+
+/**
+ * Collision-strict wrapper around `placeVoicingLabel`: never allows a voicing badge (`close`, `drop2`, etc.)
+ * to overlap an existing note label (e.g. `B♭4`) or note bar, nor clip past the ruler or bottom edge.
+ */
+export function placeVoicingBadgeSafe(
+  baseX: number,
+  textWidth: number,
+  yRow: number,
+  isDict: boolean,
+  rulerHeight: number,
+  rollWidth: number,
+  rollHeight: number,
+  rects: readonly RollRect[],
+  placedLabels: readonly LabelBox[],
+  barRight: number,
+  barLeft: number,
+): { x: number; y: number } | null {
+  const chipW = textWidth + 4;
+  const limit = Math.min(rollWidth, barRight);
+  if (barLeft + chipW > limit) return null;
+
+  const isClear = (lx: number, topY: number): boolean => {
+    if (lx < barLeft - 1e-6 || lx + chipW > limit + 1e-6) return false;
+    if (topY - 10 < rulerHeight || topY > rollHeight) return false;
+    const hitLabel = placedLabels.some(
+      (b) => lx < b.right + 2 && lx + chipW + 2 > b.x && topY - 10 < b.bottom + 1 && topY + 1 > b.y,
+    );
+    if (hitLabel) return false;
+    const hitRect = rects.some(
+      (o) => o.x < lx + chipW && o.x + o.w > lx && o.y - 2 < topY && o.y + o.h > topY - 10,
+    );
+    return !hitRect;
+  };
+
+  const primary = placeVoicingLabel(
+    baseX,
+    textWidth,
+    yRow,
+    isDict,
+    rulerHeight,
+    rollWidth,
+    rects,
+    placedLabels,
+    barRight,
+    barLeft,
+  );
+  if (primary && isClear(primary.x, primary.y)) return primary;
+
+  const clampX = (raw: number) => Math.max(barLeft, Math.min(raw, limit - chipW));
+  for (const cy of [yRow - 10, yRow]) {
+    if (cy - 10 < rulerHeight || cy > rollHeight) continue;
+    const candidates: number[] = [clampX(baseX)];
+    for (const b of placedLabels) {
+      if (cy - 10 < b.bottom + 1 && cy + 1 > b.y) {
+        candidates.push(b.right + 4, b.x - chipW - 4);
+      }
+    }
+    for (const o of rects) {
+      if (o.y - 2 < cy && o.y + o.h > cy - 10) {
+        candidates.push(o.x + o.w + 3, o.x - chipW - 3);
+      }
+    }
+    for (const cx of candidates) {
+      if (isClear(cx, cy)) return { x: cx, y: cy };
+    }
+  }
+  return null;
 }

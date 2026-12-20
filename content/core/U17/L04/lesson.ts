@@ -43,8 +43,9 @@ const ladder = (nudge: string, pointer: string, partial: string): HintLadder => 
  */
 const TUNE = "<[2 ~ 4 2] [0 ~ 2 ~] [3 ~ 5 3] [1 ~ ~ ~]>";
 /** Chords by name, every one moved up a whole step at bar 5 (I vi IV V in both keys). */
-const CHORDS = 'chords: chord("<F Dm Bb C G Em C D>").voicing().struct("x ~ x ~").s("piano")';
-const BASS = 'bass: n("<0 5 3 4>").struct("x ~ x x").scale("<F2:major!4 G2:major!4>").s("ebass").lpf(700)';
+const CHORDS =
+  'chords: chord("<F Dm Bb C G Em C D>").dict("triads").anchor("e4").mode("below").voicing().struct("x ~ x ~").s("piano").gain(.6)';
+const BASS = 'bass: n("<0 -2 -4 -3>").struct("x ~ x x").scale("<F2:major!4 G2:major!4>").s("ebass").lpf(700)';
 const mel = (tune: string, scale: string) => `mel: n("${tune}").scale("${scale}").s("piano")`;
 const PLAN = "<F4:major!4 G4:major!4>";
 /** The hook and the source of S2 and S3: the chorus, then the chorus a whole step up. */
@@ -76,7 +77,8 @@ const MEL_BY_EAR: Matcher = {
 const BALLAD_BPM = 72;
 const BALLAD_TEMPO = `setcpm(${BALLAD_BPM}/4)\n\n`;
 const ballad = (...lines: string[]) => `${BALLAD_TEMPO}${lines.join("\n")}`;
-const BALLAD_CHORDS = 'chords: chord("<[Ebm7 Ab7] Db [Em7 A7] D [Bm7 Em7] A7>").voicing().s("rhodes")';
+const BALLAD_CHORDS =
+  'chords: chord("<[Ebm7 Ab7] Db [Em7 A7] D [Bm7 Em7] A7>").anchor("a4").mode("below").voicing().s("rhodes").gain(.6)';
 const BALLAD_ROOTS = "<[1 4] 0 [1 4] 0 [5 1] 4>";
 const BALLAD_PLAN = "<Db2:major!2 D2:major!4>";
 const balladBass = (roots: string, scale: string, tail = "") =>
@@ -92,6 +94,7 @@ const BASS_STARTER = bassAlone("<⟪[1 ~]⟫>", "⟪Db2:major⟫");
 const BASS_BY_EAR: Matcher = {
   m: "melody",
   pitch: "octave-free",
+  lineRegister: true,
   wPitch: 0.8,
   wRhythm: 0.2,
   rhythmTol: [1, 8],
@@ -104,12 +107,13 @@ const BASS_BY_EAR: Matcher = {
  * The chords are held for the bar here: `bass-line` counts every chord onset as a change, so under chords struck
  * on beats 1 and 3 a bass that moves to the 5th on beat 3 would read as a missed root.
  */
-const MAKE_CHORDS = 'chords: chord("<F Dm Bb C G Em C D>").voicing().s("piano")';
+const MAKE_CHORDS =
+  'chords: chord("<F Dm Bb C G Em C D>").dict("triads").anchor("e4").mode("below").voicing().s("piano").gain(.6)';
 const MAKE_STARTER = code(MAKE_CHORDS, mel(TUNE, PLAN));
 const withBass = (bassLine: string, ...extra: string[]) =>
   code(bassLine, MAKE_CHORDS, mel(TUNE, PLAN), ...extra);
 /** The smallest bass that passes: one root a bar, in degrees, with the tune's key plan. */
-const MAKE_MINIMAL = withBass('bass: n("<0 5 3 4>").scale("<F2:major!4 G2:major!4>").s("ebass").lpf(700)');
+const MAKE_MINIMAL = withBass('bass: n("<0 -2 -4 -3>").scale("<F2:major!4 G2:major!4>").s("ebass").lpf(700)');
 /** The same roots written out as notes, both keys by hand. */
 const MAKE_NOTES = withBass('bass: note("<f2 d2 bb1 c2 g2 e2 c2 d2>").s("ebass").lpf(700)');
 /**
@@ -117,11 +121,11 @@ const MAKE_NOTES = withBass('bass: note("<f2 d2 bb1 c2 g2 e2 c2 d2>").s("ebass")
  * numbers a whole step up in G), and strings that come in for the second chorus only.
  */
 const MAKE_RICH = withBass(
-  'bass: n("<[0 ~ -3 0] [5 ~ 2 5] [3 ~ 0 3] [4 ~ 1 4]>").scale("<F2:major!4 G2:major!4>").s("ebass").lpf(700)',
-  'pad: chord("<F Dm Bb C G Em C D>").voicing().s("strings").gain("<0!4 .4!4>")',
+  'bass: n("<[0 ~ -3 0] [-2 ~ -5 -2] [-4 ~ -7 -4] [-3 ~ -6 -3]>").scale("<F2:major!4 G2:major!4>").s("ebass").lpf(700)',
+  'pad: chord("<F Dm Bb C G Em C D>").dict("triads").anchor("e4").mode("below").voicing().s("strings").gain("<0!4 .4!4>")',
 );
 /** The bass written for the first chorus only: it stays in F under the second. */
-const MAKE_STAYS_IN_F = withBass('bass: n("<0 5 3 4>").scale("F2:major").s("ebass").lpf(700)');
+const MAKE_STAYS_IN_F = withBass('bass: n("<0 -2 -4 -3>").scale("F2:major").s("ebass").lpf(700)');
 
 /** Drums from the Band; chords, bass and tune are in the learner's code, where the rules read them. */
 const DRUMS = { band: "band.axis-4bar", tracks: ["drums"] } as const;
@@ -195,7 +199,7 @@ const HOW_FAR: IdentifyEx = {
   // what to compare, not the size (contracts §5.3); the hint ladder narrows it and the reveal gives it.
   feedbackText: {
     "id.wrong":
-      "Not this time. Sing the first note of the chorus, then its first note after the change, one after the other: are they neighbouring keys on the keyboard, black or white, or is there one between them?",
+      "Not this time. Sing the first note of the chorus, then its first note after the change, one after the other: listen to how close they sit — a tight half step or a wider whole step?",
   },
   tests: [
     { name: "a whole step", response: { answer: { choice: ["whole-step"] } }, expect: "pass" },
@@ -210,7 +214,7 @@ const HOW_FAR: IdentifyEx = {
 
 export default defineLesson({
   id: "U17.L04",
-  version: 4,
+  version: 7,
   title: "Transcribing Through a Key Change",
   objective:
     "I can write a tune down through its key change: find the bar where home moves and the new do, then write the degrees once and give them a key plan.",
@@ -234,10 +238,10 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "a-chorus-twice",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen to this eight-bar pop chorus, with nothing to read. Once bar 1 has settled, hum do softly and keep humming it under the tune. Listen for the bar where your do stops fitting.",
+          "Hum do once the first bar settles. Keep that pitch in mind while you count all eight bars. Where would you start singing a different do?",
         skills: [{ skill: "E13", w: 1 }],
         hints: null,
         tests: [],
@@ -260,10 +264,9 @@ export default defineLesson({
       exercise: {
         kind: "all",
         id: "where-and-how-far",
-        version: 1,
+        version: 2,
         role: "check",
-        prompt:
-          "Answer two questions about the same eight bars, by ear. First: mark the first bar in the new key. Second: pick how far the music lifts there.",
+        prompt: "Mark the first bar in the new key. Then choose the distance between the two home notes.",
         skills: [{ skill: "E13", w: 1 }],
         hints: ladder(
           "Hum do along with bar 1. Where does your hum stop belonging to the music?",
@@ -368,12 +371,12 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "a-ballad-moves-up",
-        version: 1,
+        version: 2,
         role: "practice",
         key: D_FLAT_MAJOR,
         bpm: BALLAD_BPM,
         prompt:
-          "Listen to six bars of a slow ballad for Rhodes, upright bass and tenor sax, in the manner of the standards of 1930. It starts in D♭ major, and home moves once. Listen for the bar where it moves, and whether home goes up or down.",
+          "Count six bars in this ballad. It starts in D♭ major. When the tenor repeats its first phrase, listen to the bass. Where does the key change and how far does it move?",
         skills: [{ skill: "E13", w: 1 }],
         hints: null,
         tests: [],
@@ -390,12 +393,12 @@ export default defineLesson({
       exercise: {
         kind: "dictation",
         id: "the-bass-through-the-door",
-        version: 1,
+        version: 3,
         role: "check",
         key: D_FLAT_MAJOR,
         bpm: BALLAD_BPM,
         prompt:
-          "Write the ballad's bass roots in `n`, each a degree of the key in force; it starts on degree 2 of D♭ major (`n` 1, given). Home moves at bar 3: change `.scale()` to a key plan, D♭ major for bars 1 and 2, then the new key for bars 3 to 6. Any octave passes.",
+          "Write the bass roots in `n()`. The first is degree 2 of D♭ major, given as `1`. Find where the key changes. Use `.scale()` to give both keys and their bar counts. You can move the whole line by an octave. Keep each rise and fall the same size.",
         skills: [
           { skill: "E13", w: 0.5 },
           { skill: "E09", w: 0.5 },
@@ -418,16 +421,39 @@ export default defineLesson({
           rates: [1, 0.75, 0.5],
           accepts: "any-octave",
           parts: [
-            { track: "bass", label: "The bass: the root of each chord", matcher: BASS_BY_EAR, pass: 0.95 },
+            {
+              track: "bass",
+              label: "Bass roots with the same rises and falls",
+              matcher: BASS_BY_EAR,
+              pass: 0.95,
+            },
           ],
         },
         srs: [{ family: "fam.har.bass", mode: "review-if-due" }],
         feedbackText: {
           "melody.wrong-degree":
-            "Bar {bar}, {beatLabel}: not the root the bass plays there. Bars 1 and 2 are in D♭ major; from bar 3 the degrees belong to the new key. Check the new do and the counts after `!`.",
+            "Bar {bar}, {beatLabel}. Hum the bass here and check it against the current do. If several notes miss by the same distance, check the key and the count after `!`.",
         },
         tests: [
           { name: "reference", response: { code: BASS_SOLUTION }, expect: "pass" },
+          {
+            // Taking B2 up to B3 exceeds the bass's A3 ceiling. Keep both keys and lower every degree by seven.
+            name: "the whole line one octave down in n(), with the same key plan",
+            response: { code: bassAlone("<[-6 -3] -7 [-6 -3] -7 [-2 -6] -3>", BALLAD_PLAN) },
+            expect: "pass",
+          },
+          {
+            name: "right roots but every second note jumps an octave",
+            response: { code: bassAlone("<[1 11] 0 [8 4] 7 [5 8] 4>", BALLAD_PLAN) },
+            expect: "fail",
+            feedback: ["melody.octave"],
+          },
+          {
+            name: "a single extra octave in the last bar",
+            response: { code: bassAlone("<[1 4] 0 [1 4] 0 [5 1] 11>", BALLAD_PLAN) },
+            expect: "fail",
+            feedback: ["melody.octave"],
+          },
           {
             name: "an octave lower, every bar's key written out",
             response: {
@@ -465,10 +491,10 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "your-bass-both-keys",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Add a `bass:` line that plays the root of every chord: F Dm B♭ C, then G Em C D. Write it once in degrees with a key plan, as the tune has, to follow the chords up to G. Done when it lands on each root in both keys. These eight bars play just before your song's last chorus.",
+          "Keep F Dm B♭ C, then G Em C D. Add a low `bass:` line that plays each chord’s root on beat 1, all eight bars. Try writing the four degrees once and changing key with the tune. Letter names work too. Between those roots, play with rhythm or walk into the next chord.",
         skills: [
           { skill: "E13", w: 0.5 },
           { skill: "B01", w: 0.5 },
@@ -479,13 +505,12 @@ export default defineLesson({
         rubric: [
           {
             id: "roots-in-both-keys",
-            label: "The bass plays the chord's root on at least 3 of every 4 chord changes, across both keys",
+            label: "The bass starts each bar on the root, lowest or tied for lowest, in F and then in G",
             required: true,
             skills: ["E13", "B01"],
-            rule: "bass-line",
-            track: "bass",
-            harmony: "chords",
-            roots: { on: "change", minRatio: 0.75 },
+            rule: "custom",
+            fn: "bass-against-chords",
+            params: { chart: ["F", "Dm", "Bb", "C", "G", "Em", "C", "D"], part: "root", doubleRoot: true },
           },
           {
             id: "still-the-song",
@@ -513,8 +538,7 @@ export default defineLesson({
             min: 4,
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{label}: not yet. {detail}." },
         hints: ladder(
           "Start with the note a bass has played on each new chord since Roots Down Low. Which note of the chord is that?",
           "Add a `bass:` line in degrees on octave 2, one root a bar to start. The chords go F Dm B♭ C, then the same four a whole step up: the bass needs the same key plan as the tune.",
@@ -541,6 +565,31 @@ export default defineLesson({
           {
             name: "the bass stays in F under the second chorus",
             response: { code: MAKE_STAYS_IN_F },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "seven roots, but the bass misses the last D",
+            response: { code: withBass('bass: note("<f2 d2 bb1 c2 g2 e2 c2 c2>").s("ebass").lpf(700)') },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the chart and bass both lose the lift",
+            response: {
+              code: code(
+                'chords: chord("<F Dm Bb C>").voicing().s("piano")',
+                'bass: note("<f2 d2 bb1 c2>").s("ebass").lpf(700)',
+              ),
+            },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "one chord and one matching root",
+            response: {
+              code: code('chords: chord("C").voicing().s("piano")', 'bass: note("c2").s("ebass").lpf(700)'),
+            },
             expect: "fail",
             feedback: ["rubric.unmet"],
           },

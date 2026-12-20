@@ -11,6 +11,7 @@ import { stepSection } from "../lib/form-view.ts";
 import { FULL_HARMONY_DEPTH, type HarmonyDepth, harmonyDepth } from "../lib/harmony-lens.ts";
 import {
   bandChords,
+  guideLineLabels,
   guideLineText,
   keyChangeText,
   keyOfRibbon,
@@ -19,7 +20,7 @@ import {
 } from "./colour.ts";
 import { applyDepth, labelAt } from "./depth.ts";
 import { lending, liftCode, liftProblem, modeRows, modeSentence, plainScaleCalls } from "./key-extras.ts";
-import { buildModel, type ModelOptions, type WorkbenchModel } from "./model.ts";
+import { buildModel, type ModelOptions, staffPage, type WorkbenchModel } from "./model.ts";
 import { rowLabel } from "./music.ts";
 import { loudnessOf } from "./PianoRoll.tsx";
 import { pageOfBar } from "./StaffView.tsx";
@@ -68,6 +69,18 @@ describe("sevenths on the chord band, as deep as the learner has been taught", (
     expect(shown.harmony?.regions.map((r) => r.symbol)).toEqual(closed.map((b) => b.symbol));
     expect(shown.harmony?.labels.map((l) => l.symbol)).toEqual(closed.map((b) => b.symbol));
     expect(applyDepth(m, FULL_HARMONY_DEPTH).harmony?.regions).toBe(m.harmony?.regions);
+  });
+
+  test("a held chord at the next page keeps the same name and numeral as its chord band", async () => {
+    const m = await model(II_V_I, 4, { maxStaffBars: 3 });
+    for (const depth of [CLOSED, FULL_HARMONY_DEPTH]) {
+      const shown = applyDepth(m, depth);
+      if (!shown.staffSource) throw new Error("no staff");
+      const last = shown.band.at(-1);
+      const page = staffPage({ ...shown.staffSource, chordSet: { symbols: true, romans: true } }, 1);
+      expect(page.score?.chords?.map((c) => [c.bar, c.source])).toEqual([[3, last?.symbol]]);
+      expect(page.score?.romans?.map((r) => [r.bar, r.source])).toEqual([[3, last?.rn]]);
+    }
   });
 
   test("the gate: chord.dom7 or chord.seventh opens sevenths; lessons open applied and borrowed numerals", () => {
@@ -133,6 +146,18 @@ describe("applied and borrowed chords", () => {
 });
 
 describe("guide tones", () => {
+  test("the higher guide comes first only where the two sounding lines stay apart", async () => {
+    const m = await model('chords: chord("<Cm7 F7 Bb^7 Bb^7>").dict("guidetones").voicing().s("rhodes")', 4);
+    const lines = m.colour?.guide.lines ?? [];
+    const [a, b] = lines;
+    if (!a || !b) throw new Error("Missing pair of guide lines");
+    expect(guideLineLabels(lines)).toEqual(["Upper · B♭ → A → A", "Lower · E♭ → E♭ → D"]);
+    expect(guideLineLabels([b, a], true)).toEqual(guideLineLabels(lines));
+    for (const change of [{ midi: 100 }, { eventId: null }, { from: -1 }]) {
+      const low = a.map((p, i) => (i === 1 ? { ...p, ...change } : p));
+      expect(guideLineLabels([low, b])).toEqual([a, b].map(guideLineText));
+    }
+  });
   test("Dm7 G7 Cmaj7: the lines F F E and C B B, placed on notes the voicing plays", async () => {
     const m = await model(II_V_I, 4);
     const g = m.colour?.guide;
@@ -170,6 +195,15 @@ describe("guide tones", () => {
     const mel = await model(`setcpm(90/4)\nmel: n("0 2 4 2").scale("C4:major").s("piano")`, 1);
     expect(mel.colour?.guide.lines).toEqual([]);
     expect(mel.colour?.guide.marks.size).toBe(0);
+  });
+
+  test("comping restrikes collapse in guide-tone headers so Bar 2's guide tone is never hidden (R3.L02 S7)", async () => {
+    const m = await model(`setcpm(100/4)\nchords: chord("<C G>").voicing().struct("[~ x]*4").s("piano")`, 8);
+    const lines = m.colour?.guide.lines ?? [];
+    expect(lines.length).toBeGreaterThan(0);
+    const short = guideLineLabels(lines, true);
+    expect(short[0]).toContain("E → B");
+    expect(short[0]).not.toContain("E → E → E → E");
   });
 });
 
@@ -227,7 +261,7 @@ describe("the key plan: the ribbon, and numerals read in the key in force", () =
 
   test("the change in words", () => {
     expect(keyChangeText({ semitones: 1, relation: "up-half" })).toBe("+1: up a half step");
-    expect(keyChangeText({ semitones: -5, relation: "dominant" })).toBe("−5: to the key a fifth up");
+    expect(keyChangeText({ semitones: -5, relation: "dominant" }, -5)).toBe("5 half steps lower");
     expect(keyChangeText({ semitones: 4, relation: "other" })).toBe("+4");
   });
 });
@@ -495,6 +529,9 @@ describe("carry-overs (d3)", () => {
   test("the staff's page is the page of the bar that plays, whatever sounds", () => {
     expect(pageOfBar(0, 8, 4)).toBe(0);
     expect(pageOfBar(8, 8, 4)).toBe(1);
+    expect(pageOfBar(8.99, 8, 2, true)).toBe(0);
+    expect(pageOfBar(9, 8, 2, true)).toBe(1);
+    expect(pageOfBar(17, 8, 2, true)).toBeNull();
     expect(pageOfBar(13.5, 4, 4)).toBe(3);
     expect(pageOfBar(40, 8, 4)).toBeNull();
     expect(pageOfBar(null, 8, 4)).toBeNull();
@@ -512,5 +549,206 @@ describe("carry-overs (d3)", () => {
     const keys = WORKBENCH_LENS_SHORTCUTS.map(([k]) => k);
     for (const k of ["Shift+I", "Shift+J", "Shift+V"]) expect(keys).toContain(k);
     expect(new Set(keys).size).toBe(keys.length);
+  });
+
+  test("key-free modulating piece (opts.key = null) activates KeyRibbon and per-bar numerals", async () => {
+    const code = `setcpm(110/4)
+const changes = "<F^7 F^7 Bb^7 Bb^7>"
+chords: chord(changes).voicing().s("piano")
+mel: n("0 2 4 2").scale("<F4:major!2 Bb4:major!2>").s("vibes")`;
+    const m = await model(code, 4, { key: null });
+    expect(m.colour?.keys.length).toBeGreaterThan(1);
+    expect(m.colour?.keys.map((k) => k.key.tonic)).toEqual(["F", "Bb"]);
+    expect(m.harmony?.regions.map((r) => r.rn)).toEqual(["Imaj7", "Imaj7"]);
+  });
+
+  test("G in F Lydian (U14.L04) keeps its diatonic II numeral even when lesson key is F major and applied is closed", async () => {
+    const u14Depth = harmonyDepth(new Set(["chord.dom7", "chord.seventh"]), new Set(["U14.L04"]));
+    const hook = `setcpm(84/4)
+const changes = "<F Gm F G>"
+pad: chord(changes).voicing().s("pad").gain(.6)
+bass: note("f2").s("ebass").lpf(600)
+mel: n("<[0 ~ 2 3] [5 ~ 3 ~]>").scale("<F4:major!2 F4:lydian!2>").s("piano").delay(.3)`;
+    const mHook = await model(hook, 4, { key: { tonic: "F", mode: "major" } });
+    expect(band(mHook, u14Depth).map((b) => [b.symbol, b.rn, b.kind])).toEqual([
+      ["F", "I", "diatonic"],
+      ["Gm/F", "ii", "diatonic"],
+      ["F", "I", "diatonic"],
+      ["G/F", "II", "diatonic"],
+    ]);
+
+    const degTwo = `setcpm(84/4)
+chords: n("[1,3,5]").scale("<F3:major F3:lydian>").s("piano")`;
+    const mDeg = await model(degTwo, 2, { key: { tonic: "F", mode: "major" } });
+    expect(band(mDeg, u14Depth).map((b) => [b.symbol, b.rn, b.kind])).toEqual([
+      ["Gm", "ii", "diatonic"],
+      ["G", "II", "diatonic"],
+    ]);
+  });
+
+  test("G7 in A minor (U12.L05) shows diatonic VII7 before applied dominants unlock and V7/III once unlocked", async () => {
+    const u12Depth = harmonyDepth(new Set(["chord.dom7", "chord.seventh"]), new Set(["U12.L05"]));
+    const code = `setcpm(96/4)
+const changes = "<Dm7 G7 C^7 F^7>"
+chords: chord(changes).voicing().s("rhodes").gain(.6)
+bass: chord(changes).rootNotes(2).s("upright")
+mel: note("<f5 f5 e5 e5>").s("piano")`;
+    const m = await model(code, 4, { key: { tonic: "A", mode: "minor" } });
+    // Before U15.L02 (applied = false): G7 is diatonic to A natural minor and shows VII7.
+    expect(band(m, u12Depth).map((b) => [b.symbol, b.rn, b.kind])).toEqual([
+      ["Dm7", "iv7", "diatonic"],
+      ["G7", "VII7", "diatonic"],
+      ["Cmaj7", "IIImaj7", "diatonic"],
+      ["Fmaj7", "VImaj7", "diatonic"],
+    ]);
+    // Once U15.L02 unlocks applied numerals: G7 → Cmaj7 reads as V7/III with its resolution arrow.
+    expect(band(m, FULL_HARMONY_DEPTH).map((b) => [b.symbol, b.rn, b.kind])).toEqual([
+      ["Dm7", "iv7", "diatonic"],
+      ["G7", "V7/III", "applied"],
+      ["Cmaj7", "IIImaj7", "diatonic"],
+      ["Fmaj7", "VImaj7", "diatonic"],
+    ]);
+  });
+
+  test("per-bar jazz chord-scales (J2.L04 S6) keep the declared lesson key as model.key without affecting genuine modulations", async () => {
+    const j2l04 = `setcpm(126/4)
+const changes = "<Am7 D7 G^7 G^7 Cm7 F7 Bb^7 Bb^7>"
+chords: chord(changes).dict("lefthand").anchor("f4").voicing().struct("x ~ ~ x ~ ~ ~ ~").swingBy(1/3, 4).s("rhodes").gain(.6)
+bass: chord(changes).rootNotes(2).s("upright")
+mel: n("0 1 2 4 6 5 4 2").scale("<A4:dorian D4:mixolydian G4:major G4:major>").swingBy(1/3, 4).s("vibes")`;
+    const m = await model(j2l04, 8, { key: { tonic: "G", mode: "major" } });
+    expect(m.key).toEqual({ tonic: "G", mode: "major" });
+    expect(m.colour?.keys.length).toBe(1);
+    expect(m.colour?.keys[0]?.key).toEqual({ tonic: "G", mode: "major" });
+
+    // A genuine single-mode piece still adopts its code scale.
+    const mixo = await model('mel: n("0 2 4 6").scale("G4:mixolydian").s("piano")', 4, {
+      key: { tonic: "G", mode: "major" },
+    });
+    expect(mixo.key).toEqual({ tonic: "G", mode: "mixolydian" });
+  });
+
+  test("J2.L04 S5 preserves all 4 chords (including bar 4 D7), 4 chord-scales, and 4 guide-tone steps", async () => {
+    const s5 = `setcpm(126/4)
+const changes = "<F#m7b5 B7alt D7#11 D7>"
+chords: note("<[f#3,a3,c4,e4] [d#3,g3,a3,d4] [d3,f#3,g#3,c4] [d3,f#3,a3,c4]>").s("rhodes").gain(.5)
+bass: chord(changes).rootNotes(2).s("upright")
+mel: n("<[0 1 2 3 4 5 6 7]!3 [8 7 6 5 4 3 2 1]>").scale("<F#4:locrian B4:altered D4:lydian:dominant D5:bebop>").s("vibes")`;
+    const m = await model(s5, 4, { key: { tonic: "G", mode: "major" } });
+    expect(m.harmony?.regions.map((r) => [r.symbol, r.from, r.to])).toEqual([
+      ["F♯m7♭5", 0, 1],
+      ["B7alt", 1, 2],
+      ["D7♯11", 2, 3],
+      ["D7", 3, 4],
+    ]);
+    expect(m.track?.regions.map((r) => r.scale)).toEqual([
+      "Locrian",
+      "altered",
+      "Lydian dominant",
+      "Mixolydian",
+    ]);
+    expect(m.colour?.guide.lines[0]?.length).toBe(4);
+  });
+
+  test("J2.L04 S6 recognizes bars 5–8 (Cm7 – F7 – B♭maj7) in B♭ major without mislabelling F7 as borrowed", async () => {
+    const sol = `setcpm(126/4)
+const changes = "<Am7 D7 G^7 G^7 Cm7 F7 Bb^7 Bb^7>"
+chords: chord(changes).dict("lefthand").anchor("f4").voicing().struct("x ~ ~ x ~ ~ ~ ~").swingBy(1/3, 4).s("rhodes").gain(.6)
+bass: chord(changes).rootNotes(2).s("upright")
+mel: n("0 1 2 4 6 5 4 2").scale("<A4:dorian D5:mixolydian G4:major G4:major C5:dorian F5:mixolydian Bb5:major Bb5:major>").swingBy(1/3, 4).s("vibes")`;
+    const mSol = await model(sol, 8, { key: { tonic: "G", mode: "major" } });
+    expect(mSol.key).toEqual({ tonic: "G", mode: "major" });
+    expect(mSol.colour?.keys.map((k) => [k.from, k.to, k.text])).toEqual([
+      [0, 4, "G major"],
+      [4, 8, "B♭ major"],
+    ]);
+    const bSol = band(mSol, FULL_HARMONY_DEPTH);
+    expect(bSol.map((b) => [b.symbol, b.rn, b.kind, b.borrowed])).toEqual([
+      ["Am7", "ii7", "diatonic", null],
+      ["D7", "V7", "diatonic", null],
+      ["Gmaj7", "Imaj7", "diatonic", null],
+      ["Cm7", "ii7", "diatonic", null],
+      ["F7", "V7", "diatonic", null],
+      ["B♭maj7", "Imaj7", "diatonic", null],
+    ]);
+
+    // Starter still keeps 1-span G major key ribbon, yet never mislabels F7 as borrowed from D minor or G minor.
+    const starter = sol.replace(
+      "<A4:dorian D5:mixolydian G4:major G4:major C5:dorian F5:mixolydian Bb5:major Bb5:major>",
+      "<A4:dorian D5:mixolydian G4:major G4:major>",
+    );
+    const mStarter = await model(starter, 8, { key: { tonic: "G", mode: "major" } });
+    expect(mStarter.colour?.keys.length).toBe(1);
+    const bStarter = band(mStarter, FULL_HARMONY_DEPTH);
+    expect(bStarter.map((b) => [b.symbol, b.rn, b.borrowed])).toEqual([
+      ["Am7", "ii7", null],
+      ["D7", "V7", null],
+      ["Gmaj7", "Imaj7", null],
+      ["Cm7", "ii7", null],
+      ["F7", "V7", null],
+      ["B♭maj7", "Imaj7", null],
+    ]);
+  });
+
+  test("U14.L03 S1 and CF-A Dorian sections never mislabel Dorian IV7 as borrowed from Dorian", async () => {
+    const u14 = `setcpm(100/4)
+const changes = "<Dm7 Gm7 Dm7 G7>"
+chords: chord(changes).anchor("b4").mode("below").voicing().struct("~ x ~ x ~ ~ x ~").s("rhodes").gain(.6)
+bass: chord(changes).rootNotes(2).struct("x ~ ~ x ~ ~ x ~").s("fingerbass")
+mel: n("<[4 ~ 5 4 ~ 2 0 ~] [5 ~ 4 2 ~ 1 2 ~]>").scale("<D4:minor!2 D4:dorian!2>").s("piano")`;
+    const m = await model(u14, 4, { key: { tonic: "D", mode: "minor" } });
+    expect(m.colour?.keys.map((k) => k.text)).toEqual(["D minor", "D Dorian"]);
+    const b = band(m, FULL_HARMONY_DEPTH);
+    expect(b[3]?.symbol).toBe("G7");
+    expect(b[3]?.rn).toBe("IV7");
+    expect(b[3]?.kind).toBe("diatonic");
+    expect(b[3]?.borrowed).toBeNull();
+  });
+
+  test("J1.L03 S5, J4.L02 jazz blues, and J5.L04 tritone sub carry valid Roman numerals with zero null gaps", async () => {
+    // J1.L03 S5: Gm7 – C7 – Fmaj7 inside a C major lesson re-keys to F major (ii7 – V7 – Imaj7)
+    const j1 = `setcpm(116/4)
+const changes = "<Gm7 C7 F^7 F^7>"
+chords: chord(changes).dict("lefthand").anchor("e4").voicing().s("rhodes").gain(.6)
+bass: chord(changes).rootNotes(2).s("upright")`;
+    const mJ1 = await model(j1, 4, { key: { tonic: "C", mode: "major" } });
+    expect(band(mJ1, FULL_HARMONY_DEPTH).map((x) => [x.symbol, x.rn])).toEqual([
+      ["Gm7", "ii7"],
+      ["C7", "V7"],
+      ["Fmaj7", "Imaj7"],
+    ]);
+
+    // J4.L02 jazz blues: F7, Bb7, Cm7, F7, Bb7, Bo7 all get valid numerals (never null)
+    const j4 = `setcpm(132/4)
+const changes = "<F7 Bb7 F7 [Cm7 F7] Bb7 Bo7 F7 D7 Gm7 C7 [F7 D7] [Gm7 C7]>"
+chords: chord(changes).dict("guidetones").anchor("e4").voicing().struct("x ~ ~ x ~ x ~ ~").swingBy(1/3, 4).s("rhodes").gain(.6)
+bass: chord(changes).rootNotes(2).struct("x x x x").s("upright")`;
+    const mJ4 = await model(j4, 12, { key: { tonic: "F", mode: "major" } });
+    expect(band(mJ4, FULL_HARMONY_DEPTH).every((x) => x.rn !== null)).toBe(true);
+
+    // J5.L04 tritone sub at loop end (Db7b13 wrapping to C6) carries a valid Roman numeral
+    const j5 = `setcpm(108/4)
+const changes = "<C6 Am7 Dm7 Db7b13>"
+chords: chord(changes).dict("lefthand").anchor("e4").voicing().s("rhodes").gain(.6)
+bass: chord(changes).rootNotes(2).s("upright")`;
+    const mJ5 = await model(j5, 4, { key: { tonic: "C", mode: "major" } });
+    expect(band(mJ5, FULL_HARMONY_DEPTH).every((x) => x.rn !== null)).toBe(true);
+  });
+
+  test("decimal .swingBy(.33, 4) inside a lesson with declared 1/3 swing straightens cleanly without approximation", async () => {
+    const code = `setcpm(96/4)
+drums: s("rd [rd rd] rd [rd rd]").swingBy(.33, 4).bank("jazzkit")`;
+    const r = await evaluateForGrading(code, { mode: "lesson", bars: 1, lint: null, meter: "4/4" });
+    const out = buildModel(code, r, {
+      meter: "4/4",
+      key: null,
+      staff: "auto",
+      swing: { subdivision: 8, amount: 1 / 3 },
+    });
+    expect(out.ok).toBe(true);
+    if (out.ok) {
+      expect(out.model.score?.approximate).toBe(false);
+      expect(out.model.score?.warnings).toEqual([]);
+    }
   });
 });

@@ -33,6 +33,9 @@ export interface Rng {
 
 export interface TrialResponse {
   answer?: Answer;
+  /** Browser-only, from the Strudel worker. An empty take really was silent.
+   * Never accepted from an Answer or written to the trial response DTO. */
+  performed?: { t: number; midi: number | null; v: string }[];
   /** Seconds on the AudioContext clock, minus the calibrated tap latency. */
   taps?: number[];
   /**
@@ -116,8 +119,10 @@ export interface SetPlanInput {
   /** Per-category hits over the last 30 trials: sampling weight ∝ (1 − a_c) + 0.15. */
   categoryStats: Readonly<Record<string, { n: number; hits: number }>>;
   blockedRemaining: number;
-  /** 4 for an anchor set; default: the family's `trialsPerSet`. */
+  /** Defaults to the family's `trialsPerSet`. */
   trials?: number;
+  /** An anchor already starts one level down and stays there throughout. */
+  anchor?: boolean;
   /** First FET set of the day sings 3 resolutions, later ones 2; 0 in Quiet mode. */
   sungResolutions?: number;
   /**
@@ -171,6 +176,8 @@ export interface AudioPlan {
   durationSec: number;
   /** Sound names to preload before playing. */
   preload: string[];
+  /** Cycles per second for tempo-synced superdough effects (e.g. `tremolosync`). */
+  cps?: number;
 }
 
 /** Kaernbach weighted up-down on continuous difficulty, converging on about 85% success. */

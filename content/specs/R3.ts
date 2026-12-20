@@ -90,7 +90,7 @@ export const R3: UnitSpec = {
     'Euclid in Strudel 1.2.6, evaluated: `(3,8)` plays steps {0, 3, 6} of 8 (the tresillo), `(5,8)` {0, 2, 3, 5, 6} (the cinquillo), `(4,16)` plain quarters, `(3,16)` {0, 5, 10}, `(5,16)` {0, 3, 6, 9, 12}. A rotation moves every pulse r steps LATER, wrapping round the bar: `(3,8,2)` plays {0, 2, 5}, `(3,8,1)` {1, 4, 7}, `(5,16,10)` {0, 3, 6, 10, 13} (3+3+4+3+3, the bossa nova rim), `.euclidRot(5,8,1)` {1, 3, 4, 6, 7}. `.euclid(3, 8)` is `(3,8)` as a method, and its arguments may be patterns: `.euclid("<3 5>", 8)` plays the tresillo in bar 1 and the cinquillo in bar 2. `(8,5)` (more hits than steps) throws an evaluation error: a hint, never a test, names it.',
     "Grading (AUTHORING §20.2, the corrections-pass standard): every required rule checks what is HEARD. A rhythm written in a step is `onsets` with `equals` and `perBar` (the exact hits in EVERY bar, so `.slow(2)`, a silent `.gain(0)` line, a pattern that only plays in bar 1 or one hit too many all fail), or a `rhythm` match against the reference for two-bar figures; a clave is the `clave` rule with `minBars` (planned, feature `clave.coverage`: every two-bar window from bar 1); a Euclidean layer the learner chooses is the `euclid` rule (planned) with `rotationFree`; a part that must face the clave is `clave-aligned` (planned custom, with the orientation test this spec asks for: see R3.L02's notes). Where a step teaches a notation, a `uses` rule follows the heard rule in the same rubric matcher (R3.L01 S5: the right rhythm written out slot by slot is told to use `(k,n)`). For every graded step: the reference, at least three other right answers (another sound, the pattern written out, `<…>` around it, `(k,n)` where the lesson allows it), the unchanged starter, and at least one WRONG answer that uses the right function: `(5,16)` for `(5,8)`, `x@2 x@3 x@3` for `x@3 x@3 x@2`, the clave's two bars in the wrong order, `.late(2)` (a whole period: nothing moves), the right call at `.gain(0)`.",
     'Words that wait: "clave" is R3.L02\'s term (R3.L01 says "a two-bar rhythm" if it must); "Euclidean rhythm" and "rotation" are R3.L03\'s (R3.L01–L02 say "k hits as evenly as n steps allow"); "montuno" and "tumbao" R3.L04\'s. Common words that are terms of other tracks\' lessons are avoided in R3 prose, because a learner may take R3 before them (course.test.ts): "register", "mix", "sample", "density", "texture", "head", "idiom", "extension". New terms: tresillo and cinquillo (L01, a pair), clave (L02), Euclidean rhythm and rotation (L03), montuno and tumbao (L04, a pair); L05 introduces none.',
-    'Bands: `band.son-montuno` (Wave 7 Build, author:CP) plays the son: a two-bar I–V7 vamp, the bass a tumbao, the keys on the off-beats, toms where a conga would play, and no clave of its own, so it never crosses the learner\'s. L04 and L05, where the learner\'s montuno and tumbao carry the harmony, take its drums (`tracks: ["drums"]`). L01–L03 keep `band.two-chord-vamp` (I–IV, one chord a bar, every flavour; its drums are straight in every flavour) because their briefs are over C then F: `tracks: ["drums", "chords"]` when the learner writes bass and percussion (L01), all three when the learner writes the clave and a tune (L02), `["bass", "chords"]` when the learner writes the percussion (L03).',
+    "L01–L04's Makes use `band.son-montuno` over C and G7. Its rhythm stays straight in every flavour and it leaves the clave to the learner. L01 uses drums and chords. L02 uses the full band. L03 uses bass and chords. L04 takes just the drums. L05 carries the whole lab tape itself, with no Band.",
     "Ear training, stage H (contracts §7.3): `fam.rhy.clave` is seeded in R3.L01 (level 1: tresillo, cinquillo, straight), level 2 opens in R3.L02 (son 3-2 against 2-3), level 3 adds rumba; `fam.code.mini` level 6 holds `(k,n,r)` (R3.L03). The Wave 7 decks `deck.rhy.euclid` (R3.L01; rotations R3.L03) and `deck.rhy.clave` (R3.L02) are in content/decks/planned.ts: until the drills engine writes them, no lesson names them in `srs` and the notes say where they join.",
     "Feedback the grader emits on R3 steps (pin what `bun run content:check <id> --verbose` prints): `rubric.unmet` (\"{label}: not yet.\"; an override that serves several rules stays neutral), `rhythm.missing`, `rhythm.extra`, `rhythm.displaced`, `code.unchanged`, `code.locked-mini` (`(k,n,r)` before R3.L03), `code.locked-tool` (`.euclid()` before R3.L03), `id.wrong`, `tap.missed`, `tap.extra`. Feedback below rung 4 never names the answer; an identify item's `id.wrong` says how to listen, and the step's pass text names what each answer was.",
   ],
@@ -113,7 +113,7 @@ export const R3: UnitSpec = {
           kind: "listen",
           exercise: "listen",
           minutes: 0.5,
-          what: "The groove twice: the bass on the tresillo, then on beats 1 and 3. The caption names the one line that changed.",
+          what: "The groove twice: the bass on the tresillo, then on beats 1 and 3. Recall the second attack against the kick before reading either line.",
         },
         {
           kind: "tap",
@@ -160,23 +160,23 @@ export const R3: UnitSpec = {
           exercise: "code-make",
           answer: ["code"],
           minutes: 2.75,
-          what: "Your tresillo groove: the bass on the tresillo (C, then F) and a cowbell line of your own over the Band's drums and chords.",
+          what: "Your tresillo groove: the bass on the tresillo (C, then G) and a cowbell line of your own over the Band's drums and chords.",
         },
       ],
       wrapAt: 3,
       make: {
         brief:
-          "The band plays drums and two chords, C then F. The bass and the cowbell are yours. Put the bass on the tresillo, then make it your own: a cinquillo bell, a note on the last eighth that leads into the next bar, another sound, a tempo you like.",
+          "The band plays drums and two chords, C then G7. The bass and the cowbell are yours. Put the bass on the tresillo, then make it your own: a cinquillo bell, a note on the last eighth that leads into the next bar, another sound, a tempo you like.",
         required: {
           rule: "onsets",
           label: "The bass plays the tresillo in every bar",
-          why: "`onsets` on `@bass` with `contains` {0, 3/8, 3/4}, `excludes` {1/8, 1/4, 1/2, 5/8} and `perBar`: three heard attacks on the tresillo's places and none on the places it skips; 7/8 and the sixteenths stay free, so a pickup into the next bar passes. The starter (whole notes) fails; `<c2 f2>(3,8)`, the slots written out, degrees on `struct`, another sound and a pickup on the last eighth pass; `(3,4)` (the right call on four steps), `(5,8)` (the cinquillo in the bass) and the tresillo at `.gain(0)` fail.",
+          why: "`onsets` on `@bass` with `contains` {0, 3/8, 3/4}, `excludes` {1/8, 1/4, 1/2, 5/8} and `perBar`: three heard attacks on the tresillo's places and none on the places it skips; 7/8 and the sixteenths stay free, so a pickup into the next bar passes. The starter (whole notes) fails; `<c2 g1>(3,8)`, the slots written out, degrees on `struct`, another sound and a pickup on the last eighth pass; `(3,4)` (the right call on four steps), `(5,8)` (the cinquillo in the bass) and the tresillo at `.gain(0)` fail.",
         },
         suggestions: [
           "a cinquillo on the cowbell (`onsets` on `perc` `equals` the cinquillo)",
           "a tempo between 90 and 120 (`tempo-bpm`)",
         ],
-        band: "band.two-chord-vamp",
+        band: "band.son-montuno",
         tracks: ["drums", "chords"],
         flavours:
           "The Band's drums and chords in the flavour's sounds; the learner's bass starts on `fingerbass` in every flavour (unlocked long before R3) and the cowbell is the default kit's.",
@@ -263,7 +263,7 @@ export const R3: UnitSpec = {
           answer: ["choice"],
           minutes: 1.25,
           graded: true,
-          what: "Four two-bar grooves: son 3-2 or son 2-3 (`CLAVE_OPTIONS`' son ids), the kick and hats fixed. An `all` of four `identify` parts at `fam.rhy.clave` level 2 (`review-if-due`). The direction fixture: two of the four play the SAME clave hits in the two orders.",
+          what: "Four two-bar grooves: son 3-2 or son 2-3 (`CLAVE_OPTIONS`' son ids), the kick and hats fixed. The second pair adds the same quiet backbeat under both directions. An `all` of four `identify` parts at `fam.rhy.clave` level 2 (`review-if-due`). The direction fixture: two of the four play the SAME clave hits in the two orders.",
         },
         {
           kind: "make",
@@ -276,17 +276,15 @@ export const R3: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          "The band plays drums, bass and two chords, C then F. Write the clave on the rimshot, son or rumba, 3-2 or 2-3: your choice. Then write a two-bar tune whose notes meet the clave's hits, so the tune and the clave speak together. Keep at least three of its notes with the clave in every two bars, and make its two bars different.",
+          "Over C then G7, keep a son or rumba clave going on `perc`, 3-2 or 2-3. In each pair of bars, play a tune across both bars with at least two note names. Give the bars different rhythms. Meet at least three clave hits, more than you would with its bars swapped.",
         required: {
           rule: "custom",
-          label: "Your tune faces the clave",
-          why: "`custom` `clave-aligned` (planned) `{ track: \"mel\", clave: \"perc\", min: 3 }`, read in the clave's two-bar windows: the `perc` line is a son or rumba clave in either direction (otherwise the rule fails and says so), at least 3 of the tune's onsets per window coincide with clave hits, MORE coincide with the clave as written than with its two bars swapped (a tune that crosses the clave fails), and the tune's two bars differ. The starter (a tune on four plain quarters, which meets both orders equally) fails; the hook's tune over 3-2 passes, and over 2-3 fails; a tune on every eighth meets both orders equally and fails.",
+          label:
+            "A moving tune in both bars, with different rhythms and at least three hits facing the clave each time",
+          why: "`clave-aligned` checks both bars of the tune in every two-bar window. The same son or rumba clave continues throughout. The tune needs different rhythms and more hits with the written clave than with its bars swapped.",
         },
-        suggestions: [
-          "the bass on the tresillo in the clave's three-side bar (`onsets` on `@bass`)",
-          "the clave at least four bars long (`clave` with `minBars: 4`, in the direction you chose)",
-        ],
-        band: "band.two-chord-vamp",
+        suggestions: ["Try the sound `clave`.", "Play at 90 to 120 BPM."],
+        band: "band.son-montuno",
         tracks: ["drums", "bass", "chords"],
         flavours:
           "The Band in the flavour's sounds; the learner's tune starts on `piano` in every flavour and the clave on the rimshot.",
@@ -403,7 +401,7 @@ export const R3: UnitSpec = {
           "a rotated layer that does not start on beat 1 (`onsets` on `perc2` `excludes` {0})",
           "the rotation of the bossa nova, 3+3+4+3+3 (`onsets` on `perc` `equals` {0, 3/16, 3/8, 5/8, 13/16})",
         ],
-        band: "band.two-chord-vamp",
+        band: "band.son-montuno",
         tracks: ["bass", "chords"],
         flavours:
           "The Band's bass and chords in the flavour's sounds; the learner's percussion on the default kit.",
@@ -497,16 +495,14 @@ export const R3: UnitSpec = {
       wrapAt: 3,
       make: {
         brief:
-          "The clave plays 3-2 on the rimshot and the band's drums keep time. Write the son's bass and piano: a tumbao that skips beat 1 and anticipates the next chord, and a two-bar montuno that faces the clave. C and G7 is the starting point; any two chords, any key.",
+          "Write a piano figure and bass over the clave. Play both in each bar. In every two bars give the piano two different rhythms and land at least three pairs or chords with clave hits, more than with its bars swapped. Try C then G7. A tumbao bass is optional.",
         required: {
           rule: "custom",
-          label: "Your montuno faces the clave",
-          why: '`custom` `clave-aligned` (planned) `{ track: "keys", clave: "perc", min: 3 }` with the orientation test (R3.L02 notes): the starter\'s block chords on every beat meet both orders equally and fail; the hook\'s montuno passes and fails when its bars are swapped (crossed); a one-bar figure repeated (both bars alike) fails.',
+          label:
+            "Bass and piano in both bars, with different piano rhythms and at least three pairs or chords facing the clave",
+          why: "`clave-aligned` compares the rhythm of the piano pairs or chords with the original and swapped clave. It checks the full vamp, with bass and piano both sounding in each bar. Other keys and figures are welcome.",
         },
-        suggestions: [
-          "the tumbao on the and of 2 and beat 4 (`onsets` on `@bass` `contains` {3/8, 3/4}, `excludes` {0})",
-          "the bongo bell on quarters (`onsets` on `perc2`)",
-        ],
+        suggestions: ["Try a tumbao bass.", "Keep the cowbell on all four beats.", "Add congas or bongos."],
         band: "band.son-montuno",
         tracks: ["drums"],
         flavours:
@@ -533,7 +529,7 @@ export const R3: UnitSpec = {
       },
       notes: [
         "Evaluated: the tumbao plays 3/8 (G2 over C, D2 over G7) and 3/4 (G1 then C2: the next bar's root); its two notes meet the clave's 2nd and 3rd hits on the three-side. The montuno plays bar A {0, 3/8, 1/2, 3/4} and bar B {1/8, 1/4, 1/2, 5/8, 7/8}: 3 + 2 = 5 hits meet the clave 3-2, against 1 + 0 = 1 with the clave's bars swapped. Its last dyad (E G on the and of 4) anticipates C.",
-        "The C2 of the tumbao on beat 4 of the G7 bar is a 4th above the root, held into the next bar: the tension IS the anticipation. course.test.ts only scans against a Band's chords, and this Band plays drums only.",
+        "The C2 of the tumbao on beat 4 of the G7 bar is a 4th above G. It anticipates C on beat 4, then leaves the final eighth empty. course.test.ts only scans against a Band's chords, and this Band plays drums only.",
         'Treat the montuno as Oak\'s own figure, not a universal formula (pre-flight row R3.L04): prose says "a montuno", never "the montuno pattern".',
         "The montuno step needs `edit-only-regions` on `keys` so a learner cannot pass by flipping the clave instead of the piano.",
       ],
@@ -556,7 +552,7 @@ export const R3: UnitSpec = {
           kind: "listen",
           exercise: "listen",
           minutes: 0.5,
-          what: "The lab tape twice, then each line alone in turn (rimshot, bell, bass, piano), so the learner knows what they will take down.",
+          what: "Hear the full tape twice, then the rimshot, bell, bass and piano alone. Keep the roll and source hidden. Sing back one part before playing fresh takes.",
         },
         {
           kind: "ear",
@@ -564,7 +560,7 @@ export const R3: UnitSpec = {
           answer: ["choice"],
           minutes: 1.25,
           graded: true,
-          what: "Name the rhythm, four items from the whole track (an `all` of four `identify` parts, each with its own options): the tape's clave (son 3-2 / son 2-3 / rumba 3-2 / rumba 2-3, `CLAVE_OPTIONS`); a bar of 7/8 (2+2+3 / 2+3+2 / 3+2+2, `fam.rhy.odd-grouping`'s ids; the part declares 7/8 and its own tempo line); three against two or straight (`fam.rhy.polyrhythm`); light or hard swing (`fam.rhy.swing`). Reviews each family.",
+          what: "Name the rhythm, four items from the whole track (an `all` of four `identify` parts, each with its own options): a new son 2-3 take over the kick and eighth hats (son 3-2 / son 2-3 / rumba 3-2 / rumba 2-3, `CLAVE_OPTIONS`); a bar of 7/8 (2+2+3 / 2+3+2 / 3+2+2, `fam.rhy.odd-grouping`'s ids; the part declares 7/8 and its own tempo line); three against two or straight (`fam.rhy.polyrhythm`); light or hard swing (`fam.rhy.swing`). Reviews each family.",
         },
         {
           kind: "dictate",
@@ -572,7 +568,7 @@ export const R3: UnitSpec = {
           answer: ["code"],
           minutes: 1.5,
           graded: true,
-          what: 'Take the bass down: the tape plays with its code hidden; the starter is `bass: note("c2").struct("x ~ ~ ~ ~ ~ ~ ~")` (one pitch: rhythm only). Graded: a `rhythm` match on `bass` against the tumbao\'s rhythm (onsets {3/8, 3/4} in both bars), `pass: 0.95`, `byEar: { ab: true, rates: [1, 0.75] }`. Passes `~ ~ ~ x ~ ~ x ~`, `struct("~@3 x@3 x@2")`, the notes written out; fails the bass on beats 2 and 4 (two notes, the right count in the wrong places), the tresillo (a note on beat 1 too), the unchanged starter.',
+          what: "Transcribe a fresh bass take against even eighth hats. The pitches G2 G1 and D2 C2 are given. The learner writes two bars of `struct` slots. Check absolute pitch and onsets {3/8, 3/4} then {1/4, 3/4} on `bass` at 0.95. The lab intro and the second bar repeated both fail. Weighted and subdivided equivalents pass.",
         },
         {
           kind: "dictate",
@@ -603,9 +599,8 @@ export const R3: UnitSpec = {
           'the clave holds all four bars (`clave` `{ type: "son", direction: "3-2", minBars: 4 }`)',
           "ghost notes on a hat line (`velocity-ghosts`, R1.L03)",
         ],
-        band: "band.son-montuno",
-        tracks: ["drums"],
-        flavours: "The Band's drums in the flavour's kit; the tape's lines keep their sounds.",
+        band: false,
+        flavours: "No Band: the lab tape carries its own clave, bell, kick, bass and piano.",
       },
       srs: [
         { family: "fam.rhy.clave", mode: "review-if-due", level: 3 },
@@ -632,7 +627,7 @@ export const R3: UnitSpec = {
           "The Coda says: you can now take down syncopated, swung and odd-meter rhythms by ear. Next: the rhythm checkpoint, then two capstones, a funk pocket with horn stabs and a son groove of your own.",
       },
       notes: [
-        "Evaluated: `cb(5,8,1)` plays 1/8, 3/8, 1/2, 3/4, 7/8; `cb(5,8,2)` plays 0, 1/4, 1/2, 5/8, 7/8 (it shares only two places with the target, 1/2 and 7/8). The tape's bass is the tumbao of R3.L04.",
+        "Evaluated: `cb(5,8,1)` plays 1/8, 3/8, 1/2, 3/4, 7/8; `cb(5,8,2)` plays 0, 1/4, 1/2, 5/8, 7/8 (it shares only two places with the target, 1/2 and 7/8). The opening, bell dictation and Make keep the tumbao of R3.L04. The bass dictation takes the first attack of the second bar one eighth earlier.",
         "The 7/8 part of the ear step is a stimulus in another meter inside a 4/4 lesson: the author writes its own tempo line (`setcpm(bpm/7)`, eighths a minute, STYLE §8: `setcpm(240/7)`) and the part's `meter: \"7/8\"`; if the identify part cannot declare a meter, the author asks the lesson engineer and uses `fam.rhy.odd-grouping`'s generator (a `params` stimulus) instead.",
         "The Make's required rule is the planned `displaced-copy` (R1.L05's); until it lands the lesson fails check 2 and says so.",
       ],
@@ -699,19 +694,19 @@ export const R3: UnitSpec = {
           title: "The rubric (content/capstones.ts, exact rule bodies)",
           lead: 'Contracts §6.6 RC1, written with the settled rules of the Wave 7 Foundation. Five required rules, all checked on the whole piece in every session; S1\'s checklist greys the stabs line with "next session".',
           items: [
-            '`ghosts`: `{ rule: "velocity-ghosts", track: "@drums", min: 4, on: "16th-offbeat", accents: 2 }` (the scaffold lacks `accents: 2`: capstones-rhythm adds it, so a line quiet throughout is not a line with ghost notes).',
-            '`syncopated-bass`: `{ rule: "syncopation", track: "@bass", min: 3 }` (at least three bass onsets off the eighth grid, on sixteenths).',
+            "`ghosts` checks for at least four quiet closed hi-hat sixteenths between eighths and two or more accents.",
+            "`syncopated-bass` counts at least three distinct pitched bass attacks between the eighths on one pass of the line.",
             '`one-bass`: `{ rule: "onsets", track: "@bass", contains: [[0, 1]], perBar: true }`.',
             '`one-kick`: `{ rule: "onsets", track: "@drums", drum: "kick", contains: [[0, 1]], perBar: true }`.',
-            '`horns`: `{ rule: "custom", fn: "stabs", params: { track: "horns", min: 2, perBars: 2 } }` (planned; `maxDur` defaults to an eighth, each attack audible).',
-            'Not required, shown as suggestions: `tempo-bpm` 90–115 (the brief\'s `bpm` already bounds the piece); `clav` on a `keys` line (`sounds` contains `snd.clav`, `track: "keys"`); a displaced figure (`custom displaced-copy`); and (Oak 2.0 W4) "It ends on purpose" (`custom ends-on-purpose`, any of U09.L06\'s endings, no skills).',
+            "`horns` checks for at least two pitched stabs per pair of bars, each at most an eighth long. A single pitch and a chord both work. Doubling a note at the same instant still makes one stab.",
+            "Try 90–115 BPM, a clav on `keys` and a displaced figure. Those suggestions leave the pass open to other choices.",
           ],
         },
         {
           title: "Fixed and free",
           items: [
-            "Fixed: 4/4; 90–115 BPM; one minor-seventh chord for the whole piece (the vamp; a second chord for a break is allowed and not required); at least four bars; the bass and the kick on the one of every bar; ghosts on sixteenth off-beats with real accents; a `horns:` track of short attacks, at least two in every two bars.",
-            "Free: the tonic and the chord (Cm7 in the starter; any minor seventh); minor pentatonic or, once U14.L03 is done, Dorian (the brief says so in one line and the lint enforces it); the kit (`bank`), the sounds of every line, the clav part, what the horns play (one note, a dyad, a chord) and where the stabs fall; an intro, a break, an `arrange()`.",
+            "Put the kick and bass on beat 1 in every bar. Give the hi-hat accents and ghosts, syncopate the bass and let pitched horn stabs answer it.",
+            "Try a minor seventh held through the vamp. Choose a tonic and experiment with a break, another chord, a different sound or a change of register.",
           ],
         },
       ],
@@ -799,19 +794,19 @@ export const R3: UnitSpec = {
           title: "The rubric (content/capstones.ts, exact rule bodies)",
           lead: "Contracts §6.6 RC2, with the coverage and simultaneity fixes the pre-flight found (A5, A6) and the heard Euclid line the content lead added.",
           items: [
-            '`clave`: `{ rule: "clave", track: "perc", type: "son", direction: "3-2", minBars: 8 }` (planned, feature `clave.coverage`; `exact` defaults to true: the clave line plays nothing else on its grid).',
+            "`clave` follows all the strokes of son clave 3-2 on `perc` in every pair of bars starting at bar 1. Keep the line clear of extra strokes.",
             '`bars`: `{ rule: "bars", min: 8 }`.',
-            '`tresillo`: `{ rule: "onsets", track: "@bass", contains: [[0, 1], [3, 8], [3, 4]], perBar: true }` (every bar, which contracts allows: "every bar also passes").',
-            '`poly`: `{ rule: "polyrhythm", a: "perc2", b: "kick", ratio: [3, 2], minBars: 4 }` (planned, feature `polyrhythm.together`). This spec changes the scaffold\'s `b: "drums"` to `b: "kick"`: a `drums:` line is a whole kit (STYLE §2) and can never be two even attacks while it carries hats, so the brief names a `kick:` line for the two.',
-            '`euclid`: keep `{ rule: "uses", tool: "tb.mini.euclid", min: 1 }` (§6.6) AND add the heard `{ rule: "euclid", track: "perc3", k: 5, n: 16, rotationFree: true }` (planned): a five-over-sixteen bell in the rotation the learner chooses (R3.L03\'s Make). The bass `c2(3,8)` alone satisfies `uses`; the heard rule makes the Euclidean bell a line of its own.',
-            'Not required, shown as suggestions: `clave-aligned` on a `keys` montuno (R3.L04); a tumbao instead of the tresillo bass in the two-side bars is NOT allowed by `tresillo` (every bar), and the brief says so. Oak 2.0 W4 adds the suggestion "It ends on purpose" (`custom ends-on-purpose`, any of U09.L06\'s endings, no skills).',
+            "`tresillo` follows the pitched bass on steps 1, 4 and 7 of the eight eighths. Keep the other eighths clear to hear the 3+3+2 spacing. A sixteenth pickup still fits.",
+            "`poly` needs three even pulses on `perc2` against two on `kick` in the same bar, for at least four bars in the piece.",
+            "Write one part using `(k,n)` or its rotated form. The `bell` check hears five evenly distributed attacks over sixteen steps on `perc3` in every bar, in any rotation.",
+            "A montuno on `keys` can face the clave. The bass keeps the tresillo in every bar.",
           ],
         },
         {
           title: "Fixed and free",
           items: [
-            "Fixed: 4/4; 90–130 BPM; the son clave 3-2 on `perc` in every two-bar window from bar 1 for at least eight bars, nothing else on that line; the bass on the tresillo's three places in every bar; three even hits on `perc2` against two on `kick` in the same bars, at least four of them; a five-over-sixteen bell on `perc3`.",
-            "Free: the key and the chords (the starter's C and G7 are a suggestion); the bass's notes; the sounds of every line; the rotation of the bell; a montuno, a tune, a break; the form as long as the clave runs through it.",
+            "Write at least eight bars in 4/4. Let the clave and bass settle before adding three against two and the five-hit rhythm.",
+            "Try 90–130 BPM, a bell on `perc3` and a montuno over the starter’s C and G7. Choose the key, bass notes and percussion sounds.",
           ],
         },
       ],

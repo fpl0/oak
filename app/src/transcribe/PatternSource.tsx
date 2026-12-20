@@ -4,12 +4,14 @@
 // swung 8ths or 16ths, an odd meter by its groups, the two-bar clave grid (K) — and Transcribe's keys. The code
 // is played, never shown.
 import type { MeterId } from "@oak/content-kit";
+import type { PatternPlayer } from "@oak/strudel";
 import { useEffect, useRef, useState } from "react";
 import { getOak } from "../lib/oak.ts";
 import { keyScope, useHotkeys } from "../ui/keys/KeymapProvider.tsx";
 import { Button } from "../ui/kit/Button.tsx";
 import { Skeleton } from "../ui/kit/basics.tsx";
 import { Callout } from "../ui/kit/Controls.tsx";
+import { stopSource } from "../workbench/stop-source.ts";
 import {
   type ClaveSpec,
   type GridFeel,
@@ -93,14 +95,11 @@ export function PatternSource({
     setLoad({ kind: "loading" });
     (async () => {
       const oak = await getOak();
-      await oak
-        .preload({
-          sounds: preloadKey
-            .split(",")
-            .filter(Boolean)
-            .map((s) => ({ s })),
-        })
-        .catch(() => undefined);
+      const sounds = preloadKey
+        .split(",")
+        .filter(Boolean)
+        .map((s) => ({ s }));
+      if (sounds.length > 0) void oak.preload({ sounds }).catch(() => undefined);
       made = await createPatternTransport({
         player: oak.createPatternPlayer(),
         ref: stimulus,
@@ -108,6 +107,7 @@ export function PatternSource({
         cps,
         // As the Studio lints: the piece's `ref_…` parts are heard, never blocked.
         lint: { profile: "studio", unlocked: new Set(), allowPreview: true, meter, key: null },
+        stopPlayer: (p) => stopSource(oak, p as unknown as PatternPlayer),
       });
       if (!live) {
         made.dispose();
@@ -126,7 +126,11 @@ export function PatternSource({
   const transport = load.kind === "ready" ? load.t : null;
   const state = useTransportState(transport);
   useEffect(() => {
-    if (autoFocus && transport && !root.current?.contains(document.activeElement))
+    if (
+      autoFocus &&
+      transport &&
+      (document.activeElement === document.body || document.activeElement === null)
+    )
       root.current?.focus({ preventScroll: true });
   }, [autoFocus, transport]);
   const barSec = state ? state.durationS / Math.max(1, bars) : 1;
@@ -156,14 +160,14 @@ export function PatternSource({
         return;
       }
       case "setA":
-      case "setB":
-        transport.setLoop(
-          setLoopPoint(state.loop, a === "setA" ? "A" : "B", state.time, state.durationS, {
-            downbeatS: 0,
-            barSec,
-          }),
-        );
+      case "setB": {
+        const next = setLoopPoint(state.loop, a === "setA" ? "A" : "B", state.time, state.durationS, {
+          downbeatS: 0,
+          barSec,
+        });
+        if (next !== null) transport.setLoop(next);
         return;
+      }
       case "clave":
         setClave((c) => nextClave(c));
         return;
@@ -208,11 +212,13 @@ export function PatternSource({
     >
       <TransportControls
         onPlay={() => act("play")}
-        onSide={() => {}}
         state={state}
-        grid={null}
+        grid={{ downbeatS: 0, barSec }}
+        pickup={pickup}
         onRate={(d) => transport.setRate(stepRate(transport.state.rate, d))}
         onSemitones={(d) => transport.setSemitones(stepSemitones(transport.state.semitones, d))}
+        setRate={(r) => transport.setRate(r)}
+        setSemitones={(st) => transport.setSemitones(st)}
         onCents={() => {}}
         onToggleLoop={() => act("loop")}
         onSetPoint={(w) => act(w === "A" ? "setA" : "setB")}

@@ -11,6 +11,7 @@ import type { PieceForm } from "./wave5.ts";
 export function FormStrip({
   form,
   onBars,
+  onEndLoop,
   stale,
   loop = null,
   length = null,
@@ -18,6 +19,7 @@ export function FormStrip({
   form: PieceForm;
   /** 1-based inclusive bars: light and loop them. */
   onBars(from: number, to: number): void;
+  onEndLoop(): void;
   /** The strip describes an earlier version of the code (an edit is being read). */
   stale: boolean;
   /** The Workbench's loop region (0-based first bar, length) while it loops: the section it covers is selected. */
@@ -26,6 +28,10 @@ export function FormStrip({
   length?: { text: string; ok: boolean } | null;
 }) {
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
+  const instruction =
+    loop && form.sections.some((s) => s.startBar === loop.from && s.bars === loop.bars)
+      ? "choose the same section again to end the loop"
+      : "select a section to loop it";
   const total = Math.max(1, form.totalBars);
   const move = (e: KeyboardEvent, i: number) => {
     const next =
@@ -67,10 +73,12 @@ export function FormStrip({
               >
                 {length.text}
               </span>{" "}
-              · select a section to loop it
+              · {instruction}
             </span>
           ) : (
-            <span className="text-sm text-text-3">{form.totalBars} bars · select a section to loop it</span>
+            <span className="text-sm text-text-3">
+              {form.totalBars} bars · {instruction}
+            </span>
           ))}
       </div>
       {form.problem ? (
@@ -80,12 +88,12 @@ export function FormStrip({
         </p>
       ) : form.sections.length === 0 ? (
         <p className="text-sm text-text-2">
-          No sections yet. Put each part's verse and chorus in <code className="font-mono">const</code>s and
-          give every labelled part one <code className="font-mono">arrange()</code>: the sections appear here.
+          No sections yet. Name each section with <code className="font-mono">const</code>. Use one{" "}
+          <code className="font-mono">arrange()</code> per part and give them all the same section lengths.
         </p>
       ) : (
         // biome-ignore lint/a11y/useSemanticElements: a list of section buttons moved through with the arrow keys.
-        <div role="list" className="flex min-w-0 gap-1" aria-label="Sections">
+        <div role="list" className="flex min-w-0 gap-1 overflow-x-auto p-0.5" aria-label="Sections">
           {form.sections.map((s, i) => {
             const from = s.startBar + 1;
             const to = s.startBar + s.bars;
@@ -96,7 +104,7 @@ export function FormStrip({
                 role="listitem"
                 key={`${s.tag}-${s.startBar}`}
                 style={{ flexGrow: s.bars / total }}
-                className="min-w-0 basis-0"
+                className="min-w-[9.5rem] basis-0"
               >
                 <button
                   type="button"
@@ -106,9 +114,9 @@ export function FormStrip({
                   data-section={s.tag}
                   data-letter={s.letter}
                   aria-pressed={looping}
-                  onClick={() => onBars(from, to)}
+                  onClick={() => (looping ? onEndLoop() : onBars(from, to))}
                   onKeyDown={(e) => move(e, i)}
-                  aria-label={`${s.text}, bars ${from}–${to}, ${s.tracks.length} ${s.tracks.length === 1 ? "part" : "parts"}${s.tracks.length ? `: ${s.tracks.join(", ")}` : ""}. ${looping ? "Looping." : "Loop it."}`}
+                  aria-label={`${s.text}, bars ${from}–${to}, ${s.tracks.length} ${s.tracks.length === 1 ? "part" : "parts"}${s.tracks.length ? `: ${s.tracks.join(", ")}` : ""}. ${looping ? "Looping. Select again to end the loop." : "Loop it."}`}
                   className={clsx(
                     "flex w-full min-w-0 flex-col gap-1 rounded-control border px-2 py-1.5 text-left",
                     "hover:border-accent",
@@ -121,22 +129,27 @@ export function FormStrip({
                   )}
                 >
                   <span className="flex min-w-0 items-baseline gap-1.5">
-                    <span className="font-mono text-sm font-semibold text-text-2">{s.letter}</span>
-                    <span className="truncate text-sm font-medium">{s.text}</span>
+                    <span className="shrink-0 font-mono text-sm font-semibold text-text-2">{s.letter}</span>
+                    {s.text.trim().toLowerCase() !== s.letter.trim().toLowerCase() && (
+                      <span className="truncate text-sm font-medium">{s.text}</span>
+                    )}
                     <span className="ml-auto shrink-0 font-mono text-[0.75rem] text-text-3 tabular-nums">
                       {from}–{to}
                     </span>
                   </span>
                   <span
                     className="block h-1 overflow-hidden rounded-full bg-surface-2"
-                    title={`Energy ${Math.round(s.energy * 100)} %`}
+                    title={`Energy ${Math.round(s.energy * 100)}%`}
                   >
                     <span
                       className="block h-full rounded-full bg-accent"
                       style={{ width: `${Math.round(Math.max(0.04, Math.min(1, s.energy)) * 100)}%` }}
                     />
                   </span>
-                  <span className="truncate text-[0.75rem] text-text-3">
+                  <span
+                    className="line-clamp-2 text-[0.75rem] leading-tight text-text-3"
+                    title={s.tracks.length ? s.tracks.join(" · ") : "silence"}
+                  >
                     {s.tracks.length ? s.tracks.join(" · ") : "silence"}
                   </span>
                 </button>

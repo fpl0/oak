@@ -4,7 +4,7 @@
 // when nothing is left. Storage and the course order are behind the ports below; the server implements
 // them over SQLite and the content index (gates are applied by `services/gates.ts` before `next()`).
 import type { DueBatch, SessionPlan, TrackFocusId, TrackOffer, WarmupItem } from "@oak/api";
-import type { CanDoId, LessonId, SessionId } from "@oak/content-kit";
+import { type CanDoId, type LessonId, lessonPartToPlay, type SessionId } from "@oak/content-kit";
 import {
   dayIndex,
   GYM,
@@ -33,6 +33,8 @@ export interface LessonProgressView {
   currentStep: string | null;
   /** The half of a split lesson already done (contracts §9.4), or `null`. */
   splitPart: "A" | "B" | null;
+  /** A learner who started on a longer day may have passed the midpoint without formally splitting. */
+  pastWrap?: boolean;
 }
 export interface SessionPlanCoursePort {
   /**
@@ -65,13 +67,15 @@ export interface SessionPlanCoursePort {
    * ("Two more gym sets open X1"); the planner then schedules gym sessions on days with no other map item.
    * `null` otherwise.
    */
-  capstoneGymNote?(): string | null;
+  capstoneGymNote?(day: string): string | null;
   /**
    * Wave 5 (contracts §9.6, wave5.md §5.1): the optional side lesson Today may offer beside (or after) the planned
    * session, given the plan's kind, day and return state; never the New block. `null` when none is offered.
    */
   sideLesson?(
-    plan: Pick<SessionPlan, "kind" | "returning" | "day" | "targetMinutes">,
+    plan: Pick<SessionPlan, "kind" | "returning" | "day" | "targetMinutes"> & {
+      mapItemId?: SessionPlan["mapItemId"];
+    },
   ): SessionPlan["sideLesson"];
   /**
    * Wave 6 (d19): reviews-only sessions ended since the last transcription session. They count towards the
@@ -215,7 +219,7 @@ export function lightConstraint(lessonId: string, day: string): string {
 }
 
 export function warmupLabel(plannedSec: number): string {
-  if (plannedSec <= 0) return "No review today";
+  if (plannedSec <= 0) return "No review planned right now";
   return `Today's review ≈ ${Math.max(1, Math.round(plannedSec / 60))} min`;
 }
 
@@ -246,7 +250,8 @@ export class SessionPlanService {
    */
   today(now: Date, targetMinutes?: 15 | 20 | 25): SessionPlan {
     const plan = this.#withSong(this.#today(now, targetMinutes));
-    const side = this.deps.course.sideLesson?.(plan) ?? null;
+    const offered = this.deps.course.sideLesson?.(plan) ?? null;
+    const side = offered !== null && offered.lessonId === plan.mapItemId ? null : offered;
     if (side === null || side === undefined) return { ...plan, sideLesson: null };
     const alternatives =
       side.placement === "alternative" && !plan.alternatives.some((a) => a.mapItemId === side.lessonId)
@@ -378,13 +383,13 @@ export class SessionPlanService {
       alternatives: SessionPlan["alternatives"];
     },
     next: CourseItem | null,
-    _day: string,
+    day: string,
   ): SessionPlan {
     const { srs, course } = this.deps;
     const core = base.core ?? "in-progress";
     // `GYM.nn` has two digits (contracts §1.2): after GYM.99 the gym is no longer scheduled.
     const gymRoom = course.gymCount() < MAX_GYM;
-    const gymNote = gymRoom ? (course.capstoneGymNote?.() ?? null) : null;
+    const gymNote = gymRoom ? (course.capstoneGymNote?.(day) ?? null) : null;
     const history = course.history();
     const reviewSessions = course.reviewSessionsSinceTranscription?.() ?? 0;
     const coreCounts = core !== "complete";
@@ -471,7 +476,7 @@ export class SessionPlanService {
     const lessonId = next.id as LessonId;
     const progress = course.lessonProgress(lessonId);
     const split = target === 15 && course.lessonScaledMinutes(lessonId) > SPLIT_ABOVE_MIN;
-    const splitPart: "A" | "B" | null = split ? (progress?.splitPart === "A" ? "B" : "A") : null;
+    const splitPart = lessonPartToPlay(split, progress);
     const resumeStep = progress?.status === "in_progress" ? progress.currentStep : null;
     return {
       ...base,
@@ -487,7 +492,7 @@ export class SessionPlanService {
         estMinutes:
           splitPart === "A"
             ? MAIN_MINUTES.splitA
-            : splitPart === "B"
+            : split && splitPart === "B"
               ? MAIN_MINUTES.splitB
               : MAIN_MINUTES.lesson[target],
       },

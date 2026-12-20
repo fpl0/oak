@@ -4,6 +4,8 @@ import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { compareCode, evaluateForGrading, initRealm } from "@oak/grader";
 import { FULL_LOOP, PLAYGROUND_EXAMPLES } from "./examples.ts";
 import { activeAt, buildModel, staffPage, staffPageCount, type WorkbenchModel } from "./model.ts";
+import { barChoices, outsideNotes } from "./outside-notes.ts";
+import { loopAnchoredWindow } from "./StaffView.tsx";
 
 setDefaultTimeout(30_000);
 
@@ -160,6 +162,32 @@ describe("the full 4-track loop", () => {
   });
 });
 
+describe("duration on the piano roll", () => {
+  test("short, silent and joined notes leave their written rhythm intact", async () => {
+    const phrase = 'note("e4 e4 f4 g4").s("piano")';
+    const plain = await model(phrase, 1);
+    const clipped = await model(`${phrase}.clip("0 .5 1 1")`, 1);
+    expect(clipped.events.map((e) => e.end)).toEqual([0, 0.375, 0.75, 1]);
+    expect(clipped.events.map((e) => e.durRat)).toEqual([
+      [0, 1],
+      [1, 8],
+      [1, 4],
+      [1, 4],
+    ]);
+    expect(activeAt(clipped, 0)).toEqual([]);
+    expect(activeAt(clipped, 0.36)).toHaveLength(1);
+    expect(activeAt(clipped, 0.38)).toEqual([]);
+    expect(clipped.abc?.abc).toBeDefined();
+    expect(clipped.abc?.abc).toEqual(plain.abc?.abc);
+  });
+
+  test("overlapping notes keep sounding into the next onset without lengthening drum cells", async () => {
+    const m = await model('mel: note("c4 d4 e4 f4").legato(1.5)\nkit: s("bd ~ ~ ~").clip(.5)', 1);
+    expect(activeAt(m, 0.32)).toHaveLength(2);
+    expect(m.events.find((e) => e.track === "kit")?.end).toBe(0.25);
+  });
+});
+
 describe("failure is data", () => {
   test("a syntax error comes back as ok:false", async () => {
     const code = 'mel: note("c4 e4"';
@@ -243,5 +271,100 @@ describe("long loops page the staff (runtime review: 64 bars)", () => {
     expect(m.abc?.abc).not.toContain("|]");
     expect(p.abc?.abc).not.toContain("|]");
     expect(staffPage(src, 7).abc?.abc.trimEnd()).toMatch(/\|\]$/m);
+
+    // Unaligned 8-bar loop (e.g. U16.L05 S6 looping bars 37–44 of 64) anchors onto one page instead of slicing across 33–40 / 41–48.
+    const anchored = loopAnchoredWindow(36, 8, 8, 64, false);
+    expect(anchored).toEqual({ startBar: 36, bars: 8 });
+    const loopPage = staffPage(src, 4, anchored ?? undefined);
+    expect(loopPage.startBar).toBe(36);
+    expect(loopPage.bars).toBe(8);
+    expect(loopPage.error).toBeNull();
+    const loopIds = loopPage.abc?.idMap.flatMap((e) => e.eventIds) ?? [];
+    expect(loopIds.length).toBeGreaterThan(0);
+    for (const id of loopIds) {
+      const e = m.byId.get(id);
+      expect(e?.bar).toBeGreaterThanOrEqual(37);
+      expect(e?.bar).toBeLessThanOrEqual(44);
+    }
+    // Aligned loops, 1-page pieces, or loops wider than pageBars stay on standard pagination.
+    expect(loopAnchoredWindow(32, 8, 8, 64, false)).toBeNull();
+    expect(loopAnchoredWindow(1, 2, 8, 4, false)).toBeNull();
+    expect(loopAnchoredWindow(36, 12, 8, 64, false)).toBeNull();
   });
+});
+
+test("chord-tone guidance follows the chosen grouping, including the other uses of a shared pitch", async () => {
+  const song = `const call = note("d5 d5 d5 d5 d5 d5 d5")
+melody: arrange([2, call]).s("piano")
+chords: chord("<C Dm>").voicing().s("rhodes")`;
+  const regular = await model(song, 2, { meter: "7/8", key: { tonic: "C", mode: "major" } });
+  const first = outsideNotes(regular);
+  expect(first.map((p) => p.note.beat)).toEqual([1, 3, 5]);
+  expect(first.map((p) => p.note.beatLabel)).toEqual([
+    "1 in group 1 (eighth 1)",
+    "1 in group 2 (eighth 3)",
+    "1 in group 3 (eighth 5)",
+  ]);
+  if (!first[1]) throw Error("missing second accent");
+  const uses = barChoices(regular, first[1].note);
+  expect(uses.count).toBe(2);
+  expect(uses.bars.map((b) => b.label)).toEqual(["Bar 1 · C/E", "Bar 2 · Dm"]);
+  const changed = await model(song, 2, {
+    meter: { ...regular.meter, grouping: [3, 2, 2] },
+    key: regular.key,
+  });
+  expect(outsideNotes(changed).map((p) => p.note.beat)).toEqual([1, 4, 6]);
+  expect(changed.harmony?.strong).toEqual({ total: 6, chordTones: 3 });
+
+  const sharpSong = `melody: note("f#4 g4").s("piano")\nchords: chord("C").voicing().s("rhodes")`;
+  const sharpModel = await model(sharpSong, 1, { meter: "4/4", key: { tonic: "G", mode: "major" } });
+  const sharpOutside = outsideNotes(sharpModel);
+  expect(sharpOutside[0]?.name).toBe("F♯4");
+  expect(sharpOutside[0]?.label).toContain("F♯4");
+});
+
+test("staffPage preserves explicit authored lead-sheet chart symbols and title on page 0 (U07.L09)", async () => {
+  const { chordLabelTexts } = await import("@oak/notation");
+  const hook = `setcpm(80/3)
+chords: n("<~ [-7,-3,2] [-7,-3,2] [-2,0,3] [-7,-3,2] [-7,-3,2] [-7,-3,2] [-3,-1,1]>").scale("F3:major").s("piano").gain(.6)
+mel: n("<[~ ~ -3] [0@2 [2 0]] [2@2 1] [0@2 -2] [-3@2 -3] [0@2 [2 0]] [2@2 1] [4@2 ~]>").scale("F4:major").s("piano")`;
+  const m = await model(hook, 8, {
+    meter: "3/4",
+    key: { tonic: "F", mode: "major" },
+    pickup: { units: [1, 1] },
+  });
+  const base = m.staffSource;
+  expect(base).not.toBeNull();
+  if (!base) return;
+  const chart = [
+    { bar: 1, beat: 1, symbol: "F" },
+    { bar: 2, beat: 1, symbol: "F" },
+    { bar: 3, beat: 1, symbol: "Bb" },
+    { bar: 4, beat: 1, symbol: "F" },
+    { bar: 5, beat: 1, symbol: "F" },
+    { bar: 6, beat: 1, symbol: "F" },
+    { bar: 7, beat: 1, symbol: "C" },
+  ];
+  const page0 = staffPage(
+    {
+      ...base,
+      staff: "lead",
+      split: "register",
+      chordLabels: chart,
+      chordSet: { symbols: true, romans: false },
+      title: "Amazing Grace",
+    },
+    0,
+  );
+  expect(page0.error).toBeNull();
+  expect(page0.abc?.abc).toContain("T:Amazing Grace");
+  expect(page0.score ? chordLabelTexts(page0.score).symbols : []).toEqual([
+    "F",
+    "F",
+    "Bb",
+    "F",
+    "F",
+    "F",
+    "C",
+  ]);
 });

@@ -68,6 +68,14 @@ export interface PanelView {
 export const usePanelView = create<PanelView>(() => ({ general: false, override: null }));
 
 useTutorContext.subscribe((s, prev) => {
+  if (s.practiceOwner && s.practiceOwner !== prev.practiceOwner) {
+    usePanelView.setState({ general: true, override: null });
+    return;
+  }
+  if (s.focusRequests !== prev.focusRequests && s.subject) {
+    usePanelView.setState({ general: false, override: null });
+    return;
+  }
   const a = s.subject?.thread;
   const b = prev.subject?.thread;
   if (a?.subjectKind === b?.subjectKind && a?.subjectId === b?.subjectId) return;
@@ -75,6 +83,7 @@ useTutorContext.subscribe((s, prev) => {
 });
 
 export function shownSubject(subject: TutorSubject | null, view: PanelView): TutorSubject {
+  if (subject && !subject.tutorOpen) return subject;
   if (view.general) return GENERAL_SUBJECT;
   if (view.override && !(subject && sameThread(subject.thread, view.override.thread))) return view.override;
   return subject ?? GENERAL_SUBJECT;

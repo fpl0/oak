@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import type { TutorTurnRequest } from "@oak/api";
-import { reduceTurn, startTurn, type TurnState } from "../lib/tutor-stream.ts";
+import { createClient, type TutorStreamNotice, type TutorTurnRequest } from "@oak/api";
+import { reduceTurn, runTutorTurn, startTurn, type TurnState } from "../lib/tutor-stream.ts";
+import { reviewRequestOf, setReviewRequest, toggleChip, useReviewRequests } from "./context.ts";
 import {
+  clearTurns,
   dismissTurn,
   onTurns,
   resetTurns,
@@ -48,6 +50,7 @@ const meta = {
 afterEach(() => {
   resetTurns();
   setTurnRunner(null);
+  useReviewRequests.setState({ byThread: {} });
 });
 
 describe("turns", () => {
@@ -116,6 +119,26 @@ describe("turns", () => {
     expect(useTurns.getState().turns).toHaveLength(0);
   });
 
+  test("Retry cannot resend code once it is private", async () => {
+    let calls = 0;
+    setTurnRunner(async (_r, opts) => {
+      calls++;
+      const s = reduceTurn(startTurn(), { type: "error", data: { kind: "overloaded", message: "busy" } });
+      opts.onState?.(s);
+      return s;
+    });
+    const first = await sendTurn({ ...req, learnerCode: "private" }, "My question");
+    toggleChip("code", req.thread);
+    try {
+      expect(retryTurn(first.id)).toBeNull();
+      expect(calls).toBe(1);
+    } finally {
+      toggleChip("code", req.thread);
+    }
+    await retryTurn(first.id);
+    expect(calls).toBe(2);
+  });
+
   test("Retry waits while another turn streams: one stream at a time (review)", async () => {
     setTurnRunner(async (_r, opts) => {
       const s = reduceTurn(startTurn(), { type: "error", data: { kind: "overloaded", message: "busy" } });
@@ -144,5 +167,96 @@ describe("turns", () => {
     );
     await slow;
     expect(retryTurn(failed.id)).not.toBeNull();
+  });
+
+  test("retrying a failed review turn marks the review request pending while it streams", async () => {
+    const capThread = { subjectKind: "capstone" as const, subjectId: "C2" };
+    const reviewReq: TutorTurnRequest = {
+      thread: capThread,
+      kind: "review-capstone",
+      userText: "Please review my draft.",
+    };
+    setTurnRunner(async (_r, opts) => {
+      const s = reduceTurn(startTurn(), { type: "error", data: { kind: "network", message: "dropped" } });
+      opts.onState?.(s);
+      return s;
+    });
+    const failed = await sendTurn(reviewReq, "Request review");
+    setReviewRequest(capThread, "failed", "dropped");
+    expect(reviewRequestOf(capThread)?.phase).toBe("failed");
+
+    let release: (s: TurnState) => void = () => {};
+    setTurnRunner(
+      (_r, opts) =>
+        new Promise<TurnState>((resolve) => {
+          opts.onState?.(startTurn());
+          release = resolve;
+        }),
+    );
+    const retried = retryTurn(failed.id);
+    expect(retried).not.toBeNull();
+    expect(reviewRequestOf(capThread)?.phase).toBe("pending");
+    release(
+      reduceTurn(startTurn(), {
+        type: "done",
+        data: { stopReason: "end_turn", backend: "claude-cli", iterations: 1, usage },
+      }),
+    );
+    await retried;
+  });
+
+  test("SSE notice frames are parsed by the client and delivered to turn listeners without breaking TurnState", async () => {
+    const msg = "Tutor spending passed your monthly marker. Details in Settings.";
+    const wire = [
+      `event: text\ndata: ${JSON.stringify({ delta: "Keep listening." })}\n\n`,
+      `event: notice\ndata: ${JSON.stringify({ kind: "budget_soft_marker", message: msg })}\n\n`,
+      `event: done\ndata: ${JSON.stringify({ stopReason: "end_turn", backend: "claude-cli", iterations: 1, usage })}\n\n`,
+    ].join("");
+    const fakeFetch = async () =>
+      new Response(wire, { status: 200, headers: { "Content-Type": "text/event-stream" } });
+
+    const directNotices: TutorStreamNotice[] = [];
+    const seenEvents: string[] = [];
+    await createClient({ fetch: fakeFetch }).stream("tutor.hint", req, {
+      onEvent: (e) => seenEvents.push(e.type),
+      onNotice: (n) => directNotices.push(n),
+    });
+    expect(seenEvents).toEqual(["text", "done"]);
+    expect(directNotices).toEqual([{ kind: "budget_soft_marker", message: msg }]);
+
+    const turnNotices: TutorStreamNotice[] = [];
+    onTurns({ notice: (n) => turnNotices.push(n) });
+    setTurnRunner((r, opts) => runTutorTurn(r, { ...opts, fetch: fakeFetch }));
+    const done = await sendTurn(req, "Give me a nudge");
+    expect(done.state.status).toBe("done");
+    expect(done.state.text).toBe("Keep listening.");
+    expect(turnNotices).toEqual([{ kind: "budget_soft_marker", message: msg }]);
+  });
+
+  test("clearTurns aborts streaming turns and empties store without detaching mounted onTurns listeners", async () => {
+    let finishedCount = 0;
+    onTurns({
+      finished: () => {
+        finishedCount++;
+      },
+    });
+    let aborted = false;
+    setTurnRunner(
+      (_r, opts) =>
+        new Promise((resolve) => {
+          opts.signal?.addEventListener("abort", () => {
+            aborted = true;
+            resolve({ ...startTurn(), status: "error", error: { kind: "aborted", message: "Stopped" } });
+          });
+        }),
+    );
+    const p = sendTurn(req, "Wait");
+    expect(streamingTurn()).not.toBeNull();
+    clearTurns();
+    await p;
+    expect(aborted).toBe(true);
+    expect(useTurns.getState().turns).toHaveLength(0);
+    // The listener registered before clearTurns is still attached!
+    expect(finishedCount).toBe(1);
   });
 });

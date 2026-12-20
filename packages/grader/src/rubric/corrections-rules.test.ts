@@ -83,7 +83,7 @@ describe("U01: the effect of the new notation, not its syntax", () => {
     const r = await failsWith(
       custom("silent-beat"),
       'setcpm(96/4)\ndrums: s("bd sd ~ sd")\nhats: s("hh*8").gain(.6)',
-      /0 silent beats; at least 1\. A silent beat is empty in every part: a `~` in one part does not silence the others/,
+      /0 silent beats\. Aim for at least 1\. A silent beat is empty in every part\. A `~` in one part does not silence the others/,
       1,
     );
     expect(r.ok).toBe(false);
@@ -102,6 +102,58 @@ describe("U01: the effect of the new notation, not its syntax", () => {
       ['setcpm(96/4)\ndrums: s("bd sd ~ sd")\nhats: s("hh*8")'],
       1,
     );
+  });
+
+  test("silent-beat points to a gap filled by a late hit over an equally sparse downbeat", async () => {
+    const r = await run(custom("silent-beat"), 'pulse: s("sd bd rim ~")\nupper: s("~ hh ~ ~ hh ~ ~ cp")', 1);
+    expect(r).toMatchObject({ ok: false, value: 0, target: 1, where: { bar: 1, beat: 4, track: "upper" } });
+    expect(r.detail).toMatch(/One option is bar 1, beat 4.*`upper`.*cp at 4&.*halfway/);
+    expect(r.detail).not.toContain("beat 1");
+  });
+
+  test("silent-beat names every hit left in the gap across all remaining parts", async () => {
+    const r = await run(
+      custom("silent-beat"),
+      'pulse: s("rim sd ~ bd")\nshimmer: s("hh*8")\nclaps: s("cp*4")',
+      1,
+    );
+    expect(r.where).toMatchObject({ bar: 1, beat: 3 });
+    expect(r.where?.track).toBeUndefined();
+    expect(r.where?.noteIds).toHaveLength(3);
+    expect(r.detail).toMatch(/`shimmer`.*hh at beat 3.*hh at 3&/);
+    expect(r.detail).toMatch(/`claps`.*cp at beat 3/);
+    expect(r.detail).not.toContain("pulse");
+  });
+
+  test("silent-beat counts existing rests and explains subdivisions in a single part", async () => {
+    const r = await run(custom("silent-beat", { min: 2 }), 'line: s("bd [~ hh] ~ cp")', 1);
+    expect(r).toMatchObject({ ok: false, value: 1, target: 2, where: { beat: 2, track: "line" } });
+    expect(r.detail).toMatch(/`line`.*hh at 2&/);
+    expect(r.detail).not.toContain("others");
+  });
+
+  test("silent-beat limits guidance to the requested part and covers every hit within the beat", async () => {
+    const r = await run(
+      custom("silent-beat", { tracks: ["line"] }),
+      'line: s("bd [~ cp hh rim] sd rim")\nother: s("hh*8")',
+      1,
+    );
+    expect(r.where).toMatchObject({ beat: 2, track: "line" });
+    expect(r.where?.noteIds).toHaveLength(3);
+    expect(r.detail).toMatch(/`line`.*cp at 2e.*hh at 2&.*rim at 2a/);
+    expect(r.detail).not.toContain("other");
+  });
+
+  test("silent-beat offers an example for ties without flagging one beat as wrong", async () => {
+    const r = await run(custom("silent-beat"), 'line: s("rim bd sd cp")', 1);
+    expect(r.where).toBeUndefined();
+    expect(r.detail).toMatch(/choose the beat.*[Ee]xample.*`line`.*rim at beat 1/);
+  });
+
+  test("silent-beat distinguishes a note held into the gap from a new hit there", async () => {
+    const r = await run(custom("silent-beat"), 'mel: note("a3").s("piano")\npulse: s("bd bd bd ~")', 1);
+    expect(r.where).toMatchObject({ beat: 4, track: "mel" });
+    expect(r.detail).toMatch(/`mel`.*A3 held from bar 1, beat 1/);
   });
 
   test('silent-beat `at: "end"` (U02.L07 "keep the rest at the end"): a note held into beat 4 fills it', async () => {
@@ -178,6 +230,16 @@ describe("U01: the effect of the new notation, not its syntax", () => {
     );
   });
 
+  test("C0 listens for a new drum attack at the end of the piece, even if a different player sets its length", async () => {
+    const rule = custom("bars-differ", { track: "@drums", last: true });
+    const score = (snare: string) =>
+      `setcpm(100/4)\nkick: s("bd ~ bd ~")\nsnare: s("${snare}")\nmel: note("<c4 c4 c4 d4>").s("piano")`;
+    await failsWith(rule, score("~ sd ~ sd"), /In bar 4/);
+    await failsWith(rule, score("<[~ sd ~ sd]!3 ~>"), /In bar 4/);
+    await passes(rule, [score("<[~ sd ~ sd]!3 [~ ht ~ sd]>"), score("<[~ sd ~ sd]!3 [~ sd sd ~]>")]);
+    await failsWith(rule, 'setcpm(100/4)\nkick: s("bd ~ bd ~")', /Copy one drum bar/, 1);
+  });
+
   test("speed-change (U01.L09): `.slow(1)` keeps the speed it had", async () => {
     const code = (x: string) =>
       `setcpm(96/4)\nkick: s("bd ~ [~ bd] ~")${x}\nsnare: s("~ sd ~ sd")\nhats: s("hh*8").gain(.5)`;
@@ -200,6 +262,26 @@ describe("U01: the effect of the new notation, not its syntax", () => {
 });
 
 describe("U02–U04: a line really moved, two keys really sounding, intervals of the asked size", () => {
+  test("a moving pair holds a third or sixth in scale steps for one bar", async () => {
+    const r = custom("transposed-copy", {
+      track: "@melody",
+      together: true,
+      steps: "diatonic",
+      semis: [-5, -2, 2, 5],
+      movingPair: true,
+    });
+    const first = 'mel: note("c4 d4 e4 ~")\nvox: ';
+    await passes(r, [
+      `${first}note("e4 f4 g4 ~")`,
+      `${first}note("e3 f3 g3 ~")`,
+      `${first}note("<[a4 b4 c5 ~] [c4 ~ ~ e4]>")`,
+    ]);
+    await failsWith(r, `${first}note("c4 d4 e4 ~")`, /same notes/);
+    await failsWith(r, `${first}note("e4 ~ f4 g4")`, /rests together/);
+    await failsWith(r, `${first}note("e4 f4 g4 ~").s("bd")`, /Only one line plays pitches/);
+    await failsWith(r, 'mel: note("c4 c4")\nvox: note("e4 e4")', /both lines move/);
+    await failsWith(r, `${first}note("d4 e4 f4 ~")`, /count the distance/);
+  });
   test("transposed-copy (U02.L05): `.transpose(0)` moves nothing", async () => {
     await failsWith(
       custom("transposed-copy"),
@@ -334,6 +416,62 @@ describe("U02–U04: a line really moved, two keys really sounding, intervals of
       2,
     );
   });
+
+  test("stack-intervals (A2.L03 S6): names the failing adjacent pair and formats contiguous ranges compactly", async () => {
+    const spread = custom("stack-intervals", {
+      track: "chords",
+      semitones: Array.from({ length: 20 }, (_, i) => i + 5),
+    });
+    // Bottom gap F3->C4 (7) passes, upper gap C4->E4 (4) fails: must blame C4 to E4, not F3 to A3.
+    await failsWith(
+      spread,
+      'setcpm(90/4)\nchords: note("[f3,c4,e4]").s("piano")',
+      /0 of 1 stacks are 5 to 24 half steps apart \(bar 1, beat 1: C4 to E4 is 4 half steps\)/,
+      1,
+    );
+    await passes(spread, ['setcpm(90/4)\nchords: note("[f3,c4,a4]").s("piano")'], 1);
+  });
+
+  test("control-set silencedBy: fmh requires FM-capable synth and positive FM depth; wt/wtenv require wt_* sound", async () => {
+    const fmhRule = custom("control-set", { control: "fmh", not: 1 });
+    await failsWith(
+      fmhRule,
+      'setcpm(100/4)\nmel: note("c4").s("piano").fm(3).fmh(3.5)',
+      /a sample has no oscillator to modulate/,
+      1,
+    );
+    await failsWith(fmhRule, 'setcpm(100/4)\nkick: s("sbd").fm(3).fmh(3.5)', /`sbd` has no FM modulation/, 1);
+    await failsWith(
+      fmhRule,
+      'setcpm(100/4)\nmel: note("c4").s("sine").fmh(3.5)',
+      /FM depth is off, so the ratio is not heard/,
+      1,
+    );
+    await failsWith(
+      fmhRule,
+      'setcpm(100/4)\nmel: note("c4").s("sine").fm(0).fmh(3.5)',
+      /FM depth is off, so the ratio is not heard/,
+      1,
+    );
+    await passes(fmhRule, ['setcpm(100/4)\nmel: note("c4").s("sine").fm(3).fmh(3.5)'], 1);
+
+    const wtRule = custom("control-set", { control: "wt", above: 0 });
+    const wtenvRule = custom("control-set", { control: "wtenv", above: 0 });
+    await failsWith(
+      wtRule,
+      'setcpm(100/4)\npad: note("c4").s("sawtooth").wt(.5)',
+      /wavetable controls only work on a `wt_\*` sound/,
+      1,
+    );
+    await failsWith(
+      wtenvRule,
+      'setcpm(100/4)\npad: note("c4").s("sawtooth").wtenv(1)',
+      /wavetable controls only work on a `wt_\*` sound/,
+      1,
+    );
+    await passes(wtRule, ['setcpm(100/4)\npad: note("c4").s("wt_morph").wt(.5)'], 1);
+    await passes(wtenvRule, ['setcpm(100/4)\npad: note("c4").s("wt_morph").wtenv(1)'], 1);
+  });
 });
 
 describe("U05–U07: the voicing gate round the loop, a register lift, coverage, a cadence's own chords", () => {
@@ -443,6 +581,57 @@ describe("U05–U07: the voicing gate round the loop, a register lift, coverage,
     );
   });
 
+  test("U07.CP gives credit for entering as the call falls silent, independently of the tune", async () => {
+    const handoff = custom("call-response", { a: "mel", b: "vox", handoffBar: 5 });
+    const answer = (reply: string, call = "c4 d4 e4 d4 ~ ~ ~ ~") =>
+      `mel: note("<${call}>").s("piano")\nvox: note("<${reply}>").s("rhodes")`;
+    const start = "~ ~ ~ ~ c4 d4 g4 c4";
+    await passes(handoff, [answer(start), answer("~ ~ ~ ~ [~ f4] a4 d4 ~")], 8);
+    await failsWith(handoff, answer("~ ~ ~ d4 c4 d4 g4 c4"), /Wait until bar 5/, 8);
+    await failsWith(handoff, answer("~ ~ ~ ~ ~ d4 g4 c4"), /Start the reply/, 8);
+    await failsWith(handoff, answer("~ ~ ~ ~ [c4,e4,g4] ~ ~ ~"), /a line of notes/, 8);
+    await failsWith(handoff, answer(start, "c4 d4 e4 d4@2 ~ ~ ~"), /rest from bar 5/, 8);
+  });
+
+  test("U07.CP only credits the opening transferred from the call, in rhythm and in one move", async () => {
+    const copy = custom("transposed-copy", {
+      track: "@melody",
+      fromTrack: "mel",
+      toTrack: "vox",
+      pairs: [[1, 5]],
+      unitBars: 2,
+      steps: "either",
+      minSemis: 0,
+    });
+    const line = (reply: string, track = "vox", source = "mel") =>
+      `${source}: note("<[c4 e4] [f4 a4] e4 d4 ~ ~ ~ ~>")\n${track}: note("<~ ~ ~ ~ ${reply} g4 c4>")`;
+    const first = "[c4 e4] [f4 a4]";
+    await passes(copy, [line(first), line("[d4 f4] [g4 b4]"), line("[g4 b4] [c5 e5]")], 8);
+    for (const code of [line("[d4 f4] [f4 a4]"), line("[c4 ~ e4] [f4 a4]"), line(first, "mel", "vox")])
+      await failsWith(copy, code, /rhythm and shape of bars 1–2/, 8);
+  });
+
+  test("U07.CP optional turns count held notes and need two beats per voice", async () => {
+    const turns = custom("call-response", { a: "mel", b: "vox", minTurns: 2, maxOverlap: 0, held: true });
+    const lines = (call: string) => `mel: note("${call}")\nvox: note("~ ~ g4 c4")`;
+    await passes(turns, [lines("c4 e4 ~ ~"), lines("c4 ~")]);
+    await failsWith(turns, lines("c4"), /overlap in bar 1, beat 3/);
+    await failsWith(turns, lines("c4 ~ ~ ~"), /two beats|2 beats/);
+  });
+
+  test("U07.CP allows rhythmic variation, but only a real shift counts as moving a hook", async () => {
+    const params = { track: "@melody", steps: "either", rhythm: "any", hook: true };
+    const hook = custom("transposed-copy", { ...params, minSemis: 0 });
+    const moved = custom("transposed-copy", params);
+    const same = 'mel: n("<[0 2 0] [0 2 ~ 0]>").scale("C4:major").scaleTranspose(0)';
+    const higher = 'mel: n("<[0 2 0] [1 3 ~ 1]>").scale("C4:major")';
+    await passes(hook, [same, higher]);
+    await passes(moved, [higher]);
+    await failsWith(moved, same, /higher or lower/);
+    await failsWith(hook, 'mel: note("c4 e4 c4")\nbass: note("<c2 g2 a2 f2>")', /contrasting bar/);
+    await failsWith(hook, 'mel: note("<[c4 c5] [e4 e5]>")', /two different note names/);
+  });
+
   test("pickup `leadsIn` (U07.L08): a full bar 0 is no pickup, and a rest before the bar line does not lead in", async () => {
     const r = { rule: "pickup", track: "@melody", leadsIn: true };
     const code = (bar0: string) =>
@@ -512,6 +701,20 @@ describe("U05–U07: the voicing gate round the loop, a register lift, coverage,
     await failsWith(r, code("", "", ".orbit(2)"), /share orbit 1/, 2);
     await passes(r, [code("", ".orbit(2)"), code(".orbit(2)", ""), code("", ".orbit(3)")], 2);
   });
+
+  test("control-set `varies: true` (A1.L06): sine/perlin cutoff sweeps pass; static cutoffs across tracks fail", async () => {
+    const r = custom("control-set", {
+      anyOf: [{ control: "cutoff", above: 0, varies: true }],
+    });
+    const piece = (padLpf: string) =>
+      `setcpm(100/4)\nbass: note("<c2 f1>").s("sawtooth").lpf(500)\npad: note("<[c4,e4,g4] [c4,f4,a4]>").s("sawtooth").lpf(${padLpf}).gain(.3)`;
+    // Different static cutoffs on separate tracks (500 on bass, 900 on pad) do not vary on a single track.
+    await failsWith(r, piece("900"), /sound-design controls/, 2);
+    // Constant range signal produces no movement.
+    await failsWith(r, piece("sine.range(400, 400).slow(4)"), /sound-design controls/, 2);
+    // Sine and perlin sweeps vary cutoff on the pad track.
+    await passes(r, [piece("sine.range(400, 1600).slow(4)"), piece("perlin.range(400, 1600).slow(3)")], 2);
+  });
 });
 
 describe("U12–U17 (Wave 6 review): guide tones per bar, triplet lines, the kick's shuffle, modal 3rds, arrivals", () => {
@@ -567,6 +770,76 @@ describe("U12–U17 (Wave 6 review): guide tones per bar, triplet lines, the kic
       /in `chords`, bar 1 has 0 beats of 3 even notes/,
       4,
     );
+    // `firstShortCount` reports the first short bar's own beat count (not the global minimum across later bars).
+    await failsWith(
+      custom("tuplets-every-bar", { track: "chords" }),
+      ballad('.struct("<[[x x x] [x x x] x x] [x x x x]>")'),
+      /in `chords`, bar 1 has 2 beats of 3 even notes/,
+      2,
+    );
+    // Track list formats each track individually with `trackWord`, never wrapped in one backtick span.
+    await failsWith(
+      custom("tuplets-every-bar", { track: ["piano", "hats"] }),
+      'kick: s("bd ~ bd ~")',
+      /nothing plays in `piano` or `hats`/,
+      2,
+    );
+  });
+
+  test("control-set silencers, blockedSweep in anyOf, and CONTROL_WORDS", async () => {
+    const anyOf = custom("control-set", {
+      anyOf: [
+        { control: "lpenv", not: 0 },
+        { control: "vib", above: 0 },
+        { control: "phaserrate", above: 0 },
+        { control: "tremolosync", above: 0 },
+        { control: "lprate", above: 0 },
+        { control: "lpdepth", above: 0 },
+        { control: "drive", above: 0.5 },
+        { control: "wtenv", not: 0 },
+        { control: "wt", varies: true },
+        { control: "fmh", above: 0 },
+      ],
+    });
+    // `lpenv` in `anyOf` uses `blockedSweep` (clamped at 20 kHz) and allows negative envelopes with `not: 0`.
+    await failsWith(anyOf, 'mel: note("c4*4").s("sawtooth").lpf(20000).lpenv(2)', /cutoff.*cannot move/, 1);
+    await passes(anyOf, ['mel: note("c4*4").s("sawtooth").lpf(800).lpenv(-3)'], 1);
+    // `vib` is silenced on `sbd` and noise sounds.
+    await failsWith(anyOf, 'kick: s("sbd*4").vib(5)', /`sbd` has no vibrato/, 1);
+    for (const noise of ["white", "pink", "brown", "crackle"]) {
+      await failsWith(anyOf, `fx: s("${noise}*4").vib(5)`, /noise has no pitch to bend/, 1);
+    }
+    // Negative depth silences phaser and tremolo.
+    await failsWith(
+      anyOf,
+      'mel: note("c4*4").s("sawtooth").phaser(2).phaserdepth(-0.5)',
+      /phaser has no depth/,
+      1,
+    );
+    await failsWith(
+      anyOf,
+      'mel: note("c4*4").s("sawtooth").tremolosync(4).tremolodepth(-0.5)',
+      /tremolo has no depth/,
+      1,
+    );
+    // Non-positive cutoff silences lprate, lpdepth, drive.
+    await failsWith(anyOf, 'mel: note("c4*4").s("sawtooth").lpf(0).lprate(1)', /no filter for it to move/, 1);
+    await failsWith(
+      anyOf,
+      'mel: note("c4*4").s("sawtooth").lpf(-10).lpdepth(0.5)',
+      /no filter for it to move/,
+      1,
+    );
+    await failsWith(
+      anyOf,
+      'mel: note("c4*4").s("sawtooth").lpf(0).ftype("ladder").drive(2)',
+      /no filter for it to drive/,
+      1,
+    );
+    // CONTROL_WORDS for wt, wtenv, fmh appear in muted/matched details.
+    await failsWith(anyOf, 'mel: note("c4*4").s("sawtooth").wtenv(1)', /the wavetable envelope is set/, 1);
+    await failsWith(anyOf, 'mel: note("c4*4").s("sawtooth").wt("<0 1>")', /the wavetable position is set/, 2);
+    await failsWith(anyOf, 'mel: note("c4*4").s("sawtooth").fmh(2)', /the FM ratio is set/, 1);
   });
 
   test("swung-offbeats on the kick (U13.L06): a straight kick under swung hats does not shuffle", async () => {
@@ -580,6 +853,31 @@ describe("U12–U17 (Wave 6 review): guide tones per bar, triplet lines, the kic
       2,
     );
     await passes(r, [code(".swingBy(1/3, 4)"), code(".swing(4)"), code(".swingBy(1/3, 4).gain(.9)")], 2);
+  });
+
+  test("swung-offbeats with minSyncopation (J3.L03 Make): requires both swung offbeats and syncopation", async () => {
+    const r = custom("swung-offbeats", { track: "chords", min: 3, minSyncopation: 3 });
+    const base = 'setcpm(144/4)\nchords: chord("<Cm7 F7 Bb^7 Bb^7>").dict("lefthand").anchor("a4").voicing()';
+    await passes(
+      r,
+      [
+        `${base}.struct("x ~ ~ x ~ ~ ~ ~").swingBy(1/3, 4).s("rhodes")`,
+        `${base}.early(1/8).swingBy(1/3, 4).s("rhodes")`,
+      ],
+      4,
+    );
+    await failsWith(
+      r,
+      `${base}.swingBy(1/3, 4).struct("x ~ ~ x ~ ~ ~ ~").s("rhodes")`,
+      /divides its beat 1:1, straight/,
+      4,
+    );
+    await failsWith(
+      r,
+      `${base}.struct("x*8").swingBy(1/3, 4).s("rhodes")`,
+      /0 syncopated note\(s\).*at least 3/,
+      4,
+    );
   });
 
   test("swing ratio [1.45, 2.4] takes the lighter `.swingBy(.2, 4)` (U11.L07, 1.5:1)", async () => {
@@ -677,6 +975,12 @@ describe("U12–U17 (Wave 6 review): guide tones per bar, triplet lines, the kic
     await failsWith(r, code("[A E]"), /the last chord that sounds is E, in bar 8/, 8, Am);
     await failsWith(r, code("Am"), /is Am/, 8, Am);
     await passes(r, [code("A"), code("A", "[2#@3 ~]"), code("[E A]"), code("[Dm A]")], 8, Am);
+    // colour-phrase Picardy: A7alt is a dominant seventh and pulls towards D.
+    const picardy = { rule: "custom", fn: "colour-phrase", params: { home: "Am", picardy: true } };
+    const phrase = (last: string) =>
+      `setcpm(96/4)\nchords: chord("<Am Dm F E Am Dm E ${last}>").voicing().s("piano")\nbass: chord("<Am Dm F E Am Dm E ${last}>").rootNotes(2).s("ebass")\nmel: n("<[0 2 4 2] [3 2 1 0] [5 4 2 0] [4 2 1 ~] [0 2 4 2] [3 2 1 0] [4 2 1 ~] [0 ~ ~ ~]>").scale("A4:minor").s("piano")`;
+    await failsWith(picardy, phrase("A7alt"), /seventh pulls towards D/, 8, Am);
+    await passes(picardy, [phrase("A")], 8, Am);
   });
 
   test("key-change at the last chorus (U17.L02, U17.CP): music that never changes key has no lift", async () => {

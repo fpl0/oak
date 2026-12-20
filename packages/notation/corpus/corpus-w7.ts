@@ -801,7 +801,7 @@ bass: arrange([8, chord(A)], [8, chord(A)], [8, chord(B)], [8, chord(A3)]).rootN
     key: key("E", "minor"),
     staff: "bass",
     showGrouping: true,
-    expect: { meter: "3+2/4", voices: { S1: "E2:4 r:2 E2:4 r:4 | A2:4 r:2 A2:4 r:4" } },
+    expect: { meter: "3+2/4", voices: { S1: "E2:4 r:4 r:4 E2:4 r:4 | A2:4 r:4 r:4 A2:4 r:4" } },
   },
   {
     name: "375 5/4 as 3+2: a half note on beat 3 is tied over the group boundary",

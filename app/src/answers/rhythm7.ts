@@ -231,6 +231,9 @@ export function lanesReport(
   const line = (r: TapReport, label: string) => {
     const T = r.pairs.length + r.missed.length;
     const off = Math.round(r.result.offsetMs);
+    const count = r.pairs.length + r.extra.length;
+    if (r.missed.length && r.extra.length)
+      return `${label}: ${r.pairs.length} of ${T}, ${count} ${count === 1 ? "tap" : "taps"} played`;
     return `${label}: ${r.pairs.length} of ${T}${r.extra.length ? `, ${r.extra.length} extra` : ""}${Math.abs(off) > 25 ? `, ${offsetWords(off)} on the whole` : ""}`;
   };
   const message = `${line(reports[0], labels[0])}. ${line(reports[1], labels[1])}.`;

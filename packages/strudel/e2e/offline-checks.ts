@@ -1,3 +1,4 @@
+import { recordPerformance } from "../../../app/src/capstone/record.ts";
 import type { BandSetup } from "../src/types.ts";
 import type {} from "./offline-test.ts";
 
@@ -278,7 +279,32 @@ const orbits = async ({ code, frozen }: { code: string; frozen: string }) => {
   };
 };
 
-export const offlineChecks = { short, c3, band, abort, concurrent, failures, bounds, orbits };
+/** One written rest, two piano attacks. The album take starts recording before the scheduler plays. */
+async function albumTiming() {
+  const w = window.__offline;
+  const code = 'mel: note("~ a4 a4").s("piano").gain(.65)';
+  const editor = await w.seed(code, null, { meter: "3/4", defaultBpm: 84 });
+  const rendered = await w.renderPiece({ code, loopBars: 1, defaultCps: 84 / 180 });
+  const played = await editor.play({ once: 1 });
+  if (!played.ok) throw new Error(JSON.stringify(played.diagnostics));
+  const live = await w.capture(0, 1);
+  editor.stop();
+  const take = await recordPerformance(w.oak, editor, 1);
+  const first = (samples: Float32Array) => samples.findIndex((v) => Math.abs(v) > 0.002) / w.ctx.sampleRate;
+  const firstInFile = async (blob: Blob) =>
+    first((await w.ctx.decodeAudioData(await blob.arrayBuffer())).getChannelData(0));
+  // Allow the stop ramp and analyser window to clear.
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  return {
+    live: first(live.left),
+    exported: await firstInFile(rendered.wavBlob()),
+    saved: await firstInFile(take.blob),
+    mime: take.mime,
+    after: w.oak.master.level().peak,
+  };
+}
+
+export const offlineChecks = { short, c3, band, abort, concurrent, failures, bounds, orbits, albumTiming };
 declare global {
   interface Window {
     __offlineChecks: typeof offlineChecks;

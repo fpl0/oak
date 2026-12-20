@@ -3,28 +3,54 @@
 // the generators print), taps (`gradeTaps`) and sung notes (`gradeSung`) from @oak/pitch.
 import type {
   Answer,
+  Degree,
   Diagnostic,
   FamilyDef,
   KeySpec,
   LearnerProfile,
   LevelParams,
+  MeterId,
   SingMode,
   SingTolerance,
   TapTolerance,
   Trial,
   TrialResult,
 } from "@oak/content-kit";
-import type { SungTarget } from "@oak/pitch";
-import { euclid, parseRN, rnToChord } from "@oak/theory";
-import { parsePc } from "./kernel.ts";
+import { degreeSequenceCredit, rat } from "@oak/content-kit";
+import type { SungTarget, TapResult } from "@oak/pitch";
+import {
+  barPosition,
+  euclid,
+  METERS,
+  parseChordWithBass,
+  parseRN,
+  rnToChord,
+  spelledPitchClass,
+} from "@oak/theory";
+import { degreeSemis, parsePc, spellMidi } from "./kernel.ts";
 import { parseMiniCode } from "./mini.ts";
 import { pitch } from "./pitch-seam.ts";
 import type { TrialResponse } from "./types.ts";
 
-/** A trial result with the sung accuracy a `DrillTrialRecord.centsError` stores (production trials only). */
+/** The pad shows the matches the grader actually used, on the clock the learner heard. */
+interface TapStats {
+  key?: string;
+  matched: number;
+  total: number;
+  extra: number;
+  meanOffsetMs: number | null;
+  /** Only present when some taps and targets both went unmatched. */
+  spacing?: TapResult["spacing"];
+  /** Whole take shifted with consistent spacing, even when the matcher paired adjacent hits. */
+  startShift?: "early" | "late";
+}
+
+/** Trial feedback. The wire record stores the raw taps and the sung accuracy. */
 export interface DrillTrialResult extends TrialResult {
   /** Mean |cents| of the graded sung notes; `null` when nothing was sung. */
   centsError?: number | null;
+  /** One entry per tap lane, in trial order (one on a single pad). */
+  tapStats?: TapStats[];
   /** The response was skipped (`Shift+S`): no evidence, no penalty. */
   skipped?: boolean;
 }
@@ -54,22 +80,73 @@ export function normalizeAnswerText(text: string): string {
       .replace(/\s+/g, " ")
   );
 }
+/** Normalizes uppercase flat letters after a note letter (`EB` → `Eb`, `BB` → `Bb`, `EB4` → `Eb4`, `BBm` → `Bbm`) while preserving bare `B` and English words. */
+const normalizeUpperNoteFlat = (s: string): string =>
+  s.replace(
+    /^([A-Ga-g])(B{1,2})(?=$|\s|-?\d|m(?:aj|in|Maj)?(?=$|\s|\d|[b#^+-])|M(?:\d|aj)|(?:dim|aug|sus|add)(?=$|\s|\d)|o(?=$|\s|\d)|[ø^∆+/]|-(?=$|\s|\d|\^))/,
+    (_, l: string, f: string) => `${l}${f.toLowerCase()}`,
+  );
+
+/** Roman numeral tokens (e.g. I, iv, viio, bVI, V7): case carries chord quality and stays strict. */
+const ROMAN_NUMERAL_RE = /^(?:[#b])?(?:iii|ii|iv|i|vii|vi|v)(?:[oø]|7|6|64|65|43|42)?$/i;
+const CADENCE_ACRONYMS = new Set(["PAC", "IAC", "HC", "DC", "PC"]);
+
+/** Whether a normalized fact-card answer is a plain English word/phrase or cadence acronym whose case is free. */
+function isCaseFreeFact(a: string): boolean {
+  if (a.startsWith(".") || /[()]/.test(a)) return false;
+  if (ROMAN_NUMERAL_RE.test(a)) return false;
+  if (CADENCE_ACRONYMS.has(a)) return true;
+  if (/^[A-G](?:#{1,2}|b{1,2})?$/.test(a)) return false;
+  if (/^[A-G]/.test(a) && parseChordWithBass(a) !== null) return false;
+  if (a.includes(" ")) return true;
+  return /^[a-z]{2,}(?:-[a-z]+)*$/i.test(a);
+}
+
 /** Note-name answers ignore the case of the letter: "eb", "Eb" and "E♭" are the same answer. */
 function sameText(expected: string, got: string, kind: string | undefined): boolean {
   const a = normalizeAnswerText(expected);
   const b = normalizeAnswerText(got);
   if (a === b) return true;
+  if (kind === "free") return a.replace(/\s+/g, "").toLowerCase() === b.replace(/\s+/g, "").toLowerCase();
+  // Spelled-out names can start with a capital. Keep quality letters and Strudel strings case sensitive.
+  if (kind === "interval" && /^[a-z]{3}/i.test(a)) return a.toLowerCase() === b.toLowerCase();
+  if (kind === "fact") {
+    if (ROMAN_NUMERAL_RE.test(a)) return false;
+    if (isCaseFreeFact(a)) return a.toLowerCase() === b.toLowerCase();
+  }
   // Only a note letter's case is free: "m3" and "M3" (minor and major 3rd) stay different answers.
-  if ((kind === "note" || kind === "key") && /^[a-g]/i.test(a) && /^[a-g]/i.test(b)) {
-    const cap = (s: string): string => (s.length > 0 ? s[0]?.toUpperCase() + s.slice(1) : s);
+  if (
+    (kind === "note" || kind === "fact" || kind === "key" || kind === "lead-sheet") &&
+    /^[a-g]/i.test(a) &&
+    /^[a-g]/i.test(b)
+  ) {
+    const cap = (s: string): string => {
+      const f = normalizeUpperNoteFlat(s);
+      return f.length > 0 ? f[0]?.toUpperCase() + f.slice(1) : f;
+    };
     return (
       cap(a).replace(/ (major|minor)$/i, (m) => m.toLowerCase()) ===
       cap(b).replace(/ (major|minor)$/i, (m) => m.toLowerCase())
     );
   }
+  if (kind === "chord") {
+    const capRoot = (s: string): string =>
+      s
+        .replace(
+          /^([a-gA-G])(B{1,2})?/,
+          (_, c: string, f?: string) => `${c.toUpperCase()}${f ? f.toLowerCase() : ""}`,
+        )
+        .replace(
+          /\/([a-gA-G])(B{1,2})?(?=[^/]*$)/,
+          (_, c: string, f?: string) => `/${c.toUpperCase()}${f ? f.toLowerCase() : ""}`,
+        );
+    const ca = parseChordWithBass(capRoot(a));
+    const cb = parseChordWithBass(capRoot(b));
+    if (ca && cb) return ca.root === cb.root && ca.quality === cb.quality && ca.bass === cb.bass;
+  }
   if (kind === "pc") {
     try {
-      return parsePc(a).pc === parsePc(b).pc;
+      return parsePc(normalizeUpperNoteFlat(a)).pc === parsePc(normalizeUpperNoteFlat(b)).pc;
     } catch {
       return false;
     }
@@ -121,18 +198,19 @@ export function splitTyped(
 function positional<T>(
   expected: readonly T[],
   got: readonly T[] | undefined,
-  same: (a: T, b: T) => boolean,
+  same: (a: T, b: T, index: number) => boolean,
 ): { credit: number; firstMiss: number } {
   if (!got || expected.length === 0) return { credit: 0, firstMiss: 0 };
   let hits = 0;
   let firstMiss = -1;
   expected.forEach((e, i) => {
     const g = got[i];
-    if (g !== undefined && same(e, g)) hits++;
+    if (g !== undefined && same(e, g, i)) hits++;
     else if (firstMiss < 0) firstMiss = i;
   });
   // Extra answers beyond the expected length cost like misses.
   const denom = Math.max(expected.length, got.length);
+  if (firstMiss < 0 && got.length > expected.length) firstMiss = expected.length;
   return { credit: hits / denom, firstMiss };
 }
 
@@ -146,6 +224,42 @@ export function sameEuclid(a: readonly number[], b: readonly number[] | undefine
   } catch {
     return false;
   }
+}
+
+/**
+ * A listening observation on a completed degree-pad dictation. Use scale
+ * positions, not semitone distances. The pad doesn't specify octaves, so
+ * with a wrapped, chromatic or ambiguous line say only which slots differ.
+ * The observation never changes positional credit or a confusion pair.
+ */
+export function degreeLineReading(trial: Trial<Answer>, given: readonly Degree[] | undefined) {
+  const want = trial.expected.degrees;
+  const steps = trial.params.steps;
+  if (
+    trial.family !== "fam.mel.dictation" ||
+    !want ||
+    !given ||
+    want.length < 3 ||
+    given.length !== want.length ||
+    !Array.isArray(steps) ||
+    steps.length !== want.length ||
+    !want.every((d, i) => /^[1-7]$/.test(d) && steps[i] === Number(d) - 1) ||
+    !given.every((d) => /^[1-7]$/.test(d))
+  )
+    return null;
+  const offsets = given.map((d, i) => Number(d) - Number(want[i]));
+  const shift = offsets[0];
+  if (shift === undefined || offsets.every((x) => x === 0)) return null;
+  let sameContour = true;
+  for (let i = 1; i < want.length; i++) {
+    const expectedMove = degreeSemis(want[i] as Degree) - degreeSemis(want[i - 1] as Degree);
+    const givenMove = degreeSemis(given[i] as Degree) - degreeSemis(given[i - 1] as Degree);
+    // At a tritone or beyond, nearest-octave playback can move the other way.
+    if (Math.abs(expectedMove) >= 6 || Math.abs(givenMove) >= 6) return null;
+    if (Math.sign(expectedMove) !== Math.sign(givenMove)) sameContour = false;
+  }
+  if (shift && offsets.every((x) => x === shift)) return { degreeShape: "shift", degreeShift: shift };
+  return { degreeShape: sameContour ? "contour" : "different" };
 }
 
 /**
@@ -179,29 +293,67 @@ export function gradeAnswer(
     const g = [...(got.choice ?? fromGrouping ?? [])].sort();
     const ok = e.length === g.length && e.every((x, i) => x === g[i]);
     scores.push(ok ? 1 : 0);
-    if (!ok) note(e.join("+"), g.join("+") || "—");
+    if (!ok) {
+      // The history stores one pair across levels. A “2” in 12/8 is the
+      // last third of beat one, while on the early grid it means beat two.
+      // An early bass on c3 is the & of 2 in eighths and the a of 1 in sixteenths.
+      const prefix =
+        trial.params.ui === "grid" && trial.params.meter === "12/8"
+          ? "12/8:"
+          : trial.family === "fam.rhy.groove-lock" && trial.params.ui === "click-cell"
+            ? `${String(trial.params.stepsPerBar)}:`
+            : "";
+      note(prefix + e.join("+"), g.length ? prefix + g.join("+") : "—");
+    }
   }
   const seq = <T extends string | number>(
+    field: string,
     e: readonly T[] | undefined,
     g: readonly T[] | undefined,
-    same: (a: T, b: T) => boolean = (a, b) => a === b,
+    same: (a: T, b: T, index: number) => boolean = (a, b) => a === b,
   ): void => {
     if (!e) return;
     const r = positional(e, g, same);
-    scores.push(r.credit);
+    scores.push(field === "degrees" ? degreeSequenceCredit(trial, e.length, r.credit) : r.credit);
     if (r.credit < 1) {
       const i = Math.max(0, r.firstMiss);
-      note(String(e[i] ?? "—"), String(g?.[i] ?? "—"));
+      const target = e[i];
+      const given = g?.[i];
+      // Only a substitution is a confusion. A missing or extra note still costs
+      // credit, but it does not form a pair to practise or send to the tutor.
+      if (target !== undefined && given !== undefined) confusion ??= [String(target), String(given)];
+      diagnostics.push({
+        ...wrong(String(target ?? "—"), String(given ?? "—"), {
+          field,
+          ...(field === "degrees" ? degreeLineReading(trial, got.degrees) : null),
+          expectedCount: e.length,
+          givenCount: g?.length ?? 0,
+        }),
+        where: { slot: i + 1 },
+      });
     }
   };
-  seq(exp.degrees, got.degrees);
-  seq(exp.qualities, got.qualities);
+  seq("degrees", exp.degrees, got.degrees);
+  seq("qualities", exp.qualities, got.qualities);
   const rnKey = keyParam(trial.params.key);
-  seq(exp.rn, got.rn, (a, b) => sameRnAnswer(a, b, rnKey));
-  seq(exp.text, splitTyped(exp.text, got.text), (a, b) => sameText(a, b, textKind));
+  seq("rn", exp.rn, got.rn, (a, b) => sameRnAnswer(a, b, rnKey));
+  const typed = splitTyped(exp.text, got.text);
+  const stripCircleWord = (t: string): string =>
+    trial.family === "fam.key.circle" && textKind === "note"
+      ? t.trim().replace(/(?:\s+(?:major|minor|key))+$/i, "")
+      : t;
+  const pitchClassOnly =
+    textKind === "note" && exp.text !== undefined && exp.text.every((e) => !/\d$/.test(e.trim()));
+  const text = typed?.map((t) => {
+    const cleaned = stripCircleWord(t);
+    return pitchClassOnly ? (spelledPitchClass(cleaned) ?? cleaned) : cleaned;
+  });
+  seq("text", exp.text, text, (a, b, i) =>
+    sameText(a, b, textKind === "lead-sheet" ? (i === 0 ? "chord" : "note") : textKind),
+  );
   if (exp.midi) {
     const pcOnly = trial.params.pcOnly === true;
-    seq(exp.midi, got.midi, (a, b) => (pcOnly ? (((a - b) % 12) + 12) % 12 === 0 : a === b));
+    seq("midi", exp.midi, got.midi, (a, b) => (pcOnly ? (((a - b) % 12) + 12) % 12 === 0 : a === b));
   }
   if (exp.grouping) {
     // The sequence of group sizes; a rotation is another grouping (2+2+3 is not 3+2+2).
@@ -224,7 +376,7 @@ export function gradeAnswer(
   if (exp.stages) {
     for (const [stage, e] of Object.entries(exp.stages)) {
       const g = got.stages?.[stage as keyof typeof exp.stages];
-      seq(e as string[], g as string[] | undefined, (a, b) =>
+      seq(stage, e as string[], g as string[] | undefined, (a, b) =>
         stage === "rn" ? sameRnAnswer(a, b, rnKey) : normalizeAnswerText(a) === normalizeAnswerText(b),
       );
     }
@@ -249,6 +401,32 @@ export function gradeAnswer(
 }
 
 // --- taps ---------------------------------------------------------------------------------------
+
+function tapStats(result: TapResult, taps: readonly number[], targets: readonly number[]): TapStats {
+  // gradeTaps returns indices into sorted inputs, even after allowing for a
+  // common offset. Keep the original times here so the words match the marks.
+  const played = [...taps].sort((a, b) => a - b);
+  const expected = [...targets].sort((a, b) => a - b);
+  const matched = result.pairs.length;
+  const sum = result.pairs.reduce((n, [i, j]) => n + ((played[j] as number) - (expected[i] as number)), 0);
+  let startShift: TapStats["startShift"];
+  if (!result.pass && matched < expected.length && played.length === expected.length && played.length >= 3) {
+    // Give a direction only if every attack is on the same side by at least
+    // 60 ms and the entire spread is small enough to rule out a change of pace.
+    const offsets = played.map((t, i) => (t - (expected[i] as number)) * 1000);
+    const min = Math.min(...offsets);
+    const max = Math.max(...offsets);
+    if (max - min <= 45) startShift = min >= 60 ? "late" : max <= -60 ? "early" : undefined;
+  }
+  return {
+    matched,
+    total: expected.length,
+    extra: result.extra.length,
+    meanOffsetMs: matched ? (sum * 1000) / matched : null,
+    ...(result.spacing ? { spacing: result.spacing } : {}),
+    ...(startShift ? { startShift } : {}),
+  };
+}
 
 /**
  * Tap trials store `params.tapTargets`: seconds from the start of the response window (for an echo, the
@@ -288,11 +466,28 @@ export function gradeTapTrial(
       ...tol,
       windowMs: pitch.tapWindowMs(Number.isFinite(ioi) ? ioi * 1000 : 500, trial.level, levels, profile),
     };
-    const r = pitch.gradeLaneTaps(response.lanes, lanes, laneTol, profile, { level: trial.level, levels });
-    return { ...base, credit: r.score, correct: r.pass, diagnostics: r.diagnostics };
+    const hands = response.lanes;
+    const r = pitch.gradeLaneTaps(hands, lanes, laneTol, profile, { level: trial.level, levels });
+    return {
+      ...base,
+      credit: r.score,
+      correct: r.pass,
+      diagnostics: r.diagnostics,
+      tapStats: r.lanes.map((lane, i) => ({
+        ...tapStats(lane, hands[i] ?? [], lanes[i]?.targets ?? []),
+        key: lane.key,
+      })),
+    };
   }
-  const res = pitch.gradeTaps(response.taps ?? [], targets, tol, profile, { level: trial.level, levels });
-  return { ...base, credit: res.score, correct: res.pass, diagnostics: res.diagnostics };
+  const taps = response.taps ?? [];
+  const res = pitch.gradeTaps(taps, targets, tol, profile, { level: trial.level, levels });
+  return {
+    ...base,
+    credit: res.score,
+    correct: res.pass,
+    diagnostics: res.diagnostics,
+    tapStats: [tapStats(res, taps, targets)],
+  };
 }
 
 /** The two lanes a two-hand tap trial asks for (`params.tapLanes`: label, key, targets in seconds), or null. */
@@ -348,7 +543,7 @@ export function gradeSungTrial(
 // --- code answers -------------------------------------------------------------------------------
 
 /**
- * A code answer: the learner's string is parsed with the pattern model (`parseMiniCode`) and its onsets
+ * A code answer: use the events played by Strudel (the mini reader for generated staff text) and compare onsets
  * (and pitches, when the trial has them) are compared with the expected events of `params.answerTrack`.
  * `answer.midi` is accepted too: the app may evaluate the code with the grader and send the pitches.
  */
@@ -363,7 +558,9 @@ export function gradeCodeTrial(trial: Trial<Answer>, response: TrialResponse): D
     .map((e) => ({ t: e.onset[0] / e.onset[1] - fromBar, midi: e.midi }));
   const text = response.answer?.text?.[0];
   let got: { t: number; midi: number | null }[] | null = null;
-  if (text !== undefined) {
+  if (response.performed !== undefined) {
+    got = response.performed;
+  } else if (text !== undefined) {
     const parsed = parseMiniCode(text, bars, trial.params.answerKey as never);
     if (!parsed.ok) {
       return {
@@ -378,7 +575,11 @@ export function gradeCodeTrial(trial: Trial<Answer>, response: TrialResponse): D
     got = parsed.events;
   } else if (response.answer?.midi) {
     const midis = response.answer.midi;
-    got = target.map((t, i) => ({ t: t.t, midi: midis[i] ?? null }));
+    const lastT = target.length > 0 ? Math.max(...target.map((t) => t.t)) : 0;
+    got = [
+      ...target.map((t, i) => ({ t: t.t, midi: midis[i] ?? null })),
+      ...midis.slice(target.length).map((midi, i) => ({ t: lastT + (i + 1) / 4, midi })),
+    ];
   }
   if (!got) return { ...base, credit: 0, correct: false, diagnostics: [wrong("code", "—")] };
   const pitched = target.some((t) => t.midi !== null);
@@ -388,27 +589,47 @@ export function gradeCodeTrial(trial: Trial<Answer>, response: TrialResponse): D
   for (const e of target) want.set(key(e), (want.get(key(e)) ?? 0) + 1);
   let hits = 0;
   const diagnostics: Diagnostic[] = [];
+  let extra: (typeof got)[number] | undefined;
   for (const e of got) {
     const k = key(e);
     const n = want.get(k) ?? 0;
     if (n > 0) {
       hits++;
       want.set(k, n - 1);
-    }
+    } else if (!extra || e.t < extra.t) extra = e;
   }
   const f1 = target.length + got.length === 0 ? 1 : (2 * hits) / (target.length + got.length);
-  if (hits < target.length)
+  // Keep the score over the whole passage, but give a learner somewhere concrete to begin.
+  // Sort by onset, even when the mini-notation parser returned events in track order.
+  const meterId = trial.params.meter as MeterId;
+  const meter = METERS[meterId] ?? METERS["4/4"];
+  const noteKey = keyParam(trial.params.key);
+  const mark = (e: { t: number; midi: number | null }, missing: boolean) => {
+    const { bar, beat, label } = barPosition(rat(Math.round(e.t * 960), 960), meter);
+    const where = { bar, beat, beatLabel: label };
+    const name = e.midi === null ? "rest" : spellMidi(e.midi, noteKey ?? null).name;
     diagnostics.push({
-      id: pitched ? "melody.missing-note" : "rhythm.missing",
+      id: pitched
+        ? missing
+          ? "melody.missing-note"
+          : "melody.extra-note"
+        : missing
+          ? "rhythm.missing"
+          : "rhythm.extra",
       severity: "error",
-      params: { n: target.length - hits },
+      where,
+      params: {
+        n: (missing ? target : got).length - hits,
+        ...(pitched ? { [missing ? "exp" : "got"]: name } : {}),
+        bar,
+        beatLabel: `beat ${label}`,
+      },
     });
-  if (hits < got.length)
-    diagnostics.push({
-      id: pitched ? "melody.extra-note" : "rhythm.extra",
-      severity: "error",
-      params: { n: got.length - hits },
-    });
+  };
+  const missing = target.filter((e) => (want.get(key(e)) ?? 0) > 0).sort((a, b) => a.t - b.t)[0];
+  if (missing && (!extra || missing.t <= extra.t)) mark(missing, true);
+  if (extra) mark(extra, false);
+  if (missing && extra && missing.t > extra.t) mark(missing, true);
   return { ...base, credit: f1, correct: f1 >= 0.999, diagnostics };
 }
 

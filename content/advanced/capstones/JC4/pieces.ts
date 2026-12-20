@@ -4,8 +4,9 @@
 //   - The host's plain setting: the song's tempo line, its chart as one `changes` string (a bar a step, two chords in
 //     a bracket), a bass on the roots and the Rhodes on the default dictionary, the melody layer untouched.
 //   - Devices, each placed where the tune agrees (evaluated): a tritone sub for the C7 of bar 14 (G♭7 resolving down a half
-//     step to the F∆7 of bar 15; the tune's A there is G♭7's ♯9), a backdoor into bar 31 (B♭m7 E♭7 for the Gm7 C7 of bar 30), a passing F♯°7 on
-//     beat 4 of bar 31 under the held F, climbing F, F♯, G into the Gm7 of bar 32.
+//     step to the F6 of bar 15; the tune's A there is G♭7's ♯9, voiced below E4 so B♭3 sits cleanly under A4), a backdoor into bar 16 (B♭m7 E♭7 on beats 3–4 of bar 15
+//     under the held F4, resolving to F6 in bar 16), a passing F♯°7 on beat 4 of bar 31 under the held F (voiced below E4 without F♯4 clashing), climbing F, F♯, G
+//     into the Gm7 of bar 32.
 //   The chart's own Em7 A7 → Dm7 is a secondary ii–V: the host passes the song's chart (`GradeContext.songForm`), so
 //   `device-count` counts only bars whose roots the learner changed (W7 gate). Two devices of the learner's fail.
 import type { SongDef } from "@oak/content-kit";
@@ -48,7 +49,7 @@ export function georgiaSetting(o: GeorgiaSetting = {}): string {
     `const changes = "<${(o.changes ?? chartChanges(song)).join(" ")}>"`,
     "",
     o.bass ?? `bass: chord(changes).rootNotes(2).s("upright").lpf(900)`,
-    `chords: chord(changes)${o.chords ?? '.voicing().s("rhodes").gain(.6)'}`,
+    `chords: chord(changes)${o.chords ?? '.n("1,2,3,4").anchor("e4").mode("below").voicing().s("rhodes").gain(.6)'}`,
     o.mel ?? `mel: ${melodyLayer(song)}`,
     ...(o.extra ?? []),
   ].join("\n");
@@ -57,11 +58,11 @@ export function georgiaSetting(o: GeorgiaSetting = {}): string {
 /** Bar → [the chart's chords there, the device that replaces them]. */
 export const GEORGIA_DEVICES: Readonly<Record<number, readonly [string, string]>> = {
   14: ["[Gm7 C7]", "[Gm7 Gb7]"],
-  30: ["[Gm7 C7]", "[Bbm7 Eb7]"],
-  31: ["F^7", "[F^7@3 F#o7]"],
+  15: ["[F6 Bb7]", "[F6@2 Bbm7 Eb7]"],
+  31: ["F6", "[F6@3 F#o7]"],
 };
 /** The chart with the devices of the bars given put in (all three by default). */
-export function reharmonized(bars: readonly number[] = [14, 30, 31]): string[] {
+export function reharmonized(bars: readonly number[] = [14, 15, 31]): string[] {
   const changes = chartChanges();
   for (const bar of bars) {
     const d = GEORGIA_DEVICES[bar];
@@ -80,7 +81,7 @@ export const JC4_PIECES = {
   /** The same devices on the piano, struck on every beat (the passing chord on beat 4 of bar 31 is struck too). */
   piano: georgiaSetting({
     changes: reharmonized(),
-    chords: '.voicing().struct("x x x x").s("piano").gain(.5)',
+    chords: '.n("1,2,3,4").anchor("e4").mode("below").voicing().struct("x x x x").s("piano").gain(.5)',
   }),
   /** The same devices a little slower, with the ride and the hi-hat of the jazz kit. */
   ride: georgiaSetting({
@@ -97,11 +98,14 @@ export const JC4_PIECES = {
     bass: 'bass: chord(changes).rootNotes(2).struct("x x").s("upright").lpf(900)',
   }),
   /** WRONG: two devices of the learner's own (backdoor, passing °7); the chart's own ii–V is the song's, not a third. */
-  twoOwn: georgiaSetting({ changes: reharmonized([30, 31]) }),
+  twoOwn: georgiaSetting({ changes: reharmonized([15, 31]) }),
   /** WRONG: the song as the host sets it, no device of the learner's. */
   plain: georgiaSetting(),
   /** WRONG, the right devices written, not heard: the chords line at gain 0. */
-  muted: georgiaSetting({ changes: reharmonized(), chords: '.voicing().s("rhodes").gain(0)' }),
+  muted: georgiaSetting({
+    changes: reharmonized(),
+    chords: '.n("1,2,3,4").anchor("e4").mode("below").voicing().s("rhodes").gain(0)',
+  }),
   /** WRONG: the devices in, the tune's first note moved a step (degree 3 to 4: A to B♭). */
   tuneMoved: georgiaSetting({
     changes: reharmonized(),

@@ -6,8 +6,12 @@ import type { Answer, Degree, KeySpec, LearnerProfile, ScaleMode, Trial } from "
 import { buildPiece } from "../build.ts";
 import { gradeAnswer, gradeSungTrial } from "../grade.ts";
 import {
+  chordPcs,
   degreeSemis,
   MODE_STEPS,
+  mod,
+  parsePc,
+  rnRootPc,
   SYLLABLES,
   scaleArg,
   scaleNames,
@@ -15,7 +19,7 @@ import {
   stepToMidi,
   tonicMidi,
 } from "../kernel.ts";
-import { resolutionSteps, stepsInRange, voiceProgression } from "../music.ts";
+import { closeVoices, resolutionSteps, stepsInRange, voiceProgression } from "../music.ts";
 import { atom, line, rest, seq } from "../pat.ts";
 import type { TrialResponse } from "../types.ts";
 import {
@@ -63,6 +67,33 @@ const LOOPS: Readonly<Record<"major" | "minor", { degree: Degree; quality: "maj"
     { degree: "b7", quality: "maj" },
   ],
 };
+const LOOP_VARIANTS: Readonly<Record<"major" | "minor", { degree: Degree; quality: "maj" | "min" }[][]>> = {
+  major: [
+    LOOPS.major,
+    [
+      { degree: "1", quality: "maj" },
+      { degree: "4", quality: "maj" },
+      { degree: "5", quality: "maj" },
+      { degree: "1", quality: "maj" },
+    ],
+  ],
+  minor: [
+    LOOPS.minor,
+    [
+      { degree: "1", quality: "min" },
+      { degree: "b7", quality: "maj" },
+      { degree: "4", quality: "min" },
+      { degree: "b7", quality: "maj" },
+    ],
+    [
+      { degree: "1", quality: "min" },
+      { degree: "4", quality: "min" },
+      { degree: "5", quality: "maj" },
+      { degree: "1", quality: "min" },
+    ],
+  ],
+};
+const prettyDeg = (d: Degree): string => d.replace(/^b/, "♭").replace(/^#/, "♯");
 
 /** Builds a FET trial for a mode: context + target(s), resolution, sung-resolution targets. */
 function fetTrial(ctx: GenCtx, mode: ScaleMode) {
@@ -87,7 +118,15 @@ function fetTrial(ctx: GenCtx, mode: ScaleMode) {
   let targetBar: number;
   if (loop) {
     const minor = MODE_STEPS[mode][2] === 3;
-    const chords = voiceProgression(LOOPS[minor ? "minor" : "major"], key);
+    const tonicPc = parsePc(key.tonic).pc;
+    const targetPcs = degrees.map((d) => mod(tonicPc + degreeSemis(d), 12));
+    const variants = LOOP_VARIANTS[minor ? "minor" : "major"];
+    const compat = variants.filter((prog) => {
+      const c = prog[2] as { degree: Degree; quality: "maj" | "min" };
+      const pcs = chordPcs(rnRootPc(c, key), c.quality);
+      return targetPcs.every((t) => pcs.every((p) => mod(t - p, 12) !== 1 && mod(p - t, 12) !== 1));
+    });
+    const chords = voiceProgression(ctx.rng.pick(compat.length > 0 ? compat : variants), key);
     tracks.push(
       chordTrack(
         ctx,
@@ -161,7 +200,7 @@ export const fet: Generator = {
         bars: 1,
         tracks: [stepTrack(key, 4, [line(resolutionSteps(step, key))], "piano")],
       });
-      return { code: piece.code, caption: `${d} (${SYLLABLES[d]}) and its way home`, bars: 1 };
+      return { code: piece.code, caption: `${prettyDeg(d)} (${SYLLABLES[d]}) and its way home`, bars: 1 };
     });
   },
   categorySkill(category, def) {
@@ -242,6 +281,7 @@ export const degResolve: Generator = {
     });
     const resolution = buildPiece({ bpm, bars: 1, tracks: [stepTrack(key, octave, [line(nums)], sound)] });
     const midis = nums.map((s) => stepToMidi(s, key, octave));
+    const labels = path.map((d) => (solfegeOn(ctx) ? SYLLABLES[d] : d.replace(/^b/, "♭").replace(/^#/, "♯")));
     return trialOf(
       piece,
       { degrees: path },
@@ -252,7 +292,7 @@ export const degResolve: Generator = {
         singMode: "resolution",
         singTargets: singTargets(ctx, midis, 60 / bpm, 0),
         responseAt: 2 / piece.cps,
-        prompt: `Sing ${path.map((d) => (solfegeOn(ctx) ? SYLLABLES[d] : d)).join(" ")} home`,
+        prompt: path.at(-1) === "1" ? `Sing ${labels.join(" ")} home` : `Sing ${labels.join(" down to ")}`,
         labels: solfegeOn(ctx) ? "syllables" : "numbers",
       },
       resolution,
@@ -308,7 +348,7 @@ export const tonic: Generator = {
         chordTrack(
           ctx,
           key,
-          voiced.map((v) => [v]),
+          voiced.map((v) => [{ ...v, midis: v.midis.slice(1) }]),
           { gain: 0.45 },
         ),
       );
@@ -322,17 +362,22 @@ export const tonic: Generator = {
         s: "ebass",
       });
     } else {
-      // A stepwise phrase over I–IV–V–I that ends on 1 (L1) or on 3 or 5 (L2).
+      // A stepwise phrase over I–IV–V–I that lands strong beats on chord tones and ends on 1 (L1) or 3/5 (L2).
+      let melOctave = pickOctave(ctx.rng, key, 60, 71);
       const end = ctx.category === "phrase-1" ? 0 : ctx.rng.pick([2, 4]);
-      const notes: number[] = [];
-      let cur = ctx.rng.int(0, 4);
-      for (let i = 0; i < 7; i++) {
-        notes.push(cur);
-        cur = Math.max(0, Math.min(6, cur + ctx.rng.pick([-1, 1, 1, -1, 2, -2])));
-      }
-      notes.push(end);
+      const n0 = ctx.rng.pick([0, 2, 4]);
+      const n2 = ctx.rng.pick([0, 3, 5]);
+      const n4 = ctx.rng.pick([1, 4, 6]);
+      const n6Choices = [0, 2, 4].filter((s) => s !== end);
+      const n6 = ctx.rng.pick(n6Choices);
+      const bridge = (a: number, b: number): number => {
+        if (Math.abs(a - b) === 2) return (a + b) / 2;
+        const step = a < b ? a + 1 : a > b ? a - 1 : a === 0 ? 1 : a - 1;
+        return Math.max(0, Math.min(6, step));
+      };
+      const notes = [n0, bridge(n0, n2), n2, bridge(n2, n4), n4, bridge(n4, n6), n6, end];
       lastNoteIndex = end;
-      const chords = voiceProgression(
+      const chords = closeVoices(
         [
           { degree: "1", quality: "maj" },
           { degree: "4", quality: "maj" },
@@ -340,20 +385,29 @@ export const tonic: Generator = {
           { degree: "1", quality: "maj" },
         ],
         key,
+        59,
       );
+      const maxChord = Math.max(...chords.flatMap((v) => v.midis));
+      while (Math.min(...notes.map((s) => stepToMidi(s, key, melOctave))) <= maxChord) melOctave++;
       tracks.push(chordTrack(ctx, key, [chords.slice(0, 2), chords.slice(2)], { gain: 0.4 }));
-      tracks.push(stepTrack(key, octave, [line(notes.slice(0, 4)), line(notes.slice(4))], sound));
+      tracks.push(stepTrack(key, melOctave, [line(notes.slice(0, 4)), line(notes.slice(4))], sound));
     }
     const piece = buildPiece({ bpm, bars, tracks });
     const names = scaleNames(key);
     const tonicName = names[0] as string;
     const options = ctx.rng.shuffle([tonicName, ...tonicDistractors(ctx, names, lastNoteIndex)]);
-    const base = tonicMidi(key.tonic, 3);
-    const choiceAudio = options.map((n) => {
-      const idx = names.indexOf(n);
-      const midi = base + (MODE_STEPS[mode][idx] as number);
-      return { id: n, audio: `note(${midi}).s("piano")` };
-    });
+    // Auditioning the three cards in root position made the lowest one
+    // correct every time. Choose the bottom pitch independently, then keep
+    // all three within an octave near middle C for an easy comparison.
+    const steps = options.map((n) => MODE_STEPS[mode][names.indexOf(n)] as number);
+    const bottom = ctx.rng.pick(steps);
+    const pitches = steps.map((step) => tonicMidi(key.tonic, 3) + step + (step < bottom ? 12 : 0));
+    const middle = (Math.min(...pitches) + Math.max(...pitches)) / 2;
+    const shift = Math.round((60 - middle) / 12) * 12;
+    const choiceAudio = options.map((id, i) => ({
+      id,
+      audio: `note(${(pitches[i] as number) + shift}).s("piano")`,
+    }));
     return trialOf(piece, { choice: [tonicName] }, cueOf(ctx), {
       mode: "choice",
       key,

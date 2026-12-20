@@ -1,5 +1,4 @@
-// The TutorBackend contract: what the two backends ('anthropic-api' and 'claude-cli') implement
-// and what they are handed. Re-exported from types.ts.
+// The TutorBackend contract and the redacted input passed to each provider. Re-exported from types.ts.
 import type { TutorErrorInfo } from "./errors.ts";
 import type { TutorEvent, UsageSummary } from "./events.ts";
 import type { ToolDef, ToolName } from "./tools/defs.ts";
@@ -131,6 +130,8 @@ export type Emit = (event: TutorEvent) => void;
  */
 export interface TutorBackend {
   readonly id: BackendId;
+  /** Model identity to show on status and turn events when the provider exposes it. */
+  readonly model?: string;
   available(): Promise<{ ok: boolean; reason?: string }>;
   runTurn(input: BackendTurn, emit: Emit, signal: AbortSignal): Promise<TurnOutcome>;
   runStructured<T>(
@@ -139,6 +140,8 @@ export interface TutorBackend {
   ): Promise<{ value: T; usage: UsageSummary; calls?: UsageSummary[] }>;
   /** Prime the prompt cache at session start. Optional: the CLI caches by itself. */
   warm?(input: WarmInput, signal?: AbortSignal): Promise<void>;
+  /** Abort and reap any active subprocesses on server shutdown. */
+  dispose?(): Promise<void> | void;
 }
 
 /** Conventional `available().reason` codes; the health endpoint maps them to its enum. */

@@ -4,7 +4,7 @@
 // carries the learner's own answer in words (the accidentals placed, the degree picked, what the tracker heard),
 // the step's key and its labels, and never the expected answer below the reveal.
 import type { Page, Request } from "@playwright/test";
-import { expect, stepIs, submit, test } from "./support.ts";
+import { expect, playEarTarget, stepIs, submit, test } from "./support.ts";
 import { reseedFresh, seed, setQuiet } from "./w3support.ts";
 
 test.describe.configure({ mode: "serial" });
@@ -67,6 +67,7 @@ test("an ear step on the degree pad: the nudge says which degree was picked", as
   await setQuiet(page, false);
   await page.goto("/learn/U03.L02?step=S7");
   await stepIs(page, "S7");
+  await playEarTarget(page);
   const want = await page.evaluate(
     () =>
       (globalThis as unknown as { __oakLesson: { trial(): { degrees: string[] } } }).__oakLesson.trial()
@@ -95,11 +96,47 @@ test("a sung pattern that went wrong: Ask Claude carries the cents per target, n
     sung: [60, 65, 69, 65, 60].map((midi) => ({ midi, cents: 6, credit: 1 })),
   });
   expect(r?.status).not.toBe("pass");
-  const turn = nextTurn(page);
+  const sent: string[] = [];
+  page.on("request", (req) => {
+    if (req.method() === "POST" && /\/api\/tutor\/(hint|chat)$/.test(req.url())) sent.push(req.url());
+  });
   await page.getByTestId("ask-claude").click();
+  const composer = page.getByTestId("composer");
+  await expect(composer).toBeFocused();
+  await expect(composer).toHaveValue("");
+  await page.getByTestId("suggested").getByRole("button").first().click();
+  await expect(composer).toHaveValue(/pitch/);
+  expect(sent).toHaveLength(0);
+  const turn = nextTurn(page);
+  await composer.press("Enter");
   const body = JSON.stringify(await turn);
   expect(body).toContain("pitch tracker heard");
   expect(body).toMatch(/target 3/);
   // The expected pitches (E4, G4 as MIDI or names) are not in the learner's answer.
   expect(body).not.toMatch(/\b(E4|G4)\b/);
+});
+
+test("checking by ear keeps the learner's code private across the change to a submitted answer", async ({
+  page,
+}) => {
+  await seed(page, "after U10.L08");
+  await page.goto("/learn/U10.L09?step=S2");
+  await stepIs(page, "S2");
+  await page.getByTestId("ask-claude").click();
+  const chips = page.getByTestId("context-chips");
+  await chips.locator('[data-chip="code"]').click();
+  await page.getByRole("button", { name: "Edit outlined code" }).click();
+  await page.keyboard.insertText("<[~ ~ ~ -3] [2 2 2 1] [2 2 0@2]>");
+  await page.getByTestId("check").click();
+  await expect(page.getByTestId("step-feedback")).toHaveAttribute("data-status", "pass");
+  await expect(chips.locator('[data-chip="answer"]')).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByTestId("suggested")).toContainText(/remaining difference in bar 1/);
+  await chips.locator('[data-chip="result"]').click();
+  await expect(page.getByTestId("suggested")).not.toContainText("bar 1");
+  const turn = nextTurn(page);
+  await page.getByTestId("composer").fill("How can I practise this?");
+  await page.getByTestId("composer").press("Enter");
+  const request = await turn;
+  expect(request.learnerCode).toBeUndefined();
+  expect(request.graderResult).toBeUndefined();
 });

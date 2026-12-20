@@ -376,4 +376,14 @@ describe("scraps backup round-trip", () => {
     expect(items).toHaveLength(4);
     expect(items.every((x) => x.sketchVersion === 2 && x.reviewBeforeRun === true)).toBe(true);
   });
+
+  test("saving a scrap from an imported sketch propagates reviewBeforeRun and persists review_before_run", async () => {
+    const s = await sketch(a);
+    const app = await importBackup();
+    const saved = await save(app, { ...LESSON, sourceKind: "sketch", sourceRef: `${s.id}@1` });
+    expect(saved.reviewBeforeRun).toBe(true);
+    expect(new ScrapsRepo(b.server.deps.db).get(saved.id)?.review_before_run).toBe(1);
+    const listed = (await list(app, "?origin=saved")).find((x) => x.id === saved.id);
+    expect(listed).toEqual(saved);
+  });
 });

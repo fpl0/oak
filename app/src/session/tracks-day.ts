@@ -145,9 +145,11 @@ export function isSideOffer(o: Pick<TrackOffer, "trackId" | "next">): boolean {
 
 /** "J1.L03 The Major ii–V–I": the id, then the title (said once when the title already starts with the id). */
 export function sessionLabel(mapItemId: string | null, title: string): string {
-  if (!mapItemId || title.startsWith(mapItemId)) return title;
-  if (/^[A-Z][A-Z0-9-]*\.S\d+$/.test(mapItemId) || /^GYM\./.test(mapItemId)) return title;
-  return `${mapItemId} ${title}`;
+  const clean = title.trim();
+  if (!mapItemId || clean.startsWith(mapItemId)) return clean;
+  if (!clean) return mapItemId;
+  if (/^[A-Z][A-Z0-9-]*\.S\d+$/.test(mapItemId) || /^GYM\./.test(mapItemId)) return clean;
+  return `${mapItemId} ${clean}`;
 }
 
 const minutesText = (m: number) => `about ${Math.max(1, Math.round(m))} min`;
@@ -422,6 +424,8 @@ export interface TrackProgressItem {
   status: "locked" | "open" | "in_progress" | "released" | "passed" | "soft-passed" | "failed";
   /** "released", "open", "passed", or the gate it waits for in one line. */
   line: string;
+  /** Units to locate on the course map while their required lessons are still ahead. */
+  gateUnits?: string[];
 }
 
 export interface TrackProgress {
@@ -449,7 +453,7 @@ const CP_STATUS_LINE: Record<string, string> = {
   locked: "after its lessons",
   open: "open",
   passed: "passed",
-  "soft-passed": "passed",
+  "soft-passed": "continued with practice",
   failed: "open for a retake",
 };
 const CAP_STATUS_LINE: Record<string, string> = {
@@ -543,6 +547,13 @@ export function trackProgress(
       title: titleOf(c.capstoneId) || c.capstoneId,
       status: c.status,
       line: c.status === "locked" ? lockedLine(c) : (CAP_STATUS_LINE[c.status] ?? c.status),
+      ...(c.status === "locked" && opts.done
+        ? {
+            gateUnits: (TRACK_CAPSTONE_GATES.find((g) => g.capstoneId === c.capstoneId)?.requires ?? [])
+              .filter((id) => !met(id) && /\.L\d+$/.test(id))
+              .map((id) => id.split(".")[0] as string),
+          }
+        : {}),
     })),
     pace:
       month && opts.perWeek

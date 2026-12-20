@@ -39,6 +39,7 @@ const BASE = [
 const CHORDS = [
   "tb.const",
   "tb.chord",
+  "tb.anchor",
   "tb.voicing",
   "tb.rootNotes",
   "tb.struct",
@@ -56,7 +57,8 @@ const band = (form: string, chords: string, bass: string, ...lines: string[]) =>
 /** U14.L01: the riff (G G F G . B D . | F . D B G . F G in Mixolydian) and a bass that walks 5, 7 up to home. */
 const RIFF = "<[0 0 -1 0 ~ 2 4 ~] [6 ~ 4 2 0 ~ -1 0]>";
 /** U14.L02: one bar on each chord of G F C G, every strong note a chord note. */
-const ROCK_RIFF = "<[0 ~ 2 4 ~ 4 2 ~] [6 ~ 3 1 ~ 3 -1 ~] [3 ~ 5 7 ~ 5 3 ~] [4 2 0 ~ ~ ~ ~ ~]>";
+const ROCK_RIFF =
+  "<[g3 ~ b3 d4 ~ d4 b3 ~] [a3 ~ a4 a3 ~ a3 a4 ~] [c4 ~ e4 g4 ~ e4 c4 ~] [d4 b3 g3 ~ ~ ~ ~ ~]>";
 /** Old Joe Clark, the first four bars of the A part: sol la te la | sol fa mi | sol la te la | sol. */
 const OLD_JOE = "<[4 5 6 5] [4 3 2@2] [4 5 6 5] [4@2 ~@2]>";
 /** U14.L03: A . B A . F D . | B . A F . E F . in Dorian (B♭ for B in minor). */
@@ -80,12 +82,12 @@ export const U14: UnitSpec = {
     'In code the mode is one word: `.scale("G4:mixolydian")`, `"D4:dorian"`, `"F4:lydian"`, `"E4:phrygian"` (STYLE §3). The numbers do not change: `n` 6 is degree 7 on both scales, and the scale word decides which 7 that is. Each name unlocks with its lesson (`scale.mixolydian` U14.L01, `scale.dorian` U14.L03, `scale.lydian` U14.L04, `scale.phrygian` U14.L05); an earlier use is `code.locked-scale`, a misspelling (`myxolydian`) is `code.uncatalogued` and plays nothing: U14.L01 S5 pins both. Chromatic step strings (`n("6b")`) are `code.locked-tool` until U15.L01: in this unit a learner who wants ♭7 changes the scale word. Locrian is not taught in the core (`scale.locrian` unlocks at J2.L04).',
     'Keys and content check 13: the lesson\'s `key` is the scale the lesson STARTS from, so the starter of a "change the scale word" step may sit on it (U14.L01 G major, U14.L03 D minor, U14.L04 F major, U14.L05 E minor); every step that is on the mode declares it on its exercise (`key: { tonic: "G", mode: "mixolydian" }`), which is also the key its degrees, numerals and rules are read in. U14.L02 (G Mixolydian) and U14.L06 (D Dorian) start in the mode. A before-and-after example is ONE code string with a patterned scale, `.scale("<G3:major!2 G3:mixolydian!2>")`: listen items carry no key of their own, and check 13 reads only a literal `.scale("…")`.',
     "Numerals in a mode (`bun run theory diatonic G_mixolydian`; graded by degree, chroma and quality, never by string). The major-side modes are written against major, accidentals shown: G Mixolydian I ii iii° IV v vi ♭VII; F Lydian I II iii ♯iv° V vi vii. The minor-side modes are written as U10 writes minor (against the minor scale): D Dorian i ii III IV v vi° VII, where the new thing is the upper-case IV; E Phrygian i ♭II III iv v° VI vii. Probed with the real grader: `VII` for `♭VII` in Mixolydian and `II` for `♭II` in Phrygian are `harmony.rn-degree`; `iv` for `IV` in Dorian and `ii` for `II` in Lydian are `harmony.rn-case`; `♭VII` and `bVII` are one answer. The chord band prints the same numerals (a major chord on degree 2 of a Lydian key reads II, never V/V).",
-    'Grading, all of it run in modal keys for this spec. Implemented today and used by every lesson Make but the lab\'s: `degree-set` with `contains` (the colour note is in the line: "b7", "6", "#4", "b2", read in the exercise\'s key) and `contains-rn` (the colour chord is in the loop: "bVII", "IV", "II", "bII"; its detail is helpful: "iv (Gm7) is minor: IV is G major, with B"). A scale word is graded by its notes (`events`, absolute pitch) and a named chord by `pcset` per onset with the bass. PLANNED: the `mode` rule and its `anyOf` / `tonic: "declared"` fields (feature `mode.any-of`), which U14.L06\'s Make and C6 need; U14.L06\'s author says so. Three things the grader does today that authors must write around: `degree-set` `minCount` counts over the whole graded window, so a loop that plays the note once a pass already meets "twice" (no Make of this unit says "twice"); `progression` with `schema: "schema.mixolydian"` and `allowRotation` refuses F C G G, because the two I bars merge (no Make requires it); the `mode` rule counts chord notes as colour notes and wants a chord track (a riff over a bass pedal has "no G chord").',
+    "The lesson Makes teach each colour through its notes and chords. The lab combines the two in `modal-vamp`, keeping D fixed and checking the riff, the home chord and the colour on distinct strong beats. C6 uses `mode` with a free tonic and accepts a vamp over a bass pedal.",
     'The sound of each colour is the sound of its records, and the hook of every lesson is a loop in that sound: Mixolydian on the `crunch` guitar with `organ` chords and a pumping `ebass` (rock); Dorian on the `rhodes` with a `fingerbass` (funk, soul) and as a sea shanty; Lydian on a `pad` over one held bass note with a delayed piano (film, dream pop); Phrygian on the `acgtr` in a three-three-two strum (flamenco), with `crunch` and `.distort()` offered for the heavy version. Makes take the drums of `band.axis-4bar` (`tracks: ["drums"]`) and keep every pitched part in the learner\'s code, where the rules read it (AUTHORING §8 rule 5).',
     "Singing (contracts §8.3): te and la are syllables the learner has sung since U10 (do-based minor), so Mixolydian and Dorian are sung: U14.L03 sings sol la te do, the climb of Drunken Sailor's sixth bar, and U14.L06 sings do, the home note of two loops. The syllables of ♯4 and ♭2 (fi, ra) are chromatic syllables and arrive with U15.L01, so U14.L04 and U14.L05 have no sung step; their degree pads and labels show ♯4 and ♭2 as degrees of the mode, which check 14 allows (`chromatic.before-u15`: a mode's own degrees are not chromatic in that mode). Every sung step declares `fallback: \"identify\"` and never gates.",
     'Words that wait: "secondary dominant" and "five of five" (U15.L02: Lydian\'s II is "the major chord on degree 2" and is never explained as a dominant), "borrowed chord" and "modal mixture" (U16: the ♭VII here belongs to the mode, it is not borrowed), "chromatic" (U15.L01), "Ionian", "Aeolian", "Locrian" and "chord-scale" (J2.L04), "parent scale" and "relative mode" (never; U14.L06 says "the same seven notes as D major, with another home"), "avoid note" (never; say "the note that would turn it back into major"). "Vamp", "riff" and "pedal" are words the learner has (U08, U11, U06.L11). New terms: mode, Mixolydian and characteristic tone (U14.L01), Dorian (U14.L03), Lydian (U14.L04), Phrygian (U14.L05); U14.L02 and U14.L06 introduce none.',
     "Repertoire (contracts §2.8). Old Joe Clark (trad; A Mixolydian in content/repertoire) and Drunken Sailor (trad; D Dorian) are pinned in this spec as they are commonly sung, in plain values, so the lesson authors and author:repertoire work from the same notes; both entries are `verified: false` with the source still to be chosen, and the answer key of content/repertoire wins if the verified print differs. Scarborough Fair is named by contracts §2.3 for U14.L03 but is not used in a lesson step: it is in 3/4 with a dotted figure in every phrase, and the familiar Dorian tune may not be the one F. Kidson printed in 1891 (see the notes of U14.L03). It stays ladder L5 material until author:repertoire has verified an answer key.",
-    "Ear training (contracts §7.3; packages/drills catalog). `fam.key.mode` grows three levels in this unit: level 3 Dorian against minor and level 4 Mixolydian against major (both from U14.L03), level 5 all six colours (U14.L05). U14.L01, L02 and L04 therefore use fixed items on other home notes, and U14.L05 and L06 play the generator at level 5. `fam.deg.tonic` level 5 (find home in a Mixolydian or Dorian loop) is the drill behind the lab's observation; `fam.key.scale-spell` level 5 and `fam.deg.index` level 4 spell the modes and map their degrees to `n`; `fam.har.cadence` level 4 adds ♭VII–I from U14.L02; `fam.har.schema` level 5 adds the Mixolydian loop and the Dorian vamp from U14.L06. No new family is seeded and no fact deck is added.",
+    "Ear training (contracts §7.3; packages/drills catalog). `fam.key.mode` grows three levels in this unit: level 3 Dorian against minor and level 4 Mixolydian against major (both from U14.L03), level 5 all six colours (U14.L05). U14.L01, L02 and L04 therefore use fixed items on other home notes, and U14.L05 and L06 play the generator at level 5. `fam.deg.tonic` level 5 (find home in a Mixolydian or Dorian loop) is the drill behind the lab's observation; `fam.key.scale-spell` level 5 and `fam.deg.index` level 4 spell the modes and map their degrees to `n`; `fam.har.cadence` level 4 adds ♭VII–I from U14.L02; `fam.har.schema` level 5 adds the Mixolydian loop and the Dorian vamp from U14.L06. Three concept families add written practice. `fam.key.modal-note` starts with Mixolydian and adds Dorian. `fam.key.modal-colour` starts with Lydian and adds Phrygian. `fam.har.modal-chord` asks for the chord that brings out each mode in a four-bar loop.",
     'Scaffolds (AUTHORING §6): roll labels are the learner\'s choice from U11; a step where the colour note must be read sets `rollLabels: "note"` (which note moved) or `"degree"` (which degree it is). A staff that compares a mode with the scale it came from keeps that scale\'s signature, so the colour note is the one accidental on the page (U14.L01 S3: G major\'s signature and a natural sign on F; the lesson host passes `modalSignatureKey(key, "parallel")`, wave6.md §3.3). A tune in a mode is printed as folk collections print it, in the mode\'s own signature (Drunken Sailor: no sharps or flats, home on D). The unit\'s Play from the page step is U14.L03 S5: the lead sheet of Drunken Sailor, its last three bars written in code.',
     'Feedback the grader emits on U14 steps (pin what `bun run content:check <id> --verbose` prints): `melody.wrong-degree` (a line left on the old scale: "your bass plays 7 (ti); the target has b7 (te)"), `code.locked-scale`, `code.uncatalogued`, `code.locked-tool`, `code.edit-outside`, `code.unchanged`, `harmony.pcset` (a chord with a note from outside the mode), `harmony.rn-degree` and `harmony.rn-case`, `id.scale-extra` and `id.scale-missing` (the scale builder), `id.wrong` (a colour by ear), `investigate.wrong`, `melody.missing-note` / `melody.extra-note`, `rubric.unmet` (overridden with the neutral "{label}: not yet."). The grader prints degrees in ASCII (`b7`): an override that shows `{got}` and `{exp}` adds the syllables (`{gotSyl}`, `{expSyl}`).',
   ],
@@ -162,22 +164,20 @@ export const U14: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          "A riff on G Mixolydian over a bass that stays on G. It never plays the 7th, so nobody can hear which scale it is: every note of it is in G major too. Give it its colour: land on the ♭7, `n` 6 above the 5th or `n` -1 just under home, and lean on it. Then make it yours: new numbers, a new rhythm, more grit with `.distort()`.",
+          "Keep G in the bass and write a moving riff on `gtr:`. Use at least two note names, including F, the ♭7. Try `n` 6 above the fifth or -1 just below G. Let both parts sound in each half of the verse.",
         required: {
-          rule: "degree-set",
-          label: "Your riff plays the ♭7",
-          why: '`degree-set` with `contains: ["b7"]` on `gtr`, read in G Mixolydian: the starter has no degree 7 at all, and the same riff moved to G major plays F♯, which is 7, not ♭7. No `minCount`: the rule counts over the graded window, so one ♭7 per pass of the loop would already be "twice".',
+          rule: "custom",
+          label: "F in a moving riff over a bass that brings out G",
+          why: "`colour-phrase` listens for F in the guitar line and G in the bass. The riff can use any register or rhythm, and other bass notes can step away from the pedal.",
         },
-        suggestions: [
-          "every note from G Mixolydian (`in-key`, `minRatio: 1`: an F♯ breaks it)",
-          'the riff ends on 1 (`ends-on-degree`, `degrees: ["1"]`)',
-        ],
+        suggestions: ["Keep every note in G Mixolydian.", "Try ending the guitar riff on G."],
         band: "band.axis-4bar",
         tracks: ["drums"],
         flavours:
           "Drums from the Band in the flavour's kit; the riff stays on `crunch` and the bass on `ebass` in every flavour (the sound is the lesson's subject).",
       },
       srs: [
+        { family: "fam.key.modal-note", mode: "seed", level: 1 },
         { family: "fam.key.scale-spell", mode: "review-if-due", level: 5 },
         { family: "fam.deg.index", mode: "review-if-due", level: 4 },
       ],
@@ -196,7 +196,7 @@ export const U14: UnitSpec = {
       epr: {
         enjoyment:
           "A two- to eight-bar rock riff on an overdriven guitar over a pumping bass and drums, leaning on the ♭7: the first thing the learner has written that sounds like the classic-rock records on their shelf, and it took one changed note.",
-        pace: "One idea: one note changes and the colour changes, on one scale. The chord that note makes and the three-chord loop are tomorrow; the other three modes each get their own day. Three terms, all for the one thing just heard; no new drill family.",
+        pace: "One idea: one note changes and the colour changes, on one scale. The chord that note makes and the three-chord loop are tomorrow; the other three modes each get their own day. The scale builder seeds practice spelling the changed note.",
         return:
           "The Coda says: you can turn major into Mixolydian with one word and hear the ♭7 that does it. Next: that note gets a chord of its own, and with it the three-chord loop of rock.",
       },
@@ -213,8 +213,8 @@ export const U14: UnitSpec = {
       author: "U14a",
       idea: "The ♭7 gives Mixolydian a chord that major does not have: a plain major chord a whole step below home, written ♭VII. With home and IV it makes I–♭VII–IV, the three-chord loop of rock, and the same note is the top of an old fiddle tune, Old Joe Clark.",
       hook: {
-        hear: "Four bars of rock: an organ on G, F, C and G, an electric bass pumping eighths on the roots and a crunch guitar riff that outlines each chord. In the listen step it follows the same loop with D in place of F, the three-chord song the learner knows: one chord changed, and country became rock.",
-        code: `${T(112)}${band("<G F C G>", 'chords: chord(changes).voicing().s("organ")', 'bass: chord(changes).rootNotes(2).struct("x*8").s("ebass").lpf(600)', `gtr: n("${ROCK_RIFF}").scale("G3:mixolydian").s("crunch")`)}`,
+        hear: "Two four-bar loops share one guitar riff. The organ and bass change D to F in bar 2. A in the riff belongs to both chords.",
+        code: `${T(112)}${band("<G F C G>", 'chords: chord(changes).anchor("g4").voicing().s("organ")', 'bass: chord(changes).rootNotes(2).struct("x*8").s("ebass").lpf(600)', `gtr: note("${ROCK_RIFF}").s("crunch")`)}`,
       },
       key: G_MIX,
       meter: "4/4",
@@ -236,7 +236,7 @@ export const U14: UnitSpec = {
           exercise: "listen",
           minutes: 0.75,
           panels: ["chords"],
-          what: "Two items over the Band's drums: `<G D C G>` on organ and bass alone (I–V–IV–I in G major, the three-chord loop of U06.L07), then the hook, `<G F C G>` with the riff. The caption of the second names the one chord that changed, D to F.",
+          what: "Compare `<G D C G>` and `<G F C G>` with the same guitar, organ and bass rhythm. Find the changed bar by ear.",
         },
         {
           kind: "predict",
@@ -286,17 +286,17 @@ export const U14: UnitSpec = {
           answer: ["code"],
           minutes: 2.75,
           panels: ["chords"],
-          what: "Three-chord rock of the learner's own, with the ♭VII chord placed by them.",
+          what: "The organ and bass play first. Choose where ♭VII falls and write a guitar riff from an empty line.",
         },
       ],
       wrapAt: 4,
       make: {
         brief:
-          'A loop in G Mixolydian, `"<G G C G>"`, on organ and a pumping bass, with a riff that sits on home. It has no chord on the ♭7 yet. Put F in: I–♭VII–IV–I, or your own order, as long as home comes back. Then rewrite the riff so it follows the chords and leans on te over the F.',
+          "Play G major and F major, ♭VII, in your verse. Put a riff of your own on `gtr` with at least two note names. Keep the organ, bass and guitar playing in both halves. Try touching F in the riff as the F chord arrives.",
         required: {
-          rule: "contains-rn",
-          label: "The ♭VII chord in your loop",
-          why: '`contains-rn` with `rn: ["bVII"]`, `min: 1`, read in G Mixolydian: the starter (I I IV I) has none, and `<G D C G>` fails with a detail that names its chords (I, V, IV). Graded today.',
+          rule: "custom",
+          label: "G and F major sound in the verse with bass and a moving riff",
+          why: "`colour-phrase` listens to the harmony itself. Both G and F are needed so ♭VII is heard against its home. The order and extra chord are free.",
         },
         suggestions: [
           'IV in the loop too (`contains-rn`, `rn: ["IV"]`)',
@@ -309,6 +309,7 @@ export const U14: UnitSpec = {
           "Drums from the Band in the flavour's kit; indie may take the chords on `acgtr`, jazz-soul on `rhodes`; the riff stays on `crunch`.",
       },
       srs: [
+        { family: "fam.har.modal-chord", mode: "seed", level: 1 },
         { family: "fam.deg.tonic", mode: "review-if-due", level: 5 },
         { family: "fam.har.cadence", mode: "review-if-due", level: 4 },
       ],
@@ -359,7 +360,7 @@ export const U14: UnitSpec = {
       idea: "Dorian is minor with one note raised, the 6th: D minor has B♭, D Dorian has B. That one note turns the minor iv chord into a major IV, and i–IV, two chords back and forth, is the groove of funk and soul. It is an old colour too: the tune of Drunken Sailor climbs through it.",
       hook: {
         hear: "A two-chord groove on the Rhodes over a finger bass, with a piano line on top, twice: two bars in D minor, heavy and closed, then the same two bars with one note raised and the second chord turned major. The second time it lifts: minor, but with air in it.",
-        code: `${T(100)}${band("<Dm7 Gm7 Dm7 G7>", 'chords: chord(changes).voicing().struct("~ x ~ x ~ ~ x ~").s("rhodes")', 'bass: chord(changes).rootNotes(2).struct("x ~ ~ x ~ ~ x ~").s("fingerbass").lpf(800)', `mel: n("${DORIAN_TUNE}").scale("<D4:minor!2 D4:dorian!2>").s("piano")`)}`,
+        code: `${T(100)}${band("<Dm7 Gm7 Dm7 G7>", 'chords: chord(changes).anchor("g4").voicing().struct("~ x ~ x ~ ~ x ~").s("rhodes")', 'bass: chord(changes).rootNotes(2).struct("x ~ ~ x ~ ~ x ~").s("fingerbass").lpf(800)', `mel: n("${DORIAN_TUNE}").scale("<D4:minor!2 D4:dorian!2>").s("piano")`)}`,
       },
       key: D_MINOR,
       meter: "4/4",
@@ -435,11 +436,11 @@ export const U14: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          'A groove that sits on one chord, `"<Dm7 Dm7>"`, with a Rhodes, a finger bass and a short line on D Dorian. It is minor and nothing more. Make it Dorian: give it its second chord, the major IV (G or G7), and let your line touch the raised 6, B. Then work on the groove: push a chord an eighth early with `.early(1/8)`, give the bass a rhythm of its own.',
+          "Give the chorus a Dorian groove. Let Dm or Dm7 sound as home and bring in G or G7, the major IV. Keep chords, bass and a moving `mel:` line in both halves. Try B in the tune or push a chord ahead of the beat.",
         required: {
-          rule: "contains-rn",
-          label: "The major IV chord in your groove",
-          why: '`contains-rn` with `rn: ["IV"]`, `min: 1`, read in D Dorian: the starter has only i, and `<Dm7 Gm7>` fails with "iv (Gm7) is minor: IV is G major, with B". `G` and `G7` both pass (the triad core is read). Graded today.',
+          rule: "custom",
+          label: "A D minor home chord and a major IV sound with bass and a moving tune",
+          why: "`colour-phrase` listens for the minor and major thirds that distinguish i and IV. Pushed chord attacks, seventh chords and inversions work.",
         },
         suggestions: [
           'the line plays the raised 6 (`degree-set`, `track: "mel"`, `contains: ["6"]`)',
@@ -504,7 +505,7 @@ export const U14: UnitSpec = {
       idea: "Lydian is major with its 4th raised: F major has B♭, F Lydian has B. The raised 4th leans up into 5 and never weighs the music down, so it floats. It turns the chord on degree 2 major: I–II over one held bass note is the Lydian shimmer.",
       hook: {
         hear: "A slow pad over one held bass note, with a piano line that echoes, twice: two bars in F major, warm and settled, then the same with one note raised and the second chord turned major. The second time the music lifts off the ground and stays there.",
-        code: `${T(84)}${band("<F Gm F G>", 'pad: chord(changes).voicing().s("pad").gain(.6)', 'bass: note("f2").s("ebass").lpf(600)', `mel: n("${LYDIAN_TUNE}").scale("<F4:major!2 F4:lydian!2>").s("piano").delay(.3)`)}`,
+        code: `${T(84)}${band("<F Gm F G>", 'pad: chord(changes).anchor("a4").voicing().s("pad").gain(.6)', 'bass: note("f2").s("ebass").lpf(600)', `mel: n("${LYDIAN_TUNE}").scale("<F4:major!2 F4:lydian!2>").s("piano").delay(.3)`)}`,
       },
       key: F_MAJOR,
       meter: "4/4",
@@ -570,7 +571,7 @@ export const U14: UnitSpec = {
           answer: ["choice"],
           minutes: 1.25,
           graded: true,
-          what: "Four two-bar phrases on other home notes, each over its held bass note: major, Lydian or Mixolydian? (C Lydian, A major, G Lydian, D Mixolydian; a `choice` of three `MODE_OPTIONS`; each part declares its key.) Fixed items: `fam.key.mode` deals Lydian from its level 5, which opens at U14.L05.",
+          what: "Four two-bar phrases in C Lydian, A major, G Lydian and D Mixolydian. Match the rhythm, contour and degree pattern across all four. Listen for the intervals from 4 to 5 and from 7 to 1.",
         },
         {
           kind: "make",
@@ -584,11 +585,11 @@ export const U14: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          "A pad on F over a held F in the bass, and a slow piano line on F Lydian that never plays its 4th. It could be plain F major. Make it float: put the raised 4, B, where the ear will catch it, on a long note or at the start of a bar, and let the pad move to G and back. Keep the bass where it is. Long notes and `.delay()` suit this colour.",
+          "Write an opening in F Lydian with a pad on F major and F in the bass. Let `mel:` move between notes. Put B, the raised 4th, on a beat or hold it for a beat. Keep all three parts in both halves. Try moving the pad to G and back.",
         required: {
-          rule: "degree-set",
-          label: "Your line plays the raised 4",
-          why: '`degree-set` with `contains: ["#4"]` on `mel`, read in F Lydian: the starter\'s line has no 4th, and the same line on F major plays B♭, which is 4. Graded today.',
+          rule: "custom",
+          label: "A moving tune brings out B on a beat or a long note over a vamp rooted on F",
+          why: "`colour-phrase` checks the accented or held B in the melody, an F major pad chord and the bass’s F. The G chord is a colour to try.",
         },
         suggestions: [
           'the major chord on degree 2 (`contains-rn`, `rn: ["II"]`: `F Gm` fails with "ii (Gm) is minor: II is G major, with B")',
@@ -600,6 +601,7 @@ export const U14: UnitSpec = {
           "Drums from the Band in the flavour's kit, which the learner may mute for a piece without drums; the pad stays on `pad` (jazz-soul may take `rhodes`).",
       },
       srs: [
+        { family: "fam.key.modal-colour", mode: "seed", level: 1 },
         { family: "fam.key.mode", mode: "review-if-due", level: 4 },
         { family: "fam.key.scale-spell", mode: "review-if-due", level: 5 },
       ],
@@ -618,7 +620,7 @@ export const U14: UnitSpec = {
       epr: {
         enjoyment:
           "A slow, wide piece: a pad drifting between F and G over one held bass note, an echoing piano line that hangs on the raised 4th. It sounds like the opening of a film, and it is the calmest thing on the learner's sketch shelf.",
-        pace: "One idea: the raised 4th of major, heard as lift. The II chord is met as a sound and a numeral, not explained. The ear step has four fixed items and no new drill; no sung step, because the syllable for ♯4 belongs to U15.L01.",
+        pace: "One idea: the raised 4th of major, heard as lift. The II chord is met as a sound and a numeral, not explained. The scale builder seeds Lydian and Phrygian practice. The ear step has four fixed items. The syllable for ♯4 waits for U15.L01.",
         return:
           "The Coda says: you can turn major into Lydian and make it float with ♯4 over I and II. Next: the darkest of the four, one lowered note in minor.",
       },
@@ -636,7 +638,7 @@ export const U14: UnitSpec = {
       idea: "Phrygian is minor with its 2nd lowered: E minor has F♯, E Phrygian has F, a half step above home. That one note darkens everything and presses down on home, and it gives a major chord a half step above the home chord: i–♭II, the sound of flamenco guitar and of heavy riffs.",
       hook: {
         hear: "An acoustic guitar strums three-three-two under a second guitar's riff, twice: two bars in E minor, then the same riff with one note lowered and the chord a half step above home under it. The second time it turns dark and Spanish.",
-        code: `${T(96)}${band("<Em Em Em F>", 'chords: chord(changes).voicing().struct("x ~ ~ x ~ ~ x ~").s("acgtr").gain(.6)', 'bass: chord(changes).rootNotes(2).s("ebass").lpf(600)', `gtr: n("${PHRYGIAN_RIFF}").scale("<E4:minor!2 E4:phrygian!2>").s("acgtr")`)}`,
+        code: `${T(96)}${band("<Em Em Em F>", 'chords: chord(changes).anchor("g4").voicing().struct("x ~ ~ x ~ ~ x ~").s("acgtr").gain(.6)', 'bass: chord(changes).rootNotes(2).s("ebass").lpf(600)', `gtr: n("${PHRYGIAN_RIFF}").scale("<E4:minor!2 E4:phrygian!2>").s("acgtr")`)}`,
       },
       key: E_MINOR,
       meter: "4/4",
@@ -705,11 +707,11 @@ export const U14: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          'A strummed E minor chord, `"<Em Em>"`, and a riff on E Phrygian that never plays its 2nd. It could be plain E minor. Give it its edge: put the lowered 2, F, right next to home, falling onto E or pressing above it, and let the chords move to F and back. Then choose your guitar: `acgtr` for flamenco, or `crunch` with `.distort()` for something heavier.',
+          "Write the bridge over E minor. Make F, the lowered 2nd, and E neighbours in the `gtr:` riff. Let one move to the other by a half step, up or down. Keep the chords, bass and riff in both halves. Try an F chord or change the guitar sound.",
         required: {
-          rule: "degree-set",
-          label: "Your riff plays the lowered 2",
-          why: '`degree-set` with `contains: ["b2"]` on `gtr`, read in E Phrygian: the starter\'s riff has no 2nd, and the same riff on E minor plays F♯, which is 2. Graded today.',
+          rule: "custom",
+          label: "A half step between F and E in the riff, with E minor and a bass line",
+          why: "`colour-phrase` accepts E–F or F–E in any octave, including across the loop. The half step must be heard on the guitar. The F chord stays optional.",
         },
         suggestions: [
           'the ♭II chord in the loop (`contains-rn`, `rn: ["bII"]`)',
@@ -810,7 +812,7 @@ export const U14: UnitSpec = {
           parts: ["sing", "sing"],
           answer: ["mic"],
           minutes: 1,
-          what: 'Sing home. Two loops made of the same seven notes: `<A G D A>` (A Mixolydian), then `<Em A>` (E Dorian); after each the learner sings do, the note the loop rests on (`mode: "degree"`, `degrees: ["1"]`, each part in its key, no cadence cue: the loop is the cue). The pass text makes the unit\'s one observation: both loops use the notes of D major, and home is A in one and E in the other. `fallback: "identify"`: Quiet mode picks home on the keyboard.',
+          what: 'Find home in `<A G D A>` (A Mixolydian) and `<Em A D Em>` (E Dorian). The same seven notes of D major settle on a different tonic. The learner sings do after each loop (`mode: "degree"`, `degrees: ["1"]`). The loop is the only cue until a take. Quiet mode offers a local keyboard check (`fallback: "identify"`).',
         },
         {
           kind: "ear",
@@ -840,17 +842,14 @@ export const U14: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          "A vamp on D: one chord, Dm7, a bass and a riff that uses only the notes every minor colour shares. Nobody can tell which mode it is. Choose one and show it. Dorian: add G7 and play B. Phrygian: change the scale word, add E♭ and play E♭. Or turn the chord major and go Mixolydian (D and C, play C) or Lydian (D and E, play G♯). Keep home in at least half the bars, and put the colour note on beat 1 or 3.",
+          "Write a moving `gtr:` riff and `chords:` in one mode. Try Dm–G7 with B for Dorian, Dm–E♭ for Phrygian, D–C for Mixolydian, D–E with G♯ for Lydian. Play the colour twice on beat 1 or 3. Start at least four of eight bars on the home chord, D or Dm.",
         required: {
-          rule: "mode",
-          label: "A vamp in one mode: its colour note on a strong beat, home in half the bars",
-          why: '`mode` with `tonic: "declared"`, `mode: "dorian"`, `anyOf: ["dorian", "mixolydian", "lydian", "phrygian"]`, `requireCharacteristic: true` (PLANNED: the rule and feature `mode.any-of`). The starter has the home chord in every bar and no colour note: it fails on "its colour tone is on a strong beat 0×". The plain rule is graded today (probed on Mixolydian and Dorian vamps); the choice of mode and the tonic read from the code are not built.',
+          rule: "custom",
+          label:
+            "A riff that changes notes, D chords in at least four bars, and the colour note on two strong beats",
+          why: "`modal-vamp` reads a sounding riff and chords against a fixed D. It checks all pitched parts in one of the four modes. The colour can come from any part, once per strong beat. Home starts at least four of eight bars. Letter names, inversions and one-chord vamps can all work.",
         },
-        suggestions: [
-          "the colour chord in the vamp (`contains-rn` with the numeral of the chosen mode: IV, ♭II, ♭VII or II)",
-          'the vamp is wide (`uses`, `tool: ["tb.pan", "tb.jux"]`)',
-          'the bass on each chord\'s root (`bass-line`, `roots: { on: "change", minRatio: 0.75 }`)',
-        ],
+        suggestions: ["Play the bass root at most chord changes."],
         band: "band.axis-4bar",
         tracks: ["drums"],
         flavours:
@@ -917,9 +916,12 @@ export const U14: UnitSpec = {
     recipe: {
       items: [12, 14],
       families: {
+        S12: ["fam.key.modal-note"],
+        S13: ["fam.key.modal-colour"],
+        H11: ["fam.har.modal-chord"],
         E10: ["fam.key.mode", "fam.deg.fet-minor"],
       },
-      why: "E10 is level-setting here (a re-test that never blocks, contracts §7.6): `fam.key.mode` at level 5 (the six colours by ear) and `fam.deg.fet-minor` at the learner's level, whose raised 6 is the Dorian note. The three gated skills are concept skills with no family that gives evidence for them (`fam.key.scale-spell` and `fam.deg.index` credit S01 and S02): S12 is measured by `two-colours-from-one-word`, S13 by `raise-one-lower-one`, H11 by `number-the-modal-loops`, and the Make measures S12 and H11 again.",
+      why: "The generated items ask for the note that changes in a pair of phrases (S12 or S13), or the three notes of a modal chord (H11). Each question names the keys and can be answered in Quiet mode. E10 remains a separate level-setting check by ear.",
     },
     make: {
       brief:
@@ -941,7 +943,7 @@ export const U14: UnitSpec = {
       id: "C6",
       author: "capstones",
       intent:
-        "The seventh composed track on the album (sessions 157–158 in the default order): a modal vamp of at least sixteen bars in Mixolydian or Dorian, on a home note of the learner's choice, 80–130 BPM. It must make its mode heard: the characteristic tone (♭7 or the raised 6) on a strong beat at least twice, the home chord in at least 40% of the bars, and never the note that would turn it back into major or minor (the leading tone in Mixolydian, ♭6 in Dorian). Session 1 builds the vamp and its first hook; session 2 adds a melody, works the groove with the tools of U13, arranges it to sixteen bars or more and releases it. Everything was taught in U13–U14; nothing new is introduced. It is the first track on the album that never resolves anywhere: its pleasure is staying.",
+        "Write a Mixolydian or Dorian vamp of at least sixteen bars on any tonic. In session one, find the colour note and play it on two distinct strong beats. Play the home chord in at least 40% of bars, or try a riff over a bass pedal. In session two, add a melody, work the groove and arrange the whole piece. Try 80–130 BPM.",
       opens:
         'When U14.CP is passed or soft-passed (contracts §2.4). In the default order CF-T.S1 takes the gym slot first (session 156), then Today offers C6.S1 as the New block; a learner who puts it off keeps going into U15 (a capstone never gates a lesson). In progress, no transcription slot interrupts it: CF-T.S2 waits until C6.S2 is done (§2.5). While closed, the capstone card says "Opens after the modes checkpoint".',
       band: "None: a capstone is the learner's whole song, so the starter carries its own `drums:` line and the learner writes chords, bass, riff and tune. The flavour sets the starter's kit and sounds (contracts §5.10 rule 8: pop `organ` and `crunch`, indie `acgtr` and `cleangtr` with room, jazz-soul `rhodes` and `upright`, funk `rhodes`, `fingerbass` and `cleangtr`) and never changes the rubric (§6.6).",
@@ -955,13 +957,13 @@ export const U14: UnitSpec = {
           see: 'The capstone workspace: the Workbench (code, roll with degree labels, the chord band with numerals in the piece\'s own mode: I ♭VII, or i IV), the mode read from the code beside the checklist (`modeView`, wave6.md §3.2: which modes the notes fit, how often the colour note falls on a strong beat, the share of bars on the home chord, any note outside the mode), and the C6 checklist: the `mode` line live, shown as its three parts, and "At least 16 bars" greyed with "next session". Session bar: "Session 1 of 2: The vamp".',
           work: [
             "Choose the colour and the home note: Mixolydian (rock, folk) or Dorian (funk, soul), the scale word and the tonic in every `.scale()`; a tempo between 80 and 130.",
-            "The vamp: two to four chords with home in at least half the bars. Mixolydian: I and ♭VII, or I–♭VII–IV. Dorian: i and IV, as Dm7 and G7 or their triads.",
+            "Try two to four chords with home in about half the bars. Try I–♭VII–IV in Mixolydian or i–IV in Dorian. For a thinner texture, play the riff against a bass pedal.",
             "A bass that states home on beat 1 and touches the colour note on its way round.",
             "A first hook of two to four bars that lands on the colour note on beat 1 or 3, at least twice in the piece.",
             "Listen for the one note to leave out: the leading tone in Mixolydian, ♭6 in Dorian. The scale word keeps a line on `n` clear of it; a chord written by name can still bring it in (D in G Mixolydian, Gm in D Dorian).",
           ],
           checks: [
-            '`capstones.check` runs the whole rubric on each save; this session\'s line is `mode` (`tonic: "declared"`, `mode: "mixolydian"`, `anyOf: ["mixolydian", "dorian"]`, `requireCharacteristic: true`; PLANNED with feature `mode.any-of`). `bars` ≥ 16 is shown and not expected yet.',
+            '`capstones.check` runs the whole rubric on each save; this session\'s line is `mode` (`tonic: "declared"`, `mode: "mixolydian"`, `anyOf: ["mixolydian", "dorian"]`, `requireCharacteristic: true`, `requireHome: true`). `bars` ≥ 16 is shown and not expected yet.',
             "Nothing blocks saving; the draft is the session's Make (contracts §9.1). The session is done when a draft is saved (`capstones.saveDraft`, then `capstones.completeSession`).",
           ],
           ends: 'Draft saved and bound to C6.S1; the Coda says "Next time: a melody, the groove, and sixteen bars" and shows which parts of the mode line are met. No review, no release.',
@@ -981,7 +983,7 @@ export const U14: UnitSpec = {
             "Check, read the review, release.",
           ],
           checks: [
-            "The whole rubric of contracts §6.6 C6 (content/capstones.ts): `mode` as above, in one rule (the characteristic tone on a strong beat at least twice; no leading tone in Mixolydian, no ♭6 in Dorian; the home chord in at least 40% of the bars), and `bars` ≥ 16, counted on the piece as written (`arrange()` or one period of the loop, contracts §6.4). Tempo 80–130 from the brief's `bpm`.",
+            "C6 checks two distinct strong beats with the colour note, no leading tone in Mixolydian or ♭6 in Dorian, and at least 40% of the bars at home. In a chordless vamp, a held or repeated tonic in the bass counts. Write at least 16 bars using sections or one full loop.",
             'Release is allowed once every required line is met and the latest passing check graded the code being released (an edited draft says "Check again before you release"); the tutor review (contracts §10.6, two revisions from C5 on) is offered before release and never affects pass or fail.',
           ],
           ends: 'Review offered (`review: true`), then release (`release: true`): album track C6 v1 with a recording, a tree-ring cover, deterministic liner notes and the learner\'s own line. Milestone ms.17 "You can now write in a mode." shows, and the Studio template "Dorian funk vamp" unlocks (`tb.template.dorian-funk-vamp`). Revising later makes v2.',
@@ -1000,10 +1002,10 @@ export const U14: UnitSpec = {
         "Sections: one passing piece written as one `arrange()` per labelled track, and the same piece failing only because two tracks disagree about the sections (`form.inconsistent-arrange`, contracts §6.3 item 8).",
       ],
       notes: [
-        "content/capstones.ts is author:capstones'. C6's rubric is already written without `custom` rules (`mode` with `anyOf` and `tonic: \"declared\"`, then `bars`), its two session goals are contracts §2.4 word for word, and S2 reviews and releases. Still to write: the brief's tests, a starter per flavour, the one-line Dorian alternative in the brief, and the sectioned offer of C6.S2.",
-        'Both rules gate on the grader: `mode` is in `PLANNED.rubricRules` and its two fields are in `WAVE6_UNBUILT` (today the brief\'s rule answers "not built yet: a choice of modes, or the tonic taken from the code"). `bun run content:check C6` names them until they move to `IMPLEMENTED`.',
-        'What "declared" must mean, for the grader engineer: the tonic and the mode of the first `.scale()` in the code; with `anyOf`, a piece passes when it meets the rule in one of the listed modes on that tonic; a piece with no `.scale()` at all (chords and notes by name only) falls back to the tonic of the brief\'s key and is told to name its scale.',
-        "Two behaviours of the rule as built, for the golden tests to settle: it counts a chord's notes as colour notes (the F chord's root on beat 1 passes a G Mixolydian vamp with no ♭7 in any line), and it reads the home chord from a chord track only (a riff over a bass pedal has \"no G chord\"). This spec accepts the first (the colour chord does show the mode; the brief still asks the tune to lean on the note) and asks for the second to read a held or repeated bass note on home as the home chord.",
+        "The learner chooses the tonic. A Mixolydian colour can come from any sounding part. For example, in G Mixolydian the F chord itself supplies the F.",
+        "An F at the same instant in the tune and the chord counts as one beat. The lens highlights both notes.",
+        "The tonic comes from the scale in the code. Without a named scale, the first chord supplies home, then the brief or the notes if needed.",
+        "A riff over a held or repeating bass note can establish home without a chords line. A solo melody without bass or chords still needs that foundation.",
         '`bars` counts the piece as written, so a two-bar vamp looped by the transport is two bars: the brief says so in plain words ("write out sixteen bars or more: sections and `arrange()` make that quick").',
         "The brief's `bpm` is [80, 130] and its can-do `cd.compose.modal-vamp`; milestone ms.17 and `tb.template.dorian-funk-vamp` hang on the release. After editing content/capstones.ts, run `bun scripts/content/spec.ts`: this document renders C6's rubric from it.",
         "Dev seeds (wave6.md §6): `U14.CP due`, `C6 open` (CF-T.S1 done; today C6.S1) and `C6 released` (a Mixolydian vamp of sixteen bars; today U15.L02). The capstone engineer's specs start from them.",

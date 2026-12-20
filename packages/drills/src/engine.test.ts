@@ -58,7 +58,7 @@ describe("catalog", () => {
   });
   test("contract §7.3 ear stages A–D are all implemented", () => {
     const stages =
-      "rhy.pulse rhy.echo pit.match pit.compare deg.tonic deg.fet-major deg.sing deg.resolve int.in-key mel.dictation mel.echo chd.quality-triad har.bass har.schema har.cadence chd.inversion".split(
+      "rhy.pulse rhy.echo pit.match pit.compare deg.tonic deg.fet-major deg.sing deg.resolve int.in-key mel.dictation mel.echo chd.quality-triad har.bass har.sing-bass har.schema har.cadence chd.inversion".split(
         " ",
       );
     for (const s of stages) expect(isPendingGenerator(fam(`fam.${s}`).generator)).toBe(false);
@@ -91,14 +91,18 @@ describe("registry", () => {
     expect(createRegistry(FAMILIES, DECKS).families().length).toBe(FAMILIES.length);
     expect(FAMILIES.every((f) => !isPendingGenerator(f.generator))).toBe(true);
     expect(() => reg.family("fam.nope.x")).toThrow(/unknown/);
-    // Eighteen since contracts 1.7 added the six U12–U17 decks (twelve since 1.6 promoted nine; three before).
-    expect(reg.decks().length).toBe(18);
+    // The core now includes rhythm reading alongside the original eighteen decks.
+    expect(reg.decks()).toHaveLength(19);
+    expect(reg.decks().map((d) => d.def.id)).toEqual(DECKS.map((d) => d.id));
     expect(() => bindFamily({ ...fam("fam.pit.compare"), generator: "nope" })).toThrow(/unknown generator/);
   });
   test("category skills", () => {
     const f = bindFamily(fam("fam.deg.fet-major"));
     expect(f.categorySkill?.("deg.6")).toBe("E05/deg.6");
-    expect(bindFamily(fam("fam.rhy.meter")).categorySkill?.("6/8")).toBe("R08/6-8");
+    const meter = bindFamily(fam("fam.rhy.meter"));
+    expect(meter.categorySkill?.("3/4")).toBe("R08");
+    expect(meter.categorySkill?.("6/8")).toBe("R11");
+    expect(meter.categorySkill?.("7/8")).toBe("R16");
   });
   test("exposure: labelled examples", () => {
     const f = bindFamily(fam("fam.chd.quality-triad"));
@@ -537,6 +541,21 @@ describe("mini parser", () => {
     const n = parseMiniCode('n("0 2 4").scale("D4:major")', 1);
     expect(n.ok && n.events.map((e) => e.midi)).toEqual([62, 66, 69]);
   });
+
+  test("supports single/backtick quotes, multiline method chains, and .euclid()", () => {
+    const single = parseMiniCode("n('0 2 4').scale('D4:major')", 1);
+    expect(single.ok && single.events.map((e) => e.midi)).toEqual([62, 66, 69]);
+    const backtick = parseMiniCode("n(`0 2 4`).scale(`D4:major`)", 1);
+    expect(backtick.ok && backtick.events.map((e) => e.midi)).toEqual([62, 66, 69]);
+    const multiline = parseMiniCode("n('0 2 4')\n  .scale('D4:major')\n  .s('piano')", 1);
+    expect(multiline.ok && multiline.events.map((e) => e.midi)).toEqual([62, 66, 69]);
+    const euc = parseMiniCode('s("bd").euclid(3, 8)', 1);
+    expect(euc.ok && euc.events.map((e) => e.t)).toEqual([0, 3 / 8, 6 / 8]);
+    const eucRot = parseMiniCode("s('rim')\n  .euclid(3, 8, 1)", 1);
+    expect(eucRot.ok && eucRot.events.map((e) => e.t)).toEqual([1 / 8, 4 / 8, 7 / 8]);
+    const eucRotMethod = parseMiniCode('s("rim").euclidRot(3, 8, 1)', 1);
+    expect(eucRotMethod.ok && eucRotMethod.events.map((e) => e.t)).toEqual([1 / 8, 4 / 8, 7 / 8]);
+  });
 });
 
 describe("audio plans", () => {
@@ -603,6 +622,133 @@ describe("audio plans", () => {
     expect(total).toBeGreaterThan(8);
     expect(total).toBeLessThan(26);
   });
+  for (const id of ["fam.deg.sing", "fam.deg.resolve", "fam.int.sing"]) {
+    test(`listen block models every sung note after the cue, leaving ${id} assessment audio alone`, () => {
+      const family = bindFamily(fam(id));
+      const profile = { ...DEFAULT_PROFILE, comfLow: 45, comfHigh: 60 };
+      for (const [level, params] of family.def.levels.entries()) {
+        const trials: Trial[] = [];
+        const captured: ReturnType<typeof trialAudio>[] = [];
+        const block = listenBlock(
+          {
+            ...family,
+            generate(...args) {
+              const trial = family.generate(...args);
+              trials.push(trial);
+              captured.push(trialAudio(trial));
+              return trial;
+            },
+          },
+          level + 1,
+          42,
+          params.categories,
+          18,
+          profile,
+        );
+        expect(block.length).toBeGreaterThan(1);
+        expect(block.reduce((s, b) => s + b.plan.durationSec, 0)).toBeLessThanOrEqual(20);
+        for (const [i, example] of block.entries()) {
+          const trial = trials[i];
+          const assessment = captured[i];
+          if (!trial || !assessment) throw new Error("Missing captured singing trial");
+          const expected = trial.params.singTargets as { midi: number; on: number; off: number }[];
+          const endCue = 1 / trial.cps;
+          const cue = example.plan.events.filter((e) => e.at < endCue);
+          const model = example.plan.events.filter((e) => e.at >= endCue);
+          expect(example.caption).toBe(trial.category);
+          expect(cue.map((e) => e.value.note)).toEqual(
+            assessment.stimulus.events.filter((e) => e.at < endCue).map((e) => e.value.note),
+          );
+          expect(model.map((e) => e.value.note)).toEqual(expected.map((t) => t.midi));
+          expect(example.targetSounds).toEqual([...new Set(model.map((e) => e.value.s))]);
+          for (const [j, note] of model.entries()) {
+            expect(note.at - endCue).toBeCloseTo(expected[j]?.on as number);
+            expect(note.dur).toBeGreaterThan(0.2);
+            expect(example.plan.preload).toContain(note.value.s);
+          }
+          for (const e of [...cue, ...model]) {
+            expect(e.value.release).toBeGreaterThan(0);
+            expect(e.at + e.dur + Number(e.value.release)).toBeLessThanOrEqual(
+              (e.at < endCue ? endCue : example.plan.durationSec) + 1e-6,
+            );
+          }
+          expect(trialAudio(trial)).toEqual(assessment);
+          expect(assessment.stimulus.events.filter((e) => e.at >= endCue)).toHaveLength(
+            id === "fam.deg.resolve" ? 1 : 0,
+          );
+          expect(trial.params.responseAt).toBeCloseTo((id === "fam.deg.resolve" ? 2 : 1) / trial.cps);
+        }
+      }
+    });
+  }
+  test("reading examples carry the staff of the exact rhythm played after the count-in", () => {
+    const f = bindFamily(fam("fam.rhy.read"));
+    const examples = listenBlock(f, 1, 607, []);
+    expect(examples.length).toBeGreaterThan(1);
+    for (const { staff, plan, code } of examples) {
+      if (!staff) throw new Error("Missing reading example");
+      expect(staff.trial.code).toBe(code);
+      expect(staff.countInSec).toBeCloseTo(1 / staff.trial.cps);
+      const heard = plan.events.filter((e) => e.at >= staff.countInSec);
+      const targets = staff.trial.params.tapTargets as number[];
+      expect(heard).toHaveLength(targets.length);
+      for (const [i, event] of heard.entries())
+        expect(event.at - staff.countInSec).toBeCloseTo(targets[i] as number);
+    }
+  });
+
+  test("short previews lead with new open material even when one example fills the time", () => {
+    for (const [id, level] of [
+      ["fam.rhy.pulse", 3],
+      ["fam.rhy.echo", 5],
+      ["fam.rhy.read", 4],
+    ] as const) {
+      const family = bindFamily(fam(id));
+      const prev = family.def.levels[level - 2]?.categories ?? [];
+      const cur = family.def.levels[level - 1]?.categories ?? [];
+      const added = cur.filter((c) => !prev.includes(c));
+      const block = listenBlock(family, level, 731, cur, 1);
+      expect(added).toContain(block[0]?.caption ?? "");
+      const limited = listenBlock(family, level, 731, prev, 1);
+      expect(prev).toContain(limited[0]?.caption ?? "");
+    }
+  });
+
+  test("preview count-ins follow the clicks, including examples without a staff", () => {
+    for (const [id, level] of [
+      ["fam.rhy.echo", 7],
+      ["fam.rhy.read", 1],
+    ] as const) {
+      const family = bindFamily(fam(id));
+      const examples = listenBlock(family, level, 42, allCats(family.def));
+      expect(examples.length).toBeGreaterThan(0);
+      for (const e of examples) {
+        if (!e.countIn) throw new Error("Missing preview count-in");
+        const { durationSec, beats } = e.countIn;
+        const clicks = e.plan.events.filter((event) => event.at < durationSec);
+        expect(clicks.length).toBe(beats);
+        expect(e.plan.events[beats]?.at).toBeGreaterThanOrEqual(durationSec);
+      }
+    }
+    expect(listenBlock(bindFamily(fam("fam.rhy.pulse")), 1, 42, [])[0]?.countIn).toBeUndefined();
+  });
+
+  test("pitch previews respect the practice profile and name the audible direction", () => {
+    const profile = { ...DEFAULT_PROFILE, comfLow: 41, comfHigh: 50 };
+    const notes = listenBlock(bindFamily(fam("fam.pit.match")), 1, 41, [], 18, profile);
+    expect(notes.length).toBeGreaterThan(0);
+    for (const { plan } of notes) {
+      expect(Number(plan.events[0]?.value.note)).toBeGreaterThanOrEqual(profile.comfLow);
+      expect(Number(plan.events[0]?.value.note)).toBeLessThanOrEqual(profile.comfHigh);
+    }
+    const pairs = listenBlock(bindFamily(fam("fam.pit.compare")), 1, 59, []);
+    expect(pairs.length).toBeGreaterThan(1);
+    for (const { plan, caption } of pairs) {
+      const [a, b] = plan.events.map((e) => Number(e.value.note));
+      const delta = Number(b) - Number(a);
+      expect(caption).toBe(delta > 0 ? "higher" : delta < 0 ? "lower" : "same");
+    }
+  });
 });
 
 describe("ladder pieces L1–L4 × R0–R4", () => {
@@ -625,4 +771,21 @@ describe("ladder pieces L1–L4 × R0–R4", () => {
           }
         }
       });
+});
+
+test("filter previews name each audible change and contrast opening with closing", () => {
+  const family = bindFamily(fam("fam.snd.params"));
+  for (let seed = 0; seed < 72; seed++) {
+    const examples = listenBlock(family, 1, seed, ["cutoff"]);
+    expect(new Set(examples.map((e) => e.soundChange))).toEqual(
+      new Set(["Brighter (filter opened)", "Darker (filter closed)"]),
+    );
+    for (const e of examples) {
+      const first = Number(e.plan.events[0]?.value.cutoff);
+      const last = Number(e.plan.events.at(-1)?.value.cutoff);
+      expect(first).not.toBe(last);
+      expect(e.soundChange?.startsWith("Brighter")).toBe(last > first);
+      expect(e.caption).toBe("cutoff");
+    }
+  }
 });

@@ -127,8 +127,27 @@ const ALLOWED_RUBS: Record<string, string> = {
   "U11.L01 S1/nothing-rubs item:0":
     "the tune on all seven notes, played first so the learner hears where F rubs",
 };
-/** Over the blues in C (U11, C5), ♭3, 4, ♭5 and 5 of the key against a dominant seventh are the idiom. */
-const BLUES_IDIOM = new Set([3, 5, 6, 7]);
+/** Over the blues (U11, C5), a fixed blues-scale riff (1, ♭3, 4, ♭5, 5, ♭7) riding over I7–IV7–V7 is the idiom. */
+const BLUES_DEGREES = new Set([0, 3, 5, 6, 7, 10]);
+const TONIC_PC: Record<string, number> = {
+  C: 0,
+  "C#": 1,
+  Db: 1,
+  D: 2,
+  "D#": 3,
+  Eb: 3,
+  E: 4,
+  F: 5,
+  "F#": 6,
+  Gb: 6,
+  G: 7,
+  "G#": 8,
+  Ab: 8,
+  A: 9,
+  "A#": 10,
+  Bb: 10,
+  B: 11,
+};
 
 describe("tunes over their own chords", () => {
   test("no tune sits a minor 2nd or 9th above its chords for a beat, except the rubs listed with a reason", () => {
@@ -137,13 +156,17 @@ describe("tunes over their own chords", () => {
       if (!r || c.starter) continue;
       const owner = c.where.split(" ").slice(0, 2).join(" ");
       if (Object.keys(ALLOWED_RUBS).some((k) => c.where.startsWith(k))) continue;
-      const blues = /^(U11|C5)/.test(c.where) && /C\d:(blues|minor:pentatonic)"\)/.test(c.code);
+      const bluesMatch = /^(U11|C5)/.test(c.where)
+        ? /([A-G][#b]?)\d:(blues|minor:pentatonic)"\)/.exec(c.code)
+        : null;
+      const bluesTonic = bluesMatch ? (TONIC_PC[bluesMatch[1] as string] ?? null) : null;
       const ev = r.events.filter((e) => e.midi != null);
       const harm = ev.filter((e) => /^(chords|pad|keys)/.test(e.track));
       for (const m of ev.filter((e) => /^(mel|gtr|vox|lead|riff)/.test(e.track))) {
         const b = frac(m.begin);
         if (frac(m.end) - b < 0.25 - 1e-9) continue;
-        if (blues && BLUES_IDIOM.has((((m.midi as number) % 12) + 12) % 12)) continue;
+        if (bluesTonic !== null && BLUES_DEGREES.has(((((m.midi as number) - bluesTonic) % 12) + 12) % 12))
+          continue;
         for (const h of harm) {
           const d = (m.midi as number) - (h.midi as number);
           if (frac(h.begin) <= b + 1e-9 && frac(h.end) > b + 1e-9 && (d === 1 || d === 13))

@@ -18,7 +18,7 @@ import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { KeySpec, LessonId, MeterId, PickupSpec, SongDef, SwingSpec } from "@oak/content-kit";
-import { pcOf, scaleNotes, tempoLine } from "@oak/theory";
+import { belowLowIntervalLimit, pcOf, scaleNotes, tempoLine } from "@oak/theory";
 import { PENDING_VERIFIER } from "../repertoire/fragment.ts";
 import { type RepertoireEntry, songById } from "../repertoire/index.ts";
 
@@ -52,7 +52,7 @@ export interface SongLadderGiven {
   bars: number;
   /** Semitones from the song's own key (0 unless L5 at R2+ moved it). */
   transposed: number;
-  /** L6: "one 12-bar strain" or "a 16-bar verse"; L5: the song's form. */
+  /** L6: "one 12-bar strain", "the first 16 bars of the chorus", "a 16-bar tune (AB)" or "a 16-bar verse"; L5: the song's form. */
   form: string;
   /** "Swing 8ths" when the song declares a swing (L6 blues: from R0, never a realism step); else "Straight". */
   feel: "Straight" | "Swing 8ths";
@@ -195,33 +195,277 @@ function canMove(song: SongDef): boolean {
   return layers.every((l) => /^n\(/.test(l) && /\.scale\("[A-G][#b]?\d:major"\)/.test(l));
 }
 const NAMES = ["C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
-/** The song moved by `semis`: its key, the `.scale()` of every layer (same octave region) and the chart. */
+const SHARP_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+const FLAT_NAMES = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"];
+const MAJOR_SEMI = [0, 2, 4, 5, 7, 9, 11] as const;
+const majorDegMidi = (tonicPc: number, scaleOct: number, deg: number): number => {
+  const base = 12 * (scaleOct + 1) + tonicPc;
+  const oct = Math.floor(deg / 7);
+  const step = ((deg % 7) + 7) % 7;
+  return base + 12 * oct + (MAJOR_SEMI[step] as number);
+};
+/** Split a whitespace-separated mini-notation sequence at bracket depth 0 (preserving nested `[...]` and `@` weights). */
+function splitMiniTokens(seq: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let cur = "";
+  for (const ch of seq.trim()) {
+    if (ch === "[" || ch === "<") depth++;
+    else if (ch === "]" || ch === ">") depth = Math.max(0, depth - 1);
+    if (/\s/.test(ch) && depth === 0) {
+      if (cur) {
+        out.push(cur);
+        cur = "";
+      }
+    } else {
+      cur += ch;
+    }
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+type BassSlot = number | null | BassSlot[];
+function allBassMidis(slot: BassSlot | undefined): number[] {
+  if (slot === undefined || slot === null) return [];
+  if (typeof slot === "number") return [slot];
+  return slot.flatMap(allBassMidis);
+}
+
+/** The song moved by `semis`: its key, the `.scale()` of every layer (by true `semis`) and the chart. */
 export function transposeSong(song: SongDef, semis: number): SongDef {
   if (semis === 0) return song;
   const fromTonic = song.key.tonic;
   const toPc = (((pcOf(fromTonic) + semis) % 12) + 12) % 12;
   const tonic = NAMES[toPc] as string;
-  const moveScale = (code: string) =>
-    code.replace(/\.scale\("([A-G][#b]?)(\d):major"\)/g, (_m, t: string, o: string) => {
-      const abs = pcOf(t) + 12 * Number(o) + semis;
-      return `.scale("${tonic}${Math.floor((abs - toPc) / 12)}:major")`;
-    });
-  const oldScale = scaleNotes({ tonic: fromTonic, mode: "major" });
-  const newScale = scaleNotes({ tonic, mode: "major" });
-  const moveSymbol = (sym: string) => {
-    const m = /^([A-G][#b]?)(.*)$/.exec(sym) as RegExpExecArray;
-    const i = oldScale.findIndex((n) => pcOf(n) === pcOf(m[1] as string));
-    return i < 0 ? sym : `${newScale[i]}${m[2]}`;
+  const newScale = scaleNotes({ tonic, mode: song.key.mode });
+  const prefersSharps = newScale.some((n) => n.includes("#"));
+  const prefersFlats = newScale.some((n) => n.includes("b"));
+  const spell = (pc: number): string => {
+    const inScale = newScale.find((n) => pcOf(n) === pc);
+    if (inScale) return inScale;
+    return (prefersSharps ? SHARP_NAMES : prefersFlats ? FLAT_NAMES : NAMES)[pc] as string;
   };
+  const shiftRoot = (root: string): string => spell((((pcOf(root) + semis) % 12) + 12) % 12);
+  const moveScale = (code: string) =>
+    code.replace(/\.scale\("([A-G][#b]?)(-?\d+):([^"]+)"\)/g, (_m, t: string, o: string, mode: string) => {
+      const targetPc = (((pcOf(t) + semis) % 12) + 12) % 12;
+      const abs = pcOf(t) + 12 * Number(o) + semis;
+      const targetTonic = targetPc === toPc ? tonic : spell(targetPc);
+      const oct = Math.floor((abs - targetPc) / 12);
+      return `.scale("${targetTonic}${oct}:${mode}")`;
+    });
+  // Compute the lowest melody MIDI note in the transposed key so re-voiced chords stay underneath it without
+  // burying low melody notes or creating minor-second rubs against the melody floor.
+  const melodyFloorOf = (expr: string | undefined): number | null => {
+    if (!expr) return null;
+    const m = /^n\("<([^"]+)>"\)\.scale\("([A-G][#b]?)(-?\d+):major"\)/.exec(expr);
+    if (!m) return null;
+    const tPc = pcOf(m[2] as string);
+    const oct = Number(m[3]);
+    let min = 127;
+    for (const tok of (m[1] as string).replace(/@\d+(?:\.\d+)?/g, "").matchAll(/-?\d+/g)) {
+      min = Math.min(min, majorDegMidi(tPc, oct, Number(tok[0])));
+    }
+    return min < 127 ? min : null;
+  };
+  // Re-fold major-scale degree bass into [C2, B2] (MIDI 36–47) and re-invert major-scale degree triads into
+  // [C3, B3] (MIDI 48–59), capping chord top notes below the melody floor (and avoiding m2 rubs at melFloor - 1)
+  // while keeping original inversions whenever they remain LIL-clean and strictly below the melody.
+  const foldMajorBass = (expr: string): { expr: string; slots: BassSlot[] } => {
+    const m = /^n\("<([^"]+)>"\)\.scale\("([A-G][#b]?)(-?\d+):major"\)/.exec(expr);
+    if (!m) return { expr, slots: [] };
+    const tName = m[2] as string;
+    const tPc = pcOf(tName);
+    const foldTok = (tok: string): { text: string; slot: BassSlot } => {
+      const group = /^\[(.+)\]((?:[@!*]\d+(?:\.\d+)?)*)$/.exec(tok);
+      if (group) {
+        const inner = splitMiniTokens(group[1] as string).map(foldTok);
+        return {
+          text: `[${inner.map((x) => x.text).join(" ")}]${group[2]}`,
+          slot: inner.map((x) => x.slot),
+        };
+      }
+      const deg = /^(-?\d+)((?:[@!*]\d+(?:\.\d+)?)*)$/.exec(tok);
+      if (!deg) return { text: tok, slot: null };
+      let x = Number(deg[1]);
+      while (majorDegMidi(tPc, 2, x) >= 48) x -= 7;
+      while (majorDegMidi(tPc, 2, x) < 36) x += 7;
+      return { text: `${x}${deg[2]}`, slot: majorDegMidi(tPc, 2, x) };
+    };
+    const folded = splitMiniTokens(m[1] as string).map(foldTok);
+    return {
+      expr: expr.replace(
+        /^n\("<[^"]+>"\)\.scale\("[A-G][#b]?-?\d+:major"\)/,
+        `n("<${folded.map((x) => x.text).join(" ")}>").scale("${tName}2:major")`,
+      ),
+      slots: folded.map((x) => x.slot),
+    };
+  };
+  const liftScaleOctave = (expr: string): string =>
+    expr.replace(/\.scale\("([A-G][#b]?)(-?\d+):([^"]+)"\)/g, (_m, t: string, o: string, mode: string) => {
+      return `.scale("${t}${Number(o) + 1}:${mode}")`;
+    });
+  const reinvertMajorChords = (
+    expr: string,
+    bassSlots: readonly BassSlot[],
+    melFloor: number | null,
+  ): { expr: string; conflict: boolean } => {
+    const m = /^n\("<([^"]+)>"\)\.scale\("([A-G][#b]?)(-?\d+):major"\)/.exec(expr);
+    if (!m) return { expr, conflict: false };
+    const tName = m[2] as string;
+    const tPc = pcOf(tName);
+    const origOct = Number(m[3]);
+    const maxAllowed = melFloor !== null ? Math.min(62, melFloor) : 62;
+    let conflict = false;
+    const hasIntraLil = (ms: readonly number[]) => {
+      for (let i = 0; i < ms.length; i++)
+        for (let j = i + 1; j < ms.length; j++)
+          if (belowLowIntervalLimit(ms[i] as number, ms[j] as number)) return true;
+      return false;
+    };
+    const reinvertTok = (tok: string, slot: BassSlot | undefined): string => {
+      const stack = /^\[(-?\d+(?:,-?\d+)*)\]((?:[@!*]\d+(?:\.\d+)?)*)$/.exec(tok);
+      if (stack) {
+        const bassMidis = allBassMidis(slot);
+        const rawDegs = (stack[1] as string).split(",").map(Number);
+        // Keep the original inversion when it is >= C3, LIL-clean, and strictly below melFloor - 1.
+        const origInOct3 = rawDegs.map((x) => x + 7 * (origOct - 3)).sort((a, b) => a - b);
+        const origMidis = origInOct3.map((x) => majorDegMidi(tPc, 3, x));
+        const strictlyBelow = melFloor !== null ? melFloor - 2 : 62;
+        if (
+          (origMidis[0] as number) >= 48 &&
+          (origMidis.at(-1) as number) <= Math.min(62, strictlyBelow) &&
+          !hasIntraLil(origMidis) &&
+          !origMidis.some((cm) => bassMidis.some((b) => belowLowIntervalLimit(b, cm)))
+        ) {
+          return `[${origInOct3.join(",")}]${stack[2]}`;
+        }
+        const degs = rawDegs.map((raw) => {
+          let x = raw;
+          while (majorDegMidi(tPc, 3, x) >= 60) x -= 7;
+          while (majorDegMidi(tPc, 3, x) < 48) x += 7;
+          if (bassMidis.some((b) => belowLowIntervalLimit(b, majorDegMidi(tPc, 3, x)))) {
+            const up = majorDegMidi(tPc, 3, x + 7);
+            if (up <= maxAllowed && (melFloor === null || up !== melFloor - 1)) {
+              x += 7;
+            } else {
+              conflict = true;
+            }
+          }
+          // Never fold a chord tone below C3 (48) or into a low-interval clash with the bass.
+          while (
+            majorDegMidi(tPc, 3, x) > maxAllowed &&
+            majorDegMidi(tPc, 3, x - 7) >= 48 &&
+            !bassMidis.some((b) => belowLowIntervalLimit(b, majorDegMidi(tPc, 3, x - 7)))
+          ) {
+            x -= 7;
+          }
+          if (majorDegMidi(tPc, 3, x) > maxAllowed) conflict = true;
+          if (melFloor !== null && majorDegMidi(tPc, 3, x) === melFloor - 1) {
+            if (
+              majorDegMidi(tPc, 3, x - 7) >= 48 &&
+              !bassMidis.some((b) => belowLowIntervalLimit(b, majorDegMidi(tPc, 3, x - 7)))
+            ) {
+              x -= 7;
+            } else {
+              conflict = true;
+            }
+          }
+          return x;
+        });
+        degs.sort((a, b) => a - b);
+        for (let pass = 0; pass < degs.length; pass++) {
+          const ms = degs.map((d) => majorDegMidi(tPc, 3, d));
+          const badIdx = ms.findIndex((midi, i) =>
+            ms.some((other, j) => j > i && belowLowIntervalLimit(midi, other)),
+          );
+          if (badIdx < 0) break;
+          const up = majorDegMidi(tPc, 3, (degs[badIdx] as number) + 7);
+          if (up <= maxAllowed && (melFloor === null || up !== melFloor - 1)) {
+            degs[badIdx] = (degs[badIdx] as number) + 7;
+            degs.sort((a, b) => a - b);
+          } else {
+            conflict = true;
+            break;
+          }
+        }
+        return `[${degs.join(",")}]${stack[2]}`;
+      }
+      const group = /^\[(.+)\]((?:[@!*]\d+(?:\.\d+)?)*)$/.exec(tok);
+      if (group) {
+        const inner = splitMiniTokens(group[1] as string).map((sub, j) =>
+          reinvertTok(sub, Array.isArray(slot) ? slot[j] : slot),
+        );
+        return `[${inner.join(" ")}]${group[2]}`;
+      }
+      return tok;
+    };
+    const tokens = splitMiniTokens(m[1] as string).map((tok, i) => reinvertTok(tok, bassSlots[i]));
+    return {
+      expr: expr.replace(
+        /^n\("<[^"]+>"\)\.scale\("[A-G][#b]?-?\d+:major"\)/,
+        `n("<${tokens.join(" ")}>").scale("${tName}3:major")`,
+      ),
+      conflict,
+    };
+  };
+  const moveSymbol = (sym: string) => {
+    const m = /^([A-G][#b]?)([^/]*)(?:\/([A-G][#b]?))?$/.exec(sym);
+    if (!m) return sym;
+    const root = shiftRoot(m[1] as string);
+    const bass = m[3] ? `/${shiftRoot(m[3])}` : "";
+    return `${root}${m[2]}${bass}`;
+  };
+  let movedMel = song.answerKey.layers.melody ? moveScale(song.answerKey.layers.melody) : undefined;
+  let melFloor = melodyFloorOf(movedMel);
+  const movedBass = song.answerKey.layers.bass ? foldMajorBass(moveScale(song.answerKey.layers.bass)) : null;
+  let chordResult = song.answerKey.layers.chords
+    ? reinvertMajorChords(moveScale(song.answerKey.layers.chords), movedBass?.slots ?? [], melFloor)
+    : undefined;
+  let liftMel = false;
+  if (chordResult?.conflict && movedMel !== undefined && melFloor !== null) {
+    // When melody sits too low for LIL-clean >= C3 chords underneath without burying or rubbing, lift melody an octave.
+    movedMel = liftScaleOctave(movedMel);
+    melFloor += 12;
+    liftMel = true;
+    chordResult = reinvertMajorChords(
+      moveScale(song.answerKey.layers.chords as string),
+      movedBass?.slots ?? [],
+      melFloor,
+    );
+  }
+  const movedChords = chordResult?.expr;
   const layers = Object.fromEntries(
-    Object.entries(song.answerKey.layers).map(([k, v]) => [k, v ? moveScale(v) : v]),
+    Object.entries(song.answerKey.layers).map(([k, v]) => {
+      if (!v) return [k, v];
+      if (k === "melody" && movedMel !== undefined) return [k, movedMel];
+      if (k === "bass" && movedBass) return [k, movedBass.expr];
+      if (k === "chords" && movedChords !== undefined) return [k, movedChords];
+      return [k, moveScale(v)];
+    }),
   ) as SongDef["answerKey"]["layers"];
+  const code = song.answerKey.code
+    .split("\n")
+    .map((line) => {
+      const melLine = /^(\s*mel\s*:\s*)(.+)$/.exec(line);
+      if (melLine) {
+        const shifted = moveScale(melLine[2] as string);
+        return `${melLine[1]}${liftMel ? liftScaleOctave(shifted) : shifted}`;
+      }
+      const bassLine = /^(\s*bass\s*:\s*)(.+)$/.exec(line);
+      if (bassLine) return `${bassLine[1]}${foldMajorBass(moveScale(bassLine[2] as string)).expr}`;
+      const chordLine = /^(\s*chords\s*:\s*)(.+)$/.exec(line);
+      if (chordLine)
+        return `${chordLine[1]}${reinvertMajorChords(moveScale(chordLine[2] as string), movedBass?.slots ?? [], melFloor).expr}`;
+      return moveScale(line);
+    })
+    .join("\n");
   return {
     ...song,
     key: { tonic, mode: song.key.mode },
     answerKey: {
       ...song.answerKey,
-      code: moveScale(song.answerKey.code),
+      code,
       layers,
       ...(song.answerKey.chords
         ? { chords: song.answerKey.chords.map((c) => ({ ...c, symbol: moveSymbol(c.symbol) })) }
@@ -275,6 +519,7 @@ export function buildSongLadderItem(
         ];
   const bars = level === 6 ? strainBars(song) : song.answerKey.bars;
   const entry = songById.get(song.id);
+  const songForm = entry?.form ?? song.form;
   const vocalLead = realism >= 4 ? (seed % 2 === 0 ? "tenor" : "choir") : null;
   return {
     songId: song.id,
@@ -296,8 +541,12 @@ export function buildSongLadderItem(
         level === 6
           ? bars === 12
             ? "one 12-bar strain"
-            : `a ${bars}-bar verse`
-          : (entry?.form ?? song.form),
+            : song.answerKey.bars > bars
+              ? `the first ${bars} bars of the chorus`
+              : songForm === "AB"
+                ? `a ${bars}-bar tune (AB)`
+                : `a ${bars}-bar verse`
+          : songForm,
       feel: song.swing ? "Swing 8ths" : "Straight",
       harmonicRhythm: level === 6 ? { chordsPerBar: 1, twoChordBars: twoChordBars(song, bars) } : null,
     },

@@ -246,6 +246,10 @@ test("minor pad and staff, sung minor in Quiet mode, straight or swung", async (
 
   await openGallery(page, "?only=sing-minor&state=idle");
   const q = live(page, "sing-minor");
+  await expect(q.getByRole("list", { name: "Notes" })).toHaveCount(0);
+  await expect(q.getByTestId("quiet-play")).toHaveCount(0);
+  await q.getByRole("button", { name: "Not sure yet" }).click();
+  await expect(q.getByTestId("quiet-play")).toBeVisible();
   await expect(q.getByText("♭3 · me").first()).toBeVisible();
   await expect(q.getByText("5 · sol").first()).toBeVisible();
 

@@ -1,6 +1,6 @@
 // U01.L09 Copy That Groove. Copy a groove by ear (transcription ladder L1), and hear the same groove at
 // half and double time with .slow(2) and .fast(2). The rolling, laid-back hats in S5 are a preview:
-// `swingBy` stays locked until U11.L07, so that version lives only in a read-only `preview` example and
+// `swingBy` stays locked until U11.L07, so that version lives only in a listening card and its preview and
 // no term names it. Tools in reach: everything in U01, plus .slow, .fast, the LinnDrum, AkaiLinn and
 // RolandTR707 kits, shaker, cowbell and tambourine, which unlock here. Spec: content/specs/U01.md.
 import { defineLesson, type HintLadder } from "@oak/content-kit";
@@ -20,12 +20,11 @@ const hook = (time = "") =>
 const HOOK = hook();
 const HALF = hook(".slow(2)");
 const DOUBLE = hook(".fast(2)");
-/** The preview: the same hook with the hats rolling, long-short, instead of even. */
-const ROLLING = code(
-  linn("kick", KICK_HOOK),
-  linn("snare", BACKBEAT),
-  'hats: s("hh*8").swingBy(1/3, 4).bank("LinnDrum").gain(.5)',
-);
+/** Identical short hats keep even the late offbeat inside the two-bar comparison. */
+const compareHats = (swing = "") =>
+  code(linn("kick", KICK_HOOK, swing), linn("snare", BACKBEAT), linn("hats", "[hh ~]*8", swing, ".gain(.5)"));
+const EVEN = compareHats();
+const ROLLING = compareHats(".swingBy(1/3, 4)");
 
 /** The groove to copy in S3: a kick that pushes into the next bar under a backbeat, on the eighth grid. */
 const COPY_KICK = "bd ~ bd [~ bd]";
@@ -53,7 +52,7 @@ const DRUM_MATCH = {
 
 export default defineLesson({
   id: "U01.L09",
-  version: 6,
+  version: 7,
   title: "Copy That Groove",
   objective: "I can copy a drum groove by ear and play the same groove at half or double time.",
   key: { tonic: "C", mode: "major" },
@@ -105,7 +104,7 @@ export default defineLesson({
       kind: "investigate",
       title: "Same tempo, heavier",
       minutes: 1,
-      ui: { panels: ROLL },
+      ui: { panels: ROLL, loopBars: 2 },
       exercise: {
         kind: "run-investigate",
         id: "same-tempo-heavier",
@@ -316,24 +315,26 @@ export default defineLesson({
       exercise: {
         kind: "identify",
         id: "leans-back",
+        reviewPart: { track: "hats", label: "The hats alone" },
         version: 1,
         role: "practice",
         prompt:
-          "Tap your foot on the beat and listen to the hats between the taps. Pick the version, A or B, where those hats lean back and roll instead of ticking evenly.",
+          "Tap your foot on the beat and listen to the hats between the taps. Which card has hats that lean back and roll instead of ticking evenly?",
         skills: [{ skill: "R05", w: 1 }],
         hints: ladder(
           "Compare the hats in A and B. Are the gaps between them all the same?",
           "In one version every hat sits exactly halfway between two beats. In the other, the hat between two beats arrives late.",
           "Tap your foot on the beat and listen to what happens between two taps.",
         ),
-        stimulus: { src: "code", code: HOOK, bars: 2, showCode: false },
+        stimulus: { src: "code", code: EVEN, bars: 2, showCode: false },
         cue: { context: "none", countInBars: 0, click: false, replays: -1 },
         answer: {
           ui: "choice",
           options: [
-            { id: "a", label: "A" },
-            { id: "b", label: "B" },
+            { id: "a", label: "Card A", audio: EVEN, audioBars: 2 },
+            { id: "b", label: "Card B", audio: ROLLING, audioBars: 2 },
           ],
+          layout: "audio-cards",
         },
         correct: { choice: ["b"] },
         feedbackText: {

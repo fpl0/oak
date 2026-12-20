@@ -120,10 +120,8 @@ const earPart = (
     },
   ],
 });
-const PUSHED_TEXT =
-  "These chords were pushed: each one starts between two beats, just before the bass note it belongs to.";
-const ON_TEXT =
-  "These chords were on the beat: each one starts together with a bass note, on beat 1 or beat 3.";
+const EAR_WRONG =
+  "Not this one. Tap the beat with the bass and listen to each chord change: does the new chord land right on the bass note, or jump in just ahead of it?";
 
 /** The Make: Imaj7 vi7 IVmaj7 V7, everything on the beat. */
 const MAKE_LOOP = "<C^7 Am7 F^7 G7>";
@@ -140,7 +138,7 @@ const PUSHES = [7, 15, 23, 31];
 
 export default defineLesson({
   id: "U13.L01",
-  version: 4,
+  version: 6,
   title: "Pushes & Anticipations",
   objective:
     "I can make a chord arrive before its beat with .early(), move a line after the beat with .late(), and hear whether chords are pushed.",
@@ -166,13 +164,15 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "on-the-beat-then-early",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
           "Listen for when each new chord arrives, in both loops. Notice which loop leans forward, and which instrument reaches the new chord before beat 1.",
         skills: [{ skill: "R10", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Tap the bass downbeat with one hand and the chord change with the other. Check the line that moves in Loop 2. How far ahead does it play?",
         items: [
           { code: ON_THE_BEAT, caption: "Loop 1: every chord changes on beat 1.", bars: 4 },
           {
@@ -341,11 +341,11 @@ export default defineLesson({
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         feedbackText: {
           "harmony.pcset":
-            "Bar {bar}: the Rhodes has {got} where the target has {exp}. Play the target again and listen for when each chord arrives, and which notes it holds.",
+            "Bar {bar}: the Rhodes has {got}, which does not match the target. Play the target again and listen for when each chord arrives and which notes it holds.",
           "harmony.shifted":
-            "The chords are right, but each starts {shift} than in the target{push}. The push is one eighth note: the number is `1/8`.",
+            "The chords are right, but each starts {shift} than in the target{push}. Check the direction and size of the push as a fraction of the bar.",
           "code.time-fraction-string":
-            "In quotes, `1/8` is read as a pattern and nothing moves. Write the number bare: `.early(1/8)`.",
+            "In quotes, a fraction is read as a pattern and nothing moves. Write the fraction bare inside the parentheses, without quotes.",
         },
         hints: ladder(
           "Every Rhodes chord should start one eighth note before its bar line. Which call moved the Rhodes ahead in the loop you tapped?",
@@ -439,9 +439,9 @@ export default defineLesson({
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         feedbackText: {
           "harmony.pcset":
-            "Not there yet. Every organ chord should land an eighth note after its beat, with the chord of its own bar: `.late(1/8)`, written after `.struct()`, so the rhythm moves and not the chords under it. With `.early(1/8)` the last chord of each bar would already be the next bar's.",
+            "Not there yet. Every organ chord should land an eighth note after its beat, with the chord of its own bar: put the shift after `.struct()` so the rhythm moves and not the chords under it.",
           "code.time-fraction-string":
-            "In quotes, `1/8` is read as a pattern and nothing moves. Write the number bare: `.late(1/8)`.",
+            "In quotes, a fraction is read as a pattern and nothing moves. Write the fraction bare inside the parentheses, without quotes.",
         },
         hints: ladder(
           "The chords should come after each beat, not before it. Which of the two calls does that?",
@@ -509,28 +509,28 @@ export default defineLesson({
             "Groove 1, on the Rhodes.",
             earCode("<[C^7 F^7] [Dm7 G7]>", EARLY_8, "rhodes"),
             "pushed",
-            PUSHED_TEXT,
+            EAR_WRONG,
           ),
           earPart(
             "groove-two",
             "Groove 2, on the piano.",
             earCode("<[Am7 Dm7] [G7 C^7]>", "", "piano"),
             "on",
-            ON_TEXT,
+            EAR_WRONG,
           ),
           earPart(
             "groove-three",
             "Groove 3, on the organ. Listen closely: this one is tight.",
             earCode("<[F^7 Em7] [Dm7 G7]>", EARLY_16, "organ"),
             "pushed",
-            "These chords were pushed, by a sixteenth note: each one starts a hair before the bass note it belongs to.",
+            EAR_WRONG,
           ),
           earPart(
             "groove-four",
             "Groove 4, on the Rhodes.",
             earCode("<[C^7 Am7] [F^7 G7]>", "", "rhodes"),
             "on",
-            ON_TEXT,
+            EAR_WRONG,
           ),
         ],
       },
@@ -582,10 +582,6 @@ export default defineLesson({
             max: 108,
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: {
-          "rubric.unmet": "{label}: not yet. Check that line against the item, then run it again.",
-        },
         hints: ladder(
           "The Rhodes should reach each new chord before the bass does. Which line gets the call?",
           "The Rhodes line takes the call: `.early()` after `.voicing()`, with a share of the bar as its number.",

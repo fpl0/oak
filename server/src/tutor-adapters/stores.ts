@@ -38,7 +38,11 @@ export class SqliteConversationStore implements ConversationStore {
     return this.repos.tutor.findConversation(key);
   }
   async create(init: NewConversation): Promise<ConversationRecord> {
-    return this.repos.tutor.createConversation({ ...init, model: MODEL, at: this.clock.now().toISOString() });
+    return this.repos.tutor.createConversation({
+      ...init,
+      model: init.model ?? MODEL,
+      at: this.clock.now().toISOString(),
+    });
   }
   async entries(
     conversationId: string,

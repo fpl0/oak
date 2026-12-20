@@ -3,9 +3,12 @@
 // one away, a click on a group swaps it between 2 and 3, `P` plays the bar with the group starts accented. The
 // value is the group sizes in order (`[2, 2, 3]`); the grader grades the sequence. Marks are per group; a reveal
 // draws the answer's bar under the learner's in reserved space.
+
+import { METERS } from "@oak/theory";
 import { clsx } from "clsx";
 import { Delete, Play } from "lucide-react";
 import { useEffect, useRef } from "react";
+import { timeSignature } from "../../lib/meter.ts";
 import { Button } from "../../ui/kit/index.ts";
 import { appAudio, useAnswerEnv } from "../env.tsx";
 import {
@@ -124,6 +127,9 @@ export function GroupingAnswer(p: AnswerWidgetProps<"grouping">) {
   const correct = revealedOf<number[]>(feedback);
   const bpm = env.rhythm?.bpm ?? 180;
 
+  const stopHits = useRef<(() => void) | null>(null);
+  useEffect(() => () => stopHits.current?.(), []);
+
   useEffect(() => {
     if (p.autoFocus) root.current?.querySelector<HTMLButtonElement>("[data-add='2']")?.focus();
   }, [p.autoFocus]);
@@ -134,8 +140,10 @@ export function GroupingAnswer(p: AnswerWidgetProps<"grouping">) {
   const undo = () => {
     if (!disabled) onChange(dropGroup(value));
   };
-  const play = (v: readonly number[]) =>
-    playHits(
+  const play = (v: readonly number[]) => {
+    stopHits.current?.();
+    stopHits.current = null;
+    stopHits.current = playHits(
       audio,
       groupingHits(v, units, bpm, 2).map((h) => ({
         at: h.at,
@@ -143,9 +151,15 @@ export function GroupingAnswer(p: AnswerWidgetProps<"grouping">) {
         gain: h.accent ? 0.85 : 0.4,
       })),
     );
+  };
 
   const onKey = (e: React.KeyboardEvent<HTMLElement>): boolean => {
     if (e.metaKey || e.ctrlKey || e.altKey) return false;
+    if (e.key === "p" || e.key === "P") {
+      if (value.length > 0) play(value);
+      return true;
+    }
+    if (disabled) return false;
     const n = digitOf(e);
     if (n === 2 || n === 3) {
       add(n);
@@ -153,10 +167,6 @@ export function GroupingAnswer(p: AnswerWidgetProps<"grouping">) {
     }
     if (e.key === "Backspace" || e.key === "Delete") {
       undo();
-      return true;
-    }
-    if (e.key === "p" || e.key === "P") {
-      if (value.length > 0) play(value);
       return true;
     }
     return false;
@@ -182,7 +192,7 @@ export function GroupingAnswer(p: AnswerWidgetProps<"grouping">) {
     >
       <div ref={root} className="flex flex-col gap-2" data-grouping={groupingText(value)}>
         <p className="text-sm text-text-2">
-          One bar of {spec.meter}: {units} {word}s. Cut it into groups of 2 and 3.
+          One bar of {timeSignature(METERS[spec.meter])} has {units} {word}s. Cut it into groups of 2 and 3.
         </p>
         <Bar
           value={value}

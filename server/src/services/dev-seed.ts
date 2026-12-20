@@ -15,13 +15,17 @@ import type {
 import { ONBOARDING_STEPS } from "@oak/api";
 import {
   type Exercise,
+  factSkill,
   type GradeResult,
   type HintRung,
   type KeySpec,
   type SongDef,
+  skillOf,
   stripMarkers,
 } from "@oak/content-kit";
-import { analyzePiece, capstoneLength, linerNotes, normalize } from "@oak/grader";
+import { levelUsesMic } from "@oak/drills";
+import { analyzePiece, capstoneLength, linerNotes, normalize, sectionsFromAst } from "@oak/grader";
+import { MASTERY } from "@oak/srs";
 import { triggerDdl } from "../db/migrate.ts";
 import type { AppDeps } from "../deps.ts";
 import { ApiError, badRequest } from "../errors.ts";
@@ -31,6 +35,7 @@ import { checkSlots } from "./capstone-sessions.ts";
 import { LearnerTime } from "./context.ts";
 import type { DevClock } from "./dev-clock.ts";
 import { seedCacheOf } from "./dev-seed-cache.ts";
+import { performance } from "./mastery.ts";
 import {
   pickStandIn,
   STAND_INS,
@@ -532,6 +537,7 @@ export function syntheticGrade(globalId: string, ex: Exercise, score: number): G
           ok: score >= 0.8,
         }))
       : undefined;
+  const partScores = ex.kind === "all" ? ex.parts.map(() => score) : undefined;
   return {
     exerciseId: globalId,
     exerciseVersion: ex.version ?? 1,
@@ -544,6 +550,7 @@ export function syntheticGrade(globalId: string, ex: Exercise, score: number): G
     dims: {},
     constraints: [],
     ...(rubric === undefined ? {} : { rubric }),
+    ...(partScores === undefined ? {} : { partScores }),
     diagnostics: [],
     messages: [],
     assist: { rung: 0 as HintRung, tutorHints: 0, extraReplays: 0, revealed: false },
@@ -566,8 +573,25 @@ class Seeder {
     private readonly practice: boolean,
     /** Each capstone release gets a recording (`DevSeedRequest.recordings`, default true). */
     private readonly recordings = true,
+    /** Avoid injecting random lapses that would demote a leaf below `practiced` ("whole course complete"). */
+    private readonly keepGrown = false,
   ) {
     this.#rand = rng(0x0a4c);
+  }
+
+  #wouldDemote(skillIds: readonly string[], weight = 1): boolean {
+    if (!this.keepGrown) return false;
+    const today = new LearnerTime(this.#s.ctx).day();
+    const at = this.d.clock.now().toISOString();
+    for (const skillId of skillIds) {
+      const ev = this.d.repos.mastery.evidenceOf(skillId);
+      const next = performance(
+        [...ev, { day: today, at, score: 0, weight, sourceKind: "srs-set", sourceId: "seed-probe" }],
+        today,
+      );
+      if (next < MASTERY.practiced) return true;
+    }
+    return false;
   }
 
   get #s() {
@@ -631,12 +655,15 @@ class Seeder {
     const facts = item.cardIds.filter((c) => content.fact(c) !== null);
     if (item.kind === "listen") return;
     if (facts.length > 0 && item.familyId === null && item.members.length === 0) {
-      for (const cardId of facts)
+      for (const cardId of facts) {
+        const f = content.fact(cardId);
+        const skills = f ? [factSkill(f.deck, f.card)] : [];
+        const lapse = this.#rand() < 0.1;
         await reviewCard(this.d, {
           cardId,
           drillSessionId: null,
           outcome: {
-            meanCredit: this.#rand() < 0.1 ? 0 : 1,
+            meanCredit: lapse && !this.#wouldDemote(skills) ? 0 : 1,
             medianRtMs: 2500,
             extraReplays: 0,
             hintRung: 0,
@@ -645,6 +672,7 @@ class Seeder {
             meanAbsCents: null,
           },
         });
+      }
       return;
     }
     const familyIds = (item.familyId !== null ? [item.familyId] : item.members).filter(
@@ -656,10 +684,16 @@ class Seeder {
     const purpose = item.kind === "anchor" ? "anchor" : item.kind === "repair" ? "repair" : "srs";
     const drill = await srs.startDrill({ sessionId, purpose, familyIds, warmupItemId: item.id });
     const at = this.d.clock.now().toISOString();
-    const weak = this.#rand() < 0.1;
+    const familySkills = familyIds.flatMap((id) =>
+      (content.family(id)?.skills ?? []).map((s) => skillOf(s.skill)),
+    );
+    const weak = this.#rand() < 0.1 && !this.#wouldDemote(familySkills);
     const trials: DrillTrialRecord[] = [];
     for (let idx = 0; idx < Math.max(1, drill.trialsPlanned); idx++) {
       const familyId = familyIds[idx % familyIds.length] as DrillTrialRecord["familyId"];
+      const fam = content.family(familyId);
+      const isMic = fam?.mic === true;
+      const isTap = fam?.answer === "tap";
       const cats = drill.openCategories[familyId] ?? [];
       const credit = weak ? (this.#rand() < 0.5 ? 0 : 1) : this.#rand() < 0.86 ? 1 : 0.5;
       trials.push({
@@ -669,13 +703,18 @@ class Seeder {
         level: drill.levels[familyId] ?? 1,
         category: cats[idx % Math.max(1, cats.length)] ?? "all",
         params: {},
-        response: { answer: null, taps: null, sung: null, skipped: false },
+        response: {
+          answer: null,
+          taps: isTap ? [0, 0.5, 1, 1.5] : null,
+          sung: isMic ? [{ midi: 60, cents: 0, credit }] : null,
+          skipped: false,
+        },
         credit,
         correct: credit >= 0.8,
         rtMs: 1800 + Math.round(this.#rand() * 1200),
         replays: 0,
         confusion: null,
-        centsError: null,
+        centsError: isMic ? (credit >= 0.8 ? 8 : 65) : null,
         at,
       });
     }
@@ -741,7 +780,11 @@ class Seeder {
       for (const step of def.steps) {
         const ex = step.exercise;
         if (ex === undefined) continue;
-        await this.#attempt(lessonId, step.id, ex, ses.id, 0.9 + this.#rand() * 0.1);
+        const score = 0.9 + this.#rand() * 0.1;
+        const trials = step.earTrials ?? 1;
+        for (let seriesNo = 0; seriesNo < trials; seriesNo++) {
+          await this.#attempt(lessonId, step.id, ex, ses.id, score, seriesNo);
+        }
       }
       const last = def.steps.at(-1);
       if (last !== undefined)
@@ -799,7 +842,7 @@ class Seeder {
         idx: i.idx,
         score,
         skipped: false,
-        response: { code: "" },
+        response: this.#checkpointResponse(i) as never,
         result: null,
       })),
       makeSketchId: sk.id,
@@ -807,6 +850,25 @@ class Seeder {
     });
     this.end(ses.id);
     if (score >= 0.85) this.done.push(cpId);
+  }
+
+  #checkpointResponse(
+    item: ReturnType<AppDeps["services"]["course"]["checkpointStart"]>["items"][number],
+  ): Record<string, unknown> {
+    const content = this.d.content;
+    if (item.source.kind === "authored") {
+      const ex = content.exercise(item.source.exerciseId)?.exercise;
+      if (ex !== undefined) return passingResponse(ex);
+    } else if (item.source.kind === "family") {
+      const fam = content.family(item.source.familyId);
+      if (fam && levelUsesMic(fam, item.source.level)) return { sung: [SUNG_NOTE] };
+      if (fam?.answer === "tap") return { taps: [0, 0.5, 1, 1.5] };
+    }
+    const skill = content.skill(item.skillId);
+    if (skill?.kind === "production") {
+      return skill.category === "voice" ? { sung: [SUNG_NOTE] } : { taps: [0, 0.5, 1, 1.5] };
+    }
+    return { code: "" };
   }
 
   async failCheckpoint(cpId: string, attempt: number): Promise<void> {
@@ -817,13 +879,20 @@ class Seeder {
    * One graded attempt of a lesson exercise with the exercise's own passing test response (real course code, typed
    * by the learner), at `score`.
    */
-  async #attempt(lessonId: string, stepId: string, ex: Exercise, sessionId: string, score: number) {
+  async #attempt(
+    lessonId: string,
+    stepId: string,
+    ex: Exercise,
+    sessionId: string,
+    score: number,
+    seriesNo = 0,
+  ) {
     const globalId = `${lessonId}/${ex.id}`;
     return this.#s.course.attempt(lessonId, stepId, {
       sessionId,
       exerciseId: ex.id,
       exerciseVersion: ex.version ?? 1,
-      seriesNo: 0,
+      seriesNo,
       params: {},
       response: passingResponse(ex),
       result: syntheticGrade(globalId, ex, score),
@@ -886,10 +955,14 @@ class Seeder {
     });
     if (kind === "ladder") await this.ladderItem(ses.id, gym.gymId, null, true);
     this.end(ses.id);
+    if (kind === "ladder") {
+      const up = s.ladder.state().levelUp;
+      if (up !== null) s.ladder.setLevel(up.to);
+    }
     this.done.push(gym.gymId);
   }
 
-  /** A ladder item from the generator; answered with its own answer key when `answer` (every stage at L3). */
+  /** A ladder item from the generator or repertoire; answered with its own answer key when `answer`. */
   async ladderItem(sessionId: string | null, gymId: string | null, level: number | null, answer: boolean) {
     const s = this.#s;
     const item = await s.ladder.next({
@@ -899,6 +972,32 @@ class Seeder {
       seed: 4000 + this.done.length,
     });
     if (!answer) return item;
+    if (item.song != null) {
+      const code = s.ladder.songAnswerOf(item.itemId);
+      if (code === null) return item;
+      if (item.level === 5) {
+        for (let phrase = 1; phrase <= (item.phrases?.length ?? 0); phrase++)
+          await s.ladder.submit(item.itemId, { sessionId, code, rung: 0, phrase });
+      } else if (item.level === 6) {
+        await s.ladder.submit(item.itemId, { sessionId, code, rung: 0, stage: "bass" });
+        await s.ladder.submit(item.itemId, { sessionId, code, rung: 0, stage: "changes" });
+        for (let phrase = 1; phrase <= (item.phrases?.length ?? 0); phrase++)
+          await s.ladder.submit(item.itemId, { sessionId, code, rung: 0, stage: "melody", phrase });
+      } else if (item.level === 8) {
+        const song = this.d.content.source.songs.find((x) => x.id === item.song?.songId);
+        const sections = song?.answerKey.sections ?? [];
+        await s.ladder.submit(item.itemId, {
+          sessionId,
+          code: "",
+          rung: 0,
+          stage: "form",
+          formMap: { sections: sections.map((x) => x.label), bars: sections.map((x) => x.bars[0]) },
+        });
+        for (const stage of ["bass", "changes", "melody"] as const)
+          await s.ladder.submit(item.itemId, { sessionId, code, rung: 0, stage });
+      }
+      return item;
+    }
     for (const stage of (item.stages ?? [null]) as ("bass" | "quality" | "rn" | null)[]) {
       const code = s.ladder.answerOf(item.itemId, stage);
       if (code === null) break;
@@ -943,7 +1042,7 @@ class Seeder {
     // A transcription's draft is in its song's key and tagged with the song (X1, X2: the workspace and the album
     // read the tag; the cover names the key); a compose capstone's in the key its brief gives.
     const song = capstoneSong(this.d, capstoneId);
-    const key = CAPSTONE_KEYS[capstoneId] ?? song?.key;
+    const key = def?.key ?? CAPSTONE_KEYS[capstoneId] ?? song?.key ?? { tonic: "C", mode: "major" };
     let sk =
       this.capstoneSketchId === null || s.library.sketch(this.capstoneSketchId).originId !== capstoneId
         ? this.sketch(`${title} (draft)`, "capstone", capstoneId, code, key)
@@ -1009,19 +1108,20 @@ class Seeder {
     }
     if (finish) {
       if (last) {
+        const notes = await this.#linerNotes(capstoneId, title, code, key);
         const r = s.release.release(capstoneId, {
           sessionId: ses.id,
           sketchId: sk.id,
           sketchVersion: sk.currentVersion,
           title,
           flavour: null,
-          linerNotesMd: await this.#linerNotes(capstoneId, title, code),
+          linerNotesMd: notes.linerNotesMd,
           theoryTags: [],
           includeReviewNote: false,
         });
         this.trackId = r.track.id;
         // The recording of the release (`OakStrudel.recorder.record` then `album.putAudio`): the piece's length.
-        const seconds = Math.min(30, Math.max(4, recordingSeconds(code)));
+        const seconds = Math.max(1, Math.round((notes.durationSec ?? recordingSeconds(code)) * 10) / 10);
         if (this.recordings)
           s.library.putTrackAudio(
             r.track.id,
@@ -1045,7 +1145,12 @@ class Seeder {
    * Liner notes as the release writes them: Oak's deterministic notes (`linerNotes` of @oak/grader) from the analysed
    * piece when the learner host can evaluate it, else the same facts written out.
    */
-  async #linerNotes(capstoneId: string, title: string, code: string): Promise<string> {
+  async #linerNotes(
+    capstoneId: string,
+    title: string,
+    code: string,
+    key: KeySpec,
+  ): Promise<{ linerNotesMd: string; durationSec: number | null }> {
     try {
       const lint = {
         profile: "studio" as const,
@@ -1055,24 +1160,34 @@ class Seeder {
         key: null,
       };
       let r = await this.d.graders.learner().analyze(code, { mode: "capstone", bars: 128, lint });
+      let durationSec: number | null = null;
       // One pass of the piece (contracts §6.4), as the release's notes describe it.
       if (r.ok) {
         const len = capstoneLength(code, normalize(r, { meter: "4/4" }).all, r.cps);
+        durationSec = len.durationSec > 0 ? len.durationSec : null;
         if (len.queriedBars < 128)
           r = await this.d.graders.learner().analyze(code, { mode: "capstone", bars: len.queriedBars, lint });
       }
       if (r.ok) {
         const n = normalize(r, { meter: "4/4" });
-        const analysis = analyzePiece(n, { meter: "4/4", code });
+        // Use the sketch's frame of reference even when several ii–Vs point
+        // to different keys. A drum-only release has no audible key.
+        const pitched = n.all.some((event) => event.midi !== null && !event.drum);
+        const analysis = analyzePiece(n, { meter: "4/4", code, ...(pitched ? { key } : {}) });
         const result = this.d.repos.capstones.get(capstoneId)?.lastResult;
-        if (result !== null && result !== undefined) return linerNotes(analysis, result);
+        if (result !== null && result !== undefined)
+          return { linerNotesMd: linerNotes(analysis, result), durationSec };
       }
     } catch {
       /* the fallback below */
     }
-    return capstoneId === "C2"
-      ? `${title}: eight bars at 96 BPM in C major. The chords loop I–V–vi–IV, then land IV–I in bars 7–8; the melody comes back to its bar-1 idea in bar 5.`
-      : `${title}: the first take.`;
+    return {
+      linerNotesMd:
+        capstoneId === "C2"
+          ? `${title}: eight bars at 96 BPM in C major. The chords loop I–V–vi–IV, then land IV–I in bars 7–8; the melody comes back to its bar-1 idea in bar 5.`
+          : `${title}: the first take.`,
+      durationSec: null,
+    };
   }
 
   /** A capstone opened by a family level (X1): a learner who did the gym sets has the family at that level. */
@@ -1337,7 +1452,13 @@ export async function buildSeed(d: AppDeps, body: DevSeedRequest): Promise<DevSe
   d.services.backup.reset();
   for (const m of marks) d.repos.listen.put(m);
   const target = body.targetMinutes ?? 20;
-  const seeder = new Seeder(d, target, body.practice ?? true, body.recordings ?? true);
+  const seeder = new Seeder(
+    d,
+    target,
+    body.practice ?? true,
+    body.recordings ?? true,
+    body.point === "whole course complete",
+  );
 
   const now = clock.now();
   // Item k on its own day; the last one `gapDays + 1` days before today (0 missed days: yesterday).
@@ -1428,6 +1549,12 @@ export async function buildSeed(d: AppDeps, body: DevSeedRequest): Promise<DevSe
     await clock.at(lastDay, () => {
       for (const f of plan.familyLevels ?? []) setFamilyLevel(d, f.family, f.level, false);
     });
+  // Backfill unit songs from seeded lesson Makes and acknowledge their style so reopening a completed
+  // unit lesson (e.g. R2.L04, A2.L04) never prompts "A new song".
+  d.services.unitSongs.backfill();
+  for (const row of d.repos.unitSongs.all()) {
+    if (row.backfilled && !row.styleSeen) d.services.unitSongs.ackStyle(row.unitId);
+  }
   // Yesterday's Coda names the planner's next session as the learner now stands (Wave 7 carry f6: the focus included).
   const lastEnded = d.repos.db
     .query("SELECT id, ended_at FROM sessions WHERE ended_at IS NOT NULL ORDER BY ended_at DESC LIMIT 1")
@@ -1530,8 +1657,12 @@ export function setFamilyLevel(
   d.repos.srs.saveFamily({ ...row, level, promoDay: null, updatedAt: at });
 }
 
+const SUNG_NOTE = { midi: 60, cents: 0, credit: 1 };
+
 /** The response of an exercise's first passing test (real course code or the answer), else an empty code line. */
 export function passingResponse(ex: Exercise): Record<string, unknown> {
+  if (ex.kind === "sing") return { sung: [SUNG_NOTE] };
+  if (ex.kind === "all") return { parts: ex.parts.map(passingResponse) };
   const tests = (ex as { tests?: { expect: string; response?: Record<string, unknown> }[] }).tests ?? [];
   const pass = tests.find((t) => t.expect === "pass" && t.response !== undefined);
   return pass?.response ?? { code: "" };
@@ -1600,9 +1731,10 @@ export function capstoneSessionCode(
     const melody = song.answerKey.layers.melody;
     const last = index === d.content.capstoneSessionIds(capstoneId).length - 1;
     // CF-T (Wave 6): the draft grows a layer a session — the bass, then the changes, then the tune — and the last
-    // session saves the whole arrangement.
+    // session saves the whole arrangement cut into the song's sections with `arrange()`.
     if (capstoneId === "CF-T" && !last)
       return transcriptionDraft(song, (["bass", "chords", "melody"] as const).slice(0, index + 1));
+    if (capstoneId === "CF-T" && last && song.answerKey.sections?.length) return arrangedTranscription(song);
     return last || melody === undefined ? song.answerKey.code : melody;
   }
   return capstoneDraftCode(def?.brief);
@@ -1638,6 +1770,72 @@ export function transcriptionDraft(song: SongDef, layers: readonly ("bass" | "ch
   return [tempo, consts.join("\n"), lines.join("\n")].filter((x) => x !== undefined && x !== "").join("\n\n");
 }
 
+/**
+ * A CF-T S4 arrangement: each layer's `<…>` bar groups split across `song.answerKey.sections` into per-section
+ * `const`s and combined with `arrange(...)` for `drums`, `bass`, `chords` and `mel`.
+ */
+export function arrangedTranscription(song: SongDef): string {
+  const sections = song.answerKey.sections ?? [];
+  const tempo = /^\s*setcpm\([^)]*\)/m.exec(song.answerKey.code)?.[0]?.trim() ?? `setcpm(${song.bpm}/4)`;
+  const groove = (song.answerKey.layers.drums ?? 's("bd ~ bd ~, ~ sd ~ sd, rd*8").gain(.4)').replace(
+    /^[a-z][A-Za-z0-9]*:\s*/,
+    "",
+  );
+  const arrangeLayer = (part: string, raw: string) => {
+    const body = raw.replace(/^[a-z][A-Za-z0-9]*:\s*/, "");
+    const open = body.indexOf('("<');
+    const close = open < 0 ? -1 : body.indexOf('>")', open);
+    if (open < 0 || close < 0) {
+      return {
+        consts: [...new Set(sections.map((x) => x.label))].map((x) => `const ${part}${x} = ${body}`),
+        track: `${part}: arrange(${sections.map((x) => `[${x.bars[1] - x.bars[0] + 1}, ${part}${x.label}]`).join(", ")})`,
+      };
+    }
+    const head = body.slice(0, open + 3);
+    const tail = body.slice(close);
+    const tokens: string[] = [];
+    let depth = 0;
+    let cur = "";
+    for (const ch of body.slice(open + 3, close)) {
+      if (ch === "[") depth++;
+      if (ch === "]") depth--;
+      if (/\s/.test(ch) && depth === 0) {
+        if (cur) tokens.push(cur);
+        cur = "";
+      } else cur += ch;
+    }
+    if (cur) tokens.push(cur);
+    const weight = (t: string) => Number(/\]@(\d+)$|^[^[\]]*@(\d+)$/.exec(t)?.slice(1).find(Boolean) ?? 1);
+    const seen = new Map<string, number>();
+    const consts: string[] = [];
+    const parts: string[] = [];
+    let at = 0;
+    for (const sec of sections) {
+      const n = (seen.get(sec.label) ?? 0) + 1;
+      seen.set(sec.label, n);
+      const name = `${part}${sec.label}${n > 1 ? n : ""}`;
+      const len = sec.bars[1] - sec.bars[0] + 1;
+      const mine: string[] = [];
+      let bars = 0;
+      while (bars < len && at < tokens.length) {
+        const t = tokens[at++] as string;
+        mine.push(t);
+        bars += weight(t);
+      }
+      consts.push(`const ${name} = ${head}${mine.join(" ")}${tail}`);
+      parts.push(`[${len}, ${name}]`);
+    }
+    return { consts, track: `${part}: arrange(${parts.join(", ")})` };
+  };
+  const tracks = [
+    arrangeLayer("drums", groove),
+    ...(song.answerKey.layers.bass ? [arrangeLayer("bass", song.answerKey.layers.bass)] : []),
+    ...(song.answerKey.layers.chords ? [arrangeLayer("chords", song.answerKey.layers.chords)] : []),
+    ...(song.answerKey.layers.melody ? [arrangeLayer("mel", song.answerKey.layers.melody)] : []),
+  ];
+  return [tempo, "", ...tracks.flatMap((t) => t.consts), "", ...tracks.map((t) => t.track)].join("\n");
+}
+
 /** A sketch version body for a draft. */
 function draftVersion(code: string, key: KeySpec = { tonic: "C", mode: "major" }) {
   return {
@@ -1654,13 +1852,20 @@ function draftVersion(code: string, key: KeySpec = { tonic: "C", mode: "major" }
   };
 }
 
-/** Seconds a piece plays: its `<…>` cycles at its tempo (`setcpm(bpm/4)`), 8 bars when it cannot tell. */
+/** Seconds a piece plays: its `arrange()` total when arranged, else its `<…>` cycles at its tempo (`setcpm(bpm/4)`). */
 export function recordingSeconds(code: string): number {
   const bpm = Number(/setcpm\((\d+(?:\.\d+)?)\s*\/\s*4\)/.exec(code)?.[1] ?? 100);
-  const bars = Math.max(
-    1,
-    ...[...code.matchAll(/<([^>]*)>/g)].map((m) => (m[1] as string).trim().split(/\s+(?![^[]*\])/).length),
-  );
+  const ast = sectionsFromAst(code);
+  const arranged = ast && "totalBars" in ast ? ast.totalBars : null;
+  const bars =
+    arranged && arranged > 0
+      ? arranged
+      : Math.max(
+          1,
+          ...[...code.matchAll(/<([^>]*)>/g)].map(
+            (m) => (m[1] as string).trim().split(/\s+(?![^[]*\])/).length,
+          ),
+        );
   return Math.round(((bars * 4 * 60) / bpm) * 10) / 10;
 }
 

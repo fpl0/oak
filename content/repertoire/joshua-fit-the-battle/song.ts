@@ -6,7 +6,7 @@
 import { noteSong } from "../tunes.ts";
 
 export const setting =
-  "Every attack where the source has it; tied and dotted values become the plain value that fits, then a rest.";
+  "Every attack where the source has it; tied and dotted values become the plain value that fits, then a rest. Bar 15 holds E4 over A7 through beat 4 (resolving to D4 on bar 16 beat 1) instead of anticipating D4 against A7's C♯.";
 const OPEN = "[d4 c#4 d4 e4 f4 f4 g4@2]";
 export default noteSong({
   id: "song.joshua-fit-the-battle",
@@ -29,7 +29,7 @@ export default noteSong({
     "[a4@4 ~@2 c#5@2]",
     "[d5@2 a4@2 a4 a4@2 ~]",
     "[a4@2 a4@4 a4 a4]",
-    "[a4 a4 g4@2 e4@2 d4@2]",
+    "[a4 a4 g4@2 e4@4]",
     "d4",
   ],
   harmony: [

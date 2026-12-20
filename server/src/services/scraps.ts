@@ -1,6 +1,6 @@
 import { SCRAP_ROLES, SCRAP_SOURCE_KINDS, type Scrap, type ScrapCreate, type ScrapRole } from "@oak/api";
 import { labelledLines, roleOfLabel, scrapCode } from "@oak/content-kit";
-import { fromJson, toJsonOrNull } from "../db/index.ts";
+import { fromJson, int, toJsonOrNull } from "../db/index.ts";
 import { type ScrapRow, ScrapsRepo } from "../db/repos/scraps.ts";
 import { badRequest, conflict, notFound } from "../errors.ts";
 import { LearnerTime, newId, type ServiceContext } from "./context.ts";
@@ -83,13 +83,15 @@ export class ScrapsService {
   }
 
   create(body: ScrapCreate): Scrap {
+    let reviewBeforeRun = false;
     if (body.sourceKind === "sketch") {
       const ref = SKETCH_REF.exec(body.sourceRef ?? "");
       if (ref === null) throw badRequest("a line saved from a sketch names it as <sketch id>@<version>");
       const id = ref[1] as string;
       const version = Number(ref[2]);
-      if (!Number.isSafeInteger(version) || this.ctx.repos.sketches.version(id, version) === null)
-        throw notFound(`sketch ${id} version ${version}`);
+      const source = Number.isSafeInteger(version) ? this.ctx.repos.sketches.version(id, version) : null;
+      if (source === null) throw notFound(`sketch ${id} version ${version}`);
+      reviewBeforeRun = source.flags.reviewBeforeRun === true;
     }
     const row: ScrapRow = {
       id: newId("scr"),
@@ -102,7 +104,7 @@ export class ScrapsService {
       source_kind: body.sourceKind,
       source_ref: body.sourceRef,
       created_at: this.time.iso(),
-      review_before_run: 0,
+      review_before_run: int(reviewBeforeRun),
     };
     this.repo.insert(row);
     return savedScrap(row) as Scrap;

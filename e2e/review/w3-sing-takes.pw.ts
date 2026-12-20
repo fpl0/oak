@@ -10,7 +10,7 @@ import { micPage, noHmr, type ReviewWav, resetClock, seed, shootAll, watch } fro
 // were. `status` is the check's verdict: a take with no voice is not graded ("error", nothing counted).
 // The lesson's own words for a sung pattern that missed (Wave 3 integration): how many notes to sing again, then
 // note by note what was sung against what the pattern has.
-const SUNG_WRONG = /Not there yet: \d+ notes? to sing again|Note \d: you sang/;
+const SUNG_WRONG = /Sing the (?:\d+ )?marked notes? again|Note \d: you sang/;
 const TAKES: { wav: ReviewWav; status: RegExp; says: RegExp; ones: RegExp }[] = [
   { wav: "flat-c4.wav", status: /fail/, says: SUNG_WRONG, ones: /−60¢/ },
   { wav: "sharp-c4.wav", status: /fail/, says: SUNG_WRONG, ones: /\+60¢/ },
@@ -19,11 +19,11 @@ const TAKES: { wav: ReviewWav; status: RegExp; says: RegExp; ones: RegExp }[] = 
   {
     wav: "short-c4.wav",
     status: /error|fail/,
-    says: /Hold each note|short sounds|voice|Not there yet/,
+    says: /Hold each note|short sounds|voice|marked notes? again/,
     ones: /not heard|¢/,
   },
   { wav: "silent.wav", status: /error/, says: /didn't hear a voice/, ones: /not heard/ },
-  { wav: "noisy-c4.wav", status: /fail/, says: /noisy|Not there yet|you sang/, ones: /¢/ },
+  { wav: "noisy-c4.wav", status: /fail/, says: /noisy|marked notes? again|you sang/, ones: /¢/ },
 ];
 
 for (const take of TAKES) {

@@ -100,6 +100,8 @@ export interface TakeStep {
   startFrom: "oak" | LessonId;
   /** One line for Today and the lesson card: at most 20 words, in the lesson's own vocabulary. */
   today: string;
+  /** When the song reorders or excerpts the brief, open in Today's code. Pair this cue with `today` by the switch. */
+  hearCodeFirst?: string;
 }
 /** A lesson whose Make stays a standalone sketch (a 3/4 lesson in a 4/4 song). */
 export interface SideStep {
@@ -157,6 +159,7 @@ const LABEL_PART_ROLES: Readonly<Record<TrackLabel, readonly SongPartRole[]>> = 
   chords: ["chords"],
   pad: ["pad", "chords"],
   mel: ["melody"],
+  melody: ["melody"],
   vox: ["melody"],
   keys: ["chords", "melody", "pad"],
   gtr: ["chords", "melody", "pad"],
@@ -196,6 +199,7 @@ const takeSchema = z.strictObject({
   oakKeeps: z.array(slug).exactOptional(),
   startFrom: z.union([z.literal("oak"), lessonId]),
   today: z.string().trim().min(1),
+  hearCodeFirst: z.string().trim().min(1).exactOptional(),
 });
 const sideSchema = z.strictObject({
   lesson: lessonId,
@@ -436,6 +440,8 @@ export const unitSongSchema: z.ZodType<UnitSongDef> = z
             ["plan", i, "today"],
             `${wordCount(step.today)} words: a today line has at most ${MAX_TODAY_WORDS}`,
           );
+        if (step.hearCodeFirst && wordCount(step.hearCodeFirst) > MAX_TODAY_WORDS)
+          issue(["plan", i, "hearCodeFirst"], `a listening cue has at most ${MAX_TODAY_WORDS} words`);
         takesBefore.add(step.lesson);
       }
     });

@@ -77,14 +77,14 @@ const LOOPS: Choice[] = [
   { id: "three-chord", label: "I IV V: three-chord rock" },
 ];
 
-/** The Band's drums only: none of this lesson's loops is the Band's I V vi IV. */
-const DRUMS = { band: "band.axis-4bar", tracks: ["drums"] } as const;
+/** The Band's doo-wop drums only: none of this lesson's loops is the Band's I V vi IV. */
+const DRUMS = { band: "band.doo-wop", tracks: ["drums"] } as const;
 const NONE = { roll: false, staff: false, keyboard: false } as const;
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "U06.L07",
-  version: 4,
+  version: 7,
   title: "Doo-Wop & Three-Chord Rock",
   objective:
     "I can hear and play doo-wop (I vi IV V) and three-chord rock (I IV V), and end a phrase with IV going home to I.",
@@ -151,15 +151,15 @@ export default defineLesson({
           ui: "choice",
           layout: "audio-cards",
           options: [
-            { id: "four-chord", label: "Card A", audio: CARD_AXIS },
-            { id: "doo-wop", label: "Card B", audio: CARD_DOO_WOP },
+            { id: "four-chord", label: "Card A", audio: CARD_AXIS, audioBars: 4 },
+            { id: "doo-wop", label: "Card B", audio: CARD_DOO_WOP, audioBars: 4 },
           ],
         },
         correct: { choice: ["doo-wop"] },
         // The catalog's `id.wrong` names the option ids.
         feedbackText: {
           "id.wrong":
-            "Card B is doo-wop: I, then the minor vi, then IV and V. Card A goes I to V first: the four-chord loop.",
+            "Not that one. Compare bar 2 of each card right after the opening chord: listen for which one steps into a darker minor chord first.",
         },
         tests: [
           { name: "card B", response: { answer: { choice: ["doo-wop"] } }, expect: "pass" },
@@ -177,7 +177,7 @@ export default defineLesson({
       kind: "investigate",
       title: "Count the chords",
       minutes: 1,
-      ui: { panels: ROLL, rollLabels: "degree" },
+      ui: { panels: ROLL, initialPanels: ["chords"], rollLabels: "degree" },
       example: { id: "rock-loop", code: ROCK_LOOP, bars: 4 },
       exercise: {
         kind: "run-investigate",
@@ -239,6 +239,7 @@ export default defineLesson({
     {
       id: "S4",
       kind: "ear",
+      earTrials: 6,
       title: "Name the loop",
       minutes: 1.5,
       graded: true,
@@ -248,7 +249,7 @@ export default defineLesson({
         id: "name-the-loop",
         version: 1,
         role: "check",
-        prompt: "A loop plays, in a new key each time. Pick which of the four loops it is.",
+        prompt: "Listen to the loop. The key can change. Pick which of the four loops it is.",
         skills: [
           { skill: "H05", w: 0.6 },
           { skill: "H04", w: 0.4 },
@@ -291,7 +292,7 @@ export default defineLesson({
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         feedbackText: {
           "harmony.pcset":
-            "Bar {bar}: your chord has {got}; the target has {exp}. `n` counts from 0, so a numeral's number is its degree minus one.",
+            "Bar {bar}: your chord has {got}, which does not match the target's chord. `n` counts from 0, so a numeral's number is its degree minus one.",
         },
         hints: ladder(
           "Bar 3 needs IV and bar 4 needs I. Turn each numeral into its number in `.add()`.",
@@ -325,6 +326,7 @@ export default defineLesson({
     {
       id: "S6",
       kind: "quiz",
+      earTrials: 6,
       title: "Which ending?",
       minutes: 1,
       graded: true,
@@ -335,7 +337,7 @@ export default defineLesson({
         version: 1,
         role: "check",
         prompt:
-          "A short phrase plays, in a new key each time. Pick how it ends, judging by its last two chords.",
+          "Listen to the short phrase. The key can change. Pick how it ends, judging by its last two chords.",
         skills: [{ skill: "H03", w: 1 }],
         hints: ladder(
           "Start with the last chord: home, the bright V, or a darker chord.",
@@ -366,7 +368,6 @@ export default defineLesson({
         skills: [{ skill: "H05", w: 1 }],
         // A default voicing often puts the 3rd lowest, and the rule's detail then prints inversion figures
         // ("I6"), which wait for U06.L11. The same text serves the suggestions, so it says only "not yet".
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
         code: { starter: MAKE_STARTER },
         bars: [4, 8],
         saveAs: "sketch",

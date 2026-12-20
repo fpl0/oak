@@ -67,6 +67,8 @@ export interface TutorWiring {
   status(): Promise<{ tutor: TutorHealth; backend: BackendId | null }>;
   /** After a key is pasted or removed, or the backend setting changes. */
   refresh(): void;
+  /** Abort active turns and reap any tutor subprocesses on server shutdown. */
+  dispose(): Promise<void>;
 }
 
 export interface TutorWiringDeps {
@@ -79,7 +81,7 @@ export interface TutorWiringDeps {
   port: number;
   devPorts: readonly number[];
   /** Test and transport options passed through to `createDefaultTutor`. */
-  tutor?: Pick<DefaultTutorDeps, "api" | "cli" | "idleTimeout" | "bunServer" | "heartbeatMs" | "log">;
+  tutor?: Pick<DefaultTutorDeps, "api" | "cli" | "acp" | "idleTimeout" | "bunServer" | "heartbeatMs" | "log">;
   /**
    * Dev only (`OAK_DEV=1 OAK_TUTOR_FAKE=1`, config.ts `tutorFake`): the scripted fake backend replaces both
    * real backends, so no model is ever called (docs/design/wave2.md §5). `true` or its options.
@@ -95,6 +97,22 @@ export function createTutorWiring(d: TutorWiringDeps): TutorWiring {
     reviewFactsPort(d.graders, d.repos),
     reviewW7Port(d.graders, d.repos),
     lessonSongPort(d.services.unitSongs),
+    {
+      forFamily: (familyId) =>
+        d.services.adaptive.topConfusionsForFamily(familyId, d.now(), 2, 2).map((p) => ({
+          familyId: p.familyId,
+          a: p.a,
+          b: p.b,
+          count: p.count,
+        })),
+      top: () =>
+        d.services.adaptive.topConfusions(d.now(), { minWrong: 3, limit: 2 }).map((p) => ({
+          familyId: p.familyId,
+          a: p.a,
+          b: p.b,
+          count: p.count,
+        })),
+    },
   );
   const ports: TutorPorts = {
     grader: new GraderAdapter(d.graders.tutor, d.repos, d.content),
@@ -111,10 +129,11 @@ export function createTutorWiring(d: TutorWiringDeps): TutorWiring {
     usage: new SqliteUsageSink(d.repos),
     clock,
   };
-  // Wave 4 (wave4.md §5.2): an accepted capstone review lands on the album version it was about (the turn's
-  // `albumTrackId` + `albumVersion`), else on the latest; its conversation is kept for `tutor.reviews`.
+  // A named draft review stays in the conversation. Only an album review (or
+  // an older client's untargeted request) is attached to a release.
   const onReview: NonNullable<DefaultTutorDeps["onReview"]> = (accepted) => {
     const target = accepted.target ?? null;
+    if (target?.kind === "draft") return;
     if (accepted.reviewKind === "capstone")
       d.services.library.saveCapstoneReview(accepted.subject.subjectId, accepted.review, {
         ...(target?.kind === "album" ? { trackId: target.trackId, version: target.version } : {}),
@@ -144,13 +163,13 @@ export function createTutorWiring(d: TutorWiringDeps): TutorWiring {
     lessons,
     async status() {
       try {
-        const s = await tutor.service.status();
-        return { tutor: s.tutor as TutorHealth, backend: s.active };
+        return await tutor.service.health();
       } catch {
         return { tutor: "unreachable", backend: null };
       }
     },
     refresh: () => tutor.refresh(),
+    dispose: () => tutor.dispose(),
   };
 }
 
@@ -163,7 +182,7 @@ function fakeTutor(
   d: TutorWiringDeps,
   ports: TutorPorts,
   onReview: NonNullable<DefaultTutorDeps["onReview"]>,
-): { app: Hono; service: TutorService; refresh(): void } {
+): { app: Hono; service: TutorService; refresh(): void; dispose(): Promise<void> } {
   const log =
     d.tutor?.log ??
     ((e: TutorLogEntry) =>
@@ -179,5 +198,5 @@ function fakeTutor(
     ...(d.tutor?.bunServer === undefined ? {} : { bunServer: d.tutor.bunServer }),
     ...(d.tutor?.heartbeatMs === undefined ? {} : { heartbeatMs: d.tutor.heartbeatMs }),
   });
-  return { app, service, refresh: () => service.refreshBackends() };
+  return { app, service, refresh: () => service.refreshBackends(), dispose: () => service.dispose() };
 }

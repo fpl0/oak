@@ -85,6 +85,25 @@ export function checkSchema(l: LoadedLesson): CheckSection {
       cando: new Set(def.canDo as string[]),
     }))
       issues.push(`lesson.mdx:${i.line} ${i.rule}: ${i.message}`);
+    // MDX may describe a set. The player gets its count and generator from
+    // the typed step. The component-gallery fixture is outside the course.
+    if (!l.sample)
+      for (const el of parsed.elements) {
+        if (el.name !== "EarDrill") continue;
+        const step = def.steps.find((s) => s.id === el.step);
+        const ex = step?.exercise;
+        const stimulus = ex?.kind === "identify" || ex?.kind === "dictation" ? ex.stimulus : undefined;
+        if (
+          stimulus?.src !== "generator" ||
+          step?.earTrials === undefined ||
+          el.props.family !== stimulus.family ||
+          (el.props.level !== undefined && el.props.level !== stimulus.level) ||
+          (el.props.trials !== undefined && el.props.trials !== step.earTrials)
+        )
+          issues.push(
+            `lesson.mdx:${el.line} mdx.ear-drill: <EarDrill> must match ${el.step}'s generator and earTrials in lesson.ts`,
+          );
+      }
   }
   return { n: 1, name: "Schema and MDX", issues };
 }
@@ -153,8 +172,8 @@ export function checkLint(l: LoadedLesson): CheckSection {
     if (s.example)
       for (const d of lint(s.example.code, {
         session,
-        meter: def.meter,
-        key: def.key,
+        meter: s.example.meter ?? s.exercise?.meter ?? def.meter,
+        key: s.example.key ?? s.exercise?.key ?? def.key,
         allowPreview: Boolean(s.example.preview) || ONBOARDING_PREVIEW.has(def.id),
       }).diagnostics)
         if (d.severity === "error") issues.push(`${s.id}@${s.example.id}:${d.line} ${d.id}: ${d.message}`);
@@ -182,8 +201,11 @@ export function checkLint(l: LoadedLesson): CheckSection {
     }
   }
   for (const [f, swap] of Object.entries(def.flavours ?? {}))
-    for (const snd of Object.values(swap?.sounds ?? {}))
+    for (const [from, snd] of Object.entries(swap?.sounds ?? {})) {
+      if (!from.startsWith("snd.") || !toolboxById.has(from))
+        issues.push(`flavour ${f}: unknown source sound ${from}`);
       if (!unlocked.has(snd)) issues.push(`flavour ${f}: starter sound ${snd} is locked at ${session}`);
+    }
   // Wave 4: a panel a step opens is a toolbox row like any tool (contracts §3.2 group A).
   for (const s of def.steps)
     for (const p of s.ui.initialPanels ?? []) {
@@ -330,10 +352,17 @@ export async function checkNotation(l: LoadedLesson): Promise<CheckSection> {
   for (const s of def.steps) {
     if (!s.example || s.ui.panels.staff === false) continue;
     const swing = s.exercise && "swing" in s.exercise ? s.exercise.swing : (def.swing ?? undefined);
-    const n = await notateCode(s.example.code, def.meter, def.key, s.example.bars, s.ui.panels.staff, {
-      ...(s.ui.leadSheet?.melody ? { melody: s.ui.leadSheet.melody } : {}),
-      ...(swing ? { swing } : {}),
-    });
+    const n = await notateCode(
+      s.example.code,
+      s.example.meter ?? s.exercise?.meter ?? def.meter,
+      s.example.key ?? s.exercise?.key ?? def.key,
+      s.example.bars,
+      s.ui.panels.staff,
+      {
+        ...(s.ui.leadSheet?.melody ? { melody: s.ui.leadSheet.melody } : {}),
+        ...(swing ? { swing } : {}),
+      },
+    );
     if (n.error) issues.push(`${s.id}@${s.example.id}: ${n.error}`);
     else {
       if (n.approximate) issues.push(`${s.id}@${s.example.id}: renders approximately`);

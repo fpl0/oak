@@ -13,6 +13,7 @@ import {
 } from "@oak/api";
 import { lintOak } from "@oak/grader";
 import { evalHeadless } from "@oak/grader/testing";
+import { bandMeter, bands } from "../../../content/bands/index.ts";
 import { toolbox } from "../../../content/toolbox.ts";
 import { isDescriptive } from "./descriptive.ts";
 import {
@@ -20,6 +21,7 @@ import {
   OAK_DEFAULTS,
   OVER_BAND_CODE,
   OVER_BAND_CODE_3_4,
+  overBandMeters,
   overBandStart,
   studioLint,
 } from "./model.ts";
@@ -108,6 +110,23 @@ describe("Oak's starts write no habit of Oak's", () => {
     expect(tempoLineOf(drumsAndBassCode(60, "6/8"))).toBe("setcpm(60/2)");
     expect(overBandStart("3/4")).toEqual({ code: OVER_BAND_CODE_3_4, bpm: 108 });
     expect(overBandStart("4/4")).toEqual({ code: OVER_BAND_CODE, bpm: 90 });
+    expect(overBandStart("6/8")).toEqual({ code: 'setcpm(60/2)\n\nhats: s("hh*6")\n', bpm: 60 });
+    expect(overBandStart("12/8")).toEqual({ code: 'setcpm(60/4)\n\nhats: s("hh*12")\n', bpm: 60 });
+    expect(overBandStart("5/4")).toEqual({ code: 'setcpm(90/5)\n\nhats: s("hh*10")\n', bpm: 90 });
+    expect(overBandMeters(new Set(), bands, bandMeter)).toEqual(["4/4", "3/4", "6/8"]);
+    expect(overBandMeters(new Set(["tb.meter.compound"]), bands, bandMeter)).toEqual([
+      "4/4",
+      "3/4",
+      "6/8",
+      "12/8",
+    ]);
+    expect(overBandMeters(new Set(["tb.meter.compound", "tb.meter.odd"]), bands, bandMeter)).toEqual([
+      "4/4",
+      "3/4",
+      "6/8",
+      "12/8",
+      "5/4",
+    ]);
   });
 });
 

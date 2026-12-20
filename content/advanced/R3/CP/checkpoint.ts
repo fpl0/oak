@@ -119,11 +119,12 @@ const CLAVE_RULES: RubricRule[] = [
   },
   {
     id: "three-side-euclid",
-    label: "The three-side is written as `(3,8)`: three hits spread over eight steps",
+    label: "The three-side is written as `(3,8)` or `.euclid(3, 8)`: three hits spread over eight steps",
     required: true,
     skills: ["R18"],
     rule: "uses",
-    tool: "tb.mini.euclid",
+    tool: ["tb.mini.euclid", "tb.euclid"],
+    min: 1,
   },
 ];
 
@@ -133,7 +134,7 @@ const CLAVE_RULES: RubricRule[] = [
 const MAKE_STARTER = code(
   CLAVE,
   'kick: s("bd ~ bd ~").gain(.7)',
-  'hats: s("hh*8").gain(.4)',
+  'hats: s("hh*8").gain(.5)',
   'bass: note("<c2 g1>").struct("x ~ ~ x ~ ~ x ~").s("fingerbass")',
 );
 const makePiece = (
@@ -288,6 +289,12 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
           expect: "fail",
           feedback: ["rubric.unmet"],
         },
+        {
+          name: "the wrong direction: an eighth early instead of late",
+          response: { code: riffPiece("riff.early(1/8)") },
+          expect: "fail",
+          feedback: ["rubric.unmet"],
+        },
       ],
     },
     {
@@ -327,6 +334,15 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
           expect: "pass",
         },
         {
+          name: "the three-side with .euclid(3, 8)",
+          response: {
+            code: claveOn(
+              'perc: arrange([1, s("~ ~ rim ~ rim ~ ~ ~")], [1, s("rim").euclid(3, 8)]).gain(.7)',
+            ),
+          },
+          expect: "pass",
+        },
+        {
           name: "unchanged",
           response: { code: plain(CLAVE_STARTER) },
           expect: "fail",
@@ -357,6 +373,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
     items: [14, 16],
     perSkillMin: 2,
     families: {
+      R15: ["fam.rhy.syncopation"],
       R16: ["fam.rhy.odd-grouping"],
       R17: ["fam.rhy.polyrhythm"],
       R18: ["fam.rhy.clave"],
@@ -370,7 +387,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
     role: "checkpoint",
     title: "A pocket over the clave",
     prompt:
-      "Make four bars of your own over the son clave 3-2 on the rimshot and the band's chords. Required: the hats play sixteenths, loud on the beats with quiet ghost notes between. Also on the checklist: the clave stays whole, and a bass that pulls against the beat. For more, a bell or a kick of your own.",
+      "Make four bars of your own over the son clave 3-2 on `perc:` and the band's chords. Required: the hats play sixteenths, loud on the beats with quiet ghost notes between. Also on the checklist: `perc:` keeps the clave whole, and a bass that pulls against the beat. For more, a bell or a kick of your own.",
     skills: [{ skill: "R14", w: 1 }],
     hints: null,
     key: C_MAJOR,
@@ -382,7 +399,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
       GHOSTS_IN_THE_MAKE,
       {
         id: "clave-kept",
-        label: "The rimshot keeps the son clave 3-2 for all four bars",
+        label: "The rimshot on `perc:` keeps the son clave 3-2 for all four bars",
         required: false,
         skills: ["R18"],
         rule: "clave",
@@ -401,7 +418,6 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
         min: 4,
       },
     ],
-    feedbackText: { "rubric.unmet": "{label}: not yet." },
     tests: [
       {
         name: "the starter: straight eighths at one level",

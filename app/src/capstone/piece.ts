@@ -2,16 +2,25 @@
 // real length (the `arrange()` total, else its period up to 128 bars), the deterministic analysis over exactly
 // those bars, the liner notes and the theory tags. Pure: everything here is a function of the code, the
 // normalized events and the rubric result.
-import type { AnalysisSummary, GradeResult, KeySpec, MeterId, NEvent, RubricRule } from "@oak/content-kit";
-import { R } from "@oak/content-kit";
+import type {
+  AnalysisSummary,
+  GradeResult,
+  KeySpec,
+  MeterId,
+  NEvent,
+  PickupSpec,
+  RubricRule,
+} from "@oak/content-kit";
+import { R, ruleMeasuresSkill, skillOf } from "@oak/content-kit";
 import { analyzePiece, linerNotes, type Normalized, periodOf, sectionsFromAst } from "@oak/grader";
-import { SCHEMAS } from "@oak/theory";
+import { progressionLabel } from "@oak/theory";
+import { distinctTheoryTags } from "../lib/theory-tags.ts";
 
 /** Capstone mode never queries more than this (contracts §6.4). */
 export const MAX_CAPSTONE_BARS = 128;
 
 /** The piece's length in bars: the `arrange()` sum from the AST, else the period of its events (≥ 1). */
-export function pieceBars(code: string, events: readonly NEvent[]): number {
+export function pieceBars(code: string, events: readonly NEvent[], windowBars?: number): number {
   const ast = sectionsFromAst(code);
   if (ast && "totalBars" in ast) return Math.max(1, Math.min(MAX_CAPSTONE_BARS, ast.totalBars));
   // Parts that disagree only about their sections' names still agree about the length: every arranged part sums
@@ -26,7 +35,7 @@ export function pieceBars(code: string, events: readonly NEvent[]): number {
     if (total && sums.every((x) => x === total)) return Math.max(1, Math.min(MAX_CAPSTONE_BARS, total));
   }
   if (events.length === 0) return 1;
-  return Math.max(1, periodOf(events, MAX_CAPSTONE_BARS));
+  return Math.max(1, periodOf(events, MAX_CAPSTONE_BARS, windowBars));
 }
 
 /** The events of the first `bars` bars only (the grader evaluates the first pass of a piece, §6.3 rule 7). */
@@ -47,10 +56,17 @@ export function hasPitches(n: Pick<Normalized, "all">): boolean {
  */
 export function pieceAnalysis(
   n: Normalized,
-  o: { code: string; meter: MeterId; key: KeySpec | null; bars: number },
+  o: { code: string; meter: MeterId; key: KeySpec | null; bars: number; pickup?: PickupSpec },
 ): AnalysisSummary {
-  const ctx = { meter: o.meter, code: o.code, bars: o.bars, ...(o.key ? { key: o.key } : {}) };
+  const ctx = {
+    meter: o.meter,
+    code: o.code,
+    bars: o.bars,
+    ...(o.pickup ? { pickup: o.pickup } : {}),
+    ...(o.key ? { key: o.key } : {}),
+  };
   const a = analyzePiece(n, ctx as Parameters<typeof analyzePiece>[1]);
+  if (o.pickup) a.pickup = o.pickup;
   return hasPitches(n) ? a : { ...a, key: [] };
 }
 
@@ -89,17 +105,22 @@ export function theoryTags(
   analysis: AnalysisSummary | null,
   skillName: (id: string) => string | null,
 ): string[] {
-  const met = new Set((result.rubric ?? []).filter((r) => r.ok).map((r) => r.ruleId));
+  const met = new Map((result.rubric ?? []).filter((r) => r.ok).map((r) => [r.ruleId, r]));
   const out: string[] = [];
   const add = (t: string | null | undefined) => {
-    if (t && !out.includes(t)) out.push(t);
+    if (t) out.push(t);
   };
-  for (const r of rules) if (met.has(r.id)) for (const s of r.skills) add(skillName(String(s)));
-  // A schema by its title ("Four-chord (I–V–vi–IV)"), never its ID ("axis").
-  for (const s of analysis?.schemas ?? [])
-    add(SCHEMAS.find((d) => d.id === s.schema)?.title ?? s.schema.replace(/^schema\./, ""));
+  for (const rule of rules) {
+    const row = met.get(rule.id);
+    if (!row) continue;
+    for (const ref of rule.skills) {
+      const skill = skillOf(ref);
+      if (ruleMeasuresSkill(rule, row, skill, analysis ?? result.analysis)) add(skillName(skill));
+    }
+  }
+  for (const s of analysis?.schemas ?? []) add(progressionLabel(s, analysis?.slots));
   for (const d of analysis?.devices ?? []) add(d.replace(/ bar \d+.*$/, "").replace(/ \(.*\)$/, ""));
-  return out.slice(0, 12);
+  return distinctTheoryTags(out).slice(0, 12);
 }
 
 /** mm:ss */

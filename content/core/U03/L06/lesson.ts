@@ -51,7 +51,7 @@ const STAFF_ONLY = { roll: false, staff: "treble", keyboard: false } as const;
 
 export default defineLesson({
   id: "U03.L06",
-  version: 4,
+  version: 7,
   title: "Sharp Keys",
   objective:
     "I can write the sharps of G, D and A major as a key signature, in order, and read a tune in G from the staff.",
@@ -146,7 +146,7 @@ export default defineLesson({
       title: "The order of sharps",
       minutes: 0.75,
       ui: { panels: ROLL_STAFF, rollLabels: "degree", staffLabels: "degree" },
-      example: { id: "d-major", code: D_SCALE, bars: 1 },
+      example: { id: "d-major", code: D_SCALE, bars: 1, key: { tonic: "D", mode: "major" } },
     },
     {
       id: "S4",
@@ -365,10 +365,10 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "every-f-sharp",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Fix the one F in the starter that is missing its sharp: in G major every `f` is `f#`. Then change the notes and rhythm until the line is yours, still in note names. It plays the eight bars of your song in G. Done when every note is in G major.",
+          "In your song’s eight bars in G, give the missing F its sharp. Write the `mel` line in note names. Move between F♯ (`f#`) and at least one other note of G major. Try changing where F♯ falls in the rhythm.",
         skills: [
           { skill: "S04", w: 0.6 },
           { skill: "N03", w: 0.4 },
@@ -376,18 +376,15 @@ export default defineLesson({
         code: { starter: MAKE_START },
         bars: [1, 4],
         saveAs: "sketch",
-        // The catalog's degree-set detail reads "7 appears fewer than 1×": the label says it in words.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
         rubric: [
           {
             id: "in-g",
-            label: "Every note of the line is in G major: every F is `f#`, and no other sharps or flats",
+            label: "The `mel` line moves within G major and includes F♯ written as `f#`",
             required: true,
-            skills: ["S04"],
-            rule: "in-key",
-            key: { tonic: "G", mode: "major" },
-            minRatio: 1,
-            tracks: ["@melody"],
+            skills: ["S04", "N03"],
+            rule: "custom",
+            fn: "scale-line",
+            params: { track: "mel", key: "G major", signature: "F#", withinBars: 8 },
           },
           {
             id: "ends-home",
@@ -395,17 +392,8 @@ export default defineLesson({
             required: false,
             skills: ["S02"],
             rule: "ends-on-degree",
-            track: "@melody",
+            track: "mel",
             degrees: ["1"],
-          },
-          {
-            id: "uses-f-sharp",
-            label: "The line plays F♯ (`f#`), degree 7, at least once",
-            required: false,
-            skills: ["S04"],
-            rule: "degree-set",
-            track: "@melody",
-            contains: ["7"],
           },
         ],
         hints: ladder(
@@ -422,9 +410,27 @@ export default defineLesson({
           },
           { name: "minimal", response: { code: mel("<[d5 b4 a4 f#4] [g4 a4 b4 g4]>") }, expect: "pass" },
           {
-            name: "beyond the brief: hats, a run up to home, a held ending",
+            name: "deleting the note that needs the key signature",
+            response: { code: mel("d5 b4 a4 g4") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the same sound written with the wrong letter",
+            response: { code: mel("gb4 g4") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the signature note doubled at the octave",
+            response: { code: mel("f#4 f#5") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "beyond the brief: a run up to home, a held ending",
             response: {
-              code: `${TEMPO}hats: s("hh*8").gain(.35)\nmel: note("<[g4 b4 d5 [e5 f#5]] [g5 d5 b4 ~] [a4 b4 e5 d5] [b4 a4 g4@2]>").s("piano")`,
+              code: mel("<[g4 b4 d5 [e5 f#5]] [g5 d5 b4 ~] [a4 b4 e5 d5] [b4 a4 g4@2]>"),
             },
             expect: "pass",
           },

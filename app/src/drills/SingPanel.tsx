@@ -2,8 +2,9 @@
 // folded to the target's octave (an octave off is never wrong), a needle in words, and a text alternative.
 // Drawn on a canvas from the live store, so the trace never re-renders React per frame.
 import type { Trial } from "@oak/api";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { dbToLevel, MicLevelMeter } from "../ui/kit/Meters.tsx";
+import { useThemeName } from "../ui/theme/use-theme-name.ts";
 import { useLive } from "./runtime.ts";
 
 export interface SingTarget {
@@ -56,39 +57,57 @@ export function SingPanel({
   micOpen,
   label,
   labels,
+  guideOnly,
   blind,
+  compact,
 }: {
   trial: Trial;
   targets: readonly SingTarget[];
   tolCents: number;
   /** Ribbon labels per target ("5", "5 · sol"); note names when absent (an unkeyed trial). */
   labels?: readonly string[] | undefined;
+  /** Show the tuning ribbon and live needle without naming the pitch to find. */
+  guideOnly?: boolean;
   /** The sung window is open (the trace and needle are live). */
   active: boolean;
   /** The microphone is open (the level meter is live). */
   micOpen: boolean;
   label: string;
   /**
-   * Singing what is still to be answered (the roots before they are picked): the lane shows only when each
-   * note is sung (one column per chord, "Chord 1" …) over the learner's range, never the target pitches, and
+   * Singing what is still to be answered: the lane shows only when each
+   * note is sung (one column per chord or written note) over the learner's range, never the target pitches, and
    * the trace is not folded toward a target. `[low, high]` is the range drawn.
    */
   blind?: readonly [number, number] | undefined;
+  /** Shorter pitch lane when stacked under an answered drill prompt (e.g. sung resolution). */
+  compact?: boolean;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const labelText = blind
-    ? targets.map((_, i) => `Chord ${i + 1}`)
-    : (labels ?? targets.map((t) => noteName(t.midi)));
+  const lastNeedleRef = useRef(0);
+  const reading = trial.params.singMode === "sight";
+  const echo = trial.family === "fam.mel.echo";
+  const interval = trial.family === "fam.int.sing";
+  const isBlind = blind !== undefined;
+  const labelText = useMemo(
+    () =>
+      isBlind
+        ? targets.map((_, i) => `${reading || echo || interval ? "Note" : "Chord"} ${i + 1}`)
+        : guideOnly
+          ? targets.map(() => "Pitch guide")
+          : (labels ?? targets.map((t) => noteName(t.midi))),
+    [isBlind, targets, reading, echo, interval, guideOnly, labels],
+  );
   const [needle, setNeedle] = useState<string | null>(null);
   const levelDb = useLive((s) => s.levelDb);
+  const theme = useThemeName();
+  const delayed = trial.params.liveTrace === false && micOpen;
   const span = Math.max(1, ...targets.map((t) => t.off)) + 0.4;
-  const lo = blind ? blind[0] : Math.min(...targets.map((t) => t.midi)) - 3;
-  const hi = blind ? blind[1] : Math.max(...targets.map((t) => t.midi)) + 3;
+  const lo = blind ? blind[0] : targets.length > 0 ? Math.min(...targets.map((t) => t.midi)) - 3 : 57;
+  const hi = blind ? blind[1] : targets.length > 0 ? Math.max(...targets.map((t) => t.midi)) + 3 : 63;
 
   useEffect(() => {
     const el = canvas.current;
     if (!el) return;
-    let last = 0;
     const draw = () => {
       const ctx = el.getContext("2d");
       if (!ctx) return;
@@ -104,17 +123,19 @@ export function SingPanel({
       const accent = cssVar("--oak-accent", "#2f6b45");
       const text2 = cssVar("--oak-text-3", "#6e6457");
       const lane = cssVar("--oak-lane-in", "rgba(47,107,69,0.08)");
+      const font = `12px ${cssVar("--oak-font-sans", "system-ui")}`;
       // Blind: one column per note to sing, no pitch shown.
-      if (blind)
+      if (isBlind)
         for (const [i, g] of targets.entries()) {
           ctx.fillStyle = lane;
           ctx.fillRect(x(g.on), 0, x(g.off) - x(g.on), h);
           ctx.fillStyle = text2;
-          ctx.font = "12px var(--oak-font-sans, system-ui)";
-          ctx.fillText(labelText[i] ?? "", x(g.on) + 4, 14);
+          ctx.font = font;
+          const width = x(g.off) - x(g.on);
+          ctx.fillText(echo && width < 54 ? String(i + 1) : (labelText[i] ?? ""), x(g.on) + 4, 14);
         }
       // Ribbons: ±tolerance around each target.
-      for (const g of blind ? [] : targets) {
+      for (const g of isBlind ? [] : targets) {
         const band = tolCents / 100;
         ctx.fillStyle = lane;
         ctx.strokeStyle = accent;
@@ -124,35 +145,49 @@ export function SingPanel({
         ctx.fillRect(x(g.on), top, x(g.off) - x(g.on), bot - top);
         ctx.strokeRect(x(g.on) + 0.5, top + 0.5, x(g.off) - x(g.on) - 1, bot - top - 1);
         ctx.fillStyle = text2;
-        ctx.font = "12px var(--oak-font-sans, system-ui)";
+        ctx.font = font;
         ctx.fillText(labelText[targets.indexOf(g)] ?? noteName(g.midi), x(g.on) + 4, top - 4);
       }
       // The live trace, folded to the target octave; gaps where unvoiced.
-      const frames = useLive.getState().frames;
+      const frames = delayed ? [] : useLive.getState().frames;
       ctx.strokeStyle = accent;
       ctx.lineWidth = 3;
       ctx.lineJoin = "round";
       ctx.beginPath();
       let pen = false;
+      let prevM: number | null = null;
       let latest: { t: number; m: number } | null = null;
       for (const f of frames) {
         if (f.midi === null || f.t < 0) {
           pen = false;
+          prevM = null;
           continue;
         }
-        const g = blind ? null : targetAt(targets, f.t);
+        const g = isBlind ? null : targetAt(targets, f.t);
         const m = g ? fold(f.midi, g.midi) : f.midi;
+        if (pen && prevM !== null && Math.abs(m - prevM) > 6) pen = false;
         const px = x(f.t);
         const py = y(Math.max(lo, Math.min(hi, m)));
         if (pen) ctx.lineTo(px, py);
         else ctx.moveTo(px, py);
         pen = true;
+        prevM = m;
         latest = { t: f.t, m };
       }
       ctx.stroke();
+      if (echo && active) {
+        const { clock, windowStart } = useLive.getState();
+        if (clock && windowStart !== null) {
+          ctx.fillStyle = accent;
+          ctx.fillRect(x(clock() - windowStart), 0, 2, h);
+        }
+      }
       const now = performance.now();
-      if (latest && !blind && now - last > 250) {
-        last = now;
+      // Short unvoiced gaps are normal. A rest or a fresh take must clear the old verdict.
+      if (!active || isBlind || !latest || (frames.at(-1)?.t ?? 0) - latest.t > 0.15) {
+        setNeedle(null);
+      } else if (now - lastNeedleRef.current > 250) {
+        lastNeedleRef.current = now;
         const g = targetAt(targets, latest.t);
         if (g) setNeedle(needleText((latest.m - g.midi) * 100, tolCents));
       }
@@ -165,25 +200,39 @@ export function SingPanel({
       unsub();
       window.removeEventListener("resize", onResize);
     };
-  }, [targets, tolCents, span, lo, hi, labelText, blind]);
+  }, [targets, tolCents, span, lo, hi, labelText, isBlind, active, delayed, echo, theme]);
 
   const first = targets[0];
   return (
     <div className="flex flex-col gap-3">
       <canvas
         ref={canvas}
-        className="h-36 w-full rounded-control border border-border bg-surface-2"
+        className={`${compact ? "h-28" : "h-36"} w-full rounded-control border border-border bg-surface-2`}
         aria-hidden
         data-testid="pitch-lane"
       />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-text-2" aria-live="polite" data-testid="sing-needle">
-          {blind
-            ? `${label} ${targets.length} ${targets.length === 1 ? "note" : "notes"}, one per chord.`
-            : first
-              ? `Target ${targets.length > 1 ? labelText.join(", ") : (labelText[0] ?? noteName(first.midi))}.`
-              : label}{" "}
-          {active && needle ? `You are ${needle}.` : ""}
+          {guideOnly
+            ? "Aim for the shaded band. The guide shows how close you are as you sing."
+            : blind && interval
+              ? "Find the note by ear. The target appears after your turn."
+              : blind
+                ? echo
+                  ? `Sing ${targets.length} notes by ear. The boxes show the rhythm. Pitches appear after your turn.`
+                  : reading
+                    ? "Sing from the staff. The numbered boxes show when each note starts."
+                    : `${label} ${targets.length} ${targets.length === 1 ? "note" : "notes"}, one per chord.`
+                : first
+                  ? `Target ${targets.length > 1 ? labelText.join(", ") : (labelText[0] ?? noteName(first.midi))}.`
+                  : label}{" "}
+          {delayed ? (
+            <span>Your pitch line appears after you sing.</span>
+          ) : active && needle ? (
+            `You are ${needle}.`
+          ) : (
+            ""
+          )}
         </p>
         <MicLevelMeter
           className="w-56"
@@ -194,7 +243,11 @@ export function SingPanel({
         />
       </div>
       {trial.params.mode === "sing" && !active && (
-        <p className="text-sm text-text-3">Any vowel works. An octave higher or lower counts.</p>
+        <p className="text-sm text-text-3">
+          {interval
+            ? "Try the leap in the direction shown. Oak checks the note in any octave."
+            : "Any vowel works. An octave higher or lower counts."}
+        </p>
       )}
     </div>
   );

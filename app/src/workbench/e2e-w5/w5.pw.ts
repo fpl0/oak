@@ -398,7 +398,7 @@ test("Toolbox: the Wave 5 pages play their example with its panel or probe", asy
   await page.goto("/toolbox/tb.lpf");
   await expect(page.getByTestId("tool-hint")).toContainText("Everything above 600 Hz fades");
   await expect(page.locator(`${WB}[data-analysis=ready]`)).toBeVisible({ timeout: 60_000 });
-  await expect(page.locator("[data-testid=probe][data-kind=filter]")).toContainText("Press Run");
+  await expect(page.locator("[data-testid=probe][data-kind=filter]")).toContainText("Press Play");
   await page.getByTestId("play-toggle").click();
   await expect(page.getByTestId("probe-caption")).toContainText("Low-pass at 600 Hz", { timeout: 20_000 });
   await page.getByTestId("play-toggle").click();

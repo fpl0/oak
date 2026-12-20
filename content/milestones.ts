@@ -5,10 +5,11 @@
 import { defineMilestone, type MilestoneDef } from "@oak/content-kit";
 
 export const milestones: readonly MilestoneDef[] = [
+  // Core (U01–U17, strictly in course progression order; ends with Side A complete, ms.07).
   defineMilestone({
     id: "ms.01",
     title: "You can make a beat.",
-    description: "Your first album track is out: a drum intro with a backbeat, steady hats and a fill.",
+    description: "You released the Intro capstone with a backbeat, steady hi-hats and a fill.",
     when: { capstones: ["C0"] },
   }),
   defineMilestone({
@@ -18,56 +19,17 @@ export const milestones: readonly MilestoneDef[] = [
     when: { capstones: ["C1"] },
   }),
   defineMilestone({
-    id: "ms.03",
-    title: "You can now compose a song.",
-    description: "Chords that loop and then land, and a melody of your own over them.",
-    when: { capstones: ["C2"] },
-  }),
-  defineMilestone({
     id: "ms.04",
     title: "You can read a lead sheet.",
     description: "Melody on the staff, chord symbols above it: you passed the unit that reads both.",
     when: { sessions: ["U07.CP"] },
   }),
   defineMilestone({
-    id: "ms.05",
-    title: "You can transcribe a pop song's bass and chords.",
-    description:
-      "A public-domain song taken down by ear at ladder level 5, bass and chords included, with the minor unit behind you.",
-    when: { ladder: { level: 5 }, sessions: ["U10.CP"] },
+    id: "ms.03",
+    title: "You can now compose a song.",
+    description: "Chords that loop and then land, and a melody of your own over them.",
+    when: { capstones: ["C2"] },
   }),
-  defineMilestone({
-    id: "ms.06",
-    title: "You can write in minor and in the blues.",
-    description: "A minor ballad and a 12-bar shuffle, both released.",
-    when: { capstones: ["C4", "C5"] },
-  }),
-  defineMilestone({
-    id: "ms.07",
-    title: "You finished the core. Side A is complete.",
-    description:
-      "Both parts of the core finale are released: your own single, and a standard taken down by ear. You can compose a song and transcribe one.",
-    // ux §5.5 "Core Finale", "You have completed the core". The finale has two parts (contracts §2.4) and both
-    // complete it: CF-T ends in a gym slot before U17 (session 171 of the default order), so "either" would
-    // announce the end of the core fourteen sessions early. In the default order this is CF-A.S4, session 185.
-    when: { capstones: ["CF-A", "CF-T"] },
-  }),
-  defineMilestone({
-    id: "ms.08",
-    title: "You can transcribe a jazz standard's changes.",
-    description: "A ladder level 6 transcription passed while you work through the jazz track.",
-    // ux §5.5 "J-track gym L6": a level-6 pass that counts only once the jazz track has started.
-    when: { ladder: { level: 6, after: "J1.L01" } },
-  }),
-  defineMilestone({
-    id: "ms.09",
-    title: "You can reharmonise a standard.",
-    description:
-      "A public-domain standard reharmonised with substitutions, its melody untouched, and released.",
-    // ux §5.5 "J4": the jazz track's reharmonisation capstone (contracts §2.6, JC4).
-    when: { capstones: ["JC4"] },
-  }),
-  // Wave 5: one milestone per thing the learner can now do in U08–U11 (C4 and C5 together are ms.06).
   defineMilestone({
     id: "ms.10",
     title: "You can now write a bass line.",
@@ -89,10 +51,23 @@ export const milestones: readonly MilestoneDef[] = [
     when: { sessions: ["U10.CP"] },
   }),
   defineMilestone({
+    id: "ms.05",
+    title: "You can transcribe a folk song's melody by ear.",
+    description:
+      "A public-domain folk song's melody taken down by ear at ladder level 5, with the minor unit behind you.",
+    when: { ladder: { level: 5 }, sessions: ["U10.CP"] },
+  }),
+  defineMilestone({
     id: "ms.13",
     title: "You can now play a 12-bar blues.",
     description: "Dominant sevenths, the twelve-bar form, the quick change and the turnaround.",
     when: { sessions: ["U11.L06"] },
+  }),
+  defineMilestone({
+    id: "ms.06",
+    title: "You can write in minor and in the blues.",
+    description: "A minor ballad and a 12-bar shuffle, both released.",
+    when: { capstones: ["C4", "C5"] },
   }),
   defineMilestone({
     id: "ms.14",
@@ -100,7 +75,6 @@ export const milestones: readonly MilestoneDef[] = [
     description: "A blues taken down by ear, bass first, then the changes, then the melody, and released.",
     when: { capstones: ["X2"] },
   }),
-  // Wave 6: one milestone per thing the learner can now do in U12–U17 (the end of the core is ms.07).
   defineMilestone({
     id: "ms.15",
     title: "You can now write with seventh chords.",
@@ -129,24 +103,39 @@ export const milestones: readonly MilestoneDef[] = [
     when: { sessions: ["U16.L05"] },
   }),
   defineMilestone({
+    id: "ms.20",
+    title: "You can now transcribe a standard.",
+    description: "Form, bass, changes and melody of a 1920s standard, taken down by ear and arranged.",
+    when: { capstones: ["CF-T"] },
+  }),
+  defineMilestone({
     id: "ms.19",
     title: "You can now change key.",
     description: "A song with colour chords whose last chorus lifts into a new key, released.",
     when: { capstones: ["C7"] },
   }),
   defineMilestone({
-    id: "ms.20",
-    title: "You can now transcribe a standard.",
-    description: "Form, bass, changes and melody of a 1920s standard, taken down by ear and arranged.",
-    when: { capstones: ["CF-T"] },
+    id: "ms.07",
+    title: "You finished the core. Side A is complete.",
+    description:
+      "Both parts of the core finale are released: your own single, and a standard taken down by ear. You can compose a song and transcribe one.",
+    // ux §5.5 "Core Finale", "You have completed the core": all twelve core capstones (Side A) must be released.
+    when: { capstones: ["C0", "C1", "C2", "X1", "C3", "C4", "C5", "X2", "C6", "C7", "CF-A", "CF-T"] },
   }),
-  // Wave 7: the advanced tracks. One milestone per thing the learner can now do, and the end of the course.
+  // Advanced tracks (Jazz, Rhythm, Arrangement & Sound), each in track progression order, then whole course end.
   defineMilestone({
     id: "ms.21",
     title: "You can now comp a ii–V–I.",
     description:
       "Shell voicings of your own, swinging over a walking bass: the sound of a jazz rhythm section.",
     when: { sessions: ["J1.L05"] },
+  }),
+  defineMilestone({
+    id: "ms.08",
+    title: "You can transcribe a jazz standard's changes.",
+    description: "A ladder level 6 transcription passed while you work through the jazz track.",
+    // ux §5.5 "J-track gym L6": a level-6 pass that counts only once the jazz track has started.
+    when: { ladder: { level: 6, after: "J1.L01" } },
   }),
   defineMilestone({
     id: "ms.22",
@@ -156,16 +145,17 @@ export const milestones: readonly MilestoneDef[] = [
   }),
   defineMilestone({
     id: "ms.23",
-    title: "You can now reharmonise a tune.",
+    title: "You can now reharmonize a tune.",
     description: "Tritone substitutes, the backdoor and secondary ii–Vs under a melody that does not change.",
     when: { sessions: ["J5.L04"] },
   }),
   defineMilestone({
-    id: "ms.24",
-    title: "You can now write a funk pocket.",
+    id: "ms.09",
+    title: "You can reharmonize a standard.",
     description:
-      "Ghosted sixteenths, a syncopated bass that still lands on the one, and horn stabs, released.",
-    when: { capstones: ["RC1"] },
+      "A public-domain standard reharmonized with substitutions, its melody untouched, and released.",
+    // ux §5.5 "J4": the jazz track's reharmonization capstone (contracts §2.6, JC4).
+    when: { capstones: ["JC4"] },
   }),
   defineMilestone({
     id: "ms.25",
@@ -173,6 +163,13 @@ export const milestones: readonly MilestoneDef[] = [
     description:
       "Two pulses at once, meeting on the downbeat: the polyrhythm under Afro-Cuban and West African music.",
     when: { sessions: ["R2.L04"] },
+  }),
+  defineMilestone({
+    id: "ms.24",
+    title: "You can now write a funk pocket.",
+    description:
+      "Ghosted sixteenths, a syncopated bass that still lands on the one, and horn stabs, released.",
+    when: { capstones: ["RC1"] },
   }),
   defineMilestone({
     id: "ms.26",
@@ -192,12 +189,13 @@ export const milestones: readonly MilestoneDef[] = [
     id: "ms.28",
     title: "You have completed Oak.",
     description:
-      "Every unit, every track and every capstone: twenty album tracks, and two songs and a standard taken down by ear. What you write next is up to you; Studio and the sketchbook stay open for it.",
-    // Every capstone released (a capstone gates no lesson, so each is named) and the last lesson and checkpoint
-    // of each track: with them every one of the 259 sessions is done but the gym slots, which are scheduling, not
-    // sessions of the map (contracts §2.5, §2.7; content/validate/wave7.test.ts proves the coverage).
+      "Every unit, every track and every capstone: twenty album tracks, including two songs and a standard taken down by ear. What you write next is up to you; Studio and the sketchbook stay open for it.",
+    // Every capstone released (a capstone gates no lesson, so each is named) and the last required lesson and
+    // checkpoint of each track (J5.L05 is optional enrichment, so J5.L04 closes the required jazz lessons): with
+    // them every required session is done but the gym slots, which are scheduling, not sessions of the map
+    // (contracts §2.5, §2.7; content/validate/wave7.test.ts proves the coverage).
     when: {
-      sessions: ["J5.L05", "J.CP2", "R.CP", "A.CP"],
+      sessions: ["J5.L04", "J.CP2", "R.CP", "A.CP"],
       // biome-ignore format: the core's capstones, then the tracks'
       capstones: [
         "C0", "C1", "C2", "X1", "C3", "C4", "C5", "X2", "C6", "C7", "CF-A", "CF-T",

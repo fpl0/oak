@@ -14,11 +14,14 @@ import {
   sectionsFromAst,
 } from "@oak/grader";
 import { evalHeadless } from "@oak/grader/testing";
+import sweet from "../../../content/repertoire/aint-she-sweet/song.ts";
 import toolbox from "../../../content/toolbox.ts";
 import { emptyFormMap, type FormMap, setLabel, toggleCut } from "./form-map.ts";
 import { checkLines, keyMismatchText } from "./ladder.ts";
 import type { SongGiven } from "./song.ts";
 import {
+  addPartsToBass,
+  arrangementMap,
   changesOfSection,
   currentStandardStage,
   EMPTY_STANDARD_MARKS,
@@ -45,6 +48,7 @@ import {
   withSectionChanges,
   workSections,
 } from "./standard.ts";
+import { variationReturns } from "./variation.ts";
 
 setDefaultTimeout(90_000);
 
@@ -249,7 +253,8 @@ describe("the draft skeleton", () => {
     );
     expect(lint.diagnostics.map((d) => d.message)).toEqual([]);
     const form = sectionsFromAst(code);
-    expect(form?.sections.map((s) => s.bars)).toEqual([8, 8, 8, 8]);
+    if (!form || !("sections" in form)) throw Error("The generated sections should agree across parts");
+    expect(form.sections.map((s) => s.bars)).toEqual([8, 8, 8, 8]);
   });
 
   test("named sections and unequal lengths", () => {
@@ -271,6 +276,58 @@ describe("the draft skeleton", () => {
   });
 });
 
+describe("section names follow the open arrangement, not the last split", () => {
+  test("Undo, Redo and earlier versions recover exactly the returns present in all three lines", () => {
+    const source = skeletonOfForm({ ...G, pickupBeats: 1 }, AABA);
+    const first = splitSection(source, AABA, 3);
+    const second = splitSection(first.code, first.map, 1);
+    expect(arrangementMap(first.code, AABA)).toEqual(first.map);
+    expect(arrangementMap(source, AABA)).toBe(AABA);
+    expect(arrangementMap(first.code, AABA)).toEqual(first.map);
+    expect(arrangementMap(second.code, AABA).labels).toEqual(["A", "A3", "B", "A2"]);
+    expect(arrangementMap(first.code, AABA).labels).toEqual(["A", "A", "B", "A2"]);
+    expect(arrangementMap(first.code, first.map)).toBe(first.map);
+    expect(AABA.labels).toEqual(["A", "A", "B", "A"]);
+  });
+  test("custom names and cuts stay intact, including a learner's own numbered labels", () => {
+    for (const [one, two] of [
+      ["verse 1", "verse 2"],
+      ["A", "A2"],
+    ] as const) {
+      const named = map(32, [5, 13, 21, 29], [one, two, "Bridge", two, one]);
+      const code = skeletonOfForm(G, named, { empty: true });
+      expect(arrangementMap(code, named)).toBe(named);
+      const split = splitSection(code, named, 4);
+      const now = arrangementMap(split.code, named);
+      expect(now.cuts).toEqual([1, 5, 13, 21, 29]);
+      expect(now.labels).toEqual([one, two, "Bridge", two, one === "A" ? "A3" : "verse3"]);
+      // An existing name is a different section, never the number of a new copy.
+      const linked = split.code.replaceAll(one === "A" ? "A3]" : "Verse3]", one === "A" ? "A2]" : "Verse2]");
+      expect(arrangementMap(linked, named)).toBe(named);
+    }
+  });
+  test("comments, partial changes, missing parts, different boundaries and unrelated names don't rename the map", () => {
+    const code = skeletonOfForm(G, AABA);
+    const { code: split, map: splitMap } = splitSection(code, AABA, 3);
+    const pickup = splitSection(skeletonOfForm({ ...G, pickupBeats: 1 }, AABA), AABA, 3).code;
+    expect(arrangementMap(code.replace("A (25–32)", "A2 (25–32)"), AABA)).toBe(AABA);
+    for (const custom of [
+      split.replace("[8, melA2]", "[8, melA]"),
+      split.replace("const bassA2", "const different"),
+      split.replace("[8, bassA2]", "[4, bassA2]"),
+      split.replace("chords: arrange", "keys: arrange"),
+      split.replaceAll("A2", "C2"),
+      pickup.replace("const melPickup", "const different"),
+      pickup.replace("[1, silence], ", ""),
+      `${split}\nmel: arrange([32, melA])`,
+      `${split}\n(`,
+    ]) {
+      expect(arrangementMap(custom, AABA)).toBe(AABA);
+      expect(splitSection(custom, splitMap, 1)).toEqual({ code: custom, map: splitMap });
+    }
+  });
+});
+
 describe("one section's chart in the code", () => {
   const code = skeletonOfForm(G, AABA);
   test("the skeleton's empty line is an empty chart; a filled one reads back; two chords share a bar", () => {
@@ -288,6 +345,12 @@ describe("one section's chart in the code", () => {
     expect(changesOfSection(own, "chordsA", 8)).toBeNull();
     expect(changesOfSection(code, "chordsZ", 8)).toBeNull();
   });
+  test("a section keeps its own timbre, dynamics and paired changes", () => {
+    const written = 'const chordsB = chord("<C7 [Dm7 G7]>").voicing().s("rhodes").gain(.55)';
+    expect(changesOfSection(written, "chordsB", 2)).toEqual(["C7", "Dm7 G7"]);
+    expect(withSectionChanges(written, "chordsB", ["F", "Dm7 G7"])).toBe(written.replace("C7", "F"));
+    expect(changesOfSection(written.replace("Dm7 G7", "Dm7 ~"), "chordsB", 2)).toBeNull();
+  });
   test("clearing a chart goes back to rests", () => {
     const written = withSectionChanges(code, "chordsA", ["C", "", "", "", "", "", "", ""]);
     expect(withSectionChanges(written, "chordsA", Array(8).fill(""))).toContain(
@@ -297,6 +360,40 @@ describe("one section's chart in the code", () => {
 });
 
 describe("a repeat that ends differently", () => {
+  test("a Studio return separates exactly one of three statements, including a pickup and multiline code", async () => {
+    const source = skeletonOfForm({ ...G, pickupBeats: 1 }, AABA)
+      .replace(/^const melA = .*$/m, 'const melA = note("g4")\n  .s("piano")')
+      .replace("bass: arrange", "// [8, melA] stays here\nbass: arrange");
+    const choices = variationReturns(source, AABA);
+    expect(choices.map((c) => c.label)).toEqual(["A · bars 9–16", "A · bars 25–32"]);
+    const choice = choices.at(-1);
+    expect(choice?.hint).toContain("melA2");
+    expect(choice?.code).toContain("// [8, melA] stays here");
+    expect(choice?.code).toContain("A2 (25–32)");
+    expect(choice?.code).toContain(
+      "mel: arrange([1, melPickup], [8, melA], [8, melA], [8, melB], [8, melA2])",
+    );
+    const changed = choice?.code.replace('const melA2 = note("g4")', 'const melA2 = note("b4")') ?? "";
+    const m = await evalHeadless(changed, 33);
+    const notes = m.events.filter((e) => e.track === "mel" && e.onset >= 1);
+    expect(notes.filter((n) => n.onset < 25).map((e) => e.midi)).toEqual(Array(16).fill(67));
+    expect(notes.filter((n) => n.onset >= 25).map((e) => e.midi)).toEqual(Array(8).fill(71));
+    expect(source).not.toContain("melA2");
+  });
+  test("a partial or hand-arranged song is never split by guesswork", () => {
+    const code = skeletonOfForm(G, AABA);
+    for (const custom of [
+      code.replace("const bassA", "const different"),
+      code.replace("[8, melB]", "[8, melA]"),
+      `${code}\n(`,
+      code.replace("mel: arrange", "voice: arrange"),
+    ]) {
+      expect(splitSection(custom, AABA, 1)).toEqual({ map: AABA, code: custom });
+      expect(variationReturns(custom, AABA)).toEqual([]);
+    }
+    const reserved = `const melA2 = note(60)\n${code}`;
+    expect(variationReturns(reserved, AABA)[0]?.code).toContain("const melA3 =");
+  });
   test("the section gets its own copy of every track and its own name; the others keep theirs", async () => {
     const code = withSectionChanges(skeletonOfForm(G, AABA), "chordsA", [
       "C",
@@ -428,7 +525,7 @@ const ctx = {
     key: null,
   },
 };
-const item = (stage: "bass" | "melody", phrase: number) => ({
+const item = (stage: "bass" | "changes" | "melody", phrase: number) => ({
   itemId: "lad.8.test-standard",
   level: 8 as const,
   stage,
@@ -477,5 +574,101 @@ describe("L8 through the real grader (a 32-bar AABA tune, one section at a time)
     expect(r.score).toBeGreaterThanOrEqual(STANDARD_PASS.melody);
     const empty = await gradeStandardLadder({ item: item("melody", 1), song: SONG, code, ctx });
     expect(empty.status).toBe("fail");
+  });
+});
+
+describe("a standard with a continuous bass already written", () => {
+  test("Ain't She Sweet retains every bass attack and takes a different chart for each return", async () => {
+    const original = `setcpm(${sweet.bpm}/4)\n\nbass: ${sweet.answerKey.layers.bass}`;
+    const before = await evalHeadless(original, 32);
+    expect(before.events).toHaveLength(64);
+    const code = addPartsToBass(original, { ...G, bpm: sweet.bpm }, AABA);
+    if (!code) throw Error("The written bass should support a chart");
+    expect(code.startsWith(original)).toBe(true);
+    expect(hasSkeleton(code, AABA)).toBe(true);
+    expect(changesOfSection(code, "chordsA", 8)).toEqual(Array(8).fill(""));
+    expect((await evalHeadless(code, 32)).events).toEqual(before.events);
+    // Bar 8 has C G7, bar 16 C C7, bar 32 just C. None should change the learner's bass.
+    const second = splitSection(code, AABA, 1);
+    const last = splitSection(second.code, second.map, 3);
+    expect(arrangementMap(last.code, AABA).labels).toEqual(["A", "A2", "B", "A3"]);
+    expect(arrangementMap(second.code, AABA)).toEqual(second.map);
+    expect(arrangementMap(code, AABA)).toBe(AABA);
+    let filled = last.code;
+    for (const [index, section] of (sweet.answerKey.sections ?? []).entries()) {
+      const chart = Array.from({ length: 8 }, (_, offset) =>
+        (sweet.answerKey.chords ?? [])
+          .filter((c) => c.bar === section.bars[0] + offset)
+          .map((c) => c.symbol)
+          .join(" "),
+      );
+      filled = withSectionChanges(
+        filled,
+        sectionConst("changes", last.map.labels[index] ?? "", index),
+        chart,
+      );
+    }
+    expect(filled.startsWith(original)).toBe(true);
+    expect(lintStrict(filled).filter((d) => d.severity === "error")).toEqual([]);
+    const after = await evalHeadless(filled, 32);
+    expect(after.cps).toBe(before.cps);
+    expect(after.events.filter((e) => e.track === "bass")).toEqual(before.events);
+    for (const stage of ["bass", "changes"] as const) {
+      for (let phrase = 1; phrase <= 4; phrase++) {
+        const answer = await gradeStandardLadder({
+          item: item(stage, phrase),
+          song: sweet,
+          code: filled,
+          ctx,
+        });
+        expect([stage, phrase, answer.status]).toEqual([stage, phrase, "pass"]);
+      }
+    }
+  });
+
+  test("the learner's tempo, pickup, effects and comments stay exactly in place", async () => {
+    const source =
+      '// first entrance\nsetcps(.45);\nbass: note("<~ [c2 ~] [d2 g2]>")\n  .s("upright").gain(.71) // lighter';
+    const form = map(2, [2], ["A", "B"]);
+    const code = addPartsToBass(source, { ...G, bars: 2, pickupBeats: 1 }, form);
+    if (!code) throw Error("Expected the two missing parts");
+    expect(code.startsWith(source)).toBe(true);
+    expect(code).toContain("chords: arrange([1, silence], [1, chordsA], [1, chordsB])");
+    expect(code).toContain("mel: arrange([1, melPickup], [1, melA], [1, melB])");
+    expect((await evalHeadless(code, 3)).events).toEqual((await evalHeadless(source, 3)).events);
+    expect(addPartsToBass(code, { ...G, bars: 2 }, form)).toBeNull();
+  });
+
+  test("ambiguous, incomplete or multi-part music gets no insertion", () => {
+    const line = 'bass: n("<0 3 4 0>").scale("C2:major").s("ebass")';
+    expect(isBareDraft(`setcpm(96/4); ${line}`)).toBe(false);
+    expect(addPartsToBass(line, G, map(32, [5], ["A", "A"]))).toBeNull();
+    expect(addPartsToBass(line, G, map(32, [17], ["A2", "A 2"]))).toBeNull();
+    expect(addPartsToBass(line, { ...G, pickupBeats: 1 }, map(32, [], ["pickup"]))).toBeNull();
+    for (const code of [
+      `// ${line}`,
+      `/*\nconst chordsA = note("~")\n*/\n${line}`,
+      `${line}\n(`,
+      `${line}\n${line}`,
+      `${line}\nmel: note("c4")`,
+      `const chordsA = note("g3")\n${line}`,
+      `setcpm(96/4); s("bd")\n${line}`,
+      "bass: arrange([8, bassA])",
+      "bass: n(chordsA)",
+      'bass: note("c2").s(soundName)',
+      'low: note("c2")',
+      skeletonOfForm(G, AABA),
+    ])
+      expect(addPartsToBass(code, G, AABA)).toBeNull();
+  });
+
+  test("separating the return keeps the learner's own form note and bass", () => {
+    const source = '// Form: listen for the longer last note\nbass: note("<c2 d2 g2 c2>")';
+    const code = addPartsToBass(source, G, AABA);
+    if (!code) throw Error("The learner's note should be kept");
+    const split = splitSection(code, AABA, 3);
+    expect(split.code.startsWith(source)).toBe(true);
+    expect(split.code).toContain("A2 (25–32)");
+    expect(split.code).not.toContain("bassA2");
   });
 });

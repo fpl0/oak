@@ -28,8 +28,15 @@ describe("tokens", () => {
     expect(one("[[chord:C^7]]")).toMatchObject({ kind: "chord", display: "Cmaj7" });
     expect(one("[[chord:Bbm7b5]]")).toMatchObject({ kind: "chord", display: "B♭m7♭5" });
     expect(one("[[chord:F#o7]]")).toMatchObject({ kind: "chord", display: "F♯°7" });
+    expect(one("[[chord:G7sus]]")).toMatchObject({ kind: "chord", value: "G7sus", display: "G7sus" });
+    expect(one("[[chord:G/B]]")).toMatchObject({ kind: "chord", value: "G/B", display: "G/B" });
+    expect(one("[[chord:F#/A#]]")).toMatchObject({ kind: "chord", value: "F#/A#", display: "F♯/A♯" });
+    expect(one("[[chord:Bbm/Db]]")).toMatchObject({ kind: "chord", value: "Bbm/Db", display: "B♭m/D♭" });
+    expect(one("[[chord:C^7/E]]")).toMatchObject({ kind: "chord", value: "C^7/E", display: "Cmaj7/E" });
     expect(one("[[bars:3-4]]")).toMatchObject({ kind: "bars", bars: [3, 4] });
     expect(one("[[bars:3]]")).toMatchObject({ kind: "bars", bars: [3, 3] });
+    expect(one("[[bars:0]]")).toMatchObject({ kind: "bars", bars: [0, 0] });
+    expect(one("[[bars:0-1]]")).toMatchObject({ kind: "bars", bars: [0, 1] });
     expect(one("[[tool:tb.voicing]]")).toMatchObject({ kind: "tool", value: "tb.voicing" });
     expect(one("[[term:cadence]]")).toMatchObject({ kind: "term", value: "term.cadence" });
     expect(one("[[term:term.cadence]]")).toMatchObject({ kind: "term", value: "term.cadence" });
@@ -45,7 +52,9 @@ describe("tokens", () => {
     "[[note:F#]]",
     "[[chord:Cmaj7]]",
     "[[chord:c]]",
-    "[[bars:0]]",
+    "[[chord:G/H]]",
+    "[[chord:G/]]",
+    "[[bars:1-0]]",
     "[[bars:4-3]]",
     "[[bars:a-b]]",
     "[[tool:voicing]]",

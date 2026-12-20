@@ -4,15 +4,15 @@
 // dominants) and the melody (0.90), each one section at a time, each graded on the server. The form is never
 // given; once the learner's map passes, the draft's skeleton is written from it and every later stage is worked in
 // those sections. What is passed is kept between sessions (the server's passed stages, the map as the project's
-// regions, this browser's marks). The hidden code never reaches the page.
+// regions, this browser's marks). Original scores open for comparison after the last check.
+
 import type { LadderSong, LadderSubmitResult, TranscriptionDetail } from "@oak/api";
 import { OakApiError } from "@oak/api";
-import type { KeySpec, NEvent } from "@oak/content-kit";
-import { R } from "@oak/content-kit";
+import type { KeySpec } from "@oak/content-kit";
 import { useNavigate } from "@tanstack/react-router";
 import { clsx } from "clsx";
-import { Check, CircleCheck, Eye, Lock, PenLine, Split } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { Check, CircleCheck, Eye, Lock, Split } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { idempotencyKey } from "../lib/idempotency.ts";
 import { useLadderNext, useLadderSubmit, useTranscriptionPatch } from "../lib/queries.ts";
 import { PRACTICE_LINE } from "../lib/retry.ts";
@@ -23,6 +23,9 @@ import { Callout } from "../ui/kit/Controls.tsx";
 import { ResultActions } from "../ui/kit/ResultActions.tsx";
 import { toast } from "../ui/kit/Toast.tsx";
 import { ChangesChart } from "./ChangesChart.tsx";
+import { CheckFeedback } from "./CheckFeedback.tsx";
+import { CheckRevision, type Revision } from "./CheckRevision.tsx";
+import { ChordColour } from "./ChordColour.tsx";
 import {
   type BarClock,
   emptyFormMap,
@@ -43,21 +46,21 @@ import {
   withFormRegions,
   writeFormDraft,
 } from "./form-map.ts";
-import { checkLines, lineText, REALISM_TEXT } from "./ladder.ts";
-import { ReferenceStaff } from "./ReferenceView.tsx";
+import { realismWords } from "./ladder.ts";
+import { ScoreSpan, StudyLink } from "./StudyComparison.tsx";
 import {
   type BarMark,
   barMarks,
   cycleOfBar,
-  layerOfTrack,
   phraseStates,
   rememberItem,
   type SongGiven,
   type SpanStatus,
   songTitleText,
-  spanLoop,
 } from "./song.ts";
 import {
+  addPartsToBass,
+  arrangementMap,
   changesOfSection,
   currentStandardStage,
   formMapOfPhrases,
@@ -83,6 +86,7 @@ import {
   workSections,
   writeStandardMarks,
 } from "./standard.ts";
+import { standardStudyMarks } from "./study.ts";
 
 /**
  * The chart's palette for a 1920s standard: triads, the dominant 7th (the key's own and the applied ones), the
@@ -167,21 +171,34 @@ export function useStandard(o: {
    * (shown, or passed on another device): it names the sections the server's phrases cut.
    */
   formLetters?: string | null;
+  code: string;
   getCode(): string;
   setCode(code: string): void;
   onResult(r: LadderSubmitResult | null): void;
 }) {
-  const { project, given, listed, clock } = o;
+  const { project, given, clock } = o;
+  const listed = project.study ? null : o.listed;
   const pickup = given.pickupBeats !== null;
   const submit = useLadderSubmit();
-  const patch = useTranscriptionPatch();
-  const [local, setLocalState] = useState<StandardMarks>(() => readStandardMarks(project.id));
+  const patch = useTranscriptionPatch(project.id);
+  const [stored, setLocalState] = useState<StandardMarks>(() => readStandardMarks(project.id));
+  const local = useMemo(() => {
+    if (!project.study || project.ladderLevel !== 8) return stored;
+    const marks = standardStudyMarks(project.study, given.bars, o.formLetters ?? null);
+    // Keep the learner's section labels and any edits made with Split. Only checked
+    // versions can open the form or move the stage on, even with cached browser marks.
+    if (!marks.form || !stored.form || marks.form.cuts.join(",") !== stored.form.cuts.join(",")) return marks;
+    return { ...marks, form: stored.form };
+  }, [project.study, project.ladderLevel, given.bars, o.formLetters, stored]);
   const setLocal = (m: StandardMarks) => {
     setLocalState(m);
     writeStandardMarks(project.id, m);
   };
   const stages = mergeStandardStages(listed?.passedStages ?? [], local.stages);
-  const stage = currentStandardStage(stages);
+  const naturalStage = currentStandardStage(stages);
+  const done = naturalStage === null;
+  const [revisionStage, setRevisionStage] = useState<StandardCodeStage | null>(null);
+  const stage = naturalStage ?? revisionStage;
   const formDone = stages.form !== undefined;
 
   // The draft: what this browser last saw, else the project's own regions (another device), else one section.
@@ -200,7 +217,7 @@ export function useStandard(o: {
   // The tune's sections once the form is done: the map that passed here; else the regions it was kept as; else the
   // server's phrases (a form that was shown, or passed on another device before regions were kept); else eight-bar
   // blocks. Never `null` once the form stage is behind: the skeleton and the sections always have a map.
-  const known = useMemo(() => {
+  const sourceForm = useMemo(() => {
     if (!formDone) return null;
     const kept =
       local.form ??
@@ -223,10 +240,19 @@ export function useStandard(o: {
     given.bars,
     o.formLetters,
   ]);
+  // Only a mapped standard can have independent returns. o.code follows
+  // the editor after a short pause and also changes on undo and version load.
+  const known = useMemo(
+    () => (sourceForm && project.ladderLevel === 8 ? arrangementMap(o.code, sourceForm) : sourceForm),
+    [sourceForm, project.ladderLevel, o.code],
+  );
   const sections = useMemo(() => (known ? sectionsOf(known) : []), [known]);
+  // The refreshed song list can report a pass before the submitted labels have
+  // been saved. Only settleForm may write the starter during that transition.
+  const checkingMap = useRef(false);
   // A draft that still is the bare starter (the form passed last session, nothing written since) gets its lines.
   useEffect(() => {
-    if (!known) return;
+    if (!known || project.study || checkingMap.current) return;
     const code = o.getCode();
     if (!hasSkeleton(code, known) && isBareDraft(code)) o.setCode(skeletonOfForm(given, known));
   }, [known !== null]);
@@ -251,6 +277,7 @@ export function useStandard(o: {
 
   const [last, setLast] = useState<{
     r: LadderSubmitResult;
+    submitted: string;
     target: StandardCheckTarget;
     /** Checked after its section had passed: practice (docs/design/retry.md §3.6). */
     practice: boolean;
@@ -264,7 +291,12 @@ export function useStandard(o: {
 
   const span: [number, number] | null = sectionOf ? [sectionOf.from, sectionOf.to] : null;
   const lastBars =
-    last && codeStage && last.target.stage === codeStage && last.target.section === section && span
+    last &&
+    o.code === last.submitted &&
+    codeStage &&
+    last.target.stage === codeStage &&
+    last.target.section === section &&
+    span
       ? barMarks(last.r.result, span, pickup)
       : null;
 
@@ -281,7 +313,15 @@ export function useStandard(o: {
         sessionId: currentSessionId(),
         code,
         stage: t.stage,
-        ...(t.stage === "form" ? { formMap: formMapAnswer(draft) } : {}),
+        // A reveal can start with an unnamed section. The API requires a
+        // nonempty label even for rung 4. Keep the actual draft untouched.
+        ...(t.stage === "form"
+          ? {
+              formMap: formMapAnswer(
+                rung === 4 ? { ...draft, labels: draft.labels.map((label) => label || "?") } : draft,
+              ),
+            }
+          : {}),
         ...(t.section !== null ? { phrase: t.section } : {}),
         rung,
         idempotencyKey: idempotencyKey(),
@@ -299,14 +339,17 @@ export function useStandard(o: {
         { onError: () => undefined },
       );
     const code = o.getCode();
-    if (!hasSkeleton(code, m) && isBareDraft(code)) o.setCode(skeletonOfForm(given, m));
+    if (!project.study && !hasSkeleton(code, m) && isBareDraft(code)) o.setCode(skeletonOfForm(given, m));
   };
 
-  const check = async (chartCode?: string) => {
+  const check = async () => {
     const t = target();
     try {
-      const practice = t.section !== null && codeStage !== null && progress.passed.includes(t.section);
-      const r = await send(chartCode ?? o.getCode(), 0, t);
+      const practice =
+        done || (t.section !== null && codeStage !== null && progress.passed.includes(t.section));
+      const submitted = o.getCode();
+      if (t.stage === "form") checkingMap.current = true;
+      const r = await send(submitted, 0, t);
       o.onResult(r);
       setChecks((n) => n + 1);
       if (t.stage === "form") {
@@ -315,13 +358,15 @@ export function useStandard(o: {
         if (r.passed) settleForm(draft, "passed");
         return;
       }
-      setLast({ r, target: t, practice });
+      setLast({ r, submitted, target: t, practice });
       if (r.passed && !practice && t.section !== null && codeStage) {
         setLocal(markSection(local, codeStage, t.section, "passed", sections.length));
         setPicked(null);
       }
     } catch (e) {
       toast.error("Couldn't check it", failText(e));
+    } finally {
+      if (t.stage === "form") checkingMap.current = false;
     }
   };
 
@@ -329,6 +374,7 @@ export function useStandard(o: {
   const reveal = async () => {
     const t = target();
     try {
+      if (t.stage === "form") checkingMap.current = true;
       const r = await send(o.getCode(), 4, t);
       o.onResult(r);
       setLast(null);
@@ -344,6 +390,8 @@ export function useStandard(o: {
       }
     } catch (e) {
       toast.error("Couldn't show it", failText(e));
+    } finally {
+      if (t.stage === "form") checkingMap.current = false;
     }
   };
 
@@ -367,6 +415,13 @@ export function useStandard(o: {
 
   return {
     view,
+    done,
+    revise: (selection: Revision | null) => {
+      setRevisionStage(selection?.stage ?? null);
+      setPicked(selection?.part ?? null);
+      setLast(null);
+      setLastForm(null);
+    },
     stages,
     stage,
     codeStage,
@@ -376,6 +431,7 @@ export function useStandard(o: {
     draft,
     setDraft,
     known,
+    sourceForm,
     last,
     lastForm,
     shown,
@@ -388,29 +444,32 @@ export function useStandard(o: {
      * passed (its check is then practice). A form that passed is settled into the sections; its verdict just goes.
      */
     retry: () => {
-      if (last && last.target.section !== null && last.target.stage === codeStage)
+      if (
+        last &&
+        last.target.section !== null &&
+        last.target.stage !== "form" &&
+        (done || last.target.stage === codeStage)
+      ) {
+        if (done) setRevisionStage(last.target.stage);
         setPicked(last.target.section);
+      }
       setLast(null);
       setLastForm(null);
       o.onResult(null);
     },
     /** A section name typed in the panel (a word like "chorus"), during the form stage. */
     name: (index: number, label: string) => setDraft(setLabel(draft, index, label)),
-    /** A repeat that ends differently gets its own lines (and its own name on the strip). */
-    split: (index: number) => {
-      if (!known) return;
-      const out = splitSection(o.getCode(), known, index);
-      if (out.map === known) return;
-      o.setCode(out.code);
-      setLocal({ ...local, form: out.map });
-      if (clock)
-        patch.mutate(
-          { params: { id: project.id }, body: { regions: withFormRegions(project.regions, out.map, clock) } },
-          { onError: () => undefined },
-        );
-    },
     writeSkeleton: () => {
-      if (known) o.setCode(skeletonOfForm(given, known));
+      if (!known) return;
+      const code = o.getCode();
+      if (
+        !project.study &&
+        !isBareDraft(code) &&
+        !window.confirm("Replace all your current code, including the bass, with new section lines?")
+      )
+        return;
+      if (project.study && code.trim()) return;
+      o.setCode(skeletonOfForm(given, known, { empty: !!project.study }));
     },
   };
 }
@@ -425,7 +484,11 @@ export function StandardPanel({
   setCode,
   sectionKey,
   onLoopSpan,
+  activeSection,
+  onStopLoop,
+  companion,
 }: {
+  companion?: { songId: string; label: string } | undefined;
   project: TranscriptionDetail;
   given: SongGiven;
   std: Standard;
@@ -435,6 +498,8 @@ export function StandardPanel({
   setCode(code: string): void;
   /** The key in force at a 1-based bar (the song's key plan): a section's chart is read there. */
   sectionKey(bar: number): KeySpec | null;
+  activeSection: number;
+  onStopLoop(): void;
   onLoopSpan(span: readonly [number, number]): void;
 }) {
   const { stage, codeStage, stages, states, section, sectionOf, draft, known, last, lastForm } = std;
@@ -442,38 +507,24 @@ export function StandardPanel({
   const next = useLadderNext();
   const navigate = useNavigate();
   const [confirmReveal, setConfirmReveal] = useState(false);
-  const done = stage === null;
+  const done = std.done;
+  const changed = code !== project.versions.at(-1)?.code;
 
   // The chart of the section worked now (the changes stage): read from its const, written back on Check.
   const chartConst = sectionOf ? sectionConst("changes", sectionOf.label, sectionOf.index) : null;
   const chartBars = sectionOf?.bars ?? 0;
-  const [chart, setChart] = useState<string[]>([]);
-  const [chartEdited, setChartEdited] = useState(false);
-  useEffect(() => {
-    if (codeStage !== "changes" || !chartConst) return;
-    const fromCode = changesOfSection(code, chartConst, chartBars);
-    setChart(fromCode ?? Array(chartBars).fill(""));
-    setChartEdited(false);
-  }, [codeStage, chartConst, chartBars, code]);
-
-  const check = async () => {
-    if (codeStage === "changes" && chartConst && chartEdited && chart.some((c) => c.trim())) {
-      const now = getCode();
-      const fromCode = changesOfSection(now, chartConst, chartBars);
-      if (!fromCode || fromCode.join("|") !== chart.join("|")) {
-        const written = withSectionChanges(now, chartConst, chart);
-        setCode(written);
-        await std.check(written);
-        return;
-      }
-    }
-    await std.check();
-  };
+  const chart = codeStage === "changes" && chartConst ? changesOfSection(code, chartConst, chartBars) : null;
+  const check = () => std.check();
 
   const nextStandard = async () => {
     try {
       const item = await next.mutateAsync({
-        body: { sessionId: currentSessionId(), gymId: project.gymId ?? null, level: 8 },
+        body: {
+          sessionId: currentSessionId(),
+          gymId: project.gymId ?? null,
+          level: 8,
+          ...(companion ? { songId: companion.songId } : {}),
+        },
       });
       rememberItem(item);
       void navigate({ to: "/transcribe/$projectId", params: { projectId: item.itemId } });
@@ -482,7 +533,14 @@ export function StandardPanel({
     }
   };
 
-  const problem = stage === "form" ? formMapProblem(draft) : null;
+  const problem =
+    stage === "form"
+      ? formMapProblem(draft)
+      : project.study &&
+          codeStage &&
+          (!code.trim() || (known && code === skeletonOfForm(given, known, { empty: true })))
+        ? "Write a note in the section before checking. You can start with one bar and listen back."
+        : null;
   const checkLabel =
     stage === "form"
       ? "Check the form"
@@ -494,9 +552,8 @@ export function StandardPanel({
       ? "Show the form"
       : `Show section ${section ?? ""}'s ${stage === "changes" ? "changes" : stage}`;
   // A code stage's lines name their bars ("Bar 19: …"); a form check's messages are whole sentences already.
-  const lines: string[] = last
-    ? checkLines(last.r.result).map(lineText)
-    : lastForm && !lastForm.r.passed
+  const lines: string[] =
+    lastForm && !lastForm.r.passed
       ? [...new Set(lastForm.r.result.messages.map((m) => m.text.trim()).filter(Boolean))]
       : [];
   const verdict = last
@@ -507,38 +564,80 @@ export function StandardPanel({
   const passed = last?.r.passed ?? lastForm?.r.passed ?? false;
   const repeats =
     known && sectionOf ? sectionsOf(known).filter((s) => s.label && s.label === sectionOf.label).length : 0;
-  const needsSkeleton = known !== null && codeStage !== null && !hasSkeleton(code, known);
+  const otherLoop = activeSection > 0 && activeSection !== section;
+  const arranged = !!known && hasSkeleton(code, known);
+  const needsSkeleton = known !== null && codeStage !== null && !arranged && (!project.study || !code.trim());
+  const withBass = useMemo(
+    () => (needsSkeleton && known && !project.study ? addPartsToBass(code, given, known) : null),
+    [needsSkeleton, known, project.study, code, given],
+  );
+  // Give the repeat its own lines with the same undoable edit as the chart.
+  // The confirmed source cuts and labels stay in the project.
+  const split = () => {
+    if (!known || !sectionOf || otherLoop) return;
+    const out = splitSection(getCode(), known, sectionOf.index);
+    if (out.map === known) {
+      toast.info(
+        "Your arrangement is unchanged",
+        "Check that the chord and melody sections follow your map in arrange(). The bass can use the same sections or stay as one note pattern.",
+      );
+      return;
+    }
+    setCode(out.code);
+  };
 
   return (
     <div className="flex flex-col gap-3" data-testid="standard-panel">
       <Card className="flex flex-col gap-2 p-4" aria-live="polite">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
-            <h2 className="text-h3">Level 8 · A standard</h2>
+            <h2 className="text-h3">Level 8 · {project.study ? "Full arrangement" : "A standard"}</h2>
             <p className="mt-0.5 truncate font-medium" data-testid="song-title">
               {songTitleText(given)}
             </p>
           </div>
           {done ? (
             <Chip tone="accent" data-testid="song-done">
-              <CircleCheck aria-hidden className="size-3.5" /> Done
+              <CircleCheck aria-hidden className="size-3.5" />{" "}
+              {project.study?.shown.length ? "Guided" : "Done"}
             </Chip>
           ) : null}
         </div>
+        {project.study ? <StudyLink study={project.study} /> : null}
+        {done && (
+          <CheckRevision
+            level={8}
+            spans={std.view.sections.map((s) => [s.from, s.to])}
+            value={codeStage ? { stage: codeStage, part: section } : null}
+            dirty={changed}
+            busy={std.busy}
+            choose={std.revise}
+          />
+        )}
         <ResultActions
           resultKey={verdict !== null ? std.checks : null}
           onRetry={verdict !== null ? std.retry : null}
           retryFocus={() => document.querySelector<HTMLElement>(".cm-content")}
-          onContinue={done ? () => void nextStandard() : null}
-          continueDisabled={next.isPending}
-          continueLabel="Next standard"
+          onContinue={done && !(codeStage && (changed || !last?.r.passed)) ? () => void nextStandard() : null}
+          continueDisabled={next.isPending || std.busy}
+          continueLabel={companion?.label ?? "Next standard"}
           continueTestId="next-item"
-          line={last?.practice ? PRACTICE_LINE : null}
+          line={
+            last?.practice
+              ? done
+                ? `Practice · v${last.r.version} saved. Your first result stays in place.`
+                : PRACTICE_LINE
+              : null
+          }
           testId="standard-actions"
-          // After a failed check the answer is changed through Try again (as in a lesson); after a pass the next
-          // section's or stage's Check is open beside it.
+          // Keep the correction visible while the learner edits. Once their
+          // code changes, they can check again without discarding the feedback.
           action={
-            !done && (verdict === null || passed) ? (
+            (
+              done
+                ? section !== null && (!last || last.submitted !== code)
+                : verdict === null || passed || (last && last.submitted !== code)
+            ) ? (
               <Button
                 variant="primary"
                 loading={std.busy}
@@ -600,9 +699,19 @@ export function StandardPanel({
           <div data-testid="check-result">
             <p className="text-sm text-text" data-testid="verdict">
               {passed ? <CircleCheck aria-hidden className="mr-1 inline size-4 text-accent" /> : null}
+              {last && code !== last.submitted ? "Last check · " : ""}
               {verdict}
             </p>
-            {!passed && lines.length > 0 ? (
+            {last && (
+              <CheckFeedback
+                key={std.checks}
+                result={last.r.result}
+                passed={last.r.passed}
+                stage={last.target.stage === "form" ? null : last.target.stage}
+                edited={code !== last.submitted}
+              />
+            )}
+            {!passed && !last && lines.length > 0 ? (
               <ul className="mt-1.5 flex flex-col gap-1 text-sm text-text-2" data-testid="check-lines">
                 {lines.map((l) => (
                   <li key={l}>{l}</li>
@@ -611,19 +720,29 @@ export function StandardPanel({
             ) : null}
           </div>
         ) : done ? (
-          <p className="text-sm text-text-2" data-testid="song-done-text">
-            Form, bass, changes and melody of {given.title} are written
-            {known ? `: ${formLettersOf(known).split("").join(" ")}` : ""}. Next: another standard, or your
-            own arrangement of this one in Studio.
-          </p>
+          changed || codeStage ? null : (
+            <p className="text-sm text-text-2" data-testid="song-done-text">
+              {project.study?.shown.length ? (
+                "You reached the end with help. Listen through the complete arrangement before a fresh attempt."
+              ) : (
+                <>
+                  Form, bass, changes and melody of {given.title} are written
+                  {std.sourceForm ? `: ${formLettersOf(std.sourceForm).split("").join(" ")}` : ""}. Next:
+                  another standard, or your own arrangement of this one in Studio.
+                </>
+              )}
+            </p>
+          )
         ) : (
           <p className="text-sm text-text-3">
             {stage === "form"
               ? "Play it through once (Space). Press X where a new section starts, then name the sections."
-              : "Loop the section, switch with V between the source and yours, then Check. The song's notes stay hidden."}
+              : "Loop the section. Press V to compare the source and your draft, then check the part you heard."}
           </p>
         )}
       </Card>
+
+      {project.study && <ChordColour project={project} given={given} />}
 
       <Card className="p-4">
         <h3 className="mb-2 font-sans text-sm font-semibold text-text-2">
@@ -701,22 +820,28 @@ export function StandardPanel({
             {states.map((p) => {
               const s = std.view.sections[p.n - 1] as FormSection;
               const selected = section === p.n;
+              const looping = p.n === activeSection;
               return (
                 <li key={p.n}>
                   <button
                     type="button"
-                    disabled={p.status === "locked"}
-                    aria-pressed={selected}
-                    aria-label={`Section ${p.n}${s.label ? ` (${s.label})` : ""}, bars ${s.from}–${s.to}: ${STATUS_TEXT[p.status]}. Loop it (${p.n})`}
+                    aria-current={selected ? "step" : undefined}
+                    aria-pressed={looping}
+                    aria-label={`Section ${p.n}${s.label ? ` (${s.label})` : ""}, bars ${s.from}–${s.to}: ${STATUS_TEXT[p.status]}. ${looping ? "Stop looping" : "Loop it"} (${p.n})`}
                     onClick={() => {
-                      std.view.pick(p.n - 1);
+                      if (looping) {
+                        onStopLoop();
+                        return;
+                      }
+                      if (!selected) std.view.pick(p.n - 1);
                       onLoopSpan([s.from, s.to]);
                     }}
                     data-status={p.status}
                     className={clsx(
                       "flex w-full items-center gap-2 rounded-control border px-2 py-1.5 text-left text-sm",
                       "hover:bg-surface-2 disabled:cursor-default disabled:hover:bg-transparent",
-                      selected ? "border-accent bg-lane-in" : "border-border",
+                      looping ? "border-accent bg-lane-in" : "border-border",
+                      selected && "font-semibold",
                     )}
                   >
                     <StatusDot status={p.status} n={p.n} />
@@ -735,29 +860,71 @@ export function StandardPanel({
           </ol>
           {needsSkeleton ? (
             <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-text-2">
-              <span>Your code has no line per section yet.</span>
-              <Button size="sm" onClick={std.writeSkeleton} data-testid="write-skeleton">
-                Write the section lines
+              {withBass ? (
+                <>
+                  <span>
+                    Keep your bass exactly as written. Add a blank chord chart and a melody of rests for each
+                    section. Repeated sections share the new lines.
+                  </span>
+                  <Button
+                    size="sm"
+                    disabled={std.busy}
+                    onClick={() => {
+                      // The editor can be ahead of this render. Never overwrite a newer keystroke.
+                      if (getCode() !== code) {
+                        toast.info("Your draft changed", "Check your latest edit before adding parts.");
+                        return;
+                      }
+                      setCode(withBass);
+                    }}
+                  >
+                    Keep bass and add parts
+                  </Button>
+                </>
+              ) : (
+                <span>
+                  {project.study
+                    ? "Write the parts yourself or start with rests in each section."
+                    : "Keep editing your own parts in Strudel, or replace this draft to start over with section lines."}
+                </span>
+              )}
+              <Button
+                size="sm"
+                variant={withBass ? "link" : "secondary"}
+                disabled={std.busy}
+                onClick={std.writeSkeleton}
+                data-testid="write-skeleton"
+              >
+                {project.study
+                  ? "Add empty section lines"
+                  : isBareDraft(code)
+                    ? "Write the section lines"
+                    : "Replace my code…"}
               </Button>
             </div>
           ) : null}
-          {repeats > 1 && sectionOf && section !== null ? (
+          {arranged && repeats > 1 && sectionOf && section !== null ? (
             <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
               <Button
                 size="sm"
                 variant="ghost"
                 icon={<Split aria-hidden className="size-4" />}
-                onClick={() => std.split(sectionOf.index)}
+                disabled={otherLoop || std.busy}
+                onClick={split}
                 data-testid="split-section"
               >
-                Section {section} ends differently
+                Give this repeat a different ending
               </Button>
-              <span className="text-text-3">It gets its own lines, copied from {sectionOf.label}.</span>
+              <span className="text-text-3">
+                {otherLoop
+                  ? `Section ${activeSection} is looping. Stop its loop to separate section ${section}.`
+                  : `Section ${section} gets its own lines, copied from ${sectionOf.label}.`}
+              </span>
             </div>
           ) : null}
           <p className="mt-2 text-sm text-text-3">
-            Keys <Kbd>1</Kbd>–<Kbd>{Math.min(9, Math.max(1, states.length))}</Kbd> loop a section. A section
-            that comes back is written once: check it again where it returns.
+            Keys <Kbd>1</Kbd>–<Kbd>{Math.min(9, Math.max(1, states.length))}</Kbd> loop a section. Check each
+            return, even if it uses the same line.
           </p>
         </Card>
       ) : null}
@@ -768,40 +935,41 @@ export function StandardPanel({
             Section {section}
             {sectionOf.label ? ` (${sectionOf.label})` : ""}: bars {sectionOf.from}–{sectionOf.to}
           </p>
-          <ChangesChart
-            chart={chart}
-            onChart={(nextChart) => {
-              setChart(nextChart);
-              setChartEdited(true);
-            }}
-            bars={chartBars}
-            meter={given.meter}
-            keySpec={sectionKey(sectionOf.from) ?? given.key}
-            bpm={given.bpm}
-            swing={given.swing}
-            marks={std.view.barMarks}
-            firstCycle={cycleOfBar(sectionOf.from, pickup)}
-            disabled={std.busy}
-            onSubmit={() => void check()}
-            qualities={STANDARD_CHART_QUALITIES}
-            idBase={`tr-std-${sectionOf.index}`}
-          />
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              size="sm"
-              icon={<PenLine aria-hidden className="size-4" />}
-              disabled={!chart.some((c) => c.trim())}
-              onClick={() => setCode(withSectionChanges(getCode(), chartConst, chart))}
-              data-testid="chart-to-code"
-            >
-              Write the chart into my code
-            </Button>
-          </div>
-          <p className="text-sm text-text-3">
-            Check writes the chart into <code>{chartConst}</code> first. <Kbd>Q</Kbd> changes a chord's
-            quality: a dominant 7th that leans on the next chord is still named by its own root. Two chords in
-            a bar: write them in the code as <code>[Dm7 G7]</code>.
-          </p>
+          {chart ? (
+            <>
+              <ChangesChart
+                key={sectionOf.index}
+                firstBar={sectionOf.from}
+                chart={chart}
+                onChart={(nextChart) => {
+                  const now = getCode();
+                  const current = changesOfSection(now, chartConst, chartBars);
+                  if (!current || current.join("|") !== chart.join("|")) return;
+                  setCode(withSectionChanges(now, chartConst, nextChart));
+                }}
+                bars={chartBars}
+                meter={given.meter}
+                keySpec={sectionKey(sectionOf.from) ?? given.key}
+                bpm={given.bpm}
+                swing={given.swing}
+                marks={std.view.barMarks}
+                firstCycle={cycleOfBar(sectionOf.from, pickup)}
+                disabled={std.busy}
+                onSubmit={() => void check()}
+                qualities={STANDARD_CHART_QUALITIES}
+                idBase={`tr-std-${sectionOf.index}`}
+              />
+              <p className="text-sm text-text-3">
+                Each box edits <code>{chartConst}</code>. Press <Kbd>Q</Kbd> to change quality on a filled
+                bar. For two chords in one bar, write <code>[Dm7 G7]</code> in your code.
+              </p>
+            </>
+          ) : (
+            <p className="text-sm text-text-2">
+              Write chords in Strudel. The chart can edit <code>{chartConst}</code> with {chartBars} bars in{" "}
+              <code>chord("&lt;…&gt;")</code>. Use <code>~</code> for a rest.
+            </p>
+          )}
         </Card>
       ) : null}
 
@@ -814,58 +982,15 @@ export function StandardPanel({
             </li>
           ))}
         </ul>
-        <p className="text-sm text-text-3">Not given: the form. {REALISM_TEXT[project.realism ?? 0]}</p>
+        <p className="text-sm text-text-3">
+          Listen for the form ·{" "}
+          {realismWords(project.ladderLevel ?? 4, project.realism ?? 0, project.stimulus?.performance?.swung)}
+        </p>
       </Card>
 
-      {std.shown && project.stimulus ? (
-        <ShownSection project={project} given={given} span={std.shown.span} layer={std.shown.layer} />
+      {std.shown && !project.study && project.stimulus ? (
+        <ScoreSpan project={project} given={given} span={std.shown.span} layer={std.shown.layer} />
       ) : null}
     </div>
-  );
-}
-
-/** The notes of a section after "Show it": the reference's events of that layer in that window. */
-function ShownSection({
-  project,
-  given,
-  span,
-  layer,
-}: {
-  project: TranscriptionDetail;
-  given: SongGiven;
-  span: [number, number];
-  layer: "melody" | "bass" | "chords";
-}) {
-  const pickup = given.pickupBeats !== null;
-  const loop = spanLoop(span, pickup, layer === "melody");
-  const events = useMemo(
-    () =>
-      (project.stimulus?.events ?? [])
-        .filter((e) => {
-          const on = R.toNum(e.onset);
-          const l = layerOfTrack(e.track);
-          return (
-            on >= loop.fromBar &&
-            on < loop.fromBar + loop.bars &&
-            (l === layer || (layer === "chords" && l === "bass"))
-          );
-        })
-        .map((e): NEvent => ({ ...e, onset: R.sub(e.onset, [loop.fromBar, 1]) })),
-    [project.stimulus, loop.fromBar, loop.bars, layer],
-  );
-  return (
-    <Card className="flex flex-col gap-2 p-4" data-testid="reference">
-      <h3 className="font-sans text-sm font-semibold text-text-2">
-        Shown: bars {span[0]}–{span[1]}
-        {layer === "melody" ? "" : layer === "bass" ? ", the bass" : ", bass and chords"}
-      </h3>
-      <ReferenceStaff
-        events={events}
-        bars={loop.bars}
-        meter={given.meter}
-        keySpec={given.key}
-        swing={given.swing}
-      />
-    </Card>
   );
 }

@@ -46,8 +46,8 @@ export const JAM_TUTOR_NOTICE = "Jam is on: the tutor waits until you switch to 
 export const JAM_WORDS = {
   jam: "Jam",
   jamTitle:
-    "Play freely: every Run is kept as a take. The tutor, hints and compare wait until you switch to editing.",
-  jamOn: "Jam is on. Every Run is kept as a take; the tutor, hints and compare wait.",
+    "Play freely. Oak saves each change you play as a take. The tutor, hints and comparisons wait until you finish.",
+  jamOn: "Jam is on. Play a change to save a take. The tutor, hints and comparisons wait.",
   switchToEditing: "Switch to editing",
   timebox: "Timebox",
   timeboxTask: "What is this jam for?",
@@ -57,9 +57,9 @@ export const JAM_WORDS = {
   timeboxStop: "Stop the clock",
   timeboxLeft: "left",
   roughPass: "What's in this take",
-  roughPassTitle: "A plain line about the parts in your last Run.",
+  roughPassTitle: "The parts you last played.",
   roughPassListen: "Listen past the sounds and the mix: how are the notes?",
-  roughPassEmpty: "Run the code to see what this take has.",
+  roughPassEmpty: "Press Play to hear the parts in this take.",
   focus: "Focus one part",
   focusTitle: "Solo the line under the cursor and lock the others while you work on it.",
   focusNoLine: "Put the cursor on a labelled line, like bass: …, then focus.",
@@ -70,9 +70,9 @@ export const JAM_WORDS = {
 } as const;
 
 /** Focus's self-check: the learner does the listening (W1 fidelity rule 6); the answer is never stored. */
-export const FOCUS_ASK = "Could this part be released on its own?";
-export const FOCUS_YES = "Then it can meet the others.";
-export const FOCUS_NOT_YET = "Stay with it a little longer.";
+export const FOCUS_ASK = "Can you hear this part clearly on its own?";
+export const FOCUS_YES = "Bring the others back and listen for it in the mix.";
+export const FOCUS_NOT_YET = "Try slowing the practice tempo, then listen again.";
 
 /** The words for focusing on one line. */
 export function focusLine(label: string): string {

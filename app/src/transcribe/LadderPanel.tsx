@@ -1,6 +1,7 @@
 // A generated ladder item beside the Workbench (contracts §2.9, §6.12): what is given, what to write, L3's
 // stages bass first, Check (graded exactly on the server, `ladder.submit`) with the result bar by bar, and —
 // once solved or asked for — the source's roll and staff. The hidden code never reaches this page.
+
 import type { LadderSubmitResult, TranscriptionDetail } from "@oak/api";
 import { OakApiError } from "@oak/api";
 import type { MeterId } from "@oak/content-kit";
@@ -18,8 +19,8 @@ import { Card, Chip } from "../ui/kit/basics.tsx";
 import { Callout } from "../ui/kit/Controls.tsx";
 import { ResultActions } from "../ui/kit/ResultActions.tsx";
 import { toast } from "../ui/kit/Toast.tsx";
+import { CheckFeedback } from "./CheckFeedback.tsx";
 import {
-  checkLines,
   currentStage,
   type Given,
   givenChips,
@@ -27,8 +28,7 @@ import {
   type LadderStage,
   LEVEL_TASK,
   LEVEL_TITLE,
-  lineText,
-  REALISM_TEXT,
+  realismWords,
   STAGE_LABEL,
   STAGE_NOUN,
   STAGE_TASK,
@@ -77,11 +77,13 @@ export function givenOfProject(p: TranscriptionDetail): Given {
 export function LadderPanel({
   project,
   given,
+  code,
   getCode,
   onResult,
 }: {
   project: TranscriptionDetail;
   given: Given;
+  code: string;
   /** The editor's code now. */
   getCode(): string;
   onResult(r: LadderSubmitResult | null): void;
@@ -92,6 +94,7 @@ export function LadderPanel({
   /** The verdict on screen; `practice` when it was checked after the item was already solved. */
   const [last, setLast] = useState<{
     r: LadderSubmitResult;
+    submitted: string;
     stage: LadderStage | null;
     practice: boolean;
     n: number;
@@ -117,19 +120,20 @@ export function LadderPanel({
 
   const check = async () => {
     try {
+      const submitted = getCode();
       const r = await submit.mutateAsync({
         params: { id: project.id },
         body: {
           sessionId: currentSessionId(),
-          code: getCode(),
+          code: submitted,
           ...(stage ? { stage } : {}),
           rung: marks.revealed ? 4 : 0,
           idempotencyKey: idempotencyKey(),
         },
       });
       const practice = done || (stage !== null && marks.stages[stage] === "passed");
-      setLast({ r, stage, practice, n: (last?.n ?? 0) + 1 });
-      setAgain(null);
+      setLast({ r, submitted, stage, practice, n: (last?.n ?? 0) + 1 });
+      if (r.passed) setAgain(null);
       onResult(r);
       if (r.passed && !practice) {
         const stagesNext = stage ? { ...marks.stages, [stage]: "passed" as const } : marks.stages;
@@ -195,7 +199,6 @@ export function LadderPanel({
     }
   };
 
-  const lines = last ? checkLines(last.r.result) : [];
   const showRef = (done || marks.revealed) && project.stimulus !== null;
   // A revealed bass stage shows the bass only: the chords stay to be heard.
   const chordsHidden =
@@ -222,13 +225,15 @@ export function LadderPanel({
           ) : null}
         </div>
         <ul className="flex flex-wrap gap-1" aria-label="Given" data-testid="given">
-          {givenChips(given).map((c) => (
+          {givenChips(given, level).map((c) => (
             <li key={c}>
               <Chip>{c}</Chip>
             </li>
           ))}
         </ul>
-        <p className="text-sm text-text-3">{REALISM_TEXT[project.realism ?? 0]}</p>
+        <p className="text-sm text-text-3">
+          {realismWords(level, project.realism ?? 0, project.stimulus?.performance?.swung)}
+        </p>
       </Card>
 
       {stages ? (
@@ -280,23 +285,30 @@ export function LadderPanel({
           <div data-testid="check-result" ref={resultRef}>
             <p className={clsx("text-sm", last.r.passed ? "text-text" : "text-text")} data-testid="verdict">
               {last.r.passed ? <CircleCheck aria-hidden className="mr-1 inline size-4 text-accent" /> : null}
+              {last.submitted !== code ? "Last check · " : ""}
               {verdictText(last.r, last.stage)}
             </p>
-            {!last.r.passed && lines.length > 0 ? (
-              <ul className="mt-1.5 flex flex-col gap-1 text-sm text-text-2" data-testid="check-lines">
-                {lines.map((l) => (
-                  <li key={lineText(l)}>{lineText(l)}</li>
-                ))}
-              </ul>
-            ) : null}
+            <CheckFeedback
+              key={last.n}
+              result={last.r.result}
+              passed={last.r.passed}
+              edited={last.submitted !== code}
+              stage={level === 2 ? "bass" : level === 4 ? "melody" : null}
+            />
             {last.r.passed && !last.r.gradedPass && marks.revealed ? (
               <p className="mt-1 text-sm text-text-3">Shown before it passed, so it isn't a graded pass.</p>
             ) : null}
           </div>
         ) : (
           <p className="text-sm text-text-3">
-            Loop a bar, switch with V between the source and yours, then Check. The source's notes stay hidden
-            until you've got it.
+            {!code.trim() ? (
+              <>
+                Loop one bar. Write a <code>{level === 1 ? "kick:" : level === 4 ? "melody:" : "bass:"}</code>{" "}
+                line first. If you need a starting point, restore the code below the editor.
+              </>
+            ) : (
+              "Loop one bar. Press V to compare the source with your version, then check the pattern."
+            )}
           </p>
         )}
         <ResultActions
@@ -309,13 +321,14 @@ export function LadderPanel({
           continueTestId="next-item"
           line={last?.practice ? PRACTICE_LINE : null}
           testId="ladder-actions"
-          // After a failed check the answer is changed through Try again (as in a lesson); after a passed stage the
-          // next stage's Check is open beside it.
+          // Keep the correction visible while the learner edits. Once their
+          // code changes, they can check again without discarding the feedback.
           action={
-            last === null || (last.r.passed && !done) ? (
+            last === null || (last.r.passed ? !done : last.submitted !== code) ? (
               <Button
                 variant={done && again === null ? "secondary" : "primary"}
                 loading={submit.isPending}
+                disabled={!code.trim()}
                 onClick={() => void check()}
                 data-testid="check"
               >
@@ -338,7 +351,13 @@ export function LadderPanel({
         {confirmReveal ? (
           <Callout
             tone="attention"
-            title={stage ? `Show the ${STAGE_NOUN[stage]}?` : "Show the source's notes?"}
+            title={
+              stage
+                ? `Show the ${STAGE_NOUN[stage]}?`
+                : level === 1
+                  ? "Show the drum pattern?"
+                  : "Show the source's notes?"
+            }
             onDismiss={() => setConfirmReveal(false)}
             actions={
               <Button
@@ -367,10 +386,14 @@ export function LadderPanel({
             events={refEvents}
             bars={project.stimulus.bars}
             meter={given.meter}
-            keySpec={given.key}
+            keySpec={level === 1 ? null : given.key}
           />
           <p className="text-sm text-text-3">
-            {[given.key ? formatKey(given.key) : null, given.meter, `${Math.round(given.bpm)} BPM`]
+            {[
+              level !== 1 && given.key ? formatKey(given.key) : null,
+              given.meter,
+              `${Math.round(given.bpm)} BPM`,
+            ]
               .filter(Boolean)
               .join(" · ")}
           </p>

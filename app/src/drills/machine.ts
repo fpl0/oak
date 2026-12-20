@@ -66,8 +66,12 @@ export interface TrialSource {
 
 export interface ResumeState {
   session: DrillSession;
+  /** Free practice can start away from the scheduled level, even before trial one is answered. */
+  practiceLevel?: number;
   outcomes: TrialOutcome[];
   records: DrillTrialRecord[];
+  /** A finished warm-up is read-only until the learner moves on. */
+  finish?: DrillFinish;
 }
 
 /**
@@ -129,6 +133,8 @@ export interface DrillInput {
   familyIds: FamilyId[];
   warmupItemId: string | null;
   sessionId: string | null;
+  /** The learner just pressed "Start the set" for this tapping activity. Never persisted. */
+  tapStarted?: boolean;
   /** Quiet mode as `voice.get` reports it (the runner never decides it itself, wave3.md §5.3). */
   quiet: boolean;
   /** The sing tolerance of the ladder (contracts §8.2), recorded with each sung resolution. */
@@ -137,7 +143,7 @@ export interface DrillInput {
   deps: DrillDeps;
 }
 
-export type Stage = "cue" | "count-in" | "listen" | "respond" | "sing" | "resolution" | null;
+export type Stage = "cue" | "count-in" | "listen" | "breath" | "respond" | "sing" | "resolution" | null;
 /** After the answer: again, the answer, yours then it, the key, the way home; and for chords the bass alone,
  * the chords broken (arpeggiated), and the passage in its key. Wave 5: the thing alone (the note, the hats, the
  * bass with the kick, the tune), the other version (the other feel, the chord without its seventh), the scale, and
@@ -160,16 +166,20 @@ export type Audition =
 
 export type DrillEvent =
   | { type: "PRESENTED" }
+  | { type: "TARGET_STARTED" }
+  | { type: "PLAYBACK_FAILED" }
   | { type: "STAGE"; stage: Stage; startedAt?: number }
   /** `voices`: a two-lane tap's voice per tap (0: F, 1: J), in the order of `taps`. */
   | { type: "CAPTURED"; taps?: number[]; voices?: (0 | 1)[]; frames?: PitchFrame[] }
   | { type: "MIC_ERROR"; message: string }
   | { type: "CHANGE" }
-  | { type: "SUBMIT"; answer: Answer | null }
+  | { type: "SUBMIT"; answer: Answer | null; performed?: DrillResponse["performed"] }
   | { type: "REVEAL" }
   | { type: "REPLAY" }
   | { type: "CUE" }
   | { type: "SKIP_SUNG" }
+  /** Stop the response window while the session's Pause overlay is up. */
+  | { type: "PAUSE_TAP" }
   /** Quiet mode: the learner heard the way home (or, Wave 7, a sung trial) in their head (Space). */
   | { type: "HEARD" }
   /**
@@ -190,7 +200,7 @@ export type DrillEvent =
   | { type: "BASS_ALONE" }
   | { type: "AUDITION_DONE" }
   | { type: "NEXT" }
-  /** A sung trial waits in `ready` until the learner presses Start (clarity pass, 2026-11-22). */
+  /** Live singing and entry into a timed tapping activity wait in `ready`. */
   | { type: "START" }
   /**
    * In `failed`/`finishFailed`: try the request again. In `feedback` or `resolution.done` (docs/design/retry.md
@@ -207,7 +217,8 @@ export interface PracticeTake {
 }
 
 export interface DrillContext {
-  input: Omit<DrillInput, "resume" | "deps">;
+  input: Omit<DrillInput, "resume" | "deps" | "tapStarted">;
+  tapStarted: boolean;
   deps: DrillDeps;
   resume: ResumeState | null;
   session: DrillSession | null;
@@ -219,6 +230,10 @@ export interface DrillContext {
   outcomes: TrialOutcome[];
   records: DrillTrialRecord[];
   replays: number;
+  /** Answer trials consume a replay only once the target starts. The first
+   * successful play is free even when an earlier load failed. */
+  targetPlay: "first" | "replay" | "heard";
+  targetFailed: boolean;
   answerAt: number | null;
   stage: Stage;
   stageAt: number | null;
@@ -253,7 +268,9 @@ export interface PresentInput {
 export interface AuditionInput {
   trial: Trial;
   what: Audition;
-  captured: DrillContext["captured"];
+  /** Automatic degree feedback can be passed over with Next. */
+  automatic?: boolean;
+  captured: DrillContext["captured"] & { sung?: SungSummary[] | null };
   part?: number | null;
 }
 export interface ResolveInput {
@@ -274,6 +291,12 @@ const message = (e: unknown): string => (e instanceof Error ? e.message : String
 const isTap = (t: Trial | undefined): boolean => t?.params.mode === "tap";
 const isSing = (t: Trial | undefined): boolean => t?.params.mode === "sing";
 const capturesResponse = (t: Trial | undefined): boolean => isTap(t) || isSing(t);
+
+/** A cadence does not supply the target note. A contour may turn on its last note. */
+export function waitingForListeningTarget(ctx: DrillContext): boolean {
+  const trial = ctx.current?.trial;
+  return ctx.targetPlay === "first" && !!trial && (isFetTrial(trial) || trial.params.ui === "contour");
+}
 /** A sung trial in Quiet mode: heard in the head, never through the mic (contracts §8.5). */
 const quietSing = (ctx: DrillContext): boolean => ctx.input.quiet && isSing(ctx.current?.trial);
 
@@ -445,6 +468,11 @@ export const drillMachine = setup({
     send: (_: unknown, _params: { session: DrillSession; record: DrillTrialRecord }) => {},
     /** The set ended (summary shown): clears the saved state. Provided by the runtime. */
     done: (_: unknown, _params: { ctx: DrillContext }) => {},
+    heardTarget: assign(({ context }) => ({
+      replays: context.replays + (context.targetPlay === "replay" ? 1 : 0),
+      targetPlay: "heard" as const,
+      targetFailed: false,
+    })),
     gradeAnswer: assign(({ context, event }) => {
       if (event.type !== "SUBMIT") return {};
       const trial = (context.current as PlannedTrial).trial;
@@ -456,6 +484,7 @@ export const drillMachine = setup({
       const shown = steps ? steps.order.filter((s) => steps.results[s]?.revealed === true).length : 0;
       const response: DrillResponse = {
         ...(answer ? { answer } : {}),
+        ...(event.performed ? { performed: event.performed } : {}),
         rtMs: rtOf(context),
         replays: replaysWithHelp(context.replays, trial.cue.replays, shown),
       };
@@ -543,10 +572,19 @@ export const drillMachine = setup({
         context.steps ? (context.steps.order[context.steps.at] ?? null) : null,
       ),
     capturesResponse: ({ context }) => capturesResponse(context.current?.trial),
+    canSubmitAnswer: ({ context }) =>
+      !capturesResponse(context.current?.trial) &&
+      !onInnerStep(context.steps) &&
+      !waitingForListeningTarget(context),
     sing: ({ context }) => isSing(context.current?.trial),
-    quietSing: ({ context }) => quietSing(context),
-    // The owner found sung trials that start on their own "annoying": the cue and the mic wait for Start.
-    waitsForStart: ({ context }) => isSing(context.current?.trial) && !context.input.quiet,
+    quietSing: ({ context }) => quietSing(context) && !context.targetFailed,
+    // The presentation actor starts the response clock or opens the mic. Wait before invoking it.
+    waitsForStart: ({ context }) => {
+      const trial = context.current?.trial;
+      // Give each new score unlimited reading time. Try again reuses the score already on screen.
+      if (isTap(trial)) return !context.tapStarted || (trial?.params.showStaff === true && !context.practice);
+      return isSing(trial) && !context.input.quiet;
+    },
     needsResolution: ({ context }) =>
       context.current?.trial.params.sungResolution === true &&
       context.outcomes[context.index]?.revealed !== true &&
@@ -562,9 +600,10 @@ export const drillMachine = setup({
 }).createMachine({
   id: "drill",
   context: ({ input }) => {
-    const { resume, deps, ...rest } = input;
+    const { resume, deps, tapStarted, ...rest } = input;
     return {
       input: rest,
+      tapStarted: tapStarted === true && !resume,
       deps,
       resume,
       session: null,
@@ -575,6 +614,8 @@ export const drillMachine = setup({
       outcomes: resume?.outcomes ?? [],
       records: resume?.records ?? [],
       replays: 0,
+      targetPlay: "first",
+      targetFailed: false,
       answerAt: null,
       stage: null,
       stageAt: null,
@@ -584,7 +625,7 @@ export const drillMachine = setup({
       micError: null,
       audition: null,
       auditionPart: null,
-      finish: null,
+      finish: resume?.finish ?? null,
       error: null,
       practice: null,
       retries: 0,
@@ -618,7 +659,7 @@ export const drillMachine = setup({
               source: event.output.source,
               trials,
               error: null,
-              ...(resumed ? { index, outcomes, records: resumed.records } : {}),
+              ...(resumed ? { index, outcomes, records: resumed.records, tapStarted: false } : {}),
             };
           }),
         },
@@ -632,7 +673,11 @@ export const drillMachine = setup({
       on: { RETRY: { target: "loading" } },
     },
     routing: {
-      always: [{ guard: "resumedComplete", target: "finishing" }, { target: "trial" }],
+      always: [
+        { guard: ({ context }) => !!context.session?.finishedAt, target: "summary" },
+        { guard: "resumedComplete", target: "finishing" },
+        { target: "trial" },
+      ],
     },
     trial: {
       entry: [
@@ -647,8 +692,14 @@ export const drillMachine = setup({
           return {
             current,
             trials,
+            // Next and Try again start the same tapping activity. A mixed review can change the task.
+            tapStarted: context.current
+              ? isTap(context.current.trial) && current.trial.family === context.current.trial.family
+              : context.tapStarted,
             retries: context.practice ? context.retries : 0,
             replays: 0,
+            targetPlay: "first" as const,
+            targetFailed: false,
             answerAt: null,
             stage: null,
             stageAt: null,
@@ -670,6 +721,9 @@ export const drillMachine = setup({
       ],
       initial: "entering",
       on: {
+        // A/B and section playback are available as soon as the pad opens,
+        // including during the first presentation or while hearing a cue.
+        LISTENED: { actions: assign({ replays: ({ context }) => context.replays + 1 }) },
         STAGE: {
           actions: assign({
             stage: ({ event }) => event.stage,
@@ -684,9 +738,9 @@ export const drillMachine = setup({
         ready: {
           on: {
             START: { target: "presenting" },
-            SKIP_SUNG: { guard: "capturesResponse", target: "#drill.feedback", actions: "gradeSkipped" },
+            SKIP_SUNG: { guard: "sing", target: "#drill.feedback", actions: "gradeSkipped" },
             QUIET: {
-              guard: ({ event }) => event.quiet,
+              guard: ({ context, event }) => event.quiet && isSing(context.current?.trial),
               target: "presenting",
               actions: assign({ input: ({ context }) => ({ ...context.input, quiet: true }) }),
             },
@@ -697,20 +751,29 @@ export const drillMachine = setup({
             src: "present",
             input: ({ context }) => ({
               trial: (context.current as PlannedTrial).trial,
-              mode: context.replays > 0 ? ("replay" as const) : ("first" as const),
+              mode:
+                context.targetPlay === "replay" || context.replays > 0
+                  ? ("replay" as const)
+                  : ("first" as const),
               quiet: context.input.quiet,
             }),
           },
           on: {
-            PRESENTED: { target: "answering" },
+            TARGET_STARTED: { actions: "heardTarget" },
+            PRESENTED: { target: "answering", actions: "heardTarget" },
+            PLAYBACK_FAILED: { target: "answering", actions: assign({ targetFailed: true }) },
+            PAUSE_TAP: {
+              guard: ({ context }) => isTap(context.current?.trial),
+              target: "ready",
+              actions: assign({ stage: null, stageAt: null, tapStarted: false }),
+            },
             CAPTURED: { target: "#drill.feedback", actions: "gradeCaptured" },
             MIC_ERROR: {
               target: "answering",
               actions: assign({ micError: ({ event }) => event.message }),
             },
             SUBMIT: {
-              guard: ({ context }) =>
-                !capturesResponse(context.current?.trial) && !onInnerStep(context.steps),
+              guard: "canSubmitAnswer",
               target: "#drill.feedback",
               actions: "gradeAnswer",
             },
@@ -737,19 +800,26 @@ export const drillMachine = setup({
           })),
           on: {
             SUBMIT: {
-              guard: ({ context }) =>
-                !capturesResponse(context.current?.trial) && !onInnerStep(context.steps),
+              guard: "canSubmitAnswer",
               target: "#drill.feedback",
               actions: "gradeAnswer",
             },
             STEP_CHECK: { guard: "innerStep", actions: "checkStep" },
             STEP_REVEAL: { guard: "innerStep", actions: "revealStep" },
-            SING_PART: { guard: "canSingPart", target: "singingPart" },
+            SING_PART: { guard: "canSingPart", target: "singingPart", actions: assign({ micError: null }) },
             REVEAL: { target: "#drill.feedback", actions: "gradeRevealed" },
             REPLAY: {
               target: "presenting",
               reenter: true,
-              actions: assign({ replays: ({ context }) => context.replays + 1, micError: null }),
+              actions: assign(({ context }) => ({
+                ...(capturesResponse(context.current?.trial)
+                  ? { replays: context.replays + (context.targetFailed || context.micError ? 0 : 1) }
+                  : {
+                      targetPlay: context.targetPlay === "first" ? ("first" as const) : ("replay" as const),
+                    }),
+                micError: null,
+                targetFailed: false,
+              })),
             },
             CUE: { guard: ({ context }) => !capturesResponse(context.current?.trial), target: "cueing" },
             BASS_ALONE: {
@@ -757,8 +827,14 @@ export const drillMachine = setup({
               target: "bassAlone",
               actions: assign({ replays: ({ context }) => context.replays + 1 }),
             },
-            LISTENED: { actions: assign({ replays: ({ context }) => context.replays + 1 }) },
-            SKIP_SUNG: { guard: "capturesResponse", target: "#drill.feedback", actions: "gradeSkipped" },
+            SKIP_SUNG: [
+              { guard: "capturesResponse", target: "#drill.feedback", actions: "gradeSkipped" },
+              // The optional bass take failed. Keep the answer pad and its existing choices.
+              {
+                guard: ({ context }) => context.micError !== null,
+                actions: assign({ micError: null, sungPart: { notes: [], degrees: [], skipped: true } }),
+              },
+            ],
             HEARD: { guard: "quietSing", target: "#drill.feedback", actions: "gradeQuiet" },
           },
         },
@@ -774,7 +850,7 @@ export const drillMachine = setup({
           on: {
             PRESENTED: { target: "answering" },
             SUBMIT: {
-              guard: ({ context }) => !onInnerStep(context.steps),
+              guard: "canSubmitAnswer",
               target: "#drill.feedback",
               actions: "gradeAnswer",
             },
@@ -889,10 +965,12 @@ export const drillMachine = setup({
         auditioning: {
           invoke: {
             src: "audition",
-            input: ({ context }) => ({
+            input: ({ context, event }) => ({
               trial: (context.current as PlannedTrial).trial,
               what: context.audition ?? "again",
-              captured: context.captured,
+              automatic: event.type !== "AUDITION",
+              // Compare the take on screen, including a retry, using pitches only.
+              captured: { ...context.captured, sung: shownOutcome(context)?.sung ?? null },
               part: context.auditionPart,
             }),
           },
@@ -1033,6 +1111,37 @@ export const drillMachine = setup({
           },
         },
         done: {
+          // Store the take immediately. The optional listen-back belongs to this
+          // result, so Next and Try again can stop it without changing the grade.
+          initial: "checkOrder",
+          states: {
+            checkOrder: {
+              always: [
+                {
+                  guard: ({ context }) => {
+                    const r = shownOutcome(context)?.sungResolution;
+                    return r?.order === "sing-first" && !r.skipped && !r.quiet;
+                  },
+                  target: "listening",
+                },
+                { target: "idle" },
+              ],
+            },
+            listening: {
+              entry: assign({ stage: "resolution" }),
+              exit: assign({ stage: null }),
+              invoke: {
+                src: "audition",
+                input: ({ context }) => ({
+                  trial: (context.current as PlannedTrial).trial,
+                  what: "resolve" as const,
+                  captured: context.captured,
+                }),
+              },
+              on: { AUDITION_DONE: "idle" },
+            },
+            idle: {},
+          },
           entry: [
             {
               type: "send",

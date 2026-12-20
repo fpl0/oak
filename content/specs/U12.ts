@@ -104,14 +104,14 @@ export const U12: UnitSpec = {
           kind: "listen",
           exercise: "listen",
           minutes: 0.75,
-          what: "Two items, four bars each, over the Band's drums: the loop in triads (`<C Am Dm G>`), then by name with sevenths (`<C^7 Am7 Dm7 G7>`) and the tune.",
+          what: "Two four-bar versions of the same piano melody and bass. In the Rhodes part the highest note of each triad moves down from the doubled root to the seventh. Follow B over C.",
         },
         {
           kind: "predict",
           exercise: "predict",
           answer: ["choice"],
           minutes: 0.5,
-          what: '`chord("<C C^7>")`: what does `^7` add to the C chord? (`choose`: B, a half step below the next C / B♭, a whole step below / D, the note above the octave)',
+          what: "Predict which note joins C, E and G to make Cmaj7, then listen to the triad and the stack with B on top.",
         },
         {
           kind: "investigate",
@@ -128,7 +128,7 @@ export const U12: UnitSpec = {
           answer: ["keyboard"],
           minutes: 1,
           graded: true,
-          what: "Build Fmaj7 on the keyboard, F lowest: the F major triad and the white key a half step below the next F (`expect: { pcs: [5, 9, 0, 4], bassPc: 5 }`).",
+          what: "Hear the F major triad, then build Fmaj7 on the keyboard with F lowest. The extra 3rd revisits U06.L10 (`expect: { pcs: [5, 9, 0, 4], bassPc: 5 }`).",
         },
         {
           kind: "modify",
@@ -146,7 +146,7 @@ export const U12: UnitSpec = {
           answer: ["quality-pad"],
           minutes: 1.25,
           graded: true,
-          what: "Four chords on other roots, one at a time, each comped twice: major seventh or minor seventh? (E♭maj7, Bm7, Gm7, Amaj7; a `quality-pad` with `maj7` and `m7`.) Fixed items: `fam.chd.quality-7th` opens in U12.L02.",
+          what: "Four seventh chords in root position, attacked twice each. Use the quality pad to distinguish the major seventh from the minor seventh on E♭, B, G and A.",
         },
         {
           kind: "make",
@@ -210,10 +210,10 @@ export const U12: UnitSpec = {
     {
       id: "U12.L02",
       author: "U12a",
-      idea: "Cmaj7 and C7 share three notes; the fourth differs by one half step, B against B♭. That half step changes what the chord does: the major seventh rests where it is, the dominant seventh leans on to the chord a 5th below. Hearing which is which is the first seventh-chord skill.",
+      idea: "Cmaj7 and C7 differ by one half step, B against B♭. The B♭ can fall to A when C7 leads to F. Compare the sound in a progression and the size of the seventh in a single chord.",
       hook: {
-        hear: "The same two roots twice over one groove: C and F as major sevenths (two bars of soul), then as dominant sevenths (two bars of blues). One note in each chord has moved a half step.",
-        code: `${T(88)}${band("<C^7 F^7 C7 F7>")}`,
+        hear: "Over C and F, G and C stay on top. One inner voice lowers by a half step in each chord, B to B♭ and E to E♭.",
+        code: `${T(88)}chords: note("<[c3,e3,b3,g4] [f3,a3,e4,c5] [c3,e3,bb3,g4] [f3,a3,eb4,c5]>").s("rhodes")\nbass: note("<c2 f2>").s("upright")`,
       },
       key: C,
       meter: "4/4",
@@ -225,14 +225,14 @@ export const U12: UnitSpec = {
           kind: "listen",
           exercise: "listen",
           minutes: 0.75,
-          what: "Two items over the Band's drums: `<C^7 F^7>` (rest), then `<C7 F7>` (lean). The caption names the one note that moved in each chord.",
+          what: "Compare Cmaj7–Fmaj7 with C7–F7. Listen for the moving inner voice under the fixed G and C on top.",
         },
         {
           kind: "predict",
           exercise: "predict",
           answer: ["choice"],
           minutes: 0.5,
-          what: "`C^7` then `C7`: which note changes? (`choose`: the 7th, B to B♭ / the 3rd, E to E♭ / the root)",
+          what: "Predict which note moves when Cmaj7 changes to C7. B falls to B♭ while C, E and G stay in exactly the same register.",
         },
         {
           kind: "investigate",
@@ -257,7 +257,7 @@ export const U12: UnitSpec = {
           answer: ["quality-pad"],
           minutes: 1.5,
           graded: true,
-          what: "`fam.chd.quality-7th` at level 1, six trials from the generator: major seventh or dominant seventh? The lesson seeds the family.",
+          what: "Six `fam.chd.quality-7th` trials at level 1. Sing the root an octave higher and compare its distance from the top note. The lesson seeds the family.",
         },
         {
           kind: "sing",
@@ -346,7 +346,7 @@ export const U12: UnitSpec = {
           exercise: "predict",
           answer: ["choice"],
           minutes: 0.5,
-          what: "`Bm7` then `Bm7b5`: which note moves, and where? (`choose`: the 5th, F♯ down to F / the 7th, A down to A♭ / the 3rd)",
+          what: "Which note of Bm7 moves to turn its lowest three notes into a diminished triad? Listen for F♯ dropping to F while B, D and A stay put.",
         },
         {
           kind: "investigate",
@@ -379,7 +379,7 @@ export const U12: UnitSpec = {
           answer: ["quality-pad"],
           minutes: 1.25,
           graded: true,
-          what: "`fam.chd.quality-7th` at level 3, five trials: minor seventh or half-diminished (and the earlier pair still in the mix).",
+          what: "Five quality-pad answers. Compare Em7 and Em7♭5, then recognise F♯m7♭5. Finish with two fresh level 3 trials from `fam.chd.quality-7th`.",
         },
         {
           kind: "make",
@@ -393,16 +393,13 @@ export const U12: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          "A torch song in A minor, `\"<Am7 F^7 Dm7 E7>\"`: the piano on every beat, the tune on strings, a bass (learner review: the unit's third Rhodes Make in a row, so this one sounds like a record of its own). Darken it with one of today's chords: Bm7♭5 in place of Dm7 (it leads into E7), or G♯°7 in the last bar or before Am7 (it steps up into home). Then shape the tune around the new chord's notes.",
+          "Write the last four bars of the bridge. Lead `Bm7b5` into `E7` or `G#o7` into `Am7`. The second chord can come as the loop restarts. Keep chords and bass in each bar and a moving tune in both halves. Try G♯ in the tune or let the bass follow the roots.",
         required: {
-          rule: "chord-qualities",
-          label: "A half-diminished or a diminished seventh chord in your loop",
-          why: '`chord-qualities` with `anyOf: ["m7b5", "dim7"]`, `min: 1` and `depth: "seventh"`: the starter has neither.',
+          rule: "custom",
+          label: "Bm7♭5 leads into E7 or G♯°7 into Am7 under the tune, with bass",
+          why: "`minor-turn` hears all four notes of the dark seventh leading into its target. The target can return at the loop point. The song uses bars 1–4, then goes to the last chorus. Later bars cannot supply a missing change.",
         },
-        suggestions: [
-          "the tense chord is followed by E7 or by Am7 (`contains-rn` with `mustResolve`)",
-          'the tune uses the raised 7, G♯, over E7 (`degree-set`, `contains: ["7"]`)',
-        ],
+        suggestions: ["G♯ appears in the tune (`degree-set`)", "bass on most chord roots (`bass-line`)"],
         band: "band.axis-4bar",
         tracks: ["drums"],
         flavours: "Drums from the Band in the flavour's kit; chords stay on `rhodes`, bass on `upright`.",
@@ -552,9 +549,9 @@ export const U12: UnitSpec = {
     {
       id: "U12.L05",
       author: "U12b",
-      idea: "A minor key has its own seven sevenths: i7 iiø7 IIImaj7 iv7 v7 VImaj7 VII7, with V7 from harmonic minor. And through any chain of sevenths runs a thread: the 3rd of one chord stays or steps down to become the 7th of the next. Those two notes, the 3rd and the 7th, are the guide tones; follow them and the chords almost play themselves.",
+      idea: "A minor key has its own seven sevenths: i7 iiø7 IIImaj7 iv7 v7 VImaj7 VII7, with V7 from harmonic minor. In this cycle the 3rd of one chord can stay to become the next chord’s 7th. The 3rd and 7th are guide tones. Sing one line through the progression.",
       hook: {
-        hear: "Eight bars of sevenths in A minor whose roots fall a 5th each time, Dm7 G7 Cmaj7 Fmaj7 Bm7♭5 E7 Am7, with one long piano note per bar on top that barely moves: F F E E D D C C. That slow line is made only of 3rds and 7ths.",
+        hear: "A cycle of diatonic fifths into A minor, Dm7 G7 Cmaj7 Fmaj7 Bm7♭5 E7 Am7, with Am7 repeated, with one long piano note per bar on top that barely moves: F F E E D D C C. That slow line is made only of 3rds and 7ths.",
         code: `${T(96)}${band(CYCLE, THREAD)}`,
       },
       key: A_MINOR,
@@ -574,7 +571,7 @@ export const U12: UnitSpec = {
           exercise: "predict",
           answer: ["choice"],
           minutes: 0.5,
-          what: "Dm7 is D F A C; G7 is G B D F. Which note of Dm7 is still there in G7 and has changed its job? (`choose`: F, the 3rd that becomes the 7th / D / A)",
+          what: "Which pitch is the 3rd of Dm7 and the 7th of G7? (`choose`: F / D / C)",
         },
         {
           kind: "investigate",
@@ -621,16 +618,13 @@ export const U12: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          "The eight-bar cycle plays with its bass. Write a tune over it that lands on a guide tone, the 3rd or the 7th, at the start of each bar, and fills the rest of the bar as you like: passing notes, a rhythm, a leap. Let the line fall slowly, the way the thread does.",
+          "Keep the eight chords and the bass roots. Replace the repeated A on `mel:` with a line that sounds the 3rd or 7th on beat 1 of every bar. A note can stay over a change if it fits both chords. Between the landings, try passing notes, a leap or space.",
         required: {
-          rule: "guide-tones",
-          label: "Your tune starts each bar on the chord's 3rd or 7th",
-          why: '`guide-tones` with `track: "mel"`, `harmony: "chords"`, `minRatio: 0.75`, `at: "change"`: the starter\'s tune is one held A.',
+          rule: "custom",
+          label: "All eight bars of the `mel` line start on the chord's 3rd or 7th",
+          why: "`solo-on-chart` checks each downbeat against the given eight chords and listens for the harmony and bass roots. A shared guide tone may be tied over a bar line.",
         },
-        suggestions: [
-          "from one bar's first note to the next the line moves a step or less (`guide-tones` `maxMoveSemis: 2`)",
-          "the tune ends on 1 over Am7 (`ends-on-degree`)",
-        ],
+        suggestions: ["Bring the line home to A."],
         band: "band.axis-4bar",
         tracks: ["drums"],
         flavours: "Drums from the Band in the flavour's kit; chords stay on `rhodes`, bass on `upright`.",
@@ -670,7 +664,7 @@ export const U12: UnitSpec = {
       author: "U12c",
       idea: 'A pianist\'s left hand leaves the root to the bass and plays the rest: the 3rd and the 7th with one or two colour notes, close together in the middle of the keyboard. `.dict("lefthand")` voices chords that way. Two interval ideas explain what the hand is doing: an interval turned upside down becomes its inversion (a 3rd becomes a 6th), and an interval wider than an octave is a compound interval (a 9th is a 2nd an octave up).',
       hook: {
-        hear: "Dm7, G7, Cmaj7 twice: first in the default voicing, then with left-hand voicings on the Rhodes, the upright walking the roots in quarter notes and a jazz guitar answering. The second time it sounds like a trio in a club.",
+        hear: "Dm7, G7, Cmaj7 and Cmaj7. Keep the comping rhythm, quarter-note bass roots and guitar fixed. Compare the default voicing with the left-hand dictionary on the Rhodes.",
         code: `${T(112)}const changes = "<Dm7 G7 C^7 C^7>"\n\nchords: chord(changes).dict("lefthand").voicing().struct("~ x ~ ~ x ~ ~ ~").s("rhodes")\nbass: chord(changes).rootNotes(2).struct("x x x x").s("upright")\ngtr: n("<[~ 5 ~ 3] [~ 6 ~ 4] [~ 4 6 ~] ~>").scale("C4:major").s("jazzgtr")`,
       },
       key: C,
@@ -683,7 +677,7 @@ export const U12: UnitSpec = {
           kind: "listen",
           exercise: "listen",
           minutes: 0.75,
-          what: "Two items: the three chords in the default voicing with a root bass, then the hook.",
+          what: "Trace the lowest Rhodes notes. Hear C fall to B while E, F and A remain still in the second loop.",
         },
         {
           kind: "predict",
@@ -740,9 +734,9 @@ export const U12: UnitSpec = {
         brief:
           "Your trio. Take a loop of sevenths you like from this unit (the staircase, the cycle, or a new one), comp it with left-hand voicings on the Rhodes or the jazz guitar, keep the bass on the roots, and write a line on top. Give the comping a rhythm with `.struct()`.",
         required: {
-          rule: "uses",
-          label: "The chords are voiced for the left hand",
-          why: "`uses` `tb.dict.lefthand`: the starter's chords use the default dictionary.",
+          rule: "custom",
+          label: "The comping line uses the left-hand dictionary before voicing",
+          why: "The voiced-with rule checks that the left-hand dictionary applies to the actual comping line. A spare line using the dictionary cannot satisfy the rule.",
         },
         suggestions: [
           'a bass on each chord\'s root, since the voicing has none (`bass-line`, `roots: { on: "change", minRatio: 0.75 }`)',

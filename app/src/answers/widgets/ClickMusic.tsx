@@ -121,7 +121,7 @@ export function ClickStaffAnswer(p: AnswerWidgetProps<"click-staff">) {
       <div
         ref={host}
         className={clsx(
-          "oak-workbench rounded-card border-2 bg-surface p-2",
+          "relative oak-workbench rounded-card border-2 bg-surface p-2",
           mark ? (mark.ok ? "border-accent" : "border-issue") : "border-border",
           "[&_.oak-answer]:fill-[var(--oak-accent-2)] [&_.oak-answer]:stroke-[var(--oak-accent-2)]",
         )}
@@ -196,6 +196,7 @@ export function ClickRollAnswer(p: AnswerWidgetProps<"click-roll">) {
     if (!disabled) onChange(id);
   };
   const onKey = (e: React.KeyboardEvent<HTMLElement>): boolean => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return false;
     const dir =
       e.key === "ArrowRight" || e.key === "ArrowDown"
         ? 1
@@ -230,7 +231,7 @@ export function ClickRollAnswer(p: AnswerWidgetProps<"click-roll">) {
     >
       <div
         className={clsx(
-          "oak-workbench rounded-card border-2 bg-surface p-2",
+          "relative oak-workbench rounded-card border-2 bg-surface p-2",
           mark ? (mark.ok ? "border-accent" : "border-issue") : "border-border",
         )}
       >

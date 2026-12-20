@@ -15,7 +15,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
   covers: ["U01"],
   gated: ["R02", "R03", "R04", "R05", "R06", "R07", "R08", "N01"],
   levelSetting: ["R01", "E01"],
-  version: 2,
+  version: 3,
   authored: [
     {
       kind: "code-modify",
@@ -66,19 +66,19 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
     {
       kind: "code-modify",
       id: "backbeat-three-lines",
-      version: 1,
+      version: 2,
       role: "checkpoint",
       prompt:
-        "Make a backbeat on three lines. Keep the `kick:` line as it is, add a `snare:` line with `sd` on beats 2 and 4, and make the hats play two per beat, eight in the bar.",
+        "Make a backbeat on three lines. Keep the `kick:` line as it is. In the outlined area, add a `snare:` line with `sd` on beats 2 and 4. Make the hats play two per beat, eight in the bar.",
       skills: [
         { skill: "R04", w: 0.6 },
         { skill: "R05", w: 0.4 },
       ],
       hints: null,
-      code: { starter: `${T(100)}kick: s("bd ~ bd ~")\nhats: s("⟪hh hh hh hh⟫")` },
+      code: { starter: `${T(100)}kick: s("bd ~ bd ~")\n⟪hats: s("hh hh hh hh")⟫` },
       reference: { solutions: [BEAT("bd ~ bd ~", "~ sd ~ sd", "hh*8")], bars: 1 },
       matcher: { m: "rhythm", tol: [0, 1], durations: false, perRole: true, displacementCredit: 0.5 },
-      constraints: [{ c: "labels", min: 3 }],
+      constraints: [{ c: "labels", min: 3 }, { c: "edit-only-regions" }],
       target: { audible: true },
       // The catalog says "labeled parts" and only "check where it starts": these say what goes where.
       feedbackText: {

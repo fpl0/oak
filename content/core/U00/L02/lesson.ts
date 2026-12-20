@@ -1,27 +1,16 @@
-// U00.L02 Set Up & First Sing. The second onboarding session: headphones, microphone, room noise and
-// bleed, tap timing, voice range and sing timing, each an app screen (`<Setup part=…/>`, ux §4.7) inside
-// a concept step; then a first sung note, lenient by design (contracts §8.1 item 8), and the loop from
-// U00.L01 again, this time ending on the note the learner just sang. All code is the onboarding loop, a
-// preview context (contracts §3.1 rule 5a); the learner edits one `n` value. Spec: content/specs/U00.md.
+// U00.L02. Setup already happened in Hello, Loop. In the next session the
+// learner holds one pitch across a silence, recognises it in a new phrase,
+// and chooses between low and high returns to C for Sketch 002.
 import { defineLesson, type HintLadder } from "@oak/content-kit";
 
-const BPM = 92;
-const TEMPO = `setcpm(${BPM}/4)\n\n`;
-const DRUMS = 'drums: s("bd ~ sd ~, hh*8").bank("RolandTR808").gain(.8)';
-const BASS = 'bass: note("<c2 a1 f1 g1>").s("ebass").lpf(800)';
-const CHORDS = 'chords: chord("<C Am F G>").voicing().s("rhodes").gain(.5)';
-const mel = (last = "4", cells = `[4 ~ 2 4] [0 ~ ~ 2] [5 ~ 3 5] [${last} ~ ~ ~]`) =>
-  `mel: n("<${cells}>").scale("C4:major").s("piano")`;
-const loopOf = (...lines: string[]) => `${TEMPO}${lines.join("\n")}`;
+import { LOOP_BPM as BPM, bassLine, chordLine, DRUMS, loopOf, mel } from "../../../lib/first-loop.ts";
 
-/** The onboarding loop of U00.L01 (`ONBOARDING_LOOP` in content/specs/U00.ts), unchanged. */
-const LOOP = loopOf(DRUMS, BASS, CHORDS, mel());
 /**
  * Sketch 002's band lands home in bar 4 (C under the last melody note, not the loop's G): over G, the home
  * note C4 would be an unresolved sus4 a half step above the Rhodes' B. Checked with headless Strudel.
  */
-const HOME_BASS = 'bass: note("<c2 a1 f1 c2>").s("ebass").lpf(800)';
-const HOME_CHORDS = 'chords: chord("<C Am F C>").voicing().s("rhodes").gain(.5)';
+const HOME_BASS = bassLine("c2");
+const HOME_CHORDS = chordLine("C");
 const homeLoop = (melody: string) => loopOf(DRUMS, HOME_BASS, HOME_CHORDS, melody);
 const withLast = (n: string) => homeLoop(mel(n));
 /** The note to sing: the loop's home note (C4) on the piano, over the loop's first chord. */
@@ -30,6 +19,9 @@ const HOME_NOTE = loopOf(
   'mel: n("0").scale("C4:major").s("piano")',
 );
 
+const piano = (notes: string) => loopOf(`mel: n("${notes}").scale("C4:major").s("piano")`);
+const ECHO = piano("0 ~ ~ 0");
+const HIGH_LOW = piano("<[0 2 4 7] [7 4 2 0]>");
 const ladder = (nudge: string, pointer: string, partial: string): HintLadder => [
   { text: nudge },
   { text: pointer },
@@ -42,60 +34,144 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "U00.L02",
-  version: 4,
-  title: "Set Up & First Sing",
-  objective:
-    "I can sing back a note I hear, and Oak knows my headphones, my microphone, my timing and my range.",
+  version: 7,
+  title: "Find the Home Note",
+  objective: "I can hear a note in my head while the piano rests and bring my tune back to that note.",
   key: { tonic: "C", mode: "major" },
   meter: "4/4",
   bpm: BPM,
   introduces: ["V01"],
-  practises: [],
+  practises: ["D01"],
   terms: [],
   canDo: ["cd.sing.first-note"],
   wrapAt: "S4",
   steps: [
     {
       id: "S1",
-      kind: "concept",
-      title: "Headphones on",
-      minutes: 1,
-      // The loop from the first session plays softly while the learner sets up; it is already a full band.
+      kind: "listen",
+      title: "Keep one note going",
+      minutes: 0.75,
       ui: { panels: NONE, band: false },
-      example: { id: "loop", code: LOOP, bars: 4, preview: true },
+      example: { id: "loop", code: ECHO, bars: 1, preview: true },
+      exercise: {
+        kind: "listen",
+        id: "hold-home",
+        version: 1,
+        role: "practice",
+        prompt: "Play the piano. Keep its note going in your head until the piano comes back.",
+        skills: [{ skill: "D01", w: 1 }],
+        hints: null,
+        tests: [],
+        items: [{ code: ECHO, caption: "Two sounds with a space between them.", bars: 1 }],
+      },
     },
     {
       id: "S2",
-      kind: "concept",
-      title: "Your microphone",
-      minutes: 1.25,
+      kind: "compare",
+      title: "Which ending comes back?",
+      minutes: 1,
       ui: { panels: NONE, band: false },
+      exercise: {
+        kind: "identify",
+        id: "home-again",
+        version: 1,
+        role: "practice",
+        prompt: "Which group of four ends on the same note it started on?",
+        skills: [{ skill: "D01", w: 1 }],
+        hints: ladder(
+          "Hum the very first sound. Both groups start on it.",
+          "Keep that hum steady through the two climbing notes. Listen for a match when the piano comes down.",
+          "In one group the piano stops just above your hum. The other group comes all the way back.",
+        ),
+        stimulus: { src: "code", code: piano("<[0 2 4 1] [0 2 4 0]>"), bars: 2, showCode: false },
+        cue: { context: "none", countInBars: 0, click: false, replays: -1 },
+        answer: {
+          ui: "choice",
+          options: [
+            { id: "first", label: "The first group" },
+            { id: "second", label: "The second group" },
+            { id: "both", label: "Both groups" },
+          ],
+        },
+        correct: { choice: ["second"] },
+        feedbackText: {
+          "id.wrong":
+            "Listen to the join. Does the last sound of the first group stay still as the next group starts, or step down?",
+        },
+        tests: [
+          { name: "returns to C", response: { answer: { choice: ["second"] } }, expect: "pass" },
+          { name: "stops on D", response: { answer: { choice: ["first"] } }, expect: "fail" },
+        ],
+      },
     },
     {
       id: "S3",
-      kind: "concept",
-      title: "Your timing",
+      kind: "listen",
+      title: "Two places to land",
       minutes: 1,
-      ui: { panels: NONE, band: false },
+      ui: { panels: ROLL, band: false },
+      example: { id: "two-cs", code: HIGH_LOW, bars: 2, preview: true },
+      exercise: {
+        kind: "listen",
+        id: "high-low",
+        version: 1,
+        role: "practice",
+        prompt:
+          "Follow the piano with your hand. Lift it as the line climbs. Hold still when a note repeats.",
+        skills: [{ skill: "D01", w: 1 }],
+        hints: null,
+        tests: [],
+        items: [{ code: HIGH_LOW, caption: "Climb to the high C, then return to the low C.", bars: 2 }],
+      },
     },
     {
       id: "S4",
-      kind: "concept",
-      title: "Your voice",
-      minutes: 1.5,
+      kind: "compare",
+      title: "A new line",
+      minutes: 1,
       ui: { panels: NONE, band: false },
+      exercise: {
+        kind: "identify",
+        id: "choose-height",
+        version: 1,
+        role: "practice",
+        prompt: "Where does the last note land compared with the first?",
+        skills: [{ skill: "D01", w: 1 }],
+        hints: ladder(
+          "Sing just the first and last sounds. Leave the other notes to the piano.",
+          "Follow the tune with your hand. Did you end above or below where you began?",
+          "The final jump reaches a C. Compare its height with the low C where the line starts.",
+        ),
+        stimulus: { src: "code", code: piano("0 4 2 7"), bars: 1, showCode: false },
+        cue: { context: "none", countInBars: 0, click: false, replays: -1 },
+        answer: {
+          ui: "choice",
+          options: [
+            { id: "down", label: "Lower" },
+            { id: "same", label: "At the same height" },
+            { id: "up", label: "Higher" },
+          ],
+        },
+        correct: { choice: ["up"] },
+        feedbackText: { "id.wrong": "Both ends are C. Which one would you reach for with a higher voice?" },
+        tests: [
+          { name: "high C", response: { answer: { choice: ["up"] } }, expect: "pass" },
+          { name: "same name only", response: { answer: { choice: ["same"] } }, expect: "fail" },
+        ],
+      },
     },
     {
       id: "S5",
       kind: "sing",
-      title: "Sing it back",
+      title: "Echo one note",
       minutes: 1.25,
       ui: { panels: NONE, band: false },
       exercise: {
         kind: "sing",
         id: "first-note",
         // 2: the lenient ±100¢ first sing (contracts §8.1 item 8) replaced the learner's ±70¢.
-        version: 2,
+        // 3: Quiet mode hears the same first C in a new pair and compares pitches.
+        version: 3,
         role: "practice",
         prompt:
           "Listen to the piano note that plays over soft keys. Then sing or hum that note back on any vowel, as one steady sound. Singing it in a lower or higher voice than the piano is fine. Done when you hold the piano's note.",
@@ -110,8 +186,7 @@ export default defineLesson({
           { text: "Hear it once more, slower, and hum along while it plays.", replay: { rate: 0.75 } },
           "auto",
         ],
-        // Quiet mode or no microphone: the step is skipped, with no penalty (contracts §8.5).
-        fallback: "skip",
+        fallback: "identify",
         mode: "pitch",
         // The loop's home note, C, over the loop's own home chord (contracts §8.1 item 8: "the tonic plays
         // first"). Not the fam.pit.match generator, which picks any note in the learner's range: the Make
@@ -144,12 +219,12 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "sketch-002",
-        version: 1,
+        version: 2,
         // The default title of the saved sketch, as the step heading promises (the lesson title otherwise).
         title: "Sketch 002",
         role: "practice",
         prompt:
-          "Change the highlighted number in the `mel` line so the tune's last note is the home note you just sang. The band already ends on its home chord. Save the loop when it ends on home.",
+          "Change the highlighted number in the `mel` line so the tune's last note is the home note you just heard. The band already ends on its home chord. Save the loop when it ends on home.",
         skills: [
           { skill: "V01", w: 0.5 },
           { skill: "D01", w: 0.5 },
@@ -169,7 +244,7 @@ export default defineLesson({
           },
         ],
         hints: ladder(
-          "The tune's last note should be the note you sang in the last step. Hum the last note of the loop: does the tune sound finished, or does it want to go on?",
+          "The tune's last note should be the note you heard in the last step. Does your tune sound finished, or does it want to go on?",
           "The highlighted number is the last note of the tune. Other numbers in the same line already play the home note.",
           "Home is where the second stretch of the tune starts: look at the first number after the second `[`.",
         ),

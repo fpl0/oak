@@ -15,11 +15,16 @@ import {
   claveView,
   contrafactView,
   euclidView,
+  extendedBars,
+  guideChanges,
   isNotBuilt,
+  melodyGap,
+  melodyGroups,
   type Normalized,
   polyrhythmView,
   type SongMelodyNote,
   selectTrack,
+  sharedChordPattern,
   standInModel,
   tensionView,
   twoFiveView,
@@ -27,7 +32,7 @@ import {
   walkingBassView,
 } from "@oak/grader";
 import { chordSymbolText } from "@oak/notation";
-import { lateMs, METERS, parseChordSymbol } from "@oak/theory";
+import { lateMs, METERS } from "@oak/theory";
 import type { BarAnchor } from "./anchors.ts";
 import type { PieceForm } from "./wave5.ts";
 import { barsWord, type FoundItem, listBars, type Wave6Extra } from "./wave6.ts";
@@ -92,6 +97,11 @@ export function silentPartText(p: Pick<PieceRead7, "n">, ref: string): string {
   const fixed = LABEL_ROLES as Record<string, string | undefined>;
   const role = ref.startsWith("@") ? ref.slice(1) : null;
   const empty = (t: string) => (p.n.byTrack[t] ?? []).length === 0;
+  if (["horns", "@bass", "@melody"].includes(ref)) {
+    const line = selectTrack(p.n, ref);
+    if (line.length && !line.some((e) => !e.drum && e.midi !== null))
+      return `\`${ref.replace(/^@/, "")}\` plays percussion. Listen for a pitched part here.`;
+  }
   let silent = labels.filter((t) => (role ? fixed[t] === role || t === role : t === ref) && empty(t));
   // A tune under a free label (`melody:`, `lead:`) has no fixed role: when it is silent its role cannot be inferred
   // from its notes, so any silent free-labelled part is the melody the line looks for.
@@ -141,38 +151,18 @@ export function twoFiveFound(p: PieceRead7, minKeys = 3): FoundItem[] {
 
 // --- guide tones on the changes (JC1, JC3) -----------------------------------------------------------------
 
-/** The time of an analysis slot in bars (0-based cycles). */
-const slotTime = (s: { bar: number; beat: number }, meter: MeterId): number =>
-  s.bar - 1 + (s.beat - 1) / METERS[meter].unitsPerBar;
-
-/**
- * At each chord change, whether the melody sounds the chord's 3rd or 7th there (a note starting on the change or
- * held across it). Bars inside `bars` only, when the rule reads a stretch (JC3's bridge).
- */
+/** Read the same 3rds and 7ths as the score, including a bridge whose bass announces the new chord on beat 1. */
 export function guideTonesFound(
   p: PieceRead7,
-  o: { melody: string; minRatio: number; bars?: readonly [number, number] },
+  o: { melody: string; harmony?: string; minRatio: number; bars?: readonly [number, number] },
 ): FoundItem[] {
-  const slots = (p.analysis?.slots ?? []).filter(
-    (s, i, all) =>
-      (i === 0 || s.symbol !== all[i - 1]?.symbol) && (!o.bars || (s.bar >= o.bars[0] && s.bar <= o.bars[1])),
-  );
   const mel = pitchedOf(p, o.melody);
   if (mel.length === 0) return [{ text: silentPartText(p, o.melody), anchor: null, ok: false }];
-  if (slots.length === 0) return [];
-  const missing: number[] = [];
-  let hits = 0;
-  for (const s of slots) {
-    const chord = parseChordSymbol(s.symbol);
-    if (!chord) continue;
-    const t = slotTime(s, p.meter);
-    const sounding = mel
-      .filter((e) => R.toNum(e.onset) <= t + EPS && t + EPS < R.toNum(e.onset) + R.toNum(e.dur))
-      .sort((a, b) => b.midi - a.midi)[0];
-    const rel = sounding ? mod12(sounding.midi - chord.rootPc) : -1;
-    if ([3, 4, 10, 11].includes(rel)) hits++;
-    else missing.push(s.bar);
-  }
+  const changes = guideChanges(p.n, p.meter, o.melody, o.harmony ?? "@chords", o.bars).filter(
+    (x) => x.bar <= p.bars,
+  );
+  const missing = changes.filter((x) => !x.hit).map((x) => x.bar);
+  const hits = changes.length - missing.length;
   const total = hits + missing.length;
   if (total === 0) return [];
   const ratio = hits / total;
@@ -209,37 +199,10 @@ export function trackBodies(code: string): { track: string; body: string }[] {
   return out;
 }
 
-/**
- * Which labelled tracks read one `chord(…)` pattern (JC2: the changes, the comping and the walking bass from one
- * pattern): the const or string every `chord()` call is given, and the tracks that share one.
- */
-export function onePatternFound(code: string): FoundItem[] {
-  const by = new Map<string, string[]>();
-  for (const { track, body } of trackBodies(code)) {
-    for (const m of body.matchAll(/chord\(\s*([A-Za-z_$][\w$]*|"[^"]*")\s*\)/g)) {
-      const src = m[1] as string;
-      const list = by.get(src) ?? [];
-      if (!list.includes(track)) list.push(track);
-      by.set(src, list);
-    }
-  }
-  if (by.size === 0) return [{ text: "No `chord()` pattern yet.", anchor: null, ok: false }];
-  const [src, tracks] = [...by.entries()].sort((a, b) => b[1].length - a[1].length)[0] as [string, string[]];
-  const name = src.startsWith('"') ? "the same chord string" : `\`${src}\``;
-  const list = tracks.map((t) => `\`${t}\``);
-  return [
-    tracks.length >= 2
-      ? {
-          text: `${list.slice(0, -1).join(", ")} and ${list.at(-1)} ${tracks.length === 2 ? "both" : "all"} read ${name}.`,
-          anchor: null,
-          ok: true,
-        }
-      : {
-          text: `Only ${list[0]} reads ${name}; the other parts write their own chords.`,
-          anchor: null,
-          ok: false,
-        },
-  ];
+/** Read the same named chord sources as the release check, following aliases and shared chord() constants. */
+export function onePatternFound(code: string, n?: Normalized): FoundItem[] {
+  const { ok, detail } = sharedChordPattern(code, n);
+  return [{ text: detail, anchor: null, ok }];
 }
 
 /** The walking bass bar by bar: the bars that walk, then the first bars that do not and why. */
@@ -280,17 +243,23 @@ export function walkingFound(p: PieceRead7, rule: Custom): FoundItem[] {
 }
 
 /** How long the melody plays over a 12-bar form (JC2's head over two choruses). */
-export function headFound(p: PieceRead7, melody = "@melody", formBars = 12, choruses = 2): FoundItem[] {
+export function headFound(
+  p: PieceRead7,
+  melody = "@melody",
+  formBars = 12,
+  choruses = 2,
+  minBars = 3,
+): FoundItem[] {
   const mel = pitchedOf(p, melody);
   if (mel.length === 0) return [{ text: silentPartText(p, melody), anchor: null, ok: false }];
   const bars = [...new Set(mel.map((e) => R.floor(e.onset)))].sort((a, b) => a - b);
   const first = bars[0] as number;
   const last = bars.at(-1) as number;
-  const length = last - first + 1;
-  const whole = Math.floor((length + 1) / formBars);
+  const groups = melodyGroups(p.n, p.bars, formBars, melody);
+  const whole = groups.filter((g) => g.played >= minBars && g.pitches >= 2).length;
   return [
     {
-      text: `The head plays from bar ${first + 1} to bar ${last + 1}: ${whole === 0 ? "less than one chorus" : word(whole, "chorus", "choruses")} of the ${formBars}-bar form.`,
+      text: `The head plays from bar ${first + 1} to bar ${last + 1}. It spans ${whole === 0 ? "less than one chorus" : word(whole, "chorus", "choruses")} of the ${formBars}-bar form.`,
       anchor: span(first + 1, last + 1),
       ok: whole >= choruses,
     },
@@ -341,8 +310,48 @@ export function chordsInBarsFound(p: PieceRead7, bars: readonly [number, number]
   ];
 }
 
-/** How much of the model's head a contrafact's melody repeats (JC3), from the song's own melody. */
+/** A bridge rest is useful while sketching. Session 1 checks the opening A,
+ * while the full release row continues to read the entire score. */
+export function openingTunePractice(
+  piece: Pick<PieceRead7, "n" | "meter" | "songMelody"> | null,
+  rules: readonly RubricRule[],
+) {
+  const rule = rules.find((r) => r.rule === "custom" && r.fn === "contrafact");
+  const item =
+    piece &&
+    rule?.rule === "custom" &&
+    selectTrack(piece.n, "@melody").some((x) => x.midi !== null && !x.drum && R.floor(x.onset) < 8)
+      ? contrafactFound({ ...piece, bars: 8, analysis: null, form: null, code: "" }, rule)[0]
+      : null;
+  const met = !!item?.ok;
+  return {
+    met,
+    lead: met ? "Opening tune heard." : "Your first eight bars.",
+    message: met
+      ? "Play the A section twice. Can you sing the answer after the first phrase? The bridge comes next session."
+      : item
+        ? `${item.text.replace(/[.]$/, "")}. Try clapping a rhythm of your own before choosing the pitches.`
+        : "Give the A chords a tune of your own. Try a short phrase and an answer.",
+  };
+}
+
+/** How much of the model's head a contrafact's melody repeats (JC3). */
 export function contrafactFound(p: PieceRead7, rule: Custom): FoundItem[] {
+  const melody = param(rule, "melody", "@melody");
+  if (!pitchedOf(p, melody).length) return [{ text: silentPartText(p, melody), anchor: null, ok: false }];
+  const minBars = param(rule, "minBars", 0);
+  const perBars = param(rule, "perBars", p.bars);
+  if (minBars > 0) {
+    const gap = melodyGap(p.n, p.bars, { minBars, perBars }, melody);
+    if (gap)
+      return [
+        {
+          text: gap.detail,
+          anchor: span(gap.where.bar, Math.min(p.bars, gap.where.bar + perBars - 1)),
+          ok: false,
+        },
+      ];
+  }
   // The song's own head when its answer key is on file; else the brief's stand-in (decision 80), as the grader reads.
   const own = p.songMelody && p.songMelody.length > 0 ? p.songMelody : null;
   const standIn = own ? null : standInModel(rule.params ?? {});
@@ -353,14 +362,14 @@ export function contrafactFound(p: PieceRead7, rule: Custom): FoundItem[] {
     ...ctxOf(p),
     changes: changes ?? (p.analysis?.slots ?? []).map((s) => s.symbol),
     model,
-    melody: param(rule, "melody", "@melody") as never,
+    melody,
   });
   if (isNotBuilt(view)) return [];
   const max = param(rule, "maxSharedRatio", 0.5);
   const head = standIn ? standIn.name : `${p.songTitle ?? "the song"}'s head`;
   return [
     view.sharedBars.length === 0
-      ? { text: `No bar of the melody repeats ${head}: the tune is yours.`, anchor: null, ok: true }
+      ? { text: `No bar of the melody repeats ${head}.`, anchor: null, ok: true }
       : {
           text: `${word(view.sharedBars.length, "bar")} of the melody repeat ${head} (${listBars(view.sharedBars)}).`,
           anchor: span(view.sharedBars[0] as number),
@@ -426,7 +435,9 @@ export function asksForTheOne(rule: RubricRule): rule is OnsetsRule {
 export function oneFound(p: PieceRead7, rule: OnsetsRule): FoundItem[] {
   const track = String(rule.track ?? "@drums");
   const drum = "drum" in rule ? (rule.drum as string | undefined) : undefined;
-  const events = selectTrack(p.n, track as never).filter((e) => !drum || e.drum === drum);
+  const events = selectTrack(p.n, track as never).filter((e) =>
+    drum ? e.drum === drum : track !== "@bass" || (!e.drum && e.midi !== null),
+  );
   const who = drum ? `the ${drum}` : `\`${track.replace(/^@/, "")}\``;
   if (events.length === 0)
     return [{ text: drum ? `${who} plays nothing yet.` : silentPartText(p, track), anchor: null, ok: false }];
@@ -449,19 +460,20 @@ export function oneFound(p: PieceRead7, rule: OnsetsRule): FoundItem[] {
 
 /** Onsets off the 8th grid, bar by bar (RC1's syncopated bass). */
 export function offGridFound(p: PieceRead7, track: string): FoundItem[] {
-  const events = selectTrack(p.n, track as never);
+  const events = pitchedOf(p, track).filter((e) => !e.drum);
   if (events.length === 0) return [{ text: silentPartText(p, track), anchor: null, ok: false }];
   const units = METERS[p.meter].unitsPerBar * 2;
   const off = events.filter((e) => {
     const x = R.toNum(R.frac(e.onset)) * units;
     return Math.abs(x - Math.round(x)) > 1e-4;
   });
+  const count = new Set(off.map((e) => R.str(e.onset))).size;
   const bars = [...new Set(off.map((e) => R.floor(e.onset) + 1))].sort((a, b) => a - b);
   return [
     off.length === 0
       ? { text: "Every bass note sits on the 8th grid.", anchor: null, ok: false }
       : {
-          text: `${word(off.length, "bass note")} between the 8ths, in ${bars.length === 1 ? "bar" : "bars"} ${listBars(bars)}.`,
+          text: `${word(count, "bass note")} between the 8ths, in ${bars.length === 1 ? "bar" : "bars"} ${listBars(bars)}.`,
           anchor: span(bars[0] as number),
           ok: true,
         },
@@ -470,7 +482,7 @@ export function offGridFound(p: PieceRead7, track: string): FoundItem[] {
 
 /** Short hits on a track (RC1's horn stabs): how many and how short. */
 export function stabsFound(p: PieceRead7, track: string): FoundItem[] {
-  const events = selectTrack(p.n, track as never);
+  const events = pitchedOf(p, track).filter((e) => !e.drum);
   if (events.length === 0) return [{ text: silentPartText(p, track), anchor: null, ok: false }];
   const onsets = [...new Set(events.map((e) => R.str(e.onset)))].length;
   const short = events.filter((e) => R.toNum(e.clipDur ?? e.dur) <= 1 / 8 + EPS);
@@ -654,11 +666,16 @@ export function swingRatioOf(onsets: readonly number[], unitBars: number): numbe
 
 /**
  * The swing each named track plays, as a long:short ratio on the rule's grid (an 8th pair per beat, or a 16th pair
- * per 8th), and how far each other part sits from the grid in milliseconds at the piece's tempo.
+ * per 8th). Microtiming/lean of other parts (e.g. AC2's late snare) belongs to `leanFound` under the `microtiming` rule.
  */
 export function swingFound(
   p: PieceRead7,
-  o: { tracks: readonly string[]; ratio?: readonly [number, number]; subdivision?: 8 | 16 },
+  o: {
+    tracks: readonly string[];
+    ratio?: readonly [number, number];
+    subdivision?: 8 | 16;
+    drums?: readonly string[];
+  },
 ): FoundItem[] {
   const names = swingTracks(p, o.tracks);
   const named = o.tracks.map((t) => `\`${t.replace(/^@/, "")}\``).join(" or ");
@@ -666,14 +683,20 @@ export function swingFound(
   const units = METERS[p.meter].unitsPerBar;
   const unit = o.subdivision === 16 ? 1 / (units * 2) : 1 / units;
   const items: FoundItem[] = [];
-  const swung = new Set<string>();
   for (const t of names) {
     const ratio = swingRatioOf(
-      (p.n.byTrack[t] ?? []).map((e) => R.toNum(e.onset)),
+      (p.n.byTrack[t] ?? [])
+        .filter(
+          (e) =>
+            !o.drums?.length ||
+            (t === "chords" && o.tracks.includes("chords")
+              ? !e.drum && e.midi !== null
+              : e.drum && o.drums.includes(e.drum)),
+        )
+        .map((e) => R.toNum(e.onset)),
       unit,
     );
     if (ratio === null || ratio < 1.05) continue;
-    swung.add(t);
     const inside = !o.ratio || (ratio >= o.ratio[0] - 0.05 && ratio <= o.ratio[1] + 0.05);
     items.push({
       text: `\`${t}\`: swung ${o.subdivision === 16 ? "16ths" : "8ths"}, ${ratio.toFixed(1)} : 1.`,
@@ -687,36 +710,56 @@ export function swingFound(
       anchor: null,
       ok: false,
     });
-  // The lean of the other parts (AC2's late snare): measured, never assumed from a \`.late()\` amount.
-  for (const t of Object.keys(p.n.byTrack)) {
-    if (t.startsWith("band.") || swung.has(t)) continue;
-    const ms = leanMsOf(p, t);
-    if (ms === null || Math.abs(ms) < FEEL_MS[0]) continue;
-    items.push({ text: `\`${t}\` sits ${leanText(ms)}.`, anchor: null, ok: true });
-  }
   return items.slice(0, 5);
+}
+
+/** How far the microtiming rule's track sits from the grid in milliseconds at the piece's tempo (AC2's late snare). */
+export function leanFound(
+  p: PieceRead7,
+  o: { track?: string; direction?: string; minMs?: number; maxMs?: number } = {},
+): FoundItem[] {
+  const minMs = o.minMs ?? FEEL_MS[0];
+  const maxMs = o.maxMs ?? FEEL_MS[1];
+  const tracks = o.track
+    ? Object.keys(p.n.byTrack).filter((t) => t === o.track && (p.n.byTrack[t] ?? []).length > 0)
+    : Object.keys(p.n.byTrack).filter((t) => !t.startsWith("band.") && (p.n.byTrack[t] ?? []).length > 0);
+  const items: FoundItem[] = [];
+  for (const t of tracks) {
+    const ms = leanMsOf(p, t);
+    if (ms === null) continue;
+    const a = Math.abs(ms);
+    if (a < FEEL_MS[0]) continue;
+    const dirOk = o.direction === "late" ? ms > 0 : o.direction === "early" ? ms < 0 : true;
+    const ok = dirOk && a >= minMs && a <= maxMs;
+    items.push({
+      text: `\`${t}\` sits ${leanText(ms)}.`,
+      anchor: null,
+      ok,
+      ...(ok ? {} : { keep: true }),
+    });
+  }
+  return items;
 }
 
 // --- AC2: extensions, voicings, the top voice -----------------------------------------------------------------
 
-/** The bars whose chord carries a 9th or an 11th (or 13th), from the chord symbols the piece plays. */
-export function extensionsFound(p: PieceRead7, minRatio = 0.6): FoundItem[] {
-  const slots = p.analysis?.slots ?? [];
-  if (slots.length === 0) return [];
-  const bars = new Set<number>();
-  for (const s of slots) if (/(9|11|13)/.test(s.symbol.replace(/^[A-G][#b♭♯]?/, ""))) bars.add(s.bar);
-  const total = new Set(slots.map((s) => s.bar)).size;
-  const without = [...new Set(slots.map((s) => s.bar))].filter((b) => !bars.has(b));
+/** Read the Rhodes line itself, including offbeat comping and whole bars of space. */
+export function extensionsFound(p: PieceRead7, minRatio = 0.6, harmony = "chords"): FoundItem[] {
+  const colours = extendedBars(p.n, p.bars, harmony);
+  const total = colours.length;
+  if (!total) return [];
+  const count = colours.filter(Boolean).length;
+  const without = colours.flatMap((ok, i) => (ok ? [] : [i + 1]));
   const items: FoundItem[] = [
     {
-      text: `A 9th, 11th or 13th in ${bars.size} of ${total} bars.`,
+      text: `A 9th, 11th or 13th in ${count} of ${total} bars.`,
       anchor: null,
-      ok: bars.size / total >= minRatio - EPS,
+      ok: count / total >= minRatio - EPS,
     },
   ];
-  if (without.length > 0 && bars.size / total < minRatio)
+  if (without.length > 0 && count / total < minRatio)
     items.push({
-      text: `Plain chords in ${without.length === 1 ? "bar" : "bars"} ${listBars(without)}.`,
+      text: `No extension in ${without.length === 1 ? "bar" : "bars"} ${listBars(without)}.`,
       anchor: span(without[0] as number),
       ok: false,
     });
@@ -834,7 +877,14 @@ function itemsFor(rule: RubricRule, p: PieceRead7, rules: readonly RubricRule[])
       case "stabs":
         return stabsFound(p, param(rule, "track", "horns"));
       case "extended-share":
-        return extensionsFound(p, param(rule, "minRatio", 0.6));
+        return extensionsFound(p, param(rule, "minRatio", 0.6), param(rule, "harmony", "chords"));
+      case "microtiming":
+        return leanFound(p, {
+          track: param(rule, "track", "snare"),
+          direction: param(rule, "direction", "late"),
+          minMs: param(rule, "minMs", FEEL_MS[0]),
+          maxMs: param(rule, "maxMs", FEEL_MS[1]),
+        });
       default:
         return [];
     }
@@ -844,18 +894,32 @@ function itemsFor(rule: RubricRule, p: PieceRead7, rules: readonly RubricRule[])
     const bars = sec && typeof sec === "object" && "bars" in sec ? sec.bars : undefined;
     return guideTonesFound(p, {
       melody: String(rule.track ?? "@melody"),
+      harmony: String(rule.harmony ?? "@chords"),
       minRatio: rule.minRatio ?? 0.7,
       ...(bars ? { bars } : {}),
     });
   }
   if (rule.rule === "uses" && toolsOf(rule).some((t) => t === "tb.rootNotes" || t === "tb.set"))
-    return onePatternFound(p.code);
+    return onePatternFound(p.code, p.n);
   if (rule.rule === "uses" && toolsOf(rule).includes("tb.mini.euclid")) return euclidFound(p);
   if (
     rule.rule === "blues-form" &&
     rules.some((r) => r.id === "head" || r.label.toLowerCase().includes("head"))
   )
     return [];
+  if (rule.rule === "tracks" && rule.melody) {
+    const goal = rule.melody;
+    if (rule.id === "head") return headFound(p, "@melody", goal.perBars, 2, goal.minBars);
+    const group = melodyGroups(p.n, p.bars)[0];
+    if (!group?.played) return [{ text: silentPartText(p, "@melody"), anchor: null, ok: false }];
+    return [
+      {
+        text: `The tune uses ${word(group.pitches, "pitch", "pitches")} across ${word(group.played, "bar")}.`,
+        anchor: span(group.from, group.to),
+        ok: group.played >= goal.minBars && group.pitches >= 2,
+      },
+    ];
+  }
   if (rule.rule === "blues-form" || rule.id === "head") return headFound(p);
   if (rule.rule === "form" && rule.pattern && /^[A-D]+$/.test(rule.pattern))
     return formPlanFound(rule.pattern, p.form);
@@ -882,6 +946,7 @@ function itemsFor(rule: RubricRule, p: PieceRead7, rules: readonly RubricRule[])
     const refs = (Array.isArray(rule.track) ? rule.track : [rule.track ?? "@drums"]).map(String);
     return swingFound(p, {
       tracks: refs,
+      ...(rule.drums ? { drums: rule.drums } : {}),
       ...(rule.ratio ? { ratio: rule.ratio as [number, number] } : {}),
       subdivision: rule.subdivision === 16 ? 16 : 8,
     });
@@ -926,4 +991,17 @@ export function voicingRows(p: PieceRead7, track = "@chords"): FoundItem[] {
   } catch {
     return [];
   }
+}
+
+/** Voice-leading card items for JC4: deduplicate identical findings (e.g. `voicing()` reported by both helpers). */
+export function voiceLeadingItems(p: PieceRead7, track = "@chords"): FoundItem[] {
+  const seen = new Set<string>();
+  const out: FoundItem[] = [];
+  for (const item of [...topVoiceFound(p, track, 2, 0.8), ...voicingRows(p, track)]) {
+    if (seen.has(item.text)) continue;
+    seen.add(item.text);
+    out.push(item);
+    if (out.length >= 5) break;
+  }
+  return out;
 }

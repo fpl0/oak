@@ -45,7 +45,7 @@ const ladder = (nudge: string, pointer: string, partial: string): HintLadder => 
 const KICK = 'kick: s("bd ~ bd ~")';
 const SNARE = 'snare: s("~ sd ~ sd").room(.5).roomsize(6)';
 const HATS = 'hats: s("hh*8").gain(.5)';
-/** C | F under the Band's I | IV: root, root, the 5th below; plucked and filtered as A1.L03 left it. */
+/** C | F under the Band's I | IV: root, root, the chord’s 5th; plucked and filtered as A1.L03 left it. */
 const BASS = 'bass: note("<[c2 ~ c2 g1] [f1 ~ f1 c2]>").s("sawtooth").lpf(500).decay(.2).sustain(0)';
 /** G G E G – E C – | A A F A – F C –: every note on a beat is in the Band's chord (C, then F). */
 const RIFF = "<[4 4 2 4 ~ 2 0 ~] [5 5 3 5 ~ 3 0 ~]>";
@@ -59,6 +59,14 @@ const pad = (tail: string) => `pad: note("${PAD_NOTES}")${tail}`;
 /** The loop with its riff on a plain sine and a still pad on a triangle: S1's first take and the Make's starter. */
 const PLAIN = code(KICK, SNARE, HATS, BASS, riff(`.s("sine")${RING}`), pad('.s("triangle").gain(.3)'));
 /** The hook: the riff rung like a bell with FM, over a wide supersaw pad. */
+const METALLIC = code(
+  KICK,
+  SNARE,
+  HATS,
+  BASS,
+  riff(`.s("sine").fm(3).fmh(3.5)${RING}`),
+  pad('.s("triangle").gain(.3)'),
+);
 const RICH = code(
   KICK,
   SNARE,
@@ -105,11 +113,11 @@ const withRiff = (sound: string) =>
 
 const NONE = { roll: false, staff: false, keyboard: false } as const;
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
-const CHORDS = { band: "band.two-chord-vamp", tracks: ["chords"] } as const;
+const CHORDS = { band: "band.two-chord-vamp", tracks: ["chords"], feel: "straight" } as const;
 
 export default defineLesson({
   id: "A1.L07",
-  version: 4,
+  version: 7,
   title: "FM & Supersaw",
   objective: "I can build a bright or bell-like sound with FM, and hear what makes a supersaw wide.",
   key: { tonic: "C", mode: "major" },
@@ -134,16 +142,19 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "plain-and-rich",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Loop 2 keeps the drums and the bass and changes two sounds. Listen to the riff, and listen for what it now sounds as if it is made of.",
+          "Listen for a metallic edge at the start of each high note. Then follow the quiet chord underneath it. When does its sound thicken?",
         skills: [{ skill: "D07", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Imitate the lead’s attack, then the sound that lasts behind it. Which change would you try on a melody? Which would you try on a chord?",
         items: [
-          { code: PLAIN, caption: "Loop 1: the riff on a plain sine, a quiet pad on a triangle.", bars: 2 },
-          { code: RICH, caption: "Loop 2: listen to the start of each riff note, then to the pad.", bars: 2 },
+          { code: PLAIN, caption: "A sine riff with triangle chords.", bars: 2 },
+          { code: METALLIC, caption: "The riff takes on a metallic ring.", bars: 2 },
+          { code: RICH, caption: "The chords change to a supersaw.", bars: 2 },
         ],
       },
     },
@@ -179,7 +190,7 @@ export default defineLesson({
       kind: "investigate",
       title: "On the series or between",
       minutes: 1,
-      ui: { panels: NONE },
+      ui: { panels: NONE, initialPanels: ["scope"] },
       example: { id: "three-ratios", code: code(RATIOS), bars: 3 },
       exercise: {
         kind: "run-investigate",
@@ -383,12 +394,12 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "The same chords on the supersaw. In one card its five saws play at exactly one pitch; in the other they are pulled a little apart. Listen to the space each one fills, and pick the card that sounds wider.",
+          "Listen to the sustained chords. Which version has a shimmer as the five saw waves drift in and out of step?",
         skills: [{ skill: "D07", w: 1 }],
         hints: ladder(
-          "Listen to how much space each chord fills between your ears. Which card fills more?",
-          "Waves a little out of tune with each other drift in and out of step, so the sound shimmers and spreads.",
-          "Listen for the shimmer: one card holds perfectly still.",
+          "Listen past the start of the chord. What happens while it holds?",
+          "Two pitches that are almost the same can make a pulsing sound together.",
+          "Compare the end of the first bar on both cards. Listen for a slight pulse inside the note.",
         ),
         stimulus: { src: "code", code: WIDE, bars: 2, showCode: false },
         cue: { context: "none", countInBars: 0, click: false, replays: -1 },
@@ -396,14 +407,14 @@ export default defineLesson({
           ui: "choice",
           layout: "audio-cards",
           options: [
-            { id: "narrow", label: "Card A", audio: NARROW },
-            { id: "wide", label: "Card B", audio: WIDE },
+            { id: "narrow", label: "Card A", audio: NARROW, audioBars: 2 },
+            { id: "wide", label: "Card B", audio: WIDE, audioBars: 2 },
           ],
         },
         correct: { choice: ["wide"] },
         feedbackText: {
           "id.wrong":
-            "Card A's five saws sit on one pitch, so they add up to one steady wave that holds still. Card B's are pulled apart and shimmer.",
+            "Not that card. Hold your focus past the attack in both cards: one stays steady and flat, while the other shimmers and pulses as it rings.",
         },
         tests: [
           { name: "the wide card", response: { answer: { choice: ["wide"] } }, expect: "pass" },
@@ -453,7 +464,7 @@ export default defineLesson({
         correct: { choice: ["fm"] },
         feedbackText: {
           "id.wrong":
-            "Not this one. Each note was one pitch with a metallic ring on top, struck and fading: neither pure nor a wide buzz.",
+            "Not this one. Listen again to the start and decay of each note: compare a pure tone, a metallic bell-like ring, and a wide buzzing stack.",
         },
         srs: [{ family: "fam.snd.params", mode: "review-if-due" }],
         tests: [
@@ -521,7 +532,6 @@ export default defineLesson({
         },
         target: { audible: false, showRoll: false },
         feedbackText: {
-          "rubric.unmet": "{label}: not yet.",
           "melody.wrong-degree": "Bar {bar}: the pad's notes changed. Change its width and leave the chords.",
         },
         hints: ladder(
@@ -600,8 +610,6 @@ export default defineLesson({
             params: { control: "fmh", not: 1 },
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
         hints: ladder(
           "Choose the part that should sound richer first: the riff, the bass or the pad. Which one?",
           "`.fm()` sets how far a second sine bends the note, `.fmh()` how fast; both work on the synth waves, not on recorded instruments.",

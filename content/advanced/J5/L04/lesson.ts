@@ -66,27 +66,34 @@ const ballad = (changes: string, ...lines: string[]) =>
  * The verse over sevenths, I, V7/V, V7, I twice: U16.L05's setting (its plain chords are C Dm G C; D7 there is
  * the secondary dominant U16.L05 leaned into G), the starter of the Make.
  */
-const PLAIN = ballad("<C^7 D7 G7 C^7 C^7 D7 G7 C^7>", TUNE);
+const PLAIN = ballad("<C6 D7 G7 C6 C6 D7 G7 C6>", TUNE);
 /**
- * The hook: C♯°7 on beat 4 of bar 1 climbing into D7, D♭7 for the second half of each G7 bar sliding into C, Am7
- * D7 aimed at G7 in bar 6. Evaluated with the tune: C over C♯°7 is a whole step above its B♭ (an available
- * tension), A and B over D♭7 are its ♭13 and its 7th (C♭), D over Am7 is its 11th and over D7 its root.
+ * The hook: C♯°7 on beat 4 of bar 1 climbing into D7, D♭7♭13 for the second half of each G7 bar sliding into C
+ * (putting A3 = ♭13 in the voicing instead of B♭3 so it never rubs against Aura Lee's A4), Am7 D7 aimed at G7 in bar
+ * 6. Evaluated with the tune: C over C♯°7 is a whole step above its B♭ (an available tension), A and B over D♭7♭13 are
+ * its ♭13 and its 7th (C♭), D over Am7 is its 11th and over D7 its root.
  */
-const HOOK_CHANGES = "<[C^7@3 C#o7] D7 [G7 Db7] C^7 C^7 [Am7 D7] [G7 Db7] C^7>";
+const HOOK_CHANGES = "<[C6@3 C#o7] D7 [G7 Db7b13] C6 C6 [Am7 D7] [G7 Db7b13] C6>";
 const HOOK = ballad(HOOK_CHANGES, TUNE);
 
 /** S2: bars 1–2 twice, the second time with the passing chord on beat 4. */
 const BARS_1_2 = tenor("[-3 0 -1 0] [1 -2 1@2]");
-const CARD_STEP = ballad("<C^7 D7>", BARS_1_2);
-const CARD_CLIMB = ballad("<[C^7@3 C#o7] D7>", BARS_1_2);
+const CARD_STEP = ballad("<[C6@3 C6] D7>", BARS_1_2);
+const CARD_CLIMB = ballad("<[C6@3 C#o7] D7>", BARS_1_2);
 
-/** S3: bar 3 of the tune twice: D♭7 on beat 1 under the tune's C, then D♭7 from beat 3, after G7. */
-const BAR_3 = code('const changes = "<Db7 [G7 Db7]>"', "", COMP, ROOTS, tenor("[0 -1 -2 -1] [0 -1 -2 -1]"));
+/** S3: bar 3 of the tune twice: D♭7♭13 on beat 1 under the tune's C, then D♭7♭13 from beat 3, after G7. */
+const BAR_3 = code(
+  'const changes = "<Db7b13 [G7 Db7b13]>"',
+  "",
+  COMP,
+  ROOTS,
+  tenor("[0 -1 -2 -1] [0 -1 -2 -1]"),
+);
 
 /** S4: the first phrase over its plain chords; only bar 1's chord is editable. */
 const phrase1 = (changes: string, tune = tenor(PHRASE_1)) => ballad(changes, tune);
-const PASSING_STARTER = phrase1("<⟪C^7⟫ D7 G7 C^7>");
-const PASSING_SOLUTION = phrase1("<[C^7@3 C#o7] D7 G7 C^7>");
+const PASSING_STARTER = phrase1("<⟪C6⟫ D7 G7 C6>");
+const PASSING_SOLUTION = phrase1("<[C6@3 C#o7] D7 G7 C6>");
 
 /** The Make's one idea: the same tune over at least two different devices, read from the chords that sound. */
 const DEVICES = ["tritone sub", "secondary ii–V", "backdoor", "diminished passing"] as const;
@@ -102,15 +109,16 @@ const SAME_TUNE: RubricRule = {
   min: 2,
 };
 /** The backdoor fits under bar 4's long C (its 5th over Fm7, its 9th over B♭7), going home to bar 5. */
-const BACKDOOR_AND_II_V = ballad("<C^7 D7 G7 [Fm7 Bb7] C^7 [Am7 D7] G7 C^7>", TUNE);
+const BACKDOOR_AND_II_V = ballad("<C6 D7 G7 [Fm7 Bb7] C6 [Am7 D7] G7 C6>", TUNE);
 
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
 const NONE = { roll: false, staff: false, keyboard: false } as const;
-const DRUMS = { band: "band.two-five-one", tracks: ["drums"] } as const;
+/** Quarter-note kick and snare only, so the Band does not flam against the starter's swung ride and hi-hats. */
+const DRUMS = { band: "band.blues-12bar", tracks: ["drums"] } as const;
 
 export default defineLesson({
   id: "J5.L04",
-  version: 4,
+  version: 7,
   title: "Reharm Techniques",
   objective: "I can reharmonize a tune with several jazz devices and keep its melody note for note.",
   key: C,
@@ -133,10 +141,12 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "one-tune-two-settings",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Follow the tenor, then listen under it. Notice which bars of the second take sound most changed, though the tune is the same.",
+          "Sing along with the tenor in both takes. Now follow the bass. Where does it move under the same melody note?",
+        recallCue:
+          "Hum the melody in bar 1. Tap when you hear the new bass note underneath it, then check its beat.",
         skills: [{ skill: "J14", w: 1 }],
         hints: null,
         tests: [],
@@ -163,15 +173,14 @@ export default defineLesson({
       exercise: {
         kind: "identify",
         id: "a-climbing-bass",
-        version: 1,
+        version: 2,
         role: "practice",
-        prompt:
-          "The first two bars of the verse, twice. In one card the last beat of bar 1 holds a short chord of its own. Pick the card whose bass climbs into bar 2 by half steps.",
+        prompt: "Both bass lines strike again on beat 4. Which one climbs into bar 2 by two half steps?",
         skills: [{ skill: "J14", w: 1 }],
         hints: ladder(
-          "Listen to the bass only, and count its notes before bar 2.",
+          "Hold the first low note while the tenor moves. Listen under the fourth tenor note.",
           "In one card the bass jumps from C straight up to D. In the other it stops on a note between them.",
-          "The note between C and D is a half step from each. Which card plays three bass notes?",
+          "Hum C, C♯, D. Which bass leaves C just before the bar line?",
         ),
         stimulus: { src: "code", code: CARD_CLIMB, bars: 2, showCode: false },
         cue: { context: "none", countInBars: 0, click: false, replays: -1 },
@@ -179,14 +188,14 @@ export default defineLesson({
           ui: "choice",
           layout: "audio-cards",
           options: [
-            { id: "step", label: "Card A", audio: CARD_STEP },
-            { id: "climb", label: "Card B", audio: CARD_CLIMB },
+            { id: "step", label: "Card A", audio: CARD_STEP, audioBars: 2 },
+            { id: "climb", label: "Card B", audio: CARD_CLIMB, audioBars: 2 },
           ],
         },
         correct: { choice: ["climb"] },
         feedbackText: {
           "id.wrong":
-            "In card A the bass plays two notes, C for all of bar 1 and then D. Listen to card B's last beat of bar 1: the bass moves before the bar does.",
+            "The bass repeated C before moving up to D. Listen for a new pitch on the last beat, halfway between them.",
         },
         tests: [
           { name: "the climb", response: { answer: { choice: ["climb"] } }, expect: "pass" },
@@ -209,52 +218,49 @@ export default defineLesson({
       exercise: {
         kind: "run-investigate",
         id: "where-the-substitute-fits",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Bar 3 of the tune, C B A B, twice. First D♭7 holds the whole bar; then G7 holds beats 1 and 2 and D♭7 comes in on beat 3. Listen to beat 1 of each bar, then answer: how many half steps D♭7's 7th is from the tune's C, and why the second bar sounds smooth.",
+          "Compare two settings of C B A B. First D♭7 lasts the bar. Then G7 gives way to D♭7 on beat 3. Find the Rhodes note B under the first C both times. What changes when the bass moves?",
         skills: [{ skill: "J14", w: 1 }],
         feedbackText: {
           "investigate.wrong":
-            "Not quite. Find D♭7's 7th on the roll (a note you also call B) and count the half steps to the tune's C. Then compare which tune notes sound over D♭7 in the second bar.",
+            "Trace the same Rhodes key over both bass notes. Count from B up to C within one octave. Then count B from G and C♭ from D♭ to find its two chord roles.",
         },
         hints: ladder(
-          "Listen to beat 1 of each bar: one sounds rough.",
-          "D♭7 is D♭, F, A♭ and C♭. C♭ is the same key as B. How far is that from the tune's C?",
-          "In the second bar D♭7 waits for beat 3. Read the tune's notes on beats 3 and 4 and look for them in D♭7.",
+          "Hum the B as the bass changes. The same key has two names here.",
+          "B sits just below C on a keyboard. Over G, B is the third. Spell the D♭7 chord from its root.",
+          "D♭7 includes D♭, F, A♭ and C♭. Which chord member is C♭?",
         ),
         code: { starter: BAR_3 },
         mustPlayLoops: 1,
         questions: [
           {
             q: "number",
-            prompt: "D♭7's 7th is C♭. How many half steps is it from the tune's C?",
+            prompt: "Ignoring octaves, how many half steps up from the Rhodes B to the tune’s C?",
             correct: 1,
           },
           {
             q: "choice",
-            prompt: "Why does the second bar sound smooth?",
+            prompt: "What happens to that B when G7 gives way to D♭7?",
             options: [
-              {
-                id: "waits",
-                label: "D♭7 comes in after the tune's C has passed; the A and B over it fit the chord",
-              },
-              { id: "tune", label: "The tune plays C♭ instead of C under D♭7" },
-              { id: "quiet", label: "D♭7 plays more quietly the second time" },
+              { id: "root", label: "It moves up two half steps to the root" },
+              { id: "shared", label: "It stays on the same key as C♭, the 7th" },
+              { id: "tune", label: "It moves up to double the tune on beat 3" },
             ],
-            correct: ["waits"],
+            correct: ["shared"],
           },
         ],
         tests: [
-          { name: "both right", response: { answer: { number: 1, choice: ["waits"] } }, expect: "pass" },
+          { name: "both right", response: { answer: { number: 1, choice: ["shared"] } }, expect: "pass" },
           {
             name: "a whole step",
-            response: { answer: { number: 2, choice: ["waits"] } },
+            response: { answer: { number: 2, choice: ["shared"] } },
             expect: "fail",
             feedback: ["investigate.wrong"],
           },
           {
-            name: "the tune taken to have moved",
+            name: "a new chord mistaken for a new note",
             response: { answer: { number: 1, choice: ["tune"] } },
             expect: "fail",
             feedback: ["investigate.wrong"],
@@ -276,7 +282,7 @@ export default defineLesson({
         role: "check",
         key: C,
         prompt:
-          "The verse's first phrase over its sevenths. Put a passing diminished seventh on beat 4 of bar 1, so the bass climbs into D7 by half steps. Keep Cmaj7 for beats 1 to 3. Change only bar 1 of `changes`; the tune stays.",
+          "The verse's first phrase over its sevenths. Put a passing diminished seventh on beat 4 of bar 1, so the bass climbs into D7 by half steps. Keep C6 for beats 1 to 3. Change only bar 1 of `changes`; the tune stays.",
         skills: [{ skill: "J14", w: 1 }],
         swing: SWUNG,
         code: { starter: PASSING_STARTER },
@@ -293,23 +299,23 @@ export default defineLesson({
         hints: ladder(
           "Follow the target's bass through bar 1: on beat 4 it leaves C for the note a half step above.",
           "On beat 4 the bass is a half step above C, and the chord there is a diminished seventh on that note.",
-          "Bar 1 now holds two chords: Cmaj7 for three beats, weighted with `@`, then the new chord for one.",
+          "Bar 1 now holds two chords: C6 for three beats, weighted with `@`, then the new chord for one.",
         ),
         tests: [
           { name: "reference", response: { code: PASSING_SOLUTION }, expect: "pass" },
           {
             name: "spelled from the flat side: Dbo7",
-            response: { code: phrase1("<[C^7@3 Dbo7] D7 G7 C^7>") },
+            response: { code: phrase1("<[C6@3 Dbo7] D7 G7 C6>") },
             expect: "pass",
           },
           {
             name: "bar 1 written in four beats",
-            response: { code: phrase1("<[C^7 C^7 C^7 C#o7] D7 G7 C^7>") },
+            response: { code: phrase1("<[C6 C6 C6 C#o7] D7 G7 C6>") },
             expect: "pass",
           },
           {
             name: "the weights in eighths",
-            response: { code: phrase1("<[C^7@6 C#o7@2] D7 G7 C^7>") },
+            response: { code: phrase1("<[C6@6 C#o7@2] D7 G7 C6>") },
             expect: "pass",
           },
           {
@@ -320,26 +326,26 @@ export default defineLesson({
           },
           {
             name: "a diminished chord on C: the bass does not climb",
-            response: { code: phrase1("<[C^7@3 Co7] D7 G7 C^7>") },
+            response: { code: phrase1("<[C6@3 Co7] D7 G7 C6>") },
             expect: "fail",
             feedback: ["harmony.pcset"],
           },
           {
             name: "the passing chord on beat 1, under the tune's G",
-            response: { code: phrase1("<[C#o7 C^7@3] D7 G7 C^7>") },
+            response: { code: phrase1("<[C#o7 C6@3] D7 G7 C6>") },
             expect: "fail",
             feedback: ["harmony.pcset"],
           },
           {
             name: "a half-diminished chord on C#: the right bass, the wrong chord",
-            response: { code: phrase1("<[C^7@3 C#m7b5] D7 G7 C^7>") },
+            response: { code: phrase1("<[C6@3 C#m7b5] D7 G7 C6>") },
             expect: "fail",
             feedback: ["harmony.pcset"],
           },
           {
             name: "the tune bent to fit: its last C made C#",
             response: {
-              code: phrase1("<[C^7@3 C#o7] D7 G7 C^7>", tenor("[-3 0 -1 0#] [1 -2 1@2] [0 -1 -2 -1] 0")),
+              code: phrase1("<[C6@3 C#o7] D7 G7 C6>", tenor("[-3 0 -1 0#] [1 -2 1@2] [0 -1 -2 -1] 0")),
             },
             expect: "fail",
             feedback: ["code.edit-outside"],
@@ -357,6 +363,7 @@ export default defineLesson({
       exercise: {
         kind: "identify",
         id: "find-the-aimed-pair",
+        reviewPart: { track: "chords", label: "The chords alone" },
         version: 1,
         role: "check",
         key: C,
@@ -416,7 +423,7 @@ export default defineLesson({
         key: C,
         title: "Aura Lee, reharmonized",
         prompt:
-          "Reharmonize the verse, your song's solo, now over Cmaj7, D7, G7, Cmaj7. Required: at least two different devices from these four: a tritone substitute, a backdoor, a secondary ii–V, a passing diminished chord, with the tune unchanged. Also on the checklist: three devices, and tune notes that fit the new chords.",
+          "Reharmonize the verse, your song's solo, now over C6, D7, G7, C6. Required: at least two different devices from these four: a tritone substitute, a backdoor, a secondary ii–V, a passing diminished chord, with the tune unchanged. Also on the checklist: three devices, and tune notes that fit the new chords.",
         skills: [{ skill: "J14", w: 1 }],
         swing: SWUNG,
         code: { starter: PLAIN },
@@ -446,7 +453,6 @@ export default defineLesson({
           },
         ],
         // The override serves every rule, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
         hints: ladder(
           "Find the bars where the tenor holds one long note: a new chord has room there.",
           "A passing diminished chord goes between two chords a whole step apart; a tritone substitute takes the place of a V7; a ii–V aims at the chord after it; a backdoor fits a bar where the tune holds the home note, right before home.",
@@ -461,7 +467,7 @@ export default defineLesson({
           },
           {
             name: "minimal: the climb in bar 1 and a tritone substitute in bar 7",
-            response: { code: ballad("<[C^7@3 C#o7] D7 G7 C^7 C^7 D7 [G7 Db7] C^7>", TUNE) },
+            response: { code: ballad("<[C6@3 C#o7] D7 G7 C6 C6 D7 [G7 Db7] C6>", TUNE) },
             expect: "pass",
           },
           { name: "the hook: three devices", response: { code: HOOK }, expect: "pass" },
@@ -473,7 +479,7 @@ export default defineLesson({
           {
             name: "beyond the brief: all four devices, slower",
             response: {
-              code: ballad("<[C^7@3 C#o7] D7 [G7 Db7] [Fm7 Bb7] C^7 [Am7 D7] [G7 Db7] C^7>", TUNE).replace(
+              code: ballad("<[C6@3 C#o7] D7 [G7 Db7] [Fm7 Bb7] C6 [Am7 D7] [G7 Db7] C6>", TUNE).replace(
                 `setcpm(${BPM}/4)`,
                 "setcpm(64/4)",
               ),
@@ -482,13 +488,13 @@ export default defineLesson({
           },
           {
             name: "one device twice: two tritone substitutes and nothing else",
-            response: { code: ballad("<C^7 D7 [G7 Db7] C^7 C^7 D7 [G7 Db7] C^7>", TUNE) },
+            response: { code: ballad("<C6 D7 [G7 Db7] C6 C6 D7 [G7 Db7] C6>", TUNE) },
             expect: "fail",
             feedback: ["rubric.unmet"],
           },
           {
             name: "a diminished chord on C, which does not pass anywhere, beside one tritone substitute",
-            response: { code: ballad("<[C^7@3 Co7] D7 [G7 Db7] C^7 C^7 D7 G7 C^7>", TUNE) },
+            response: { code: ballad("<[C6@3 Co7] D7 [G7 Db7] C6 C6 D7 G7 C6>", TUNE) },
             expect: "fail",
             feedback: ["rubric.unmet"],
           },
@@ -496,7 +502,7 @@ export default defineLesson({
             name: "the tune bent to fit: bar 3 starts on C♭ under D♭7",
             response: {
               code: ballad(
-                "<[C^7@3 C#o7] D7 Db7 C^7 C^7 [Am7 D7] [G7 Db7] C^7>",
+                "<[C6@3 C#o7] D7 Db7 C6 C6 [Am7 D7] [G7 Db7] C6>",
                 tenor(`${PHRASE_1.replace("[0 -1 -2 -1]", "[-1 -1 -2 -1]")} ${PHRASE_2}`),
               ),
             },

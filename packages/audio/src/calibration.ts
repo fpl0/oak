@@ -12,7 +12,7 @@ import {
   PitchTracker,
   pitchFramesToNotes,
   rmsDb,
-  WINDOW_SIZE,
+  windowSizeFor,
 } from "@oak/pitch";
 import { LEAK_CHECK, leakCheck, leakProbe, type MicBlock } from "./bleed.ts";
 import { detectDevices } from "./devices.ts";
@@ -59,7 +59,13 @@ export async function waitUntil(
 }
 
 /** Plays a sine at `hz`, panned fully left (−1) or right (1), straight to the destination at −18 dBFS. */
-export function playPannedTone(ctx: AudioContext, hz: number, pan: -1 | 1, at: number, dur: number): void {
+export function playPannedTone(
+  ctx: AudioContext,
+  hz: number,
+  pan: -1 | 1,
+  at: number,
+  dur: number,
+): () => void {
   const osc = ctx.createOscillator();
   osc.frequency.value = hz;
   const gain = ctx.createGain();
@@ -71,12 +77,27 @@ export function playPannedTone(ctx: AudioContext, hz: number, pan: -1 | 1, at: n
   const panner = ctx.createStereoPanner();
   panner.pan.value = pan;
   osc.connect(gain).connect(panner).connect(ctx.destination);
-  osc.start(at);
-  osc.stop(at + dur + 0.01);
-  osc.onended = () => {
+  let stopped = false;
+  const disconnect = () => {
     osc.disconnect();
     gain.disconnect();
     panner.disconnect();
+  };
+  osc.start(at);
+  osc.stop(at + dur + 0.01);
+  osc.onended = () => {
+    stopped = true;
+    disconnect();
+  };
+  return () => {
+    if (stopped) return;
+    stopped = true;
+    try {
+      osc.stop();
+    } catch {
+      // Oscillator already ended or not yet started.
+    }
+    disconnect();
   };
 }
 
@@ -88,7 +109,7 @@ function medianMidiIn(
   sampleRate: number,
 ): number | null {
   const tracker = new PitchTracker();
-  const half = WINDOW_SIZE / 2 / sampleRate;
+  const half = windowSizeFor(sampleRate) / 2 / sampleRate;
   const voiced: number[] = [];
   for (const f of frames) {
     const m = tracker.push(f).midi;
@@ -151,32 +172,106 @@ export interface CalibrationExtras {
   /** For tests: replaces `setTimeout` polling. */
   sleep?: (ms: number) => Promise<void>;
   /** Plays the panned L/R tones; default `playPannedTone` on `deps.ctx`. */
-  playPanned?: (hz: number, pan: -1 | 1, at: number, dur: number) => void;
+  playPanned?: (hz: number, pan: -1 | 1, at: number, dur: number) => (() => void) | undefined;
+  /** Calibrated room noise floor (dBFS), used by `rangeSweep` when no fresh `noiseCheck` has run. */
+  noiseFloorDb?: number;
 }
 
 export function createCalibration(deps: CalibrationDeps & CalibrationExtras): Calibration {
   const { ctx, mic } = deps;
   const sleep = deps.sleep;
+  let calibratedFloorDb: number | undefined = deps.noiseFloorDb;
   const wait = (t: number, signal?: AbortSignal) => waitUntil(ctx, t, sleep, signal);
+  const pause = sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const waitForInput = (s: MicSession, t: number, signal?: AbortSignal) =>
+    waitUntil(
+      ctx,
+      t,
+      async (ms) => {
+        await pause(ms);
+        s.interrupted?.throwIfAborted();
+      },
+      signal,
+    );
   const panned = deps.playPanned ?? ((hz, pan, at, dur) => playPannedTone(ctx, hz, pan, at, dur));
 
+  /** Schedules clicks and cancels any still-pending ones immediately if `signal` aborts. */
+  function scheduleClicks(
+    clicks: readonly number[],
+    signal?: AbortSignal,
+  ): { cancel: () => void; cleanup: () => void } {
+    const stops: (() => void)[] = [];
+    if (signal?.aborted !== true) {
+      for (const at of clicks) {
+        const stop = deps.playClick(at);
+        if (typeof stop === "function") stops.push(stop);
+      }
+    }
+    const cancel = () => {
+      for (const stop of stops.splice(0)) stop();
+    };
+    signal?.addEventListener("abort", cancel, { once: true });
+    return {
+      cancel,
+      cleanup: () => {
+        signal?.removeEventListener("abort", cancel);
+      },
+    };
+  }
+
+  /** Collects audio stop handles and invokes them immediately if any watched signal aborts. */
+  function trackStops(signals: readonly (AbortSignal | undefined)[]): {
+    add: (stop: (() => void) | undefined) => void;
+    cancel: () => void;
+    cleanup: () => void;
+  } {
+    const stops: (() => void)[] = [];
+    const active = signals.filter((s): s is AbortSignal => s !== undefined);
+    const cancel = () => {
+      for (const stop of stops.splice(0)) stop();
+    };
+    for (const s of active) s.addEventListener("abort", cancel, { once: true });
+    return {
+      add(stop) {
+        if (typeof stop !== "function") return;
+        if (active.some((s) => s.aborted)) stop();
+        else stops.push(stop);
+      },
+      cancel,
+      cleanup() {
+        for (const s of active) s.removeEventListener("abort", cancel);
+      },
+    };
+  }
+
   /** Opens the mic, runs `body`, always closes it. */
-  async function withMic<T>(body: (s: MicSession) => Promise<T>): Promise<T> {
-    await mic.prepare();
+  async function withMic<T>(body: (s: MicSession) => Promise<T>, signal?: AbortSignal): Promise<T> {
+    signal?.throwIfAborted();
+    // open() owns preparation so a close during worklet startup cancels this request too.
     const s = await mic.open();
     try {
-      return await body(s);
+      signal?.throwIfAborted();
+      s.interrupted?.throwIfAborted();
+      const result = await body(s);
+      s.interrupted?.throwIfAborted();
+      return result;
     } finally {
       s.close();
     }
   }
 
-  async function noiseCheck(seconds: number = CALIBRATION.noiseFloorSec): Promise<QuietCheck> {
+  async function noiseCheck(
+    seconds: number = CALIBRATION.noiseFloorSec,
+    signal?: AbortSignal,
+  ): Promise<QuietCheck> {
     return withMic(async (s) => {
       const from = ctx.currentTime + 0.2; // skip the first window after the stream opens
-      await wait(from + seconds);
-      return quietCheckOf(s.frames().filter((f) => f.t >= from));
-    });
+      await waitForInput(s, from + seconds, signal);
+      signal?.throwIfAborted();
+      const check = quietCheckOf(s.frames().filter((f) => f.t >= from));
+      if (!check.voiced && Number.isFinite(check.floorDb)) calibratedFloorDb = check.floorDb;
+      return check;
+    }, signal);
   }
 
   /**
@@ -184,50 +279,68 @@ export function createCalibration(deps: CalibrationDeps & CalibrationExtras): Ca
    * with the mic open. Heard when the tones stand out in the raw mic samples (`leakCheck`), or when the pitch
    * tracker hears them as notes (`detectBleed`, the older check, kept: it is what grading sees).
    */
-  async function bleedCheck(): Promise<BleedCheck> {
+  async function bleedCheck(signal?: AbortSignal): Promise<BleedCheck> {
     return withMic(async (s) => {
       const raw = listenRaw(ctx, s);
       const probe = leakProbe(ctx.currentTime);
-      for (const p of probe) deps.playTone(p.midi, p.on, p.off - p.on);
-      const end = (probe.at(-1) as (typeof probe)[number]).off + LEAK_CHECK.maxLagSec + 0.05;
-      const pause = sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+      const tones = trackStops([signal, s.interrupted]);
       try {
-        for (let guard = 0; ctx.currentTime < end && guard < 100_000; guard++) {
+        for (const p of probe) {
+          if (signal?.aborted || s.interrupted?.aborted) break;
+          tones.add(deps.playTone(p.midi, p.on, p.off - p.on));
+        }
+        const end = (probe.at(-1) as (typeof probe)[number]).off + LEAK_CHECK.maxLagSec + 0.05;
+        for (let guard = 0; ctx.currentTime < end && guard < 100_000 && signal?.aborted !== true; guard++) {
           await pause(LEAK_CHECK.pollMs);
+          s.interrupted?.throwIfAborted();
           raw?.poll();
         }
+        signal?.throwIfAborted();
+      } catch (e) {
+        tones.cancel();
+        throw e;
       } finally {
+        tones.cleanup();
         raw?.close();
       }
       const byPitch = detectBleed(
         s.frames(),
         probe.map((p): SungTarget => ({ midi: p.midi, on: p.on, off: p.off })),
       );
-      const tones = raw ? leakCheck(raw.blocks, probe, ctx.sampleRate) : null;
-      return { heard: byPitch || tones?.heard === true, byPitch, tones };
-    });
+      const detected = raw ? leakCheck(raw.blocks, probe, ctx.sampleRate) : null;
+      return { heard: byPitch || detected?.heard === true, byPitch, tones: detected };
+    }, signal);
   }
 
   return {
-    async outputCheck() {
+    async outputCheck(signal) {
+      if (signal?.aborted) return;
       const t = ctx.currentTime + 0.1;
-      panned(440, -1, t, 0.8);
-      panned(660, 1, t + 1.2, 0.8);
-      await wait(t + 2.1);
+      const tones = trackStops([signal]);
+      try {
+        tones.add(panned(440, -1, t, 0.8));
+        tones.add(panned(660, 1, t + 1.2, 0.8));
+        await wait(t + 2.1, signal);
+      } catch (e) {
+        tones.cancel();
+        throw e;
+      } finally {
+        tones.cleanup();
+      }
     },
 
     devices: () => detectDevices(ctx),
 
-    async noiseFloor(seconds = CALIBRATION.noiseFloorSec) {
-      return (await noiseCheck(seconds)).floorDb;
+    async noiseFloor(seconds = CALIBRATION.noiseFloorSec, signal) {
+      return (await noiseCheck(seconds, signal)).floorDb;
     },
 
     noiseCheck,
 
     bleedCheck,
 
-    async bleedTest() {
-      return (await bleedCheck()).heard;
+    async bleedTest(signal) {
+      return (await bleedCheck(signal)).heard;
     },
 
     async tapLatency(taps, onClick, signal) {
@@ -236,83 +349,109 @@ export function createCalibration(deps: CalibrationDeps & CalibrationExtras): Ca
         { length: CALIBRATION.tapClicks },
         (_, i) => start + i * CALIBRATION.tapSpacing,
       );
-      for (const at of clicks) deps.playClick(at);
-      const end = (clicks[clicks.length - 1] as number) + 0.6;
-      const got: number[] = [];
-      const it = taps[Symbol.asyncIterator]();
-      let reported = -1;
-      const progress = () => {
-        if (!onClick) return;
-        while (reported + 1 < clicks.length && (clicks[reported + 1] as number) <= ctx.currentTime)
-          onClick(++reported);
-      };
-      // Consume taps until the last click has passed, reporting click progress on the way.
-      for (;;) {
-        progress();
-        if (ctx.currentTime >= end || signal?.aborted === true) break;
-        const next = await Promise.race([
-          it.next(),
-          (sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms))))(50).then(() => null),
-        ]);
-        if (next === null) continue;
-        if (next.done) {
-          await wait(end, signal);
-          break;
+      const scheduled = scheduleClicks(clicks, signal);
+      try {
+        const end = (clicks[clicks.length - 1] as number) + 0.6;
+        const got: number[] = [];
+        const it = taps[Symbol.asyncIterator]();
+        let pending: Promise<IteratorResult<number>> | undefined;
+        let reported = -1;
+        const progress = () => {
+          if (!onClick) return;
+          while (reported + 1 < clicks.length && (clicks[reported + 1] as number) <= ctx.currentTime)
+            onClick(++reported);
+        };
+        // Consume taps until the last click has passed, reporting click progress on the way.
+        for (;;) {
+          progress();
+          if (ctx.currentTime >= end || signal?.aborted === true) break;
+          // A clock tick doesn't cancel next(). Reuse that read until a tap
+          // arrives, or a queued iterator will deliver it to an abandoned read.
+          pending ??= it.next();
+          const next = await Promise.race([
+            pending,
+            (sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms))))(50).then(() => null),
+          ]);
+          if (next === null) continue;
+          pending = undefined;
+          if (next.done) {
+            await wait(end, signal);
+            break;
+          }
+          got.push(next.value);
         }
-        got.push(next.value);
+        // After a Stop the source may still be waiting for a tap: close it without waiting on it.
+        if (signal?.aborted === true) void it.return?.();
+        else await it.return?.();
+        progress();
+        const r = calibrateTapLatency(got, clicks);
+        const result: TapLatencyResult = {
+          latencyMs: r.latencyMs,
+          jitterMs: r.jitterMs,
+          taps: got.length,
+          matches: r.matches,
+          high: r.latencyMs > CALIBRATION.highTapLatencyMs,
+        };
+        return result;
+      } catch (e) {
+        scheduled.cancel();
+        throw e;
+      } finally {
+        scheduled.cleanup();
       }
-      // After a Stop the source may still be waiting for a tap: close it without waiting on it.
-      if (signal?.aborted === true) void it.return?.();
-      else await it.return?.();
-      progress();
-      const r = calibrateTapLatency(got, clicks);
-      const result: TapLatencyResult = {
-        latencyMs: r.latencyMs,
-        jitterMs: r.jitterMs,
-        taps: got.length,
-        high: r.latencyMs > CALIBRATION.highTapLatencyMs,
-      };
-      return result;
     },
 
     async singLatency(onClick, signal) {
+      if (signal?.aborted) throw new RangeError("@oak/audio: sing latency aborted before starting");
       return withMic(async (s) => {
         const start = ctx.currentTime + CALIBRATION.leadIn;
         const clicks = Array.from(
           { length: CALIBRATION.singClicks },
           (_, i) => start + i * CALIBRATION.singSpacing,
         );
-        for (const at of clicks) deps.playClick(at);
-        let reported = -1;
-        const end = (clicks[clicks.length - 1] as number) + 0.7;
-        while (ctx.currentTime < end && signal?.aborted !== true) {
-          await wait(Math.min(end, ctx.currentTime + 0.05), signal);
-          while (
-            onClick &&
-            reported + 1 < clicks.length &&
-            (clicks[reported + 1] as number) <= ctx.currentTime
-          ) {
-            onClick(++reported);
+        const scheduled = scheduleClicks(clicks, signal);
+        try {
+          let reported = -1;
+          const end = (clicks[clicks.length - 1] as number) + 0.7;
+          while (ctx.currentTime < end && signal?.aborted !== true) {
+            await waitForInput(s, Math.min(end, ctx.currentTime + 0.05), signal);
+            while (
+              onClick &&
+              reported + 1 < clicks.length &&
+              (clicks[reported + 1] as number) <= ctx.currentTime
+            ) {
+              onClick(++reported);
+            }
           }
+          // Note starts are already at the window centre; their offset from the clicks is the sing latency.
+          const notes = pitchFramesToNotes(s.frames(), {
+            minNoteSec: 0.07,
+            windowSec: windowSizeFor(s.sampleRate) / s.sampleRate,
+          });
+          return calibrateTapLatency(
+            notes.map((n) => n.start),
+            clicks,
+          ).latencyMs;
+        } catch (e) {
+          scheduled.cancel();
+          throw e;
+        } finally {
+          scheduled.cleanup();
         }
-        // Note starts are already at the window centre; their offset from the clicks is the sing latency.
-        const notes = pitchFramesToNotes(s.frames(), {
-          minNoteSec: 0.07,
-          windowSec: WINDOW_SIZE / s.sampleRate,
-        });
-        return calibrateTapLatency(
-          notes.map((n) => n.start),
-          clicks,
-        ).latencyMs;
-      });
+      }, signal);
     },
 
-    async rangeSweep(onFrame, signal) {
+    async rangeSweep(onFrame, signal, opts) {
+      if (signal?.aborted) throw new RangeError("@oak/audio: range sweep aborted before starting");
       return withMic(async (s) => {
         const off = onFrame ? s.onFrame(onFrame) : null;
-        await wait(ctx.currentTime + CALIBRATION.rangeSweepSec, signal);
-        off?.();
-        const r = estimateRange(s.frames());
+        try {
+          await waitForInput(s, ctx.currentTime + CALIBRATION.rangeSweepSec, signal);
+        } finally {
+          off?.();
+        }
+        const floor = opts?.noiseFloorDb ?? calibratedFloorDb;
+        const r = estimateRange(s.frames(), floor !== undefined ? { noiseFloorDb: floor } : undefined);
         if (!r) throw new RangeError("@oak/audio: the range sweep heard no sustained voice");
         const result: RangeResult = {
           lowMidi: r.low,
@@ -321,23 +460,33 @@ export function createCalibration(deps: CalibrationDeps & CalibrationExtras): Ca
           comfortHighMidi: r.comfHigh,
         };
         return result;
-      });
+      }, signal);
     },
 
-    async pitchMatch(targets) {
+    async pitchMatch(targets, signal) {
       return withMic(async (s) => {
         const errors: number[] = [];
-        for (const midi of targets) {
-          const t = ctx.currentTime + 0.3;
-          deps.playTone(midi, t, CALIBRATION.pitchMatchToneSec);
-          const singFrom = t + CALIBRATION.pitchMatchToneSec + 0.3;
-          const singTo = singFrom + CALIBRATION.pitchMatchSingSec;
-          await wait(singTo + 0.1);
-          const sung = medianMidiIn(s.frames(), singFrom, singTo, s.sampleRate);
-          errors.push(sung === null ? Number.NaN : centsFrom(sung, midi, true));
+        const tones = trackStops([signal, s.interrupted]);
+        try {
+          for (const midi of targets) {
+            signal?.throwIfAborted();
+            const t = ctx.currentTime + 0.3;
+            tones.add(deps.playTone(midi, t, CALIBRATION.pitchMatchToneSec));
+            const singFrom = t + CALIBRATION.pitchMatchToneSec + 0.3;
+            const singTo = singFrom + CALIBRATION.pitchMatchSingSec;
+            await waitForInput(s, singTo + 0.1, signal);
+            signal?.throwIfAborted();
+            const sung = medianMidiIn(s.frames(), singFrom, singTo, s.sampleRate);
+            errors.push(sung === null ? Number.NaN : centsFrom(sung, midi, true));
+          }
+          return errors;
+        } catch (e) {
+          tones.cancel();
+          throw e;
+        } finally {
+          tones.cleanup();
         }
-        return errors;
-      });
+      }, signal);
     },
   };
 }

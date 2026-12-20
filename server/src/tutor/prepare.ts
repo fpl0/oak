@@ -6,7 +6,8 @@ import type { LessonSource, StepSource, StepState } from "./domain.ts";
 import { TutorError } from "./errors.ts";
 import type { ConversationRecord, TutorPorts } from "./ports.ts";
 import { buildPrefix, prefixVersion } from "./prompt/persona.ts";
-import { answerPolicy, disclosureLevel } from "./redaction.ts";
+import { answerPolicy, disclosureLevel, sharedStepState } from "./redaction.ts";
+import { validStudioDraft } from "./request.ts";
 import {
   type BudgetStatus,
   checkBudget,
@@ -22,6 +23,7 @@ import {
   effortFor,
   laneFor,
   limitsFor,
+  MODEL,
   type Prefix,
   reviewKindOf,
   reviewTargetOf,
@@ -52,7 +54,13 @@ const DEFAULT_NOTE_TEXT = "Please write a listening note for this sketch.";
  * `bad_request` (the tutor is off for this subject, or there is nothing to review). The budget is
  * read for the soft marker only; it never blocks a turn.
  */
-export async function prepareTurn(request: TurnRequest, ports: TutorPorts): Promise<PreparedTurn> {
+export async function prepareTurn(
+  request: TurnRequest,
+  ports: TutorPorts,
+  model = MODEL,
+): Promise<PreparedTurn> {
+  if (!validStudioDraft(request))
+    throw new TutorError("bad_request", { detail: "Studio settings require a shared draft in sketch chat" });
   const budget = await checkBudget(ports);
 
   const { thread, kind } = request;
@@ -77,7 +85,7 @@ export async function prepareTurn(request: TurnRequest, ports: TutorPorts): Prom
 
   const reviewKind = reviewKindOf(kind);
   const target = reviewKind === null ? null : reviewTargetOf(request);
-  if (target !== null && (target.kind === "album") !== (reviewKind === "capstone"))
+  if (target !== null && (target.kind === "transcription") !== (reviewKind === "transcription"))
     throw new TutorError("bad_request", { detail: "the review target does not match the review kind" });
   const found = reviewKind === null ? null : await ports.lessons.review(thread, target);
   if (reviewKind !== null && found === null)
@@ -92,6 +100,7 @@ export async function prepareTurn(request: TurnRequest, ports: TutorPorts): Prom
   const open = await openConversation(ports.conversations, key, {
     effort: effortFor(kind),
     prefixVersion: version,
+    model,
   });
 
   if (step !== null) {
@@ -102,6 +111,7 @@ export async function prepareTurn(request: TurnRequest, ports: TutorPorts): Prom
     const last = all.at(-1);
     const isRetry = last?.excluded === true && last.stepId === step.id;
     if (!isRetry) stepState = await coupleHintRung(kind, step, stepState, ports.progress);
+    stepState = sharedStepState(step, stepState, request.graderResult ?? null);
   }
 
   const disclosure = disclosureLevel(stepState);
@@ -121,6 +131,26 @@ export async function prepareTurn(request: TurnRequest, ports: TutorPorts): Prom
   // A review reads the code the server holds for the piece, not what the browser sent.
   const learnerCode = review !== null ? review.code : (request.learnerCode ?? null);
 
+  // A review can target a different saved version than today's draft.
+  const lessonMeter = step?.meter ?? lesson?.meter;
+  // With the Studio chip off there is no shared meter, tempo or key.
+  // Never silently substitute the last played version for the draft.
+  const draft = request.studioMusic;
+  const subjectMusic =
+    kind === "chat" && thread.subjectKind === "sketch"
+      ? draft && {
+          meter: draft.meter,
+          key: draft.key && `${draft.key.tonic} ${draft.key.mode}`,
+          bpm: draft.bpm,
+        }
+      : facts.music;
+  const music =
+    review?.music ??
+    (lessonMeter
+      ? { meter: lessonMeter, key: step?.key ?? lesson?.key ?? null, bpm: step?.bpm ?? lesson?.bpm ?? null }
+      : subjectMusic);
+  const meter = music?.meter;
+  const pulse = draft ? ports.lessons.pulse?.(draft.meter) : null;
   const ctx: TurnContext = {
     conversation: key,
     conversationId: open.record.id,
@@ -140,6 +170,9 @@ export async function prepareTurn(request: TurnRequest, ports: TutorPorts): Prom
     revealAllowed: (lane === "hint" || lane === "chat") && policy === "socratic",
     apply,
     gradedContext,
+    ...(music ? { music } : {}),
+    ...(pulse ? { pulse } : {}),
+    editorBpm: meter && learnerCode ? (ports.lessons.editorBpm?.(learnerCode, meter) ?? null) : null,
     learnerCode,
     grade: request.graderResult ?? null,
     progress,

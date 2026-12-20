@@ -494,7 +494,7 @@ describe("carry-overs c2, c10, c11", () => {
         h.server.deps.repos.mastery.allEvidence().filter((e) => e.sourceKind === "self-transcription").length;
       const e0 = evidence();
       await ok(h, "PATCH", `/api/transcriptions/${own.id}`, {
-        checklist: { contour: 2, rhythm: 2, landing: 1 },
+        checklist: { contour: 2, rhythm: 2, landing: 0 },
       });
       const e1 = evidence();
       expect(e1).toBeGreaterThan(e0);

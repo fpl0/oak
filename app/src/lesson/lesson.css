@@ -1,0 +1,241 @@
+/* Only the lesson frame adopts this treatment. Playback, selections, and error states use the
+   Workbench's existing colours so the same gesture reads the same way in the Studio. */
+.oak-lesson-step {
+  --lesson-corner: 12px;
+}
+/* At 200% zoom the desktop window can be only 480 CSS pixels wide. Give the
+   prompt, music and actions one scroller, in that reading and tab order. Keep
+   the editor mounted when the zoom changes so its text and focus survive. */
+@media (width < 760px) {
+  .oak-lesson-step {
+    position: relative;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+    grid-auto-rows: max-content;
+    align-content: start;
+    overflow-y: auto;
+    reading-flow: grid-rows;
+  }
+  .oak-lesson-step > [data-keyscope="lesson-prompt"] {
+    border-inline: 0;
+  }
+  .oak-lesson-step > section[data-keyscope="lesson-prompt"] > div {
+    overflow: visible;
+  }
+  .oak-lesson-step > .oak-lesson-stage {
+    grid-area: 2 / 1;
+    overflow: visible;
+  }
+  .oak-lesson-step > footer {
+    grid-row: 3;
+  }
+
+  /* The step dots must not sit underneath the timer or the sound controls. */
+  [data-mode="focus"]:has(.oak-lesson-step) [data-oak-chrome="focus"] {
+    height: auto;
+    min-height: var(--oak-focusbar-h);
+    padding-block: 4px;
+    gap: 0 6px;
+    flex-wrap: wrap;
+    reading-flow: flex-visual;
+  }
+  [data-mode="focus"]:has(.oak-lesson-step) [data-oak-chrome="focus"] > :has(> ol) {
+    order: 1;
+    flex-basis: 100%;
+    min-height: 26px;
+    padding-inline: 8px;
+    justify-content: safe center;
+    overflow-x: auto;
+  }
+}
+.oak-lesson-step .oak-workbench {
+  gap: 12px;
+}
+.oak-lesson-step :is(.oak-wb-editor, .oak-roll, .oak-staff, .oak-feedback) {
+  border-radius: var(--lesson-corner);
+}
+.oak-lesson-step .oak-wb-editor:has([data-testid="pattern-guide"]) .oak-editor-root {
+  padding-block: 0.6rem;
+  padding-inline: 0.35rem;
+}
+.oak-lesson-step .oak-wb-editor .cm-content,
+.oak-lesson-step .oak-wb-editor .cm-gutters {
+  line-height: 1.65;
+}
+/* Cap tall multi-track Strudel arrangements so Transport, Roll, and Form map stay visible above the fold. */
+.oak-lesson-step .oak-wb-editor .cm-scroller {
+  max-height: clamp(9rem, 42dvh, 22rem);
+}
+.oak-lesson-step:is([data-kind="listen"], [data-kind="investigate"]) .oak-wb-editor .cm-scroller {
+  max-height: clamp(8rem, 34dvh, 17rem);
+}
+.oak-lesson-step:has([data-testid="target-roll"]) .oak-wb-editor .cm-scroller {
+  max-height: clamp(6.5rem, 22dvh, 11.5rem);
+}
+.oak-lesson-step:has([data-testid="target-roll"]) .oak-workbench {
+  gap: 8px;
+}
+.oak-lesson-step .oak-transport {
+  padding: 8px 10px;
+  background: var(--wb-surface);
+  border-radius: var(--lesson-corner);
+  font-size: 0.875rem;
+  gap: 6px 10px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.oak-lesson-step .oak-transport .oak-play {
+  border-radius: 50%;
+  height: 36px;
+  background: var(--wb-accent);
+  color: var(--wb-on-accent);
+  border-color: var(--wb-accent);
+}
+.oak-lesson-step .oak-play:hover {
+  filter: brightness(1.12);
+}
+.oak-lesson-step .oak-counter {
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+.oak-lesson-step .oak-transport :is(.oak-tempo, .oak-key-name) {
+  color: var(--wb-text-2);
+}
+.oak-lesson-step .oak-transport :is(.oak-toggle, .oak-track-chip) {
+  border-radius: 8px;
+}
+.oak-lesson-step .oak-transport .oak-track-chip button {
+  min-height: 28px;
+}
+.oak-lesson-step .oak-transport .oak-track-chip button:hover {
+  background: var(--wb-lane-in);
+}
+.oak-lesson-step .oak-track-chip button[aria-pressed="true"]:hover {
+  background: var(--wb-accent);
+  color: var(--wb-on-accent);
+}
+/* All four step controls are unavailable for a single bar. */
+.oak-lesson-step .oak-loop-step:not(:has(button:not(.oak-toggle):enabled)) button:disabled,
+.oak-lesson-step .oak-wb-editor:has([data-testid="pattern-guide"]) + .oak-transport > .oak-badge {
+  display: none;
+}
+.oak-lesson-step .oak-transport .oak-chips:not(:empty) {
+  flex-basis: 100%;
+  min-width: 0;
+  max-width: 100%;
+  border-top: 1px solid var(--wb-border);
+  padding-top: 6px;
+  align-items: center;
+}
+.oak-lesson-step .oak-transport .oak-chips--grouped:not(:empty) {
+  align-items: stretch;
+}
+.oak-lesson-step .oak-transport .oak-track-chip {
+  background: var(--wb-surface-2);
+}
+.oak-lesson-step .oak-view-head {
+  min-height: 30px;
+  padding-inline: 12px;
+}
+.oak-lesson-step:has([data-testid="target-roll"]) .oak-view-head {
+  min-height: 24px;
+  padding-inline: 8px;
+}
+.oak-lesson-step [data-testid="hint-texts"] {
+  border-radius: 8px;
+  background: var(--oak-surface-2);
+  padding: 8px 10px;
+}
+.oak-lesson-step [data-testid="hint-texts"] li + li {
+  border-top: 1px solid var(--oak-border);
+  padding-top: 4px;
+}
+.oak-drum-grid {
+  display: grid;
+  align-items: center;
+  gap: 5px;
+  padding: 3px;
+  font-variant-numeric: tabular-nums;
+}
+/* Make room for sixteen hits and the drum names while keeping the editor
+   about 19rem wide. Below that, stack the panels and use the whole row. */
+.oak-lesson-step .oak-workbench--full.oak-layout--stacked:has(.oak-drum-grid[data-slots="16"]) {
+  grid-template-columns: minmax(0, 1fr) minmax(min(35rem, 62%), 1fr);
+}
+.oak-drum-grid[data-slots="16"] {
+  column-gap: 3px;
+}
+@container lesson-stage (width < 53rem) {
+  .oak-lesson-step .oak-workbench--full.oak-layout--stacked:has(.oak-drum-grid[data-slots="16"]) {
+    display: flex;
+    align-items: stretch;
+  }
+}
+.oak-drum-grid .oak-count {
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--oak-text-2);
+  text-align: center;
+  border-radius: 4px;
+}
+.oak-drum-grid .oak-count[data-playing] {
+  color: var(--oak-on-accent);
+  background: var(--oak-accent);
+}
+.oak-drum-grid :is(.oak-hit, .oak-rest) {
+  border-radius: 5px;
+  min-height: 26px;
+  background: var(--oak-surface-2);
+}
+.oak-drum-grid .oak-hit {
+  background: color-mix(in srgb, var(--drum) 25%, var(--oak-surface));
+  cursor: pointer;
+}
+.oak-drum-grid .oak-hit span {
+  display: block;
+  width: 7px;
+  height: 7px;
+  margin: auto;
+  border-radius: 100%;
+  background: var(--drum);
+}
+.oak-drum-grid .oak-hit[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 2px var(--oak-text);
+}
+.oak-drum-grid .oak-hit:hover,
+.oak-drum-grid .oak-hit[data-playing] {
+  background: var(--drum);
+}
+.oak-drum-grid .oak-hit:hover span,
+.oak-drum-grid .oak-hit[data-playing] span {
+  background: var(--oak-surface);
+}
+.oak-drum-grid .oak-rest[data-playing] {
+  box-shadow: inset 0 0 0 1px var(--oak-accent);
+}
+.oak-drum-grid .oak-hit[data-muted="1"] {
+  opacity: 0.55;
+  background: var(--oak-surface-2);
+  outline: 1px dashed var(--drum);
+  outline-offset: -1px;
+}
+.oak-drum-grid .oak-hit[data-muted="1"] span {
+  background: var(--drum);
+}
+.oak-lesson-step .oak-wb-editor:has([data-testid="pattern-guide"] button:focus) {
+  outline: none;
+}
+
+/* Keep the same player and clock when the learner uncovers the score. The source,
+   including track names and panel labels, stays out of the accessibility tree too.
+   If a part was muted, leave the mixer available so the learner can restore it. */
+.oak-lesson-step [data-by-ear] .oak-workbench > :not(.oak-transport, .oak-banner, .oak-notice),
+.oak-lesson-step [data-by-ear] .oak-transport :is(.oak-key-name, .oak-lens-switch, .oak-badge),
+.oak-lesson-step [data-by-ear] .oak-chips:not(:has([aria-pressed="true"])) {
+  display: none;
+}
+.oak-lesson-step [data-by-ear] .oak-workbench {
+  display: flex;
+  flex-direction: column;
+}

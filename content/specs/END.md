@@ -2,13 +2,13 @@
 
 <!-- GENERATED from content/specs/END.ts by `bun scripts/content/spec.ts`. Edit the .ts, never this file; content/validate/specs.test.ts fails when they differ. -->
 
-What the learner sees when the core is complete, and what the app is on the days after. In the default order the last piece is the release of the single at the end of CF-A.S4, session 185: the take has just played, two minutes and more of the learner's own song. The Coda of that session is the ending. It has four parts on one page, in this order: the record (Side A, 12 tracks, with a way to play it through), what the learner can now do (from graded evidence), the Oak (every core limb at full length), and what is open now (with one real thing for tomorrow). It is said once, calmly, with the learner's own music and their own numbers. Nothing celebrates on their behalf. The next day Today is an ordinary day with a session in it.
+What the learner sees when the core is complete, and what the app is on the days after. In the default order the last piece is the release of the single at the end of CF-A.S4, session 191: the take has just played, two minutes and more of the learner's own song. The Coda of that session is the ending. It has four parts on one page, in this order: the record (Side A, 12 tracks, with a way to play it through), what the learner can now do (from graded evidence), the Oak (every core limb at full length), and what is open now (with one real thing for tomorrow). It is said once, calmly, with the learner's own music and their own numbers. Nothing celebrates on their behalf. The next day Today is an ordinary day with a session in it.
 
 This spec has no lessons. `bun test content/validate/specs.test.ts` checks that this document is the current rendering of its source; the capstone rubrics, session flags, slots and ladder titles it prints are read from the registries.
 
 ## Conventions for this unit
 
-- Session 185 is the core's last in the default order of contracts 1.6 (the wave plan and some comments in `packages/api` still say 183). No surface shows a session number or a count of sessions "left".
+- Session 191 is the core's last in the default order of contracts §2.5. No surface shows a session number or a count of sessions "left".
 - The ending is one page. The four parts are sections of the finale Coda, so the record can keep playing while the learner reads the rest; nothing in it navigates by itself.
 - Every number and every sentence about the learner comes from the server (`SessionSummary.coreComplete`, `course.completion`, `cando.list`, the album, the skill map). The page only counts and formats what it is given, and invents no praise.
 - The same parts are reachable afterwards: `/album` is the record, `/progress` keeps the can-do ledger and a permanent line for the day the core was finished, `/oak` is the Oak. The finale Coda itself can be reopened from that line.
@@ -22,7 +22,7 @@ The core is complete when every core lesson is completed, every core checkpoint 
 **When.**
 
 - Stages (`CORE_STAGES`, wave6.md §5.5): `in-progress` while a core lesson or checkpoint remains; `lessons-done` when none remains and at least one core track is unreleased; `complete` when all twelve are out. Core lessons are linear and CF-A needs C7, which needs U17.CP: by the time CF-A opens, the stage is `lessons-done`.
-- The trigger is whatever lands last. In the default order: the release in CF-A.S4 (session 185). It can be CF-T's release, or a track left open months ago (X1 may stay closed for a while, contracts §2.4). The ending is the same; its first card is that session's own release.
+- The trigger is whatever lands last. In the default order: the release in CF-A.S4 (session 191). It can be CF-T's release, or a track left open months ago (X1 may stay closed for a while, contracts §2.4). The ending is the same; its first card is that session's own release.
 - `lessons-done` is not the ending. Today and the Coda say what is left in one line and show no finale.
 - Once: only the summary of the session that completed the core carries `coreComplete`. It is stored with that summary, so reopening that Coda shows the ending again; no later Coda repeats it.
 - The milestone ms.07 ("You finished the core. Side A is complete.") is shown by the ending and only by it. Today its condition is the two finales alone: a learner who releases both with another track still open would be told Side A is complete with eleven tracks on it. The ending shows ms.07 when the stage is `complete`; until the registry says the same, the server holds ms.07 back while the stage is `lessons-done` (requested; see Notes).

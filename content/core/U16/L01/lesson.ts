@@ -35,12 +35,13 @@ const D: KeySpec = { tonic: "D", mode: "major" };
 /** One string drives the chords and the bass (U08.L04): change the chords once and the bass follows. */
 const changes = (form: string) => `const changes = "${form}"\n`;
 /** A piano ballad: the chord on every beat. */
-const CHORDS = 'chords: chord(changes).voicing().struct("x x x x").s("piano")';
-const BASS = 'bass: chord(changes).rootNotes(2).s("ebass")';
-const mel = (pattern: string, scale = "C4:major") => `mel: n("${pattern}").scale("${scale}").s("cleangtr")`;
+const CHORDS =
+  'chords: chord(changes).anchor("b4").mode("below").voicing().struct("x x x x").s("piano").gain(.6)';
+const BASS = 'bass: chord(changes).rootNotes(2).s("ebass").lpf(700)';
+const mel = (pattern: string, scale = "C5:major") => `mel: n("${pattern}").scale("${scale}").s("cleangtr")`;
 const loop = (form: string, ...lines: string[]) => code(changes(form), CHORDS, BASS, ...lines);
 /** One chord a bar, held: the graded steps read (and report) each chord once. */
-const HELD = 'chords: chord(changes).voicing().s("piano")';
+const HELD = 'chords: chord(changes).anchor("b4").mode("below").voicing().s("piano").gain(.6)';
 const held = (form: string, ...lines: string[]) => code(changes(form), HELD, BASS, ...lines);
 
 /**
@@ -66,7 +67,7 @@ const MODIFY_SOLUTION = held("<G C Cm G>");
 const NUMBER_IT = held("<D G Gm D>");
 
 /** S6: the three long notes on their own, over the three chords, then a bar of home to breathe. */
-const SING = held("<F Fm C C>", mel("<5 5b 4 ~>"));
+const SING = held("<F Fm C C>", mel("<5 5b 4 ~>", "C4:major"));
 
 /**
  * The Make: C, Am, then F for two bars, with a tune whose last bar keeps to F and C, the two notes F and
@@ -79,12 +80,13 @@ const MAKE_WITH_LE = loop("<C Am F Fm>", mel("<[4 ~ 2 4] [2 ~ 0 2] [5 ~ 3 5] [5b
 
 /** Drums from the Band; chords and bass are the learner's, so the rules read them (AUTHORING §8 rule 5). */
 const DRUMS = { band: "band.axis-4bar", tracks: ["drums"] } as const;
+const DRUMS_STRAIGHT = { band: "band.axis-4bar", tracks: ["drums"], feel: "straight" } as const;
 const NONE = { roll: false, staff: false, keyboard: false } as const;
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "U16.L01",
-  version: 4,
+  version: 8,
   title: "The Sad IV",
   objective: "I can turn IV into the minor iv in a major key, name it, and hear the note that falls.",
   key: C,
@@ -109,19 +111,21 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Listen to the last line of a piano ballad twice: C, F, F, C. The second time, one note of bar 3 changes. Listen for that bar: does it sound brighter or darker than the first time?",
+          "Sing the first note of bars 2, 3 and 4 in each loop. Trace the line with your hand. Where does your hand stay still? Where does it move?",
         skills: [{ skill: "H13", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Sing just the guitar notes in bars 2 and 3. Which letter would you change to turn the first ending into the second?",
         items: [
           {
             code: HOOK_PLAIN,
-            caption: "C, F for two bars, and home: all inside the key.",
+            caption: "The guitar over C, F, F and C.",
             bars: 4,
           },
           {
             code: HOOK,
-            caption: "Bar 3 changes. Follow the tune's long notes from bar 2 to bar 4.",
+            caption: "Listen for the change in bar 3.",
             bars: 4,
           },
         ],
@@ -139,7 +143,7 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          '`chord("<F Fm>")` plays F for a bar, then F minor. F is F, A and C. Predict which one of those three notes moves in bar 2, and in which direction. Pick your answer, then run it.',
+          'F major contains F, A and C. Which note moves when `chord("<F Fm>")` reaches bar 2, and which way does it move?',
         skills: [{ skill: "H13", w: 1 }],
         hints: null,
         tests: [],
@@ -185,8 +189,8 @@ export default defineLesson({
             q: "choice",
             prompt: "F minor is not one of C major's chords. Which key builds it on degree 4?",
             options: [
-              { id: "c-minor", label: "C minor, the minor key on the same home note" },
-              { id: "a-minor", label: "A minor, the relative minor" },
+              { id: "c-minor", label: "C minor" },
+              { id: "a-minor", label: "A minor" },
               { id: "f-major", label: "F major" },
             ],
             correct: ["c-minor"],
@@ -342,7 +346,7 @@ export default defineLesson({
       exercise: {
         kind: "sing",
         id: "la-le-sol",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
           "Listen to the three long notes over F, F minor and C, then sing them, one a bar: la, le, sol. Le is the lowered 6, a half step under la and a half step over sol. Sing in your own range.",
@@ -361,7 +365,7 @@ export default defineLesson({
         mode: "degree",
         stimulus: { src: "code", code: SING, bars: 4, showCode: false },
         cue: { context: "cadence", countInBars: 1, click: false, replays: -1 },
-        target: { from: "degrees", degrees: ["6", "b6", "5"] },
+        target: { from: "degrees", degrees: ["6", "b6", "5"], rhythm: "x" },
         labels: "syllables",
         tol: { cents: "learner", octave: "global", driftCompCents: 30, minCoverage: 0.4, passHitRate: 0.8 },
         showTrace: "live",
@@ -373,14 +377,14 @@ export default defineLesson({
       kind: "make",
       title: "Your sad turn",
       minutes: 2.75,
-      ui: { panels: ROLL, rollLabels: "degree", band: DRUMS, initialPanels: ["chords"] },
+      ui: { panels: ROLL, rollLabels: "degree", band: DRUMS_STRAIGHT, initialPanels: ["chords"] },
       exercise: {
         kind: "code-make",
         id: "your-sad-turn",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "The loop plays both verses of your song: C, A minor, F, F. Put the sad IV, F minor, in at least one bar of `changes`: in place of an F, or in a bar you add. Done when the loop holds F minor. Then, if you like, let the tune touch A♭ (`5b`) over it.",
+          "Let the verse move between C major, home, and F minor, the borrowed iv. Replace an F or add a new bar. Keep chords, bass and a moving tune in both halves. Try letting the tune touch A♭ as F minor arrives.",
         skills: [{ skill: "H13", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [4, 8],
@@ -388,12 +392,12 @@ export default defineLesson({
         rubric: [
           {
             id: "the-sad-four",
-            label: "At least one bar plays F minor, the sad iv",
+            label: "F minor against C major, with the bass and tune still playing",
             required: true,
             skills: ["H13"],
-            rule: "contains-rn",
-            rn: ["iv"],
-            min: 1,
+            rule: "custom",
+            fn: "colour-phrase",
+            params: { home: "C", colour: "Fm" },
           },
           {
             id: "tune-sings-le",
@@ -415,8 +419,7 @@ export default defineLesson({
             roots: { on: "change", minRatio: 0.75 },
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{label}: not yet. {detail}." },
         hints: ladder(
           "The sad IV is the IV chord with one note lowered. Which chord of this loop is IV in C major?",
           "All four chords live in `changes`. F is IV in C major; F minor is written with an m after the letter.",
@@ -436,7 +439,7 @@ export default defineLesson({
             response: {
               code: code(
                 changes("<C E7 Am C7 F Fm C G7>"),
-                'chords: chord(changes).voicing().struct("x ~ x x ~ x x ~").s("rhodes")',
+                'chords: chord(changes).anchor("b4").mode("below").voicing().struct("x ~ x x ~ x x ~").s("rhodes")',
                 'bass: chord(changes).rootNotes(2).s("upright")',
                 mel("<[4 ~ 2 4] [4# ~ 2 ~] [2 ~ 0 2] [6b ~ 4 ~] [5 ~ 3 5] [5b@3 3] [4 ~ 2 0] [1 ~ ~ ~]>"),
               ),
@@ -454,6 +457,17 @@ export default defineLesson({
             response: { code: loop("<C Am F Cm>", MAKE_TUNE) },
             expect: "fail",
             feedback: ["rubric.unmet"],
+          },
+          {
+            name: "F minor without the major home",
+            response: { code: loop("<Fm Fm>", MAKE_TUNE) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "a direct move back home",
+            response: { code: loop("<C Fm C G>", MAKE_TUNE) },
+            expect: "pass",
           },
         ],
       },

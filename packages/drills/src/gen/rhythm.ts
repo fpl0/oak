@@ -1,7 +1,7 @@
 // Rhythm families: pulse, echo, read, dictation, count, meter, subdivision, syncopation, swing, clave,
 // odd-meter grouping (exercises §4.4 "Rhythm"). Rhythms are built beat by beat; each beat prints with the
 // smallest division that holds its onsets, so the shown code reads like the counting the learner does.
-import type { Answer, MeterId, Rat } from "@oak/content-kit";
+import type { Answer, KeySpec, MeterId, Rat } from "@oak/content-kit";
 import {
   BEAT_DIVISION_OPTIONS,
   CLAVE_GRIDS,
@@ -14,7 +14,8 @@ import {
 } from "@oak/content-kit";
 import { METERS } from "@oak/theory";
 import { buildPiece, fmtNum, type Piece, type TrackSpec } from "../build.ts";
-import { atom, chordOf, line, type Node, rest, seq } from "../pat.ts";
+import { spellMidi } from "../kernel.ts";
+import { alt, atom, chordOf, line, type Node, rest, seq } from "../pat.ts";
 import type { Rng } from "../types.ts";
 import {
   cueOf,
@@ -195,10 +196,15 @@ function echoMaterial(ctx: GenCtx, over: { meter?: MeterId; bars?: number } = {}
   );
   const newest = VOCAB[cat] ?? [];
   const beats = randomBars(ctx.rng, vocab, spec.unitsPerBar, bars, newest);
-  const swung = cat === "swing" && beats.flat().every((b) => b.div <= 2);
-  if (cat === "swing" && !swung)
+  if (cat === "swing") {
     for (const bar of beats)
       for (let i = 0; i < bar.length; i++) if ((bar[i] as Beat).div > 2) bar[i] = B(1, 1);
+    if (!beats.flat().some((b) => b.div === 2 && b.hits[1])) {
+      const b = ctx.rng.int(0, beats.length - 1);
+      const beat = ctx.rng.int(1, spec.unitsPerBar - 1);
+      (beats[b] as Beat[])[beat] = B(1, 1);
+    }
+  }
   const track: TrackSpec = {
     label: "perc",
     src: "s",
@@ -375,13 +381,21 @@ export const count: Generator = {
     const spec = METERS[grid.meter];
     const steps = spec.unitsPerBar * grid.perBeat;
     const label = (k: number): string => `${Math.floor(k / grid.perBeat) + 1}${grid.syl[k % grid.perBeat]}`;
-    // Off-beat positions are what this family is about: the clap avoids the beat most of the time.
-    const offbeats = Array.from({ length: steps }, (_, k) => k).filter((k) => k % grid.perBeat !== 0);
-    const pos = ctx.rng.next() < 0.8 ? ctx.rng.pick(offbeats) : ctx.rng.int(0, steps - 1);
+    // Choose neighbouring counts before choosing the clap. Any offered
+    // count can sound, including the edges. Wrap at the bar line so
+    // 4-and and 1 can be heard against one another too.
+    const start = ctx.rng.int(0, steps - 1);
+    const counts = Array.from({ length: 4 }, (_, i) => (start + i) % steps);
+    const pos = ctx.rng.pick(counts);
     const all = Array.from({ length: steps }, (_, k) => k);
     const bank = pickKit(ctx);
+    const bpm = unitBpm(pickTempo(ctx), grid.meter);
+    // Keep a steady subdivision. Mark each beat and let beat one of each bar stand out.
+    // These accents never depend on the position of the clap.
+    const base = jitter(ctx, 0.42);
+    const hats = line(all.map((k) => fmtNum(base * (k === 0 ? 1.52 : k % grid.perBeat === 0 ? 1.12 : 0.8))));
     const piece = buildPiece({
-      bpm: unitBpm(pickTempo(ctx), grid.meter),
+      bpm,
       meter: grid.meter,
       bars: 2,
       tracks: [
@@ -389,7 +403,7 @@ export const count: Generator = {
           label: "hats",
           src: "s",
           pat: barNode(gridBeats(all, spec.unitsPerBar, grid.perBeat), "hh"),
-          gain: jitter(ctx, 0.45),
+          gain: hats,
           ...(bank ? { bank } : {}),
         },
         {
@@ -403,15 +417,11 @@ export const count: Generator = {
         },
       ],
     });
-    const distractors = ctx.rng
-      .shuffle(all.filter((k) => k !== pos))
-      .sort((a, b) => Math.abs(a - pos) - Math.abs(b - pos))
-      .slice(0, 3);
-    const options = ctx.rng.shuffle([pos, ...distractors]).map(label);
+    const options = ctx.rng.shuffle(counts).map(label);
     return trialOf(piece, { choice: [label(pos)] }, cueOf(ctx), {
       mode: "choice",
       options,
-      prompt: "On which count does the clap land in bar 2?",
+      prompt: `Which count gets the clap in bar 2? Start again at 1 on the strongest tick. ${grid.perBeat === 2 ? "Count 1 & 2 & 3 & 4 &." : grid.meter === "6/8" ? "Count 1 la li 2 la li." : grid.perBeat === 3 ? "Count 1 trip let, 2 trip let, and so on." : "Count 1 e & a, 2 e & a, and so on."}`,
     });
   },
 };
@@ -437,11 +447,82 @@ function meterDrums(meter: MeterId): { kick: number[]; snare: number[]; hats: nu
     eighths,
   };
 }
+// Reduce a four-bar groove to three audible roles. The bass marks the return,
+// a keyboard plays the group heads, and quiet hats keep the same eighth
+// pulse for both ways of grouping nine. No cue, spoken count or score.
+function hearGroups(ctx: GenCtx, meter: MeterId): TrialBody {
+  const shape = METERS[meter].grouping;
+  const chords = ctx.rng.pick([
+    [
+      ["c3", "c4", "e4", "g4"],
+      ["a2", "c4", "e4", "a4"],
+      ["f2", "c4", "f4", "a4"],
+      ["g2", "b3", "d4", "g4"],
+    ],
+    [
+      ["d3", "d4", "f4", "a4"],
+      ["g2", "d4", "g4", "bb4"],
+      ["c3", "c4", "e4", "g4"],
+      ["f2", "c4", "f4", "a4"],
+    ],
+    [
+      ["a2", "c4", "e4", "a4"],
+      ["f2", "c4", "f4", "a4"],
+      ["d3", "d4", "f4", "a4"],
+      ["e3", "b3", "e4", "g#4"],
+    ],
+  ] as const);
+  const firstTone = ctx.rng.int(0, 2);
+  const direction = ctx.rng.pick([1, 2]);
+  const tune = alt(
+    chords.map(([, ...pitches], bar) =>
+      seq(
+        shape.map((_, i) => atom(pitches[(firstTone + bar + i * direction) % 3] as string)),
+        [...shape],
+      ),
+    ),
+  );
+  const bpm = unitBpm(3 * Math.round(pickTempo(ctx) / 3), meter);
+  const piece = buildPiece({
+    bpm,
+    meter,
+    bars: chords.length,
+    tracks: [
+      {
+        label: "bass",
+        src: "note",
+        pat: alt(chords.map(([root]) => atom(root))),
+        s: "fingerbass",
+        gain: 0.67,
+      },
+      { label: "mel", src: "note", pat: tune, s: ctx.rng.pick(["piano", "marimba"]), gain: 0.74 },
+      { label: "hats", src: "s", pat: atom("hh", METERS[meter].num), bank: "RolandTR909", gain: 0.31 },
+    ],
+  });
+  return trialOf(piece, { choice: [meter] }, cueOf(ctx), {
+    mode: "choice",
+    options: ctx.level.categories.filter(
+      (id) => ctx.openCategories.length === 0 || ctx.openCategories.includes(id) || id === ctx.category,
+    ),
+    prompt:
+      "The bass changes at each new bar. Count the quiet ticks, starting at one on each higher note. Which groups fit?",
+  });
+}
+
+/** Metric strong-beat positions (in eighths) for `melodyOnly`: downbeat plus secondary strong beats. */
+function strongEighths(spec: (typeof METERS)[MeterId], d: ReturnType<typeof meterDrums>): number[] {
+  if (spec.den === 8) return [0, ...d.snare];
+  if (spec.id === "4/4") return [0, 4];
+  if (spec.id === "5/4") return [0, (spec.grouping[0] ?? 3) * 2];
+  return [0];
+}
+
 export const meterId: Generator = {
   name: "rhythm-meter",
   generate(ctx) {
     const meter = ctx.category as MeterId;
     const spec = METERS[meter] ?? METERS["4/4"];
+    if (ctx.level.hearGroups === true) return hearGroups(ctx, spec.id);
     const d = meterDrums(spec.id);
     const bars = 4;
     const melodyOnly = ctx.level.melodyOnly === true;
@@ -449,20 +530,50 @@ export const meterId: Generator = {
     const eighthBeats = (hits: number[]): Node =>
       seq(Array.from({ length: d.eighths }, (_, i) => (hits.includes(i) ? atom("x") : rest)));
     if (melodyOnly) {
-      // A melody whose long notes and loud notes fall on the strong beats.
-      const notes = ["c4", "e4", "g4", "d4", "f4", "a4", "b3", "g3"];
-      const strong = [0, ...d.snare];
-      const pat = seq(
-        Array.from({ length: d.eighths }, (_, i) =>
-          strong.includes(i)
-            ? atom(ctx.rng.pick(notes))
-            : i % 2 === 0 && spec.den === 4
-              ? atom(ctx.rng.pick(notes))
-              : rest,
-        ),
-      );
+      // A 4-bar melody whose long, loud notes fall on metric strong beats and shorter, softer notes on weak beats.
+      const strong = strongEighths(spec, d);
+      const chordTones = [
+        ["c4", "e4", "g4"],
+        ["f4", "a4", "c5"],
+        ["g4", "b4", "d5"],
+        ["c4", "e4", "g4"],
+      ] as const;
+      const weakNotes = ["c4", "d4", "e4", "f4", "g4", "a4", "b3", "g3"] as const;
+      const phraseBars = Array.from({ length: bars }, (_, barIdx) => {
+        const tones = chordTones[barIdx % chordTones.length] as readonly string[];
+        const items: Node[] = [];
+        const weights: number[] = [];
+        if (spec.den === 4) {
+          for (let beat = 0; beat < spec.num; beat++) {
+            const eighth = beat * 2;
+            if (strong.includes(eighth)) {
+              const pitch = barIdx === bars - 1 && beat === 0 ? "c4" : ctx.rng.pick(tones);
+              items.push(atom(pitch));
+              weights.push(2);
+            } else {
+              items.push(atom(ctx.rng.pick(weakNotes)));
+              weights.push(1);
+              const tailRest = (barIdx === bars - 1 && beat === spec.num - 1) || ctx.rng.next() < 0.5;
+              items.push(tailRest ? rest : atom(ctx.rng.pick(weakNotes)));
+              weights.push(1);
+            }
+          }
+        } else {
+          for (const g of spec.grouping) {
+            const headLen = g > 2 ? 2 : 1;
+            items.push(atom(barIdx === bars - 1 && items.length === 0 ? "c4" : ctx.rng.pick(tones)));
+            weights.push(headLen);
+            for (let k = headLen; k < g; k++) {
+              items.push(ctx.rng.next() < 0.35 ? rest : atom(ctx.rng.pick(weakNotes)));
+              weights.push(1);
+            }
+          }
+        }
+        return seq(items, weights);
+      });
+      const pat = alt(phraseBars);
       const gain = line(
-        Array.from({ length: d.eighths }, (_, i) => fmtNum(i === 0 ? 1 : strong.includes(i) ? 0.75 : 0.5)),
+        Array.from({ length: d.eighths }, (_, i) => fmtNum(i === 0 ? 1 : strong.includes(i) ? 0.8 : 0.55)),
       );
       tracks.push({ label: "mel", src: "note", pat, s: "piano", gain });
     } else {
@@ -480,7 +591,9 @@ export const meterId: Generator = {
     const piece = buildPiece({ bpm: unitBpm(pickTempo(ctx), spec.id), meter: spec.id, bars, tracks });
     return trialOf(piece, { choice: [spec.id] }, cueOf(ctx), {
       mode: "choice",
-      options: (ctx.level.categories as string[]).filter((c) => ctx.openCategories.includes(c)),
+      options: (ctx.level.categories as string[]).filter(
+        (c) => ctx.openCategories.length === 0 || ctx.openCategories.includes(c) || c === ctx.category,
+      ),
     });
   },
 };
@@ -547,11 +660,70 @@ export const subdivision: Generator = {
 
 // --- rhy.syncopation ----------------------------------------------------------------------------
 
+const DISPLACED_RIFFS: readonly (readonly (string | null)[])[] = [
+  ["c4", null, "e4", "g4", "a4", null, "g4", null],
+  ["d4", null, "f4", "a4", "g4", null, "f4", null],
+  ["g4", null, "b4", "d5", "c5", null, "b4", null],
+  ["a4", null, "c5", "e5", "d5", null, "c5", null],
+];
+const DISPLACED_LABELS: Readonly<Record<"straight" | "displaced", string>> = {
+  straight: "On the beat (straight)",
+  displaced: "Shifted an eighth late (displaced)",
+};
+
 export const syncopation: Generator = {
   name: "rhythm-syncopation",
   generate(ctx) {
     const bank = pickKit(ctx);
     const kitOf = bank ? { bank } : {};
+    if (ctx.category === "displaced") {
+      const shifted = ctx.rng.next() < 0.5;
+      const baseRiff = ctx.rng.pick(DISPLACED_RIFFS);
+      const riff = shifted ? [baseRiff[7] as string | null, ...baseRiff.slice(0, 7)] : [...baseRiff];
+      const sound = ctx.rng.pick(["clav", "rhodes", "piano"]);
+      const piece = buildPiece({
+        bpm: pickTempo(ctx),
+        bars: 2,
+        tracks: [
+          {
+            label: "hats",
+            src: "s",
+            pat: barNode(gridBeats([0, 2, 4, 6, 8, 10, 12, 14], 4, 4), "hh"),
+            gain: jitter(ctx, 0.4),
+            ...kitOf,
+          },
+          {
+            label: "snare",
+            src: "s",
+            pat: barNode(gridBeats([4, 12], 4, 4), "sd"),
+            gain: jitter(ctx, 0.7),
+            ...kitOf,
+          },
+          {
+            label: "kick",
+            src: "s",
+            pat: barNode(gridBeats([0, 8], 4, 4), "bd"),
+            gain: jitter(ctx, 0.85),
+            ...kitOf,
+          },
+          {
+            label: "keys",
+            src: "note",
+            pat: line(riff),
+            s: sound,
+            gain: jitter(ctx, 0.75),
+          },
+        ],
+      });
+      const answer = shifted ? "displaced" : "straight";
+      return trialOf(piece, { choice: [answer] }, cueOf(ctx), {
+        mode: "choice",
+        options: ["straight", "displaced"],
+        optionLabels: DISPLACED_LABELS,
+        prompt:
+          "Listen to the riff against the drums. Does it start on the beat, or is it displaced an eighth note late?",
+      });
+    }
     const cells = (() => {
       switch (ctx.category) {
         case "anticipation":
@@ -664,13 +836,34 @@ export const swingFeel: Generator = {
     ];
     if (full) {
       const k = ctx.rng.pick([0, 5, 7, 9]);
-      const roots = [36 + k, 36 + k, 41 + k, 43 + k].map((m) => m);
+      const roots = [36 + k, 43 + k];
+      const bassBar = (m: number) =>
+        sixteenths
+          ? line([
+              midiName(m),
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              midiName(m),
+              midiName(m),
+              null,
+              null,
+              null,
+              midiName(m + 7),
+              null,
+              null,
+              midiName(m + 7),
+            ])
+          : line([midiName(m), null, null, midiName(m), null, null, midiName(m + 7), null]);
       tracks.push({
         label: "bass",
         src: "note",
-        pat: { t: "alt", items: roots.map((m) => line([midiName(m), null, midiName(m), midiName(m + 7)])) },
+        pat: { t: "alt", items: roots.map(bassBar) },
         s: "upright",
-        ...(amount ? { swing: { amount, per: 4 } } : {}),
+        ...(amount ? { swing: { amount, per: sixteenths ? 8 : 4 } } : {}),
       });
     }
     const piece = buildPiece({ bpm: pickTempo(ctx), bars: 2, tracks });
@@ -771,9 +964,13 @@ export const clave: Generator = {
     }
     if (full) {
       // In a full groove (level 4) a piano plays the I and the V7 on the bar lines, the clave a little softer.
+      const key: KeySpec = {
+        tonic: (["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"] as const)[k] ?? "C",
+        mode: "major",
+      };
       const tonic = 60 + (k > 5 ? k - 12 : k);
-      const I = [tonic, tonic + 4, tonic + 7].map(midiName);
-      const V7 = [tonic - 1, tonic + 2, tonic + 5, tonic + 7].map(midiName);
+      const I = [tonic, tonic + 4, tonic + 7].map((m) => spellMidi(m, key).code);
+      const V7 = [tonic - 1, tonic + 2, tonic + 5, tonic + 7].map((m) => spellMidi(m, key).code);
       tracks.push({
         label: "keys",
         src: "note",
@@ -818,19 +1015,24 @@ export const oddGrouping: Generator = {
     }
     const melodyOnly = ctx.level.melodyOnly === true;
     const tracks: TrackSpec[] = [];
-    const accents = line(Array.from({ length: total }, (_, i) => fmtNum(starts.includes(i) ? 1 : 0.5)));
     if (melodyOnly) {
-      const notes = ["d4", "e4", "f#4", "a4", "b4"];
+      const notes = ["d4", "e4", "f#4"];
+      const melAccents = line(
+        Array.from({ length: total }, (_, i) => fmtNum(i === 0 ? 1 : starts.includes(i) ? 0.85 : 0.6)),
+      );
       tracks.push({
         label: "mel",
         src: "note",
         pat: seq(
-          Array.from({ length: total }, (_, i) => atom(starts.includes(i) ? "a4" : ctx.rng.pick(notes))),
+          Array.from({ length: total }, (_, i) =>
+            atom(i === 0 ? "d5" : starts.includes(i) ? "a4" : ctx.rng.pick(notes)),
+          ),
         ),
         s: "piano",
-        gain: accents,
+        gain: melAccents,
       });
     } else {
+      const accents = line(Array.from({ length: total }, (_, i) => fmtNum(starts.includes(i) ? 1 : 0.5)));
       const bank = pickKit(ctx);
       const kitOf = bank ? { bank } : {};
       tracks.push({ label: "hats", src: "s", pat: seq([atom("hh", total)]), gain: accents, ...kitOf });

@@ -6,7 +6,7 @@
 import type { FlavourId, UnitId, UnitSongDef, UnitSongTake } from "@oak/api";
 import { clsx } from "clsx";
 import { Check, Loader2, Play, Square } from "lucide-react";
-import { type CSSProperties, useId, useState } from "react";
+import { useId, useState } from "react";
 import { unitSongOfUnit } from "../../../content/unit-songs/index.ts";
 import { WOODS } from "../album/cover.ts";
 import { idempotencyKey } from "../lib/idempotency.ts";
@@ -37,13 +37,11 @@ const keyFor = (what: string) => `${what}-${idempotencyKey()}`.replace(/[^A-Za-z
 function StylePlay({
   def,
   style,
-  dark,
   takes,
   title,
 }: {
   def: UnitSongDef;
   style: SongStyle;
-  dark: boolean;
   takes: readonly UnitSongTake[] | null;
   /** The song's title, for the top bar's Now playing ("Count me in, in Funk"). */
   title: string;
@@ -66,9 +64,7 @@ function StylePlay({
         // Above the label's click area, which covers the whole card.
         "pointer-events-auto relative z-10 inline-flex size-9 shrink-0 items-center justify-center rounded-full border transition-colors duration-150",
         "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
-        dark
-          ? "border-white/25 bg-white/10 text-white hover:bg-white/20"
-          : "border-black/15 bg-black/5 text-black/80 hover:bg-black/10",
+        "border-control-border bg-control text-text hover:bg-control-hover",
         p.playing && "oak-song-breathe",
       )}
     >
@@ -114,16 +110,15 @@ export function StylePicker({
         role="radiogroup"
         aria-label="The song's style"
         className={clsx(
-          "grid gap-3",
+          "grid gap-2.5",
           compact
             ? "grid-cols-2 @md:grid-cols-3 @xl:grid-cols-5"
-            : "grid-cols-1 @md:grid-cols-2 @2xl:grid-cols-3 @4xl:grid-cols-5",
+            : "grid-cols-1 @md:grid-cols-2 @2xl:grid-cols-3 @3xl:grid-cols-5",
         )}
         data-testid="style-picker"
       >
         {SONG_STYLES.map((s) => {
           const wood = WOODS[s.id as keyof typeof WOODS] ?? WOODS.default;
-          const dark = wood.theme === "bark";
           const on = value === s.id;
           return (
             <div
@@ -131,25 +126,12 @@ export function StylePicker({
               data-style={s.id}
               data-picked={on ? "1" : "0"}
               className={clsx(
-                "relative flex flex-col gap-2.5 rounded-card p-3 transition-shadow duration-200",
+                "relative flex flex-col gap-2 rounded-card p-2.5 text-text transition-colors duration-150",
                 "has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-2 has-[input:focus-visible]:outline-accent",
-                "bg-(--wood-bg)",
-                // A light wood on Bark is toned down a little, so it reads as wood on a dark page rather than as a
-                // card of the light theme; its ink keeps well over 7:1 on it.
-                !dark && "dark:bg-[color-mix(in_oklab,var(--wood-bg)_84%,black)]",
-                on && "shadow-[0_0_0_2px_var(--oak-accent),0_6px_18px_-8px_rgba(0,0,0,.35)]",
+                on
+                  ? "border-2 border-accent bg-lane-in shadow-[0_6px_18px_-8px_rgba(0,0,0,.22)]"
+                  : "border border-border bg-surface hover:border-text-3/60",
               )}
-              style={
-                {
-                  "--wood-bg": wood.bg,
-                  color: wood.ink,
-                  // Every card's edge comes from its own ink, so a dark wood shows its edge on Bark and a light wood
-                  // on Paper (a fixed dark hairline vanished on the dark woods).
-                  ...(on
-                    ? {}
-                    : { boxShadow: `inset 0 0 0 1px color-mix(in oklab, ${wood.ink} 24%, transparent)` }),
-                } as CSSProperties
-              }
             >
               {/* The label's click area covers the card (after:inset-0); the ▶ sits above it. */}
               <label className="flex min-w-0 cursor-pointer flex-col gap-0.5 after:absolute after:inset-0 after:rounded-card">
@@ -170,7 +152,7 @@ export function StylePicker({
                 >
                   {s.name}
                 </span>
-                {!compact && <span className="text-sm leading-snug opacity-80">{s.blurb}</span>}
+                {!compact && <span className="text-sm leading-snug text-text-2">{s.blurb}</span>}
               </label>
               {/* Drawn first (order-first) but after the radio in the DOM, so Tab reaches the card's radio, then its ▶.
                   Clicks pass through it to the label's click area, except on the ▶. */}
@@ -180,20 +162,20 @@ export function StylePicker({
                     seed={`${def.unit}:${s.id}`}
                     flavour={s.id}
                     tones={[wood.line, wood.line, wood.line]}
-                    size={compact ? 32 : 48}
+                    size={compact ? 32 : 36}
                     className="rounded-[6px]"
                   />
                   {on && (
                     <span
                       aria-hidden
                       data-testid="style-check"
-                      className="absolute -right-1.5 -bottom-1.5 inline-flex size-4 items-center justify-center rounded-full bg-accent text-on-accent shadow-[0_0_0_2px_var(--wood-bg)]"
+                      className="absolute -right-1.5 -bottom-1.5 inline-flex size-4 items-center justify-center rounded-full bg-accent text-on-accent ring-2 ring-surface"
                     >
                       <Check className="size-3" strokeWidth={3} />
                     </span>
                   )}
                 </span>
-                <StylePlay def={def} style={s} dark={dark} takes={takes} title={title ?? def.title} />
+                <StylePlay def={def} style={s} takes={takes} title={title ?? def.title} />
               </div>
             </div>
           );
@@ -254,7 +236,7 @@ export function NewSong({
   return (
     <section
       aria-labelledby={`${titleId}-h`}
-      className="mx-auto flex max-w-5xl flex-col gap-7 py-4 animate-fade-in"
+      className="mx-auto flex w-full min-w-0 max-w-5xl flex-col gap-5 py-3 animate-fade-in"
       data-testid="new-song"
     >
       {/* The title and Start sit in the header, beside the cover: the way on is on the first screen at 1280×800. */}
@@ -318,19 +300,19 @@ export function NewSong({
         </div>
       </header>
 
-      <div className="flex flex-col gap-2">
-        <p className="text-sm text-text-2" data-testid="new-song-grid-caption">
-          The song, part by part: each row is a part, each column a section.
-        </p>
-        <SongGrid view={view} follows={ofUnit(def.unit)} legend={false} tintOak />
-      </div>
-
-      <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-2.5">
         <h2 className="text-h3">Pick a style</h2>
         <StylePicker def={def} value={flavour} onChange={setPicked} title={name.trim() || def.title} />
         <p className="text-sm text-text-3">
           You can change the style later. The song keeps everything you add to it.
         </p>
+      </div>
+
+      <div className="flex min-w-0 flex-col gap-2">
+        <p className="text-sm text-text-2" data-testid="new-song-grid-caption">
+          The song, part by part: each row is a part, each column a section.
+        </p>
+        <SongGrid view={view} follows={ofUnit(def.unit)} legend={false} tintOak />
       </div>
     </section>
   );

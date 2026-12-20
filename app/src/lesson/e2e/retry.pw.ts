@@ -1,5 +1,5 @@
 // "Try again" in the lesson and checkpoint players (docs/design/retry.md), once per family of answer: a pick
-// (keyboard only: wrong, Try again focused, Enter, right, Continue focused, Alt+R, a practice take, Enter goes
+// (keyboard only: wrong, Shift+Tab to Try again, Enter, right, Next question focused, Alt+R, a practice take, Enter goes
 // on), a text field, code in the editor, notes on the staff, a tapped take and a sung take (Try again starts the
 // new take at once), and a checkpoint item (saved, Try again, saved again, Back, the review's Change). What each
 // retry counts for is proven in bun tests (retry.test.ts, retry-kinds.test.ts, checkpoint/retry.test.ts and the
@@ -10,9 +10,11 @@ import u01cp from "../../../../content/core/U01/CP/checkpoint.ts";
 import u01l01 from "../../../../content/core/U01/L01/lesson.ts";
 import u02l04 from "../../../../content/core/U02/L04/lesson.ts";
 import { shoot } from "../../../../e2e/support/ui.ts";
+import { hearIfRequired } from "./cpwalk.ts";
 import {
   completeLessons,
   expect,
+  playEarTarget,
   resetLessons,
   setCode,
   stepIs,
@@ -23,7 +25,6 @@ import {
 import { api, fakeMicSingingC, reseedFresh, seed, setQuiet } from "./w3support.ts";
 import { answerWidget, type PartLike } from "./walk.ts";
 
-const PRACTICE = "Practice: this try does not change your result.";
 const MAKE_CODE = (
   u01cp.make.tests.find((t) => t.expect === "pass")?.response as { code: string } | undefined
 )?.code as string;
@@ -74,28 +75,37 @@ test("a pick, keyboard only: wrong, Try again, right, Alt+R, a practice take, En
   await seed(page, "after U01.L03");
   await page.goto("/learn/U01.L04?step=S7");
   await stepIs(page, "S7");
+  await playEarTarget(page, true);
   const right = (await trialAnswer(page))?.choice?.[0] as string;
   const pad = step$(page).locator("[data-answer]");
-  const options = await pad
-    .locator("[data-option]")
-    .evaluateAll((els) => els.map((e) => e.getAttribute("data-option")));
+  const choices = () =>
+    pad.locator("[data-option]").evaluateAll((els) => els.map((e) => e.getAttribute("data-option")));
+  const options = await choices();
   const digit = (id: string) => String(options.indexOf(id) + 1);
   const wrong = options.find((o) => o !== right) as string;
   expect(options.length).toBeGreaterThan(1);
 
   // Into the pad by Tab alone.
-  for (let i = 0; i < 25; i++) {
-    if (await pad.evaluate((el) => el.contains(document.activeElement))) break;
-    await page.keyboard.press("Tab");
-  }
-  await expect(pad.locator(":focus")).toHaveCount(1);
+  const tabToPad = async () => {
+    for (let i = 0; i < 25; i++) {
+      if (await pad.evaluate((el) => el.contains(document.activeElement))) break;
+      await page.keyboard.press("Tab");
+    }
+    await expect(pad.locator(":focus")).toHaveCount(1);
+  };
+  await tabToPad();
   await page.keyboard.press(digit(wrong));
   await page.keyboard.press("ControlOrMeta+Shift+Enter");
   await expect(feedback$(page)).toHaveAttribute("data-status", "fail");
-  // The verdict locks the answer; Continue is held, so the focus is on Try again; Enter presses it.
+  // The verdict locks the answer. Next question advances this set, while Shift+Tab returns to Try again.
   await expect(pad).toHaveAttribute("aria-disabled", "true");
   await expect(page.getByTestId("check")).toHaveCount(0);
-  await expect(page.getByTestId("continue")).toBeDisabled();
+  const nextDraw = page.getByTestId("ear-next");
+  const progress = page.getByTestId("ear-progress");
+  await expect(progress).toHaveAttribute("data-total", "6");
+  await expect(page.getByTestId("continue")).toHaveCount(0);
+  await expect(nextDraw).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
   await expect(retry$(page)).toBeFocused();
   await expect(retry$(page)).toHaveAttribute("aria-keyshortcuts", "Alt+R");
   await matrix(page, "pick-wrong");
@@ -107,9 +117,12 @@ test("a pick, keyboard only: wrong, Try again, right, Alt+R, a practice take, En
   await page.keyboard.press(digit(right));
   await page.keyboard.press("ControlOrMeta+Shift+Enter");
   await expect(feedback$(page)).toHaveAttribute("data-status", "pass");
-  // Passed: Continue has the focus (Enter goes on) and the next take is practice, said under the row.
-  await expect(page.getByTestId("continue")).toBeFocused();
-  await expect(page.getByTestId("result-line")).toHaveText(PRACTICE);
+  // The same draw passed on a retry. The set still has one first answer.
+  await expect(nextDraw).toBeFocused();
+  await expect(progress).toContainText("0 of 1 right on the first try");
+  await expect(page.getByTestId("result-line")).toHaveText(
+    "Keep listening for practice. Your recorded result stays the same.",
+  );
   await expect(retry$(page)).toHaveAttribute("aria-describedby", /.+/);
   await matrix(page, "pick-passed");
   await page.keyboard.press("Alt+r");
@@ -118,13 +131,29 @@ test("a pick, keyboard only: wrong, Try again, right, Alt+R, a practice take, En
   await page.keyboard.press(digit(wrong));
   await page.keyboard.press("ControlOrMeta+Shift+Enter");
   await expect(feedback$(page)).toHaveAttribute("data-status", "fail");
-  // A practice take never undoes the pass: still passed on the server, Continue open and focused.
+  // A practice take leaves the pass intact and Enter advances to a fresh draw.
   const s7 = await api<{ passed: boolean; attempts: number; practiceNext: boolean }>(
     page,
     "GET",
     "/lessons/U01.L04/steps/S7",
   );
   expect(s7.body).toMatchObject({ passed: true, attempts: 3, practiceNext: true });
+  for (let n = 2; n <= 6; n++) {
+    await expect(nextDraw).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(progress).toHaveAttribute("data-number", String(n));
+    await expect(feedback$(page)).toHaveCount(0);
+    await expect(page.getByTestId("play-stimulus")).toBeFocused();
+    await playEarTarget(page, true);
+    await tabToPad();
+    const pick = (await trialAnswer(page))?.choice?.[0] as string;
+    const key = 1 + (await choices()).indexOf(pick);
+    expect(key).toBeGreaterThan(0);
+    await page.keyboard.press(String(key));
+    await page.keyboard.press("ControlOrMeta+Shift+Enter");
+    await expect(feedback$(page)).toHaveAttribute("data-status", "pass");
+  }
+  await expect(progress).toContainText("5 of 6 right on the first try");
   await expect(page.getByTestId("continue")).toBeFocused();
   await page.keyboard.press("Enter");
   await stepIs(page, "S8");
@@ -264,6 +293,7 @@ test("a checkpoint item: saved, Try again re-opens it, saved again, Back, and th
     it = await info();
   }
   const first = await step$(page).getAttribute("data-step");
+  await hearIfRequired(page);
   await page.getByTestId("check").click();
   await expect(feedback$(page)).toHaveAttribute("data-status", "saved");
   await expect(page.getByTestId("result-line")).toHaveText("Your last saved answer is the one that counts.");

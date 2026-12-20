@@ -12,6 +12,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import react, { reactCompilerPreset } from "@vitejs/plugin-react";
 import { defineConfig, type PluginOption } from "vite";
+import { remarkTables } from "../content/lib/remark-tables.ts";
 
 const appRoot = fileURLToPath(new URL(".", import.meta.url));
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
@@ -61,7 +62,10 @@ export default defineConfig(({ mode }) => ({
       semicolons: true,
     }),
     // Lesson prose (`content/core/**/lesson.mdx`) and the app's own MDX pages.
-    { enforce: "pre", ...mdx({ providerImportSource: "@mdx-js/react" }) } as PluginOption,
+    {
+      enforce: "pre",
+      ...mdx({ providerImportSource: "@mdx-js/react", remarkPlugins: [remarkTables] }),
+    } as PluginOption,
     react(),
     // React Compiler through Babel (React 19.3 target): memoizes components and hooks automatically. Only the
     // app's own source: never dependencies (including Vite's pre-bundled copies in cacheDir) or packages.

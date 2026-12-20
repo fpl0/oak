@@ -67,8 +67,9 @@ export function harmonicLevels(
     const f = f0 * (k + 1);
     if (f >= sampleRate / 2) return null;
     const c = f / binHz;
+    const center = Math.round(c);
     let best = Number.NEGATIVE_INFINITY;
-    for (let i = Math.max(0, Math.floor(c - 1)); i <= Math.min(spectrum.length - 1, Math.ceil(c + 1)); i++)
+    for (let i = Math.max(0, center - 1); i <= Math.min(spectrum.length - 1, center + 1); i++)
       best = Math.max(best, spectrum[i] as number);
     return best;
   });

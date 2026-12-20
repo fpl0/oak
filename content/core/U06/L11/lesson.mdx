@@ -15,7 +15,7 @@ In Inversions you put a chord's 3rd or 5th at the bottom of a stack. Here the st
 </Step>
 
 <Step id="S3">
-The example plays the same four chords with `.mode("root:g3")` and no bass line: every chord's root goes to the bottom, at or below G3, so the lowest note leaps. The editor holds the hook's version, to compare.
+The example plays the same four chords with `.mode("root:a3")` and no bass line: every chord's root goes to the bottom, at or below A3, so the lowest note leaps. The editor holds the hook's version, to compare.
 
 <Example id="roots-low" views="code,staff" />
 
@@ -33,9 +33,9 @@ This time the walk comes as a bass player gets it: on paper, with no code and no
 </Step>
 
 <Step id="S5">
-Numerals can carry the bass too. A small 6 after the numeral says the chord's 3rd is at the bottom; 64 says its 5th is.
+Numerals can carry the bass too. A small 6 after the numeral says the chord's 3rd is at the bottom; 6/4 says its 5th is.
 
-<OnPass>I, V6, vi. The 6 says V stands on its 3rd: G/B in C. The walk C B A reads I V6 vi in any major key.</OnPass>
+<OnPass>I, V6, vi. The 6 says V stands on its 3rd, giving G/B in C major. Here the bass walks C, B, A. The same chords by number in another major key give you the same walk by degree, 1 down to 7 down to 6. Can you sing it from a new home?</OnPass>
 </Step>
 
 <Step id="S6">
@@ -51,11 +51,15 @@ Now the other way round: the chord waits, and one voice moves.
 
 <Example id="half-steps-down" views="code,roll" />
 
-<OnPass>The bass slides C, B, B♭, A, one half step at a time, while C, E and G wait above it; then the chord moves to F over the A. Songwriters call moves like this **line clichés**: one voice sliding down by half steps through a held chord. They make one chord last for bars without standing still.</OnPass>
+<OnPass>The bass slides C, B, B♭, one half step at a time, while C, E and G wait above it; when the bass steps down to A in bar 4, the chord moves to F over it (F/A). Songwriters call moves like this **line clichés**: one voice sliding down by half steps through a held chord. They make one chord last for bars without standing still.</OnPass>
 </Step>
 
 <Step id="S8">
-The starter is the four-chord loop with its bass on every root. Walk the bass down, C, B, A, and the loop you know turns into a ballad; in your song it plays the eight bars after the first loud part, in place of your bass line from Hear the Bass First, and Oak's tune rests there. In Inversions you rearranged a stack to make the bottom walk; now a bass line does it under any chords, and you may change the chords too; a held pedal or a sliding line cliché can join in.
+When you want root-position chords on one instrument without a bass track, `.mode("root:a3")` puts every root at the bottom, as in step 3. Here a separate `bass:` line gives you control of the lowest note.
+
+Play C, B, A below C, G, Am. Listen to the second bar. B under G gives you G/B, and the bass only needs a small step to reach A. Try starting higher on E and walking down E, D, C. Which version pulls you forward more?
+
+Keep those first three chords and finish the loop your way. Your version plays for eight bars after the first loud part, while Oak’s tune rests.
 
 <Make exercise="walk-it-down" />
 

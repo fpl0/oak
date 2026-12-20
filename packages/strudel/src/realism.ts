@@ -20,8 +20,13 @@ export interface RealismSpec {
   timingMs: number;
   /** Velocity jitter, ± (multiplies `velocity`, clamped to [0, 1]). */
   velocity: number;
-  /** `.swingBy(amount, unitsPerBar)` on drum and comping tracks when the generator marked the item swung. */
-  swing: { amount: number } | null;
+  /** `.swingBy(amount, unitsPerBar)` on drum and comping tracks when the generator marked the item swung (R2+). */
+  swing: { amount: number; unitsPerBar?: number } | null;
+  /**
+   * `.swingBy(amount, unitsPerBar)` on every scoped track (including melody) from R0 when the song itself
+   * declares a swing feel (blues, jazz standards). Separate from realism-only accompaniment `swing`.
+   */
+  songSwing?: { amount: number; unitsPerBar?: number } | null;
   /** `.room()` on every track. */
   room: number;
   /** The target part, `gain` lowered by `db` (negative), among the other parts. */
@@ -32,8 +37,9 @@ export interface RealismSpec {
   detuneCents: number;
   /**
    * The part the learner transcribes, at every level (`buried.track` names it only from R3). It never swings
-   * (swing is for drums and comping), and is the one buried at R3 and given the lead sound at R4. Optional, so
-   * a spec written before Wave 4 Build still type-checks; `realismSpec` always sets it.
+   * under realism-only `swing` (which is for drums and comping), and is the one buried at R3; at R4 a vocal
+   * lead applies strictly to melody tracks (`mel` / `ref_mel`). Optional, so a spec written before Wave 4
+   * Build still type-checks; `realismSpec` always sets it.
    */
   target?: string | null;
 }
@@ -41,15 +47,37 @@ export interface RealismSpec {
 /** The spec of a realism level for one item. `target` is the track the learner transcribes (buried at R3+). */
 export function realismSpec(
   level: RealismLevelId,
-  opts: { seed?: number; target?: string | null; swung?: boolean; vocalLead?: "tenor" | "choir" } = {},
+  opts: {
+    seed?: number;
+    target?: string | null;
+    swung?: boolean;
+    /** The song's own swing feel: applied to every scoped track (including melody) from R0. */
+    songSwing?: { amount: number; unitsPerBar?: number } | null;
+    unitsPerBar?: number;
+    vocalLead?: "tenor" | "choir";
+  } = {},
 ): RealismSpec {
   const seed = opts.seed ?? 0;
+  const songSwing = opts.songSwing
+    ? {
+        amount: opts.songSwing.amount,
+        ...(opts.songSwing.unitsPerBar !== undefined
+          ? { unitsPerBar: opts.songSwing.unitsPerBar }
+          : opts.unitsPerBar !== undefined
+            ? { unitsPerBar: opts.unitsPerBar }
+            : {}),
+      }
+    : null;
   return {
     level,
     seed,
     timingMs: level >= 1 ? 15 : 0,
     velocity: level >= 1 ? 0.1 : 0,
-    swing: level >= 2 && opts.swung ? { amount: 1 / 3 } : null,
+    swing:
+      !songSwing && level >= 2 && opts.swung
+        ? { amount: 1 / 3, ...(opts.unitsPerBar !== undefined ? { unitsPerBar: opts.unitsPerBar } : {}) }
+        : null,
+    ...(songSwing ? { songSwing } : {}),
     room: level >= 2 ? 0.3 : 0,
     buried: level >= 3 && opts.target ? { track: opts.target, db: -6 } : null,
     leadSound: level >= 4 ? (opts.vocalLead ?? "choir") : null,
@@ -64,6 +92,7 @@ export function isCleanRealism(spec: RealismSpec): boolean {
     spec.timingMs === 0 &&
     spec.velocity === 0 &&
     spec.swing === null &&
+    (spec.songSwing ?? null) === null &&
     spec.room === 0 &&
     spec.buried === null &&
     spec.leadSound === null &&

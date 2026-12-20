@@ -85,7 +85,7 @@ export const A2: UnitSpec = {
       author: "spec-A",
       idea: "Every part has a job and a height: the bass low, the chords in the middle, the tune above them. Two notes a third apart are clear in the middle of the keyboard and blur into one rumble low down, so chords voiced in the bass's octave turn the low end to mud. Oak's spectrum panel (`.fscope()`) draws where each part sits, low on the left, high on the right.",
       hook: {
-        hear: "The A2 loop twice within 20 seconds: first the chords and the tune an octave too low, the chords sitting on the bass (a blur); then the same notes with each part at its own height (clear), the spectrum panel drawing both.",
+        hear: "Three two-bar takes over Am and F. Raise the piano chords by an octave, then the melody by an octave, with matching notes and sounds.",
         code: `${T()}${BASS}\n${chords()}\n${tune(".fscope()")}`,
       },
       key: Am,
@@ -98,7 +98,7 @@ export const A2: UnitSpec = {
           kind: "listen",
           exercise: "listen",
           minutes: 0.5,
-          what: "Crowded and clear: the A2 loop with the chords and the tune an octave low, then with each part at its own height.",
+          what: "Hear the cramped take first. Raise the piano to give the bass space, then raise the tune to make space above the piano.",
         },
         {
           kind: "predict",
@@ -139,7 +139,7 @@ export const A2: UnitSpec = {
           answer: ["choice"],
           minutes: 1.25,
           graded: true,
-          what: "Who crowds the bass: the A2 loop with one part dropped onto the bass's octave (the tune, at A1). The chords, the tune, or neither? A fixed item with tests; seeds `fam.snd.roles`.",
+          what: "Listen to a fresh four-bar phrase, then to the same pitches and rhythms with the melody dropped three octaves. Identify which part, if any, moved down into the bass register.",
         },
         {
           kind: "make",
@@ -152,16 +152,13 @@ export const A2: UnitSpec = {
       wrapAt: 5,
       make: {
         brief:
-          "The loop with the chords and the tune an octave too low: the chords sit on the bass and the low end blurs. Give each part its own height: the bass low, the chords from C3 up, the tune above them. Add `.fscope()` to a line to watch it.",
+          "Give all three parts space in the first verse. Keep the bass in C1–B2, the chords in C3–C6 and a moving tune in C4–C7. Let each part play in both halves of the four bars. Then add a fourth line if you like, perhaps an FM bell.",
         required: {
-          rule: "range",
-          label: "The chords out of the bass's octave: no chord note below C3",
-          why: '`range` on `chords` `within: ["c3", "c6"]` (implemented): the lowest chord note that sounds is C3 or higher, read from the notes heard (a part masked more than 24 dB down sounds no notes and fails). The starter (chords from C2) fails; the chords an octave down, and the bass dropped an octave with the chords left on it (the right function on the wrong line), fail; the chords lifted and turned down to `.gain(.02)` fail. Passes: the chords up an octave, every part at its own height, the chords written by hand from C3, an electric bass and the tune on a triangle with the spectrum open. `no-muddy-low` (planned) is the general form of the idea; it replaces `range` here only if it lands with the theory table\'s limits and its own counterexamples.',
+          rule: "custom",
+          label: "A bass in C1–B2, chords in C3–C6 and a moving tune in C4–C7, all heard in both halves",
+          why: "`register-trio` checks all three sounding registers across the first verse’s four bars. The melody must move and the chords must sound at least two notes together. A fourth part is optional.",
         },
-        suggestions: [
-          'the tune above the chords (`range` on `mel`, `within: ["c4", "c7"]`)',
-          'the bass below C3 (`range` on `bass`, `within: ["c1", "b2"]`)',
-        ],
+        suggestions: ["Try a fourth line of your own."],
         band: "band.aeolian-4bar",
         tracks: ["drums"],
         flavours:
@@ -370,7 +367,7 @@ export const A2: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          "Write your own fullest section in the Chorus consts, then make the intro, verse and outro by taking parts or notes away. The bass and chords are a starting point.",
+          "Write your own fullest section in the Chorus parts, then make the intro, verse and outro by taking parts or notes away. The bass and chords are a starting point.",
         required: {
           rule: "custom",
           label:
@@ -535,7 +532,7 @@ export const A2: UnitSpec = {
           kind: "listen",
           exercise: "listen",
           minutes: 0.5,
-          what: "Two lines: the A2 loop with the strings line under the tune, then the tune alone.",
+          what: "Two lines: the A2 loop with the strings line under the tune, then the same band without the strings.",
         },
         {
           kind: "predict",
@@ -587,16 +584,13 @@ export const A2: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          "The A2 loop with its tune and an empty second line. Write a counter-melody: let it move when the tune holds, go the other way when both move, and stay in its own register. Any sound you like; strings, a pad or a soft synth work well.",
+          "Give `vox` a counter-melody. Let both lines change notes and play in each half of the four bars. Move independently at least half the time, in opposite directions or while one voice holds. Avoid doubling the tune for more than two beats. Try answering from above or below.",
         required: {
           rule: "custom",
-          label: "A second line that answers the tune",
-          why: '`custom` `counter-melody` (planned) `{ melody: "mel", counter: "vox", minIndependence: .5 }`: the counter moves while the tune holds, or in contrary or oblique motion, in at least half of the tune\'s moves; never doubles the tune for more than two beats; audible. Fails: the starter (empty), the tune copied an octave down (a doubling), a line that moves exactly with the tune in parallel, a line at `.gain(.02)`. Passes: the hook\'s line, a line above the tune in the gaps, a slow line of whole notes moving against the tune\'s steps. PLANNED: the lesson fails check 2 until the grader builds it.',
+          label: "Two moving lines, at least half their moves independent, with no doubling beyond two beats",
+          why: "`counter-melody` checks movement in both voices and listens in both halves of the four-bar verse. The second line may play slowly or answer high above the first.",
         },
-        suggestions: [
-          'the counter-line in its own register (`range` on `vox`, `within: ["c3", "g4"]`)',
-          "chord tones on the beats (`chord-tones-strong` on `vox`, `minRatio: .6`)",
-        ],
+        suggestions: ["Try C3–G4 on the second line.", "Land on chord tones on at least 6 in 10 beats."],
         band: "band.aeolian-4bar",
         tracks: ["drums"],
         flavours: "The Band's drums in the flavour's kit.",
@@ -777,7 +771,7 @@ export const A2: UnitSpec = {
           answer: ["choice"],
           minutes: 1.25,
           graded: true,
-          what: "Which order: the break chopped in four (a fixed item, tests in the lesson). Options, worded as what is heard: as recorded (`0 1 2 3`), the two middle beats swapped (`0 2 1 3`), beat 2 played again on beat 4 (`0 1 2 1`). The stimulus is `0 2 1 3`: the first snare lands on beat 3, a kick on beat 2. (`0 1 2 1` is near the recorded bar, since beat 2 and beat 4 both hold a snare: it is the plausible wrong answer.)",
+          what: "Which order: the four slices in recorded order, then a second bar with the two middle beats exchanged. Judge the second bar. Options, worded as what is heard: as recorded (`0 1 2 3`), the two middle beats swapped (`0 2 1 3`), beat 2 played again on beat 4 (`0 1 2 1`). The stimulus is `0 2 1 3`: the first snare lands on beat 3, a kick on beat 2. (`0 1 2 1` is near the recorded bar, since beat 2 and beat 4 both hold a snare: it is the plausible wrong answer.)",
         },
         {
           kind: "modify",
@@ -859,7 +853,7 @@ export const A2: UnitSpec = {
           kind: "listen",
           exercise: "listen",
           minutes: 0.5,
-          what: "Unbalanced, then balanced: the A2 loop with the chords on top of the tune and everything in the middle, then mixed.",
+          what: "Hear the first two bars with everything centred. First adjust only the levels, then hear the same balance with pan, room and compression added.",
         },
         {
           kind: "predict",
@@ -873,7 +867,7 @@ export const A2: UnitSpec = {
           exercise: "run-investigate",
           answer: ["number", "choice"],
           minutes: 1,
-          what: "Halve a part's `.gain()` and it drops 6 dB: the chords from `.gain(.8)` to `.gain(.4)` drop by how many dB (number: 6); `.pan(0)` and `.pan(1)` on the chords, a bar each: which bar comes from the left (choice: bar 1, `.pan(0)`).",
+          what: "Across four bars halve the gain twice (.8 to .2, about 12 dB). Follow left and right by ear in stereo or from the repeating pan values in mono.",
           term: "term.mix",
         },
         {
@@ -882,14 +876,14 @@ export const A2: UnitSpec = {
           answer: ["code"],
           minutes: 1.25,
           graded: true,
-          what: 'Put the tune on top: the chords at `.gain(⟪.8⟫)` drown the tune at `.gain(.4)`. Graded: a `rubric` matcher with `custom` `level-balance` (planned) `{ louder: "mel", quieter: "chords", minDb: 3, maxDb: 18 }`. Right answers: chords at .25, at .2, the tune raised to .8 with the chords at .5, the chords at .3 with `.postgain(.8)`. Wrong with the right function: the chords at `.gain(.03)` (more than 24 dB down: the chords are gone, not under), the chords at `.gain(.4)` (level with the tune, 0 dB), `.pan(.2)` on the chords only (moved, not quieter).',
+          what: 'Put the tune on top: the chords at `.gain(⟪.8⟫)` drown the tune at `.gain(.4)`. Graded: a `rubric` matcher with `custom` `level-balance` `{ louder: "mel", quieter: "chords", minDb: 3, maxDb: 18 }`. Right answers: chords at .25, at .2, the tune raised to .8 with the chords at .5, the chords at .3 with `.postgain(.8)`. Wrong with the right function: the chords at `.gain(.03)` (more than 24 dB down: the chords are gone, not under), the chords at `.gain(.4)` (level with the tune, 0 dB), `.pan(.2)` on the chords only (moved, not quieter).',
         },
         {
           kind: "compare",
           exercise: "identify",
           answer: ["choice"],
           minutes: 1,
-          what: 'Steady: two cards, the tune with and without `.compressor("-20:4:10:.002:.1")` (a part with loud and soft notes). Which sits steadier, its loud notes no louder than the rest? The pass text names **compression** and says it is heard, not counted.',
+          what: "Two matched four-bar cards of quarter notes. Each pitch sounds twice, loud then soft. Only the second card applies compression to reduce the level gap.",
           term: "term.compression",
         },
         {
@@ -898,7 +892,7 @@ export const A2: UnitSpec = {
           answer: ["choice"],
           minutes: 1.25,
           graded: true,
-          what: "What is too loud: the A2 loop with one part too loud for its place (a fixed item, tests in the lesson). The bass, the chords or the tune? The stimulus has the bass 9 dB above the tune.",
+          what: "Repeat four bars. Raise only the bass gain (.15 to .9) in the second pass. Identify the part whose signal level changes.",
         },
         {
           kind: "modify",
@@ -920,16 +914,13 @@ export const A2: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          "The loop with a pad, every part at the same level and in the middle. Mix it: the tune on top, the chords and the pad under it, a side for the parts that share a register, a little room where it helps. Compress a part that jumps out if you hear one.",
+          "Mix the last chorus. Keep the chords under the tune and the pad under the chords. Compare the sound at low volume before spreading parts across the stereo field.",
         required: {
           rule: "custom",
-          label: "The tune on top: the chords sit under it, still heard",
-          why: '`custom` `level-balance` (planned) `{ louder: "mel", quieter: "chords", minDb: 3, maxDb: 18 }` (effective gain, median over the notes that sound together): the chords between 3 and 18 dB under the tune. Fails: the starter (level, 0 dB), the chords at `.gain(.03)` (more than 24 dB down: not heard), the chords louder, a pan with no level change. Passes: chords 6 dB under, 12 dB under, the tune raised instead, a mix with pan and room and the levels right. Pan, room and compression are heard and free (suggestions), never counted as level. PLANNED: the lesson fails check 2 until the grader builds `level-balance` and adds `postgain` and `pan` to its control keys.',
+          label: "Three audible levels with the tune in front, chords in the middle and pad behind",
+          why: "`level-balance` with `background` compares the effective gains at entries where all three parts sound. More than half must have the chords 3–18 dB below the melody and the pad 1–18 dB below the chords. A silent or masked part fails. Two-part exercises still use the original comparison.",
         },
-        suggestions: [
-          "two parts on different sides (`custom` `control-set` on `pan`, `not: .5`, on two lines)",
-          'the pad under the chords too (`custom` `level-balance`, `louder: "chords"`, `quieter: "pad"`)',
-        ],
+        suggestions: ["Move the chords away from the centre with `.pan()`."],
         band: "band.aeolian-4bar",
         tracks: ["drums"],
         flavours: "The Band's drums in the flavour's kit, mixed by Oak; the learner mixes their own parts.",
@@ -1024,7 +1015,7 @@ export const A2: UnitSpec = {
           kind: "listen",
           exercise: "listen",
           minutes: 0.5,
-          what: "Oak 2.0 (W2), the book's Creating Harmony 2 for non-jazz ears, ungraded: the house pad. A strings pad C E G B over a 909 kick on every beat, then the same pad over a held low A: one soft minor chord on A with G and B above it (a minor 9th; the name waits for U12). The pass text says the bass names the chord.",
+          what: "Oak 2.0 (W2), the book's Creating Harmony 2 for non-jazz ears, ungraded: the house pad. Sing the new low note from memory before comparing the two sources. A strings pad C E G B over a 909 kick on every beat, then the same pad over a held low A: one soft minor chord on A with G and B above it (a minor 9th; the name waits for U12). The pass text says the bass names the chord.",
         },
         {
           kind: "make",
@@ -1037,15 +1028,17 @@ export const A2: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          "Eight bars: the same tune in two sections, `ballad` and `drive`, arranged the same way. Make them two styles: change the drums, how busy the bass is, the sounds, how long the notes are, the register. Keep the tune's notes and rhythm.",
+          "Carry the same moving tune from `ballad` into `drive`. Let it play in both halves of each four-bar section, keeping its rhythm and steps. Change at least two things between styles. Try new drums, a busier bass, a different sound or a higher register.",
         required: {
           rule: "custom",
-          label: "The same tune in two styles you can hear",
-          why: '`custom` `same-tune-two-ways` (planned) `{ melody: "mel", a: { section: "ballad" }, b: { section: "drive" }, minAxes: 2 }`: the tune of both sections is the same (key-relative degrees and rhythm), and the sections differ on at least two of sounds, density (±25%), groove (the drum onsets) and register (±5 half steps). Fails: the starter (two identical sections), two different tunes, a change of sound only (one axis), a change of tempo (not possible inside one piece: the tune\'s rhythm would differ). Passes: the hook, a ballad on strings against a 909 version with an eighth-note bass, a version moved up an octave with new drums. Only tools of the earliest route: no swing (a ballad against a drive, not swung against straight), no `crunch`, no blues scale (pre-flight B6). PLANNED: the lesson fails check 2 until the grader builds the rule.',
+          label:
+            "The moving tune keeps its rhythm and steps while at least two of sound, density, groove and register change",
+          why: "`same-tune-two-ways` checks that each four-bar version has a moving melody across both halves, then compares its rhythm and intervals. An octave move is welcome.",
         },
         suggestions: [
-          "a part that only one version has (`custom` `parts-enter`, `min: 1`)",
-          'the drive version denser (`contrast`, `axes: ["density"]`)',
+          "Let a part drop out for a bar or more.",
+          "Try kalimba, marimba or glockenspiel.",
+          "Put more notes in one version.",
         ],
         band: "band.aeolian-4bar",
         tracks: ["chords"],
@@ -1141,10 +1134,11 @@ export const A2: UnitSpec = {
           title: "The rubric (contracts §6.6 AC1, as the content lead settled it; content/capstones.ts AC1)",
           lead: "Per version means the rule runs on each version's own code; across means it reads both (`GradeContext.otherVersion`). Every rule reads what is heard.",
           items: [
-            'Per version, required: `custom` `song-melody-kept` `{ melody: "@melody", pitch: "pitch-class" }` (planned): the melody is the song\'s, note for note, by pitch class and onset (rhythm normalised for declared swing). Octave and sound are free.',
-            'Per version, required: `custom` `control-set` `{ anyOf: [{ control: "lpenv", above: 0 }, { control: "distort", above: .5 }, { control: "crush", below: 7 }, { control: "vib", above: 0 }, { control: "phaserrate", above: 0 }, { control: "tremolosync", above: 0 }, { control: "lprate", above: 0 }, { control: "fmi", above: .5 }, { control: "roomsize", above: 3 }, { control: "delaytime", above: 0 }] }` (planned: `anyOf`, the keys and the silencers, grader request 2 of A1): an A1 sound-design control set to a value that is heard. Replaces §6.6\'s "each version `uses` ≥ 1 A1 tool" (contracts change requested by the content lead, apiNote 1).',
-            'Across, required: `custom` `two-versions-differ` `{ melody: "@melody", tempoDelta: 20, soundsDiffer: 2 }` (planned): tempo 20 BPM or more apart, or one swung and one straight (proposed: a swing ratio of 1.45 or more measured on one, under 1.2 on the other); and at least two sounds of one version absent from the other.',
-            "Brief, both: `bars` ≥ 16 (the first half of the chorus, A and B, or all 32 bars; `song-melody-kept` compares the bars written with the song from its bar 1); `tempo-bpm` 60–220.",
+            "Keep the supplied melody at the same pitch classes and rhythm. Any octave works. Keeping this line alone gives no credit for arranging.",
+            "In each arrangement, shape at least one sound. A setting that leaves the sound unchanged or silenced by another control does not count.",
+            "Compare the two versions of the tune. Set tempos at least 20 BPM apart or swing just one version. Give one version at least two sounds absent from the other. The difference between versions is the evidence for arranging (D09).",
+            "The sound check counts only the choices you can hear. A filter envelope contributes to D03, reverb or delay to D05, distortion or bit crushing to D06 and modulation or FM to D07.",
+            "Both arrangements need at least twelve bars at 60–220 BPM. Twelve bars allow a full blues strain. The melody check compares the written bars with the tune from bar 1.",
             "Free choice: the genres, the sounds (every unlocked sound), the tempo, the octave of the tune (it is checked by pitch class, so it stays in the song's key: F for Sweet Georgia Brown; a learner who moves the key hears `harmony.key-mismatch` first), the form (the first 16 bars or the whole chorus, an intro, a tag), the chords' voicing, the swing amount, the drums.",
           ],
         },
@@ -1154,8 +1148,8 @@ export const A2: UnitSpec = {
           id: "AC1.S1",
           goal: "St. Louis Blues (1914) or Sweet Georgia Brown (1925), version one.",
           opens:
-            "The brief (content/capstones.ts AC1) and version one's starter: the tune's melody as a `mel:` line (from the song's answer key, in F for Sweet Georgia Brown, `const changes` with its 32 bars of chords), a tempo line and empty `drums:`, `bass:` and `chords:` lines. A picker for the tune when both are available.",
-          hear: "The melody alone at the song's own tempo; then whatever the learner adds, from bar 1; A/B against the last saved draft.",
+            "Choose the tune. The starter gives its tempo, melody and a simple chord part on piano. Give the first arrangement its own pulse and sound.",
+          hear: "Hear the tune over plain chords, then compare the arrangement with the last saved draft.",
           see: 'The two-version capstone workspace (wave7.md §5: `CapstoneSessions.versions`, `CapstoneDraftSave.versionId`): a tab per version, version one active; the Workbench with the chord band and the form map (A B A C); the checklist with "Version one keeps the tune", "Version one has a sound you shaped" live and the across line greyed ("after version two"). Session bar: "Session 1 of 3: Version one".',
           work: [
             "Choose the first genre (a flavour's starter sounds: jazz-soul upright and Rhodes, funk fingerbass and clav once unlocked, pop piano and 808, indie guitars) and a tempo.",
@@ -1232,7 +1226,7 @@ export const A2: UnitSpec = {
       tests: [
         "Passing (one per shipped flavour pair): jazz-soul at 132 swung (upright, Rhodes, brushes, vibrato on the lead) against funk at 104 straight (fingerbass, clav, 909, a filter-enveloped bass); pop at 112 (piano, 808, crushed hats) against indie at 140 (cleangtr, acgtr, a phaser on the chords).",
         "Fails: the tune changed in one version (two notes moved: `song-melody-kept`); the two versions at 120 and 130, both straight (`two-versions-differ`, tempo); the same sounds in both (`two-versions-differ`, sounds); a version with no A1 control heard, and one with `.vib(5).vibmod(0)` (the right function, nothing heard); a version whose lead is `.fm(4)` on `piano` (silent FM).",
-        "The melody at another octave passes (`pitch-class`); a version that only arranges the A section (16 bars) passes `bars`.",
+        "The whole twelve-bar blues strain passes the length check. The tune may move by octaves.",
       ],
       notes: [
         'content/capstones.ts AC1 (author: capstones-sound) needs: `versions: [{ id: "a", label: "Version one", startsIn: "AC1.S1" }, { id: "b", label: "Version two", startsIn: "AC1.S2" }]` (feature `capstone.versions`, planned); the `uses` rule replaced by the A1 `control-set` above; the starter replaced by the song\'s melody and changes (the scaffold\'s `n("0 2 4 2")` is a placeholder and must go); `bpm: [60, 220]`; `song: ["song.sweet-georgia-brown", "song.st-louis-blues"]` read by `GradeContext.songMelody` (carry f4).',
@@ -1253,12 +1247,12 @@ export const A2: UnitSpec = {
           title: "The rubric (contracts §6.6 AC2, as the content lead settled it; content/capstones.ts AC2)",
           lead: "Every rule reads what is heard; the top-voice rule reads chords written note by note.",
           items: [
-            'Required: `custom` `extended-share` `{ harmony: "@chords", minRatio: .6 }` (planned): at least 60% of bars carry a 9th, 11th or 13th. Read from the symbol for a `chord()` line, from the notes for a hand voicing; a rootless hand voicing is read with the root the bass sounds at its onset (grader request: `F♯ A C♯ E` over a D bass is Dmaj9, not F♯m7).',
-            'Required: `swing` `{ track: ["hats", "@drums"], subdivision: 16, ratio: [1.2, 2.4] }` (implemented): swung 16ths, `.swingBy(.2, 8)` is 3:2 (`swingRatio(.2)` = 1.5), `.swingBy(1/3, 8)` 2:1.',
-            'Required: `voice-leading` `{ track: "@chords", maxMovePerVoice: 2, voice: "top", minRatio: .8 }` (planned feature `voice-leading.top`): the highest note of each chord moves 2 half steps or less on at least 80% of the changes. A `voicing()` chords line fails with a message (contracts §6.7 item 1: a dictionary voicing\'s top note is never graded), so the starter\'s chords are note stacks.',
-            'Required: `sounds` `{ contains: ["snd.rhodes"], track: "chords" }` (implemented): the Rhodes plays the chords.',
-            'Suggestion: `custom` `microtiming` `{ track: "snare", direction: "late", minMs: 8, maxMs: 45 }` (planned): the snare sits 8–45 ms behind the beat at the piece\'s tempo. At 76 BPM a bar lasts 3.16 s, so `.late(.006)` is 19 ms (inside) and `.late(1/32)` is 99 ms (a displacement: it fails, and the message says so in milliseconds). `.nudge()` is never accepted (contracts §6.6).',
-            "Brief: `tempo-bpm` 60–90; `bars` ≥ 8.",
+            "Play hand-voiced Rhodes chords on `chords:`. At least 60% of all bars carry a 9th, 11th or 13th on that line. Chords on beats 2 and 4 count. A choir doubling the colour above plain triads still leaves the Rhodes to revise.",
+            "Swing sixteenths on the hi-hat, open or closed. The measured long-to-short ratio can run from 1.2 to 2.4. Try `.swingBy(.2, 8)` for 3:2.",
+            "The highest notes of the hand-written chords move by two half steps or less in at least 80% of changes, including the loop back.",
+            "Write a tune that moves between at least two pitches and enters in three bars or more. Leave space for the band to answer.",
+            "Try placing the snare 8–45 ms late and landing the tune on a 9th, 11th or 13th twice. Both suggestions are optional.",
+            "Write eight bars or more at 60–90 BPM.",
             "Free choice: key, the changes (any chords with 9ths and 11ths; the starter's D major cycle is a suggestion), the voicings (any hand voicing whose top voice moves smoothly), the drums, the melody (any notes; tensions on long notes encouraged, `tensions-used` is a suggestion), the choir or not, the mix.",
           ],
         },
@@ -1356,7 +1350,7 @@ export const A2: UnitSpec = {
         'Fails: the starter\'s chords as `chord("<D^9 Em11 F#m7 Bm9>").voicing()` (top voice not graded: `voice-leading` fails with its message); a voicing whose top leaps on 3 of 4 changes (Dmaj9 top E4, Em11 top A4, F♯m7 top C♯5, Bm9 top D4); triads only (`extended-share` 0%); straight 16th hats (`swing`); the chords on `piano` (`sounds` on chords); the snare at `.late(1/32)` at 76 BPM (the microtiming suggestion fails at 99 ms, the rubric still passes on its required lines); `.nudge()` anywhere (lint: not catalogued).',
       ],
       notes: [
-        "content/capstones.ts AC2 (author: capstones-sound) needs: the starter's chords rewritten as the hand voicings above (the scaffold's `chord(...).voicing()` fails its own top-voice rule); the snare's `.late(1/32)` replaced by `.late(.006)` (1/32 of a bar at 76 BPM is 99 ms: a displacement, not a feel); `sounds` with `track: \"chords\"`; the `microtiming` suggestion; `bars` ≥ 8.",
+        "The release checklist and the grader count extensions over the same full set of bars. Two extended chords followed by six empty bars give 25%. Eight bars of backbeat comping can still carry every colour.",
         "Evaluated: `.swingBy(.2, 8)` on `hh*16` plays the off-16ths at 3/5 of each 8th (ratio 1.5); `lateMs(.006, 76)` = 18.9 ms; `lateMs(1/32, 76)` = 98.7 ms. The voicings' top notes are E4 D4 E4 D4 and every chord's pitch classes spell its symbol (Dmaj9 D F♯ A C♯ E; Em11 E G A B D, the 11th without the 9th; F♯m7 F♯ A C♯ E; Bm9 B F♯ A C♯ D).",
         "`snd.choir` is a START row at AC2.S1 (contracts §3.2): the starter may name it in a comment-free empty line only from AC2.S1 on; it is in the brief's suggestions, never required.",
       ],

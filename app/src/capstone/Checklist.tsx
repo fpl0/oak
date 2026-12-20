@@ -2,30 +2,25 @@
 // before the first check. A suggestion is never a cross. Open rows say what the rubric found and where.
 import { clsx } from "clsx";
 import { Check, Circle, CircleDashed, Loader2 } from "lucide-react";
+import { InlineCodeText } from "../ui/kit/InlineCodeText.tsx";
 import { anchorText, type BarAnchor } from "./anchors.ts";
-import { type ChecklistRow, labelRuns, type Readiness } from "./checklist.ts";
+import type { ChecklistRow, Readiness } from "./checklist.ts";
 import { deviceCountText, deviceRowText } from "./devices.ts";
 import { contrastText, durationText, type RowExtra } from "./wave5.ts";
 
+/** Capitalize a leading lowercase ASCII letter for UI display without mutating grader strings. */
+export function sentenceCase(text: string): string {
+  return /^[a-z]/.test(text) ? text.charAt(0).toUpperCase() + text.slice(1) : text;
+}
+
 export function RuleLabel({ label }: { label: string }) {
-  return (
-    <>
-      {labelRuns(label).map((r, i) =>
-        r.code ? (
-          <code key={i} className="rounded bg-surface-2 px-1 font-mono text-[0.85em]">
-            {r.text}
-          </code>
-        ) : (
-          <span key={i}>{r.text}</span>
-        ),
-      )}
-    </>
-  );
+  return <InlineCodeText text={label} />;
 }
 
 export function Checklist({
   rows,
   ready,
+  sessionReady,
   checking,
   stale,
   onBars,
@@ -33,6 +28,7 @@ export function Checklist({
 }: {
   rows: readonly ChecklistRow[];
   ready: Readiness;
+  sessionReady?: Readiness | null;
   checking: boolean;
   /** The rows describe an earlier version of the code (an edit is being checked). */
   stale: boolean;
@@ -52,10 +48,30 @@ export function Checklist({
         <span className="flex items-center gap-1.5 text-sm text-text-3 tabular-nums" aria-live="polite">
           {checking && <Loader2 aria-hidden className="size-3.5 animate-spin reduced:animate-none" />}
           <span data-testid="req-count">
-            {ready.met} of {ready.required} met
+            {checking && required.every((r) => r.state === "unchecked")
+              ? "Checking…"
+              : `${ready.met} of ${ready.required} met`}
           </span>
         </span>
       </div>
+      {sessionReady && (
+        <p
+          data-testid="session-req-count"
+          className={clsx(
+            "text-sm",
+            sessionReady.ready && !stale ? "font-medium text-accent" : "text-text-2",
+            stale && "opacity-70",
+          )}
+        >
+          {sessionReady.met} of {sessionReady.required} met for this session
+        </p>
+      )}
+      {sessionReady?.practice && (
+        <p data-testid="session-practice" className={clsx("text-sm", stale && "opacity-70")}>
+          <strong>{sessionReady.practice.lead}</strong> {sessionReady.practice.message}{" "}
+          {sessionReady.practice.note}
+        </p>
+      )}
       <ul className={clsx("flex flex-col gap-1", stale && "opacity-70")} aria-busy={checking || undefined}>
         {required.map((r) => (
           <Row key={r.id} row={r} onBars={onBars} extra={extras[r.id]} />
@@ -122,39 +138,47 @@ function Row({
             </span>
           )}
         </p>
-        {(row.detail || row.anchor) && (
-          <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-text-2">
-            {row.anchor &&
-              (onBars ? (
-                <button
-                  type="button"
-                  data-testid="bar-anchor"
-                  onClick={() => row.anchor && onBars(row.anchor.from, row.anchor.to)}
-                  aria-label={`${anchorText(row.anchor)}: show on the roll and the staff`}
-                  className="inline-flex h-5 items-center rounded-full border border-accent-2/50 bg-surface px-1.5 font-mono text-[0.75rem] text-text hover:border-accent hover:text-accent"
-                >
-                  {anchorText(row.anchor)}
-                </button>
-              ) : (
-                <span
-                  data-testid="bar-anchor"
-                  className="inline-flex h-5 items-center rounded-full border border-accent-2/50 bg-surface px-1.5 font-mono text-[0.75rem] text-text"
-                >
-                  {anchorText(row.anchor)}
-                </span>
-              ))}
-            {row.detail &&
-              !row.later &&
-              (extra === undefined ||
-                extra.kind === "section" ||
-                extra.kind === "note" ||
-                extra.kind === "found") && (
+        {(() => {
+          const showDetail =
+            Boolean(row.detail) &&
+            !row.later &&
+            (extra === undefined ||
+              extra.kind === "section" ||
+              extra.kind === "note" ||
+              extra.kind === "found");
+          if (!showDetail && !row.anchor) return null;
+          const detailText =
+            showDetail && row.detail ? (row.required ? row.detail : sentenceCase(row.detail)) : null;
+          return (
+            <p className="mt-0.5 text-text-2">
+              {row.anchor &&
+                (onBars ? (
+                  <button
+                    type="button"
+                    data-testid="bar-anchor"
+                    onClick={() => row.anchor && onBars(row.anchor.from, row.anchor.to)}
+                    aria-label={`${anchorText(row.anchor)}: show on the roll and the staff`}
+                    className="mr-1.5 inline-flex h-5 items-center rounded-full border border-accent-2/50 bg-surface px-1.5 align-middle font-mono text-[0.75rem] text-text hover:border-accent hover:text-accent"
+                  >
+                    {anchorText(row.anchor)}
+                  </button>
+                ) : (
+                  <span
+                    data-testid="bar-anchor"
+                    className="mr-1.5 inline-flex h-5 items-center rounded-full border border-accent-2/50 bg-surface px-1.5 align-middle font-mono text-[0.75rem] text-text"
+                  >
+                    {anchorText(row.anchor)}
+                  </span>
+                ))}
+              {row.anchor && detailText ? " " : null}
+              {detailText && (
                 <span>
-                  <RuleLabel label={row.detail} />
+                  <RuleLabel label={detailText} />
                 </span>
               )}
-          </p>
-        )}
+            </p>
+          );
+        })()}
         {extra && (
           <Extra
             extra={extra}
@@ -176,7 +200,7 @@ function BarChip({
   onBars?: ((from: number, to: number) => void) | undefined;
 }) {
   const cls =
-    "inline-flex h-5 shrink-0 items-center rounded-full border border-accent/40 bg-surface px-1.5 font-mono text-[0.75rem] text-text";
+    "mr-1.5 inline-flex h-5 shrink-0 items-center rounded-full border border-accent/40 bg-surface px-1.5 align-middle font-mono text-[0.75rem] text-text";
   const text = anchor.from === anchor.to ? `Bar ${anchor.from}` : `Bars ${anchor.from}–${anchor.to}`;
   return onBars ? (
     <button
@@ -219,12 +243,12 @@ function Extra({
         ) : null}
         <ul className="flex flex-col gap-1">
           {items.map((it, i) => (
-            <li
-              key={`${i}:${it.text}`}
-              data-ok={it.ok ? "true" : "false"}
-              className="flex flex-wrap items-center gap-1.5 text-text-2"
-            >
-              {it.anchor && <BarChip anchor={it.anchor} onBars={onBars} />}
+            <li key={`${i}:${it.text}`} data-ok={it.ok ? "true" : "false"} className="text-text-2">
+              {it.anchor && (
+                <>
+                  <BarChip anchor={it.anchor} onBars={onBars} />{" "}
+                </>
+              )}
               <span>
                 <RuleLabel label={it.text} />
               </span>
@@ -257,8 +281,12 @@ function Extra({
               <span className="min-w-0 flex-1">
                 <span className={has ? "text-text" : "text-text-2"}>{r.title}</span>
                 <span className="sr-only">{has ? " (found)" : " (not yet)"}</span>
-                <span className="flex flex-wrap items-center gap-1.5 text-[0.8rem] text-text-2">
-                  {has && r.span ? <BarChip anchor={r.span} onBars={onBars} /> : null}
+                <span className="block text-[0.8rem] text-text-2">
+                  {has && r.span ? (
+                    <>
+                      <BarChip anchor={r.span} onBars={onBars} />{" "}
+                    </>
+                  ) : null}
                   <span>{deviceRowText(r)}</span>
                 </span>
               </span>

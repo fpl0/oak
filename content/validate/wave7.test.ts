@@ -154,7 +154,7 @@ describe("every legal interleaving ends at session 270 (contracts §7.6)", () =>
   test("the late order is the default order of the core, then the tracks", () => {
     expect(late.slice(0, 191)).toEqual(registries.syllabus.defaultOrder as SessionId[]);
   });
-  test("You have completed Oak: reached only when every session but the gym slots is done", () => {
+  test("You have completed Oak: reached only when every required session but the gym slots is done", () => {
     const ms = milestones.find((m) => m.id === "ms.28");
     const w = ms?.when as { sessions?: string[]; capstones?: string[] };
     const ends = [
@@ -166,12 +166,21 @@ describe("every legal interleaving ends at session 270 (contracts §7.6)", () =>
     ].map(S);
     const covered = new Set<SessionId>(ends);
     for (const e of ends) for (const b of g.before(e)) covered.add(b);
-    const missing = ALL.filter((id) => !covered.has(id) && !id.startsWith("GYM."));
+    const optionalLessons = new Set<string>(
+      registries.syllabus.units.flatMap((u) =>
+        u.lessons.filter((l) => l.optional).map((l) => l.id as string),
+      ),
+    );
+    const missing = ALL.filter(
+      (id) => !covered.has(id) && !id.startsWith("GYM.") && !optionalLessons.has(id),
+    );
     expect(missing).toEqual([]);
-    // In every order above, the milestone's last condition is met by the course's final non-gym session.
+    // In every order above, the milestone's last condition is met by the course's final required non-gym session.
     for (const order of Object.values(orders)) {
       const last = Math.max(...ends.map((e) => (order ?? []).indexOf(e)));
-      const lastNonGym = (order ?? []).filter((id) => !id.startsWith("GYM.")).at(-1);
+      const lastNonGym = (order ?? [])
+        .filter((id) => !id.startsWith("GYM.") && !optionalLessons.has(id))
+        .at(-1);
       expect((order ?? [])[last]).toBe(lastNonGym as SessionId);
     }
   });

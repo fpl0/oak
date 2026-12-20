@@ -99,6 +99,38 @@ export function ringPoint(
   return { x: c.x + r * Math.cos(a), y: c.y + r * Math.sin(a) };
 }
 
+export const KEY_CIRCLE_DEFAULT_SIZE = 344;
+
+export interface KeyCircleGeometry {
+  size: number;
+  center: { x: number; y: number };
+  outer: number;
+  inner: number;
+  rim: number;
+  bgRadius: number;
+  hubRadius: number;
+  majorDiameter: number;
+  minorDiameter: number;
+  enharmonicDiameter: number;
+}
+
+/** Ring radii and button diameters for `KeyCircle`, sized so rings never overlap or protrude past `size`. */
+export function keyCircleGeometry(size = KEY_CIRCLE_DEFAULT_SIZE): KeyCircleGeometry {
+  const scale = size / KEY_CIRCLE_DEFAULT_SIZE;
+  return {
+    size,
+    center: { x: size / 2, y: size / 2 },
+    outer: size * 0.335,
+    inner: size * 0.215,
+    rim: size * 0.44,
+    bgRadius: size * 0.395,
+    hubRadius: size * 0.145,
+    majorDiameter: Math.round(36 * scale),
+    minorDiameter: Math.round(32 * scale),
+    enharmonicDiameter: Math.round(28 * scale),
+  };
+}
+
 // --- key signatures as written ---------------------------------------------------------------------
 
 /** The accidentals of a value ("F# C#"), in the order placed; unreadable tokens are dropped. */

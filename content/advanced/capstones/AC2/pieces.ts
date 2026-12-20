@@ -49,9 +49,9 @@ export const AC2_MELODY = {
    * Over the D changes, a question and its answer: the 9th held over Dmaj9, the 11th over Em11, the 9th over Bm9;
    * then the same opening a third higher, coming down to the root.
    */
-  d: "<[e5@3 c#5] [a4@2 b4 d5] [c#5@2 a4 e4] [c#5@3 ~] [e5@2 f#5 e5] [a4@2 b4 d5] [e5@2 c#5 a4] [d5@3 ~]>",
+  d: "<[e5@3 c#5] [a4@2 b4 d5] [c#5@2 a4 e4] [c#5@3 ~] [e5@2 f#5 e5] [a4@2 b4 d5] [e5@2 c#5 a4] [b4@3 ~]>",
   /** Over the E♭ changes: the 9th F over E♭maj9, the 11th B♭ over Fm11, the 9th D over Cm9. */
-  eb: "<[f5@3 d5] [bb4@2 c5 eb5] [d5@2 bb4 f4] [d5@3 ~] [f5@2 g5 f5] [bb4@2 c5 eb5] [f5@2 d5 bb4] [eb5@3 ~]>",
+  eb: "<[f5@3 d5] [bb4@2 c5 eb5] [d5@2 bb4 f4] [d5@3 ~] [f5@2 g5 f5] [bb4@2 c5 eb5] [f5@2 d5 bb4] [c5@3 ~]>",
 };
 
 export interface Ac2Parts {
@@ -68,7 +68,7 @@ export interface Ac2Parts {
   mel?: string | null;
 }
 
-export const AC2_KICK = 'kick: s("bd ~ ~ [~ bd] ~ ~ bd ~")';
+export const AC2_KICK = 'kick: s("bd ~ ~ [~ bd] ~ ~ bd ~").swingBy(.2, 8)';
 export const AC2_SNARE = 'snare: s("~ sd ~ sd").late(.006)';
 export const AC2_HATS = 'hats: s("hh*16").swingBy(.2, 8).gain(.4)';
 
@@ -93,10 +93,20 @@ export function ac2(p: Ac2Parts = {}): string {
 /** The pieces the brief's tests grade (content/capstones.ts AC2). */
 export const AC2_PIECES = {
   template: AC2_TEMPLATE,
+  offbeat: ac2({ chords: `chords: note("${AC2_VOICINGS}").struct("~ x ~ x").s("rhodes").gain(.6)` }),
+  twoBars: ac2({ chords: 'chords: note("<[d3,f#3,a3,c#4,e4] [e3,g3,a3,b3,d4] ~!6>").s("rhodes").gain(.6)' }),
+  choirColour: ac2({
+    chords: 'chords: note("<[d3,f#3,a3] [e3,g3,b3] [f#3,a3,c#4] [d3,f#3,b3]>").s("rhodes").gain(.6)',
+    pad: 'pad: note("<[d3,f#3,a3,c#4,e4] [e3,g3,a3,b3,d4] [f#3,a3,c#4,e4] [f#3,a3,b3,c#4,d4]>").s("choir")',
+  }),
+  sparse: ac2({ mel: 'mel: note("<~ [e5@3 c#5] ~ ~ b4 ~ ~ c#5>").s("vibes")' }),
+  onlyOne: ac2({ mel: 'mel: note("<e5 ~!7>").s("vibes")' }),
+  unison: ac2({ mel: 'mel: note("<e5 e5 e5 [e5 e5] e5 e5 e5 [e5 ~]>").s("vibes")' }),
+  drumSwap: ac2({ hats: 'hats: s("bd*16").swingBy(.2,8)' }),
   // One passing piece per shipped flavour: a flavour never changes the rubric.
   /** jazz-soul: brushes on the jazz kit, upright, the Rhodes with a quiet choir behind it, vibes on the tune. */
   jazzSoul: ac2({
-    kick: 'kick: s("bd ~ ~ [~ bd] ~ ~ bd ~").bank("jazzkit")',
+    kick: 'kick: s("bd ~ ~ [~ bd] ~ ~ bd ~").bank("jazzkit").swingBy(.2, 8)',
     snare: 'snare: s("~ sd ~ sd").bank("jazzkit").late(.006)',
     hats: 'hats: s("hh*16").bank("jazzkit").swingBy(.2, 8).gain(.35)',
     pad: AC2_CHOIR,
@@ -108,11 +118,12 @@ export const AC2_PIECES = {
     snare: 'snare: s("~ sd ~ sd").bank("RolandTR909").late(.005)',
     hats: 'hats: s("hh*16").bank("RolandTR909").swingBy(.2, 8).gain(.35)',
     bass: 'bass: note("<[d2 ~ d2 ~] [e2 ~ ~ e2] [f#2 ~ f#2 ~] [b1 ~ ~ b1]>").s("fingerbass")',
-    pad: 'keys: note("<[~ f#4 ~ a4] [~ g4 ~ b4] [~ a4 ~ c#5] [~ f#4 ~ d5]>").s("clav").gain(.3)',
+    pad: 'keys: note("<[~ f#4 ~ a4] [~ g4 ~ b4] [~ a4 ~ c#5] [~ f#4 ~ b4]>").s("clav").gain(.3)',
   }),
   /** pop: the learner's own changes in E♭, hand-voiced, a lighter swing, piano on the tune. */
   pop: ac2({
     bpm: 72,
+    kick: 'kick: s("bd ~ ~ [~ bd] ~ ~ bd ~").swingBy(.15, 8)',
     hats: 'hats: s("hh*16").swingBy(.15, 8).gain(.4)',
     chords: `chords: note("${AC2_VOICINGS_EB}").s("rhodes").gain(.7)`,
     bass: `bass: note("${AC2_BASS_EB}").s("fingerbass")`,
@@ -121,6 +132,7 @@ export const AC2_PIECES = {
   /** indie: the same E♭ changes, a clean guitar on the tune, the choir wide behind, a heavier swing. */
   indie: ac2({
     bpm: 84,
+    kick: 'kick: s("bd ~ ~ [~ bd] ~ ~ bd ~").swingBy(1/3, 8)',
     hats: 'hats: s("hh*16").swingBy(1/3, 8).gain(.35)',
     chords: `chords: note("${AC2_VOICINGS_EB}").s("rhodes").gain(.6)`,
     bass: `bass: note("${AC2_BASS_EB}").s("upright")`,
@@ -131,7 +143,7 @@ export const AC2_PIECES = {
   minimal: [AC2_TEMPLATE, AC2_HATS, `mel: note("${AC2_MELODY.d}").s("piano")`].join("\n"),
   /**
    * Beyond the brief, at 66: the second time round, bar 8 turns to E9sus4 (E F♯ A D, the 9th inside, top D4 held)
-   * on its last two beats, a melody that climbs to the 13th, and the choir.
+   * on its last two beats, a melody that climbs to the 9th and 11th, and the choir.
    */
   beyond: ac2({
     bpm: 66,
@@ -139,7 +151,7 @@ export const AC2_PIECES = {
       'chords: note("<[d3,f#3,a3,c#4,e4] [e3,g3,a3,b3,d4] [f#3,a3,c#4,e4] [b2,f#3,a3,c#4,d4] [d3,f#3,a3,c#4,e4] [e3,g3,a3,b3,d4] [f#3,a3,c#4,e4] [[b2,f#3,a3,c#4,d4] [e3,f#3,a3,d4]]>").s("rhodes").gain(.7)',
     bass: 'bass: note("<d2 e2 f#2 b1 d2 e2 f#2 [b1 e2]>").s("upright")',
     pad: AC2_CHOIR,
-    mel: 'mel: note("<[e5@3 c#5] [a4@2 b4 d5] [c#5@2 a4 e4] [c#5@3 ~] [e5@3 f#5] [a5@2 g5 f#5] [e5@2 c#5 a4] [d5@2 f#5@2]>").s("vibes").gain(.8)',
+    mel: 'mel: note("<[e5@3 c#5] [a4@2 b4 d5] [c#5@2 a4 e4] [c#5@3 ~] [e5@3 f#5] [a5@2 g5 f#5] [e5@2 c#5 a4] [b4@2 f#5@2]>").s("vibes").gain(.8)',
   }),
 
   // Known-wrong pieces, one per required rule (the other rules hold).

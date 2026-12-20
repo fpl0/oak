@@ -14,10 +14,32 @@ import type {
 } from "@oak/content-kit";
 import type { PitchFrame, SungResult } from "@oak/pitch";
 import { createContext, type ReactNode, useContext } from "react";
+import { interruptListeningPlan, stopListeningPlan } from "../lib/listening-plan.ts";
+import { getClickVolume } from "../lib/settings.ts";
 import type { WorkbenchModel } from "../workbench/model.ts";
 import type { ChordStyle } from "./jazz.ts";
 import type { Hit, LaneSetup } from "./rhythm7.ts";
 import type { SingNote } from "./sing.ts";
+
+/** One scheduled note or chord event for `AnswerAudio.playEvents`. */
+export interface ScheduledNoteEvent {
+  at: number;
+  dur: number;
+  midis: readonly number[];
+  sound?: string;
+}
+
+/** Handle returned by `AnswerAudio.playEvents` for AudioContext visual sync and cancellation. */
+export interface ScheduledPlayback {
+  /** AudioContext time when `at = 0` begins sounding. */
+  startTime: number;
+  /** Shared AudioContext clock for rAF playhead sync. */
+  ctx: AudioContext;
+  /** Resolves when playback completes or is stopped. */
+  done: Promise<void>;
+  /** Stops pending scheduled events; pass `true` to also silence ringing notes. */
+  stop(silence?: boolean): void;
+}
 
 /** Sound for the widgets: the app's one adapter by default (`app/src/lib/oak.ts`). */
 export interface AnswerAudio {
@@ -25,19 +47,45 @@ export interface AnswerAudio {
   context(): Promise<AudioContext>;
   /** One note or a chord now: piano keys, degree pads. */
   playNote(midi: number | readonly number[], o?: { sound?: string; dur?: number }): void;
-  /** A metronome click at an AudioContext time (`accent` on the downbeat). */
-  click(at: number, accent?: boolean): void;
+  /** A metronome click at an AudioContext time (`accent` on the downbeat). Returns a cancel callback when supported. */
+  click(at: number, accent?: boolean): undefined | (() => void);
+  /** Warm the click before the cue. Once the mic is open, start the whole count and return its audio time. */
+  prepareCountIn?(
+    beats: number,
+    beatSec: number,
+  ): Promise<(signal: AbortSignal, interrupted: () => void) => number>;
   /**
    * A singing reference (`@oak/strudel/reference`): home, or the chords that set it, the same sound every sung
    * trial hears. Optional: a host without it gets the piano through `playNote`.
    */
-  reference?(kind: "tonic" | "cadence", tonicMidi: number, mode?: "major" | "minor"): void;
+  reference?(
+    kind: "tonic" | "cadence",
+    tonicMidi: number,
+    mode?: "major" | "minor",
+  ): undefined | (() => void);
   /**
    * Wave 7: a short pattern of drum hits now (seconds from now), for the widgets that play what the learner set:
    * the swing and lay-back sliders, a grouping's accents, a Euclidean ring, a clave. Optional: a host without it
    * gets clicks through `click`.
    */
-  hits?(hits: readonly Hit[]): void;
+  hits?(hits: readonly Hit[]): undefined | (() => void);
+  /**
+   * Schedules a sequence of notes/chords on the AudioContext clock (`oak.playEvents`), returning timing info for
+   * visual playhead sync and a `stop(silence?)` handle. Optional: hosts without it fall back to `playNote` timers.
+   */
+  playEvents?(
+    events: readonly ScheduledNoteEvent[],
+    durationSec: number,
+    opts?: { onStop?: () => void },
+  ): Promise<ScheduledPlayback | null>;
+  /**
+   * Claim exclusive playback on the shared audio coordinator (stopping any active listening plan or player).
+   * Returns a release callback; pass `true` to also silence ringing notes on an explicit user stop.
+   */
+  claimPlayback?(
+    id: string,
+    onStop: () => void,
+  ): Promise<((silence?: boolean) => void) | null> | ((silence?: boolean) => void) | null;
 }
 
 /** A tap take (contracts §8.4, ux §4.4). Targets are drawn only after an attempt (feedback not idle). */
@@ -52,6 +100,11 @@ export interface TapEnv {
    */
   stepsPerBeat?: number;
   /**
+   * Bar-wide even slot count on the pad (e.g. 6 for a 3:2 polyrhythm in 4/4, counted "1 2 3 4 5 6"). Preserves
+   * `beatsPerBar` for bar duration and count-in clicks while overriding the subdivision grid.
+   */
+  slotsPerBar?: number;
+  /**
    * Wave 6 (U13.L04, contracts §6.9): the meter of the take. In a compound meter (6/8, 9/8, 12/8) the beat is the
    * dotted quarter: `bpm` counts that beat, the count-in clicks it, and the pad draws each beat in three, counted
    * "1 la li". Wins over `beatsPerBar`.
@@ -61,6 +114,10 @@ export interface TapEnv {
   targetWord?: "beat" | "hit";
   /** Count-in bars before bar 1 (default 1). Ignored when `start` is given. */
   countInBars?: 0 | 1 | 2;
+  /** Opening bars of music before the learner joins, after the count-in. */
+  listenBars?: number;
+  /** Name the sound to copy when a drawn echo plays over a guide beat. */
+  echoSound?: string;
   /** F/J two-voice taps (kick/snare) instead of Space. */
   twoVoices?: boolean;
   /** Target onsets in bars from the take's start (shown after the attempt; `tapReport` grades against them). */
@@ -70,6 +127,8 @@ export interface TapEnv {
    * the widget plays a count-in click itself.
    */
   start?: () => Promise<number>;
+  /** Stops an active host-started tap stimulus and count-in immediately. */
+  stop?: () => void;
   /** Showing a stored take (`value` holds its taps): the clock time of its bar 1. */
   startAt?: number;
   /** Every finished take, with the clock time of bar 1, so the host can grade it (`tapReport`). */
@@ -104,6 +163,8 @@ export interface SingTake {
   pitchFrames?: readonly PitchFrame[];
 }
 
+export type SingPreparation = { state: "loading" } | { state: "failed" | "empty"; retry(): void };
+
 /** A sing take (contracts §8.1, ux §4.3). */
 export interface SingEnv {
   /** Notes relative to the take's start; the widget fits them into the learner's comfort range. */
@@ -116,7 +177,7 @@ export interface SingEnv {
   /** Seconds between pressing Sing and the first note's window (default 1). */
   leadIn?: number;
   /** Plays the reference (tonic, target) before the take; resolves when it has finished. */
-  playCue?: () => Promise<void>;
+  playCue?: (signal: AbortSignal) => Promise<void>;
   /**
    * Wave 3: what the lane prints under each target (contracts §8.3, `VoiceState.labels`): numbers until U03.L08,
    * then number and syllable. Default numbers.
@@ -130,11 +191,27 @@ export interface SingEnv {
    * Wave 3: the reference the learner can ask for before singing: home (the tonic, MIDI) and, with `chords`, a
    * few chords that set it (I IV V I). The take's notes are in this key.
    */
-  reference?: { tonic: number; mode?: "major" | "minor"; chords?: boolean };
+  reference?: {
+    tonic: number;
+    mode?: "major" | "minor";
+    chords?: boolean;
+    /** A single authored tonic chord, so a replay preserves the mode. */
+    tonicChord?: readonly number[];
+    /** The learner finds the tonic in a loop. Only offer Home after the attempt. */
+    findHome?: boolean;
+  };
   /** "Quiet mode": listen and self-check instead (contracts §8.5). */
   onQuietEvidence?: (evidence: QuietEvidence) => void;
-  /** Plays the target notes for the Quiet-mode self-check. */
-  playTarget?: () => void;
+  /** Automatic comparison after sight singing does not spend a learner replay. */
+  playTarget?: (signal: AbortSignal, automatic?: boolean) => Promise<void>;
+  /** A cue-only replay gives the key or a starting note, leaving the response to the learner. */
+  cueLabel?: string;
+  /** Captured pitches in the exercise rhythm, timed from the response downbeat. */
+  playPitches?: (notes: readonly SingNote[], signal: AbortSignal) => Promise<void>;
+  /** The lesson supplies a shared introduction and names each call. */
+  quietSet?: boolean;
+  /** Called when the widget switches between live singing and its local quiet self-check ("Can't sing now"). */
+  onQuietChange?: (quiet: boolean) => void;
   /** Every finished take (the widget's value is its per-note summary). */
   onTake?: (take: SingTake) => void;
 }
@@ -203,6 +280,8 @@ export interface HarmonyEnv {
    * glyphs (∆ – ø °). The jazz chord entry shows the other style beside it either way.
    */
   chordStyle?: ChordStyle;
+  /** First displayed bar of a chart excerpt. Answers and marks remain chart-relative. */
+  firstBar?: number;
   /**
    * Wave 7 (J2–J5): the numeral palette offers the jazz row (II7 VI7 III7, the tritone sub ♭II7, the backdoor
    * iv7 ♭VII7, iiø7) and draws ii–V brackets over the learner's numerals.
@@ -253,12 +332,25 @@ export interface SliderEnv {
 }
 
 export interface AnswerEnv {
+  /** The lesson already announces a successful answer in its own live region. */
+  hostAnnouncesPass?: boolean;
+  /** A host with its own persistent verdict region supplies the widget's
+   * description there, including corrections and reveals. */
+  hostVerdictId?: string;
+  /** Plain text of the question already printed by the host, if any. */
+  hostQuestion?: string;
+  /** How many separate names belong in this one text box. */
+  textParts?: number;
+  /** A keyboard naming task asks only for the pitch class. */
+  nameKey?: boolean;
   profile?: LearnerProfile;
   /** Quiet mode for today, or no usable microphone. */
   quiet?: boolean;
   audio?: AnswerAudio;
   tap?: TapEnv;
   sing?: SingEnv;
+  /** While authored music is being read, or if the learner needs to retry that read. */
+  singPreparation?: SingPreparation;
   /** Hum-to-predict: how long the hum window lasts (default 2 bars at the given tempo, or 6 s). */
   hum?: { seconds?: number; play?: () => void };
   /**
@@ -336,10 +428,10 @@ export interface AnswerEnv {
    * What Enter does to the answer, as a verb for the key hints: "check" (default), or "save" in a checkpoint,
    * which stores the answer without grading it.
    */
-  submitVerb?: "check" | "save";
+  submitVerb?: "check" | "save" | "lock in my guess";
   /**
    * The host grades a complete pick at once (a drill's single-choice pad, `AUTO_SUBMIT_KINDS`): there is no
-   * Check step, so the key hints say a digit answers and leave out the Enter hint.
+   * Check step. A digit answers, and pads with arrow browsing can activate the focused button.
    */
   autoSubmit?: boolean;
 }
@@ -354,8 +446,8 @@ export function useAnswerEnv(): AnswerEnv {
   return useContext(EnvContext);
 }
 
-/** The verb of the Enter key hint ("check", or "save" in a checkpoint). */
-export function useSubmitVerb(): "check" | "save" {
+/** The action taken by Enter on this exercise. */
+export function useSubmitVerb(): NonNullable<AnswerEnv["submitVerb"]> {
   return useContext(EnvContext).submitVerb ?? "check";
 }
 
@@ -376,6 +468,9 @@ export const NEUTRAL_PROFILE: LearnerProfile = {
   quiet: false,
 };
 
+let activeHitsStop: (() => void) | null = null;
+let activeReferenceStop: (() => void) | null = null;
+
 /** The app's adapter as `AnswerAudio`. Loaded lazily: Strudel is heavy and starts on a gesture. */
 export const appAudio: AnswerAudio = {
   async context() {
@@ -390,39 +485,182 @@ export const appAudio: AnswerAudio = {
     });
   },
   hits(hits) {
+    activeHitsStop?.();
+    let cancelled = false;
+    let handle: { stop(): void } | null = null;
+    const stop = () => {
+      if (cancelled) return;
+      cancelled = true;
+      handle?.stop();
+      handle = null;
+      if (activeHitsStop === stop) activeHitsStop = null;
+    };
+    activeHitsStop = stop;
     void import("../lib/oak.ts").then(async ({ getOak }) => {
+      if (cancelled) return;
       const oak = await getOak();
+      if (cancelled) return;
       const end = hits.reduce((m, h) => Math.max(m, h.at), 0) + 0.3;
-      oak.playEvents(
+      const h = oak.playEvents(
         {
-          events: hits.map((h) => ({ at: h.at, dur: 0.1, value: { s: h.s, gain: h.gain } })),
+          events: hits.map((hit) => ({ at: hit.at, dur: 0.1, value: { s: hit.s, gain: hit.gain } })),
           durationSec: end,
-          preload: [...new Set(hits.map((h) => h.s))],
+          preload: [...new Set(hits.map((hit) => hit.s))],
         },
         { exclusive: false },
       );
+      if (cancelled) {
+        h.stop();
+        return;
+      }
+      handle = h;
+      void h.done.then(() => {
+        if (activeHitsStop === stop) activeHitsStop = null;
+      });
     });
+    return stop;
+  },
+  async prepareCountIn(beats, beatSec) {
+    const { getOak } = await import("../lib/oak.ts");
+    const oak = await getOak();
+    if (!(await oak.unlock())) throw new Error("Audio is suspended");
+    const report = await oak.preload({ sounds: [{ s: "rim" }] });
+    if (report.missing.length) throw new Error("The count-in sound is unavailable");
+    return (signal, interrupted) => {
+      signal.throwIfAborted();
+      interruptListeningPlan(oak);
+      const clickVol = getClickVolume();
+      const handle = oak.playEvents(
+        {
+          events: Array.from({ length: beats }, (_, i) => ({
+            at: i * beatSec,
+            dur: 0.05,
+            value: { s: "rim", gain: (i === 0 ? 0.9 : 0.55) * clickVol },
+          })),
+          durationSec: beats * beatSec,
+          preload: ["rim"],
+        },
+        { at: oak.ctx.currentTime + 0.12 },
+      );
+      const stop = stopListeningPlan(oak, handle);
+      signal.addEventListener("abort", stop, { once: true });
+      void handle.done.then(() => {
+        signal.removeEventListener("abort", stop);
+        if (handle.interrupted && !signal.aborted) interrupted();
+      });
+      return handle.startTime;
+    };
   },
   click(at, accent = false) {
+    let cancelled = false;
+    let handle: { stop(): void } | null = null;
     void import("../lib/oak.ts").then(async ({ getOak }) => {
+      if (cancelled) return;
       const oak = await getOak();
-      oak.playEvents(
+      if (cancelled) return;
+      const h = oak.playEvents(
         {
-          events: [{ at: 0, dur: 0.05, value: { s: "rim", gain: accent ? 0.9 : 0.55 } }],
+          events: [{ at: 0, dur: 0.05, value: { s: "rim", gain: (accent ? 0.9 : 0.55) * getClickVolume() } }],
           durationSec: 0.1,
           preload: ["rim"],
         },
         { at, exclusive: false },
       );
+      if (cancelled) {
+        h.stop();
+        return;
+      }
+      handle = h;
     });
+    return () => {
+      if (cancelled) return;
+      cancelled = true;
+      handle?.stop();
+      handle = null;
+    };
   },
   reference(kind, tonicMidi, mode = "major") {
+    activeReferenceStop?.();
+    let cancelled = false;
+    let handle: { stop(): void } | null = null;
+    const stop = () => {
+      if (cancelled) return;
+      cancelled = true;
+      handle?.stop();
+      handle = null;
+      if (activeReferenceStop === stop) activeReferenceStop = null;
+    };
+    activeReferenceStop = stop;
     void Promise.all([import("../lib/oak.ts"), import("@oak/strudel/reference")]).then(
       async ([{ getOak }, ref]) => {
+        if (cancelled) return;
         const oak = await getOak();
+        if (cancelled) return;
         const plan = kind === "tonic" ? ref.tonicPlan(tonicMidi) : ref.cadencePlan(tonicMidi, { mode });
-        oak.playEvents(plan, { exclusive: false });
+        const h = oak.playEvents(plan, { exclusive: false });
+        if (cancelled) {
+          h.stop();
+          return;
+        }
+        handle = h;
+        void h.done.then(() => {
+          if (activeReferenceStop === stop) activeReferenceStop = null;
+        });
       },
     );
+    return stop;
+  },
+  async playEvents(events, durationSec, opts = {}) {
+    const { getOak } = await import("../lib/oak.ts");
+    const oak = await getOak();
+    if (!(await oak.unlock())) return null;
+    const sounds = [...new Set(events.map((e) => e.sound ?? "piano"))];
+    const planEvents = events.flatMap((e) =>
+      e.midis.map((midi) => ({
+        at: e.at,
+        dur: e.dur,
+        value: { s: e.sound ?? "piano", note: midi },
+      })),
+    );
+    if (sounds.length > 0) await oak.preload({ sounds: sounds.map((s) => ({ s })) });
+    interruptListeningPlan(oak);
+    const handle = oak.playEvents(
+      {
+        events: planEvents,
+        durationSec,
+        preload: sounds,
+      },
+      { at: oak.ctx.currentTime + 0.08, exclusive: true },
+    );
+    const stopListening = stopListeningPlan(oak, handle, { trackRelease: true });
+    let stopped = false;
+    const stop = (silence = false) => {
+      if (stopped) return;
+      stopped = true;
+      if (silence) stopListening();
+      else handle.stop();
+    };
+    void handle.done.then(() => {
+      if (!stopped && handle.interrupted) opts.onStop?.();
+    });
+    return {
+      startTime: handle.startTime,
+      ctx: oak.ctx,
+      done: handle.done,
+      stop,
+    };
+  },
+  claimPlayback(id, onStop) {
+    return import("../lib/oak.ts").then(({ peekOak }) => {
+      const oak = peekOak();
+      if (!oak) return null;
+      interruptListeningPlan(oak);
+      const release = oak.coordinator.claim({ id, kind: "external", stop: onStop });
+      return (silence = false) => {
+        const active = oak.coordinator.get().activeId === id;
+        release();
+        if (silence && active) oak.stopAll();
+      };
+    });
   },
 };

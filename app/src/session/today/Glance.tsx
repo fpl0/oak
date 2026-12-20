@@ -2,11 +2,12 @@
 // slots, the last sketch and Claude's one-line note. Each card renders its own loading and empty state and links
 // out to the full surface.
 
-import type { NextUnlock } from "@oak/api";
+import type { NextUnlock, SideLessons } from "@oak/api";
 import { ALBUM_SIDES } from "@oak/api";
 import { Link } from "@tanstack/react-router";
 import { clsx } from "clsx";
 import { Disc3, Sprout } from "lucide-react";
+import { lazy, Suspense } from "react";
 import { TrackCover } from "../../album/TrackCover.tsx";
 import { useContent } from "../../lib/content.ts";
 import { useAlbum, useBootstrap, useCourseProgress, useNextUnlocks, useSketches } from "../../lib/queries.ts";
@@ -14,6 +15,8 @@ import { useMediaQuery } from "../../lib/use-media.ts";
 import { OakGlance as MapGlance } from "../../map/index.ts";
 import { takeStepsOf } from "../../song/AlbumSongs.tsx";
 import { useUnitSongs } from "../../song/hooks.ts";
+import { songTracksOf } from "../../song/surfaces-model.ts";
+import { shownConcept } from "../../toolbox/label.ts";
 import { AcornIcon, LeafIcon, RingIcon } from "../../ui/icons/index.tsx";
 import { Card, Skeleton } from "../../ui/kit/basics.tsx";
 import { capstoneDayTitle } from "../capstone-day.ts";
@@ -66,29 +69,31 @@ export function NextUnlockCard() {
   return (
     <Card className="p-4" data-testid="next-unlock">
       <CardTitle icon={<AcornIcon size={16} />}>Next unlock</CardTitle>
-      {pending ? (
+      {pending || (first && content.isPending) ? (
         <Skeleton className="h-10 w-full" />
-      ) : first ? (
+      ) : first && !label ? (
+        <Link to="/toolbox" className="text-sm text-link">
+          See the tools on your path
+        </Link>
+      ) : first && tool && label ? (
         <div className="flex flex-col gap-1">
           <p data-testid="goal-gradient">
             {grantedUnwritten
               ? `Arrives with ${unitTitleOf(content.data?.syllabus ?? null, first.grantedBy)}, which is still being written: `
               : goalGradient(first, "")}
-            {label?.mono === false ? (
+            {!label.mono ? (
               <span className="font-medium">{label.text}</span>
             ) : (
-              <code className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-sm">
-                {label?.text ?? first.itemId}
-              </code>
+              <code className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-sm">{label.text}</code>
             )}
           </p>
-          {tool?.concept && <p className="text-sm text-text-2">{tool.concept}</p>}
+          {shownConcept(tool) && <p className="text-sm text-text-2">{shownConcept(tool)}</p>}
           <Link
             to="/toolbox/$toolId"
             params={{ toolId: first.itemId }}
             className="text-sm text-link underline-offset-2 hover:underline"
           >
-            Hear what it does
+            {tool.kind === "feature" || tool.kind === "lens" ? "See how it works" : "Hear what it does"}
           </Link>
         </div>
       ) : (
@@ -132,12 +137,23 @@ export function SongReadyCard() {
 }
 
 /** The Oak in miniature (the map's thumbnail, ux §1.4): every leaf in the strand × unit grid, shaded by freshness. */
-export function OakGlanceCard() {
+export function OakGlanceCard({ sideLessons }: { sideLessons?: SideLessons | undefined }) {
   const wide = useMediaQuery("(min-width: 1400px)");
+  const taken = sideLessons?.items.filter((s) => s.status === "done").length ?? 0;
   return (
     <Card className="p-4">
       <CardTitle icon={<LeafIcon size={16} />}>The Oak</CardTitle>
       <MapGlance width={wide ? 240 : 180} />
+      {sideLessons?.open && (
+        <Link
+          to="/oak"
+          search={{ view: "course" }}
+          hash="unit-A1"
+          className="mt-2 inline-block text-sm text-link underline-offset-2 hover:underline"
+        >
+          {taken ? `Sound side lessons · ${taken} taken` : "Explore sound side lessons"}
+        </Link>
+      )}
     </Card>
   );
 }
@@ -145,6 +161,10 @@ export function OakGlanceCard() {
 /** The album's slots around where the learner is: the last ones filled and the next one to fill (Side A). */
 export function AlbumStrip() {
   const album = useAlbum();
+  const songs = useUnitSongs();
+  const other = album.data?.tracks
+    .filter((t) => t.capstoneId === null)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
   const content = useContent();
   const course = useCourseProgress();
   const released = new Set((album.data?.tracks ?? []).map((t) => t.capstoneId as string | null));
@@ -167,7 +187,28 @@ export function AlbumStrip() {
         <Skeleton className="h-16 w-full" />
       ) : (
         <>
-          <ul className="flex gap-3">
+          {other && (
+            <Link
+              to="/album/$trackId"
+              params={{ trackId: other.id }}
+              className="mb-3 flex items-center gap-2 hover:underline"
+              data-testid="album-other-track"
+            >
+              <TrackCover track={other} size={40} />
+              <span className="min-w-0">
+                <span className="block text-xs text-text-3">
+                  {!songs.data
+                    ? "Released"
+                    : songTracksOf(songs.data.items).has(other.id)
+                      ? "Unit song"
+                      : "B-side"}
+                </span>
+                <span className="block truncate text-sm font-medium">{other.title}</span>
+              </span>
+            </Link>
+          )}
+          {other && <p className="mb-1.5 text-xs text-text-3">Capstone tracks</p>}
+          <ul className="flex gap-3" aria-label="Capstone tracks">
             {slots.map((c) => {
               const track = album.data?.tracks.find((t) => t.capstoneId === c.id);
               const status = course.data?.capstones.find((s) => s.capstoneId === c.id)?.status ?? "locked";
@@ -208,7 +249,7 @@ export function AlbumStrip() {
             to="/album"
             className="mt-2 inline-block text-sm text-link underline-offset-2 hover:underline"
           >
-            {album.data?.tracks.length ? "Open the album" : "Your capstones become its tracks"}
+            Open the album
           </Link>
         </>
       )}
@@ -216,25 +257,28 @@ export function AlbumStrip() {
   );
 }
 
+const SketchPreview = lazy(() => import("../SketchPreview.tsx"));
+
 export function LastSketchCard() {
   const sketches = useSketches();
   const last = sketches.data?.items[0];
+  if (!last) return null;
+  const displayTitle = last.title.trim() || "Your last sketch";
+  const fallback = (
+    <Link
+      to="/studio/$sketchId"
+      params={{ sketchId: last.id }}
+      className="font-medium text-link underline-offset-2 hover:underline [overflow-wrap:anywhere]"
+    >
+      {displayTitle}
+    </Link>
+  );
   return (
     <Card className="p-4" data-testid="last-sketch">
       <CardTitle icon={<Sprout aria-hidden className="size-4" />}>Last sketch</CardTitle>
-      {sketches.isPending ? (
-        <Skeleton className="h-5 w-32" />
-      ) : last ? (
-        <Link
-          to="/studio/$sketchId"
-          params={{ sketchId: last.id }}
-          className="text-link underline-offset-2 hover:underline"
-        >
-          {last.title}
-        </Link>
-      ) : (
-        <p className="text-sm text-text-2">Your sketchbook fills up one session at a time.</p>
-      )}
+      <Suspense fallback={fallback}>
+        <SketchPreview key={last.id} id={last.id} title={displayTitle} />
+      </Suspense>
     </Card>
   );
 }

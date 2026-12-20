@@ -360,8 +360,8 @@ export const rhythmFns = defineFns([
     kind: "method",
     signature: ".late(1/16)",
     explanation:
-      "Moves a part later by a part of a bar. A small amount such as 1/32 gives a laid-back feel that the checker can see.",
-    example: ex(96, 'snare: s("~ sd ~ sd").late(1/32)', 'kick: s("bd ~ bd ~")'),
+      "Moves a part later by a fraction of a bar. A tiny amount such as .01 (about 25 ms at 96 BPM) gives a laid-back feel without changing the rhythm.",
+    example: ex(96, 'snare: s("~ sd ~ sd").late(.01)', 'kick: s("bd ~ bd ~")'),
     gotchas: ['.late("1/16") with quotes does not shift at all.'],
   },
   {

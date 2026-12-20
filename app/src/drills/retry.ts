@@ -3,7 +3,9 @@
 // learner answer the same card again and see the verdict, and posts nothing. And what the drill runner's result
 // row shows: the identity of the result on screen (the kit moves the focus when it changes) and its one line.
 // Pure: unit-tested in retry.test.ts.
+import type { SrsReviewRequest } from "@oak/api";
 import { retryLine } from "../lib/retry.ts";
+import { FACT_SITTINGS_KEY } from "./review-storage.ts";
 
 export type FactPhase = "asking" | "right" | "wrong" | "flipped";
 
@@ -60,12 +62,18 @@ export function factStep(s: FactCardState, e: FactEvent): { state: FactCardState
 export interface FactFirst {
   correct: boolean;
   revealed: boolean;
+  rtMs?: number;
+  /** The result on screen can be a practice try. Only Next/Finish marks the card done. */
+  position?: Pick<FactCardState, "phase" | "tries"> | "done";
+  /** A page reload may interrupt confirmation. Retry only the original request, never a practice answer. */
+  pending?: SrsReviewRequest;
+  closed?: boolean;
 }
 
 /**
  * The cards of one sitting (a warm-up item: its id carries the day) that already have their one review. It
- * outlives the page, because the session resumes a warm-up item after a reload — and the fact set with it, from
- * its first card — and a second tab runs its own: without it the same card would be rated (and counted for the
+ * outlives the page, because the session resumes a warm-up item after a reload
+ * and a second tab runs its own: without it the same card would be rated (and counted for the
  * streak's review set) again by a later answer of the same sitting. Kept in the browser's storage (per learner,
  * this machine); when storage is unavailable it lives as long as the page.
  */
@@ -74,8 +82,43 @@ export interface FactSitting {
   record(cardId: string, first: FactFirst): void;
 }
 
+/** Rebuild the score from first answers, never a later practice verdict.
+ * A legacy confirmed receipt has no position. Resume past it, but let a
+ * learner retry an interrupted save before moving to the next card. */
+export function factResume(sitting: FactSitting, cardIds: readonly string[]) {
+  const results: { cardId: string; correct: boolean; revealed: boolean; rtMs: number }[] = [];
+  let unconfirmed = 0;
+  let index = cardIds.length;
+  let fact = FACT_START;
+  for (const [i, id] of cardIds.entries()) {
+    const first = sitting.first(id);
+    if (!first) {
+      if (index === cardIds.length) index = i;
+      continue;
+    }
+    const { correct, revealed, position, rtMs } = first;
+    const unresolved = first.pending || first.closed;
+    if (unresolved) unconfirmed++;
+    results.push({ cardId: id, correct, revealed, rtMs: rtMs ?? first.pending?.outcome?.medianRtMs ?? 0 });
+    if (index !== cardIds.length || position === "done" || (!position && !unresolved)) continue;
+    index = i;
+    const retry = position && Number.isSafeInteger(position.tries) && position.tries > 0;
+    const phase =
+      retry && ["asking", "right", "wrong", "flipped"].includes(position.phase)
+        ? position.phase
+        : revealed
+          ? "flipped"
+          : correct
+            ? "right"
+            : "wrong";
+    fact = { recorded: true, phase, tries: retry ? position.tries : 0 };
+  }
+  return { index, fact, results, unconfirmed };
+}
+
 /** Storage key, and how many sittings it keeps (the newest). */
-export const FACT_SITTINGS_KEY = "oak.facts.sittings";
+export { FACT_SITTINGS_KEY };
+
 const KEEP_SITTINGS = 24;
 
 type SittingsStore = { order: string[]; cards: Record<string, Record<string, FactFirst>> };
@@ -85,6 +128,7 @@ export function factSitting(
   storage: Pick<Storage, "getItem" | "setItem"> | null,
 ): FactSitting {
   const local = new Map<string, FactFirst>();
+  const unsaved = new Set<string>();
   const read = (): SittingsStore => {
     try {
       const raw = storage?.getItem(FACT_SITTINGS_KEY);
@@ -98,10 +142,13 @@ export function factSitting(
   };
   return {
     first(cardId) {
-      const here = local.get(cardId);
-      if (here) return here;
-      if (sittingId === null) return null;
-      return read().cards[sittingId]?.[cardId] ?? null;
+      const here = local.get(cardId) ?? null;
+      if (sittingId === null || unsaved.has(cardId)) return here;
+      // Another tab may have confirmed or advanced a previously pending try.
+      const saved = read().cards[sittingId]?.[cardId];
+      if (!saved || typeof saved.correct !== "boolean" || typeof saved.revealed !== "boolean") return here;
+      local.set(cardId, saved);
+      return saved;
     },
     record(cardId, first) {
       local.set(cardId, first);
@@ -113,8 +160,10 @@ export function factSitting(
         for (const id of order) cards[id] = s.cards[id] ?? {};
         cards[sittingId] = { ...cards[sittingId], [cardId]: first };
         storage.setItem(FACT_SITTINGS_KEY, JSON.stringify({ order, cards }));
+        unsaved.delete(cardId);
       } catch {
         // Storage full or blocked: the page still keeps the rule for as long as it lives.
+        unsaved.add(cardId);
       }
     },
   };
@@ -154,4 +203,11 @@ export function drillResultKey(o: { index: number; retries: number; state: Drill
 export function drillLine(state: DrillRowState): string | null {
   if (state === "running") return null;
   return retryLine({ surface: state === "resolution" ? "sung-resolution" : "drill-trial", counted: true });
+}
+
+export const AUTO_WRONG_GUARD_MS = 450;
+
+/** Guard auto-submitted wrong answers briefly so a habitual pick -> Enter cannot skip the reveal. */
+export function isAutoWrongGuarded(enteredAt: number | null, now: number): boolean {
+  return enteredAt !== null && now - enteredAt < AUTO_WRONG_GUARD_MS;
 }

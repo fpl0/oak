@@ -3,7 +3,7 @@
 // "Add to code" writes after the tempo line; a committed line's sound change is noticed and put back; leaving the
 // sketch turns both listening modes off. Run at the wave gate only (Task 9 Step B6).
 import { expect, type Page, test } from "@playwright/test";
-import { api, createSketch, openSketch, unlockFirstLessons, WB } from "./helpers.ts";
+import { allStudioTools, api, createSketch, openSketch, unlockFirstLessons, WB } from "./helpers.ts";
 
 // `COMMIT_COPY` in app/src/studio/commit.ts (written out: the spec does not load app modules).
 const PLAIN_ON = "Plain sounds: you hear one plain sound per part. Your code is unchanged.";
@@ -36,6 +36,7 @@ test.beforeAll(async ({ browser }) => {
 test("plain sounds, listen-through and commit sounds", async ({ page }) => {
   const id = await createSketch(page, "Sound tools", CODE);
   await openSketch(page, id);
+  await allStudioTools(page);
   const tools = page.getByTestId("sound-tools");
   await expect(tools).toBeVisible();
 

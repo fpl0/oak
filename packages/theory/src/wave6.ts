@@ -25,13 +25,14 @@ import {
 import { chordOfRoman, readChord, romanText } from "./harmony.ts";
 import { invertInterval, parseInterval } from "./intervals.ts";
 import { METERS } from "./meters.ts";
-import { mod, parsePcName, pcOfSpelled } from "./pitch.ts";
+import { fromFifths, mod, nameOf, parsePcName, pcOfSpelled } from "./pitch.ts";
 import { barPosition } from "./rhythm.ts";
-import { diatonicChords, isMinorRef, rnToChord, romanOf } from "./roman.ts";
+import { diatonicChords, formatRN, isMinorRef, rnDegree, rnToChord, romanOf } from "./roman.ts";
 import {
   degreeOf,
   degreeSemitones,
   isMinorish,
+  keySignature,
   MODES,
   parseScaleArg,
   scaleDefOf,
@@ -195,46 +196,148 @@ export interface GuideToneStep {
   /** Semitones moved from the note before (0 on the first chord; negative = down). */
   move: number;
 }
+const placeNear = (pc: Pc, around: number): number => {
+  let midi = around - mod(around - pc, 12);
+  if (around - midi > 6) midi += 12;
+  return midi;
+};
+const nearestMove = (from: number, toPc: Pc): number => {
+  const up = mod(toPc - from, 12);
+  return up >= 6 ? up - 12 : up;
+};
 /**
- * The guide-tone line through a progression: start on the 3rd (or the 7th) of the first chord, then at each change
- * take the next chord's guide tone that is nearest (a common tone, else the smaller step; a tie goes down). Over
- * ii7–V7–Imaj7 in C the line from the 3rd is F F E and the line from the 7th is C B B. A chord without that guide
- * tone (a triad's 7th) uses the one it has; a chord with neither ends the line (`null` from there).
+ * Both guide-tone lines through a progression, paired jointly so the two voices stay on distinct guide tones
+ * whenever a chord has both a 3rd and a 7th (minimizing `|Δa| + |Δb|`, tie-breaking by smaller max leap then
+ * downward motion). When bar 1 is a triad (only a 3rd), `fromSeventh` begins on the first seventh chord's remaining
+ * guide tone; a chord with neither ends both lines (`null` from there).
+ */
+export function guideToneLines(
+  chords: readonly ChordId[],
+  opts: { around?: number } = {},
+): { fromThird: (GuideToneStep | null)[]; fromSeventh: (GuideToneStep | null)[] } {
+  const around = opts.around ?? 64;
+  const fromThird: (GuideToneStep | null)[] = [];
+  const fromSeventh: (GuideToneStep | null)[] = [];
+  let prevA: number | null = null;
+  let prevB: number | null = null;
+  let ended = false;
+  const startStep = (chord: ChordId, t: GuideTone): GuideToneStep => ({
+    chord,
+    role: t.role,
+    name: t.name,
+    midi: placeNear(t.pc, around),
+    move: 0,
+  });
+  const moveStep = (chord: ChordId, from: number, t: GuideTone): GuideToneStep => {
+    const move = nearestMove(from, t.pc);
+    return { chord, role: t.role, name: t.name, midi: from + move, move };
+  };
+  for (const chord of chords) {
+    const g = guideTones(chord);
+    const options = [g.third, g.seventh].filter((t): t is GuideTone => t !== null);
+    if (ended || options.length === 0) {
+      ended = true;
+      prevA = null;
+      prevB = null;
+      fromThird.push(null);
+      fromSeventh.push(null);
+      continue;
+    }
+    if (options.length === 1) {
+      const only = options[0] as GuideTone;
+      if (prevA === null && prevB === null) {
+        if (only.role === "third") {
+          const s = startStep(chord, only);
+          fromThird.push(s);
+          fromSeventh.push(null);
+          prevA = s.midi;
+        } else {
+          const s = startStep(chord, only);
+          fromThird.push(null);
+          fromSeventh.push(s);
+          prevB = s.midi;
+        }
+      } else {
+        if (prevA !== null) {
+          const s = moveStep(chord, prevA, only);
+          fromThird.push(s);
+          prevA = s.midi;
+        } else fromThird.push(null);
+        if (prevB !== null) {
+          const s = moveStep(chord, prevB, only);
+          fromSeventh.push(s);
+          prevB = s.midi;
+        } else fromSeventh.push(null);
+      }
+      continue;
+    }
+    const t3 = g.third as GuideTone;
+    const t7 = g.seventh as GuideTone;
+    if (prevA === null && prevB === null) {
+      const sa = startStep(chord, t3);
+      const sb = startStep(chord, t7);
+      fromThird.push(sa);
+      fromSeventh.push(sb);
+      prevA = sa.midi;
+      prevB = sb.midi;
+    } else if (prevA !== null && prevB === null) {
+      const m3 = nearestMove(prevA, t3.pc);
+      const m7 = nearestMove(prevA, t7.pc);
+      const pick3 = Math.abs(m3) < Math.abs(m7) || (Math.abs(m3) === Math.abs(m7) && m3 <= m7);
+      const sa = pick3
+        ? { chord, role: t3.role, name: t3.name, midi: prevA + m3, move: m3 }
+        : { chord, role: t7.role, name: t7.name, midi: prevA + m7, move: m7 };
+      const sb = startStep(chord, pick3 ? t7 : t3);
+      fromThird.push(sa);
+      fromSeventh.push(sb);
+      prevA = sa.midi;
+      prevB = sb.midi;
+    } else if (prevA === null && prevB !== null) {
+      const m3 = nearestMove(prevB, t3.pc);
+      const m7 = nearestMove(prevB, t7.pc);
+      const pick3 = Math.abs(m3) < Math.abs(m7) || (Math.abs(m3) === Math.abs(m7) && m3 <= m7);
+      const sb = pick3
+        ? { chord, role: t3.role, name: t3.name, midi: prevB + m3, move: m3 }
+        : { chord, role: t7.role, name: t7.name, midi: prevB + m7, move: m7 };
+      const sa = startStep(chord, pick3 ? t7 : t3);
+      fromThird.push(sa);
+      fromSeventh.push(sb);
+      prevA = sa.midi;
+      prevB = sb.midi;
+    } else {
+      const aFrom = prevA as number;
+      const bFrom = prevB as number;
+      const pairs = [
+        { a: t3, b: t7, ma: nearestMove(aFrom, t3.pc), mb: nearestMove(bFrom, t7.pc) },
+        { a: t7, b: t3, ma: nearestMove(aFrom, t7.pc), mb: nearestMove(bFrom, t3.pc) },
+      ];
+      pairs.sort(
+        (x, y) =>
+          Math.abs(x.ma) + Math.abs(x.mb) - (Math.abs(y.ma) + Math.abs(y.mb)) ||
+          Math.max(Math.abs(x.ma), Math.abs(x.mb)) - Math.max(Math.abs(y.ma), Math.abs(y.mb)) ||
+          x.ma + x.mb - (y.ma + y.mb) ||
+          Math.abs(x.ma) - Math.abs(y.ma) ||
+          x.ma - y.ma,
+      );
+      const best = pairs[0] as (typeof pairs)[number];
+      prevA = aFrom + best.ma;
+      prevB = bFrom + best.mb;
+      fromThird.push({ chord, role: best.a.role, name: best.a.name, midi: prevA, move: best.ma });
+      fromSeventh.push({ chord, role: best.b.role, name: best.b.name, midi: prevB, move: best.mb });
+    }
+  }
+  return { fromThird, fromSeventh };
+}
+/**
+ * One guide-tone line through a progression (the `fromThird` or `fromSeventh` voice of `guideToneLines`). Over
+ * ii7–V7–Imaj7 in C the line from the 3rd is F F E and the line from the 7th is C B B.
  */
 export function guideToneLine(
   chords: readonly ChordId[],
   opts: { start?: "third" | "seventh"; around?: number } = {},
 ): (GuideToneStep | null)[] {
-  const around = opts.around ?? 64;
-  const out: (GuideToneStep | null)[] = [];
-  let prev: number | null = null;
-  for (const chord of chords) {
-    const g = guideTones(chord);
-    const options = [g.third, g.seventh].filter((t): t is GuideTone => t !== null);
-    if (options.length === 0 || (out.length > 0 && prev === null)) {
-      out.push(null);
-      prev = null;
-      continue;
-    }
-    if (prev === null) {
-      const first = (opts.start === "seventh" ? g.seventh : g.third) ?? (options[0] as GuideTone);
-      let midi = around - mod(around - first.pc, 12);
-      if (around - midi > 6) midi += 12;
-      out.push({ chord, role: first.role, name: first.name, midi, move: 0 });
-      prev = midi;
-      continue;
-    }
-    const from: number = prev;
-    const moves = options.map((t) => {
-      const up = mod(t.pc - from, 12);
-      return { t, move: up > 6 || up === 6 ? up - 12 : up };
-    });
-    moves.sort((a, b) => Math.abs(a.move) - Math.abs(b.move) || a.move - b.move);
-    const best = moves[0] as (typeof moves)[number];
-    prev = from + best.move;
-    out.push({ chord, role: best.t.role, name: best.t.name, midi: prev, move: best.move });
-  }
-  return out;
+  const lines = guideToneLines(chords, opts.around !== undefined ? { around: opts.around } : {});
+  return opts.start === "seventh" ? lines.fromSeventh : lines.fromThird;
 }
 
 // --- interval inversion and compound intervals (U12.L06, moved from U04) ------------------------------------
@@ -376,8 +479,10 @@ export function modalKey(tonic: string, mode: TaughtMode): KeySpec {
 export function parentMajor(key: KeySpec): KeySpec {
   const m = MODES.find((x) => x.mode === key.mode);
   if (!m) return { tonic: key.tonic, mode: "major" };
-  const semis = [0, 2, 4, 5, 7, 9, 11][m.parentDegree - 1] as number;
-  return transposeKey({ tonic: key.tonic, mode: "major" }, -semis);
+  let acc = keySignature(key).accidentals;
+  while (acc > 7) acc -= 12;
+  while (acc < -7) acc += 12;
+  return { tonic: nameOf(fromFifths(acc)), mode: "major" };
 }
 /** The major or natural-minor key on the same tonic that the mode is heard against (D Dorian → D minor). */
 export function modeFamilyKey(key: KeySpec): KeySpec {
@@ -634,10 +739,12 @@ export function appliedReading(
       : rn.degree === 7
         ? core === "dim"
           ? "viio"
-          : "viio7"
+          : core === "dim7"
+            ? "viio7"
+            : null
         : null;
   return {
-    rn: romanText(chord, key, next),
+    rn: formatRN(rn),
     kind,
     target: keyChord(targetChord, key),
     resolves: next !== undefined && arrivesOn(next, targetChord),
@@ -672,13 +779,12 @@ export function dominantChain(
     const root = spellMidi(60 + pc, { key: { tonic: key.tonic, mode: "major" } }).name.replace(/-?\d+$/, "");
     chords.push(chordOf(root, "7"));
   }
-  const major: KeySpec = { tonic: key.tonic, mode: isMinorRef(key) ? "minor" : "major" };
   return chords.map((chord, i) => {
-    const d = degreeOf(60 + chord.rootPc, major);
+    const { degree, alt } = rnDegree(chord, key);
     return {
       chord,
       symbol: toLeadSheet(chord),
-      chainRn: `${d.alt === -1 ? "b" : d.alt === 1 ? "#" : ""}${NUMERALS[d.num - 1]}7`,
+      chainRn: `${alt === -1 ? "b" : alt === 1 ? "#" : ""}${NUMERALS[degree - 1]}7`,
       rn: romanText(chord, key, chords[i + 1] ?? (chordOfRoman(isMinorRef(key) ? "i" : "I", key) as ChordId)),
     };
   });
@@ -771,19 +877,44 @@ export type ChromaticChordKind = "diatonic" | "applied" | "borrowed" | "picardy"
  */
 export function chromaticChordKind(chord: ChordId, key: KeySpec, next?: ChordId): ChromaticChordKind {
   if (romanOf(chord, key, next).of) return "applied";
-  const base: KeySpec = { tonic: key.tonic, mode: isMinorRef(key) ? "minor" : key.mode };
-  const scale = new Set<number>(scalePcs(base));
+  const pcs = chordPcs({ ...chord, quality: SEVENTH_CORE[chord.quality] });
+  const tonic = pcOfSpelled(tonicOf(key));
+  const nonLeadingMinorDim7 =
+    isMinorRef(key) && chord.quality === "dim7" && mod(chord.rootPc - tonic, 12) !== 11;
+  const ownScale = new Set<number>(
+    scalePcs(
+      key.mode === "major pentatonic"
+        ? { tonic: key.tonic, mode: "major" }
+        : key.mode === "minor pentatonic"
+          ? { tonic: key.tonic, mode: "minor" }
+          : key.mode === "blues"
+            ? { tonic: key.tonic, mode: "major" }
+            : key,
+    ),
+  );
+  if (key.mode === "blues") {
+    const semis = mod(chord.rootPc - tonic, 12);
+    const core = SEVENTH_CORE[chord.quality];
+    if ([0, 5, 7].includes(semis) && (core === "maj" || core === "7")) return "diatonic";
+    if (semis === 10 && core === "maj") return "diatonic";
+  }
+  if (!nonLeadingMinorDim7 && pcs.every((pc) => ownScale.has(pc))) return "diatonic";
   if (isMinorRef(key)) {
-    // Minor keys own the raised 7th (V, vii°) and, with it, the raised 6th of melodic minor.
-    const tonic = pcOfSpelled(tonicOf(key));
+    // Minor keys own the raised 7th (V, vii°), tonic minor-6th (i6, melodic minor raised 6th), and name the Picardy I and Dorian IV as mixture.
+    if (chord.rootPc === tonic && chord.quality === "m6") return "diatonic";
     const third = SEVENTH_CORE[chord.quality];
     const major = third === "maj" || third === "maj7" || third === "7" || third === "6";
     if (chord.rootPc === tonic && major) return "picardy";
     if (chord.rootPc === mod(tonic + 5, 12) && major) return "dorian-iv";
-    scale.add(mod(tonic + 11, 12));
+    if (
+      !nonLeadingMinorDim7 &&
+      (key.mode === "minor" || key.mode === "harmonic minor" || key.mode === "melodic minor")
+    ) {
+      const scale = new Set<number>(scalePcs({ tonic: key.tonic, mode: "minor" }));
+      scale.add(mod(tonic + 11, 12));
+      if (pcs.every((pc) => scale.has(pc))) return "diatonic";
+    }
   }
-  const pcs = chordNotes({ ...chord, quality: SEVENTH_CORE[chord.quality] }).map(pcOfName);
-  if (pcs.every((pc) => scale.has(pc))) return "diatonic";
   return borrowedReading(chord, key) ? "borrowed" : "other";
 }
 
@@ -811,6 +942,7 @@ export interface PivotChord {
 }
 /** The triads two keys share, with their numeral in each (U17.L01): C major → G major: C (I/IV), Em (iii/vi), G (V/I), Am (vi/ii). */
 export function pivotChords(from: KeySpec, to: KeySpec): PivotChord[] {
+  if (scaleDefOf(from.mode).degrees.length !== 7 || scaleDefOf(to.mode).degrees.length !== 7) return [];
   const b = diatonicChords(to);
   return diatonicChords(from)
     .filter((c) => b.some((x) => x.rootPc === c.rootPc && x.quality === c.quality))
@@ -854,14 +986,12 @@ export function keyDistance(from: KeySpec, to: KeySpec): KeyDistance {
   const semitones = mod(b - a, 12);
   const minorA = isMinorRef(from);
   const minorB = isMinorRef(to);
-  const sig = (k: KeySpec, minor: boolean): number =>
-    mod((pcOfSpelled(tonicOf(k)) + (minor ? 3 : 0)) * 7, 12);
-  let fifths = mod(sig(to, minorB) - sig(from, minorA), 12);
+  let fifths = mod(keySignature(to).accidentals - keySignature(from).accidentals, 12);
   if (fifths > 6) fifths -= 12;
   const sa = new Set<number>(scalePcs(from));
   const commonTones = (scalePcs(to) as number[]).filter((p) => sa.has(p)).length;
   let relation: KeyRelation = "other";
-  if (semitones === 0 && minorA === minorB) relation = "same";
+  if (semitones === 0 && from.mode === to.mode) relation = "same";
   else if (semitones === 0) relation = "parallel";
   else if (minorA !== minorB && fifths === 0) relation = "relative";
   else if (minorA === minorB && semitones === 7) relation = "dominant";

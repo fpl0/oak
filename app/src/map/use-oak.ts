@@ -18,6 +18,8 @@ export interface OakModel {
   states: ReadonlyMap<string, SkillState>;
   next: NextPath;
   lessonStatus: ReadonlyMap<string, string>;
+  /** Explicitly locked checkpoint and project IDs from both the core and advanced tracks. */
+  locked: ReadonlySet<string>;
   lessonTitle: (id: string) => string;
   reviveSec: number;
   /** Quiet mode today (`voice.get`; false until the server answers): voice leaves wait for the mic. */
@@ -66,6 +68,13 @@ export function useOak() {
     const planned = plan.data?.mapItemId ?? null;
     const nextId = mapNextId(orderNext, planned, authored, bundle.syllabus?.defaultOrder);
     const lessonStatus = new Map((progress.data?.lessons ?? []).map((l) => [l.lessonId, l.status as string]));
+    const locked = new Set<string>();
+    if (progress.data) {
+      for (const section of [progress.data, ...(progress.data.tracks ?? [])]) {
+        for (const cp of section.checkpoints ?? []) if (cp.status === "locked") locked.add(cp.cpId);
+        for (const cap of section.capstones ?? []) if (cap.status === "locked") locked.add(cap.capstoneId);
+      }
+    }
     const tracks = !progress.data
       ? []
       : progress.data.tracks && progress.data.tracks.length > 0
@@ -88,6 +97,7 @@ export function useOak() {
       ),
       authored,
       lessonStatus,
+      locked,
       lessonTitle: (id: string) => titles.get(id) ?? id,
       reviveSec: map.data?.reviveSec ?? 0,
       units: unitProgress(bundle.syllabus, lessonStatus, nextId),

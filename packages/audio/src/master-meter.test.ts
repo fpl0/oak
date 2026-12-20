@@ -9,6 +9,7 @@ import {
   createReferenceAb,
   dbToGain,
   gainFactor,
+  hasMeasuredSound,
   LIMITER_LOOKAHEAD_SEC,
   levelAdvice,
   levelOfBuffer,
@@ -263,6 +264,35 @@ describe("the Master meter", () => {
     expect((await again).levelDb).toBeCloseTo(-23, 0);
   });
 
+  test("stale block/done messages from an earlier measurement are ignored", async () => {
+    const h = harness();
+    const meter = createMasterMeterWith({ ctx: h.ctx, pre: h.pre, post: h.post, createNode: h.createNode });
+    await meter.prepare();
+    const first = meter.measure({ seconds: 0.5 });
+    await h.render(SR, sine(0.8));
+    await first;
+
+    const second = meter.measure({ seconds: 0.5 });
+    // Inject stale block & done tagged with id: 1 while take 2 (id: 2) is active.
+    h.node.port.onmessage?.({
+      data: {
+        type: "block",
+        id: 1,
+        frames: 4096,
+        preSq: 4096,
+        prePeak: 1,
+        postSq: 4096,
+        postPeak: 1,
+      },
+    });
+    h.node.port.onmessage?.({ data: { type: "done", id: 1 } });
+    expect(meter.measuring).toBe(true);
+    await h.render(SR, sine(0.1));
+    const r = await second;
+    expect(r.seconds).toBeCloseTo(0.5, 2);
+    expect(r.levelDb).toBeCloseTo(-23, 0);
+  });
+
   test("a second measure while one runs is refused; dispose rejects the one in flight", async () => {
     const h = harness();
     const meter = createMasterMeterWith({ ctx: h.ctx, pre: h.pre, post: h.post, createNode: h.createNode });
@@ -300,6 +330,11 @@ describe("the Master meter", () => {
     const empty = summarizeMeter([], SR);
     expect(empty.levelDb).toBe(Number.NEGATIVE_INFINITY);
     expect(readingLines(empty)).toEqual(["Nothing sounded while Oak was measuring."]);
+    const tail = summarizeMeter([block(0.00001, 0.00001)], SR);
+    expect(Number.isFinite(tail.levelDb)).toBe(true);
+    expect(hasMeasuredSound(tail)).toBe(false);
+    expect(readingLines(tail)).toEqual(readingLines(empty));
+    expect(hasMeasuredSound(summarizeMeter([block(0.00001, 0.00001), block(0.1, 0.1)], SR))).toBe(true);
     // Too short for a loudest stretch.
     expect(summarizeMeter([block(0.3, 0.3)], SR).loudest).toBeNull();
   });
@@ -451,6 +486,72 @@ describe("the reference listen", () => {
     expect(mineGains.at(-1)).toBeCloseTo(dbToGain(-5), 9);
     ab.stop();
     expect(mineGains.at(-1)).toBe(1);
+    // A silent re-measurement means the next listen has no level to match.
+    // Reuse the decoded buffer without carrying over the earlier gain.
+    ab.match(-15);
+    ab.stop();
+    expect(ab.state.match).toBeNull();
+    expect(ab.state.reference).toEqual(ref);
+    log.length = 0;
+    ab.listen("reference", { at: 25 });
+    expect(log).toContain("ref.ramp 1.000 @25.03");
+    expect(log).toContain("ref.set 1.000 @44.97");
+    ab.dispose();
+  });
+
+  test("short excerpt clamps fade to half its duration and stopVoice disconnects when source.stop throws", () => {
+    const log: string[] = [];
+    let sourceDisc = 0;
+    let gainDisc = 0;
+    const param = () => ({
+      value: 1,
+      setValueAtTime(v: number, t: number) {
+        this.value = v;
+        log.push(`set ${v.toFixed(2)} @${t.toFixed(3)}`);
+      },
+      linearRampToValueAtTime(v: number, t: number) {
+        log.push(`ramp ${v.toFixed(2)} @${t.toFixed(3)}`);
+      },
+      cancelScheduledValues() {},
+    });
+    const ctx = {
+      currentTime: 5,
+      createGain: () => ({
+        gain: param(),
+        connect: () => {},
+        disconnect: () => {
+          gainDisc++;
+        },
+      }),
+      createBufferSource: () => ({
+        buffer: null as unknown,
+        onended: null as (() => void) | null,
+        connect: () => {},
+        disconnect: () => {
+          sourceDisc++;
+        },
+        start() {},
+        stop() {
+          throw new Error("already ended");
+        },
+      }),
+    };
+    const ab = createReferenceAb({ ctx, output: {}, fadeSec: 0.03 });
+    // 0.02 s buffer (< 2 * fadeSec = 0.06 s): fade clamps to 0.01 s so ramps stay monotonic.
+    const tiny = {
+      numberOfChannels: 1,
+      sampleRate: 1000,
+      length: 20,
+      getChannelData: () => new Float32Array(20).fill(0.25),
+    };
+    ab.load(tiny);
+    ab.listen("reference", { at: 5 });
+    expect(log).toEqual(["set 0.00 @5.000", "ramp 1.00 @5.010", "set 1.00 @5.010", "ramp 0.00 @5.020"]);
+
+    // When stop() throws, stopVoice disconnects source & gain immediately rather than leaking them.
+    ab.stop();
+    expect(sourceDisc).toBe(1);
+    expect(gainDisc).toBe(1);
     ab.dispose();
   });
 });

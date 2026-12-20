@@ -19,7 +19,7 @@
 //
 // How it is graded: S4 is "match this echo" on the `controls` matcher (time within 0.02 s, feedback within
 // 0.15), with `edit-only-regions` keeping the notes; S5 gives one part its own orbit, graded with an `events`
-// match on the riff's notes, the `orbits-differ` rule (the snare and the riff end on different orbits, so
+// match on both parts, the `orbits-differ` rule (the snare and the riff end on different orbits, so
 // `.orbit(2)` on both or on the hats does not pass), `must-use tb.orbit` and `arg-matches` on the first
 // `.orbit()` argument; either part may move; S6 is a `fam.snd.params` level 4
 // ear step (more room or echoes); the Make requires a room size or an echo time you hear (`control-set` with
@@ -42,7 +42,7 @@ const KICK = 'kick: s("bd ~ bd ~")';
 const snare = (tail: string) => `snare: s("~ sd ~ sd")${tail}`;
 const HATS = 'hats: s("hh*8").gain(.5)';
 const DRUMS = [KICK, snare(""), HATS];
-/** C | F under the Band's I | IV: root, root, the 5th below (g1 under C, c2 under F). */
+/** C | F under the Band's I | IV: root, root, the chord's 5th (G1 below C2, C2 above F1). */
 const BASS_NOTES = "<[c2 ~ c2 g1] [f1 ~ f1 c2]>";
 /** G G E G – E C – | A A F A – F C –: every note on a beat is in the Band's chord (C, then F). */
 const RIFF = "<[4 4 2 4 ~ 2 0 ~] [5 5 3 5 ~ 3 0 ~]>";
@@ -54,6 +54,7 @@ const RIFF_SOUND = '.s("square").lpf(2000)';
 
 /** The loop as A1.L03 leaves it: shaped and dry. The Make's starter. */
 const DRY = code(...DRUMS, BASS, riff(`${RIFF_SOUND}.gain(.8)`));
+const ROOM_SNARE = code(KICK, snare(".room(.5).roomsize(6)"), HATS, BASS, riff(`${RIFF_SOUND}.gain(.8)`));
 /** The hook: the snare in a big room, the riff echoing half a beat later on its own orbit. */
 const PLACED = code(
   KICK,
@@ -109,11 +110,11 @@ const NOISE_BED = code(...SPARSE, 'bed: s("brown").lpf(800).gain(.12)');
 
 const NONE = { roll: false, staff: false, keyboard: false } as const;
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
-const CHORDS = { band: "band.two-chord-vamp", tracks: ["chords"] } as const;
+const CHORDS = { band: "band.two-chord-vamp", tracks: ["chords"], feel: "straight" } as const;
 
 export default defineLesson({
   id: "A1.L04",
-  version: 5,
+  version: 11,
   title: "Space",
   objective: "I can put my loop in a room and give a part echoes in time, each part in its own space.",
   key: { tonic: "C", mode: "major" },
@@ -138,16 +139,19 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "dry-and-placed",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Loop 2 adds space to two parts and leaves the others dry. Listen for the two parts that now sound further away from you.",
+          "Listen in the gaps after the snare. Does a sound linger there? Then follow a high note into a rest. Can you hear that note again?",
         skills: [{ skill: "D05", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Copy the tail of each sound with your voice. Which fades smoothly, and which breaks into separate echoes?",
         items: [
-          { code: DRY, caption: "Loop 1: the loop as Envelopes left it, dry.", bars: 2 },
-          { code: PLACED, caption: "Loop 2: listen in the gaps, after each hit and each note.", bars: 2 },
+          { code: DRY, caption: "A dry snare and riff.", bars: 2 },
+          { code: ROOM_SNARE, caption: "The snare rings in a room.", bars: 2 },
+          { code: PLACED, caption: "The riff adds echoes half a beat later.", bars: 2 },
         ],
       },
     },
@@ -252,7 +256,7 @@ export default defineLesson({
       exercise: {
         kind: "code-modify",
         id: "match-the-echo",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
           "Yours echoes a beat after each note and keeps going. The target echoes half a beat after each note and dies out after two or three repeats. Change the `.delaytime()` and `.delayfeedback()` numbers on the mel line to match. Done when both are close to the target's.",
@@ -267,11 +271,37 @@ export default defineLesson({
             { control: "delayfeedback", scale: "linear", tol: 0.15 },
           ],
         },
-        constraints: [{ c: "edit-only-regions", feedback: "code.edit-outside" }],
+        constraints: [
+          { c: "edit-only-regions", allowedCalls: [], feedback: "code.edit-outside" },
+          // A pattern can match the first two bars and silently change later.
+          // The controls matcher owns numerical tolerance. Each box sets one value.
+          {
+            c: "arg-matches",
+            fn: "delaytime",
+            argIndex: 0,
+            effectiveControl: "delaytime",
+            pattern: ".+",
+            feedback: "code.arg-mismatch",
+          },
+          {
+            c: "arg-matches",
+            fn: "delayfeedback",
+            argIndex: 0,
+            effectiveControl: "delayfeedback",
+            pattern: ".+",
+            feedback: "code.arg-mismatch",
+          },
+        ],
+        feedbackText: {
+          "code.edit-outside":
+            "Only change the two numbers in the boxes. Keep the riff, its sound and the echo level as they were.",
+          "code.arg-mismatch":
+            "Set one steady value in each box. The gap and the feedback should stay the same as the loop repeats.",
+        },
         target: { audible: true, showRoll: false },
         hints: ladder(
           "Two numbers need to change: one sets when the echo comes, the other how long it keeps repeating. Which is which?",
-          "`.delaytime()` is in seconds: a beat at 100 BPM is 0.6. `.delayfeedback()` runs from 0 (one echo) towards 1 (endless).",
+          "`.delaytime()` is in seconds. A beat at 100 BPM lasts 0.6 seconds. Keep `.delayfeedback()` above zero to hear echoes. Smaller values let them fade sooner.",
           "Half a beat is half of 0.6. For the repeats, try something well under the 0.7 you have.",
         ),
         tests: [
@@ -319,10 +349,10 @@ export default defineLesson({
       exercise: {
         kind: "code-modify",
         id: "two-rooms",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
-          "The snare wants a big room and the riff a small one, but both share one reverb, which cuts their tails. Add `.orbit()` with a number from 2 to 9 to the end of the snare line or the mel line. Keep the notes as they are. Done when the two parts are on different orbits.",
+          "The snare wants a big room and the riff a small one. Both start on orbit 1. Add `.orbit()` with a whole number from 2 to 9 after `.roomsize()` on the snare or the mel line. You can move both. Give each part a different, steady orbit and keep the music and room settings as they are.",
         skills: [{ skill: "D05", w: 1 }],
         code: { starter: ROOMS_STARTER },
         reference: { solutions: [ROOMS_RIFF_MOVED, ROOMS_SNARE_MOVED], bars: 2 },
@@ -331,7 +361,7 @@ export default defineLesson({
         matcher: {
           m: "all",
           of: [
-            { m: "events", pitch: "absolute", rhythm: "onsets", durations: false, tracks: ["mel"] },
+            { m: "events", pitch: "absolute", rhythm: "onsets", durations: false, tracks: ["mel", "snare"] },
             {
               m: "rubric",
               rules: [
@@ -342,29 +372,33 @@ export default defineLesson({
                   skills: [],
                   rule: "custom",
                   fn: "orbits-differ",
-                  params: { a: "snare", b: "mel" },
+                  params: { a: "snare", b: "mel", maxOrbit: 9 },
                 },
               ],
             },
           ],
         },
         constraints: [
+          { c: "edit-only-regions", allowedCalls: ["orbit", "o"], feedback: "code.edit-outside" },
           { c: "must-use", tool: "tb.orbit", feedback: "code.must-use" },
           {
             c: "arg-matches",
             fn: "orbit",
             argIndex: 0,
-            // A number, or the same number in quotes (`.orbit("2")` is valid Strudel; corrections gate).
-            pattern: "^([\"'`]?)[2-9]\\1$",
+            effectiveControl: "orbit",
+            pattern: "^[2-9]$",
             feedback: "code.arg-mismatch",
           },
         ],
         target: { audible: false, showRoll: false },
         feedbackText: {
-          "code.must-use":
-            "Not yet: both parts still share one reverb. The room is shared, not the send: give one line an orbit of its own.",
+          "code.edit-outside":
+            "Use the boxes after `.roomsize()` to set the orbit. Keep both room settings and the music as they were.",
+          "code.must-use": "Give the snare or riff its own reverb with `.orbit()`.",
           "code.arg-mismatch":
-            "Not yet: every part starts on orbit 1, so a space of its own needs another number, such as 2.",
+            "Keep each part on a steady orbit. Move at least one of them from orbit 1 to a whole number from 2 to 9.",
+          "rhythm.missing":
+            "A hit went missing in bar {bar}. Use a steady orbit number so the snare and the riff keep playing.",
           "melody.wrong-degree":
             "Bar {bar}: the riff's notes changed. Add `.orbit()` and leave the notes as they are.",
         },
@@ -444,7 +478,7 @@ export default defineLesson({
       exercise: {
         kind: "identify",
         id: "room-or-echoes",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
           "Bar 2 repeats the phrase of bar 1 with a space added around it. Listen to what follows each note in bar 2, and pick: more room or echoes.",
@@ -482,6 +516,7 @@ export default defineLesson({
       exercise: {
         kind: "identify",
         id: "clinical-or-a-bed",
+        reviewPart: { track: "bed", label: "The background noise alone" },
         version: 1,
         role: "practice",
         prompt:
@@ -498,14 +533,14 @@ export default defineLesson({
           ui: "choice",
           layout: "audio-cards",
           options: [
-            { id: "clinical", label: "Card A", audio: CLINICAL },
-            { id: "bed", label: "Card B", audio: NOISE_BED },
+            { id: "clinical", label: "Card A", audio: CLINICAL, audioBars: 2 },
+            { id: "bed", label: "Card B", audio: NOISE_BED, audioBars: 2 },
           ],
         },
         correct: { choice: ["bed"] },
         feedbackText: {
           "id.wrong":
-            "Card A has nothing between its chords: each one dies away into silence. Listen to card B's gaps again: a soft, dark hiss carries on under them.",
+            "Not that card. Listen right after each chord fades in both cards: compare whether the gap drops to complete silence or keeps a soft, steady sound underneath.",
         },
         tests: [
           { name: "the card with a bed", response: { answer: { choice: ["bed"] } }, expect: "pass" },
@@ -527,10 +562,10 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "place-your-loop",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "This loop is dry. Give at least one part a space you set: a room bigger than the default with `.room()` and `.roomsize()`, or echoes with `.delay()` and `.delaytime()` timed to the beat (60 ÷ BPM seconds a beat). Your loop then fills your song's quiet part, where Oak's drums stop.",
+          "Give at least one part a bigger room or an echo you time yourself. For a bigger room, raise `.room()` above zero and set `.roomsize()` above 2.5. For an echo, raise `.delay()` above zero and set the gap in seconds with `.delaytime()`. Your loop fills your song’s quiet part, where Oak’s drums stop.",
         skills: [{ skill: "D05", w: 1 }],
         code: { starter: DRY },
         bars: [2, 8],
@@ -538,8 +573,7 @@ export default defineLesson({
         rubric: [
           {
             id: "a-space-you-set",
-            label:
-              "A heard part in a room bigger than the default (.roomsize() above 2.5) or with echoes timed by .delaytime()",
+            label: "Give a part an audible room with `.roomsize()` above 2.5 or an echo with a time you set",
             required: true,
             skills: ["D05"],
             // Carry f4 (corrections pass): what is heard, not the call. A room bigger than the one you get without
@@ -551,32 +585,33 @@ export default defineLesson({
               anyOf: [
                 { control: "roomsize", above: 2.5 },
                 { control: "delaytime", above: 0 },
+                { control: "delaysync", above: 0 },
               ],
             },
           },
           {
             id: "echoes",
-            label: "Echoes, .delay(), on a part",
+            label: "Add audible echoes to a part",
             required: false,
             skills: ["D05"],
-            rule: "uses",
-            tool: "tb.delay",
+            rule: "custom",
+            fn: "control-set",
+            params: { anyOf: [{ control: "delay", above: 0 }] },
           },
           {
             id: "own-orbit",
-            label: "A part on an orbit of its own, with .orbit()",
+            label: "Use `.orbit()` to separate one part from the others",
             required: false,
             skills: ["D05"],
-            rule: "uses",
-            tool: "tb.orbit",
+            rule: "custom",
+            fn: "orbits-differ",
+            params: { own: true },
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
         hints: ladder(
           "Pick the part that would sound best further away, the snare or the riff, and give it a room or echoes. Which one?",
           "`.room()` sends a part to the reverb and `.roomsize()` sets how big the room is. `.delay()` sends it to the echo and `.delaytime()` sets when, in seconds.",
-          "Try the snare first: a room of half and a size bigger than the default of about 2.",
+          "Try the snare first. Set the room level to half and the size above 2.5.",
         ),
         tests: [
           {

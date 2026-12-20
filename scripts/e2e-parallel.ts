@@ -168,7 +168,16 @@ const SESSION_PATH = ["session", "session-seeds", "map", "journey", "review"];
 const DRILL_PATH = ["drills", "session-seeds", "journey", "review"];
 const CAPSTONE_PATH = ["capstone", "review-studio", "ui-review", "journey"];
 const VOICE_PATH = ["voice", "onboarding", "audio", "drills", "journey", "review"];
-const WORKBENCH_PATH = ["workbench", "studio", "workbench-w3", "ui-review", "lesson", "journey", "platform"];
+const WORKBENCH_PATH = [
+  "workbench",
+  "studio",
+  "workbench-w3",
+  "workbench-w5",
+  "ui-review",
+  "lesson",
+  "journey",
+  "platform",
+];
 const CONTENT_PATH = [
   "lesson",
   "answers",

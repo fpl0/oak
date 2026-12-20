@@ -1,11 +1,20 @@
 // Oak 2.0 pitch strategies are read from sounding notes, with one explicit authorship check for parallel chords.
 import type { NEvent, Rat } from "@oak/content-kit";
 import { parseRat, R, rat } from "@oak/content-kit";
-import { identifyChord, readChord, scalePcs } from "@oak/theory";
-import { locAt, mod12, onsets, pitched, num as time } from "../analyze/events.ts";
+import {
+  identifyChord,
+  keyFromScaleCtx,
+  normalizeNoteName,
+  readChord,
+  scaleNotes,
+  scalePcs,
+} from "@oak/theory";
+import { inCycles, locAt, mod12, onsets, pitched, num as time } from "../analyze/events.ts";
+import { melodyLine } from "../analyze/melody.ts";
 import { periodOf, selectTrack } from "../analyze/tracks.ts";
 import type { AstNode } from "../lint/ast.ts";
 import { callSites, parseProgram, programInfo, walk } from "../lint/ast.ts";
+import { noteName } from "../match/common.ts";
 import type { Normalized } from "../types.ts";
 import type { RubricContext } from "./context.ts";
 import type { CorrectionDeps, CorrectionEval, CorrectionRule } from "./corrections-rules.ts";
@@ -58,17 +67,26 @@ function stacks(events: Note[], boundaries: Note[] = events): Stack[] {
     return midis.length >= 3 ? [{ at, midis, track: sounding[0]?.track ?? "chords" }] : [];
   });
 }
-function usesVoicing(code: string, tracks: Set<string>): boolean {
+/** Read the active parts for `tracks`, following any constants they use. Tools on other parts do not count. */
+export function usesMethodOnTracks(
+  code: string,
+  tracks: ReadonlySet<string>,
+  names: readonly string[],
+): boolean {
   const parsed = parseProgram(code);
   if (!parsed.ok) return false;
   const info = programInfo(parsed.ast);
   const visited = new Set<string>();
   const check = (node: AstNode): boolean => {
-    if (callSites(node).some((c) => c.isMethod && ["voicing", "voicings"].includes(c.name))) return true;
+    if (callSites(node).some((c) => c.isMethod && names.includes(c.name))) return true;
     let found = false;
     // Consts are common in arranged pieces; hiding the call in one does not make the shape hand-written.
-    walk(node, (child) => {
+    walk(node, (child, ancestors) => {
       if (child.type !== "Identifier" || visited.has(String(child.name))) return;
+      const parent = ancestors[ancestors.length - 1];
+      if (parent?.type === "MemberExpression" && !parent.computed && parent.property === child) return;
+      if (parent?.type === "Property" && !parent.computed && !parent.shorthand && parent.key === child)
+        return;
       const binding = info.consts.find((c) => c.name === child.name);
       if (!binding?.init) return;
       visited.add(binding.name);
@@ -76,7 +94,19 @@ function usesVoicing(code: string, tracks: Set<string>): boolean {
     });
     return found;
   };
-  return info.labels.some((l) => tracks.has(l.label) && l.expr !== null && check(l.expr));
+  const active = new Map<string, AstNode | null>();
+  let anon = 0;
+  for (const l of info.labels) {
+    if (l.label.startsWith("_") || l.label.endsWith("_")) continue;
+    const key = l.label.includes("$") ? `${l.label}${anon++}` : l.label;
+    active.set(key, l.expr);
+  }
+  const bare = info.expressions.at(-1);
+  if (bare && !active.has("main")) active.set("main", bare);
+  for (const [track, expr] of active) {
+    if (tracks.has(track) && expr !== null && check(expr)) return true;
+  }
+  return false;
 }
 
 const sameShape: CorrectionRule = (n, ctx, p) => {
@@ -86,7 +116,7 @@ const sameShape: CorrectionRule = (n, ctx, p) => {
   const first = events[0] as Note;
   // Oak's call: two heights (the shape and one move) by default.
   const target = num(p, "minShifts", 2);
-  if (usesVoicing(ctx.code, new Set(events.map((e) => e.track))))
+  if (usesMethodOnTracks(ctx.code, new Set(events.map((e) => e.track)), ["voicing", "voicings"]))
     return result(
       false,
       "Move the shape yourself by writing its notes and shifting them together",
@@ -357,7 +387,8 @@ const timeShifted: CorrectionRule = (n, ctx, p) => {
   } catch {
     return result(false, "Write the minimum shift as a fraction of a cycle", ctx, parts.copyRef);
   }
-  const first = loop[0] as Note;
+  const first = loop[0];
+  if (!first) return missing(ctx, parts.sourceRef);
   const offsets = [
     ...new Set(
       parts.copy
@@ -491,6 +522,177 @@ const gapFill: CorrectionRule = (n, ctx, p) => {
   );
 };
 
+// A tune needs movement in time. Adding a lower note underneath a repeated note or doubling it an
+// octave higher doesn't give the melody a second note name. Check all pitches for scale membership.
+const scaleLine: CorrectionRule = (n, ctx, p) => {
+  const ref = str(p, "track", "mel");
+  const key = keyFromScaleCtx(str(p, "key", ""));
+  const repeat = keyFromScaleCtx(str(p, "repeatIn", ""));
+  const signature = str(p, "signature", "");
+  const bars = num(p, "unitBars", 2);
+  const bad = (detail: string, at?: Rat) => result(false, detail, ctx, ref, at);
+  if (!key || (p.repeatIn && !repeat)) return bad("Choose a key for the tune");
+  const all = notes(n, ref);
+  const events = repeat ? inCycles(all, 0, bars * 2) : all;
+  if (!events.length) return missing(ctx, ref);
+  for (const [part, home] of (repeat ? [key, repeat] : [key]).entries()) {
+    const pcs: readonly number[] = scalePcs(home);
+    const names = scaleNotes(home);
+    const label = `${home.tonic} ${home.mode}`;
+    const phrase = repeat ? inCycles(events, bars * part, bars * (part + 1)) : events;
+    if (!phrase.length)
+      return bad(`Play the tune in ${label} starting in bar ${bars * part + 1}`, rat(bars * part));
+    for (const e of phrase) {
+      const bar = R.floor(e.onset) + 1;
+      if (repeat) {
+        const actual = keyFromScaleCtx(e.scaleCtx ?? "");
+        if (actual?.tonic !== home.tonic || actual.mode !== home.mode)
+          return bad(`Set bar ${bar} to ${label} in the \`.scale()\` pattern on \`${ref}\``, e.onset);
+      }
+      const expected = names[pcs.indexOf(mod12(e.midi))];
+      if (!expected)
+        return bad(
+          `In bar ${bar}, replace ${noteName(e.midi, home)} with one of ${names.join(" ")}`,
+          e.onset,
+        );
+      // Only a note-name task tests spelling. Normalization keeps a literal only when it made this pitch.
+      // Strudel accepts s and f as aliases for # and b. Compare the letter and accidental,
+      // retaining the distinction between enharmonic names that sound at the same pitch.
+      if (signature && normalizeNoteName(e.written ?? "")?.replace(/-?\d+$/, "") !== expected)
+        return bad(
+          `In bar ${bar}, write \`${expected.toLowerCase()}\` with its octave in \`note()\` for ${label}`,
+          e.onset,
+        );
+    }
+  }
+  // Check movement in the part the listener actually hears. Extra bars still follow the same scale.
+  const limit = repeat ? bars : num(p, "withinBars", Number.POSITIVE_INFINITY);
+  const first = melodyLine(inCycles(events, 0, limit));
+  const pitches = new Set(first.map((e) => mod12(e.midi)));
+  const when = Number.isFinite(limit) ? ` in bars 1–${limit}` : "";
+  if (signature) {
+    const wanted = scalePcs(key)[scaleNotes(key).indexOf(signature)];
+    if (wanted === undefined || !pitches.has(wanted))
+      return bad(`Work \`${signature.toLowerCase()}\` into the tune${when} so we can hear the key signature`);
+  }
+  if (pitches.size < 2)
+    return bad(`Move between two different note names${when}, even if you repeat one a lot`);
+  if (repeat) {
+    // Compare the two parts heard in the song. Register, sound and articulation are the player's choice.
+    const next = melodyLine(inCycles(events, bars, bars * 2));
+    const shift = (next[0]?.midi ?? 0) - (first[0]?.midi ?? 0);
+    const move = (scalePcs(repeat)[0] as number) - (scalePcs(key)[0] as number);
+    for (let i = 0; i < Math.max(first.length, next.length); i++) {
+      const a = first[i];
+      const b = next[i];
+      const at = b?.onset ?? R.add(a?.onset ?? rat(0), rat(bars));
+      if (!a || !b || !R.eq(R.add(a.onset, rat(bars)), b.onset) || !R.eq(a.event.dur, b.event.dur))
+        return bad(`Keep the first tune's rhythm and rests in bar ${R.floor(at) + 1}`, at);
+      if (mod12(shift) !== mod12(move) || b.midi - a.midi !== shift)
+        return bad(`In bar ${R.floor(at) + 1}, keep the same numbers and let the scale move the tune`, at);
+    }
+    return result(
+      true,
+      `The tune moves from ${key.tonic} to ${repeat.tonic} with its rhythm intact`,
+      ctx,
+      ref,
+      undefined,
+      1,
+    );
+  }
+  return result(true, `The tune moves among the notes of ${key.tonic} ${key.mode}`, ctx, ref, undefined, 1);
+};
+
+// Two four-bar phrases over I IV I V | I IV V I. Hear the last note over its chord, even if it
+// started in the bar before. The answer can change rhythm, register and everything after its opening.
+const questionAnswer: CorrectionRule = (n, ctx, p) => {
+  const ref = str(p, "track", "mel");
+  const events = notes(n, ref);
+  if (!events.length) return missing(ctx, ref);
+  const key = ctx.key ?? { tonic: "C", mode: "major" };
+  const pcs: readonly number[] = scalePcs(key);
+  const bad = (detail: string, at: Rat) => result(false, detail, ctx, ref, at);
+  // In a two-voice answer the handoff and the opening have independent rules and skill scores.
+  const endingOnly = p.endingOnly === true;
+  const opening: number[] = [];
+  for (const start of endingOnly ? [4] : [0, 4]) {
+    const phrase = melodyLine(inCycles(events, start, start + 4));
+    const name = start === 0 ? "question" : "answer";
+    if (endingOnly) {
+      if (new Set(phrase.map((e) => mod12(e.midi))).size < 2)
+        return bad("Lead into the last note from another note of the answer", rat(7));
+    } else if (p.openingBars === 2) {
+      // U09 expands the opening to two bars. Allow a literal echo or a single
+      // transposition, including the unequal steps of a diatonic sequence.
+      const call = melodyLine(inCycles(events, 0, 2));
+      if (start === 0) {
+        if (
+          new Set(call.map((e) => R.floor(e.onset))).size < 2 ||
+          new Set(call.map((e) => mod12(e.midi))).size < 2
+        )
+          return bad(
+            "Give bars 1 and 2 a little tune to repeat, with a note in each and a change of pitch",
+            rat(0),
+          );
+      } else {
+        const answer = melodyLine(inCycles(events, 4, 6));
+        if (
+          answer.length !== call.length ||
+          !call.every((e, i) => answer[i] && R.eq(R.add(e.onset, rat(4)), answer[i].onset))
+        )
+          return bad("Start bars 5 and 6 with the same rhythm as bars 1 and 2. Count the rests too", rat(4));
+        const first = (answer[0] as (typeof call)[number]).midi - (call[0] as (typeof call)[number]).midi;
+        const byStep =
+          Math.abs(first) <= 2 &&
+          call.every((e, i) => {
+            const copy = answer[i] as typeof e;
+            const delta = copy.midi - e.midi;
+            return (
+              delta === first ||
+              (Math.sign(delta) === Math.sign(first) &&
+                Math.abs(delta) <= 2 &&
+                pcs.includes(mod12(e.midi)) &&
+                pcs.includes(mod12(copy.midi)))
+            );
+          });
+        if (!byStep)
+          return bad(
+            "Repeat the opening pitches in bars 5 and 6 or shift every note one step in the same direction",
+            rat(4),
+          );
+      }
+    } else {
+      if (!phrase[0] || R.floor(phrase[0].onset) !== start)
+        return bad(`Begin the ${name} in bar ${start + 1}`, rat(start));
+      if (!phrase[1] || R.floor(phrase[1].onset) >= start + 3)
+        return bad(`Give the ${name} two opening notes before bar ${start + 4}`, rat(start));
+      for (const [i, note] of phrase.slice(0, 2).entries()) {
+        if (start === 0) opening.push(mod12(note.midi));
+        else if (mod12(note.midi) !== opening[i])
+          return bad("Bring back the first two notes of the question in order, in any octave", note.onset);
+      }
+    }
+    const last = phrase.at(-1);
+    if (!last || !R.lt(rat(start + 3), R.add(last.onset, last.dur)))
+      return bad(`Play or hold the last note of the ${name} into bar ${start + 4}`, rat(start + 3));
+    const degree = pcs.indexOf(mod12(last.midi)) + 1;
+    if (start === 0 && ![2, 5, 7].includes(degree))
+      return bad("Leave the question open on degree 2, 5 or 7 over V in bar 4", last.onset);
+    if (start === 4 && degree !== 1)
+      return bad("Bring the answer home to degree 1 over I in bar 8", last.onset);
+  }
+  return result(
+    true,
+    endingOnly
+      ? "The answer comes home in bar 8"
+      : "The same opening leads to an open question and a return home",
+    ctx,
+    ref,
+    undefined,
+    1,
+  );
+};
+
 export function oak2PitchRules(_deps: CorrectionDeps): Record<string, CorrectionRule> {
   return {
     "same-shape": sameShape,
@@ -499,5 +701,7 @@ export function oak2PitchRules(_deps: CorrectionDeps): Record<string, Correction
     "rotated-copy": rotatedCopy,
     "time-shifted": timeShifted,
     "gap-fill": gapFill,
+    "scale-line": scaleLine,
+    "question-answer": questionAnswer,
   };
 }

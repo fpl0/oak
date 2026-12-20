@@ -7,7 +7,6 @@ import type {
   GradeResult,
   KeySpec,
   Layer,
-  NEvent,
 } from "@oak/content-kit";
 import { R, rat } from "@oak/content-kit";
 import type { ChordId } from "@oak/theory";
@@ -18,6 +17,7 @@ import {
   isMinorish,
   outsideChordKind,
   pcOf,
+  progressionLabel,
   romanOf,
   scalePcs,
   schemaMatch,
@@ -26,20 +26,30 @@ import {
 } from "@oak/theory";
 import type { NormalizeContext, Normalized } from "../types.ts";
 import type { ChordSlot } from "./chords.ts";
-import { cadenceAt, chordSlots, romanText } from "./chords.ts";
+import { cadenceAt, romanText } from "./chords.ts";
 import { mod12, pitched } from "./events.ts";
 import { durationSec, energyCurve, formLabels } from "./form.ts";
+import { harmonySlots } from "./harmony-slots.ts";
 import { keyEstimate, keyFromContext, keyOf, modulations } from "./key.ts";
-import { chordKeys, keyChangesByBar, keysByBar } from "./key-plan.ts";
+import {
+  cadencePlan,
+  chordKeys,
+  keyChangesByBar,
+  keysByBar,
+  MODULATION_MIN_BARS,
+  twoFivePlan,
+} from "./key-plan.ts";
 import { classifyNct, isStrong, melodyLine } from "./melody.ts";
 import { syncopation } from "./meter.ts";
 import { trackKeyContexts, transposeAfterScaleTracks } from "./scale-context.ts";
 import { sectionsFromAst } from "./sections.ts";
-import { selectTrack, tracksOfRole } from "./tracks.ts";
+import { selectTrack } from "./tracks.ts";
 
 export interface Device {
   /** One of content-kit `DEVICE_NAMES`. */
   device: string;
+  /** Evidence for modal colour, kept out of the public song summary. */
+  colour?: KeySpec["mode"] | "flat-seven";
   /** 1-based bar where it first sounds (with a pickup, cycle 0 is bar 0). */
   bar: number;
   /** Bars it lasts, where a device is a stretch (a key change, a modal section); 1 otherwise. */
@@ -47,30 +57,11 @@ export interface Device {
   text: string;
 }
 
-/** Chord slots of a piece: chord symbols when the events carry them, else the chord-role tracks; the bass is the lowest pitched learner note. */
-export function harmonySlots(n: Normalized): ChordSlot[] {
-  const symbolic = heardSymbols(n.all);
-  const chords =
-    symbolic.length > 0 ? symbolic : tracksOfRole(n, "chords").flatMap((t) => n.byTrack[t] ?? []);
-  return chordSlots(chords, { bass: pitched(n.all) });
-}
-/**
- * The events whose chord symbol is heard as a chord (Wave 7 Build): a symbol counts where at least two of its
- * pitch classes sound in that line during the bar, so `chord(changes).rootNotes(2)` under a muted chords line
- * is a bass line, not the chords (a chord heard only as its root is not that chord). Unvoiced symbols (no
- * pitch) and broken chords (`.arp()`, several pitch classes over the bar) keep their symbol.
- */
-export function heardSymbols(events: readonly NEvent[]): NEvent[] {
-  const symbolic = events.filter((e) => e.chordSymbol !== undefined);
-  const pcs = new Map<string, Set<number>>();
-  const keyOf = (e: NEvent) => `${e.track}|${e.chordSymbol}|${R.floor(e.onset)}`;
-  for (const e of symbolic)
-    if (e.midi !== null) pcs.set(keyOf(e), (pcs.get(keyOf(e)) ?? new Set()).add(mod12(e.midi)));
-  return symbolic.filter((e) => e.midi === null || (pcs.get(keyOf(e))?.size ?? 0) >= 2);
-}
+export { harmonySlots, heardSymbols } from "./harmony-slots.ts";
+export { MODULATION_MIN_BARS } from "./key-plan.ts";
+
 const DOM = ["7", "9", "13", "7b9", "7#9", "7#11", "7b13", "7alt"];
-/** Bars a new key must last to be a modulation, and syncopated bass notes that make a device (CF-A). */
-export const MODULATION_MIN_BARS = 8;
+
 export const SYNCOPATED_BASS_MIN = 4;
 const COLOUR_PC: Record<string, number> = { mixolydian: 10, dorian: 9, lydian: 6, phrygian: 1 };
 const COLOUR_NAME: Record<string, string> = {
@@ -171,6 +162,7 @@ export function detectDevices(
   for (const m of modal)
     out.push({
       device: "modal colour",
+      colour: m.key.mode,
       bar: m.from + shift,
       bars: m.to - m.from,
       text: `${COLOUR_NAME[m.key.mode] ?? m.key.mode} colour bar ${m.from + shift}`,
@@ -220,6 +212,7 @@ export function detectDevices(
         } else if (flatSeven && !beside)
           out.push({
             device: "modal colour",
+            colour: "flat-seven",
             bar: barOf(s),
             text: `${label} (mixolydian colour) bar ${barOf(s)}`,
           });
@@ -259,8 +252,8 @@ export function detectDevices(
         prev &&
         next &&
         c.quality === "dim7" &&
-        Math.abs(mod12(next.rootPc - prev.rootPc)) === 2 &&
-        mod12(c.rootPc - prev.rootPc) === 1
+        ((mod12(next.rootPc - prev.rootPc) === 2 && mod12(c.rootPc - prev.rootPc) === 1) ||
+          (mod12(next.rootPc - prev.rootPc) === 10 && mod12(c.rootPc - prev.rootPc) === 11))
       )
         out.push({
           device: "diminished passing",
@@ -338,24 +331,47 @@ export function analyzePiece(
     ? [{ key, r: est.find((k) => same(k.key))?.r ?? 1 }, ...est.filter((k) => !same(k.key))].slice(0, 3)
     : est;
   const slots = harmonySlots(n).filter((s) => s.chord);
+  const plan = key
+    ? keysByBar(n, Math.max(1, queried), {
+        key: ctx.key ?? null,
+        code: ctx.code,
+        pickup: !!ctx.pickup,
+      })
+    : [];
+  const slotKeys = key ? chordKeys(slots, plan, key) : [];
   const slotRows = slots.map((s, i) => {
     const p = barPosition(s.span[0], ctx.meter, ctx.pickup);
+    const slotKey = slotKeys[i] ?? key;
     return {
       bar: p.bar,
       beat: p.beat,
       symbol: s.symbol ?? toLeadSheet(s.chord as ChordId),
-      rn: key ? romanText(romanOf(s.chord as ChordId, key, slots[i + 1]?.chord ?? undefined)) : "?",
+      rn: slotKey ? romanText(romanOf(s.chord as ChordId, slotKey, slots[i + 1]?.chord ?? undefined)) : "?",
     };
   });
   const schemas: AnalysisSummary["schemas"] = [];
+  const pickup = ctx.pickup ? 1 : 0;
   if (key) {
     const rns = slots.map((s) => romanOf(s.chord as ChordId, key));
-    for (const len of [4, 3, 2]) {
+    // The blues has a duration pattern as well as a chord order. Seven
+    // adjacent changes by themselves cannot establish a twelve-bar form.
+    for (const len of [9, 7, 4, 3, 2]) {
       for (let i = 0; i + len <= rns.length; i++) {
-        const m = schemaMatch(rns.slice(i, i + len));
-        if (!m) continue;
-        const from = R.floor((slots[i] as ChordSlot).span[0]) + 1;
-        const to = R.floor(R.sub((slots[i + len - 1] as ChordSlot).span[1], rat(1, 1000))) + 1;
+        const m = schemaMatch(rns.slice(i, i + len), undefined, key);
+        if (!m || m.schema.rn.length !== len) continue;
+        const from = R.floor((slots[i] as ChordSlot).span[0]) + 1 - pickup;
+        const end = (slots[i + len - 1] as ChordSlot).span[1];
+        const to = Math.ceil(end[0] / end[1]) - pickup;
+        if (m.schema.slotBars) {
+          let start = from + pickup - 1;
+          const fits = m.schema.slotBars.every((width, offset) => {
+            const [a, b] = (slots[i + offset] as ChordSlot).span;
+            const aligned = R.eq(a, rat(start)) && R.eq(b, rat(start + width));
+            start += width;
+            return aligned;
+          });
+          if (!fits) continue;
+        }
         if (!schemas.some((s) => s.schema === m.schema.id && s.bars[1] >= from))
           schemas.push({ schema: m.schema.id, bars: [from, to] });
         i += len - 1;
@@ -366,9 +382,23 @@ export function analyzePiece(
   const cadences: { bar: number; type: CadenceType }[] = [];
   if (key && slots.length) {
     const mel = melodyLine(selectTrack(n, "@melody"));
-    for (let b = 4; b <= queried; b += 4) {
-      const type = cadenceAt(slots, mel, key, b);
-      if (type !== "none") cadences.push({ bar: b, type });
+    // Count phrases from the start of each named section. A two-bar
+    // introduction moves an eight-bar A's landing from bar 8 to bar 10.
+    // Keep counting through short arranged cells (e.g. two-bar riffs).
+    const ranges = ast && "sections" in ast ? ast.sections : [];
+    const boundaries = [pickup];
+    for (const section of ranges) {
+      if (section.startBar > pickup && section.startBar < queried && section.bars >= 4)
+        boundaries.push(section.startBar);
+    }
+    boundaries.push(queried);
+    for (let i = 1; i < boundaries.length; i++) {
+      const start = boundaries[i - 1] as number;
+      const end = boundaries[i] as number;
+      for (let b = start + 4; b <= end; b += 4) {
+        const type = cadenceAt(slots, mel, plan[b - 1] ?? key, b);
+        if (type !== "none") cadences.push({ bar: b - pickup, type });
+      }
     }
   }
   const roles: Partial<Record<Layer, string>> = { ...n.roles };
@@ -397,6 +427,18 @@ export function analyzePiece(
   };
 }
 
+const sameKeySpec = (a: KeySpec, b: KeySpec): boolean => a.tonic === b.tonic && a.mode === b.mode;
+
+function inferredKeyPlan(
+  n: Normalized,
+  base: KeySpec,
+  reach: number,
+  code: string,
+  declared?: KeySpec | null,
+): KeySpec[] | null {
+  return cadencePlan(n, base, reach, code) ?? (!declared ? twoFivePlan(n, reach, base) : null);
+}
+
 /**
  * Each pitched track's key, bar by bar, as a view reads it (`prefer: "code"`: the code's own `.scale()`,
  * patterned ones included; then the declared key; then an estimate). A `.transpose()` after `.scale()`
@@ -406,6 +448,10 @@ export function analysisKeyContexts(
   n: Normalized,
   ctx: NormalizeContext & { code: string },
 ): AnalysisKeyContext[] {
+  const reach = n.all.reduce((max, e) => Math.max(max, R.floor(e.onset) + 1), 0);
+  const base = keyOf(n.all, ctx.key ?? null);
+  const inferred =
+    base && !n.all.some((e) => !!e.scaleCtx) ? inferredKeyPlan(n, base, reach, ctx.code, ctx.key) : null;
   return trackKeyContexts(n, {
     declared: ctx.key ?? null,
     prefer: "code",
@@ -415,12 +461,27 @@ export function analysisKeyContexts(
     .map((c) => ({
       track: c.track,
       band: c.band,
-      spans: c.spans.map((sp) => ({
-        fromBar: R.floor(sp.from) + 1,
-        toBar: Math.max(R.floor(sp.from) + 1, Math.ceil(sp.to[0] / sp.to[1])),
-        key: sp.key,
-        source: sp.source,
-      })),
+      spans:
+        inferred && !c.band
+          ? inferred.flatMap((key, i) => {
+              if (i > 0 && sameKeySpec(inferred[i - 1] as KeySpec, key)) return [];
+              const next = inferred.findIndex((k, j) => j > i && !sameKeySpec(k, key));
+              return [
+                {
+                  fromBar: i + 1,
+                  toBar: next === -1 ? inferred.length : next,
+                  key,
+                  source:
+                    base && sameKeySpec(key, base) && ctx.key ? ("declared" as const) : ("estimate" as const),
+                },
+              ];
+            })
+          : c.spans.map((sp) => ({
+              fromBar: R.floor(sp.from) + 1,
+              toBar: Math.max(R.floor(sp.from) + 1, Math.ceil(sp.to[0] / sp.to[1])),
+              key: sp.key,
+              source: sp.source,
+            })),
     }));
 }
 
@@ -438,10 +499,11 @@ export function linerNotes(
 ): string {
   const lines: string[] = [];
   const k = analysis.key[0]?.key;
-  const mins = Math.floor(analysis.durationSec / 60);
-  const secs = Math.round(analysis.durationSec % 60);
+  const wholeSeconds = Math.round(analysis.durationSec);
+  const mins = Math.floor(wholeSeconds / 60);
+  const secs = wholeSeconds % 60;
   lines.push(
-    `${analysis.bars} bars at ${Math.round(analysis.bpm)} BPM${k ? ` in ${k.tonic} ${k.mode}` : ""} (${mins}:${String(secs).padStart(2, "0")}).`,
+    `${analysis.bars} ${analysis.bars === 1 ? "bar" : "bars"} at ${Math.round(analysis.bpm)} BPM${k ? ` in ${k.tonic} ${k.mode}` : ""} (${mins}:${String(secs).padStart(2, "0")}).`,
   );
   const parts = Object.entries(analysis.roles)
     .filter(([role]) => role !== "all")
@@ -450,9 +512,7 @@ export function linerNotes(
   if (analysis.form && /\s/.test(analysis.form)) lines.push(`Form: ${analysis.form}.`);
   else if (analysis.form) lines.push(`Shape: ${analysis.form.split("").join(" ")}.`);
   if (analysis.schemas.length)
-    lines.push(
-      `Progression: ${analysis.schemas.map((s) => `${s.schema.replace(/^schema\./, "")} (bars ${s.bars[0]}–${s.bars[1]})`).join(", ")}.`,
-    );
+    lines.push(`${analysis.schemas.map((s) => progressionLabel(s, analysis.slots)).join(". ")}.`);
   if (analysis.cadences.length)
     lines.push(`Cadences: ${analysis.cadences.map((c) => `${c.type} at bar ${c.bar}`).join(", ")}.`);
   if (analysis.devices.length) lines.push(`Moves: ${[...new Set(analysis.devices)].slice(0, 5).join("; ")}.`);

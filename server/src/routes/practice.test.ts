@@ -1,6 +1,7 @@
 // The SRS and planning endpoints over the SRS engineer's real `SrsService` and `SessionPlanService`,
 // wired to SQLite by srs-wiring.ts, on the fixture course.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { createSrs } from "@oak/srs";
 import { gradeResult, type Harness, harness } from "../testing/harness.ts";
 
 let h: Harness;
@@ -80,6 +81,59 @@ describe("seeding and families", () => {
 });
 
 describe("a drill set", () => {
+  test("a mixed review with one member plays two trials and rates only the mix", async () => {
+    await completeLesson("U01.L01");
+    await completeLesson("U01.L02");
+    const repo = h.server.deps.repos.srs;
+    const familyId = "fam.ear.pulse";
+    const compositeId = "fam.mix.rhythm";
+    const row = repo.family(familyId);
+    if (!row) throw new Error("Missing lesson family");
+    const now = h.clock.now();
+    const at = now.toISOString();
+    const srs = await createSrs();
+    repo.setCardStatus(familyId, "graduated", at);
+    repo.saveFamily({ ...row, compositeId, graduatedAt: at, blockedRemaining: 0 });
+    repo.saveCard(srs.createCard("composite", compositeId, now), { desiredRetention: 0.8 }, at);
+    const before = repo.card(familyId)?.card;
+    const due = await h.json<{ items: { kind: string; members: string[]; id: string }[] }>(
+      "GET",
+      "/api/srs/due",
+    );
+    const item = due.body.items.find((i) => i.kind === "composite-set");
+    expect(item?.members).toEqual([familyId]);
+    const start = await h.json<{ id: string; trialsPlanned: number }>("POST", "/api/drills/sessions", {
+      sessionId: null,
+      purpose: "srs",
+      familyIds: item?.members,
+      warmupItemId: item?.id,
+    });
+    expect(start.body.trialsPlanned).toBe(2);
+    const trials = [0, 1].map((idx) => ({
+      idx,
+      familyId,
+      seed: idx + 1,
+      level: 1,
+      category: "basic",
+      params: {},
+      response: { answer: null, taps: null, sung: null, skipped: false },
+      credit: 1,
+      correct: true,
+      rtMs: 2000,
+      replays: 0,
+      confusion: null,
+      centsError: null,
+      at,
+    }));
+    const path = `/api/drills/sessions/${start.body.id}`;
+    expect((await h.json("POST", `${path}/trials`, { trials })).status).toBe(200);
+    const result = await h.json<{ reviews: { cardId: string }[] }>("POST", `${path}/finish`);
+    expect(result.body.reviews.map((r) => r.cardId)).toEqual([compositeId]);
+    expect(repo.card(familyId)?.card).toEqual(before);
+    expect(repo.card(compositeId)?.card.reps).toBe(1);
+    expect(repo.family(familyId)?.categoryStats.basic?.n).toBe(2);
+  });
+
   test("start, trials, finish: stats, confusion, evidence, review and the streak", async () => {
     await completeLesson("U01.L01");
     await completeLesson("U01.L02");
@@ -159,6 +213,28 @@ describe("a drill set", () => {
 });
 
 describe("today", () => {
+  test("Practice counts missed days just like Today, so a weekend does not spread Monday's cards", async () => {
+    const srs = await createSrs();
+    h.clock.set("2026-11-13T12:00:00Z"); // Friday
+    h.server.deps.services.streak.qualify("review");
+    const now = h.clock.now();
+    for (let i = 0; i < 10; i++) {
+      const card = srs.createCard("fact", `fact.staff.${i}`, now);
+      h.server.deps.repos.srs.saveCard(card, { desiredRetention: 0.85 }, now.toISOString());
+    }
+    const planned = async () => {
+      const due = await h.json<{ items: { cardIds: string[] }[] }>("GET", "/api/srs/due");
+      expect(due.status).toBe(200);
+      return due.body.items.flatMap((item) => item.cardIds).length;
+    };
+    h.clock.advanceDays(3);
+    expect(await planned()).toBe(10); // two days missed
+    h.clock.advanceDays(1);
+    const spread = await planned();
+    expect(spread).toBeGreaterThan(0);
+    expect(spread).toBeLessThan(10);
+  });
+
   test("session.today plans the next lesson with a warm-up label; srs.due answers the budget", async () => {
     const plan = await h.json<{
       kind: string;
@@ -172,7 +248,7 @@ describe("today", () => {
     const due = await h.json<{ budgetSec: number; items: unknown[]; label: string }>("GET", "/api/srs/due");
     expect(due.status).toBe(200);
     expect(due.body.items).toEqual([]);
-    expect(due.body.label).toBe("No review today");
+    expect(due.body.label).toBe("No review planned right now");
   });
 
   test("the skill map shows every node with its level", async () => {
@@ -201,6 +277,63 @@ describe("today", () => {
     expect(p.body.milestones).toEqual([
       { id: "ms.01", title: "First week", description: "Three lessons done.", reachedAt: null },
     ]);
+  });
+
+  test("paceEstimate excludes aggregate capstone IDs from pace and counts only remaining core sessions", async () => {
+    await completeLesson("U01.L01");
+    await completeLesson("U01.L02");
+    // Simulate releasing a 1-session capstone C0 with session C0.S1: must count as 1 session, not 2 (C0 + C0.S1).
+    const now = h.clock.now().toISOString();
+    h.server.deps.repos.capstones.save({
+      capstoneId: "C0",
+      status: "released",
+      flavour: null,
+      sessions: ["C0.S1"],
+      sketchId: null,
+      trackId: null,
+      lastResult: null,
+      startedAt: now,
+      releasedAt: now,
+      updatedAt: now,
+    });
+    const p = await h.json<{
+      paceEstimate: { coreDoneBy: string; sessionsPerWeek: number } | null;
+    }>("GET", "/api/progress");
+    expect(p.status).toBe(200);
+    // 2 lessons + 1 capstone session = 3 sessions in last 28 days => 3/4 = 0.75 => rounded 0.8 (not 4/4 = 1.0).
+    expect(p.body.paceEstimate?.sessionsPerWeek).toBe(0.8);
+
+    // Core remaining comes strictly from defaultOrder() (not optional track sessions).
+    const coreRemaining = h.server.deps.content
+      .defaultOrder()
+      .filter((id) => !h.server.deps.services.gates.sessionDone(id)).length;
+    const expectedWeeks = coreRemaining / 0.75;
+    const expectedDate = new Date(
+      Date.parse("2026-11-11T00:00:00Z") + Math.ceil(expectedWeeks * 7) * 86_400_000,
+    )
+      .toISOString()
+      .slice(0, 7);
+    expect(p.body.paceEstimate?.coreDoneBy).toBe(expectedDate);
+  });
+
+  test("profile.calibration rolls back calibration insert when profile patch fails", async () => {
+    const repo = h.server.deps.repos.profile;
+    const beforeCount = repo.calibrations().length;
+    const realPatch = repo.patch.bind(repo);
+    repo.patch = () => {
+      throw new Error("patch failed");
+    };
+    try {
+      const res = await h.req("POST", "/api/profile/calibration", {
+        kind: "noise",
+        result: { floorDb: -55 },
+        patch: { noiseFloorDb: -55 },
+      });
+      expect(res.status).toBe(500);
+    } finally {
+      repo.patch = realPatch;
+    }
+    expect(repo.calibrations()).toHaveLength(beforeCount);
   });
 });
 
@@ -248,5 +381,101 @@ describe("adversarial: review writes are atomic", () => {
     // The same review goes through once the store works again.
     expect((await h.req("POST", "/api/srs/review", body)).status).toBe(200);
     expect(JSON.stringify(repo.card("fam.rhy.read"))).not.toBe(before);
+  });
+});
+
+describe("SRS adapter caches", () => {
+  test("resetCaches clears #recall and #firstMore on data.reset and data.restart; due invalidates #recall after prepareDay", async () => {
+    await completeLesson("U01.L01");
+    await completeLesson("U01.L02");
+    const srs = h.server.deps.srs();
+    if (srs === null) throw new Error("Missing SRS adapter");
+    // Rate fam.ear.pulse so it has a real recall reading, then populate the #recall cache on a frozen clock.
+    await h.json("POST", "/api/srs/review", {
+      cardId: "fam.ear.pulse",
+      drillSessionId: null,
+      outcome: {
+        meanCredit: 1,
+        medianRtMs: 1500,
+        extraReplays: 0,
+        hintRung: 0,
+        revealed: false,
+        playedLevel: 1,
+        meanAbsCents: null,
+      },
+    });
+    expect(srs.recall("fam.ear.pulse")).not.toBeNull();
+    // Ask for "a little more" to populate #firstMore in memory for today.
+    await h.json("GET", "/api/srs/due?more=1");
+
+    // data.restart wipes srs_cards and must clear #recall and #firstMore even on the exact same frozen clock.
+    expect((await h.destructive("POST", "/api/data/restart", "data.restart", "*")).status).toBe(200);
+    expect(srs.recall("fam.ear.pulse")).toBeNull();
+    // A fact reviewed after restart without asking for more=1 must not count against pre-restart #firstMore.
+    const freshCard = (await createSrs()).createCard("fact", "fact.after.restart", h.clock.now());
+    h.server.deps.repos.srs.saveCard(freshCard, { desiredRetention: 0.85 }, h.clock.now().toISOString());
+    await h.json("POST", "/api/srs/review", {
+      cardId: "fact.after.restart",
+      drillSessionId: null,
+      outcome: {
+        meanCredit: 1,
+        medianRtMs: 1200,
+        extraReplays: 0,
+        hintRung: 0,
+        revealed: false,
+        playedLevel: null,
+        meanAbsCents: null,
+      },
+    });
+    expect((srs as unknown as { moreDoneTodaySec(): number }).moreDoneTodaySec()).toBe(0);
+
+    // Re-seed and verify data.reset also clears #recall and #firstMore.
+    await h.json("GET", "/api/srs/due?more=1");
+    await completeLesson("U01.L01");
+    await completeLesson("U01.L02");
+    await h.json("POST", "/api/srs/review", {
+      cardId: "fam.ear.pulse",
+      drillSessionId: null,
+      outcome: {
+        meanCredit: 1,
+        medianRtMs: 1500,
+        extraReplays: 0,
+        hintRung: 0,
+        revealed: false,
+        playedLevel: 1,
+        meanAbsCents: null,
+      },
+    });
+    expect(srs.recall("fam.ear.pulse")).not.toBeNull();
+    expect((await h.destructive("POST", "/api/data/reset", "data.reset", "*")).status).toBe(200);
+    expect(srs.recall("fam.ear.pulse")).toBeNull();
+    expect((srs as unknown as { moreDoneTodaySec(): number }).moreDoneTodaySec()).toBe(0);
+
+    // prepareDay() inside due() releases a deferred card; #recall must not stay stale on the same clock.
+    await completeLesson("U01.L01");
+    await completeLesson("U01.L02");
+    await h.json("POST", "/api/srs/review", {
+      cardId: "fam.ear.pulse",
+      drillSessionId: null,
+      outcome: {
+        meanCredit: 1,
+        medianRtMs: 1500,
+        extraReplays: 0,
+        hintRung: 0,
+        revealed: false,
+        playedLevel: 1,
+        meanAbsCents: null,
+      },
+    });
+    const nowIso = h.clock.now().toISOString();
+    h.server.deps.repos.srs.setCardStatus("fam.ear.pulse", "deferred", nowIso);
+    // Advance to the next day so daily new-family intake has room to release fam.ear.pulse.
+    h.clock.advanceDays(1);
+    // Warm #recall while fam.ear.pulse is deferred (not active -> null).
+    expect(srs.recall("fam.ear.pulse")).toBeNull();
+    // due() runs prepareDay() which releases deferred fam.ear.pulse to active and invalidates #recall.
+    await h.json("GET", "/api/srs/due");
+    expect(h.server.deps.repos.srs.card("fam.ear.pulse")?.card.status).toBe("active");
+    expect(srs.recall("fam.ear.pulse")).not.toBeNull();
   });
 });

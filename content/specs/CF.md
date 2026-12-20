@@ -2,13 +2,13 @@
 
 <!-- GENERATED from content/specs/CF.ts by `bun scripts/content/spec.ts`. Edit the .ts, never this file; content/validate/specs.test.ts fails when they differ. -->
 
-The two tracks that close Side A, and the two ladder levels that go with them. CF-T "Standard Transcription" runs first, in the gym slots from U15.L01 (sessions 156, 161, 166 and 171 of the default order): a 1920s standard taken down by ear, the form map and the bass, then the changes, then the melody, then the learner's own arrangement of it. CF-A "Album Single" comes last (sessions 182–185): the learner's own song, two minutes or more, with a verse, a chorus and a bridge and four or more of the six devices the core taught. Neither teaches anything new; both ask the learner to use, unprompted, what half a year of lessons gave them. When both are released, and every other core track with them, the core is complete (content/specs/END.md). Ladder level L7 (the learner's own audio, self-assessed) is specified here as it stands; L8 (a full arrangement) is new.
+The two tracks that close Side A, and the two ladder levels that go with them. CF-T "Standard Transcription" runs first, in the gym slots from U15.L01 (sessions 162, 167, 172 and 177 of the default order): a 1920s standard taken down by ear, the form map and the bass, then the changes, then the melody, then the learner's own arrangement of it. CF-A "Album Single" comes last (sessions 188–191): the learner's own song, two minutes or more, with a verse, a chorus and a bridge and four or more of the six devices the core taught. Neither teaches anything new; both ask the learner to use, unprompted, what half a year of lessons gave them. When both are released, and every other core track with them, the core is complete (content/specs/END.md). Ladder level L7 (the learner's own audio, self-assessed) is specified here as it stands; L8 (a full arrangement) is new.
 
 This spec has no lessons. `bun test content/validate/specs.test.ts` checks that this document is the current rendering of its source; the capstone rubrics, session flags, slots and ladder titles it prints are read from the registries.
 
 ## Conventions for this unit
 
-- Session numbers are those of contracts 1.6 (§2.5): CF-T.S1–S4 are sessions 156, 161, 166 and 171, C7 is 178–180, GYM.17 is 181, CF-A.S1–S4 are 182–185, and the core is complete at 185. The wave plan's "session 183" is this session 185 (U05.L09 and C3.S4 each added one).
+- Session numbers are those of contracts §2.5: CF-T.S1–S4 are sessions 162, 167, 172 and 177, C7 is 184–186, GYM.18 is 187, CF-A.S1–S4 are 188–191, and the core is complete at 191.
 - Nothing is introduced in a finale: no new tool, no new glossary term, no new skill. Every sound, function and idea a brief, a starter or a test uses is unlocked in every legal order at its session (checked with `lintOak`: at CF-A everything through U17 is unlocked; at CF-T only what U15.L01 guarantees, so `trumpet`, `horns` and `tenor` are never in CF-T's authored code, though a learner who has them may use them).
 - Plain words where the glossary has none: "master", "limiter", "form map", "the take" are explained in one sentence where the brief first uses them and are never linked as terms (contracts §10.8: the tutor describes them by what they do).
 - A finale session is a capstone day (contracts §9.1): a 3-minute warm-up, the work (11, 15 or 20 minutes at the 15, 20 or 25 target) and the Coda; the saved draft is the Make. A session whose work is not finished when the learner stops keeps its draft and every passed check and stays the current session: Today offers "Continue" the next day, and for CF-T the next slot resumes it.
@@ -19,9 +19,9 @@ This spec has no lessons. `bun test content/validate/specs.test.ts` checks that 
 
 ## CF-A Core Finale: Album Single
 
-Author: **finale**. The last track of Side A (sessions 182–185 of the default order) and the learner's own song from the first bar: at least two minutes, a verse, a chorus and a bridge, and four or more of six devices (secondary dominant, borrowed chord, modulation, suspension, syncopated bass, modal colour). Session 1 fixes the plan at full length and lays the groove; session 2 writes the harmony and brings in the devices; session 3 writes the tunes and the bridge; session 4 arranges the energy, masters by ear, records the take and releases. The brief gives a frame and leaves the song to the learner; the workspace shows which of their own earlier tracks used which device, and the checklist counts devices as they appear. Nothing new is taught.
+Author: **finale**. The last track of Side A (sessions 188–191 of the default order) and the learner's own song from the first bar: at least two minutes, a verse, a chorus and a bridge, and four or more of six devices (secondary dominant, borrowed chord, modulation, suspension, syncopated bass, modal colour). Session 1 fixes the plan at full length and lays the groove; session 2 writes the harmony and brings in the devices; session 3 writes the tunes and the bridge; session 4 arranges the energy, masters by ear, records the take and releases. The brief gives a frame and leaves the song to the learner; the workspace shows which of their own earlier tracks used which device, and the checklist counts devices as they appear. Nothing new is taught.
 
-Opens after: {"capstones":["C7"]}. Meter 4/4, 60–160 BPM. Brief: "Write your single, the last track of Side A: two minutes or more, with a verse, a chorus, a bridge and four or more devices from the devices card. End it on purpose: the parts leave one by one, the last phrase gets shorter, it builds to one last hit, or it fades away. The rest is yours."
+Opens after: {"capstones":["C7"]}. Meter 4/4, 60–160 BPM. Brief: "Write a single of at least two minutes. Give verse, chorus and bridge distinct sounds and music in both halves. Use at least four devices. For practice, answer your hook with a new note or rhythm in the bridge. End by dropping parts, shortening a phrase, building to one hit or fading away."
 
 Starter:
 
@@ -42,12 +42,14 @@ const hatsChorus = s("⟪hh*8⟫").gain(.45)
 const hatsBridge = s("hh*4").gain(.4)
 const bassVerse = n("<0 5 3 4>").struct("x*4")
 const bassChorus = n("<3 4 0 0>").struct("x*4")
+// In C, the first two 5s play A. If you change Am to Fm, listen for A against the chord's Ab.
+// Try 5b (Ab) or 3 (F) instead. Which bass makes the bridge feel right to you?
 const bassBridge = n("<5 5 3 3 1 1 4 4>").struct("x ~ x ~")
-const chordsIntro = chord("<C Am>").voicing()
-const chordsVerse = chord("<C Am F G>").voicing()
-const chordsChorus = chord("<F G C C>").voicing()
-const chordsBridge = chord("⟪<Am Am F F Dm Dm G G>⟫").voicing()
-const chordsOutro = chord("<F G C C>").voicing()
+const chordsIntro = chord("<C Am>").dict("triads").anchor("e4").mode("below").voicing()
+const chordsVerse = chord("<C Am F G>").dict("triads").anchor("e4").mode("below").voicing()
+const chordsChorus = chord("<F G C C>").dict("triads").anchor("e4").mode("below").voicing()
+const chordsBridge = chord("⟪<Am Am F F Dm Dm G G>⟫").dict("triads").anchor("e4").mode("below").voicing()
+const chordsOutro = chord("<F G C C>").dict("triads").anchor("e4").mode("below").voicing()
 
 kick: arrange([4, silence], [8, kickVerse], [8, kickChorus], [8, kickVerse], [8, kickChorus], [8, kickBridge], [8, kickChorus], [4, kickOutro])
 snare: arrange([4, silence], [8, snareVerse], [8, snareChorus], [8, snareVerse], [8, snareChorus], [8, snareBridge], [8, snareChorus], [4, silence])
@@ -58,41 +60,41 @@ chords: arrange([4, chordsIntro], [8, chordsVerse], [8, chordsChorus], [8, chord
 
 | Rule | Label | Required | Rule kind | Parameters | Skills |
 |---|---|---|---|---|---|
-| devices | At least 4 devices | yes | `device-count` | {"devices":["secondary dominant","borrowed chord","modulation","suspension","syncopated bass","modal colour"],"min":4} | H12 H13 H14 |
-| bridge | The form has a bridge | yes | `form` | {"pattern":"*","contains":["bridge"]} | F03 |
-| duration | At least 2 minutes | yes | `duration-sec` | {"min":120} | F06 |
+| devices | At least 4 devices | yes | `device-count` | {"devices":["secondary dominant","borrowed chord","modulation","suspension","syncopated bass","modal colour"],"min":4} | H12 H13 H14 M05 B04 S12 S13 H11 |
+| bridge | The verse, chorus and bridge each have their own sound | yes | `form` | {"pattern":"*","contains":["bridge","verse","chorus"],"distinctMusic":true} | F03 |
+| duration | At least 2 minutes, with music in both halves of each verse, chorus and bridge | yes | `duration-sec` | {"min":120,"sectionSound":"any"} | F06 |
 | ending | It ends on purpose | yes | `custom` | {"fn":"ends-on-purpose"} | F06 |
 | groove-lock | The bass lands with the kick |  | `groove-lock` | {"kick":"@drums","bass":"@bass","min":0.5} | B04 |
 | contrast | The bridge goes somewhere the chorus does not |  | `contrast` | {"a":{"section":"bridge"},"b":{"section":"chorus"},"axes":["pitch","density","harmony","register","energy"],"minAxes":2} | F02 F05 |
 | motif | The hook comes back |  | `motif-reuse` | {"track":"@melody","minRatio":0.5,"shape":"either"} | M02 |
 | chord-tones | Chord notes on beats 1 and 3 |  | `chord-tones-strong` | {"minRatio":0.5,"melody":"@melody","harmony":"@chords","strength":"strong"} | M03 |
 | range | The tune within 19 half steps |  | `range` | {"track":"@melody","maxSpan":19} | M01 |
-| seam | At one seam, some parts change before or after the others |  | `custom` | {"fn":"staggered-boundary"} |  |
+| seam | At one seam, some parts change before or after the others |  | `custom` | {"fn":"staggered-boundary","params":{"wholeBars":true}} |  |
 | once | Something happens once and never again |  | `custom` | {"fn":"unique-event"} |  |
 | arc | It builds to its fullest section and thins after it |  | `custom` | {"fn":"arc"} |  |
 
-Tests in the brief: "the starter: the plan at 56 bars with a bridge, and none of the six devices" (fail), "pop, five devices: E7 to Am in the chorus, Fm and A♭–B♭ in the bridge, the lift, a 4–3, a pushed bass" (pass), "pop, all six: the same single with a Mixolydian verse, I–♭VII–IV–V" (pass), "indie, exactly four: C B♭ F C, V7/V into the chorus, a 9–8, eight bars in A minor at 84" (pass), "jazz-soul, exactly four: sevenths at 76, the borrowed B♭m7, a chain of dominants, a pushed upright, a 4–3" (pass), "funk, exactly four: an E Dorian verse, F♯7 to B7, a sixteenth-note bass, the last chorus a half step up" (pass), "ends on one last hit: a new last bar, every part on beat 1 with a crash, then silence" (pass), "ends with a fade: the outro loops IV–I while every part falls to a tenth of its level" (pass), "book miss: every other line met, but the last chorus simply stops" (fail), "book miss: the outro loops F C to the end, and its last C is the bar that ends every pass" (fail), "three devices: no lift and a bass on the beat" (fail), "no bridge: verse, chorus and a third verse where the bridge was" (fail), "too short: 44 bars at 100 BPM are 105.6 seconds" (fail).
+Tests in the brief: "the starter: the plan at 56 bars with a bridge, and none of the six devices" (fail), "pop, five devices: E7 to Am in the chorus, Fm and A♭–B♭ in the bridge, the lift, a 4–3, a pushed bass" (pass), "pop, all six: the same single with a Mixolydian verse, I–♭VII–IV–V" (pass), "indie, exactly four: C B♭ F C, V7/V into the chorus, a 9–8, eight bars in A minor at 84" (pass), "jazz-soul, exactly four: sevenths at 76, the borrowed B♭m7, a chain of dominants, a pushed upright, a 4–3" (pass), "funk, exactly four: an E Dorian verse, F♯7 to B7, a sixteenth-note bass, the last chorus a half step up" (pass), "ends on one last hit: a new last bar, every part on beat 1 with a crash, then silence" (pass), "ends with a fade: the outro loops IV–I while every part falls to a tenth of its level" (pass), "book miss: every other line met, but the last chorus simply stops" (fail), "book miss: the outro loops F C to the end, and its last C is the bar that ends every pass" (fail), "three devices: no lift and a bass on the beat" (fail), "no bridge: verse, chorus and a third verse where the bridge was" (fail), "too short: 44 bars at 100 BPM are 105.6 seconds" (fail), "a bridge without a verse" (fail), "a bridge without a chorus" (fail).
 
-**Opens.** When C7 is released (contracts §2.4); the Coda of that release already says the single is next (content/specs/U17.md). Until then the album shows the slot with "Opens when C7 is released" and Today says the same in one line. Since core lessons are linear and C7 needs U17.CP, every lesson and checkpoint of the core is behind the learner when CF-A opens: the core's stage is `lessons-done` and CF-A (with any capstone left open) is all that remains. In the default order no gym slot interrupts it (GYM.17 is session 181, the day before CF-A.S1). A learner who puts it off gets review days with the gym slot kept (wave6.md §5.5); the single stays the first thing Today offers.
+**Opens.** When C7 is released (contracts §2.4); the Coda of that release already says the single is next (content/specs/U17.md). Until then the album shows the slot with "Opens when C7 is released" and Today says the same in one line. Since core lessons are linear and C7 needs U17.CP, every lesson and checkpoint of the core is behind the learner when CF-A opens: the core's stage is `lessons-done` and CF-A (with any capstone left open) is all that remains. In the default order no gym slot interrupts it (GYM.18 is session 187, the day before CF-A.S1). A learner who puts it off gets review days with the gym slot kept (wave6.md §5.5); the single stays the first thing Today offers.
 
 **Band.** None: the single is the learner's whole song. The starter carries its own `kick:`, `snare:` and `hats:` lines; the flavour sets the starter's kit and sounds (§5.10 rule 8) and never changes the rubric.
 
-**The frame and the freedom.** The brief the learner reads (content/capstones.ts, author:finale) says both in six short lines and nothing else. Proposed text: "Your single. Write a song of your own, two minutes or longer, with a verse, a chorus and a bridge. Use four or more of the six devices on the right; you have used most of them before, and the card shows where. Key, tempo, groove, sounds, the order of the sections and what the song is about are yours. Start from the plan, or from a sketch you already like."
+**The frame and the freedom.** Start with a form you like. Give each section a reason to be there and listen for the moment the song can end.
 
-- Fixed (the three required rules of contracts §6.6 and the capstone's own facts): 4/4; a tempo between 60 and 160 BPM; sections named so that the form reads a `bridge` (STYLE §10: `chordsBridge`, `melBridge`, …); at least 120 seconds, computed from the `arrange()` lengths and the tempo, never played; at least four of the six devices.
-- Free: the key and whether it is major or minor; the tempo inside the range; the flavour and the kit; which devices, and where; the order and the lengths of the sections; an intro, an outro, a pre-chorus or a solo (the `form` rule is `*` with `contains: ["bridge"]`, so any form with a bridge passes, unlike C3's fixed form); every sound and tool the learner has unlocked; the title; what the song is about.
+- Use a verse, a chorus and a bridge. Name each in the section plans, for example `chordsVerse`, `chordsChorus` and `chordsBridge`. Write at least two minutes of music, use at least four devices and choose an ending. The starter uses 4/4. Try 60–160 BPM.
+- Choose the key, tempo, instruments and sounds, four or more devices and where they go. Arrange the sections in any order and add an intro, outro, pre-chorus or solo if you like. Give the song a title.
 - The start: the plan (a template arranged at full length) or one of the learner's own sketches as the verse. Released Side A tracks are not offered as a start: the single is a new song, and a track cannot be on the record twice.
 - Not possible, said in the notes and not in the brief: a single in 6/8 or 12/8 (a capstone has one meter; triplets and swing give the lilt inside 4/4).
 
-**The six devices: what counts.** The checklist's line "At least 4 devices" (`device-count`, `devices: CORE_DEVICES`, `min: 4`) opens into six rows, one per device. Each row says in one sentence what counts, in the words below, and ticks with the bars where the song has it. One musical event counts for one device (a chord is never two devices at once). For each: what the learner reads, where it was taught, where it sits well in a single, what `detectDevices` (@oak/grader `analyze/piece.ts`) finds today, and what it must find before the rule moves to `IMPLEMENTED`.
+**The six devices: what counts.** The checklist counts four different devices. Each row points to the bar where the device first sounds. The skill map credits the choices heard in the finished set of devices.
 
-- Secondary dominant. "A dominant chord aimed at a chord that is not home, and going there: E7 to Am in C." Taught in U15.L02–L05; required in C7. Sits well in the bar before the chorus (V of V) or inside it (V of vi). Today: any chord that reads as an applied dominant counts, wherever it goes (E7 → Am is V7/vi → vi; D7 → F in C also counts, as "V/V → IV": verified). Must change: it counts only when the next chord is its target, as C7's `mustResolve` has it; and a dominant inside a stretch that has changed key is read in that key (today the lifted chorus of a song in C, now in D, reports its A chord as "V/ii": verified).
-- Borrowed chord. "A chord from the minor key on the same home note, used in a major-key song: iv, ♭III, ♭VI or ♭VII (Fm, E♭, A♭, B♭ in C). In a minor-key song: the major IV, or a major chord on home at an ending." Taught in U16.L01–L04; C7 asks for ♭VI–♭VII–I. Sits well in the bridge, or as the last two bars before a chorus. Today: found in major keys only (any chord on a flattened root, and the minor iv and v). Must change: minor keys (the Dorian IV and the Picardy third of U16.L04 are not found: a song in A minor with D major and a final A major reports no borrowed chord, and a false "modulation to A major"); use `outsideChordKind` of @oak/theory for both.
-- Modulation. "The song changes key and stays there for eight bars or more: a last chorus lifted a half or a whole step, or a bridge in another key." Taught in U17.L01–L02; C7 asks for the lift. Written as contracts §6.8 item 4 has it: a patterned `.scale()` after `arrange()` on every track written in degrees, and for a `chord()` track a variant section with the new symbols. Today: found from the key estimate (a whole-step lift at bar 49 and a bridge in G with its return are both found). Must change: at least eight bars in the new key, read from the code's own key plan first (`keyPlanView`), so a major chord on the last bar is not a key change.
-- Suspension. "A note of the tune held over a chord change so that it rubs against the new chord, then steps down into it: 4 to 3, or 9 to 8." Taught in U07.L05. Sits at a cadence: the last bar of the verse, the bar before the bridge. Written as U07.L05 wrote it, the held note struck again at the change (`[7@2 6@2]` over the new chord: no tie is needed). A hand-stacked chord that holds its 4th and then resolves on the same root counts too (`n("<[4,7,8] [4,6,8]>")`: G C D, then G B D). Today: both are found. The symbol `Gsus` is locked until J1.L02 (`code.locked-chord`): the brief never suggests it.
-- Syncopated bass. "The bass lands between the beats and holds across the next one: pushed with `.early(1/8)`, or written off the beat." Taught in U13.L01 on the bass lines of U08. Sits well in the chorus. Today: found when two or more bass notes are syncopated anywhere in the song (`struct("x ~ ~ x ~ x ~ ~")` and quarter notes with `.early(1/8)` are both found; one note on the "and" of 4 that leads into a downbeat is not: it is a pickup, not a push). Must change: ask for four such notes, so that one pushed bar in two minutes is not a device.
-- Modal colour. "A stretch that takes its colour from a mode: the ♭VII chord of Mixolydian in I–♭VII–IV, a Dorian groove on i and IV, the ♯4 of Lydian, the ♭2 of Phrygian." Taught in U14; C6 is a whole track of it. Sits well in a verse or in the bridge. Today: only the ♭VII chord in a major key is found, and that same chord is also counted as a borrowed chord (I–♭VII–IV alone ticks two rows: verified). Must change: a section written on a modal `.scale()` whose characteristic tone sounds on a strong beat twice or more counts (`modeView`; today a Dorian bridge is not found); and ♭VII counts once: as a borrowed chord when ♭VI, ♭III or the minor iv sounds within two bars of it, otherwise as modal colour.
-- A song that meets the rule the cheapest way is still a pass: four rows ticked. The rows are there so the learner sees what the song has, not so they collect all six.
+- A secondary dominant resolves to a chord away from home, such as E7 to Am in C. Oak reads each chord in the key in force at that bar. Try the dominant of V on the way to a chorus (U15).
+- Borrow a chord from the parallel key. Try Fm, E♭ or A♭ in C major, or a major IV or final major I in a minor song (U16).
+- Change key for at least eight bars. Move the bridge or lift the final chorus, matching every part to the new key (U17).
+- Hold a melody note across a chord change and resolve it down by step, as in U07.L05. A suspended fourth resolving on the same chord root also counts. Try G–C–D moving to G–B–D.
+- Push at least four bass notes across a beat. Try a short offbeat figure twice in the chorus, keeping the pulse clear in the kick (U08, U13).
+- Let the characteristic note of a modal `.scale()` land on strong beats twice or more. Dorian and Mixolydian count toward S12, Lydian and Phrygian toward S13. An isolated ♭VII in major counts as modal harmony (H11). Beside another borrowed chord, it counts as borrowing instead. These colours share one device row (U14).
+- Any four devices meet the brief. The Oak credits only the ones it heard. A player can use suspension, syncopated bass, modal colour and a borrowed chord without having to change key.
 
 **Your devices so far (the card beside the brief).** Shown from CF-A.S1 on, beside the brief and then beside the checklist. It answers "have I done this before?" with the learner's own music.
 
@@ -111,8 +113,9 @@ Tests in the brief: "the starter: the plan at 56 bars with a bridge, and none of
 - What is measured and what is the learner's word: step 2 is measured (the peak before the limiter and the limiter's gain reduction, read from the master bus while the loop and the take play); steps 1, 3 and 4 are ticks the learner sets. The ticks are not evidence and are not sent anywhere; the release's liner notes say what was done ("Mastered against Chromatic Colour. Loudest moment −4 dB; the limiter rested.").
 - Limits of the measurement: the limiter is the `DynamicsCompressorNode` of @oak/strudel's master bus (threshold −3 dB, ratio 20). "Resting" is a gain reduction of less than 1 dB; "working all the time" is more than 1 dB for over a tenth of the section. Both numbers are to be tuned against the four flavour pieces of the golden tests, which must each read as resting when played as shipped.
 
-**Length.** The rule reads the plan, not the clock: `duration-sec` is the sum of the `arrange()` lengths divided by the tempo.
+**Length.** Oak reads the duration from the section plan and tempo, then checks the parts that play.
 
+- Listen through both halves of each verse, chorus and bridge. One player can carry a whole phrase while the others rest. A drum break counts. A section under four bars needs one sounding gesture. The intro and outro can leave space for the first entrance and last sound.
 - In 4/4 a song needs at least BPM ÷ 2 bars for two minutes: 40 bars at 80 BPM, 50 at 100, 60 at 120, 80 at 160. The form map shows bars and minutes against 2:00 from the first session, so length is decided in CF-A.S1 and never has to be found in CF-A.S4.
 - The plan of the template: intro 4, verse 8, chorus 8, verse 8, chorus 8, bridge 8, chorus 8, outro 4: 56 bars, 2:14 at 100 BPM (verified: 134.4 s). The same plan without intro and outro is 48 bars: 1:55 at 100 BPM, two minutes exactly at 96.
 - The grader reads at most 128 bars (contracts §6.4): at 160 BPM that is 3:12 of graded music; the length and bar rules still use the whole plan.
@@ -121,21 +124,21 @@ Tests in the brief: "the starter: the plan at 56 bars with a bridge, and none of
 
 - **Opens with.** The brief with the devices card, then a choice of two starts. "Start from the plan": section consts for verse, chorus and bridge (a `kick`, `snare` and `hats` line each for verse and chorus, `chordsVerse = chord("<C Am F G>").voicing()`, a chorus loop, a bridge that is one marked slot, a root bass for verse and chorus), every track arranged intro 4, verse 8, chorus 8, verse 8, chorus 8, bridge 8, chorus 8, outro 4 (56 bars, 2:14 at 100 BPM; `silence` where a track rests). "Start from a sketch": a picker over the learner's sketchbook (Studio sketches and lesson Makes, newest first, each with a play button); the chosen sketch's lines become the verse consts inside the same plan, in the sketch's key and tempo.
 - **Hears.** The plan from bar 1 (thin at first: the groove and the chords of two sections). A click on a section of the form map loops that section. A/B against the last saved draft. On the devices card, two bars of the learner's own earlier tracks.
-- **Sees.** The capstone workspace: the Workbench (code, roll, the chord band with numerals), the form map with each section's bars and the running length ("56 bars · 2:14") against 2:00, and the checklist. Live today: "The form has a bridge", "At least 2 minutes", and the suggestion "The bass lands with the kick". "At least 4 devices" shows its six rows and "0 of 4", marked "next session". Session bar: "Session 1 of 4: Form and groove".
+- **Sees.** The capstone workspace: the Workbench (code, roll, the chord band with numerals), the form map with each section's bars and the running length ("56 bars · 2:14") against 2:00, and the checklist. Live today: "The form has a verse, a chorus and a bridge", "At least 2 minutes", and the suggestion "The bass lands with the kick". "At least 4 devices" shows its six rows and "0 of 4", marked "next session". Session bar: "Session 1 of 4: Form and groove".
 - **Work.**
   1. Decide the song: the key (major or minor), the tempo, the flavour and its kit, and a working title for the draft.
-  2. Fix the plan: the order and the lengths of the sections in the `arrange()` lines, until the form map reads two minutes or more with a bridge in it. The bridge comes once, usually after the second chorus.
+  2. Set the order and lengths of the sections in the `arrange()` lines. Aim for at least two minutes. Try placing the bridge after the second chorus.
   3. Write the groove of the verse and of the chorus: kick, snare and hats, the chorus busier than the verse (open hats, ghost notes with `.velocity()`, a pushed kick).
   4. Put a plain chord loop under the verse and another under the chorus, and a bass on the roots that shares the kick's rhythm (a `const`, U08.L04). The colour chords are for next time.
 - **Checks.**
-  - `capstones.check` runs the whole rubric on each save. Live in this session: `bridge` (`form`, `pattern: "*"`, `contains: ["bridge"]`: read from the section names of the `arrange()` lines, so the plan already meets it), `duration` (`duration-sec` ≥ 120, from the plan) and the suggestion `groove-lock` (`kick: "@drums"`, `bass: "@bass"`, `min: 0.5`).
+  - `capstones.check` runs the whole rubric on each save. Live in this session: `bridge` (`form`, `pattern: "*"`, `contains: ["bridge", "verse", "chorus"]`: read from the section names of the `arrange()` lines, so the plan already meets it), `duration` (`duration-sec` ≥ 120, from the plan) and the suggestion `groove-lock` (`kick: "@drums"`, `bass: "@bass"`, `min: 0.5`).
   - `devices` is shown as a count and never fails the draft. Nothing blocks saving; the session is done when a draft is saved (`capstones.saveDraft`, then `capstones.completeSession`).
 - **Ends.** Draft saved and bound to CF-A.S1. The Coda plays the draft's first verse and chorus and says "Next time: the chords, and four of your devices", with the lines already met.
 - **Enjoyment.** The learner leaves with the skeleton of a song that is theirs: their key, their tempo, their groove, a verse and a chorus going round under a plan that already runs for two minutes.
 - **Pace.** Four decisions and no more: key, tempo, groove, order. The plan is at full length from the first save, so no later session has to make the song longer; colour chords, tunes and the bridge's contents are kept for their own days.
-- **Return.** The Coda shows two of the three required lines met on day one and names the next: "the chords, and four of your devices". The devices card has already shown which of them the learner has used before.
+- **Return.** The first session works on form and duration. The devices card helps the learner choose what to try in the next session.
 
-### CF-A.S2: Harmony with ≥4 devices.
+### CF-A.S2: Use four devices or more. Loop the bridge. How does the bass sound under your new chords?
 
 - **Opens with.** The CF-A.S1 draft, the devices card open beside the checklist. If the bridge is still its one marked slot, a line under the form map says so.
 - **Hears.** The draft, a section at a time. A/B on a chord: the bar before and after a change, the same bar. Each device row plays its example: two bars of the learner's own track, or the lesson's.
@@ -144,8 +147,9 @@ Tests in the brief: "the starter: the plan at 56 bars with a bridge, and none of
   1. Choose four or more of the six. The card says where each usually sits; the choice is the learner's.
   2. Colour the verse and the chorus: for example a secondary dominant into vi or before the chorus, or a Mixolydian ♭VII in the verse.
   3. Write the bridge's chords: start away from home (IV, vi, or a borrowed iv), or move to another key through a chord both keys share; end on V so the chorus can land.
-  4. Let the bass follow the new roots, and push it where the groove wants it (`.early(1/8)`, or notes written between the beats).
-  5. If the last chorus lifts: add its variant section and the key plan after `arrange()` (U17.L02). A `chord()` track needs the lifted chords as a `…Chorus2` section, so every track still names the same sections.
+  4. Loop the start of the bridge. In the C plan, changing Am to Fm leaves A in the bass against A♭ in the chord. Compare the first two 5s in `bassBridge` with 5b (A♭) or 3 (F). Which tension suits the song? Listen for the same choice at other changes.
+  5. Push the bass where the groove wants it (`.early(1/8)`, or notes written between the beats).
+  6. If the last chorus lifts: add its variant section and the key plan after `arrange()` (U17.L02). A `chord()` track needs the lifted chords as a `…Chorus2` section, so every track still names the same sections.
 - **Checks.**
   - `devices` (`device-count`, `devices: [...CORE_DEVICES]`, `min: 4`) is live with its rows and bars. The suspension row says "comes with the tune" while the song has no tune.
   - `bridge`, `duration` and `groove-lock` stay live. Nothing blocks saving: a draft with three devices completes the session and carries the open line forward.
@@ -154,23 +158,24 @@ Tests in the brief: "the starter: the plan at 56 bars with a bridge, and none of
 - **Pace.** One job: chords and bass. No tune is asked for today, and no device has to be looked up: every row plays an example from the learner's own record or its lesson in two bars.
 - **Return.** The Coda lists the devices found, with their bars, and says what is left: the tunes and the bridge. If the count is short, it names the row a tune usually ticks (the suspension).
 
-### CF-A.S3: Melody and bridge.
+### CF-A.S3: Try two or more notes in a chorus or verse and at least two in the bridge. Change a pitch, timing or hold in your answer. This practice is optional.
 
-- **Opens with.** The CF-A.S2 draft. `melVerse`, `melChorus` and `melBridge` are added if the draft has none (`n("⟪~⟫")`, with the key after `arrange()`), and a `mel:` line arranged like the other tracks, resting in the intro and the outro.
+- **Opens with.** Open the saved draft. Keep an existing tune or add a line named `melody` with the same section plan. For an instrumental single, try a short hook here and decide whether to keep it for release.
 - **Hears.** The tunes over the harmony, a section at a time; verse against chorus and chorus against bridge at the same bar of each.
 - **Sees.** The chord-tone and range lenses; the form map draws each section's features and says how the bridge differs from the chorus ("lower by 4 half steps, half as busy, new chords"). Session bar: "Session 3 of 4: Tunes and the bridge".
 - **Work.**
   1. The chorus first: the hook, short enough to remember, on chord tones at the strong beats, said twice or more.
   2. The verse: lower and plainer than the chorus, so the chorus lifts.
-  3. The bridge: a tune with another shape in another register over the chords written last time, ending on a note that leans back into the chorus.
+  3. Answer the hook in the bridge. Keep the rhythm and change the last pitch, or keep the notes and move one entry, shorten a hold or leave a rest. Listen to the two sections in turn.
   4. A suspension at a cadence, if it is one of the four: hold the tune's note over the change and step down (U07.L05).
   5. Optional, never graded: sing the hook once before writing it. With no microphone, tap its rhythm or skip it.
 - **Checks.**
-  - Suggestions, shown as ticked or unticked lines and never as failures: `contrast` (`a: { section: "bridge" }`, `b: { section: "chorus" }`, `minAxes: 2`: "The bridge goes somewhere the chorus does not"), `motif-reuse` on the tune (`minRatio: 0.5`: "The hook comes back"), `chord-tones-strong` (≥ 0.5 on beats 1 and 3) and `range` (≤ 19 half steps).
+  - For optional practice, play at least two attacks in a verse or chorus and two in the bridge. Oak compares the bridge with the nearest preceding verse or chorus that has a phrase, or the first available phrase if the bridge comes first. Change a pitch, entry or length. Repeating the loop for more bars or turning it up leaves practice open. The song can still be released.
+  - Suggestions stay optional. Compare the bridge and chorus on two or more features, bring the hook back (`motif-reuse`, minimum ratio 0.5), aim for chord tones on at least half the strong beats and keep the tune within 19 half steps.
   - `devices` stays live (a suspension in the tune can tick it); `bridge` and `duration` stay live. Nothing blocks saving.
 - **Ends.** Draft saved and bound to CF-A.S3: a whole song, top to bottom. Coda: "Next time: arrange it, master it, press record."
-- **Enjoyment.** Today the song gets its tune. The learner leaves able to play two minutes of their own writing from the first bar to the last, with a chorus they can hum.
-- **Pace.** Three tunes and nothing else. The chorus comes first because it is the one the song is remembered by; the mix, the ending and the take are tomorrow's.
+- **Enjoyment.** The learner can compare a hook with its answer and choose whether the song works best with a tune or with the groove carrying it.
+- **Pace.** Start with one short hook and answer it before polishing the arrangement.
 - **Return.** The Coda plays the chorus and says what tomorrow is: the arrangement, the master, the take and the release. Every required line that is already met is shown met.
 
 ### CF-A.S4: Arrange to ≥2:00, master, release. (review, release)
@@ -184,8 +189,8 @@ Tests in the brief: "the starter: the plan at 56 bars with a bridge, and none of
   3. Record the take: the whole song in real time. It may be taken again; every take is kept and one is chosen (d20).
   4. Ask for a review (optional, two revisions, never pass or fail), then release: the title, one line for the sleeve, the cover.
 - **Checks.**
-  - The whole rubric of contracts §6.6 CF-A on the code being released: `device-count` ≥ 4 of the six, `form` contains a bridge, `duration-sec` ≥ 120 and (Oak 2.0 W4) `ends-on-purpose` in any of U09.L06's endings. Labels: "At least 4 devices", "The form has a bridge", "At least 2 minutes", "It ends on purpose". The book's seam, once-only and arc lines are suggestions with no skills.
-  - Release is allowed once the three required lines are met on that code (contracts §6.6 Release). The suggestions and the Master card never block it. The tutor review (contracts §10.6, `reviewRevisions: 2`) is offered before release.
+  - The whole rubric of contracts §6.6 CF-A on the code being released: `device-count` ≥ 4 of the six, `form` contains a verse, a chorus and a bridge, `duration-sec` ≥ 120 and (Oak 2.0 W4) `ends-on-purpose` in any of U09.L06's endings. Labels: "At least 4 devices", "The form has a verse, a chorus and a bridge", "At least 2 minutes", "It ends on purpose". The book's seam, once-only and arc lines are suggestions with no skills.
+  - The four required lines must be met on the code being released. The suggestions and the Master card never block release. Oak offers a tutor review before release.
 - **Ends.** Review offered (`review: true`), then release (`release: true`): album track CF-A v1 in the slot "single", the last track of Side A, with its recording, a tree-ring cover whose rings follow the sections, deterministic liner notes and the learner's line. If CF-T and every other core track are out, this release completes the core: the Coda is the finale (content/specs/END.md). If something is still open, the Coda says what in one line.
 - **Enjoyment.** The take is the reward: two minutes and more of the learner's own song, start to finish, with nothing to fix. Then it is on the record with a cover and a title they gave it.
 - **Pace.** The song was already at length and already written. Today is a pass over the energy, five minutes of mastering in four fixed steps, one take and the release: about fourteen minutes of work at the default target. At the 15-minute target the learner may stop after the master: the levels and the room are in the code, so the take and the release can be the next session's.
@@ -210,8 +215,8 @@ Tests in the brief: "the starter: the plan at 56 bars with a bridge, and none of
 - The convention of contracts §6.3: a lifted chorus named `chordsLift` while the other tracks call that section a chorus fails with `form.inconsistent-arrange` (verified today); named `chordsChorus2` it passes. `chord("<Gsus G>")` is `code.locked-chord` (verified); the hand-stacked form passes and counts.
 - A minor-key single: A minor with the Dorian IV and a Picardy ending counts a borrowed chord and no modulation.
 
-- content/capstones.ts is author:finale's. Its CF-A entry needs: the brief text above; the CF-A.S1 template as that session's `starter` (the present starter is 32 bars and uses a whole-kit `drums:` line with `,`, against STYLE §2 rule 5); `focusRules` per session (S1 `bridge` `duration` `groove-lock`; S2 `devices`; S3 the four suggestions; S4 all); the suggestions as `required: false` rules (`groove-lock`, `contrast`, `motif-reuse`, `chord-tones-strong`, `range`: all implemented today); the three required rules as they are; hints that point at the devices card; `CAPSTONE_LINER_PROMPTS["CF-A"]` and three `CAPSTONE_LINER_SEEDS`; the tests above.
-- `device-count`, `form.contains` and the Wave 6 fields are planned: `bun run content:check CF-A` names them until the grader engineer moves them to `IMPLEMENTED` with the golden tests. The device definitions above are the learner's words; where `detectDevices` differs today, the difference is listed and requested of the grader engineer, who owns the rule.
+- The form check reads section labels in the arrangement and allows any order. A bridge alone still needs a verse and a chorus. Listen back for the musical contrast between those sections.
+- A contrasting bridge earns a suggestion tick. A single can pass without it, and the writer chooses how much contrast to use.
 - The capstone engineer builds: the devices card (and its cache), the device counter rows in the checklist, the sketch picker of CF-A.S1, the Master card with its meter and its reference player, the take (as C3.S4's), and the liner-note lines from the Master card. The sound engineer exposes what the meter reads (`master.preAnalyser` peak and `master.limiter.reduction` are on `MasterBus` today; one small reader, such as `master.headroom()`, keeps the app out of the audio nodes).
 - One real-time take of the single exists in the browser suite, in the journey (d9; over two minutes of real time); every other spec starts from a seeded take.
 - The Master card's ticks live in the workspace for the session and are not stored: a reload shows the measured line again after the next play and leaves the other three unticked. What matters is kept in the liner notes at release.
@@ -219,7 +224,7 @@ Tests in the brief: "the starter: the plan at 56 bars with a bridge, and none of
 
 ## CF-T Core Finale: Standard Transcription
 
-Author: **finale**. The third transcription on the album and the first whole song: a 32-bar standard from the 1920s (Five Foot Two, Ain't She Sweet or Bye Bye Blackbird, the learner's choice) taken down by ear in four sessions that run in the gym slots from U15.L01 (sessions 156, 161, 166 and 171 of the default order). Session 1 maps the form and takes down the bass; session 2 the changes; session 3 the melody; session 4 turns the transcription into the learner's own arrangement, reviews and releases it. The stages pass in order: the form map correct, the bass at 0.90, the changes at 0.85 of the bars, the melody at 0.90. The form comes first because it is leverage: a tune in four eight-bar sections of which three are alike is sixteen bars of writing, not thirty-two.
+Author: **finale**. The third transcription on the album and the first whole song: a 32-bar standard from the 1920s (Five Foot Two, Ain't She Sweet or Bye Bye Blackbird, the learner's choice) taken down by ear in four sessions that run in the gym slots from U15.L01 (sessions 162, 167, 172 and 177 of the default order). Session 1 maps the form and takes down the bass; session 2 the changes; session 3 the melody; session 4 turns the transcription into the learner's own arrangement, reviews and releases it. The stages pass in order: the form map correct, the bass at 0.90, the changes at 0.85 of the bars, the melody at 0.90. The form comes first because it is leverage: a tune in four eight-bar sections of which three are alike is sixteen bars of writing, not thirty-two.
 
 **Opens.** When U15.L01 is completed (contracts §2.4); the Coda of that lesson says so on one card, whose words are in content/specs/U15.md. From then on every transcription slot is CF-T's next session until it is released (§2.5): Today shows "Standard Transcription · Session 2 of 4" as the New block, with the usual "Do something else instead". The learner may also open it from the capstone list on any day; that session counts as the transcription session for the slot rule. While it is closed, the album slot says "Opens with U15.L01". It never gates a lesson. A compose capstone in progress is not interrupted by anything except CF-T's own sessions, which are the slot (in the default order CF-T.S1 falls the day before C6.S1).
 
@@ -269,14 +274,14 @@ Author: **finale**. The third transcription on the album and the first whole son
   4. Check each section; play the whole bass against the original from bar 1.
 - **Checks.**
   - `formMap`: `{ id: "form-map", vocabulary: "letters", boundaries: "asked", pass: 1 }`, graded by `gradeFormMap` on the server and recorded with `capstones.recordCheck` (`CapstoneCheckState.layer: "form"`).
-  - `PhraseCheck` `bass-1` … `bass-4`, each `after: ["form-map"]`, one eight-bar phrase each: `layer: "bass"`, the L6 bass matcher (`melody` on `@bass`, octave-free; `STANDARD_LADDER_MATCHERS.bass`), pass ≥ 0.90, graded in capstone mode.
+  - `PhraseCheck` `bass-1` … `bass-4`, each `after: ["form-map"]`, one eight-bar phrase each: `layer: "bass"`, the L6 bass matcher (`melody` on `@bass`, including holds and allowing one octave offset per section, `STANDARD_LADDER_MATCHERS.bass`), pass ≥ 0.90, graded in capstone mode.
   - The session is complete when the map and the four bass checks are recorded (passed or revealed).
 - **Ends.** Draft saved and bound to CF-T.S1. The Coda plays the learner's bass under Oak's drums for eight bars and says "The form and the bass are down. Next time: the changes."
 - **Enjoyment.** The first minute is simply a good tune played well. By the end the learner's own bass line carries the whole chorus, and they can hear that they wrote sixteen bars and got thirty-two.
 - **Pace.** Two jobs, each small: a map (two listens, a few clicks) and a two-notes-a-bar bass. Section checks give feedback every eight bars, and a repeated section is written once. At the 15-minute target the session may end after the map and the first sections; the rest resumes at the next slot or from Today.
 - **Return.** The Coda shows the form as letters, the learner's own, and says what the next slot is for. `tb.feature.transcribe.full` unlocks: full-arrangement mode for their own audio.
 
-### CF-T.S2: Changes.
+### CF-T.S2: Write the chord changes eight bars at a time, listening for triads, sevenths and diminished sevenths.
 
 - **Opens with.** The CF-T.S1 draft with a `chords…` const added for each distinct section (rests) and a `chords:` line arranged like the bass. The chart view shows 32 bars, four to a line, a double bar at each section, with one slot or two in each bar and the learner's bass notes under them.
 - **Hears.** The song with the chord layer forward and the tune muted; one bar or two on a loop; original against mine at the same bar.
@@ -294,7 +299,7 @@ Author: **finale**. The third transcription on the album and the first whole son
 - **Pace.** One question per slot (which quality?), because the bass already answered the other (which root?). The repeated sections are written once.
 - **Return.** The Coda shows the chart, complete, and says what the next slot is for. In the default order the lessons in between (U15.L04–L06, U16.L01) explain chords the learner has just heard in this song.
 
-### CF-T.S3: Melody.
+### CF-T.S3: Write the tune eight bars at a time. Check when each note starts and how long it lasts.
 
 - **Opens with.** The CF-T.S2 draft with a `mel…` const for each distinct section (`n("⟪~⟫")`) and a `mel:` line arranged like the others, the song's key after `arrange()`. The tune is unmuted in the source.
 - **Hears.** The tune forward, one phrase of two or four bars on a loop, slowed as needed; original against mine at the same bar; the whole chorus at the end.
@@ -305,29 +310,30 @@ Author: **finale**. The third transcription on the album and the first whole son
   3. Listen for where a repeated section's tune ends differently, and write the variant.
   4. Play the whole tune against the original from bar 1.
 - **Checks.**
-  - `PhraseCheck` `melody-1` … `melody-4`, each `after: ["changes-1", "changes-2", "changes-3", "changes-4"]`, one eight-bar phrase each: `melody`, `pitch: "key-relative"`, `track: "@melody"` (`STANDARD_LADDER_MATCHERS.melody`), pass ≥ 0.90, with the song's pickup and swing in the context.
+  - `PhraseCheck` `melody-1` … `melody-4`, each `after: ["changes-1", "changes-2", "changes-3", "changes-4"]`, one eight-bar phrase each: `melody`, `pitch: "key-relative"`, `durations: true`, `lineRegister: true`, `track: "@melody"` (`STANDARD_LADDER_MATCHERS.melody`), pass ≥ 0.90, with the song's pickup and swing in the context.
   - The session is complete when the four checks are recorded. A straight answer to the swung tune passes, with `rhythm.swing-missing` as a note.
 - **Ends.** Draft saved and bound to CF-T.S3: the whole song in the learner's code, bass, changes and tune. Coda: "Next time: make it your arrangement, and release it."
 - **Enjoyment.** The tune is the part everyone knows. When the last section passes, the learner presses play and hears a standard, all of it, from their own page.
 - **Pace.** One layer, one section at a time, with a check after each. The repeats are written once and their endings are the only new work.
 - **Return.** The Coda plays the first eight bars, all three layers, and says what is left: an arrangement of their own and the release.
 
-### CF-T.S4: Arrange, review, release. (review, release)
+### CF-T.S4: Pick five notes in a row from the tune that change pitch. Keep their rhythm over bass, chords and drums. You can move the phrase, transpose it and invent the answer. Listen through, record and release. (review, release)
 
 - **Opens with.** The CF-T.S3 draft in the full Workbench, the source one click away for reference. `kick`, `snare` and `hats` lines are added if the draft has no drums.
 - **Hears.** The learner's own version from bar 1; the original beside it at any bar; then the take, one chorus (and an intro and an ending if they wrote them) in real time, about a minute.
-- **Sees.** The Workbench `full`, the form map with the song's sections, the checklist of three lines, then "Record the take", "Review" and "Release". Session bar: "Session 4 of 4: Arrange and release".
+- **Sees.** The full Workbench, the song’s sections on the form map and four checks, followed by "Record the take", "Review" and "Release".
 - **Work.**
   1. Drums of their own: a ride or hats on swung eighths, a two-feel kick, a light backbeat or none.
   2. A comping rhythm for the chords (a push from U13.L01, `.dict("lefthand")` on the sevenths) and a sound for each part; the tune on whatever lead the learner has unlocked.
   3. Optional: a four-bar intro and an ending (`intro`, `outro`); levels and a room.
   4. Record the take, ask for a review (optional), release.
 - **Checks.**
-  - The session rubric (`CapstoneSessionDef.rubric`, graded in capstone mode on the whole piece): `roles` (`tracks`, `min: 4`, `roles: ["drums", "bass", "chords", "melody"]`: "Drums, bass, chords and melody") and `form` (`pattern: "@song"`, `extra: ["intro", "outro"]`: "The song's own sections, in order"). Both required.
-  - Release needs the form map and the twelve phrase checks recorded (passed or revealed) and the two rubric lines met on the code being released. The arrangement's taste is not graded.
+  - Play drums, bass, chords and a tune with two or more pitches, entering in at least three bars. Keep the song’s sections in order, with an optional intro and ending. Keep its changes in at least three bars out of four overall and half the bars of each section, counted after the intro.
+  - Bring back five consecutive notes of the tune, with at least two pitches, the same intervals and the same rhythm between attacks. A new instrument, a pickup, transposition, swing and changes of note length are welcome. Answer the phrase freely.
+  - Release needs the form map and all twelve recorded phrase checks, passed or revealed, plus those four lines. Quoting the tune earns no further mastery evidence.
 - **Ends.** The tutor's transcription review is offered (`review: true`, contracts §10.6: two revisions, plausibility flags, a listening question; never pass or fail), then release (`release: true`): album track CF-T v1 with its recording, cover and liner notes. ms.20 "You can now transcribe a standard." The ladder counts the release as an L8 pass, and the gym may now serve another standard at L8.
 - **Enjoyment.** A song people have played for a hundred years, in the learner's arrangement, on their record. The take is a minute of listening to it.
-- **Pace.** The notes are done. Today is drums, sounds and a take; an intro and an ending are optional. The rubric is three lines the draft nearly meets already: the four parts, the song's sections, and its changes bar by bar.
+- **Pace.** Start with the transcription. Add drums, choose sounds, keep a phrase to recognise and record a take. An intro and an ending are optional.
 - **Return.** The Coda shows the track on Side A beside the others and says the gym can now serve another standard at L8. In the default order the four lessons of U17, its checkpoint, C7 and the single remain.
 
 **Liner notes.**
@@ -341,15 +347,16 @@ Author: **finale**. The third transcription on the album and the first whole son
 
 - `bun run content:check CF-T` resolves every check against all three songs: until each answer key has `layers.bass`, `layers.chords`, `layers.melody`, four eight-bar `phrases` and four `sections`, the checks are pending and say which song lacks what.
 - The form map (`gradeFormMap`, verified today on an AABA and an ABCA key): the key's own letters, section names and tagged variants pass at 1; A B A B on AABA 0.25; two sixteen-bar halves 0.5; an extra cut at bar 21 0.8; on ABCA, A B C D scores 0.75 and A B A C 0.5. Each failing case names the section and never the answer.
-- Per song, per section: the answer key's bass passes `bass-n`; the bass a bar late fails; an octave lower passes. The key's chords pass `changes-n`; a triad for a dominant seventh in one bar loses that bar and still passes (7 of 8); in two bars fails; a right quality on a wrong root loses the bar. The key's tune passes `melody-n`; a degree off throughout fails with `melody.index-shift`; the same tune in another key passes (key-relative); a straight answer to the swung tune passes with `rhythm.swing-missing`.
+- Check each section against the recording. The bass can move an octave. A right chord root with the wrong quality loses a bar, as does a right quality on the wrong root. Seven of eight bars pass. The tune can move an octave but has to fit the recorded key. Transposition of the quoted phrase is free in the arrangement.
 - Order: a bass check before the form map is recorded is refused (`open: false`); `changes-1` before every bass check is refused; a revealed stage opens the next.
-- CF-T.S4: a draft without drums fails `roles`; the sections in another order fail `form` (`@song`); the song's sections with `intro` before and `outro` after pass; a second chorus appended fails (one chorus is the song's form).
+- A missing drum part, a kick sample on the bass line or a tune staying on one pitch fails `roles`. A spare answer and comping on beats 2 and 4 can pass. Swapping sections or appending another chorus fails `form`. Holding one chord under all 32 bars fails `changes`.
+- A repeating two-note vamp and a tonic arpeggio fail `quote` for all three standards. A five-note phrase moved up a tone to start on beat four can pass.
 - Lint at CF-T: an arrangement on `rhodes`, `upright` and `jazzgtr` with `.swingBy(1/3, 4)`, `.velocity()`, `.room()` and `.pan()` is clean at CF-T.S1 and CF-T.S4 (verified); `tenor`, `trumpet` and `horns` are locked there in the legal order where CF-T runs ahead of U15.L05, so no starter or test uses them.
 
-- content/capstones.ts is author:finale's. CF-T's `sessionDefs` are bare today; they need the form map on S1, the twelve phrase checks (four per stage, each on one phrase, with `after` as above), the two-line rubric on S4 and the givens. The shapes are planned features (`capstone.form-map`, `form.map`, `harmony.wrong-quality`, `capstone.session-rubric`, `form.song`): `bun run content:check CF-T` names them until the grader lists them. `TRANSCRIBE_PASS["CF-T"]` already holds the marks.
+- CF-T starts with the form map and four bass phrases. S2 brings four changes checks and S3 four melody checks. The final session grades the arrangement with `CF_T_ARRANGE_RUBRIC` in `content/capstones.ts`.
 - This spec checks each stage one eight-bar section at a time (four checks a stage), where AUTHORING §19.8 and the content-kit test show one check over the whole tune. Section checks give feedback after eight bars instead of after thirty-two and let a 15-minute learner stop on a passed section; the marks are the contract's. All three songs are cut the same way, so a check names the same phrase in each.
-- "Changes ≥ 0.85 per bar" is read as: the score of a section is the share of its bars that are right, and a section passes at 0.85. `STANDARD_LADDER_MATCHERS.changes` is this matcher; until `wrongQuality` is built it answers `rubric.unknown` and scores 0.
-- The pool is three songs and none has an answer key yet (content/repertoire has stubs). CF-T can be offered only once at least one is verified; the learner should be able to choose between at least two.
+- For changes, each section needs at least 85% of its bars correct. In an eight-bar section, seven will do. A wrong chord quality loses that bar.
+- The repertoire includes all three standards with four eight-bar sections each. CF-T offers a song once its form, chords, bass and tune are available.
 - U15.L05 plays the first eight bars of Five Foot Two's chorus as its record (content/specs/U15.md). For a learner who chose that song the lesson confirms what they took down two sessions earlier; in an order where the lesson comes first it gives away eight of the thirty-two bars of changes. Both specs accept that: the form map, the bass, the other sections and the tune are still theirs to hear.
 - `tb.feature.transcribe.full` is granted when CF-T.S1 is completed (contracts §3.2 has no START note on the row; wave6.md §5.2 says "starts": the contracts win). CF-T itself never needs it (§3.1 rule 12).
 - The capstone and transcribe engineers build: the song cards with their previews, the form strip (the answers engineer's `Form.tsx` in `input: "map"`), the skeleton written from a passed map, section loops from the form strip, the four-stage strip, the chart with one or two slots a bar, and the take.
@@ -361,7 +368,7 @@ Ladder levels L7 and L8 (Wave 6). The slot rule, the gym session's budget and le
 **The slot rule (content/gym/slots.ts).** From U07.L01, after 4 completed core sessions since the last transcription session, the next session's New block is a transcription slot.
 
 - Unchanged (U07.md): every fifth session from U07.L01 is a transcription slot; odd `GYM.nn` are graded ladder sessions at the learner's level and realism, even ones own audio (L7), or a ladder session one realism level up when there is no audio project.
-- From U15.L01 until CF-T is released, every slot is CF-T's next session (sessions 156, 161, 166 and 171 of the default order); gym sessions resume with GYM.16 (own audio) and GYM.17 (ladder).
+- From U15.L01 until CF-T is released, every slot is CF-T's next session (sessions 162, 167, 172 and 177 of the default order); gym sessions resume with GYM.17 (ladder) and GYM.18 (own audio).
 - L8 is served in odd slots once the learner has moved to it. A standard spans slots like an L6 song: `ladder.next { level: 8, songId? }` creates a `pd-song` project the first time and resumes it at its next unpassed stage after; the song CF-T used is skipped.
 - After the core the slot rule keeps running on review days (d19): the fifth session since the last transcription session is a gym session, odd and even as before.
 

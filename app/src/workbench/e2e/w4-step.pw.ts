@@ -70,6 +70,87 @@ test("a step that opens nothing shows no chord labels; nothing opens before its 
   await expect(page.getByTestId("chord-band")).toHaveCount(0);
 });
 
+test("checkpoint controls select the current multiline box by keyboard and click without showing hints", async ({
+  page,
+}) => {
+  await open(page, "checkpoint=lines");
+  const editor = page.locator(".cm-content");
+  const edit = page.getByRole("button", { name: "Edit outlined code" });
+  const selection = () => page.evaluate(() => document.getSelection()?.toString());
+  await expect(edit).toBeVisible();
+  await expect(page.getByTestId("pattern-guide")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Read the code" })).toHaveCount(0);
+  await editor.focus();
+  await page.keyboard.press("Shift+Tab");
+  await expect(edit).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(editor).toBeFocused();
+  await expect.poll(selection).toMatch(/^chords: .*\nmel: .+$/);
+  const replacement = 'a: s("bd")\nb: s("sd")\nc: s("hh")';
+  await page.keyboard.insertText(replacement);
+  await expect(editor).toContainText("setcpm(90/4)");
+  await edit.click();
+  await expect(editor).toBeFocused();
+  await expect.poll(selection).toBe(replacement);
+  await expect(page.locator(".oak-locked-edit")).toHaveCount(0);
+});
+
+test("checkpoint controls follow shifted gaps and keyboard users can type into an empty one", async ({
+  page,
+}) => {
+  await open(page, "checkpoint=gaps");
+  const editor = page.locator(".cm-content");
+  const first = page.getByRole("button", { name: "Edit gap 1" });
+  const second = page.getByRole("button", { name: "Edit gap 2" });
+  const selection = () => page.evaluate(() => document.getSelection()?.toString());
+  await expect(first).toBeVisible();
+  await first.press("Space");
+  await expect(editor).toBeFocused();
+  await expect.poll(selection).toBe("90");
+  await page.keyboard.insertText("105");
+  await second.press("Enter");
+  await expect(editor).toBeFocused();
+  await expect.poll(selection).toBe("");
+  await page.keyboard.insertText(".gain(.4)");
+  await expect(editor).toContainText("setcpm(105/4)");
+  await second.click();
+  await expect.poll(selection).toBe(".gain(.4)");
+  await expect(page.locator(".oak-locked-edit")).toHaveCount(0);
+});
+
+test("checkpoint controls offer a short list for many gaps and disappear when there are none", async ({
+  page,
+}) => {
+  await open(page, "checkpoint=many");
+  const select = page.getByRole("combobox", { name: "Edit outlined code" });
+  await expect(select).toBeVisible();
+  await select.selectOption({ label: "Gap 5" });
+  await expect(page.locator(".cm-content")).toBeFocused();
+  await expect.poll(() => page.evaluate(() => document.getSelection()?.toString())).toBe("6");
+  await open(page, "checkpoint=open");
+  await expect(page.getByRole("button", { name: /Edit (gap|outlined code)/ })).toHaveCount(0);
+  await expect(select).toHaveCount(0);
+});
+
+test("a draft with changed locked text can be copied, restored and brought back", async ({ page }) => {
+  await open(page, "checkpoint=single&draft=mismatch");
+  const editor = page.locator(".cm-content");
+  const edit = page.getByRole("button", { name: "Edit outlined code" });
+  await expect(editor).toContainText("setcpm(91/");
+  await expect(page.getByRole("button", { name: "Restore starter" })).toBeVisible();
+  await expect(edit).toHaveCount(0);
+  await editor.press("x");
+  await expect(page.locator(".oak-locked-edit")).toContainText("no longer matches");
+  await page.getByRole("button", { name: "Restore starter" }).click();
+  await expect(editor).toContainText("setcpm(90/");
+  await expect(page.locator(".oak-mark-target")).toBeVisible();
+  await expect(edit).toBeVisible();
+  await page.getByRole("button", { name: "Bring back my draft" }).click();
+  await expect(editor).toContainText("setcpm(91/");
+  await expect(page.locator(".oak-mark-target")).toHaveCount(0);
+  await expect(edit).toHaveCount(0);
+});
+
 test("the code-modify region is redrawn where it is after an edit", async ({ page }) => {
   await open(page, "");
   const wb = page.locator(WB);

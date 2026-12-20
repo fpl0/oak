@@ -1,5 +1,15 @@
 import { clsx } from "clsx";
-import { cloneElement, isValidElement, type ReactElement, type ReactNode, useId, useState } from "react";
+import {
+  cloneElement,
+  isValidElement,
+  type ReactElement,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import { Kbd } from "./basics.tsx";
 
 export interface TooltipProps {
@@ -39,17 +49,37 @@ export function Tooltip({
 }: TooltipProps) {
   const id = useId();
   const [open, setOpen] = useState(false);
-  const [timer, setTimer] = useState<ReturnType<typeof setTimeout> | null>(null);
-  const show = (now: boolean) => {
-    if (timer) clearTimeout(timer);
-    if (now) setOpen(true);
-    else setTimer(setTimeout(() => setOpen(true), delay));
-  };
-  const hide = () => {
-    if (timer) clearTimeout(timer);
-    setTimer(null);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearTimer = useCallback(() => {
+    if (timerRef.current !== null) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+  }, []);
+  const hide = useCallback(() => {
+    clearTimer();
     setOpen(false);
+  }, [clearTimer]);
+  const show = (now: boolean) => {
+    clearTimer();
+    if (now) setOpen(true);
+    else timerRef.current = setTimeout(() => setOpen(true), delay);
   };
+  useEffect(() => () => clearTimer(), [clearTimer]);
+  useEffect(() => {
+    if (!open) return;
+    const dismiss = () => hide();
+    document.addEventListener("pointerdown", dismiss, true);
+    window.addEventListener("blur", dismiss);
+    window.addEventListener("popstate", dismiss);
+    window.addEventListener("oak:tooltip-dismiss", dismiss);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss, true);
+      window.removeEventListener("blur", dismiss);
+      window.removeEventListener("popstate", dismiss);
+      window.removeEventListener("oak:tooltip-dismiss", dismiss);
+    };
+  }, [open, hide]);
   const child = isValidElement(children)
     ? cloneElement(children, { "aria-describedby": open ? id : children.props["aria-describedby"] })
     : children;
@@ -59,12 +89,15 @@ export function Tooltip({
       className="relative inline-flex"
       onMouseEnter={() => show(false)}
       onMouseLeave={hide}
+      onPointerDown={hide}
+      onClick={hide}
       onFocus={(e) => {
         if ((e.target as HTMLElement).matches(":focus-visible")) show(true);
       }}
       onBlur={hide}
       onKeyDown={(e) => {
         if (e.key === "Escape" && open) {
+          e.preventDefault();
           e.stopPropagation();
           hide();
         }

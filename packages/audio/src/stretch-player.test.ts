@@ -151,7 +151,82 @@ describe("createStretchEngine", () => {
     player.setGain(0);
     expect(ctx.gains[0]?.gain.value).toBe(0);
     player.dispose();
+    expect(node.intervalSec).toBe(0);
     expect(node.dropped).toBeGreaterThan(1);
     await expect(player.play()).rejects.toThrow("disposed");
+  });
+
+  test("piecewise clock keeps advancing smoothly on prev during the 60 ms lead and 350 ms future play", async () => {
+    const { ctx, player } = await setup();
+    await player.play({ at: 0.1, fromS: 0 });
+    ctx.currentTime = 2.1;
+    player.setRate(0.5);
+    // Still inside the 60 ms lead [2.10, 2.16): advances smoothly on prev (rate 1) without jumping or freezing.
+    expect(player.state.time).toBeCloseTo(2.0, 9);
+    ctx.currentTime = 2.13;
+    expect(player.state.time).toBeCloseTo(2.03, 9);
+    expect(player.clock.ctxTimeOf(2.04)).toBeCloseTo(2.14, 9);
+    expect(player.clock.ctxTimeOf(3.06)).toBeCloseTo(4.16, 9);
+    // A second live edit while still pending preserves prev.
+    player.setSemitones(2);
+    expect(player.state.time).toBeCloseTo(2.03, 9);
+    // At t >= 2.16 it switches seamlessly to the new rate-0.5 segment.
+    ctx.currentTime = 2.16;
+    expect(player.state.time).toBeCloseTo(2.06, 9);
+    ctx.currentTime = 4.16;
+    expect(player.state.time).toBeCloseTo(3.06, 9);
+
+    // Scheduling a future pass 350 ms ahead (as AbSwitch does) keeps advancing on prev until the boundary.
+    await player.play({ at: 4.51, fromS: 1 });
+    expect(player.state.time).toBeCloseTo(3.06, 9);
+    ctx.currentTime = 4.36;
+    expect(player.state.time).toBeCloseTo(3.16, 9);
+    ctx.currentTime = 4.51;
+    expect(player.state.time).toBeCloseTo(1, 9);
+    ctx.currentTime = 4.71;
+    expect(player.state.time).toBeCloseTo(1.1, 9);
+  });
+
+  test("dispose or a newer load during an in-flight load never leaks buffers or clobbers state", async () => {
+    const ctx = new FakeContext();
+    const node = new FakeStretchNode();
+    const output = new FakeNode();
+    const gate = Promise.withResolvers<void>();
+    const origAdd = node.addBuffers.bind(node);
+    let gated = true;
+    node.addBuffers = async (b) => {
+      if (gated) {
+        gated = false;
+        await gate.promise;
+      }
+      return origAdd(b);
+    };
+    const player = await createStretchEngine({
+      ctx: ctx as unknown as AudioContext,
+      output: output as unknown as AudioNode,
+      createStretch: async () => node as unknown as StretchNode,
+    });
+    const first = player.load(fakeBuffer(10));
+    await Promise.resolve();
+    const second = player.load(fakeBuffer(25));
+    await second;
+    gate.resolve();
+    await first;
+    expect(player.state).toMatchObject({ loaded: true, durationS: 25 });
+
+    // Dispose mid-load: loaded stays false and late buffers are dropped.
+    const gate2 = Promise.withResolvers<void>();
+    node.addBuffers = async (b) => {
+      await gate2.promise;
+      return origAdd(b);
+    };
+    const third = player.load(fakeBuffer(12));
+    await Promise.resolve();
+    const dropsBefore = node.dropped;
+    player.dispose();
+    gate2.resolve();
+    await third;
+    expect(player.state.loaded).toBe(false);
+    expect(node.dropped).toBeGreaterThan(dropsBefore + 1);
   });
 });

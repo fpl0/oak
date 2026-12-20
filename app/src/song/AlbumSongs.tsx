@@ -3,20 +3,20 @@
 // exactly as it was frozen (`songs.snapshot`, spec §5.4: never the current content); an open song plays as it stands.
 // The shelf is where every song lives on the album, open or released: a released song is not listed again under the
 // B-sides (the album row of a song release is only its frozen copy, opened from here or from the song page).
-import type { UnitId, UnitSongDetail, UnitSongSnapshot, UnitSongSummary } from "@oak/api";
+import type { UnitId, UnitSongSummary } from "@oak/api";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { clsx } from "clsx";
 import { Loader2, Play, Square } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef } from "react";
 import { unitSongOfUnit } from "../../../content/unit-songs/index.ts";
 import { apiQuery } from "../lib/queries.ts";
 import { Chip } from "../ui/kit/basics.tsx";
 import { useUnitSong, useUnitSongs } from "./hooks.ts";
 import { nowId, releaseId } from "./ids.ts";
 import { songBandOf } from "./model.ts";
-import { playSong, stopSong, useSongPlay } from "./player.ts";
-import { ringTonesOf, SongCover } from "./SongCover.tsx";
+import { type ReadSong, requestSong, stopSong, useSongPlay } from "./player.ts";
+import { ringTonesOf, SongCover, useSongSnapshot } from "./SongCover.tsx";
 import { stopName } from "./SongPlayButton.tsx";
 import { newestRelease, SONG_STAGE_WORDS, snapshotBand, songStage, styleName } from "./surfaces-model.ts";
 
@@ -36,75 +36,49 @@ export function ReleasePlayButton({
   className?: string;
 }) {
   const qc = useQueryClient();
-  const id = releaseId(unitId, release);
-  const p = useSongPlay(id);
-  const [readError, setReadError] = useState<string | null>(null);
-  const busy = p.playing || p.loading;
-  const go = async () => {
-    if (busy) return stopSong(id);
-    setReadError(null);
-    let snap: UnitSongSnapshot;
-    try {
-      snap = await qc.fetchQuery(
-        apiQuery("songs.snapshot", { params: { unitId: unitId as UnitId, releaseId: String(release) } }),
-      );
-    } catch {
-      setReadError(SONG_NOT_READ);
-      return;
-    }
-    // A failure to play is the player's state (`p.error`), shown under the button.
-    await playSong(id, snapshotBand(snap), { title: snap.title });
-  };
-  return (
-    <RoundPlay
-      busy={busy}
-      loading={p.loading}
-      playing={p.playing}
-      label={busy ? stopName(label) : label}
-      onClick={() => void go()}
-      className={className}
-      error={p.error ?? readError}
-    />
-  );
+  const play = useShelfPlay(releaseId(unitId, release), label, async () => {
+    const snap = await qc.fetchQuery(
+      apiQuery("songs.snapshot", { params: { unitId: unitId as UnitId, releaseId: String(release) } }),
+    );
+    return { band: snapshotBand(snap), title: snap.title };
+  });
+  return <RoundPlay {...play} className={className} />;
 }
-
-/** What ▶ says when the song could not be read to play it. */
-const SONG_NOT_READ = "The song did not load.";
 
 /** ▶ for an open song: reads the song with its takes on the first press, then plays it as it stands. */
 function OpenSongPlayButton({ unitId, label }: { unitId: string; label: string }) {
   const qc = useQueryClient();
-  const id = nowId(unitId);
-  const p = useSongPlay(id);
-  const [readError, setReadError] = useState<string | null>(null);
-  const busy = p.playing || p.loading;
   const def = unitSongOfUnit(unitId as UnitId);
-  const go = async () => {
-    if (busy) return stopSong(id);
-    if (!def) return;
-    setReadError(null);
-    let detail: UnitSongDetail;
-    try {
-      detail = (await qc.fetchQuery(
-        apiQuery("songs.get", { params: { unitId: unitId as UnitId } }),
-      )) as UnitSongDetail;
-    } catch {
-      setReadError(SONG_NOT_READ);
-      return;
-    }
-    await playSong(id, songBandOf(def, detail, { flavour: detail.flavour }), { title: detail.title });
-  };
-  return (
-    <RoundPlay
-      busy={busy}
-      loading={p.loading}
-      playing={p.playing}
-      label={busy ? stopName(label) : label}
-      onClick={() => void go()}
-      disabled={!def}
-      error={p.error ?? readError}
-    />
+  const play = useShelfPlay(
+    nowId(unitId),
+    label,
+    def
+      ? async () => {
+          const detail = await qc.fetchQuery(apiQuery("songs.get", { params: { unitId: unitId as UnitId } }));
+          return { band: songBandOf(def, detail, { flavour: detail.flavour }), title: detail.title };
+        }
+      : null,
   );
+  return <RoundPlay {...play} />;
+}
+
+function useShelfPlay(id: string, label: string, read: ReadSong | null) {
+  const { loading, playing, error } = useSongPlay(id);
+  const busy = playing || loading;
+  const cancel = useRef<(() => void) | null>(null);
+  useEffect(() => () => cancel.current?.(), [id]);
+  return {
+    busy,
+    loading,
+    playing,
+    error,
+    label: busy ? stopName(label) : label,
+    disabled: !read,
+    onClick: () => {
+      if (busy) stopSong(id);
+      else if (read) cancel.current = requestSong(id, read);
+    },
+  };
 }
 
 function RoundPlay({
@@ -171,15 +145,18 @@ function RoundPlay({
  * page's words (`songStage`); a song ready for the album, or taken off it, links to its page, where Release is.
  */
 function SongTile({ song }: { song: UnitSongSummary }) {
-  const release = newestRelease(song);
-  const released = song.status === "released" && release !== null;
-  const def = unitSongOfUnit(song.unitId);
-  // The cover's rings in the colours every other surface draws them in (`ringTonesOf`, from the takes' cells): the
-  // list carries no cells, so the tile reads the song itself (the same read its ▶ and its page use).
-  const detail = useUnitSong(song.unitId).data;
-  const tones = def && detail?.status !== "new" && detail ? ringTonesOf(def, detail.takes) : [];
-  const of = takeStepsOf(song.unitId);
-  const stage = songStage(song, { done: song.lessonsCount, of });
+  const release = song.status === "released" ? newestRelease(song) : null;
+  // Keep the title, style, lesson count and rings with the mix the play button actually plays.
+  const snapshot = useSongSnapshot(release ? { unitId: song.unitId, releaseId: release.id } : null).data;
+  const detail = useUnitSong(release ? null : song.unitId).data;
+  const title = release?.title ?? song.title;
+  const flavour = release?.flavour ?? song.flavour;
+  const def = snapshot?.def ?? unitSongOfUnit(song.unitId);
+  const takes = release ? snapshot?.takes : detail?.takes;
+  const tones = def && takes ? ringTonesOf(def, takes) : [];
+  const of = def?.plan.filter((p) => p.kind === "take").length ?? 0;
+  const done = snapshot ? new Set(snapshot.takes.map((t) => t.lessonId)).size : song.lessonsCount;
+  const stage = songStage(song, { done, of });
   return (
     <li
       className="flex flex-col gap-2.5 rounded-card border border-border bg-surface p-3 shadow-card"
@@ -192,31 +169,26 @@ function SongTile({ song }: { song: UnitSongSummary }) {
         to="/song/$unitId"
         params={{ unitId: song.unitId }}
         className="block overflow-hidden rounded-control focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-        aria-label={`Open “${song.title}”`}
+        aria-label={`Open “${title}”`}
       >
-        <SongCover
-          seed={song.unitId}
-          flavour={song.flavour}
-          tones={tones}
-          size="fill"
-          className="aspect-square"
-        />
+        <SongCover seed={song.unitId} flavour={flavour} tones={tones} size="fill" className="aspect-square" />
       </Link>
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
           <Link
             to="/song/$unitId"
             params={{ unitId: song.unitId }}
-            className="block truncate font-display text-h3 font-semibold text-text hover:underline"
+            title={title}
+            className="line-clamp-2 font-display text-h3 leading-snug font-semibold break-words text-text hover:underline"
           >
-            {song.title}
+            {title}
           </Link>
           {/* lessonsCount counts distinct lessons (a redone lesson adds a ring, not a lesson). */}
-          <p className="truncate text-sm text-text-3 tabular-nums">
-            {styleName(song.flavour)} · {song.lessonsCount} of {of} lessons
+          <p className="text-sm text-text-3 tabular-nums">
+            {styleName(flavour)} · {done} of {of} lessons saved
           </p>
         </div>
-        {released && release ? (
+        {release ? (
           <ReleasePlayButton
             unitId={song.unitId}
             release={release.id}
@@ -236,7 +208,18 @@ function SongTile({ song }: { song: UnitSongSummary }) {
         {stage === "on-album" && song.changedSinceRelease && (
           <Chip tone="amber">Changed since its release</Chip>
         )}
-        {(stage === "ready" || stage === "off-album") && (
+        {release?.albumTrackId && (
+          <Link
+            to="/album/$trackId"
+            params={{ trackId: release.albumTrackId }}
+            search={{ v: release.albumVersion }}
+            className="inline-flex min-h-6 items-center text-sm text-link underline-offset-2 hover:underline"
+            data-testid="song-shelf-version"
+          >
+            Album version {release.albumVersion}
+          </Link>
+        )}
+        {song.releasable && (stage === "ready" || stage === "off-album") && (
           <Link
             to="/song/$unitId"
             params={{ unitId: song.unitId }}
@@ -266,7 +249,7 @@ export function AlbumSongs() {
           One per unit. Each grows a ring every time a lesson's Make goes into it.
         </span>
       </div>
-      <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+      <ul className="grid grid-cols-1 gap-4 min-[480px]:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
         {items.map((s) => (
           <SongTile key={s.unitId} song={s} />
         ))}

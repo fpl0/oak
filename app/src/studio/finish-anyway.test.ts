@@ -4,7 +4,14 @@ import { describe, expect, test } from "bun:test";
 import { lintBase, sectionsFromAst } from "@oak/grader";
 import { evalHeadless } from "@oak/grader/testing";
 import { isDescriptive } from "./descriptive.ts";
-import { arrangementState, carveCell, FINISH_COPY, fillTheRest, sectionGrid } from "./finish-anyway.ts";
+import {
+  arrangementClips,
+  arrangementState,
+  carveCell,
+  FINISH_COPY,
+  fillTheRest,
+  sectionGrid,
+} from "./finish-anyway.ts";
 
 const HALF = [
   "setcpm(100/4)",
@@ -105,6 +112,37 @@ describe("fillTheRest", () => {
 });
 
 describe("carveCell and sectionGrid", () => {
+  test("two anonymous parts can be removed and restored independently", () => {
+    const anonymous = [
+      '$: arrange([2, s("bd")], [2, s("hh")])',
+      '_mel: note("c4")',
+      '$: arrange([2, note("e4")], [2, note("g4")])',
+    ].join("\n");
+    const changed = carveCell(anonymous, 1, 0, false);
+    expect(changed).toBe(anonymous.replace('note("e4")', 'silence /* note("e4") */'));
+    expect(sectionGrid(changed)?.plays).toEqual([
+      [true, true],
+      [false, true],
+    ]);
+    expect(carveCell(changed, 1, 0, true)).toBe(anonymous);
+    expect(carveCell(anonymous, "$", 1, false)).toBe(anonymous);
+  });
+  test("examples in comments, broken cells and mismatched grids are never edited as sections", () => {
+    expect(arrangementState('drums: s("bd") // arrange([2, s("bd")])')).toBe("none");
+    expect(sectionGrid("drums: arrange([1, ])")).toBeNull();
+    expect(sectionGrid('drums: arrange([1, s("bd")])\nbass: arrange([2, note("f2")])')).toBeNull();
+  });
+  test("the transition clip respects a one-bar opening and one-bar ending", () => {
+    const grid = sectionGrid('mel: arrange([1, note("g4")], [5, note("c4")], [1, note("e4")])');
+    if (!grid) throw new Error("Missing grid");
+    expect(arrangementClips(grid)).toMatchObject({
+      total: 7,
+      changes: [
+        { from: 0, bars: 3, at: 2 },
+        { from: 4, bars: 3, at: 7 },
+      ],
+    });
+  });
   test("a part left out of a section is silence that remembers its const; ticking it brings it back", async () => {
     const carved = carveCell(WHOLE, "drums", 1, false);
     expect(carved).toBe(WHOLE.replace("[4, drumsB]", "[4, silence /* drumsB */]"));
@@ -143,5 +181,6 @@ test("the book's reason is verbatim and descriptive", () => {
   expect(FINISH_COPY.reason).toBe(
     "Finishing is practised by finishing; a piece on the Shelf stays off the album.",
   );
+  expect(FINISH_COPY.shelfLine).not.toContain("stays off the album");
   expect(isDescriptive(FINISH_COPY.reason)).toBe(true);
 });

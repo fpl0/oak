@@ -99,7 +99,7 @@ function slotText(
     case "unreadable":
       return `${where}: "${got.trim()}" isn't a chord symbol Oak reads (try a root, then m7, 7, ∆7, ø7 or °7).`;
     case "root":
-      return `${where}: the root isn't the one the bass and the chord sound. Loop the bar and hum its lowest note.`;
+      return `${where}: the root isn't the one the bass and the chord sound. Loop the bar and match its lowest note in Strudel.`;
     case "quality":
       return `${where}: the root is right; the chord's quality is another. Listen to its third and seventh.`;
     case "extension-wrong":

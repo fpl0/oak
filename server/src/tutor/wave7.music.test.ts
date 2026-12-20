@@ -462,6 +462,30 @@ describe("the vocabulary's and the answer guard's facts are @oak/theory's", () =
       expect(swingRatioOf(a)).toBeCloseTo(r, 9);
     }
   });
+  test("swingBy subdivision in Strudel: 4 swings 8th notes, 8 swings 16th notes", async () => {
+    const eighth = await evalHeadless('hats: s("hh*8").swingBy(1/3, 4)', 1);
+    const eighthOnsets = eighth.events.map((e) => e.onset);
+    // 4 beats split into 2:1 triplet pairs: 0, 1/6, 1/4, 5/12, ...
+    expect(eighthOnsets[0]).toBeCloseTo(0, 6);
+    expect(eighthOnsets[1]).toBeCloseTo(1 / 6, 6);
+    expect(eighthOnsets[2]).toBeCloseTo(1 / 4, 6);
+    expect(
+      (eighthOnsets[1] as number) / ((eighthOnsets[2] as number) - (eighthOnsets[1] as number)),
+    ).toBeCloseTo(2, 6);
+
+    // Passing 8 to 8th notes leaves every 8th note straight (8 pairs per cycle = 16th-note swing).
+    const wrongSub = await evalHeadless('hats: s("hh*8").swingBy(1/3, 8)', 1);
+    expect(wrongSub.events[1]?.onset).toBeCloseTo(1 / 8, 6);
+
+    // Passing 8 swings 16th notes at 3:2 when amount is 0.2.
+    const sixteenth = await evalHeadless('hats: s("hh*16").swingBy(0.2, 8)', 1);
+    const sixteenthOnsets = sixteenth.events.map((e) => e.onset);
+    expect(sixteenthOnsets[0]).toBeCloseTo(0, 6);
+    expect(sixteenthOnsets[2]).toBeCloseTo(1 / 8, 6);
+    expect(
+      (sixteenthOnsets[1] as number) / ((sixteenthOnsets[2] as number) - (sixteenthOnsets[1] as number)),
+    ).toBeCloseTo(1.5, 6);
+  });
   test("the clave grids, the rootless shapes, the tritone sub, the polymeter, the named Euclids, chord-scales", () => {
     expect(claveSteps("son", "3-2")).toEqual([0, 3, 6, 10, 12]);
     expect(pcs3(rootlessVoicing("Dm7", "A"))).toEqual([5, 9, 0, 4]);

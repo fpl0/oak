@@ -2,6 +2,7 @@
 // library emits). Every diagnostic the grader produces has exactly one entry here, so a message is
 // always the same text for the same finding. An exercise may override the text, never the code.
 import type { Diagnostic, FeedbackId, GradeResult, Loc, Md, Severity } from "@oak/content-kit";
+import { lockedMini } from "../lint/messages.ts";
 import type { FeedbackTemplate } from "../types.ts";
 
 type Sev = FeedbackTemplate["severity"];
@@ -21,8 +22,8 @@ const entries: [string, Sev, string][] = [
   ],
   ["eval.too-many-events", E, "That's {n} notes in {bars} bars, which is too many to check. Simplify it."],
   ["eval.too-much-work", E, "This pattern does too much work to check. Simplify it."],
-  ["eval.runtime", E, "{fn} failed: {detail}"],
-  ["eval.query", E, "{fn} failed: {detail}"],
+  ["eval.runtime", E, "{fn}: {detail}"],
+  ["eval.query", E, "{fn}: {detail}"],
   ["eval.not-a-pattern", E, "The code doesn't end in a pattern, so nothing would play."],
   ["eval.silent", E, "Nothing plays in bars 1–{bars}."],
   ["eval.crashed", E, "The checker stopped unexpectedly. Run it again."],
@@ -75,11 +76,7 @@ const entries: [string, Sev, string][] = [
     "`$:` works, but naming the line (`mel:`, `bass:`) lets Oak check each part.",
   ],
   ["code.label-unknown", W, "`{label}:` isn't one of the usual labels; Oak will guess its role."],
-  [
-    "code.label-solo-prefix",
-    E,
-    "`{label}:` starts with a capital S, which solos the line. Use a lower-case name.",
-  ],
+  ["code.label-solo-prefix", E, "`{label}:` {reason}. Write `{suggest}:`."],
   [
     "code.muted-label",
     I,
@@ -88,22 +85,33 @@ const entries: [string, Sev, string][] = [
   ["code.chord-not-in-dict", E, '"{sym}" {problem} in the `{dict}` dictionary. {fix}'],
   ["code.slash-chord", E, 'No `/` inside `chord("…")`: put the bass note in the `bass:` track.'],
   ["code.scale-no-octave", W, '"{scale}" has no octave, so it plays in octave 3. Write "{suggest}".'],
+  ["code.scale-no-mode", E, '"{scale}" needs a scale name after a colon: write "{suggest}".'],
   ["code.scale-spaces", E, 'Scale names use colons, not spaces: write "{suggest}".'],
   [
     "code.chromatic-step",
     W,
     '"{step}" is step {n} with an accidental: the number is the 0-based step, not the degree (♯4 in major is "3#").',
   ],
-  ["code.mode-above", E, '`mode("above")` isn\'t used in Oak; use `below`, `root:<note>` or `duck`.'],
+  ["code.mode-above", E, "{what} isn't used in Oak; use `below`, `root:<note>` or `duck`."],
   [
     "code.dict-after-voicing",
     W,
     '`.dict("{dict}")` after `.voicing()` changes nothing: the voicing is already chosen. Put it before: `.dict("{dict}").voicing()`.',
   ],
   [
+    "code.control-after-voicing",
+    W,
+    "`{call}` after `.voicing()` changes nothing: the voicing is already chosen. Put it before `.voicing()`.",
+  ],
+  [
     "code.transpose-after-scale",
     W,
     'A key change by `.transpose()` confuses the degrees; use a patterned `.scale("<…>")` instead.',
+  ],
+  [
+    "code.add-after-scale",
+    W,
+    '`.add()` after `.scale()` changes nothing: put `.add(n("…"))` before `.scale()`, or use `.scaleTranspose()` after `.scale()`.',
   ],
   ["code.add-on-control", E, '`.add("…")` with a bare string doesn\'t work here; write `.add(n("…"))`.'],
   [
@@ -128,11 +136,7 @@ const entries: [string, Sev, string][] = [
     E,
     'Strudel reads "{text}" as one word, not a range. Put a space on each side of the dots: "{suggest}".',
   ],
-  [
-    "code.time-fraction-string",
-    E,
-    '`.{fn}("{text}")` doesn\'t shift anything; write `.{fn}({text})` without quotes.',
-  ],
+  ["code.time-fraction-string", E, '`.{fn}("{text}")` doesn\'t shift anything; {fix}'],
   [
     "code.arranged-scale-pattern",
     W,
@@ -146,6 +150,12 @@ const entries: [string, Sev, string][] = [
     "The target sound uses `{fn}`; yours leaves it out, so it plays at Strudel's default. Add it and listen again.",
   ],
   ["code.control-off", E, "`{fn}`: yours is {how}."],
+  [
+    "code.control-count",
+    E,
+    "The number of notes changed. Keep the original rhythm. A rest in a sound setting can silence a note.",
+  ],
+  ["code.wrong-sound", E, "Bar {bar}, {beatLabel} uses {got}. {tip}."],
   ["code.must-use", E, "Use {tool} here."],
   ["code.must-not-use", E, "Solve this without {tool}: {why}"],
   ["code.must-call", E, "Use `{fn}()` here."],
@@ -159,10 +169,18 @@ const entries: [string, Sev, string][] = [
   ["code.edit-outside", E, "Only the highlighted part should change."],
   ["code.too-many-changes", W, "You changed {n} tokens; {max} is enough."],
   ["code.labels", E, "Use {min} labeled parts (`name: …`), one per instrument."],
-  ["code.tempo", W, "Tempo is {got} BPM; the brief says {expected}: `setcpm({expected}/{beats})`."],
-  ["code.tempo-factor", W, "That is {got} BPM: divide by the beats per bar, `setcpm({expected}/{beats})`."],
+  [
+    "code.tempo",
+    W,
+    "You’re at {got} BPM. Aim for {expected} BPM. Count {beats} beats per bar and listen for the first beat coming round again.",
+  ],
+  [
+    "code.tempo-factor",
+    W,
+    "You’re at {got} BPM. For {expected} BPM, remember that `setcpm` counts whole bars here. Divide the tempo by the {beats} beats in each bar.",
+  ],
   ["code.max-chars", W, "That's {n} characters; keep it under {max}."],
-  ["code.octave-default", I, '"{note}" has no octave, so it plays in octave 3. Did you mean "{suggest}"?'],
+  ["code.octave-default", I, '"{note}" plays as "{suggest}". Write the number to make its height clear.'],
   [
     "code.letter-accidental",
     I,
@@ -192,9 +210,9 @@ const entries: [string, Sev, string][] = [
   [
     "melody.wrong-degree",
     E,
-    "Bar {bar}, {beatLabel}: you have {got} ({gotSyl}); the {line} has {exp} ({expSyl}).",
+    "Bar {bar}, {beatLabel}: you have {got} ({gotSyl}); the {line} has {exp} ({expSyl}){targetAt}.",
   ],
-  ["melody.octave", W, "Bar {bar}, {beatLabel}: right note, an octave {dir}."],
+  ["melody.octave", W, "Bar {bar}, {beatLabel}: right note, an octave {dir}{targetAt}."],
   [
     "melody.index-shift",
     E,
@@ -204,9 +222,14 @@ const entries: [string, Sev, string][] = [
   ["melody.missing-note", E, "Bar {bar}, {beatLabel}: note {exp} missing."],
   ["melody.extra-note", E, "Bar {bar}, {beatLabel}: extra note {got}."],
   ["melody.contour-right", I, "The ups and downs are right; check how big each step is."],
+  [
+    "melody.alignment",
+    I,
+    "Several notes are in the right order but land on different beats. Compare the note just before this spot. Does it last too long, or is a rest missing?",
+  ],
   ["melody.rhythm-only", I, "All pitches right; the rhythm differs at the marks."],
   ["melody.ends-on", E, "It ends on {got}; the brief asks for {expected}."],
-  ["melody.no-line", E, "No melody line found{track}."],
+  ["melody.no-line", E, "No {line} found{track}."],
   // by-ear transcription (Wave 3, DictationEx.byEar)
   ["melody.first-difference", I, "The first difference is in bar {bar}, {beatLabel}: {what}."],
   [
@@ -273,6 +296,11 @@ const entries: [string, Sev, string][] = [
     "Bar {bar}: the voice on {from} jumps {semis} half steps to {to}. The nearest note of the new chord is {nearest}; move at most {max}.",
   ],
   [
+    "harmony.voice-total",
+    E,
+    "Bar {bar}: the voices move {total} half steps in all; keep the total move to {max} or less.",
+  ],
+  [
     "harmony.voice-crossing",
     E,
     "Bar {bar}: the voice on {low} moves to {lowTo}, above the voice that went from {high} to {highTo}. Keep the voices in order.",
@@ -327,7 +355,11 @@ const entries: [string, Sev, string][] = [
   ["sing.wrong-note", E, "Note {i}: you sang {got}, target {exp}."],
   ["sing.missed", E, "Note {i} ({exp}) wasn't sung."],
   ["sing.octave-jump", I, "Note {i} jumped an octave."],
-  ["sing.drift", I, "You drifted {cents}¢ {dir}; re-anchor on {tonicSyl}."],
+  [
+    "sing.drift",
+    I,
+    "Across the pattern, you were typically {cents}¢ {dir}. For a closer match, hum home ({tonicSyl}) before you start.",
+  ],
   ["sing.unstable", I, "Note {i} wobbled ±{cents}¢."],
   ["sing.early", W, "Note {i}: {ms} ms {dir}."],
   ["sing.late", W, "Note {i}: {ms} ms {dir}."],
@@ -348,10 +380,10 @@ const entries: [string, Sev, string][] = [
   ],
   ["sing.too-short", E, "You sang {got} of {n} notes; the pattern goes on with {rest}."],
   ["tap.missed", E, "No tap for note {i} of the rhythm."],
-  ["tap.extra", W, "Tap {j} was one too many."],
+  ["tap.extra", W, "Tap {j} didn’t match a hit in the rhythm."],
   ["tap.offset", I, "You're consistently {ms} ms {dir}."],
-  ["tap.rushing", W, "You sped up {ms} ms over the phrase."],
-  ["tap.dragging", W, "You slowed down {ms} ms over the phrase."],
+  ["tap.rushing", W, "Your taps moved {ms} ms earlier against the beat over the phrase."],
+  ["tap.dragging", W, "Your taps moved {ms} ms later against the beat over the phrase."],
   // Wave 5 (U11.L07): the measured feel of a tapped shuffle (@oak/pitch `gradeSwingTaps`); warn when it is off.
   ["tap.swing", I, "Your off-beats sat at {got}, {gotFeel}; the pattern is {exp}, {expFeel}."],
   // Wave 6 (U13): pushes, triplets and compound meter tapped against a click (@oak/pitch `gradeRhythmTaps`; the
@@ -469,7 +501,7 @@ const entries: [string, Sev, string][] = [
   ],
   ["fill.blank-wrong", E, "Blank {blank} isn't right yet."],
   ["fill.blank-empty", E, "Fill in blank {blank}."],
-  ["parsons.swap", E, "Two blocks are in the wrong order: check line {slot}."],
+  ["parsons.swap", E, "Check how the blocks fit together in this order."],
   ["parsons.distractor", E, "One block doesn't belong in the answer."],
   ["parsons.missing", E, "{n} block(s) are missing."],
   ["hunt.not-here", E, "The problem isn't here. Listen again and compare."],
@@ -580,12 +612,77 @@ const SLOT_DEFAULTS: Readonly<Record<string, Readonly<Record<string, string>>>> 
   "melody.wrong-degree": { line: "melody" },
 };
 
+/** Pitch matches describe the last take without disclosing a target name or the rest of a tune. */
+function pitchAdvice(d: Diagnostic): string | null {
+  const { i, pitchWords, pitchOffset, got, n } = d.params;
+  if (pitchWords !== "plain" && pitchWords !== "steps") return null;
+  switch (d.id) {
+    case "sing.wrong-note":
+    case "sing.wrong-degree":
+    case "sing.sharp":
+    case "sing.flat": {
+      if (typeof pitchOffset !== "number")
+        return `Listen for note ${i} again. Hum it at a comfortable pitch.`;
+      const gap = Math.abs(pitchOffset);
+      const steps = Math.round(gap / 100);
+      let amount = gap < 75 ? "a little" : "too";
+      if (pitchWords === "steps" && steps > 0 && steps <= 5 && Math.abs(steps * 100 - gap) <= 25) {
+        amount =
+          steps === 1
+            ? "about a half step"
+            : steps === 2
+              ? "about a whole step"
+              : `about ${steps} half steps`;
+      }
+      const low = pitchOffset < 0;
+      const start = d.params.tuningOffset ? "Compared with your other notes, note" : "Note";
+      return `${start} ${i} was ${amount} ${low ? "low" : "high"}. Try singing ${low ? "higher" : "lower"}.`;
+    }
+    case "sing.missed":
+      return `Oak couldn't hear note ${i} clearly. Hold it steady for its full length.`;
+    case "sing.unstable":
+      return `The pitch moved around on note ${i}. Try a steady hum.`;
+    case "sing.too-short":
+      return `Oak heard ${got} of ${n} notes. Listen for how the tune ends.`;
+    case "sing.octave-folded":
+      return `Note ${i} counted in a different octave.`;
+    case "sing.drift":
+      return `Across the pattern, you were typically ${d.params.cents}¢ ${d.params.dir}. For a closer match, listen to the starting note before singing.`;
+    default:
+      return null;
+  }
+}
+
 /**
  * Renders a diagnostic with its catalog template, or the exercise's override text. Slots come from
  * `params`, then from `where` (`bar`, `beat`, `beatLabel`, `track`, `slot`, `rule`, `blank`). A slot with
  * no value is dropped with its surrounding spaces. Deterministic: same input, same text.
  */
 export function renderFeedback(d: Diagnostic, overrides?: Partial<Record<FeedbackId, Md>>): string {
+  if (d.id === "pass.perfect" && d.params.closeSound && overrides?.[d.id] === undefined)
+    return "Your settings are close enough to match the target.";
+  if (d.params.pitchWords && overrides?.[d.id] === undefined) {
+    const advice = pitchAdvice(d);
+    if (advice) return advice;
+  }
+  if (
+    (d.id === "sing.sharp" || d.id === "sing.flat") &&
+    d.params.tuningOffset &&
+    overrides?.[d.id] === undefined
+  ) {
+    const { i, cents, dir } = d.params;
+    return `Note ${i} was ${cents}¢ ${dir} after adjusting for the tuning of the whole pattern.`;
+  }
+  if (d.id === "code.locked-mini" && overrides?.[d.id] === undefined) {
+    const hint = lockedMini(d.params);
+    if (hint) return hint;
+  }
+  if (
+    d.id === "code.unknown-chord" &&
+    overrides?.[d.id] === undefined &&
+    (!d.params.suggest || d.params.suggest === d.params.sym)
+  )
+    return `"${d.params.sym}" ${d.params.why}.`;
   const template = overrides?.[d.id] ?? FEEDBACK_CATALOG[d.id]?.template ?? `${d.id}`;
   const w = d.where ?? {};
   const slots: Record<string, string | number | undefined> = {
@@ -609,6 +706,7 @@ export function renderFeedback(d: Diagnostic, overrides?: Partial<Record<Feedbac
     .replace(/\s*\(\uE000\)/g, "")
     .replace(/ ?\uE000/g, "")
     .replace(/\s{2,}/g, " ")
+    .replace(/(?<![.\s])\.\.(?=\s|$|[)"'])/g, ".")
     .trim();
 }
 
@@ -620,12 +718,24 @@ export const OPTIONAL_SLOTS: Readonly<Record<string, readonly string[]>> = {
   "rhythm.missing": ["role"],
   "rhythm.extra": ["role"],
   "melody.no-line": ["track"],
+  "melody.wrong-degree": ["targetAt"],
+  "melody.octave": ["targetAt"],
   "harmony.no-chords": ["track"],
   "harmony.shifted": ["push"],
   "code.uncatalogued": ["why"],
+  "code.unknown-chord": ["suggest"],
   "staff.accidental": ["why"],
   "staff.enharmonic": ["why"],
   "sing.no-voice": ["more"],
+  "sing.drift": ["tonicSyl"],
+};
+
+/**
+ * Params that every emitter of a code fills even though the catalog's default template does not mention them,
+ * so exercise `feedbackText` overrides may safely reference them.
+ */
+export const EXTRA_SLOTS: Readonly<Record<string, readonly string[]>> = {
+  "spell.enharmonic": ["letter"],
 };
 
 /**
@@ -636,6 +746,7 @@ export function unfilledSlots(d: Diagnostic, overrides?: Partial<Record<Feedback
   const template = overrides?.[d.id] ?? FEEDBACK_CATALOG[d.id]?.template ?? "";
   const w = d.where ?? {};
   const have: Record<string, unknown> = {
+    ...SLOT_DEFAULTS[d.id],
     bar: w.bar,
     beat: w.beat,
     beatLabel: w.beatLabel,

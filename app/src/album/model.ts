@@ -1,13 +1,30 @@
 // The album as a record (ux §5.3): side A holds the core capstones in course order, side B the advanced ones,
 // then the B-sides. Released tracks fill their slots; empty slots say what opens them. Pure.
-import type {
-  AlbumTake,
-  AlbumTrack,
-  AlbumTrackDetail,
-  AlbumTrackVersion,
-  CapstoneMeta,
-  CapstoneStatus,
+import {
+  type AlbumTake,
+  type AlbumTrack,
+  type AlbumTrackDetail,
+  type AlbumTrackVersion,
+  type CapstoneMeta,
+  CapstoneReviewSchema,
+  type CapstoneStatus,
 } from "@oak/api";
+import type { AnalysisSummary } from "@oak/content-kit";
+import { progressionLabel, SCHEMAS } from "@oak/theory";
+import { distinctTheoryTags } from "../lib/theory-tags.ts";
+
+/** Replace an older release's generic catalog tag using only its own saved
+ * version. Keep authored tags and leave the learner's release untouched. */
+export function releaseTags(tags: readonly string[], analysis?: AnalysisSummary | null): string[] {
+  return distinctTheoryTags(
+    tags.flatMap((tag) => {
+      if (!analysis?.slots?.length) return [tag];
+      const def = SCHEMAS.find((def) => def.title === tag);
+      const matches = def && analysis.schemas?.filter((s) => s.schema === def.id);
+      return matches?.length ? matches.map((m) => progressionLabel(m, analysis.slots)) : [tag];
+    }),
+  );
+}
 
 export type Side = AlbumTrack["side"];
 
@@ -87,6 +104,7 @@ export type Slot =
       no: number;
       capstone: Pick<CapstoneMeta, "id" | "title" | "objective">;
       status: CapstoneStatus["status"] | "unknown";
+      shelved: boolean;
       lockedReason: string | null;
       sessionsDone: number;
       sessionsTotal: number;
@@ -110,6 +128,7 @@ export function albumSides(
   capstones: readonly Pick<CapstoneMeta, "id" | "title" | "objective" | "sessions">[],
   statuses: readonly CapstoneStatus[],
   songTracks: ReadonlySet<string> = new Set(),
+  shelf: readonly AlbumTrack[] = [],
 ): SideView[] {
   const byCapstone = new Map(
     tracks.filter((t) => t.capstoneId).map((t) => [t.capstoneId as string, t] as const),
@@ -128,6 +147,7 @@ export function albumSides(
           no: i + 1,
           capstone: c,
           status: st?.status ?? "unknown",
+          shelved: shelf.some((track) => track.capstoneId === c.id),
           lockedReason: tidyReason(st?.lockedReason ?? null),
           sessionsDone: st?.sessionsDone ?? 0,
           sessionsTotal: st?.sessionsTotal ?? c.sessions,
@@ -158,11 +178,48 @@ export function tidyReason(text: string | null): string | null {
   return text === null ? null : text.replace(/\bcheckpoint checkpoint\b/g, "checkpoint");
 }
 
-/** "12:34" for a total in seconds; "—" when nothing is known. */
+/** "12:34" for a total in seconds (floored to match native `<audio>` players); "—" when nothing is known. */
 export function runtime(totalSec: number | null): string {
   if (totalSec === null || !Number.isFinite(totalSec)) return "—";
-  const s = Math.round(totalSec);
+  const s = Math.floor(Math.max(0, totalSec));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+/** "0:18" for a track/take duration in seconds (floored to match `<audio controls>`); "" when absent. */
+export function trackDuration(seconds: number | null | undefined): string {
+  if (seconds === null || seconds === undefined || !Number.isFinite(seconds)) return "";
+  return runtime(seconds);
+}
+
+const LINER_DURATION_LINE = /^(\d+ bars?(?: of \d+\/\d+i?)? at \d+ BPM(?: in [^\n(]+)? )\((\d+):(\d{2})\)\.$/;
+
+/**
+ * Generated liner notes rounded piece length (`Math.round`), which can sit 1 s above the floored `<audio>`
+ * and `trackDuration(durationS)` reading (e.g. `(0:19).` vs `0:18` for 18.6 s). When a version has a
+ * recorded duration and a generated facts line is within ~1.5 s of it, align the parenthesized time for
+ * display without mutating the saved markdown.
+ */
+export function alignLinerDuration(text: string, durationS: number | null | undefined): string {
+  if (durationS === null || durationS === undefined || !Number.isFinite(durationS) || durationS <= 0) {
+    return text;
+  }
+  const floored = Math.floor(durationS);
+  const flooredLabel = trackDuration(durationS);
+  let changed = false;
+  const lines = text.split("\n").map((line) => {
+    const m = LINER_DURATION_LINE.exec(line);
+    if (!m) return line;
+    const headerSec = Number(m[2]) * 60 + Number(m[3]);
+    if (headerSec === floored || Math.abs(headerSec - durationS) > 1.5) return line;
+    changed = true;
+    return `${m[1]}(${flooredLabel}).`;
+  });
+  return changed ? lines.join("\n") : text;
+}
+
+/** Joins only non-empty metadata tokens with " · " so missing leading fields never leave a stray middot. */
+export function trackMetaLine(parts: readonly (string | null | undefined | false)[]): string {
+  return parts.filter((p): p is string => Boolean(p)).join(" · ");
 }
 
 /** What changed between two versions of a track's code, in a line ("4 lines changed, 2 added"). */
@@ -348,15 +405,20 @@ export function sideRecord(
   };
 }
 
+/** "12 tracks · 10:42" (no time while nothing is recorded). */
+export function recordStatsLine(r: Pick<SideARecordView, "released" | "seconds" | "playable">): string {
+  const tracks = `${r.released} ${r.released === 1 ? "track" : "tracks"}`;
+  const time = r.playable.length > 0 ? ` · ${runtime(r.seconds)}` : "";
+  return `${tracks}${time}`;
+}
+
 /** "{album title} · Side A · 12 tracks · 10:42" (no time while nothing is recorded). */
 export function recordTitleLine(
   albumTitle: string,
   r: Pick<SideARecordView, "released" | "seconds" | "playable">,
   side: "A" | "B" = "A",
 ): string {
-  const tracks = `${r.released} ${r.released === 1 ? "track" : "tracks"}`;
-  const time = r.playable.length > 0 ? ` · ${runtime(r.seconds)}` : "";
-  return `${albumTitle} · Side ${side} · ${tracks}${time}`;
+  return `${albumTitle} · Side ${side} · ${recordStatsLine(r)}`;
 }
 
 /** The whole record played through: Side A's recordings, then Side B's, each side in its running order. */
@@ -431,4 +493,40 @@ export function neighbourCover(
 export function recordFileName(t: Pick<RecordTrack, "no" | "title" | "version" | "audioMime">): string {
   const base = audioFileName(t.title, t.version ?? 1, t.audioMime).replace(/-v\d+(\.[a-z0-9]+)$/, "$1");
   return `${String(t.no).padStart(2, "0")}-${base}`;
+}
+
+export interface VersionLinerNoteState {
+  /** The review's trimmed liner note, or `null` when this version has no review note. */
+  note: string | null;
+  /** Legacy releases baked `note` into `linerNotesMd`; true when it is still present there. */
+  inNotes: boolean;
+  /** The learner's own liner notes with any legacy baked review note stripped out. */
+  own: string;
+  /** Whether the tutor's liner note should be displayed (`includeReviewNote` is the source of truth). */
+  showNote: boolean;
+}
+
+/**
+ * Separates a version's own liner notes from its attached review's liner note.
+ * Legacy versions that baked `review.linerNote` into `linerNotesMd` are stripped so the note is never
+ * duplicated, and `includeReviewNote` controls visibility (`undefined` falls back to `inNotes`).
+ */
+export function versionLinerNoteState(
+  linerNotesMd: string,
+  review: unknown,
+  includeReviewNote: boolean | undefined,
+): VersionLinerNoteState {
+  const parsed = review ? CapstoneReviewSchema.safeParse(review) : null;
+  const raw = parsed?.success ? parsed.data.linerNote.trim() : "";
+  const note = raw === "" ? null : raw;
+  const inNotes = note !== null && linerNotesMd.includes(note);
+  const own =
+    inNotes && note
+      ? linerNotesMd
+          .replace(note, "")
+          .replace(/\n{3,}/g, "\n\n")
+          .trim()
+      : linerNotesMd;
+  const showNote = note !== null && (includeReviewNote ?? inNotes);
+  return { note, inNotes, own, showNote };
 }

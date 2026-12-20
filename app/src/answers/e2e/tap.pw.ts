@@ -77,7 +77,7 @@ test("tap the fixture rhythm: a sloppy take is marked, a clean take passes", asy
   await expect(phase).toHaveText("5 taps recorded.");
   await expect(w.locator("[data-tap-tick]")).toHaveCount(5);
   await page.keyboard.press("Enter");
-  await expect(w.getByTestId("answer-status")).toHaveText(/^3 of 5 beats matched, 2 extra\./);
+  await expect(w.getByTestId("answer-status")).toHaveText(/^3 of 5 beats matched\. You tapped 5 times\./);
   // After the attempt the targets are drawn: 5 diamonds.
   await expect(w.locator("[data-tap-surface] span.rotate-45")).toHaveCount(5);
 

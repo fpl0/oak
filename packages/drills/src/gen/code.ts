@@ -4,21 +4,24 @@
 // piece of code the learner could have typed with the tools of the open categories, and no two candidates
 // sound the same (they are compared on the onsets and pitches they play, which is what the ear gets).
 import type { Answer, KeySpec, Md, Trial } from "@oak/content-kit";
+import { rat } from "@oak/content-kit";
+import { barPosition } from "@oak/theory";
 import { buildPiece } from "../build.ts";
 import { type DrillTrialResult, gradeAnswer } from "../grade.ts";
 import { keysFor, parsePc, spellMidi, stepToMidi } from "../kernel.ts";
 import { parseMini, parseMiniCode } from "../mini.ts";
 import { atom, type Node, print, query, rest, seq, stack } from "../pat.ts";
+import { createRng } from "../rng.ts";
 import type { Rng, TrialResponse } from "../types.ts";
 import {
   cueOf,
   type GenCtx,
   type Generator,
   jitter,
-  pickKey,
   pickKit,
   pickSound,
   pickTempo,
+  trialKeys,
   trialOf,
 } from "./common.ts";
 
@@ -276,6 +279,38 @@ export function miniMutations(code: string): string[] {
 
 const MINI_PREFERENCE: readonly MiniOp[] = MINI_OPS;
 
+type MiniHit = { t: number; v: string };
+const miniTick = (e: MiniHit) => Math.round(e.t * 960);
+
+/** The exact match at beat 3 may be the first hit of one run and the third of
+ * the other. Compare the runs by ear in their own bar, without changing credit
+ * or moving the missing/extra markers away from the actual unmatched onsets. */
+function miniComparison(
+  first: MiniHit,
+  missing: boolean,
+  target: MiniHit[],
+  played: readonly MiniHit[],
+): Record<string, number | string> {
+  const bar = Math.floor(miniTick(first) / 960);
+  const times = (hits: readonly MiniHit[]) =>
+    hits
+      .filter((hit) => hit.v === first.v && Math.floor(miniTick(hit) / 960) === bar)
+      .map(miniTick)
+      .sort((a, b) => a - b);
+  const want = times(target);
+  const got = times(played);
+  if (want.length !== got.length) return { targetHits: want.length, playedHits: got.length };
+  const i = want.findIndex((tick, index) => tick !== got[index]);
+  const other = (missing ? got : want)[i];
+  if (other === undefined) return {};
+  const { beat, label } = barPosition(rat(other, 960), "4/4");
+  return {
+    ...(want.length > 1 ? { hitNumber: i + 1 } : {}),
+    pairedBeat: beat,
+    pairedLabel: label,
+  };
+}
+
 /** Grades a written answer on onsets and drum words (which drum plays matters here). */
 function gradeMiniWrite(trial: Trial<Answer>, response: TrialResponse): DrillTrialResult {
   const base = { rtMs: response.rtMs, replays: response.replays };
@@ -289,7 +324,9 @@ function gradeMiniWrite(trial: Trial<Answer>, response: TrialResponse): DrillTri
       correct: false,
       diagnostics: [{ id: "rhythm.missing", severity: "error", params: { n: trial.events.length } }],
     };
-  const parsed = parseMiniCode(text, bars);
+  const parsed = response.performed
+    ? { ok: true as const, events: response.performed }
+    : parseMiniCode(text, bars);
   if (!parsed.ok)
     return {
       ...base,
@@ -297,27 +334,42 @@ function gradeMiniWrite(trial: Trial<Answer>, response: TrialResponse): DrillTri
       correct: false,
       diagnostics: [{ id: "eval.mini-parse", severity: "error", params: { line: 1, detail: parsed.error } }],
     };
+  const target = trial.events.map((e) => ({ t: e.onset[0] / e.onset[1], v: String(e.s) }));
+  const key = (e: MiniHit) => `${miniTick(e)}|${e.v}`;
   const want = new Map<string, number>();
-  for (const e of trial.events) {
-    const k = `${Math.round((e.onset[0] / e.onset[1]) * 960)}|${e.s}`;
-    want.set(k, (want.get(k) ?? 0) + 1);
-  }
+  for (const e of target) want.set(key(e), (want.get(key(e)) ?? 0) + 1);
   let hits = 0;
+  let extra: MiniHit | undefined;
   for (const e of parsed.events) {
-    const k = `${Math.round(e.t * 960)}|${e.v}`;
+    const k = key(e);
     const n = want.get(k) ?? 0;
     if (n > 0) {
       hits++;
       want.set(k, n - 1);
-    }
+    } else if (!extra || e.t < extra.t) extra = e;
   }
   const total = trial.events.length + parsed.events.length;
   const f1 = total === 0 ? 1 : (2 * hits) / total;
   const diagnostics: DrillTrialResult["diagnostics"] = [];
-  if (hits < trial.events.length)
-    diagnostics.push({ id: "rhythm.missing", severity: "error", params: { n: trial.events.length - hits } });
-  if (hits < parsed.events.length)
-    diagnostics.push({ id: "rhythm.extra", severity: "error", params: { n: parsed.events.length - hits } });
+  // Keep the full counts for scoring. Give one starting point by ear, even for stacked parts
+  // that return in track order. The position uses the same precision as the matching key.
+  const missing = target.filter((e) => (want.get(key(e)) ?? 0) > 0).sort((a, b) => a.t - b.t)[0];
+  const mark = (e: MiniHit, isMissing: boolean) => {
+    const { bar, beat, label } = barPosition(rat(miniTick(e), 960), "4/4");
+    diagnostics.push({
+      id: isMissing ? "rhythm.missing" : "rhythm.extra",
+      severity: "error",
+      where: { bar, beat, beatLabel: label },
+      params: {
+        n: (isMissing ? target.length : parsed.events.length) - hits,
+        [isMissing ? "exp" : "got"]: e.v,
+        ...(diagnostics.length === 0 && miniComparison(e, isMissing, target, parsed.events)),
+      },
+    });
+  };
+  if (missing && (!extra || missing.t <= extra.t)) mark(missing, true);
+  if (extra) mark(extra, false);
+  if (missing && extra && missing.t > extra.t) mark(missing, true);
   return { ...base, credit: f1, correct: f1 >= 0.999, diagnostics };
 }
 
@@ -354,6 +406,7 @@ export const codeMini: Generator = {
         starter: 's("")',
         answerTrack: "drums",
         answerBars: bars,
+        patternBars: period,
         prompt: PROMPT_WRITE,
         op,
       });
@@ -375,6 +428,7 @@ export const codeMini: Generator = {
     return trialOf(piece, { choice: [code] }, cueOf(ctx), {
       mode: "choice",
       options,
+      patternBars: period,
       optionLabels: Object.fromEntries(options.map((o) => [o, `\`${o}\``])),
       prompt: PROMPT_PICK_RHYTHM,
       op,
@@ -389,12 +443,17 @@ export const codeMini: Generator = {
 // --- fam.code.functions -------------------------------------------------------------------------
 
 /** One candidate line of code and what it plays: onsets (in cycles) and MIDI notes. */
+interface CodeNote {
+  t: number;
+  midi: number;
+  dur: number;
+}
 interface FnCand {
   code: string;
-  notes: { t: number; midi: number }[];
+  notes: CodeNote[];
   sig: Signature;
 }
-const fnCand = (code: string, notes: { t: number; midi: number }[]): FnCand => ({
+const fnCand = (code: string, notes: CodeNote[]): FnCand => ({
   code,
   notes,
   sig: signatureOf(notes.map((n) => ({ t: n.t, v: n.midi }))),
@@ -404,10 +463,10 @@ function stepNotes(
   stepsPerCycle: readonly (readonly number[])[],
   toMidi: (step: number, cycle: number) => number[],
 ) {
-  const out: { t: number; midi: number }[] = [];
+  const out: CodeNote[] = [];
   stepsPerCycle.forEach((steps, c) => {
     steps.forEach((s, i) => {
-      for (const midi of toMidi(s, c)) out.push({ t: c + i / steps.length, midi });
+      for (const midi of toMidi(s, c)) out.push({ t: c + i / steps.length, dur: 1 / steps.length, midi });
     });
   });
   return out;
@@ -434,11 +493,12 @@ function randomSteps(rng: Rng, n: number): number[] {
 interface FnCase {
   correct: FnCand;
   near: FnCand[];
+  spare?: FnCand;
   bars: number;
   played?: Node;
   motif?: string;
 }
-type FnBuilder = (ctx: GenCtx, key: KeySpec) => FnCase;
+type FnBuilder = (ctx: Pick<GenCtx, "rng">, key: KeySpec) => FnCase;
 
 const nScale = (steps: readonly number[], key: KeySpec, octave: number, cycles = 2) =>
   stepNotes(
@@ -458,7 +518,11 @@ export function transformRhythmOk(events: readonly { t: number; dur: number }[])
   return restGap && Math.max(...lengths) > Math.min(...lengths) + 1e-9;
 }
 
-function transformCase(ctx: GenCtx, key: KeySpec, kind: "inversion" | "rotation" | "time-shift"): FnCase {
+function transformCase(
+  ctx: Pick<GenCtx, "rng">,
+  key: KeySpec,
+  kind: "inversion" | "rotation" | "time-shift",
+): FnCase {
   const degrees = ctx.rng.shuffle([0, 1, 2, 4, 6]).slice(0, 3);
   const octave = ctx.rng.pick([3, 4]);
   const rhythm = (ds: readonly number[]) =>
@@ -482,6 +546,7 @@ function transformCase(ctx: GenCtx, key: KeySpec, kind: "inversion" | "rotation"
       code,
       query(node, 2).map((e) => ({
         t: e.onset[0] / e.onset[1],
+        dur: e.dur[0] / e.dur[1],
         midi: stepToMidi(Number(e.v), key, octave),
       })),
     );
@@ -603,21 +668,45 @@ const FN_BUILDERS: Readonly<Record<string, FnBuilder>> = {
       bars: 2,
     };
   },
+  "add-seventh"(ctx, key) {
+    const roots = ctx.rng.pick([
+      [0, 5, 1, 4],
+      [0, 3, 4, 0],
+      [1, 4, 0, 5],
+      [0, 4, 5, 3],
+    ]);
+    const mk = (offsets: readonly number[], base: readonly number[]) =>
+      fnCand(
+        `n("${base.join(" ")}").add(n("[${offsets.join(",")}]")).scale("${scaleStr(key, 3)}")`,
+        stepNotes([base, base], (s) => offsets.map((o) => stepToMidi(s + o, key, 3))),
+      );
+    return {
+      correct: mk([0, 2, 4, 6], roots),
+      near: [
+        mk([0, 2, 4], roots),
+        mk([0, 2, 4, 5], roots),
+        mk([0, 2, 4, 6], [...roots].reverse()),
+        mk([0, 2, 4, 7], roots),
+      ],
+      bars: 2,
+    };
+  },
   rev(ctx, key) {
     const steps = randomSteps(ctx.rng, 4);
     const fwd = nScale(steps, key, 4);
     const back = nScale([...steps].reverse(), key, 4);
     const base = `n("${steps.join(" ")}").scale("${scaleStr(key, 4)}")`;
-    const rotated = [...steps.slice(1), steps[0] as number];
+    const reversed = (numbers: number[]) =>
+      fnCand(
+        `n("${numbers.join(" ")}").scale("${scaleStr(key, 4)}").rev()`,
+        nScale([...numbers].reverse(), key, 4),
+      );
     return {
       correct: fnCand(`${base}.rev()`, back),
-      near: [
-        fnCand(base, fwd),
-        fnCand(
-          `n("${rotated.join(" ")}").scale("${scaleStr(key, 4)}").rev()`,
-          nScale([...rotated].reverse(), key, 4),
-        ),
-      ],
+      near: [fnCand(base, fwd), reversed([...steps.slice(1), steps[0] as number])],
+      // When the second and fourth notes agree, the original rotation
+      // sounds like the forward pattern. Rotate the other way instead.
+      spare: reversed([steps[3] as number, ...steps.slice(0, 3)]),
       bars: 2,
     };
   },
@@ -659,23 +748,162 @@ const FN_BUILDERS: Readonly<Record<string, FnBuilder>> = {
       const chords = order.map(symbolOf);
       return fnCand(
         `chord("<${chords.map((c) => c.sym).join(" ")}>").rootNotes(${octave})`,
-        chords.map((c, i) => ({ t: i, midi: 12 * (octave + 1) + c.rootPc })),
+        chords.map((c, i) => ({ t: i, dur: 1, midi: 12 * (octave + 1) + c.rootPc })),
       );
     };
     const swapped = [degs[0], degs[2], degs[1], degs[3]] as number[];
     return { correct: mk(degs, 2), near: [mk(degs, 3), mk(swapped, 2)], bars: 4 };
   },
+  arrange(ctx, key) {
+    const oct = ctx.rng.pick([3, 4]);
+    const a = ctx.rng.pick([
+      [0, 2, 4, 2],
+      [0, 1, 2, 4],
+      [2, 4, 2, 0],
+    ]);
+    const b = ctx.rng.pick([
+      [4, 5, 6, 4],
+      [3, 5, 4, 3],
+      [5, 4, 3, 1],
+    ]);
+    const patA = `n("${a.join(" ")}")`;
+    const patB = `n("${b.join(" ")}")`;
+    const scale = scaleStr(key, oct);
+    type FormSpec = { spec: [number, "A" | "B"][] };
+    const forms: FormSpec[] = [
+      {
+        spec: [
+          [2, "A"],
+          [2, "B"],
+        ],
+      },
+      {
+        spec: [
+          [1, "A"],
+          [1, "B"],
+          [1, "A"],
+          [1, "B"],
+        ],
+      },
+      {
+        spec: [
+          [2, "A"],
+          [1, "B"],
+          [1, "A"],
+        ],
+      },
+      {
+        spec: [
+          [1, "A"],
+          [2, "B"],
+          [1, "A"],
+        ],
+      },
+    ];
+    const mk = ({ spec }: FormSpec) => {
+      const code = `arrange(${spec.map(([n, s]) => `[${n}, ${s === "A" ? patA : patB}]`).join(", ")}).scale("${scale}")`;
+      const cycles = spec.flatMap(([n, s]) => Array.from({ length: n }, () => (s === "A" ? a : b)));
+      return fnCand(
+        code,
+        stepNotes(cycles, (st) => [stepToMidi(st, key, oct)]),
+      );
+    };
+    const [picked, ...restForms] = ctx.rng.shuffle(forms);
+    return { correct: mk(picked as FormSpec), near: restForms.map(mk), bars: 4 };
+  },
+  mask(ctx, key) {
+    const oct = ctx.rng.pick([3, 4]);
+    const steps = ctx.rng.pick([
+      [0, 2, 4, 2],
+      [0, 4, 2, 4],
+      [2, 1, 0, 2],
+      [4, 2, 0, 2],
+    ]);
+    const scale = scaleStr(key, oct);
+    const masks = [
+      [1, 0, 1, 1],
+      [1, 1, 0, 1],
+      [0, 1, 1, 1],
+      [1, 0, 1, 0],
+    ];
+    const mk = (m: readonly number[]) => {
+      const notes: CodeNote[] = [];
+      m.forEach((on, c) => {
+        if (!on) return;
+        steps.forEach((s, i) => {
+          notes.push({ t: c + i / steps.length, dur: 1 / steps.length, midi: stepToMidi(s, key, oct) });
+        });
+      });
+      return fnCand(`n("${steps.join(" ")}").scale("${scale}").mask("<${m.join(" ")}>")`, notes);
+    };
+    const [picked, ...restMasks] = ctx.rng.shuffle(masks);
+    return { correct: mk(picked as number[]), near: restMasks.map(mk), bars: 4 };
+  },
 };
 /** The function each category of `fam.code.functions` asks about (the toolbox row it needs). */
 export const FN_CATEGORIES = Object.keys(FN_BUILDERS);
 
+function drawCode(rng: Rng, category: string, keys: KeySpec[]) {
+  const build = FN_BUILDERS[category] ?? (FN_BUILDERS.scale as FnBuilder);
+  const key = rng.pick(keys);
+  const pattern = build({ rng }, key);
+  const cands = pickCandidates(rng, pattern.correct, pattern.near, pattern.spare ? [pattern.spare] : [], 3);
+  return { ...pattern, key, cands };
+}
+
+/**
+ * What a displayed choice would play, in bars. Reuse the generator instead
+ * of evaluating user code. The key drawn on the original trial already
+ * accounts for earlier keys and unlocked material. Verify the whole choice
+ * set before using a reconstructed plan, even when resuming an old trial.
+ */
+function displayedCandidates(trial: Trial<unknown>): FnCand[] | null {
+  const { options, key } = trial.params;
+  if (trial.family !== "fam.code.functions" || !key || !Array.isArray(options)) return null;
+  // bindFamily draws the category itself on unplanned free-practice trials.
+  // In either path, replaying a known choice takes the same single RNG draw.
+  for (const drewCategory of [false, true]) {
+    const rng = createRng(trial.seed);
+    if (drewCategory) rng.pick([trial.category]);
+    const { cands, spare } = drawCode(rng, trial.category, [key as KeySpec]);
+    if (cands.length === options.length && cands.every((c) => options.includes(c.code))) {
+      cands.sort((a, b) => options.indexOf(a.code) - options.indexOf(b.code));
+      return cands;
+    }
+    // Legacy saved two-choice `rev` draws generated before `spare` was passed to `pickCandidates`.
+    if (options.length === 2 && cands.length === 3 && options.every((o) => cands.some((c) => c.code === o))) {
+      const legacy = cands.filter((c) => options.includes(c.code));
+      legacy.sort((a, b) => options.indexOf(a.code) - options.indexOf(b.code));
+      if (spare && legacy.every((c) => c.sig !== spare.sig && c.code !== spare.code))
+        legacy.splice(rng.int(0, legacy.length), 0, spare);
+      return legacy;
+    }
+  }
+  return null;
+}
+
+/** A few old reverse-order draws contain two choices. Complete the visible
+ * list without changing saved params, the expected answer or the audio. */
+export function codeChoices(trial: Trial<unknown>): string[] | null {
+  const { options } = trial.params;
+  if (trial.family !== "fam.code.functions" || !Array.isArray(options)) return null;
+  if (trial.category === "rev" && options.length === 2)
+    return displayedCandidates(trial)?.map((c) => c.code) ?? options;
+  return options;
+}
+
+export function codeChoiceNotes(trial: Trial<unknown>, code: string): readonly CodeNote[] | null {
+  return displayedCandidates(trial)?.find((c) => c.code === code)?.notes ?? null;
+}
+
 export const codeFunctions: Generator = {
   name: "code-functions",
   generate(ctx) {
-    const build = FN_BUILDERS[ctx.category] ?? (FN_BUILDERS.scale as FnBuilder);
-    const key = pickKey(ctx, "major");
-    const { correct, near, bars, played, motif } = build(ctx, key);
-    const cands = pickCandidates(ctx.rng, correct, near, [], 3);
+    const { key, correct, bars, played, motif, cands } = drawCode(
+      ctx.rng,
+      ctx.category,
+      trialKeys(ctx, "major"),
+    );
     const sound = ctx.category === "root-notes" ? ctx.rng.pick(["ebass", "upright"]) : pickSound(ctx);
     // The played code is the plain note list (the learner never sees it): what the candidates must match.
     const byCycle = Array.from({ length: bars }, (_, c) =>
@@ -684,6 +912,7 @@ export const codeFunctions: Generator = {
     const pat: Node = {
       t: "alt",
       items: byCycle.map((ns) => {
+        if (ns.length === 0) return seq([rest]);
         const times = [...new Set(ns.map((n) => n.t))].sort((a, b) => a - b);
         const slots = times.map((t) => {
           const at = ns.filter((n) => n.t === t).map((n) => spellMidi(n.midi, key).code);

@@ -127,7 +127,7 @@ const C3_RUBRIC: RubricRule[] = [
     axes: ["pitch", "density", "harmony", "register", "energy"],
     minAxes: 2,
   }),
-  req("duration", { rule: "duration-sec", min: 90 }),
+  req("duration", { rule: "duration-sec", min: 90, sectionSound: "pitched" }),
   req("groove-lock", { rule: "groove-lock", kick: "@drums", bass: "@bass", min: 0.5 }),
   req("leadsheet", { rule: "notates", view: "lead-sheet" }),
 ];

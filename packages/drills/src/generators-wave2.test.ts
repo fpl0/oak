@@ -9,9 +9,10 @@ import { describe, expect, test } from "bun:test";
 import type { Answer, FamilyDef, KeySpec, LevelParams, Trial } from "@oak/content-kit";
 import { evalHeadless } from "@oak/grader/testing";
 import * as theory from "@oak/theory";
+import { codeChoicePlan, trialAudio } from "./audio.ts";
 import { FAMILIES } from "./catalog/families.ts";
 import { bindFamily, DEFAULT_PROFILE, generateTrial, gradeTrial } from "./engine.ts";
-import { FN_CATEGORIES, MINI_OPS, type MiniOp, miniMutations, miniOpsOf } from "./gen/code.ts";
+import { codeChoices, FN_CATEGORIES, MINI_OPS, type MiniOp, miniMutations, miniOpsOf } from "./gen/code.ts";
 import { EXTENSION_SETS, EXTENSION_VOICINGS, guideLine } from "./gen/jazz.ts";
 import { isChordTone, NCT_PATTERNS } from "./gen/nct.ts";
 import { diatonic, foreignPcs, modulationPlan } from "./gen/progression.ts";
@@ -144,6 +145,51 @@ describe("golden: non-chord tones", () => {
     expect(p.mel.map(([s]) => stepToMidi(s, key, 4))).toEqual([64, 65, 67, 67]);
     expect(p.chords).toEqual(["I", "V"]);
   });
+
+  test("NCT prompts never leak the beat number and passing/neighbour share beat positions across levels", () => {
+    const beatsOf = (pats: readonly (typeof NCT_PATTERNS)[string][number][]) =>
+      [
+        ...new Set(
+          pats.map((p) => {
+            let at = 0;
+            for (let i = 0; i < p.marked; i++) at += p.mel[i]?.[1] ?? 0;
+            return 1 + at / 2;
+          }),
+        ),
+      ].sort((a, b) => a - b);
+    expect(beatsOf(NCT_PATTERNS.passing ?? [])).toEqual([1.5, 2, 2.5]);
+    expect(beatsOf(NCT_PATTERNS.neighbour ?? [])).toEqual([1.5, 2, 2.5]);
+
+    const def = fam("melody-nct");
+    const runtime = bindFamily(def);
+    const open = def.categories.map((c) => c.id);
+    for (let level = 1; level <= def.levels.length; level++) {
+      const cats = (def.levels[level - 1] as LevelParams).categories.filter((c) => c !== "chord-tone");
+      for (const category of cats) {
+        for (let i = 0; i < 12; i++) {
+          const t = generateTrial(
+            runtime,
+            {
+              index: i,
+              family: def.id,
+              level,
+              category,
+              seed: trialSeed(def.id, `nct-${level}-${category}`, i),
+            },
+            DEFAULT_PROFILE,
+            open,
+          );
+          if (category === "suspension") expect(t.params.markedBeat).toBe(3);
+          const prompt = String(t.params.prompt);
+          expect(prompt).not.toMatch(/beat\s+\d/i);
+          expect(prompt).not.toContain("held from");
+          if (!def.levels[level - 1]?.earOnly) {
+            expect(prompt).toBe("One melody note is not in the chord. What kind of non-chord tone is it?");
+          }
+        }
+      }
+    }
+  });
 });
 
 describe("golden: progressions, chromatic chords, modulation", () => {
@@ -255,6 +301,24 @@ describe("golden: sound", () => {
     for (const ids of Object.values(CHANGES_OF))
       for (const id of ids) expect(SOUND_CHANGES[id]).toBeDefined();
   });
+
+  test("resonance keeps an ear-safe Q and compensates bar-2 gain", () => {
+    expect(Number(SOUND_CHANGES.resonance?.to)).toBeLessThanOrEqual(12);
+    const def = fam("sound-params");
+    const f = bindFamily(def);
+    const level = def.levels.findIndex((l) => l.categories.includes("resonance")) + 1;
+    const t = generateTrial(
+      f,
+      { index: 0, family: def.id, level, category: "resonance", seed: 1 },
+      DEFAULT_PROFILE,
+      def.categories.map((c) => c.id),
+    );
+    const bar1 = t.events.filter((e) => e.onset[0] / e.onset[1] < 1);
+    const bar2 = t.events.filter((e) => e.onset[0] / e.onset[1] >= 1);
+    expect(bar1.length).toBeGreaterThan(0);
+    expect(bar2.length).toBeGreaterThan(0);
+    expect((bar2[0]?.gain as number) / (bar1[0]?.gain as number)).toBeCloseTo(0.7, 2);
+  });
 });
 
 // --- properties over every Wave 2 family ----------------------------------------------------------
@@ -306,6 +370,8 @@ describe("properties: answerable, distinct options, taught vocabulary", () => {
       rev: /\.rev\(/,
       "scale-transpose": /\.scaleTranspose\(/,
       "root-notes": /\.rootNotes\(/,
+      arrange: /\barrange\(/,
+      mask: /\.mask\(/,
     };
     for (let levelNo = 1; levelNo <= def.levels.length; levelNo++) {
       const cats = (def.levels[levelNo - 1] as LevelParams).categories;
@@ -347,22 +413,52 @@ describe("Strudel: the candidates of the code families", () => {
   test("code.functions: the right candidate plays the stimulus, every other one plays something else", async () => {
     const def = fam("code-functions");
     expect([...def.categories.map((c) => c.id)].sort()).toEqual([...FN_CATEGORIES].sort());
-    for (let levelNo = 1; levelNo <= def.levels.length; levelNo++)
-      for (const t of trialsAt(def, levelNo, 8, "strudel")) {
-        const bars = Number(t.params.bars);
-        const sig = (evs: { onset: number; midi: number | null }[]) =>
-          evs
-            .map((e) => `${Math.round(e.onset * 960)}|${e.midi}`)
-            .sort()
-            .join(" ");
-        const want = sig(t.events.map((e) => ({ onset: e.onset[0] / e.onset[1], midi: e.midi })));
-        for (const o of t.params.options as string[]) {
-          const res = await evalHeadless(`setcpm(30)\n\nmel: ${o}.s("piano")`, bars);
-          expect([o, res.logs]).toEqual([o, []]);
-          const got = sig(res.events.map((e) => ({ onset: e.onset, midi: e.midi })));
-          expect([o, got === want]).toEqual([o, o === t.expected.choice?.[0]]);
-        }
+    const trials = def.levels.flatMap((_, i) => trialsAt(def, i + 1, 24, "strudel"));
+    // Include a draw where two distractors originally sounded identical.
+    trials.push(
+      generateTrial(
+        bindFamily(def),
+        { index: 0, family: def.id, level: 3, category: "rev", seed: 4 },
+        DEFAULT_PROFILE,
+        ["rev"],
+      ),
+    );
+    for (const t of trials) {
+      const bars = Number(t.params.bars);
+      const sig = (evs: { onset: number; midi: number | null }[]) =>
+        evs
+          .map((e) => `${Math.round(e.onset * 960)}|${e.midi}`)
+          .sort()
+          .join(" ");
+      const want = sig(t.events.map((e) => ({ onset: e.onset[0] / e.onset[1], midi: e.midi })));
+      const sounds = new Set<string>();
+      const play = trialAudio(t).stimulus;
+      const ticks = play.events.filter((e) => e.value.s === "rim");
+      expect(ticks.map((e) => e.at)).toEqual(t.params.motif ? [0, 1 / t.cps] : []);
+      expect(codeChoicePlan(t, "other")).toBeNull();
+      for (const o of codeChoices(t) ?? []) {
+        const res = await evalHeadless(`setcpm(30)\n\nmel: ${o}.s("piano")`, bars);
+        expect([o, res.logs]).toEqual([o, []]);
+        const got = sig(res.events.map((e) => ({ onset: e.onset, midi: e.midi })));
+        sounds.add(got);
+        const option = codeChoicePlan(structuredClone(t), o);
+        expect(option?.events.filter((e) => e.value.s === "rim")).toEqual(ticks);
+        const notes = option?.events.filter((e) => e.value.note !== undefined) ?? [];
+        expect(sig(notes.map((e) => ({ onset: e.at * t.cps, midi: Number(e.value.note) })))).toBe(got);
+        const ends = res.events.map((e) => {
+          const [n, d = 1] = e.end.split("/").map(Number);
+          return Math.round((Number(n) / d) * 960);
+        });
+        expect(notes.map((e) => Math.round((e.at + e.dur + Number(e.value.release)) * t.cps * 960))).toEqual(
+          ends,
+        );
+        expect(notes.every((e) => e.value.s === t.events[0]?.s && e.value.gain === t.events[0]?.gain)).toBe(
+          true,
+        );
+        expect([o, got === want]).toEqual([o, o === t.expected.choice?.[0]]);
       }
+      expect(sounds.size).toBe(3);
+    }
   }, 120_000);
 
   test('code.mini: every option, in s("…"), plays as our parser reads it', async () => {
@@ -397,7 +493,10 @@ describe("Strudel: the candidates of the code families", () => {
       for (const t of trialsAt(def, levelNo, 6, "strudel")) {
         const res = await evalHeadless(t.code, 2);
         const byBar = t.params.controlsByBar as Record<string, number>[];
-        for (const e of res.events) {
+        const plan = trialAudio(t).stimulus;
+        for (const [i, e] of res.events.entries()) {
+          // Each step is one beat, and the gate leaves an audible gap before an echo.
+          expect(Number(e.value.clip) / 4 / res.cps).toBeCloseTo(plan.events[i]?.dur as number, 5);
           const bar = Math.floor(e.onset);
           for (const [k, v] of Object.entries(byBar[bar] as Record<string, number>)) {
             if (!(k in alias) && !["delaytime", "delayfeedback"].includes(k)) continue;

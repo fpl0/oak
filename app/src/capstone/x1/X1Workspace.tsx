@@ -10,14 +10,13 @@ import {
   type GradeResult,
   OakApiError,
   type PhraseCheck,
-  R,
   type SketchVersion,
   type SongDef,
   type UnlockableId,
 } from "@oak/api";
 import { normalize, phraseCheckPassed, phraseCheckRequest, phraseWindow } from "@oak/grader";
 import { editorId } from "@oak/strudel";
-import { tempoLine } from "@oak/theory";
+import { tempoLine, tempoOfCode } from "@oak/theory";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { clsx } from "clsx";
@@ -26,21 +25,22 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { callApi } from "../../lib/api.ts";
 import { analyzeCode, gradeInBrowser } from "../../lib/grader-client.ts";
 import { idempotencyKey } from "../../lib/idempotency.ts";
+import { onAudioStop } from "../../lib/oak.ts";
 import {
   apiQuery,
   useApiMutation,
   useBootstrap,
   useCapstoneSessionComplete,
   useCapstoneSessions,
-  useSessionDay,
   useUnlocks,
 } from "../../lib/queries.ts";
-import { ownOpenSession } from "../../lib/tab-session.ts";
+import { useShell } from "../../lib/shell-store.ts";
 import { currentSessionId, reportBlockDone } from "../../session/store.ts";
 import { ChangesChart } from "../../transcribe/ChangesChart.tsx";
 import type { FormMap } from "../../transcribe/form-map.ts";
 import { checkLines, lineText } from "../../transcribe/ladder.ts";
 import { ReferenceStaff } from "../../transcribe/ReferenceView.tsx";
+import { checkedScore } from "../../transcribe/score-passage.ts";
 import { barMarks, changesOfCode, withChanges } from "../../transcribe/song.ts";
 import { isBareDraft, skeletonOfForm } from "../../transcribe/standard.ts";
 import {
@@ -51,16 +51,22 @@ import {
   registerTutorHost,
   setSubject,
   showBars,
+  useReviewBlock,
+  useTutorContext,
 } from "../../tutor/context.ts";
 import { useSubjectHarmony } from "../../tutor/use-subject-harmony.ts";
+import { keyScope } from "../../ui/keys/KeymapProvider.tsx";
 import { Button } from "../../ui/kit/Button.tsx";
 import { Chip, Skeleton } from "../../ui/kit/basics.tsx";
 import { Callout } from "../../ui/kit/Controls.tsx";
+import { InlineCodeText } from "../../ui/kit/InlineCodeText.tsx";
+import { ErrorState } from "../../ui/kit/QueryState.tsx";
 import { toast } from "../../ui/kit/Toast.tsx";
 import { useWorkbenchServices } from "../../workbench/services.tsx";
-import { Workbench } from "../../workbench/Workbench.tsx";
+import { Workbench, type WorkbenchListening } from "../../workbench/Workbench.tsx";
 import { Checklist } from "../Checklist.tsx";
 import { checklistOf, readiness } from "../checklist.ts";
+import { useCapstoneClock } from "../direct-session.ts";
 import {
   capstoneStarter,
   FORM_MAP_NAME,
@@ -75,9 +81,10 @@ import {
 } from "./cft.ts";
 import { FormMapPanel } from "./FormMapPanel.tsx";
 import "../../workbench/index.ts";
+import { ReviewPrivacy } from "../../tutor/ReviewPrivacy.tsx";
 import { Report, ReviewWaitNote, SessionList } from "../BriefPanel.tsx";
 import { trackTitleOf } from "../CapstoneScreen.tsx";
-import { Ceremony, type CeremonyData } from "../Ceremony.tsx";
+import { Ceremony, type CeremonyData, releasePlace } from "../Ceremony.tsx";
 import type { CapstoneContent } from "../content.ts";
 import { useDraftSaver } from "../draft.ts";
 import { analyzeDraft } from "../engine.ts";
@@ -114,6 +121,7 @@ import {
   songCycles,
   songGivenFromDef,
 } from "./phrases.ts";
+import { SectionChanges } from "./SectionChanges.tsx";
 import { type SongLayer, SongSource, type SongSourceHandle } from "./SongSource.tsx";
 import { songOfDraft } from "./song-of-draft.ts";
 import { songWritten, usePhrase1Rhythm, useSong } from "./songs.ts";
@@ -122,8 +130,6 @@ export { songOfDraft };
 
 const slug = (id: string) => `capstone-${id}`;
 const notBuilt = (e: unknown) => e instanceof OakApiError && e.code === "not_implemented";
-const LOCAL_KEY = (id: string, sketch: string | null) => `oak.capstone.${id}.checks.${sketch ?? "new"}`;
-
 export function X1Workspace({
   def,
   state,
@@ -135,15 +141,28 @@ export function X1Workspace({
 }) {
   const draftRef = useDraftSketchId(def.id, state.sketchId);
   const draft = useDraft(draftRef.id);
-  const ready = !draftRef.pending && (draftRef.id === null || draft.data !== undefined);
+  const ready = !draftRef.pending && !draftRef.isError && (draftRef.id === null || draft.data !== undefined);
   const [opened, setOpened] = useState(false);
   if (ready && !opened) setOpened(true);
+  const draftError = !opened
+    ? draftRef.isError
+      ? { error: draftRef.error, retry: () => void draftRef.refetch() }
+      : draftRef.id !== null && draft.isError
+        ? { error: draft.error, retry: () => void draft.refetch() }
+        : null
+    : null;
   // Which songs have answer keys, without loading them: only the draft's own song is fetched.
   const songId = songOfDraft(def, draft.data?.tags ?? [], (def.song ?? []).filter(songWritten));
   const song = useSong((songId as SongDef["id"]) ?? null);
   const entry = content.repertoire.find((r) => r.id === songId);
   let body: React.ReactNode;
-  if (!(ready || opened) || song.isPending)
+  if (draftError)
+    body = (
+      <div className="flex-1 p-6">
+        <ErrorState error={draftError.error} onRetry={draftError.retry} />
+      </div>
+    );
+  else if (!(ready || opened) || song.isPending)
     body = (
       <div
         className="flex flex-1 flex-col gap-3 p-4"
@@ -182,7 +201,12 @@ export function X1Workspace({
       </WorkbenchServicesLoader>
     );
   return (
-    <div className="flex h-full min-h-0" data-testid="capstone-workspace" data-kind="transcribe">
+    <div
+      className="relative flex h-full min-h-0 overflow-hidden"
+      data-testid="capstone-workspace"
+      data-kind="transcribe"
+      {...keyScope("transcription")}
+    >
       {body}
     </div>
   );
@@ -190,24 +214,10 @@ export function X1Workspace({
 
 interface Feedback {
   key: string;
+  version: number;
+  code: string;
   result: GradeResult;
   passed: boolean;
-}
-
-function readLocal(key: string): Record<string, LocalCheck> {
-  try {
-    const raw = localStorage.getItem(key);
-    return raw ? (JSON.parse(raw) as Record<string, LocalCheck>) : {};
-  } catch {
-    return {};
-  }
-}
-function writeLocal(key: string, v: Record<string, LocalCheck>) {
-  try {
-    localStorage.setItem(key, JSON.stringify(v));
-  } catch {
-    // Storage may be unavailable (private windows): the server's record is the one that counts.
-  }
 }
 
 function X1Loaded({
@@ -240,9 +250,7 @@ function X1Loaded({
   const allDone = done >= total || state.sessionsDone >= total;
   const released = state.status === "released" && state.trackId !== null;
   // d21: the session this tab left open (never another tab's), when it is one of this capstone's.
-  const day = useSessionDay();
-  const own = ownOpenSession(day.data);
-  const sessionId = currentSessionId() ?? (own?.mapItemId?.startsWith(`${def.id}.`) ? own.id : null);
+  const { sessionId, flushTime, inSession } = useCapstoneClock(def.id);
   const currentId = useRef<string | null>(null);
   currentId.current = allDone ? null : (current?.id ?? null);
   const unlocked = new Set((unlocksQ.data?.items ?? []).map((u) => u.itemId as UnlockableId));
@@ -278,9 +286,10 @@ function X1Loaded({
   });
 
   // --- checks ---------------------------------------------------------------------------------------
-  const storeKey = LOCAL_KEY(def.id, initialSketch);
-  const [local, setLocal] = useState<Record<string, LocalCheck>>(() => readLocal(storeKey));
-  useEffect(() => writeLocal(storeKey, local), [storeKey, local]);
+  // During a scheduled session the runner reads the server snapshot at the
+  // end of the block. Until then keep new attempts in this workspace only.
+  // Restoring an earlier backup must also restore its earlier check history.
+  const [local, setLocal] = useState<Record<string, LocalCheck>>({});
   const checksOf = (i: number): PhraseCheck[] => def.sessionDefs[i]?.checks ?? [];
   // Every session's rows in order, so a check waits for one of an earlier session (X2: the melody after S1's
   // changes; contracts §6.6 "stages in that order").
@@ -297,7 +306,7 @@ function X1Loaded({
     fm && fmState ? formMapSettled(fm.check, fmState) : undefined,
   );
   const allRows = bySession.flat();
-  const sessionIndex = current?.index ?? 0;
+  const sessionIndex = allDone ? total - 1 : (current?.index ?? 0);
   const rows = bySession[sessionIndex] ?? [];
   const formHere = fm !== null && fmState !== null && fm.sessionIndex === sessionIndex && !allDone;
   const formSettledNow = fmState === null || fmState.passed || fmState.revealed;
@@ -318,9 +327,14 @@ function X1Loaded({
   } | null>(null);
   const recordOff = useRef(false);
 
+  const [pickedSection, setPickedSection] = useState<string | null>(null);
+  const focusSection = (row: CheckRow) => {
+    setPickedSection(row.key);
+  };
   const runCheck = async (row: CheckRow, reveal: boolean) => {
     const check = checksOf(sessionIndex).find((c) => c.id === row.checkId);
     if (!check || !current || busy) return;
+    focusSection(row);
     setBusy(row.key);
     setConfirmReveal(null);
     try {
@@ -345,8 +359,8 @@ function X1Loaded({
         }),
       );
       const passed = phraseCheckPassed(result);
-      setLocal((prev) => ({ ...prev, [row.key]: applyResult(prev[row.key], result, passed) }));
-      setFeedback({ key: row.key, result, passed });
+      setLocal((prev) => ({ ...prev, [row.key]: applyResult(row, result, passed, { sketchId, version }) }));
+      setFeedback({ key: row.key, result, passed, version, code: src });
       if (!recordOff.current)
         await callApi("capstones.recordCheck", {
           params: { id: def.id, checkId: row.checkId },
@@ -402,7 +416,6 @@ function X1Loaded({
           if (h) h.setCode(src, { undoable: true });
           setCode(src);
           saver.changed(src);
-          source.current?.setMine(src);
         }
       }
       const { sketchId, version } = await saver.save(src, true);
@@ -437,11 +450,14 @@ function X1Loaded({
   const songMelody = useSongMelody(rubric.length > 0 ? song : null);
   // The session rubric, live: re-read a moment after each edit, like a compose capstone's checklist.
   const [rubricResult, setRubricResult] = useState<{ code: string; result: GradeResult } | null>(null);
+  const [rubricError, setRubricError] = useState<string | null>(null);
+  const [rubricAttempt, setRubricAttempt] = useState(0);
   const rubricSeq = useRef(0);
   const unlockKey = [...unlocked].sort().join(",");
   useEffect(() => {
     if (rubric.length === 0) return;
     const my = ++rubricSeq.current;
+    setRubricError(null);
     const t = setTimeout(() => {
       gradeInBrowser(
         sessionRubricRequest({
@@ -461,14 +477,21 @@ function X1Loaded({
         }),
       ).then(
         (result) => {
-          if (my === rubricSeq.current) setRubricResult({ code, result });
+          if (my === rubricSeq.current) {
+            setRubricError(null);
+            setRubricResult({ code, result });
+          }
         },
-        () => {},
+        (e: unknown) => {
+          if (my === rubricSeq.current) {
+            setRubricError(e instanceof Error ? e.message : "The checklist couldn't be checked right now.");
+          }
+        },
       );
     }, 650);
     return () => clearTimeout(t);
     // `rubric` is the session's own list; its length stands for it.
-  }, [def, song, code, unlockKey, rubric.length, songMelody.data]);
+  }, [def, song, code, unlockKey, rubric.length, songMelody.data, rubricAttempt]);
   const rubricRows = checklistOf(rubric, rubricResult?.result ?? null, {}, [], true);
   const rubricReady = rubric.length === 0 || (readiness(rubricRows).ready && rubricResult?.code === code);
 
@@ -476,6 +499,7 @@ function X1Loaded({
     if (!current) return;
     try {
       const { sketchId } = await saver.save(codeRef.current, true);
+      await flushTime();
       await completeSession.mutateAsync({
         params: { id: def.id },
         body: { sessionId, capstoneSessionId: current.id, sketchId, flavour: null },
@@ -489,7 +513,8 @@ function X1Loaded({
           : {}),
       });
       setFeedback(null);
-      reportBlockDone({ block: "new", source: "capstone", itemId: current.id, completed: true });
+      if (inSession)
+        reportBlockDone({ block: "new", source: "capstone", itemId: current.id, completed: true });
     } catch (e) {
       toast.error("Couldn't finish the session", e instanceof Error ? e.message : undefined);
     }
@@ -500,14 +525,14 @@ function X1Loaded({
   const onSource = useCallback((h: SongSourceHandle | null) => {
     source.current = h;
   }, []);
-  // X1 plays the tune alone until its chords session; a bass-first transcription (X2) the whole band from the start.
+  // X1 plays the tune alone until its chords session; a bass-first transcription (X2, CF-T) the whole band from the start.
   const layers: SongLayer[] =
     allDone ||
     staged ||
     def.sessionDefs
       .slice(0, sessionIndex + 1)
       .some((sd) => (sd.checks ?? []).some((c) => c.layer !== "melody"))
-      ? ["melody", "bass", "chords"]
+      ? ["melody", "bass", "chords", "drums"]
       : ["melody"];
   const loopPhrase = (phrase: number | [number, number]) => {
     const l = phraseLoop(song, phrase);
@@ -544,7 +569,12 @@ function X1Loaded({
     try {
       const src = codeRef.current;
       const { sketchId, version } = await saver.save(src, true);
-      const a = await analyzeDraft(src, { meter: song.meter, key: song.key, unlocked });
+      const a = await analyzeDraft(src, {
+        meter: song.meter,
+        key: song.key,
+        unlocked,
+        ...(song.pickup ? { pickup: song.pickup } : {}),
+      });
       if (a.error) {
         setNotice({ tone: "attention", title: "The transcription doesn't run yet", body: a.error });
         return;
@@ -581,9 +611,12 @@ function X1Loaded({
   const notesFor = (p: ReleasePiece) => (line: string) =>
     composeLiner({
       learnerLine: line,
-      source: entryTitle,
-      bars: song.answerKey.bars,
-      bpm: song.bpm,
+      source:
+        p.bars > songCycles(song)
+          ? `${entryTitle} · ${song.answerKey.bars}-bar source, your arrangement`
+          : entryTitle,
+      bars: Math.max(1, p.bars - Number(!!song.pickup)),
+      bpm: tempoOfCode(p.code, song.meter) ?? song.bpm,
       key: song.key,
       meter: song.meter,
       theory: [...theory, ...analysisTheory(p.analysis)],
@@ -593,6 +626,8 @@ function X1Loaded({
 
   // --- tutor ---------------------------------------------------------------------------------------
   const thread = { subjectKind: "capstone" as const, subjectId: def.id };
+  const readyForTutor = useTutorContext((s) => s.availability === "ready");
+  const hiddenReview = useReviewBlock(thread);
   const onHarmony = useSubjectHarmony(thread);
   // The tutor's bar references land here (the host's `showBars`, after the panel lit the bars): loop them. Bars
   // count from the first full bar (c4), so with a pickup bar n is cycle n.
@@ -602,6 +637,8 @@ function X1Loaded({
   // A bar named on this page (a check line): light it and loop it through the same path as a tutor reference.
   // (`showBars` calls the host below, so the host must not call `showBars` again.)
   const onBars = (from: number, to: number) => showBars(thread, from, to);
+  const reviewDraft =
+    saver.sketchId && saver.saved ? { sketchId: saver.sketchId, version: saver.saved.version } : null;
   useEffect(() => {
     setSubject({
       thread,
@@ -609,6 +646,8 @@ function X1Loaded({
       tutorOpen: true,
       capstoneId: def.id,
       code: codeRef.current,
+      reviewDraft,
+      editor: { slug: slug(def.id), meter: song.meter },
       released,
       key: song.key,
       ...(saver.sketchId ? { sketchId: saver.sketchId } : {}),
@@ -616,11 +655,17 @@ function X1Loaded({
     return () => clearSubject(thread);
   }, [def.id]);
   useEffect(() => {
-    patchSubject(thread, { code, released, lastResult: feedback?.result ?? null });
-  }, [code, released, feedback]);
+    patchSubject(thread, {
+      code,
+      released,
+      reviewDraft,
+      lastResult: feedback?.code === code ? feedback.result : null,
+      ...(saver.sketchId ? { sketchId: saver.sketchId } : {}),
+    });
+  }, [code, released, feedback, saver.sketchId, saver.saved?.version]);
   useEffect(
     () => registerTutorHost({ thread, sketchId: saver.sketchId, showBars: (a, b) => loopTutorBars(a, b) }),
-    [def.id],
+    [def.id, saver.sketchId],
   );
 
   // --- play from the top on a return outside Today's runner ------------------------------------------
@@ -629,6 +674,12 @@ function X1Loaded({
       currentSessionId() === null &&
       isResume(views, latest ? { version: latest.version, createdAt: latest.createdAt } : null),
   );
+  const listeningRef = useRef<WorkbenchListening>(null);
+  const [playingDraft, setPlayingDraft] = useState(false);
+  const openedWith = useRef(code);
+  useEffect(() => {
+    if (code !== openedWith.current || feedback) setResume(false);
+  }, [code, feedback]);
   const playFromTop = async () => {
     const h = editorHandle();
     if (!h) return;
@@ -643,22 +694,40 @@ function X1Loaded({
     }
   };
 
+  const playControl = (
+    <Button
+      size="sm"
+      variant={playingDraft ? "secondary" : "primary"}
+      onClick={() => (playingDraft ? listeningRef.current?.stop() : void playFromTop())}
+      data-testid={playingDraft ? "stop-from-top" : "play-from-top"}
+    >
+      {playingDraft ? "Stop" : "Play from the top"}
+    </Button>
+  );
+
   // The changes check (X2, unstaged chords): the chart from the code's `chords:` line, written back as the
   // learner fills it (Transcribe's chart and its code helpers).
   const pickup = song.pickup !== undefined;
-  const changesRow = rows.find((r) => r.layer === "chords" && r.stage === null) ?? null;
-  const chart = changesRow ? changesOfCode(code, song.answerKey.bars, pickup) : null;
+  const selectedRow =
+    rows.find((r) => r.key === pickedSection) ?? rows.find((r) => !r.passed && !r.revealed) ?? rows[0];
+  const sectionIndex = selectedRow && typeof selectedRow.phrase === "number" ? selectedRow.phrase - 1 : 0;
+  const changesRow = fm
+    ? selectedRow?.layer === "chords"
+      ? selectedRow
+      : null
+    : (rows.find((r) => r.layer === "chords" && r.stage === null) ?? null);
+  const chart = !fm && changesRow ? changesOfCode(code, song.answerKey.bars, pickup) : null;
   const changesMarks =
-    changesRow && feedback?.key === changesRow.key
+    changesRow && feedback?.key === changesRow.key && feedback.code === code
       ? barMarks(feedback.result, [1, song.answerKey.bars], pickup)
       : null;
-  const writeChart = (next: string[]) => {
-    const src = withChanges(codeRef.current, next, pickup);
+  const writeSectionCode = (src: string) => {
+    if (codeRef.current !== code || src === code) return;
+    codeRef.current = src;
     const h = editorHandle();
     if (h) h.setCode(src, { undoable: true });
     setCode(src);
     saver.changed(src);
-    source.current?.setMine(src);
   };
 
   const given = givenLines(song);
@@ -672,7 +741,7 @@ function X1Loaded({
     <>
       <aside
         aria-label="Brief"
-        className="flex w-[300px] shrink-0 flex-col gap-5 overflow-auto border-r border-border bg-surface px-4 py-4"
+        className="relative flex w-[300px] shrink-0 flex-col gap-5 overflow-auto overscroll-contain border-r border-border bg-surface px-4 py-4"
       >
         <header>
           <p className="text-sm text-text-3">Capstone</p>
@@ -727,10 +796,19 @@ function X1Loaded({
                   sections={sectionNames}
                   key={r.key}
                   row={r}
+                  latest={
+                    r.lastCheck &&
+                    r.lastCheck.sketchId === saver.sketchId &&
+                    r.lastCheck.version === saver.saved?.version &&
+                    code === saver.savedCode
+                  }
                   busy={busy === r.key}
                   disabled={busy !== null && busy !== r.key}
                   confirming={confirmReveal === r.key}
-                  onLoop={() => loopPhrase(r.phrase)}
+                  onLoop={() => {
+                    focusSection(r);
+                    loopPhrase(r.phrase);
+                  }}
                   onCheck={() => void runCheck(r, false)}
                   onReveal={() => setConfirmReveal(r.key)}
                   onConfirmReveal={() => void runCheck(r, true)}
@@ -741,26 +819,40 @@ function X1Loaded({
           )}
         </section>
         {rubric.length > 0 && (
-          <div data-testid="session-rubric">
+          <div data-testid="session-rubric" className="flex flex-col gap-2">
             <Checklist
               rows={rubricRows}
               ready={readiness(rubricRows)}
-              checking={rubricResult?.code !== code}
+              checking={rubricError === null && rubricResult?.code !== code}
               stale={rubricResult !== null && rubricResult.code !== code}
               onBars={onBars}
             />
+            {rubricError && (
+              <Callout
+                tone="attention"
+                title="Checklist didn't update"
+                actions={
+                  <Button size="sm" onClick={() => setRubricAttempt((n) => n + 1)}>
+                    Retry
+                  </Button>
+                }
+              >
+                {rubricError}
+              </Callout>
+            )}
           </div>
         )}
-        {(releaseSession || allDone) && (
+        {(releaseSession || allDone) && (readyForTutor || review.review) && (
           <section aria-labelledby="x1-review" className="flex flex-col gap-2 border-t border-border pt-4">
             <h2 id="x1-review" className="font-sans text-sm font-semibold text-text-2">
-              Claude's review
+              Tutor review
             </h2>
             {review.review ? (
               <div data-testid="review-summary">
                 <ReviewCard
                   key={review.entryId ?? "review"}
                   review={review.review}
+                  reviewAuthor={review.author}
                   doneId={review.entryId ?? undefined}
                   heading={review.version ? `Review of version ${review.version}` : undefined}
                   onBars={onBars}
@@ -788,32 +880,39 @@ function X1Loaded({
                 What you heard well, one place to listen again, one question. It never affects pass or fail.
               </p>
             )}
-            <ReviewWaitNote wait={review.wait} />
-            <Button
-              size="sm"
-              disabled={saver.sketchId === null || review.wait.kind === "pending"}
-              onClick={() => {
-                const r = askReview({
-                  capstoneId: def.id,
-                  title: def.title,
-                  code: codeRef.current,
-                  released,
-                  note: reviewRequestText(saver.saved?.version ?? null, true),
-                });
-                if (!r.ok) openTutor();
-                else {
-                  review.asked();
-                  void qc.invalidateQueries({ queryKey: ["api", "capstones.get"] });
-                }
-              }}
-              data-testid="request-review"
-            >
-              {review.wait.kind === "pending"
-                ? "Review requested"
-                : review.review
-                  ? "Ask for a new review"
-                  : "Request review"}
-            </Button>
+            {readyForTutor && (
+              <>
+                <ReviewPrivacy thread={thread} />
+                <ReviewWaitNote wait={review.wait} />
+                <Button
+                  size="sm"
+                  disabled={!!hiddenReview || !reviewDraft || review.wait.kind === "pending"}
+                  onClick={() => {
+                    if (!reviewDraft) return;
+                    const r = askReview({
+                      capstoneId: def.id,
+                      title: def.title,
+                      code: saver.savedCode ?? "",
+                      reviewDraft,
+                      released,
+                      note: reviewRequestText(reviewDraft.version, true),
+                    });
+                    if (!r.ok) openTutor();
+                    else {
+                      review.asked();
+                      void qc.invalidateQueries({ queryKey: ["api", "capstones.get"] });
+                    }
+                  }}
+                  data-testid="request-review"
+                >
+                  {review.wait.kind === "pending"
+                    ? "Review requested"
+                    : review.review
+                      ? "Ask for a new review"
+                      : "Request review"}
+                </Button>
+              </>
+            )}
           </section>
         )}
         <Report
@@ -889,8 +988,8 @@ function X1Loaded({
                   canRelease
                     ? undefined
                     : rubric.length > 0 && !rubricReady
-                      ? "The two lines of this session's checklist are met first"
-                      : "Every stage of the chords is checked (or revealed) first"
+                      ? "Every required line of this session's checklist is met first"
+                      : "Every check in this session is passed (or revealed) first"
                 }
                 icon={<Disc3 aria-hidden className="size-4" />}
                 onClick={() => void openRelease()}
@@ -901,7 +1000,7 @@ function X1Loaded({
             )}
           </div>
         </div>
-        <div className="min-h-0 flex-1 overflow-auto px-4 py-3">
+        <div className="relative min-h-0 flex-1 overflow-auto overscroll-contain px-4 py-3">
           <div className="flex flex-col gap-3">
             {/* One notice at a time, the newest, as in the composing workspace: a released piece shows "On the
                 album" (with the welcome's Play from the top on a return), which gives way to a newer notice. */}
@@ -910,19 +1009,10 @@ function X1Loaded({
                 tone="info"
                 title={`Welcome back. Your transcription is as you left it${saver.saved ? ` (version ${saver.saved.version})` : ""}.`}
                 onDismiss={() => {
-                  editorHandle()?.stop();
+                  listeningRef.current?.stop();
                   setResume(false);
                 }}
-                actions={
-                  <Button
-                    size="sm"
-                    variant="primary"
-                    onClick={() => void playFromTop()}
-                    data-testid="play-from-top"
-                  >
-                    Play from the top
-                  </Button>
-                }
+                actions={playControl}
               >
                 Hear your draft once through, then compare it with the song (V switches, O plays both).
               </Callout>
@@ -930,19 +1020,10 @@ function X1Loaded({
             {released && state.trackId && !notice && (
               <Callout
                 tone="success"
-                title="On the album"
+                title={releasePlace(track.data)}
                 actions={
                   <>
-                    {resume && (
-                      <Button
-                        size="sm"
-                        variant="primary"
-                        onClick={() => void playFromTop()}
-                        data-testid="play-from-top"
-                      >
-                        Play from the top
-                      </Button>
-                    )}
+                    {resume && playControl}
                     <Link
                       to="/album/$trackId"
                       params={{ trackId: state.trackId }}
@@ -964,10 +1045,25 @@ function X1Loaded({
                 {notice.body}
               </Callout>
             )}
-            <SongSource song={song} layers={layers} code={code} onReady={onSource} />
+            <SongSource
+              song={song}
+              layers={layers}
+              realismLevel={def.id === "CF-T" ? 2 : 0}
+              code={code}
+              onReady={onSource}
+              focus={
+                selectedRow?.open &&
+                selectedRow.attempts > 0 &&
+                !selectedRow.revealed &&
+                (selectedRow.lastCheck ? selectedRow.lastCheck.score : selectedRow.score) !== 1 &&
+                selectedRow.stage === null
+                  ? { key: selectedRow.key, layer: selectedRow.layer }
+                  : null
+              }
+            />
             {fm && fmState && (formHere || formSettledNow) && (
               <FormMapPanel
-                storeId={`${def.id}.${initialSketch ?? "new"}`}
+                storeId={`${def.id}.${song.id}`}
                 bars={song.answerKey.bars}
                 pickup={song.pickup !== undefined}
                 state={fmState}
@@ -979,12 +1075,50 @@ function X1Loaded({
                 onSection={(from, to) => onBars(from, to)}
               />
             )}
+            {fm && formKnown && selectedRow?.open && selectedRow.layer !== "chords" && (
+              <SectionChanges
+                layer={selectedRow.layer}
+                feedback={null}
+                onCheck={() => void runCheck(selectedRow, false)}
+                song={song}
+                index={sectionIndex}
+                select={(index) => {
+                  const target = rows[index];
+                  if (target?.open) {
+                    focusSection(target);
+                    loopPhrase(target.phrase);
+                  }
+                }}
+                code={code}
+                write={writeSectionCode}
+                busy={busy !== null}
+              />
+            )}
             {changesRow?.open && (
               <section aria-label="The changes" className="flex flex-col gap-1.5" data-testid="x2-changes">
-                {chart ? (
+                {fm && formKnown ? (
+                  <SectionChanges
+                    song={song}
+                    index={sectionIndex}
+                    select={(index) => {
+                      const selected = rows[index];
+                      if (selected?.open) {
+                        focusSection(selected);
+                        loopPhrase(selected.phrase);
+                      }
+                    }}
+                    code={code}
+                    write={writeSectionCode}
+                    busy={busy !== null}
+                    onCheck={() => void runCheck(changesRow, false)}
+                    feedback={
+                      changesRow.key === feedback?.key && feedback.code === code ? feedback.result : null
+                    }
+                  />
+                ) : chart ? (
                   <ChangesChart
                     chart={chart}
-                    onChart={writeChart}
+                    onChart={(next) => writeSectionCode(withChanges(code, next, pickup))}
                     bars={song.answerKey.bars}
                     meter={song.meter}
                     keySpec={song.key}
@@ -1007,38 +1141,44 @@ function X1Loaded({
             {feedback && (
               <FeedbackView
                 fb={feedback}
+                edited={code !== feedback.code}
+                onBar={(b) => onBars(b, b)}
                 rows={rows}
                 sections={sectionNames}
                 onDismiss={() => setFeedback(null)}
               />
             )}
             {revealedRow && <Revealed song={song} row={revealedRow} sections={sectionNames} />}
-            <Workbench
-              tutorBars
-              id={slug(def.id)}
-              onModel={onHarmony}
-              code={initialCode}
-              lessonCtx={{
-                key: song.key,
-                meter: song.meter,
-                defaultBpm: song.bpm,
-                loopBars: Math.max(1, Math.min(64, songCycles(song))),
-              }}
-              {...(song.pickup ? { pickup: song.pickup } : {})}
-              lint={{ profile: "graded", unlocked, allowPreview: false, meter: song.meter, key: song.key }}
-              views={["roll", "staff"]}
-              onChange={(c) => {
-                // A check reads `codeRef`: set it now, not at the next render. Under load a Check pressed in the
-                // frame after an edit graded the code before it (the CF-T session 1 race of the Wave 6 run).
-                codeRef.current = c;
-                setCode(c);
-                saver.changed(c);
-                source.current?.setMine(c);
-              }}
-              onEvaluated={(o) => {
-                if (o.ok) saver.saveQuietly(o.code, true);
-              }}
-            />
+            <div {...keyScope("workbench")}>
+              <Workbench
+                fullSpan
+                listeningRef={listeningRef}
+                onPlaybackChange={setPlayingDraft}
+                tutorBars
+                id={slug(def.id)}
+                onModel={onHarmony}
+                code={initialCode}
+                lessonCtx={{
+                  key: song.key,
+                  meter: song.meter,
+                  defaultBpm: song.bpm,
+                  loopBars: Math.max(1, Math.min(64, songCycles(song))),
+                }}
+                {...(song.pickup ? { pickup: song.pickup } : {})}
+                lint={{ profile: "graded", unlocked, allowPreview: false, meter: song.meter, key: song.key }}
+                views={["roll", "staff"]}
+                onChange={(c) => {
+                  // A check reads `codeRef`: set it now, not at the next render. Under load a Check pressed in the
+                  // frame after an edit graded the code before it (the CF-T session 1 race of the Wave 6 run).
+                  codeRef.current = c;
+                  setCode(c);
+                  saver.changed(c);
+                }}
+                onEvaluated={(o) => {
+                  if (o.ok) saver.saveQuietly(o.code, true);
+                }}
+              />
+            </div>
           </div>
         </div>
       </section>
@@ -1049,8 +1189,10 @@ function X1Loaded({
           official={piece}
           flavour={null}
           sessionId={sessionId}
+          flushTime={flushTime}
           sketchId={saver.sketchId}
           review={review.review}
+          reviewAuthor={review.author}
           includeReviewDefault={boot.data?.settings.linerNotesInAlbum ?? true}
           notesFor={notesFor(piece)}
           tags={
@@ -1073,19 +1215,20 @@ function X1Loaded({
             setResume(false);
             setReleaseOpen(false);
             setCeremony(data);
-            refreshAfterRelease(qc, currentSessionId() !== null);
+            refreshAfterRelease(qc, inSession);
           }}
         />
       )}
       {ceremony && (
         <Ceremony
           data={ceremony}
-          inSession={currentSessionId() !== null}
+          inSession={inSession}
           onContinue={() => {
             const last = def.sessionDefs.at(-1)?.id;
             setCeremony(null);
             refreshAfterRelease(qc, false);
-            if (last) reportBlockDone({ block: "new", source: "capstone", itemId: last, completed: true });
+            if (last && inSession)
+              reportBlockDone({ block: "new", source: "capstone", itemId: last, completed: true });
           }}
           onClose={() => {
             setCeremony(null);
@@ -1099,6 +1242,7 @@ function X1Loaded({
 
 function CheckRowView({
   row,
+  latest,
   busy,
   disabled,
   confirming,
@@ -1110,6 +1254,7 @@ function CheckRowView({
   sections,
 }: {
   row: CheckRow;
+  latest: boolean | undefined;
   /** CF-T: the song's section letters, so a row reads "Section 3 (B) · changes". */
   sections: readonly string[] | null;
   busy: boolean;
@@ -1154,15 +1299,24 @@ function CheckRowView({
           <p className="font-medium">{label}</p>
           <p className="text-text-2">
             {row.passed
-              ? `Passed${row.score !== null ? ` at ${Math.round(row.score * 100)} %` : ""}.`
+              ? `Passed${row.score !== null ? ` · best ${Math.round(row.score * 100)}%` : ""}`
               : row.revealed
                 ? "Revealed: no evidence, named in the liner notes."
                 : !row.open
                   ? lockedText(row)
                   : row.score !== null
-                    ? `Best so far ${Math.round(row.score * 100)} % of ${Math.round(row.pass * 100)} %.`
-                    : `Pass mark ${Math.round(row.pass * 100)} %.`}
+                    ? `Best so far ${Math.round(row.score * 100)}% of ${Math.round(row.pass * 100)}%.`
+                    : `Pass mark ${Math.round(row.pass * 100)}%.`}
           </p>
+          {row.lastCheck && (
+            <p className="text-[0.8125rem] text-text-2" data-testid="last-phrase-check">
+              {row.lastCheck.score === null ? "Couldn’t play" : "Last checked"} v{row.lastCheck.version}
+              {row.lastCheck.score !== null &&
+                row.lastCheck.score !== row.score &&
+                ` · ${Math.round(row.lastCheck.score * 100)}%`}
+              {!latest && " · Draft changed"}
+            </p>
+          )}
         </div>
       </div>
       {row.open && !row.passed && (
@@ -1202,7 +1356,7 @@ function CheckRowView({
         </div>
       )}
       {row.passed && (
-        <div>
+        <div className="flex flex-wrap gap-1.5">
           <Button
             size="sm"
             variant="ghost"
@@ -1212,6 +1366,19 @@ function CheckRowView({
           >
             Loop it
           </Button>
+          {row.open && (
+            <Button
+              size="sm"
+              variant="ghost"
+              loading={busy}
+              disabled={disabled}
+              onClick={onCheck}
+              aria-label={`Check ${label} again`}
+              data-testid="check-again"
+            >
+              Check again
+            </Button>
+          )}
         </div>
       )}
       {confirming && (
@@ -1238,13 +1405,17 @@ function CheckRowView({
   );
 }
 
-function FeedbackView({
+export function FeedbackView({
   fb,
   rows,
   sections,
   onDismiss,
+  onBar,
+  edited,
 }: {
   fb: Feedback;
+  onBar(b: number): void;
+  edited: boolean;
   rows: readonly CheckRow[];
   sections: readonly string[] | null;
   onDismiss(): void;
@@ -1252,11 +1423,28 @@ function FeedbackView({
   const row = rows.find((r) => r.key === fb.key);
   const label = row ? rowLabel(row, sections) : "The check";
   const pct = Math.round(fb.result.score * 100);
-  const lines = checkLines(fb.result).slice(0, 4);
+  const lines = checkLines({
+    ...fb.result,
+    messages: fb.result.messages.filter((m) => !m.id.startsWith("pass.")),
+  }).slice(0, 4);
+  const bars = [...new Set(lines.flatMap((l) => (l.bar === null ? [] : [l.bar])))];
+  const bar = bars[0] ?? null;
+  const hideDetails = !fb.passed && fb.result.assist.rung < 2;
+  const corrections = lines.length > 0 && (
+    <ul className="mt-1 list-disc pl-5">
+      {lines.map((l) => (
+        <li key={lineText(l)}>
+          <InlineCodeText text={lineText(l)} />
+        </li>
+      ))}
+    </ul>
+  );
   if (fb.result.status === "error")
     return (
       <Callout tone="attention" title="That code didn't run, so nothing was checked" onDismiss={onDismiss}>
-        {fb.result.messages[0]?.text ?? "Fix the error the editor shows, then check again."}
+        <InlineCodeText
+          text={fb.result.messages[0]?.text ?? "Fix the error the editor shows, then check again."}
+        />
       </Callout>
     );
   if (fb.result.assist.revealed)
@@ -1271,19 +1459,49 @@ function FeedbackView({
         tone={fb.passed ? "success" : "info"}
         title={
           fb.passed
-            ? `${label}: that's it (${pct} %).`
-            : `${label}: ${pct} % of ${Math.round((row?.pass ?? 0.85) * 100)} %. Loop it and listen again.`
+            ? `${label} · ${row?.revealed ? "Practice" : "Passed"} · ${pct}%`
+            : `${label}: ${pct}% of ${Math.round((row?.pass ?? 0.85) * 100)}%. Loop it and listen again.`
         }
         onDismiss={onDismiss}
       >
-        {lines.length > 0 && !fb.passed ? (
-          <ul className="mt-1 list-disc pl-5">
-            {lines.map((l) => (
-              <li key={lineText(l)}>{lineText(l)}</li>
+        <p>
+          Checked v{fb.version}.{edited && " Your draft has changed since this check."}
+          {row?.passed && !fb.passed && " Your earlier pass stands."}
+          {row?.revealed && " This section was revealed, so this is practice only."}
+        </p>
+        {fb.passed && fb.result.score < 1 && (
+          <p>There’s still a difference{bar != null ? ` in bar ${bar}` : ""}. Listen again or carry on.</p>
+        )}
+        {!fb.passed && bars.length > 0 && (
+          <p>
+            {bars.length === 1
+              ? `Listen again to bar ${bars[0]} and compare with the source.`
+              : `Listen again to bars ${bars.join(", ")} and compare with the source.`}
+          </p>
+        )}
+        {bars.length > 0 && (
+          <div className="mt-1 flex flex-wrap gap-1">
+            {bars.map((b) => (
+              <Button key={b} size="sm" variant="ghost" onClick={() => onBar(b)}>
+                Loop bar {b}
+              </Button>
             ))}
-          </ul>
-        ) : fb.passed ? (
-          "Saved with this version of your transcription."
+          </div>
+        )}
+        {fb.passed && corrections ? (
+          <details key={fb.key + fb.version}>
+            <summary className="cursor-pointer text-link">Show what differs</summary>
+            {corrections}
+          </details>
+        ) : !fb.passed && corrections ? (
+          hideDetails ? (
+            <details key={fb.key + fb.version}>
+              <summary className="cursor-pointer text-link">Show corrections</summary>
+              {corrections}
+            </details>
+          ) : (
+            corrections
+          )
         ) : null}
       </Callout>
     </div>
@@ -1302,7 +1520,7 @@ function Revealed({
 }) {
   const melody = row.layer === "melody" || row.stage === null;
   const q = useQuery({
-    queryKey: ["x1-reveal", song.id, JSON.stringify(row.phrase)],
+    queryKey: ["x1-reveal", song.id, row.layer, JSON.stringify(row.phrase)],
     enabled: melody && row.layer !== "chords",
     staleTime: Number.POSITIVE_INFINITY,
     queryFn: async () => {
@@ -1324,11 +1542,7 @@ function Revealed({
       if (!ev.ok) return null;
       const n = normalize(ev, { meter: song.meter, key: song.key });
       const w = phraseWindow(song, row.phrase);
-      const events = n.all
-        .filter((e) => !R.lt(e.onset, w.from) && R.lt(e.onset, w.to))
-        .map((e) => ({ ...e, onset: R.sub(e.onset, w.from) }));
-      const bars = Math.max(1, Math.ceil(R.toNum(R.sub(w.to, w.from))));
-      return { events, bars };
+      return checkedScore(n.all, { ...song, bars: song.answerKey.bars }, w.bars, row.layer === "melody");
     },
   });
   if (row.layer === "chords") {
@@ -1366,7 +1580,7 @@ function Revealed({
     >
       <p className="mb-1 text-sm font-medium">{rowLabel(row, sections)}: the answer</p>
       {q.data ? (
-        <ReferenceStaff events={q.data.events} bars={q.data.bars} meter={song.meter} keySpec={song.key} />
+        <ReferenceStaff {...q.data} />
       ) : q.isPending ? (
         <Skeleton className="h-24 w-full" />
       ) : (
@@ -1377,37 +1591,126 @@ function Revealed({
 }
 
 /** The rhythm of phrase 1, given (contracts §6.6 X1): its code, shown and playable as rhythm only. */
-function RhythmSkeleton({ code }: { code: string }) {
+export function RhythmSkeleton({ code }: { code: string }) {
   const { oak } = useWorkbenchServices();
   const [playing, setPlaying] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const playingRef = useRef(false);
+  const busyRef = useRef(false);
+  const genRef = useRef(0);
+  const mounted = useRef(true);
   const player = useRef<ReturnType<typeof oak.createPatternPlayer> | null>(null);
-  useEffect(
-    () => () => {
-      player.current?.dispose();
-      player.current = null;
-    },
-    [],
-  );
-  const toggle = async () => {
-    if (playing) {
-      player.current?.stop();
+  const active = useRef<{
+    item: { label: string; stop(): void };
+    abort: AbortController;
+    unsubStop: () => void;
+    unsubCoord: (() => void) | null;
+  } | null>(null);
+
+  const release = () => {
+    const cur = active.current;
+    if (!cur) return;
+    active.current = null;
+    cur.unsubStop();
+    cur.unsubCoord?.();
+    cur.abort.abort();
+    const shell = useShell.getState();
+    if (shell.nowPlaying === cur.item) shell.setNowPlaying(null);
+  };
+
+  const stop = () => {
+    genRef.current++;
+    playingRef.current = false;
+    busyRef.current = false;
+    release();
+    const prev = player.current;
+    player.current = null;
+    prev?.stop();
+    prev?.dispose();
+    if (mounted.current) {
       setPlaying(false);
+      setBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      genRef.current++;
+      playingRef.current = false;
+      busyRef.current = false;
+      release();
+      const prev = player.current;
+      player.current = null;
+      prev?.stop();
+      prev?.dispose();
+    };
+  }, []);
+
+  const toggle = async () => {
+    if (playingRef.current) {
+      stop();
       return;
     }
+    if (busyRef.current) return;
+    stop();
+    const shell = useShell.getState();
+    shell.nowPlaying?.stop();
+    const gen = ++genRef.current;
+    const stale = () => !mounted.current || gen !== genRef.current;
+    const abort = new AbortController();
+    const item = { label: "Phrase 1 rhythm", stop };
+    const unsubStop = onAudioStop(abort, stop);
+    const entry = { item, abort, unsubStop, unsubCoord: null as (() => void) | null };
+    active.current = entry;
+    shell.setNowPlaying(item);
+    busyRef.current = true;
+    setBusy(true);
     try {
       await oak.unlock();
-      player.current ??= oak.createPatternPlayer();
+      if (stale()) return;
+      const p = oak.createPatternPlayer();
+      player.current = p;
       const { cps, body } = splitTempo(code);
-      const out = await player.current.load(body, {
+      const out = await p.load(body, {
         bars: 4,
         cps,
         lint: { profile: "studio", unlocked: new Set(), allowPreview: true, meter: "4/4", key: null },
       });
+      if (stale()) {
+        p.stop();
+        p.dispose();
+        if (player.current === p) player.current = null;
+        return;
+      }
       if (!out.ok) throw new Error(out.diagnostics[0]?.message ?? "It didn't run.");
-      await player.current.play();
+      await p.play();
+      if (stale() || p.playing === false) {
+        p.stop();
+        p.dispose();
+        if (player.current === p) player.current = null;
+        if (!stale()) stop();
+        return;
+      }
+      const ownerId = oak.coordinator?.get?.().activeId ?? null;
+      if (oak.coordinator?.subscribe) {
+        entry.unsubCoord = oak.coordinator.subscribe((next) => {
+          if (gen !== genRef.current) return;
+          if ((ownerId !== null && next.activeId !== ownerId) || p.playing === false) stop();
+        });
+      }
+      playingRef.current = true;
       setPlaying(true);
     } catch (e) {
+      if (stale()) return;
+      stop();
       toast.error("The rhythm didn't play", e instanceof Error ? e.message : undefined);
+    } finally {
+      if (gen === genRef.current) {
+        busyRef.current = false;
+        if (mounted.current) setBusy(false);
+      }
     }
   };
   return (
@@ -1416,7 +1719,7 @@ function RhythmSkeleton({ code }: { code: string }) {
       <pre className="overflow-x-auto rounded-control bg-surface-2 p-1.5 font-mono text-[0.75rem] leading-snug">
         {code}
       </pre>
-      <Button size="sm" variant="ghost" onClick={() => void toggle()} aria-pressed={playing}>
+      <Button size="sm" variant="ghost" loading={busy} onClick={() => void toggle()} aria-pressed={playing}>
         {playing ? "Stop the rhythm" : "Play the rhythm"}
       </Button>
     </div>

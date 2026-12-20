@@ -21,12 +21,12 @@ import { chordText, trackBodies } from "./wave7.ts";
 
 /**
  * The songs a compose capstone works on when its brief does not list them (`CapstoneDef.song`): JC3's model (the
- * head whose changes a contrafact keeps and whose melody it must not repeat), JC4's two 1930 standards, AC1's two
+ * head whose changes a contrafact keeps and whose melody it must not repeat), JC4's 1930 standard, AC1's two
  * tunes (contracts §2.6, §2.8; wave7.md §5.3).
  */
 export const CAPSTONE_SONGS: Readonly<Record<string, readonly SongId[]>> = {
   JC3: ["song.i-got-rhythm"],
-  JC4: ["song.georgia-on-my-mind", "song.body-and-soul"],
+  JC4: ["song.georgia-on-my-mind"],
   AC1: ["song.st-louis-blues", "song.sweet-georgia-brown"],
 };
 
@@ -48,9 +48,18 @@ export function songsOf(def: Pick<CapstoneDef, "id" | "song">): readonly SongId[
   return def.song && def.song.length > 0 ? def.song : (CAPSTONE_SONGS[def.id] ?? []);
 }
 
-/** Whether the learner picks the song at the start (JC4, AC1); JC3's model is fixed. */
+/** Whether the learner picks among multiple songs at the start (e.g. AC1); controls only the multi-song picker UI. */
 export function picksSong(def: Pick<CapstoneDef, "id" | "song" | "kind">): boolean {
   return def.kind !== "transcribe" && songsOf(def).length > 1;
+}
+
+/**
+ * Whether a compose capstone builds its draft starter and metadata (bpm, key, song tag) from its song's answer key
+ * (JC4, AC1). Distinct from `picksSong`, which only gates the multi-song radio picker, and from JC3, whose model
+ * song is read only to contrast against the learner's contrafact.
+ */
+export function usesSongDraft(def: Pick<CapstoneDef, "id" | "song" | "kind">): boolean {
+  return def.kind === "compose" && songsOf(def).length > 0 && def.id !== "JC3";
 }
 
 /** The song a draft was started on (its tag), else the capstone's only song. */
@@ -109,7 +118,7 @@ export function reharmStarter(song: Pick<SongDef, "answerKey" | "bpm" | "meter">
     "",
     LOCKED_MELODY_NOTE,
     `mel: ${melody.replace(/^[A-Za-z_$][\w$]*\s*:\s*/, "")}`,
-    'chords: chord(changes).voicing().s("piano").gain(.6)',
+    'chords: chord(changes).n("1,2,3,4").anchor("e4").mode("below").voicing().s("piano").gain(.6)',
     `bass: chord(changes).rootNotes(2).s("upright")`,
   ].join("\n");
 }
@@ -123,6 +132,7 @@ export function arrangeStarter(song: Pick<SongDef, "answerKey" | "bpm" | "meter"
   const triads = changesPattern(song).replace(/[A-G][#b]?[^\s[\]<>]*/g, (sym) => {
     const c = parseChordSymbol(sym);
     const root = /^[A-G][#b]?/.exec(sym)?.[0] ?? sym;
+    if (c?.quality === "7") return `${root}7`;
     const q = c ? triadCore(c).quality : null;
     return q === "maj" ? root : q === "min" ? `${root}m` : sym;
   });

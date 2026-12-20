@@ -338,7 +338,10 @@ async function deepChecks(h: Harness, point: string): Promise<void> {
     }
     case "two tracks in progress": {
       const offers = (plan.trackOffers ?? []).map((o) => o.trackId);
-      expect(offers[0]).toBe("J");
+      // J1.L04 is already the day's New block, so trackOffers omits it and lists the other tracks in order (R, A).
+      expect(plan.mapItemId).toBe("J1.L04");
+      expect(offers).not.toContain("J");
+      expect(offers[0]).toBe("R");
       expect(offers).toEqual([...offers].sort((a, b) => "JRA".indexOf(a) - "JRA".indexOf(b)));
       const summary = lastSummary(h);
       expect(summary.next?.trackId).toBe("J");
@@ -372,6 +375,23 @@ async function deepChecks(h: Harness, point: string): Promise<void> {
         total: 270,
         course: "complete",
       });
+      // Completed-course consistency: backfilled unit songs have their style acknowledged (reopening R2.L04/A2.L04
+      // never prompts "A new song"), the ladder advances past L1, and Sing can-dos receive voiced evidence.
+      const unitSongs = h.server.deps.repos.unitSongs.all();
+      expect(unitSongs.length).toBeGreaterThan(0);
+      expect(unitSongs.filter((u) => u.backfilled && !u.styleSeen)).toEqual([]);
+      for (const unitId of ["R2", "A2"]) {
+        expect(unitSongs.find((u) => u.unitId === unitId)).toMatchObject({ unitId, styleSeen: true });
+      }
+      const ladder = h.server.deps.services.ladder.state();
+      expect(ladder.level).toBeGreaterThan(1);
+      expect(ladder.levelUp).toBeNull();
+      const singCanDos = h.server.deps.services.cando.list().filter((c) => c.candoId.startsWith("cd.sing."));
+      expect(singCanDos.length).toBe(full.canDos.filter((c) => c.id.startsWith("cd.sing.")).length);
+      const notGrown = h.server.deps.services.mastery
+        .map()
+        .nodes.filter((n) => n.level !== "practiced" && n.level !== "mastered");
+      expect(notGrown.map((n) => [n.skillId, n.level])).toEqual([]);
       break;
     }
     default:

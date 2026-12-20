@@ -27,10 +27,18 @@ import { MicPart } from "../voice/parts/MicPart.tsx";
 import { RangePart } from "../voice/parts/RangePart.tsx";
 import { useVoiceSync } from "../voice/sync.ts";
 import { useQuietChosen, useVoice } from "../voice/use-voice.ts";
-import { canVisit, isOnboardingStep, prevBefore, railOf, STEP_META, stepFromParam } from "./flow.ts";
+import {
+  canVisit,
+  deferredSetup,
+  isOnboardingStep,
+  prevBefore,
+  railOf,
+  STEP_META,
+  stepFromParam,
+} from "./flow.ts";
 import { LoopStage } from "./LoopStage.tsx";
 import { ONBOARDING_LOOP, withEdit } from "./loop.ts";
-import { onboardingMachine, patchOf } from "./machine.ts";
+import { applyDone, onboardingMachine, patchOf } from "./machine.ts";
 import { onboardingStore } from "./persist.ts";
 import { SoundGate } from "./SoundGate.tsx";
 import { CodaScreen } from "./screens/CodaScreen.tsx";
@@ -160,16 +168,16 @@ function Flow({ param, profile }: { param: string; profile: Profile }) {
     send({ type: "DONE", step: s, at: new Date().toISOString(), ...extra });
   const skip = (s: OnboardingStep) => send({ type: "SKIP", step: s });
 
-  const finish = async () => {
+  const finish = async (sketchId?: string) => {
+    if (finishing) return;
     setFinishing(true);
     try {
-      done("coda");
-      await onboardingStore.save({
-        ...patchOf(ctx),
-        step: "coda",
-        completed: [...new Set([...ctx.completed, "coda" as const])],
-        finished: true,
-      });
+      const at = new Date().toISOString();
+      const finalPatch = patchOf(applyDone(ctx, { type: "DONE", step: "coda", at }));
+      await onboardingStore.save(finalPatch);
+      // Record the patch as saved before transitioning so the auto-save effect does not fire a duplicate PUT.
+      lastSaved.current = JSON.stringify(finalPatch);
+      send({ type: "DONE", step: "coda", at });
       if (profile.onboardedAt === null) {
         await profileUpdate.mutateAsync({ body: { onboardedAt: new Date().toISOString() } });
         // Onboarding is the first day's session ("Done for today", ux §8): Today then shows the done state
@@ -188,7 +196,8 @@ function Flow({ param, profile }: { param: string; profile: Profile }) {
             title: "Hello, Loop",
           });
       }
-      await navigate({ to: "/" });
+      if (sketchId) await navigate({ to: "/studio/$sketchId", params: { sketchId } });
+      else await navigate({ to: "/" });
     } catch (e) {
       setFinishing(false);
       toast.error("That didn't save", e instanceof Error ? e.message : undefined);
@@ -273,7 +282,16 @@ function Flow({ param, profile }: { param: string; profile: Profile }) {
       );
       break;
     case "prefs":
-      body = <PrefsScreen profile={profile} onDone={() => done("prefs")} back={back} />;
+      body = (
+        <PrefsScreen
+          profile={profile}
+          onDone={() => done("prefs")}
+          listenNow={
+            ctx.completed.includes("mic") && !deferredSetup(ctx) ? null : () => send({ type: "LISTEN_NOW" })
+          }
+          back={back}
+        />
+      );
       break;
     case "tutor":
       body = (
@@ -324,6 +342,7 @@ function Flow({ param, profile }: { param: string; profile: Profile }) {
         <SoundGate>
           <SketchScreen
             code={code}
+            onCode={setLiveCode}
             heard={ctx.firstEdit !== null}
             sketchId={ctx.sketchId}
             back={back}
@@ -340,7 +359,7 @@ function Flow({ param, profile }: { param: string; profile: Profile }) {
           tutorReady={tutor.data?.tutor === "ready" && tutor.data.active !== null}
           finishing={finishing}
           back={back}
-          onFinish={() => void finish()}
+          onFinish={(id) => void finish(id)}
         />
       );
       break;

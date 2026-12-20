@@ -1,6 +1,6 @@
 // Melody analysis (exercises §3.4): the melody line, contour, range, steps and leaps, endings, motif
 // reuse, chord tones on strong beats, non-chord-tone types and phrases.
-import type { Degree, KeySpec, MeterId, NEvent, Rat } from "@oak/content-kit";
+import type { Degree, KeySpec, MeterId, MeterSpec, NEvent, Rat } from "@oak/content-kit";
 import { R } from "@oak/content-kit";
 import { degreeOf, METERS, scalePcs } from "@oak/theory";
 import type { ChordSlot } from "./chords.ts";
@@ -134,6 +134,10 @@ export interface MotifReuse {
   bars: number;
 }
 export interface MotifReuseOptions {
+  /** Compare later units only with the first, so a second motif cannot supply its returns. */
+  fromOpening?: boolean;
+  /** A figure has two or more attacks and retains their timing on its return. */
+  figure?: boolean;
   /** Edit similarity a unit needs to an earlier one (contracts §5.6: 0.75). */
   minSimilarity?: number;
   /** Only notes starting before this cycle count: one period of a loop, so its own repeats never match. */
@@ -204,9 +208,11 @@ export function motifReuse(
     const rhythm = rhythmOf(u, list);
     // A bar of one note has no interval to compare (d6: C5's riff with its landing bars scored 7 of 12): it
     // reuses an earlier one-note bar when its rhythm is the same, whatever the pitch.
-    const single = semis.length === 0 && seen.some((s) => s.semis.length === 0 && s.rhythm === rhythm);
-    if ((semis.length > 0 && seen.some(like)) || single) reusedAt.push(u * unitBars);
-    seen.push({ semis, steps, rhythm });
+    const single =
+      !o.figure && semis.length === 0 && seen.some((s) => s.semis.length === 0 && s.rhythm === rhythm);
+    if ((semis.length > 0 && seen.some((s) => (!o.figure || s.rhythm === rhythm) && like(s))) || single)
+      reusedAt.push(u * unitBars);
+    if (!o.fromOpening || u === 0) seen.push({ semis, steps, rhythm });
   }
   const last = read.reduce((m, n) => Math.max(m, R.floor(n.onset) + 1), 0);
   return {
@@ -220,10 +226,10 @@ export function motifReuse(
 
 export type BeatStrength = "downbeat" | "strong" | "beat";
 /** Whether an in-bar position is a downbeat, a strong beat (1 and 3 in 4/4, 1 and 4 in 6/8) or any beat. */
-export function isStrong(onset: Rat, meter: MeterId, strength: BeatStrength): boolean {
+export function isStrong(onset: Rat, meter: MeterId | MeterSpec, strength: BeatStrength): boolean {
   const f = R.frac(onset);
   if (strength === "downbeat") return f[0] === 0;
-  const m = METERS[meter];
+  const m = typeof meter === "string" ? METERS[meter] : meter;
   if (strength === "beat") return (f[0] * m.unitsPerBar) % f[1] === 0;
   const levels = metricLevels(meter);
   // Three-unit meters have one strong beat; every other meter adds its half bar, its second beat or its group starts.
@@ -284,16 +290,23 @@ export function classifyNct(
 ): { id: string; type: NctType }[] {
   const out: { id: string; type: NctType }[] = [];
   const isStep = (d: number): boolean => Math.abs(d) >= 1 && Math.abs(d) <= 2;
+  // Check adjacency using written duration (`event.dur`), not clipped duration (`clipDur`),
+  // so staccato notes stay contiguous while rests break passing/neighbour/suspension motion.
+  const writtenDur = (n: Note): Rat => n.event?.dur ?? n.dur;
+  const contiguous = (a: Note | undefined, b: Note | undefined): boolean =>
+    a !== undefined && b !== undefined && R.lte(b.onset, R.add(a.onset, writtenDur(a)));
   melody.forEach((note, i) => {
     const slot = slotAt(slots, note.onset);
     const prev = melody[i - 1];
     const next = melody[i + 1];
+    const hasPrev = contiguous(prev, note);
+    const hasNext = contiguous(note, next);
     if (slot && slotPcs(slot).includes(mod12(note.midi))) {
       // A tied suspension: a chord tone held into a chord it does not belong to, then resolved down by
       // step. The note has no onset of its own at the change, so it is read where the chord changes.
       const end = R.add(note.onset, note.dur);
       const change = slots.find((s) => R.lt(note.onset, s.span[0]) && R.lt(s.span[0], end));
-      const outOf = next ? next.midi - note.midi : null;
+      const outOf = hasNext && next ? next.midi - note.midi : null;
       if (
         change &&
         !slotPcs(change).includes(mod12(note.midi)) &&
@@ -305,8 +318,8 @@ export function classifyNct(
       return;
     }
     if (!slot) return;
-    const into = prev ? note.midi - prev.midi : null;
-    const outOf = next ? next.midi - note.midi : null;
+    const into = hasPrev && prev ? note.midi - prev.midi : null;
+    const outOf = hasNext && next ? next.midi - note.midi : null;
     const strong = isStrong(note.onset, meter, "beat");
     const nextSlot = next ? slotAt(slots, next.onset) : slots[slots.indexOf(slot) + 1];
     let type: NctType = "other";
@@ -315,15 +328,25 @@ export function classifyNct(
     // over D7 is a held neighbour, not a suspension; wave 7 closer).
     const prevSlot = prev ? slotAt(slots, prev.onset) : undefined;
     const prepared =
+      hasPrev &&
       prev !== undefined &&
       prevSlot !== undefined &&
       prevSlot !== slot &&
       slotPcs(prevSlot).includes(mod12(prev.midi));
+    const repeatsIntoNext = hasNext && next !== undefined && mod12(next.midi) === mod12(note.midi);
+    const sustainsIntoNext =
+      nextSlot !== undefined && nextSlot !== slot && R.lt(nextSlot.span[0], R.add(note.onset, note.dur));
     if (into === 0 && prepared && outOf !== null && outOf < 0 && isStep(outOf) && strong) type = "suspension";
-    else if (!strong && nextSlot && nextSlot !== slot && slotPcs(nextSlot).includes(mod12(note.midi)))
-      type = "anticipation";
     else if (into !== null && outOf !== null && isStep(into) && isStep(outOf))
       type = Math.sign(into) === Math.sign(outOf) ? "passing" : "neighbor";
+    else if (
+      !strong &&
+      nextSlot &&
+      nextSlot !== slot &&
+      slotPcs(nextSlot).includes(mod12(note.midi)) &&
+      (repeatsIntoNext || sustainsIntoNext)
+    )
+      type = "anticipation";
     else if (into !== null && outOf !== null && !isStep(into) && into !== 0 && isStep(outOf) && strong)
       type = "appoggiatura";
     else if (

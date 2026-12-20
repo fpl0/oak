@@ -1,16 +1,15 @@
 // Song 4, "Side by side" (docs/design/songs/makes-core-a.md §8, U04 "harmony vocals"; AUTHORING §23). C major, 4/4,
 // 92 BPM. U04 is the second voice: every Make writes a line, or pairs of notes, against a tune, so Oak's song is a
-// tune that keeps finding partners. Every U04 Make was written over the two-chord vamp (C, then F) and a learner's
-// loop restarts at the start of each section it plays in, so every section the learner takes is one chord a bar,
-// C then F: the loop's bar 1 always lands on C and its bar 2 on F. The only other chords are the one-bar stop on G
-// (its B and F, the tritone, pull to the C and E of the last loud part) and the last bar on C.
+// tune that keeps finding partners. A learner's loop restarts at the start of each section it plays in. The verses,
+// choruses and bridge alternate C and F. The opening and ending move from C to an open D fifth. The learner's
+// answer can supply F or F sharp in the second bar. The stop on G pulls to C in the last loud part.
 //
 // The form, 54 bars (2:21 at 92 BPM):
 //
 //   intro 4 · verse1 8 · chorus1 8 · verse2 8 · bridge 8 · stop 1 · chorus2 8 · outro 8 · end 1
-//   (C F)×2   (C F)×4   (C F)×4     (C F)×4   (C F)×4   G        (C F)×4     (C F)×4   C
+//   (C D5)×2  (C F)×4   (C F)×4     (C F)×4   (C F)×4   G        (C F)×4     (C D5)×4  C
 //
-// - The opening: a riff, C E G E over C, answered a 4th higher, F A C A over F (U04.L04's idea), over held chords;
+// - The opening: a riff, C E G E over C, answered a 4th higher, F A C A over D and A (U04.L04's idea), over held chords;
 //   drums and bass come in at bar 3, a snare pickup in bar 4.
 // - The first quiet part: Oak's tune alone, low (C4–C5), the tune U04.L01's Make starts from (C E G E, F E D).
 // - The loud parts: a high tune, F4–E5, in a 3+3+2 rhythm (C G C, A G F, C D E, D C A…), with a second voice a
@@ -197,32 +196,35 @@ const KEYS: BySection = {
 // on top). G on the stop. No chord note sits above C4 (D4 in jazz-soul's F6 and G7). Jazz-soul colours I and IV
 // with the 6th, as its Bands do from U03 (content/bands/index.ts TWO_SIXTHS): C6 and F6, never a major 7th under the tune.
 interface ChordSet {
+  answer: string;
   low: string;
   high: string;
   stop: string;
   last: string;
 }
 const TRIADS: ChordSet = {
+  answer: "<[c3,e3,g3] [d3,a3]>",
   low: "<[c3,e3,g3] [c3,f3,a3]>",
   high: "<[e3,g3,c4] [f3,a3,c4]>",
   stop: "[d3,g3,b3]",
   last: "[c3,e3,g3,c4]",
 };
 const SIXTHS: ChordSet = {
+  answer: "<[c3,e3,g3,a3] [d3,a3,d4]>",
   low: "<[c3,e3,g3,a3] [f3,a3,c4,d4]>",
   high: "<[e3,g3,a3,c4] [f3,a3,c4,d4]>",
   stop: "[f3,g3,b3,d4]",
   last: "[c3,e3,g3,a3,c4]",
 };
 const chordNotes = (set: ChordSet): BySection => ({
-  intro: set.low,
+  intro: set.answer,
   verse1: set.low,
   chorus1: set.high,
   verse2: set.low,
   bridge: null,
   stop: set.stop,
   chorus2: set.high,
-  outro: set.low,
+  outro: set.answer,
   end: set.last,
 });
 
@@ -266,7 +268,7 @@ interface Kit {
   snare: BySection;
   hats: BySection;
   perc: BySection;
-  /** Bass notes; the downbeat of every bar is the chord's root (C2, F2, G2) in every kit. */
+  /** The bass marks the root (C2, D2, F2, G2) on the downbeat in every kit. */
   bass: BySection;
   /** The chords' rhythm (`struct`) in each section; `chordSound` changes their sound in a section. */
   comp: Readonly<Record<SectionId, string>>;
@@ -359,14 +361,14 @@ const POP: Kit = {
     end: v("cr"),
   },
   bass: {
-    intro: "<~ ~ [c2@3 c2 c2@4] [f2@3 f2 f2@4]>",
+    intro: "<~ ~ [c2@3 c2 c2@4] [d2@3 d2 d2@4]>",
     verse1: "<[c2@3 c2 c2@3 g2] [f2@3 f2 f2@3 c3]>",
     chorus1: "<[c2@3 c2 c2@2 c2 g2] [f2@3 f2 f2@2 f2 c3]>",
     verse2: "<[c2@3 c2 c2@3 g2] [f2@3 f2 f2@3 c3]>",
     bridge: BASS_BRIDGE("[c2*8]", "[f2*8]"),
     stop: "g2 ~ ~ ~",
     chorus2: "<[c2@3 c2 c2@2 c2 g2] [f2@3 f2 f2@2 f2 c3]>",
-    outro: "<[c2@3 c2@5] [f2@3 f2@5]>",
+    outro: "<[c2@3 c2@5] [d2@3 d2@5]>",
     end: "c2",
   },
   comp: {
@@ -451,14 +453,14 @@ const INDIE: Kit = {
     end: v("cr"),
   },
   bass: {
-    intro: "<~ ~ [c2@3 c2@3 c2@2] [f2@3 f2@3 f2@2]>",
+    intro: "<~ ~ [c2@3 c2@3 c2@2] [d2@3 d2@3 d2@2]>",
     verse1: "<[c2@3 c2@3 c2@2] [f2@3 f2@3 f2@2]>",
-    chorus1: "<[c2 c3]*4 [f2 f3]*4>",
+    chorus1: "<[c2 c3]*4 [f2 f1]*4>",
     verse2: "<[c2@3 c2@3 c2@2] [f2@3 f2@3 f2@2]>",
-    bridge: BASS_BRIDGE("[c2*8]", "[f2 f3]*4"),
+    bridge: BASS_BRIDGE("[c2*8]", "[f2 f1]*4"),
     stop: "g2 ~ ~ ~",
-    chorus2: "<[c2 c3]*4 [f2 f3]*4>",
-    outro: "<[c2@4 c2@4] [f2@4 f2@4]>",
+    chorus2: "<[c2 c3]*4 [f2 f1]*4>",
+    outro: "<[c2@4 c2@4] [d2@4 d2@4]>",
     end: "c2",
   },
   comp: {
@@ -550,14 +552,14 @@ const JAZZ: Kit = {
     end: v("cr"),
   },
   bass: {
-    intro: "<~ ~ [c2@4 g2@4] [f2@4 c3@4]>",
-    verse1: "<[c2@4 g2@4] [f2@4 c3@4]>",
-    chorus1: "<[c2 c3 g2 e2] [f2 f3 c3 a2]>",
-    verse2: "<[c2@4 g2@4] [f2@4 c3@4]>",
-    bridge: BASS_BRIDGE("[c2 c3 g2 e2]", "[f2 f3 c3 a2]"),
+    intro: "<~ ~ [c2@4 g1@4] [d2@4 a1@4]>",
+    verse1: "<[c2@4 g1@4] [f2@4 c2@4]>",
+    chorus1: "<[c2 c2 g1 e2] [f2 f2 c2 a1]>",
+    verse2: "<[c2@4 g1@4] [f2@4 c2@4]>",
+    bridge: BASS_BRIDGE("[c2 c2 c2 e2]", "[f2 f2 f1 a1]"),
     stop: "g2 ~ ~ ~",
-    chorus2: "<[c2 c3 g2 e2] [f2 f3 c3 a2]>",
-    outro: "<[c2@4 g2@4] [f2@4 c3@4]>",
+    chorus2: "<[c2 c2 g1 e2] [f2 f2 c2 a1]>",
+    outro: "<[c2@4 g1@4] [d2@4 a1@4]>",
     end: "c2",
   },
   // Every swung push ends before the bar line, so no C6 rings over the F bar.
@@ -575,11 +577,12 @@ const JAZZ: Kit = {
 };
 
 const FUNK_KICK = "bd ~ ~ bd ~ ~ bd ~ ~ ~ bd ~ ~ ~ ~ ~";
-const FUNK_BASS_C = "c2 ~ ~ c2 ~ ~ c3 ~ ~ ~ c2 ~ ~ ~ ~ ~";
-const FUNK_BASS_F = "f2 ~ ~ f2 ~ ~ f3 ~ ~ ~ f2 ~ ~ ~ ~ ~";
+const FUNK_BASS_C = "c2 ~ ~ c2 ~ ~ c2 ~ ~ ~ c2 ~ ~ ~ ~ ~";
+const FUNK_BASS_D = "d2 ~ ~ d2 ~ ~ a1 ~ ~ ~ d2 ~ ~ ~ ~ ~";
+const FUNK_BASS_F = "f2 ~ ~ f2 ~ ~ f1 ~ ~ ~ f2 ~ ~ ~ ~ ~";
 const FUNK_PUSH_KICK = "bd ~ ~ bd ~ ~ bd ~ bd ~ bd ~ ~ ~ ~ ~";
 const FUNK_PUSH_C = "c2 ~ ~ c2 ~ ~ c3 ~ c2 ~ c2 ~ c3 ~ ~ ~";
-const FUNK_PUSH_F = "f2 ~ ~ f2 ~ ~ f3 ~ f2 ~ f2 ~ f3 ~ ~ ~";
+const FUNK_PUSH_F = "f2 ~ ~ f2 ~ ~ f1 ~ f2 ~ f2 ~ f1 ~ ~ ~";
 const FUNK_BACKBEAT = "~ ~ ~ ~ sd ~ ~ ~ ~ ~ ~ ~ sd ~ ~ ~";
 const FUNK_CLAP = "~ ~ ~ ~ [sd,cp] ~ ~ ~ ~ ~ ~ ~ [sd,cp] ~ ~ ~";
 
@@ -654,14 +657,14 @@ const FUNK: Kit = {
     end: v("cr"),
   },
   bass: {
-    intro: `<~ ~ [${FUNK_BASS_C}] [${FUNK_BASS_F}]>`,
+    intro: `<~ ~ [${FUNK_BASS_C}] [${FUNK_BASS_D}]>`,
     verse1: `<[${FUNK_BASS_C}] [${FUNK_BASS_F}]>`,
     chorus1: `<[${FUNK_PUSH_C}] [${FUNK_PUSH_F}]>`,
     verse2: `<[${FUNK_BASS_C}] [${FUNK_BASS_F}]>`,
     bridge: BASS_BRIDGE(`[${FUNK_BASS_C}]`, `[${FUNK_BASS_F}]`),
     stop: "g2 ~ ~ ~",
     chorus2: `<[${FUNK_PUSH_C}] [${FUNK_PUSH_F}]>`,
-    outro: "<[c2@6 c2@10] [f2@6 f2@10]>",
+    outro: "<[c2@6 c2@10] [d2@6 d2@10]>",
     end: "c2",
   },
   comp: {
@@ -682,7 +685,7 @@ const FUNK: Kit = {
 // accent pattern), a sine sub, sawtooth stabs and a supersaw pad. The octave jumps fall between the beats; every
 // downbeat is the chord's root, as in every kit.
 const ACID_C = "c2 ~ c2 c3 c2 ~ c2 ~ c2 ~ c3 c2 c2 ~ ~ c2";
-const ACID_F = "f2 ~ f2 f3 f2 ~ f2 ~ f2 ~ f3 f2 f2 ~ ~ f2";
+const ACID_F = "f2 ~ f2 f1 f2 ~ f2 ~ f2 ~ f1 f2 f2 ~ ~ f2";
 const ACID = '.lpq(12).ftype("ladder").lpenv("<3 1.5 2 4>*8").lpd(.14).lps(0).decay(.2).sustain(.4)';
 /** The sine sub reads 6–9 LU over the acid bass of the loud parts: half its level, so the loud parts stay louder (songs.pw.ts). */
 const SUB = ".decay(1.2).sustain(.7).postgain(.5)";
@@ -773,14 +776,14 @@ const ELECTRONIC: Kit = {
     end: v("cr"),
   },
   bass: {
-    intro: "<~ ~ [c2@3 c2@2 c2@3] [f2@3 f2@2 f2@3]>",
+    intro: "<~ ~ [c2@3 c2@2 c2@3] [d2@3 d2@2 d2@3]>",
     verse1: "<[c2@3 c2@2 c2@3] [f2@3 f2@2 f2@3]>",
     chorus1: `<[${ACID_C}] [${ACID_F}]>`,
     verse2: "<[c2@3 c2@2 c2@3] [f2@3 f2@2 f2@3]>",
     bridge: BASS_BRIDGE(`[${ACID_C}]`, `[${ACID_F}]`),
     stop: "g2 ~ ~ ~",
     chorus2: `<[${ACID_C}] [${ACID_F}]>`,
-    outro: "<[c2@3 c2@5] [f2@3 f2@5]>",
+    outro: "<[c2@3 c2@5] [d2@3 d2@5]>",
     end: "c2",
   },
   comp: {
@@ -851,6 +854,14 @@ const mapSections = (f: (id: SectionId) => string | null): BySection =>
 /** One flavour's song: the tune and the second voice first, then the pairs, the chords, the bass and the drums. */
 function code(flavour: FlavourId): string {
   const k = KITS[flavour];
+  // Let the two half notes of a short answer ring over the opening and closing vamp.
+  const backingGain = (level: number): string => {
+    const full = num(level);
+    if (k !== POP && k !== FUNK && k !== ELECTRONIC) return full;
+    const soft = num(Number((level * 0.9).toFixed(4)));
+    const shape = SECTIONS.map(({ id, bars }) => `${id === "intro" || id === "outro" ? soft : full}!${bars}`);
+    return `"<${shape.join(" ")}>"`;
+  };
   const bank = k.bank && !k.banks ? `.bank("${k.bank}")` : "";
   const swing = k.swing ?? "";
   const syn = k.synth;
@@ -885,22 +896,26 @@ function code(flavour: FlavourId): string {
     track(
       "keys",
       KEYS,
-      `.s("${k.sounds.keys}")${syn?.keys ?? ""}${swing}.velocity("${V4}").gain(${num(k.gain.keys)}).pan(.5).room(${num(k.room)})`,
+      `.s("${k.sounds.keys}")${syn?.keys ?? ""}${swing}.velocity("${V4}").gain(${backingGain(k.gain.keys)}).pan(.5).room(${num(k.room)})`,
     ),
     track(
       "chords",
       chords,
-      `${swing}.velocity("${V4}").gain(${num(k.gain.chords)}).pan(${num(k.chordsPan)}).room(${num(k.room)})`,
+      `${swing}.velocity("${V4}").gain(${backingGain(k.gain.chords)}).pan(${num(k.chordsPan)}).room(${num(k.room)})`,
     ),
-    track("bass", bass, `${syn ? "" : `.s("${k.sounds.bass}")`}.lpf(${k.lpf}).gain(${num(k.gain.bass)})`),
+    track(
+      "bass",
+      bass,
+      `${syn ? "" : `.s("${k.sounds.bass}")`}.lpf(${k.lpf}).gain(${backingGain(k.gain.bass)})`,
+    ),
     track(
       "kick",
       drums(k.kick),
-      `${bank}${swing}${/^(RolandTR808|oak808)$/.test(k.bank) ? KICK_808 : ""}.gain(${num(k.gain.kick)})`,
+      `${bank}${swing}${/^(RolandTR808|oak808)$/.test(k.bank) ? KICK_808 : ""}.gain(${backingGain(k.gain.kick)})`,
     ),
-    track("snare", drums(k.snare), `${bank}${swing}.gain(${num(k.gain.snare)})`),
-    track("hats", drums(k.hats), `${bank}${swing}.gain(${num(k.gain.hats)})`),
-    track("perc", drums(k.perc), `${bank}${swing}.gain(${num(k.gain.perc)})`),
+    track("snare", drums(k.snare), `${bank}${swing}.gain(${backingGain(k.gain.snare)})`),
+    track("hats", drums(k.hats), `${bank}${swing}.gain(${backingGain(k.gain.hats)})`),
+    track("perc", drums(k.perc), `${bank}${swing}.gain(${backingGain(k.gain.perc)})`),
   ];
   return [...tracks.flatMap((t) => t.consts), "", ...tracks.map((t) => t.line)].join("\n");
 }

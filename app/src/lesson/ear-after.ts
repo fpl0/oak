@@ -8,6 +8,21 @@ import type { AllEx, Exercise, Trial } from "@oak/api";
 
 type Part = Exclude<Exercise, AllEx>;
 
+/** Match the public options only. An answer key is never needed for a replay. */
+const waves = new Set(["sine", "sawtooth", "square"]);
+export function isWaveChoice(ex: Exercise): boolean {
+  if (ex.kind !== "identify" || ex.stimulus.src !== "code" || ex.answer.ui !== "choice") return false;
+  return (
+    !ex.answer.multi &&
+    ex.answer.options.length === waves.size &&
+    ex.answer.options.every(({ id }) => waves.has(id))
+  );
+}
+
+export function isWaveSound(s: string): boolean {
+  return waves.has(s);
+}
+
 /** The lines of a code stimulus that can be "the thing", by what the answer is about. */
 const MELODY = ["mel", "melody", "lead", "tune", "riff"];
 const CHORDS = ["chords", "keys", "comp"];
@@ -86,8 +101,16 @@ export function earAfterPlan(
     };
   }
   if (stim.src !== "code") return null;
+  // Sometimes the tune or bass is deliberately identical on both cards. Let
+  // the author focus the student's replay on the line carrying the contrast.
+  if (ex.kind === "identify" && ex.reviewPart) {
+    const { track, label } = ex.reviewPart;
+    if (!o.tracks.includes(track) || (o.tracks.length === 1 && ex.cue.context === "none")) return null;
+    return { aloneLabel: label, alone: { from: "code", tracks: [track] } };
+  }
   const bassAsked = /\bbass\b/i.test(ex.prompt) && o.tracks.includes("bass");
-  const line = askedLines(ui, bassAsked).find((t) => o.tracks.includes(t));
+  const padAsked = /\bpad\b/i.test(ex.prompt) && o.tracks.includes("pad");
+  const line = padAsked ? "pad" : askedLines(ui, bassAsked).find((t) => o.tracks.includes(t));
   if (!line) return null;
   const others = o.tracks.filter((t) => t !== line).length > 0;
   const homeCue = ex.cue.context !== "none";
@@ -100,7 +123,10 @@ export function earAfterPlan(
       : ui === "degree-pad"
         ? "note"
         : "tune";
-  return { aloneLabel: labelFor(kind, count), alone: { from: "code", tracks: [line] } };
+  return {
+    aloneLabel: padAsked ? "The pad alone" : labelFor(kind, count),
+    alone: { from: "code", tracks: [line] },
+  };
 }
 
 /**

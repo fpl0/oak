@@ -5,7 +5,7 @@ export const U05_PROPOSALS: readonly ProposalDef[] = [
   defineProposal({
     id: "U05.pad-waits",
     area: "U05",
-    title: "The pad waits until the second chorus",
+    title: "The strings sit out the first chorus",
     listenFor: "Does the first chorus feel clearer without the held pad?",
     source: "docs/decisions.md › Listen (Oak 2.0 W2) › U05: `padChorus` → `silence` in chorus1",
     base: {
@@ -15,16 +15,15 @@ export const U05_PROPOSALS: readonly ProposalDef[] = [
     },
     edits: [
       {
-        find: 'pad: arrange([4, padIntro], [8, silence], [4, padPrechorus], [8, padChorus], [8, silence], [8, padBridge], [8, padChorus], [4, padOutro], [1, silence]).s("strings").attack(.3).release(.6).gain(.11).pan(.5).room(.25)',
-        replace:
-          'pad: arrange([4, padIntro], [8, silence], [4, padPrechorus], [8, silence], [8, silence], [8, padBridge], [8, padChorus], [4, padOutro], [1, silence]).s("strings").attack(.3).release(.6).gain(.11).pan(.5).room(.25)',
+        find: "[4, padPrechorus], [8, padChorus], [8, silence]",
+        replace: "[4, padPrechorus], [8, silence], [8, silence]",
       },
     ],
     loop: {
       fromBar: 16,
       bars: 8,
     },
-    authorNote: "Uses the exact parenthetical change: only chorus1 loses its pad; other sections stay.",
+    authorNote: "Only the first chorus loses its pad. The later open voicing on padChorus2 stays in place.",
   }),
   defineProposal({
     id: "U05.acid-gaps",

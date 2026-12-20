@@ -4,7 +4,7 @@
 // Choosing a key plays the same code in that key without editing it; "Use this key" is the explicit edit of the
 // `.scale()` arguments. Keyboard: the ring is one tab stop; arrows go round it, Enter or Space plays, Esc stops.
 import type { KeySpec } from "@oak/content-kit";
-import { fifthsOfKey, modeColour, parallelKey, transposeKey } from "@oak/theory";
+import { fifthsOfKey, parallelKey, transposeKey } from "@oak/theory";
 import { useState } from "react";
 import { type KeyExtras, LIFT_LESSON, LiftRow } from "./KeyExtras.tsx";
 import { lending } from "./key-extras.ts";
@@ -27,26 +27,65 @@ export interface CircleProps {
   /** Every key the piece visits. */
   keys: readonly KeySpec[];
   preview: KeyPreview | null;
+  /** The introductory major-key investigation compares bar 1, with signatures inside the ring. */
+  guided?: boolean;
   /** Wave 6: the parallel key's slot marked once borrowed chords are taught (U16), the lift by a step (U17.L02). */
   extras?: KeyExtras;
 }
 
 const SIZE = 248;
+const PAD = 4;
 const C = SIZE / 2;
 const R_OUT = 104;
 const R_IN = 66;
+const HUB_R = R_IN - 18;
+const HUB_MAX_TEXT = HUB_R * 2 - 16;
 
 function polar(r: number, index: number): { x: number; y: number } {
   const a = (index / 12) * Math.PI * 2 - Math.PI / 2;
   return { x: C + r * Math.cos(a), y: C + r * Math.sin(a) };
 }
 
-export function CircleOfFifths({ current, keys, preview, extras }: CircleProps) {
+const MODE_SHORT: Readonly<Record<string, string>> = {
+  dorian: "Dor",
+  phrygian: "Phr",
+  lydian: "Lyd",
+  mixolydian: "Mix",
+  locrian: "Loc",
+  "harmonic minor": "harm",
+  "melodic minor": "mel",
+  "major pentatonic": "pent",
+  "minor pentatonic": "m pent",
+  pentatonic: "pent",
+  blues: "blues",
+  "major blues": "M bls",
+  "minor blues": "m bls",
+  "whole tone": "WT",
+  diminished: "dim",
+  "half-whole": "h-w",
+  "whole-half": "w-h",
+  altered: "alt",
+  "lydian dominant": "Lyd♭7",
+  "lydian-dominant": "Lyd♭7",
+  "phrygian dominant": "Phr♯3",
+  "phrygian-dominant": "Phr♯3",
+  chromatic: "chrom",
+};
+
+/** Hub text inside the circle: "C" (major), "Am" (minor), or "D Dor" / "G Mix" for other modes. */
+export function circleHubLabel(k: KeySpec): string {
+  const tonic = glyph(k.tonic);
+  const mode = k.mode as string;
+  if (mode === "major" || mode === "ionian") return tonic;
+  if (mode === "minor" || mode === "aeolian") return `${tonic}m`;
+  const short = MODE_SHORT[mode];
+  return short ? `${tonic} ${short}` : `${tonic} ${mode}`;
+}
+
+export function CircleOfFifths({ current, keys, preview, extras, guided }: CircleProps) {
   const slots = ring();
   const mode = current?.mode ?? "major";
-  // A minor-family mode (Dorian, Phrygian, the minor forms) reads "m" at the hub; a major-family one does not.
-  const family = modeColour(mode)?.family ?? (/minor/.test(mode) ? "minor" : "major");
-  const minorish = mode === "minor";
+  const minorish = mode === "minor" || (mode as string) === "aeolian";
   // Wave 6: where the borrowed chords come from (the parallel key, three steps round), and a whole step up (two).
   const lend = current && extras ? lending(current, extras.taught) : null;
   const lendSlot = lend ? slotOf(lend.from) : null;
@@ -64,7 +103,7 @@ export function CircleOfFifths({ current, keys, preview, extras }: CircleProps) 
     setFocus(i);
     if (!preview?.movable || !current) return;
     const k = keyOfSlot(i, mode);
-    if (sameKey(k, current)) {
+    if (!guided && sameKey(k, current)) {
       preview.stop();
       return;
     }
@@ -96,7 +135,7 @@ export function CircleOfFifths({ current, keys, preview, extras }: CircleProps) 
       choose(focus);
       return;
     }
-    if (ev.key === "Escape" && playing) {
+    if (ev.key === "Escape" && (playing || preview?.pending)) {
       ev.preventDefault();
       ev.stopPropagation();
       preview?.stop();
@@ -104,6 +143,7 @@ export function CircleOfFifths({ current, keys, preview, extras }: CircleProps) 
   };
 
   const focusKey = keyOfSlot(focus, mode);
+  const hubLabel = current ? circleHubLabel(current) : "—";
   return (
     <section className="oak-wb-panel oak-circle" aria-label="Circle of fifths" data-testid="circle-panel">
       <h3 className="oak-wb-panel-title">
@@ -112,9 +152,14 @@ export function CircleOfFifths({ current, keys, preview, extras }: CircleProps) 
       </h3>
       <div
         role="listbox"
-        aria-label={`Keys by signature. ${current ? `The piece is in ${keyName(current)}.` : ""} Arrows move, Enter plays the code in that key.`}
+        aria-label={
+          guided
+            ? "Major keys by signature. Right goes clockwise, left goes back. Enter loops bar 1. Escape stops."
+            : `Keys by signature. ${current ? `The piece is in ${keyName(current)}.` : ""} Arrows move, Enter plays the code in that key.`
+        }
         aria-activedescendant={`oak-circle-${focus}`}
         tabIndex={0}
+        onFocus={() => setFocus(here)}
         onKeyDown={onKey}
         className="oak-circle-box"
         data-testid="circle"
@@ -122,12 +167,12 @@ export function CircleOfFifths({ current, keys, preview, extras }: CircleProps) 
         <svg
           width={SIZE}
           height={SIZE}
-          viewBox={`0 0 ${SIZE} ${SIZE}`}
+          viewBox={`${-PAD} ${-PAD} ${SIZE + PAD * 2} ${SIZE + PAD * 2}`}
           role="none"
           className="oak-circle-svg"
         >
           <circle cx={C} cy={C} r={R_OUT + 20} className="oak-circle-ring" />
-          <circle cx={C} cy={C} r={R_IN - 18} className="oak-circle-hub" />
+          <circle cx={C} cy={C} r={HUB_R} className="oak-circle-hub" />
           {slots.map((s) => {
             const outer = polar(R_OUT, s.index);
             const inner = polar(R_IN, s.index);
@@ -141,7 +186,11 @@ export function CircleOfFifths({ current, keys, preview, extras }: CircleProps) 
                 id={`oak-circle-${s.index}`}
                 role="option"
                 aria-selected={isHere}
-                aria-label={`${keyName(s.major)} or ${keyName(s.minor)}, ${signatureText(s.major)}${isHere ? ", the piece's key" : ""}${isOn ? ", playing" : ""}`}
+                aria-label={
+                  guided
+                    ? `${keyName(s.major)}, ${signatureText(s.major)}`
+                    : `${keyName(s.major)} or ${keyName(s.minor)}, ${signatureText(s.major)}${isHere ? ", the piece's key" : ""}${isOn ? ", playing" : ""}`
+                }
                 className="oak-circle-slot"
                 data-slot={s.index}
                 data-key={keyName(k)}
@@ -170,14 +219,21 @@ export function CircleOfFifths({ current, keys, preview, extras }: CircleProps) 
                   dominantBaseline="middle"
                   className={`oak-circle-minor${minorish && isHere ? " is-here" : ""}`}
                 >
-                  {glyph(s.minor.tonic)}m
+                  {guided ? (s.fifths ? signatureShort(s.fifths) : "0") : `${glyph(s.minor.tonic)}m`}
                 </text>
               </g>
             );
           })}
-          <text x={C} y={C - 7} textAnchor="middle" className="oak-circle-center">
-            {current ? glyph(current.tonic) : "—"}
-            {current && family === "minor" ? "m" : ""}
+          <text
+            x={C}
+            y={C - 7}
+            textAnchor="middle"
+            className={`oak-circle-center${hubLabel.length > 5 ? " is-compact" : ""}`}
+            {...(hubLabel.length > 7
+              ? { textLength: HUB_MAX_TEXT, lengthAdjust: "spacingAndGlyphs" as const }
+              : {})}
+          >
+            {hubLabel}
           </text>
           <text x={C} y={C + 11} textAnchor="middle" className="oak-circle-sub">
             {/* The key's own signature: C♭ major sits on B's slot but has seven flats, not five sharps. */}
@@ -192,11 +248,14 @@ export function CircleOfFifths({ current, keys, preview, extras }: CircleProps) 
           <p className="oak-muted">Each step clockwise adds a sharp; each step the other way adds a flat.</p>
         ) : !preview.movable ? (
           <p className="oak-muted">{preview.why ?? "This code cannot move key here."}</p>
+        ) : guided && preview.pending ? (
+          <span>Starting bar 1 in {keyName(preview.pending)}…</span>
         ) : playing ? (
           <>
             <span>
-              Hearing your code{preview.withBand ? " with the Band" : ""} in{" "}
-              <strong>{keyName(playing)}</strong> ({signatureText(playing)}).
+              {guided ? "Looping bar 1" : "Hearing your code"}
+              {preview.withBand ? " with the Band" : ""} in <strong>{keyName(playing)}</strong> (
+              {signatureText(playing)}).
             </span>
             <span className="oak-circle-buttons">
               <button
@@ -221,6 +280,8 @@ export function CircleOfFifths({ current, keys, preview, extras }: CircleProps) 
           </>
         ) : preview.pending ? (
           <span>Loading {keyName(preview.pending)}…</span>
+        ) : guided ? (
+          <p className="oak-muted">Choose a key to loop bar 1 in it. Play follows the whole plan.</p>
         ) : target && !sameKey(target, current) && preview.canUse ? (
           <>
             <span className="oak-muted">Stopped. Your code is still in {keyName(current)}.</span>
@@ -246,7 +307,7 @@ export function CircleOfFifths({ current, keys, preview, extras }: CircleProps) 
         )}
         {preview?.error ? <p className="oak-issue-text">{preview.error}</p> : null}
       </div>
-      {current && preview?.movable ? <Twins current={current} preview={preview} /> : null}
+      {!guided && current && preview?.movable ? <Twins current={current} preview={preview} /> : null}
       {current && lend ? (
         <p className="oak-muted oak-wb-panel-note" data-testid="circle-lends">
           {keyName(parallelKey(current))} sits three steps round the ring (dashed): it lends{" "}

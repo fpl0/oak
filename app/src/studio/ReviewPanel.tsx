@@ -15,12 +15,14 @@ export function ReviewPanel({
   version,
   meter,
   keySpec,
+  onDirtyChange,
   onCleared,
 }: {
   code: string;
   version: number;
   meter: MeterId;
   keySpec: KeySpec | null;
+  onDirtyChange?(dirty: boolean): void;
   /** The strict check passed for this code: it may run. */
   onCleared(code: string): void;
 }) {
@@ -117,8 +119,10 @@ export function ReviewPanel({
           <textarea
             aria-label={`Code of version ${version}`}
             value={code}
+            readOnly={checking}
             onChange={(e) => {
               setCode(e.target.value);
+              onDirtyChange?.(e.target.value !== initial);
               setVerdict(null);
             }}
             spellCheck={false}

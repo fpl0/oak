@@ -11,6 +11,7 @@
 // running behaves like plain Strudel (`active` gate), so other headless users in the same process
 // (`@oak/grader/testing`) are not affected by the shims.
 import type { ToolEntry } from "@oak/content-kit";
+import { patchOakVoicings } from "@oak/theory";
 import type { GraderInit, GraderReady } from "../types.ts";
 import { installConsoleCapture, safeConsole } from "./console.ts";
 import { installFuel } from "./fuel.ts";
@@ -338,6 +339,7 @@ async function setUp(): Promise<GraderReady> {
   // is 4 hits with core alone and 8 in the editor at 0.5 cps.
   const cpm = core.register("cpm", ((cpm: number, pat: Pat) =>
     (pat._fast as (factor: number) => Pat)(cpm / 60 / (R.active ? R.cps : 1))) as never);
+  patchOakVoicings(tonal.voicingRegistry);
   await core.evalScope(scopeModules.core, miniScope, scopeModules.tonal, replStubs, { cpm });
   const stubbedMethods = installPatternMethods();
   installConsoleCapture();

@@ -139,7 +139,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "R1.L03",
-  version: 4,
+  version: 6,
   title: "The One",
   objective: "I can write a 16th-note funk beat with ghost notes that lands together on the downbeat.",
   key: { tonic: "E", mode: "minor" },
@@ -161,13 +161,15 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "everything-on-one",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen to beat 1 of each bar in both loops; only the bass changes, by a sixteenth. Notice which loop stands firm and which seems to tilt, and which parts land together on beat 1.",
+          "Follow the low bass against the kick and the bright clav chords. In which loop do all three attack together at the start of each bar?",
         skills: [{ skill: "R14", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Count “4 e and a 1”. Sing the bass into the next downbeat. Which version brings its low E in just ahead of the kick?",
         items: [
           {
             code: GROOVE,
@@ -256,9 +258,9 @@ export default defineLesson({
             q: "choice",
             prompt: "Which of them are ghost notes?",
             options: [
-              { id: "quiet-four", label: "The four at .3, each a sixteenth off the beat" },
-              { id: "backbeat", label: "The two at 1, on beats 2 and 4" },
-              { id: "all", label: "All six" },
+              { id: "quiet-four", label: "The four soft offbeats at .3" },
+              { id: "backbeat", label: "The two backbeats at 1" },
+              { id: "all", label: "Every hit in the pattern" },
             ],
             correct: ["quiet-four"],
           },
@@ -375,7 +377,7 @@ export default defineLesson({
         version: 1,
         role: "check",
         prompt:
-          "Add ghost notes to the snare, which plays only 2 and 4: at least three quiet hits a bar on the “e”s and “a”s, kept low with a `.velocity()` string. The hits on 2 and 4 stay in place and loud. Keep the other lines.",
+          "Add ghost notes to the snare, which plays only 2 and 4: at least three quiet hits in your loop on the “e”s and “a”s, kept low with a `.velocity()` string. The hits on 2 and 4 stay in place and loud. Keep the other lines.",
         skills: [{ skill: "R14", w: 1 }],
         code: { starter: GHOST_STARTER },
         reference: { solutions: [GHOST_SOLUTION], bars: 2 },
@@ -505,8 +507,6 @@ export default defineLesson({
             contains: ["snd.clav"],
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
         hints: ladder(
           "Start with the snare: add quiet hits between the backbeats.",
           "Quiet snare hits on sixteenths off the beat, with `.velocity()` keeping 2 and 4 loud.",

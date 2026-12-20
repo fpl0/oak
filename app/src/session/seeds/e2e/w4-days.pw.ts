@@ -2,11 +2,17 @@
 // while U08.L01 is unwritten; C2 session 1 (the workspace stays mounted when its draft is bound) and session 2
 // (resumed from the top, released, the release Coda); a capstone never interrupted by a gym slot; a gym day on the
 // graded ladder (gym.start, the item drawn for that gym session, a graded pass, the ladder Coda) and one on the
-// learner's own audio; "Two more gym sets open X1"; X1 session 1 and session 3; the end of the written course
-// after X1, with Studio and the gym.
+// learner's own audio. X1 opens after two more gym sets. Its first and third sessions lead back to bass lessons
+// after release, with Studio and the gym still available.
 import type { NEvent } from "@oak/content-kit";
 import { expect, type Page, test } from "@playwright/test";
 import { shoot, useUiPrefs } from "../../../../../e2e/support/ui.ts";
+import {
+  // Bind the unfinished tune to session 1 with the landing in place.
+  C2_CHORDS,
+  // Release the same eight bars with a melody in session 2.
+  C2_FULL,
+} from "../../../capstone/e2e/c2-pieces.ts";
 import { stimulusCode } from "../../../transcribe/stimulus-code.ts";
 import { api, blockHmr, expectNoOverflow, matrix, SHOTS, seed, settle } from "./support.ts";
 
@@ -113,12 +119,6 @@ async function setCapstoneCode(page: Page, cap: string, code: string): Promise<v
     [editorId(cap), code],
   );
 }
-
-// Session 2's whole piece (the capstone suite's, checked with @oak/grader against the C2 brief): the loop and a
-// melody that lands on 1 over I, a perfect authentic cadence.
-const C2_FULL = `setcpm(96/4)\n\nchords: n("<[0,2,4] [4,6,8] [5,7,9] [3,5,7] [0,2,4] [4,6,8] [4,6,8] [0,2,4]>").scale("C3:major").s("piano")\nmelody: n("<[4 4 2 ~] [4 4 1 ~] [5 5 2 ~] [3 3 0 ~] [4 4 2 ~] [4 4 1 ~] [4 4 1 ~] [0@4]>").scale("C4:major").s("piano")`;
-// Session 1's chords (the capstone suite's): the axis loop twice round and the landing, a melody still to come.
-const C2_CHORDS = `setcpm(96/4)\n\nchords: n("<[0,2,4] [4,6,8] [5,7,9] [3,5,7] [0,2,4] [4,6,8] [4,6,8] [0,2,4]>").scale("C3:major").s("piano")\nmelody: n("<0 ~ ~ ~ ~ ~ ~ ~>").scale("C4:major").s("piano")`;
 
 test("U07.CP is offered while U08.L01, before it in the default order, is not written yet", async ({
   page,
@@ -591,41 +591,34 @@ test("X1 session 3: Today names the checks so far; the transcription resumes fro
   await expect(page.getByTestId("done-for-today")).toBeVisible({ timeout: 30_000 });
 });
 
-test("past X1: the edge of what's written — a review day with Studio and the gym, never a dead end", async ({
-  page,
-  request,
-}) => {
+test("past X1: bass lessons continue alongside Studio, practice and the gym", async ({ page, request }) => {
   await seed(request, "X1 released");
-  const plan = await api<{ kind: string; note: string | null }>(request, "GET", "/api/session/today");
-  // Wave 5 writes U08: the day after X1 is a lesson again, and the edge moves to after X2 (w5-today.pw.ts).
-  test.skip(plan.kind !== "review", "U08 is written now: the edge of the written course is past X2");
-  expect(plan.kind).toBe("review");
+  const plan = await api(request, "GET", "/api/session/today");
+  expect(plan).toMatchObject({ kind: "lesson", mapItemId: "U08.L02" });
   await useUiPrefs(page, { theme: "paper" });
   const open = async (p: Page) => {
     await today(p);
-    await expect(p.getByTestId("today-card")).toHaveAttribute("data-state", "edge");
+    await expect(p.getByTestId("today-card")).toHaveAttribute("data-state", "normal");
+    await expect(p.getByTestId("setlist").locator('[data-row="new"]')).toContainText("three bass rhythms");
   };
   await open(page);
-  const card = page.getByTestId("today-card");
-  await expect(card.getByRole("heading", { name: "The edge of what's written" })).toBeVisible();
-  await expect(card).toContainText("Bass Lines is still being written");
-  await expect(card).toContainText("Studio and the Transcription Gym are yours");
   await expect(page.getByTestId("start-session")).toBeVisible();
   const other = page.getByTestId("other-ways");
   await expect(other.getByTestId("extra-gym")).toBeVisible();
-  await expect(other.getByRole("link", { name: "Studio" })).toHaveCount(1);
+  await expect(other.getByRole("link", { name: "Studio" })).toHaveAttribute("href", "/studio");
   await expect(other.getByRole("link", { name: "Practice" })).toHaveAttribute("href", "/practice");
-  await expect(page.locator("main")).not.toContainText(/behind|failed|(?<!nothing is )lost|error/i);
-  // Three album tracks now: C0 or C1, C2 and X1.
-  await expect(page.getByTestId("album-strip")).toContainText("X1");
-  await matrix(page, "w4-today-edge-x1", open);
+  await expect(page.locator("main")).not.toContainText(/still being written|failed|fell behind|you lost/i);
+  const release = page.getByTestId("album-strip").locator('[data-slot="X1"]').locator("..");
+  await expect(release.getByRole("link")).toHaveAttribute("href", /\/album\/trk_/);
+  await matrix(page, "w4-today-after-x1", open);
   await useUiPrefs(page, { theme: "paper" });
   await page.goto("/oak?view=tree");
-  await expect(page.getByTestId("whats-next")).toContainText("still being written");
-  // The review day runs: Today → the session → the Coda, which says what comes next.
+  await expect(page.getByTestId("open-next")).toHaveAttribute("href", "/learn/U08.L02?from=map");
   await today(page);
   await startSession(page);
   await skipWarmup(page);
+  await expect(page.getByTestId("session-block")).toContainText("Root–Five–Octave");
+  await toCoda(page);
   await page.waitForURL(/\/session\/coda$/, { timeout: 30_000 });
   await expect(page.getByTestId("done-for-today")).toBeVisible({ timeout: 30_000 });
 });

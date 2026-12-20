@@ -3,9 +3,19 @@
 // from: app/src/capstone/piece.ts). `analysisForSave` is the copy every Studio save attaches to its version
 // (`sketch_versions.analysis_json`; the habits mirror reads its key and schemas): it never throws, and a slow or hung
 // worker gives `null` after ANALYSIS_SAVE_TIMEOUT_MS, so the save is never held up (W3 Review Focus 5).
-import type { AnalysisSummary, KeySpec, MeterId } from "@oak/content-kit";
+import {
+  type AnalysisSummary,
+  type KeySpec,
+  type MeterId,
+  type PickupSpec,
+  R,
+  type Rat,
+} from "@oak/content-kit";
 import { keyEstimate, type Normalized, normalize, type PieceView } from "@oak/grader";
 import { hasPitches, MAX_CAPSTONE_BARS, pieceAnalysis, pieceBars, truncate } from "../capstone/piece.ts";
+import { atEditorTempo } from "../lib/meter.ts";
+import { MAX_PHRASE, phrasePeriod } from "../lib/phrase-period.ts";
+import { pickupStart } from "../lib/pickup.ts";
 
 /** How long a save waits for the analysis before it saves without one. Oak's call. */
 export const ANALYSIS_SAVE_TIMEOUT_MS = 3000;
@@ -20,23 +30,52 @@ export interface PieceRead {
 interface ReadOptions {
   meter: MeterId;
   key: KeySpec | null;
+  defaultBpm?: number | null;
   /** The bars to read: the `arrange()` total, else the sketch's loop length. */
   bars: number;
+  /** A lesson specifies a range. Read two passes to distinguish a short loop from a longer phrase. */
+  minimumBars?: number;
+  /** A finished performance keeps every bar the learner selected, even if the groove repeats. */
+  keepLength?: boolean;
+  /** A blank follows a repeating phrase until the learner chooses a length. */
+  followPhrase?: boolean;
+  pickup?: PickupSpec;
 }
 
 const clampBars = (bars: number): number => Math.max(1, Math.min(MAX_CAPSTONE_BARS, Math.floor(bars) || 1));
 
+function probeBars(o: ReadOptions) {
+  if (o.followPhrase) return 2 * MAX_PHRASE;
+  return clampBars(o.minimumBars === undefined ? o.bars : 2 * o.bars);
+}
+
 function readNormalized(n: Normalized, o: ReadOptions & { code: string }): PieceRead {
   // The piece's own length (its `arrange()` total, else its period), never more than the bars asked for.
-  const bars = Math.min(clampBars(o.bars), pieceBars(o.code, n.all));
+  const detected = pieceBars(o.code, n.all, o.minimumBars === undefined ? undefined : probeBars(o));
+  const bars = o.followPhrase
+    ? (phrasePeriod(n.all, 1) ?? clampBars(o.bars))
+    : o.keepLength
+      ? clampBars(o.bars)
+      : Math.min(clampBars(o.bars), Math.max(o.minimumBars ?? 1, detected));
   const t = truncate(n, bars);
   // No key chosen: the estimate of the notes; a piece with no pitched notes has none.
   const key = o.key ?? (hasPitches(t) ? (keyEstimate(t.all)[0]?.key ?? null) : null);
-  return {
-    view: { n: t, code: o.code },
-    analysis: pieceAnalysis(t, { code: o.code, meter: o.meter, key, bars }),
-    bars,
-  };
+  // An edit can turn the lead-in into a complete opening bar. In that case
+  // the new notes must survive every subsequent preview and release.
+  const pad = pickupStart(o.meter, o.pickup);
+  const pickup = pad && !t.all.some((e) => e.onset[0] / e.onset[1] < pad - 1e-9) ? o.pickup : undefined;
+  const analysis = pieceAnalysis(t, { code: o.code, meter: o.meter, key, bars, ...(pickup && { pickup }) });
+  // Source order need not match playback. Keep only the first audible
+  // entrance per part, including ties. Older saves can omit this field.
+  const starts = new Map<string, Rat>();
+  for (const e of t.all) {
+    if (e.track.startsWith("band.") || e.gain <= 0) continue;
+    const first = starts.get(e.track);
+    if (!first || R.cmp(e.onset, first) < 0) starts.set(e.track, e.onset);
+  }
+  analysis.entrances = [...starts].map(([track, onset]) => ({ track, onset }));
+  if (pickup && t.cps > 0) analysis.durationSec = Math.round(((bars - pad) / t.cps) * 10) / 10;
+  return { view: { n: t, code: o.code }, analysis, bars };
 }
 
 /** The analysis of the piece's first bars: `pieceBars` + `truncate` + the key estimate + `pieceAnalysis`. */
@@ -59,11 +98,14 @@ export async function readPiece(
     const host = await graderHost();
     const ev = await host.analyze(
       code,
-      { mode: "capstone", bars: clampBars(o.bars), lint: null, meter: o.meter },
+      { mode: "capstone", bars: probeBars(o), lint: null, meter: o.meter },
       signal,
     );
     if (!ev.ok) return null;
-    return readNormalized(normalize(ev, { meter: o.meter }), { ...o, code });
+    return readNormalized(normalize(atEditorTempo(ev, o.meter, o.defaultBpm), { meter: o.meter }), {
+      ...o,
+      code,
+    });
   } catch {
     return null;
   }

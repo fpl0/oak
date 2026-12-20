@@ -212,8 +212,8 @@ describe("300-day simulation: companion assertions (spike S7)", () => {
 
   test("resting families come back: the composite is a place to wait, not a sink (decision 27)", () => {
     // Families rest only while the course seeds faster than slots and time turn over (U03–U06), and most come
-    // back to their own card once nothing waits. Since contracts 1.7 the catalog holds 341 deck cards (eighteen
-    // decks) beside this gate's padding of two term cards a lesson, about 250 fact cards the course does not
+    // back to their own card once nothing waits. The catalog includes the core and track decks
+    // beside this gate's padding of two term cards a lesson, about 250 fact cards the course does not
     // have; at 20 minutes (one session a lesson, the tightest target) the fact cards then leave the set forecast
     // rarely open, and on the runs with the weakest learner families rest to the end (measured: 27 of 30 runs
     // have at most 6 resting and 60% back; 20 min b2 9 resting, i9 14, a1 7). Oak 2.0 W2's fam.har.motion

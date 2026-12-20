@@ -40,7 +40,9 @@ export const LAYER_FAMILIES: Record<"melody" | "bass" | "chords" | "form", reado
 export function familyForLayer(content: ServiceContext["content"], layer: keyof typeof LAYER_FAMILIES) {
   for (const id of LAYER_FAMILIES[layer]) {
     const f = content.family(id);
-    if (f !== null) return f;
+    // A transcribed part is evidence for listening. Only a performance can demonstrate singing or tapping.
+    if (f !== null)
+      return { ...f, skills: f.skills.filter((s) => content.skill(skillOf(s.skill))?.kind !== "production") };
   }
   return null;
 }
@@ -207,6 +209,15 @@ export class CapstoneSessionsService {
         layer: check.layer,
         stage,
         open,
+        ...(r?.sketchId && r.sketchVersion && r.lastResult
+          ? {
+              lastCheck: {
+                sketchId: r.sketchId,
+                version: r.sketchVersion,
+                score: r.lastResult.status === "error" ? null : r.lastResult.score,
+              },
+            }
+          : {}),
         score: r?.bestScore ?? null,
         passed: r?.passed ?? false,
         revealed: r?.revealed ?? false,
@@ -384,7 +395,8 @@ export class CapstoneSessionsService {
       const graded = result.status !== "error";
       // Rung 4 of the hint ladder is the reveal (contracts §10.4), whatever the client's `revealed` flag says.
       const revealed = result.assist.revealed === true || result.assist.rung >= 4;
-      const passedNow = graded && !revealed && result.status === "pass" && result.score >= check.pass - 1e-9;
+      const assisted = revealed || prev?.revealed === true;
+      const passedNow = graded && !assisted && result.status === "pass" && result.score >= check.pass - 1e-9;
       this.#repos.capstoneSessions.saveCheck({
         capstoneId: id,
         checkId,
@@ -402,7 +414,7 @@ export class CapstoneSessionsService {
       // Evidence once on the first graded attempt and once on the first pass, never for a reveal or tutor code.
       const firstAttempt = graded && (prev?.attempts ?? 0) === 0;
       const firstPass = passedNow && !(prev?.passed ?? false);
-      if (graded && !revealed && !version.tutorAssisted && (firstAttempt || firstPass)) {
+      if (graded && !assisted && !version.tutorAssisted && (firstAttempt || firstPass)) {
         // The form map has no drill family of its own: its evidence is the capstone's release and the form lessons'.
         const fam = check.layer === "form" ? null : familyForLayer(this.#content, check.layer);
         const skills = fam?.skills.map((s) => skillOf(s.skill)) ?? [];

@@ -35,9 +35,9 @@ const ladder = (nudge: string, pointer: string, partial: string): HintLadder => 
 const AULD = "<[~ ~ ~ -3] [0 0 0 2] [1 0 1 2] [0 0 2 4] [5@4]>";
 /** U03.L10's setting: the same tune from the first full bar, the pickup left out. */
 const AULD_FLAT = "<[0 0 0 2] [1 0 1 2] [0 0 2 4] [5@4]>";
-/** I V I IV under it; the chords rest in the pickup bar. */
-const AULD_CHORDS = "<~ [0,2,4] [4,6,8] [0,2,4] [3,5,7]>";
-const AULD_CHORDS_FLAT = "<[0,2,4] [4,6,8] [0,2,4] [3,5,7]>";
+/** I V I IV under it in close position inside [C3, B3]; the chords rest in the pickup bar. */
+const AULD_CHORDS = "<~ [0,2,4] [1,4,6] [0,2,4] [0,3,5]>";
+const AULD_CHORDS_FLAT = "<[0,2,4] [1,4,6] [0,2,4] [0,3,5]>";
 const HOOK = code(chords(AULD_CHORDS), mel(AULD));
 const FLAT = code(chords(AULD_CHORDS_FLAT), mel(AULD_FLAT));
 
@@ -78,14 +78,14 @@ const MAKE_STARTER = MAKE_WITH("[-3 ~ ~ ~]");
 const MAKE_BEYOND = `${TEMPO}${chords("<~ [[0,2,4] ~ [0,2,4] ~] [[3,5,7] ~ [3,5,7] ~] [[4,6,8] ~ [4,6,8] ~] [0,2,4]>")}\n${mel("<[~ ~ -2 -1] [0 ~ 2 4] [5 ~ 3 ~] [4 ~ 1 ~] [0@4]>")}.room(.3)`;
 
 /** The Band's drums only: its bass and chords loop from bar 0 and would not wait for the pickup. */
-const BAND = { band: "band.axis-4bar", tracks: ["drums"] } as const;
+const BAND = { band: "band.axis-4bar", tracks: ["drums"], feel: "straight" } as const;
 const NONE = { roll: false, staff: false, keyboard: false } as const;
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
 const STAFF = { roll: false, staff: "treble", keyboard: false } as const;
 
 export default defineLesson({
   id: "U07.L08",
-  version: 4,
+  version: 6,
   title: "Pickups",
   objective:
     "I can start a tune with a pickup: rests at the start of bar 0, so its first notes lead into bar 1.",
@@ -218,10 +218,10 @@ export default defineLesson({
       exercise: {
         kind: "code-modify",
         id: "write-the-lead-in",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
-          "Listen to the target: two notes climb into the tune before the chords start. Write those two notes in bar 0, the highlighted bar, on the beats where you hear them, with rests on the beats before them. Done when your bar 0 sounds like the target's.",
+          "Count from the start of bar 0. Write the two notes you hear before the first chord, with rests for the empty beats. Compare your lead-in with the target.",
         skills: [{ skill: "M10", w: 1 }],
         pickup: { units: [2, 1] },
         code: { starter: STEP("⟪[~ ~ ~ ~]⟫") },
@@ -265,6 +265,12 @@ export default defineLesson({
             feedback: ["melody.rhythm-only"],
           },
           {
+            name: "deleting both rests spreads the notes over beats one and three",
+            response: { code: STEP("[2 3]") },
+            expect: "fail",
+            feedback: ["melody.rhythm-only"],
+          },
+          {
             name: "one note only",
             response: { code: STEP("[~ ~ ~ 3]") },
             expect: "fail",
@@ -289,10 +295,10 @@ export default defineLesson({
       exercise: {
         kind: "dictation",
         id: "where-does-it-start",
-        version: 2,
+        version: 3,
         role: "check",
         prompt:
-          "Write the tune you hear in `n`, in C major, one bar per word of the `mel` line. Count along from the count-in. If a note comes before beat 1 of the first full bar, write it at the end of bar 0. Done when your tune matches the source note for note.",
+          "Write the tune in C major, one bar per group in `mel`. Put any lead-in at the end of bar 0. Oak checks each pitch and when it starts. Listen for gaps too.",
         skills: [
           { skill: "M10", w: 0.6 },
           { skill: "E07", w: 0.4 },

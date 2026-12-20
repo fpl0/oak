@@ -255,6 +255,135 @@ describe("Today's done state on the server and one open session per learner day 
   });
 });
 
+describe("Quick recall before Make", () => {
+  test("short steps wait for the boundary, count only once and cannot spill into another session", async () => {
+    for (const lesson of ["U01.L01", "U01.L02", "U01.L03", "U02.L01"]) await complete(lesson);
+    await ok<DueBatch>("GET", "/api/srs/due");
+    const { db, srs } = h.server.deps.repos;
+    const template = srs.cards({ kind: "fact", status: "active" })[0];
+    if (!template) throw new Error("Missing first fact");
+    // Two named examples from the fixture deck, plus two extra cards for the overflow case.
+    const cards = ["fact.treble.E4", "fact.treble.G4", "fact.treble.B4", "fact.treble.D5"];
+    for (const id of cards) srs.saveCard({ ...template.card, id }, template, T0);
+
+    const { id } = (await start()).body;
+    expect(id).toBeTruthy();
+    const pending = async (target = id) =>
+      (await ok<{ cards: { cardId: string; reviewId: number }[] }>("GET", `/api/session/${target}/recall`))
+        .cards;
+    const review = (cardId: string, recallOf?: number, right = false) => ({
+      cardId,
+      drillSessionId: null,
+      factSession: { id, recallOf },
+      outcome: {
+        meanCredit: right ? 1 : 0,
+        medianRtMs: 1250,
+        extraReplays: 0,
+        hintRung: 0,
+        revealed: false,
+        playedLevel: null,
+        meanAbsCents: null,
+      },
+    });
+    const path = "/api/srs/review";
+    for (const cardId of cards) {
+      expect(await ok("POST", path, review(cardId))).toMatchObject({
+        rating: "Again",
+        dueAt: new Date(h.clock.now().getTime() + 300000).toISOString(),
+      });
+    }
+    const first = cards[0] as string;
+    const second = cards[1] as string;
+    const reviewId = srs.revlog(first).at(-1)?.id as number;
+    const body = { ...review(first, reviewId, true), idempotencyKey: "recall-key-0001" };
+    const evidence = () =>
+      db.query("SELECT * FROM evidence WHERE source_kind = 'srs-set' ORDER BY rowid").all();
+    const before = evidence();
+    expect(before.length).toBeGreaterThanOrEqual(2);
+    h.clock.advance(299999);
+    expect(await pending()).toEqual([]);
+    expect((await h.json("POST", path, review(first, reviewId))).status).toBe(409);
+    h.clock.advance(1);
+    expect((await pending()).map((c) => c.cardId)).toEqual(cards.slice(0, 3));
+    expect(await pending("unknown")).toEqual([]);
+    expect((await h.json("POST", path, review(first))).status).toBe(409);
+    expect((await h.json("POST", path, review(second, reviewId))).status).toBe(409);
+    const res = await ok("POST", path, body);
+    expect(await ok("POST", path, body)).toEqual(res);
+    expect((await h.json("POST", path, review(first, reviewId))).status).toBe(409);
+    expect(srs.revlog(first).at(-1)).toMatchObject({ factSessionId: id, quickRecallOf: reviewId, rating: 4 });
+    const left = await pending();
+    expect(left.map((c) => c.cardId)).toEqual(cards.slice(1, 3));
+    await ok("POST", path, review(second, left[0]?.reviewId));
+    h.clock.advance(600000);
+    expect((await pending()).map((c) => c.cardId)).toEqual(cards.slice(2, 3));
+    expect(evidence()).toEqual(before);
+    await end(id);
+    expect(await pending()).toEqual([]);
+    expect((await h.json("POST", path, review(cards[2] as string, left[1]?.reviewId))).status).toBe(409);
+  });
+
+  test("day-due fact cards remain reviewable in a lesson after an eastward timezone shift", async () => {
+    for (const lesson of ["U01.L01", "U01.L02", "U01.L03", "U02.L01"]) await complete(lesson);
+    await ok<DueBatch>("GET", "/api/srs/due");
+    const { srs } = h.server.deps.repos;
+    const template = srs.cards({ kind: "fact", status: "active" })[0];
+    if (!template) throw new Error("Missing first fact");
+    // Rate the card cleanly in UTC so it has valid FSRS state, then set its day-scale dueAt to
+    // learner day 2026-11-12 (04:00Z in UTC).
+    const cardId = "fact.treble.E4";
+    srs.saveCard({ ...template.card, id: cardId }, template, T0);
+    await ok("POST", "/api/srs/review", {
+      cardId,
+      drillSessionId: null,
+      outcome: {
+        meanCredit: 1,
+        medianRtMs: 1200,
+        extraReplays: 0,
+        hintRung: 0,
+        revealed: false,
+        playedLevel: null,
+        meanAbsCents: null,
+      },
+    });
+    const rated = srs.card(cardId);
+    if (!rated) throw new Error("Missing rated fact");
+    srs.saveCard(
+      {
+        ...rated.card,
+        dueAt: "2026-11-12T04:00:00.000Z",
+        scheduledDays: Math.max(1, rated.card.scheduledDays),
+      },
+      rated,
+      T0,
+    );
+    // Learner travels eastward to Asia/Tokyo (UTC+9): at 2026-11-11T22:00Z it is 07:00 on 2026-11-12 in Tokyo.
+    // The card's due_at ISO instant is still in the future, but it is due on learner day 2026-11-12.
+    h.server.deps.repos.profile.patch({ timezone: "Asia/Tokyo" });
+    h.clock.set("2026-11-11T22:00:00.000Z");
+
+    const due = await ok<DueBatch>("GET", "/api/srs/due");
+    expect(due.items.flatMap((i) => i.cardIds)).toContain(cardId);
+
+    const { id } = (await start()).body;
+    const res = await h.json("POST", "/api/srs/review", {
+      cardId,
+      drillSessionId: null,
+      factSession: { id },
+      outcome: {
+        meanCredit: 1,
+        medianRtMs: 1200,
+        extraReplays: 0,
+        hintRung: 0,
+        revealed: false,
+        playedLevel: null,
+        meanAbsCents: null,
+      },
+    });
+    expect(res.status).toBe(200);
+  });
+});
+
 describe("idempotent writes (§5.2)", () => {
   test("a retried, raced or replayed attempt with one key counts once; a different body under it is a 409", async () => {
     const path = "/api/lessons/U01.L01/steps/S2/attempts";

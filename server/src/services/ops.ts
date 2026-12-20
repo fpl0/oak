@@ -12,6 +12,7 @@ import { tx } from "../db/index.ts";
 import { notFound } from "../errors.ts";
 import { LearnerTime, type ServiceContext } from "./context.ts";
 import type { MasteryService } from "./mastery.ts";
+import type { SrsPort } from "./ports.ts";
 
 function median(xs: readonly number[]): number | null {
   if (xs.length === 0) return null;
@@ -119,6 +120,7 @@ export class OpsService {
   constructor(
     private readonly ctx: ServiceContext,
     private readonly mastery: MasteryService,
+    private readonly srs: () => SrsPort | null,
   ) {
     this.time = new LearnerTime(ctx);
   }
@@ -146,28 +148,35 @@ export class OpsService {
    * the skills it touched are recomputed (no mastery evidence, no SRS rating, contracts §11.8).
    */
   addQa(body: QaReportCreate): QaReport {
-    return tx(this.ctx.repos.db, () => {
-      if (body.attemptId !== null) {
-        const a = this.ctx.repos.lessons.attempt(body.attemptId);
-        if (a === null) throw notFound(`attempt ${body.attemptId}`);
-        this.ctx.repos.lessons.markDisputed(a.id);
-        const sourceId = `${a.lessonId}/${a.exerciseId}#${a.id}`;
-        const skills = this.ctx.repos.mastery.removeEvidenceOf(
-          ["step", "retry", "predict", "rubric-rule"],
-          sourceId,
-        );
-        for (const s of skills) this.mastery.recompute(s);
-      }
-      const { attemptId: _a, ...rest } = body;
-      return this.ctx.repos.ops.addQa({
-        ...rest,
-        params: rest.params,
-        at: this.time.iso(),
-        contentVersion: this.ctx.content.contentVersion,
-        appVersion: this.ctx.appVersion,
-        status: "open",
+    try {
+      return tx(this.ctx.repos.db, () => {
+        if (body.attemptId !== null) {
+          const a = this.ctx.repos.lessons.attempt(body.attemptId);
+          if (a === null) throw notFound(`attempt ${body.attemptId}`);
+          this.ctx.repos.lessons.markDisputed(a.id);
+          if (!a.disputed) this.srs()?.disputeStep?.(a.id);
+          const sourceId = `${a.lessonId}/${a.exerciseId}#${a.id}`;
+          const skills = this.ctx.repos.mastery.removeEvidenceOf(
+            ["step", "retry", "predict", "rubric-rule"],
+            sourceId,
+          );
+          for (const s of skills) this.mastery.recompute(s);
+        }
+        const { attemptId: _a, ...rest } = body;
+        return this.ctx.repos.ops.addQa({
+          ...rest,
+          params: rest.params,
+          at: this.time.iso(),
+          contentVersion: this.ctx.content.contentVersion,
+          appVersion: this.ctx.appVersion,
+          status: "open",
+        });
       });
-    });
+    } catch (error) {
+      // Recomputing mastery may have read the uncommitted schedule before the report failed.
+      if (body.attemptId !== null) this.srs()?.invalidateRecall?.();
+      throw error;
+    }
   }
 
   qaList(): QaReport[] {

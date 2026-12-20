@@ -19,9 +19,17 @@ const { act } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { unitSongs } = await import("../../../content/unit-songs/index.ts");
 const { songViewOf } = await import("./model.ts");
-const { cellLook, headName, headText, headTexts, MIN_CUT, MIN_SECTION_PX, SongGrid } = await import(
-  "./SongGrid.tsx"
-);
+const {
+  cellLook,
+  headName,
+  headText,
+  headTexts,
+  MIN_CUT,
+  MIN_FULL_SECTION_PX,
+  MIN_SECTION_PX,
+  sectionTracks,
+  SongGrid,
+} = await import("./SongGrid.tsx");
 const { ringTonesOf } = await import("./SongCover.tsx");
 const { SongStrip } = await import("../lesson/song-make-ui.tsx");
 const { songPartTones } = await import("./part-tones.ts");
@@ -57,7 +65,7 @@ const one = (sel: string) => {
 
 describe("section headers", () => {
   const verse = { label: "Verse", letter: "B", startBar: 4 };
-  test("a wide column shows the name and the start bar; a narrower one drops the bar, then shows the letter", () => {
+  test("a wide column shows the name and the start bar; a narrower one drops the bar, then uses a clean abbreviation", () => {
     expect(headText(verse, 120, { showBars: true })).toMatchObject({
       text: "Verse",
       bars: true,
@@ -65,30 +73,59 @@ describe("section headers", () => {
     });
     expect(headText(verse, 52, { showBars: true })).toMatchObject({ text: "Verse", bars: false });
     const narrow = headText(verse, 30, { showBars: true, looping: true });
-    expect(narrow).toMatchObject({ text: "B", letterForName: true, bars: false });
-    // The letter is said with the name, so the visible text is part of the accessible name.
-    expect(headName(verse, narrow)).toBe("Verse (B)");
+    expect(narrow).toMatchObject({ text: "Vrs", form: "abbrev", letterForName: true, bars: false });
+    expect(headName(verse, narrow)).toBe("Verse");
   });
-  test("the letter is never hidden, however narrow the column; it loses its padding instead", () => {
+  test("the letter is never hidden when form terms are not unlocked; it loses its padding instead", () => {
     const stop = { label: "C", letter: "C", startBar: 12 };
     expect(headText(stop, 14)).toMatchObject({ text: "C", tight: true, icon: false, bars: false });
     expect(headName(stop, headText(stop, 14))).toBe("C");
     expect(headText(stop, 14, { compact: true }).text).toBe("C");
   });
-  test("a name that does not fit is cut short with an ellipsis while about three characters fit", () => {
+  test("named sections use clean readable abbreviations instead of awkward mid-word clips or single letters", () => {
     const bridge = { label: "Bridge", letter: "C", startBar: 16 };
-    // Whole in the smaller type first, then cut ("Bri…"), and only then the letter.
     expect(headText(bridge, 48)).toMatchObject({ text: "Bridge", form: "label", small: true });
-    expect(headText(bridge, 34)).toMatchObject({ text: "Bri…", form: "cut", letterForName: true });
-    // As much of the name as fits.
-    expect(headText(bridge, 39).text).toBe("Brid…");
+    expect(headText(bridge, 34)).toMatchObject({ text: "Br", form: "abbrev", letterForName: true });
     expect(headName(bridge, headText(bridge, 34))).toBe("Bridge");
-    expect(headText(bridge, 20)).toMatchObject({ text: "C", form: "letter" });
-    // A start bar comes only after a whole label, after a hairline, never after a letter that stands for a name.
+    expect(headText(bridge, 20)).toMatchObject({ text: "Br", form: "abbrev", letterForName: true });
+    // A start bar comes only after a whole label, after a hairline, never after an abbreviation.
     expect(headText(bridge, 120, { showBars: true }).bars).toBe(true);
     expect(headText(bridge, 34, { showBars: true }).bars).toBe(false);
+
+    // All musical section names get clean abbreviations when full names don't fit (never "Bri…", "Ball…", "Intrc", or single letters).
+    const expected: Record<string, string> = {
+      Intro: "Int",
+      Verse: "Vrs",
+      "Pre-chorus": "Pre",
+      Chorus: "Ch",
+      Bridge: "Br",
+      Break: "Brk",
+      Vamp: "Vmp",
+      Ballad: "Bal",
+      Solo: "Sol",
+      Outro: "Out",
+      End: "End",
+      Turn: "Trn",
+    };
+    for (const [label, abbrev] of Object.entries(expected)) {
+      const h = headText({ label, letter: "Z", startBar: 0 }, 24, { compact: true });
+      expect(h.text, label).toBe(abbrev);
+      expect(h.form, label).not.toBe("letter");
+      expect(h.form, label).not.toBe("cut");
+    }
+    // Intro keeps its full label when the column is wide enough.
+    expect(headText({ label: "Intro", letter: "A", startBar: 0 }, 40, { compact: true })).toMatchObject({
+      text: "Intro",
+      form: "label",
+    });
+
+    // An unlisted custom name still falls back to a clean ellipsis cut before its letter.
+    const custom = { label: "Interlude", letter: "G", startBar: 20 };
+    expect(headText(custom, 39)).toMatchObject({ text: "Inte…", form: "cut", letterForName: true });
+    expect(headText(custom, 20)).toMatchObject({ text: "G", form: "letter", letterForName: true });
+    expect(headName(custom, headText(custom, 20))).toBe("Interlude (G)");
   });
-  test("two different sections never show the same text: Intro's letter gives way beside the jazz A section", () => {
+  test("two different sections never show the same text: Intro stays distinct beside the jazz A section", () => {
     const sections = [
       { label: "Intro", letter: "A", startBar: 0 },
       { label: "A", letter: "B", startBar: 4 },
@@ -96,14 +133,92 @@ describe("section headers", () => {
       { label: "Break", letter: "D", startBar: 16 },
     ];
     const texts = headTexts(sections, [14, 60, 39, 39]).map((h) => h.text);
-    expect(texts[0]).not.toBe("A");
-    expect(texts[0]?.startsWith("I")).toBe(true);
-    // Break and Bridge both start "Br": their cut forms keep enough to tell them apart.
+    expect(texts[0]).toBe("In");
+    expect(texts[1]).toBe("A");
+    expect(texts[2]).toBe("Br");
+    expect(texts[3]).toBe("Brk");
     expect(new Set(texts).size).toBe(4);
   });
   test("the loop icon shows only where it fits", () => {
     expect(headText(verse, 120, { looping: true }).icon).toBe(true);
     expect(headText(verse, 50, { looping: true })).toMatchObject({ text: "Verse", icon: false });
+  });
+  test("non-compact tracks use MIN_FULL_SECTION_PX (56px) and compact tracks use MIN_SECTION_PX (24px)", () => {
+    expect(MIN_FULL_SECTION_PX).toBe(56);
+    expect(MIN_SECTION_PX).toBe(24);
+    expect(sectionTracks([{ bars: 4 }, { bars: 8 }])).toBe("minmax(56px, 4fr) minmax(56px, 8fr)");
+    expect(sectionTracks([{ bars: 4 }, { bars: 8 }], true)).toBe("minmax(24px, 4fr) minmax(24px, 8fr)");
+    const pre = { label: "Pre-chorus", letter: "C", startBar: 8 };
+    expect(headText(pre, 56)).toMatchObject({ text: "Pre", form: "abbrev", letterForName: true });
+    const chorus = { label: "Chorus", letter: "D", startBar: 16 };
+    expect(headText(chorus, 36)).toMatchObject({ text: "Ch", form: "abbrev", letterForName: true });
+    // Many-section songs (e.g. J3's 18 sections) scale down the compact track floor so the whole song stays inside the sidebar.
+    const j3Tracks = sectionTracks(
+      Array.from({ length: 18 }, () => ({ bars: 4 })),
+      true,
+    );
+    const j3Mins = [...j3Tracks.matchAll(/minmax\((\d+)px/g)].map((m) => Number(m[1]));
+    expect(j3Mins).toHaveLength(18);
+    expect(j3Mins.reduce((a, b) => a + b, 0) + 17).toBeLessThanOrEqual(268);
+    expect(j3Mins.reduce((a, b) => a + b, 0) + 17 * 2).toBeLessThanOrEqual(268);
+
+    // Non-compact 18-section J3 also scales down to fit without horizontal overflow and gives 1-bar sections a smaller floor.
+    const j3 = unitSongs.find((s) => s.unit === "J3");
+    if (!j3) throw new Error("J3 unit song missing");
+    const j3FullTracks = sectionTracks(j3.sections, false);
+    const j3FullMins = [...j3FullTracks.matchAll(/minmax\((\d+)px/g)].map((m) => Number(m[1]));
+    expect(j3FullMins).toHaveLength(18);
+    // Total section min widths + 17*2px gaps fit comfortably inside FULL_FIT_PX (720px), leaving room for the part-name column in 837px.
+    expect(j3FullMins.reduce((a, b) => a + b, 0) + 17 * 2).toBeLessThanOrEqual(720);
+    // 1-bar sections (Break, End) get a smaller floor (<= 24px) than 4-bar sections so proportions stay readable.
+    const oneBarMins = j3.sections.flatMap((s, i) => (s.bars <= 1 ? [j3FullMins[i] as number] : []));
+    const fourBarMins = j3.sections.flatMap((s, i) => (s.bars > 1 ? [j3FullMins[i] as number] : []));
+    expect(Math.max(...oneBarMins)).toBeLessThanOrEqual(24);
+    expect(Math.min(...fourBarMins)).toBeGreaterThan(Math.max(...oneBarMins));
+    // Non-compact 1-bar columns use tight abbreviations ("Bk", "En") instead of mid-character clipping.
+    expect(headText({ label: "Break", letter: "E", startBar: 16 }, 22)).toMatchObject({
+      text: "Bk",
+      form: "abbrev",
+    });
+    expect(headText({ label: "End", letter: "R", startBar: 59 }, 22)).toMatchObject({
+      text: "En",
+      form: "abbrev",
+    });
+  });
+
+  test("narrow compact SongMaps avoid Verse truncation (U16) and Outro/End collisions (J3)", async () => {
+    // U16 9-section compact card: a ~31px Verse column falls back to Vrs (never claiming full "Verse" that CSS clips to "Ver..."),
+    // and an ultra-narrow (<20px) Verse column uses "Vr".
+    expect(headText({ label: "Verse", letter: "B", startBar: 4 }, 31, { compact: true })).toMatchObject({
+      text: "Vrs",
+      form: "abbrev",
+      tight: false,
+    });
+    expect(headText({ label: "Verse", letter: "B", startBar: 4 }, 18, { compact: true })).toMatchObject({
+      text: "Vr",
+      form: "abbrev",
+    });
+
+    // J3 18-section compact card: 13–15px Outro and End columns switch to 2-char abbreviations ("Ou", "En")
+    // and render with horizontal gap + padding so labels never touch into "OutEnd".
+    const j3 = unitSongs.find((s) => s.unit === "J3");
+    if (!j3) throw new Error("J3 unit song missing");
+    const j3View = songViewOf(j3, null, new Set(["term.form", "term.head"]));
+    const tightHeads = headTexts(
+      j3View.sections,
+      j3View.sections.map((s) => (s.bars === 1 ? 13 : 15)),
+      () => ({ compact: true }),
+    );
+    expect(tightHeads.at(-2)?.text).toBe("Ou");
+    expect(tightHeads.at(-1)?.text).toBe("En");
+
+    await render(<SongGrid view={j3View} compact />);
+    const gridEl = one('[data-testid="song-grid"] .grid');
+    expect(gridEl.className).toContain("gap-x-0.5");
+    // Overflow container suppresses stray vertical scrollbars and playhead stays flush within the grid height.
+    expect(gridEl.parentElement?.className).toContain("overflow-y-hidden");
+    expect(one('[data-testid="song-playhead"]').className).toContain("inset-y-0");
+    expect(one('[data-testid="song-playhead"]').className).not.toContain("-top-0.5");
   });
 });
 
@@ -150,9 +265,11 @@ describe("section headers on every unit song", () => {
                 expect(sec.label.startsWith(h.text.slice(0, -1)), where).toBe(true);
                 expect(h.text.length - 1, where).toBeGreaterThanOrEqual(MIN_CUT);
               }
-              // A letter (or the start of a name standing in for it) only where a cut name does not fit.
-              if (h.form === "letter" && sec.label !== sec.letter)
-                expect(widths[i] ?? 0, where).toBeLessThan(compact ? 34 : 38);
+              // Once section terms are unlocked, named sections never fall back to cryptic single letters or mid-word clips.
+              if (sec.label !== sec.letter) {
+                expect(h.form, where).not.toBe("letter");
+                expect(h.form, where).not.toBe("cut");
+              }
               // Two different sections never show the same text; a repeated section may.
               heads.forEach((o, j) => {
                 const other = view.sections[j];
@@ -217,6 +334,7 @@ describe("the grid and the Make strip", () => {
     const grid = new Map(keys.map((k) => [k, look(k)]));
     const gridLegend = all("[data-legend]").map((l) => l.textContent);
     await render(<SongStrip view={view} loop={null} onLoop={() => {}} />);
+    expect(one('[data-testid="song-strip"]').textContent).toContain("Your code plays in both D sections.");
     expect(new Map(keys.map((k) => [k, look(k)]))).toEqual(grid);
     expect(all("[data-legend]").map((l) => l.textContent)).toEqual(gridLegend);
     // Each row is named, and every section button shows at least its letter.
@@ -224,6 +342,8 @@ describe("the grid and the Make strip", () => {
       view.parts.map((p) => p.name),
     );
     expect(all("[data-section]").every((b) => (b.textContent ?? "").trim() !== "")).toBe(true);
+    // SongStrip wraps its grid in a horizontal scroll container so wide min-width columns never clip.
+    expect(one('[data-testid="song-strip"] .overflow-x-auto')).not.toBeNull();
   });
 
   test("the Yours swatch is striped in the colours of the parts that are yours, not one part's", async () => {
@@ -249,5 +369,27 @@ describe("the grid and the Make strip", () => {
     const names = all('[data-testid="song-part-name"]');
     expect(names.map((n) => n.getAttribute("title"))).toEqual(view.parts.map((p) => p.name));
     expect(names.every((n) => n.className.includes("line-clamp-2"))).toBe(true);
+  });
+
+  test("SongStrip expands the label column up to 144px and wraps long part names across two lines with title", async () => {
+    const longView = {
+      ...view,
+      parts: view.parts.map((p, i) =>
+        i === 0 ? { ...p, name: "Syncopated Percussion & Percussion Ensemble" } : p,
+      ),
+    };
+    await render(<SongStrip view={longView} loop={null} onLoop={() => {}} />);
+    const labels = all('[data-testid="song-strip-part"]');
+    expect(labels[0]?.getAttribute("title")).toBe("Syncopated Percussion & Percussion Ensemble");
+    expect(
+      labels.every(
+        (n) =>
+          n.className.includes("line-clamp-2") &&
+          n.className.includes("leading-tight") &&
+          n.className.includes("break-words"),
+      ),
+    ).toBe(true);
+    const row = one('[data-testid="song-strip"] [data-part]');
+    expect(row.getAttribute("style")).toContain("144px");
   });
 });

@@ -1,15 +1,15 @@
 {/* U17.L02 Truck-Driver & Direct Modulation: prose only, one <Step> per step of lesson.ts. Code lives in lesson.ts. */}
 
 <Step id="S1">
-Last lesson a chord both keys share led the music into its new key. Pop records often skip the door. You know this from the last minute of many of them: the chorus has been sung, and it comes round once more.
+The same chorus can come back in a new key even when no chord prepares the change.
 
 <Example id="hook" views="code,roll" autoplay />
 
-<OnPass>At bar 9 everything moved up a whole step at once. The same chorus a step higher feels bigger, though not one note of it is new.</OnPass>
+<OnPass>At bar 9 the tune and bass both rise a whole step. The chords change names and the tune keeps its shape. A last bar on D lets you hear where the music settles.</OnPass>
 </Step>
 
 <Step id="S2">
-Here is the chorus tune alone. Read its `.scale()` first.
+Here is the chorus tune alone. Count from zero in each scale.
 
 <Predict exercise="two-keys-one-tune" />
 </Step>
@@ -19,7 +19,7 @@ The whole chorus, twice. The bass and the tune are written once, in numbers, and
 
 <Example id="chorus-lift" views="code,roll" />
 
-<OnPass>C G Am F, then D A Bm G. Every chord, every bass note and every note of the tune rose two half steps, with no chord in between to prepare it. A key change that arrives without warning is a **direct modulation**. When it lifts a last chorus by a half step or a whole step, players call it the truck-driver's gear change. In the code the numbers did not move; the key did.</OnPass>
+<OnPass>C G Am F, then D A Bm G. Every chord, every bass note and every note of the tune rose two half steps, with no chord in between to prepare it. Moving straight into a new key without a connecting chord is a **direct modulation**. A drum fill can still warn you it’s coming. When it lifts a last chorus by a half step or a whole step, players call it the truck-driver's gear change. In the code the numbers did not move; the key did.</OnPass>
 </Step>
 
 <Step id="S4">
@@ -35,25 +35,27 @@ A whole step is the wide lift; some songs take the narrow one. Hear both before 
 
 <Choice exercise="half-step-or-whole-step" />
 
-<OnPass>Card 2: C to D♭, a half step. Card 1 is the whole step you wrote. The half step is the smaller jump but the stranger one: D♭ major shares only two notes with C major, F and C, where D major shares five.</OnPass>
+<OnPass>Card 2 rises a half step from C to D♭. Card 1 rises a whole step to D. The smaller lift changes more notes in the scale. D♭ major shares only F and C with C major, while D major shares five notes.</OnPass>
 </Step>
 
 <Step id="S6">
-Now the song from the start of this lesson, in sections. A key plan counts the bars of the whole song. A section inside `arrange()` starts again from its own first bar each time it plays, so a plan written inside a section would never reach its second key.
+Here are the opening twelve bars, without the final chord. Each chorus starts its own count inside `arrange()`. Where could you put a key plan that counts all twelve bars?
 
 <Editor exercise="after-arrange" />
 
-<OnPass>Bare numbers inside the sections, one key plan after `arrange()`: `<C4:major!8 D4:major!4>`, eight bars of C and four of D. The chords cannot follow a plan, because a chord name is not a number. That is why the lifted chorus has its own section, `chordsChorus2`, with every name moved up.</OnPass>
+<OnPass>Keep the numbers inside each section and put `.scale()` after `arrange()`. Now `<C4:major!8 D4:major!4>` reaches D at bar 9. For chords written by name, write the new names in a separate chorus.</OnPass>
 </Step>
 
 <Step id="S7">
-Your twelve bars sit in C, and `chordsChorus2` is still a copy of the chorus. In your song, your verse and chorus play its first verse and chorus, and your lifted chorus its last chorus, in D, as Oak's last chorus already is. A lift is also a good moment for a new part to come in, the way parts have entered your arrangements since Arranging in Code. Once the lift works, try a new chorus tune, strings on a `pad:` line for the lift, or more sections.
+Sing the first three notes of the chorus at bar 5. At bar 9 they come back at the same height. Imagine singing them a whole step higher before you change the code.
+
+Your verse and first chorus follow the intro. The chorus comes back in D just before the outro. Once it works, try writing your own tune for both choruses or bring in strings on a `pad:` line just for the lift.
 
 <Make exercise="your-last-chorus" />
 
 <CanDo id="cd.code.key-lift" />
 
-A song of yours can now change key in two ways: through a door, or with a lift that needs none. In code, one key plan after `arrange()` carries every line written in numbers. Next: hearing a song change key, and telling a lift from a move through a shared chord.
+Try each part on its own across the change. A key plan after `arrange()` controls the numbers in that pattern. Check the plan on each separate line and the names of the chords. Next you’ll listen for a direct lift or a change through a shared chord.
 
 <Recap />
 </Step>

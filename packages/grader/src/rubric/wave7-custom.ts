@@ -21,12 +21,16 @@ import {
   METERS,
   metricWeights,
   parseChordSymbol,
+  SEVENTH_CORE,
   toLeadSheet,
   twoFiveTarget,
 } from "@oak/theory";
+import { extendedBars, melodyGap } from "../analyze/capstone-parts.ts";
 import type { ChordSlot } from "../analyze/chords.ts";
-import { mod12, pitched } from "../analyze/events.ts";
-import { selectTrack } from "../analyze/tracks.ts";
+import { inCycles, locAt, mod12, pitched, ratKey } from "../analyze/events.ts";
+import { melodyLine } from "../analyze/melody.ts";
+import { swingRatio } from "../analyze/swing.ts";
+import { selectTrack, tracksOfRole } from "../analyze/tracks.ts";
 import {
   barPeriodOf,
   claveAlignmentView,
@@ -34,7 +38,6 @@ import {
   compareIdioms,
   contrafactView,
   counterMelodyView,
-  feelView,
   governingSlot,
   groupingView,
   hemiolaView,
@@ -57,6 +60,20 @@ import { placeText, withAlsoUses } from "./corrections-rules.ts";
 import { scopeToSection } from "./wave5-rules.ts";
 
 // --- params and words --------------------------------------------------------------------------------------------
+
+const ROLE_NAMES = new Set(["drums", "bass", "chords", "melody"]);
+function setTrackEvents(target: Normalized, ref: string, events: NEvent[]): void {
+  if (ref.startsWith("@")) {
+    const role = ref.slice(1);
+    if (ROLE_NAMES.has(role)) {
+      for (const t of tracksOfRole(target, role as "drums" | "bass" | "chords" | "melody")) {
+        target.byTrack[t] = events.filter((e) => e.track === t);
+      }
+      return;
+    }
+  }
+  target.byTrack[ref] = events;
+}
 
 const num = (p: Record<string, unknown>, k: string, d: number): number =>
   typeof p[k] === "number" && Number.isFinite(p[k]) ? (p[k] as number) : d;
@@ -101,11 +118,9 @@ const barsOf = (n: Normalized, ctx: RubricContext): number =>
   );
 const chordOfSlot = (s: ChordSlot): ChordId | null =>
   s.chord ?? (s.symbol ? parseChordSymbol(s.symbol) : null);
-const slotAtNum = (slots: readonly ChordSlot[], t: number): ChordSlot | undefined =>
-  slots.find((s) => R.toNum(s.span[0]) <= t + EPS && t + EPS < R.toNum(s.span[1]));
 
 const chordName = (c: ChordId): string => toLeadSheet(c);
-const isStructural = (e: NEvent, meter: MeterId, all: boolean): boolean => {
+export const isStructural = (e: NEvent, meter: MeterId, all: boolean): boolean => {
   if (all) return true;
   const beat = 1 / METERS[meter].unitsPerBar;
   const v = at(e) / beat;
@@ -209,6 +224,7 @@ const CORE: Record<string, string> = {
   maj9: "maj7",
   "maj7#11": "maj7",
   maj: "maj7",
+  add9: "maj7",
   "7": "7",
   "9": "7",
   "13": "7",
@@ -229,20 +245,42 @@ const CORE: Record<string, string> = {
   mMaj7: "mMaj7",
   "7sus4": "7sus4",
   sus4: "7sus4",
+  sus2: "sus2",
 };
+const EXTRA_TENSIONS: Readonly<
+  Record<string, { chordTones: readonly number[]; tensions: readonly number[]; avoid: readonly number[] }>
+> = {
+  sus2: { chordTones: [0, 2, 7, 10, 11], tensions: [5, 6, 9], avoid: [3] },
+};
+function tensionTable(c: ChordId) {
+  const core = CORE[c.quality] ?? "";
+  return AVAILABLE_TENSIONS[core as keyof typeof AVAILABLE_TENSIONS] ?? EXTRA_TENSIONS[core];
+}
+function avoidReason(midi: number, c: ChordId): string {
+  const rel = mod12(midi - c.rootPc);
+  const core = CORE[c.quality] ?? "";
+  const table = tensionTable(c);
+  const tones = table?.chordTones ?? chordPcs(c).map((x) => mod12(x - c.rootPc));
+  if (tones.some((t) => mod12(rel - t) === 1)) return "clashes: it sits a half step above a chord tone";
+  if (core === "7sus4" && rel === 4) return "clashes with the suspended 4th";
+  if (core === "7alt") return "clashes with the altered tensions";
+  return "clashes against the chord";
+}
 function noteOver(midi: number, c: ChordId): { fine: boolean; role: string; avoid: boolean } {
   const rel = mod12(midi - c.rootPc);
-  const table = AVAILABLE_TENSIONS[(CORE[c.quality] ?? "") as keyof typeof AVAILABLE_TENSIONS];
+  const table = tensionTable(c);
   const own = new Set(chordPcs(c).map((x) => mod12(x - c.rootPc)));
-  if (own.has(rel) && c.quality !== "7alt") return { fine: true, role: "chord tone", avoid: false };
-  if (!table) return { fine: own.has(rel), role: own.has(rel) ? "chord tone" : "outside", avoid: false };
-  if (table.chordTones.includes(rel)) return { fine: true, role: "chord tone", avoid: false };
-  if (table.tensions.includes(rel)) return { fine: true, role: "tension", avoid: false };
-  return {
-    fine: false,
-    role: table.avoid.includes(rel) ? "avoid" : "outside",
-    avoid: table.avoid.includes(rel),
-  };
+  if (table) {
+    if (table.chordTones.includes(rel)) return { fine: true, role: "chord tone", avoid: false };
+    if (table.tensions.includes(rel)) return { fine: true, role: "tension", avoid: false };
+    if (own.has(rel) && c.quality !== "7alt") return { fine: true, role: "chord tone", avoid: false };
+    return {
+      fine: false,
+      role: table.avoid.includes(rel) ? "avoid" : "outside",
+      avoid: table.avoid.includes(rel),
+    };
+  }
+  return { fine: own.has(rel), role: own.has(rel) ? "chord tone" : "outside", avoid: false };
 }
 /**
  * `allowed-tensions` (J2.L03, J5.L04, JC4): the MELODY against the chords. Of its structural notes (on a beat, or
@@ -287,13 +325,11 @@ const allowedTensions: CorrectionRule = (n, ctx, p) => {
         detail: `${pct(ratio)} of the tune's long or on-beat notes sit well on their chord; at least ${pct(min)}${
           bad
             ? `. ${placeText(bad.e.onset, ctx)}: ${noteName(bad.e.midi, key)} over ${chordName(bad.c)} ${
-                bad.r.avoid
-                  ? "clashes: it sits a half step above a chord tone"
-                  : "is outside the chord and its tensions"
+                bad.r.avoid ? avoidReason(bad.e.midi, bad.c) : "is outside the chord and its tensions"
               }`
             : ""
         }`,
-        ...(bad ? { where: { bar: R.floor(bad.e.onset) + 1, track: melRef.replace(/^@/, "") } } : {}),
+        ...(bad ? { where: locAt(bad.e.onset, ctx, { track: melRef.replace(/^@/, "") }) } : {}),
       };
 };
 
@@ -303,9 +339,29 @@ const PC = ["C", "D♭", "D", "E♭", "E", "F", "G♭", "G", "A♭", "A", "B♭"
  * below the V, whether or not its I arrives. Counts the distinct target keys.
  */
 const iiVChain: CorrectionRule = (n, _ctx, p) => {
-  const slots = slotsFor(n, typeof p.harmony === "string" ? (p.harmony as string) : undefined);
+  const solo = p.majorSolo === true;
+  const slots = slotsFor(n, typeof p.harmony === "string" ? p.harmony : undefined);
+  if (solo) {
+    // The J1 solo lasts eight bars. Sounding two entries of a four-bar loop is fine.
+    // Names on a rootNotes line alone give no evidence of piano accompaniment.
+    const bass = pitched(selectTrack(n, "@bass")).filter((e) => !e.drum);
+    for (const start of [0, 4]) {
+      const comp = slots.some(
+        (s) => R.floor(s.span[0]) >= start && R.floor(s.span[0]) < start + 4 && s.midis.length >= 2,
+      );
+      if (!comp || !inCycles(bass, start, start + 4).length) {
+        const track = comp ? "bass" : "chords";
+        return {
+          ok: false,
+          detail: `Listen to bars ${start + 1}–${start + 4}. Bring the ${track} in alongside the ${comp ? "chords" : "bass"}`,
+          where: { bar: start + 1, track },
+        };
+      }
+    }
+  }
   const chords: { c: ChordId; bar: number }[] = [];
   for (const s of slots) {
+    if (solo && (s.midis.length < 2 || R.floor(s.span[0]) >= 8)) continue;
     const c = chordOfSlot(s);
     if (!c) continue;
     const last = chords[chords.length - 1];
@@ -313,12 +369,20 @@ const iiVChain: CorrectionRule = (n, _ctx, p) => {
     chords.push({ c, bar: R.floor(s.span[0]) + 1 });
   }
   const pairs: { bar: number; key: string; resolved: boolean }[] = [];
-  for (let i = 0; i + 1 < chords.length; i++) {
+  for (let i = 0; i < chords.length - (solo ? 0 : 1); i++) {
     const a = chords[i] as { c: ChordId; bar: number };
-    const b = chords[i + 1] as { c: ChordId; bar: number };
+    const b = chords[(i + 1) % chords.length] as { c: ChordId; bar: number };
     const t = twoFiveTarget(a.c, b.c);
     if (!t) continue;
-    const next = chords[i + 2]?.c;
+    const next = chords[solo ? (i + 2) % chords.length : i + 2]?.c;
+    if (
+      solo &&
+      (t.mode !== "major" ||
+        !next ||
+        next.rootPc !== t.tonicPc ||
+        !["maj", "maj7", "6"].includes(SEVENTH_CORE[next.quality]))
+    )
+      continue;
     pairs.push({
       bar: a.bar,
       key: `${PC[t.tonicPc]} ${t.mode}`,
@@ -340,7 +404,9 @@ const iiVChain: CorrectionRule = (n, _ctx, p) => {
     detail: ok
       ? `${plural(pairs.length, "ii–V")} into ${plural(keys.length, "key")}: ${keys.join(", ")}`
       : pairs.length === 0
-        ? "no ii–V yet: a minor seventh chord, then a dominant seventh a 4th above it"
+        ? solo
+          ? "Sing the landing. Try a minor seventh on 2, a dominant seventh on 5, then a major chord on 1. Does it settle there?"
+          : "no ii–V yet: a minor seventh chord, then a dominant seventh a 4th above it"
         : keys.length < minKeys
           ? `${plural(pairs.length, "ii–V")} aiming at ${plural(keys.length, "key")} (${keys.join(", ")}); the brief asks for ${minKeys} different keys`
           : pairs.length < minPairs
@@ -374,13 +440,20 @@ const voicingShape: CorrectionRule = (n, ctx, p) => {
       target: 1,
       detail: `no chords to read in ${trackWord(ref)}: give each bar its chord`,
     };
-  if (v.some((x) => x.dictionary))
+  if (v.some((x) => x.dictionary)) {
+    const subject =
+      ref === "*"
+        ? "Your lines are"
+        : ref.startsWith("@")
+          ? `The ${ref.slice(1)} track is`
+          : `The ${trackWord(ref)} track is`;
     return {
       ok: false,
       value: 0,
       target: 1,
-      detail: `${trackWord(ref)} is voiced by the dictionary, so the shape is not yours: write the notes of each chord yourself`,
+      detail: `${subject} voiced by the dictionary, so the shape is not yours: write the notes of each chord yourself`,
     };
+  }
   const judged = v.map((x) => {
     const c = parseChordSymbol(x.chord) as ChordId;
     const shape = voicingShapeOf(x.midis, voicedChordOf(c));
@@ -391,6 +464,27 @@ const voicingShape: CorrectionRule = (n, ctx, p) => {
   const min = num(p, "minRatio", 1);
   const bad = judged.find((j) => !j.ok);
   const want = shapes.map((s) => SHAPE_WORDS[s] ?? s).join(" or ");
+  // Repeated stabs in one bar and another pass through the same bar are both welcome.
+  // Neither is evidence that the player can voice a different part of the chart.
+  const minBars = num(p, "minBars", 0);
+  if (minBars > 0 && ratio >= min - EPS) {
+    const period = changes?.length || Math.max(minBars, barsOf(n, ctx));
+    const covered = new Set(judged.filter((j) => j.ok).map(({ x }) => ((x.bar - 1) % period) + 1));
+    if (covered.size < minBars) {
+      let bar = 1;
+      while (covered.has(bar)) bar++;
+      const symbol = changes?.[bar - 1];
+      const chord = symbol ? parseChordSymbol(symbol) : null;
+      const name = chord ? ` (${chordName(chord)})` : "";
+      return {
+        ok: false,
+        value: covered.size,
+        target: minBars,
+        detail: `You have ${want} in ${covered.size} of the ${period} chart bars. Play one in at least ${minBars} different bars. Try bar ${bar}${name} next. Offbeats count too.`,
+        where: { bar },
+      };
+    }
+  }
   return ratio >= min - EPS
     ? { ok: true, value: ratio, target: min, detail: `${pct(ratio)} of the chords are ${want}` }
     : {
@@ -467,7 +561,64 @@ function melodyKept(
   if (extra[0]) first ??= { at: extra[0].onset, text: `${noteName(extra[0].midi, key)} is not in the tune` };
   return { matched, total: want.length + extra.length, first };
 }
-/** `song-melody-kept` (JC4, J4.L04, CF-T.S4, AC1): the melody is the song's own, note for note. */
+/** In an arrangement a phrase can begin in the pickup, move to the bridge or
+ * pass to another instrument. Compare its consecutive attacks on the top line.
+ * The timing is relative to the first note, so an intro never changes the test.
+ * A held note, a gap or a new answer after the quote is the player's choice. */
+function melodyQuote(
+  n: Normalized,
+  ctx: RubricContext,
+  ref: string,
+  mode: string,
+  count: number,
+): CorrectionEval {
+  const units = METERS[ctx.meter].unitsPerBar;
+  const beat = (note: Pick<NEvent, "onset">) => {
+    const t = at(note) * units;
+    const place = t - Math.floor(t);
+    // Read a swung eighth as the same offbeat. Preserve dotted rhythms.
+    return place > 0.5 && place < 0.75 - EPS ? Math.floor(t) + 0.5 : t;
+  };
+  const bars = Math.min(ctx.totalBars ?? Infinity, ctx.bars ?? Infinity);
+  const line = melodyLine(selectTrack(n, ref).filter((e) => !e.drum && e.gain > 0 && at(e) < bars));
+  const tune = ctx.songMelody ?? [];
+  let best = 0;
+  for (let i = 0; i + count <= tune.length; i++) {
+    const first = tune[i];
+    if (!first || !tune.slice(i + 1, i + count).some((x) => x.midi !== first.midi)) continue;
+    for (let j = 0; j < line.length; j++) {
+      const entry = line[j];
+      if (!entry) continue;
+      const shift = mode === "key-relative" ? entry.midi - first.midi : 0;
+      let matched = 0;
+      while (matched < count) {
+        const want = tune[i + matched];
+        const got = line[j + matched];
+        if (!want || !got) break;
+        const diff = got.midi - want.midi - shift;
+        if (mode === "pitch-class" ? mod12(diff) !== 0 : diff !== 0) break;
+        if (Math.abs(beat(got) - beat(entry) - (beat(want) - beat(first))) >= 1 / 8 - EPS) break;
+        matched++;
+      }
+      if (matched === count)
+        return {
+          ok: true,
+          value: count,
+          target: count,
+          detail: `Your tune brings back ${count} notes of the song in bar ${R.floor(entry.onset) + 1}.`,
+        };
+      best = Math.max(best, matched);
+    }
+  }
+  return {
+    ok: false,
+    value: best,
+    target: count,
+    detail: `Listen to your transcription. Pick ${count} notes in a row that change pitch. Tap where each starts, then play that phrase on \`mel\`. You can move it and answer it in your own way.`,
+  };
+}
+
+/** `song-melody-kept` (JC4, J4.L04, AC1) also accepts a short quotation when explicitly requested (CF-T.S4). */
 const songMelodyKept: CorrectionRule = (n, ctx, p) => {
   const melRef = str(p, "melody", "@melody");
   if (!ctx.songMelody || ctx.songMelody.length === 0)
@@ -478,7 +629,10 @@ const songMelodyKept: CorrectionRule = (n, ctx, p) => {
       detail: "the song's melody is not available to compare with: pick the song in the brief first",
     };
   if (pitched(selectTrack(n, melRef)).length === 0) return nothing(melRef);
-  const k = melodyKept(n, ctx, melRef, str(p, "pitch", "absolute"));
+  const quote = Math.round(num(p, "quoteNotes", 0));
+  const mode = str(p, "pitch", "absolute");
+  if (quote >= 2) return melodyQuote(n, ctx, melRef, mode, quote);
+  const k = melodyKept(n, ctx, melRef, mode);
   if (!k)
     return {
       ok: false,
@@ -502,7 +656,7 @@ const songMelodyKept: CorrectionRule = (n, ctx, p) => {
         detail: `${pct(ratio)} of the song's tune is kept; ${min >= 1 ? "all of it" : `at least ${pct(min)}`}${
           k.first ? `. ${placeText(k.first.at, ctx)}: ${k.first.text}` : ""
         }. The tune stays as the song has it`,
-        ...(k.first ? { where: { bar: R.floor(k.first.at) + 1, track: melRef.replace(/^@/, "") } } : {}),
+        ...(k.first ? { where: locAt(k.first.at, ctx, { track: melRef.replace(/^@/, "") }) } : {}),
       };
 };
 /** The song's changes, one symbol a bar (the first chord of each bar of `songForm`). */
@@ -553,12 +707,18 @@ const contrafact: CorrectionRule = (n, ctx, p) => {
   if (changes.length === 0)
     return { ok: false, detail: "no changes to compare with: the brief names the song's changes" };
   if (pitched(selectTrack(n, melRef)).length === 0) return nothing(melRef);
+  const bars = Math.min(ctx.totalBars ?? barsOf(n, ctx), ctx.bars ?? Number.POSITIVE_INFINITY);
+  const minBars = num(p, "minBars", 0);
+  if (minBars > 0) {
+    const gap = melodyGap(n, bars, { minBars, perBars: num(p, "perBars", bars) }, melRef);
+    if (gap) return gap;
+  }
   // The song's own head when the host has it; else the stand-in the brief names (the head the course taught).
   const standIn = ctx.songMelody && ctx.songMelody.length > 0 ? null : standInModel(p);
   const model = ctx.songMelody && ctx.songMelody.length > 0 ? ctx.songMelody : (standIn?.notes ?? null);
   const v = contrafactView(n, {
     meter: ctx.meter,
-    bars: barsOf(n, ctx),
+    bars,
     changes,
     ...(model ? { model } : {}),
     melody: melRef,
@@ -601,42 +761,15 @@ const contrafact: CorrectionRule = (n, ctx, p) => {
       };
 };
 
-/** Whether a chord carries a 9th, 11th or 13th: from its symbol, or from its notes over the bass's root. */
-function extended(s: ChordSlot): boolean {
-  if (s.symbol) {
-    const c = parseChordSymbol(s.symbol);
-    if (c && /9|11|13|alt|69/.test(c.quality)) return true;
-    if (c) return false;
-  }
-  const root = s.bassMidi ?? s.midis[0];
-  if (root === undefined) return false;
-  const rels = new Set(s.midis.map((m) => mod12(m - root)));
-  const has3 = rels.has(3) || rels.has(4);
-  const has7 = rels.has(10) || rels.has(11);
-  return (
-    (rels.has(2) && (has3 || has7)) ||
-    (rels.has(5) && rels.has(3) && has7) ||
-    (rels.has(9) && has7 && rels.has(4))
-  );
-}
 /** `extended-share` (AC2): the share of bars whose chord carries a 9th, 11th or 13th. */
 const extendedShare: CorrectionRule = (n, ctx, p) => {
   const ref = str(p, "harmony", "@chords");
   const own = selectTrack(n, ref);
   if (own.length === 0) return nothing(ref);
-  const slots = slotsFor(n, ref);
-  const bars = barsOf(n, ctx);
-  let ext = 0;
-  let judged = 0;
-  let firstPlain: number | null = null;
-  for (let b = 0; b < bars; b++) {
-    const s = slotAtNum(slots, b);
-    if (!s) continue;
-    judged++;
-    if (extended(s)) ext++;
-    else firstPlain ??= b + 1;
-  }
-  const ratio = judged ? ext / judged : 0;
+  const bars = Math.max(1, Math.min(ctx.totalBars ?? barsOf(n, ctx), ctx.bars ?? Number.POSITIVE_INFINITY));
+  const colours = extendedBars(n, bars, ref);
+  const ratio = colours.filter(Boolean).length / bars;
+  const firstPlain = colours.indexOf(false) + 1;
   const min = num(p, "minRatio", 0.6);
   return ratio >= min - EPS
     ? { ok: true, value: ratio, target: min, detail: `${pct(ratio)} of the bars carry a 9th, 11th or 13th` }
@@ -644,22 +777,59 @@ const extendedShare: CorrectionRule = (n, ctx, p) => {
         ok: false,
         value: ratio,
         target: min,
-        detail: `${pct(ratio)} of the bars carry a 9th, 11th or 13th; at least ${pct(min)}${firstPlain ? ` (bar ${firstPlain} is a plain chord)` : ""}`,
+        detail: `${pct(ratio)} of the bars carry a 9th, 11th or 13th; at least ${pct(min)}${firstPlain ? `. Listen to bar ${firstPlain} and try adding a colour note to the chord there` : ""}`,
         ...(firstPlain ? { where: { bar: firstPlain } } : {}),
       };
 };
 
 /** The scale a melody note is read against over a chord (`chord-scale-fit`): m7 Dorian, 7 Mixolydian, … */
-function scalesFor(c: ChordId, key: KeySpec | null, next: ChordId | null): ChordScaleId[] {
+export function scalesFor(c: ChordId, key: KeySpec | null, next: ChordId | null): ChordScaleId[] {
   const core = CORE[c.quality] ?? "";
+  if (c.quality === "maj7#11") return ["lydian"];
   if (core === "maj7" || core === "6") return ["ionian", "lydian"];
-  if (core === "m7" || core === "m6") return ["dorian"];
-  if (core === "7" && c.quality === "7") return ["mixolydian"];
+  if (core === "m6" || core === "mMaj7") return ["melodic-minor", "dorian"];
+  if (core === "m7") {
+    const out: ChordScaleId[] = ["dorian"];
+    if (key) {
+      const keyPc = parseChordSymbol(key.tonic)?.rootPc ?? null;
+      const deg = keyPc === null ? null : mod12(c.rootPc - keyPc);
+      const mode: string = key.mode;
+      if (mode === "minor" || mode === "aeolian" || mode === "harmonic minor" || mode === "melodic minor") {
+        if (deg === 0 || deg === 5) out.push("aeolian");
+        if (deg === 7) out.push("phrygian");
+      } else {
+        if (deg === 4) out.push("phrygian");
+        if (deg === 9) out.push("aeolian");
+      }
+    }
+    return out;
+  }
+  if (core === "7" && (c.quality === "7" || c.quality === "9" || c.quality === "13")) {
+    const out: ChordScaleId[] = ["mixolydian"];
+    const nextCore = next ? (CORE[next.quality] ?? "") : "";
+    const toMinor = nextCore === "m7" || nextCore === "m6" || nextCore === "mMaj7" || nextCore === "m7b5";
+    const toDom = nextCore === "7" || nextCore === "7alt";
+    if (toMinor) out.push("phrygian-dominant", "altered");
+    else if (toDom) out.push("lydian-dominant", "altered");
+    if (key) {
+      const keyPc = parseChordSymbol(key.tonic)?.rootPc ?? null;
+      const deg = keyPc === null ? null : mod12(c.rootPc - keyPc);
+      // Non-V dominants in the key (e.g. ♭II7 tritone sub, IV7, ♭VII7, II7) take Lydian dominant.
+      if (
+        deg !== null &&
+        deg !== 7 &&
+        !out.includes("lydian-dominant") &&
+        (!next || mod12(c.rootPc - next.rootPc) !== 7 || next.rootPc !== keyPc)
+      )
+        out.push("lydian-dominant");
+    }
+    return out;
+  }
   if (core === "m7b5") return ["locrian", "locrian-nat2"];
   if (core === "7alt") return ["altered"];
   if (core === "dim7") return ["whole-half"];
   const s = chordScales(c, { ...(key ? { key } : {}), ...(next ? { next } : {}) });
-  return s.length > 0 ? [s[0] as ChordScaleId] : [];
+  return s.length > 0 ? s : [];
 }
 /** `chord-scale-fit` (J2.L04): the melody's structural notes over each chord belong to that chord's scale. */
 const chordScaleFit: CorrectionRule = (n, ctx, p) => {
@@ -671,11 +841,11 @@ const chordScaleFit: CorrectionRule = (n, ctx, p) => {
   const judged: { e: NEvent & { midi: number }; c: ChordId; ok: boolean; scale: string }[] = [];
   for (const e of mel) {
     if (!isStructural(e, ctx.meter, false)) continue;
-    const i = slots.findIndex((s) => R.toNum(s.span[0]) <= at(e) + EPS && at(e) + EPS < R.toNum(s.span[1]));
-    const s = slots[i];
+    const s = governingSlot(slots, at(e));
     const c = s ? chordOfSlot(s) : null;
     if (!c) continue;
-    const next = slots[i + 1] ? chordOfSlot(slots[i + 1] as ChordSlot) : null;
+    const i = s ? slots.indexOf(s) : -1;
+    const next = i >= 0 && slots[i + 1] ? chordOfSlot(slots[i + 1] as ChordSlot) : null;
     const scales = scalesFor(c, key, next);
     const rel = mod12(e.midi - c.rootPc);
     const ok = scales.some((sc) => (CHORD_SCALES[sc] as readonly number[]).some((x) => mod12(x) === rel));
@@ -702,7 +872,7 @@ const chordScaleFit: CorrectionRule = (n, ctx, p) => {
             ? `. ${placeText(bad.e.onset, ctx)}: ${noteName(bad.e.midi, key)} is not in the scale over ${chordName(bad.c)}`
             : ""
         }`,
-        ...(bad ? { where: { bar: R.floor(bad.e.onset) + 1 } } : {}),
+        ...(bad ? { where: locAt(bad.e.onset, ctx) } : {}),
       };
 };
 
@@ -719,9 +889,9 @@ const tensionsUsed: CorrectionRule = (n, ctx, p) => {
   const hits: NEvent[] = [];
   for (const e of mel) {
     if (!isStructural(e, ctx.meter, false)) continue;
-    const s = slotAtNum(slots, at(e));
+    const s = governingSlot(slots, at(e));
     const c = s ? chordOfSlot(s) : null;
-    if (c && wanted.has(mod12(e.midi - c.rootPc))) hits.push(e);
+    if (c && wanted.has(mod12(e.midi - c.rootPc)) && noteOver(e.midi, c).role === "tension") hits.push(e);
   }
   const min = num(p, "min", 2);
   const said = names.map((x) => x.replace("b", "♭").replace("#", "♯")).join(" or ");
@@ -747,12 +917,44 @@ const tensionsUsed: CorrectionRule = (n, ctx, p) => {
 
 const soundsOf = (x: Normalized): Set<string> =>
   new Set(x.all.map((e) => e.s ?? (e.midi !== null ? "triangle" : "")).filter((s) => s !== ""));
-const tuneOf = (x: Normalized, ref: string): number[] => {
-  const mel = pitched(selectTrack(x, ref)).sort((a, b) => R.cmp(a.onset, b.onset) || b.midi - a.midi);
+const tuneOf = (x: Normalized, ref: string, maxBars?: number): number[] => {
+  const mel = pitched(selectTrack(x, ref))
+    .filter((e) => maxBars === undefined || at(e) < maxBars - EPS)
+    .sort((a, b) => R.cmp(a.onset, b.onset) || b.midi - a.midi);
   return mel.filter((e, i) => i === 0 || !R.eq(e.onset, (mel[i - 1] as NEvent).onset)).map((e) => e.midi);
 };
-const swung = (x: Normalized, meter: MeterId): boolean =>
-  feelView(x, { meter }).some((f) => f.swingRatio !== null && f.swingRatio >= 1.3);
+const isSwungLine = (events: readonly NEvent[], meter: MeterId): boolean => {
+  if (events.length < 4) return false;
+  const m16 = swingRatio(events, meter, 16);
+  if (m16.triplets) return false;
+  if (m16.n >= 4 && m16.ratio >= 1.2) return true;
+  if (m16.n >= 4 && m16.ratio < 1.2) return false;
+  const m8 = swingRatio(events, meter, 8);
+  if (m8.triplets) return false;
+  return m8.n >= 4 && m8.ratio >= 1.2;
+};
+const swung = (x: Normalized, meter: MeterId): boolean => {
+  if (METERS[meter].tempoUnit !== "quarter") return false;
+  for (const [track, events] of Object.entries(x.byTrack)) {
+    if (track.startsWith("band.") || events.length < 4) continue;
+    if (isSwungLine(events, meter)) return true;
+    const drums = new Set(
+      events.map((e) => e.drum).filter((d): d is NonNullable<NEvent["drum"]> => d !== undefined),
+    );
+    if (drums.size > 1) {
+      for (const drum of drums) {
+        if (
+          isSwungLine(
+            events.filter((e) => e.drum === drum),
+            meter,
+          )
+        )
+          return true;
+      }
+    }
+  }
+  return false;
+};
 /**
  * `two-versions-differ` (AC1): both versions keep the tune (pitch classes in order, or the same tune moved to
  * another key) and differ audibly: tempo by `tempoDelta` BPM or one swung and one straight, and `soundsDiffer`
@@ -768,12 +970,15 @@ const twoVersionsDiffer: CorrectionRule = (n, ctx, p) => {
       detail: "the other version is not written yet: both versions are compared",
     };
   const melRef = str(p, "melody", "@melody");
-  const a = tuneOf(n, melRef);
-  const b = tuneOf(other.n, melRef);
+  const spanOf = (x: Normalized): number => x.all.reduce((m, e) => Math.max(m, R.floor(e.onset) + 1), 0) || 1;
+  const spanA = ctx.totalBars && ctx.totalBars > 0 ? Math.min(spanOf(n), ctx.totalBars) : spanOf(n);
+  const sharedBars = Math.min(spanA, spanOf(other.n));
+  const a = tuneOf(n, melRef, sharedBars);
+  const b = tuneOf(other.n, melRef, sharedBars);
   if (a.length === 0) return nothing(melRef);
-  const len = Math.min(a.length, b.length, 64);
+  const len = Math.min(a.length, b.length);
   const diffs = new Set(Array.from({ length: len }, (_, i) => mod12((a[i] as number) - (b[i] as number))));
-  const sameTune = len > 0 && diffs.size === 1;
+  const sameTune = a.length === b.length && len >= 2 && diffs.size === 1;
   if (!sameTune)
     return {
       ok: false,
@@ -809,6 +1014,31 @@ const twoVersionsDiffer: CorrectionRule = (n, ctx, p) => {
     : { ok: false, value: 0.5, target: 1, detail: faults.join("; ") };
 };
 /** `same-tune-two-ways` (A2.L06): sections `a` and `b` play the same tune and differ on `minAxes` axes. */
+// Opt-in performance checks for the advanced Makes. The song needs the part
+// itself as well as a matching rhythm, ratio or effect on the other parts.
+function performanceMiss(track: string, bar: number, detail: string): CorrectionEval {
+  return { ok: false, value: 0, target: 1, detail, where: { track: track.replace(/^@/, ""), bar } };
+}
+function movingVoice(n: Normalized, track: string, from: number, bars: number): CorrectionEval | null {
+  const part = melodyLine(inCycles(selectTrack(n, track), 0, bars).filter((e) => !e.drum && e.gain > 0));
+  const names = new Set(part.map((e) => mod12(e.midi)));
+  if (names.size < 2)
+    return performanceMiss(
+      track,
+      from + 1,
+      `Let ${trackWord(track)} move between two note names in bars ${from + 1}–${from + bars}`,
+    );
+  for (const start of [0, bars / 2]) {
+    if (!part.some((e) => R.toNum(e.onset) < start + bars / 2 && R.toNum(R.add(e.onset, e.dur)) > start))
+      return performanceMiss(
+        track,
+        from + start + 1,
+        `Bring ${trackWord(track)} into bars ${from + start + 1}–${from + start + bars / 2} so both halves have a tune`,
+      );
+  }
+  return null;
+}
+
 const sameTuneTwoWays: CorrectionRule = (n, ctx, p) => {
   const melRef = str(p, "melody", "@melody");
   const isSection = (x: unknown) =>
@@ -819,6 +1049,12 @@ const sameTuneTwoWays: CorrectionRule = (n, ctx, p) => {
   const sb = scopeToSection(p.b as never, n, ctx);
   if ("error" in sa) return sa.error;
   if ("error" in sb) return sb.error;
+  if (p.moving) {
+    const miss =
+      movingVoice(sa.n, melRef, sa.from, sa.ctx.bars ?? 4) ??
+      movingVoice(sb.n, melRef, sb.from, sb.ctx.bars ?? 4);
+    if (miss) return miss;
+  }
   const v = compareIdioms(sa.n, sb.n, { meter: ctx.meter, melody: melRef });
   const minAxes = num(p, "minAxes", 2);
   if (!v.sameTune)
@@ -923,7 +1159,10 @@ const displacedCopy: CorrectionRule = (n, ctx, p) => {
     typeof p.track === "string"
       ? [p.track as string]
       : Object.keys(n.byTrack).filter((t) => !t.startsWith("band."));
-  const allowed = ratsP(p, "by")?.map((x) => R.toNum(R.frac(x)));
+  const allowed = ratsP(p, "by")?.map((x) => {
+    const v = R.toNum(x);
+    return v - Math.trunc(v);
+  });
   const min = num(p, "min", 1);
   const bars = barsOf(n, ctx);
   const found: { track: string; from: number; to: number; by: number }[] = [];
@@ -935,20 +1174,32 @@ const displacedCopy: CorrectionRule = (n, ctx, p) => {
       for (let i = 0; i < bars; i++) {
         const fig = windowShape(events, i, 1, rhythmOnly);
         if (fig.length < 2) continue;
-        for (let j = 0; j < bars; j++) {
-          if (j === i) continue;
+        for (let j = i + 1; j < bars; j++) {
           if (windowShape(events, j, 1, rhythmOnly).join() === fig.join()) continue;
           for (let k = 1; k < 16; k++) {
             const d = k / 16;
-            if (allowed && !allowed.some((x) => Math.abs(x - d) < EPS)) continue;
-            // A copy that runs past the piece's end is compared up to the end (the loop comes round after it).
-            const len = Math.min(1, bars - j - d);
-            const head = windowShape(events, i, len, rhythmOnly);
-            if (head.length < 2) continue;
-            if (windowShape(events, j + d, len, rhythmOnly).join() === head.join()) {
-              found.push({ track: ref, from: i + 1, to: j + 1, by: d });
-              break;
+            let matched = false;
+            for (const delta of [d, -d]) {
+              if (allowed && !allowed.some((x) => Math.abs(x - delta) < EPS)) continue;
+              // When a backward shift moves a figure that starts after `d`, compare `[i + d, i + 1)` against
+              // `[j, j + 1 - d)` (requiring `[j + 1 - d, j + 1)` to be empty) so bar `i`'s tail never collides.
+              const lead = delta < 0 && windowShape(events, i, -delta, rhythmOnly).length === 0 ? -delta : 0;
+              const start = j + delta + lead;
+              if (start < -EPS) continue;
+              // A copy that runs past the piece's end is compared up to the end (the loop comes round after it).
+              const len = Math.min(1 - lead, bars - start);
+              if (len <= EPS) continue;
+              const head = windowShape(events, i + lead, len, rhythmOnly);
+              if (new Set(head.map((x) => x.split(":")[0])).size < 2) continue;
+              if (windowShape(events, j + lead, len, rhythmOnly).join() === head.join()) continue;
+              if (lead > 0 && windowShape(events, start + len, lead, rhythmOnly).length > 0) continue;
+              if (windowShape(events, start, len, rhythmOnly).join() === head.join()) {
+                found.push({ track: ref, from: i + 1, to: j + 1, by: delta });
+                matched = true;
+                break;
+              }
             }
+            if (matched) break;
           }
           if (found.length >= min) break;
         }
@@ -960,7 +1211,7 @@ const displacedCopy: CorrectionRule = (n, ctx, p) => {
   }
   const f = found[0];
   const sixteenths = (d: number) => {
-    const k = Math.round(d * 16);
+    const k = Math.round(Math.abs(d) * 16);
     return k % 4 === 0 ? plural(k / 4, "beat") : k % 2 === 0 ? plural(k / 2, "eighth") : plural(k, "16th");
   };
   return found.length >= min && f
@@ -968,7 +1219,7 @@ const displacedCopy: CorrectionRule = (n, ctx, p) => {
         ok: true,
         value: found.length,
         target: min,
-        detail: `bar ${f.from}'s figure comes back in bar ${f.to}, ${sixteenths(f.by)} later`,
+        detail: `bar ${f.from}'s figure comes back in bar ${f.to}, ${sixteenths(f.by)} ${f.by < 0 ? "earlier" : "later"}`,
       }
     : {
         ok: false,
@@ -1046,7 +1297,8 @@ const groupingAccents: CorrectionRule = (n, ctx, p) => {
   if (groups.length === 0) return { ok: false, detail: "the rule needs `groups`" };
   const ref = str(p, "track", "@drums");
   if (selectTrack(n, ref).length === 0) return nothing(ref);
-  const v = groupingView(n, { meter: ctx.meter, bars: barsOf(n, ctx), track: ref, groups });
+  const bars = p.withBass === true && ctx.bars ? ctx.bars : barsOf(n, ctx);
+  const v = groupingView(n, { meter: ctx.meter, bars, track: ref, groups });
   if (!("onStarts" in v)) return { ok: false, detail: v.notBuilt };
   // W5 owner item 3: the linear groove may accent other eighths as well as every group start.
   const starts = groups.map((_, i) => groups.slice(0, i).reduce((a, b) => a + b, 0));
@@ -1054,10 +1306,32 @@ const groupingAccents: CorrectionRule = (n, ctx, p) => {
     p.allowOthers === true
       ? v.accents.map((accents) => (starts.every((at) => accents.includes(at)) ? 1 : 0))
       : v.onStarts;
-  const ratio = onStarts.length ? onStarts.reduce((a, b) => a + b, 0) / onStarts.length : 0;
+  const bass =
+    p.withBass === true ? groupingView(n, { meter: ctx.meter, bars, track: "@bass", groups }) : null;
+  if (bass && !("onStarts" in bass)) return { ok: false, detail: bass.notBuilt };
+  if (bass && !pitched(selectTrack(n, "@bass")).some((e) => !e.drum)) return nothing("@bass");
+  const together = bass ? onStarts.map((ok, b) => (ok && bass.onStarts[b] ? 1 : 0)) : onStarts;
+  const ratio = together.length ? together.reduce<number>((a, b) => a + b, 0) / together.length : 0;
   const min = num(p, "minRatio", 1);
-  const badBar = onStarts.indexOf(0);
+  const badBar = together.indexOf(0);
   const g = groups.join("+");
+  if (bass && badBar >= 0 && ratio < min - EPS) {
+    const track = onStarts[badBar] ? "bass" : "drums";
+    const accents = (track === "bass" ? bass : v).accents[badBar] ?? [];
+    const gap = starts.find((at) => !accents.includes(at));
+    const extra = accents.find((at) => !starts.includes(at));
+    const cue =
+      gap !== undefined
+        ? `Eighth ${gap + 1} needs an accent to start the group`
+        : `An accent on eighth ${(extra ?? 0) + 1} cuts the group short`;
+    return {
+      ok: false,
+      value: ratio,
+      target: min,
+      detail: `Count ${g} over the ${track} in bar ${badBar + 1}. ${cue}`,
+      where: { bar: badBar + 1, track },
+    };
+  }
   return ratio >= min - EPS
     ? { ok: true, value: ratio, target: min, detail: `the accents mark ${g} in ${pct(ratio)} of the bars` }
     : {
@@ -1157,6 +1431,52 @@ const claveAligned: CorrectionRule = (n, ctx, p) => {
   if (!ref) return { ok: false, detail: "the rule needs `track`" };
   const claveRef = str(p, "clave", "perc");
   if (selectTrack(n, ref).length === 0) return nothing(ref);
+  if (p.voice === "tune" || p.voice === "montuno") {
+    const full = claveView(n, { meter: ctx.meter, bars: 8, track: claveRef });
+    if (full.coveredBars < 8)
+      return performanceMiss(
+        claveRef,
+        full.coveredBars + 1,
+        `Keep the same two-bar son or rumba clave going from bar ${full.coveredBars + 1}`,
+      );
+    const phrase = scopeToSection({ bars: [1, 8] }, n, ctx);
+    if ("error" in phrase) return phrase.error;
+    n = phrase.n;
+    ctx = phrase.ctx;
+    const notes = pitched(selectTrack(n, ref)).filter((e) => !e.drum && e.gain > 0);
+    const chords = new Map<string, Set<number>>();
+    for (const e of notes) {
+      const at = ratKey(e.onset);
+      const pcs = chords.get(at) ?? new Set<number>();
+      pcs.add(mod12(e.midi));
+      chords.set(at, pcs);
+    }
+    const parts =
+      p.voice === "montuno" ? notes.filter((e) => (chords.get(ratKey(e.onset))?.size ?? 0) > 1) : notes;
+    for (let b = 0; b < 8; b++) {
+      if (!inCycles(parts, b, b + 1).length)
+        return performanceMiss(
+          ref,
+          b + 1,
+          p.voice === "montuno"
+            ? `Play at least two notes together on keys in bar ${b + 1}`
+            : `Give the tune a note in bar ${b + 1}. Listen for the clave’s hits there`,
+        );
+      if (
+        b % 2 === 0 &&
+        p.voice === "tune" &&
+        new Set(melodyLine(inCycles(parts, b, b + 2)).map((e) => mod12(e.midi))).size < 2
+      )
+        return performanceMiss(ref, b + 1, `Move the tune between two note names in bars ${b + 1}–${b + 2}`);
+      if (p.voice === "montuno" && !pitched(inCycles(selectTrack(n, "@bass"), b, b + 1)).some((e) => !e.drum))
+        return performanceMiss(
+          "bass",
+          b + 1,
+          `Give the piano a bass note in bar ${b + 1}. Try a root or a fifth`,
+        );
+    }
+    setTrackEvents(n, ref, parts);
+  }
   const cv = claveView(n, { meter: ctx.meter, bars: barsOf(n, ctx), track: claveRef });
   if (!cv.first)
     return {
@@ -1196,8 +1516,16 @@ const claveAligned: CorrectionRule = (n, ctx, p) => {
 /** `stabs` (RC1): a track of short attacks, at least `min` in every `perBars` bars, each no longer than `maxDur`. */
 const stabs: CorrectionRule = (n, ctx, p) => {
   const ref = str(p, "track", "horns");
-  const events = selectTrack(n, ref);
-  if (events.length === 0) return nothing(ref);
+  const part = selectTrack(n, ref);
+  if (part.length === 0) return nothing(ref);
+  const events = pitched(part).filter((e) => !e.drum);
+  if (!events.length)
+    return {
+      ok: false,
+      value: 0,
+      target: 1,
+      detail: `Give ${trackWord(ref)} a pitch. Try a short note or chord in a gap in the bass`,
+    };
   const maxDur = R.toNum(ratP(p, "maxDur") ?? rat(1, 8));
   const min = num(p, "min", 2);
   const per = Math.max(1, num(p, "perBars", 2));
@@ -1208,7 +1536,7 @@ const stabs: CorrectionRule = (n, ctx, p) => {
       value: 0.5,
       target: 1,
       detail: `${placeText(long.onset, ctx)}: ${trackWord(ref)} holds a note; a stab is short (an eighth or less) and gets out of the way`,
-      where: { bar: R.floor(long.onset) + 1 },
+      where: locAt(long.onset, ctx),
     };
   // Every window of the piece as queried, silent bars included: a stab in bar 1 of four bars is not "every 2 bars".
   const bars = Math.max(ctx.bars ?? 0, barsOf(n, ctx));
@@ -1240,6 +1568,27 @@ const stabs: CorrectionRule = (n, ctx, p) => {
 const interlock: CorrectionRule = (n, ctx, p) => {
   const refs = strs(p, "tracks") ?? ["@bass", "keys", "gtr"];
   for (const r of refs) if (selectTrack(n, r).length === 0) return nothing(r);
+  if (p.pitched) {
+    // The view's cover is a union. Read each bar separately so eight places
+    // spread over several bars cannot make one interlocking groove.
+    for (let b = 1; b <= 8; b++) {
+      const one = scopeToSection({ bars: [b, b] }, n, ctx);
+      if ("error" in one) return one.error;
+      for (const ref of refs) {
+        const part = pitched(selectTrack(one.n, ref)).filter((e) => !e.drum && e.gain > 0);
+        if (!part.length)
+          return performanceMiss(
+            ref,
+            b,
+            `Play pitched notes on ${trackWord(ref)} in bar ${b} to fill the gaps between the other parts`,
+          );
+        setTrackEvents(one.n, ref, part);
+      }
+      const result = interlock(one.n, one.ctx, { ...p, pitched: false });
+      if (!result.ok) return { ...result, where: { bar: b }, detail: `In bar ${b}, ${result.detail}` };
+    }
+    return { ok: true, value: 1, target: 1, detail: "Each bar gives all three parts space of their own" };
+  }
   const v = interlockView(n, { meter: ctx.meter, bars: barsOf(n, ctx), tracks: refs });
   if (!("grid" in v)) return { ok: false, detail: v.notBuilt };
   const maxShared = num(p, "maxShared", 0.25);
@@ -1273,6 +1622,14 @@ const counterMelody: CorrectionRule = (n, ctx, p) => {
   const ctrRef = str(p, "counter", "vox");
   if (pitched(selectTrack(n, melRef)).length === 0) return nothing(melRef);
   if (pitched(selectTrack(n, ctrRef)).length === 0) return nothing(ctrRef);
+  if (p.moving) {
+    const miss = movingVoice(n, melRef, 0, 4) ?? movingVoice(n, ctrRef, 0, 4);
+    if (miss) return miss;
+    const verse = scopeToSection({ bars: [1, 4] }, n, ctx);
+    if ("error" in verse) return verse.error;
+    n = verse.n;
+    ctx = verse.ctx;
+  }
   const v = counterMelodyView(n, { meter: ctx.meter, bars: barsOf(n, ctx), melody: melRef, counter: ctrRef });
   if (!("independence" in v)) return { ok: false, detail: v.notBuilt };
   const min = num(p, "minIndependence", 0.5);
@@ -1322,8 +1679,79 @@ const slicesReordered: CorrectionRule = (n, ctx, p) => {
         detail: `${v.slices} slices, but they play in the sample's own order: you hear the break as it was`,
       };
 };
+// A2.L05 Make. Count shared attacks once, even for a four-note chord. A
+// held pad still counts when the melody enters later. Compare effective
+// note gain here, not the perceived loudness of different instruments.
+const layeredBalance: CorrectionRule = (n, _ctx, p) => {
+  const front = str(p, "louder", "");
+  const middle = str(p, "quieter", "");
+  const back = str(p, "background", "");
+  const lines = [front, middle, back];
+  const tracks = lines.map((ref) => selectTrack(n, ref));
+  const missing = tracks.findIndex((events) => !events.length);
+  if (missing >= 0) return nothing(lines[missing] ?? back);
+  const times = new Set(tracks.flat().map(at));
+  const db = (a: number, b: number) => 20 * Math.log10(a / b);
+  const between = (d: number, lo: number, hi: number) => d >= lo - EPS && d <= hi + EPS;
+  const lo = num(p, "minDb", 3),
+    hi = num(p, "maxDb", 18);
+  const bedMin = num(p, "backgroundMinDb", 1),
+    bedMax = num(p, "backgroundMaxDb", 18);
+  let shared = 0,
+    clear = 0;
+  let firstMiss: CorrectionEval | undefined;
+  const gainAt = (events: NEvent[], time: number) =>
+    events.reduce(
+      (gain, e) =>
+        at(e) <= time + EPS && time < at(e) + R.toNum(e.clipDur ?? e.dur) - EPS
+          ? Math.max(gain, e.gain)
+          : gain,
+      0,
+    );
+  for (const time of [...times].sort((a, b) => a - b)) {
+    const [a, b, c] = tracks.map((events) => gainAt(events, time));
+    if (!a || !b || !c) continue;
+    shared++;
+    const top = db(a, b),
+      bottom = db(b, c);
+    const frontFits = between(top, lo, hi);
+    if (frontFits && between(bottom, bedMin, bedMax)) {
+      clear++;
+      continue;
+    }
+    if (firstMiss) continue;
+    const high = frontFits ? middle : front,
+      low = frontFits ? back : middle;
+    const d = frontFits ? bottom : top;
+    const diff = Math.abs(Math.round(d * 10) / 10);
+    const where = diff === 0 ? "level with" : `${diff} dB ${d > 0 ? "below" : "above"}`;
+    const bar = Math.floor(time) + 1;
+    firstMiss = {
+      ok: false,
+      value: 0.5,
+      target: 1,
+      where: { track: low.replace(/^@/, ""), bar },
+      detail: `Listen to bar ${bar}. The gain on ${trackWord(low)} is ${where} ${trackWord(high)}. Aim for ${frontFits ? bedMin : lo}–${frontFits ? bedMax : hi} dB below`,
+    };
+  }
+  if (!shared)
+    return {
+      ok: false,
+      value: 0,
+      target: 1,
+      detail: "Let the tune, chords and pad play together so you can hear their balance",
+    };
+  if (firstMiss && clear <= shared / 2) return firstMiss;
+  return {
+    ok: true,
+    value: 1,
+    target: 1,
+    detail: `The three levels line up at ${clear} of ${shared} shared starts`,
+  };
+};
 /** `level-balance` (A2.L05): `quieter` sits between `minDb` and `maxDb` under `louder` where they sound together. */
 const levelBalance: CorrectionRule = (n, _ctx, p) => {
+  if (p.background) return layeredBalance(n, _ctx, p);
   const hi = str(p, "louder", "");
   const lo = str(p, "quieter", "");
   if (!hi || !lo) return { ok: false, detail: "the rule needs `louder` and `quieter`" };

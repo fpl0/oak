@@ -8,6 +8,7 @@ import {
   chordNotes,
   chordOf,
   chordPcs,
+  chordSpelling,
   noteToMidi,
   parseChordSymbol,
   readChord,
@@ -88,13 +89,15 @@ export function qualityCredit(a: ChordId, b: ChordId, depth: HarmonyMatcher["qua
   return 0;
 }
 
-/** Which chord member is in the bass. */
-export function bassMember(c: ChordId): "root" | "3rd" | "5th" | "7th" | "other" {
+/** Which chord member is in the bass, checked against the chord's actual member tones. */
+export function bassMember(c: ChordId): "root" | "3rd" | "5th" | "6th" | "7th" | "other" {
   const d = mod12(c.bassPc - c.rootPc);
   if (d === 0) return "root";
-  if (d === 3 || d === 4) return "3rd";
-  if (d === 6 || d === 7 || d === 8) return "5th";
-  if (d === 9 || d === 10 || d === 11) return "7th";
+  const tones = chordSpelling(c.quality).intervals;
+  if ((d === 3 || d === 4) && tones.includes(d)) return "3rd";
+  if ((d === 6 || d === 7 || d === 8) && tones.includes(d)) return "5th";
+  if (d === 9 && tones.includes(9)) return c.quality === "dim7" ? "7th" : "6th";
+  if ((d === 10 || d === 11) && tones.includes(d)) return "7th";
   return "other";
 }
 const QUALITY_WORDS: Partial<Record<ChordQuality, string>> = {
@@ -320,6 +323,7 @@ export function compareSlots(
       const rt = romanOf(tc, key);
       const ra = romanOf(ac, key);
       s.rn =
+        rootOk &&
         rt.degree === ra.degree &&
         rt.alt === ra.alt &&
         triadCore(tc).quality === triadCore(ac).quality &&
@@ -379,7 +383,8 @@ export function compareSlots(
         !rnT.of &&
         rnA.degree === rnT.degree &&
         rnA.alt === rnT.alt &&
-        ((tq === "maj" && aq === "min") || (tq === "min" && aq === "maj"));
+        ((tq === "maj" && aq === "min") || (tq === "min" && aq === "maj")) &&
+        addedTone(tc.quality) === addedTone(ac.quality);
       if ((cfg.level === "rn" || cfg.level === "full") && rnA && rnT && caseOnly)
         diagnostics.push(diag("harmony.rn-case", { got: rnLabel(rnA), exp: rnLabel(rnT) }, atBar, "quality"));
       else if (strict && rnA && rnT && tq === aq)
@@ -448,21 +453,26 @@ export function compareSlots(
           break;
         }
   }
+  let score: number;
   if (strict) {
     // d11 with contracts §6.6 "changes ≥ 0.85 per bar" (CF.md): a bar counts when EVERY chord in it is right, so
     // one wrong chord of a two-chord bar costs the bar, not half of it (Bye Bye Blackbird bar 25). `t` is already
-    // cut at the bar lines, so each slot belongs to exactly one bar.
-    const bars = new Map<number, { credit: number; dur: number }>();
+    // cut at the bar lines, so each slot belongs to exactly one bar, and every bar carries equal weight (1 / bars.size)
+    // regardless of comping durations or merged slot spans.
+    const bars = new Map<number, number>();
     t.forEach((ts, i) => {
       const bar = R.floor(ts.span[0]);
-      const b = bars.get(bar) ?? { credit: 1, dur: 0 };
-      b.credit = Math.min(b.credit, slotCredit[i] ?? 0);
-      b.dur += num(R.sub(ts.span[1], ts.span[0]));
-      bars.set(bar, b);
+      bars.set(bar, Math.min(bars.get(bar) ?? 1, slotCredit[i] ?? 0));
     });
-    scoreSum = [...bars.values()].reduce((sum, b) => sum + b.credit * b.dur, 0);
+    score =
+      bars.size === 0
+        ? a.length === 0
+          ? 1
+          : 0
+        : [...bars.values()].reduce((sum, credit) => sum + credit, 0) / bars.size;
+  } else {
+    score = totalDur === 0 ? (a.length === 0 ? 1 : 0) : scoreSum / totalDur;
   }
-  let score = totalDur === 0 ? (a.length === 0 ? 1 : 0) : scoreSum / totalDur;
   if (dims.harmonicRhythm) score = score * 0.85 + dims.harmonicRhythm.score * 0.15;
   return { score: clampScore(score), dims, diagnostics, overlay: { answer: overlayAnswer, missing } };
 }
@@ -616,18 +626,32 @@ export function pcsetMatch(
     ? simultaneities(tp).map((s) => s.onset)
     : chordSlots(tp).map((s) => s.span[0]);
   const diagnostics: Diagnostic[] = [];
+  // A .clip() leaves the pattern's written span in place. In a length
+  // exercise use the sounding span for both the chord and its bass.
+  const heardAt = (ev: readonly NEvent[], at: Rat) =>
+    cfg.durations
+      ? pitched(ev).filter((e) => R.lte(e.onset, at) && R.lt(at, R.add(e.onset, e.clipDur ?? e.dur)))
+      : sounding(ev, at);
   const pcsAt = (ev: readonly NEvent[], at: Rat): number[] =>
-    [...new Set(sounding(ev, at).map((e) => mod12(e.midi)))].sort((x, y) => x - y);
+    [...new Set(heardAt(ev, at).map((e) => mod12(e.midi)))].sort((x, y) => x - y);
   const bassAt = (ev: readonly NEvent[], at: Rat): number | null => {
-    const s = sounding(ev, at);
+    const s = heardAt(ev, at);
     return s.length === 0 ? null : mod12(Math.min(...s.map((e) => e.midi)));
   };
-  let sum = 0;
+  const aStarts = simultaneities(ap).map((x) => x.onset);
+  const slots = cfg.allOnsets === "perChord" ? new Set(points) : null;
+  if (cfg.allOnsets) {
+    // Re-articulating the same stack is fine. A different chord tucked
+    // into the rest of a held bar must be heard and marked at its own onset.
+    for (const at of aStarts) if (!points.some((p) => R.eq(p, at)) && heardAt(tp, at).length) points.push(at);
+    points.sort(R.cmp);
+  }
+  const scored: { credit: number; same: boolean; bassSame: boolean }[] = [];
   let pcsOk = 0;
-  let bassOk = 0;
-  const overlayAnswer: { id: string; ok: boolean }[] = [];
+  const marks = new Map<string, boolean>();
   const missing: NEvent[] = [];
   for (const at of points) {
+    const played = heardAt(ap, at);
     const want = pcsAt(tp, at);
     const got = pcsAt(ap, at);
     const inter = want.filter((p) => got.includes(p)).length;
@@ -644,37 +668,54 @@ export function pcsetMatch(
     // the answer still sounds the same notes; a stab cut to 1% of the bar is not the bar's chord (theory-f).
     if (cfg.durations && same) {
       const endOf = (ev: readonly NEvent[]): Rat =>
-        ev
-          .filter((e) => R.eq(e.onset, at))
-          .reduce((m, e) => R.max(m, R.add(e.onset, e.clipDur ?? e.dur)), at);
-      const tEnd = endOf(tp);
+        ev.reduce((m, e) => R.max(m, R.add(e.onset, e.clipDur ?? e.dur)), at);
+      const tEnd = endOf(tp.filter((e) => R.eq(e.onset, at)));
       const mid = R.add(at, R.div(R.sub(tEnd, at), [2, 1]));
       const wantMid = pcsAt(tp, mid);
-      if (R.lt(at, tEnd) && wantMid.join() === want.join() && pcsAt(ap, mid).join() !== want.join()) {
+      const gotMid = pcsAt(ap, mid);
+      if (R.lt(at, tEnd) && wantMid.join() === want.join() && gotMid.join() !== want.join()) {
         credit *= 0.5;
-        diagnostics.push(
-          diag(
-            "rhythm.duration",
-            {
-              got: noteValueLabel(R.sub(endOf(ap), at), ctx.meter),
-              expected: noteValueLabel(R.sub(tEnd, at), ctx.meter),
-            },
-            locAt(at, pos),
-            "duration",
-          ),
-        );
+        const released = new Set(want.filter((pc) => !gotMid.includes(pc)));
+        if (released.size) {
+          // A held root cannot supply the length of a third that dropped
+          // out. An octave doubling that still sounds can.
+          const short = played.filter((e) => released.has(mod12(e.midi)));
+          for (const e of short) marks.set(e.id, false);
+          diagnostics.push(
+            diag(
+              "rhythm.duration",
+              {
+                got: noteValueLabel(R.sub(endOf(short), at), ctx.meter),
+                expected: noteValueLabel(R.sub(tEnd, at), ctx.meter),
+              },
+              locAt(at, pos, { noteIds: short.map((e) => e.id) }),
+              "duration",
+            ),
+          );
+        } else {
+          const extra = heardAt(ap, mid).filter((e) => !want.includes(mod12(e.midi)));
+          const noteIds = extra.map((e) => e.id);
+          diagnostics.push(
+            diag("harmony.extra-chord", {}, locAt(extra[0]?.onset ?? mid, pos, { noteIds }), "quality"),
+          );
+          for (const id of noteIds) marks.set(id, false);
+        }
       }
     }
-    sum += credit;
+    // Repeating the right stack must not drown out a later wrong one.
+    // Added onsets follow their original slot in the sorted points array.
+    const previous = scored.at(-1);
+    if (previous && slots && !slots.has(at)) {
+      previous.credit = Math.min(previous.credit, credit);
+      previous.same &&= same;
+      previous.bassSame &&= bassSame;
+    } else scored.push({ credit, same, bassSame });
     if (same) pcsOk++;
-    if (bassSame) bassOk++;
     const where = locAt(at, pos);
-    const ids = sounding(ap, at)
-      .filter((e) => R.eq(e.onset, at))
-      .map((e) => e.id);
-    for (const id of ids) overlayAnswer.push({ id, ok: same && (!cfg.bass || bassSame) });
+    const ids = played.filter((e) => R.eq(e.onset, at)).map((e) => e.id);
+    for (const id of ids) marks.set(id, same && (!cfg.bass || bassSame) && marks.get(id) !== false);
     if (!same) {
-      missing.push(...sounding(tp, at).filter((e) => R.eq(e.onset, at) && !got.includes(mod12(e.midi))));
+      missing.push(...heardAt(tp, at).filter((e) => R.eq(e.onset, at) && !got.includes(mod12(e.midi))));
       const params = {
         got: spellChordPcs(got, bassAt(ap, at), key),
         exp: spellChordPcs(want, bassAt(tp, at), key),
@@ -700,7 +741,7 @@ export function pcsetMatch(
       const tb = bassAt(tp, at);
       // The right notes on another root (a diminished 7th is four chords in one): name the root the chord is
       // written on as well as its lowest note, so "bass is E♭" is not read as "you wrote E♭°7" (gate leftover).
-      const sym = sounding(ap, at).find((e) => e.chordSymbol)?.chordSymbol;
+      const sym = played.find((e) => e.chordSymbol)?.chordSymbol;
       const root = sym ? parseChordSymbol(sym)?.rootPc : undefined;
       const onRoot =
         gb !== null && root !== undefined && root !== null && mod12(root) !== gb && mod12(root) !== tb
@@ -724,11 +765,12 @@ export function pcsetMatch(
   // that says how far off they are, ahead of the per-onset ones (of which the first stays, as a note).
   // A push of the wrong size can leave every target onset inside an answer chord of the same notes (`.early(1/4)`
   // where the step asks for `.early(1/8)`): no pc-set differs, yet no answer chord starts where the target's do.
-  const aStarts = simultaneities(ap).map((x) => x.onset);
   const unstruck =
     cfg.perOnset === true &&
     points.filter((p) => !aStarts.some((a) => R.eq(a, p))).length * 2 > points.length;
-  const moved = diagnostics.length > 0 || unstruck ? shiftedChords(tp, ap, points, pcsAt, ctx) : null;
+  // Successive attacks of the same chord also line up one beat later.
+  // A length or inversion error on its own is no evidence of a shift.
+  const moved = pcsOk < points.length || unstruck ? shiftedChords(tp, ap, points, pcsAt, ctx) : null;
   if (moved) {
     const first = diagnostics.find((d) => d.id === "harmony.pcset");
     diagnostics.length = 0;
@@ -737,18 +779,31 @@ export function pcsetMatch(
   }
   // Answer onsets where the target has no chord count against the answer.
   const extraOnsets = simultaneities(ap).filter(
-    (s) => !points.some((p) => R.eq(p, s.onset)) && sounding(tp, s.onset).length === 0,
+    (s) => !points.some((p) => R.eq(p, s.onset)) && heardAt(tp, s.onset).length === 0,
   );
-  const n = points.length + extraOnsets.length;
+  for (const s of extraOnsets) {
+    if (!moved)
+      diagnostics.push(diag("harmony.extra-chord", {}, locAt(s.onset, pos, { noteIds: s.ids }), "quality"));
+    for (const id of s.ids) marks.set(id, false);
+  }
+  const n = scored.length + extraOnsets.length;
+  const sum = scored.reduce((total, item) => total + item.credit, 0);
   const score = n === 0 ? (ap.length === 0 ? 1 : 0) : sum / n;
   const dims: MatchResult["dims"] = {
     quality: {
-      score: points.length ? pcsOk / points.length : 1,
+      score: scored.length ? scored.filter((v) => v.same).length / scored.length : 1,
       weight: cfg.bass ? 0.75 : 1,
-      n: points.length,
+      n: scored.length,
     },
   };
   if (cfg.bass)
-    dims.bass = { score: points.length ? bassOk / points.length : 1, weight: 0.25, n: points.length };
+    dims.bass = {
+      score: scored.length ? scored.filter((v) => v.bassSame).length / scored.length : 1,
+      weight: 0.25,
+      n: scored.length,
+    };
+  const overlayAnswer = ap
+    .filter((e) => marks.has(e.id))
+    .map((e) => ({ id: e.id, ok: marks.get(e.id) === true }));
   return { score: clampScore(score), dims, diagnostics, overlay: { answer: overlayAnswer, missing } };
 }

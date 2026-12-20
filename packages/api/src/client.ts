@@ -73,9 +73,30 @@ export interface CallOptions {
   /** A nonce from `confirm()`, for a destructive endpoint. */
   confirmNonce?: string;
 }
+export interface TutorStreamNotice {
+  kind: "budget_soft_marker";
+  message: string;
+}
+
+const noticeListeners = new Set<(notice: TutorStreamNotice) => void>();
+
+/** Subscribes to `event: notice` frames emitted on tutor SSE streams (e.g. monthly budget soft marker). */
+export function onTutorNotice(listener: (notice: TutorStreamNotice) => void): () => void {
+  noticeListeners.add(listener);
+  return () => noticeListeners.delete(listener);
+}
+
+function asTutorNotice(parsed: { event: string; data: unknown }): TutorStreamNotice | null {
+  if (parsed.event !== "notice" || typeof parsed.data !== "object" || parsed.data === null) return null;
+  const { kind, message } = parsed.data as Record<string, unknown>;
+  if (kind !== "budget_soft_marker" || typeof message !== "string" || message.trim() === "") return null;
+  return { kind, message };
+}
+
 export interface StreamOptions {
   signal?: AbortSignal;
   onEvent(event: TutorEvent): void;
+  onNotice?(notice: TutorStreamNotice): void;
 }
 export type TutorTerminalEvent = TutorEventOf<"done"> | TutorEventOf<"error">;
 
@@ -292,8 +313,15 @@ export function createClient(options: OakClientOptions = {}): OakClient {
         const { done, value } = await reader.read();
         const text = done ? decoder.decode() : decoder.decode(value, { stream: true });
         for (const parsed of parser.push(text)) {
+          if (terminal) continue;
+          const notice = asTutorNotice(parsed);
+          if (notice) {
+            opts.onNotice?.(notice);
+            for (const listener of noticeListeners) listener(notice);
+            continue;
+          }
           const event = asTutorEvent(parsed);
-          if (!event || terminal) continue;
+          if (!event) continue;
           if (event.type === "done" || event.type === "error") terminal = event;
           opts.onEvent(event);
         }

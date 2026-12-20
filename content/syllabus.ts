@@ -52,49 +52,60 @@ export const units: UnitDef[] = [
     lesson(
       "U00.L01",
       "Hello, Loop",
-      "~8 min. Start sound, hear a four-layer loop build up, change one number and hear it land, paste the API key in the app (skippable), meet the tutor, save Sketch 001.",
+      "Hear a band join one part at a time. Change the piano’s last note in Strudel, try a different rhythm and save your version as Sketch 001. Meet the optional tutor.",
       "D01",
     ),
     lesson(
       "U00.L02",
-      "Set Up & First Sing",
-      "~12 min. Headphones (with AirPods guidance), mic, noise and bleed, vocal range, tap and sing latency; a lenient first sung tonic (the tonic plays first; any sustained pitch within ±100¢ after octave folding passes).",
+      "Find the Home Note",
+      "Hold a note through a rest, recognise a higher C and bring the melody back home.",
       "V01",
+      "D01",
     ),
   ]),
   unit("U01", "Pulse & Rhythm I", "core", "U01.CP", [
     lesson(
       "U01.L01",
       "Heartbeat",
-      "Feel pulse and beat, set a tempo with `setcpm(bpm/4)`, learn that 1 cycle = 1 bar, write a one-line beat.",
+      "Tap along with the kick drum. Write a beat in one line of Strudel, then change the tempo with `setcpm`.",
       "R01 R02 R03 E01",
     ),
     lesson(
       "U01.L02",
       "Count to Four",
-      "Find the downbeat, count 1-2-3-4, use rests as rhythm.",
+      "Count to four and keep the pulse going when the drum drops out. Write the gaps with `~`.",
       "R06",
       "R03",
     ),
     lesson(
       "U01.L03",
       "Backbeat",
-      "Kick on 1 and 3, snare on 2 and 4; layer parts as one labelled line per drum (`kick:` `snare:` `hats:`).",
+      "Put the kick on beats 1 and 3 and the snare on 2 and 4. Give each drum its own line.",
       "R04",
     ),
-    lesson("U01.L04", "Two per Beat", "Eighth-note subdivision and hat patterns with `[ ]`.", "R05"),
+    lesson(
+      "U01.L04",
+      "Two per Beat",
+      "Fit two hi-hats into one beat with `[ ]` while the kick keeps the same pace.",
+      "R05",
+    ),
     lesson(
       "U01.L05",
       "Seeing Rhythm",
-      "Whole, half, quarter and eighth notes and rests on the percussion staff; lengths with `@` and `_`.",
+      "Read a drum rhythm from the staff and stretch notes in Strudel with `@` and `_`.",
       "N01",
       "R06",
     ),
-    lesson("U01.L06", "Sixteenths & 1-e-&-a", "Four per beat, spoken counting, tom fills.", "R07"),
+    lesson(
+      "U01.L06",
+      "Sixteenths & 1-e-&-a",
+      "Count four sounds to a beat. Turn the last beat into a fill on the toms.",
+      "R07",
+    ),
     lesson(
       "U01.L07",
       "Four-Bar Phrases & Fills",
-      "Bar-level variation with `< >`; a fill in bar 4.",
+      "Use `< >` to play a steady beat for three bars and a fill in the fourth.",
       "",
       "R04 R07",
     ),
@@ -129,7 +140,7 @@ export const units: UnitDef[] = [
       "P06",
       "P05",
     ),
-    lesson("U02.L06", "Tones & Timbres", "The same tune on different sounds.", "", "D01"),
+    lesson("U02.L06", "Tones & Timbres", "The same tune on different sounds.", "", "D01 E02"),
     lesson("U02.L07", "Sing It Back", "Pitch matching, higher/lower, 2–3-note echoes.", "", "V01 E02"),
     lesson(
       "U02.L08",
@@ -183,7 +194,7 @@ export const units: UnitDef[] = [
     ),
     lesson("U03.L11", "Melody Workshop", "An 8-bar melody that cadences on 1.", "", "M01 S03"),
   ]),
-  unit("U04", "Intervals (compressed)", "core", "U04.CP", [
+  unit("U04", "Intervals", "core", "U04.CP", [
     lesson(
       "U04.L01",
       "Steps Apart",
@@ -372,7 +383,7 @@ export const units: UnitDef[] = [
     ),
   ]),
   unit("U09", "Form", "core", "U09.CP", [
-    lesson("U09.L01", "Phrases Make Sections", "4- and 8-bar units, hypermeter.", "", "F01"),
+    lesson("U09.L01", "Phrases Make Sections", "4- and 8-bar units, hypermeter.", "", "F01 M06"),
     lesson(
       "U09.L02",
       "Verse & Chorus",
@@ -416,7 +427,7 @@ export const units: UnitDef[] = [
     ),
   ]),
   unit("U11", "Pentatonic & Blues", "core", "U11.CP", [
-    lesson("U11.L01", "Five Notes, No Wrong Ones", "Major pentatonic.", "S09"),
+    lesson("U11.L01", "Five Notes, Many Tunes", "Major pentatonic.", "S09"),
     lesson("U11.L02", "The Minor Pentatonic Riff", "Minor pentatonic and a first riff.", "S10"),
     lesson("U11.L03", "Blue Notes", "The blues scale.", "S11"),
     lesson("U11.L04", "The Dominant Seventh", "The `C7` sound and symbol.", "C06"),
@@ -426,13 +437,13 @@ export const units: UnitDef[] = [
     lesson(
       "U11.L08",
       "Riffs & Response",
-      "Riff writing and answering; a St. Louis Blues (1914) fragment.",
+      "A repeating blues riff and three changing replies.",
       "M08",
-      "M07",
+      "M07 M09",
     ),
   ]),
   unit("U12", "Seventh Chords", "core", null, [
-    lesson("U12.L01", "Major 7 & Minor 7", "`C^7` and `Cm7`.", "C07"),
+    lesson("U12.L01", "Major 7 & Minor 7", "`C^7` and `Cm7`.", "C07", "C10"),
     lesson("U12.L02", "Dominant vs Major 7", "Hear the difference a half step makes.", "E11"),
     lesson("U12.L03", "Half-Diminished & Diminished 7", "`Cm7b5` and `Co7`.", "", "C07"),
     lesson("U12.L04", "Diatonic Sevenths in Major", "Imaj7 ii7 iii7 IVmaj7 V7 vi7 viiø7.", "C08"),
@@ -517,7 +528,7 @@ export const units: UnitDef[] = [
     lesson(
       "U17.L04",
       "Transcribing Through a Key Change",
-      "Generated pop; Body and Soul A→bridge.",
+      "Pop chorus (F → G); original 6-bar Oak ballad modulating D♭ → D.",
       "",
       "E13",
     ),
@@ -569,20 +580,26 @@ export const units: UnitDef[] = [
     lesson("J3.L05", "Fourths", "Quartal voicings, and the bass decides the chord's name.", "", "J09"),
     lesson("J3.L02", "Drop-2 & Spread", "Wider voicings and where they sit.", "", "J09"),
     lesson("J3.L03", "Comping Rhythms", "Charleston and pushes.", "", "H06 R10"),
-    lesson("J3.L04", "Walking Bass", "Four to the bar with approach tones.", "B05"),
+    lesson("J3.L04", "Walking Bass", "Four to the bar with approach tones.", "B05", "B03"),
   ]),
   unit("J4", "Forms: Turnarounds, Blues, Rhythm Changes", "J", null, [
     lesson("J4.L01", "Turnarounds", "I–vi–ii–V and iii–VI–ii–V.", "J10"),
     lesson("J4.L02", "Jazz Blues in F", "The jazz 12-bar.", "J11"),
     lesson("J4.L03", "Rhythm Changes", "The 32-bar AABA on I Got Rhythm.", "J12"),
-    lesson("J4.L04", "Reading a Standard", "A public-domain head plus changes.", "", "N07 J12"),
+    lesson(
+      "J4.L04",
+      "Reading a Standard",
+      "Read Oak’s melody and chord chart, then vary the tune over the same changes.",
+      "",
+      "N07 J12",
+    ),
   ]),
   unit("J5", "Substitution & Reharmonization", "J", null, [
     lesson("J5.L01", "Tritone Substitution", "♭II7 for V7.", "J13"),
     lesson("J5.L02", "Backdoor", "iv–♭VII7–I.", "", "J13"),
     lesson("J5.L03", "Secondary ii–Vs & Diminished Passing Chords", "Two reharmonization devices.", "J14"),
     lesson("J5.L04", "Reharm Techniques", "Putting the devices to work on a tune.", "", "J14"),
-    lesson("J5.L05", "Coltrane Changes", "Enrichment; not gated and not in any checkpoint.", "", "J14"),
+    lesson("J5.L05", "Coltrane Changes", "Enrichment; not gated and not in any checkpoint.", "", "J14", true),
   ]),
   unit("R1", "Feel & the Pocket", "R", null, [
     lesson("R1.L01", "Metric Weight", "The syncopation hierarchy.", "", "R10"),

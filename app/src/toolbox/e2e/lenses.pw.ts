@@ -68,7 +68,14 @@ async function grant(page: Page, rows: readonly [string, string, string][]): Pro
       "INSERT OR IGNORE INTO unlocks (item_id, kind, source_kind, source_id, unlocked_at, seen) VALUES (?, ?, 'session-complete', ?, ?, 1)",
     );
     const at = new Date(Date.now() - 86_400_000).toISOString();
-    for (const [id, kind, lesson] of rows) insert.run(id, kind, lesson, at);
+    // Studio follows completed lessons when deciding to reveal the staff.
+    const complete = db.prepare(
+      "INSERT OR IGNORE INTO lesson_progress (lesson_id, status, started_at, completed_at, completed_version, content_hash, updated_at) VALUES (?, 'completed', ?, ?, 1, 'e2e', ?)",
+    );
+    for (const [id, kind, lesson] of rows) {
+      insert.run(id, kind, lesson, at);
+      complete.run(lesson, at, at, at);
+    }
   } finally {
     db.close();
   }

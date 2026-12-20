@@ -16,7 +16,12 @@ import {
 } from "@oak/api";
 import type { QueryClient } from "@tanstack/react-query";
 import { callApi } from "../lib/api.ts";
+import { lintInBrowser } from "../lib/grader-client.ts";
 import { idempotencyKey } from "../lib/idempotency.ts";
+import { ONBOARDING_LOOP } from "../onboarding/loop.ts";
+import { U00_LINT } from "../onboarding/services.ts";
+import { writeLength } from "../studio/draft.ts";
+import { analysisForSave } from "../studio/piece-read.ts";
 import type { LessonDeps } from "./machine.ts";
 import { localRung, revealNeeds } from "./model.ts";
 import {
@@ -91,19 +96,57 @@ export function serverDeps(o: ServerDepsOptions): LessonDeps {
     return key;
   };
 
-  const createSketch = async (stepId: string, code: string, title: string, tutorAssisted: boolean) => {
+  // Sketch creation and lesson completion are separate requests. Retain the
+  // acknowledged version for the same Make in this visit if completion fails.
+  let pendingMake: { key: string; saved: { id: string; version: number } } | null = null;
+  const createSketch = async (
+    stepId: string,
+    code: string,
+    title: string,
+    tutorAssisted: boolean,
+    make = false,
+  ) => {
     const band = o.band(stepId);
+    const ex = exerciseOf(stepId);
+    const key = ex?.key ?? o.lesson.key;
+    const meter = ex?.meter ?? o.lesson.meter;
+    const pickup = ex?.pickup ?? o.lesson.pickup;
+    const range = ex?.kind === "code-make" ? ex.bars : null;
+    const defaultBpm =
+      (band?.song && o.songTake?.()?.songBpm) ?? (typeof ex?.bpm === "number" ? ex.bpm : o.lesson.bpm);
+    const sessionId = o.sessionId();
+    const ranOk = o.ranOk(stepId);
+    const retryKey = make
+      ? JSON.stringify([stepId, code, title, tutorAssisted, band, defaultBpm, sessionId, ranOk])
+      : null;
+    if (pendingMake && pendingMake.key === retryKey) return pendingMake.saved;
+    const analysis = await analysisForSave(code, {
+      key,
+      meter,
+      bars: range?.[1] ?? 8,
+      minimumBars: range?.[0] ?? 1,
+      defaultBpm,
+      ...(pickup ? { pickup } : {}),
+    });
+    // Only the supplied arrangement gets a preview. Edits can introduce other tools.
+    const previewTools =
+      id === "U00.L01" || id === "U00.L02"
+        ? await lintInBrowser(ONBOARDING_LOOP, U00_LINT).then(
+            (r) => [...r.locked],
+            () => [],
+          )
+        : [];
     const saved = await callApi("sketches.create", {
       body: {
         title: title.slice(0, 120) || o.lesson.title,
         originKind: "lesson-make",
         originId: id,
-        sessionId: o.sessionId(),
+        sessionId,
         code,
-        bpm: o.lesson.bpm,
-        meter: o.lesson.meter,
-        key: o.lesson.key,
-        analysis: null,
+        bpm: analysis?.bpm ?? defaultBpm,
+        meter,
+        key,
+        analysis,
         note: null,
         tutorAssisted,
         band: band
@@ -114,12 +157,15 @@ export function serverDeps(o: ServerDepsOptions): LessonDeps {
               ...(band.song ? { song: band.song } : {}),
             }
           : null,
-        flags: { lockedTools: [], previewTools: [] },
-        ranOk: o.ranOk(stepId),
+        flags: { lockedTools: [], previewTools },
+        ranOk,
       },
     });
-    invalidate("sketches.list", "streak.get");
-    return { id: saved.sketch.id, version: saved.sketch.currentVersion };
+    if (!analysis && range) writeLength(saved.sketch.id, range[0]);
+    invalidate("sketches.list", "lessons.sketch", "streak.get");
+    const version = { id: saved.sketch.id, version: saved.sketch.currentVersion };
+    if (retryKey) pendingMake = { key: retryKey, saved: version };
+    return version;
   };
 
   /**
@@ -192,7 +238,7 @@ export function serverDeps(o: ServerDepsOptions): LessonDeps {
         },
       });
       o.onAttempt?.(a.stepId, res.attempt.id);
-      invalidate("lessons.progress", "skills.map");
+      invalidate("lessons.progress", "skills.map", "gates.voicing", "voice.get");
       return res;
     },
     hint: (stepId, reveal) => callApi("steps.hint", { params: { id, stepId }, body: { reveal } }),
@@ -218,28 +264,49 @@ export function serverDeps(o: ServerDepsOptions): LessonDeps {
             idempotencyKey: makeKey(f.stepId, f.code),
           },
         }).catch(() => null);
-      const saved = await createSketch(f.stepId, f.code, f.title, f.tutorAssisted);
+      const saved = await createSketch(f.stepId, f.code, f.title, f.tutorAssisted, true);
       const sketchId = saved.id;
       let complete: LessonCompleteResult | null = null;
-      if (isLessonId(id))
-        complete = await callApi("lessons.complete", {
-          params: { id },
-          body: {
-            sessionId: o.sessionId(),
-            sketchId,
-            lessonVersion: o.lesson.version,
-            contentHash: o.contentHash,
-            splitPart: o.splitPart() === "B" ? "B" : null,
-          },
-        });
+      if (isLessonId(id)) {
+        try {
+          complete = await callApi("lessons.complete", {
+            params: { id },
+            body: {
+              sessionId: o.sessionId(),
+              sketchId,
+              lessonVersion: o.lesson.version,
+              contentHash: o.contentHash,
+              splitPart: o.splitPart() === "B" ? "B" : null,
+            },
+          });
+        } catch (cause) {
+          const reason =
+            cause instanceof OakApiError && cause.status >= 400 && cause.status < 500
+              ? cause.message
+              : "Oak couldn’t confirm the lesson save";
+          throw new Error(`Your sketch is in Studio. ${reason}`, { cause });
+        }
+      }
+      pendingMake = null;
       await recordTake(f.code, saved);
       invalidate(
         "lessons.progress",
         "skills.map",
         "unlocks.list",
+        "unlocks.next",
         "cando.list",
+        "ladder.get",
+        "gym.plan",
+        "ladder.songs",
         "session.today",
         "bootstrap",
+        "sideLessons.list",
+        "goals.list",
+        "tracks.list",
+        "families.list",
+        "srs.due",
+        "terms.introduced",
+        "progress.get",
       );
       return { sketchId, result: complete };
     },
@@ -309,10 +376,21 @@ export function previewDeps(lesson: LessonDef): LessonDeps {
     async postAttempt(a) {
       const s = stateOf(a.stepId);
       const graded = a.result.status !== "error";
+      const firstDraw =
+        lesson.steps.some((step) => step.id === a.stepId && step.earTrials) &&
+        graded &&
+        !s.earSet?.currentAnswered;
       return {
         state: save({
           ...s,
           attempts: s.attempts + (graded ? 1 : 0),
+          ...(firstDraw && {
+            earSet: {
+              answered: (s.earSet?.answered ?? 0) + 1,
+              currentAnswered: true,
+              firstCorrect: (s.earSet?.firstCorrect ?? 0) + (a.result.status === "pass" ? 1 : 0),
+            },
+          }),
           passed: s.passed || a.result.status === "pass",
           // docs/design/retry.md §3.1: after a pass, the next attempt is practice (said before the take).
           practiceNext: s.passed || a.result.status === "pass",
@@ -327,7 +405,13 @@ export function previewDeps(lesson: LessonDef): LessonDeps {
     },
     async newSeries(stepId) {
       const s = stateOf(stepId);
-      return save({ ...s, seriesNo: s.seriesNo + 1, attempts: 0, rung: 0 });
+      return save({
+        ...s,
+        seriesNo: s.seriesNo + 1,
+        attempts: 0,
+        rung: 0,
+        ...(s.earSet && { earSet: { ...s.earSet, currentAnswered: false } }),
+      });
     },
     async finish() {
       return { sketchId: "preview", result: null };

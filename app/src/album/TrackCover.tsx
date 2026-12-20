@@ -34,6 +34,7 @@ function CodeCover({ track, size }: { track: AlbumTrack; size: number }) {
       seed={track.coverSeed}
       title={track.title}
       music={music}
+      flavour={track.flavour}
       loading={!detail.isError && (pending || version === null)}
       size={size}
       plain

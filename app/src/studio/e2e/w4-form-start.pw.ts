@@ -89,19 +89,17 @@ async function editorText(page: Page): Promise<string> {
     .evaluate((el) => [...el.querySelectorAll(".cm-line")].map((l) => l.textContent ?? "").join("\n"));
 }
 
-test.beforeAll(async ({ browser }) => {
-  const page = await browser.newPage();
-  await unlockFirstLessons(page);
-  await page.close();
-});
-
 test("From a form you mapped: none yet names the form strip; a mapped A A B A opens as an empty skeleton", async ({
   page,
 }) => {
   test.setTimeout(150_000);
+  // This is the disposable Studio stack. The previous spec can leave
+  // a learner with projects, but the first-use controls still need a walk.
+  expect((await api(page, "POST", "/dev/seed", { point: "fresh" })).status).toBe(200);
+  await unlockFirstLessons(page);
   const errors = watchErrors(page);
   const before = await api<{ items: unknown[] }>(page, "GET", "/transcriptions");
-  test.skip((before.body.items ?? []).length > 0, "this stack already has a transcription project");
+  expect(before.body.items).toHaveLength(0);
 
   let dialog = await openNewSketch(page);
   await expect(dialog.getByTestId("form-start-none")).toHaveText(

@@ -7,6 +7,8 @@ import type { CapstoneCheckState, GradeResult, PhraseCheck, RubricRule, SongDef 
 import { formView, SONG_LADDER_MATCHERS } from "@oak/grader";
 import { evalHeadless } from "@oak/grader/testing";
 import { anchorsOf, anchorText, sectionOfRule, sectionRefAnchor } from "./anchors.ts";
+import { backingPractice, checklistOf, sessionReadiness } from "./checklist.ts";
+import { usesFlavourStyle } from "./content.ts";
 import {
   C3_FAST,
   C3_FLAT_CHORUS,
@@ -30,6 +32,7 @@ import {
   releaseGate,
   rowExtras,
   rubricUsesSections,
+  sectionNamingHint,
   sectionRefText,
 } from "./wave5.ts";
 import {
@@ -57,6 +60,43 @@ async function viewOf(code: string) {
 }
 
 describe("C3: the form strip and the sections the rules read", () => {
+  test("session one hears the backing in both sections before calling groove and changes ready", async () => {
+    const def = capstone("C3");
+    const check = async (code: string) => {
+      const { n } = await analysePiece("C3", code);
+      const result = await gradePiece("C3", code);
+      const rows = checklistOf(def.brief?.rubric ?? [], result, {}, def.sessionDefs[0]?.focusRules);
+      return sessionReadiness(rows, false, backingPractice({ n, code }));
+    };
+    expect(await check(C3_GROOVE)).toMatchObject({ ready: true, met: 2, required: 2 });
+    const empty = await check(C3_GROOVE.replace(/^chords:.*$/m, ""));
+    expect(empty).toMatchObject({ ready: false, met: 1, required: 2 });
+    expect(empty?.practice?.message).toContain("first verse");
+    const drop = await check(C3_GROOVE.replace("[8, chordsChorus]", "[8, chordsChorus.gain(0)]"));
+    expect(drop?.practice?.message).toContain("first chorus");
+    expect(
+      (await check(C3_GROOVE.replace("[8, bassVerse]", "[8, bassVerse.gain(0)]")))?.practice?.message,
+    ).toContain("bass notes");
+  });
+
+  test("a second verse named in words belongs to the same song, including a staggered drum entrance", async () => {
+    const song = C3_FULL.replace(
+      'kick: s("bd ~ bd ~")',
+      [
+        'const kickVerse = s("bd ~ bd ~")',
+        'const kickChorus = s("bd bd bd bd")',
+        'const kickVerseTwo = s("<~ [bd ~ bd ~] [bd bd bd ~] [bd ~ bd ~] [bd bd bd ~] [bd ~ bd ~] [bd bd bd ~] [bd bd ~ [bd bd]]>")',
+        "kick: arrange([8,kickVerse],[8,kickChorus],[8,kickVerseTwo],[8,kickChorus])",
+      ].join("\n"),
+    );
+    expect(song).toContain("kickVerseTwo");
+    const result = await gradePiece("C3", song);
+    expect(result.rubric?.find((x) => x.ruleId === "form")?.ok).toBe(true);
+    expect(result.rubric?.find((x) => x.ruleId === "seam")?.ok).toBe(true);
+    const rows = checklistOf(capstone("C3").brief?.rubric ?? [], result, {}, ["form"]);
+    expect(rows.filter((r) => !r.required).every((r) => !r.later)).toBe(true);
+  });
+
   test("the arranged demo reads V C V C, 8 bars each, the chorus with more energy", async () => {
     const { view, bars } = await viewOf(C3_FULL);
     expect(bars).toBe(32);
@@ -98,6 +138,7 @@ describe("C3: the form strip and the sections the rules read", () => {
       label: "Verse",
     });
     expect(sectionRefAnchor("last", sections, 32)).toMatchObject({ from: 25, to: 32 });
+    expect(sectionRefAnchor({ bars: [17, 24] }, [], 8)).toBeNull();
     expect(sectionRefAnchor({ bars: [12, 12] }, [], 24)).toEqual({ from: 12, to: 12 });
     expect(sectionRefAnchor({ section: "bridge" }, sections, 32)).toBeNull();
     expect(anchorText({ from: 9, to: 16, label: "Chorus" })).toBe("Chorus · bars 9–16");
@@ -158,7 +199,9 @@ describe("C3: contrast axes and the length, from the real grader", () => {
     const f = contrastFinding(contrast, r);
     expect(f?.axes.filter((x) => x.found).map((x) => x.axis)).toEqual(["harmony"]);
     expect(f?.found).toBe(1);
-    expect(contrastText(f as NonNullable<typeof f>)).toMatch(/^Differs on 1 of 2 needed: chords\. Try /);
+    expect(contrastText(f as NonNullable<typeof f>)).toMatch(
+      /^1 difference found, 2 required \(chords\)\. Try /,
+    );
   });
 
   test("the full demo: met, and the axes it differs on are lit from the form view", async () => {
@@ -170,7 +213,7 @@ describe("C3: contrast axes and the length, from the real grader", () => {
     const lit = f?.axes.filter((x) => x.found).map((x) => x.axis) ?? [];
     expect(lit).toEqual(expect.arrayContaining(["pitch", "harmony"]));
     expect((f?.found ?? 0) >= (f?.need ?? 99)).toBe(true);
-    expect(contrastText(f as NonNullable<typeof f>)).toMatch(/^Differs on \d of 2 needed: /);
+    expect(contrastText(f as NonNullable<typeof f>)).toMatch(/^\d differences found, 2 required \(/);
   });
 
   test("a chorus that is the verse again: nothing lit, two to change", async () => {
@@ -267,6 +310,13 @@ describe("C4 and C5 pieces against their briefs (the rules the grader builds)", 
     expect(ok(full, v)).toBe(true);
     expect(ok(full, end)).toBe(true);
     expect(ok(full, ruleOf("C4", "progression"))).toBe(true);
+  });
+
+  test("C5: the two choruses keep the riff, leave room for an answer and meet the whole brief", async () => {
+    const full = await gradePiece("C5", C5_FULL);
+    const rules = capstone("C5").brief?.rubric ?? [];
+    expect(rules.length).toBeGreaterThan(0);
+    expect(rules.filter((rule) => !ok(full, rule)).map((rule) => rule.id)).toEqual([]);
   });
 
   test("C5: swung hats pass the swing rule, straight ones say which line to swing", async () => {
@@ -449,5 +499,33 @@ describe("integration: the song an X2 draft is of", () => {
     expect(songOfDraft(X2, [], ["song.careless-love"])).toBe("song.careless-love");
     expect(songOfDraft(X2, ["flavour.pop"], [])).toBe("song.st-louis-blues");
     expect(songOfDraft({ song: [] as never }, [], [])).toBeNull();
+  });
+});
+
+describe("AABA form naming hints and genre-fixed capstone styles", () => {
+  test("sectionNamingHint treats AABA as form letters (a, b), never as a single word 'aaba'", () => {
+    const rules = [
+      { id: "form", label: "A A B A", required: true, rule: "form", pattern: "AABA", skills: [] },
+    ] as never;
+    const okCode = `const bassA = note("bb1")\nconst bassB = note("d2")\nbass: arrange([8, bassA], [8, bassA], [8, bassB], [8, bassA])`;
+    expect(sectionNamingHint(okCode, { problem: null, labels: ["a", "a", "b", "a"], rules })).toBeNull();
+    const bareCode = `const tune = note("bb4")\nmel: arrange([8, tune], [8, tune], [8, tune], [8, tune])`;
+    expect(sectionNamingHint(bareCode, { problem: null, labels: [], rules })).toContain("`melA`, `melB`");
+  });
+  test("usesFlavourStyle hides misleading Pop style on genre-fixed capstones and keeps it on open-style/AC1", () => {
+    for (const id of ["C5", "JC1", "JC2", "JC3", "JC4", "RC1", "RC2", "AC2"]) {
+      expect(usesFlavourStyle({ id: id as never, kind: "compose" })).toBe(false);
+    }
+    for (const id of ["C0", "C1", "C3", "CF-A"]) {
+      expect(usesFlavourStyle({ id: id as never, kind: "compose" })).toBe(true);
+    }
+    expect(
+      usesFlavourStyle({
+        id: "AC1" as never,
+        kind: "compose",
+        versions: [{ id: "a" }, { id: "b" }] as never,
+      }),
+    ).toBe(true);
+    expect(usesFlavourStyle({ id: "CF-T" as never, kind: "transcribe" })).toBe(false);
   });
 });

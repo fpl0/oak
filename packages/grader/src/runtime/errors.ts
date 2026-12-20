@@ -5,19 +5,26 @@ import type { GraderErrorInfo, GraderErrorKind } from "../types.ts";
 
 export class GraderError extends Error {
   readonly kind: GraderErrorKind;
+  phase?: "syntax" | "mini" | "runtime";
   line?: number;
   pos?: number;
   lint?: LintDiagnostic[];
-  constructor(kind: GraderErrorKind, message: string, where: { line?: number; pos?: number } = {}) {
+  constructor(
+    kind: GraderErrorKind,
+    message: string,
+    where: { line?: number; pos?: number; phase?: "syntax" | "mini" | "runtime" } = {},
+  ) {
     super(message);
     this.name = "GraderError";
     this.kind = kind;
+    if (where.phase !== undefined) this.phase = where.phase;
     if (where.line !== undefined) this.line = where.line;
     if (where.pos !== undefined) this.pos = where.pos;
   }
   info(): GraderErrorInfo {
     return {
       kind: this.kind,
+      ...(this.phase !== undefined && { phase: this.phase }),
       message: this.message,
       ...(this.line !== undefined && { line: this.line }),
       ...(this.pos !== undefined && { pos: this.pos }),

@@ -91,7 +91,11 @@ function swing<T extends { onset: Rat; dur: Rat }>(events: readonly T[], amount:
   return out;
 }
 
-function trackLine(track: TrackSpec): { line: string; patOffset: number; locs: Map<Node, [number, number]> } {
+export function trackLine(track: TrackSpec): {
+  line: string;
+  patOffset: number;
+  locs: Map<Node, [number, number]>;
+} {
   const printed = print(track.pat);
   let line = `${track.label}: ${track.src}("`;
   const patOffset = line.length;
@@ -102,14 +106,23 @@ function trackLine(track: TrackSpec): { line: string; patOffset: number; locs: M
   }
   if (track.swing) line += `.swingBy(${fmtRat(track.swing.amount)}, ${track.swing.per})`;
   if (track.src !== "s") {
-    if (!track.s) throw new Error(`track ${track.label}: a pitched track needs a sound`);
-    line += `.s("${track.s}")`;
+    const sCtrl = track.controls?.s;
+    if (!track.s && sCtrl === undefined)
+      throw new Error(`track ${track.label}: a pitched track needs a sound`);
+    line +=
+      sCtrl !== undefined
+        ? typeof sCtrl === "number"
+          ? `.s(${fmtNum(sCtrl)})`
+          : `.s("${print(sCtrl).text}")`
+        : `.s("${track.s}")`;
   }
   if (track.bank) line += `.bank("${track.bank}")`;
   if (typeof track.gain === "number") line += `.gain(${fmtNum(track.gain)})`;
   else if (track.gain) line += `.gain("${print(track.gain).text}")`;
-  for (const [name, v] of Object.entries(track.controls ?? {}))
+  for (const [name, v] of Object.entries(track.controls ?? {})) {
+    if (track.src !== "s" && name === "s") continue;
     line += typeof v === "number" ? `.${name}(${fmtNum(v)})` : `.${name}("${print(v).text}")`;
+  }
   return { line, patOffset, locs: printed.locs };
 }
 
@@ -139,16 +152,20 @@ export function buildPiece(spec: {
       let midi: number | null = null;
       let s: string;
       const extra: Partial<NEvent> = {};
+      const ctrlS = track.controls?.s;
+      const resolvedS =
+        (ctrlS !== undefined && typeof ctrlS !== "number" ? valueAt(ctrlS, e.onset) : null) ??
+        (track.s as string);
       if (track.src === "note") {
         midi = noteMidi(e.v);
         if (midi === null)
           throw new Error(`track ${track.label}: "${e.v}" is not a note name with an octave`);
-        s = track.s as string;
+        s = resolvedS;
         extra.written = e.v;
         preload.add(s);
       } else if (track.src === "n") {
         midi = stepToMidi(e.v, track.key as KeySpec, track.octave as number);
-        s = track.s as string;
+        s = resolvedS;
         extra.scaleCtx = scaleContext(track.key as KeySpec, track.octave as number);
         preload.add(s);
       } else {

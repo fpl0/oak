@@ -2,12 +2,15 @@
 // as they land, and after the take the target onsets with each tap's offset. `Space` taps while the pad is
 // armed (TapInput captures it); the on-screen pad takes pointer taps.
 import type { MeterId, Trial } from "@oak/api";
+import type { DrillTrialResult } from "@oak/drills";
+import { microtimingSummary } from "@oak/drills";
 import { METERS } from "@oak/theory";
 import { clsx } from "clsx";
 import { useEffect, useRef, useState } from "react";
 import { Kbd } from "../ui/kit/basics.tsx";
 import type { Stage } from "./machine.ts";
 import { tapReport } from "./model.ts";
+import { PocketScatter } from "./PocketScatter.tsx";
 import { useLive } from "./runtime.ts";
 import { countMarks } from "./wave6.ts";
 
@@ -15,12 +18,14 @@ export function TapPanel({
   trial,
   stage,
   done,
+  result,
   taps,
 }: {
   trial: Trial;
   stage: Stage;
   /** The take is over (feedback shows the targets). */
   done: boolean;
+  result: DrillTrialResult | null;
   /** The captured taps once the take is over. */
   taps: number[] | null;
 }) {
@@ -32,8 +37,9 @@ export function TapPanel({
   const span = Math.max(windowSec, (targets[targets.length - 1] ?? 0) + 0.4, 1);
   const meter = METERS[(trial.params.meter as MeterId | undefined) ?? "4/4"] ?? METERS["4/4"];
   const beatSec = 1 / trial.cps / meter.unitsPerBar;
+  const pulse = trial.family === "fam.rhy.pulse";
   const beats = Array.from({ length: Math.floor(span / beatSec) + 1 }, (_, i) => i * beatSec);
-  const report = done ? tapReport(taps ?? [], targets) : null;
+  const report = result ? tapReport(result) : null;
   const armed = tapNow !== null;
   const x = (t: number) => `${Math.max(0, Math.min(100, (t / span) * 100))}%`;
   // Wave 6: where the beat divides in three (6/8, or triplets in 4/4) the count is written under the timeline.
@@ -46,11 +52,20 @@ export function TapPanel({
         role="img"
         aria-label={
           done
-            ? `Your taps against the rhythm: ${report?.text ?? ""}`
-            : `Tap timeline: ${live.length} ${live.length === 1 ? "tap" : "taps"} so far`
+            ? `Your taps against the rhythm. ${report ?? ""}`
+            : `Tap timeline: ${pulse ? "Start tapping in bar 2. " : ""}${live.length} ${live.length === 1 ? "tap" : "taps"} so far`
         }
         data-testid="tap-timeline"
       >
+        {pulse && (
+          <span
+            aria-hidden
+            className="absolute inset-y-0 left-0 flex items-center justify-center border-r-2 border-accent bg-surface text-xs font-medium text-text-2"
+            style={{ width: x(1 / trial.cps) }}
+          >
+            <span className="relative z-10 rounded-sm bg-surface px-1">Listen</span>
+          </span>
+        )}
         {beats.map((b, i) => (
           <span
             key={b}
@@ -128,14 +143,25 @@ export function TapPanel({
         </button>
         <p className="text-sm text-text-2" aria-live="polite">
           {done
-            ? report?.text
+            ? report
             : armed
               ? `${live.length} ${live.length === 1 ? "tap" : "taps"}`
               : "The pad wakes when the trial starts."}
         </p>
       </div>
       {done && (
-        <p className="text-sm text-text-3">Upper marks are the hits to match; lower marks are your taps.</p>
+        <div className="flex flex-col gap-2">
+          <p className="text-sm text-text-3">Upper marks are the hits to match; lower marks are your taps.</p>
+          {taps && targets.length > 0 && (
+            <PocketScatter
+              compact
+              summary={microtimingSummary([{ targets, taps }], {
+                meter: (trial.params.meter as MeterId | undefined) ?? "4/4",
+                cps: trial.cps,
+              })}
+            />
+          )}
+        </div>
       )}
     </div>
   );

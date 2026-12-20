@@ -4,6 +4,7 @@
 //
 // Pure and synchronous; no Strudel import (the mini-notation reader lives in ./mini.ts).
 import { parse } from "acorn";
+import { sectionName } from "../song/section-name.ts";
 import type { SectionInfo } from "../types.ts";
 
 export interface AstNode {
@@ -461,15 +462,67 @@ export interface ArrangedTrack {
 /** Methods that stretch or squeeze time: after `arrange()` they make every section's bar count wrong. */
 const TIME_SCALE_METHODS = new Set(["fast", "slow", "hurry", "density", "sparsity"]);
 
-/** The labelled tracks whose expression has exactly one `arrange()` at the root of its chain. */
+// A direct use of a shared score can voice the chords, play the roots, or apply audio effects.
+// Reject methods that reorder, shift, or combine patterns so sections no longer match.
+const SECTION_ALTERING_METHODS = new Set([
+  "rev",
+  "iter",
+  "chunk",
+  "ply",
+  "cat",
+  "seq",
+  "arrange",
+  "stack",
+  "early",
+]);
+
+function arrangementChain(bindings: ReadonlyMap<string, ConstInfo>, expr: AstNode): ChainLink[] | null {
+  const track = chainOf(expr);
+  if (track.rootIsCall) return track.links[0]?.name === "arrange" ? track.links : null;
+  const name = nameOf(track.base);
+  if (!name) return null;
+  const declared = bindings.get(name);
+  if (!declared?.init || declared.kind !== "const" || declared.node.end > expr.start) return null;
+  const score = chainOf(declared.init);
+  if (!score.rootIsCall || score.links[0]?.name !== "arrange") return null;
+  const links = [...score.links, ...track.links];
+  if (links.slice(1).some((link) => SECTION_ALTERING_METHODS.has(link.name))) return null;
+  return links;
+}
+
+// Only static, whole-track mutes. Event analysis handles the actual dynamics.
+// Strudel replaces a previous gain setter, and rootNotes builds fresh note events.
+function mutedArrangement(links: ChainLink[]) {
+  const zero = new Set<string>();
+  for (const { name, args } of links) {
+    if (name === "q") return true;
+    if (name === "rootNotes") zero.clear();
+    const arg = args[0] ?? null;
+    const text = staticString(arg)?.trim();
+    if (name === "struct" && text && /^[~0\s]+$/.test(text)) return true;
+    if (name !== "gain" && name !== "postgain" && name !== "velocity") continue;
+    if (numericValue(arg) === 0 || (text && Number(text) === 0)) zero.add(name);
+    else zero.delete(name);
+  }
+  return zero.size > 0;
+}
+
+/** A labelled track may start from its own arrange() or the same top-level score as another track. */
 export function arrangedTracks(info: ProgramInfo): ArrangedTrack[] {
   const out: ArrangedTrack[] = [];
-  for (const l of info.labels) {
-    if (!l.expr || l.label.startsWith("_") || l.label.endsWith("_")) continue;
-    const ch = chainOf(l.expr);
-    const first = ch.links[0];
-    if (!ch.rootIsCall || first?.name !== "arrange") continue;
-    const scale = ch.links.slice(1).find((x) => {
+  const labels = info.labels.filter((l) => !l.label.startsWith("_") && !l.label.endsWith("_"));
+  const last = new Map(labels.map((l) => [l.label, l]));
+  const bindings = new Map(info.consts.map((c) => [c.name, c]));
+  const solo = (l: LabelInfo) => l.label.length > 1 && l.label.startsWith("S");
+  const hasSolo = labels.some(solo);
+  for (const l of labels) {
+    if (!l.expr || (hasSolo && !solo(l))) continue;
+    // As in the player, a repeated label replaces its previous part. Dollar labels get unique IDs.
+    if (!l.label.includes("$") && last.get(l.label) !== l) continue;
+    const links = arrangementChain(bindings, l.expr);
+    const first = links?.[0];
+    if (!links || !first || mutedArrangement(links)) continue;
+    const scale = links.slice(1).find((x) => {
       if (!TIME_SCALE_METHODS.has(x.name)) return false;
       const k = numericValue(x.args[0] ?? null);
       return k !== 1;
@@ -514,13 +567,7 @@ function sectionIdent(node: AstNode | null): string | null {
   return callee?.type === "Identifier" && args.length === 1 ? sectionIdent(args[0] ?? null) : null;
 }
 
-/** `melChorus2` → { label: "chorus", tag: "chorus2" }; `silence` → null (a resting section). */
-export function sectionName(identifier: string | null): { label: string; tag: string } | null {
-  if (!identifier || identifier === "silence") return null;
-  const m = /^[a-z][a-z0-9]*?([A-Z][A-Za-z0-9]*)$/.exec(identifier);
-  const tag = (m ? (m[1] as string) : identifier).toLowerCase();
-  return { label: tag.replace(/\d+$/, "") || tag, tag };
-}
+export { sectionName };
 
 export type SectionsResult =
   | { sections: SectionInfo[]; totalBars: number }
@@ -539,6 +586,32 @@ export function arrangedTotal(result: SectionsResult): number | null {
   if (result === null) return null;
   if ("totalBars" in result) return result.totalBars;
   return result.arrangedBars ?? null;
+}
+
+// A chord chart can give an explicit form letter while the melody names a riff.
+// In chord(A3) alongside note(hookEnd), A3 is the section and hookEnd is its tune.
+// Never infer a return from a riff name alone, or resolve competing form letters.
+function wrappedSection(tracks: ArrangedTrack[], index: number) {
+  const names = tracks.flatMap((track) => {
+    const slot = track.sections[index];
+    if (!slot?.wrapped || !slot.pattern) return [];
+    const name = sectionName(slot.wrapped);
+    if (!name) return [];
+    const chain = chainOf(slot.pattern);
+    const root = chain.rootIsCall ? chain.links[0] : null;
+    const call = root && nameOf(root.args[0] ?? null) === slot.wrapped ? root.name : null;
+    return [
+      {
+        name,
+        chart: call === "chord" && /^[A-Z]\d*$/.test(slot.wrapped),
+        riff: (call === "note" || call === "n") && name.label.length > 1,
+      },
+    ];
+  });
+  const candidates = names.some((n) => n.chart) ? names.filter((n) => !n.riff) : names;
+  const first = candidates[0];
+  if (!first || !candidates.every((n) => n.name.label === first.name.label)) return null;
+  return candidates.find((n) => /\d$/.test(n.name.tag))?.name ?? first.name;
 }
 
 export function sectionsFromProgram(info: ProgramInfo): SectionsResult {
@@ -606,15 +679,7 @@ export function sectionsFromProgram(info: ProgramInfo): SectionsResult {
       // The tag names the variant: a numbered tag (`chorus2`) on any track wins over a plain one.
       if (!named || (!/\d$/.test(named.tag) && /\d$/.test(n.tag))) named = n;
     }
-    // No track names the section outright: the consts the calls wrap name it when they all agree (J4.L03's
-    // `arrange([8, chord(A)], …, [8, chord(A3)])` reads A A B A; build-author-J4b).
-    if (!named) {
-      const wrapped = tracks
-        .map((t) => sectionName(t.sections[i]?.wrapped ?? null))
-        .filter((x): x is { label: string; tag: string } => x !== null);
-      if (wrapped.length > 0 && wrapped.every((w) => w.label === (wrapped[0] as { label: string }).label))
-        named = wrapped.find((w) => /\d$/.test(w.tag)) ?? (wrapped[0] as { label: string; tag: string });
-    }
+    if (!named) named = wrappedSection(tracks, i);
     const bars = first.sections[i]?.bars as number;
     sections.push({ label: named?.label ?? "rest", tag: named?.tag ?? "rest", bars, startBar: start });
     start += bars;

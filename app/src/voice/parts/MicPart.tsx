@@ -5,11 +5,12 @@
 // (Quiet mode, said on screen) is in every sub-step, so no room, refusal or missing device is a dead end: a room
 // that keeps hearing a voice offers "Use this room anyway" after two checks. In onboarding a reload or Back resumes
 // at the first sub-step not yet measured. The mic is open only while a sub-step needs it.
-import type { InputKind, MicSession } from "@oak/audio";
+import type { BleedCheck, InputKind, MicSession } from "@oak/audio";
 import { MicError } from "@oak/audio";
 import type { PitchFrame } from "@oak/pitch";
 import { Mic, Volume2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { isDesktopApp } from "../../lib/app-update.ts";
 import { useCalibrations } from "../../lib/queries.ts";
 import { MEASURE_LINE } from "../../lib/retry.ts";
 import { useUpdateProfile } from "../../lib/settings.ts";
@@ -56,6 +57,7 @@ type Phase =
   | "bleed-done";
 
 type Sub = 1 | 2 | 3;
+type Measurement = { kind: "noise"; db: number; voiced: boolean } | { kind: "bleed"; check: BleedCheck };
 const subOf = (p: Phase): Sub => (p.startsWith("noise") ? 2 : p.startsWith("bleed") ? 3 : 1);
 /** The sub-step names, as the progress in the header shows them. */
 export const MIC_SUBS: Readonly<Record<Sub, string>> = {
@@ -86,12 +88,14 @@ export function MicPart({ profile, onDone, onQuiet, onSkip, only, context, back,
   const [heard, setHeard] = useState(false);
   const [silentLong, setSilentLong] = useState(false);
   const [inputs, setInputs] = useState<{ deviceId: string; label: string }[]>([]);
-  const [device, setDevice] = useState<string | null>(inputDevice() ?? profile.inputDeviceId);
+  // An explicit switch to the default input is null, even if an old device is still in the profile.
+  const [device, setDevice] = useState<string | null>(inputDevice);
   const [inputKind, setInputKind] = useState<InputKind>(
     profile.inputKind === "none" ? "builtin" : profile.inputKind,
   );
   const [floorDb, setFloorDb] = useState<number | null>(profile.noiseFloorDb);
   const [bleed, setBleed] = useState<boolean | null>(null);
+  const [unsaved, setUnsaved] = useState<Measurement | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [voicedChecks, setVoicedChecks] = useState(0);
   const [lastVoicedDb, setLastVoicedDb] = useState<number | null>(null);
@@ -99,6 +103,11 @@ export function MicPart({ profile, onDone, onQuiet, onSkip, only, context, back,
   const [progress, setProgress] = useState(0);
   const [denials, setDenials] = useState(0);
   const session = useRef<MicSession | null>(null);
+  const liveRequest = useRef(0);
+  const resumeCheck = useRef<"noise" | "bleed">(only === "bleed" ? "bleed" : "noise");
+  const mounted = useRef(true);
+  const measuring = useRef(false);
+  const abortRef = useRef<AbortController | null>(null);
   const resumed = useRef(false);
   const run = useSaveRun();
   const profileUpdate = useUpdateProfile();
@@ -129,21 +138,29 @@ export function MicPart({ profile, onDone, onQuiet, onSkip, only, context, back,
   }, [sub, only, onSub]);
 
   const stopLive = () => {
+    liveRequest.current++;
     session.current?.close();
     session.current = null;
   };
   // Leaving the screen closes the mic, whatever phase it was in.
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      abortRef.current?.abort();
+      abortRef.current = null;
       stopLive();
       closeInput();
-    },
-    [],
-  );
+    };
+  }, []);
 
   const startLive = async (id: string | null) => {
     stopLive();
+    const request = liveRequest.current;
+    const stale = () => request !== liveRequest.current;
     setError(null);
+    setLevel(0);
+    setNote(null);
     setHeard(false);
     setSilentLong(false);
     setPhase("opening");
@@ -151,20 +168,44 @@ export function MicPart({ profile, onDone, onQuiet, onSkip, only, context, back,
       const { calibration } = await voiceAudio();
       // AirPods mode: with Bluetooth output Oak listens on the built-in mic (contracts §8.6).
       const report = await calibration.devices().catch(() => null);
+      if (stale()) return;
       let chosen = id;
       if (report?.bluetoothOutput && report.inputDeviceId && id === null) chosen = report.inputDeviceId;
       setInputDevice(chosen);
       const s = await openInput();
+      if (stale()) {
+        s.close();
+        return;
+      }
+      s.interrupted?.throwIfAborted();
       session.current = s;
-      setDevice(s.deviceId ?? chosen);
+      s.interrupted?.addEventListener(
+        "abort",
+        () => {
+          if (stale()) return;
+          stopLive();
+          setHeard(false);
+          failed(s.interrupted?.reason, "ask");
+        },
+        { once: true },
+      );
+      // The speaker and quiet checks can run on separate screens. Keep the device the learner heard working.
+      const actual = s.deviceId || chosen;
+      setInputDevice(actual);
+      setDevice(actual);
       const after = await calibration.devices().catch(() => null);
+      const available = await listInputs().catch(() => []);
+      if (stale()) return;
       if (after) setInputKind(after.inputKind === "none" ? "builtin" : after.inputKind);
-      setInputs(await listInputs());
+      setInputs(available);
       setPhase("hear");
     } catch (e) {
+      if (stale()) return;
       // Some refusals arrive as "no device": the browser's own permission state tells them apart.
       const refused =
         (e instanceof MicError && e.reason === "denied") || (await micPermission()) === "denied";
+      if (stale()) return;
+      stopLive();
       setDenials((n) => n + 1);
       if (refused) setPhase("denied");
       else if (e instanceof MicError && e.reason === "no-device") setPhase("no-device");
@@ -206,17 +247,28 @@ export function MicPart({ profile, onDone, onQuiet, onSkip, only, context, back,
     return () => cancelAnimationFrame(raf);
   }, [phase]);
 
-  const measure = async (seconds: number, body: () => Promise<void>) => {
+  const measure = async (seconds: number, body: (signal: AbortSignal) => Promise<void>) => {
+    if (measuring.current) return;
+    measuring.current = true;
+    const ctl = new AbortController();
+    abortRef.current = ctl;
     setError(null);
     setProgress(0);
     const t0 = performance.now();
-    const iv = setInterval(() => setProgress(Math.min(1, (performance.now() - t0) / (seconds * 1000))), 100);
+    const iv = setInterval(() => {
+      if (mounted.current && !ctl.signal.aborted)
+        setProgress(Math.min(1, (performance.now() - t0) / (seconds * 1000)));
+    }, 100);
     try {
-      await body();
+      await body(ctl.signal);
     } finally {
       clearInterval(iv);
-      setProgress(1);
-      setTakes((n) => n + 1);
+      if (abortRef.current === ctl) abortRef.current = null;
+      measuring.current = false;
+      if (mounted.current && !ctl.signal.aborted) {
+        setProgress(1);
+        setTakes((n) => n + 1);
+      }
     }
   };
 
@@ -225,8 +277,10 @@ export function MicPart({ profile, onDone, onQuiet, onSkip, only, context, back,
    * own screen (Try again, Set up later); anything else stays on the sub-step with the error's words. Never silent.
    */
   const failed = (e: unknown, back: Phase) => {
+    if (!mounted.current) return;
     const p = micProblemOf(e);
     if ("problem" in p) {
+      resumeCheck.current = back.startsWith("bleed") ? "bleed" : "noise";
       setDenials((n) => n + 1);
       setPhase(p.problem);
     } else {
@@ -235,20 +289,56 @@ export function MicPart({ profile, onDone, onQuiet, onSkip, only, context, back,
     }
   };
 
-  const saveFloor = async (db: number, voiced: boolean) =>
-    run.save({
-      kind: "noise",
-      result: { floorDb: db, ok: noiseVerdict(db).ok, deviceId: device, ...(voiced ? { voiced: true } : {}) },
-      patch: { noiseFloorDb: Math.round(db * 10) / 10, inputKind, inputDeviceId: device, quiet: false },
-    });
+  // Keep the numbers for a retry without opening the microphone a second time.
+  const saveCheck = async (measurement: Measurement) => {
+    const saved = await run.save(
+      measurement.kind === "noise"
+        ? {
+            kind: "noise",
+            result: {
+              floorDb: measurement.db,
+              ok: noiseVerdict(measurement.db).ok,
+              deviceId: device,
+              ...(measurement.voiced ? { voiced: true } : {}),
+            },
+            patch: {
+              noiseFloorDb: Math.round(measurement.db * 10) / 10,
+              inputKind,
+              inputDeviceId: device,
+              quiet: false,
+            },
+          }
+        : { kind: "bleed", result: bleedResult(measurement.check, profile.outputKind), patch: {} },
+    );
+    if (!mounted.current) return;
+    if (!saved) {
+      setUnsaved(measurement);
+      setPhase(measurement.kind);
+      return;
+    }
+    setUnsaved(null);
+    if (measurement.kind === "bleed") {
+      setBleed(measurement.check.heard);
+      setPhase("bleed-done");
+      return;
+    }
+    setFloorDb(measurement.db);
+    setLastVoicedDb(null);
+    setVoicedChecks(0);
+    if (measurement.voiced) afterNoise();
+    else setPhase("noise-done");
+  };
 
   const noise = async () => {
+    if (measuring.current) return;
     stopLive();
     setPhase("noise-measuring");
-    await measure(3.2, async () => {
+    await measure(3.2, async (signal) => {
       try {
         const { calibration } = await voiceAudio();
-        const check = await calibration.noiseCheck();
+        if (!mounted.current || signal.aborted) return;
+        const check = await calibration.noiseCheck(undefined, signal);
+        if (!mounted.current || signal.aborted) return;
         // Someone humming or talking through the check would set the floor at their own voice and later
         // takes would hear "no voice": say so and measure again rather than storing it.
         if (check.voiced) {
@@ -257,13 +347,9 @@ export function MicPart({ profile, onDone, onQuiet, onSkip, only, context, back,
           setPhase("noise-done");
           return;
         }
-        setVoicedChecks(0);
-        setLastVoicedDb(null);
-        const db = check.floorDb;
-        const saved = await saveFloor(db, false);
-        if (saved) setFloorDb(db);
-        setPhase("noise-done");
+        await saveCheck({ kind: "noise", db: check.floorDb, voiced: false });
       } catch (e) {
+        if (signal.aborted) return;
         failed(e, "noise");
       }
     });
@@ -272,36 +358,29 @@ export function MicPart({ profile, onDone, onQuiet, onSkip, only, context, back,
   /** Two checks heard a voice: keep the room as measured (flagged), and go on. */
   const keepRoomAsIs = async () => {
     if (lastVoicedDb === null) return;
-    const saved = await saveFloor(lastVoicedDb, true);
-    if (!saved) return;
-    setFloorDb(lastVoicedDb);
-    setVoicedChecks(0);
-    setLastVoicedDb(null);
-    afterNoise();
+    await saveCheck({ kind: "noise", db: lastVoicedDb, voiced: true });
   };
 
   const bleedTest = async () => {
+    if (measuring.current) return;
     setPhase("bleed-measuring");
-    await measure(2.8, async () => {
+    await measure(2.8, async (signal) => {
       try {
         const { oak, calibration } = await voiceAudio();
         await oak.unlock();
-        const check = await calibration.bleedCheck();
-        const got = check.heard;
-        const saved = await run.save({
-          kind: "bleed",
-          result: bleedResult(check, profile.outputKind),
-          patch: {},
-        });
-        if (saved) setBleed(got);
-        setPhase(saved ? "bleed-done" : bleed === null ? "bleed" : "bleed-done");
+        if (!mounted.current || signal.aborted) return;
+        const check = await calibration.bleedCheck(signal);
+        if (!mounted.current || signal.aborted) return;
+        await saveCheck({ kind: "bleed", check });
       } catch (e) {
+        if (signal.aborted) return;
         failed(e, bleed === null ? "bleed" : "bleed-done");
       }
     });
   };
 
   const goQuiet = () => {
+    abortRef.current?.abort();
     stopLive();
     closeInput();
     profileUpdate.set({
@@ -318,7 +397,10 @@ export function MicPart({ profile, onDone, onQuiet, onSkip, only, context, back,
   const afterHear = () => {
     stopLive();
     if (only === "mic") onDone();
-    else setPhase("noise");
+    else {
+      setPhase(resumeCheck.current);
+      resumeCheck.current = only === "bleed" ? "bleed" : "noise";
+    }
   };
   const afterNoise = () => {
     if (only === "noise") onDone();
@@ -336,12 +418,15 @@ export function MicPart({ profile, onDone, onQuiet, onSkip, only, context, back,
       ? {
           label: SUB_NAMES[(sub - 1) as Sub],
           onBack: () => {
+            abortRef.current?.abort();
             setError(null);
+            setUnsaved(null);
             setPhase(sub === 3 ? (floorDb === null ? "noise" : "noise-done") : "ask");
           },
         }
       : back;
 
+  const desktop = isDesktopApp();
   const title = only === "noise" ? "Quiet check" : only === "bleed" ? "Speaker check" : "Microphone";
   const instruction: Record<Sub, string> = {
     1: "Allow the microphone, then hum or say a few words.",
@@ -356,6 +441,29 @@ export function MicPart({ profile, onDone, onQuiet, onSkip, only, context, back,
       onSkip: later,
       skipTestId: onQuiet ? "mic-quiet" : "part-skip",
     } as const;
+    if (run.pending) {
+      return (
+        <PartActions
+          {...common}
+          running={{ label: "Saving…" }}
+          resultKey={null}
+          onRetry={null}
+          onContinue={null}
+        />
+      );
+    }
+    if (unsaved) {
+      return (
+        <PartActions
+          {...common}
+          resultKey="unsaved"
+          onRetry={() => void saveCheck(unsaved)}
+          onContinue={unsaved.kind === "noise" ? afterNoise : onDone}
+          continueDisabled
+          continueNote="Save the measurement to continue."
+        />
+      );
+    }
     switch (phase) {
       case "ask":
         return (
@@ -502,7 +610,7 @@ export function MicPart({ profile, onDone, onQuiet, onSkip, only, context, back,
           )}
           {phase === "opening" && (
             <p className="text-text-2" aria-live="polite">
-              Asking the browser for the microphone…
+              {desktop ? "Asking for microphone access…" : "Asking the browser for the microphone…"}
             </p>
           )}
           {phase === "hear" && (
@@ -559,19 +667,41 @@ export function MicPart({ profile, onDone, onQuiet, onSkip, only, context, back,
       )}
 
       <StatusSlot>
+        {unsaved && !run.pending && (
+          <Callout tone="issue" title="This measurement wasn’t saved">
+            Choose Try again to save it without reopening the microphone.
+          </Callout>
+        )}
         {phase === "denied" && (
           <div data-testid="mic-denied">
-            <Callout tone="attention" title="The browser said no to the microphone">
-              That's fine. To allow it, click the icon left of the address bar, set Microphone to Allow, then
-              try again. Or set it up later: Oak switches to Quiet mode, and nothing in the course needs the
-              mic.
+            <Callout
+              tone="attention"
+              title={desktop ? "Oak doesn't have microphone access" : "The browser said no to the microphone"}
+            >
+              {desktop ? (
+                <>
+                  That's fine. To allow it, open{" "}
+                  <strong className="font-medium text-text">
+                    System Settings › Privacy &amp; Security › Microphone
+                  </strong>
+                  , switch Oak on, then try again. Or set it up later: Oak switches to Quiet mode, and nothing
+                  in the course needs the mic.
+                </>
+              ) : (
+                <>
+                  That's fine. To allow it, click the icon left of the address bar, set Microphone to Allow,
+                  then try again. Or set it up later: Oak switches to Quiet mode, and nothing in the course
+                  needs the mic.
+                </>
+              )}
             </Callout>
           </div>
         )}
         {phase === "no-device" && (
           <div data-testid="mic-none">
-            <Callout tone="attention" title="No microphone found">
-              Plug one in and try again, or set it up later: Oak switches to Quiet mode until you do.
+            <Callout tone="attention" title="Microphone unavailable">
+              Reconnect your microphone or choose Try again to use the default input. With Bluetooth
+              headphones, Oak tries the built-in mic. Set up later switches to Quiet mode.
             </Callout>
           </div>
         )}

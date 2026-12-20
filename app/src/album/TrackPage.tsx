@@ -1,6 +1,14 @@
 // `/album/$trackId?v=` (ux §5.3): the cover (360) and liner notes on the left; the recording, the live code, the
 // version timeline with A/B and the revision path on the right. Each version has its own cover.
-import type { AlbumTrackDetail, AlbumTrackVersion, CapstoneReview, MeterId, SketchDetail } from "@oak/api";
+
+import type {
+  AlbumTrackDetail,
+  AlbumTrackVersion,
+  CapstoneReview,
+  MeterId,
+  SketchDetail,
+  UnitSongSummary,
+} from "@oak/api";
 import { CapstoneReviewSchema, OakApiError } from "@oak/api";
 import { editorId } from "@oak/strudel";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -17,14 +25,17 @@ import {
   Square,
   Trash2,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useCapstoneContent } from "../capstone/content.ts";
-import { recordingSeconds, recordPerformance } from "../capstone/engine.ts";
+import { recordPerformance } from "../capstone/engine.ts";
 import { versionBandOf } from "../capstone/export.ts";
 import { PIECE_DOES_NOT_RUN } from "../capstone/record.ts";
 import { WorkbenchServicesLoader } from "../capstone/WorkbenchServicesLoader.tsx";
-import { FLAVOUR_LABEL, formatDate, formatDuration } from "../lib/format.ts";
+import { ProjectStep } from "../goals/GoalGlance.tsx";
+import { FLAVOUR_LABEL, formatDate } from "../lib/format.ts";
+import { countedMeter } from "../lib/meter.ts";
 import { usePageTitle } from "../lib/nav.ts";
+import { pickupStart } from "../lib/pickup.ts";
 import {
   albumAudioUrl,
   albumTakeUrl,
@@ -36,10 +47,20 @@ import {
   useAlbumPutAudio,
   useAlbumTrack,
   useCourseProgress,
-  useSketch,
   useTutorReviews,
 } from "../lib/queries.ts";
-import { askReview, clearSubject, openTutor, setSubject, showBars } from "../tutor/context.ts";
+import { albumTakeSeconds } from "../lib/recording-time.ts";
+import {
+  askReview,
+  clearSubject,
+  openTutor,
+  setSubject,
+  showBars,
+  useReviewBlock,
+  useTutorContext,
+  useTutorName,
+} from "../tutor/context.ts";
+import { ReviewPrivacy } from "../tutor/ReviewPrivacy.tsx";
 import { useSubjectHarmony } from "../tutor/use-subject-harmony.ts";
 import { AlbumCover } from "../ui/AlbumCover.tsx";
 import { Button, buttonClass } from "../ui/kit/Button.tsx";
@@ -51,34 +72,72 @@ import { toast } from "../ui/kit/Toast.tsx";
 import type { WorkbenchModel } from "../workbench/model.ts";
 import { useWorkbenchServices } from "../workbench/services.tsx";
 import { Workbench } from "../workbench/Workbench.tsx";
+import { releaseTags } from "./model.ts";
 import "../workbench/index.ts";
 import { sideLabel } from "../capstone/Ceremony.tsx";
 import { LINER_MAX_WORDS, wordCount } from "../capstone/liner.ts";
+import { displayLiner, linerTags } from "../capstone/liner-theory.ts";
 import { ReviewCard } from "../capstone/ReviewCard.tsx";
 import { useTryRevision } from "../capstone/revision.ts";
 import { useContent } from "../lib/content.ts";
+import { onAudioStop } from "../lib/oak.ts";
 import { ReleasePlayButton } from "../song/AlbumSongs.tsx";
 import { useUnitSongs } from "../song/hooks.ts";
-import { SongReleaseCover } from "../song/SongCover.tsx";
-import { songReleaseOfVersion, songTracksOf, styleName } from "../song/surfaces-model.ts";
+import { SongReleaseCover, useSongSnapshot } from "../song/SongCover.tsx";
+import {
+  mixCountLine,
+  snapshotBand,
+  songReleaseOfVersion,
+  songTracksOf,
+  styleName,
+} from "../song/surfaces-model.ts";
+import { BsidePreview } from "../studio/BsidePreview.tsx";
+import { performanceLabel } from "../studio/b-side.ts";
+import { savedScore } from "../studio/compare-passage.ts";
 import { bandReached } from "../studio/model.ts";
+import { StudioFinalListen } from "../studio/StudioFinalListen.tsx";
 import { LinerNotes } from "./AlbumPage.tsx";
+import { claimAlbumAudio } from "./audio-claim.ts";
 import { ExportButton } from "./ExportButton.tsx";
-import { audioFileName, changeSummary, currentTakeOf, takeFileName, takesOf } from "./model.ts";
+import {
+  alignLinerDuration,
+  audioFileName,
+  changeSummary,
+  currentTakeOf,
+  takeFileName,
+  takesOf,
+  trackDuration,
+  versionLinerNoteState,
+} from "./model.ts";
 import { useCoverMusic } from "./music.ts";
-import { SHELF_COPY } from "./ShelfDrawer.tsx";
+import { announcePlacement, SHELF_COPY } from "./ShelfDrawer.tsx";
+import { pauseOtherAudio } from "./SideARecord.tsx";
 import { useAlbumPatchTrack } from "./shelf-queries.ts";
 
 export function TrackPage({ trackId, v }: { trackId: string; v: number | undefined }) {
   const track = useAlbumTrack(trackId);
-  usePageTitle(track.data?.title ?? "Track");
+  const songList = useUnitSongs();
+  const songs = songList.data?.items;
+  const version =
+    track.data?.versions.find((x) => x.version === (v ?? track.data?.currentVersion)) ??
+    track.data?.versions.at(-1);
+  const songRelease = version ? songReleaseOfVersion(songs, trackId, version.version) : null;
+  usePageTitle(songRelease?.title ?? track.data?.title ?? "Track");
   if (track.isError)
     return (
       <Page>
         <ErrorState error={track.error} onRetry={() => void track.refetch()} />
       </Page>
     );
-  if (!track.data)
+  // B-sides and unit songs share a side. Wait for the release list before opening a single sketch.
+  const needsSongs = track.data?.side === "Bside" && !songs;
+  if (needsSongs && songList.isError)
+    return (
+      <Page>
+        <ErrorState error={songList.error} onRetry={() => void songList.refetch()} />
+      </Page>
+    );
+  if (!track.data || needsSongs)
     return (
       <Page>
         <div
@@ -96,32 +155,63 @@ export function TrackPage({ trackId, v }: { trackId: string; v: number | undefin
         </div>
       </Page>
     );
-  return <Track t={track.data} v={v} />;
+  if (!version)
+    return (
+      <Page>
+        <Card className="mx-auto flex max-w-md flex-col items-start gap-3 p-6" data-testid="track-empty">
+          <h1 className="font-display text-h2">{track.data.title}</h1>
+          <p className="text-sm text-text-2">This track has no released versions yet.</p>
+          <Link to="/album" className={buttonClass("secondary", "sm")}>
+            Back to the album
+          </Link>
+        </Card>
+      </Page>
+    );
+  return (
+    <Track
+      key={`${track.data.id}:${version.version}`}
+      t={track.data}
+      version={version}
+      songs={songs}
+      songRelease={songRelease}
+    />
+  );
 }
 
-function Track({ t, v }: { t: AlbumTrackDetail; v: number | undefined }) {
+function Track({
+  t,
+  version,
+  songs,
+  songRelease,
+}: {
+  t: AlbumTrackDetail;
+  version: AlbumTrackVersion;
+  songs: readonly UnitSongSummary[] | undefined;
+  songRelease: ReturnType<typeof songReleaseOfVersion>;
+}) {
   const navigate = useNavigate();
   const del = useAlbumDeleteTrack();
   const shelfPatch = useAlbumPatchTrack();
-  const version = t.versions.find((x) => x.version === (v ?? t.currentVersion)) ?? t.versions.at(-1);
-  const sketch = useSketch(version?.sketchId ?? "none");
-  const codeOf = (x: AlbumTrackVersion | undefined) =>
-    x ? (sketch.data?.versions.find((s) => s.version === x.sketchVersion)?.code ?? null) : null;
-  const code = codeOf(version);
-  const { music, pending } = useCoverMusic(
-    version ? { sketchId: version.sketchId, sketchVersion: version.sketchVersion } : null,
-    t.flavour,
-  );
-  const review = parseReview(version?.review);
+  // The track follows the newest release. Each earlier version keeps its own title, style and mix.
+  const title = songRelease?.title ?? t.title;
+  const flavour = songRelease?.flavour ?? t.flavour;
+  const snapshot = useSongSnapshot(songRelease).data;
+  // Use only this release's grid. The current song may have gained or replaced parts since then.
+  const mix = snapshot && !snapshot.reviewBeforeRun ? mixCountLine(snapshotBand(snapshot)) : null;
+  // A song's newest sketch alone is neither its cover analysis nor its code. It may have been deleted.
+  const { music, pending, version: source, sketch } = useCoverMusic(songRelease ? null : version, flavour);
+  const code = source?.code ?? null;
+  const review = parseReview(version.review);
   const [codeOpen, setCodeOpen] = useState(false);
   const tryRevision = useTryRevision();
   const thread = { subjectKind: "track" as const, subjectId: t.id };
-  const versionNo = version?.version ?? null;
-  // A version released from a unit song plays its frozen release (`songs.snapshot`), not its newest take's code.
-  const songs = useUnitSongs();
-  const songRelease = versionNo === null ? null : songReleaseOfVersion(songs.data?.items, t.id, versionNo);
+  const versionNo = version.version;
   // The track is a unit song's (any of its versions is a release): it is named as the unit's song, not as a B-side.
-  const songTrack = songTracksOf(songs.data?.items).get(t.id) ?? null;
+  const songTrack = songTracksOf(songs).get(t.id) ?? null;
+  const bside = t.side === "Bside" && !!songs && !songTrack;
+  // The chosen release points to an immutable sketch version, even when the
+  // learner has since replaced the opening bar or changed the meter.
+  const pad = source?.meter && !source.band?.song ? pickupStart(source.meter, source.analysis?.pickup) : 0;
   const content = useContent();
   const unitTitle = songTrack
     ? (content.data?.syllabus?.units.find((u) => u.id === songTrack.unitId)?.title ?? null)
@@ -131,18 +221,26 @@ function Track({ t, v }: { t: AlbumTrackDetail; v: number | undefined }) {
   useEffect(() => {
     setSubject({
       thread,
-      title: t.title,
+      title,
       tutorOpen: true,
       ...(code ? { code } : {}),
-      ...(versionNo !== null ? { albumTrackId: t.id, albumVersion: versionNo } : {}),
+      albumTrackId: t.id,
+      albumVersion: versionNo,
     });
     return () => clearSubject(thread);
-  }, [t.id, t.title, code, versionNo]);
+  }, [t.id, title, code, versionNo]);
   const onModel = useSubjectHarmony(thread);
 
   // A bar link opens the code (roll and staff) and lights those bars there once the Workbench has read the piece.
   const pendingBars = useRef<[number, number] | null>(null);
   const modelReady = useRef(false);
+  const barTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (barTimer.current !== null) clearTimeout(barTimer.current);
+    },
+    [],
+  );
   const onBars = (from: number, to: number) => {
     if (codeOpen && modelReady.current) {
       showBars(thread, from, to);
@@ -158,10 +256,14 @@ function Track({ t, v }: { t: AlbumTrackDetail; v: number | undefined }) {
     if (!p) return;
     pendingBars.current = null;
     // The roll and the staff draw on the next frame; the highlight then has notes to light.
-    setTimeout(() => showBars(thread, p[0], p[1]), 50);
+    if (barTimer.current !== null) clearTimeout(barTimer.current);
+    barTimer.current = setTimeout(() => {
+      barTimer.current = null;
+      showBars(thread, p[0], p[1]);
+    }, 50);
   };
 
-  if (!version) return null;
+  const tags = linerTags(releaseTags(version.theoryTags, source?.analysis));
   return (
     <Page>
       <div className="grid gap-8 lg:grid-cols-[360px_minmax(0,1fr)]">
@@ -171,21 +273,33 @@ function Track({ t, v }: { t: AlbumTrackDetail; v: number | undefined }) {
               unitId={songRelease.unitId}
               releaseId={songRelease.releaseId}
               size={360}
-              label={`The cover of “${t.title}”: one ring for each lesson's Make in it`}
+              label={`The cover of “${title}”, one ring per saved take`}
             />
           ) : (
-            <AlbumCover seed={t.coverSeed} title={t.title} music={music} loading={pending} size={360} />
+            <AlbumCover
+              seed={t.coverSeed}
+              title={t.title}
+              music={music}
+              flavour={flavour}
+              loading={pending}
+              size={360}
+            />
           )}
-          {version.theoryTags.length > 0 && (
+          {tags.length > 0 && (
             <ul aria-label="Theory used" className="flex flex-wrap gap-1.5">
-              {version.theoryTags.map((tag) => (
-                <li key={tag}>
-                  <Chip>{tag}</Chip>
+              {tags.map((tag) => (
+                <li key={tag} className="min-w-0">
+                  <Chip className="h-auto min-h-6 max-w-full whitespace-normal py-1 leading-snug">{tag}</Chip>
                 </li>
               ))}
             </ul>
           )}
           <LinerCard track={t} version={version} review={review} />
+          {mix && (
+            <p className="text-sm text-text-2" data-testid="release-mix-count">
+              {mix}
+            </p>
+          )}
           <ReviewPanel
             track={t}
             version={version}
@@ -199,8 +313,7 @@ function Track({ t, v }: { t: AlbumTrackDetail; v: number | undefined }) {
                 void tryRevision.open({
                   trackTitle: t.title,
                   code,
-                  meter:
-                    sketch.data?.versions.find((x) => x.version === version.sketchVersion)?.meter ?? null,
+                  meter: source?.meter ?? null,
                   rev,
                 });
             }}
@@ -210,25 +323,40 @@ function Track({ t, v }: { t: AlbumTrackDetail; v: number | undefined }) {
         <div className="flex min-w-0 flex-col gap-6">
           <header>
             <p className="text-sm text-text-3" data-testid="track-eyebrow">
-              {songTrack
-                ? `Song${unitTitle ? ` · ${unitTitle}` : ""}`
-                : `${sideLabel(t.side)} · track ${t.trackNo}`}
+              {t.shelved
+                ? "On the Shelf"
+                : songTrack
+                  ? `Song${unitTitle ? ` · ${unitTitle}` : ""}`
+                  : `${sideLabel(t.side)} · track ${t.trackNo}`}
             </p>
-            <h1 className="font-display text-h1">{t.title}</h1>
+            <h1 className="font-display text-h1">{title}</h1>
+            {t.shelved && (
+              <p className="mt-2 text-sm text-text-2" data-testid="track-shelf-state">
+                This track is off the album. All versions and recordings are saved.
+                {t.capstoneId && " Your project still counts as finished."} Choose “Put it on the album” to
+                add it
+                {t.side === "Bside" ? " as a B-side." : ` to Side ${t.side}.`}
+              </p>
+            )}
+            {bside && source?.meter && music && (
+              <p className="mt-1 text-sm text-text-2">
+                {performanceLabel(source.meter, music.bars, music.bpm, source.analysis?.countGrouping, pad)}
+              </p>
+            )}
             <p className="mt-2 flex flex-wrap items-center gap-2">
-              {t.flavour && (
-                <Chip>{songTrack ? styleName(t.flavour) : (FLAVOUR_LABEL[t.flavour] ?? t.flavour)}</Chip>
-              )}
+              {flavour && <Chip>{songTrack ? styleName(flavour) : (FLAVOUR_LABEL[flavour] ?? flavour)}</Chip>}
               <Chip tone={version.version === t.currentVersion ? "accent" : "neutral"}>
-                {t.capstoneId === "AC1" && version.version <= 2
-                  ? `${version.version === 1 ? "Version one" : "Version two"} (album version ${version.version})`
-                  : `Version ${version.version}`}
+                Version {version.version}
                 {version.version === t.currentVersion ? " · current" : ` of ${t.versions.length}`}
               </Chip>
               {version.tutorAssisted && <Chip tone="amber">tutor-assisted</Chip>}
               <span className="text-sm text-text-3">{formatDate(version.createdAt, true)}</span>
             </p>
           </header>
+
+          {bside && t.sketchId === version.sketchId && (
+            <ProjectStep page="track" sketchId={version.sketchId} />
+          )}
 
           <section aria-labelledby="trk-listen" className="flex flex-col gap-2">
             <h2 id="trk-listen" className="text-h3">
@@ -242,7 +370,7 @@ function Track({ t, v }: { t: AlbumTrackDetail; v: number | undefined }) {
                   label={`Play version ${version.version} as released`}
                 />
                 <p className="min-w-0 flex-1 text-text-2">
-                  Your song as you released it: Oak's band and every one of your Makes in it.
+                  This is the mix you released. Later takes stay in the song until you release it again.
                 </p>
                 <Link
                   to="/song/$unitId"
@@ -253,25 +381,62 @@ function Track({ t, v }: { t: AlbumTrackDetail; v: number | undefined }) {
                 </Link>
               </div>
             )}
-            {version.hasAudio ? (
+            {(version.hasAudio || version.takes?.some((x) => x.missing)) && (
               <Listen key={`${t.id}-${version.version}`} track={t} version={version} />
-            ) : songRelease ? null : (
+            )}
+            {version.hasAudio || songRelease ? null : bside &&
+              music &&
+              source &&
+              !source.band?.song &&
+              !source.flags.reviewBeforeRun ? (
+              <BsidePreview
+                key={`preview-${t.id}-${version.version}`}
+                title={t.title}
+                code={source.code}
+                bars={music.bars}
+                meter={source.meter ?? "4/4"}
+                grouping={source.analysis?.countGrouping}
+                defaultBpm={music.bpm ?? source.bpm ?? 90}
+                pickupStart={pad}
+                band={source.band}
+                keySpec={source.key}
+              />
+            ) : version.takes?.some((x) => x.missing) ? null : (
               <p className="text-text-2">
-                {!pending &&
-                music === null &&
-                code !== null &&
-                !sketch.data?.versions.find((x) => x.version === version?.sketchVersion)?.flags
-                  .reviewBeforeRun
+                {!pending && music === null && code !== null && !source?.flags.reviewBeforeRun
                   ? "No recording of this version, and its code no longer runs (below)."
                   : "No recording of this version yet. Open the code below to play it live and record it."}
               </p>
             )}
-            <ExportButton
-              trackId={t.id}
-              version={version.version}
-              capstoneId={t.capstoneId}
-              song={songRelease !== null}
-            />
+            {bside && !version.hasAudio && !codeOpen && !source?.flags.reviewBeforeRun && (
+              <p className="text-sm text-text-2">
+                Your B-side plays from its saved code. To keep a take, open the live player below and choose
+                Record this version.
+              </p>
+            )}
+            {bside &&
+              !t.capstoneId &&
+              sketch.data &&
+              music &&
+              source &&
+              !source.band?.song &&
+              !source.flags.reviewBeforeRun && (
+                <StudioFinalListen
+                  key={`listen-${t.id}-${source.version}`}
+                  sketch={sketch.data}
+                  score={savedScore(source, music.bars)}
+                  released={source.version}
+                />
+              )}
+            {(songRelease || (source && !source.flags.reviewBeforeRun)) && (
+              <ExportButton
+                trackId={t.id}
+                version={version.version}
+                capstoneId={t.capstoneId}
+                song={songRelease !== null}
+                pickupStart={pad}
+              />
+            )}
           </section>
 
           {/* A song version's code is the whole song (Oak's and every take): the song page shows it, not one take. */}
@@ -280,6 +445,7 @@ function Track({ t, v }: { t: AlbumTrackDetail; v: number | undefined }) {
               track={t}
               version={version}
               code={code}
+              pending={pending}
               sketch={sketch.data}
               open={codeOpen}
               onOpen={() => setCodeOpen(true)}
@@ -291,7 +457,7 @@ function Track({ t, v }: { t: AlbumTrackDetail; v: number | undefined }) {
             track={t}
             selected={version.version}
             sketch={sketch.data}
-            songOf={(n) => songReleaseOfVersion(songs.data?.items, t.id, n)}
+            songOf={(n) => songReleaseOfVersion(songs, t.id, n)}
           />
 
           <section
@@ -309,9 +475,10 @@ function Track({ t, v }: { t: AlbumTrackDetail; v: number | undefined }) {
               <Link
                 to="/studio/$sketchId"
                 params={{ sketchId: t.sketchId }}
+                state={(prior) => (prior.projectGoal ? { projectGoal: prior.projectGoal } : {})}
                 className={buttonClass("secondary")}
               >
-                Open the sketch
+                {sketch.data?.archived ? "Open archived sketch" : "Open the sketch"}
               </Link>
             ) : null}
             {/* Oak 2.0 W4 F6: the Shelf keeps a finished piece off the album; every version stays. */}
@@ -320,9 +487,14 @@ function Track({ t, v }: { t: AlbumTrackDetail; v: number | undefined }) {
                 variant="ghost"
                 icon={<Archive aria-hidden className="size-4" />}
                 loading={shelfPatch.isPending}
+                disabled={del.isPending}
                 onClick={async () => {
                   try {
-                    await shelfPatch.mutateAsync({ params: { id: t.id }, body: { shelved: !t.shelved } });
+                    const moved = await shelfPatch.mutateAsync({
+                      params: { id: t.id },
+                      body: { shelved: !t.shelved },
+                    });
+                    announcePlacement(moved);
                   } catch (e) {
                     toast.error(SHELF_COPY.failed, e instanceof Error ? e.message : undefined);
                   }
@@ -335,11 +507,17 @@ function Track({ t, v }: { t: AlbumTrackDetail; v: number | undefined }) {
             <Button
               variant="ghost"
               icon={<Trash2 aria-hidden className="size-4" />}
+              disabled={shelfPatch.isPending}
+              loading={del.isPending}
               onClick={async () => {
                 try {
+                  const versions = `${t.versions.length} ${t.versions.length === 1 ? "version" : "versions"}`;
+                  const question = songTrack
+                    ? `Remove “${t.title}” and its ${versions} from the album? You can still hear each release on the song page. This permanently removes the album versions and their liner notes.`
+                    : `Delete “${t.title}” from the ${t.shelved ? "Shelf" : "album"}? This permanently deletes its ${versions}, recordings and liner notes. This cannot be undone.`;
                   const r = await del.mutateAsync({
                     target: t.id,
-                    question: `Remove “${t.title}” and its ${t.versions.length} ${t.versions.length === 1 ? "version" : "versions"} from the album? This cannot be undone.`,
+                    question,
                     input: { params: { id: t.id } },
                   });
                   if (r) void navigate({ to: "/album" });
@@ -348,7 +526,7 @@ function Track({ t, v }: { t: AlbumTrackDetail; v: number | undefined }) {
                 }
               }}
             >
-              Remove from album
+              {songTrack ? "Remove from album" : "Delete track permanently"}
             </Button>
           </section>
         </div>
@@ -366,9 +544,13 @@ function Listen({ track, version }: { track: AlbumTrackDetail; version: AlbumTra
   const takes = takesOf(version);
   const current = currentTakeOf(version);
   const [heard, setHeard] = useState<number | null>(null);
-  const take = heard !== null && takes.some((x) => x.take === heard) ? heard : current;
-  const audio = useRef<HTMLAudioElement>(null);
+  const take = heard !== null && takes.some((x) => x.take === heard && !x.missing) ? heard : current;
+  const playable = take !== current || version.hasAudio;
+  const audio = useRef<HTMLAudioElement | null>(null);
   const autoplay = useRef(false);
+  const releaseClaim = useRef<(() => void) | null>(null);
+  const claimedEl = useRef<HTMLAudioElement | null>(null);
+  const pendingStop = useRef<(() => void) | null>(null);
   const several = takes.length > 1;
   const mime = takes.find((x) => x.take === take)?.audioMime ?? version.audioMime;
   // The current take is the plain URL (what the album and an export use); another take is asked for by number.
@@ -376,42 +558,119 @@ function Listen({ track, version }: { track: AlbumTrackDetail; version: AlbumTra
     take === null || take === current
       ? albumAudioUrl(track.id, version.version)
       : albumTakeUrl(track.id, version.version, take);
+  const clearPendingStop = () => {
+    pendingStop.current?.();
+    pendingStop.current = null;
+  };
+  const release = () => {
+    clearPendingStop();
+    releaseClaim.current?.();
+    releaseClaim.current = null;
+    claimedEl.current = null;
+  };
+  const stop = () => {
+    autoplay.current = false;
+    release();
+    audio.current?.pause();
+  };
+  const label = several && take !== null ? `${track.title} · take ${take}` : track.title;
+  const claim = (el: HTMLAudioElement) => {
+    release();
+    claimedEl.current = el;
+    releaseClaim.current = claimAlbumAudio(`album:track:${track.id}`, label, stop);
+  };
+  const startPlay = (el: HTMLAudioElement) => {
+    release();
+    pauseOtherAudio(el);
+    claim(el);
+    void el.play().catch(() => {
+      if (claimedEl.current === el) release();
+    });
+  };
+  const audioRef = useCallback((el: HTMLAudioElement | null) => {
+    if (!el && audio.current) {
+      audio.current.pause();
+      if (claimedEl.current === audio.current) {
+        pendingStop.current?.();
+        pendingStop.current = null;
+        releaseClaim.current?.();
+        releaseClaim.current = null;
+        claimedEl.current = null;
+      }
+    }
+    audio.current = el;
+  }, []);
+  useEffect(
+    () => () => {
+      autoplay.current = false;
+      clearPendingStop();
+      releaseClaim.current?.();
+      releaseClaim.current = null;
+      claimedEl.current = null;
+      audio.current?.pause();
+    },
+    [],
+  );
   return (
     <>
-      {/* biome-ignore lint/a11y/useMediaCaption: an instrumental recording of the learner's own piece. */}
-      <audio
-        ref={audio}
-        // A take recorded or chosen a moment ago is another file at the same address.
-        key={`${src}#${take ?? 0}#${takes.length}`}
-        controls
-        preload="metadata"
-        src={src}
-        className="w-full"
-        data-testid="track-audio"
-        data-take={take ?? ""}
-        onCanPlay={(e) => {
-          if (!autoplay.current) return;
-          autoplay.current = false;
-          void e.currentTarget.play().catch(() => {});
-        }}
-      />
-      <a
-        href={src}
-        download={
-          take === null
-            ? audioFileName(track.title, version.version, mime)
-            : takeFileName(track.title, version.version, take, mime, takes.length)
-        }
-        className={buttonClass("ghost", "sm", "self-start")}
-        data-testid="download-audio"
-      >
-        <Download aria-hidden className="size-4" /> Download {several ? `take ${take}` : "the recording"}
-      </a>
+      {!version.hasAudio && (
+        <p className="text-text-2">
+          This recording is unavailable on this device. A backup with audio may contain it.
+        </p>
+      )}
+      {playable && (
+        <>
+          {/* biome-ignore lint/a11y/useMediaCaption: an instrumental recording of the learner's own piece. */}
+          <audio
+            ref={audioRef}
+            // A take recorded or chosen a moment ago is another file at the same address.
+            key={`${src}#${take ?? 0}#${takes.length}`}
+            controls
+            preload="metadata"
+            src={src}
+            className="w-full"
+            data-testid="track-audio"
+            data-take={take ?? ""}
+            onCanPlay={(e) => {
+              if (!autoplay.current) return;
+              autoplay.current = false;
+              clearPendingStop();
+              startPlay(e.currentTarget);
+            }}
+            onPlay={(e) => {
+              if (claimedEl.current !== e.currentTarget) {
+                pauseOtherAudio(e.currentTarget);
+                claim(e.currentTarget);
+              }
+            }}
+            onPause={(e) => {
+              if (claimedEl.current === e.currentTarget) release();
+            }}
+            onEnded={(e) => {
+              if (claimedEl.current === e.currentTarget) release();
+            }}
+          />
+          <a
+            href={src}
+            download={
+              take === null
+                ? audioFileName(track.title, version.version, mime)
+                : takeFileName(track.title, version.version, take, mime, takes.length)
+            }
+            className={buttonClass("ghost", "sm", "self-start")}
+            data-testid="download-audio"
+          >
+            <Download aria-hidden className="size-4" /> Download {several ? `take ${take}` : "the recording"}
+          </a>
+        </>
+      )}
       {several && (
         <div className="flex flex-col gap-1" data-testid="takes">
           <h3 className="font-sans text-sm font-semibold text-text-2">
             Takes of version {version.version}{" "}
-            <span className="font-normal text-text-3">· every take is kept</span>
+            {!takes.some((x) => x.missing) && (
+              <span className="font-normal text-text-3">· every take is kept</span>
+            )}
           </h3>
           <ol className="flex flex-col gap-1">
             {[...takes].reverse().map((x) => {
@@ -430,62 +689,92 @@ function Listen({ track, version }: { track: AlbumTrackDetail; version: AlbumTra
                   <span className="font-medium">Take {x.take}</span>
                   <span className="text-text-2 tabular-nums">
                     {formatDate(x.recordedAt, true)}
-                    {x.durationS ? ` · ${formatDuration(x.durationS)}` : ""}
+                    {x.durationS ? ` · ${trackDuration(x.durationS)}` : ""}
                   </span>
-                  {isCurrent && (
+                  {x.missing && <span className="text-text-2">Audio unavailable</span>}
+                  {!x.missing && isCurrent && (
                     <Chip tone="accent">
-                      <Check aria-hidden className="size-3.5" /> plays on the album
+                      <Check aria-hidden className="size-3.5" />{" "}
+                      {track.shelved || version.version !== track.currentVersion
+                        ? "plays by default"
+                        : "plays on the album"}
                     </Chip>
                   )}
-                  <span className="ml-auto flex items-center gap-1.5">
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      aria-pressed={isHeard}
-                      icon={<Play aria-hidden className="size-3.5" />}
-                      onClick={() => {
-                        autoplay.current = true;
-                        if (isHeard) void audio.current?.play().catch(() => {});
-                        else setHeard(x.take);
-                      }}
-                      data-testid="hear-take"
-                    >
-                      Hear it
-                    </Button>
-                    {!isCurrent && (
+                  {!x.missing && (
+                    <span className="ml-auto flex items-center gap-1.5">
                       <Button
                         size="sm"
-                        loading={choose.isPending && choose.variables?.body.take === x.take}
-                        onClick={() =>
-                          choose
-                            .mutateAsync({
-                              params: { id: track.id, v: String(version.version) },
-                              body: { take: x.take },
-                            })
-                            .then(
-                              () => toast.success(`Take ${x.take} now plays on the album`),
-                              (e: unknown) =>
-                                toast.error(
-                                  "The take wasn't changed",
-                                  e instanceof Error ? e.message : undefined,
-                                ),
-                            )
-                        }
-                        data-testid="use-take"
+                        variant="ghost"
+                        aria-pressed={isHeard}
+                        icon={<Play aria-hidden className="size-3.5" />}
+                        onClick={() => {
+                          if (isHeard) {
+                            autoplay.current = false;
+                            if (audio.current) startPlay(audio.current);
+                          } else {
+                            release();
+                            pauseOtherAudio(null);
+                            autoplay.current = true;
+                            const abort = new AbortController();
+                            const off = onAudioStop(abort, () => {
+                              autoplay.current = false;
+                              pendingStop.current = null;
+                            });
+                            pendingStop.current = () => {
+                              off();
+                              abort.abort();
+                            };
+                            setHeard(x.take);
+                          }
+                        }}
+                        data-testid="hear-take"
                       >
-                        Use this take
+                        Hear it
                       </Button>
-                    )}
-                    <a
-                      href={albumTakeUrl(track.id, version.version, x.take)}
-                      download={takeFileName(track.title, version.version, x.take, x.audioMime, takes.length)}
-                      aria-label={`Download take ${x.take}`}
-                      title={`Download take ${x.take}`}
-                      className={buttonClass("ghost", "sm")}
-                    >
-                      <Download aria-hidden className="size-4" />
-                    </a>
-                  </span>
+                      {!isCurrent && (
+                        <Button
+                          size="sm"
+                          loading={choose.isPending && choose.variables?.body.take === x.take}
+                          onClick={() =>
+                            choose
+                              .mutateAsync({
+                                params: { id: track.id, v: String(version.version) },
+                                body: { take: x.take },
+                              })
+                              .then(
+                                () =>
+                                  toast.success(
+                                    `Take ${x.take} now plays by default for version ${version.version}.`,
+                                  ),
+                                (e: unknown) =>
+                                  toast.error(
+                                    "The take wasn't changed",
+                                    e instanceof Error ? e.message : undefined,
+                                  ),
+                              )
+                          }
+                          data-testid="use-take"
+                        >
+                          Use this take
+                        </Button>
+                      )}
+                      <a
+                        href={albumTakeUrl(track.id, version.version, x.take)}
+                        download={takeFileName(
+                          track.title,
+                          version.version,
+                          x.take,
+                          x.audioMime,
+                          takes.length,
+                        )}
+                        aria-label={`Download take ${x.take}`}
+                        title={`Download take ${x.take}`}
+                        className={buttonClass("ghost", "sm")}
+                      >
+                        <Download aria-hidden className="size-4" />
+                      </a>
+                    </span>
+                  )}
                 </li>
               );
             })}
@@ -507,7 +796,7 @@ const notBuilt = (e: unknown) => e instanceof OakApiError && e.code === "not_imp
  * The version's liner notes (ux §5.3): written from the music at release, editable here (≤ 60 words is the
  * guide), and Claude's liner note shown only when the learner chooses it for this version (contracts §10.6).
  */
-function LinerCard({
+export function LinerCard({
   track,
   version,
   review,
@@ -517,18 +806,21 @@ function LinerCard({
   review: CapstoneReview | null;
 }) {
   const patch = useAlbumPatchVersion();
-  const note = review?.linerNote ?? null;
-  const inNotes = note !== null && version.linerNotesMd.includes(note);
-  // A release with Claude's note appends it to the notes; it is shown apart, labelled as Claude's.
-  const own = inNotes && note ? version.linerNotesMd.replace(note, "").trim() : version.linerNotesMd;
+  const { note, inNotes, own, showNote } = versionLinerNoteState(
+    version.linerNotesMd,
+    review,
+    version.includeReviewNote,
+  );
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(own);
-  const [include, setInclude] = useState<boolean>(version.includeReviewNote ?? false);
+  const [include, setInclude] = useState<boolean>(showNote);
   useEffect(() => {
     setText(own);
-    setInclude(version.includeReviewNote ?? false);
     setEditing(false);
-  }, [version.version, own, version.includeReviewNote]);
+  }, [version.version]);
+  useEffect(() => {
+    setInclude(showNote);
+  }, [showNote]);
   const words = wordCount(text);
   const save = async (body: { linerNotesMd?: string; includeReviewNote?: boolean }) => {
     try {
@@ -551,7 +843,10 @@ function LinerCard({
             size="sm"
             variant="ghost"
             icon={<Pencil aria-hidden className="size-3.5" />}
-            onClick={() => setEditing(true)}
+            onClick={() => {
+              setText(own);
+              setEditing(true);
+            }}
           >
             Edit
           </Button>
@@ -562,8 +857,11 @@ function LinerCard({
           className="flex flex-col gap-2"
           onSubmit={async (e) => {
             e.preventDefault();
-            const body = inNotes && note ? `${text.trim()}\n\n${note}` : text.trim();
-            if (await save({ linerNotesMd: body })) setEditing(false);
+            const body: { linerNotesMd: string; includeReviewNote?: boolean } = {
+              linerNotesMd: text.trim(),
+              ...(inNotes && version.includeReviewNote !== include ? { includeReviewNote: include } : {}),
+            };
+            if (await save(body)) setEditing(false);
           }}
         >
           <label htmlFor="liner-edit" className="sr-only">
@@ -602,24 +900,31 @@ function LinerCard({
           </div>
         </form>
       ) : (
-        <LinerNotes text={own} attribution={version.attribution} />
+        <LinerNotes
+          text={alignLinerDuration(displayLiner(own, version.theoryTags).text, version.durationS)}
+          attribution={version.attribution}
+        />
       )}
-      {note && (inNotes || include) && (
+      {note && include && (
         <p className="mt-2 text-text-2" data-testid="claude-liner-note">
-          <span className="text-text-3">Claude's listening note: </span>“{note}”
+          <span className="text-text-3">Listening note: </span>“{note}”
         </p>
       )}
-      {note && !inNotes && (
+      {note && (
         <div className="mt-3 flex items-center justify-between gap-3 border-t border-border pt-3 text-sm">
           <label htmlFor="liner-claude" className="text-text-2">
-            Show Claude's liner note on this version
+            Show the tutor's liner note on this version
           </label>
           <Switch
             id="liner-claude"
             checked={include}
             onChange={async (v: boolean) => {
               setInclude(v);
-              if (!(await save({ includeReviewNote: v }))) setInclude(!v);
+              const body: { linerNotesMd?: string; includeReviewNote: boolean } = {
+                includeReviewNote: v,
+                ...(!v && inNotes ? { linerNotesMd: own } : {}),
+              };
+              if (!(await save(body))) setInclude(!v);
             }}
           />
         </div>
@@ -629,7 +934,7 @@ function LinerCard({
 }
 
 /**
- * Claude's review of this version (contracts §10.6), beside the piece: bar links light the roll and the staff,
+ * Tutor review of this version (contracts §10.6), beside the piece: bar links light the roll and the staff,
  * "Try the revision" opens a copy. A version without one can take the capstone's latest unattached review, or
  * ask for one.
  */
@@ -650,6 +955,10 @@ function ReviewPanel({
   onTry(i: number): void;
   tryPending: boolean;
 }) {
+  const tutor = useTutorName();
+  const ready = useTutorContext((s) => s.availability === "ready");
+  const thread = { subjectKind: "capstone" as const, subjectId: track.capstoneId ?? "" };
+  const hidden = useReviewBlock(thread, track.id);
   const reviews = useTutorReviews(
     track.capstoneId && !review ? { subjectKind: "capstone", subjectId: track.capstoneId } : null,
   );
@@ -661,7 +970,7 @@ function ReviewPanel({
   if (review)
     return (
       <Card className="p-4" data-testid="track-review">
-        <h2 className="mb-2 text-h3">Claude's review</h2>
+        <h2 className="mb-2 text-h3">Tutor review</h2>
         <ReviewCard
           review={review}
           onBars={onBars}
@@ -675,14 +984,14 @@ function ReviewPanel({
         </p>
       </Card>
     );
-  if (!track.capstoneId) return null;
+  if (!track.capstoneId || (!ready && !candidate)) return null;
   return (
     <Card className="flex flex-col gap-2 p-4 text-sm" data-testid="track-review">
-      <h2 className="text-h3">Claude's review</h2>
+      <h2 className="text-h3">Tutor review</h2>
       {candidate && candidate.kind === "capstone" ? (
         <>
           <p className="text-text-2">
-            Claude reviewed this piece after version {version.version} was released. Keep that review with
+            The tutor reviewed this piece after version {version.version} was released. Keep that review with
             this version?
           </p>
           <Button
@@ -715,10 +1024,11 @@ function ReviewPanel({
             No review of this version yet. A review names what works, one revision to try and one question to
             listen for. It never affects pass or fail.
           </p>
+          <ReviewPrivacy thread={thread} albumId={track.id} />
           <Button
             size="sm"
             icon={<MessageSquareText aria-hidden className="size-4" />}
-            disabled={!code}
+            disabled={!code || !!hidden}
             onClick={() => {
               if (!code || !track.capstoneId) return;
               const r = askReview({
@@ -733,7 +1043,7 @@ function ReviewPanel({
             }}
             data-testid="track-request-review"
           >
-            Ask Claude to review it
+            Ask {tutor} to review it
           </Button>
         </>
       )}
@@ -745,6 +1055,7 @@ function CodeSection({
   track,
   version,
   code,
+  pending,
   sketch,
   open,
   onOpen,
@@ -753,6 +1064,7 @@ function CodeSection({
   track: AlbumTrackDetail;
   version: AlbumTrackVersion;
   code: string | null;
+  pending: boolean;
   sketch: SketchDetail | undefined;
   open: boolean;
   onOpen(): void;
@@ -768,22 +1080,43 @@ function CodeSection({
         </h2>
         {!open && (
           <Button icon={<Code2 aria-hidden className="size-4" />} disabled={!code} onClick={onOpen}>
-            Play it live
+            {reviewFirst ? "Review the code" : "Play it live or record"}
           </Button>
         )}
       </div>
+      {!open &&
+        (code ? (
+          reviewFirst ? (
+            <p className="text-sm text-text-2">
+              This version came from a backup. Choose “Review the code” to read it before running it.
+            </p>
+          ) : (
+            <pre
+              className="max-h-60 overflow-auto rounded-control border border-border bg-surface-2 p-3 font-mono text-sm leading-relaxed text-text"
+              data-testid="track-code-preview"
+            >
+              {code}
+            </pre>
+          )
+        ) : pending ? (
+          <Skeleton className="h-24 w-full" />
+        ) : (
+          <p className="text-sm text-text-3">The saved code for this version is not available.</p>
+        ))}
       {open && code && sv && (
         <WorkbenchServicesLoader label="Loading the code">
           {reviewFirst ? (
             <Callout tone="attention" title="Review before running">
-              This version came from a backup. Read the code first; it runs once you release it again from the
-              capstone.
+              {track.capstoneId
+                ? "This version came from a backup. Read the code first, then release it again from the capstone."
+                : "This version came from a backup. Open the sketch in Studio to review it before running it."}
               <pre className="mt-2 max-h-60 overflow-auto rounded-control bg-surface-2 p-2 font-mono text-sm">
                 {code}
               </pre>
             </Callout>
           ) : (
             <LiveCode
+              key={`${track.id}-${version.version}`}
               track={track}
               version={version}
               code={code}
@@ -817,9 +1150,14 @@ function LiveCode({
   const { oak } = useWorkbenchServices();
   const put = useAlbumPutAudio();
   const addTake = useAlbumAddTake();
-  const { music, pending } = useCoverMusic(
-    { sketchId: version.sketchId, sketchVersion: version.sketchVersion },
-    track.flavour,
+  const {
+    music,
+    pending,
+    version: source,
+  } = useCoverMusic({ sketchId: version.sketchId, sketchVersion: version.sketchVersion }, track.flavour);
+  const guide = useMemo(
+    () => countedMeter(meter, source?.analysis?.countGrouping),
+    [meter, source?.analysis?.countGrouping],
   );
   // The Band the version was released with plays here too (contracts §5.10 rule 5: the album records the Band unless
   // muted), built as Export builds it: another take of a Band-backed version is the same music, never the learner's
@@ -840,6 +1178,7 @@ function LiveCode({
   const [recording, setRecording] = useState(false);
   const slug = `track-${track.id}-v${version.version}`;
   const bars = music?.bars ?? 4;
+  const pad = source?.meter && !source.band?.song ? pickupStart(source.meter, source.analysis?.pickup) : 0;
   const t0 = useRef(0);
   const [elapsed, setElapsed] = useState(0);
   useEffect(() => {
@@ -849,22 +1188,22 @@ function LiveCode({
     return () => clearInterval(id);
   }, [recording]);
   // Stop, or leaving the page mid-take, cancels the recorder: nothing is uploaded after the learner has gone.
+  const take = useRef<AbortController | null>(null);
   const live = useRef({ recording: false, stopped: false, gone: false });
   useEffect(() => {
     const l = live.current;
     l.gone = false;
     return () => {
       l.gone = true;
-      if (l.recording && oak.recorder.recording) {
+      if (l.recording) {
         l.stopped = true;
-        oak.recorder.cancel();
+        take.current?.abort();
       }
     };
   }, [oak]);
   const stop = () => {
-    if (!oak.recorder.recording) return;
     live.current.stopped = true;
-    oak.recorder.cancel();
+    take.current?.abort();
   };
   // d20: a version that has a recording gets another take; the earlier ones stay and can be chosen again.
   const record = async (another: boolean) => {
@@ -874,7 +1213,9 @@ function LiveCode({
     live.current.recording = true;
     live.current.stopped = false;
     try {
-      const rec = await recordPerformance(oak, h, bars);
+      const controller = new AbortController();
+      take.current = controller;
+      const rec = await recordPerformance(oak, h, bars, controller.signal);
       if (live.current.gone) return;
       const input = {
         params: { id: track.id, v: String(version.version) },
@@ -908,10 +1249,11 @@ function LiveCode({
       else toast.error("The recording didn't work", e instanceof Error ? e.message : undefined);
     } finally {
       live.current.recording = false;
+      take.current = null;
       if (!live.current.gone) setRecording(false);
     }
   };
-  const expected = music?.bpm ? recordingSeconds(bars, music.bpm / 240) : null;
+  const expected = music?.bpm ? albumTakeSeconds(bars - pad, music.bpm, meter) : null;
   return (
     <div className="flex flex-col gap-2">
       {broken ? (
@@ -921,62 +1263,65 @@ function LiveCode({
           </Callout>
         </div>
       ) : null}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="inline-flex items-center gap-2">
+          <Button
+            size="sm"
+            icon={<Mic2 aria-hidden className="size-4" />}
+            loading={recording}
+            disabled={pending || bandPending || broken}
+            title={
+              pending || bandPending
+                ? "Reading the piece…"
+                : broken
+                  ? "This version's code doesn't run"
+                  : undefined
+            }
+            onClick={() => void record(version.hasAudio)}
+            data-testid="record-version"
+            className={clsx(!version.hasAudio && "border-accent")}
+          >
+            {version.hasAudio ? "Record another take" : "Record this version"}
+          </Button>
+          {recording && (
+            <Button
+              size="sm"
+              variant="ghost"
+              icon={<Square aria-hidden className="size-4" />}
+              onClick={stop}
+              data-testid="stop-recording"
+            >
+              Stop
+            </Button>
+          )}
+        </span>
+        <p className="text-sm text-text-2" aria-live="polite">
+          {recording
+            ? `Recording ${trackDuration(elapsed)}${expected ? ` of ${trackDuration(expected)}` : ""}…`
+            : "Records the whole track. The mic stays off."}
+        </p>
+      </div>
       <Workbench
         id={slug}
         code={code}
         variant="compact"
         readOnly
+        pickup={pad ? (source?.analysis?.pickup ?? null) : null}
+        countGuide={{ meter: guide }}
         lessonCtx={{
           key: music?.key ?? null,
           meter,
-          defaultBpm: 100,
+          defaultBpm: music?.bpm ?? source?.bpm ?? 100,
           loopBars: Math.max(1, Math.min(64, bars)),
+          ...(pad && { pickupStart: pad }),
         }}
         lint={{ profile: "studio", unlocked: new Set(), allowPreview: true, meter, key: null }}
         views={["roll", "staff"]}
         band={band}
         onModel={onModel}
         tutorBars
-        toolbar={
-          <span className="inline-flex items-center gap-2">
-            <Button
-              size="sm"
-              icon={<Mic2 aria-hidden className="size-4" />}
-              loading={recording}
-              disabled={pending || bandPending || broken}
-              title={
-                pending || bandPending
-                  ? "Reading the piece…"
-                  : broken
-                    ? "This version's code doesn't run"
-                    : undefined
-              }
-              onClick={() => void record(version.hasAudio)}
-              data-testid="record-version"
-              className={clsx(!version.hasAudio && "border-accent")}
-            >
-              {version.hasAudio ? "Record another take" : "Record this version"}
-            </Button>
-            {recording && (
-              <Button
-                size="sm"
-                variant="ghost"
-                icon={<Square aria-hidden className="size-4" />}
-                onClick={stop}
-                data-testid="stop-recording"
-              >
-                Stop
-              </Button>
-            )}
-          </span>
-        }
       />
-      {recording && (
-        <p className="text-sm text-text-2" aria-live="polite">
-          Recording {formatDuration(elapsed)}
-          {expected ? ` of ${formatDuration(expected)}` : ""}… UI sounds and the mic are off.
-        </p>
-      )}
+
       {version.hasAudio && !recording && (
         <p className="text-sm text-text-3" data-testid="take-kept-note">
           A new take is added to this version. Every take is kept; you choose which one plays.
@@ -1033,8 +1378,12 @@ function Versions({
                   <span className="block text-sm text-text-2">
                     {formatDate(x.createdAt, true)}
                     {summary ? ` · ${summary}` : ""}
-                    {x.durationS ? ` · ${formatDuration(x.durationS)}` : ""}
-                    {x.hasAudio || song ? "" : " · not recorded"}
+                    {x.durationS ? ` · ${trackDuration(x.durationS)}` : ""}
+                    {x.hasAudio || song
+                      ? ""
+                      : x.takes?.some((t) => t.missing)
+                        ? " · audio unavailable"
+                        : " · not recorded"}
                     {takesOf(x).length > 1 ? ` · ${takesOf(x).length} takes` : ""}
                   </span>
                 </span>
@@ -1058,6 +1407,7 @@ function VersionCover({ track, version }: { track: AlbumTrackDetail; version: Al
       seed={track.coverSeed}
       title={`${track.title} v${version.version}`}
       music={music}
+      flavour={track.flavour}
       loading={pending}
       size={48}
       plain
@@ -1066,27 +1416,100 @@ function VersionCover({ track, version }: { track: AlbumTrackDetail; version: Al
 }
 
 /** A/B between two recorded versions: switching keeps the position, so the change is heard in place. */
-function Compare({ track, selected }: { track: AlbumTrackDetail; selected: number }) {
+export function Compare({ track, selected }: { track: AlbumTrackDetail; selected: number }) {
   const recorded = track.versions.filter((x) => x.hasAudio).sort((a, b) => b.version - a.version);
   const a = recorded.find((x) => x.version === selected) ?? recorded[0];
   const b = recorded.find((x) => x.version !== a?.version);
-  const refs = { A: useRef<HTMLAudioElement>(null), B: useRef<HTMLAudioElement>(null) };
+  const refA = useRef<HTMLAudioElement>(null);
+  const refB = useRef<HTMLAudioElement>(null);
+  const refs = { A: refA, B: refB };
   const [side, setSide] = useState<"A" | "B">("A");
   const [playing, setPlaying] = useState(false);
+  const playingRef = useRef(false);
+  const pending = useRef<(() => void) | null>(null);
+  const activeEl = useRef<HTMLAudioElement | null>(null);
+  const releaseClaim = useRef<(() => void) | null>(null);
+  const aVersion = a?.version;
+  const bVersion = b?.version;
+  const release = () => {
+    releaseClaim.current?.();
+    releaseClaim.current = null;
+  };
+  const stop = () => {
+    activeEl.current = null;
+    pending.current?.();
+    pending.current = null;
+    release();
+    refA.current?.pause();
+    refB.current?.pause();
+    playingRef.current = false;
+    setPlaying(false);
+  };
+  useEffect(() => {
+    if (track.id === "" && aVersion === undefined && bVersion === undefined) return;
+    const elA = refA.current;
+    const elB = refB.current;
+    playingRef.current = false;
+    setPlaying(false);
+    return () => {
+      activeEl.current = null;
+      pending.current?.();
+      pending.current = null;
+      releaseClaim.current?.();
+      releaseClaim.current = null;
+      elA?.pause();
+      elB?.pause();
+      playingRef.current = false;
+    };
+  }, [track.id, aVersion, bVersion]);
   if (!a || !b) return null;
   const el = (s: "A" | "B") => refs[s].current;
   const switchTo = (s: "A" | "B") => {
     const from = el(side);
     const to = el(s);
     if (!to) return;
+    pending.current?.();
+    pending.current = null;
     if (from && from !== to) {
-      to.currentTime = Math.min(
-        from.currentTime,
-        Number.isFinite(to.duration) ? to.duration : from.currentTime,
-      );
-      if (playing) {
+      const fromTime = from.currentTime;
+      if (playingRef.current) {
+        activeEl.current = to;
         from.pause();
-        void to.play();
+      }
+      const apply = () => {
+        pending.current = null;
+        to.currentTime = Math.min(fromTime, Number.isFinite(to.duration) ? to.duration : fromTime);
+        if (playingRef.current) {
+          const ver = (s === "A" ? a : b).version;
+          release();
+          pauseOtherAudio(to);
+          activeEl.current = to;
+          const claim = claimAlbumAudio(`album:compare:${track.id}`, `${track.title} · ${s} (v${ver})`, stop);
+          releaseClaim.current = claim;
+          void to.play().catch(() => {
+            if (releaseClaim.current === claim) stop();
+          });
+        }
+      };
+      if (to.readyState >= 1) apply();
+      else {
+        const cleanup = () => {
+          to.removeEventListener("loadedmetadata", onLoaded);
+          to.removeEventListener("error", onError);
+        };
+        const onLoaded = () => {
+          cleanup();
+          apply();
+        };
+        const onError = () => {
+          cleanup();
+          pending.current = null;
+          stop();
+        };
+        to.addEventListener("loadedmetadata", onLoaded, { once: true });
+        to.addEventListener("error", onError, { once: true });
+        pending.current = cleanup;
+        to.load();
       }
     }
     setSide(s);
@@ -1094,13 +1517,23 @@ function Compare({ track, selected }: { track: AlbumTrackDetail; selected: numbe
   const toggle = () => {
     const cur = el(side);
     if (!cur) return;
-    if (playing) {
-      cur.pause();
-      setPlaying(false);
+    if (playingRef.current) {
+      stop();
     } else {
+      const ver = (side === "A" ? a : b).version;
+      release();
+      pauseOtherAudio(cur);
+      activeEl.current = cur;
+      playingRef.current = true;
+      const claim = claimAlbumAudio(`album:compare:${track.id}`, `${track.title} · ${side} (v${ver})`, stop);
+      releaseClaim.current = claim;
       void cur.play().then(
-        () => setPlaying(true),
-        () => setPlaying(false),
+        () => {
+          if (releaseClaim.current === claim) setPlaying(true);
+        },
+        () => {
+          if (releaseClaim.current === claim) stop();
+        },
       );
     }
   };
@@ -1139,9 +1572,14 @@ function Compare({ track, selected }: { track: AlbumTrackDetail; selected: numbe
         <audio
           key={s}
           ref={refs[s]}
-          preload="metadata"
+          preload="none"
           src={albumAudioUrl(track.id, (s === "A" ? a : b).version)}
-          onEnded={() => setPlaying(false)}
+          onPause={(e) => {
+            if (activeEl.current === e.currentTarget) stop();
+          }}
+          onEnded={(e) => {
+            if (activeEl.current === e.currentTarget) stop();
+          }}
           className="hidden"
         />
       ))}

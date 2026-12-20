@@ -42,7 +42,8 @@ export interface SimEntry {
 export function sessionKindOf(id: string): SimSessionKind {
   if (/\.L\d+$/.test(id)) return "lesson";
   if (id.endsWith(".CP") || /^J\.CP\d$/.test(id)) return "checkpoint";
-  if (id.startsWith("GYM.") || id.startsWith("CF-T.")) return "gym";
+  // CF-T fills a transcription slot with a capstone, including its 3-minute warm-up.
+  if (id.startsWith("GYM.")) return "gym";
   return "capstone";
 }
 /** The sessions of a course order (`SimCatalog.order`) as the simulation walks them. */

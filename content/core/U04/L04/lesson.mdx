@@ -1,21 +1,25 @@
 {/* U04.L04 Interval Ear Lab: prose only, one <Step> per step of lesson.ts. Code lives in lesson.ts. */}
 
 <Step id="S1">
-No new idea today, only many more examples. Ears learn distances the way you learn faces: you meet each one often, and its name comes with it.
+Listen for the size of each jump. Can you sing the notes in between?
 
 <Example id="hook" views="code,roll" autoplay />
 
-<Callout kind="tip">While the pairs play, sing the name back under your breath. It sticks faster.</Callout>
+<Callout kind="tip">Try a pair again. Sing the two notes first, then say the name of the interval.</Callout>
 
-<OnPass>The 3rd and the 6th sound warm, the 5th open and bare, the octave like one note at two heights. A trained ear names a distance by that colour first and counts only to check.</OnPass>
+<OnPass>The octave repeats one note at a different height. Compare it with the open sound of a fifth. Use the sound, the count or both to find the distance.</OnPass>
 </Step>
 
 <Step id="S2">
-Now you name them. Until now one note of each pair was home; here both can be anywhere.
+The first note can be any degree. Listen to do, then mi and sol. Hear do, re, mi lead up to the first note of that pair. Sing along on the repeat.
+
+<Example id="place-the-first" />
+
+The key changes between questions. Hum home with the last chord, then find each note against it. Enter 3 and 5 for mi and sol, even though the distance is a third.
 
 <EarDrill family="fam.int.in-key" level={3} trials={6} />
 
-<OnPass>Both notes placed, neither of them home. Count up from the lower one, both ends included, and you have the distance.</OnPass>
+<OnPass>Count from the lower note up to the higher one, including both ends. Try 2, 3, 4, 5. Four notes make a fourth even when the pair starts away from home.</OnPass>
 </Step>
 
 <Step id="S3">
@@ -27,7 +31,11 @@ Going down sounds different from going up, even for the same distance. Guess fir
 </Step>
 
 <Step id="S4">
-Now name the pairs going down.
+Listen to do, then sol falling to re. The piano fills the gap on the way down. Sing sol, fa, mi, re.
+
+<Example id="keep-the-order" />
+
+Keep the order you hear. For sol down to re, enter 5 then 2. If you land on do from above or below, it is still 1.
 
 <EarDrill family="fam.int.in-key" level={4} trials={6} />
 
@@ -39,11 +47,15 @@ From the inside now: sing two of those distances up from home.
 
 <Sing exercise="sing-up-from-do" />
 
-<OnPass>Do to mi is a 3rd, do to sol a 5th. A distance you can sing is one you will know when you hear it.</OnPass>
+<OnPass>Do to mi is a 3rd, do to sol a 5th. Try both again from a different starting pitch. Can you hear the higher note in your head before you sing it?</OnPass>
 </Step>
 
 <Step id="S6">
-Last, both notes at once, as in Together Now.
+Listen for a fifth, then an octave. Each time the piano plays the low note, the high one, then both. Hum the high note through the pair. On the repeat, follow the low one.
+
+<Example id="fifth-or-octave" />
+
+In the questions the notes sound together. Hum each down to do. Enter the lower note first. For an octave, enter the same degree twice.
 
 <EarDrill family="fam.int.in-key" level={5} trials={6} />
 
@@ -51,7 +63,9 @@ Last, both notes at once, as in Together Now.
 </Step>
 
 <Step id="S7">
-At the start of this unit a distance was a count on the labels; now you can move a whole riff by one, as Oak's opening does a 4th higher in bar 2. Your riff takes over the opening and the ending of your song, in place of Oak's riff and its second voice. Bar 2 can be written by hand, or `.transpose()` from Major, Minor, Perfect can move it by name.
+Your riff opens and closes the song. Give it at least two different notes so you can hear the distance between them. In bar 2, Oak plays D and A underneath your answer. Try moving the riff up a 4th, then try a whole step up. Which answer do you want to hear again at the end?
+
+Write the second bar by hand or use `.transpose()` to move it by a named interval.
 
 <Make exercise="answer-the-riff" />
 

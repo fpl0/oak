@@ -11,7 +11,7 @@ import { useUiPrefs } from "../../../../../e2e/support/ui.ts";
 import { contrastIssuesIn } from "../../review/e2e/contrast-check.ts";
 
 const SHOTS = fileURLToPath(new URL("./screenshots", import.meta.url));
-const PRACTICE = "Practice: this try does not change your result.";
+const PRACTICE = "Try again for practice. Your recorded result stays the same.";
 
 test.beforeEach(async ({ page }) => {
   await page.routeWebSocket(/.*/, () => {});

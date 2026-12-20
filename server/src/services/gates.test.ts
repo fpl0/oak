@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import type { CheckpointItemSpec } from "@oak/api";
-import { GATE_EXERCISE } from "../content/fixture.ts";
+import { type CheckpointItemSpec, CheckpointOutcomeSchema } from "@oak/api";
+import { fixtureContent, fixtureLesson, GATE_EXERCISE } from "../content/fixture.ts";
 import { ApiError } from "../errors.ts";
+import { LearnerAdapter } from "../srs-wiring.ts";
 import { gradeResult, type Harness, harness } from "../testing/harness.ts";
+import { canScheduleRepair, checkpointRepairs, practiceTargets } from "./checkpoint-repair.ts";
 import { GatesService, interleave, softPassOffered } from "./gates.ts";
 import type { Services } from "./index.ts";
 
@@ -88,6 +90,88 @@ function passCheckpoint(cpId: string, score = 1, accept = false) {
 }
 const status = (id: string) => s.gates.lessonStatus(id);
 
+describe("first attempts and lesson reviews", () => {
+  beforeEach(async () => {
+    await complete("U01.L01");
+  });
+
+  test.each(["in_progress", "completed"])(
+    "checking an earlier step during review keeps the active resume point (%s)",
+    async (state) => {
+      const lesson = "U01.L02";
+      await attempt(lesson, "S2", "rest-on-three", 1);
+      if (state === "completed") await complete(lesson);
+      s.course.position(lesson, { sessionId: null, stepId: "S3", splitPart: null, wrapped: false });
+      const replay = await attempt(lesson, "S2", "rest-on-three", 0);
+      expect(replay.attempt.practice).toBe(true);
+      expect(replay.evidence).toEqual([]);
+      expect(s.course.lessonSteps(lesson).progress).toMatchObject({ status: state, currentStep: "S3" });
+    },
+  );
+
+  test.each([0, 1])("a test-out only skips the scaffold without help (%i hints)", async (hints) => {
+    if (hints) s.course.hint("U01.L02", "S3", { reveal: false });
+    const result = await attempt("U01.L02", "S3", "test-out", 1);
+    expect(result.testedOut).toEqual(hints ? [] : ["S1"]);
+    expect(s.course.stepState("U01.L02", "S1").passed).toBe(!hints);
+  });
+
+  const check = async (
+    lesson: string,
+    opts: { hints?: number; replays?: number; fallback?: boolean; ungraded?: boolean; error?: boolean },
+  ) => {
+    for (let i = 0; i < (opts.hints ?? 0); i++) s.course.hint(lesson, "S2", { reveal: false });
+    return s.course.attempt(lesson, "S2", {
+      sessionId: null,
+      exerciseId: "rest-on-three",
+      exerciseVersion: 1,
+      seriesNo: 0,
+      params: null,
+      response: { code: "draft" },
+      result: gradeResult({
+        exerciseId: `${lesson}/rest-on-three`,
+        status: opts.error ? "error" : opts.ungraded ? "ungraded" : "pass",
+        score: opts.error ? 0 : 1,
+        modality: opts.fallback ? "fallback" : "normal",
+      }),
+      extraReplays: opts.replays ?? 0,
+      activeMs: 2000,
+      tutorAssisted: false,
+    });
+  };
+
+  test.each([
+    [{}, "Good"],
+    [{ hints: 2 }, "Hard"],
+    [{ replays: 1 }, "Hard"],
+    [{ fallback: true }, null],
+    [{ ungraded: true }, null],
+  ] as const)("a due card uses the lesson grade map for %j", async (opts, expected) => {
+    await complete("U01.L02");
+    const family = "fam.ear.pulse";
+    const ex = s.course.step("U01.L03", "S2").exercise;
+    if (!ex) throw Error("missing fixture exercise");
+    ex.skills = [{ skill: "E01", w: 1 }];
+    ex.srs = [{ family, mode: "review-if-due" }];
+    const before = h.server.deps.repos.srs.card(family);
+    expect(before?.card.status).toBe("active");
+    const { reviews } = await check("U01.L03", opts);
+    expect(reviews.map((r) => r.rating)).toEqual(expected ? [expected] : []);
+    if (!expected) expect(h.server.deps.repos.srs.card(family)).toEqual(before);
+  });
+
+  test.each([
+    [{}, 3],
+    [{ replays: 1 }, 2],
+    [{ hints: 2 }, 2],
+  ] as const)("a new concept uses the first judged take, including its help %j", async (opts, rating) => {
+    await check("U01.L02", { error: true });
+    await check("U01.L02", opts);
+    await complete("U01.L02");
+    expect(h.server.deps.repos.srs.revlog("fam.rhy.read").map((r) => r.rating)).toEqual([rating]);
+  });
+});
+
 describe("legal orders (contracts §7.6)", () => {
   test("core lessons are linear across unit boundaries", async () => {
     expect([status("U01.L01"), status("U01.L02")]).toEqual(["available", "locked"]);
@@ -130,6 +214,178 @@ describe("legal orders (contracts §7.6)", () => {
     await complete("J1.L01");
     expect(status("J1.L02")).toBe("locked"); // its own gate: U03.CP
     expect(status("J2.L01")).toBe("available"); // J1.L02 is optional
+  });
+
+  test("side lessons A1.L01–A1.L04 open in order after U03.L02 while non-side A1.L05 can pass them over", async () => {
+    const base = fixtureContent();
+    const a1Lessons = [
+      fixtureLesson("A1.L01", "Waves"),
+      fixtureLesson("A1.L02", "Filters"),
+      fixtureLesson("A1.L03", "Envelopes"),
+      fixtureLesson("A1.L04", "Space"),
+      fixtureLesson("A1.L05", "Grit"),
+    ];
+    const sideMeta = (l: (typeof a1Lessons)[number], side: boolean) => ({
+      id: l.id,
+      title: l.title,
+      objective: l.objective,
+      introduces: l.introduces,
+      practises: l.practises,
+      ...(side ? { optional: true, side: true } : {}),
+    });
+    const content: typeof base = {
+      ...base,
+      lessons: [...base.lessons, ...a1Lessons],
+      syllabus: {
+        ...base.syllabus,
+        units: [
+          ...base.syllabus.units,
+          {
+            id: "A1" as const,
+            title: "Sound Design",
+            track: "A" as const,
+            lessons: a1Lessons.map((l, i) => sideMeta(l, i < 4)),
+          },
+        ],
+        tracks: [
+          ...base.syllabus.tracks,
+          { id: "A" as const, title: "Sound", units: ["A1" as const], checkpoints: [], capstones: [] },
+        ],
+        trackGates: [
+          ...base.syllabus.trackGates,
+          {
+            gate: { lessonsCompleted: ["U03.L02"] },
+            opens: ["A1.L01", "A1.L02", "A1.L03", "A1.L04"],
+          },
+          { gate: { checkpoints: ["U03.CP"] }, opens: ["A1.L05"] },
+        ],
+      },
+    };
+    const sh = await harness({ content });
+    try {
+      const ss = sh.server.deps.services;
+      const st = (id: string) => ss.gates.lessonStatus(id);
+      const makeSketch = () =>
+        ss.library.createSketch({
+          title: "Make",
+          originKind: "lesson-make",
+          originId: null,
+          sessionId: null,
+          code: 's("bd ~ sd hh")',
+          bpm: 96,
+          meter: "4/4",
+          key: null,
+          analysis: null,
+          note: null,
+          tutorAssisted: false,
+          band: null,
+          flags: { lockedTools: [], previewTools: [] },
+          ranOk: true,
+        }).sketch.id;
+      const done = async (...ids: string[]) => {
+        for (const id of ids)
+          await ss.course.complete(id, {
+            sessionId: null,
+            sketchId: makeSketch(),
+            lessonVersion: 1,
+            contentHash: "h",
+            splitPart: null,
+          });
+      };
+      // Before U03.L02, every side lesson is locked.
+      expect(["A1.L01", "A1.L02", "A1.L03", "A1.L04"].map(st)).toEqual([
+        "locked",
+        "locked",
+        "locked",
+        "locked",
+      ]);
+
+      await done("U01.L01", "U01.L02", "U01.L03");
+      await ss.course.attempt("U02.L01", "S2", {
+        sessionId: null,
+        exerciseId: "hand-voiced-cadence",
+        exerciseVersion: 1,
+        seriesNo: 0,
+        params: null,
+        response: { code: "x" },
+        result: gradeResult({
+          exerciseId: "U02.L01/hand-voiced-cadence",
+          score: 1,
+          assist: { rung: 0, tutorHints: 0, extraReplays: 0, revealed: false },
+        }),
+        extraReplays: 0,
+        activeMs: 1000,
+        tutorAssisted: false,
+      });
+      await done("U02.L01", "U02.L02");
+      const cp1 = ss.course.checkpointStart("U01.CP");
+      ss.course.checkpointSubmit("U01.CP", {
+        sessionId: null,
+        attemptNo: cp1.attemptNo,
+        items: cp1.items.map((i) => ({
+          idx: i.idx,
+          score: 1,
+          skipped: false,
+          response: { skipped: true },
+          result: null,
+        })),
+        makeSketchId: null,
+        acceptSoftPass: false,
+      });
+      await done("U02.L03", "U03.L01", "U03.L02");
+
+      // After U03.L02, ONLY A1.L01 unlocks; A1.L02–A1.L04 stay locked until their predecessor is completed.
+      expect(["A1.L01", "A1.L02", "A1.L03", "A1.L04"].map(st)).toEqual([
+        "available",
+        "locked",
+        "locked",
+        "locked",
+      ]);
+      expect(ss.sideLessons.list().items.map((i) => i.status)).toEqual([
+        "open",
+        "locked",
+        "locked",
+        "locked",
+      ]);
+
+      // Non-side A1.L05 still passes over the skipped optional side lessons once its gate opens.
+      sh.server.deps.repos.checkpoints.start("U03.CP", 1, sh.clock.now().toISOString(), []);
+      sh.server.deps.repos.checkpoints.finish("U03.CP", 1, {
+        finishedAt: sh.clock.now().toISOString(),
+        score: 1,
+        passed: true,
+        softPass: false,
+        perSkill: [],
+        detail: null,
+      });
+      expect(st("A1.L05")).toBe("available");
+
+      // Side lessons unlock strictly one by one.
+      await done("A1.L01");
+      expect(["A1.L01", "A1.L02", "A1.L03", "A1.L04"].map(st)).toEqual([
+        "completed",
+        "available",
+        "locked",
+        "locked",
+      ]);
+      expect(ss.sideLessons.list().items.map((i) => i.status)).toEqual(["done", "open", "locked", "locked"]);
+      await done("A1.L02");
+      expect(["A1.L01", "A1.L02", "A1.L03", "A1.L04"].map(st)).toEqual([
+        "completed",
+        "completed",
+        "available",
+        "locked",
+      ]);
+      await done("A1.L03");
+      expect(["A1.L01", "A1.L02", "A1.L03", "A1.L04"].map(st)).toEqual([
+        "completed",
+        "completed",
+        "completed",
+        "available",
+      ]);
+    } finally {
+      await sh.close();
+    }
   });
 
   test("capstones open by their gates and never gate a lesson", async () => {
@@ -308,10 +564,23 @@ describe("checkpoint attempts", () => {
 
   test("an unfinished attempt older than 3 days restarts with new items", () => {
     const first = s.course.checkpointStart("U01.CP");
+    expect(s.gates.checkpointStatus("U01.CP").pendingAttemptAt).toBe(first.startedAt);
     h.clock.advanceDays(4);
+    expect(s.gates.checkpointStatus("U01.CP").pendingAttemptAt).toBeNull();
     const again = s.course.checkpointStart("U01.CP");
     expect(again.attemptNo).toBe(first.attemptNo);
     expect(again.startedAt).not.toBe(first.startedAt);
+    expect(() =>
+      s.course.checkpointSubmit("U01.CP", {
+        attemptNo: first.attemptNo,
+        startedAt: first.startedAt,
+        items: [],
+        sessionId: null,
+        makeSketchId: null,
+        acceptSoftPass: false,
+      }),
+    ).toThrow(/restarted/);
+    expect(s.course.checkpointStart("U01.CP")).toEqual(again);
   });
 
   test("a pass opens the next lessons and the capstone, sets provisional on ear skills, clears repairs", () => {
@@ -324,6 +593,101 @@ describe("checkpoint attempts", () => {
     const ev = h.server.deps.repos.mastery.evidenceOf("R03").filter((e) => e.sourceKind === "checkpoint");
     expect(ev.length).toBeGreaterThan(0);
     expect(ev.every((e) => e.weight === 2)).toBe(true);
+  });
+
+  test("missing 85% despite clearing each floor chooses a single counted focus", () => {
+    const fail = passCheckpoint("U01.CP", 0.8);
+    expect(fail.passed).toBe(false);
+    expect(fail.perSkill.every((s) => s.ok)).toBe(true);
+    expect(fail.repairQueue).toHaveLength(1);
+    expect(fail.repairQueue[0]).toMatchObject({ familyId: "fam.rhy.read", sets: 2 });
+    const optional = { skillId: "V01", mean: 0, items: 1, role: "level-setting", ok: false } as const;
+    const better = { skillId: "R03", mean: 0.81, items: 2, role: "gating", ok: true } as const;
+    const focus = { ...better, skillId: "R06", mean: 0.73 } as const;
+    expect(practiceTargets([optional, better, focus])).toEqual([focus]);
+    const tied = { ...focus, mean: better.mean - Number.EPSILON };
+    expect(practiceTargets([tied, better])).toEqual([better]);
+    expect(practiceTargets([better, tied])).toEqual([better]);
+    expect(practiceTargets([optional, { ...better, mean: 1 }])).toEqual([]);
+    expect(
+      practiceTargets([
+        { ...better, ok: false, mean: 0.67 },
+        { ...focus, ok: false, mean: 0.2 },
+        optional,
+      ]).map((s) => s.skillId),
+    ).toEqual(["R06", "R03"]);
+  });
+
+  test("an inactive card gets a lesson revisit, never phantom warm-up sets, and keeps the marks", () => {
+    const { repos } = h.server.deps;
+    repos.srs.setCardStatus("fam.rhy.read", "graduated", h.clock.now().toISOString());
+    const fail = passCheckpoint("U01.CP", 0.52);
+    expect(CheckpointOutcomeSchema.parse(fail).repairQueue).toEqual([
+      { skillId: "R03", familyId: null, sets: 0 },
+      { skillId: "R06", familyId: null, sets: 0 },
+    ]);
+    expect(repos.checkpoints.repairs()).toEqual([]);
+    expect(repos.checkpoints.attempt("U01.CP", 1)?.perSkill).toEqual(fail.perSkill);
+    expect(repos.srs.card("fam.rhy.read")?.card.status).toBe("graduated");
+  });
+
+  test("the recipe cannot substitute a different skill, a mix or a closed level", () => {
+    const { repos, content } = h.server.deps;
+    const family = content.family("fam.rhy.read");
+    if (!family) throw new Error("Missing rhythm fixture");
+    expect(canScheduleRepair(family, repos, true)).toBe(true);
+    expect(canScheduleRepair({ ...family, generator: "pending:fixture" }, repos, false)).toBe(false);
+    expect(
+      canScheduleRepair({ ...family, categories: [{ id: "basic", unlockAt: "U03.L01" }] }, repos, false),
+    ).toBe(false);
+    expect(
+      canScheduleRepair(
+        { ...family, unlock: { lesson: "U01.L02", levelGates: { 1: ["U01.L03", "U03.L01"] } } },
+        repos,
+        false,
+      ),
+    ).toBe(false);
+    const marks = [{ skillId: "R03", mean: 0.3, items: 2, role: "gating", ok: false }] as const;
+    const plan = () => checkpointRepairs(content, repos, "U01.CP", marks, false);
+    const expected: ReturnType<typeof plan> = [{ skillId: "R03", familyId: null, sets: 0 }];
+    const original = family.skills;
+    family.skills = [{ skill: "R06", w: 1 }];
+    expect(plan()).toEqual(expected);
+    family.skills = original;
+    family.generator = "mix.rhythm";
+    expect(plan()).toEqual(expected);
+  });
+
+  test("Quiet, absent mic and inactive cards suppress a saved set without spending or deleting it", () => {
+    const { repos, content, services } = h.server.deps;
+    const learner = new LearnerAdapter(repos, content, services);
+    const now = h.clock.now().toISOString();
+    // Simulate a live drill that needs a microphone. The tiny fixture's voice family has no real player.
+    const family = content.family("fam.rhy.read");
+    if (!family) throw new Error("Missing rhythm fixture");
+    family.mic = true;
+    repos.checkpoints.setRepairs(
+      "U01.CP",
+      [
+        { skillId: "R03", familyId: "fam.rhy.read", sets: 2 },
+        { skillId: "E01", familyId: "fam.rhy.read", sets: 2 },
+      ],
+      now,
+    );
+    const saved = repos.checkpoints.repairs();
+    expect(learner.repairFamilies()).toEqual(["fam.rhy.read"]);
+    repos.profile.patch({ quiet: true });
+    expect(learner.repairFamilies()).toEqual([]);
+    repos.profile.patch({ quiet: false, inputKind: "none" });
+    expect(learner.repairFamilies()).toEqual([]);
+    repos.profile.patch({ inputKind: "builtin" });
+    repos.srs.setCardStatus("fam.rhy.read", "paused", now);
+    expect(learner.repairFamilies()).toEqual([]);
+    repos.srs.setCardStatus("fam.rhy.read", "active", now);
+    expect(learner.repairFamilies()).toEqual(["fam.rhy.read"]);
+    expect(repos.checkpoints.repairs()).toEqual(saved);
+    repos.checkpoints.setRepairs("U01.CP", [{ skillId: "E01", familyId: family.id, sets: 2 }], now);
+    expect(learner.repairFamilies()).toEqual([]);
   });
 
   test("a fail queues 2 repair sets per failed gated skill; a retake offers Continue anyway; soft pass sets debt", () => {
@@ -346,6 +710,178 @@ describe("checkpoint attempts", () => {
     expect(h.server.deps.repos.checkpoints.repairs()).toHaveLength(0);
     // A soft pass opens everything a pass opens.
     expect(status("J1.L01")).toBe("available");
+  });
+
+  test("soft pass with all per-skill floors met still records a soft-pass debt on the weakest non-perfect gating skill", () => {
+    // Attempt 1: fail overall (0.8 < 0.85) with every gating skill >= 0.70 (all floors met).
+    const first = passCheckpoint("U01.CP", 0.8);
+    expect(first.passed).toBe(false);
+    expect(first.perSkill.filter((p) => p.role === "gating").every((p) => p.ok)).toBe(true);
+    // Attempt 2: R03 at 0.75, R06 at 0.85 -> overall 0.80 (< 0.85, >= 0.75 -> softPassOffered), both floors met.
+    const attempt = s.course.checkpointStart("U01.CP");
+    const items = attempt.items.map((it) => {
+      const score = it.skillId === "R03" ? 0.75 : it.skillId === "R06" ? 0.85 : 1;
+      return {
+        idx: it.idx,
+        score,
+        skipped: false,
+        response: { code: 's("bd")' },
+        result: gradeResult({ exerciseId: `U01.CP/${it.idx}`, score }),
+      };
+    });
+    const second = s.course.checkpointSubmit("U01.CP", {
+      attemptNo: attempt.attemptNo,
+      startedAt: attempt.startedAt,
+      sessionId: null,
+      items,
+      acceptSoftPass: true,
+      makeSketchId: null,
+    });
+    expect(second.passed).toBe(false);
+    expect(second.softPassOffered).toBe(true);
+    expect(second.softPass).toBe(true);
+    expect(second.perSkill.filter((p) => p.role === "gating").every((p) => p.ok)).toBe(true);
+    expect(second.debts).toContain("R03");
+    expect(second.debts).not.toContain("R06");
+    expect(h.server.deps.repos.mastery.state("R03")).toMatchObject({ debt: true, debtReason: "soft-pass" });
+    expect(h.server.deps.repos.mastery.state("R06")?.debt ?? false).toBe(false);
+  });
+
+  test("checkpointStatus exposes lastAttempt with perSkill, score, passed, softPass, makeSketchId, finishedAt", () => {
+    expect(s.gates.checkpointStatus("U01.CP").lastAttempt).toBeNull();
+    const attempt = s.course.checkpointStart("U01.CP");
+    const out = s.course.checkpointSubmit("U01.CP", {
+      attemptNo: attempt.attemptNo,
+      startedAt: attempt.startedAt,
+      sessionId: null,
+      items: attempt.items.map((it) => ({
+        idx: it.idx,
+        score: 1,
+        skipped: false,
+        response: { code: 's("bd")' },
+        result: gradeResult({ exerciseId: `U01.CP/${it.idx}`, score: 1 }),
+      })),
+      makeSketchId: "sk_make_1",
+      acceptSoftPass: false,
+    });
+    const st = s.gates.checkpointStatus("U01.CP");
+    expect(st.lastAttempt).toEqual({
+      attemptNo: out.attemptNo,
+      finishedAt: expect.any(String),
+      score: out.score,
+      passed: true,
+      softPass: false,
+      perSkill: out.perSkill,
+      makeSketchId: "sk_make_1",
+    });
+  });
+
+  test("soft-passed checkpoint allows a real retake without regressing unlocks and upgrades to passed", () => {
+    passCheckpoint("U01.CP", 0.5);
+    passCheckpoint("U01.CP", 0.5);
+    passCheckpoint("U01.CP", 0.5, true);
+    expect(s.gates.checkpointStatus("U01.CP").status).toBe("soft-passed");
+    expect(status("J1.L01")).toBe("available");
+
+    // Failing retake keeps soft-passed status, keeps unlocks, and queues no blocking repairs.
+    const failRetake = passCheckpoint("U01.CP", 0.6);
+    expect(failRetake.passed).toBe(false);
+    expect(failRetake.softPassOffered).toBe(false);
+    expect(s.gates.checkpointStatus("U01.CP").status).toBe("soft-passed");
+    expect(status("J1.L01")).toBe("available");
+    expect(h.server.deps.repos.checkpoints.repairs()).toHaveLength(0);
+
+    // Passing retake upgrades status from soft-passed to passed.
+    const passRetake = passCheckpoint("U01.CP", 1);
+    expect(passRetake.passed).toBe(true);
+    expect(s.gates.checkpointStatus("U01.CP").status).toBe("passed");
+    expect(s.gates.checkpointStatus("U01.CP").lastAttempt?.passed).toBe(true);
+  });
+
+  test("passed checkpoint supports ungraded practice runs without mutating gates, mastery, or SRS", () => {
+    passCheckpoint("U01.CP", 1);
+    const beforeStatus = s.gates.checkpointStatus("U01.CP");
+    const beforeEvidence = h.server.deps.repos.mastery.evidenceOf("R03").length;
+    const beforeAttempts = h.server.deps.repos.checkpoints.attempts("U01.CP").length;
+
+    const practice = s.course.checkpointStart("U01.CP", { practice: true });
+    expect(practice.practice).toBe(true);
+    expect(practice.items.length).toBeGreaterThanOrEqual(1);
+    // Starting practice writes no pending attempt.
+    expect(s.gates.checkpointStatus("U01.CP").pendingAttemptAt).toBeNull();
+    expect(h.server.deps.repos.checkpoints.attempts("U01.CP").length).toBe(beforeAttempts);
+
+    const outcome = s.course.checkpointSubmit("U01.CP", {
+      attemptNo: practice.attemptNo,
+      startedAt: practice.startedAt,
+      sessionId: null,
+      items: practice.items.map((it) => ({
+        idx: it.idx,
+        score: 0.5,
+        skipped: false,
+        response: { code: 's("bd")' },
+        result: null,
+      })),
+      makeSketchId: null,
+      acceptSoftPass: false,
+      practice: true,
+    });
+    expect(outcome.practice).toBe(true);
+    expect(outcome.passed).toBe(false);
+    expect(outcome.score).toBeCloseTo(0.5);
+    expect(outcome.perSkill.length).toBeGreaterThan(0);
+    // Status, attempts, lastScore, and mastery evidence are completely untouched.
+    expect(s.gates.checkpointStatus("U01.CP")).toEqual(beforeStatus);
+    expect(h.server.deps.repos.mastery.evidenceOf("R03").length).toBe(beforeEvidence);
+    expect(h.server.deps.repos.checkpoints.attempts("U01.CP").length).toBe(beforeAttempts);
+  });
+
+  test("old successes cannot clear the follow-up promised at a checkpoint", () => {
+    const skillId = "E01";
+    const practice = (id: string, score: number, self = false) =>
+      s.mastery.addEvidence([
+        {
+          skillId,
+          category: null,
+          score,
+          sourceKind: self ? "self-transcription" : "srs-set",
+          sourceId: id,
+          weight: self ? 0.3 : 1,
+        },
+      ]);
+    for (let day = 0; day < 14; day++) {
+      practice(`set-${day}`, 1);
+      h.clock.advanceDays(1);
+    }
+
+    const start = s.course.checkpointStart("U01.CP");
+    const result = s.course.checkpointSubmit("U01.CP", {
+      sessionId: null,
+      attemptNo: start.attemptNo,
+      items: start.items.map((i) => ({
+        idx: i.idx,
+        score: i.skillId === skillId ? 0.55 : 1,
+        skipped: false,
+        response: { answer: { choice: ["a"] } },
+        result: null,
+      })),
+      makeSketchId: null,
+      acceptSoftPass: false,
+    });
+    expect(result.passed).toBe(true);
+    expect(result.debts).toContain(skillId);
+    const node = () => s.mastery.map().nodes.find((n) => n.skillId === skillId);
+    expect(node()?.P).toBeGreaterThan(0.8);
+    expect(s.mastery.debts()).toContain(skillId);
+    expect(node()).toMatchObject({ debt: true, debtReason: "checkpoint-level" });
+    h.clock.advanceDays(1);
+    s.mastery.recomputeAll();
+    practice("own-audio", 1, true);
+    practice("another miss", 0.5);
+    expect(node()).toMatchObject({ debt: true });
+    practice("next checked set", 1);
+    expect(node()).toMatchObject({ debt: false, debtReason: null });
+    expect(s.mastery.debts()).not.toContain(skillId);
   });
 });
 
@@ -427,6 +963,62 @@ describe("unlocks (contracts §3.1, §11.7)", () => {
     expect(granted.every((u) => u.sourceKind === "backfill" && u.seen)).toBe(true);
     expect(() => h.server.deps.db.run("DELETE FROM unlocks")).toThrow(/never deleted/);
   });
+
+  test("backfill does not grant CAP.Sn (n > 1) start unlocks when only S1 is completed", async () => {
+    const { fixtureContent } = await import("../content/fixture.ts");
+    const base = fixtureContent();
+    const template = base.toolbox.find((t) => t.id === "snd.piano");
+    if (!template) throw new Error("Missing snd.piano template");
+    const content = {
+      ...base,
+      toolbox: [
+        ...base.toolbox,
+        {
+          ...template,
+          id: "snd.horns" as const,
+          label: "Horns",
+          unlock: { at: "U15.L05" as never, when: "complete" as const },
+        },
+      ],
+    };
+    const custom = await harness({ content });
+    try {
+      const { repos, services } = custom.server.deps;
+      const at = custom.clock.now().toISOString();
+      // Only RC1.S1 is done; RC1.S2 has NOT started yet.
+      repos.capstones.save({
+        capstoneId: "RC1",
+        status: "in_progress",
+        sessions: ["RC1.S1"],
+        sketchId: null,
+        trackId: null,
+        flavour: null,
+        lastResult: null,
+        startedAt: at,
+        releasedAt: null,
+        updatedAt: at,
+      });
+      expect(services.unlocks.backfill().map((u) => u.itemId)).not.toContain("snd.horns");
+      expect(services.unlocks.ids().has("snd.horns")).toBe(false);
+
+      // Once RC1.S2 is actually started (session row exists), backfill grants snd.horns.
+      repos.sessions.create({
+        id: "ses_rc1_s2",
+        day: "2026-11-11",
+        kind: "capstone",
+        mapItemId: "RC1.S2",
+        targetMinutes: 20,
+        contentVersion: null,
+        phase: "warmup",
+        startedAt: at,
+        endedAt: null,
+        activeMinutes: 0,
+      });
+      expect(services.unlocks.backfill().map((u) => u.itemId)).toContain("snd.horns");
+    } finally {
+      await custom.close();
+    }
+  });
 });
 
 describe("can-do ledger", () => {
@@ -452,13 +1044,10 @@ describe("can-do ledger", () => {
 });
 
 describe("QA disputes", () => {
-  test("a disputed attempt loses its evidence", async () => {
-    await complete("U01.L01");
-    const r = await attempt("U01.L02", "S2", "rest-on-three", 1);
-    expect(h.server.deps.repos.mastery.evidenceOf("R06")).toHaveLength(1);
+  const report = (attemptId: number, lessonId: "U01.L02" | "U01.L03") =>
     s.ops.addQa({
       kind: "lesson-step",
-      lessonId: "U01.L02",
+      lessonId,
       stepId: "S2",
       exerciseId: "rest-on-three",
       exerciseVersion: 1,
@@ -469,8 +1058,108 @@ describe("QA disputes", () => {
       gradeResult: null,
       hintRung: 0,
       note: null,
-      attemptId: r.attempt.id,
+      attemptId,
     });
+
+  test("a report restores the linked schedule and family, even with another rating at the same instant", async () => {
+    await complete("U01.L01", "U01.L02");
+    const family = "fam.ear.pulse";
+    const ex = s.course.step("U01.L03", "S2").exercise;
+    if (!ex) throw Error("missing fixture exercise");
+    ex.skills = [{ skill: "E01", w: 1 }];
+    ex.srs = [{ family, mode: "review-if-due" }];
+    const repo = h.server.deps.repos.srs;
+    repo.addRevlog({
+      cardId: family,
+      reviewedAt: h.clock.now().toISOString(),
+      rating: 1,
+      revlog: null,
+      drillSessionId: null,
+      meanCredit: 0,
+      trialsTotal: null,
+      medianRtMs: null,
+    });
+    const snapshot = () => ({
+      card: repo.card(family)?.card,
+      family: repo.family(family),
+      log: repo.revlog(family),
+      recall: h.server.deps.srs()?.recall(family),
+    });
+    const before = snapshot();
+    const r = await attempt("U01.L03", "S2", "rest-on-three", 1);
+    expect(r.reviews).toHaveLength(1);
+    expect(snapshot().recall).not.toBeNull();
+    report(r.attempt.id, "U01.L03");
+    expect(snapshot()).toEqual(before);
+    report(r.attempt.id, "U01.L03");
+    expect(snapshot()).toEqual(before);
+  });
+
+  test("disputing a seed leaves the card unlocked and replays its later valid review", async () => {
+    await complete("U01.L01");
+    const r = await attempt("U01.L02", "S2", "rest-on-three", 1);
+    await complete("U01.L02");
+    const family = "fam.rhy.read";
+    const repo = h.server.deps.repos.srs;
+    expect(repo.card(family)?.card.reps).toBe(1);
+    h.clock.advanceDays(7);
+    await h.server.deps.srs()?.review({
+      cardId: family,
+      drillSessionId: null,
+      outcome: {
+        meanCredit: 0,
+        medianRtMs: 1800,
+        extraReplays: 0,
+        hintRung: 0,
+        revealed: false,
+        playedLevel: null,
+        meanAbsCents: null,
+      },
+    });
+    const valid = repo.revlog(family).at(-1);
+    expect(repo.card(family)?.card.reps).toBe(2);
+    report(r.attempt.id, "U01.L02");
+    expect(repo.revlog(family)).toHaveLength(1);
+    expect(repo.revlog(family)[0]).toMatchObject({
+      id: valid?.id,
+      reviewedAt: valid?.reviewedAt,
+      rating: 1,
+      revlog: { prev: { reps: 0 } },
+    });
+    expect(repo.card(family)?.card).toMatchObject({
+      status: "active",
+      reps: 1,
+      lastRatings: [1],
+      lastReviewAt: valid?.reviewedAt,
+    });
+  });
+
+  test("a failed grading report leaves the review, evidence and attempt intact", async () => {
+    await complete("U01.L01");
+    const r = await attempt("U01.L02", "S2", "rest-on-three", 1);
+    await complete("U01.L02");
+    const { db, repos, srs } = h.server.deps;
+    const snapshot = () => ({
+      attempt: repos.lessons.attempt(r.attempt.id),
+      evidence: repos.mastery.evidenceOf("R06"),
+      log: repos.srs.revlog("fam.rhy.read"),
+      card: repos.srs.card("fam.rhy.read"),
+      recall: srs()?.recall("fam.rhy.read"),
+    });
+    const before = snapshot();
+    expect(before.log).toHaveLength(1);
+    db.run(
+      "CREATE TEMP TRIGGER fail_report BEFORE INSERT ON qa_reports BEGIN SELECT RAISE(ABORT, 'report unavailable'); END",
+    );
+    expect(() => report(r.attempt.id, "U01.L02")).toThrow("report unavailable");
+    expect(snapshot()).toEqual(before);
+  });
+
+  test("a disputed attempt loses its evidence", async () => {
+    await complete("U01.L01");
+    const r = await attempt("U01.L02", "S2", "rest-on-three", 1);
+    expect(h.server.deps.repos.mastery.evidenceOf("R06")).toHaveLength(1);
+    report(r.attempt.id, "U01.L02");
     expect(h.server.deps.repos.mastery.evidenceOf("R06")).toHaveLength(0);
     expect(h.server.deps.repos.lessons.attempt(r.attempt.id)?.disputed).toBe(true);
   });

@@ -9,8 +9,7 @@
 // How it grades: the Play-from-the-page step (S4) is an `events` match on the tune's track over the whole
 // sixteen bars, octave-free, against the AABA reference; its target is shown only as a lead sheet. The form
 // question (S5) offers letter plans as choices (the planned form strip is described at the step). S6 seeds `fam.frm.sections` at level 1 (AABA or verse–chorus?). The
-// Make's one required rule is `form` "AABA": section names come from the identifiers (`chordsA`, `melB`),
-// so the song must arrange its A and B consts in that order.
+// Make reads AABA in the code and listens for B to change the tune and lead back to C.
 import { defineLesson, type HintLadder, type Matcher } from "@oak/content-kit";
 
 const BPM = 112;
@@ -25,8 +24,12 @@ const ladder = (nudge: string, pointer: string, partial: string): HintLadder => 
 ];
 
 /** A on the doo-wop loop I vi IV V (C Am F G); the bridge on IV iii ii V (F Em Dm G), away from home. */
-const CHORDS_A = 'const chordsA = chord("<C Am F G>").voicing()';
-const CHORDS_B = 'const chordsB = chord("<F Em Dm G>").voicing()';
+const A = ["C", "Am", "F", "G"];
+const B = ["F", "Em", "Dm", "G"];
+const CHORDS_A = `const chordsA = chord("<${A.join(" ")}>").dict("triads").anchor("c4").voicing()`;
+const CHORDS_B = `const chordsB = chord("<${B.join(" ")}>").dict("triads").anchor("c4").voicing()`;
+// The piano alone can put E under C. The sheet names the changes heard with the editor's root bass.
+const PAGE_CHART = [...A, ...A, ...B, ...A].map((symbol, i) => ({ bar: i + 1, beat: 1, symbol }));
 /** The roots, an octave under the chords. */
 const BASS_A = 'const bassA = n("<0 5 3 4>").scale("C2:major")';
 const BASS_B = 'const bassB = n("<3 2 1 4>").scale("C2:major")';
@@ -41,7 +44,7 @@ const CONSTS = [CHORDS_A, CHORDS_B, BASS_A, BASS_B, MEL_A, MEL_B].join("\n");
 /** One `arrange()` for a track: A, A, B, A, four bars each. */
 const aaba = (a: string, b: string) => `arrange([4, ${a}], [4, ${a}], [4, ${b}], [4, ${a}])`;
 const BASS = `bass: ${aaba("bassA", "bassB")}.s("ebass").lpf(600)`;
-const CHORDS = `chords: ${aaba("chordsA", "chordsB")}.s("piano")`;
+const CHORDS = `chords: ${aaba("chordsA", "chordsB")}.s("piano").gain(.6)`;
 const MEL = `mel: ${aaba("melA", "melB")}.s("piano")`;
 /** The AABA miniature: sixteen bars, the bridge at bar 9, A home at bar 13. */
 const SONG = `${TEMPO}${CONSTS}\n\n${[BASS, CHORDS, MEL].join("\n")}`;
@@ -79,7 +82,7 @@ const EIGHT = code(
   'snare: s("~ sd ~ sd")',
   'hats: s("hh*8").gain(.4)',
   'bass: n("<0 3 0 4 0 3 4 0>").scale("C2:major").s("ebass").lpf(600)',
-  'chords: chord("<C F C G C F G C>").voicing().s("piano").gain(.6)',
+  'chords: chord("<C F C G C F G C>").dict("triads").anchor("c4").voicing().s("piano").gain(.6)',
   "mel: arrange([8, melVerse], [8, melVerse2], [8, melVerse3])",
 );
 
@@ -87,21 +90,21 @@ const EIGHT = code(
  * The Make: A is written and loops on its own. A first bridge is sketched, starting on IV and ending on V;
  * the learner rewrites it and arranges the song A A B A.
  */
-const MAKE_CHORDS_B = 'const chordsB = chord("<F F G G>").voicing()';
+const MAKE_CHORDS_B = 'const chordsB = chord("<F F G G>").dict("triads").anchor("c4").voicing()';
 const MAKE_MEL_B = 'const melB = n("<[5 ~ ~ ~] [3 ~ ~ ~] [4 ~ ~ ~] [1 ~ ~ ~]>").scale("C4:major")';
 const MAKE_CONSTS = [CHORDS_A, MEL_A, MAKE_CHORDS_B, MAKE_MEL_B].join("\n");
 const MAKE = (...tracks: string[]) => `${TEMPO}${MAKE_CONSTS}\n\n${tracks.join("\n")}`;
-const MAKE_STARTER = MAKE('chords: chordsA.s("piano")', 'mel: melA.s("piano")');
+const MAKE_STARTER = MAKE('chords: chordsA.s("piano").gain(.6)', 'mel: melA.s("piano")');
 /** Minimal: the sketched bridge kept, both parts arranged. */
 const MAKE_MINIMAL = MAKE(
-  `chords: ${aaba("chordsA", "chordsB")}.s("piano")`,
+  `chords: ${aaba("chordsA", "chordsB")}.s("piano").gain(.6)`,
   `mel: ${aaba("melA", "melB")}.s("piano")`,
 );
 /** Beyond the brief: the hook's own bridge on F Em Dm G, a bass arranged with it, room on the tune. */
 const MAKE_BEYOND = `${TEMPO}${CONSTS}\n\n${[BASS, CHORDS, `mel: ${aaba("melA", "melB")}.s("piano").room(.3)`].join("\n")}`;
 /** Wrong: the bridge second, A A at the end (A B A A). */
 const MAKE_ABAA = MAKE(
-  'chords: arrange([4, chordsA], [4, chordsB], [4, chordsA], [4, chordsA]).s("piano")',
+  'chords: arrange([4, chordsA], [4, chordsB], [4, chordsA], [4, chordsA]).s("piano").gain(.6)',
   'mel: arrange([4, melA], [4, melB], [4, melA], [4, melA]).s("piano")',
 );
 
@@ -113,7 +116,7 @@ const LEAD = { roll: false, staff: "lead", keyboard: false } as const;
 
 export default defineLesson({
   id: "U09.L03",
-  version: 4,
+  version: 8,
   title: "AABA & Strophic",
   objective:
     "I can name a song's form by ear, verse–chorus, AABA or strophic, and arrange a song A A B A with a bridge of my own.",
@@ -127,7 +130,6 @@ export default defineLesson({
     { id: "term.strophic", step: "S5" },
   ],
   canDo: ["cd.hear.form"],
-  flavours: { "flavour.jazz-soul": { sounds: { "snd.piano": "snd.rhodes" } } },
   wrapAt: "S4",
   steps: [
     {
@@ -236,12 +238,20 @@ export default defineLesson({
       graded: true,
       // U09's "Play from the page" (AUTHORING §4): the target is shown only as a lead sheet with its sections
       // marked A A B A, no roll; the learner writes the tune's arrange().
-      ui: { panels: LEAD, leadSheet: { melody: "mel", chords: "chords" }, band: DRUMS },
+      ui: {
+        panels: LEAD,
+        leadSheet: {
+          melody: "mel",
+          chords: { chart: PAGE_CHART },
+          title: "A 1–4 · A 5–8 · B 9–12 · A 13–16",
+        },
+        band: DRUMS,
+      },
       example: { id: "the-page", code: PAGE, bars: 16 },
       exercise: {
         kind: "code-modify",
         id: "play-from-the-page",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
           "Replace the highlighted `melA` with an `arrange()` that follows the page: four sections of four bars, A, A, B, A. Use `melA` for A and `melB` for B. The chords and the bass already follow the page. Done when the tune matches the page in all 16 bars.",
@@ -253,7 +263,7 @@ export default defineLesson({
         target: { audible: true, showRoll: false },
         feedbackText: {
           "melody.wrong-degree":
-            "Bar {bar}: the tune plays {got}, the page has {exp}. Check the order and the lengths of your sections against the page.",
+            "Bar {bar}: the tune plays {got}, which does not match the page. Check the order and the lengths of your sections against the page.",
         },
         hints: ladder(
           "Read the section labels on the page in order. Each one covers four bars.",
@@ -350,6 +360,7 @@ export default defineLesson({
     {
       id: "S6",
       kind: "ear",
+      earTrials: 4,
       title: "AABA or verse–chorus?",
       minutes: 1.25,
       graded: true,
@@ -360,7 +371,7 @@ export default defineLesson({
         version: 1,
         role: "check",
         prompt:
-          "Listen to each short song, in a new key each time. Pick AABA if one section plays twice, new music comes once and the first returns. Pick verse and chorus if two sections take turns.",
+          "Listen to each short song. The key can change. Pick AABA if one section plays twice, new music comes once and the first returns. Pick verse and chorus if two sections take turns.",
         skills: [
           { skill: "F03", w: 0.6 },
           { skill: "F02", w: 0.4 },
@@ -399,10 +410,10 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "write-the-bridge",
-        version: 1,
+        version: 3,
         role: "practice",
         prompt:
-          "Rewrite the bridge in `chordsB` and `melB`: start away from home, on F or Am, and end on G so A can come back. Then give the chords and the tune each an `arrange()`: A, A, B, A, four bars each. Done when your code runs A A B A. Your song plays B, then A, after its second chorus.",
+          "Write a 16-bar A A B A for chords and tune, four bars each. Play a chord every bar. Begin each A on C. Give B a different tune in `melB`. Start `chordsB` on F or Am in bar 9 and end it on G in bar 12. Listen for the pull back to A. Try adding bass.",
         skills: [{ skill: "F03", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [16, 32],
@@ -410,33 +421,24 @@ export default defineLesson({
         rubric: [
           {
             id: "aaba",
-            label: "The sections play A, A, B, A, in that order",
+            label:
+              "A A B A with a different tune in B and a bridge that leads from F or Am through G back to C",
             required: true,
             skills: ["F03"],
-            rule: "form",
-            pattern: "AABA",
+            rule: "custom",
+            fn: "arrangement-goal",
+            params: { part: "bridge" },
           },
           {
-            id: "ends-open",
-            label: "A half cadence on V at bar 12, the end of the bridge",
+            id: "third-part",
+            label: "A third part, such as a bass under both sections",
             required: false,
             skills: ["F03"],
-            rule: "cadence",
-            types: ["HC"],
-            at: { bar: 12 },
-          },
-          {
-            id: "every-part",
-            label: "`arrange()` used at least twice, for the chords and the tune",
-            required: false,
-            skills: ["F03"],
-            rule: "uses",
-            tool: "tb.arrange",
-            min: 2,
+            rule: "tracks",
+            min: 3,
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{label}: not yet. {detail}." },
         hints: ladder(
           "A plays twice before the bridge and once after it.",
           "Each track that changes gets one `arrange()` listing four sections of four bars: A, A, B, A.",
@@ -462,6 +464,23 @@ export default defineLesson({
           {
             name: "A B A A: the bridge too early",
             response: { code: MAKE_ABAA },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the bridge begins on Am instead of F",
+            response: { code: MAKE_MINIMAL.replace("<F F G G>", "<Am F G G>") },
+            expect: "pass",
+          },
+          {
+            name: "the bridge stops on F instead of G",
+            response: { code: MAKE_MINIMAL.replace("<F F G G>", "<F F G F>") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "different names but no change in the tune",
+            response: { code: MAKE_MINIMAL.replace(MAKE_MEL_B, MEL_A.replace("melA", "melB")) },
             expect: "fail",
             feedback: ["rubric.unmet"],
           },

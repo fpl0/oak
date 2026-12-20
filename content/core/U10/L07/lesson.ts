@@ -25,13 +25,14 @@ const ladder = (nudge: string, pointer: string, partial: string): HintLadder => 
 ];
 
 /** Chords by name on a steel-string acoustic guitar. */
-const guitar = (changes: string) => `chords: chord("${changes}").voicing().s("acgtr")`;
+const guitar = (changes: string) =>
+  `chords: chord("${changes}").dict("triads").anchor("e4").mode("below").voicing().s("acgtr")`;
 /** Root, root, 5th in each bar, stepping down A G F E: note names, so the bass carries no chord symbol. */
 const BASS_NOTES = "<[a1 ~ a1 e2] [g1 ~ g1 d2] [f1 ~ f1 c2] [e1 ~ e1 b1]>";
 const BASS = `bass: note("${BASS_NOTES}").s("fingerbass").lpf(800)`;
 /** A tune that falls with the chords and hangs on B, the 5th of the E chord, ready to go round again. */
 const TUNE = "<[7 ~ 6 7] [6 ~ 8 6] [5 ~ 2 0] [1 ~ ~ ~]>";
-const mel = (tune: string) => `mel: n("${tune}").scale("A3:minor").s("piano")`;
+const mel = (tune: string) => `mel: n("${tune}").scale("A4:minor").s("piano")`;
 
 const DESCENT = "<Am G F E>";
 const HOOK = code(guitar(DESCENT), BASS, mel(TUNE));
@@ -39,7 +40,11 @@ const HOOK = code(guitar(DESCENT), BASS, mel(TUNE));
 const BASS_ALONE = code(BASS);
 
 /** The modify step: the descent ends on Em, the minor v. */
-const MODIFY_STARTER = code(`chords: chord("<Am ⟪G F Em⟫>").voicing().s("acgtr")`, BASS, mel(TUNE));
+const MODIFY_STARTER = code(
+  `chords: chord("<Am ⟪G F Em⟫>").dict("triads").anchor("e4").mode("below").voicing().s("acgtr")`,
+  BASS,
+  mel(TUNE),
+);
 const modify = (changes: string) => code(guitar(changes), BASS, mel(TUNE));
 const MODIFY_SOLUTION = modify(DESCENT);
 const RN_MATCH: Matcher = {
@@ -55,7 +60,7 @@ const LOOPS: Choice[] = [
   { id: "axis", label: "I V vi IV: the four-chord loop" },
   { id: "axis-vi", label: "vi IV I V: the four-chord loop from vi" },
   { id: "doo-wop", label: "I vi IV V: doo-wop" },
-  { id: "three-chord", label: "I IV V: three-chord rock" },
+  { id: "three-chord", label: "I IV V I: three-chord rock" },
   { id: "aeolian", label: "i VI III VII: the Aeolian loop" },
   { id: "andalusian", label: "i VII VI V: the Andalusian cadence" },
 ];
@@ -79,7 +84,7 @@ const MINOR = { tonic: "A", mode: "minor" } as const;
 
 export default defineLesson({
   id: "U10.L07",
-  version: 4,
+  version: 9,
   title: "The Andalusian Cadence",
   objective:
     "I can hear and write the Andalusian cadence, i–VII–VI–V: a minor key walking down to its major V.",
@@ -105,13 +110,15 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "four-chords-falling",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen to two clips: the loop twice round, then its bass alone. Listen for which way the bass walks, and for how the last chord feels just before the loop starts again.",
+          "Follow the first bass note of each bar. Does it climb or fall? Check your line against the bass playing alone.",
         skills: [{ skill: "H09", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Sing the four downbeats without the notes between them. Hear the steady step-by-step walk down from home.",
         items: [
           {
             code: HOOK,
@@ -122,6 +129,7 @@ export default defineLesson({
             code: BASS_ALONE,
             caption: "The bass alone, root and 5th in each bar. Follow its roots.",
             bars: 4,
+            withoutBand: true,
           },
         ],
       },
@@ -135,20 +143,21 @@ export default defineLesson({
       exercise: {
         kind: "predict",
         id: "after-e",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Predict where the bass goes after E when the loop goes round, and how that move feels. The bass steps down one note a bar: A, G, F, E. Pick an answer, then hear it.",
+          "The downbeats walk A, G, F, E. Predict the next downbeat when the loop comes round. Ignore the higher note at the end of each bar.",
         skills: [{ skill: "H09", w: 1 }],
         hints: null,
         tests: [],
         code: HOOK,
+        showCode: false,
         bars: 8,
         mode: "choose",
         choices: [
-          { id: "back-to-a", label: "Back up to A: it arrives home" },
-          { id: "down-to-d", label: "On down to D: the walk keeps going" },
-          { id: "stays-on-e", label: "It stays on E: the loop hangs there" },
+          { id: "back-to-a", label: "Back up to A" },
+          { id: "down-to-d", label: "On down to D" },
+          { id: "stays-on-e", label: "Stay on E" },
         ],
         correct: ["back-to-a"],
       },
@@ -272,7 +281,7 @@ export default defineLesson({
         version: 1,
         role: "check",
         prompt:
-          "Name each loop you hear: pick it from the six on offer, two of them minor. Each loop plays in a new key, with its bass and drums.",
+          "Name each loop you hear from the five on offer (the two relative-key loops that share the same four chords never appear on the same card). Each loop plays in a new key, with its bass and drums.",
         skills: [
           { skill: "H09", w: 0.6 },
           { skill: "H08", w: 0.4 },
@@ -299,7 +308,7 @@ export default defineLesson({
       exercise: {
         kind: "sing",
         id: "sing-the-walk-down",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
           "Listen, then sing the bass line's four roots, one per bar: do, te, le, sol, each a step below the last. Sing in your own range.",
@@ -317,9 +326,9 @@ export default defineLesson({
         fallback: "identify",
         mode: "degree",
         stimulus: { src: "code", code: SING, bars: 4, showCode: false },
-        cue: { context: "cadence", countInBars: 1, click: false, replays: -1 },
+        cue: { context: "tonic-chord", countInBars: 1, click: false, replays: -1 },
         // Home, then three steps down below it.
-        target: { from: "degrees", degrees: ["1", "b7", "b6", "5"], octaves: [0, -1, -1, -1] },
+        target: { from: "degrees", degrees: ["1", "b7", "b6", "5"], octaves: [0, -1, -1, -1], rhythm: "x" },
         labels: "syllables",
         tol: { cents: "learner", octave: "global", driftCompCents: 30, minCoverage: 0.4, passHitRate: 0.8 },
         showTrace: "live",
@@ -335,10 +344,10 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "the-descent-your-way",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "The bass walks down A G F E. In the `chords:` line, give each bass note its chord so the loop plays i VII VI V. Its first four bars open your song. Then shape it: two chords a bar if you like (`<[Am G] [F E]>`, the bass to match), a tune that hangs on the V.",
+          "Open the song with i VII VI V over a bass walking down A G F E. Play one chord a bar, or two with `<[Am G] [F E]>`. Put the matching root first in the bass at each change. Try adding a tune that hangs on V.",
         skills: [{ skill: "H09", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [4, 8],
@@ -346,22 +355,12 @@ export default defineLesson({
         rubric: [
           {
             id: "the-descent",
-            label: "The `chords:` line plays i VII VI V in that order, starting on i",
+            label: "The chords play i VII VI V over a bass walking down A G F E",
             required: true,
             skills: ["H09"],
-            rule: "progression",
-            schema: "schema.andalusian",
-            allowRotation: false,
-          },
-          {
-            id: "bass-walks-down",
-            label: "A `bass:` line plays the chord's root on at least 3 of every 4 chord changes",
-            required: false,
-            skills: ["B01"],
-            rule: "bass-line",
-            track: "bass",
-            harmony: "chords",
-            roots: { on: "change", minRatio: 0.75 },
+            rule: "custom",
+            fn: "chart-phrase",
+            params: { part: "descent", bars: 4, chart: ["Am", "G", "F", "E"] },
           },
           {
             id: "tune-on-the-v",
@@ -375,8 +374,7 @@ export default defineLesson({
             minRatio: 0.75,
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{label}: not yet. {detail}." },
         hints: ladder(
           "Each bass note is the root of one chord. Which chord of A minor stands on G, on F, and on E?",
           "G and F are the key's VII and VI, both major. On E goes the V of the last lesson: major, with G♯.",
@@ -415,7 +413,7 @@ export default defineLesson({
             name: "beyond the brief: eight bars, a room, the bass walk and a tune that answers itself",
             response: {
               code: code(
-                'chords: chord("<Am G F E>").voicing().s("acgtr").room(.4)',
+                'chords: chord("<Am G F E>").dict("triads").anchor("e4").mode("below").voicing().s("acgtr").room(.4)',
                 BASS,
                 mel("<[7 ~ 6 7] [6 ~ 8 6] [5 ~ 2 0] [1 ~ ~ ~] [4 ~ 2 4] [6 ~ 4 1] [5 ~ 7 5] [4 ~ ~ ~]>"),
               ),
@@ -431,6 +429,24 @@ export default defineLesson({
           {
             name: "the Aeolian loop instead",
             response: { code: code(guitar("<Am F C G>")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "only the chords, no walk",
+            response: { code: code(guitar(DESCENT)) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "two chords a bar but the bass is still one per bar",
+            response: { code: code(guitar("<[Am G] [F E]>"), WALK) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the roots leap upward instead of walking down",
+            response: { code: code(guitar(DESCENT), 'bass: note("<a1 g2 f2 e2>").s("fingerbass")') },
             expect: "fail",
             feedback: ["rubric.unmet"],
           },

@@ -4,17 +4,25 @@
 // local table), the after-answer listening ("the bass alone", "the chords broken", "in context", "yours, then
 // it"), the staged chord dictation (bass → quality → numerals, each step checked on its own, graded by
 // degree/quality/inversion, never by string), and the sung bass line ("sing the roots, one per bar").
-import type { Answer, ChordQuality, Degree, KeySpec, LearnerProfile, Trial } from "@oak/api";
-import { type AudioPlan, eventsToAudioPlan, trialAudio } from "@oak/drills";
+import type { Answer, ChordQuality, Degree, KeySpec, LearnerProfile, MeterId, Trial } from "@oak/api";
+import { type AudioPlan, eventsToAudioPlan, sameRnAnswer, trialAudio } from "@oak/drills";
 import { cadencePlan } from "@oak/strudel/reference";
 import {
   type ChordReading,
+  chordOf,
   chordOfRoman,
+  chordPcs,
+  cpsToBpm,
   degreeSemitones,
+  inversionOf,
   labelPitch,
+  METERS,
+  qualityOf,
   readChord,
   romanParts,
   romanText,
+  scaleDefOf,
+  toCode,
   toLeadSheet,
 } from "@oak/theory";
 import { rnDisplay } from "../answers/keys.ts";
@@ -27,6 +35,8 @@ const HARMONY_FAMILY = /^fam\.(chd\.(quality-|inversion)|har\.)/;
 
 /** A harmony trial: a chord or a progression that is heard (a silent concept trial has no events). */
 export function isHarmonyTrial(trial: Trial<unknown>): boolean {
+  // The first bass echoes are solo. There is no chord to break up or isolate the bass from.
+  if (trial.family === "fam.har.sing-bass") return trial.events.some((e) => e.track === "chords");
   return HARMONY_FAMILY.test(trial.family) && trial.events.length > 0;
 }
 
@@ -48,11 +58,34 @@ export const isStagedTrial = (trial: Trial<unknown>): boolean =>
 
 /** The bass-degree family, whose roots may be sung before they are picked. */
 export const isBassTrial = (trial: Trial<unknown>): boolean =>
-  trial.family === "fam.har.bass" && keyParam(trial) !== null && trial.events.length > 0;
+  trial.family === "fam.har.bass" &&
+  Array.isArray((trial.expected as Answer).degrees) &&
+  keyParam(trial) !== null &&
+  trial.events.length > 0;
 
 function keyParam(trial: Trial<unknown>): KeySpec | null {
   const k = trial.params.key as KeySpec | undefined;
   return k && typeof k.tonic === "string" && typeof k.mode === "string" ? k : null;
+}
+
+/**
+ * The key passed to answer widgets: heard harmony trials and silent Roman-numeral trials (`fam.har.rn`), so
+ * minor-key prompts render the minor-key numeral palette (`i`, `ii°`, `III`, `iv`, `v`/`V`, `VI`, `VII`/`vii°`).
+ */
+export function widgetHarmonyKey(trial: Trial<unknown>, ui: string | undefined): KeySpec | null {
+  return isHarmonyTrial(trial) || ui === "rn-palette" ? keyParam(trial) : null;
+}
+
+/**
+ * Hide chord-symbol hints on Roman-numeral palette buttons while answering a prompt that already names the chord
+ * symbol (`fam.har.rn`: "In A minor, G is which Roman numeral?"), so the palette never spoils the answer.
+ */
+export function hideRnChordSymbols(
+  trial: Trial<unknown>,
+  ui: string | undefined,
+  inFeedback: boolean,
+): boolean {
+  return ui === "rn-palette" && typeof trial.params.symbol === "string" && !inFeedback;
 }
 
 // --- the key every harmony trial is heard in -------------------------------------------------------
@@ -90,6 +123,9 @@ const HOMES: Readonly<Record<string, readonly { mode: "major" | "minor"; semis: 
   ],
   m7b5: [{ mode: "major", semis: 11 }],
   dim7: [{ mode: "minor", semis: 11 }],
+  "6": [{ mode: "major", semis: 0 }],
+  m6: [{ mode: "minor", semis: 0 }],
+  mMaj7: [{ mode: "minor", semis: 0 }],
 };
 
 /** The chord quality a lone-chord trial plays (`expected.qualities`, or `params.quality` for inversions). */
@@ -140,7 +176,9 @@ export function tonicNear(key: KeySpec, centre: number, low = 0, high = 127): nu
 function bpmOf(trial: Trial<unknown>): number {
   const bpm = trial.params.bpm;
   if (typeof bpm === "number" && bpm > 0) return bpm;
-  return Math.round(trial.cps * 60 * 4);
+  const m = trial.params.meter;
+  const meter: MeterId = typeof m === "string" && m in METERS ? (m as MeterId) : "4/4";
+  return Math.round(cpsToBpm(trial.cps, meter));
 }
 
 /**
@@ -208,6 +246,28 @@ export interface ChordSlot {
 const onsetOf = (e: { onset: readonly [number, number] }): number => e.onset[0] / e.onset[1];
 const durOf = (e: { dur: readonly [number, number] }): number => e.dur[0] / e.dur[1];
 
+// Hear the chord against the same reference root as the learner. A rootless
+// Cmaj7 can sound exactly like an E minor triad if read in isolation.
+function loneReading(trial: Trial<unknown>, midis: number[], bass: number): ChordReading | null {
+  const { referenceRoot, rootPc } = trial.params;
+  if (typeof referenceRoot !== "string" || typeof rootPc !== "number") return readChord(midis, bass);
+  const quality = qualityOf(midis.map((m) => m - rootPc));
+  if (!quality) return null;
+  const chord = chordOf(referenceRoot, quality);
+  const bassPc = chordPcs(chord).find((pc) => pc === mod(bass, 12));
+  if (bassPc === undefined) return null;
+  chord.bassPc = bassPc;
+  return {
+    chord,
+    root: chord.root,
+    quality,
+    inversion: inversionOf(chord),
+    leadSheet: toLeadSheet(chord),
+    code: toCode(chord),
+    slash: bassPc !== chord.rootPc,
+  };
+}
+
 /**
  * The chords of a harmony trial, in order: a lone chord from its own notes (`params.midis`, so an arpeggiated
  * stimulus still reads as one chord); a progression as one chord per onset of its chord and bass tracks (the
@@ -231,7 +291,7 @@ export function chordSlotsOf(trial: Trial<unknown>): ChordSlot[] {
         dur: bars,
         midis,
         bass,
-        reading: readChord(midis, bass),
+        reading: loneReading(trial, midis, bass),
         sounds: { chords: chordSound, bass: null },
       },
     ];
@@ -279,7 +339,8 @@ export function slotSymbol(slots: readonly ChordSlot[], i: number, key: KeySpec)
   const r = slots[i]?.reading;
   if (!r) return null;
   const spelled = chordOfRoman(romanText(r.chord, key, slots[i + 1]?.reading?.chord), key);
-  return spelled ? toLeadSheet(spelled) : r.leadSheet;
+  // Added-sixth numerals have no inversion figures. Keep the slash bass.
+  return spelled && spelled.bassPc === r.chord.bassPc ? toLeadSheet(spelled) : r.leadSheet;
 }
 
 export interface SlotLabel {
@@ -313,6 +374,13 @@ export function slotLabels(
 
 /** "The bass alone": the lowest note of every chord, in time, on the bass instrument (or the piano). */
 export function bassPlan(trial: Trial<unknown>): AudioPlan | null {
+  // A moving bass asks for two attacks per bar, including the approach or
+  // fifth between chord changes. Chord slots alone drop the second note.
+  if (trial.family === "fam.har.bass" && Array.isArray(trial.params.moves)) {
+    const bass = trial.events.filter((e) => e.track === "bass");
+    if (bass.length)
+      return eventsToAudioPlan(bass, trial.cps, { fromBar: Number(trial.params.cueBars ?? 0) });
+  }
   const slots = chordSlotsOf(trial);
   if (slots.length === 0) return null;
   const lone = slots.length === 1;
@@ -410,6 +478,9 @@ const QUALITY_TONES: Readonly<
   m7: { root: 0, third: 3, fifth: 7, seventh: 10 },
   m7b5: { root: 0, third: 3, fifth: 6, seventh: 10 },
   dim7: { root: 0, third: 3, fifth: 6, seventh: 9 },
+  mMaj7: { root: 0, third: 3, fifth: 7, seventh: 11 },
+  "6": { root: 0, third: 4, fifth: 7, seventh: 9 },
+  m6: { root: 0, third: 3, fifth: 7, seventh: 9 },
 };
 
 /**
@@ -453,6 +524,53 @@ export function withBass(
 }
 
 /**
+ * The reference root cue note (at or just below the chord's lowest note) when a lone-chord trial plays a
+ * separate root cue (`referenceRoot`) or omits the root (`rootless`); null otherwise.
+ */
+export function referenceRootMidi(trial: Trial<unknown>, midis: readonly number[]): number | null {
+  if (typeof trial.params.referenceRoot !== "string" && trial.params.rootless !== true) return null;
+  const rootPc = trial.params.rootPc;
+  if (typeof rootPc !== "number" || midis.length === 0) return null;
+  const lowest = Math.min(...midis);
+  return lowest - mod(lowest - rootPc, 12);
+}
+
+/**
+ * Plays two chords in sequence (`first`, then `second`), prepending `rootMidi` before each chord when given
+ * so rootless and inverted 6th/7th comparisons stay anchored to the same root.
+ */
+export function chordPairPlan(
+  sound: string,
+  first: readonly number[],
+  second: readonly number[],
+  rootMidi: number | null,
+  gapAt = 1.9,
+): AudioPlan {
+  const chord = (notes: readonly number[], at: number, dur = 1.3) =>
+    notes.map((note) => ({ at, dur, value: { s: sound, note, gain: 0.55 } }));
+  if (rootMidi === null) {
+    return {
+      events: [...chord(first, 0), ...chord(second, gapAt)],
+      durationSec: gapAt + 1.5,
+      preload: [sound],
+    };
+  }
+  const cueDur = 0.55;
+  const cueStep = 0.65;
+  const secondAt = cueStep + gapAt;
+  return {
+    events: [
+      ...chord([rootMidi], 0, cueDur),
+      ...chord(first, cueStep),
+      ...chord([rootMidi], secondAt, cueDur),
+      ...chord(second, secondAt + cueStep),
+    ],
+    durationSec: secondAt + cueStep + 1.5,
+    preload: [sound],
+  };
+}
+
+/**
  * "Yours, then it" for a chord: the learner's quality (or inversion) on the same chord, then the chord itself.
  * Null when the answer was right or cannot be voiced.
  */
@@ -479,9 +597,7 @@ export function chordComparePlan(trial: Trial<unknown>, got: Answer | null): Aud
     yours = withBass(its, rootPc, quality, gotInv as (typeof INVERSION_IDS)[number]);
   if (!yours) return null;
   const sound = chordSlotsOf(trial)[0]?.sounds.chords ?? "piano";
-  const chord = (notes: number[], at: number) =>
-    notes.map((note) => ({ at, dur: 1.3, value: { s: sound, note, gain: 0.55 } }));
-  return { events: [...chord(yours, 0), ...chord(its, 1.9)], durationSec: 3.4, preload: [sound] };
+  return chordPairPlan(sound, yours, its, referenceRootMidi(trial, its));
 }
 
 // --- staged chord dictation: bass → quality → numerals ---------------------------------------------
@@ -521,6 +637,7 @@ const TRIADS: readonly ChordQuality[] = ["maj", "min", "dim"];
 const SEVENTHS: readonly ChordQuality[] = ["maj7", "7", "m7", "m7b5", "dim7"];
 const MAJOR_SET: readonly Degree[] = ["1", "2", "3", "4", "5", "6", "7"];
 const MINOR_SET: readonly Degree[] = ["1", "2", "b3", "4", "5", "b6", "b7"];
+const CHROMATIC_SET: readonly Degree[] = ["1", "b2", "2", "b3", "3", "4", "#4", "5", "b6", "6", "b7", "7"];
 
 /** The answer widget of one step (the answers registry's degree pad, quality pad and Roman-numeral palette). */
 export function stepSpecOf(
@@ -531,24 +648,38 @@ export function stepSpecOf(
   const k = stagedKeyOf(trial);
   if (!k) return null;
   const n = k.rn.length;
-  if (step === "bass") {
-    const base = isMinorMode(k.key) ? MINOR_SET : MAJOR_SET;
-    const extra = k.bass.filter((d) => !base.includes(d));
-    const set = [...base, ...extra].sort((a, b) => degreeSemitones(a) - degreeSemitones(b));
-    return { ui: "degree-pad", set, sequenceLen: n, syllables: opts.syllables === true };
-  }
-  if (step === "quality") {
-    const sevenths = k.quality.some((q) => SEVENTHS.includes(q));
-    const base = sevenths ? SEVENTHS : TRIADS;
-    const set = [...base, ...k.quality.filter((q) => !base.includes(q))];
-    return { ui: "quality-pad", set: [...new Set(set)] };
-  }
   const allow = trial.params.rnAllow;
   const ok = ["triads", "sevenths", "inversions", "secondary", "borrowed"] as const;
   const list = Array.isArray(allow)
     ? (allow.filter((a) => (ok as readonly string[]).includes(a)) as (typeof ok)[number][])
     : [];
-  return { ui: "rn-palette", slots: n, allow: list.length > 0 ? list : ["triads"] };
+  const rnAllow: (typeof ok)[number][] = list.length > 0 ? list : ["triads"];
+  if (step === "bass") {
+    if (rnAllow.includes("secondary") || rnAllow.includes("borrowed")) {
+      return {
+        ui: "degree-pad",
+        set: [...CHROMATIC_SET],
+        sequenceLen: n,
+        syllables: opts.syllables === true,
+      };
+    }
+    const base: Degree[] = [
+      ...(scaleDefOf(k.key.mode)?.degrees ?? (isMinorMode(k.key) ? MINOR_SET : MAJOR_SET)),
+    ];
+    if (k.key.mode === "minor" && (rnAllow.includes("inversions") || trial.level >= 4)) {
+      if (!base.includes("7")) base.push("7");
+    }
+    const set = base.sort((a, b) => degreeSemitones(a) - degreeSemitones(b));
+    return { ui: "degree-pad", set, sequenceLen: n, syllables: opts.syllables === true };
+  }
+  if (step === "quality") {
+    const hasTriads = rnAllow.includes("triads");
+    const hasSevenths = rnAllow.includes("sevenths");
+    const set: ChordQuality[] =
+      hasSevenths && hasTriads ? [...TRIADS, ...SEVENTHS] : hasSevenths ? [...SEVENTHS] : [...TRIADS];
+    return { ui: "quality-pad", set };
+  }
+  return { ui: "rn-palette", slots: n, allow: rnAllow };
 }
 
 export interface StepResult {
@@ -559,20 +690,8 @@ export interface StepResult {
 }
 
 const normDegree = (d: string): string => d.replace("♭", "b").replace("♯", "#").trim();
-function sameRn(a: string, b: string, key: KeySpec): boolean {
-  const pa = romanParts(a, key);
-  const pb = romanParts(b, key);
-  if (pa && pb)
-    return (
-      pa.degree === pb.degree &&
-      pa.alt === pb.alt &&
-      pa.quality === pb.quality &&
-      pa.inversion === pb.inversion
-    );
-  return a.replace(/\s+/g, "") === b.replace(/\s+/g, "");
-}
 
-/** One step checked chord by chord: degrees and qualities as such, numerals by (degree, quality, inversion). */
+/** One step checked chord by chord: degrees and qualities as such, numerals by (degree, quality, inversion, target). */
 export function gradeStep(trial: Trial<unknown>, step: ChordStep, answer: Answer): StepResult {
   const k = stagedKeyOf(trial);
   if (!k) return { credit: 0, passed: false, marks: [] };
@@ -583,7 +702,7 @@ export function gradeStep(trial: Trial<unknown>, step: ChordStep, answer: Answer
     const g = got[i];
     if (g === undefined || g === "") return false;
     if (step === "bass") return normDegree(g) === normDegree(w);
-    if (step === "rn") return sameRn(g, w, k.key);
+    if (step === "rn") return sameRnAnswer(w, g, k.key);
     return g === w;
   });
   const credit = want.length === 0 ? 0 : marks.filter(Boolean).length / want.length;

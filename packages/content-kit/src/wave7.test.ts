@@ -153,6 +153,11 @@ describe("voicing shapes, octave-aware", () => {
     expect(voicingShapeOf([50, 53, 57, 60], Dm7)).toBe("close"); // D F A C: the root is in
     expect(voicingShapeOf([53, 57, 60, 62], Dm7)).toBe("close"); // F A C D: Dm7 with its root on top
     expect(voicingShapeOf([53, 57, 60, 67], Dm7)).toBeNull(); // F A C G: no root, and G is no 9th
+    // Wide spread and scrambled voice orders are not Bill Evans rootless voicings.
+    expect(voicingShapeOf([29, 45, 60, 88], Dm7)).toBeNull(); // 5-octave spread F1 A2 C4 E6
+    expect(voicingShapeOf([53, 60, 64, 69], Dm7)).toBeNull(); // scrambled F3 C4 E4 A4 (span 16)
+    expect(voicingShapeOf([48, 53, 64, 69], Dm7)).toBeNull(); // scrambled C3 F3 E4 A4 (span 21)
+    expect(voicingShapeOf([53, 57, 60, 76], Dm7)).toBeNull(); // F3 A3 C4 E5 (span 23 > 14)
   });
   test("the shapes the tracks name", () =>
     expect([...VOICING_SHAPES]).toEqual(["shell", "close", "drop-2", "rootless-a", "rootless-b"]));
@@ -190,6 +195,9 @@ describe("planned custom rules", () => {
     expect(trackCustomParamIssues("walking-bass", { minRoot: 0.75 })[0]).toContain("unknown param `minRoot`");
     expect(trackCustomParamIssues("walking-bass", { rootOnOne: 75 })[0]).toContain("share between 0 and 1");
     expect(trackCustomParamIssues("ii-v-chain", {})[0]).toContain("`minKeys` is required");
+    const shells = { track: "chords", shape: ["shell"], changes: ["Dm7", "G7", "C^7", "C^7"] };
+    expect(trackCustomParamIssues("voicing-shape", { ...shells, minBars: 3 })).toEqual([]);
+    expect(trackCustomParamIssues("voicing-shape", { ...shells, minBars: -1 })[0]).toContain("minBars");
     expect(trackCustomParamIssues("voicing-shape", { track: "chords", shape: ["drop-3"] })[0]).toContain(
       "a list of",
     );

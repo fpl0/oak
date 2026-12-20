@@ -5,7 +5,6 @@
 // 8 seconds; `Esc` or Skip ends it; under reduced motion everything is shown at once (the sound still plays).
 // The unlocks are marked seen when it ends (they stay replayable from the Toolbox).
 import type { ToolEntry } from "@oak/content-kit";
-import type { PatternPlayer } from "@oak/strudel";
 import { Link } from "@tanstack/react-router";
 import { clsx } from "clsx";
 import { Play, Sparkles } from "lucide-react";
@@ -13,11 +12,14 @@ import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useContent } from "../../lib/content.ts";
 import { peekOak } from "../../lib/oak.ts";
 import { useUnlockSeen, useUnlocks } from "../../lib/queries.ts";
-import { unlockArpeggio } from "../../toolbox/index.ts";
+import { shownToolMeaning } from "../../toolbox/label.ts";
+import { unlockExample } from "../../toolbox/material.ts";
+import { useUnlockPreview } from "../../toolbox/use-unlock-preview.ts";
 import { Button, buttonClass } from "../../ui/kit/Button.tsx";
 import { Kbd } from "../../ui/kit/basics.tsx";
 import { useReducedMotion } from "../../ui/theme/motion.ts";
 import {
+  CEREMONY_MAX_MS,
   ceremonyTimeline,
   circleStep,
   displayNote,
@@ -315,9 +317,17 @@ export function CodaUnlock({ toolIds, onDone }: CodaUnlockProps) {
   const byId = new Map((content.data?.toolbox ?? []).map((t) => [t.id as string, t]));
   const tools = toolIds.map((id) => byId.get(id)).filter((t): t is ToolEntry => !!t);
   const first = tools[0];
+  const preview = first ? unlockExample(first) : null;
+  const cancel = useRef<() => void>(() => {});
   const [phase, setPhase] = useState<Phase>("intro");
   const [bar, setBar] = useState(-1);
-  const player = useRef<PatternPlayer | null>(null);
+  const finishPicture = useRef<() => void>(() => {});
+  const previewPlayer = useUnlockPreview(
+    (pos) => {
+      if (!reduced) setBar(pos);
+    },
+    () => finishPicture.current(),
+  );
   const ended = useRef(false);
   const continueRef = useRef<HTMLButtonElement>(null);
   const doneRef = useRef(onDone);
@@ -332,7 +342,8 @@ export function CodaUnlock({ toolIds, onDone }: CodaUnlockProps) {
   seenRef.current = seen;
 
   const stopAudio = () => {
-    player.current?.stop();
+    cancel.current();
+    previewPlayer.stop();
   };
 
   // "Seen" means the ceremony was shown (`Unlock.seen`): marked once, when the demo starts or the learner
@@ -358,7 +369,7 @@ export function CodaUnlock({ toolIds, onDone }: CodaUnlockProps) {
   // Esc skips (capture: before the shell's own Esc, which would leave the focus route).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (e.key !== "Escape" || e.defaultPrevented || document.querySelector("dialog[open]")) return;
       e.preventDefault();
       e.stopPropagation();
       finishRef.current();
@@ -372,84 +383,51 @@ export function CodaUnlock({ toolIds, onDone }: CodaUnlockProps) {
     ended.current = false;
     return () => {
       ended.current = true;
-      player.current?.dispose();
-      player.current = null;
+      stopAudio();
     };
   }, []);
 
-  // The timeline: arpeggio, then the demo for at most two bars, the picture following the demo's position.
-  const playDemo = async (t: ToolEntry, demoMs: number): Promise<boolean> => {
-    const oak = peekOak();
-    if (!oak || !t.catalog.demo.trim()) return false;
-    try {
-      player.current ??= oak.createPatternPlayer();
-      const p = player.current;
-      const out = await p.load(t.catalog.demo, {
-        bars: 2,
-        cps: 0,
-        lint: { profile: "content", unlocked: new Set(), allowPreview: true, meter: "4/4", key: null },
-      });
-      if (!out.ok || ended.current) return false;
-      await p.play();
-      setTimeout(() => p.stop(), demoMs);
-      return true;
-    } catch {
-      return false;
-    }
-  };
-
+  // Follow the audible clock, including output latency. If this page opened without a gesture,
+  // keep the illustration moving on its own and offer a first listen afterwards.
   const run = (withArpeggio: boolean) => {
-    if (!first) return () => {};
-    const { demoAt, demoMs } = ceremonyTimeline(first.catalog.demo);
-    const barMs = demoMs / 2;
-    let raf = 0;
-    let started = 0;
+    if (!first || !preview) return;
+    stopAudio();
+    const { demoAt, demoMs } = ceremonyTimeline(preview.code, preview.meter);
+    const lead = withArpeggio ? demoAt : 0;
+    const silent = (withArpeggio && !peekOak()) || !preview.code.trim();
     const timers: ReturnType<typeof setTimeout>[] = [];
-    const oak = peekOak();
-    if (withArpeggio && oak) {
-      try {
-        oak.ui.play(unlockArpeggio().map((n) => ({ midi: n.midi, at: n.at, dur: n.dur })));
-      } catch {
-        // UI sounds are a nicety.
-      }
-    }
-    setPhase("intro");
-    setBar(-1);
-    timers.push(
-      setTimeout(
-        () => {
-          if (ended.current) return;
-          void playDemo(first, demoMs);
-          setPhase("playing");
-          markSeen();
-          started = performance.now();
-          if (reduced) {
-            // Content appears at once; the sound still plays.
-            setBar(2);
-          } else {
-            const tick = () => {
-              const p = player.current;
-              const pos = p?.playing ? p.position() : (performance.now() - started) / barMs;
-              setBar(pos);
-              if (performance.now() - started < demoMs) raf = requestAnimationFrame(tick);
-            };
-            raf = requestAnimationFrame(tick);
-          }
-          timers.push(
-            setTimeout(() => {
-              if (ended.current) return;
-              setBar(2);
-              setPhase("done");
-            }, demoMs),
-          );
-        },
-        withArpeggio ? demoAt : 0,
-      ),
-    );
-    return () => {
-      for (const t of timers) clearTimeout(t);
+    let raf = 0;
+    cancel.current = () => {
+      for (const timer of timers) clearTimeout(timer);
       cancelAnimationFrame(raf);
     };
+    finishPicture.current = () => {
+      if (ended.current) return;
+      stopAudio();
+      setBar(2);
+      setPhase("done");
+    };
+    setPhase("intro");
+    setBar(-1);
+    previewPlayer.play(first, withArpeggio);
+    timers.push(
+      setTimeout(() => {
+        if (ended.current) return;
+        setPhase("playing");
+        markSeen();
+        if (reduced) setBar(2);
+        else if (silent) {
+          const started = performance.now();
+          const tick = () => {
+            setBar(((performance.now() - started) * 2) / demoMs);
+            raf = requestAnimationFrame(tick);
+          };
+          raf = requestAnimationFrame(tick);
+        }
+      }, lead),
+    );
+    timers.push(setTimeout(finishPicture.current, silent ? lead + demoMs : CEREMONY_MAX_MS));
+    return stopAudio;
   };
   const runRef = useRef(run);
   runRef.current = run;
@@ -457,13 +435,21 @@ export function CodaUnlock({ toolIds, onDone }: CodaUnlockProps) {
   // Plays once per first tool.
   useEffect(() => runRef.current(true), [first?.id]);
 
+  useEffect(() => {
+    if (previewPlayer.error && phase === "playing") finishPicture.current();
+  }, [previewPlayer.error, phase]);
+
   // Once the moment has played, Continue takes the focus (Enter then moves on).
   useEffect(() => {
     if (phase === "done") continueRef.current?.focus({ preventScroll: true });
   }, [phase]);
 
-  if (!first) return <NoTools ready={content.data !== undefined} onDone={onDone} />;
-  const show = showcaseOf(first);
+  if (!first || !preview) return <NoTools ready={content.data !== undefined} onDone={onDone} />;
+  // For a meter or tempo unlock the tempo line itself is the new syntax.
+  const show: Showcase =
+    first.id === "tb.setcpm" || first.id.startsWith("tb.meter.")
+      ? { kind: "code", code: preview.code, marks: [[0, preview.code.indexOf(")") + 1]] }
+      : showcaseOf({ ...first, catalog: { ...first.catalog, demo: preview.code } });
   const label = toolLabel(first);
   const rest = tools.slice(1);
   return (
@@ -490,13 +476,23 @@ export function CodaUnlock({ toolIds, onDone }: CodaUnlockProps) {
           {label.text}
         </p>
         <p className="max-w-[68ch] text-text">
-          <Prose text={first.catalog.meaning} />
+          <Prose text={shownToolMeaning(first)} />
         </p>
       </div>
       {/* The picture's height is reserved while it draws (a roll, a staff, the circle); a code demo is one block of
           known height, so it gets no reserve and no empty band under it (review:journey). */}
       <div className={show.kind === "code" ? undefined : "min-h-[96px]"} aria-live="off">
-        <ShowcaseView show={show} bar={bar} live={phase === "playing"} />
+        {preview.song ? (
+          <div className="space-y-1 rounded-lg bg-surface-2 p-3 text-sm">
+            <p className="font-medium">
+              {preview.song.bars} bars · {preview.song.key.tonic} {preview.song.key.mode} · {preview.song.bpm}{" "}
+              BPM
+            </p>
+            <p>{preview.song.hint}</p>
+          </div>
+        ) : (
+          <ShowcaseView show={show} bar={bar} live={phase === "playing"} />
+        )}
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <Link
@@ -517,7 +513,7 @@ export function CodaUnlock({ toolIds, onDone }: CodaUnlockProps) {
         >
           About it
         </Link>
-        {phase === "done" && first.catalog.demo.trim() && peekOak() && (
+        {phase === "done" && preview.code.trim() && (
           <Button
             variant="ghost"
             icon={<Play aria-hidden className="size-4" />}
@@ -525,7 +521,7 @@ export function CodaUnlock({ toolIds, onDone }: CodaUnlockProps) {
               runRef.current(false);
             }}
           >
-            Hear it again
+            {peekOak() && !previewPlayer.error ? "Hear it again" : "Hear it"}
           </Button>
         )}
         <span className="flex-1" />
@@ -533,6 +529,11 @@ export function CodaUnlock({ toolIds, onDone }: CodaUnlockProps) {
           See the rest of today
         </Button>
       </div>
+      {previewPlayer.error && (
+        <p role="alert" className="text-sm text-danger">
+          {previewPlayer.error}
+        </p>
+      )}
       {rest.length > 0 && (
         <ul className="flex flex-col gap-2 border-t border-border pt-3" aria-label="Also new today">
           {rest.map((t) => (

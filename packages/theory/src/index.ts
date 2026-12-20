@@ -117,9 +117,10 @@ export {
   syllableOf,
   transposeKey,
 } from "./scales.ts";
-export { SCHEMAS, schemaKey, schemaMatch, schemaSignature } from "./schemas.ts";
-export { normalizeText, parseKeyText } from "./text.ts";
+export { progressionLabel, SCHEMAS, schemaKey, schemaMatch, schemaSignature } from "./schemas.ts";
+export { normalizeText, parseKeyText, spelledPitchClass } from "./text.ts";
 export * from "./types.ts";
+export { patchOakVoicings, type VoicingRegistry } from "./voicing-patch.ts";
 
 import type { ScaleId, ScaleMode } from "@oak/content-kit";
 
@@ -219,6 +220,7 @@ export {
   type GuideTone,
   type GuideToneStep,
   guideToneLine,
+  guideToneLines,
   guideTones,
   type IntervalFacts,
   intervalFacts,
@@ -287,6 +289,7 @@ export {
   harmonicsPassed,
   hemiola,
   I_GOT_RHYTHM_ORIGINAL_BARS,
+  isQuartal,
   JAZZ_QUALITIES,
   JAZZ_TENSION_LABELS,
   type JazzSymbol,

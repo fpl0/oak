@@ -15,8 +15,8 @@ import { createToolSession, type ToolSession } from "./tools/execute.ts";
 import {
   type BackendContinuity,
   type BackendTurn,
+  backendModel,
   type Emit,
-  MODEL,
   type TurnOutcome,
   type TutorBackend,
 } from "./types.ts";
@@ -66,6 +66,7 @@ export async function setUp(
   ports: TutorPorts,
 ): Promise<Shared> {
   const { ctx } = prep;
+  const model = backend.model ?? backendModel(backend.id);
   emit({
     type: "meta",
     data: {
@@ -73,7 +74,7 @@ export async function setUp(
       kind: ctx.kind,
       lane: ctx.lane,
       backend: backend.id,
-      model: MODEL,
+      model,
       rung: ctx.step?.grading === "graded" ? ctx.rung : null,
       revealAllowed: ctx.revealAllowed,
     },
@@ -92,7 +93,7 @@ export async function setUp(
     conversationId: ctx.conversationId,
     kind: ctx.kind,
     lane: ctx.lane,
-    model: MODEL,
+    model,
     effort: ctx.effort,
     limits: { maxTokens: ctx.limits.maxTokens, maxIterations: ctx.limits.maxIterations },
     prefix: prep.prefix,

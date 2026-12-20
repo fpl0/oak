@@ -883,7 +883,7 @@ export const C5_FACTS: ReviewFacts = {
       type: "HC",
     },
   ],
-  schemas: [],
+  schemas: [{ schema: "schema.blues12-qc", bars: [1, 12] }],
   motifs: [
     {
       track: "chords",
@@ -1117,7 +1117,7 @@ export const X2_ANALYSED: ReviewFacts = {
       type: "HC",
     },
   ],
-  schemas: [],
+  schemas: [{ schema: "schema.blues12-qc", bars: [1, 12] }],
   motifs: [
     {
       track: "mel",

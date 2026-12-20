@@ -13,7 +13,7 @@ export function editableEditor(slugPrefix: string): EditorHandle | null {
   const prefix = `oak_${slugPrefix.replace(/[^A-Za-z0-9]+/g, "-")}`;
   const found: EditorHandle[] = [];
   for (const h of oak.editors.values()) {
-    if (!h.id.startsWith(prefix) || h.disposed) continue;
+    if (h.disposed || !(h.id.startsWith(`${prefix}_`) || h.id.startsWith(`${prefix}-`))) continue;
     if (!h.view.dom.isConnected || h.view.state.readOnly) continue;
     found.push(h);
   }

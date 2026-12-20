@@ -132,7 +132,7 @@ export const J2: UnitSpec = {
         {
           kind: "listen",
           exercise: "listen",
-          minutes: 0.5,
+          minutes: 0.75,
           panels: ["chords"],
           what: "Two items with the chord band open: the trio's ii–V–I in C with the lick, then the same four bars in C, F, B♭ and E♭. The captions name each home.",
         },
@@ -147,7 +147,7 @@ export const J2: UnitSpec = {
           kind: "investigate",
           exercise: "run-investigate",
           answer: ["choice", "number"],
-          minutes: 1,
+          minutes: 1.5,
           panels: ["chords", "circle"],
           what: "Run the twelve-key tour with the chord band and the circle of fifths: which key comes after B♭ (choice: E♭); how many keys before C comes back (number: 12). The prose says how `tour` is built: plus five each time, 12 off when it would climb past 8.",
           term: "term.cycle-of-fourths",
@@ -226,7 +226,7 @@ export const J2: UnitSpec = {
       author: "J2a",
       idea: "In a minor key the ii–V–I darkens: the ii is half-diminished (Em7♭5, Eø7), the V keeps its leading tone but bends its 9th down to the key's own 6th (A7♭9, with B♭ in D minor), and home is minor. The same pull, in shadow: the minor ii–V–i.",
       hook: {
-        hear: "The trio in D minor: Em7♭5, A7♭9, Dm7, a vibes line that leans on the B♭ over the V and falls to A, then F, then home; then the same four bars in D major (Em7 A7 Dmaj7): the same gesture in light.",
+        hear: "The trio in D major, then D minor. The vibes change B to B♭ over A7♭9 and F♯ to F over Dm7.",
         code: `${T(112)}const changes = "<Em7b5 A7b9 Dm7 Dm7>"\n\n${RIDE}\n${HATS}\n${COMP()}\n${ROOTS}\nmel: note("<[g4 ~ e4 d4] [bb4 ~ a4 ~] [f4 ~ ~ e4] [d4 ~ ~ ~]>").swingBy(1/3, 4).s("vibes")`,
       },
       key: Dm,
@@ -256,7 +256,7 @@ export const J2: UnitSpec = {
           exercise: "identify",
           answer: ["choice"],
           minutes: 0.75,
-          what: "Two cadences into Dm: A7, then A7♭9. Which V has the bent note (choice), named in the pass text: an **altered dominant**, here with its 9th bent down.",
+          what: "Hear B–A beside B♭–A on top of A9 or A7♭9 moving to Dm7. Bass, inner parts and attacks match. Identify the smaller fall and name the altered dominant.",
           term: "term.altered-dominant",
         },
         {
@@ -395,16 +395,13 @@ export const J2: UnitSpec = {
       wrapAt: 3,
       make: {
         brief:
-          "Write a slow tune for the vibes over Fm9, B♭13 and E♭maj9: let at least two long notes sit on a 9th or a 13th and ring there. Pass over a clash if you like, but never hold one. Keep the ride swinging softly.",
+          "Keep the chords and bass roots for the eight-bar ballad. In each four-bar phrase move between at least two note names and land twice on a 9th or 13th. Use a beat or hold the note for at least a beat. Try passing quickly through any clash.",
         required: {
           rule: "custom",
-          label: "Two long notes sing a 9th or a 13th",
-          why: '`custom` `tensions-used` (planned) with `tensions: ["9", "13"]`, `min: 2`: the melody\'s STRUCTURAL notes (on a beat, or a beat long) land on a 9th or a 13th of the chord sounding at least twice. A tune on chord tones only fails; a tune that touches the 9th only as a passing eighth off the beat (the right note, not heard as a colour) fails; the hook\'s melody passes. Until the grader builds `tensions-used`, the lesson fails check 2 and says so.',
+          label: "Each four-bar phrase moves and lands on two 9ths or 13ths over the given trio changes",
+          why: "`solo-on-chart` listens to the eight bars heard in the song. Two separate attacks must colour each four-bar phrase. A doubled chord tone counts once, and four hits in the first phrase cannot carry a second phrase with none.",
         },
-        suggestions: [
-          "no clash held: `allowed-tensions` (planned) with `minRatio: 0.85` (A♭ held over E♭maj9 fails it)",
-          'the chords carry their extensions (`chord-qualities` `contains: ["m9", "13", "maj9"]`, seventh depth)',
-        ],
+        suggestions: ["Keep most long and on-beat notes clear of clashes."],
         band: "band.two-five-one",
         tracks: ["drums"],
         flavours: "Drums in the flavour's kit; the starter is on `rhodes`, `upright` and `vibes`.",
@@ -513,13 +510,13 @@ export const J2: UnitSpec = {
       wrapAt: 3,
       make: {
         brief:
-          "The band plays the drums; the ii–V–I in G is yours to comp. Write a vibes solo over it, four or eight bars: let every note on a beat come from the chord's scale (Dorian, Mixolydian, major or Lydian), and the notes between go where you like.",
+          "Keep the chords and bass roots. Bring out G in bars 1–4, then B♭ in bars 5–8. In each half use two or more note names, including one that sets that key apart. Aim for 9 in 10 long or on-beat notes in their chord’s scale. Short notes between beats are free.",
         required: {
           rule: "custom",
-          label: "Your line fits each chord's scale",
-          why: "`custom` `chord-scale-fit` (planned) with `minRatio: 0.8`: of the line's structural notes, the share in the sounding chord's scale (m7 Dorian, 7 Mixolydian, maj7 Ionian or Lydian). A line on A minor over Am7 (F natural on beats) fails; a line that holds C♯ on the beat over D7 fails; a line on the hook's chord-scales, or any line whose passing notes are chromatic between fitting beat notes, passes. Until the grader builds it, the lesson fails check 2 and says so.",
+          label: "The line shows both keys and at least 9 in 10 long or on-beat notes fit the changes",
+          why: "`solo-on-chart` keeps both ii–V–I progressions audible. Each half moves and uses a note outside the other half’s chord scales. Dorian, Mixolydian and Ionian or Lydian are heard as pitches, regardless of spelling or code.",
         },
-        suggestions: ["a Lydian colour on the I (the ♯11 on a beat)", "the line swings (`swing` on `mel`)"],
+        suggestions: ["Try swinging eighth notes.", "Bring out a raised 11th twice."],
         band: "band.two-five-one",
         tracks: ["drums"],
         flavours: "Drums in the flavour's kit; the starter is on `rhodes`, `upright` and `vibes`.",

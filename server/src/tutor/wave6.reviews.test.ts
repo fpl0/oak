@@ -70,7 +70,7 @@ const CASES: Case[] = [
       "revisions_wanted: 2",
       "facts: key D dorian · meter 4/4 · 16 bars · pickup no",
       "mode Head (bars 1-8): D dorian · characteristic tone 6 (la) sounds 8 times, 6 on a strong beat · notes fit dorian · 0 notes outside the mode · home chord in 50% of bars",
-      "mode Solo (bars 9-16): D dorian · characteristic tone 6 (la) sounds 8 times, 6 on a strong beat",
+      "mode Solo (bars 9-16): D dorian · characteristic tone 6 (la) sounds 6 times, 4 on a strong beat",
       "contrast Head vs Solo: pitch (1 of 7 axes)",
       "try_code_key: D dorian · every tryCode is written in this key",
       "try_code_form: this piece is in sections",

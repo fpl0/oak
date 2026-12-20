@@ -83,9 +83,9 @@ const CARD_FULL = code('chords: n("[0,2,4,7]*4").scale("A3:minor").s("piano").ga
 
 /** S5: verse and chorus the same thick section; the verse's three consts are the region to change. */
 const FULL_STARTER = code(
-  `const bassVerse = ⟪${BASS_EIGHT}`,
-  `const chordsVerse = ${CHORDS_FOUR}`,
-  `const padVerse = ${PAD}⟫`,
+  `const bassVerse = ⟪${BASS_EIGHT}⟫`,
+  `const chordsVerse = ⟪${CHORDS_FOUR}⟫`,
+  `const padVerse = ⟪${PAD}⟫`,
   `const bassChorus = ${BASS_EIGHT}`,
   `const chordsChorus = ${CHORDS_FOUR}`,
   `const padChorus = ${PAD}`,
@@ -116,9 +116,9 @@ const chorusWith = (c: Partial<typeof THIN>) => song(THIN, { ...THIN, ...c });
 
 const NONE = { roll: false, staff: false, keyboard: false } as const;
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
-const DRUMS = { band: "band.aeolian-4bar", tracks: ["drums"] } as const;
+const DRUMS = { band: "band.aeolian-4bar", tracks: ["drums"], feel: "straight" } as const;
 
-/** Verse against chorus, counted in notes per bar: they differ by a quarter or more. */
+/** Verse against chorus, counted in notes per bar: the verse is at least a quarter sparser than the chorus. */
 const thinAgainstThick = (label: string): RubricRule => ({
   id: "verse-against-chorus",
   label,
@@ -129,11 +129,12 @@ const thinAgainstThick = (label: string): RubricRule => ({
   b: { section: "chorus" },
   axes: ["density"],
   minAxes: 1,
+  densityDirection: "a-lower",
 });
 
 export default defineLesson({
   id: "A2.L02",
-  version: 5,
+  version: 7,
   title: "Texture & Density",
   objective: "I can thin a section out and fill another, so the full one lands.",
   key: { tonic: "A", mode: "minor" },
@@ -158,13 +159,15 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "thin-then-thick",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen to the parts around the tune, which stays the same all eight bars. Listen for what you hear more of when the chorus starts at bar 5.",
+          "Sing the tune through the change into the chorus. Follow the bass on a second pass. Do the two parts change in the same way?",
         skills: [{ skill: "D09", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Keep a steady beat. Tap the bass before and after the change. What new sound joins the chorus? Find its verse and chorus lines.",
         items: [
           { code: HOOK, caption: "A verse with room in it, then a chorus that fills every beat.", bars: 8 },
         ],
@@ -229,9 +232,9 @@ export default defineLesson({
             q: "choice",
             prompt: "What changed between the verse and the chorus?",
             options: [
-              { id: "more", label: "More parts, and more notes in each bar" },
-              { id: "tempo", label: "A faster tempo" },
-              { id: "key", label: "A new key" },
+              { id: "more", label: "More parts and notes" },
+              { id: "tempo", label: "A change of tempo" },
+              { id: "key", label: "A change of key" },
             ],
             correct: ["more"],
           },
@@ -278,14 +281,14 @@ export default defineLesson({
           ui: "choice",
           layout: "audio-cards",
           options: [
-            { id: "held", label: "Card A", audio: CARD_HELD },
-            { id: "full", label: "Card B", audio: CARD_FULL },
+            { id: "held", label: "Card A", audio: CARD_HELD, audioBars: 1 },
+            { id: "full", label: "Card B", audio: CARD_FULL, audioBars: 1 },
           ],
         },
         correct: { choice: ["full"] },
         feedbackText: {
           "id.wrong":
-            "Not this one. Card A is the louder of the two, but it plays two notes once and lets them ring. Listen again for how often the piano starts a sound.",
+            "Not this one. Ignore which card sounds louder and count how many times the piano strikes a chord in the bar.",
         },
         tests: [
           { name: "the fuller card", response: { answer: { choice: ["full"] } }, expect: "pass" },
@@ -311,16 +314,19 @@ export default defineLesson({
         version: 1,
         role: "check",
         prompt:
-          "The verse plays exactly what the chorus plays. Thin the verse: change its three consts, `bassVerse`, `chordsVerse` and `padVerse`, so it plays far fewer notes in each bar. Turning parts down does not count. Leave the chorus consts and the tune as they are.",
+          "The verse plays exactly what the chorus plays. Thin the verse: change its three parts, `bassVerse`, `chordsVerse` and `padVerse`, so it plays far fewer notes in each bar. Turning parts down does not count. Leave the chorus parts and the tune as they are.",
         skills: [
           { skill: "D09", w: 0.7 },
           { skill: "F05", w: 0.3 },
         ],
         code: { starter: FULL_STARTER },
+        constraints: [{ c: "edit-only-regions", feedback: "code.edit-outside" }],
         reference: { solutions: [HOOK], bars: 8 },
         matcher: {
           m: "rubric",
-          rules: [thinAgainstThick("Verse and chorus at least a quarter apart in notes heard per bar")],
+          rules: [
+            thinAgainstThick("Verse at least a quarter sparser than the chorus in notes heard per bar"),
+          ],
         },
         target: { audible: true, showRoll: false },
         feedbackText: {
@@ -328,8 +334,8 @@ export default defineLesson({
             "Not met yet: {label}. Count the notes in one bar of each section: the verse still plays nearly as many as the chorus. Give the verse parts fewer notes, not less volume.",
         },
         hints: ladder(
-          "Look at the three verse consts and find the part that strikes most often. Which ones could play less, or wait for the chorus?",
-          "Each verse const is one part's whole verse. A pattern with fewer steps, or fewer notes in a stack, plays fewer notes; `silence` plays none.",
+          "Look at the three verse parts and find the part that strikes most often. Which ones could play less, or wait for the chorus?",
+          "Each verse part is one instrument's whole verse. A pattern with fewer steps, or fewer notes in a stack, plays fewer notes; `silence` plays none.",
           "Start with the part that strikes most often in the verse, and give it fewer strikes a bar.",
         ),
         tests: [
@@ -350,14 +356,15 @@ export default defineLesson({
             expect: "pass",
           },
           {
-            name: "the chorus made thicker instead: its chords eight times a bar",
+            name: "the chorus made thicker instead: edited outside the verse consts",
             response: {
               code: song(THICK, {
                 ...THICK,
                 chords: 'n("<[0,2,4]*8 [-2,0,2]*8 [-5,-3,-1]*8 [-1,1,3]*8>")',
               }),
             },
-            expect: "pass",
+            expect: "fail",
+            feedback: ["code.edit-outside"],
           },
           {
             name: "unchanged",
@@ -368,10 +375,10 @@ export default defineLesson({
           {
             name: "the verse turned down instead of thinned",
             response: {
-              code: FULL.replace('.s("piano").gain(.6)', '.s("piano").gain("<.2!4 .6!4>")').replace(
-                '.s("sawtooth").lpf(400)',
-                '.s("sawtooth").lpf(400).gain("<.4!4 1!4>")',
-              ),
+              code: verseWith({
+                bass: `${BASS_EIGHT}.gain(.4)`,
+                chords: `${CHORDS_FOUR}.gain(.2)`,
+              }),
             },
             expect: "fail",
             feedback: ["rubric.unmet"],
@@ -391,10 +398,21 @@ export default defineLesson({
             feedback: ["rubric.unmet"],
           },
           {
-            name: "the right moves in both sections: verse and chorus thinned alike",
-            response: { code: song(THIN, THIN) },
+            name: "the verse made busier instead: doubled to sixteenths",
+            response: {
+              code: verseWith({
+                bass: 'note("<a1*16 f1*16 c2*16 g1*16>")',
+                chords: 'n("<[0,2,4]*8 [-2,0,2]*8 [-5,-3,-1]*8 [-1,1,3]*8>")',
+              }),
+            },
             expect: "fail",
             feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the right moves in both sections: edited outside the verse consts",
+            response: { code: song(THIN, THIN) },
+            expect: "fail",
+            feedback: ["code.edit-outside"],
           },
         ],
       },
@@ -409,6 +427,7 @@ export default defineLesson({
       exercise: {
         kind: "identify",
         id: "thinner-how",
+        reviewPart: { track: "chords", label: "The chords alone" },
         version: 1,
         role: "check",
         prompt:
@@ -437,7 +456,7 @@ export default defineLesson({
         correct: { choice: ["fewer-notes"] },
         feedbackText: {
           "id.wrong":
-            "Not this one. Every part was still there in the second half, the bass, the piano and the tune: listen to how often each one starts a note.",
+            "Not this one. Listen to the second half one layer at a time—bass, piano, and tune—and check whether a layer disappeared or just plays less often.",
         },
         srs: [{ family: "fam.snd.roles", mode: "review-if-due" }],
         tests: [
@@ -463,7 +482,7 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Eight bars: a verse and a chorus, both thin. Your chorus plays your song's first chorus. Make it land: give the chorus consts more notes per bar, or a part that plays only there. Keep the tune as it is. Done when the verse and the chorus clearly differ in how many notes play per bar.",
+          "Eight bars: a verse and a chorus, both thin. Your chorus plays your song's first chorus. Make it land: give the chorus parts more notes per bar, or a part that plays only there. Keep the tune as it is. Done when the chorus plays clearly more notes per bar than the verse.",
         skills: [
           { skill: "D09", w: 0.7 },
           { skill: "F05", w: 0.3 },
@@ -472,7 +491,7 @@ export default defineLesson({
         bars: [8, 8],
         saveAs: "sketch",
         rubric: [
-          thinAgainstThick("Verse and chorus at least a quarter apart in notes heard per bar"),
+          thinAgainstThick("Chorus at least a quarter fuller than the verse in notes heard per bar"),
           {
             id: "a-part-enters",
             label:
@@ -493,7 +512,7 @@ export default defineLesson({
             reference: { solutions: [MAKE_STARTER], bars: 8 },
             matcher: {
               m: "melody",
-              pitch: "key-relative",
+              pitch: "octave-free",
               wPitch: 0.8,
               wRhythm: 0.2,
               rhythmTol: [1, 16],
@@ -501,11 +520,9 @@ export default defineLesson({
             },
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
         hints: ladder(
-          "Decide which section should feel bigger, then look at its consts. What could it play that the other section does not?",
-          "The chorus consts decide the chorus. More steps in a pattern, more notes in a stack or a part that only plays there all add notes; louder adds none.",
+          "Decide which section should feel bigger, then look at its parts. What could it play that the other section does not?",
+          "The chorus parts decide the chorus. More steps in a pattern, more notes in a stack or a part that only plays there all add notes; louder adds none.",
           "Pick one chorus part and give it more strikes in every bar; the bass is a good place to start.",
         ),
         tests: [
@@ -557,6 +574,12 @@ export default defineLesson({
           {
             name: "the right moves in both sections: verse and chorus filled alike",
             response: { code: song(THICK, THICK) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the verse made busier than the chorus instead",
+            response: { code: song({ ...THIN, bass: BASS_EIGHT }, THIN) },
             expect: "fail",
             feedback: ["rubric.unmet"],
           },

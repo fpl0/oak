@@ -20,12 +20,10 @@ const serverTrouble = (e: OakApiError) =>
  * to press Release again; the server never makes a second version of the same release).
  */
 export function releaseErrorText(e: unknown, kept: boolean): string {
-  const again = kept
-    ? "Your take is kept: press Release to try again."
-    : "Nothing was lost: try the release again.";
+  const again = kept ? "Your take is still here. Press Release to try again." : "Try the release again.";
   if (e instanceof OakApiError) {
-    if (unreachable(e)) return `The Oak server didn't answer, so the track isn't on the album yet. ${again}`;
-    if (serverTrouble(e)) return `The album couldn't be saved just now. ${again}`;
+    if (unreachable(e)) return `The Oak server didn't answer. The release is unconfirmed. ${again}`;
+    if (serverTrouble(e)) return `Oak couldn't confirm the release. ${again}`;
     const words = serverWords(e);
     if (words) return words.endsWith(".") ? words : `${words}.`;
   }

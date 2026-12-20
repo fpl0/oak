@@ -45,6 +45,12 @@ export function nameOf(s: Spelled, unicode = false): string {
 export function addFifths(s: Spelled, f: number): Spelled {
   return fromFifths(fifthsOf(s) + f);
 }
+/** Re-spells triple or further accidentals enharmonically so `|alt| <= 2`. */
+export function clampAlt(s: Spelled): Spelled {
+  let out = s;
+  while (Math.abs(out.alt) > 2) out = fromFifths(fifthsOf(out) + (out.alt > 0 ? -12 : 12));
+  return out;
+}
 
 const ACC_RE = "(##|bb|#|b|x|♯♯|♭♭|♯|♭|𝄪|𝄫)?";
 const PC_RE = new RegExp(`^([A-Ga-g])${ACC_RE}$`);

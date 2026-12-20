@@ -1,8 +1,10 @@
 // Text and number entry (contracts §5.4 `text`, `number`; exercises §3.9): forgiving input, exact canonical display.
 // The text is sent as typed and normalised by the grader; the "reads as" line shows what Oak reads with the same
 // normaliser before the learner checks. Numbers accept `1,5`, `1/3`, `120 BPM`, `three`.
+
 import { clsx } from "clsx";
 import { useEffect, useRef, useState } from "react";
+import { useAnswerEnv } from "../env.tsx";
 import { expectedText, formatNumber, parseNumberText, readsAs, type TextKind } from "../normalize.ts";
 import type { AnswerWidgetProps } from "../types.ts";
 import { AnswerFrame, KeyHint, MarkBadge, markOf, markRing, revealedOf, SubmitHint } from "../ui.tsx";
@@ -11,25 +13,26 @@ const INPUT =
   "h-10 w-full max-w-[22rem] rounded-control border-2 bg-surface px-3 text-base text-text placeholder:text-text-3 focus-visible:outline-offset-2 disabled:opacity-80";
 
 const PLACEHOLDER: Record<TextKind, string> = {
-  note: "E♭",
-  chord: "Cmaj7",
-  rn: "V7",
-  interval: "m3",
-  key: "E♭ major",
+  note: "Note name",
+  chord: "Chord symbol",
+  rn: "Roman numeral",
+  interval: "Interval",
+  key: "Key name",
   free: "",
 };
 
 export function TextAnswer(p: AnswerWidgetProps<"text">) {
   const { spec, value, onChange, disabled, feedback } = p;
   const kind = spec.normalize as TextKind;
+  const { nameKey, textParts: parts = 1 } = useAnswerEnv();
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (p.autoFocus) ref.current?.focus();
   }, [p.autoFocus]);
-  const read = readsAs(kind, value);
+  const read = readsAs(kind, value, parts);
   const mark = markOf(feedback, 0);
   const revealed = revealedOf<string>(feedback);
-  const revealedRead = revealed === null ? null : readsAs(kind, revealed);
+  const revealedRead = revealed === null ? null : readsAs(kind, revealed, parts);
   const previewId = `${p.idBase}-reads`;
   return (
     <AnswerFrame
@@ -54,7 +57,7 @@ export function TextAnswer(p: AnswerWidgetProps<"text">) {
           aria-describedby={previewId}
           aria-invalid={mark ? !mark.ok : undefined}
           readOnly={disabled}
-          placeholder={PLACEHOLDER[kind] ? `e.g. ${PLACEHOLDER[kind]}` : ""}
+          placeholder={nameKey ? "Note name" : parts > 1 ? `${parts} names` : PLACEHOLDER[kind]}
           value={value}
           onChange={(e) => onChange(e.target.value)}
           className={clsx(INPUT, "border-border", markRing(mark ? (mark.ok ? "ok" : "bad") : null))}
@@ -76,6 +79,16 @@ export function TextAnswer(p: AnswerWidgetProps<"text">) {
           </>
         ) : read.state === "unknown" ? (
           <span>{read.hint}</span>
+        ) : nameKey ? (
+          <span className="text-text-3">
+            Name the key. Use # or b for a black key. Leave out the octave number.
+          </span>
+        ) : parts > 1 && kind === "interval" ? (
+          <span>Type {parts} intervals in order. Separate them with spaces or commas.</span>
+        ) : parts > 1 && (kind === "note" || kind === "chord") ? (
+          <span className="text-text-3">
+            Type {parts} {kind === "note" ? "note names" : "chord symbols"} in order, separated by spaces.
+          </span>
         ) : kind !== "free" ? (
           <span className="text-text-3">Type {expectedText(kind)}.</span>
         ) : null}
@@ -142,7 +155,7 @@ export function NumberAnswer(p: AnswerWidgetProps<"number">) {
           aria-invalid={mark ? !mark.ok : undefined}
           readOnly={disabled}
           value={draft}
-          placeholder="e.g. 3"
+          placeholder="Your number"
           onChange={(e) => set(e.target.value)}
           className={clsx(
             INPUT,
@@ -162,9 +175,9 @@ export function NumberAnswer(p: AnswerWidgetProps<"number">) {
             </span>
           </>
         ) : draft.trim() === "" ? (
-          <span className="text-text-3">A number, like 3.</span>
+          <span className="text-text-3">Enter a whole number, decimal or fraction.</span>
         ) : parsed === null ? (
-          <span>Oak reads a number here, like 3, 1.5 or 1/3.</span>
+          <span>Use digits, a decimal point or a slash for a fraction.</span>
         ) : formatNumber(parsed) !== draft.trim() ? (
           <>
             Reads as <span className="font-semibold text-text tabular-nums">{formatNumber(parsed)}</span>

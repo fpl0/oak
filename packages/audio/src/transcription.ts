@@ -72,6 +72,9 @@ export async function createTranscriptionPlayer(
   let buffer: AudioBuffer | null = null;
   let peaksCache: { pps: number; peaks: Float32Array } | null = null;
   let disposed = false;
+  let loadGen = 0;
+  let playGen = 0;
+  let playPending = false;
   let state: TranscriptionPlayerState = {
     loaded: false,
     playing: false,
@@ -117,16 +120,30 @@ export async function createTranscriptionPlayer(
     },
     async load(audio) {
       if (disposed) throw new Error("@oak/audio: the transcription player was disposed");
+      const gen = ++loadGen;
+      playGen++;
+      playPending = false;
       const decoded = await decode(audio);
-      if (state.playing) await stretch.schedule({ active: false, output: ctx.currentTime });
+      const info = {
+        durationS: decoded.duration,
+        sampleRate: decoded.sampleRate,
+        channels: decoded.numberOfChannels,
+      };
+      if (disposed || gen !== loadGen) return info;
+      if (state.playing) {
+        await stretch.schedule({ active: false, output: ctx.currentTime });
+        if (disposed || gen !== loadGen) return info;
+      }
       await stretch.dropBuffers();
+      if (disposed || gen !== loadGen) return info;
       const channels = Array.from({ length: decoded.numberOfChannels }, (_, c) =>
         decoded.getChannelData(c).slice(),
       );
       await addChannels(stretch, channels);
-      buffer = decoded;
-      peaksCache = null;
-      set({ loaded: true, playing: false, time: 0, durationS: decoded.duration, loop: null });
+      if (disposed || gen !== loadGen) {
+        if (disposed) void stretch.dropBuffers();
+        return info;
+      }
       await stretch.schedule({
         active: false,
         input: 0,
@@ -135,33 +152,50 @@ export async function createTranscriptionPlayer(
         loopStart: 0,
         loopEnd: 0,
       });
-      return {
-        durationS: decoded.duration,
-        sampleRate: decoded.sampleRate,
-        channels: decoded.numberOfChannels,
-      };
+      if (disposed || gen !== loadGen) return info;
+      buffer = decoded;
+      peaksCache = null;
+      set({ loaded: true, playing: false, time: 0, durationS: decoded.duration, loop: null });
+      return info;
     },
     async play(o = {}) {
       assertLoaded();
+      const gen = ++playGen;
+      playPending = true;
       let from = o.fromS ?? state.time;
       if (!state.loop && from >= state.durationS - 1e-3) from = 0;
       from = clamp(from, 0, state.durationS);
+      if (state.loop && (from < state.loop.startS || from >= state.loop.endS)) from = state.loop.startS;
       const at = Math.max(o.at ?? ctx.currentTime, ctx.currentTime);
-      await stretch.schedule({
-        active: true,
-        input: from,
-        output: at,
-        rate: state.rate,
-        semitones: pitch(),
-        ...loopFields(),
-      });
+      try {
+        await stretch.schedule({
+          active: true,
+          input: from,
+          output: at,
+          rate: state.rate,
+          semitones: pitch(),
+          ...loopFields(),
+        });
+      } finally {
+        if (gen === playGen) playPending = false;
+      }
+      if (disposed || gen !== playGen) {
+        if (disposed || (!state.playing && !playPending)) {
+          void stretch.schedule({ active: false, output: ctx.currentTime });
+        }
+        return;
+      }
       set({ playing: true, time: from });
     },
     pause() {
-      if (!state.playing) return;
-      const t = clamp(stretch.inputTime, 0, state.durationS);
+      if (!state.playing && !playPending) return;
+      playGen++;
+      playPending = false;
       void live({ active: false });
-      set({ playing: false, time: t });
+      if (state.playing) {
+        const t = clamp(stretch.inputTime, 0, state.durationS);
+        set({ playing: false, time: t });
+      }
     },
     seek(timeS) {
       assertLoaded();
@@ -205,6 +239,7 @@ export async function createTranscriptionPlayer(
       }
     },
     setGain(g) {
+      if (!Number.isFinite(g)) return;
       gain.gain.setTargetAtTime(clamp(g, 0, 1), ctx.currentTime, 0.01);
     },
     get state() {
@@ -225,6 +260,9 @@ export async function createTranscriptionPlayer(
     dispose() {
       if (disposed) return;
       disposed = true;
+      playGen++;
+      playPending = false;
+      void stretch.setUpdateInterval(0);
       void stretch.schedule({ active: false, output: ctx.currentTime });
       void stretch.dropBuffers();
       stretch.disconnect();

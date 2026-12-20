@@ -26,6 +26,7 @@ import { issueLines, shapeOf, partMarks as slotMarks, viewFor } from "./feedback
 import { InlineMd, StepLayout, useStepHost } from "./frame.tsx";
 import { type InputRuntime, useAnswerEnvFor } from "./inputs.tsx";
 import { sendLessonEvent } from "./public.ts";
+import { firstWrongBar } from "./rules.ts";
 import { SourcePlayer } from "./source-player.tsx";
 import {
   hasParts,
@@ -59,12 +60,30 @@ const MARK_TEXT: Record<StageMark, string> = {
 };
 
 /** A stage's or a part's own verdict: one calm line and, below rung 4, where to listen (never the answer). */
-function OwnVerdict({ result, passed, testId }: { result: GradeResult; passed: boolean; testId: string }) {
+function OwnVerdict({
+  result,
+  passed,
+  testId,
+  ready,
+}: {
+  result: GradeResult;
+  passed: boolean;
+  testId: string;
+  ready?: boolean;
+}) {
   const h = useStepHost();
+  const verdict = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (result && !passed) verdict.current?.scrollIntoView({ block: "center", behavior: "auto" });
+  }, [result, passed]);
   if (passed)
     return (
       <p role="status" className="text-sm text-text-2" data-testid={testId} data-status="pass">
-        Right. The next one is open.
+        {ready
+          ? h.passed
+            ? "All parts matched."
+            : "All parts matched. Select Check to finish."
+          : "Right. The next one is open."}
       </p>
     );
   const view = viewFor(result, h.rung, false, h.render);
@@ -83,7 +102,13 @@ function OwnVerdict({ result, passed, testId }: { result: GradeResult; passed: b
   ].sort((a, b) => a - b);
   const where = lines.length === 0 && bars.length > 0 ? barList(bars) : null;
   return (
-    <div role="status" className="text-sm" data-testid={testId} data-status={result.status}>
+    <div
+      ref={verdict}
+      role="status"
+      className="rounded-control bg-issue/5 px-3 py-2 text-sm"
+      data-testid={testId}
+      data-status={result.status}
+    >
       <p>
         {result.status === "error"
           ? "That could not be checked yet."
@@ -95,9 +120,9 @@ function OwnVerdict({ result, passed, testId }: { result: GradeResult; passed: b
         <ul className="mt-1 flex flex-col gap-0.5 text-text-2">
           {lines.map((l) => (
             <li key={l.key}>
-              {l.where ? `${l.where}: ` : ""}
-              {l.what}
-              {l.fix ? ` → ${l.fix}` : ""}
+              {l.where}
+              {l.what ? `${l.where ? ": " : ""}${l.what}` : ""}
+              {l.fix ? `${l.where || l.what ? " → " : ""}${l.fix}` : ""}
             </li>
           ))}
         </ul>
@@ -207,31 +232,40 @@ export function StagedRenderer(props: ExerciseRendererProps) {
     : feedback;
   const current = currentStage(spec, shown);
   const checkStage = async (stage: DictationStage) => {
-    if (!stageComplete(spec, stage, value) || h.checking || h.locked) return;
+    if ((together ? !ready : !stageComplete(spec, stage, value)) || h.checking || h.locked) return;
     // The last stage, a `together` flow and a checkpoint check everything: graded, saved, the step's verdict.
     if (together || stage === last) {
       setFeedback((f) => ({ ...f, [stage]: { state: "pending" } }));
-      await check();
-      setFeedback((f) => {
-        const { [stage]: _pending, ...rest } = f;
-        return rest;
-      });
+      try {
+        await check();
+      } catch {
+        // check() reports failures through the host; clear pending state so the learner can retry.
+      } finally {
+        setFeedback((f) => {
+          const { [stage]: _pending, ...rest } = f;
+          return rest;
+        });
+      }
       return;
     }
     setFeedback((f) => ({ ...f, [stage]: { state: "pending" } }));
-    const r = await h.gradeQuiet(stagedResponse(spec, value, stage), stageExercise(ex, stage));
-    if (!r) {
+    try {
+      const r = await h.gradeQuiet(stagedResponse(spec, value, stage), stageExercise(ex, stage));
+      if (!r) {
+        setFeedback((f) => ({ ...f, [stage]: { state: "idle" } }));
+        return;
+      }
+      setOwn({ stage, result: r });
+      // A stage that missed marks the chords it missed on its own widget (where, never what).
+      setFeedback((f) => ({
+        ...f,
+        [stage]: stagePassed(ex, r)
+          ? { state: "correct" }
+          : { state: "wrong", marks: slotMarks(r, stageWidget(spec, stage)) },
+      }));
+    } catch {
       setFeedback((f) => ({ ...f, [stage]: { state: "idle" } }));
-      return;
     }
-    setOwn({ stage, result: r });
-    // A stage that missed marks the chords it missed on its own widget (where, never what).
-    setFeedback((f) => ({
-      ...f,
-      [stage]: stagePassed(ex, r)
-        ? { state: "correct" }
-        : { state: "wrong", marks: slotMarks(r, stageWidget(spec, stage)) },
-    }));
   };
   // The step's verdict marks the last stage (or, `together`, every stage) right once it passes.
   const final = h.result?.status === "pass";
@@ -262,8 +296,13 @@ export function StagedRenderer(props: ExerciseRendererProps) {
       answer={
         <AnswerEnvProvider value={env}>
           <div className="flex flex-col gap-4" data-testid="staged" data-flow={spec.flow}>
+            {own && current === own.stage ? (
+              <OwnVerdict result={own.result} passed={stagePassed(ex, own.result)} testId="stage-verdict" />
+            ) : null}
             {source ? (
               <SourcePlayer
+                practiceBar={own && current === own.stage ? firstWrongBar(own.result) : null}
+                pickup={Boolean(ex.pickup ?? h.env.pickup)}
                 code={source.code}
                 bars={source.bars}
                 rates={[1, 0.75]}
@@ -292,9 +331,6 @@ export function StagedRenderer(props: ExerciseRendererProps) {
                 ? { onReveal: () => void sendLessonEvent({ type: "HINT", reveal: true }) }
                 : {})}
             />
-            {own && current === own.stage ? (
-              <OwnVerdict result={own.result} passed={stagePassed(ex, own.result)} testId="stage-verdict" />
-            ) : null}
             <StepFeedback detail />
           </div>
         </AnswerEnvProvider>
@@ -305,7 +341,11 @@ export function StagedRenderer(props: ExerciseRendererProps) {
           <Button
             variant="primary"
             onClick={() => void checkStage(current)}
-            disabled={!stageComplete(spec, current, value) || h.checking || fb[current]?.state === "pending"}
+            disabled={
+              (together ? !ready : !stageComplete(spec, current, value)) ||
+              h.checking ||
+              fb[current]?.state === "pending"
+            }
             loading={h.checking}
             data-testid="check-stage"
             title={`Check (${CHECK_KEYS})`}
@@ -320,6 +360,12 @@ export function StagedRenderer(props: ExerciseRendererProps) {
 
 // --- by-ear transcription in parts ---------------------------------------------------------------
 
+export interface ByEarPartState {
+  ready: boolean;
+  track: string | null;
+  practiceBar: number | null;
+}
+
 /**
  * The parts of a by-ear step (beside the Workbench where the code is written): which track is asked for now,
  * a check of that part alone, and whether the step's own Check is open yet (every part passed or revealed).
@@ -330,7 +376,7 @@ export function ByEarParts({
 }: {
   code: string;
   /** Whether the step's Check is open (every part passed or revealed) and which track is asked for now. */
-  onState(s: { ready: boolean; track: string | null }): void;
+  onState(s: ByEarPartState): void;
 }) {
   const h = useStepHost();
   const ex = h.exercise;
@@ -343,7 +389,8 @@ export function ByEarParts({
   const cur = marks.indexOf("open");
   const ready = cur < 0;
   const track = parts[cur]?.track ?? null;
-  useEffect(() => onState({ ready, track }), [ready, track, onState]);
+  const practiceBar = own && own.i === cur ? firstWrongBar(own.result) : null;
+  useEffect(() => onState({ ready, track, practiceBar }), [ready, track, practiceBar, onState]);
   if (!hasParts(ex)) return null;
   const checkPart = async () => {
     const part = parts[cur];
@@ -386,6 +433,7 @@ export function ByEarParts({
                     result={own.result}
                     passed={partPassed(part, own.result)}
                     testId="part-verdict"
+                    ready={ready}
                   />
                 </div>
               ) : null}

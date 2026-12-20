@@ -296,6 +296,67 @@ describe("“learned at” per skill (carry f1; wave7.md §5.6)", () => {
 });
 
 describe("AC1: its tunes and its two versions (wave7.md §5.3, §5.4)", () => {
+  test("a course restart keeps the track and appends both new AC1 drafts once, even when released from A", async () => {
+    const h = await harness({ content: full, now: NOW });
+    const { repos, services } = h.server.deps;
+    const ready = async (active: "a" | "b") => {
+      const a = await sketch(h, "AC1", "AC1.S1", 's("bd sd")');
+      const b = await sketch(h, "AC1", "AC1.S2", 's("hh*4")');
+      const sketchId = active === "a" ? a.id : b.id;
+      repos.capstones.save({
+        capstoneId: "AC1",
+        status: "in_progress",
+        sessions: ["AC1.S1", "AC1.S2"],
+        sketchId,
+        trackId: null,
+        flavour: null,
+        lastResult: gradeResult({ exerciseId: "AC1/brief", mode: "capstone" }),
+        checked: { sketchId, version: 1 },
+        startedAt: NOW,
+        releasedAt: null,
+        updatedAt: NOW,
+      });
+      for (const [versionId, draft] of [
+        ["a", a],
+        ["b", b],
+      ] as const)
+        repos.capstoneVersions.save({
+          capstoneId: "AC1",
+          versionId,
+          sketchId: draft.id,
+          sketchVersion: 1,
+          savedAt: NOW,
+        });
+      const release = (linerNotesMd = "Two versions.") =>
+        services.release.release("AC1", {
+          sessionId: null,
+          sketchId,
+          sketchVersion: 1,
+          title: "One tune",
+          flavour: null,
+          linerNotesMd,
+          theoryTags: [],
+          includeReviewNote: false,
+        }).track;
+      return { release, ids: [a.id, b.id] };
+    };
+    try {
+      const first = await ready("b");
+      const previous = first.release();
+      expect(first.release().versions).toEqual(previous.versions);
+      services.backup.restartCourse();
+      const next = await ready("a");
+      const current = next.release();
+      expect(current.id).toBe(previous.id);
+      expect(current.versions.slice(0, 2)).toEqual(previous.versions);
+      expect(current.versions.map((v) => v.sketchId)).toEqual([...first.ids, ...next.ids]);
+      expect(next.release().versions).toEqual(current.versions);
+      expect(next.release("Revised notes").currentVersion).toBe(5);
+    } finally {
+      await h.close();
+    }
+  });
+
   test("only written tunes are listed, each open on its own condition; both versions released as one track", async () => {
     const versions = [
       { id: "a", label: "Version one", startsIn: "AC1.S1" },

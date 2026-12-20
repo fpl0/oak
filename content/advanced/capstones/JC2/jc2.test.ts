@@ -12,6 +12,7 @@ import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { ComposeBriefEx, GradeResult, SessionId } from "@oak/content-kit";
 import { stripMarkers } from "@oak/content-kit";
 import * as grader from "@oak/grader";
+import { belowLowIntervalLimit } from "@oak/theory";
 import { CAPSTONE_LINER_PROMPTS, CAPSTONE_LINER_SEEDS, capstoneById } from "../../../capstones.ts";
 import { toolbox } from "../../../toolbox.ts";
 import { evaluate, lint, unlockedFor } from "../../../validate/harness.ts";
@@ -154,6 +155,8 @@ describe("the starter", () => {
 describe("passing pieces, one per shipped flavour and two more", () => {
   const passing: [string, string][] = [
     ["jazz-soul, the reference", JC2_PIECES.jazzSoul],
+    ["the changes are a chord() constant", JC2_PIECES.sharedChart],
+    ["a sparse answer after a rest, with comping carrying the swing", JC2_PIECES.sparse],
     ["pop, piano and electric bass", JC2_PIECES.pop],
     ["indie, Am7 D7 in bar 8", JC2_PIECES.indie],
     ["funk, rootless lefthand at A4", JC2_PIECES.funk],
@@ -166,6 +169,37 @@ describe("passing pieces, one per shipped flavour and two more", () => {
       expect(requiredFailing(r)).toEqual([]);
       expect((r.rubric ?? []).find((x) => x.ruleId === "form")?.value).toBe(2);
     });
+  test("funk and vibes160 avoid m2/b9 clashes, and byHand chords sit above C3 with no LIL violations", async () => {
+    const frac = (s: string) => {
+      const [a, b] = s.split("/").map(Number);
+      return b ? (a as number) / b : (a as number);
+    };
+    for (const name of ["funk", "vibes160"] as const) {
+      const ev = await evaluate(JC2_PIECES[name], 24);
+      const mel = ev.events.filter((e) => e.track === "mel" && e.midi !== null);
+      const ch = ev.events.filter((e) => e.track === "chords" && e.midi !== null);
+      const clashes = mel.flatMap((m) =>
+        ch
+          .filter((c) => frac(c.begin) < frac(m.end) - 1e-6 && frac(c.end) > frac(m.begin) + 1e-6)
+          .filter((c) => {
+            const d = Math.abs((c.midi as number) - (m.midi as number));
+            return d === 1 || d === 13;
+          }),
+      );
+      expect([name, clashes.length]).toEqual([name, 0]);
+    }
+    const bh = await evaluate(JC2_PIECES.byHand, 12);
+    const chByTime = new Map<string, number[]>();
+    for (const e of bh.events)
+      if (e.track === "chords" && e.midi !== null)
+        chByTime.set(e.begin, [...(chByTime.get(e.begin) ?? []), e.midi]);
+    for (const [, ms] of chByTime) {
+      const s = [...ms].sort((a, b) => a - b);
+      expect(s[0] as number).toBeGreaterThan(48);
+      for (let i = 0; i + 1 < s.length; i++)
+        expect(belowLowIntervalLimit(s[i] as number, s[i + 1] as number)).toBe(false);
+    }
+  });
 });
 
 describe("the reference walk, as pieces.ts describes it (evaluated)", () => {
@@ -203,11 +237,16 @@ describe("wrong pieces fail exactly the line they break", () => {
     ["the roots four to the bar", JC2_PIECES.rootsFour, ["walking"], /beat 4 leads into the next bar/],
     ["the swing on the bass, ride and comping straight", JC2_PIECES.swingOnBass, ["swing"]],
     ["U11's blues", JC2_PIECES.u11, ["form"]],
+    ["the bass and comping cover just one note per chorus", JC2_PIECES.oneNote, ["head"], /bars 1–12/],
+    ["a silent second chorus", JC2_PIECES.noAnswer, ["head"], /bars 13–24/],
+    ["one pitch throughout", JC2_PIECES.staticHead, ["head"], /one note/],
     ["one chorus", JC2_PIECES.oneChorus, ["form"], /1 chorus \(12 bars\)/],
+    ["two identical choruses", JC2_PIECES.sameTwice, ["form"], /second plays the first again note for note/],
+    ["the unchanged chart copied into the bass", JC2_PIECES.copiedChart, ["one-pattern"], /Change one chord/],
     ["comping and walk by hand", JC2_PIECES.byHand, ["one-pattern"]],
     ["no head", JC2_PIECES.noHead, ["form", "head"]],
     // Not heard, the head leaves the second chorus playing the first again note for note: `form` hears that too.
-    ["the head at gain 0", JC2_PIECES.silentHead, ["head", "form"], /no melody part/],
+    ["the head at gain 0", JC2_PIECES.silentHead, ["head", "form"], /Add a melody/],
   ];
   for (const [name, code, ids, text] of failing)
     test(name, async () => {

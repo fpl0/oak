@@ -1,10 +1,15 @@
 // AST constraints of a code step (contracts §5.4), checked on the source text and the evaluation. This is
 // the grade pipeline's own checker; a caller with the toolbox-aware lint passes `toolsUsed` so that
 // `must-use` / `must-not-use` resolve toolbox IDs exactly as the lint does.
-import type { AstConstraint, Diagnostic, FeedbackId, MeterId, ParamValues } from "@oak/content-kit";
+import type { AstConstraint, Diagnostic, FeedbackId, MeterId, NEvent, ParamValues } from "@oak/content-kit";
 import { stripMarkers } from "@oak/content-kit";
-import { METERS } from "@oak/theory";
+import { METERS, normalizeNoteName, parseNote, scaleNotes, scalePcs } from "@oak/theory";
+import { locOf, mod12, pitched } from "../analyze/events.ts";
+import { instrumentMidi } from "../analyze/instrument-pitch.ts";
 import { diag, toolText } from "../feedback/catalog.ts";
+import { callSites, chainOf, parseProgram } from "../lint/ast.ts";
+import { namedShift } from "../rubric/phrase-goals.ts";
+import type { NormalizeContext } from "../types.ts";
 
 export interface ConstraintInput {
   code: string;
@@ -17,11 +22,64 @@ export interface ConstraintInput {
   cpsSet?: boolean;
   /** Labelled tracks of the evaluation. */
   tracks?: string[];
+  /** Full evaluated window for constraints on the actual notation. */
+  notation?: NormalizeContext;
+  events?: readonly NEvent[];
   toolsUsed?: (code: string) => { id: string }[];
   /** A toolbox entry's code form, for messages (`toolText`). */
   toolCode?: (id: string) => string | null;
 }
 export type ConstraintRow = { id: string; ok: boolean; diag?: Diagnostic };
+
+function scaleSpelling(input: ConstraintInput): Diagnostic | null {
+  const { notation, events } = input;
+  const key = notation?.key;
+  if (!notation || !key || !events) return diag("code.must-call", { fn: "note" }, undefined, "constraints");
+  const names = scaleNotes(key);
+  const pcs: readonly number[] = scalePcs(key);
+  for (const e of events) {
+    if (e.drum || e.midi === null) continue;
+    const heard = instrumentMidi(e);
+    if (heard === null || Math.abs(heard - e.midi) >= 0.005)
+      return diag(
+        "code.wrong-sound",
+        {
+          got: heard === null ? (e.s ?? "a sound without pitch") : "a shifted pitch",
+          tip: "Use a pitched instrument at its normal speed so each written note sounds as written",
+        },
+        locOf(e, notation),
+        "constraints",
+      );
+    const expected = names[pcs.indexOf(mod12(e.midi))];
+    // Out-of-scale pitches are corrected by the absolute events matcher.
+    if (!expected) continue;
+    // Source locations follow the actual Strudel event through grouping,
+    // variables and octave changes. A numeric or generated note has no
+    // demonstrated spelling, even if an earlier note() named this pitch.
+    // Locations are latest first. Inspect the active token before checking
+    // its pitch, or a replaced token can supply a missing spelling.
+    const loc = e.locs.find(({ from, to }) => parseNote(input.code.slice(from, to)));
+    const got = loc ? input.code.slice(loc.from, loc.to) : "";
+    const pitch = parseNote(got);
+    if (
+      !loc ||
+      !pitch ||
+      e.pitchSource !== "note-str" ||
+      mod12(pitch.midi) !== mod12(e.midi) ||
+      /[#s][bf]|[bf][#s]/.test(got.slice(1))
+    )
+      return diag("code.must-call", { fn: "note" }, locOf(e, notation), "constraints");
+    const spelling = normalizeNoteName(got)?.replace(/-?\d+$/, "");
+    if (spelling !== expected)
+      return diag(
+        "spell.enharmonic",
+        { got, exp: expected, letter: expected.charAt(0), context: `${key.tonic} ${key.mode}` },
+        locOf(e, notation, { code: [loc] }),
+        "spelling",
+      );
+  }
+  return null;
+}
 
 /** JS-ish tokens; string contents are split into their own tokens so a changed digit inside `n("…")` counts. */
 export function tokens(code: string): string[] {
@@ -126,8 +184,51 @@ export function editsOnlyRegions(starter: string, code: string): boolean {
       const at = (starts[i] as number) + (s.length - s.trimStart().length);
       return `${lead}${fixedPattern(t, quoteAt(clean.code, at))}${trail}`;
     })
-    .join("[\\s\\S]*?");
+    .reduce((pattern, next, i) => {
+      // When the editable region is the levels inside a partials list, it
+      // cannot close the list and append a new instrument or a second call.
+      // Otherwise arg-matches sees a different list from the one we hear.
+      const levels =
+        /\.partials\s*\(\s*\[[\s\d.,]*$/.test(fixed[i - 1] ?? "") && /^[\s\d.,]*\]\s*\)/.test(fixed[i] ?? "");
+      return pattern + (levels ? "[\\s\\d.,]*" : "[\\s\\S]*?") + next;
+    });
   return new RegExp(`^\\s*${pattern}\\s*$`).test(code);
+}
+
+/** A box can contain a valid control and still append a different instrument or override
+ * the filter. Keep the sequence of calls outside the brief intact. Arithmetic is free. */
+function keepsOtherCalls(input: ConstraintInput, allowed: readonly string[]): boolean {
+  const fixed = (code: string) => {
+    const parsed = parseProgram(code);
+    if (!parsed.ok) return null;
+    return callSites(parsed.ast)
+      .filter((c) => c.objectName !== "Math" && !allowed.includes(c.name))
+      .map((c) => (c.isMethod ? `.${c.name}` : c.name));
+  };
+  const from = fixed(stripMarkers(input.starter).code);
+  const to = fixed(input.code);
+  return !!from && !!to && from.length === to.length && from.every((name, i) => name === to[i]);
+}
+
+/** A control such as .anchor() must feed the method that reads it. A comment,
+ * a later call or a setting overwritten along the way is not that control. */
+function argsBeforeMethod(code: string, fn: string, method: string): string[] | null {
+  const parsed = parseProgram(code);
+  if (!parsed.ok) return null;
+  const calls = callSites(parsed.ast);
+  const sources = calls.filter((site) => site.name === fn);
+  const [source] = sources;
+  if (!source || sources.length !== 1) return null;
+  for (const site of calls) {
+    if (!site.isMethod || site.name !== method) continue;
+    const ch = chainOf(site.call);
+    const srcIdx = ch.links.findIndex((l) => l.call === source.call);
+    const dstIdx = ch.links.findIndex((l) => l.call === site.call);
+    if (srcIdx >= 0 && srcIdx < dstIdx) {
+      return source.args.map((a) => code.slice(a.start, a.end));
+    }
+  }
+  return null;
 }
 
 /** Top-level arguments of the first call `fn(…)` in the code, as source text. */
@@ -171,7 +272,7 @@ export function callArgs(code: string, fn: string): string[] | null {
 /** String literals passed to the given functions (`n("…")`, `.note("…")`). */
 function stringArgsOf(code: string, fns: readonly string[]): string[] {
   const out: string[] = [];
-  const re = new RegExp(`(?:^|[^\\w$])(?:${fns.map(esc).join("|")})\\s*\\(\\s*(["\`])([^"\`]*)\\1`, "g");
+  const re = new RegExp(`(?:^|[^\\w$])(?:${fns.map(esc).join("|")})\\s*\\(\\s*(["'\`])([^"'\`]*)\\1`, "g");
   for (const m of code.matchAll(re)) out.push(m[2] as string);
   return out;
 }
@@ -257,10 +358,53 @@ export function checkConstraints(
           ? { id, ok: true }
           : fail("code.must-not-use", { tool: toolText(hit, input.toolCode), why: c.why ?? "" });
       }
+      case "spell-scale": {
+        const problem = scaleSpelling(input);
+        return problem ? { id, ok: false, diag: problem } : { id, ok: true };
+      }
+      case "named-transpose": {
+        const notes = pitched(input.events ?? []);
+        const from = notes.filter((e) => e.track === c.from);
+        const to = notes.filter((e) => e.track === c.to);
+        const amount = namedShift(c.to, to, input.code);
+        const moved =
+          amount &&
+          from.length === to.length &&
+          from.every((e, i) => {
+            const a = instrumentMidi(e);
+            const b = instrumentMidi(to[i] as NEvent);
+            return a !== null && b !== null && Math.abs(b - a - amount) < 0.005;
+          });
+        return moved
+          ? { id, ok: true }
+          : fail("code.must-use", { tool: "a named interval inside `.transpose()`" });
+      }
       case "arg-matches": {
-        const args = callArgs(input.code, c.fn);
+        if (c.effectiveControl) {
+          // A first call can be overwritten or use a shorthand or arithmetic.
+          // Inspect the settings that reached the sound, even in later bars.
+          const byTrack = new Map<string, string>();
+          let stable = true;
+          for (const e of input.events ?? []) {
+            const value = e.controls?.[c.effectiveControl];
+            if (value === undefined) continue;
+            if (byTrack.has(e.track) && byTrack.get(e.track) !== String(value)) stable = false;
+            byTrack.set(e.track, String(value));
+          }
+          const pattern = new RegExp(c.pattern);
+          const values = [...new Set(byTrack.values())];
+          return stable && values.some((v) => pattern.test(v))
+            ? { id, ok: true }
+            : fail("code.arg-mismatch", {
+                fn: c.fn,
+                got: values.join(", "),
+                expected: "a consistent setting on each part",
+              });
+        }
+        const args = c.beforeMethod
+          ? argsBeforeMethod(input.code, c.fn, c.beforeMethod)
+          : callArgs(input.code, c.fn);
         const got = args?.[c.argIndex];
-        if (got !== undefined && new RegExp(c.pattern).test(got)) return { id, ok: true };
         // Not called at all: say to call it, rather than "`scale()`: this needs …" with nothing inside.
         if (got === undefined && !c.feedback) return fail("code.must-call", { fn: c.fn });
         return got !== undefined && new RegExp(c.pattern).test(got)
@@ -305,7 +449,10 @@ export function checkConstraints(
         return n <= c.n ? { id, ok: true } : fail("code.too-many-changes", { n, max: c.n });
       }
       case "edit-only-regions":
-        return editsOnlyRegions(input.starter, input.code) ? { id, ok: true } : fail("code.edit-outside", {});
+        return editsOnlyRegions(input.starter, input.code) &&
+          (!c.allowedCalls || keepsOtherCalls(input, c.allowedCalls))
+          ? { id, ok: true }
+          : fail("code.edit-outside", {});
       case "tempo": {
         const want = typeof c.bpm === "number" ? c.bpm : Number(input.params[c.bpm.param]);
         const tol = c.tol ?? 1;

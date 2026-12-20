@@ -29,6 +29,7 @@ const T = "setcpm(120/4)\n\n";
 
 describe("authored examples pass every profile", () => {
   const examples = [
+    `${T}melody: note("~ ~ [b4 g4] ~").s("piano")`,
     `setcpm(92/4)\n\ndrums: s("bd ~ sd ~, hh*8").bank("RolandTR808").gain(.8)\nbass: note("<c2 a1 f1 g1>").s("ebass").lpf(800)\nchords: chord("<C Am F G>").voicing().s("rhodes").gain(.5)\nmel: n("<[4 ~ 2 4] [0 ~ ~ 2] [5 ~ 3 5] [4 ~ ~ ~]>").scale("C4:major").s("piano")`,
     `setcpm(112/4)\n\nconst changes = "<C7 C7 C7 C7 F7 F7 C7 C7 G7 F7 C7 G7>"\n\nhats: s("hh*8").swingBy(1/3, 4).gain(.5)\ndrums: s("bd ~ sd ~").bank("RolandTR909")\nbass: chord(changes).rootNotes(2).struct("x*4").s("ebass").lpf(700)\nchords: chord(changes).dict("lefthand").voicing().struct("~ x ~ x").s("organ").gain(.5)\nmel: n("<[0 1 2 3] [4 ~ 1 0]>").scale("C4:blues").swingBy(1/3, 4).s("piano")`,
     `setcpm(104/4)\n\nconst drumsVerse = s("bd ~ sd ~")\nconst drumsChorus = s("bd bd sd ~")\nconst melVerse = n("<[0 2 4 2] [4 2 1 ~] [0 2 4 5] [4 ~ ~ ~]>").scale("C4:major").s("piano")\nconst melChorus = n("<[7 6 4 2] [4 ~ 2 ~] [7 6 4 2] [0 ~ ~ ~]>").scale("C4:major").s("piano")\n\ndrums: arrange([8, drumsVerse], [8, drumsChorus])\nmel: arrange([8, melVerse], [8, melChorus])`,
@@ -55,6 +56,7 @@ describe("STYLE §12: forbidden constructs, authored vs graded", () => {
     // code, finding, authored severity, graded severity
     [`${T}$: s("bd*2")`, "code.dollar-label", "error", "info"],
     [`${T}Snare: s("~ sd ~ sd")`, "code.label-solo-prefix", "error", "error"],
+    [`${T}Bass: note("c2 g2")`, "code.label-solo-prefix", "error", "error"],
     [`${T}_drums: s("bd")\nhats: s("hh*8")`, "code.muted-label", "error", "info"],
     [`${T}guitarz: s("bd")`, "code.label-unknown", "error", "warn"],
     [`${T}drums: s("bd")\ndrums: s("sd")`, "code.label-duplicate", "error", "warn"],
@@ -314,7 +316,17 @@ describe("toolbox", () => {
       "code.locked-chord": "info",
       "code.locked-sound": "info",
     });
-    expect(lintOak(code, ctx("studio", { unlocked }), TOOLBOX).ok).toBe(true);
+    const studio = lintOak(code, ctx("studio", { unlocked }), TOOLBOX);
+    expect(studio.ok).toBe(true);
+    expect(studio.diagnostics.find((d) => d.id === "code.locked-tool")?.message).toContain(
+      "in Studio. Learn more in U05.L08.",
+    );
+    const emptyHats = lintOak(
+      `${T}drums: s("bd sd bd*2 cp")\nhats: s("~")`,
+      ctx("graded", { unlocked: unlockedAt("U00.L01", "U01.L01") }),
+      TOOLBOX,
+    );
+    expect(emptyHats.locked).toEqual([]);
     expect(sev(lintOak(code, ctx("content", { unlocked, allowPreview: true }), TOOLBOX))).toEqual({
       "code.preview-tool": "info",
     });
@@ -386,6 +398,22 @@ describe("toolbox", () => {
       s === "U10.L09" ? { kind: "lesson", title: "Echoes" } : undefined,
     );
     expect(unlockText(half[0])).toBe("U10.L09 or ZZ.L01");
+  });
+
+  test("a comma in a drum part identifies the symbol and offers separate playable lines", () => {
+    const unlocked = unlockedAt("U00.L01", "U01.L01", "U01.L02", "U01.L03");
+    const r = lint(`${T}drums: s("bd ~ bd ~, ~ sd ~ sd")`, "graded", { unlocked });
+    const d = r.diagnostics.find((x) => x.id === "code.locked-mini");
+    if (!d) throw new Error(JSON.stringify(r));
+    expect(d.params.name).toBe("stack");
+    expect(d.message).toContain("comma `,`");
+    expect(d.message).toContain("`snare:`");
+    expect(renderFeedback(d as Diagnostic)).toBe(d.message);
+    expect(renderFeedback(d as Diagnostic, { "code.locked-mini": "Try separate lines." })).toBe(
+      "Try separate lines.",
+    );
+    const answer = lint(`${T}kick: s("bd ~ bd ~")\nsnare: s("~ sd ~ sd")`, "graded", { unlocked });
+    expect(answer.ok).toBe(true);
   });
 
   test("a locked mini operator and a locked scale", () => {
@@ -555,5 +583,219 @@ describe("safety: strict profile (code the learner did not type)", () => {
       expect(lintOak(`${T}drums: s("bd").fmap(x => { return x })`, ctx(profile), TOOLBOX).ok).toBe(false);
     }
     expect(lintOak(`${T}drums: s("bd").fmap(x => { return x })`, ctx("graded"), TOOLBOX).ok).toBe(true);
+  });
+
+  test("code.label-solo-prefix only mentions capital S soloing when the label actually starts with S", () => {
+    const snare = lint(`${T}Snare: s("~ sd ~ sd")`).diagnostics.find(
+      (d) => d.id === "code.label-solo-prefix",
+    );
+    expect(snare?.message).toContain("starts with a capital S, which solos the line");
+    expect(renderFeedback(snare as Diagnostic)).toBe(
+      "`Snare:` starts with a capital S, which solos the line. Write `snare:`.",
+    );
+    for (const [code, label, suggest] of [
+      [`${T}Bass: note("c2 g2")`, "Bass", "bass"],
+      [`${T}Mel: note("c4 e4")`, "Mel", "mel"],
+      [`${T}S: s("bd sd")`, "S", "s"],
+    ] as const) {
+      const d = lint(code).diagnostics.find((x) => x.id === "code.label-solo-prefix");
+      expect(d?.message).not.toContain("capital S");
+      expect(d?.message).toContain("lower-case");
+      expect(renderFeedback(d as Diagnostic)).toBe(
+        `\`${label}:\` starts with a capital letter; Oak track labels are lower-case. Write \`${suggest}:\`.`,
+      );
+    }
+    // Suffixed labels 1–4 and fx are known without code.label-unknown.
+    for (const code of [`${T}mel1: note("c4 e4")`, `${T}mel4: note("g4 b4")`, `${T}fx: s("bd")`]) {
+      expect(found(code)["code.label-unknown"]).toBeUndefined();
+    }
+  });
+
+  test("plain single-quoted strings in non-mini calls pass while single-quoted patterns still fail", () => {
+    for (const code of [
+      `${T}mel: note("c4 e4").s('piano')`,
+      `${T}mel: note("c4 e4").sound('piano')`,
+      `${T}drums: s("bd sd").bank('RolandTR808')`,
+      `${T}chords: chord("C F").dict('lefthand').anchor('g5').voicing()`,
+      `${T}mel: note("c4").s("sawtooth").lpf(800).ftype('ladder')`,
+      `${T}mel: n("0 2 4").scale('C4:major').s('piano')`,
+      `${T}chords: chord("C F").mode('root:c3').voicing()`,
+    ]) {
+      expect([code, found(code)["code.single-quoted-pattern"]]).toEqual([code, undefined]);
+    }
+    for (const code of [
+      `${T}drums: s('bd sd')`,
+      `${T}drums: s('bd*4')`,
+      `${T}mel: note('c4')`,
+      `${T}mel: n('0').scale("C4:major")`,
+      `${T}chords: chord('C').voicing()`,
+      `${T}chords: chord("C").voicing().struct('x ~ x ~')`,
+      `${T}mel: note("c4").mask('1 0')`,
+      `${T}mel: n("0 2").scale('<C4:major D4:major>')`,
+    ]) {
+      expect([code, found(code)["code.single-quoted-pattern"]]).toEqual([code, "error"]);
+    }
+  });
+
+  test("scaleArg preserves root and octave in multi-word spaced scales", () => {
+    const cases: [string, string][] = [
+      ['n("0 2").scale("A4:harmonic minor")', "A4:harmonic:minor"],
+      ['n("0 2").scale("D4:melodic minor")', "D4:melodic:minor"],
+      ['n("0 2").scale("C major")', "C4:major"],
+      ['n("0 2").scale("Bb3 minor pentatonic")', "Bb3:minor:pentatonic"],
+    ];
+    for (const [expr, want] of cases) {
+      const d = lint(`${T}mel: ${expr}`).diagnostics.find((x) => x.id === "code.scale-spaces");
+      expect(d?.params.suggest).toBe(want);
+    }
+  });
+
+  test("unknown chord suggestions preserve flat root case and handle 7b5, 7#5, m7-5, add2, 6/9", () => {
+    const bb = lint(`${T}chords: chord("Bbxyz").voicing()`).diagnostics.find(
+      (d) => d.id === "code.unknown-chord",
+    );
+    expect(bb?.params.suggest).toBe("Bb");
+    expect(bb?.message).toContain('Write "Bb".');
+    // 7b5 and 7#5 work in Strudel's ireal dictionary with no diagnostics.
+    expect(lint(`${T}chords: chord("<C7b5 G7#5>").voicing()`).diagnostics).toEqual([]);
+    // Suggested canonical replacements for m7-5, add2, and 6/9 (never known:true for 6/9).
+    for (const [bad, good] of [
+      ["Cm7-5", "Cm7b5"],
+      ["Cadd2", "Cadd9"],
+      ["C6/9", "C69"],
+    ] as const) {
+      const d = lint(`${T}chords: chord("${bad}").voicing()`).diagnostics.find(
+        (x) => x.id === "code.unknown-chord",
+      );
+      expect([bad, d?.params.suggest]).toEqual([bad, good]);
+    }
+  });
+
+  test("DRUMS includes DRUM_MAP names so n() on brush/guiro/sbd/kick/snare/clap/ride/crash does not need scale", () => {
+    for (const s of ["brush", "guiro", "sbd", "kick", "snare", "clap", "ride", "crash"]) {
+      expect([s, found(`${T}drums: n("0 1").s("${s}")`)["code.n-without-scale"]]).toEqual([s, undefined]);
+    }
+  });
+
+  test("isPitchedChain recognizes tb.s.pitched regardless of method order", () => {
+    for (const code of [
+      `${T}mel: n("0 2 4").s("piano").scale("C4:major")`,
+      `${T}chords: chord("C F").s("rhodes").voicing()`,
+    ]) {
+      const ids = new Set(toolsUsed(code, TOOLBOX).map((u) => u.id));
+      expect([code, ids.has("tb.s.pitched")]).toEqual([code, true]);
+    }
+  });
+
+  test("scaleArg: uppercase modes check unlocks, spaced scales inside <…> fail, mode-less scale errors", () => {
+    const unlocked = unlockedAt("U00.L01", "U01.L01", "U03.L02");
+    const upperLocked = lintOak(
+      `${T}mel: n("0 2 4").scale("A4:Harmonic:Minor")`,
+      ctx("graded", { unlocked }),
+      TOOLBOX,
+    );
+    expect(upperLocked.locked).toContain("scale.harmonic-minor");
+    expect(upperLocked.diagnostics.some((d) => d.id === "code.locked-scale")).toBe(true);
+    expect(lint(`${T}mel: n("0 2 4").scale("A4:Harmonic:Minor")`).diagnostics).toEqual([]);
+
+    for (const [expr, want] of [
+      ['n("0 2").scale("<C4:major A4:harmonic minor>")', "A4:harmonic:minor"],
+      ['n("0 2").scale("<C4 major G4 major>")', "C4:major"],
+    ] as const) {
+      const d = lint(`${T}mel: ${expr}`).diagnostics.find((x) => x.id === "code.scale-spaces");
+      expect([expr, d?.severity, d?.params.suggest]).toEqual([expr, "error", want]);
+    }
+    expect(lint(`${T}mel: n("0 2").scale("<C4:major G4:major>")`).diagnostics).toEqual([]);
+
+    const noMode = lint(`${T}mel: n("0 2").scale("C4")`);
+    expect(noMode.ok).toBe(false);
+    expect(noMode.diagnostics.find((d) => d.id === "code.scale-no-mode")).toMatchObject({
+      severity: "error",
+      params: { scale: "C4", suggest: "C4:major" },
+    });
+    expect(found(`${T}mel: n("0 2").scale("<C4 G4:major>")`)["code.scale-no-mode"]).toBe("error");
+  });
+
+  test("c+ capitalizes the root in its unknown-chord suggestion", () => {
+    for (const [sym, suggest] of [
+      ["c+", "Caug"],
+      ["bb+", "Bbaug"],
+      ["C+", "Caug"],
+    ] as const) {
+      const d = lint(`${T}chords: chord("${sym}").voicing()`).diagnostics.find(
+        (x) => x.id === "code.unknown-chord",
+      );
+      expect([sym, d?.params.suggest]).toEqual([sym, suggest]);
+    }
+  });
+
+  test("voicing controls after .voicing() and .add() after .scale() warn in graded and error in content", () => {
+    for (const bad of [
+      `${T}chords: chord("<C F>").voicing().anchor("g4").s("piano")`,
+      `${T}chords: chord("<C F>").voicing().mode("root:g2").s("piano")`,
+      `${T}chords: chord("<C F>").voicing().offset(1).s("piano")`,
+      `${T}chords: chord("<C F>").voicing().n("0 1 2").s("piano")`,
+    ]) {
+      expect([bad, found(bad, "graded")["code.control-after-voicing"]]).toEqual([bad, "warn"]);
+      expect([bad, found(bad, "content")["code.control-after-voicing"]]).toEqual([bad, "error"]);
+    }
+    expect(
+      found(`${T}chords: chord("<C F>").anchor("g4").mode("root:g2").offset(1).voicing().s("piano")`)[
+        "code.control-after-voicing"
+      ],
+    ).toBeUndefined();
+    expect(
+      found(`${T}mel: n("0 1 2 3").chord("<C F>").voicing().s("vibes")`)["code.control-after-voicing"],
+    ).toBeUndefined();
+
+    const addAfter = `${T}chords: n("[0,2,4]").scale("C3:major").add(n("<0 3 4>")).s("piano")`;
+    expect(found(addAfter, "graded")["code.add-after-scale"]).toBe("warn");
+    expect(found(addAfter, "content")["code.add-after-scale"]).toBe("error");
+    expect(
+      found(`${T}chords: n("[0,2,4]").add(n("<0 3 4>")).scale("C3:major").s("piano")`)[
+        "code.add-after-scale"
+      ],
+    ).toBeUndefined();
+    // Callback chains (`.off(…, x => x.add(…))`) are separate chains and must not false-flag.
+    expect(
+      found(`${T}mel: n("0 2").scale("C4:major").off(1/8, x => x.add(n(2))).s("piano")`)[
+        "code.add-after-scale"
+      ],
+    ).toBeUndefined();
+  });
+
+  test("ireal chord aliases in a non-ireal dict say why without self-contradicting across const call sites", () => {
+    const chordsFirst = [
+      T.trim(),
+      'const changes = "<Gm7 C7 FM7 FM7>"',
+      'chords: chord(changes).dict("lefthand").voicing().s("piano")',
+      'bass: chord(changes).rootNotes(2).s("upright")',
+    ].join("\n");
+    const bassFirst = [
+      T.trim(),
+      'const changes = "<Gm7 C7 FM7 FM7>"',
+      'bass: chord(changes).rootNotes(2).s("upright")',
+      'chords: chord(changes).dict("lefthand").voicing().s("piano")',
+    ].join("\n");
+    for (const code of [chordsFirst, bassFirst]) {
+      const r = lint(code, "graded");
+      const chordDiags = r.diagnostics.filter((d) => d.id === "code.unknown-chord");
+      expect(chordDiags).toHaveLength(2); // one per FM7 span, never duplicated across viaConst sites
+      for (const d of chordDiags) {
+        expect(d.severity).toBe("error");
+        expect(d.message).toBe('"FM7" isn\'t in the `lefthand` dictionary. Write "F^7".');
+        expect(d.message).not.toContain("isn't a Strudel chord name");
+        expect(d.message).not.toContain("plays, but Oak writes");
+      }
+      // Studio profile also keeps the dictionary-specific message rather than the softer alias note.
+      const studioDiags = lint(code, "studio").diagnostics.filter((d) => d.id === "code.unknown-chord");
+      expect(studioDiags).toHaveLength(2);
+      for (const d of studioDiags) expect(d.message).toContain("`lefthand` dictionary");
+    }
+    // Truly unknown chord names (not in any dictionary) still say "isn't a Strudel chord name".
+    const bad = lint(`${T}chords: chord("<Cmaj7 F>").voicing()`, "graded").diagnostics.find(
+      (d) => d.id === "code.unknown-chord",
+    );
+    expect(bad?.message).toContain("isn't a Strudel chord name");
   });
 });

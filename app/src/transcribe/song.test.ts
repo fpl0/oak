@@ -212,6 +212,8 @@ describe("listening", () => {
   test("bass only mutes everything else; without melody mutes the tune", () => {
     expect(listenMutes("full", tracks)).toEqual([]);
     expect(listenMutes("bass", tracks)).toEqual(["ref_drums", "ref_chords", "ref_mel", "ref_mel_1"]);
+    expect(listenMutes("melody", tracks)).toEqual(["ref_drums", "ref_bass", "ref_chords"]);
+    expect(listenMutes("melody", ["ref_x"])).toEqual([]);
     expect(listenMutes("no-melody", tracks)).toEqual(["ref_mel", "ref_mel_1"]);
     expect(stageListenMode("bass")).toBe("bass");
     expect(stageListenMode("changes")).toBe("no-melody");
@@ -243,6 +245,13 @@ describe("the chord chart in the code", () => {
     expect(withChanges('bass: n("0")', ["C7"], false)).toBe(
       'bass: n("0")\nchords: chord("<C7>").voicing().s("piano").gain(.6)',
     );
+  });
+  test("writing from the chart keeps the learner’s sound and comments", () => {
+    const jazz = 'chords: chord("<C7 G7>").voicing().s("rhodes").lpf(830) // response';
+    expect(withChanges(jazz, ["F7", "C7"], false)).toBe(jazz.replace("C7 G7", "F7 C7"));
+    expect(changesOfCode(jazz, 1, false)).toBeNull();
+    expect(changesOfCode(jazz, 1, true)).toBeNull();
+    expect(changesOfCode('chords: chord("C7 F7").voicing()', 2, false)).toBeNull();
   });
   test("the line plays the chords it names (headless Strudel)", async () => {
     const code = withChanges('setcpm(90/4)\nbass: note("g2")', ["G7", "C7"], false);
@@ -306,6 +315,11 @@ describe("verdicts and bar marks", () => {
     expect(songVerdict({ passed: false, result: chords }, { level: 6, span: null, stage: "changes" })).toBe(
       "The changes: not yet. These chords are in F major; the recording is in C major. Write it in the recording's key.",
     );
+  });
+  test("a failed check with no specific bars never marks every bar correct", () => {
+    expect(barMarks(result(0, []), [1, 4], false).size).toBe(0);
+    expect(barMarks(result(0, [6]), [1, 4], false).size).toBe(0);
+    expect(barMarks(result(1, []), [1, 4], false).size).toBe(4);
   });
   test("per-bar marks on the timeline, in cycles", () => {
     const m = barMarks(result(0.6, [6]), [5, 8], true);

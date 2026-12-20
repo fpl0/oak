@@ -22,12 +22,13 @@ export function keyScope(scope: Scope): { "data-keyscope": Scope } {
   return { "data-keyscope": scope };
 }
 
-export function scopeChain(el: Element | null): Scope[] {
+export function scopeChain(el: Element | null, boundary: Element | null = null): Scope[] {
   const chain: Scope[] = [];
   for (let n: Element | null = el; n; n = n.parentElement) {
     const s = n.getAttribute("data-keyscope");
     if (s && SCOPE_SET.has(s) && !chain.includes(s as Scope)) chain.push(s as Scope);
     else if (n.classList.contains("cm-editor") && !chain.includes("editor")) chain.push("editor");
+    if (n === boundary) break;
   }
   chain.push("global");
   return chain;
@@ -45,10 +46,14 @@ function isEditable(el: Element | null): boolean {
 function isControl(el: Element | null): boolean {
   if (!el) return false;
   return (
+    // Disclosure summaries use both Enter and Space. Let the browser
+    // toggle them without starting a session or the audio underneath.
+    !!el.closest("summary, audio[controls], video[controls]") ||
+    el.matches("dialog[open]") ||
     el instanceof HTMLButtonElement ||
     el instanceof HTMLAnchorElement ||
     (el instanceof HTMLInputElement && !isEditable(el)) ||
-    ["button", "tab", "menuitem", "option", "radio", "checkbox", "switch", "link"].includes(
+    ["button", "tab", "menuitem", "option", "radio", "checkbox", "switch", "link", "slider"].includes(
       el.getAttribute("role") ?? "",
     )
   );
@@ -73,13 +78,20 @@ export function KeymapProvider({
       if (e.defaultPrevented || e.isComposing) return;
       const active = document.activeElement;
       const target = e.target instanceof Element ? e.target : active;
+      const openDialog = document.querySelector("dialog[open]");
+      const targetDialog = openDialog ? (target?.closest("dialog[open]") ?? null) : null;
       const ctx: KeyContext = {
-        chain: scopeChain(target),
+        chain: openDialog
+          ? targetDialog
+            ? scopeChain(target, targetDialog)
+            : ["global"]
+          : scopeChain(target),
         inEditable: isEditable(target),
         onControl: isControl(target),
         focusRoute: focusRouteRef.current(),
         isMac: IS_MAC,
         macCtrl: usePrefs.getState().macCtrl,
+        inModal: openDialog !== null,
       };
       const hit = keymap.handle(e, ctx);
       if (hit && hit !== "pending") e.preventDefault();
@@ -105,7 +117,9 @@ export function useHotkeys(bindings: readonly Binding[], enabled = true): void {
   const km = useKeymap();
   const latest = useRef(bindings);
   latest.current = bindings;
-  const signature = bindings.map((b) => `${b.id}|${b.keys}|${b.scope}|${b.allowInInput ? 1 : 0}`).join(";");
+  const signature = bindings
+    .map((b) => `${b.id}|${b.keys}|${b.scope}|${b.allowInInput ? 1 : 0}|${b.allowInModal ? 1 : 0}`)
+    .join(";");
   useEffect(() => {
     if (!enabled) return;
     const proxies: Binding[] = latest.current.map((b, i) => ({

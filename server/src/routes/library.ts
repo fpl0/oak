@@ -29,6 +29,7 @@ export function libraryRoutes(mount: Mounter, d: AppDeps): void {
     items: lib.sketches({
       ...(query.origin === undefined ? {} : { origin: query.origin }),
       ...(query.archived === undefined ? {} : { archived: query.archived === "1" }),
+      ...(query.view === undefined ? {} : { view: query.view }),
     }),
   }));
   mount("sketches.create", ({ body }) => lib.createSketch(body));
@@ -89,7 +90,9 @@ export function libraryRoutes(mount: Mounter, d: AppDeps): void {
   mount("transcriptions.list", () => ({ items: lib.transcriptions() }));
   mount("transcriptions.create", ({ body }) => lib.createTranscription(body));
   mount("transcriptions.get", ({ params }) => lib.transcription(params.id));
-  mount("transcriptions.patch", ({ params, body }) => lib.patchTranscription(params.id, body as never));
+  mount("transcriptions.patch", ({ params, body }) =>
+    lib.patchTranscription(params.id, stripUndefined(body)),
+  );
   mount("transcriptions.addVersion", ({ params, body }) =>
     lib.addTranscriptionVersion(params.id, {
       code: body.code,

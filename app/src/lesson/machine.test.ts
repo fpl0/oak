@@ -258,6 +258,84 @@ describe("hints and series", () => {
 });
 
 describe("revisits, the editor and the tutor's card", () => {
+  test("a direct review link restores the original Make without posting or overwriting newer edits", () => {
+    const { deps, calls } = fakeDeps();
+    const actor = createActor(lessonMachine, {
+      input: { lessonId: u01l01.id, target: 20, sessionId: null, deps },
+    }).start();
+    actor.send({ type: "LOADED", lesson: u01l01, resumeStep: "S6", reachedStep: "S8", splitPart: null });
+    actor.send({ type: "RESTORE_RESUME_DRAFT", code: "// earlier draft", assisted: true });
+    expect(stepId(actor)).toBe("S6");
+    expect(actor.getSnapshot().context.code.S6).toBeUndefined();
+    actor.send({ type: "GOTO", stepId: "S8" });
+    expect(snapshotOf(actor.getSnapshot())?.code).toBe("// earlier draft");
+    expect(actor.getSnapshot().context.tutorAssisted.S8).toBe(true);
+    actor.send({ type: "CODE", code: "// new edit" });
+    actor.send({ type: "RESTORE_RESUME_DRAFT", code: "// earlier draft", assisted: true });
+    expect(snapshotOf(actor.getSnapshot())?.code).toBe("// new edit");
+    expect(actor.getSnapshot().context.tutorAssisted.S8).toBe(false);
+    expect(calls.positions).toEqual([]);
+    expect(calls.attempts).toEqual([]);
+  });
+
+  test("reopening a completed lesson starts at step 1 while keeping every step clickable", () => {
+    const { deps } = fakeDeps();
+    const actor = createActor(lessonMachine, {
+      input: { lessonId: u01l01.id, target: 20, sessionId: null, deps },
+    }).start();
+    actor.send({ type: "LOADED", lesson: u01l01, resumeStep: null, reachedStep: "S8", splitPart: null });
+    expect(stepId(actor)).toBe("S1");
+    expect(actor.getSnapshot().context.index).toBe(0);
+    expect(actor.getSnapshot().context.furthest).toBe(7);
+    actor.send({ type: "GOTO", stepId: "S8" });
+    expect(stepId(actor)).toBe("S8");
+  });
+
+  test("review keeps the real resume point and cannot replace a reached Make with a quick sketch", () => {
+    const { actor, calls } = start(u01l01, { resume: "S8" });
+    actor.send({ type: "CODE", code: "// unfinished draft" });
+    actor.send({ type: "BACK" });
+    actor.send({ type: "BACK" });
+    actor.send({ type: "DISPUTED", stepId: "S6" });
+    actor.send({ type: "CONTINUE" });
+    expect(stepId(actor)).toBe("S7");
+    expect(calls.positions).toEqual([]);
+    actor.send({ type: "WRAP_UP" });
+    expect(actor.getSnapshot().matches({ active: "idle" })).toBe(true);
+    actor.send({ type: "FORWARD" });
+    expect(stepId(actor)).toBe("S8");
+    expect(snapshotOf(actor.getSnapshot())?.code).toBe("// unfinished draft");
+    expect(calls.quick).toEqual([]);
+  });
+
+  test("the split boundary and active checking constrain every review control", () => {
+    const split = start(sample, { target: 15, split: "A", resume: "S6" }).actor;
+    split.send({ type: "BACK" });
+    split.send({ type: "FORWARD" });
+    split.send({ type: "CONTINUE" });
+    expect(split.getSnapshot().matches({ active: "idle" })).toBe(true);
+    const { actor } = start(sample, { target: 15, split: "B" });
+    actor.send({ type: "BACK" });
+    actor.send({ type: "GOTO", stepId: "S1" });
+    expect(stepId(actor)).toBe("S7");
+    const waiting = start(u01l01, { resume: "S6" }).actor;
+    waiting.send({ type: "CHECK" });
+    for (const type of ["BACK", "FORWARD", "CONTINUE"] as const) waiting.send({ type });
+    waiting.send({ type: "GOTO", stepId: "S4" });
+    expect(stepId(waiting)).toBe("S6");
+    expect(waiting.getSnapshot().matches({ active: "grading" })).toBe(true);
+  });
+
+  test("a session asking to wrap during review returns to the real step first", () => {
+    const { actor, calls } = start(u01l01, { resume: "S6" });
+    actor.send({ type: "BACK" });
+    actor.send({ type: "WRAP_UP" });
+    expect(actor.getSnapshot().matches("wrapping")).toBe(true);
+    expect(calls.positions).toEqual([{ stepId: "S6", wrapped: true }]);
+    actor.send({ type: "CANCEL_WRAP" });
+    expect(stepId(actor)).toBe("S6");
+  });
+
   test("earlier steps can be revisited and the learner returns to the furthest one", () => {
     const { actor } = start(u01l01, { resume: "S3" });
     actor.send({ type: "CONTINUE" });
@@ -291,6 +369,77 @@ describe("revisits, the editor and the tutor's card", () => {
     expect(snapshotOf(actor.getSnapshot())?.code).toBe(
       'setcpm(80/4)\n\ndrums: s("bd sd bd sd")\nhats: s("hh*8")',
     );
+  });
+});
+
+describe("Editable lesson verdicts", () => {
+  for (const during of [false, true])
+    test(`an unsaved answer uses the right recovery action after editing ${during ? "during" : "after"} posting`, async () => {
+      const { actor } = start(u01l01, { resume: "S6", failAttempt: true });
+      const code = "// checked";
+      actor.send({ type: "CODE", code });
+      submit(actor, u01l01, "S6", "fail", { code });
+      if (!during) await waitFor(actor, (s) => s.matches({ active: "idle" }));
+      actor.send({ type: "CODE", code: "// changed" });
+      await waitFor(actor, (s) => s.matches({ active: "idle" }));
+      const current = actor.getSnapshot().context;
+      expect(current.notice).toContain("could not save");
+      expect(current.notice).not.toContain("Try again");
+      expect(current.attemptKeys.S6).toBeDefined();
+    });
+  for (const status of ["fail", "pass", "error"] as const) {
+    test(`a real edit drops the old ${status} markers, never its recorded grade`, async () => {
+      const { actor, calls } = start(u01l01, { resume: "S6" });
+      const code = "// before";
+      actor.send({ type: "CODE", code });
+      submit(actor, u01l01, "S6", status, { code });
+      await waitFor(actor, (s) => s.matches({ active: "idle" }));
+      const before = actor.getSnapshot().context.states.S6;
+      actor.send({ type: "CODE", code });
+      expect(actor.getSnapshot().context.results.S6?.status).toBe(status);
+      actor.send({ type: "CODE", code: "// revised" });
+      expect(actor.getSnapshot().matches({ active: { idle: "answering" } })).toBe(true);
+      expect(actor.getSnapshot().context.results.S6).toBeNull();
+      expect(actor.getSnapshot().context.states.S6).toBe(before);
+      expect(calls.attempts).toHaveLength(status === "error" ? 0 : 1);
+      actor.send({ type: "CONTINUE" });
+      expect(stepId(actor)).toBe(status === "pass" ? "S7" : "S6");
+    });
+  }
+  test("editing while a card is being graded never attaches its result to a later draft", async () => {
+    const { actor, calls } = start(u01l01, { resume: "S6" });
+    const code = "// offered";
+    actor.send({ type: "APPLY_CARD", code, cardId: "test-card" });
+    actor.send({ type: "CHECK" });
+    actor.send({ type: "CODE", code: "// handwritten" });
+    actor.send({
+      type: "SUBMIT",
+      response: { code },
+      result: result("fail"),
+      extraReplays: 0,
+      exercise: exOf(u01l01, "S6"),
+      seriesNo: 0,
+      params: {},
+    });
+    await waitFor(actor, (s) => s.matches({ active: "idle" }));
+    const now = actor.getSnapshot().context;
+    expect(now.results.S6).toBeNull();
+    expect(now.code.S6).toBe("// handwritten");
+    expect(now.tutorAssisted.S6).toBe(false);
+    expect(calls.attempts).toHaveLength(1);
+    expect(calls.attempts[0]).toMatchObject({ tutorAssisted: true, response: { code } });
+  });
+  test("changes during posting cannot restore marks from an earlier version", async () => {
+    const { actor, calls } = start(u01l01, { resume: "S6" });
+    const code = "// original";
+    actor.send({ type: "CODE", code });
+    submit(actor, u01l01, "S6", "pass", { code });
+    expect(actor.getSnapshot().matches({ active: "posting" })).toBe(true);
+    actor.send({ type: "APPLY_CARD", code: "// next", cardId: "another" });
+    await waitFor(actor, (s) => s.matches({ active: "idle" }));
+    expect(actor.getSnapshot().context.results.S6).toBeNull();
+    expect(actor.getSnapshot().context.states.S6?.passed).toBe(true);
+    expect(calls.attempts).toHaveLength(1);
   });
 });
 
@@ -344,6 +493,30 @@ describe("Wrap up and the 15-minute split", () => {
 });
 
 describe("the Make", () => {
+  for (const edit of ["CODE", "APPLY_CARD"] as const) {
+    test(`${edit} invalidates the previous Make check and Play before an immediate save`, async () => {
+      const { actor, calls } = start(u01l01, { resume: "S8" });
+      const first = 'drums: s("bd sd bd sd")';
+      const last = 'drums: s("bd sd bd")';
+      actor.send({ type: "CODE", code: first });
+      actor.send({ type: "LOCAL_RESULT", stepId: "S8", result: result("pass") });
+      actor.send({ type: "DONE", stepId: "S8" });
+      actor.send({ type: "CODE", code: first });
+      expect(actor.getSnapshot().context.done.S8).toBe(true);
+      expect(actor.getSnapshot().context.results.S8?.status).toBe("pass");
+      actor.send(edit === "CODE" ? { type: edit, code: last } : { type: edit, code: last, cardId: "c1" });
+      expect(actor.getSnapshot().context.done.S8).toBe(false);
+      expect(actor.getSnapshot().context.results.S8).toBeNull();
+      actor.send({ type: "SAVE_MAKE", code: last, title: "Heartbeat" });
+      await waitFor(actor, (s) => s.matches("complete"));
+      expect(calls.finish[0]).toMatchObject({
+        code: last,
+        result: null,
+        tutorAssisted: edit === "APPLY_CARD",
+      });
+    });
+  }
+
   test("Save sketch finishes the lesson with the Make's code and last check", async () => {
     const { actor, calls } = start(u01l01, { resume: "S8" });
     expect(snapshotOf(actor.getSnapshot())?.status).toBe("make");

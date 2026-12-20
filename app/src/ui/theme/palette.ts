@@ -51,13 +51,13 @@ export const NEUTRAL: Record<ThemeName, Swatch> = {
 export type HarmonicFn = "T" | "PD" | "D";
 export const FUNCTION_DEGREE: Record<HarmonicFn, BaseDegree> = { T: 1, PD: 4, D: 5 };
 
-/** Layers, drum parts and tracks — never pitches. */
-export const PARTS_PALETTE = ["#8C6A4F", "#6F7D5C", "#5E6F86", "#8A6A86", "#9A7B3F", "#5F8077"] as const;
+/** Layers, drum parts and tracks — never pitches. Each holds ≥ 4.5:1 against `#FFFFFF` (WCAG AA) and ≥ 3:1 on Bark. */
+export const PARTS_PALETTE = ["#8C6A4F", "#627150", "#5E6F86", "#8A6A86", "#856830", "#51756B"] as const;
 
 /**
  * A unit song's part colours (app/src/song/part-tones.ts picks one per part): ten hues, so a song's parts, ten at
  * most, never share a colour: PARTS_PALETTE's six, then brick, green, indigo and rose. Two differ from the palette's
- * greys: the teal is bluer and stronger (PARTS_PALETTE has #5F8077), and the green is stronger (it was #4E8259), because
+ * greys: the teal is bluer and stronger (PARTS_PALETTE has #51756B), and the green is stronger (it was #4E8259), because
  * olive, teal and green read as one colour where a song draws the snare, percussion and vocal rows together (U07).
  * Each holds 3:1 as a fill on the card surface in both themes (WCAG 1.4.11).
  */
@@ -155,10 +155,14 @@ function isLightColour(hex: string): boolean {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.5;
 }
 
+function hatchStroke(label: string): string {
+  // The hatch moves away from the label's colour, so the text keeps its contrast where it crosses a stroke.
+  return isLightColour(label) ? "rgba(0,0,0,0.28)" : "rgba(255,255,255,0.38)";
+}
+
 export function degreeBackgroundCss(style: DegreeStyle): string {
   if (style.hatchAngle === null) return style.fill;
-  // The hatch moves away from the label's colour, so the text keeps its contrast where it crosses a stroke.
-  const line = isLightColour(style.label) ? "rgba(0,0,0,0.28)" : "rgba(255,255,255,0.38)";
+  const line = hatchStroke(style.label);
   const { spacing, width } = HATCH;
   // CSS gradient angles run clockwise from "to top"; 45° in screen terms is a "/" stroke for ♭.
   const angle = style.hatchAngle === HATCH.flatAngle ? 45 : -45;
@@ -174,11 +178,11 @@ const patternCache = new Map<string, CanvasPattern>();
 
 /**
  * A fill for canvas renderers: a colour string for diatonic degrees, a hatched `CanvasPattern` for altered
- * ones (built once per colour and angle, on an OffscreenCanvas).
+ * ones (built once per colour, label contrast and angle, on an OffscreenCanvas).
  */
 export function degreeCanvasFill(style: DegreeStyle, host: PatternHost): string | CanvasPattern {
   if (style.hatchAngle === null || typeof OffscreenCanvas === "undefined") return style.fill;
-  const key = `${style.fill}|${style.hatchAngle}`;
+  const key = `${style.fill}|${style.label}|${style.hatchAngle}`;
   const cached = patternCache.get(key);
   if (cached) return cached;
   const size = HATCH.spacing * 2;
@@ -187,7 +191,7 @@ export function degreeCanvasFill(style: DegreeStyle, host: PatternHost): string 
   if (!g) return style.fill;
   g.fillStyle = style.fill;
   g.fillRect(0, 0, size, size);
-  g.strokeStyle = "rgba(0,0,0,0.28)";
+  g.strokeStyle = hatchStroke(style.label);
   g.lineWidth = HATCH.width;
   g.beginPath();
   if (style.hatchAngle === HATCH.flatAngle) {

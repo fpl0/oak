@@ -183,6 +183,24 @@ describe("control-set (U02.L08 `.room()`, and the A1 Makes)", () => {
     );
     await passes(env, ['setcpm(90/4)\nbass: note("c2*4").s("sawtooth").lpf(300).lpenv(-3)'], 1);
   });
+  test("a filter must move on the same part, including after the engine clamps both ends of the sweep", async () => {
+    const env = custom("control-set", { control: "lpenv", not: 0 });
+    const riff = 'mel: note("a3 g3*2").s("square")';
+    const bass = 'bass: note("d2*2").s("sawtooth").lpf(640)';
+    await failsWith(env, `${bass}\n${riff}.lpenv(2)`, /there is no filter/, 1);
+    for (const hz of [0, -20, 20000, 38000])
+      await failsWith(env, `${bass}\n${riff}.lpf(${hz}).lpenv(2)`, /cutoff.*cannot move/, 1);
+    await passes(
+      env,
+      [
+        `${bass}.lpenv(-2)\n${riff}`,
+        `${bass}\n${riff}.lpf(640).lpenv(2)`,
+        `${bass}\n${riff}.lpf(22000).fanchor(1).lpenv(3)`,
+        `${bass}\n${riff}.lpf("<20000 420>").lpenv(3)`,
+      ],
+      2,
+    );
+  });
 });
 
 describe("parts-enter (U09.L05 an intro that brings the parts in)", () => {
@@ -238,6 +256,16 @@ describe("parts-enter (U09.L05 an intro that brings the parts in)", () => {
 describe("motif-reuse with `loopRepeats: N` (U07.L10, U07.CP)", () => {
   const hook = { rule: "motif-reuse", track: "@melody", minRatio: 0.5, shape: "either", loopRepeats: 4 };
   const mel = (p: string) => `setcpm(100/4)\nmel: n("${p}").scale("C4:major").s("piano")`;
+  test("the player gives the shortest period separately from the bars heard", async () => {
+    const code = mel("<[2 0 4 1] [3 ~ 1 ~]>");
+    const n = await strudel(code, 16);
+    const ctx = { meter: "4/4", key: C, params: {}, code, bars: 16, totalBars: 2 } as const;
+    expect(evalRule(rule(hook), n, ctx).ok).toBe(true);
+    expect(evalRule(rule({ ...hook, loopRepeats: undefined }), n, ctx).ok).toBe(false);
+    const arranged = code.replace('n("', 'arrange([2, n("').replace('")', '")])');
+    expect(evalRule(rule(hook), n, { ...ctx, code: arranged }).ok).toBe(false);
+  });
+
   test("a two-bar hook played twice comes back; a one-bar loop does not", async () => {
     await passes(
       hook,
@@ -300,7 +328,7 @@ describe("plain words for counts", () => {
     const one = 'setcpm(90/4)\nmel: note("c4 e4").s("piano")';
     expect((await run({ rule: "bars", min: 4 }, one, 1)).detail).toBe("1 bar; the brief asks for at least 4");
     expect((await run({ rule: "tracks", min: 2, roles: ["melody"] }, one, 1)).detail).toBe(
-      "1 melody part; at least 2",
+      "1 melody part playing. Use at least 2.",
     );
   });
 });

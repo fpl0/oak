@@ -67,14 +67,14 @@ const HOOK_RIFF = code(
 // --- the groove in nine --------------------------------------------------------------------------------
 
 /**
- * A minor: i7 then iv7; 2+2+2+3, kick and snare taking turns on the group starts. S3 reads it, so the drums are one
+ * A minor: i7 then iv7. Compare 2+2+2+3 and 3+3+3 over nine even eighths. S3 reads the drums as one
  * string with one step per eighth. Only the S3 exercise declares `meter: "9/8i"`, so the groove lives in its code
  * (a step `example` is linted in the lesson's 7/8 and cannot carry a 9/8i tempo line).
  */
 const NINE_GROOVE = nine(
-  'drums: s("bd ~ sd ~ bd ~ sd ~ ~")',
-  'hats: s("hh*9").velocity("1 .5 1 .5 1 .5 1 .5 .5").gain(.5)',
-  'bass: n("<0 3>").struct("x ~ x ~ x ~ x ~ ~").scale("A1:minor").s("fingerbass")',
+  'drums: s("<[bd ~ sd ~ bd ~ sd ~ ~] [bd ~ ~ sd ~ ~ bd ~ ~]>")',
+  'hats: s("hh*9").gain(.32)',
+  'bass: n("<0 3>").struct("<[x ~ x ~ x ~ x ~ ~] [x ~ ~ x ~ ~ x ~ ~]>").scale("A1:minor").s("fingerbass")',
   'chords: chord("<Am7 Dm7>").voicing().struct("x ~ ~ ~ ~ ~ x ~ ~").s("rhodes").gain(.5)',
 );
 
@@ -201,20 +201,19 @@ const KICK_NINE: RubricRule = {
 // --- S6: the Make ---------------------------------------------------------------------------------------
 
 const MAKE_HATS = 'hats: s("hh*7").gain(.4)';
-const MAKE_BASS = bass7("x ~ x ~ x ~ x");
+const MAKE_BASS = bass7("x ~ x ~ x ~ ~");
 const MAKE_CHORDS = 'chords: chord("<Am7 F^7>").voicing().s("rhodes").gain(.5)';
 /** The starter: a kick on every other eighth, so the bar groups 2+2+2+1. */
-const MAKE_STARTER = code('kick: s("bd ~ bd ~ bd ~ bd")', MAKE_HATS, MAKE_BASS, MAKE_CHORDS);
+const MAKE_STARTER = code('kick: s("bd ~ bd ~ bd ~ bd")', MAKE_HATS, bass7("x ~ ~ ~ ~ ~ ~"), MAKE_CHORDS);
 const make = (...drums: string[]) => code(...drums, MAKE_HATS, MAKE_BASS, MAKE_CHORDS);
 const GROUPS_2_2_3: RubricRule = {
   id: "accents-two-two-three",
-  label:
-    "A kick or snare on eighths 1, 3 and 5 of every bar, where the groups of 2+2+3 start, and no kick or snare inside a group",
+  label: "Drums and bass accent eighths 1, 3 and 5 in each bar and leave the other eighths light",
   required: true,
   skills: ["R16"],
   rule: "custom",
   fn: "grouping-accents",
-  params: { track: "@drums", groups: ["2", "2", "3"], minRatio: 1 },
+  params: { track: "@drums", groups: ["2", "2", "3"], minRatio: 1, withBass: true },
 };
 
 const NONE = { roll: false, staff: false, keyboard: false } as const;
@@ -222,7 +221,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "R2.L02",
-  version: 3,
+  version: 7,
   title: "Odd Grooves",
   objective:
     "I can hear how a groove in 7/8 or 9/8 is grouped, and write grooves in both with the long group last.",
@@ -245,13 +244,15 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "short-short-long",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "A groove in seven at 240 eighth notes a minute, then the same groove with a clav riff on top. Count along with the captions. Notice whether each bar marches, or whether its end tips you forward into the next.",
+          "Count seven eighths at a steady speed. Where do the louder hats land? When the clav joins in, listen for a note between accents.",
         skills: [{ skill: "R16", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Tap the three accents against seven even eighths. Which gap is longest? Sing the clav riff and find the extra note that leads to the next bar.",
         items: [
           {
             code: HOOK,
@@ -311,24 +312,24 @@ export default defineLesson({
     {
       id: "S3",
       kind: "investigate",
-      title: "A bar of nine",
+      title: "Two ways to count nine",
       minutes: 1,
-      ui: { panels: ROLL, rollLabels: "none", band: false },
+      ui: { panels: ROLL, rollLabels: "none", band: false, loopBars: 2 },
       exercise: {
         kind: "run-investigate",
         id: "read-a-bar-of-nine",
-        version: 1,
+        version: 2,
         role: "practice",
         meter: "9/8i",
         prompt:
-          "Now nine, at the same 240 eighth notes a minute. Run it and read one bar on the roll and in the code: the drum string has one step per eighth note, and the tempo line divides 240 by the eighths in a bar. Then answer: how many eighths one bar holds, and how the drums group them.",
+          "Keep the hats steady at 240 eighths a minute. Compare the drum hits in the two bars. In which bar are all the gaps equal? Answer for bar 1.",
         skills: [{ skill: "R16", w: 1 }],
         feedbackText: {
           "investigate.wrong":
-            "Not quite. Count the steps of the drum string, then count the steps from each drum hit to the next.",
+            "Count the steps in the first pair of brackets. From each drum hit, count up to the next hit or the bar line.",
         },
         hints: ladder(
-          "Count the steps of the drum string: one step is one eighth.",
+          "Look at the first bar of the drum string. One step is one eighth.",
           "One step is one eighth note. A group runs from one drum hit to the step before the next.",
           "Write the gaps between the hits as numbers, the last one up to the bar line, and read them in order.",
         ),
@@ -338,7 +339,7 @@ export default defineLesson({
           { q: "number", prompt: "How many eighth notes are in one bar?", correct: 9 },
           {
             q: "choice",
-            prompt: "How do the drums group them?",
+            prompt: "How do the drums group those eighths in bar 1?",
             options: [
               { id: "2+2+2+3", label: "2+2+2+3" },
               { id: "3+3+3", label: "3+3+3" },
@@ -496,31 +497,17 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "your-groove-in-seven",
-        version: 1,
+        version: 2,
         role: "practice",
         title: "Groove in seven",
         prompt:
-          "Group your bar of seven 2+2+3: short, short, long. The starter's kick hits every other eighth, so the bar ends on a group of one. Required: a kick or snare on each group start, and none inside a group; quiet hi-hats are free. Also on the checklist: the bass on the group starts, and a clav riff on top.",
+          "Make the drums and bass say short, short, long together. Count 2+2+3 over the hats. Change the kick pattern and the bass `.struct()` so each accents only the group starts. Try giving one drum accent to the snare or playing a clav riff on top.",
         skills: [{ skill: "R16", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [4, 8],
         saveAs: "sketch",
         rubric: [
           GROUPS_2_2_3,
-          {
-            id: "bass-on-the-groups",
-            label: "The bass plays on eighths 1, 3 and 5 of every bar",
-            required: false,
-            skills: ["R16"],
-            rule: "onsets",
-            track: "bass",
-            contains: [
-              [0, 1],
-              [2, 7],
-              [4, 7],
-            ],
-            perBar: true,
-          },
           {
             id: "a-riff-on-top",
             label: "A clav plays",
@@ -530,12 +517,10 @@ export default defineLesson({
             contains: ["snd.clav"],
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
         hints: ladder(
           "Count the hi-hat from 1 and mark where each group of 2+2+3 begins.",
-          "The drum strings have seven steps, one per eighth. A kick or a snare goes on the first step of each group; every other loud hit has to go.",
-          "Of the starter's four kicks, three already sit where a group starts. One of them is inside the long group.",
+          "Write one slot per eighth. A kick or snare starts each group. Mark the same slots with `x` in the bass.",
+          "Three of the four kicks start groups. Leave space after the third. The bass already has the first `x` and needs two more.",
         ),
         tests: [
           {
@@ -545,9 +530,27 @@ export default defineLesson({
             feedback: ["rubric.unmet"],
           },
           {
-            name: "minimal: the kick on 2+2+3",
+            name: "minimal: kick and bass on 2+2+3",
             response: { code: make('kick: s("bd ~ bd ~ bd ~ ~")') },
             expect: "pass",
+          },
+          {
+            name: "kick corrected but the bass still only plays on one",
+            response: { code: MAKE_STARTER.replace("bd ~ bd ~ bd ~ bd", "bd ~ bd ~ bd ~ ~") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the bass splits the long group with an extra attack on seven",
+            response: { code: code(KICK_7, SNARE_7, MAKE_HATS, bass7("x ~ x ~ x ~ x")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the bass sits out",
+            response: { code: code(KICK_7, SNARE_7, MAKE_HATS, MAKE_CHORDS) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
           },
           {
             name: "kick and snare taking turns, as in the opening groove",
@@ -588,7 +591,7 @@ export default defineLesson({
                 KICK_7,
                 SNARE_7,
                 HATS_7,
-                bass7("x ~ x ~ x ~ x"),
+                bass7("x ~ x ~ x ~ ~"),
                 chords7("x ~ ~ ~ x ~ ~"),
                 'mel: n("<[4 ~ 2 ~ 4 3 2] [0 ~ 2 ~ 4@3]>").scale("A4:minor").s("piano")',
               ),

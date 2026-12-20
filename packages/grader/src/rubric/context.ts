@@ -9,10 +9,14 @@ export interface RubricContext extends NormalizeContext {
   bars?: number;
   /** The `arrange()` total from the AST, else `periodOf` (contracts §6.4); `null` when unknown. */
   totalBars?: number | null;
+  /** Read broken chords bar by bar on a brief that grades the sounding notes. */
+  brokenBars?: boolean;
   /** Maps code to toolbox IDs (`toolsUsed` of the lint). Without it `uses` falls back to a source scan. */
   toolsUsed?: (code: string) => { id: string }[];
   /** A toolbox entry's code form, so details name a tool as it is written (`toolText`). */
   toolCode?: (id: string) => string | null;
+  /** Pitched sounds registered by the loaded toolbox, when available. */
+  pitchedSounds?: ReadonlySet<string>;
   /** For `range: 'learner-voice'`. */
   profile?: LearnerProfile;
   /** Evaluated reference for a `matches` rule; the grade pipeline evaluates it before the rubric runs. */

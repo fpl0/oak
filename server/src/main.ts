@@ -7,7 +7,11 @@ import { MAX_BINARY_BYTES } from "./routes/define.ts";
 import { namedToolbox, serverGraderHosts } from "./seams.ts";
 import { Secrets } from "./secrets.ts";
 
+const exitOnStdinEof =
+  process.argv.includes("--exit-on-stdin-eof") || process.env.OAK_EXIT_ON_STDIN_EOF === "1";
 const config = loadConfig();
+delete process.env.OAK_BOOT_TOKEN;
+delete process.env.OAK_EXIT_ON_STDIN_EOF;
 const log = (msg: string) => console.error(`[oak] ${msg}`);
 // The API key is read, and deleted from the environment, before any worker or child starts (§11.5).
 const secrets = new Secrets(config.secretsDir, { env: process.env, rootDir: config.rootDir });
@@ -34,10 +38,21 @@ log(
   `listening on http://${bun.hostname}:${bun.port}${config.dev ? " (dev)" : ""}; data in ${config.dataDir}`,
 );
 
+let stopping = false;
 const stop = async () => {
-  await bun.stop();
-  await server.close();
+  if (stopping) return;
+  stopping = true;
+  try {
+    await bun.stop(true);
+  } finally {
+    await server.close();
+  }
   process.exit(0);
 };
-process.on("SIGINT", stop);
-process.on("SIGTERM", stop);
+process.on("SIGINT", () => void stop());
+process.on("SIGTERM", () => void stop());
+if (exitOnStdinEof) {
+  process.stdin.resume();
+  process.stdin.once("end", () => void stop());
+  process.stdin.once("close", () => void stop());
+}

@@ -65,6 +65,13 @@ describe("clefs per track", () => {
     const events = tracksOf([...ev("E5:2 D5:2", "s"), ...ev("C5:2 B4:2", "a")]);
     expect(buildScore(input(events)).staves.map((s) => `${s.id}:${s.clef}`)).toEqual(["S1:treble"]);
   });
+  test("treble-register track named b: stays on treble clef instead of being forced to bass", () => {
+    expect(clefOfTrack("b", [60, 64, 67])).toBe("treble");
+    expect(clefOfTrack("b", [58, 64, 67])).toBe("treble");
+    expect(clefOfTrack("b", [48, 52, 55])).toBe("bass");
+    const duet = tracksOf([...ev("C5:2 B4:2", "a"), ...ev("E4:2 D4:2", "b")]);
+    expect(buildScore(input(duet)).staves.map((s) => `${s.id}:${s.clef}`)).toEqual(["S1:treble"]);
+  });
   test("trackClefs decides a single auto staff and a grand staff", () => {
     const one = buildScore(input(ev("G3:4 C4:4 E4:4 G4:4", "pad"), { trackClefs: { pad: "bass" } }));
     expect(one.staves.map((s) => s.clef)).toEqual(["bass"]);
@@ -82,6 +89,14 @@ describe("clefs per track", () => {
       "C5",
       "E4",
     ]);
+  });
+  test("auto: single-track mid-register piano voicing below E3 and above F4 switches to grand staff", () => {
+    // C3 (48) to G4 (67): span is 19 <= 24, but spans below E3 (52) and above F4 (65) → grand staff.
+    const wide = buildScore(input(ev("[C3,G3,E4,G4]:1", "piano")));
+    expect(wide.staves.map((s) => `${s.id}:${s.clef}`)).toEqual(["RH:treble", "LH:bass"]);
+    // E3 (52) to F4 (65): stays within the single-staff threshold.
+    const narrow = buildScore(input(ev("[E3,B3,F4]:1", "piano")));
+    expect(narrow.staves.map((s) => s.id)).toEqual(["S1"]);
   });
 });
 
@@ -151,11 +166,52 @@ describe("accidentals", () => {
     expect(abcOf("Bb4:4 B5:4 B5:4 B4:4", C)).toContain(
       "_B4 !class=oak-e1!=b4 !class=oak-e2!b4 !class=oak-e3!=B4",
     );
+    // Same-bar cancellation followed by another-octave alteration triggers a courtesy natural on return.
+    expect(abcOf("F#4:4 F4:4 F#5:4 F4:4", C)).toContain(
+      "^F4 !class=oak-e1!=F4 !class=oak-e2!^f4 !class=oak-e3!=F4",
+    );
+    // A subsequent same-octave natural immediately after the courtesy does not repeat the sign.
+    expect(abcOf("F#4:8 F4:8 F#5:4 F4:4 F4:4", C)).toContain(
+      "^F2!class=oak-e1!=F2 !class=oak-e2!^f4 !class=oak-e3!=F4 !class=oak-e4!F4",
+    );
   });
   test("a note tied over the bar line is not restated; the next one is", () => {
     expect(abcOf("r:2 F#4:2~ | F#4:4 F#4:4 F4:2", C, 2)).toContain(
       "^F8- | !class=oak-e0!F4 !class=oak-e1!^F4 !class=oak-e2!=F8",
     );
+  });
+  test("a full-measure cross-bar tie preserves carried accidental state and cross-octave courtesy", () => {
+    // Full-measure tie in bar 2 keeps F#4 carried so bar 3 prints a courtesy natural =F16.
+    expect(abcOf("r:2 F#4:2~ | F#4:1 | F4:1", C, 3)).toContain(
+      "^F8- | !class=oak-e0!F16 | !class=oak-e1!=F16",
+    );
+    // Cross-bar tie in bar 2 triggers a courtesy natural on F5 in another octave of the same bar.
+    expect(abcOf("r:2 F#4:2~ | F#4:2 F5:2", C, 2)).toContain("^F8- | !class=oak-e0!F8 !class=oak-e1!=f8");
+  });
+  test("a cross-bar tie at a system break restates its accidental when altered against the signature", () => {
+    const res = notate(
+      input(ev("C4:1 | C4:1 | C4:1 | r:2 F#4:2~ | F#4:2 r:2"), { key: C, bars: 5, staff: "treble" }),
+      { barsPerLine: 4 },
+    );
+    const lines = res.abc.abc.split("\n");
+    expect(lines.at(-3)).toContain("^F8- |");
+    expect(lines.at(-2)).toBe("!class=oak-e3!^F8 z8 |]");
+    // Diatonic tied pitch at a system break is NOT restated.
+    const diatonic = notate(
+      input(ev("C4:1 | C4:1 | C4:1 | r:2 F#4:2~ | F#4:2 r:2"), { key: G, bars: 5, staff: "treble" }),
+      { barsPerLine: 4 },
+    );
+    expect(diatonic.abc.abc.split("\n").at(-2)).toBe("!class=oak-e3!F8 z8 |]");
+  });
+  test("an intra-bar tied continuation in a two-voice staff never prints a spurious accidental", () => {
+    // Voice 0 strikes F#4 on beat 2; Voice 1 holds F#4 from beat 1.5 tied across beat 2 to beat 2.5.
+    const v0 = parseNoteList("r:4 F#4:4 r:2").map((e) => ({ ...e, track: "a" }));
+    const v1 = parseNoteList("r:8 F#4:4 r:8 r:2").map((e) => ({ ...e, track: "b" }));
+    const res = notate(input([...v0, ...v1], { key: C, bars: 1, staff: "treble" }));
+    expect(res.score.staves).toHaveLength(1);
+    expect(res.score.staves[0]?.voices).toHaveLength(2);
+    const v1Line = res.abc.abc.split("\n").find((l) => l.includes("z2 !class="));
+    expect(v1Line).toBe("z2 !class=oak-e0!^F2- !class=oak-e0!F2 z2 z8 |]");
   });
   test("theoretical keys get an explicit signature and a warning; real keys do not", () => {
     const gs = notate(input(ev("G#4:1"), { key: { tonic: "G#", mode: "major" }, staff: "treble" }));
@@ -374,5 +430,14 @@ describe("the final barline", () => {
     const page = toAbc(score, { finalBar: false }).abc;
     expect(page).not.toContain("|]");
     expect(page.match(/\|/g)?.length).toBe(2);
+  });
+});
+
+describe("simultaneous chord conflicting accidentals", () => {
+  test("emits explicit accidentals on both pitches when a chord mixes alterations of the same letter", () => {
+    const crossOct = buildScore(input(ev("[F4,F#5]:1")));
+    expect(toAbc(crossOct).abc).toContain("[=F^f]");
+    const sameOct = buildScore(input(ev("[F4,F#4]:1")));
+    expect(toAbc(sameOct).abc).toContain("[=F^F]");
   });
 });

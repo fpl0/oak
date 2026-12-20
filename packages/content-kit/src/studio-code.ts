@@ -216,6 +216,20 @@ export function constDecls(code: string): ConstDecl[] {
   return out;
 }
 
+/** All exact identifier occurrences in executable text, including declarations.
+ * Offsets let an editor prove the only consumers of a named pattern are
+ * the section slots it plans to change. Comments and strings cannot be uses. */
+export function identifierOffsets(code: string): Map<string, number[]> {
+  const result = new Map<string, number[]>();
+  const visible = masked(code, scan(code));
+  for (const token of visible.matchAll(/[A-Za-z_$][\w$]*/g)) {
+    const offsets = result.get(token[0]) ?? [];
+    offsets.push(token.index);
+    result.set(token[0], offsets);
+  }
+  return result;
+}
+
 /** Identifiers read as values in `text` (masked): property names after `.` are not. */
 function identifiersIn(text: string): Set<string> {
   const out = new Set<string>();

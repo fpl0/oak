@@ -231,12 +231,19 @@ export class UnlocksService {
 
   #started(sessionId: string): boolean {
     if (this.gates.sessionDone(sessionId)) return true;
-    const m = /^(.+)\.S\d+$/.exec(sessionId);
-    if (m !== null)
+    const m = /^(.+)\.S(\d+)$/.exec(sessionId);
+    if (m !== null) {
+      const capId = m[1] as string;
+      const n = Number(m[2]);
+      const sessions = this.ctx.repos.capstones.get(capId)?.sessions ?? [];
+      const reached = sessions.some((s) => {
+        const k = /\.S(\d+)$/.exec(s);
+        return k !== null && Number(k[1]) >= n;
+      });
       return (
-        (this.ctx.repos.capstones.get(m[1] as string)?.sessions.length ?? 0) > 0 ||
-        this.#sessionStarted(sessionId)
+        reached || this.ctx.repos.capstoneSessions.get(sessionId) !== null || this.#sessionStarted(sessionId)
       );
+    }
     return this.#sessionStarted(sessionId);
   }
   #sessionStarted(mapItemId: string): boolean {

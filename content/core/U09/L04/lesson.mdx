@@ -1,41 +1,41 @@
 {/* U09.L04 The Energy Curve: prose only, one <Step> per step of lesson.ts. Code lives in lesson.ts. */}
 
 <Step id="S1">
-In Verse & Chorus the chorus lifted because it changed at once: new chords, a higher tune, a tambourine. Many records prepare that moment instead, over a few bars. Hear the same verse and chorus twice, first back to back, then with four bars between them.
+Imagine cueing the chorus. When would you bring the singer in?
 
 <Example id="hook" views="code,roll" autoplay />
 
-<OnPass>The second. Its four extra bars keep getting busier and louder, so you feel something coming, and the chorus arrives as the release of that wait.</OnPass>
+<OnPass>Loop 1 goes straight to the chorus. Loop 2 adds four bars before it. Listen for the hats getting busier and louder as the tune approaches.</OnPass>
 </Step>
 
 <Step id="S2">
-Those four bars are drawn, not written note by note. A few new words in today's code are values that move smoothly over time instead of playing notes.
+Here `saw` supplies a changing number to `.gain()`. Imagine sliding a volume control from 0 to 1 and dropping it back to the start once a bar. `.range(.2, .9)` sets new low and high values. What will you hear if you slow that movement?
 
 <Predict exercise="read-the-curve" />
 </Step>
 
 <Step id="S3">
-Now take those middle four bars apart.
+Listen for the changes as the middle four bars pass.
 
 <Example id="four-bars-that-rise" views="code,roll" />
 
-<OnPass>Bars 5–8 thicken and climb: twice as many hats, getting louder, chords that swell and eight notes that walk up the scale, so bar 9 arrives with a jolt. A stretch where the energy rises into the next section is a **build-up**.</OnPass>
+<OnPass>The hats double in speed and get louder, the chords swell and a line climbs the scale. This rise in energy towards the next section is a **build-up**.</OnPass>
 </Step>
 
 <Step id="S4">
-The hats carry most of the rise. Here they sit at one level.
+Keep the hats at sixteen hits a bar. Make that steady rhythm grow in volume.
 
 <Editor exercise="make-the-hats-rise" />
 
-<OnPass>The hats now climb from .2 to .9 across the whole build: one `saw`, given its start and end by `.range()` and stretched over four bars by `.slow(4)`. That is a build-up you drew in one line.</OnPass>
+<OnPass>`saw.range(.2, .9).slow(4)` stretches one rise over four bars. Inside `.gain()` it changes the level of each hit. The rhythm stays put.</OnPass>
 </Step>
 
 <Step id="S5">
-A build only works if the next section keeps what it promised. Two versions of the same song.
+Listen under the tune. Can one part change the feel of the whole chorus?
 
 <Choice exercise="which-song-rises" />
 
-<OnPass>In card A the energy climbs through the build and the chorus stays up there: louder hats with open hats on beats 2 and 4, a bass on every beat, a tune. In card B it climbs, then falls back to where the verse was. How a song's intensity rises and falls from section to section, in loudness, in how many notes and parts play, in how high they sit, is its **energy curve**.</OnPass>
+<OnPass>Card A puts the bass on every beat. Card B gives each root a full bar. The way intensity rises and falls through a song is its **energy curve**. Which bass gives your chorus the lift or breathing room you want?</OnPass>
 </Step>
 
 <Step id="S6">
@@ -47,23 +47,23 @@ A curve can also play notes, once you cut it into steps.
 </Step>
 
 <Step id="S8">
-A build raises the energy by changing a part. Repeating a part unchanged does something else: it makes a listener believe it. Here `rand` plays the tune, a signal like `saw` that jumps instead of climbing.
+Chance can pick pitches for you. Listen for what you want to keep.
 
 <Example id="chance-then-again" views="code,roll" />
 
-<OnPass>The first loop wanders: no bar comes back, so nothing sticks. In the second the same eight notes return every bar, and as it comes round again they stop sounding like chance and start sounding like a hook someone chose. Repetition turns an accident into an idea.</OnPass>
+<OnPass>In Loop 1 the notes change each bar. In Loop 2 the first bar comes back eight times. Which bit would you keep as a hook?</OnPass>
 </Step>
 
 <Step id="S9">
-Chance made that bar. Keeping it is your choice, written down.
+Keep the first bar by writing its notes down. Remember that degree 1 starts at `0` in `n()`.
 
 <Editor exercise="freeze-the-bar" />
 
-<OnPass>The bar is yours now: fixed notes that play the same way every time, and you can change any one of them on purpose.</OnPass>
+<OnPass>Now change one note on purpose. Can you still hear the hook?</OnPass>
 </Step>
 
 <Step id="S7">
-The Band plays kick and snare; the chords, bass and hats are yours. Tools you already have keep a chorus up there: a bass on every beat, a hook on top, a fill in the build's last bar. Your songs could already change section; now they can rise into one.
+Your band plays kick and snare. Tap the rhythm you want in the chorus and work backwards. Which part could grow across the build to prepare that rhythm? Listen from bar 4 all the way through bar 9.
 
 <Make exercise="make-the-chorus-land" />
 

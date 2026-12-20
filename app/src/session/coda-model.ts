@@ -12,6 +12,8 @@ import type {
   Unlock,
 } from "@oak/api";
 import type { CanDoDef, ToolEntry } from "@oak/content-kit";
+import { distinctTheoryTags } from "../lib/theory-tags.ts";
+import { shownConcept } from "../toolbox/label.ts";
 import { levelName } from "./gym-day.ts";
 import type { BlockReport } from "./types.ts";
 
@@ -22,12 +24,14 @@ export interface CanDoChange {
   /** The status before today, `null` when this is the first evidence. */
   from: CanDoEntry["status"] | null;
   to: CanDoEntry["status"];
+  reviewCredit?: number;
 }
 
 export interface ToolCard {
   id: string;
   code: string;
   concept: string;
+  catalog?: ToolEntry["catalog"];
   kind: Unlock["kind"];
 }
 
@@ -56,30 +60,58 @@ export const LEVEL_LABEL: Record<SkillState["level"], string> = {
 
 /** Can-do changes today: the latest entry per statement; `from` is the status before the session started. */
 export function canDoChanges(
-  today: readonly CanDoEntry[],
+  today: Readonly<SessionSummary["canDo"]>,
   before: ReadonlyMap<string, CanDoEntry["status"]>,
   defs: readonly Pick<CanDoDef, "id" | "statement" | "area">[],
+  reviews: SessionSummary["hearingReviews"] = [],
 ): CanDoChange[] {
-  const latest = new Map<string, CanDoEntry>();
+  const latest = new Map<string, SessionSummary["canDo"][number]>();
   for (const e of today) {
     const prev = latest.get(e.candoId);
     if (!prev || prev.at <= e.at) latest.set(e.candoId, e);
   }
   const out: CanDoChange[] = [];
   for (const [id, e] of latest) {
-    const from = before.get(id) ?? null;
+    const from = before.get(id) ?? e.previous ?? null;
     if (from === e.status) continue;
     const def = defs.find((d) => d.id === id);
-    out.push({ candoId: id, statement: def?.statement ?? id, area: def?.area ?? "code", from, to: e.status });
+    if (def) out.push({ candoId: id, statement: def.statement, area: def.area, from, to: e.status });
+  }
+  for (const { candoId, credit } of reviews) {
+    const change = out.find((c) => c.candoId === candoId);
+    if (change) {
+      if (change.to === "fading") change.reviewCredit = credit;
+      continue;
+    }
+    const def = defs.find((d) => d.id === candoId);
+    if (def)
+      out.push({
+        candoId,
+        statement: def.statement,
+        area: def.area,
+        from: "fading",
+        to: "fading",
+        reviewCredit: credit,
+      });
   }
   return out;
 }
 
 /** The tools unlocked today, with their code form and the concept that justifies them. */
 export function toolCards(unlocks: readonly Unlock[], toolbox: readonly ToolEntry[]): ToolCard[] {
-  return unlocks.map((u) => {
+  return unlocks.flatMap((u) => {
     const t = toolbox.find((x) => x.id === u.itemId);
-    return { id: u.itemId, code: t?.code ?? u.itemId, concept: t?.concept ?? "", kind: u.kind };
+    return t
+      ? [
+          {
+            id: u.itemId,
+            code: t.code,
+            concept: shownConcept(t),
+            kind: u.kind,
+            ...(t.catalog ? { catalog: t.catalog } : {}),
+          },
+        ]
+      : [];
   });
 }
 
@@ -91,22 +123,41 @@ export function skillMoves(
 ): SkillMove[] {
   const out: SkillMove[] = [];
   for (const n of after) {
-    const from = before.get(n.skillId) ?? "new";
-    if (LEVEL_ORDER[n.level] > LEVEL_ORDER[from])
+    // Missing baseline data (e.g. the map did not load at session start)
+    // cannot show that a previously mastered skill has just been earned.
+    const from = before.get(n.skillId);
+    if (from && LEVEL_ORDER[n.level] > LEVEL_ORDER[from])
       out.push({ skillId: n.skillId, name: nameOf(n.skillId), from, to: n.level });
   }
   return out.sort((a, b) => LEVEL_ORDER[b.to] - LEVEL_ORDER[a.to] || a.name.localeCompare(b.name));
 }
 
-/** "Today you" in up to three short lines, from the session's own reports. */
+export function projectMasteryNote(moves: readonly SkillMove[]): string | null {
+  const mastered = moves.filter((m) => m.to === "mastered");
+  if (!mastered.length) return null;
+  return mastered.some((m) => m.skillId === "F05")
+    ? "Earlier pieces count too. Higher notes, busier parts or different chords can set sections apart even when the energy curve stays level."
+    : "Mastery draws on earlier sessions too. The project checklist shows what’s left for this piece.";
+}
+
+/** The day can include reviews from another tab. Older summaries only have local reports. */
 export function todayLines(
   reports: readonly BlockReport[],
   titleOf: (id: string) => string,
   sketches: number,
+  reviews?: SessionSummary["reviewsToday"],
 ): string[] {
   const lines: string[] = [];
-  const sets = reports.filter((r) => r.block === "warmup" && !r.skipped).length;
-  if (sets > 0) lines.push(`${sets} warm-up ${sets === 1 ? "set" : "sets"}`);
+  if (reviews) {
+    const { sets, facts } = reviews;
+    const parts = [];
+    if (sets > 0) parts.push(`${sets} review ${sets === 1 ? "set" : "sets"}`);
+    if (facts > 0) parts.push(`${facts} fact ${facts === 1 ? "card" : "cards"}`);
+    if (parts.length > 0) lines.push(`completed ${parts.join(" and ")}`);
+  } else {
+    const sets = reports.filter((r) => r.block === "warmup" && !r.skipped).length;
+    if (sets > 0) lines.push(`${sets} warm-up ${sets === 1 ? "set" : "sets"}`);
+  }
   const main = reports.find((r) => r.block === "new");
   if (main && main.block === "new") {
     const title = titleOf(main.itemId);
@@ -205,7 +256,8 @@ export function releaseOf(
   const version = revision ? fresh.at(-1) : fresh[0];
   if (!version) return null;
   const side = track.side === "Bside" ? "B-side" : `Side ${track.side}`;
-  return { track, version, place: `${side} · track ${track.trackNo}`, revision };
+  const place = track.shelved ? "On the Shelf" : `${side} · track ${track.trackNo}`;
+  return { track, version, place, revision };
 }
 
 /** "What you used" on a release: the version's theory tags, then the code tools it uses, without repeats. */
@@ -223,7 +275,7 @@ export function usedOnRelease(
     labels.add(t.label);
     out.push(t);
   }
-  return { theory: [...new Set(theoryTags)].slice(0, limit), tools: out.slice(0, limit) };
+  return { theory: distinctTheoryTags(theoryTags).slice(0, limit), tools: out.slice(0, limit) };
 }
 
 /**
@@ -232,7 +284,7 @@ export function usedOnRelease(
  * never reads as "C4:major").
  */
 export function codeShape(label: string): string {
-  return label.replace(/\((?:[^()]|\([^()]*\))*\)/g, "()");
+  return label.replace(/\((?:[^()]|\([^()]*\))*\)/g, "()").replace(/\(\)\s+\(\)$/, "()");
 }
 
 const BASIC_TOOL = /^tb\.(mini\.|label$|setcpm$|s$|s\.pitched$|note$|gain$)/;
@@ -371,12 +423,27 @@ export function albumCountLine(tracks: number): string | null {
 
 // --- Wave 6: the thing the learner can now do, said first (U12–U17: content/specs "The Coda says: you can now …") --
 
-/** "I can build the V of V and say where it resolves." → "You can now build the V of V and say where it resolves." */
-export function canNow(statement: string): string {
+/** Only two days of solid evidence on every named skill earn a claim of ability (§7.10). */
+export function canNow(
+  statement: string,
+  status: CanDoEntry["status"],
+  previous?: CanDoEntry["status"] | null,
+): string {
   const s = statement.trim();
-  if (/^I can now /.test(s)) return `You can now ${s.slice("I can now ".length)}`;
-  if (/^I can /.test(s)) return `You can now ${s.slice("I can ".length)}`;
-  return s;
+  const action = s.replace(/^I can (?:now )?/, "");
+  if (action === s) return s;
+  // "I" also names a chord. Change only first-person phrases used in the statements.
+  const lead =
+    status === "emerging"
+      ? "You’re learning to"
+      : status === "fading"
+        ? "Review how to"
+        : previous === "fading"
+          ? "You showed again that you can"
+          : previous === "solid" || previous === "strong"
+            ? "You can"
+            : "You can now";
+  return `${lead} ${action.replace(/\bI hear\b/g, "you hear").replace(/\bmy\b/g, "your")}`;
 }
 
 /** Song-level statements first: what the learner can write, then what they can hear and read. */
@@ -388,14 +455,14 @@ export interface CanNowLine {
 }
 
 /**
- * The line under the Coda's title on a day that finished a lesson or released a capstone: the can-do statements
- * whose source is that item (content/candos.ts), in the second person, at most two. It is said because the item was
- * completed today, graded steps and Make included; the ledger below keeps the status ("emerging", "solid") as
- * evidence arrives. Nothing is said for a lesson left part-way, a checkpoint, a gym day or a review day.
+ * The line under the Coda's title on a day that finished a lesson or released a capstone.
+ * Completion selects the source. Its ledger status at the end of the session determines the wording.
+ * A missing entry (such as a Quiet alternative without a sung take) earns no line.
  */
 export function canNowLines(
-  item: { id: string | null; completed: boolean },
+  item: { id: string | null; completed: boolean; previous?: ReadonlyMap<string, CanDoEntry["status"]> },
   defs: readonly Pick<CanDoDef, "id" | "statement" | "area" | "source">[],
+  statuses: ReadonlyMap<string, CanDoEntry["status"]>,
   limit = 2,
 ): CanNowLine[] {
   if (!item.id || !item.completed) return [];
@@ -405,11 +472,13 @@ export function canNowLines(
     return i < 0 ? CAN_NOW_AREAS.length : i;
   };
   return defs
-    .filter((d) => d.source === source)
-    .map((d, i) => ({ d, i }))
+    .flatMap((d, i) => {
+      const status = statuses.get(d.id);
+      return d.source === source && status ? [{ d, i, status }] : [];
+    })
     .sort((a, b) => rank(a.d.area) - rank(b.d.area) || a.i - b.i)
     .slice(0, limit)
-    .map(({ d }) => ({ candoId: d.id, text: canNow(d.statement) }));
+    .map(({ d, status }) => ({ candoId: d.id, text: canNow(d.statement, status, item.previous?.get(d.id)) }));
 }
 
 /** The can-do changes the card still lists once the title has said some of them: first evidence is not repeated. */

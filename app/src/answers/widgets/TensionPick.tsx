@@ -69,7 +69,8 @@ export function TensionPickAnswer(p: AnswerWidgetProps<"choice">) {
     });
   };
   const onKey = (e: React.KeyboardEvent<HTMLElement>): boolean => {
-    if ((e.key === "p" || e.key === "P") && !e.metaKey && !e.ctrlKey) {
+    if (e.metaKey || e.ctrlKey || e.altKey) return false;
+    if ((e.key === "p" || e.key === "P") && t) {
       hear();
       return true;
     }

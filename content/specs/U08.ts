@@ -138,11 +138,11 @@ export const U08: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          "The four-chord loop over the drums, with a bass that sits on C under every chord. Give each chord its root on beat 1; then play with the bass's rhythm: repeat the root, hold it, or answer the kick.",
+          "Over C, G, Am and F, start each bar with its root in the bass below the chords. Hold, repeat or decorate those notes.",
         required: {
-          rule: "matches",
-          label: "Each chord's root in the bass on its beat 1",
-          why: '`matches` against `chords + n("<0 4 5 3>").scale("C2:major")` with `{ m: "harmony", level: "bass", qualityDepth: "triad", inversion: false, harmonicRhythm: "given" }`, `min: 0.75`: the lowest note at each chord change is the chord\'s root in at least three bars of four. The starter (C under every chord) scores 0.25 and fails; eighths on the roots, `.rootNotes(2).struct(…)` and root–5th lines pass. Override `rubric.unmet` with "{label}: not yet."',
+          rule: "custom",
+          label: "Each chord’s root on beat 1",
+          why: "`bass-against-chords` checks each downbeat of the actual bass line and keeps the chart in place. Eighths on the roots, `.rootNotes(2).struct(…)` and root–5th lines can all pass.",
         },
         suggestions: [
           'the bass between C1 and C3 (`range`, `within: ["c1", "c3"]`)',
@@ -160,7 +160,7 @@ export const U08: UnitSpec = {
         "the chords changed as well: `code.edit-outside`; the unchanged starter: `code.unchanged`",
         "the roots written as degrees where the step asks for `.rootNotes()`: `code.must-use`",
         "the chord names in another order in `.rootNotes()`: `melody.wrong-degree`",
-        'Make starter (C under every chord) and a bass on each chord\'s 3rd: `rubric.unmet` with `harmony.bass` per bar ("Chord 2 (bar 2): bass is C; you should hear G")',
+        "Make starter (C under every chord) and a bass on 3rds give `rubric.unmet` at the first incorrect root",
       ],
       connects: {
         back: "U06.L05 heard and sang the bass degree under a loop; U06.L11 let a bass track decide an inversion. C1's note-name bass was three notes; now each note is a chord's root.",
@@ -175,7 +175,7 @@ export const U08: UnitSpec = {
       },
       notes: [
         'The exemplar: content/core/U08/L01 passes every content-CI check with the real grader. Evaluated: `n("<0 4 5 3>").scale("C2:major")` and `chord("<C G Am F>").rootNotes(2)` both play C2 G2 A2 F2; `chord("<C G Am F>").voicing()` puts E3 under C and the root lowest under G, Am and F.',
-        "The required rule is `matches` + `harmony` at level `bass` (implemented) rather than the planned `bass-line` with `roots`, so the exemplar ships before the grader adds `bass-line`. U08.L05's Make reuses it.",
+        "In this Make and U08.L05 a chord’s lowest voice cannot stand in for the bass line.",
       ],
     },
     {
@@ -246,16 +246,13 @@ export const U08: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          "The four-chord loop over the drums, with a bass that walks root to 3rd. Swap the 3rd for the 5th or the octave, then build your own pattern from root, 5th and octave: any rhythm, any order.",
+          "Keep C, G, Am and F. Play a low bass in every bar and pair a root with its 5th or octave in at least one of them. Use any order and rhythm.",
         required: {
-          rule: "bass-line",
-          label: "The bass plays only roots, 5ths and octaves",
-          why: '`bass-line` with `members: { allowed: ["root", "fifth", "octave"], minRatio: 0.9 }`, `track: "bass"`, `harmony: "chords"`. The starter `[0 ~ 2 ~]` (root, 3rd) fails; a root-only line passes (the brief invites more, a suggestion asks for it).',
+          rule: "custom",
+          label: "A moving bass cell with at least 90% roots, 5ths and octaves",
+          why: "`bass-against-chords` checks the four chords, a low bass in every bar and at least one cell with two different pitches. A pair can move either way, including to a 5th below the root.",
         },
-        suggestions: [
-          'the 5th or the octave in at least two bars (`bass-line`, `members: { allowed: ["fifth", "octave"], minRatio: 0.25 }`)',
-          'the bass between C1 and C3 (`range`, `within: ["c1", "c3"]`)',
-        ],
+        suggestions: ["at least a quarter of the bass notes are 5ths or octaves", "a melody line on top"],
         band: "band.axis-4bar",
         tracks: ["drums"],
         flavours:
@@ -288,7 +285,7 @@ export const U08: UnitSpec = {
     {
       id: "U08.L03",
       author: "U08a",
-      idea: "An approach note is the bass note just before a chord change, a step or a half step from the new root, so the line leans into it: from the step above, from the step below in the key, or from a half step below that is outside the key (G♯ into A). The new root still lands on beat 1.",
+      idea: "An approach note is the bass note just before a chord change, a whole step or a half step from the new root, so the line leans into it: from the step above, from the step below in the key, or from a half step below that is outside the key (G♯ into A). The new root still lands on beat 1.",
       hook: {
         hear: "The doo-wop loop over the drums with the root bass of U08.L01, then the same bass with one note changed at the end of each bar: B into Am, E into F, F♯ into G, B into C. The line now pulls forward.",
         code: `${T(92)}${chords(DOO_WOP)}\nbass: note("<[c2 ~ c2 b1] [a1 ~ a1 e1] [f1 ~ f1 f#1] [g1 ~ g1 b1]>").s("ebass").lpf(600)`,
@@ -347,16 +344,13 @@ export const U08: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          "The doo-wop loop over the drums with a root bass. Lead the bass into at least two of the changes with an approach note on the last beat, from above or below, in the key or a half step outside it. Keep each new root on beat 1.",
+          "Keep C, F, C and G. Start each bar on its root. Approach at least two changes on the last beat from above or below.",
         required: {
-          rule: "bass-line",
-          label: "Approach notes lead into two changes or more",
-          why: '`bass-line` with `approach: { min: 2 }` (either kind), `track: "bass"`, `harmony: "chords"`. The starter (roots only) fails.',
+          rule: "custom",
+          label: "Roots on beat 1 with two approaches from beat 4",
+          why: "`bass-against-chords` compares each last-beat approach with the next sounding bass note, including the repeat. The two notes must be one or two half steps apart in the register played.",
         },
-        suggestions: [
-          "every chord still on its root on beat 1 (`matches` + `harmony` level `bass`, `min: 0.75`)",
-          'a chromatic approach (`bass-line`, `approach: { min: 1, kinds: ["chromatic"] }`)',
-        ],
+        suggestions: ["at least one approach is a half step away"],
         band: "band.axis-4bar",
         tracks: ["drums"],
         flavours:
@@ -392,7 +386,7 @@ export const U08: UnitSpec = {
       author: "U08b",
       idea: 'A bass and a kick drum that share one rhythm sound like one instrument: the groove locks. Name the rhythm once with `const hits = "x ~ ~ x ~ ~ x ~"` and give it to both lines with `.struct(hits)`; change `hits` and both move together. Hits between the beats push the groove forward.',
       hook: {
-        hear: "Over the Band's chords: a bass on straight quarters against a kick on 1, the 'and' of 2 and 4 (they rub), then the bass on the kick's rhythm (they lock).",
+        hear: "Both bass parts play three eighth notes. The middle attack moves from beat 2 to the ‘and’ of 2, where it meets the kick.",
         code: `${T(96)}const hits = "x ~ ~ x ~ ~ x ~"\n\nkick: s("bd").struct(hits)\nsnare: s("~ sd ~ sd")\nhats: s("hh*8").gain(.5)\nbass: n("${AXIS}").struct(hits).scale("C2:major").s("ebass").lpf(600)`,
       },
       key: C,
@@ -405,7 +399,7 @@ export const U08: UnitSpec = {
           kind: "listen",
           exercise: "listen",
           minutes: 0.5,
-          what: "Two items over the Band's chords: bass on quarters against the kick's pattern, then bass and kick on one rhythm.",
+          what: "Tap both patterns. Compare the middle hit of bass and kick in each loop.",
         },
         {
           kind: "predict",
@@ -455,16 +449,13 @@ export const U08: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          "Write a rhythm for the kick and the bass in one `const`, with at least one hit between the beats, and play the four-chord roots on it under the Band's chords. Add a snare and hats of your own.",
+          "Give the kick and bass a shared rhythm under the Band’s chords. Include a shared hit between beats and at least two bass notes per bar.",
         required: {
-          rule: "groove-lock",
-          label: "The bass lands with the kick",
-          why: '`groove-lock` with `kick: "kick"`, `bass: "bass"`, `min: 0.75`. The starter (bass on quarters, kick on its own pattern) fails.',
+          rule: "custom",
+          label: "At least three in four bass attacks land with the kick, including a shared offbeat",
+          why: "`kick-with-bass` reads attacks by the pitched bass line and actual kick drum. The starter misses two bass attacks per bar.",
         },
-        suggestions: [
-          "the rhythm named once (`uses` `tb.const`)",
-          "a hit between the beats (`onsets` on the kick, `contains` an off-beat eighth: write it as the `onsets` rule allows)",
-        ],
+        suggestions: ["name a pattern with `const`", "start every bass note with the kick"],
         band: "band.axis-4bar",
         tracks: ["chords"],
         flavours:
@@ -500,7 +491,7 @@ export const U08: UnitSpec = {
       author: "content-lead",
       idea: 'Oak 2.0 W2 (DeSantis, "Bass Lines and Kick Drums as a Single Composite"). The bass starts in the gaps between kicks. S4/S5 teach short endings; the Make also accepts held notes with clear attacks.',
       hook: {
-        hear: "Over the Band's chords: the bass on every kick (they blur into one thud), then the same notes in the gaps between the kicks (kick, bass, kick, bass, bass).",
+        hear: "Over the Band's chords: two bass notes together with the kicks, then three in the gaps (kick, bass, kick, bass, bass).",
         code: `${T(96)}kick: s("bd ~ bd ~")\nsnare: s("~ sd ~ sd")\nhats: s("hh*8").gain(.5)\nbass: n("${AXIS}").struct("~ ~ x ~ ~ x ~ x").scale("C2:major").s("ebass").lpf(600)`,
       },
       key: C,
@@ -561,7 +552,7 @@ export const U08: UnitSpec = {
         required: {
           rule: "custom",
           label: "The bass plays between the kicks all through",
-          why: 'custom `kick-bass-composite { bass: "bass", minBassPerBar: 2, onsetsOnly: true }`. Oak\'s call: two bass onsets in every full bar. Held notes with clear attacks pass; attacks on kicks, overlapping bass notes, token bass and inaudible bass fail. S4/S5 stay strict.',
+          why: 'custom `kick-bass-composite { bass: "bass", minBassPerBar: 2, onsetsOnly: true }`. Oak\'s call: two pitched bass onsets in every full bar. Held notes with clear attacks pass; attacks on kicks, overlapping bass notes, token bass and inaudible bass fail. S4/S5 stay strict.',
         },
         suggestions: ["a snare on 2 and 4 (`onsets`)"],
         band: "band.axis-4bar",
@@ -610,7 +601,7 @@ export const U08: UnitSpec = {
           kind: "listen",
           exercise: "listen",
           minutes: 0.75,
-          what: "The same bass in three tones: `ebass`, `fingerbass`, sawtooth with `.lpf(600)`.",
+          what: "Copy the attack by ear. Compare `ebass`, `fingerbass` and `sawtooth`, all with `.lpf(600)`.",
         },
         {
           kind: "dictate",
@@ -627,7 +618,7 @@ export const U08: UnitSpec = {
           answer: ["degree-pad"],
           minutes: 1.25,
           graded: true,
-          what: "From `fam.har.bass` at level 4 (generator stimulus): the bass degree under each chord of a new loop, four in a row.",
+          what: "From `fam.har.bass` at level 4 (generator stimulus): follow the bass under a four-bar loop. Enter four degrees for one chord per bar or eight for two per bar.",
         },
         {
           kind: "sing",
@@ -653,15 +644,15 @@ export const U08: UnitSpec = {
       wrapAt: 3,
       make: {
         brief:
-          "The loop vi IV I V over the drums. Write a bass line from this unit: roots on beat 1, 5ths and octaves, approach notes, a rhythm with the kick. Choose its tone: `fingerbass` or the synth bass, darker or brighter.",
+          "Keep Am, F, C and G. Start each bar with its own root in the bass. Try a new tone and add 5ths, octaves or approach notes.",
         required: {
-          rule: "matches",
-          label: "Each chord's root in the bass on its beat 1",
-          why: '`matches` against `chords + n("<5 3 0 4>").scale("C2:major")` with the `harmony` matcher at level `bass`, `min: 0.75` (as U08.L01). The starter (the bass a bar late: the previous chord\'s root on each beat 1) fails.',
+          rule: "custom",
+          label: "Each chord’s root in the bass on its beat 1",
+          why: "`bass-against-chords` reads the bass downbeats against vi IV I V. In the starter the bass lags by a bar.",
         },
         suggestions: [
-          'a tone from today (`sounds`, `anyOf: ["snd.fingerbass", "snd.wave.sawtooth"]`)',
-          "approach notes or 5ths (`bass-line`, planned: listed as a suggestion only once the grader has it)",
+          "use `fingerbass` or `sawtooth` on the bass line",
+          "use 5ths or octaves for at least one in five bass notes",
         ],
         band: "band.axis-4bar",
         tracks: ["drums"],
@@ -676,8 +667,8 @@ export const U08: UnitSpec = {
       mistakes: [
         "dictation: the roots right and the 5ths written as 5 (degree 6): `melody.wrong-degree`; a bar late: `melody.first-difference`; right pitches, wrong rhythm: `melody.pitch-only`",
         "dictation: the bass an octave high: passes (`any-octave`)",
-        "Make starter (each root a bar late): `rubric.unmet` with `harmony.bass`",
-        "a bass with every root on beat 2 (a beat late): `rubric.unmet` (the lowest note on each beat 1 is the old root)",
+        "Make starter (each root a bar late) gives `rubric.unmet` at the first downbeat",
+        "a bass with every root on beat 2 (a beat late): `rubric.unmet` (the bass misses the downbeat)",
       ],
       connects: {
         back: "U06.L09 took loops down bass first; U08.L01–L04 wrote the kinds of bass line now heard. C1 met `ebass` and the preset `.lpf(600)`.",

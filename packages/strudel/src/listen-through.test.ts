@@ -7,9 +7,11 @@ import { createMasterBus } from "./master-bus.ts";
 // --- a fake Web Audio graph that records connect edges ----------------------------------------------
 
 class FakeParam {
+  readonly targets: { value: number; time: number; tau: number }[] = [];
   constructor(public value: number) {}
-  setTargetAtTime(v: number): this {
+  setTargetAtTime(v: number, t = 0, tau = 0): this {
     this.value = v;
+    this.targets.push({ value: v, time: t, tau });
     return this;
   }
   setValueAtTime(v: number): this {
@@ -27,6 +29,7 @@ class FakeParam {
 
 class FakeNode {
   static all: FakeNode[] = [];
+  static disconnects = 0;
   readonly out = new Set<FakeNode>();
   constructor(public readonly kind: string) {
     FakeNode.all.push(this);
@@ -36,6 +39,7 @@ class FakeNode {
     return to;
   }
   disconnect(to?: FakeNode): void {
+    FakeNode.disconnects++;
     if (to) this.out.delete(to);
     else this.out.clear();
   }
@@ -115,17 +119,21 @@ function reach(from: FakeNode, avoid: ReadonlySet<FakeNode> = new Set()): Set<Fa
   return seen;
 }
 
-/** The nodes on the way from `from` to `to` (both excluded), following the only branch that reaches `to`. */
-function pathNodes(from: FakeNode, to: FakeNode): FakeNode[] {
-  const path: FakeNode[] = [];
-  let at = from;
-  while (at !== to) {
-    const next = [...at.out].find((n) => n === to || reach(n).has(to));
-    if (!next) throw new Error("no path");
-    if (next !== to) path.push(next);
-    at = next;
-  }
-  return path;
+/** Every path from `from` to `to` (both excluded) whose gain nodes all have `gain > 0`. */
+function activePaths(from: FakeNode, to: FakeNode): FakeNode[][] {
+  const results: FakeNode[][] = [];
+  const walk = (at: FakeNode, acc: FakeNode[]): void => {
+    for (const next of at.out) {
+      if (next === to) {
+        results.push(acc);
+        continue;
+      }
+      if (next instanceof FakeGain && next.gain.value <= 0) continue;
+      walk(next, [...acc, next]);
+    }
+  };
+  walk(from, []);
+  return results;
 }
 
 function busGraph() {
@@ -166,29 +174,47 @@ describe("the listen-through stage on the master bus", () => {
     }
   });
 
-  test('setListenThrough("muffled") sets a lowpass to 700 and null makes the stage pass-through', () => {
+  test("setListenThrough crossfades smoothly with setTargetAtTime(0.015) without hard disconnects", () => {
     const { ctx, bus, volume } = busGraph();
     expect(bus.listenThrough()).toBeNull();
+    FakeNode.disconnects = 0;
 
     bus.setListenThrough("muffled");
     expect(bus.listenThrough()).toBe("muffled");
-    let path = pathNodes(volume, ctx.destination);
+    expect(FakeNode.disconnects).toBe(0);
+    let paths = activePaths(volume, ctx.destination);
+    expect(paths).toHaveLength(1);
+    let path = paths[0] as FakeNode[];
     const lowpass = path.find((n) => n instanceof FakeBiquad && n.type === "lowpass") as FakeBiquad;
     expect(lowpass?.frequency.value).toBe(700);
+    expect(lowpass?.Q.value).toBeCloseTo(-10 * Math.log10(2), 9);
     expect(path.some((n) => n instanceof FakeBiquad && n.type === "highpass")).toBe(false);
+    // All branch gains ramped with 15 ms time constant.
+    const branchGains = [...reach(volume)].filter(
+      (n): n is FakeGain => n instanceof FakeGain && n.gain.targets.length > 0,
+    );
+    expect(branchGains.length).toBe(3);
+    for (const g of branchGains) expect(g.gain.targets.at(-1)?.tau).toBe(0.015);
 
     bus.setListenThrough("small-speaker");
-    path = pathNodes(volume, ctx.destination);
+    expect(FakeNode.disconnects).toBe(0);
+    paths = activePaths(volume, ctx.destination);
+    expect(paths).toHaveLength(1);
+    path = paths[0] as FakeNode[];
     const biquads = path.filter((n): n is FakeBiquad => n instanceof FakeBiquad);
     expect(biquads.map((b) => [b.type, b.frequency.value])).toEqual([
       ["lowpass", 4000],
       ["highpass", 400],
     ]);
+    for (const b of biquads) expect(b.Q.value).toBeCloseTo(-10 * Math.log10(2), 9);
     const quieter = path.filter((n): n is FakeGain => n instanceof FakeGain).map((g) => g.gain.value);
     expect(quieter.some((v) => Math.abs(v - 10 ** (-6 / 20)) < 1e-9)).toBe(true);
 
     bus.setListenThrough("quiet");
-    path = pathNodes(volume, ctx.destination);
+    expect(FakeNode.disconnects).toBe(0);
+    paths = activePaths(volume, ctx.destination);
+    expect(paths).toHaveLength(1);
+    path = paths[0] as FakeNode[];
     expect(path.some((n) => n instanceof FakeBiquad)).toBe(false);
     expect(
       path
@@ -198,7 +224,10 @@ describe("the listen-through stage on the master bus", () => {
 
     bus.setListenThrough(null);
     expect(bus.listenThrough()).toBeNull();
-    path = pathNodes(volume, ctx.destination);
+    expect(FakeNode.disconnects).toBe(0);
+    paths = activePaths(volume, ctx.destination);
+    expect(paths).toHaveLength(1);
+    path = paths[0] as FakeNode[];
     expect(path.some((n) => n instanceof FakeBiquad)).toBe(false);
     for (const n of path) expect(n instanceof FakeGain && n.gain.value).toBe(1);
   });

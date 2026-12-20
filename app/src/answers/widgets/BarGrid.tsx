@@ -24,7 +24,7 @@ import {
   type PaletteButton,
   placeEntry,
 } from "../bar-grid.ts";
-import { appAudio, useAnswerEnv } from "../env.tsx";
+import { appAudio, type ScheduledPlayback, useAnswerEnv } from "../env.tsx";
 import { rnSymbol } from "../harmony.ts";
 import { qualityLabel } from "../keys.ts";
 import { spokenChord } from "../normalize.ts";
@@ -39,6 +39,7 @@ import {
   markRing,
   revealedOf,
   SubmitHint,
+  useMissedSlot,
 } from "../ui.tsx";
 import { RnGlyph, rnSpoken } from "./Harmony.tsx";
 
@@ -50,13 +51,19 @@ export function BarGridAnswer(p: AnswerWidgetProps<"bar-grid">) {
   const key = h?.key ?? null;
   const root = useRef<HTMLDivElement>(null);
   const timers = useRef<number[]>([]);
+  const playback = useRef<ScheduledPlayback | null>(null);
+  const release = useRef<((silence?: boolean) => void) | null>(null);
+  const playSeq = useRef(0);
   const n = spec.bars;
+  const firstBar = h?.firstBar ?? 1;
   const kind = spec.entry;
   const given = new Set((spec.given ?? []).map((b) => b - 1));
   const slots = Array.from({ length: n }, (_, k) => value[k] ?? "");
   const firstOpen = slots.findIndex((x, k) => x === "" && !given.has(k));
-  const [sel, setSel] = useState<number>(Math.max(firstOpen, 0));
-  const [flat, setFlat] = useState(false);
+  const firstEditable = slots.findIndex((_, k) => !given.has(k));
+  const [sel, setSel] = useState<number>(firstOpen >= 0 ? firstOpen : Math.max(firstEditable, 0));
+  useMissedSlot(feedback, n, setSel);
+  const [acc, setAcc] = useState<-1 | 0 | 1>(0);
   const [quality, setQuality] = useState<ChordQuality | "auto">("auto");
   const [playing, setPlaying] = useState<number | null>(null);
   const at = Math.min(sel, n - 1);
@@ -73,7 +80,13 @@ export function BarGridAnswer(p: AnswerWidgetProps<"bar-grid">) {
   }, [p.autoFocus]);
   useEffect(
     () => () => {
+      playSeq.current++;
       for (const t of timers.current) window.clearTimeout(t);
+      timers.current = [];
+      playback.current?.stop(true);
+      playback.current = null;
+      release.current?.(true);
+      release.current = null;
     },
     [],
   );
@@ -88,26 +101,74 @@ export function BarGridAnswer(p: AnswerWidgetProps<"bar-grid">) {
     const m = entryMidis(kind, entry, key);
     if (m) audio.playNote(m, { sound, dur: 0.9 });
   };
-  const stop = () => {
+  const stop = (manual = true) => {
+    playSeq.current++;
     for (const t of timers.current) window.clearTimeout(t);
     timers.current = [];
+    const pb = playback.current;
+    playback.current = null;
+    pb?.stop(manual);
+    const rel = release.current;
+    release.current = null;
+    rel?.(manual);
     setPlaying(null);
   };
   const playAll = () => {
     if (!canPlay) return;
-    stop();
+    stop(true);
     const bpm = h?.bpm ?? 100;
     const beats = h?.beatsPerBar ?? 4;
     const barSec = beats * (60 / bpm);
     const hits = chartHits(slots, kind, key, { bpm, beatsPerBar: beats });
     const last = slots.reduce((m, x, i) => (x !== "" ? i : m), -1);
-    for (let b = 0; b <= last; b++)
-      timers.current.push(window.setTimeout(() => setPlaying(b), b * barSec * 1000));
+    if (last < 0) return;
+    const my = ++playSeq.current;
+    const totalSec = (last + 1) * barSec;
+    const scheduleVisuals = () => {
+      for (let b = 0; b <= last; b++)
+        timers.current.push(window.setTimeout(() => setPlaying(b), b * barSec * 1000));
+      timers.current.push(window.setTimeout(() => stop(false), totalSec * 1000));
+    };
+    if (audio.playEvents) {
+      const events = hits.map((hit) => ({ at: hit.at, dur: hit.dur, midis: hit.midis, sound }));
+      setPlaying(0);
+      void audio
+        .playEvents(events, totalSec, { onStop: () => stop(false) })
+        .then((pb) => {
+          if (!pb) {
+            if (my === playSeq.current) stop(false);
+            return;
+          }
+          if (my !== playSeq.current) {
+            pb.stop(true);
+            return;
+          }
+          playback.current = pb;
+          scheduleVisuals();
+          void pb.done.then(() => {
+            if (my === playSeq.current) stop(false);
+          });
+        })
+        .catch(() => {
+          if (my === playSeq.current) stop(false);
+        });
+      return;
+    }
+    const claimed = audio.claimPlayback?.(`bar-grid:${p.idBase}`, () => stop(false));
+    if (typeof claimed === "function") {
+      release.current = claimed;
+    } else if (claimed) {
+      void claimed.then((rel) => {
+        if (!rel) return;
+        if (my !== playSeq.current) rel(false);
+        else release.current = rel;
+      });
+    }
     for (const hit of hits)
       timers.current.push(
         window.setTimeout(() => audio.playNote(hit.midis, { sound, dur: hit.dur }), hit.at * 1000),
       );
-    timers.current.push(window.setTimeout(() => setPlaying(null), (last + 1) * barSec * 1000));
+    scheduleVisuals();
   };
 
   const put = (b: PaletteButton) => {
@@ -118,7 +179,7 @@ export function BarGridAnswer(p: AnswerWidgetProps<"bar-grid">) {
     onChange(r.value);
     sounds(entry);
     if (r.next !== null) setSel(r.next);
-    setFlat(false);
+    setAcc(0);
   };
   const focusBar = (i: number) => {
     setSel(i);
@@ -128,20 +189,28 @@ export function BarGridAnswer(p: AnswerWidgetProps<"bar-grid">) {
   const onKey = (e: React.KeyboardEvent<HTMLElement>): boolean => {
     if (e.metaKey || e.ctrlKey || e.altKey) return false;
     if (e.key === "-") {
-      setFlat(true);
+      if (disabled) return false;
+      setAcc(-1);
+      return true;
+    }
+    if (e.key === "+" || e.key === "#") {
+      if (disabled) return false;
+      setAcc(1);
       return true;
     }
     const d = digitOf(e);
     if (d !== null) {
-      const want = flat ? `-${d}` : String(d);
-      setFlat(false);
+      if (disabled) return false;
+      const want = acc < 0 ? `-${d}` : acc > 0 ? `+${d}` : String(d);
+      setAcc(0);
       const b = palette.find((x) => x.key === want);
       if (b) put(b);
       return d >= 1 && d <= 7;
     }
     if ((e.key === "q" || e.key === "Q") && spec.qualities.length > 1) {
+      if (disabled) return false;
       const cur = slots[at] ?? "";
-      if (!disabled && cur && !given.has(at)) {
+      if (cur && !given.has(at)) {
         const next = [...slots];
         next[at] = cycleEntryQuality(kind, cur, spec.qualities, key);
         onChange(next);
@@ -176,7 +245,7 @@ export function BarGridAnswer(p: AnswerWidgetProps<"bar-grid">) {
       return true;
     }
     if (e.key === "Backspace" || e.key === "Delete") {
-      if (disabled) return true;
+      if (disabled) return false;
       const r = clearEntry(slots, spec, at);
       onChange(r.value);
       if (r.at !== null) setSel(r.at);
@@ -206,6 +275,7 @@ export function BarGridAnswer(p: AnswerWidgetProps<"bar-grid">) {
         <>
           <KeyHint keys={["1–7"]}>chord on that degree</KeyHint>
           {palette.some((b) => b.alt < 0) ? <KeyHint keys={["- then digit"]}>♭ degree</KeyHint> : null}
+          {palette.some((b) => b.alt > 0) ? <KeyHint keys={["+ then digit"]}>♯ degree</KeyHint> : null}
           {spec.qualities.length > 1 ? <KeyHint keys={["Q"]}>quality</KeyHint> : null}
           <KeyHint keys={["←", "→", "↑", "↓"]}>bar</KeyHint>
           <KeyHint keys={["⌫"]}>clear</KeyHint>
@@ -247,7 +317,7 @@ export function BarGridAnswer(p: AnswerWidgetProps<"bar-grid">) {
                       data-playing={lit || undefined}
                       aria-pressed={selected}
                       aria-disabled={disabled || isGiven || undefined}
-                      aria-label={`Bar ${bar}: ${isGiven ? `given, ${entry ? spoken(entry) : "already filled"}` : spoken(entry)}${sym ? `, ${sym}` : ""}${mark ? (mark.ok ? ", right" : ", not this one") : ""}`}
+                      aria-label={`Bar ${firstBar + i}: ${isGiven ? `given, ${entry ? spoken(entry) : "already filled"}` : spoken(entry)}${sym ? `, ${sym}` : ""}${mark ? (mark.ok ? ", right" : ", not this one") : ""}`}
                       tabIndex={i === at ? 0 : -1}
                       onFocus={() => setSel(i)}
                       onClick={() => setSel(i)}
@@ -264,7 +334,7 @@ export function BarGridAnswer(p: AnswerWidgetProps<"bar-grid">) {
                       )}
                     >
                       <span className="flex w-full items-center justify-between gap-1 text-[0.7rem] text-text-3 tabular-nums">
-                        <span aria-hidden>{bar}</span>
+                        <span aria-hidden>{firstBar + i}</span>
                         {isGiven ? (
                           <Lock aria-hidden className="size-3" />
                         ) : correct ? (
@@ -338,12 +408,13 @@ export function BarGridAnswer(p: AnswerWidgetProps<"bar-grid">) {
               icon={<Play aria-hidden className="size-4" />}
               onClick={() => playBar(at)}
             >
-              Hear bar {at + 1}
+              Hear bar {firstBar + at}
             </Button>
           ) : null}
           {spec.qualities.length > 1 ? (
             <SegmentedControl
               label="Quality of the next chord"
+              className="max-w-full flex-wrap"
               size="sm"
               value={quality}
               options={qualityOptions}
@@ -352,7 +423,7 @@ export function BarGridAnswer(p: AnswerWidgetProps<"bar-grid">) {
           ) : null}
         </div>
         {/* biome-ignore lint/a11y/useSemanticElements: a row of buttons that fill the selected bar; a fieldset would add a legend we do not show */}
-        <div role="group" aria-label={`Chords for bar ${at + 1}`} className="flex flex-wrap gap-1.5">
+        <div role="group" aria-label={`Chords for bar ${firstBar + at}`} className="flex flex-wrap gap-1.5">
           {palette.map((b) => {
             const entry = quality === "auto" ? b.entry : entryFor(kind, b.degree, b.alt, quality, key);
             const sym = symbols && key ? rnSymbol(entry, key) : null;
@@ -370,7 +441,7 @@ export function BarGridAnswer(p: AnswerWidgetProps<"bar-grid">) {
                 className={clsx(
                   "inline-flex h-10 min-w-16 items-center justify-between gap-2 rounded-control border px-2 font-medium hover:bg-surface-2",
                   on ? "border-accent bg-lane-in" : "border-border bg-surface",
-                  b.alt < 0 && "border-dashed",
+                  b.alt !== 0 && "border-dashed",
                 )}
               >
                 <span className="inline-flex items-baseline gap-1.5">
@@ -393,7 +464,7 @@ export function BarGridAnswer(p: AnswerWidgetProps<"bar-grid">) {
           })}
         </div>
         <p className="sr-only" aria-live="polite">
-          {flat ? "flat — now a digit" : ""}
+          {acc < 0 ? "flat — now a digit" : acc > 0 ? "sharp — now a digit" : ""}
         </p>
       </div>
     </AnswerFrame>

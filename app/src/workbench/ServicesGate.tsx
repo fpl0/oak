@@ -7,10 +7,12 @@ export interface ServicesGateProps {
   load: () => Promise<WorkbenchServices>;
   /** Start loading at once (the adapter can exist before a gesture; audio unlocks on Play). */
   auto?: boolean;
+  /** When false, renders children immediately without waiting for services while warming them in the background. */
+  blocking?: boolean;
   children: ReactNode;
 }
 
-export function ServicesGate({ load, auto, children }: ServicesGateProps) {
+export function ServicesGate({ load, auto, blocking = true, children }: ServicesGateProps) {
   const [services, setServices] = useState<WorkbenchServices | null>(null);
   const [state, setState] = useState<"idle" | "loading" | "error">("idle");
   const [error, setError] = useState<string | null>(null);
@@ -30,7 +32,8 @@ export function ServicesGate({ load, auto, children }: ServicesGateProps) {
     if (auto) start();
   }, [auto, start]);
 
-  if (services) return <WorkbenchServicesProvider value={services}>{children}</WorkbenchServicesProvider>;
+  if (services || !blocking)
+    return <WorkbenchServicesProvider value={services}>{children}</WorkbenchServicesProvider>;
   return (
     <div className="oak-gate" data-testid="services-gate">
       <button type="button" onClick={start} disabled={state === "loading"} data-testid="wake-sound">

@@ -11,6 +11,7 @@ import { lessonTitles } from "../lib/content-model.ts";
 import { usePageTitle } from "../lib/nav.ts";
 import { useUnlocks } from "../lib/queries.ts";
 import { InlineCodeText } from "../session/today/SideOffer.tsx";
+import { Button } from "../ui/kit/Button.tsx";
 import { Card, Chip, EmptyState, Page, PageHeader, Progress } from "../ui/kit/basics.tsx";
 import { ErrorState, LoadingState } from "../ui/kit/QueryState.tsx";
 import { Tabs } from "../ui/kit/Tabs.tsx";
@@ -44,7 +45,13 @@ export function ToolboxIndex({ cat }: { cat: string | undefined }) {
   const unlocked = new Set((unlocks.data?.items ?? []).map((u) => u.itemId as string));
   const kinds = KIND_ORDER.filter((k) => toolbox.some((t) => t.kind === k));
   const active: Cat = cat && (kinds as string[]).includes(cat) ? (cat as Cat) : "all";
-  const sections = groupTools(toolbox, unlocked, { kind: active, showLocked, query: q });
+  const trimmed = q.trim();
+  const sections = groupTools(toolbox, unlocked, { kind: active, showLocked, query: trimmed });
+  const hiddenByLock =
+    sections.length === 0 &&
+    !showLocked &&
+    Boolean(trimmed) &&
+    groupTools(toolbox, unlocked, { kind: active, showLocked: true, query: trimmed }).length > 0;
   const total = toolbox.length;
   const have = toolbox.filter((t) => unlocked.has(t.id)).length;
 
@@ -60,7 +67,7 @@ export function ToolboxIndex({ cat }: { cat: string | undefined }) {
               : `${have} of ${total} unlocked. Each one arrives with the lesson that explains it.`
         }
       />
-      <Progress value={have} max={total} label="Toolbox unlocked" className="mb-4 max-w-md" />
+      <Progress value={have} max={total} label="Toolbox unlocked" className="mb-4" />
       <div className="mb-5 flex flex-wrap items-center gap-3">
         <Tabs<Cat>
           label="Category"
@@ -75,7 +82,7 @@ export function ToolboxIndex({ cat }: { cat: string | undefined }) {
             type="search"
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Search"
+            placeholder="Code, sound or idea"
             className="h-8 w-52 rounded-control border border-border bg-surface pr-2 pl-8 text-sm"
           />
         </label>
@@ -90,11 +97,42 @@ export function ToolboxIndex({ cat }: { cat: string | undefined }) {
         </label>
       </div>
       {sections.length === 0 ? (
-        <EmptyState title={q ? `Nothing matches “${q}”` : "Nothing unlocked here yet"}>
-          {q
-            ? "Try the code form (gain, scale) or what it does (rests, tempo)."
-            : "Tools arrive as lessons introduce them. Turn on “Show locked” to see what is coming."}
-        </EmptyState>
+        hiddenByLock ? (
+          <EmptyState
+            title={`Matching tools for “${trimmed}” are still locked`}
+            action={
+              <div className="flex flex-wrap justify-center gap-2">
+                <Button size="sm" onClick={() => setShowLocked(true)}>
+                  Show locked
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => setQ("")}>
+                  Clear search
+                </Button>
+              </div>
+            }
+          >
+            Turn on “Show locked” to see what matches “{trimmed}” and where each one unlocks.
+          </EmptyState>
+        ) : (
+          <EmptyState
+            title={trimmed ? `Nothing matches “${trimmed}”` : "Nothing unlocked here yet"}
+            action={
+              trimmed ? (
+                <Button size="sm" variant="secondary" onClick={() => setQ("")}>
+                  Clear search
+                </Button>
+              ) : !showLocked ? (
+                <Button size="sm" variant="secondary" onClick={() => setShowLocked(true)}>
+                  Show locked
+                </Button>
+              ) : undefined
+            }
+          >
+            {trimmed
+              ? "Try the code form (gain, scale) or what it does (rests, tempo)."
+              : "Tools arrive as lessons introduce them. Turn on “Show locked” to see what is coming."}
+          </EmptyState>
+        )
       ) : (
         <div className="flex flex-col gap-8">
           {sections.map((s) => (
@@ -105,7 +143,7 @@ export function ToolboxIndex({ cat }: { cat: string | undefined }) {
                   {s.unlocked} of {toolbox.filter((t) => t.kind === s.kind).length} unlocked
                 </span>
               </h2>
-              <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              <ul className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-3">
                 {s.tools.map((t) => (
                   <li key={t.id}>
                     <ToolCard tool={t} open={unlocked.has(t.id)} titles={titles} />
@@ -144,19 +182,13 @@ function ToolCard({
       data-testid="tool-card"
       data-locked={open ? "0" : "1"}
     >
-      <Card
-        interactive
-        className={clsx(
-          "flex h-full min-h-40 flex-col gap-1.5 p-4",
-          !open && "border-dashed bg-surface-2/60",
-        )}
-      >
+      <Card interactive className={clsx("flex h-full flex-col gap-1.5 p-3.5", open && "border-accent/40")}>
         <span className="flex items-start justify-between gap-2">
           <code
             className={clsx(
               "line-clamp-2 text-sm [overflow-wrap:anywhere]",
               toolLabel(t).mono ? "font-mono" : "font-sans font-medium",
-              open ? "text-text" : "text-text-2",
+              open ? "text-accent" : "text-text",
             )}
           >
             {toolLabel(t).text}
@@ -168,9 +200,9 @@ function ToolCard({
             <InlineCodeText text={shownToolMeaning(t)} />
           </span>
         ) : (
-          <span className="line-clamp-3 text-sm text-text-3">Concept: {shownConcept(t)}</span>
+          <span className="line-clamp-3 text-sm text-text-2">{shownConcept(t)}</span>
         )}
-        <span className="mt-auto pt-1 text-sm">
+        <span className="mt-auto pt-1.5 text-sm">
           {open ? (
             // A long lesson title ("Learned in Sixteenths & 1-e-&-a") is cut with an ellipsis inside the card, never
             // wider than it (the grid's narrowest column with the tutor docked at 1280 px).

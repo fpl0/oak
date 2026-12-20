@@ -20,6 +20,9 @@ import { createActor, waitFor } from "xstate";
 import a2l01 from "../../../content/advanced/A2/L01/lesson.ts";
 import j1l01 from "../../../content/advanced/J1/L01/lesson.ts";
 import r1l01 from "../../../content/advanced/R1/L01/lesson.ts";
+import r2l01 from "../../../content/advanced/R2/L01/lesson.ts";
+import r2l02 from "../../../content/advanced/R2/L02/lesson.ts";
+import u12l04 from "../../../content/core/U12/L04/lesson.ts";
 import { syllabus } from "../../../content/syllabus.ts";
 import { lessonTitles } from "../lib/content-model.ts";
 import { CP_KEY, familyResponse, itemKey, trialTapLanes } from "./checkpoint/model.ts";
@@ -35,6 +38,8 @@ import {
   euclidText,
   gateOfLesson,
   groupingText,
+  hideOddFactsFor,
+  hideRnChordSymbolsFor,
   isTrackLesson,
   jazzNumerals,
   lanesResponse,
@@ -166,14 +171,21 @@ describe("a track lesson that is not open says the one thing that holds it (DoD 
     expect(c).toEqual({ kind: "previous", line: "Rootless A/B Voicings opens after J2.L03 Extensions." });
   });
 
-  test("a gate not met: the server's own label, one line", () => {
+  test("a gate not met resolves raw lesson IDs to human lesson titles, one line", () => {
     const c = trackLockCopy("J4.L01", {
       syllabus,
       tracks: [trackState("J", { "J.main": true, "J.forms": false })],
       completed,
     });
     expect(c?.kind).toBe("gate");
-    expect(c?.line).toBe("Turnarounds is waiting for one thing: U15.L06 completed.");
+    expect(c?.line).toBe("Turnarounds is waiting for one thing: “Hearing Secondaries” completed.");
+    const side = trackLockCopy("A1.L01", {
+      syllabus,
+      tracks: [trackState("A", { "A.side": false })],
+      completed: new Set(),
+    });
+    expect(side?.kind).toBe("gate");
+    expect(side?.line).toBe("Waves & Harmonics is waiting for one thing: “Degrees in Code” completed.");
   });
 
   test("the previous lesson of the track: A1.L05 after the side lesson A1.L04", () => {
@@ -219,6 +231,7 @@ describe("track checkpoints gate only their track's capstones (contracts §7.6 r
     const soft = trackCheckpointResult({ passed: false, softPass: true }, cp, titles);
     expect(soft.title).toBe("On you go");
     expect(soft.body).toContain("“ii–V Ballad” is open");
+    expect(soft.body).not.toMatch(/warm-ups|next checkpoint/);
     const not = trackCheckpointResult({ passed: false, softPass: false }, cp, titles);
     expect(not.title).toBe("Not yet");
     expect(not.body).toContain("next lessons are open either way");
@@ -632,5 +645,50 @@ describe("integration: a track checkpoint names only the capstones it really ope
       expect(r.body).toStartWith("“One Tune, Two Genres” and “Neo-Soul Ballad” are open.");
       expect(r.body).not.toContain("waits");
     }
+  });
+});
+
+describe("spoiler guards on lesson inputs", () => {
+  const pass: GradeResult = { status: "pass", diagnostics: [], score: 1 };
+  const fail: GradeResult = { status: "fail", diagnostics: [], score: 0 };
+
+  test("hideOddFactsFor hides odd-meter grouping facts only on unpassed odd-grouping investigations", () => {
+    const r2l02s3 = r2l02.steps.find((s) => s.id === "S3")?.exercise;
+    const r2l02s1 = r2l02.steps.find((s) => s.id === "S1")?.exercise;
+    const r2l01s3 = r2l01.steps.find((s) => s.id === "S3")?.exercise;
+    const u12l04s3 = u12l04.steps.find((s) => s.id === "S3")?.exercise;
+    if (
+      !r2l02s3 ||
+      r2l02s3.kind === "all" ||
+      !r2l02s1 ||
+      r2l02s1.kind === "all" ||
+      !r2l01s3 ||
+      r2l01s3.kind === "all" ||
+      !u12l04s3 ||
+      u12l04s3.kind === "all"
+    )
+      throw new Error("expected single exercises");
+    // R2.L02 S3 (9/8i grouping) and R2.L01 S3 (5/4 grouping): hidden until passed.
+    expect(hideOddFactsFor(r2l02s3, null)).toBe(true);
+    expect(hideOddFactsFor(r2l02s3, fail)).toBe(true);
+    expect(hideOddFactsFor(r2l02s3, pass)).toBe(false);
+    expect(hideOddFactsFor(r2l01s3, null)).toBe(true);
+    expect(hideOddFactsFor(r2l01s3, pass)).toBe(false);
+    // Listen steps and non-grouping investigations keep odd-meter facts untouched.
+    expect(hideOddFactsFor(r2l02s1, null)).toBe(false);
+    expect(hideOddFactsFor(u12l04s3, null)).toBe(false);
+  });
+
+  test("hideRnChordSymbolsFor hides RN palette chord symbols only on unpassed showCode identify steps", () => {
+    const u12l04s4 = u12l04.steps.find((s) => s.id === "S4")?.exercise;
+    if (u12l04s4?.kind !== "identify" || u12l04s4.stimulus.src !== "code")
+      throw new Error("expected U12.L04 S4 identify code exercise");
+    // U12.L04 S4 has showCode: true -> chord symbols on the RN buttons would spoil the translation.
+    expect(hideRnChordSymbolsFor(u12l04s4, null)).toBe(true);
+    expect(hideRnChordSymbolsFor(u12l04s4, fail)).toBe(true);
+    expect(hideRnChordSymbolsFor(u12l04s4, pass)).toBe(false);
+    // Ear-training RN identify (showCode: false) keeps chord symbols available.
+    const byEar = { ...u12l04s4, stimulus: { ...u12l04s4.stimulus, showCode: false } };
+    expect(hideRnChordSymbolsFor(byEar, null)).toBe(false);
   });
 });

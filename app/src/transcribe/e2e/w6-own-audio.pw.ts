@@ -184,6 +184,9 @@ test("own audio: triplets and a compound meter on the grid", async ({ page }) =>
 
   // 6/8: the beat is the dotted quarter, in three; swing and triplets do not apply; the starter counts that beat.
   await page.getByTestId("tempo-card").getByRole("radio", { name: "6/8" }).click();
+  await expect(page.getByTestId("bpm-input")).toHaveAccessibleDescription(
+    "Count 2 beats per bar. Each beat is 3 ticks (a dotted quarter).",
+  );
   await expect(page.getByTestId("tempo-card")).toContainText("BPM counts the dotted quarter");
   await expect(page.getByTestId("tempo-card").getByRole("radio", { name: "Swing 8ths" })).toBeDisabled();
   await expect(page.getByTestId("tempo-card").getByRole("radio", { name: "Triplets" })).toBeDisabled();

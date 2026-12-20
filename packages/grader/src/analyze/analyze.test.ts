@@ -15,13 +15,21 @@ import {
   polyRatio,
   velocityGhosts,
 } from "./groove.ts";
+import { harmonyView } from "./harmony-view.ts";
 import { keyEstimate, modeEstimate, modulations } from "./key.ts";
 import { classifyNct, melodyLine, motifReuse, stepLeap } from "./melody.ts";
 import { inferMeter, metricWeights, syncopation } from "./meter.ts";
 import { analyzePiece, detectDevices, linerNotes } from "./piece.ts";
 import { resolveSection, sectionNameOf, sectionsFromAst } from "./sections.ts";
 import { straighten, swingRatio } from "./swing.ts";
-import { normalizedFromEvents, periodOf, resolveTarget, selectTrack } from "./tracks.ts";
+import {
+  audiblePeriodOf,
+  loopPassBars,
+  normalizedFromEvents,
+  periodOf,
+  resolveTarget,
+  selectTrack,
+} from "./tracks.ts";
 
 setDefaultTimeout(20_000);
 const C = { tonic: "C", mode: "major" } as const;
@@ -190,6 +198,13 @@ describe("chords", () => {
     expect(await mk("G Am", "g2 a2", "d5 c5")).toBe("DC");
     expect(await mk("C G", "c2 g2", "e5 d5")).toBe("HC");
     expect(await mk("Bb C", "bb1 c2", "d5 c5")).toBe("bVII-I");
+    expect(await mk("G7 C", "g2 c2", "d5 c5")).toBe("PAC");
+    // Vmaj7/Vmaj9/Vmaj7#11 and Vaug are not dominant cadences; bVIIaug is not bVII-I.
+    expect(await mk("G^7 C", "g2 c2", "d5 c5")).toBe("none");
+    expect(await mk("G^9 C", "g2 c2", "d5 c5")).toBe("none");
+    expect(await mk("G^7#11 C", "g2 c2", "d5 c5")).toBe("none");
+    expect(await mk("Gaug C", "g2 c2", "d5 c5")).toBe("none");
+    expect(await mk("Bbaug C", "bb1 c2", "d5 c5")).toBe("none");
   });
   test("progressions compare on the triad core: Am7 F^7 C G7 is the axis loop rotated", () => {
     const parse = (s: string) =>
@@ -236,6 +251,87 @@ describe("melody", () => {
     const nct = classifyNct(mel, chords, "4/4");
     expect(nct.map((x) => x.type)).toEqual(["passing", "neighbor"]);
   });
+  test("classifyNct does not label notes separated by rests as passing/neighbor/suspension, while clipDur stays contiguous", () => {
+    const chords = chordSlots([ev({ track: "c", onset: rat(0), dur: rat(2), midi: 60, chordSymbol: "C" })]);
+    // Rest before or after D5 (74) breaks passing motion C5 ~ D5 E5 and C5 D5 ~ E5.
+    const restBefore = melodyLine(line("mel", "72:1/4 ~:1/4 74:1/4 76:1/4"));
+    expect(classifyNct(restBefore, chords, "4/4").map((x) => x.type)).toEqual(["other"]);
+    const restAfter = melodyLine(line("mel", "72:1/4 74:1/4 ~:1/4 76:1/4"));
+    expect(classifyNct(restAfter, chords, "4/4").map((x) => x.type)).toEqual(["other"]);
+    // Staccato (clipDur shorter than written dur, no rest) still counts as passing.
+    const clipped = melodyLine(
+      line("mel", "72:1/4 74:1/4 76:1/4").map((e) => ({ ...e, clipDur: rat(1, 8) })),
+    );
+    expect(classifyNct(clipped, chords, "4/4").map((x) => x.type)).toEqual(["passing"]);
+    // Rest between preparation and resolution breaks re-struck suspension.
+    const twoChords = chordSlots([
+      ev({ track: "c", onset: rat(0), dur: rat(1), midi: 60, chordSymbol: "C" }),
+      ev({ track: "c", onset: rat(1), dur: rat(1), midi: 67, chordSymbol: "G" }),
+    ]);
+    const brokenSusp = melodyLine(line("mel", "72:1/2 ~:1/2 72:1/4 71:1/4"));
+    expect(classifyNct(brokenSusp, twoChords, "4/4").map((x) => x.type)).toEqual(["other"]);
+  });
+  test("classifyNct requires anticipation to repeat or sustain into next chord and checks passing/neighbor first", () => {
+    const fToC = chordSlots([
+      ev({ track: "c", onset: rat(0), dur: rat(1), midi: 53, chordSymbol: "F" }),
+      ev({ track: "c", onset: rat(1), dur: rat(1), midi: 60, chordSymbol: "C" }),
+    ]);
+    // True repeated anticipation: A4 -> G4 (beat 4&) -> G4 (bar 2 beat 1 over C).
+    const trueAnt = melodyLine(line("mel", "69:7/8 67:1/8 67:1"));
+    expect(classifyNct(trueAnt, fToC, "4/4").map((x) => x.type)).toEqual(["anticipation"]);
+    // Passing tone before chord change: A4 -> G4 (weak, in C) -> F4 (steps down, not repeated).
+    const passingBeforeChange = melodyLine(line("mel", "69:7/8 67:1/8 65:1"));
+    expect(classifyNct(passingBeforeChange, fToC, "4/4").map((x) => x.type)[0]).toBe("passing");
+    // Escape tone before chord change: C5 -> D5 (weak, in G) -> G4 over G.
+    const cToG = chordSlots([
+      ev({ track: "c", onset: rat(0), dur: rat(1), midi: 60, chordSymbol: "C" }),
+      ev({ track: "c", onset: rat(1), dur: rat(1), midi: 67, chordSymbol: "G" }),
+    ]);
+    const escapeBeforeChange = melodyLine(line("mel", "72:7/8 74:1/8 67:1"));
+    expect(classifyNct(escapeBeforeChange, cToG, "4/4").map((x) => x.type)).toEqual(["escape"]);
+  });
+  test("voiceLeading().parallels checks all voice pairs, requires same-direction motion, and ignores doubled unisons", () => {
+    // Parallel P5 (same direction: both up by 2) flags P5.
+    expect(voiceLeading([48, 55], [50, 57]).parallels).toEqual(["P5"]);
+    // Contrary motion from P5 to P5 (bass up 5, soprano down 7) is NOT parallel.
+    expect(voiceLeading([48, 67], [53, 60]).parallels).toEqual([]);
+    // Contrary motion from P8 to P8 (bass up 7, soprano down 5) is NOT parallel.
+    expect(voiceLeading([48, 72], [55, 67]).parallels).toEqual([]);
+    // Inner-voice parallel P5 (bass-tenor C3-G3 -> D3-A3) is detected even when outer voices are M10 -> m10.
+    expect(voiceLeading([48, 55, 64], [50, 57, 65]).parallels).toEqual(["P5"]);
+    // Inner-voice parallel P8 (tenor-alto C4-C5 -> D4-D5).
+    expect(voiceLeading([48, 60, 72, 76], [53, 62, 74, 77]).parallels).toEqual(["P8"]);
+    // Doubled unisons (from[i] === from[j] or padded voice counts) are not flagged as P8.
+    expect(voiceLeading([60, 60, 64], [62, 62, 65]).parallels).toEqual([]);
+    expect(voiceLeading([60, 64], [62, 65, 69]).parallels).toEqual([]);
+  });
+  test("RC1-style off-beat comping recovers beat-1 root bass instead of beat-4 pickup or upper voicing", async () => {
+    const rc1Code = [
+      'bass: n("[0 ~ ~ 0] [~ ~ 1 ~] [~ 2 ~ 3] [~ -1 0 ~]").scale("C2:minor:pentatonic").s("fingerbass")',
+      'keys: chord("Cm7").voicing().struct("[~ ~ x ~] [x ~ ~ x] [~ ~ x ~] [x ~ ~ ~]").s("clav")',
+    ].join("\n");
+    const hv = harmonyView(await strudel(rc1Code, 2), {
+      meter: "4/4",
+      key: { tonic: "C", mode: "minor" },
+      bars: 2,
+    });
+    expect(hv.slots[0]?.symbol).toBe("Cm7");
+    expect(hv.slots[0]?.rn).toBe("i7");
+    expect(hv.slots[0]?.inversion).toBe(0);
+    // True third inversion (Bb1 on beat 1) still reads as Cm7/B♭ (i42).
+    const invCode = [
+      'bass: note("bb1 ~ ~ ~").s("fingerbass")',
+      'keys: chord("Cm7").voicing().struct("[~ ~ x ~] [x ~ ~ x] [~ ~ x ~] [x ~ ~ ~]").s("clav")',
+    ].join("\n");
+    const hvInv = harmonyView(await strudel(invCode, 1), {
+      meter: "4/4",
+      key: { tonic: "C", mode: "minor" },
+      bars: 1,
+    });
+    expect(hvInv.slots[0]?.symbol).toBe("Cm7/B♭");
+    expect(hvInv.slots[0]?.rn).toBe("i42");
+    expect(hvInv.slots[0]?.inversion).toBe(3);
+  });
   test("steps and leaps; a recovered leap", () => {
     const s = stepLeap(melodyLine(line("m", "60 62 64 72 71")));
     expect(s.maxLeap).toBe(8);
@@ -257,6 +353,10 @@ drums: arrange([4, drumsVerse], [4, drumsChorus2], [2, silence])
 mel: arrange([4, melVerse], [4, silence], [2, melVerse]).scale("C4:major")`;
   test("section names from identifiers; silence agrees with any name", () => {
     expect(sectionNameOf("melChorus2")).toEqual({ tag: "chorus2", label: "chorus" });
+    expect(sectionNameOf("melChorusTwo")).toEqual({ tag: "chorus2", label: "chorus" });
+    expect(sectionNameOf("kickVerseThree")).toEqual({ tag: "verse3", label: "verse" });
+    expect(sectionNameOf("verseTwo")).toEqual({ tag: "verse2", label: "verse" });
+    expect(sectionNameOf("bassDrone")).toEqual({ tag: "drone", label: "drone" });
     expect(sectionNameOf("bassVerse")).toEqual({ tag: "verse", label: "verse" });
     expect(sectionsFromAst(song)).toEqual({
       sections: [
@@ -284,6 +384,8 @@ mel: arrange([4, melVerse], [4, silence], [2, melVerse]).scale("C4:major")`;
     expect(resolveSection({ section: "chorus" }, s.sections, s.totalBars)).toEqual([4, 8]);
     expect(resolveSection("last", s.sections, s.totalBars)).toEqual([8, 10]);
     expect(resolveSection({ section: "verse", nth: 2 }, s.sections, s.totalBars)).toEqual([8, 10]);
+    expect(resolveSection({ section: "verse", nth: -1 }, s.sections, s.totalBars)).toEqual([8, 10]);
+    expect(resolveSection({ section: "chorus", nth: -1 }, s.sections, s.totalBars)).toEqual([4, 8]);
     expect(formMatches("ABA", s.sections)).toBe(true);
     expect(formMatches("verse chorus verse", s.sections)).toBe(true);
     expect(formMatches("AAB", s.sections)).toBe(false);
@@ -328,6 +430,47 @@ describe("tracks", () => {
     expect(toRat(1 / 3)).toEqual(rat(1, 3));
     expect(toRat(0.125)).toEqual(rat(1, 8));
   });
+  test("selectTrack falls back by role when label is absent, and preserves explicit silent tracks", () => {
+    const n = normalizedFromEvents([
+      ...hits("drums", "kick", ["0", "1/2"]),
+      ...hits("drums", "snare", ["1/4", "3/4"]),
+      ...hits("drums", "hatClosed", ["0", "1/8"]),
+      ...hits("drums", "perc", ["3/8"]),
+      ...line("keys", "60,64,67:1/2 62,65,69:1/2"),
+      ...line("gtr", "36:1/2 43:1/2"),
+      ...line("vox", "72 74 76 77"),
+    ]);
+    // Sub-kit drum labels fall back to @drums filtered by DrumRole.
+    expect(selectTrack(n, "kick").map((e) => e.drum)).toEqual(["kick", "kick"]);
+    expect(selectTrack(n, "snare").map((e) => e.drum)).toEqual(["snare", "snare"]);
+    expect(selectTrack(n, "hats").map((e) => e.drum)).toEqual(["hatClosed", "hatClosed"]);
+    expect(selectTrack(n, "perc").map((e) => e.drum)).toEqual(["perc"]);
+    // Role labels fall back to @role when absent.
+    expect(selectTrack(n, "mel").map((e) => e.track)).toEqual(["vox", "vox", "vox", "vox"]);
+    expect(selectTrack(n, "chords").every((e) => e.track === "keys")).toBe(true);
+    expect(selectTrack(n, "bass").every((e) => e.track === "gtr")).toBe(true);
+    // An explicit silent/muted track stays empty instead of falling back.
+    const withSilentMel = { ...n, byTrack: { ...n.byTrack, mel: [] } };
+    expect(selectTrack(withSilentMel, "mel")).toEqual([]);
+    // Secondary labels (`vox`, `pad`) do not steal primary tracks (`mel`, `chords`) when absent.
+    const melOnly = normalizedFromEvents([...line("mel", "72 74 76 77")]);
+    expect(selectTrack(melOnly, "vox")).toEqual([]);
+    const chordsOnly = normalizedFromEvents([...line("chords", "60,64,67:1")]);
+    expect(selectTrack(chordsOnly, "pad")).toEqual([]);
+    // Primary `chords` does not cross-grade a secondary `pad` track when `chords` is absent.
+    const padOnly = normalizedFromEvents([...line("pad", "60,64,67:1")]);
+    expect(selectTrack(padOnly, "chords")).toEqual([]);
+    expect(selectTrack(padOnly, "@chords").every((e) => e.track === "pad")).toBe(true);
+    const chords1AndPad = normalizedFromEvents([
+      ...line("chords1", "60,64,67:1"),
+      ...line("pad", "48,52,55:1"),
+    ]);
+    expect(selectTrack(chords1AndPad, "chords").map((e) => e.track)).toEqual([
+      "chords1",
+      "chords1",
+      "chords1",
+    ]);
+  });
 });
 
 describe("piece analysis and liner notes", () => {
@@ -342,6 +485,38 @@ describe("piece analysis and liner notes", () => {
     expect(a.durationSec).toBe(8);
     expect(a.devices).toContain("V7/vi→vi bar 2");
     expect(detectDevices(n, { meter: "4/4", key: C }).map((d) => d.device)).toContain("secondary dominant");
+  });
+  test("a release names the changes in the order played, including a rotation in the second phrase", async () => {
+    const source = 'setcpm(96/4)\nchords: chord("<Am F C G Am F G C>").voicing().s("piano")';
+    const a = analyzePiece(await strudel(source, 8), { key: C, code: source, bars: 8, meter: "4/4" });
+    const liner = linerNotes(a, { rubric: [] } as unknown as GradeResult);
+    expect(liner).toContain("Four-chord from vi · Am–F–C–G (bars 1–4)");
+    expect(liner).toContain("Doo-wop · Am–F–G–C (bars 5–8)");
+    expect(liner).not.toContain("axis-vi");
+  });
+  test("a pickup leaves four numbered bars for the changes and the cadence", async () => {
+    const source = 'setcpm(96/4)\nchords: chord("<~ Am F G C>").voicing().s("piano")';
+    const a = analyzePiece(await strudel(source, 5), {
+      key: C,
+      code: source,
+      bars: 5,
+      meter: "4/4",
+      pickup: { units: rat(1) },
+    });
+    expect(a.schemas).toEqual([{ schema: "schema.doo-wop", bars: [1, 4] }]);
+    expect(a.cadences.map((c) => c.bar)).toEqual([4]);
+  });
+  test("twelve-bar blues checks bar lengths as well as root sequence", async () => {
+    for (const [changes, expected] of [
+      ["C7 C7 C7 C7 F7 F7 C7 C7 G7 F7 C7 G7", "schema.blues12"],
+      ["C7 F7 C7 C7 F7 F7 C7 C7 G7 F7 C7 G7", "schema.blues12-qc"],
+      ["C7 F7 C7 G7 F7 C7 G7", null],
+    ] as const) {
+      const source = `setcpm(96/4)\nchords: chord("<${changes}>").voicing().s("piano")`;
+      const bars = changes.split(" ").length;
+      const a = analyzePiece(await strudel(source, bars), { key: C, code: source, bars, meter: "4/4" });
+      expect(a.schemas.find((s) => s.schema.startsWith("schema.blues"))?.schema ?? null).toBe(expected);
+    }
   });
   test("liner notes are deterministic", async () => {
     const n = await strudel(code, 4);
@@ -361,6 +536,94 @@ describe("piece analysis and liner notes", () => {
     expect(text.split("\n")[0]).toBe("4 bars at 120 BPM in C major (0:08).");
     expect(text).toContain("Done: Ends on 1.");
     expect(text).toContain("Uses tools not yet unlocked: tb.voicing.");
+  });
+});
+
+describe("periodOf structural vs audible and chordSlots edge cases", () => {
+  test("periodOf includes sampleN/bank in baseline while audiblePeriodOf adds gain/clip/controls", async () => {
+    const swept = await strudel('mel: note("c3*4").s("sawtooth").lpf("<400 800 1200 1600>")', 8);
+    expect(periodOf(swept.all, 8, 8)).toBe(1);
+    expect(loopPassBars(swept.all, 8)).toBe(1);
+    expect(audiblePeriodOf(swept.all, 8, 8)).toBe(4);
+    const sampleVar = [0, 1, 2, 3].map((b) => ({
+      ...ev({ track: "drums", onset: rat(b), dur: rat(1), midi: null }),
+      s: "bd",
+      sampleN: b % 2,
+    }));
+    expect(periodOf(sampleVar, 4, 4)).toBe(2);
+    const bankVar = [0, 1, 2, 3].map((b) => ({
+      ...ev({ track: "drums", onset: rat(b), dur: rat(1), midi: null }),
+      s: "bd",
+      bank: b % 2 === 0 ? "RolandTR808" : "RolandTR909",
+    }));
+    expect(periodOf(bankVar, 4, 4)).toBe(2);
+  });
+
+  test("U13.L03 S8: .early(1/8) preserves Bar 1 C^7 and does not corrupt Bar 2 Am7 to Am7/C", async () => {
+    const u13 = [
+      'const changes = "<C^7 Am7 F^7 G7>"',
+      'bass: chord(changes).rootNotes(2).struct("x ~ ~ ~ x ~ x ~").s("fingerbass")',
+      'chords: chord(changes).voicing().early(1/8).s("rhodes")',
+    ].join("\n");
+    const n = await strudel(u13, 8);
+    const hv = harmonyView(n, { meter: "4/4", key: C, bars: 8 });
+    expect(hv.slots[0]?.symbol).toBe("Cmaj7");
+    expect(hv.slots[0]?.inversion).toBe(0);
+    expect(hv.slots[1]?.symbol).toBe("Am7");
+    expect(hv.slots[1]?.inversion).toBe(0);
+    expect(hv.slots.slice(0, 8).map((s) => s.symbol)).toEqual([
+      "Cmaj7",
+      "Am7",
+      "Fmaj7",
+      "G7",
+      "Cmaj7",
+      "Am7",
+      "Fmaj7",
+      "G7",
+    ]);
+  });
+
+  test("R3.L02 S7: tumbao beat-4 anticipated bass identifies rootless bar-2 [F3,B3,D4] as G7, not Bdim", async () => {
+    const montuno = [
+      'bass: n("<[~ ~ ~ -10 ~ ~ -10 ~] [~ ~ ~ -13 ~ ~ -14 ~]>").scale("C4:major").s("ebass")',
+      'chords: n("<[-5,-3,0] [[-4,-1,1]@7 [-5,-3,0]]>").scale("C4:major").struct("[~ x]*4").s("piano")',
+      'mel: note("e4 g4 d5 g4").s("piano")',
+    ].join("\n");
+    const n = await strudel(montuno, 4);
+    const slots = chordSlots(selectTrack(n, "chords"), { bass: n.all });
+    expect(slots[0]?.chord).toMatchObject({ root: "C", quality: "maj" });
+    expect(slots[1]?.chord).toMatchObject({ root: "G", quality: "7", bassPc: 7 });
+    expect(slots[3]?.chord).toMatchObject({ root: "G", quality: "7", bassPc: 7 });
+  });
+
+  test("hand-voiced 16th-note chord stabs merge before minDur filtering while isolated 16th passing dyads are dropped", async () => {
+    const hand = await strudel(
+      'chords: note("[c4,e4,g4]").struct("x ~ ~ ~ x ~ ~ ~ x ~ ~ ~ x ~ ~ ~").s("piano")',
+      1,
+    );
+    const sym = await strudel(
+      'chords: chord("C").voicing().struct("x ~ ~ ~ x ~ ~ ~ x ~ ~ ~ x ~ ~ ~").s("piano")',
+      1,
+    );
+    const handSlots = chordSlots(selectTrack(hand, "chords"));
+    const symSlots = chordSlots(selectTrack(sym, "chords"));
+    expect(handSlots).toHaveLength(1);
+    expect(symSlots).toHaveLength(1);
+    expect(handSlots[0]?.chord).toMatchObject({ root: "C", quality: "maj" });
+
+    // An isolated 16th-note passing dyad between two different chords is still filtered out.
+    const withPassing = await strudel('chords: note("[c4,e4,g4]@7 [d4,f4] [e4,g4,b4]@8").s("piano")', 1);
+    const passSlots = chordSlots(selectTrack(withPassing, "chords"));
+    expect(passSlots.map((s) => s.chord?.root)).toEqual(["C", "E"]);
+
+    // An isolated 16th-note passing dyad between two segments of the same chord is dropped and its neighbours merge.
+    const sameAroundPassing = await strudel(
+      'chords: note("[c4,e4,g4]@7 [d4,f4] [c4,e4,g4]@8").s("piano")',
+      1,
+    );
+    const mergedSlots = chordSlots(selectTrack(sameAroundPassing, "chords"));
+    expect(mergedSlots).toHaveLength(1);
+    expect(mergedSlots[0]?.chord).toMatchObject({ root: "C", quality: "maj" });
   });
 });
 

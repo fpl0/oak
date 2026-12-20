@@ -643,12 +643,8 @@ describe("the return policy (§7.9) and map shading (§7.10)", () => {
       const planned = new Set(plan.warmup.items.flatMap((i) => [i.familyId, ...i.members, ...i.cardIds]));
       for (const n of stale.nodes.filter((n) => n.drying)) {
         expect(n.freshness).toBeLessThan(1);
-        const linked = course.families.filter((f) =>
-          f.skills.some((s) => s.skill.split("/")[0] === n.skillId),
-        );
-        expect(
-          linked.some((f) => planned.has(f.id)) || course.decks.some((d) => d.unlock.skill === n.skillId),
-        ).toBe(true);
+        const linked = h.server.deps.content.practiceIds(n.skillId);
+        expect(linked.some((id) => planned.has(id))).toBe(true);
       }
       // Revive is exactly those planned sets, within the budget; "Revive more" is a separate opt-in.
       const revive = await me.api<DueBatch>("GET", "/api/skills/revive");
@@ -696,6 +692,33 @@ describe("the return policy (§7.9) and map shading (§7.10)", () => {
 });
 
 describe("the 15-minute split and Wrap up (§9.4)", () => {
+  test("shortening a longer day keeps the current step past the midpoint", async () => {
+    const { h, me } = await newLearner();
+    try {
+      await me.api("POST", "/api/dev/seed", { point: "after U02.L02", targetMinutes: 20 });
+      const id = "U02.L03";
+      const def = me.lesson(id);
+      const wrap = def.steps.findIndex((st) => st.id === def.wrapAt);
+      const next = def.steps.slice(wrap + 1).find((st) => !st.optional);
+      if (!next) throw new Error("Missing step after the midpoint");
+      await me.api("PUT", `/api/lessons/${id}/position`, {
+        sessionId: null,
+        stepId: next.id,
+        splitPart: null,
+        wrapped: false,
+      });
+      for (const targetMinutes of [20, 15, 25]) {
+        await me.api("PUT", "/api/profile", { targetMinutes });
+        expect(await me.today()).toMatchObject({
+          mapItemId: id,
+          main: { resumeStep: next.id, splitPart: targetMinutes === 15 ? "B" : null },
+        });
+      }
+    } finally {
+      await h.close();
+    }
+  });
+
   test("Wrap up before the Make keeps the lesson in progress and the next session resumes there", async () => {
     const { h, me } = await newLearner();
     try {
@@ -774,8 +797,14 @@ describe("the 15-minute split and Wrap up (§9.4)", () => {
           expect(partA.progress).toMatchObject({ status: "in_progress", splitPart: "A" });
           await me.endSession(ses.id, { warmup: 4, main: 8, make: 2, coda: 1 });
           h.clock.advanceDays(1);
-          const b = await me.today();
-          expect(b).toMatchObject({ mapItemId: lessonId, main: { splitPart: "B" } });
+          const next = def.steps.slice(upTo + 1).find((st) => !st.optional);
+          for (const targetMinutes of [15, 20, 25]) {
+            await me.api("PUT", "/api/profile", { targetMinutes });
+            expect(await me.today()).toMatchObject({
+              mapItemId: lessonId,
+              main: { splitPart: "B", resumeStep: next?.id },
+            });
+          }
           return;
         }
         await me.doLesson(lessonId, ses.id);

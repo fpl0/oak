@@ -2,7 +2,8 @@
 // bar anchors for unmet rules, the living checklist, going past the brief, liner notes and theory tags.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { anchorFor, anchorsOf, anchorText, spanOf } from "./anchors.ts";
-import { beyondBrief, checklistOf, labelRuns, readiness } from "./checklist.ts";
+import { beyondBrief, checklistOf, labelRuns, readiness, sessionReadiness } from "./checklist.ts";
+import { CF_A_SINGLE } from "./e2e/w6-pieces.ts";
 import { clock, composeLinerNotes, hasPitches, theoryTags } from "./piece.ts";
 import { analysePiece, capstone, gradePiece, testPiece } from "./test-support.ts";
 
@@ -87,10 +88,12 @@ describe("the living checklist", () => {
     expect(rows.map((r) => r.id)).toEqual(rules.map((r) => r.id));
     const snare = rows.find((r) => r.id === "snare-backbeat");
     expect(snare).toMatchObject({ state: "open", required: true, anchor: { from: 1, to: 3 } });
-    expect(snare?.detail).toBe("the hits are not where this asks yet");
+    expect(snare?.detail).toBe("Add a hit at bar 1, beat 2.");
     expect(rows.find((r) => r.id === "tempo")).toMatchObject({ state: "met", anchor: null, detail: null });
     expect(rows.find((r) => r.id === "fill")?.focus).toBe(true);
     expect(readiness(rows)).toEqual({ ready: false, met: 5, required: 6 });
+    expect(sessionReadiness(rows, false)).toEqual({ ready: true, met: 1, required: 1 });
+    expect(sessionReadiness(rows, true)).toBeNull();
   });
 
   test("before a check every row is unchecked; an evaluation error checks nothing", () => {
@@ -106,7 +109,12 @@ describe("the living checklist", () => {
     expect(result.status).toBe("pass");
     expect(readiness(checklistOf(rules, result)).ready).toBe(true);
     const notes = beyondBrief(rules, result, { bars: 8, tracks: 4, bpm: 124 });
-    expect(notes).toEqual(["The full 8 bars the brief allows.", "4 parts, where the brief asks for 2."]);
+    const drums = result.rubric?.find((r) => r.ruleId === "drum-lines")?.value;
+    expect(drums).toBeGreaterThanOrEqual(2);
+    expect(notes).toEqual([
+      "The full 8 bars the brief allows.",
+      ...(drums && drums > 2 ? [`${drums} drum lines, where the brief asks for at least 2.`] : []),
+    ]);
     expect(
       beyondBrief(rules, await gradePiece("C0", testPiece("C0", "no backbeat")), {
         bars: 4,
@@ -157,6 +165,21 @@ describe("liner notes and theory tags", () => {
     expect(tags).toEqual(["Meter 4/4", "Backbeat", "Eighths", "Sixteenths", "Tempo / BPM"]);
   });
 
+  test("release tags match the actual devices and chosen sound, including the omitted alternatives", async () => {
+    const tagsFor = async (id: string, rule: string, code: string) => {
+      const { brief } = capstone(id);
+      const result = await gradePiece(id, code);
+      const chosen = brief?.rubric.filter((r) => r.id === rule) ?? [];
+      return theoryTags(chosen, result, null, (skill) => skill);
+    };
+    // Five devices, no modal colour. The funk arrangement uses a filter
+    // envelope, not every effect listed on the sound row.
+    expect(await tagsFor("CF-A", "devices", CF_A_SINGLE)).toEqual(["H12", "H13", "H14", "M05", "B04"]);
+    expect(
+      await tagsFor("AC1", "sound", testPiece("AC1", "minimal: funk at 104, a filter envelope on the bass")),
+    ).toEqual(["D03"]);
+  });
+
   test("a schema is tagged by its title, never by its ID", () => {
     const analysis = { schemas: [{ schema: "schema.axis" }], devices: [] } as never;
     const tags = theoryTags([], { rubric: [] } as never, analysis, () => null);
@@ -171,7 +194,7 @@ describe("liner notes and theory tags", () => {
 
 describe("the Band layer", () => {
   test("the Band plays only what the brief leaves to the learner", async () => {
-    const { bandTracksFor, bandSetupFor } = await import("./content.ts");
+    const { bandKeyText, bandTracksFor, bandSetupFor } = await import("./content.ts");
     const { bands } = await import("../../../content/bands/index.ts");
     expect(bandTracksFor(capstone("C0"))).toEqual(["bass", "chords"]);
     expect(bandTracksFor(capstone("C1"))).toEqual(["chords"]);
@@ -179,5 +202,16 @@ describe("the Band layer", () => {
     expect(setup).toMatchObject({ band: "band.axis-4bar", flavour: "flavour.jazz-soul", tracks: ["chords"] });
     expect(setup?.code).toContain('.scale("C4:major")');
     expect(setup?.code).not.toContain("{{key}}");
+    expect(bandKeyText({ tonic: "A", mode: "harmonic minor" })).toBe("A4:harmonic:minor");
+    expect(bandKeyText({ tonic: "G", mode: "major pentatonic" })).toBe("G4:major:pentatonic");
+  });
+
+  test("full-band, blues, jazz and neo-soul capstones never overlay the 4-bar pop Band", async () => {
+    const { bandSetupFor, bandTracksFor } = await import("./content.ts");
+    const { bands } = await import("../../../content/bands/index.ts");
+    for (const id of ["C2", "C3", "C4", "C5", "C6", "C7", "CF-A", "JC3", "JC4", "AC1", "AC2"]) {
+      expect(bandTracksFor(capstone(id))).toEqual([]);
+      expect(bandSetupFor(capstone(id), "flavour.pop", bands, { tonic: "C", mode: "major" })).toBeNull();
+    }
   });
 });

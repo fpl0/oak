@@ -2,7 +2,8 @@
 // their audio files, and transcription projects. Saving a sketch version after a successful Run
 // qualifies the streak day (contracts §7.8 b).
 
-import { readFileSync, statSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { readFileSync, renameSync, statSync } from "node:fs";
 import {
   ALBUM_SIDES,
   type Album,
@@ -12,8 +13,10 @@ import {
   type AudioFile,
   DEFAULT_TRANSCRIPTION_SETTINGS,
   type LessonSketch,
+  PracticeRecordingIdSchema,
   type Sketch,
   type SketchDetail,
+  type SketchListing,
   type SketchSaved,
   type SketchVersion,
   TAKE_STATES,
@@ -22,13 +25,15 @@ import {
   type Transcription,
   type TranscriptionDetail,
   type TranscriptionSettings,
+  type TranscriptionSettingsPatch,
   type TranscriptionVersion,
 } from "@oak/api";
-import { type GradeResult, skillOf } from "@oak/content-kit";
+import { firstListen, type GradeResult, METER_GROUPINGS, type SkillId } from "@oak/content-kit";
 import type { LadderPiece } from "@oak/drills";
 import { lintStrict } from "@oak/grader";
+import { tempoOfCode } from "@oak/theory";
 import { tx } from "../db/index.ts";
-import type { StoredTranscription, TranscriptionVersionRow } from "../db/repos/library.ts";
+import type { StoredAudio, StoredTranscription, TranscriptionVersionRow } from "../db/repos/library.ts";
 import { ApiError, badRequest, conflict, notFound } from "../errors.ts";
 import {
   type AudioStore,
@@ -40,11 +45,12 @@ import {
   sniffAudio,
   wavInfo,
 } from "./audio-store.ts";
-import { familyForLayer } from "./capstone-sessions.ts";
 import { LearnerTime, newId, type ServiceContext } from "./context.ts";
 import { checkLineage } from "./lineage.ts";
 import { evidenceWeight, type MasteryService } from "./mastery.ts";
+import { studyDetail } from "./score-progress.ts";
 import type { StreakService } from "./streak.ts";
+import { projectStudy } from "./studies.ts";
 
 type VersionInput = Omit<SketchVersion, "sketchId" | "version" | "createdAt"> & {
   ranOk: boolean;
@@ -102,7 +108,11 @@ export class LibraryService {
 
   // --- sketches ---------------------------------------------------------------------------------
 
-  sketches(filter: { origin?: Sketch["originKind"]; archived?: boolean }): Sketch[] {
+  sketches(filter: {
+    origin?: Sketch["originKind"];
+    archived?: boolean;
+    view?: "covers" | "flavours";
+  }): SketchListing[] {
     return this.#repos.sketches.list(filter);
   }
   sketch(id: string): SketchDetail {
@@ -133,7 +143,9 @@ export class LibraryService {
       sketchId,
       version,
       code: v.code,
-      bpm: v.bpm,
+      // A learner can edit the lesson tempo before saving, even without running the draft.
+      // Keep the host measurement for expressions we cannot read as a literal.
+      bpm: v.meter ? (tempoOfCode(v.code, v.meter) ?? v.bpm) : v.bpm,
       meter: v.meter,
       key: v.key,
       analysis: v.analysis,
@@ -178,7 +190,10 @@ export class LibraryService {
     tx(this.#repos.db, () => {
       const s = this.#repos.sketches.get(id);
       if (s === null) throw notFound(`sketch ${id}`);
-      checkLineage(this.#repos.sketches.versions(id), body);
+      // Only a named copy needs its parent. A routine save should not
+      // deserialize the whole library of earlier Runs twice.
+      const parent = body.parentVersion ? this.#repos.sketches.version(id, body.parentVersion) : null;
+      checkLineage(parent ? [parent] : [], body);
       this.#repos.sketches.insertVersion(this.#version(id, s.currentVersion + 1, body, this.time.iso()));
       if (body.ranOk) this.d.streak.qualify("sketch");
     });
@@ -215,7 +230,10 @@ export class LibraryService {
   }
 
   deleteSketch(id: string): void {
-    if (!this.#repos.sketches.delete(id)) throw notFound(`sketch ${id}`);
+    tx(this.#repos.db, () => {
+      this.#repos.goals.unlinkSketch(id, this.time.iso());
+      if (!this.#repos.sketches.delete(id)) throw notFound(`sketch ${id}`);
+    });
   }
 
   // --- album ------------------------------------------------------------------------------------
@@ -270,6 +288,7 @@ export class LibraryService {
     // strict-linted by the app when it is flagged for review (a failing take falls back to Oak, not the export).
     const songRelease = this.#repos.unitSongs.releaseOfAlbumVersion(trackId, version);
     const sk = this.#repos.sketches.version(v.sketchId, v.sketchVersion);
+    let title = track.title;
     let code: string;
     let flagged: boolean;
     if (songRelease === null) {
@@ -280,6 +299,8 @@ export class LibraryService {
       // The snapshot holds every take's code, so the version stays exportable after the learner deletes the newest
       // take's sketch: `code` is then that take's code as the release froze it.
       const rel = this.#repos.unitSongs.release(songRelease.unitId, songRelease.releaseId);
+      // The album row follows the latest release. Earlier exports keep the title frozen with their music.
+      title = rel?.title ?? track.title;
       const frozen = rel?.takes.at(-1) as { code?: unknown } | undefined;
       code = sk?.code ?? (typeof frozen?.code === "string" ? frozen.code : "");
       flagged =
@@ -301,7 +322,7 @@ export class LibraryService {
     const band = v.band ?? sk?.band ?? null;
     const mutes: Record<string, boolean> = {};
     for (const m of band?.mutes ?? []) mutes[m] = true;
-    const slug = track.title
+    const slug = title
       .normalize("NFKD")
       .replace(/[\u0300-\u036f]/g, "")
       .toLowerCase()
@@ -310,13 +331,20 @@ export class LibraryService {
       .slice(0, 48);
     const side = track.side === "Bside" ? "b-sides" : `side-${track.side.toLowerCase()}`;
     const no = String(Math.max(0, track.trackNo)).padStart(2, "0");
+    // A standalone sketch can repeat a two-bar groove for a full eight bars. Read the
+    // immutable version here, never the active editor's length or a later sketch version.
+    const independent = songRelease === null && track.side === "Bside";
+    const bars = independent ? sk?.analysis?.bars : undefined;
     return {
       trackId,
       version,
-      title: track.title,
+      title,
       code,
       band,
       key: sk?.key ?? null,
+      ...(independent && sk?.meter ? { meter: sk.meter } : {}),
+      ...(independent && sk?.bpm && sk.bpm > 0 ? { bpm: sk.bpm } : {}),
+      ...(bars && Number.isInteger(bars) && bars >= 1 && bars <= 128 ? { loopBars: bars } : {}),
       mutes,
       fileName: `oak-${side}-${no}${slug === "" ? "" : `-${slug}`}-v${version}`,
       ...(songRelease === null ? {} : { songRelease }),
@@ -328,29 +356,50 @@ export class LibraryService {
     return { ...t, versions: this.#repos.album.versions(id).map((v) => this.#withTakes(v)) };
   }
 
+  /** A backup can intentionally omit its audio. Keep the saved metadata
+   * while distinguishing absent and interrupted files from playable takes. */
+  #recording(path: string, expected = 0): { abs: string; size: number } | null {
+    try {
+      const abs = this.d.store.resolveStored(path);
+      const file = statSync(abs);
+      if (!file.isFile() || !file.size || (expected > 0 && file.size !== expected)) return null;
+      return { abs, size: file.size };
+    } catch {
+      return null;
+    }
+  }
+
   /**
    * Wave 6 (d20): a version with every recording of it, oldest first, and the one that plays by default. The
    * version's `hasAudio`, `audioMime` and `durationS` describe that take.
    */
   #withTakes(v: AlbumTrackVersion): AlbumTrackVersion {
     const takes = this.#repos.takes.of(v.trackId, v.version).map((t) => {
-      let bytes = t.bytes;
-      if (bytes === 0) {
-        try {
-          bytes = statSync(this.d.store.resolveStored(t.audioPath)).size;
-        } catch {
-          bytes = 0;
-        }
-      }
+      const file = this.#recording(t.audioPath, t.bytes);
       return {
         take: t.take,
         audioMime: t.audioMime,
         durationS: t.durationS,
-        bytes,
+        bytes: t.bytes || file?.size || 0,
+        ...(file ? {} : { missing: true as const }),
         recordedAt: t.recordedAt,
       };
     });
-    return { ...v, takes, currentTake: this.#repos.takes.currentTake(v.trackId, v.version) };
+    const currentTake = this.#repos.takes.currentTake(v.trackId, v.version);
+    const chosen = takes.find((t) => t.take === currentTake);
+    const hasAudio =
+      v.hasAudio &&
+      (currentTake === null
+        ? this.#legacyRecording(v.trackId, v.version) !== null
+        : chosen !== undefined && !chosen.missing);
+    return { ...v, hasAudio, takes, currentTake };
+  }
+
+  #legacyRecording(id: string, version: number) {
+    const audio = this.#repos.album.audioOf(id, version);
+    if (!audio) return null;
+    const file = this.#recording(audio.path);
+    return file ? { abs: file.abs, mime: audio.mime } : null;
   }
   /** Whether a stored recording holds exactly `bytes` (a missing or unreadable file is not the same). */
   #sameBytes(stored: string, bytes: Uint8Array): boolean {
@@ -528,7 +577,8 @@ export class LibraryService {
   chooseTrackTake(id: string, version: number, take: number): AlbumTrackVersion {
     if (this.#repos.album.version(id, version) === null) throw notFound(`track ${id} v${version}`);
     const row = this.#repos.takes.get(id, version, take);
-    if (row === null) throw notFound(`take ${take} of track ${id} v${version}`);
+    if (row === null || !this.#recording(row.audioPath, row.bytes))
+      throw notFound(`take ${take} of track ${id} v${version}`);
     this.#repos.takes.setCurrent(row);
     return this.#versionWithTakes(id, version);
   }
@@ -536,16 +586,16 @@ export class LibraryService {
   /** The audio of a version: its current take, or take `take` (d20). */
   trackAudio(id: string, version: number, take: number | null = null): { abs: string; mime: string } {
     const what = `audio of track ${id} v${version}${take === null ? "" : ` take ${take}`}`;
-    let a: { path: string; mime: string } | null;
-    if (take === null) a = this.#repos.album.audioOf(id, version);
-    else {
-      const row = this.#repos.takes.get(id, version, take);
-      a = row === null ? null : { path: row.audioPath, mime: row.audioMime };
+    const selected = take ?? this.#repos.takes.currentTake(id, version);
+    if (selected === null) {
+      const legacy = this.#legacyRecording(id, version);
+      if (!legacy) throw notFound(what);
+      return legacy;
     }
-    if (a === null) throw notFound(what);
-    const abs = this.d.store.resolveStored(a.path);
-    if (!this.d.store.exists(abs)) throw notFound(what);
-    return { abs, mime: a.mime };
+    const row = this.#repos.takes.get(id, version, selected);
+    const file = row && this.#recording(row.audioPath, row.bytes);
+    if (!file) throw notFound(what);
+    return { abs: file.abs, mime: row.audioMime };
   }
 
   deleteTrack(id: string): void {
@@ -625,8 +675,12 @@ export class LibraryService {
 
   // --- audio files ------------------------------------------------------------------------------
 
+  #audioInfo({ storedPath: _s, peaksPath, ...a }: StoredAudio): AudioFile {
+    return { ...a, hasPeaks: peaksPath !== null && this.#recording(peaksPath) !== null };
+  }
+
   audioList(): AudioFile[] {
-    return this.#repos.audio.list().map(({ storedPath: _s, peaksPath: _p, ...a }) => a);
+    return this.#repos.audio.list().map((a) => this.#audioInfo(a));
   }
 
   uploadAudio(name: string, bytes: Uint8Array, declaredMime: string): AudioFile {
@@ -635,16 +689,35 @@ export class LibraryService {
     const sniffed = sniffAudio(bytes);
     if (sniffed === null) throw badRequest("not an audio file this app can read");
     const id = sha256(bytes);
+    const writeAtomic = (abs: string): void => {
+      const temp = `${abs}.${randomUUID()}.tmp`;
+      try {
+        this.d.store.write(temp, bytes);
+        renameSync(temp, abs);
+      } finally {
+        this.d.store.remove(temp);
+      }
+    };
+    const repairExisting = (existing: StoredAudio): AudioFile => {
+      // A metadata-only backup retains references to the original hash.
+      // Reattaching the same file should repair those links, preserving
+      // its original name and every project that uses the recording.
+      if (!this.#recording(existing.storedPath, bytes.length)) {
+        const path = /^(?:audio\/)?([0-9a-f]{64})\.([a-z0-9]{2,5})$/.exec(existing.storedPath);
+        if (path?.[1] !== id || !path[2] || !mimeFor(path[2], ""))
+          throw conflict("Audio path does not match the recording.");
+        const abs = this.d.store.ownPath(id, path[2]);
+        if (this.d.store.exists(abs)) throw conflict("An incomplete recording is already at this path.");
+        writeAtomic(abs);
+      }
+      return this.#audioInfo(existing);
+    };
     const existing = this.#repos.audio.get(id);
-    if (existing !== null) {
-      const { storedPath: _s, peaksPath: _p, ...a } = existing;
-      return a;
-    }
+    if (existing !== null) return repairExisting(existing);
     const ext = extFor(sniffed, name);
     const abs = this.d.store.ownPath(id, ext);
-    this.d.store.write(abs, bytes);
     const info = wavInfo(bytes);
-    const row = {
+    const row: StoredAudio = {
       id,
       originalName: name,
       mime: mimeFor(ext, declaredMime || sniffed),
@@ -657,17 +730,32 @@ export class LibraryService {
       storedPath: this.d.store.storedName(abs),
       peaksPath: null,
     };
-    this.#repos.audio.insert(row);
-    const { storedPath: _s, peaksPath: _p, ...a } = row;
-    return a;
+    const saved = tx(this.#repos.db, () => {
+      const current = this.#repos.audio.get(id);
+      if (current !== null) return { row: current, existing: true };
+      writeAtomic(abs);
+      try {
+        this.#repos.audio.insert(row);
+        return { row, existing: false };
+      } catch (e) {
+        const raced = this.#repos.audio.get(id);
+        if (raced !== null && isDuplicateAudioPkError(e)) {
+          if (raced.storedPath !== row.storedPath) this.d.store.remove(abs);
+          return { row: raced, existing: true };
+        }
+        this.d.store.remove(abs);
+        throw e;
+      }
+    });
+    return saved.existing ? repairExisting(saved.row) : this.#audioInfo(saved.row);
   }
 
   audio(id: string): { abs: string; mime: string } {
     const a = this.#repos.audio.get(id);
     if (a === null) throw notFound(`audio ${id}`);
-    const abs = this.d.store.resolveStored(a.storedPath);
-    if (!this.d.store.exists(abs)) throw notFound(`audio ${id}`);
-    return { abs, mime: a.mime };
+    const file = this.#recording(a.storedPath, a.bytes);
+    if (!file) throw notFound(`audio ${id}`);
+    return { abs: file.abs, mime: a.mime };
   }
 
   putPeaks(id: string, bytes: Uint8Array): void {
@@ -683,9 +771,9 @@ export class LibraryService {
   peaks(id: string): string {
     const a = this.#repos.audio.get(id);
     if (a === null || a.peaksPath === null) throw notFound(`peaks of ${id}`);
-    const abs = this.d.store.resolveStored(a.peaksPath);
-    if (!this.d.store.exists(abs)) throw notFound(`peaks of ${id}`);
-    return abs;
+    const file = this.#recording(a.peaksPath);
+    if (!file) throw notFound(`peaks of ${id}`);
+    return file.abs;
   }
 
   deleteAudio(id: string): void {
@@ -693,8 +781,14 @@ export class LibraryService {
     if (a === null) throw notFound(`audio ${id}`);
     // Projects that used it keep their transcription; `audio_id` becomes NULL (ON DELETE SET NULL).
     this.#repos.audio.delete(id);
-    this.d.store.remove(this.d.store.resolveStored(a.storedPath));
-    if (a.peaksPath !== null) this.d.store.remove(this.d.store.resolveStored(a.peaksPath));
+    for (const p of [a.storedPath, a.peaksPath]) {
+      if (p === null) continue;
+      try {
+        this.d.store.remove(this.d.store.resolveStored(p));
+      } catch {
+        // A stored path that escapes the audio folders is never followed or allowed to skip later cleanup.
+      }
+    }
   }
 
   // --- transcriptions ---------------------------------------------------------------------------
@@ -708,30 +802,46 @@ export class LibraryService {
     if (t === null) throw notFound(`transcription ${id}`);
     const { hiddenCode } = t;
     const rest = publicTranscription(t);
-    const versions = this.#repos.transcriptions.versions(id).map((v) => ({
+    const attempts = this.#repos.transcriptions.versions(id);
+    const versions = attempts.map((v) => ({
       transcriptionId: v.transcriptionId,
       version: v.version,
       code: v.code,
       createdAt: v.createdAt,
       ...(v.reviewBeforeRun === true ? { reviewBeforeRun: true as const } : {}),
     }));
-    const song = t.songId === null ? undefined : this.ctx.content.source.songs.find((x) => x.id === t.songId);
+    const study = projectStudy(t);
+    const latest = attempts.at(-1);
+    const at = latest?.stage;
+    const stage =
+      at === "melody" || at === "bass" || at === "changes"
+        ? at
+        : t.ladderLevel === 5 && latest?.phrase
+          ? "melody"
+          : null;
+    const point =
+      latest?.result &&
+      !latest.machineDraft &&
+      !latest.reviewBeforeRun &&
+      !latest.result.assist.revealed &&
+      latest.result.assist.rung < 4
+        ? firstListen(latest.result)
+        : null;
+    const song = study ?? this.ctx.content.source.songs.find((x) => x.id === t.songId);
     // Wave 5: a pd-song project gives the learner its pickup, feel and form (contracts §6.12; the transcribe page
     // and X1/X2 read them instead of guessing from the stimulus).
     // Wave 6: an L8 standard's form is what its first stage asks for, so it is given only once the form map passed
     // or was revealed; a tune that changes key gives its key plan (contracts §6.8).
     const formAsked =
       t.ladderLevel === 8 &&
-      !this.#repos.transcriptions
-        .versions(id)
-        .some(
-          (v) =>
-            v.stage === "form" &&
-            v.result !== null &&
-            (v.result.status === "pass" || v.result.assist.revealed || v.result.assist.rung >= 4),
-        );
+      !attempts.some(
+        (v) =>
+          v.stage === "form" &&
+          v.result !== null &&
+          (v.result.status === "pass" || v.result.assist.revealed || v.result.assist.rung >= 4),
+      );
     const given =
-      t.sourceKind === "pd-song" && song !== undefined
+      (study !== undefined || t.sourceKind === "pd-song") && song !== undefined
         ? {
             given: {
               pickup: song.pickup ?? null,
@@ -741,7 +851,16 @@ export class LibraryService {
             },
           }
         : {};
-    return { ...rest, versions, stimulus: await this.#stimulus(t, hiddenCode), ...given };
+    return {
+      ...rest,
+      versions,
+      ...((t.ladderLevel === 5 || t.ladderLevel === 6 || t.ladderLevel === 8) && latest && point && stage
+        ? { relisten: { ...point, version: latest.version, stage } }
+        : {}),
+      stimulus: await this.#stimulus(t, hiddenCode),
+      ...given,
+      ...(study ? { study: studyDetail(study, attempts, hiddenCode) } : {}),
+    };
   }
 
   async #stimulus(t: StoredTranscription, code: string | null): Promise<TranscriptionDetail["stimulus"]> {
@@ -754,7 +873,7 @@ export class LibraryService {
     const cached = this.#stimulusCache.get(key);
     if (cached !== undefined) return cached;
     if (this.d.stimulus === undefined) return null;
-    const song = t.songId === null ? null : this.ctx.content.source.songs.find((s) => s.id === t.songId);
+    const song = projectStudy(t) ?? this.ctx.content.source.songs.find((s) => s.id === t.songId);
     // With a pickup the code's first cycle is the pickup bar: the stimulus spans one cycle more than the bars.
     const bars =
       song === undefined || song === null ? 8 : song.answerKey.bars + (song.pickup === undefined ? 0 : 1);
@@ -807,6 +926,9 @@ export class LibraryService {
       if (body.audioId === null || this.#repos.audio.get(body.audioId) === null)
         throw notFound(`audio ${body.audioId ?? ""}`);
       base.audioId = body.audioId;
+      const practice = PracticeRecordingIdSchema.safeParse(body.templateId);
+      if (practice.success)
+        base.settings = { ...DEFAULT_TRANSCRIPTION_SETTINGS, practiceRecording: practice.data };
     } else if (body.sourceKind === "pd-song") {
       const song = this.ctx.content.source.songs.find((s) => s.id === body.songId);
       if (song === undefined) throw notFound(`song ${body.songId ?? ""}`);
@@ -841,28 +963,53 @@ export class LibraryService {
         preload: piece.preload,
       });
     }
-    if (body.templateId !== null) base.regions = [];
     this.#repos.transcriptions.insert(base);
     return this.transcription(id);
   }
 
-  patchTranscription(id: string, patch: Partial<Omit<Transcription, "id">>): Transcription {
+  patchTranscription(
+    id: string,
+    patch: Partial<Omit<Transcription, "id" | "settings">> & {
+      swing?: TranscriptionSettings["swing"];
+      countGrouping?: number[] | null;
+    },
+  ): Transcription {
     const t = this.#repos.transcriptions.get(id);
     if (t === null) throw notFound(`transcription ${id}`);
-    // Wave 5: the own-audio feel lives in the player settings (`settings.swing`); the patch field is a shorthand.
-    const { swing, ...rest } = patch as typeof patch & { swing?: TranscriptionSettings["swing"] };
+    const { swing, countGrouping, ...rest } = patch;
+    const meter = patch.meter === undefined ? t.meter : patch.meter;
+    if (
+      countGrouping &&
+      (t.sourceKind !== "own-audio" ||
+        !meter ||
+        !METER_GROUPINGS[meter]?.some((g) => g.join("+") === countGrouping.join("+")))
+    )
+      throw badRequest("Choose a grouping that fits this recording’s meter.");
+    // Keep accents and the meter in one write. A subsequent tempo change must not undo either.
+    const clearCount = meter !== t.meter && !!t.settings?.countGrouping;
+    const fineTuneCents =
+      t.player === "pattern" ? 0 : rest.fineTuneCents === undefined ? t.fineTuneCents : rest.fineTuneCents;
+    const syncFineTune = rest.fineTuneCents !== undefined && t.settings !== undefined;
+    const settings: TranscriptionSettings = {
+      ...DEFAULT_TRANSCRIPTION_SETTINGS,
+      ...(t.settings ?? { fineTuneCents }),
+    };
+    if (swing !== undefined) settings.swing = swing;
+    if (countGrouping) settings.countGrouping = countGrouping;
+    else if (countGrouping === null || clearCount) delete settings.countGrouping;
+    if (rest.fineTuneCents !== undefined || t.player === "pattern") settings.fineTuneCents = fineTuneCents;
     const next: StoredTranscription = {
       ...t,
+      // A tempo can be typed while the previous meter choice is in
+      // flight. Only supply the default against the saved project.
+      ...(t.sourceKind === "own-audio" && t.meter === null && patch.bpm && patch.meter === undefined
+        ? { meter: "4/4" as const }
+        : {}),
       ...rest,
-      ...(swing === undefined
-        ? {}
-        : {
-            settings: {
-              ...DEFAULT_TRANSCRIPTION_SETTINGS,
-              ...(t.settings ?? { fineTuneCents: t.fineTuneCents }),
-              swing,
-            },
-          }),
+      fineTuneCents,
+      ...(swing !== undefined || countGrouping !== undefined || clearCount || syncFineTune
+        ? { settings }
+        : {}),
       id,
       hiddenCode: t.hiddenCode,
       updatedAt: this.time.iso(),
@@ -878,35 +1025,42 @@ export class LibraryService {
   /**
    * An own-audio project is graded by the learner (`grading.mode: 'self'`, contracts §6.12): each checklist item
    * set or changed (0–2) is evidence at weight 0.3, flagged self-reported by its source kind, for the skills of the
-   * layer it describes (contour, rhythm and landing: the melody; bass; chords).
+   * musical task it describes.
    */
   #selfEvidence(id: string, before: Record<string, number>, after: Record<string, number>): void {
     if (this.d.mastery === undefined) return;
-    // c11: checklist toggles are self-reported evidence at most once per project per learner day.
-    if (this.#repos.mastery.hasEvidenceOn("self-transcription", `${id}/`, this.time.day())) return;
-    const LAYER: Record<string, "melody" | "bass" | "chords" | "form"> = {
-      contour: "melody",
-      rhythm: "melody",
-      landing: "melody",
-      bass: "bass",
-      chords: "chords",
-      // Wave 6: the form row of the full-arrangement checklist (OWN_AUDIO_FORM_ROW).
-      form: "form",
+    // One daily checklist, often sent a row at a time. MasteryRepo keeps the latest
+    // answer for each row and skill, so revising a rating adds no extra weight.
+    // A listener can locate a chord change without naming the Roman numeral,
+    // or locate a section boundary in a recording that has no verse or chorus.
+    const skills: Record<string, SkillId> = {
+      contour: "E07",
+      // Rhythm within a melodic line. A checklist cannot establish syncopation or compound metre.
+      rhythm: "E07",
+      landing: "E07",
+      bass: "E09",
+      chords: "H06",
+      form: "F01",
     };
     const items: Parameters<MasteryService["addEvidence"]>[0][number][] = [];
     for (const [item, value] of Object.entries(after)) {
-      const layer = LAYER[item];
-      if (layer === undefined || before[item] === value || !Number.isFinite(value)) continue;
-      const fam = familyForLayer(this.ctx.content, layer);
-      for (const skillId of new Set(fam?.skills.map((x) => skillOf(x.skill)) ?? []))
-        items.push({
-          skillId: skillId as never,
-          category: null,
-          score: Math.max(0, Math.min(1, value / 2)),
-          weight: evidenceWeight("self-transcription"),
-          sourceKind: "self-transcription",
-          sourceId: `${id}/${item}`,
-        });
+      const skillId = skills[item];
+      if (
+        !Object.hasOwn(skills, item) ||
+        !skillId ||
+        !this.ctx.content.skill(skillId) ||
+        before[item] === value ||
+        !Number.isFinite(value)
+      )
+        continue;
+      items.push({
+        skillId,
+        category: null,
+        score: Math.max(0, Math.min(1, value / 2)),
+        weight: evidenceWeight("self-transcription"),
+        sourceKind: "self-transcription",
+        sourceId: `${id}/${item}`,
+      });
     }
     if (items.length > 0) this.d.mastery.addEvidence(items);
   }
@@ -915,15 +1069,66 @@ export class LibraryService {
    * `PUT /transcriptions/:id/settings` (Wave 4): the player's rate, transposition, fine-tune and A–B loop, and the
    * learner's notes. A pattern source has no fine-tune (contracts §6.12), so it stays 0 there.
    */
-  putTranscriptionSettings(id: string, patch: Partial<TranscriptionSettings>): Transcription {
+  putTranscriptionSettings(
+    id: string,
+    patch: { [K in keyof TranscriptionSettingsPatch]?: Exclude<TranscriptionSettingsPatch[K], undefined> },
+  ): Transcription {
     return tx(this.#repos.db, () => {
       const t = this.#repos.transcriptions.get(id);
       if (t === null) throw notFound(`transcription ${id}`);
+      const { useAid, useTool, partDraft, ...changes } = patch;
       const settings: TranscriptionSettings = {
         ...DEFAULT_TRANSCRIPTION_SETTINGS,
         ...(t.settings ?? { fineTuneCents: t.fineTuneCents }),
-        ...patch,
+        ...changes,
       };
+      // A server-side union keeps two closely spaced requests from overwriting
+      // either the original reading or one another's listening aids.
+      if ((useAid || useTool) && (t.sourceKind !== "own-audio" || !settings.practiceRecording))
+        throw badRequest("Choose an Oak practice recording first.");
+      if (useTool && !settings.listeningTools?.some((item) => item.tool === useTool)) {
+        settings.listeningTools = [
+          ...(settings.listeningTools ?? []),
+          { tool: useTool, afterVersion: t.currentVersion },
+        ];
+      }
+      if (useAid) {
+        const count = settings.countGrouping ? { countGrouping: settings.countGrouping } : {};
+        const first = settings.firstCheck ?? {
+          afterVersion: t.currentVersion,
+          downbeatS: t.downbeatS,
+          bpm: t.bpm,
+          meter: t.meter,
+          ...count,
+          key: t.key,
+          aids: [],
+        };
+        // The count may have been checked before any music was written.
+        // Mark only an explicitly saved version the learner actually checked.
+        // A concurrent save must never turn a different take into the baseline.
+        if (partDraft && partDraft.version > t.currentVersion)
+          throw badRequest("Choose a saved draft for the part check.");
+        const keep = partDraft && partDraft.version === t.currentVersion && !first.parts?.[partDraft.voice];
+        settings.firstCheck = {
+          ...first,
+          aids: [...new Set([...first.aids, useAid])],
+          ...(partDraft && keep
+            ? {
+                parts: {
+                  ...first.parts,
+                  [partDraft.voice]: {
+                    version: partDraft.version,
+                    key: t.key,
+                    meter: t.meter,
+                    ...count,
+                    bpm: t.bpm,
+                    downbeatS: t.downbeatS,
+                  },
+                },
+              }
+            : {}),
+        };
+      }
       if (t.player === "pattern") settings.fineTuneCents = 0;
       if (settings.loop !== null && settings.loop.endS <= settings.loop.startS)
         throw badRequest("the loop must end after it starts");
@@ -991,7 +1196,10 @@ export class LibraryService {
   }
 
   deleteTranscription(id: string): void {
-    if (!this.#repos.transcriptions.delete(id)) throw notFound(`transcription ${id}`);
+    tx(this.#repos.db, () => {
+      if (!this.#repos.transcriptions.delete(id)) throw notFound(`transcription ${id}`);
+      this.#repos.goals.unlinkTranscription(id, this.time.iso());
+    });
   }
 
   /**
@@ -1040,6 +1248,17 @@ export class LibraryService {
       return { transcriptionId: id, version: v.version, code: v.code, createdAt: v.createdAt };
     });
   }
+}
+
+/** Whether a SQLite error came from a concurrent duplicate insert into `audio_files` on primary key `id`. */
+function isDuplicateAudioPkError(e: unknown): boolean {
+  if (!(e instanceof Error)) return false;
+  const code = (e as { code?: unknown }).code;
+  return (
+    code === "SQLITE_CONSTRAINT_PRIMARYKEY" ||
+    code === "SQLITE_CONSTRAINT_UNIQUE" ||
+    /UNIQUE constraint failed:\s*audio_files\.id|PRIMARY KEY constraint failed/i.test(e.message)
+  );
 }
 
 /** JSON with sorted keys, to compare two parsed values for equality. */

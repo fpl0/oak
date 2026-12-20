@@ -54,6 +54,44 @@ describe("jazz views", () => {
       [5, "Fm7", "Bb7", "E♭ major", true],
       [9, "Bm7b5", "E7alt", "A minor", true],
     ]);
+    expect(v.map((p) => [p.from, p.to])).toEqual([
+      [
+        [0, 1],
+        [2, 1],
+      ],
+      [
+        [4, 1],
+        [6, 1],
+      ],
+      [
+        [8, 1],
+        [10, 1],
+      ],
+    ]);
+  });
+  test("twoFiveView rejects non-major chords as major resolution and spells sharp minor tonics", async () => {
+    const bad = `chords: chord("<Dm7 G7 Co7 Dm7 G7 Cm7b5 Dm7 G7 Caug Dm7 G7 Csus>").voicing()`;
+    const vb = twoFiveView(await strudel(bad, 12), { meter: "4/4" });
+    expect(vb.map((p) => [p.bar, p.resolved])).toEqual([
+      [1, false],
+      [4, false],
+      [7, false],
+      [10, false],
+    ]);
+    const minors = `chords: chord("<G#m7b5 C#7alt F#m7 D#m7b5 G#7alt C#m7 A#m7b5 D#7alt G#m7>").voicing()`;
+    const vm = twoFiveView(await strudel(minors, 9), { meter: "4/4" });
+    expect(vm.map((p) => [p.target, p.resolved])).toEqual([
+      ["F♯ minor", true],
+      ["C♯ minor", true],
+      ["G♯ minor", true],
+    ]);
+    // Blues I7 / IV7 resolutions (e.g. JC2 Jazz Blues in F: Cm7 F7 → Bb7, Gm7 C7 → F7).
+    const blues = `chords: chord("<Cm7 F7 Bb7 Gm7 C7 F7>").voicing()`;
+    const vbl = twoFiveView(await strudel(blues, 6), { meter: "4/4", key: { tonic: "F", mode: "major" } });
+    expect(vbl.map((p) => [p.ii, p.v, p.target, p.resolved])).toEqual([
+      ["Cm7", "F7", "B♭ major", true],
+      ["Gm7", "C7", "F major", true],
+    ]);
   });
   test("voicing types of hand-written chords; a voicing() line is marked as the dictionary's", async () => {
     const code = `chords: note("<[d3,f3,c4] [g2,f3,b3] [c4,e4,g4,b4] [g3,c4,e4,b4]>").s("piano")`;
@@ -68,6 +106,15 @@ describe("jazz views", () => {
       track: "chords",
     });
     expect(dict[0]?.dictionary).toBe(true);
+    // Inverted 2nd-inversion close and drop-2 voicings (J3.L02 S6) classify even against slash symbols.
+    const inv = voicingView(
+      await strudel(
+        `chords: note("<[d4,f4,g4,b4] [g4,b4,c5,e5] [g3,d4,f4,b4] [c4,g4,b4,e5]>").s("rhodes")`,
+        4,
+      ),
+      { meter: "4/4", track: "chords", changes: ["G7/D", "C^7/G", "G7", "C^7"] },
+    );
+    expect(inv.map((x) => x.reading.type)).toEqual(["close", "close", "drop-2", "drop-2"]);
   });
   test("the melody against the chords: a held C♯ over Cmaj7 is outside, an E is a chord tone, a D is the 9", async () => {
     const code = `chords: chord("<C^7 C^7 C^7>").voicing()\nmel: note("<c#5 e5 d5>").s("piano")`;
@@ -82,6 +129,29 @@ describe("jazz views", () => {
       melody: "mel",
     });
     expect(g[0]).toMatchObject({ role: "11", avoid: true });
+    // IVmaj7 in C major uses Lydian: B is #11 (available), Bb is outside (not Ionian avoid 11).
+    const iv = tensionView(
+      await strudel(`chords: chord("<F^7 F^7>").voicing()\nmel: note("<b4 bb4>").s("piano")`, 2),
+      { meter: "4/4", melody: "mel", key: { tonic: "C", mode: "major" } },
+    );
+    expect(iv.map((x) => [x.role, x.avoid])).toEqual([
+      ["#11", false],
+      ["outside", false],
+    ]);
+    // Plain dominant 7/9/13 recognizes altered tensions (b9, #9, #11, b13) instead of hiding them as outside.
+    const dom = tensionView(
+      await strudel(
+        `chords: chord("<G7 G7 G9 G13>").voicing()\nmel: note("<ab4 bb4 c#5 eb5>").s("piano")`,
+        4,
+      ),
+      { meter: "4/4", melody: "mel" },
+    );
+    expect(dom.map((x) => [x.role, x.avoid])).toEqual([
+      ["b9", false],
+      ["#9", false],
+      ["#11", false],
+      ["b13", false],
+    ]);
   });
 });
 
@@ -121,6 +191,12 @@ describe("sound views", () => {
   test("register clashes, density and levels", async () => {
     const mud = await strudel(`chords: note("[e2,g#2]").s("piano")\nhigh: note("[c4,e4]").s("piano")`, 1);
     expect(registerClashView(mud, { meter: "4/4" }).map((c) => [c.low, c.high])).toEqual([[40, 44]]);
+    // Non-adjacent clash: Eb2 (39) and D3 (50) sit 11 semitones apart below the M7 limit (F2 = 41).
+    const nonAdj = await strudel(`chords: note("[eb2,bb2,d3]").s("piano")`, 1);
+    expect(registerClashView(nonAdj, { meter: "4/4" }).map((c) => [c.low, c.high])).toEqual([[39, 50]]);
+    // Wide open chord [c2, g2, e3]: E3 - C2 = 16 >= 12 so no clash.
+    const open = await strudel(`chords: note("[c2,g2,e3]").s("piano")`, 1);
+    expect(registerClashView(open, { meter: "4/4" })).toEqual([]);
     const d = densityView(await strudel(`a: note("<c4 [c4 e4 g4 c5]>").s("piano")`, 2), { meter: "4/4" });
     expect(d.map((b) => b.onsetsPerBar)).toEqual([1, 4]);
     const l = levelsView(await strudel(`a: note("c4").gain(.8)\nb: note("e4").gain(.04)`, 1), {

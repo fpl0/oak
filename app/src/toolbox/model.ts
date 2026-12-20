@@ -3,6 +3,7 @@
 // sites), which lessons use a tool (read from the generated examples by the one lint), and the small things
 // the tool page needs (the demo's meter and tempo). No DOM: tested in model.test.ts.
 import type { LintResult, MeterId, ToolEntry, UnlockableId } from "@oak/content-kit";
+import { shownConcept, shownToolLabel, shownToolMeaning } from "./label.ts";
 
 /** Kind order on the page: code first, then what it plays, then the app's own features. */
 export const KIND_ORDER: readonly ToolEntry["kind"][] = [
@@ -32,6 +33,41 @@ export interface ToolSection {
   unlocked: number;
 }
 
+// Learners often remember the change they want to hear before they remember its spelling.
+const AUDIBLE_WORDS: Readonly<Record<string, string>> = {
+  "tb.gain": "volume loudness louder quieter softer dynamics accent",
+  "tb.mini.rest": "gap silence pause",
+  "tb.mini.sub": "subdivision split beat",
+  "tb.mini.alt": "alternate alternating bars",
+  "tb.mini.stack": "simultaneous notes play together stack fourths quartal voicing",
+  "tb.setcpm": "bpm beats per minute speed up slow down faster slower",
+  "tb.fast": "speed up faster double time",
+  "tb.slow": "slow down slower half time",
+  "tb.n": "degrees scale steps",
+  "tb.scale": "change key",
+  "tb.mini.range": "ascending descending scale run",
+  "chord.triad": "major triad minor triad diminished triad",
+  "chord.sixth-sus": "quartal fourths sus 7sus",
+  "chord.ext": "quartal fourths m11",
+  "snd.drum.bd": "bass drum",
+  "snd.drum.hh": "hi hat hihat closed hat",
+  "snd.drum.oh": "open hi hat hihat",
+};
+
+function matchesQuery(t: ToolEntry, query: string): boolean {
+  const fields = [
+    shownToolLabel(t).text,
+    shownConcept(t),
+    shownToolMeaning(t),
+    t.catalog.signature,
+    t.code,
+    t.id,
+    t.catalog.meaning,
+    AUDIBLE_WORDS[t.id] ?? "",
+  ];
+  return fields.some((field) => field.toLowerCase().includes(query));
+}
+
 /** Sections in kind order; inside a section, unlocked first (in course order), then locked in course order. */
 export function groupTools(
   toolbox: readonly ToolEntry[],
@@ -46,14 +82,7 @@ export function groupTools(
     const all = toolbox.filter((t) => t.kind === kind);
     const tools = all
       .filter((t) => opts.showLocked !== false || unlocked.has(t.id))
-      .filter(
-        (t) =>
-          !needle ||
-          t.code.toLowerCase().includes(needle) ||
-          t.concept.toLowerCase().includes(needle) ||
-          t.catalog.meaning.toLowerCase().includes(needle) ||
-          t.id.toLowerCase().includes(needle),
-      )
+      .filter((t) => !needle || matchesQuery(t, needle))
       .sort(
         (a, b) =>
           Number(unlocked.has(b.id)) - Number(unlocked.has(a.id)) ||
@@ -213,11 +242,43 @@ export function demoMeter(code: string): MeterId {
 }
 
 /**
- * How many bars the demo's loop takes: the longest `<…>` alternation (one entry per bar, `x!n` counting n),
- * 2 at least (the two-bar examples of ux §5.1), 8 at most.
+ * The longest written alternation (one entry per bar, `x!n` counting n) or phrase transformation.
+ * This is a listening window for short examples, limited to 2–8 bars. Longer forms supply their own span.
  */
 export function demoBars(code: string): number {
   let most = 1;
+  // A phrase answer in bar four and the end of a four-bar swell need to be audible too.
+  for (const m of code.matchAll(/\.(?:(?:firstOf|lastOf)\(\s*(\d+)\s*,|slow\(\s*(\d+)\s*\))/g)) {
+    most = Math.max(most, Number(m[1] ?? m[2]));
+  }
+  // `arrange([n, pat], ...)` sums each top-level entry's bar count.
+  for (const m of code.matchAll(/\barrange\s*\(/g)) {
+    let paren = 1;
+    let bracket = 0;
+    let entryStart = -1;
+    let sum = 0;
+    for (let i = (m.index ?? 0) + m[0].length; i < code.length && paren > 0; i++) {
+      const c = code[i];
+      if (c === '"' || c === "'" || c === "`") {
+        for (i++; i < code.length && code[i] !== c; i++) if (code[i] === "\\") i++;
+        continue;
+      }
+      if (c === "(") paren++;
+      else if (c === ")") paren--;
+      else if (c === "[") {
+        if (paren === 1 && bracket === 0) entryStart = i + 1;
+        bracket++;
+      } else if (c === "]") {
+        bracket--;
+        if (paren === 1 && bracket === 0 && entryStart >= 0) {
+          const head = /^\s*(\d+)\s*,/.exec(code.slice(entryStart, i));
+          if (head) sum += Number(head[1]);
+          entryStart = -1;
+        }
+      }
+    }
+    most = Math.max(most, sum);
+  }
   for (const m of code.matchAll(/"([^"]*)"/g)) {
     const text = m[1] as string;
     let depth = 0;

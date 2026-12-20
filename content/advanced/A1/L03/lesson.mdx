@@ -1,11 +1,11 @@
 {/* A1.L03 Envelopes: prose only, one <Step> per step of lesson.ts. Code lives in lesson.ts. */}
 
 <Step id="S1">
-Filters changed what each note of your loop is made of. This lesson changes how each note moves through time: how fast it starts, how it falls, when it stops.
+A quick pluck and a slow swell can come from the same wave. Listen for the shape of the volume over time.
 
 <Example id="hook" views="code,roll" autoplay />
 
-<OnPass>In loop 2 each bass note hits and dies away at once, so the low end goes quiet between notes. Each riff note fades in and rings on past its end. The waves and the filters stayed. What changed is how each note's loudness moves through time.</OnPass>
+<OnPass>In Loop 2 the bass fades quickly to silence. In Loop 3 the riff takes longer to arrive and rings into the gaps. The written notes, waves and filters stay the same.</OnPass>
 </Step>
 
 <Step id="S2">
@@ -15,7 +15,7 @@ In Filters, `.lpd()` moved the cutoff over a fraction of a second. These control
 </Step>
 
 <Step id="S3">
-The scope draws loudness as the height of the wave. Watch one note go through its whole life.
+The scope traces the signal. Watch how the peaks grow and shrink over the life of one note. Listen for the rise and fall in volume.
 
 <Example id="four-stages" views="code" />
 
@@ -27,7 +27,7 @@ The kick and the bass share the bottom of the sound, and only one of them needs 
 
 <Editor exercise="pluck-the-bass" />
 
-<OnPass>A pluck: each bass note hits, falls to nothing in a fifth of a second and gets out of the way. Set only `.decay()` and the sustain falls to nothing on its own, the same pluck.</OnPass>
+<OnPass>In the target, each bass note hits and fades to silence in 0.2 seconds. Your pluck is close. Set just `.decay()` and the sound falls to almost nothing on its own.</OnPass>
 </Step>
 
 <Step id="S5">
@@ -35,7 +35,7 @@ Now the opposite shape. On longer notes, a slow start and a long tail turn a squ
 
 <Editor exercise="swell-the-riff" />
 
-<OnPass>Each riff note swells in over 0.3 seconds and rings for 0.8 after it ends, so the notes overlap and blur together. Set only `.attack()` and `.release()` and the note holds at full level in between.</OnPass>
+<OnPass>In the target, each riff note swells in over 0.3 seconds and rings on for 0.8 seconds after it ends. Your timing is close. Using just `.attack()` and `.release()` keeps the note at full level in between.</OnPass>
 </Step>
 
 <Step id="S6">
@@ -43,15 +43,15 @@ Listen for the same two edges as in the opening, now with no code to read.
 
 <Choice exercise="start-or-tail" />
 
-<OnPass>The attack lives at the front edge of each note, the release in the silence after it. A singer or a violinist shapes those same two edges on every note.</OnPass>
+<OnPass>Listen for the attack as the note starts. For the release, listen to what keeps ringing after you let go. A long release can overlap the next note. A singer or a violinist shapes those same two edges on every note.</OnPass>
 </Step>
 
 <Step id="S7">
-Three side lessons in, you choose each note's harmonics, its filter and now its shape in time. A shape can move the pitch too: `.penv()` starts each note higher and `.pdecay()` sets how fast it falls back. A kick drum is a low sine that falls two octaves in a blink, with a fast pluck on its loudness; `sbd` is Oak's ready-made synth kick, a wave whose pitch falls the same way. Bar 1 plays the sine kick, bar 2 `sbd`. <CodeRef fn="penv" />
+You can shape pitch too. In bar 1, `.penv(24)` starts a sine two octaves high and `.pdecay(.08)` brings it down in a fraction of a second. A quick fade in volume makes it a kick. Compare that with Oak’s synth kick `sbd` in bar 2. <CodeRef fn="penv" />
 
 <Example id="synth-kick" views="code" />
 
-In your song, this loop plays the part right after the first loud one, where Oak's bass and chords play short, plucked notes. A punchy part and a floating part sit well together, so try a different shape on each; a sine kick with its own loudness pluck, as in bar 1, counts as a shape too.
+Sing a short pluck and a long swell. Choose one shape to try on a part of your loop. If the riff feels too busy for a swell, leave a rest for its tail. For an extra challenge, give another part a contrasting shape.
 
 <Make exercise="shape-your-loop" />
 

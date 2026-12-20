@@ -1,7 +1,46 @@
 // Settings › Grading reports (contracts §11.8): the "Report a grading problem" queue. A report becomes a
 // ready-made `TestCase` for the exercise's `tests`, so a grader false negative turns into a regression test
 // once it is fixed. Pure.
-import type { QaReport, TestCase } from "@oak/api";
+import type { KeySpec, LessonDef, MeterId, QaReport, TestCase } from "@oak/api";
+
+export interface ReplayContext {
+  key: KeySpec | null;
+  meter: MeterId;
+  defaultBpm: number;
+  loopBars: number;
+}
+
+/** Resolves a grading report's lesson/step musical context (key, meter, BPM, bars), falling back to 4/4 · 90 · null. */
+export function replayContext(
+  r: Pick<QaReport, "stepId" | "exerciseId">,
+  lesson: LessonDef | null | undefined,
+): ReplayContext {
+  const step = lesson
+    ? ((r.stepId ? lesson.steps.find((s) => s.id === r.stepId) : undefined) ??
+      (r.exerciseId
+        ? lesson.steps.find(
+            (s) =>
+              s.exercise?.id === r.exerciseId ||
+              (s.exercise?.kind === "all" && s.exercise.parts.some((p) => p.id === r.exerciseId)),
+          )
+        : undefined))
+    : undefined;
+  const ex =
+    step?.exercise?.kind === "all" && r.exerciseId
+      ? (step.exercise.parts.find((p) => p.id === r.exerciseId) ?? step.exercise)
+      : step?.exercise;
+  const exBpm = ex && "bpm" in ex && typeof ex.bpm === "number" ? ex.bpm : undefined;
+  const refBars =
+    ex && "reference" in ex && ex.reference && "bars" in ex.reference && typeof ex.reference.bars === "number"
+      ? ex.reference.bars
+      : undefined;
+  const makeBars = ex?.kind === "code-make" ? ex.bars[1] : undefined;
+  const key = ex?.key ?? step?.example?.key ?? lesson?.key ?? null;
+  const meter: MeterId = ex?.meter ?? step?.example?.meter ?? lesson?.meter ?? "4/4";
+  const defaultBpm = exBpm ?? step?.example?.bpm ?? lesson?.bpm ?? 90;
+  const loopBars = step?.ui.loopBars ?? step?.example?.bars ?? refBars ?? makeBars ?? 4;
+  return { key, meter, defaultBpm, loopBars };
+}
 
 export const QA_STATUSES = ["open", "triaged", "fixed", "wontfix"] as const;
 export type QaStatus = (typeof QA_STATUSES)[number];

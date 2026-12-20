@@ -15,6 +15,7 @@ import {
   hintText,
   initialTabOf,
   isCheckable,
+  keyArg,
   ladderOf,
   partRange,
   partsOf,
@@ -83,6 +84,16 @@ describe("targets and the 15-minute split", () => {
     expect(partRange(steps, "S6", "A")).toEqual([0, 5]);
     expect(partRange(steps, "S6", "B")).toEqual([6, 7]);
     expect(partRange(steps, "S6", null)).toEqual([0, 7]);
+  });
+
+  test("shortening a longer day resumes work beyond the midpoint in part B", () => {
+    const later = { currentStep: "S7", splitPart: null, status: "in_progress" } as const;
+    expect(splitPartFor(u01l01, 15, later)).toBe("B");
+    expect(splitPartFor(u01l01, 15, { ...later, currentStep: "S6" })).toBe("A");
+    expect(splitPartFor(u01l01, 20, later)).toBeNull();
+    expect(splitPartFor(u01l01, 25, later)).toBeNull();
+    expect(splitPartFor(u01l01, 15, { ...later, splitPart: "B" })).toBe("B");
+    expect(splitPartFor(u01l01, 25, { ...later, splitPart: "A" })).toBe("B");
   });
 
   test("resume: ?step= wins, then the server's step inside the part, else the part's first", () => {
@@ -335,5 +346,15 @@ describe("a minor pad and a drawn trial in a major key (U10.L04 S6)", () => {
     // The same three over a major trial: ♭3 is not major's, so the pad is for another mode and takes major's own.
     const wide = withTrialOptions(three as never, { params: { key: { tonic: "A", mode: "major" } } });
     expect(wide).toMatchObject({ set: ["1", "2", "b3", "3", "4", "5", "6", "7"] });
+  });
+});
+
+describe("keyArg", () => {
+  test("colon-normalizes multi-word scale modes for Band {{key}} substitution", () => {
+    expect(keyArg({ tonic: "C", mode: "major" })).toBe("C4:major");
+    expect(keyArg({ tonic: "A", mode: "harmonic minor" })).toBe("A4:harmonic:minor");
+    expect(keyArg({ tonic: "D", mode: "melodic minor" })).toBe("D4:melodic:minor");
+    expect(keyArg({ tonic: "G", mode: "major pentatonic" })).toBe("G4:major:pentatonic");
+    expect(keyArg({ tonic: "E", mode: "minor pentatonic" })).toBe("E4:minor:pentatonic");
   });
 });

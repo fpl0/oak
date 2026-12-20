@@ -20,7 +20,7 @@ test("production: onboarding to Today, then an offline reload", async ({ browser
   test.skip(up === null, `no production server on ${PROD_URL}`);
   const context = await browser.newContext({ baseURL: PROD_URL, viewport: { width: 1440, height: 900 } });
   const page = await context.newPage();
-  // The production server says no tutor backend is set up here; the panel says so calmly, no error.
+  // Exercise the no-tutor path even on machines that have a provider installed.
   const w = watch(page);
   await page.goto("/");
   await expect(page.getByTestId("today-card")).toHaveAttribute("data-state", "first-run", {
@@ -32,7 +32,9 @@ test("production: onboarding to Today, then an offline reload", async ({ browser
   await expectStep(page, "prefs");
   await page.getByTestId("prefs-continue").click();
   await expectStep(page, "tutor");
-  await page.getByTestId("tutor-continue").click();
+  await page.getByRole("combobox", { name: "Tutor provider" }).selectOption("off");
+  await expect(page.getByTestId("tutor-off")).toContainText("The tutor is switched off");
+  await page.getByTestId("tutor-actions").getByRole("button", { name: "Set up later" }).click();
   await expectStep(page, "headphones");
   await page.getByTestId("lr-play").click();
   await page.getByTestId("lr-left").click({ timeout: 10_000 });
@@ -55,7 +57,7 @@ test("production: onboarding to Today, then an offline reload", async ({ browser
   await expect(page).toHaveURL(/\/$/);
   // Onboarding is the first day's session: Today shows it done, with what comes next (journey review).
   await expect(page.getByTestId("today-card")).toHaveAttribute("data-state", "done");
-  await expect(page.getByTestId("today-card")).toContainText("Next time: Set Up & First Sing");
+  await expect(page.getByTestId("today-card")).toContainText("Next time: Find the Home Note");
 
   // The Service Worker (registered with sound) controls the page after a reload; then the network goes away.
   await expect
@@ -442,31 +444,59 @@ test("production (Wave 7): a jazz session, the album's Side B and an Export rend
   await expect(page.locator("#main")).toBeVisible({ timeout: 30_000 });
   await context.setOffline(false);
 
-  // JC1 released: Side B holds it; its Export renders a WAV offline (two bars of it, wave7.md §7.3).
+  // The backup restores JC1's recording. Its code stays text-only on this machine.
   await importSeed(request, "JC1 released");
-  await page.route(/\/api\/album\/tracks\/[^/]+\/versions\/\d+\/source$/, async (route) => {
-    const res = await route.fetch();
-    const body = (await res.json()) as { code: string };
-    const tempo = body.code.split("\n")[0] ?? "setcpm(72/4)";
-    await route.fulfill({
-      response: res,
-      json: { ...body, code: `${tempo}\n\nkeys: note("<[d4,f4,a4,c5] [g3,b3,d4,f4]>").s("rhodes").gain(.5)` },
-    });
-  });
   await page.goto("/album");
   const sideB = page.locator("section[data-side='B']");
   await expect(sideB).toBeVisible({ timeout: 60_000 });
   await sideB.locator("li[data-track]").first().getByRole("link").first().click();
+  await expect(page.getByRole("link", { name: "Download the recording" })).toBeVisible();
+  const code = page.getByRole("region", { name: "The code" });
+  await code.getByRole("button", { name: "Review the code" }).click();
+  await expect(code).toContainText("This version came from a backup");
+  await expect(code.locator("pre")).toHaveText(/\S/);
+  await expect(code.getByTestId("workbench")).toHaveCount(0);
+  await expect(page.getByTestId("export")).toHaveCount(0);
+
+  // Release two new bars from a blank Studio sketch. Export uses the real local version.
+  await page.goto("/studio?new=true");
+  const start = page.getByRole("dialog", { name: "New sketch" });
+  await start.getByRole("radio", { name: "All tools", exact: true }).click();
+  await start.getByRole("radio", { name: /Oak's Blank/ }).click();
+  await start.getByLabel("Title").fill("After the rain");
+  await start.getByRole("button", { name: "Create sketch" }).click();
+  const editor = page.getByRole("textbox", { name: "Strudel code" });
+  await editor.click();
+  await page.keyboard.press("ControlOrMeta+A");
+  await page.keyboard.insertText(
+    'setcpm(120/4)\nkeys: note("<[d4,f4,a4,c5] [g3,b3,d4,f4]>").s("rhodes").gain(.5)',
+  );
+  await page.getByRole("combobox", { name: "Length", exact: true }).selectOption("2");
+  await page.getByRole("button", { name: "Make a B-side" }).click();
+  const release = page.getByRole("dialog", { name: "Make a B-side" });
+  await expect(release).toContainText("2 bars");
+  await release.getByRole("button", { name: "Save as B-side" }).click();
+  await page.getByRole("link", { name: "Open the track", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "After the rain", level: 1 })).toBeVisible();
   await expect(page.getByTestId("export")).toBeVisible({ timeout: 60_000 });
   const download = page.waitForEvent("download", { timeout: 90_000 });
   await page.getByTestId("export-wav").click();
   const file = await download;
-  expect(file.suggestedFilename()).toMatch(/\.wav$/);
+  expect(file.suggestedFilename()).toMatch(/after-the-rain-v1\.wav$/);
   const bytes = (await import("node:fs")).readFileSync(await file.path());
   expect(bytes.subarray(0, 4).toString()).toBe("RIFF");
   expect(bytes.subarray(8, 12).toString()).toBe("WAVE");
+  expect(bytes.readUInt16LE(22)).toBe(2);
+  expect(bytes.readUInt16LE(34)).toBe(16);
+  const barBytes = bytes.readUInt32LE(24) * 2 * 4; // Two seconds per bar, stereo PCM16.
+  expect(bytes.readUInt32LE(40)).toBeGreaterThanOrEqual(2 * barBytes);
+  for (const bar of [0, 1]) {
+    const offset = 44 + bar * barBytes;
+    let peak = 0;
+    for (let i = offset; i < offset + barBytes; i += 2) peak = Math.max(peak, Math.abs(bytes.readInt16LE(i)));
+    expect(peak / 32768).toBeGreaterThan(0.01);
+  }
   await expect(page.getByTestId("export-done")).toContainText("The release recording stays as it is.");
-  await page.unroute(/\/api\/album\/tracks\/[^/]+\/versions\/\d+\/source$/);
   // The track page reloads offline.
   await context.setOffline(true);
   w.problems.length = 0;

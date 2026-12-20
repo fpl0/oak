@@ -14,7 +14,7 @@ const JAZZ_BLUES_F = starterSong("tb.template.jazz-blues-f") as NonNullable<Retu
 const RIDE = 'drums: s("rd [rd rd] rd [rd rd], ~ hh ~ hh").swingBy(1/3, 4).bank("jazzkit")';
 const BASS_TWO = 'bass: note("<[d2 a1] [g1 d2] [c2 g1] [c2 e2]>").s("upright")';
 const COMP =
-  'chords: chord("<Dm7 G7 C^7 C^7>").dict("lefthand").voicing().struct("x ~ ~ x ~ ~ ~ ~").swingBy(1/3, 4).s("rhodes").gain(.6)';
+  'chords: chord("<Dm7 G7 C^7 C^7>").dict("lefthand").anchor("e4").mode("below").voicing().struct("x ~ ~ x ~ ~ ~ ~").swingBy(1/3, 4).s("rhodes").gain(.6)';
 const trio = (...lines: string[]) => ["setcpm(120/4)", "", ...lines].join("\n");
 
 /** A straight pop groove in C for the sound tools (A1.L05–L07: major, triads, no swing). */
@@ -25,6 +25,7 @@ export const TRACK_TOOL_DEMOS: Readonly<Record<string, ToolDemo>> = {
   // --- J1 Swing, sevenths in jazz names, ii–V–I, guide tones, shells ------------------------------------------
   "snd.jazzkit": {
     code: trio(RIDE, BASS_TWO, COMP),
+    key: { tonic: "C", mode: "major" },
     hint: "The jazz kit's ride cymbal plays every beat with a short hit just before beats 3 and 1, swung long–short; the hi-hat closes on 2 and 4. Change .swingBy(1/3, 4) to .swingBy(0, 4) and press Run: the same hits, straight.",
   },
   "snd.vibes": {
@@ -32,7 +33,7 @@ export const TRACK_TOOL_DEMOS: Readonly<Record<string, ToolDemo>> = {
       RIDE,
       BASS_TWO,
       COMP,
-      'mel: n("<[3 ~ 5 0] [1 ~ 3 ~] [2 4 6 4] [2 ~ ~ ~]>").scale("C4:major").swingBy(1/3, 4).s("vibes")',
+      'mel: n("<[5 ~ [7 6] 5] [6 ~ [8 6] 4] [4 [6 8] 9 6] [4 ~ ~ ~]>").scale("C4:major").swingBy(1/3, 4).s("vibes")',
     ),
     hint: "The vibraphone: struck metal bars with a soft, ringing tone, the lead voice of many jazz trios. Every note it plays on a beat belongs to the chord under it.",
   },
@@ -55,9 +56,9 @@ export const TRACK_TOOL_DEMOS: Readonly<Record<string, ToolDemo>> = {
   "tb.feature.jazz-glyphs": {
     code: trio(
       RIDE,
-      'chords: chord("<Dm7 G7 C^7 [Bm7b5 E7]>").dict("lefthand").voicing().s("rhodes").gain(.55)',
+      'chords: chord("<Dm7 G7 C^7 [Bm7b5 E7]>").dict("lefthand").anchor("e4").mode("below").voicing().s("rhodes").gain(.55)',
       'bass: chord("<Dm7 G7 C^7 [Bm7b5 E7]>").rootNotes(2).s("upright")',
-      'mel: n("<[3 ~ 5 ~] [1 ~ 3 ~] [2 ~ 6 4] [3 ~ 1 ~]>").scale("C4:major").swingBy(1/3, 4).s("vibes")',
+      'mel: n("<[5 ~ [7 6] ~] [6 ~ [8 6] ~] [4 ~ [6 8] 9] [5 ~ [6 9] ~]>").scale("C4:major").swingBy(1/3, 4).s("vibes")',
     ),
     panels: { lead: true },
     hint: "The chord band and the lead sheet now write chords as jazz charts do: D–7 for a minor seventh, C∆7 for a major seventh, Bø7 for a half-diminished seventh. The notes are the same; only the names change. In your code they stay Dm7, C^7, Bm7b5.",
@@ -75,9 +76,9 @@ export const TRACK_TOOL_DEMOS: Readonly<Record<string, ToolDemo>> = {
       'const changes = "<Dm7 G7 C^7 C^7>"',
       "",
       RIDE,
-      'chords: chord(changes).dict("lefthand").voicing().s("rhodes").gain(.5)',
+      'chords: chord(changes).dict("lefthand").anchor("e4").mode("below").voicing().s("rhodes").gain(.5)',
       'bass: chord(changes).rootNotes(2).s("upright")',
-      'mel: n("[0 1 2 3]").set(chord(changes)).voicing().s("vibes")',
+      'mel: n("[0 1 2 3]").set(chord(changes)).anchor("e6").mode("below").voicing().s("vibes")',
     ),
     hint: "One set of changes drives the chords, the bass and the tune: .set(chord(changes)) gives the n numbers the chord of each bar, and n climbs through its notes, lowest first. Change one chord in changes and all three follow.",
   },
@@ -86,9 +87,9 @@ export const TRACK_TOOL_DEMOS: Readonly<Record<string, ToolDemo>> = {
       'const changes = "<Dm7 G7 C^7 C^7>"',
       "",
       RIDE,
-      'chords: chord(changes).dict("lefthand").voicing().s("rhodes").gain(.5)',
+      'chords: chord(changes).dict("lefthand").anchor("e4").mode("below").voicing().s("rhodes").gain(.5)',
       'bass: chord(changes).rootNotes(2).s("upright")',
-      'mel: n("<[0 1 2 3] [3 2 1 0] [0 2 1 3] [3 ~ ~ ~]>").chord(changes).voicing().s("vibes")',
+      'mel: n("<[0 1 2 3] [3 2 1 0] [0 2 1 3] [3 ~ ~ ~]>").chord(changes).anchor("e6").mode("below").voicing().s("vibes")',
     ),
     hint: "n picks notes out of each chord's voicing, 0 the lowest: the tune walks up Dm7, down G7, then skips through C∆7. The Voicings switch labels the Rhodes chords as dictionary voicings: their shape is lefthand's, not yours.",
   },
@@ -121,48 +122,52 @@ export const TRACK_TOOL_DEMOS: Readonly<Record<string, ToolDemo>> = {
   "scale.locrian": {
     code: trio(
       RIDE,
-      'chords: chord("<Bm7b5 E7 Am7 Am7>").voicing().s("rhodes").gain(.5)',
+      'chords: chord("<Bm7b5 E7 Am7 Am7>").dict("lefthand").anchor("e4").mode("below").voicing().s("rhodes").gain(.5)',
       'bass: chord("<Bm7b5 E7 Am7 Am7>").rootNotes(2).s("upright")',
-      'mel: n("<[0 1 2 3] [6 4 3 1] [0 2 4 2] [0 ~ ~ ~]>").scale("<B3:locrian A3:harmonic:minor A3:minor A3:minor>").s("vibes")',
+      'mel: n("<[0 1 2 3] [6 4 3 1] [0 2 4 2] [0 ~ ~ ~]>").scale("<B4:locrian A4:harmonic:minor A4:minor A4:minor>").s("vibes")',
     ),
+    key: { tonic: "A", mode: "minor" },
     hint: "B Locrian over Bm7♭5: the half-diminished chord's own scale, with C, a half step above its root. Over E7 the line takes G♯ from A harmonic minor, then lands home on A minor. Chord-scales (Shift+Q) writes a common choice of scale under each chord.",
   },
   "scale.altered": {
     code: trio(
       RIDE,
-      'chords: chord("<Dm7 G7alt C^7 C^7>").voicing().s("rhodes").gain(.5)',
+      'chords: chord("<Dm7 G7alt C^7 C^7>").anchor("g4").mode("below").voicing().s("rhodes").gain(.5)',
       'bass: chord("<Dm7 G7alt C^7 C^7>").rootNotes(2).s("upright")',
-      'mel: n("<[0 2 4 6] [7 6 5 4] [2 ~ 0 ~] [~ ~ ~ ~]>").scale("<D4:dorian G3:altered C4:major C4:major>").s("vibes")',
+      'mel: n("<[0 2 4 6] [7 6 5 4] [2 ~ 0 ~] [~ ~ ~ ~]>").scale("<D5:dorian G4:altered C5:major C5:major>").s("vibes")',
     ),
+    key: { tonic: "C", mode: "major" },
     hint: "G altered over G7alt: G with every colour note bent (A♭, B♭, D♭, E♭) and the 3rd and 7th kept. Over the dominant it pulls hard toward C. Chord-scales (Shift+Q) names the scale under each chord.",
   },
   "scale.lydian-dominant": {
     code: trio(
       RIDE,
-      'chords: chord("<C^7 D7 Dm7 G7>").voicing().s("rhodes").gain(.5)',
+      'chords: chord("<C^7 D7 Dm7 G7>").anchor("g4").mode("below").voicing().s("rhodes").gain(.5)',
       'bass: chord("<C^7 D7 Dm7 G7>").rootNotes(2).s("upright")',
-      'mel: n("<[2 ~ 4 ~] [0 2 3 4] [2 ~ 0 ~] [4 ~ ~ ~]>").scale("<C4:major D4:lydian:dominant D4:dorian G3:mixolydian>").s("vibes")',
+      'mel: n("<[2 ~ 4 ~] [0 2 3 4] [2 ~ 0 ~] [4 ~ ~ ~]>").scale("<C5:major D5:lydian:dominant D5:dorian G4:mixolydian>").s("vibes")',
     ),
+    key: { tonic: "C", mode: "major" },
     hint: "D Lydian dominant over D7: a dominant scale with a raised 4th, G♯, the bright ♯11 that sits well over D7 going to Dm7. Chord-scales (Shift+Q) writes the scale under each chord.",
   },
   "scale.bebop": {
     code: trio(
       RIDE,
-      'chords: chord("<Dm7 G7 C^7 C^7>").voicing().s("rhodes").gain(.5)',
+      'chords: chord("<Dm7 G7 C^7 C^7>").anchor("g4").mode("below").voicing().s("rhodes").gain(.5)',
       'bass: chord("<Dm7 G7 C^7 C^7>").rootNotes(2).s("upright")',
-      'mel: n("<[7 6 5 4 3 2 1 0] [8 7 6 5 4 3 2 1] [0 ~ ~ ~] [~ ~ ~ ~]>").scale("<D4:dorian G3:bebop C4:major C4:major>").swingBy(1/3, 4).s("vibes")',
+      'mel: n("<[7 6 5 4 3 2 1 0] [8 7 6 5 4 3 2 1] [0 ~ ~ ~] [~ ~ ~ ~]>").scale("<D5:dorian G4:bebop C5:major C5:major>").swingBy(1/3, 4).s("vibes")',
     ),
+    key: { tonic: "C", mode: "major" },
     hint: "The bebop scale over G7 adds F♯ between F and G: eight notes, so the run down in eighths in bar 2 puts G, F, D and B, the notes of G7, on the beats, and lands on C. Bar 1 runs down D Dorian for comparison: seven notes, so the beats fall elsewhere.",
   },
   // --- J3 Rootless voicings, drop-2, comping, walking bass -------------------------------------------------------
   "tb.mode.duck": {
     code: trio(
       RIDE,
-      'chords: chord("<Dm7 G7 C^7 C^7>").dict("lefthand").anchor("<f4 f4 e4 e4>").mode("duck").voicing().s("rhodes").gain(.55)',
+      'chords: chord("<Dm7 G7 C^7 C^7>").dict("lefthand").anchor("<e4 e4 d4 d4>").mode("duck").voicing().s("rhodes").gain(.55)',
       'bass: chord("<Dm7 G7 C^7 C^7>").rootNotes(2).s("upright")',
-      'mel: note("<f4 f4 e4 e4>").s("vibes")',
+      'mel: note("<e4 e4 d4 d4>").s("vibes")',
     ),
-    hint: 'mode("duck") voices each chord at or below the anchor and leaves the anchor\'s own note out, so the chord never doubles the tune. Give .anchor() the tune\'s notes. Delete .mode("duck") to hear the Rhodes play F and E with the vibes.',
+    hint: 'mode("duck") voices each chord at or below the anchor and leaves the anchor\'s own note out, so the chord never doubles the tune. Give .anchor() the tune\'s notes. Delete .mode("duck") to hear the Rhodes play E and D with the vibes.',
   },
   "tb.offset": {
     code: trio(
@@ -176,9 +181,9 @@ export const TRACK_TOOL_DEMOS: Readonly<Record<string, ToolDemo>> = {
   "snd.mutetpt": {
     code: trio(
       RIDE,
-      'chords: chord("<F7 Bb7 F7 [Cm7 F7]>").voicing().struct("x ~ ~ x ~ ~ ~ ~").swingBy(1/3, 4).s("rhodes").gain(.5)',
+      'chords: chord("<F7 Bb7 F7 [Cm7 F7]>").dict("lefthand").anchor("e4").mode("below").voicing().struct("x ~ ~ x ~ ~ ~ ~").swingBy(1/3, 4).s("rhodes").gain(.5)',
       'bass: note("<[f2 a2 c3 a2] [bb1 d2 f2 d2] [f2 a2 c3 a2] [c2 eb2 f2 a1]>").s("upright")',
-      'mel: n("<[0 2 3 ~] [4 ~ 3 2] [0 ~ ~ ~] [~ ~ 2 3]>").scale("F4:blues").swingBy(1/3, 4).s("mutetpt")',
+      'mel: n("<[0 ~ [2 3] 4] [5 ~ [4 3] 2] [0 ~ ~ ~] [~ ~ [4 5] 4]>").scale("F4:blues").swingBy(1/3, 4).s("mutetpt")',
     ),
     hint: "The muted trumpet: a trumpet with a mute in its bell, close and buzzing. It plays a blues riff in F over the first four bars of the jazz blues, with a walking bass under it.",
   },
@@ -228,7 +233,7 @@ export const TRACK_TOOL_DEMOS: Readonly<Record<string, ToolDemo>> = {
       "",
       'perc: s("{rim rim cb}%4")',
       'kick: s("bd ~ bd ~, ~ sd ~ sd")',
-      'bass: note("<c2 c2 f1 g1>").struct("x ~ x x").s("fingerbass")',
+      'bass: note("<c2 f1 g1>").struct("x ~ x x").s("fingerbass")',
     ].join("\n"),
     bars: 3,
     hint: "{rim rim cb}%4 plays a cycle of three sounds at four steps a bar, so the cowbell lands somewhere new each bar and lines up with the bar again after three. The Pulse lanes switch draws the cycle against the bar.",
@@ -285,8 +290,9 @@ export const TRACK_TOOL_DEMOS: Readonly<Record<string, ToolDemo>> = {
       'drums: s("bd ~ ~ ~, ~ ~ sd ~, hh*8").gain(.7)',
       'pad: chord("<D^9 Em11 F#m7 Bm9>").voicing().s("choir").gain(.45)',
       'keys: chord("<D^9 Em11 F#m7 Bm9>").voicing().struct("x ~ ~ x ~ ~ x ~").s("rhodes").gain(.5)',
-      'bass: chord("<D^9 Em11 F#m7 Bm9>").rootNotes(2).s("fingerbass")',
+      'bass: note("<d2 e2 f#2 b1>").s("fingerbass")',
     ].join("\n"),
+    key: { tonic: "D", mode: "major" },
     hint: 'The choir: voices singing "aah", held under the Rhodes as a soft pad: D∆9, E–11, F♯–7, B–9, the chords of a neo-soul ballad. Lower its gain and it sits further back.',
   },
   // --- A1.L05 Grit: crush, coarse, distortion -----------------------------------------------------------------
@@ -348,7 +354,7 @@ export const TRACK_TOOL_DEMOS: Readonly<Record<string, ToolDemo>> = {
       'bass: note("<[c2 c2 ~ c2] [f1 f1 ~ g1]>").s("sawtooth").lpf(500).lprate(2).lpdepth(.6)',
       'chords: chord("<C F>").voicing().struct("~ x ~ x").s("rhodes").gain(.45)',
     ),
-    hint: ".lprate(2) moves the bass's filter (.lpf(500)) open and shut twice a cycle; .lpdepth(.6) sets how far. The bass wah-wahs. It needs the .lpf(): without a cutoff there is nothing to move.",
+    hint: ".lprate(2) moves the bass's filter (.lpf(500)) open and shut twice a second; .lpdepth(.6) sets how far. The bass wah-wahs. It needs the .lpf(): without a cutoff there is nothing to move.",
   },
   // --- A1.L07 FM, supersaw, pulse ---------------------------------------------------------------------------
   "tb.fm": {
@@ -410,7 +416,7 @@ export const TRACK_TOOL_DEMOS: Readonly<Record<string, ToolDemo>> = {
   "tb.drive": {
     code: pop(
       120,
-      'bass: note("<[c2 c2 eb2 g1] [c2 ~ bb1 g1]>").s("sawtooth").lpf(600).lpq(12).ftype("ladder").drive(3)',
+      'bass: note("<[c2 c2 eb2 g1] [c2 ~ bb1 g1]>").s("sawtooth").lpf(600).lpq(12).ftype("ladder").drive(3).gain(.45)',
     ),
     hint: 'Drive pushes the ladder filter into grit. Try .drive(0) and .drive(5); it works only with .ftype("ladder").',
   },
@@ -423,7 +429,7 @@ export const TRACK_TOOL_DEMOS: Readonly<Record<string, ToolDemo>> = {
     hint: "vinyl is the surface noise of a record; tape is a tape hiss bed. Under a loop they make it sound old.",
   },
   "tb.wt": {
-    code: pop(90, 'pad: note("<[c3,e3,g3] [a2,c3,e3]>").s("wt_morph").wtrate(.5).wtdepth(1).gain(.6)'),
+    code: pop(90, 'pad: note("<[c3,e3,g3] [c3,e3,a3]>").s("wt_morph").wtrate(.5).wtdepth(1).gain(.6)'),
     hint: "wt_morph runs from a saw to a square; .wtrate and .wtdepth sweep through it, so the timbre moves. Try .wt(0) and .wt(1).",
   },
   "snd.breaks": {
@@ -451,8 +457,8 @@ export const TRACK_TOOL_DEMOS: Readonly<Record<string, ToolDemo>> = {
       "setcpm(96/4)",
       "",
       'drums: s("brk").loopAt(1)',
-      'fx: s("~ ~ ~ fall").n("<0 1>").gain(.7)',
-      'bass: note("<[a1 ~ a1 c2] [f1 ~ f1 g1]>").s("fingerbass")',
+      'fx: s("~ ~ ~ fall").n("<1 0>").gain(.7)',
+      'bass: note("<[f1 ~ f1 c2] [bb1 ~ bb1 c2]>").s("fingerbass")',
     ].join("\n"),
     hint: "A trombone fall: a note that slides away at the end of a phrase. Placed on the last beat of the bar, it tips the loop into the next one.",
   },
@@ -478,11 +484,11 @@ export const TRACK_TOOL_DEMOS: Readonly<Record<string, ToolDemo>> = {
     hint: "A glockenspiel: small metal bars, high and bright. It sounds two octaves above the written note on a real one.",
   },
   "snd.drum.clave": {
-    code: pop(100, 'perc: s("clave ~ ~ clave ~ ~ clave ~ ~ ~ clave ~ clave ~ ~ ~")'),
+    code: pop(100, 'perc: s("<[clave ~ ~ clave ~ ~ clave ~] [~ ~ clave ~ clave ~ ~ ~]>")'),
     hint: "The claves play the son clave: three hits, then two. Every other part lines up with it.",
   },
   "snd.drum.conga": {
-    code: pop(100, 'perc: s("~ ~ conga conga ~ ~ conga ~").n("<0 3>")'),
+    code: pop(100, 'perc: s("~ ~ conga ~ ~ ~ conga conga").n("~ ~ 2 ~ ~ ~ 0 0")'),
     hint: "The conga's open tones land on the last eighth of each bar: the tumbao.",
   },
   "snd.drum.bongo": {
@@ -490,7 +496,7 @@ export const TRACK_TOOL_DEMOS: Readonly<Record<string, ToolDemo>> = {
     hint: "The bongos keep a steady eighth-note pattern: high and low drums, accented on the beat.",
   },
   "snd.drum.guiro": {
-    code: pop(100, 'perc: s("guiro ~ guiro guiro").n("0 ~ 1 1")'),
+    code: pop(100, 'perc: s("guiro ~ guiro guiro").n("3 ~ 0 1")'),
     hint: "The güiro is a ridged gourd scraped with a stick: a long scrape on the beat, two short ones after it. n 2 is a fast scrape, n 3 a slow one.",
   },
   "snd.brk": {

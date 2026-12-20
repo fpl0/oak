@@ -5,10 +5,11 @@
 // microphone (a practice take: the record keeps the first one).
 import type { DrillTrialRecord, Trial } from "@oak/api";
 import { expect, type Page, test } from "@playwright/test";
+import { waitForDegreeTarget } from "../../../../e2e/support/degree.ts";
 import { stack } from "./playwright.config.ts";
 
 const HEADERS = { "X-Oak": "1", Origin: stack.baseURL, "Content-Type": "application/json" };
-const PRACTICE_LINE = "Practice: this try does not change your result.";
+const PRACTICE_LINE = "Try again for practice. Your recorded result stays the same.";
 
 const hook = <T>(page: Page, name: string): Promise<T> =>
   page.evaluate((n) => (globalThis as Record<string, unknown>)[n], name) as Promise<T>;
@@ -80,6 +81,34 @@ test("a typed answer: the verdict is announced, Enter moves on, Alt+R tries agai
   }
 });
 
+test("an enharmonic answer uses the piano, reveals the right key, then accepts it on retry", async ({
+  page,
+}) => {
+  await seed(page, "after U03.L02");
+  await page.addInitScript(() => {
+    Object.assign(globalThis, { __oakDrillForce: { 0: { category: "enharmonic", level: 3 } } });
+  });
+  await startPractice(page, "fam.pit.keyboard");
+  const trial = await hook<Trial>(page, "__oakDrillTrial");
+  const target = trial.expected.midi?.[0];
+  if (target === undefined) throw new Error("Missing enharmonic draw");
+  const key = page.locator(`[data-midi="${target}"]`);
+  await expect(page.locator("[data-midi]")).toHaveCount(12);
+  await expect(key).not.toHaveAccessibleName(/in the answer/);
+  const feedback = page.getByTestId("trial-feedback");
+  await page.locator(`[data-midi="${target % 12 === 11 ? target - 1 : target + 1}"]`).click();
+  await page.getByTestId("check-answer").click();
+  await expect(feedback).toHaveAttribute("data-correct", "false");
+  await expect(key).toHaveAccessibleName(/in the answer/);
+  await page.keyboard.press("Alt+KeyR");
+  await expect(feedback).toHaveCount(0);
+  await expect(key).not.toHaveAccessibleName(/in the answer/);
+  await key.click();
+  await page.keyboard.press("Enter");
+  await expect(feedback).toHaveAttribute("data-correct", "true");
+  await expect(feedback).toHaveAttribute("data-practice", "true");
+});
+
 test("a sung resolution: Try again sings the way home again as practice; the record keeps the first take", async ({
   page,
 }) => {
@@ -91,6 +120,22 @@ test("a sung resolution: Try again sings the way home again as practice; the rec
   });
   await seed(page, "after U02.CP");
   // The degree family opens in U03 (as wave3.pw.ts does): its lessons read as done; the mic is on.
+  // A working but silent mic on the first attempt. On the retry send a steady voiced pitch.
+  await page.addInitScript(() => {
+    let take = 0;
+    navigator.mediaDevices.getUserMedia = async () => {
+      const ctx = new AudioContext();
+      const output = ctx.createMediaStreamDestination();
+      const tone = ctx.createOscillator();
+      tone.frequency.value = 220;
+      const volume = ctx.createGain();
+      volume.gain.value = take++ === 0 ? 0 : 0.25;
+      tone.connect(volume).connect(output);
+      tone.start();
+      await ctx.resume();
+      return output.stream;
+    };
+  });
   const units = ["U03.L01", "U03.L02", "U03.L03", "U03.L04", "U03.L10", "U04.L01"];
   await page.route("**/api/lessons/progress", async (route) => {
     const res = await route.fetch();
@@ -109,6 +154,7 @@ test("a sung resolution: Try again sings the way home again as practice; the rec
   let idx = -1;
   for (let i = 0; i < 8 && idx < 0; i++) {
     await expect(page.getByTestId("trial-counter")).toHaveText(new RegExp(`^Trial ${i + 1} of`));
+    await waitForDegreeTarget(page);
     await page.keyboard.press("1");
     await expect(feedback).toBeVisible();
     if ((await next.textContent())?.includes("Sing it home")) idx = i;
@@ -116,15 +162,19 @@ test("a sung resolution: Try again sings the way home again as practice; the rec
   }
   expect(idx).toBeGreaterThanOrEqual(0);
   await page.keyboard.press("Enter");
-  await expect(feedback).toContainText(/Sung home|Sung\. The trace|Singing skipped/, { timeout: 30_000 });
+  await expect(feedback).toContainText("No steady note reached the mic", { timeout: 30_000 });
+  await expect(feedback).not.toContainText(/Sung|trace/);
   // The way home is a result like any other: Try again, then the primary; the next take is practice.
   await expect(retry).toBeVisible();
   await expect(page.getByTestId("result-line")).toHaveText(PRACTICE_LINE);
   await expect.poll(() => posts.filter((p) => p.idx === idx && p.sungResolution).length).toBe(1);
   const first = posts.find((p) => p.idx === idx && p.sungResolution)?.sungResolution;
+  expect(first?.notes.length).toBeGreaterThan(0);
+  expect(first?.notes.every((note) => note.midi === null)).toBe(true);
   await page.keyboard.press("Alt+KeyR");
   await expect(page.getByTestId("pitch-lane")).toBeVisible();
-  await expect(feedback).toContainText(/Sung home|Sung\. The trace|Singing skipped/, { timeout: 30_000 });
+  await expect(feedback).toContainText(/Sung home|Your singing/, { timeout: 30_000 });
+  await expect(feedback).not.toContainText(/No steady note|trace/);
   await expect(retry).toBeVisible();
   // Whatever the practice take sent, the trial's resolution is the first one, with one practice take counted.
   await expect.poll(() => posts.filter((p) => p.idx === idx).at(-1)?.retries ?? 0).toBe(1);
@@ -137,12 +187,31 @@ test("a sung resolution: Try again sings the way home again as practice; the rec
 test("a fact card answered, then the page reloaded and the card answered again: one review", async ({
   page,
 }) => {
+  await reloadCard(page, false);
+});
+
+test("a lost review reply survives reload and retries the first answer only", async ({ page }) => {
+  await reloadCard(page, true);
+});
+
+async function reloadCard(page: Page, missingReply: boolean) {
+  if (missingReply) {
+    await page.route(
+      "**/api/srs/review",
+      async (route) => {
+        const response = await route.fetch();
+        expect(response.ok()).toBe(true);
+        await route.abort("connectionreset");
+      },
+      { times: 1 },
+    );
+  }
   await seed(page, "after U03.L02");
   const boot = (await (
     await page.request.get(`${stack.apiURL}/api/bootstrap`, { headers: HEADERS })
   ).json()) as { day: string };
-  // The session resumes a warm-up item after a reload, and its fact set from the first card; here the item is
-  // planned the same way twice.
+  // The same review is planned twice. Reload restores the verdict, then
+  // Try again must offer practice without rating the card a second time.
   await page.route(/\/api\/srs\/due(\?.*)?$/, (route) =>
     route.fulfill({
       json: {
@@ -179,16 +248,28 @@ test("a fact card answered, then the page reloaded and the card answered again: 
   await page.keyboard.press("Enter");
   await expect(card.getByRole("status")).toHaveText(/^It is C\./);
   await expect.poll(() => reviews.length).toBe(1);
+  if (missingReply) await expect(card.getByRole("button", { name: "Retry save" })).toBeVisible();
+  else await expect(card.getByTestId("result-line")).toHaveText(PRACTICE_LINE);
   await page.reload();
+  await expect(card.getByRole("status")).toHaveText(/^It is C\./, { timeout: 60000 });
+  if (missingReply) await expect(card.getByRole("button", { name: "Retry save" })).toBeVisible();
+  await card.getByTestId("result-retry").click();
   await expect(field).toBeFocused({ timeout: 60_000 });
   await page.keyboard.type("C");
   await page.keyboard.press("Enter");
   await expect(card.getByRole("status")).toHaveText(/^That's it: C\./);
-  // The answer after the reload is practice: said, and never posted.
+  // The answer after the reload is practice, even if the earlier response was lost.
+  expect(reviews).toHaveLength(1);
+  if (missingReply) {
+    await expect(card.getByRole("alert")).toContainText("This try is practice.");
+    await card.getByRole("button", { name: "Retry save" }).click();
+    await expect(card.getByRole("alert")).toHaveCount(0);
+    expect(reviews[1]).toEqual(reviews[0]);
+  }
   await expect(card.getByTestId("result-line")).toHaveText(PRACTICE_LINE);
   await expect(card.getByTestId("result-continue")).toBeFocused();
   await page.keyboard.press("Enter");
   // The summary keeps the first answer (wrong).
   await expect(page.getByTestId("fact-summary")).toContainText("0/1");
-  expect(reviews).toHaveLength(1);
-});
+  expect(reviews).toHaveLength(missingReply ? 2 : 1);
+}

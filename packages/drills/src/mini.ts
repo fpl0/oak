@@ -201,20 +201,31 @@ export function parseMiniCode(
   fallbackScale?: { key: KeySpec; octave: number },
 ): ParsedCode {
   try {
-    const calls = [...text.matchAll(/\b(note|n|s|sound)\(\s*"([^"]*)"\s*\)((?:\.\w+\([^)]*\))*)/g)];
+    const calls = [
+      ...text.matchAll(/\b(note|n|s|sound)\(\s*(["'`])([\s\S]*?)\2\s*\)((?:\s*\.\w+\([^)]*\))*)/g),
+    ];
     const out: { t: number; midi: number | null; v: string }[] = [];
     if (calls.length === 0) {
-      const bare = text.trim().replace(/^"|"$/g, "");
+      const bare = text.trim().replace(/^(['"`])([\s\S]*)\1$/, "$2");
       for (const e of query(parseMini(bare), bars))
         out.push({ t: e.onset[0] / e.onset[1], midi: null, v: e.v });
       return { ok: true, events: out };
     }
     for (const c of calls) {
       const fn = c[1] as string;
-      const node = parseMini(c[2] as string);
-      const chain = c[3] ?? "";
-      const scaleArg = /\.scale\(\s*"([^"]+)"\s*\)/.exec(chain)?.[1];
+      let node = parseMini(c[3] as string);
+      const chain = c[4] ?? "";
+      const scaleArg = /\.scale\(\s*(["'`])([\s\S]*?)\1\s*\)/.exec(chain)?.[2];
       const scale = scaleArg ? parseScaleArg(scaleArg) : (fallbackScale ?? null);
+      const euclidCall = /\.euclid(?:Rot)?\(\s*([^)]*)\)/.exec(chain);
+      if (euclidCall) {
+        const args = (euclidCall[1] ?? "").split(",").map((x) => x.trim());
+        if (args.length < 2 || args.length > 3 || args.some((x) => !/^-?\d+$/.test(x)))
+          throw new MiniParseError("Euclid takes (pulses, steps) or (pulses, steps, rotation)");
+        const [k, n, r] = args.map(Number) as [number, number, number | undefined];
+        if (n < 1) throw new MiniParseError("Euclid needs at least one step");
+        node = seq(euclid(k, n, r ?? 0).map((on) => (on ? node : rest)));
+      }
       for (const e of query(node, bars)) {
         let midi: number | null = null;
         if (fn === "note") {

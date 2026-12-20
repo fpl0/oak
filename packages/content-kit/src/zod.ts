@@ -28,6 +28,7 @@ import {
   FAMILY_KINDS,
   FORM_SECTION_NAMES,
   LAYERS,
+  METER_GROUPINGS,
   METER_IDS,
   NON_CHORD_TONE_ROLES,
   OUTSIDE_CHORD_KINDS,
@@ -236,6 +237,7 @@ const choice: z.ZodType<S.Choice> = z.strictObject({
   id: z.string().min(1),
   label: md,
   audio: z.string().exactOptional(),
+  audioBars: z.number().int().min(1).max(64).exactOptional(),
   thumb: z.enum(["roll", "staff"]).exactOptional(),
 });
 const dictationStage = z.enum(["tonic", "bass", "quality", "rn", "rhythm", "pitch"]);
@@ -285,6 +287,15 @@ export const AstConstraintSchema: z.ZodType<S.AstConstraint> = z.discriminatedUn
     fn: z.string().min(1),
     argIndex: z.number().int().nonnegative(),
     pattern: z.string(),
+    effectiveControl: z.string().min(1).exactOptional(),
+    beforeMethod: z.string().min(1).exactOptional(),
+  }),
+  z.strictObject({ ...constraintBase, c: z.literal("spell-scale") }),
+  z.strictObject({
+    ...constraintBase,
+    c: z.literal("named-transpose"),
+    from: z.string().min(1),
+    to: z.string().min(1),
   }),
   z.strictObject({
     ...constraintBase,
@@ -300,7 +311,11 @@ export const AstConstraintSchema: z.ZodType<S.AstConstraint> = z.discriminatedUn
   }),
   z.strictObject({ ...constraintBase, c: z.literal("no-randomness") }),
   z.strictObject({ ...constraintBase, c: z.literal("max-changed-tokens"), n: z.number().int().positive() }),
-  z.strictObject({ ...constraintBase, c: z.literal("edit-only-regions") }),
+  z.strictObject({
+    ...constraintBase,
+    c: z.literal("edit-only-regions"),
+    allowedCalls: z.array(z.string().min(1)).exactOptional(),
+  }),
   z.strictObject({
     ...constraintBase,
     c: z.literal("tempo"),
@@ -325,6 +340,7 @@ export const MatcherSchema: z.ZodType<S.Matcher> = z.lazy(() =>
       rhythm: z.enum(["exact", "onsets", "onsets+durations", "ignore"]),
       durations: z.boolean(),
       sound: z.enum(["ignore", "s", "drum-role"]).exactOptional(),
+      soundingVoices: z.union([z.boolean(), z.literal("anyTrack")]).exactOptional(),
       tracks: z.array(trackRef).exactOptional(),
     }),
     z.strictObject({
@@ -344,6 +360,7 @@ export const MatcherSchema: z.ZodType<S.Matcher> = z.lazy(() =>
       rhythmTol: RatSchema,
       track: trackRef.exactOptional(),
       durations: z.boolean().exactOptional(),
+      lineRegister: z.boolean().exactOptional(),
     }),
     z.strictObject({
       m: z.literal("harmony"),
@@ -362,6 +379,7 @@ export const MatcherSchema: z.ZodType<S.Matcher> = z.lazy(() =>
       bass: z.boolean(),
       tracks: z.array(trackRef).exactOptional(),
       durations: z.boolean().exactOptional(),
+      allOnsets: z.union([z.boolean(), z.literal("perChord")]).exactOptional(),
     }),
     z.strictObject({ m: z.literal("rubric"), rules: z.array(RubricRuleSchema).min(1) }),
     z.strictObject({
@@ -398,6 +416,7 @@ const ruleBase = {
   section: z.lazy(() => sectionRef).exactOptional(),
 };
 const ratio2 = z.tuple([z.number(), z.number()]);
+const sectionSound = z.enum(["pitched", "any"]).exactOptional();
 export const RubricRuleSchema: z.ZodType<S.RubricRule> = z.lazy(() =>
   z.discriminatedUnion("rule", [
     z.strictObject({
@@ -405,8 +424,9 @@ export const RubricRuleSchema: z.ZodType<S.RubricRule> = z.lazy(() =>
       rule: z.literal("bars"),
       min: z.number().exactOptional(),
       max: z.number().exactOptional(),
+      sectionSound,
     }),
-    z.strictObject({ ...ruleBase, rule: z.literal("duration-sec"), min: z.number() }),
+    z.strictObject({ ...ruleBase, rule: z.literal("duration-sec"), min: z.number(), sectionSound }),
     z.strictObject({
       ...ruleBase,
       rule: z.literal("tempo-bpm"),
@@ -417,6 +437,13 @@ export const RubricRuleSchema: z.ZodType<S.RubricRule> = z.lazy(() =>
       ...ruleBase,
       rule: z.literal("tracks"),
       min: z.number().int(),
+      separateDrums: z.literal(true).exactOptional(),
+      melody: z
+        .strictObject({
+          minBars: z.number().int().positive(),
+          perBars: z.number().int().positive().exactOptional(),
+        })
+        .exactOptional(),
       roles: z.array(layer).exactOptional(),
     }),
     z.strictObject({
@@ -439,6 +466,7 @@ export const RubricRuleSchema: z.ZodType<S.RubricRule> = z.lazy(() =>
       types: z.array(cadenceType).min(1),
       at: z.union([z.literal("last"), z.literal("phrase-ends"), z.strictObject({ bar: z.number().int() })]),
       before: z.array(z.string().min(1)).min(1).exactOptional(),
+      arriveInBar: z.boolean().exactOptional(),
     }),
     z.strictObject({
       ...ruleBase,
@@ -455,15 +483,19 @@ export const RubricRuleSchema: z.ZodType<S.RubricRule> = z.lazy(() =>
       schema: z.string().exactOptional(),
       rn: z.array(z.string()).exactOptional(),
       allowRotation: z.boolean().exactOptional(),
+      keepLooping: z.boolean().exactOptional(),
+      triadsOnly: z.boolean().exactOptional(),
       track: trackRef.exactOptional(),
       bars: z.tuple([z.number().int().positive(), z.number().int().positive()]).exactOptional(),
     }),
     z.strictObject({
       ...ruleBase,
       rule: z.literal("contains-rn"),
+      track: trackRef.exactOptional(),
       rn: z.array(z.string().min(1)),
       min: z.number().int(),
       mustResolve: z.boolean().exactOptional(),
+      resolveTo: z.string().min(1).exactOptional(),
       kind: z.array(outsideChordKind).min(1).exactOptional(),
       inOrder: z.boolean().exactOptional(),
     }),
@@ -471,6 +503,7 @@ export const RubricRuleSchema: z.ZodType<S.RubricRule> = z.lazy(() =>
       ...ruleBase,
       rule: z.literal("range"),
       track: trackRef,
+      soundingNotes: z.boolean().exactOptional(),
       maxSpan: z.number().exactOptional(),
       within: z.union([z.tuple([z.string(), z.string()]), z.literal("learner-voice")]).exactOptional(),
     }),
@@ -491,12 +524,20 @@ export const RubricRuleSchema: z.ZodType<S.RubricRule> = z.lazy(() =>
       subdivision: z.union([z.literal(8), z.literal(16)]),
       ratio: ratio2,
     }),
-    z.strictObject({ ...ruleBase, rule: z.literal("syncopation"), track: trackRef, min: z.number() }),
+    z.strictObject({
+      ...ruleBase,
+      rule: z.literal("syncopation"),
+      track: trackRef,
+      min: z.number(),
+      overDrumsBars: z.number().int().positive().max(64).exactOptional(),
+      heldAcrossBeatBars: z.number().int().positive().max(64).exactOptional(),
+    }),
     z.strictObject({
       ...ruleBase,
       rule: z.literal("form"),
       pattern: z.string().min(1),
       phraseBars: z.number().exactOptional(),
+      distinctMusic: z.boolean().exactOptional(),
       contains: z.array(z.string().min(1)).min(1).exactOptional(),
       extra: z.array(z.string().min(1)).min(1).exactOptional(),
     }),
@@ -511,6 +552,7 @@ export const RubricRuleSchema: z.ZodType<S.RubricRule> = z.lazy(() =>
       noCrossing: z.boolean().exactOptional(),
       bassFree: z.boolean().exactOptional(),
       loop: z.boolean().exactOptional(),
+      changesOnly: z.boolean().exactOptional(),
       voice: z.enum(["all", "top"]).exactOptional(),
       minRatio: z.number().min(0).max(1).exactOptional(),
     }),
@@ -531,6 +573,7 @@ export const RubricRuleSchema: z.ZodType<S.RubricRule> = z.lazy(() =>
       atBar: z.number().int().exactOptional(),
       via: z.enum(["pivot", "direct"]).exactOptional(),
       cadence: z.boolean().exactOptional(),
+      requireTrio: z.boolean().exactOptional(),
     }),
     z.strictObject({
       ...ruleBase,
@@ -538,6 +581,7 @@ export const RubricRuleSchema: z.ZodType<S.RubricRule> = z.lazy(() =>
       tonic: z.string(),
       mode: scaleMode,
       requireCharacteristic: z.boolean(),
+      requireHome: z.boolean().exactOptional(),
       anyOf: z.array(scaleMode).min(2).exactOptional(),
     }),
     z.strictObject({
@@ -585,6 +629,7 @@ export const RubricRuleSchema: z.ZodType<S.RubricRule> = z.lazy(() =>
       ...ruleBase,
       rule: z.literal("uses"),
       tool: toolOrTools,
+      sharedChanges: z.boolean().exactOptional(),
       min: z.number().int().positive().exactOptional(),
     }),
     z.strictObject({
@@ -601,6 +646,8 @@ export const RubricRuleSchema: z.ZodType<S.RubricRule> = z.lazy(() =>
       unitBars: z.number().positive().exactOptional(),
       shape: z.enum(["semitones", "steps", "either"]).exactOptional(),
       loopRepeats: z.union([z.boolean(), z.number().int().min(2).max(16)]).exactOptional(),
+      fromOpening: z.boolean().exactOptional(),
+      figure: z.boolean().exactOptional(),
     }),
     z.strictObject({
       ...ruleBase,
@@ -609,6 +656,8 @@ export const RubricRuleSchema: z.ZodType<S.RubricRule> = z.lazy(() =>
       b: sectionRef,
       axes: z.array(z.enum(["pitch", "density", "harmony", "register", "energy"])).min(1),
       minAxes: z.number().int().positive(),
+      harmonyLoops: z.boolean().exactOptional(),
+      densityDirection: z.enum(["a-lower", "b-lower"]).exactOptional(),
       thresholds: z
         .strictObject({
           pitchSemis: z.number().exactOptional(),
@@ -625,6 +674,8 @@ export const RubricRuleSchema: z.ZodType<S.RubricRule> = z.lazy(() =>
       semitones: z.array(z.number().int()).min(1),
       minBarsAfter: z.number().exactOptional(),
       sameMelody: z.boolean().exactOptional(),
+      returnOf: z.string().min(1).exactOptional(),
+      requireTrio: z.boolean().exactOptional(),
     }),
     z.strictObject({
       ...ruleBase,
@@ -641,6 +692,7 @@ export const RubricRuleSchema: z.ZodType<S.RubricRule> = z.lazy(() =>
       rule: z.literal("onsets"),
       track: trackRef,
       drum: drumRole.exactOptional(),
+      minDrumLines: z.number().int().positive().exactOptional(),
       contains: z.array(RatSchema).exactOptional(),
       equals: z.array(RatSchema).exactOptional(),
       excludes: z.array(RatSchema).exactOptional(),
@@ -667,6 +719,7 @@ export const RubricRuleSchema: z.ZodType<S.RubricRule> = z.lazy(() =>
       ...ruleBase,
       rule: z.literal("distinct-pitches"),
       track: trackRef,
+      soundingNotes: z.boolean().exactOptional(),
       min: z.number().int(),
     }),
     z.strictObject({
@@ -894,6 +947,7 @@ export const SingToleranceSchema: z.ZodType<S.SingTolerance> = z.strictObject({
 export const LearnerProfileSchema: z.ZodType<S.LearnerProfile> = z.strictObject({
   rangeLow: z.number(),
   rangeHigh: z.number(),
+  hasMeasuredRange: z.boolean().exactOptional(),
   comfLow: z.number(),
   comfHigh: z.number(),
   tapLatencyMs: z.number(),
@@ -1064,6 +1118,7 @@ const predictEx = z.strictObject({
   choices: z.array(choice).exactOptional(),
   correct: z.union([z.array(z.string()), z.number()]).exactOptional(),
   humTrack: trackRef.exactOptional(),
+  showCode: z.boolean().exactOptional(),
 });
 const runInvestigateEx = z.strictObject({
   ...exBase,
@@ -1134,6 +1189,7 @@ const identifyEx = z.strictObject({
   kind: z.literal("identify"),
   stimulus: StimulusSchema,
   cue: CueSchema,
+  reviewPart: z.strictObject({ track: z.string().min(1), label: z.string().min(1) }).exactOptional(),
   answer: AnswerUiSchema,
   correct: AnswerSchema,
   partial: partialMap.exactOptional(),
@@ -1154,6 +1210,7 @@ const keyboardEx = z.strictObject({
   expect: z.strictObject({
     midi: z.array(z.number()).exactOptional(),
     pcs: z.array(z.number().int().min(0).max(11)).exactOptional(),
+    noDoubling: z.boolean().exactOptional(),
     bassPc: z.number().int().min(0).max(11).exactOptional(),
     sequence: z.array(z.number()).exactOptional(),
     voicing: z.strictObject({ shape: voicingShapes, symbol: z.string().min(1) }).exactOptional(),
@@ -1279,6 +1336,7 @@ const composeBriefEx = z.strictObject({
   code: codeSpec,
   rubric: z.array(RubricRuleSchema).min(1),
   minDurationSec: z.number().positive().exactOptional(),
+  soundingNotes: z.boolean().exactOptional(),
   album: z.strictObject({ slot: z.string().min(1) }).exactOptional(),
   review: z.strictObject({ tutor: z.enum(["auto", "offer"]) }),
 });
@@ -1286,7 +1344,16 @@ const listenEx = z
   .strictObject({
     ...exBase,
     kind: z.literal("listen"),
-    items: z.array(z.strictObject({ code: z.string().min(1), caption: md, bars: z.number().positive() })),
+    items: z.array(
+      z.strictObject({
+        code: z.string().min(1),
+        caption: md,
+        bars: z.number().positive(),
+        withoutBand: z.boolean().exactOptional(),
+      }),
+    ),
+    recallCue: md.exactOptional(),
+    showObservationByEar: z.boolean().exactOptional(),
     passive: z
       .strictObject({
         family: familyId,
@@ -1328,6 +1395,24 @@ const allEx = z.strictObject({
   kind: z.literal("all"),
   parts: z.array(nonAllExercise).min(2),
   weights: z.array(z.number().nonnegative()).exactOptional(),
+  listeningRetakes: z
+    .array(
+      z.strictObject({
+        id: slug,
+        clips: z
+          .array(
+            z.strictObject({
+              partId: slug,
+              code: z.string().min(1),
+              prompt: z.string().min(1).exactOptional(),
+              key: KeySpecSchema.exactOptional(),
+            }),
+          )
+          .min(2),
+      }),
+    )
+    .min(1)
+    .exactOptional(),
 });
 
 export const ExerciseSchema: z.ZodType<S.Exercise> = z.discriminatedUnion("kind", [...nonAllMembers, allEx]);
@@ -1381,7 +1466,17 @@ export const DiagnosticSchema: z.ZodType<S.Diagnostic> = z.strictObject({
 });
 const dimScore = z.strictObject({ score: z.number(), weight: z.number(), n: z.number().exactOptional() });
 const hintRung = z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3), z.literal(4)]);
+export const CountGroupingSchema = z
+  .array(z.number().int())
+  .min(2)
+  .max(4)
+  .refine((g) =>
+    Object.values(METER_GROUPINGS).some((choices) => choices.some((c) => c.join("+") === g.join("+"))),
+  );
 export const AnalysisSummarySchema: z.ZodType<S.AnalysisSummary> = z.strictObject({
+  entrances: z.array(z.strictObject({ track: z.string(), onset: RatSchema })).exactOptional(),
+  countGrouping: CountGroupingSchema.exactOptional(),
+  pickup: PickupSpecSchema.exactOptional(),
   key: z.array(z.strictObject({ key: KeySpecSchema, r: z.number() })),
   bpm: z.number(),
   bars: z.number(),
@@ -1428,6 +1523,7 @@ export const GradeResultSchema: z.ZodType<S.GradeResult> = z.strictObject({
   mode: z.enum(["lesson", "capstone", "tutor"]),
   status: z.enum(["pass", "fail", "error", "ungraded"]),
   score: z.number().min(0).max(1),
+  partScores: z.array(z.number().min(0).max(1)).exactOptional(),
   adjustedScore: z.number().min(0).max(1),
   dims: z.partialRecord(dimension, dimScore),
   constraints: z.array(
@@ -1482,6 +1578,7 @@ const bandRef: z.ZodType<S.BandRef> = z.strictObject({
   band: bandId,
   followsLearnerKey: z.boolean().exactOptional(),
   tracks: z.array(z.enum(["drums", "bass", "chords"])).exactOptional(),
+  feel: z.literal("straight").exactOptional(),
 });
 export const StepUiSchema: z.ZodType<S.StepUi> = z.strictObject({
   panels: z.strictObject({
@@ -1494,6 +1591,7 @@ export const StepUiSchema: z.ZodType<S.StepUi> = z.strictObject({
   loopBars: z.number().positive().exactOptional(),
   band: z.union([bandRef, z.literal(false)]).exactOptional(),
   initialPanels: z.array(z.enum(WORKBENCH_PANELS)).min(1).exactOptional(),
+  guideTonesOnRequest: z.boolean().exactOptional(),
   leadSheet: z
     .strictObject({
       melody: trackRef.exactOptional(),
@@ -1529,12 +1627,16 @@ export const StepDefSchema: z.ZodType<S.StepDef> = z.strictObject({
   minutes: z.number().positive().multipleOf(0.25),
   ui: StepUiSchema,
   exercise: ExerciseSchema.exactOptional(),
+  earTrials: z.number().int().positive().exactOptional(),
   example: z
     .strictObject({
       id: slug,
       code: z.string().min(1),
       bars: z.number().positive(),
       preview: z.boolean().exactOptional(),
+      key: KeySpecSchema.exactOptional(),
+      meter: meterId.exactOptional(),
+      bpm: z.number().positive().exactOptional(),
     })
     .exactOptional(),
   graded: z.boolean().exactOptional(),
@@ -1790,6 +1892,7 @@ export const FamilyDefSchema: z.ZodType<S.FamilyDef> = z.strictObject({
         id: z.string().min(1),
         unlockAt: lessonId,
         skill: skillRef.exactOptional(),
+        alsoSkills: z.array(skillRef).min(1).exactOptional(),
         contrastOf: z.array(z.string()).exactOptional(),
       }),
     )
@@ -1815,6 +1918,7 @@ export const FactDeckSchema: z.ZodType<S.FactDeck> = z.strictObject({
       z.strictObject({
         id: factId,
         gate: lessonId.exactOptional(),
+        skill: skillId.exactOptional(),
         prompt: z.strictObject({
           text: md.exactOptional(),
           stimulus: StimulusSchema.exactOptional(),
@@ -1826,6 +1930,16 @@ export const FactDeckSchema: z.ZodType<S.FactDeck> = z.strictObject({
             })
             .exactOptional(),
         }),
+        example: z
+          .strictObject({
+            score: z.string().min(1).exactOptional(),
+            meter: meterId,
+            bpm: z.number().positive(),
+            bars: z.number().int().positive(),
+            code: z.string().min(1),
+            why: md,
+          })
+          .exactOptional(),
         answer: AnswerSchema,
         accept: z.array(AnswerSchema).min(1).exactOptional(),
       }),
@@ -1902,6 +2016,10 @@ export const SongDefSchema: z.ZodType<S.SongDef> = z.strictObject({
           bars: z.tuple([z.number().int().positive(), z.number().int().positive()]),
         }),
       )
+      .min(1)
+      .exactOptional(),
+    altForms: z
+      .array(z.array(z.string().min(1)).min(1))
       .min(1)
       .exactOptional(),
   }),

@@ -13,6 +13,7 @@ import {
   OakApiError,
   type UnlockableId,
 } from "@oak/api";
+import type { PickupSpec } from "@oak/content-kit";
 import {
   type FormView,
   formView,
@@ -22,13 +23,16 @@ import {
   normalize,
   type SongMelodyNote,
   type songFormOf,
+  soundingNotes,
 } from "@oak/grader";
 import type { Recording } from "@oak/strudel";
 import { sideOfCapstone } from "../album/model.ts";
 import { callApi } from "../lib/api.ts";
 import { formSectionsOf } from "../lib/form-view.ts";
 import { graderHost } from "../lib/grader-client.ts";
+import { atEditorTempo } from "../lib/meter.ts";
 import { anchorsOf, type BarAnchor } from "./anchors.ts";
+import { capstoneBpm } from "./sessions.ts";
 
 export { isSilentTake, recordPerformance, SILENT_PEAK, SILENT_TAKE } from "./record.ts";
 
@@ -85,6 +89,7 @@ export async function checkPiece(
   if (!brief) throw new Error(`${def.id} has no brief`);
   const host = await graderHost();
   const lint = lintFor(def, unlocked);
+  const bpm = capstoneBpm(def);
   const ev = await host.analyze(
     code,
     { mode: "capstone", bars: MAX_CAPSTONE_BARS, lint, meter: def.meter },
@@ -94,7 +99,8 @@ export async function checkPiece(
   let bars = 1;
   let key: KeySpec | null = def.key ?? null;
   if (ev.ok) {
-    const full = normalize(ev, { meter: def.meter });
+    const raw = normalize(atEditorTempo(ev, def.meter, bpm), { meter: def.meter });
+    const full = brief.soundingNotes ? soundingNotes(raw) : raw;
     bars = pieceBars(code, full.all);
     n = truncate(full, bars);
     // A brief without a key (C6: the learner's own mode and home note) is read in the key the code states
@@ -110,7 +116,7 @@ export async function checkPiece(
         mode: "capstone",
         key: key ?? { tonic: "C", mode: "major" },
         meter: def.meter,
-        bpm: def.bpm ? Math.round((def.bpm[0] + def.bpm[1]) / 2) : 100,
+        bpm,
         ...(def.swing ? { swing: def.swing } : {}),
         ...(extras.songMelody && extras.songMelody.length > 0 ? { songMelody: extras.songMelody } : {}),
         ...(extras.songForm ? { songForm: extras.songForm } : {}),
@@ -167,7 +173,12 @@ function safeFormView(n: Normalized, code: string, bars: number): FormView | nul
 /** The piece without a rubric (a transcription's release): its first pass, length, analysis and key. */
 export async function analyzeDraft(
   code: string,
-  o: { meter: CapstoneDef["meter"]; key: KeySpec | null; unlocked: ReadonlySet<UnlockableId> },
+  o: {
+    meter: CapstoneDef["meter"];
+    key: KeySpec | null;
+    unlocked: ReadonlySet<UnlockableId>;
+    pickup?: PickupSpec;
+  },
   signal?: AbortSignal,
 ): Promise<Pick<CheckOutcome, "code" | "n" | "bars" | "analysis" | "key"> & { error: string | null }> {
   const host = await graderHost();
@@ -193,19 +204,17 @@ export async function analyzeDraft(
       error: ev.error.message || "The code doesn't run.",
     };
   }
-  const full = normalize(ev, { meter: o.meter });
+  const ctx = { meter: o.meter, ...(o.pickup ? { pickup: o.pickup } : {}) };
+  const full = normalize(ev, ctx);
   const bars = pieceBars(code, full.all);
   const n = truncate(full, bars);
   const key = o.key ?? (hasPitches(n) ? (keyEstimate(n.all)[0]?.key ?? null) : null);
-  return { code, n, bars, analysis: pieceAnalysis(n, { code, meter: o.meter, key, bars }), key, error: null };
+  return { code, n, bars, analysis: pieceAnalysis(n, { code, ...ctx, key, bars }), key, error: null };
 }
 
 // --- recording ------------------------------------------------------------------------------------
 
-/** Seconds the recording will take: the piece once plus its tail. */
-export function recordingSeconds(bars: number, cps: number): number {
-  return bars / (cps > 0 ? cps : 0.5) + 1.5;
-}
+export { recordingSeconds } from "../lib/recording-time.ts";
 
 // --- release --------------------------------------------------------------------------------------
 
@@ -270,14 +279,10 @@ export async function releaseTrack(i: ReleaseInput): Promise<ReleaseOutcome> {
         params: { id: i.def.id },
         body: { sessionId: i.sessionId, capstoneSessionId: last, sketchId: i.sketchId, flavour: i.flavour },
       });
-    const notes =
-      i.includeReviewNote && i.reviewNote
-        ? `${i.linerNotesMd}\n\n${i.reviewNote}`.slice(0, 4000)
-        : i.linerNotesMd;
     const version = {
       sketchId: i.sketchId,
       sketchVersion: i.sketchVersion,
-      linerNotesMd: notes,
+      linerNotesMd: i.linerNotesMd,
       theoryTags: i.theoryTags,
       attribution: null,
     };

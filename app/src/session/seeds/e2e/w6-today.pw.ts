@@ -345,11 +345,12 @@ test("d21: a second tab starts its own session; the other tab's stays open and t
   const theirs = before.openSessions?.[0]?.id;
   await useUiPrefs(page, { theme: "paper" });
   await openToday(page);
-  // Not "in session": that session belongs to another tab. This tab offers to start, and says the other is open.
+  // That session belongs to another tab, which might no longer be running.
   await expect(page.getByTestId("today-card")).toHaveAttribute("data-state", "normal");
   await expect(page.getByTestId("start-session")).toHaveText(/Start session/);
-  await expect(page.getByTestId("other-tab")).toContainText("Another tab has a session open.");
-  await expect(newRow(page)).toContainText("Dominant vs Major 7");
+  await expect(page.getByTestId("other-tab")).toContainText("One unfinished session.");
+  await expect(page.getByTestId("other-tab")).toContainText("separate session");
+  await expect(page.getByTestId("today-card").getByRole("heading")).toContainText("Dominant vs Major 7");
   await settle(page);
   await expectNoOverflow(page);
   await startByEnter(page);

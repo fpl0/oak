@@ -82,6 +82,19 @@ export const FUZZ = 0.05;
 /** A 5-minute step due inside the running session shows in the quick-recall strip: at most 3 cards, 30 s. */
 export const QUICK_RECALL = { maxCards: 3, seconds: 30 } as const;
 
+/** Leech detection, cooldown throttling, and rehab micro-set budget (Milestone 1). */
+export const LEECH = {
+  family: { warnAt: 4, leechAt: 6, lapsesAt: 8 },
+  concept: { warnAt: 5, leechAt: 7, lapsesAt: 8 },
+  fact: { warnAt: 5, leechAt: 7, lapsesAt: 8 },
+  /** Full-set pause after a leech trigger: 1 day first trigger, 2 days on repeat triggers. */
+  pauseDays: [1, 2] as const,
+  /** Planning estimate for a 6-trial rehab micro-set plus quick A/B compare. */
+  rehabSec: 90,
+  /** At most one rehab slot per warm-up so leeches never crowd out normal reviews. */
+  maxRehabPerWarmup: 1,
+} as const;
+
 // --- grade map (§7.2) ---
 
 export const GRADE_MAP = {

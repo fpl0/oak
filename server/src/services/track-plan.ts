@@ -149,17 +149,23 @@ export class TrackPlanService {
 
   // --- what each track lets the learner start -------------------------------------------------------
 
-  /** Whether a capstone of the track can be offered: written, open, and (AC1) with a tune that is open. */
-  #capstoneOffered(capstoneId: string): boolean {
-    const meta = this.#content.capstoneMeta(capstoneId);
-    if (meta === null || this.#content.capstoneDef(capstoneId) === null) return false;
-    if (!this.d.gates.capstoneOpen(meta)) return false;
-    if (this.#repos.capstones.get(capstoneId)?.status === "released") return false;
+  /** Whether a track capstone is written and has a playable song (JC4) or open tune (AC1). */
+  capstonePlayable(capstoneId: string): boolean {
+    if (this.#content.capstoneDef(capstoneId) === null) return false;
     const songs = CAPSTONE_SONGS[capstoneId];
     if (songs !== undefined && !songs.some((id) => this.#content.source.songs.some((x) => x.id === id)))
       return false;
     const tunes = this.tunes(capstoneId);
     return tunes === null || tunes.some((t) => t.open);
+  }
+
+  /** Whether a capstone of the track can be offered: written, open, and (AC1) with a tune that is open. */
+  #capstoneOffered(capstoneId: string): boolean {
+    const meta = this.#content.capstoneMeta(capstoneId);
+    if (meta === null) return false;
+    if (!this.d.gates.capstoneOpen(meta)) return false;
+    if (this.#repos.capstones.get(capstoneId)?.status === "released") return false;
+    return this.capstonePlayable(capstoneId);
   }
 
   /**
@@ -217,11 +223,8 @@ export class TrackPlanService {
       const at = this.#repos.lessons.progress(l)?.completedAt ?? null;
       if (at !== null && (last === null || at > last)) last = at;
     }
-    const failed = this.#repos.checkpoints
-      .attempts(cpId)
-      .filter((a) => a.finishedAt !== null)
-      .at(-1)?.finishedAt;
-    if (failed !== undefined && failed !== null && (last === null || failed > last)) last = failed;
+    const failed = this.d.gates.checkpointFailedOn(cpId);
+    if (failed !== null && dayIndex(day) <= dayIndex(failed)) return false;
     if (last === null) return true;
     return dayIndex(day) > dayIndex(this.time.day(new Date(last)));
   }
@@ -350,6 +353,7 @@ export class TrackPlanService {
     for (const t of order) {
       const n = this.nextSession(t, opts.day);
       if (n === null) continue;
+      if (opts.except && n.id === opts.except) continue;
       const next = this.asNext(n, target, "today");
       out.push({
         trackId: t,

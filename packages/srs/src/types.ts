@@ -35,6 +35,10 @@ export interface Card {
   learningStep: number;
   /** The last two ratings, newest last: graduation needs Good or Easy twice. */
   lastRatings: Rating[];
+  /** Consecutive `Again` (1) ratings across all FSRS states (0/1/2/3); resets to 0 on Good/Easy. */
+  consecutiveAgain?: number;
+  /** How many times this card has crossed a leech threshold. */
+  leechCount?: number;
 }
 
 /** What one review produced. A family review is a whole set of 5 to 8 trials; a fact review is one answer. */
@@ -69,7 +73,10 @@ export interface Revlog {
   modelIntervalDays: number;
   scheduledDays: number;
   /** Pre-review snapshot: enough to replay or roll back. */
-  prev: Omit<Card, "id" | "kind" | "status" | "model" | "lastRatings">;
+  prev: Omit<Card, "id" | "kind" | "status" | "model" | "lastRatings" | "consecutiveAgain" | "leechCount"> & {
+    consecutiveAgain?: number;
+    leechCount?: number;
+  };
 }
 
 export interface ReviewOptions {
@@ -83,6 +90,10 @@ export interface ReviewResult {
   card: Card;
   revlog: Revlog;
   rating: Rating;
+  /** True when this review crossed a leech threshold (streak or lapse count). */
+  leechTriggered: boolean;
+  /** True when approaching a leech threshold without triggering yet. */
+  leechWarn: boolean;
 }
 
 /** ts-fsrs 6 behind Oak's rules. `createSrs` is async because `DefaultScheduler` lazy-loads its model. */
@@ -112,6 +123,8 @@ export interface Srs {
 export interface GovernorConfig {
   /** Warm-up budget in seconds: 240 / 300 / 360 for the 15 / 20 / 25-minute targets. */
   budgetSec: number;
+  /** Actual warm-up today when `budgetSec` is the mean over upcoming sessions for intake. */
+  todayBudgetSec?: number;
   maxActivePerceptual: number;
   graduateDays: number;
   /** `null` = pure FSRS intervals. */
@@ -182,6 +195,16 @@ export interface ReviewItem {
    * cadence). The intake forecast counts every return inside its window, not just the next one.
    */
   repeatDays?: number;
+  /** FSRS card state (0 New · 1 Learning · 2 Review · 3 Relearning). */
+  state?: Card["state"];
+  /** Recent ratings, newest last (1 = Again). */
+  lastRatings?: readonly Rating[];
+  /** Consecutive `Again` ratings across all states (used to exclude struggling cards from openers). */
+  consecutiveAgain?: number;
+  /** Card is currently flagged as an active leech. */
+  leech?: boolean;
+  /** Card's warm-up slot should run as a short (~90s) focused rehab item instead of a full set. */
+  rehab?: boolean;
   skills: SkillId[];
 }
 export interface PlannedItem {
@@ -189,6 +212,7 @@ export interface PlannedItem {
   kind:
     | "anchor"
     | "repair"
+    | "rehab"
     | "family-set"
     | "composite-set"
     | "concept-set"
@@ -212,6 +236,8 @@ export interface PlanContext {
   today: number;
   /** Days since the last qualifying day (the return policy of contracts §7.9). */
   gapDays: number;
+  /** A repeat return is finishing a previous spread. Use normal aging for the work it left due. */
+  continuingBacklog?: boolean;
   /** A mastered family to draw the anchor set from when nothing due has a high R. */
   anchorFallback: ReviewItem | null;
   /** 180 s on checkpoint and capstone days. */
@@ -231,6 +257,8 @@ export interface GraduationInput {
   /** `intervalAt(card, 0.9)`. */
   t90Days: number;
   lastRatings: Rating[];
+  /** Consecutive `Again` ratings; active leech cards must not rest/graduate early. */
+  consecutiveAgain?: number;
 }
 
 // --- intake, evidence from other work, composites -----------------------------------------------

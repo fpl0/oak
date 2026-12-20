@@ -14,7 +14,7 @@ import type { Page } from "@playwright/test";
 import { SCREENSHOT_MATRIX } from "../../../../e2e/support/stack.ts";
 import { shoot } from "../../../../e2e/support/ui.ts";
 import { stack } from "./playwright.config.ts";
-import { expect, setCode, snapshot, stepIs, test, trialAnswer } from "./support.ts";
+import { expect, playEarTarget, setCode, snapshot, stepIs, test, trialAnswer } from "./support.ts";
 import { api, noOverflow, onScreen, reseedFresh, seed } from "./w3support.ts";
 import { lessonDefW5 } from "./w5walk.ts";
 import { answerWidget, enterNumerals, type PartLike, wrongFor } from "./walk.ts";
@@ -81,6 +81,7 @@ async function playsAndStops(page: Page, testId: string, scope = step$(page)) {
 
 test("d16: a drawn ear step offers the note alone and in context once it is answered", async ({ page }) => {
   await open(page, "U03.L02", "S7", false);
+  await playEarTarget(page);
   const def = await lessonDefW5("U03.L02");
   const ex = def.steps.find((s) => s.id === "S7")?.exercise as PartLike;
   await expect(page.getByTestId("play-stimulus")).toBeVisible({ timeout: 30_000 });

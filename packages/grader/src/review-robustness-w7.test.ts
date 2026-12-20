@@ -135,7 +135,20 @@ describe("swing is long–short pairs, never triplets (AC2, JC2)", () => {
     expect(swingRatio(trip.all, "4/4", 16).n).toBe(0);
     const swung = await strudel('hats: s("[hh@2 hh]*4")', 2);
     expect(onTripletGrid(swung.all, "4/4")).toBe(false);
+    expect(onTripletGrid(swung.all, "4/4", 16)).toBe(false);
     expect(swingRatio(swung.all, "4/4", 8).ratio).toBeCloseTo(2, 5);
+    // 2:1 swung 16ths on the first half of each beat (onsets at 0 and 1/12) are not 8th-note triplets.
+    const swung16 = await strudel('hats: s("[hh hh ~ ~]*4").swingBy(1/3, 8)', 2);
+    expect(onTripletGrid(swung16.all, "4/4", 16)).toBe(false);
+    const m16 = swingRatio(swung16.all, "4/4", 16);
+    expect(m16.triplets).toBeUndefined();
+    expect(m16.n).toBe(8);
+    expect(m16.ratio).toBeCloseTo(2, 5);
+    expect(m16.cls).toBe("triplet");
+    // 16th-note triplets are still detected as triplets on subdivision 16.
+    const trip16 = await strudel('hats: s("hh*24")', 1);
+    expect(onTripletGrid(trip16.all, "4/4", 16)).toBe(true);
+    expect(swingRatio(trip16.all, "4/4", 16).triplets).toBe(true);
   });
 });
 
@@ -218,6 +231,36 @@ describe("device-count: the song's own devices are not the learner's (JC4)", () 
   test("the song as written shows no device of the learner's", async () => {
     const plain = piece("C^7 [Em7 A7] Dm7 G7 C^7 Am7 [Dm7 G7] C^7");
     expect((await check(DEVICES, plain, 8, C, { songForm })).detail).toContain("0 of the 3 asked for");
+  });
+  test("quality-changing reharmonizations on the same roots count as changed bars", async () => {
+    const diatonicChart = [
+      ["C^7"],
+      ["Em7", "Am7"],
+      ["Dm7"],
+      ["G7"],
+      ["C^7"],
+      ["F^7"],
+      ["Dm7", "G7"],
+      ["C^7"],
+    ];
+    const diatonicForm = [{ label: "A", bars: 8, chords: diatonicChart }];
+    // Bar 2: Em7 Am7 -> Em7 A7 (secondary ii–V, same roots E & A); bar 6: F^7 -> Fm7 (borrowed minor iv, same root F).
+    const reharm = piece("C^7 [Em7 A7] Dm7 G7 C^7 Fm7 [Dm7 G7] C^7");
+    const rule2 = rule({
+      rule: "device-count",
+      devices: ["secondary ii–V", "borrowed chord"],
+      min: 2,
+    });
+    expect((await check(rule2, reharm, 8, C, { songForm: diatonicForm })).ok).toBe(true);
+    const rule3 = rule({
+      rule: "device-count",
+      devices: ["secondary ii–V", "borrowed chord", "tritone sub"],
+      min: 3,
+    });
+    const r3 = await check(rule3, reharm, 8, C, { songForm: diatonicForm });
+    expect(r3.ok).toBe(false);
+    expect(r3.detail).toContain("secondary ii–V (bar 2)");
+    expect(r3.detail).toContain("borrowed chord (bar 6)");
   });
 });
 

@@ -119,28 +119,28 @@ const CHORD: Readonly<Record<ChordName, Chord>> = {
     f: "g2",
     t: "e2",
     o: "c3",
-    triad: { low: "c3,e3,g3", high: "g3,c4,e4" },
-    four: { low: "c3,e3,g3,a3", high: "e3,g3,a3,c4" },
+    triad: { low: "e3,g3,c4", high: "g3,c4,e4" },
+    four: { low: "e3,g3,a3,c4", high: "g3,a3,c4,e4" },
   },
-  Am: { r: "a2", f: "e3", t: "c3", o: "a3", triad: { low: "c3,e3,a3" }, four: { low: "a2,c3,e3,g3" } },
+  Am: { r: "a1", f: "e2", t: "c2", o: "a2", triad: { low: "e3,a3,c4" }, four: { low: "e3,g3,a3,c4" } },
   F: {
-    r: "f2",
-    f: "c3",
-    t: "a2",
-    o: "f3",
+    r: "f1",
+    f: "c2",
+    t: "a1",
+    o: "f2",
     triad: { low: "c3,f3,a3", high: "f3,a3,c4" },
-    four: { low: "c3,d3,f3,a3", high: "f3,a3,c4,d4" },
+    four: { low: "f3,a3,c4,d4", high: "f3,a3,c4,d4" },
   },
   G: {
-    r: "g2",
-    f: "d3",
-    t: "b2",
-    o: "g3",
-    triad: { low: "b2,d3,g3", high: "g3,b3,d4" },
-    four: { low: "b2,d3,f3,g3", high: "f3,g3,b3,d4" },
+    r: "g1",
+    f: "d2",
+    t: "b1",
+    o: "g2",
+    triad: { low: "d3,g3,b3", high: "g3,b3,d4" },
+    four: { low: "d3,f3,g3,b3", high: "f3,g3,b3,d4" },
   },
-  Em: { r: "e2", f: "b2", t: "g2", o: "e3", triad: { low: "b2,e3,g3" }, four: { low: "b2,d3,e3,g3" } },
-  Dm: { r: "d2", f: "a2", t: "f2", o: "d3", triad: { low: "a2,d3,f3" }, four: { low: "a2,c3,d3,f3" } },
+  Em: { r: "e2", f: "b2", t: "g2", o: "e3", triad: { low: "e3,g3,b3" }, four: { low: "e3,g3,b3,d4" } },
+  Dm: { r: "d2", f: "a2", t: "f2", o: "d3", triad: { low: "f3,a3,d4" }, four: { low: "f3,a3,c4,d4" } },
 };
 const LOOP: ChordName[] = ["C", "Am", "F", "G"];
 const PROGRESSION: Readonly<Record<SectionId, ChordName[]>> = {
@@ -496,7 +496,7 @@ const JAZZ: Kit = {
     // The ride in quarters.
     b: v("<[cr, rd*4] [rd*4]!7>"),
     a: v(`<[${RIDE}]!2 [rd*8]!2>`, V8),
-    outro: v(`<[cr, ${RIDE}] [${RIDE}]!3 [cr, ${RIDE}] [${RIDE}]!2 cr>`, V8),
+    outro: v("<[cr, rd*8] [rd*8]!3 [cr, rd*8] [rd*8]!2 cr>", V8),
     only: {
       verse2: v(`<[cr, ${RIDE}, [~ ~ ~ tb]] [${RIDE}, [~ ~ ~ tb]]!3>`, V8),
       chorus2: v("<[cr, rd*8, [~ tb ~ tb]] [rd*8, [~ tb ~ tb]]!3>", V8),
@@ -771,36 +771,41 @@ function code(flavour: FlavourId): string {
       if (p === null || !k.banks) return p;
       return `${p}.bank("${k.banks[id] ?? k.bank}")`;
     });
-  const sw = k.swing;
+  const sw = (id: SectionId): string => (k.swing && id !== "outro" ? k.swing : "");
+  const swung = (by: BySection): BySection =>
+    mapSections((id) => {
+      const p = by[id];
+      return p === null ? null : `${p}${sw(id)}`;
+    });
   const tracks = [
     track(
       "mel",
-      MEL,
-      `${sw}.s("${k.sounds.lead}")${syn?.lead ?? ""}.gain(${num(k.gain.lead)}).pan(${num(k.leadPan)}).room(${num(k.room)})`,
+      swung(MEL),
+      `.s("${k.sounds.lead}")${syn?.lead ?? ""}.gain(${num(k.gain.lead)}).pan(${num(k.leadPan)}).room(${num(k.room)})`,
     ),
     track(
       "vox",
-      VOX,
-      `${sw}.s("${k.sounds.vox}")${syn?.vox ?? ""}.gain(${num(k.gain.vox)}).pan(.45).room(${num(k.room)})`,
+      swung(VOX),
+      `.s("${k.sounds.vox}")${syn?.vox ?? ""}.gain(${num(k.gain.vox)}).pan(.45).room(${num(k.room)})`,
     ),
     track(
       "chords",
-      chords,
-      `${sw}.velocity("${V4}").gain(${num(k.gain.chords)}).pan(${num(k.chordsPan)}).room(${num(k.room)})`,
+      swung(chords),
+      `.velocity("${V4}").gain(${num(k.gain.chords)}).pan(${num(k.chordsPan)}).room(${num(k.room)})`,
     ),
     track(
       "bass",
-      bass,
-      `${sw}${syn ? "" : `.s("${k.sounds.bass}")`}.lpf(${k.lpf}).gain(${num(k.gain.bass)})`,
+      swung(bass),
+      `${syn ? "" : `.s("${k.sounds.bass}")`}.lpf(${k.lpf}).gain(${num(k.gain.bass)})`,
     ),
     track(
       "kick",
-      drums(k.kick),
-      `${bank}${sw}${/^(RolandTR808|oak808)$/.test(k.bank) ? KICK_808 : ""}.gain(${num(k.gain.kick)})`,
+      swung(drums(k.kick)),
+      `${bank}${/^(RolandTR808|oak808)$/.test(k.bank) ? KICK_808 : ""}.gain(${num(k.gain.kick)})`,
     ),
-    track("snare", drums(k.snare), `${bank}${sw}.gain(${num(k.gain.snare)})`),
-    track("hats", drums(k.hats), `${bank}${sw}.gain(${num(k.gain.hats)})`),
-    track("perc", drums(k.perc), `${bank}${sw}.gain(${num(k.gain.perc)})`),
+    track("snare", swung(drums(k.snare)), `${bank}.gain(${num(k.gain.snare)})`),
+    track("hats", swung(drums(k.hats)), `${bank}.gain(${num(k.gain.hats)})`),
+    track("perc", swung(drums(k.perc)), `${bank}.gain(${num(k.gain.perc)})`),
   ];
   return [...tracks.flatMap((t) => t.consts), "", ...tracks.map((t) => t.line)].join("\n");
 }
@@ -811,7 +816,16 @@ const take = (
   parts: SongPartId[],
   startFrom: TakeStep["startFrom"],
   today: string,
-): TakeStep => ({ lesson, kind: "take", sections, parts, startFrom, today });
+  hearCodeFirst?: string,
+): TakeStep => ({
+  lesson,
+  kind: "take",
+  sections,
+  parts,
+  startFrom,
+  today,
+  ...(hearCodeFirst ? { hearCodeFirst } : {}),
+});
 
 /** Where U09.L02's verse and chorus land: every verse and every chorus of the song. */
 const VERSES_AND_CHORUSES: SectionId[] = ["verse1", "chorus1", "verse2", "chorus2", "chorus3"];
@@ -819,7 +833,7 @@ const VERSES_AND_CHORUSES: SectionId[] = ["verse1", "chorus1", "verse2", "chorus
 export const U09_SONG = defineUnitSong({
   id: "usong.U09",
   unit: "U09",
-  version: 2,
+  version: 3,
   title: "Turn it around",
   meter: "4/4",
   key: { tonic: "C", mode: "major" },
@@ -865,14 +879,16 @@ export const U09_SONG = defineUnitSong({
       VERSES_AND_CHORUSES,
       ["lead", "chords", "bass"],
       "oak",
-      "Your chords, bass and tune, in two sections that take turns, play five of the song's nine sections.",
+      "In your song, each four-bar section repeats to fill eight bars. The second section returns near the end.",
+      "In Today’s code, aim for verse, chorus, verse, chorus in 16 bars.",
     ),
     take(
       "U09.L03",
       ["bridge", "reprise"],
       ["lead", "chords"],
       "oak",
-      "Your section B plays after the second chorus, and your A comes back after it, before the last chorus.",
+      "In your song, B plays twice in bars 37–44 and your first A returns in bars 45–48.",
+      "In Today’s code, aim for A A B A in 16 bars.",
     ),
     {
       lesson: "U09.L04",
@@ -885,7 +901,8 @@ export const U09_SONG = defineUnitSong({
       ["intro", ...VERSES_AND_CHORUSES],
       ["lead", "chords", "bass"],
       "U09.L02",
-      "Your song from Verse & Chorus opens with your own intro, its parts coming in one at a time.",
+      "In your song, your intro plays in bars 1–4. Each verse and chorus fills eight bars.",
+      "In Today’s code, listen for three parts entering one at a time by bar 5.",
     ),
     take(
       "U09.L06",
@@ -894,14 +911,16 @@ export const U09_SONG = defineUnitSong({
       // ending takes the drums of the song's last eight bars too; Oak's crash stays.
       ["lead", "chords", "bass", "kick", "snare", "hats"],
       "oak",
-      "Your ending, with parts leaving or a last loop that shrinks, closes the song.",
+      "In your song, only your ending plays, in bars 57–64.",
+      "In Today’s code, listen to the verse turn into your ending.",
     ),
     take(
       "U09.L07",
       ["intro", ...VERSES_AND_CHORUSES],
       ["lead", "chords", "bass"],
       "oak",
-      "Your carved song plays the opening and every verse and chorus, each with the parts you kept.",
+      "In your song, the intro, verses and choruses play. The ending stays as you left it.",
+      "In Today’s code, compare all your sections with the fullest one.",
     ),
   ],
   releaseAfter: "U09.CP",

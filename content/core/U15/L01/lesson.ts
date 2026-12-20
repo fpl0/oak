@@ -12,8 +12,7 @@
 // two editable regions, so `4#` (G♯, the 5 raised) and `7b` (B, the plain 7) each miss on a note; the ear
 // step is six trials of `fam.deg.fet-chromatic` at level 1, which this lesson seeds, on a pad of exactly the
 // level's degrees (no pad offers ♯4 and ♭5 together). The sung step never gates (`fallback: "identify"`).
-// The Make's one required rule is `degree-set` on `mel` with every chromatic degree in `anyOf` and
-// `minCount: 2`: the starter's tune is on the key's own notes, and a tune with one bent note does not pass.
+// The Make hears two different outside notes leading by step, with at least one half-step landing.
 // Completing this lesson opens CF-T; the Coda announces it (AUTHORING §5 rule 9), never this lesson's prose.
 import { defineLesson, type HintLadder, type IdentifyEx } from "@oak/content-kit";
 
@@ -30,7 +29,7 @@ const ladder = (nudge: string, pointer: string, partial: string): HintLadder => 
 
 /** One string drives the chords and the bass (U08.L04): change the chords once and the bass follows. */
 const changes = (form: string) => `const changes = "${form}"\n`;
-const CHORDS = 'chords: chord(changes).voicing().s("rhodes")';
+const CHORDS = 'chords: chord(changes).anchor("b4").mode("below").voicing().s("rhodes").gain(.6)';
 /** The root of every chord, low on the upright: the voicing above does not always put it lowest. */
 const BASS = 'bass: chord(changes).rootNotes(2).s("upright")';
 const mel = (pattern: string) => `mel: n("${pattern}").scale("C4:major").s("piano")`;
@@ -56,7 +55,10 @@ const PLAIN = loop(
 );
 
 /** S2: sol, something, sol over a C chord. */
-const SOL_FI_SOL = code('chords: chord("C").voicing().s("rhodes")', mel("[4 3# 4 ~]"));
+const SOL_FI_SOL = code(
+  'chords: chord("C").anchor("b4").mode("below").voicing().s("rhodes").gain(.6)',
+  mel("[4 3# 4 ~]"),
+);
 
 /**
  * S4: four bars of the plain tune over C, C7, F, G7. Bar 1's F wants to be fi (`3#`) on its way back to sol;
@@ -70,7 +72,7 @@ const MODIFY_SOLUTION = loop(MOD_FORM, modTune("3#", "6b"));
 /** S6: sol fi sol over C, then do te la over C7 and F; the do is an octave up. */
 const SING_FORM = "<C [C7 F]>";
 const SING = code(
-  `chords: chord("${SING_FORM}").voicing().s("rhodes")`,
+  `chords: chord("${SING_FORM}").anchor("b4").mode("below").voicing().s("rhodes").gain(.6)`,
   `bass: chord("${SING_FORM}").rootNotes(2).s("upright")`,
   mel("<[4 3# 4 ~] [7 6b 5 ~]>"),
 );
@@ -124,7 +126,7 @@ const earPart = (n: number): IdentifyEx => ({
 
 export default defineLesson({
   id: "U15.L01",
-  version: 4,
+  version: 7,
   title: "Chromatic Degrees",
   objective:
     "I can hear a note from outside the key, name it by the degree it bends (♯4 fi, ♭7 te), and write it in code.",
@@ -147,18 +149,20 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "bend-the-tune",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen to one tune twice: first on the key's own notes only, then with four notes bent a half step. In the second loop, listen for where each bent note goes next. Does it hang in the air, or slide straight into the note beside it?",
+          "Compare the first three piano notes in each loop. What happens to the middle note? In Loop 2, listen for other half steps leading into a note.",
         skills: [{ skill: "E12a", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Sing a pair that rises by a half step, then one that falls. Hear which melody notes step outside the scale to pull into the next pitch.",
         items: [
           { code: PLAIN, caption: "Plain: every note from the key.", bars: 8 },
           {
             code: HOOK,
-            caption: "Bent: four notes moved a half step, and C7 under the bend in bar 6.",
+            caption: "Four different pitches change. Listen again in bar 5 for one you’ve heard before.",
             bars: 8,
           },
         ],
@@ -176,7 +180,7 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          'Predict which note `3#` plays in `n("4 3# 4")` in C major, then pick it. `n` counts from 0, so `4` is degree 5 (sol) and `3` is degree 4 (F). The `#` raises a note a half step.',
+          'Predict the middle note of `n("4 3# 4")` in C major. Remember that `n` counts from 0 and `#` raises a note by a half step.',
         skills: [{ skill: "P06", w: 1 }],
         hints: null,
         tests: [],
@@ -184,9 +188,9 @@ export default defineLesson({
         bars: 1,
         mode: "choose",
         choices: [
-          { id: "f-sharp", label: "F♯: step 3 is degree 4, F, and the sign raises it" },
-          { id: "g-sharp", label: "G♯: the 4 raised" },
-          { id: "e", label: "E: the note under F" },
+          { id: "f-sharp", label: "F♯, one key above F" },
+          { id: "g-sharp", label: "G♯, one key above G" },
+          { id: "e", label: "E, one key below F" },
         ],
         correct: ["f-sharp"],
       },
@@ -264,10 +268,7 @@ export default defineLesson({
         role: "check",
         prompt:
           "Bend two notes of the tune. In bar 1, change the second note, fa (degree 4), into fi (♯4) so it climbs back to sol. In bar 2, change the first note, ti (degree 7), into te (♭7) so it falls to la. Leave the other notes as they are.",
-        skills: [
-          { skill: "P06", w: 0.6 },
-          { skill: "E12a", w: 0.4 },
-        ],
+        skills: [{ skill: "P06", w: 1 }],
         code: { starter: MODIFY_STARTER },
         reference: { solutions: [MODIFY_SOLUTION], bars: 4 },
         // `durations`: the bent note lasts as the target's does, so a fi cut to a click is not the target.
@@ -276,7 +277,7 @@ export default defineLesson({
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         feedbackText: {
           "melody.wrong-degree":
-            "Bar {bar}, {beatLabel}: the target has {exp} ({expSyl}) here, and your note is another one. The number is the step, one less than the degree, and the sign after it bends it.",
+            "Bar {bar}, {beatLabel}: your note does not match the target here. The number is the step, one less than the degree, and the sign after it raises or lowers it a half step.",
         },
         srs: [{ family: "fam.deg.index", mode: "review-if-due" }],
         hints: ladder(
@@ -408,10 +409,10 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "bend-a-tune",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Bend at least two notes of the `mel:` line a half step, each one next to the note it leans into: try `3#` before a 4, `4#` before a 5, `6b` before a 5. Done when the tune holds two notes from outside the key. This loop plays your song's intro. Then make the rest yours.",
+          "Give `mel` two different notes from outside C major. Let each lead into its neighbour by a half step or whole step. Make at least one move a half step. Play the intro again and listen for the closer pull.",
         skills: [
           { skill: "E12a", w: 0.5 },
           { skill: "P06", w: 0.5 },
@@ -422,17 +423,16 @@ export default defineLesson({
         rubric: [
           {
             id: "two-bent-notes",
-            label: "At least two notes from outside the key in `mel`",
+            label: "Two different outside notes lead by step in `mel`, at least one by a half step",
             required: true,
             skills: ["E12a", "P06"],
-            rule: "degree-set",
-            track: "mel",
-            anyOf: ["#4", "b7", "#5", "#1", "b2", "b3", "b6"],
-            minCount: 2,
+            rule: "custom",
+            fn: "approach-phrase",
+            params: { goal: "chromatic" },
           },
           {
             id: "bends-resolve-by-step",
-            label: "At least half the moves in `mel` are steps, so the bent notes land",
+            label: "At least half the moves in the whole tune are steps",
             required: false,
             skills: ["M01"],
             rule: "step-ratio",
@@ -459,12 +459,10 @@ export default defineLesson({
             roots: { on: "change", minRatio: 0.75 },
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
         hints: ladder(
           "Look for notes in `mel` that sit one step from the note after them. Those can lean. Which of them would you bend?",
           "Bar 1 has B before A; bar 2 climbs E, F, G, A; bar 3 has C before D. A `#` after the number raises a note; a `b` lowers it.",
-          "Bar 2 can become `[2 3# 4 5]`, one bent note. One more anywhere else and the tune has two.",
+          "Try `[2 3# 4 5]` in bar 2. Hear F♯ climb to G. Find a different outside note that could lead down.",
         ),
         tests: [
           {
@@ -474,6 +472,17 @@ export default defineLesson({
             feedback: ["rubric.unmet"],
           },
           { name: "minimal: fi and si in bar 2", response: { code: MAKE_MINIMAL }, expect: "pass" },
+          {
+            name: "a descending approach to A, an ascending one to D",
+            response: { code: loop(MAKE_FORM, "<[4 ~ 6b 5] [2 3 4 5] [3 ~ 0# 1] [4 ~ 3 1]>") },
+            expect: "pass",
+          },
+          {
+            name: "two outside notes, both leaping away",
+            response: { code: loop(MAKE_FORM, "<[4 ~ 6b 2] [2 3# 0 5] [3 ~ 0 1] [4 ~ 3 1]>") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
           {
             name: "beyond the brief: every bend, an octave up, a new last bar home, C7 under te",
             response: {

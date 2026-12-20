@@ -154,7 +154,7 @@ else
   echo "  sound pack: $SOUNDS_FROM/sounds/pack/$PACK_VERSION"
 fi
 
-for tool in bun npm shasum; do
+for tool in bun node npm rsync shasum; do
   command -v "$tool" >/dev/null 2>&1 || problem "$tool is not on PATH"
 done
 [ ! -e "$WT" ] || problem "$WT already exists: remove it (git worktree remove --force $WT) or set OAK_RELEASE_DIR"
@@ -185,12 +185,13 @@ say "1. Build ${SHA:0:12} in $WT"
 run git -C "$REPO" worktree add --detach "$WT" "$SHA"
 in_dir "$WT" bun install --frozen-lockfile
 run mkdir -p "$WT/sounds/pack"
-run cp -R "$SOUNDS_FROM/sounds/pack/$PACK_VERSION" "$WT/sounds/pack/"
+run rsync -a --exclude .DS_Store "$SOUNDS_FROM/sounds/pack/$PACK_VERSION" "$WT/sounds/pack/"
 in_dir "$WT" bun run build
 
 # --- 2. package -----------------------------------------------------------------------------------------------
 say "2. Package the desktop app"
 in_dir "$WT/desktop" npm ci
+in_dir "$WT/desktop" npm run test:packaging
 in_dir "$WT/desktop" env OAK_SRC="$WT" npm run dist
 REL="$WT/desktop/release"
 APP="$REL/mac-arm64/Oak.app"
@@ -254,15 +255,25 @@ else
   if [ -d "$APP_DEST" ]; then
     OLD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP_DEST/Contents/Info.plist" 2>/dev/null || echo old)"
   fi
-  TRASHED="$HOME/.Trash/Oak-$OLD.app"
-  [ ! -e "$TRASHED" ] || TRASHED="$HOME/.Trash/Oak-$OLD-$(date +%Y%m%d%H%M%S).app"
-  if [ "$DRY" = 0 ] && pgrep -xq Oak; then
-    echo "  Oak is running: quit it first, then install by hand:"
-    echo "    mv $APP_DEST $TRASHED && ditto $APP $APP_DEST"
+  INSTALLER="$WT/desktop/scripts/install.cjs"
+  DB_BUSY=0
+  if [ "$DRY" = 0 ]; then
+    for db in "$HOME/.oak/oak.db" "${OAK_DATA_DIR:+$OAK_DATA_DIR/oak.db}"; do
+      if [ -n "$db" ] && [ -f "$db" ] && /usr/sbin/lsof -nP "$db" >/dev/null 2>&1; then
+        DB_BUSY=1
+      fi
+    done
+  fi
+  if [ "$DRY" = 0 ] && { pgrep -xq Oak || [ "$DB_BUSY" = 1 ]; }; then
+    echo "  Quit Oak and any process using oak.db, then back up and install with"
+    show node "$INSTALLER" "$APP"
     KEEP=1
-  elif confirm "Replace $APP_DEST ($OLD) with $VERSION? The old app goes to the Trash."; then
-    [ "$OLD" = "none" ] || run mv "$APP_DEST" "$TRASHED"
-    run ditto "$APP" "$APP_DEST"
+  elif confirm "Back up Oak and learner data locally, then replace $APP_DEST ($OLD) with $VERSION?"; then
+    if ! run node "$INSTALLER" "$APP"; then
+      echo "  Install stopped (another process may be holding oak.db). Quit Oak and its local server, then run:" >&2
+      show node "$INSTALLER" "$APP" >&2
+      KEEP=1
+    fi
   else
     echo "  not installed"
     KEEP=1
@@ -273,7 +284,7 @@ fi
 say "7. Remove the build worktree"
 if [ "$KEEP" = 1 ]; then
   echo "  kept: $WT (the built app and assets are in $REL)"
-  echo "  remove it later with: git -C $REPO worktree remove --force $WT"
+  printf '  remove it later with: git -C %q worktree remove --force %q\n' "$REPO" "$WT"
 else
   run git -C "$REPO" worktree remove --force "$WT"
 fi

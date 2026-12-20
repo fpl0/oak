@@ -21,7 +21,7 @@ export const TOOLBOX: readonly ToolEntry[] = [
   t("tb.setcpm", "tool", "setcpm(bpm/4)", "U01.L01"),
   t("tb.mini.seq", "tool", "space-separated sequence", "U01.L01"),
   t("tb.mini.repeat", "tool", "x*n", "U01.L01"),
-  t("tb.mini.rest", "tool", "~", "U01.L02"),
+  t("tb.mini.rest", "tool", "~", "U01.L01"),
   t("tb.gain", "tool", ".gain(x)", "U01.L02"),
   t("tb.stack", "tool", "stack(a, b)", "U01.L03"),
   t("tb.bank", "tool", '.bank("RolandTR909")', "U01.L03"),

@@ -31,11 +31,18 @@ function spawnWebWorker(make: () => Worker): Backend {
     if (isReady(msg)) handlers.ready(msg);
     else if (isResponse(msg)) handlers.message(msg);
   });
+  // Neither an uncaught script error nor a message that failed to decode
+  // guarantees the browser stopped the thread. Retire it along with the
+  // backend, even when it was idle or only the warm spare.
+  const retire = (reason: string) => {
+    handlers.crashed(reason);
+    void backend.kill();
+  };
   worker.addEventListener("error", (ev: ErrorEvent) => {
     ev.preventDefault();
-    handlers.crashed(`grader worker error: ${ev.message}`);
+    retire(`grader worker error: ${ev.message}`);
   });
-  worker.addEventListener("messageerror", () => handlers.crashed("grader worker message error"));
+  worker.addEventListener("messageerror", () => retire("grader worker message error"));
   return backend;
 }
 

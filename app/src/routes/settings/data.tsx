@@ -6,6 +6,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { AudioWaveform, Disc3, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { api } from "../../lib/api.ts";
+import { forgetCourseCache } from "../../lib/course-cache.ts";
 import { formatBytes, formatDate } from "../../lib/format.ts";
 import { usePageTitle } from "../../lib/nav.ts";
 import {
@@ -13,11 +14,15 @@ import {
   useBackupImport,
   useBackupInfo,
   useBootstrap,
+  useCourseRestart,
   useDataReset,
   useTranscriptionDelete,
   useTranscriptions,
 } from "../../lib/queries.ts";
 import { useUpdateSetting } from "../../lib/settings.ts";
+import { INITIAL_SESSION, useSession } from "../../session/store.ts";
+import { clearReadings } from "../../transcribe/readings.ts";
+import { clearTurns } from "../../tutor/turns.ts";
 import { Button, buttonClass } from "../../ui/kit/Button.tsx";
 import { Chip } from "../../ui/kit/basics.tsx";
 import { Dialog } from "../../ui/kit/Dialog.tsx";
@@ -68,15 +73,24 @@ function ExportBackupButton({ withAudio }: { withAudio: boolean }) {
 
 function DataSettings() {
   usePageTitle("Settings · Data");
+  const qc = useQueryClient();
   const info = useBackupInfo();
   const bootstrap = useBootstrap();
   const setting = useUpdateSetting();
   const imp = useBackupImport();
   const reset = useDataReset();
+  const restart = useCourseRestart();
   const fileRef = useRef<HTMLInputElement>(null);
-  const [resetOpen, setResetOpen] = useState(false);
+  const [resetMode, setResetMode] = useState<"course" | "all" | null>(null);
+  const course = resetMode === "course";
+  const busy = reset.isPending || restart.isPending;
   const [typed, setTyped] = useState("");
-  const withAudio = bootstrap.data?.settings.backupWithAudio ?? true;
+  const closeReset = () => {
+    if (busy) return;
+    setResetMode(null);
+    setTyped("");
+  };
+  const withAudio = setting.value("backupWithAudio", bootstrap.data?.settings.backupWithAudio ?? true);
   const own = useOwnAudio();
   const album = useAlbumRecordings();
   const albumTotal = albumAudioTotal(album.rows, info.data?.albumAudioBytes);
@@ -88,7 +102,11 @@ function DataSettings() {
         question: `Replace everything in Oak with the backup “${file.name}”? A safety copy of the current state is made first.`,
         input: { body: file, contentType: "application/zip" },
       });
-      if (r)
+      if (r) {
+        forgetCourseCache();
+        useSession.setState(INITIAL_SESSION);
+        clearTurns();
+        qc.removeQueries({ queryKey: ["settings"] });
         toast.success(
           "Backup restored",
           `${r.rows} rows and ${r.audioFiles} audio files. Safety copy: ${r.safetyCopy}` +
@@ -96,6 +114,7 @@ function DataSettings() {
               ? ` (${r.orphanedFiles} audio files of the replaced data were moved beside it).`
               : ""),
         );
+      }
     } catch (e) {
       toast.error("The backup was not restored", e instanceof Error ? e.message : undefined);
     }
@@ -105,7 +124,7 @@ function DataSettings() {
     <div className="flex flex-col gap-6">
       <Section
         title="Back up"
-        description="One .oakbackup file with your progress, sketches, tracks and (by default) your audio."
+        description="Save your goals, progress, sketches and tracks in one .oakbackup file. Audio is included by default."
       >
         <QueryView query={info} loading={<p className="py-3 text-text-3">Measuring…</p>}>
           {(i) => (
@@ -159,43 +178,49 @@ function DataSettings() {
         <ReadOnlyRow label="Stored in" value={<code>~/.oak</code>} />
       </Section>
       <Section title="Start over">
-        <div className="py-3">
-          <Button variant="danger" onClick={() => setResetOpen(true)}>
-            Reset progress…
+        <div className="flex flex-wrap gap-3 py-3">
+          <Button onClick={() => setResetMode("course")}>Restart course…</Button>
+          <Button variant="danger" onClick={() => setResetMode("all")}>
+            Erase all data…
           </Button>
         </div>
       </Section>
       <Dialog
-        open={resetOpen}
-        onClose={() => {
-          setResetOpen(false);
-          setTyped("");
-        }}
-        title="Reset all progress?"
-        description="Lessons, reviews, sketches, tracks and settings are erased. An automatic safety copy is kept in ~/.oak/backups."
+        open={resetMode !== null}
+        onClose={closeReset}
+        title={course ? "Restart the course?" : "Erase all data?"}
+        description={
+          course
+            ? "Start again at Welcome. Oak clears lessons, goals, streaks and reviews. Your music, recordings, tutor history and settings stay here. Oak saves a copy in ~/.oak/backups first."
+            : "Oak erases lessons, goals, reviews, music, recordings, tutor history and settings. Export a backup with audio first if you want to keep your recordings."
+        }
         footer={
           <>
-            <Button onClick={() => setResetOpen(false)}>Cancel</Button>
+            <Button disabled={busy} onClick={closeReset}>
+              Cancel
+            </Button>
             <Button
               variant="danger"
               disabled={typed !== "RESET OAK"}
-              loading={reset.isPending}
+              loading={busy}
               onClick={async () => {
                 try {
-                  const r = await reset.mutateAsync({
+                  const r = await (course ? restart : reset).mutateAsync({
                     target: "*",
-                    question: "Last check: erase all progress in Oak?",
+                    question: course
+                      ? "Restart at Welcome and keep your music?"
+                      : "Erase all progress and recordings in Oak?",
                   });
                   if (r) {
-                    setResetOpen(false);
-                    toast.success("Oak was reset");
+                    forgetCourseCache(course);
+                    window.location.replace("/");
                   }
                 } catch (e) {
                   toast.error("Nothing was reset", e instanceof Error ? e.message : undefined);
                 }
               }}
             >
-              Reset
+              {course ? "Restart course" : "Erase all data"}
             </Button>
           </>
         }
@@ -252,6 +277,7 @@ function OwnAudioSection({
         input: { params: { id: r.projectId } },
       });
       if (!done) return;
+      clearReadings(r.projectId);
       let audioGone = false;
       if (r.sharedWith === 0) {
         try {

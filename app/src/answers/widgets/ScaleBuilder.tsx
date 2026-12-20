@@ -14,13 +14,14 @@ import { MODE_DEGREES } from "@oak/content-kit";
 import { clsx } from "clsx";
 import { Home, Play, RotateCcw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { onAudioStop } from "../../lib/oak.ts";
 import { Button } from "../../ui/kit/index.ts";
 import { degreeBackgroundCss, degreeStyle } from "../../ui/theme/palette.ts";
 import { appAudio, useAnswerEnv } from "../env.tsx";
 import { scaleMove, scaleNameOf } from "../facts.ts";
-import { CHROMATIC_CODES, degreeForDigit, padOrder } from "../keys.ts";
+import { CHROMATIC_CODES, degreeForDigit, padOrder, padPrefixNeeds, padRows } from "../keys.ts";
 import { degreeDisplay, degreeSpoken, keySpoken } from "../normalize.ts";
-import { scaleStart } from "../response.ts";
+import { scaleStart, scaleUnchanged } from "../response.ts";
 import {
   builderRange,
   CHROMATIC_PALETTE,
@@ -166,22 +167,36 @@ function usePlayer() {
   const env = useAnswerEnv();
   const audio = env.audio ?? appAudio;
   const timers = useRef<number[]>([]);
+  const stopSub = useRef<(() => void) | null>(null);
   const [lit, setLit] = useState<number | null>(null);
-  useEffect(
-    () => () => {
-      for (const t of timers.current) window.clearTimeout(t);
-    },
-    [],
-  );
-  const run = (midis: readonly number[]) => {
+  const clear = () => {
     for (const t of timers.current) window.clearTimeout(t);
+    timers.current = [];
+    stopSub.current?.();
+    stopSub.current = null;
+  };
+  useEffect(() => clear, []);
+  const run = (midis: readonly number[]) => {
+    clear();
+    setLit(null);
+    if (midis.length === 0) return;
+    const req = new AbortController();
+    stopSub.current = onAudioStop(req, () => {
+      clear();
+      setLit(null);
+    });
     timers.current = midis.map((m, i) =>
       window.setTimeout(() => {
         audio.playNote(m, { dur: 0.4 });
         setLit(m);
       }, i * STEP_MS),
     );
-    timers.current.push(window.setTimeout(() => setLit(null), midis.length * STEP_MS));
+    timers.current.push(
+      window.setTimeout(() => {
+        clear();
+        setLit(null);
+      }, midis.length * STEP_MS),
+    );
   };
   return { audio, run, lit };
 }
@@ -217,10 +232,12 @@ function ScaleKeys(p: AnswerWidgetProps<"scale-builder">) {
   const keys: number[] = [];
   for (let m = lo; m <= hi; m++) keys.push(m);
   const whites = keys.filter((m) => !isBlack(m));
+  const inset = isBlack(lo) ? BLACK_W / 2 : 0;
   const xOf = (m: number) => {
     const w = whites.filter((x) => x < m).length;
-    return isBlack(m) ? w * WHITE_W - BLACK_W / 2 : w * WHITE_W;
+    return inset + w * WHITE_W - (isBlack(m) ? BLACK_W / 2 : 0);
   };
+  const width = inset + whites.length * WHITE_W + (isBlack(hi) ? BLACK_W / 2 : 0);
 
   const toggle = (m: number) => {
     if (disabled || m < lo || m > hi) return;
@@ -250,6 +267,11 @@ function ScaleKeys(p: AnswerWidgetProps<"scale-builder">) {
       if (midis.length) run(scaleRun(midis, spec.tonic));
       return true;
     }
+    if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+      focusKey(focusMidi + (e.key === "ArrowRight" ? 1 : -1));
+      return true;
+    }
+    if (disabled) return false;
     // The typing row is chromatic from home here (A is home, K the octave above), whatever the tonic.
     const off = CHROMATIC_CODES[e.code];
     const typed = off === undefined ? null : home + off;
@@ -260,10 +282,6 @@ function ScaleKeys(p: AnswerWidgetProps<"scale-builder">) {
       }
       return true;
     }
-    if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
-      focusKey(focusMidi + (e.key === "ArrowRight" ? 1 : -1));
-      return true;
-    }
     if (e.key === "Backspace" || e.key === "Delete") {
       undo();
       return true;
@@ -271,9 +289,11 @@ function ScaleKeys(p: AnswerWidgetProps<"scale-builder">) {
     return false;
   };
 
-  const degrees = valueDegrees(midis, spec.tonic);
+  const keyOpts = { palette: spec.palette, from: spec.from, midis };
+  const degreeOpts = { ...keyOpts, tonic: spec.tonic };
+  const degrees = valueDegrees(midis, spec.tonic, { palette: spec.palette, from: spec.from });
   const marksByDegree = degrees.map((d) => {
-    const i = midis.findIndex((m) => degreeOfMidi(m, tonicPc) === d);
+    const i = midis.findIndex((m) => degreeOfMidi(m, tonicPc, degreeOpts) === d);
     const mk = i < 0 ? null : markOf(feedback, i);
     return mk ? mk.ok : null;
   });
@@ -302,9 +322,9 @@ function ScaleKeys(p: AnswerWidgetProps<"scale-builder">) {
           {/* biome-ignore lint/a11y/useSemanticElements: a styled custom control with roving focus (ux §7.9); native checkboxes cannot take a piano's layout */}
           <div
             role="group"
-            aria-label={`Piano from ${keyInScale(lo, spec.tonic)} to ${keyInScale(hi, spec.tonic)}, home ${nameDisplay(spec.tonic)}`}
+            aria-label={`Piano from ${keyInScale(lo, spec.tonic, keyOpts)} to ${keyInScale(hi, spec.tonic, keyOpts)}, home ${nameDisplay(spec.tonic)}`}
             className="relative h-36 shrink-0"
-            style={{ width: whites.length * WHITE_W }}
+            style={{ width }}
           >
             {keys.map((m) => {
               const on = midis.includes(m);
@@ -312,7 +332,7 @@ function ScaleKeys(p: AnswerWidgetProps<"scale-builder">) {
               const mark = i < 0 ? null : markOf(feedback, i);
               const black = isBlack(m);
               const tonic = ((m % 12) + 12) % 12 === tonicPc;
-              const d = degreeOfMidi(m, tonicPc);
+              const d = degreeOfMidi(m, tonicPc, degreeOpts);
               const letter = letterOf(m);
               return (
                 <button
@@ -351,7 +371,7 @@ function ScaleKeys(p: AnswerWidgetProps<"scale-builder">) {
                     </span>
                   ) : null}
                   {letter ? <span className="font-mono opacity-60">{letter}</span> : null}
-                  {!black ? <span>{keyInScale(m, spec.tonic).replace(/-?\d+$/, "")}</span> : null}
+                  {!black ? <span>{keyInScale(m, spec.tonic, keyOpts).replace(/-?\d+$/, "")}</span> : null}
                 </button>
               );
             })}
@@ -373,7 +393,7 @@ function ScaleKeys(p: AnswerWidgetProps<"scale-builder">) {
             variant="ghost"
             data-enter="native"
             icon={<RotateCcw aria-hidden className="size-4" />}
-            disabled={disabled || (midis.length === 0 && !spec.from)}
+            disabled={disabled || (spec.from ? scaleUnchanged(spec, value) : midis.length === 0)}
             onClick={() => {
               picks.current = [];
               onChange(scaleStart(spec));
@@ -403,13 +423,23 @@ function ScalePad(p: AnswerWidgetProps<"scale-builder">) {
   const root = useRef<HTMLDivElement>(null);
   const picks = useRef<string[]>([]);
   const [prefix, setPrefix] = useState<"flat" | "sharp" | null>(null);
+  const [activeIndex, setActiveIndex] = useState(0);
   const set = padOrder((spec.palette ?? CHROMATIC_PALETTE) as Degree[]);
+  const tabAt = activeIndex < set.length ? activeIndex : 0;
   const degrees = value.filter((x): x is string => typeof x === "string") as Degree[];
   const tonic = tonicMidi(spec.tonic);
   const showSyllables = env.lenses?.solfege === true || p.solfege === "syllables";
   const reveal = revealedOf<(number | string)[]>(feedback);
   const answer = new Set(
-    (reveal ?? []).map((x) => (typeof x === "string" ? x : degreeOfMidi(x, parseTonic(spec.tonic)?.pc ?? 0))),
+    (reveal ?? []).map((x) =>
+      typeof x === "string"
+        ? x
+        : degreeOfMidi(x, parseTonic(spec.tonic)?.pc ?? 0, {
+            tonic: spec.tonic,
+            palette: spec.palette,
+            from: spec.from,
+          }),
+    ),
   );
 
   useEffect(() => {
@@ -436,6 +466,20 @@ function ScalePad(p: AnswerWidgetProps<"scale-builder">) {
 
   const onKey = (e: React.KeyboardEvent<HTMLElement>): boolean => {
     if (e.metaKey || e.ctrlKey || e.altKey) return false;
+    if (e.key === "p" || e.key === "P") {
+      if (degrees.length) run(runMidis());
+      return true;
+    }
+    if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) {
+      const list = [...(root.current?.querySelectorAll<HTMLButtonElement>("[data-degree]") ?? [])];
+      const at = list.indexOf(document.activeElement as HTMLButtonElement);
+      if (at < 0) return false;
+      const next = (at + (e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 1) + list.length) % list.length;
+      setActiveIndex(next);
+      list[next]?.focus();
+      return true;
+    }
+    if (disabled) return false;
     if (e.key === "-" || e.key === "b") {
       setPrefix("flat");
       return true;
@@ -444,30 +488,20 @@ function ScalePad(p: AnswerWidgetProps<"scale-builder">) {
       setPrefix("sharp");
       return true;
     }
-    if (e.key === "p" || e.key === "P") {
-      if (degrees.length) run(runMidis());
-      return true;
-    }
     const n = digitOf(e);
     if (n !== null) {
       const d = degreeForDigit(n, set, prefix);
       setPrefix(null);
       if (d) {
         toggle(d);
+        const idx = set.indexOf(d);
+        if (idx >= 0) setActiveIndex(idx);
         root.current?.querySelector<HTMLButtonElement>(`[data-degree="${d}"]`)?.focus();
       }
       return d !== null || n <= 7;
     }
     if (e.key === "Backspace" || e.key === "Delete") {
       undo();
-      return true;
-    }
-    if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) {
-      const list = [...(root.current?.querySelectorAll<HTMLButtonElement>("[data-degree]") ?? [])];
-      const at = list.indexOf(document.activeElement as HTMLButtonElement);
-      if (at < 0) return false;
-      const next = (at + (e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 1) + list.length) % list.length;
-      list[next]?.focus();
       return true;
     }
     return false;
@@ -477,7 +511,10 @@ function ScalePad(p: AnswerWidgetProps<"scale-builder">) {
     const mk = markOf(feedback, i);
     return mk ? mk.ok : null;
   });
-  const anyAltered = set.some((d) => d.length > 1);
+  const rows = padRows(set);
+  const cellOf = new Map((rows ?? []).map((c) => [c.degree, c]));
+  const lowerCount = (rows ?? []).filter((c) => c.row === "lower").length;
+  const prefixNeeds = padPrefixNeeds(set);
   return (
     <AnswerFrame
       kind="scale-builder"
@@ -490,7 +527,13 @@ function ScalePad(p: AnswerWidgetProps<"scale-builder">) {
       keys={
         <>
           <KeyHint keys={["1–7"]}>add or take out</KeyHint>
-          {anyAltered ? <KeyHint keys={["-", "+"]}>♭ / ♯ first</KeyHint> : null}
+          {prefixNeeds.flat && prefixNeeds.sharp ? (
+            <KeyHint keys={["-", "+"]}>♭ / ♯ first</KeyHint>
+          ) : prefixNeeds.flat ? (
+            <KeyHint keys={["-"]}>♭ first</KeyHint>
+          ) : prefixNeeds.sharp ? (
+            <KeyHint keys={["+"]}>♯ first</KeyHint>
+          ) : null}
           <KeyHint keys={["⌫"]}>undo</KeyHint>
           <KeyHint keys={["P"]}>play the scale</KeyHint>
           <SubmitHint />
@@ -502,7 +545,16 @@ function ScalePad(p: AnswerWidgetProps<"scale-builder">) {
         <div
           role="group"
           aria-label={`Degrees above ${nameDisplay(spec.tonic)}`}
-          className="flex flex-wrap gap-2"
+          data-pad-layout={rows ? "chromatic" : "row"}
+          className={rows ? "grid w-full gap-y-1.5" : "flex flex-wrap gap-2"}
+          style={
+            rows
+              ? {
+                  gridTemplateColumns: `minmax(0, 1rem) repeat(${lowerCount * 2}, minmax(1.125rem, 1.875rem)) minmax(0, 1rem)`,
+                  maxWidth: `${lowerCount * 3.75 + 2}rem`,
+                }
+              : undefined
+          }
         >
           {set.map((d, i) => {
             const on = degrees.includes(d);
@@ -511,6 +563,7 @@ function ScalePad(p: AnswerWidgetProps<"scale-builder">) {
             const mark = at < 0 ? null : markOf(feedback, at);
             const name = spellDegreeName(spec.tonic, d);
             const sounding = lit === tonic + degreeSemis(d) || lit === tonic + degreeSemis(d) + 12;
+            const cell = cellOf.get(d);
             return (
               <button
                 key={d}
@@ -519,20 +572,37 @@ function ScalePad(p: AnswerWidgetProps<"scale-builder">) {
                 aria-pressed={on}
                 aria-disabled={disabled || undefined}
                 aria-label={`${degreeSpoken(d)}${showSyllables ? `, ${syllableOfDegree(d)}` : ""}${name ? `, ${nameDisplay(name).replace("♭", " flat").replace("♯", " sharp")}` : ""}${on ? ", in your scale" : ""}${mark ? (mark.ok ? ", right" : ", not this one") : ""}${answer.has(d) ? ", in the answer" : ""}`}
-                tabIndex={i === 0 ? 0 : -1}
+                tabIndex={i === tabAt ? 0 : -1}
+                onFocus={() => setActiveIndex(i)}
                 onClick={() => toggle(d)}
                 className={clsx(
-                  "relative flex h-14 min-w-14 flex-col items-center justify-center rounded-card border-2 px-2 font-semibold tabular-nums",
-                  on ? "border-text" : "border-transparent opacity-55 hover:opacity-80",
+                  "relative flex h-14 flex-col items-center justify-center rounded-card border-2 font-semibold tabular-nums transition-colors",
+                  rows ? "mx-0.5 min-w-0 px-0.5" : "min-w-14 px-2",
+                  on ? "border-text" : "border-dashed hover:border-solid",
                   mark?.ok === true && "ring-2 ring-accent",
                   mark?.ok === false && "ring-2 ring-issue",
                   sounding && "brightness-110",
                   answer.has(d) && "outline-2 outline-dashed outline-offset-2 outline-accent-2",
                 )}
                 style={{
-                  background: degreeBackgroundCss(st),
-                  color: st.label,
-                  ...(st.outline && !on ? { borderColor: st.outline } : {}),
+                  ...(on
+                    ? {
+                        background: degreeBackgroundCss(st),
+                        color: st.label,
+                      }
+                    : {
+                        // Never dim the text via button-level opacity (dark text over a translucent dark fill falls
+                        // below WCAG AA). Keep full-contrast body ink on a soft tinted surface with a dashed degree border.
+                        background: `color-mix(in srgb, ${st.fill} 14%, var(--oak-surface))`,
+                        color: "var(--oak-text)",
+                        borderColor: st.outline ?? st.fill,
+                      }),
+                  ...(cell
+                    ? {
+                        gridColumn: `${cell.col + 2} / span 2`,
+                        gridRow: cell.row === "upper" ? 1 : 2,
+                      }
+                    : {}),
                 }}
               >
                 <span className="text-lg leading-none">{degreeDisplay(d)}</span>
@@ -559,7 +629,7 @@ function ScalePad(p: AnswerWidgetProps<"scale-builder">) {
             variant="ghost"
             data-enter="native"
             icon={<RotateCcw aria-hidden className="size-4" />}
-            disabled={disabled || (degrees.length === 0 && !spec.from)}
+            disabled={disabled || (spec.from ? scaleUnchanged(spec, value) : degrees.length === 0)}
             onClick={() => {
               picks.current = [];
               onChange(scaleStart(spec));

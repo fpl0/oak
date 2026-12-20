@@ -17,13 +17,15 @@ import {
   lessonBudget,
   MODE_DEGREES,
   type ParamValues,
+  resolveExerciseParams,
   type StepDef,
   type StepKind,
   type StepState,
+  type SwingSpec,
   stripMarkers,
-  substituteParams,
   type TargetMinutes,
 } from "@oak/api";
+import { hashSeed, lessonPartToPlay, mulberry32, pastLessonWrap } from "@oak/content-kit";
 import { barGridStart } from "../answers/bar-grid.ts";
 import type { AnswerSpec } from "../answers/types.ts";
 import { type GateState, gateAllowsContinue } from "./gate.ts";
@@ -43,12 +45,14 @@ export function visibleSteps(def: Pick<LessonDef, "steps">, target: TargetMinute
 export function splitPartFor(
   def: Pick<LessonDef, "steps" | "wrapAt">,
   target: TargetMinutes,
-  progress: Pick<LessonProgress, "splitPart" | "status"> | null,
+  progress:
+    | (Pick<LessonProgress, "splitPart" | "status"> & Partial<Pick<LessonProgress, "currentStep">>)
+    | null,
 ): SplitPart | null {
-  if (progress?.splitPart === "A" && progress.status !== "completed") return "B";
-  if (target !== 15) return null;
-  if (progress?.status === "completed") return null;
-  return lessonBudget(def).splitsAt15 ? "A" : null;
+  return lessonPartToPlay(
+    target === 15 && lessonBudget(def).splitsAt15,
+    progress && { ...progress, pastWrap: pastLessonWrap(def, progress.currentStep) },
+  );
 }
 
 /** Index range `[from, to]` (inclusive) of the steps played in a part. */
@@ -84,13 +88,13 @@ export const globalExerciseId = (ownerId: string, ex: Pick<Exercise, "id">) => `
 
 /** Params of the attempt series (`drawExerciseParams`); `{}` when the exercise declares none. */
 export function stepParams(ownerId: string, ex: Exercise, seriesNo: number): ParamValues {
-  if (!ex.params || Object.keys(ex.params).length === 0) return {};
+  if (!ex.params && !(ex.kind === "all" && ex.listeningRetakes)) return {};
   return drawExerciseParams(ex, globalExerciseId(ownerId, ex), seriesNo);
 }
 
 /** The exercise with its params substituted (prompt, starter, solutions, stimulus, hint text). */
 export function withParams<E extends Exercise>(ex: E, params: ParamValues): E {
-  return Object.keys(params).length === 0 ? ex : substituteParams(ex, params);
+  return resolveExerciseParams(ex, params);
 }
 
 /** Kinds whose answer is the code in the Workbench editor. */
@@ -107,7 +111,15 @@ export const EDITOR_KINDS: ReadonlySet<ExerciseKind> = new Set<ExerciseKind>([
  * from the page) or a staff read back in code (U13.L05 S6: "write the bar in code"). `null` otherwise.
  */
 export function codeAnswerStarter(ex: Exercise | undefined): string | null {
-  if (!ex || (ex.kind !== "dictation" && ex.kind !== "staff-read")) return null;
+  // A generated checkpoint dictation is represented as an identification, with its own code answer.
+  // It still needs the score editor's tempo and loop length, just like dictation in the lesson.
+  if (
+    !ex ||
+    (ex.kind !== "dictation" &&
+      ex.kind !== "staff-read" &&
+      !(ex.kind === "identify" && ex.stimulus.src === "generator"))
+  )
+    return null;
   const a = ex.answer as { ui?: string; starter?: string } | undefined;
   return a?.ui === "code" ? (a.starter ?? "") : null;
 }
@@ -140,6 +152,9 @@ export function showsWorkbench(step: StepDef): boolean {
   if ((ex.kind === "dictation" && ex.byEar) || codeAnswerStarter(ex) !== null) return true;
   if (ex.kind === "listen" || ex.kind === "predict") return true;
   if (ex.kind === "all") return ex.parts.some((p) => EDITOR_KINDS.has(p.kind) || p.kind === "code-fill");
+  // Keep the published preview available elsewhere. Showing the code of one
+  // card beside the blind comparison would identify the changed version.
+  if (step.kind === "compare" && step.example?.preview && comparisonCards(ex)) return false;
   return step.example !== undefined;
 }
 
@@ -150,7 +165,7 @@ export function showsWorkbench(step: StepDef): boolean {
  */
 export function withTrialOptions(
   spec: AnswerSpec | null,
-  trial: { params: Record<string, unknown> } | null,
+  trial: { params: Record<string, unknown>; family?: string } | null,
 ): AnswerSpec | null {
   // A drawn melody is as long as the trial draws it: the pad takes that many degrees (U03.L10 S2 drew three or
   // four notes and the authored pad took one).
@@ -160,9 +175,15 @@ export function withTrialOptions(
       typeof len === "number" && Number.isInteger(len) && len > 0 && len !== (spec.sequenceLen ?? 1)
         ? { ...spec, sequenceLen: len }
         : spec;
-    return withTrialMode(sized, trial);
+    // A chromatic pad deliberately mixes scale tones and alterations in one key.
+    // The accidentals do not imply a change of mode (U15.L01 / U17.CP).
+    return trial.family === "fam.deg.fet-chromatic" ? sized : withTrialMode(sized, trial);
   }
-  if (spec?.ui === "bar-buttons" && trial) return barTrialSpec(spec, trial);
+  if (spec?.ui === "bar-buttons" && trial) {
+    // A marked bar can ask for its chord instead of its location.
+    if (trial.params.ui !== "choice") return barTrialSpec(spec, trial);
+    spec = { ui: "choice", options: [] };
+  }
   if (spec?.ui !== "choice" || !trial) return spec;
   const own = trial.params.options;
   if (!Array.isArray(own) || own.length === 0 || !own.every((o) => typeof o === "string")) return spec;
@@ -264,11 +285,65 @@ function noteLabel(id: string): string {
   return `${m[1]}${acc}`;
 }
 
+/** Authored distractors often follow the intended answer. Draw the display
+ * order from the question alone so the IDs still grade and the same digits
+ * work after a pause, hint, retry or reload. Keep musical timelines in order. */
+function displayOptions<T extends { id: string; label: string }>(prompt: string, options: T[]): T[] {
+  const timeline =
+    /^(?:(?:bars?|beats?|cards?|takes?|phrases?|sections?)\s+\d+\b|(?:the )?(?:first|second|third|fourth)\b|\d+$)/i;
+  if (options.length < 2 || options.every((o) => timeline.test(o.label))) return options;
+  const copy = options.slice();
+  const random = mulberry32(hashSeed("lesson-choice", prompt, ...options.map((o) => o.id)));
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j] as T, copy[i] as T];
+  }
+  return copy;
+}
+
+/** Some authored comparisons store a copy of one of their cards as the
+ * stimulus. That copy is not a target to match. Keep a distinct reference,
+ * count-in or home cue, and leave generated trials and play limits alone. */
+export function comparisonCards(ex: Exercise, purpose: "reference" | "review" = "reference") {
+  if (ex.kind !== "identify" || ex.answer.ui !== "choice" || ex.answer.layout !== "audio-cards") return null;
+  const {
+    stimulus,
+    cue,
+    answer: { options },
+  } = ex;
+  if (
+    stimulus.src !== "code" ||
+    stimulus.showCode ||
+    cue.context !== "none" ||
+    cue.click ||
+    cue.countInBars ||
+    cue.replays !== -1
+  )
+    return null;
+  // An exercise can play an introductory phrase before a choice of two endings.
+  // Keep the introduction, then isolate the requested part in the endings when reviewing.
+  const review = purpose === "review" && ex.reviewPart;
+  if (
+    options.length < 2 ||
+    (!review && !options.some((o) => o.audio === stimulus.code && o.audioBars === stimulus.bars))
+  )
+    return null;
+  const cards = options.flatMap((o) =>
+    o.audio && o.audioBars
+      ? [{ id: o.id, label: o.label, stimulus: { ...stimulus, code: o.audio, bars: o.audioBars } }]
+      : [],
+  );
+  return cards.length === options.length ? cards : null;
+}
+
 /** The answer surface of one non-code exercise (contracts §5.4), or `null` for editor and listen kinds. */
 export function answerSpecOf(ex: Exercise): AnswerSpec | null {
   switch (ex.kind) {
-    case "identify":
     case "fact":
+      return ex.answer.ui === "choice"
+        ? { ...ex.answer, options: displayOptions(ex.prompt, ex.answer.options) }
+        : ex.answer;
+    case "identify":
     case "staff-read":
       return ex.answer;
     case "dictation":
@@ -285,7 +360,7 @@ export function answerSpecOf(ex: Exercise): AnswerSpec | null {
       if (ex.mode === "hum")
         return { ui: "hum", bars: ex.bars, ...(ex.humTrack !== undefined ? { track: ex.humTrack } : {}) };
       if (ex.mode === "count") return { ui: "number" };
-      return { ui: "choice", options: ex.choices ?? [] };
+      return { ui: "choice", options: displayOptions(ex.prompt, ex.choices ?? []) };
     case "parsons":
       return { ui: "order", blocks: ex.blocks, distractors: ex.distractors ?? [], assemble: ex.assemble };
     case "code-fill":
@@ -297,7 +372,7 @@ export function answerSpecOf(ex: Exercise): AnswerSpec | null {
 
 /** The answer surface of one investigate question. */
 export function questionSpec(q: InvestigateQ): AnswerSpec {
-  if (q.q === "choice") return { ui: "choice", options: q.options };
+  if (q.q === "choice") return { ui: "choice", options: displayOptions(q.prompt, q.options) };
   if (q.q === "number") return { ui: "number" };
   return { ui: q.q, target: q.target };
 }
@@ -329,6 +404,31 @@ export interface StepProgress {
   disputed: boolean;
   /** Wave 5: the step's answer widget cannot be drawn in this app yet (Continue opens; never a pass). */
   unavailable?: boolean;
+  /** Already reached a later step, including replays from a previous lesson version. */
+  reviewing?: boolean;
+}
+
+/** A draw is a new piece of music, never a retry. The server counts answered draws
+ * independently of the single graded pass or the number of times Play was pressed. */
+export function earProgress(step: StepDef, p: StepProgress) {
+  const total = step.earTrials;
+  if (!total || p.disputed || p.unavailable || p.done || (p.state?.rung ?? 0) >= 4) return null;
+  const { answered, firstCorrect, currentAnswered } = p.state?.earSet ?? {
+    answered: 0,
+    firstCorrect: 0,
+    currentAnswered: false,
+  };
+  const complete = answered >= total;
+  if (p.reviewing && !complete && p.state?.passed) return null;
+  return {
+    number: answered + (currentAnswered ? 0 : 1),
+    total,
+    answered,
+    firstCorrect,
+    complete,
+    next: !complete && currentAnswered,
+    required: !complete && step.graded === true && !p.reviewing,
+  };
 }
 
 /**
@@ -343,6 +443,7 @@ export function canContinue(step: StepDef, p: StepProgress, gate: GateState | nu
   // Singing never gates anything (contracts §7.6, §8): a sung step can always be left, a graded one too.
   if (isSungStep(step)) return true;
   if (p.disputed || p.unavailable) return true;
+  if (earProgress(step, p)?.required) return false;
   if (p.state?.passed || (p.state?.rung ?? 0) >= 4) return true;
   return p.result?.status === "pass";
 }
@@ -368,6 +469,9 @@ export function continueLabel(step: StepDef, p: StepProgress): "Continue" | "Ski
 
 /** Whether a step counts as done on the rail. */
 export function stepDone(step: StepDef, p: StepProgress): boolean {
+  const ear = earProgress(step, p);
+  if (ear && !p.reviewing && !ear.complete) return false;
+  if (ear?.complete && !step.graded) return true;
   if (p.done || p.disputed || p.state?.passed) return true;
   if (p.result?.status === "pass") return true;
   return step.graded === true && (p.state?.rung ?? 0) >= 4;
@@ -419,28 +523,34 @@ export const STEP_KIND_LABEL: Record<StepKind, string> = {
   reflect: "Reflect",
 };
 
-/** The music views a step asks for, in the Workbench's order. */
+/** In a treble listening task a tall band roll can push the whole score below the fold. */
+function followScore(step: StepDef): boolean {
+  return step.kind === "listen" && step.ui.panels.staff === "treble" && step.ui.panels.roll;
+}
+
+/** The music views a step asks for, in reading order. */
 export function viewsOf(step: StepDef): ("roll" | "staff" | "keyboard")[] {
   const p = step.ui.panels;
   const out: ("roll" | "staff" | "keyboard")[] = [];
+  if (followScore(step)) out.push("staff");
   if (p.roll) out.push("roll");
-  if (p.staff) out.push("staff");
+  if (p.staff && !followScore(step)) out.push("staff");
   if (p.keyboard) out.push("keyboard");
   return out;
 }
 
 /**
  * The Workbench tab a step opens on when its roll and staff have to be tabs: Both for a step that shows the roll
- * with the bass clef or the grand staff (the bass line is what it asks the learner to read); else the default.
+ * with the bass clef or the grand staff, or a treble score to follow as the audio plays.
  */
 export function initialTabOf(step: StepDef): "both" | undefined {
   const p = step.ui.panels;
-  return p.roll && (p.staff === "grand" || p.staff === "bass") ? "both" : undefined;
+  return p.roll && (p.staff === "grand" || p.staff === "bass" || followScore(step)) ? "both" : undefined;
 }
 
-/** The scale argument a Band's `{{key}}` takes: `"C4:major"`. */
+/** The scale argument a Band's `{{key}}` takes: `"C4:major"`, `"A4:harmonic:minor"`. */
 export function keyArg(key: { tonic: string; mode: string }): string {
-  return `${key.tonic}4:${key.mode}`;
+  return `${key.tonic}4:${key.mode.trim().replace(/\s+/g, ":")}`;
 }
 
 /** Rung after a hint request when the server is not asked (preview): +1 up to 3; reveal is 4. */
@@ -471,4 +581,76 @@ export function revealCode(ex: Exercise): string | null {
   if (ex.kind === "transcribe-step" && ex.grading.mode === "auto")
     return ex.grading.reference.solutions[0] ?? null;
   return null;
+}
+
+/** The revealed blanks map for a `code-fill` exercise, from its first passing test with `blanks`. */
+export function revealBlanks(ex: Exercise): Record<string, string> | null {
+  if (ex.kind !== "code-fill") return null;
+  const pass = ex.tests.find(
+    (t) => t.expect === "pass" && "blanks" in t.response && t.response.blanks !== undefined,
+  );
+  if (!pass || !("blanks" in pass.response) || !pass.response.blanks) return null;
+  const src = pass.response.blanks;
+  return Object.fromEntries(ex.blanks.map((b) => [b.id, src[b.id] ?? ""]));
+}
+
+/** Resolve a static staff's declared swing: explicit prop, else the step's exercise or lesson env. */
+export function codeMusicSwing(
+  swing: SwingSpec | null | undefined,
+  host:
+    | {
+        exercise?: { swing?: SwingSpec | undefined } | undefined;
+        env?: { swing?: SwingSpec | undefined } | undefined;
+      }
+    | null
+    | undefined,
+): SwingSpec | null {
+  return swing !== undefined ? swing : (host?.exercise?.swing ?? host?.env?.swing ?? null);
+}
+
+/**
+ * Derives the target track(s) to scope and focus on "The target, on the roll":
+ * 1. `ex.matcher.tracks`,
+ * 2. singular `ex.matcher.track` (e.g. `controls` matcher on U09.L04 S4),
+ * 3. track names in `ex.matcher.rules` (`rule.track`, `rule.melody`, `rule.tracks` — U07.L04 S4, R1.L03 S4–S5),
+ * 4. track label(s) of lines containing editable `⟪...⟫` markers in `ex.code.starter`.
+ */
+export function targetRollTracks(ex: Exercise): readonly string[] | undefined {
+  const found: string[] = [];
+  const add = (name: unknown) => {
+    if (typeof name === "string" && name.length > 0 && !found.includes(name)) found.push(name);
+  };
+  if ("matcher" in ex && ex.matcher && typeof ex.matcher === "object") {
+    const m = ex.matcher as Record<string, unknown>;
+    if (Array.isArray(m.tracks)) {
+      for (const t of m.tracks) add(t);
+    }
+    add(m.track);
+    if (found.length === 0 && Array.isArray(m.rules)) {
+      for (const rule of m.rules) {
+        if (!rule || typeof rule !== "object") continue;
+        const r = rule as Record<string, unknown>;
+        add(r.track);
+        add(r.melody);
+        if (Array.isArray(r.tracks)) {
+          for (const t of r.tracks) add(t);
+        }
+      }
+    }
+  }
+  if (
+    found.length === 0 &&
+    "code" in ex &&
+    ex.code &&
+    typeof ex.code === "object" &&
+    "starter" in ex.code &&
+    typeof ex.code.starter === "string"
+  ) {
+    for (const line of ex.code.starter.split("\n")) {
+      if (!line.includes("⟪")) continue;
+      const match = /^\s*([A-Za-z_][\w.-]*)\s*:/.exec(line);
+      if (match?.[1]) add(match[1]);
+    }
+  }
+  return found.length > 0 ? found : undefined;
 }

@@ -4,6 +4,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { CheckpointDef } from "@oak/content-kit";
 import { capstones } from "../capstones.ts";
+import { ONBOARDING_LOOP as LOOP } from "../lib/first-loop.ts";
 import { exampleCheckpoint } from "./fixtures/checkpoint.example.ts";
 import { grade, lint } from "./harness.ts";
 import { checkCapstone, checkCheckpoint } from "./owners.ts";
@@ -32,6 +33,28 @@ describe("checkpoints", () => {
     expect(found).toContain("fam.not.read unlocks at U02.L08, after U01.CP");
     expect(found).toContain("gated skill R08 has no authored item");
   });
+  test("recipe.families accepts category-level skill evidence and still rejects unrelated families", async () => {
+    const withCategorySkill: CheckpointDef = {
+      ...exampleCheckpoint,
+      id: "U10.CP",
+      title: "Minor checkpoint",
+      covers: ["U10"],
+      gated: ["S05", "S06", "S07", "S08", "H07", "H08", "H09"],
+      levelSetting: ["E10"],
+      recipe: {
+        ...exampleCheckpoint.recipe,
+        families: {
+          S05: ["fam.key.scale-spell"],
+          H07: ["fam.har.rn"],
+          H08: ["fam.rhy.pulse"],
+        },
+      },
+    };
+    const found = issues(await checkCheckpoint(withCategorySkill)).join("\n");
+    expect(found).not.toContain("recipe.families.S05: fam.key.scale-spell gives no evidence");
+    expect(found).not.toContain("recipe.families.H07: fam.har.rn gives no evidence");
+    expect(found).toContain("recipe.families.H08: fam.rhy.pulse gives no evidence for H08");
+  });
 });
 
 describe("capstone briefs", () => {
@@ -44,8 +67,6 @@ describe("capstone briefs", () => {
 });
 
 describe("the onboarding loop is a preview context (contracts §3.1 rule 5a)", () => {
-  const LOOP =
-    'setcpm(92/4)\n\ndrums: s("bd ~ sd ~, hh*8").bank("RolandTR808").gain(.8)\nbass: note("<c2 a1 f1 g1>").s("ebass").lpf(800)\nchords: chord("<C Am F G>").voicing().s("rhodes").gain(.5)\nmel: n("<[4 ~ 2 4] [0 ~ ~ 2] [5 ~ 3 5] [4 ~ ~ ~]>").scale("C4:major").s("piano")';
   test("in U00.L01 the loop lints clean only as a preview", () => {
     const errors = (allowPreview: boolean) =>
       lint(LOOP, { session: "U00.L01", meter: "4/4", allowPreview }).diagnostics.filter(

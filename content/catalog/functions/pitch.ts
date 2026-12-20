@@ -186,12 +186,12 @@ export const pitchFns = defineFns([
     gotchas: ['Wrap the amount in n(): .add("<0 3 4>") and .add(3) do nothing.', "It goes before .scale()."],
   },
   {
-    name: 'mode("root:g2")',
+    name: 'mode("root:a3")',
     tool: "tb.mode.root",
     kind: "argument",
-    signature: '.mode("root:g2")',
+    signature: '.mode("root:a3")',
     explanation: "Root-position voicings: the root is the lowest note, at or below the note you name.",
-    example: ex(88, 'chords: chord("<C Am F G>").mode("root:g2").voicing().s("piano")'),
+    example: ex(88, 'chords: chord("<C Am F G>").mode("root:a3").voicing().s("piano")'),
   },
   {
     name: "rev",
@@ -225,9 +225,11 @@ export const pitchFns = defineFns([
     kind: "argument",
     signature: '.dict("lefthand")',
     explanation:
-      "Four-note voicings for seventh chords without the root, as a pianist's left hand plays them while the bass has the root.",
+      "Mostly rootless, four-note voicings for seventh and sixth chords (m7b5 and o7 include the root), as a pianist's left hand plays them while the bass has the root.",
     example: ex(110, 'chords: chord("<Dm7 G7 C^7 C^7>").dict("lefthand").voicing().s("piano")'),
-    gotchas: ["Seventh and sixth chords only: plain triads are silent here."],
+    gotchas: [
+      "Seventh chords and sixth chords (C6, Cm6, C69) only: plain triads, add9 and sus chords are silent here.",
+    ],
   },
   {
     name: '"3#" "6b"',
@@ -274,7 +276,9 @@ export const pitchFns = defineFns([
       'chords: chord(changes).dict("lefthand").voicing().s("piano").gain(.5)',
       'mel: n("0 1 2 3").chord(changes).voicing().s("vibes")',
     ),
-    gotchas: [".n() written after .voicing() does nothing."],
+    gotchas: [
+      ".n() written after .voicing() picks a sample variant instead of arpeggiating the chord's notes — put n() before .chord().voicing().",
+    ],
   },
   {
     name: 'dict("ireal-ext")',
@@ -293,8 +297,8 @@ export const pitchFns = defineFns([
       "Voices the chord at or below the anchor and leaves out the note equal to the anchor, so a chord under a melody note never doubles it. It does not remove the root: anchored on G4, Cmaj7 in `lefthand` plays B3 D4 E4 and drops the G4.",
     example: ex(
       110,
-      'chords: chord("<Dm7 G7 C^7 C^7>").dict("lefthand").anchor("<f4 f4 e4 e4>").mode("duck").voicing().s("piano")',
-      'mel: note("<f4 f4 e4 e4>").s("vibes")',
+      'chords: chord("<Dm7 G7 C^7 C^7>").dict("lefthand").anchor("<e4 e4 d4 d4>").mode("duck").voicing().s("piano")',
+      'mel: note("<e4 e4 d4 d4>").s("vibes")',
     ),
   },
   {

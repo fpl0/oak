@@ -48,10 +48,10 @@ describe("streak copy (contracts §7.8): calm, no loss framing", () => {
     // A first week that starts on a Sunday has a goal of one day (pro-rated): "day", never "1 of 1 days".
     const sunday = fixtureStreak();
     expect(goalLine({ ...sunday, thisWeek: { ...sunday.thisWeek, qualifyingDays: 1, goal: 1 } })).toBe(
-      "This week's goal is met: 1 of 1 day",
+      "Weekly goal met · 1 of 1 day",
     );
     const met = fixtureStreak({ thisWeek: { ...fixtureStreak().thisWeek, goal: 2 } });
-    expect(goalLine(met)).toBe("This week's goal is met: 2 of 2 days");
+    expect(goalLine(met)).toBe("Weekly goal met · 2 of 2 days");
     expect(isRestDay(met)).toBe(true);
     expect(isRestDay(fixtureStreak())).toBe(false);
   });
@@ -69,9 +69,19 @@ describe("streak copy (contracts §7.8): calm, no loss framing", () => {
       status: "missed" as const,
     };
     expect(streakLine(restart, missed)).toBe("A new phrase begins. Longest run: 4 weeks.");
-    expect(streakLine(fixtureStreak({ weeks: 0, longestWeeks: 0 }))).toBe(
-      "Your first streak week is this one",
+    // Never falls back to "First week" when longestWeeks > 0, regardless of lastWeek status or omission.
+    expect(streakLine(restart)).toBe("A new phrase begins. Longest run: 4 weeks.");
+    expect(streakLine(restart, null)).toBe("A new phrase begins. Longest run: 4 weeks.");
+    expect(streakLine(restart, { ...missed, status: "paused" })).toBe(
+      "A new phrase begins. Longest run: 4 weeks.",
     );
+    expect(streakLine(restart, { ...missed, status: "tie-open" })).toBe(
+      "A new phrase begins. Longest run: 4 weeks.",
+    );
+    expect(streakLine(fixtureStreak({ weeks: 0, longestWeeks: 1 }))).toBe(
+      "A new phrase begins. Longest run: 1 week.",
+    );
+    expect(streakLine(fixtureStreak({ weeks: 0, longestWeeks: 0 }))).toBe("First week");
   });
 
   test("repair window names a day and time, never a countdown", () => {

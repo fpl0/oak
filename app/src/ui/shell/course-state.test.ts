@@ -306,9 +306,10 @@ describe("after the core", () => {
       ...openCommands(open).flatMap((c) => [c.title, c.hint]),
     ];
     for (const w of words) expect({ w, finished: FINISHED_WORDS.test(w) }).toEqual({ w, finished: false });
-    // The rail keeps every destination whatever the stage: the same nine, none removed after the core.
+    // The rail keeps every destination whatever the stage: the same ten, none removed after the core.
     expect(NAV_ITEMS.map((n) => n.id)).toEqual([
       "today",
+      "goals",
       "oak",
       "practice",
       "studio",

@@ -5,17 +5,18 @@
 // `silence /* <its const> */`, so ticking it again brings the const back. Pure: tested in finish-anyway.test.ts.
 import { type CodeLine, constDecls, labelledLines } from "@oak/api";
 import { sectionsFromAst } from "@oak/grader";
+import { arrangeOpen, type Entry, entriesOf } from "../lib/arrangement-entries.ts";
+import { transitions } from "../lib/transitions.ts";
 
 export type ArrangementState = "none" | "half" | "whole";
 
-const ARRANGE = /\barrange\s*\(/;
 const LABEL_HEAD = /^\s*[A-Za-z_$][\w$]*\s*:(?!:)\s*/;
 const parts = (code: string): CodeLine[] => labelledLines(code).filter((l) => !l.muted);
 
 /** Whether the unmuted parts are in sections: none of them, some of them, or all of them (no part: none). */
 export function arrangementState(code: string): ArrangementState {
   const lines = parts(code);
-  const arranged = lines.filter((l) => ARRANGE.test(l.text)).length;
+  const arranged = lines.filter((l) => arrangeOpen(l.text) >= 0).length;
   if (arranged === 0) return "none";
   return arranged === lines.length ? "whole" : "half";
 }
@@ -35,108 +36,7 @@ export function showsCapstoneFinishCard(o: {
 
 // --- reading arrange() ---------------------------------------------------------------------------------------
 
-interface Entry {
-  bars: number;
-  /** The entry's pattern, as written, with its offsets into the whole code. */
-  expr: string;
-  from: number;
-  to: number;
-}
-
-/**
- * Where a skippable stretch at `i` ends: a string, a template or a comment (so their brackets and commas never
- * count), or `i` itself when there is none.
- */
-function skipOpaque(t: string, i: number): number {
-  const c = t[i];
-  if (c === '"' || c === "'" || c === "`") {
-    let j = i + 1;
-    while (j < t.length && t[j] !== c) j += t[j] === "\\" ? 2 : 1;
-    return j + 1;
-  }
-  if (c === "/" && t[i + 1] === "*") {
-    const end = t.indexOf("*/", i + 2);
-    return end < 0 ? t.length : end + 2;
-  }
-  if (c === "/" && t[i + 1] === "/") {
-    const end = t.indexOf("\n", i);
-    return end < 0 ? t.length : end;
-  }
-  return i;
-}
-
-/** The index of the bracket closing the one at `open`, or -1. */
-function closing(t: string, open: number): number {
-  let depth = 0;
-  let i = open;
-  while (i < t.length) {
-    const skip = skipOpaque(t, i);
-    if (skip !== i) {
-      i = skip;
-      continue;
-    }
-    const c = t[i] as string;
-    if (c === "(" || c === "[" || c === "{") depth++;
-    else if (c === ")" || c === "]" || c === "}") {
-      depth--;
-      if (depth === 0) return i;
-    }
-    i++;
-  }
-  return -1;
-}
-
-/** The first top-level comma in `t[from, to)`, or -1. */
-function topComma(t: string, from: number, to: number): number {
-  let depth = 0;
-  let i = from;
-  while (i < to) {
-    const skip = skipOpaque(t, i);
-    if (skip !== i) {
-      i = skip;
-      continue;
-    }
-    const c = t[i] as string;
-    if (c === "(" || c === "[" || c === "{") depth++;
-    else if (c === ")" || c === "]" || c === "}") depth--;
-    else if (c === "," && depth === 0) return i;
-    i++;
-  }
-  return -1;
-}
-
-/** The entries of a part's first `arrange(…)`, or `null` when it has none or one this reader cannot follow. */
-function entriesOf(line: CodeLine): Entry[] | null {
-  const m = ARRANGE.exec(line.text);
-  if (!m) return null;
-  const t = line.text;
-  const open = m.index + m[0].length - 1;
-  const close = closing(t, open);
-  if (close < 0) return null;
-  const out: Entry[] = [];
-  let i = open + 1;
-  while (i < close) {
-    const c = t[i] as string;
-    if (/\s|,/.test(c)) {
-      i++;
-      continue;
-    }
-    if (c !== "[") return null;
-    const end = closing(t, i);
-    if (end < 0 || end > close) return null;
-    const comma = topComma(t, i + 1, end);
-    if (comma < 0) return null;
-    const bars = Number(t.slice(i + 1, comma).trim());
-    if (!Number.isFinite(bars) || bars <= 0) return null;
-    const raw = t.slice(comma + 1, end);
-    const lead = raw.length - raw.trimStart().length;
-    const expr = raw.trim();
-    const from = line.from + comma + 1 + lead;
-    out.push({ bars, expr, from, to: from + expr.length });
-    i = end + 1;
-  }
-  return out.length > 0 ? out : null;
-}
+export { entriesOf } from "../lib/arrangement-entries.ts";
 
 const SILENCE = /^silence\b/;
 const CARVED = /^silence\s*\/\*\s*([\s\S]+?)\s*\*\/$/;
@@ -148,6 +48,17 @@ export interface SectionGrid {
   parts: string[];
   sections: { bars: number }[];
   plays: boolean[][];
+}
+
+/** Keep the same numbering on the grid, in the listening menu and during playback. */
+export function arrangementClips(grid: SectionGrid) {
+  let total = 0;
+  const sections = grid.sections.map(({ bars }, i) => {
+    const startBar = total;
+    total += bars;
+    return { startBar, bars, label: String(i + 1), text: `Section ${i + 1}` };
+  });
+  return { total, sections, changes: transitions(sections, total) };
 }
 
 /** The parts × sections of a piece fully in sections with one bar list; `null` otherwise. */
@@ -172,8 +83,11 @@ export function sectionGrid(code: string): SectionGrid | null {
  * brings the remembered pattern back. Every other byte is unchanged; an unknown part or section, a cell already as
  * asked, or a silence with nothing remembered leaves the code as it is.
  */
-export function carveCell(code: string, part: string, section: number, plays: boolean): string {
-  const line = parts(code).find((l) => l.label === part);
+export function carveCell(code: string, part: string | number, section: number, plays: boolean): string {
+  // Anonymous $ parts may occur more than once. Address the same unmuted row the grid displayed.
+  const rows = parts(code);
+  const matching = typeof part === "string" ? rows.filter((l) => l.label === part) : [];
+  const line = typeof part === "number" ? rows[part] : matching.length === 1 ? matching[0] : undefined;
   const entry = line ? entriesOf(line)?.[section] : undefined;
   if (!entry) return code;
   const silent = SILENCE.test(entry.expr);
@@ -217,7 +131,7 @@ export function fillTheRest(
   if (state === "none") return { error: "no-sections" };
   if (state === "whole") return { error: "nothing-to-fill" };
   const lines = parts(code);
-  const arranged = lines.filter((l) => ARRANGE.test(l.text)).map((l) => entriesOf(l));
+  const arranged = lines.filter((l) => arrangeOpen(l.text) >= 0).map((l) => entriesOf(l));
   const first = arranged[0];
   if (!first || arranged.some((e) => e === null)) return { error: "mixed-sections" };
   const bars = first.map((e) => e.bars);
@@ -241,7 +155,7 @@ export function fillTheRest(
 
   const taken = new Set(constDecls(code).map((d) => d.name));
   const named = lines
-    .filter((l) => !ARRANGE.test(l.text))
+    .filter((l) => arrangeOpen(l.text) < 0)
     .map((line) => {
       const base = line.label === "$" ? "part" : line.label;
       const names = new Map<string, string>();
@@ -278,8 +192,7 @@ export const FINISH_COPY = {
   finish: "Finish it anyway",
   goOnDelete: "Delete it",
   goOnArchive: "Archive it",
-  shelfLine:
-    "A piece on the Shelf counts as finished. It stays off the album, and its lines stay in your scraps.",
+  shelfLine: "A piece on the Shelf counts as finished, and its lines stay in your scraps.",
   fillStep: "1. Fill it all",
   fillNone: "Every part plays in every section. Pick how many sections.",
   fillHalf: "Some parts are in sections and some are not. Fill the rest: each part plays in every section.",

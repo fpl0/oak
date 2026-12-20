@@ -35,6 +35,7 @@ import {
   byId,
   byText,
   checkStep,
+  chooseByNumber,
   continueStep,
   quietHmr,
   seedPoint,
@@ -45,8 +46,7 @@ import {
 } from "./w4-support.ts";
 import { forgetLesson } from "./w5-support.ts";
 
-// The fake microphone holds C4; reduced motion and 1280×800 for every test (the keyboard day needs them, and the
-// others lose nothing by them).
+// The fake microphone holds C4. Every test uses reduced motion at 1280×800.
 test.use({
   launchOptions: { args: reviewMic("hold-c4.wav") },
   permissions: ["microphone"],
@@ -329,7 +329,7 @@ test.describe("keyboard only", () => {
             const ids = (q.options ?? []).map((o) => o.id);
             const want = (pass.choice ?? []).find((c) => ids.includes(c)) as string;
             await tabTo(page, (a) => a.option !== null && ids.includes(a.option), `question ${i + 1}`);
-            await page.keyboard.press(String(ids.indexOf(want) + 1));
+            await chooseByNumber(page, want);
           } else {
             await tabTo(page, (a) => a.editable && a.tag === "input", `question ${i + 1}'s field`);
             await page.keyboard.type(String(pass.number));

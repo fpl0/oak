@@ -29,7 +29,14 @@ import type {
   ToolEntry,
 } from "./schema/index.ts";
 import { EXERCISE_KINDS, RUBRIC_RULE_NAMES } from "./schema/index.ts";
-import { ExerciseSchema, GradeResultSchema, MatcherSchema, RatSchema, RubricRuleSchema } from "./zod.ts";
+import {
+  ExerciseSchema,
+  GradeResultSchema,
+  MatcherSchema,
+  RatSchema,
+  RubricRuleSchema,
+  StepDefSchema,
+} from "./zod.ts";
 
 function exAt<T extends Exercise = Exercise>(def: LessonDef, i: number): T {
   const ex = def.steps[i]?.exercise;
@@ -57,6 +64,20 @@ function issuesOf(fn: () => unknown): { path: string; rule: string }[] {
 }
 
 describe("defineLesson", () => {
+  test("earTrials is a positive whole number and only applies to generated ear exercises", () => {
+    const def = mutable(lessonU01L02());
+    const step = def.steps[0];
+    if (!step) throw new Error("Missing step in fixture");
+    expect(StepDefSchema.safeParse({ ...step, earTrials: 6 }).success).toBe(true);
+    for (const earTrials of [0, -1, 1.5, "6"])
+      expect(StepDefSchema.safeParse({ ...step, earTrials }).success).toBe(false);
+    step.earTrials = 6;
+    expect(issuesOf(() => defineLesson(def))).toContainEqual({
+      path: "steps[0].earTrials",
+      rule: "step.ear-trials",
+    });
+  });
+
   test("accepts the AUTHORING §8 skeleton and freezes it", () => {
     const lesson = defineLesson(lessonU01L02());
     expect(lesson.id).toBe("U01.L02");

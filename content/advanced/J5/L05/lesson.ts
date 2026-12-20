@@ -5,12 +5,12 @@
 //
 // Written for the learner at the gate (AUTHORING §20.1): J5 opens after U17.CP and J4.L04, so the whole core (key
 // changes, U17), J1–J4 and J5.L01–L04 are behind the learner. The lesson unlocks no tool. Heard from B (S1, S2),
-// written from C (S3), played over in C (S4). Brisk swing at 144 BPM; the Rhodes comps on the Charleston, anchored
-// at D4 so the tenor's line stays on top (evaluated: the highest chord note is D4, the tenor's lowest D♯4).
+// written from C (S3), played over in C (S4). Brisk swing at 144 BPM; the Rhodes comps on the Charleston in guide-tone
+// shells anchored at E4 so every voicing stays clear of the low-interval limit and free of 13th-under-♭7 rubs.
 //
 // The corrections-pass standard (AUTHORING §20.2), on every graded step:
 // - what is HEARD: S3 compares the chords that sound and their lowest note at each onset (`pcset` per onset with the
-//   bass), so the right root with the wrong quality fails; the Make's `guide-tones` judges the notes the tenor plays
+//   bass), so the right root with the wrong quality fails; the Make's `solo-on-chart` judges the notes the tenor plays
 //   at each change against the GIVEN changes, so putting the plain ii–V–I back under a plain line cannot pass, and a
 //   muted tenor has no notes;
 // - each graded step pins a wrong answer that uses the right idea in the wrong way (the old key's V7 a half step
@@ -35,13 +35,14 @@ const plain = (starter: string) => starter.replace(/[⟪⟫]/g, "");
 
 const SWING = ".swingBy(1/3, 4)";
 const SWUNG = { subdivision: 8, amount: 1 / 3 } as const;
+const B = { tonic: "B", mode: "major" } as const;
 const C = { tonic: "C", mode: "major" } as const;
 
 /** The trio of J1: the ride pattern and the hi-hat on 2 and 4 on the jazz kit. */
 const RIDE = `drums: s("rd [rd rd] rd [rd rd]")${SWING}.bank("jazzkit")`;
 const HATS = 'hats: s("~ hh ~ hh").bank("jazzkit")';
-/** Rhodes comping on the Charleston in the left hand's voicings, anchored at D4 under the tenor. */
-const COMP = `chords: chord(changes).dict("lefthand").anchor("d4").voicing().struct("x ~ ~ x ~ ~ ~ ~")${SWING}.s("rhodes").gain(.6)`;
+/** Rhodes comping on the Charleston in guide-tone shells, anchored at E4 for clarity under the tenor. */
+const COMP = `chords: chord(changes).dict("guidetones").anchor("e4").voicing().struct("x ~ ~ x ~ ~ ~ ~")${SWING}.s("rhodes").gain(.6)`;
 /** A bass in two from the same string: the root on 1 and 3. */
 const ROOTS = 'bass: chord(changes).rootNotes(2).struct("x ~ x ~").s("upright")';
 const trio = (changes: string, ...lines: string[]) =>
@@ -61,7 +62,7 @@ const HOOK_BARE = trio(CYCLE);
 const HOMES = code(
   'const changes = "<B^7 G^7 Eb^7 B^7>"',
   "",
-  'chords: chord(changes).dict("lefthand").anchor("d4").voicing().s("rhodes").gain(.6)',
+  'chords: chord(changes).dict("lefthand").anchor("g4").voicing().s("rhodes").gain(.6)',
   'bass: note("<b2 g2 eb2 b1>").s("upright")',
 );
 
@@ -83,17 +84,17 @@ const LANDINGS = 'note("<f4 g4 g4 a4 g#4 f4 e4 e4>")';
 const GUIDE_TONES: RubricRule = {
   id: "guide-tones-through",
   label:
-    "At 3 of every 4 chord changes or more, the line lands on the new chord's 3rd or 7th, within four half steps of the last landing",
+    "Over the trio’s changes, six of seven landings on guide tones and at most four half steps between them",
   required: true,
   skills: ["J14"],
-  rule: "guide-tones",
-  track: "mel",
-  harmony: "chords",
-  at: "change",
-  minRatio: 0.75,
-  // A major 3rd between landings: the keys move by one, and with 2 no line can meet B7 from A♭maj7 (probed).
-  maxMoveSemis: 4,
-  changes: ["Dm7", "Eb7", "Ab^7", "B7", "E^7", "G7", "C^7", "C^7"],
+  rule: "custom",
+  fn: "solo-on-chart",
+  params: {
+    part: "guides",
+    changes: ["Dm7", "Eb7", "Ab^7", "B7", "E^7", "G7", "C^7", "C^7"],
+    minRatio: 0.75,
+    maxMoveSemis: 4,
+  },
 };
 
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
@@ -101,7 +102,7 @@ const DRUMS = { band: "band.two-five-one", tracks: ["drums"] } as const;
 
 export default defineLesson({
   id: "J5.L05",
-  version: 3,
+  version: 6,
   title: "Coltrane Changes",
   objective: "I can take a ii–V–I through three keys a major 3rd apart and play a line through them.",
   key: C,
@@ -124,10 +125,13 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "three-homes",
-        version: 1,
+        version: 2,
         role: "practice",
+        key: B,
         prompt:
-          "Listen for each moment the ground shifts to a new home. Count how many homes arrive in the eight bars, and notice whether the tenor leaps or steps to follow.",
+          "Listen for a landing every time a dominant gives way to a major seventh. Which of those homes comes back?",
+        recallCue:
+          "Sing the tenor over the second take. Where does a small step in the line connect two distant chords?",
         skills: [{ skill: "J14", w: 1 }],
         hints: null,
         tests: [],
@@ -157,6 +161,7 @@ export default defineLesson({
         id: "split-the-octave",
         version: 1,
         role: "practice",
+        key: B,
         prompt:
           "The three homes alone, a bar each, then B again. Run it, read the bass on the roll and answer two questions: how many half steps from B down to G, and where three such steps down from B land.",
         skills: [{ skill: "J14", w: 1 }],
@@ -290,12 +295,12 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "your-line-through-three-keys",
-        version: 1,
+        version: 2,
         role: "practice",
         key: C,
         title: "Through three keys",
         prompt:
-          "Rewrite the tenor line, which only plays roots. Required: at each chord change, land on the new chord's 3rd or 7th, within four half steps of the last landing. Between changes, go anywhere. Also on the checklist: swing it, and a tempo of 160 to 220.",
+          "Keep the eight chords and bass roots. Aim for a 3rd or 7th on beat 1 of at least six of the seven changes. Move by at most four half steps between landings. In between, try leaps, rests or a swung rhythm. The tempo is yours.",
         skills: [{ skill: "J14", w: 1 }],
         swing: SWUNG,
         code: { starter: MAKE_STARTER },
@@ -323,8 +328,7 @@ export default defineLesson({
             max: 220,
           },
         ],
-        // The override serves every rule, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{label}: not yet. {detail}." },
         hints: ladder(
           "Land on the two notes that carry each chord's colour, its 3rd and its 7th.",
           "Write out the 3rd and the 7th of all seven chords first. Then, bar by bar, pick the one closest to the note you just played.",
@@ -356,7 +360,7 @@ export default defineLesson({
             name: "beyond the brief: a swung line with passing notes, faster",
             response: {
               code: make(
-                `note("<[f4 a4 g4 f4] [g4 bb4 ab4 g4] [g4 f4 eb4 c4] [d#4 f#4 a4 b4] [d#4 e4 g#4 b4] [f4 d4 b3 g3] [e4 g4 b4 d5] [e4 ~ ~ ~]>")${SWING}`,
+                `note("<[f4 [a4 g4] f4 [e4 f4]] [g4 [bb4 ab4] g4 [f4 g4]] [g4 [f4 eb4] c4 [eb4 c4]] [d#4 [f#4 a4] b4 [a4 f#4]] [d#4 [e4 g#4] b4 [g#4 e4]] [f4 [d4 b3] g3 [b3 d4]] [e4 [g4 b4] d5 [c5 g4]] [e4 ~ ~ ~]>")${SWING}`,
               ).replace(`setcpm(${BPM}/4)`, "setcpm(184/4)"),
             },
             expect: "pass",
@@ -382,6 +386,12 @@ export default defineLesson({
           {
             name: "the landings written, the tenor silent: .gain(0)",
             response: { code: make(`${LANDINGS}.gain(0)`) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "right tenor, wrong chords and bass",
+            response: { code: make(LANDINGS, "<Dm7 G7 C^7 C^7>") },
             expect: "fail",
             feedback: ["rubric.unmet"],
           },

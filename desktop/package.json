@@ -11,6 +11,7 @@
     "icon": "node scripts/render-icon.mjs",
     "stage": "bash scripts/stage.sh",
     "start": "electron .",
+    "test:packaging": "node --test scripts/desktop.node.cjs",
     "dist": "bash scripts/stage.sh && electron-builder --mac --arm64 --publish never",
     "release": "bash scripts/release.sh"
   },

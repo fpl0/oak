@@ -89,7 +89,7 @@ export function renderChart(
       cell.setAttribute("aria-label", chartBarText(bar));
       // A barline on the left of each bar (a double one before a section), and the final one after the last bar.
       const left = bar.section?.doubleBar ? "3px double currentColor" : "1px solid currentColor";
-      cell.style.cssText = `position:relative;min-width:0;padding:1.6rem 0.25rem 0.25rem;border-left:${left};`;
+      cell.style.cssText = `position:relative;min-width:0;box-sizing:border-box;padding:1.6rem var(--oak-chart-bar-pr,0.35rem) 0.25rem var(--oak-chart-bar-pl,0.25rem);border-left:${left};`;
       if (i === line.length - 1) cell.style.borderRight = "1px solid currentColor";
       if (bar.section || ((opts.barNumbers ?? true) && i === 0 && bar.bar > 1)) {
         const top = doc.createElement("div");
@@ -114,21 +114,53 @@ export function renderChart(
       }
       const beats = doc.createElement("div");
       beats.setAttribute("aria-hidden", "true");
-      beats.style.cssText = `display:grid;grid-template-columns:repeat(${bar.slashes},minmax(0,1fr));align-items:end;`;
+      const chordsByBeat = Array.from({ length: bar.slashes }, (_, idx) =>
+        bar.chords.filter((c) => Math.min(bar.slashes, Math.max(1, Math.floor(c.beat + 1e-9))) === idx + 1),
+      );
+      const multiChord = bar.chords.length >= 2;
+      if (multiChord) cell.setAttribute("data-chords", String(bar.chords.length));
+      const beatCols = multiChord
+        ? chordsByBeat
+            .map((list) => (list.length > 0 ? "minmax(max-content,1fr)" : "minmax(0.55em,1fr)"))
+            .join(" ")
+        : `repeat(${bar.slashes},minmax(0,1fr))`;
+      beats.style.cssText = `display:grid;grid-template-columns:${beatCols};${multiChord ? "column-gap:3px;" : ""}align-items:end;`;
       for (let b = 1; b <= bar.slashes; b++) {
         const beat = doc.createElement("div");
         beat.className = C.beat;
-        beat.style.cssText = "display:flex;flex-direction:column;align-items:center;min-width:0;";
-        const chord = doc.createElement("span");
-        chord.className = C.chord;
-        chord.style.cssText = "font-weight:600;min-height:1.4em;white-space:nowrap;";
-        const here = bar.chords.filter((c) => Math.floor(c.beat + 1e-9) === b);
-        chord.textContent = here.map((c) => c.text).join(" ");
+        beat.style.cssText =
+          "display:flex;flex-direction:column;align-items:flex-start;padding-left:2px;min-width:0;";
+        const list = chordsByBeat[b - 1] ?? [];
         const slash = doc.createElement("span");
         slash.className = C.slash;
         slash.style.cssText = "font-size:1.25em;line-height:1;opacity:0.8;";
         slash.textContent = SLASH;
-        beat.append(chord, slash);
+        if (list.length > 1) {
+          beat.setAttribute("data-chords", String(list.length));
+          const group = doc.createElement("span");
+          group.style.cssText =
+            "display:inline-flex;align-items:baseline;gap:0.3em;min-height:1.4em;white-space:nowrap;";
+          list.forEach((c, ci) => {
+            if (ci > 0) {
+              const sep = doc.createElement("span");
+              sep.style.cssText = "opacity:0.55;font-weight:400;";
+              sep.textContent = "·";
+              group.append(sep);
+            }
+            const chord = doc.createElement("span");
+            chord.className = C.chord;
+            chord.style.cssText = "font-weight:600;white-space:nowrap;";
+            chord.textContent = c.text;
+            group.append(chord);
+          });
+          beat.append(group, slash);
+        } else {
+          const chord = doc.createElement("span");
+          chord.className = C.chord;
+          chord.style.cssText = "font-weight:600;min-height:1.4em;white-space:nowrap;";
+          chord.textContent = list[0]?.text ?? "";
+          beat.append(chord, slash);
+        }
         beats.append(beat);
       }
       cell.append(beats);

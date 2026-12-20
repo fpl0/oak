@@ -1,11 +1,8 @@
-// Ladder level L8 (contracts §2.9, §6.12; docs/design/wave6.md §5.4): a full arrangement of a public-domain standard,
-// taken down in stages that open in order — the form map, then the bass, then the changes, then the melody — with
-// CF-T's marks (`STANDARD_LADDER_PASS` of @oak/grader). Nobody authors an item: it is cut from a repertoire song's
-// answer key (`SongDef`), whose `sections` are the form map and whose `phrases` are the sections the code stages are
-// checked by, one at a time. A standard is offered only once its key is complete; it is "Being checked" while no human
-// has verified it or it has no sections.
+// L8 checks a complete arrangement against CF-T's marks. Each section of the form
+// map is a phrase for the bass, changes and melody checks. Historical standards must
+// have a verified score. Original studies are played directly from their authored score.
 import { CF_T_SONG_IDS } from "@oak/api";
-import type { Diagnostic, GradeResult, HintRung, SongDef } from "@oak/content-kit";
+import type { Diagnostic, GradeResult, HintRung } from "@oak/content-kit";
 import {
   type FormMapAnswer,
   gradeFormMap,
@@ -16,7 +13,8 @@ import {
   type StandardLadderStage,
 } from "@oak/grader";
 import type { RepertoireMeta } from "../content/types.ts";
-import { songVerified } from "./song-ladder.ts";
+import { coverBars, songVerified } from "./song-ladder.ts";
+import { isOakStudy, type LadderScore, OAK_STUDIES } from "./studies.ts";
 
 export const STANDARD_STAGES: readonly StandardLadderStage[] = STANDARD_LADDER_STAGES;
 export const CODE_STAGES: readonly StandardCodeStage[] = ["bass", "changes", "melody"];
@@ -25,29 +23,37 @@ export const CODE_STAGES: readonly StandardCodeStage[] = ["bass", "changes", "me
 export function standardIds(repertoire: readonly RepertoireMeta[]): string[] {
   const out: string[] = [...CF_T_SONG_IDS];
   for (const m of repertoire) if (m.ladder === 8 && !out.includes(m.id)) out.push(m.id);
+  for (const study of OAK_STUDIES) if (study.ladder === 8) out.push(study.id);
   return out;
 }
 
 /** Why a song cannot be cut into an L8 item yet (empty when it can). */
-export function standardGaps(song: SongDef | undefined): string[] {
+export function standardGaps(song: LadderScore | undefined): string[] {
   if (song === undefined) return ["no answer key yet"];
   const gaps: string[] = [];
   for (const l of ["bass", "chords", "melody"] as const)
     if (!song.answerKey.layers[l]) gaps.push(`no ${l} layer`);
-  if ((song.answerKey.phrases ?? []).length === 0) gaps.push("no phrases");
-  if ((song.answerKey.sections ?? []).length === 0) gaps.push("no sections (the form map)");
+  const { phrases = [], sections = [], bars } = song.answerKey;
+  if (phrases.length === 0) gaps.push("no phrases");
+  else if (!coverBars(phrases, bars)) gaps.push("the phrases do not cover the tune");
+  if (sections.length === 0) gaps.push("no sections (the form map)");
+  else if (
+    sections.length !== phrases.length ||
+    sections.some((s, i) => s.bars[0] !== phrases[i]?.[0] || s.bars[1] !== phrases[i]?.[1])
+  )
+    gaps.push("the form map and the checks use different sections");
   return gaps;
 }
 
 /** Why the learner cannot pick a standard now (`ladder.songs` `lockedReason`), or `null`. */
-export function standardLock(song: SongDef | undefined, allowUnverified: boolean): string | null {
+export function standardLock(song: LadderScore | undefined, allowUnverified: boolean): string | null {
   if (song === undefined || standardGaps(song).length > 0) return "Being checked";
-  if (!allowUnverified && !songVerified(song)) return "Being checked";
+  if (!allowUnverified && !isOakStudy(song) && !songVerified(song)) return "Being checked";
   return null;
 }
 
 /** How many sections the code stages are checked by. */
-export function sectionCount(song: SongDef): number {
+export function sectionCount(song: LadderScore): number {
   return Math.max(1, (song.answerKey.phrases ?? []).length);
 }
 
@@ -57,7 +63,7 @@ export function standardKey(stage: StandardLadderStage, section: number | null):
 }
 
 /** Every check of an item, in the order the stages open. */
-export function standardKeys(song: SongDef): string[] {
+export function standardKeys(song: LadderScore): string[] {
   const n = sectionCount(song);
   return [
     "form",
@@ -67,7 +73,7 @@ export function standardKeys(song: SongDef): string[] {
 
 /** The keys a stored version answers: its stage, and its section or (with no section named) every section. */
 export function versionKeys(
-  song: SongDef,
+  song: LadderScore,
   v: { stage?: string | null | undefined; phrase?: number | null | undefined },
 ): string[] {
   if (v.stage === "form") return ["form"];
@@ -83,13 +89,17 @@ export function versionKeys(
  * diagnostic per wrong section with the bar it is about (`where.bar`), messages from the feedback catalog.
  */
 export function formMapResult(
-  song: SongDef,
+  song: LadderScore,
   answer: FormMapAnswer,
   ctx: { exerciseId: string; attemptNo: number; rung: HintRung },
 ): GradeResult {
   const r = gradeFormMap(answer, song, STANDARD_LADDER_PASS.form);
+  const revealed = ctx.rung >= 4;
   const diagnostics: Diagnostic[] = [];
   const words = (labels: readonly string[]) => labels.join(" ");
+  const barsWord = (b: readonly [number, number]) => (b[0] === b[1] ? `bar ${b[0]}` : `bars ${b[0]}–${b[1]}`);
+  const firstBars = r.sections[0]?.expected.bars ?? [1, 1];
+  const firstHead: [number, number] = [firstBars[0], Math.min(firstBars[1], firstBars[0] + 1)];
   for (const row of r.sections) {
     if (!row.startOk)
       diagnostics.push({
@@ -105,7 +115,9 @@ export function formMapResult(
         severity: "error",
         dim: "order",
         where: { bar: row.expected.bar, slot: row.index + 1 },
-        params: { exp: words(r.expected.split("")), got: words(r.got.split("")) },
+        params: revealed
+          ? { exp: words(r.expected.split("")), got: words(r.got.split("")) }
+          : { got: words(r.got.split("")) },
       });
   }
   for (const bar of r.extra)
@@ -116,18 +128,33 @@ export function formMapResult(
       where: { bar },
       params: { bar },
     });
-  const revealed = ctx.rung >= 4;
   const messages = diagnostics.slice(0, 3).map((d) => {
     let text: string;
-    try {
-      text = renderFeedback(d);
-    } catch {
+    if (revealed) {
+      try {
+        text = renderFeedback(d);
+      } catch {
+        text =
+          d.id === "form.map-extra"
+            ? `No section starts at bar ${d.params.bar}.`
+            : d.id === "form.map-start"
+              ? `A section starts at bar ${d.params.bar}.`
+              : "A section here has another label.";
+      }
+    } else if (d.id === "form.map-extra") {
+      text = `No new section starts at bar ${d.params.bar}.`;
+    } else if (d.id === "form.map-start") {
+      const bar = Number(d.params.bar);
+      text = `A new section starts around ${barsWord([Math.max(1, bar - 2), bar + 1])}: listen for where the tune turns and cut there.`;
+    } else {
+      const slot = d.where?.slot ?? 1;
+      const row = r.sections[slot - 1];
+      const here = row?.expected.bars ?? [d.where?.bar ?? 1, d.where?.bar ?? 1];
+      const head: [number, number] = [here[0], Math.min(here[1], here[0] + 1)];
       text =
-        d.id === "form.map-extra"
-          ? `No section starts at bar ${d.params.bar}.`
-          : d.id === "form.map-start"
-            ? `A section starts at bar ${d.params.bar}.`
-            : "A section here has another label.";
+        slot === 1
+          ? "Section 1 starts in the right place. Every later section is named against it."
+          : `Section ${slot} starts in the right place. Compare ${barsWord(head)} with earlier sections (starting at ${barsWord(firstHead)}) to check whether its label repeats or changes.`;
     }
     return { id: d.id, text, ...(d.where === undefined ? {} : { where: d.where }) };
   });

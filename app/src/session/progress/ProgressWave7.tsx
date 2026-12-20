@@ -1,7 +1,7 @@
 // Progress in Wave 7: the three tracks with their sessions, their checkpoints and capstones (a locked one says which
 // gate it waits for), and an honest pace (tracks-day.ts `trackProgress`); and, from the day the whole course is
 // complete, the line that stays (course-end.ts `courseEndEntry`), as the core's ending has its own.
-import type { TrackState } from "@oak/api";
+import { type CheckpointId, checkpointRouteParam, type TrackState } from "@oak/api";
 import { Link } from "@tanstack/react-router";
 import { clsx } from "clsx";
 import { GitBranch } from "lucide-react";
@@ -74,7 +74,18 @@ function TrackBlock({ p }: { p: TrackProgress }) {
               data-checkpoint={c.id}
               data-status={c.status}
             >
-              <span className="text-text-2">{c.title}</span>
+              {c.status === "locked" ? (
+                <span className="text-text-2">{c.title}</span>
+              ) : (
+                <Link
+                  to="/checkpoint/$unitId"
+                  params={{ unitId: checkpointRouteParam(c.id as CheckpointId) }}
+                  className="text-link underline-offset-2 hover:underline"
+                  data-testid={`progress-checkpoint-${c.id}`}
+                >
+                  {c.title}
+                </Link>
+              )}
               <span className={clsx(c.status === "locked" ? "text-text-3" : "text-text-2")}>· {c.line}</span>
             </li>
           ))}
@@ -102,6 +113,17 @@ function TrackBlock({ p }: { p: TrackProgress }) {
                   {c.line.charAt(0).toUpperCase() + c.line.slice(1)}
                 </span>
               )}
+              {c.gateUnits?.map((unit) => (
+                <Link
+                  key={unit}
+                  to="/oak"
+                  search={{ view: "course" }}
+                  hash={`unit-${unit}`}
+                  className="text-link underline underline-offset-2"
+                >
+                  Find {unit} in Course
+                </Link>
+              ))}
             </li>
           ))}
         </ul>
@@ -164,7 +186,7 @@ export function TracksProgressCard() {
           ? "Jazz, rhythm and sound, each complete. Their lessons stay open to replay and their families to practise."
           : coreDone
             ? "Jazz, rhythm and sound: each grows from the core in its own order. Take them one at a time or side by side; none is required."
-            : "Branches off the core, open from the U13 checkpoint. The core stays your path; a track is never required."}
+            : "Sound opens first. Jazz and rhythm open after the U13 checkpoint. The core stays your path; a track is never required."}
       </p>
       <ul className="flex flex-col divide-y divide-border">
         {list.map((p) => (

@@ -308,6 +308,26 @@ mel: arrange([4, melVerse], [4, melChorus], [4, melVerse], [4, melChorus])`;
     expect(r.analysis?.durationSec).toBeCloseTo(38.4, 1);
     expect(r.analysis?.form).toBe("verse chorus verse chorus");
   });
+  test("a compose brief times both the rubric and the analysis at the editor pulse until the code sets one", async () => {
+    const code = song.slice(song.indexOf("\n") + 1);
+    const brief = { ...compose, minDurationSec: 36 };
+    const implicit = await grade(brief, { code }, { mode: "capstone", bpm: 96 });
+    expect(implicit.eval?.bpm).toBe(96);
+    expect(implicit.analysis?.durationSec).toBeCloseTo(40);
+    expect(implicit.rubric?.at(-1)?.ok).toBe(true);
+    // 120 in 4/4 happens to equal the evaluator default, but here the learner set it.
+    const manual = await grade(brief, { code: `setcpm(120/4)\n${code}` }, { mode: "capstone", bpm: 96 });
+    expect(manual.eval?.bpm).toBe(120);
+    expect(manual.analysis?.durationSec).toBeCloseTo(32);
+    expect(manual.rubric?.at(-1)?.ok).toBe(false);
+    const compound = await grade(brief, { code }, { mode: "capstone", meter: "6/8", bpm: 72 });
+    expect(compound.eval?.cps).toBeCloseTo(0.6);
+    expect(compound.analysis?.durationSec).toBeCloseTo(16 / 0.6, 1);
+    expect((await grade(brief, { code }, { mode: "lesson", bpm: 96 })).eval?.bpm).toBe(120);
+    expect(
+      (await grade(make, { code: 'drums: s("bd sd bd sd")' }, { mode: "capstone", bpm: 96 })).eval?.bpm,
+    ).toBe(120);
+  });
   test("tracks that disagree about the sections: form.inconsistent-arrange", async () => {
     const r = await grade(
       compose,
@@ -372,6 +392,7 @@ describe("answer kinds", () => {
     const r = await grade(ex, { answer: { text: ["D#"] } });
     expect(r.status).toBe("fail");
     expect(ids(r)).toEqual(["spell.enharmonic"]);
+    expect(r.diagnostics[0]?.params.letter).toBe("E");
     expect(renderFeedback(r.diagnostics[0] as never)).toBe(
       "D# sounds right, but in Bb major it's spelled Eb.",
     );
@@ -431,6 +452,92 @@ describe("answer kinds", () => {
     expect((await grade(ex, { order: ["a", "b"] })).status).toBe("pass");
     expect(ids(await grade(ex, { order: ["a", "z"] }))).toContain("parsons.distractor");
     expect(ids(await grade(ex, { order: ["b", "a"] }))).toContain("parsons.swap");
+  });
+  test("parsons: credit and every misplaced position follow the nearest accepted order", async () => {
+    const orders = [
+      ["a", "b", "c", "d", "e"],
+      ["b", "a", "c", "d", "e"],
+    ];
+    for (const choices of [orders, [...orders].reverse()]) {
+      const ex: ExerciseOf<"parsons"> = {
+        ...base("parsons"),
+        blocks: [..."abcde"].map((id) => ({ id, text: id.toUpperCase() })),
+        assemble: "bar-seq",
+        accept: { orders: choices },
+        pass: 0.5,
+      };
+      const result = await grade(ex, { order: [..."baced"] });
+      expect(result.status).toBe("fail");
+      expect(result.score).toBeCloseTo(3 / 5);
+      expect(result.diagnostics.map((d) => [d.id, d.where?.slot])).toEqual([
+        ["parsons.swap", 4],
+        ["parsons.swap", 5],
+      ]);
+      for (const order of orders) expect((await grade(ex, { order })).status).toBe("pass");
+    }
+  });
+  test("parsons: matching copies do not obscure a nearer order with a different first block", async () => {
+    const ex: ExerciseOf<"parsons"> = {
+      ...base("parsons"),
+      blocks: [..."abcde"].map((id) => {
+        const label = id === "e" ? "b" : id;
+        return { id, text: label, audition: label };
+      }),
+      assemble: "bar-seq",
+      accept: { orders: [[..."abcde"], [..."cbade"]] },
+    };
+    const r = await grade(ex, { order: [..."cedab"] });
+    expect(r.status).toBe("fail");
+    expect(r.score).toBeCloseTo(3 / 5);
+    expect(r.diagnostics.map((d) => d.where?.slot)).toEqual([3, 4]);
+  });
+  test("parsons: ties only mark positions shared by every closest reading", async () => {
+    const check = (other: string) =>
+      grade(
+        {
+          ...base("parsons"),
+          blocks: [..."abcd"].map((id) => ({ id, text: id })),
+          assemble: "chord-seq",
+          accept: { orders: [[..."bacd"], [...other]] },
+        },
+        { order: [..."abcd"] },
+      );
+    const overlap = await check("acbd");
+    expect(overlap.status).toBe("fail");
+    expect(overlap.diagnostics.map((d) => d.where?.slot)).toEqual([2]);
+    const tie = await check("abdc");
+    expect(tie.status).toBe("fail");
+    expect(tie.score).toBe(0.5);
+    expect(ids(tie)).toEqual(["parsons.swap"]);
+    const issue = tie.diagnostics[0];
+    if (!issue) throw new Error("expected an order mismatch");
+    expect(issue.where?.slot).toBeUndefined();
+    expect(renderFeedback(issue)).not.toMatch(/line|two blocks|undefined|\{/i);
+  });
+  test("parsons: identical blocks interchange, but a reused ID, another sound or a distractor cannot pass", async () => {
+    const ex: ExerciseOf<"parsons"> = {
+      ...base("parsons"),
+      blocks: [
+        { id: "a", text: "tone", audition: "high" },
+        { id: "b", text: "tone", audition: "high" },
+        { id: "c", text: "tone", audition: "low" },
+      ],
+      distractors: [{ id: "z", text: "tone", audition: "high" }],
+      assemble: "bar-seq",
+      accept: { orders: [["a", "c", "b"]] },
+    };
+    expect((await grade(ex, { order: [..."bca"] })).status).toBe("pass");
+    const changed = await grade(ex, { order: [..."bac"] });
+    expect(changed.status).toBe("fail");
+    expect(changed.diagnostics.map((d) => d.where?.slot)).toEqual([2, 3]);
+    for (const order of ["aca", "acz", "ac?", "acba"]) {
+      const r = await grade(ex, { order: [...order] });
+      expect(r.status).toBe("fail");
+      expect(r.score).toBeLessThan(1);
+      expect(r.diagnostics.find((d) => d.id === "parsons.distractor")?.where?.slot).toBe(order.length);
+    }
+    const short = await grade(ex, { order: ["a", "b"] });
+    expect(ids(short)).toEqual(["parsons.missing"]);
   });
   test("run-investigate: a click on the 3rd degree is resolved by evaluation", async () => {
     const code = 'note("c4 e4 g4")';
@@ -649,5 +756,135 @@ describe("compare (the tutor's compare_haps)", () => {
     );
     expect(diff.status).toBe("fail");
     expect(diff.diagnostics.map((d) => d.id)).toEqual(["melody.wrong-degree"]);
+  });
+});
+
+describe("constraints: argsBeforeMethod walks full chainOf", () => {
+  test(".anchor() anywhere before .voicing() in the chain satisfies beforeMethod", async () => {
+    const { checkConstraints } = await import("./constraints.ts");
+    const constraint = {
+      c: "arg-matches" as const,
+      fn: "anchor",
+      beforeMethod: "voicing",
+      argIndex: 0,
+      pattern: '"g5"',
+    };
+    const run = (code: string) =>
+      checkConstraints([constraint], {
+        code,
+        starter: "",
+        params: {},
+        meter: "4/4",
+      });
+    expect(run('chords: chord("C F").anchor("g5").voicing()')[0]?.ok).toBe(true);
+    expect(run('chords: chord("C F").anchor("g5").dict("triads").voicing()')[0]?.ok).toBe(true);
+    expect(run('chords: chord("C F").voicing().anchor("g5")')[0]?.ok).toBe(false);
+  });
+});
+
+describe("evalFailureDiagnostics: runtime & query errors vs syntax errors", () => {
+  test("ReferenceError and TypeError emit eval.runtime with friendly guidance, not eval.syntax", async () => {
+    const { evalFailureDiagnostics } = await import("./index.ts");
+    const { renderFeedback } = await import("../feedback/catalog.ts");
+
+    const refDiags = evalFailureDiagnostics(
+      {
+        ok: false,
+        error: { kind: "eval", phase: "runtime", message: "ReferenceError: bd is not defined" },
+        logs: [],
+        lint: null,
+        ms: 1,
+      },
+      1,
+      "s(bd)",
+    );
+    expect(refDiags.map((d) => d.id)).toEqual(["eval.runtime"]);
+    const refText = renderFeedback(refDiags[0] as NonNullable<(typeof refDiags)[0]>);
+    expect(refText).toContain("`bd` isn't something Strudel knows");
+    expect(refText).toContain('"bd"');
+    expect(refText).not.toContain("ReferenceError");
+    expect(refText).not.toContain("Check brackets, commas and quotes");
+
+    const typeDiags = evalFailureDiagnostics(
+      {
+        ok: false,
+        error: { kind: "eval", phase: "runtime", message: "TypeError: note(...).foo is not a function" },
+        logs: [],
+        lint: null,
+        ms: 1,
+      },
+      1,
+      'note("c4").foo()',
+    );
+    expect(typeDiags.map((d) => d.id)).toEqual(["eval.runtime"]);
+    const typeText = renderFeedback(typeDiags[0] as NonNullable<(typeof typeDiags)[0]>);
+    expect(typeText).toContain("`foo` isn't a Strudel function");
+    expect(typeText).not.toContain("TypeError");
+
+    const queryDiags = evalFailureDiagnostics(
+      {
+        ok: false,
+        error: { kind: "query", message: "bar 1: can only use scaleTranspose after .scale" },
+        logs: [],
+        lint: null,
+        ms: 1,
+      },
+      1,
+      'note("c4 e4").scaleTranspose(1)',
+    );
+    expect(queryDiags.map((d) => d.id)).toEqual(["eval.query"]);
+    const queryText = renderFeedback(queryDiags[0] as NonNullable<(typeof queryDiags)[0]>);
+    expect(queryText).toContain("Bar 1:");
+    expect(queryText).toContain("`.scaleTranspose()`");
+
+    const syntaxDiags = evalFailureDiagnostics(
+      {
+        ok: false,
+        error: { kind: "eval", phase: "syntax", message: "Unexpected token ')'", line: 2 },
+        logs: [],
+        lint: null,
+        ms: 1,
+      },
+      1,
+    );
+    expect(syntaxDiags.map((d) => d.id)).toEqual(["eval.syntax"]);
+  });
+
+  test("grading code with a runtime ReferenceError surfaces eval.runtime cleanly", async () => {
+    const ex: ExerciseOf<"code-modify"> = {
+      ...base("code-modify"),
+      code: { starter: 's("bd sd")' },
+      target: { audible: false },
+      reference: { solutions: ['s("bd sd")'], bars: 1 },
+      matcher: { m: "rhythm", tol: rat(0), durations: false, perRole: false, displacementCredit: 0 },
+    };
+    const r = await grade(ex, { code: "s(bd)" });
+    expect(r.status).toBe("error");
+    expect(ids(r)).toEqual(["eval.runtime"]);
+    expect(r.messages[0]?.text).toContain("`bd` isn't something Strudel knows");
+    expect(r.messages[0]?.text).not.toContain("Check brackets, commas and quotes");
+  });
+
+  test("12-bar loop in lesson mode probes past 16 bars so mismatches stay in bars 1–12 with no phantom bars", async () => {
+    const blues = (bar23: string) =>
+      `chords: chord("<C7 ${bar23} C7 F7 F7 C7 C7 G7 F7 C7 G7>").voicing().s("piano")`;
+    const ex: ExerciseOf<"code-modify"> = {
+      ...base("code-modify"),
+      code: { starter: blues("C7 C7") },
+      target: { audible: false },
+      reference: { solutions: [blues("F7 C7")], bars: 12 },
+      matcher: {
+        m: "harmony",
+        level: "rn",
+        qualityDepth: "seventh",
+        inversion: false,
+        harmonicRhythm: "given",
+      },
+    };
+    const r = await grade(ex, { code: blues("F7 F7") }, { mode: "lesson" });
+    expect(r.status).toBe("fail");
+    const bars = r.diagnostics.map((d) => d.where?.bar).filter((b): b is number => b !== undefined);
+    expect(bars).toEqual([3]);
+    expect(r.messages.some((m) => /Bar 1[3-6]/.test(m.text))).toBe(false);
   });
 });

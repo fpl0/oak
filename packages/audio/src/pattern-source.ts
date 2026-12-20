@@ -174,6 +174,10 @@ export async function createPatternSource(
       if (disposed) throw new Error("@oak/audio: the pattern source was disposed");
       if (!state.loaded) throw new Error("@oak/audio: the reference code did not load");
       await player.play();
+      if (disposed) {
+        player.stop();
+        return;
+      }
       set({ playing: true });
       stopPolling();
       timer = setInterval(poll, opts.pollMs ?? 50);

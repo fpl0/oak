@@ -170,6 +170,37 @@ describe("cover text fits its corner", () => {
     expect(cut.text.endsWith("…")).toBe(true);
     expect([...cut.text.slice(0, -1)].every((c) => c === "🌳")).toBe(true);
   });
+
+  test("long titles and album names never overlap the concentric rings across seeds", () => {
+    for (const title of ["Core Finale: Standard Transcription", "Reharmonize a Standard", "Intro"]) {
+      for (const seed of ["s1", "s2", "s3", "trk_cf_t", "trk_jc3", "trk_ac1"]) {
+        const m = coverModel({
+          events: null,
+          bars: 12,
+          key: null,
+          bpm: null,
+          flavour: null,
+          title,
+          albumTitle: "Oak Sessions",
+          seed,
+        });
+        const groundCircle = m.groups.find((g) => g.kind === "ground")?.items.find((p) => p.t === "circle");
+        const [titleText, albumText] = texts(m);
+        expect(groundCircle && groundCircle.t === "circle").toBe(true);
+        expect(titleText).toBeDefined();
+        expect(albumText).toBeDefined();
+        if (groundCircle?.t === "circle" && titleText && albumText) {
+          // Bark sits at OUTER_R + 7 with strokeWidth 10 (outer edge at r + 12).
+          const barkBottom = groundCircle.cy + OUTER_R + 12;
+          const barkTop = groundCircle.cy - OUTER_R - 12;
+          const titleTop = titleText.y - titleText.size * 0.8;
+          const albumBottom = albumText.y + 4;
+          expect(barkBottom).toBeLessThan(titleTop);
+          expect(barkTop).toBeGreaterThan(albumBottom);
+        }
+      }
+    }
+  });
 });
 
 describe("small covers", () => {
@@ -210,5 +241,31 @@ describe("small covers", () => {
     });
     expect(m.groups.find((g) => g.kind === "pith")?.items.filter((p) => p.t === "text")).toHaveLength(0);
     expect(m.summary).not.toContain("BPM");
+  });
+
+  test("loading placeholder uses the track flavour wood palette and matches CY/OUTER_R geometry", async () => {
+    const { createElement } = await import("react");
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
+    const { AlbumCover } = await import("../ui/AlbumCover.tsx");
+    const { CY, OUTER_R, WOODS } = await import("./cover.ts");
+    const qc = new QueryClient();
+    const html = renderToStaticMarkup(
+      createElement(
+        QueryClientProvider,
+        { client: qc },
+        createElement(AlbumCover, {
+          seed: "s",
+          title: "Midnight",
+          flavour: "flavour.jazz-soul",
+          loading: true,
+          size: 200,
+        }),
+      ),
+    );
+    expect(html).toContain(`fill="${WOODS["flavour.jazz-soul"].bg}"`);
+    expect(html).toContain(`cy="${CY}"`);
+    expect(html).toContain(`r="${OUTER_R}"`);
+    expect(html).not.toContain(`fill="${WOODS.default.bg}"`);
   });
 });

@@ -266,8 +266,9 @@ test("Studio: a lifted song shows its key ribbon; the switch survives a reload; 
     "4/4",
     "3/4",
     "2/4",
-    "6/8",
-    "12/8",
+    "6/8 (3+3)",
+    "9/8 (3+3+3)",
+    "12/8 (3+3+3+3)",
   ]);
   await shots(page, "w6-studio-key-ribbon", async (p) => {
     await expect(p.getByTestId("key-ribbon")).toBeVisible();

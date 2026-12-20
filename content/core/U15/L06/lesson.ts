@@ -38,10 +38,10 @@ const B_FLAT_MAJOR: KeySpec = { tonic: "Bb", mode: "major" };
 
 /** One string drives the chords and the bass (U08.L04): change the chords once and the bass follows. */
 const changes = (form: string) => `const changes = "${form}"\n`;
-const CHORDS = 'chords: chord(changes).voicing().s("rhodes")';
+const CHORDS = 'chords: chord(changes).anchor("a4").voicing().s("rhodes").gain(.6)';
 /** The root of every chord, low on the upright: the voicing above does not always put it lowest. */
 const BASS = 'bass: chord(changes).rootNotes(2).s("upright")';
-const mel = (pattern: string) => `mel: n("${pattern}").scale("C4:major").s("piano")`;
+const mel = (pattern: string) => `mel: n("${pattern}").scale("C5:major").s("piano")`;
 const loop = (form: string, ...lines: string[]) => code(changes(form), CHORDS, BASS, ...lines);
 
 /**
@@ -53,8 +53,8 @@ const HOOK_FORM = "<C A7 Dm G7 C C7 F G7>";
 const HOOK_TUNE = "<[2 ~ 4 2] [0# ~ 2 4] [3 ~ 1 ~] [1 ~ -1 ~] [2 ~ 4 2] [6b ~ 4 2] [5 ~ 3 ~] [4 ~ 3 1]>";
 // Learner review: the lab has no new chord, so the record that opens it brings a sound: the trumpet of U15.L05 sings
 // the tune over a strings pad. The pitches are those above; only the instruments differ from the Make.
-const PAD = 'pad: chord(changes).voicing().s("strings").gain(.3)';
-const horn = (pattern: string) => `mel: n("${pattern}").scale("C4:major").s("trumpet")`;
+const PAD = 'pad: chord(changes).anchor("a4").voicing().s("strings").gain(.3)';
+const horn = (pattern: string) => `mel: n("${pattern}").scale("C5:major").s("trumpet")`;
 const ballad = (form: string, pattern: string) => code(changes(form), CHORDS, BASS, PAD, horn(pattern));
 const HOOK = ballad(HOOK_FORM, HOOK_TUNE);
 
@@ -65,15 +65,15 @@ const FIRST_FOUR = ballad("<C A7 Dm G7>", "<[2 ~ 4 2] [0# ~ 2 4] [3 ~ 1 ~] [1 ~ 
 const heard = (form: string) =>
   code(
     changes(form),
-    'chords: chord(changes).voicing().struct("x ~ x ~").s("rhodes")',
+    'chords: chord(changes).anchor("a4").voicing().struct("x ~ x ~").s("rhodes").gain(.6)',
     'bass: chord(changes).rootNotes(2).struct("x ~ ~ x").s("upright")',
   );
 
 /** S5: the two outside notes of the hook and where they go, two to a bar over the chords that hold them. */
 const SING = code(
-  'chords: chord("<[A7 Dm] [C7 F]>").voicing().s("rhodes")',
+  'chords: chord("<[A7 Dm] [C7 F]>").anchor("a4").voicing().s("rhodes").gain(.6)',
   'bass: chord("<[A7 Dm] [C7 F]>").rootNotes(2).s("upright")',
-  'mel: note("<[c#4 d4] [bb3 a3]>").s("piano")',
+  'mel: note("<[c#5 d5] [bb4 a4]>").s("piano")',
 );
 
 /**
@@ -93,6 +93,7 @@ const MAKE_TUNED = loop(TWO_DOORS, stairTune("[4 ~ 6b ~]", "[5 ~ 3 0]", "[4 ~ 2 
 
 /** Drums from the Band; chords and bass are the learner's, so the rules read them (AUTHORING §8 rule 5). */
 const DRUMS = { band: "band.axis-4bar", tracks: ["drums"] } as const;
+const DRUMS_STRAIGHT = { band: "band.axis-4bar", tracks: ["drums"], feel: "straight" } as const;
 const NONE = { roll: false, staff: false, keyboard: false } as const;
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
@@ -108,9 +109,9 @@ const findPart = (n: number): IdentifyEx => ({
     { skill: "E12a", w: 0.4 },
   ],
   hints: ladder(
-    "Three of the four bars stay inside the key. In which bar does one note sound brighter or darker than the key allows?",
-    "The visitor leans into the bar after it. Find the bar that sounds like an arrival, then listen to the bar before it.",
-    "Hum along with the top of the chords. The bar where your hum has to move by a half step the key does not have is the one.",
+    "Three of the four bars stay inside the key. Listen for the bar where one note sounds brighter or darker than the key allows, and follow where that note moves next.",
+    "To find the bar, listen for the arrival and check the bar right before it. To name the chord, track its outside note: fi→sol is V7/V, si→la is V7/vi, di→re is V7/ii, and te→la is V7/IV.",
+    "Hum along with the outside note into the next bar: a raised note steps up by half step into V, vi or ii; a lowered ♭7 (te) steps down into IV.",
   ),
   stimulus: { src: "generator", family: "fam.har.chromatic", level: 2 },
   cue: { context: "none", countInBars: 0, click: false, replays: -1 },
@@ -191,7 +192,7 @@ const RIGHT = { bass: ["1", "6", "2", "5"], rn: ["I", "V7/ii", "ii", "V7"] };
 
 export default defineLesson({
   id: "U15.L06",
-  version: 4,
+  version: 6,
   title: "Hearing Secondaries",
   objective: "I can find a secondary dominant by ear and name the chord it points at.",
   key: C_MAJOR,
@@ -214,10 +215,10 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "two-bars-lean-out",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen to eight bars of a soul ballad in C major, with nothing to read, and count the bars from 1 to 8. Twice the harmony leans out of the key for one bar and comes straight back. Listen for which two bars those are.",
+          "Count eight bars of a soul ballad in C. Mark the two bars where the harmony steps outside the key. Hum each new note against the next chord.",
         skills: [{ skill: "E12a", w: 1 }],
         hints: null,
         tests: [],
@@ -233,7 +234,7 @@ export default defineLesson({
     {
       id: "S2",
       kind: "ear",
-      title: "Find the bar",
+      title: "Find or name the visitor",
       minutes: 1.25,
       graded: true,
       ui: { panels: NONE },
@@ -249,9 +250,9 @@ export default defineLesson({
           { skill: "E12a", w: 0.4 },
         ],
         hints: ladder(
-          "Three of the four bars stay inside the key. In which bar does one note sound brighter or darker than the key allows?",
-          "The visitor leans into the bar after it. Find the bar that sounds like an arrival, then listen to the bar before it.",
-          "Hum along with the top of the chords. The bar where your hum has to move by a half step the key does not have is the one.",
+          "Three of the four bars stay inside the key. Listen for the bar where one note sounds brighter or darker than the key allows, and follow where that note moves next.",
+          "To find the bar, listen for the arrival and check the bar right before it. To name the chord, track its outside note: fi→sol is V7/V, si→la is V7/vi, di→re is V7/ii, and te→la is V7/IV.",
+          "Hum along with the outside note into the next bar: a raised note steps up by half step into V, vi or ii; a lowered ♭7 (te) steps down into IV.",
         ),
         srs: [{ family: "fam.har.chromatic", mode: "seed" }],
         tests: [],
@@ -435,7 +436,7 @@ export default defineLesson({
       kind: "make",
       title: "Open two doors",
       minutes: 2.75,
-      ui: { panels: ROLL, rollLabels: "degree", band: DRUMS, initialPanels: ["chords"] },
+      ui: { panels: ROLL, rollLabels: "degree", band: DRUMS_STRAIGHT, initialPanels: ["chords"] },
       exercise: {
         kind: "code-make",
         id: "open-two-doors",
@@ -466,13 +467,13 @@ export default defineLesson({
           },
           {
             id: "tune-takes-the-visitor",
-            label: "`mel` plays at least one note a visitor brings: ♯4, ♯5, ♯1 or ♭7",
+            label: "`mel` plays at least one note a visitor brings: ♯4, ♯5, ♯1, ♯2 or ♭7",
             required: false,
             skills: ["E12a"],
             rule: "degree-set",
             track: "mel",
-            // The theory names a raised 5 or 1 by its pitch class in a major key (♭6, ♭2), so both spellings count.
-            anyOf: ["#4", "#5", "b6", "#1", "b2", "b7"],
+            // Pitch-class match counts enharmonic spellings (including D♯/E♭ for V7/iii); list each degree once.
+            anyOf: ["#4", "#5", "#1", "#2", "b7"],
           },
           {
             id: "a-leading-tone-chord",
@@ -481,7 +482,7 @@ export default defineLesson({
             required: false,
             skills: ["H12"],
             rule: "contains-rn",
-            rn: ["vii°/ii", "vii°/iii", "vii°/IV", "vii°/V", "vii°/vi"],
+            rn: ["vii°7/ii", "vii°7/iii", "vii°7/IV", "vii°7/V", "vii°7/vi"],
             min: 1,
             mustResolve: true,
           },
@@ -496,8 +497,6 @@ export default defineLesson({
             roots: { on: "change", minRatio: 0.75 },
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
         hints: ladder(
           "A door sits right before the chord it leads to. Pick a chord of the staircase you would like to arrive on. Which chord would lean into it?",
           "A door is the V7 of the next chord: built a 5th above it, major with a ♭7. It replaces the chord in front, so the bar count stays the same.",
@@ -517,7 +516,7 @@ export default defineLesson({
             response: {
               code: code(
                 changes("<C^7 B7 Em7 C7 F^7 A7 Dm7 [G7 C^7]>"),
-                'chords: chord(changes).voicing().struct("x ~ ~ x ~ ~ x ~").s("rhodes")',
+                'chords: chord(changes).anchor("a4").voicing().struct("x ~ ~ x ~ ~ x ~").s("rhodes").gain(.6)',
                 BASS,
                 mel("<[2 ~ 4 6] [5 ~ 3# ~] [4 ~ 6 4] [4 ~ 6b ~] [5 ~ 3 0] [4 ~ 2 0#] [1 ~ 3 5] [4 ~ 2 ~]>"),
               ),

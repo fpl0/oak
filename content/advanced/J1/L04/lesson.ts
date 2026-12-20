@@ -18,7 +18,7 @@
 // - S5 (the dictionary): the pitch classes the Rhodes plays at each onset AND the dictionary really in force
 //   (`voiced-with`): `.dict("guidetones")` written after `.voicing()` (the right call, voicing nothing),
 //   `lefthand` in its place, and the guide tones at `.gain(0)` fail.
-// - Make: `guide-tones` judged against the given changes, at every change, moving at most 2 half steps: a tune on
+// - Make: `solo-on-chart` judged against the given changes, at every change, moving at most 2 half steps: a tune on
 //   the roots fails, a tune on guide tones that leaps between them fails, the thread silent fails (no notes heard).
 // No hint below rung 4 and no feedback override names the answer.
 //
@@ -53,6 +53,8 @@ const BASS = 'bass: note("<[c2 g1] [f1 c2] [bb1 f1] [bb1 d2]>").s("upright")';
 const COMP = '.struct("x ~ ~ x ~ ~ ~ ~").swingBy(1/3, 4).s("rhodes").gain(.6)';
 const chords = (calls: string, tail = COMP) => `chords: chord(changes)${calls}${tail}`;
 const GUIDES = chords('.dict("guidetones").voicing()');
+/** Guide tones anchored lower so they sit cleanly below the vibes melody (E♭3–B♭3, E♭3–A3, D3–A3). */
+const LOWER_GUIDES = chords('.dict("guidetones").anchor("c4").voicing()');
 
 const vibes = (pattern: string, tail = "") => `mel: note("${pattern}")${tail}.s("vibes")`;
 /** The top thread, one note a bar: B♭ (7th of Cm7), A (3rd of F7), A (7th of B♭maj7), A. */
@@ -66,20 +68,22 @@ const TUNE_ON_THREAD = vibes(
   ".swingBy(1/3, 4)",
 );
 
-const GUIDES_ONLY = code(RIDE, HATS, BASS, GUIDES);
-const HOOK = code(RIDE, HATS, BASS, GUIDES, TUNE_ON_THREAD);
+// Let the ear find a pair of notes before adding the tune and rhythm section.
+const GUIDES_ONLY = code(GUIDES);
+const SOFT_RIDE = `${RIDE}.gain(.22)`;
+const HOOK = code(SOFT_RIDE, `${HATS}.gain(.22)`, `${BASS}.gain(.6)`, LOWER_GUIDES, TUNE_ON_THREAD);
 /** S2: the guide tones held a bar each over the bass, so the roll shows two notes standing still or sliding. */
 const HELD = code(BASS, chords('.dict("guidetones").voicing()', '.s("rhodes")'));
 /** S3: Oak's model for the sung thread. */
 const SING_MODEL = code(BASS, GUIDES, THREAD);
 
-/** S4: the guide tones play; the vibes start the lower thread on E♭ and the learner finishes it. */
-const lower = (pattern: string, tail = "") => code(RIDE, BASS, GUIDES, vibes(pattern, tail));
+/** S4: the guide tones sit below the vibes so the lower thread (E♭4–D4) is heard clearly on top. */
+const lower = (pattern: string, tail = "") => code(`${BASS}.gain(.45)`, LOWER_GUIDES, vibes(pattern, tail));
 const LOWER_STARTER = lower("<eb4 ⟪eb4 eb4 eb4⟫>");
 const LOWER_SOLUTION = lower("<eb4 eb4 d4 d4>");
 
 /** S5: the Rhodes plays the default dictionary's full chords; the learner keeps only the thread. */
-const dictAnswer = (line: string) => code(RIDE, BASS, line, THREAD);
+const dictAnswer = (line: string) => code(SOFT_RIDE, BASS, line, THREAD);
 const DICT_STARTER = dictAnswer(`chords: chord(changes)⟪.voicing()⟫${COMP}`);
 const DICT_SOLUTION = dictAnswer(GUIDES);
 
@@ -88,8 +92,8 @@ const ROOTS_TUNE = vibes(
   "<[c5 ~ ~ g4 ~ ~ ~ ~] [f4 ~ ~ c5 ~ ~ ~ ~] [bb4 ~ ~ f4 ~ ~ ~ ~] [bb4 ~ ~ ~ ~ ~ ~ ~]>",
   ".swingBy(1/3, 4)",
 );
-const MAKE_STARTER = code(BASS, GUIDES, ROOTS_TUNE);
-const makeAnswer = (...lines: string[]) => code(BASS, GUIDES, ...lines);
+const MAKE_STARTER = code(BASS, LOWER_GUIDES, ROOTS_TUNE);
+const makeAnswer = (...lines: string[]) => code(BASS, LOWER_GUIDES, ...lines);
 
 const plain = (starter: string) => starter.replace(/[⟪⟫]/g, "");
 
@@ -110,7 +114,7 @@ const DRUMS = { band: "band.two-five-one", tracks: ["drums"] } as const;
 
 export default defineLesson({
   id: "J1.L04",
-  version: 4,
+  version: 9,
   title: "Guide-Tone Lines",
   objective:
     "I can sing and write the guide-tone lines of a ii–V–I, play them with the guide-tone dictionary, and land a tune on them.",
@@ -129,27 +133,28 @@ export default defineLesson({
       kind: "listen",
       title: "Two notes a chord",
       minutes: 0.5,
-      ui: { panels: ROLL, rollLabels: "note", band: false },
+      ui: { panels: ROLL, rollLabels: "note", band: false, guideTonesOnRequest: true },
       example: { id: "hook", code: HOOK, bars: 4 },
       exercise: {
         kind: "listen",
         id: "two-notes-a-chord",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
           "Listen to the Rhodes' top note while the chords change under it. Count how often it moves, and by how far.",
         skills: [{ skill: "J07", w: 1 }],
         hints: null,
         tests: [],
+        recallCue: "Hum or imagine the higher line on its own. How many different pitches did you hear?",
         items: [
           {
             code: GUIDES_ONLY,
-            caption: "Bass, drums, and the Rhodes on two notes a chord.",
+            caption: "Rhodes alone. Follow the higher of the two notes.",
             bars: 4,
           },
           {
             code: HOOK,
-            caption: "The same loop with a vibes tune on top. Listen to the first note of each bar.",
+            caption: "Now with bass, drums and vibes. Where do the vibes start each bar?",
             bars: 4,
           },
         ],
@@ -160,7 +165,13 @@ export default defineLesson({
       kind: "investigate",
       title: "Which two notes",
       minutes: 1,
-      ui: { panels: ROLL, rollLabels: "note", band: false, initialPanels: ["chords", "chord-tones"] },
+      ui: {
+        panels: ROLL,
+        rollLabels: "note",
+        band: false,
+        initialPanels: ["chords"],
+        guideTonesOnRequest: true,
+      },
       example: { id: "held", code: HELD, bars: 4 },
       exercise: {
         kind: "run-investigate",
@@ -168,15 +179,15 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          'Run it. `.dict("guidetones")` gives each chord two notes, and the chord-tone lens names them. Answer two questions: which two members of each chord they are, and how many half steps the top note falls from Cm7 to F7.',
+          "Play the held chords. On the roll, find the two Rhodes notes above the bass. Follow the higher one from bar 1 into bar 2. Try answering by ear first, then switch on Guide tones to check the lines.",
         skills: [{ skill: "J07", w: 1 }],
         feedbackText: {
           "investigate.wrong":
-            "Not quite. Count up from each chord's root to the two notes the lens marks, and count the keys between B♭ and the next top note.",
+            "Find the two Rhodes notes in each chord. For the upper line, count each move to a neighbouring key, including black keys.",
         },
         hints: ladder(
-          "Cm7 is C E♭ G B♭. Read the lens in bar 1 to see which two of those the Rhodes plays.",
-          "The chord-tone lens names the member of the chord each note is. Read it for bar 1, then read the top note of bar 2 against F7: F A C E♭.",
+          "Cm7 is C E♭ G B♭. Look for two of those notes on the chords track in bar 1. Try S on Chords to hear them alone.",
+          "Turn on Guide tones. Look at the numbers on the two notes in bar 1. Then find the top note of bar 2 in F7 (F A C E♭).",
           "In bar 1 the notes are E♭ and B♭: count C, E♭ (the 3rd) and on to B♭. For the move, look for the key right under B♭.",
         ),
         code: { starter: HELD },
@@ -218,7 +229,7 @@ export default defineLesson({
     {
       id: "S3",
       kind: "sing",
-      title: "Sing the thread",
+      title: "Follow the upper line",
       minutes: 1.5,
       ui: { panels: NONE },
       exercise: {
@@ -261,11 +272,17 @@ export default defineLesson({
       title: "The other thread",
       minutes: 1.25,
       graded: true,
-      ui: { panels: ROLL, rollLabels: "note", band: false, initialPanels: ["chords", "chord-tones"] },
+      ui: {
+        panels: ROLL,
+        rollLabels: "note",
+        band: false,
+        initialPanels: ["chords", "chord-tones"],
+        guideTonesOnRequest: true,
+      },
       exercise: {
         kind: "code-modify",
         id: "the-other-thread",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
           "Finish the lower thread in the vibes line. It starts on E♭, the 3rd of Cm7. Write the notes for bars 2, 3 and 4: one note a bar, each the 3rd or the 7th of its chord, staying put or moving a half step from the note before.",
@@ -365,7 +382,7 @@ export default defineLesson({
       exercise: {
         kind: "code-modify",
         id: "only-the-thread",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
           "Change the chords line so the Rhodes takes its notes from the guide-tone dictionary and plays only the two threads under the vibes. Keep the other lines as they are. Done when the Rhodes plays two notes a chord, like the target.",
@@ -451,11 +468,11 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "a-tune-on-the-thread",
-        version: 1,
+        version: 2,
         role: "practice",
         title: "Guide-tone tune",
         prompt:
-          "Rewrite the vibes tune for the first half of both bridges in your song. Required: on the first beat of each bar, where the chord changes, land on that chord's 3rd or 7th, at most a whole step from the last landing. Between the changes, go anywhere. Also on the checklist: swing the vibes the way the ride swings.",
+          "Keep the four chords and bass roots. Land on the 3rd or 7th at each change, from Cm7 through F7 to B♭maj7. Stay put or move by at most a whole step between landings. In between, try your own rhythm and notes. Swing is optional.",
         skills: [{ skill: "J07", w: 1 }],
         swing: SWUNG,
         code: { starter: MAKE_STARTER },
@@ -465,17 +482,12 @@ export default defineLesson({
           {
             id: "lands-on-the-thread",
             label:
-              "At 3 of every 4 chord changes or more, the vibes land on the chord's 3rd or 7th, a whole step or less from the last landing",
+              "Keep the trio together, landing on a 3rd or 7th at each change within a whole step of the last",
             required: true,
             skills: ["J07"],
-            rule: "guide-tones",
-            track: "mel",
-            harmony: "chords",
-            minRatio: 0.75,
-            at: "change",
-            maxMoveSemis: 2,
-            // The cycle given: rewriting the chords under the tune cannot make a wrong tune right.
-            changes: CYCLE,
+            rule: "custom",
+            fn: "solo-on-chart",
+            params: { part: "guides", changes: CYCLE, maxMoveSemis: 2 },
           },
           {
             id: "tune-swings",
@@ -488,12 +500,11 @@ export default defineLesson({
             ratio: [1.45, 2.4],
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{label}: not yet. {detail}." },
         hints: ladder(
           "Look at the note your tune plays on beat 1 of each bar. It must be one of two notes of that bar's chord.",
-          "Over Cm7 the 3rd and 7th are E♭ and B♭; over F7, A and E♭; over B♭maj7, D and A. The chord-tone lens marks them. From one landing to the next, stay or move a step.",
-          "Start from the thread you sang, one note a bar, then give each bar more notes after its first: bar 1 can begin on B♭ and fall through the chord.",
+          "Over Cm7 the 3rd and 7th are E♭ and B♭; over F7, A and E♭; over B♭maj7, D and A. Turn on Guide tones to follow both lines on the roll. From one landing to the next, stay or move a step.",
+          "Start from the upper line you followed, one note a bar, then give each bar more notes after its first: bar 1 can begin on B♭ and fall through the chord.",
         ),
         tests: [
           {
@@ -516,7 +527,7 @@ export default defineLesson({
                 HATS,
                 'kick: s("bd*4").bank("jazzkit").gain(.3)',
                 BASS,
-                GUIDES,
+                LOWER_GUIDES,
                 TUNE_ON_THREAD,
               ),
             },
@@ -551,6 +562,17 @@ export default defineLesson({
             response: { code: makeAnswer(vibes("<bb4 a4 a4 a4>", ".gain(0)")) },
             expect: "fail",
             feedback: ["rubric.unmet"],
+          },
+          {
+            name: "a guide line with no supporting harmony",
+            response: { code: code(BASS, THREAD) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the shared guide tone held across two changes",
+            response: { code: makeAnswer(vibes("<eb4@2 d4@2>")) },
+            expect: "pass",
           },
         ],
       },

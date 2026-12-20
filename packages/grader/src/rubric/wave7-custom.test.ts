@@ -6,13 +6,15 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { KeySpec, MeterId, NEvent, RubricRule } from "@oak/content-kit";
 import { rat } from "@oak/content-kit";
+import { parseChordSymbol } from "@oak/theory";
 import { strudel } from "../analyze/__support__/fixtures.ts";
 import { normalizedFromEvents } from "../analyze/tracks.ts";
 import { MASKED_RATIO, SILENT_GAIN } from "../normalize/nevent.ts";
 import type { Normalized, SongMelodyNote } from "../types.ts";
 import type { RubricContext } from "./context.ts";
+import { runRubric } from "./index.ts";
 import { CUSTOM_RULES, evalRule } from "./rules.ts";
-import { WAVE7_BUILT_CUSTOM } from "./wave7-custom.ts";
+import { scalesFor, WAVE7_BUILT_CUSTOM } from "./wave7-custom.ts";
 
 setDefaultTimeout(30_000);
 const C: KeySpec = { tonic: "C", mode: "major" };
@@ -147,7 +149,27 @@ describe("jazz harmony", () => {
     ]);
     await fails("allowed-tensions", p, `${ch}\nmel: note("<e5 e5 c#5 c#5>").s("piano")`, /outside the chord/);
     // The right idea (a tension) on the wrong one: the 11th held over Cmaj7 is the avoid note.
-    await fails("allowed-tensions", p, `${ch}\nmel: note("<e5 e5 f5 f5>").s("piano")`, /clashes/);
+    await fails(
+      "allowed-tensions",
+      p,
+      `${ch}\nmel: note("<e5 e5 f5 f5>").s("piano")`,
+      /clashes: it sits a half step above a chord tone/,
+    );
+    // 7sus4 M3 clashes with the suspended 4th (a half step below, not above); 7alt natural 9/5/13 clash with altered tensions.
+    await fails(
+      "allowed-tensions",
+      p,
+      'chords: chord("<G7sus G7sus>").voicing().s("piano")\nmel: note("<b4 b4>").s("piano")',
+      /clashes with the suspended 4th/,
+      { bars: 2 },
+    );
+    await fails(
+      "allowed-tensions",
+      p,
+      'chords: chord("<G7alt G7alt>").voicing().s("piano")\nmel: note("<a4 d5>").s("piano")',
+      /clashes with the altered tensions/,
+      { bars: 2 },
+    );
     // The chords alone (no melody) cannot show a tension against the tune.
     await fails("allowed-tensions", p, ch, /nothing plays in the tune/);
   });
@@ -171,6 +193,30 @@ mel: note("<[d5 ~ ~ ~] [f5 ~ ~ ~] [e5 ~ ~ ~] [b4 ~ ~ ~]>").s("vibes")`,
       `${comp}\nmel: note("<[f5 e5 d5 c5] [b4 a4 g4 f4] [f5 e5 g5 e5] [b4 c5 d5 e5]>").s("piano")`,
       /clashes/,
     );
+  });
+  test("J1 counts audible major arrivals, including across the loop, before J2's unresolved chains", async () => {
+    const solo = (changes: string, roots = changes) =>
+      `chords: chord("<${changes}>").voicing().s("rhodes")\nbass: chord("<${roots}>").rootNotes(2).s("upright")`;
+    const p = { harmony: "chords", minKeys: 1, majorSolo: true };
+    const o = { bars: 8 };
+    await passes(
+      "ii-v-chain",
+      p,
+      [
+        solo("Dm7 G7 C6 C6"),
+        solo("F^7 Dm7 Gm7 C7"),
+        solo("G7 C^7 Am7 Dm7"),
+        solo("Dm7 G7 C^7 C^7 Bm7b5 E7 Am7 Am7"),
+      ],
+      o,
+    );
+    for (const changes of ["Dm7 G7 Cm7 Cm7", "Dm7b5 G7 Cm7 Cm7", "Dm7 G7 C7 C7"]) {
+      await fails("ii-v-chain", p, solo(changes), /major chord/, o);
+    }
+    await fails("ii-v-chain", p, solo("Dm7 G7 C^7 C^7", "Dm7 G7 C^7 C^7 ~ ~ ~ ~"), /5–8.*bass/, o);
+    const both = { ...p, minKeys: 2 };
+    await passes("ii-v-chain", both, [solo("Dm7 G7 C^7 C^7 Gm7 C7 F^7 F^7")], o);
+    await fails("ii-v-chain", both, solo("Dm7 G7 C^7 C^7 Gm7 C7 Am7 Am7"), /2 different keys/, o);
   });
   test("ii-v-chain: distinct target keys, whether or not the I arrives (J2.L01, JC1)", async () => {
     await passes(
@@ -204,6 +250,41 @@ mel: note("<[d5 ~ ~ ~] [f5 ~ ~ ~] [e5 ~ ~ ~] [b4 ~ ~ ~]>").s("vibes")`,
       key: null,
     });
   });
+  test("voicing-shape: cover three bars of the chart, even when the stabs avoid beat 1", async () => {
+    const params = {
+      track: "chords",
+      shape: ["shell"],
+      changes: ["Dm7", "G7", "C^7", "C^7"],
+      minRatio: 0.75,
+      minBars: 3,
+    };
+    const shells = (bars: string) =>
+      `chords: note("<${bars}>").struct("~ x ~ x ~ ~ ~ ~").swingBy(1/3, 4).s("rhodes")`;
+    await passes("voicing-shape", params, [
+      shells("[d3,f3,c4] [g2,f3,b3] [c3,e3,b3] ~"),
+      shells("[d3,c4,f4] [g2,b3,f4] ~ [c3,b3,e4]"),
+      shells("[d3,f3,c4] [g2,f3,b3] [c3,e3,b3] [c3,e3,g3,b3]"),
+    ]);
+    const result = await fails(
+      "voicing-shape",
+      params,
+      shells("[d3,f3,c4] ~ ~ ~"),
+      /1 of the 4 chart bars.*bar 2 .*G7/,
+    );
+    expect(result.where?.bar).toBe(2);
+    // Eight bars contain four good bars here, but only two distinct places in the chart.
+    await fails("voicing-shape", params, shells("~ ~ [c3,e3,b3] [c3,b3,e4]"), /2 of the 4 chart bars/, {
+      bars: 8,
+    });
+    // A chord forty dB below the audible line is outside the creditable part of the mix.
+    await fails(
+      "voicing-shape",
+      params,
+      `${shells("[d3,f3,c4] [g2,f3,b3] [c3,e3,b3] [c3,b3,e4]")}.gain("<1 .01 .01 .01>")`,
+      /1 of the 4 chart bars/,
+    );
+  });
+
   test("voicing-shape: hand voicings read octave-aware; a voicing() line is not graded by shape", async () => {
     const changes = ["Dm7", "G7", "C^7", "C^7"];
     await passes("voicing-shape", { track: "chords", shape: ["shell"], changes }, [
@@ -230,7 +311,14 @@ mel: note("<[d5 ~ ~ ~] [f5 ~ ~ ~] [e5 ~ ~ ~] [b4 ~ ~ ~]>").s("vibes")`,
       "voicing-shape",
       { track: "chords", shape: ["rootless-a", "rootless-b"] },
       'chords: chord("<Dm7 G7>").dict("lefthand").voicing()',
-      /voiced by the dictionary/,
+      /^The `chords` track is voiced by the dictionary/,
+      { bars: 2 },
+    );
+    await fails(
+      "voicing-shape",
+      { track: "@chords", shape: ["rootless-a", "rootless-b"] },
+      'chords: chord("<Dm7 G7>").dict("lefthand").voicing()',
+      /^The chords track is voiced by the dictionary/,
       { bars: 2 },
     );
     // The right notes, the wrong shape: a close Cmaj7 is not a drop-2; the root on top is no shell.
@@ -347,8 +435,23 @@ describe("the song's melody, contrafacts and versions", () => {
     const b3 = await other(
       'setcpm(60/4)\nmel: note("<[a4 b4 a4@2] [f#4 e4]>").s("vibes")\nkeys: chord("<D^7 Bm7>").voicing().s("rhodes")',
     );
-    for (const otherVersion of [b1, b2, b3])
+    // Swung 16ths and mixed 16th-plus-swung-8th kits count as swung against a straight version at the same tempo.
+    const bSwung16 = await other(
+      'setcpm(92/4)\nmel: note("<[g4 a4 g4@2] [e4 d4]>").s("rhodes")\ndrums: s("bd ~ bd ~, ~ sd ~ sd, hh*16").swingBy(.2, 8)',
+    );
+    const bMixed16 = await other(
+      'setcpm(92/4)\nmel: note("<[g4 a4 g4@2] [e4 d4]>").s("rhodes")\ndrums: stack(s("bd ~ bd ~, ~ sd ~ [sd ~ ~ sd]"), s("hh*8").swingBy(1/3, 4))',
+    );
+    for (const otherVersion of [b1, b2, b3, bSwung16, bMixed16])
       await passes("two-versions-differ", {}, [a], { bars: 2, extra: { otherVersion } });
+    // Straight triplets are not swing.
+    const triplets = await other(
+      'setcpm(92/4)\nmel: note("<[g4 a4 g4@2] [e4 d4]>").s("rhodes")\ndrums: s("bd ~ sd ~, hh*12")',
+    );
+    await fails("two-versions-differ", {}, a, /share one feel/, {
+      bars: 2,
+      extra: { otherVersion: triplets },
+    });
     const same = await other(
       'setcpm(96/4)\nmel: note("<[g4 a4 g4@2] [e4 d4]>").s("piano")\ndrums: s("bd ~ sd ~")',
     );
@@ -372,6 +475,24 @@ describe("the song's melody, contrafacts and versions", () => {
       extra: { otherVersion: notSwung },
     });
     await fails("two-versions-differ", {}, a, /other version is not written yet/, { bars: 2 });
+    // A truncated 1-note or partial Version B must not falsely match a full Version A melody.
+    const oneNote = await other(
+      'setcpm(130/4)\nmel: note("<[g4 ~ ~ ~] ~ >").s("trumpet")\nbass: note("c2 g2").s("upright")\ndrums: s("hh*8")',
+    );
+    const partial = await other(
+      'setcpm(130/4)\nmel: note("<[g4 a4 ~ ~] ~ >").s("trumpet")\nbass: note("c2 g2").s("upright")\ndrums: s("hh*8")',
+    );
+    for (const truncated of [oneNote, partial])
+      await fails("two-versions-differ", {}, a, /do not play the same tune/, {
+        bars: 2,
+        extra: { otherVersion: truncated },
+      });
+    // A shorter A+B version (2 bars) beside a longer A+B+A+C version (4 bars) matches across their shared 2-bar span.
+    const longerB = await heard(
+      'setcpm(130/4)\nmel: note("<[g4 a4 g4@2] [e4 d4] [g4 a4 g4@2] [c4 d4]>").s("trumpet")\nbass: note("c2 g2").s("upright")\ndrums: s("hh*8")',
+      4,
+    ).then((n) => ({ id: "b" as const, n }));
+    await passes("two-versions-differ", {}, [a], { bars: 2, extra: { otherVersion: longerB } });
   });
   test("same-tune-two-ways: one tune, two idioms in one piece (A2.L06)", async () => {
     const p = { a: { bars: [1, 2] }, b: { bars: [3, 4] } };
@@ -380,6 +501,16 @@ describe("the song's melody, contrafacts and versions", () => {
       'mel: note("<[g4 a4 g4@2] [e4 d4] [g5 a5 g5@2] [e5 d5]>").s("<piano!2 vibes!2>")\ndrums: s("<[bd ~ sd ~]!2 hh*8!2>")',
       'mel: note("<[g4 a4 g4@2] [e4 d4] [c5 d5 c5@2] [a4 g4]>").s("<piano!2 rhodes!2>")\ndrums: s("<[bd ~ sd ~]!2 [bd sd bd sd]!2>")',
     ]);
+    // With `moving: true`, 2-bar sections check their own 2 bars (not a hardcoded 4-bar window).
+    await passes("same-tune-two-ways", { ...p, moving: true }, [
+      'mel: note("<[g4 a4 g4@2] [e4 d4] [g4 a4 g4@2] [e4 d4]>").s("<piano!2 trumpet!2>")\ndrums: s("<[bd ~ sd ~]!2 [bd*2 [~ bd] sd ~]!2>")',
+    ]);
+    await fails(
+      "same-tune-two-ways",
+      { ...p, moving: true },
+      'mel: note("<[g4 a4 g4@2] ~ [g4 a4 g4@2] ~>").s("<piano!2 trumpet!2>")\ndrums: s("<[bd ~ sd ~]!2 [bd*2 [~ bd] sd ~]!2>")',
+      /so both halves have a tune/,
+    );
     await fails(
       "same-tune-two-ways",
       p,
@@ -461,6 +592,47 @@ describe("rhythm", () => {
     // The whole line moved late is still no copy, whatever its chords.
     await fails("displaced-copy", {}, `${clav}.late(.125)`, /no figure comes back moved/, { bars: 4 });
   });
+  test("displaced-copy: moving a later copy earlier does not match backward as later", async () => {
+    const riff = 'const riff = note("<[c4 e4 g4 ~ ~ bb4 ~ ~] [a4 ~ ~ c5 a4 ~ f4 ~]>")';
+    await passes(
+      "displaced-copy",
+      { track: "keys", by: [[1, 8]], min: 1 },
+      [`${riff}\nkeys: arrange([2, riff], [2, riff.late(1/8)]).s("clav")`],
+      { bars: 4 },
+    );
+    await fails(
+      "displaced-copy",
+      { track: "keys", by: [[1, 8]], min: 1 },
+      `${riff}\nkeys: arrange([2, riff], [2, riff.early(1/8)]).s("clav")`,
+      /no figure comes back moved/,
+      { bars: 4 },
+    );
+  });
+  test("displaced-copy: backward (.early()) displacements pass when direction is open or negative", async () => {
+    const clav = 'clav: chord("<Dm7 Dm7 Gm7 Gm7>").voicing().struct("[x ~ x ~ ~ x ~ ~]")';
+    await passes(
+      "displaced-copy",
+      {},
+      [
+        'mel: note("~ c4 e4 g4").early("<0 .125>")',
+        'mel: note("c4 e4 g4 ~").early("<0 0 .125 .125>")',
+        'mel: note("<[~ c4 e4 g4] [c4 e4 g4 ~]>")',
+        `${clav}.early("<0 0 .125 .125>")`,
+      ],
+      { bars: 4 },
+    );
+    await passes(
+      "displaced-copy",
+      { track: "mel", by: [[-1, 8]], min: 1 },
+      ['mel: note("c4 e4 g4 ~").early("<0 0 .125 .125>")'],
+      { bars: 4 },
+    );
+    // Moving the whole line early has no unshifted original to be a copy of.
+    await fails("displaced-copy", {}, 'mel: note("c4 e4 g4 ~").early(1/8)', /no figure comes back moved/, {
+      bars: 4,
+    });
+    await fails("displaced-copy", {}, `${clav}.early(1/8)`, /no figure comes back moved/, { bars: 4 });
+  });
   test("metric-weight: the accents follow the beat's strong places (R1.L01)", async () => {
     const p = { track: "hh" };
     await passes(
@@ -497,6 +669,22 @@ describe("rhythm", () => {
     );
     await fails("grouping-accents", p, 'drums: s("[bd ~ ~ bd ~ bd ~], hh*7")', /in 0% of the bars/, o);
     await fails("grouping-accents", p, 'drums: s("bd*7")', /in 0% of the bars/, o);
+  });
+  test("R2.L02 hears the bass and drum accents separately, leaving a clav pickup free", async () => {
+    const o = { meter: "7/8" as MeterId, bars: 2, key: null };
+    const p = { track: "@drums", groups: ["2", "2", "3"], withBass: true };
+    const drum = 'drums: s("bd@2 sd@2 bd@3")';
+    const bass = 'bass: note("a1@2 e2@2 g2@3").s("fingerbass")';
+    await passes("grouping-accents", p, [`${drum}\n${bass}\nkeys: note("~ ~ ~ ~ ~ ~ c5").s("clav")`], o);
+    await fails("grouping-accents", p, drum, /bass/, o);
+    await fails(
+      "grouping-accents",
+      p,
+      `${drum}\nbass: note("<[a1@2 e2@2 g2@3] [a1@2 e2@2 g2@2 a1]>").s("fingerbass")`,
+      /bass in bar 2.*eighth 7/,
+      o,
+    );
+    await fails("grouping-accents", p, `${bass}\ndrums: s("bd ~ ~ sd ~ bd ~")`, /drums.*Eighth 3/, o);
   });
   test("regrouped: 3+3 in some bars, 2+2+2 in others (R2.L03)", async () => {
     const o = { meter: "3/4" as MeterId, bars: 2, key: null };
@@ -663,6 +851,28 @@ describe("chord-scales and tensions", () => {
       `${ch}\nmel: note("<[bb4 bb4] [ab4 ab4] [f5 f5] [c#5 c#5]>")`,
       /is not in the scale over/,
     );
+    // Key- and next-chord-aware jazz chord scales: Aeolian on vi, Phrygian on iii, melodic minor on m6,
+    // Phrygian dominant / altered on V7 → im7, and Lydian dominant on V7/V → V7.
+    await passes(
+      "chord-scale-fit",
+      {},
+      [
+        'chords: chord("<Am7 Em7 Cm6 C^7>").voicing()\nmel: note("<[f5 e5] [f5 c5] [b4 a4] [g4 e4]>")',
+        'chords: chord("<G7 Cm7 D7 G7>").voicing()\nmel: note("<[ab4 eb5] [g4 d5] [g#4 c5] [f4 b4]>")',
+      ],
+      { key: { tonic: "C", mode: "major" } },
+    );
+    // Harmonic minor and melodic minor keys treat i/iv/v as minor-key degrees (not major-key degrees).
+    const cm7 = parseChordSymbol("Cm7");
+    const fm7 = parseChordSymbol("Fm7");
+    const gm7 = parseChordSymbol("Gm7");
+    if (!cm7 || !fm7 || !gm7) throw new Error("expected parsed chords");
+    for (const mode of ["minor", "harmonic minor", "melodic minor"] as const) {
+      const k: KeySpec = { tonic: "C", mode };
+      expect(scalesFor(cm7, k, null)).toContain("aeolian");
+      expect(scalesFor(fm7, k, null)).toContain("aeolian");
+      expect(scalesFor(gm7, k, null)).toContain("phrygian");
+    }
   });
   test("tensions-used: the tune lands on the 9th or 13th (J2.L03, AC2)", async () => {
     const p = { tensions: ["9", "13"] };
@@ -674,6 +884,36 @@ describe("chord-scales and tensions", () => {
     await fails("tensions-used", p, `${ch}\nmel: note("<f5 f5 e5 e5>")`, /never lands on the 9 or 13/);
     // The 9th as a short passing note off the beat is not a landing.
     await fails("tensions-used", p, `${ch}\nmel: note("<[f5 ~ ~ ~ ~ e5 f5 ~] f5 g5 g5>")`, /never lands/);
+    // Avoid notes (F over C^7, C over G7), out-of-scale b5 (Eb over Am7), and plain chord tones (A over C6)
+    // are never credited as tensions.
+    await fails(
+      "tensions-used",
+      { tensions: ["11"], min: 2 },
+      'chords: chord("<C^7 G7 C^7 G7>").voicing()\nmel: note("<f5 c5 f5 c5>")',
+      /never lands/,
+    );
+    await fails(
+      "tensions-used",
+      { tensions: ["#11"], min: 2 },
+      'chords: chord("<Am7 Am7 Am7 Am7>").voicing()\nmel: note("<eb5 eb5 eb5 eb5>")',
+      /never lands/,
+    );
+    await fails(
+      "tensions-used",
+      { tensions: ["13"], min: 2 },
+      'chords: chord("<C6 C6 C6 C6>").voicing()\nmel: note("<a5 a5 a5 a5>")',
+      /never lands/,
+    );
+    // Valid tensions over extended chords, add9, and sus2 ARE credited as tensions (and pass allowed-tensions).
+    await passes("tensions-used", { tensions: ["9", "11", "13"], min: 2 }, [
+      'chords: chord("<Cadd9 Cadd9 Cadd9 Cadd9>").voicing()\nmel: note("<d5 a5 d5 a5>")',
+      'chords: chord("<C2 C2 C2 C2>").voicing()\nmel: note("<f5 a5 f5 a5>")',
+      'chords: chord("<D^9 Em11 F#m7 Bm9>").voicing()\nmel: note("<e5 a4 c#5 c#5>")',
+    ]);
+    await passes("allowed-tensions", { minRatio: 1 }, [
+      'chords: chord("<Cadd9 Cadd9 Cadd9 Cadd9>").voicing()\nmel: note("<d5 a5 f#5 e5>")',
+      'chords: chord("<C2 C2 C2 C2>").voicing()\nmel: note("<f5 a5 g5 d5>")',
+    ]);
   });
   test("extended-share: 9ths, 11ths and 13ths, from the symbol or the hand voicing over the bass (AC2)", async () => {
     await passes("extended-share", {}, [
@@ -784,6 +1024,22 @@ describe("sound and arrangement", () => {
       o,
     );
   });
+  test("the last chorus balances all three layers at the same time, with room for an accent", async () => {
+    const fn = "level-balance";
+    const p = { louder: "mel", quieter: "chords", background: "pad" };
+    const mix = (pad: string, lead = "c4 g4 a4 g4") =>
+      `mel: note("${lead}").gain(.8)\nchords: note("[c3,e3,g3]").gain(.4)\npad: ${pad}`;
+    await passes(fn, p, [
+      mix('note("[e3,g3]").gain(.2)', "~ g4 a4 g4"),
+      mix('note("g3*4").gain(".2 .2 .5 .2")'),
+      mix('note("g3").gain(.5).postgain(.5)'),
+    ]);
+    const balance = await fails(fn, p, mix('note("g3").gain(.8)'), /pad.*above.*chords/);
+    expect(balance.where).toMatchObject({ track: "pad", bar: 1 });
+    await fails(fn, p, mix('note("g3*4").gain(".2 .5 .2 .5")'), /pad.*above/);
+    await fails(fn, p, mix('note("g3").gain(.01)'), /nothing plays.*pad/);
+    await fails(fn, p, mix('note("~ ~ g3 g3").gain(.2)', "c4 e4 ~ ~"), /play together/);
+  });
 });
 
 describe("control-set: anyOf, below and the controls that silence another (A1.L01–L07, AC1; carry f4)", () => {
@@ -802,6 +1058,14 @@ describe("control-set: anyOf, below and the controls that silence another (A1.L0
     ],
   };
   const o = { bars: 1, key: null };
+  test("a successful sound choice reports only controls that actually sound", async () => {
+    const code =
+      'a: note("c3").s("sawtooth").lpf(600).lpenv(4).distort(.8).phaser(2).phaserdepth(0)\nb: note("g3").s("piano").room(.5).roomsize(6)';
+    const n = await heard(code, 1);
+    const [row] = runRubric([rule("control-set", A1)], n, { code, params: {}, meter: "4/4", bars: 1 });
+    expect(row?.ok).toBe(true);
+    expect(row?.diag?.params.matches).toBe("lpenv,distort,roomsize");
+  });
   test("any one A1 control set where you hear it", async () => {
     await passes(
       "control-set",
@@ -818,6 +1082,17 @@ describe("control-set: anyOf, below and the controls that silence another (A1.L0
       ],
       o,
     );
+  });
+  test("a sweep with depth moves at the default speed unless the learner stops it", async () => {
+    const move = {
+      anyOf: [
+        { control: "lprate", above: 0 },
+        { control: "lpdepth", above: 0 },
+      ],
+    };
+    const pad = 'a: note("c3").s("sawtooth").lpf(800)';
+    await passes("control-set", move, [`${pad}.lpdepth(.6)`, `${pad}.lpdepth(.6).lprate(.5)`], o);
+    await fails("control-set", move, `${pad}.lpdepth(.6).lprate(0)`, /zero speed/, o);
   });
   test("a control at its neutral value, or silenced by another, does not count", async () => {
     await fails(
@@ -871,6 +1146,120 @@ describe("control-set: anyOf, below and the controls that silence another (A1.L0
     await passes("control-set", p, ['a: note("c3").s("sawtooth").crush(4)', 'a: note("c3").crush(6)'], o);
     await fails("control-set", p, 'a: note("c3").s("sawtooth").crush(16)', /changes nothing you can hear/, o);
   });
+  test("FM-capable sounds, drive/wtrate silencers, and learner-facing default call names", async () => {
+    const fm = { control: "fmi", above: 0.5 };
+    await passes(
+      "control-set",
+      fm,
+      [
+        'a: note("c3").s("sin").fm(2)',
+        'a: note("c3").s("sqr").fm(2)',
+        'a: note("c3").s("tri").fm(2)',
+        'a: note("c3").s("user").fm(2)',
+        'a: note("c3").s("wt_morph").fm(2)',
+      ],
+      o,
+    );
+    await fails("control-set", fm, 'a: note("c3").s("sbd").fm(2)', /\.fm\(\).*no FM modulation/, o);
+    await fails("control-set", fm, 'a: note("c3").s("sawtooth")', /has `\.fm\(\)` yet/, o);
+    await fails(
+      "control-set",
+      { control: "cutoff", above: 0 },
+      'a: note("c3").s("sawtooth")',
+      /\.lpf\(\)/,
+      o,
+    );
+    await fails(
+      "control-set",
+      { control: "hcutoff", above: 0 },
+      'a: note("c3").s("sawtooth")',
+      /\.hpf\(\)/,
+      o,
+    );
+    await fails(
+      "control-set",
+      { control: "resonance", above: 1 },
+      'a: note("c3").s("sawtooth")',
+      /\.lpq\(\)/,
+      o,
+    );
+    await fails(
+      "control-set",
+      { control: "phaserrate", above: 0 },
+      'a: note("c3").s("sawtooth")',
+      /\.phaser\(\)/,
+      o,
+    );
+    const drv = { control: "drive", above: 0 };
+    await passes("control-set", drv, ['a: note("c3").s("sawtooth").lpf(800).ftype("ladder").drive(.5)'], o);
+    await fails("control-set", drv, 'a: note("c3").s("sawtooth").drive(.5)', /no filter for it to drive/, o);
+    await fails("control-set", drv, 'a: note("c3").s("sawtooth").lpf(800).drive(.5)', /ftype\("ladder"\)/, o);
+    const wt = { control: "wtrate", above: 0 };
+    await passes(
+      "control-set",
+      wt,
+      ['a: note("c3").s("wt_morph").wtrate(1)', 'a: note("c3").s("wt_morph").wtrate(1).wtdepth(1)'],
+      o,
+    );
+    await fails("control-set", wt, 'a: note("c3").s("sawtooth").wtrate(1)', /wt_\*/, o);
+    await fails("control-set", wt, 'a: note("c3").s("wt_morph").wtrate(1).wtdepth(0)', /no depth/, o);
+  });
+  test("chord-scale-fit and tensions-used grade melody notes during comping gaps via governingSlot", async () => {
+    const gapCode = [
+      'chords: chord("<Dm7 G7 C^7 C^7>").voicing().struct("x ~ ~ ~").s("rhodes")',
+      'mel: note("<[~ e4 ~ a4] [~ a4 ~ e5] [~ d5 ~ a4] [~ d5 ~ g4]>").s("piano")',
+    ].join("\n");
+    await passes("chord-scale-fit", { minRatio: 0.8 }, [gapCode], {
+      bars: 4,
+      key: { tonic: "C", mode: "major" },
+    });
+    await passes("tensions-used", { tensions: ["9", "13"], min: 2 }, [gapCode], {
+      bars: 4,
+      key: { tonic: "C", mode: "major" },
+    });
+  });
+  test("interlock pitched:true resolves @bass into concrete tracks instead of writing byTrack['@bass']", async () => {
+    // Drum hits on bass are filtered out by pitched:true on the concrete `bass` track (not written to byTrack["@bass"]).
+    const onlyDrumsAfterOne = [
+      'bass: stack(note("c2 ~ ~ ~ ~ ~ ~ ~").s("fingerbass"), s("~ ~ bd ~ ~ bd ~ ~"))',
+      'keys: note("~ c4 ~ ~ ~ ~ c4 ~").s("clav")',
+      'gtr: note("~ ~ ~ g3 ~ ~ ~ g3").s("guitar")',
+    ].join("\n");
+    await fails(
+      "interlock",
+      { tracks: ["@bass", "keys", "gtr"], pitched: true, minOwn: 2, minCover: 6 },
+      onlyDrumsAfterOne,
+      /the bass has 0 places/,
+      { bars: 8 },
+    );
+    const pitchedBass = [
+      'bass: stack(note("c2 ~ c2 ~ ~ c2 ~ ~").s("fingerbass"), s("~ bd ~ ~ ~ ~ ~ ~"))',
+      'keys: note("~ c4 ~ ~ ~ ~ c4 ~").s("clav")',
+      'gtr: note("~ ~ ~ g3 ~ ~ ~ g3").s("guitar")',
+    ].join("\n");
+    await passes(
+      "interlock",
+      { tracks: ["@bass", "keys", "gtr"], pitched: true, minOwn: 2, minCover: 6 },
+      [pitchedBass],
+      { bars: 8 },
+    );
+    // Missing pitched bass in bar 1 humanizes @bass and strips @ from where.track.
+    const noPitchedBass = [
+      'bass: s("bd ~ bd ~")',
+      'keys: note("~ c4 ~ ~ ~ ~ c4 ~").s("clav")',
+      'gtr: note("~ ~ ~ g3 ~ ~ ~ g3").s("guitar")',
+    ].join("\n");
+    const r = await run(
+      "interlock",
+      { tracks: ["@bass", "keys", "gtr"], pitched: true, minOwn: 2, minCover: 6 },
+      noPitchedBass,
+      { bars: 8 },
+    );
+    expect(r.ok).toBe(false);
+    expect(r.detail).not.toContain("@bass");
+    expect(r.detail).toContain("the bass");
+    expect(r.where?.track).toBe("bass");
+  });
 });
 
 describe("carry f4: effect rules for the A1.L01, A1.L03 and A1.L04 Makes (proposed to author:A1a)", () => {
@@ -910,4 +1299,64 @@ describe("carry f4: effect rules for the A1.L01, A1.L03 and A1.L04 Makes (propos
       const w = await run("control-set", p, WRONG[id] as string, { bars: 2, key: null });
       expect([id, "right method, no effect", w.ok]).toEqual([id, "right method, no effect", false]);
     });
+});
+
+describe("pickup-bar where.bar via locAt and layeredBalance track normalization", () => {
+  const pickup = { pickup: { units: rat(1, 1) } };
+  test("allowed-tensions, chord-scale-match, song-melody-kept and stabs report pickup-adjusted where.bar", async () => {
+    const at = await run(
+      "allowed-tensions",
+      { melody: "mel", harmony: "chords", minRatio: 1 },
+      'chords: chord("<C^7 C^7>").voicing()\nmel: note("<e4 f4>").s("piano")',
+      { bars: 2, extra: pickup },
+    );
+    expect(at.ok).toBe(false);
+    expect(at.where?.bar).toBe(1);
+
+    const cs = await run(
+      "chord-scale-fit",
+      { melody: "mel", harmony: "chords", minRatio: 1 },
+      'chords: chord("<C^7 C^7>").voicing()\nmel: note("<e4 eb4>").s("piano")',
+      { bars: 2, extra: pickup },
+    );
+    expect(cs.ok).toBe(false);
+    expect(cs.where?.bar).toBe(1);
+
+    const songMelody: SongMelodyNote[] = [
+      { onset: rat(0), dur: rat(1), midi: 60 },
+      { onset: rat(1), dur: rat(1), midi: 64 },
+    ];
+    const sm = await run(
+      "song-melody-kept",
+      { melody: "mel", minRatio: 1 },
+      'mel: note("<c4 f4>").s("piano")',
+      { bars: 2, extra: { ...pickup, songMelody } },
+    );
+    expect(sm.ok).toBe(false);
+    expect(sm.where?.bar).toBe(1);
+
+    const st = await run(
+      "stabs",
+      { track: "horns", maxDur: [1, 8], min: 1, perBars: 2 },
+      'horns: note("<[c4 ~ ~ ~ ~ ~ ~ ~] c4>").s("horns")',
+      { bars: 2, extra: pickup },
+    );
+    expect(st.ok).toBe(false);
+    expect(st.where?.bar).toBe(1);
+  });
+  test("layeredBalance strips leading @ from where.track", async () => {
+    const code = [
+      'mel: note("c5*4").s("piano").gain(0.8)',
+      'chords: chord("C^7").voicing().s("piano").gain(0.8)',
+      'pad: note("c3").s("sawtooth").gain(0.2)',
+    ].join("\n");
+    const r = await run(
+      "level-balance",
+      { louder: "@melody", quieter: "@chords", background: "pad", minDb: 3, maxDb: 9, backgroundDb: [3, 9] },
+      code,
+      { bars: 1 },
+    );
+    expect(r.ok).toBe(false);
+    expect(r.where?.track).toBe("chords");
+  });
 });

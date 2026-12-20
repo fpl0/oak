@@ -133,11 +133,13 @@ export class FakeStretchNode extends FakeNode {
   dropped = 0;
   inputTime = 0;
   interval: ((t: number) => void) | null = null;
+  intervalSec: number | null = null;
   async schedule(change: Record<string, unknown>): Promise<unknown> {
     this.schedules.push({ ...change });
     return change;
   }
-  async setUpdateInterval(_s: number, cb?: (t: number) => void): Promise<void> {
+  async setUpdateInterval(s: number, cb?: (t: number) => void): Promise<void> {
+    this.intervalSec = s;
     this.interval = cb ?? null;
   }
   async addBuffers(b: Float32Array[]): Promise<number> {

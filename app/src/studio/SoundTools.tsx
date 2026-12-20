@@ -141,7 +141,7 @@ function ListenThrough({ liveCode, applyCode }: Pick<EditorSlotProps, "liveCode"
             add();
           }}
         >
-          <label htmlFor={heardId} className="text-sm">
+          <label htmlFor={heardId} className="basis-full text-sm">
             {COMMIT_COPY.heardPrompt}
           </label>
           <input
@@ -150,7 +150,7 @@ function ListenThrough({ liveCode, applyCode }: Pick<EditorSlotProps, "liveCode"
             value={heard}
             maxLength={200}
             onChange={(e) => setHeard(e.target.value)}
-            className="h-8 min-w-0 flex-1 rounded-control border border-control-border bg-control px-2 text-sm text-text"
+            className="h-8 min-w-[10rem] flex-1 rounded-control border border-control-border bg-control px-2 text-sm text-text"
             data-testid="heard-field"
           />
           <Button type="submit" size="sm" disabled={heard.trim() === ""}>

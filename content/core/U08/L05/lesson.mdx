@@ -1,27 +1,27 @@
 {/* U08.L05 Bass Dictation & Tone: prose only, one <Step> per step of lesson.ts. Code lives in lesson.ts. */}
 
 <Step id="S1">
-Four lessons gave your bass its notes and its rhythm. Two things remain: hearing a bass line well enough to write it down, and choosing what it sounds like. First, one bass line under the doo-wop loop, played three ways.
+Listen for the start and the tail of each bass note in this doo-wop loop.
 
 <Example id="hook" views="code,roll" autoplay />
 
-<OnPass>`ebass` is picked and clear, `fingerbass` rounder, its notes starting softer, and the synth bass buzzes with an edge the other two lack. Same notes, three timbres: the bass's tone colours the whole loop.</OnPass>
+<OnPass>Compare the pluck of the electric bass, the rounder fingered bass and the buzz of the synth bass. They all play the same notes with the same brightness. What changed in how you heard the rhythm?</OnPass>
 </Step>
 
 <Step id="S2">
-This is how bass players learn songs: by ear, a bar at a time. The chords are written, so you already know each bar's root; listen for the note after it.
+Sing the first note in each bar. Then sing the second and check which way the line moves. In C major, `0` is C. Count backwards for notes below it.
 
 <Editor exercise="take-the-bass-down" />
 
-<OnPass>C G, F C, A E, G D: each bar's root on beat 1, then its 5th on beat 3, below the root in bar 1 and above it after that, so the line stays low. You heard a bass line and wrote it down.</OnPass>
+<OnPass>C G, F C, A E, G D. Each bar starts on the root and moves to the chord’s 5th. In the first bar, G lies below C. In `C2:major` that G1 is `-3`. In the other bars the bass climbs.</OnPass>
 </Step>
 
 <Step id="S3">
-No code and no chords to read this time: only the bass degree under each chord.
+Listen for the lowest note under each chord. The bass may play a third or fifth instead of the root. Sing it against home.
 
 <EarDrill family="fam.har.bass" level={4} trials={4} />
 
-<OnPass>The bass degree first, then everything else: that is the start of every transcription you will do.</OnPass>
+<OnPass>Try the same approach on a song you know. If the tune is easier to catch, start there and come back to the bass.</OnPass>
 </Step>
 
 <Step id="S4">
@@ -33,15 +33,15 @@ Singing a bass line is how you remember it away from the keyboard.
 </Step>
 
 <Step id="S5">
-The same notes can sit warm and low under the chords or buzz on top of them. Two new sounds today, and one number to turn.
+Keep the notes still and compare two bass sounds. Choose one and try its low-pass filter, `.lpf()`. It lets low frequencies through and softens the highs. Listen for the bright edge at the start of each note as you change the number.
 
 <Editor exercise="choose-the-tone" />
 
-<OnPass>A lower number in `.lpf()` makes the bass darker and rounder; a higher one lets more of the buzz through. Under piano chords, somewhere from 400 to 800 usually sits right.</OnPass>
+<OnPass>Lowering the number in `.lpf()` takes out more of the high frequencies. Turn it back up until the start of each bass note is as clear as you want it to be.</OnPass>
 </Step>
 
 <Step id="S6">
-Everything from this unit goes on one loop: roots on the one, 5ths and octaves, approach notes, a rhythm that locks with the kick, and a tone you chose. This loop starts away from home, vi IV I V, so it is the bass that tells the ear which chord each bar stands on. It plays twice in the quiet part of your song, before the last loud part: first under Oak's drums and held chords alone, then with Oak's tune on top.
+Listen for the first bass note arriving under the wrong chord. After you realign the roots, try two sounds. Your loop plays twice in the quiet part of the song. Can you still hear the bass clearly when the tune comes in?
 
 <Make exercise="your-bass-your-tone" />
 

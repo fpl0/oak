@@ -14,7 +14,7 @@
 // The corrections-pass standard (AUTHORING §20.2):
 // - every required rule checks what is HEARD: S4 and the Make read the effective level of each note
 //   (gain × velocity × postgain) with `level-balance`: the chords sit 3 to 18 dB under the tune where the two
-//   sound together. A part more than 24 dB under the loudest one is left out by the grader, so chords turned
+//   sound together. The Make also asks for the pad beneath both. A masked part is left out, so chords turned
 //   down to nothing are "not heard", never "under the tune". Pan, room and compression are heard and free: they
 //   are never counted as level (compression does change loudness; the brief asks for levels by `.gain()`).
 // - each pins WRONG answers that use the right function (the chords halved once, which only makes them level with
@@ -38,10 +38,10 @@ const ladder = (nudge: string, pointer: string, partial: string): HintLadder => 
 /** The A2 loop's bass: the roots of Am F C G, low. */
 const bass = (tail = "") => `bass: note("<a1 f1 c2 g1>").s("sawtooth").lpf(400)${tail}`;
 const BASS = bass();
-/** Am F C G as close triads that move by the shortest way (A C E, F A C, C E G, G B D), from C3 to E4. */
+/** Am F C G as root-position close triads (A C E, F A C, C E G, G B D), from C3 to E4. */
 const CHORD_DEGREES = "<[0,2,4] [-2,0,2] [-5,-3,-1] [-1,1,3]>";
 const chords = (tail: string) => `chords: n("${CHORD_DEGREES}").scale("A3:minor").s("piano")${tail}`;
-/** A held pad above the chords: the root and 5th of each chord (A E | F C | C G | G D), A4 to D5. */
+/** A held pad above the chords: the root and 5th of each chord (A E | F C | C G | G D), C4 to E5. */
 const PAD_DEGREES = "<[0,4] [-2,2] [-5,-1] [-1,3]>";
 const pad = (tail: string) => `pad: n("${PAD_DEGREES}").scale("A4:minor").s("strings")${tail}`;
 /** E C A | C A | E C E | B G: every note on a beat is in its chord. */
@@ -53,6 +53,8 @@ const COMP = '.compressor("-20:4:10:.002:.1")';
 
 /** The A2 loop unbalanced: the chords and the pad over the tune, everything in the middle. */
 const UNBALANCED = code(bass(".gain(.8)"), chords(".gain(.8)"), pad(".gain(.6)"), tune(".gain(.3)"));
+/** Listen to gain before any stereo placement, room or compression. */
+const BALANCED = code(bass(".gain(.8)"), chords(".gain(.35)"), pad(".gain(.2)"), tune(".gain(.6)"));
 /** Mixed: the tune on top and compressed, the chords under it a little left, the pad under them, right and back. */
 const MIXED = code(
   bass(".gain(.8)"),
@@ -72,7 +74,7 @@ const ON_TOP_STARTER = code(BASS, chords(".gain(⟪.8⟫)"), tune(".gain(.4)"));
 const onTop = (chordsTail: string, tuneTail = ".gain(.4)") => code(BASS, chords(chordsTail), tune(tuneTail));
 const ON_TOP_SOLUTION = onTop(".gain(.2)");
 
-/** The one rule of S4 and of the Make: the chords under the tune, still heard. */
+/** S4 balances two parts. The Make builds on that sound with a third layer. */
 const TUNE_ON_TOP: RubricRule = {
   id: "tune-on-top",
   label: "The tune on top: the chords 3 to 18 dB under it where both play, still heard",
@@ -85,11 +87,19 @@ const TUNE_ON_TOP: RubricRule = {
 
 /** S5: the tune with loud notes on beats 1 and 3 and soft ones on 2 and 4 (about 9.5 dB apart). */
 const UNEVEN = '.gain("[.9 .3]*2")';
-const RAW = code(tune(UNEVEN));
-const SQUEEZED = code(tune(`${UNEVEN}${COMP}`));
+// Every beat must sound. Match pitch inside each pair so only the dynamics differ.
+const pairedNotes =
+  'mel: note("<[e5 e5 c5 c5] [a4 a4 c5 c5] [e5 e5 g5 g5] [d5 d5 b4 b4]>").s("square").lpf(2000)';
+const RAW = code(pairedNotes + UNEVEN);
+const SQUEEZED = code(pairedNotes + UNEVEN + COMP);
 
-/** S6: the bass far too loud for its place: 10.5 dB over the tune, every other part turned down. */
-const BASS_TOO_LOUD = code(bass(".gain(1)"), chords(".gain(.15)"), pad(".gain(.1)"), tune(".gain(.3)"));
+/** S6: compare the same four bars twice, changing only bass gain (+15.6 dB). */
+const BASS_TOO_LOUD = code(
+  bass('.gain("<.15 .15 .15 .15 .9 .9 .9 .9>")'),
+  chords(".gain(.15)"),
+  pad(".gain(.1)"),
+  tune(".gain(.3)"),
+);
 
 /** The Make: every part at the same level, everything in the middle. */
 const LEVEL = code(bass(".gain(.5)"), chords(".gain(.5)"), pad(".gain(.5)"), tune(".gain(.5)"));
@@ -112,17 +122,17 @@ const backChords = (pattern: string, gain: string) =>
 const BACK_BASS = 'bass: note("a1 ~ a1 [~ a1]").s("sawtooth").lpf(400).gain(.6)';
 const depth = (chordsLine: string, bassLine = BACK_BASS, melLine = front()) =>
   code(bassLine, chordsLine, melLine);
-const DEPTH_STARTER = depth(backChords(BACK_CHORDS, "⟪.25⟫"));
+const DEPTH_STARTER = depth(backChords(BACK_CHORDS, ".25"));
 /** Bar 8: the chords twice as loud, 6 dB up, then back. */
 const DEPTH_SOLUTION = depth(backChords(BACK_CHORDS, '"<.25 .25 .25 .25 .25 .25 .25 .5>"'));
 
 const NONE = { roll: false, staff: false, keyboard: false } as const;
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
-const DRUMS = { band: "band.aeolian-4bar", tracks: ["drums"] } as const;
+const DRUMS = { band: "band.aeolian-4bar", tracks: ["drums"], feel: "straight" } as const;
 
 export default defineLesson({
   id: "A2.L05",
-  version: 5,
+  version: 10,
   title: "Mix & Dynamics",
   objective: "I can balance a mix: the tune on top, every part with its own level, side and room.",
   key: { tonic: "A", mode: "minor" },
@@ -148,24 +158,19 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "stacked-then-balanced",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Both loops play the same notes on the same sounds. Listen for the loop where you can follow the tune without searching for it.",
+          "Follow the high tune through three takes. Can you sing it above the chords? If you have stereo, listen for a change in where the piano and strings sit.",
         skills: [{ skill: "D10", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Hum the opening of the tune. Which pass first brought it forward? Check the gain of the tune and the instruments around it.",
         items: [
-          {
-            code: UNBALANCED,
-            caption: "Loop 1: every part from the middle.",
-            bars: 4,
-          },
-          {
-            code: MIXED,
-            caption: "Loop 2: the same notes. With headphones, listen for the side each part comes from.",
-            bars: 4,
-          },
+          { code: UNBALANCED, caption: "Everything starts in the centre.", bars: 2 },
+          { code: BALANCED, caption: "Only the levels change.", bars: 2 },
+          { code: MIXED, caption: "The piano moves a little left and the strings a little right.", bars: 2 },
         ],
       },
     },
@@ -206,14 +211,14 @@ export default defineLesson({
       exercise: {
         kind: "run-investigate",
         id: "levels-and-sides",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Loudness is counted in decibels (dB): halve a part's `.gain()` and it drops 6 dB. `.pan()` places a part between left (0) and right (1). Listen with headphones to the four bars of chords. Answer two questions: how many dB quieter bars 3 and 4 are, and which bars come from the left.",
+          'Halving `.gain()` lowers the signal level by about 6 decibels (dB). Compare the first two bars with the last two. For the stereo position, listen or read `.pan("<0 1>")`. Each value lasts a bar. 0 puts the sound on the left and 1 on the right.',
         skills: [{ skill: "D10", w: 1 }],
         feedbackText: {
           "investigate.wrong":
-            "Not quite. Count the halvings from the level of bars 1 and 2 down to bars 3 and 4, 6 dB for each. Then listen with headphones for the ear each bar arrives in.",
+            "Count the halvings from .8 to .2. Allow 6 dB for each. Follow the pan values over four bars, returning to the first value when you reach the end.",
         },
         hints: ladder(
           "Count the halvings from .8 down to .2, one at a time. How many are there?",
@@ -231,7 +236,7 @@ export default defineLesson({
           },
           {
             q: "choice",
-            prompt: "Which bars come from the left?",
+            prompt: "Which bars are panned to the left?",
             options: [
               { id: "odd", label: "Bars 1 and 3" },
               { id: "even", label: "Bars 2 and 4" },
@@ -270,7 +275,7 @@ export default defineLesson({
         version: 1,
         role: "check",
         prompt:
-          "The chords cover the tune. Change the `.gain()` levels so the chords sit 3 to 18 dB under the tune: quieter than it, still clearly heard. Panning does not count. Done when the tune leads and the chords are still there under it.",
+          "The chords cover the tune. Change the `.gain()` number on the chords line so they sit 3 to 18 dB under the tune, quieter than it, still clearly heard. Panning does not count. Done when the tune leads and the chords are still there under it.",
         skills: [{ skill: "D10", w: 1 }],
         code: { starter: ON_TOP_STARTER },
         reference: { solutions: [ON_TOP_SOLUTION], bars: 4 },
@@ -349,10 +354,10 @@ export default defineLesson({
       exercise: {
         kind: "identify",
         id: "which-sits-steadier",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen to card A and card B: the tune with loud notes on beats 1 and 3 and soft ones on 2 and 4. One card adds `.compressor()`. Pick the card where the loud and soft notes are closer in level, so the line sits steadier.",
+          "The tune repeats each note twice. Listen to the change in level within each pair. One card adds `.compressor()`. Which card brings the two levels closer together?",
         skills: [{ skill: "D10", w: 1 }],
         hints: ladder(
           "Listen to the jump between beat 1 and beat 2 in each card.",
@@ -365,14 +370,14 @@ export default defineLesson({
           ui: "choice",
           layout: "audio-cards",
           options: [
-            { id: "raw", label: "Card A", audio: RAW },
-            { id: "squeezed", label: "Card B", audio: SQUEEZED },
+            { id: "raw", label: "Card A", audio: RAW, audioBars: 4 },
+            { id: "squeezed", label: "Card B", audio: SQUEEZED, audioBars: 4 },
           ],
         },
         correct: { choice: ["squeezed"] },
         feedbackText: {
           "id.wrong":
-            "Card A is the tune as written: its loud notes jump out over the soft ones. In card B the loud notes are turned down as they play, so the two levels sit closer.",
+            "Not that card. Play the first two notes of each card again and listen to the jump in loudness between the first note and its repeat.",
         },
         tests: [
           { name: "the steadier card", response: { answer: { choice: ["squeezed"] } }, expect: "pass" },
@@ -388,20 +393,22 @@ export default defineLesson({
     {
       id: "S6",
       kind: "ear",
-      title: "What is too loud?",
+      title: "Which part comes forward?",
       minutes: 1.25,
       graded: true,
       ui: { panels: NONE },
       exercise: {
         kind: "identify",
         id: "what-is-too-loud",
-        version: 1,
+        reviewPart: { track: "bass", label: "The bass alone" },
+        version: 2,
         role: "check",
-        prompt: "Listen to the loop: one part plays far too loud for its place. Pick that part.",
+        prompt:
+          "Hear the same four bars twice. Only one part has its gain turned up on the repeat. Which one?",
         skills: [{ skill: "D10", w: 1 }],
         hints: [
           {
-            text: "Listen for the part you hear before anything else, the one that covers the others. Which is it?",
+            text: "Pick a line and follow its volume across the start of bar 5. Does it move towards you or stay where it was?",
           },
           {
             text: "The tune is one note at a time, high; the chords and the pad are blocks in the middle; the bass is one note a bar, low.",
@@ -409,7 +416,7 @@ export default defineLesson({
           { text: "Hear it again, slower, and listen to the bottom of the sound.", replay: { rate: 0.75 } },
           "auto",
         ],
-        stimulus: { src: "code", code: BASS_TOO_LOUD, bars: 4, showCode: false },
+        stimulus: { src: "code", code: BASS_TOO_LOUD, bars: 8, showCode: false },
         cue: { context: "none", countInBars: 0, click: false, replays: -1 },
         answer: {
           ui: "choice",
@@ -422,7 +429,7 @@ export default defineLesson({
         correct: { choice: ["bass"] },
         feedbackText: {
           "id.wrong":
-            "Not this one. The low notes, one a bar, cover everything: the bass, more than 10 dB above the tune, fills the low end and pushes the rest back.",
+            "Not that part. Compare bar 1 with bar 5 layer by layer—the low line, the middle block chords, and the top tune—to hear which one steps forward.",
         },
         srs: [{ family: "fam.snd.roles", mode: "review-if-due" }],
         tests: [
@@ -457,7 +464,7 @@ export default defineLesson({
         version: 1,
         role: "check",
         prompt:
-          "The tune changes in every bar; the chords and the bass play the same bar eight times. Make the chords step forward for one bar of the eight, louder or busier, and settle back in the next. Keep the tune and the bass as they are. Done when the chords come forward in one bar only.",
+          "The tune changes in every bar; the chords and the bass play the same bar eight times. Make the chords or the bass step forward for one bar of the eight, louder or busier, and settle back in the next. Keep the tune as it is. Done when one of those background parts comes forward in one bar only.",
         skills: [{ skill: "D10", w: 1 }],
         code: { starter: DEPTH_STARTER },
         reference: { solutions: [DEPTH_SOLUTION], bars: 8 },
@@ -486,12 +493,12 @@ export default defineLesson({
         target: { audible: true },
         feedbackText: {
           "rubric.unmet":
-            "Not yet: {label}. Listen to the chords across the eight bars: they should sound the same in seven of them and stand out in one.",
+            "Not yet: {label}. Listen to the chords and the bass across the eight bars: one of them should sound the same in seven bars and stand out in one.",
         },
         hints: ladder(
-          "Listen to the eight bars of chords. Does any bar stand out from the others?",
+          "Listen to the eight bars of chords and bass. Does any bar stand out from the others?",
           "A part comes forward when it gets louder or busier. `< >` gives a value or a pattern to each bar in turn: eight entries, one a bar.",
-          "Write the chords' `.gain()` as eight values inside `< >`, seven the same and one higher.",
+          "Write the chords' (or bass's) `.gain()` as eight values inside `< >`, seven the same and one higher.",
         ),
         tests: [
           { name: "reference", response: { code: DEPTH_SOLUTION }, expect: "pass" },
@@ -570,24 +577,27 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "mix-it",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Every part plays at `.gain(.5)` from the middle. Mix it: set the chords 3 to 18 dB under the tune, still heard. Then put the pad under the chords, give the chords a side with `.pan()`, and add room where it helps. It plays your song's last chorus. Done when the tune leads and the chords sit under it.",
+          "Mix the last chorus with `.gain()`. Set the piano chords 3–18 dB below the tune and the strings 1–18 dB below the chords. Aim for that balance on more than half the entries where all three play. At low volume, can you still pick out the strings? Try `.pan()` for space.",
         skills: [{ skill: "D10", w: 1 }],
         code: { starter: LEVEL },
         bars: [4, 8],
         saveAs: "sketch",
         rubric: [
-          TUNE_ON_TOP,
           {
-            id: "pad-under-chords",
-            label: "The pad 1 to 18 dB under the chords",
-            required: false,
-            skills: ["D10"],
-            rule: "custom",
-            fn: "level-balance",
-            params: { louder: "chords", quieter: "pad", minDb: 1, maxDb: 18 },
+            ...TUNE_ON_TOP,
+            label: "Three audible levels with the tune in front, chords in the middle and pad behind",
+            params: {
+              louder: "mel",
+              quieter: "chords",
+              background: "pad",
+              minDb: 3,
+              maxDb: 18,
+              backgroundMinDb: 1,
+              backgroundMaxDb: 18,
+            },
           },
           {
             id: "chords-to-a-side",
@@ -599,12 +609,11 @@ export default defineLesson({
             params: { track: "chords", anyOf: [{ control: "pan", not: 0.5 }] },
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{label}. {detail}." },
         hints: ladder(
-          "Follow the tune as it plays and listen for any part that sits on top of it. Which one is it?",
-          "Levels first: each line's `.gain()`. The chords belong a few dB under the tune; the pad a little under the chords.",
-          "Start by halving the chords' level, twice if the tune still hides. Then give the chords and the pad a side each with `.pan()`.",
+          "Focus on the short piano sounds and the long string notes. Which one competes with the tune?",
+          "Work in pairs. Set the piano against the tune, then bring the strings just below the piano. Raising one part changes the balance too.",
+          "Halving gain drops a part about 6 dB. Try halving the piano from .5 to .25. Now find a level for the pad where you can still hear its long notes.",
         ),
         tests: [
           {
@@ -613,8 +622,28 @@ export default defineLesson({
             expect: "fail",
             feedback: ["rubric.unmet"],
           },
-          { name: "minimal: the chords 6 dB down", response: { code: mixed(".gain(.25)") }, expect: "pass" },
-          { name: "the chords 12 dB down", response: { code: mixed(".gain(.12)") }, expect: "pass" },
+          {
+            name: "piano and strings a little lower each time",
+            response: { code: mixed(".gain(.25)", ".gain(.14)") },
+            expect: "pass",
+          },
+          {
+            name: "the piano sits under the tune but the pad still covers it",
+            response: { code: mixed(".gain(.25)") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "a silent pad cannot show a three-part balance",
+            response: { code: mixed(".gain(.25)", ".gain(0)") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the chords 12 dB down",
+            response: { code: mixed(".gain(.12)", ".gain(.08)") },
+            expect: "pass",
+          },
           {
             name: "the tune raised instead",
             response: { code: mixed(".gain(.5)", ".gain(.4)", ".gain(1)") },

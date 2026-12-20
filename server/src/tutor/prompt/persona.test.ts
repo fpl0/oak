@@ -101,6 +101,9 @@ describe("persona: the binding rules of contracts §10.11", () => {
       "Scale degrees first, letter names in parentheses",
       "movable-do",
       /`n` = degree minus 1/,
+      "In a seven-note scale",
+      "in 6/8, `setcpm(bpm/3)` in 9/8 and `setcpm(bpm/4)` in 12/8",
+      "Call bar 0 the pickup",
     );
     has(
       "One idea per message",

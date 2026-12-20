@@ -6,15 +6,20 @@ import type { CardData, SubjectRef } from "@oak/api";
 import { useNavigate } from "@tanstack/react-router";
 import { clsx } from "clsx";
 import { ClipboardCopy, FilePlus2, GitCompare, Lock, Play, Square, Wand2 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { isDesktopApp } from "../lib/app-update.ts";
+import { editableEditor } from "../lib/editors.ts";
 import { useSketchCreate, useTutorCardApplied } from "../lib/queries.ts";
+import { usePreview } from "../lib/use-preview.ts";
 import { currentSessionId } from "../session/store.ts";
 import { Button } from "../ui/kit/Button.tsx";
 import { toast } from "../ui/kit/Toast.tsx";
 import { type TutorSubject, tutorHostFor, useTutorContext } from "./context.ts";
 import { diffCode, diffStats } from "./diff.ts";
+import { prepareQuestion } from "./drafts.ts";
+import { InlineMarkdown } from "./Markdown.tsx";
 import type { TokenContext } from "./music-tokens.ts";
-import { previewCard, usePreview } from "./preview.ts";
+import { cardMusic, previewDraft } from "./preview.ts";
 
 const KIND_LABEL: Record<CardData["kind"], string> = {
   hint: "Hint",
@@ -41,6 +46,7 @@ export function CodeCard({
   ctx,
   applied = false,
   local = false,
+  otherStep = null,
 }: {
   card: CardData;
   subject: TutorSubject;
@@ -52,9 +58,12 @@ export function CodeCard({
    * `tutor.cardApplied`. The host still marks the change as Claude's (the version note credits it).
    */
   local?: boolean;
+  otherStep?: string | null;
 }) {
   const [showDiff, setShowDiff] = useState(false);
   const [done, setDone] = useState(applied);
+  const [listening, setListening] = useState(false);
+  const [saving, setSaving] = useState(false);
   const preview = usePreview();
   useTutorContext((s) => s.hosts);
   const host = tutorHostFor(thread);
@@ -62,10 +71,35 @@ export function CodeCard({
   const createSketch = useSketchCreate();
   const navigate = useNavigate();
   const applicable = card.apply === "applicable" && card.applyAllowed;
-  const playing = preview.cardId === card.cardId;
-  const loading = preview.loading === card.cardId;
-  const error = preview.errors[card.cardId];
-  const current = subject.code ?? null;
+  const music = cardMusic(
+    card,
+    local && subject.editor ? { meter: subject.editor.meter, key: subject.key ?? null } : undefined,
+  );
+  const playing = preview.playing === "card";
+  const mine = preview.playing === "mine";
+  const error = preview.error;
+  const current = otherStep ? null : (subject.code ?? null);
+  const editor = otherStep ? null : subject.editor;
+  const compare = !!(editor && current?.trim());
+  const meterMismatch = Boolean(host?.applyCode && !otherStep && editor && editor.meter !== music.meter);
+  const canApply = Boolean(host?.applyCode && !otherStep && !meterMismatch);
+  const audition = () => {
+    if (!editor) return;
+    const h = editableEditor(editor.slug);
+    if (!h) return toast.error("Open your editor first", "You can listen to your current draft there.");
+    void preview.toggle({
+      id: "mine",
+      name: "Tutor · your draft",
+      draft: h.recordingSource(),
+      bars: music.bars,
+      loop: true,
+    });
+  };
+  // Never keep playing an old answer over a new step or an edited score.
+  useEffect(() => {
+    if (mine) preview.stop();
+  }, [current, editor?.slug]);
+  useEffect(() => () => preview.stop(), [card.cardId, subject.stepId]);
   const ops = showDiff && current !== null ? diffCode(current, card.code) : [];
   const stats = diffStats(ops);
   const locked = card.lockedTools.map((id) => {
@@ -75,24 +109,53 @@ export function CodeCard({
   });
   const idBase = `card-${card.cardId}`;
 
-  const apply = async () => {
-    if (!host?.applyCode) return;
+  // Reporting the action is a separate write. A lost reply must never tell
+  // a learner that their editor is unchanged or encourage a duplicate sketch.
+  const markUsed = async (sketchId: string | null, toNewSketch: boolean) => {
+    setDone(true);
+    if (local) return true;
     try {
-      host.applyCode(card.code, { cardId: card.cardId, title: card.title });
-      if (!local)
-        await applyMut.mutateAsync({
-          params: { id: card.cardId },
-          body: { sketchId: host.sketchId ?? null, toNewSketch: false },
-        });
-      setDone(true);
-      toast.success("Applied", "One change in the editor. Undo with ⌘Z.");
-    } catch (e) {
-      toast.error("The card was not applied", e instanceof Error ? e.message : undefined);
+      await applyMut.mutateAsync({ params: { id: card.cardId }, body: { sketchId, toNewSketch } });
+      return true;
+    } catch {
+      toast.info(
+        toNewSketch ? "Sketch saved" : "Code added to your editor",
+        "Oak couldn’t update the tutor history. Your music is still here.",
+      );
+      return false;
     }
   };
 
-  const toNewSketch = async () => {
+  const apply = async () => {
+    if (!host?.applyCode || !canApply || saving || applyMut.isPending) return;
+    preview.stop();
     try {
+      if (!host.applyCode(card.code, { cardId: card.cardId, title: card.title })) {
+        toast.info("The editor isn’t ready", "Open your draft and try again. Your code is unchanged.");
+        return;
+      }
+    } catch (e) {
+      toast.error("The card was not applied", e instanceof Error ? e.message : undefined);
+      return;
+    }
+    if (await markUsed(host.sketchId ?? null, false))
+      toast.success("Applied", "One change in the editor. Undo with ⌘Z.");
+  };
+
+  const toNewSketch = async () => {
+    if (saving || applyMut.isPending) return;
+    setSaving(true);
+    preview.stop();
+    try {
+      const { analysisForSave } = await import("../studio/piece-read.ts");
+      const { bpm, key, meter, bars } = music;
+      const analysis = await analysisForSave(card.code, {
+        meter,
+        key,
+        bars,
+        defaultBpm: bpm,
+        keepLength: true,
+      });
       const { sketch } = await createSketch.mutateAsync({
         body: {
           title: card.title.slice(0, 120) || "Tutor card",
@@ -100,10 +163,10 @@ export function CodeCard({
           originId: card.cardId,
           sessionId: currentSessionId(),
           code: card.code,
-          bpm: null,
-          meter: null,
-          key: null,
-          analysis: null,
+          bpm,
+          meter,
+          key,
+          analysis,
           note: null,
           tutorAssisted: true,
           band: null,
@@ -111,15 +174,12 @@ export function CodeCard({
           ranOk: false,
         },
       });
-      if (!local)
-        await applyMut.mutateAsync({
-          params: { id: card.cardId },
-          body: { sketchId: sketch.id, toNewSketch: true },
-        });
-      setDone(true);
+      await markUsed(sketch.id, true);
       void navigate({ to: "/studio/$sketchId", params: { sketchId: sketch.id } });
     } catch (e) {
       toast.error("No sketch was made", e instanceof Error ? e.message : undefined);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -128,7 +188,10 @@ export function CodeCard({
       await navigator.clipboard.writeText(card.code);
       toast.success("Copied");
     } catch {
-      toast.error("Copy did not work", "Your browser refused the clipboard.");
+      toast.error(
+        "Copy did not work",
+        isDesktopApp() ? "Oak could not access the clipboard." : "Your browser refused the clipboard.",
+      );
     }
   };
 
@@ -147,10 +210,15 @@ export function CodeCard({
           </h4>
         </div>
         <span className="shrink-0 text-xs text-text-3">
-          {card.bars} {card.bars === 1 ? "bar" : "bars"}
+          {music.bars} {music.bars === 1 ? "bar" : "bars"} · {music.meter}
+          {music.bpm ? ` · ${Math.round(music.bpm)} BPM` : ""}
         </span>
       </header>
-      {card.explanation && <p className="px-3 pt-2 text-sm text-text-2">{card.explanation}</p>}
+      {card.explanation && (
+        <p className="px-3 pt-2 text-sm text-text-2">
+          <InlineMarkdown text={card.explanation} ctx={ctx} thread={thread} />
+        </p>
+      )}
       {locked.length > 0 && (
         <details className="mx-3 mt-2 rounded-control border border-accent-2/50 px-2 py-1 text-xs text-text-2">
           <summary className="flex cursor-pointer items-center gap-1">
@@ -168,46 +236,61 @@ export function CodeCard({
           </ul>
         </details>
       )}
-      {showDiff && current !== null && (
-        <p id={`${idBase}-diffsum`} className="sr-only">
-          Changes against your code: {stats.added} added, {stats.removed} removed.
+      {otherStep && (
+        <p className="px-3 py-1 text-xs text-text-3">
+          From {otherStep}. Return to that step to compare your draft.
         </p>
       )}
-      {showDiff && current !== null ? (
-        <pre
-          id={`${idBase}-diff`}
-          aria-describedby={`${idBase}-diffsum`}
-          className={clsx(
-            "m-3 max-h-64 overflow-auto rounded-control border border-border bg-bg p-2 font-mono text-[0.8125rem] leading-snug whitespace-pre-wrap",
-            !applicable && "select-none",
-          )}
-          onCopy={applicable ? undefined : (e) => e.preventDefault()}
-        >
-          {ops.map((o, i) =>
-            o.type === "same" ? (
-              <span key={i}>{o.text}</span>
-            ) : o.type === "add" ? (
-              <ins key={i} className="rounded-sm bg-accent/15 text-accent no-underline">
-                {o.text}
-              </ins>
-            ) : (
-              <del key={i} className="rounded-sm bg-issue/12 text-issue">
-                {o.text}
-              </del>
-            ),
-          )}
-        </pre>
+      {listening ? (
+        <p className="m-3 rounded-control bg-bg p-2 text-sm text-text-2">
+          {compare
+            ? "Play yours, then the example. Which sound changes first? Try one change by ear, then use Diff to check it."
+            : "Listen for the first sound. Tap where it returns, then try writing just that part."}
+        </p>
       ) : (
-        <pre
-          data-testid="card-code"
-          className={clsx(
-            "m-3 max-h-64 overflow-auto rounded-control border border-border bg-bg p-2 font-mono text-[0.8125rem] leading-snug",
-            !applicable && "select-none",
+        <>
+          {showDiff && current !== null && (
+            <p id={`${idBase}-diffsum`} className="sr-only">
+              Changes against your code: {stats.added} added, {stats.removed} removed.
+            </p>
           )}
-          onCopy={applicable ? undefined : (e) => e.preventDefault()}
-        >
-          {card.code}
-        </pre>
+          {showDiff && current !== null ? (
+            <pre
+              id={`${idBase}-diff`}
+              aria-describedby={`${idBase}-diffsum`}
+              className={clsx(
+                "m-3 max-h-64 overflow-auto rounded-control border border-border bg-bg p-2 font-mono text-[0.8125rem] leading-snug whitespace-pre-wrap",
+                !applicable && "select-none",
+              )}
+              onCopy={applicable ? undefined : (e) => e.preventDefault()}
+            >
+              {ops.map((o, i) =>
+                o.type === "same" ? (
+                  <span key={i}>{o.text}</span>
+                ) : o.type === "add" ? (
+                  <ins key={i} className="rounded-sm bg-accent/15 text-accent no-underline">
+                    {o.text}
+                  </ins>
+                ) : (
+                  <del key={i} className="rounded-sm bg-issue/12 text-issue">
+                    {o.text}
+                  </del>
+                ),
+              )}
+            </pre>
+          ) : (
+            <pre
+              data-testid="card-code"
+              className={clsx(
+                "m-3 max-h-64 overflow-auto rounded-control border border-border bg-bg p-2 font-mono text-[0.8125rem] leading-snug",
+                !applicable && "select-none",
+              )}
+              onCopy={applicable ? undefined : (e) => e.preventDefault()}
+            >
+              {card.code}
+            </pre>
+          )}
+        </>
       )}
       {error && (
         <p role="status" className="px-3 pb-2 text-sm text-issue">
@@ -218,22 +301,44 @@ export function CodeCard({
         <Button
           size="sm"
           variant={playing ? "primary" : "secondary"}
-          loading={loading}
+          aria-busy={playing && preview.loading}
           icon={
             playing ? <Square aria-hidden className="size-3.5" /> : <Play aria-hidden className="size-3.5" />
           }
           onClick={() =>
-            void previewCard({
-              cardId: card.cardId,
-              title: card.title,
-              code: card.code,
-              bars: card.bars,
-              unlocked: ctx.unlocked ?? new Set(),
+            void preview.toggle({
+              id: "card",
+              name: `Tutor card · ${card.title}`,
+              bars: music.bars,
+              draft: previewDraft(card.code, music, ctx.unlocked ?? new Set()),
+              loop: true,
             })
           }
           aria-label={playing ? `Stop preview of ${card.title}` : `Preview ${card.title}`}
         >
-          {playing ? "Stop" : "Preview"}
+          {playing ? (preview.loading ? "Cancel" : "Stop") : "Preview"}
+        </Button>
+        {compare && (
+          <Button
+            size="sm"
+            variant={mine ? "primary" : "secondary"}
+            aria-pressed={mine}
+            aria-busy={mine && preview.loading}
+            onClick={audition}
+          >
+            {mine ? (preview.loading ? "Cancel" : "Stop mine") : "Play mine"}
+          </Button>
+        )}
+        <Button
+          size="sm"
+          variant="ghost"
+          aria-pressed={listening}
+          onClick={() => {
+            setListening((v) => !v);
+            setShowDiff(false);
+          }}
+        >
+          {listening ? "Show code" : "Listen first"}
         </Button>
         <Button
           size="sm"
@@ -243,11 +348,27 @@ export function CodeCard({
           aria-controls={showDiff ? `${idBase}-diff` : undefined}
           disabled={current === null}
           title={current === null ? "There is no code on screen to compare with." : undefined}
-          onClick={() => setShowDiff((v) => !v)}
+          onClick={() => {
+            setListening(false);
+            setShowDiff((v) => !v);
+          }}
         >
           {showDiff ? "Code" : "Diff"}
         </Button>
-        {applicable ? (
+        {listening && compare && (
+          <Button
+            variant="link"
+            size="sm"
+            onClick={() =>
+              prepareQuestion(
+                "Help me hear one difference between my draft and the example. Give me a listening cue and one thing to try before you show any code.",
+              )
+            }
+          >
+            Draft a listening question
+          </Button>
+        )}
+        {applicable && !listening ? (
           <>
             <Button
               size="sm"
@@ -257,12 +378,14 @@ export function CodeCard({
             >
               Copy
             </Button>
-            {host?.applyCode && (
+            {(canApply || meterMismatch) && (
               <Button
                 size="sm"
                 variant="ghost"
                 icon={<Wand2 aria-hidden className="size-3.5" />}
-                loading={applyMut.isPending}
+                loading={applyMut.isPending && !saving}
+                disabled={saving || meterMismatch}
+                title={meterMismatch ? "Different meter — use Apply to new sketch" : undefined}
                 onClick={apply}
               >
                 {done ? "Apply again" : "Apply"}
@@ -272,19 +395,22 @@ export function CodeCard({
               size="sm"
               variant="ghost"
               icon={<FilePlus2 aria-hidden className="size-3.5" />}
-              loading={createSketch.isPending}
+              loading={saving}
+              disabled={applyMut.isPending}
               onClick={toNewSketch}
             >
               Apply to new sketch
             </Button>
           </>
         ) : (
-          <p
-            data-testid="preview-only"
-            className="flex basis-full items-center gap-1 pt-0.5 text-xs text-text-3"
-          >
-            <Lock aria-hidden className="size-3 shrink-0" /> Preview only. {previewOnlyReason(subject)}
-          </p>
+          !applicable && (
+            <p
+              data-testid="preview-only"
+              className="flex basis-full items-center gap-1 pt-0.5 text-xs text-text-3"
+            >
+              <Lock aria-hidden className="size-3 shrink-0" /> Preview only. {previewOnlyReason(subject)}
+            </p>
+          )
         )}
       </div>
     </section>

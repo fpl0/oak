@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { lintOak } from "@oak/grader";
 import { evalHeadless } from "@oak/grader/testing";
 import { toolbox } from "../../../content/toolbox.ts";
+import { shownToolLabel } from "./label.ts";
 import {
   courseSort,
   demoBars,
@@ -44,6 +45,25 @@ describe("grouping", () => {
     expect(code?.unlocked).toBe(toolbox.filter((t) => t.kind === "tool" && unlocked.has(t.id)).length);
     const firstLocked = code?.tools.findIndex((t) => !unlocked.has(t.id)) ?? -1;
     expect(code?.tools.slice(firstLocked).every((t) => !unlocked.has(t.id))).toBe(true);
+  });
+
+  test("search by audible intent, code spelling or any visible card name", () => {
+    const search = (query: string) =>
+      groupTools(toolbox, unlocked, { query }).flatMap((s) => s.tools.map((t) => t.id));
+    for (const [q, id] of [
+      ['s("bd")', "snd.drum.bd"],
+      ['.s("piano")', "snd.piano"],
+      ["VOLUME", "tb.gain"],
+      ["speed up", "tb.fast"],
+      ["hi hat", "snd.drum.hh"],
+      ["bass drum", "snd.drum.bd"],
+      ["major triad", "chord.triad"],
+      ["quartal", "tb.mini.stack"],
+      ["quartal", "chord.ext"],
+    ] as const)
+      expect(search(q), q).toContain(id);
+    for (const t of toolbox) expect(search(shownToolLabel(t).text), t.id).toContain(t.id);
+    expect(groupTools(toolbox, unlocked, { query: "volume", showLocked: false })).toEqual([]);
   });
 
   test("filters: one kind, unlocked only, and a search over code, concept and meaning", () => {
@@ -176,12 +196,15 @@ describe("demos", () => {
 });
 
 describe("demoBars", () => {
-  test("the longest alternation, between 2 and 8 bars", () => {
+  test("the longest alternation or arrange() span, between 2 and 8 bars", () => {
     expect(demoBars('chords: n("<[0,2,4] [5,7,9] [3,5,7] [4,6,8]>").scale("C3:major")')).toBe(4);
     expect(demoBars('chords: chord("<C Am F G>").voicing()')).toBe(4);
     expect(demoBars('x: n("<0!3 1>")')).toBe(4);
     expect(demoBars('mel: n("0 2 4")')).toBe(2);
     expect(demoBars('mel: n("<0 1 2 3 4 5 6 7 8 9>")')).toBe(8);
+    expect(demoBars('drums: arrange([4, s("bd ~ sd ~")], [4, s("bd [sd sd] bd sd")])')).toBe(8);
+    expect(demoBars("drums: arrange([2, drumsVerse], [2, drumsChorus])")).toBe(4);
+    expect(demoBars("drums: arrange([4, a], [4, b], [4, c])")).toBe(8);
   });
 });
 

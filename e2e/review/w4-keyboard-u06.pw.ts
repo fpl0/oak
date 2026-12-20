@@ -1,8 +1,7 @@
-// Wave 4 review (review:journey): a whole U06 day from the keyboard alone, with reduced motion, at 1280×800 in
-// Bark: Today → the warm-up (a stage D set by keys until its key paths are taken, on the U06.L04 day whose warm-up
-// deals one; the rest reported skipped to keep the test short) → the U06.L02 day: Today → U06.L02 "Roman Numerals" step by step (choices, the numerals typed into the RN palette, a chord
-// symbol typed, code typed into the region, the Make) → the Coda → Done for today. The page is only read (to know
-// what a trial asks); every action is a key press, and every control that takes focus shows a focus ring.
+// Wave 4 keyboard review at 1280×800 in Bark with reduced motion.
+// Use U06.L04's warm-up to exercise stage D by key, then walk U06.L02
+// from Today through Roman Numerals, its Make and the Coda. Read the
+// trial prompts, answer by key and check that each focus ring is visible.
 import { expect, type Page, test } from "@playwright/test";
 import { lessonDef } from "../../app/src/lesson/e2e/walk.ts";
 import { textNow, useUiPrefs } from "../support/ui.ts";
@@ -21,6 +20,7 @@ import {
   byId,
   byText,
   checkStep,
+  chooseByNumber,
   continueStep,
   quietHmr,
   seedPoint,
@@ -218,9 +218,9 @@ test("a whole U06 day from the keyboard, with reduced motion", async ({ page, re
       const code = ex.tests?.find((t) => t.expect === "pass")?.response.code as string;
       await typeCode(page, code);
       // The rule that counts today is met (the others are the learner's own choices).
-      await expect(
-        page.locator('[data-rule][data-ok="1"]').filter({ hasText: "the one that counts today" }),
-      ).toHaveCount(1, { timeout: 30_000 });
+      const required = page.getByTestId("make-checklist").locator('[data-required="true"]');
+      await expect(required).toHaveAttribute("data-rule", "vi-iv-i-v");
+      await expect(required).toHaveAttribute("data-ok", "1", { timeout: 30_000 });
       await shootAll(page, "w4-kbd-make");
       await tabTo(page, byId("save-sketch"), "Save");
       await page.keyboard.press("Enter");
@@ -263,7 +263,7 @@ test("a whole U06 day from the keyboard, with reduced motion", async ({ page, re
           const ids = (q.options ?? []).map((o) => o.id);
           const want = (pass.choice ?? []).find((c) => ids.includes(c)) as string;
           await tabTo(page, (a) => a.option !== null && ids.includes(a.option), `question ${i + 1}`);
-          await page.keyboard.press(String(ids.indexOf(want) + 1));
+          await chooseByNumber(page, want);
         } else {
           await tabTo(page, (a) => a.editable && a.tag === "input", `question ${i + 1}'s field`);
           await page.keyboard.type(String(pass.number));

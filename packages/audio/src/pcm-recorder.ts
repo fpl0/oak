@@ -24,6 +24,7 @@ export const PCM_RECORDER_SOURCE = `class OakPcmRecorder extends AudioWorkletPro
     this.chunkFrames = o.chunkFrames || 48000;
     this.buf = new Int16Array(this.chunkFrames * this.channels);
     this.fill = 0;
+    this.id = 0;
     this.start = -1;
     this.end = -1;
     this.first = -1;
@@ -35,12 +36,14 @@ export const PCM_RECORDER_SOURCE = `class OakPcmRecorder extends AudioWorkletPro
     this.alive = true;
     // Armed at construction (Wave 6): an offline render may finish before a message could arrive.
     if (o.arm) {
+      this.id = o.arm.id || 0;
       this.start = o.arm.startFrame;
       this.end = o.arm.startFrame + o.arm.frames;
     }
     this.port.onmessage = (e) => {
       const d = e.data || {};
       if (d.type === "arm") {
+        this.id = d.id || 0;
         this.start = d.startFrame;
         this.end = d.startFrame + d.frames;
         this.first = -1;
@@ -63,7 +66,7 @@ export const PCM_RECORDER_SOURCE = `class OakPcmRecorder extends AudioWorkletPro
     if (this.fill === 0) return;
     const out = this.buf.slice(0, this.fill * this.channels);
     // \`at\`: the chunk's first frame inside the take, so the page puts it in its place even if one before it is lost.
-    this.port.postMessage({ type: "chunk", data: out, frames: this.fill, at: this.written - this.fill }, [out.buffer]);
+    this.port.postMessage({ type: "chunk", id: this.id, data: out, frames: this.fill, at: this.written - this.fill }, [out.buffer]);
     this.fill = 0;
   }
   put(sample, c) {
@@ -111,6 +114,7 @@ export const PCM_RECORDER_SOURCE = `class OakPcmRecorder extends AudioWorkletPro
       this.flush();
       this.port.postMessage({
         type: "done",
+        id: this.id,
         first: this.first,
         written: this.written,
         peak: this.peak,
@@ -242,6 +246,7 @@ export function createPcmRecorderWith(deps: PcmRecorderDeps): PcmRecorder {
       ) as unknown as PcmWorkletNodeLike);
   let node: PcmWorkletNodeLike | null = null;
   let disposed = false;
+  let nextTakeId = 0;
   let active: { cancel(err: Error): void } | null = null;
   const stats: PcmRecorderStats = { heldBytes: 0, peakHeldBytes: 0, chunks: 0, parts: 0 };
 
@@ -265,7 +270,7 @@ export function createPcmRecorderWith(deps: PcmRecorderDeps): PcmRecorder {
    * an OfflineAudioContext can render a whole piece before a message posted just ahead of `startRendering()` is
    * delivered (Wave 6: found with a meter and two recorders on one offline render).
    */
-  const ensureNode = (arm?: { startFrame: number; frames: number }): PcmWorkletNodeLike => {
+  const ensureNode = (arm?: { id: number; startFrame: number; frames: number }): PcmWorkletNodeLike => {
     if (node) return node;
     node = createNode(PCM_RECORDER_PROCESSOR, {
       numberOfInputs: 1,
@@ -310,10 +315,11 @@ export function createPcmRecorderWith(deps: PcmRecorderDeps): PcmRecorder {
         active = null;
         throw cancelled;
       }
+      const takeId = ++nextTakeId;
       const startAt = opts.at ?? ctx.currentTime;
       const startFrame = Math.round(startAt * sr);
       const fresh = node === null;
-      const n = ensureNode({ startFrame, frames });
+      const n = ensureNode({ id: takeId, startFrame, frames });
       return new Promise<PcmRecording>((resolve, reject) => {
         const parts: BlobPart[] = [wavHeader(frames, channels, sr)];
         let pending: Int16Array[] = [];
@@ -353,15 +359,17 @@ export function createPcmRecorderWith(deps: PcmRecorderDeps): PcmRecorder {
         };
         n.port.onmessage = (e) => {
           const d = e.data as
-            | { type: "chunk"; data: Int16Array; frames: number; at?: number }
+            | { type: "chunk"; id?: number; data: Int16Array; frames: number; at?: number }
             | {
                 type: "done";
+                id?: number;
                 first: number;
                 written: number;
                 peak: number;
                 skipped?: number;
                 skips?: { at: number; frames: number }[];
               };
+          if (d.id !== takeId) return;
           if (d.type === "chunk") {
             // A chunk that starts after the frames placed so far: the ones between were lost on the way.
             const at = d.at ?? placed;
@@ -405,7 +413,7 @@ export function createPcmRecorderWith(deps: PcmRecorderDeps): PcmRecorder {
             dropouts: all.map((g) => ({ atS: (g.at + latePadFrames) / sr, seconds: g.frames / sr })),
           });
         };
-        if (!fresh) n.port.postMessage({ type: "arm", startFrame, frames });
+        if (!fresh) n.port.postMessage({ type: "arm", id: takeId, startFrame, frames });
       });
     },
     cancel() {

@@ -21,6 +21,7 @@ import { type GateState, gateMetBy, stepsForGate } from "./gate.ts";
 import {
   canContinue,
   type EditorStart,
+  earProgress,
   editorStart,
   partRange,
   resultOnScreen,
@@ -108,6 +109,8 @@ export interface LessonContext extends LessonInput {
    */
   unavailable: Record<string, boolean>;
   code: Record<string, string>;
+  /** Check runs asynchronously. A later edit belongs to the next attempt. */
+  gradingDraft: { code: string | undefined; assisted: boolean } | null;
   /** Code applied from a tutor card and not edited by hand since (contracts §10.7). */
   tutorAssisted: Record<string, boolean>;
   /** Steps marked complete by a test-out pass (contracts §9.5). */
@@ -134,6 +137,8 @@ export interface LessonContext extends LessonInput {
 
 /** Events the player sends besides the public `LessonEvent`s. */
 export type LessonInternalEvent =
+  /** Restore the real resume point when this visit opens at an earlier step. */
+  | { type: "RESTORE_RESUME_DRAFT"; code: string; assisted: boolean }
   | {
       type: "SUBMIT";
       response: AttemptResponse;
@@ -177,6 +182,7 @@ const current = (c: LessonContext): StepDef | null => c.steps[c.index] ?? null;
 
 export function progressOf(c: LessonContext, stepId: string): StepProgress {
   return {
+    reviewing: c.steps.slice(0, c.furthest).some((step) => step.id === stepId),
     state: c.states[stepId] ?? null,
     result: c.results[stepId] ?? null,
     done: c.done[stepId] === true || c.testedOut.includes(stepId),
@@ -191,6 +197,46 @@ export function codeOf(c: LessonContext, step: StepDef): string | null {
   if (held !== undefined) return held;
   const start: EditorStart | null = editorStart(step.exercise, step.example);
   return start ? start.code : null;
+}
+
+const unsavedVerdict =
+  "Your answer was checked, but Oak could not save it. Press Try again, then Check, to save it.";
+const unsavedEdit = "Oak could not save the previous check. Press Check to save your current code.";
+
+/** Editing a checked answer reopens Check, just like Try again. The server's
+ * pass, hint rung and recorded result stay intact. A Make also needs a fresh
+ * Play and a new live check before its next save. */
+function editCode(c: LessonContext, code: string, assisted: boolean) {
+  const step = current(c);
+  if (!step) return {};
+  const id = step.id;
+  const changed = code !== codeOf(c, step);
+  const make = step.kind === "make";
+  // Investigate checks the learner's answers to questions, not the experimental code.
+  const checked =
+    c.results[id] &&
+    step.exercise?.kind !== "run-investigate" &&
+    editorStart(step.exercise, undefined) !== null;
+  return {
+    code: { ...c.code, [id]: code },
+    tutorAssisted: { ...c.tutorAssisted, [id]: assisted },
+    ...(changed && (make || checked) ? { results: { ...c.results, [id]: null } } : {}),
+    ...(changed && checked && c.notice === unsavedVerdict ? { notice: unsavedEdit } : {}),
+    ...(changed && make ? { done: { ...c.done, [id]: false } } : {}),
+  };
+}
+
+/** A check started before the latest edit still counts for its own submission,
+ * but its verdict and marks must never appear beside the replacement code. */
+function visibleResult(
+  c: LessonContext,
+  stepId: string,
+  e: Extract<LessonInternalEvent, { type: "SUBMIT" }>,
+) {
+  const draft = c.code[stepId];
+  if ("code" in e.response && c.gradingDraft && c.gradingDraft.code !== draft && e.response.code !== draft)
+    return null;
+  return e.result;
 }
 
 /** The most recent code anywhere in the lesson (what a Quick sketch saves). */
@@ -221,7 +267,7 @@ function keepErrorResult({ context, event }: { context: LessonContext; event: Le
   const s = current(context);
   if (!s || event.type !== "SUBMIT") return {};
   return {
-    results: { ...context.results, [s.id]: event.result },
+    results: { ...context.results, [s.id]: visibleResult(context, s.id, event) },
     notice: null,
     resultNo: context.resultNo + 1,
   };
@@ -263,10 +309,19 @@ export const lessonMachine = setup({
       const s = current(context);
       return s !== null && canContinue(s, progressOf(context, s.id), context.gate);
     },
-    endsPartA: ({ context }) => context.splitPart === "A" && context.index >= context.range[1],
+    endsPartA: ({ context }) => {
+      const step = current(context);
+      return (
+        context.splitPart === "A" &&
+        context.index >= context.range[1] &&
+        step !== null &&
+        canContinue(step, progressOf(context, step.id), context.gate)
+      );
+    },
     beforeMake: ({ context }) => {
-      const s = current(context);
-      return s !== null && s.kind !== "make";
+      const s = context.steps[context.furthest];
+      // Review is a detour. In particular it must never offer a quick sketch instead of the active Make.
+      return s !== undefined && s.kind !== "make";
     },
     canGoBack: ({ context }) => context.index > context.range[0],
     canGoForward: ({ context }) => context.index < context.furthest,
@@ -285,7 +340,7 @@ export const lessonMachine = setup({
     },
     announcePosition: ({ context }) => {
       const s = current(context);
-      if (s) context.deps.position(s.id, false);
+      if (s && context.index === context.furthest) context.deps.position(s.id, false);
     },
   },
 }).createMachine({
@@ -304,6 +359,7 @@ export const lessonMachine = setup({
     disputed: {},
     unavailable: {},
     code: {},
+    gradingDraft: null,
     tutorAssisted: {},
     testedOut: [],
     attemptKeys: {},
@@ -361,25 +417,23 @@ export const lessonMachine = setup({
     active: {
       initial: "idle",
       on: {
-        CODE: {
+        RESTORE_RESUME_DRAFT: {
           actions: assign(({ context, event }) => {
-            const s = current(context);
-            if (!s) return {};
+            const resume = context.steps[context.furthest]?.id;
+            if (!resume || context.code[resume] !== undefined) return {};
             return {
-              code: { ...context.code, [s.id]: event.code },
-              tutorAssisted: { ...context.tutorAssisted, [s.id]: false },
+              code: { ...context.code, [resume]: event.code },
+              tutorAssisted: { ...context.tutorAssisted, [resume]: event.assisted },
             };
           }),
         },
+        CODE: {
+          actions: assign(({ context, event }) =>
+            editCode(context, event.code, event.restoredAssistance === true),
+          ),
+        },
         APPLY_CARD: {
-          actions: assign(({ context, event }) => {
-            const s = current(context);
-            if (!s) return {};
-            return {
-              code: { ...context.code, [s.id]: event.code },
-              tutorAssisted: { ...context.tutorAssisted, [s.id]: true },
-            };
-          }),
+          actions: assign(({ context, event }) => editCode(context, event.code, true)),
         },
         LOCAL_RESULT: {
           actions: assign({
@@ -413,6 +467,7 @@ export const lessonMachine = setup({
         // answer is locked until "Try again" (docs/design/retry.md §2.5). Which one follows the step on screen,
         // so moving between steps, a reload, a hint or a new series lands in the right one by itself.
         idle: {
+          entry: assign({ gradingDraft: null }),
           initial: "answering",
           states: {
             answering: {
@@ -489,7 +544,7 @@ export const lessonMachine = setup({
                 assign(({ context, event }) => {
                   const i = context.steps.findIndex((s) => s.id === event.stepId);
                   const step = context.steps[i];
-                  if (i < 0 || i > context.range[1] || !step?.testOut) return {};
+                  if (i < context.range[0] || i > context.range[1] || !step?.testOut) return {};
                   return { index: i, furthest: Math.max(context.furthest, i), notice: null };
                 }),
                 "announcePosition",
@@ -500,17 +555,31 @@ export const lessonMachine = setup({
               target: "#lesson.wrapping",
               actions: [
                 { type: "leave", params: "wrap" },
-                assign({ wrapReason: "wrap-up" }),
+                assign({ wrapReason: "wrap-up", index: ({ context }) => context.furthest }),
                 ({ context }) => {
                   const s = current(context);
                   if (s) context.deps.position(s.id, true);
                 },
               ],
             },
-            SAVE_MAKE: "#lesson.finishing",
+            SAVE_MAKE: {
+              guard: ({ context }) => current(context)?.kind === "make",
+              target: "#lesson.finishing",
+            },
           },
         },
         grading: {
+          entry: assign(({ context }) => {
+            const step = current(context);
+            return step
+              ? {
+                  gradingDraft: {
+                    code: context.code[step.id],
+                    assisted: context.tutorAssisted[step.id] === true,
+                  },
+                }
+              : {};
+          }),
           on: {
             SUBMIT: [
               { guard: "isError", target: "idle", actions: assign(keepErrorResult) },
@@ -538,7 +607,7 @@ export const lessonMachine = setup({
                   response: e.response,
                   result: e.result,
                   extraReplays: e.extraReplays,
-                  tutorAssisted: context.tutorAssisted[s.id] === true,
+                  tutorAssisted: context.gradingDraft?.assisted ?? context.tutorAssisted[s.id] === true,
                   idempotencyKey: context.attemptKeys[s.id]?.key ?? newKeyOf(context),
                 },
               };
@@ -559,8 +628,7 @@ export const lessonMachine = setup({
             onError: {
               target: "idle",
               actions: assign({
-                notice:
-                  "Your answer was checked, but Oak could not save it. Press Try again, then Check, to save it.",
+                notice: ({ context }) => (resultShown(context) ? unsavedVerdict : unsavedEdit),
               }),
             },
           },
@@ -577,7 +645,7 @@ export const lessonMachine = setup({
               context.gate !== null &&
               gateMetBy(event.result, context.gate.rule.minScore);
             return {
-              results: { ...context.results, [s.id]: event.result },
+              results: { ...context.results, [s.id]: visibleResult(context, s.id, event) },
               resultNo: context.resultNo + 1,
               attemptKeys: { ...context.attemptKeys, [s.id]: { sig, key } },
               ...(opens && context.gate ? { gate: { ...context.gate, passed: true } } : {}),
@@ -616,6 +684,7 @@ export const lessonMachine = setup({
                 return {
                   states: { ...context.states, [st.stepId]: st },
                   results: { ...context.results, [st.stepId]: null },
+                  notice: null,
                   code,
                 };
               }),
@@ -659,7 +728,7 @@ export const lessonMachine = setup({
           target: "active",
           actions: assign({
             notice: ({ event }) =>
-              `The sketch was not saved: ${event.error instanceof Error ? event.error.message : String(event.error)}. Your code is still here; try Save again.`,
+              `Save didn’t finish. ${(event.error instanceof Error ? event.error.message : String(event.error)).replace(/\.$/, "")}. Your code is still here. Try Save again.`,
           }),
         },
       },
@@ -725,6 +794,7 @@ export function nextUnfinished(c: LessonContext): string {
     const s = c.steps[i];
     if (!s) continue;
     const p = progressOf(c, s.id);
+    if (earProgress(s, p)?.required) return s.id;
     if (!(p.done || p.disputed || p.unavailable || p.state?.passed || p.result?.status === "pass"))
       return s.id;
   }

@@ -29,6 +29,30 @@ describe("sequenceTimes", () => {
     ]);
   });
 
+  test("a pickup advances the next comparison as soon as the last complete bar ends", () => {
+    const item = { code: 'mel: note("~ ~ ~ f4")', bars: 5, meter: "4/4" as const };
+    const context = {
+      lessonCtx: { meter: item.meter, defaultBpm: 120, loopBars: item.bars, pickupStart: 0.75, key: null },
+      lint: {
+        profile: "studio" as const,
+        unlocked: new Set<string>(),
+        allowPreview: true,
+        meter: item.meter,
+        key: null,
+      },
+      band: null,
+    };
+    expect(
+      sequenceTimes([
+        { ...item, context },
+        { ...item, code: "setcpm(120/4)" },
+      ]),
+    ).toEqual([
+      { startSec: 0, endSec: 8.5 },
+      { startSec: 8.5, endSec: 18.5 },
+    ]);
+  });
+
   test("each item keeps its own tempo", () => {
     const times = sequenceTimes([
       { code: "setcpm(120/4)", bars: 1, meter: "4/4" },

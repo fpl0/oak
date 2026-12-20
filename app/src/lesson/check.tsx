@@ -1,8 +1,10 @@
 // The check flow every renderer shares (lesson and checkpoint): grade in the browser through the host, report
 // with `onCheck`, the Check button (Mod+Shift+Enter; "Save answer" in a checkpoint) and the step's own feedback
 // line, redacted to the rung. A by-ear step adds where its first difference is.
-import type { AttemptResponse, Exercise } from "@oak/api";
-import { use, useEffect, useRef, useState } from "react";
+
+import type { AttemptResponse } from "@oak/api";
+import { CheckCircle2, CircleAlert, RotateCcw } from "lucide-react";
+import { use, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { takeProblem } from "../answers/sing.ts";
 import type { AnswerFeedback } from "../answers/types.ts";
 import { IS_MAC } from "../ui/keys/KeymapProvider.tsx";
@@ -11,16 +13,12 @@ import { Kbd } from "../ui/kit/basics.tsx";
 import { issueLines, shapeOf, summaryOf, viewFor } from "./feedback.ts";
 import { InlineMd, useStepHost } from "./frame.tsx";
 import type { InputRuntime } from "./inputs.tsx";
+import { extraReplays } from "./replays.ts";
 import { firstWrongBar, isByEar } from "./rules.ts";
 import { CheckReasonContext } from "./StepFooter.tsx";
 import type { ExerciseRendererProps } from "./types.ts";
 
 export const CHECK_KEYS = IS_MAC ? "⌘⇧↵" : "Ctrl+Shift+Enter";
-
-export function extraReplays(ex: Exercise, rt: InputRuntime): number {
-  const replays = "cue" in ex && ex.cue ? ex.cue.replays : -1;
-  return replays < 0 ? 0 : Math.max(0, rt.plays - 1 - replays);
-}
 
 /** In a checkpoint the widgets show no verdict, only that a check runs. */
 export function quietIn(mode: "lesson" | "checkpoint", checking: boolean): AnswerFeedback | null {
@@ -36,18 +34,41 @@ export function quietIn(mode: "lesson" | "checkpoint", checking: boolean): Answe
 export function useCheck(
   props: ExerciseRendererProps,
   build: () => AttemptResponse | null,
-  rt: InputRuntime,
+  rt: InputRuntime | InputRuntime[],
   opts: { whileLocked?: boolean } = {},
 ) {
   const h = useStepHost();
-  const [checked, setChecked] = useState(false);
+  const memory = h.reviewInputs;
+  const key = `${h.step.id}:${h.seriesNo}`;
+  // Looking back cannot refresh the included plays. Restore the counts before the
+  // stimulus reads its runtime, leaving playback handles and recording clocks behind.
+  useLayoutEffect(() => {
+    if (!memory) return;
+    const items = Array.isArray(rt) ? rt : [rt];
+    const counts = memory.plays.get(key);
+    if (counts)
+      items.forEach((item, i) => {
+        item.plays = counts[i] ?? 0;
+      });
+    return () => {
+      memory.plays.set(
+        key,
+        items.map((item) => item.plays),
+      );
+    };
+  }, [memory, key, rt]);
+  const [checkedCode, setCheckedCode] = useState<string | null>(() => memory?.checkedCode.get(key) ?? null);
   const run = async () => {
     if (h.checking || (h.locked && opts.whileLocked !== true)) return;
     const response = build();
     if (!response) return;
     const result = await h.grade(response);
-    setChecked(true);
-    if (result) props.onCheck({ response, result, extraReplays: extraReplays(props.exercise, rt) });
+    if (!result) return;
+    if ("code" in response) {
+      setCheckedCode(response.code);
+      memory?.checkedCode.set(key, response.code);
+    }
+    props.onCheck({ response, result, extraReplays: extraReplays(props.exercise, rt) });
   };
   const latest = useRef(run);
   latest.current = run;
@@ -55,7 +76,7 @@ export function useCheck(
     h.setCheck(() => void latest.current());
     return () => h.setCheck(null);
   }, [h.setCheck]);
-  return { check: run, checked };
+  return { check: run, checkedCode };
 }
 
 export function CheckButton({
@@ -78,7 +99,7 @@ export function CheckButton({
   // The footer draws the reason above its row (the button sits in the row's primary place); a host without one
   // (none today) gets it beside the button.
   const toFooter = use(CheckReasonContext);
-  useEffect(() => {
+  useLayoutEffect(() => {
     toFooter?.(why);
     return () => toFooter?.(null);
   }, [toFooter, why]);
@@ -117,8 +138,14 @@ export function StepFeedback({ detail }: { detail: boolean }) {
   // step column, so Check looked as if it did nothing. Instant, never smooth (reduced motion).
   const box = useRef<HTMLElement>(null);
   useEffect(() => {
-    if (r) box.current?.scrollIntoView({ block: "nearest", behavior: "auto" });
-  }, [r]);
+    // The comparison controls and result footer appear when saving finishes.
+    // Measure after both are present, including when a shorter hint row wraps.
+    if (!r || h.checking) return;
+    const id = requestAnimationFrame(() =>
+      box.current?.scrollIntoView({ block: "nearest", behavior: "instant" }),
+    );
+    return () => cancelAnimationFrame(id);
+  }, [r, h.checking]);
   // A checkpoint shows no verdict per item (contracts §7.6): the result screen does.
   if (h.mode === "checkpoint")
     return (
@@ -134,7 +161,7 @@ export function StepFeedback({ detail }: { detail: boolean }) {
   // The same live region before and with the verdict (one element, filled by it): a region added together with
   // its content is not announced by screen readers, so the verdict would go unheard before the focus moves on.
   if (!r) return <section ref={box} aria-live="polite" aria-label="Check result" className="sr-only" />;
-  const view = viewFor(r, h.rung, h.passed, h.render);
+  const view = viewFor(r, h.rung, r.status === "pass", h.render);
   // A take Oak could not hear (no voice, bleed, no taps) is said once by the summary; its diagnostic as a
   // "Somewhere in the piece: …" line would only repeat it in grader words.
   const unheard = r.status === "error" && r.diagnostics.some((d) => /^(sing|tap)\./.test(d.id as string));
@@ -149,28 +176,28 @@ export function StepFeedback({ detail }: { detail: boolean }) {
       : [];
   // A by-ear transcription says where to listen again: the first bar that differs (wave3.md §10).
   const firstBar = isByEar(h.exercise) ? firstWrongBar(r) : null;
-  const tone =
-    r.status === "pass"
-      ? "border-accent bg-lane-in"
-      : r.status === "error"
-        ? "border-accent-2"
-        : "border-issue/60";
+  const pass = r.status === "pass";
+  const Icon = pass ? CheckCircle2 : r.status === "error" ? CircleAlert : RotateCcw;
+  const tone = pass ? "border-accent/30 bg-lane-in" : "border-issue/30 bg-issue/5";
   return (
     <section
       ref={box}
       aria-live="polite"
       aria-label="Check result"
-      className={`rounded-control border-l-2 px-3 py-2 ${tone}`}
+      className={`scroll-mb-3 rounded-card border px-3 py-2.5 ${tone}`}
       data-testid="step-feedback"
       data-status={r.status}
       data-take={take?.kind}
     >
-      <p className="font-medium" data-testid="step-feedback-summary">
-        <InlineMd text={summary} />
+      <p className="flex items-start gap-2 font-medium" data-testid="step-feedback-summary">
+        <Icon aria-hidden className={`mt-1 size-4 shrink-0 ${pass ? "text-accent" : "text-issue"}`} />
+        <span>
+          <InlineMd text={summary} />
+        </span>
       </p>
       {firstBar !== null && (
         <p className="mt-1 text-sm" data-testid="first-wrong-bar" data-bar={firstBar}>
-          The first wrong note is in bar {firstBar}. Loop that bar of the tune and listen again.
+          The first difference is in {firstBar === 0 ? "the pickup" : `bar ${firstBar}`}. Listen there again.
         </p>
       )}
       {lines.length > 0 && (
@@ -186,7 +213,7 @@ export function StepFeedback({ detail }: { detail: boolean }) {
               )}
               {l.fix && (
                 <span className="text-accent">
-                  {" → "}
+                  {l.where || l.what ? " → " : ""}
                   <InlineMd text={l.fix} />
                 </span>
               )}

@@ -1,8 +1,9 @@
 // Oak 2.0 W3 (PLAN §4 S5, S6): pieces played one after another — a sketch's siblings, a chain of generations, the
 // tempo try's three tempos. Pure timing: how long one bar of a piece lasts (from its own tempo line) and where each
-// item starts and ends when they follow each other with no gap. `BackToBack.tsx` plays them.
+// item starts and ends without gaps. The live player uses the audible clock, including sample loading.
 import type { MeterId } from "@oak/api";
 import { labelledLines, OAK_DEFAULTS, tempoLineOf } from "@oak/content-kit";
+import type { EditorHandle, MuteMap } from "@oak/strudel";
 import { barSeconds as barSecondsAt } from "@oak/theory";
 
 /** The player's words (`BackToBack.tsx`; checked with `isDescriptive` in sequence.test.ts). */
@@ -20,6 +21,11 @@ export interface SequenceItem {
   code: string;
   bars: number;
   meter: MeterId;
+  /** A saved version can have a tempo outside the code and a backing with a long intro. */
+  context?: Omit<ReturnType<EditorHandle["recordingSource"]>, "code">;
+  mutes?: MuteMap;
+  fromBar?: number;
+  unavailable?: boolean;
 }
 
 /** `92/4`, `30`, `0.5`, `2 * 15`: the number a tempo line's argument writes, or `null` for anything else. */
@@ -46,21 +52,24 @@ function cpsOfCode(code: string): number | null {
 
 /**
  * Seconds of one bar from the code's tempo line (`setcpm(N/d)` → cps = N/d/60, one bar = one cycle);
- * OAK_DEFAULTS.bpm in `meter` when there is none (or the line names a const).
+ * the stored tempo in `meter` when there is none (or the line names a const).
  */
-export function barSeconds(code: string, meter: MeterId): number {
+export function barSeconds(code: string, meter: MeterId, defaultBpm: number = OAK_DEFAULTS.bpm): number {
   const cps = cpsOfCode(code);
-  return cps === null ? barSecondsAt(OAK_DEFAULTS.bpm, meter) : 1 / cps;
+  return cps === null ? barSecondsAt(defaultBpm, meter) : 1 / cps;
 }
 
 /** Where each item starts and ends, in seconds from the first one's start, played one after another. */
 export function sequenceTimes(
-  items: readonly Pick<SequenceItem, "code" | "bars" | "meter">[],
+  items: readonly Pick<SequenceItem, "code" | "bars" | "meter" | "context">[],
 ): { startSec: number; endSec: number }[] {
   const out: { startSec: number; endSec: number }[] = [];
   let at = 0;
   for (const item of items) {
-    const end = at + Math.max(0, item.bars) * barSeconds(item.code, item.meter);
+    const end =
+      at +
+      Math.max(0, item.bars - (item.context?.lessonCtx.pickupStart ?? 0)) *
+        barSeconds(item.code, item.meter, item.context?.lessonCtx.defaultBpm);
     out.push({ startSec: at, endSec: end });
     at = end;
   }

@@ -84,3 +84,40 @@ test("the wizard's timing part on its own, tapping with the pointer on the pad",
   await expect(page.getByText(/Your taps land \d+ ms/)).toBeVisible({ timeout: 20_000 });
   await expect(pad).toContainText("taps");
 });
+
+test("timing counts distinct clicks and keeps the last good take after a failed retry", async ({ page }) => {
+  await noHmr(page);
+  await page.goto("/settings/voice/setup?part=latency");
+  await page.getByTestId("tap-start").click();
+  // Playwright's assertion backoff can approach an entire beat. Follow
+  // the visible pulse on the next animation frame instead.
+  const waitForBeat = (beat: number) =>
+    page.waitForFunction(
+      (i) =>
+        document.querySelectorAll('[data-testid="latency-tap"] li')[i]?.getAttribute("aria-current") ===
+        "step",
+      beat,
+      { timeout: 5000 },
+    );
+  const result = page.getByTestId("tap-result");
+  const next = page.getByTestId("result-continue");
+  for (let i = 0; i < 4; i++) {
+    await waitForBeat(i);
+    await page.keyboard.press("Space");
+    await page.keyboard.press("Space");
+  }
+  await expect(result).toHaveAttribute("data-ok", "0", { timeout: 15_000 });
+  await expect(result).toContainText("4 different clicks");
+  await expect(next).toBeDisabled();
+  await page.getByTestId("result-retry").click();
+  for (let i = 0; i < 16; i++) {
+    await waitForBeat(i);
+    await page.keyboard.press("Space");
+  }
+  await expect(result).toHaveAttribute("data-ok", "1");
+  await expect(next).toBeEnabled();
+  await page.getByTestId("result-retry").click();
+  await expect(result).toHaveAttribute("data-ok", "0", { timeout: 15_000 });
+  await expect(result).toContainText("Your saved timing stays");
+  await expect(next).toBeEnabled();
+});

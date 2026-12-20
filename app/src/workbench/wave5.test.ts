@@ -6,7 +6,7 @@
 import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { evaluateForGrading, initRealm } from "@oak/grader";
 import { evalHeadless, midisOf } from "@oak/grader/testing";
-import { adsrValues, type FilterProbe, filterCurve } from "@oak/strudel/probes";
+import { adsrValues, type FilterProbe, filterCurve, harmonicsOf } from "@oak/strudel/probes";
 import { blueNoteOf } from "@oak/theory";
 import { sectionLoopOf } from "../lib/form-view.ts";
 import { annotationText, raiseNumerals } from "./annotate.ts";
@@ -28,15 +28,20 @@ import { buildModel, type ModelOptions, type WorkbenchModel } from "./model.ts";
 import { pitchLabel } from "./music.ts";
 import { initialPanelState, NO_PANELS, PANEL_IDS, PANEL_SWITCHES, panelAvailability } from "./panels.ts";
 import {
+  delayCaption,
   delayGeometry,
   envelopeGeometry,
+  envelopePeak,
   f0OfHap,
   filterCaption,
   filterGeometry,
   fitWave,
   harmonicRows,
+  harmonicsCaption,
   isSilent,
+  measuredHarmonicDb,
   probesInHap,
+  sourceShapeSummary,
   spectrumBars,
   wavePoints,
 } from "./scope-view.ts";
@@ -72,6 +77,16 @@ describe("the form view reads the code's arrange()", () => {
     expect(pieceBarsOf("drums: arrange([4, drumsVerse", 4)).toBe(4);
   });
 
+  test("the bridge can change chords without changing register, number of notes or instruments (U09.L03)", async () => {
+    const music =
+      'const chordsA = chord("<C Am F G>").voicing()\nconst chordsB = chord("<F Em Dm G>").voicing()\nchords: arrange([4, chordsA],[4,chordsA],[4,chordsB],[4,chordsA]).s("piano")';
+    const example = await model(music, 16);
+    expect(example.lines?.listeningPair).toEqual({ part: "chords", a: 0, b: 8 });
+    const later = await model(music.replace("F Em Dm G", "C Am Dm G"), 16);
+    expect(later.lines?.listeningPair).toEqual({ part: "chords", a: 2, b: 10 });
+    const repeated = await model(music.replace("F Em Dm G", "C Am F G"), 16);
+    expect(repeated.lines?.listeningPair).toBeNull();
+  });
   test("V C V C: sections, letters, tracks, energy and the contrast", async () => {
     const m = await model(VCVC, 16);
     const lines = m.lines;
@@ -299,6 +314,43 @@ describe("minor is minor (definition of done 12)", () => {
 });
 
 describe("the scope panel and the probes", () => {
+  test("the envelope keeps the rise, half-level sustain and release on a common scale", () => {
+    let reference = 0;
+    const height = (amplitude: number) => {
+      const samples = Float32Array.of(0, amplitude, 0, -amplitude);
+      reference = envelopePeak(samples, reference);
+      return fitWave(samples, reference)[1] as number;
+    };
+    const attack = height(0.06);
+    const peak = height(0.24);
+    const held = height(0.12);
+    const release = height(0.03);
+    expect(peak).toBeGreaterThan(0.6);
+    expect(attack / peak).toBeCloseTo(0.25);
+    expect(held / peak).toBeCloseTo(0.5);
+    expect(release / peak).toBeCloseTo(0.125);
+    expect(height(0)).toBe(0);
+    // A louder instrument gets headroom without rescaling its quiet tail back up.
+    const loud = height(0.85);
+    expect(loud).toBeLessThan(1);
+    expect(height(0.425) / loud).toBeCloseTo(0.5);
+    expect(fitWave(Float32Array.of(0.03))[0]).toBeCloseTo(0.9);
+  });
+
+  test("the envelope places A, D, S and R over their spans and skips unreadably short labels", () => {
+    const note = adsrValues({ attack: 0.3, decay: 0.2, sustain: 0.5, release: 0.8 });
+    const shape = envelopeGeometry(note, 280, 84);
+    expect(shape.path).toBe("M0.0,83.0 L60.0,1.0 L100.0,42.0 L120.0,42.0 L280.0,83.0");
+    expect(shape.stages?.map((s) => [s.label, Math.round(s.x)])).toEqual([
+      ["A", 30],
+      ["D", 80],
+      ["S", 110],
+      ["R", 200],
+    ]);
+    const fast = envelopeGeometry(adsrValues({ attack: 0.2, decay: 0.001, release: 0.5 }), 280, 84);
+    expect(fast.stages?.map((s) => s.label)).toEqual(["A", "S", "R"]);
+  });
+
   test("the wave and the spectrum fit their boxes; silence is silence", () => {
     const sine = Float32Array.from({ length: 1024 }, (_, i) => Math.sin((2 * Math.PI * i) / 128));
     const pts = wavePoints(sine, 300, 80);
@@ -321,6 +373,39 @@ describe("the scope panel and the probes", () => {
     expect(bars.map((b) => b.h)).toEqual([50, 0]);
   });
 
+  test("source shapes describe a plain wave by bar without guessing at mixtures, missing bars or modified waves", () => {
+    const sound = (begin: number, s: string) => ({ begin, value: { s } });
+    const events = [sound(0, "triangle"), sound(1, "square"), sound(1.5, "square")];
+    expect(sourceShapeSummary(events, 2)).toContain("straight lines");
+    expect(sourceShapeSummary(events, 2)).toContain("flat top");
+    expect(sourceShapeSummary(events, 3)).toBeNull();
+    expect(sourceShapeSummary([...events, sound(1, "sine")], 2)).toBeNull();
+    expect(sourceShapeSummary([sound(0, "sine"), sound(0, "sine")], 1)).toBeNull();
+    expect(sourceShapeSummary([sound(1, "square")], 1)).toBeNull();
+    expect(sourceShapeSummary([sound(0, "piano")], 1)).toBeNull();
+    expect(sourceShapeSummary([{ begin: 0, value: { s: "square", partials: [1] } }], 1)).toBeNull();
+  });
+  test("harmonics explain what partials change and samples do not offer a fictitious wave", () => {
+    const caption = (s: string, partials = [1, 1, 1]) => {
+      const p = harmonicsOf({ s, partials });
+      if (!p) throw new Error(s);
+      return harmonicsCaption(p);
+    };
+    expect(caption("square")).toContain("odd");
+    expect(caption("square", [0, 1])).toContain("All harmonics are silent");
+    expect(caption("user")).toContain("independent");
+    expect(caption("sine")).toContain("fundamental");
+    expect(probesInHap({ s: "saw", partials: 2 })).toEqual(["harmonics"]);
+    expect(probesInHap({ s: "square", n: 4 })).toEqual(["harmonics"]);
+    expect(probesInHap({ s: "bd", n: 4 })).toEqual([]);
+    expect(probesInHap({ s: "piano", partials: [1, 1] })).toEqual([]);
+  });
+  test("harmonics do not compare measured dB to a missing fundamental", () => {
+    expect(measuredHarmonicDb(0, -75, -15)).toBeNull();
+    expect(measuredHarmonicDb(1, -15, -21)).toBe(-6);
+    expect(measuredHarmonicDb(1, -15, null)).toBeNull();
+    expect(measuredHarmonicDb(1, -Infinity, -15)).toBeNull();
+  });
   test("harmonics of a2 (110 Hz) are labelled A2 A3 E4 A4 C♯5 E5 (A1.L01)", () => {
     const rows = harmonicRows(
       { kind: "harmonics", amplitudes: [1, 0.5, 1 / 3, 0.25, 0.2, 1 / 6], source: "wave", wave: "sawtooth" },
@@ -350,6 +435,10 @@ describe("the scope panel and the probes", () => {
   });
 
   test("the envelope and the delay probes draw the values superdough plays", () => {
+    const disabled = { kind: "delay" as const, wet: 0.4, time: 0.3, feedback: 0 };
+    expect(delayCaption(disabled)).toContain("feedback");
+    expect(delayGeometry(disabled, 280, 84).bars).toHaveLength(1);
+    expect(delayCaption({ ...disabled, feedback: 0.72 })).not.toContain("you can hear");
     const env = adsrValues({ attack: 0.2, release: 0.5 });
     const g = envelopeGeometry(env, 280, 84);
     // The 1 ms decay sits on the attack's mark: one label, not two on top of each other.
@@ -461,6 +550,59 @@ chords: chord("<F7 Bb7 F7 F7 Bb7 Bb7 F7 F7 C7 Bb7 F7 C7>").voicing().s("piano")`
         { bar: 1, beat: 3, symbol: "C7" },
       ],
       bars: 2,
+    });
+  });
+
+  test("restates a continuing chord on beat 1 at the start of a new section", () => {
+    const regions = [
+      { from: 0, to: 15, symbol: "F" },
+      { from: 15, to: 18, symbol: "C" },
+    ];
+    const { chords } = chartChordsOf(regions, 4, 20, false, [0, 16]);
+    expect(chords).toEqual([
+      { bar: 0, beat: 1, symbol: "F" },
+      { bar: 15, beat: 1, symbol: "C" },
+      { bar: 16, beat: 1, symbol: "C" },
+    ]);
+  });
+
+  test("collapses beat 2/4 comping on one chord per bar into a single beat-1 chord symbol", () => {
+    const regions = [
+      { from: 0.25, to: 0.5, symbol: "C" },
+      { from: 0.75, to: 1.0, symbol: "C" },
+      { from: 1.25, to: 1.5, symbol: "E7" },
+      { from: 1.75, to: 2.0, symbol: "E7" },
+      { from: 2.25, to: 2.5, symbol: "E7" },
+      { from: 2.75, to: 3.0, symbol: "E7" },
+      { from: 3.25, to: 3.5, symbol: "E7" },
+      { from: 3.75, to: 4.0, symbol: "E7" },
+    ];
+    // Bar 2 carries E7 as slashes; bar 3 starts a new section so E7 is restated cleanly on beat 1.
+    expect(chartChordsOf(regions, 4, 4, false, [0, 3])).toEqual({
+      chords: [
+        { bar: 0, beat: 1, symbol: "C" },
+        { bar: 1, beat: 1, symbol: "E7" },
+        { bar: 3, beat: 1, symbol: "E7" },
+      ],
+      bars: 4,
+    });
+  });
+
+  test("preserves 6/9 chords while still stripping slash-bass inversions", () => {
+    const regions = [
+      { from: 0, to: 1, symbol: "C6/9" },
+      { from: 1, to: 2, symbol: "B♭7/D" },
+      { from: 2, to: 3, symbol: "E♭6/9/B♭" },
+      { from: 3, to: 4, symbol: "A9/C♯" },
+    ];
+    expect(chartChordsOf(regions, 4, 4, false)).toEqual({
+      chords: [
+        { bar: 0, beat: 1, symbol: "C6/9" },
+        { bar: 1, beat: 1, symbol: "B♭7" },
+        { bar: 2, beat: 1, symbol: "E♭6/9" },
+        { bar: 3, beat: 1, symbol: "A9" },
+      ],
+      bars: 4,
     });
   });
 });

@@ -12,6 +12,7 @@ import { locAt, pitched, sounding } from "../analyze/events.ts";
 import { periodOf, selectTrack } from "../analyze/tracks.ts";
 import { claveView, euclidView, polyrhythmView } from "../analyze/wave7-views.ts";
 import { diag } from "../feedback/catalog.ts";
+import { noteName } from "../match/common.ts";
 import type { Normalized } from "../types.ts";
 import type { RubricContext } from "./context.ts";
 import type { CustomRule, RuleEval } from "./rules.ts";
@@ -253,18 +254,21 @@ export function noMuddyLowRule(r: RuleOf<"no-muddy-low">, n: Normalized, ctx: Ru
     return { ok: false, value: 0, target: 1, detail: `nothing plays in ${word(r.track)}${UNHEARD}` };
   for (const e of events) {
     const here = [...new Set(sounding(events, e.onset).map((x) => x.midi))].sort((a, b) => a - b);
-    for (let i = 0; i + 1 < here.length; i++) {
+    for (let i = 0; i < here.length; i++) {
       const a = here[i] as number;
-      const b = here[i + 1] as number;
-      if (belowLowIntervalLimit(a, b))
-        return {
-          ok: false,
-          value: 0,
-          target: 1,
-          credit: 0,
-          detail: `${b - a} half steps apart this low (the lower note MIDI ${a}) blur into mud: spread the low notes wider or move them up`,
-          where: locAt(e.onset, ctx),
-        };
+      for (let j = i + 1; j < here.length; j++) {
+        const b = here[j] as number;
+        if (b - a >= 12) break;
+        if (belowLowIntervalLimit(a, b))
+          return {
+            ok: false,
+            value: 0,
+            target: 1,
+            credit: 0,
+            detail: `${b - a} half steps apart this low (the lower note ${noteName(a, ctx.key ?? null)}) blur into mud: spread the low notes wider or move them up`,
+            where: locAt(e.onset, ctx),
+          };
+      }
     }
   }
   return { ok: true, value: 1, target: 1, detail: "the low end is clear" };
@@ -284,13 +288,14 @@ export function voiceLeadingTopRule(r: RuleOf<"voice-leading">, n: Normalized, c
       ok: false,
       value: 0,
       target: 1,
-      detail: `${word(r.track)} is voiced by the dictionary, so its top note is not yours to lead: write the chords' notes yourself`,
+      detail: `The ${word(r.track)} track is voiced by the dictionary, so its top note is not yours to lead: write the chords' notes yourself`,
     };
   const slots = chordSlots(events).filter((s) => s.midis.length >= 2);
-  const pass = periodOf(events, 16, barsOf(events, ctx));
+  const bars = barsOf(events, ctx);
+  const pass = periodOf(events, bars, bars);
   const one = slots.filter((s) => R.toNum(s.span[0]) < pass - EPS);
   const tops = one.map((s) => ({ at: s.span[0], top: Math.max(...s.midis) }));
-  if (tops.length > 1)
+  if (r.loop && tops.length > 1)
     tops.push({ at: R.add(tops[0]?.at ?? [0, 1], [pass, 1]), top: tops[0]?.top as number });
   const moves = tops
     .slice(1)
@@ -300,6 +305,7 @@ export function voiceLeadingTopRule(r: RuleOf<"voice-leading">, n: Normalized, c
   const ratio = good / moves.length;
   const min = r.minRatio ?? 1;
   const bad = moves.find((m) => m.semis > r.maxMovePerVoice);
+  const badWhere = bad ? locAt(bad.at, ctx) : undefined;
   return ratio >= min - EPS
     ? {
         ok: true,
@@ -311,7 +317,7 @@ export function voiceLeadingTopRule(r: RuleOf<"voice-leading">, n: Normalized, c
         ok: false,
         value: ratio,
         target: min,
-        detail: `the top voice moves ${r.maxMovePerVoice} half steps or less at ${Math.round(ratio * 100)}% of the changes; at least ${Math.round(min * 100)}%${bad ? ` (bar ${R.floor(bad.at) + 1}: it leaps ${bad.semis})` : ""}`,
-        ...(bad ? { where: { bar: R.floor(bad.at) + 1 } } : {}),
+        detail: `the top voice moves ${r.maxMovePerVoice} half steps or less at ${Math.round(ratio * 100)}% of the changes; at least ${Math.round(min * 100)}%${bad && badWhere ? ` (bar ${badWhere.bar}: it leaps ${bad.semis})` : ""}`,
+        ...(badWhere ? { where: badWhere } : {}),
       };
 }

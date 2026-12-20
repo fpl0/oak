@@ -19,7 +19,7 @@ export function WorkbenchServicesProvider({
   value,
   children,
 }: {
-  value: WorkbenchServices;
+  value: WorkbenchServices | null;
   children: ReactNode;
 }) {
   return <ServicesContext.Provider value={value}>{children}</ServicesContext.Provider>;

@@ -33,7 +33,7 @@ const ladder = (nudge: string, pointer: string, partial: string): HintLadder => 
 
 /** The A2 loop's bass: the roots of Am F C G, low (A1 is 55 times a second). */
 const BASS = 'bass: note("<a1 f1 c2 g1>").s("sawtooth").lpf(400)';
-/** Am F C G as close triads that move by the shortest way (A C E, F A C, C E G, G B D). */
+/** Am F C G as root-position close triads (A C E, F A C, C E G, G B D). */
 const CHORD_DEGREES = "<[0,2,4] [-2,0,2] [-5,-3,-1] [-1,1,3]>";
 const chords = (at: string, tail = "") =>
   `chords: n("${CHORD_DEGREES}").scale("${at}:minor").s("piano").gain(.6)${tail}`;
@@ -44,6 +44,7 @@ const tune = (at: string, tail = "") =>
 
 /** Everything an octave too low: the chords sit on the bass, the tune where the chords belong. */
 const CROWDED = code(BASS, chords("A2"), tune("A3"));
+const CHORDS_UP = code(BASS, chords("A3"), tune("A3"));
 /** Each part at its own height: bass under C3, chords from C3 to E4, the tune above them. */
 const CLEAR = code(BASS, chords("A3"), tune("A4"));
 
@@ -56,7 +57,7 @@ const ONE_AT_A_TIME = code(
   'mel: n("<~ ~ [4 2 0 2]>").scale("A4:minor").s("square").lpf(2000).gain(.5).fscope()',
 );
 /** S4: the same two notes, three half steps apart, at three heights. */
-const SAME_GAP = 'chords: note("<[a1,c2] [a2,c3] [a3,c4]>").s("piano").fscope()';
+const SAME_GAP = 'chords: note("<[a1,c2] [a3,c4] [a4,c5]>").s("piano").fscope()';
 
 /** S5: the chords are in place; the tune sits on top of them. */
 const LIFT_STARTER = code(
@@ -67,16 +68,20 @@ const LIFT_STARTER = code(
 const lifted = (line: string) => code(BASS, chords("A3"), line);
 const LIFT_SOLUTION = lifted(tune("A4"));
 
-/** S6: the chords in place, the tune dropped onto the bass. */
-const TUNE_ON_THE_BASS = code(BASS, chords("A3"), tune("A1"));
+/** S6: fresh four-bar melody over the same Am F C G. Only the melody moves, by three octaves. */
+const TUNE_ON_THE_BASS = code(
+  BASS,
+  chords("A3"),
+  'mel: note("<[a4 ~ c5 e5] [f5 c5 a4 ~] [g4 c5 ~ e5] [d5 ~ b4 ~] [a1 ~ c2 e2] [f2 c2 a1 ~] [g1 c2 ~ e2] [d2 ~ b1 ~]>").s("square").lpf(2000).gain(.5)',
+);
 
 const NONE = { roll: false, staff: false, keyboard: false } as const;
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
-const DRUMS = { band: "band.aeolian-4bar", tracks: ["drums"] } as const;
+const DRUMS = { band: "band.aeolian-4bar", tracks: ["drums"], feel: "straight" } as const;
 
 export default defineLesson({
   id: "A2.L01",
-  version: 4,
+  version: 7,
   title: "Roles & Registers",
   objective: "I can give each part its own height, so the low end stays clear, and see it on the spectrum.",
   key: { tonic: "A", mode: "minor" },
@@ -101,24 +106,19 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "crowded-and-clear",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen to the lowest sounds in both loops. The notes are the same; in loop 1 the chords and the tune sit an octave lower. Listen for the loop where you can follow the bass as its own line under the chords.",
+          "Follow the low line as the same two bars return. Then sing the tune over the piano. Which parts move up, and which one stays put?",
         skills: [{ skill: "D08", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Picture three rows on the roll. Where did the chords move? Where did the tune move? Check the octave beside each scale name.",
         items: [
-          {
-            code: CROWDED,
-            caption: "Loop 1: the chords and the tune an octave lower.",
-            bars: 4,
-          },
-          {
-            code: CLEAR,
-            caption: "Loop 2: the chords and the tune an octave higher than in loop 1.",
-            bars: 4,
-          },
+          { code: CROWDED, caption: "The piano crowds the bass.", bars: 2 },
+          { code: CHORDS_UP, caption: "Only the piano rises an octave.", bars: 2 },
+          { code: CLEAR, caption: "Now the tune rises an octave.", bars: 2 },
         ],
       },
     },
@@ -231,7 +231,7 @@ export default defineLesson({
         },
         hints: ladder(
           "Listen for the bar where you can no longer pick out two separate notes. Which bar is it?",
-          "Count the half steps from A to C on the keyboard: A to A♯ is one.",
+          "Count the half steps from A up to C: A to A♯ is one.",
           "A, A♯, B, C. In bar 1 the two peaks crowd together at the left.",
         ),
         code: { starter: code(SAME_GAP) },
@@ -368,14 +368,15 @@ export default defineLesson({
       exercise: {
         kind: "identify",
         id: "who-crowds-the-bass",
-        version: 1,
+        reviewPart: { track: "mel", label: "The tune alone" },
+        version: 2,
         role: "check",
         prompt:
-          "Listen to the loop: one part has moved down until it plays where the bass plays. Pick the part that crowds the bass.",
+          "Hear four new bars, then the same phrase again. Does either upper part move into the bass register on the repeat? Listen for its rhythm as well as its pitch.",
         skills: [{ skill: "D08", w: 1 }],
         hints: [
           {
-            text: "Listen only to the lowest sounds. Is one line playing down there, or two tangled together?",
+            text: "Sing the top line from the opening bars. On the repeat, can you follow its rhythm in the same place?",
           },
           {
             text: "The chords move together as a block of three notes; the tune is one note at a time and moves more often.",
@@ -383,7 +384,7 @@ export default defineLesson({
           { text: "Hear it again, slower, and follow the lowest sound.", replay: { rate: 0.75 } },
           "auto",
         ],
-        stimulus: { src: "code", code: TUNE_ON_THE_BASS, bars: 4, showCode: false },
+        stimulus: { src: "code", code: TUNE_ON_THE_BASS, bars: 8, showCode: false },
         cue: { context: "none", countInBars: 0, click: false, replays: -1 },
         answer: {
           ui: "choice",
@@ -396,7 +397,7 @@ export default defineLesson({
         correct: { choice: ["tune"] },
         feedbackText: {
           "id.wrong":
-            "Not this one. Down at the bottom, one note at a time was moving against the bass: the tune, three octaves below its place.",
+            "Not that one. Compare bars 1–4 with bars 5–8 and listen to the low register: check whether the block chords or the single-note rhythm moved down there, or if both stayed put.",
         },
         srs: [{ family: "fam.snd.roles", mode: "seed" }],
         tests: [
@@ -425,10 +426,10 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "give-each-part-its-place",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "The chords and the tune play an octave too low. Move the chords up so no chord note is below C3. Put the tune from C4 up; keep the bass below C3. Then add a fourth line, such as an FM bell or a supersaw pad. It plays your song's first verse. Done when the chords sit from C3 up.",
+          "Give all three parts space in the first verse. Keep the bass in C1–B2, the chords in C3–C6 and a moving tune in C4–C7. Let each part play in both halves of the four bars. Then add a fourth line if you like, perhaps an FM bell.",
         skills: [{ skill: "D08", w: 1 }],
         code: { starter: CROWDED },
         bars: [4, 8],
@@ -436,30 +437,12 @@ export default defineLesson({
         rubric: [
           {
             id: "chords-off-the-bass",
-            label: "Every chord note from C3 up to C6, out of the bass's octave",
+            label: "A bass in C1–B2, chords in C3–C6 and a moving tune in C4–C7, all heard in both halves",
             required: true,
             skills: ["D08"],
-            rule: "range",
-            track: "chords",
-            within: ["c3", "c6"],
-          },
-          {
-            id: "tune-on-top",
-            label: "Every tune note from C4 up to C7",
-            required: false,
-            skills: ["D08"],
-            rule: "range",
-            track: "mel",
-            within: ["c4", "c7"],
-          },
-          {
-            id: "bass-low",
-            label: "Every bass note below C3",
-            required: false,
-            skills: ["D08"],
-            rule: "range",
-            track: "bass",
-            within: ["c1", "b2"],
+            rule: "custom",
+            fn: "register-trio",
+            params: {},
           },
           {
             id: "a-fourth-part",
@@ -470,8 +453,7 @@ export default defineLesson({
             min: 4,
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{label}: not yet. {detail}." },
         hints: ladder(
           "Find the lines that play in the same octave as the bass. Which ones are they?",
           "The number in each `.scale()` is that line's octave. The chords and the tune are both one too low.",
@@ -485,9 +467,10 @@ export default defineLesson({
             feedback: ["rubric.unmet"],
           },
           {
-            name: "minimal: the chords up an octave",
+            name: "the chords up an octave but the tune still sits too low",
             response: { code: code(BASS, chords("A3"), tune("A3")) },
-            expect: "pass",
+            expect: "fail",
+            feedback: ["rubric.unmet"],
           },
           { name: "every part at its own height", response: { code: CLEAR }, expect: "pass" },
           {
@@ -543,6 +526,23 @@ export default defineLesson({
             response: { code: code(BASS, chords("A3").replace(".gain(.6)", ".gain(.02)"), tune("A4")) },
             expect: "fail",
             feedback: ["rubric.unmet"],
+          },
+          {
+            name: "a lone triad in range",
+            response: { code: code(chords("A3")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "a spare tune over hand-written pairs",
+            response: {
+              code: code(
+                BASS,
+                'chords: note("<[a3,e4] [f3,a3] [c4,e4] [g3,d4]>").s("piano")',
+                'mel: note("<e5 c5 e5 b4>").s("triangle")',
+              ),
+            },
+            expect: "pass",
           },
         ],
       },

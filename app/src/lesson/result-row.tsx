@@ -52,10 +52,10 @@ export function ResultRow({
   const showRetry = o.onRetry !== null && o.resultKey !== null;
   const held = o.onContinue !== null && o.continueDisabled === true;
   return (
-    <div className="flex flex-col items-stretch gap-1.5" data-testid={testId}>
+    <div className="flex flex-col items-stretch gap-1" data-testid={testId}>
       <div className="flex flex-wrap items-center justify-end gap-2">
         {children ? <div className="mr-auto flex flex-wrap items-center gap-2">{children}</div> : null}
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2">
           {action}
           {showRetry && (
             <Button
@@ -97,7 +97,7 @@ export function ResultRow({
         </div>
       </div>
       {line || (held && continueNote) ? (
-        <div className="flex flex-col items-end gap-0.5 text-right text-sm text-text-2">
+        <div className="flex flex-col items-end gap-0.5 text-right text-xs leading-snug text-text-2">
           {line ? (
             <p id={lineId} aria-live="polite" data-testid="result-line">
               {line}

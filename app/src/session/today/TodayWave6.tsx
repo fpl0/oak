@@ -81,13 +81,14 @@ export function TracksLine({ line }: { line: string }) {
   );
 }
 
-/** d21: another tab has a session open. This tab starts its own; nothing is joined and the day counts once. */
-export function OtherTabLine({ count }: { count: number }) {
+/** d21 records unfinished sessions. Their windows may have closed since the last heartbeat. */
+export function OtherTabLine({ count, warmup }: { count: number; warmup: boolean }) {
   if (count <= 0) return null;
   return (
-    <p className="max-w-[58ch] text-center text-sm text-text-3" data-testid="other-tab">
-      {count === 1 ? "Another tab has a session open." : `${count} other tabs have sessions open.`} Starting
-      here opens a session of its own; the day counts once.
+    <p className="max-w-[62ch] text-sm text-text-2" data-testid="other-tab">
+      {count === 1 ? "One unfinished session." : `${count} unfinished sessions.`} If the original tab or
+      window is still open, resume there. Starting here creates a separate session and the day counts once.
+      {warmup && " Completed reviews stay saved even with a new warm-up."}
     </p>
   );
 }
@@ -147,23 +148,9 @@ function OpenRowItem({
         {arrow}
       </Link>
     );
-  if (row.to?.to === "/studio")
+  if (row.to && row.to.to !== "/")
     return (
-      <Link to="/studio" className={cls}>
-        {body}
-        {arrow}
-      </Link>
-    );
-  if (row.to?.to === "/learn/$lessonId")
-    return (
-      <Link to="/learn/$lessonId" params={row.to.params} className={cls}>
-        {body}
-        {arrow}
-      </Link>
-    );
-  if (row.to?.to === "/capstone/$id")
-    return (
-      <Link to="/capstone/$id" params={row.to.params} className={cls}>
+      <Link {...row.to} className={cls}>
         {body}
         {arrow}
       </Link>

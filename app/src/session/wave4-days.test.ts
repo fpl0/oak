@@ -59,6 +59,15 @@ const capPlan = (mapItemId: string, title = "C2 Four-Chord Song") =>
   fixturePlan({ kind: "capstone", mapItemId: mapItemId as never, title });
 
 describe("capstone days over several sessions", () => {
+  test("a project with one session says its name once", () => {
+    const def: CapstoneDefLike = {
+      id: "C1",
+      title: "C1 First Loop",
+      kind: "compose",
+      sessionDefs: [{ id: "C1.S1", title: "First Loop" }],
+    };
+    expect(capstoneDay(capPlan("C1.S1"), def, null, null)?.detail).toBe("C1 First Loop");
+  });
   test("C2.S1: the first of two sessions, nothing to resume", () => {
     const d = capstoneDay(capPlan("C2.S1"), C2, null, null);
     expect(d?.detail).toBe("C2 Four-Chord Song · session 1 of 2: Chords");
@@ -173,7 +182,7 @@ describe("capstone days over several sessions", () => {
     ).toBeNull();
   });
 
-  test("Today on a capstone day: the session in the setlist, the lead, the draft is the Make", () => {
+  test("Today on a capstone day: the session in the setlist, the lead, your draft saves as you work", () => {
     const s = sessions("C2", 2, (i) =>
       i === 0 ? { status: "done", draft: { sketchId: "a", sketchVersion: 1, savedAt: at } } : {},
     );
@@ -187,7 +196,7 @@ describe("capstone days over several sessions", () => {
     });
     expect(v.state).toBe("capstone");
     expect(v.rows.find((r) => r.key === "new")?.detail).toBe(
-      "C2 Four-Chord Song · session 2 of 2: Melody · the draft is the Make",
+      "C2 Four-Chord Song · session 2 of 2: Melody · your draft saves as you work",
     );
     expect(v.rows.some((r) => r.key === "make")).toBe(false);
     expect(v.lead).toContain("plays from the top");
@@ -256,6 +265,29 @@ describe("gym days", () => {
     expect(v.state).toBe("gym");
     expect(v.rows.find((r) => r.key === "new")?.detail).toContain("the saved version is the Make");
     expect(v.lead).toBe(g?.lead ?? "");
+  });
+
+  test("a temporarily unavailable repertoire is explained, and practice never announces a realism change", () => {
+    const plan = fixturePlan({ kind: "gym", mapItemId: "GYM.01" as never });
+    const practice = gymDay(
+      plan,
+      gymPlan({
+        gymId: "GYM.01",
+        kind: "ladder",
+        ladderLevel: 3,
+        realism: 0,
+        ownAudioFallback: false,
+        transcriptionId: null,
+      }),
+      ladder({ level: 6, realism: 4 }),
+    );
+    expect(practice?.lead).toContain("No songs are open at level 6");
+    expect(practice?.lead).toContain("four-chord loops at level 3");
+    expect(practice?.lead).toContain("saved");
+    const history = [{ level: 3, realism: 0, score: 1, passed: true, day: DAY, gymId: "GYM.01" }];
+    expect(ladderCoda(ladder({ level: 6, realism: 4, history }), DAY)?.realism).toBeNull();
+    const drum = gymDay(plan, null, ladder({ level: 1, realism: 4 }));
+    expect(drum?.explain.join(" ")).not.toMatch(/voice|pitch|key/);
   });
 
   test("an even slot: the learner's own audio, self-assessed", () => {
@@ -343,6 +375,10 @@ describe("gym days", () => {
     expect(line?.title).toBe("Two more gym sets open X1");
     expect(line?.body).toContain("level 3 now, 4 opens it");
     expect(line?.body).toContain("nothing else waits for X1");
+    expect(line?.body).toContain("90%");
+    expect(line?.body).toContain("different days");
+    expect(line?.body).toContain("melody");
+    expect(line?.body).toContain("Practice");
     expect(x1Line(gate([true, false]))).toBeNull();
     expect(x1Line({ ...gate([true, true]), open: true, message: null })).toBeNull();
     expect(x1Line(null)).toBeNull();

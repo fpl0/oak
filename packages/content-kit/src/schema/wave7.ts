@@ -269,13 +269,18 @@ export function voicingShapeOf(midis: readonly number[], chord: VoicedChord): Vo
   }
   if (s.length !== 4 || new Set(pcs).size !== 4) return null;
   if (!has(chord.root)) {
+    const span = (s[3] as number) - (s[0] as number);
     const upper = new Set(pcs);
     const nine = chord.ninth;
     const colour = chord.thirteenth !== undefined && has(chord.thirteenth) ? chord.thirteenth : chord.fifth;
     const set = [chord.third, colour, chord.seventh, nine];
-    if (nine !== undefined && set.every((p) => upper.has(p as number))) {
-      if (lowest === chord.third) return "rootless-a";
-      if (lowest === chord.seventh) return "rootless-b";
+    if (nine !== undefined && span <= 14 && set.every((p) => upper.has(p as number))) {
+      // Close-position Bill Evans rootless voicings:
+      // Type A: 3 – 5/13 – 7 – 9; Type B: 7 – 9 – 3 – 5/13.
+      if (pcs[0] === chord.third && pcs[1] === colour && pcs[2] === chord.seventh && pcs[3] === nine)
+        return "rootless-a";
+      if (pcs[0] === chord.seventh && pcs[1] === nine && pcs[2] === chord.third && pcs[3] === colour)
+        return "rootless-b";
     }
     return null;
   }
@@ -320,7 +325,7 @@ export const AVAILABLE_TENSIONS: Readonly<
   m7b5: { chordTones: [0, 3, 6, 10], tensions: [2, 5, 8], avoid: [1] },
   dim7: { chordTones: [0, 3, 6, 9], tensions: [2, 5, 8, 11], avoid: [] },
   "7alt": { chordTones: [0, 4, 10], tensions: [1, 3, 6, 8], avoid: [2, 7, 9] },
-  "6": { chordTones: [0, 4, 7, 9], tensions: [2, 6], avoid: [5] },
+  "6": { chordTones: [0, 4, 7, 9], tensions: [2, 6, 11], avoid: [5] },
   m6: { chordTones: [0, 3, 7, 9], tensions: [2, 5], avoid: [1] },
   mMaj7: { chordTones: [0, 3, 7, 11], tensions: [2, 5, 9], avoid: [1] },
   "7sus4": { chordTones: [0, 5, 7, 10], tensions: [2, 9], avoid: [4] },
@@ -449,12 +454,16 @@ export const TRACK_CUSTOM_RULES: Readonly<Record<string, PlannedCustomRule>> = {
   },
   "ii-v-chain": {
     doc: "Chained ii–Vs: a minor seventh (or m7♭5) followed by a dominant seventh a 4th above it, each pair aimed at a target a 5th below the V. Counts the distinct TARGET keys, tonic and mode (contracts §6.6: C major and C minor are two keys; a ii–V aims at a key whether or not its I arrives), and passes at `minKeys`.",
-    usedBy: ["J2.L01", "JC1"],
+    usedBy: ["J1.L03", "J2.L01", "JC1"],
     params: {
       harmony: track('Default "@chords".'),
       minKeys: num("Distinct target keys (JC1: 3).", true),
       minPairs: num("ii–V pairs in all (default minKeys)."),
       resolved: ratio("Share of pairs whose target chord follows (default 0)."),
+      majorSolo: {
+        kind: "boolean",
+        doc: "J1.L03. Count only complete major ii–V–I landings with chords and bass in both halves of the eight-bar solo.",
+      },
     },
   },
   "voicing-shape": {
@@ -470,11 +479,12 @@ export const TRACK_CUSTOM_RULES: Readonly<Record<string, PlannedCustomRule>> = {
       },
       changes: { kind: "strings", doc: "Chord symbols, one a bar, looped." },
       minRatio: ratio("Share of chords in the shape (default 1)."),
+      minBars: num("Minimum distinct chart bars with the shape. Repeating a bar of changes counts once."),
     },
   },
   "song-melody-kept": {
-    doc: "The melody track is the song's own melody, note for note: pitch (by `pitch`), onset and pickup, read against `GradeContext.songMelody` (the song the learner picked; carry f4). Reharmonising never touches the tune.",
-    usedBy: ["JC4", "J4.L04"],
+    doc: "Compare the melody with the picked song in `GradeContext.songMelody`. Keep the whole tune when reharmonising. An arrangement can ask for one recognisable phrase.",
+    usedBy: ["JC4", "J4.L04", "AC1", "CF-T"],
     params: {
       melody: track('Default "@melody".'),
       pitch: {
@@ -482,6 +492,9 @@ export const TRACK_CUSTOM_RULES: Readonly<Record<string, PlannedCustomRule>> = {
         doc: 'Default "absolute"; "key-relative" when the learner may move the key.',
         values: ["absolute", "key-relative", "pitch-class"],
       },
+      quoteNotes: num(
+        "Keep this many consecutive melody notes with their rhythm and a change of pitch. The phrase can start anywhere.",
+      ),
       minRatio: ratio("Default 1."),
     },
   },
@@ -493,6 +506,10 @@ export const TRACK_CUSTOM_RULES: Readonly<Record<string, PlannedCustomRule>> = {
       harmony: track('Default "@chords".'),
       changes: { kind: "strings", doc: "The changes, one symbol a bar (default the song's)." },
       changesMinRatio: ratio("Default 0.85."),
+      minBars: num(
+        "Minimum bars with a melody onset in each group, using at least two pitches across the group.",
+      ),
+      perBars: num("Group width in bars (default the whole form)."),
       maxSharedRatio: ratio("Default 0.5."),
       standIn: {
         kind: "model",
@@ -517,6 +534,10 @@ export const TRACK_CUSTOM_RULES: Readonly<Record<string, PlannedCustomRule>> = {
       a: { kind: "section", doc: "The first section.", required: true },
       b: { kind: "section", doc: "The second section.", required: true },
       minAxes: num("Default 2."),
+      moving: {
+        kind: "boolean",
+        doc: "Require a moving tune in both halves of each four-bar section (default false).",
+      },
     },
   },
   "extended-share": {
@@ -554,6 +575,7 @@ export const TRACK_CUSTOM_RULES: Readonly<Record<string, PlannedCustomRule>> = {
     usedBy: ["R2.L01", "R2.L02", "R1.L06"],
     params: {
       track: track("The accent line (default the kick)."),
+      withBass: { kind: "boolean", doc: "The bass must play the same group starts in the same bars." },
       grouping: { kind: "rats", doc: "Unused; the grouping comes from the meter declaration or `groups`." },
       groups: { kind: "strings", doc: 'The grouping, e.g. ["2", "2", "3"].', required: true },
       minRatio: ratio("Default 1."),
@@ -584,6 +606,11 @@ export const TRACK_CUSTOM_RULES: Readonly<Record<string, PlannedCustomRule>> = {
       track: track("The part.", true),
       clave: track('The clave line (default "perc").'),
       min: num("Shared onsets per window (default 2)."),
+      voice: {
+        kind: "string",
+        values: ["tune", "montuno"],
+        doc: "The eight-bar Make requires a moving tune or a piano figure with bass throughout. Omit for timing alone.",
+      },
     },
   },
   stabs: {
@@ -627,6 +654,10 @@ export const TRACK_CUSTOM_RULES: Readonly<Record<string, PlannedCustomRule>> = {
       melody: track('Default "mel".'),
       counter: track('Default "vox".'),
       minIndependence: ratio("Default 0.5."),
+      moving: {
+        kind: "boolean",
+        doc: "Check motion and presence in both halves of the four-bar verse for both lines (default false).",
+      },
     },
   },
   "slices-reordered": {
@@ -642,6 +673,10 @@ export const TRACK_CUSTOM_RULES: Readonly<Record<string, PlannedCustomRule>> = {
       maxShared: ratio("Default 0.25."),
       minOwn: num("Places of its own per part per bar (default 2)."),
       minCover: num("Places covered of the 16 (default 8)."),
+      pitched: {
+        kind: "boolean",
+        doc: "Check pitched attacks in each bar of the eight-bar break (default false).",
+      },
     },
   },
   "level-balance": {
@@ -652,6 +687,11 @@ export const TRACK_CUSTOM_RULES: Readonly<Record<string, PlannedCustomRule>> = {
       quieter: track("The part underneath.", true),
       minDb: num("Default 3."),
       maxDb: num("Default 18."),
+      background: track(
+        "Optional third part. Compare both gain differences on entries where all three sound and require a majority in range.",
+      ),
+      backgroundMinDb: num("Minimum drop from the middle part to the background in dB. Default 1."),
+      backgroundMaxDb: num("Maximum drop from the middle part to the background in dB. Default 18."),
     },
   },
 };

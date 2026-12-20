@@ -20,6 +20,7 @@ import {
   ladderItemOf,
   ladderKeys,
 } from "./ladder.ts";
+import { lowIntervalOk } from "./music.ts";
 import { flattenEvents, strudelEvents } from "./testing.test-util.ts";
 
 const LEVELS: LadderLevelNo[] = [1, 2, 3, 4];
@@ -264,6 +265,34 @@ describe("music: chords and melodies a musician would write", () => {
       }
       expect(p.degrees?.at(-1)).toBe("1");
       expect(new Set(midis).size).toBeGreaterThanOrEqual(4);
+    }
+  });
+  test("L3 R4 decoy lead stays inside vibraphone range (C5–F6) and L4 chords stay >= C3, LIL-clean, and under the melody", () => {
+    for (const p of ALL.filter((x) => x.level === 3 && x.realism === 4)) {
+      const lead = of("mel", p).map((e) => e.midi as number);
+      expect(lead.length).toBeGreaterThan(0);
+      expect(Math.min(...lead)).toBeGreaterThanOrEqual(72);
+      expect(Math.max(...lead)).toBeLessThanOrEqual(89);
+    }
+    for (const p of ALL.filter((x) => x.level === 4 && x.realism >= 1)) {
+      const byOnset = new Map<string, number[]>();
+      for (const e of of("chords", p))
+        byOnset.set(R.str(e.onset), [...(byOnset.get(R.str(e.onset)) ?? []), e.midi as number]);
+      for (const notes of byOnset.values()) {
+        expect(Math.min(...notes)).toBeGreaterThanOrEqual(48);
+        expect(lowIntervalOk(notes)).toBe(true);
+      }
+    }
+    const soprano = { ...DEFAULT_PROFILE, comfLow: 60, comfHigh: 76 };
+    for (const r of [1, 2, 3, 4] as const) {
+      for (const s of SEEDS.slice(0, 15)) {
+        const p = generateLadderPiece(4, r, s, soprano, AFTER_PICKUPS);
+        const melMean = of("mel", p).reduce((sum, e) => sum + (e.midi as number), 0) / of("mel", p).length;
+        const chMax = Math.max(...of("chords", p).map((e) => e.midi as number));
+        const chMin = Math.min(...of("chords", p).map((e) => e.midi as number));
+        expect(chMin).toBeGreaterThanOrEqual(48);
+        expect(melMean).toBeGreaterThan(chMax - 1);
+      }
     }
   });
   test("a 4-bar melody brings bar 1 back in bar 3 and its question (bar 2) ends on a note of V", () => {

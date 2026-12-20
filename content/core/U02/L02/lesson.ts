@@ -38,7 +38,7 @@ const NOTE_FEEDBACK = {
 
 export default defineLesson({
   id: "U02.L02",
-  version: 4,
+  version: 8,
   title: "The White Keys",
   objective: "I can name the white keys a to g, give each its octave number, and find c4, number 60.",
   key: { tonic: "C", mode: "major" },
@@ -63,10 +63,12 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Listen for the note the riff starts on and the note it ends on. Watch which keys light up as it plays.",
+          "Listen for the first note of the riff. Does the tune come back to it? Show Strudel to check which keys light up.",
         skills: [{ skill: "P02", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Hold the first note in your voice or in your head. Does the last note match it? Check both ends of the line in `note()`.",
         items: [{ code: HOOK, caption: "Bar 1 climbs away from `c4`; bar 2 walks back down.", bars: 2 }],
       },
     },
@@ -342,10 +344,10 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "white-key-riff-make",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Write a riff on the `mel:` line with at least **four different white-key notes**. It takes over the tune in the second part of your song. The starter has two, `c4` and `e4`. Done when four or more different notes play.",
+          "For the second part of the song, write a riff on `mel:` with four different white-key letters. The starter has C and E. Add two more letters from A to G. Different heights of the same letter count once.",
         skills: [
           { skill: "P02", w: 0.5 },
           { skill: "P05", w: 0.5 },
@@ -356,12 +358,12 @@ export default defineLesson({
         rubric: [
           {
             id: "four-notes",
-            label: "Four or more different notes on the `mel:` line",
+            label: "Four different white-key letters sound on `mel:`",
             required: true,
             skills: ["P02"],
-            rule: "distinct-pitches",
-            track: "@melody",
-            min: 4,
+            rule: "custom",
+            fn: "first-riff",
+            params: { part: "white" },
           },
           {
             id: "one-octave",
@@ -406,6 +408,23 @@ export default defineLesson({
             response: { code: mel("c4 e4 g4 e4") },
             expect: "fail",
             feedback: ["rubric.unmet"],
+          },
+          {
+            name: "four heights of a single letter",
+            response: { code: mel("c2 c3 c4 c5") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "C and E in two octaves",
+            response: { code: mel("c4 e4 c5 e5") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "four letters over the octave boundary",
+            response: { code: mel("a4 b4 c5 d5") },
+            expect: "pass",
           },
         ],
       },

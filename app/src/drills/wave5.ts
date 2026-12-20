@@ -14,11 +14,24 @@ import {
   SCALE_COLOUR_OPTIONS,
   type ScaleMode,
 } from "@oak/content-kit";
-import { type AudioPlan, type DrillTrialResult, eventsToAudioPlan, parseMiniCode } from "@oak/drills";
-import { bluesKey, degreeSemitones, labelPitch, romanText } from "@oak/theory";
+import {
+  type AudioPlan,
+  type DrillTrialResult,
+  eventsToAudioPlan,
+  parseMiniCode,
+  type TrialResponse,
+} from "@oak/drills";
+import { bluesKey, degreeSemitones, labelPitch, romanText, spellMidi } from "@oak/theory";
 import { rnDisplay } from "../answers/keys.ts";
 import type { AnswerSpec } from "../answers/types.ts";
-import { bassDegreeOf, chordSlotsOf, isBassTrial, tonicNear } from "./harmony.ts";
+import {
+  bassDegreeOf,
+  chordPairPlan,
+  chordSlotsOf,
+  isBassTrial,
+  referenceRootMidi,
+  tonicNear,
+} from "./harmony.ts";
 
 const onsetOf = (e: Pick<NEvent, "onset">): number => e.onset[0] / e.onset[1];
 const keyOf = (trial: Trial<unknown>): KeySpec | null => {
@@ -85,7 +98,11 @@ export function stageEOptionLabel(generator: string, id: string, options: readon
 
 /** Category names of stage E families that are levels of material, by generator ("minor" → "roots in minor keys"). */
 const CATEGORY_WORDS_BY_GENERATOR: Readonly<Record<string, Readonly<Record<string, string>>>> = {
-  "harmony-bass": { minor: "roots in minor keys", chromatic: "chromatic roots" },
+  "harmony-bass": {
+    minor: "roots in minor keys",
+    chromatic: "bass under secondary dominants",
+    borrowed: "bass under borrowed chords",
+  },
   "harmony-progression": { minor: "progressions in minor", chromatic: "chromatic chords" },
   "form-blues": {
     "which-chord": "which chord a bar holds",
@@ -126,7 +143,10 @@ export function stageEPrompt(trial: Trial<unknown>, def: Pick<FamilyDef, "genera
   const p = trial.params;
   const options = Array.isArray(p.options) ? (p.options as unknown[]).map(String) : [];
   const ids = options.length > 0 ? options : ((trial.expected as Answer).choice ?? []);
-  if (formModeOf(trial) !== null) return "Label the sections: the same music gets the same letter.";
+  if (formModeOf(trial) !== null)
+    return typeof p.prompt === "string" && def.generator === "form-sections"
+      ? p.prompt
+      : "Label the sections. Give returning music the same letter.";
   switch (def.generator) {
     case "key-mode":
     case "key-minor": {
@@ -467,9 +487,10 @@ const SEVENTH_SEMIS: Readonly<Record<string, number>> = {
 
 /**
  * A lone seventh chord with its seventh taken out, then as heard: the dominant seventh (or any seventh) against
- * its triad. Null for a triad or a progression.
+ * its triad. Null for a triad, a progression, or a rootless voicing (whose remaining notes are only a dyad).
  */
 export function withoutSeventhPlan(trial: Trial<unknown>): AudioPlan | null {
+  if (trial.params.rootless === true) return null;
   const slots = chordSlotsOf(trial);
   if (slots.length !== 1) return null;
   const s = slots[0];
@@ -477,14 +498,8 @@ export function withoutSeventhPlan(trial: Trial<unknown>): AudioPlan | null {
   if (!s || !q || SEVENTH_SEMIS[q] === undefined) return null;
   const seventhPc = (s.reading?.chord.rootPc ?? 0) + (SEVENTH_SEMIS[q] as number);
   const triad = s.midis.filter((m) => (((m - seventhPc) % 12) + 12) % 12 !== 0);
-  const sound = s.sounds.chords;
-  const chord = (notes: readonly number[], at: number) =>
-    notes.map((note) => ({ at, dur: 1.3, value: { s: sound, note, gain: 0.55 } }));
-  return {
-    events: [...chord(triad, 0), ...chord(s.midis, 1.8)],
-    durationSec: 3.3,
-    preload: [sound],
-  };
+  if (triad.length < 3) return null;
+  return chordPairPlan(s.sounds.chords, triad, s.midis, referenceRootMidi(trial, s.midis), 1.8);
 }
 
 // --- bass-line dictation ---------------------------------------------------------------------------------------
@@ -520,6 +535,13 @@ export function bassLineTrialOf(trial: Trial): Trial | null {
   // The scale's octave is the bass's own: the tonic nearest the first note (any octave is graded alike).
   const first = [...bass].sort((a, b) => onsetOf(a) - onsetOf(b))[0]?.midi as number;
   const octave = Math.floor(tonicNear(key, first, 0, 127) / 12) - 1;
+  // Use note names throughout L6. A major-scale index cannot name ♭6, and switching
+  // formats on just those questions would tell the learner when a note is borrowed.
+  const scale = bassUsesNotes(trial) ? "" : `.scale("${key.tonic}${octave}:${key.mode.replace(/ /g, ":")}")`;
+  const sound = `${scale}.s("${bass[0]?.s ?? "ebass"}")`;
+  const bars = barsOf(trial) - cue;
+  const blank = Array.from({ length: bars }, () => "~").join(" ");
+  const pattern = bassLineCodeOf(trial);
   return {
     ...trial,
     params: {
@@ -528,27 +550,41 @@ export function bassLineTrialOf(trial: Trial): Trial | null {
       ui: "code",
       answerTrack: "bass",
       answerFromBar: cue,
-      answerBars: barsOf(trial) - cue,
+      answerBars: bars,
       answerKey: { key, octave },
-      starter: `n("<>").scale("${key.tonic}${octave}:${key.mode.replace(/ /g, ":")}").s("${bass[0]?.s ?? "ebass"}")`,
+      starter: `${bassUsesNotes(trial) ? "note" : "n"}("<${blank}>")${sound}`,
+      ...(pattern ? { answerCode: pattern + sound } : {}),
     },
   };
 }
 
-/** The bass line of a bass-degree trial as the learner would write it (`n("<0 5 3 4>")`, n = degree − 1). */
+export function bassUsesNotes(trial: Trial<unknown>): boolean {
+  return trial.level >= 6;
+}
+
+/** The bass line alone. Steps count from zero in n(), including in minor. */
 export function bassLineCodeOf(trial: Trial<unknown>): string | null {
   const key = keyOf(trial);
   const degrees = (trial.expected as Answer).degrees;
   if (!key || !degrees) return null;
+  const names = bassUsesNotes(trial);
   const scale = (MODE_DEGREES[key.mode as ScaleMode] ?? MODE_DEGREES.major) as readonly string[];
-  const steps = degrees.map((d) => scale.indexOf(d));
-  if (steps.some((i) => i < 0)) return null;
+  const notes = names
+    ? trial.events
+        .filter((e) => e.track === "bass" && e.midi !== null && onsetOf(e) >= cueBarsOf(trial) - 1e-9)
+        .sort((a, b) => onsetOf(a) - onsetOf(b))
+        .map((e) => e.written ?? spellMidi(e.midi as number, { key }).name.toLowerCase())
+    : degrees.map((d) => String(scale.indexOf(d)));
+  if (!notes.length || notes.includes("-1")) return null;
   // One cell per bar: `<0 4 5 3>` for roots, `<[0 4] [5 0] …>` for a line of two notes a bar.
   const bars = Math.max(1, barsOf(trial) - cueBarsOf(trial));
-  const per = steps.length % bars === 0 ? steps.length / bars : 1;
-  if (per <= 1) return `n("<${steps.join(" ")}>")`;
-  const cells = Array.from({ length: bars }, (_, b) => `[${steps.slice(b * per, b * per + per).join(" ")}]`);
-  return `n("<${cells.join(" ")}>")`;
+  const per = notes.length / bars;
+  if (!Number.isInteger(per)) return null;
+  const cells =
+    per === 1
+      ? notes
+      : Array.from({ length: bars }, (_, b) => `[${notes.slice(b * per, b * per + per).join(" ")}]`);
+  return `${names ? "note" : "n"}("<${cells.join(" ")}>")`;
 }
 
 /**
@@ -560,6 +596,7 @@ export function gradeBassLine(
   text: string,
   rtMs: number,
   replays: number,
+  performed?: TrialResponse["performed"],
 ): DrillTrialResult {
   const base = { rtMs, replays };
   const from = Number(line.params.answerFromBar ?? 0);
@@ -567,7 +604,9 @@ export function gradeBassLine(
   const target = line.events
     .filter((e) => e.track === "bass" && e.midi !== null && onsetOf(e) >= from - 1e-9)
     .map((e) => ({ t: onsetOf(e) - from, pc: (e.midi as number) % 12 }));
-  const parsed = parseMiniCode(text, bars, line.params.answerKey as never);
+  const parsed = performed
+    ? { ok: true as const, events: performed }
+    : parseMiniCode(text, bars, line.params.answerKey as never);
   if (!parsed.ok)
     return {
       ...base,

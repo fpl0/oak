@@ -1,10 +1,12 @@
 // The pure side of the preferences screen: the flavour previews (the four-chord Band in C at the loop's tempo).
+
 import type { FlavourId } from "@oak/content-kit";
 import { bands } from "../../../content/bands/index.ts";
+import { LOOP_BPM } from "../../../content/lib/first-loop.ts";
 
-export type PrefFlavour = Extract<FlavourId, "flavour.pop" | "flavour.jazz-soul">;
+export type PrefFlavour = FlavourId;
 export const PREVIEW_BAND = "band.axis-4bar";
-export const PREVIEW_BPM = 92;
+export const PREVIEW_BPM = LOOP_BPM;
 
 /** The preview's code: the four-chord Band in C major, in the flavour (Band code carries no tempo line). */
 export function previewCode(flavour: PrefFlavour): string | null {

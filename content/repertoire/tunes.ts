@@ -24,7 +24,7 @@ import { tempoLine } from "@oak/theory";
 import { PENDING_VERIFIER } from "./fragment.ts";
 import { songById } from "./index.ts";
 
-/** Close-position voicings (root position, the root at C3–B♭3 or A2–B2) of every chord the settings name. */
+/** Close-position voicings in [B2, D4], LIL-clean against octave-2 roots so accompaniment stays under the melody. */
 export const VOICINGS: Readonly<Record<string, readonly string[]>> = {
   C: ["c3", "e3", "g3"],
   C7: ["c3", "e3", "g3", "bb3"],
@@ -34,19 +34,23 @@ export const VOICINGS: Readonly<Record<string, readonly string[]>> = {
   E: ["e3", "g#3", "b3"],
   Em: ["e3", "g3", "b3"],
   F: ["f3", "a3", "c4"],
-  G: ["g3", "b3", "d4"],
-  G7: ["g3", "b3", "d4", "f4"],
-  Gm: ["g3", "bb3", "d4"],
-  Am: ["a2", "c3", "e3"],
-  A: ["a2", "c#3", "e3"],
-  A7: ["a2", "c#3", "e3", "g3"],
-  Bb: ["bb2", "d3", "f3"],
+  G: ["d3", "g3", "b3"],
+  G7: ["d3", "f3", "g3", "b3"],
+  Gm: ["d3", "g3", "bb3"],
+  Am: ["e3", "a3", "c4"],
+  A: ["e3", "a3", "c#4"],
+  A7: ["e3", "g3", "a3", "c#4"],
+  Bb: ["d3", "f3", "bb3"],
   B: ["b2", "d#3", "f#3"],
-  Bm: ["b2", "d3", "f#3"],
+  Bm: ["f#3", "b3", "d4"],
 };
 
 /** One bar of harmony: a chord for the bar, or two (the second from beat 3 in 4/4). */
 export type BarHarmony = string | readonly [string, string];
+/** A bar in a `NoteSetting`: a full chord, a split bar, or a chord held for `hold` of `beats` then released. */
+export type TuneBarHarmony =
+  | BarHarmony
+  | { readonly symbol: string; readonly hold: number; readonly beats: number };
 
 export interface NoteSetting {
   id: SongId;
@@ -54,7 +58,7 @@ export interface NoteSetting {
   /** One mini-notation group per cycle in note names (`"[a4@2 ~ f4]"`); the pickup bar first. */
   melody: readonly string[];
   /** One entry per full bar. */
-  harmony: readonly BarHarmony[];
+  harmony: readonly TuneBarHarmony[];
   /** 1-based bars, inclusive, numbered from the first full bar (contracts §6.11). */
   phrases: readonly [number, number][];
   /** The song's own feel, played from R0 (the L6 blues): `{ subdivision: 8, amount: 1/3 }`. */
@@ -68,14 +72,22 @@ const voicing = (symbol: string): readonly string[] => {
   if (!v) throw new Error(`no voicing for ${symbol}`);
   return v;
 };
-/** The bass note of a chord: its root an octave below the voicing. */
+/** The bass note of a chord: its true root in octave 2 (C2–B2), independent of the chord's inversion. */
 const rootOf = (symbol: string): string => {
-  const r = voicing(symbol)[0] as string;
-  return `${r.slice(0, -1)}${Number(r.slice(-1)) - 1}`;
+  voicing(symbol);
+  const m = /^([A-G])(#|b)?/.exec(symbol);
+  if (!m) throw new Error(`no root for ${symbol}`);
+  return `${(m[1] as string).toLowerCase()}${m[2] ?? ""}2`;
 };
 const stack = (symbol: string): string => `[${voicing(symbol).join(",")}]`;
-const perBar = (h: BarHarmony, one: (s: string) => string): string =>
-  typeof h === "string" ? one(h) : `[${one(h[0])} ${one(h[1])}]`;
+const perBar = (h: TuneBarHarmony, one: (s: string) => string): string => {
+  if (typeof h === "string") return one(h);
+  if ("symbol" in h) {
+    const rest = h.beats - h.hold;
+    return `[${one(h.symbol)}${h.hold > 1 ? `@${h.hold}` : ""} ~${rest > 1 ? `@${rest}` : ""}]`;
+  }
+  return `[${one(h[0])} ${one(h[1])}]`;
+};
 
 /** The layers of a setting, each a labelled-track body without its label (as `SongDef.answerKey.layers`). */
 export function noteLayers(s: NoteSetting, pickup: boolean) {
@@ -88,14 +100,16 @@ export function noteLayers(s: NoteSetting, pickup: boolean) {
 }
 
 /** The lead-sheet chart: one entry per chord, at bar and beat (beat 3 for the second chord of a split bar). */
-export function chartOf(harmony: readonly BarHarmony[], beatsPerBar: number) {
+export function chartOf(harmony: readonly TuneBarHarmony[], beatsPerBar: number) {
   return harmony.flatMap((h, i) =>
     typeof h === "string"
       ? [{ bar: i + 1, beat: 1, symbol: h }]
-      : [
-          { bar: i + 1, beat: 1, symbol: h[0] },
-          { bar: i + 1, beat: beatsPerBar / 2 + 1, symbol: h[1] },
-        ],
+      : "symbol" in h
+        ? [{ bar: i + 1, beat: 1, symbol: h.symbol }]
+        : [
+            { bar: i + 1, beat: 1, symbol: h[0] },
+            { bar: i + 1, beat: beatsPerBar / 2 + 1, symbol: h[1] },
+          ],
   );
 }
 

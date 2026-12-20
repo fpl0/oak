@@ -52,13 +52,14 @@ export function FeatureMoment({
   const byId = new Map(entries.map((t) => [t.id as string, t]));
   const shown = tools.map((id) => byId.get(id)).filter((t): t is ToolEntry => !!t);
   if (shown.length === 0) return null;
+  const switches = tools.includes("tb.feature.degree-labels") || tools.includes("tb.feature.solfege");
   return (
     <section
       aria-label="New in your Workbench"
       className="mt-3 flex flex-col gap-2 rounded-card border border-accent/50 bg-lane-in p-3"
       data-testid="feature-moment"
       data-tools={tools.join(" ")}
-      data-on={on ? "1" : "0"}
+      data-on={!switches || on ? "1" : "0"}
     >
       <p className="flex items-center gap-2 text-sm font-medium">
         <Sparkles aria-hidden className="size-4 text-accent" />
@@ -69,13 +70,20 @@ export function FeatureMoment({
           <InlineMd text={t.catalog.meaning} />
         </p>
       ))}
-      <p className="text-sm" role="status">
-        {on ? "They are on now: look at the roll and the staff." : "Watch the Workbench: they switch on now."}
-      </p>
+      {tools.includes("tb.feature.staff") && (
+        <p className="text-sm">Press Play to follow the same bar on the roll and the staff.</p>
+      )}
+      {switches && (
+        <p className="text-sm" role="status">
+          {on ? "The new labels are on." : "Watch for the new labels in the Workbench."}
+        </p>
+      )}
       <div className="flex flex-wrap items-center gap-3">
-        <Button size="sm" variant="secondary" onClick={onReplay} data-testid="feature-replay">
-          Show me again
-        </Button>
+        {switches && (
+          <Button size="sm" variant="secondary" onClick={onReplay} data-testid="feature-replay">
+            Show me again
+          </Button>
+        )}
         <Link to="/toolbox" className="text-sm text-link underline-offset-2 hover:underline">
           Read more in the Toolbox
         </Link>

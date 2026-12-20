@@ -1,4 +1,5 @@
 import {
+  type CSSProperties,
   type KeyboardEvent,
   type PointerEvent,
   type ReactNode,
@@ -8,7 +9,6 @@ import {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
 } from "react";
 import { REGION_LABEL } from "../../lib/content-model.ts";
 import { onNextDownbeat, useReducedMotion } from "../../ui/theme/motion.ts";
@@ -41,13 +41,6 @@ const ARROWS: Readonly<Record<string, Direction>> = {
 };
 
 const EMPTY_NEW_LEAVES: ReadonlySet<string> = new Set();
-const systemReduced = () =>
-  typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-function watchSystemMotion(callback: () => void) {
-  const media = window.matchMedia("(prefers-reduced-motion: reduce)");
-  media.addEventListener("change", callback);
-  return () => media.removeEventListener("change", callback);
-}
 
 /** A drop-in canvas for OakTree. The old layout is accepted at the boundary; positions come from the tree. */
 export function IllustratedOakMap(props: IllustratedOakMapProps) {
@@ -63,9 +56,7 @@ export function IllustratedOakMap(props: IllustratedOakMapProps) {
   );
   const layout = useMemo(() => layoutIllustratedOak(graph), [graph]);
   const theme = useThemeName();
-  const preferenceReduced = useReducedMotion();
-  const osReduced = useSyncExternalStore(watchSystemMotion, systemReduced, () => false);
-  const reduced = preferenceReduced || osReduced;
+  const reduced = useReducedMotion();
   const svg = useRef<SVGSVGElement>(null);
   const scene = useRef<SVGGElement>(null);
   const view = useRef<View>({ k: 1, tx: 0, ty: 0 });
@@ -160,10 +151,16 @@ export function IllustratedOakMap(props: IllustratedOakMapProps) {
   useLayoutEffect(() => {
     const el = svg.current;
     if (!el) return;
+    let fitted = false;
     const measure = () => {
       const { width: w, height: h } = el.getBoundingClientRect();
       size.current = { w, h };
-      paint(fitAll(layout, Math.max(1, w - (latest.current.panelOpen ? PANEL_WIDTH : 0)), h));
+      if (!fitted) {
+        if (w > 0 && h > 0) fitted = true;
+        paint(fitAll(layout, Math.max(1, w - (latest.current.panelOpen ? PANEL_WIDTH : 0)), h));
+      } else {
+        paint(constrain(view.current));
+      }
       setReady(true);
     };
     measure();
@@ -174,7 +171,7 @@ export function IllustratedOakMap(props: IllustratedOakMapProps) {
       cancelAnimationFrame(frame.current);
       frame.current = 0;
     };
-  }, [layout, paint]);
+  }, [layout, paint, constrain]);
 
   const lastSeq = useRef(-1);
   useEffect(() => {
@@ -217,14 +214,7 @@ export function IllustratedOakMap(props: IllustratedOakMapProps) {
         if (animated.current.has(id)) continue;
         animated.current.add(id);
         const state = props.states.get(id);
-        if (
-          reduced ||
-          window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
-          !state ||
-          state.level === "new" ||
-          state.level === "available"
-        )
-          continue;
+        if (reduced || !state || state.level === "new" || state.level === "available") continue;
         const el = svg.current?.querySelector<SVGGElement>(
           `[data-node="${CSS.escape(id)}"] .illustrated-glyph`,
         );
@@ -375,7 +365,12 @@ export function IllustratedOakMap(props: IllustratedOakMapProps) {
   const progress = caption ? props.unitProgress.get(caption.unit) : undefined;
   const branch = caption ? props.openUnits?.get(caption.unit) : undefined;
   return (
-    <div className="illustrated-oak" data-ready={ready}>
+    <div
+      className="illustrated-oak"
+      data-ready={ready}
+      data-panel-open={props.panelOpen ? "1" : undefined}
+      style={props.panelOpen ? ({ "--panel-inset": `${PANEL_WIDTH}px` } as CSSProperties) : undefined}
+    >
       <ul className="illustrated-strands" aria-label="Course strands">
         {layout.regions.map((r) => (
           <li key={r} data-strand={r}>

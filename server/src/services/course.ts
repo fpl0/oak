@@ -7,6 +7,7 @@ import type {
   CheckpointAttemptStart,
   CheckpointItemSpec,
   CheckpointOutcome,
+  CheckpointPlacement,
   CheckpointSubmit,
   Evidence,
   ExerciseResult,
@@ -25,25 +26,33 @@ import {
   adjustScore,
   type CapstoneDef,
   type Exercise,
+  firstStepAfterWrap,
   type GradeResult,
   HINTLESS_KINDS,
   type HintRung,
   type LessonDef,
+  pastLessonWrap,
   type RubricRule,
   type SkillWeight,
   type StepDef,
   skillOf,
 } from "@oak/content-kit";
+import { checkpointCredits } from "@oak/srs";
+import { demonstrates } from "../content/evidence.ts";
 import { tx } from "../db/index.ts";
 import type { StepStateRow } from "../db/repos/lessons.ts";
 import { conflict, notFound } from "../errors.ts";
 import type { CanDoService } from "./cando.ts";
+import { readCheckedPair, saveCheckedPair } from "./capstone-checked.ts";
+import { capstoneSource, type RuleSource, starterOnly } from "./capstone-evidence.ts";
 import type { CapstoneSessionsService } from "./capstone-sessions.ts";
 import { recordCapstoneCheck } from "./check-history.ts";
+import { checkpointRepairs, practiceTargets } from "./checkpoint-repair.ts";
 import { LearnerTime, type ServiceContext } from "./context.ts";
 import { openFamilyLevels } from "./family-levels.ts";
 import { GatesService } from "./gates.ts";
 import { evidenceWeight, type MasteryService } from "./mastery.ts";
+import { checkpointLevel } from "./placement.ts";
 import type { SrsPort } from "./ports.ts";
 import { countAttempt, type PriorAttempt } from "./retry.ts";
 import type { StreakService } from "./streak.ts";
@@ -90,6 +99,10 @@ function skillEvidence(
 
 export class CourseService {
   readonly time: LearnerTime;
+  readonly #practiceAttempts = new Map<
+    string,
+    { cpId: string; attemptNo: number; startedAt: string; items: CheckpointItemSpec[] }
+  >();
   constructor(
     private readonly ctx: ServiceContext,
     private readonly d: CourseDeps,
@@ -140,6 +153,13 @@ export class CourseService {
     const needed = ex !== undefined && TAP_SING.has(ex.kind) ? 3 : 2;
     const result: ExerciseResult | null =
       ex === undefined ? null : this.#repos.lessons.latestExerciseResult(lessonId, ex.id);
+    const series =
+      step.earTrials === undefined || !ex ? null : this.#repos.lessons.earSeries(lessonId, stepId, ex.id);
+    const current = series?.find((s) => s.seriesNo === row.seriesNo);
+    const picks =
+      row.rung === 4 && ex?.kind === "run-investigate" && ex.hints?.[3] === "auto"
+        ? this.#repos.lessons.investigatePicks(lessonId, stepId, ex.id, ex.version, row.seriesNo)
+        : undefined;
     return {
       lessonId,
       stepId,
@@ -147,6 +167,15 @@ export class CourseService {
       passed: row.passed,
       attempts: row.attempts,
       seriesNo: row.seriesNo,
+      ...(picks && { revealedPicks: picks }),
+      ...(series && {
+        earSet: {
+          answered: series.length,
+          currentAnswered: current !== undefined,
+          ...(current && { currentSeed: current.earTrialSeed }),
+          firstCorrect: series.filter((s) => s.passed).length,
+        },
+      }),
       revealAvailable: row.attempts >= needed && ex !== undefined && ex.hints !== null,
       result,
       practiceNext: ex !== undefined && this.#countNext(lessonId, stepId, ex, row).count === "practice",
@@ -253,7 +282,7 @@ export class CourseService {
     const stored = this.#repos.lessons.progress(lessonId);
     return {
       lessonId: def.id,
-      progress: stored === null ? null : { ...stored, status: this.d.gates.lessonStatus(lessonId) },
+      progress: stored === null ? null : this.d.gates.lessonProgress(lessonId),
       steps: def.steps.map((st) => this.stepState(lessonId, st.id)),
     };
   }
@@ -262,7 +291,7 @@ export class CourseService {
    * Where the learner is (contracts §9.3, §9.4). Steps before `stepId` that need no pass are recorded as
    * visited (passed); `stepId` itself is not. With `wrapped` ("Wrap up" before the Make) the lesson stays in
    * progress and resumes at the first unfinished step; otherwise it resumes at `stepId`. A completed lesson only moves its replay
-   * position. `splitPart` records the half being played (15-minute split, §9.4).
+   * position. The request names the active half. Stored progress records whether part A is done (§9.4).
    */
   position(
     lessonId: string,
@@ -285,14 +314,24 @@ export class CourseService {
       if (stored.status === "completed") return { ...stored, status: this.d.gates.lessonStatus(lessonId) };
       let current = body.stepId;
       if (body.wrapped) {
-        const open = def.steps.find((st) => !this.#stepRow(lessonId, st.id).passed);
+        const open = def.steps.find((st) => {
+          if (body.splitPart === "B" && !pastLessonWrap(def, st.id)) return false;
+          const row = this.#stepRow(lessonId, st.id);
+          if (!row.passed) return true;
+          // A first pass earns the step, but wrapping in the middle of its guided listening set
+          // should return to that question. Never pull a later visit back to an earlier set.
+          if (st.id !== body.stepId || !st.graded || !st.earTrials || !st.exercise || row.rung === 4)
+            return false;
+          const count = this.#repos.lessons.earSeries(lessonId, st.id, st.exercise.id).length;
+          return count > 0 && count < st.earTrials;
+        });
         current = open?.id ?? (def.steps.at(-1)?.id as string);
       }
       const saved = this.#repos.lessons.saveProgress({
         ...stored,
         status: "in_progress",
         currentStep: current,
-        splitPart: body.splitPart ?? stored.splitPart,
+        splitPart: (body.splitPart ?? stored.splitPart) && pastLessonWrap(def, current) ? "A" : null,
         updatedAt: at,
       });
       return { ...saved, status: this.d.gates.lessonStatus(lessonId) };
@@ -313,7 +352,14 @@ export class CourseService {
     const graded = result.status !== "error";
 
     const committed = tx(this.#repos.db, () => {
-      this.#touchLesson(lessonId, stepId);
+      // Rechecking a previous step must not replace the step where the lesson will resume.
+      // Explicit navigation (position), including a wrap, still owns the resume point.
+      const progress = this.#repos.lessons.progress(lessonId);
+      const reviewing =
+        progress?.currentStep != null &&
+        progress.currentStep !== stepId &&
+        def.steps.findIndex((s) => s.id === progress.currentStep) > def.steps.indexOf(step);
+      this.#touchLesson(lessonId, reviewing ? null : stepId);
       const row = this.#stepRow(lessonId, stepId);
       // The rung is the server's (contracts §10.4); the client's copy is ignored.
       const rung = row.rung;
@@ -322,7 +368,7 @@ export class CourseService {
       const counted = countAttempt({
         kind: ex.kind,
         stepPassed: row.passed,
-        lessonCompleted: this.#repos.lessons.progress(lessonId)?.status === "completed",
+        lessonCompleted: progress?.status === "completed",
         prior: this.#prior(lessonId, stepId),
       });
       const practice = graded && counted.count === "practice";
@@ -351,7 +397,7 @@ export class CourseService {
           attemptNo,
           firstAttempt,
           adjustedScore: adjusted,
-          assist: { ...result.assist, rung },
+          assist: { ...result.assist, rung, extraReplays: body.extraReplays },
         },
         passed,
         score: result.score,
@@ -410,14 +456,17 @@ export class CourseService {
         !NO_EVIDENCE_KINDS.has(ex.kind)
       ) {
         if (ex.kind === "code-make" || ex.kind === "compose-brief") {
-          evidence.push(...this.#rubricEvidence(ex, result, sourceId));
+          if (rung < 4 && "code" in body.response && !starterOnly(body.response.code, [ex.code.starter]))
+            evidence.push(
+              ...this.#rubricEvidence(ex, result, sourceId, adjustScore(1, rung, body.extraReplays)),
+            );
         } else {
           const source: Evidence["sourceKind"] =
             ex.kind === "predict" ? "predict" : firstAttempt ? "step" : "retry";
           evidence.push(...skillEvidence(ex.skills, adjusted, evidenceWeight(source), source, sourceId));
         }
       }
-      const added = this.d.mastery.addEvidence(evidence);
+      const added = this.d.mastery.addEvidence(evidence.filter((e) => this.#supportsSkill(e.skillId, body)));
       // Graded sung notes feed the tolerance ladder (contracts §8.2); they never gate anything. A practice take
       // does not: the ladder reads the takes that count, not the best of many (docs/design/retry.md §3.4).
       if (!practice)
@@ -430,9 +479,16 @@ export class CourseService {
           tutorAssisted: body.tutorAssisted,
         });
 
-      // Test-out (contracts §9.5): a first-attempt pass marks the scaffold steps it skips as done.
+      // Test-out (contracts §9.5) is an unaided first pass. A pass after help still counts for this step.
       const testedOut: string[] = [];
-      if (passed && step.testOut !== undefined && counted.count === "first") {
+      if (
+        passed &&
+        step.testOut !== undefined &&
+        counted.count === "first" &&
+        rung === 0 &&
+        !body.tutorAssisted &&
+        !result.assist.revealed
+      ) {
         for (const skipped of step.testOut.skips) {
           const s = this.#stepRow(lessonId, skipped);
           if (!s.passed) this.#repos.lessons.saveStepState({ ...s, passed: true, updatedAt: at });
@@ -451,15 +507,21 @@ export class CourseService {
 
     let reviews: SrsReviewResult[] = [];
     const srs = this.d.srs();
-    if (srs !== null && graded && !committed.practice && !body.tutorAssisted)
+    if (
+      srs !== null &&
+      committed.firstAttempt &&
+      committed.evidence.length > 0 &&
+      result.modality !== "fallback"
+    )
       reviews = await srs.afterStep({
+        attemptId: committed.attempt.id,
         lessonId,
         stepId,
         exerciseId: globalId,
         firstAttempt: committed.firstAttempt,
         adjustedScore: committed.adjusted,
         hintRung: committed.rung,
-        revealed: committed.rung >= 4,
+        revealed: committed.rung >= 4 || result.assist.revealed,
         extraReplays: body.extraReplays,
         disputed: false,
       });
@@ -474,22 +536,47 @@ export class CourseService {
     };
   }
 
-  #rubricEvidence(ex: Exercise, result: GradeResult, sourceId: string): EvidenceInput[] {
+  #supportsSkill(skillId: string, item: Pick<CheckpointSubmit["items"][number], "response" | "result">) {
+    return demonstrates(this.#content.skill(skillId), item.response, item.result?.modality);
+  }
+
+  #rubricEvidence(
+    ex: Exercise,
+    result: GradeResult,
+    source: string | RuleSource,
+    credit: number,
+  ): EvidenceInput[] {
     const rules: readonly RubricRule[] =
       "rubric" in ex && Array.isArray(ex.rubric) ? (ex.rubric as RubricRule[]) : [];
     const out: EvidenceInput[] = [];
-    for (const r of result.rubric ?? []) {
-      const rule = rules.find((x) => x.id === r.ruleId);
-      const skills = rule?.skills ?? ex.skills.map((s) => s.skill);
-      for (const skill of skills)
+    if (
+      result.assist.revealed ||
+      result.disputed ||
+      result.status === "ungraded" ||
+      result.diagnostics.some((d) => d.id === "make.unchanged" || d.id === "make.silent")
+    )
+      return out;
+    for (const rule of rules) {
+      const r = result.rubric?.find((x) => x.ruleId === rule.id);
+      // The brief defines what was asked. A stretch goal is evidence only when demonstrated.
+      if (!r || (!rule.required && !r.ok)) continue;
+      for (const skill of rule.skills) {
+        // A written arrangement can touch an ear or performance skill without
+        // measuring it. Blind checks of individual parts use familyForLayer.
+        const kind = this.#content.skill(skillOf(skill))?.kind;
+        if (kind === "production" || kind === "perceptual") continue;
+        const score = r.ok ? credit : 0;
+        const sourceId = typeof source === "string" ? source : source(rule, r, skillOf(skill), score);
+        if (!sourceId) continue;
         out.push({
           skillId: skillOf(skill) as Evidence["skillId"],
           category: skill.includes("/") ? skill : null,
-          score: r.ok ? 1 : 0,
+          score,
           weight: evidenceWeight("rubric-rule"),
           sourceKind: "rubric-rule",
           sourceId,
         });
+      }
     }
     return out;
   }
@@ -538,10 +625,11 @@ export class CourseService {
       const stored = this.#repos.lessons.progress(lessonId) as LessonProgress;
       const now = this.time.iso();
       if (body.splitPart === "A") {
+        const lesson = this.#content.lessonDef(lessonId);
         const progress = this.#repos.lessons.saveProgress({
           ...stored,
           splitPart: "A",
-          currentStep: def.wrapAt,
+          currentStep: (lesson && firstStepAfterWrap(lesson)) ?? def.wrapAt,
           updatedAt: now,
         });
         return {
@@ -578,6 +666,14 @@ export class CourseService {
       const opened = [...after].filter((x) => !before.has(x));
       // Wave 6 (wave6.md §5.3): a gate this completion meets is recorded now and reported once, here.
       const gatesOpened = first ? (this.d.tracks?.recordGates(lessonId) ?? []) : [];
+      if (first) {
+        const sid =
+          body.sessionId !== null && this.#repos.sessions.get(body.sessionId) !== null
+            ? body.sessionId
+            : null;
+        this.d.tracks?.syncCore(sid);
+        this.d.tracks?.syncWhole(sid);
+      }
       return { progress, unlocks, canDo, terms, opened, first, gatesOpened };
     });
 
@@ -613,13 +709,37 @@ export class CourseService {
 
   // --- checkpoints ------------------------------------------------------------------------------
 
-  checkpointStart(cpId: string): CheckpointAttemptStart {
+  checkpointStart(cpId: string, opts?: { practice?: boolean }): CheckpointAttemptStart {
     if (this.#content.checkpointMeta(cpId) === null) throw notFound(`checkpoint ${cpId}`);
     const status = this.d.gates.checkpointStatus(cpId);
     if (status.status === "locked")
       throw conflict("this checkpoint opens when the lessons it covers are completed");
-    if (status.status === "passed" || status.status === "soft-passed")
-      throw conflict("this checkpoint is already passed");
+    if (opts?.practice) {
+      if (status.status !== "passed" && status.status !== "soft-passed")
+        throw conflict("practice mode is only for a checkpoint that is already passed");
+      const attempts = this.#repos.checkpoints.attempts(cpId);
+      const attemptNo = attempts.length + 1;
+      const now = this.time.iso();
+      const items = this.d.gates.composeCheckpoint(cpId, attemptNo, {
+        quiet: this.d.voice.quiet(),
+        salt: `${now}:practice:${crypto.randomUUID()}`,
+      });
+      const key = `${cpId}:${attemptNo}:${now}`;
+      this.#practiceAttempts.set(key, { cpId, attemptNo, startedAt: now, items });
+      while (this.#practiceAttempts.size > 50) {
+        const oldest = this.#practiceAttempts.keys().next().value;
+        if (oldest === undefined) break;
+        this.#practiceAttempts.delete(oldest);
+      }
+      return {
+        cpId: cpId as CheckpointAttemptStart["cpId"],
+        attemptNo,
+        startedAt: now,
+        items,
+        practice: true,
+      };
+    }
+    if (status.status === "passed") throw conflict("this checkpoint is already passed");
     return tx(this.#repos.db, () => {
       const attempts = this.#repos.checkpoints.attempts(cpId);
       const pending = attempts.find((a) => a.finishedAt === null);
@@ -649,13 +769,63 @@ export class CourseService {
   checkpointSubmit(cpId: string, body: CheckpointSubmit): CheckpointOutcome {
     const meta = this.#content.checkpointMeta(cpId);
     if (meta === null) throw notFound(`checkpoint ${cpId}`);
+    if (body.practice) {
+      let matchKey: string | undefined;
+      if (body.startedAt) {
+        const exact = `${cpId}:${body.attemptNo}:${body.startedAt}`;
+        if (this.#practiceAttempts.has(exact)) matchKey = exact;
+      } else {
+        for (const [k, v] of this.#practiceAttempts) {
+          if (v.cpId === cpId && v.attemptNo === body.attemptNo) {
+            matchKey = k;
+            break;
+          }
+        }
+      }
+      const practice = matchKey !== undefined ? this.#practiceAttempts.get(matchKey) : undefined;
+      if (!practice || matchKey === undefined)
+        throw notFound(`checkpoint practice attempt ${cpId}#${body.attemptNo}`);
+      this.#practiceAttempts.delete(matchKey);
+      const scores = new Map(body.items.map((i) => [i.idx, i]));
+      const s = GatesService.scoreCheckpoint(practice.items, scores, body.attemptNo);
+      return {
+        cpId: cpId as CheckpointOutcome["cpId"],
+        attemptNo: body.attemptNo,
+        score: s.score,
+        passed: s.passed,
+        softPass: false,
+        softPassOffered: false,
+        perSkill: s.perSkill,
+        repairQueue: [],
+        debts: [],
+        opened: [],
+        unlocks: [],
+        practice: true,
+      };
+    }
     return tx(this.#repos.db, () => {
       const attempt = this.#repos.checkpoints.attempt(cpId, body.attemptNo);
       if (attempt === null) throw notFound(`checkpoint attempt ${cpId}#${body.attemptNo}`);
       if (attempt.finishedAt !== null) throw conflict("this attempt is already submitted");
-      const scores = new Map(body.items.map((i) => [i.idx, { score: i.score, skipped: i.skipped }]));
+      if (body.startedAt && body.startedAt !== attempt.startedAt)
+        throw conflict("This checkpoint has restarted. Reload to resume the new questions.");
+      const priorSoftPass = this.#repos.checkpoints.attempts(cpId).some((a) => a.softPass);
+      const scores = new Map(body.items.map((i) => [i.idx, i]));
       const s = GatesService.scoreCheckpoint(attempt.items, scores, body.attemptNo);
-      const softPass = s.softPassOffered && body.acceptSoftPass;
+      const softPassOffered = !priorSoftPass && s.softPassOffered;
+      const softPass = softPassOffered && body.acceptSoftPass;
+      const provisional = new Set(
+        s.perSkill
+          .filter(
+            (p) =>
+              (s.passed || softPass) &&
+              p.role === "level-setting" &&
+              p.ok &&
+              this.#content.skill(p.skillId)?.kind === "perceptual",
+          )
+          .map((p) => p.skillId),
+      );
+      const placements = this.#familyPlacements(attempt.items, scores, provisional);
       const before = this.#openItems();
       const now = this.time.iso();
       this.#repos.checkpoints.finish(cpId, body.attemptNo, {
@@ -665,28 +835,71 @@ export class CourseService {
         softPass,
         perSkill: s.perSkill,
         detail: {
-          items: body.items.map(({ idx, score, skipped }) => ({ idx, score, skipped })),
+          // A clock or time-zone change can put the raw timestamp on an earlier day.
+          learnerDay: this.time.day(),
+          ...(placements.length && body.sessionId ? { sessionId: body.sessionId, placements } : {}),
+          items: attempt.items.map(({ idx }) => {
+            const item = scores.get(idx);
+            return { idx, score: item?.score ?? 0, skipped: item?.skipped ?? true };
+          }),
           makeSketchId: body.makeSketchId,
         },
       });
 
       // Evidence: every answered item at weight 2.0 (§7.5); skipped items give none.
-      const byIdx = new Map(attempt.items.map((i) => [i.idx, i]));
       const evidence: EvidenceInput[] = [];
-      for (const item of body.items) {
-        const spec = byIdx.get(item.idx);
-        if (spec === undefined || item.skipped) continue;
-        evidence.push({
-          skillId: spec.skillId,
-          category: null,
-          score: Math.max(0, Math.min(1, item.score)),
-          weight: evidenceWeight("checkpoint"),
-          sourceKind: "checkpoint",
-          sourceId: `${cpId}#${body.attemptNo}/${item.idx}`,
-        });
+      for (const spec of attempt.items) {
+        const item = scores.get(spec.idx);
+        if (!item || item.skipped) continue;
+        // A checkpoint can be the second independent composition for a creative skill.
+        // Keep one checkpoint weight, with a stable task identity across retakes.
+        const source = spec.source;
+        const ex = source.kind === "authored" ? this.#content.exercise(source.exerciseId)?.exercise : null;
+        const composed =
+          "code" in item.response &&
+          item.response.code.trim() &&
+          item.result?.status === "pass" &&
+          !item.result.assist.revealed &&
+          item.result.assist.rung < 4 &&
+          (source.kind === "make" || (ex?.kind === "code-modify" && ex.matcher.m === "rubric"));
+        for (const { skillId, score, share } of checkpointCredits(spec, item)) {
+          const parts = spec.skills?.find((s) => s.skillId === skillId)?.parts;
+          const response = item.response;
+          const relevant =
+            parts && "parts" in response ? { parts: parts.map((i) => response.parts[i]) } : response;
+          const skill = this.#content.skill(skillId);
+          if (!demonstrates(skill, relevant, item.result?.modality)) continue;
+          const piece =
+            composed && skill?.kind === "creative"
+              ? `piece/${source.kind === "authored" ? source.exerciseId : `${cpId}/make`}`
+              : cpId;
+          evidence.push({
+            skillId,
+            category: null,
+            score,
+            weight: evidenceWeight("checkpoint") * share,
+            sourceKind: "checkpoint",
+            sourceId: `${piece}#${body.attemptNo}/${item.idx}`,
+          });
+        }
       }
-      this.d.mastery.addEvidence(evidence);
-      this.#setFamilyLevels(attempt.items, scores);
+      // All of these marks were earned together. Keep the sum of fractional
+      // credits independent of which order the checkpoint asked the questions.
+      evidence.sort((a, b) => a.skillId.localeCompare(b.skillId) || a.weight - b.weight || a.score - b.score);
+      const added = this.d.mastery.addEvidence(evidence);
+      for (const placement of placements) {
+        const state = this.#repos.srs.family(placement.familyId);
+        // The pending strong day belongs to the old level. A placement at a different level starts fresh.
+        if (state)
+          this.#repos.srs.saveFamily({ ...state, level: placement.to, promoDay: null, updatedAt: now });
+      }
+      // An answered item can be a second day of evidence for an earlier lesson's
+      // claim even when other items keep this checkpoint open.
+      this.d.cando.evaluate({
+        skills: added.map((e) => e.skillId),
+        ...(s.passed || softPass ? { sourceId: cpId } : {}),
+        evidence: { kind: "checkpoint", id: cpId },
+      });
 
       const debts: string[] = [];
       let repairQueue: CheckpointOutcome["repairQueue"] = [];
@@ -695,48 +908,47 @@ export class CourseService {
       if (s.passed || softPass) {
         this.#repos.checkpoints.clearRepairs(cpId);
         unlocks = this.d.unlocks.onComplete(cpId);
-        for (const p of s.perSkill) {
-          if (p.role === "gating" && !p.ok && softPass) {
+        if (softPass) {
+          for (const p of practiceTargets(s.perSkill)) {
             this.d.mastery.setDebt(p.skillId, "soft-pass");
             debts.push(p.skillId);
-          } else if (p.role === "level-setting") {
+          }
+        }
+        for (const p of s.perSkill) {
+          if (p.role === "level-setting") {
             if (!p.ok) {
               this.d.mastery.setDebt(p.skillId, "checkpoint-level");
               debts.push(p.skillId);
-            } else if (this.#content.skill(p.skillId)?.kind === "perceptual")
-              this.d.mastery.setProvisional(p.skillId);
+            } else if (provisional.has(p.skillId)) this.d.mastery.setProvisional(p.skillId);
           }
         }
         // Skills in range become eligible for `mastered`.
         for (const sk of [...meta.gated, ...meta.levelSetting]) this.d.mastery.recompute(sk);
-        this.d.cando.evaluate({ sourceId: cpId, evidence: { kind: "checkpoint", id: cpId } });
         // Wave 6 (wave6.md §5.3): the tracks this pass opens are recorded now and reported once, here.
         gatesOpened = this.d.tracks?.recordGates(cpId) ?? [];
+        const sid =
+          body.sessionId != null && this.#repos.sessions.get(body.sessionId) !== null ? body.sessionId : null;
+        this.d.tracks?.syncCore(sid);
+        this.d.tracks?.syncWhole(sid);
       } else {
-        const def = this.#content.checkpointDef(cpId);
-        repairQueue = s.perSkill
-          .filter((p) => p.role === "gating" && !p.ok)
-          .map((p) => ({
-            skillId: p.skillId,
-            familyId: ((def?.recipe.families[p.skillId] ?? [])[0] ??
-              this.#content.familiesOfSkill(p.skillId)[0]?.id ??
-              null) as CheckpointOutcome["repairQueue"][number]["familyId"],
-            sets: 2,
-          }));
-        this.#repos.checkpoints.setRepairs(
-          cpId,
-          repairQueue.map((r) => ({ skillId: r.skillId, familyId: r.familyId, sets: r.sets })),
-          now,
-        );
+        repairQueue = checkpointRepairs(this.#content, this.#repos, cpId, s.perSkill, this.d.voice.quiet());
+        if (!priorSoftPass) {
+          this.#repos.checkpoints.setRepairs(
+            cpId,
+            repairQueue.map((r) => ({ skillId: r.skillId, familyId: r.familyId, sets: r.sets })),
+            now,
+          );
+        }
       }
       const after = this.#openItems();
       return {
         cpId: cpId as CheckpointOutcome["cpId"],
         attemptNo: body.attemptNo,
+        ...(placements.length ? { placements } : {}),
         score: s.score,
         passed: s.passed,
         softPass,
-        softPassOffered: s.softPassOffered,
+        softPassOffered,
         perSkill: s.perSkill,
         repairQueue,
         debts: debts as CheckpointOutcome["debts"],
@@ -747,37 +959,46 @@ export class CourseService {
     });
   }
 
-  /** Level-setting family items set the family level: ≥ 0.85 at a level confirms it, < 0.60 drops one below. */
-  #setFamilyLevels(
+  #familyPlacements(
     items: readonly CheckpointItemSpec[],
     scores: ReadonlyMap<number, { score: number; skipped: boolean }>,
-  ): void {
-    const byFamily = new Map<string, { level: number; sum: number; n: number }>();
+    provisional: ReadonlySet<CheckpointItemSpec["skillId"]>,
+  ): CheckpointPlacement[] {
+    const byFamily = new Map<
+      CheckpointPlacement["familyId"],
+      { level: number; score: number; item: CheckpointItemSpec }[]
+    >();
     for (const item of items) {
       if (item.role !== "level-setting" || item.source.kind !== "family") continue;
       const s = scores.get(item.idx);
       if (s === undefined || s.skipped) continue;
-      const agg = byFamily.get(item.source.familyId) ?? { level: item.source.level, sum: 0, n: 0 };
-      agg.sum += s.score;
-      agg.n += 1;
+      const agg = byFamily.get(item.source.familyId) ?? [];
+      agg.push({ level: item.source.level, score: s.score, item });
       byFamily.set(item.source.familyId, agg);
     }
-    for (const [familyId, a] of byFamily) {
+    const changes: CheckpointPlacement[] = [];
+    for (const [familyId, marks] of byFamily) {
       const state = this.#repos.srs.family(familyId);
-      if (state === null || a.n === 0) continue;
-      const mean = a.sum / a.n;
-      let level = state.level;
+      if (state === null) continue;
       // Confirming a level never carries the family past its open level (§7.3), whatever the item was set at.
       const fam = this.#content.family(familyId);
       const open =
         fam === null
-          ? a.level
+          ? Math.max(...marks.map((m) => m.level))
           : openFamilyLevels(fam, (l) => this.#repos.lessons.progress(l)?.status === "completed")
               .maxOpenLevel;
-      if (mean >= 0.85) level = Math.max(level, Math.min(a.level, open));
-      else if (mean < 0.6) level = Math.max(1, Math.min(level, a.level - 1));
-      if (level !== state.level) this.#repos.srs.saveFamily({ ...state, level, updatedAt: this.time.iso() });
+      const level = checkpointLevel(state.level, open, marks);
+      if (level === state.level) continue;
+      changes.push({
+        familyId,
+        from: state.level,
+        to: level,
+        items: marks.length,
+        retest: marks.every((m) => m.item.debt),
+        provisional: [...new Set(marks.map((m) => m.item.skillId).filter((id) => provisional.has(id)))],
+      });
     }
+    return changes;
   }
 
   // --- capstones --------------------------------------------------------------------------------
@@ -791,10 +1012,32 @@ export class CourseService {
     const checked = row?.checked ?? null;
     let changed = false;
     if (checked !== null && row !== null && row.status !== "released" && row.sketchId !== null) {
-      const sketch = this.#repos.sketches.get(row.sketchId);
-      const latest = sketch === null ? null : this.#repos.sketches.version(sketch.id, sketch.currentVersion);
-      const checkedCode = this.#repos.sketches.version(checked.sketchId, checked.version)?.code;
-      changed = latest !== null && (checkedCode === undefined || checkedCode.trim() !== latest.code.trim());
+      const pair = readCheckedPair(this.#repos.db, id, checked);
+      const versions = pair === null ? [] : this.#repos.capstoneVersions.of(id);
+      if (pair !== null && versions.length >= 2) {
+        const slotChanged = (vid: "a" | "b") => {
+          const checkedRef = pair[vid];
+          const cur = versions.find((v) => v.versionId === vid);
+          if (checkedRef === null || cur === undefined) return true;
+          const checkedCode = this.#repos.sketches.version(checkedRef.sketchId, checkedRef.version)?.code;
+          const draftCode = this.#repos.sketches.version(cur.sketchId, cur.sketchVersion)?.code;
+          if (checkedCode === undefined || draftCode === undefined || checkedCode.trim() !== draftCode.trim())
+            return true;
+          if (versions.filter((v) => v.sketchId === cur.sketchId).length === 1) {
+            const sk = this.#repos.sketches.get(cur.sketchId);
+            const latest = sk === null ? null : this.#repos.sketches.version(sk.id, sk.currentVersion);
+            if (latest !== null && checkedCode.trim() !== latest.code.trim()) return true;
+          }
+          return false;
+        };
+        changed = slotChanged("a") || slotChanged("b");
+      } else {
+        const sketch = this.#repos.sketches.get(row.sketchId);
+        const latest =
+          sketch === null ? null : this.#repos.sketches.version(sketch.id, sketch.currentVersion);
+        const checkedCode = this.#repos.sketches.version(checked.sketchId, checked.version)?.code;
+        changed = latest !== null && (checkedCode === undefined || checkedCode.trim() !== latest.code.trim());
+      }
     }
     return {
       ...status,
@@ -838,6 +1081,7 @@ export class CourseService {
     id: string,
     body: { sessionId?: string | null; sketchId: string; sketchVersion: number; result: GradeResult },
   ): CapstoneState {
+    if (this.#content.capstoneMeta(id) === null) throw notFound(`capstone ${id}`);
     tx(this.#repos.db, () => {
       const row = this.#capstoneRow(id);
       const version = this.#repos.sketches.version(body.sketchId, body.sketchVersion);
@@ -852,6 +1096,28 @@ export class CourseService {
         startedAt: row.startedAt ?? now,
         updatedAt: now,
       });
+      const def: CapstoneDef | null = this.#content.capstoneDef(id);
+      if ((def?.versions?.length ?? 0) >= 2) {
+        const versions = this.#repos.capstoneVersions.of(id);
+        const uniqueMatch = versions.filter((x) => x.sketchId === body.sketchId).length === 1;
+        const slot = (vid: "a" | "b") => {
+          const r = versions.find((x) => x.versionId === vid);
+          if (r === undefined) return null;
+          return uniqueMatch && r.sketchId === body.sketchId
+            ? { sketchId: body.sketchId, version: body.sketchVersion }
+            : { sketchId: r.sketchId, version: r.sketchVersion };
+        };
+        saveCheckedPair(
+          this.#repos.db,
+          id,
+          {
+            primary: { sketchId: body.sketchId, version: body.sketchVersion },
+            a: slot("a"),
+            b: slot("b"),
+          },
+          now,
+        );
+      }
       // Oak 2.0 W4 F2: one history row per accepted check (a refused one threw above and writes nothing).
       recordCapstoneCheck(this.#repos.db, {
         capstoneId: id,
@@ -861,7 +1127,6 @@ export class CourseService {
         passed: body.result.status === "pass",
         at: now,
       });
-      const def: CapstoneDef | null = this.#content.capstoneDef(id);
       // A re-check of a version that already gave rubric evidence is practice (docs/design/retry.md §3.6): the
       // check runs and is stored as `lastResult`; the rules count once per version.
       const sourceId = `${id}:${body.sketchId}#v${body.sketchVersion}`;
@@ -869,9 +1134,27 @@ export class CourseService {
         !version.tutorAssisted &&
         def?.brief !== undefined &&
         body.result.status !== "error" &&
-        !this.#repos.mastery.hasEvidenceFrom(sourceId)
+        body.result.assist.rung < 4 &&
+        !starterOnly(version.code, [def.brief.code.starter, ...def.sessionDefs.map((s) => s.starter)])
       ) {
-        const added = this.d.mastery.addEvidence(this.#rubricEvidence(def.brief, body.result, sourceId));
+        const sessionItem = body.sessionId
+          ? (this.#repos.sessions.get(body.sessionId)?.mapItemId ?? null)
+          : null;
+        const added = this.d.mastery.addEvidence(
+          this.#rubricEvidence(
+            def.brief,
+            body.result,
+            capstoneSource(
+              def,
+              row.sessions,
+              sessionItem,
+              sourceId,
+              body.result,
+              this.#repos.mastery.capstoneMarks(id),
+            ),
+            adjustScore(1, body.result.assist.rung, body.result.assist.extraReplays),
+          ),
+        );
         this.d.cando.evaluate({
           skills: added.map((e) => e.skillId),
           evidence: { kind: "sketch", id: body.sketchId },

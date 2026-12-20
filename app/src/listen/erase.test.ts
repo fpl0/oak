@@ -9,6 +9,7 @@ import {
   ERASE_COPY,
   erasableParts,
   leaveOut,
+  listenFor,
   midiOfValue,
   REGISTER_WINDOW,
   thinLine,
@@ -173,11 +174,12 @@ test("every erase-pass string is descriptive, and none counts parts as a goal", 
   const strings = [
     ...Object.values(ERASE_COPY).filter((v): v is string => typeof v === "string"),
     ERASE_COPY.now("bass"),
+    ...["kick", "bass", "pad", "mel", "unknown"].map(listenFor),
     crowdedSentence({ a: "bass", b: "chords", bars: [[3, 4]], near: "C3" }),
   ];
   for (const s of strings) {
     expect(isDescriptive(s)).toBe(true);
     expect(s).not.toMatch(/\b(?:fewer than|at most|at least|only) \d/);
   }
-  expect(ERASE_COPY.intro).toContain("this is not about having fewer parts");
+  expect(ERASE_COPY.intro).toContain("Nothing changes in the code until you choose an edit");
 });

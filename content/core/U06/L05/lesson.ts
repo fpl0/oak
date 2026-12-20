@@ -6,11 +6,11 @@
 // (U03.L08); by-ear transcription with A/B (U03.L10). Not yet: loops with a name (schema, U06.L06), whole
 // loops in stages (U06.L09). Spec: content/specs/U06.md.
 //
-// Shapes: the sung roots are a `sing` step in `mode: "degree"` that never gates and falls back to naming the
-// degrees in Quiet mode (`fallback: "identify"`, contracts §7.6, §8); the ear step seeds `fam.har.bass`; the
+// The sung echo seeds `fam.har.sing-bass` and falls back to naming the degrees in Quiet mode.
+// The ear step seeds `fam.har.bass` separately. Singing never gates (contracts §7.6, §8). The
 // by-ear bass is graded octave-free on the `bass` track only (`accepts: "any-octave"`), so the chords of the
 // source are heard but never written; the Make's required rule reads the chords under the bass
-// (`chord-tones-strong` on the starter's `chords:` line; see MAKE_STARTER for why not the Band's).
+// (`bass-against-chords` on the starter's `chords:` line; see MAKE_STARTER for why not the Band's).
 import { type AnswerUi, defineLesson, type HintLadder, type Matcher } from "@oak/content-kit";
 
 const BPM = 88;
@@ -71,7 +71,7 @@ const make = (bass: string) => code(bass, MAKE_CHORDS);
 const MAKE_STARTER = make(bassN("[0 ~ ~ 0 ~ ~ 0 ~]"));
 
 /** The Band's drums only: the hook brings its own bass and chords. */
-const DRUMS = { band: "band.axis-4bar", tracks: ["drums"] } as const;
+const DRUMS = { band: "band.axis-4bar", tracks: ["drums"], feel: "straight" } as const;
 const NONE = { roll: false, staff: false, keyboard: false } as const;
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
 const GRAND = { roll: false, staff: "grand", keyboard: false } as const;
@@ -85,7 +85,7 @@ const PAD: AnswerUi = {
 
 export default defineLesson({
   id: "U06.L05",
-  version: 4,
+  version: 7,
   title: "Hear the Bass First",
   objective:
     "I can pick the bass out of a chord loop, sing its roots and write them down in degrees: a root bass of 1 5 6 4 spells I V vi IV.",
@@ -134,10 +134,10 @@ export default defineLesson({
       exercise: {
         kind: "sing",
         id: "sing-the-roots",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen to the loop with its roots, one a bar. Then sing four notes, one a bar, one syllable each: do, sol, la, fa. Sing in your own range: your voice does not need to reach the bass.",
+          "Listen for the lowest note in each bar. Then sing do, sol, la, fa in a comfortable octave. Give each note four beats.",
         skills: [
           { skill: "V05", w: 0.7 },
           { skill: "E09", w: 0.3 },
@@ -145,26 +145,28 @@ export default defineLesson({
         hints: [
           { text: "Hum do first, the note the loop starts on. Hold it before you move." },
           {
-            text: "Sol is a 5th above do. La sits one step above sol, and fa one step below it.",
+            text: "Jump up a fifth from do to sol. Step up to la, then skip down to fa, one step below sol.",
           },
           { text: "Hear the roots again, slower, and hum along before you sing.", replay: { rate: 0.75 } },
           "auto",
         ],
         // Quiet mode or no microphone: name the four degrees instead (contracts §8.5); singing never gates.
         fallback: "identify",
-        mode: "degree",
+        mode: "echo",
         stimulus: { src: "code", code: ROOTS, bars: 4, showCode: false },
         cue: { context: "cadence", countInBars: 1, click: false, replays: -1 },
-        target: { from: "degrees", degrees: ["1", "5", "6", "4"] },
+        target: { from: "degrees", degrees: ["1", "5", "6", "4"], rhythm: "x" },
         labels: "syllables",
         tol: { cents: "learner", octave: "global", driftCompCents: 30, minCoverage: 0.4, passHitRate: 0.8 },
         showTrace: "live",
+        srs: [{ family: "fam.har.sing-bass", mode: "seed" }],
         tests: [],
       },
     },
     {
       id: "S3",
       kind: "ear",
+      earTrials: 4,
       title: "Which degrees?",
       minutes: 1.5,
       graded: true,
@@ -232,8 +234,8 @@ export default defineLesson({
         // note 2 semitones down", which is true of the sound and no help with the code.
         feedbackText: {
           "melody.wrong-degree":
-            "Bar {bar}: you have {got} ({gotSyl}); the bass has {exp} ({expSyl}). Sing both down to do and count again.",
-          "melody.wrong-key":
+            "Bar {bar}: you have {got} ({gotSyl}), which does not match the bass. Sing both down to do and count again.",
+          "melody.index-shift":
             "Every note is one degree high: the shape is right. You wrote the degrees; `n` counts from 0, so write each degree minus one.",
         },
         tests: [
@@ -259,7 +261,7 @@ export default defineLesson({
             name: "the degrees written as n: 1 6 4 5",
             response: { code: code(bassN("<1 6 4 5>")) },
             expect: "fail",
-            feedback: ["melody.wrong-key"],
+            feedback: ["melody.index-shift"],
           },
         ],
       },
@@ -281,17 +283,15 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "your-own-bass-line",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Your loop plays the part after your song's first loud part. The `chords` line plays I V vi IV, and the `bass` line plays only C. Change the bass so that on beat 1 of every bar it plays a note of that bar's chord; between, anything you like. Done when every beat 1 has a note of its chord.",
+          "Listen for how the bass changes the sound of each chord after your song’s first loud part. Keep C, G, Am and F on the `chords` line. On beat 1 of every bar, play a note of that chord on `bass` below the chords. Choose your own rhythm and notes between those beats.",
         skills: [
           { skill: "E09", w: 0.5 },
           { skill: "H01", w: 0.5 },
         ],
-        // The catalog's detail counts "chord tones" (U07.L03's term) in percent; the same text serves the
-        // suggestions, so it says only "not yet" and the label carries the point.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{label}: not yet. {detail}." },
         code: { starter: MAKE_STARTER },
         bars: [4, 8],
         saveAs: "sketch",
@@ -301,14 +301,9 @@ export default defineLesson({
             label: "On beat 1 of every bar, `bass` plays a note of that bar's chord",
             required: true,
             skills: ["E09", "H01"],
-            rule: "chord-tones-strong",
-            melody: "bass",
-            harmony: "chords",
-            strength: "downbeat",
-            minRatio: 1,
-            // Every beat 1 needs a note (review finding theory-d 2: a bass only in bar 1 passed, the empty
-            // downbeats never counted).
-            cover: true,
+            rule: "custom",
+            fn: "bass-against-chords",
+            params: { chart: ["C", "G", "Am", "F"], part: "member" },
           },
           {
             id: "low",
@@ -382,6 +377,23 @@ export default defineLesson({
           {
             name: "the roots of another loop, I vi IV V",
             response: { code: make(bassN(HEARD)) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "two anchor notes under the whole loop",
+            response: { code: make(bassN("<0 -3 0 0>")) },
+            expect: "pass",
+          },
+          {
+            name: "the low C stays while the chords are replaced by C",
+            response: { code: code(bassN("0"), triads("0")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the chord's own bottom note without a bass line",
+            response: { code: code(MAKE_CHORDS) },
             expect: "fail",
             feedback: ["rubric.unmet"],
           },

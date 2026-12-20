@@ -74,7 +74,7 @@ describe("fact decks", () => {
     // Term cards (fact.<term>) are also locked facts; every deck card is locked, and no locked deck card is missing.
     const prefixes = new Set(ours.map((id) => id.split(".")[1]));
     const deckLocked = locked.filter((id) => prefixes.has(id.split(".")[1] as string));
-    // The eighteen decks' own prefixes (contracts 1.6 promoted nine decks, 1.7 the six U12–U17 ones): none is
+    // The core decks' own prefixes (contracts 1.6 promoted nine decks, 1.7 the six U12–U17 ones): none is
     // shared with a term card.
     expect([...prefixes].sort()).toEqual(
       [
@@ -91,6 +91,7 @@ describe("fact decks", () => {
         "triad",
         "seventh",
         "diatonic7",
+        "division",
         "mode",
         "applied",
         "borrowed",
@@ -136,6 +137,7 @@ describe("fact decks", () => {
       const tonic = (m[1] as string).replace("s", "#");
       const sig = theory.keySignature({ tonic, mode: m[2] as "major" }).accidentals;
       expect([c.id, c.answer.text?.[0]]).toEqual([c.id, signatureText(sig)]);
+      expect(c.prompt.text).not.toMatch(/\d+[#b]/);
     }
   });
 
@@ -197,6 +199,14 @@ describe("fact decks", () => {
     expect(g("f, c, g, d, a, e, b")).toBe(1);
     expect(g("F# C# G# D# A# E# B#")).toBe(1);
     expect(g("F C G D A B E")).toBeCloseTo(5 / 7, 5);
+    const spellD = KEY_SIGNATURES.cards.find(
+      (c) => c.id === "fact.keysig.spell-D-major",
+    ) as FactDeck["cards"][number];
+    expect(bindDeck(KEY_SIGNATURES).grade(spellD, { text: ["F C"] }, 1000).credit).toBe(1);
+    const spellBb = KEY_SIGNATURES.cards.find(
+      (c) => c.id === "fact.keysig.spell-Bb-major",
+    ) as FactDeck["cards"][number];
+    expect(bindDeck(KEY_SIGNATURES).grade(spellBb, { text: ["B E"] }, 1000).credit).toBe(1);
   });
 
   test("interval names (in the catalog since contracts 1.6): half steps and names as @oak/theory measures them, Strudel's strings too", () => {
@@ -223,6 +233,27 @@ describe("fact decks", () => {
     expect(grade("fact.int.semis-4", "M3")).toBe(1);
     expect(grade("fact.int.semis-4", "3M")).toBe(1);
     expect(grade("fact.int.semis-4", "major 3rd")).toBe(1);
+    for (const [i, words] of [
+      "minor second",
+      "major second",
+      "minor third",
+      "major third",
+      "perfect fourth",
+      "tritone",
+      "perfect fifth",
+      "minor sixth",
+      "major sixth",
+      "minor seventh",
+      "major seventh",
+      "perfect octave",
+    ].entries()) {
+      expect(grade(`fact.int.semis-${i + 1}`, words)).toBe(1);
+      expect(grade(`fact.int.semis-${i + 1}`, words.toUpperCase())).toBe(1);
+    }
+    expect(grade("fact.int.semis-6", "augmented fourth")).toBe(1);
+    expect(grade("fact.int.semis-6", "diminished fifth")).toBe(1);
+    expect(grade("fact.int.semis-4", "minor third")).toBe(0);
+    expect(grade("fact.int.semis-2", "major")).toBe(0);
     expect(grade("fact.int.semis-4", "m3")).toBe(0);
     expect(grade("fact.int.semis-3", "M3")).toBe(0);
     expect(grade("fact.int.semis-6", "4A")).toBe(1);
@@ -269,6 +300,15 @@ describe("fact decks", () => {
     expect(grade(STAFF_NAMES, 0, "c")).toBe(1);
     expect(grade(STAFF_NAMES, 0, "D")).toBe(0);
     expect(grade(KEY_SIGNATURES, 0, "2#")).toBe(0);
+    const divisions = decks.find((d) => d.id === "deck.rhy.divisions") as FactDeck;
+    const divCredit = (id: string, text: string) =>
+      bindDeck(divisions).grade(
+        divisions.cards.find((c) => c.id === id) as FactDeck["cards"][number],
+        { text: [text] },
+        1000,
+      ).credit;
+    expect(divCredit("fact.division.two-groups", "Two")).toBe(1);
+    expect(divCredit("fact.division.first-three", "Three")).toBe(1);
   });
 });
 
@@ -443,6 +483,10 @@ describe("U10–U11 fact decks (in the catalog since contracts 1.6): every answe
     expect(credit(MINOR_CHORDS, "fact.minor.A-V", ["Em"])).toBe(0);
     expect(credit(MINOR_CHORDS, "fact.minor.A-v", ["E minor"])).toBe(1);
     expect(credit(MINOR_CHORDS, "fact.minor.aeolian-loop", ["i vi iii vii"])).toBeLessThan(1);
+    expect(credit(MINOR_CHORDS, "fact.minor.aeolian-loop", ["i bVI bIII bVII"])).toBe(1);
+    expect(credit(MINOR_CHORDS, "fact.minor.aeolian-loop", ["i ♭VI ♭III ♭VII"])).toBe(1);
+    expect(credit(MINOR_CHORDS, "fact.minor.andalusian", ["i bVII bVI V"])).toBe(1);
+    expect(credit(MINOR_CHORDS, "fact.minor.andalusian", ["i ♭VII ♭VI V"])).toBe(1);
     // The major V and vii° wait for U10.L06; the Andalusian cadence for U10.L07.
     expect(MINOR_CHORDS.cards.find((c) => c.id === "fact.minor.A-V")?.gate).toBe("U10.L06");
     expect(MINOR_CHORDS.cards.find((c) => c.id === "fact.minor.andalusian")?.gate).toBe("U10.L07");
@@ -474,6 +518,8 @@ describe("U10–U11 fact decks (in the catalog since contracts 1.6): every answe
     expect(credit(SCALE_DEGREES, "fact.scale.A-blues", ["A C D D# E G"])).toBe(1);
     expect(credit(SCALE_DEGREES, "fact.scale.A-blues", ["A C D Eb E G"])).toBe(1);
     expect(credit(SCALE_DEGREES, "fact.scale.blues-adds", ["#4"])).toBe(1);
+    expect(credit(SCALE_DEGREES, "fact.scale.blues-degrees", ["1 b3 4 #4 5 b7"])).toBe(1);
+    expect(credit(SCALE_DEGREES, "fact.scale.blues-degrees", ["1 ♭3 4 ♯4 5 ♭7"])).toBe(1);
     expect(credit(SCALE_DEGREES, "fact.scale.C-minor-pentatonic", ["C D# F G A#"])).toBeLessThan(1);
     expect(SCALE_DEGREES.cards.find((c) => c.id === "fact.scale.minor-pentatonic-degrees")?.gate).toBe(
       "U11.L02",

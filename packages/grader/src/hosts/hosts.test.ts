@@ -143,13 +143,20 @@ for (const backend of ["bun-worker", "bun-subprocess"] as const) {
     });
 
     test("without the budget the same pattern needs the kill path", async () => {
-      const kills0 = host.stats.kills;
-      expect(await host.analyze('s("bd*1000000")', opts({ bars: 4, fuel: 1e15 }))).toMatchObject({
-        ok: false,
-        error: { kind: "timeout" },
-      });
-      expect(host.stats.kills).toBe(kills0 + 1);
-      expect((await host.analyze("s('bd')", opts())).ok).toBe(true);
+      // Pick a short deadline for this race. With the default 1.5 s, the
+      // independent process memory limit can fire first on a fast machine.
+      const bounded = createBunGraderHost({ backend, toolbox: [], timeoutMs: 300 });
+      try {
+        await bounded.ready();
+        expect(await bounded.analyze('s("bd*1000000")', opts({ bars: 4, fuel: 1e15 }))).toMatchObject({
+          ok: false,
+          error: { kind: "timeout" },
+        });
+        expect(bounded.stats.kills).toBe(1);
+        expect((await bounded.analyze("s('bd')", opts())).ok).toBe(true);
+      } finally {
+        await bounded.dispose();
+      }
     });
 
     test("an un-awaited rejection in the code does not lose the next request", async () => {

@@ -118,7 +118,7 @@ describe("a turn", () => {
     const message = (events[0] as { data: { message: string } }).data.message;
     expect(message).toContain("Add an Anthropic API key in Settings");
     expect(message).toContain("sign in to Claude Code");
-    expect(message).toContain("hints use the authored ladder");
+    expect(message).toContain("Lesson hints are still available");
     expect(summary).toMatchObject({ ok: false, errorKind: "auth", backend: null });
     expect(ports.progress.advances).toEqual([]);
     expect(await ports.conversations.timeline(lesson)).toEqual([]);

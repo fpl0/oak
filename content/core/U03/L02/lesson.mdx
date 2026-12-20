@@ -1,49 +1,49 @@
 {/* U03.L02 Degrees in Code: prose only, one <Step> per step of lesson.ts. Code lives in lesson.ts. */}
 
 <Step id="S1">
-Home & the Major Scale gave every scale a home and seven letters. A letter tells you which key to press, not where a note sits in the scale. This line is written in numbers that say exactly that, counted from home.
+You can sing the same tune higher or lower. If the note names change, how could you write the tune down just once?
 
 <Example id="hook" views="code,roll" autoplay />
 
-<OnPass>The line starts on 1 and stops on 2, one step above home, so it never quite lands until the loop brings it back to 1. The numbers show at a glance how far each note sits from home.</OnPass>
+<OnPass>The piano stops on 2, one step above home. The rest gives you time to sing 1 before the loop comes back to it. Those numbers tell you where each note sits in the key.</OnPass>
 </Step>
 
 <Step id="S2">
-`n` plays the notes of the scale named in `.scale()` by their place in it, counting from 0 at home. <CodeRef fn="n" />
+In the first loop you changed numbers in `n`. Now listen for how they work. With `.scale("C4:major")`, `0` plays `c4` and each step up one number moves to the next white key. <CodeRef fn="n" />
 
 <Predict exercise="which-three-notes" hum />
 </Step>
 
 <Step id="S3">
-The first seven notes of C major, one number each. Compare the code with the labels.
+Sing the first note. Does the `0` in the code mean a sound or a gap?
 
 <Example id="seven-degrees" views="code,roll" />
 
-<OnPass>The label is the note's **scale degree**: its number in the key, with home as 1. Like an array index, `n` counts from 0, so degree 5 is `n` 4.</OnPass>
+<OnPass>A note’s place in the scale is its **scale degree**. Sing 1 for home. You’ve moved zero steps from home, so Strudel starts at 0. Sing 1, 3, 5 over `n("0 2 4")`. Degree 5 takes four steps.</OnPass>
 </Step>
 
 <Step id="S4">
-You played this tune from letters in Playing from the Page. A tune written in degrees says what each note does in the key, not just which key to press.
+Before you type, sing the two bars on numbers. The roll shows the degrees you sing. Inside `n`, start counting at zero.
 
 <Editor exercise="tune-by-numbers" />
 
-<OnPass>`2 2 3 4`, then `4 3 2 1`: every degree one less, every time. Now you can say why the tune's first phrase sounded unfinished in Playing from the Page: it stopped on 2, not on 1.</OnPass>
+<OnPass>You wrote `2 2 3 4`, then `4 3 2 1`. That last `1` plays degree 2. Try singing just those last four notes and hold the final one. Can you hear why the phrase still wants to continue?</OnPass>
 </Step>
 
 <Step id="S5">
-The numbers say what each note does; `.scale()` says where home is: its letter, its octave, then the kind of scale. <CodeRef fn="scale" />
+Read `C4:major` in three pieces. C is home, 4 chooses its octave and `major` picks the scale. <CodeRef fn="scale" />
 
 <Editor exercise="home-is-g" />
 
-<OnPass>Same numbers, new home: the whole tune moved to G with one word. In Moving Melodies you counted half steps to move a tune; now you name its home instead. The tune is the numbers, and the key is a setting.</OnPass>
+<OnPass>The tune moved to G. Sing the same degrees again. The note names changed and the distances stayed the same.</OnPass>
 </Step>
 
 <Step id="S6">
-From here on your ears learn degrees too, starting with the two clearest.
+Find home by ear. Sing the note you hear next before you compare it with the two cards.
 
 <Choice exercise="rest-or-open" />
 
-<OnPass>5: steady, but the music could go on from it. Only 1 sounds like the end.</OnPass>
+<OnPass>The note was 5. Try singing 5 down through 4, 3 and 2 to 1. Now sing 5 straight down to 1 and listen for the same landing.</OnPass>
 </Step>
 
 <Step id="S7">
@@ -53,7 +53,7 @@ Now 3 joins them. Judge each note by how it sits against home, not by how high i
 
 <Callout kind="tip">Sing down from the note to home on numbers. Your voice counts the steps for you.</Callout>
 
-<OnPass>1, 3 and 5 by ear. The same three numbers you can now write as `n` 0, 2 and 4.</OnPass>
+<OnPass>Try singing 1, 3 and 5. Play the same three degrees with `n` 0, 2 and 4 and compare.</OnPass>
 </Step>
 
 <Step id="S8">
@@ -65,7 +65,7 @@ Now the same three degrees in your own voice.
 </Step>
 
 <Step id="S9">
-A note used to be a letter. Now it is a place in the key, counted from home. Your line plays the second part of your song, the eight bars after the opening, where Oak's tune walks up 1, 3 and 5 of C.
+Hum an answer to bar 1 before you type. Write it inside the second `[ ]`. Try leaving a beat empty with `~`, then play both bars and sing along. This part plays the eight bars after your song’s opening.
 
 <Make exercise="a-line-by-numbers" />
 

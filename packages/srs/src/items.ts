@@ -1,7 +1,7 @@
 // From stored cards to the planner's `ReviewItem`s. Shared by server/services/srs.ts and the 300-day
 // simulation so both feed the governor exactly the same numbers.
 import type { FamilyDef, FamilyDomain, FamilyId, SkillId } from "@oak/content-kit";
-import { GOVERNOR } from "./constants.ts";
+import { GOVERNOR, LEECH } from "./constants.ts";
 import type { Card, ItemClass, ReviewItem, Srs } from "./types.ts";
 
 /** What the planner needs to know about a card besides its FSRS state. */
@@ -18,6 +18,8 @@ export interface ItemMeta {
   linkedToNextLesson?: boolean;
   debt?: boolean;
   repair?: boolean;
+  leech?: boolean;
+  rehab?: boolean;
   deferUntilDay?: number;
   /** `intervalCap` of the card, when one binds it (see `ReviewItem.repeatDays`). */
   repeatDays?: number;
@@ -42,7 +44,7 @@ export function reviewItem(srs: Srs, card: Card, meta: ItemMeta, now: Date): Rev
     cls: meta.cls,
     family: meta.family,
     domain: meta.domain,
-    sec: meta.sec,
+    sec: meta.rehab && meta.cls !== "fact" ? Math.min(meta.sec, LEECH.rehabSec) : meta.sec,
     dueDay: dueDayOf(srs, card),
     recall: srs.retrievability(card, now),
     mic: meta.mic,
@@ -51,16 +53,28 @@ export function reviewItem(srs: Srs, card: Card, meta: ItemMeta, now: Date): Rev
     linkedToNextLesson: meta.linkedToNextLesson ?? false,
     debt: meta.debt ?? false,
     repair: meta.repair ?? false,
+    state: card.state,
+    lastRatings: [...card.lastRatings],
+    consecutiveAgain: card.consecutiveAgain ?? 0,
+    ...(meta.leech ? { leech: true } : {}),
+    ...(meta.rehab ? { rehab: true } : {}),
     skills: [...meta.skills],
   };
   if (meta.deferUntilDay !== undefined) item.deferUntilDay = meta.deferUntilDay;
-  // How soon the card comes back after its next review: the interval a Good rating would give it today,
+  // How soon the card comes back after its next review: the interval a Good rating gives at the review,
   // or its cap (`meta.repeatDays`) when that is shorter. A card that keeps lapsing returns every day or
   // two, and the intake forecast must count each return inside its window, not just the next one. (A Good
   // review only lengthens the interval, so a card already spaced past the window needs no preview.)
   const spaced =
     card.reps === 0 || srs.intervalAt(card, srs.desiredRetention(card.kind)) >= GOVERNOR.forecastDays;
-  const good = spaced ? undefined : Math.max(1, srs.preview(card, now)[3].scheduledDays);
+  // Previewing a future card early can predict an immediate repeat and
+  // reserve time for it on every remaining day of the week.
+  const good = spaced
+    ? undefined
+    : Math.max(
+        1,
+        srs.preview(card, new Date(Math.max(now.getTime(), Date.parse(card.dueAt))))[3].scheduledDays,
+      );
   const repeat = good === undefined ? meta.repeatDays : Math.min(meta.repeatDays ?? good, good);
   if (repeat !== undefined) item.repeatDays = repeat;
   // A never-reviewed fact (a released deck card) is filler. A family's first set is a blocked-intro set,
@@ -81,7 +95,14 @@ export function familyMeta(
   extra: Partial<
     Pick<
       ItemMeta,
-      "blockedIntroPending" | "linkedToNextLesson" | "debt" | "repair" | "deferUntilDay" | "repeatDays"
+      | "blockedIntroPending"
+      | "linkedToNextLesson"
+      | "debt"
+      | "repair"
+      | "leech"
+      | "rehab"
+      | "deferUntilDay"
+      | "repeatDays"
     >
   > = {},
 ): ItemMeta {

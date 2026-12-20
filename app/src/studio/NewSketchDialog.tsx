@@ -6,10 +6,12 @@
 // strictly before its sketch runs (contracts §11.3).
 import type { Sketch, SketchCreate, UserTemplate } from "@oak/api";
 import type { FlavourId, KeySpec, MeterId } from "@oak/content-kit";
+import { lintOak } from "@oak/grader";
+import { METERS, tempoLine } from "@oak/theory";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { clsx } from "clsx";
-import { Lock } from "lucide-react";
+
 import { useId, useState } from "react";
 import { bandMeter, bands } from "../../../content/bands/index.ts";
 import { openCapture } from "../capture/store.ts";
@@ -18,7 +20,8 @@ import { lessonTitles, unlockSite } from "../lib/content-model.ts";
 import { errorWords } from "../lib/error-words.ts";
 import { formatDate } from "../lib/format.ts";
 import { lintInBrowser } from "../lib/grader-client.ts";
-import { apiQuery, useProfile, useSketch, useSketchCreate } from "../lib/queries.ts";
+import { pulseName } from "../lib/meter.ts";
+import { apiQuery, useProfile, useSketch } from "../lib/queries.ts";
 import { currentSessionId } from "../session/store.ts";
 import { siteTitle } from "../toolbox/model.ts";
 import { Button } from "../ui/kit/Button.tsx";
@@ -26,24 +29,30 @@ import { SegmentedControl } from "../ui/kit/Controls.tsx";
 import { Dialog } from "../ui/kit/Dialog.tsx";
 import { toast } from "../ui/kit/Toast.tsx";
 import { BandOptions } from "./BandOptions.tsx";
-import { readLength, writeLength } from "./draft.ts";
+import { useCompletedLessons } from "./cards/CardsPanel.tsx";
+import { readLength } from "./draft.ts";
 import { focusOnOpen } from "./focus.ts";
 import { MyTemplates } from "./MyTemplates.tsx";
 import {
   bandsForMeter,
   DEFAULT_KEY,
   MODES,
+  meterLabel,
   nextSketchTitle,
   OAK_DEFAULTS,
+  overBandMeters,
   overBandStart,
   type SketchBand,
   STUDIO_FLAVOURS,
   strictLint,
   strictVerdict,
   studioFlavour,
+  studioLint,
+  studioMeters,
   TONICS,
 } from "./model.ts";
 import { useUnlockedSet } from "./queries.ts";
+import { StudioTools, useStudioTools, visibleTools } from "./StudioTools.tsx";
 import { START_SLOTS } from "./start-slots.ts";
 import {
   blankStartBody,
@@ -60,6 +69,7 @@ import {
   templateStartBody,
   templateStartDetail,
 } from "./starts.ts";
+import { studioStage } from "./studio-tools.ts";
 import {
   type StarterSong,
   starterSong,
@@ -68,6 +78,7 @@ import {
   templateTitle,
 } from "./templates.ts";
 import { useTemplates } from "./templates-queries.ts";
+import { useStartSketch } from "./use-start-sketch.ts";
 
 /**
  * The learner's Blank, Oak's Blank, the last Make, over a Band, drums and bass first, from your head, fill it all,
@@ -133,10 +144,13 @@ function NewSketchForm({
   sketches: readonly Sketch[];
 }) {
   const navigate = useNavigate();
-  const create = useSketchCreate();
+  const create = useStartSketch();
   const profile = useProfile();
   const content = useContent();
   const { unlocked } = useUnlockedSet();
+  const tools = useStudioTools();
+  const completed = useCompletedLessons();
+  const available = visibleTools(tools.all, unlocked, content.data?.toolbox ?? []);
   const ids = useId();
   const lastMake = [...sketches]
     .filter((s) => s.originKind === "lesson-make")
@@ -155,6 +169,8 @@ function NewSketchForm({
   const [picked, setPicked] = useState<Start | null>(null);
   const start: Start = picked ?? (yourBlank ? "your-blank" : "blank");
   const [tempo, setTempo] = useState<string>(String(OAK_DEFAULTS.bpm));
+  // Empty starts can use any taught meter. A Band has its own narrower list.
+  const [startMeter, setStartMeter] = useState<MeterId>(OAK_DEFAULTS.meter);
   const bpm = Math.min(TEMPO_MAX, Math.max(TEMPO_MIN, Math.round(Number(tempo)) || OAK_DEFAULTS.bpm));
   // Fill it all: a sketch of the learner's (the most recently edited first) and how many sections.
   const fillable = [...sketches]
@@ -169,13 +185,17 @@ function NewSketchForm({
   });
   const fillVersion = fillSource.data?.versions.at(-1);
   const fillResult = fillVersion
-    ? fillItAllCode(fillVersion.code, { sections, loopBars: readLength(fillId) ?? 4 })
+    ? fillItAllCode(fillVersion.code, {
+        sections,
+        loopBars: readLength(fillId) ?? fillVersion.analysis?.bars ?? 4,
+      })
     : null;
   const fillProblem = fillResult && "error" in fillResult ? FILL_REFUSALS[fillResult.error] : null;
   const [title, setTitle] = useState(() => nextSketchTitle(sketches));
   // Until the learner types a title, choosing a template names the sketch after it.
   const [titleTyped, setTitleTyped] = useState(false);
   const [meter, setMeter] = useState<MeterId>("4/4");
+  const bandMeters = overBandMeters(available, bands, bandMeter, meter);
   const fitting = bandsForMeter(bands, meter, bandMeter);
   const [bandId, setBandId] = useState<string>(fitting[0]?.id ?? "");
   const [flavour, setFlavour] = useState<FlavourId>(() => studioFlavour(profile.data?.flavour));
@@ -231,9 +251,11 @@ function NewSketchForm({
         meter: makeVersion.meter,
         key: makeVersion.key,
         band: makeVersion.band,
-        flags: { lockedTools: [...makeVersion.flags.lockedTools], previewTools: [] },
+        analysis: makeVersion.analysis,
+        flags: { ...makeVersion.flags },
         note: `From ${lastMake.title}`,
       };
+      bars = readLength(lastMake.id) ?? makeVersion.analysis?.bars ?? null;
     } else if (start === "band" && band) {
       const b: SketchBand = { bandId: band.id, flavour, mutes: [] };
       const over = overBandStart(meter);
@@ -247,7 +269,7 @@ function NewSketchForm({
         flags: { lockedTools: [], previewTools: [] },
       };
     } else if (start === "drums-bass" || start === "plain") {
-      const m = OAK_DEFAULTS.meter;
+      const m = startMeter;
       body = {
         ...base,
         code: start === "plain" ? plainStartCode(bpm, m) : drumsAndBassCode(bpm, m),
@@ -286,7 +308,7 @@ function NewSketchForm({
         : blankStartBody(start === "your-blank" ? yourBlank : null, {
             ...opts,
             bpm,
-            meter: OAK_DEFAULTS.meter,
+            meter: start === "your-blank" ? OAK_DEFAULTS.meter : startMeter,
           });
       // A template or Blank from a backup: the strict lint decides; if it is not safe, the sketch opens in Review.
       // A lint that cannot run leaves the flag on (the safe side).
@@ -301,11 +323,21 @@ function NewSketchForm({
         }
       }
     }
+    // Give each of a beginner's four notes one place on the roll. Existing
+    // starters, templates and explicit lengths keep their own span.
+    if (start === "blank" && !tools.all && studioStage(completed, "", false) === "notes") bars = 1;
+    // The lines Oak supplies are demonstrations in this sketch only. A
+    // learner template or import still goes through its own review path.
+    if (song || start === "band" || start === "drums-bass" || start === "plain" || start === "blank") {
+      const preview = lintOak(
+        body.code,
+        studioLint(new Set(), body.meter ?? OAK_DEFAULTS.meter, body.key),
+        content.data?.toolbox ?? [],
+      );
+      body = { ...body, flags: { ...body.flags, previewTools: [...preview.locked] } };
+    }
     try {
-      const saved = await create.mutateAsync({ body });
-      // A learning kit's whole song loops (8 or 12 bars), and a filled sketch plays all its sections, not the
-      // Studio's default 4.
-      if (bars !== null) writeLength(saved.sketch.id, bars);
+      const saved = await create.mutateAsync({ body, bars, followPhrase: start === "blank" && bars === 1 });
       onClose();
       void navigate({ to: "/studio/$sketchId", params: { sketchId: saved.sketch.id } });
     } catch (e) {
@@ -340,22 +372,44 @@ function NewSketchForm({
   );
 
   const tempoField = (
-    <label className="ml-8 flex items-center gap-2 text-sm">
-      <span className="text-text-2">Tempo</span>
-      <input
-        type="number"
-        inputMode="numeric"
-        aria-label="Tempo"
-        min={TEMPO_MIN}
-        max={TEMPO_MAX}
-        step={1}
-        value={tempo}
-        onChange={(e) => setTempo(e.target.value)}
-        onBlur={() => setTempo(String(bpm))}
-        className="h-8 w-20 rounded-control border border-border bg-surface px-2 text-text"
-      />
-      <span className="text-text-3">BPM</span>
-    </label>
+    <div className="ml-8 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+      <label className="flex items-center gap-2">
+        <span className="text-text-2">Tempo</span>
+        <input
+          type="number"
+          inputMode="numeric"
+          aria-label="Tempo"
+          min={TEMPO_MIN}
+          max={TEMPO_MAX}
+          step={1}
+          value={tempo}
+          onChange={(e) => setTempo(e.target.value)}
+          onBlur={() => setTempo(String(bpm))}
+          className="h-8 w-20 rounded-control border border-border bg-surface px-2 text-text"
+        />
+        <span className="text-text-3">BPM</span>
+      </label>
+      <label className="flex items-center gap-2">
+        <span className="text-text-2">Meter</span>
+        <select
+          value={startMeter}
+          onChange={(e) => setStartMeter(e.target.value as MeterId)}
+          className="h-8 rounded-control border border-border bg-surface px-1.5 text-text"
+        >
+          {studioMeters(available, startMeter).map((m) => (
+            <option key={m} value={m}>
+              {meterLabel(m)}
+            </option>
+          ))}
+        </select>
+      </label>
+      {startMeter !== "4/4" ? (
+        <span className="w-full text-text-2" aria-live="polite">
+          <code>{tempoLine(bpm, startMeter)}</code> · {METERS[startMeter].unitsPerBar}{" "}
+          {pulseName(METERS[startMeter])} beats per bar
+        </span>
+      ) : null}
+    </div>
   );
 
   return (
@@ -364,196 +418,216 @@ function NewSketchForm({
         e.preventDefault();
         void submit();
       }}
-      className="flex flex-col gap-4"
+      className="flex max-h-[calc(100dvh-8.5rem)] flex-col"
     >
-      <label className="flex flex-col gap-1 text-sm">
-        <span className="font-medium text-text-2">Title</span>
-        <input
-          ref={focusOnOpen}
-          value={title}
-          maxLength={120}
-          onChange={(e) => {
-            setTitle(e.target.value);
-            setTitleTyped(true);
-          }}
-          className="h-9 rounded-control border border-border bg-surface px-2 text-base text-text"
-        />
-      </label>
-      <fieldset className="flex flex-col gap-2">
-        <legend className="mb-1 text-sm font-medium text-text-2">Start from</legend>
-        {yourBlank ? option("your-blank", "Your Blank", templateStartDetail(yourBlank)) : null}
-        {option("blank", "Oak's Blank", START_DETAILS.oakBlank)}
-        {start === "blank" ? tempoField : null}
-        {option(
-          "make",
-          isToday ? "Today's Make" : "Your last Make",
-          lastMake
-            ? `A copy of “${lastMake.title}” (${formatDate(lastMake.updatedAt)}); the original stays as it is.`
-            : "Finish a lesson's Make and you can carry it on here.",
-          !lastMake || !makeVersion,
-        )}
-        {option(
-          "band",
-          "Over a Band",
-          "A read-only backing in your key and tempo; you write the parts on top.",
-        )}
-        {start === "band" ? (
-          <div className="grid gap-3 rounded-control border border-border p-3 sm:grid-cols-2">
-            <label className="flex flex-col gap-1 text-sm">
-              <span className="text-text-2">Meter</span>
-              <select
-                value={meter}
-                onChange={(e) => {
-                  const m = e.target.value as MeterId;
-                  setMeter(m);
-                  setBandId(bandsForMeter(bands, m, bandMeter)[0]?.id ?? "");
-                }}
-                className="h-8 rounded-control border border-border bg-surface px-2 text-text"
-              >
-                <option value="4/4">4/4</option>
-                <option value="3/4">3/4</option>
-              </select>
-            </label>
-            <label className="flex flex-col gap-1 text-sm">
-              <span className="text-text-2">Band</span>
-              <select
-                value={band?.id ?? ""}
-                onChange={(e) => setBandId(e.target.value)}
-                className="h-8 rounded-control border border-border bg-surface px-2 text-text"
-              >
-                <BandOptions fitting={fitting} />
-              </select>
-            </label>
-            <div className="flex flex-col gap-1 text-sm">
-              <span className="text-text-2" id={`${ids}-flavour`}>
-                Style
-              </span>
-              <SegmentedControl<FlavourId>
-                label="Style"
-                size="sm"
-                value={flavour}
-                options={STUDIO_FLAVOURS.map((f) => ({ value: f.id, label: f.label }))}
-                onChange={setFlavour}
-              />
-            </div>
-            <div className="flex flex-col gap-1 text-sm">
-              <span className="text-text-2">Key</span>
-              <span className="flex gap-2">
+      <div className="-mx-1 flex min-h-0 flex-col gap-4 overflow-auto px-1 pt-1 pb-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-sm text-text-2">
+            {tools.all ? "Every meter and kit is available." : "Choose All tools to see every meter and kit."}
+          </p>
+          <StudioTools {...tools} />
+        </div>
+        <label className="flex flex-col gap-1 text-sm">
+          <span className="font-medium text-text-2">Title</span>
+          <input
+            ref={focusOnOpen}
+            value={title}
+            maxLength={120}
+            onChange={(e) => {
+              setTitle(e.target.value);
+              setTitleTyped(true);
+            }}
+            className="h-9 rounded-control border border-border bg-surface px-2 text-base text-text"
+          />
+        </label>
+        <fieldset className="flex flex-col gap-2">
+          <legend className="mb-1 text-sm font-medium text-text-2">Start from</legend>
+          {yourBlank ? option("your-blank", "Your Blank", templateStartDetail(yourBlank)) : null}
+          {option("blank", "Oak's Blank", START_DETAILS.oakBlank)}
+          {start === "blank" ? tempoField : null}
+          {option(
+            "make",
+            isToday ? "Today's Make" : "Your last Make",
+            lastMake
+              ? `A copy of “${lastMake.title}” (${formatDate(lastMake.updatedAt)}); the original stays as it is.`
+              : "Finish a lesson's Make and you can carry it on here.",
+            !lastMake || !makeVersion,
+          )}
+          {option(
+            "band",
+            "Over a Band",
+            "A read-only backing in your key and tempo; you write the parts on top.",
+          )}
+          {start === "band" ? (
+            <div className="grid gap-3 rounded-control border border-border p-3 sm:grid-cols-2">
+              <label className="flex flex-col gap-1 text-sm">
+                <span className="text-text-2">Meter</span>
                 <select
-                  aria-label="Key: tonic"
-                  value={key.tonic}
-                  onChange={(e) => setKey({ ...key, tonic: e.target.value })}
+                  value={meter}
+                  onChange={(e) => {
+                    const m = e.target.value as MeterId;
+                    setMeter(m);
+                    setBandId(bandsForMeter(bands, m, bandMeter)[0]?.id ?? "");
+                  }}
                   className="h-8 rounded-control border border-border bg-surface px-2 text-text"
                 >
-                  {TONICS.map((t) => (
-                    <option key={t} value={t}>
-                      {t.replace("#", "♯").replace(/(?<=[A-G])b/, "♭")}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  aria-label="Key: mode"
-                  value={key.mode}
-                  onChange={(e) => setKey({ ...key, mode: e.target.value as KeySpec["mode"] })}
-                  className="h-8 rounded-control border border-border bg-surface px-2 text-text"
-                >
-                  {MODES.map((m) => (
+                  {bandMeters.map((m) => (
                     <option key={m} value={m}>
-                      {m}
+                      {meterLabel(m)}
                     </option>
                   ))}
                 </select>
-              </span>
-            </div>
-          </div>
-        ) : null}
-        {option("drums-bass", "Drums and bass first", START_DETAILS.drumsAndBass)}
-        {start === "drums-bass" ? tempoField : null}
-        {option("from-head", "From your head", START_DETAILS.fromHead)}
-        {option("fill", "Fill it all", START_DETAILS.fillItAll, fillable.length === 0)}
-        {start === "fill" ? (
-          <div className="grid gap-3 rounded-control border border-border p-3">
-            <label className="flex flex-col gap-1 text-sm">
-              <span className="text-text-2">Sketch</span>
-              <select
-                aria-label="Sketch"
-                value={fillId}
-                onChange={(e) => setFillId(e.target.value)}
-                className="h-8 rounded-control border border-border bg-surface px-2 text-text"
-              >
-                {fillable.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.title}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <div className="flex flex-col gap-1 text-sm">
-              <span className="text-text-2">{FILL_LENGTH_LINE}</span>
-              <SegmentedControl<string>
-                label="Sections"
-                size="sm"
-                value={String(sections)}
-                options={FILL_SECTIONS.choices.map((n) => ({ value: String(n), label: String(n) }))}
-                onChange={(v) => setSections(Number(v) as FillSections)}
-              />
-            </div>
-            {fillProblem ? (
-              <p className="text-sm text-text-2" role="status">
-                {fillProblem}
-              </p>
-            ) : null}
-          </div>
-        ) : null}
-        {option("plain", "Plain start", START_DETAILS.plainStart)}
-        {start === "plain" ? tempoField : null}
-        {option("from-scraps", "From scraps", START_DETAILS.fromScraps)}
-        {START_SLOTS.map((x) => option(`slot:${x.id}`, x.label, x.detail))}
-        {others.length > 0 ? (
-          <>
-            <p className="mt-1 text-sm font-medium text-text-2">{START_HEADINGS.yourTemplates}</p>
-            <div className="grid gap-2 sm:grid-cols-2">
-              {others.map((t) => option(`tpl:${t.id}`, t.name, templateStartDetail(t), false, true))}
-            </div>
-          </>
-        ) : null}
-        {myTemplates.length > 0 ? (
-          <Button variant="link" size="sm" className="self-start" onClick={onManage}>
-            {START_HEADINGS.manageTemplates}
-          </Button>
-        ) : null}
-        {templates.length > 0 ? (
-          <>
-            <p className="mt-1 text-sm font-medium text-text-2">{START_HEADINGS.learningKits}</p>
-            <p className="-mt-1 text-sm text-text-3">{START_HEADINGS.learningKitsNote}</p>
-            <div className="grid gap-2 sm:grid-cols-2">
-              {templates.map((t) => {
-                const s = starterSong(t.id);
-                if (s && unlocked.has(t.id as never))
-                  return option(t.id, s.name, templateDetail(s), false, true);
-                return (
-                  <p
-                    key={t.id}
-                    className="flex items-start gap-2 rounded-control border border-dashed border-border px-3 py-2 text-sm text-text-2"
-                    data-testid="template-locked"
+              </label>
+              <label className="flex flex-col gap-1 text-sm">
+                <span className="text-text-2">Band</span>
+                <select
+                  value={band?.id ?? ""}
+                  onChange={(e) => setBandId(e.target.value)}
+                  className="h-8 rounded-control border border-border bg-surface px-2 text-text"
+                >
+                  <BandOptions fitting={fitting} />
+                </select>
+              </label>
+              <div className="flex flex-col gap-1 text-sm">
+                <span className="text-text-2" id={`${ids}-flavour`}>
+                  Style
+                </span>
+                <SegmentedControl<FlavourId>
+                  label="Style"
+                  size="sm"
+                  value={flavour}
+                  options={STUDIO_FLAVOURS.map((f) => ({ value: f.id, label: f.label }))}
+                  onChange={setFlavour}
+                />
+              </div>
+              <div className="flex flex-col gap-1 text-sm">
+                <span className="text-text-2">Key</span>
+                <span className="flex gap-2">
+                  <select
+                    aria-label="Key: tonic"
+                    value={key.tonic}
+                    onChange={(e) => setKey({ ...key, tonic: e.target.value })}
+                    className="h-8 rounded-control border border-border bg-surface px-2 text-text"
                   >
-                    <Lock aria-hidden className="mt-0.5 size-3.5 shrink-0 text-text-3" />
-                    <span className="min-w-0">
-                      <span className="block font-medium">
-                        {s?.name ?? t.code.replace(/^Studio template /, "").replaceAll('"', "")}
-                      </span>
-                      <span className="block text-text-3">
-                        Unlocks when you release {siteTitle(unlockSite(t), titles)}
-                      </span>
-                    </span>
-                  </p>
-                );
-              })}
+                    {TONICS.map((t) => (
+                      <option key={t} value={t}>
+                        {t.replace("#", "♯").replace(/(?<=[A-G])b/, "♭")}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    aria-label="Key: mode"
+                    value={key.mode}
+                    onChange={(e) => setKey({ ...key, mode: e.target.value as KeySpec["mode"] })}
+                    className="h-8 rounded-control border border-border bg-surface px-2 text-text"
+                  >
+                    {MODES.map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    ))}
+                  </select>
+                </span>
+              </div>
             </div>
-          </>
-        ) : null}
-      </fieldset>
-      <div className="flex flex-wrap items-start justify-end gap-2">
+          ) : null}
+          {option("drums-bass", "Drums and bass first", START_DETAILS.drumsAndBass)}
+          {start === "drums-bass" ? tempoField : null}
+          {option("from-head", "From your head", START_DETAILS.fromHead)}
+          {option("fill", "Fill it all", START_DETAILS.fillItAll, fillable.length === 0)}
+          {start === "fill" ? (
+            <div className="grid gap-3 rounded-control border border-border p-3">
+              <label className="flex flex-col gap-1 text-sm">
+                <span className="text-text-2">Sketch</span>
+                <select
+                  aria-label="Sketch"
+                  value={fillId}
+                  onChange={(e) => setFillId(e.target.value)}
+                  className="h-8 rounded-control border border-border bg-surface px-2 text-text"
+                >
+                  {fillable.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.title}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <div className="flex flex-col gap-1 text-sm">
+                <span className="text-text-2">{FILL_LENGTH_LINE}</span>
+                <SegmentedControl<string>
+                  label="Sections"
+                  size="sm"
+                  value={String(sections)}
+                  options={FILL_SECTIONS.choices.map((n) => ({ value: String(n), label: String(n) }))}
+                  onChange={(v) => setSections(Number(v) as FillSections)}
+                />
+              </div>
+              {fillProblem ? (
+                <p className="text-sm text-text-2" role="status">
+                  {fillProblem}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+          {option("plain", "Plain start", START_DETAILS.plainStart)}
+          {start === "plain" ? tempoField : null}
+          {option("from-scraps", "From scraps", START_DETAILS.fromScraps)}
+          {START_SLOTS.map((x) => option(`slot:${x.id}`, x.label, x.detail))}
+          {others.length > 0 ? (
+            <>
+              <p className="mt-1 text-sm font-medium text-text-2">{START_HEADINGS.yourTemplates}</p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {others.map((t) => option(`tpl:${t.id}`, t.name, templateStartDetail(t), false, true))}
+              </div>
+            </>
+          ) : null}
+          {myTemplates.length > 0 ? (
+            <Button variant="link" size="sm" className="self-start" onClick={onManage}>
+              {START_HEADINGS.manageTemplates}
+            </Button>
+          ) : null}
+          {templates.length > 0 ? (
+            <>
+              <p className="mt-1 text-sm font-medium text-text-2">{START_HEADINGS.learningKits}</p>
+              <p className="-mt-1 text-sm text-text-3">{START_HEADINGS.learningKitsNote}</p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {templates.map((t) => {
+                  const s = starterSong(t.id);
+                  if (s && (tools.all || start === t.id || unlocked.has(t.id as never)))
+                    return option(t.id, s.name, templateDetail(s), false, true);
+                  return (
+                    <p
+                      key={t.id}
+                      className="flex items-start gap-2 rounded-control border border-dashed border-border px-3 py-2 text-sm text-text-2"
+                      data-testid="template-locked"
+                    >
+                      <span className="min-w-0">
+                        <span className="block font-medium">
+                          {s?.name ?? t.code.replace(/^Studio template /, "").replaceAll('"', "")}
+                        </span>
+                        <span className="block text-text-3">
+                          Included after {siteTitle(unlockSite(t), titles)}.{" "}
+                          {s && (
+                            <button
+                              type="button"
+                              className="text-link underline underline-offset-2"
+                              aria-label={`Try ${s.name} now`}
+                              onClick={() => choose(t.id)}
+                            >
+                              Try it now
+                            </button>
+                          )}
+                        </span>
+                      </span>
+                    </p>
+                  );
+                })}
+              </div>
+            </>
+          ) : null}
+        </fieldset>
+      </div>
+      <div className="flex max-h-[40dvh] shrink-0 flex-wrap items-start justify-end gap-2 overflow-auto border-t border-border pt-3">
         <Button variant="ghost" onClick={onClose}>
           Cancel
         </Button>

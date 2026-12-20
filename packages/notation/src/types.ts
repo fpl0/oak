@@ -96,6 +96,8 @@ export interface NotationInput {
    * the numbering from it.
    */
   pickup?: PickupSpec;
+  /** A checked phrase starts with its own pickup at the end of `startBar`, even partway through a song. */
+  phrasePickup?: boolean;
   /**
    * The last engraved bar is the piece's last bar (default true). With a pickup that bar loses trailing rests as
    * long as the pickup (contracts §6.11 item 4); a page that stops before the end passes false.
@@ -379,6 +381,8 @@ export interface IdMapEntry {
   locs: CodeRange[];
   /** Spelled pitches, low to high. */
   pitches: string[];
+  /** Accidentals printed on the attack, in pitch order. Zero is a natural. Null means no sign. */
+  printedAccidentals?: (number | null)[];
   /** Display bar: 1-based (`floor(onset) + 1`); with a declared pickup, cycle 0 is bar 0. */
   bar: number;
   /** 1-based beat in tempo units inside the bar (fractional inside a beat). */

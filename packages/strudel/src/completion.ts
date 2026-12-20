@@ -66,7 +66,7 @@ export function buildVocabulary(toolbox: readonly ToolEntry[]): Vocabulary {
       for (const name of names) push(entry, name, kind);
     } else if (entry.id.startsWith("scale.")) {
       for (const name of namesOfScale(entry)) push(entry, name, "scale");
-    } else if (entry.id.startsWith("tb.") && entry.kind === "tool") {
+    } else if (entry.id.startsWith("tb.") && !entry.id.startsWith("tb.mini.") && entry.kind === "tool") {
       for (const name of new Set(namesOfTool(entry))) push(entry, name, "function");
     }
   }
@@ -104,7 +104,7 @@ export function completionSiteAt(text: string, pos: number): CompletionSite {
     const inside = text.slice(stringStart, pos);
     const prefix =
       stringCallee === "scale"
-        ? (/(?:^|[\s<>[\],])(?:[A-G][#b]?-?\d?:)?([a-z:]*)$/.exec(inside)?.[1] ?? "")
+        ? (/(?:^|[\s<>[\],])(?:[A-Ga-g][#b]?-?\d?:)?([a-z:]*)$/.exec(inside)?.[1] ?? "")
         : (/[A-Za-z][A-Za-z0-9_]*$/.exec(inside)?.[0] ?? "");
     return { from: pos - prefix.length, prefix, inString: true, callee: stringCallee, afterDot: false };
   }
@@ -119,6 +119,23 @@ const STRING_KINDS: Record<string, CompletionKind> = {
   bank: "bank",
   scale: "scale",
 };
+
+const STANDALONE_ONLY = new Set([
+  "setcpm",
+  "setCpm",
+  "setcps",
+  "setCps",
+  "arrange",
+  "stack",
+  "silence",
+  "sine",
+  "saw",
+  "perlin",
+  "cosine",
+  "tri",
+  "square",
+  "rand",
+]);
 
 /** Unlocked completions for a site, best match first. An empty prefix completes only on request (`explicit`). */
 export function completionsFor(
@@ -137,7 +154,10 @@ export function completionsFor(
   return vocabulary.items
     .filter(
       (item) =>
-        item.kind === wanted && unlocked.has(item.toolId) && item.label.toLowerCase().startsWith(prefix),
+        item.kind === wanted &&
+        !(site.afterDot && STANDALONE_ONLY.has(item.label)) &&
+        unlocked.has(item.toolId) &&
+        item.label.toLowerCase().startsWith(prefix),
     )
     .filter((item) => {
       if (seen.has(item.label)) return false;

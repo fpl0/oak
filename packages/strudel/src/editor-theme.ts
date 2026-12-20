@@ -110,7 +110,7 @@ export function oakEditorTheme(): Extension {
       borderLeftWidth: "2px",
     },
     ".cm-gutters": {
-      backgroundColor: "transparent",
+      backgroundColor: "var(--wb-surface, var(--oak-control, transparent))",
       color: "var(--oak-code-gutter, #8a7f72)",
       border: "none",
     },

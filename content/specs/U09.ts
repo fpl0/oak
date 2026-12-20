@@ -33,7 +33,7 @@ const BASE = [
   "tb.feature.rn",
 ] as const;
 /** Chord names voiced by Strudel (U05.L08): the section consts read as chord symbols. */
-const VOICED = ["tb.chord", "tb.voicing", "chord.triad"] as const;
+const VOICED = ["tb.chord", "tb.anchor", "tb.voicing", "chord.triad"] as const;
 const DRUMS = ["snd.drum.bd", "snd.drum.sd", "snd.drum.hh"] as const;
 /** From U09.L02 on: sections in code. */
 const FORM = ["tb.arrange"] as const;
@@ -48,8 +48,8 @@ const L01_MEL =
 const vcvc = (verse: string, chorus: string) =>
   `arrange([4, ${verse}], [4, ${chorus}], [4, ${verse}], [4, ${chorus}])`;
 const L02_SONG = [
-  'const chordsVerse = chord("<C Am F G>").voicing()',
-  'const chordsChorus = chord("<F G C C>").voicing()',
+  'const chordsVerse = chord("<C Am F G>").anchor("g4").voicing()',
+  'const chordsChorus = chord("<F G C C>").anchor("g4").voicing()',
   'const bassVerse = n("<0 5 3 4>").scale("C2:major")',
   'const bassChorus = n("<3 4 0 0>").scale("C2:major")',
   'const melVerse = n("<[2 ~ 4 2] [0 ~ 2 ~] [3 ~ 5 3] [1 ~ ~ ~]>").scale("C4:major")',
@@ -64,8 +64,8 @@ const L02_SONG = [
 
 /** U09.L03: AABA in miniature, four bars a section; the bridge moves to IV and ends open on V. */
 const L03_SONG = [
-  'const chordsA = chord("<C Am F G>").voicing()',
-  'const chordsB = chord("<F Em Dm G>").voicing()',
+  'const chordsA = chord("<C Am F G>").anchor("g4").voicing()',
+  'const chordsB = chord("<F Em Dm G>").anchor("g4").voicing()',
   'const melA = n("<[4 ~ 2 4] [5 ~ 2 ~] [3 ~ 5 3] [1 ~ ~ ~]>").scale("C4:major")',
   'const melB = n("<[5 ~ 5 7] [6 ~ 4 ~] [3 ~ 5 3] [4 ~ ~ ~]>").scale("C4:major")',
   "",
@@ -75,9 +75,9 @@ const L03_SONG = [
 
 /** U09.L04: verse, build-up, chorus; the hats, the chords' level and a stepped riser rise through the build. */
 const L04_SONG = [
-  'const chordsVerse = chord("<C Am F G>").voicing()',
-  'const chordsBuild = chord("<C Am F G>").voicing().gain(saw.range(.5, 1).slow(4))',
-  'const chordsChorus = chord("<F G C C>").voicing()',
+  'const chordsVerse = chord("<C Am F G>").anchor("g4").voicing()',
+  'const chordsBuild = chord("<C Dm F Dm>").anchor("g4").voicing().gain(saw.range(.5, 1).slow(4))',
+  'const chordsChorus = chord("<F G C C>").anchor("g4").voicing()',
   'const hatsVerse = s("hh*8").gain(.4)',
   'const hatsBuild = s("hh*16").gain(saw.range(.2, .9).slow(4))',
   'const hatsChorus = s("[hh hh oh hh]*2").gain(.7)',
@@ -158,11 +158,11 @@ export const U09: UnitSpec = {
     "Lesson sections are four bars, so a whole song of four sections is 16 bars at 100–112 BPM (34–38 seconds) and the chorus arrives within 10 seconds of Play; the lesson-mode grader reads up to 16 bars of a learner's loop (contracts §6.4), so a graded reference is at most 16 bars. C3's sections are eight bars (§6.6 asks for 90 seconds).",
     "Form is taught on what the learner made and what they know. The hooks are shaped like their own work: U09.L01's eight bars are the question-and-answer pair of U07.L06 over the Band's eight-bar phrase (C2's \"loop, then land\" is one section of the same kind); U09.L02's verse is the doo-wop loop of U06.L07 with a U07-style tune and a U08 root bass. Every Coda suggests the same thing for Studio, which is never gated: open your C2 track or a U07 hook and give it what today added (a crash on each phrase, a chorus, a bridge, a build-up, an intro). The forms they know from records are the songs already met in Oak: Ode to Joy is A A' B A' (U02.L08, U03.L09), When the Saints and Michael, Row the Boat Ashore are strophic (U02.L08, U03.L10), Swing Low and Auld Lang Syne have a verse and a chorus (U03.L10); standards of the 1920s–30s such as I Got Rhythm are AABA (named only: no recording is played).",
     "Harmony stays in the learner's code wherever a rule or a graded step reads it (AUTHORING §8 rule 5), so a lesson whose song has chords plays the Band on drums only (`band.axis-4bar`, `tracks: [\"drums\"]`). U09.L01's Make is a tune over the Band's eight-bar phrase (`band.phrase-8bar`, every track). The verse loop is I vi IV V (C Am F G) and the chorus IV V I I (F G C C) in U09.L02 and L04; the AABA bridge in U09.L03 is IV iii ii V (F Em Dm G). Every hook was checked against its chords: on beats 1 and 3 every tune note is a chord tone.",
-    "Grading (AUTHORING §18.2). Implemented today: a track's arrangement is an `events` match on that track over the whole song (bass in degrees octave-free, drums by role, `pcset` per onset for voiced chords), and the Make of U09.L02 reads the chords' order with `matches` + a `harmony` matcher at level `rn` against a V C V C reference that includes the root bass (so `.voicing()`'s E under C is not reported as a wrong bass). PLANNED until the grader lists them: the rules `form`, `contrast`, `duration-sec`, `groove-lock`; the `form` answer (U09.L03); the `controls` matcher (U09.L04 S4, on `gain`); the form-map panel (`initialPanels: [\"form\"]`, feature `panel.wave5`). A lesson that uses one fails check 2 until it lands: its author writes it, says so, and keeps a fallback in the notes (the exemplar's `matches` shape for `form`).",
-    'The form lens (`tb.lens.form`, U09.L02) draws a ribbon of sections over the roll and the staff from the learner\'s own `arrange()` (wave5.md §4.3–4.4); a click or Enter on a section loops it. From U09.L03 the investigate steps open the form map with `initialPanels: ["form"]` (planned). A piece whose tracks disagree shows the rule\'s message, "Write one arrange() per labelled track", never a broken ribbon. The lead sheet draws a label and a double bar at each section (notation `sectionMarks`).',
+    "Grading (AUTHORING §18.2). The Make in U09.L01 listens to both openings and both endings with `question-answer`. In L02–05 `arrangement-goal` checks how each learner part actually sounds in the arranged sections. The two final Makes check the song parts alongside `ends-on-purpose` and `carved`. A learner can use different instruments and voicings or write the same notes by name or by degree.",
+    'The form lens (`tb.lens.form`, U09.L02) draws a ribbon of sections over the roll and the staff from the learner\'s own `arrange()` (wave5.md §4.3–4.4); a click or Enter on a section loops it. From U09.L03 the investigate steps open the form map with `initialPanels: ["form"]`. A piece whose tracks disagree shows the rule\'s message, "Write one arrange() per labelled track", never a broken ribbon. The lead sheet draws a label and a double bar at each section (notation `sectionMarks`).',
     'Words that wait and words that are plain. Terms: "hypermeter" (U09.L01), "verse" and "chorus" (a pair, U09.L02 S3), "song form" (U09.L02 S4), "bridge" and "strophic" (U09.L03), "build-up" and "energy curve" (U09.L04); U09.L05 introduces none. Before U09.L02 S3 nothing says "verse" or "chorus" (U09.L01 says "section", "the part that comes back"); before U09.L03 nothing says "bridge" (U04.L01\'s plain use is allowed). Plain English, not terms: "section", "phrase", "intro", "outro", "drop", "riser", "arrangement", "lift". Still waiting: "syncopation" (U13), "swing" (U11), "filter" and "cutoff" (A1.L02, a side lesson the learner may not have taken).',
     "Ear training: `fam.frm.sections` (stage D's form family, contracts §7.3) is seeded in U09.L03 at level 1 (AABA against verse–chorus); its level 2 (four- or eight-bar phrases) opens at the same lesson. `fam.har.cadence` is reviewed in U09.L01 (phrases end open or closed). No sing step in U09 (a form is heard, not sung; contracts §8.3 asks for singing in the warm-ups' sets); U09.L01 has a tap step, never graded.",
-    'U09\'s "Play from the page" step is U09.L03 S4: the AABA plan shown as a lead sheet with section labels (A, A, B, A over four-bar systems) and no code, written as one `arrange()` for the tune.',
+    'U09\'s "Play from the page" step is U09.L03 S4: the AABA plan shown as a lead sheet with four-bar section labels and a chart matching the bass in the editor, written as one `arrange()` for the tune.',
     "Feedback the grader emits on U09 steps (from U09.L02's tests; pin what `bun run content:check <id> --verbose` prints): `melody.wrong-degree` per bar for a bass or tune whose sections are in the wrong order or the wrong length (override it to say \"check the order and the lengths of your sections against the chords line\"), with `form.inconsistent-arrange` beside it when one track's sections differ from another's; `rhythm.missing` / `rhythm.extra` for a drum part in the wrong sections; `harmony.rn` and `harmony.missing-chord` inside a Make's `rubric.unmet` when the chords run in the wrong order; `code.unchanged`, `code.edit-outside`, `investigate.wrong`. Override `rubric.unmet` with the neutral \"{label}: not yet.\" (it serves every rule of the rubric, suggestions included).",
   ],
   lessons: [
@@ -221,29 +221,26 @@ export const U09: UnitSpec = {
           answer: ["bar-buttons"],
           minutes: 1.25,
           graded: true,
-          what: "A sixteen-bar Oak song in two eight-bar sections, each two four-bar phrases (the second section new chords and a higher tune), with no crash: click the bar where the second section starts (`bar-buttons`, `bars: 16`; correct bar 9; a fixed code stimulus, replays unlimited).",
+          what: "Find the first bar with a higher tune and a new chord pattern by ear. Omit the crash and the section lengths from the prompt (`bar-buttons`, `bars: 16`; correct bar 9; a fixed code stimulus, replays unlimited).",
         },
         {
           kind: "make",
           exercise: "code-make",
           answer: ["code"],
           minutes: 2.75,
-          what: "Your four-bar idea becomes an eight-bar section: a question, then an answer that starts like it and comes home.",
+          what: "A crash marks bar 1, with lead-ins in bars 3 and 7. Write both openings and both endings. Compare the open question and the return to C.",
         },
       ],
       wrapAt: 5,
       make: {
         brief:
-          "Over the Band's eight bars, the tune plays a four-bar idea once and then stops. Make it a section: play the idea, then answer it with a phrase that starts the same way and ends home on 1. Mark each phrase with a crash.",
+          "Write a two-bar idea in `mel`. Repeat its notes and rhythm in bars 5–6, exactly or one scale step higher or lower. End bar 4 on D, G or B and bar 8 on C. Try marking both starts with a crash.",
         required: {
-          rule: "motif-reuse",
-          label: "An answer: the second phrase starts like the first and ends its own way",
-          why: '`motif-reuse` on `@melody` with `unitBars: 2`, `minRatio: 0.25`, `shape: "either"`: one two-bar group in four repeats an earlier one, which is bars 5–6 starting like bars 1–2 (the U07.CP measure of "the answer starts like the question"). The starter (bars 1–4, then four bars of rest) scores 0 and fails; the hook passes; an answer moved up a step (`shape: "either"`) passes.',
+          rule: "custom",
+          label: "The opening two bars return, the question stays open and the answer lands on C",
+          why: "The two-bar version of `question-answer` compares each onset and pitch, accepts a step up or down and listens for the last note over V and I.",
         },
-        suggestions: [
-          'a crash on bar 1 of each phrase (`onsets` on `perc`, `drum: "crash"`, `contains: [[0, 1]]`, `perBar: false`: write it as the rule allows, or leave it as an unticked line)',
-          'the answer ends home (`ends-on-degree`, `degrees: ["1"]`, `track: "@melody"`)',
-        ],
+        suggestions: ["Mark the two phrases with a crash in bars 1 and 5 on `perc`."],
         band: "band.phrase-8bar",
         tracks: ["drums", "bass", "chords"],
         flavours:
@@ -256,7 +253,7 @@ export const U09: UnitSpec = {
         'the crash every eight bars (`s("<cr ~ ~ ~ ~ ~ ~ ~>")`): `rhythm.missing` (bar 5)',
         "the unchanged starter: `code.unchanged`",
         'ear: bar 5 (the second phrase of the first section) for bar 9: `id.wrong`, overridden: "Bar 5 starts a phrase. Listen for the bar where the chords and the tune change."',
-        "Make starter (the idea, then rests) and an answer with nothing in common with the question: `rubric.unmet`",
+        "Make starter (only the lead-ins in bars 3 and 7) and an answer with nothing in common with the question: `rubric.unmet`",
       ],
       connects: {
         back: "U07.L06 wrote a question and its answer, four bars each; C2 was eight bars that loop, then land. U01.L02 counted to four inside a bar; now the bars are counted the same way.",
@@ -294,7 +291,7 @@ export const U09: UnitSpec = {
           kind: "listen",
           exercise: "listen",
           minutes: 1.25,
-          what: "Two items over the drums: one four-bar section looping on its own (8 bars), then the song, two sections in turn and both again (16 bars).",
+          what: "Compare the opening four bars played twice (8 bars) with a verse and chorus played twice (16 bars). Tap the new entrance.",
         },
         {
           kind: "predict",
@@ -339,11 +336,12 @@ export const U09: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          "The verse plays on its own; the chorus has its chords and bass, and its tune starts as a copy of the verse's. Arrange the song verse, chorus, verse, chorus, four bars each, one `arrange()` per track. Then make the chorus lift: a higher tune, something new coming in.",
+          "Arrange the chords and bass with one `arrange()` each. Play verse, chorus, verse, chorus, four bars each. Keep C Am F G in each verse and F G C C in each chorus, with the roots in the bass. Move the tune between notes in every section. Try a higher chorus tune or a fourth part.",
         required: {
-          rule: "matches",
-          label: "Verse, chorus, verse, chorus: the chords in that order",
-          why: '`matches` against the chords and the root bass arranged V C V C (16 bars) with `{ m: "harmony", level: "rn", qualityDepth: "triad", inversion: false, harmonicRhythm: "given" }`, `min: 0.85`: the verse and chorus chords differ in every bar, so the chords in order are the form in order. The starter (the verse looping, 0.60) and V V C C (0.65) fail; chords and bass arranged pass (1.00), with or without the tune; sevenths pass on the triad core. When the grader lists `form`, the required rule becomes `form` "verse chorus verse chorus" and keeps these tests.',
+          rule: "custom",
+          label:
+            "The chords and their bass roots turn together through two verses and choruses under a moving tune",
+          why: "The arrangement and the first harmony and bass root in each bar must agree. Chord inversions, bass fills and a tune that runs through both sections are welcome.",
         },
         suggestions: [
           'chords, bass and tune each with their own `arrange()` (`uses`, `tool: "tb.arrange"`, `min: 3`)',
@@ -360,7 +358,7 @@ export const U09: UnitSpec = {
         "S4: eight-bar sections (`arrange([8, bassVerse], [8, bassChorus])`): the same codes",
         "S5: the tambourine in the verses instead: `rhythm.extra` and `rhythm.missing`; `silence` everywhere: `rhythm.missing`",
         "the unchanged starters: `code.unchanged`",
-        'Make: the starter (the verse looping) and V V C C: `rubric.unmet` with `harmony.rn` ("Chord 5: I, expected IV") and `harmony.missing-chord`',
+        "Make starter and two verses followed by two choruses both produce `rubric.unmet`. The detail points to a missing arrangement or a section in the wrong place.",
       ],
       connects: {
         back: "U08.L04 named a rhythm once with `const` and gave it to two lines; U09.L01 heard four-bar phrases make a section. Now each section of each part is a `const`, and `arrange()` plays them in order.",
@@ -376,8 +374,8 @@ export const U09: UnitSpec = {
       },
       notes: [
         "The exemplar: content/core/U09/L02 passes every content-CI check with the real grader (6 steps, 2 graded, expert 7.5 minutes, scaled 10.5; part A 4.9, part B 5.6).",
-        'Evaluated: the song is 16 bars; the bass plays C A F G | F G C C twice; the verse tune is E G E | C E | F A F | D (E4–A4), the chorus tune C5 A4 | B4 G4 | C5 E5 C5 | C5, every note on beats 1 and 3 a chord tone; the tambourine sounds only in bars 5–8 and 13–16. `chord("C").voicing()` puts E3 lowest, so the Make\'s reference carries the root bass.',
-        'The form-map panel (`initialPanels: ["form"]`) is left out of the exemplar because `panel.wave5` is planned: the lens ribbon (unlocked here) is the learner\'s view of the sections until the panel lands.',
+        'Evaluated: the song is 16 bars; the bass plays C A F G | F G C C twice; the verse tune is E G E | C E | F A F | D (E4–A4), the chorus tune C5 A4 | B4 G4 | C5 E5 C5 | C5, every note on beats 1 and 3 a chord tone; the tambourine sounds only in bars 5–8 and 13–16. `chord("C").voicing()` puts E3 lowest. The Make checks the learner’s bass part separately.',
+        "The form lens shows section names and lengths from this lesson onwards.",
       ],
     },
     {
@@ -423,7 +421,7 @@ export const U09: UnitSpec = {
           answer: ["code"],
           minutes: 1.25,
           graded: true,
-          what: 'Play from the page: the AABA plan shown only as a lead sheet with section labels A A B A over four-bar systems (no code, no roll); the chords are arranged, the tune plays `⟪melA⟫` all through: write its `arrange()` (`events`, octave-free, `tracks: ["mel"]`, 16 bars; edit-only-regions).',
+          what: 'Play from the page. The lead sheet lists the bar ranges of A, A, B and A above the tune. Its chart follows the editor’s bass. The chords are arranged, the tune plays `⟪melA⟫` all through: write its `arrange()` (`events`, octave-free, `tracks: ["mel"]`, 16 bars; edit-only-regions).',
           features: ["lead-sheet"],
         },
         {
@@ -448,27 +446,25 @@ export const U09: UnitSpec = {
           exercise: "code-make",
           answer: ["code"],
           minutes: 2.75,
-          what: "A bridge for a given A, arranged AABA.",
+          what: "A bridge for a given A, arranged AABA. Today’s code plays all 16 bars. The unit song borrows B twice and the first A once in bars 37–48.",
         },
       ],
       wrapAt: 4,
       make: {
         brief:
-          "A is written: four bars of chords and tune. Write a bridge, B, that moves away from home (start on IV or vi) and ends on V, so A can come back. Arrange both parts A A B A.",
+          "Write a 16-bar A A B A for chords and tune, four bars each. Play a chord every bar. Begin each A on C. Give B a different tune in `melB`. Start `chordsB` on F or Am in bar 9 and end it on G in bar 12. Listen for the pull back to A. Try adding bass.",
         required: {
-          rule: "form",
-          label: "The song runs A A B A",
-          why: "`form` with `pattern: \"AABA\"` (section names read from the identifiers `chordsA`, `melB`: letters by first appearance). The starter (A looping, no `arrange()`) fails with no sections. PLANNED rule: this Make fails check 2 until the grader lists `form`; if it has not landed when the lesson is written, use the exemplar's shape (`matches` + `harmony` level `rn` against A A B A with the starter's B chords given) and say so.",
+          rule: "custom",
+          label:
+            "A A B A with a different tune in B and a bridge that leads from F or Am through G back to C",
+          why: "The arrangement places B between the second and third A. Its moving tune must change in pitch or timing and its G chord must lead back to C.",
         },
-        suggestions: [
-          'the bridge ends on V (`cadence`, `types: ["HC"]`, `at: { bar: 12 }`)',
-          'every part arranged (`uses`, `tool: "tb.arrange"`, `min: 2`)',
-        ],
+        suggestions: ["Add a third part, such as a bass."],
         band: "band.axis-4bar",
         tracks: ["drums"],
         flavours: "Drums from the Band; jazz-soul swaps `piano` for `rhodes` in the starter.",
       },
-      srs: [{ family: "fam.frm.sections", mode: "seed", level: 1 }],
+      srs: [{ family: "fam.frm.sections", mode: "review-if-due", level: 1 }],
       mistakes: [
         "S4: A B A A (the bridge one section early): `melody.wrong-degree` on bars 5–12",
         "S4: the bridge's tune under A's chords (`arrange([4, melB], …)`): `melody.wrong-degree`",
@@ -524,7 +520,7 @@ export const U09: UnitSpec = {
           kind: "listen",
           exercise: "listen",
           minutes: 1,
-          what: "Two items: the verse straight into the chorus (8 bars), then the same with the build between them (12 bars). Which chorus lands harder?",
+          what: "Two items: the verse straight into the chorus (8 bars), then the same with the build between them (12 bars). What leads into the chorus and which entrance do you prefer?",
         },
         {
           kind: "predict",
@@ -540,7 +536,7 @@ export const U09: UnitSpec = {
           panels: ["form"],
           features: ["panel.wave5"],
           minutes: 1,
-          what: "The hook with the form map (each section's energy drawn under it): which section has the most energy (choice: the chorus); how many notes the riser plays in the build (number: 8).",
+          what: "Use the form map to hear bars 5–8. What changes in the hats, chords and riser? Count the riser notes (8).",
           term: "term.build-up",
         },
         {
@@ -556,7 +552,7 @@ export const U09: UnitSpec = {
           exercise: "identify",
           answer: ["choice"],
           minutes: 1,
-          what: "Two audio cards, the same verse–build–chorus: in A the chorus is louder, busier and higher than the verse; in B the chorus is the verse's level with new chords only. Which song's energy rises into the chorus? Pass text names the energy curve.",
+          what: "Two versions of one arrangement. Only the chorus bass rhythm changes. Identify four starts a bar against one, then decide which energy curve fits.",
           term: "term.energy-curve",
         },
         {
@@ -579,7 +575,7 @@ export const U09: UnitSpec = {
           answer: ["code"],
           minutes: 1,
           optional: true,
-          what: 'S9 "Freeze the bar" (optional): write bar 1 of the `rand` line as fixed numbers, `n("[0 5 3 3 2 1 2 3]")`, so the same bar plays every time. `rubric`: `matches` ≥ 0.75 against that bar looped (melody, absolute; Oak\'s loose call: a quarter of the notes may change) + custom `no-chance` `{ track: "mel" }` (no `rand`, `?`, `.degradeBy()`, `.sometimesBy()` left).',
+          what: 'S9 "Freeze the bar" (optional): write bar 1 of the `rand` line as fixed numbers, `n("[0 5 3 3 2 1 2 3]")`, so the same bar plays every time. `rubric`: `matches` ≥ 0.82 against that bar looped (melody, absolute; Oak\'s loose call: a quarter of the notes may change) + custom `no-chance` `{ track: "mel" }` (no `rand`, `?`, `.degradeBy()`, `.sometimesBy()` left).',
         },
         {
           kind: "make",
@@ -592,16 +588,13 @@ export const U09: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          "A verse and a chorus with the same level of everything. Add a four-bar build-up between them, drawn with a signal, and make the chorus land with more energy than the verse: louder, busier, higher or fuller.",
+          "Arrange four bars each of verse, build and chorus. Keep chords and a moving bass in each. Let one part grow through bars 5–8, then lift the chorus above the verse. Try more hits, louder playing, a climbing tune or a new line. For a smooth rise, try `saw`.",
         required: {
-          rule: "contrast",
-          label: "The chorus has more energy than the verse",
-          why: '`contrast` with `a: { section: "chorus" }`, `b: { section: "verse" }`, `axes: ["energy"]`, `minAxes: 1` (|ΔE| ≥ 0.15, `energyCurve`: loudness, density, register). The starter (chorus at the verse\'s level, new chords only) fails. PLANNED rule: fails check 2 until the grader lists `contrast`; there is no implemented rule that reads a section\'s energy, so this Make waits for it.',
+          rule: "custom",
+          label: "A part rises through the build and the chorus lifts above the verse",
+          why: "The direction matters twice. Listen across the two halves of the build, then from the verse to the chorus. Compare attacks, gain, melodic register and new parts.",
         },
-        suggestions: [
-          'a signal draws the build (`uses`, `tool: "tb.signal"`)',
-          'the song is verse, build, chorus (`form`, `pattern: "verse build chorus"`; planned, listed only once the grader has it)',
-        ],
+        suggestions: ["Use a signal, such as `saw`, to shape the rise."],
         band: "band.axis-4bar",
         tracks: ["drums"],
         flavours:
@@ -705,11 +698,11 @@ export const U09: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          "Verse and chorus are arranged, with every part playing from bar 1. Add a four-bar intro that brings the parts in one at a time, and make one part drop out for the bar before a chorus.",
+          "Open with a four-bar intro before the verse and chorus. Give chords, bass and tune an `arrange()` each. Bring them in on three different bars, in any order, by bar 5. Use `.mask()` on at least one of them. Keep the tune and bass moving in the verse and chorus. For more, add hats or another section.",
         required: {
-          rule: "uses",
-          label: "Parts come in or drop out with .mask(), twice or more",
-          why: '`uses` with `tool: "tb.mask"`, `min: 2`: the intro\'s entries and the drop are two masks at least. Content-independent, so a learner who brings their own U09.L02 song passes the same way. The starter (no mask) fails.',
+          rule: "custom",
+          label: "With `.mask()`, the chords, bass and tune start in three different bars by the first verse",
+          why: "Count actual entries in the intro and first bar of the verse. The Band can start alone. One part can wait the whole intro, and a drop inside a verse cannot stand in for an entry.",
         },
         suggestions: [
           "the song is four tracks or more (`tracks`, `min: 4`)",
@@ -804,7 +797,7 @@ export const U09: UnitSpec = {
           exercise: "identify",
           answer: ["choice"],
           minutes: 0.5,
-          what: "Two cards fade over their last four bars (`.gain(saw.range(.8, 0).slow(4))`): one fades a bar that repeats, the other fades over new chords. Pick the one that fades a loop.",
+          what: "Two cards fade over their last four bars (`.gain(saw.range(.8, 0).slow(4))`): the same first bar and four melody notes per bar. Hear which repeats G E D C while the other moves on.",
           term: "term.fade-out",
         },
         {
@@ -819,11 +812,11 @@ export const U09: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          "Your song from earlier lessons has an intro, a verse and an eight-bar outro that plays the verse twice and just stops. Rewrite the outro so the song ends on purpose: parts leave in turn, a loop of the last bar shrinks, a repeating loop fades, a build, or a new last bar that lands V to I or on one final hit.",
+          "Give your song an eight-bar outro. Let the drums, bass, chords and tune all be heard in it. Then let parts leave in turn, shrink a loop, fade it, build to the end or land on a new last bar with C after G or one final hit. Listen through the silence at the end.",
         required: {
           rule: "custom",
-          label: "The outro ends on purpose",
-          why: "custom `ends-on-purpose` with every mode (exit-order, shrinking-tail, build-out, fades-out, cadence, final-hit). `cadence` and `final-hit` count only on a last bar heard nowhere earlier, so a verse that already ended on a stop bar does not pass by being played again. The starter (the verse twice to the last beat) fails.",
+          label: "The outro ends on purpose after all four parts play",
+          why: "The song takes the entire outro, drums included. Check the four parts there, then accept any of the six ending strategies.",
         },
         suggestions: [],
         band: false,
@@ -835,7 +828,7 @@ export const U09: UnitSpec = {
         "S4: the parts leave in the order they came in (chords first, tune last): `rubric.unmet`",
         'S4: a `.mask("1")` on every outro part, nothing silenced: `rubric.unmet`; only the tune leaves: `rubric.unmet`',
         "S5: the bar squeezed faster (`[[4 2 1 0]*2]`) instead of cut shorter: `rubric.unmet`; shorter, then back to the whole bar: `rubric.unmet`",
-        "Make: every part stopping at the same moment on a bar heard before: `rubric.unmet`; a fade down to 0 (see notes)",
+        "Make: every part stopping at the same moment on a bar heard before: `rubric.unmet`; a fade down to 0 passes",
         "the unchanged starters: `code.unchanged`; Make starter: `rubric.unmet`",
       ],
       connects: {
@@ -852,7 +845,7 @@ export const U09: UnitSpec = {
       },
       notes: [
         "Evaluated: in the hook the tune plays bar 9 only, the chords bars 9–10, the bass bars 9–11, and the drums end on one kick in bar 12; `ends-on-purpose` exit-order reads it as the tune after bar 9, the chords after bar 10, the bass after bar 11.",
-        "A fade to silence fails `fades-out` in production grading (W0 rule, reported in W2): the grader leaves out notes more than 24 dB under the loudest (`audibleInMix`), so the fade's last bars no longer repeat the loop. A fade down to `.05` or more passes; the Make's fade test and hint use `.1`.",
+        "A fade right down to silence is valid. The fade test in the Make leaves a little sound at .1.",
         "The take fills the song's eight-bar outro (`usong.U09`), so the Make's outro is eight bars; it takes the drums there as well, because the Make carries its own.",
       ],
     },
@@ -932,11 +925,11 @@ export const U09: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          "Every part of your song (chords, bass, tune) plays in every section over Oak's drums. Carve it by deleting only, so the sections differ; if you like, blur one seam or let one bar happen once.",
+          "Carve this loop over Oak’s drums. Keep the four-bar intro, verse and chorus. Keep the chords, moving bass and tune through both halves of one section. In at least one other section, rest a part with `silence`, mask bars or cut enough notes to hear the difference. Leave the remaining pitches and timing alone.",
         required: {
           rule: "custom",
-          label: "The sections are carved from the fullest one",
-          why: "custom `carved` `{ minDiffer: 2 }`. An additive build (a part playing something the fullest section never plays) fails, and so does every section losing the same part. The starter fails.",
+          label: "The fullest section has every part and a thinner one leaves parts or notes out",
+          why: "The intro, verse and chorus go into the song. Require all three pitched parts in a full section, then compare the onsets and pitches of thinner versions with it.",
         },
         suggestions: [
           "a fuzzy boundary at one seam (custom `staggered-boundary` `{ min: 1 }`)",
@@ -1064,7 +1057,8 @@ export const U09: UnitSpec = {
           ],
           checks: [
             '`contrast` (`a: { section: "chorus" }`, `b: { section: "verse" }`, `axes: ["pitch", "density", "harmony", "register", "energy"]`, `minAxes: 2`), labelled "The chorus differs from the verse on two counts or more"; the line names the counts that pass and the nearest one that does not.',
-            "`groove-lock` stays live from S1. Saving is never blocked.",
+            "The `parts` check listens to a moving tune and bass notes across at least two bars in each of the first verse and chorus, with chords in both halves. Later repeats can leave parts out.",
+            "`groove-lock` stays live from S1. Only a kick counts against the bass. A hi-hat can never supply the kick. Saving is never blocked.",
           ],
           ends: 'Draft saved and bound to C3.S2; Coda: "Next time: the whole song to 90 seconds, and its lead sheet".',
         },
@@ -1076,11 +1070,12 @@ export const U09: UnitSpec = {
           see: 'The same workspace with the lead-sheet view (section labels and double bars at each section, chord symbols, "Swing 8ths" when the flavour swings); the full checklist live. No "Release" yet: the session bar reads "Session 3 of 4: Arrange and the lead sheet", and the take is next time.',
           work: [
             "Arrange verse, chorus, verse, chorus with one `arrange()` per track that changes; a second chorus may be a variant (`melChorus2`) or twice as long.",
+            "Play both halves of each return. If the singer rests, let bass, piano or a held note carry the phrase. Try a handoff, then listen again from the bar before it.",
             "Reach 90 seconds: at 100 BPM a bar lasts 2.4 seconds, so 8-bar sections give 77 seconds; double the last chorus (40 bars, 96 seconds) or slow to 84 BPM or under (32 bars, 91 seconds). An intro or outro is not a section the `form` rule accepts (see notes).",
             "Open the lead sheet and fix what it cannot write exactly (a tuplet, a note shorter than a sixteenth, a melody track with chords in it).",
           ],
           checks: [
-            'The whole rubric of contracts §6.6 C3 (content/capstones.ts): `form` "verse chorus verse chorus" (tags allowed); `contrast` on ≥ 2 axes; `duration-sec` ≥ 90 from the AST (`arrange()` sum ÷ cps, never played); `groove-lock` bass on kick ≥ 0.5; `notates` `view: "lead-sheet"` (renders with `approximate = false`; a declared swing passes). Labels: "Verse, chorus, verse, chorus", "The chorus differs from the verse on two counts or more", "At least 90 seconds", "Bass lands with the kick", "The lead sheet writes your song exactly".',
+            "C3 checks verse, chorus, verse, chorus with at least two contrasts, a moving tune over bass and chords in the first pair, half the bass on the kick and an exact lead sheet. The plan must last 90 seconds or more. The length check also listens for a pitched note in both halves of every verse and chorus. A short section under four bars needs one sounding gesture.",
             "Saving is never blocked: a draft with open lines carries them to the last session.",
           ],
           ends: 'Draft saved and bound to C3.S3; Coda: "Next time: press record, hear the whole song once through, and release it". The lines that are met are listed; nothing is recorded yet.',
@@ -1109,13 +1104,13 @@ export const U09: UnitSpec = {
         "The tutor's listening note only with consent (`includeReviewNote`, default `Settings.linerNotesInAlbum`).",
       ],
       tests: [
-        "The brief's starter fails (chords and drums only: no bass for the lock, one contrast axis, 32 bars at 100 BPM is 76.8 seconds), and so does the C3.S1 template (16 bars, no tune).",
+        "The 16-bar starter has no tune and its bass plays eighths against two kicks a bar.",
         'Per shipped flavour, one passing piece (contracts §6.6): pop at 100 BPM, 8-bar verse and chorus and a 16-bar last chorus (`melChorus2`), chorus tune 5 half steps higher with open hats; indie at 84 BPM, 32 bars, a chorus that adds a pad and moves the tune up an octave; funk at 104 BPM with a sixteenth-note bass that shares the kick\'s `const`; jazz-soul swung (`swing` declared, `swingBy(1/3, 4)` on the hats) with `rhodes` and `upright` and a lead sheet that says "Swing 8ths".',
         'Fails, one per rule: V C V V (`form`); a chorus that changes only its chords (`contrast`, one axis); 32 bars at 100 BPM, 76.8 seconds (`duration-sec`); a bass on straight eighths against a kick on 1 and the "and" of 2 (`groove-lock` below 0.5); a melody with a triplet the lead sheet cannot write exactly (`notates`).',
         "The convention test of contracts §6.3 item 8: a piece whose bass has its sections in another order than the chords fails `form` with `form.inconsistent-arrange`, which names the first disagreement.",
       ],
       notes: [
-        'content/capstones.ts is author:capstones\'. Its C3 entry still has `custom("leadsheet-exact")`: replace it with `notates` (`view: "lead-sheet"`), planned until the grader builds it with @oak/notation (wave5.md §3.2). `groove-lock` keeps `kick: "@drums"` (the rule takes the kick sound out of any drum track, so both a `kick:` line and a whole-kit `drums:` line work). Its starter (8-bar sections V C once more, with a whole-kit `drums:` line using `,`) should follow STYLE §2 rule 5 (one labelled line per drum) and the session starters above.',
+        "The `notates` check reads the lead sheet. The `parts` check separately asks for a real melody over the bass and chords.",
         'Length: contracts §6.6 asks for `form` = "verse chorus verse chorus" exactly, so an intro or an outro makes the form line fail; the brief says so ("start on the verse; no intro yet"), and the duration arithmetic is in the session text. Allowing an optional intro and outro would need a contracts change (reported).',
         '"Start from my C2" needs the capstone workspace to copy a released album track into a new draft (code the learner wrote, so not imported code under c2); until the capstone engineer builds it, the brief tells the learner to open their C2 track in Studio and paste its chords and bass into the verse consts.',
         "The cover's rings follow the sections (one band of rings per section) only if the cover reads `formView`; otherwise it is drawn as for C2.",

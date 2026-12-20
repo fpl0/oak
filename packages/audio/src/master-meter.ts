@@ -45,18 +45,21 @@ export const MASTER_METER_SOURCE = `class OakMasterMeter extends AudioWorkletPro
     this.delay = Math.max(0, o.delayFrames | 0);
     this.ring = new Float32Array(Math.max(1, this.delay) * 2);
     this.ringAt = 0;
+    this.id = 0;
     this.start = -1;
     this.end = -1;
     this.alive = true;
     this.reset();
     // Armed at construction: an offline render may finish before a message could arrive.
     if (o.arm) {
+      this.id = o.arm.id || 0;
       this.start = o.arm.startFrame;
       this.end = o.arm.frames < 0 ? Infinity : o.arm.startFrame + o.arm.frames;
     }
     this.port.onmessage = (e) => {
       const d = e.data || {};
       if (d.type === "arm") {
+        this.id = d.id || 0;
         this.start = d.startFrame;
         this.end = d.frames < 0 ? Infinity : d.startFrame + d.frames;
         this.ring.fill(0);
@@ -79,6 +82,7 @@ export const MASTER_METER_SOURCE = `class OakMasterMeter extends AudioWorkletPro
     if (this.n === 0) return;
     this.port.postMessage({
       type: "block",
+      id: this.id,
       frames: this.n,
       preSq: this.preSq,
       prePeak: this.prePeak,
@@ -89,7 +93,7 @@ export const MASTER_METER_SOURCE = `class OakMasterMeter extends AudioWorkletPro
   }
   finish() {
     this.flush();
-    this.port.postMessage({ type: "done" });
+    this.port.postMessage({ type: "done", id: this.id });
     this.start = -1;
     this.end = -1;
   }
@@ -329,9 +333,15 @@ export function levelAdvice(reading: Pick<MasterReading, "peakDb" | "limiter">):
   return null;
 }
 
+/** A silent bus can have a finite level from the last decay of a sound.
+ * Use the same silent blocks as the limiter when deciding whether to match it. */
+export function hasMeasuredSound(reading: MasterReading): boolean {
+  return Number.isFinite(reading.levelDb) && reading.silentShare < 1;
+}
+
 /** The lines of the read-out: the average level and the loudest moment, the limiter, and what to do, if anything. */
 export function readingLines(reading: MasterReading): string[] {
-  if (!Number.isFinite(reading.levelDb)) return ["Nothing sounded while Oak was measuring."];
+  if (!hasMeasuredSound(reading)) return ["Nothing sounded while Oak was measuring."];
   const advice = levelAdvice(reading);
   return [
     `Average level ${levelText(reading.levelDb)}. Loudest moment ${levelText(reading.peakDb)} before the limiter.`,
@@ -420,6 +430,7 @@ export function createMasterMeterWith(deps: MasterMeterDeps): MasterMeter {
       ) as unknown as MeterWorkletNodeLike);
   let node: MeterWorkletNodeLike | null = null;
   let disposed = false;
+  let nextTakeId = 0;
   let blocks: MeterBlock[] = [];
   let active: { finish(): void; fail(err: Error): void } | null = null;
   const subs = new Set<(live: MeterLive) => void>();
@@ -443,7 +454,7 @@ export function createMasterMeterWith(deps: MasterMeterDeps): MasterMeter {
    * built (its options), not by a message: an OfflineAudioContext can render the whole piece before a message
    * posted just ahead of `startRendering()` is delivered.
    */
-  const armedNode = (arm: { startFrame: number; frames: number }): MeterWorkletNodeLike => {
+  const armedNode = (arm: { id: number; startFrame: number; frames: number }): MeterWorkletNodeLike => {
     if (node) {
       node.port.postMessage({ type: "arm", ...arm });
       return node;
@@ -492,6 +503,7 @@ export function createMasterMeterWith(deps: MasterMeterDeps): MasterMeter {
         active = null;
         throw cancelled;
       }
+      const takeId = ++nextTakeId;
       const startFrame = Math.round((opts.at ?? ctx.currentTime) * sr);
       const frames =
         opts.seconds === undefined || !Number.isFinite(opts.seconds)
@@ -501,7 +513,7 @@ export function createMasterMeterWith(deps: MasterMeterDeps): MasterMeter {
       // Listening is set up before the worklet can answer.
       let onMessage: ((e: { data: unknown }) => void) | null = null;
       const fresh = node === null;
-      const n = fresh ? armedNode({ startFrame, frames }) : (node as MeterWorkletNodeLike);
+      const n = fresh ? armedNode({ id: takeId, startFrame, frames }) : (node as MeterWorkletNodeLike);
       n.port.onmessage = (e) => onMessage?.(e);
       return new Promise<MasterReading>((resolve, reject) => {
         let measured = 0;
@@ -520,7 +532,8 @@ export function createMasterMeterWith(deps: MasterMeterDeps): MasterMeter {
           },
         };
         onMessage = (e) => {
-          const d = e.data as ({ type: "block" } & MeterBlock) | { type: "done" };
+          const d = e.data as ({ type: "block"; id?: number } & MeterBlock) | { type: "done"; id?: number };
+          if (d.id !== takeId) return;
           if (d.type === "block") {
             const b: MeterBlock = {
               frames: d.frames,
@@ -546,7 +559,7 @@ export function createMasterMeterWith(deps: MasterMeterDeps): MasterMeter {
           end();
           resolve(summarizeMeter(blocks, sr));
         };
-        if (!fresh) armedNode({ startFrame, frames });
+        if (!fresh) armedNode({ id: takeId, startFrame, frames });
       });
     },
     stop() {
@@ -794,7 +807,7 @@ export interface ReferenceAb {
    * piece's transport running; switching is gains only on its side.
    */
   listen(side: ReferenceSide, opts?: { at?: number }): void;
-  /** Stops the reference and gives the piece its full gain back. */
+  /** End the comparison and restore both gains. The decoded track stays ready for a new comparison. */
   stop(): void;
   subscribe(cb: (s: ReferenceAbState) => void): () => void;
   dispose(): void;
@@ -828,7 +841,10 @@ export function createReferenceAb(deps: ReferenceAbDeps): ReferenceAb {
     try {
       v.source.stop(now + fade + 0.005);
     } catch {
-      // never started
+      // never started or already ended: onended will not fire, so disconnect now
+      v.source.onended = null;
+      v.source.disconnect();
+      v.gain.disconnect();
     }
   };
   const mineGain = () => (state.match ? state.match.mine : 1);
@@ -873,9 +889,10 @@ export function createReferenceAb(deps: ReferenceAbDeps): ReferenceAb {
       const gain = ctx.createGain();
       const source = ctx.createBufferSource();
       source.buffer = buffer;
+      const f = Math.min(fade, ref.seconds / 2);
       gain.gain.setValueAtTime(0, at);
-      gain.gain.linearRampToValueAtTime(g, at + fade);
-      gain.gain.setValueAtTime(g, at + Math.max(fade, ref.seconds - fade));
+      gain.gain.linearRampToValueAtTime(g, at + f);
+      gain.gain.setValueAtTime(g, at + Math.max(f, ref.seconds - f));
       gain.gain.linearRampToValueAtTime(0, at + ref.seconds);
       source.connect(gain as never);
       gain.connect(deps.output as never);
@@ -896,7 +913,7 @@ export function createReferenceAb(deps: ReferenceAbDeps): ReferenceAb {
     stop() {
       stopVoice();
       deps.mine?.setGain(1);
-      set({ side: "mine", playing: false });
+      set({ side: "mine", playing: false, match: null });
     },
     dispose() {
       stopVoice();

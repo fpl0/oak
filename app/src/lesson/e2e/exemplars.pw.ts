@@ -7,6 +7,7 @@ import { stack } from "./playwright.config.ts";
 import {
   completeLessons,
   expect,
+  playEarTarget,
   resetLessons,
   resetStep,
   setCode,
@@ -16,6 +17,7 @@ import {
   test,
   trialAnswer,
 } from "./support.ts";
+import { finishEarQuestions, lessonDef } from "./walk.ts";
 
 const H = { "X-Oak": "1" };
 const api = async <T>(page: Page, path: string): Promise<T> => {
@@ -50,6 +52,8 @@ test("U01.L01 Heartbeat: every step, a wrong variant first, keyboard only on S6,
   await expect(page.getByTestId("step-feedback")).toHaveAttribute("data-status", "fail");
   expect((await submit(page, { taps: beatTimes(96, 8) }))?.status).toBe("pass");
   await expect(page.getByTestId("on-pass")).toContainText("pulse");
+  await expect(page.getByTestId("answer-status")).toHaveCount(0);
+  await expect(page.getByTestId("step-feedback-summary")).toBeVisible();
   await page.getByTestId("continue").click();
 
   // S3 predict.
@@ -99,7 +103,7 @@ test("U01.L01 Heartbeat: every step, a wrong variant first, keyboard only on S6,
   await page.keyboard.type("120");
   await page.keyboard.press("ControlOrMeta+Shift+Enter");
   await expect(page.getByTestId("step-feedback")).toHaveAttribute("data-status", "pass");
-  await expect(page.getByTestId("on-pass")).toContainText("two beats every second");
+  await expect(page.getByTestId("on-pass")).toContainText("each beat lasts half a second");
   const s6 = await api<{ passed: boolean; rung: number; attempts: number }>(
     page,
     "/lessons/U01.L01/steps/S6",
@@ -140,8 +144,9 @@ test("U01.L01 Heartbeat: every step, a wrong variant first, keyboard only on S6,
     "unlocks in the lesson “Four-Bar Phrases & Fills”",
   );
   await expect(page.getByTestId("locked-tool")).not.toContainText("U01.L07");
+  await expect(page.getByTestId("locked-tool").locator("code")).toHaveText("< >");
   await page.getByTestId("play-toggle").click();
-  await setCode(page, `${tempo(118)}drums: s("bd cp bd cp")\nhats: s("hh*8")`);
+  await setCode(page, `${tempo(118)}drums: s("bd cp bd cp")\nhats: s("hh ~ hh*2 hh")`);
   await page.getByTestId("play-toggle").click();
   await page.getByTestId("play-toggle").click();
   await expect(page.locator('[data-rule="every-beat"]')).toHaveAttribute("data-ok", "1", { timeout: 20_000 });
@@ -159,14 +164,16 @@ test("U01.L01 Heartbeat: every step, a wrong variant first, keyboard only on S6,
 
   const progress = await api<{ lessons: { lessonId: string; status: string }[] }>(page, "/lessons/progress");
   expect(progress.lessons.find((l) => l.lessonId === "U01.L01")?.status).toBe("completed");
-  const sketches = await api<{ items: { title: string; originKind: string; originId: string }[] }>(
-    page,
-    "/sketches",
-  );
-  expect(sketches.items.find((s) => s.title === "My first heartbeat")).toMatchObject({
+  const sketches = await api<{
+    items: { id: string; title: string; originKind: string; originId: string }[];
+  }>(page, "/sketches");
+  const beat = sketches.items.find((s) => s.title === "My first heartbeat");
+  expect(beat).toMatchObject({
     originKind: "lesson-make",
     originId: "U01.L01",
   });
+  const sketch = await api<{ versions: { bpm: number }[] }>(page, `/sketches/${beat?.id}`);
+  expect(sketch.versions[0]?.bpm).toBe(118);
 });
 
 test("U02.L01 High & Low: every step, the generated ear check, wrap up and resume", async ({ page }) => {
@@ -237,6 +244,7 @@ test("U02.L01 High & Low: every step, the generated ear check, wrap up and resum
   // S6 the generated ear check (fam.pit.compare): a wrong choice, then the trial's own answer.
   await stepIs(page, "S6");
   await expect(page.getByTestId("play-stimulus")).toBeVisible();
+  await playEarTarget(page);
   const answer = (await trialAnswer(page))?.choice?.[0] ?? "";
   const wrong = ["higher", "lower", "same"].find((c) => c !== answer) ?? "";
   await page.locator(`[data-option="${wrong}"]`).click();
@@ -246,6 +254,10 @@ test("U02.L01 High & Low: every step, the generated ear check, wrap up and resum
   await page.locator(`[data-option="${answer}"]`).click();
   await page.getByTestId("check").click();
   await expect(page.getByTestId("step-feedback")).toHaveAttribute("data-status", "pass");
+
+  const ear = (await lessonDef("U02.L01")).steps.find((s) => s.id === "S6");
+  if (!ear) throw Error("Missing listening exercise");
+  await finishEarQuestions(page, ear);
 
   // Wrap up before the Make: a Quick sketch, then the lesson keeps its place.
   await page.getByTestId("wrap-up").click();
@@ -292,6 +304,7 @@ test("the tutor nudges a failed graded step through the fake backend and the run
   await expect(page.getByTestId("step-feedback")).toHaveAttribute("data-status", "fail");
   const before = await api<{ rung: number }>(page, "/lessons/U01.L01/steps/S7");
   await expect(page.getByTestId("continue")).toBeDisabled();
+  await expect(page.getByTestId("ask-nudge")).toContainText("Hint 1 of 4");
   await page.getByTestId("ask-nudge").click();
   await expect(page.getByRole("complementary", { name: /tutor/i })).toBeVisible();
   await expect
@@ -306,6 +319,11 @@ test("the tutor nudges a failed graded step through the fake backend and the run
       timeout: 15_000,
     },
   );
+  await expect(page.getByTestId("ask-nudge")).toContainText("Hint 2 of 4");
+  await page.getByTestId("quick-actions").getByText("Explain my mistake").click();
+  await expect(page.getByTestId("hint-dots")).toHaveAttribute("aria-label", "Hints used: 2 of 4");
+  await expect(page.getByTestId("context-chips")).toContainText("Hints 2/4");
+  await expect(page.getByTestId("ask-nudge")).toContainText("Hint 3 of 4");
 });
 
 test("Report a grading problem saves the report and opens Continue at once", async ({ page }) => {

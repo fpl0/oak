@@ -25,11 +25,11 @@ export class ScrapsRepo {
     return get<ScrapRow>(this.db, "SELECT * FROM scraps WHERE id = ?", id);
   }
 
-  insert(r: Omit<ScrapRow, "review_before_run">): void {
+  insert(r: ScrapRow): void {
     run(
       this.db,
-      `INSERT INTO scraps (id, role, label, code, bpm, meter, key_json, source_kind, source_ref, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO scraps (id, role, label, code, bpm, meter, key_json, source_kind, source_ref, created_at, review_before_run)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       r.id,
       r.role,
       r.label,
@@ -40,6 +40,7 @@ export class ScrapsRepo {
       r.source_kind,
       r.source_ref,
       r.created_at,
+      r.review_before_run,
     );
   }
 

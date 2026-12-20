@@ -18,11 +18,11 @@ export type ReadsAs =
   | { state: "unknown"; hint: string };
 
 const EXPECT: Record<TextKind, string> = {
-  note: "a note name, like E♭ or F♯4",
-  chord: "a chord symbol, like Cmaj7 or Am/G",
-  rn: "a Roman numeral, like IV, V7 or vii°",
-  interval: "an interval, like m3, P5 or major sixth",
-  key: "a key, like E♭ major or F♯ minor",
+  note: "a note name. Use # for sharp or b for flat. Add an octave number only if asked",
+  chord: "a chord symbol. For a different bass note, put / before its name",
+  rn: "a Roman numeral. Use capitals for major and lowercase for minor",
+  interval: "an interval name or its short form (quality and number)",
+  key: "a note name followed by major or minor",
   free: "a word or a few words",
 };
 
@@ -63,7 +63,7 @@ const ACC_WORD: Record<string, string> = {
 
 /** `Eb4` → `E♭4`, `F##` → `F𝄪`-free form `F♯♯`. */
 export function displayNote(name: string): string {
-  return accidentals(name);
+  return accidentals(name).replace("♭b", "♭♭");
 }
 
 /** `E♭4` → "E flat 4". */
@@ -126,7 +126,7 @@ export function spokenChord(display: string): string {
  * is what is graded.
  */
 export function chordTyped(text: string): string {
-  return chordWords(text).replace(/[Δ△]7?/g, "^7");
+  return chordWords(text).replace(/[∆Δ△]7?/g, "^7");
 }
 
 /**
@@ -158,19 +158,39 @@ function free(text: string): string {
   return text.trim().toLowerCase().replace(/\s+/g, " ");
 }
 
+/** Keep two-word names together in an ordered list. Never discard unknown or extra entries. */
+export function intervalParts(text: string): string[] {
+  const parts: string[] = [];
+  for (const group of text.split(",")) {
+    const words = group.trim().split(/\s+/).filter(Boolean);
+    for (let i = 0; i < words.length; i++) {
+      const pair = words.slice(i, i + 2).join(" ");
+      if (i + 1 < words.length && readOne("interval", pair).state === "ok") {
+        parts.push(pair);
+        i++;
+      } else parts.push(words[i] as string);
+    }
+  }
+  return parts;
+}
+
 /**
  * What Oak reads in `text` for a text answer of `kind`: the grader's canonical string, the display form and a
  * spoken form for screen readers. Never throws.
  */
-export function readsAs(kind: TextKind, text: string): ReadsAs {
+export function readsAs(kind: TextKind, text: string, parts = 1): ReadsAs {
   if (text.trim() === "") return { state: "empty" };
+  const list = kind === "interval" && parts > 1;
   const one = readOne(kind, text);
-  if (one.state !== "unknown") return one;
+  if (!list && one.state !== "unknown") return one;
   // A list of notes or numerals ("D E F# G A B C#": a scale to spell, a key signature) reads token by token;
   // as one note it read "Oak reads a note name" while the grader took it, and its reveal showed "F#". A
   // single note in words ("e flat") is read whole first.
-  const tokens = text.trim().split(/[\s,]+/);
-  if ((kind === "note" || kind === "rn") && tokens.length > 1) {
+  const tokens = list ? intervalParts(text) : text.trim().split(/[\s,]+/);
+  if (list && tokens.length !== parts) {
+    return { state: "unknown", hint: `Type ${parts} intervals in order. So far you have ${tokens.length}.` };
+  }
+  if ((list || kind === "note" || kind === "rn") && tokens.length > 1) {
     const each = tokens.map((t) => readOne(kind, t));
     if (each.every((r) => r.state === "ok")) {
       const ok = each as Extract<ReadsAs, { state: "ok" }>[];
@@ -181,7 +201,14 @@ export function readsAs(kind: TextKind, text: string): ReadsAs {
         spoken: ok.map((r) => r.spoken).join(", "),
       };
     }
-    return { state: "unknown", hint: `Oak reads ${EXPECT[kind]}, separated by spaces.` };
+    return {
+      state: "unknown",
+      hint: list
+        ? "Check each interval’s quality and number."
+        : kind === "note"
+          ? "Oak reads note names separated by spaces. Use # for sharp or b for flat."
+          : "Oak reads Roman numerals separated by spaces. Use capitals for major and lowercase for minor.",
+    };
   }
   return one;
 }

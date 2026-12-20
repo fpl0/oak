@@ -2,13 +2,15 @@
 // keeps the rung; Reveal after 2 graded attempts, 3 for sing and tap), Ask Claude, "Report a grading problem",
 // "Try a new one", Wrap up, and the result row (docs/design/retry.md §2): Check before a result, then "Try again"
 // and Continue, through the kit's `useResultActions` (result-row.tsx). Hints are free; the copy never shames.
+
 import type { Exercise, HintLadder, HintRung, StepDef } from "@oak/api";
 import { ArrowRight, Lightbulb, MessageCircle } from "lucide-react";
-import { createContext, type ReactNode, useState } from "react";
-import { Button, buttonClass } from "../ui/kit/Button.tsx";
+import { createContext, type ReactNode, useEffect, useRef, useState } from "react";
+import { useTutorName } from "../tutor/context.ts";
+import { Button } from "../ui/kit/Button.tsx";
 import { Kbd } from "../ui/kit/basics.tsx";
 import { InlineMd } from "./frame.tsx";
-import { hintText } from "./model.ts";
+import { type earProgress, hintText } from "./model.ts";
 import { ResultRow } from "./result-row.tsx";
 
 /**
@@ -23,7 +25,7 @@ export function CheckReasonSlot({ id, children }: { id: string; children: ReactN
   return (
     <>
       {reason ? (
-        <p id={id} className="text-right text-sm text-text-2" data-testid="check-reason">
+        <p id={id} className="text-right text-xs text-text-2" data-testid="check-reason">
           {reason}
         </p>
       ) : null}
@@ -49,6 +51,8 @@ export interface StepFooterProps {
   hintBusy: boolean;
   notice: string | null;
   canContinue: boolean;
+  ear?: ReturnType<typeof earProgress>;
+  earTiming?: { label: string; halfway: boolean; inSession: boolean } | null;
   continueLabel: string;
   /** The renderer's own buttons (Check): the primary place before a result, hidden while one is shown. */
   actions: ReactNode;
@@ -79,156 +83,217 @@ export interface StepFooterProps {
   stopPoint?: boolean;
   onDismissNotice(): void;
   tutorAvailable: boolean;
+  tutorBusy?: boolean;
 }
 
 export function StepFooter(p: StepFooterProps) {
+  const tutor = useTutorName();
+  const [breakDismissed, setBreakDismissed] = useState(false);
   const texts: { rung: number; text: string }[] = [];
   if (p.ladder)
     for (let r = 1 as HintRung; r <= Math.min(p.rung, 3); r = (r + 1) as HintRung) {
       const t = hintText(p.ladder, r);
       if (t) texts.push({ rung: r, text: t });
     }
+  const hints = useRef<HTMLOListElement>(null);
+  useEffect(() => {
+    // The latest tip used to land below the sticky footer's scroll window.
+    if (p.rung && hints.current) hints.current.scrollTop = hints.current.scrollHeight;
+  }, [p.rung]);
   const nextLabel = p.rung < 3 ? RUNG_LABEL[p.rung] : null;
+  const showNewSeries = Boolean(p.onNewSeries && (!p.ear?.next || !p.resultKey));
+  const hasSecondaryUtils = showNewSeries || Boolean(p.onReport) || Boolean(p.onWrapUp);
+  const utilLink =
+    "inline-flex items-center py-0.5 text-xs font-medium text-link hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:pointer-events-none disabled:opacity-50";
   return (
-    <div className="flex flex-col gap-2">
-      {p.notice && (
-        <p
-          role="status"
-          className="flex items-start justify-between gap-2 rounded-control bg-surface-2 px-3 py-2 text-sm"
-          data-testid="step-notice"
-        >
-          <span>{p.notice}</span>
-          <button
-            type="button"
-            className="text-text-3 hover:text-text"
-            onClick={p.onDismissNotice}
-            aria-label="Dismiss"
+    <div className="flex min-h-0 flex-1 flex-col gap-1.5">
+      <div className="flex min-h-0 flex-1 flex-col gap-1.5 min-[760px]:overflow-y-auto">
+        {p.ear && (
+          <p
+            role="status"
+            className="text-sm text-text-2"
+            data-testid="ear-progress"
+            data-number={p.ear.number}
+            data-total={p.ear.total}
           >
-            ×
-          </button>
-        </p>
-      )}
-      {texts.length > 0 && (
-        <ol
-          className="flex max-h-28 flex-col gap-1 overflow-y-auto text-sm"
-          aria-label="Hints so far"
-          data-testid="hint-texts"
-        >
-          {texts.map((t) => (
-            <li key={t.rung} data-rung={t.rung}>
-              <span className="text-text-3">{RUNG_LABEL[t.rung - 1]}: </span>
-              <InlineMd text={t.text} />
-            </li>
-          ))}
-        </ol>
-      )}
-      {p.stopPoint && p.onWrapUp && (
-        <p className="text-sm text-text-2" data-testid="stop-point">
-          A natural place to stop: what you have made so far stands on its own. Wrap up keeps it; the rest of
-          the lesson takes it further.
-        </p>
-      )}
-      {p.failed && p.attempts >= 3 && !p.passed && p.tutorAvailable && (
-        <p className="text-sm text-text-2" data-testid="stuck-line">
-          Stuck here? Talk it through with Claude.
-        </p>
-      )}
-      <div className="flex flex-wrap items-center gap-2">
-        {p.ladder && !p.passed ? (
-          <>
-            <span
-              className="flex items-center gap-1"
-              role="img"
-              aria-label={`Hints used: ${p.rung} of 4`}
-              data-testid="hint-dots"
-            >
-              {[1, 2, 3, 4].map((r) => (
-                <span
-                  key={r}
-                  aria-hidden
-                  className={`size-2 rounded-full border ${r <= p.rung ? "border-accent-2 bg-accent-2" : "border-text-3"}`}
-                />
-              ))}
-            </span>
-            {nextLabel && (
-              <Button
-                size="sm"
-                variant={p.failed ? "secondary" : "ghost"}
-                icon={<Lightbulb aria-hidden className="size-3.5" />}
-                onClick={() => p.onHint(false)}
-                loading={p.hintBusy}
-                disabled={p.busy}
-                data-testid="hint"
-                title="Hints are free: they just tell Oak to bring this back sooner."
-              >
-                Hint: {nextLabel} <Kbd>H</Kbd>
-              </Button>
+            <strong className="text-text">
+              {p.ear.complete
+                ? p.ear.number > p.ear.total
+                  ? "Extra practice"
+                  : "Set complete"
+                : `Question ${p.ear.number} of ${p.ear.total}`}
+            </strong>
+            {p.ear.answered > 0 && ` · ${p.ear.firstCorrect} of ${p.ear.answered} right on the first try`}
+            {p.ear.answered > p.ear.total && " across the set and extra practice"}
+            {p.earTiming && (
+              <span className="block" data-testid="ear-time">
+                {p.earTiming.label}
+              </span>
             )}
-            {p.revealAvailable && p.rung < 4 && (
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => p.onHint(true)}
-                disabled={p.busy || p.hintBusy}
-                data-testid="reveal-button"
-              >
-                Show the answer
-              </Button>
-            )}
-          </>
-        ) : null}
-        {p.onNudge && (
-          <Button
-            size="sm"
-            variant="ghost"
-            icon={<MessageCircle aria-hidden className="size-3.5" />}
-            onClick={p.onNudge}
-            data-testid="ask-nudge"
-          >
-            Nudge from Claude
-          </Button>
+          </p>
         )}
-        <Button size="sm" variant="ghost" onClick={p.onAsk} data-testid="ask-claude">
-          Ask Claude
-        </Button>
-      </div>
-      {(p.onNewSeries || p.onReport || p.onWrapUp) && (
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-          {p.onNewSeries && (
+        {p.earTiming?.halfway && p.ear?.next && p.onWrapUp && !p.busy && !p.hintBusy && !breakDismissed && (
+          <div
+            className="flex items-center justify-between gap-2 rounded-control bg-surface-2 px-3 text-sm"
+            data-testid="ear-break"
+          >
+            <span role="status">
+              {p.earTiming.inSession
+                ? "Halfway. Use Pause above, then Resume when you’re ready."
+                : "Halfway. You can wrap up with a quick sketch and return here later."}
+            </span>
             <button
               type="button"
-              className={buttonClass("link", "sm")}
-              onClick={p.onNewSeries}
-              data-testid="new-series"
+              aria-label="Dismiss break reminder"
+              className="size-8 shrink-0 text-text-2 hover:text-text"
+              onClick={() => {
+                setBreakDismissed(true);
+                document.querySelector<HTMLElement>('[data-testid="ear-next"]')?.focus();
+              }}
             >
-              {p.newSeriesLabel ?? "Try a new one"}
+              ×
             </button>
+          </div>
+        )}
+        {p.notice && (
+          <p
+            role="status"
+            className="flex items-start justify-between gap-2 rounded-control bg-surface-2 px-3 py-2 text-sm"
+            data-testid="step-notice"
+          >
+            <span>{p.notice}</span>
+            <button
+              type="button"
+              className="text-text-3 hover:text-text"
+              onClick={p.onDismissNotice}
+              aria-label="Dismiss"
+            >
+              ×
+            </button>
+          </p>
+        )}
+        {texts.length > 0 && (
+          <ol
+            className="flex max-h-28 flex-col gap-1 overflow-y-auto text-sm"
+            ref={hints}
+            aria-live="polite"
+            aria-label="Hints so far"
+            data-testid="hint-texts"
+          >
+            {texts.map((t) => (
+              <li key={t.rung} data-rung={t.rung}>
+                <span className="text-text-3">{RUNG_LABEL[t.rung - 1]}: </span>
+                <InlineMd text={t.text} />
+              </li>
+            ))}
+          </ol>
+        )}
+        {p.stopPoint && p.onWrapUp && (
+          <p className="text-sm text-text-2" data-testid="stop-point">
+            Ready for a break? Choose Wrap up to save a quick sketch and keep your place.
+          </p>
+        )}
+        {p.failed && p.attempts >= 3 && !p.passed && p.tutorAvailable && (
+          <p className="text-sm text-text-2" data-testid="stuck-line">
+            Stuck here? Talk it through with {tutor}.
+          </p>
+        )}
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          {p.ladder && !p.passed ? (
+            <>
+              <span
+                className="inline-flex items-center gap-1.5 text-xs text-text-3"
+                role="img"
+                aria-label={`Hints used: ${p.rung} of 4`}
+                title={`Hints used: ${p.rung} of 4`}
+                data-testid="hint-dots"
+              >
+                <span aria-hidden>Hints</span>
+                <span aria-hidden className="flex items-center gap-1">
+                  {[1, 2, 3, 4].map((r) => (
+                    <span
+                      key={r}
+                      className={`size-2 rounded-full border ${r <= p.rung ? "border-accent-2 bg-accent-2" : "border-text-3"}`}
+                    />
+                  ))}
+                </span>
+              </span>
+              {nextLabel && (
+                <Button
+                  size="sm"
+                  variant={p.failed ? "secondary" : "ghost"}
+                  icon={<Lightbulb aria-hidden className="size-3.5" />}
+                  onClick={() => p.onHint(false)}
+                  loading={p.hintBusy}
+                  disabled={p.busy}
+                  data-testid="hint"
+                  title="Use a hint whenever you need one. Oak will bring this skill back sooner for practice."
+                >
+                  Hint: {nextLabel} {p.exercise?.kind !== "keyboard" && <Kbd>H</Kbd>}
+                </Button>
+              )}
+              {p.revealAvailable && p.rung < 4 && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => p.onHint(true)}
+                  disabled={p.busy || p.hintBusy}
+                  data-testid="reveal-button"
+                >
+                  Show the answer
+                </Button>
+              )}
+            </>
+          ) : null}
+          {p.tutorAvailable && p.onNudge && (
+            <Button
+              size="sm"
+              variant="ghost"
+              icon={<MessageCircle aria-hidden className="size-3.5" />}
+              disabled={p.busy || p.hintBusy || p.tutorBusy}
+              onClick={p.onNudge}
+              data-testid="ask-nudge"
+            >
+              {tutor} · {p.rung >= 3 ? "Hint 3 again" : `Hint ${p.rung + 1} of 4`}
+            </Button>
           )}
-          {p.onReport && (
-            <button
-              type="button"
-              className={buttonClass("link", "sm")}
-              onClick={p.onReport}
-              data-testid="report-problem"
-            >
-              Report a grading problem
-            </button>
-          )}
-          {p.onWrapUp && (
-            <button
-              type="button"
-              className={buttonClass("link", "sm")}
-              onClick={p.onWrapUp}
-              data-testid="wrap-up"
-            >
-              Wrap up
-            </button>
+          {p.tutorAvailable && (
+            <Button size="sm" variant="ghost" onClick={p.onAsk} data-testid="ask-claude">
+              Ask {tutor}
+            </Button>
           )}
         </div>
-      )}
-      <CheckReasonSlot id={p.reasonId}>
-        <StepActions p={p} />
-      </CheckReasonSlot>
+        {hasSecondaryUtils && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5" data-testid="footer-utilities">
+            {showNewSeries && p.onNewSeries && (
+              <button
+                type="button"
+                className={utilLink}
+                onClick={p.onNewSeries}
+                disabled={p.busy || p.hintBusy}
+                data-testid={p.ear?.next ? "ear-next" : "new-series"}
+              >
+                {p.ear?.next ? "Next question" : (p.newSeriesLabel ?? "Try a new one")}
+              </button>
+            )}
+            {p.onReport && (
+              <button type="button" className={utilLink} onClick={p.onReport} data-testid="report-problem">
+                Report a grading problem
+              </button>
+            )}
+            {p.onWrapUp && (
+              <button type="button" className={utilLink} onClick={p.onWrapUp} data-testid="wrap-up">
+                Wrap up
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+      <div className="flex shrink-0 flex-col gap-1.5">
+        <CheckReasonSlot id={p.reasonId}>
+          <StepActions p={p} />
+        </CheckReasonSlot>
+      </div>
     </div>
   );
 }
@@ -237,15 +302,16 @@ export function StepFooter(p: StepFooterProps) {
  * The row (docs/design/retry.md §2.2). Before a result the renderer's Check holds the primary place and an open
  * Continue (an ungraded step, a passed step looked back at, "Skip" on a sung step) waits at the left as a
  * secondary, so one green button shows at a time. With a result: "Try again" and Continue, Continue last and
- * focused when it is open (Enter goes on), Try again focused when it is held.
+ * focused when it is open (Enter goes on), Try again focused when it is held or would skip a question.
  */
 function StepActions({ p }: { p: StepFooterProps }) {
   const make = p.step.kind === "make";
   const shown = p.resultKey !== null;
+  const nextDraw = shown && p.ear?.next ? p.onNewSeries : null;
   const checkHere = !shown && p.actions !== null && p.actions !== undefined && p.actions !== false;
   const continueOpen = p.canContinue && !p.busy;
   // Continue waits at the left while Check is the primary, or when it only skips.
-  const continueAside = !make && (checkHere || (p.continueLabel === "Skip" && !shown)) && p.canContinue;
+  const continueAside = !make && (checkHere || nextDraw || p.continueLabel === "Skip") && p.canContinue;
   const aside = continueAside ? (
     <Button
       variant="secondary"
@@ -260,17 +326,19 @@ function StepActions({ p }: { p: StepFooterProps }) {
   return (
     <ResultRow
       testId="step-actions"
-      continueTestId="continue"
+      continueTestId={nextDraw ? "ear-next" : "continue"}
       resultKey={p.resultKey}
       onRetry={p.onRetry}
       retryDisabled={p.busy}
       {...(p.retryFocus ? { retryFocus: p.retryFocus } : {})}
       focusOnResult={p.focusOnResult}
-      onContinue={make || continueAside ? null : p.onContinue}
-      continueDisabled={!continueOpen}
-      continueLabel={p.continueLabel}
+      onContinue={nextDraw ?? (make || continueAside ? null : p.onContinue)}
+      continueDisabled={nextDraw ? p.busy || p.hintBusy : !continueOpen}
+      continueLabel={nextDraw ? "Next question" : p.continueLabel}
       continueKeys="Enter"
-      continueNote={p.continueNote ?? DEFAULT_NOTE}
+      continueNote={
+        p.ear?.required ? "Check each question to finish the set." : (p.continueNote ?? DEFAULT_NOTE)
+      }
       line={p.line}
       action={checkHere || make ? p.actions : null}
     >

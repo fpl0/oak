@@ -153,10 +153,18 @@ const production = (f: Flavour) => {
   return kit.production;
 };
 
-interface Parts {
-  /** Drum mini-notation and its accents. */
+interface Groove {
   drums: string;
   drumsVelocity: string;
+  /** Extra voices with their own sample index, sharing the kit and the accents. */
+  strokes?: readonly string[];
+}
+function kitPattern({ drums, strokes }: Groove): string {
+  const pattern = `s("${drums}")`;
+  return strokes ? `stack(${[pattern, ...strokes].join(", ")})` : pattern;
+}
+
+interface Parts extends Groove {
   /** Bass and chord degree patterns (quoted), below the tonic. */
   bass: string;
   chords: string;
@@ -186,18 +194,37 @@ function layers(f: Flavour, p: Parts): string {
   const swing = p.swing ?? "";
   const bank = k.bank ? `.bank("${k.bank}")` : "";
   return [
-    `drums: s("${p.drums}")${bank}${k.drumsFx ?? ""}${swing}.velocity(${p.drumsVelocity}).gain(${num(drumsGainOf(k, p.drumsLift))})`,
+    `drums: ${kitPattern(p)}${bank}${k.drumsFx ?? ""}${swing}.velocity(${p.drumsVelocity}).gain(${num(drumsGainOf(k, p.drumsLift))})`,
     `bass: n(${p.bass}).scale("{{key}}").s("${k.bass}").lpf(${prod.bassLpf})${k.bassFx ?? ""}.gain(${num(k.bassGain)})`,
     `chords: n(${p.chords}).scale("{{key}}").struct("${p.struct}")${swing}.s("${k.chords}")${k.chordsFx ?? ""}.velocity(${p.chordsVelocity}).gain(${num(chordsGainOf(k, p.chordsLift))}).pan(${num(prod.pan.chords ?? 0.42)}).room(${num(prod.room)})`,
   ].join("\n");
 }
 
 // The grooves each kit plays, in four and in three.
-const POP_4 = { drums: "bd sd [~ bd] sd, hh*8", drumsVelocity: HUMAN_8THS };
-const JAZZ_4 = { drums: "bd ~ sd [~ bd], rd*8", drumsVelocity: HUMAN_8THS };
-const INDIE_4 = { drums: "bd ~ sd ~, hh*8", drumsVelocity: HUMAN_8THS };
-const FUNK_4 = { drums: "bd ~ sd ~, hh*16", drumsVelocity: HUMAN_16THS };
-const PIANO_4 = { struct: "x x x x", chordsVelocity: PUMP_4 };
+// Two-bar grooves. Keep a clear pulse for a new player, then give the second bar a reply.
+// Pop lifts the last hat. Indie answers the half-time snare with a kick on the "and" of 3.
+// Soul rides in eighths and drops a soft snare pickup into the second bar. Funk and electronic
+// use the alternating 808/909 hands and soft strokes from the v5 pack (library-v5.ts).
+const POP_4 = { drums: "bd sd [~ bd] sd, <[hh*8] [hh!7 oh]>", drumsVelocity: HUMAN_8THS };
+const JAZZ_4 = {
+  drums: "bd ~ sd ~, <[rd*8] [rd ~ rd rd rd ~ rd rd]>, ~ hh ~ hh",
+  strokes: ['s("<[~ ~ ~ [~ sd]] ~>").n(3)'],
+  drumsVelocity: HUMAN_8THS,
+};
+const INDIE_4 = {
+  drums: "<[bd ~ sd ~] [bd ~ [sd bd] ~]>, <[hh*8] [hh!6 oh hh]>",
+  drumsVelocity: HUMAN_8THS,
+};
+const FUNK_4 = {
+  drums: "<[bd ~ sd [~ bd]] [bd [~ ~ ~ bd] sd ~]>",
+  strokes: ['s("hh*16").n("[2 4 3 4]*4")', 's("<[~ [~ ~ ~ sd] ~ ~] [~ ~ ~ [~ ~ ~ sd]]>").n(3)'],
+  drumsLift: 1.18,
+  drumsVelocity: HUMAN_16THS,
+};
+// Give the piano a pickup into beat 3, keeping the attacks on each beat aligned with U05's moving bass.
+// The guitar leaves room on 2 and leans on the upstroke.
+const PIANO_4 = { struct: "<[x x x x] [x@2 x x x@2 x@2]>", chordsVelocity: PUMP_4 };
+const GUITAR_4 = { struct: "<[x x x x] [x@2 ~ x x@2 x x]>", chordsVelocity: PUMP_4 };
 const COMP = { struct: "x ~ ~ [~ x]", chordsVelocity: PUSH };
 /**
  * Swung, the push moves to the "and" of 3: a push on the "and" of 4, delayed to the last triplet, would
@@ -211,11 +238,15 @@ const STAB = { struct: "~ x ~ [~ x]", chordsVelocity: PUSH };
  * as the kick dies away). The bass is an acid line: the bar's root on sixteenths with gaps, never leaving the root, so
  * it never climbs into the chords (the acid is in the filter, not in the notes).
  */
-const ELEC_4 = { drums: "bd*4, ~ cp ~ cp, [hh hh oh hh]*4", drumsVelocity: HUMAN_16THS };
+const ELEC_4 = {
+  drums: "bd*4, ~ cp ~ cp, [~ oh]*4",
+  strokes: ['s("<[[hh hh ~ hh]*4] [[hh hh ~ hh]!3 ~]>").n("[2 3 0 4]*4")'],
+  drumsVelocity: HUMAN_16THS,
+};
 const OFF_STABS = { struct: "[~ x]*4", chordsVelocity: '"[1 .86]*2"' };
-/** One bar of acid on a root: sixteenths with gaps, landing on every beat. */
+/** Announce the root on 1, then leave beats 2, 3 and 4 to the kick. A gap before the next downbeat. */
 const acidCell = (r: number | string): string =>
-  `[${r} ~ ${r} ${r} ${r} ~ ${r} ~ ${r} ~ ${r} ${r} ${r} ~ ~ ${r}]`;
+  `[${r} ~ ${r} ${r} ~ ${r} ${r} ~ ~ ${r} ${r} ${r} ~ ${r} ${r} ~]`;
 /** A bar-per-root bass (`"<-14 -11>"`) as acid, one cell a bar. */
 const acidOf = (roots: string): string =>
   `"<${roots
@@ -239,12 +270,12 @@ const vamp = (f: Flavour, chords: { jazz: string; funk: string }, swing = ""): s
         swing,
       });
     case "flavour.indie":
-      return layers(f, { ...INDIE_4, ...PIANO_4, bass: '"<-14 -11>"', chords: TWO_TRIADS });
+      return layers(f, { ...INDIE_4, ...GUITAR_4, bass: '"<-14 -11>"', chords: TWO_TRIADS });
     case "flavour.funk":
       return layers(f, {
         ...FUNK_4,
         ...STAB,
-        bass: '"<[-14 ~ -14 -7] [-11 ~ -11 -4]>"',
+        bass: '"<[-14 ~ -14 -10] [-11 ~ -11 -7]>"',
         chords: chords.funk,
       });
     // Electronic takes the four-note slot (`funk`) from its own stage on (U06.L10, BAND_STAGES).
@@ -287,7 +318,7 @@ const waltz = (f: Flavour, chords: { jazz: string; funk: string }, swing = ""): 
       return layers(f, {
         drums: "bd [~ hh] [sd hh]",
         drumsVelocity: WALTZ_3,
-        bass: '"<[-14 ~ -7] [-11 ~ -4]>"',
+        bass: '"<[-14 ~ -10] [-11 ~ -7]>"',
         chords: chords.funk,
         struct: "~ x [~ x]",
         chordsVelocity: WALTZ_3,
@@ -317,7 +348,7 @@ const phrase = (f: Flavour, funkChords: string): string => {
         swing: SWING_4,
       });
     case "flavour.indie":
-      return layers(f, { ...INDIE_4, ...PIANO_4, bass: PHRASE_ROOTS, chords: PHRASE_TRIADS });
+      return layers(f, { ...INDIE_4, ...GUITAR_4, bass: PHRASE_ROOTS, chords: PHRASE_TRIADS });
     case "flavour.funk":
       return layers(f, { ...FUNK_4, ...STAB, bass: PHRASE_ROOTS, chords: funkChords });
     case "flavour.electronic":
@@ -334,8 +365,7 @@ const axis = (f: Flavour, fours: { jazz: string; funk: string } = AXIS_EARLY, sw
       return layers(f, { ...POP_4, ...PIANO_4, bass: '"<-14 -10 -9 -11>"', chords: AXIS_TRIADS });
     case "flavour.jazz-soul":
       return layers(f, {
-        drums: "bd ~ sd ~, rd*8",
-        drumsVelocity: HUMAN_8THS,
+        ...JAZZ_4,
         bass: '"<-14 -10 -9 -11>"',
         chords: fours.jazz,
         struct: "~ x ~ x",
@@ -343,13 +373,13 @@ const axis = (f: Flavour, fours: { jazz: string; funk: string } = AXIS_EARLY, sw
         swing,
       });
     case "flavour.indie":
-      return layers(f, { ...INDIE_4, ...PIANO_4, bass: '"<-14 -10 -9 -11>"', chords: AXIS_TRIADS });
+      return layers(f, { ...INDIE_4, ...GUITAR_4, bass: '"<-14 -10 -9 -11>"', chords: AXIS_TRIADS });
     case "flavour.funk":
       return layers(f, {
         ...FUNK_4,
         ...STAB,
-        // Octave pop on I, then root and fifth: an octave pop on vi would climb past E4 in B.
-        bass: '"<[-14 ~ -14 -7] [-10 ~ -10 -6] [-9 ~ -9 -5] [-11 ~ -11 -7]>"',
+        // Root and fifth throughout so the bass stays clear of the clav's lowest voice on I.
+        bass: '"<[-14 ~ -14 -10] [-10 ~ -10 -6] [-9 ~ -9 -5] [-11 ~ -11 -7]>"',
         chords: fours.funk,
       });
     case "flavour.electronic":
@@ -385,7 +415,7 @@ const doowop = (f: Flavour, fours: { jazz: string; funk: string } = DOOWOP_EARLY
         ...DOOWOP_DRUMS,
         struct: "[~ x x]*4",
         chordsVelocity: TRIPLETS,
-        bass: '"<[-14 ~ -14 -7] [-9 ~ -9 -5] [-11 ~ -11 -7] [-10 ~ -10 -6]>"',
+        bass: '"<[-14 ~ -14 -10] [-9 ~ -9 -5] [-11 ~ -11 -7] [-10 ~ -10 -6]>"',
         chords: fours.funk,
       });
     case "flavour.electronic":
@@ -430,8 +460,8 @@ const rock = (f: Flavour, fours: { jazz: string; funk: string } = ROCK_EARLY, sw
       return layers(f, {
         ...FUNK_4,
         ...STAB,
-        // Octave pop on I, then root and fifth: an octave pop on V would climb past E4 in B.
-        bass: '"<[-14 ~ -14 -7] [-11 ~ -11 -7] [-10 ~ -10 -6] [-11 ~ -11 -7]>"',
+        // Root and fifth throughout so the bass stays clear of the clav's lowest voice on I.
+        bass: '"<[-14 ~ -14 -10] [-11 ~ -11 -7] [-10 ~ -10 -6] [-11 ~ -11 -7]>"',
         chords: fours.funk,
       });
     case "flavour.electronic":
@@ -465,9 +495,7 @@ const ROCK_EARLY = { jazz: ROCK_TRIADS, funk: ROCK_TRIADS };
 /** The tonic a semitone Band adds to every note: only the tonic of `{{key}}` counts, never its mode. */
 const TONIC = 'n("0").scale("{{key}}")';
 
-interface SemiParts {
-  drums: string;
-  drumsVelocity: string;
+interface SemiParts extends Groove {
   /** Half steps from the tonic (C4 = 0), quoted mini-notation. */
   bass: string;
   chords: string;
@@ -489,7 +517,7 @@ function semiLayers(f: Flavour, p: SemiParts): string {
   const swing = p.swing ?? "";
   const bank = k.bank ? `.bank("${k.bank}")` : "";
   return [
-    `drums: s("${p.drums}")${bank}${swing}.velocity(${p.drumsVelocity}).gain(${num(drumsGainOf(k, p.drumsLift))})`,
+    `drums: ${kitPattern(p)}${bank}${k.drumsFx ?? ""}${swing}.velocity(${p.drumsVelocity}).gain(${num(drumsGainOf(k, p.drumsLift))})`,
     `bass: note(${p.bass}).add(${TONIC})${p.bassSwing ?? ""}.s("${k.bass}").lpf(${prod.bassLpf})${k.bassFx ?? ""}.gain(${num(k.bassGain)})`,
     `chords: note(${p.chords}).add(${TONIC}).struct("${p.struct}")${swing}.s("${k.chords}")${k.chordsFx ?? ""}.velocity(${p.chordsVelocity}).gain(${num(chordsGainOf(k, p.chordsLift))}).pan(${num(prod.pan.chords ?? 0.42)}).room(${num(prod.room)})`,
   ].join("\n");
@@ -521,8 +549,7 @@ const aeolian = (f: Flavour): string => {
     case "flavour.jazz-soul":
       // Root, then the 5th above it; under III the 5th is taken below, so the bass stays under the chords.
       return semiLayers(f, {
-        drums: "bd ~ sd ~, rd*8",
-        drumsVelocity: HUMAN_8THS,
+        ...JAZZ_4,
         bass: '"<[-24 -17] [-28 -21] [-21 -26] [-26 -19]>"',
         chords: AEOLIAN_FOURS,
         struct: "~ x ~ x",
@@ -567,21 +594,44 @@ type Step = "I" | "IV" | "V";
 const STANDARD: readonly Step[] = ["I", "I", "I", "I", "IV", "IV", "I", "I", "V", "IV", "I", "V"];
 const QUICK: readonly Step[] = ["I", "IV", "I", "I", "IV", "IV", "I", "I", "V", "IV", "I", "V"];
 /**
- * The bass of each bar from its root `r`: the boogie-woogie line up and back (root, 3rd, 5th, 6th, ♭7, 6th, 5th,
- * 3rd) in swung eighths, or a walk in quarters that climbs from the root when the chord changes (root, 3rd, 5th,
- * 6th) and comes back down from the ♭7 when it stays (♭7, 6th, 5th, 3rd), so every change lands on its root.
+ * The bass of each bar from its root `r`, staying strictly below every `DOM7` chord's lowest voice (I < −8,
+ * IV < −9, V < −7): the boogie-woogie line rocks 1-3-5-6-5-6-5-3 in swung eighths, and the jazz walk alternates
+ * climbing and descending on I while walking smoothly down through chord tones on IV and V into the next bar's root.
  */
-type BassCell = (r: number, changed: boolean) => string;
-const BOOGIE: BassCell = (r) => `[${[0, 4, 7, 9, 10, 9, 7, 4].map((x) => r + x).join(" ")}]`;
-const WALK: BassCell = (r, changed) =>
-  `[${(changed ? [0, 4, 7, 9] : [10, 9, 7, 4]).map((x) => r + x).join(" ")}]`;
+type BassCell = (r: number, climb: boolean, step: Step, next: Step) => string;
+const BOOGIE: BassCell = (r) => `[${[0, 4, 7, 9, 7, 9, 7, 4].map((x) => r + x).join(" ")}]`;
+const WALK: BassCell = (r, climb, step, next) => {
+  const line =
+    step === "I"
+      ? climb
+        ? [0, 4, 7, 9]
+        : [10, 9, 7, 4]
+      : step === "IV"
+        ? !climb
+          ? [7, 4, 0, -2]
+          : next === "IV"
+            ? [0, 4, 7, 9]
+            : [0, 4, 0, -2]
+        : next === "IV"
+          ? [0, -2, -5, -3]
+          : [0, -2, -5, -8];
+  return `[${line.map((x) => r + x).join(" ")}]`;
+};
 /** Root, root, 5th, 5th, 6th, 6th, 5th, 5th: the rock-and-roll shuffle bass. */
 const ROCK_SHUFFLE: BassCell = (r) => `[${[0, 0, 7, 7, 9, 9, 7, 7].map((x) => r + x).join(" ")}]`;
-const FUNK_SHUFFLE: BassCell = (r) => `[${r} ~ ${r + 7} ${r + 10} ~ ${r + 9} ${r + 7} ~]`;
+const FUNK_SHUFFLE: BassCell = (r) => `[${r} ~ ${r + 4} ${r + 7} ~ ${r + 9} ${r + 7} ~]`;
 /** Root and 5th in shuffled eighths, the acid filter doing the rest: the 5th stays under every chord's lowest note. */
 const ACID_SHUFFLE: BassCell = (r) => `[${[0, 0, 7, 0, 0, 7, 0, 7].map((x) => r + x).join(" ")}]`;
-const bluesBass = (plan: readonly Step[], cell: BassCell) =>
-  `"<${plan.map((s, i) => cell(BLUES_ROOT[s], i === 0 || plan[i - 1] !== s)).join(" ")}>"`;
+const bluesBass = (plan: readonly Step[], cell: BassCell) => {
+  let run = 0;
+  return `"<${plan
+    .map((s, i) => {
+      run = i === 0 || plan[i - 1] !== s ? 0 : run + 1;
+      const next = plan[(i + 1) % plan.length] as Step;
+      return cell(BLUES_ROOT[s], run % 2 === 0, s, next);
+    })
+    .join(" ")}>"`;
+};
 const bluesChords = (plan: readonly Step[]) => `"<${plan.map((s) => DOM7[s]).join(" ")}>"`;
 /**
  * A shuffle in every kit. The drums keep to quarter notes, kick and snare only: the hats, or the ride, are the
@@ -651,10 +701,13 @@ const blues = (f: Flavour, plan: readonly Step[]): string => {
 // (band-form.ts finds no section of that type and falls back to its kin).
 const SECTION_FORM = (role: string) =>
   `arrange([4, ${role}Verse], [4, ${role}Chorus], [4, ${role}Verse], [4, ${role}Chorus])`;
-const VERSE_TRIADS = DOOWOP_TRIADS;
-const CHORUS_TRIADS = `"<${IV3} ${V3} ${I3} ${I3}>"`;
-const VERSE_FOURS = DOOWOP_FOURS;
-const CHORUS_FOURS = `"<${IV6_LOW} ${V7} ${I6} ${I6}>"`;
+// Close-position voicings kept at or above C3 (no B2–D3 minor third below the low-interval limit).
+const SEC_V3 = "[-6,-3,-1]";
+const VERSE_TRIADS = `"<${I3} ${VI3} ${IV3} ${SEC_V3}>"`;
+const CHORUS_TRIADS = `"<${IV3} ${SEC_V3} ${I3} ${I3}>"`;
+const [SEC_I6, SEC_VI7, SEC_IV6, SEC_V7] = ["[-5,-3,-2,0]", "[-3,-2,0,2]", "[-4,-2,0,1]", "[-4,-3,-1,1]"];
+const VERSE_FOURS = `"<${SEC_I6} ${SEC_VI7} ${SEC_IV6} ${SEC_V7}>"`;
+const CHORUS_FOURS = `"<${SEC_IV6} ${SEC_V7} ${SEC_I6} ${SEC_I6}>"`;
 interface SectionParts {
   drums: [string, string];
   drumsVelocity: string;
@@ -677,7 +730,7 @@ function sectionLayers(f: Flavour, p: SectionParts): string {
     `const chordsVerse = n(${p.chords[0]}).struct("${p.struct[0]}")`,
     `const chordsChorus = n(${p.chords[1]}).struct("${p.struct[1]}")`,
     "",
-    `drums: ${SECTION_FORM("drums")}${bank}${swing}.velocity(${p.drumsVelocity}).gain(${num(k.drumsGain)})`,
+    `drums: ${SECTION_FORM("drums")}${bank}${k.drumsFx ?? ""}${swing}.velocity(${p.drumsVelocity}).gain(${num(k.drumsGain)})`,
     `bass: ${SECTION_FORM("bass")}.scale("{{key}}").s("${k.bass}").lpf(${prod.bassLpf})${k.bassFx ?? ""}.gain(${num(k.bassGain)})`,
     `chords: ${SECTION_FORM("chords")}.scale("{{key}}")${swing}.s("${k.chords}")${k.chordsFx ?? ""}.velocity(${p.chordsVelocity}).gain(${num(k.chordsGain)}).pan(${num(prod.pan.chords ?? 0.42)}).room(${num(prod.room)})`,
   ].join("\n");
@@ -688,7 +741,7 @@ const sections = (f: Flavour): string => {
   switch (f) {
     case "flavour.pop":
       return sectionLayers(f, {
-        drums: ["bd ~ sd ~, hh*8", "bd sd [~ bd] sd, hh*16"],
+        drums: ["<[bd ~ sd ~, hh*8]!3 [bd ~ sd [sd sd], hh*8]>", "bd sd [~ bd] sd, hh*16"],
         drumsVelocity: HUMAN_16THS,
         bass: [VERSE_ROOTS, CHORUS_EIGHTHS],
         chords: [VERSE_TRIADS, CHORUS_TRIADS],
@@ -697,7 +750,7 @@ const sections = (f: Flavour): string => {
       });
     case "flavour.jazz-soul":
       return sectionLayers(f, {
-        drums: ["bd ~ sd ~, rd*4", "bd ~ sd [~ bd], rd*8"],
+        drums: ["<[bd ~ sd ~, rd*4]!3 [bd ~ sd [sd sd], rd*4]>", "bd ~ sd [~ bd], rd*8"],
         drumsVelocity: HUMAN_8THS,
         // Root and 5th in the verse (under V the 5th below), walking roots and 5ths in the chorus.
         bass: [
@@ -711,7 +764,7 @@ const sections = (f: Flavour): string => {
       });
     case "flavour.indie":
       return sectionLayers(f, {
-        drums: ["bd ~ sd ~, hh*8", "bd [~ bd] sd [~ bd], hh*16"],
+        drums: ["<[bd ~ sd ~, hh*8]!3 [bd ~ sd [sd sd], hh*8]>", "bd [~ bd] sd [~ bd], hh*16"],
         drumsVelocity: HUMAN_16THS,
         bass: [VERSE_ROOTS, CHORUS_EIGHTHS],
         chords: [VERSE_TRIADS, CHORUS_TRIADS],
@@ -720,11 +773,11 @@ const sections = (f: Flavour): string => {
       });
     case "flavour.funk":
       return sectionLayers(f, {
-        drums: ["bd ~ sd ~, hh*16", "bd [~ bd] sd [~ bd], hh*16"],
+        drums: ["<[bd ~ sd ~, hh*16]!3 [bd ~ sd [sd sd], hh*16]>", "bd [~ bd] sd [~ bd], hh*16"],
         drumsVelocity: HUMAN_16THS,
         bass: [
-          '"<[-14 ~ -14 -7] [-9 ~ -9 -5] [-11 ~ -11 -7] [-10 ~ -10 -6]>"',
-          '"<[-11 -11 -7 -11] [-10 -10 -6 -10] [-14 -14 -7 -14] [-14 -14 -7 -14]>"',
+          '"<[-14 ~ -14 -10] [-9 ~ -9 -5] [-11 ~ -11 -7] [-10 ~ -10 -6]>"',
+          '"<[-11 -11 -7 -11] [-10 -10 -6 -10] [-14 -14 -10 -14] [-14 -14 -10 -14]>"',
         ],
         chords: [VERSE_FOURS, CHORUS_FOURS],
         struct: ["~ x ~ [~ x]", "[~ x]*4"],
@@ -734,7 +787,10 @@ const sections = (f: Flavour): string => {
       // The verse holds back (the kick, the clap, off-beat hats; the bass on eighths), the chorus opens the hats and
       // the acid line and doubles the stabs.
       return sectionLayers(f, {
-        drums: ["bd*4, ~ cp ~ cp, [~ hh]*4", "bd*4, ~ cp ~ cp, [hh hh oh hh]*4"],
+        drums: [
+          "<[bd*4, ~ cp ~ cp, [~ hh]*4]!3 [bd*4, ~ cp ~ [cp cp], ~ hh ~ ~]>",
+          "bd*4, ~ cp ~ cp, [hh hh oh hh]*4",
+        ],
         drumsVelocity: HUMAN_16THS,
         bass: ['"<[-14 ~ -14 ~] [-9 ~ -9 ~] [-11 ~ -11 ~] [-10 ~ -10 ~]>"', acidOf('"<-11 -10 -14 -14>"')],
         chords: [VERSE_FOURS, CHORUS_FOURS],
@@ -821,11 +877,10 @@ const modal = (f: Flavour, mode: ModeName): string => {
         chords: m.triads,
       });
     case "flavour.jazz-soul":
-      // Root, then the 5th above it; Lydian's held bass walks to the 5th and back to home.
+      // Root, then the 5th above it; Lydian keeps its tonic pedal so G2 never clashes under D/C's F♯3.
       return semiLayers(f, {
-        drums: "bd ~ sd ~, rd*8",
-        drumsVelocity: HUMAN_8THS,
-        bass: modalBass(m.roots, (r) => `[${r} ~ ${r + 7} ~]`),
+        ...JAZZ_4,
+        bass: modalBass(m.roots, (r) => (mode === "lydian" ? `[${r} ~ ${r} ~]` : `[${r} ~ ${r + 7} ~]`)),
         chords: m.fours,
         ...COMP_SWUNG,
         swing: SWING_4,
@@ -915,39 +970,48 @@ const soul68 = (f: Flavour): string => {
 
 /** ii7 V7 I6 I6 as guide tones (3rd and 7th; the 3rd and 6th on I): C F, B F, A E, A E in C, between A2 and F3. */
 const GUIDE_TONES = '"<[-7,-4] [-8,-4] [-9,-5] [-9,-5]>"';
-/** A two-feel under the guide tones, never above G2: D A | G D | C G | C G (the 5th below where it would cross). */
-const TWO_FEEL = '"<[-13 -16] [-10 -13] [-14 -10] [-14 -10]>"';
-/** The ii–V–I in every kit, the guide tones on the kit's keys. */
+/** A two-feel under the guide tones, never above G2: D A | G D | C E | C E (stays at least a 4th under I6's 6th). */
+const TWO_FEEL = '"<[-13 -16] [-10 -13] [-14 -12] [-14 -12]>"';
+/** The ii–V–I in every kit, swung like the jazz forms, the guide tones on the kit's keys. */
 const twoFiveOne = (f: Flavour): string => {
+  const parts = { bass: TWO_FEEL, chords: GUIDE_TONES, ...COMP_SWUNG, swing: SWING_4 };
   switch (f) {
     case "flavour.pop":
-      return layers(f, { ...POP_4, ...PIANO_4, bass: TWO_FEEL, chords: GUIDE_TONES });
+      return layers(f, { drums: "bd ~ sd ~, hh*8", drumsVelocity: HUMAN_8THS, ...parts, chordsLift: 1.5 });
     case "flavour.jazz-soul":
       return layers(f, {
-        drums: "bd ~ sd ~, rd*8",
-        drumsVelocity: HUMAN_8THS,
-        bass: TWO_FEEL,
-        chords: GUIDE_TONES,
-        ...COMP_SWUNG,
-        swing: SWING_4,
+        ...JAZZ_4,
+        ...parts,
         // Two notes, two hits a bar: 14.2 LU under the ride at the kit's gain (measured), about 9.6 with this lift.
         chordsLift: 1.7,
       });
     case "flavour.indie":
-      // The guide tones under LinnDrum: 12.7 LU apart at the kit's gain, about 9.2 with this lift.
-      return layers(f, { ...INDIE_4, ...COMP, bass: TWO_FEEL, chords: GUIDE_TONES, chordsLift: 1.5 });
+      // The guide tones under LinnDrum: 12.7 LU apart at the kit's gain, about 9.2 with this lift; hats lowered as in jazzForm.
+      return layers(f, {
+        drums: "bd ~ sd ~, hh*8",
+        drumsVelocity: HUMAN_8THS,
+        drumsLift: 0.63,
+        ...parts,
+        chordsLift: 1.5,
+      });
     case "flavour.funk":
       return layers(f, {
-        ...FUNK_4,
-        ...STAB,
-        bass: '"<[-13 ~ -13 -6] [-10 ~ -10 -6] [-14 ~ -14 -7] [-14 ~ -14 -7]>"',
-        chords: GUIDE_TONES,
-        // Two-note stabs on the off-beats: 11.3 LU under the bass at the kit's gain, about 9.0 with this lift.
+        drums: "bd ~ sd bd, hh*8",
+        drumsVelocity: HUMAN_8THS,
+        drumsLift: 1.38,
+        ...parts,
+        bass: '"<[-13 ~ -13 -16] [-10 ~ -10 -13] [-14 ~ -14 -12] [-14 ~ -14 -12]>"',
+        // Two-note comp under the 808: lifted as before.
         chordsLift: 1.3,
       });
     case "flavour.electronic":
-      // Two-note stabs, lifted as funk's are (not measured for this kit).
-      return layers(f, { ...ELEC_4, ...OFF_STABS, bass: TWO_FEEL, chords: GUIDE_TONES, chordsLift: 1.3 });
+      // Two-note comp, lifted as funk's are (not measured for this kit).
+      return layers(f, {
+        drums: "bd*4, ~ cp ~ cp, hh*8",
+        drumsVelocity: HUMAN_8THS,
+        ...parts,
+        chordsLift: 1.3,
+      });
   }
 };
 
@@ -984,19 +1048,39 @@ const walkRoot = (name: string): number => {
   return pc <= 7 ? pc - 24 : pc - 36;
 };
 /**
- * The half step that leads into a root on beat 4: from below, except into the lowest root (A1 written in C), which
- * is approached from above (B♭1), so the walk never drops under E1 when a key folds a tritone down (G: D♯1).
+ * The half step into `target` on beat 4: whichever of `target - 1` and `target + 1` sits closer to `from`
+ * (keeping at or above A1 = −27 in C, so a key folded a tritone down never drops under E1).
  */
-const approachTo = (root: number): number => (root <= -27 ? root + 1 : root - 1);
+const approachTo = (from: number, target: number): number => {
+  const below = target - 1;
+  const above = target + 1;
+  if (below < -27) return above;
+  return Math.abs(above - from) < Math.abs(below - from) ? above : below;
+};
 /** The quarter notes of one bar of walking bass, from the bar's chords and the next bar's first chord. */
 const walkBar = (bar: readonly string[], next: string): number[] => {
   const [a, b] = [bar[0] as string, bar[1]];
   const r = walkRoot(a);
-  const third = r + (WALK_VOICINGS[a]?.third ?? 4);
-  // The fifth on beat 3 is the chord's own: diminished in a °7 chord (F♯°7: C, never C♯).
-  const fifth = r + (a.endsWith("o7") ? 6 : 7);
-  const approach = approachTo(walkRoot(next));
-  return b === undefined ? [r, third, fifth, approach] : [r, third, walkRoot(b), approach];
+  const third = WALK_VOICINGS[a]?.third ?? 4;
+  // The fifth is the chord's own: diminished in a °7 chord (F♯°7: C, never C♯).
+  const fifthUp = a.endsWith("o7") ? 6 : 7;
+  const nr = walkRoot(next);
+  if (b !== undefined) {
+    const rb = walkRoot(b);
+    const beat2 = rb > r ? r + third : a.endsWith("6") ? r - 1 : r - 2;
+    return [r, beat2, rb, approachTo(rb, nr)];
+  }
+  // Static repeated bar: walk root, 2nd, 3rd, 5th so beat 4 never lands on a maj7 or ♭9 over a dominant.
+  if (next === a) return [r, r + 2, r + third, r + fifthUp];
+  // Descending to a lower root: walk down through chord tones (♭7/°7 and lower 5th) when it stays >= A1.
+  if (nr < r) {
+    const downStep = a.endsWith("o7") || a.endsWith("6") ? 3 : 2;
+    const downFifth = r - (12 - fifthUp);
+    if (downFifth >= -27) return [r, r - downStep, downFifth, approachTo(downFifth, nr)];
+    return [r, r + third, r + 2, approachTo(r + 2, nr)];
+  }
+  const fifth = r + fifthUp;
+  return [r, r + third, fifth, approachTo(fifth, nr)];
 };
 type Chart = readonly (readonly string[])[];
 const chartChords = (chart: Chart) =>
@@ -1042,8 +1126,8 @@ const RHYTHM_CHANGES: Chart = [
   ["G7"],
   ...rhythmA(true),
 ];
-/** Comping on 1, then on the "and" of 3 and of 4: the second chord of a two-chord bar always sounds. */
-const JAZZ_COMP = { struct: "x ~ [~ x] [~ x]", chordsVelocity: PUSH };
+/** Comping on 1 and the swung "and" of 3: the second chord of a two-chord bar sounds cleanly without bleeding into beat 1. */
+const JAZZ_COMP = { struct: "x ~ [~ x] ~", chordsVelocity: PUSH };
 /** The jazz forms in every kit: a swung ride in jazz-soul, swung hats elsewhere; the bass walks in all four. */
 const jazzForm = (f: Flavour, chart: Chart): string => {
   const parts = { bass: chartWalk(chart), chords: chartChords(chart), ...JAZZ_COMP, swing: SWING_4 };
@@ -1065,7 +1149,14 @@ const jazzForm = (f: Flavour, chart: Chart): string => {
         drumsLift: 0.63,
       });
     case "flavour.funk":
-      return semiLayers(f, { drums: "bd ~ sd bd, hh*8", drumsVelocity: HUMAN_8THS, ...parts });
+      // The short 808 leaves the walking bass exposed. Match its attack and bring the clav just behind it.
+      return semiLayers(f, {
+        drums: "bd ~ sd bd, hh*8",
+        drumsVelocity: HUMAN_8THS,
+        drumsLift: 1.38,
+        chordsLift: 1.25,
+        ...parts,
+      });
     case "flavour.electronic":
       return semiLayers(f, { drums: "bd*4, ~ cp ~ cp, hh*8", drumsVelocity: HUMAN_8THS, ...parts });
   }
@@ -1079,29 +1170,29 @@ const chartNames = (chart: Chart) =>
 //    A3 never meets it (`band.two-five-one`'s guide tones sit between A2 and F3, in the walk's own register).
 const HIGH_COMP = '"<[-4,-2,0,2] [-4,-2,-1,2] [-5,-3,-2,1] [-5,-3,-2,1]>"';
 const iiVIComp = (f: Flavour): string => {
+  const parts = { bass: TWO_FEEL, chords: HIGH_COMP, ...COMP_SWUNG, swing: SWING_4 };
   switch (f) {
     case "flavour.pop":
-      return layers(f, { ...POP_4, ...COMP, bass: TWO_FEEL, chords: HIGH_COMP, drumsLift: 0.8 });
+      return layers(f, { drums: "bd ~ sd ~, hh*8", drumsVelocity: HUMAN_8THS, ...parts, drumsLift: 0.8 });
     case "flavour.jazz-soul":
       return layers(f, {
         drums: "bd ~ ~ ~, rd [rd rd] rd [rd rd], ~ hh ~ hh",
         drumsVelocity: HUMAN_8THS,
-        bass: TWO_FEEL,
-        chords: HIGH_COMP,
-        ...COMP_SWUNG,
-        swing: SWING_4,
+        ...parts,
       });
     case "flavour.indie":
-      return layers(f, { ...INDIE_4, ...COMP, bass: TWO_FEEL, chords: HIGH_COMP, drumsLift: 0.63 });
+      return layers(f, { drums: "bd ~ sd ~, hh*8", drumsVelocity: HUMAN_8THS, ...parts, drumsLift: 0.63 });
     case "flavour.funk":
       return layers(f, {
-        ...FUNK_4,
-        ...STAB,
-        bass: '"<[-13 ~ -13 -6] [-10 ~ -10 -6] [-14 ~ -14 -7] [-14 ~ -14 -7]>"',
-        chords: HIGH_COMP,
+        drums: "bd ~ sd bd, hh*8",
+        drumsVelocity: HUMAN_8THS,
+        drumsLift: 1.38,
+        chordsLift: 1.25,
+        ...parts,
+        bass: '"<[-13 ~ -13 -16] [-10 ~ -10 -13] [-14 ~ -14 -12] [-14 ~ -14 -12]>"',
       });
     case "flavour.electronic":
-      return layers(f, { ...ELEC_4, ...COMP, bass: TWO_FEEL, chords: HIGH_COMP });
+      return layers(f, { drums: "bd*4, ~ cp ~ cp, hh*8", drumsVelocity: HUMAN_8THS, ...parts });
   }
 };
 
@@ -1109,9 +1200,9 @@ const iiVIComp = (f: Flavour): string => {
 //    2 on the chord's 5th, beat 4 anticipating the next chord's root, nothing on the one) and offbeat keys, the toms
 //    playing a conga part. The learner's clave decides the direction; nothing in the Band leans either way.
 const SON_BASS = '"<[~ ~ ~ -10 ~ ~ -10 ~] [~ ~ ~ -13 ~ ~ -14 ~]>"';
-/** C (E G C) and G7 (F B D) close round middle C, on every offbeat eighth. */
-const SON_KEYS = '"<[-5,-3,0] [-4,-1,1]>"';
-const SON_DRUMS = { drums: "[~ ~ ~ bd ~ ~ bd ~], [~ mt ~ mt ~ lt lt ~], hh*8", drumsVelocity: HUMAN_8THS };
+/** C (E G C) and G7 (F B D) close round middle C, on every offbeat eighth; bar 2's 4& anticipates bar 1's C. */
+const SON_KEYS = '"<[-5,-3,0] [[-4,-1,1]@7 [-5,-3,0]]>"';
+const SON_DRUMS = { drums: "[~ ~ ~ bd ~ ~ bd ~], [~ mt ~ mt ~ ~ lt lt], hh*8", drumsVelocity: HUMAN_8THS };
 const OFFBEATS = { struct: "[~ x]*4", chordsVelocity: '"[1 .86]*2"' };
 // The toms and hats sum past full scale on LinnDrum and the pop kit and sit 11–14 LU over the offbeat keys (measured):
 // the drums 4.4 dB down, the keys 4.1 dB up, in every kit.
@@ -1131,7 +1222,7 @@ const neoSoul = (f: Flavour): string =>
     drumsVelocity: HUMAN_16THS,
     bass: NEO_BASS,
     chords: NEO_CHORDS,
-    struct: "x ~ ~ ~ ~ ~ [~ x] ~",
+    struct: "x ~ ~ ~ ~ [~ x] ~ ~",
     chordsVelocity: PUSH,
     swing: SWING_16,
     // Two hits a bar of keys under a 16th-note groove: measured 14 LU apart on LinnDrum, clipping by 2.8 dB.
@@ -1148,7 +1239,10 @@ const fiveFour = (f: Flavour): string =>
   layers(f, {
     ...FIVE_FOUR,
     bass: '"<[-14 ~ ~ -10 ~] [-11 ~ ~ -14 ~]>"',
-    chords: f === "flavour.jazz-soul" || f === "flavour.funk" ? TWO_SIXTHS : TWO_TRIADS,
+    chords:
+      f === "flavour.jazz-soul" || f === "flavour.funk" || f === "flavour.electronic"
+        ? TWO_SIXTHS
+        : TWO_TRIADS,
     struct: "~ x x ~ x",
     chordsVelocity: FIVE_FOUR.drumsVelocity,
     // Measured 11.7 LU apart on LinnDrum, clipping by 2.6 dB: the drums 4.4 dB down, the keys 2.9 dB up.

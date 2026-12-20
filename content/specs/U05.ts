@@ -191,14 +191,14 @@ export const U05: UnitSpec = {
           exercise: "predict",
           answer: ["choice"],
           minutes: 0.5,
-          what: "Which two bars will sound brighter, and why might one note change that? (`choose`)",
+          what: "Which pair of bars has the middle note four half steps above A? (`choose`)",
         },
         {
           kind: "investigate",
           exercise: "run-investigate",
           answer: ["number", "choice"],
           minutes: 1,
-          what: "Count half steps on the keyboard: A up to C is 3 (number); A up to C♯ is 4. Which 3rd is at the bottom of the brighter chord (choice: the major 3rd)?",
+          what: "Count half steps on the keyboard: A up to C is 3 (number); A up to C♯ is 4. Which 3rd is at the bottom in bars 3 and 4 (choice: the major 3rd)?",
           term: ["term.major-triad", "term.minor-triad"],
         },
         {
@@ -236,16 +236,13 @@ export const U05: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          "Write a four-bar loop of stacked triads over the drums, with at least one minor chord in it. Try where the minor chord falls: first, last, in the middle.",
+          "Give each of the four closing bars a triad. Use at least two different harmonies and include a minor stack on degree 2, 3 or 6.",
         required: {
-          rule: "contains-rn",
-          label: "At least one minor triad",
-          why: '`contains-rn` with `rn: ["ii", "iii", "vi"]`, `min: 1`: a stack on degree 2, 3 or 6 of C (triad core D minor, E minor, A minor). The starter is all major (1 4 5 1). Override its learner text: the rule\'s detail names numerals.',
+          rule: "custom",
+          label: "A change of chord and a minor triad",
+          why: "`triad-phrase` listens for distinct chord choices in four bars and a minor triad on degree 2, 3 or 6. Repeated attacks and different registers are fine.",
         },
-        suggestions: [
-          'a bass line of the roots (`tracks` with `roles: ["bass"]`; `ebass` is unlocked)',
-          'a tune on top (`tracks` with `roles: ["melody"]`)',
-        ],
+        suggestions: ["a bass line", "a melody line"],
         band: "band.axis-4bar",
         tracks: ["drums"],
         flavours:
@@ -337,16 +334,13 @@ export const U05: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          "Write a four-bar loop with one unstable triad in it, diminished or augmented, and let the next chord answer it: B° to C, or C+ to F.",
+          "Build four bars using at least two triads. Follow B° with C or C+ with F. In bar 4, B° can lead into the C of the next part.",
         required: {
-          rule: "chord-qualities",
-          label: "A diminished or an augmented triad",
-          why: '`chord-qualities` with `anyOf: ["dim", "aug"]`, `min: 1` (Wave 4, planned): the triad core of at least one stack is diminished or augmented. The starter is the U05.L01 loop.',
+          rule: "custom",
+          label: "A restless triad leads to its answer",
+          why: "`triad-phrase` checks the next change, allowing repeated attacks on the same chord. The opening C of the first loud part counts after bar 4.",
         },
-        suggestions: [
-          "the unstable chord resolves: the next chord's root is a half step above (B° to C) or the 5th goes on up (C+ to F)",
-          "a tune that moves with the rising 5th",
-        ],
+        suggestions: ["a melody line"],
         band: "band.axis-4bar",
         tracks: ["drums"],
         flavours: "Drums only from the Band.",
@@ -422,11 +416,11 @@ export const U05: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          "The Band plays drums and the 1 5 6 4 bass line. Play its four triads as broken chords with `.arp()`, in a pattern of your own.",
+          "Play the four triads over the bass line, one note at a time. Choose your own pattern with `.arp()`.",
         required: {
-          rule: "uses",
-          label: "The chords are broken with `.arp()`",
-          why: "`uses tb.arp`: the starter plays the stacks as blocks.",
+          rule: "custom",
+          label: "The chords break into single notes with `.arp()`",
+          why: "`broken-chord` checks the resulting pattern. Playing only one chord tone or sounding a stack at once misses the change.",
         },
         suggestions: [
           "the triads still sit on the bass (`progression`, the U05.L01 rule, text overridden)",
@@ -517,16 +511,13 @@ export const U05: UnitSpec = {
       wrapAt: 5,
       make: {
         brief:
-          "A four-bar chart: bars 1 and 2 are C and F; choose bars 3 and 4 from Dm, Em, G and Am, with at least one minor name, and stack them.",
+          "Keep C and F in the first two bars and write a complete triad in each of the next two. Choose Dm, Em, G or Am, including at least one minor chord.",
         required: {
-          rule: "chord-qualities",
-          label: "A minor chord in your chart: a name with an m",
-          why: '`chord-qualities` `contains: ["min"]`: the starter\'s C and F are both major, and bars 3 and 4 are bare roots.',
+          rule: "custom",
+          label: "C, F and two choices, including a minor name",
+          why: "`triad-phrase` hears each bar in order. A bare root in the other bar still needs a stack.",
         },
-        suggestions: [
-          "four bars, each a full triad (`chord-qualities` `min: 4`)",
-          "a tune on top (`tracks`)",
-        ],
+        suggestions: ["a melody line"],
         band: "band.axis-4bar",
         tracks: ["drums"],
         flavours: "The Band's drums follow the flavour; the chords stay `piano`.",
@@ -559,7 +550,7 @@ export const U05: UnitSpec = {
       idea: "A triad can stand on any of its notes: with the root at the bottom it is in root position, with the 3rd first inversion, with the 5th second inversion. The lowest note decides, and the name shows it after a slash: C/E.",
       hook: {
         hear: "C, G with B at the bottom, A minor, F: the bass walks down C, B, A, F while the chords barely move above it.",
-        code: `${T(84)}chords: n("<[0,2,4] [-1,1,4] [-2,0,2] [-4,-2,0]>").scale("C3:major").s("piano")\nmel: n("<[4 ~ 2 ~] [4 ~ 1 ~] [2 ~ 0 ~] [0 ~ ~ ~]>").scale("C4:major").s("piano")`,
+        code: `${T(84)}chords: n("<[0,2,4] [-1,1,4] [-2,0,2] [-4,-2,0]>").scale("C4:major").s("piano").gain(.8)\nmel: n("<[4 ~ 2 ~] [4 ~ 1 ~] [2 ~ 0 ~] [0 ~ ~ ~]>").scale("C5:major").s("piano")`,
       },
       key: C,
       meter: "4/4",
@@ -567,7 +558,12 @@ export const U05: UnitSpec = {
       canDo: ["cd.read.inversions"],
       uses: [...BASE],
       steps: [
-        { kind: "listen", exercise: "listen", minutes: 0.5, what: "The hook: the bass walks down." },
+        {
+          kind: "listen",
+          exercise: "listen",
+          minutes: 0.5,
+          what: "Hum C B A against C G A. Only the G in bar 2 changes octave, with the same tune in both loops.",
+        },
         {
           kind: "predict",
           exercise: "predict",
@@ -619,16 +615,13 @@ export const U05: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          "Write a four-bar loop over the drums where the lowest notes move by step, down or up. Turn chords upside down to get there: C, G/B, Am, … .",
+          "Keep C G Am F and place a 3rd or 5th at the bottom of at least one bar. Step into or out of that inversion.",
         required: {
-          rule: "chord-inversions",
-          label: "At least one chord with a note other than the root at the bottom",
-          why: "`chord-inversions` with `min: 1` (Wave 4, planned): the lowest sounding note of some chord is its 3rd or 5th. The starter is in root position throughout.",
+          rule: "custom",
+          label: "A step between low notes involving an inversion",
+          why: "`triad-phrase` reads the first stack of each bar and the lowest sounding note across the parts. A separate bass can make or undo an inversion.",
         },
-        suggestions: [
-          "the lowest notes move by step (`step-ratio` on a bass track, if the learner writes one)",
-          "a tune on top",
-        ],
+        suggestions: ["a melody line"],
         band: "band.axis-4bar",
         tracks: ["drums"],
         flavours: "Drums only from the Band.",
@@ -710,16 +703,13 @@ export const U05: UnitSpec = {
       wrapAt: 3,
       make: {
         brief:
-          "The Band plays drums and the four-chord loop (C G Am F). Write the bass line under them on `upright` or `ebass`: roots on the downbeat, anything you like between. (Learner review: the Make moved from the two-chord vamp to the four-chord loop, so it ends on a groove like the hook's.)",
+          "Write the bass under the Band’s C, G, Am and F. Start each bar with its root. Keep the line in the range C1 to C3.",
         required: {
-          rule: "range",
-          label: "The bass line stays low, on the bass staff",
-          why: '`range` on `track: "bass"`, `within: ["c1", "c3"]`: the starter plays its line in the tenor register (C3–A3).',
+          rule: "custom",
+          label: "Low bass with C, G, A and F on beat 1 of their bars",
+          why: "`bass-against-chords` checks the four roots against the supplied Band chart and the range of every bass note. The starter’s notes sit too high.",
         },
-        suggestions: [
-          "at least three different notes (`distinct-pitches` ≥ 3)",
-          "the root on beat 1 of every bar",
-        ],
+        suggestions: ["a fifth distinct pitch between the roots (`distinct-pitches` ≥ 5)"],
         band: "band.axis-4bar",
         tracks: ["drums", "chords"],
         flavours:
@@ -763,14 +753,14 @@ export const U05: UnitSpec = {
           kind: "listen",
           exercise: "listen",
           minutes: 0.5,
-          what: "Two items: the jumping root-position version, then the hook.",
+          what: "Trace the top line G C D G in the root-position version and G A G G in the hook.",
         },
         {
           kind: "compare",
           exercise: "identify",
           answer: ["choice"],
           minutes: 0.5,
-          what: "Audio cards: which version sounds like one hand moving smoothly?",
+          what: "New key, G major. Which card keeps the top line close to D over G C D G?",
         },
         {
           kind: "investigate",
@@ -809,13 +799,13 @@ export const U05: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          "The Band plays drums and the 1 5 6 4 bass. Voice its four chords by hand so that no upper voice moves more than a step: keep the shared notes where they are.",
+          "Write C, G, Am and F in three voices, one chord per bar. Move each voice by at most two half steps, even on the way back to C.",
         required: {
-          rule: "voice-leading",
-          label: "Every voice moves by a step or stays",
-          why: '`voice-leading` on `track: "chords"`, `maxMovePerVoice: 2`: the starter is the U05.L01 loop in root position, which jumps a 4th and 5th at each change.',
+          rule: "custom",
+          label: "Three voices on the four chords with no leap",
+          why: "`chord-loop` checks the pitches of each stack against the chart. The hand-leading check reads voices from the bottom up, includes held notes and checks the turn back to the first bar.",
         },
-        suggestions: ["a tune on top of the top voice", "the chords on a rhythm (two hits a bar)"],
+        suggestions: ["a tune above the chords", "chords between C3 and C5"],
         band: "band.axis-4bar",
         tracks: ["drums", "bass"],
         flavours: "The Band's drums and bass follow the flavour; the chords are the learner's `piano`.",
@@ -903,16 +893,13 @@ export const U05: UnitSpec = {
       wrapAt: 5,
       make: {
         brief:
-          "Write a four-bar loop as chord symbols, let `.voicing()` place them on a Rhodes or an organ, and give it a bass line of roots.",
+          "Play C, G, Am and F in order under the song’s tune. Write the four names and let `.voicing()` place the notes. Try a Rhodes or an organ.",
         required: {
-          rule: "uses",
-          label: "The chords are voiced by Strudel",
-          why: "`uses tb.voicing`: the starter holds the U05.L07 hand voicing in note names.",
+          rule: "custom",
+          label: "The four chords voiced by name in order",
+          why: "`chord-loop` checks the chord line for `.voicing()` and compares each bar by pitch class, so different anchors, registers and doublings work.",
         },
-        suggestions: [
-          "the chords on `rhodes` or `organ` (`sounds` contains `snd.rhodes` or `snd.organ`)",
-          'a bass line under the chords (`tracks` with `roles: ["bass"]`)',
-        ],
+        suggestions: ["a melody line", "a separate bass line"],
         band: "band.axis-4bar",
         tracks: ["drums"],
         flavours:

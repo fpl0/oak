@@ -23,7 +23,7 @@ const code = (...lines: string[]) => `${TEMPO}${lines.join("\n")}`;
  * Triads on the roots of `roots` (n values; `[a b]` puts two in one bar). The roots lead and the stack is
  * added to each of them, so the roots' rhythm is the chords' rhythm.
  */
-const triads = (roots: string, sound = "piano", extra = "") =>
+const triads = (roots: string, sound = "piano", extra = ".gain(.6)") =>
   `chords: n("${roots}").add(n("[0,2,4]")).scale("C3:major").s("${sound}")${extra}`;
 /** The stack-first form of U06.L01: `.add()` keeps the stack's rhythm, one chord a bar. */
 const stackFirst = (roots: string) => `chords: n("[0,2,4]").add(n("${roots}")).scale("C3:major").s("piano")`;
@@ -63,13 +63,12 @@ const BARS: Choice[] = [1, 2, 3, 4].map((b) => ({ id: `bar-${b}`, label: `Bar ${
 /**
  * S8 (Oak 2.0 W2; DeSantis, "Harmonic Rhythm"): the chords' pace is not the tune's. Eight bars of I V and vi IV,
  * two chords a bar, under a tune of eighth notes; the breakdown in bars 5 to 8 halves the chords' pace and keeps the
- * tune. The tune is G E C E and A G E C (evaluated: beats 1 and 3 are chord notes at the fast pace; under the slow
- * chords bar 6 puts A and E over G and bar 8 E over F, all eighth notes, so nothing is held a beat a half step from a
- * chord note). Graded on what is heard: the tune unchanged (`events` on
- * `mel`), the target's chords per onset (`pcset`), and one chord in each of bars 5 to 8 (`chords-per-bar` on those
- * bars). Fidelity pins: content/validate/pins/U06.L08.ts.
+ * tune. The tune is a chord-compatible ostinato on C5/A4/G4/D5 (evaluated: zero m2 clashes against C, G, Am and F in
+ * both fast and breakdown sections, chord tones on strong beats across fast bars 1–4 and breakdown bars 5–8). Graded on
+ * what is heard: the tune unchanged (`events` on `mel`), the target's chords per onset (`pcset`), and one chord in each
+ * of bars 5 to 8 (`chords-per-bar` on those bars). Fidelity pins: content/validate/pins/U06.L08.ts.
  */
-const BUSY = "<[4 2 0 2 4 2 0 2] [5 4 2 0 5 4 2 0]>";
+const BUSY = "<[7 5 4 5 4 8 5 4] [5 4 8 4 5 4 8 4]>";
 const TWICE = "[0 4] [5 3] [0 4] [5 3]";
 const breakdown = (bars5to8: string, tune = mel(BUSY)) => code(triads(`<${TWICE} ${bars5to8}>`), tune);
 const BREAKDOWN = breakdown("0 4 5 3");
@@ -80,12 +79,13 @@ const MAKE_STARTER = code(triads("<0 5 1 4>"));
 
 /** The Band's drums only: the learner's chords and their pace are the point. */
 const DRUMS = { band: "band.axis-4bar", tracks: ["drums"] } as const;
+const DRUMS_STRAIGHT = { band: "band.axis-4bar", tracks: ["drums"], feel: "straight" } as const;
 const NONE = { roll: false, staff: false, keyboard: false } as const;
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "U06.L08",
-  version: 5,
+  version: 7,
   title: "Harmonic Rhythm",
   objective:
     "I can set the pace of a song by changing chords once or twice a bar, and speed up the changes to drive a phrase home.",
@@ -158,7 +158,7 @@ export default defineLesson({
       kind: "investigate",
       title: "Where it speeds up",
       minutes: 1,
-      ui: { panels: ROLL, rollLabels: "degree", band: DRUMS },
+      ui: { panels: ROLL, initialPanels: ["chords"], rollLabels: "degree", band: DRUMS },
       example: { id: "hook-again", code: HOOK, bars: 8 },
       exercise: {
         kind: "run-investigate",
@@ -235,7 +235,7 @@ export default defineLesson({
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         feedbackText: {
           "harmony.pcset":
-            "Bar {bar}: your chord has {got}; the target has {exp}. Two chords in one bar go in brackets, and `n` counts from 0.",
+            "Bar {bar}: your chord has {got}, which does not match the target's chord. Two chords in one bar go in brackets, and `n` counts from 0.",
         },
         hints: ladder(
           "Two hits fit into one beat with brackets. Two chords fit into one bar the same way.",
@@ -269,8 +269,8 @@ export default defineLesson({
     {
       id: "S5",
       kind: "compare",
-      title: "Which one drives?",
-      minutes: 0.5,
+      title: "Count the last two bars",
+      minutes: 1,
       ui: { panels: NONE },
       exercise: {
         kind: "identify",
@@ -278,12 +278,12 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "The opening of a loop plays, then two cards that play all eight bars: same tempo, same chords until bar 7. Pick the card that pushes into its ending.",
+          "Listen to the last two bars of each eight-bar loop. Which one changes chords twice per bar there?",
         skills: [{ skill: "H06", w: 1 }],
         hints: ladder(
           "Listen to the last two bars of each card and count how often the chords change.",
           "One card changes chord once a bar all the way; the other changes twice a bar at the end.",
-          "Card A keeps one chord a bar to the end. Listen to bars 7 and 8 of card B.",
+          "Count beats 1 and 3 of bar 7. Do the bass and chords move on both beats?",
         ),
         stimulus: { src: "code", code: loop(OPENING), bars: 4, showCode: false },
         cue: { context: "none", countInBars: 0, click: false, replays: -1 },
@@ -291,15 +291,15 @@ export default defineLesson({
           ui: "choice",
           layout: "audio-cards",
           options: [
-            { id: "steady", label: "Card A", audio: loop(STEADY) },
-            { id: "driving", label: "Card B", audio: loop(DRIVING) },
+            { id: "steady", label: "Card A", audio: loop(STEADY), audioBars: 8 },
+            { id: "driving", label: "Card B", audio: loop(DRIVING), audioBars: 8 },
           ],
         },
         correct: { choice: ["driving"] },
         // The catalog's `id.wrong` names the option ids.
         feedbackText: {
           "id.wrong":
-            "Card B is the one: its last two bars change chord twice each, IV ii and V I. Card A keeps one chord a bar. Play both again.",
+            "Not that one. Tap along with the bass and chords in bars 7 and 8: listen for which card speeds up to two chord changes per bar at the end.",
         },
         tests: [
           { name: "card B", response: { answer: { choice: ["driving"] } }, expect: "pass" },
@@ -368,7 +368,7 @@ export default defineLesson({
       title: "Busy notes, slow chords",
       minutes: 1.25,
       graded: true,
-      ui: { panels: ROLL, rollLabels: "degree", band: DRUMS },
+      ui: { panels: ROLL, rollLabels: "degree", band: DRUMS_STRAIGHT },
       exercise: {
         kind: "code-modify",
         id: "busy-notes-slow-chords",
@@ -404,7 +404,7 @@ export default defineLesson({
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         feedbackText: {
           "harmony.pcset":
-            "Bar {bar}: your chord has {got}; the target has {exp}. In bars 5 to 8 the four chords keep their order, one a bar.",
+            "Bar {bar}: your chord has {got}, which does not match the target's chord. In bars 5 to 8 the four chords keep their order, one a bar.",
           "rubric.unmet": "{label}: not yet. Each of the last four items of the roots pattern is one bar.",
           "melody.missing-note":
             "Bar {bar}, {beatLabel}: the tune lost its note {exp}. Keep `mel` as it is; only the chords slow down.",

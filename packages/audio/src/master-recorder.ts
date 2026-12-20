@@ -151,6 +151,7 @@ export function createMasterRecorderWith(deps: MasterRecorderDeps): MasterRecord
         let alive = true;
         let rec: MediaRecorderLike | null = null;
         const finish = () => {
+          if (!alive) return;
           alive = false;
           active = null;
           for (const id of timers) clearT(id);
@@ -183,17 +184,20 @@ export function createMasterRecorderWith(deps: MasterRecorderDeps): MasterRecord
             if (e.data.size > 0) chunks.push(e.data);
           };
           r.onerror = () => {
+            if (!alive) return;
             finish();
             reject(new Error("@oak/audio: MediaRecorder failed"));
           };
           r.start();
           const recStart = ctx.currentTime + (deps.startOffsetSec ?? RECORDER_START_OFFSET_SEC);
           r.onstop = () => {
+            if (!alive) return;
             const type = r.mimeType || mime || "audio/webm";
             const raw = new Blob(chunks, { type });
             void (async () => {
               try {
                 const decoded = await decode(await raw.arrayBuffer());
+                if (!alive) return;
                 const from = Math.round((startAt - recStart) * decoded.sampleRate);
                 const length = Math.max(0, Math.round((endAt - startAt) * decoded.sampleRate));
                 const wav = encodeWavSlice(decoded, from, length);
@@ -206,6 +210,7 @@ export function createMasterRecorderWith(deps: MasterRecorderDeps): MasterRecord
                   exact: true,
                 });
               } catch {
+                if (!alive) return;
                 finish();
                 resolve({
                   blob: raw,

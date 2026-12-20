@@ -8,6 +8,8 @@ import type { PatternPlayer } from "@oak/strudel";
 import { Link } from "@tanstack/react-router";
 import { ChevronDown, Play, Square } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { onAudioStop } from "../lib/oak.ts";
+import { useShell } from "../lib/shell-store.ts";
 import { toast } from "../ui/kit/Toast.tsx";
 import { useWorkbenchServices } from "../workbench/services.tsx";
 import { RuleLabel } from "./Checklist.tsx";
@@ -25,34 +27,91 @@ function useTwoBars() {
   const { oak } = useWorkbenchServices();
   const player = useRef<PatternPlayer | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const genRef = useRef(0);
+  const mounted = useRef(true);
+  const active = useRef<{
+    item: { label: string; stop(): void };
+    abort: AbortController;
+    unsubStop: () => void;
+    unsubCoord: (() => void) | null;
+  } | null>(null);
   const [playingId, setPlayingId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+
+  const release = () => {
+    const cur = active.current;
+    if (!cur) return;
+    active.current = null;
+    cur.unsubStop();
+    cur.unsubCoord?.();
+    cur.abort.abort();
+    const shell = useShell.getState();
+    if (shell.nowPlaying === cur.item) shell.setNowPlaying(null);
+  };
+
   const stop = () => {
+    genRef.current++;
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
-    player.current?.stop();
-    setPlayingId(null);
+    release();
+    const prev = player.current;
+    player.current = null;
+    prev?.stop();
+    prev?.dispose();
+    if (mounted.current) {
+      setPlayingId(null);
+      setBusyId(null);
+    }
   };
-  useEffect(
-    () => () => {
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      genRef.current++;
       if (timer.current) clearTimeout(timer.current);
-      player.current?.dispose();
+      timer.current = null;
+      release();
+      const prev = player.current;
       player.current = null;
-    },
-    [],
-  );
+      prev?.stop();
+      prev?.dispose();
+    };
+  }, []);
+
   const play = async (id: string, code: string, o: { bars: number; fromBar: number; span: number }) => {
     if (playingId === id) return stop();
     stop();
+    const shell = useShell.getState();
+    shell.nowPlaying?.stop();
+    const gen = ++genRef.current;
+    const stale = () => !mounted.current || gen !== genRef.current;
+    const abort = new AbortController();
+    const item = { label: "Device example", stop };
+    const unsubStop = onAudioStop(abort, stop);
+    const entry = { item, abort, unsubStop, unsubCoord: null as (() => void) | null };
+    active.current = entry;
+    shell.setNowPlaying(item);
     setBusyId(id);
     try {
       await oak.unlock();
+      if (stale()) return;
       // The editor and anything else stop first: the example is heard alone.
       oak.stopAll();
-      player.current ??= oak.createPatternPlayer();
-      const p = player.current;
+      if (stale()) return;
+      const p = oak.createPatternPlayer();
+      player.current = p;
       const out = await p.load(code, { bars: Math.max(1, o.bars), cps: 0 });
+      if (stale()) {
+        p.stop();
+        p.dispose();
+        if (player.current === p) player.current = null;
+        return;
+      }
       if (!out.ok) {
+        p.dispose();
+        if (player.current === p) player.current = null;
+        release();
         toast.info("This example cannot play here.");
         return;
       }
@@ -60,13 +119,35 @@ function useTwoBars() {
       const span = Math.max(1, Math.min(o.span, o.bars - from));
       p.setLoop({ fromBar: from, bars: span });
       await p.play();
+      if (stale() || p.playing === false) {
+        p.stop();
+        p.dispose();
+        if (player.current === p) player.current = null;
+        if (!stale()) stop();
+        return;
+      }
+      const ownerId = oak.coordinator?.get?.().activeId ?? null;
+      if (oak.coordinator?.subscribe) {
+        entry.unsubCoord = oak.coordinator.subscribe((next) => {
+          if (gen !== genRef.current) return;
+          if ((ownerId !== null && next.activeId !== ownerId) || p.playing === false) stop();
+        });
+      }
+      if (timer.current) clearTimeout(timer.current);
       setPlayingId(id);
       const cps = out.cps && out.cps > 0 ? out.cps : oak.transport.cps() || 0.5;
-      timer.current = setTimeout(stop, Math.min(20_000, (span / cps) * 1000));
+      timer.current = setTimeout(
+        () => {
+          if (gen === genRef.current) stop();
+        },
+        Math.min(20_000, (span / cps) * 1000),
+      );
     } catch (e) {
+      if (stale()) return;
+      stop();
       toast.error("Sound did not start", e instanceof Error ? e.message : undefined);
     } finally {
-      setBusyId(null);
+      if (mounted.current && gen === genRef.current) setBusyId(null);
     }
   };
   return { play, stop, playingId, busyId };
@@ -94,7 +175,10 @@ export function DevicesCard({
           type="button"
           aria-expanded={open}
           aria-controls="cap-devices-body"
-          onClick={() => setOpen((o) => !o)}
+          onClick={() => {
+            if (open) sound.stop();
+            setOpen((o) => !o);
+          }}
           className="flex w-full items-center justify-between gap-2 rounded-control text-left hover:text-text"
         >
           <span>Your devices so far</span>

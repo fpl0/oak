@@ -11,7 +11,7 @@
 //
 // The corrections-pass standard (AUTHORING §20.2), on every graded step:
 // - what is HEARD: S4 compares the chords that sound and their lowest note (`pcset` per onset with the bass), so
-//   the substitute must sound in the bass too; the Make's `device-count` reads the chords that sound (a muted or
+//   the substitute must sound in the bass too; the Make checks the chords and their bass roots together (a muted or
 //   masked chords line has none), and only a DOMINANT a half step above the chord it moves to counts;
 // - each graded step pins a WRONG answer that uses the right device in the wrong way (D♭maj7 or G♭maj7: the
 //   right root, no dominant; D♭7 carried over from C into F; the substitute put on the ii) and three other right
@@ -41,9 +41,9 @@ const Bb = { tonic: "Bb", mode: "major" } as const;
 /** The trio of J1: the ride pattern and the hi-hat on 2 and 4 on the jazz kit. */
 const RIDE = `drums: s("rd [rd rd] rd [rd rd]")${SWING}.bank("jazzkit")`;
 const HATS = 'hats: s("~ hh ~ hh").bank("jazzkit")';
-/** Rhodes comping on the Charleston in the left hand's voicings, from one chord string. */
+/** Rhodes comping on the Charleston in the left hand's voicings, anchored under the vibes, from one chord string. */
 const comp = (changes: string) =>
-  `chords: chord(${changes}).dict("lefthand").voicing().struct("x ~ ~ x ~ ~ ~ ~")${SWING}.s("rhodes").gain(.6)`;
+  `chords: chord(${changes}).dict("lefthand").anchor("f4").mode("below").voicing().struct("x ~ ~ x ~ ~ ~ ~")${SWING}.s("rhodes").gain(.6)`;
 /** A bass in two from the same string: the root on 1 and 3. */
 const ROOTS = 'bass: chord(changes).rootNotes(2).struct("x ~ x ~").s("upright")';
 
@@ -57,7 +57,7 @@ const II_SUB_I = "<Dm7 Db7 C^7 C^7>";
 const twoFeel = (bar2: string) => `bass: note("<[d2 a1] ${bar2} [c2 g1] [c2 e2]>").s("upright")`;
 const BASS_V = twoFeel("[g1 d2]");
 const BASS_SUB = twoFeel("[db2 ab1]");
-const VIBES = `mel: note("<[a4 ~ f4 d4] [f4 ~ ~ b3] [c4 e4 g4 b4] [e4 ~ ~ ~]>")${SWING}.s("vibes")`;
+const VIBES = `mel: note("<[a4 [~ f5] d5 ~] [f5 ~ ~ [~ b4]] [c5 [e5 g5] b4 ~] [e5 ~ ~ ~]>")${SWING}.s("vibes")`;
 const TRIO_V = code(RIDE, HATS, BASS_V, comp(`"${II_V_I}"`), VIBES);
 const TRIO_SUB = code(RIDE, HATS, BASS_SUB, comp(`"${II_SUB_I}"`), VIBES);
 /** Both endings in one eight-bar loop, for the predict step: G7 in bar 2, D♭7 in bar 6. */
@@ -66,7 +66,6 @@ const BOTH = code(
   HATS,
   'bass: note("<[d2 a1] [g1 d2] [c2 g1] [c2 e2] [d2 a1] [db2 ab1] [c2 g1] [c2 e2]>").s("upright")',
   comp('"<Dm7 G7 C^7 C^7 Dm7 Db7 C^7 C^7>"'),
-  VIBES,
 );
 
 /** S3: G7 and D♭7 in two notes each, over their roots. */
@@ -98,17 +97,17 @@ const MAKE_STARTER = turnaround("<Bb^7 G7 Cm7 F7>");
 const SLIDE_2 = "[db2 ab1]";
 const SLIDE_4 = "[b1 f#2]";
 /** A vibes line over the turnaround: D | B (C♭ in D♭7) | E♭ | E♭, each a chord tone of the substituted chords. */
-const MAKE_VIBES = `mel: note("<[d5 ~ c5 bb4] [b4 ~ ~ ~] [eb5 ~ d5 c5] [eb5 ~ ~ ~]>")${SWING}.s("vibes")`;
+const MAKE_VIBES = `mel: note("<[d5 [~ c5] bb4 ~] [b4 ~ ~ ~] [eb5 [~ d5] c5 ~] [eb5 ~ ~ ~]>")${SWING}.s("vibes")`;
 
 /** The Make's one idea: a dominant a half step above the chord it moves to, heard on the chords line. */
 const TRITONE_SUB: RubricRule = {
   id: "tritone-sub",
-  label: "At least one dominant is replaced by its tritone substitute, the dominant six half steps away",
+  label: "A tritone substitute leads to Cm or B♭, with the two bass roots a half step apart",
   required: true,
   skills: ["J13"],
-  rule: "device-count",
-  devices: ["tritone sub"],
-  min: 1,
+  rule: "custom",
+  fn: "approach-phrase",
+  params: { goal: "slide" },
 };
 
 /**
@@ -132,7 +131,7 @@ const DRUMS = { band: "band.two-five-one", tracks: ["drums"] } as const;
 
 export default defineLesson({
   id: "J5.L01",
-  version: 4,
+  version: 9,
   title: "Tritone Substitution",
   objective: "I can swap a V7 for the dominant a tritone away and hear the bass slide home.",
   key: C,
@@ -158,19 +157,21 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Listen to the bass from bar 1 to the last chord in both takes. Notice how it travels: by jumps, or by small steps.",
+          "Sing only the first bass note of each bar. Listen to the move from bar 2 to bar 3 in each ending. Now follow the vibes. Do they need to change a note?",
         skills: [{ skill: "J13", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Sing the bass into C twice. Decide which note you would write just before C in each version.",
         items: [
           {
             code: TRIO_V,
-            caption: "A ii–V–I in C, as you have played it.",
+            caption: "A ii–V–I in C.",
             bars: 4,
           },
           {
             code: TRIO_SUB,
-            caption: "The same ending with a new chord in bar 2. The vibes do not change.",
+            caption: "The same tune over a different chord in bar 2.",
             bars: 4,
           },
         ],
@@ -179,7 +180,7 @@ export default defineLesson({
     {
       id: "S2",
       kind: "predict",
-      title: "Where the bass goes",
+      title: "Two notes that stay",
       minutes: 0.5,
       ui: { panels: NONE, band: false },
       exercise: {
@@ -188,7 +189,7 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Eight bars: the first ending, then the second, with D♭7 in bar 6. Predict where the bass goes from D in bar 5, and pick your answer.",
+          "Bar 2 plays G7 and bar 6 replaces it with D♭7. Which two guide tones of G7 stay unchanged in D♭7?",
         skills: [{ skill: "J13", w: 1 }],
         hints: null,
         tests: [],
@@ -196,11 +197,11 @@ export default defineLesson({
         bars: 8,
         mode: "choose",
         choices: [
-          { id: "half-step", label: "Down a half step, to D♭, and down a half step again to C" },
-          { id: "fifth", label: "To G, as in bar 2, then down a 5th to C" },
-          { id: "up", label: "Up to E♭, then back down to C" },
+          { id: "b-and-f", label: "B and F" },
+          { id: "g-and-d", label: "G and D" },
+          { id: "d-and-f", label: "D and F" },
         ],
-        correct: ["half-step"],
+        correct: ["b-and-f"],
       },
     },
     {
@@ -235,9 +236,9 @@ export default defineLesson({
             q: "choice",
             prompt: "How far is D♭ from G?",
             options: [
-              { id: "tritone", label: "Six half steps: a tritone, half an octave" },
-              { id: "fifth", label: "Seven half steps: a 5th" },
-              { id: "fourth", label: "Five half steps: a 4th" },
+              { id: "tritone", label: "Six half steps, a tritone" },
+              { id: "fifth", label: "Seven half steps, a 5th" },
+              { id: "fourth", label: "Five half steps, a 4th" },
             ],
             correct: ["tritone"],
           },
@@ -387,6 +388,7 @@ export default defineLesson({
     {
       id: "S6",
       kind: "ear",
+      earTrials: 4,
       title: "Which way home",
       minutes: 1.25,
       graded: true,
@@ -434,12 +436,12 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "your-turnaround",
-        version: 1,
+        version: 2,
         role: "practice",
         key: Bb,
         title: "Turnaround with a slide",
         prompt:
-          "The turnaround is B♭maj7, G7, Cm7, F7: the opening of your song, under Oak's top line. Required: replace at least one of its dominants with its tritone substitute. Also on the checklist: the bass plays each new chord's root, so it slides, and a third line of your own, such as a vibes line.",
+          "Loop B♭maj7, G7, Cm7, F7. Replace G7 or F7 with its tritone substitute. On `bass`, play the root at the start of the substitute and the next chord. Let those two roots drop a half step. Listen to the slide under the same top line. Try a tune of your own on vibes.",
         skills: [{ skill: "J13", w: 1 }],
         swing: SWUNG,
         code: { starter: MAKE_STARTER },
@@ -447,8 +449,7 @@ export default defineLesson({
         saveAs: "sketch",
         rubric: [
           TRITONE_SUB,
-          // A suggestion (a Make has one required rule): with the bass left on the old root the substitute still
-          // sounds, as an altered colour over V, but the slide the brief asks for is not heard.
+          // Following every other root remains optional.
           BASS_FOLLOWS,
           {
             id: "a-tune",
@@ -459,12 +460,11 @@ export default defineLesson({
             min: 3,
           },
         ],
-        // The override serves both rules, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{label}. {detail}." },
         hints: ladder(
           "Find the two dominant sevenths in the loop: either can take a substitute.",
           "Each of them can be replaced by the dominant seventh six half steps away; the new root sits a half step above the chord that follows.",
-          "Start with the last one: the chord before B♭maj7 can become a dominant whose root is a half step above B♭.",
+          "Start with the last one. Put the new root a half step above B♭ in the bass too. Hold that note until the loop comes round.",
         ),
         tests: [
           {
@@ -511,10 +511,21 @@ export default defineLesson({
             feedback: ["rubric.unmet"],
           },
           {
-            name: "the substitute in the chords, the bass left on F: passes, and the slide is suggested",
+            name: "the substitute in the chords with the bass left on F",
             response: { code: turnaround("<Bb^7 G7 Cm7 B7>") },
-            expect: "pass",
+            expect: "fail",
             feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the roots a major seventh up instead of a half step down",
+            response: { code: turnaround("<Bb^7 Db7 Cm7 F7>", bassBb("[db1 ~]")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "hold B over the substitute and leave the other dominant alone",
+            response: { code: turnaround("<Bb^7 G7 Cm7 B7>", bassBb(undefined, "b1")) },
+            expect: "pass",
           },
           {
             name: "the substitute written, the chords line silent: .gain(0)",

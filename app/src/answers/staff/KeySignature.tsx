@@ -82,8 +82,9 @@ export function KeySignatureAnswer(p: AnswerWidgetProps<"staff-input">) {
   const [bands, setBands] = useState<Band[] | null>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+  const defaultDia = (clef: StaffSpec["clef"]) => (clef === "bass" ? TOP_LINE_DIA.bass : TOP_LINE_DIA.treble);
   const [hover, setHover] = useState<{ band: Band; step: number } | null>(null);
-  const [cursorDia, setCursorDia] = useState(TOP_LINE_DIA.treble);
+  const [cursorDia, setCursorDia] = useState(() => defaultDia(spec.clef));
   const [focused, setFocused] = useState(false);
   const [say, setSay] = useState("");
   const wrap = useRef<HTMLDivElement>(null);
@@ -93,6 +94,10 @@ export function KeySignatureAnswer(p: AnswerWidgetProps<"staff-input">) {
   const checked = feedback.state !== "idle" && feedback.state !== "pending";
   const revealed = revealedOf<string>(feedback);
   const reading = readSignature(accs);
+
+  useEffect(() => {
+    setCursorDia(spec.clef === "bass" ? TOP_LINE_DIA.bass : TOP_LINE_DIA.treble);
+  }, [spec.clef]);
 
   useEffect(() => {
     if (p.autoFocus) surface.current?.focus({ preventScroll: true });
@@ -187,6 +192,7 @@ export function KeySignatureAnswer(p: AnswerWidgetProps<"staff-input">) {
   const onKey = (e: React.KeyboardEvent<HTMLElement>): boolean => {
     if (!(e.target as HTMLElement).closest("[data-staff-surface]")) return false;
     if (isMod(e) || e.altKey) return false;
+    if (disabled) return false;
     if (e.key === "#" || e.key === "+") {
       setKind("sharp");
       setSay("Sharps.");
@@ -202,13 +208,16 @@ export function KeySignatureAnswer(p: AnswerWidgetProps<"staff-input">) {
       return true;
     }
     if (e.key === "ArrowUp" || e.key === "ArrowDown") {
-      const dia = cursorDia + (e.key === "ArrowUp" ? 1 : -1);
+      const minDia = (spec.clef === "treble" ? TOP_LINE_DIA.treble : TOP_LINE_DIA.bass) - 11;
+      const maxDia = (spec.clef === "bass" ? TOP_LINE_DIA.bass : TOP_LINE_DIA.treble) + 3;
+      const dia = Math.max(minDia, Math.min(maxDia, cursorDia + (e.key === "ArrowUp" ? 1 : -1)));
       setCursorDia(dia);
       setHover(null);
       setSay(`${letterOfDia(dia)} line or space`);
       return true;
     }
-    if (e.key === "Insert" || e.key === ".") {
+    if (e.key === "Insert" || e.key === "." || e.key === " ") {
+      e.preventDefault();
       add(letterOfDia(cursorDia));
       return true;
     }

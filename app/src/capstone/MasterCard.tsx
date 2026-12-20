@@ -7,6 +7,7 @@
 import {
   createMasterMeter,
   createReferenceAb,
+  hasMeasuredSound,
   type LoudnessMatch,
   levelText,
   type MasterMeter,
@@ -47,17 +48,23 @@ export interface MasterOutcome {
 }
 
 export function MasterCard({
+  code,
   sections,
   references,
-  onBars,
+  playingLoop,
+  onStop,
+  onPlay,
   onOutcome,
 }: {
+  /** A measurement and its comparison belong to one draft. */
+  code: string;
   /** The piece's sections with their energy (the form view's): the loudest one is offered as the loop. */
   sections: readonly SectionEnergy[];
   /** The learner's released tracks that have a recording, this one excluded. */
   references: readonly ReferenceChoice[];
-  /** 1-based inclusive bars: light and loop them in the Workbench. */
-  onBars(from: number, to: number): void;
+  playingLoop: { from: number; bars: number } | null;
+  onStop(): void;
+  onPlay(region: { from: number; bars: number }): void;
   /** What the liner notes may say about the master (the measured reading, the reference listened to). */
   onOutcome(o: MasterOutcome): void;
 }) {
@@ -71,6 +78,7 @@ export function MasterCard({
 
   // --- the limiter: measured --------------------------------------------------------------------------
   const meter = useRef<MasterMeter | null>(null);
+  const measurement = useRef(0);
   // False once the card has unmounted: a meter or reference stopped by leaving the page is not an error.
   const mounted = useRef(true);
   const [measuring, setMeasuring] = useState(false);
@@ -81,30 +89,47 @@ export function MasterCard({
     outcome.current = { ...outcome.current, ...patch };
     onOutcome(outcome.current);
   };
-  const measure = async () => {
-    if (measuring) {
-      meter.current?.stop();
-      return;
+  const resetReading = () => {
+    resetReference();
+    setReading(null);
+    setLive(null);
+    if (outcome.current.reading) report({ reading: null });
+  };
+  const stopMeasurement = () => {
+    if (meter.current?.measuring) meter.current.stop();
+    else {
+      // The audio worklet may still be loading.
+      measurement.current++;
+      setMeasuring(false);
     }
+  };
+  const measure = async () => {
+    if (measuring) return stopMeasurement();
+    resetReading();
+    const seq = ++measurement.current;
+    const stale = () => !mounted.current || measurement.current !== seq;
+    setMeasuring(true);
     try {
       await oak.unlock();
+      if (stale()) return;
       meter.current ??= createMasterMeter(oak.ctx, { pre: oak.master.input, post: oak.master.analyser });
       const m = meter.current;
-      setLive(null);
-      setMeasuring(true);
+      await m.prepare();
+      if (stale()) return;
       const off = m.subscribe(setLive);
       try {
         const r = await m.measure({ seconds: MEASURE_SECONDS });
+        if (stale()) return;
         setReading(r);
-        if (Number.isFinite(r.levelDb)) report({ reading: r });
+        if (hasMeasuredSound(r)) report({ reading: r });
       } finally {
         off();
-        setMeasuring(false);
       }
     } catch (e) {
-      if (!mounted.current) return;
-      setMeasuring(false);
+      if (stale()) return;
       toast.error("The meter didn't start", learnerDetail(e));
+    } finally {
+      if (!stale()) setMeasuring(false);
     }
   };
 
@@ -116,42 +141,67 @@ export function MasterCard({
   const [refPlaying, setRefPlaying] = useState(false);
   const [refBusy, setRefBusy] = useState(false);
   const [match, setMatch] = useState<LoudnessMatch | null>(null);
+  const request = useRef(0);
+  const referenceId = `master-reference-${baseId}`;
+  const [heard, setHeard] = useState<string | null>(null);
+  const referenceKey = chosen ? `${chosen.trackId}/${chosen.version}` : null;
   const stopReference = () => {
+    request.current++;
     ab.current?.ab.stop();
-    setRefPlaying(false);
+    oak.coordinator.release(referenceId);
+    if (mounted.current) {
+      setRefPlaying(false);
+      setRefBusy(false);
+    }
+  };
+  const resetReference = () => {
+    stopReference();
+    setHeard(null);
+    setMatch(null);
+    setTicks((t) => (t.reference ? { ...t, reference: false } : t));
+    if (outcome.current.reference !== null) report({ reference: null });
   };
   const hearReference = async () => {
     if (refPlaying) return stopReference();
-    if (!chosen) return;
+    if (!chosen || measuring) return;
+    const seq = ++request.current;
+    const stale = () => !mounted.current || request.current !== seq;
+    oak.coordinator.claim({ id: referenceId, kind: "external", stop: stopReference });
     setRefBusy(true);
     try {
       await oak.unlock();
+      if (stale()) return;
       if (!ab.current || ab.current.trackId !== chosen.trackId || ab.current.version !== chosen.version) {
-        ab.current?.ab.dispose();
         const res = await fetch(albumAudioUrl(chosen.trackId, chosen.version), {
           credentials: "same-origin",
         });
         if (!res.ok) throw new Error("Its recording could not be read.");
         const buffer = await oak.ctx.decodeAudioData(await res.arrayBuffer());
+        if (stale()) return;
+        ab.current?.ab.dispose();
         const next = createReferenceAb({ ctx: oak.ctx as never, output: oak.master.input });
         next.load(buffer);
-        next.subscribe((s) => setRefPlaying(s.playing));
+        let playing = false;
+        next.subscribe((s) => {
+          if (mounted.current) setRefPlaying(s.playing);
+          if (playing && !s.playing) oak.coordinator.release(referenceId);
+          playing = s.playing;
+        });
         ab.current = { trackId: chosen.trackId, version: chosen.version, ab: next };
       }
       const a = ab.current.ab;
       // Matched loudness needs the single's measured level; without it both play as they are.
-      const m = reading && Number.isFinite(reading.levelDb) ? a.match(reading.levelDb) : null;
-      setMatch(m);
-      // One source at a time: the piece stops, the excerpt plays; the learner then plays their chorus.
-      oak.stopAll();
+      const m = reading && hasMeasuredSound(reading) ? a.match(reading.levelDb) : null;
       a.listen("reference");
+      setMatch(m);
       setRefPlaying(true);
-      report({ reference: chosen.title });
+      setHeard(referenceKey);
     } catch (e) {
-      if (!mounted.current) return;
+      if (stale()) return;
+      stopReference();
       toast.error("The reference didn't play", learnerDetail(e));
     } finally {
-      if (mounted.current) setRefBusy(false);
+      if (!stale()) setRefBusy(false);
     }
   };
 
@@ -159,6 +209,7 @@ export function MasterCard({
     mounted.current = true;
     return () => {
       mounted.current = false;
+      stopReference();
       meter.current?.dispose();
       meter.current = null;
       ab.current?.ab.dispose();
@@ -167,12 +218,31 @@ export function MasterCard({
   }, []);
 
   const done = (id: MasterStepId): boolean =>
-    id === "limiter" ? reading !== null && Number.isFinite(reading.levelDb) : ticks[id] === true;
+    id === "limiter" ? reading !== null && hasMeasuredSound(reading) : ticks[id] === true;
   const doneCount = MASTER_STEPS.filter((s) => done(s.id)).length;
   const current = MASTER_STEPS.find((s) => s.id === step) ?? MASTER_STEPS[0];
+  const playingLoudest = !!loud && playingLoop?.from === loud.startBar && playingLoop.bars === loud.bars;
   const loopLoudest = () => {
-    if (loud) onBars(loud.startBar + 1, loud.startBar + loud.bars);
+    stopReference();
+    if (playingLoudest) return onStop();
+    if (loud) onPlay({ from: loud.startBar, bars: loud.bars });
   };
+  useEffect(() => {
+    if (!open || step !== "reference") stopReference();
+    if (!open || step !== "limiter") stopMeasurement();
+  }, [open, step]);
+  useEffect(() => {
+    resetReference();
+  }, [referenceKey]);
+  useEffect(() => {
+    // Discard any worklet result queued for the previous draft. Leave the
+    // learner's chosen tab, track, Levels and Room checks in place.
+    measurement.current++;
+    meter.current?.dispose();
+    meter.current = null;
+    setMeasuring(false);
+    resetReading();
+  }, [code]);
   const onTabKey = (e: React.KeyboardEvent, i: number) => {
     const next =
       e.key === "ArrowRight"
@@ -292,7 +362,8 @@ export function MasterCard({
                     onClick={loopLoudest}
                     data-testid="master-loop-loudest"
                   >
-                    Loop the loudest section ({loud.text.toLowerCase()})
+                    {playingLoudest ? "Stop the loudest section" : "Loop the loudest section"} (
+                    {loud.text.toLowerCase()})
                   </Button>
                 )}
                 <span className="text-text-3">
@@ -347,8 +418,8 @@ export function MasterCard({
                 onClick={loopLoudest}
                 data-testid="master-loop-loudest"
               >
-                Loop the loudest section ({loud.text.toLowerCase()}, bars {loud.startBar + 1}–
-                {loud.startBar + loud.bars})
+                {playingLoudest ? "Stop the loudest section" : "Loop the loudest section"} (
+                {loud.text.toLowerCase()}, bars {loud.startBar + 1}–{loud.startBar + loud.bars})
               </Button>
             </div>
           )}
@@ -371,7 +442,6 @@ export function MasterCard({
                     options={references.map((r) => ({ value: r.trackId, label: r.title }))}
                     onChange={(v) => {
                       stopReference();
-                      setMatch(null);
                       setRefId(v);
                     }}
                   />
@@ -379,6 +449,7 @@ export function MasterCard({
                     size="sm"
                     variant={refPlaying ? "secondary" : "primary"}
                     loading={refBusy}
+                    disabled={measuring}
                     icon={
                       refPlaying ? (
                         <Square aria-hidden className="size-4" />
@@ -394,22 +465,26 @@ export function MasterCard({
                   {loud && (
                     <Button
                       size="sm"
-                      icon={<Play aria-hidden className="size-4" />}
-                      onClick={() => {
-                        stopReference();
-                        loopLoudest();
-                      }}
+                      icon={
+                        playingLoudest ? (
+                          <Square aria-hidden className="size-4" />
+                        ) : (
+                          <Play aria-hidden className="size-4" />
+                        )
+                      }
+                      onClick={loopLoudest}
+                      data-testid="master-hear-mine"
                     >
-                      Then your {loud.text.toLowerCase()}
+                      {playingLoudest ? "Stop your" : "Then your"} {loud.text.toLowerCase()}
                     </Button>
                   )}
                 </div>
                 <p className="text-text-2" role="status" data-testid="master-match">
                   {match && chosen
                     ? `${referenceVerdict(match, chosen.title)} ${matchWords(match)}`
-                    : reading && Number.isFinite(reading.levelDb)
+                    : reading && hasMeasuredSound(reading)
                       ? "The reference plays at the level your single measured."
-                      : "Measure the single first (step 2) and the reference plays at its level; without a measurement both play as they are."}
+                      : "Both play at their original levels. Measure your single in step 2 to compare at matched levels."}
                 </p>
               </div>
             ))}
@@ -420,10 +495,20 @@ export function MasterCard({
                 type="checkbox"
                 className="size-4 accent-[var(--oak-accent)]"
                 checked={ticks[current.id] === true}
-                onChange={(e) => setTicks((t) => ({ ...t, [current.id]: e.target.checked }))}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  setTicks((t) => ({ ...t, [current.id]: checked }));
+                  if (current.id === "reference")
+                    report({ reference: checked && heard === referenceKey && chosen ? chosen.title : null });
+                }}
                 data-testid={`master-tick-${current.id}`}
               />
               <span>Done, by my ears</span>
+              {current.id === "reference" && outcome.current.reference && (
+                <span className="text-sm text-text-2" data-testid="master-credit">
+                  Liner notes will credit {outcome.current.reference}.
+                </span>
+              )}
             </label>
           )}
         </div>

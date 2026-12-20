@@ -2,6 +2,7 @@
 // exercise prompt, answers, feedback) with its sticky footer (hints, Ask Claude, Check, Continue), and the stage
 // beside it (the Workbench or a stimulus). Renderers return `<StepLayout stage answer actions />`; the host
 // fills the rest through `StepHostContext`, so the lesson and the checkpoint share every renderer.
+import "./lesson.css";
 import type {
   AttemptResponse,
   Diagnostic,
@@ -16,12 +17,29 @@ import type {
 } from "@oak/api";
 import { METERS } from "@oak/theory";
 import { clsx } from "clsx";
-import { createContext, type ReactNode, use, useEffect, useRef } from "react";
+import { createContext, type KeyboardEvent, type ReactNode, use, useEffect, useRef, useState } from "react";
+import { AnswerNavigation, type StartAnswer } from "../answers/navigation.ts";
 import type { WorkbenchProps } from "../workbench/Workbench.tsx";
 import type { GradeEnv } from "./grading.ts";
 import { howTo } from "./how-to.ts";
+import type { MakePair, WorkingCopy } from "./make-practice.ts";
+import type { MakeSource } from "./make-start.ts";
 import { STEP_KIND_LABEL } from "./model.ts";
 import type { SongStepHost } from "./song-make.ts";
+
+/** Lesson-only Make state retained while the step's renderer unmounts for a review. */
+export interface MakeVisit {
+  kept: Record<MakeSource, WorkingCopy | null>;
+  /** Captured on entry. A completed Make is the last step, so it isn't a look back from another step. */
+  replay?: { updated: boolean };
+  restoredCode?: string;
+  previousDraft?: (WorkingCopy & { title?: string }) | null;
+  chosen?: MakeSource | null;
+  title?: string;
+  onTitle(value: string): void;
+  tried?: boolean;
+  book?: MakePair | null;
+}
 
 export interface StepHost {
   mode: "lesson" | "checkpoint";
@@ -43,11 +61,23 @@ export interface StepHost {
    * retry.md §5 row 9); the server stores its attempts as practice.
    */
   review: boolean;
+  /** While present, a fresh required listening question is waiting for its target to start. */
+  onEarStart?: () => void;
+  reviewControls?: ReactNode;
+  makeVisit?: MakeVisit;
+  /** Private to this open lesson. Neither raw recordings nor playback handles are shared across steps. */
+  reviewInputs?: {
+    answers: Map<string, unknown>;
+    plays: Map<string, number[]>;
+    checkedCode: Map<string, string>;
+  };
   /**
    * A verdict (a checkpoint's saved answer) is on screen: the answer cannot change until "Try again"
    * (docs/design/retry.md §2.5). Playback and auditions still work; a code editor stays editable.
    */
   locked: boolean;
+  /** The learner's own response when revisiting a saved checkpoint item. */
+  savedAnswer?: AttemptResponse;
   /** "Try again" presses on this step in this visit: a take widget starts a new take when it rises. */
   retake: number;
   env: GradeEnv;
@@ -73,7 +103,8 @@ export interface StepHost {
   trials: (Trial | null)[];
   /** The editor's code for this step. */
   code: string | null;
-  setCode(code: string): void;
+  tutorAssisted?: boolean;
+  setCode(code: string, assisted?: boolean): void;
   /**
    * Grades a response in the browser (the machine shows "checking"), or `null` when the grader failed. The
    * renderer then calls `onCheck` with the result.
@@ -170,12 +201,54 @@ export interface StepLayoutProps {
   hidePrompt?: boolean;
   /** The prompt and the answer above the prose (the Make: the checklist matters more than the recap). */
   answerFirst?: boolean;
+  /** After the first Check, Play can grade a revised code answer. */
+  recheckOnEdit?: boolean;
+  /** One entry per investigation question, using the same completeness test as Check. */
+  questions?: readonly boolean[] | undefined;
 }
 
-export function StepLayout({ stage, answer, actions, hidePrompt, answerFirst }: StepLayoutProps) {
+export function StepLayout({
+  stage,
+  answer,
+  actions,
+  hidePrompt,
+  answerFirst,
+  questions,
+  recheckOnEdit,
+}: StepLayoutProps) {
   const h = useStepHost();
   const heading = useRef<HTMLHeadingElement>(null);
+  const answers = useRef<HTMLDivElement>(null);
+  const [starts] = useState(() => new Set<StartAnswer>());
   const stepKey = `${h.mode}:${h.step.id}`;
+  const active = h.mode === "lesson" && h.step.kind !== "make" && !h.locked && !h.checking;
+  const list = active && questions && questions.length > 1 ? questions : null;
+  const unanswered = list?.indexOf(false) ?? -1;
+  const next =
+    unanswered < 0
+      ? null
+      : {
+          number: unanswered + 1,
+          focus() {
+            const question = answers.current?.querySelector<HTMLElement>(
+              `[data-question="${unanswered + 1}"]`,
+            );
+            const target = question?.querySelector<HTMLElement>(
+              '[data-answer] :is(input, textarea, select, button, [tabindex="0"]):not(:disabled, [tabindex="-1"], [aria-disabled="true"])',
+            );
+            if (!question || !target) return;
+            question.scrollIntoView({ block: "nearest" });
+            target.focus({ preventScroll: true });
+          },
+        };
+  // Only the focused title and the question's listening button hand digits on. Editors and other controls
+  // keep their own keys. With multiple questions the learner first chooses one by focus.
+  const startAnswer = (event: KeyboardEvent<HTMLElement>) => {
+    if (!active || h.exercise?.kind === "all" || list || starts.size !== 1) return;
+    if (event.defaultPrevented || event.repeat || event.nativeEvent.isComposing) return;
+    if (event.currentTarget !== document.activeElement || event.target !== event.currentTarget) return;
+    for (const start of starts) start(event);
+  };
   // Focus lands on the step's title after each transition (screen readers announce the new step).
   useEffect(() => {
     if (!stepKey) return;
@@ -188,87 +261,134 @@ export function StepLayout({ stage, answer, actions, hidePrompt, answerFirst }: 
       ? howTo(h.exercise, {
           beatsPerBar: METERS[h.exercise?.meter ?? h.env.meter].unitsPerBar,
           inSong: h.song?.kind === "take",
+          replayMake: !!h.makeVisit?.replay,
+          recheckOnEdit: !!recheckOnEdit,
+          locked: h.locked,
         })
       : null;
-  const kindLabel = h.mode === "checkpoint" ? "Checkpoint" : STEP_KIND_LABEL[h.step.kind];
+  const kindLabel =
+    h.mode === "checkpoint"
+      ? "Checkpoint"
+      : h.step.kind === "sing" && h.voice.quiet
+        ? "Listen"
+        : STEP_KIND_LABEL[h.step.kind];
   const wide = stage !== undefined && stage !== null;
   const prose = h.prose ? <div className="oak-lesson-prose mt-3">{h.prose}</div> : null;
   return (
-    <div
-      className={clsx(
-        "grid h-full min-h-0",
-        wide
-          ? "grid-cols-[minmax(0,352px)_minmax(0,1fr)] min-[1400px]:grid-cols-[minmax(0,384px)_minmax(0,1fr)]"
-          : "grid-cols-1",
-      )}
-      data-testid="lesson-step"
-      data-step={h.step.id}
-      data-kind={h.step.kind}
-      data-exercise={h.exercise?.kind ?? "none"}
-    >
-      <section
-        aria-labelledby={`${stepKey}-title`}
-        data-keyscope="lesson-prompt"
+    <AnswerNavigation value={active ? { starts, next, startAnswer } : null}>
+      <div
         className={clsx(
-          "flex min-h-0 flex-col",
-          wide ? "border-r border-border" : "mx-auto w-full max-w-[44rem]",
+          "oak-lesson-step grid h-full min-h-0 grid-rows-[minmax(0,1fr)_auto] min-[760px]:grid-rows-[minmax(0,1fr)_fit-content(42%)] min-[760px]:overflow-hidden",
+          wide
+            ? "grid-cols-[minmax(0,352px)_minmax(0,1fr)] min-[1400px]:grid-cols-[minmax(0,384px)_minmax(0,1fr)]"
+            : "grid-cols-1",
         )}
+        data-testid="lesson-step"
+        data-step={h.step.id}
+        data-kind={h.step.kind}
+        data-exercise={h.exercise?.kind ?? "none"}
       >
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-5 pb-4">
-          <p className="text-xs font-medium tracking-wide text-text-3 uppercase">
-            {kindLabel} · {h.mode === "checkpoint" ? "item" : "step"} {h.index + 1} of {h.total}
-            {/* "checked" read as a status (already checked) before the learner had done anything */}
-            {h.step.graded ? " · graded" : ""}
-          </p>
-          <h2
-            id={`${stepKey}-title`}
-            ref={heading}
-            tabIndex={-1}
-            className="mt-1 font-display text-h2 font-semibold outline-none"
-            data-testid="step-title"
-          >
-            {h.step.title}
-          </h2>
-          {h.banner}
-          {answerFirst ? null : prose}
-          {prompt && !hidePrompt ? (
-            <section
-              aria-label="Your task"
-              data-testid="step-task"
-              className="mt-3 max-w-[60ch] rounded-control border-l-2 border-accent bg-lane-in px-3 py-2"
+        <section
+          aria-labelledby={`${stepKey}-title`}
+          data-keyscope="lesson-prompt"
+          className={clsx(
+            "flex min-h-0 min-w-0 flex-col bg-surface",
+            wide ? "border-r border-border" : "mx-auto w-full max-w-[44rem] border-x border-border",
+          )}
+        >
+          <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-4 pb-10 scroll-pb-10">
+            <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-medium text-text-2">
+              <span className="font-semibold tracking-wider text-accent uppercase">{kindLabel}</span>
+              <span className="text-text-3">·</span>
+              {h.mode === "checkpoint" ? "Item" : "Step"} {h.index + 1} of {h.total}
+              {h.step.graded ? <span className="ml-auto text-text-3">Graded</span> : null}
+              {h.reviewControls}
+            </p>
+            <h2
+              id={`${stepKey}-title`}
+              ref={heading}
+              onKeyDown={startAnswer}
+              tabIndex={-1}
+              className="mt-1 font-display text-[1.5rem] leading-tight font-semibold tracking-tight text-balance outline-none"
+              data-testid="step-title"
             >
-              {/* The heading runs in, like "How:": on its own row it cost every step a line of height, and a
+              {h.step.title}
+            </h2>
+            {h.banner}
+            {answerFirst ? null : prose}
+            {prompt && !hidePrompt ? (
+              <section
+                aria-label="Your task"
+                data-testid="step-task"
+                className="mt-3 max-w-[60ch] rounded-card bg-lane-in px-3.5 py-2.5"
+              >
+                {/* The heading runs in, like "How:": on its own row it cost every step a line of height, and a
                   step's own action (U03.L09 S5's Sing) has to stay above the fold at 1280×720. */}
-              <p className="leading-relaxed">
-                <span className="mr-2 text-xs font-semibold tracking-wide text-text-2 uppercase">
-                  Your task
-                </span>
-                <InlineMd text={prompt} />
-              </p>
-              {how ? (
-                <p className="mt-2 text-sm leading-relaxed text-text-2" data-testid="step-how">
-                  <span className="font-medium text-text">How: </span>
-                  <InlineMd text={how} />
+                <p className="leading-relaxed">
+                  <span className="mr-2 text-xs font-semibold tracking-wide text-accent uppercase">
+                    Your task
+                  </span>
+                  <InlineMd text={prompt} />
                 </p>
-              ) : null}
-            </section>
-          ) : null}
-          {answer ? (
-            <div className="mt-4 flex flex-col gap-4" data-answer-area>
-              {answer}
+                {how ? (
+                  <p
+                    className="mt-1.5 border-t border-accent/20 pt-1.5 text-sm leading-normal text-text-2"
+                    data-testid="step-how"
+                  >
+                    <span className="sr-only">How: </span>
+                    <InlineMd text={how} />
+                  </p>
+                ) : null}
+              </section>
+            ) : null}
+            {answer ? (
+              <div className="mt-3 flex flex-col gap-3" data-answer-area ref={answers}>
+                {answer}
+              </div>
+            ) : null}
+            {answerFirst ? prose : null}
+          </div>
+        </section>
+        {/* Keep all three panels as grid siblings so keyboard order can follow the
+          visible rows when the workbench stacks between the prompt and actions. */}
+        <footer
+          data-keyscope="lesson-prompt"
+          className={clsx(
+            "flex min-h-0 flex-col border-t border-border bg-surface px-4 py-2 min-[760px]:max-h-full min-[760px]:overflow-hidden",
+            wide ? "border-r" : "mx-auto w-full max-w-[44rem] border-x",
+          )}
+          data-testid="step-footer"
+        >
+          {list && (
+            <div
+              className="mb-2 flex min-h-7 shrink-0 flex-wrap items-center justify-between gap-x-2 text-sm"
+              data-testid="question-progress"
+            >
+              <span role="status" className="text-text-2">
+                {list.filter(Boolean).length} of {list.length} answered
+              </span>
+              {next && (
+                <button
+                  type="button"
+                  className="min-h-7 rounded-control font-medium text-link hover:underline"
+                  onClick={next.focus}
+                >
+                  Go to question {next.number}
+                </button>
+              )}
             </div>
-          ) : null}
-          {answerFirst ? prose : null}
-        </div>
-        <footer className="shrink-0 border-t border-border bg-bg px-5 py-3" data-testid="step-footer">
+          )}
           {h.renderFooter(actions ?? null)}
         </footer>
-      </section>
-      {wide ? (
-        <section aria-label="Workbench" className="min-h-0 min-w-0 overflow-y-auto p-4">
-          {stage}
-        </section>
-      ) : null}
-    </div>
+        {wide ? (
+          <section
+            aria-label="Workbench"
+            className="oak-lesson-stage @container/lesson-stage col-start-2 row-span-2 row-start-1 min-h-0 min-w-0 overflow-y-auto p-4"
+          >
+            {stage}
+          </section>
+        ) : null}
+      </div>
+    </AnswerNavigation>
   );
 }

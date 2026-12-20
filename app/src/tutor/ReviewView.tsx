@@ -9,15 +9,24 @@ import {
   type TranscriptionReview,
   TranscriptionReviewSchema,
 } from "@oak/api";
-import { Check, Ear, Feather, Repeat, Sparkles, TriangleAlert, Wrench } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import {
+  Check,
+  Ear,
+  Feather,
+  MessageSquareText,
+  Repeat,
+  Sparkles,
+  TriangleAlert,
+  Wrench,
+} from "lucide-react";
+import type { ReactNode } from "react";
 import { Button } from "../ui/kit/index.ts";
 import { CodeCard } from "./CodeCard.tsx";
 import { showBars, type TutorSubject } from "./context.ts";
 import { InlineMarkdown } from "./Markdown.tsx";
 import { parseMarkdown, plainText } from "./markdown.ts";
 import type { TokenContext } from "./music-tokens.ts";
-import { readDone, writeDone } from "./review-done.ts";
+import { useReviewDone } from "./review-done.ts";
 
 export type ReviewData =
   | { reviewKind: "capstone"; review: CapstoneReview }
@@ -68,6 +77,7 @@ export function ReviewView({
   thread,
   ctx,
   id,
+  author,
   compact = false,
   heading,
 }: {
@@ -80,18 +90,16 @@ export function ReviewView({
    * Wave 4: the card form other pages embed (the album track page, a transcription's history): no `tryCode`
    * cards, the liner note left to the page that shows it.
    */
+  author?: string;
   compact?: boolean;
   /** A line above the review ("Review of version 2 · 12 Nov"), for the card form. */
   heading?: string;
 }) {
   const r = data.review;
+  const answer =
+    "answer" in r && typeof r.answer === "string" && r.answer.trim() !== "" ? r.answer.trim() : null;
   // "Mark done" on each revision (ux §6.5): the learner's own checklist, never sent anywhere.
-  const [done, setDone] = useState<number[]>(() => readDone(id));
-  const toggleDone = (i: number) => {
-    const next = done.includes(i) ? done.filter((x) => x !== i) : [...done, i].sort((a, b) => a - b);
-    setDone(next);
-    writeDone(id, next);
-  };
+  const { done, toggle: toggleDone } = useReviewDone(id);
   // Review prose may carry music tokens ([[chord:Am]], [[rn:V]], [[bars:7-8]]): drawn as chips, never raw.
   const md = (text: string) => <InlineMarkdown text={text} ctx={ctx} thread={thread} />;
   // Review `tryCode` is Preview-only before a capstone's first release; after it (revision mode) it applies like
@@ -118,20 +126,31 @@ export function ReviewView({
       className="flex flex-col gap-4 rounded-card border border-border bg-surface p-3"
     >
       {heading && <h3 className="font-sans text-sm font-semibold text-text">{heading}</h3>}
-      <p className="text-xs text-text-3">Claude's comments never affect pass or fail.</p>
-      <Part icon={<Sparkles aria-hidden className="size-3.5" />} title="What works">
-        <ul className="flex flex-col gap-2" data-testid="review-strengths">
-          {r.strengths.map((s) => (
-            <li key={`${s.bars[0]}-${s.text}`} className="flex items-start gap-2 text-sm">
-              <BarsChip bars={s.bars} thread={thread} />
-              <span>
-                {"layer" in s && <span className="mr-1 font-medium capitalize">{s.layer}:</span>}
-                {md(s.text)}
-              </span>
-            </li>
-          ))}
-        </ul>
-      </Part>
+      <p className="text-xs text-text-3">
+        {author && author !== "Tutor" ? `${author}'s` : "Tutor"} comments never affect pass or fail.
+      </p>
+      {answer !== null && (
+        <Part icon={<MessageSquareText aria-hidden className="size-3.5" />} title="Your question, answered">
+          <p className="text-sm [overflow-wrap:anywhere]" data-testid="review-answer">
+            {md(answer)}
+          </p>
+        </Part>
+      )}
+      {r.strengths.length > 0 && (
+        <Part icon={<Sparkles aria-hidden className="size-3.5" />} title="What works">
+          <ul className="flex flex-col gap-2" data-testid="review-strengths">
+            {r.strengths.map((s) => (
+              <li key={`${s.bars[0]}-${s.text}`} className="flex items-start gap-2 text-sm">
+                <BarsChip bars={s.bars} thread={thread} />
+                <span>
+                  {"layer" in s && <span className="mr-1 font-medium capitalize">{s.layer}:</span>}
+                  {md(s.text)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Part>
+      )}
       <Part
         icon={<Wrench aria-hidden className="size-3.5" />}
         title={r.revisions.length === 1 ? "One revision" : `${r.revisions.length} revisions`}

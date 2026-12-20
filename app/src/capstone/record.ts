@@ -3,43 +3,106 @@
 // Oak 2.0 W4 F5: every take comes back normalised to the album's loudness (`normalize.ts`), once, here: both callers
 // (`ReleaseDialog`, `TrackPage`) record through this function.
 import type { EditorHandle, OakStrudel, Recording } from "@oak/strudel";
+import { performanceWindow } from "../lib/pickup.ts";
 import { normalizeRecording } from "./normalize.ts";
 
-/**
- * Plays the piece once from bar 1 and records it (the recorder starts at once when nothing plays; the editor
- * then starts on its first cycle). Resolves with the audio when the last bar and the tail have played: a silent
- * take is refused first, before any decoding; a take with sound comes back as a WAV at the album's loudness, or
- * as recorded when it cannot be decoded.
- */
+/** The album gets a fresh scheduler. Evaluating through the live editor hands
+ * playback back to its practice loop, mutes, simplified sounds and speed.
+ * Warm the first section before starting the recorder on the player's clock. */
 export async function recordPerformance(
   oak: OakStrudel,
   handle: EditorHandle,
   bars: number,
+  signal?: AbortSignal,
 ): Promise<Recording> {
+  const { code, ...source } = handle.recordingSource();
+  const span = performanceWindow(0, bars, source.lessonCtx?.pickupStart);
+  const checkActive = () => {
+    signal?.throwIfAborted();
+    if (handle.disposed) throw new Error("The editor was closed.");
+  };
+  checkActive();
+  if (oak.recorder.recording) throw new Error("A take is already in progress.");
   await oak.unlock();
-  if (handle.playing) handle.stop();
-  const ran = await handle.evaluate({ autostart: false });
-  if (!ran.ok) throw new Error(PIECE_DOES_NOT_RUN);
-  const recording = oak.recorder.record({ bars, tailSec: 1.5 });
-  // The recorder taps the master bus where its analyser listens: a take whose peak never leaves the noise floor
-  // is silent (every part muted, a sample bank that did not load) and is not released as the learner's track.
+  checkActive();
+  oak.stopAll();
+  const player = oak.createPatternPlayer();
+  let capturing = false;
+  let interrupted = false;
+  let unwatch: (() => void) | undefined;
+  let listen: ReturnType<typeof setInterval> | undefined;
   let peak = 0;
-  const listen = setInterval(() => {
-    peak = Math.max(peak, oak.master.level().peak);
-  }, 40);
+  let owner: string | null = null;
+  const silenceRelease = () => {
+    // A long piano sample may outlast the recorded fade. Never cut the next player's sound.
+    if (owner && oak.coordinator.get().activeId === owner && !oak.recorder.recording) {
+      owner = null;
+      if (!isSilentTake(oak.master.level().peak)) oak.stopAll();
+    }
+  };
+  const cancel = () => {
+    if (capturing) oak.recorder.cancel();
+    silenceRelease();
+    player.stop();
+  };
+  signal?.addEventListener("abort", cancel, { once: true });
   try {
-    // Once: the song's bars and nothing after them, so the tail rings out instead of starting the song again.
-    await handle.play({ once: bars });
-    const take = await recording;
+    player.setEnd(span.bars);
+    const ran = await player.load(code, {
+      ...source,
+      bars,
+      cps: 0,
+      ...(span.from && { fromBar: span.from }),
+    });
+    checkActive();
+    if (!ran.ok) throw new Error(PIECE_DOES_NOT_RUN);
+    if (ran.diagnostics.some((d) => d.id === "eval.band-failed"))
+      throw new Error("The Band couldn’t play. Try the piece once before recording.");
+    if (oak.coordinator.get().activeId !== null || oak.recorder.recording)
+      throw new Error("Stop the other player before recording.");
+    const recording = oak.recorder.record({ bars: span.bars, tailSec: 1.5 });
+    capturing = true;
+    listen = setInterval(() => {
+      peak = Math.max(peak, oak.master.level().peak);
+    }, 40);
+    // Attach both rejection handlers immediately. Stop can arrive before
+    // the scheduler's asynchronous start has resolved.
+    const [take] = await Promise.all([
+      recording,
+      player.play().then(() => {
+        checkActive();
+        const id = oak.coordinator.get().activeId;
+        if (!id || !player.playing) throw new Error("The player couldn’t start.");
+        owner = id;
+        unwatch = oak.coordinator.subscribe((state) => {
+          if (capturing && state.activeId !== id) {
+            interrupted = true;
+            oak.recorder.cancel();
+          }
+        });
+      }),
+    ]);
+    capturing = false;
     peak = Math.max(peak, oak.master.level().peak);
+    checkActive();
     if (isSilentTake(peak)) throw new Error(SILENT_TAKE);
-    return await normalizeRecording(take, oak.ctx);
+    // Recording starts before play so the attack is never missed. Measure this take's lead-in
+    // against the same AudioContext clock instead of detecting silence or assuming a fixed delay.
+    const leadIn = take.startAt === undefined ? 0 : oak.transport.timeOfCycle(0) - take.startAt;
+    const normalized = await normalizeRecording(take, oak.ctx, leadIn);
+    checkActive();
+    return normalized;
   } catch (e) {
-    oak.recorder.cancel();
+    if (capturing) oak.recorder.cancel();
+    if (interrupted && !signal?.aborted)
+      throw new Error("Playback changed during the take. Record again from the beginning.");
     throw e;
   } finally {
+    signal?.removeEventListener("abort", cancel);
+    unwatch?.();
     clearInterval(listen);
-    if (!handle.disposed) handle.stop();
+    silenceRelease();
+    player.dispose();
   }
 }
 
@@ -49,7 +112,7 @@ export const PIECE_DOES_NOT_RUN = "The piece doesn't run. Run it, fix the error 
 /** Peak (linear, post-limiter) below which a take counts as silence: −70 dBFS. */
 export const SILENT_PEAK = 10 ** (-70 / 20);
 export const SILENT_TAKE =
-  "The take was silent: no sound reached the recorder. Check that no part is muted (S) and that the piece plays, then record again.";
+  "The take was silent: no sound reached the recorder. Play the whole piece once and check that you can hear it, then record again.";
 export function isSilentTake(peak: number): boolean {
   return !(peak >= SILENT_PEAK);
 }

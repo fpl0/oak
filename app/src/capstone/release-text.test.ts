@@ -8,7 +8,9 @@ describe("release error text", () => {
   test("no endpoint names or status codes reach the learner", () => {
     const bad = new OakApiError("capstones.release", 502, "internal", "capstones.release: HTTP 502");
     const text = releaseErrorText(bad, true);
-    expect(text).toBe("The album couldn't be saved just now. Your take is kept: press Release to try again.");
+    expect(text).toBe(
+      "Oak couldn't confirm the release. Your take is still here. Press Release to try again.",
+    );
     expect(text).not.toContain("capstones.release");
     expect(text).not.toContain("502");
   });
@@ -20,9 +22,9 @@ describe("release error text", () => {
       "capstones.release: the Oak server could not be reached",
     );
     expect(releaseErrorText(off, true)).toBe(
-      "The Oak server didn't answer, so the track isn't on the album yet. Your take is kept: press Release to try again.",
+      "The Oak server didn't answer. The release is unconfirmed. Your take is still here. Press Release to try again.",
     );
-    expect(releaseErrorText(off, false)).toContain("Nothing was lost: try the release again.");
+    expect(releaseErrorText(off, false)).toContain("Try the release again.");
   });
   test("a refusal the server explains is read out as a sentence", () => {
     const refused = new OakApiError(
@@ -35,9 +37,7 @@ describe("release error text", () => {
       "Every required rule of the brief has to pass before release; run the check first.",
     );
     const invalid = new OakApiError("capstones.release", 400, "bad_request", "invalid body");
-    expect(releaseErrorText(invalid, false)).toBe(
-      "The album couldn't be saved just now. Nothing was lost: try the release again.",
-    );
+    expect(releaseErrorText(invalid, false)).toBe("Oak couldn't confirm the release. Try the release again.");
   });
   test("the recording upload", () => {
     expect(

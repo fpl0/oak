@@ -79,6 +79,10 @@ describe("Euclid and the timelines", () => {
     expect(x(5, 16)).toBe("x..x..x..x..x...");
     expect(x(0, 4)).toBe("....");
     expect(x(-3, 8)).toBe(".xx.xx.x");
+    expect(x(3, 8, 8)).toBe(x(3, 8, 0));
+    expect(x(3, 8, 9)).toBe(x(3, 8, 1));
+    expect(x(3, 8, -9)).toBe(x(3, 8, -1));
+    expect(x(3, 8, -1)).toBe(x(3, 8, 7));
     expect(() => euclid(9, 8)).toThrow();
   });
   test("clave and friends", () => {

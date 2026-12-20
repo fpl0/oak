@@ -103,10 +103,10 @@ test("AC1: the question and answer instruction immediately follow review_of", as
 test("AC2: contexts without a question retain the verified base hashes", async () => {
   const a = (await prepareReview()).user.oakContext;
   const b = (await prepareReview("C4", C4_SOURCE)).user.oakContext;
-  expect(a.length).toBe(3850);
-  expect(sha(a)).toBe("379f47fad396ba411a705f7af937cff3eae2c56f720356bdaa7bd678b1c908c2");
-  expect(b.length).toBe(4143);
-  expect(sha(b)).toBe("cd02ac5b655083ef9c2152d1618a933c97d2f535335e812b5251018cfd9630b0");
+  expect(a.length).toBe(3853);
+  expect(sha(a)).toBe("5b58a887589bfae4cbc43a36556f1f82af1e55d1f36d1d3478b565dcd2d057c1");
+  expect(b.length).toBe(4145);
+  expect(sha(b)).toBe("9377f6f806f240fab84ddfcf372e32e12fb5c3d2e58254ec484a636a1cef49a0");
   const asked = (await prepareReview("C3", C3_SOURCE, { reviewQuestion: Q })).user.oakContext;
   expect(sha(asked)).not.toBe(sha(a));
 });

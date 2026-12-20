@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import type { GradeResult, QaReport } from "@oak/api";
-import { codeOf, countByStatus, testResponseOf, toTestCase } from "./qa.ts";
+import type { GradeResult, LessonDef, QaReport } from "@oak/api";
+import { codeOf, countByStatus, replayContext, testResponseOf, toTestCase } from "./qa.ts";
 
 const grade = (status: GradeResult["status"]): GradeResult =>
   ({ status, score: status === "pass" ? 1 : 0.3, diagnostics: [], messages: [] }) as unknown as GradeResult;
@@ -65,6 +65,54 @@ describe("qa", () => {
       triaged: 0,
       fixed: 1,
       wontfix: 0,
+    });
+  });
+
+  test("replayContext resolves step/exercise overrides over lesson defaults and falls back when absent", () => {
+    const lesson = {
+      id: "U13.L04",
+      key: { tonic: "D", mode: "major" },
+      meter: "6/8",
+      bpm: 72,
+      steps: [
+        {
+          id: "S3",
+          ui: {},
+          example: { id: "ex", code: 'mel: n("0 1 2")', bars: 2, bpm: 84 },
+          exercise: {
+            id: "feel-compound",
+            kind: "code-modify",
+            key: { tonic: "G", mode: "major" },
+            meter: "12/8",
+            bpm: 66,
+            reference: { solutions: [], bars: 4 },
+          },
+        },
+        {
+          id: "S4",
+          ui: { loopBars: 8 },
+          exercise: { id: "lesson-defaults", kind: "code-modify" },
+        },
+      ],
+    } as unknown as LessonDef;
+
+    expect(replayContext({ stepId: "S3", exerciseId: "feel-compound" }, lesson)).toEqual({
+      key: { tonic: "G", mode: "major" },
+      meter: "12/8",
+      defaultBpm: 66,
+      loopBars: 2,
+    });
+    expect(replayContext({ stepId: "S4", exerciseId: "lesson-defaults" }, lesson)).toEqual({
+      key: { tonic: "D", mode: "major" },
+      meter: "6/8",
+      defaultBpm: 72,
+      loopBars: 8,
+    });
+    expect(replayContext({ stepId: null, exerciseId: null }, null)).toEqual({
+      key: null,
+      meter: "4/4",
+      defaultBpm: 90,
+      loopBars: 4,
     });
   });
 });

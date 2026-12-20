@@ -13,18 +13,29 @@ import {
   type UnlockableId,
 } from "@oak/content-kit";
 import { type GraderHost, renderFeedback, toTutorEvalView } from "@oak/grader";
+import { atEditorTempo, METERS } from "@oak/theory";
 import type { ContentIndex } from "../content/index.ts";
 import type { Repos } from "../db/repos/index.ts";
 import type { EvalResult, GradeSnapshot, RawIssue } from "../tutor/domain.ts";
 import type { CompareRequest, CompareResult, EvalRequest, GraderPort } from "../tutor/ports.ts";
 
+function meterOf(text?: string): MeterId {
+  return text && Object.hasOwn(METERS, text) ? (text as MeterId) : "4/4";
+}
+
 export function parseKeyText(text: string | null): KeySpec | null {
   if (text === null) return null;
-  const m = /^\s*([A-Ga-g][#b♯♭]?)\s*[: ]\s*([a-z]+)\s*$/.exec(text);
+  const m = /^\s*([A-Ga-g][#b♯♭]?)(?:-?\d+)?\s*[: ]\s*([a-z]+(?:[\s:]+[a-z]+)*)\s*$/i.exec(text);
   if (m === null) return null;
-  const mode = m[2] as ScaleMode;
+  const mode = m[2]?.toLowerCase().replace(/[\s:]+/g, " ") as ScaleMode;
   if (!(SCALE_MODES as readonly string[]).includes(mode)) return null;
-  return { tonic: (m[1] as string).replace("♯", "#").replace("♭", "b"), mode };
+  return {
+    tonic: (m[1] as string)
+      .replace(/^[a-g]/i, (n) => n.toUpperCase())
+      .replace("♯", "#")
+      .replace("♭", "b"),
+    mode,
+  };
 }
 
 function render(d: GradeResult["diagnostics"][number]): string {
@@ -91,7 +102,7 @@ export class GraderAdapter implements GraderPort {
 
   async evaluate(req: EvalRequest, signal: AbortSignal): Promise<EvalResult> {
     const key = parseKeyText(req.key);
-    const meter: MeterId = "4/4";
+    const meter = meterOf(req.meter);
     const host = this.host();
     const lint = this.#lint(req.origin, key, meter);
     const lr = await host.lint(req.code, lint);
@@ -112,18 +123,21 @@ export class GraderAdapter implements GraderPort {
     }
     const result = await host.analyze(
       req.code,
-      { mode: "tutor", bars: Math.min(16, Math.max(1, req.bars)), fromBar: req.fromBar, lint },
+      { mode: "tutor", bars: Math.min(16, Math.max(1, req.bars)), fromBar: req.fromBar, lint, meter },
       signal,
     );
-    const view = toTutorEvalView(result, key === null ? { meter } : { meter, key });
+    const view = toTutorEvalView(
+      result.ok ? atEditorTempo(result, meter, req.defaultBpm) : result,
+      key === null ? { meter } : { meter, key },
+    );
     return { ...view, lockedTools: [...new Set([...view.lockedTools, ...lr.lockedTools])] };
   }
 
   async compare(req: CompareRequest, signal: AbortSignal): Promise<CompareResult> {
     const host = this.host();
     let target: Parameters<GraderHost["compare"]>[0]["target"];
-    let key: KeySpec | null = null;
-    let meter: MeterId = "4/4";
+    let key = parseKeyText(req.key ?? null);
+    let meter = meterOf(req.meter);
     if (req.target.kind === "exercise") {
       const site = this.content.exercise(req.target.ref);
       if (site === null)

@@ -15,22 +15,16 @@ export const U07_PROPOSALS: readonly ProposalDef[] = [
     },
     edits: [
       {
-        find: 'const chordsChorus = note("<[e3,g3,c4] [d3,g3,b3] [e3,a3,c4] [f3,a3,c4] [e3,g3,c4] [d3,g3,b3] [e3,a3,c4] [f3,a3,c4]>").struct("x*8").s("piano")',
+        find: 'const chordsChorus3 = note("<[e3,g3,c4] [d3,g3,b3] [c3,a3] [f3,a3,c4] [e3,g3,c4] [d3,g3,b3] [c3,a3] [f3,a3,c4]>").struct("x*8").s("piano")',
         replace:
-          'const chordsChorus = note("<[e3,g3,c4] [d3,g3,b3] [e3,a3,c4] [f3,a3,c4] [e3,g3,c4] [d3,g3,b3] [e3,a3,c4] [f3,a3,c4]>").struct("x*8").s("piano")\nconst chordsChorus3 = note("<[e3,g3,c4] [d3,g3,b3] [e3,a3,c4] [f3,a3,c4] [e3,g3,c4] [d3,g3,b3] [e3,a3,c4] [f3,a3,c4]>").struct("x ~ x ~ x ~ x ~").s("piano")',
-      },
-      {
-        find: 'chords: arrange([4, chordsIntro], [8, chordsVerse], [8, chordsChorus], [8, chordsVerse], [8, chordsChorus], [8, chordsBridge], [1, chordsBreak], [8, chordsChorus], [4, chordsOutro]).velocity("1 .86 .92 .86").gain(.23).pan(.42).room(.25)',
-        replace:
-          'chords: arrange([4, chordsIntro], [8, chordsVerse], [8, chordsChorus], [8, chordsVerse], [8, chordsChorus], [8, chordsBridge], [1, chordsBreak], [8, chordsChorus3], [4, chordsOutro]).velocity("1 .86 .92 .86").gain(.23).pan(.42).room(.25)',
+          'const chordsChorus3 = note("<[e3,g3,c4] [d3,g3,b3] [c3,a3] [f3,a3,c4] [e3,g3,c4] [d3,g3,b3] [c3,a3] [f3,a3,c4]>").struct("x ~ x ~ x ~ x ~").s("piano")',
       },
     ],
     loop: {
       fromBar: 45,
       bars: 8,
     },
-    authorNote:
-      "Splits chordsChorus so only chorus3 changes; the builder will need the same split. Pop represents indie and electronic.",
+    authorNote: "Pop · Only the final chorus changes. Keep the voicing under the doubled tune.",
   }),
   defineProposal({
     id: "U07.last-funk-chords",
@@ -45,22 +39,16 @@ export const U07_PROPOSALS: readonly ProposalDef[] = [
     },
     edits: [
       {
-        find: 'const chordsChorus = note("<[c3,e3,g3,a3] [b2,d3,f3,g3] [a2,c3,e3,g3] [f3,a3,c4,d4] [c3,e3,g3,a3] [b2,d3,f3,g3] [a2,c3,e3,g3] [f3,a3,c4,d4]>").struct("x ~ x ~ ~ x ~ x ~ ~ x ~ x ~ ~ ~").s("clav")',
+        find: 'const chordsChorus3 = note("<[c3,e3,g3,a3] [b2,d3,f3,g3] [c3,g3,a3] [f3,a3,c4,d4] [c3,e3,g3,a3] [b2,d3,f3,g3] [c3,g3,a3] [f3,a3,c4,d4]>").struct("x ~ x ~ ~ x ~ x ~ ~ x ~ x ~ ~ ~").s("clav")',
         replace:
-          'const chordsChorus = note("<[c3,e3,g3,a3] [b2,d3,f3,g3] [a2,c3,e3,g3] [f3,a3,c4,d4] [c3,e3,g3,a3] [b2,d3,f3,g3] [a2,c3,e3,g3] [f3,a3,c4,d4]>").struct("x ~ x ~ ~ x ~ x ~ ~ x ~ x ~ ~ ~").s("clav")\nconst chordsChorus3 = note("<[c3,e3,g3,a3] [b2,d3,f3,g3] [a2,c3,e3,g3] [f3,a3,c4,d4] [c3,e3,g3,a3] [b2,d3,f3,g3] [a2,c3,e3,g3] [f3,a3,c4,d4]>").struct("x ~ ~ ~ ~ x ~ ~ ~ ~ x ~ ~ ~ ~ ~").s("clav")',
-      },
-      {
-        find: 'chords: arrange([4, chordsIntro], [8, chordsVerse], [8, chordsChorus], [8, chordsVerse], [8, chordsChorus], [8, chordsBridge], [1, chordsBreak], [8, chordsChorus], [4, chordsOutro]).velocity("1 .86 .92 .86").gain(.39).pan(.42).room(.2)',
-        replace:
-          'chords: arrange([4, chordsIntro], [8, chordsVerse], [8, chordsChorus], [8, chordsVerse], [8, chordsChorus], [8, chordsBridge], [1, chordsBreak], [8, chordsChorus3], [4, chordsOutro]).velocity("1 .86 .92 .86").gain(.39).pan(.42).room(.2)',
+          'const chordsChorus3 = note("<[c3,e3,g3,a3] [b2,d3,f3,g3] [c3,g3,a3] [f3,a3,c4,d4] [c3,e3,g3,a3] [b2,d3,f3,g3] [c3,g3,a3] [f3,a3,c4,d4]>").struct("x ~ ~ ~ ~ x ~ ~ ~ ~ x ~ ~ ~ ~ ~").s("clav")',
       },
     ],
     loop: {
       fromBar: 45,
       bars: 8,
     },
-    authorNote:
-      "Splits chordsChorus so only chorus3 changes; the builder will need the same split. Heard in funk.",
+    authorNote: "Funk · Only the final chorus changes. Keep the voicing under the doubled tune.",
   }),
   defineProposal({
     id: "U07.acid-gaps",
@@ -80,9 +68,9 @@ export const U07_PROPOSALS: readonly ProposalDef[] = [
           'const bassChorus = note("<[c2 ~ c2 c3 ~ ~ c2 ~ ~ ~ c3 c2 ~ ~ ~ c2] [g1 ~ g1 g2 ~ ~ g1 ~ ~ ~ g2 g1 ~ ~ ~ g1] [a1 ~ a1 a2 ~ ~ a1 ~ ~ ~ a2 a1 ~ ~ ~ a1] [f1 ~ f1 f2 ~ ~ f1 ~ ~ ~ f2 f1 ~ ~ ~ f1] [c2 ~ c2 c3 ~ ~ c2 ~ ~ ~ c3 c2 ~ ~ ~ c2] [g1 ~ g1 g2 ~ ~ g1 ~ ~ ~ g2 g1 ~ ~ ~ g1] [a1 ~ a1 a2 ~ ~ a1 ~ ~ ~ a2 a1 ~ ~ ~ a1] [f1 ~ f1 f2 ~ ~ f1 ~ ~ ~ f2 f1 ~ ~ ~ f1]>").s("sawtooth").lpq(12).ftype("ladder").lpenv("<3 1.5 2 4>*8").lpd(.14).lps(0).decay(.2).sustain(.4)',
       },
       {
-        find: 'const bassBridge = note("<[c2] [b1] [a1] [f1] [c2] [b1] [a1*8] [f1 ~ f1 f2 f1 ~ f1 ~ f1 ~ f2 f1 f1 ~ ~ f1]>").s("<sine!6 sawtooth!2>").lpq(12).ftype("ladder").lpenv("<0!6 3!2>").lpd(.14).lps(0).decay("<1.2!6 .2!2>").sustain("<.7!6 .4!2>")',
+        find: 'const bassBridge = note("<[c2] [b1@3 ~] [a1] [f1] [c2] [b1@3 ~] [a1*8] [f1 ~ f1 f2 f1 ~ f1 ~ f1 ~ f2 f1 f1 ~ ~ f1]>").s("<sine!6 sawtooth!2>").lpq(12).ftype("ladder").lpenv("<0!6 3!2>").lpd(.14).lps(0).decay("<1.2!6 .2!2>").sustain("<.7!6 .4!2>")',
         replace:
-          'const bassBridge = note("<[c2] [b1] [a1] [f1] [c2] [b1] [a1*8] [f1 ~ f1 f2 ~ ~ f1 ~ ~ ~ f2 f1 ~ ~ ~ f1]>").s("<sine!6 sawtooth!2>").lpq(12).ftype("ladder").lpenv("<0!6 3!2>").lpd(.14).lps(0).decay("<1.2!6 .2!2>").sustain("<.7!6 .4!2>")',
+          'const bassBridge = note("<[c2] [b1@3 ~] [a1] [f1] [c2] [b1@3 ~] [a1*8] [f1 ~ f1 f2 ~ ~ f1 ~ ~ ~ f2 f1 ~ ~ ~ f1]>").s("<sine!6 sawtooth!2>").lpq(12).ftype("ladder").lpenv("<0!6 3!2>").lpd(.14).lps(0).decay("<1.2!6 .2!2>").sustain("<.7!6 .4!2>")',
       },
     ],
     loop: {

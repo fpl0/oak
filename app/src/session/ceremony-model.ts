@@ -9,8 +9,8 @@
 // with the tool's own tokens marked. The notes below are the demos' notes; `ceremony-model.test.ts` checks them
 // against the content's demo code in headless Strudel, so a changed demo fails the test instead of the picture.
 import type { KeySpec } from "@oak/api";
-import type { ToolEntry } from "@oak/content-kit";
-import { circleOfFifths, keyOf, labelPitch, signatureOf } from "@oak/theory";
+import type { MeterId, ToolEntry } from "@oak/content-kit";
+import { barSeconds, circleOfFifths, keyOf, labelPitch, signatureOf, tempoOfCode } from "@oak/theory";
 
 /** The whole moment never runs longer than this (contracts §9.3). */
 export const CEREMONY_MAX_MS = 8_000;
@@ -178,18 +178,20 @@ export function showcaseOf(tool: Pick<ToolEntry, "id" | "code" | "kind" | "catal
 }
 
 /** Beats per minute of a demo (`setcpm(84/4)` → 84), or null. */
-export function demoBpm(demo: string): number | null {
-  const m = /setcpm\(\s*(\d+(?:\.\d+)?)\s*\/\s*4\s*\)/.exec(demo);
-  return m ? Number(m[1]) : null;
+export function demoBpm(demo: string, meter: MeterId = "4/4"): number | null {
+  return tempoOfCode(demo, meter);
 }
 
 /**
- * The timeline: when the demo starts and how long it plays (ms), inside the budget. Two bars of 4/4 at the
+ * The timeline: when the demo starts and how long it plays (ms), inside the budget. Two bars at the
  * demo's tempo, cut where the 8 seconds end. Reduced motion changes nothing here: sound is not motion.
  */
-export function ceremonyTimeline(demo: string): { demoAt: number; demoMs: number; totalMs: number } {
-  const bpm = demoBpm(demo) ?? 90;
-  const bars = (DEMO_BARS * 4 * 60_000) / bpm;
+export function ceremonyTimeline(
+  demo: string,
+  meter: MeterId = "4/4",
+): { demoAt: number; demoMs: number; totalMs: number } {
+  const bpm = demoBpm(demo, meter) ?? 90;
+  const bars = DEMO_BARS * barSeconds(bpm, meter) * 1000;
   const demoMs = Math.max(0, Math.min(bars, CEREMONY_MAX_MS - ARPEGGIO_LEAD_MS));
   return { demoAt: ARPEGGIO_LEAD_MS, demoMs, totalMs: ARPEGGIO_LEAD_MS + demoMs };
 }

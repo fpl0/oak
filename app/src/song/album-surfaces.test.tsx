@@ -167,7 +167,7 @@ describe("the song page's album card", () => {
     await render(<SongPage unitId="U01" song={TEST_SONG} />, { detail: testDetail([L01]) });
     expect(one('[data-testid="song-page-meta"]').textContent).toContain("Still growing");
     await render(<SongPage unitId="U01" song={TEST_SONG} />, { detail: testDetail([L01, done]) });
-    expect(one('[data-testid="song-page-meta"]').textContent).toContain("Every lesson is in");
+    expect(one('[data-testid="song-page-meta"]').textContent).toContain("All lesson takes saved");
     await render(<SongPage unitId="U01" song={TEST_SONG} />, {
       detail: testDetail([L01, done], { releasable: true }),
     });
@@ -187,8 +187,10 @@ describe("the Coda's song cards", () => {
     expect(fresh.className).toContain("oak-song-today-saved");
     expect(fresh.getAttribute("style")).toContain("background");
     expect(one('[data-legend="today"] span').className).toContain("oak-song-today-saved");
-    // The line that says the grid shows the song before today keeps its room while it is empty.
-    expect(one('[data-testid="coda-song-showing"]').textContent).toBe("");
+    // A late entry is already selected before Play, with the path to the full song visible.
+    expect(one('[data-testid="coda-song-showing"]').textContent).toContain(
+      "Both versions will loop section D at bar 14. Choose it again to play through.",
+    );
     // Every link of the card is at least 24px tall.
     for (const a of container.querySelectorAll('[data-testid="coda-song-grew"] a'))
       expect(a.className).toContain("min-h-6");
@@ -217,6 +219,52 @@ describe("the album's Songs shelf", () => {
     return { ...d, lessonsCount: 1, ...extra };
   };
 
+  test("a released tile shows the title, style and rings of the version its button plays", async () => {
+    answer = () => ({
+      ...RELEASE,
+      unitId: "U01",
+      songId: TEST_SONG.id,
+      songVersion: 1,
+      def: TEST_SONG,
+      oakCode: TEST_SONG.code[RELEASE.flavour],
+      bpm: 96,
+      reviewBeforeRun: false,
+      takes: [
+        {
+          takeId: L01.id,
+          lessonId: L01.lessonId,
+          sketchId: L01.sketchId,
+          sketchVersion: L01.sketchVersion,
+          code: L01.code,
+          cells: L01.cells,
+          labels: L01.labels,
+          bpm: L01.bpm,
+        },
+      ],
+    });
+    const later = testTake(5, "U01.L02", 'hats: s("hh*4")', ["hats@chorus1"]);
+    await render(<AlbumSongs />, {
+      detail: testDetail([L01, later]),
+      songs: [
+        summary({
+          title: "Current draft",
+          flavour: "flavour.funk",
+          status: "released",
+          changedSinceRelease: true,
+          lessonsCount: 2,
+          releases: [RELEASE],
+        }),
+      ],
+    });
+    await settle();
+    const tile = one('[data-testid="song-shelf-tile"]');
+    expect(tile.textContent).toContain(RELEASE.title);
+    expect(tile.textContent).toContain("Indie · 1 of");
+    expect(tile.textContent).toContain("Changed since its release");
+    expect(one('[data-testid="song-cover"]').dataset.rings).toBe("1");
+    expect(one('[data-testid="song-shelf-version"]').getAttribute("href")).toBe("/album/trk_1?v=1");
+  });
+
   test("each tile says where its song stands; a song off the album says so and offers the release again", async () => {
     answer = () => testDetail([L01]);
     await render(<AlbumSongs />, { songs: [summary({ releasable: true })], detail: testDetail([L01]) });
@@ -239,6 +287,28 @@ describe("the album's Songs shelf", () => {
     expect(one('[data-testid="song-shelf-release"]').textContent).toBe("Release again");
     expect(container.textContent).not.toContain("Changed since its release");
     expect(container.textContent).not.toContain("Still growing");
+  });
+
+  test("the shelf grid waits for md before 3 columns and wraps long song titles cleanly to 2 lines", async () => {
+    const longTitle = "Sunday Morning Syncopation Groove";
+    answer = () => testDetail([L01], { title: longTitle });
+    await render(<AlbumSongs />, {
+      songs: [summary({ title: longTitle })],
+      detail: testDetail([L01], { title: longTitle }),
+    });
+    const list = one('[data-testid="album-songs"] ul');
+    expect(list.className).toContain("grid-cols-1");
+    expect(list.className).toContain("min-[480px]:grid-cols-2");
+    expect(list.className).toContain("md:grid-cols-3");
+    expect(list.className).toContain("lg:grid-cols-4");
+    const links = [...container.querySelectorAll<HTMLAnchorElement>('[data-testid="song-shelf-tile"] a')];
+    const titleLink = links.find((a) => a.textContent === longTitle);
+    expect(titleLink).toBeDefined();
+    expect(titleLink?.getAttribute("title")).toBe(longTitle);
+    expect(titleLink?.className).toContain("line-clamp-2");
+    expect(titleLink?.className).toContain("leading-snug");
+    expect(titleLink?.className).toContain("break-words");
+    expect(titleLink?.className).not.toContain("truncate");
   });
 });
 

@@ -55,6 +55,96 @@ async function sameAsStrudel(t: Trial<Answer>) {
 
 // --- golden ---------------------------------------------------------------------------------------------
 
+describe("listening for relationships across new performances", () => {
+  const grouped = (t: Trial<Answer>, track: string, bars: number) => {
+    const groups = Array.from({ length: Number(t.params.bars) / bars }, () => [] as number[]);
+    for (const e of t.events) {
+      if (e.track !== track || e.midi === null) continue;
+      groups[Math.floor(e.onset[0] / e.onset[1] / bars)]?.push(e.midi);
+    }
+    return groups;
+  };
+  const shape = (sections: number[][]) => {
+    const labels = new Map<string, string>();
+    return sections
+      .map((notes) => {
+        const signature = notes.join(" ");
+        if (!labels.has(signature)) labels.set(signature, String.fromCharCode(65 + labels.size));
+        return labels.get(signature);
+      })
+      .join("");
+  };
+
+  test("fam.frm.sections L1 keeps the opening through a changed ending, with the same drums for either answer", () => {
+    const hats = new Set<number>();
+    const tunes = new Set<string>();
+    for (let i = 0; i < 48; i++) {
+      const a = at("fam.frm.sections", "U09.L03", 1, "AABA", i);
+      const b = at("fam.frm.sections", "U09.L03", 1, "verse-chorus", i);
+      const drums = (t: Trial<Answer>) =>
+        t.events
+          .filter((e) => e.track === "drums" || e.track === "hats")
+          .map((e) => [e.onset, e.dur, e.s, e.gain, e.bank]);
+      expect(drums(a)).toEqual(drums(b));
+      expect(a.cps).toBe(b.cps);
+      expect(a.events.length).toBe(b.events.length);
+      hats.add(a.events.filter((e) => e.track === "hats").length);
+      for (const t of [a, b]) {
+        const letters = t.expected.choice?.[0] === "AABA" ? "AABA" : "ABAB";
+        const melody = grouped(t, "mel", 4);
+        const bass = grouped(t, "bass", 4);
+        const start = melody[0]?.[0] ?? 0;
+        tunes.add(melody[0]?.map((n) => n - start).join(" ") ?? "");
+        expect(shape(melody.map((notes) => notes.slice(0, -1)))).toBe(letters);
+        expect(shape(bass.map((notes) => notes.slice(0, -2)))).toBe(letters);
+        expect(melody[3]).not.toEqual(melody[letters.indexOf(letters[3] as string)]);
+        const tonic = parsePc((t.params.key as KeySpec).tonic).pc;
+        expect((melody.at(-1)?.at(-1) ?? -1) % 12).toBe(tonic);
+        expect((bass.at(-1)?.at(-2) ?? -1) % 12).toBe(tonic);
+      }
+    }
+    expect(tunes.size).toBeGreaterThan(1);
+    expect(hats).toEqual(new Set([0, 64, 128]));
+  });
+
+  test("fam.frm.sections L3 repeats the tune throughout and asks for the shape of the harmony", () => {
+    const answers = new Set<string>();
+    for (let i = 0; i < 32; i++) {
+      const t = at("fam.frm.sections", "U09.L03", 3, "subtle", i);
+      const pattern = shape(grouped(t, "bass", 4));
+      expect(shape(grouped(t, "mel", 4))).toBe("AAAA");
+      expect(t.expected.choice).toEqual([pattern]);
+      answers.add(pattern);
+    }
+    expect(answers).toEqual(new Set(["AAAA", "AABA", "ABAB"]));
+  });
+
+  test("fam.rhy.groove-lock L1 uses the same rhythms and subdivision for either part in either answer", () => {
+    const locked = new Set<string>();
+    const independent = new Set<string>();
+    const hits = (t: Trial<Answer>, track: string) =>
+      t.events
+        .filter((e) => e.track === track && e.onset[0] < e.onset[1])
+        .map((e) => (e.onset[0] * 16) / e.onset[1]);
+    for (let i = 0; i < 64; i++) {
+      const a = at("fam.rhy.groove-lock", "U08.L04", 1, "locked", i);
+      const b = at("fam.rhy.groove-lock", "U08.L04", 1, "independent", i);
+      const kick = hits(a, "kick");
+      const other = hits(b, "bass");
+      expect(kick).toEqual(hits(b, "kick"));
+      expect(kick).toEqual(hits(a, "bass"));
+      expect(kick.length).toBe(other.length);
+      expect(kick.filter((step) => other.includes(step))).toEqual([0]);
+      expect(midisOf(a, "bass")).toEqual(midisOf(b, "bass"));
+      expect(a.cps).toBe(b.cps);
+      locked.add(kick.join(","));
+      independent.add(other.join(","));
+    }
+    expect(locked.size).toBeGreaterThanOrEqual(8);
+    expect(locked).toEqual(independent);
+  });
+});
+
 describe("golden: minor degrees after a minor cadence (U10.L03, L06, L08)", () => {
   test("U10.L03: ♭3 in D minor after i–iv–v–i (no C♯: the major V waits for U10.L06), F resolving F E D", async () => {
     const t = at("fam.deg.fet-minor", "U10.L03", 1, "deg.b3");
@@ -126,6 +216,23 @@ describe("golden: bass lines and loops", () => {
     const twin = at("fam.har.schema", "U10.L07", 3, "axis-vi");
     expect(twin.params.options).not.toContain("aeolian");
   });
+  test("fam.har.schema keeps one relative-key label even when neither is the answer", () => {
+    const met = ["axis", "three-chord", "axis-vi", "doo-wop", "aeolian", "andalusian"];
+    for (const category of met) {
+      const seen = new Set<string>();
+      for (let i = 0; i < 32; i++) {
+        const t = at("fam.har.schema", "U10.L07", 3, category, i);
+        const options = t.params.options as string[];
+        expect(options).toContain(category);
+        expect(options).toHaveLength(5);
+        const twin = options.filter((o) => o === "axis-vi" || o === "aeolian");
+        expect(twin).toHaveLength(1);
+        seen.add(twin[0] as string);
+      }
+      if (category !== "axis-vi" && category !== "aeolian")
+        expect(seen).toEqual(new Set(["axis-vi", "aeolian"]));
+    }
+  });
   test("U10.L07: the Andalusian descent in chord dictation: i VII VI V, the bass stepping down to the major V", () => {
     const def = fam("fam.har.progression");
     const { open } = stateAt(def, "U10.L07");
@@ -145,6 +252,26 @@ describe("golden: bass lines and loops", () => {
 });
 
 describe("golden: the twelve bars, swing, spelling", () => {
+  test("the bass plays the chord's own fifth through the diminished bar of a jazz blues", async () => {
+    const def = fam("fam.frm.blues");
+    const open = def.categories.map((c) => c.id);
+    const forms = new Set<string>();
+    for (let i = 0; i < 32; i++) {
+      const t = trial(def, 4, "jazz-blues", open, i);
+      const form = t.expected.choice?.[0] as string;
+      const bass = midisOf(t, "bass");
+      for (let bar = 0; bar < 12; bar++) {
+        const root = bass[2 * bar] as number;
+        const fifth = bass[2 * bar + 1] as number;
+        expect(fifth - root).toBe(form === "jazz-blues" && bar === 5 ? 6 : 7);
+        const upper = t.events.filter((e) => e.track === "chords" && e.onset[0] / e.onset[1] === bar);
+        expect(upper.some((e) => e.midi !== null && mod(e.midi - fifth, 12) === 0)).toBe(true);
+      }
+      if (!forms.has(form)) await sameAsStrudel(t);
+      forms.add(form);
+    }
+    expect(forms).toEqual(new Set(["standard", "quick-change", "jazz-blues"]));
+  });
   test("which chord in bars 9 and 10 (V, then IV) is asked on about two trials in five", () => {
     const def = fam("fam.frm.blues");
     const { open } = stateAt(def, "U11.L05");

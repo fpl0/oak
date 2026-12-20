@@ -37,7 +37,7 @@ const ladder = (nudge: string, pointer: string, partial: string): HintLadder => 
 /** E C A | C A | E C E | B G: the A2 tune, every note on a beat in its chord (Am F C G). */
 const TUNE = "<[4 ~ 2 0] [2 ~ 0 ~] [4 2 4 ~] [1 ~ 6 ~]>";
 const TUNE_CONST = `const tune = n("${TUNE}")`;
-/** Am F C G as close triads that move the shortest way, from C3 to E4. */
+/** Am F C G as root-position close triads, from C3 to E4. */
 const CHORD_DEGREES = "<[0,2,4] [-2,0,2] [-5,-3,-1] [-1,1,3]>";
 /** The same chords as stabs on the off-beat of every beat. */
 const CHORD_STABS = "<[~ [0,2,4]]*4 [~ [-2,0,2]]*4 [~ [-5,-3,-1]]*4 [~ [-1,1,3]]*4>";
@@ -174,7 +174,7 @@ const BAND_CHORDS = { band: "band.aeolian-4bar", tracks: ["chords"] } as const;
 
 export default defineLesson({
   id: "A2.L06",
-  version: 5,
+  version: 9,
   title: "Genre Translation",
   objective: "I can arrange one tune in two styles: a ballad and a driving version.",
   key: { tonic: "A", mode: "minor" },
@@ -199,14 +199,16 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Listen to eight bars in two halves. Listen for the half you would dance to, and for the part that tells you so first.",
+          "Tap the beat for eight bars. What changes under your hand at bar 5? On a replay, follow the bass through the same change. How often does it play now?",
         skills: [{ skill: "D09", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Tap the kick through the change, then the bass. Predict the repeat count for each part in bar 5.",
         items: [
           {
             code: HOOK,
-            caption: "A ballad in bars 1–4, a driving version from bar 5. Listen for what arrives at bar 5.",
+            caption: "Listen across the change from bar 4 to bar 5.",
             bars: 8,
           },
         ],
@@ -224,7 +226,7 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Predict what stayed the same between the two halves you just heard. Pick one, then listen to check.",
+          "Compare the ballad with the dance section. What stayed the same when the band changed style?",
         skills: [{ skill: "D09", w: 1 }],
         hints: null,
         tests: [],
@@ -232,9 +234,9 @@ export default defineLesson({
         bars: 8,
         mode: "choose",
         choices: [
-          { id: "tune", label: "The tune's notes and rhythm" },
-          { id: "drums", label: "The drums" },
-          { id: "sounds", label: "The sounds" },
+          { id: "tune", label: "The tune’s notes and rhythm" },
+          { id: "drums", label: "The bass drum pattern" },
+          { id: "sounds", label: "The sounds of the instruments" },
         ],
         correct: ["tune"],
       },
@@ -252,14 +254,14 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Read the consts and follow the roll as it plays. Each part has one const per section, and the tune is written once, as `tune`. Answer two questions: how many bass notes play in one bar of the second half, and which part plays the same notes in the same rhythm in both halves.",
+          "Read the section parts and follow the roll as it plays. Each instrument has one part per section, and the tune is written once, as `tune`. Answer two questions: how many bass notes play in one bar of the second half, and which part plays the same notes in the same rhythm in both halves.",
         skills: [{ skill: "D09", w: 1 }],
         feedbackText: {
           "investigate.wrong":
-            "Not quite. Count the bass notes in one bar of the second half on the roll. Then compare each part's two consts: which one plays the same pitches at the same moments in both?",
+            "Not quite. Count the bass notes in one bar of the second half on the roll. Then compare each instrument's two section parts: which one plays the same pitches at the same moments in both?",
         },
         hints: ladder(
-          "Compare each part's two consts, one for each half, and find the part written only once. Which is it?",
+          "Compare each instrument's two section parts, one for each half, and find the part written only once. Which is it?",
           "`*8` plays a note eight times in its bar. The chords and the bass keep their pitches but change their rhythm.",
           "The bass plays one note a bar in the first half. In the second, each of those notes is repeated.",
         ),
@@ -308,7 +310,7 @@ export default defineLesson({
         version: 2,
         role: "check",
         prompt:
-          "The drive's kick, `kickDrive`, still plays the ballad's one hit a bar. Change it so the kick lands on all four beats of every bar in bars 5 to 8. Leave the ballad's consts and the tune as they are.",
+          "The drive's kick, `kickDrive`, still plays the ballad's one hit a bar. Change it so the kick lands on all four beats of every bar in bars 5 to 8. Leave the ballad parts and the tune as they are.",
         skills: [{ skill: "F06", w: 1 }],
         code: { starter: KICK_STARTER },
         reference: { solutions: [KICK_SOLUTION], bars: 8 },
@@ -331,7 +333,7 @@ export default defineLesson({
             "Not met yet: {label}. Count along with bars 5 to 8 and listen for a kick on each beat. Change the drive's kick, not the ballad's.",
         },
         hints: ladder(
-          "Only the kick of bars 5 to 8 changes. Which const plays it?",
+          "Only the kick of bars 5 to 8 changes. Which section line plays it?",
           "`kickDrive` is the second section of the kick's `arrange()`. Its pattern has one hit and three rests.",
           "Four equal steps in a bar land on the four beats. Fill the rests with kicks, or repeat one kick four times.",
         ),
@@ -416,14 +418,14 @@ export default defineLesson({
           ui: "choice",
           options: [
             { id: "same", label: "The same tune in a new style" },
-            { id: "higher", label: "The same tune, moved higher" },
-            { id: "new", label: "A changed tune: some of its notes are new" },
+            { id: "higher", label: "The same tune in a higher octave" },
+            { id: "new", label: "A tune with some new notes" },
           ],
         },
         correct: { choice: ["new"] },
         feedbackText: {
           "id.wrong":
-            "Not this one. The drive's first bar starts upward where the ballad's starts downward, and its last bar ends lower: a changed tune, dressed in new habits.",
+            "Not this one. Ignore the drums and bass, hum the top line in bar 1, and compare its direction and ending with bar 5.",
         },
         srs: [{ family: "fam.snd.roles", mode: "review-if-due" }],
         tests: [
@@ -455,13 +457,15 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "the-house-pad",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen to the pad in both loops: the same four notes, C E G B. Loop 2 adds one low note under them. Listen for how the pad's mood changes when it arrives.",
+          "Hum one high note of the chord over both loops. Does it move? Now follow the lowest sustained pitch. Which note could you sing as home in each pass?",
         skills: [{ skill: "F06", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Sing the low note that joined the pad. Listen back for the short kick beneath it. Check which notes belong to the pad and which one belongs to the bass.",
         items: [
           { code: PAD_ALONE, caption: "Loop 1: the pad over the kick.", bars: 2 },
           { code: PAD_OVER_A, caption: "Loop 2: the same pad, a low A held under it.", bars: 2 },
@@ -477,10 +481,10 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "two-ways",
-        version: 2,
+        version: 3,
         role: "practice",
         prompt:
-          "Make the `ballad` and `drive` sections, now arranged the same way, two styles: change at least two of the drums, how busy the bass is, the sounds (try `kalimba`, `marimba`, `glockenspiel`) and the register, in one section's consts. Keep the tune's notes and rhythm. Both play in your song. Done when the two halves sound like two styles.",
+          "Carry the same moving tune from `ballad` into `drive`. Let it play in both halves of each four-bar section, keeping its rhythm and steps. Change at least two things between styles. Try new drums, a busier bass, a different sound or a higher register.",
         skills: [
           { skill: "D09", w: 0.5 },
           { skill: "F06", w: 0.5 },
@@ -492,12 +496,18 @@ export default defineLesson({
           {
             id: "two-styles",
             label:
-              "The tune keeps its rhythm and its steps in both sections, and the sections differ in at least two of: sounds, density, groove, register",
+              "The moving tune keeps its rhythm and steps while at least two of sound, density, groove and register change",
             required: true,
             skills: ["D09", "F06"],
             rule: "custom",
             fn: "same-tune-two-ways",
-            params: { melody: "mel", a: { section: "ballad" }, b: { section: "drive" }, minAxes: 2 },
+            params: {
+              melody: "mel",
+              a: { section: "ballad" },
+              b: { section: "drive" },
+              minAxes: 2,
+              moving: true,
+            },
           },
           {
             id: "a-part-of-its-own",
@@ -529,11 +539,10 @@ export default defineLesson({
             minAxes: 1,
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{label}: not yet. {detail}." },
         hints: ladder(
-          "Right now the two halves sound alike. Pick one section and decide what it should sound like. Which of its consts would you change first?",
-          "Each part has a `Ballad` and a `Drive` const. Change two or more habits in one of them: the drums' pattern, the bass's rhythm, the sounds, the length of the notes.",
+          "Right now the two halves sound alike. Pick one section and decide what it should sound like. Which of its parts would you change first?",
+          "Each instrument has a `Ballad` and a `Drive` part. Change two or more habits in one of them: the drums' pattern, the bass's rhythm, the sounds, the length of the notes.",
           "Start with the drive's kick and bass: more hits a bar, and the 909. Then give its tune a shorter, brighter sound.",
         ),
         tests: [
@@ -624,6 +633,12 @@ export default defineLesson({
                 mel: [SAME.mel, `${SAME.mel}.fast(2)`],
               }),
             },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "all the colour of the hook but only one repeated note",
+            response: { code: HOOK.replace(TUNE_CONST, 'const tune = n("0*4")') },
             expect: "fail",
             feedback: ["rubric.unmet"],
           },

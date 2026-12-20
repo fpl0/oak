@@ -19,14 +19,18 @@ import type {
 import {
   type FamilyDef,
   type FamilyId,
+  factSkill,
   type LessonId,
   lessonBudget,
+  lessonPartToPlay,
+  pastLessonWrap,
   type SessionId,
   type SkillId,
   skillOf,
 } from "@oak/content-kit";
+import { focusForSkill, repairFocus, repairSkill, reviewSetId } from "@oak/drills";
 import {
-  dayIndex,
+  type Card,
   forecastLoad,
   GOVERNOR,
   LISTEN_BLOCK_SEC,
@@ -38,15 +42,20 @@ import { tx } from "./db/index.ts";
 import type { Repos } from "./db/repos/index.ts";
 import type { FamilyStateRow } from "./db/repos/srs.ts";
 import { badRequest, notFound } from "./errors.ts";
-import { dayStartInstant } from "./lib/days.ts";
+import { addDays, dayStartInstant, monotonicDay } from "./lib/days.ts";
+import { voicedResolution } from "./lib/resolution.ts";
+import { canScheduleRepair, nextRepairSkill } from "./services/checkpoint-repair.ts";
 import { type Clock, LearnerTime, newId } from "./services/context.ts";
+import { drillEvidence } from "./services/drill-evidence.ts";
 import { openFamilyLevels } from "./services/family-levels.ts";
 import type { Services } from "./services/index.ts";
 import { evidenceWeight } from "./services/mastery.ts";
 import type { DrillSessionCreate, SessionPlannerPort, SrsPort, StepReviewInput } from "./services/ports.ts";
+import { checkFactSession } from "./services/quick-recall.ts";
 import { keepFirstAnswer } from "./services/retry.ts";
 import {
   type CourseItem,
+  gapDays,
   type SessionPlanCoursePort,
   type SessionPlanLearnerPort,
   SessionPlanService,
@@ -56,13 +65,14 @@ import {
 } from "./services/session-plan.ts";
 import {
   COMPOSITE_IDS,
+  type SeedRequest,
   type SrsCatalogPort,
   type SrsLearnerPort,
   SrsService,
   type SrsStatePort,
   type SrsWorkingState,
 } from "./services/srs.ts";
-import { SESSION_TOTAL } from "./services/track-plan.ts";
+import { SESSION_TOTAL, trackOf } from "./services/track-plan.ts";
 
 const STATE_KEY = "srs.state";
 /** The family sung resolutions are evidence for (contracts §7.3, §8.3). */
@@ -117,7 +127,7 @@ export class CatalogAdapter implements SrsCatalogPort {
   }
   fact(cardId: string): { fastRtMs: number; skills: SkillId[] } | null {
     const f = this.content.fact(cardId);
-    if (f !== null) return { fastRtMs: f.deck.fastRtMs, skills: [f.deck.unlock.skill] };
+    if (f !== null) return { fastRtMs: f.deck.fastRtMs, skills: [factSkill(f.deck, f.card)] };
     // A tested term (`TermDef.card`): the skills its lesson introduces.
     for (const lesson of this.content.source.lessons)
       if (lesson.terms.some((t) => t.id === cardId && t.card !== undefined))
@@ -126,10 +136,15 @@ export class CatalogAdapter implements SrsCatalogPort {
   }
   openDeckCards(): { cardId: string; deckId: string; newPerDay: number }[] {
     const out: { cardId: string; deckId: string; newPerDay: number }[] = [];
-    for (const deck of this.content.source.decks)
-      for (const card of deck.cards)
-        if (this.#done(card.gate ?? deck.unlock.lesson))
-          out.push({ cardId: card.id, deckId: deck.id, newPerDay: deck.newPerDay });
+    const gates = new Map<string, boolean>();
+    for (const deck of this.content.source.decks) {
+      for (const card of deck.cards) {
+        const gate = card.gate ?? deck.unlock.lesson;
+        const open = gates.get(gate) ?? this.#done(gate);
+        gates.set(gate, open);
+        if (open) out.push({ cardId: card.id, deckId: deck.id, newPerDay: deck.newPerDay });
+      }
+    }
     return out;
   }
 }
@@ -153,13 +168,16 @@ export class LearnerAdapter implements SrsLearnerPort {
     };
   }
   repairFamilies(): FamilyId[] {
-    return [
-      ...new Set(
-        this.repos.checkpoints
-          .repairs()
-          .flatMap((r) => (r.familyId === null ? [] : [r.familyId as FamilyId])),
-      ),
-    ];
+    // Existing plans can outlive a lesson reset, a Quiet setting or a family’s graduation. Leave the
+    // recorded plan intact and offer it only while that same skill can be practised by that family.
+    const families = new Set<FamilyId>();
+    const quiet = this.services.voice.quiet();
+    for (const row of this.repos.checkpoints.repairs()) {
+      if (!row.familyId) continue;
+      const family = this.content.familiesOfSkill(row.skillId).find((f) => f.id === row.familyId);
+      if (family && canScheduleRepair(family, this.repos, quiet, row.skillId)) families.add(family.id);
+    }
+    return [...families];
   }
   debtSkills(): SkillId[] {
     return this.services.mastery.debts() as SkillId[];
@@ -175,15 +193,19 @@ export class LearnerAdapter implements SrsLearnerPort {
     for (const id of this.content.defaultOrder()) {
       if (out.length >= n) break;
       if (g.sessionDone(id)) continue;
-      if (id.startsWith("GYM.") || id.startsWith("CF-T.")) out.push("gym");
+      // CF-T fills the transcription slot, but uses the capstone warm-up (§9.1).
+      if (id.startsWith("GYM.")) out.push("gym");
       else if (this.content.checkpointMeta(id) !== null) out.push("checkpoint");
       else if (this.content.lessonSite(id) === null) out.push("capstone");
       else {
         const def = this.content.lessonDef(id);
         const split = target === 15 && def !== null && lessonBudget(def).scaledMinutes > SPLIT_ABOVE_MIN;
-        const part = this.services.gates.lessonProgress(id).splitPart;
         out.push("lesson");
-        if (split && part !== "A") out.push("lesson");
+        if (split) {
+          const progress = g.lessonProgress(id);
+          const pastWrap = pastLessonWrap(def, progress.currentStep);
+          if (lessonPartToPlay(split, { ...progress, pastWrap }) === "A") out.push("lesson");
+        }
       }
     }
     return out.slice(0, n);
@@ -192,6 +214,9 @@ export class LearnerAdapter implements SrsLearnerPort {
     const next = this.services.gates.nextMapItem();
     const meta = next === null ? null : this.content.lessonSite(next)?.meta;
     return meta === undefined || meta === null ? [] : [...meta.introduces, ...meta.practises];
+  }
+  activeLeeches() {
+    return this.services.adaptive.activeLeechesMap();
   }
 }
 
@@ -204,8 +229,11 @@ function median(xs: readonly number[]): number {
 
 /** `SrsPort` over `SrsService`, plus the drill-set bookkeeping. */
 export class SrsAdapter implements SrsPort {
-  #recall: { at: number; map: Map<string, { retrievability: number; desiredRetention: number }> } | null =
-    null;
+  #recall: {
+    at: number;
+    quiet: boolean;
+    map: Map<string, { retrievability: number; desiredRetention: number }>;
+  } | null = null;
   constructor(
     readonly service: SrsService,
     private readonly repos: Repos,
@@ -220,11 +248,14 @@ export class SrsAdapter implements SrsPort {
   }
   #gap(): number {
     const day = this.service.day(this.#now());
-    const last = this.repos.streak.lastQualifiedDay(day);
-    return last === null ? 0 : dayIndex(day) - dayIndex(last);
+    return gapDays(this.repos.streak.lastQualifiedDay(day), day);
   }
-  #touched(): void {
+  invalidateRecall(): void {
     this.#recall = null;
+  }
+  resetCaches(): void {
+    this.#recall = null;
+    this.#firstMore = null;
   }
 
   /**
@@ -232,7 +263,7 @@ export class SrsAdapter implements SrsPort {
    * is rebuilt before the next scheduling call (cards keep their instants; only the day arithmetic moves).
    */
   async ensureZone(): Promise<void> {
-    if (await this.service.rezone()) this.#touched();
+    if (await this.service.rezone()) this.invalidateRecall();
   }
   /**
    * Runs `fn` now when the scheduler's zone is current (the usual case: synchronous, so a request's whole
@@ -249,6 +280,7 @@ export class SrsAdapter implements SrsPort {
   #due(input: { budgetSec: number | null; more: boolean }): DueBatch {
     const now = this.#now();
     this.service.prepareDay(now, this.#gap());
+    this.invalidateRecall();
     const gapDays = this.#gap();
     const plan1 = (budgetSec: number | null, continuation: boolean) =>
       this.service.planWarmup(now, {
@@ -340,11 +372,9 @@ export class SrsAdapter implements SrsPort {
   reviewedTodaySec(): number {
     const since = this.#dayStart();
     const { sec, sets } = this.#setsSec(since, false);
-    const facts = this.repos.db
-      .query("SELECT COUNT(*) AS n FROM srs_revlog WHERE drill_session_id IS NULL AND reviewed_at >= ?")
-      .get(since) as { n: number };
+    const facts = this.repos.srs.factAnswersSince(since, true).length;
     // The plan puts a listen-only block after every second perceptual set; it is time spent too.
-    return sec + Math.floor(sets / 2) * LISTEN_BLOCK_SEC + facts.n * GOVERNOR.factCardSec;
+    return sec + Math.floor(sets / 2) * LISTEN_BLOCK_SEC + facts * GOVERNOR.factCardSec;
   }
 
   /**
@@ -364,16 +394,7 @@ export class SrsAdapter implements SrsPort {
       (x): x is string => x !== null,
     );
     const from = marks.sort()[0];
-    const facts =
-      from === undefined
-        ? 0
-        : (
-            this.repos.db
-              .query(
-                "SELECT COUNT(*) AS n FROM srs_revlog WHERE drill_session_id IS NULL AND reviewed_at >= ?",
-              )
-              .get(from) as { n: number }
-          ).n;
+    const facts = from === undefined ? 0 : this.repos.srs.factAnswersSince(from).length;
     return sec + Math.floor(sets / 2) * LISTEN_BLOCK_SEC + facts * GOVERNOR.factCardSec;
   }
 
@@ -386,25 +407,42 @@ export class SrsAdapter implements SrsPort {
       req.drillSessionId === null
         ? undefined
         : this.repos.srs.trials(req.drillSessionId).map((t) => ({ familyId: t.familyId, credit: t.credit }));
-    if (this.repos.srs.card(req.cardId) === null) throw notFound(`card ${req.cardId}`);
-    const r = this.service.review({ ...req, ...(trials === undefined ? {} : { trials }) }, this.#now());
-    this.#touched();
-    // A fact answered on its own is evidence for the deck's skill.
-    if (req.drillSessionId === null && r.rating !== null) {
+    const stored = this.repos.srs.card(req.cardId);
+    if (stored === null) throw notFound(`card ${req.cardId}`);
+    const now = this.#now();
+    if (req.factSession)
+      checkFactSession(this.repos.db, this.services.sessions.openSessions(), req, now, stored.card, (c, at) =>
+        this.service.isCardDue(c, at),
+      );
+    const r = this.service.review({ ...req, ...(trials === undefined ? {} : { trials }) }, now);
+    const updatedCard = this.repos.srs.card(req.cardId)?.card ?? stored.card;
+    const leechStatus = this.services.adaptive.onReviewResult(updatedCard, r, now);
+    this.invalidateRecall();
+    // A short learning step reschedules the card. Only the warm-up contributes skill evidence.
+    if (req.drillSessionId === null && !req.factSession?.recallOf && r.rating !== null) {
       const fact = this.catalog.fact(req.cardId);
-      if (fact !== null)
-        this.services.mastery.addEvidence(
+      if (fact !== null) {
+        const added = this.services.mastery.addEvidence(
           fact.skills.map((skill) => ({
             skillId: skill,
             category: null,
-            score: req.outcome.meanCredit,
+            score: req.outcome.revealed ? 0 : req.outcome.meanCredit,
             weight: evidenceWeight("srs-set"),
             sourceKind: "srs-set",
             sourceId: `${req.cardId}#${this.#now().toISOString()}`,
           })),
         );
+        if (added.length > 0)
+          this.services.cando.evaluate({
+            skills: added.map((e) => e.skillId),
+            evidence: { kind: "set", id: req.cardId },
+          });
+      }
     }
-    return r.familyState === null ? r : { ...r, familyState: this.#withResting(r.familyState) };
+    const withLeech = leechStatus !== null ? { ...r, leechStatus } : r;
+    return withLeech.familyState === null
+      ? withLeech
+      : { ...withLeech, familyState: this.#withResting(withLeech.familyState) };
   }
 
   #familyDto(id: string): FamilyState | null {
@@ -458,6 +496,22 @@ export class SrsAdapter implements SrsPort {
   startDrill(req: DrillSessionCreate): DrillSession {
     return tx(this.repos.db, () => this.#startDrill(req));
   }
+  // The runner sends the playable members, which can be a single family
+  // after a graduation or when Quiet mode leaves out sung members.
+  #compositeFor({
+    purpose,
+    familyIds,
+    warmupItemId,
+  }: Pick<DrillSessionCreate, "purpose" | "familyIds" | "warmupItemId">): string | null {
+    const first = familyIds[0];
+    if (purpose !== "srs" || first === undefined) return null;
+    // A standalone repetition of a graduated family still runs its own full set.
+    if (familyIds.length === 1) {
+      return warmupItemId === null ? null : (this.repos.srs.family(first)?.compositeId ?? null);
+    }
+    const mix = this.content.family(first)?.mix;
+    return mix ? COMPOSITE_IDS[mix] : null;
+  }
   #startDrill(req: DrillSessionCreate): DrillSession {
     // One set per warm-up item: a second browser, or a double click, gets the set already open for this item of
     // this session (the client reads its trials back with drills.get), never a second set that would also count.
@@ -475,6 +529,10 @@ export class SrsAdapter implements SrsPort {
     const levels: Record<string, number> = {};
     const openCategories: Record<string, string[]> = {};
     const focus: Record<string, string | null> = {};
+    const mixed = req.familyIds.length > 1 || this.#compositeFor(req) !== null;
+    const drillId = newId("drl");
+    const isRehab = req.rehab === true || req.rehabPair !== undefined;
+    let setId = isRehab ? `rehab:${drillId}` : drillId;
     let trials = 0;
     for (const id of req.familyIds) {
       const def = this.content.family(id);
@@ -482,6 +540,9 @@ export class SrsAdapter implements SrsPort {
       const dto = this.#familyDto(id) as FamilyState;
       // An anchor set is four trials one level down (contracts §7.4).
       const level = Math.max(1, Math.min(dto.level, dto.maxOpenLevel) - (req.purpose === "anchor" ? 1 : 0));
+      if (!isRehab && req.purpose === "srs" && !mixed) {
+        setId = reviewSetId(drillId, id, level, dto.blockedRemaining);
+      }
       levels[id] = level;
       openCategories[id] = dto.openCategories;
       let worst: { id: string; acc: number } | null = null;
@@ -491,23 +552,44 @@ export class SrsAdapter implements SrsPort {
         if (worst === null || acc < worst.acc) worst = { id: c, acc };
       }
       focus[id] = worst?.id ?? null;
-      trials += req.purpose === "anchor" ? 4 : req.familyIds.length > 1 ? 2 : def.trialsPerSet;
+      if (req.purpose === "repair" && req.familyIds.length === 1) {
+        const target = nextRepairSkill(this.content, this.repos, def, this.services.voice.quiet());
+        if (target) {
+          const chosen = focusForSkill(def, target, dto.openCategories, dto.maxOpenLevel, level);
+          levels[id] = chosen?.level ?? level;
+          focus[id] = repairFocus(target);
+        }
+      }
+      trials +=
+        req.purpose === "anchor"
+          ? GOVERNOR.anchorTrials
+          : mixed
+            ? GOVERNOR.compositeTrialsPerMember
+            : def.trialsPerSet;
     }
     if (req.sessionId !== null && this.repos.sessions.get(req.sessionId) === null)
       throw notFound(`session ${req.sessionId}`);
-    const id = newId("drl");
+    const rehabPair = isRehab
+      ? (req.rehabPair ??
+        (() => {
+          const fam = req.familyIds[0];
+          const top = fam ? this.services.adaptive.topConfusionsForFamily(fam, this.#now(), 2, 1)[0] : null;
+          return top ? ([top.a, top.b] as [string, string]) : null;
+        })())
+      : null;
     const session: DrillSession = {
-      id,
+      id: drillId,
       sessionId: req.sessionId,
-      purpose: req.purpose,
+      purpose: isRehab ? "repair" : req.purpose,
       familyIds: req.familyIds,
-      setId: id,
+      setId,
       levels,
       openCategories,
       focus,
-      trialsPlanned: req.familyIds.length > 1 ? Math.min(10, trials) : trials,
+      trialsPlanned: isRehab ? 6 : mixed ? Math.min(GOVERNOR.compositeTrialsMax, trials) : trials,
       startedAt: this.#now().toISOString(),
       finishedAt: null,
+      ...(isRehab ? { rehabPair } : {}),
     };
     this.repos.srs.createDrill(session, req.warmupItemId);
     return session;
@@ -526,9 +608,13 @@ export class SrsAdapter implements SrsPort {
     // A revealed trial has credit 0 and gives no evidence (wave3.md §5.3), whatever the client sent. A trial
     // already stored keeps its first answer (docs/design/retry.md §3.3): a retry inside a trial is practice.
     const before = new Map(this.repos.srs.trials(drillSessionId).map((t) => [t.idx, t]));
-    const stored = trials
-      .map((t) => (t.revealed === true ? { ...t, credit: 0, correct: false } : t))
-      .map((t) => keepFirstAnswer(before.get(t.idx), t));
+    const stored = trials.map((t) => {
+      const answer = t.revealed === true ? { ...t, credit: 0, correct: false } : t;
+      const kept = keepFirstAnswer(before.get(t.idx), answer);
+      // Reconnected runners may flush a first answer and its retry in one batch.
+      before.set(t.idx, kept);
+      return kept;
+    });
     this.repos.srs.saveTrials(drillSessionId, stored);
     // Graded sung notes (sung trials, sung resolutions) feed the tolerance ladder; a re-post replaces them.
     for (const t of stored)
@@ -544,12 +630,19 @@ export class SrsAdapter implements SrsPort {
     if (drill === null) throw notFound(`drill session ${drillSessionId}`);
     const now = this.#now();
     const at = now.toISOString();
-    const trials = this.repos.srs.trials(drillSessionId).filter((t) => !t.response.skipped);
+    const records = this.repos.srs.trials(drillSessionId);
+    const trials = records.filter(
+      (t) =>
+        !t.response.skipped &&
+        (!this.content.family(t.familyId)?.mic || (t.modality ?? "normal") === "normal"),
+    );
     const meanCredit = trials.length === 0 ? 0 : trials.reduce((s, t) => s + t.credit, 0) / trials.length;
     const medianRtMs = median(trials.map((t) => t.rtMs));
     const reviews: SrsReviewResult[] = [];
     const evidence: Omit<Evidence, "at" | "day">[] = [];
-    if (drill.finishedAt === null && trials.length > 0) {
+    if (drill.finishedAt === null && records.length > 0) {
+      const compositeId = this.#compositeFor(drill);
+      let totalExtraReplays = 0;
       // Category statistics and confusion pairs live in family_state (contracts §7.1).
       for (const familyId of drill.familyIds) {
         const mine = trials.filter((t) => t.familyId === familyId);
@@ -583,19 +676,34 @@ export class SrsAdapter implements SrsPort {
         const limit =
           (def?.levels[played - 1] as { replays?: number } | undefined)?.replays ?? Number.POSITIVE_INFINITY;
         const extraReplays = mine.reduce((s, t) => s + Math.max(0, t.replays - limit), 0);
+        totalExtraReplays += extraReplays;
         const cents = mine.map((t) => t.centsError).filter((c): c is number => c !== null);
         const outcome = {
           meanCredit: mean,
           medianRtMs: median(mine.map((t) => t.rtMs)),
           extraReplays,
           hintRung: 0 as const,
-          revealed: false,
+          revealed: mine.some((t) => t.revealed === true),
           playedLevel: played,
           meanAbsCents: cents.length === 0 ? null : cents.reduce((s, c) => s + Math.abs(c), 0) / cents.length,
         };
-        if (drill.familyIds.length === 1 && this.repos.srs.card(familyId) !== null) {
-          if (drill.purpose === "srs" || drill.purpose === "repair" || drill.purpose === "keepalive") {
-            reviews.push(this.service.review({ cardId: familyId, drillSessionId, outcome }, now));
+        const isRehabSet = drill.setId.startsWith("rehab:");
+        if (compositeId === null && drill.familyIds.length === 1 && this.repos.srs.card(familyId) !== null) {
+          if (isRehabSet) {
+            if (mean >= 0.8) {
+              this.services.adaptive.resolveRehab(familyId, now);
+              const r = this.service.resolveRehabReview(familyId, drillSessionId, outcome, now);
+              if (r !== null) reviews.push(r);
+            } else {
+              this.services.adaptive.markInRehab(familyId, now);
+            }
+          } else if (drill.purpose === "srs" || drill.purpose === "repair" || drill.purpose === "keepalive") {
+            const r = this.service.review({ cardId: familyId, drillSessionId, outcome }, now);
+            const updatedCard = this.repos.srs.card(familyId)?.card;
+            const leechStatus = updatedCard
+              ? this.services.adaptive.onReviewResult(updatedCard, r, now)
+              : null;
+            reviews.push(leechStatus !== null ? { ...r, leechStatus } : r);
           } else if (drill.purpose !== "anchor") {
             const source =
               drill.purpose === "gym"
@@ -609,52 +717,50 @@ export class SrsAdapter implements SrsPort {
               {
                 source,
                 familyId: familyId as FamilyId,
-                meanCredit: mean,
-                medianRtMs: outcome.medianRtMs,
-                playedLevel: played,
+                ...outcome,
               },
               now,
             );
-            if (r.reviewed !== null) reviews.push(r.reviewed);
+            if (r.reviewed !== null) {
+              const updatedCard = this.repos.srs.card(familyId)?.card;
+              const leechStatus = updatedCard
+                ? this.services.adaptive.onReviewResult(updatedCard, r.reviewed, now)
+                : null;
+              reviews.push(leechStatus !== null ? { ...r.reviewed, leechStatus } : r.reviewed);
+            }
           }
         }
-        // Evidence for the family's skills: SRS set 1.0 (+0.5 per category with ≥ 2 trials), gym and anchor sets 0.5.
-        // A revealed trial gives none, and a mic family's trial taken in Quiet mode or as its fallback gives no
-        // voice evidence (contracts §8.5, wave3.md §5.3).
-        const informative = mine.filter(
-          (t) => t.revealed !== true && !(def?.mic === true && (t.modality ?? "normal") !== "normal"),
-        );
-        if (informative.length > 0) {
-          const score = informative.reduce((sum, t) => sum + t.credit, 0) / informative.length;
-          const perCategory = new Map<string, number>();
-          for (const t of informative) perCategory.set(t.category, (perCategory.get(t.category) ?? 0) + 1);
-          const bonus = [...perCategory.values()].filter((n) => n >= 2).length;
-          const sourceKind: Evidence["sourceKind"] =
-            drill.purpose === "gym" ? "gym-set" : drill.purpose === "anchor" ? "anchor-set" : "srs-set";
-          for (const sw of def?.skills ?? [])
-            evidence.push({
-              skillId: skillOf(sw.skill) as Evidence["skillId"],
-              category: sw.skill.includes("/") ? sw.skill : null,
-              score,
-              weight: evidenceWeight(sourceKind, sourceKind === "srs-set" ? bonus : 0) * sw.w,
-              sourceKind,
-              sourceId: `${drillSessionId}#${familyId}`,
-            });
+        if (def) {
+          const earned = drillEvidence(
+            this.content,
+            def,
+            mine,
+            drill.purpose,
+            `${drillSessionId}#${familyId}`,
+          );
+          evidence.push(...earned);
+          if (drill.purpose === "repair") {
+            // A contrast question may exercise another skill in the same family. Only the
+            // assigned skill pays down this set. Old sets had no assigned skill.
+            const assigned = repairSkill(drill.focus[familyId]);
+            const debt = this.repos.checkpoints
+              .repairs()
+              .find(
+                (r) =>
+                  r.familyId === familyId &&
+                  (!assigned || r.skillId === assigned) &&
+                  earned.some((e) => e.skillId === r.skillId),
+              );
+            if (debt) this.repos.checkpoints.consumeRepair(familyId, debt.skillId);
+          }
         }
       }
       // Sung resolutions of functional-ear trials (contracts §8.3): they never change a trial's credit; they are
       // evidence for the resolution family (`fam.deg.resolve`) and, when its card is due, its review.
-      const sungPaths = trials.filter(
-        (t) =>
-          t.sungResolution != null &&
-          !t.sungResolution.skipped &&
-          !t.sungResolution.quiet &&
-          (t.modality ?? "normal") === "normal",
-      );
+      const sungPaths = trials.map(voicedResolution).filter((r) => r !== null);
       const resolve = this.content.family(RESOLVE_FAMILY);
       if (sungPaths.length > 0 && resolve !== null) {
-        const credit =
-          sungPaths.reduce((sum, t) => sum + (t.sungResolution?.credit ?? 0), 0) / sungPaths.length;
+        const credit = sungPaths.reduce((sum, r) => sum + r.credit, 0) / sungPaths.length;
         for (const sw of resolve.skills)
           evidence.push({
             skillId: skillOf(sw.skill) as Evidence["skillId"],
@@ -679,32 +785,28 @@ export class SrsAdapter implements SrsPort {
         }
       }
       // A composite set reviews the composite card once, with each member's trial credits.
-      if (drill.familyIds.length > 1 && drill.purpose === "srs") {
-        const mix = this.content.family(drill.familyIds[0] as string)?.mix;
-        const compositeId = mix === undefined || mix === null ? null : COMPOSITE_IDS[mix];
-        if (compositeId !== null && this.repos.srs.card(compositeId) !== null)
-          reviews.push(
-            this.service.review(
-              {
-                cardId: compositeId,
-                drillSessionId,
-                outcome: {
-                  meanCredit,
-                  medianRtMs,
-                  extraReplays: 0,
-                  hintRung: 0,
-                  revealed: false,
-                  playedLevel: null,
-                  meanAbsCents: null,
-                },
-                trials: trials.map((t) => ({ familyId: t.familyId, credit: t.credit })),
+      if (trials.length > 0 && compositeId !== null && this.repos.srs.card(compositeId) !== null)
+        reviews.push(
+          this.service.review(
+            {
+              cardId: compositeId,
+              drillSessionId,
+              outcome: {
+                meanCredit,
+                medianRtMs,
+                extraReplays: totalExtraReplays,
+                hintRung: 0,
+                revealed: trials.some((t) => t.revealed === true),
+                playedLevel: null,
+                meanAbsCents: null,
               },
-              now,
-            ),
-          );
-      }
+              trials: trials.map((t) => ({ familyId: t.familyId, credit: t.credit })),
+            },
+            now,
+          ),
+        );
       this.repos.srs.finishDrill(drillSessionId, at, trials.length, meanCredit);
-      this.#touched();
+      this.invalidateRecall();
     }
     const added = this.services.mastery.addEvidence(evidence);
     if (added.length > 0)
@@ -750,25 +852,44 @@ export class SrsAdapter implements SrsPort {
       )
       .map((f) => f.id);
     // Concept cards get their first rating from the lesson step that seeded them: its first-attempt score.
-    const attempts = this.repos.lessons.attemptsOfLesson(lessonId).filter((a) => !a.disputed);
+    const attempts = this.repos.lessons.attemptsOfLesson(lessonId);
+    const help: NonNullable<SeedRequest["help"]> = {};
+    const firstScore = (stepId: string, cardId: string) => {
+      // A syntax error, a retry in a fresh series, and a real first answer
+      // can all have attemptNo 1. Only the server marks the latter as first.
+      const first = attempts.find((a) => a.stepId === stepId && a.result?.firstAttempt);
+      if (
+        !first?.result ||
+        first.disputed ||
+        first.tutorAssisted ||
+        first.modality === "fallback" ||
+        first.result.status === "ungraded" ||
+        first.result.status === "error"
+      )
+        return null;
+      help[cardId] = {
+        attemptId: first.id,
+        hintRung: first.hintRung,
+        extraReplays: first.result.assist.extraReplays,
+        revealed: first.hintRung >= 4 || first.result.assist.revealed,
+      };
+      return first.adjusted;
+    };
     const conceptScores: Partial<Record<FamilyId, number>> = {};
     for (const step of lesson?.steps ?? []) {
       const links = step.exercise?.srs ?? [];
       for (const link of links) {
         if (link.family === undefined || link.mode !== "seed") continue;
-        const first = attempts.find((a) => a.stepId === step.id && a.attemptNo === 1);
-        if (first !== undefined) conceptScores[link.family] = first.adjusted;
+        const score = firstScore(step.id, link.family);
+        if (score !== null) conceptScores[link.family] = score;
       }
     }
     const terms = (lesson?.terms ?? [])
       .filter((t) => t.card !== undefined)
-      .map((t) => {
-        const first = attempts.find((a) => a.stepId === t.step && a.attemptNo === 1);
-        return { factId: t.id as string, score: first?.adjusted ?? 1 };
-      });
-    const r = this.service.seedFromLesson({ lessonId, families, conceptScores, terms }, now);
+      .map((t) => ({ factId: t.id as string, score: firstScore(t.step, t.id) }));
+    const r = this.service.seedFromLesson({ lessonId, families, conceptScores, terms, help }, now);
     this.service.recallOpenedLadders(now);
-    this.#touched();
+    this.invalidateRecall();
     return [
       ...r.active.map((cardId) => ({ cardId, status: "active" as const })),
       ...r.deferred.map((cardId) => ({ cardId, status: "deferred" as const })),
@@ -801,7 +922,8 @@ export class SrsAdapter implements SrsPort {
     return this.#zoned(() => tx(this.repos.db, () => this.#afterStep(input)));
   }
   #afterStep(input: StepReviewInput): SrsReviewResult[] {
-    if (!input.firstAttempt || input.disputed) return [];
+    if (!input.firstAttempt || input.disputed || this.repos.lessons.attempt(input.attemptId)?.disputed)
+      return [];
     const site = this.content.exercise(input.exerciseId);
     const out: SrsReviewResult[] = [];
     for (const link of site?.exercise.srs ?? []) {
@@ -811,6 +933,11 @@ export class SrsAdapter implements SrsPort {
           source: "lesson",
           familyId: link.family,
           meanCredit: input.adjustedScore,
+          lessonStep: true,
+          attemptId: input.attemptId,
+          hintRung: input.hintRung,
+          extraReplays: input.extraReplays,
+          revealed: input.revealed,
           medianRtMs: 0,
           playedLevel: null,
         },
@@ -818,17 +945,30 @@ export class SrsAdapter implements SrsPort {
       );
       if (r.reviewed !== null) out.push(r.reviewed);
     }
-    if (out.length > 0) this.#touched();
+    if (out.length > 0) this.invalidateRecall();
     return out;
+  }
+
+  disputeStep(attemptId: number): void {
+    this.service.disputeStep(this.repos.srs, attemptId, this.#now());
+    this.invalidateRecall();
+  }
+
+  recallAt(snapshot: Card, at: Date): number {
+    return this.service.srs.retrievability(snapshot, at);
   }
 
   recall(cardId: string): { retrievability: number; desiredRetention: number } | null {
     const now = this.#now().getTime();
-    if (this.#recall === null || Math.abs(this.#recall.at - now) > 1000) {
+    if (
+      this.#recall === null ||
+      Math.abs(this.#recall.at - now) > 1000 ||
+      (this.content.family(cardId)?.mic && this.services.voice.quiet() !== this.#recall.quiet)
+    ) {
       const map = new Map<string, { retrievability: number; desiredRetention: number }>();
       for (const r of this.service.cardRecalls(new Date(now)))
         map.set(r.cardId, { retrievability: r.retrievability, desiredRetention: r.desiredRetention });
-      this.#recall = { at: now, map };
+      this.#recall = { at: now, map, quiet: this.services.voice.quiet() };
     }
     return this.#recall.map.get(cardId) ?? null;
   }
@@ -848,7 +988,7 @@ export class SrsAdapter implements SrsPort {
           },
           this.#now(),
         );
-        this.#touched();
+        this.invalidateRecall();
         return { reviewed: r.reviewed !== null, levelChange: r.levelChange };
       }),
     );
@@ -913,9 +1053,15 @@ export class CourseAdapter implements SessionPlanCoursePort {
         unwritten = true;
         continue;
       }
-      if (this.content.checkpointMeta(id) !== null && this.#unitEndedOn(id) === today) {
-        this.#pause = `${this.#title(id)} is ready tomorrow. Today: a review, then Studio.`;
-        return null;
+      if (this.content.checkpointMeta(id) !== null) {
+        if (g.checkpointFailedOn(id) === today) {
+          this.#pause = `Today can suggest ${this.#title(id)} again tomorrow. Try any review that’s due or open Studio.`;
+          return null;
+        }
+        if (this.#unitEndedOn(id) === today) {
+          this.#pause = `${this.#title(id)} is ready tomorrow. Today: a review, then Studio.`;
+          return null;
+        }
       }
       return { id: id as SessionId, kind: this.#kind(id), title: this.#title(id) };
     }
@@ -977,12 +1123,12 @@ export class CourseAdapter implements SessionPlanCoursePort {
    * Wave 4 (contracts §6.6): X1 (any capstone opened by a family level) waits only for gym sets: its other opening
    * conditions are met, it is not started, and the gym rule runs. Today then says "Two more gym sets open X1".
    */
-  capstoneGymNote(): string | null {
+  capstoneGymNote(day: string): string | null {
     if (!this.services.gates.lessonCompleted("U07.L01")) return null;
-    // The sets count on different days (contracts §7.3): after a gym day, the next one comes a day later.
+    // Consecutive learner days count (§7.3). Skip only a repeat day or a clock rollback.
     const time = this.services.streak.time;
     const last = this.repos.gym.list().at(-1);
-    if (last !== undefined && dayIndex(time.day()) - dayIndex(time.day(new Date(last.at))) <= 1) return null;
+    if (last !== undefined && day <= time.day(new Date(last.at))) return null;
     for (const c of this.content.capstones()) {
       if ((c.opensAfter.familyLevels ?? []).length === 0) continue;
       if (this.repos.capstones.get(c.id) !== null) continue;
@@ -1029,8 +1175,8 @@ export class CourseAdapter implements SessionPlanCoursePort {
     return this.#title("CF-T.S1");
   }
   /**
-   * d19: reviews-only sessions ended since the last transcription session (a gym session, an `X#` or CF-T session),
-   * from U07.L01 on. They count towards the every-5th-session slot like core sessions do.
+   * From U07.L01 on, a review-only day counts toward the next transcription slot (d19).
+   * Extra practice after a lesson or repeated review blocks on the same day add no slots.
    */
   reviewSessionsSinceTranscription(): number {
     const start = this.repos.lessons.progress("U07.L01");
@@ -1047,13 +1193,18 @@ export class CourseAdapter implements SessionPlanCoursePort {
     // Once the core is complete the count starts there (the day after session 185 is a review day, wave6.md §5.5).
     const done = this.repos.coreState.get()?.completedAt;
     if (done !== undefined && done > since) since = done;
-    return (
-      this.repos.db
-        .query(
-          "SELECT COUNT(*) AS n FROM sessions WHERE kind = 'review' AND ended_at IS NOT NULL AND ended_at > ?",
-        )
-        .get(since) as { n: number }
-    ).n;
+    const time = this.services.streak.time;
+    const review = new Set<string>();
+    const planned = new Set<string>();
+    // Include a session that crossed the rollover. As in session.day, its end
+    // counts for the new day. A clock rollback cannot move it before its start.
+    for (const s of this.repos.sessions.since(addDays(time.day(new Date(since)), -1))) {
+      if (!s.endedAt || s.setAside || s.kind === "studio") continue;
+      const day = monotonicDay(time.day(new Date(s.endedAt)), s.day);
+      if (s.kind !== "review") planned.add(day);
+      else if (s.endedAt > since) review.add(day);
+    }
+    return [...review].filter((day) => !planned.has(day)).length;
   }
   coreStage() {
     return this.services.tracks.coreStage();
@@ -1070,7 +1221,9 @@ export class CourseAdapter implements SessionPlanCoursePort {
   lessonProgress(id: LessonId) {
     if (this.content.lessonSite(id) === null) return null;
     const p = this.services.gates.lessonProgress(id);
-    return { status: p.status, currentStep: p.currentStep, splitPart: p.splitPart };
+    const def = this.content.lessonDef(id);
+    const pastWrap = def !== null && pastLessonWrap(def, p.currentStep);
+    return { status: p.status, currentStep: p.currentStep, splitPart: p.splitPart, pastWrap };
   }
   lessonScaledMinutes(id: LessonId): number {
     const def = this.content.lessonDef(id);
@@ -1078,7 +1231,9 @@ export class CourseAdapter implements SessionPlanCoursePort {
   }
   /** Wave 5: the side lesson Today offers beside the plan (`services/side-lessons.ts`). */
   sideLesson(
-    plan: Pick<SessionPlan, "kind" | "returning" | "day" | "targetMinutes">,
+    plan: Pick<SessionPlan, "kind" | "returning" | "day" | "targetMinutes"> & {
+      mapItemId?: SessionPlan["mapItemId"];
+    },
   ): SessionPlan["sideLesson"] {
     return this.services.sideLessons.offer(plan);
   }
@@ -1097,7 +1252,12 @@ export class CourseAdapter implements SessionPlanCoursePort {
       if (st.status !== "open" && st.status !== "in_progress") continue;
       const next = this.content.capstoneSessionIds(c.id)[st.sessionsDone];
       // A transcribe capstone none of whose songs is written yet has nothing to open (CF-T before its standards).
-      if (next !== undefined && !this.#songsMissing(next))
+      // A track capstone must also be playable (written, with a required song/tune open for JC4/AC1).
+      if (
+        next !== undefined &&
+        !this.#songsMissing(next) &&
+        (trackOf(next) === null || this.services.trackPlan.capstonePlayable(c.id))
+      )
         out.push({ kind: "capstone", mapItemId: next as SessionId, title: c.title });
     }
     // The Transcription Gym opens with U07.L01 (its slots run every 5th session from there, contracts §2.5); before
@@ -1161,14 +1321,17 @@ export function nextSessionOf(services: Services): NextSession | null {
     course,
     learner: new PlanLearnerAdapter(ctx.repos),
   });
-  // The next learner day: the rollover after now (a day later at this time of day is that day for every zone).
-  const tomorrow = new Date(ctx.clock.now().getTime() + 86_400_000);
+  // The next learner day: start of tomorrow in the learner's zone (handles 23h/25h DST transitions cleanly).
+  const profile = time.profile();
+  const tomorrowDay = addDays(time.day(), 1);
+  const tomorrow = dayStartInstant(tomorrowDay, profile.timezone, profile.rolloverHour);
   const p = plan.peek(tomorrow);
   const target = p.targetMinutes;
   const trackId = (p.track?.trackId ?? null) as NextSession["trackId"];
   const id = p.mapItemId as string | null;
   if (id === null) {
-    const due = ctx.repos.srs.due(new Date(tomorrow.getTime() + 86_400_000).toISOString()).length;
+    const dayAfter = dayStartInstant(addDays(tomorrowDay, 1), profile.timezone, profile.rolloverHour);
+    const due = ctx.repos.srs.due(dayAfter.toISOString()).length;
     if (services.tracks.courseStage() === "complete" && due === 0) return null;
     return {
       kind: p.kind,
@@ -1238,6 +1401,7 @@ export async function createSrsWiring(d: {
       today: async ({ targetMinutes }) => {
         if (!service.zoneCurrent()) await srs.ensureZone();
         const today = plan.today(d.clock.now(), targetMinutes);
+        srs.invalidateRecall();
         // Decision 29: a checkpoint the planner offers holds the sing-tolerance ladder until it is passed.
         if (today.kind === "checkpoint") d.services.voice.recordOffer(today.mapItemId, today.day);
         return today;

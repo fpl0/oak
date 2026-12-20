@@ -18,9 +18,21 @@ interface SessionRow {
   tab_id: string | null;
 }
 
+// Ended direct projects can also have been set aside before hand-in.
+// Include older plans (and malformed legacy JSON) as regular sessions.
+export const FINISHED_SESSION = `ended_at IS NOT NULL AND
+  CASE WHEN kind='capstone' AND json_valid(plan_json)
+    THEN json_extract(plan_json, '$.setAside') IS NOT 1 ELSE 1 END`;
+
 function toSession(r: SessionRow): Session {
+  const options =
+    r.kind === "capstone"
+      ? fromJson<{ directCapstone?: boolean; setAside?: boolean } | null>(r.plan_json, null)
+      : null;
   return {
     id: r.id,
+    ...(options?.directCapstone === true ? { directCapstone: true as const } : {}),
+    ...(options?.setAside === true ? { setAside: true as const } : {}),
     day: r.day,
     kind: r.kind as Session["kind"],
     targetMinutes: r.target_minutes as Session["targetMinutes"],
@@ -70,6 +82,13 @@ export class SessionsRepo {
       id,
     );
   }
+  markSetAside(id: string): void {
+    run(
+      this.db,
+      "UPDATE sessions SET plan_json=json_set(plan_json, '$.setAside', json('true')) WHERE id=? AND ended_at IS NULL",
+      id,
+    );
+  }
   end(id: string, endedAt: string, activeMinutes: number, summary: unknown): void {
     run(
       this.db,
@@ -107,7 +126,7 @@ export class SessionsRepo {
   /** Sessions that ended, in order (the end of the core counts them; a Coda summary is read per session). */
   endedCount(): number {
     return (
-      get<{ n: number }>(this.db, "SELECT COUNT(*) AS n FROM sessions WHERE ended_at IS NOT NULL")?.n ?? 0
+      get<{ n: number }>(this.db, `SELECT COUNT(*) AS n FROM sessions WHERE ${FINISHED_SESSION}`)?.n ?? 0
     );
   }
   onDay(day: string): Session[] {

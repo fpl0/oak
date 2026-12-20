@@ -119,8 +119,8 @@ describe("RC1's brief", () => {
   });
   test("the brief's tests are the pieces of this folder, the stabs on a synth (linted at RC1.S1)", () => {
     expect(brief.tests).toEqual(rc1BriefTests());
-    expect(brief.tests.filter((t) => t.expect === "pass").length).toBe(6);
-    expect(brief.tests.filter((t) => t.expect === "fail").length).toBe(10);
+    expect(brief.tests.filter((t) => t.expect === "pass").length).toBe(7);
+    expect(brief.tests.filter((t) => t.expect === "fail").length).toBe(12);
   });
 });
 
@@ -155,8 +155,8 @@ describe("RC1 on the real grader (capstone mode, RC1.S2, the real horns)", () =>
     ["hatsAllQuiet", "ghosts", /every hi-hat hit is quiet/],
     ["ghostsOnBeats", "ghosts", /on the eighth-note grid/],
     ["bassLateEighth", "syncopated-bass", /^0 notes on `bass` on the 16ths between the eighths; at least 3$/],
-    ["bassMissesOne", "one-bass", /^right in 48 of 64 bars; /],
-    ["kickMissesOne", "one-kick", /^right in 48 of 64 bars; /],
+    ["bassMissesOne", "one-bass", /^right in 3 of 4 bars; /],
+    ["kickMissesOne", "one-kick", /^right in 3 of 4 bars; /],
     ["hornsHeld", "horns", /holds a note; a stab is short/],
     ["hornsSilent", "horns", /^nothing plays in `horns` that you can hear/],
     ["hornsSparse", "horns", /^bars 1–2: 1 stab; at least 2 every 2 bars$/],
@@ -170,6 +170,18 @@ describe("RC1 on the real grader (capstone mode, RC1.S2, the real horns)", () =>
   test("the right function, the wrong result: the starter's bass `.late(1/8)` still meets the one", async () => {
     const r = await grade(W.bassLateEighth);
     expect((r.rubric ?? []).find((x) => x.ruleId === "one-bass")?.ok).toBe(true);
+  });
+  test("a drum on a pitched track cannot stand in for the bass or the horn answer", async () => {
+    const drumBass = await grade(rc1({ bass: 'bass: s("bd*16")' }));
+    expect(requiredFailing(drumBass)).toEqual(["syncopated-bass", "one-bass"]);
+    expect(detail(drumBass, "syncopated-bass")).toContain("pitch");
+    const drumStabs = await grade(rc1({ horns: 'horns: s("sd*8")' }));
+    expect(requiredFailing(drumStabs)).toEqual(["horns"]);
+    expect(detail(drumStabs, "horns")).toContain("short note or chord");
+    const phrase = await grade(
+      rc1({ horns: 'horns: note("[~ ~ ~ ~] [~ ~ c5 ~] [~ ~ ~ ~] [~ ~ ~ f5]").s("horns")' }),
+    );
+    expect(requiredFailing(phrase)).toEqual([]);
   });
   test("the e and the a at velocity .6, as loud as the and, are no ghost notes", async () => {
     const r = await grade(rc1({ hats: 'hats: s("hh*16").velocity("[1 .6 .6 .6]*4")' }));

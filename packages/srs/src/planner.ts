@@ -1,10 +1,11 @@
 // The daily warm-up planner of contracts §7.4 (order and constraints) and §7.9 (the return order).
 // Pure: the caller builds the `ReviewItem`s (one per due card, repair-queue family or blocked-intro set).
-import { GOVERNOR, PRIORITY_WEIGHTS, RETURN, REVIEW_DAY_MAX_SEC } from "./constants.ts";
+import { GOVERNOR, LEECH, PRIORITY_WEIGHTS, RETURN, REVIEW_DAY_MAX_SEC } from "./constants.ts";
+import { hash01 } from "./fsrs.ts";
 import { returnRank } from "./governor.ts";
 import type { GovernorConfig, PlanContext, PlannedItem, ReviewItem, WarmupPlan } from "./types.ts";
 
-/** Days a due item may wait before it is planned first, whatever its length (`planWarmup` step 0). */
+/** Days a due set may wait before it is planned first, whatever its length (`planWarmup` step 0). */
 export const URGENT_AFTER_DAYS = 2;
 /** Planning estimate of one listen-only block (15 to 20 s). */
 export const LISTEN_BLOCK_SEC = (GOVERNOR.listenBlockSec[0] + GOVERNOR.listenBlockSec[1]) / 2;
@@ -12,7 +13,7 @@ export const LISTEN_BLOCK_SEC = (GOVERNOR.listenBlockSec[0] + GOVERNOR.listenBlo
 const byId = (a: ReviewItem, b: ReviewItem) => (a.cardId < b.cardId ? -1 : a.cardId > b.cardId ? 1 : 0);
 const isFact = (it: ReviewItem) => it.cls === "fact";
 /** A set that counts toward "a listen block after every second perceptual set". */
-const isPerceptualSet = (it: ReviewItem) => !isFact(it) && it.perceptual;
+const isPerceptualSet = (it: ReviewItem) => !isFact(it) && !it.rehab && it.perceptual;
 
 /**
  * Warm-up priority of contracts §7.4: `2·(1 − R) + 1·blockedIntroPending + 0.5·linkedToNextLesson + 0.5·debt`,
@@ -50,6 +51,7 @@ function freshPriority(it: ReviewItem, today: number, cfg: Pick<GovernorConfig, 
 
 function kindOf(it: ReviewItem): PlannedItem["kind"] {
   if (it.repair) return "repair";
+  if (it.rehab) return "rehab";
   if (it.cls === "fact") return "fact-set";
   if (it.blockedIntroPending) return "blocked-intro";
   if (it.cls === "composite") return "composite-set";
@@ -62,6 +64,52 @@ interface Block {
   priority: number;
   domain: string;
   perceptual: boolean;
+}
+
+/** A staff ID sorts by letter, even across octaves. Mix only tied staff runs, after
+ * the budget and mini-set boundaries are fixed. The client saves this order as usual. */
+function mixStaffTies(cards: ReviewItem[], rank: (it: ReviewItem) => number, today: number): void {
+  const letter = (it: ReviewItem) => /^fact\.staff\.[^.]+\.([A-G])\d+$/.exec(it.cardId)?.[1];
+  const tie = (it: ReviewItem) => hash01(`facts:${today}:${it.cardId}`);
+  for (let end = 0; end < cards.length; ) {
+    const offset = end;
+    const first = cards[end++];
+    if (!first || !letter(first)) continue;
+    while (end < cards.length) {
+      const next = cards[end];
+      if (!next || !letter(next) || rank(next) !== rank(first)) break;
+      end++;
+    }
+    if (end - offset < 3) continue;
+    const group = cards.slice(offset, end);
+    const oneDeal = group.every((it) => it.fresh && it.dueDay === first.dueDay);
+    const letters = group.map(letter).join("");
+    if (oneDeal && new Set(letters).size === group.length) {
+      // Only a run of three or more gives two successive steps as a clue.
+      const stepwise = group.some((_, i) => i >= 2 && "ABCDEFG".includes(letters.slice(i - 2, i + 1)));
+      if (!stepwise) continue;
+      // Interleave the halves. In the usual four-note introduction no two
+      // neighbours in the alphabetic list are now neighbours in the exercise.
+      const upper = group.splice(Math.ceil(group.length / 2));
+      const mixed = group.flatMap((lo, k) => {
+        const hi = upper[k];
+        return hi ? [hi, lo] : [lo];
+      });
+      cards.splice(offset, mixed.length, ...mixed);
+      continue;
+    }
+    // On repeated or combined deals vary the order by learner day. Prefer a
+    // different letter when another octave of the same note would follow.
+    group.sort((a, b) => tie(a) - tie(b) || byId(a, b));
+    let previous: string | undefined;
+    for (let j = offset; j < end; j++) {
+      const different = group.findIndex((it) => letter(it) !== previous);
+      const [next] = group.splice(Math.max(0, different), 1);
+      if (!next) break;
+      cards[j] = next;
+      previous = letter(next);
+    }
+  }
 }
 
 /**
@@ -77,9 +125,10 @@ interface Block {
 export function planWarmup(due: readonly ReviewItem[], ctx: PlanContext, cfg: GovernorConfig): WarmupPlan {
   const budgetSec = ctx.budgetSec ?? cfg.budgetSec;
   const limit = budgetSec * cfg.planFraction;
+  const cap = { fact: cfg.factShare * limit, set: (1 - cfg.factShare) * limit };
   const today = ctx.today;
   const micLimit = cfg.quiet ? 0 : Math.max(0, cfg.maxMicSets - (ctx.micSetsUsed ?? 0));
-  const returning = ctx.gapDays >= RETURN.warmupGap;
+  const returning = ctx.gapDays >= RETURN.warmupGap && !ctx.continuingBacklog;
 
   // Production cards are paused in Quiet mode: not due, not planned, not overflow.
   const live = cfg.quiet ? due.filter((it) => !it.mic) : [...due];
@@ -95,38 +144,86 @@ export function planWarmup(due: readonly ReviewItem[], ctx: PlanContext, cfg: Go
   const chosen = new Set<ReviewItem>();
   const used = { fact: 0, set: 0 };
   let micUsed = 0;
+  let rehabUsed = 0;
   let perceptualSets = 0;
   const total = () => used.fact + used.set;
   /** Seconds an item adds, including the listen block its set would complete a pair for. */
   const cost = (it: ReviewItem): number =>
     it.sec + (isPerceptualSet(it) && (perceptualSets + 1) % 2 === 0 ? LISTEN_BLOCK_SEC : 0);
   const micOk = (it: ReviewItem) => isFact(it) || !it.mic || micUsed < micLimit;
+  const rehabOk = (it: ReviewItem) => !it.rehab || rehabUsed < LEECH.maxRehabPerWarmup;
   const take = (it: ReviewItem) => {
     used[isFact(it) ? "fact" : "set"] += cost(it);
     if (isPerceptualSet(it)) perceptualSets++;
     if (it.mic && !isFact(it)) micUsed++;
+    if (it.rehab) rehabUsed++;
     chosen.add(it);
   };
 
   // (0) A family's first set (decision 27: its first review is bounded in days), after a break too, then the
-  // most urgent item once it has waited two days, are planned before anything else, outside the class
+  // most urgent overdue set once it has waited two days, are planned before anything else, outside the class
   // shares: a long set (a progression dictation, a whole song form) otherwise never fits after the other
   // items and waits indefinitely.
   for (const it of ranked) {
-    if (it.firstSet && !it.fresh && micOk(it) && total() + cost(it) <= limit) take(it);
+    if (it.firstSet && !it.fresh && micOk(it) && rehabOk(it) && total() + cost(it) <= limit) take(it);
   }
-  const urgent = ranked.find((it) => !chosen.has(it) && !it.fresh && micOk(it)) ?? null;
-  if (urgent && !returning && today - urgent.dueDay >= URGENT_AFTER_DAYS && total() + cost(urgent) <= limit)
-    take(urgent);
+  if (!returning) {
+    // Search among eligible sets. A high-priority item due today must not hide a
+    // long set that has waited several days. Individual facts fit in the reserved
+    // mini-set share below, even when they outrank every set.
+    const overdue = ranked.filter(
+      (it) =>
+        !chosen.has(it) &&
+        !isFact(it) &&
+        today - it.dueDay >= URGENT_AFTER_DAYS &&
+        micOk(it) &&
+        rehabOk(it) &&
+        total() + cost(it) <= limit,
+    );
+    const urgent = overdue[0];
+    if (urgent) {
+      // A set longer than its whole class share (e.g. reading two bars on
+      // a short day) relies on this reservation. Break a close contest in
+      // its favour only on the same due date, within one day's aging gain.
+      // Only a familiar set strong enough to open the warm-up can yield.
+      const canYield =
+        urgent.recall >= GOVERNOR.anchorMinRecall &&
+        !urgent.repair &&
+        !urgent.blockedIntroPending &&
+        urgent.sec <= cap.set;
+      const long = canYield
+        ? overdue.find(
+            (it) =>
+              it.sec > cap.set &&
+              it.dueDay === urgent.dueDay &&
+              priority(urgent) - priority(it) < cfg.agingPerDay,
+          )
+        : undefined;
+      take(long ?? urgent);
+    }
+  }
 
   // (1) The opener: a sure win.
   let opener: ReviewItem | null = null;
   let anchor: ReviewItem | null = null;
   if (!ctx.continuation && offered.length > 0) {
+    // A reserved overdue set may itself be the surest opener. Its time and
+    // microphone slot have already been counted by step 0. Exclude Learning/
+    // Relearning or just-lapsed cards from opening as a "sure win".
     const byRecall = offered
-      .filter((it) => !it.fresh && !chosen.has(it))
+      .filter(
+        (it) =>
+          !it.fresh &&
+          !it.leech &&
+          !it.rehab &&
+          it.state !== 1 &&
+          it.state !== 3 &&
+          it.lastRatings?.at(-1) !== 1,
+      )
       .sort((a, b) => b.recall - a.recall || byId(a, b));
-    const best = byRecall.find((it) => total() + cost(it) <= limit && micOk(it)) ?? null;
+    const best =
+      byRecall.find((it) => chosen.has(it) || (total() + cost(it) <= limit && micOk(it) && rehabOk(it))) ??
+      null;
     const fallback = ctx.anchorFallback;
     const fallbackUsable =
       fallback !== null &&
@@ -135,7 +232,7 @@ export function planWarmup(due: readonly ReviewItem[], ctx: PlanContext, cfg: Go
     if (best && best.recall >= GOVERNOR.anchorMinRecall) opener = best;
     else if (fallbackUsable) anchor = fallback;
     else opener = best;
-    if (opener) take(opener);
+    if (opener && !chosen.has(opener)) take(opener);
     if (anchor) {
       used.set += anchor.sec;
       // A mic anchor is one of the day's mic sets (at most 2, contracts §7.4).
@@ -145,22 +242,29 @@ export function planWarmup(due: readonly ReviewItem[], ctx: PlanContext, cfg: Go
 
   // (2) The repair queue, ahead of everything else.
   for (const it of ranked) {
-    if (it.repair && !chosen.has(it) && micOk(it) && total() + cost(it) <= limit) take(it);
+    if (it.repair && !chosen.has(it) && micOk(it) && rehabOk(it) && total() + cost(it) <= limit) take(it);
   }
   // (3) By priority. Pass 1 keeps each class inside its share; pass 2 lets either use what is left.
-  const cap = { fact: cfg.factShare * limit, set: (1 - cfg.factShare) * limit };
   for (const it of ranked) {
     const k = isFact(it) ? "fact" : "set";
     const c = cost(it);
-    if (!chosen.has(it) && micOk(it) && total() + c <= limit && used[k] + c <= cap[k]) take(it);
+    if (!chosen.has(it) && micOk(it) && rehabOk(it) && total() + c <= limit && used[k] + c <= cap[k])
+      take(it);
   }
   for (const it of ranked) {
-    if (!chosen.has(it) && micOk(it) && total() + cost(it) <= limit) take(it);
+    if (!chosen.has(it) && micOk(it) && rehabOk(it) && total() + cost(it) <= limit) take(it);
   }
-  // Never an empty warm-up while something is offered.
-  if (chosen.size === 0 && anchor === null && !ctx.continuation) {
-    const first = ranked.find(micOk);
-    if (first) take(first);
+  // Never starve due items behind an unrated anchorFallback (or leave an empty warm-up) while something is offered.
+  if (chosen.size === 0 && !ctx.continuation) {
+    const first = ranked.find((it) => micOk(it) && rehabOk(it));
+    if (first) {
+      if (anchor && total() + cost(first) > limit) {
+        used.set -= anchor.sec;
+        if (anchor.mic) micUsed--;
+        anchor = null;
+      }
+      take(first);
+    }
   }
 
   // --- order for play ---
@@ -174,6 +278,9 @@ export function planWarmup(due: readonly ReviewItem[], ctx: PlanContext, cfg: Go
     const out: Block[] = [];
     for (let i = 0; i < facts.length; i += GOVERNOR.factSetMax) {
       const cards = facts.slice(i, i + GOVERNOR.factSetMax);
+      const opens = i === 0 && opener !== null && isFact(opener);
+      const rank = opens ? (it: ReviewItem) => it.recall : priority;
+      mixStaffTies(cards, rank, today);
       const head = cards[0];
       if (!head) continue;
       out.push({
@@ -221,18 +328,20 @@ export function planWarmup(due: readonly ReviewItem[], ctx: PlanContext, cfg: Go
   const repairs = sets.filter((it) => it.repair && it !== opener).map(setBlock);
   pool.push(...sets.filter((it) => !it.repair && it !== opener).map(setBlock), ...fBlocks);
 
-  const drain = (blocks: Block[]) => {
-    const rest = [...blocks].sort((a, b) => b.priority - a.priority);
-    while (rest.length > 0) {
-      const prev = sequence[sequence.length - 1];
-      let i = rest.findIndex((b) => !prev || b.domain !== prev.domain);
-      if (i < 0) i = 0;
-      const [next] = rest.splice(i, 1);
-      if (next) sequence.push(next);
-    }
-  };
-  drain(repairs);
-  drain(pool);
+  // Start repairs right after the opener, unless the opener itself
+  // is a repair. Keep later repairs first in priority, but allow another
+  // domain to separate two of them (e.g. rhythm, pitch, rhythm).
+  const rest = [...repairs, ...pool.sort((a, b) => b.priority - a.priority)];
+  let repairNext = repairs.length > 0 && !opener?.repair;
+  while (rest.length > 0) {
+    const prev = sequence.at(-1);
+    const i = rest.findIndex(
+      (b) => (!repairNext || b.planned.kind === "repair") && (!prev || b.domain !== prev.domain),
+    );
+    const [next] = rest.splice(Math.max(0, i), 1);
+    if (next) sequence.push(next);
+    repairNext = false;
+  }
 
   // A listen-only block after every second perceptual set.
   const items: PlannedItem[] = [];

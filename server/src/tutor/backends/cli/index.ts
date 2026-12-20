@@ -9,7 +9,15 @@ import { redactSecrets } from "../../errors.ts";
 import type { BackendTurn, Emit, StructuredTurn, TurnOutcome, TutorBackend } from "../../types.ts";
 import { createDetector, type Detector, type ExecFn, execWith } from "./detect.ts";
 import type { TurnRegistry } from "./mcp.ts";
-import { childEnv, DEFAULT_CWD, ensureCwd, type SpawnFn } from "./process.ts";
+import {
+  bunSpawn,
+  childEnv,
+  DEFAULT_CWD,
+  ensureCwd,
+  reapProcesses,
+  type SpawnFn,
+  trackSpawn,
+} from "./process.ts";
 import { newSessionId, planSession, renderPrompt, sessionRecord } from "./session.ts";
 import { runStructuredCli } from "./structured.ts";
 import { type CliRuntime, detailOf, runOnSession } from "./turn.ts";
@@ -63,9 +71,10 @@ export function createClaudeCliBackend(deps: ClaudeCliDeps): ClaudeCliBackend {
   const env = () => childEnv(deps.env ?? process.env);
   const log = (line: string) => deps.log?.(redactSecrets(line));
 
+  const { spawn: trackedSpawn, active } = trackSpawn(deps.spawn ?? bunSpawn);
   const rt: CliRuntime = {
     claudePath,
-    spawn: deps.spawn,
+    spawn: trackedSpawn,
     cwd,
     env,
     mcpUrl: () => (typeof deps.mcpUrl === "function" ? deps.mcpUrl() : deps.mcpUrl),
@@ -78,7 +87,7 @@ export function createClaudeCliBackend(deps: ClaudeCliDeps): ClaudeCliBackend {
     claudePath,
     cwd,
     env,
-    exec: deps.exec ?? execWith(deps.spawn),
+    exec: deps.exec ?? execWith(trackedSpawn),
   });
 
   async function runTurn(input: BackendTurn, emit: Emit, signal: AbortSignal): Promise<TurnOutcome> {
@@ -111,6 +120,7 @@ export function createClaudeCliBackend(deps: ClaudeCliDeps): ClaudeCliBackend {
     runTurn,
     runStructured: <T>(input: StructuredTurn<T>, signal: AbortSignal) =>
       runStructuredCli(rt, deps.structuredTimeoutMs ?? STRUCTURED_TIMEOUT_MS, input, signal),
+    dispose: () => reapProcesses(active),
     // No `warm`: the CLI caches its prefix by itself, with a one-hour TTL (spike S8).
   };
 }

@@ -376,7 +376,7 @@ export function renderUnit(u: UnitSpec): string {
       out.push(`| ${a.id} | ${a.kind} | ${a.skills.join(" ")} | ${cell(a.what)} |`);
     out.push("");
     out.push(
-      `**Recipe.** ${cp.recipe.items[0]}–${cp.recipe.items[1]} items, at least 2 per skill. Families: ${Object.entries(
+      `**Recipe.** ${cp.recipe.items[0]}–${cp.recipe.items[1]} items including the Make. Cover each available skill first, then aim for two items per skill within the limit. Families: ${Object.entries(
         cp.recipe.families,
       )
         .map(([s, f]) => `${s} → ${(f ?? []).map(code).join(", ")}`)

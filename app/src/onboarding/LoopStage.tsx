@@ -12,22 +12,26 @@ import type { OnboardingStep } from "@oak/api";
 import type { CodeRange } from "@oak/content-kit";
 import { type EvalOutcome, editorId } from "@oak/strudel";
 import { clsx } from "clsx";
-import { ArrowRight, Play } from "lucide-react";
+import { ArrowRight, AudioLines, Drum, Guitar, Piano, Play, Square } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { usePreview } from "../lib/use-preview.ts";
 import { Button } from "../ui/kit/Button.tsx";
-import { Chip, Kbd } from "../ui/kit/basics.tsx";
+import { Kbd } from "../ui/kit/basics.tsx";
 import { Callout } from "../ui/kit/Controls.tsx";
 import { PartActions, type PartBack, PartFrame, StatusSlot } from "../voice/parts/common.tsx";
 import { useWorkbenchServices, Workbench } from "../workbench/index.ts";
 import {
   BUILD_BARS,
+  ENTRANCES,
   editableRange,
+  endingPreview,
   isChanged,
   LAYERS,
-  type Layer,
+  LOOP_BPM,
   lineRanges,
   mutedAt,
   ONBOARDING_LOOP,
+  playerName,
   REACTIONS,
   readEdit,
   STARTER_VALUE,
@@ -50,6 +54,7 @@ const isMac = () => typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(n
  * loop region and metronome are off through `loopControls`).
  */
 const QUIET_CODE_CSS = `
+.onb-loop .cm-editor .cm-scroller { font-size: .825rem; }
 .onb-loop--edit .cm-content [style*="outline"] { outline: none !important; }
 .onb-loop--edit .oak-mark-target { outline: 2px solid var(--oak-accent) !important; outline-offset: 1px; border-radius: 2px; }
 `;
@@ -65,102 +70,173 @@ export interface LoopStageProps {
   back?: PartBack | null;
 }
 
-/** Bars of the build-up heard so far (0 before it starts); `null` while stopped. */
-function useBuildUp(active: boolean): { bar: number | null; playing: boolean; restart(): void } {
+/** Strudel schedules the entrances. This clock only reports the bar reaching the headphones. */
+function useBuildUp(active: boolean) {
   const { oak } = useWorkbenchServices();
   const [bar, setBar] = useState<number | null>(null);
+  const [heard, setHeard] = useState(false);
   const [playing, setPlaying] = useState(false);
-  const start = useRef<number | null>(null);
-  const lastMutes = useRef<string>("");
+  const [failed, setFailed] = useState(false);
   const [epoch, setEpoch] = useState(0);
 
   useEffect(() => {
     if (!active) return;
     let stopped = false;
     let iv: ReturnType<typeof setInterval> | null = null;
-    start.current = null;
-    lastMutes.current = "";
-    const apply = (muted: Layer[]) => {
-      const h = oak.editors.get(EDITOR_ID);
-      const key = muted.join(",");
-      if (!h || h.disposed || key === lastMutes.current) return;
-      // The learner touched the mute chips: the build-up is theirs now.
-      const cur = [...h.getMutes().muted].sort().join(",");
-      if (lastMutes.current !== "" && cur !== [...lastMutes.current.split(",")].sort().join(",")) return;
-      h.setMutes({ muted: new Set(muted), solo: null });
-      lastMutes.current = key;
-    };
+    setBar(null);
+    setHeard(false);
+    setPlaying(false);
+    setFailed(false);
     const run = async () => {
-      // Wait for the workbench's editor.
-      for (let i = 0; i < 100 && !oak.editors.get(EDITOR_ID); i++)
+      for (let i = 0; i < 100 && !stopped && !oak.editors.get(EDITOR_ID); i++)
         await new Promise((r) => setTimeout(r, 30));
-      const h = oak.editors.get(EDITOR_ID);
-      if (!h || stopped) return;
-      apply(mutedAt(0));
-      await oak.unlock();
-      if (!h.playing) await h.play();
       if (stopped) return;
-      start.current = Math.floor(oak.transport.audibleCycle() + 1e-6);
+      const h = oak.editors.get(EDITOR_ID);
+      if (!h || h.disposed || !(await oak.unlock())) {
+        if (!stopped) setFailed(true);
+        return;
+      }
+      if (stopped || h.disposed) return;
+      // Back from the edit: start a fresh build-up, even if the previous run was mid-bar or
+      // the box contained an unfinished edit that would fail to play in the read-only editor.
+      if (h.playing) h.stop();
+      if (h.getCode() !== ONBOARDING_LOOP) h.setCode(ONBOARDING_LOOP, { undoable: false });
+      h.setMutes({ ...h.getMutes(), enterAt: ENTRANCES });
+      const outcome = await h.play();
+      if (stopped) return;
+      if (!outcome.ok || !h.playing) {
+        setFailed(true);
+        return;
+      }
+      let heardPiano = false;
+      let lastCycle = 0;
       iv = setInterval(() => {
         if (h.disposed) return;
         setPlaying(h.playing);
-        if (!h.playing || start.current === null) return;
-        const b = Math.max(0, Math.floor(oak.transport.audibleCycle() - start.current));
-        setBar(b);
-        if (b <= BUILD_BARS) apply(mutedAt(b));
+        if (!h.playing) return;
+        // The pre-roll is negative. Counting it as a bar would light every entry one bar early.
+        const cycle = oak.transport.audibleCycle();
+        setBar(Math.max(0, Math.floor(cycle)));
+        // The roll shows the whole score. Only the live pattern respects
+        // the learner's mutes. Wait for a piano attack, even after unmuting
+        // in a rest, and keep the result if they later isolate another part.
+        if (!heardPiano && cycle >= BUILD_BARS && !h.getMutes().muted.has("mel")) {
+          const from = Math.max(BUILD_BARS, lastCycle, cycle - 1);
+          if (oak.transport.haps(from, cycle).some((note) => note.track === "mel")) {
+            heardPiano = true;
+            setHeard(true);
+          }
+        }
+        lastCycle = cycle;
       }, 80);
     };
-    void run();
+    void run().catch(() => {
+      if (!stopped) setFailed(true);
+    });
     return () => {
       stopped = true;
       if (iv) clearInterval(iv);
     };
   }, [active, oak, epoch]);
 
-  return {
-    bar,
-    playing,
-    restart: () => {
-      setBar(null);
-      setEpoch((e) => e + 1);
-    },
-  };
+  return { bar, heard, playing, failed, restart: () => setEpoch((e) => e + 1) };
 }
 
-function LayerRow({ bar }: { bar: number | null }) {
+const layerIcon = { drums: Drum, bass: Guitar, chords: Piano, mel: AudioLines };
+
+function LayerRow({
+  bar,
+  silenced,
+  playing,
+}: {
+  bar: number | null;
+  silenced: ReadonlySet<string>;
+  playing: boolean;
+}) {
   const muted = new Set(bar === null ? [] : mutedAt(bar));
   return (
-    <ul className="flex flex-wrap gap-2" aria-label="The four musicians" data-testid="layers">
+    <ul
+      className="grid grid-cols-2 gap-2 md:grid-cols-4"
+      aria-label="The four musicians"
+      data-testid="layers"
+    >
       {LAYERS.map((l) => {
-        const on = bar !== null && !muted.has(l.id);
+        const Icon = layerIcon[l.id];
+        const entered = bar !== null && !muted.has(l.id);
+        const on = entered && playing && !silenced.has(l.id);
+        const status = silenced.has(l.id)
+          ? "Muted"
+          : entered
+            ? playing
+              ? "Playing"
+              : "Paused"
+            : l.entersAtBar > BUILD_BARS
+              ? "Next pass"
+              : `Bar ${l.entersAtBar}`;
         return (
           <li
             key={l.id}
+            title={`You write ${l.tool} yourself from ${l.unlockLesson}`}
             data-layer={l.id}
             data-on={on ? "1" : "0"}
             className={clsx(
-              "flex items-center gap-2 rounded-card border px-3 py-1.5 text-sm transition-colors duration-200",
+              "flex flex-wrap items-center gap-2 rounded-control border px-3 py-2 text-sm transition-colors reduced:transition-none",
               on ? "border-accent/50 bg-lane-in" : "border-border bg-surface",
             )}
           >
-            <span
-              className={clsx("size-2 rounded-full", on ? "bg-accent" : "border border-text-3")}
-              aria-hidden
-            />
-            <span className="font-medium">{l.name}</span>
-            <span className="text-text-3">
-              {on ? "playing" : bar === null ? `enters in bar ${l.entersAtBar}` : `in bar ${l.entersAtBar}`}
-            </span>
-            <Chip
-              className="hidden xl:inline-flex"
-              title={`You write ${l.tool} yourself from ${l.unlockLesson}`}
-            >
-              you'll unlock this
-            </Chip>
+            <Icon className={clsx("size-4", on ? "text-accent" : "text-text-3")} aria-hidden />
+            <span className="font-medium">{playerName(l.id)}</span>
+            <span className={clsx("ml-auto tabular-nums", on ? "text-accent" : "text-text-2")}>{status}</span>
           </li>
         );
       })}
     </ul>
+  );
+}
+
+function CompareEndings({ value }: { value: number }) {
+  const { oak } = useWorkbenchServices();
+  const [solo, setSolo] = useState(false);
+  const { toggle, playing, loading, error } = usePreview();
+  const clip = (n: number, alone: boolean) => `ending-${n}-${alone ? "piano" : "band"}`;
+  const hear = (n: number, name: string, alone = solo) => {
+    const h = oak.editors.get(EDITOR_ID);
+    if (h?.playing) h.stop();
+    void toggle({ id: clip(n, alone), name, bpm: LOOP_BPM, bars: 2, code: endingPreview(n, alone) });
+  };
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-2">
+      {[STARTER_VALUE, value].map((n) => {
+        const active = playing === clip(n, solo);
+        const Icon = active ? Square : Play;
+        const name = `${n === STARTER_VALUE ? "Original" : "Yours"} · ${n}`;
+        return (
+          <Button
+            key={n}
+            size="sm"
+            onClick={() => hear(n, name)}
+            aria-pressed={active}
+            data-testid={`ending-${n}`}
+            icon={<Icon className="size-3.5" aria-hidden />}
+          >
+            {active ? (loading ? "Cancel" : "Stop") : name}
+          </Button>
+        );
+      })}
+      <Button
+        size="sm"
+        variant="ghost"
+        onClick={() => {
+          const n = playing === clip(STARTER_VALUE, solo) ? STARTER_VALUE : value;
+          setSolo(!solo);
+          hear(n, solo ? "Piano with the band" : "Piano alone", !solo);
+        }}
+      >
+        {solo ? "Bring back the band" : "Piano alone"}
+      </Button>
+      <span className="text-sm text-text-2">Hear bar 4 lead back to bar 1.</span>
+      {error && <span role="alert">{error}</span>}
+    </div>
   );
 }
 
@@ -172,11 +248,20 @@ export function LoopStage(props: LoopStageProps) {
   );
   const [ran, setRan] = useState<number | null>(firstEdit);
   const [runs, setRuns] = useState(0);
+  const [silenced, setSilenced] = useState<ReadonlySet<string>>(new Set());
   const [problem, setProblem] = useState<{ text: string; n: number } | null>(null);
   const build = useBuildUp(step === "loop");
-  const heard = build.bar !== null && build.bar >= BUILD_BARS;
+  const heard = build.heard;
   const propsRef = useRef(props);
   propsRef.current = props;
+  useEffect(() => {
+    if (step === "loop") {
+      setProblem(null);
+      setRan(null);
+    }
+  }, [step]);
+  // The tutor follows what is in this editor, even on a revisit after editing the sketch.
+  useEffect(() => props.onCode?.(code), [props.onCode, code]);
   const continueRef = useRef<HTMLButtonElement>(null);
   // The build-up has been heard: Continue opens and takes the focus, so Enter goes on (retry.md §6.5 item 6).
   useEffect(() => {
@@ -206,7 +291,7 @@ export function LoopStage(props: LoopStageProps) {
     const h = oak.editors.get(EDITOR_ID);
     if (!h || h.disposed) return;
     // From the edit on, the whole band plays: the build-up is over.
-    if (editMode === "edit") h.setMutes({ muted: new Set(), solo: null });
+    if (editMode === "edit") h.setMutes({ muted: h.getMutes().muted, solo: null });
     // The box on entering the edit: the Workbench redraws it after every change (`targetRegions`), but the
     // editable region is only set once the new mode reaches the editor.
     const f = requestAnimationFrame(() => {
@@ -247,7 +332,7 @@ export function LoopStage(props: LoopStageProps) {
   };
 
   const onEvaluated = (o: EvalOutcome) => {
-    if (step === "loop" || !o.ok) return;
+    if (step === "loop") return;
     const { text, value } = readEdit(o.code);
     if (value === null) {
       setProblem((p) => ({
@@ -259,10 +344,11 @@ export function LoopStage(props: LoopStageProps) {
       }));
       return;
     }
+    if (!o.ok) return;
     if (!isChanged(value) && ran === null) {
       setProblem((p) => ({
         n: (p?.n ?? 0) + 1,
-        text: `That's still ${STARTER_VALUE}, the number it started with. Try another one.`,
+        text: `That's still ${STARTER_VALUE}. Try 0 for a lower note or 7 for a higher one.`,
       }));
       return;
     }
@@ -286,7 +372,8 @@ export function LoopStage(props: LoopStageProps) {
   };
 
   const mod = isMac() ? "⌘" : "Ctrl";
-  const reaction = ran !== null ? REACTIONS[ran] : undefined;
+  const changedAgain = step === "react" && readEdit(code).value !== ran;
+  const reaction = ran !== null && !changedAgain ? REACTIONS[ran] : undefined;
   const lines = lineRanges(code);
 
   const workbench = (
@@ -308,10 +395,16 @@ export function LoopStage(props: LoopStageProps) {
         targetRegions={step !== "loop"}
         loopControls={false}
         transport="minimal"
+        playText
+        trackLabel={playerName}
+        onMutes={(m) => {
+          setSilenced(m.muted);
+          if (step === "loop") oak.editors.get(EDITOR_ID)?.setMutes({ ...m, enterAt: ENTRANCES });
+        }}
         readOnly={readOnly}
-        onChange={(c) => {
-          setCode(c);
-          props.onCode?.(c);
+        onChange={(next) => {
+          setProblem(null);
+          setCode(next);
         }}
         onEvaluated={onEvaluated}
       />
@@ -329,33 +422,59 @@ export function LoopStage(props: LoopStageProps) {
         title={loop ? "Your first loop" : edit ? "Change one number" : "What you changed"}
         instruction={
           loop ? (
-            "Listen: the four musicians come in one at a time."
+            "Tap with the drums. Listen for the low bass, then chords (notes played together), then the piano tune."
           ) : edit ? (
             <>
-              Change the boxed <span className="font-mono">4</span> to any number from 0 to 7, then run it.
+              In the piano line (<code>mel</code>), replace the boxed <code>4</code> with a number from 0 to
+              7. A smaller number plays a lower note.
             </>
+          ) : changedAgain ? (
+            "Play your new ending to keep it. Continue without playing to keep your last version."
+          ) : ran === STARTER_VALUE ? (
+            "You’re back at the original ending. Listen as the tune starts again."
           ) : (
-            "Listen to the fourth bar, then try another number or go on."
+            "Compare the endings. How does each one lead back to the first note?"
           )
         }
         lead={
           loop ? (
-            "This is code. Each line is a musician: drums, then bass, then chords, then the melody. You'll learn to write every one of them."
+            "Count 1, 2, 3, 4 for each bar. After four bars the loop starts again and the piano joins. The grid shows all four parts, even before you hear them."
           ) : edit ? (
             <>
-              It is the melody's last note, in the last line; you'll hear it in the fourth bar of every loop.
-              Run it with <Kbd>{mod}</Kbd> <Kbd>Enter</Kbd> in the code, or the button below.
+              <Button size="sm" variant="link" onClick={focusBox}>
+                Select the boxed number
+              </Button>{" "}
+              and type a new one. Choose Play my edit or press <Kbd>{mod}</Kbd> <Kbd>Enter</Kbd>. Listen for
+              the piano at the start of bar 4.
             </>
           ) : null
         }
       >
-        {loop ? <LayerRow bar={build.bar} /> : null}
+        {loop ? <LayerRow bar={build.bar} silenced={silenced} playing={build.playing} /> : null}
         {/* The result sits above the code: the roll is taller than the screen. */}
         <StatusSlot>
+          {silenced.has("mel") && (
+            <Callout title="The piano is muted" tone="attention">
+              Press Piano below the code to hear your last note in the band.
+            </Callout>
+          )}
+          {loop && build.failed && (
+            <Callout tone="attention" title="The loop didn’t start">
+              Check your audio output, then try again.
+            </Callout>
+          )}
+          {changedAgain && ran !== null && !problem && (
+            <Callout tone="info" title={`Your last ending used ${ran}`}>
+              <Button size="sm" onClick={() => void run()}>
+                Hear and keep the new ending
+              </Button>
+            </Callout>
+          )}
           {!loop && !edit && reaction && (
             <Callout tone="info" title={reaction.title}>
               <span data-testid="react-reaction">{reaction.body}</span>
               <span className="mt-1 block text-text-3">{reaction.listen}</span>
+              {ran !== null && ran !== STARTER_VALUE && <CompareEndings key={runs} value={ran} />}
             </Callout>
           )}
           {!loop && problem && <Callout tone="attention" title={problem.text} />}
@@ -370,9 +489,9 @@ export function LoopStage(props: LoopStageProps) {
             onContinue={null}
             testId="loop-actions"
             extra={
-              !build.playing && build.bar !== null ? (
+              build.failed || (!build.playing && build.bar !== null) ? (
                 <Button onClick={build.restart} icon={<Play aria-hidden className="size-4" />}>
-                  Hear it again
+                  {build.failed ? "Try again" : "Hear it again"}
                 </Button>
               ) : null
             }
@@ -381,12 +500,12 @@ export function LoopStage(props: LoopStageProps) {
                 ref={continueRef}
                 variant={heard ? "primary" : "secondary"}
                 disabled={!heard}
-                title={heard ? undefined : "Listening to the build-up…"}
+                title={heard ? undefined : "Waiting for the piano…"}
                 onClick={props.onContinue}
                 icon={heard ? <ArrowRight aria-hidden className="size-4" /> : undefined}
                 data-testid="loop-continue"
               >
-                {heard ? "Continue" : "Listening to the build-up…"}
+                {heard ? "Continue" : "Waiting for the piano…"}
               </Button>
             }
           />
@@ -407,7 +526,7 @@ export function LoopStage(props: LoopStageProps) {
             testId="edit-actions"
             action={
               <Button variant="primary" onClick={() => void run()} data-testid="edit-run">
-                Run it
+                Play my edit
               </Button>
             }
           />
@@ -424,7 +543,13 @@ export function LoopStage(props: LoopStageProps) {
             testId="react-actions"
             extra={
               <span className="text-sm text-text-3">
-                Change the number in the box and press <Kbd>{mod}</Kbd> <Kbd>Enter</Kbd>.
+                {changedAgain ? (
+                  <>
+                    Play the change with <Kbd>{mod}</Kbd> <Kbd>Enter</Kbd>.
+                  </>
+                ) : (
+                  "Try again selects the last note for another edit."
+                )}
               </span>
             }
           />

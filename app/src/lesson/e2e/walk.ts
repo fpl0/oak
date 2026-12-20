@@ -10,7 +10,7 @@
 // file is heard through, every other one is heard playing and moving, then skipped (listening never gates; see
 // `playUntilDone`). The Make is solved from its passing test and saved; the lesson must end complete on the server.
 import { type Locator, type Page, test as pwTest } from "@playwright/test";
-import { expect, setCode, snapshot, stepIs, submit, tryAgainIfShown } from "./support.ts";
+import { expect, playEarTarget, setCode, snapshot, stepIs, submit, tryAgainIfShown } from "./support.ts";
 import { api } from "./w3support.ts";
 
 /** The lesson file's shape as far as the walker reads it (content-kit types stay out of the e2e project). */
@@ -51,6 +51,7 @@ export interface PartLike {
 interface StepLike {
   id: string;
   kind: string;
+  earTrials?: number;
   graded?: boolean;
   optional?: boolean;
   /** U05.L08's second chance at the voicing gate: shown only while the gate is unmet. */
@@ -168,6 +169,33 @@ async function next(page: Page) {
   await c.click();
 }
 
+/** Continue a generated Ear set after the first graded question. A retry is still
+ * the same question. Read the new draw only after its number changes. */
+export async function finishEarQuestions(page: Page, step: StepLike) {
+  const total = step.earTrials;
+  if (!total || !step.exercise) throw Error(`Missing Ear set on ${step.id}`);
+  const progress = page.getByTestId("ear-progress");
+  await expect(progress).toHaveAttribute("data-total", String(total));
+  await expect(progress).toHaveAttribute("data-number", "1");
+  for (let n = 2; n <= total; n++) {
+    const advance = page.getByTestId("ear-next");
+    await expect(advance).toHaveAccessibleName("Next question");
+    await advance.click();
+    await expect(progress).toHaveAttribute("data-number", String(n));
+    await expect(page.getByTestId("step-feedback")).toHaveCount(0);
+    await playEarTarget(page);
+    const expected = await drawnAnswer(page);
+    const label = `${step.id} question ${n} of ${total}`;
+    expect(expected, label).not.toBeNull();
+    const how = await answerOrSubmit(page, step.exercise, { answer: expected });
+    expect(how, label).not.toBe("none");
+    if (how === "widget") await check(page);
+    await expectPass(page, label);
+  }
+  await expect(progress).toContainText("Set complete");
+  await expect(page.getByTestId("ear-next")).toHaveCount(0);
+}
+
 /**
  * The spec files whose Workbench listening item has been heard through already (one per file: the spec file is
  * `titlePath[0]`, also for the suites registered from w4walk.ts / w5walk.ts / chain.ts).
@@ -248,8 +276,14 @@ async function playUntilDone(
   if (skip) {
     if (kind === "run") await expect(cont, `${label}: a run never gates`).toHaveText(/Continue/);
     else await expect(cont, `${label}: listening never gates (Skip from the start)`).toHaveText(/Skip/);
-    const first = ((await counter.textContent()) ?? "").trim();
-    expect(first, `${label}: the bar counter`).toMatch(/^\d+\.\d+ \/ \d+$/);
+    // A tune with a pickup names it until the first downbeat. Observe a numbered beat and the one after it.
+    let first = "";
+    await expect
+      .poll(async () => (first = ((await counter.textContent()) ?? "").trim()), {
+        message: `${label}: the bar counter`,
+        timeout: 15_000,
+      })
+      .toMatch(/^\d+\.\d+ \/ \d+$/);
     await expect
       .poll(async () => ((await counter.textContent()) ?? "").trim(), {
         message: `${label}: the transport moves on from ${first}`,
@@ -293,7 +327,17 @@ async function answerQuestions(page: Page, part: PartLike, response: Record<stri
       | { choice?: string[]; number?: number; text?: string[] }
       | undefined;
     const box = page.locator(`[data-question="${i + 1}"]`);
-    if (q.q === "choice") {
+    if (q.q === "click-roll" || q.q === "click-staff") {
+      const click = response.click as { from: number; to: number };
+      const token = part.code?.starter?.slice(click.from, click.to);
+      if (!token || !/^[a-g][#b]?\d$/i.test(token)) throw Error("Pointing needs a named note");
+      const select = box.getByRole("combobox", { name: /select a note by keyboard/i });
+      const note = select.locator("option").filter({ hasText: new RegExp(`^${token} +·`, "i") });
+      await expect(note).toHaveCount(1);
+      const value = await note.getAttribute("value");
+      if (!value) throw Error("Note has no selection value");
+      await select.selectOption(value);
+    } else if (q.q === "choice") {
       const ids = new Set((q.options ?? []).map((o) => o.id));
       const pick = (r?.choice ?? []).find((c) => ids.has(c));
       if (pick) await box.locator(`[data-option="${pick}"]`).click();
@@ -368,7 +412,20 @@ async function singStep(page: Page, step: StepLike, o: WalkOptions) {
     if (ex.kind === "sing") {
       await expect(page.getByTestId("quiet-chip")).toBeVisible();
       const identify = page.getByTestId("sing-quiet-identify");
-      if ((await identify.count()) > 0) {
+      if (
+        ex.mode !== "sight" &&
+        !(await page.getByRole("button", { name: "Play the pair", exact: true }).isVisible())
+      ) {
+        const hear = page.getByTestId("hear-it");
+        await hear.click();
+        await expect(hear).toHaveAttribute("data-playing", "1");
+        await expect(hear).toHaveAttribute("data-playing", "0", { timeout: 60_000 });
+      }
+      if (await page.getByRole("button", { name: "Play the pair", exact: true }).isVisible()) {
+        await page.getByTestId("hear-it").click();
+        await page.getByRole("button", { name: "Same", exact: true }).click();
+        await expect(page.getByTestId("quiet-verdict")).toBeVisible();
+      } else if ((await identify.count()) > 0) {
         for (const d of ex.target?.degrees ?? []) await identify.locator(`[data-degree="${d}"]`).click();
         await page.getByTestId("quiet-check").click();
         await expect(page.getByTestId("quiet-verdict")).toContainText("That's the pattern");
@@ -482,6 +539,25 @@ export async function answerWidget(
   };
   const ui = part.answer?.ui;
   const step = scope;
+  if (part.kind === "parsons" && Array.isArray(response.order)) {
+    const placed = step.locator('[data-list="answer"] [data-block]');
+    const count = await placed.count();
+    for (let i = 0; i < count; i++) await placed.first().press("Backspace");
+    for (const id of response.order) {
+      const row = step.locator(`[data-list="pool"] [data-block="${id}"]`);
+      await row.press("Alt+ArrowRight");
+      await expect(placed.last()).toHaveAttribute("data-block", id);
+    }
+    return true;
+  }
+  if (part.kind === "code-fill" && response.blanks) {
+    // The U02 chromatic pattern numbers its editable gaps from one.
+    for (const [id, value] of Object.entries(response.blanks as Record<string, string>)) {
+      const input = step.getByRole("textbox", { name: `Blank ${id}`, exact: true });
+      await input.fill(value);
+    }
+    return true;
+  }
   if (typeof response.staff === "string") {
     // A note list on the staff, through the staff's typed alternative (keyboard and screen-reader users).
     const typed = step.locator('input[aria-label$="(as text)"]').first();
@@ -633,7 +709,7 @@ async function answerWave5(
   const has = async (sel: string) => (await step.locator(sel).count()) > 0;
   if (ui === "form") {
     const labels = a.sections ?? [];
-    if (!(await has('[data-form-block="0"]'))) return false;
+    if (!labels.length || (await step.locator("[data-form-block]").count()) !== labels.length) return false;
     for (const l of labels) if (!(await has(`[data-form-option="${l}"]`))) return false;
     for (const [i, l] of labels.entries()) {
       await step.locator(`[data-form-block="${i}"]`).first().click();
@@ -920,7 +996,7 @@ export async function walkLesson(page: Page, def: LessonLike, o: WalkOptions): P
       continue;
     }
     const codeKind =
-      ["code-modify", "code-make", "error-hunt", "compose-brief"].includes(ex.kind) ||
+      ["code-modify", "code-make", "error-hunt", "compose-brief", "transcribe-step"].includes(ex.kind) ||
       ((ex.kind === "dictation" || ex.kind === "staff-read") && ex.answer?.ui === "code");
     if (codeKind) {
       const leaks = answerLeaks(ex, null);
@@ -1000,6 +1076,7 @@ export async function walkLesson(page: Page, def: LessonLike, o: WalkOptions): P
       continue;
     }
     if (generator) {
+      if (step.earTrials) await playEarTarget(page);
       const expected = (await drawnAnswer(page)) as Record<string, unknown>;
       expect(expected, `${label}: a drawn trial`).not.toBeNull();
       if (mistakes) {
@@ -1009,6 +1086,7 @@ export async function walkLesson(page: Page, def: LessonLike, o: WalkOptions): P
       }
       if ((await answerOrSubmit(page, ex, { answer: expected })) === "widget") await check(page);
       await expectPass(page, label);
+      if (step.earTrials) await finishEarQuestions(page, step);
       await next(page);
       continue;
     }

@@ -41,7 +41,7 @@ const DEGREE_STEPS: Readonly<Record<string, number>> = {
 
 const NAMES = ["C", "D♭", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"];
 
-/** The triads a key calls its own, as `rootPc:quality` (`m`, `o`, or `` for major). */
+/** The triads a key calls its own, as `rootPc:quality` (`m`, `o`, `aug`, or `` for major). */
 function triadsOf(tonic: number, mode: string): Set<string> {
   const scale = (MODE_DEGREES[mode] ?? (MODE_DEGREES.major as readonly string[])).map(
     (d) => (tonic + (DEGREE_STEPS[d] ?? 0)) % 12,
@@ -56,7 +56,7 @@ function triadsOf(tonic: number, mode: string): Set<string> {
   scale.forEach((root, i) => {
     const third = ((scale[(i + 2) % 7] as number) - root + 12) % 12;
     const fifth = ((scale[(i + 4) % 7] as number) - root + 12) % 12;
-    out.add(`${root}:${fifth === 6 ? "o" : third === 3 ? "m" : ""}`);
+    out.add(`${root}:${fifth === 6 ? "o" : fifth === 8 ? "aug" : third === 3 ? "m" : ""}`);
   });
   // Minor as Oak teaches it: the major V (and its vii°) from the raised 7.
   if (mode === "minor" || mode === "harmonic minor" || mode === "melodic minor") {
@@ -67,8 +67,8 @@ function triadsOf(tonic: number, mode: string): Set<string> {
 }
 
 /** Chord symbols of every `chord("…")` in a snippet, as root pitch class and triad quality, in order. */
-export function chordsIn(code: string): { pc: number; quality: "" | "m" | "o"; symbol: string }[] {
-  const out: { pc: number; quality: "" | "m" | "o"; symbol: string }[] = [];
+export function chordsIn(code: string): { pc: number; quality: "" | "m" | "o" | "aug"; symbol: string }[] {
+  const out: { pc: number; quality: "" | "m" | "o" | "aug"; symbol: string }[] = [];
   for (const m of code.matchAll(/\bchord\(\s*["'`]([^"'`]*)["'`]/g)) {
     for (const raw of (m[1] as string).replace(/[<>[\]{},~]/g, " ").split(/\s+/)) {
       const sym = raw.replace(/[!@*]\d+(?:\.\d+)?$/, "");
@@ -76,7 +76,13 @@ export function chordsIn(code: string): { pc: number; quality: "" | "m" | "o"; s
       const pc = p ? tonicPcOf(p[1]) : null;
       if (!p || pc === null) continue;
       const rest = (p[2] as string).replace(/\/[A-G][#b]?$/, "");
-      const quality = /^(?:o|dim|m7b5|h)/.test(rest) ? "o" : /^m(?!aj)/.test(rest) ? "m" : "";
+      const quality = /^(?:o|dim|m7b5|h)/.test(rest)
+        ? "o"
+        : /aug|\+/.test(rest)
+          ? "aug"
+          : /^m(?!aj)/.test(rest)
+            ? "m"
+            : "";
       out.push({ pc, quality, symbol: sym });
     }
   }
@@ -315,7 +321,7 @@ export const HARMONY_TERMS: readonly TermRule[] = [
     "keys a major 3rd apart, each reached by its own V7",
   ),
   t(/\bcontrafacts?\b/i, "term.contrafact", "a new tune over borrowed chords"),
-  t(/\brhythm[\s-]+changes\b/i, "term.rhythm-changes", "the 32-bar chords of I Got Rhythm"),
+  t(/\brhythm[\s-]+changes\b/i, "term.rhythm-changes", "the 32-bar AABA jazz form"),
   t(/\bjazz[\s-]+blues\b/i, "term.jazz-blues", "the 12-bar blues with ii–Vs"),
   t(/\bwalking[\s-]+bass(?:[\s-]?lines?)?\b/i, "term.walking-bass", "a bass note on every beat"),
   t(/\bcharleston\b/i, "term.charleston", "beat 1 and the 'and' of 2"),

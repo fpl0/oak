@@ -6,7 +6,7 @@ import type { CodeRange } from "@oak/content-kit";
 import type { AbcResult } from "@oak/notation";
 import { overlaps } from "./code-roles.ts";
 
-export type HighlightSource = "clock" | "code" | "roll" | "staff" | "keyboard" | "feedback";
+export type HighlightSource = "clock" | "code" | "roll" | "staff" | "keyboard" | "feedback" | "scale-guide";
 
 export interface Focus {
   events: readonly string[];

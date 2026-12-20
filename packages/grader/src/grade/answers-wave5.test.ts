@@ -107,6 +107,25 @@ describe("the bar grid: bar by bar, by degree and quality", () => {
     expect(texts(r.diagnostics)).toEqual(["Bar 2: Am, not A. Right root, but this bar is a minor triad."]);
     const blues: AnswerUi = { ui: "bar-grid", bars: 2, perRow: 4, entry: "symbol", qualities: ["7"] };
     expect(gradeAnswer(blues, { text: ["Bb7", "Eb7"] }, { text: ["A#7", "D#7"] }).score).toBe(1);
+    // Human-readable quality phrases for dim7 and extended/altered chord qualities (never raw codes like "dim7" or "7alt").
+    const extGrid: AnswerUi = {
+      ui: "bar-grid",
+      bars: 4,
+      perRow: 4,
+      entry: "symbol",
+      qualities: ["dim7", "m9", "7b9", "7alt"],
+    };
+    const ext = gradeAnswer(
+      extGrid,
+      { text: ["Bo7", "Dm9", "G7b9", "G7alt"] },
+      { text: ["B7", "Dm7", "G7", "G7"] },
+    );
+    expect(texts(ext.diagnostics)).toEqual([
+      "Bar 1: B°7, not B7. Right root, but this bar is a diminished seventh.",
+      "Bar 2: Dm9, not Dm7. Right root, but this bar is a minor ninth.",
+      "Bar 3: G7♭9, not G7. Right root, but this bar is a dominant seventh flat nine.",
+      "Bar 4: G7alt, not G7. Right root, but this bar is an altered dominant.",
+    ]);
   });
 });
 

@@ -91,7 +91,8 @@ const s4 = (keysLine: string, claveLine = CLAVE) => code(claveLine, BELL, keysLi
 const S4_SOLUTION = s4(keys(MONTUNO));
 const FACES: RubricRule = {
   id: "keys-face-the-clave",
-  label: "In every two bars, at least 4 piano chords land with a rimshot, more than land between them",
+  label:
+    "In every two bars, at least 4 piano chords land with a rimshot, more than with the clave turned round",
   required: true,
   skills: ["R18"],
   rule: "custom",
@@ -158,12 +159,12 @@ const make = (...lines: string[]) => code(...lines);
 const MAKE_FACES: RubricRule = {
   id: "montuno-faces-the-clave",
   label:
-    "In every two bars the piano's two bars differ, and at least 3 of its chords land with a clave hit, more than land between them",
+    "Bass and piano in both bars, with different piano rhythms and at least three pairs or chords facing the clave",
   required: true,
   skills: ["R18"],
   rule: "custom",
   fn: "clave-aligned",
-  params: { track: "keys", clave: "perc", min: 3 },
+  params: { track: "keys", clave: "perc", min: 3, voice: "montuno" },
 };
 /**
  * The hand drums (`conga` and `bongo`, unlocked here; sound pack v4): the conga on beat 2 and on beat 4 and its "and",
@@ -191,7 +192,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "R3.L04",
-  version: 4,
+  version: 7,
   title: "Montuno & Tumbao Layering",
   objective: "I can layer a montuno and a tumbao on the clave.",
   key: { tonic: "C", mode: "major" },
@@ -216,13 +217,15 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "a-son-band",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen to the whole son band, then its clave and cowbell alone, then the band again. When the bass and the piano come back, notice whether the groove sits on the beat or leans ahead, and where the bass lands against beat 1.",
+          "Listen for the bass against the cowbell. When only the bell and rimshot remain, imagine the bass part. Can you come back in with it?",
         skills: [{ skill: "R18", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Keep the bell’s quarter notes going. Sing the two bass attacks against them. Which one arrives just before the next chord?",
         items: [
           {
             code: HOOK,
@@ -535,11 +538,11 @@ export default defineLesson({
         kind: "code-make",
         id: "your-son",
         // v2 (unit songs): the checklist gains the congas or bongos, the sounds this lesson unlocks (not required).
-        version: 2,
+        version: 3,
         role: "practice",
         title: "Son montuno",
         prompt:
-          "Write the piano and the bass for your song's vamp, over the clave 3-2 and Oak's drums. Give the piano a two-bar figure that faces the clave, C in bar 1 and G7 in bar 2, its two bars different. Also on the checklist: a tumbao bass, the cowbell on all four beats, and congas or bongos.",
+          "Write a piano figure and bass over the clave. Play both in each bar. In every two bars give the piano two different rhythms and land at least three pairs or chords with clave hits, more than with its bars swapped. Try C then G7. A tumbao bass is optional.",
         skills: [
           { skill: "R18", w: 0.6 },
           { skill: "B04", w: 0.4 },
@@ -577,8 +580,7 @@ export default defineLesson({
           },
           WITH_HAND_DRUMS,
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{label}: not yet. {detail}." },
         hints: ladder(
           "The starter's piano plays the same thing on every beat of both bars. Give its two bars different rhythms.",
           "Write the piano's two bars apart inside `< >`, and give the bar under the clave's three hits most of its chords on those hits.",
@@ -658,6 +660,20 @@ export default defineLesson({
           {
             name: "the montuno, silent: .gain(0)",
             response: { code: make(CLAVE, BELL, bass(TUMBAO), keys(MONTUNO, ".gain(0)")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "a lone note at each piano attack",
+            response: {
+              code: make(CLAVE, BELL, bass(ROOTS), keys("<[c4 ~ ~ e4 ~ ~ g4 ~] [~ ~ b3 ~ f4 ~ ~ ~]>")),
+            },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "a piano part without the bass",
+            response: { code: make(CLAVE, BELL, keys(MONTUNO)) },
             expect: "fail",
             feedback: ["rubric.unmet"],
           },

@@ -282,4 +282,44 @@ describe("createSrs", () => {
     expect(t90[1]).toBeGreaterThanOrEqual(21);
     expect(c.stability).not.toBeCloseTo(t90[2] as number, 0); // FSRS-7 stability is not the 90% interval
   });
+
+  test("non-finite options or corrupted card fields never throw Invalid Date or propagate NaN", async () => {
+    const srs = await createSrs({ fuzz: Number.NaN });
+    const c0 = srs.createCard("family", "fam.nan.guard", T0);
+    const r1 = srs.review(c0, good, T0, {
+      minIntervalDays: Number.NaN,
+      maxIntervalDays: Number.POSITIVE_INFINITY,
+      pickDay: () => Number.NaN,
+    });
+    expect(Number.isFinite(r1.card.scheduledDays)).toBe(true);
+    expect(Number.isFinite(Date.parse(r1.card.dueAt))).toBe(true);
+
+    // Corrupted card stability / lastReviewAt never yields NaN retrievability.
+    expect(srs.retrievability({ ...r1.card, stability: Number.NaN }, plus(T0, 1))).toBe(0);
+    expect(srs.retrievability({ ...r1.card, stability: Number.POSITIVE_INFINITY }, plus(T0, 1))).toBe(0);
+    expect(
+      srs.retrievability({ ...r1.card, lastReviewAt: "not-a-date" }, plus(T0, 1)),
+    ).toBeGreaterThanOrEqual(0);
+    expect(Number.isFinite(srs.retrievability({ ...r1.card, lastReviewAt: "not-a-date" }, plus(T0, 1)))).toBe(
+      true,
+    );
+
+    // Invalid Date inputs and corrupted date/stability fields never throw RangeError or yield NaN.
+    const invalid = new Date("not-a-date");
+    const created = srs.createCard("family", "fam.invalid.date", invalid);
+    expect(Number.isFinite(Date.parse(created.dueAt))).toBe(true);
+    expect(srs.isDue(created, invalid)).toBe(false);
+    expect(srs.isDue({ ...r1.card, dueAt: "not-a-date" }, T0)).toBe(false);
+
+    const reviewedInvalid = srs.review(r1.card, good, invalid);
+    expect(Number.isFinite(Date.parse(reviewedInvalid.card.dueAt))).toBe(true);
+    expect(Number.isFinite(reviewedInvalid.card.scheduledDays)).toBe(true);
+    const previewInvalid = srs.preview(r1.card, invalid);
+    expect(Number.isFinite(Date.parse(previewInvalid[3].dueAt))).toBe(true);
+
+    const corruptedDates: Card = { ...r1.card, dueAt: "bad", lastReviewAt: "bad" };
+    expect(Number.isFinite(Date.parse(srs.rate(corruptedDates, 3, T0).card.dueAt))).toBe(true);
+    expect(srs.intervalAt(corruptedDates, 0.9)).toBe(0);
+    expect(srs.intervalAt({ ...r1.card, stability: Number.NaN }, 0.9)).toBe(0);
+  });
 });

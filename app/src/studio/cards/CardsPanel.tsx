@@ -43,7 +43,7 @@ export function useCompletedLessons(): ReadonlySet<string> {
 function useRunFacts(o: {
   code: string | null;
   enabled: boolean;
-  sketchId: string;
+  loopBars: number;
   meter: EditorSlotProps["meter"];
   keySpec: EditorSlotProps["keySpec"];
 }): { code: string; facts: CardFacts } | null {
@@ -51,11 +51,11 @@ function useRunFacts(o: {
   const content = useContent();
   const toolbox = content.data?.toolbox;
   const [read, setRead] = useState<{ code: string; facts: CardFacts } | null>(null);
-  const { code, enabled, sketchId, meter, keySpec } = o;
+  const { code, enabled, loopBars, meter, keySpec } = o;
   useEffect(() => {
     if (!enabled || code === null || deck === null) return;
     const ac = new AbortController();
-    const bars = barsToRead(code, readLength(sketchId) ?? 4);
+    const bars = barsToRead(code, loopBars);
     void readPiece(code, { meter, key: keySpec, bars }, ac.signal).then((piece) => {
       if (ac.signal.aborted || piece === null) return;
       try {
@@ -72,11 +72,11 @@ function useRunFacts(o: {
       }
     });
     return () => ac.abort();
-  }, [code, enabled, sketchId, meter, keySpec, deck, toolbox]);
+  }, [code, enabled, loopBars, meter, keySpec, deck, toolbox]);
   return read !== null && read.code === code ? read : null;
 }
 
-export function CardsPanel({ sketch, lastRunCode, jam, meter, keySpec }: EditorSlotProps) {
+export function CardsPanel({ sketch, lastRunCode, jam, meter, keySpec, loopBars }: EditorSlotProps) {
   const deck = cardDeck();
   const patch = useSketchPatch();
   const completed = useCompletedLessons();
@@ -84,7 +84,7 @@ export function CardsPanel({ sketch, lastRunCode, jam, meter, keySpec }: EditorS
   const run = useRunFacts({
     code: lastRunCode,
     enabled: !jam && drawn.length > 0,
-    sketchId: sketch.id,
+    loopBars: loopBars ?? readLength(sketch.id) ?? 4,
     meter,
     keySpec,
   });
@@ -177,7 +177,7 @@ export function CardsPanel({ sketch, lastRunCode, jam, meter, keySpec }: EditorS
           onClick={() => draw(false)}
           data-testid="card-draw"
         >
-          {CARD_WORDS.draw}
+          {drawn.length > 0 ? CARD_WORDS.add : CARD_WORDS.draw}
         </Button>
         {drawn.length > 0 ? (
           <Button
@@ -187,7 +187,7 @@ export function CardsPanel({ sketch, lastRunCode, jam, meter, keySpec }: EditorS
             onClick={() => draw(true)}
             data-testid="card-another"
           >
-            {CARD_WORDS.another}
+            {drawn.length > 1 ? CARD_WORDS.swapLast : CARD_WORDS.swap}
           </Button>
         ) : null}
       </div>

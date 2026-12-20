@@ -44,10 +44,10 @@ const HATS = hats("~ hh ~ hh");
 /** The trio's backing in C: a bass in two (root and 5th) and Rhodes comping on the Charleston. */
 const BASS = 'bass: note("<[d2 a1] [g1 d2] [c2 g1] [c2 e2]>").s("upright")';
 const COMP =
-  'chords: chord("<Dm7 G7 C^7 C^7>").dict("lefthand").voicing().struct("x ~ ~ x ~ ~ ~ ~").swingBy(1/3, 4).s("rhodes").gain(.6)';
-/** A vibes line over the backing: F A C | D F | E G B G | E (every note on a beat is in its chord). */
+  'chords: chord("<Dm7 G7 C^7 C^7>").dict("lefthand").anchor("e4").voicing().struct("x ~ ~ x ~ ~ ~ ~").swingBy(1/3, 4).s("rhodes").gain(.6)';
+/** A vibes line over the backing: A C A | G B | E G B G | E, with swung off-beat eighths (every beat note is in its chord). */
 const VIBES =
-  'mel: n("<[3 ~ 5 0] [1 ~ 3 ~] [2 4 6 4] [2 ~ ~ ~]>").scale("C4:major").swingBy(1/3, 4).s("vibes")';
+  'mel: n("<[5 [~ 7] 5 ~] [4 [~ 6] ~ ~] [2 [4 6] 4 ~] [2 ~ ~ ~]>").scale("C4:major").swingBy(1/3, 4).s("vibes")';
 
 const TRIO = code(RIDE, HATS, BASS, COMP, VIBES);
 const TRIO_QUARTERS = code(ride(QUARTERS, ""), HATS, BASS, COMP, VIBES);
@@ -106,9 +106,10 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "J1.L01",
-  version: 3,
+  version: 5,
   title: "Swing Feel & the Ride",
-  objective: "I can play a swing ride pattern with the hi-hat on 2 and 4, and make a trio swing.",
+  objective:
+    "I can play a swing ride pattern with the hi-hat on 2 and 4, and make a jazz rhythm section swing.",
   key: { tonic: "C", mode: "major" },
   meter: "4/4",
   bpm: BPM,
@@ -122,17 +123,19 @@ export default defineLesson({
     {
       id: "S1",
       kind: "listen",
-      title: "Two trios",
+      title: "Swung and straight",
       minutes: 0.5,
       ui: { panels: ROLL, rollLabels: "none", band: false },
       example: { id: "trio", code: TRIO, bars: 4 },
       exercise: {
         kind: "listen",
         id: "two-trios",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen to the cymbal on top, the ringing sound above the trio, in both takes. Notice which take rolls forward and which only keeps count, and listen for what the cymbal plays between the beats.",
+          "Keep four steady beats with one hand. In which take does the ride slip extra taps between them?",
+        recallCue:
+          "Tap one bar of the busier ride from memory. Which beats had a second tap, and how late was it?",
         skills: [{ skill: "R13", w: 1 }],
         hints: null,
         tests: [],
@@ -140,7 +143,7 @@ export default defineLesson({
           { code: TRIO, caption: "The cymbal as a swing drummer plays it.", bars: 4 },
           {
             code: TRIO_QUARTERS,
-            caption: "The same trio. The cymbal plays the four beats and nothing else.",
+            caption: "The same quartet. The cymbal plays the four beats and nothing else.",
             bars: 4,
           },
         ],
@@ -341,7 +344,7 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Tap with the hi-hat, the short closed “chick” under the cymbal: once on beat 2 and once on beat 4 of every bar, as a jazz audience snaps. The trio plays four bars, so eight taps in all. Done when your taps land with the hi-hat.",
+          "Tap with the hi-hat, the short closed “chick” under the cymbal: once on beat 2 and once on beat 4 of every bar, as a jazz audience snaps. The quartet plays four bars, so eight taps in all. Done when your taps land with the hi-hat.",
         skills: [{ skill: "R13", w: 1 }],
         hints: ladder(
           "Listen past the cymbal for the hi-hat's short “chick”. It sounds on two of the four beats in every bar. Which two?",
@@ -484,8 +487,6 @@ export default defineLesson({
             max: 180,
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
         hints: ladder(
           "Start with the cymbal line: it needs the ride pattern from earlier in this lesson, with its swing call.",
           "Four beats, with a second, shorter hit inside beats 2 and 4, and the swing call on that line.",

@@ -54,17 +54,25 @@ const unmet = (r: GradeResult): string[] =>
 const T = (bpm: number) => `setcpm(${bpm}/4)\n\n`;
 const deg = (key: string) => `${T(92)}mel: n("<[0 2 1 4] [3 2 0 ~]>").scale("${key}").s("piano")`;
 
-describe("U03.L05 S8: a second key, not one key named twice", () => {
-  test("`<C4:major!2 C4:major!2>` fails, and says the tune stays in C", async () => {
+describe("U03.L05 S8 follows the band's two bars in C and two in F", () => {
+  test("staying in C directs the learner to the first bar that needs F", async () => {
     const r = await grade(L05, "S8", deg("<C4:major!2 C4:major!2>"));
     expect(r.status).toBe("fail");
-    expect(unmet(r).join("\n")).toContain("the tune stays in C major: every `.scale()` names the same key");
+    expect(unmet(r).join("\n")).toContain("Set bar 3 to F major in the `.scale()` pattern on `mel`");
   });
   test("the same key an octave lower is still one key", async () => {
     expect((await grade(L05, "S8", deg("<C4:major!2 C3:major!2>"))).status).toBe("fail");
   });
-  test("right answers pass", async () => {
-    for (const key of ["<C4:major!2 F4:major!2>", "<C4:major!2 G3:major!2>", "<D4:major E4:major>"])
+  test("two other keys and moving to F a bar early both miss the plan", async () => {
+    for (const key of ["<C4:major!2 G3:major!2>", "<D4:major E4:major>", "<C4:major F4:major>"])
+      expect((await grade(L05, "S8", deg(key))).status).toBe("fail");
+  });
+  test("a written-out plan, repeat marks and a lower octave all work", async () => {
+    for (const key of [
+      "<C4:major!2 F4:major!2>",
+      "<C4:major!2 F3:major!2>",
+      "<C4:major C4:major F4:major F4:major>",
+    ])
       expect((await grade(L05, "S8", deg(key))).status).toBe("pass");
   });
 });

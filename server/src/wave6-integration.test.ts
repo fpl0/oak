@@ -140,37 +140,16 @@ describe("the course map and Today's alternatives", () => {
 });
 
 describe("Transcribe's Wave 6 givens", () => {
-  test("the own-audio checklist's form row is self-reported evidence for the form skills, once sections are taught", async () => {
-    const content = await real();
-    const formSkills = new Set(
-      (content.families.find((f) => f.id === "fam.frm.sections")?.skills ?? []).map(
-        (s) => s.skill.split("/")[0] as string,
-      ),
-    );
-    expect(formSkills.size).toBeGreaterThan(0);
+  test("self-reporting section boundaries counts for F01 only, once phrase structure has been taught", async () => {
     expect(OWN_AUDIO_FORM_ROW.id).toBe("form");
     const formEvidence = async (h: Harness, own: string) => {
       await ok(h, "PATCH", `/api/transcriptions/${own}`, { checklist: { [OWN_AUDIO_FORM_ROW.id]: 2 } });
       return h.server.deps.repos.mastery.allEvidence().filter((e) => e.sourceId === `${own}/form`);
     };
-    // At U07 the sections are not taught yet (U09): the row is kept, it is no evidence.
-    let h = await seeded("own-audio project");
-    try {
-      const own = (await ok<{ items: Transcription[] }>(h, "GET", "/api/transcriptions")).items.find(
-        (t) => t.sourceKind === "own-audio",
-      ) as Transcription;
-      expect(await formEvidence(h, own.id)).toEqual([]);
-      const t = h.server.deps.repos.transcriptions.get(own.id);
-      expect(t?.checklist.form).toBe(2);
-    } finally {
-      await h.close();
-    }
-    // After U13.CP (full arrangements are the next step): evidence at 0.3 for the form skills only.
-    h = await seeded("tracks open (after U13.CP)");
-    try {
+    const newRecording = async (h: Harness) => {
       const lib = h.server.deps.services.library;
       const audio = lib.uploadAudio("my-song.wav", makeWav(8000, 2, 196), "audio/wav");
-      const own = await lib.createTranscription({
+      return lib.createTranscription({
         sourceKind: "own-audio",
         audioId: audio.id,
         songId: null,
@@ -179,9 +158,34 @@ describe("Transcribe's Wave 6 givens", () => {
         ladderLevel: null,
         templateId: null,
       });
-      const ev = await formEvidence(h, own.id);
-      expect(ev.length).toBeGreaterThan(0);
-      expect(ev.every((e) => formSkills.has(e.skillId) && e.weight === 0.3 && e.score === 1)).toBe(true);
+    };
+    let h = await seeded("after U06.L05");
+    try {
+      const own = await newRecording(h);
+      expect(await formEvidence(h, own.id)).toEqual([]);
+      expect(h.server.deps.repos.transcriptions.get(own.id)?.checklist.form).toBe(2);
+    } finally {
+      await h.close();
+    }
+    // U07.L06 introduces phrase and section boundaries. The later
+    // verse/chorus and AABA lessons are not evidence for this checklist.
+    h = await seeded("own-audio project");
+    try {
+      const own = (await ok<{ items: Transcription[] }>(h, "GET", "/api/transcriptions")).items.find(
+        (t) => t.sourceKind === "own-audio",
+      ) as Transcription;
+      expect(await formEvidence(h, own.id)).toEqual([
+        expect.objectContaining({ skillId: "F01", weight: 0.3, score: 1 }),
+      ]);
+    } finally {
+      await h.close();
+    }
+    h = await seeded("tracks open (after U13.CP)");
+    try {
+      const own = await newRecording(h);
+      expect(await formEvidence(h, own.id)).toEqual([
+        expect.objectContaining({ skillId: "F01", weight: 0.3, score: 1 }),
+      ]);
     } finally {
       await h.close();
     }

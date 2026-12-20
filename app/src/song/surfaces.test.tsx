@@ -47,11 +47,19 @@ const {
   songReleaseOfVersion,
   songLessonOf,
   songReleaseRenderRequest,
+  snapshotBand,
   todayAdds,
 } = await import("./surfaces-model.ts");
 const { TEST_SONG, testDetail, testTake } = await import("./test-song.ts");
 
-import type { SessionPlan, TakeStep, UnitSongDetail, UnitSongSnapshot, UnitSongSummary } from "@oak/api";
+import type {
+  LessonDef,
+  SessionPlan,
+  TakeStep,
+  UnitSongDetail,
+  UnitSongSnapshot,
+  UnitSongSummary,
+} from "@oak/api";
 
 const KICK_SNARE = 'setcpm(96/4)\n\ndrums: s("bd sd bd sd")';
 const L01 = testTake(1, "U01.L01", KICK_SNARE, ["kick@verse", "snare@verse"], {
@@ -73,7 +81,7 @@ let answer: (s: Sent) => unknown = () => ({});
 let container: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 /** The query client of the last `render`. */
-let client: QueryClient;
+let client: InstanceType<typeof QueryClient>;
 
 function json(data: unknown, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json" } });
@@ -114,7 +122,8 @@ async function render(node: ReactNode, seed: { detail?: UnitSongDetail | null; t
     defaultOptions: { queries: { retry: false, staleTime: Number.POSITIVE_INFINITY } },
   });
   client = qc;
-  if (seed.detail) qc.setQueryData(apiKey("songs.get", { params: { unitId: "U01" } }), seed.detail);
+  if (seed.detail)
+    qc.setQueryData(apiKey("songs.get", { params: { unitId: seed.detail.unitId } }), seed.detail);
   qc.setQueryData(apiKey("terms.introduced"), {
     items: (seed.terms ?? []).map((termId) => ({
       termId,
@@ -176,12 +185,12 @@ describe("song surfaces", () => {
     const heads = all("[data-section]");
     expect(heads.map((h) => h.dataset.section)).toEqual(["intro", "verse", "stop", "chorus1", "chorus2"]);
     expect(heads.map((h) => Number(h.dataset.bars))).toEqual([4, 8, 1, 8, 8]);
-    // One column per section after the row names' column, as wide as its bars, never under 14px (the one-bar stop).
+    // One column per section after the row names' column, as wide as its bars, never under 56px in full mode.
     const spans = heads.map((h) => h.getAttribute("style") ?? "");
     expect(spans[0]).toContain("grid-column: 2;");
     expect(spans[2]).toContain("grid-column: 4;");
     expect(one("[data-section] ~ *").parentElement?.getAttribute("style")).toContain(
-      "minmax(14px, 4fr) minmax(14px, 8fr) minmax(14px, 1fr) minmax(14px, 8fr) minmax(14px, 8fr)",
+      "minmax(56px, 4fr) minmax(56px, 8fr) minmax(56px, 1fr) minmax(56px, 8fr) minmax(56px, 8fr)",
     );
     // Every header shows at least its letter (shared decision 4): none is left blank, the one-bar stop included.
     expect(heads.map((h) => h.textContent)).toEqual(["A", "B", "C", "D", "D"]);
@@ -201,7 +210,7 @@ describe("song surfaces", () => {
     expect(cell("bass@verse").className).toContain("oak-song-oak");
     // The summary says the same in words.
     expect(one('[data-testid="song-grid-summary"]').textContent).toContain(
-      "Yours: Kick in section B; Snare in section B.",
+      "Your saved parts include Kick and Snare in section B.",
     );
     // A fixed playhead sits in the bar it is given.
     await render(<SongGrid view={view} playheadBar={5} />);
@@ -255,8 +264,22 @@ describe("song surfaces", () => {
       "flavour.electronic",
     ]);
     expect(all('[data-testid="style-play"]')).toHaveLength(5);
+    // Pick a style sits above the song grid and uses a 5-column layout at @3xl so all styles stay above the fold.
+    const picker = one('[data-testid="style-picker"]');
+    const caption = one('[data-testid="new-song-grid-caption"]');
+    expect(picker.compareDocumentPosition(caption) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(picker.className).toContain("@3xl:grid-cols-5");
     // It opens on the profile's style (the server's answer for a song not started).
     expect(options.find((o) => o.checked)?.value).toBe("flavour.pop");
+    // Unselected Indie shares the same neutral surface styling as unselected Funk, clearly distinct from selected Pop.
+    const popCard = one('[data-style="flavour.pop"]');
+    const indieCard = one('[data-style="flavour.indie"]');
+    const funkCard = one('[data-style="flavour.funk"]');
+    expect(popCard.className).toContain("bg-lane-in");
+    expect(popCard.className).toContain("border-accent");
+    expect(indieCard.className).toContain("bg-surface");
+    expect(funkCard.className).toContain("bg-surface");
+    expect(indieCard.className).not.toContain("bg-lane-in");
     expect(one('[data-testid="new-song-title"]').textContent).toBe("The test song");
     await act(async () => (options[3] as HTMLInputElement).click());
     expect(one('[data-style="flavour.funk"]').dataset.picked).toBe("1");
@@ -324,6 +347,14 @@ describe("song surfaces", () => {
     expect(parts()).toBe(`${first} muted.`);
     await act(async () => all('[data-testid="part-solo"]')[1]?.click());
     expect(parts()).toBe(`Only ${TEST_SONG.parts[1]?.name} plays.`);
+    await act(async () => all('[data-testid="part-solo"]')[0]?.click());
+    expect(parts()).toContain("play together");
+    await act(async () =>
+      all("button")
+        .find((b) => b.textContent === "Clear solo")
+        ?.click(),
+    );
+    expect(parts()).toBe(`${first} muted.`);
     expect(one('[data-testid="song-page-parts"]').getAttribute("aria-live")).toBe("polite");
   });
 
@@ -336,14 +367,13 @@ describe("song surfaces", () => {
   });
 
   test("SongGrew fills today's cells, plays before and after, and offers the release when the song can go", async () => {
-    const L02 = testTake(2, "U01.L02", 'setcpm(96/4)\n\ndrums: s("bd sd, hh*4")', [
-      "kick@chorus1",
-      "snare@chorus1",
-      "hats@chorus1",
-      "kick@chorus2",
-      "snare@chorus2",
-      "hats@chorus2",
-    ]);
+    const L02 = testTake(
+      2,
+      "U01.L02",
+      'setcpm(96/4)\n\ndrums: s("bd sd, hh*4")',
+      ["kick@chorus1", "snare@chorus1", "hats@chorus1", "kick@chorus2", "snare@chorus2", "hats@chorus2"],
+      { labels: { drums: null } },
+    );
     await render(<SongGrew lessonId="U01.L02" song={TEST_SONG} fallback={<p data-testid="fallback" />} />, {
       detail: testDetail([L01, L02]),
     });
@@ -379,6 +409,158 @@ describe("song surfaces", () => {
       detail: testDetail([L01]),
     });
     expect(container.querySelector('[data-testid="fallback"]')).not.toBeNull();
+  });
+
+  test("a finished lesson offers one challenge, inside the song or beside a separate sketch", async () => {
+    // The quick sketch screen shares the module and imports Vite audio worklets. It stays closed here.
+    mock.module(new URL("../workbench/Workbench.tsx", import.meta.url).pathname, () => ({
+      Workbench: () => null,
+    }));
+    const { CompleteScreen } = await import("../lesson/screens.tsx");
+    const recap = (id: string, preview = false) => (
+      <CompleteScreen
+        lesson={{ id, title: "Test", objective: "Play one bar." } as LessonDef}
+        completion={null}
+        sketchId="sk_1"
+        wrapped={false}
+        partA={false}
+        preview={preview}
+        inSession={false}
+        content={null}
+      />
+    );
+    const links = () => all("button").filter((b) => b.textContent?.includes("listening challenge"));
+    const take = testTake(1, "U01.L01", KICK_SNARE, ["kick@intro", "snare@intro"], {
+      labels: { drums: null },
+    });
+    await render(recap("U01.L01"), { detail: testDetail([take]) });
+    expect(links()).toHaveLength(1);
+    expect(one('[data-testid="coda-song-grew"]').contains(links()[0] ?? null)).toBe(true);
+    expect(container.querySelector('[data-testid="recap-open-sketch"]')).toBeNull();
+    await render(recap("U06.L13"));
+    expect(links()).toHaveLength(1);
+    expect(one('[data-testid="recap-open-sketch"]').textContent).toContain("Studio");
+    await render(recap("U06.L13", true));
+    expect(links()).toHaveLength(0);
+  });
+
+  test("the beginner's two-line groove names clap, rim and hats, then leaves absent hats silent", async () => {
+    const cells = ["kick@intro", "snare@intro", "hats@intro"];
+    const line = 'setcpm(101/4)\n\ndrums: s("bd cp bd rim*2")';
+    const drumsOnly = testTake(1, "U01.L01", line, cells, { bpm: 101, labels: { drums: null } });
+    const layered = testTake(2, "U01.L01", `${line}\nhats: s("hh*8")`, cells, {
+      bpm: 101,
+      labels: { drums: null, hats: "hats" },
+    });
+    const detail = testDetail([drumsOnly, layered], { title: "Count me in", releasable: true });
+    await render(<SongGrew lessonId="U01.L01" />, { detail });
+    expect(one('[data-testid="coda-song-sentence"]').textContent).toBe(
+      "The song now plays your kick, clap, rim and hi-hats in section A.",
+    );
+    expect(one('[data-cell="hats@intro"]').dataset.owner).toBe("today");
+    expect(one('[data-testid="coda-song-showing"]').textContent).toContain("clap and rim on the Snare row");
+    expect(one('[data-testid="song-grid-summary"]').textContent).not.toContain("Oak plays every part");
+    expect(text()).toContain("Try this unit’s listening challenge");
+    expect(container.querySelector('[data-testid="song-release-play"]')).toBeNull();
+
+    // An older session must show what sounded after that save, even after the groove was revised.
+    await render(<SongGrew lessonId="U01.L01" sketchIds={["sk_1"]} />, { detail });
+    expect(one('[data-testid="song-cover"]').dataset.rings).toBe("1");
+    expect(one('[data-testid="coda-song-sentence"]').textContent).toBe(
+      "This version plays your kick, clap and rim in section A. Your take leaves the hi-hats silent.",
+    );
+    expect(one('[data-testid="coda-song-before"]').textContent).toBe("Before this save");
+    expect(one('[data-testid="coda-song-after"]').textContent).toBe("After this save");
+    expect(one('[data-testid="song-release-play"]').textContent).toBe("Play it as it is now");
+    expect(one('[data-cell="hats@intro"]').dataset.rests).toBe("1");
+    expect(one('[data-testid="coda-song-tempo"]').textContent).toContain("100 to 101 BPM");
+    // The full song page shows the same rest, including after reload.
+    await render(<SongPage unitId="U01" />, { detail: testDetail([drumsOnly]) });
+    expect(one('[data-cell="hats@intro"]').dataset.rests).toBe("1");
+    expect(one('[data-cell="snare@intro"]').dataset.owner).toBe("yours");
+  });
+
+  test("both saved verses are yours and their loop controls have distinct accessible names", async () => {
+    const cells = ["verse1", "verse2"].flatMap((s) =>
+      ["lead", "pad", "chords", "bass"].map((p) => `${p}@${s}`),
+    );
+    const verse = testTake(1, "U16.L01", 'chords: chord("C")\nbass: note("c2")\nmel: note("e4")', cells, {
+      labels: { chords: "chords", bass: "bass", mel: "lead" },
+      bpm: 88,
+    });
+    await render(<SongGrew lessonId="U16.L01" />, {
+      detail: testDetail([verse], { unitId: "U16", songId: "usong.U16", title: "Borrowed light" }),
+      terms: ["term.verse"],
+    });
+    const summary = one('[data-testid="song-grid-summary"]').textContent;
+    expect(summary).toContain("You saved Melody, Chords and Bass in both verses.");
+    expect(one('[data-testid="coda-song-showing"]').textContent).toContain("Follow the Melody row.");
+    expect(summary).not.toContain("Oak plays every part");
+    expect(one('[data-cell="pad@verse1"]').dataset.rests).toBe("1");
+    expect(one('[data-section="verse1"]').getAttribute("aria-label")).toBe("Stop looping Verse, 1 of 2");
+    expect(one('[data-testid="coda-song-showing"]').textContent).toContain(
+      "Both versions will loop the verse at bar 5",
+    );
+    expect(one('[data-section="verse2"]').getAttribute("aria-label")).toBe("Loop Verse, 2 of 2");
+    expect(one('[data-section="verse2"]').dataset.today).toBe("1");
+    expect(text()).toContain("Try this unit’s listening challenge");
+  });
+
+  test("a sparse string part agrees in the comparison, accessible summary and song history", async () => {
+    const code = `setcpm(96/4)
+const melVerse = note("g4")
+const melChorus = note("e4")
+const melChorus2 = note("fs4")
+mel: arrange([4, melVerse], [4, melChorus], [4, melChorus2]).s("piano")
+pad: note("<~!8 [a3,fs4] [a3,e4] [b3,d4] [b3,g4]>").s("strings").gain(.32)`;
+    const cells = ["verse1", "chorus1", "chorus2"].flatMap((s) => [`lead@${s}`, `pad@${s}`]);
+    const take = testTake(1, "U17.L02", code, cells, { labels: { mel: "lead", pad: "pad" }, bpm: 96 });
+    const detail = testDetail([take], { unitId: "U17", songId: "usong.U17" });
+    const terms = ["term.verse", "term.chorus"];
+    const cue = "Listen for your held chords only in the chorus at bar 45.";
+    await render(<SongGrew lessonId="U17.L02" />, { detail, terms });
+    expect(one('[data-testid="coda-song-sentence"]').textContent).toContain(cue);
+    expect(one('[data-testid="coda-song-showing"]').textContent).toContain("Follow the Held chords row.");
+    expect(one('[data-testid="song-grid-summary"]').textContent).toContain(
+      "Held chords in the chorus at bar 45",
+    );
+    const pad = (s: string) => one(`[data-cell="pad@${s}"]`).dataset;
+    expect(pad("verse1").rests).toBe("1");
+    expect(pad("chorus1").rests).toBe("1");
+    expect(pad("chorus2").owner).toBe("today");
+    await render(<SongPage unitId="U17" />, { detail, terms });
+    expect(one('[data-testid="song-take"]').textContent).toContain(cue);
+    expect(pad("verse1").rests).toBe("1");
+    expect(pad("chorus1").rests).toBe("1");
+    expect(pad("chorus2").owner).toBe("yours");
+  });
+
+  test("an arrangement with no place in this song opens the sketch without a false before/after", async () => {
+    const separate = testTake(
+      1,
+      "U01.L01",
+      'const drumsBridge = s("bd sd")\ndrums: arrange([2, drumsBridge])',
+      [],
+    );
+    await render(<SongGrew lessonId="U01.L01" song={TEST_SONG} />, { detail: testDetail([separate]) });
+    expect(one('[data-testid="coda-song-grew"] h2').textContent).toBe("Sketch saved");
+    expect(one('[data-testid="coda-song-sentence"]').textContent).toContain("plays on its own in Studio");
+    expect(container.querySelector('[data-testid="coda-song-after"]')).toBeNull();
+    expect(one('[href="/studio/sk_1"]').textContent).toContain("Open sketch");
+  });
+
+  test("a fully self-written grid, unknown labels and partial replacements avoid claiming unheard parts", async () => {
+    const cells = TEST_SONG.sections.flatMap((s) => TEST_SONG.parts.map((p) => `${p.id}@${s.id}`));
+    const legacy = testTake(1, "U01.L01", 'drums: s("bd")', cells, { backfilled: true });
+    await render(<SongGrew lessonId="U01.L01" song={TEST_SONG} />, { detail: testDetail([legacy]) });
+    expect(one('[data-testid="coda-song-sentence"]').textContent).toContain("Your take covers");
+    const summary = one('[data-testid="song-grid-summary"]').textContent;
+    expect(summary).toContain("You saved");
+    expect(summary).not.toContain("Oak");
+    const view = songViewOf(TEST_SONG, null, new Set(["term.chorus"]));
+    expect(cellsSentence(view, ["kick@chorus1", "snare@chorus1", "snare@chorus2"])).toBe(
+      "Kick in the chorus at bar 14. Snare in both choruses",
+    );
   });
 
   test("no section name before its term", async () => {
@@ -479,10 +661,24 @@ describe("a released song on the album plays its frozen release", () => {
     expect(req.band?.tracks).toContain("take.U01.L02.hats");
   });
 
+  test("a rejected imported arrangement cannot fall back to the backup's other copy", () => {
+    const imported = { ...snapshot, reviewBeforeRun: true };
+    expect(snapshotBand(imported).oakCode).toBe(snapshot.oakCode);
+    const rejected = { ...imported, oakCode: "document.title" };
+    expect(() => snapshotBand(rejected)).toThrow(/safety check/);
+    expect(() => songReleaseRenderRequest(rejected)).toThrow(/safety check/);
+    const badTake = {
+      ...imported,
+      takes: imported.takes.map((take, i) => (i === 0 ? { ...take, code: rejected.oakCode } : take)),
+    };
+    expect(snapshotBand(badTake).sources.map((s) => s.sourceId)).toEqual(["2"]);
+  });
+
   test("an album version is a song release when the song's releases name it", () => {
-    const songs = [
+    const songs: UnitSongSummary[] = [
       {
         ...testDetail([L01]),
+        lessonsCount: 1,
         releases: [
           {
             id: 3,
@@ -502,9 +698,19 @@ describe("a released song on the album plays its frozen release", () => {
           },
         ],
       },
-    ] as UnitSongSummary[];
-    expect(songReleaseOfVersion(songs, "trk_1", 2)).toEqual({ unitId: "U01", releaseId: 7 });
-    expect(songReleaseOfVersion(songs, "trk_1", 1)).toEqual({ unitId: "U01", releaseId: 3 });
+    ];
+    expect(songReleaseOfVersion(songs, "trk_1", 2)).toEqual({
+      unitId: "U01",
+      releaseId: 7,
+      title: "Second",
+      flavour: "flavour.funk",
+    });
+    expect(songReleaseOfVersion(songs, "trk_1", 1)).toEqual({
+      unitId: "U01",
+      releaseId: 3,
+      title: "First",
+      flavour: "flavour.pop",
+    });
     expect(songReleaseOfVersion(songs, "trk_2", 1)).toBeNull();
     expect(songReleaseOfVersion(undefined, "trk_1", 1)).toBeNull();
   });
@@ -539,15 +745,39 @@ describe("review fixes", () => {
     expect(one('[data-testid="song-release-row"]').textContent).toContain("Removed from the album");
   });
 
-  test("a lesson redone counts once: 'N of M lessons in it' counts lessons, of the take steps", async () => {
+  test("a removed release with no remaining sketches explains how to recover and listen", async () => {
+    const gone = testDetail([], {
+      status: "released",
+      releasable: false,
+      releases: [{ ...release, albumTrackId: null }],
+    });
+    await render(<SongPage unitId="U01" song={TEST_SONG} />, { detail: gone });
+    expect(one('[data-testid="song-album-wait"]').textContent).toContain("save a new Make");
+    expect(one('[data-testid="song-release-row"]').textContent).toContain("Removed from the album");
+    expect(text()).not.toContain("Your first Make in this unit");
+  });
+
+  test("a lesson redone counts once among saved lessons", async () => {
     const again = testTake(2, "U01.L01", KICK_SNARE, ["kick@verse", "snare@verse"], { sketchId: "sk_9" });
     const detail = testDetail([L01, again]);
     expect(lessonsInSong(TEST_SONG, detail)).toEqual({ done: 1, of: 2 });
     await render(<SongPage unitId="U01" song={TEST_SONG} />, { detail });
-    expect(one('[data-testid="song-page-meta"]').textContent).toContain("1 of 2 lessons in it");
+    expect(one('[data-testid="song-page-meta"]').textContent).toContain("1 of 2 lessons saved");
+    expect(container.querySelector('[data-testid="song-mix-count"]')).toBeNull();
     expect(one('[data-testid="song-cover"]').getAttribute("aria-label") ?? "").not.toContain(
       "one per lesson",
     );
+  });
+
+  test("a replaced lesson stays in history but only the lessons in this mix get credit", async () => {
+    const later = testTake(2, "U01.L02", KICK_SNARE, [...L01.cells]);
+    await render(<SongPage unitId="U01" song={TEST_SONG} />, { detail: testDetail([L01, later]) });
+    expect(one('[data-testid="song-page-meta"]').textContent).toContain("2 of 2 lessons saved");
+    expect(one('[data-testid="song-mix-count"]').textContent).toContain("1 of 2 saved lessons");
+    expect(one('[data-take="1"]').textContent).toContain("Later saves replaced this take");
+    const partial = { ...later, cells: later.cells.slice(0, 1) };
+    await render(<SongPage unitId="U01" song={TEST_SONG} />, { detail: testDetail([L01, partial]) });
+    expect(container.querySelector('[data-testid="song-mix-count"]')).toBeNull();
   });
 
   test("the style line names the style asked for, and a failed change says so", async () => {
@@ -582,7 +812,7 @@ describe("review fixes", () => {
     );
     expect(container.querySelector('[data-testid="coda-song-grew"]')).toBeNull();
     expect(container.querySelector('[data-testid="fallback"]')).not.toBeNull();
-    expect(one('[data-testid="coda-song-missing"]').textContent).toContain("has not reached your song yet");
+    expect(one('[data-testid="coda-song-missing"]').getAttribute("role")).toBe("status");
     // Today's sketch is the take's: the song grew.
     await render(<SongGrew lessonId="U01.L01" song={TEST_SONG} sketchIds={["sk_1"]} fallback={fallback} />, {
       detail: testDetail([L01]),
@@ -633,7 +863,7 @@ describe("review fixes", () => {
     const played = partsPlayedByTake(TEST_SONG, fourKicks);
     expect([...(played ?? [])]).toEqual(["kick"]);
     expect(grewSentence(view, ["kick@verse", "snare@verse", "hats@verse"], played)).toBe(
-      "The song now plays your kick in section B; the snare and hats rest there now.",
+      "The song now plays your kick in section B. Your take leaves the snare and hats silent.",
     );
     expect(partsPlayedByTake(TEST_SONG, { labels: {}, code: 's("bd")' })).toBeNull();
     expect(
@@ -642,11 +872,11 @@ describe("review fixes", () => {
       ].sort(),
     ).toEqual(["hats", "kick", "snare"]);
     expect(grewSentence(view, ["kick@verse"], new Set())).toBe(
-      "Your code took over the kick in section B; it rests there now.",
+      "Your take leaves the kick silent in section B.",
     );
   });
 
-  test("an imported take that fails the strict lint leaves its cells, mute and solo to Oak", () => {
+  test("an imported take that fails the strict lint leaves its cells, mute and solo to Oak", async () => {
     const cells = TEST_SONG.sections.map((s) => `kick@${s.id}`);
     const bad = testTake(7, "U01.L01", 'kick: s("bd*4")\nfetch("http://x")', cells, {
       reviewBeforeRun: true,
@@ -657,6 +887,15 @@ describe("review fixes", () => {
     expect(view.cells.filter((c) => c.owner === "yours")).toHaveLength(0);
     expect(cellsHeldBy(TEST_SONG, detail, 7)).toEqual([]);
     expect(partTracks(TEST_SONG, detail, "kick")).toEqual(["band.oak.kick"]);
+    expect(lessonsInSong(TEST_SONG, detail).done).toBe(0);
+    await render(<SongGrew lessonId="U01.L01" song={TEST_SONG} />, { detail });
+    expect(one('[data-testid="coda-song-review"]').textContent).toContain("needs review");
+    expect(container.querySelector('[data-testid="coda-song-grew"]')).toBeNull();
+    await render(<SongPage unitId="U01" song={TEST_SONG} />, { detail });
+    expect(one('[data-testid="song-take-play"]').hasAttribute("disabled")).toBe(true);
+    expect(one('[data-testid="song-take"]').textContent).toContain("left it out of playback");
+    expect(text()).not.toContain("Later saves replaced");
+    expect(text()).toContain("Listen by ear");
   });
 
   test("on a side step before a song starts, Today does not say a new song starts today", async () => {

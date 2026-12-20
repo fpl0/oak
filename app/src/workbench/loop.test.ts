@@ -1,6 +1,8 @@
 // Loop region, metronome grid and the following roll window: the pure parts of the Wave 2 workbench keys.
 import { describe, expect, test } from "bun:test";
+import type { OakStrudel } from "@oak/strudel";
 import { METERS } from "@oak/theory";
+import { performanceWindow, pickupStart } from "../lib/pickup.ts";
 import {
   clampRegion,
   defaultRegion,
@@ -10,9 +12,10 @@ import {
   stepRegion,
   tutorBarsRegion,
 } from "./loop-math.ts";
-import { beatOf, beatsUntil, clickValue, firstBeatAt } from "./metronome.ts";
+import { beatOf, beatsUntil, clickValue, firstBeatAt, Metronome } from "./metronome.ts";
 import { followWindow, layoutRoll } from "./roll-layout.ts";
 import { shortcutRows, WORKBENCH_LOOP_SHORTCUTS } from "./shortcuts.ts";
+import { barBeat } from "./transport-math.ts";
 
 describe("tutor bar references (c4)", () => {
   test("bars count from the first full bar: with a pickup, bar n is cycle n", () => {
@@ -61,6 +64,26 @@ describe("loop region", () => {
     expect(isWholeLoop({ from: 0, bars: 2 }, 4)).toBe(false);
   });
 
+  test("only the opening slice of a score with a declared pickup loses its empty pad", () => {
+    const pad = pickupStart("4/4", { units: [1, 1] });
+    expect(pad).toBe(0.75);
+    expect(pickupStart("3/4", { units: [1, 1] })).toBe(2 / 3);
+    expect(pickupStart("6/8", { units: [1, 3] })).toBe(5 / 6);
+    expect(pickupStart("4/4", { units: [4, 1] })).toBe(0);
+    expect(pickupStart("4/4")).toBe(0);
+    const span = performanceWindow(0, 4, pad);
+    expect(span).toEqual({ from: 0.75, bars: 3.25 });
+    expect(performanceWindow(1, 4, pad)).toEqual({ from: 1, bars: 4 });
+    expect(regionLabel({ from: 0, bars: 1 }, true)).toBe("pickup");
+    expect(regionLabel({ from: 0, bars: 2 }, true)).toBe("pickup + bar 1");
+    expect(regionLabel({ from: 0, bars: 4 }, true)).toBe("pickup + bars 1–3");
+    expect(regionLabel({ from: 1, bars: 4 }, true)).toBe("bars 1–4");
+    const at = (cycle: number) => barBeat(loopPosition(cycle, span), METERS["4/4"], 9, true);
+    expect(at(0)).toEqual({ bar: 0, beat: 4, text: "Pickup" });
+    expect(at(0.25).text).toBe("1.1 / 8");
+    expect(at(3.25).text).toBe("Pickup");
+  });
+
   test("the playhead stays inside the region as the clock grows", () => {
     const r = { from: 2, bars: 2 };
     expect(loopPosition(0, r)).toBe(2);
@@ -71,6 +94,61 @@ describe("loop region", () => {
 });
 
 describe("metronome grid", () => {
+  test("a metronome left on never enters the recording bus and returns after the take", () => {
+    const clicks: number[] = [];
+    let cancelled = 0;
+    const recorder = { recording: true };
+    const gain = {
+      gain: { setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} },
+      connect() {},
+    };
+    const oak = {
+      recorder,
+      transport: {
+        get: () => ({ playing: true, activeEditorId: "studio" }),
+        subscribe: () => () => {},
+        // The scheduler is ahead of the sound. Beat one is due 100 ms from now.
+        cycle: () => 0.01,
+        cps: () => 0.5,
+        timeOfCycle: (c: number) => 0.1 + c * 2,
+      },
+      master: { input: {} },
+      ctx: {
+        currentTime: 0,
+        createGain: () => gain,
+        createOscillator: () => ({
+          frequency: { value: 0 },
+          connect: () => gain,
+          disconnect: () => cancelled++,
+          start: (at: number) => clicks.push(at),
+          stop() {},
+        }),
+      },
+    } as unknown as OakStrudel;
+    const m = new Metronome(oak, METERS["4/4"]);
+    m.start();
+    m.stop();
+    expect(clicks).toHaveLength(0);
+    recorder.recording = false;
+    m.start();
+    expect(clicks).toEqual([0.1]);
+    m.stop();
+    expect(cancelled).toBe(1);
+  });
+  test("a pickup gets beat four, then beat one gets the accent on every repeat", () => {
+    const span = performanceWindow(0, 2, 0.75);
+    const { beats } = beatsUntil(0, 1.6, 4, span);
+    expect(beats.map((b) => b.cycle)).toEqual([0, 0.25, 0.5, 0.75, 1, 1.25, 1.5]);
+    expect(beats.filter((b) => b.accent).map((b) => b.cycle)).toEqual([0.25, 1.5]);
+    expect(firstBeatAt(1.42, 4, span)).toBe(6);
+    const short = performanceWindow(0, 2, 7 / 8);
+    expect(beatsUntil(0, 1.3, 4, short).beats.map((b) => b.cycle)).toEqual([
+      0.125, 0.375, 0.625, 0.875, 1.25,
+    ]);
+    expect(firstBeatAt(1, 4, short)).toBe(4);
+    expect(beatsUntil(0, 1, 4, performanceWindow(0, 1, 7 / 8)).beats).toEqual([]);
+  });
+
   test("4/4 clicks four times a bar with the downbeat accented", () => {
     const { beats, next } = beatsUntil(0, 1, 4);
     expect(beats.map((b) => b.cycle)).toEqual([0, 0.25, 0.5, 0.75]);

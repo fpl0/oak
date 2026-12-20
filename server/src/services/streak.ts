@@ -54,7 +54,7 @@ export class StreakService {
       const stored = repo.week(w);
       const goal = this.#goal(w);
       const q = this.#qualifyingDays(w);
-      if (stored === null || stored.status === "open") {
+      if (stored === null || stored.status === "open" || (stored.status === "paused" && !paused.has(w))) {
         if (paused.has(w)) {
           repo.saveWeek({
             weekStart: w,
@@ -193,12 +193,33 @@ export class StreakService {
     }
     const q = this.#qualifyingDays(stored.weekStart);
     if (q <= stored.qualifyingDays) return;
-    const settled = stored.status === "tie-open" && q + stored.repairedDays >= stored.goal;
-    repo.saveWeek({
-      ...stored,
-      qualifyingDays: q,
-      status: settled ? (stored.repairedDays > 0 ? "met-repaired" : "met") : stored.status,
-    });
+    if (stored.status !== "tie-open") {
+      repo.saveWeek({ ...stored, qualifyingDays: q });
+      return;
+    }
+    const need = stored.goal - q - stored.repairedDays;
+    const bank = repo.unspentRests();
+    if (need <= 0) {
+      const status = stored.repairedDays > 0 ? "met-repaired" : "met";
+      repo.saveWeek({ ...stored, qualifyingDays: q, status });
+      if (
+        status === "met" &&
+        stored.bankedUsed === 0 &&
+        bank < STREAK.bankMax &&
+        !repo.earnedIn(stored.weekStart)
+      )
+        repo.earnRest(stored.weekStart);
+    } else if (need <= bank) {
+      const used = repo.spendRests(stored.weekStart, need);
+      repo.saveWeek({
+        ...stored,
+        qualifyingDays: q,
+        bankedUsed: stored.bankedUsed + used,
+        status: stored.repairedDays > 0 ? "met-repaired" : "met-banked",
+      });
+    } else {
+      repo.saveWeek({ ...stored, qualifyingDays: q });
+    }
   }
 
   #saveOpenWeek(day: string): void {

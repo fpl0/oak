@@ -23,6 +23,8 @@ export interface WaveViewOptions {
   audio?: AudioBuffer;
   spectrogram?: boolean;
   timeline?: boolean;
+  /** A grip moves the loop, leaving the waveform inside it open to a fresh selection. */
+  selectThroughLoop?: boolean;
   height?: number;
   colors?: { wave?: string; progress?: string; cursor?: string; loop?: string; section?: string };
 }
@@ -93,22 +95,33 @@ export function createWaveView(opts: WaveViewOptions): WaveView {
   const sections = new Map<string, Region>();
   offs.push(
     regions.on("region-updated", (r) => {
-      if (r === loopRegion) opts.player.setLoop({ startS: r.start, endS: r.end });
+      if (r !== loopRegion) return;
+      const lo = Math.min(r.start, r.end);
+      const hi = Math.max(r.start, r.end);
+      const startS = opts.durationS > 0 ? Math.max(0, Math.min(opts.durationS, lo)) : Math.max(0, lo);
+      const endS = opts.durationS > 0 ? Math.max(0, Math.min(opts.durationS, hi)) : Math.max(0, hi);
+      if (endS - startS >= 0.1) opts.player.setLoop({ startS, endS });
     }),
   );
   // Regions added before wavesurfer knows the duration collapse to markers: wait for "ready".
   let ready = ws.getDuration() > 0;
   const pending: (() => void)[] = [];
   const whenReady = (fn: () => void) => (ready ? fn() : pending.push(fn));
+  let raf = 0;
+  let lastTime = Number.NaN;
   offs.push(
     ws.on("ready", () => {
       ready = true;
+      lastTime = Number.NaN;
       for (const fn of pending.splice(0)) fn();
     }),
   );
-  let raf = 0;
   const tick = () => {
-    ws.setTime(opts.player.state.time);
+    const t = opts.player.state.time;
+    if (t !== lastTime) {
+      lastTime = t;
+      ws.setTime(t);
+    }
     raf = requestAnimationFrame(tick);
   };
   raf = requestAnimationFrame(tick);
@@ -147,6 +160,28 @@ export function createWaveView(opts: WaveViewOptions): WaveView {
         resize: true,
         color: colors.loop ?? "rgba(74, 107, 82, 0.25)",
       });
+      const layer = loopRegion.element;
+      if (opts.selectThroughLoop && layer) {
+        // The plugin binds translation to the region itself. Let just the grip
+        // bubble to it. A drag on the peaks starts a new selection, even inside a loop.
+        layer.style.pointerEvents = "none";
+        layer.style.zIndex = "3";
+        for (const edge of layer.querySelectorAll<HTMLElement>('[part~="region-handle"]')) {
+          edge.style.pointerEvents = "auto";
+          edge.style.borderColor = "var(--oak-accent, #4a6b52)";
+          edge.style.width = "9px";
+        }
+        const grip = document.createElement("span");
+        grip.setAttribute("part", "loop-grip");
+        grip.title = "Drag to move this loop";
+        grip.style.cssText =
+          "position:absolute;top:17px;left:50%;transform:translateX(-50%);width:min(52px,calc(100% - 18px));height:18px;display:grid;place-items:center;overflow:hidden;border-radius:5px;background:var(--oak-accent,#4a6b52);cursor:grab;pointer-events:auto";
+        const mark = document.createElement("span");
+        mark.style.cssText =
+          "width:45%;height:5px;border-block:1px solid var(--oak-on-accent,white);pointer-events:none";
+        grip.append(mark);
+        layer.append(grip);
+      }
     }
   }
   /** A section's name sits at the foot of its span, clear of the bar numbers along the top. */
@@ -162,18 +197,19 @@ export function createWaveView(opts: WaveViewOptions): WaveView {
     for (const r of sections.values()) r.remove();
     sections.clear();
     for (const s of list) {
-      sections.set(
-        s.id,
-        regions.addRegion({
-          id: s.id,
-          start: s.startS,
-          end: s.endS,
-          drag: false,
-          resize: false,
-          content: sectionLabel(s.label),
-          color: colors.section ?? "rgba(138, 143, 152, 0.12)",
-        }),
-      );
+      const region = regions.addRegion({
+        id: s.id,
+        start: s.startS,
+        end: s.endS,
+        drag: false,
+        resize: false,
+        content: sectionLabel(s.label),
+        color: colors.section ?? "rgba(138, 143, 152, 0.12)",
+      });
+      // These regions only annotate the waveform. The plugin also takes
+      // pointerdown on non-draggable regions, swallowing a new loop drag.
+      if (region.element) region.element.style.pointerEvents = "none";
+      sections.set(s.id, region);
     }
   }
 }

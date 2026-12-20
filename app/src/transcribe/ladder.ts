@@ -1,6 +1,6 @@
 // The generated ladder L1–L4 in Transcribe (contracts §2.9, §6.12; wave4.md §5.4): what the learner is given,
 // the code they start from, L3's stages (bass first), and a check's result as per-bar lines. Pure.
-import type { LadderState } from "@oak/api";
+import type { LadderSong, LadderState } from "@oak/api";
 import type { GradeResult, KeySpec, MeterId } from "@oak/content-kit";
 import { scaleName } from "@oak/pitch";
 import { type Degree, syllableOf, tempoLine } from "@oak/theory";
@@ -21,12 +21,12 @@ export const LEVEL_TITLE: Record<LadderLevel, string> = {
   2: "Bass lines",
   3: "Four-chord loops",
   4: "Short melodies",
-  5: "Public-domain folk",
-  6: "Blues",
+  5: "Folk melodies",
+  6: "Blues and other tunes",
   8: "Standards, a full arrangement",
 };
 export const LEVEL_TASK: Record<LadderLevel, string> = {
-  1: "Write the drum loop you hear: kick, snare and hats.",
+  1: "Tap the kick first. Write one drum line at a time, then check the whole loop.",
   2: "Write the bass line you hear as scale degrees.",
   3: "Write the bass line first, then the chords above it.",
   4: "Write the melody you hear as scale degrees.",
@@ -51,17 +51,25 @@ export const STAGE_TASK: Record<LadderStage, string> = {
   rn: "Last, the numerals: which degree is each chord built on?",
 };
 /** How real an item sounds, in words (the realism level's number is never shown alone). */
-export const REALISM_WORDS: Record<number, string> = {
-  0: "clean and on the grid",
-  1: "humanised timing",
-  2: "swing and room",
-  3: "a dense mix, the part a little buried",
-  4: "a sung lead, slightly detuned",
-};
-/** The realism line under a ladder item or the ladder card. */
-export const REALISM_TEXT: Record<number, string> = Object.fromEntries(
-  Object.entries(REALISM_WORDS).map(([k, v]) => [k, `Sound: ${v}`]),
-);
+export function realismWords(level: number, realism: number, swung?: boolean): string {
+  if (realism === 0) return "clean and on the grid";
+  if (realism === 1) return "humanised timing";
+  if (realism === 2) return swung ? "swing and room" : "humanised timing and room";
+  if (level === 1) return "a quieter drum part in a busy mix";
+  if (level === 5)
+    return realism === 4 ? "a quieter melody with slight pitch drift" : "a quieter melody with room sound";
+  if (realism === 4) return "a dense mix with slight pitch drift";
+  return "a dense mix, the part a little buried";
+}
+
+/** Say only what the reference contains. Drum loops have no pitched notes or key to identify. */
+export function referenceSummary(notes: number, hits: number, bars: number): string {
+  const parts = [
+    notes ? `${notes} ${notes === 1 ? "note" : "notes"}` : null,
+    hits ? `${hits} drum ${hits === 1 ? "hit" : "hits"}` : null,
+  ].filter(Boolean);
+  return `${parts.join(" and ") || "Silence"} over ${bars} ${bars === 1 ? "bar" : "bars"}`;
+}
 
 /**
  * The part a level's realism layers treat as the learner's target (`@oak/drills` `generateLadderPiece`'s
@@ -88,11 +96,11 @@ export interface Given {
 }
 
 /** The given facts as short chips (contracts §6.12: tempo, meter, key and pickup are given). */
-export function givenChips(g: Given): string[] {
+export function givenChips(g: Given, level?: LadderLevel): string[] {
   const out = [
     `${Math.round(g.bpm)} BPM`,
     g.meter,
-    formatKey(g.key),
+    ...(level === 1 ? [] : [formatKey(g.key)]),
     `${g.bars} ${g.bars === 1 ? "bar" : "bars"}`,
   ];
   if (g.pickupBeats !== null && g.pickupBeats > 0)
@@ -110,7 +118,7 @@ const repeat = (cell: string, bars: number) =>
 export function starterCode(level: LadderLevel, g: Given): string {
   const tempo = tempoLine(Math.round(g.bpm), g.meter);
   const key: KeySpec = g.key ?? { tonic: "C", mode: "major" };
-  const head = `${tempo}\n// ${LEVEL_TITLE[level]} · ${g.bars} bars${g.key ? ` · ${formatKey(g.key)}` : ""}`;
+  const head = `${tempo}\n// ${LEVEL_TITLE[level]} · ${g.bars} ${g.bars === 1 ? "bar" : "bars"}${g.key && level !== 1 ? ` · ${formatKey(g.key)}` : ""}`;
   if (level === 1)
     return `${head}\n\nkick: s("${repeat("[bd ~ ~ ~]", g.bars)}")\nsnare: s("${repeat("[~ ~ ~ ~]", g.bars)}")\nhats: s("${repeat("[~ ~ ~ ~]", g.bars)}")\n`;
   const bass = `bass: n("${repeat("0", g.bars)}").scale("${scaleName(key, 2)}").s("ebass")`;
@@ -238,5 +246,59 @@ export function verdictText(r: { passed: boolean; result: GradeResult }, stage: 
 
 export function ladderSummary(s: LadderState): string {
   const passes = s.gradedPasses[String(s.level)] ?? 0;
-  return `Level ${s.level} · ${LEVEL_TITLE[s.level as LadderLevel] ?? "Your own audio"} · ${passes} graded ${passes === 1 ? "pass" : "passes"} at this level`;
+  const title = LEVEL_TITLE[s.level as LadderLevel] ?? "Your own audio";
+  const evidence =
+    s.level >= 5
+      ? `${passes} ${passes === 1 ? "tune" : "tunes"} transcribed`
+      : `${passes} graded ${passes === 1 ? "pass" : "passes"}`;
+  return `Level ${s.level} · ${title}${passes ? ` · ${evidence}` : ""}`;
+}
+
+/** Complete scores can still be locked. A previously completed song can be played again. */
+export function repertoireAt(
+  songs: readonly Pick<LadderSong, "level" | "status" | "lockedReason">[],
+  level: 5 | 6 | 8,
+) {
+  const rows = songs.filter((s) => s.level === level);
+  const title = level === 5 ? "folk songs" : level === 6 ? "tunes" : "standards";
+  const open = rows.some((s) => s.status === "open");
+  const playable = open || rows.some((s) => s.status === "done");
+  const checks = rows.some((s) => s.lockedReason === "Being checked");
+  const lesson = rows.some((s) => s.lockedReason?.startsWith("Opens with"));
+  const reason =
+    checks && lesson
+      ? "Some scores are being checked. Others open after a later lesson."
+      : checks
+        ? "The scores are still being checked."
+        : lesson
+          ? "These songs open after a later lesson."
+          : "";
+  const notice = playable
+    ? null
+    : [`No level ${level} ${title} are open yet.`, reason].filter(Boolean).join(" ");
+  return { playable, replayOnly: playable && !open, notice, count: rows.length };
+}
+
+/** Harmonic panels stay off by default on Level 1 / drum-only tracks even when previously opened elsewhere. */
+export const DRUM_ONLY_INITIAL_PANELS = {
+  key: false,
+  circle: false,
+  chords: false,
+  function: false,
+  range: false,
+  "chord-tones": false,
+  lead: false,
+  form: false,
+  chart: false,
+} as const;
+
+export function isDrumOnlyTrack(
+  pattern: boolean,
+  level: LadderLevel,
+  recording: { parts: Partial<Record<string, string>> } | null,
+): boolean {
+  if (pattern && level === 1) return true;
+  if (!recording) return false;
+  const parts = Object.keys(recording.parts);
+  return parts.length > 0 && parts.every((v) => v === "drums");
 }

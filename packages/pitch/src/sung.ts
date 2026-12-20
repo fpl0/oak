@@ -53,6 +53,8 @@ export interface Timeline {
   /** Window-centre times on the clock of the targets (latency removed). */
   times: number[];
   hop: number;
+  /** Segmented notes on the clock of the targets (latency removed). */
+  notes: SungNote[];
 }
 
 function timeline(frames: readonly PitchFrame[], profile: LearnerProfile): Timeline {
@@ -66,7 +68,12 @@ function timeline(frames: readonly PitchFrame[], profile: LearnerProfile): Timel
     tracked.push(tracker.push(frame));
     times.push(frame.t - windowSec / 2 - latency);
   }
-  return { tracked, times, hop };
+  const notes = tracker.flush().map((n) => ({
+    ...n,
+    start: n.start - latency,
+    end: n.end - latency,
+  }));
+  return { tracked, times, hop, notes };
 }
 
 /** First index whose time is ≥ `t` (times are ascending). */
@@ -146,7 +153,7 @@ function timedEstimates(
   shift = 0,
 ): Estimate[] {
   const { tracked, times, hop } = tl;
-  return targets.map((target) => {
+  return targets.map((target, i) => {
     const dur = Math.max(0, target.off - target.on);
     const a = target.on + shift + Math.min(0.08, 0.25 * dur);
     const b = target.off + shift - 0.1 * dur;
@@ -156,8 +163,8 @@ function timedEstimates(
     const from = lowerBound(times, a);
     const to = lowerBound(times, end + EPS);
     const voiced: number[] = [];
-    for (let i = from; i < to; i++) {
-      const m = (tracked[i] as TrackedFrame).midi;
+    for (let k = from; k < to; k++) {
+      const m = (tracked[k] as TrackedFrame).midi;
       if (m !== null) voiced.push(m);
     }
     const expected = Math.max(to - from, Math.round((end - a) / hop), 1);
@@ -169,19 +176,27 @@ function timedEstimates(
             voiced.map((m) => Math.abs(m - sungMidi) * 100),
             0.9,
           );
-    // Onset: the first voiced frame within a semitone of the target (any octave unless `exact`), ±250 ms
-    // around where the learner's shifted take puts it; the error is measured from the beat itself.
+    // Onset: the nearest segmented note start within ±250 ms of where the shifted take puts the target
+    // (clamped no earlier than the previous target's midpoint), whose pitch is within a semitone of the
+    // target (any octave unless `exact`); the error is measured from the beat itself.
     let onsetErrorMs: number | null = null;
     if (tol.onsetMs !== undefined) {
-      const lo = lowerBound(times, target.on + shift - 0.25);
-      const hi = lowerBound(times, target.on + shift + 0.25 + EPS);
-      for (let i = lo; i < hi; i++) {
-        const m = (tracked[i] as TrackedFrame).midi;
-        if (m !== null && Math.abs(centsFrom(m, target.midi, tol.octave !== "exact")) <= 100) {
-          onsetErrorMs = ((times[i] as number) - target.on) * 1000;
-          break;
+      const prev = i > 0 ? targets[i - 1] : undefined;
+      const minStart = prev ? (prev.on + prev.off) / 2 + shift : Number.NEGATIVE_INFINITY;
+      const loT = Math.max(target.on + shift - 0.25, minStart);
+      const hiT = target.on + shift + 0.25;
+      let bestDist = Number.POSITIVE_INFINITY;
+      let bestStart: number | null = null;
+      for (const note of tl.notes) {
+        if (note.start < loT - EPS || note.start > hiT + EPS) continue;
+        if (Math.abs(centsFrom(note.midi, target.midi, tol.octave !== "exact")) > 100 + EPS) continue;
+        const dist = Math.abs(note.start - (target.on + shift));
+        if (dist < bestDist - EPS) {
+          bestDist = dist;
+          bestStart = note.start;
         }
       }
+      if (bestStart !== null) onsetErrorMs = (bestStart - target.on) * 1000;
     }
     return {
       sungMidi,
@@ -339,13 +354,9 @@ function grade(
     startShiftSec = startShiftOf(tl, targets, tol, now);
     estimates = timedEstimates(tl, targets, tol, now, startShiftSec);
   } else {
-    const windowSec = (WINDOW_SIZE / HOP_SIZE) * tl.hop;
-    const tracker = new PitchTracker({ ...trackerOptionsFor(profile), windowSec });
-    for (const frame of frames) tracker.push(frame);
-    const notes = tracker.flush();
-    const free = freeEstimates(notes, targets, tol, live);
+    const free = freeEstimates(tl.notes, targets, tol, live);
     estimates = free.estimates;
-    if (mode === "echo") rhythm = rhythmScore(notes, targets, free.match);
+    if (mode === "echo") rhythm = rhythmScore(tl.notes, targets, free.match);
   }
 
   // Octave policy.
@@ -354,10 +365,13 @@ function grade(
     const usable = e.sungMidi !== null && !e.future && (e.pending || e.coverage >= tol.minCoverage - EPS);
     return usable ? { midi: e.sungMidi as number, raw: ((e.sungMidi as number) - target.midi) * 100 } : null;
   });
-  const globalShift =
-    tol.octave === "global"
-      ? modeOf(sung.filter((s) => s !== null).map((s) => Math.round((s as { raw: number }).raw / 1200)))
-      : 0;
+  let globalShift = 0;
+  if (tol.octave === "global") {
+    const valid = sung.filter((s): s is { midi: number; raw: number } => s !== null);
+    const nearOctave = valid.filter((s) => Math.abs(s.raw - 1200 * Math.round(s.raw / 1200)) <= 250 + EPS);
+    const voters = nearOctave.length > 0 ? nearOctave : valid;
+    globalShift = modeOf(voters.map((s) => Math.round(s.raw / 1200)));
+  }
   const errors: (number | null)[] = [];
   const octaveShifts: number[] = [];
   const jumped: boolean[] = [];
@@ -384,10 +398,10 @@ function grade(
     } else {
       const rel = s.raw - 1200 * globalShift;
       const extra = Math.round(rel / 1200);
-      errors[i] = rel - 1200 * extra;
-      octaveShifts[i] = globalShift + extra;
       jumped[i] = Math.abs(extra) === 1;
       beyond[i] = Math.abs(extra) > 1;
+      errors[i] = beyond[i] ? rel : rel - 1200 * extra;
+      octaveShifts[i] = globalShift + extra;
     }
   });
 
@@ -397,6 +411,8 @@ function grade(
   const near = errors.filter(
     (e, i): e is number =>
       e !== null &&
+      !beyond[i] &&
+      !jumped[i] &&
       Math.abs(e) < 100 &&
       !(targets[i] as SungTarget).blue &&
       neighbourSung(targets[i] as SungTarget, e) === null,
@@ -439,7 +455,7 @@ function grade(
     }
     const sungMidi = target.midi + cents / 100;
     // A blue note sung toward its neighbour is judged against the nearer of the two (Wave 5, U11).
-    const bend = blueBend(target, cents);
+    const bend = beyond[i] ? null : blueBend(target, cents);
     const judged = bend === null ? cents : cents - 100 * bend;
     let credit: number = beyond[i] ? 0 : sungCredit(Math.abs(judged), tolCents);
     let feedback: SungNoteResult["feedback"] = null;
@@ -452,6 +468,9 @@ function grade(
       gotMidi: Math.round(((e.sungMidi as number) - (compensate ? drift / 100 : 0)) * 100) / 100,
       cents: Math.round(Math.abs(judged)),
       dir,
+      ...(compensate && Math.abs(drift) >= 0.5
+        ? { tuningOffset: Math.sign(drift) * Math.round(Math.abs(drift)) }
+        : {}),
     };
     if (bend !== null && credit === 1 && !jumped[i]) {
       diagnostics.push({
@@ -542,6 +561,7 @@ function grade(
       }
     }
     const result: SungNoteResult = { ...base, sungMidi, cents, credit, timingCredit, onsetErrorMs, feedback };
+    if (compensate && raw !== null && drift !== 0) result.measuredCents = raw;
     if (bend !== null) result.blue = { neighbourMidi: target.midi + bend, judgedCents: judged };
     if (rival)
       result.neighbour = {
@@ -596,6 +616,7 @@ function grade(
     dims.coverage = { score: mean(settled.map((n) => n.coverage)), weight: 0, n: settled.length };
   }
   const abs = settled
+    .filter((n) => !beyond[n.index] && !jumped[n.index])
     .map((n) => n.blue?.judgedCents ?? n.cents)
     .filter((c): c is number => c !== null)
     .map(Math.abs);
@@ -923,18 +944,19 @@ export function firstSingPasses(
   tonicMidi: number,
   profile: LearnerProfile,
 ): boolean {
-  const { tracked, times } = timeline(frames, profile);
+  const { tracked, times, hop } = timeline(frames, profile);
   const span = 0.6;
+  const need = Math.max(1, Math.round(span / hop));
   let from = 0;
   for (let to = 0; to < times.length; to++) {
     while ((times[to] as number) - (times[from] as number) > span + EPS) from++;
-    if ((times[to] as number) - (times[from] as number) < span - hopSecOf(frames) - EPS) continue;
+    if ((times[to] as number) - (times[from] as number) < span - hop - EPS) continue;
     const voiced: number[] = [];
     for (let i = from; i <= to; i++) {
       const m = (tracked[i] as TrackedFrame).midi;
       if (m !== null) voiced.push(m);
     }
-    if (voiced.length / (to - from + 1) < 0.4) continue;
+    if (voiced.length / Math.max(need, to - from + 1) < 0.4 - EPS) continue;
     if (Math.abs(centsFrom(median(voiced), tonicMidi, true)) <= 100 + EPS) return true;
   }
   return false;
@@ -992,9 +1014,18 @@ export function detectBleed(frames: readonly PitchFrame[], playing: readonly Sun
  * cannot set the range. The comfort range is the range minus a fifth of its width at each end (at least
  * 2 semitones, at most 4), and never narrower than an octave when the range allows one.
  */
-export function estimateRange(frames: readonly PitchFrame[]): RangeEstimate | null {
+export function estimateRange(
+  frames: readonly PitchFrame[],
+  opts?: { noiseFloorDb?: number },
+): RangeEstimate | null {
   const hop = hopSecOf(frames);
-  const tracker = new PitchTracker({ windowSec: (WINDOW_SIZE / HOP_SIZE) * hop });
+  const floor =
+    opts?.noiseFloorDb !== undefined && Number.isFinite(opts.noiseFloorDb) ? opts.noiseFloorDb + 12 : -45;
+  const tracker = new PitchTracker({
+    clarityMin: 0.85,
+    rmsMinDb: Math.max(-45, floor),
+    windowSec: (WINDOW_SIZE / HOP_SIZE) * hop,
+  });
   const voiced: number[] = [];
   for (const frame of frames) {
     const m = tracker.push(frame).midi;
@@ -1022,13 +1053,16 @@ export function estimateRange(frames: readonly PitchFrame[]): RangeEstimate | nu
   return { low, high, comfLow, comfHigh, voicedSec: voiced.length * hop };
 }
 /** As `estimateRange`; throws a `RangeError` when the take holds no sustained voice (fewer than 300 ms voiced). */
-export function calibrateRange(frames: readonly PitchFrame[]): {
+export function calibrateRange(
+  frames: readonly PitchFrame[],
+  opts?: { noiseFloorDb?: number },
+): {
   low: number;
   high: number;
   comfLow: number;
   comfHigh: number;
 } {
-  const range = estimateRange(frames);
+  const range = estimateRange(frames, opts);
   if (!range) throw new RangeError("@oak/pitch: calibrateRange needs at least 300 ms of sustained voice");
   return { low: range.low, high: range.high, comfLow: range.comfLow, comfHigh: range.comfHigh };
 }

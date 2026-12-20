@@ -311,33 +311,60 @@ export function TransportBar({
           {loop.key && <Kbd>{loop.key}</Kbd>}
         </div>
       )}
-      {rate && (
-        <FineSlider
-          label="Speed"
-          showLabel
-          value={rate.value}
-          min={rate.min ?? 0.25}
-          max={rate.max ?? 1}
-          step={rate.step ?? 0.05}
-          fine={rate.fine ?? 0.01}
-          coarse={rate.coarse ?? 0.25}
-          marks={[0.5, 0.75]}
-          defaultValue={rate.max ?? 1}
-          format={rateLabel}
-          onChange={rate.onChange}
-          disabled={disabled}
-          width="9rem"
-          keyHint={
-            rate.keys ? (
-              <span className="flex gap-0.5" aria-hidden>
-                <Kbd>{rate.keys[0]}</Kbd>
-                <Kbd>{rate.keys[1]}</Kbd>
-              </span>
-            ) : undefined
-          }
-          data-testid="transport-rate"
-        />
-      )}
+      {rate &&
+        (() => {
+          const rateMin = rate.min ?? 0.25;
+          const rateMax = rate.max ?? 1;
+          const rateStep = rate.step ?? 0.05;
+          const stepBy = (dir: -1 | 1) => {
+            const next =
+              Math.round(Math.min(rateMax, Math.max(rateMin, rate.value + dir * rateStep)) * 100) / 100;
+            if (!disabled && next !== rate.value) rate.onChange(next);
+          };
+          return (
+            <FineSlider
+              label="Speed"
+              showLabel
+              value={rate.value}
+              min={rateMin}
+              max={rateMax}
+              step={rateStep}
+              fine={rate.fine ?? 0.01}
+              coarse={rate.coarse ?? 0.25}
+              marks={[0.5, 0.75]}
+              defaultValue={rateMax}
+              format={rateLabel}
+              onChange={rate.onChange}
+              disabled={disabled}
+              width="9rem"
+              keyHint={
+                rate.keys ? (
+                  <span className="inline-flex shrink-0 items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => stepBy(-1)}
+                      disabled={disabled || rate.value <= rateMin}
+                      aria-label={`Slower (${rate.keys[0]})`}
+                      className="inline-flex h-6 min-w-6 items-center justify-center rounded-control border border-control-border bg-control px-1.5 font-mono text-sm leading-none font-semibold text-text transition-colors hover:bg-control-hover disabled:pointer-events-none disabled:border-border disabled:bg-surface-2 disabled:text-text-3 disabled:opacity-60"
+                    >
+                      <kbd className="font-mono">{rate.keys[0]}</kbd>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => stepBy(1)}
+                      disabled={disabled || rate.value >= rateMax}
+                      aria-label={`Faster (${rate.keys[1]})`}
+                      className="inline-flex h-6 min-w-6 items-center justify-center rounded-control border border-control-border bg-control px-1.5 font-mono text-sm leading-none font-semibold text-text transition-colors hover:bg-control-hover disabled:pointer-events-none disabled:border-border disabled:bg-surface-2 disabled:text-text-3 disabled:opacity-60"
+                    >
+                      <kbd className="font-mono">{rate.keys[1]}</kbd>
+                    </button>
+                  </span>
+                ) : undefined
+              }
+              data-testid="transport-rate"
+            />
+          );
+        })()}
       {pitch && (
         <div className="flex flex-wrap items-center gap-3">
           <Nudge

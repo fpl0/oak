@@ -6,27 +6,55 @@
 import type { KeySpec } from "@oak/content-kit";
 import { renderStaff } from "@oak/notation/render";
 import { characteristicTonesOf, keyDisplay, keySignature, signatureOf } from "@oak/theory";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { type KeyExtras, LentChords, LIFT_LESSON, LiftRow, ModeList } from "./KeyExtras.tsx";
 import { modeSentence } from "./key-extras.ts";
-import { glyph, keyName, neighbours, sameKey, signatureText, spelledScale } from "./key-tools.ts";
-import { degreeStyle, themeOf } from "./palette.ts";
+import {
+  glyph,
+  hasStandardSignature,
+  keyName,
+  neighbours,
+  sameKey,
+  signatureText,
+  spelledScale,
+} from "./key-tools.ts";
+import { degreeStyle, type ThemeName, themeOf } from "./palette.ts";
 import type { KeyPreview } from "./use-key-preview.ts";
 
 /** ABC of the key's signature and its scale, one octave up from the tonic, written as the signature implies. */
 export function signatureAbc(k: KeySpec): string {
-  const sig = signatureOf(k);
+  // Blues modes are written in their tonic's major key signature (matching @oak/notation `signatureKey` & StaffView),
+  // with the blue notes marked inline as accidentals.
+  const sigKey: KeySpec = /blues/i.test(k.mode) ? { tonic: k.tonic, mode: "major" } : k;
+  const ks = keySignature(sigKey);
+  const nonStandardSig = !Number.isInteger(ks.accidentals) || Math.abs(ks.accidentals) > 7;
+  const sig = nonStandardSig ? null : signatureOf(sigKey);
   const altered = new Map<string, string>();
-  for (const s of sig.sharps) altered.set(s[0] as string, "#");
-  for (const f of sig.flats) altered.set(f[0] as string, "b");
-  const names = spelledScale(k).map((n) => n.name.replace("♯", "#").replace("♭", "b"));
+  if (sig && sig.sharps.length + sig.flats.length <= 7) {
+    for (const s of sig.sharps) altered.set(s[0] as string, "#");
+    for (const f of sig.flats) altered.set(f[0] as string, "b");
+  }
+  const names = spelledScale(k).map((n) => n.name.replace(/♯/g, "#").replace(/♭/g, "b"));
   const letters = "CDEFGAB";
   const start = letters.indexOf((names[0] ?? "C")[0] as string);
-  const octave = start >= 5 ? 3 : 4;
-  const notes = [...names, names[0] as string].map((n, i) => {
+  const startOctave = start >= 5 ? 3 : 4;
+  let octave = startOctave;
+  let prevLetterIdx = start;
+  const barAcc = new Map<string, string>();
+  const all = [...names, names[0] as string];
+  const notes = all.map((n, i) => {
     const letter = n[0] as string;
     const acc = n.slice(1);
-    const want = altered.get(letter) ?? "";
+    const letterIdx = letters.indexOf(letter);
+    const isLast = i === all.length - 1;
+    if (isLast) {
+      octave = startOctave + 1;
+    } else if (i > 0 && letterIdx < prevLetterIdx) {
+      octave += 1;
+    }
+    prevLetterIdx = letterIdx;
+    const accKey = `${letter}:${octave}`;
+    const want = barAcc.get(accKey) ?? altered.get(letter) ?? "";
     const mark =
       acc === want
         ? ""
@@ -39,11 +67,13 @@ export function signatureAbc(k: KeySpec): string {
               : acc === "bb"
                 ? "__"
                 : "=";
-    const o = octave + Math.floor((start + i) / 7);
-    const abcLetter = o >= 5 ? letter.toLowerCase() + "'".repeat(o - 5) : letter + ",".repeat(4 - o);
+    if (mark !== "") barAcc.set(accKey, acc);
+    const abcLetter =
+      octave >= 5 ? letter.toLowerCase() + "'".repeat(octave - 5) : letter + ",".repeat(4 - octave);
     return `${mark}${abcLetter}`;
   });
-  return `X:1\nM:none\nL:1/4\nK:${keySignature(k).abcK} clef=treble\n${notes.join(" ")} |]\n`;
+  const abcK = nonStandardSig ? "C" : ks.abcK;
+  return `X:1\nM:none\nL:1/4\nK:${abcK} clef=treble\n${notes.join(" ")} |]\n`;
 }
 
 function SignatureStaff({ k }: { k: KeySpec }) {
@@ -92,10 +122,18 @@ export interface KeyPanelProps {
 }
 
 export function KeyPanel({ current, keys, preview, extras }: KeyPanelProps) {
-  const theme = themeOf(typeof document === "undefined" ? null : document.documentElement);
+  const [theme, setTheme] = useState<ThemeName>(() =>
+    themeOf(typeof document === "undefined" ? null : document.documentElement),
+  );
+  useEffect(() => {
+    if (typeof document === "undefined" || typeof MutationObserver === "undefined") return;
+    const mo = new MutationObserver(() => setTheme(themeOf(document.documentElement)));
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    return () => mo.disconnect();
+  }, []);
   if (!current)
     return (
-      <section className="oak-wb-panel" aria-label="Key signature" data-testid="key-panel">
+      <section className="oak-wb-panel oak-key-panel" aria-label="Key signature" data-testid="key-panel">
         <h3 className="oak-wb-panel-title">Key signature</h3>
         <p className="oak-muted">
           No key yet. Write the notes as degrees with <code>n("0 2 4").scale("D4:major")</code> and the panel
@@ -103,14 +141,15 @@ export function KeyPanel({ current, keys, preview, extras }: KeyPanelProps) {
         </p>
       </section>
     );
-  const sig = signatureOf(current);
-  const order = sig.sharps.length ? "F C G D A E B" : sig.flats.length ? "B E A D G C F" : null;
+  const standardSig = hasStandardSignature(current);
+  const sig = standardSig ? signatureOf(current) : null;
+  const order = sig?.sharps.length ? "F C G D A E B" : sig?.flats.length ? "B E A D G C F" : null;
   // Wave 6: a mode is named as a mode ("G Mixolydian") and its colour note is marked in the scale row.
   const modeText = modeSentence(current);
   const colour = modeText ? new Set(characteristicTonesOf(current).map((t) => t.n + 1)) : new Set<number>();
   return (
     <section
-      className="oak-wb-panel"
+      className="oak-wb-panel oak-key-panel"
       aria-label="Key signature"
       data-testid="key-panel"
       data-key={keyName(current)}
@@ -135,17 +174,18 @@ export function KeyPanel({ current, keys, preview, extras }: KeyPanelProps) {
         {order ? <span className="oak-muted"> · always written in the order {order}</span> : null}
       </p>
       <ol className="oak-scale-row" aria-label={`${keyName(current)} scale`} data-testid="key-panel-scale">
-        {spelledScale(current).map((n) => {
-          const st = degreeStyle(String(n.degree), theme);
+        {spelledScale(current).map((n, i) => {
+          const st = degreeStyle(n.rawDegree, theme);
+          const isColour = colour.has(i + 1);
           return (
-            <li key={n.degree} data-colour={colour.has(n.degree) ? "1" : undefined}>
+            <li key={n.degree} data-colour={isColour ? "1" : undefined}>
               <span className="oak-scale-deg" style={{ background: st.fill, color: st.label }} aria-hidden>
                 {n.degree}
               </span>
               <span>{n.name}</span>
               <span className="sr-only">
                 , degree {n.degree}
-                {colour.has(n.degree) ? ", the colour note of the mode" : ""}
+                {isColour ? ", the colour note of the mode" : ""}
               </span>
             </li>
           );

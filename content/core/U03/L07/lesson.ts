@@ -4,8 +4,8 @@
 // major. Not yet: syllables (U03.L08), the word for the distance between notes (U04.L01). Spec:
 // content/specs/U03.md.
 //
-// The circle itself has no lesson panel: the hook walks it by ear (one key per bar, no Band, since the Band
-// sits in one key) and the prose lays it out. Wave 3 shape: a flat key signature written in order.
+// The hook walks the circle by ear (one key per bar, no Band, since the Band sits in one key).
+// The investigation shows the circle, then the learner recalls it without the picture.
 import { defineLesson, type HintLadder } from "@oak/content-kit";
 
 const BPM = 88;
@@ -47,7 +47,7 @@ const ROLL_STAFF = { roll: true, staff: "treble", keyboard: false } as const;
 
 export default defineLesson({
   id: "U03.L07",
-  version: 4,
+  version: 7,
   title: "Flat Keys & the Circle",
   objective:
     "I can write the flats of F, B♭ and E♭ major in order, and find any major key's sharps or flats on the circle of fifths.",
@@ -74,11 +74,11 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "The same four notes play from a new home each bar: C, F, B♭, E♭. At each change, listen for whether it sounds like a small shift or a big jump.",
+          "Listen to the first note of each bar. Home moves from C to F to B♭ to E♭. Which move takes the tune lower? Can you still hear the same shape?",
         skills: [{ skill: "S04", w: 1 }],
         hints: null,
         tests: [],
-        items: [{ code: HOOK, caption: "The same four notes, 1 3 5 3, from a new home each bar.", bars: 4 }],
+        items: [{ code: HOOK, caption: "The same shape, 1 3 5 3, from a new home each bar.", bars: 4 }],
       },
     },
     {
@@ -114,7 +114,7 @@ export default defineLesson({
       kind: "investigate",
       title: "Round the circle",
       minutes: 1,
-      ui: { panels: ROLL, rollLabels: "degree", band: false },
+      ui: { panels: ROLL, rollLabels: "degree", band: false, initialPanels: ["circle"] },
       example: { id: "clockwise", code: CLOCKWISE, bars: 4 },
       exercise: {
         kind: "run-investigate",
@@ -122,7 +122,7 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Run the plan C, G, D, A: each new home is degree 5 of the one before, and each key adds a sharp. Then answer both questions below about the hook's way, C, F, B♭, E♭. To hear a far key, make the plan `<C4:major G4:major C4:major F#4:major>` and run it again.",
+          "Run the plan C, G, D, A. Follow the keys around the circle. Choose a key to repeat bar 1 there. Try C, G, C, F♯ to compare a neighbour with a distant key. Press Stop. Answer both questions about the hook, which went the other way from C through F, B♭ and E♭.",
         skills: [{ skill: "S04", w: 1 }],
         feedbackText: {
           "investigate.wrong":
@@ -245,7 +245,7 @@ export default defineLesson({
       exercise: {
         kind: "code-modify",
         id: "spell-e-flat-major",
-        version: 1,
+        version: 2,
         role: "check",
         key: { tonic: "Eb", mode: "major" },
         prompt:
@@ -254,16 +254,15 @@ export default defineLesson({
         code: { starter: mel("⟪e4 f4 g4 a4 b4 c5 d5 e5⟫") },
         reference: { solutions: [mel(EB_SCALE)], bars: 1 },
         matcher: { m: "events", pitch: "absolute", rhythm: "onsets", durations: false },
-        // Sharps sound right but spell a letter twice (d#4 and eb4 are one key): flats only.
-        constraints: [
-          { c: "arg-matches", fn: "note", argIndex: 0, pattern: "^[^#]*$", feedback: "spell.enharmonic" },
-        ],
+        constraints: [{ c: "spell-scale" }],
         target: { audible: true },
         feedbackText: {
           "melody.wrong-degree":
             "Bar {bar}, {beatLabel}: that note is not in E♭ major. E♭ major has three flats: which letters carry them?",
           "spell.enharmonic":
-            "It sounds right, but a sharp here spells a letter twice. E♭ major uses each letter once, with flats only.",
+            "In E♭ major, the pitch you wrote as `{got}` needs the letter {letter}. Use each letter once and check which letters take a flat.",
+          "code.must-call":
+            "Write each pitch as a letter with its octave in `note()` so you can check each letter of E♭ major.",
         },
         hints: ladder(
           "Add a `b` to every letter E♭ major makes flat. How many flats does it have, and which letters are they?",
@@ -339,10 +338,10 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "every-b-flat",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Fix the one B in the starter that is missing its flat: in F major every `b` is `bb`. Then change the notes and rhythm until the line is yours, still in note names. It plays the quiet eight bars of your song in F. Done when every note is in F major.",
+          "In your song’s quiet eight bars in F, give the missing B its flat. Write the `mel` line in note names. Move between B♭ (`bb`) and at least one other note of F major. Try changing where B♭ falls in the rhythm.",
         skills: [
           { skill: "S04", w: 0.6 },
           { skill: "N03", w: 0.4 },
@@ -353,13 +352,12 @@ export default defineLesson({
         rubric: [
           {
             id: "in-f",
-            label: "Every note of the line is in F major: every B is `bb`, and no other sharps or flats",
+            label: "The `mel` line moves within F major and includes B♭ written as `bb`",
             required: true,
-            skills: ["S04"],
-            rule: "in-key",
-            key: { tonic: "F", mode: "major" },
-            minRatio: 1,
-            tracks: ["@melody"],
+            skills: ["S04", "N03"],
+            rule: "custom",
+            fn: "scale-line",
+            params: { track: "mel", key: "F major", signature: "Bb", withinBars: 8 },
           },
           {
             id: "ends-home",
@@ -367,7 +365,7 @@ export default defineLesson({
             required: false,
             skills: ["S02"],
             rule: "ends-on-degree",
-            track: "@melody",
+            track: "mel",
             degrees: ["1"],
           },
           {
@@ -376,7 +374,7 @@ export default defineLesson({
             required: false,
             skills: ["N03"],
             rule: "range",
-            track: "@melody",
+            track: "mel",
             within: ["c4", "c6"],
           },
         ],
@@ -394,9 +392,27 @@ export default defineLesson({
           },
           { name: "minimal", response: { code: mel("<[f4 a4 c5 [bb4 a4]] [g4 a4 f4 ~]>") }, expect: "pass" },
           {
-            name: "beyond the brief: hats, a climb to the high f, a held ending",
+            name: "deleting the note that needs the key signature",
+            response: { code: mel("f4 a4 c5 a4") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the same sound written with the wrong letter",
+            response: { code: mel("a#4 f4") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the signature note doubled at the octave",
+            response: { code: mel("bb4 bb5") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "beyond the brief: a climb to the high f, a held ending",
             response: {
-              code: `${TEMPO}hats: s("hh*8").gain(.35)\nmel: note("<[f4 a4 c5 [d5 e5]] [f5 c5 a4 ~] [g4 a4 c5 d5] [a4 g4 f4@2]>").s("piano")`,
+              code: mel("<[f4 a4 c5 [d5 e5]] [f5 c5 a4 ~] [g4 a4 c5 d5] [bb4 a4 f4@2]>"),
             },
             expect: "pass",
           },

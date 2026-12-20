@@ -2,15 +2,29 @@
 // canvas' right edge. Keys: arrows between leaves, Enter opens, Esc closes, + / − zoom, 0 fits the whole map,
 // W fits the width, N goes to what's next.
 import type { SkillState } from "@oak/api";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { clsx } from "clsx";
-import { GitBranch, Maximize2, MicOff, Minus, MoveHorizontal, Plus, Route as RouteIcon } from "lucide-react";
-import { useMemo, useState } from "react";
+import {
+  ArrowRight,
+  GitBranch,
+  Maximize2,
+  MicOff,
+  Minus,
+  MoveHorizontal,
+  Plus,
+  Route as RouteIcon,
+} from "lucide-react";
+import { useCallback, useMemo, useState } from "react";
+import { learnerObjective } from "../lib/lesson-aims.ts";
 import { useAlbum } from "../lib/queries.ts";
+import { isWritten } from "../session/edge.ts";
+import type { TrackRow } from "../session/tracks-model.ts";
 import { useHotkeys } from "../ui/keys/KeymapProvider.tsx";
 import { Button, buttonClass, IconButton } from "../ui/kit/Button.tsx";
 import { EmptyState } from "../ui/kit/basics.tsx";
+import { InlineCodeText } from "../ui/kit/InlineCodeText.tsx";
 import { ErrorState, LoadingState } from "../ui/kit/QueryState.tsx";
+import { mapDestination } from "./guide.ts";
 import { IllustratedOakMap as OakMap } from "./illustrated/index.ts";
 import { LeafSwatch } from "./Leaf.tsx";
 import { NodePanel } from "./NodePanel.tsx";
@@ -118,7 +132,9 @@ function BranchBar({ model, onGo }: { model: OakModel; onGo: (leafId: string) =>
   const rows = model.tracks.filter(
     (t) =>
       t.open &&
-      (t.trackId !== "A" || model.core === "complete" || (t.next !== null && !/^A1\.L0[1-4]\b/.test(t.next))),
+      (t.trackId !== "A" ||
+        model.core === "complete" ||
+        (t.nextId !== null && !/^A1\.L0[1-4]$/.test(t.nextId))),
   );
   if (rows.length === 0) return null;
   const firstLeaf = (units: readonly string[]) =>
@@ -146,11 +162,48 @@ function BranchBar({ model, onGo }: { model: OakModel; onGo: (leafId: string) =>
             ) : (
               <span className="font-medium">{t.title}</span>
             )}
-            <span className="text-text-2">{t.next ? `Next: ${t.next}.` : t.note}</span>
+            <NextActivity model={model} branch={t} />
           </li>
         );
       })}
     </ul>
+  );
+}
+
+/** Shared by Course and Tree. Opening an activity is separate from finding its unit or leaf. */
+export function NextActivity({ model, branch }: { model: OakModel; branch?: TrackRow }) {
+  const id = branch ? branch.nextId : model.next.sessionId;
+  const title = branch ? branch.next : model.next.title;
+  if (!id || !title) return branch ? <span className="text-sm text-text-2">{branch.note}</span> : null;
+  const destination = mapDestination(id, model);
+  if (!destination)
+    return (
+      <span className="text-sm text-text-2">
+        {branch ? "Next" : "What's next"} · {title}
+        <span className="text-text-3">
+          {" "}
+          · {isWritten(id, model.authored) ? "not open yet" : "still being written"}
+        </span>
+      </span>
+    );
+
+  if (branch)
+    return (
+      <Link {...destination} className="text-sm text-link underline underline-offset-2">
+        Next: {title.trim().replace(/\.$/, "")}.
+      </Link>
+    );
+  return (
+    <Link
+      {...destination}
+      className={clsx(buttonClass("primary", "sm"), "min-w-0 max-w-full")}
+      data-testid="open-next"
+      title={title}
+    >
+      <span className="shrink-0">What's next</span>
+      <span className="min-w-0 truncate font-normal">· {title}</span>
+      <ArrowRight aria-hidden className="size-4 shrink-0" />
+    </Link>
   );
 }
 
@@ -159,14 +212,22 @@ let commandSeq = 0;
 function TreeBody({
   model,
   families,
+  decks,
   cards,
   familyStates,
   leaf,
 }: { model: OakModel; leaf: string | null } & Pick<
   Parameters<typeof NodePanel>[0],
-  "families" | "cards" | "familyStates"
+  "families" | "decks" | "cards" | "familyStates"
 >) {
   const { graph, layout, states, next } = model;
+  const navigate = useNavigate();
+  const openTrack = useCallback(
+    (trackId: string) => {
+      void navigate({ to: "/album/$trackId", params: { trackId } });
+    },
+    [navigate],
+  );
   const album = useAlbum();
   // Acorns: released capstones where their unit grows; B-sides (no capstone) on the ground, oldest first.
   const released = useMemo(
@@ -184,6 +245,10 @@ function TreeBody({
   const send = (kind: MapCommand["kind"], id?: string) =>
     setCommand(id === undefined ? { kind, seq: ++commandSeq } : { kind, id, seq: ++commandSeq });
   const firstNext = next.targets[0] ?? null;
+  const preview =
+    showNext && next.written && next.sessionId && next.kind === "lesson"
+      ? learnerObjective(next.sessionId)
+      : null;
   const initialId = selected ?? firstNext ?? layout.nodes[0]?.id ?? null;
   const node = selected ? graph.nodes.find((n) => n.id === selected) : undefined;
   const close = () => {
@@ -260,7 +325,7 @@ function TreeBody({
       scope: "global",
       group: "The Oak",
       description: "Close the leaf panel",
-      when: () => selected !== null,
+      when: () => selected !== null && document.querySelector("dialog[open]") === null,
       run: close,
     },
     // Listed for the shortcut sheet; the leaves handle these keys themselves.
@@ -285,38 +350,40 @@ function TreeBody({
   ]);
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-1 flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div className="flex min-w-0 items-center gap-2">
           {next.sessionId ? (
-            <>
-              <Button
-                variant={showNext ? "primary" : "secondary"}
-                size="sm"
-                aria-pressed={showNext}
-                icon={<RouteIcon aria-hidden className="size-4" />}
-                onClick={() => setShowNext((s) => !s)}
-                data-testid="whats-next-toggle"
-              >
-                What's next
-              </Button>
-              <button
-                type="button"
-                onClick={goNext}
-                className="min-w-0 truncate text-left text-sm text-text-2 underline-offset-2 hover:text-text hover:underline"
-                data-testid="whats-next"
-              >
-                {next.title}
-                {!next.written && <span className="text-text-3"> · still being written</span>}
-                {next.targets.length > 0 && (
-                  <span className="text-text-3">
-                    {" "}
-                    · {next.kind !== "lesson" ? "checks" : next.grows ? "grows" : "deepens"}{" "}
+            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1" data-testid="whats-next">
+              <NextActivity model={model} />
+              {firstNext && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      goNext();
+                      setSelected(firstNext);
+                    }}
+                    title="Show the first skill on the tree"
+                    className="text-sm text-link underline-offset-2 hover:underline"
+                    data-testid="show-next-leaf"
+                  >
+                    {next.kind !== "lesson" ? "checks" : next.grows ? "grows" : "deepens"}{" "}
                     {next.targets.length} {next.targets.length === 1 ? "leaf" : "leaves"}
-                  </span>
-                )}
-              </button>
-            </>
+                  </button>
+                  <Button
+                    variant={showNext ? "secondary" : "ghost"}
+                    size="sm"
+                    aria-pressed={showNext}
+                    icon={<RouteIcon aria-hidden className="size-4" />}
+                    onClick={() => setShowNext((s) => !s)}
+                    data-testid="whats-next-toggle"
+                  >
+                    {showNext ? "Hide path" : "Show path"}
+                  </Button>
+                </>
+              )}
+            </div>
           ) : (
             <p className="text-sm text-text-2" data-testid="oak-no-next">
               {model.course === "complete"
@@ -354,6 +421,11 @@ function TreeBody({
           />
         </div>
       </div>
+      {preview && (
+        <p className="max-w-[85ch] text-sm text-text-2" data-testid="next-aim">
+          <InlineCodeText text={preview} />
+        </p>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <Legend quiet={model.quiet.on} />
         <ReviveBar model={model} />
@@ -369,15 +441,8 @@ function TreeBody({
           );
         }}
       />
-      {/* The branch bar is one more line above the canvas: the canvas gives it up, the page never scrolls. */}
-      <div
-        className={clsx(
-          "relative min-h-[380px]",
-          model.tracks.some((t) => t.open && t.trackId !== "A")
-            ? "h-[calc(100dvh-298px)]"
-            : "h-[calc(100dvh-262px)]",
-        )}
-      >
+      {/* Let the aim and branch labels wrap, then give the canvas the remaining height. */}
+      <div className="relative min-h-[380px] flex-1">
         <OakMap
           releasedTracks={released}
           newlyLearned={fresh}
@@ -389,6 +454,7 @@ function TreeBody({
           panelOpen={node !== undefined}
           onSelect={setSelected}
           onClose={close}
+          onOpenTrack={openTrack}
           command={command}
           unitProgress={model.units}
           openUnits={model.openUnits}
@@ -405,6 +471,7 @@ function TreeBody({
               states={states}
               graph={graph}
               families={families}
+              decks={decks}
               cards={cards}
               {...(familyStates ? { familyStates } : {})}
               lessonStatus={model.lessonStatus}
@@ -449,6 +516,7 @@ export function OakTree({ leaf = null }: { leaf?: string | null }) {
       <TreeBody
         model={model}
         families={content.data?.families ?? []}
+        decks={content.data?.decks ?? []}
         cards={families.data?.cards ?? []}
         familyStates={families.data?.families ?? []}
         leaf={leaf}

@@ -5,7 +5,7 @@
 // and a third generation that puts back what the second changed is noted. Run only at the wave gate (W3 Task 6 B6),
 // after stage A has mounted `sketches.lineage`.
 import { expect, type Page, test } from "@playwright/test";
-import { api, createSketch, openSketch, unlockFirstLessons } from "./helpers.ts";
+import { allStudioTools, api, createSketch, openSketch, unlockFirstLessons } from "./helpers.ts";
 
 const CODE = [
   "setcpm(90/4)",
@@ -74,6 +74,7 @@ test("transforms rewrite the line under the cursor as one undoable change", asyn
   const errors = watchErrors(page);
   const id = await createSketch(page, "Transforms", CODE);
   await openSketch(page, id);
+  await allStudioTools(page);
 
   await cursorOn(page, "mel");
   await page.getByTestId("transforms-open").click();
@@ -113,11 +114,14 @@ test("siblings: each changes one picked dimension and is described after playing
   const errors = watchErrors(page);
   const id = await createSketch(page, "Siblings", CODE);
   await openSketch(page, id);
+  await allStudioTools(page);
   const panel = page.getByTestId("variation-panel");
   await panel.getByRole("tab", { name: "Siblings" }).click();
 
   // A rhythm sibling: edited, Run as usual (an ordinary version), then kept.
   await startDraft(page, "sibling", "rhythm");
+  await page.getByTestId("studio-tools").getByRole("radio", { name: "Follow course" }).check();
+  await expect(page.getByTestId("variation-draft")).toBeVisible();
   await setCode(page, CODE.replace('s("bd ~ sd ~")', 's("bd bd sd ~")'));
   await page.keyboard.press("ControlOrMeta+Enter");
   await saved(page, 2);
@@ -162,6 +166,7 @@ test("generations: Runs in between never become parents; a change put back is no
   const errors = watchErrors(page);
   const id = await createSketch(page, "Generations", CODE);
   await openSketch(page, id);
+  await allStudioTools(page);
   const panel = page.getByTestId("variation-panel");
   await panel.getByRole("tab", { name: "Generations" }).click();
 

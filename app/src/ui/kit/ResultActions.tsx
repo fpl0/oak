@@ -117,8 +117,8 @@ export function useResultActions(o: UseResultActionsOptions): ResultActionsApi {
         retryEnabled: cur.onRetry !== null && cur.retryDisabled !== true && retryRef.current !== null,
         inEditor: isEditing(document.activeElement),
       });
-      if (target === "continue") continueRef.current?.focus();
-      else if (target === "retry") retryRef.current?.focus();
+      if (target === "continue") continueRef.current?.focus({ preventScroll: true });
+      else if (target === "retry") retryRef.current?.focus({ preventScroll: true });
     });
     return () => {
       if (!ran) cancelAnimationFrame(frame);
@@ -176,7 +176,7 @@ export function ResultActions({
     <div className="flex flex-col items-stretch gap-1.5" data-testid={testId}>
       <div className="flex flex-wrap items-center justify-end gap-2">
         {children && <div className="mr-auto flex flex-wrap items-center gap-2">{children}</div>}
-        <div className="flex shrink-0 items-center gap-2" data-result-pair>
+        <div className="flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2" data-result-pair>
           {action}
           {showRetry && (
             <Button

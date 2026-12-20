@@ -30,15 +30,15 @@
 // under the root, never above it); none sits a half step above a sounding chord note. The riffs move in eighths, and
 // their notes that rub (F over Em, B over C, C over B) are eighths that pass; the bridge riff holds F, E and D over F
 // only (root, major seventh, sixth). In the tune, the only half step above a chord note is the hook's passing C, an
-// eighth over G7's B. The bass plays roots, fifths, thirds and octaves. Chords sit from B2 to D4 (the opening's pad up to
-// F4); the tune from D4 to A5 above them; the verse riff from F3 to G4 and the bridge riff from D4 to C5.
+// eighth over G7's B. The bass plays roots, fifths, thirds and octaves. Chords sit from C3 to D4 (the opening's pad up to
+// F4); the tune from D4 to A5 above them; the verse riff from F4 to G5, the bridge riff from D4 to C5, and the ending riff from D4 to D5.
 //
 // One builder writes all five flavours (AUTHORING §23.2), so the roots, the bass downbeats and the tune cannot drift. A
-// flavour changes the kit, the grooves inside a section, the comp and bass rhythms, swing (jazz-soul) and chord colour
-// as its kit's staging allows at U14 (content/flavours.ts FLAVOUR_RULES): pop and indie triads; jazz-soul, funk and
-// electronic four-note chords (sixths on F and C, sevenths on G, Dm and Em, never a major seventh); jazz-soul swung
-// eighths, every other flavour straight. Wherever a four-note chord is struck, the bass sounds its root (the held F
-// of the opening under G7/F included), so F6 never reads as Dm7. Gains are levelled by songs.pw.ts
+// flavour changes the kit, the grooves inside a section, the comp and bass rhythms and chord colour as its kit's
+// staging allows at U14 (content/flavours.ts FLAVOUR_RULES): pop and indie triads; jazz-soul, funk and electronic
+// four-note chords (sixths on F and C, sevenths on G, Dm and Em, never a major seventh); every flavour plays straight
+// eighths (matching the unit's straight modal-groove takes). Wherever a four-note chord is struck, the bass sounds its
+// root (the held F of the opening under G7/F included), so F6 never reads as Dm7. Gains are levelled by songs.pw.ts
 // (budget sound-songs.json), so the learner's line sits on top.
 import {
   defineUnitSong,
@@ -136,8 +136,8 @@ function keyPlan(octave: (id: SectionId) => number): string {
 }
 /** The tune: F4, G4, D4, E4. */
 const MEL_KEYS = keyPlan(() => 4);
-/** The riffs: G3 in the verses, E4 in the bridge (above the strum), D3 in the ending. */
-const GTR_KEYS = keyPlan((id) => (HOME[id] === "E" ? 4 : 3));
+/** The riffs: G4 in the verses, E4 in the bridge, D4 in the ending (all cleanly above the chords). */
+const GTR_KEYS = keyPlan(() => 4);
 /** Chords and the pad: F3, G3, D3, E3. */
 const CHORD_KEYS = keyPlan(() => 3);
 /** The bass: F1 (held under the opening), G1 (the verses' pumping G), D2 (the choruses), E1 (the bridge). */
@@ -145,7 +145,7 @@ const BASS_KEYS = keyPlan((id) => (HOME[id] === "D" ? 2 : 1));
 
 // ---- Harmony (every flavour) --------------------------------------------------------------------------------
 //
-// One chord a bar, written in degrees of the bar's key (degree 0 is home). Voiced close and low (B2 to D4) so every
+// One chord a bar, written in degrees of the bar's key (degree 0 is home). Voiced close and low (C3 to D4) so every
 // change moves each voice a step or two and the tune has the register above D4 to itself; the opening's pad climbs
 // F3 A3 C4 to G3 B3 D4 and back, all voices together, the floating I–II of Lydian. Four notes (jazz-soul, funk,
 // electronic): F6 (F A C D), G7 (G B D F), C6 (C E G A), Dm7 (D F A C), Em7 (E G B D), and over the opening's F the
@@ -168,11 +168,11 @@ const CHORD: Readonly<Record<ChordName, Chord>> = {
   "G/F": { r: 0, f: 4, t: 2, o: 7, triad: "1,3,5", four: "1,3,5,7" },
   // G Mixolydian (G1 / G3): I, ♭VII, IV.
   G: { r: 0, f: 4, t: 2, o: 7, triad: "-3,0,2", four: "-3,-1,0,2" },
-  F_bVII: { r: -1, f: 3, t: 1, o: 6, triad: "-4,-1,1", four: "-4,-3,-1,1" },
-  C: { r: 3, f: 7, t: 5, o: 10, triad: "-4,-2,0", four: "-4,-2,0,1" },
+  F_bVII: { r: -1, f: 3, t: 1, o: 6, triad: "-4,-1,1", four: "-1,1,3,4" },
+  C: { r: 3, f: 7, t: 5, o: 10, triad: "-2,0,3", four: "-2,0,1,3" },
   // D Dorian (D2 / D3): i, IV.
-  Dm: { r: 0, f: 4, t: 2, o: 7, triad: "0,2,4", four: "-1,0,2,4" },
-  G7: { r: -4, f: 0, t: -2, o: 3, triad: "0,3,5", four: "-2,0,2,3" },
+  Dm: { r: 0, f: 4, t: 2, o: 7, triad: "2,4,7", four: "2,4,6,7" },
+  G7: { r: -4, f: 0, t: -2, o: 3, triad: "0,3,5", four: "0,2,3,5" },
   // E Phrygian (E1 / E3): i, ♭II.
   Em: { r: 0, f: 4, t: 2, o: 7, triad: "0,2,4", four: "0,2,4,6" },
   F_bII: { r: 1, f: 5, t: 3, o: 8, triad: "1,3,5", four: "1,3,5,6" },
@@ -214,7 +214,7 @@ const HOOK = [
   "7@2 9@2 7 5 4@2",
   "5 4 3@6",
 ];
-// The verse riff (G Mixolydian, G3 = 0) spells I ♭VII IV I in eighths and leans on F, the ♭7: G, G B D, F D | C A F,
+// The verse riff (G Mixolydian, G4 = 0) spells I ♭VII IV I in eighths and leans on F, the ♭7: G, G B D, F D | C A F,
 // A C | C E G, E C | D B G, F G. Over the first verse's pumping G it is the whole harmony; in the second the band
 // plays the chords under it. Its last bar climbs A B C into the chorus's D.
 const RIFF = ["0 ~ 0 2 4 ~ 6 4", "3 ~ 1 -1 ~ 1 3 ~", "3 ~ 3 5 7 ~ 5 3", "4 2 0 ~ -1 ~ 0 ~"];
@@ -223,7 +223,7 @@ const RIFF_OUT = "4 2 0 ~ 1 2 3 ~";
 // F, C, A F, E. The last bar falls C A F E to D, into the last chorus's Dm.
 const EDGE_RIFF = ["0 1 0 ~ 4 ~ 2 1", "1@2 5 ~ 3 1 0@2"];
 const EDGE_OUT = "5 3 1 0 -1@4";
-// The ending's guitar vamp (D Dorian, D3 = 0): D, A B, A F over Dm7 (B the raised 6 again), G, B D, B G over G7; the
+// The ending's guitar vamp (D Dorian, D4 = 0): D, A B, A F over Dm7 (B the raised 6 again), G, B D, B G over G7; the
 // last bar A F, then D held.
 const VAMP_RIFF = ["0 ~ 4 5 ~ 4 2 ~", "3 ~ 5 7 ~ 5 3 ~"];
 const VAMP_OUT = "4 ~ 2 ~ 0@4";
@@ -302,7 +302,7 @@ interface Kit {
   comp: ByKind<string>;
   /** The lead's echo (the opening's delayed piano), on the tune track. */
   leadFx: string;
-  /** On the riff track (jazz-soul: short notes, so a swung last eighth ends before the barline). */
+  /** On the riff track (jazz-soul: short notes, so consecutive eighths stay crisp). */
   riffFx?: string;
   /** Synth controls by section (electronic): the bass's sound and filter, the chords' filter and pump, the lines. */
   synth?: {
@@ -476,21 +476,19 @@ const INDIE: Kit = {
   leadFx: ".delay(.25).delaytime(.45).delayfeedback(.3)",
 };
 
-/** The jazz ride: ding, ding-da-ding (beats 1 to 4, with the "and" of 2 and of 4), swung by the track. */
-const RIDE = "rd ~ rd rd rd ~ rd rd";
 /** A comp on beat 1 and the "and" of 2 (the Charleston), both while the bass holds the root. */
 const CHARLESTON = "x [~ x] ~ ~";
 
 /**
  * Jazz-soul: Oak's jazz kit, upright bass, vibes, Rhodes in the choruses and the ending; an organ comps the rock verses
- * under a jazz guitar riff, a jazz guitar strums the bridge under the vibes' riff, strings hold the opening. Swung eighths (from U03,
- * FLAVOUR_RULES) on every track, four-note chords. The bass plays in two (root, fifth) under the verses, holds the
- * root under every comp hit in the choruses (root, root, fifth, third) and the opening.
+ * under a jazz guitar riff, a jazz guitar strums the bridge under the vibes' riff, strings hold the opening. Straight
+ * eighths (matching the unit's straight modal-groove takes), four-note chords. The bass plays in two (root, fifth)
+ * under the verses, holds the root under every comp hit in the choruses (root, root, fifth, third) and the opening.
  */
 const JAZZ: Kit = {
   bank: "jazzkit",
   depth: "four",
-  swing: ".swingBy(1/3, 4)",
+  swing: "",
   sounds: {
     bass: "upright",
     lead: "vibes",
@@ -537,12 +535,12 @@ const JAZZ: Kit = {
     outro: v("<[~ hh ~ hh]!7 ~>"),
   },
   perc: {
-    // The opening: a cymbal on bar 1, then the ride from bar 5, with the band.
-    intro: v(`<cr ~ ~ ~ [cr, ${RIDE}] [${RIDE}]!3>`, V8),
-    verse: v(`<[cr, ${RIDE}] [${RIDE}]!3>`, V8),
+    // The opening: a cymbal on bar 1, then a straight ride from bar 5, with the band.
+    intro: v("<cr ~ ~ ~ [cr, rd*8] [rd*8]!3>", V8),
+    verse: v("<[cr, rd*8] [rd*8]!3>", V8),
     chorus: v("<[cr, rd*8] [rd*8]!3>", V8),
     bridge: v("<[cr, rd*4] [rd*4, [~ ~ ~ ~ ~ ~ lt lt]]!7>"),
-    outro: v(`<[cr, ${RIDE}] [${RIDE}]!6 cr>`, V8),
+    outro: v("<[cr, rd*8] [rd*8]!6 cr>", V8),
     // The choruses are not copies of each other: the tambourine joins the ride on 2 and 4 in the second chorus's last
     // four bars, and on every off-beat in the last chorus.
     only: {

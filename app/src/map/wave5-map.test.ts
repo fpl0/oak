@@ -87,7 +87,7 @@ describe("the U08–U11 strands and the sound branch", () => {
     expect(cp.kind).toBe("checkpoint");
     expect(cp.written).toBe(true);
     const x2 = whatsNext({ next: "X2.S1" as never }, syllabus, graph, authored);
-    expect(x2).toMatchObject({ kind: "capstone", title: "X2 · X2 Blues Transcription" });
+    expect(x2).toMatchObject({ kind: "capstone", title: "X2 · Blues Transcription" });
   });
 });
 
@@ -101,16 +101,15 @@ describe("Practise this, honestly", () => {
   });
 
   test("a mixed review that only touches a skill in passing is not its practice", () => {
-    expect(familiesOf("D03", families).map((f) => f.id)).toEqual(["fam.snd.params", "fam.mix.harmony"]);
+    const filters = graph.nodes.find((s) => s.id === "D03");
+    if (!filters) throw new Error("Missing filter skill");
+    expect(familiesOf(filters, families).map((f) => f.id)).toEqual(["fam.snd.params"]);
     // Only the mixed review is in the learner's reviews: the filter skill goes to its lesson, not to Mixed harmony.
-    const t = practiseTarget(
-      { id: "D03", introducedBy: "A1.L02" },
-      ctx(["fam.mix.harmony"], [["A1.L02", "available"]], ["A1.L02"]),
-    );
+    const t = practiseTarget(filters, ctx(["fam.mix.harmony"], [["A1.L02", "available"]], ["A1.L02"]));
     expect(t).toEqual({ kind: "lesson", lessonId: "A1.L02", title: "A1.L02", completed: false });
     // Its own family, once in the reviews, is the practice.
     expect(
-      practiseTarget({ id: "D03", introducedBy: "A1.L02" }, ctx(["fam.snd.params", "fam.mix.harmony"])),
+      practiseTarget(filters, ctx(["fam.snd.params", "fam.mix.harmony"], [["A1.L02", "completed"]])),
     ).toMatchObject({
       kind: "family",
       familyId: "fam.snd.params",
@@ -118,9 +117,11 @@ describe("Practise this, honestly", () => {
   });
 
   test("a skill whose own family joined a mixed review still goes to a family that trains it in earnest", () => {
-    const own = familiesOf("E08", families)[0];
+    const triad = graph.nodes.find((s) => s.id === "E08");
+    if (!triad) throw new Error("Missing triad skill");
+    const own = familiesOf(triad, families)[0];
     expect(own).toBeDefined();
-    const t = practiseTarget({ id: "E08", introducedBy: "U05.L02" }, ctx([own?.id as string]));
+    const t = practiseTarget(triad, ctx([own?.id as string], [["U05.L02", "completed"]]));
     expect(t).toMatchObject({ kind: "family", familyId: own?.id });
   });
 });

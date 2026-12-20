@@ -1,8 +1,8 @@
 // Sound families (contracts §7.3, track A): `fam.snd.params` (what changed in the sound between bar 1 and
 // bar 2: filter cutoff, resonance, attack, release, reverb, delay, or two of them) and `fam.snd.roles`
 // (which instrument plays the bass, the pad or the lead; which part muddies the bass).
-import type { KeySpec } from "@oak/content-kit";
-import { buildPiece, type TrackSpec } from "../build.ts";
+import { type KeySpec, R, rat } from "@oak/content-kit";
+import { buildPiece, fmtNum, type TrackSpec } from "../build.ts";
 import { mod, spellMidi, stepToMidi } from "../kernel.ts";
 import { above, rn, voiceProgression } from "../music.ts";
 import { atom, chordOf, line, type Node, rest, seq } from "../pat.ts";
@@ -16,8 +16,8 @@ interface Change {
   label: string;
   control: string;
   internal: string;
-  from: number;
-  to: number;
+  from: number | string;
+  to: number | string;
   /** Extra controls the change needs to be heard (a delay's time and feedback). */
   with?: Record<string, { internal: string; value: number }>;
 }
@@ -44,7 +44,7 @@ export const SOUND_CHANGES: Readonly<Record<string, Change>> = {
     control: "lpq",
     internal: "resonance",
     from: 1,
-    to: 18,
+    to: 10,
   },
   "slow-attack": {
     id: "slow-attack",
@@ -75,6 +75,73 @@ export const SOUND_CHANGES: Readonly<Record<string, Change>> = {
       delayfeedback: { internal: "delayfeedback", value: 0.45 },
     },
   },
+  triangle: {
+    id: "triangle",
+    label: "Triangle wave (soft, woody)",
+    control: "s",
+    internal: "s",
+    from: "sine",
+    to: "triangle",
+  },
+  square: {
+    id: "square",
+    label: "Square wave (hollow, odd harmonics)",
+    control: "s",
+    internal: "s",
+    from: "sine",
+    to: "square",
+  },
+  sawtooth: {
+    id: "sawtooth",
+    label: "Sawtooth wave (bright, all harmonics)",
+    control: "s",
+    internal: "s",
+    from: "sine",
+    to: "sawtooth",
+  },
+  saturated: {
+    id: "saturated",
+    label: "Saturated (warmer, thicker)",
+    control: "distort",
+    internal: "distort",
+    from: 0,
+    to: 2,
+  },
+  crushed: {
+    id: "crushed",
+    label: "Bit-crushed (grainy, lo-fi)",
+    control: "crush",
+    internal: "crush",
+    from: 16,
+    to: 4,
+  },
+  vibrato: {
+    id: "vibrato",
+    label: "Vibrato (pitch wavers)",
+    control: "vib",
+    internal: "vib",
+    from: 0,
+    to: 5,
+    with: { vibmod: { internal: "vibmod", value: 0.45 } },
+  },
+  tremolo: {
+    id: "tremolo",
+    label: "Tremolo (loudness pulses)",
+    control: "tremolosync",
+    internal: "tremolosync",
+    from: 0,
+    to: 4,
+    with: { tremolodepth: { internal: "tremolodepth", value: 0.8 } },
+  },
+  phaser: {
+    id: "phaser",
+    label: "Phaser (colour sweeps)",
+    control: "phaser",
+    internal: "phaserrate",
+    from: 0,
+    to: 2,
+    with: { phaserdepth: { internal: "phaserdepth", value: 0.75 } },
+  },
 };
 /** The changes each category asks about. */
 export const CHANGES_OF: Readonly<Record<string, string[]>> = {
@@ -83,6 +150,9 @@ export const CHANGES_OF: Readonly<Record<string, string[]>> = {
   "attack-release": ["slow-attack", "long-release"],
   "room-delay": ["room", "delay"],
   "two-changes": [],
+  wave: ["triangle", "square", "sawtooth"],
+  grit: ["saturated", "crushed"],
+  modulation: ["vibrato", "tremolo", "phaser"],
 };
 
 /** Base values every bar starts from, so a change is the only difference between the bars. */
@@ -102,10 +172,13 @@ export const soundParams: Generator = {
     const openChanges = ctx.level.categories
       .filter((c) => ctx.openCategories.includes(c) || c === ctx.category)
       .flatMap((c) => CHANGES_OF[c] ?? []);
+    const distinctControls = new Set(
+      openChanges.map((id) => SOUND_CHANGES[id]?.control).filter((c): c is string => Boolean(c)),
+    ).size;
     let picked: Change[];
     if (ctx.category === "two-changes") {
       // Two changes on different controls.
-      const pool = ctx.rng.shuffle(openChanges.length >= 2 ? openChanges : Object.keys(SOUND_CHANGES));
+      const pool = ctx.rng.shuffle(distinctControls >= 2 ? openChanges : Object.keys(SOUND_CHANGES));
       const first = SOUND_CHANGES[pool[0] as string] as Change;
       const second = pool
         .map((id) => SOUND_CHANGES[id] as Change)
@@ -115,42 +188,85 @@ export const soundParams: Generator = {
       picked = [SOUND_CHANGES[ctx.rng.pick(CHANGES_OF[ctx.category] ?? ["brighter"])] as Change];
     }
     // The same phrase twice: bar 1 with the base sound, bar 2 with the change.
-    const steps = ctx.rng.pick([
-      [0, 2, 4, 2],
-      [0, 4, 2, 4],
-      [4, 2, 0, null],
-      [0, null, 4, null],
-    ]);
+    // Modulation holds each note across two beats (4 slots with rests) so vibrato/tremolo/phaser are heard.
+    const sustained =
+      ctx.category === "modulation" ||
+      picked.some((c) => c.id === "vibrato" || c.id === "tremolo" || c.id === "phaser");
+    const waveChange = picked.find((c) => c.control === "s");
+    const steps = sustained
+      ? ctx.rng.pick([
+          [0, null, 4, null],
+          [4, null, 2, null],
+          [0, null, 2, null],
+        ])
+      : ctx.rng.pick([
+          [0, 2, 4, 2],
+          [0, 4, 2, 4],
+          [4, 2, 0, null],
+          [0, null, 4, null],
+        ]);
     const names = steps.map((s) => (s === null ? null : spellMidi(stepToMidi(s, key, 3), key).code));
-    const bar1: Record<string, number> = {};
-    const bar2: Record<string, number> = {};
+    const bar1: Record<string, number | string> = {};
+    const bar2: Record<string, number | string> = {};
     const controls: Record<string, number | Node> = {};
-    const used = new Set(picked.map((c) => c.control));
     for (const [control, b] of Object.entries(BASE)) {
       const change = picked.find((c) => c.control === control);
-      const v1 = change ? change.from : b.value;
-      const v2 = change ? change.to : b.value;
+      const baseVal = control === "lpf" && waveChange ? 8000 : b.value;
+      const v1 = change ? change.from : baseVal;
+      const v2 = change ? change.to : baseVal;
       bar1[b.internal] = v1;
       bar2[b.internal] = v2;
-      if (used.has(control) || control === "lpf")
-        controls[control] = v1 === v2 ? v1 : { t: "alt", items: [atom(v1), atom(v2)] };
+      // Print the actual filter and envelope settings. Omit unused sends.
+      if (v1 !== 0 || v2 !== 0)
+        controls[control] = v1 === v2 ? (v1 as number) : { t: "alt", items: [atom(v1), atom(v2)] };
     }
-    for (const c of picked)
+    for (const c of picked) {
+      if (!(c.control in BASE)) {
+        if (c.from !== 0) bar1[c.internal] = c.from;
+        bar2[c.internal] = c.to;
+        controls[c.control] = { t: "alt", items: [atom(c.from), atom(c.to)] };
+      }
       for (const [control, w] of Object.entries(c.with ?? {})) {
         controls[control] = w.value;
-        bar1[w.internal] = w.value;
+        if (c.from !== 0) bar1[w.internal] = w.value;
         bar2[w.internal] = w.value;
       }
+    }
+    const distorted = picked.some((c) => c.id === "saturated");
+    const resonant = picked.some((c) => c.id === "resonance");
+    const baseGain = jitter(ctx, waveChange ? 0.35 : ctx.category === "grit" ? 0.45 : 0.6);
+    // Compensate loudness on bar 2 when saturated or resonant so grit/resonance is heard as timbre, not volume.
+    const bar2Scale = (distorted ? 0.65 : 1) * (resonant ? 0.7 : 1);
+    const gain: number | Node =
+      bar2Scale < 1
+        ? {
+            t: "alt",
+            items: [atom(fmtNum(baseGain)), atom(fmtNum(Math.round(baseGain * bar2Scale * 1000) / 1000))],
+          }
+        : baseGain;
     const track: TrackSpec = {
       label: "synth",
       src: "note",
       pat: line(names),
-      s: ctx.rng.pick(["sawtooth", "square"]),
-      gain: jitter(ctx, 0.6),
+      ...(waveChange ? {} : { s: ctx.rng.pick(["sawtooth", "square"]) }),
+      gain,
       controls,
     };
-    const piece = buildPiece({ bpm: pickTempo(ctx), bars: 2, tracks: [track] });
-    const options = [...new Set(openChanges)];
+    const bpm = pickTempo(ctx);
+    // At every tempo, let a 250 ms attack develop, then leave a gap before
+    // the 375 ms echo. Both bars use the same gate, including dry trials.
+    const gate = sustained ? 1800 : Math.round((0.27 * bpm * 1000) / 60);
+    controls.clip = gate / 1000;
+    const piece = buildPiece({ bpm, bars: 2, tracks: [track] });
+    for (const e of piece.events) {
+      e.clipDur = R.mul(e.dur, rat(gate, 1000));
+      if (waveChange && R.toNum(e.onset) >= 1) e.s = String(waveChange.to);
+    }
+    const options = [
+      ...new Set(
+        ctx.category === "two-changes" && distinctControls < 2 ? Object.keys(SOUND_CHANGES) : openChanges,
+      ),
+    ];
     return trialOf(piece, { choice: picked.map((c) => c.id) }, cueOf(ctx), {
       mode: "choice",
       multi: picked.length > 1,
@@ -226,7 +342,14 @@ function frontTrial(ctx: GenCtx) {
   const key = pickKey(ctx, "major");
   const front = ctx.rng.pick(["bass", "pad", "lead"] as const);
   const highPad = ctx.rng.next() < 0.5;
-  const octaves = { bass: 2, pad: highPad ? 4 : 3, lead: highPad ? 3 : 5 };
+  // Keep bass in its idiomatic low register (F1–E2) and place both upper parts two and three octaves above
+  // the bass tonic so neither pad nor lead produces unintended low-interval mud against the bass.
+  const baseOct = stepToMidi(0, key, 2) >= 41 ? 1 : 2;
+  const octaves = {
+    bass: baseOct,
+    pad: highPad ? baseOct + 3 : baseOct + 2,
+    lead: highPad ? baseOct + 2 : baseOct + 3,
+  };
   const sounds = {
     bass: ctx.rng.pick(ROLE_SOUNDS.bass),
     pad: ctx.rng.pick(ROLE_SOUNDS.pad),
@@ -289,6 +412,98 @@ function frontTrial(ctx: GenCtx) {
   });
 }
 
+const DENSITY_OPTIONS = ["thickens", "thins", "steady"] as const;
+const DENSITY_LABELS: Readonly<Record<(typeof DENSITY_OPTIONS)[number], string>> = {
+  thickens: "Gets thicker (more notes and parts)",
+  thins: "Gets thinner (fewer notes and parts)",
+  steady: "Stays the same density",
+};
+
+function densityTrial(ctx: GenCtx) {
+  const key = pickKey(ctx, "major");
+  const sounds = {
+    bass: ctx.rng.pick(ROLE_SOUNDS.bass),
+    pad: ctx.rng.pick(ROLE_SOUNDS.pad),
+    lead: ctx.rng.pick(ROLE_SOUNDS.lead),
+  };
+  const change = ctx.rng.pick(DENSITY_OPTIONS);
+  const startThick = change === "thins" || (change === "steady" && ctx.rng.next() < 0.5);
+  const endThick = change === "thickens" || (change === "steady" && startThick);
+  const chords = [rn("1", "maj"), rn("6", "min"), rn("4", "maj"), rn("5", "maj")];
+  const voiced = voiceProgression(chords, key);
+  const bassBar = (i: number, thick: boolean): Node => {
+    const r = spellMidi(above((voiced[i] as (typeof voiced)[number]).rootPc, 33), key).code;
+    return thick ? line([r, r, r, r, r, r, r, r]) : line([r, null, r, null]);
+  };
+  const padBar = (i: number, thick: boolean): Node => {
+    const c = chordOf(
+      (voiced[i] as (typeof voiced)[number]).midis.slice(1).map((m) => spellMidi(m, key).code),
+    );
+    return thick ? seq([c, c, c, c]) : seq([c]);
+  };
+  const leadBar = (i: number, thick: boolean): Node => {
+    if (!thick) return seq([rest]);
+    const deg = [0, 5, 3, 4][i] as number;
+    return line([0, 2, 4, 2].map((s) => spellMidi(stepToMidi(s + deg, key, 4), key).code));
+  };
+  const pair = (mk: (i: number, thick: boolean) => Node): Node => ({
+    t: "alt",
+    items: [mk(0, startThick), mk(1, startThick), mk(2, endThick), mk(3, endThick)],
+  });
+  const piece = buildPiece({
+    bpm: pickTempo(ctx),
+    bars: 4,
+    tracks: [
+      { label: "bass", src: "note", pat: pair(bassBar), s: sounds.bass, gain: jitter(ctx, 0.8) },
+      { label: "pad", src: "note", pat: pair(padBar), s: sounds.pad, gain: jitter(ctx, 0.45) },
+      { label: "mel", src: "note", pat: pair(leadBar), s: sounds.lead, gain: jitter(ctx, 0.65) },
+    ],
+  });
+  return trialOf(piece, { choice: [change] }, cueOf(ctx), {
+    mode: "choice",
+    key,
+    options: [...DENSITY_OPTIONS],
+    optionLabels: DENSITY_LABELS,
+    density: change,
+    sounds,
+    prompt: "Listen to bars 1–2, then bars 3–4. How does the texture change?",
+  });
+}
+
+const CHOP_OPTIONS = ["reordered", "stuttered", "original"] as const;
+const CHOP_LABELS: Readonly<Record<(typeof CHOP_OPTIONS)[number], string>> = {
+  reordered: "Slices reordered (beats 2 and 3 swapped)",
+  stuttered: "Slice stuttered (beat 4 repeats beat 2 in eighths)",
+  original: "Original order (not chopped)",
+};
+
+function choppingTrial(ctx: GenCtx) {
+  const kind = ctx.rng.pick(CHOP_OPTIONS);
+  const s0 = atom("bd");
+  const s1 = atom("sd");
+  const s2 = seq([atom("bd"), atom("hh")]);
+  const s3 = atom("oh");
+  const bar1 = seq([s0, s1, s2, s3]);
+  const bar2 =
+    kind === "reordered"
+      ? seq([s0, s2, s1, s3])
+      : kind === "stuttered"
+        ? seq([s0, s1, s2, seq([s1, s1])])
+        : seq([s0, s1, s2, s3]);
+  const piece = buildPiece({
+    bpm: pickTempo(ctx),
+    bars: 2,
+    tracks: [{ label: "drums", src: "s", pat: { t: "alt", items: [bar1, bar2] }, gain: jitter(ctx, 0.75) }],
+  });
+  return trialOf(piece, { choice: [kind] }, cueOf(ctx), {
+    mode: "choice",
+    options: [...CHOP_OPTIONS],
+    optionLabels: CHOP_LABELS,
+    chopping: kind,
+    prompt: "Bar 1 plays the recorded four-beat break. How was bar 2 chopped?",
+  });
+}
+
 /**
  * `fam.snd.roles` (A2.L01, content/specs/A2.md). Level 1 "roles": two bars of bass, pad and lead, then two bars
  * with one of them gone; which part dropped out? Level 2 "masking": one of the upper parts dropped into the
@@ -299,6 +514,8 @@ export const soundRoles: Generator = {
   name: "sound-roles",
   generate(ctx) {
     if (ctx.category === "front") return frontTrial(ctx);
+    if (ctx.category === "density") return densityTrial(ctx);
+    if (ctx.category === "chopping") return choppingTrial(ctx);
     const key = pickKey(ctx, "major");
     const sounds = {
       bass: ctx.rng.pick(ROLE_SOUNDS.bass),

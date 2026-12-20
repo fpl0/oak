@@ -10,8 +10,9 @@
 //
 // Checked after U06.L01 (the checkpoint's place in the default order), but every word stays inside U05: in
 // another legal order the checkpoint comes before U06.L01, so no "diatonic", no numerals, no "cadence".
-// `chord()` and `.voicing()` are open from U05.L08; the authored items stay with chords built by hand,
-// because the unit is about building them. The Make allows either.
+// `chord()` and `.voicing()` are open from U05.L08; the authored items and the Make (`checkpoint-glide`)
+// stay with hand-voiced chords (`note()`), because the unit is about building them and `voice-leading`
+// grades hand voicings.
 //
 // Deviations from the spec, each for a musical reason:
 // - build-the-qualities is a staff item in `pitches` mode (the notes of each triad, lowest first, letter by
@@ -99,6 +100,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
       id: "build-the-qualities",
       version: 1,
       role: "checkpoint",
+      meter: "3/4",
       prompt:
         "Write four triads on the staff, one a bar, each as its three notes from the root up: D minor, E diminished (E°), F major, C augmented (C+). Spell every note with its own letter, adding a sharp or flat where the 3rds need one.",
       skills: [
@@ -110,7 +112,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
         ui: "staff-input",
         clef: "treble",
         bars: 4,
-        palette: { durations: ["4", "2"], accidentals: true, ties: false, rests: false },
+        palette: { durations: ["4"], accidentals: true, ties: false, rests: false },
       },
       expect: {
         e: "pitches",
@@ -120,36 +122,36 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
       },
       feedbackText: {
         "staff.accidental":
-          "{at}: {got} should be {exp}, on the same line or space. Count the half steps of each 3rd from the root: a minor 3rd has three, a major 3rd four.",
+          "{at}: {got} needs a different accidental on that same line or space. Count the half steps of each 3rd from the root: a minor 3rd has three, a major 3rd four.",
         "staff.enharmonic":
-          "{at}: {got} is the right key with the wrong letter; write {exp}. A triad skips one letter each time, so C+ is C, E and a kind of G.",
+          "{at}: {got} is the right key with the wrong letter. A triad skips one letter each time — respell it on the letter a 3rd above the note before it.",
       },
       tests: [
         {
           name: "Dm, E°, F, C+",
-          response: { staff: "D4:4 F4:4 A4:2 E4:4 G4:4 Bb4:2 F4:4 A4:4 C5:2 C4:4 E4:4 G#4:2" },
+          response: { staff: "D4:4 F4:4 A4:4 E4:4 G4:4 Bb4:4 F4:4 A4:4 C5:4 C4:4 E4:4 G#4:4" },
           expect: "pass",
         },
         {
-          name: "in another octave, all quarter notes",
+          name: "in another octave",
           response: { staff: "D5:4 F5:4 A5:4 E4:4 G4:4 Bb4:4 F4:4 A4:4 C5:4 C5:4 E5:4 G#5:4" },
           expect: "pass",
         },
         {
           name: "E° written as E minor: B natural",
-          response: { staff: "D4:4 F4:4 A4:2 E4:4 G4:4 B4:2 F4:4 A4:4 C5:2 C4:4 E4:4 G#4:2" },
+          response: { staff: "D4:4 F4:4 A4:4 E4:4 G4:4 B4:4 F4:4 A4:4 C5:4 C4:4 E4:4 G#4:4" },
           expect: "fail",
           feedback: ["staff.accidental"],
         },
         {
           name: "C+ spelled with A♭",
-          response: { staff: "D4:4 F4:4 A4:2 E4:4 G4:4 Bb4:2 F4:4 A4:4 C5:2 C4:4 E4:4 Ab4:2" },
+          response: { staff: "D4:4 F4:4 A4:4 E4:4 G4:4 Bb4:4 F4:4 A4:4 C5:4 C4:4 E4:4 Ab4:4" },
           expect: "fail",
           feedback: ["staff.enharmonic"],
         },
         {
           name: "D major instead of D minor",
-          response: { staff: "D4:4 F#4:4 A4:2 E4:4 G4:4 Bb4:2 F4:4 A4:4 C5:2 C4:4 E4:4 G#4:2" },
+          response: { staff: "D4:4 F#4:4 A4:4 E4:4 G4:4 Bb4:4 F4:4 A4:4 C5:4 C4:4 E4:4 G#4:4" },
           expect: "fail",
           feedback: ["staff.accidental"],
         },
@@ -174,7 +176,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
       constraints: [{ c: "edit-only-regions", feedback: "code.edit-outside" }],
       feedbackText: {
         "harmony.pcset":
-          "Bar {bar}: your chord has {got}; it should have {exp}. Keep each chord's three letters and change only where they sit.",
+          "Bar {bar}: your chord has {got}, which changes one of the chord's notes. Keep each chord's three letters and change only where they sit.",
         "rubric.unmet":
           "The right chords, but at one change a note still moves more than three half steps ({detail}). Keep the notes two chords share where they are.",
       },
@@ -237,7 +239,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
       // The catalog line says "Listen to both", but this item is read off the page.
       feedbackText: {
         "id.wrong":
-          "Not {got}. Name the chord from its letters stacked in 3rds (F A C), then read the bass staff: its note is the lowest of all.",
+          "Not {got}. Stack the chord's letters in 3rds to find its root and quality, then read the bass staff: its note is the lowest of all.",
       },
       spelling: "strict",
       order: "set",
@@ -257,9 +259,12 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
     items: [12, 16],
     perSkillMin: 2,
     families: {
+      C01: ["fam.code.functions"],
       C02: ["fam.chd.spell"],
       C03: ["fam.chd.spell"],
       C04: ["fam.chd.inversion"],
+      N04: ["fam.not.read"],
+      N05: ["fam.chd.spell"],
       E08: ["fam.chd.quality-triad"],
     },
   },
@@ -270,7 +275,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
     role: "checkpoint",
     title: "Chords that glide",
     prompt:
-      "The starter's chords, Am F C G, stand in root position, so every change jumps. Rewrite them by hand, or choose your own four: keep the notes two chords share and move the rest as little as you can. Done when no note moves more than three half steps at any change.",
+      "The starter's chords, Am F C G, stand in root position, so every change jumps. Rewrite them by hand, or choose your own four (and update `bass` to match): keep the notes two chords share and move the rest as little as you can. Done when no note moves more than three half steps at any change.",
     skills: [{ skill: "C05", w: 1 }],
     hints: null,
     key: { tonic: "C", mode: "major" },
@@ -279,7 +284,6 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
     bars: [4, 8],
     saveAs: "sketch",
     // The detail of `voice-leading` speaks in semitones; the learner's word is half steps.
-    feedbackText: { "rubric.unmet": "{label}: not yet." },
     rubric: [
       {
         id: "glide",

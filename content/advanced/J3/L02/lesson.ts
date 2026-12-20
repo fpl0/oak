@@ -79,12 +79,18 @@ const make = (...lines: string[]) => code(...lines);
 /** Drop-2 voicings of the changes, heard in the written octaves (a `voicing()` line is not graded by shape). */
 const DROP_TWO_HEARD: RubricRule = {
   id: "drop-2",
-  label: "At least 3 of every 4 chords are drop-2 voicings of Dm7, G7, Cmaj7, Cmaj7",
+  label: "Drop-2 in at least three of the four chart bars and on at least 75% of chord hits",
   required: true,
   skills: ["J09"],
   rule: "custom",
   fn: "voicing-shape",
-  params: { track: "chords", shape: ["drop-2"], changes: ["Dm7", "G7", "C^7", "C^7"], minRatio: 0.75 },
+  params: {
+    track: "chords",
+    shape: ["drop-2"],
+    changes: ["Dm7", "G7", "C^7", "C^7"],
+    minRatio: 0.75,
+    minBars: 3,
+  },
 };
 
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
@@ -93,7 +99,7 @@ const NONE = { roll: false, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "J3.L02",
-  version: 4,
+  version: 6,
   title: "Drop-2 & Spread",
   objective: "I can open a close voicing into a drop-2 voicing and carry a tune on its top note.",
   key: { tonic: "C", mode: "major" },
@@ -122,19 +128,21 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "The tune, the bass and the drums do not change. Listen to the space between the Rhodes and the vibes in both takes. Notice which take sounds thicker and which one breathes.",
+          "Trace the vibes with one hand and the lowest note of the Rhodes with the other. In which take do your hands need to reach farther apart? Check whether the tune changed.",
         skills: [{ skill: "J09", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Hold the first vibes note in your head and sing down to the bottom of each chord. Which voicing reaches further?",
         items: [
           {
             code: CLOSE_TRIO,
-            caption: "The vibes play C B B E; the Rhodes sits right under each note.",
+            caption: "Sing C, B, B, E with the vibes.",
             bars: 4,
           },
           {
             code: DROP2_TRIO,
-            caption: "The same tune and the same chords. Listen under the vibes.",
+            caption: "Follow the bottom of the Rhodes chords.",
             bars: 4,
           },
         ],
@@ -153,7 +161,7 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Run it: Cmaj7 held for a bar, then the same chord opened. Read the two bars on the roll and answer two questions: which note of the first chord moved, and how many half steps down it went.",
+          "Compare the two groups of note names in the code. Match each note to its partner on the roll, starting at the top.",
         skills: [{ skill: "J09", w: 1 }],
         feedbackText: {
           "investigate.wrong":
@@ -366,12 +374,12 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Three ways to play Cmaj7 under the ride. Two of them ring clearly. Pick the one that turns to mud.",
+          "Listen to the Rhodes under the ride. In which card is the entire chord, even its top note, lower than in the other two?",
         skills: [{ skill: "J09", w: 1 }],
         hints: ladder(
-          "Find the card that sounds lowest, and try to pick out its four notes.",
-          "Low notes close together blur into one rumble; the same gaps higher up stay clear.",
-          "One card is the drop-2 you just wrote, played two octaves lower.",
+          "Listen past the cymbal. Hum the highest note you can pick out in each chord.",
+          "Two cards play the same shape. One places every note much lower on the keyboard.",
+          "Listen for the drop-2 voicing from card A moved down two octaves.",
         ),
         stimulus: { src: "code", code: MIDDLE, bars: 2, showCode: false },
         cue: { context: "none", countInBars: 0, click: false, replays: -1 },
@@ -379,15 +387,15 @@ export default defineLesson({
           ui: "choice",
           layout: "audio-cards",
           options: [
-            { id: "middle", label: "Card A", audio: MIDDLE },
-            { id: "low", label: "Card B", audio: LOW },
-            { id: "spread", label: "Card C", audio: SPREAD },
+            { id: "middle", label: "Card A", audio: MIDDLE, audioBars: 2 },
+            { id: "low", label: "Card B", audio: LOW, audioBars: 2 },
+            { id: "spread", label: "Card C", audio: SPREAD, audioBars: 2 },
           ],
         },
         correct: { choice: ["low"] },
         feedbackText: {
           "id.wrong":
-            "Listen to card B again: four notes squeezed together two octaves down, where they smear into one thick sound. Cards A and C keep their close notes high.",
+            "Not that card. Listen past the cymbal and hum the highest Rhodes note in each card: compare which card puts the entire chord—top note and all—noticeably lower.",
         },
         tests: [
           { name: "the low one", response: { answer: { choice: ["low"] } }, expect: "pass" },
@@ -413,11 +421,11 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "your-tune-on-top",
-        version: 1,
+        version: 2,
         role: "practice",
         title: "Drop-2 ii–V–I",
         prompt:
-          "Voice the Rhodes in drop-2 under the vibes for the four bars in C of your song, the first and the last time through: Dm7 G7 Cmaj7 Cmaj7. Build each chord close under the tune's note, then drop its second note from the top an octave. Keep the tune C B B E or write your own.",
+          "Voice Dm7, G7, Cmaj7, Cmaj7 by hand. Keep each top note and lower the voice just below it an octave. Use drop-2 in at least three bars of the chart and for at least three quarters of your chord hits. Keep C B B E on vibes or try your own tune.",
         skills: [{ skill: "J09", w: 1 }],
         swing: SWUNG,
         code: { starter: MAKE_STARTER },
@@ -456,8 +464,27 @@ export default defineLesson({
             feedback: ["rubric.unmet"],
           },
           {
+            name: "one right voicing followed by silence, even with a complete tune",
+            response: { code: make(rhodes("[a3,d4,f4,c5] ~ ~ ~"), MEL) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
             name: "minimal: C B B E in drop-2",
             response: { code: make(rhodes(DROP2), MEL) },
+            expect: "pass",
+          },
+          {
+            name: "rests under bar 3 and a late drop-2 answer",
+            response: {
+              code: make(
+                rhodes(
+                  "[a3,d4,f4,c5] [g3,d4,f4,b4] ~ [c4,g4,b4,e5]",
+                  '.struct("~ ~ ~ x ~ ~ ~ ~").swingBy(1/3, 4).s("rhodes")',
+                ),
+                MEL,
+              ),
+            },
             expect: "pass",
           },
           {

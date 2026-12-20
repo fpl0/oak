@@ -15,6 +15,7 @@ import {
   borrowedReading,
   type ChordId,
   chordNotes,
+  chordSpelling,
   chromaticDegree,
   chromaticLabel,
   degreeSemitones,
@@ -35,13 +36,29 @@ import {
 } from "@oak/theory";
 import { qualityLabel, rnDisplay } from "../answers/keys.ts";
 import type { AnswerSpec } from "../answers/types.ts";
-import { arpeggioPlan, type ChordSlot, chordSlotsOf, revoice, tonicIn, tonicPc } from "./harmony.ts";
+import {
+  arpeggioPlan,
+  type ChordSlot,
+  chordPairPlan,
+  chordSlotsOf,
+  referenceRootMidi,
+  revoice,
+  tonicIn,
+  tonicPc,
+} from "./harmony.ts";
+import { compareMeters, GROUP_TRACKS, type MeterCount, meterFeedback } from "./meter-choice.ts";
 import { noteAlonePlan, tracksPlan } from "./wave5.ts";
 
 const mod = (n: number, m: number): number => ((n % m) + m) % m;
 const onsetOf = (e: Pick<NEvent, "onset">): number => e.onset[0] / e.onset[1];
 const shown = (d: string): string => d.replace(/^b/, "♭").replace(/^#/, "♯");
-const noteShown = (n: string): string => n.replace(/b/g, "♭").replace(/#/g, "♯");
+const noteShown = (n: string): string =>
+  n
+    .replace(/(?<=[A-G])(bb|b)(?=$|[^a-z]|(?:m(?:aj|in)?|dim|aug|sus|add|alt|o)(?![a-z]))/g, (m) =>
+      m.replace(/b/g, "♭"),
+    )
+    .replace(/(?<![A-Za-z])b(?=\d|(?:I{1,3}|IV|V|VI{1,2}|i{1,3}|iv|v|vi{1,2})(?![a-z]))/g, "♭")
+    .replace(/#/g, "♯");
 const keyOf = (trial: Trial<unknown>): KeySpec | null => {
   const k = trial.params.key as KeySpec | undefined;
   return k && typeof k.tonic === "string" && typeof k.mode === "string" ? k : null;
@@ -56,6 +73,7 @@ const rat = (x: number): [number, number] => [Math.round(x * RAT), RAT];
 export interface Listen {
   label: string;
   plan: AudioPlan;
+  counts?: MeterCount[];
 }
 
 // --- words ---------------------------------------------------------------------------------------
@@ -128,7 +146,12 @@ export function stageFCategoryLabel(generator: string, id: string): string | nul
   if (generator === "rhythm-subdivision") return DIVISION_WORDS[id]?.split(":")[0]?.toLowerCase() ?? null;
   if (generator === "chord-quality" && QUALITIES.has(id)) return qualityLabel(id as ChordQuality).long;
   if (generator === "rhythm-echo" || generator === "rhythm-dictation" || generator === "rhythm-read") {
-    if (id === "compound") return "6/8: two beats, each in three";
+    if (id === "quarters") return "quarter notes and pairs of eighths";
+    if (id === "rests") return "rests and offbeat eighths";
+    if (id === "compound")
+      return generator === "rhythm-dictation"
+        ? "12/8, four beats each in three"
+        : "6/8, two beats each in three";
     if (id === "triplets") return "triplets";
     if (id === "syncopation") return "syncopation";
     if (id === "swing") return "swung eighths";
@@ -137,6 +160,34 @@ export function stageFCategoryLabel(generator: string, id: string): string | nul
 }
 
 // --- seventh-chord quality ---------------------------------------------------------------------------
+
+/** In the jazz sets, name intervals from the reference root regardless of their sounding order. */
+export function referenceQualityLine(trial: Trial<unknown>, noteNames: boolean): string | null {
+  const root = trial.params.referenceRoot;
+  if (typeof root !== "string") return null;
+  const chord = chordSlotsOf(trial)[0]?.reading?.chord;
+  if (!chord) return null;
+  const [, third, fifth, colour] = chordSpelling(chord.quality).intervals;
+  const high =
+    chord.quality === "dim7"
+      ? "diminished 7th"
+      : colour === 9
+        ? "major 6th"
+        : colour === 10
+          ? "minor 7th"
+          : "major 7th";
+  const members = [
+    third === 3 ? "minor 3rd" : "major 3rd",
+    fifth === 6 ? "lowered 5th" : "perfect 5th",
+    high,
+  ];
+  const notes = chordNotes(chord);
+  const labels = members.map((name, i) =>
+    noteNames ? `${name} (${noteShown(notes[i + 1] as string)})` : name,
+  );
+  const first = noteNames ? noteShown(root) : "the first note";
+  return `From ${first} you hear a ${labels[0]}, a ${labels[1]} and a ${labels[2]}.${trial.params.rootless ? " The chord leaves out the root. Hum it underneath." : ""}`;
+}
 
 export interface SeventhFacts {
   quality: ChordQuality;
@@ -229,11 +280,7 @@ function qualityNear(trial: Trial<unknown>, near: ChordQuality): Listen | null {
   const sound = chordSlotsOf(trial)[0]?.sounds.chords ?? "piano";
   return {
     label: `Against a ${qualityLabel(near).long}`,
-    plan: {
-      events: [...chordEvents(other, 0, sound), ...chordEvents(its, 1.9, sound)],
-      durationSec: 3.4,
-      preload: [sound],
-    },
+    plan: chordPairPlan(sound, other, its, referenceRootMidi(trial, its)),
   };
 }
 
@@ -430,7 +477,7 @@ export function outsideChordOf(trial: Trial<unknown>): OutsideChord | null {
     const s = slots[i] as ChordSlot;
     const chord = s.reading?.chord;
     if (!chord) continue;
-    const next = slots[i + 1]?.reading?.chord;
+    const next = slots[(i + 1) % slots.length]?.reading?.chord;
     const kind = outsideChordKind(chord, key, next);
     if (!kind) continue;
     const applied = kind === "borrowed" ? null : appliedReading(chord, key, next);
@@ -479,10 +526,12 @@ export function outsideLine(
       : o.notes.length === 1
         ? ` Its ${note(o.notes[0] as OutsideNote)} is the note from outside the key.`
         : ` Its ${o.notes.map(note).join(" and ")} are the notes from outside the key.`;
+  const secondaryRole = /^vii/i.test(o.rn) ? "the leading-tone chord" : "the dominant";
+  const parallelMode = /minor|aeolian|dorian|phrygian|locrian/.test(key.mode) ? "major" : "minor";
   const what =
     o.kind === "secondary" && o.target
-      ? `the dominant of ${o.target.rn}, and it leans to ${o.target.rn}${opts.chordSymbols ? ` (${o.target.symbol})` : ""}`
-      : `borrowed from ${keyDisplay({ tonic: key.tonic, mode: "minor" })}${o.twin ? `, where the key's own chord is ${o.twin.rn}` : ""}`;
+      ? `${secondaryRole} of ${o.target.rn}, and it leans to ${o.target.rn}${opts.chordSymbols ? ` (${o.target.symbol})` : ""}`
+      : `borrowed from ${keyDisplay({ tonic: key.tonic, mode: parallelMode })}${o.twin ? `, where the key's own chord is ${o.twin.rn}` : ""}`;
   return `Bar ${o.bar} is ${o.rn}${sym}: ${what}.${notes}`;
 }
 
@@ -528,7 +577,8 @@ function outsideAlone(trial: Trial<unknown>): AudioPlan | null {
   const slots = chordSlotsOf(trial);
   const s = o ? slots[o.index] : undefined;
   if (!o || !s) return null;
-  const next = slots[o.index + 1];
+  // A visitor in bar four resolves at the start of the loop.
+  const next = slots[(o.index + 1) % slots.length];
   const sound = s.sounds.chords;
   return {
     events: [
@@ -706,8 +756,7 @@ export function keyChangeLine(k: KeyChange): string {
   return `Home moves at bar ${k.bar}: ${keyDisplay(k.from)} to ${keyDisplay(k.to)}, ${k.move}.`;
 }
 
-const homeChord = (key: KeySpec): number[] => {
-  const t = tonicIn(key, 55);
+const homeChord = (key: KeySpec, t: number): number[] => {
   const third = /minor|aeolian|dorian|phrygian/.test(key.mode) ? 3 : 4;
   return [t - 12, t, t + third, t + 7];
 };
@@ -716,10 +765,14 @@ const homeChord = (key: KeySpec): number[] => {
 function homesPlan(trial: Trial<unknown>): AudioPlan | null {
   const k = keyChangeOf(trial);
   if (!k) return null;
-  const chord = (key: KeySpec, at: number) =>
-    homeChord(key).map((note) => ({ at, dur: 1.4, value: { s: "piano", note, gain: 0.5 } }));
+  const home = tonicIn(k.from, 55);
+  // Placing each tonic above the same floor could turn a lift into a
+  // seventh down. Play the direction and distance named in the feedback.
+  const shift = k.relation === "relative" ? -3 : k.relation === "down-step" ? -2 : k.semitones;
+  const chord = (key: KeySpec, tonic: number, at: number) =>
+    homeChord(key, tonic).map((note) => ({ at, dur: 1.4, value: { s: "piano", note, gain: 0.5 } }));
   return {
-    events: [...chord(k.from, 0), ...(k.to ? chord(k.to, 1.9) : [])],
+    events: [...chord(k.from, home, 0), ...(k.to ? chord(k.to, home + shift, 1.9) : [])],
     durationSec: k.to ? 3.6 : 1.7,
     preload: ["piano"],
   };
@@ -993,6 +1046,7 @@ export function countMarks(trial: Trial<unknown>, spanSec: number): CountMark[] 
 
 /** "6/8: two beats to the bar, each in three (1 la li 2 la li)." for a trial in a compound meter, else null. */
 export function meterLine(trial: Trial<unknown>): string | null {
+  if (trial.family === "fam.rhy.meter") return meterFeedback(trial);
   const id = (trial.params.meter as MeterId | undefined) ?? "4/4";
   const meter = METERS[id] as (typeof METERS)[MeterId] | undefined;
   if (meter?.tempoUnit !== "dottedQuarter") return null;
@@ -1009,6 +1063,8 @@ export function meterLine(trial: Trial<unknown>): string | null {
 export function wave6Alone(trial: Trial<unknown>): Listen | null {
   const plan = (label: string, p: AudioPlan | null): Listen | null => (p ? { label, plan: p } : null);
   switch (trial.family) {
+    case "fam.rhy.meter":
+      return plan("Group starts", tracksPlan(trial, GROUP_TRACKS));
     case "fam.chd.quality-7th":
       return (
         plan("The 3rd and 7th alone", guideTonePlan(trial)) ??
@@ -1056,6 +1112,8 @@ export function nearMissOf(
       return unliftedNear(trial);
     case "fam.rhy.syncopation":
       return onBeatNear(trial);
+    case "fam.rhy.meter":
+      return compareMeters(trial, got);
     case "fam.rhy.subdivision":
       return divisionNear(trial, def, got);
     default:

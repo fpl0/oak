@@ -275,7 +275,7 @@ test("tap in 6/8: a dotted-quarter count-in, real taps on 1 la li 2; a missed pu
   await openGallery(page, "?only=tap-68&state=idle");
   const w = live(page, "tap-68");
   const phase = w.getByTestId("tap-phase");
-  await expect(phase).toHaveText("1 bar of 6/8 at 60 BPM (the dotted quarter), after a 1-bar count-in.");
+  await expect(phase).toHaveText("1 bar of 6/8 · 60 BPM (dotted quarter) · 1-bar count-in");
   // The pad draws two beats of three.
   await expect(w.locator("[data-tap-surface]")).toContainText("1lali2lali");
   await w.getByRole("button", { name: "Start tapping" }).focus();
@@ -290,7 +290,9 @@ test("tap in 6/8: a dotted-quarter count-in, real taps on 1 la li 2; a missed pu
   // A stored take that tapped beat 3 on the beat instead of the push before it: the miss is named by its count.
   await openGallery(page, "?only=tap-push&state=wrong");
   const stored = page.locator('[data-fixture="tap-push"] [data-state="wrong"]');
-  await expect(stored.getByTestId("answer-status")).toHaveText("2 of 3 hits matched, 1 extra. Missed: 2 &.");
+  await expect(stored.getByTestId("answer-status")).toHaveText(
+    "2 of 3 hits matched. You tapped 3 times. Missed: 2 &.",
+  );
   await expect(stored.locator("[data-tap-surface] span.rotate-45")).toHaveCount(3);
 });
 

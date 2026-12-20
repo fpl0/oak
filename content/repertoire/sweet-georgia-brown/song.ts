@@ -3,9 +3,9 @@
 // four bars a link: D7 (VI7, V7 of ii) → G7 (II7, V7 of V) → C7 (V7) → F, which U15.L05 names. Over D7 the tune
 // climbs D E F♯ (the chord's 1 2 3) on a syncopated figure and falls back from the high D; over G7 it plays the
 // same notes with F natural (now the chord's 5 6 ♭7); over C7 the figure a step lower (C D E, its 1 2 3); over F
-// it holds the 3. The C section turns to the minor ii (Dm with its own A7) and ends with a turnaround home.
+// it holds the 3. The C section turns to the relative minor vi (Dm with its own A7) and ends with a turnaround home.
 // Harmony (Oak's chart from the transcription below): VI7 ×4 | II7 ×4 | V7 ×4 | Imaj7 Imaj7 (V7 on beat 3) Imaj7
-// V7/vi | VI7 ×4 | II7 ×3, II7 V7/vi | ii V7/ii ii V7/ii | I VI7 | II7 V7 | I.
+// V7/VI | VI7 ×4 | II7 ×3, II7 V7/vi | vi V7/vi vi V7/vi | I VI7 | II7 V7 | I.
 import { standardSong } from "../standards.ts";
 import type { BarHarmony } from "../tunes.ts";
 

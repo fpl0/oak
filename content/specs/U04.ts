@@ -31,7 +31,7 @@ const U03_TOOLS = [
 
 export const U04: UnitSpec = {
   unit: "U04",
-  title: "Intervals (compressed)",
+  title: "Intervals",
   summary:
     'Four lessons on the distance between two notes, kept musical: two-voice riffs over the Band from the first day, interval names with `.transpose("3M")`, notes played together with `,`, and an ear lab with passive-listen blocks. Inversion and compound intervals wait for U12.L06. The unit closes with U04.CP (after U05.L01 in the default order).',
   conventions: [
@@ -106,11 +106,11 @@ export const U04: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          "Write a two-bar riff over the band in two voices: a `mel` line and a `vox` line that moves with it.",
+          "Write a two-bar riff over the band. Add a `vox` line that follows `mel` a third or sixth away for one bar.",
         required: {
-          rule: "tracks",
-          label: "Two melody lines",
-          why: '`tracks` with `roles: ["melody"]`, `min: 2`: the riff has a second voice. The starter has `mel` only.',
+          rule: "custom",
+          label: "Two moving lines stay a third or a sixth apart for at least one bar",
+          why: "`transposed-copy` compares sounding notes at the same time and counts scale steps in either direction. A third spans two steps and a sixth spans five.",
         },
         suggestions: [
           "the voices stay a 3rd or a 6th apart (`degree-set` on `vox`)",
@@ -195,11 +195,11 @@ export const U04: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          'Write a riff and a harmony line that follows it at a named distance with `.transpose("…")`. Try a 3rd, a 6th or a 5th and keep the one you like.',
+          "Write a riff and a harmony that moves with every note. Use a named interval in `.transpose()`. Try a third, a sixth or a fifth.",
         required: {
-          rule: "uses",
-          label: "The harmony is moved by a named interval",
-          why: "`uses tb.transpose.interval`: the starter moves `vox` with a number of half steps.",
+          rule: "custom",
+          label: "The harmony plays with the riff at a named interval",
+          why: "`transposed-copy` compares the lines throughout the riff and checks the named interval. Unison and octave doublings leave the note names unchanged.",
         },
         suggestions: ["two melody lines (`tracks` min 2)", "the harmony a little softer (`uses tb.gain`)"],
         band: "band.two-chord-vamp",
@@ -242,7 +242,7 @@ export const U04: UnitSpec = {
           exercise: "run-investigate",
           answer: ["choice", "number"],
           minutes: 1,
-          what: "`,` plays notes together: which pair pulls, as if it wants to move on (B–F; C–E and C–G both rest); how many half steps from B up to F (6).",
+          what: "Compare `[c4,e4]` with `[c4 e4]`. Which pair reaches C and E by moving each voice a half step inwards (B–F)? Count the half steps from B up to F (6).",
           term: "term.tritone",
         },
         {
@@ -288,11 +288,11 @@ export const U04: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          "Write a two-bar riff over the band that plays two notes together with `,`. Let one pair clash for a moment, then move to a pair at rest.",
+          "Give the quiet part of your song a clash and a release. On `keys:`, play B with F at the same moment using `,`. Follow them with a pair at rest such as C with E. That next pair can start the loop again.",
         required: {
-          rule: "uses",
-          label: "Plays notes together with `,`",
-          why: "`uses tb.mini.stack`. The starter plays its pairs one after the other.",
+          rule: "custom",
+          label: "B and F sound together, followed by a pair at rest",
+          why: "`clash-release` hears the tritone and next pair on keys. The release can cross the loop boundary. Another comma on a drum track or a lone triad never supplies the clash.",
         },
         suggestions: ["ends on a pair at rest (`degree-set` on the last beat)", "two bars with `< >`"],
         band: "band.two-chord-vamp",
@@ -383,11 +383,11 @@ export const U04: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          "Write a one-bar riff, then answer it in bar 2 with the same shape moved up or down: a 4th, a 5th, any distance you like.",
+          "Write a one-bar riff with at least two different notes. Answer it in bar 2 with the same shape moved up or down by any distance you like.",
         required: {
-          rule: "motif-reuse",
-          label: "Bar 2 reuses bar 1's shape",
-          why: "`motif-reuse` on `@melody`, `minRatio: 0.5`, `unitBars: 1`: moving a shape by an interval keeps its intervals. The starter's bar 2 is empty.",
+          rule: "custom",
+          label: "Bar 2 moves every note of bar 1 by the same number of half steps",
+          why: "`transposed-copy` with `movingPhrase` keeps the timing and checks every pitch. The song's D and A in the second bar leave room for the learner to choose a major or minor third above D.",
         },
         suggestions: [
           "moved with a named interval (`uses tb.transpose.interval`)",

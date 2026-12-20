@@ -47,9 +47,9 @@ const TWELVE_BAR_SHUFFLE = [
   'snare: s("~ sd ~ sd")',
   'hats: s("hh*8").swingBy(1/3, 4).gain(.5)',
   `bass: note("<${A_BAR} ${D_BAR} ${A_BAR}!2 ${D_BAR}!2 ${A_BAR}!2 ${E_BAR} ${D_BAR} ${A_BAR} ${E_BAR}>").swingBy(1/3, 4).s("ebass").lpf(700)`,
-  'chords: chord(changes).voicing().struct("~ x ~ x").s("piano").gain(.55)',
+  'chords: chord(changes).anchor("c5").mode("below").voicing().struct("~ x ~ x").s("piano").gain(.55)',
   "// Your riff: the A blues scale fits all three chords",
-  'mel: n("<[~ 0 2 3] [4 3 ~ 0]>").scale("A4:blues").swingBy(1/3, 4).s("piano")',
+  'mel: n("<[~ 0 [2 3] ~] [4 ~ [3 2] 0]>").scale("A4:blues").swingBy(1/3, 4).s("piano")',
 ].join("\n");
 
 const DORIAN_FUNK_VAMP = [
@@ -60,9 +60,9 @@ const DORIAN_FUNK_VAMP = [
   'snare: s("~ sd ~ sd")',
   'hats: s("hh*16").gain(.4)',
   'bass: note("<[d2 ~ ~ d2 ~ ~ d3 ~ ~ c3 ~ a2 ~ ~ f2 ~] [g1 ~ ~ g1 ~ ~ g2 ~ ~ f2 ~ d2 ~ b1 ~ ~]>").s("fingerbass")',
-  'chords: chord("<Dm7 G7>").voicing().struct("~ ~ x ~ ~ x ~ ~ ~ ~ x ~ ~ x ~ ~").s("cleangtr").gain(.5)',
+  'chords: chord("<Dm7 G7>").dict("lefthand").anchor("e4").mode("below").voicing().struct("~ ~ x ~ ~ x ~ ~ ~ ~ x ~ ~ x ~ ~").s("cleangtr").gain(.5)',
   "// Your hook: change these numbers, or write a line of your own",
-  'mel: n("<[~ ~ 4 ~ 5 ~ 4 2] [5 ~ ~ ~ ~ ~ ~ ~] [~ ~ 4 ~ 5 ~ 7 ~] [5 ~ 4 ~ ~ ~ ~ ~] [~ ~ 4 ~ 5 ~ 4 2] [5 ~ ~ ~ 6 ~ 5 ~] [4 ~ 2 ~ 0 ~ ~ ~] [~ ~ ~ ~ ~ ~ ~ ~]>").scale("D4:dorian").s("rhodes").gain(.8)',
+  'mel: n("<[~ ~ 4 ~ 5 ~ 4 2] [5 ~ ~ ~ ~ ~ ~ ~] [~ ~ 4 ~ 5 ~ 7 ~] [5 ~ 4 ~ ~ ~ ~ ~] [~ ~ 4 ~ 5 ~ 4 2] [5 ~ ~ ~ 6 ~ 5 ~] [6 ~ 5 ~ 4 ~ ~ ~] [~ ~ ~ ~ ~ ~ ~ ~]>").scale("D4:dorian").s("rhodes").gain(.8)',
 ].join("\n");
 
 /** The 12-bar jazz blues in F (J4's chart, the Toolbox demo of the row): trio and a head to rewrite. */
@@ -73,10 +73,10 @@ const JAZZ_BLUES_F = [
   'const changes = "<F7 Bb7 F7 [Cm7 F7] Bb7 Bo7 F7 D7 Gm7 C7 [F7 D7] [Gm7 C7]>"',
   "",
   RIDE,
-  'chords: chord(changes).dict("lefthand").voicing().struct("x ~ ~ x ~ x ~ ~").swingBy(1/3, 4).s("rhodes").gain(.55)',
+  'chords: chord(changes).dict("lefthand").anchor("e4").mode("below").voicing().struct("x ~ ~ x ~ x ~ ~").swingBy(1/3, 4).s("rhodes").gain(.55)',
   'bass: chord(changes).rootNotes(2).struct("x x x x").s("upright")',
   "// Your head: the F blues scale fits the whole chorus",
-  'mel: n("<[~ 0 1 2] [3 ~ 2 ~] [0 ~ ~ ~] ~>").scale("F4:blues").swingBy(1/3, 4).s("vibes")',
+  'mel: n("<[~ 0 [1 2] 4] [2 ~ [1 0] ~] [0 ~ ~ ~] ~>").scale("F4:blues").swingBy(1/3, 4).s("vibes")',
 ].join("\n");
 
 export const STARTER_SONGS: readonly StarterSong[] = [
@@ -134,8 +134,9 @@ export function templateTitle(name: string, existing: readonly { title: string }
   const taken = new Set(existing.map((s) => s.title.trim()));
   if (!taken.has(name)) return name;
   let n = 2;
-  while (taken.has(`${name} ${n}`)) n++;
-  return `${name} ${n}`;
+  const suffix = /\d$/.test(name) ? " · take " : " ";
+  while (taken.has(`${name}${suffix}${n}`)) n++;
+  return `${name}${suffix}${n}`;
 }
 
 /** A new free sketch from a learning kit: its code, tempo, meter and key, no Band. */

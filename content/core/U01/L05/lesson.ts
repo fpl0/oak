@@ -43,10 +43,9 @@ const DRUM_LENGTHS = {
 
 export default defineLesson({
   id: "U01.L05",
-  version: 4,
+  version: 9,
   title: "Seeing Rhythm",
-  objective:
-    "I can read quarter, eighth, half and whole notes on the percussion staff and hold a sound with @ or _.",
+  objective: "I can read quarter, eighth, half and whole notes for drums and hold a sound with @ or _.",
   key: { tonic: "C", mode: "major" },
   meter: "4/4",
   bpm: BPM,
@@ -78,6 +77,8 @@ export default defineLesson({
         skills: [{ skill: "N01", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Say the three drum sounds in order. Stretch one sound to fill the bar. Which word needs more space in Strudel?",
         items: [
           { code: HOOK, caption: "Crash, kick and snare, with soft hats counting underneath.", bars: 4 },
         ],
@@ -103,7 +104,7 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Listen and watch both panels. Then change `bd@2` to `bd _`, listen again and compare. Answer the two questions below.",
+          "Play `bd@2 sd sd`. Change `bd@2` to `bd ~`, then to `bd _`. Press Play after each edit. Watch the line beside `bd` on the roll and the low note on the five lines. Answer for the original bar.",
         skills: [{ skill: "N01", w: 1 }],
         feedbackText: {
           "investigate.wrong":
@@ -119,7 +120,7 @@ export default defineLesson({
         questions: [
           {
             q: "choice",
-            prompt: "Which beats does the kick take up?",
+            prompt: "Which beats does the kick take up in `bd@2 sd sd`?",
             options: [
               { id: "one", label: "Beat 1 only" },
               { id: "one-two", label: "Beats 1 and 2" },
@@ -312,10 +313,10 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "long-and-short-groove",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Write the groove for your song's ending, mixing long and short sounds. Hold at least one sound with `@` or `_`, so it lasts two beats or more, or twice as long as another sound on its line in the same bar.",
+          "Mix long and short sounds in the ending. Use `@` or `_` to give one hit at least two beats, or twice the time of a shorter hit on the same line. Keep a shorter sound in that bar too. Try the crash, `cr`.",
         skills: [
           { skill: "N01", w: 0.7 },
           { skill: "R06", w: 0.3 },
@@ -326,13 +327,13 @@ export default defineLesson({
         rubric: [
           {
             id: "held",
-            label: "One sound held with `@` or `_`: two beats or more, or twice another sound on its line",
+            label: "One sound held with `@` or `_` and a shorter sound in the same bar",
             required: true,
             skills: ["N01"],
             // The effect, not the symbol: `cr@1 bd sd sd` holds nothing.
             rule: "custom",
             fn: "held",
-            params: { alsoUses: ["tb.mini.elongate", "tb.mini.hold"] },
+            params: { contrast: true, alsoUses: ["tb.mini.elongate", "tb.mini.hold"] },
           },
           {
             id: "space",
@@ -397,6 +398,29 @@ export default defineLesson({
             response: { code: `${drums("cr ~ bd sd")}\n${HATS}` },
             expect: "fail",
             feedback: ["rubric.unmet"],
+          },
+          {
+            name: "two equal sounds, no actual hold",
+            response: { code: drums("bd@1 sd") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "one long sound alone",
+            response: { code: drums("cr@2") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the hold stretches a rest",
+            response: { code: drums("bd ~@2 sd") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the long note can come last",
+            response: { code: drums("bd sd cr _") },
+            expect: "pass",
           },
         ],
       },

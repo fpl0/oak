@@ -10,7 +10,7 @@
 // How it is graded (AUTHORING §18.1): the learner writes the kick, so the Band plays the chords only
 // (`band.axis-4bar`, I V vi IV, the same roots as the bass). S4 compares only when the bass plays (`rhythm` on
 // the `bass` track): the notes are given, the rhythm is the point. The Make's one required rule is
-// `groove-lock`: at least three in four of the bass notes start with a kick.
+// `kick-with-bass`: three in four bass attacks align with the kick, including a shared offbeat.
 import { defineLesson, type HintLadder, type Matcher } from "@oak/content-kit";
 
 const BPM = 96;
@@ -42,8 +42,8 @@ const groove = (bassLine: string, kick = KICK) => withHits(HITS, kick, SNARE, HA
 
 /** The hook: kick and bass on one rhythm. */
 const HOOK = groove(bass("hits"));
-/** The same drums with the bass on straight quarters: the two rub on beats 2 and 3 and the "and" of 2. */
-const RUB = groove(bass('"x x x x"'));
+/** Three eighths in both bass parts. Here the middle note arrives half a beat before the kick. */
+const RUB = groove(bass('"x ~ x ~ ~ ~ x ~"'));
 
 /** S4: the bass has its own rhythm, an eighth on every beat; it should take the kick's. */
 const S4_STARTER = groove(bass('⟪"x ~ x ~ x ~ x ~"⟫'));
@@ -80,7 +80,7 @@ const TAP_FEEDBACK = {
 
 export default defineLesson({
   id: "U08.L04",
-  version: 5,
+  version: 9,
   title: "Lock with the Kick",
   objective:
     "I can give the kick drum and the bass one rhythm, named once in a const, so they hit as one instrument.",
@@ -97,23 +97,25 @@ export default defineLesson({
     {
       id: "S1",
       kind: "listen",
-      title: "Rub, then lock",
+      title: "Listen to the middle hit",
       minutes: 0.5,
       ui: { panels: ROLL, rollLabels: "degree", band: CHORDS },
       example: { id: "hook", code: HOOK, bars: 4 },
       exercise: {
         kind: "listen",
         id: "rub-then-lock",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen to both loops, low down, where the kick and the bass play. Listen for whether the two sound like two parts or like one.",
+          "Focus on beat 2 and the ‘and’ after it. In which loop do the bass and kick play together there?",
         skills: [{ skill: "B04", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Tap the kick with one hand and the bass with the other. Compare the middle tap in each loop. What moved?",
         items: [
-          { code: RUB, caption: "The bass on every beat.", bars: 4 },
-          { code: HOOK, caption: "The same bass notes and drums; only the bass's rhythm changes.", bars: 4 },
+          { code: RUB, caption: "Keep time with the kick.", bars: 4 },
+          { code: HOOK, caption: "Same drums. Listen for a shift in the bass.", bars: 4 },
         ],
       },
     },
@@ -170,9 +172,9 @@ export default defineLesson({
             q: "choice",
             prompt: "When you changed `hits`, what moved?",
             options: [
-              { id: "both", label: "The kick and the bass, together" },
-              { id: "kick", label: "Only the kick" },
-              { id: "bass", label: "Only the bass" },
+              { id: "both", label: "Both parts" },
+              { id: "kick", label: "Just the kick" },
+              { id: "bass", label: "Just the bass" },
             ],
             correct: ["both"],
           },
@@ -303,6 +305,7 @@ export default defineLesson({
     {
       id: "S6",
       kind: "ear",
+      earTrials: 6,
       title: "Locked or not?",
       minutes: 1.25,
       graded: true,
@@ -313,7 +316,7 @@ export default defineLesson({
         version: 1,
         role: "check",
         prompt:
-          "Listen to two bars of drums and bass, a new groove each time. Pick whether every bass note starts with a kick, or the bass has a rhythm of its own.",
+          "Listen to two bars of drums and bass. Pick whether every bass note starts with a kick, or the bass has a rhythm of its own.",
         skills: [{ skill: "B04", w: 1 }],
         hints: [
           {
@@ -349,10 +352,10 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "kick-and-bass-as-one",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Write the kick and bass for the last two loud parts of your song. Put one rhythm in a `const` at the top, with a hit between the beats, and give it to both with `.struct()`. Add a snare on 2 and 4 and hats. Done when at least 3 in 4 bass notes start with a kick.",
+          "Make your kick and bass sound like one instrument. Play at least two bass notes per bar. Start at least three in four with a kick, including a shared hit between beats. Try giving both parts the same rhythm with `const` and `.struct()`. Add a snare and hats if you like.",
         skills: [{ skill: "B04", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [4, 8],
@@ -360,34 +363,32 @@ export default defineLesson({
         rubric: [
           {
             id: "bass-with-the-kick",
-            label: "At least 3 in 4 bass notes start with a kick",
+            label: "At least two bass notes a bar, 75% with the kick and a shared hit between beats",
             required: true,
             skills: ["B04"],
-            rule: "groove-lock",
-            kick: "kick",
-            bass: "bass",
-            min: 0.75,
+            rule: "custom",
+            fn: "kick-with-bass",
+            params: {},
           },
           {
             id: "named-once",
-            label: "A `const` in the code",
+            label: "Name a pattern with `const`",
             required: false,
             skills: ["B04"],
             rule: "uses",
             tool: "tb.const",
           },
           {
-            id: "a-push",
-            label: "At least one kick between the beats",
+            id: "every-hit",
+            label: "Start every bass note with a kick",
             required: false,
-            skills: ["R07"],
-            rule: "syncopation",
-            track: "kick",
-            min: 1,
+            skills: ["B04"],
+            rule: "custom",
+            fn: "kick-with-bass",
+            params: { all: true },
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{label}: not yet. {detail}." },
         hints: ladder(
           "Now the kick plays on 1 and 3 and the bass on every beat. One rhythm has to serve both lines.",
           'Write the rhythm once at the top, `const hits = "…"`, with `x` for a hit and `~` for a gap in eight eighths. Then give it to both lines with `.struct(hits)`.',
@@ -428,6 +429,35 @@ export default defineLesson({
           {
             name: "the bass keeps its own rhythm under a new kick",
             response: { code: withHits("x ~ ~ x ~ x ~ ~", KICK, SNARE, bass('"x x x x"')) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "three of four bass attacks shared, one between the beats",
+            response: { code: code('kick: s("bd ~ ~ bd bd ~ ~ ~")', bass('"x ~ ~ x x ~ x ~"')) },
+            expect: "pass",
+          },
+          {
+            name: "one shared hit each bar",
+            response: { code: code('kick: s("bd")', bass('"x"')) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "both play on beats 1 and 3 only",
+            response: { code: code('kick: s("bd ~ bd ~")', bass('"x ~ x ~"')) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "a pitched note masquerading as a kick",
+            response: { code: code('kick: note("c2*8")', bass('"x ~ ~ x ~ ~ x ~"')) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "a second kick masquerading as the bass",
+            response: { code: code('kick: s("bd*8")', 'bass: s("bd*8")') },
             expect: "fail",
             feedback: ["rubric.unmet"],
           },

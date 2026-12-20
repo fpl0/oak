@@ -155,6 +155,8 @@ export interface FamilyCategory {
   unlockAt: LessonId;
   /** Evidence target; default: the family's skills. */
   skill?: SkillRef;
+  /** One response demonstrates several skills. Split its contribution between them. */
+  alsoSkills?: SkillRef[];
   /** Blocked-intro neighbours (new 6 against 5 and 7). */
   contrastOf?: string[];
 }
@@ -223,11 +225,15 @@ export interface FactCardDef {
   id: FactId;
   /** The lesson that opens this card; default: the deck's. */
   gate?: LessonId;
+  /** The skill recalled on this card, when different from the one that opens the deck. */
+  skill?: SkillId;
   prompt: {
     text?: Md;
     stimulus?: Stimulus;
     staff?: { clef: "treble" | "bass"; notes: string[]; key?: KeySpec };
   };
+  /** A notated question (when score is set) and a playable explanation after the answer. */
+  example?: { score?: string; meter: MeterId; bpm: number; bars: number; code: string; why: Md };
   answer: Answer;
   /**
    * Wave 3. Other answers that also count as correct, each graded like `answer` (e.g. `C^7` with
@@ -329,6 +335,8 @@ export interface SongDef {
      * `[from, to]`, 1-based and inclusive. They cover bars 1 to `bars` without gaps (`song.sections`).
      */
     sections?: { label: string; bars: [number, number] }[];
+    /** Alternative valid section-label sequences for the same boundaries (e.g. ABCA/ABAC alongside AABA). */
+    altForms?: string[][];
   };
   /**
    * Wave 6. The keys of a tune that changes key, by bar (contracts §6.8; Body and Soul's A section into its

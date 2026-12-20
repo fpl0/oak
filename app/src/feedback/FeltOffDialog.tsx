@@ -30,7 +30,7 @@ function NoteDialog({ context }: { context: Omit<CaptureInput, "note"> }) {
       await mutation.mutateAsync({ body: buildFeltNote({ ...context, note }) });
       setNote("");
       useFeltOff.getState().setOpen(false);
-      toast.success("Saved. Claude will read it.");
+      toast.success("Saved on this device. Find it in Settings → Notes and reports.");
     } catch (error) {
       toast.error("Not saved", error instanceof Error ? error.message : errorWords(error));
     } finally {
@@ -44,6 +44,7 @@ function NoteDialog({ context }: { context: Omit<CaptureInput, "note"> }) {
       keys: "Mod+Enter",
       scope: "global",
       allowInInput: true,
+      allowInModal: true,
       description: "Save note",
       run: () => void save(),
     },

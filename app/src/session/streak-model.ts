@@ -75,7 +75,7 @@ export function rhythmSlots(streak: StreakSummary, today: string): RhythmSlot[] 
 export function goalLine(streak: StreakSummary): string {
   const { qualifyingDays: q, goal } = streak.thisWeek;
   const days = goal === 1 ? "day" : "days";
-  if (q >= goal) return `This week's goal is met: ${q} of ${goal} ${days}`;
+  if (q >= goal) return `Weekly goal met · ${q} of ${goal} ${days}`;
   return `${q} of ${goal} ${days} this week`;
 }
 
@@ -85,11 +85,11 @@ export function isRestDay(streak: StreakSummary): boolean {
 }
 
 /** The primary streak in words. `lastWeek` is the most recent closed week (from `/streak`), when known. */
-export function streakLine(streak: StreakSummary, lastWeek?: StreakWeek | null): string {
+export function streakLine(streak: StreakSummary, _lastWeek?: StreakWeek | null): string {
   if (streak.weeks > 0) return `${streak.weeks} ${streak.weeks === 1 ? "week" : "weeks"} in a row`;
-  if (streak.longestWeeks > 0 && lastWeek?.status === "missed")
+  if (streak.longestWeeks > 0)
     return `A new phrase begins. Longest run: ${streak.longestWeeks} ${streak.longestWeeks === 1 ? "week" : "weeks"}.`;
-  return "Your first streak week is this one";
+  return "First week";
 }
 
 export function restsLine(streak: StreakSummary): string | null {

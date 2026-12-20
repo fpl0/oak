@@ -6,7 +6,7 @@ import { addUsage, cacheHitRatio, callUsage, emptyUsage, sumUsage, type WireUsag
 // Compile-time: the SDK's usage object is accepted as it is.
 const acceptsSdkUsage = (u: BetaUsage): WireUsage => u;
 
-describe("usage for both backends", () => {
+describe("usage by backend", () => {
   test("API: tokens and a list-price estimate", () => {
     const u = callUsage(
       "anthropic-api",
@@ -33,7 +33,7 @@ describe("usage for both backends", () => {
     expect(u.costUsd).toBeCloseTo(0.057298, 9);
   });
 
-  test("CLI: the same tokens, no dollars, 'included in plan'", () => {
+  test("Claude CLI: the same tokens, no dollars, 'included in plan'", () => {
     const u = callUsage(
       "claude-cli",
       { input_tokens: 92, output_tokens: 185, cache_read_input_tokens: 8_154 },
@@ -49,6 +49,21 @@ describe("usage for both backends", () => {
     });
     expect(emptyUsage("claude-cli")).toMatchObject({ costUsd: null, includedInPlan: true });
     expect(emptyUsage("anthropic-api")).toMatchObject({ costUsd: 0, includedInPlan: false });
+  });
+
+  test("external CLI tokens never inherit Claude pricing or a subscription assumption", () => {
+    for (const id of ["codex-cli", "agy-cli"] as const) {
+      const call = callUsage(id, { input_tokens: 10, output_tokens: 15 }, "provider-model");
+      expect(call).toMatchObject({ backend: id, costUsd: null, includedInPlan: false });
+      expect(sumUsage(id, [call, call])).toMatchObject({
+        requests: 2,
+        inputTokens: 20,
+        outputTokens: 30,
+        servedBy: ["provider-model"],
+        costUsd: null,
+        includedInPlan: false,
+      });
+    }
   });
 
   test("nullable fields count as zero; an unsplit cache write is priced at the 1-hour rate", () => {

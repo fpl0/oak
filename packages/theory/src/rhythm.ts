@@ -98,7 +98,8 @@ export function euclid(pulses: number, steps: number, rotation = 0): boolean[] {
     throw new RangeError(`@oak/theory: euclid(${pulses}, ${steps}) is not a rhythm`);
   }
   let b = bjorklund(pulses, steps);
-  if (rotation) b = b.slice(-rotation).concat(b.slice(0, -rotation));
+  const rot = ((rotation % steps) + steps) % steps;
+  if (rot) b = b.slice(-rot).concat(b.slice(0, -rot));
   return b.map((v) => v === 1);
 }
 /** Onset step indices of a grid. */

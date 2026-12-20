@@ -1,8 +1,20 @@
 // Key families: mode identification (vamps and melodies), scale spelling and the circle of fifths.
 import { type Degree, type KeySpec, MINOR_OPTIONS, MODE_OPTIONS, type ScaleMode } from "@oak/content-kit";
+import { spelledPitchClass } from "@oak/theory";
 import { buildPiece } from "../build.ts";
 import { gradeAnswer, normalizeAnswerText, splitTyped } from "../grade.ts";
-import { allKeys, keyAccidentals, keysFor, mod, parsePc, type RnChord, scaleNames } from "../kernel.ts";
+import {
+  allKeys,
+  chordPcs,
+  keyAccidentals,
+  keysFor,
+  MODE_STEPS,
+  mod,
+  parsePc,
+  type RnChord,
+  rnRootPc,
+  scaleNames,
+} from "../kernel.ts";
 import { rn, voiceProgression } from "../music.ts";
 import { line } from "../pat.ts";
 import {
@@ -39,7 +51,7 @@ export const MODE_VAMPS: Readonly<Record<string, ModeColour>> = {
     vamps: [
       [rn("1", "maj"), rn("4", "maj"), rn("5", "maj"), rn("1", "maj")],
       [rn("1", "maj"), rn("5", "maj"), rn("4", "maj"), rn("1", "maj")],
-      [rn("1", "maj"), rn("2", "min"), rn("1", "maj"), rn("2", "min")],
+      [rn("1", "maj"), rn("2", "min"), rn("2", "min"), rn("1", "maj")],
     ],
   },
   minor: {
@@ -47,16 +59,16 @@ export const MODE_VAMPS: Readonly<Record<string, ModeColour>> = {
     need: [5, 1],
     vamps: [
       [rn("1", "min"), rn("b6", "maj"), rn("b7", "maj"), rn("1", "min")],
-      [rn("1", "min"), rn("4", "min"), rn("1", "min"), rn("4", "min")],
-      [rn("1", "min"), rn("b7", "maj"), rn("1", "min"), rn("b7", "maj")],
+      [rn("1", "min"), rn("4", "min"), rn("4", "min"), rn("1", "min")],
+      [rn("1", "min"), rn("b7", "maj"), rn("b7", "maj"), rn("1", "min")],
     ],
   },
   dorian: {
     mode: "dorian",
     need: [5],
     vamps: [
-      [rn("1", "min"), rn("4", "maj"), rn("1", "min"), rn("4", "maj")],
-      [rn("1", "min"), rn("2", "min"), rn("1", "min"), rn("2", "min")],
+      [rn("1", "min"), rn("4", "maj"), rn("4", "maj"), rn("1", "min")],
+      [rn("1", "min"), rn("2", "min"), rn("2", "min"), rn("1", "min")],
       [rn("1", "min"), rn("4", "maj"), rn("b7", "maj"), rn("1", "min")],
     ],
   },
@@ -66,24 +78,24 @@ export const MODE_VAMPS: Readonly<Record<string, ModeColour>> = {
     vamps: [
       [rn("1", "maj"), rn("b7", "maj"), rn("4", "maj"), rn("1", "maj")],
       [rn("1", "maj"), rn("5", "min"), rn("4", "maj"), rn("1", "maj")],
-      [rn("1", "maj"), rn("b7", "maj"), rn("1", "maj"), rn("b7", "maj")],
+      [rn("1", "maj"), rn("b7", "maj"), rn("b7", "maj"), rn("1", "maj")],
     ],
   },
   lydian: {
     mode: "lydian",
     need: [3],
     vamps: [
-      [rn("1", "maj"), rn("2", "maj"), rn("1", "maj"), rn("2", "maj")],
-      [rn("1", "maj"), rn("2", "maj"), rn("3", "min"), rn("2", "maj")],
+      [rn("1", "maj"), rn("2", "maj"), rn("2", "maj"), rn("1", "maj")],
+      [rn("1", "maj"), rn("2", "maj"), rn("3", "min"), rn("1", "maj")],
     ],
   },
   phrygian: {
     mode: "phrygian",
     need: [1],
     vamps: [
-      [rn("1", "min"), rn("b2", "maj"), rn("1", "min"), rn("b2", "maj")],
-      [rn("1", "min"), rn("b7", "min"), rn("1", "min"), rn("b7", "min")],
-      [rn("1", "min"), rn("b2", "maj"), rn("b3", "maj"), rn("b2", "maj")],
+      [rn("1", "min"), rn("b2", "maj"), rn("b2", "maj"), rn("1", "min")],
+      [rn("1", "min"), rn("b7", "min"), rn("b7", "min"), rn("1", "min")],
+      [rn("1", "min"), rn("b2", "maj"), rn("b3", "maj"), rn("1", "min")],
     ],
   },
 };
@@ -119,15 +131,49 @@ export const modeId: Generator = {
     // A tune that touches every note the colour is told by: its one changed note (Dorian ♮6, Mixolydian ♭7,
     // Lydian ♯4, Phrygian ♭2), or for major and natural minor the two notes a mode would change.
     const steps = melodySteps(ctx.rng, { length: 7, lowest: 0, highest: 7, leaps: true, leapMax: 3 });
-    const places = ctx.rng.shuffle([1, 2, 3, 4, 5]);
-    m.need.forEach((step, i) => {
-      steps[places[i] as number] = step;
-    });
-    steps[steps.length - 1] = 0;
+    const vamp = melodyOnly ? null : ctx.rng.pick(m.vamps);
+    const tonicPc = parsePc(key.tonic).pc;
+    if (vamp) {
+      const scale = MODE_STEPS[key.mode];
+      const tonesOf = (c: RnChord): number[] => {
+        const pcs = new Set(chordPcs(rnRootPc(c, key), c.quality));
+        return [0, 1, 2, 3, 4, 5, 6, 7].filter((s) =>
+          pcs.has(mod(tonicPc + (scale[mod(s, 7)] as number), 12)),
+        );
+      };
+      const bar0Tones = tonesOf(vamp[0] as RnChord);
+      const bar1Tones = tonesOf(vamp[1] as RnChord);
+      if (!bar0Tones.includes(steps[0] as number)) steps[0] = ctx.rng.pick(bar0Tones);
+      const locked = new Set<number>([0]);
+      const pickSlot = (slots: number[]) => slots.find((i) => !locked.has(i));
+      for (const step of m.need) {
+        const candidates = bar1Tones.includes(step)
+          ? ctx.rng.shuffle([4, 5])
+          : bar0Tones.includes(step)
+            ? ctx.rng.shuffle([1, 2, 3])
+            : [...ctx.rng.shuffle([1, 3]), 2];
+        const slot = pickSlot(candidates);
+        if (slot !== undefined) {
+          steps[slot] = step;
+          locked.add(slot);
+        }
+      }
+      if (!bar1Tones.includes(steps[4] as number)) {
+        const prev = steps[3] as number;
+        steps[4] = bar1Tones.reduce((best, t) => (Math.abs(t - prev) < Math.abs(best - prev) ? t : best));
+      }
+      steps[steps.length - 1] = bar1Tones.includes(0) ? 0 : (bar1Tones[0] as number);
+    } else {
+      const places = ctx.rng.shuffle([1, 2, 3, 4, 5]);
+      m.need.forEach((step, i) => {
+        steps[places[i] as number] = step;
+      });
+      steps[steps.length - 1] = 0;
+    }
     const sound = pickSound(ctx);
     const tracks = [];
-    if (!melodyOnly) {
-      const voiced = voiceProgression(ctx.rng.pick(m.vamps), key);
+    if (vamp) {
+      const voiced = voiceProgression(vamp, key);
       tracks.push(
         chordTrack(
           ctx,
@@ -137,8 +183,16 @@ export const modeId: Generator = {
         ),
       );
     }
+    const tonicFits = (b: number): boolean =>
+      !vamp || chordPcs(rnRootPc(vamp[b] as RnChord, key), (vamp[b] as RnChord).quality).includes(tonicPc);
+    const bar2 = line([steps[4] as number, steps[5] as number, steps[6] as number, null]);
     tracks.push(
-      stepTrack(key, octave, [line(steps.slice(0, 4)), line(steps.slice(4, 7)), line([0]), line([0])], sound),
+      stepTrack(
+        key,
+        octave,
+        [line(steps.slice(0, 4)), bar2, tonicFits(2) ? line([0]) : null, tonicFits(3) ? line([0]) : null],
+        sound,
+      ),
     );
     const piece = buildPiece({ bpm: pickTempo(ctx), bars: 4, tracks });
     // The answers are the level's colours the learner has met, in MODE_OPTIONS' order and words.
@@ -211,7 +265,13 @@ export const scaleSpell: Generator = {
   name: "key-scale-spell",
   generate(ctx) {
     const mode = ctx.rng.pick<ScaleMode>(SPELL_MODES[ctx.category] ?? ["major"]);
-    const key = pickKey(ctx, mode, ctx.category === "major-2acc" ? "≤2acc" : ctx.level.keys);
+    const pool =
+      ctx.category === "major-2acc"
+        ? "≤2acc"
+        : ctx.category === "harmonic-minor" || ctx.category === "melodic-minor"
+          ? "≤4acc"
+          : ctx.level.keys;
+    const key = pickKey(ctx, mode, pool);
     const notes = mode === "blues" ? bluesNames(key.tonic) : scaleNames(key);
     const how =
       mode === "melodic minor"
@@ -224,7 +284,7 @@ export const scaleSpell: Generator = {
       ui: "text",
       textKind: "note",
       ...(mode === "blues" ? { blueNoteAt: 3 } : {}),
-      prompt: `Spell ${key.tonic} ${mode} from ${key.tonic} up${how}: ${spellCount(notes.length)}, with a sharp (#) or a flat (b) where the scale needs one, separated by spaces.`,
+      prompt: `Spell ${shown(key.tonic)} ${mode} from ${shown(key.tonic)} up${how}: ${spellCount(notes.length)}, with a sharp (#) or a flat (b) where the scale needs one, separated by spaces.`,
     });
   },
   grade(trial, response, _profile, def) {
@@ -235,16 +295,16 @@ export const scaleSpell: Generator = {
     const got = splitTyped(want, response.answer?.text);
     if (typeof at === "number" && want && got && got[at] !== undefined) {
       const w = want[at] as string;
-      const g = normalizeAnswerText(got[at] as string);
-      const same = (a: string, b: string) => {
-        try {
-          return parsePc(a).pc === parsePc(b.charAt(0).toUpperCase() + b.slice(1)).pc;
-        } catch {
-          return false;
-        }
-      };
-      const blueOk = same(w, g) && /^[A-Ga-g](#|b)$/.test(g);
-      if (blueOk) {
+      const four = want[at - 1];
+      const five = want[at + 1];
+      const g = (
+        spelledPitchClass(got[at] as string) ?? normalizeAnswerText(got[at] as string)
+      ).toLowerCase();
+      const valid =
+        four !== undefined && five !== undefined
+          ? bluesBlueSpellings(four, five).map((n) => n.toLowerCase())
+          : [w.toLowerCase()];
+      if (valid.includes(g)) {
         const fixed = [...got];
         fixed[at] = w;
         return gradeAnswer(trial, { ...response, answer: { ...response.answer, text: fixed } }, def);
@@ -254,6 +314,14 @@ export const scaleSpell: Generator = {
   },
 };
 
+const flatNote = (n: string) => (n.endsWith("#") ? n.slice(0, -1) : `${n}b`);
+const sharpNote = (n: string) => (n.endsWith("b") ? n.slice(0, -1) : `${n}#`);
+/** The two valid spellings of a blues scale's blue note: `[♭5, ♯4]` from scale degrees 4 and 5. */
+const bluesBlueSpellings = (four: string, five: string): [string, string] => [
+  flatNote(five),
+  sharpNote(four),
+];
+
 /**
  * The blues scale spelled up from its tonic: the minor pentatonic (1 ♭3 4 5 ♭7) with the blue note between 4 and
  * 5, written as ♭5 unless that needs a double flat or C♭/F♭ (then as ♯4): A C D E♭ E G, E♭ G♭ A♭ A B♭ D♭.
@@ -262,10 +330,7 @@ export function bluesNames(tonic: string): string[] {
   const pent = scaleNames({ tonic, mode: "minor pentatonic" });
   const four = pent[2] as string;
   const five = pent[3] as string;
-  const flat = (n: string) => (n.endsWith("#") ? n.slice(0, -1) : `${n}b`);
-  const sharp = (n: string) => (n.endsWith("b") ? n.slice(0, -1) : `${n}#`);
-  const flat5 = flat(five);
-  const sharp4 = sharp(four);
+  const [flat5, sharp4] = bluesBlueSpellings(four, five);
   const awkward = (n: string) => /bb$|##$|^[CF]b$|^[BE]#$/.test(n);
   const blue = awkward(flat5) && !awkward(sharp4) ? sharp4 : flat5;
   return [pent[0], pent[1], four, blue, five, pent[4]] as string[];
@@ -334,7 +399,7 @@ export const circle: Generator = {
           key: from,
           ui: "text",
           textKind: "note",
-          prompt: `Which major key is one step ${up ? "clockwise (a fifth up)" : "anticlockwise (a fifth down)"} from ${from.tonic} major? Write its letter, then # or b if it has a sharp or a flat.`,
+          prompt: `Which major key is one step ${up ? "clockwise (a fifth up)" : "anticlockwise (a fifth down)"} from ${shown(from.tonic)} major? Write its letter, then # or b if it has a sharp or a flat.`,
         });
       }
       case "relative": {
@@ -373,7 +438,7 @@ export const circle: Generator = {
         return silentTrial({ text: [flip ? a : b] }, cue, {
           ui: "text",
           textKind: "note",
-          prompt: `Which major key sounds the same as ${flip ? b : a} major?`,
+          prompt: `Which major key sounds the same as ${shown(flip ? b : a)} major?`,
         });
       }
     }

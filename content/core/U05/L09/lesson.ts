@@ -11,7 +11,7 @@
 // How it is graded: a name is a `fact` with `normalize: "chord"`, so B°, Bo and Bdim are one answer; a chord
 // played from its name is its pitch classes and its lowest note on the keyboard; the chart step compares the
 // chords' pitch classes bar by bar (`pcset`, lowest note included). The Make's one required rule is
-// `chord-qualities` `contains: ["min"]`: a chart with a minor name in it, stacked by hand.
+// `triad-phrase` on the four complete stacks, including the supplied C and F.
 import { defineLesson, type HintLadder } from "@oak/content-kit";
 
 const BPM = 92;
@@ -32,8 +32,8 @@ const ladder = (nudge: string, pointer: string, partial: string): HintLadder => 
 
 /** The hook: the loop the learner has stacked since U05.L01, whose names this lesson gives. */
 const HOOK = code(blocks(LOOP));
-/** The predict step: A, C and E stacked by hand. */
-const A_MINOR = code('chords: note("[a3,c4,e4]").s("piano")');
+/** The predict step: A, C and E stacked in degrees so letter names stay hidden. */
+const A_MINOR = code('chords: n("[5,7,9]").scale("C3:major").s("piano")');
 
 /**
  * The concept card (preview: `chord()` is U05.L08's). Each bar plays a stack written by hand, then, half a
@@ -68,7 +68,7 @@ const KEYS = { roll: false, staff: false, keyboard: true } as const;
 
 export default defineLesson({
   id: "U05.L09",
-  version: 4,
+  version: 7,
   title: "Chord Names",
   objective: "I can read a chord's name (C, Cm, C°, C+), play the chord it asks for and name a chord I see.",
   key: { tonic: "C", mode: "major" },
@@ -147,7 +147,7 @@ export default defineLesson({
         version: 1,
         role: "check",
         prompt:
-          "A triad from the key of C plays and shows on the staff. Type its name: the root's letter, then the sign for its kind, as in Cm or C°. You can type ° as `o`.",
+          "A triad from the key of C plays and shows on the staff. Type the root's letter followed by the sign for its kind, as in Cm or C°. You can use a lowercase letter o for °.",
         skills: [{ skill: "N05", w: 1 }],
         hints: ladder(
           "Find the root first: the note the other two stack on in 3rds. Then measure the two 3rds above it.",
@@ -192,7 +192,7 @@ export default defineLesson({
       exercise: {
         kind: "keyboard",
         id: "play-d-minor",
-        version: 1,
+        version: 2,
         role: "check",
         prompt: "The page says Dm. Play D minor on the keyboard: three notes at once, with D as the lowest.",
         skills: [{ skill: "N05", w: 1 }],
@@ -202,7 +202,7 @@ export default defineLesson({
           "D, then the key three half steps above it, then the one four half steps above that. All three are white keys.",
         ),
         answer: { ui: "keyboard", range: ["c3", "c5"], mode: "chord" },
-        expect: { pcs: [2, 5, 9], bassPc: 2 },
+        expect: { noDoubling: true, pcs: [2, 5, 9], bassPc: 2 },
         pitchMode: "octave-free",
         tests: [
           { name: "D F A", response: { answer: { midi: [50, 53, 57] } }, expect: "pass" },
@@ -238,7 +238,7 @@ export default defineLesson({
       exercise: {
         kind: "code-modify",
         id: "play-the-chart",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
           "The chart reads C, Am, Dm, G, one chord a bar. Bar 1 is stacked for you; bars 2 to 4 hold only their roots. Add two notes to each of those stacks so the loop plays the chart. Done when every bar is a full triad on its root.",
@@ -249,13 +249,14 @@ export default defineLesson({
         code: { starter: CHART_STARTER },
         reference: { solutions: [CHART_SOLUTION], bars: 4 },
         // A chord is its notes: the pitch classes at each onset and the lowest one.
-        matcher: { m: "pcset", perOnset: true, bass: true, tracks: ["chords"] },
-        constraints: [{ c: "edit-only-regions", feedback: "code.edit-outside" }],
+        matcher: { m: "pcset", perOnset: true, allOnsets: true, bass: true, tracks: ["chords"] },
+        constraints: [{ c: "edit-only-regions", allowedCalls: [], feedback: "code.edit-outside" }],
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         feedbackText: {
           "harmony.pcset":
-            "Bar {bar}: your chord has {got}; the chart asks for {exp}. Stack from the root: skip a degree, twice.",
-          "harmony.bass": "Bar {bar}: the lowest note is {got}; the chart's chord stands on {exp}.",
+            "Bar {bar}: your chord has {got}, which does not match the chart. Stack from the root: skip a degree, twice.",
+          "harmony.bass":
+            "Bar {bar}: the lowest note is {got}, not the root named on the chart. Start the stack on the chord's root.",
         },
         hints: ladder(
           "A name's letter is the root, and each bare number is already that root. Stack the other two notes on it the way bar 1 does.",
@@ -305,35 +306,24 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "your-own-chart",
-        version: 1,
+        version: 3,
         role: "practice",
         prompt:
-          "Your chart plays the half-time part of your song. Bars 1 and 2 are C and F. Replace the bare roots of bars 3 and 4 with stacks for two chords from Dm, Em, G and Am, at least one of them minor. Say the four names as the chart plays. Done when the chart has a minor chord.",
+          "Give the half-time part of your song four chords. Keep C and F in bars 1 and 2. In bars 3 and 4, stack one chord per bar from Dm, Em, G or Am. Make at least one of your choices minor. Say all four names as the chart plays.",
         skills: [{ skill: "N05", w: 1 }],
-        // The catalog's text is "{label}: {detail}", and a chord rule's detail may name the chords in words
-        // this lesson has not taught. The same text serves every rule, so it says only "not yet".
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{label}: not yet. {detail}." },
         code: { starter: MAKE_STARTER },
         bars: [4, 8],
         saveAs: "sketch",
         rubric: [
           {
             id: "a-minor-name",
-            label: "At least one minor chord in `chords`: a name with an m",
+            label: "C then F, then two chords chosen from Dm, Em, G or Am, including a minor chord",
             required: true,
             skills: ["N05"],
-            rule: "chord-qualities",
-            track: "chords",
-            contains: ["min"],
-          },
-          {
-            id: "four-triads",
-            label: "At least four full triads in `chords`",
-            required: false,
-            skills: ["C01"],
-            rule: "chord-qualities",
-            track: "chords",
-            min: 4,
+            rule: "custom",
+            fn: "triad-phrase",
+            params: { part: "chart", soundingNotes: true },
           },
           {
             id: "a-tune",
@@ -375,6 +365,23 @@ export default defineLesson({
             response: { code: code(blocks("<[0,2,4] [3,5,7] [4,6,8] [0,2,4]>")) },
             expect: "fail",
             feedback: ["rubric.unmet"],
+          },
+          {
+            name: "a minor chord followed by a bare root",
+            response: { code: chartTry("<[0,2,4] [3,5,7] [1,3,5] [4]>") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "a minor chord replaces the opening instead",
+            response: { code: chartTry("<[1,3,5] [3,5,7] [5,7,9] [4,6,8]>") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "C F G Em",
+            response: { code: chartTry("<[0,2,4] [3,5,7] [4,6,8] [2,4,6]>") },
+            expect: "pass",
           },
         ],
       },

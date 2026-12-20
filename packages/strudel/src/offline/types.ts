@@ -1,4 +1,4 @@
-import type { KeySpec } from "@oak/content-kit";
+import type { KeySpec, MeterId } from "@oak/content-kit";
 import type { BandSetup, MuteMap } from "../types.ts";
 
 export interface RenderPieceRequest {
@@ -7,6 +7,14 @@ export interface RenderPieceRequest {
    * the song plays alone, and its length is the song's form.
    */
   code: string;
+  /** A sketch's fixed play length, in whole cycles. A written arrangement always takes precedence. */
+  loopBars?: number;
+  /** Fraction of silent cycle-zero padding before a declared pickup. */
+  pickupStart?: number;
+  /** The editor pulse in cycles per second until the song or learner's code sets a tempo. */
+  defaultCps?: number;
+  /** Time signature used to convert `defaultCps` into the Band's `{{bpm}}` placeholder (defaults to `"4/4"`). */
+  meter?: MeterId;
   /** Resolved selection from the same content snapshot as the live editor. */
   band?: BandSetup | null;
   key?: KeySpec | null;
@@ -46,10 +54,15 @@ export interface RenderedPiece extends PiecePcm {
 
 export interface FrameRequest {
   code: string;
+  pickupStart?: number;
+  defaultCps?: number;
+  meter?: MeterId;
+  loopBars?: number;
   band: BandSetup | null;
   key: KeySpec | null;
   muted: string[];
   solo: string | null;
+  alsoSolo?: string[];
   sampleRate: number;
   soundsRoot: string;
 }

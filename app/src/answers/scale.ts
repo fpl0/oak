@@ -2,14 +2,32 @@
 // G♭), the pad's default chromatic palette, toggling a degree or a key in or out of the scale, what the built
 // scale plays, and the degree each key is above the tonic. The minors are do-based (1 is home; ♭3 ♭6 ♭7 sing me
 // le te; raised 6 and 7 are la and ti). Pure: tested with `bun test`.
-import type { Degree } from "@oak/api";
-import { DEGREE_SYLLABLES } from "@oak/content-kit";
+import type { Degree, ScaleMode } from "@oak/api";
+import { DEGREE_SYLLABLES, MODE_DEGREES } from "@oak/content-kit";
 import { keyName, midiRange } from "./normalize.ts";
 
 const LETTERS = ["C", "D", "E", "F", "G", "A", "B"] as const;
 const LETTER_PC = [0, 2, 4, 5, 7, 9, 11] as const;
+const WHITE_PCS = new Set<number>(LETTER_PC);
 /** Semitones above the tonic of each major-scale degree 1–7. */
 const MAJOR_SEMIS = [0, 2, 4, 5, 7, 9, 11] as const;
+const MAJOR_DEGREES: readonly Degree[] = ["1", "2", "3", "4", "5", "6", "7"];
+const SHARP_ENHARMONIC: Partial<Record<Degree, Degree>> = {
+  b2: "#1",
+  b3: "#2",
+  b5: "#4",
+  b6: "#5",
+  b7: "#6",
+};
+
+export interface DegreeSpellOptions {
+  /** Tonic name (e.g. `"Db"`, `"F"`) so white keys avoid double-flat degree spellings. */
+  tonic?: string | undefined;
+  palette?: readonly Degree[] | undefined;
+  from?: ScaleMode | undefined;
+  /** Built MIDI notes, so semitone 6 infers `#4` when `4` is absent (Lydian) and `b5` when `4` is present (blues). */
+  midis?: readonly number[] | undefined;
+}
 
 const mod12 = (n: number) => ((n % 12) + 12) % 12;
 
@@ -83,9 +101,40 @@ export function degreeOfSemis(semis: number): Degree {
   return CHROMATIC_PALETTE[mod12(semis)] as Degree;
 }
 
-/** The degree a key is above the tonic, on the default palette's spelling. */
-export function degreeOfMidi(midi: number, tonicPc: number): Degree {
-  return degreeOfSemis(midi - tonicPc);
+/** The degree a key is above the tonic, respecting the scale's palette/mode and avoiding double-flat spellings. */
+export function degreeOfMidi(midi: number, tonicPc: number, opts?: DegreeSpellOptions): Degree {
+  const semis = mod12(midi - tonicPc);
+  const paletteMatches = opts?.palette?.filter((d) => degreeSemis(d) === semis) ?? [];
+  if (paletteMatches.length === 1) return paletteMatches[0] as Degree;
+
+  const fromDegrees = opts?.from ? MODE_DEGREES[opts.from] : null;
+  const fromMatch = fromDegrees?.find((d) => degreeSemis(d) === semis);
+  if (fromMatch) return fromMatch;
+
+  let deg = degreeOfSemis(semis);
+  if (semis === 6) {
+    const hasSharp4 = paletteMatches.includes("#4");
+    const hasFlat5 = paletteMatches.includes("b5");
+    const semisSet = opts?.midis ? new Set(opts.midis.map((m) => mod12(m - tonicPc))) : null;
+    const preferSharp4 =
+      (hasSharp4 && !hasFlat5) ||
+      opts?.from === "lydian" ||
+      (opts?.from === "major" && !hasFlat5) ||
+      (semisSet !== null && !semisSet.has(5));
+    if (preferSharp4) deg = "#4";
+  }
+
+  if (opts?.tonic) {
+    const spelled = spellDegreeName(opts.tonic, deg);
+    if (!spelled || spelled.endsWith("bb") || spelled.endsWith("##")) {
+      const alt = SHARP_ENHARMONIC[deg];
+      if (alt) {
+        const altSpelled = spellDegreeName(opts.tonic, alt);
+        if (altSpelled && !altSpelled.endsWith("bb") && !altSpelled.endsWith("##")) return alt;
+      }
+    }
+  }
+  return deg;
 }
 
 /** The do-based syllable of a degree (me, le, te in minor; se for the blue ♭5). */
@@ -127,14 +176,35 @@ export function builderRange(spec: {
   return [lo, lo + 12];
 }
 
+function whiteKeyUsesEnharmonic(
+  tonic: string,
+  spelled: string,
+  opts?: Omit<DegreeSpellOptions, "tonic">,
+): boolean {
+  if (spelled.length !== 2) return false;
+  const scale = opts?.from ? MODE_DEGREES[opts.from] : MAJOR_DEGREES;
+  if (scale.some((d) => spellDegreeName(tonic, d) === spelled)) return true;
+  if (opts?.palette && opts.palette.length <= 8)
+    return opts.palette.some((d) => spellDegreeName(tonic, d) === spelled);
+  return false;
+}
+
 /**
  * A key's name spelled as the degree it is above the tonic (in G: B♭ for ♭3, D♭ for ♭5), with its octave, so a
- * minor or blues scale reads in its own letters instead of the keyboard's sharps.
+ * minor or blues scale reads in its own letters instead of the keyboard's sharps. White keys keep their natural
+ * letter unless the tonic's scale actually uses a single-accidental white-key enharmonic (`E♯`/`B♯`/`C♭`/`F♭`),
+ * never double accidentals.
  */
-export function keyInScale(midi: number, tonic: string): string {
+export function keyInScale(midi: number, tonic: string, opts?: Omit<DegreeSpellOptions, "tonic">): string {
   const t = parseTonic(tonic);
-  const name = t ? spellDegreeName(tonic, degreeOfMidi(midi, t.pc)) : null;
-  if (!name) return keyName(midi, "sharp");
+  const white = WHITE_PCS.has(mod12(midi));
+  const name = t ? spellDegreeName(tonic, degreeOfMidi(midi, t.pc, { ...opts, tonic })) : null;
+  if (!name || name.endsWith("bb") || name.endsWith("##")) {
+    return keyName(midi, tonic.includes("b") || tonic.includes("♭") ? "flat" : "sharp");
+  }
+  if (white && name.length > 1 && !whiteKeyUsesEnharmonic(tonic, name, opts)) {
+    return keyName(midi, "sharp");
+  }
   // The octave of the written letter (B♯3 sounds as C4): from the letter's own pitch class.
   const letterPc = LETTER_PC[LETTERS.indexOf(name[0] as (typeof LETTERS)[number])] as number;
   const alt = name.length - 1;
@@ -161,10 +231,16 @@ export function scaleRun(value: readonly (number | string)[], tonic: string): nu
   return [...up, ...up.slice(0, -1).reverse()];
 }
 
-/** The degrees a value holds, whatever its input: keys are read against the tonic. */
-export function valueDegrees(value: readonly (number | string)[], tonic: string): Degree[] {
+/** The degrees a value holds, whatever its input: keys are read against the tonic and scale context. */
+export function valueDegrees(
+  value: readonly (number | string)[],
+  tonic: string,
+  opts?: Omit<DegreeSpellOptions, "tonic" | "midis">,
+): Degree[] {
   const pc = parseTonic(tonic)?.pc ?? 0;
+  const midis = value.filter((x): x is number => typeof x === "number");
+  const spellOpts: DegreeSpellOptions = { ...opts, tonic, midis };
   return sortDegrees(
-    value.map((x) => (typeof x === "number" ? degreeOfMidi(x, pc) : (x as Degree))),
+    value.map((x) => (typeof x === "number" ? degreeOfMidi(x, pc, spellOpts) : (x as Degree))),
   ) as Degree[];
 }

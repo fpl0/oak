@@ -34,22 +34,27 @@ export function swingClass(ratio: number): SwingClass {
 }
 
 /**
- * Triplets: nearly every onset (90 % or more) on the 8th-note triplet grid (three to a beat) and a quarter of them or
- * more on a triplet's middle note, which swing leaves out (a swung pair is the triplet's first and last notes).
+ * Triplets: nearly every onset (90 % or more) on the triplet grid for `subdivision` (three to a beat for 8ths,
+ * six to a beat for 16ths) and a quarter of them or more on both the triplet's middle and third notes, which
+ * swung pairs leave out (2:1 swung 8ths skip the 8th-triplet's middle note; 2:1 swung 16ths skip the 16th-triplet's
+ * middle note and the 8th-triplet's third note).
  */
-export function onTripletGrid(events: readonly NEvent[], meter: MeterId): boolean {
+export function onTripletGrid(events: readonly NEvent[], meter: MeterId, subdivision: 8 | 16 = 8): boolean {
   const ons = onsets(events);
   if (ons.length < 6) return false;
-  const third = rat(1, METERS[meter].unitsPerBar * 3);
+  const third = rat(1, METERS[meter].unitsPerBar * (subdivision === 8 ? 3 : 6));
   let onGrid = 0;
   let middle = 0;
+  let last = 0;
   for (const o of ons) {
     const q = R.div(o, third);
     if (R.frac(q)[0] !== 0) continue;
     onGrid++;
-    if (mod3(R.floor(q)) === 1) middle++;
+    const r = mod3(R.floor(q));
+    if (r === 1) middle++;
+    else if (r === 2) last++;
   }
-  return onGrid >= 0.9 * ons.length && middle >= 0.25 * ons.length;
+  return onGrid >= 0.9 * ons.length && middle >= 0.25 * ons.length && last >= 0.25 * ons.length;
 }
 const mod3 = (x: number): number => ((x % 3) + 3) % 3;
 
@@ -60,7 +65,8 @@ const mod3 = (x: number): number => ((x % 3) + 3) % 3;
 export function swingRatio(events: readonly NEvent[], meter: MeterId, subdivision: 8 | 16 = 8): SwingMeasure {
   const slot = swingSlot(meter, subdivision);
   const bySlot = new Map<number, Rat[]>();
-  for (const o of onsets(events)) {
+  const attacks = onsets(events);
+  for (const o of attacks) {
     const q = R.div(o, slot);
     const i = R.floor(q);
     const list = bySlot.get(i) ?? [];
@@ -69,7 +75,7 @@ export function swingRatio(events: readonly NEvent[], meter: MeterId, subdivisio
   }
   // A line on the triplet grid that plays the triplet's middle note is triplets, not swing (review:robustness:
   // `hh*12` read as 16ths swung 2:1, `[rd rd rd]*4` as 16ths swung).
-  if (onTripletGrid(events, meter))
+  if (onTripletGrid(events, meter, subdivision))
     return { ratio: Number.NaN, x: 0, n: 0, cls: "straight", p: null, triplets: true };
   const ps: Rat[] = [];
   for (const fr of bySlot.values()) {
@@ -79,9 +85,40 @@ export function swingRatio(events: readonly NEvent[], meter: MeterId, subdivisio
   }
   if (ps.length === 0) return { ratio: Number.NaN, x: 0, n: 0, cls: "straight", p: null };
   const ratio = median(ps.map((p) => p[0] / (p[1] - p[0])));
+  // Four evenly spaced notes in 3/4 land at 0, ¾, 1½, 2¼ beats. Only
+  // the first beat has a pair, giving a spurious 3:1 ratio every bar.
+  // Equal intervals crossing the beat have no long-short alternation.
+  if (attacks.length >= 3 && ratio !== 1) {
+    const gap = R.sub(attacks[1] as Rat, attacks[0] as Rat);
+    if (attacks.every((a, i) => !i || R.eq(R.sub(a, attacks[i - 1] as Rat), gap)))
+      return { ratio: Number.NaN, x: 0, n: 0, cls: "straight", p: null };
+  }
   const key = modeOf(ps.map(ratKey)) as string;
   const p = ps.find((q) => ratKey(q) === key) as Rat;
   return { ratio, x: (ratio - 1) / (ratio + 1), n: ps.length, cls: swingClass(ratio), p };
+}
+
+/** Only print or straighten a track as swing when that subdivision can account
+ * for the whole line. A few matching pairs among straight sixteenths, rests
+ * and triplets are insufficient. The underlying measures stay available. */
+export function trackSwing(events: readonly NEvent[], meter: MeterId) {
+  return measureSwing(events, meter, 4);
+}
+
+function measureSwing(events: readonly NEvent[], meter: MeterId, minPairs: number) {
+  const eighths = swingRatio(events, meter, 8);
+  const sixteenths = swingRatio(events, meter, 16);
+  const fits = (m: SwingMeasure, sub: 8 | 16) => {
+    if (METERS[meter].tempoUnit !== "quarter" || m.n < minPairs || m.cls === "straight" || !m.p) return false;
+    const off = R.toNum(m.p);
+    const slot = swingSlot(meter, sub);
+    return events.every((e) => {
+      const position = R.toNum(R.frac(R.div(e.onset, slot)));
+      return position === 0 || Math.abs(position - off) < 1e-6;
+    });
+  };
+  const swung: 8 | 16 | null = fits(eighths, 8) ? 8 : fits(sixteenths, 16) ? 16 : null;
+  return { eighths, sixteenths, swung };
 }
 
 /**
@@ -128,16 +165,9 @@ export function pickSwingTrack<T extends { events: readonly NEvent[] }>(
   return null;
 }
 
-/**
- * The labelled tracks the code swings, with the amount and the slot `swingBy` / `swing` gives them (a slot is a
- * cycle over the second argument: `.swingBy(1/3, 4)` swings the 8ths of a 4/4 bar). Only literal numbers count:
- * a patterned amount is left alone. A swung line is long–short eighths, never a triplet (contracts §6.10; U13.L05
- * teaches the difference), so rhythm views straighten it first (review:robustness, Wave 6).
- */
-export function swungTracks(code: string): Map<string, { x: Rat; slot: Rat }> {
-  const out = new Map<string, { x: Rat; slot: Rat }>();
+function* swingCalls(code: string) {
   const parsed = parseProgram(code);
-  if (!parsed.ok) return out;
+  if (!parsed.ok) return;
   const info = programInfo(parsed.ast);
   const consts = new Map(info.consts.map((c) => [c.name, c.init]));
   const links = (expr: AstNode | null, depth = 0): { name: string; args: AstNode[] }[] => {
@@ -149,13 +179,60 @@ export function swungTracks(code: string): Map<string, { x: Rat; slot: Rat }> {
   };
   for (const l of info.labels) {
     for (const link of links(l.expr)) {
-      const amount =
-        link.name === "swingBy" ? numericValue(link.args[0] ?? null) : link.name === "swing" ? 1 / 3 : null;
-      const n = numericValue((link.name === "swingBy" ? link.args[1] : link.args[0]) ?? null);
-      if (amount === null || n === null || amount <= 0 || amount >= 1 || n <= 0 || !Number.isInteger(n))
-        continue;
-      out.set(l.label, { x: toRat(amount, 1000), slot: [1, n] as Rat });
+      if (link.name === "swing" || link.name === "swingBy") yield { track: l.label, link };
     }
+  }
+}
+
+/** A changing feel cannot be represented by one ratio for the whole staff.
+ * Only analyse individual bars on a line that explicitly requests a pattern.
+ * The pattern opens the view. Measured onsets supply each displayed ratio. */
+export function patternedSwing(
+  code: string,
+  tracks: Readonly<Record<string, readonly NEvent[]>>,
+  meter: MeterId,
+) {
+  const view = new Map<string, Map<number, { subdivision: 8 | 16; ratio: number }>>();
+  if (!code.includes("swingBy") || METERS[meter].tempoUnit !== "quarter") return view;
+  for (const { track, link } of swingCalls(code)) {
+    if (link.name !== "swingBy" || numericValue(link.args[0] ?? null) !== null) continue;
+    const slots = numericValue(link.args[1] ?? null);
+    const beats = METERS[meter].unitsPerBar;
+    if (slots !== beats && slots !== 2 * beats) continue;
+    const subdivision = slots === beats ? 8 : 16;
+    const bars = new Map<number, NEvent[]>();
+    for (const e of tracks[track] ?? []) {
+      const i = Math.floor(R.toNum(e.onset));
+      const es = bars.get(i) ?? [];
+      es.push(e);
+      bars.set(i, es);
+    }
+    const swings = new Map<number, { subdivision: 8 | 16; ratio: number }>();
+    for (const [i, es] of bars) {
+      const bar = measureSwing(es, meter, Math.min(slots, 4));
+      if (bar.swung === subdivision)
+        swings.set(i, { subdivision, ratio: subdivision === 8 ? bar.eighths.ratio : bar.sixteenths.ratio });
+    }
+    if (swings.size) view.set(track, swings);
+  }
+  return view;
+}
+
+/**
+ * The labelled tracks the code swings, with the amount and the slot `swingBy` / `swing` gives them (a slot is a
+ * cycle over the second argument: `.swingBy(1/3, 4)` swings the 8ths of a 4/4 bar). Only literal numbers count:
+ * a patterned amount is left alone. A swung line is long–short eighths, never a triplet (contracts §6.10; U13.L05
+ * teaches the difference), so rhythm views straighten it first (review:robustness, Wave 6).
+ */
+export function swungTracks(code: string): Map<string, { x: Rat; slot: Rat }> {
+  const out = new Map<string, { x: Rat; slot: Rat }>();
+  for (const { track, link } of swingCalls(code)) {
+    const amount =
+      link.name === "swingBy" ? numericValue(link.args[0] ?? null) : link.name === "swing" ? 1 / 3 : null;
+    const n = numericValue((link.name === "swingBy" ? link.args[1] : link.args[0]) ?? null);
+    if (amount === null || n === null || amount <= 0 || amount >= 1 || n <= 0 || !Number.isInteger(n))
+      continue;
+    out.set(track, { x: toRat(amount, 1000), slot: [1, n] as Rat });
   }
   return out;
 }

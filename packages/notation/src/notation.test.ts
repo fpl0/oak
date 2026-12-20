@@ -9,6 +9,7 @@ import {
   applyEdit,
   buildScore,
   drumStaffPosition,
+  editNoteList,
   editStaff,
   estimateKey,
   type NotationInput,
@@ -156,6 +157,86 @@ describe("spelling and accidentals", () => {
     );
     expect(abc.abc).toContain('"_I"!class=oak-e0!C8 "_V7"!class=oak-e1!G8');
   });
+  test("chromatic notes in 4–6 accidental keys avoid unnecessary double accidentals and white-key enharmonics", () => {
+    const midiLine = (midis: number[], dur: Rat = [1, 4]): NEvent[] =>
+      withIds(
+        midis.map((midi, i) => ({
+          track: "mel",
+          onset: R.mul(dur, [i, 1]),
+          dur,
+          midi,
+          pitchSource: "note-num" as const,
+          gain: 1,
+          locs: [],
+        })),
+      );
+    const namesOf = (events: NEvent[], key: KeySpec) =>
+      notate({
+        events,
+        meter: METERS["4/4"],
+        key,
+        bars: 1,
+        staff: "treble",
+      }).score.staves[0]?.voices[0]?.bars[0]?.items.flatMap((it) => it.pitches.map((p) => p.name)) ?? [];
+
+    const db: KeySpec = { tonic: "Db", mode: "major" };
+    // Descending Eb4 -> D4 -> Db4 uses D4 (not Ebb4).
+    expect(namesOf(midiLine([63, 62, 61, 61]), db)).toEqual(["Eb4", "D4", "Db4", "Db4"]);
+    // Neighbour Ab4 -> A4 -> Bb4 -> A4 -> Ab4 uses A4 (not Bbb4).
+    expect(namesOf(midiLine([68, 69, 70, 69, 68], [1, 8]), db)).toEqual(["Ab4", "A4", "Bb4", "A4", "Ab4"]);
+    // White-key chromatic notes E4 and B4 avoid Fb4 / Cb5 in Db major.
+    expect(namesOf(midiLine([64, 71, 61, 61]), db)).toEqual(["E4", "B4", "Db4", "Db4"]);
+    // Simultaneous [62, 63] (D4 + Eb4) avoids a same-step [__E_E] collision.
+    const dyad = withIds([
+      { track: "mel", onset: [0, 1], dur: [1, 1], midi: 62, pitchSource: "note-num", gain: 1, locs: [] },
+      { track: "mel", onset: [0, 1], dur: [1, 1], midi: 63, pitchSource: "note-num", gain: 1, locs: [] },
+    ]);
+    const dyadRes = notate({ events: dyad, meter: METERS["4/4"], key: db, bars: 1, staff: "treble" });
+    expect(dyadRes.score.staves[0]?.voices[0]?.bars[0]?.items[0]?.pitches.map((p) => p.name)).toEqual([
+      "D4",
+      "Eb4",
+    ]);
+    expect(dyadRes.abc.abc).toContain("[=DE]16");
+    expect(dyadRes.abc.abc).not.toContain("__E");
+
+    // Diatonic white-key enharmonics (Cb in Gb major) and minor raised 6/7 (B# in C# minor, F##/E# in G# minor) stay.
+    expect(namesOf(midiLine([59, 62, 67, 69]), { tonic: "Gb", mode: "major" })).toEqual([
+      "Cb4",
+      "D4",
+      "G4",
+      "A4",
+    ]);
+    expect(namesOf(midiLine([72, 67, 61, 61]), { tonic: "C#", mode: "minor" })).toEqual([
+      "B#4",
+      "G4",
+      "C#4",
+      "C#4",
+    ]);
+    expect(namesOf(midiLine([67, 65, 62, 68]), { tonic: "G#", mode: "minor" })).toEqual([
+      "F##4",
+      "E#4",
+      "D4",
+      "G#4",
+    ]);
+  });
+  test("double-accidental chord symbols render clean Unicode glyphs in abcjs (never mixed E♭b or F♯#)", () => {
+    const s = buildScore(
+      input("C4:1", {
+        staff: "lead",
+        chords: [
+          { bar: 0, beat: 1, symbol: "Ebb7" },
+          { bar: 0, beat: 2, symbol: "Bbb" },
+          { bar: 0, beat: 3, symbol: "F##7" },
+          { bar: 0, beat: 4, symbol: "Bbbo7" },
+        ],
+      }),
+    );
+    const parsed = abcjs.parseOnly(toAbc(s).abc)[0];
+    const names = parsed.lines[0].staff[0].voices[0].flatMap((e: { chord?: { name: string }[] }) =>
+      (e.chord ?? []).map((c) => c.name),
+    );
+    expect(names).toEqual(["E♭♭7", "B♭♭", "F♯♯7", "B♭♭°7"]);
+  });
 });
 
 describe("model readers", () => {
@@ -248,6 +329,7 @@ describe("swing, pickups, voices, warnings", () => {
   test("a pickup with notes before it is written as a whole bar, with a warning", () => {
     const s = buildScore(input("C4:4 r:2 G4:4 | C5:1", { bars: 2, pickup: { units: [1, 1] } }));
     expect(s.pickup).toBe(false);
+    expect(toAbc(s).idMap.map((e) => e.bar)).toEqual([0, 0, 1]);
     expect(s.warnings.map((w) => w.code)).toEqual(["out-of-range"]);
     expect(s.staves[0]?.voices[0]?.bars[0]?.partial).toBe(false);
   });
@@ -295,7 +377,7 @@ describe("swing, pickups, voices, warnings", () => {
     const { abc, score } = notate({ ...input(""), events: evs, startBar: 2, bars: 2 });
     expect(score.startBar).toBe(2);
     expect(toNoteList(score)).toBe("F#4:2 G4:2 | A4:1");
-    expect(body(abc.abc)[0]).toBe("!class=oak-e0!F8 !class=oak-e1!G8 | !class=oak-e2!A16 |]");
+    expect(body(abc.abc)[0]).toBe("!class=oak-e0!^F8 !class=oak-e1!G8 | !class=oak-e2!A16 |]");
     expect(score.staves[0]?.voices[0]?.bars[0]?.items[0]?.tieFromPrev).toBe(true);
   });
   test("line breaks every barsPerLine bars; voices interleave per line", () => {
@@ -354,10 +436,24 @@ describe("staff input helpers", () => {
   });
   test("keyboard nudges: diatonic step in the key, semitone, octave", () => {
     const e4 = stepToPitch(8, "treble", C);
+    const f4 = stepToPitch(7, "treble", C);
+    const c4 = stepToPitch(10, "treble", C);
+    const b4 = stepToPitch(4, "treble", C);
+    const g4 = stepToPitch(6, "treble", C);
     expect(nudgePitch(e4, "step", 1, { tonic: "D", mode: "major" }).name).toBe("F#4");
-    expect(nudgePitch(e4, "semitone", 1, C).name).toBe("E#4");
+    expect(nudgePitch(e4, "semitone", 1, C).name).toBe("F4");
     expect(nudgePitch(nudgePitch(e4, "semitone", 1, C), "semitone", 1, C).name).toBe("F#4");
     expect(nudgePitch(e4, "semitone", -1, C).name).toBe("Eb4");
+    expect(nudgePitch(f4, "semitone", -1, C).name).toBe("E4");
+    expect(nudgePitch(c4, "semitone", -1, C).name).toBe("B3");
+    expect(nudgePitch(b4, "semitone", 1, C).name).toBe("C5");
+    // White-key enharmonics owned by the key are kept; chromatic nudges preserve key context.
+    expect(nudgePitch(e4, "semitone", 1, { tonic: "F#", mode: "major" }).name).toBe("E#4");
+    expect(nudgePitch(c4, "semitone", -1, { tonic: "Gb", mode: "major" }).name).toBe("Cb4");
+    expect(nudgePitch(f4, "semitone", -1, { tonic: "Cb", mode: "major" }).name).toBe("Fb4");
+    expect(nudgePitch(b4, "semitone", 1, { tonic: "C#", mode: "major" }).name).toBe("B#4");
+    expect(nudgePitch(f4, "semitone", 1, { tonic: "Db", mode: "major" }).name).toBe("Gb4");
+    expect(nudgePitch(g4, "semitone", -1, { tonic: "G", mode: "major" }).name).toBe("F#4");
     expect(nudgePitch(e4, "octave", -1, C).name).toBe("E3");
   });
   test("x → onset snapped to the grid", () => {
@@ -370,6 +466,10 @@ describe("staff input helpers", () => {
     expect(xToOnset(99, bars, METERS["4/4"], [1, 4])).toEqual([3, 4]);
     expect(xToOnset(50, bars, METERS["6/8"], [1, 8])).toEqual([1, 2]);
     expect(xToOnset(-5, bars, METERS["4/4"])).toBeNull();
+    // Non-integer bar/grid ratios stay integer grid steps strictly inside the bar.
+    expect(xToOnset(99, bars, METERS["5/8"], [1, 4])).toEqual([4, 5]);
+    expect(xToOnset(99, bars, METERS["7/8"], [1, 4])).toEqual([6, 7]);
+    expect(xToOnset(99, bars, METERS["3/4"], [1, 1])).toEqual([0, 1]);
     expect(writtenToCycles(4, 0, METERS["6/8"])).toEqual([1, 3]);
     expect(writtenToCycles(4, 1, METERS["6/8"])).toEqual([1, 2]);
     expect(writtenToCycles(2, 1, METERS["4/4"])).toEqual([3, 4]);
@@ -390,6 +490,32 @@ describe("staff input helpers", () => {
     expect(toNoteList(out.score)).toBe("r:2 Bb4:4 r:4");
     expect(body(out.abc.abc)[0]).toBe("z8 !class=oak-e0!_B4 z4 |]");
     expect(new Set(out.input.events.map((e) => e.id)).size).toBe(out.input.events.length);
+  });
+  test("resizing a chord tone preserves simultaneous chord tones and still cuts later overlapping notes", () => {
+    const chord = input("[C4,E4,G4]:2 r:2", { key: C });
+    const c4 = chord.events.find((e) => e.midi === 60) as NEvent;
+    const shorter = applyEdit(chord, { op: "resize", eventId: c4.id, dur: [1, 4] });
+    expect(shorter.events.map((e) => [e.written, R.str(e.onset), R.str(e.dur)])).toEqual([
+      ["C4", "0", "1/4"],
+      ["E4", "0", "1/2"],
+      ["G4", "0", "1/2"],
+    ]);
+
+    const longerInput = input("[C4,E4]:4 G4:2 r:4", { key: C });
+    const c4Long = longerInput.events.find((e) => e.midi === 60) as NEvent;
+    const longer = applyEdit(longerInput, { op: "resize", eventId: c4Long.id, dur: [1, 2] });
+    expect(longer.events.map((e) => [e.written, R.str(e.onset), R.str(e.dur)])).toEqual([
+      ["C4", "0", "1/2"],
+      ["E4", "0", "1/4"],
+      ["G4", "1/2", "1/4"],
+    ]);
+  });
+  test("moving a chord tone with ties: false clipping preserves the remaining chord tones at the source onset", () => {
+    const ctx = { meter: METERS["4/4"], key: C, bars: 1, ties: false };
+    const start = "[C4,E4,G4]:2 r:2";
+    const c4 = parseNoteList(start, { meter: METERS["4/4"] }).find((e) => e.midi === 60) as NEvent;
+    const moved = editNoteList(start, { op: "move", eventId: c4.id, onset: [3, 4] }, ctx);
+    expect(moved).toMatchObject({ list: "[E4,G4]:2 r:4 C4:4", changed: true, clipped: true });
   });
 });
 
@@ -443,4 +569,83 @@ describe("property: random rhythms in every meter", () => {
       }
     });
   }
+});
+
+describe("rest beaming and metric boundaries (3/4 and 5/4)", () => {
+  test("3/4 splits beats 2–3 into two quarter rests, while keeping beats 1–2 as a half rest", () => {
+    const m34 = METERS["3/4"];
+    expect(dsl(input("C4:4 r:2", { meter: m34 }))).toBe("C4:4 r:4 r:4");
+    expect(body(notate(input("C4:4 r:2", { meter: m34 })).abc.abc)[0]).toBe("!class=oak-e0!C4 z4 z4 |]");
+    expect(dsl(input("r:2 C4:4", { meter: m34 }))).toBe("r:2 C4:4");
+    expect(dsl(input("r:2.", { meter: m34 }))).toBe("r:2.");
+  });
+  test("5/4 respects its strong grouping boundary and splits weak-beat half rests inside 3-quarter groups", () => {
+    const m54_32 = METERS["5/4"]; // grouping: [3, 2], strong at 3/4
+    expect(dsl(input("r:1 C4:4", { meter: m54_32 }))).toBe("r:2 r:4 r:4 C4:4");
+    expect(dsl(input("r:1 r:4", { meter: m54_32 }))).toBe("r:2 r:4 r:2");
+    expect(dsl(input("C4:4 D4:4 r:2 E4:4", { meter: m54_32 }))).toBe("C4:4 D4:4 r:4 r:4 E4:4");
+    expect(dsl(input("C4:4 r:2 D4:4 r:4", { meter: m54_32 }))).toBe("C4:4 r:4 r:4 D4:4 r:4");
+    expect(body(notate(input("C4:4 r:2 D4:4 r:4", { meter: m54_32 })).abc.abc)[0]).toBe(
+      "!class=oak-e0!C4 z4 z4 !class=oak-e1!D4 z4 |]",
+    );
+    const m54_23 = { ...METERS["5/4"], grouping: [2, 3] as number[] };
+    expect(dsl(input("r:1 C4:4", { meter: m54_23 }))).toBe("r:2 r:2 C4:4");
+    expect(dsl(input("C4:4 r:2 D4:4 E4:4", { meter: m54_23 }))).toBe("C4:4 r:4 r:4 D4:4 E4:4");
+    expect(dsl(input("C4:4 D4:4 E4:4 r:2", { meter: m54_23 }))).toBe("C4:4 D4:4 E4:4 r:4 r:4");
+    expect(body(notate(input("C4:4 D4:4 E4:4 r:2", { meter: m54_23 })).abc.abc)[0]).toBe(
+      "!class=oak-e0!C4 !class=oak-e1!D4 !class=oak-e2!E4 z4 z4 |]",
+    );
+  });
+  test("7/8 empty bar decomposes along beat groups instead of emitting a double-dotted half rest (z14)", () => {
+    const m78_223 = METERS["7/8"]; // grouping: [2, 2, 3]
+    const abc223 = notate({ events: [], key: null, meter: m78_223, bars: 1, staff: "treble" }).abc.abc;
+    expect(abc223).not.toContain("z14");
+    expect(body(abc223)[0]).toBe("z8 z6 |]");
+
+    const m78_322 = { ...METERS["7/8"], grouping: [3, 2, 2] as number[] };
+    const abc322 = notate({ events: [], key: null, meter: m78_322, bars: 1, staff: "treble" }).abc.abc;
+    expect(abc322).not.toContain("z14");
+    expect(body(abc322)[0]).toBe("z6 z8 |]");
+
+    const m78_232 = { ...METERS["7/8"], grouping: [2, 3, 2] as number[] };
+    const abc232 = notate({ events: [], key: null, meter: m78_232, bars: 1, staff: "treble" }).abc.abc;
+    expect(abc232).not.toContain("z14");
+    expect(body(abc232)[0]).toBe("z4 z6 z4 |]");
+  });
+  test("9/8 compound triple splits weak beats 2–3 into two dotted-quarter rests (z6 z6), never z12", () => {
+    const m98 = METERS["9/8"];
+    expect(dsl(input("C4:4. r:2.", { meter: m98 }))).toBe("C4:4. r:4. r:4.");
+    expect(body(notate(input("C4:4. r:2.", { meter: m98 })).abc.abc)[0]).toBe("!class=oak-e0!C6 z6 z6 |]");
+    // Beats 1–2 (starting on the strong beat 1) may still combine into a dotted-half rest.
+    expect(dsl(input("r:2. C4:4.", { meter: m98 }))).toBe("r:2. C4:4.");
+  });
+  test("unpitched non-drum samples (speech, white, pink) never throw p.letter in percussion engraving", () => {
+    const events: NEvent[] = [
+      {
+        id: "e0",
+        track: "vox",
+        onset: [0, 1],
+        dur: [1, 4],
+        midi: null,
+        s: "speech",
+        gain: 1,
+        pitchSource: "none",
+        locs: [],
+      },
+      {
+        id: "e1",
+        track: "bed",
+        onset: [0, 1],
+        dur: [1, 1],
+        midi: null,
+        s: "white",
+        gain: 0.4,
+        pitchSource: "none",
+        locs: [],
+      },
+    ];
+    const { score, abc } = notate({ events, key: null, meter: METERS["4/4"], bars: 1, staff: "auto" });
+    expect(score.staves.length).toBeGreaterThanOrEqual(0);
+    expect(typeof abc.abc).toBe("string");
+  });
 });

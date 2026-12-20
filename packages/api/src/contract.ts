@@ -90,6 +90,8 @@ export const contract = {
   confirm: { method: "POST", path: "/confirm", body: D.ConfirmRequestSchema, res: D.ConfirmNonceSchema },
   "data.reset": { method: "POST", path: "/data/reset", res: D.Ok, confirm: "data.reset" },
 
+  "data.restart": { method: "POST", path: "/data/restart", res: D.Ok, confirm: "data.restart" },
+
   // --- profile ---
   "profile.get": { method: "GET", path: "/profile", res: D.ProfileSchema },
   "profile.put": { method: "PUT", path: "/profile", body: D.ProfilePatchSchema, res: D.ProfileSchema },
@@ -98,6 +100,34 @@ export const contract = {
     path: "/profile/calibration",
     body: D.CalibrationRunSchema,
     res: D.ProfileSchema,
+  },
+
+  "listening.history": { method: "GET", path: "/listening/recall", res: list(D.ListeningRecallSchema) },
+  "listening.takes": { method: "GET", path: "/listening/takes", res: list(D.ListeningTakeSchema) },
+  "listening.record": {
+    method: "POST",
+    path: "/listening/recall",
+    body: D.ListeningResultSchema,
+    res: D.ListeningRecallSchema,
+  },
+
+  // --- personal goals ---
+  "goals.list": { method: "GET", path: "/goals", res: list(D.GoalSchema) },
+  "goals.create": { method: "POST", path: "/goals", body: D.GoalCreateRequestSchema, res: D.GoalSchema },
+  "goals.update": {
+    method: "PUT",
+    path: "/goals/:id",
+    params: p("id"),
+    body: D.GoalUpdateSchema,
+    res: D.GoalSchema,
+  },
+  "goals.delete": {
+    method: "DELETE",
+    path: "/goals/:id",
+    params: p("id"),
+    query: z.strictObject({ revision: z.string().regex(/^[1-9]\d*$/) }),
+    confirm: "goal.delete",
+    res: D.Ok,
   },
 
   // --- session ---
@@ -112,6 +142,12 @@ export const contract = {
     path: "/session/start",
     body: D.SessionStartSchema,
     res: D.SessionSchema,
+  },
+  "session.recall": {
+    method: "GET",
+    path: "/session/:id/recall",
+    params: p("id"),
+    res: D.QuickRecallSchema,
   },
   "session.heartbeat": {
     method: "POST",
@@ -169,6 +205,7 @@ export const contract = {
     method: "POST",
     path: "/checkpoints/:cpId/start",
     params: p("cpId"),
+    query: z.strictObject({ practice: flag.optional() }),
     res: D.CheckpointAttemptStartSchema,
   },
   "checkpoints.attempt": {
@@ -245,6 +282,44 @@ export const contract = {
     params: p("id"),
     res: D.DrillFinishSchema,
   },
+  // --- adaptive learning: diagnostics, leeches, lifelong routines ---
+  "practice.diagnostics": {
+    method: "GET",
+    path: "/practice/diagnostics",
+    res: D.PracticeDiagnosticsSchema,
+  },
+  "practice.leechAction": {
+    method: "POST",
+    path: "/practice/leeches/:cardId/action",
+    params: p("cardId"),
+    body: D.LeechActionRequestSchema,
+    res: D.LeechActionResponseSchema,
+  },
+  "practice.routines.list": {
+    method: "GET",
+    path: "/practice/routines",
+    res: D.PracticeRoutinesResponseSchema,
+  },
+  "practice.routines.create": {
+    method: "POST",
+    path: "/practice/routines",
+    body: D.PracticeRoutineCreateSchema,
+    res: D.PracticeRoutineSchema,
+  },
+  "practice.routines.update": {
+    method: "PUT",
+    path: "/practice/routines/:id",
+    params: p("id"),
+    body: D.PracticeRoutineUpdateSchema,
+    res: D.PracticeRoutineSchema,
+  },
+  "practice.routines.delete": {
+    method: "DELETE",
+    path: "/practice/routines/:id",
+    params: p("id"),
+    res: D.Ok,
+    confirm: "routine.delete",
+  },
 
   // --- unlocks, can-do, progress, streak ---
   "unlocks.list": { method: "GET", path: "/unlocks", res: list(D.UnlockSchema) },
@@ -266,8 +341,12 @@ export const contract = {
   "sketches.list": {
     method: "GET",
     path: "/sketches",
-    query: z.strictObject({ origin: z.enum(D.SKETCH_ORIGINS).optional(), archived: flag.optional() }),
-    res: list(D.SketchSchema),
+    query: z.strictObject({
+      origin: z.enum(D.SKETCH_ORIGINS).optional(),
+      archived: flag.optional(),
+      view: z.enum(["covers", "flavours"]).optional(),
+    }),
+    res: list(D.SketchListingSchema),
   },
   "sketches.create": {
     method: "POST",
@@ -534,8 +613,7 @@ export const contract = {
     dev: true,
   },
 
-  // --- Wave 2 additions (docs/design/wave2.md §4). Until the server engineer builds a handler, each answers
-  // 501 `not_implemented` (except `tutor.status`, which the tutor service already serves). ---
+  // --- Wave 2 additions (docs/design/wave2.md §4) ---
   /** Coda after a reload: the summary `session.end` returned. */
   "session.summary": {
     method: "GET",
@@ -613,8 +691,7 @@ export const contract = {
     dev: true,
   },
 
-  // --- Wave 3 additions (docs/design/wave3.md §5). Until the server engineer builds a handler, each answers
-  // 501 `not_implemented` (`WAVE3_ENDPOINTS`; routes.test.ts keeps the list of those still pending). ---
+  // --- Wave 3 additions (docs/design/wave3.md §5) ---
   /** Today's sessions on the server: the "done for today" state across reloads and browsers. */
   "session.day": {
     method: "GET",
@@ -647,8 +724,7 @@ export const contract = {
     res: D.DrillSessionDetailSchema,
   },
 
-  // --- Wave 4 additions (docs/design/wave4.md §5). Until the server engineer builds a handler, each answers
-  // 501 `not_implemented` (`WAVE4_ENDPOINTS`; routes.test.ts keeps the list of those still pending). ---
+  // --- Wave 4 additions (docs/design/wave4.md §5) ---
   /** A multi-session capstone's sessions: status, draft, X1's phrase and stage checks. */
   "capstones.sessions": {
     method: "GET",
@@ -734,8 +810,7 @@ export const contract = {
   /** The U05.L07 voice-leading gate that unlocks `voicing()`, `rhodes` and `organ`. */
   "gates.voicing": { method: "GET", path: "/gates/voicing", res: D.VoicingGateSchema },
 
-  // --- Wave 5 additions (docs/design/wave5.md §5). Until the server engineer builds a handler, each answers
-  // 501 `not_implemented` (`WAVE5_ENDPOINTS`; routes.test.ts keeps the list of those still pending). ---
+  // --- Wave 5 additions (docs/design/wave5.md §5) ---
   /** The optional side lessons A1.L01–L04: state, and the one Today would offer. */
   "sideLessons.list": { method: "GET", path: "/side-lessons", res: D.SideLessonsSchema },
   /** The repertoire pool of ladder levels L5 and L6, with what the learner has passed. */
@@ -749,8 +824,7 @@ export const contract = {
     res: D.TranscriptionVersionSchema,
   },
 
-  // --- Wave 6 additions (docs/design/wave6.md §5). Until the server engineer builds a handler, each answers
-  // 501 `not_implemented` (`WAVE6_ENDPOINTS`; routes.test.ts keeps the list of those still pending). ---
+  // --- Wave 6 additions (docs/design/wave6.md §5) ---
   /** The advanced tracks (J, R, A): their gates as recorded, what is done, what Today may plan (contracts §4.3). */
   "tracks.list": { method: "GET", path: "/tracks", res: D.TracksSchema },
   /** Where the core stands, what the learner can now do and what stays open after it (the end of the core). */
@@ -779,8 +853,7 @@ export const contract = {
     body: D.AlbumTakeChooseSchema,
     res: D.AlbumTrackVersionSchema,
   },
-  // --- Wave 7 additions (docs/design/wave7.md §5). Until the server engineer builds a handler, each answers
-  // 501 `not_implemented` (`WAVE7_ENDPOINTS`; routes.test.ts keeps the list of those still pending). ---
+  // --- Wave 7 additions (docs/design/wave7.md §5) ---
   /** The learner's choice between the core and the tracks (contracts §2.6; default `core`). */
   "tracks.focus": { method: "GET", path: "/tracks/focus", res: D.TrackFocusSchema },
   /** Choose where the New block comes from: the core (default) or one open track. Idempotent. */
@@ -863,8 +936,7 @@ export const contract = {
     res: D.UnitSongSnapshotSchema,
   },
 
-  // --- Oak 2.0 (docs/oak2/PLAN.md §4–§6; contracts §13; migration 0012). Declared in W0; W1, W3 and W4 build the
-  // handlers (`OAK2_ENDPOINTS` names who); until then each answers the typed 501. ---
+  // --- Oak 2.0 (docs/oak2/PLAN.md §4–§6; contracts §13; migration 0012) ---
   /** S1: saved scraps and the labelled lines of every sketch's current version, newest first. */
   "scraps.list": {
     method: "GET",
@@ -971,12 +1043,7 @@ export const contract = {
   },
 } as const satisfies Record<string, EndpointDef>;
 
-/**
- * The Oak 2.0 endpoints (contracts §13), declared in W0. Like Waves 3–7, each answers the typed 501
- * `not_implemented` until its wave builds the handler (W1: scraps, templates, `sketches.patchVersion`, Later; W3:
- * `sketches.lineage`, habits, catalogs; W4: `album.patchTrack`, `capstones.checkHistory`). `routes.test.ts` lists the
- * ones still pending (`OAK2_PENDING`), and the builder removes a name there as each lands.
- */
+/** Oak 2.0 endpoints (contracts §13). */
 export const OAK2_ENDPOINTS = [
   "scraps.list",
   "scraps.create",
@@ -1010,10 +1077,7 @@ export const UNIT_SONG_ENDPOINTS = [
   "songs.snapshot",
 ] as const satisfies readonly (keyof typeof contract)[];
 
-/**
- * The Wave 7 endpoints of docs/design/wave7.md §5. Each answers a typed 501 until built; `routes.test.ts` lists the
- * ones still pending (`WAVE7_PENDING`), and the server engineer removes a name there as each lands.
- */
+/** The Wave 7 endpoints of docs/design/wave7.md §5. */
 export const WAVE7_ENDPOINTS = [
   "tracks.focus",
   "tracks.setFocus",
@@ -1021,10 +1085,7 @@ export const WAVE7_ENDPOINTS = [
   "album.source",
 ] as const satisfies readonly (keyof typeof contract)[];
 
-/**
- * The Wave 6 endpoints of docs/design/wave6.md §5. Each answers a typed 501 until built; `routes.test.ts` lists the
- * ones still pending (`WAVE6_PENDING`), and the server engineer removes a name there as each lands.
- */
+/** The Wave 6 endpoints of docs/design/wave6.md §5. */
 export const WAVE6_ENDPOINTS = [
   "tracks.list",
   "course.completion",
@@ -1033,20 +1094,14 @@ export const WAVE6_ENDPOINTS = [
   "album.chooseTake",
 ] as const satisfies readonly (keyof typeof contract)[];
 
-/**
- * The Wave 5 endpoints of docs/design/wave5.md §5. Each answers a typed 501 until built; `routes.test.ts` lists the
- * ones still pending (`WAVE5_PENDING`), and the server engineer removes a name there as each lands.
- */
+/** The Wave 5 endpoints of docs/design/wave5.md §5. */
 export const WAVE5_ENDPOINTS = [
   "sideLessons.list",
   "ladder.songs",
   "transcriptions.confirmVersion",
 ] as const satisfies readonly (keyof typeof contract)[];
 
-/**
- * The Wave 4 endpoints of docs/design/wave4.md §5. Each answers a typed 501 until built; `routes.test.ts`
- * lists the ones still pending (`WAVE4_PENDING`), and the server engineer removes a name there as each lands.
- */
+/** The Wave 4 endpoints of docs/design/wave4.md §5. */
 export const WAVE4_ENDPOINTS = [
   "capstones.sessions",
   "capstones.saveDraft",
@@ -1064,10 +1119,7 @@ export const WAVE4_ENDPOINTS = [
   "gates.voicing",
 ] as const satisfies readonly (keyof typeof contract)[];
 
-/**
- * The Wave 3 endpoints of docs/design/wave3.md §5. Each answers a typed 501 until built; `routes.test.ts`
- * lists the ones still pending, and the server engineer removes a name there as each handler lands.
- */
+/** The Wave 3 endpoints of docs/design/wave3.md §5. */
 export const WAVE3_ENDPOINTS = [
   "session.day",
   "voice.get",

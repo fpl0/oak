@@ -565,7 +565,7 @@ Server notes from integration (2026-11-13), for every reader of the endpoints ab
 - **c11:** the transcription review records the version it was asked about (`ReviewRecord.version` = the
   `transcriptionVersion` of the request; new numbered migration). Re-recording: the capstone dialog asks "Replace the
   earlier recording of v2?", then `callConfirmed("album.putAudio", "album.audio.replace", "<trackId>/v<v>", …)`.
-  Own-audio checklist changes give self-reported evidence at most once per project per learner day.
+  Each project contributes one self-assessment per learner day. A later answer updates the same checklist row, with no extra weight. Self-reported marks contribute to the performance estimate. Demonstrated skill days require a checked result.
 
 ## 6. Dev seeds (`POST /api/dev/seed { point }`) — the server engineer builds these FIRST
 

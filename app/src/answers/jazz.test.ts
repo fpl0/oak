@@ -144,6 +144,40 @@ describe("voicings", () => {
     expect(c).toMatchObject({ root: 0, third: 4, fifth: 7, seventh: 9 });
     expect(voicingReadout([48, 64, 69], "C6")?.shape).toBe("shell");
   });
+
+  test("voicingReadout spells notes idiomatically for flat, minor, and sharp chords", () => {
+    expect(voicingReadout([58, 62, 65, 69], "Bbmaj7")?.notes.map((n) => n.name)).toEqual([
+      "B♭3",
+      "D4",
+      "F4",
+      "A4",
+    ]);
+    expect(voicingReadout([53, 56, 60, 63], "Fm7")?.notes.map((n) => n.name)).toEqual([
+      "F3",
+      "A♭3",
+      "C4",
+      "E♭4",
+    ]);
+    expect(voicingReadout([48, 51, 55, 58], "Cm7")?.notes.map((n) => n.name)).toEqual([
+      "C3",
+      "E♭3",
+      "G3",
+      "B♭3",
+    ]);
+    expect(voicingReadout([52, 56, 59, 62], "E7")?.notes.map((n) => n.name)).toEqual([
+      "E3",
+      "G♯3",
+      "B3",
+      "D4",
+    ]);
+    // E7 rootless A (3rd, 13th, 7th, 9th) spells C♯ and F♯.
+    expect(voicingReadout([56, 61, 62, 66], "E7")?.notes.map((n) => n.name)).toEqual([
+      "G♯3",
+      "C♯4",
+      "D4",
+      "F♯4",
+    ]);
+  });
 });
 
 describe("tensions against a melody note", () => {
@@ -177,6 +211,20 @@ describe("tensions against a melody note", () => {
     // Over Fm7 the 11th (B♭) is available.
     expect(tensionOf("Bb4", "Fm7")?.id).toBe("11");
     expect(tensionOf("E5", "Cmaj7")?.fact).toBe("E over Cmaj7 is a chord tone: the 3rd.");
+  });
+
+  test("avoid-note explanations on 7sus4 and 7alt give accurate musical reasons without broken grammar", () => {
+    const sus = tensionOf("B4", "G7sus4");
+    expect(sus).toEqual({
+      id: "avoid",
+      fact: "B over G7sus4 sits a half step below the suspended 4th: held, it clashes. On a passing note it is fine.",
+    });
+    for (const note of ["A4", "D5", "E5"]) {
+      const alt = tensionOf(note, "G7alt");
+      expect(alt?.id).toBe("avoid");
+      expect(alt?.fact).toContain("clashes with the altered tensions of this dominant");
+      expect(alt?.fact).not.toContain("the a chord tone");
+    }
   });
 
   test("note names", () => {

@@ -61,16 +61,30 @@ export function createAbSwitchWith(deps: AbSwitchDeps): AbSwitch {
   const subs = new Set<(s: AbState) => void>();
   let timers: unknown[] = [];
   let ticker: unknown = null;
-  /** The bar that sounds at `t0` while playing (the pass's first bar), and when. */
-  let origin: { t0: number; bar: number } | null = null;
+  interface Origin {
+    t0: number;
+    bar: number;
+  }
+  /** Active and upcoming pass origins so the 350 ms lookahead keeps the bar clock advancing smoothly. */
+  let origin: { prev: Origin | null; next: Origin } | null = null;
   let disposed = false;
   let generation = 0;
+  /** Generation of an in-flight `startBoth` (0 when idle), so `setLoop` never cancels `source.play()`. */
+  let startingGen = 0;
 
+  const originAt = (t: number): Origin | null => {
+    if (!origin) return null;
+    if (origin.prev && t < origin.next.t0) return origin.prev;
+    return origin.next;
+  };
   const barAt = (t: number): number => {
     if (!origin) return state.bar;
     const sourceS = source.clock.sourceTimeAt(t);
     if (source.state.playing && source.clock.anchor) return (sourceS - grid.downbeatS) / grid.barSec;
-    return origin.bar + ((t - origin.t0) * state.rate) / grid.barSec;
+    const o = originAt(t);
+    if (!o) return state.bar;
+    if (t <= o.t0) return o.bar;
+    return o.bar + ((t - o.t0) * state.rate) / grid.barSec;
   };
   const view = (): AbState => ({ ...state, bar: barAt(ctx.currentTime) });
   const emit = () => {
@@ -106,33 +120,54 @@ export function createAbSwitchWith(deps: AbSwitchDeps): AbSwitch {
    * start (`preRoll`) starts the stretch up to `AB_PRE_ROLL_SEC` of source earlier, on the same line.
    */
   const startBoth = async (at: number, fromBar: number, gen: number, preRoll = false): Promise<number> => {
-    await mine.start({ at, fromBar, rate: mineRateFor(state.rate, grid, mine.cps()) });
-    if (gen !== generation) return at;
-    let t0 = mine.timeOfCycle(fromBar);
-    if (!Number.isFinite(t0) || Math.abs(t0 - at) > MAX_PATTERN_SKEW_SEC) t0 = at;
-    t0 = Math.max(t0, ctx.currentTime + 0.005);
-    const barS = grid.downbeatS + fromBar * grid.barSec;
-    const room = Math.max(0, (t0 - ctx.currentTime - 0.01) * state.rate);
-    const pre = preRoll ? Math.min(AB_PRE_ROLL_SEC, barS, room) : 0;
-    await source.play({ at: t0 - pre / state.rate, fromS: barS - pre });
-    return t0;
+    startingGen = gen;
+    try {
+      await mine.start({ at, fromBar, rate: mineRateFor(state.rate, grid, mine.cps()) });
+      if (gen !== generation || disposed) {
+        mine.stop();
+        return at;
+      }
+      let t0 = mine.timeOfCycle(fromBar);
+      if (!Number.isFinite(t0) || Math.abs(t0 - at) > MAX_PATTERN_SKEW_SEC) t0 = at;
+      t0 = Math.max(t0, ctx.currentTime + 0.005);
+      const barS = grid.downbeatS + fromBar * grid.barSec;
+      const room = Math.max(0, (t0 - ctx.currentTime - 0.01) * state.rate);
+      const pre = preRoll ? Math.min(AB_PRE_ROLL_SEC, barS, room) : 0;
+      await source.play({ at: t0 - pre / state.rate, fromS: barS - pre });
+      if (gen !== generation || disposed) {
+        source.pause();
+        mine.stop();
+        return t0;
+      }
+      return t0;
+    } finally {
+      if (startingGen === gen) startingGen = 0;
+    }
   };
 
   /** Schedules the next loop pass (both sides restart at the loop's first bar, at the same time). */
   const planPass = (gen: number) => {
     const loop = state.loop;
     if (!loop || !origin || gen !== generation) return;
-    const passEnd = origin.t0 + (loop.fromBar + loop.bars - origin.bar) * barSecAt();
+    const base = origin.next;
+    const passEnd = base.t0 + (loop.fromBar + loop.bars - base.bar) * barSecAt();
     const wait = Math.max(0, (passEnd - AB_PASS_AHEAD_SEC - ctx.currentTime) * 1000);
     timers.push(
       setT(() => {
         if (gen !== generation || !state.playing || disposed) return;
-        origin = { t0: passEnd, bar: loop.fromBar };
-        void startBoth(passEnd, loop.fromBar, gen).then((t0) => {
-          if (gen !== generation) return;
-          origin = { t0, bar: loop.fromBar };
-          planPass(gen);
-        });
+        const prev = originAt(ctx.currentTime);
+        origin = { prev, next: { t0: passEnd, bar: loop.fromBar } };
+        void startBoth(passEnd, loop.fromBar, gen)
+          .then((t0) => {
+            if (gen !== generation || disposed) return;
+            origin = { prev: origin?.prev ?? null, next: { t0, bar: loop.fromBar } };
+            planPass(gen);
+          })
+          .catch(() => {
+            if (gen !== generation || disposed) return;
+            const bar = halt();
+            set({ playing: false, bar: Math.max(0, bar) });
+          });
       }, wait),
     );
   };
@@ -145,18 +180,27 @@ export function createAbSwitchWith(deps: AbSwitchDeps): AbSwitch {
     const loop = state.loop;
     if (loop && (bar < loop.fromBar || bar >= loop.fromBar + loop.bars)) bar = loop.fromBar;
     const at = ctx.currentTime + lead;
-    origin = { t0: at, bar };
+    origin = { prev: null, next: { t0: at, bar } };
     state = { ...state, playing: true, bar };
-    const t0 = await startBoth(at, bar, gen, true);
-    if (gen !== generation) return;
-    origin = { t0, bar };
-    emit();
-    tick();
-    planPass(gen);
+    try {
+      const t0 = await startBoth(at, bar, gen, true);
+      if (gen !== generation || disposed) return;
+      origin = { prev: null, next: { t0, bar } };
+      emit();
+      tick();
+      planPass(gen);
+    } catch (err) {
+      if (gen === generation && !disposed) {
+        const stoppedBar = halt();
+        set({ playing: false, bar: Math.max(0, stoppedBar) });
+      }
+      throw err;
+    }
   };
 
   const halt = () => {
     generation++;
+    startingGen = 0;
     clearTimers();
     const bar = barAt(ctx.currentTime);
     source.pause();
@@ -190,29 +234,38 @@ export function createAbSwitchWith(deps: AbSwitchDeps): AbSwitch {
     setRate(rate) {
       const r = Math.min(STRETCH_RATE_RANGE[1], Math.max(STRETCH_RATE_RANGE[0], rate));
       if (!Number.isFinite(r) || r === state.rate) return;
-      source.setRate(r);
-      if (!state.playing) return set({ rate: r });
+      if (!state.playing) {
+        source.setRate(r);
+        return set({ rate: r });
+      }
       const bar = halt();
+      source.setRate(r);
       state = { ...state, rate: r };
-      void begin(Math.max(0, bar));
+      void begin(Math.max(0, bar)).catch(() => {});
     },
     setLoop(loop) {
-      const next =
-        loop && loop.bars > 0
-          ? { fromBar: Math.max(0, Math.floor(loop.fromBar)), bars: Math.round(loop.bars) }
-          : null;
+      const bars = loop && Number.isFinite(loop.bars) ? Math.round(loop.bars) : 0;
+      const fromBar = loop && Number.isFinite(loop.fromBar) ? Math.max(0, Math.floor(loop.fromBar)) : 0;
+      const next = bars > 0 ? { fromBar, bars } : null;
       if (!state.playing) return set({ loop: next });
-      const bar = barAt(ctx.currentTime);
+      const starting = startingGen === generation;
+      const curOrigin = originAt(ctx.currentTime);
+      const bar = starting && curOrigin && !origin?.prev ? curOrigin.bar : barAt(ctx.currentTime);
       state = { ...state, loop: next };
       if (next && (bar < next.fromBar || bar >= next.fromBar + next.bars)) {
         halt();
-        void begin(next.fromBar);
+        void begin(next.fromBar).catch(() => {});
+        return;
+      }
+      if (starting) {
+        // `startBoth` is still awaiting `mine.start()` / `source.play()`: let it finish and plan the pass with `next`.
+        emit();
         return;
       }
       // Inside the new loop (or no loop now): keep playing; re-plan the next pass.
       const gen = ++generation;
       clearTimers();
-      if (origin) origin = { t0: ctx.currentTime, bar };
+      if (origin) origin = { prev: null, next: { t0: ctx.currentTime, bar } };
       tick();
       planPass(gen);
       emit();
@@ -224,8 +277,9 @@ export function createAbSwitchWith(deps: AbSwitchDeps): AbSwitch {
     },
     dispose() {
       if (disposed) return;
-      if (state.playing) halt();
       disposed = true;
+      if (state.playing) halt();
+      else generation++;
       subs.clear();
     },
   };

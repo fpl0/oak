@@ -306,12 +306,13 @@ export class CheckpointsRepo {
   clearRepairs(cpId: string): void {
     run(this.db, "DELETE FROM repair_queue WHERE cp_id = ?", cpId);
   }
-  /** One repair set done for a family: decrements the oldest open row. */
-  consumeRepair(familyId: string): boolean {
+  /** Different skills can share a family. Only decrement a skill the learner attempted. */
+  consumeRepair(familyId: string, skillId: string): boolean {
     const row = get<{ id: number }>(
       this.db,
-      "SELECT id FROM repair_queue WHERE family_id = ? AND sets_remaining > 0 ORDER BY id LIMIT 1",
+      "SELECT id FROM repair_queue WHERE family_id = ? AND skill_id = ? AND sets_remaining > 0 ORDER BY id LIMIT 1",
       familyId,
+      skillId,
     );
     if (row === null) return false;
     run(this.db, "UPDATE repair_queue SET sets_remaining = sets_remaining - 1 WHERE id = ?", row.id);

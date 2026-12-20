@@ -4,12 +4,19 @@
 // stored, adding only answers this tab could not send yet. A per-viewer convenience only: storage can be empty or
 // throw (private windows, previews), and the runner then simply starts a fresh set. Entries expire after 12
 // hours and are dropped as soon as their set finishes.
-import type { DrillSession, DrillSessionDetail, DrillTrialRecord } from "@oak/api";
+import {
+  type DrillFinish,
+  DrillFinishSchema,
+  type DrillSession,
+  type DrillSessionDetail,
+  type DrillTrialRecord,
+  type FamilyState,
+  FamilyStateSchema,
+} from "@oak/api";
 import type { ResumeState } from "./machine.ts";
 import type { TrialOutcome } from "./model.ts";
+import { DONE_KEY, INFLIGHT_KEY as KEY, SUMMARY_KEY } from "./review-storage.ts";
 
-const KEY = "oak.drills.inflight.v1";
-const DONE_KEY = "oak.drills.done.v1";
 const MAX_AGE_MS = 12 * 60 * 60 * 1000;
 
 interface Stored {
@@ -51,10 +58,11 @@ export function inflightKey(o: {
   warmupItemId: string | null;
   familyIds: readonly string[];
   purpose: string;
+  practiceSkill?: string | null;
 }): string {
   return o.warmupItemId
     ? `w:${o.warmupItemId}|${o.familyIds.join(",")}`
-    : `${o.purpose}:${o.familyIds.join(",")}`;
+    : `${o.purpose}:${o.familyIds.join(",")}${o.practiceSkill ? `|${o.practiceSkill}` : ""}`;
 }
 
 function valid(st: unknown): st is Stored {
@@ -104,6 +112,62 @@ export function clearInflight(key: string, s: Storage | null = storage()): void 
   if (!(key in all)) return;
   delete all[key];
   writeAll(s, all);
+}
+
+/** A session stays on the finished set until Next. Keep its receipt and the family
+ * history used to draw it. The trials themselves are read back from the server. */
+export interface WarmupSummary {
+  finish: DrillFinish;
+  before: FamilyState[];
+  quiet: boolean;
+}
+
+export function saveWarmupSummary(key: string, summary: WarmupSummary, s: Storage | null = storage()): void {
+  try {
+    s?.setItem(SUMMARY_KEY, JSON.stringify({ key, ...summary }));
+  } catch {
+    // As with the active session, blocked storage must not interrupt practice.
+  }
+}
+
+export function loadWarmupSummary(key: string, s: Storage | null = storage()): WarmupSummary | null {
+  try {
+    const saved = JSON.parse(s?.getItem(SUMMARY_KEY) ?? "null");
+    if (saved?.key !== key) return null;
+    const parsed = DrillFinishSchema.safeParse(saved.finish);
+    if (!parsed.success || !parsed.data.session.finishedAt) return null;
+    const before = FamilyStateSchema.array().safeParse(saved.before);
+    return { finish: parsed.data, before: before.success ? before.data : [], quiet: saved.quiet === true };
+  } catch {
+    return null;
+  }
+}
+
+export function clearWarmupSummary(key: string, s: Storage | null = storage()): void {
+  try {
+    if (JSON.parse(s?.getItem(SUMMARY_KEY) ?? "null")?.key === key) s?.removeItem(SUMMARY_KEY);
+  } catch {
+    // A different session or item will never match this key.
+  }
+}
+
+export function clearWarmupSummaryBySession(sessionId: string, s: Storage | null = storage()): void {
+  try {
+    if (JSON.parse(s?.getItem(SUMMARY_KEY) ?? "null")?.finish?.session?.id === sessionId)
+      s?.removeItem(SUMMARY_KEY);
+  } catch {
+    // Storage unavailable or malformed.
+  }
+}
+
+/** Whether a server lookup failed with HTTP 404 (e.g. a cached session ID after a DB reset/re-seed). */
+export function isNotFoundError(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "status" in error &&
+    (error as { status?: unknown }).status === 404
+  );
 }
 
 /** Warm-up items finished today (per learner day), so a reloaded review page does not offer them again. */
@@ -187,5 +251,10 @@ export function resumeFromServer(
         : outcomeOfRecord(record),
     );
   }
-  return { session: detail.session, outcomes, records };
+  return {
+    session: detail.session,
+    outcomes,
+    records,
+    ...(local.practiceLevel === undefined ? {} : { practiceLevel: local.practiceLevel }),
+  };
 }

@@ -5,11 +5,21 @@
 // written from a passed form map (one const per distinct section and track, one arrange() per track), the chord
 // chart of one section in that code, and a check's verdict. Pure, so every rule is unit-tested; the capstone's
 // CF-T workspace uses the same pieces.
+
 import type { LadderSubmitResult } from "@oak/api";
 import type { KeySpec } from "@oak/content-kit";
 import { scaleName } from "@oak/pitch";
 import { METERS, tempoLine } from "@oak/theory";
-import { type FormMap, type FormSection, formComment, normalizeFormMap, sectionsOf } from "./form-map.ts";
+import { type Node, parse } from "acorn";
+import { chartCells, chartLine } from "./chart-expression.ts";
+import {
+  type FormMap,
+  type FormSection,
+  formComment,
+  normalizeFormMap,
+  sectionsOf,
+  withFormComment,
+} from "./form-map.ts";
 import { checkLines, keyMismatchText } from "./ladder.ts";
 import { keyText, pickupChip, pickupText, type SongGiven, type SpanStatus, songTitleText } from "./song.ts";
 
@@ -35,10 +45,11 @@ export const STANDARD_STAGE_LABEL: Record<StandardStage, string> = {
 };
 export const STANDARD_STAGE_TASK: Record<StandardStage, string> = {
   form: "Hear the whole tune. Cut the bars where a new section starts and name each section: the same letter for music that comes back.",
-  bass: "The bass of one section at a time: two notes a bar, the root first. Write each different section once.",
+  bass: "Write the bass of each different section once. There are two notes per bar, the root first. Keep the direction of each jump and the length of each note. You can move the whole section by an octave.",
   changes:
     "Each bar's chord over the bass you found, with its quality: a plain triad where the song plays a seventh chord does not count. Listen for a dominant 7th that leans on the next chord.",
-  melody: "The tune, one section at a time, as scale degrees. Ties, dots and triplets are all allowed.",
+  melody:
+    "Write one section at a time. Use note names for notes outside the scale, or degrees with n(). Ties, dots and triplets are welcome.",
 };
 /** The mark as a learner reads it: the form is right or not; the others are a share. */
 export const passMarkText = (stage: StandardStage): string =>
@@ -161,7 +172,17 @@ export function songProgress(song: {
   passedPhrases: readonly number[];
   phrases: readonly unknown[];
   passedStages: readonly string[];
+  clearedPhrases?: readonly number[] | undefined;
+  clearedStages?: readonly string[] | undefined;
 }): string {
+  const stages = song.clearedStages ?? song.passedStages;
+  const phrases = song.clearedPhrases ?? song.passedPhrases;
+  if (stages.length > song.passedStages.length || phrases.length > song.passedPhrases.length) {
+    if (song.level === 5)
+      return `${song.passedPhrases.length} passed · ${phrases.length - song.passedPhrases.length} shown`;
+    const next = STANDARD_STAGES.find((s) => (s !== "form" || song.level === 8) && !stages.includes(s));
+    return next ? `Guided practice · ${STANDARD_STAGE_LABEL[next]} next` : "Guided practice complete";
+  }
   if (song.level === 5) return `${song.passedPhrases.length} of ${song.phrases.length} phrases`;
   if (song.level === 8) {
     const done = STANDARD_STAGES.filter((s) => song.passedStages.includes(s));
@@ -235,7 +256,7 @@ export function isBareDraft(code: string): boolean {
   return code
     .split("\n")
     .map((l) => l.trim())
-    .every((l) => l === "" || l.startsWith("//") || /^setcp[ms]\(.*\)$/.test(l));
+    .every((l) => l === "" || l.startsWith("//") || /^setcp[ms]\([^()]*\)$/.test(l));
 }
 
 /**
@@ -244,9 +265,9 @@ export function isBareDraft(code: string): boolean {
  */
 export function sectionSuffix(label: string, index: number): string {
   const t = label.trim();
-  if (/^[A-Za-z]\d?$/.test(t)) return t.toUpperCase();
+  if (/^[A-Za-z]\d*$/.test(t)) return t.toUpperCase();
   const word = t.toLowerCase().replace(/[^a-z0-9]/g, "");
-  if (/^[a-z][a-z]*\d?$/.test(word)) return word.charAt(0).toUpperCase() + word.slice(1);
+  if (/^[a-z][a-z]*\d*$/.test(word)) return word.charAt(0).toUpperCase() + word.slice(1);
   return `S${index + 1}`;
 }
 export const sectionConst = (stage: StandardCodeStage, label: string, index: number): string =>
@@ -263,7 +284,14 @@ const angle = (cells: readonly string[]) =>
  * nothing and nothing Oak writes reads as the learner's habit (W1 fidelity rule 4).
  */
 export function skeletonOfForm(g: SongGiven, m: FormMap, opts: { empty?: boolean } = {}): string {
-  const empty = opts.empty === true;
+  return `${head(g)}\n${formComment(m)}\n\n${sectionLines(g, m, opts)}`;
+}
+
+function sectionLines(
+  g: SongGiven,
+  m: FormMap,
+  { empty, keepBass }: { empty?: boolean; keepBass?: boolean },
+): string {
   const key: KeySpec = g.key ?? { tonic: "C", mode: "major" };
   const sections = sectionsOf(m);
   const distinct = new Map<string, FormSection>();
@@ -273,13 +301,15 @@ export function skeletonOfForm(g: SongGiven, m: FormMap, opts: { empty?: boolean
   }
   const consts: string[] = [];
   for (const [suffix, s] of distinct) {
-    const bars = Array.from({ length: s.bars }, () => "0");
     const rests = Array.from({ length: s.bars }, () => "~");
+    consts.push(`// ${suffix}: ${s.bars} bars (first heard at bar ${s.from})`);
+    if (!keepBass)
+      consts.push(
+        empty
+          ? `const bass${suffix} = n("${angle(rests)}").scale("${scaleName(key, 2)}")`
+          : `const bass${suffix} = n("${angle(rests.map(() => "0"))}").scale("${scaleName(key, 2)}").s("ebass")`,
+      );
     consts.push(
-      `// ${suffix}: ${s.bars} bars (first heard at bar ${s.from})`,
-      empty
-        ? `const bass${suffix} = n("${angle(rests)}").scale("${scaleName(key, 2)}")`
-        : `const bass${suffix} = n("${angle(bars)}").scale("${scaleName(key, 2)}").s("ebass")`,
       `const chords${suffix} = note("${angle(rests)}")`,
       `const mel${suffix} = n("${angle(rests)}").scale("${scaleName(key, 4)}")${empty ? "" : '.s("piano")'}`,
       "",
@@ -302,14 +332,82 @@ export function skeletonOfForm(g: SongGiven, m: FormMap, opts: { empty?: boolean
     if (pickup) parts.unshift(`[1, ${track === "mel" ? "melPickup" : "silence"}]`);
     return `${track}: arrange(${parts.join(", ")})`;
   };
-  return `${head(g)}\n${formComment(m)}\n\n${consts.join("\n")}\n${TRACKS.map(arrange).join("\n")}\n`;
+  const tracks = TRACKS.filter((track) => !keepBass || track !== "bass");
+  return `${consts.join("\n")}\n${tracks.map(arrange).join("\n")}\n`;
+}
+
+type Statement = ReturnType<typeof parse>["body"][number];
+
+/** A single labelled note pattern, with its own sound and scale. Do not infer a
+ * bass from a comment, a helper, a second track, or an unfinished arrangement. */
+function isContinuousBass(row: Statement): boolean {
+  if (row.type !== "LabeledStatement" || row.label.name !== "bass" || row.body.type !== "ExpressionStatement")
+    return false;
+  let expr = row.body.expression;
+  while (expr.type === "CallExpression" && expr.callee.type === "MemberExpression") {
+    const { object, property, computed } = expr.callee;
+    if (
+      computed ||
+      property.type !== "Identifier" ||
+      object.type !== "CallExpression" ||
+      !["scale", "s", "sound", "gain", "pan", "clip", "lpf"].includes(property.name) ||
+      expr.arguments.length !== 1 ||
+      expr.arguments[0]?.type !== "Literal"
+    )
+      return false;
+    expr = object;
+  }
+  return (
+    expr.type === "CallExpression" &&
+    expr.callee.type === "Identifier" &&
+    (expr.callee.name === "n" || expr.callee.name === "note") &&
+    expr.arguments.length === 1 &&
+    expr.arguments[0]?.type === "Literal" &&
+    typeof expr.arguments[0].value === "string"
+  );
+}
+
+/** Append silent chart and melody parts. The original bass runs through the
+ * piece as written, even if its second A has a different rhythm or ending. */
+export function addPartsToBass(code: string, given: SongGiven, map: FormMap): string | null {
+  if (!/\bbass\s*:/.test(code) || map.bars !== given.bars) return null;
+  // The chart edits a named line. Even a commented-out example inside a
+  // block comment would make its target ambiguous.
+  if (/^\s*const\s+(?:chords|mel)\w*\s*=/m.test(code)) return null;
+  let rows: Statement[];
+  try {
+    rows = parse(code, { ecmaVersion: "latest" }).body;
+  } catch {
+    return null;
+  }
+  const bass = rows.at(-1);
+  if (!bass || !isContinuousBass(bass) || rows.length > 2) return null;
+  const tempo = rows[0];
+  if (
+    rows.length === 2 &&
+    (!tempo || !/^setcp[ms]\s*\([\d.\s/]+\);?$/.test(code.slice(tempo.start, tempo.end)))
+  )
+    return null;
+  // Two distinct names can collapse to one const suffix. A shared chart also
+  // needs the same bar count on each return. Decline an ambiguous addition.
+  const seen = new Map<string, FormSection>();
+  for (const section of sectionsOf(map)) {
+    const name = sectionSuffix(section.label, section.index);
+    if (name === "Pickup" && given.pickupBeats !== null) return null;
+    const old = seen.get(name);
+    if (old && (old.bars !== section.bars || old.label !== section.label)) return null;
+    seen.set(name, section);
+  }
+  return `${code}\n\n${formComment(map)}\n\n${sectionLines(given, map, { empty: true, keepBass: true })}`;
 }
 
 /** Whether the code already has the skeleton's lines for this map (so a passed map never overwrites work). */
 export function hasSkeleton(code: string, m: FormMap): boolean {
   const s = sectionsOf(m)[0];
   if (!s) return false;
-  return new RegExp(`^\\s*const\\s+bass${sectionSuffix(s.label, s.index)}\\s*=`, "m").test(code);
+  const suffix = sectionSuffix(s.label, s.index);
+  const has = (track: StandardTrack) => new RegExp(`^\\s*const\\s+${track}${suffix}\\s*=`, "m").test(code);
+  return has("bass") || (has("chords") && has("mel") && /^\s*bass\s*:/m.test(code));
 }
 
 const constLine = (name: string) => new RegExp(`^(\\s*const\\s+${name}\\s*=\\s*)(.*)$`, "m");
@@ -321,22 +419,7 @@ const constLine = (name: string) => new RegExp(`^(\\s*const\\s+${name}\\s*=\\s*)
 export function changesOfSection(code: string, name: string, bars: number): string[] | null {
   const m = constLine(name).exec(code);
   if (!m) return null;
-  const body = m[2] as string;
-  const c = /^chord\(\s*"<?\s*([^">]*?)\s*>?"\s*\)/.exec(body);
-  // The skeleton's empty line (`note("<~ ~ …>")`) is an empty chart.
-  if (!c) return /^note\(\s*"<?[\s~]*>?"\s*\)/.test(body) ? Array(bars).fill("") : null;
-  const cells = (c[1] as string).match(/\[[^\]]*\]|\S+/g) ?? [];
-  if (cells.some((x) => /[{}(),*/@!_<>]/.test(x))) return null;
-  return Array.from({ length: bars }, (_, i) => {
-    const cell = cells[i] ?? "";
-    const inner = cell.replace(/^\[|\]$/g, "").trim();
-    return inner === "~"
-      ? ""
-      : inner
-          .split(/\s+/)
-          .filter((x) => x !== "~")
-          .join(" ");
-  });
+  return chartCells(m[2] as string, bars, true);
 }
 
 /** The code with one section's chords const written from its chart; a bar with two symbols becomes `[C7 F7]`. */
@@ -345,16 +428,123 @@ export function withSectionChanges(code: string, name: string, chart: readonly s
     const syms = raw.trim().split(/\s+/).filter(Boolean);
     return syms.length === 0 ? "~" : syms.length === 1 ? (syms[0] as string) : `[${syms.join(" ")}]`;
   });
-  const line = cells.every((c) => c === "~")
-    ? `note("${angle(cells)}")`
-    : `chord("${angle(cells)}").voicing().s("piano").gain(.6)`;
   const re = constLine(name);
-  if (re.test(code)) return code.replace(re, (_, lead: string) => `${lead}${line}`);
-  return `const ${name} = ${line}\n${code}`;
+  if (re.test(code))
+    return code.replace(re, (_, lead: string, body: string) => lead + chartLine(body, angle(cells)));
+  return `const ${name} = ${chartLine("", angle(cells))}\n${code}`;
+}
+
+/** A continuous bass stays independent. All arranged parts must agree on
+ * their lengths, suffixes and pickup. A partial edit never defines a section. */
+function readArrangement(code: string, sections: FormSection[]) {
+  let program: ReturnType<typeof parse>;
+  try {
+    program = parse(code, { ecmaVersion: "latest" });
+  } catch {
+    return null;
+  }
+  const definitions = new Map<string, { end: number; value: Node }>();
+  for (const statement of program.body) {
+    if (statement.type !== "VariableDeclaration" || statement.kind !== "const") continue;
+    for (const item of statement.declarations)
+      if (item.id.type === "Identifier" && item.init)
+        definitions.set(item.id.name, { end: statement.end, value: item.init });
+  }
+  const suffixes: string[] = [];
+  const parts: { track: StandardTrack; names: Node[] }[] = [];
+  let pickup: number | undefined;
+  for (const track of TRACKS) {
+    const rows = program.body.filter((n) => n.type === "LabeledStatement" && n.label.name === track);
+    const statement = rows[0];
+    if (
+      rows.length !== 1 ||
+      statement?.type !== "LabeledStatement" ||
+      statement.body.type !== "ExpressionStatement"
+    )
+      return null;
+    if (track === "bass" && isContinuousBass(statement)) {
+      if ([...definitions.keys()].some((name) => name.startsWith("bass"))) return null;
+      continue;
+    }
+    const call = statement.body.expression;
+    if (call.type !== "CallExpression" || call.callee.type !== "Identifier" || call.callee.name !== "arrange")
+      return null;
+    const offset = call.arguments.length - sections.length;
+    pickup ??= offset;
+    if ((offset !== 0 && offset !== 1) || offset !== pickup) return null;
+    if (offset) {
+      const first = call.arguments[0];
+      if (first?.type !== "ArrayExpression" || first.elements.length !== 2) return null;
+      const [length, name] = first.elements;
+      if (
+        length?.type !== "Literal" ||
+        length.value !== 1 ||
+        name?.type !== "Identifier" ||
+        name.name !== (track === "mel" ? "melPickup" : "silence") ||
+        (track === "mel" && !definitions.has(name.name))
+      )
+        return null;
+    }
+    const names: Node[] = [];
+    for (const part of sections) {
+      const pair = call.arguments[part.index + offset];
+      if (pair?.type !== "ArrayExpression" || pair.elements.length !== 2) return null;
+      const [length, name] = pair.elements;
+      if (
+        length?.type !== "Literal" ||
+        length.value !== part.bars ||
+        name?.type !== "Identifier" ||
+        !name.name.startsWith(track) ||
+        !definitions.has(name.name)
+      )
+        return null;
+      const suffix = name.name.slice(track.length);
+      suffixes[part.index] ??= suffix;
+      if (suffixes[part.index] !== suffix) return null;
+      names.push(name);
+    }
+    parts.push({ track, names });
+  }
+  return { definitions, suffixes, parts };
+}
+
+const splitLabel = (suffix: string) => (/^[A-Z]\d*$/.test(suffix) ? suffix : suffix.toLowerCase());
+
+/** An ending belongs to this editor version. Keep the student's source map
+ * intact so Undo, a fresh draft or an earlier check can bring back the links.
+ * Only a new numbered copy of an existing repeat can differ. Never reinterpret
+ * distinct labels already in the map (e.g. "verse 1" and "verse 2"). */
+export function arrangementMap(code: string, source: FormMap): FormMap {
+  if (!code.includes("arrange") || !/\bconst\s+(?:bass|chords)[A-Za-z]+\d+\s*=/.test(code)) return source;
+  const sections = sectionsOf(source);
+  const original = sections.map((s) => sectionSuffix(s.label, s.index));
+  const parsed = readArrangement(code, sections);
+  if (!parsed) return source;
+  const { suffixes } = parsed;
+  const labels = [...source.labels];
+  let changed = false;
+  for (const { index, label } of sections) {
+    const was = sectionSuffix(label, index);
+    const now = suffixes[index];
+    if (was === now) continue;
+    const copy = now?.match(/^([A-Za-z]+)([2-9]|[1-9]\d+)$/);
+    if (
+      !now ||
+      !copy ||
+      copy[1] !== was.replace(/\d+$/, "") ||
+      original.includes(now) ||
+      suffixes.indexOf(now) !== suffixes.lastIndexOf(now) ||
+      !sections.some((s) => s.label === label && suffixes[s.index] === was)
+    )
+      return source;
+    labels[index] = splitLabel(now);
+    changed = true;
+  }
+  return changed ? { ...source, labels } : source;
 }
 
 /**
- * Gives section `index` its own copy of every track (a repeat that ends differently): `A` becomes `A2` (the next
+ * Gives section `index` its own copy of each arranged track: `A` becomes `A2` (the next
  * free digit), its consts are copies of the originals placed after them, and the section's entry in each
  * `arrange()` points at the copy. Returns the new map and code; unchanged when the section is the only one with
  * its name.
@@ -368,24 +558,37 @@ export function splitSection(code: string, m: FormMap, index: number): { code: s
   if (same.length < 2) return { code, map: m };
   const base = suffix.replace(/\d+$/, "");
   const used = new Set(sections.map((x) => sectionSuffix(x.label, x.index)));
+  const unchanged = { code, map: m };
+  const draft = readArrangement(code, sections);
+  if (!draft || sections.some((x) => draft.suffixes[x.index] !== sectionSuffix(x.label, x.index)))
+    return unchanged;
+  const { definitions, parts } = draft;
   let k = 2;
-  while (used.has(`${base}${k}`)) k++;
+  while (used.has(`${base}${k}`) || TRACKS.some((t) => definitions.has(`${t}${base}${k}`))) k++;
   const next = `${base}${k}`;
-  let out = code;
-  for (const track of TRACKS) {
-    const re = constLine(`${track}${suffix}`);
-    const hit = re.exec(out);
-    if (hit) out = out.replace(re, `${hit[0]}\nconst ${track}${next} = ${hit[2]}`);
-    // The section's own entry in this track's arrange(): the (occurrence)-th `[n, trackSuffix]`.
-    const occurrence = same.findIndex((x) => x.index === index);
-    let seen = -1;
-    out = out.replace(new RegExp(`(\\[\\s*\\d+\\s*,\\s*)${track}${suffix}(\\s*\\])`, "g"), (all, a, b) => {
-      seen++;
-      return seen === occurrence ? `${a}${track}${next}${b}` : all;
-    });
+  const edits: { from: number; to: number; text: string }[] = [];
+  for (const { track, names } of parts) {
+    const original = definitions.get(track + suffix);
+    const name = names[index];
+    if (!original || !name) return unchanged;
+    edits.push({ from: name.start, to: name.end, text: track + next });
+    const value = code.slice(original.value.start, original.value.end);
+    edits.push({ from: original.end, to: original.end, text: `\nconst ${track}${next} = ${value}` });
   }
-  const label = /^[A-Z]\d?$/.test(suffix) ? next : next.toLowerCase();
-  return { code: out, map: { ...m, labels: m.labels.map((l, i) => (i === index ? label : l)) } };
+  let out = code;
+  for (const { from, to, text } of edits.sort((a, b) => b.from - a.from))
+    out = out.slice(0, from) + text + out.slice(to);
+  const label = splitLabel(next);
+  const map = { ...m, labels: m.labels.map((l, i) => (i === index ? label : l)) };
+  if (parts.length < TRACKS.length) {
+    // The lines added to an existing bass have their own heading underneath
+    // it. Never update a "// Form:" note the learner wrote above their bass.
+    const heading = `\n${formComment(m)}\n`;
+    const at = out.lastIndexOf(heading);
+    if (at >= 0) out = `${out.slice(0, at)}\n${formComment(map)}\n${out.slice(at + heading.length)}`;
+    return { code: out, map };
+  }
+  return { code: withFormComment(out, formComment(map)), map };
 }
 
 // --- a check ------------------------------------------------------------------------------------------

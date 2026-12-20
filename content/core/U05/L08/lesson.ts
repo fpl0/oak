@@ -50,7 +50,7 @@ const GATE_STARTER = `${TEMPO}${noteBass(G_ROOTS)}\n${handChords(`⟪${G_JUMP}�
 const GATE_MATCHER: Matcher = {
   m: "all",
   of: [
-    { m: "pcset", perOnset: true, bass: false, tracks: ["chords"] },
+    { m: "pcset", perOnset: true, allOnsets: "perChord", bass: false, tracks: ["chords"] },
     {
       m: "rubric",
       rules: [
@@ -65,6 +65,7 @@ const GATE_MATCHER: Matcher = {
           voices: 3,
           commonTones: true,
           noCrossing: true,
+          changesOnly: true,
           // The progression loops: the last chord leads back into the first, and that move is judged too.
           loop: true,
         },
@@ -107,7 +108,7 @@ const GRAND_KEYS = { roll: false, staff: "grand", keyboard: true } as const;
 
 export default defineLesson({
   id: "U05.L08",
-  version: 4,
+  version: 8,
   title: "Let Strudel Voice It",
   objective:
     'I can write chords as symbols, chord("<C G Am F>"), and let .voicing() place their notes, close to how I would by hand.',
@@ -119,7 +120,7 @@ export default defineLesson({
   terms: [{ id: "term.voicing", step: "S5" }],
   canDo: ["cd.code.chords"],
   // A jazz-soul learner writes with rhodes once it is unlocked (contracts §5.10 rule 8).
-  flavours: { "flavour.jazz-soul": { sounds: { piano: "snd.rhodes" } } },
+  flavours: { "flavour.jazz-soul": { sounds: { "snd.piano": "snd.rhodes" } } },
   wrapAt: "S5",
   steps: [
     {
@@ -134,29 +135,29 @@ export default defineLesson({
         kind: "code-modify",
         // A VOICING_GATE variant: this id is fixed.
         id: "hand-voiced-cadence-again",
-        version: 1,
+        version: 2,
         role: "check",
         key: { tonic: "G", mode: "major" },
         pass: 0.9,
         prompt:
-          "Rewrite all four chords, G C D G, three notes each, over the given bass. Keep every note two neighbouring chords share in the same place in the list. Move every other note three half steps at most, and keep each list lowest to highest. The last G leads back into the first too.",
+          "Rewrite all four chords, G C D G, three notes each, over the given bass. Keep each shared note in the same voice. Move every other note three half steps at most. Try writing the voices as Oak hears them, lowest to highest. The last G leads back into the first too.",
         skills: [{ skill: "C05", w: 1 }],
         code: { starter: GATE_STARTER },
         reference: { solutions: [gate(G_SMOOTH)], bars: 4 },
         matcher: GATE_MATCHER,
-        constraints: [{ c: "edit-only-regions", feedback: "code.edit-outside" }],
+        constraints: [{ c: "edit-only-regions", allowedCalls: [], feedback: "code.edit-outside" }],
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         feedbackText: {
           "harmony.pcset":
-            "Bar {bar}: your chord has {got}; it should have {exp}. Move notes, but keep the chord's three letters.",
+            "Bar {bar}: your chord has {got}, which does not match the target's chord. Move notes, but keep the chord's three letters.",
           "rubric.unmet": "Not yet. The lines below name the bar and the note.",
           "harmony.voice-leap":
             "Bar {bar}: {from} leaps {semis} half steps to {to}. {nearest} is the nearest note of the new chord; move at most {max}.",
           "harmony.common-tone":
-            "Bar {bar}: {pc} is in both chords. Keep the {note} where it is, in the same place in the list.",
+            "Bar {bar}: {pc} is in both chords. Keep {note} where it is, in the same voice.",
           "harmony.voice-crossing":
             "Bar {bar}: the note that went from {low} to {lowTo} ends above the one that went from {high} to {highTo}. Keep the three in order, lowest first.",
-          "harmony.voice-count": "Bar {bar}: {notes} is {got} notes; write {exp}, one for each voice.",
+          "harmony.voice-count": "Bar {bar}: {notes} is {got} notes; write three, one for each voice.",
         },
         hints: ladder(
           "Find the shared notes first: one note is in both G and C, one is in both D and G. Those stay put.",
@@ -232,21 +233,22 @@ export default defineLesson({
     {
       id: "S3",
       kind: "compare",
-      title: "Yours or Strudel's",
+      title: "Listen to the top note",
       minutes: 0.5,
       ui: { panels: NONE, band: DRUMS },
       exercise: {
         kind: "identify",
         id: "yours-or-strudels",
+        reviewPart: { track: "chords", label: "The chords alone" },
         version: 1,
         role: "practice",
         prompt:
-          'Both cards play C F G C over the same bass. One is your hand path from Voice Leading by Hand; the other is `chord("<C F G C>")` placed by Strudel. Pick the card that is Strudel\'s.',
+          "Both cards play C F G C over the same bass. In which one does the highest note stay put through the first chord change?",
         skills: [{ skill: "C05", w: 1 }],
         hints: ladder(
-          "Listen for the card that sounds like the line you wrote in the last lesson: that one is not Strudel's.",
-          "Your path had exactly three notes in every chord, with C held at the bottom from the first chord into the second.",
-          "Card A keeps C at the bottom through the first two chords, then dips to B. Is that the path you wrote?",
+          "Sing the top note of the piano, then hold it as the bass moves.",
+          "In one version the top note rises a whole step. In the other you can keep singing the same pitch.",
+          "Listen for a high C on both of the first two chords. In the other version G moves up to A.",
         ),
         stimulus: { src: "code", code: BY_STRUDEL, bars: 4, showCode: false },
         cue: { context: "none", countInBars: 0, click: false, replays: -1 },
@@ -254,15 +256,15 @@ export default defineLesson({
           ui: "choice",
           layout: "audio-cards",
           options: [
-            { id: "hand", label: "Card A", audio: BY_HAND },
-            { id: "strudel", label: "Card B", audio: BY_STRUDEL },
+            { id: "hand", label: "Card A", audio: BY_HAND, audioBars: 4 },
+            { id: "strudel", label: "Card B", audio: BY_STRUDEL, audioBars: 4 },
           ],
         },
         correct: { choice: ["strudel"] },
         // The catalog's `id.wrong` names the option ids.
         feedbackText: {
           "id.wrong":
-            "Card A is your hand path. Card B is Strudel's: it moves just as smoothly, from different notes.",
+            "Not that one. Hum the top note of the first chord and hold it as the second chord arrives: listen for which card keeps that same pitch on top.",
         },
         tests: [
           { name: "Strudel's", response: { answer: { choice: ["strudel"] } }, expect: "pass" },
@@ -345,7 +347,7 @@ export default defineLesson({
       exercise: {
         kind: "code-modify",
         id: "say-it-by-name",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
           'The chords line spells out your hand path note by note. Replace the `note(…)` with the four chord names, C F G C, inside `chord("< >")`, then add `.voicing()` right after it so Strudel places the notes. Keep `.s("piano")`.',
@@ -356,16 +358,22 @@ export default defineLesson({
         code: { starter: S5_STARTER },
         reference: { solutions: [s5(named("<C F G C>"))], bars: 4 },
         // Only the pitch classes of each chord are compared: where Strudel puts them is its choice.
-        matcher: { m: "pcset", perOnset: true, bass: false, tracks: ["chords"] },
+        matcher: { m: "pcset", perOnset: true, allOnsets: true, bass: false, tracks: ["chords"] },
         constraints: [
-          { c: "edit-only-regions", feedback: "code.edit-outside" },
+          {
+            c: "edit-only-regions",
+            allowedCalls: ["note", "chord", "voicing", "dict", "mode", "anchor"],
+            feedback: "code.edit-outside",
+          },
           { c: "must-use", tool: "tb.voicing", feedback: "code.must-use" },
         ],
         target: { audible: true, showRoll: false },
         srs: [{ deck: "deck.chd.symbols", mode: "review-if-due" }],
         feedbackText: {
           "harmony.pcset":
-            "Bar {bar}: that chord has {got}; it should have {exp}. Check the name in bar {bar}, and the `< >` around the names that plays one a bar.",
+            "Bar {bar}: that chord has {got}, which does not match the target's chord. Check the name in bar {bar}, and the `< >` around the names that plays one a bar.",
+          "code.edit-outside":
+            "Only replace the notes with chord names and `.voicing()`. Leave the other controls as they were.",
           "code.must-use": "Add `.voicing()` after `chord(…)`: without it a chord name has no notes to play.",
         },
         hints: ladder(
@@ -429,16 +437,16 @@ export default defineLesson({
       exercise: {
         kind: "code-modify",
         id: "lift-them",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
           'Strudel chooses where the chords sit, and `.anchor()` steers it: a higher anchor, higher chords. Add `.anchor("g5")` between `chord(…)` and `.voicing()`. Done when the same four chords play higher.',
         skills: [{ skill: "N05", w: 1 }],
         code: { starter: S6_STARTER },
         reference: { solutions: [s6(named("<C F G C>", '.anchor("g5")', "rhodes"))], bars: 4 },
-        matcher: { m: "pcset", perOnset: true, bass: false, tracks: ["chords"] },
+        matcher: { m: "pcset", perOnset: true, allOnsets: true, bass: false, tracks: ["chords"] },
         constraints: [
-          { c: "edit-only-regions", feedback: "code.edit-outside" },
+          { c: "edit-only-regions", allowedCalls: ["anchor"], feedback: "code.edit-outside" },
           { c: "must-use", tool: "tb.anchor", feedback: "code.must-use" },
           // "A higher anchor, higher chords" (review finding theory-c A5: `.anchor("g3")` passed and moved them down).
           // Read from the code, not from the voiced notes, whose octave §6.7 never grades: an anchor above Strudel's
@@ -446,6 +454,7 @@ export default defineLesson({
           {
             c: "arg-matches",
             fn: "anchor",
+            beforeMethod: "voicing",
             argIndex: 0,
             pattern:
               "^\\s*[\"'`]?\\s*(?:(?:[eEfFgGaAbB][#b]?|[dD]#?)5|[a-gA-G][#b]?[6-9]|7[4-9]|[89]\\d|1[01]\\d|12[0-7])\\s*[\"'`]?\\s*$",
@@ -454,11 +463,13 @@ export default defineLesson({
         ],
         target: { audible: true, showRoll: false },
         feedbackText: {
+          "code.edit-outside":
+            "Add only the anchor. Leave the chord names, `.voicing()` and the sound as they were.",
           "code.must-use": 'Put `.anchor("g5")` after `chord(…)` and before `.voicing()`.',
           "code.arg-mismatch":
-            '`.anchor({got})` does not lift the chords. With no anchor, Strudel anchors them at C5, and an anchor below D5 keeps them there or takes them down. Anchor on D5 or higher, such as `"g5"`.',
+            'This setting does not lift the chords. With no anchor, Strudel anchors them at C5. Use one `.anchor()` set to D5 or higher, such as `"g5"`, right before `.voicing()`.',
           "harmony.pcset":
-            "Bar {bar}: that chord has {got}; it should have {exp}. Keep the four names as they were.",
+            "Bar {bar}: that chord has {got}, which does not match the target's chord. Keep the four names as they were.",
         },
         hints: ladder(
           "Strudel decides where the notes go at `.voicing()`. The new setting goes just before it.",
@@ -524,29 +535,28 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "loop-by-name",
-        version: 1,
+        version: 3,
         role: "practice",
         prompt:
-          "The editor holds your hand-led loop from the last lesson. Rewrite it as four bars of chord names, the same C G Am F, placed by `.voicing()` on a Rhodes or an organ, for the last loud part of your song. A bass line of roots can go under them. Done when `.voicing()` places the chords.",
+          "Replace the hand-written notes with chord names on `chords`. Let `.voicing()` place C, G, Am and F, one chord per bar in that order. Listen to how the top note moves. For the last loud part of your song, try the Rhodes or organ and add a bass if you like.",
         skills: [
           { skill: "N05", w: 0.6 },
           { skill: "C05", w: 0.4 },
         ],
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{label}: not yet. {detail}." },
         code: { starter: MAKE_STARTER },
         bars: [4, 8],
         saveAs: "sketch",
         rubric: [
           {
             id: "voiced-by-strudel",
-            label: "`.voicing()` used to place the chords",
+            label: "The chord names C, G, Am and F voiced by `.voicing()` in order",
             required: true,
-            skills: ["N05"],
-            rule: "uses",
-            tool: "tb.voicing",
+            skills: ["N05", "C05"],
+            rule: "custom",
+            fn: "chord-loop",
+            params: { chart: ["C", "G", "Am", "F"], part: "named", soundingNotes: true },
           },
-          // "Rhodes or organ" cannot be one rule (`sounds.contains` asks for all it lists, and `uses` takes
-          // tools, not sounds), and a suggestion for one would mark the other "not yet": the prompt asks.
           {
             id: "a-tune",
             label: "A tune on its own line, such as `mel`",
@@ -596,12 +606,35 @@ export default defineLesson({
           },
           {
             name: "the jazz-soul starter sound, by name",
-            response: { code: code(named("<Am F C G>", "", "rhodes"), degBass("<5 3 0 4>")) },
+            response: { code: code(named("<C G Am F>", "", "rhodes"), degBass("<0 4 5 3>")) },
             expect: "pass",
           },
           {
             name: "still by hand, with a bass",
             response: { code: code(handChords(LOOP_BY_HAND, "rhodes"), degBass("<0 4 5 3>")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "three voices per chord at another height",
+            response: { code: code(named("<C G Am F>", '.dict("triads").anchor("e5")', "organ")) },
+            expect: "pass",
+          },
+          {
+            name: "only one chord voiced",
+            response: { code: code(named("C")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the same four chords out of phase with the song",
+            response: { code: code(named("<Am F C G>", "", "rhodes"), degBass("<5 3 0 4>")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the right bass under the wrong second chord",
+            response: { code: code(named("<C F Am F>"), degBass("<0 4 5 3>")) },
             expect: "fail",
             feedback: ["rubric.unmet"],
           },

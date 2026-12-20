@@ -44,13 +44,13 @@ const MIX_TO_DORIAN = code(line("D4:mixolydian D4:dorian"), PEDAL);
 const loopOf = (form: string) =>
   code(
     `const changes = "${form}"\n`,
-    'chords: chord(changes).voicing().struct("x ~ x ~ ~ x ~ ~").s("rhodes")',
+    'chords: chord(changes).anchor("a4").voicing().struct("x ~ x ~ ~ x ~ ~").s("rhodes")',
     'bass: chord(changes).rootNotes(2).s("fingerbass").lpf(800)',
   );
 /** A Mixolydian: I ♭VII IV I. */
 const A_MIX_LOOP = loopOf("<A G D A>");
-/** E Dorian: i IV, twice. */
-const E_DORIAN_LOOP = loopOf("<Em A Em A>");
+/** E Dorian: i IV ♭VII i. Both loops use all seven pitches and settle on their own tonic. */
+const E_DORIAN_LOOP = loopOf("<Em A D Em>");
 
 const TOL = {
   cents: "learner",
@@ -69,7 +69,7 @@ const singHome = (
   kind: "sing",
   id,
   key,
-  version: 1,
+  version: 2,
   role: "practice",
   prompt,
   skills: [
@@ -94,7 +94,7 @@ const singHome = (
   target: { from: "degrees", degrees: ["1"], rhythm: "x _ _ _" },
   labels: "syllables",
   tol: TOL,
-  showTrace: "live",
+  showTrace: "after",
   tests: [],
 });
 
@@ -126,31 +126,31 @@ const earPart = (n: number): IdentifyEx => ({
  * `.jux(rev)` plays the riff as written on the left and backwards on the right.
  */
 const changes = (form: string) => `const changes = "${form}"\n`;
-const CHORDS = 'chords: chord(changes).voicing().struct("~ x ~ x ~ ~ x ~").s("rhodes").pan(.3)';
+const CHORDS = 'chords: chord(changes).anchor("g4").voicing().struct("~ x ~ x ~ ~ x ~").s("rhodes").pan(.3)';
 const BASS = 'bass: chord(changes).rootNotes(2).struct("x ~ ~ x ~ ~ x ~").s("fingerbass").lpf(800)';
 const RIFF = "<[0 ~ 2 3 ~ 4 6 ~] [7 ~ 6 4 ~ 3 2 0]>";
 const riff = (scale: string, pattern = RIFF, after = ".jux(rev)") =>
   `gtr: n("${pattern}").scale("${scale}").s("cleangtr")${after}`;
 const vamp = (form: string, ...lines: string[]) => code(changes(form), CHORDS, BASS, ...lines);
-const MAKE_STARTER = vamp("<Dm7 Dm7>", riff("D3:dorian"));
+const MAKE_STARTER = vamp("<Dm7 Dm7>", riff("D4:dorian"));
 
 /** Dorian: G7 brings B, and the riff lands on B (`n` 5) on beat 1 of bar 2. */
-const DORIAN_MINIMAL = vamp("<Dm7 G7>", riff("D3:dorian", "<[0 ~ 2 3 ~ 4 6 ~] [5 ~ 6 4 ~ 3 2 0]>"));
+const DORIAN_MINIMAL = vamp("<Dm7 G7>", riff("D4:dorian", "<[0 ~ 2 3 ~ 4 6 ~] [5 ~ 6 4 ~ 3 2 0]>"));
 /** Phrygian: the scale word, and E♭ under the second bar: the bass plays it on beat 1. */
-const PHRYGIAN_MINIMAL = vamp("<Dm7 Eb>", riff("D3:phrygian"));
+const PHRYGIAN_MINIMAL = vamp("<Dm7 Eb>", riff("D4:phrygian"));
 /** Mixolydian: the chord turns major (F becomes F♯ in the riff too) and C, ♭VII, takes bar 2. */
-const MIXOLYDIAN_MINIMAL = vamp("<D C>", riff("D3:mixolydian"));
+const MIXOLYDIAN_MINIMAL = vamp("<D C>", riff("D4:mixolydian"));
 /** Lydian: D and E major, with G♯ (`n` 3) on beat 3 of both bars. */
-const LYDIAN_MINIMAL = vamp("<D E>", riff("D3:lydian", "<[0 ~ 2 1 3 ~ 4 ~] [7 ~ 6 4 3 ~ 2 0]>"));
+const LYDIAN_MINIMAL = vamp("<D E>", riff("D4:lydian", "<[0 ~ 2 1 3 ~ 4 ~] [7 ~ 6 4 3 ~ 2 0]>"));
 
 /** Drums from the Band; chords, bass and riff are the learner's, so the rule reads them (AUTHORING §8 rule 5). */
-const DRUMS = { band: "band.axis-4bar", tracks: ["drums"] } as const;
+const DRUMS = { band: "band.axis-4bar", tracks: ["drums"], feel: "straight" } as const;
 const NONE = { roll: false, staff: false, keyboard: false } as const;
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "U14.L06",
-  version: 4,
+  version: 8,
   title: "Mode Lab",
   objective:
     "I can name Mixolydian, Dorian, Lydian and Phrygian by ear, and write a vamp that makes its mode heard.",
@@ -173,13 +173,15 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "six-colours-one-home",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen for the bar where the line crosses from bright to dark. One guitar line plays six bars over a repeated D; the numbers never change, and the scale under them changes once a bar.",
+          "Six bars, six scales, one D in the bass. Hum the first two guitar notes in each bar. Where does the gap between them get smaller?",
         skills: [{ skill: "E10", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Sing the openings on either side of the change. Compare the first two numbers of the riff with the names of the scales.",
         items: [
           {
             code: HOOK,
@@ -201,8 +203,8 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Predict which note drops a half step from bar 3 to bar 4. Bar 3 is D Mixolydian, major with ♭7. Bar 4 is D Dorian, minor with a raised 6. Pick one answer.",
-        skills: [{ skill: "E10", w: 1 }],
+          "Predict which note drops a half step from bar 1 to bar 2. Bar 1 is D Mixolydian, major with ♭7. Bar 2 is D Dorian, minor with a raised 6. Pick one answer.",
+        skills: [{ skill: "S12", w: 1 }],
         hints: null,
         tests: [],
         code: MIX_TO_DORIAN,
@@ -252,7 +254,7 @@ export default defineLesson({
             q: "choice",
             prompt: "Which two colours sit on either side of natural minor?",
             options: [
-              { id: "dorian-phrygian", label: "Dorian, one note brighter; Phrygian, one note darker" },
+              { id: "dorian-phrygian", label: "Dorian and Phrygian" },
               { id: "dorian-mixolydian", label: "Dorian and Mixolydian" },
               { id: "mixolydian-phrygian", label: "Mixolydian and Phrygian" },
             ],
@@ -289,10 +291,10 @@ export default defineLesson({
       exercise: {
         kind: "all",
         id: "sing-home",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "For each of the two loops, sing one long note: do, the home note the loop rests on. Let the loop go round first and find the chord it comes back to; its bass note is do. Sing in your own range.",
+          "Listen for the chord each loop settles on. Hold its bass note in your head. Sing that note, do, in a comfortable octave or find it on the keys in Quiet mode.",
         skills: [
           { skill: "E10", w: 0.6 },
           { skill: "V03", w: 0.4 },
@@ -307,7 +309,7 @@ export default defineLesson({
           "auto",
         ],
         fallback: "identify",
-        // The two loops are the Mixolydian loop and the Dorian vamp that `fam.har.schema` level 5 plays from here.
+        // The Dorian vamp now comes back to i after the major IV, making home audible before the take.
         srs: [
           { family: "fam.deg.tonic", mode: "review-if-due" },
           { family: "fam.har.schema", mode: "review-if-due" },
@@ -363,12 +365,12 @@ export default defineLesson({
         skills: [{ skill: "E10", w: 1 }],
         feedbackText: {
           "investigate.wrong":
-            "Not quite. Listen to the first note of each bar: the riff as written starts on D, beat 1. The backwards copy starts later and ends on D. Which ear hears that one?",
+            "Not quite. Listen to bar 1: the riff as written starts on D on beat 1. The backwards copy starts later, after a rest, and ends on D. Which ear hears that one?",
         },
         hints: ladder(
           "Listen to one ear at a time: take one side of the headphones off. Does that side play the riff as written in the code?",
           "`.jux()` sends the line as written to one side and the changed copy to the other. `rev` is the change: the bar played backwards.",
-          "The written riff starts on D right on beat 1, and it is on the left. Listen for the copy that ends on D instead.",
+          "In bar 1, the written riff starts on D right on beat 1, and it is on the left. Listen for the copy that starts after a rest and ends on D instead.",
         ),
         code: { starter: MAKE_STARTER },
         mustPlayLoops: 1,
@@ -405,10 +407,10 @@ export default defineLesson({
         kind: "code-make",
         id: "your-modal-vamp",
         key: { tonic: "D", mode: "dorian" },
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Pick one colour for the D vamp that ends your song. Dorian: add G7, play B. Phrygian: scale word `phrygian`, add E♭. Mixolydian: scale word, chords D and C. Lydian: scale word, chords D and E, play G♯. Done when the colour note lands on beat 1 or 3 twice, with D the chord in 40% of the bars.",
+          "Write a moving `gtr:` riff and `chords:` in one mode. Try Dm–G7 with B for Dorian, Dm–E♭ for Phrygian, D–C for Mixolydian, D–E with G♯ for Lydian. Play the colour twice on beat 1 or 3. Start at least four of eight bars on the home chord, D or Dm.",
         skills: [
           { skill: "E10", w: 0.4 },
           { skill: "S12", w: 0.3 },
@@ -421,14 +423,12 @@ export default defineLesson({
           {
             id: "one-mode",
             label:
-              "One mode on D: its colour note on beat 1 or 3 at least twice, and the D chord in at least 40% of the bars",
+              "A riff that changes notes, D chords in at least four bars, and the colour note on two strong beats",
             required: true,
             skills: ["E10", "S12", "S13"],
-            rule: "mode",
-            tonic: "declared",
-            mode: "dorian",
-            anyOf: ["dorian", "mixolydian", "lydian", "phrygian"],
-            requireCharacteristic: true,
+            rule: "custom",
+            fn: "modal-vamp",
+            params: { tonic: "D" },
           },
           {
             id: "roots-in-the-bass",
@@ -441,9 +441,7 @@ export default defineLesson({
             roots: { on: "change", minRatio: 0.75 },
           },
         ],
-        // No `rubric.unmet` override: the `mode` rule's own detail says what is missing in words the learner has
-        // ("its colour note 6 (B) is on a strong beat 0 times; put it on beat 1 or 3 at least twice"; "the D
-        // chord is in 0% of the bars"; "B♭ in bar 1 is degree ♭6; D Dorian has 6 (B) in its place").
+        // Keep the mode and note in the rule's detail visible.
         hints: ladder(
           "Choose a mood first: rock (Mixolydian), funk (Dorian), floating (Lydian) or dark (Phrygian). Then find the one note that says it.",
           "The colour notes on D: B for Dorian, E♭ for Phrygian, C over a D major chord for Mixolydian, G♯ for Lydian. `n` counts from 0, so degree 6 is `n` 5.",
@@ -477,10 +475,10 @@ export default defineLesson({
             response: {
               code: code(
                 changes("<Dm7 G7 Dm7 [G7 C]>"),
-                'chords: chord(changes).voicing().struct("~ x ~ x ~ ~ x ~").early(1/8).s("rhodes").pan(.3)',
+                'chords: chord(changes).anchor("g4").voicing().struct("~ x ~ x ~ ~ x ~").early(1/8).s("rhodes").pan(.3)',
                 BASS,
                 riff(
-                  "D3:dorian",
+                  "D4:dorian",
                   "<[0 ~ 2 3 ~ 4 5 ~] [5 ~ 4 3 ~ 2 0 ~] [0 ~ 2 3 ~ 4 6 7] [5 ~ 6 4 5 ~ 3 2]>",
                 ),
               ),
@@ -489,14 +487,14 @@ export default defineLesson({
           },
           {
             name: "G7 added but the riff unchanged: B only off the beat",
-            response: { code: vamp("<Dm7 G7>", riff("D3:dorian")) },
+            response: { code: vamp("<Dm7 G7>", riff("D4:dorian")) },
             expect: "fail",
             feedback: ["rubric.unmet"],
           },
           {
             name: "a vamp that leaves home: G7 and C under a D Dorian riff",
             response: {
-              code: vamp("<G7 C G7 C>", riff("D3:dorian", "<[0 ~ 2 3 ~ 4 6 ~] [5 ~ 6 4 ~ 3 2 0]>")),
+              code: vamp("<G7 C G7 C>", riff("D4:dorian", "<[0 ~ 2 3 ~ 4 6 ~] [5 ~ 6 4 ~ 3 2 0]>")),
             },
             expect: "fail",
             feedback: ["rubric.unmet"],
@@ -504,38 +502,63 @@ export default defineLesson({
           {
             name: "a Dorian riff over a D major chord: F♯ in the chord, F in the riff",
             response: {
-              code: vamp("<D G>", riff("D3:dorian", "<[0 ~ 2 3 ~ 4 6 ~] [5 ~ 6 4 ~ 3 2 0]>")),
+              code: vamp("<D G>", riff("D4:dorian", "<[0 ~ 2 3 ~ 4 6 ~] [5 ~ 6 4 ~ 3 2 0]>")),
             },
             expect: "fail",
             feedback: ["rubric.unmet"],
           },
           {
             name: "the Mixolydian scale word over D minor chords: F in the chord, F♯ in the riff",
-            response: { code: vamp("<Dm C>", riff("D3:mixolydian")) },
+            response: { code: vamp("<Dm C>", riff("D4:mixolydian")) },
             expect: "fail",
             feedback: ["rubric.unmet"],
           },
           {
             name: "Dorian with Dm7 and Em7: B as the 5th of Em7, on beat 1",
             response: {
-              code: vamp("<Dm7 Em7>", riff("D3:dorian", "<[0 ~ 2 3 ~ 4 6 ~] [5 ~ 6 4 ~ 3 2 0]>")),
+              code: vamp("<Dm7 Em7>", riff("D4:dorian", "<[0 ~ 2 3 ~ 4 6 ~] [5 ~ 6 4 ~ 3 2 0]>")),
             },
             expect: "pass",
           },
           {
             name: "Mixolydian with D7 in every bar: C inside the home chord, on beat 1",
             response: {
-              code: vamp("<D7 D7>", riff("D3:mixolydian", "<[0 ~ 2 3 ~ 4 6 ~] [6 ~ 4 2 ~ 1 0 ~]>")),
+              code: vamp("<D7 D7>", riff("D4:mixolydian", "<[0 ~ 2 3 ~ 4 6 ~] [6 ~ 4 2 ~ 1 0 ~]>")),
             },
             expect: "pass",
           },
           {
             name: "Dorian chords, but the riff on D minor: B♭ against G7's B",
             response: {
-              code: vamp("<Dm7 G7>", riff("D3:minor", "<[0 ~ 2 3 ~ 4 5 ~] [5 ~ 6 4 ~ 3 2 0]>")),
+              code: vamp("<Dm7 G7>", riff("D4:minor", "<[0 ~ 2 3 ~ 4 5 ~] [5 ~ 6 4 ~ 3 2 0]>")),
             },
             expect: "fail",
             feedback: ["rubric.unmet"],
+          },
+          {
+            name: "C alone, with no chords or riff",
+            response: { code: code('mel: note("c4")') },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "a static note over a Mixolydian vamp",
+            response: { code: vamp("<D C>", 'gtr: note("c4*4").s("cleangtr")') },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "Dorian in another key",
+            response: {
+              code: code('chords: chord("<Em A>").voicing()', 'gtr: n("5 4 2 0").scale("E4:dorian")'),
+            },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "D Dorian played by letter name, one home chord and no bass",
+            response: { code: code('chords: chord("Dm").voicing()', 'mel: note("b4 a4 f4 d4").s("piano")') },
+            expect: "pass",
           },
         ],
       },

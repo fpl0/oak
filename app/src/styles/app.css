@@ -5,6 +5,7 @@
 @import "@fontsource-variable/jetbrains-mono/index.css";
 @import "tailwindcss";
 @import "../ui/theme/tokens.css";
+@import "./select.css";
 
 /* Oak never uses the `dark` class (StrudelMirror toggles it): `dark:` follows data-theme="bark". */
 @custom-variant dark (&:where([data-theme="bark"], [data-theme="bark"] *));
@@ -29,6 +30,7 @@
   --color-accent-2: var(--oak-accent-2);
   --color-link: var(--oak-link);
   --color-issue: var(--oak-issue);
+  --color-on-issue: var(--oak-on-issue);
   --color-lane-in: var(--oak-lane-in);
   --color-danger: var(--oak-danger);
   --color-on-danger: var(--oak-on-danger);
@@ -219,6 +221,11 @@
   }
 }
 
+/* StrudelMirror sets a fixed 15px on the editor root. Size the text and gutter together inside it. */
+.oak-editor-root .cm-editor {
+  font-size: var(--oak-editor-size, 15px);
+}
+
 /* Reduced motion: transitions and animations collapse to a 120 ms cross-fade at most. */
 /* !important is the point here: the override must beat every component's own durations. */
 [data-motion="reduced"] *,
@@ -236,10 +243,17 @@
 
 /* A key hint inside an accent-filled control (the primary button's "⏎") is never dimmed: at 70 % opacity it read
    4.0:1 on Paper and 4.4:1 on Bark, under AA for 12 px text (found by the Wave 6 consistency pass on Today and the
-   Coda). Unlayered, so it holds over an `opacity-*` utility; `Kbd tone="onAccent"` (kit) draws the same on purpose. */
-.bg-accent kbd {
+   Coda). Unlayered, so it holds over an `opacity-*` utility; `Kbd tone="onAccent"` (kit) draws the same on purpose.
+   When the button is disabled, its fill switches to --oak-surface-2, so its kbd takes --oak-text-2 instead of
+   --oak-on-accent (which would render near-black on dark Bark or white on light Paper). */
+.bg-accent:not(:disabled) kbd {
   opacity: 1;
   color: var(--oak-on-accent);
+}
+.bg-accent:disabled kbd {
+  opacity: 1;
+  color: var(--oak-text-2);
+  border-color: var(--oak-control-border);
 }
 
 /* The /dev tool pages (workbench playground, Listen QA, telemetry, QA) sit on the same 24 px page gutter as

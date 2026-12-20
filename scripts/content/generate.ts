@@ -280,8 +280,36 @@ function skillGraph() {
 }
 
 function codeStringsOf(l: LoadedLesson) {
-  const out: { ref: string; code: string; bars: number; kind: string }[] = [];
-  const add = (ref: string, code: string, bars: number, kind: string) => out.push({ ref, code, bars, kind });
+  const out: {
+    ref: string;
+    code: string;
+    bars: number;
+    kind: string;
+    key: LessonDef["key"];
+    meter: LessonDef["meter"];
+    bpm: LessonDef["bpm"];
+  }[] = [];
+  const add = (
+    ref: string,
+    code: string,
+    bars: number,
+    kind: string,
+    meta: {
+      key?: LessonDef["key"] | undefined;
+      meter?: LessonDef["meter"] | undefined;
+      bpm?: LessonDef["bpm"] | undefined;
+    } = {},
+  ) =>
+    out.push({
+      ref,
+      code,
+      bars,
+      kind,
+      key: meta.key ?? l.def.key,
+      meter: meta.meter ?? l.def.meter,
+      bpm: meta.bpm ?? l.def.bpm,
+    });
+  const numBpm = (b: unknown): number | undefined => (typeof b === "number" ? b : undefined);
   for (const s of l.def.steps) {
     if (s.example)
       add(
@@ -289,11 +317,20 @@ function codeStringsOf(l: LoadedLesson) {
         s.example.code,
         s.example.bars,
         s.example.preview ? "example-preview" : "example",
+        {
+          key: s.example.key ?? s.exercise?.key,
+          meter: s.example.meter ?? s.exercise?.meter,
+          bpm: s.example.bpm ?? numBpm(s.exercise?.bpm),
+        },
       );
     if (!s.exercise) continue;
     for (const e of flattenExercise(s.exercise))
       for (const c of exerciseCode(e))
-        add(`${l.def.id}/${e.id}#${c.what}`, c.code, c.bars, c.what.split(":")[0] as string);
+        add(`${l.def.id}/${e.id}#${c.what}`, c.code, c.bars, c.what.split(":")[0] as string, {
+          key: e.key ?? s.exercise.key,
+          meter: e.meter ?? s.exercise.meter,
+          bpm: numBpm(e.bpm) ?? numBpm(s.exercise.bpm),
+        });
   }
   return out;
 }
@@ -434,11 +471,14 @@ export async function generate(
   );
   const examples = authored.flatMap((l) =>
     codeStringsOf(l).map((c) => ({
-      ...c,
+      ref: c.ref,
+      code: c.code,
+      bars: c.bars,
+      kind: c.kind,
       hash: sha(c.code).slice(0, 16),
-      key: l.def.key,
-      meter: l.def.meter,
-      bpm: l.def.bpm,
+      key: c.key,
+      meter: c.meter,
+      bpm: c.bpm,
     })),
   );
   files["examples.json"] = json(examples);

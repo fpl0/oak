@@ -38,7 +38,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
   covers: ["U04"],
   gated: ["I01", "I02", "I03", "I05"],
   levelSetting: ["E06"],
-  version: 2,
+  version: 3,
   authored: [
     {
       kind: "fact",
@@ -59,13 +59,13 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
       // make it the tritone. The grader calls that a quality miss; a wrong count is a number miss.
       feedbackText: {
         "id.interval-quality":
-          "Right number, a {generic}, but {exp} ({expLong}), not {got}. Count the half steps: {semis}.",
+          "Right number, a {generic}, but {got} is the wrong quality. Count the half steps between the two notes on the staff.",
         "id.interval-number":
-          "That was {exp} ({expLong}), not {got}. Count the letter names from the lower note, both ends included, then the half steps between them.",
+          "Not {got}. Count the letter names from the lower note to the upper note, both ends included, then count the half steps between them.",
         // The catalog line ends "Listen to both", but these pairs are read on the staff; an unknown quality
         // ("M5") or a bare number lands here.
         "id.wrong":
-          "That was {exp}, not {got}. Name it by its number, counting the letters with both ends included, and by its quality: M, m or P.",
+          "Not {got}. Name it by its number, counting the letters with both ends included, and by its quality: M, m or P (or `TT` for the tritone).",
       },
       spelling: "strict",
       order: "sequence",
@@ -113,10 +113,10 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
     {
       kind: "code-modify",
       id: "thirds-together",
-      version: 1,
+      version: 2,
       role: "checkpoint",
       prompt:
-        "Give every note of this riff a second note a 3rd above it, in the key, sounding at the same time. Write each pair in brackets with `,`: `n` 0 becomes `[0,2]`. Keep the rest where it is. Done when every note has its 3rd above.",
+        "Give every note of this riff a second note a 3rd above it, in the key. Start the notes together with a comma. You can stack each pair in brackets, so `n` 0 becomes `[0,2]`, or put a comma between the two whole phrases. Keep the note lengths and the rest.",
       skills: [
         { skill: "I01", w: 0.5 },
         { skill: "I05", w: 0.5 },
@@ -131,7 +131,13 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
       matcher: {
         m: "all",
         of: [
-          { m: "pcset", perOnset: true, bass: false },
+          {
+            m: "events",
+            pitch: "octave-free",
+            rhythm: "onsets+durations",
+            durations: true,
+            soundingVoices: "anyTrack",
+          },
           {
             m: "rubric",
             rules: [
@@ -142,7 +148,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
                 skills: ["I01"],
                 rule: "custom",
                 fn: "stack-intervals",
-                params: { semitones: [3, 4] },
+                params: { semitones: [3, 4], miniPair: "every" },
               },
             ],
           },
@@ -152,7 +158,9 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
       // The catalog names the tool by its card ("stack"); say what to type.
       feedbackText: {
         "code.must-use":
-          "Play each pair at the same time: both notes inside one pair of brackets, with `,` between them.",
+          "Put a comma between the two notes in each pair or between the two phrases in one pattern.",
+        "melody.wrong-degree":
+          "Bar {bar}, beat {beatLabel} has degree {got}. Check both notes of the pair. Keep the riff and count up two steps in the key.",
         "rubric.unmet":
           "{label}: {detail}. Keep the riff's note where it is and put the second note the next-but-one step up, in the same octave: `n` 0 becomes `[0,2]`.",
       },
@@ -201,7 +209,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
           name: "a 2nd above instead of a 3rd",
           response: { code: deg("<[[0,1] [1,2] [2,3] [0,1]] [[3,4] [2,3] [1,2] ~]>") },
           expect: "fail",
-          feedback: ["harmony.pcset"],
+          feedback: ["melody.wrong-degree"],
         },
         {
           name: "a second line a 3rd above, not played together with a comma",
@@ -247,11 +255,11 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
   make: {
     kind: "code-make",
     id: "checkpoint-duet",
-    version: 1,
+    version: 2,
     role: "checkpoint",
     title: "Two voices",
     prompt:
-      "The starter plays two voices on two lines, `mel` and `vox`. Rewrite the riff so notes play together with `,` in one pattern. 3rds and 6ths blend; a 2nd or the tritone adds tension. Done when at least one `,` makes notes sound at once.",
+      "Bring the two voices from `mel` and `vox` into one pattern. Put a comma between two notes in brackets or between two whole phrases. At least once, two different pitches must start together. Try a 3rd or 6th for a blend, or a 2nd for tension.",
     skills: [{ skill: "I05", w: 1 }],
     hints: null,
     key: { tonic: "C", mode: "major" },
@@ -259,17 +267,16 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
     code: { starter: TWO_LINES },
     bars: [2, 4],
     saveAs: "sketch",
-    // The catalog's `uses` detail prints the tool's card ("a, b inside mini-notation (…) is not used yet"):
-    // the labels say it in words.
-    feedbackText: { "rubric.unmet": "{label}: not yet." },
+    feedbackText: { "rubric.unmet": "{detail}" },
     rubric: [
       {
         id: "together",
-        label: "`,` used in a pattern, so notes play at once",
+        label: "Two different pitches start together with a comma in one pattern",
         required: true,
         skills: ["I05"],
-        rule: "uses",
-        tool: "tb.mini.stack",
+        rule: "custom",
+        fn: "stack-intervals",
+        params: { miniPair: "some" },
       },
       {
         id: "named-distance",
@@ -281,12 +288,12 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
       },
       {
         id: "five-notes",
-        label: "At least five different notes across the melody",
+        label: "At least five different pitches on the line with the pair",
         required: false,
         skills: ["I01"],
-        rule: "distinct-pitches",
-        track: "@melody",
-        min: 5,
+        rule: "custom",
+        fn: "stack-intervals",
+        params: { miniPair: "some", minDistinct: 5 },
       },
     ],
     tests: [

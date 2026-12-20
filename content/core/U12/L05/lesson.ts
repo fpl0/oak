@@ -29,7 +29,7 @@ const ladder = (nudge: string, pointer: string, partial: string): HintLadder => 
 
 /** One string drives the chords and the bass (U08.L04): change the chords once and the bass follows. */
 const changes = (form: string) => `const changes = "${form}"\n`;
-const CHORDS = 'chords: chord(changes).voicing().s("rhodes")';
+const CHORDS = 'chords: chord(changes).anchor("b4").mode("below").voicing().s("rhodes").gain(.6)';
 /** The root of every chord, low on the upright: the voicing above does not always put it lowest. */
 const BASS = 'bass: chord(changes).rootNotes(2).s("upright")';
 /** The tune in note names, so any note of a chord can be written, G♯ and G alike. */
@@ -37,7 +37,7 @@ const mel = (pattern: string) => `mel: note("${pattern}").s("piano")`;
 const loop = (form: string, ...lines: string[]) => code(changes(form), CHORDS, BASS, ...lines);
 
 /**
- * The cycle: roots falling a 5th each bar, Dm7 G7 Cmaj7 Fmaj7 Bm7♭5 E7 Am7, home held for two bars. On top,
+ * A cycle of diatonic fifths to Am7, Dm7 G7 Cmaj7 Fmaj7 Bm7♭5 E7 Am7, home held for two bars. On top,
  * the thread, one long note a bar above the Rhodes: F (3rd of Dm7), F (7th of G7), E (3rd of Cmaj7), E (7th
  * of Fmaj7), D (3rd of Bm7♭5), D (7th of E7), C (3rd of Am7).
  */
@@ -47,7 +47,7 @@ const CYCLE_ONLY = loop(CYCLE);
 const HOOK = loop(CYCLE, THREAD);
 
 /** S2: Dm7, then G7. */
-const DM7_THEN_G7 = code('chords: chord("<Dm7 G7>").voicing().s("rhodes")');
+const DM7_THEN_G7 = code('chords: chord("<Dm7 G7>").anchor("b4").mode("below").voicing().s("rhodes")');
 /** S3: the first four bars of the cycle with the thread. */
 const FIRST_FOUR = loop("<Dm7 G7 C^7 F^7>", mel("<f5 f5 e5 e5>"));
 
@@ -66,7 +66,7 @@ const SING = FIRST_FOUR;
  * The Make: the eight-bar cycle with its bass, and a tune that is one A a bar. A is the 3rd of Fmaj7 and the 7th
  * of Bm7♭5, so it starts two of the eight bars on a guide tone.
  */
-const MAKE_STARTER = loop(CYCLE, mel("a4"));
+const MAKE_STARTER = loop(CYCLE, mel("a5"));
 
 /** Drums from the Band; chords and bass are the learner's, so the rules read them (AUTHORING §8 rule 5). */
 const DRUMS = { band: "band.axis-4bar", tracks: ["drums"] } as const;
@@ -78,7 +78,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "U12.L05",
-  version: 4,
+  version: 8,
   title: "Sevenths in Minor & Guide-Tone Preview",
   objective:
     "I can number the seventh chords of a minor key and follow the 3rds and 7ths as a thread through a chain of sevenths.",
@@ -96,20 +96,22 @@ export default defineLesson({
       kind: "listen",
       title: "Falling fifths",
       minutes: 1,
-      ui: { panels: ROLL, rollLabels: "degree", band: DRUMS },
+      ui: { panels: ROLL, rollLabels: "degree", band: DRUMS, guideTonesOnRequest: true },
       example: { id: "hook", code: HOOK, bars: 8 },
       exercise: {
         kind: "listen",
         id: "falling-fifths",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen to both loops: the eight chords alone, then the same chords with one long note a bar on top. In loop 2, listen for that top note: how far does it move while the chords travel?",
+          "Follow the roots first. In Loop 2, sing the piano line above the same chords. Does the piano move every time the bass changes?",
         skills: [{ skill: "C08", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Sing the long piano notes. How many different pitches did you need, and where does the same note hold while the bass moves on?",
         items: [
-          { code: CYCLE_ONLY, caption: "Loop 1: eight chords, each root a 5th below the last.", bars: 8 },
+          { code: CYCLE_ONLY, caption: "Loop 1. Follow the bass for eight bars.", bars: 8 },
           { code: HOOK, caption: "Loop 2: the same chords, with one long piano note a bar on top.", bars: 8 },
         ],
       },
@@ -123,10 +125,10 @@ export default defineLesson({
       exercise: {
         kind: "predict",
         id: "the-note-that-stays",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Predict the one note that is both the note making Dm7 minor and the note making G7 lean, then run it. Dm7 is D F A C; G7 is G B D F.",
+          "Which pitch can you hold from the 3rd of Dm7 into the 7th of G7? Build both chords from their roots, then check by ear.",
         skills: [{ skill: "C08", w: 1 }],
         hints: null,
         tests: [],
@@ -134,9 +136,9 @@ export default defineLesson({
         bars: 2,
         mode: "choose",
         choices: [
-          { id: "f", label: "F: the 3rd of Dm7, then the 7th of G7" },
-          { id: "d", label: "D: the root of Dm7, then the 5th of G7" },
-          { id: "c", label: "C: the 7th of Dm7, gone from G7" },
+          { id: "f", label: "F" },
+          { id: "d", label: "D" },
+          { id: "c", label: "C" },
         ],
         correct: ["f"],
       },
@@ -158,7 +160,7 @@ export default defineLesson({
         skills: [{ skill: "C08", w: 1 }],
         feedbackText: {
           "investigate.wrong":
-            "Not quite. Count up each chord from its root: F is the 3rd of Dm7 (D, F) and the 7th of G7 (G, B, D, F). For the move, go from F down to E one key at a time.",
+            "Not quite. Check the chord-tone lens on each bar from its root up to the top note, then count the half steps the top line moves from bar 2 into bar 3.",
         },
         hints: ladder(
           "Over each chord, count from the bass note up to the top note. Which member do you land on?",
@@ -239,7 +241,7 @@ export default defineLesson({
           "harmony.rn-degree":
             "Chord {slot}: {got} does not fit {expChord} here. Count from A, this key's home: A is 1, B is 2, C is 3, D is 4, E is 5.",
           "harmony.rn-case":
-            "Chord {slot}: {got} is close; it is {exp}. E7 has G♯, the raised 7 of harmonic minor, so the triad on 5 is major: a capital V.",
+            "Chord {slot}: {got} is close, but check upper or lower case for this chord. Use lower case for a minor or half-diminished triad, and upper case for a major triad (such as a V7 with the raised 7th of harmonic minor).",
         },
         tests: [
           {
@@ -274,7 +276,13 @@ export default defineLesson({
       title: "Finish the thread",
       minutes: 1.25,
       graded: true,
-      ui: { panels: ROLL, rollLabels: "note", band: DRUMS, initialPanels: ["chords"] },
+      ui: {
+        panels: ROLL,
+        rollLabels: "note",
+        band: DRUMS,
+        initialPanels: ["chords"],
+        guideTonesOnRequest: true,
+      },
       exercise: {
         kind: "code-modify",
         id: "finish-the-thread",
@@ -290,7 +298,7 @@ export default defineLesson({
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         feedbackText: {
           "melody.wrong-degree":
-            "Bar {bar}: you have {got} ({gotSyl}); the thread has {exp} ({expSyl}). Over each chord take its 3rd or its 7th, whichever is nearest the note before.",
+            "Bar {bar}: you have {got} ({gotSyl}), which is not the thread's note here. Over each chord take its 3rd or its 7th, whichever is nearest the note before.",
           "melody.octave":
             "Bar {bar}: the right note in the wrong octave. The thread stays close: from D it moves by a step, not a leap.",
         },
@@ -375,10 +383,10 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "your-line-through-the-cycle",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Write the tune for the first eight bars of your song's bridge: replace the one A a bar on the `mel` line. Start every bar on its chord's 3rd or 7th, then fill the rest of the bar as you like: passing notes, a rhythm, a leap. Let the line fall slowly, the way the thread does.",
+          "Keep the eight chords and the bass roots. Replace the repeated A on `mel:` with a line that sounds the 3rd or 7th on beat 1 of every bar. A note can stay over a change if it fits both chords. Between the landings, try passing notes, a leap or space.",
         skills: [{ skill: "C08", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [8, 8],
@@ -389,13 +397,13 @@ export default defineLesson({
             label: "All eight bars of the `mel` line start on the chord's 3rd or 7th",
             required: true,
             skills: ["C08"],
-            rule: "guide-tones",
-            track: "mel",
-            harmony: "chords",
-            minRatio: 1,
-            at: "bar",
-            // Corrections gate (AS-22): judged against the given cycle, so rewriting it under the tune changes nothing.
-            changes: ["Dm7", "G7", "C^7", "F^7", "Bm7b5", "E7", "Am7", "Am7"],
+            rule: "custom",
+            fn: "solo-on-chart",
+            params: {
+              part: "guides",
+              at: "bar",
+              changes: ["Dm7", "G7", "C^7", "F^7", "Bm7b5", "E7", "Am7", "Am7"],
+            },
           },
           {
             id: "ends-at-home",
@@ -462,6 +470,17 @@ export default defineLesson({
             response: {
               code: loop(CYCLE, mel("<f5 [f5 ~ ~ e5] e5 [e5 ~ ~ d5] d5 [d5 ~ c5 b4] c5 [g5 e5 c5 a4]>")),
             },
+            expect: "pass",
+          },
+          {
+            name: "correct guide pitches with the bridge accompaniment removed",
+            response: { code: loop(CYCLE, mel("<f5 f5 e5 e5 d5 d5 c5 c5>")).replace(/^chords:.*$/m, "") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "hold the shared note across each pair of bars",
+            response: { code: loop(CYCLE, mel("<f5@2 e5@2 d5@2 c5@2>")) },
             expect: "pass",
           },
         ],

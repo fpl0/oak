@@ -16,6 +16,54 @@ test.beforeEach(async ({ page }) => {
 
 const card = (page: Page) => page.getByTestId("progress-tracks");
 
+test("the Oak branch opens the next lesson while its name still focuses the tree", async ({
+  page,
+  request,
+}) => {
+  await seed(request, "J4.L03 next");
+  await page.goto("/oak");
+  const tree = page.getByTestId("oak-branches");
+  await expect(tree.getByRole("link", { name: /J4\.L03/ })).toHaveAttribute("href", "/learn/J4.L03?from=map");
+  await tree.getByRole("button", { name: "Jazz Harmony" }).click();
+  await expect(page.locator("[data-node]:focus")).toHaveCount(1);
+  await page.getByRole("tab", { name: "Course" }).click();
+  const next = page.getByTestId("course-branch").getByRole("link", { name: /J4\.L03/ });
+  await expect(next).toHaveAttribute("href", "/learn/J4.L03?from=map");
+  await next.click();
+  await expect(page).toHaveURL(/\/learn\/J4\.L03\?from=map/);
+});
+
+for (const [id, title] of [
+  ["JC2", "Jazz Blues in F"],
+  ["JC3", "Rhythm-Changes Contrafact"],
+] as const) {
+  test(`the Oak opens the ${id} project brief from Course with a single project code`, async ({
+    page,
+    request,
+  }) => {
+    await seed(request, `${id} open`);
+    await page.goto("/oak");
+    const href = `/capstone/${id}`;
+    const primary = page.getByTestId("open-next");
+    await expect(primary).toHaveAttribute("href", href);
+    await expect(primary).toHaveAccessibleName(`What's next · ${id} · ${title}`);
+    const track = page.getByTestId("oak-branches").locator('[data-track="J"]').getByRole("link");
+    await expect(track).toHaveAttribute("href", href);
+    await expect(track).toHaveText(`Next: ${id} ${title}.`);
+    await page.getByRole("tab", { name: "Course" }).click();
+    const branch = page.locator('[data-testid="course-branch"][data-track="J"]').getByRole("link");
+    await expect(branch).toHaveAttribute("href", href);
+    await expect(branch).toHaveText(`Next: ${id} ${title}.`);
+    await expect(primary).toHaveAttribute("href", href);
+    await page.setViewportSize({ width: 820, height: 760 });
+    await expectNoOverflow(page);
+    await branch.click();
+    await expect(page).toHaveURL(new RegExp(`${href}$`));
+    await expect(page.getByRole("main")).toContainText(title);
+    await expect(page.getByRole("button", { name: /^Start session 1 of / })).toBeVisible();
+  });
+}
+
 test("the jazz track taken before U14.CP: J2.L04 waits for its checkpoint, the track goes on; capstones name their gates", async ({
   page,
   request,
@@ -44,6 +92,7 @@ test("the jazz track taken before U14.CP: J2.L04 waits for its checkpoint, the t
   // The Oak's course view says the same, one line per closed gate.
   await page.goto("/oak?view=course");
   const branch = page.locator('[data-testid="course-branch"][data-track="J"]');
+  await expect(branch.getByRole("link")).toHaveAttribute("href", "/checkpoint/J.CP1");
   await expect(branch.getByTestId("course-branch-waiting").first()).toHaveText(
     /^J2\.L04 Chord-Scales waits/,
     {
@@ -95,6 +144,7 @@ test("the whole course complete: the Oak with all twenty acorns hung, the B-side
   );
   const branches = page.getByTestId("oak-branches").locator("[data-track]");
   await expect(branches).toHaveCount(3);
+  await expect(branches.getByRole("link")).toHaveCount(0);
   for (const text of await branches.allTextContents()) expect(text).toMatch(/All \d+ sessions done\./);
   for (const size of [
     { width: 1440, height: 900 },

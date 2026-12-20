@@ -9,6 +9,7 @@ import type {
   Clock,
   ConversationRecord,
   ConversationStore,
+  NewConversation,
   ProgressPort,
   SettingsPort,
   TutorNotesStore,
@@ -16,7 +17,6 @@ import type {
 } from "./ports.ts";
 import {
   type ConversationKey,
-  type Effort,
   LANES,
   type Lane,
   laneFor,
@@ -99,7 +99,7 @@ export interface OpenConversation {
 export async function openConversation(
   store: ConversationStore,
   key: ConversationKey,
-  init: { effort: Effort; prefixVersion: string },
+  init: Omit<NewConversation, "id" | "key">,
 ): Promise<OpenConversation> {
   let record = await store.find(key);
   if (record === null) {

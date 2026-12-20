@@ -321,7 +321,13 @@ describe("applied chords in every key", () => {
               dominant ? "secondary-dominant" : "applied-leading-tone",
             );
             const elsewhere = keySevenths(key)[0]?.chord;
-            expect(appliedReading(a.chord, key, elsewhere)?.resolves).toBe(false);
+            expect(appliedReading(a.chord, key)?.resolves).toBe(false);
+            if (dominant && target.rn !== "IV") {
+              expect(appliedReading(a.chord, key, elsewhere)?.resolves).toBe(false);
+            } else {
+              // I7 and applied diminished chords require resolution to their target when `next` is given.
+              expect(appliedReading(a.chord, key, elsewhere)).toBeNull();
+            }
           }
           const back = chordOfRoman(a.rn, key);
           expect(back && ourPcs(back)).toEqual(ourPcs(a.chord));

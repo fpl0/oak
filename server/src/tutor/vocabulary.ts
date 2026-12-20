@@ -565,7 +565,7 @@ export function w6VocabularyLines(
   // U15: chromatic degrees, their syllables and where they lean.
   forms.push(
     w.chromaticDegree
-      ? `chromatic degrees by the degree they bend, written [[deg:#4]]${v.solfege ? `, sung ${CHROMATIC_LEANS.map((c) => `${c.degree} ${c.syllable}`).join(", ")}` : ""}; raised notes lean up (#4 to 5), lowered notes lean down (b7 to 6); in n() a raised degree is the step below with # ("3#" is #4) and a lowered one the step with b ("6b" is b7)`
+      ? `chromatic degrees by the degree they bend, written [[deg:#4]]${v.solfege ? `, sung ${CHROMATIC_LEANS.map((c) => `${c.degree} ${c.syllable}`).join(", ")}` : ""}; raised notes lean up (#4 to 5), lowered notes lean down (b7 to 6); in n() both raised and lowered degrees use the 0-based scale step (degree - 1) followed by # or b ("3#" is #4 and "6b" is b7)`
       : "notes outside the key by sound and by the degree they sit next to; chromatic syllables (fi, si, di) only as a preview",
   );
 
@@ -853,7 +853,7 @@ export function w7VocabularyLines(
     );
     pv(
       w.sixthChord || w.susChord,
-      `sixth and sus chords: ${chord("C6", "1-3-5-6")} (1-3-5-6), ${chord("G7sus4", "1-4-5-b7")} (1-4-5-b7)`,
+      `sixth and sus chords: ${chord("C6", "1-3-5-6")} (1-3-5-6), ${chord("G7sus", "1-4-5-b7")} (1-4-5-b7)`,
       "sixth and sus chords",
     );
     pv(
@@ -920,7 +920,7 @@ export function w7VocabularyLines(
     );
     pv(
       w.swingRatio,
-      "swing as a long:short ratio with its amount in code: 3:2 light (.swingBy(0.2, 8)), 2:1 triplet (.swingBy(1/3, 8)), 3:1 hard (.swingBy(0.5, 8)); 16th swing with 16",
+      "swing as a long:short ratio with its amount in code: 3:2 light (.swingBy(0.2, 4)), 2:1 triplet (.swingBy(1/3, 4)), 3:1 hard (.swingBy(0.5, 4)); 16th swing with 8",
       "swing ratios: say 'long-short' and how long",
     );
     forms.push(

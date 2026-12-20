@@ -45,8 +45,11 @@ export function stepRegion(r: LoopRegion, step: RegionStep, loopBars: number): L
 }
 
 /** "bars 1–2", "bar 3". */
-export function regionLabel(r: LoopRegion): string {
-  return r.bars === 1 ? `bar ${r.from + 1}` : `bars ${r.from + 1}–${r.from + r.bars}`;
+export function regionLabel(r: LoopRegion, pickup = false): string {
+  const first = r.from + (pickup ? 0 : 1);
+  if (r.bars === 1) return first === 0 ? "pickup" : `bar ${first}`;
+  if (first === 0) return r.bars === 2 ? "pickup + bar 1" : `pickup + bars 1–${r.bars - 1}`;
+  return `bars ${first}–${first + r.bars - 1}`;
 }
 
 /** Bar position of an ever-growing transport cycle inside a looping region (what the playhead shows). */

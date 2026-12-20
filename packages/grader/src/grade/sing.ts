@@ -32,6 +32,46 @@ export interface SungPatternInput {
 
 const FREE_MODES: ReadonlySet<string> = new Set(["echo", "resolution", "bassline"]);
 
+/** Before the first scale-degree lesson (and on simple pitch matches), use the learner's
+ * measured distance from the note. Keep the assessment and diagnostic codes unchanged.
+ * The signed error already accounts for the exercise's octave and drift policies. */
+export function coachSinging(
+  exercise: SingEx,
+  owner: string,
+  notes: readonly SungNoteLike[],
+  findings: Diagnostic[],
+): Diagnostic[] {
+  const early = /^(?:U0[0-2]\.|U03\.L01\/)/.test(owner);
+  if (!early && (exercise.mode !== "pitch" || exercise.target.from === "degrees")) return findings;
+  const pitchWords = /^(?:U0[01]\.|U02\.L0[12]\/)/.test(owner) ? "plain" : "steps";
+  // A truncated echo may be aligned to a different position. Never give a precise distance
+  // to the wrong note. Likewise for a clipped take or a pitch that would not settle.
+  const uncertain = findings.some((d) => d.id === "sing.clipped" || d.id === "sing.too-short");
+  return findings.map((d) => {
+    if (!d.id.startsWith("sing.")) return d;
+    const i = Number(d.params.i) - 1;
+    const note = notes[i];
+    const unstable = findings.some((f) => f.id === "sing.unstable" && Number(f.params.i) === i + 1);
+    const distance = note?.cents;
+    const reliable =
+      !uncertain &&
+      !unstable &&
+      note?.feedback !== "sing.missed" &&
+      typeof distance === "number" &&
+      Number.isFinite(distance) &&
+      Math.abs(distance) >= 10 &&
+      (exercise.tol.octave === "exact" || Math.abs(distance) < 550);
+    return {
+      ...d,
+      params: {
+        ...d.params,
+        pitchWords,
+        ...(reliable ? { pitchOffset: Math.round(distance) } : {}),
+      },
+    };
+  });
+}
+
 /**
  * Re-reads @oak/pitch's per-note findings as findings about the pattern. Returns the diagnostics to show
  * (pitch's own, with `sing.wrong-note` named as a degree and the trailing `sing.missed` notes folded into
@@ -132,7 +172,7 @@ export function judgeSungPattern(p: SungPatternInput): Diagnostic[] {
     if (told.has(i) || i >= n || x.credit > 0) return;
     if (cut && i > lastSung) return;
     const where = { slot: x.index ?? i };
-    const w = wrongDegree(i, where);
+    const w = x.feedback === "sing.missed" ? null : wrongDegree(i, where);
     if (w) out.push(w);
     else if (x.feedback === "sing.missed" || (x.feedback === null && rawSungMidi(x) === null && lastSung > i))
       out.push(diag("sing.missed", { i: i + 1, exp: name(degrees[i] as Degree) }, where, "coverage"));
@@ -178,7 +218,7 @@ export function judgeSungPattern(p: SungPatternInput): Diagnostic[] {
     const usual =
       [...counts.entries()].sort((a, b) => b[1] - a[1] || Math.abs(a[0]) - Math.abs(b[0]))[0]?.[0] ?? 0;
     shifts.forEach((s, i) => {
-      if (s === null || s === usual || (notes[i]?.credit ?? 0) === 0) return;
+      if (s === null || s === usual || (notes[i]?.credit ?? 0) < 1) return;
       const exp = degrees[i];
       if (exp === undefined || i === 0) return;
       const prevTarget = targets[i - 1];

@@ -12,7 +12,7 @@
 //  - `forgettingCurve` of a never-reviewed card is 0.08, not 0: guarded here.
 //  - `stability` under FSRS-7 is not the 90% interval: use `intervalAt(card, 0.9)`.
 import { DefaultScheduler } from "ts-fsrs";
-import { FSRS_VERSION, FUZZ, type KindSchedule, SCHEDULES, STREAK } from "./constants.ts";
+import { FSRS_VERSION, FUZZ, type KindSchedule, LEECH, SCHEDULES, STREAK } from "./constants.ts";
 import { DAY_MS, dayIndexOf, dayStartInstant } from "./days.ts";
 import { gradeFor } from "./grade.ts";
 import type {
@@ -54,7 +54,8 @@ export async function createSrs(overrides?: {
   timeZone?: string;
   rolloverHour?: number;
 }): Promise<Srs> {
-  const fuzz = overrides?.fuzz ?? FUZZ;
+  const fuzz =
+    overrides?.fuzz !== undefined && Number.isFinite(overrides.fuzz) ? Math.max(0, overrides.fuzz) : FUZZ;
   const timeZone = overrides?.timeZone ?? "UTC";
   const rolloverHour = overrides?.rolloverHour ?? STREAK.rolloverHour;
   const schedules: Record<CardKind, KindSchedule> = {
@@ -98,14 +99,17 @@ export async function createSrs(overrides?: {
         `@oak/srs: card ${c.id} was written by model ${c.model}; the scheduler is ${modelName}. Migrate by replaying its revlog.`,
       );
     }
+    const dueMs = Date.parse(c.dueAt);
+    const lastMs = c.lastReviewAt === null ? Number.NaN : Date.parse(c.lastReviewAt);
     return {
       stability: c.stability,
       stabilityFast: c.stabilityFast,
       difficulty: c.difficulty,
       state: c.state,
       scheduleStatus: c.scheduleStatus,
-      dueAt: new Date(c.dueAt),
-      lastReviewAt: c.lastReviewAt === null ? null : new Date(c.lastReviewAt),
+      dueAt: new Date(Number.isFinite(dueMs) && dueMs > 0 ? dueMs : 1),
+      lastReviewAt:
+        c.lastReviewAt === null || !Number.isFinite(lastMs) || lastMs <= 0 ? null : new Date(lastMs),
       cardId: c.id,
       reps: c.reps,
       lapses: c.lapses,
@@ -113,7 +117,10 @@ export async function createSrs(overrides?: {
       learningStep: c.learningStep,
     } as LibCard;
   };
-  const fromLib = (c: LibCard, base: Pick<Card, "id" | "kind" | "status" | "lastRatings">): Card => ({
+  const fromLib = (
+    c: LibCard,
+    base: Pick<Card, "id" | "kind" | "status" | "lastRatings" | "consecutiveAgain" | "leechCount">,
+  ): Card => ({
     id: base.id,
     kind: base.kind,
     status: base.status,
@@ -130,16 +137,25 @@ export async function createSrs(overrides?: {
     scheduledDays: c.scheduledDays,
     learningStep: c.learningStep,
     lastRatings: [...base.lastRatings],
+    consecutiveAgain: base.consecutiveAgain ?? 0,
+    leechCount: base.leechCount ?? 0,
   });
 
-  const elapsedDays = (c: Card, now: Date): number =>
-    c.lastReviewAt === null ? 0 : Math.max(0, (now.getTime() - new Date(c.lastReviewAt).getTime()) / DAY_MS);
-  const reviewed = (c: Card): boolean => c.lastReviewAt !== null && c.stability > 0;
+  const elapsedDays = (c: Card, now: Date): number => {
+    if (c.lastReviewAt === null) return 0;
+    const dt = (now.getTime() - new Date(c.lastReviewAt).getTime()) / DAY_MS;
+    return Number.isFinite(dt) ? Math.max(0, dt) : 0;
+  };
+  const reviewed = (c: Card): boolean =>
+    c.lastReviewAt !== null &&
+    Number.isFinite(Date.parse(c.lastReviewAt)) &&
+    Number.isFinite(c.stability) &&
+    c.stability > 0;
 
   const retrievability = (card: Card, now: Date): number => {
     if (!reviewed(card)) return 0;
     const r = schedulers[card.kind].model.forgettingCurve(toLib(card), elapsedDays(card, now));
-    return Math.min(1, Math.max(0, r));
+    return Number.isFinite(r) ? Math.min(1, Math.max(0, r)) : 0;
   };
 
   /** Oak's interval policy on top of the model's interval: floor, cap, due-day pick, rollover snap. */
@@ -150,9 +166,18 @@ export async function createSrs(overrides?: {
     opts: ReviewOptions | undefined,
   ): { dueAt: Date; scheduledDays: number } => {
     const k = schedules[card.kind];
-    const min = Math.max(0, opts?.minIntervalDays ?? k.minIntervalDays);
-    const max = Math.max(min, opts?.maxIntervalDays ?? k.maxIntervalDays);
-    const ideal = Math.min(Math.max(modelDays, min), max);
+    const rawMin = opts?.minIntervalDays;
+    const min = Math.min(
+      LIBRARY_MAX_INTERVAL,
+      Math.max(0, rawMin !== undefined && Number.isFinite(rawMin) ? rawMin : k.minIntervalDays),
+    );
+    const rawMax = opts?.maxIntervalDays;
+    const max = Math.min(
+      LIBRARY_MAX_INTERVAL,
+      Math.max(min, rawMax !== undefined && Number.isFinite(rawMax) ? rawMax : k.maxIntervalDays),
+    );
+    const safeModel = Number.isFinite(modelDays) ? modelDays : min;
+    const ideal = Math.min(Math.max(safeModel, min), max);
     // A learning step of minutes keeps its exact instant; it is met in the quick-recall strip or first tomorrow.
     if (ideal <= STEP_MAX_DAYS)
       return { dueAt: new Date(now.getTime() + ideal * DAY_MS), scheduledDays: ideal };
@@ -161,10 +186,10 @@ export async function createSrs(overrides?: {
     const hi = Math.max(lo, Math.min(Math.floor(max), Math.round(ideal + delta)));
     let days = lo;
     if (hi > lo) {
-      const picked = opts?.pickDay
-        ? opts.pickDay(ideal, lo, hi)
-        : lo + Math.floor(hash01(`${card.id}:${card.reps}`) * (hi - lo + 1));
-      days = Math.min(hi, Math.max(lo, Math.round(picked)));
+      const fallback = lo + Math.floor(hash01(`${card.id}:${card.reps}`) * (hi - lo + 1));
+      const picked = opts?.pickDay ? opts.pickDay(ideal, lo, hi) : fallback;
+      const safePicked = Number.isFinite(picked) ? picked : fallback;
+      days = Math.min(hi, Math.max(lo, Math.round(safePicked)));
     }
     const today = dayIndexOf(now, timeZone, rolloverHour);
     return { dueAt: dayStartInstant(today + days, timeZone, rolloverHour), scheduledDays: days };
@@ -182,6 +207,8 @@ export async function createSrs(overrides?: {
     lapses: card.lapses,
     scheduledDays: card.scheduledDays,
     learningStep: card.learningStep,
+    consecutiveAgain: card.consecutiveAgain ?? 0,
+    leechCount: card.leechCount ?? 0,
   });
 
   /**
@@ -191,7 +218,13 @@ export async function createSrs(overrides?: {
    */
   const notBeforeLast = (card: Card, now: Date): Date => {
     const last = card.lastReviewAt === null ? Number.NaN : Date.parse(card.lastReviewAt);
-    return Number.isFinite(last) && last > now.getTime() ? new Date(last) : now;
+    const nowMs = now.getTime();
+    if (!Number.isFinite(nowMs) || nowMs <= 0) {
+      const due = Date.parse(card.dueAt);
+      const fallback = Number.isFinite(last) && last > 0 ? last : Number.isFinite(due) && due > 0 ? due : 1;
+      return new Date(fallback);
+    }
+    return Number.isFinite(last) && last > nowMs ? new Date(last) : now;
   };
 
   const apply = (
@@ -204,12 +237,34 @@ export async function createSrs(overrides?: {
     const now = notBeforeLast(card, at);
     const before = retrievability(card, now);
     const res = schedulers[card.kind].review({ card: toLib(card), grade: rating as LibGrade, now });
+    const prevStreak = card.consecutiveAgain ?? 0;
+    const prevLeeches = card.leechCount ?? 0;
+    const consecutiveAgain = rating === 1 ? prevStreak + 1 : rating >= 3 ? 0 : prevStreak;
     const next = fromLib(res.card, {
       id: card.id,
       kind: card.kind,
       status: card.status,
       lastRatings: [...card.lastRatings, rating].slice(-2),
+      consecutiveAgain,
+      leechCount: prevLeeches,
     });
+    let leechTriggered = false;
+    let leechWarn = false;
+    if (card.kind !== "composite") {
+      const thresh = LEECH[card.kind];
+      const hitStreak =
+        rating === 1 &&
+        consecutiveAgain >= thresh.leechAt &&
+        (prevStreak < thresh.leechAt || (consecutiveAgain - thresh.leechAt) % thresh.leechAt === 0);
+      const hitLapses = rating === 1 && next.lapses > card.lapses && next.lapses >= thresh.lapsesAt;
+      leechTriggered = hitStreak || hitLapses;
+      leechWarn =
+        rating === 1 &&
+        !leechTriggered &&
+        consecutiveAgain >= thresh.warnAt &&
+        consecutiveAgain < thresh.leechAt;
+      if (leechTriggered) next.leechCount = prevLeeches + 1;
+    }
     const modelIntervalDays = next.scheduledDays;
     const sched = schedule(next, modelIntervalDays, now, opts);
     next.dueAt = sched.dueAt.toISOString();
@@ -227,7 +282,7 @@ export async function createSrs(overrides?: {
       scheduledDays: next.scheduledDays,
       prev: snapshot(card),
     };
-    return { card: next, revlog, rating };
+    return { card: next, revlog, rating, leechTriggered, leechWarn };
   };
 
   /** What `rate` records as the outcome when the rating was computed elsewhere. */
@@ -239,8 +294,10 @@ export async function createSrs(overrides?: {
     rolloverHour,
     createCard(kind: CardKind, id: string, now: Date, status: CardStatus = "active"): Card {
       if (!id) throw new Error("@oak/srs: a card needs a stable ID (it seeds the due-day pick)");
-      const lib = schedulers[kind].newCard({ now, cardId: id });
-      return fromLib(lib, { id, kind, status, lastRatings: [] });
+      const ms = now.getTime();
+      const at = Number.isFinite(ms) && ms > 0 ? now : new Date(1);
+      const lib = schedulers[kind].newCard({ now: at, cardId: id });
+      return fromLib(lib, { id, kind, status, lastRatings: [], consecutiveAgain: 0, leechCount: 0 });
     },
     review(card, outcome, now, opts) {
       return apply(card, gradeFor(outcome), outcome, now, opts);
@@ -259,13 +316,16 @@ export async function createSrs(overrides?: {
     },
     retrievability,
     isDue(card, now) {
-      return new Date(card.dueAt).getTime() <= now.getTime();
+      const due = Date.parse(card.dueAt);
+      const at = now.getTime();
+      return Number.isFinite(due) && Number.isFinite(at) && due <= at;
     },
     intervalAt(card, retention) {
       if (!reviewed(card)) return 0;
       if (!(retention > 0 && retention < 1))
         throw new Error(`@oak/srs: retention ${retention} is out of (0, 1)`);
-      return schedulers[card.kind].model.nextInterval(toLib(card), retention);
+      const ivl = schedulers[card.kind].model.nextInterval(toLib(card), retention);
+      return Number.isFinite(ivl) ? Math.max(0, ivl) : 0;
     },
     preview(card, at) {
       const now = notBeforeLast(card, at);

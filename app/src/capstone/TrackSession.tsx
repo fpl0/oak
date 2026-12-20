@@ -10,6 +10,7 @@ import { CheckCircle2 } from "lucide-react";
 import { useState } from "react";
 import { type AnalysisResult, AnalysisStage, analysable, analysisSourceOf } from "../transcribe/index.ts";
 import type { CheckOutcome } from "./engine.ts";
+import { JazzReference } from "./JazzReference.tsx";
 import {
   ClaveCard,
   FormPlanCard,
@@ -27,8 +28,8 @@ import {
   reharmRows,
   sessionStartUnlocks,
 } from "./tracks.ts";
-import type { PieceForm } from "./wave5.ts";
-import { chordsInBarsFound, type PieceRead7, topVoiceFound, voicingRows } from "./wave7.ts";
+import { type PieceForm, pieceFormFromCode } from "./wave5.ts";
+import { chordsInBarsFound, type PieceRead7, voiceLeadingItems, voicingRows } from "./wave7.ts";
 
 export function TrackSessionCards({
   def,
@@ -101,6 +102,7 @@ export function TrackSessionCards({
     const barsRule = rubric.find((r) => r.rule === "bars" && r.min === r.max);
     const totalBars = barsRule?.rule === "bars" && barsRule.min ? barsRule.min : 32;
     const len = Math.round(totalBars / 4);
+    const planForm = form ?? pieceFormFromCode(code, rubric);
     const bridge =
       piece && piece.bars >= len * 3 ? (chordsInBarsFound(piece, [len * 2 + 1, len * 3])[0] ?? null) : null;
     cards.push(
@@ -108,10 +110,19 @@ export function TrackSessionCards({
         key="form"
         pattern="AABA"
         totalBars={totalBars}
-        form={form}
+        heardBars={piece?.bars ?? planForm?.totalBars ?? 0}
+        opening={
+          !!piece &&
+          piece.bars === len &&
+          !planForm?.sections.length &&
+          !!outcome?.result.rubric?.some((r) => r.ruleId === "a-changes" && r.ok)
+        }
+        form={planForm}
         onBars={onBars}
         bridgeChords={bridge?.ok ? bridge.text.replace(/^[^:]+: /, "").replace(/\.$/, "") : null}
-      />,
+      >
+        {def.id === "JC3" && !songLoading && !songMelody?.length && <JazzReference />}
+      </FormPlanCard>,
     );
   }
 
@@ -137,9 +148,8 @@ export function TrackSessionCards({
     if (!song)
       cards.push(
         <p key="no-song" className="text-sm text-text-2" data-testid="jc4-no-song">
-          Oak's renditions of Georgia on My Mind and Body and Soul are still being written and checked against
-          their 1930 sources. Until one is ready there is no melody to keep and no chart to analyse; nothing
-          else waits on it.
+          This chart couldn’t open. Choose a song with a verified melody, such as Georgia on My Mind. You’ll
+          use the same melody to compare your new chords with the original harmony.
         </p>,
       );
     else if (sessionIndex === 0 && sessionId !== null)
@@ -170,7 +180,7 @@ export function TrackSessionCards({
             key="voices"
             title="Voice-leading"
             testId="voice-leading-card"
-            items={[...topVoiceFound(piece, "@chords", 2, 0.8), ...voicingRows(piece, "@chords")].slice(0, 5)}
+            items={voiceLeadingItems(piece)}
             onBars={onBars}
           />,
         );

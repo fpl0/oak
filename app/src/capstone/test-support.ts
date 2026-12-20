@@ -6,7 +6,9 @@ import { capstones } from "../../../content/capstones.ts";
 import { courseGraph } from "../../../content/index.ts";
 import { unlockedAt } from "../../../content/lib/course.ts";
 import { toolbox } from "../../../content/toolbox.ts";
+import { atEditorTempo } from "../lib/meter.ts";
 import { MAX_CAPSTONE_BARS, pieceAnalysis, pieceBars, truncate } from "./piece.ts";
+import { capstoneBpm } from "./sessions.ts";
 
 let realm: Promise<unknown> | null = null;
 export function ensureRealm(): Promise<unknown> {
@@ -56,7 +58,7 @@ export async function gradePiece(
       mode: "capstone",
       key: key ?? c.key ?? { tonic: "C", mode: "major" },
       meter: c.meter,
-      bpm: 100,
+      bpm: capstoneBpm(c),
       ...(c.swing ? { swing: c.swing } : {}),
       params: {},
       attemptNo: 1,
@@ -89,7 +91,7 @@ export async function analysePiece(id: string, code: string) {
     meter: c.meter,
   });
   if (!ev.ok) throw new Error(`does not evaluate: ${ev.error.message}`);
-  const full = grader.normalize(ev, { meter: c.meter });
+  const full = grader.normalize(atEditorTempo(ev, c.meter, capstoneBpm(c)), { meter: c.meter });
   const bars = pieceBars(code, full.all);
   const n = truncate(full, bars);
   return { n, bars, analysis: pieceAnalysis(n, { code, meter: c.meter, key: c.key ?? null, bars }) };

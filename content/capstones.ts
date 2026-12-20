@@ -54,14 +54,19 @@ const custom = (fn: string, params?: Record<string, unknown>): Body =>
 // is a suggestion: `required: false` and no skills, so an unticked line never becomes mastery evidence and never
 // blocks a pass. Labels are the book's moves in plain words.
 const ENDING_LABEL = "It ends on purpose";
-/** The ending as a suggestion (C6, C7, JC1–JC4, RC1, RC2). */
+/** The ending as a suggestion (C6, JC1–JC4, RC1, RC2). */
 const optEnding = (): RubricRule => opt("ending", ENDING_LABEL, [], custom("ends-on-purpose"));
 /**
  * Fuzzy Boundaries, Unique Events and Dramatic Arc as suggestions, on the capstones from C3 on whose brief is written
  * in `arrange()` sections (C3, C4, C7, CF-A, JC3): without sections the W0 rules can only say "needs sections".
  */
 const sectionSuggestions = (): RubricRule[] => [
-  opt("seam", "At one seam, some parts change before or after the others", [], custom("staggered-boundary")),
+  opt(
+    "seam",
+    "At one seam, some parts change before or after the others",
+    [],
+    custom("staggered-boundary", { wholeBars: true }),
+  ),
   opt("once", "Something happens once and never again", [], custom("unique-event")),
   opt("arc", "It builds to its fullest section and thins after it", [], custom("arc")),
 ];
@@ -112,6 +117,7 @@ interface ComposeSpec {
   canDo: CanDoId[];
   album?: string;
   minDurationSec?: number;
+  soundingNotes?: boolean;
   hints: HintLadder;
   /** Graded by content CI (`bun run content:check <id>`): ≥ 2 passing pieces, ≥ 2 failing ones, the starter. */
   tests?: TestCase[];
@@ -144,6 +150,7 @@ function compose(c: ComposeSpec): CapstoneDef {
     code: { starter: c.starter },
     rubric: c.rubric,
     ...(c.minDurationSec ? { minDurationSec: c.minDurationSec } : {}),
+    ...(c.soundingNotes ? { soundingNotes: true } : {}),
     album: { slot: c.album ?? c.id },
     review: { tutor: "offer" },
   };
@@ -175,6 +182,7 @@ function compose(c: ComposeSpec): CapstoneDef {
 
 interface TranscribeSpec {
   id: CapstoneId;
+  version?: number;
   title: string;
   objective: string;
   opensAfter: GateSpec;
@@ -195,7 +203,7 @@ function transcribe(t: TranscribeSpec): CapstoneDef {
     opensAfter: t.opensAfter,
     ...(t.inGymSlots ? { inGymSlots: true } : {}),
     kind: "transcribe",
-    version: 1,
+    version: t.version ?? 1,
     meter: t.meter,
     song: t.song,
     sessionDefs: S(
@@ -248,6 +256,7 @@ export const TRANSCRIBE_PASS = {
  * `anyOf` (AUTHORING §18).
  */
 export const CUSTOM_RUBRIC_FNS = {
+  "arrangement-goal": "chords, bass and a moving tune in both the first verse and first chorus",
   "hats-grid": "the hi-hat line sits on an 8th or 16th grid",
   "fill-last-bar": "the last bar's drum onsets differ from bar 1",
   // Wave 7 Foundation: the track capstones' custom rules are the planned ones of `TRACK_CUSTOM_RULES`
@@ -273,7 +282,7 @@ export const CUSTOM_RUBRIC_FNS = {
   // Corrections gate (AS-32): C0's fill. The corrections pass's effect check, with `last: true` (the loop's last bar
   // differs from the bar before it), stands for §6.6's `fill-last-bar`.
   "bars-differ":
-    "the loop has `min` different bars; with `last`, its last bar differs from the one before it",
+    "a loop varies across bars. With `last`, the closing drum bar adds or moves a hit. With `pair`, two neighbouring bars of tune each have a note and differ in pitch, timing or duration.",
   // Oak 2.0 W4 F1 (contracts §6.6): the W0 form rules (packages/grader/src/rubric/oak2-form.ts), required on CF-A
   // (`ends-on-purpose`) and otherwise optional book suggestions with no skills.
   "ends-on-purpose":
@@ -314,14 +323,17 @@ const C2_TEMPLATE = [
   "setcpm(96/4)",
   "",
   "// Bars 1–4 loop; bars 5–6 are its first two chords again; bars 7–8 land on I.",
-  'drums: s("bd ~ sd ~, hh*8")',
+  'drums: s("bd ~ sd ~")',
+  'hats: s("hh*8").gain(.55)',
   'bass: n("<0 4 5 3 0 4 ⟪~ ~⟫>").scale("C2:major").s("ebass").lpf(600)',
-  'chords: chord("<C G Am F C G ⟪~ ~⟫>").voicing().s("piano")',
+  'chords: chord("<C G Am F C G ⟪~ ~⟫>").dict("triads").anchor("c4").mode("below").voicing().s("piano").gain(.55)',
 ].join("\n");
 
 interface C2Parts {
   bpm?: number;
   drums?: string;
+  hats?: string;
+  hatGain?: string;
   /** Chord symbols, one a bar (`chord("<…>").voicing()`). */
   chords?: string;
   /** A whole `chords:` line in place of the symbols (hand-stacked sevenths). */
@@ -340,10 +352,11 @@ const c2Song = (o: C2Parts = {}): string =>
   [
     `setcpm(${o.bpm ?? 96}/4)`,
     "",
-    `drums: s("${o.drums ?? "bd ~ sd ~, hh*8"}")`,
+    `drums: s("${o.drums ?? "bd ~ sd ~"}")`,
+    `hats: s("${o.hats ?? "hh*8"}").gain(${o.hatGain ?? ".55"})`,
     `bass: n("${o.bass ?? "<0 4 5 3 0 4 4 0>"}").scale("C2:major")${o.bassTail ?? ""}.s("${o.bassSound ?? "ebass"}").lpf(600)`,
     o.chordsLine ??
-      `chords: chord("${o.chords ?? "<C G Am F C G G C>"}").voicing().s("${o.chordSound ?? "piano"}")`,
+      `chords: chord("${o.chords ?? "<C G Am F C G G C>"}").dict("triads").anchor("c4").mode("below").voicing().s("${o.chordSound ?? "piano"}").gain(.55)`,
     ...(o.mel === null
       ? []
       : [`mel: n("${o.mel ?? C2_TUNE}").scale("C4:major").s("${o.melSound ?? "piano"}")`]),
@@ -362,7 +375,7 @@ const C2_TUNE = "<[0 2 4 2] [4 6 8 6] [5 7 9 7] [3 5 7 5] [0 2 4 2] [4 6 8 6] [8
  */
 const C2_INDIE_TUNE = "<[9 7 5 7] [7 5 3 5] [4 2 0 2] [8 6 4 6] [9 7 5 7] [7 5 3 5] [7 5 3 ~] [0 ~ ~ ~]>";
 /** The minimal piece: two notes a bar, both chord notes, the first two bars coming back as bars 5–6. */
-const C2_MINIMAL_TUNE = "<[0 ~ 2 ~] [1 ~ 4 ~] [0 ~ 2 ~] [0 ~ 3 ~] [0 ~ 2 ~] [1 ~ 4 ~] [1 ~ 4 ~] [0 ~ ~ ~]>";
+const C2_MINIMAL_TUNE = "<[0 ~ 2 ~] [1 ~ 4 ~] [0 ~ 2 ~] [3 ~ 5 ~] [0 ~ 2 ~] [1 ~ 4 ~] [1 ~ 4 ~] [0 ~ ~ ~]>";
 
 // --- X1 Folk Transcription --------------------------------------------------------------------------
 
@@ -374,8 +387,17 @@ const C2_MINIMAL_TUNE = "<[0 ~ 2 ~] [1 ~ 4 ~] [0 ~ 2 ~] [0 ~ 3 ~] [0 ~ 2 ~] [1 ~
 export const X1_MELODY: Matcher = {
   m: "all",
   of: [
-    { m: "melody", pitch: "key-relative", wPitch: 0.8, wRhythm: 0.2, rhythmTol: [1, 16], track: "mel" },
-    { m: "rhythm", tol: [1, 16], durations: false, perRole: false, displacementCredit: 0.5, tracks: ["mel"] },
+    {
+      m: "melody",
+      pitch: "key-relative",
+      wPitch: 0.8,
+      wRhythm: 0.2,
+      rhythmTol: [1, 16],
+      track: "mel",
+      lineRegister: true,
+      durations: true,
+    },
+    { m: "rhythm", tol: [1, 16], durations: true, perRole: false, displacementCredit: 0.5, tracks: ["mel"] },
   ],
 };
 /**
@@ -447,8 +469,8 @@ const C3_TEMPLATE = sectioned(
     'const kickChorus = s("⟪bd ~ bd ~⟫")',
     'const hatsVerse = s("hh*8").gain(.4)',
     'const hatsChorus = s("⟪hh*8⟫").gain(.4)',
-    'const chordsVerse = chord("<C Am F G>").voicing()',
-    'const chordsChorus = chord("<F G C C>").voicing()',
+    'const chordsVerse = chord("<C Am F G>").dict("triads").anchor("c4").mode("below").voicing()',
+    'const chordsChorus = chord("<F G C C>").dict("triads").anchor("d4").mode("below").voicing()',
     'const bassVerse = n("<0 5 3 4>").struct("⟪x*8⟫").scale("C2:major")',
     'const bassChorus = n("<3 4 0 0>").struct("⟪x*8⟫").scale("C2:major")',
   ],
@@ -456,7 +478,7 @@ const C3_TEMPLATE = sectioned(
     `kick: ${arr("kick", VC)}`,
     'snare: s("~ sd ~ sd")',
     `hats: ${arr("hats", VC)}`,
-    `chords: ${arr("chords", VC)}.s("piano")`,
+    `chords: ${arr("chords", VC)}.s("piano").gain(.55)`,
     `bass: ${arr("bass", VC)}.s("ebass").lpf(600)`,
   ],
 );
@@ -485,8 +507,8 @@ const C3_CONSTS: Record<string, string> = {
   kickChorus: 's("bd").struct(push)',
   hatsVerse: 's("hh*8").gain(.4)',
   hatsChorus: 's("[hh hh hh oh]*2").gain(.5)',
-  chordsVerse: 'chord("<C Am F G>").voicing()',
-  chordsChorus: 'chord("<F G C C>").voicing()',
+  chordsVerse: 'chord("<C Am F G>").dict("triads").anchor("c4").mode("below").voicing()',
+  chordsChorus: 'chord("<F G C C>").dict("triads").anchor("d4").mode("below").voicing()',
   bassVerse: 'n("<0 5 3 4>").struct(groove).scale("C2:major")',
   bassChorus: 'n("<3 4 0 0>").struct(push).scale("C2:major")',
   melVerse: 'n("<[2 ~ 4 2] [0 ~ 2 ~] [3 ~ 5 3] [1 ~ ~ ~]>").scale("C4:major")',
@@ -501,7 +523,7 @@ const c3Song = (o: C3Parts = {}): string => {
     kick: `kick: ${arr("kick", plan)}${bank}`,
     snare: `snare: s("~ sd ~ sd")${bank}`,
     hats: `hats: ${arr("hats", plan)}${bank}`,
-    chords: `chords: ${arr("chords", plan)}.s("${s.chords}")`,
+    chords: `chords: ${arr("chords", plan)}.s("${s.chords}").gain(.55)`,
     bass: `bass: ${arr("bass", plan)}.s("${s.bass}").lpf(600)`,
     mel: `mel: ${arr("mel", plan)}.s("${s.mel}")`,
   };
@@ -532,15 +554,15 @@ const C4_TEMPLATE = sectioned(
     'const kickVerse = s("bd ~ ~ ~")',
     'const snareVerse = s("~ ~ sd ~")',
     'const hatsVerse = s("hh*4").gain(.4)',
-    'const chordsVerse = chord("<Am F C G>").voicing()',
+    'const chordsVerse = chord("<Am F C G>").dict("triads").anchor("d4").mode("below").voicing()',
     'const bassVerse = n("<0 5 2 6>").scale("A1:minor")',
-    'const melVerse = n("⟪0 ~ 0 ~⟫").scale("A3:minor")',
+    'const melVerse = n("⟪0 ~ 0 ~⟫").scale("A4:minor")',
   ],
   [
     `kick: ${arr("kick", [[8, "Verse"]])}`,
     `snare: ${arr("snare", [[8, "Verse"]])}`,
     `hats: ${arr("hats", [[8, "Verse"]])}`,
-    `chords: ${arr("chords", [[8, "Verse"]])}.s("piano")`,
+    `chords: ${arr("chords", [[8, "Verse"]])}.s("piano").gain(.55)`,
     `bass: ${arr("bass", [[8, "Verse"]])}.s("ebass").lpf(600)`,
     `mel: ${arr("mel", [[8, "Verse"]])}.s("piano")`,
   ],
@@ -557,12 +579,12 @@ const C4_CONSTS: Record<string, string> = {
   snareChorus: 's("~ sd ~ sd")',
   hatsVerse: 's("hh*4").gain(.4)',
   hatsChorus: 's("hh*8").gain(.45)',
-  chordsVerse: 'chord("<Am F C G>").voicing()',
-  chordsChorus: 'chord("<Dm G E Am>").voicing()',
+  chordsVerse: 'chord("<Am F C G>").dict("triads").anchor("d4").mode("below").voicing()',
+  chordsChorus: 'chord("<Dm G E Am>").dict("triads").anchor("d4").mode("below").voicing()',
   bassVerse: 'n("<0 5 2 6>").scale("A1:minor")',
   bassChorus: 'n("<3 6 4 0>").scale("A1:minor")',
-  melVerse: 'n("<[4 ~ 2 ~] [5 ~ 7 ~] [4 ~ 2 ~] [1 ~ ~ ~]>").scale("A3:minor")',
-  melChorus: 'n("<[3 5 7 5] [6 8 10 8] [8 ~ 4 ~] [7 ~ ~ ~]>").scale("A3:minor")',
+  melVerse: 'n("<[4 ~ 2 ~] [5 ~ 7 ~] [4 ~ 2 ~] [1 ~ ~ ~]>").scale("A4:minor")',
+  melChorus: 'n("<[3 5 7 5] [6 8 10 8] [8 ~ 4 ~] [7 ~ ~ ~]>").scale("A4:minor")',
 };
 interface C4Parts {
   bpm?: number;
@@ -581,7 +603,7 @@ const c4Song = (o: C4Parts = {}): string => {
     kick: `kick: ${arr("kick", plan)}${bank}`,
     snare: `snare: ${arr("snare", plan)}${bank}`,
     hats: `hats: ${arr("hats", plan)}${bank}`,
-    chords: `chords: ${arr("chords", plan)}.s("${s.chords}")`,
+    chords: `chords: ${arr("chords", plan)}.s("${s.chords}").gain(.55)`,
     bass: `bass: ${arr("bass", plan)}.s("${s.bass}").lpf(600)`,
     mel: `mel: ${arr("mel", plan)}.s("${s.mel}")${s.melTail ?? ""}`,
   };
@@ -611,8 +633,8 @@ const C5_TEMPLATE = [
   'kick: s("bd ~ bd ~")',
   'snare: s("~ sd ~ sd")',
   'hats: s("⟪hh*8⟫").gain(.5)',
-  'chords: chord(changes).voicing().s("piano")',
-  'mel: n("⟪0 ~ ~ ~⟫").scale("C4:blues").s("piano")',
+  'chords: chord(changes).anchor("a4").mode("below").voicing().s("piano").gain(.55)',
+  'mel: n("⟪4 ~ ~ ~⟫").scale("C5:blues").s("piano")',
 ].join("\n");
 
 /** The twelve bars, one chord a bar: the standard form and the quick change (IV in bar 2). */
@@ -623,22 +645,22 @@ const BLUES_QUICK = BLUES_STANDARD.map((c, i) => (i === 1 ? "F7" : c));
  * the ♭7 (on C7: C E♭ E G, G B♭). Over C7 the E♭ is the key's ♭3; over F7 the riff's ♭7 is E♭ again.
  */
 const RIFF: Record<string, string> = {
-  C7: "[c4 eb4 e4 g4 ~ g4 bb4 ~]",
-  F7: "[f4 ab4 a4 c5 ~ c5 eb5 ~]",
-  G7: "[g4 bb4 b4 d5 ~ d5 f5 ~]",
+  C7: "[c5 eb5 e5 g5 ~ g5 bb5 ~]",
+  F7: "[f5 ab5 a5 c6 ~ c6 eb6 ~]",
+  G7: "[g5 bb5 b5 d6 ~ d6 f6 ~]",
 };
 /** The answer of chorus 2 (bar 3 of each line, always over C7): down the blues scale G F E♭ C. */
-const ANSWER = "[g4 ~ f4 ~ eb4 ~ c4 ~]";
+const ANSWER = "[g5 ~ f5 ~ eb5 ~ c5 ~]";
 /** Bar 4 of each line lands; bar 12 walks up the V chord, G B D F, back to the top. */
-const LAND = "[c4 ~ ~ ~ ~ ~ ~ ~]";
-const TURN = "[g3 ~ b3 ~ d4 ~ f4 ~]";
+const LAND = "[c5 ~ ~ ~ ~ ~ ~ ~]";
+const TURN = "[g4 ~ b4 ~ d5 ~ f5 ~]";
 /** Chorus 1: the riff on every bar. Chorus 2: call (bars 1–2 of each line), answer (bar 3), land or turn (bar 4). */
 const riffChorus = (bars: readonly string[], riff = RIFF): string =>
   `<${bars.map((c) => riff[c] ?? riff.C7).join(" ")}>`;
 const answerChorus = (bars: readonly string[], riff = RIFF, answer = ANSWER): string =>
   `<${bars.map((c, i) => (i % 4 < 2 ? (riff[c] ?? riff.C7) : i % 4 === 2 ? answer : i === 11 ? TURN : LAND)).join(" ")}>`;
 /** A boogie bass on quarters (root, 3rd, 5th, 6th of each chord): quarter notes are left alone by the swing. */
-const BOOGIE: Record<string, string> = { C7: "[c2 e2 g2 a2]", F7: "[f2 a2 c3 d3]", G7: "[g2 b2 d3 e3]" };
+const BOOGIE: Record<string, string> = { C7: "[c2 e2 g2 a2]", F7: "[f2 a2 c3 d3]", G7: "[g1 b1 d2 e2]" };
 
 interface C5Parts {
   bpm?: number;
@@ -677,7 +699,7 @@ const c5Song = (o: C5Parts = {}): string => {
     `kick: s("bd ~ bd ~")${bank}`,
     `snare: s("~ sd ~ sd")${bank}`,
     o.hats ?? `hats: s("hh*8")${bank}.swingBy(1/3, 4).gain(.5)`,
-    `chords: chord(changes).voicing().s("${s.chords}")`,
+    `chords: chord(changes).anchor("a4").mode("below").voicing().s("${s.chords}").gain(.55)`,
     ...(o.bass === null
       ? []
       : [o.bass ?? `bass: note("<${bars.map((c) => BOOGIE[c] ?? BOOGIE.C7).join(" ")}>").s("${s.bass}")`]),
@@ -697,7 +719,7 @@ const C6_TEMPLATE = [
   "setcpm(100/4)",
   "",
   "// G Mixolydian: G major with F natural, the ♭7",
-  'chords: chord("<G F>").voicing().struct("x ~ ~ x ~ ~ x ~").s("piano")',
+  'chords: chord("<G F>").anchor("g4").mode("below").voicing().struct("x ~ ~ x ~ ~ x ~").s("piano").gain(.55)',
   'mel: n("⟪0 2 4 6⟫").scale("G4:mixolydian").s("piano")',
   'kick: s("bd ~ bd ~")',
   'snare: s("~ sd ~ sd")',
@@ -759,13 +781,15 @@ const c6Song = (o: C6Parts = {}): string => {
   const bank = s.bank ? `.bank("${s.bank}")` : "";
   const fx = s.fx ?? "";
   const consts: Lines = { ...C6_CONSTS, ...o.consts };
+  const chordsStr = o.chords ?? "<G F C G>";
+  const chordsDict = chordsStr.includes("7") ? "lefthand" : "triads";
   const tracks: Lines = {
     kick: `kick: ${arr("kick", plan)}${bank}`,
     snare: `snare: s("~ sd ~ sd")${bank}`,
     hats: `hats: s("hh*8")${bank}.gain(.5)`,
-    chords: `chords: chord("${o.chords ?? "<G F C G>"}").voicing()${o.chordsTail ?? ""}.s("${s.chords}")${fx}`,
+    chords: `chords: chord("${chordsStr}").dict("${chordsDict}").anchor("d4").mode("below").voicing()${o.chordsTail ?? ""}.s("${s.chords}").gain(.55)${fx}`,
     bass: `bass: n("${o.bass ?? "<[0 ~ 0 ~] [6 ~ 6 ~] [3 ~ 3 ~] [0 ~ 4 6]>"}").scale("${home}${o.bassOctave ?? 1}:${mode}").s("${s.bass}")${s.bass === "ebass" ? ".lpf(700)" : ""}`,
-    gtr: `gtr: ${arrIn("gtr", plan, ["Vamp"])}.scale("${home}3:${mode}").s("${s.gtr}")${fx}`,
+    gtr: `gtr: ${arrIn("gtr", plan, ["Vamp"])}.scale("${home}4:${mode}").s("${s.gtr}")${fx}`,
     mel: `mel: ${arrIn("mel", plan, ["Tune"])}.scale("${home}4:${mode}").s("${s.mel}")${fx}`,
     ...o.tracks,
   };
@@ -784,7 +808,7 @@ const C6_DORIAN: C6Parts = {
   home: "D",
   mode: "dorian",
   chords: "<Dm7 G7>",
-  bass: "<[0 ~ 4 ~] [3 ~ 5 ~]>",
+  bass: "<[0 ~ -3 ~] [-4 ~ -2 ~]>",
   bassOctave: 2,
   consts: {
     kickVamp: 's("bd ~ ~ ~")',
@@ -822,8 +846,8 @@ const C7_TEMPLATE = sectioned(
     'const kickChorus = s("bd ~ bd [~ bd]")',
     'const hatsVerse = s("hh*8").gain(.4)',
     'const hatsChorus = s("[hh hh hh oh]*2").gain(.5)',
-    "const chordsVerse = chord(changesVerse).voicing()",
-    "const chordsChorus = chord(changesChorus).voicing()",
+    'const chordsVerse = chord(changesVerse).dict("triads").anchor("e4").mode("below").voicing()',
+    'const chordsChorus = chord(changesChorus).dict("triads").anchor("e4").mode("below").voicing()',
     "const bassVerse = chord(changesVerse).rootNotes(2)",
     "const bassChorus = chord(changesChorus).rootNotes(2)",
   ],
@@ -831,7 +855,7 @@ const C7_TEMPLATE = sectioned(
     `kick: ${arr("kick", VC)}`,
     'snare: s("~ sd ~ sd")',
     `hats: ${arr("hats", VC)}`,
-    `chords: ${arr("chords", VC)}.s("piano")`,
+    `chords: ${arr("chords", VC)}.s("piano").gain(.55)`,
     `bass: ${arr("bass", VC)}.s("ebass").lpf(700)`,
   ],
 );
@@ -867,38 +891,60 @@ interface C7Parts {
 const C7_VERSE = "<C Am F G C A7 Dm G>";
 const C7_CHORUS = "<F G C Am F Ab Bb C>";
 const C7_CHORUS2 = "<G A D Bm G Bb C D>";
-const C7_MEL_VERSE = "<[2 ~ 2 1] [0 ~ ~ ~] [3 ~ 3 2] [1 ~ ~ ~] [2 ~ 2 1] [0# ~ ~ ~] [3 ~ 3 2] [1 ~ ~ ~]>";
-const C7_MEL_CHORUS = "<[5 ~ 5 7] [6 ~ 4 ~] [7 ~ 7 9] [7 ~ 5 ~] [5 ~ 5 7] [7 ~ ~ ~] [8 ~ ~ ~] [9 ~ ~ ~]>";
+const C7_MEL_VERSE =
+  "<[-3 ~ -3 -2] [-2 ~ ~ ~] [-2 ~ -2 0] [-3 ~ ~ ~] [-3 ~ -3 -2] [0# ~ ~ ~] [1 ~ 1 -2] [-1 ~ ~ ~]>";
+const C7_MEL_CHORUS =
+  "<[-2 ~ -2 0] [-1 ~ -3 ~] [0 ~ 0 2] [0 ~ -2 ~] [-2 ~ -2 0] [0 ~ ~ ~] [1 ~ ~ ~] [2 ~ ~ ~]>";
+/** Map chord symbols in `<…>` to bass root notes in `[E1..Eb2]` so the bass stays clear of the chord voicings. */
+const c7BassRoots = (changes: string): string => {
+  const roots = changes
+    .replace(/[<>]/g, "")
+    .trim()
+    .split(/\s+/)
+    .map((c) => {
+      const m = /^([A-G])([#b]?)/.exec(c);
+      if (!m) return "~";
+      const pc = `${(m[1] as string).toLowerCase()}${m[2] ?? ""}`;
+      const oct = ["c", "c#", "db", "d", "d#", "eb"].includes(pc) ? 2 : 1;
+      return `${pc}${oct}`;
+    });
+  return `note("<${roots.join(" ")}>")`;
+};
 const c7Song = (o: C7Parts = {}): string => {
   const plan = o.plan ?? C7_PLAN;
   const s = { chords: "piano", bass: "ebass", mel: "piano", ...o.sounds };
   const bank = s.bank ? `.bank("${s.bank}")` : "";
   const fx = s.fx ?? "";
   const lifted = plan.some(([, sec]) => sec === "Chorus2");
+  const verse = o.verse ?? C7_VERSE;
+  const chorus = o.chorus ?? C7_CHORUS;
+  const chorus2 = o.chorus2 ?? C7_CHORUS2;
   const consts: Lines = {
-    changesVerse: `"${o.verse ?? C7_VERSE}"`,
-    changesChorus: `"${o.chorus ?? C7_CHORUS}"`,
-    ...(lifted ? { changesChorus2: `"${o.chorus2 ?? C7_CHORUS2}"` } : {}),
+    changesVerse: `"${verse}"`,
+    changesChorus: `"${chorus}"`,
+    ...(lifted ? { changesChorus2: `"${chorus2}"` } : {}),
     kickVerse: 's("bd ~ bd ~")',
     kickChorus: 's("bd ~ bd [~ bd]")',
     hatsVerse: 's("hh*8").gain(.4)',
     hatsChorus: 's("[hh hh hh oh]*2").gain(.5)',
-    chordsVerse: "chord(changesVerse).voicing()",
-    chordsChorus: "chord(changesChorus).voicing()",
-    ...(lifted ? { chordsChorus2: "chord(changesChorus2).voicing()" } : {}),
-    bassVerse: "chord(changesVerse).rootNotes(2)",
-    bassChorus: "chord(changesChorus).rootNotes(2)",
-    ...(lifted ? { bassChorus2: "chord(changesChorus2).rootNotes(2)" } : {}),
+    chordsVerse: 'chord(changesVerse).anchor("g4").mode("below").voicing()',
+    chordsChorus: 'chord(changesChorus).dict("triads").anchor("e4").mode("below").voicing()',
+    ...(lifted
+      ? { chordsChorus2: 'chord(changesChorus2).dict("triads").anchor("e4").mode("below").voicing()' }
+      : {}),
+    bassVerse: c7BassRoots(verse),
+    bassChorus: c7BassRoots(chorus),
+    ...(lifted ? { bassChorus2: c7BassRoots(chorus2) } : {}),
     melVerse: `n("${o.melVerse ?? C7_MEL_VERSE}")`,
     melChorus: `n("${o.melChorus ?? C7_MEL_CHORUS}")`,
     ...o.consts,
   };
-  const keyPlan = o.keyPlan === undefined ? '"<C4:major!32 D4:major!8>"' : o.keyPlan;
+  const keyPlan = o.keyPlan === undefined ? '"<C5:major!32 D5:major!8>"' : o.keyPlan;
   const tracks: Lines = {
     kick: `kick: ${arr("kick", unlifted(plan))}${bank}`,
     snare: `snare: s("~ sd ~ sd")${bank}`,
     hats: `hats: ${arr("hats", unlifted(plan))}${bank}`,
-    chords: `chords: ${arr("chords", plan)}.s("${s.chords}")${fx}`,
+    chords: `chords: ${arr("chords", plan)}.s("${s.chords}").gain(.55)${fx}`,
     bass: `bass: ${arr("bass", plan)}.s("${s.bass}")${s.bass === "ebass" ? ".lpf(700)" : ""}`,
     mel: `mel: ${arr("mel", unlifted(plan))}${keyPlan === null ? "" : `.scale(${keyPlan})`}.s("${s.mel}")${fx}`,
     ...o.tracks,
@@ -913,18 +959,20 @@ const c7Song = (o: C7Parts = {}): string => {
 // --- X2 Blues Transcription -------------------------------------------------------------------------------
 
 /**
- * X2's bass (contracts §6.6 X2, ≥ 0.90): the ladder's L3 bass matcher, the bass line by its notes and rhythm,
- * octave-free, on the bass role.
+ * X2's bass (contracts §6.6 X2, ≥ 0.90): the bass line by its notes, direction and written lengths.
+ * A uniform octave shift is allowed across the whole line.
  */
 export const X2_BASS: Matcher = {
   m: "melody",
   pitch: "octave-free",
+  lineRegister: true,
+  durations: true,
   wPitch: 0.7,
   wRhythm: 0.3,
   rhythmTol: [1, 16],
   track: "@bass",
 };
-/** X2's changes (≥ 0.85): each chord by numeral on the triad core, so I7 counts as I; one chord a bar given. */
+/** X2's changes (≥ 0.85): match each numeral and its seventh quality, with the harmonic rhythm given. */
 export const X2_CHANGES: Matcher = {
   m: "harmony",
   level: "rn",
@@ -1062,12 +1110,14 @@ const CF_A_TEMPLATE = [
   'const hatsBridge = s("hh*4").gain(.4)',
   'const bassVerse = n("<0 5 3 4>").struct("x*4")',
   'const bassChorus = n("<3 4 0 0>").struct("x*4")',
+  "// In C, the first two 5s play A. If you change Am to Fm, listen for A against the chord's Ab.",
+  "// Try 5b (Ab) or 3 (F) instead. Which bass makes the bridge feel right to you?",
   'const bassBridge = n("<5 5 3 3 1 1 4 4>").struct("x ~ x ~")',
-  'const chordsIntro = chord("<C Am>").voicing()',
-  'const chordsVerse = chord("<C Am F G>").voicing()',
-  'const chordsChorus = chord("<F G C C>").voicing()',
-  'const chordsBridge = chord("⟪<Am Am F F Dm Dm G G>⟫").voicing()',
-  'const chordsOutro = chord("<F G C C>").voicing()',
+  'const chordsIntro = chord("<C Am>").dict("triads").anchor("e4").mode("below").voicing()',
+  'const chordsVerse = chord("<C Am F G>").dict("triads").anchor("e4").mode("below").voicing()',
+  'const chordsChorus = chord("<F G C C>").dict("triads").anchor("e4").mode("below").voicing()',
+  'const chordsBridge = chord("⟪<Am Am F F Dm Dm G G>⟫").dict("triads").anchor("e4").mode("below").voicing()',
+  'const chordsOutro = chord("<F G C C>").dict("triads").anchor("e4").mode("below").voicing()',
   "",
   "kick: arrange([4, silence], [8, kickVerse], [8, kickChorus], [8, kickVerse], [8, kickChorus], [8, kickBridge], [8, kickChorus], [4, kickOutro])",
   "snare: arrange([4, silence], [8, snareVerse], [8, snareChorus], [8, snareVerse], [8, snareChorus], [8, snareBridge], [8, snareChorus], [4, silence])",
@@ -1200,18 +1250,23 @@ const popSingle = (o: PopSingle = {}): string => {
     }
   // In the fade the chords' level lives in their consts, so the outro's fade is not overridden after `arrange()`.
   const chordLevel = ending === "fade" ? ".gain(.5)" : "";
-  const chordsOf = (names: string): string => `chord("${names}").voicing()${chordLevel}`;
+  const chordsOf = (names: string, anchor = "e4", triads = false): string =>
+    `chord("${names}")${triads ? '.dict("triads")' : ""}.anchor("${anchor}").mode("below").voicing()${chordLevel}`;
   const ends: Record<SingleEnding, { bass?: string; chords?: string; mel?: string }> = {
     none: {},
     exits: {
       bass: `n("<3 4 0 0>").struct("${groove}")`,
-      chords: `chord("<${iv} ${v} ${i} ${i}>").voicing().mask("<1 1 1 0>")`,
+      chords: `chord("<${iv} ${v} ${i} ${i}>").dict("triads").anchor("e4").mode("below").voicing().mask("<1 1 1 0>")`,
       mel: 'n("<[7 ~ 7 5] [4 ~ ~ ~]>").mask("<1 1 0 0>")',
     },
-    hit: { bass: 'n("[0 ~ ~ ~]")', chords: `chord("[${i} ~ ~ ~]").voicing()`, mel: 'n("[7 ~ ~ ~]")' },
+    hit: {
+      bass: 'n("[0 ~ ~ ~]")',
+      chords: `chord("[${i} ~ ~ ~]").dict("triads").anchor("e4").mode("below").voicing()`,
+      mel: 'n("[7 ~ ~ ~]")',
+    },
     fade: {
       bass: `n("<3 0>").struct("${groove}")${fade4(0.8)}`,
-      chords: `chord("<${iv} ${i}>").voicing()${fade4(0.5)}`,
+      chords: `chord("<${iv} ${i}>").dict("triads").anchor("e4").mode("below").voicing()${fade4(0.5)}`,
       mel: `n("<[7 ~ 7 5] [4 ~ ~ ~]>")${fade4(0.8)}`,
     },
   };
@@ -1235,16 +1290,16 @@ const popSingle = (o: PopSingle = {}): string => {
         ...end("bass"),
       },
       chords: {
-        Verse: chordsOf(o.verse ?? "<C Am F G>"),
-        Chorus: chordsOf("<F G E7 Am F G C C>"),
-        Bridge: chordsOf("<Fm Fm C C Ab Bb G G>"),
-        Chorus2: chordsOf("<G A F#7 Bm G A D D>"),
+        Verse: chordsOf(o.verse ?? "<C Am F G>", "c4", true),
+        Chorus: chordsOf("<F G E7 Am F G C C>", "a4"),
+        Bridge: chordsOf("<Fm Fm C C Ab Bb G G>", "c4", true),
+        Chorus2: chordsOf("<G A F#7 Bm G A D D>", "b4"),
         ...end("chords"),
       },
       mel: {
         Verse: `n("<[4 ~ 4 2] [0 ~ ~ ~] [3 4 5 7] ${o.suspension === false ? "[6 ~ ~ ~]" : "[7@2 6@2]"}>")`,
         Chorus: 'n("<[7 ~ 7 5] [8 ~ 8 ~] [9 8 6 4#] [5 ~ ~ ~] [7 ~ 7 5] [8 ~ 8 9] [7 ~ ~ ~] ~>")',
-        Bridge: 'n("<[5b ~ 4 3] [5b ~ 4 ~] [4 ~ 2 0] ~ [7 ~ 5b 4] [8 ~ 6b 3] [8 ~ ~ ~] [6 ~ ~ ~]>")',
+        Bridge: 'n("<[5b ~ 7 5b] [5b ~ 3 7] [4 ~ 2 0] ~ [7 ~ 5b 4] [8 ~ 6b 3] [8 ~ ~ ~] [6 ~ ~ ~]>")',
         ...end("mel"),
       },
     },
@@ -1284,15 +1339,15 @@ const indieSingle = (outro: "exits" | "loop"): string =>
       hats: { Verse: 's("hh*8").gain(.35)', Chorus: 's("[hh hh hh oh]*2").gain(.4)' },
       bass: {
         Verse: 'n("<0 6b 3 0>")',
-        Chorus: 'n("<3 4 0 5 3 1 4 4>")',
+        Chorus: 'n("<-4 -3 0 -2 -4 1 -3 -3>")',
         Bridge: 'n("<0 5 3 4 0 5 3 4>")',
         Outro: 'n("<3 0>")',
       },
       chords: {
-        Verse: 'chord("<C Bb F C>").voicing()',
-        Chorus: 'chord("<F G C Am F D7 G G>").voicing()',
-        Bridge: 'chord("<Am F Dm E Am F Dm E>").voicing()',
-        Outro: `chord("<F C>").voicing()${outro === "exits" ? '.mask("<1 1 1 0>")' : ""}`,
+        Verse: 'chord("<C Bb F C>").dict("triads").anchor("d4").mode("below").voicing()',
+        Chorus: 'chord("<F G C Am F D7 G G>").anchor("g4").mode("below").voicing()',
+        Bridge: 'chord("<Am F Dm E Am F Dm E>").dict("triads").anchor("d4").mode("below").voicing()',
+        Outro: `chord("<F C>").dict("triads").anchor("c4").mode("below").voicing()${outro === "exits" ? '.mask("<1 1 1 0>")' : ""}`,
       },
       mel: {
         Verse: 'n("<[4 ~ 4 2] [6b ~ 3 ~] [5 ~ 3 ~] [2 ~ ~ ~]>")',
@@ -1312,7 +1367,7 @@ const indieSingle = (outro: "exits" | "loop"): string =>
       hats: '.bank("LinnDrum")',
       bass: '.scale("<C2:major!24 A1:minor!8 C2:major!12>").s("ebass").lpf(700)',
       chords: '.s("cleangtr").gain(.5)',
-      mel: '.scale("<C4:major!24 A3:minor!8 C4:major!12>").s("acgtr").room(.25)',
+      mel: '.scale("<C4:major!24 A4:minor!8 C4:major!12>").s("acgtr").room(.25)',
     },
   });
 const CF_A_INDIE = indieSingle("exits");
@@ -1336,31 +1391,33 @@ const CF_A_JAZZ = single({
   ],
   plain: [
     'kick: s("bd ~ ~ bd").gain(.7)',
-    'snare: s("~ sd ~ sd").velocity("1 .4 1 .4").gain(.6)',
+    'snare: s("~ sd ~ sd").gain(.25)',
     'hats: s("rd*8").swingBy(1/3, 4).gain(.4)',
   ],
   parts: {
     bass: {
-      Verse: 'n("<0 5 1 4>").struct("x ~ ~ x ~ ~ x ~")',
-      Chorus: 'n("<3 3 0 5 1 4 0 0>").struct("x ~ ~ x ~ ~ x ~")',
+      Verse: 'n("<0 -2 1 -3>").struct("x ~ ~ x ~ ~ x ~")',
+      Chorus: 'n("<-4 -4 0 5 1 4 0 0>").struct("x ~ ~ x ~ ~ x ~")',
       Bridge: 'n("<2 2 5 5 1 1 4 4>").struct("x ~ ~ x ~ ~ x ~")',
-      Outro: 'n("<3 4 0 0>").struct("x ~ ~ x ~ ~ x ~")',
+      Outro: 'n("<-4 4 0 0>").struct("x ~ ~ x ~ ~ x ~")',
     },
     chords: {
-      Verse: 'chord("<F^7 Dm7 Gm7 C7>").voicing()',
-      Chorus: 'chord("<Bb^7 Bbm7 F^7 D7 Gm7 C7 F^7 F^7>").voicing()',
-      Bridge: 'chord("<A7 A7 D7 D7 G7 G7 C7 C7>").voicing()',
-      Outro: 'chord("<Bb^7 C7 F^7 F^7>").voicing().mask("<1 1 1 0>")',
+      Verse: 'chord("<F^7 Dm7 Gm7 C7>").dict("lefthand").anchor("f4").mode("below").voicing()',
+      Chorus:
+        'chord("<Bb^7 Bbm7 F^7 D7 Gm7 C7 F^7 F^7>").dict("lefthand").anchor("f4").mode("below").voicing()',
+      Bridge: 'chord("<A7 A7 D7 D7 G7 G7 C7 C7>").dict("lefthand").anchor("f4").mode("below").voicing()',
+      Outro:
+        'chord("<Bb^7 C7 F^7 F^7>").dict("lefthand").anchor("f4").mode("below").voicing().mask("<1 1 1 0>")',
     },
     mel: {
       Verse: 'n("<[4 ~ 2 4] [5 ~ 2 ~] [1 ~ 4 7] [7@2 6@2]>")',
-      Chorus: 'n("<[5 ~ 4 2] [5b ~ 4 ~] [4 ~ 2 0] [2 ~ 0 ~] [3 ~ 1 3] [4 ~ 3 1] [2 ~ ~ ~] ~>")',
+      Chorus: 'n("<[5 ~ 4 2] [5b ~ 4 ~] [4 ~ 2 4] [2 ~ 0# ~] [3 ~ 1 3] [4 ~ 3 1] [2 ~ ~ ~] ~>")',
       Bridge: 'n("<[4# ~ 6 4#] [4# ~ ~ ~] [2 ~ 0# ~] [0# ~ ~ ~] [1 ~ 3# ~] [6 ~ ~ ~] [4 ~ 3 2] [4 ~ ~ ~]>")',
       Outro: 'n("<[5 ~ 4 2] [4 ~ ~ ~]>").mask("<1 1 0 0>")',
     },
   },
   tails: {
-    bass: '.scale("F2:major").s("upright").lpf(900)',
+    bass: '.scale("F2:major").swingBy(1/3, 4).s("upright").lpf(900)',
     chords: '.s("rhodes").gain(.5).room(.3)',
     mel: '.scale("F4:major").s("jazzgtr").room(.3)',
   },
@@ -1382,22 +1439,24 @@ const CF_A_FUNK = single({
   ],
   parts: {
     bass: {
-      Verse: 'n("<[0 ~ ~ 0 ~ ~ 4 ~ 0 ~ ~ 0 ~ 4 ~ ~] [3 ~ ~ 3 ~ ~ 6 ~ 3 ~ ~ 3 ~ 4 ~ ~]>")',
-      Chorus: 'n("<5 6 4 0 5 1 4 4>").struct("x ~ ~ x ~ ~ x ~ x ~ ~ x ~ x ~ ~")',
-      Bridge: 'n("<3 3 6 6 2 2 1 4>").struct("x ~ ~ x ~ ~ x ~ x ~ ~ x ~ x ~ ~")',
+      Verse: 'n("<[0 ~ ~ 0 ~ ~ 4 ~ 0 ~ ~ 0 ~ 4 ~ ~] [3 ~ ~ 3 ~ ~ -1 ~ 3 ~ ~ 3 ~ 4 ~ ~]>")',
+      Chorus: 'n("<-2 -1 4 0 -2 1 4 4>").struct("x ~ ~ x ~ ~ x ~ x ~ ~ x ~ x ~ ~")',
+      Bridge: 'n("<3 3 -1 -1 2 2 1 4>").struct("x ~ ~ x ~ ~ x ~ x ~ ~ x ~ x ~ ~")',
       Outro: 'n("<3 4 0 0>").struct("x ~ ~ x ~ ~ x ~ x ~ ~ x ~ x ~ ~")',
     },
     chords: {
-      Verse: 'chord("<Em7 A7>").voicing()',
-      Chorus: 'chord("<C^7 D7 Bm7 Em7 C^7 F#7 B7 B7>").voicing()',
-      Bridge: 'chord("<Am7 Am7 D7 D7 G^7 G^7 F#7 B7>").voicing()',
-      Chorus2: 'chord("<Db^7 Eb7 Cm7 Fm7 Db^7 G7 C7 C7>").voicing()',
-      Outro: 'chord("<Bbm7 C7 Fm7 Fm7>").voicing().mask("<1 1 1 0>")',
+      Verse: 'chord("<Em7 A7>").dict("lefthand").anchor("e4").mode("below").voicing()',
+      Chorus: 'chord("<C^7 D7 Bm7 Em7 C^7 F#7 B7 B7>").dict("lefthand").anchor("e4").mode("below").voicing()',
+      Bridge: 'chord("<Am7 Am7 D7 D7 G^7 G^7 F#7 B7>").dict("lefthand").anchor("e4").mode("below").voicing()',
+      Chorus2:
+        'chord("<Db^7 Eb7 Cm7 Fm7 Db^7 G7 C7 C7>").dict("lefthand").anchor("e4").mode("below").voicing()',
+      Outro:
+        'chord("<Bbm7 C7 Fm7 Fm7>").dict("lefthand").anchor("e4").mode("below").voicing().mask("<1 1 1 0>")',
     },
     mel: {
       Verse: 'n("<[4 ~ 5 4] [5 ~ 3 ~] [4 ~ 5 7] [5 ~ ~ ~]>")',
       Chorus: 'n("<[7 ~ 6 4] [5 ~ 3 ~] [4 ~ 6 ~] [0 ~ ~ ~] [7 ~ 6 4] [8 ~ 3# ~] [8 ~ 6# 4] [4 ~ ~ ~]>")',
-      Bridge: 'n("<[3 ~ 2 0] [3 ~ ~ ~] [5 ~ 3 ~] [5 ~ ~ ~] [6 ~ 4 2] [4 ~ ~ ~] [3# ~ 1 ~] [6# ~ ~ ~]>")',
+      Bridge: 'n("<[3 ~ 2 0] [3 ~ ~ ~] [5 ~ 3 ~] [5 ~ ~ ~] [6 ~ 4 4] [4 ~ ~ ~] [3# ~ 1 ~] [6# ~ ~ ~]>")',
       Outro: 'n("<[7 ~ 6 4] [4 ~ ~ ~]>").mask("<1 1 0 0>")',
     },
   },
@@ -1439,7 +1498,7 @@ export const CF_A_PIECES = {
 
 /**
  * CF-T's matchers (contracts §6.6 CF-T; the grader's `STANDARD_LADDER_MATCHERS`, which L8 grades with). The bass
- * as X2's (the ladder's L3 bass matcher: notes and rhythm, octave-free); the changes by numeral at seventh depth,
+ * as X2's (one octave for the section, with the written lengths); the changes by numeral at seventh depth,
  * one bar at a time, a right root with the wrong quality earning nothing for its bar (d11), the bass weighed apart
  * because it has its own check first; the tune key-relative, as the L5 and L6 song tunes.
  */
@@ -1455,6 +1514,8 @@ export const CF_T_CHANGES: Matcher = {
 };
 export const CF_T_MELODY: Matcher = {
   m: "melody",
+  lineRegister: true,
+  durations: true,
   pitch: "key-relative",
   wPitch: 0.6,
   wRhythm: 0.4,
@@ -1520,24 +1581,36 @@ export const CF_T_CHECKS: readonly PhraseCheck[][] = [
  * the chosen song's sections for `@song`: the four parts, the song's own sections in order (an intro before and an
  * outro after are welcome; a second chorus is not the song's form), and the song's changes bar by bar (`song-kept`,
  * three bars in four, after any intro: corrections pass, theory-g 3, where 32 bars of one chord passed). The
- * arrangement's taste is not graded, and neither is its melody (the rubric cannot read the song's tune yet).
+ * melody was transcribed in S3. Keep a phrase intact and let the rest move between instruments or leave space.
  */
 export const CF_T_ARRANGE_RUBRIC: RubricRule[] = [
-  req("roles", "Drums, bass, chords and melody", ["F06"], {
-    rule: "tracks",
-    min: 4,
-    roles: ["drums", "bass", "chords", "melody"],
-  }),
+  req(
+    "roles",
+    "Drums, bass and chords, plus a tune with two or more pitches heard in at least three bars",
+    ["F06"],
+    {
+      rule: "tracks",
+      min: 4,
+      roles: ["drums", "bass", "chords", "melody"],
+      melody: { minBars: 3 },
+    },
+  ),
   req("form", "The song's own sections, in order (an intro and an ending are welcome)", ["F03"], {
     rule: "form",
     pattern: "@song",
     extra: ["intro", "outro"],
   }),
-  req("changes", "The song's changes, bar by bar", ["F03"], {
+  req("changes", "Keep the changes in three bars out of four overall, and half of each section", ["F03"], {
     rule: "custom",
     fn: "song-kept",
     params: { minRatio: 0.75 },
   }),
+  req(
+    "quote",
+    "Bring back five notes in a row from the tune, with at least two pitches and the same rhythm",
+    [],
+    custom("song-melody-kept", { pitch: "key-relative", quoteNotes: 5 }),
+  ),
 ];
 
 // --- JC3 Rhythm-Changes Contrafact and JC4 Reharmonize a Standard (content/specs/J5.md) ---------------------
@@ -1555,7 +1628,7 @@ export { JC3_CHANGES_A, JC3_CHANGES_B };
  * head and pins these notes.
  */
 export const JC3_STAND_IN = {
-  name: "the head you read in J4.L04",
+  name: "the head you read in Reading a Standard",
   at: [0, 8, 24],
   notes: [
     [0, 1, 1, 2, 74],
@@ -1604,8 +1677,8 @@ export const JC3_TEMPLATE = [
   `const changesB = "${JC3_CHANGES_B}"`,
   'const bassA = note("<[bb1 g1] [c2 f1] [bb1 g1] [c2 f1] [bb1 d2] [eb2 eb2] [bb1 f1] [bb1 f1]>")',
   'const bassB = note("<[d2 a1] [d2 f#1] [g1 d2] [g1 b1] [c2 g1] [c2 e2] [f1 c2] [f1 a1]>")',
-  'const chordsA = chord(changesA).dict("lefthand").voicing().struct("[x ~ ~ x]*2")',
-  'const chordsB = chord(changesB).dict("lefthand").voicing().struct("x ~ ~ x ~ ~ ~ ~")',
+  'const chordsA = chord(changesA).dict("guidetones").anchor("d4").voicing().struct("x ~ ~ ~ x ~ ~ ~")',
+  'const chordsB = chord(changesB).dict("guidetones").anchor("d4").voicing().struct("x ~ ~ x ~ ~ ~ ~")',
   "// your head: eight bars of A, then eight of bridge",
   "const melA = silence",
   "const melB = silence",
@@ -1631,7 +1704,7 @@ export const JC4_TEMPLATE = [
   'hats: s("~ hh ~ hh").bank("jazzkit")',
   "// the song you pick replaces these four bars",
   'bass: note("<[g1 d2] [c2 g1] [f1 c2] [d2 a1]>").s("upright").lpf(900)',
-  'chords: chord(changes).dict("lefthand").voicing().struct("x ~ x ~").s("rhodes").gain(.6)',
+  'chords: chord(changes).dict("lefthand").anchor("f4").mode("below").voicing().struct("x ~ x ~").s("rhodes").gain(.6)',
 ].join("\n");
 
 /**
@@ -1641,7 +1714,7 @@ export const JC4_TEMPLATE = [
  */
 export const CAPSTONE_LINER_SEEDS: Readonly<Partial<Record<CapstoneId, readonly string[]>>> = {
   C0: [
-    "The album opens on {bars} bars of drums at {bpm} BPM: snare on 2 and 4, hats underneath, a fill to hand over.",
+    "Side A opens with {bars} bars of drums at {bpm} BPM. The snare lands on 2 and 4, with hats underneath and a fill to hand over.",
     "A count-in for everything that follows. The last bar breaks the pattern on purpose.",
     "Kick, snare and hats, one line each. The fill is the only bar that changes.",
   ],
@@ -1765,17 +1838,21 @@ export const CAPSTONE_LINER_PROMPTS: Readonly<Partial<Record<CapstoneId, string>
   AC2: "Which chord do you wait for, and what does the groove do around it?",
 };
 
+const INTRO_GOAL =
+  "Open Side A with a 4–8 bar drum intro. Add a backbeat, eighth- or sixteenth-note hi-hats and a fill.";
+
 export const capstones: readonly CapstoneDef[] = [
   compose({
     id: "C0",
+    version: 3,
     title: "C0 Intro",
-    objective: "A 4–8 bar drum intro: backbeat, 8th or 16th hats, a fill; first album track.",
+    objective: INTRO_GOAL,
     opensAfter: { checkpoints: ["U01.CP"] },
     meter: "4/4",
     bpm: [70, 140],
     brief:
-      "Write a drum intro for your album, 4 to 8 bars long, with at least two drum lines. Put the snare on beats 2 and 4 in bars 1 to 3, and closed hats on every eighth or every sixteenth. Make the last bar a fill: written with `< >`, it plays something the bar before it does not.",
-    starter: 'setcpm(100/4)\n\nkick: s("bd ~ bd ~")\nsnare: s("~ sd ~ sd")\nhats: s("hh*8")',
+      "Write 4–8 bars at 70–140 BPM on 2+ drum lines: snare on 2 and 4 in bars 1–3, closed hats on 8ths or 16ths in bar 1. Use `< >` for a last-bar fill, with at least one drum hit in the bar before. Add, move or swap a sound with at least two hits at different times.",
+    starter: 'setcpm(100/4)\n\nkick: s("bd ~ bd ~")\nsnare: s("~ sd ~ sd")\nhats: s("hh*8").gain(.55)',
     skills: ["R04", "R05", "R07"],
     // §6.6 names two one-off checks, `hats-grid` and `fill-last-bar` (CUSTOM_RUBRIC_FNS). Until @oak/grader
     // registers them, C0 grades the same ideas with implemented rules: closed hats on every 8th of bar 1
@@ -1823,12 +1900,12 @@ export const capstones: readonly CapstoneDef[] = [
         {
           rule: "custom",
           fn: "bars-differ",
-          params: { last: true, alsoUses: ["tb.mini.alt"] },
+          params: { track: "@drums", last: true, fill: true, alsoUses: ["tb.mini.alt"] },
         },
       ),
       tempo(70, 140),
     ],
-    sessions: [["Intro", "A 4–8 bar drum intro: backbeat, 8th or 16th hats, a fill; first album track."]],
+    sessions: [["Intro", INTRO_GOAL]],
     canDo: ["cd.compose.drum-intro"],
     hints: ladder(
       "Before the band comes in, the listener needs the beat: the snare on 2 and 4, steady hats, then a last bar that sounds different. Which of the three is still missing?",
@@ -1838,21 +1915,23 @@ export const capstones: readonly CapstoneDef[] = [
     tests: [
       {
         name: "the starter: one bar, no fill",
-        response: { code: 'setcpm(100/4)\n\nkick: s("bd ~ bd ~")\nsnare: s("~ sd ~ sd")\nhats: s("hh*8")' },
+        response: {
+          code: 'setcpm(100/4)\n\nkick: s("bd ~ bd ~")\nsnare: s("~ sd ~ sd")\nhats: s("hh*8").gain(.55)',
+        },
         expect: "fail",
         feedback: ["rubric.unmet"],
       },
       {
         name: "four bars, tom fill in bar 4",
         response: {
-          code: 'setcpm(100/4)\n\nkick: s("bd ~ bd ~")\nsnare: s("<[~ sd ~ sd] [~ sd ~ sd] [~ sd ~ sd] [sd sd ht lt]>")\nhats: s("<hh*8 hh*8 hh*8 [hh hh hh hh ~ ~ ~ ~]>")',
+          code: 'setcpm(100/4)\n\nkick: s("bd ~ bd ~")\nsnare: s("<[~ sd ~ sd] [~ sd ~ sd] [~ sd ~ sd] [sd sd ht lt]>")\nhats: s("<hh*8 hh*8 hh*8 [hh hh hh hh ~ ~ ~ ~]>").gain(.55)',
         },
         expect: "pass",
       },
       {
         name: "eight bars, sixteenth hats, crash and fill",
         response: {
-          code: 'setcpm(124/4)\n\nkick: s("<[bd ~ bd ~]!7 [bd bd ~ ~]>")\nsnare: s("<[~ sd ~ sd]!7 [[sd sd] [mt mt] [lt lt] [lt ~]]>")\nhats: s("<hh*16!7 ~>")\nperc: s("<cr ~ ~ ~ ~ ~ ~ ~>")',
+          code: 'setcpm(124/4)\n\nkick: s("<[bd ~ bd ~]!7 [bd bd ~ ~]>")\nsnare: s("<[~ sd ~ sd]!7 [[sd sd] [mt mt] [lt lt] [lt ~]]>")\nhats: s("<hh*16!7 ~>").gain(.5)\nperc: s("<cr ~ ~ ~ ~ ~ ~ ~>")',
         },
         expect: "pass",
       },
@@ -1889,6 +1968,14 @@ export const capstones: readonly CapstoneDef[] = [
         feedback: ["rubric.unmet"],
       },
       {
+        name: "weak: dropping the hats alone adds no fill",
+        response: {
+          code: 'setcpm(100/4)\nkick: s("bd ~ bd ~")\nsnare: s("~ sd ~ sd")\nhats: s("<hh*8 hh*8 hh*8 ~>")',
+        },
+        expect: "fail",
+        feedback: ["rubric.unmet"],
+      },
+      {
         name: "weak: quarter-note hats",
         response: {
           code: 'setcpm(100/4)\n\nkick: s("bd ~ bd ~")\nsnare: s("<[~ sd ~ sd]!3 [~ sd ht lt]>")\nhats: s("hh*4")',
@@ -1905,19 +1992,35 @@ export const capstones: readonly CapstoneDef[] = [
         expect: "fail",
         feedback: ["rubric.unmet"],
       },
+      {
+        name: "four bars of silence followed by one isolated hit",
+        response: {
+          code: 'setcpm(100/4)\nsnare: s("<[~ sd ~ sd]!3 ~ ~ ~ ~ sd>")\nhats: s("<hh*8 ~ ~ ~ ~ ~ ~ ~>")',
+        },
+        expect: "fail",
+        feedback: ["rubric.unmet"],
+      },
+      {
+        name: "a fill with the snare adding one hit over steady hats",
+        response: {
+          code: 'setcpm(100/4)\nsnare: s("<[~ sd ~ sd]!3 [~ sd sd sd]>")\nhats: s("hh*8").gain(.55)',
+        },
+        expect: "pass",
+      },
     ],
   }),
   compose({
     id: "C1",
+    version: 2,
     title: "C1 First Loop",
     objective: "A 4-bar loop: groove, note-name bass (ebass unlocks at the start), 2-bar riff.",
     opensAfter: { checkpoints: ["U02.CP"] },
     meter: "4/4",
     bpm: [70, 140],
     brief:
-      "Write a loop of exactly 4 bars with drums, a bass and a riff. Put the snare on beats 2 and 4 of every bar. Write the bass with note names, between C1 and C3, using at least 3 different notes. On top, play a 2-bar riff whose lowest and highest notes are 15 half steps apart or less.",
+      "Write four bars at 70–140 BPM with snare on beats 2 and 4 throughout. Give the bass three different pitches between C1 and C3. Write a two-bar riff within 15 half steps. Play notes in both bars and change a pitch, timing or length in the second.",
     starter:
-      'setcpm(96/4)\n\nkick: s("bd ~ bd ~")\nsnare: s("~ sd ~ sd")\nhats: s("hh*8")\nbass: note("⟪c2 c2 g1 a1⟫").s("ebass").lpf(600)\nmel: note("⟪e4 g4 a4 g4⟫").s("piano")',
+      'setcpm(96/4)\n\nkick: s("bd ~ bd ~")\nsnare: s("~ sd ~ sd")\nhats: s("hh*8").gain(.55)\nbass: note("⟪c2 c2 g1 a1⟫").s("ebass").lpf(600)\nmel: note("⟪e4 g4 a4 g4⟫").s("piano")',
     skills: ["R04", "P02", "P05"],
     rubric: [
       req("roles", "Three parts: drums, a bass and a melody", ["R04"], {
@@ -1937,6 +2040,16 @@ export const capstones: readonly CapstoneDef[] = [
         track: "@bass",
         min: 3,
       }),
+      req(
+        "riff-phrase",
+        "Two neighbouring bars of riff with a change in pitch, rhythm or note length",
+        ["P02"],
+        {
+          rule: "custom",
+          fn: "bars-differ",
+          params: { track: "@melody", pair: true },
+        },
+      ),
       req("riff-range", "The riff's lowest and highest notes 15 half steps apart or less", ["P03"], {
         rule: "range",
         track: "@melody",
@@ -1957,7 +2070,7 @@ export const capstones: readonly CapstoneDef[] = [
       {
         name: "the starter: one bar",
         response: {
-          code: 'setcpm(96/4)\n\nkick: s("bd ~ bd ~")\nsnare: s("~ sd ~ sd")\nhats: s("hh*8")\nbass: note("c2 c2 g1 a1").s("ebass").lpf(600)\nmel: note("e4 g4 a4 g4").s("piano")',
+          code: 'setcpm(96/4)\n\nkick: s("bd ~ bd ~")\nsnare: s("~ sd ~ sd")\nhats: s("hh*8").gain(.55)\nbass: note("c2 c2 g1 a1").s("ebass").lpf(600)\nmel: note("e4 g4 a4 g4").s("piano")',
         },
         expect: "fail",
         feedback: ["rubric.unmet"],
@@ -1965,7 +2078,7 @@ export const capstones: readonly CapstoneDef[] = [
       {
         name: "four bars, riff answers itself",
         response: {
-          code: 'setcpm(96/4)\n\nkick: s("bd ~ bd ~")\nsnare: s("~ sd ~ sd")\nhats: s("hh*8")\nbass: note("<[c2 ~ c2 g1] [g1 ~ g1 d2] [a1 ~ a1 e2] [f1 ~ f1 c2]>").s("ebass").lpf(600)\nmel: note("<[c4 e4 g4 e4] [d4 g4 b4 g4] [c4 e4 a4 e4] [c4 f4 a4 ~]>").s("piano")',
+          code: 'setcpm(96/4)\n\nkick: s("bd ~ bd ~")\nsnare: s("~ sd ~ sd")\nhats: s("hh*8").gain(.55)\nbass: note("<[c2 ~ c2 g1] [g1 ~ g1 d2] [a1 ~ a1 e2] [f1 ~ f1 c2]>").s("ebass").lpf(600)\nmel: note("<[c4 e4 g4 e4] [d4 g4 b4 g4] [c4 e4 a4 e4] [c4 f4 a4 ~]>").s("piano")',
         },
         expect: "pass",
       },
@@ -2009,6 +2122,23 @@ export const capstones: readonly CapstoneDef[] = [
         feedback: ["rubric.unmet"],
       },
       {
+        name: "weak: a one-bar riff over a moving bass",
+        response: { code: c1Loop({ mel: "c4 g4 ~ e4" }) },
+        expect: "fail",
+        feedback: ["rubric.unmet"],
+      },
+      {
+        name: "weak: riff isolated in one bar",
+        response: { code: c1Loop({ mel: "<[e4 ~ g4 c5] ~ ~ ~>" }) },
+        expect: "fail",
+        feedback: ["rubric.unmet"],
+      },
+      {
+        name: "call and answer with one pitch and changing rhythm",
+        response: { code: c1Loop({ mel: "<[e4 ~ e4 ~] [~ e4 ~ e4]>" }) },
+        expect: "pass",
+      },
+      {
         name: "weak: a riff that leaps two octaves",
         response: { code: c1Loop({ mel: "<[c4 ~ g4 c6] [g5 e5 ~ c4]>" }) },
         expect: "fail",
@@ -2024,6 +2154,8 @@ export const capstones: readonly CapstoneDef[] = [
   }),
   compose({
     id: "C2",
+    version: 3,
+    soundingNotes: true,
     title: "C2 Four-Chord Song",
     objective: "Chords loop then land; a melody over the changes that reuses its bar-1 idea.",
     opensAfter: { checkpoints: ["U07.CP"] },
@@ -2031,7 +2163,7 @@ export const capstones: readonly CapstoneDef[] = [
     key: { tonic: "C", mode: "major" },
     bpm: [70, 140],
     brief:
-      "Write 8 bars in C. Bars 1 to 6: loop I V vi IV (C G Am F), from any of the four, one chord a bar. Bars 7 and 8: V then I, or IV then I. Bring the tune's bar-1 idea back, the same or on another chord, in half the bars or more.",
+      "Write eight bars in C. Loop C G Am F for six bars, starting anywhere in the loop. Play G or F in bar 7 and C in bar 8. Give bar 1 two different melody pitches or more. Hear its shape in four bars including bar 1, with a return in the second half.",
     starter: C2_TEMPLATE,
     skills: ["H04", "H03", "M03", "M02"],
     // The binding rubric of contracts §6.6. `schema` reads bars 1–6 only (`bars`), so the landing in bars
@@ -2055,6 +2187,8 @@ export const capstones: readonly CapstoneDef[] = [
         rule: "cadence",
         types: ["PAC", "IAC", "PC"],
         at: "last",
+        before: ["V", "IV"],
+        arriveInBar: true,
       }),
       req("chord-tones", "The tune plays chord notes on beats 1 and 3, 6 times in 10 or more", ["M03"], {
         rule: "chord-tones-strong",
@@ -2073,13 +2207,14 @@ export const capstones: readonly CapstoneDef[] = [
       // of the other quality was refused, so a tune built the way the course teaches it failed (review).
       req(
         "motif",
-        "Your bar-1 idea comes back, the same or moved onto another chord, in half the bars or more",
+        "The shape from bar 1 plays in at least four bars, including a return in the second half",
         ["M02"],
         {
           rule: "motif-reuse",
           track: "@melody",
           minRatio: 0.5,
           shape: "either",
+          fromOpening: true,
         },
       ),
       opt("ends-home", "The tune ends on 1", ["M01"], {
@@ -2099,7 +2234,7 @@ export const capstones: readonly CapstoneDef[] = [
     canDo: ["cd.compose.fourchord"],
     // One ladder serves both sessions, so each rung speaks to the chords (C2.S1) and to the tune (C2.S2).
     hints: ladder(
-      "Two goals: the loop stops looping in bars 7 and 8, and the tune plays its bar-1 idea again in half the bars. Where does your loop stop, and where does bar 1 come back?",
+      "Listen to the join between bars 7 and 8. Does home come too soon? Then hum bar 1. Count four bars with that shape, including bar 1 and at least one of the last four.",
       "Bars 7 and 8 carry the ending: the chord on 5 then the chord on 1, or the chord on 4 then the chord on 1. For the tune, play bar 1's shape again from the next chord's notes, the way a sequence did in Motif & Variation, in at least half the bars.",
       "Keep the loop for six bars, then two new chords for bars 7 and 8; under C G Am F that means `… G C>`. A tune that starts `[0 2 4 2]` can go on `[4 6 8 6] [5 7 9 7] [3 5 7 5]`: bar 1, moved onto each chord.",
     ),
@@ -2129,7 +2264,7 @@ export const capstones: readonly CapstoneDef[] = [
             bass: "<5 3 0 4 5 3 3 0>",
             mel: C2_INDIE_TUNE,
             chordSound: "acgtr",
-            drums: "bd ~ [~ bd] ~, ~ sd ~ sd, hh*8",
+            drums: "bd ~ [~ bd] ~, ~ sd ~ sd",
           }),
         },
         expect: "pass",
@@ -2143,7 +2278,8 @@ export const capstones: readonly CapstoneDef[] = [
             bpm: 84,
             bassSound: "upright",
             chordsLine:
-              'chords: n("<[0,2,4,6] [4,6,8,10] [5,7,9,11] [3,5,7,9] [0,2,4,6] [4,6,8,10] [4,6,8,10] [0,2,4,6]>").scale("C3:major").s("rhodes")',
+              'chords: n("<[0,2,4,6] [4,6,8,10] [5,7,9,11] [3,5,7,9] [0,2,4,6] [4,6,8,10] [4,6,8,10] [0,2,4,7]>").scale("C3:major").s("rhodes").gain(.55)',
+            mel: "<[2 4 6 4] [6 8 10 8] [7 9 11 9] [5 7 9 7] [2 4 6 4] [6 8 10 8] [8 6 4 ~] [7 ~ ~ ~]>",
           }),
         },
         expect: "pass",
@@ -2153,7 +2289,9 @@ export const capstones: readonly CapstoneDef[] = [
         response: {
           code: c2Song({
             bpm: 112,
-            drums: "bd ~ ~ bd ~ ~ bd ~, ~ sd ~ sd, hh*16",
+            drums: "bd ~ ~ bd ~ ~ bd ~, ~ sd ~ sd",
+            hats: "hh*16",
+            hatGain: ".5",
             bassTail: '.struct("x ~ x x ~ x ~ x x ~ x x ~ x ~ x")',
             chordSound: "organ",
           }),
@@ -2218,7 +2356,7 @@ export const capstones: readonly CapstoneDef[] = [
         response: {
           code: c2Song({
             chordsLine:
-              'chords: n("<[0,1,2] [4,5,6] [5,6,7] [3,4,5] [0,1,2] [4,5,6] [4,5,6] [0,1,2]>").scale("C3:major").s("piano")',
+              'chords: n("<[0,1,2] [4,5,6] [5,6,7] [3,4,5] [0,1,2] [4,5,6] [4,5,6] [0,1,2]>").scale("C3:major").s("piano").gain(.55)',
           }),
         },
         expect: "fail",
@@ -2236,10 +2374,40 @@ export const capstones: readonly CapstoneDef[] = [
         expect: "fail",
         feedback: ["rubric.unmet"],
       },
+      {
+        name: "the ending arrives one bar early and stays on C",
+        response: { code: c2Song({ chords: "<C G Am F C G C C>", bass: "<0 4 5 3 0 4 0 0>" }) },
+        expect: "fail",
+        feedback: ["rubric.unmet"],
+      },
+      {
+        name: "the tune only doubles the bass roots",
+        response: { code: c2Song({ mel: "<0 4 5 3 0 4 4 0>" }) },
+        expect: "fail",
+        feedback: ["rubric.unmet"],
+      },
+      {
+        name: "a later motif cannot replace the silent opening",
+        response: { code: c2Song({ mel: C2_TUNE.replace("[0 2 4 2]", "~") }) },
+        expect: "fail",
+        feedback: ["rubric.unmet"],
+      },
+      {
+        name: "the tune vanishes halfway through the song",
+        response: { code: c2Song({ mel: "<[0 2 4 2] [4 6 8 6] [5 7 9 7] [3 5 7 5] ~ ~ ~ ~>" }) },
+        expect: "fail",
+        feedback: ["rubric.unmet"],
+      },
+      {
+        name: "the melody moves up in thirds and ends on E, with the home note left to the bass",
+        response: { code: c2Song({ mel: C2_MINIMAL_TUNE.replace("[0 ~ ~ ~]", "[2 ~ ~ ~]") }) },
+        expect: "pass",
+      },
     ],
   }),
   transcribe({
     id: "X1",
+    version: 2,
     title: "X1 Folk Transcription",
     objective: "Aura Lee or Red River Valley by ear, phrase by phrase, then chords bass-first.",
     opensAfter: {
@@ -2259,7 +2427,8 @@ export const capstones: readonly CapstoneDef[] = [
   }),
   compose({
     id: "C3",
-    version: 2,
+    version: 6,
+    soundingNotes: true,
     title: "C3 Verse–Chorus Demo",
     objective: "A verse–chorus demo with contrasting sections, at least 90 seconds long.",
     opensAfter: { checkpoints: ["U09.CP"] },
@@ -2267,7 +2436,7 @@ export const capstones: readonly CapstoneDef[] = [
     bpm: [70, 140],
     // No key: the song is in whatever key the learner writes it (the analysis reads it from the code).
     brief:
-      "Write a song in the form verse, chorus, verse, chorus, 90 seconds or more, with no intro. Make the chorus differ from the verse in two ways or more: a higher tune, busier drums, new chords, more parts. Land at least half the bass notes with a kick. Start from the template, or paste your C2 in as the verse.",
+      "Write verse, chorus, verse, chorus (90+ seconds, no intro). Give the first verse and chorus chords, bass and a moving tune. Change at least two things in the chorus (higher tune, new chords, busier parts or energy). Pitched notes in both halves of each return. Land half the bass with a kick. Use clean rhythms for the lead sheet.",
     starter: C3_TEMPLATE,
     skills: ["F02", "F05", "B04"],
     minDurationSec: 90,
@@ -2280,12 +2449,23 @@ export const capstones: readonly CapstoneDef[] = [
       }),
       req("contrast", "The chorus differs from the verse on two counts or more", ["F02", "F05"], {
         rule: "contrast",
+        harmonyLoops: true,
         a: { section: "chorus" },
         b: { section: "verse" },
         axes: ["pitch", "density", "harmony", "register", "energy"],
         minAxes: 2,
       }),
-      req("duration", "At least 90 seconds", ["F06"], { rule: "duration-sec", min: 90 }),
+      req(
+        "parts",
+        "Chords, bass and a moving tune in the first verse and chorus",
+        ["F02"],
+        custom("arrangement-goal", { part: "demo" }),
+      ),
+      req("duration", "At least 90 seconds, with a pitched note in both halves of each section", ["F06"], {
+        rule: "duration-sec",
+        min: 90,
+        sectionSound: "pitched",
+      }),
       req("groove-lock", "At least half the bass notes land with a kick", ["B04"], {
         rule: "groove-lock",
         kick: "@drums",
@@ -2309,16 +2489,28 @@ export const capstones: readonly CapstoneDef[] = [
     ],
     sessionExtras: [
       { starter: C3_TEMPLATE, focusRules: ["groove-lock"] },
-      { focusRules: ["contrast", "groove-lock"] },
-      { focusRules: ["form", "contrast", "duration", "groove-lock", "leadsheet"] },
-      { focusRules: ["form", "contrast", "duration", "groove-lock", "leadsheet", "seam", "once", "arc"] },
+      { focusRules: ["parts", "contrast", "groove-lock"] },
+      { focusRules: ["form", "contrast", "duration", "groove-lock", "parts", "leadsheet"] },
+      {
+        focusRules: [
+          "form",
+          "contrast",
+          "duration",
+          "groove-lock",
+          "parts",
+          "leadsheet",
+          "seam",
+          "once",
+          "arc",
+        ],
+      },
     ],
     canDo: ["cd.compose.verse-chorus"],
     // One ladder for the four sessions: the lock (S1), the lift (S2), the length and the page (S3, S4).
     hints: ladder(
       "A listener knows the chorus has come when several things change at once: the tune moves up, the drums get busier, the chords start somewhere new. Which of those has your chorus changed so far?",
       "The checklist line for the chorus names what already differs, and the form strip shows each section's bars and parts. For the lock, give the bass the kick's rhythm const with `.struct()`, as in Lock with the Kick. For the length: at 100 BPM a bar lasts 2.4 seconds.",
-      "Lift the chorus tune a few degrees above the verse's and put `oh` into `hatsChorus`; give the last chorus 16 bars (`[16, chordsChorus]` on every arranged track), or slow the song to 84 BPM.",
+      "Try a higher tune and open hats in the chorus. For length, slow to 84 BPM or give the last chorus 16 bars on every arranged track. Listen to both halves. Try letting the bass take over when the tune rests.",
     ),
     tests: [
       {
@@ -2351,7 +2543,7 @@ export const capstones: readonly CapstoneDef[] = [
             more: [
               'const kickChorus2 = s("bd").struct(push)',
               'const hatsChorus2 = s("[hh hh hh oh]*2").gain(.5)',
-              'const chordsChorus2 = chord("<F G C C>").voicing()',
+              'const chordsChorus2 = chord("<F G C C>").dict("triads").anchor("d4").mode("below").voicing()',
               'const bassChorus2 = n("<3 4 0 0>").struct(push).scale("C2:major")',
               'const melChorus2 = n("<[5 7 5 3] [6 ~ 4 ~] [7 9 11 9] [9 8 7 ~] [5 7 10 7] [8 ~ 6 4] [7 9 11 14] [11 9 7 ~]>").scale("C4:major")',
             ],
@@ -2371,14 +2563,16 @@ export const capstones: readonly CapstoneDef[] = [
               push: '"x ~ ~ x ~ ~ x ~"',
               hatsVerse: 's("hh*4").gain(.4)',
               hatsChorus: 's("hh*8").gain(.5)',
-              chordsVerse: 'chord("<Am F C G>").voicing()',
-              chordsChorus: 'chord("<F G C Am>").voicing()',
+              chordsVerse: 'chord("<Am F C G>").dict("triads").anchor("c4").mode("below").voicing()',
+              chordsChorus: 'chord("<F G C Am>").dict("triads").anchor("d4").mode("below").voicing()',
               bassVerse: 'n("<5 3 0 4>").struct(groove).scale("C2:major")',
               bassChorus: 'n("<3 4 0 5>").struct(push).scale("C2:major")',
               melVerse: 'n("<[2 ~ 0 ~] [3 ~ 5 ~] [4 ~ 2 0] [1 ~ ~ ~]>").scale("C4:major")',
               melChorus: 'n("<[10 ~ 12 10] [8 ~ 6 ~] [7 ~ 9 ~] [9 ~ ~ ~]>").scale("C4:major")',
             },
-            more: ['const padChorus = chord("<F G C Am>").voicing()'],
+            more: [
+              'const padChorus = chord("<F G C Am>").dict("triads").anchor("d4").mode("below").voicing()',
+            ],
             tracks: { snare: 'snare: s("~ ~ sd ~").bank("LinnDrum")' },
             extraTracks: [
               `pad: ${arr("pad", [
@@ -2419,11 +2613,11 @@ export const capstones: readonly CapstoneDef[] = [
           code: c3Song({
             bpm: 80,
             consts: {
-              chordsVerse: 'n("<[0,2,4,6] [5,7,9,11] [3,5,7,9] [4,6,8,10]>").scale("F3:major")',
-              chordsChorus: 'n("<[3,5,7,9] [4,6,8,10] [2,4,6,8] [5,7,9,11]>").scale("F3:major")',
-              bassVerse: 'n("<0 5 3 4>").struct(groove).scale("F2:major")',
-              bassChorus: 'n("<3 4 2 5>").struct(push).scale("F2:major")',
-              melVerse: 'n("<[2 ~ 4 2] [0 ~ 2 ~] [3 ~ 5 3] [1 ~ ~ ~]>").scale("F4:major")',
+              chordsVerse: 'n("<[0,2,4,6] [-2,0,2,4] [-4,-2,0,2] [-3,-1,1,3]>").scale("F3:major")',
+              chordsChorus: 'n("<[-4,-2,0,2] [-3,-1,1,3] [2,4,6,8] [-2,0,2,4]>").scale("F3:major")',
+              bassVerse: 'n("<0 -2 -4 -3>").struct(groove).scale("F2:major")',
+              bassChorus: 'n("<-4 -3 -5 -2>").struct(push).scale("F2:major")',
+              melVerse: 'n("<[2 ~ 4 2] [0 ~ 2 ~] [5 ~ 7 5] [1 ~ ~ ~]>").scale("F4:major")',
               melChorus: 'n("<[7 ~ 5 7] [6 ~ 4 ~] [6 ~ 4 2] [5 ~ ~ ~]>").scale("F4:major")',
             },
             sounds: { chords: "rhodes", bass: "upright" },
@@ -2509,11 +2703,43 @@ export const capstones: readonly CapstoneDef[] = [
         expect: "fail",
         feedback: ["rubric.unmet", "form.inconsistent-arrange"],
       },
+      {
+        name: "closed hats cannot take the kick’s place",
+        response: { code: c3Song({ plan: C3_LONG, tracks: { kick: null } }) },
+        expect: "fail",
+        feedback: ["rubric.unmet"],
+      },
+      {
+        name: "a kick labelled bass is still a drum",
+        response: { code: c3Song({ plan: C3_LONG, tracks: { bass: 'bass: s("bd")' } }) },
+        expect: "fail",
+        feedback: ["rubric.unmet"],
+      },
+      {
+        name: "the tune has no chords underneath",
+        response: { code: c3Song({ plan: C3_LONG, tracks: { chords: null } }) },
+        expect: "fail",
+        feedback: ["rubric.unmet"],
+      },
+      {
+        name: "the melody is missing from each chorus",
+        response: {
+          code: c3Song({
+            plan: C3_LONG,
+            tracks: {
+              mel: 'mel: arrange([8, melVerse], [8, silence], [8, melVerse], [16, silence]).s("piano")',
+            },
+          }),
+        },
+        expect: "fail",
+        feedback: ["rubric.unmet"],
+      },
     ],
   }),
   compose({
     id: "C4",
-    version: 2,
+    version: 5,
+    soundingNotes: true,
     title: "C4 Minor Indie Ballad",
     objective: "An Aeolian verse i–VI–III–VII and a chorus cadence with the major V.",
     opensAfter: { checkpoints: ["U10.CP"] },
@@ -2522,7 +2748,7 @@ export const capstones: readonly CapstoneDef[] = [
     key: { tonic: "A", mode: "minor" },
     bpm: [60, 95],
     brief:
-      "Write a slow ballad in A minor at 60 to 95 BPM. Loop i–VI–III–VII (Am F C G) in the verse. Give the chorus its own chords, with the major V (E, with its G♯) going home to i. Make the tune sing ♭3 (C) and ♭6 (F), and end on 1 (A) over Am.",
+      "Write a ballad in A minor at 60–95 BPM. Loop Am F C G in the verse. In the first chorus, let E major pull to Am. Listen for G♯ rising to A. Put C and F in the tune and finish it on A over Am.",
     starter: C4_TEMPLATE,
     skills: ["H08", "H09", "S05"],
     // The binding rubric of contracts §6.6 in the Wave 5 shapes (content/specs/U10.md C4): the verse rule reads
@@ -2531,13 +2757,16 @@ export const capstones: readonly CapstoneDef[] = [
       req("aeolian", "The verse loops i–VI–III–VII", ["H08"], {
         rule: "progression",
         schema: "schema.aeolian",
+        keepLooping: true,
         section: { section: "verse" },
       }),
-      req("major-v", "A major V (with the raised 7) that goes home to i", ["H09"], {
+      req("major-v", "The first chorus takes E major, with G♯, home to Am", ["H09"], {
         rule: "contains-rn",
         rn: ["V"],
         min: 1,
         mustResolve: true,
+        resolveTo: "i",
+        section: { section: "chorus" },
       }),
       req("minor-colour", "The tune sings ♭3 and ♭6", ["S05"], {
         rule: "degree-set",
@@ -2565,7 +2794,7 @@ export const capstones: readonly CapstoneDef[] = [
     hints: ladder(
       "The chorus needs one chord that pulls hard toward home. In a minor key, which chord on 5 does that?",
       "The chord on 5 pulls home only with the raised 7th: in A minor that is E major, with G♯, not E minor. For the colour, the tune needs C (♭3) and F (♭6) somewhere; its very last note is A, over Am.",
-      'End the chorus on `E Am>` and put an F into the verse tune over the F chord: in `.scale("A3:minor")` that is ♭6, `n` 5.',
+      'End the chorus on `E Am>` and put an F into the verse tune over the F chord: in `.scale("A4:minor")` that is ♭6, `n` 5.',
     ),
     tests: [
       {
@@ -2592,13 +2821,14 @@ export const capstones: readonly CapstoneDef[] = [
           code: c4Song({
             bpm: 72,
             consts: {
-              chordsChorus: 'chord("<Am G F E Am G E Am>").voicing()',
+              chordsChorus:
+                'chord("<Am G F E Am G E Am>").dict("triads").anchor("d4").mode("below").voicing()',
               bassChorus: 'n("<0 6 5 4 0 6 4 0>").scale("A1:minor")',
               melChorus:
-                'note("<[c5 b4 a4 ~] [b4 ~ g4 ~] [a4 ~ f4 ~] [g#4 ~ e4 ~] [c5 ~ e5 ~] [d5 ~ b4 ~] [b4 a4 g#4 ~] [a4 ~ ~ ~]>")',
+                'note("<[c5 ~ a4 ~] [b4 ~ g4 ~] [a4 ~ f4 ~] [g#4 ~ e4 ~] [c5 ~ e5 ~] [d5 ~ b4 ~] [b4 ~ g#4 ~] [a4 ~ ~ ~]>")',
             },
             tracks: {
-              chords: `chords: ${arr("chords", VCVC)}.s("acgtr").room(.3)`,
+              chords: `chords: ${arr("chords", VCVC)}.s("acgtr").room(.3).gain(.55)`,
             },
             sounds: { bank: "LinnDrum" },
           }),
@@ -2613,8 +2843,9 @@ export const capstones: readonly CapstoneDef[] = [
           code: c4Song({
             bpm: 68,
             consts: {
-              chordsVerse: 'note("<[a2,c3,e3,g3] [f2,a2,c3,e3] [c3,e3,g3,b3] [g2,b2,d3,f3]>")',
-              chordsChorus: 'note("<[d3,f3,a3,c4] [g2,b2,d3,f3] [e3,g#3,b3,d4] [a2,c3,e3,g3]>")',
+              chordsVerse: 'note("<[a3,c4,e4,g4] [f3,a3,c4,e4] [c3,e3,g3,b3] [g3,b3,d4,f4]>")',
+              chordsChorus: 'note("<[d3,f3,a3,c4] [g3,b3,d4,f4] [e3,g#3,b3,d4] [a3,c4,e4,g4]>")',
+              melVerse: 'n("<[4 ~ 2 ~] [7 ~ 9 ~] [4 ~ 6 ~] [1 ~ ~ ~]>").scale("A4:minor")',
             },
             sounds: { chords: "rhodes", bass: "upright" },
           }),
@@ -2652,7 +2883,10 @@ export const capstones: readonly CapstoneDef[] = [
                 [8, "Chorus"],
               ])}.s("strings").gain(.5)`,
             ],
-          }).replace("\n\nkick:", '\nconst padChorus = chord("<Dm G E Am>").voicing()\n\nkick:'),
+          }).replace(
+            "\n\nkick:",
+            '\nconst padChorus = chord("<Dm G E Am>").dict("triads").anchor("d4").mode("below").voicing()\n\nkick:',
+          ),
         },
         expect: "pass",
       },
@@ -2730,10 +2964,30 @@ export const capstones: readonly CapstoneDef[] = [
         expect: "fail",
         feedback: ["rubric.unmet", "form.inconsistent-arrange"],
       },
+      {
+        name: "the E to Am appears only in an outro, away from the chorus",
+        response: {
+          code: c4Song({
+            plan: [...VC, [8, "Outro"]],
+            consts: {
+              chordsChorus: 'chord("<Dm G Em Am>").voicing()',
+              chordsOutro: 'chord("<Dm G E Am>").voicing()',
+              bassOutro: "bassChorus",
+              melOutro: "melChorus",
+              snareOutro: "snareChorus",
+              hatsOutro: "hatsChorus",
+              kickOutro: "kickChorus",
+            },
+          }),
+        },
+        expect: "fail",
+        feedback: ["rubric.unmet"],
+      },
     ],
   }),
   compose({
     id: "C5",
+    version: 2,
     title: "C5 12-Bar Shuffle",
     objective: "Two choruses of 12-bar blues with a shuffle feel, a turnaround and a riff.",
     opensAfter: { checkpoints: ["U11.CP"] },
@@ -2743,7 +2997,7 @@ export const capstones: readonly CapstoneDef[] = [
     bpm: [80, 140],
     swing: { subdivision: 8, amount: 1 / 3 },
     brief:
-      "Write two choruses of a 12-bar blues in C at 80 to 140 BPM. Swing the 8ths on the hats. Make every chord a dominant seventh, standard or quick change, with V in bar 12. Give the tune a riff that comes back, and ♭3 or ♭5 twice or more. Let the second chorus answer the first.",
+      "Write two 12-bar blues choruses in C, standard or quick change. Try 80–140 BPM. Use dominant sevenths and turn on G7 in bar 12. Swing eighths on hats or ride. Play ♭3 or ♭5 at least twice. Bring a moving riff back in both choruses, in at least 60% of bars including bar 1.",
     starter: C5_TEMPLATE,
     skills: ["H10", "F04", "R13", "M08"],
     // The binding rubric of contracts §6.6 in the Wave 5 shapes (content/specs/U11.md C5). `blues-form` counts
@@ -2761,7 +3015,7 @@ export const capstones: readonly CapstoneDef[] = [
         subsetOf: ["7"],
         depth: "seventh",
       }),
-      req("swing", "Swung 8ths on the hats", ["R13"], {
+      req("swing", "Swung 8ths on the hats or ride", ["R13"], {
         rule: "swing",
         track: ["hats", "@drums"],
         drums: ["hatClosed", "hatOpen", "ride"],
@@ -2780,11 +3034,18 @@ export const capstones: readonly CapstoneDef[] = [
         anyOf: ["b3", "b5"],
         minCount: 2,
       }),
-      req("riff", "The riff comes back: your bar-1 idea, again in 60% of the bars or more", ["M08"], {
-        rule: "motif-reuse",
-        track: "@melody",
-        minRatio: 0.6,
-      }),
+      req(
+        "riff",
+        "The opening riff moves between pitches and returns in chorus two, covering at least 60% of bars including bar 1.",
+        ["M08"],
+        {
+          rule: "motif-reuse",
+          track: "@melody",
+          minRatio: 0.6,
+          fromOpening: true,
+          shape: "either",
+        },
+      ),
     ],
     sessions: [
       ["Changes & riff", "Changes, shuffle feel and riff."],
@@ -2796,9 +3057,9 @@ export const capstones: readonly CapstoneDef[] = [
     ],
     canDo: ["cd.compose.twelve-bar"],
     hints: ladder(
-      "A shuffle leans because its hats swing; a blues turns round in bar 12 to start again. Which of the two does your piece still miss?",
-      "Swing the hats with `.swingBy(1/3, 4)`: eighths move, quarter notes stay. Bar 12 is the turnaround, V7 pulling back to bar 1. The blue notes are the key's ♭3 and ♭5: in C, E♭ and G♭.",
-      "Give the tune two 12-bar sections, `mel: arrange([12, melChorus], [12, melChorus2])`: chorus 1 plays the riff; chorus 2 calls with it in the first two bars of each line and answers in the next two.",
+      "Listen to bar 12 turn back to the top. Do the hats swing? Can you hum the shape of the first bar as the chords change?",
+      "Swing the hats with `.swingBy(1/3, 4)`. Play E♭ or G♭ in the tune at least twice and G7 in bar 12. Try the opening riff on a different starting note while keeping its steps the same.",
+      "Use `mel: arrange([12, melChorus], [12, melChorus2])`. Try the riff throughout chorus one. In chorus two play it for two bars and answer for two. That makes 18 bars with the riff. Aim for at least 15 of 24.",
     ),
     tests: [
       {
@@ -2821,11 +3082,12 @@ export const capstones: readonly CapstoneDef[] = [
         expect: "pass",
       },
       {
-        name: "indie: the quick change at 96, acoustic guitar, a lighter swing on the tune",
+        name: "indie: the quick change at 96, acoustic guitar, a lighter swing",
         response: {
           code: c5Song({
             bpm: 96,
             bars: BLUES_QUICK,
+            hats: 'hats: s("hh*8").bank("LinnDrum").swingBy(.25, 4).gain(.5)',
             melSwing: ".swingBy(.25, 4)",
             sounds: { chords: "acgtr", bank: "LinnDrum" },
           }),
@@ -2844,7 +3106,7 @@ export const capstones: readonly CapstoneDef[] = [
             // Bars 11–12 follow the split turnaround: C then F, C then G.
             bass: `bass: note("<${BLUES_QUICK.slice(0, 10)
               .map((c) => BOOGIE[c])
-              .join(" ")} [c2 e2 f2 a2] [c2 e2 g2 b2]>").s("upright")`,
+              .join(" ")} [c2 e2 f2 a2] [c2 e2 g1 b1]>").s("upright")`,
             sounds: { chords: "rhodes", mel: "rhodes" },
           }),
         },
@@ -2859,7 +3121,7 @@ export const capstones: readonly CapstoneDef[] = [
             bass: `bass: note("${riffChorus(BLUES_STANDARD, {
               C7: "[c2 eb2 e2 g2 ~ g2 bb2 ~]",
               F7: "[f2 ab2 a2 c3 ~ c3 eb3 ~]",
-              G7: "[g2 bb2 b2 d3 ~ d3 f3 ~]",
+              G7: "[g1 bb1 b1 d2 ~ d2 f2 ~]",
             })}").swingBy(1/3, 4).s("fingerbass")`,
             sounds: { chords: "organ", mel: "rhodes", bank: "RolandTR808" },
           }),
@@ -2945,10 +3207,41 @@ export const capstones: readonly CapstoneDef[] = [
         expect: "fail",
         feedback: ["rubric.unmet"],
       },
+      {
+        name: "answer early in the second chorus, then bring the riff back",
+        response: {
+          code: c5Song({ melChorus2: riffChorus(BLUES_STANDARD).replace(RIFF.C7 as string, ANSWER) }),
+        },
+        expect: "pass",
+      },
+      {
+        name: "blue note repeated without an opening tune",
+        response: { code: c5Song({ melChorus: "<eb4!12>", melChorus2: "<eb4!12>" }) },
+        expect: "fail",
+        feedback: ["rubric.unmet"],
+      },
+      {
+        name: "a later riff never takes up the opening bar",
+        response: {
+          code: c5Song({
+            melChorus: riffChorus(BLUES_STANDARD).replace(RIFF.C7 as string, ANSWER),
+            melChorus2: riffChorus(BLUES_STANDARD),
+          }),
+        },
+        expect: "fail",
+        feedback: ["rubric.unmet"],
+      },
+      {
+        name: "riff drops out for all of chorus two",
+        response: { code: c5Song({ melChorus2: "<~!12>" }) },
+        expect: "fail",
+        feedback: ["rubric.unmet"],
+      },
     ],
   }),
   transcribe({
     id: "X2",
+    version: 2,
     title: "X2 Blues Transcription",
     objective: "St. Louis Blues (1914) 12-bar strain or Careless Love: bass, changes, then melody.",
     opensAfter: { capstones: ["C5"] },
@@ -2958,10 +3251,7 @@ export const capstones: readonly CapstoneDef[] = [
     // while its reading is short of the three-readings bar (carry f8; decisions "Needs you").
     song: ["song.careless-love", "song.st-louis-blues"],
     sessions: [
-      [
-        "Bass & changes",
-        "A pre-1930 12-bar blues from the repertoire (Careless Love; St. Louis Blues (1914) once a verified answer key exists): bass, then changes.",
-      ],
+      ["Bass & changes", "Transcribe Careless Love or St. Louis Blues (1914) by ear: bass, then changes."],
       ["Melody", "Melody, review, release."],
     ],
     sessionExtras: X2_CHECKS.map((checks) => ({ checks: [...checks] })),
@@ -2969,24 +3259,24 @@ export const capstones: readonly CapstoneDef[] = [
   }),
   compose({
     id: "C6",
-    version: 2,
+    version: 3,
     title: "C6 Modal Vamp",
     objective: "A Mixolydian or Dorian vamp that makes its characteristic tone heard.",
     opensAfter: { checkpoints: ["U14.CP"] },
     meter: "4/4",
     bpm: [80, 130],
     brief:
-      "Write a modal vamp, 16 bars or more at 80 to 130 BPM, Mixolydian or Dorian, on any home note. Put the colour note (♭7, or the raised 6) on beat 1 or 3 twice or more. Play the home chord in 40% of the bars or more. Leave out the 7th a half step below home, or ♭6.",
+      "Write 16 bars or more in Mixolydian or Dorian. Try 80–130 BPM. Start at least 40% of bars on the home chord or a bass pedal. Play ♭7 or the raised 6 on two different strong beats (1 or 3). Leave out the 7th a half step below home in Mixolydian, or ♭6 in Dorian.",
     starter: C6_TEMPLATE,
     skills: ["S12", "H11"],
     rubric: [
       // Contracts §6.6 C6 in one rule (content-kit `mode`): the characteristic tone (Mixolydian ♭7 or Dorian
-      // ♮6) on a strong beat twice or more, no leading tone (Mixolydian) or no ♭6 (Dorian), and the tonic chord
+      // ♮6) on a strong beat twice or more, no leading tone (Mixolydian) or no ♭6 (Dorian), and the tonic chord or a pedal bass
       // in at least 40% of the bars. The learner chooses the mode and the tonic (`anyOf`, `tonic: "declared"`:
       // the first `.scale()` of the piece).
       req(
         "mode",
-        "It sounds Mixolydian or Dorian: the colour note (♭7, or the raised 6) on beat 1 or 3 twice or more, the home chord in 40% of the bars or more, no 7th a half step below home (Mixolydian) and no ♭6 (Dorian)",
+        "It sounds Mixolydian or Dorian: the colour note (♭7, or the raised 6) on two different strong beats (1 or 3), the home chord or a bass pedal in at least 40% of bars, no 7th a half step below home (Mixolydian) and no ♭6 (Dorian)",
         ["S12", "H11"],
         {
           rule: "mode",
@@ -2994,6 +3284,7 @@ export const capstones: readonly CapstoneDef[] = [
           mode: "mixolydian",
           anyOf: ["mixolydian", "dorian"],
           requireCharacteristic: true,
+          requireHome: true,
         },
       ),
       req("bars", "At least 16 bars, written out", ["F01"], { rule: "bars", min: 16 }),
@@ -3010,7 +3301,7 @@ export const capstones: readonly CapstoneDef[] = [
     canDo: ["cd.compose.modal-vamp"],
     hints: ladder(
       "One note makes your mode sound unlike major or minor, and the ear catches it on beat 1 or 3. Which note is it, and where does it fall in your bars?",
-      "In G Mixolydian it is F natural (`n` 6 on the mode), in D Dorian B natural (`n` 5). Put it on beat 1 or 3 of the hook or the tune, twice or more, and keep the home chord in about half the bars.",
+      "In G Mixolydian it is F natural (`n` 6 on the mode), in D Dorian B natural (`n` 5). Put it on beat 1 or 3 of the hook or the tune, twice or more, and start about half the bars on the home chord. For a riff without chords, try a bass pedal on the home note.",
       "For sixteen bars, give each track sections: a `melTune` const for the tune and `mel: arrange([4, silence], [8, melTune], [4, silence])`, with the same 4 + 8 + 4 bars on every arranged track.",
     ),
     tests: [
@@ -3029,7 +3320,7 @@ export const capstones: readonly CapstoneDef[] = [
       {
         name: "minimal: the starter's vamp written out to sixteen bars, the line on the mode",
         response: {
-          code: 'setcpm(100/4)\n\nconst chordsVamp = chord("<G F>").voicing()\nconst melVamp = n("0 2 4 6").scale("G4:mixolydian")\n\nchords: arrange([16, chordsVamp]).s("piano")\nmel: arrange([16, melVamp]).s("piano")\nkick: s("bd ~ bd ~")\nsnare: s("~ sd ~ sd")\nhats: s("hh*8").gain(.5)',
+          code: 'setcpm(100/4)\n\nconst chordsVamp = chord("<G F>").anchor("g4").mode("below").voicing()\nconst melVamp = n("0 2 4 6").scale("G4:mixolydian")\n\nchords: arrange([16, chordsVamp]).s("piano").gain(.55)\nmel: arrange([16, melVamp]).s("piano")\nkick: s("bd ~ bd ~")\nsnare: s("~ sd ~ sd")\nhats: s("hh*8").gain(.5)',
         },
         expect: "pass",
       },
@@ -3066,17 +3357,20 @@ export const capstones: readonly CapstoneDef[] = [
             home: "E",
             mode: "dorian",
             chords: "<Em7 A7>",
-            chordsTail: '.struct("x ~ ~ x ~ ~ x ~").early(1/8)',
-            bass: "<[0 ~ 0 [~ 0] ~ 6 ~ 4] [3 ~ 3 [~ 3] ~ 5 ~ 2]>",
+            bass: "<[0 ~ 0 [~ 0] ~ -1 ~ -3] [3 ~ 3 [~ 3] ~ -2 ~ 2]>",
             bassOctave: 2,
             consts: {
               kickVamp: 's("bd ~ ~ bd")',
               kickTune: 's("bd ~ [~ bd] bd")',
-              gtrVamp: 'n("<[~ 4 ~ 6] [~ 5 ~ 3]>")',
+              gtrVamp: 'n("<[~ 4 ~ 6] [~ 5 ~ 3]>").early(1/8)',
               melTune:
-                'n("<[4 ~ 6 4] [5 ~ 3 ~] [6 ~ 4 ~] [5 ~ ~ ~] [4 ~ 6 4] [5 ~ 3 1] [2 ~ 0 ~] [5 ~ ~ ~]>")',
+                'n("<[4 ~ 6 4] [5 ~ 3 ~] [6 ~ 4 ~] [5 ~ ~ ~] [4 ~ 6 4] [5 ~ 3 2] [2 ~ 0 ~] [5 ~ ~ ~]>")',
             },
-            tracks: { hats: 'hats: s("hh*16").velocity("[1 .3 .6 .3]*4").bank("RolandTR808").gain(.6)' },
+            tracks: {
+              chords:
+                'chords: chord("<Em7 A7>").dict("lefthand").anchor("e4").mode("below").voicing().struct("x ~ ~ x ~ ~ x ~").early(1/8).s("rhodes").gain(.55)',
+              hats: 'hats: s("hh*16").velocity("[1 .3 .6 .3]*4").bank("RolandTR808").gain(.6)',
+            },
             sounds: {
               chords: "rhodes",
               bass: "fingerbass",
@@ -3127,7 +3421,7 @@ export const capstones: readonly CapstoneDef[] = [
         // Corrections pass (theory-f 1): the home chord carries the mode's 3rd too, not only its root.
         name: "weak: a D major chord under a D Dorian tune (F♯ under F)",
         response: {
-          code: 'setcpm(100/4)\n\nconst chordsVamp = chord("D").voicing()\nconst melVamp = n("5 2 5 2").scale("D4:dorian")\n\nchords: arrange([16, chordsVamp]).s("piano")\nmel: arrange([16, melVamp]).s("piano")',
+          code: 'setcpm(100/4)\n\nconst chordsVamp = chord("D").voicing()\nconst melVamp = n("5 2 5 2").scale("D4:dorian")\n\nchords: arrange([16, chordsVamp]).s("piano").gain(.55)\nmel: arrange([16, melVamp]).s("piano")',
         },
         expect: "fail",
         feedback: ["rubric.unmet"],
@@ -3135,7 +3429,7 @@ export const capstones: readonly CapstoneDef[] = [
       {
         name: "weak: a G minor chord under a G Mixolydian tune (B♭ under B)",
         response: {
-          code: 'setcpm(100/4)\n\nconst chordsVamp = chord("Gm").voicing()\nconst melVamp = n("2 0 6 0").scale("G4:mixolydian")\n\nchords: arrange([16, chordsVamp]).s("piano")\nmel: arrange([16, melVamp]).s("piano")',
+          code: 'setcpm(100/4)\n\nconst chordsVamp = chord("Gm").voicing()\nconst melVamp = n("2 0 6 0").scale("G4:mixolydian")\n\nchords: arrange([16, chordsVamp]).s("piano").gain(.55)\nmel: arrange([16, melVamp]).s("piano")',
         },
         expect: "fail",
         feedback: ["rubric.unmet"],
@@ -3143,7 +3437,7 @@ export const capstones: readonly CapstoneDef[] = [
       {
         name: "minimal Dorian: i–IV written out to sixteen bars, the line on the raised 6",
         response: {
-          code: 'setcpm(100/4)\n\nconst chordsVamp = chord("<Dm G>").voicing()\nconst melVamp = n("5 4 5 0").scale("D4:dorian")\n\nchords: arrange([16, chordsVamp]).s("piano")\nmel: arrange([16, melVamp]).s("piano")',
+          code: 'setcpm(100/4)\n\nconst chordsVamp = chord("<Dm G>").dict("triads").anchor("d4").mode("below").voicing()\nconst melVamp = n("5 4 5 0").scale("D4:dorian")\n\nchords: arrange([16, chordsVamp]).s("piano").gain(.55)\nmel: arrange([16, melVamp]).s("piano")',
         },
         expect: "pass",
       },
@@ -3231,11 +3525,34 @@ export const capstones: readonly CapstoneDef[] = [
         expect: "pass",
         feedback: ["form.inconsistent-arrange"],
       },
+      {
+        name: "a Mixolydian riff over a bass pedal without chords",
+        response: {
+          code: `setcpm(93/4)\nconst melVamp = n("<[6 4 2 4] [6 ~ 4 2]>")\nbass: note("g2*4").s("sawtooth").lpf(600)\nmel: arrange([16, melVamp]).scale("G4:mixolydian").s("piano")`,
+        },
+        expect: "pass",
+      },
+      {
+        name: "a doubled F on one beat still needs an answer on another beat",
+        response: {
+          code: `setcpm(93/4)\nconst melVamp = n("<[6,13] 0!15>")\nchords: chord("G").voicing().s("piano").gain(.55)\nmel: arrange([16, melVamp]).scale("G4:mixolydian").s("piano")`,
+        },
+        expect: "fail",
+        feedback: ["rubric.unmet"],
+      },
+      {
+        name: "the hook by itself has no home chord or bass pedal",
+        response: {
+          code: `setcpm(93/4)\nconst melVamp = n("<[6 4 2 4] [6 ~ 4 2]>")\nmel: arrange([16, melVamp]).scale("G4:mixolydian").s("piano")`,
+        },
+        expect: "fail",
+        feedback: ["rubric.unmet"],
+      },
     ],
   }),
   compose({
     id: "C7",
-    version: 2,
+    version: 6,
     title: "C7 Chromatic Colour",
     objective: "Colour chords (a secondary dominant and ♭VI–♭VII–I) and a final-chorus key lift.",
     opensAfter: { checkpoints: ["U17.CP"] },
@@ -3244,7 +3561,7 @@ export const capstones: readonly CapstoneDef[] = [
     key: { tonic: "C", mode: "major" },
     bpm: [70, 140],
     brief:
-      "Write a song in C, 32 bars or more at 70 to 140 BPM. Add a secondary dominant that goes where it points (A7 into Dm), and ♭VI ♭VII I in a row (A♭ B♭ C). End with a last chorus of 8 bars or more, a half or whole step up, with the same tune.",
+      "Write at least 32 bars in C. Try 70–140 BPM. Give both halves of each section a sound. Voice a secondary dominant resolving (A7 to Dm) and ♭VI–♭VII–I (A♭ B♭ C). Write a moving Chorus tune spanning two bars or more. Bring it back in Chorus2 a half or whole step up for at least eight bars.",
     starter: C7_TEMPLATE,
     skills: ["H12", "H13", "H14"],
     rubric: [
@@ -3252,11 +3569,12 @@ export const capstones: readonly CapstoneDef[] = [
       // chorus's own V–I is not a secondary dominant and its ♭VI–♭VII–I counts in the new key.
       req(
         "secondary",
-        "A secondary dominant that goes where it points (A7 into Dm, E7 into Am, D7 into G)",
+        "Voice a secondary dominant that goes where it points (A7 into Dm, E7 into Am, D7 into G)",
         ["H12"],
         {
           rule: "contains-rn",
           rn: [],
+          track: "@chords",
           kind: ["secondary-dominant"],
           min: 1,
           mustResolve: true,
@@ -3265,12 +3583,13 @@ export const capstones: readonly CapstoneDef[] = [
       req("mixture", "♭VI, ♭VII, I in a row (A♭, B♭, C in C)", ["H13"], {
         rule: "contains-rn",
         rn: ["bVI", "bVII", "I"],
+        track: "@chords",
         min: 1,
         inOrder: true,
       }),
       req(
         "lift",
-        "The last chorus comes back a half or a whole step higher, for 8 bars or more, with the same tune",
+        "The same moving tune spans at least two bars in each chorus. Lift the last chorus a half or whole step for 8 bars or more",
         ["H14"],
         {
           rule: "key-change",
@@ -3278,9 +3597,14 @@ export const capstones: readonly CapstoneDef[] = [
           semitones: [1, 2],
           minBarsAfter: 8,
           sameMelody: true,
+          returnOf: "chorus",
         },
       ),
-      req("bars", "At least 32 bars", ["F02"], { rule: "bars", min: 32 }),
+      req("bars", "At least 32 bars, with music in both halves of each section", [], {
+        rule: "bars",
+        min: 32,
+        sectionSound: "any",
+      }),
       // The spec's two C7.S2 suggestions (content/specs/U17.md): ticked or unticked lines, never failures.
       opt("chord-tones", "The tune's beats 1 and 3 are chord notes", ["M03"], {
         rule: "chord-tones-strong",
@@ -3296,7 +3620,6 @@ export const capstones: readonly CapstoneDef[] = [
         axes: ["pitch", "density", "harmony", "register", "energy"],
         minAxes: 2,
       }),
-      optEnding(),
       ...sectionSuggestions(),
     ],
     sessions: [
@@ -3315,7 +3638,6 @@ export const capstones: readonly CapstoneDef[] = [
           "bars",
           "chord-tones",
           "contrast",
-          "ending",
           "seam",
           "once",
           "arc",
@@ -3360,14 +3682,16 @@ export const capstones: readonly CapstoneDef[] = [
       },
       {
         // The tune sings G♯, the 3rd of E7, and rises to A over Am. Half-step lift: D♭ major, so the borrowed
-        // run of the last chorus is A, B, D♭ (♭VI and ♭VII of D♭).
+        // run of the last chorus is A, B, D♭ (enharmonic respelling of B♭♭, C♭, D♭: ♭VI and ♭VII of D♭).
         name: "indie: E7 into Am, acoustic guitar with room at 88, the last chorus a half step up in D♭",
         response: {
           code: c7Song({
             bpm: 88,
             verse: "<C G F G C E7 Am G>",
             chorus2: "<Gb Ab Db Bbm Gb A B Db>",
-            melVerse: "<[2 ~ 2 1] [1 ~ ~ ~] [3 ~ 3 2] [1 ~ ~ ~] [2 ~ 2 1] [4# ~ ~ ~] [5 ~ 2 0] [1 ~ ~ ~]>",
+            melVerse: "<[4 ~ 4 6] [6 ~ ~ ~] [5 ~ 5 7] [6 ~ ~ ~] [4 ~ 4 6] [4# ~ ~ ~] [5 ~ 7 5] [6 ~ ~ ~]>",
+            melChorus: "<[5 ~ 5 7] [6 ~ 4 ~] [7 ~ 7 9] [7 ~ 5 ~] [5 ~ 5 7] [7 ~ ~ ~] [8 ~ ~ ~] [9 ~ ~ ~]>",
+            consts: { chordsVerse: 'chord(changesVerse).anchor("a4").mode("below").voicing()' },
             keyPlan: '"<C4:major!32 Db4:major!8>"',
             sounds: { chords: "acgtr", mel: "cleangtr", bank: "LinnDrum", fx: ".room(.3)" },
           }),
@@ -3383,6 +3707,15 @@ export const capstones: readonly CapstoneDef[] = [
             verse: "<C^7 Am7 F^7 G7 C^7 A7 Dm7 G7>",
             chorus: "<F^7 G7 C^7 Am7 F^7 Ab^7 Bb7 C^7>",
             chorus2: "<G^7 A7 D^7 Bm7 G^7 Bb^7 C7 D^7>",
+            melVerse:
+              "<[-3 ~ -3 -2] [-2 ~ ~ ~] [-2 ~ -2 -3] [-3 ~ ~ ~] [-3 ~ -3 -2] [0# ~ ~ ~] [1 ~ 1 -2] [-1 ~ ~ ~]>",
+            melChorus:
+              "<[-2 ~ -2 0] [-1 ~ -3 ~] [2 ~ 2 4] [0 ~ -2 ~] [-2 ~ -2 0] [0 ~ ~ ~] [1 ~ ~ ~] [2 ~ ~ ~]>",
+            consts: {
+              chordsVerse: 'chord(changesVerse).dict("lefthand").anchor("e4").mode("below").voicing()',
+              chordsChorus: 'chord(changesChorus).dict("lefthand").anchor("e4").mode("below").voicing()',
+              chordsChorus2: 'chord(changesChorus2).dict("lefthand").anchor("e4").mode("below").voicing()',
+            },
             sounds: { chords: "rhodes", bass: "upright", mel: "piano" },
           }),
         },
@@ -3395,7 +3728,9 @@ export const capstones: readonly CapstoneDef[] = [
           code: c7Song({
             bpm: 104,
             verse: "<C Am F G C D7 G G>",
-            melVerse: "<[2 ~ 2 1] [0 ~ ~ ~] [3 ~ 3 2] [1 ~ ~ ~] [2 ~ 2 1] [3# ~ ~ ~] [4 ~ 6 4] [1 ~ ~ ~]>",
+            melVerse: "<[4 ~ 4 5] [5 ~ ~ ~] [5 ~ 5 7] [6 ~ ~ ~] [4 ~ 4 5] [3# ~ ~ ~] [4 ~ 6 4] [6 ~ ~ ~]>",
+            melChorus: "<[5 ~ 5 7] [6 ~ 4 ~] [7 ~ 7 9] [7 ~ 5 ~] [5 ~ 5 7] [7 ~ ~ ~] [8 ~ ~ ~] [9 ~ ~ ~]>",
+            keyPlan: '"<C4:major!32 D4:major!8>"',
             sounds: { chords: "rhodes", bass: "fingerbass", bank: "RolandTR808" },
           }),
         },
@@ -3442,7 +3777,7 @@ export const capstones: readonly CapstoneDef[] = [
           code: c7Song({
             plan: [...VCVC, [4, "Chorus2"]],
             chorus2: "<G A D Bm>",
-            keyPlan: '"<C4:major!32 D4:major!4>"',
+            keyPlan: '"<C5:major!32 D5:major!4>"',
           }),
         },
         expect: "fail",
@@ -3451,7 +3786,7 @@ export const capstones: readonly CapstoneDef[] = [
       {
         name: "weak: the last chorus moves up a 4th, to F",
         response: {
-          code: c7Song({ chorus2: "<Bb C F Dm Bb Db Eb F>", keyPlan: '"<C4:major!32 F4:major!8>"' }),
+          code: c7Song({ chorus2: "<Bb C F Dm Bb Db Eb F>", keyPlan: '"<C5:major!32 F5:major!8>"' }),
         },
         expect: "fail",
         feedback: ["rubric.unmet"],
@@ -3461,7 +3796,7 @@ export const capstones: readonly CapstoneDef[] = [
         response: {
           code: c7Song({
             tracks: {
-              mel: `mel: ${arr("mel", [...VCVC, [8, "Chorus2"]])}.scale("<C4:major!32 D4:major!8>").s("piano")`,
+              mel: `mel: ${arr("mel", [...VCVC, [8, "Chorus2"]])}.scale("<C5:major!32 D5:major!8>").s("piano")`,
             },
             consts: {
               melChorus2:
@@ -3475,7 +3810,7 @@ export const capstones: readonly CapstoneDef[] = [
       {
         name: "weak: 24 bars, verse, chorus and the lifted chorus",
         response: {
-          code: c7Song({ plan: [...VC, [8, "Chorus2"]], keyPlan: '"<C4:major!16 D4:major!8>"' }),
+          code: c7Song({ plan: [...VC, [8, "Chorus2"]], keyPlan: '"<C5:major!16 D5:major!8>"' }),
         },
         expect: "fail",
         feedback: ["rubric.unmet"],
@@ -3487,8 +3822,8 @@ export const capstones: readonly CapstoneDef[] = [
           code: c7Song({
             keyPlan: null,
             consts: {
-              melVerse: `n("${C7_MEL_VERSE}").scale("C4:major")`,
-              melChorus: `n("${C7_MEL_CHORUS}").scale("<C4:major!32 D4:major!8>")`,
+              melVerse: `n("${C7_MEL_VERSE}").scale("C5:major")`,
+              melChorus: `n("${C7_MEL_CHORUS}").scale("<C5:major!32 D5:major!8>")`,
             },
           }),
         },
@@ -3510,11 +3845,54 @@ export const capstones: readonly CapstoneDef[] = [
         expect: "fail",
         feedback: ["rubric.unmet", "form.inconsistent-arrange"],
       },
+      {
+        name: "the harmony rises but there is no tune to lift",
+        response: { code: c7Song({ tracks: { mel: null } }) },
+        expect: "fail",
+        feedback: ["rubric.unmet"],
+      },
+      {
+        name: "the melody and root notes alone do not voice the chords",
+        response: { code: c7Song({ tracks: { chords: null } }) },
+        expect: "fail",
+        feedback: ["rubric.unmet"],
+      },
+      {
+        name: "a single note repeated throughout both choruses",
+        response: { code: c7Song({ melChorus: "<7!8>" }) },
+        expect: "fail",
+        feedback: ["rubric.unmet"],
+      },
+      {
+        name: "a single burst on bar one, then silence in both choruses",
+        response: { code: c7Song({ melChorus: "<[7 8 9 10] ~!7>" }) },
+        expect: "fail",
+        feedback: ["rubric.unmet"],
+      },
+      {
+        name: "no named chorus to return to",
+        response: { code: c7Song().replaceAll("Chorus", "Hook") },
+        expect: "fail",
+        feedback: ["rubric.unmet"],
+      },
+      {
+        name: "voice the verse by hand, lift a sparse chorus tune after a rest",
+        response: {
+          code: c7Song({
+            melChorus: "<~ [-3 -1 1 ~] [0 ~ -2 ~] 0 ~ 0 1 ~>",
+            consts: {
+              chordsVerse:
+                'note("<[e3,g3,c4] [e3,a3,c4] [f3,a3,c4] [d3,g3,b3] [e3,g3,c4] [g3,a3,c#4,e4] [f3,a3,d4] [g3,b3,d4]>")',
+            },
+          }),
+        },
+        expect: "pass",
+      },
     ],
   }),
   compose({
     id: "CF-A",
-    version: 2,
+    version: 7,
     title: "CF-A Core Finale: Album Single",
     objective:
       "An album single of at least two minutes with a bridge and four or more of the six harmonic and rhythmic devices.",
@@ -3525,22 +3903,36 @@ export const capstones: readonly CapstoneDef[] = [
     // code and from the key plan after `arrange()`). Oak 2.0 W4 added the ending sentence and tightened the rest to
     // keep the prompt within AUTHORING's 60 words.
     brief:
-      "Write your single, the last track of Side A: two minutes or more, with a verse, a chorus, a bridge and four or more devices from the devices card. End it on purpose: the parts leave one by one, the last phrase gets shorter, it builds to one last hit, or it fades away. The rest is yours.",
+      "Write a single of at least two minutes. Give verse, chorus and bridge distinct sounds and music in both halves. Use at least four devices. For practice, answer your hook with a new note or rhythm in the bridge. End by dropping parts, shortening a phrase, building to one hit or fading away.",
     starter: CF_A_TEMPLATE,
-    skills: ["H12", "H13", "H14", "F02"],
+    skills: ["H12", "H13", "H14", "M05", "B04", "S12", "S13", "H11", "F02"],
     minDurationSec: 120,
     // The binding rubric of contracts §6.6 CF-A: the three required lines of Wave 6 (pinned by the grader's
     // capstone-wave6 test and content/validate/wave6.test.ts) and, since Oak 2.0 W4 (F1), a fourth: it ends on
     // purpose, any of U09.L06's endings (graded there with F06). Then the spec's five suggestions and the book's
     // three (seam, once, arc; no skills). The device line opens into the six rows of CF_A_DEVICES on the checklist.
     rubric: [
-      req("devices", "At least 4 devices", ["H12", "H13", "H14"], {
+      req("devices", "At least 4 devices", ["H12", "H13", "H14", "M05", "B04", "S12", "S13", "H11"], {
         rule: "device-count",
         devices: [...CORE_DEVICES],
         min: 4,
       }),
-      req("bridge", "The form has a bridge", ["F03"], { rule: "form", pattern: "*", contains: ["bridge"] }),
-      req("duration", "At least 2 minutes", ["F06"], { rule: "duration-sec", min: 120 }),
+      req("bridge", "The verse, chorus and bridge each have their own sound", ["F03"], {
+        rule: "form",
+        pattern: "*",
+        contains: ["bridge", "verse", "chorus"],
+        distinctMusic: true,
+      }),
+      req(
+        "duration",
+        "At least 2 minutes, with music in both halves of each verse, chorus and bridge",
+        ["F06"],
+        {
+          rule: "duration-sec",
+          min: 120,
+          sectionSound: "any",
+        },
+      ),
       req("ending", ENDING_LABEL, ["F06"], custom("ends-on-purpose")),
       // The spec's five suggestions (content/specs/CF.md): ticked or unticked lines, never failures.
       opt("groove-lock", "The bass lands with the kick", ["B04"], {
@@ -3578,8 +3970,14 @@ export const capstones: readonly CapstoneDef[] = [
     ],
     sessions: [
       ["Form & groove", "Plan the form (verse, chorus, bridge) and groove."],
-      ["Harmony", "Harmony with ≥4 devices."],
-      ["Melody & bridge", "Melody and bridge."],
+      [
+        "Harmony",
+        "Use four devices or more. Loop the bridge. How does the bass sound under your new chords?",
+      ],
+      [
+        "Melody & bridge",
+        "Try two or more notes in a chorus or verse and at least two in the bridge. Change a pitch, timing or hold in your answer. This practice is optional.",
+      ],
       ["Arrange & master", "Arrange to ≥2:00, master, release."],
     ],
     // S1 fixes the plan at full length and lays the groove; S2 brings in the devices; S3 writes the tunes and the
@@ -3613,7 +4011,7 @@ export const capstones: readonly CapstoneDef[] = [
     hints: ladder(
       "Which of the six devices does your song already have? The devices card ticks each one with its bars, and shows where you used it on your own record before.",
       "A device sits best at a seam: a secondary dominant in the bar before the chorus, a borrowed chord or a change of key in the bridge, a suspension at the verse's last cadence, a pushed bass in the chorus. The plan's length is read from the `arrange()` lines: at 100 BPM, 50 bars make two minutes.",
-      "Aim a dominant at the chorus's first chord that is not home: if the chorus reaches vi, put V7/vi in the bar before it (E7 before Am in C). In the bridge, try the minor iv for two bars (Fm in C), then ♭VI and ♭VII on the way back.",
+      "Try E7 before Am in C. If you change the first two bridge chords to Fm, listen for A in the bass against A♭ above it. Compare that A with F or A♭. Do you want the rub or a smoother turn?",
     ),
     tests: [
       {
@@ -3691,10 +4089,23 @@ export const capstones: readonly CapstoneDef[] = [
         expect: "fail",
         feedback: ["rubric.unmet"],
       },
+      {
+        name: "a bridge without a verse",
+        response: { code: CF_A_PIECES.pop.replaceAll("Verse", "Riff") },
+        expect: "fail",
+        feedback: ["rubric.unmet"],
+      },
+      {
+        name: "a bridge without a chorus",
+        response: { code: CF_A_PIECES.pop.replaceAll("Chorus", "Riff") },
+        expect: "fail",
+        feedback: ["rubric.unmet"],
+      },
     ],
   }),
   transcribe({
     id: "CF-T",
+    version: 4,
     title: "CF-T Core Finale: Standard Transcription",
     objective: "Transcribe a public-domain standard: form map, bass, changes, melody.",
     opensAfter: { lessonsCompleted: ["U15.L01"] },
@@ -3708,9 +4119,15 @@ export const capstones: readonly CapstoneDef[] = [
         "Form & bass",
         "Form map and bass of a public-domain standard (Five Foot Two, Ain't She Sweet or Bye Bye Blackbird).",
       ],
-      ["Changes", "Changes."],
-      ["Melody", "Melody."],
-      ["Arrange", "Arrange, review, release."],
+      [
+        "Changes",
+        "Write the chord changes eight bars at a time, listening for triads, sevenths and diminished sevenths.",
+      ],
+      ["Melody", "Write the tune eight bars at a time. Check when each note starts and how long it lasts."],
+      [
+        "Arrange",
+        "Pick five notes in a row from the tune that change pitch. Keep their rhythm over bass, chords and drums. You can move the phrase, transpose it and invent the answer. Listen through, record and release.",
+      ],
     ],
     sessionExtras: [
       { formMap: CF_T_FORM_MAP, checks: [...(CF_T_CHECKS[0] ?? [])] },
@@ -3732,7 +4149,7 @@ export const capstones: readonly CapstoneDef[] = [
     // content/specs/J2.md "JC1 ii–V Ballad"; the pieces and why each passes or fails are in
     // content/advanced/capstones/JC1/pieces.ts, the rule-by-rule tests in jc1.test.ts beside it.
     brief:
-      "Write a ballad of exactly 16 bars at 56 to 92 BPM over ii–Vs that reach at least three keys. At 7 chord changes in 10 or more, land the tune on the new chord's 3rd or 7th, a step or less from the note before. Let every line read `changes`. The keys and the voicings are yours.",
+      "Write a ballad of exactly 16 bars at 56 to 92 BPM over ii–Vs that reach at least three keys. At 7 chord changes in 10 or more, land the tune on the new chord's 3rd or 7th, a step or less from the note before. Reading `changes` can help, or voice by hand. The keys and voicings are yours.",
     starter: JC1_TEMPLATE,
     skills: ["J04", "J05", "J07"],
     // contracts §6.6 JC1, as 1.8 settled it. `parts` is a suggestion that never gates: it names the four parts the
@@ -3877,7 +4294,7 @@ export const capstones: readonly CapstoneDef[] = [
   }),
   compose({
     id: "JC2",
-    version: 2,
+    version: 3,
     title: "JC2 Jazz Blues in F",
     objective:
       "Jazz-blues changes, shell comping and walking bass from one chord() pattern; an original head.",
@@ -3891,7 +4308,7 @@ export const capstones: readonly CapstoneDef[] = [
     // content/specs/JC2.md; the pieces and why each passes or fails are in content/advanced/capstones/JC2/pieces.ts,
     // the rule-by-rule tests in jc2.test.ts beside it.
     brief:
-      "Write a jazz blues in F. Write the changes once, as one chord pattern, and drive the band from it: shells on the Rhodes, and a walking bass that takes its roots from the pattern. Swing the ride or the comping. Put your own head on top for two choruses, the second one changed. Tempo and tune are yours.",
+      "Write a jazz blues in F over two choruses, the second one changed. Drive the comping and walking bass from one named chord pattern. Swing eighths on the ride, hats or comping. Play a head with at least two pitches across three or more bars per chorus. Tempo and tune are yours.",
     starter: JC2_TEMPLATE,
     skills: ["J11", "B05", "J08"],
     // contracts §6.6 JC2 with the spec's settled bodies. Every required rule reads what is heard except
@@ -3919,7 +4336,7 @@ export const capstones: readonly CapstoneDef[] = [
           maxSemis: 2,
         }),
       ),
-      req("swing", "Swung 8ths on the ride or the comping", ["R13"], {
+      req("swing", "Swung 8ths on the ride, hats or comping", ["R13"], {
         rule: "swing",
         track: ["hats", "@drums", "chords"],
         drums: ["hatClosed", "hatOpen", "ride"],
@@ -3929,16 +4346,23 @@ export const capstones: readonly CapstoneDef[] = [
       req("one-pattern", "Comping and bass come from one chord pattern", ["J08"], {
         rule: "uses",
         tool: ["tb.set", "tb.rootNotes"],
+        sharedChanges: true,
         min: 1,
       }),
-      req("head", "Four parts heard: drums, bass, chords and your head on top", ["J11"], {
-        rule: "tracks",
-        min: 4,
-        roles: ["drums", "bass", "chords", "melody"],
-      }),
+      req(
+        "head",
+        "Drums, bass, chords and a head with two or more pitches, heard in at least three bars per chorus",
+        ["J11"],
+        {
+          rule: "tracks",
+          min: 4,
+          roles: ["drums", "bass", "chords", "melody"],
+          melody: { minBars: 3, perBars: 12 },
+        },
+      ),
       opt("head-sound", "The head on the muted trumpet or the vibes", ["J11"], {
         rule: "sounds",
-        track: "mel",
+        track: "@melody",
         anyOf: ["snd.mutetpt", "snd.vibes"],
       }),
       opt("chord-tones", "The head lands on chord tones", ["M03"], {
@@ -3977,7 +4401,7 @@ export const capstones: readonly CapstoneDef[] = [
     ],
     canDo: ["cd.compose.jazz-blues"],
     hints: ladder(
-      "Everything shares one chord pattern: the chart, the comping and the bass's roots. Which line of the checklist is still open?",
+      "Change one chord in the chart. Do the comping and the bass move together? Now hum a short head. Leave it space to breathe before you answer.",
       "The roots come from `changes` on beat 1; beats 2 to 4 are yours: a chord tone on 3, then a note a half step or a whole step from the next bar's root on 4.",
       "Into a bar of B♭7, beat 4 can be the B or the A beside it; into F7, the E or the G♭. For the second chorus, keep the head's first eight bars and change its last four.",
     ),
@@ -4073,11 +4497,45 @@ export const capstones: readonly CapstoneDef[] = [
         expect: "fail",
         feedback: ["rubric.unmet"],
       },
+      {
+        name: "sparse head with a new answer and swing on the comping alone",
+        response: { code: JC2_PIECES.sparse },
+        expect: "pass",
+      },
+      {
+        name: "one note in each chorus",
+        response: { code: JC2_PIECES.oneNote },
+        expect: "fail",
+        feedback: ["rubric.unmet"],
+      },
+      {
+        name: "the answer is silent throughout chorus two",
+        response: { code: JC2_PIECES.noAnswer },
+        expect: "fail",
+        feedback: ["rubric.unmet"],
+      },
+      {
+        name: "the same pitch on every beat of both choruses",
+        response: { code: JC2_PIECES.staticHead },
+        expect: "fail",
+        feedback: ["rubric.unmet"],
+      },
+      {
+        name: "a shared chord constant supplies both parts",
+        response: { code: JC2_PIECES.sharedChart },
+        expect: "pass",
+      },
+      {
+        name: "two copies of the chart sound alike but changing one leaves the other behind",
+        response: { code: JC2_PIECES.copiedChart },
+        expect: "fail",
+        feedback: ["rubric.unmet"],
+      },
     ],
   }),
   compose({
     id: "JC3",
-    version: 2,
+    version: 6,
     title: "JC3 Rhythm-Changes Contrafact",
     objective: "A 32-bar AABA contrafact on rhythm changes in B♭.",
     opensAfter: { checkpoints: ["J.CP2"] },
@@ -4087,12 +4545,12 @@ export const capstones: readonly CapstoneDef[] = [
     swing: { subdivision: 8, amount: 1 / 3 },
     song: ["song.i-got-rhythm"],
     brief:
-      "Write a new head on rhythm changes in B♭: 32 bars, A A B A. Keep the starter's chords in each A, I Got Rhythm's (1930), ending on B♭. Make the bridge D7 G7 C7 F7, two bars each. Write your own tune: at most a quarter of its bars may echo the old head.",
+      "Write your own 32-bar head on rhythm changes in B♭, A A B A. Keep the starter’s A chords. Bridge on D7 G7 C7 F7, two bars each. In each section, use at least two pitches across two or more bars. Quote the head from Reading a Standard (J4.L04) in at most a quarter of your melody bars.",
     starter: JC3_TEMPLATE,
     skills: ["J12", "J10"],
     rubric: [
       req("form", "A A B A: three A sections and a bridge", ["J12"], { rule: "form", pattern: "AABA" }),
-      req("bars", "32 bars", ["J12"], { rule: "bars", min: 32, max: 32 }),
+      req("bars", "32 bars", [], { rule: "bars", min: 32, max: 32 }),
       req("a-changes", "The A sections on rhythm changes", ["J12"], {
         rule: "progression",
         schema: "schema.rhythm-a",
@@ -4112,7 +4570,7 @@ export const capstones: readonly CapstoneDef[] = [
       }),
       req(
         "bridge-guides",
-        "In the bridge, the tune on a 3rd or a 7th as half the chords or more arrive",
+        "Land on a 3rd or 7th at two or more bridge changes, with the chord or the bass root on beat 1",
         ["J07"],
         {
           rule: "guide-tones",
@@ -4128,12 +4586,14 @@ export const capstones: readonly CapstoneDef[] = [
       // the model is `standIn`, the head J4.L04 reads on these changes (decision 80).
       req(
         "original",
-        "A tune of your own: at most a quarter of its bars echo the old head",
+        "In each eight bars, play the tune in at least two bars and use two or more pitches. At most a quarter of its sounding bars echo the model",
         ["J12"],
         custom("contrafact", {
           changes: [...JC3_CHANGES_BY_BAR],
           changesMinRatio: 0.85,
           maxSharedRatio: 0.25,
+          minBars: 2,
+          perBars: 8,
           standIn: {
             name: JC3_STAND_IN.name,
             at: [...JC3_STAND_IN.at],
@@ -4151,7 +4611,8 @@ export const capstones: readonly CapstoneDef[] = [
       ["Arrange", "Arrange and release."],
     ],
     sessionExtras: [
-      { focusRules: ["a-changes", "chord-tones", "original"] },
+      // S1 checks the opening tune against the model separately. The complete head includes the bridge in S2.
+      { focusRules: ["a-changes", "chord-tones"] },
       { focusRules: ["form", "bars", "bridge", "bridge-guides", "chord-tones", "original"] },
       {
         focusRules: [
@@ -4223,24 +4684,36 @@ export const capstones: readonly CapstoneDef[] = [
         expect: "fail",
         feedback: ["rubric.unmet"],
       },
+      {
+        name: "a spare answer in each A, bridge chords on 2 and 4 over the bass",
+        response: { code: JC3_PIECES.spare },
+        expect: "pass",
+      },
+      {
+        name: "only the bridge has a melody",
+        response: { code: JC3_PIECES.bridgeOnly },
+        expect: "fail",
+        feedback: ["rubric.unmet"],
+      },
     ],
     hints: ladder(
       "Land the tune on the chord's own notes on the strong beats, and move freely between them. Which bars miss a chord note on a strong beat?",
-      "Look at beats 1 and 3 of each bar of the A, and at the first beat of each two-bar chord of the bridge.",
-      "Start from a two-bar riff over the first two bars and vary it; in the bridge, land on each chord's 3rd or 7th, each landing a half step from the last.",
+      "Sing a short idea and answer it in another bar. Check all three A sections. Does the bridge have a phrase of its own?",
+      "Try a descending line in the bridge, alternating a 3rd with a 7th. Let the bass announce the chord on beat 1 and try the comping on beats 2 and 4.",
     ),
   }),
   compose({
     id: "JC4",
-    version: 2,
+    version: 3,
     title: "JC4 Reharmonize a Standard",
-    objective: "Reharmonize Georgia on My Mind or Body and Soul with three devices, melody untouched.",
+    objective: "Reharmonize Georgia on My Mind with three devices, melody untouched.",
     opensAfter: { checkpoints: ["J.CP2"] },
     meter: "4/4",
     bpm: [56, 100],
-    song: ["song.georgia-on-my-mind", "song.body-and-soul"],
+    swing: { subdivision: 8, amount: 1 / 3 },
+    song: ["song.georgia-on-my-mind"],
     brief:
-      "Reharmonize Georgia on My Mind or Body and Soul (both 1930) with three or more of these four devices: a tritone substitute, a secondary ii–V, a backdoor, a passing diminished chord. Keep the melody note for note. Put each new chord where the tune's long notes are its chord tones or tensions that fit.",
+      "Reharmonize Georgia on My Mind (1930) with three or more of these four devices: a tritone substitute, a secondary ii–V, a backdoor, a passing diminished chord. Keep the melody note for note. Put each new chord where the tune's long notes are its chord tones or tensions that fit.",
     starter: JC4_TEMPLATE,
     skills: ["J14", "J13"],
     rubric: [
@@ -4248,7 +4721,7 @@ export const capstones: readonly CapstoneDef[] = [
       req(
         "melody",
         "The song's melody, note for note",
-        ["J14"],
+        [], // The given melody is a condition for judging the new harmony, not the reharmonization itself.
         custom("song-melody-kept", { pitch: "absolute" }),
       ),
       req(
@@ -4275,7 +4748,7 @@ export const capstones: readonly CapstoneDef[] = [
       optEnding(),
     ],
     sessions: [
-      ["Analyse", "Analyse Georgia on My Mind or Body and Soul (both 1930)."],
+      ["Analyse", "Analyse Georgia on My Mind (1930)."],
       ["Reharmonize", "Reharmonize with ≥3 devices; melody untouched."],
       ["Voice-lead", "Voice-lead and release."],
     ],
@@ -4302,7 +4775,7 @@ export const capstones: readonly CapstoneDef[] = [
   }),
   compose({
     id: "RC1",
-    version: 2,
+    version: 3,
     title: "RC1 16th-Note Funk",
     objective: "A 16th-note funk pocket with ghost notes, a syncopated bass and horn stabs.",
     opensAfter: { checkpoints: ["R.CP"] },
@@ -4311,7 +4784,7 @@ export const capstones: readonly CapstoneDef[] = [
     // content/specs/R3.md "RC1 16th-Note Funk"; the pieces and why each passes or fails are in
     // content/advanced/capstones/RC1/pieces.ts, the rule-by-rule tests in rc1.test.ts beside it.
     brief:
-      "Write a one-chord funk vamp at 90 to 115 BPM on any minor seventh. Play sixteenth hats with loud accents and quiet ghost notes. Put the kick and the bass on the one of every bar. Give the bass three notes or more between the eighths. Add a clav, and short stabs on a `horns:` track.",
+      "Build a funk vamp. Try a minor seventh and a clav at 90–115 BPM. Put kick and bass on beat 1 of every bar. Play sixteenth hats with loud accents and quiet ghosts. Put three or more bass notes between eighths. Give `horns:` at least two short pitched stabs every two bars.",
     starter: RC1_STARTER,
     skills: ["R14", "R15", "R10"],
     // Contracts §6.6 RC1, every line read from what is heard (AUTHORING §20.2).
@@ -4357,7 +4830,7 @@ export const capstones: readonly CapstoneDef[] = [
       }),
       req(
         "horns",
-        "Short stabs on `horns:`, two or more in every two bars",
+        "Short pitched stabs on `horns:`, two or more in every two bars",
         ["R14"],
         custom("stabs", { track: "horns", min: 2, perBars: 2 }),
       ),
@@ -4380,11 +4853,11 @@ export const capstones: readonly CapstoneDef[] = [
     sessions: [
       [
         "Pocket",
-        "Drums and bass pocket on a one-chord minor-seventh vamp (minor pentatonic; Dorian only once U14.L03 has unlocked it).",
+        "Drums and bass pocket on a one-chord minor-seventh vamp (minor pentatonic, or Dorian once unlocked).",
       ],
       [
         "Stabs",
-        "Clav and horn stabs on a `horns:` track (the `horns` sound unlocks at the start of this session if U15.L05 has not unlocked it yet); release.",
+        "Clav and horn stabs on a `horns:` track (`horns` unlocks at the start of this session if not already open); release.",
       ],
     ],
     sessionExtras: [
@@ -4414,7 +4887,7 @@ export const capstones: readonly CapstoneDef[] = [
   }),
   compose({
     id: "RC2",
-    version: 2,
+    version: 4,
     title: "RC2 Clave & Polyrhythm",
     objective:
       "Son clave 3-2 on the 2-bar 8th grid with tresillo bass, a 3:2 layer and Euclidean percussion.",
@@ -4424,7 +4897,7 @@ export const capstones: readonly CapstoneDef[] = [
     // content/specs/R3.md "RC2 Clave & Polyrhythm"; the pieces and why each passes or fails are in
     // content/advanced/capstones/RC2/pieces.ts, the rule-by-rule tests in rc2.test.ts beside it.
     brief:
-      "Write a son band, eight bars or more. Play the son clave 3-2 on `perc` from bar 1 to the end, and the tresillo in the bass in every bar (not a tumbao). Add three even hits on `perc2` against two on `kick` in the same bars, and a bell on `perc3`: five hits over sixteen steps.",
+      "Write eight bars or more. Play son clave 3-2 throughout on `perc` and tresillo bass in every bar. Layer three even hits on `perc2` against two on `kick` for at least four bars. Spread five hits over sixteen steps on `perc3` in every bar. Use `(k,n)` somewhere. Try a bell against the clave.",
     starter: RC2_STARTER,
     skills: ["R18", "R17"],
     // Contracts §6.6 RC2 with the pre-flight's coverage and simultaneity fixes (R3.md): the clave in every two-bar
@@ -4444,7 +4917,7 @@ export const capstones: readonly CapstoneDef[] = [
           minBars: 8,
         },
       ),
-      req("bars", "At least 8 bars", ["R18"], { rule: "bars", min: 8 }),
+      req("bars", "At least 8 bars", [], { rule: "bars", min: 8 }),
       req("tresillo", "The tresillo in the bass, in every bar", ["R18"], {
         rule: "onsets",
         track: "@bass",
@@ -4452,6 +4925,12 @@ export const capstones: readonly CapstoneDef[] = [
           [0, 1],
           [3, 8],
           [3, 4],
+        ],
+        excludes: [
+          [1, 8],
+          [1, 4],
+          [1, 2],
+          [5, 8],
         ],
         perBar: true,
       }),
@@ -4462,12 +4941,12 @@ export const capstones: readonly CapstoneDef[] = [
         ratio: [3, 2],
         minBars: 4,
       }),
-      req("euclid", "A rhythm written with `(k,n)`", ["R18"], {
+      req("euclid", "A rhythm written with `(k,n)`, `.euclid()`, or `.euclidRot()`", ["R18"], {
         rule: "uses",
-        tool: "tb.mini.euclid",
+        tool: ["tb.mini.euclid", "tb.euclid", "tb.euclidRot"],
         min: 1,
       }),
-      req("bell", "A bell on `perc3`: five hits spread over sixteen steps, in every bar", ["R18"], {
+      req("bell", "Five hits spread evenly over sixteen steps on `perc3` in every bar", ["R18"], {
         rule: "euclid",
         track: "perc3",
         k: 5,
@@ -4485,7 +4964,7 @@ export const capstones: readonly CapstoneDef[] = [
         "montuno",
         "The montuno faces the clave",
         ["R18"],
-        custom("clave-aligned", { track: "keys", clave: "perc" }),
+        custom("clave-aligned", { track: "@chords", clave: "perc" }),
       ),
       optEnding(),
     ],
@@ -4508,21 +4987,21 @@ export const capstones: readonly CapstoneDef[] = [
   // AC1 is two pieces of code, one per version (`versions`, feature `capstone.versions`), on the song the learner
   // picks (`song`; the host passes its melody as `GradeContext.songMelody` and the other version as
   // `GradeContext.otherVersion`). content/specs/A2.md "AC1 One Tune, Two Genres"; the pieces are in
-  // content/advanced/capstones/AC1/pieces.ts. The brief's `tests` stay empty: content CI grades a test without a song or
-  // a second version, so `song-melody-kept` and `two-versions-differ` can never pass there. ac1.test.ts beside the
-  // pieces grades every one of them through the real grader in capstone mode, with both.
+  // content/advanced/capstones/AC1/pieces.ts. Content CI grades the brief's `tests` beside Sweet Georgia Brown and
+  // `BRIEF_OTHER_VERSION.AC1` (or an explicit per-test `context`); ac1.test.ts grades both songs and both orders.
   defineCapstone({
     ...compose({
       id: "AC1",
+      version: 2,
       title: "AC1 One Tune, Two Genres",
       objective: "St. Louis Blues or Sweet Georgia Brown arranged twice, in two genres.",
       opensAfter: { checkpoints: ["A.CP", "U11.CP"] },
       meter: "4/4",
       bpm: [60, 220],
       brief:
-        "Arrange the tune twice, in two genres, twelve bars or more each. Keep the tune note for note, at any octave. Put the versions 20 BPM apart or swing only one, and give each two sounds the other lacks. In each, shape one sound with a filter envelope, grit, movement, FM or room, set far enough to hear.",
+        "Arrange the tune in two genres, at least twelve bars each, within 60–220 BPM. Keep the melody note for note in any octave. Set tempos at least 20 BPM apart or swing only one version. Give one version two sounds the other lacks. In each, shape a sound with a filter envelope, grit, movement, FM, timed delay, or big room.",
       starter: AC1_TEMPLATE,
-      skills: ["D09", "D02", "D06", "D07", "F06"],
+      skills: ["D09", "D03", "D05", "D06", "D07"],
       // contracts §6.6 AC1, as the content lead settled it (A2.md): each rule runs on each version's own code;
       // `two-versions-differ` reads the other version too. The sound line replaces §6.6's bare `uses` with an A1
       // control set to a value that is heard (requested contracts change, content lead apiNote 1).
@@ -4530,16 +5009,16 @@ export const capstones: readonly CapstoneDef[] = [
         req(
           "melody",
           "The tune is the song's own, note for note, at any octave",
-          ["D09"],
+          [], // D09 comes from the contrast between arrangements of this given tune.
           custom("song-melody-kept", { melody: "@melody", pitch: "pitch-class" }),
         ),
         req(
           "sound",
-          "One sound shaped with a filter envelope, grit, movement, FM or room, set far enough to hear",
-          ["D02", "D06", "D07"],
+          "One sound shaped far enough to hear: `.lpenv()` (with `.lpf()`), `.distort()` above 0.5, `.crush()` under 7, `.vib()`, `.phaser()`, `.tremolosync()`, `.lprate()` (with `.lpf()`), `.fm()` above 0.5, `.roomsize()` above 3 (with `.room()`), or `.delaytime()` (with `.delay()`)",
+          ["D03", "D05", "D06", "D07"],
           custom("control-set", {
             anyOf: [
-              { control: "lpenv", above: 0 },
+              { control: "lpenv", not: 0 },
               { control: "distort", above: 0.5 },
               { control: "crush", below: 7 },
               { control: "vib", above: 0 },
@@ -4549,18 +5028,26 @@ export const capstones: readonly CapstoneDef[] = [
               { control: "fmi", above: 0.5 },
               { control: "roomsize", above: 3 },
               { control: "delaytime", above: 0 },
+              { control: "delaysync", above: 0 },
+              { control: "coarse", above: 3 },
+              { control: "drive", above: 0.5 },
+              { control: "lpdepth", above: 0 },
+              { control: "wtrate", above: 0 },
+              { control: "wtenv", not: 0 },
+              { control: "wt", varies: true },
+              { control: "cutoff", above: 0, varies: true },
             ],
           }),
         ),
         req(
           "differ",
-          "The other version is 20 BPM away or in the other feel, with two sounds of its own",
+          "At least 20 BPM apart or only one swings, with two sounds unique to one version",
           ["D09"],
           custom("two-versions-differ", { melody: "@melody", tempoDelta: 20, soundsDiffer: 2 }),
         ),
         // Twelve, not the spec's sixteen: St. Louis Blues is a 12-bar strain, and a strain played twice note for note
         // is still twelve bars long to the grader (the piece's period).
-        req("bars", "Twelve bars or more: the whole blues, or the A and B sections of the chorus", ["F06"], {
+        req("bars", "Twelve bars or more: the whole blues, or the A and B sections of the chorus", [], {
           rule: "bars",
           min: 12,
         }),
@@ -4580,7 +5067,7 @@ export const capstones: readonly CapstoneDef[] = [
       hints: ladder(
         "The song's notes stay; almost everything around them can change between the versions. What have you changed so far?",
         "The tune's notes and their order stay. The tempo, the feel, the drums, the bass, the chords and the sounds can all move.",
-        "Move the tempo a long way, or swing every line of one version and none of the other; swap at least two instruments; then turn one sound control up until you hear the sound change.",
+        "Move the tempo a long way, or swing every line of one version and none of the other; swap at least two instruments; then shape one sound with `.lpenv()`, `.distort()`, `.crush()`, `.vib()`, `.phaser()`, `.tremolosync()`, `.lprate()`, `.fm()`, `.roomsize()` (with `.room()`), or `.delaytime()` (with `.delay()`).",
       ),
       // Each test is version one, graded beside Sweet Georgia Brown's melody and the jazz-soul version as version two
       // (content/validate/owners.ts `briefContext`); ac1.test.ts grades both songs and both orders.
@@ -4658,6 +5145,7 @@ export const capstones: readonly CapstoneDef[] = [
   }),
   compose({
     id: "AC2",
+    version: 3,
     title: "AC2 Neo-Soul Ballad",
     objective: "maj9/m11 changes, a swung-16th groove with .late() feel, and a mix.",
     opensAfter: { checkpoints: ["A.CP"], lessonsCompleted: ["J3.L04", "R1.L05"] },
@@ -4667,7 +5155,7 @@ export const capstones: readonly CapstoneDef[] = [
     // content/specs/A2.md "AC2 Neo-Soul Ballad"; the pieces and why each passes or fails are in
     // content/advanced/capstones/AC2/pieces.ts, the rule-by-rule tests in ac2.test.ts beside it.
     brief:
-      "A neo-soul ballad where the three tracks meet: eight bars or more at 60–90 BPM. Play 9th and 11th chords on the Rhodes in `chords:`, note by note, their top note moving a step or less. Swing the hats in 16ths. Put the snare a little behind the beat: about 20 ms at 76 BPM is `.late(.006)`. Add your tune.",
+      "A neo-soul ballad where the three tracks meet. Write at least eight bars at 60–90 BPM. Voice 9ths, 11ths or 13ths by hand on Rhodes in `chords:`. Keep the top note smooth. Swing sixteenth hats. Play a moving tune in three or more bars. Try a late snare (`snare:`). For example, about 20 ms at 76 BPM is `.late(.006)`.",
     starter: AC2_TEMPLATE,
     skills: ["J02", "C05", "R13", "R15", "D10"],
     // contracts §6.6 AC2, as the content lead settled it (A2.md). The top voice is read on the `chords:` line, the
@@ -4675,13 +5163,14 @@ export const capstones: readonly CapstoneDef[] = [
     rubric: [
       req(
         "extensions",
-        "A 9th or an 11th in the chords of at least 60% of the bars",
+        "A 9th, 11th or 13th on Rhodes in at least 60% of all bars",
         ["J02"],
-        custom("extended-share", { harmony: "@chords", minRatio: 0.6 }),
+        custom("extended-share", { harmony: "chords", minRatio: 0.6 }),
       ),
       req("swing", "The hats swing in 16ths", ["R13"], {
         rule: "swing",
         track: ["hats", "@drums"],
+        drums: ["hatClosed", "hatOpen"],
         subdivision: 16,
         ratio: [1.2, 2.4],
       }),
@@ -4703,13 +5192,18 @@ export const capstones: readonly CapstoneDef[] = [
         track: "chords",
       }),
       tempo(60, 90),
-      req("bars", "Eight bars or more", ["F06"], { rule: "bars", min: 8 }),
+      req("bars", "Eight bars or more", [], { rule: "bars", min: 8 }),
       // W7 gate (review:studio): the brief asks for "your tune"; a tune mixed more than 24 dB under the band is
       // not heard, so it is not there (`tracks` reads only the parts that are heard).
-      req("tune", "Your tune, heard over the band", ["D10"], { rule: "tracks", min: 1, roles: ["melody"] }),
+      req("tune", "A tune with two or more pitches, heard in at least three bars", ["D10"], {
+        rule: "tracks",
+        min: 1,
+        roles: ["melody"],
+        melody: { minBars: 3 },
+      }),
       opt(
         "lean",
-        "The snare sits 8–45 ms behind the beat",
+        "The snare (`snare:`) sits 8–45 ms behind the beat",
         ["R15"],
         custom("microtiming", { track: "snare", direction: "late", minMs: 8, maxMs: 45 }),
       ),
@@ -4756,7 +5250,7 @@ export const capstones: readonly CapstoneDef[] = [
     ],
     canDo: ["cd.compose.neo-soul"],
     hints: ladder(
-      "Three things make this sound like neo-soul: chords with a 9th or an 11th, a top note that barely moves, and a groove that sits back.",
+      "Hum the highest note of each chord as the hats swing. Try a short answer above that line. Leave room for the Rhodes to answer back.",
       "Follow the highest note of each chord from bar to bar: it moves by a step or stays. On the hats, listen to the second 16th of each pair: in a swung groove it arrives a little late. The snare leans by milliseconds, never by a whole 16th.",
       "Where the top note leaps, take a lower note of that chord up an octave so it becomes the top, or leave the leaping note out. Keep the swing small, about 3:2, and move the snare by 10 to 30 milliseconds: at a ballad tempo that is a small fraction of a bar.",
     ),
@@ -4794,7 +5288,7 @@ export const capstones: readonly CapstoneDef[] = [
         expect: "pass",
       },
       {
-        name: "beyond the brief: E9sus4 on the last two beats, a tune that climbs to the 13th, at 66",
+        name: "beyond the brief: E9sus4 on the last two beats, a tune that climbs to the 9th and 11th, at 66",
         response: { code: AC2_PIECES.beyond },
         expect: "pass",
       },
@@ -4866,6 +5360,46 @@ export const capstones: readonly CapstoneDef[] = [
       {
         name: "the tune written but buried: the vibes at gain .03, more than 24 dB under the band",
         response: { code: AC2_PIECES.buriedTune },
+        expect: "fail",
+        feedback: ["rubric.unmet"],
+      },
+      {
+        name: "a three-bar answer with space for the band",
+        response: { code: AC2_PIECES.sparse },
+        expect: "pass",
+      },
+      {
+        name: "one isolated note on a melody line",
+        response: { code: AC2_PIECES.onlyOne },
+        expect: "fail",
+        feedback: ["rubric.unmet"],
+      },
+      {
+        name: "one pitch rearticulated throughout",
+        response: { code: AC2_PIECES.unison },
+        expect: "fail",
+        feedback: ["rubric.unmet"],
+      },
+      {
+        name: "the kick plays swung sixteenths on the hats track",
+        response: { code: AC2_PIECES.drumSwap },
+        expect: "fail",
+        feedback: ["rubric.unmet"],
+      },
+      {
+        name: "the Rhodes comps on beats 2 and 4",
+        response: { code: AC2_PIECES.offbeat },
+        expect: "pass",
+      },
+      {
+        name: "two bars of colour followed by six bars without chords",
+        response: { code: AC2_PIECES.twoBars },
+        expect: "fail",
+        feedback: ["rubric.unmet"],
+      },
+      {
+        name: "the choir supplies the colour while the Rhodes plays only triads",
+        response: { code: AC2_PIECES.choirColour },
         expect: "fail",
         feedback: ["rubric.unmet"],
       },

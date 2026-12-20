@@ -3,6 +3,7 @@
 // sung target is labelled and how a sing step plays in Quiet mode, which feature tools switch on at a step,
 // the staff labels a step asks for, the Make's sketch title, the key-signature answer and the cue that sets
 // home before a code stimulus. Pure: `bun test`.
+
 import type {
   AttemptResponse,
   Degree,
@@ -16,7 +17,9 @@ import type {
   StepState,
   Trial,
 } from "@oak/api";
+import { MINOR_THIRD_MODES } from "@oak/content-kit";
 import { intervalOf, syllableOf } from "@oak/theory";
+import { firstBarToPractice } from "../lib/practice-bar.ts";
 
 // --- course position -----------------------------------------------------------------------------------
 
@@ -79,20 +82,38 @@ export function isByEar(ex: Exercise | undefined): ex is ByEarEx {
   return ex?.kind === "dictation" && ex.byEar !== undefined;
 }
 
-/** The hidden source a by-ear step plays (the reference's first solution). */
+/** The recording can include accompaniment or a different bass register from
+ * the first accepted answer. Use that answer only for older source-less tasks. */
 export function byEarSource(ex: ByEarEx): { code: string; bars: number } {
+  if (ex.stimulus.src === "code") return { code: ex.stimulus.code, bars: ex.stimulus.bars };
   return { code: ex.reference.solutions[0] ?? "", bars: ex.reference.bars };
 }
 
+/** A bass dictation can ask for pitch classes first and the full line later. */
+export function bassRegister(ex: ByEarEx): "degrees" | "line" | null {
+  if (ex.byEar.accepts !== "any-octave") return null;
+  const m = ex.byEar.parts?.find((p) => p.track === "bass")?.matcher ?? ex.matcher;
+  if (m.m !== "melody" || m.track !== "bass") return null;
+  return m.lineRegister ? "line" : "degrees";
+}
+
 /** The transposition rule, shown before the learner starts (it says what the check will accept). */
-export function acceptsText(accepts: ByEarEx["byEar"]["accepts"]): { title: string; body: string } {
+export function acceptsText(
+  accepts: ByEarEx["byEar"]["accepts"],
+  register?: ReturnType<typeof bassRegister>,
+): { title: string; body: string } {
   switch (accepts) {
     case "exact":
       return { title: "These exact notes", body: "Write the notes you hear, in the octave you hear them." };
     case "any-octave":
+      if (register === "degrees")
+        return {
+          title: "Any octave",
+          body: "Match the bass note names and rhythm. Each note can be in any octave.",
+        };
       return {
         title: "Any octave",
-        body: "Write the notes you hear. Higher or lower by an octave is fine: the letters and the rhythm count.",
+        body: "You can move the whole line up or down an octave. Keep the rhythm and the size of every rise and fall.",
       };
     case "any-key":
       return {
@@ -104,16 +125,10 @@ export function acceptsText(accepts: ByEarEx["byEar"]["accepts"]): { title: stri
 
 /** The earliest bar with a finding (1-based), or `null`: "the first difference is in bar N". */
 export function firstWrongBar(result: Pick<GradeResult, "status" | "diagnostics"> | null): number | null {
-  if (result?.status !== "fail") return null;
-  let first: number | null = null;
-  for (const d of result.diagnostics) {
-    if (d.severity !== "error" && d.severity !== "warn") continue;
-    const bar = d.where?.bar ?? (typeof d.params.bar === "number" ? d.params.bar : undefined);
-    if (typeof bar !== "number" || !Number.isFinite(bar)) continue;
-    if (first === null || bar < first) first = bar;
-  }
-  return first;
+  return result?.status === "fail" ? firstBarToPractice(result) : null;
 }
+
+export { firstBarToPractice };
 
 // --- singing -------------------------------------------------------------------------------------------
 
@@ -127,8 +142,9 @@ export function singLabelsFor(ex: Pick<SingEx, "labels">, ownerId: string): Sing
 
 /** A target's label: the number, or the syllable with the number kept beside it (contracts §8.3). */
 export function targetLabel(d: Degree, labels: SingLabels): { main: string; sub: string | null } {
-  if (labels === "numbers") return { main: d, sub: null };
-  return { main: syllableOf(d), sub: d };
+  const num = d.replace(/^b/, "♭").replace(/^#/, "♯");
+  if (labels === "numbers") return { main: num, sub: null };
+  return { main: syllableOf(d), sub: num };
 }
 
 /** One line per target after a take: the label and how it went, in words (never a colour alone). */
@@ -196,6 +212,7 @@ export function featuresOfStep(step: StepDef): Set<FeatureToolId> {
   const labels = [step.ui.rollLabels ?? "none", step.ui.staffLabels ?? "none"];
   if (labels.some((l) => l.includes("degree"))) out.add("tb.feature.degree-labels");
   if (labels.some((l) => l.includes("solfege"))) out.add("tb.feature.solfege");
+  if (step.ui.initialPanels?.includes("circle")) out.add("tb.feature.circle");
   const staff = step.ui.panels.staff;
   if (staff) out.add("tb.feature.staff");
   // The key-signature panel sits with the staff: it switches on where the lesson first shows one.
@@ -211,7 +228,7 @@ export function featuresOfStep(step: StepDef): Set<FeatureToolId> {
 
 /**
  * The feature tools that switch on at step `index`: of `fresh` (features whose unlock site is this lesson and
- * that the learner did not hold before it), those first shown at this step; a feature no step shows (the circle)
+ * that the learner did not hold before it), those first shown at this step; a feature no step shows
  * switches on at the first step.
  */
 export function featureMoment(
@@ -248,6 +265,57 @@ export function labelsBefore(
   if (labels === "degree+solfege" && switching.includes("tb.feature.solfege")) return "degree";
   if (labels.includes("degree") && switching.includes("tb.feature.degree-labels")) return "none";
   return labels;
+}
+
+/** A guided reading can repeat the labels already printed on both views.
+ * The code-to-degree guide has its own, stricter reveal rule. */
+export function labelledInvestigation(step: StepDef): boolean {
+  return (
+    step.exercise?.kind === "run-investigate" &&
+    !!step.example &&
+    !step.testOut &&
+    step.ui.panels.roll &&
+    !!step.ui.panels.staff &&
+    step.ui.rollLabels === "degree+solfege" &&
+    step.ui.staffLabels === "degree+solfege"
+  );
+}
+
+/**
+ * Read the student's own n() and visible examples. Questions about the code
+ * come first. A successful answer opens the guide on that investigation.
+ * The feature switch and the visible degree labels still gate the roll.
+ */
+export function scaleGuideFor(
+  lesson: string,
+  step: StepDef,
+  justPassed: boolean,
+): "open" | "available" | "off" {
+  const rank = coreRank(lesson);
+  const ex = step.exercise;
+  if (
+    rank === null ||
+    rank < 302 ||
+    !step.ui.panels.roll ||
+    !step.ui.rollLabels?.includes("degree") ||
+    step.testOut ||
+    !ex
+  )
+    return "off";
+  switch (ex.kind) {
+    case "run-investigate":
+      if (ex.questions.length > 0 && !justPassed) return "off";
+      break;
+    case "listen":
+    case "code-modify":
+    case "code-make":
+      break;
+    default:
+      return "off";
+  }
+  // Fade the scaffold after the first interval lessons, bring it back for
+  // pentatonic and blues scales where the numbers count a shorter list.
+  return rank <= 404 || (rank >= 1101 && rank <= 1103) ? "open" : "available";
 }
 
 // --- staff labels ----------------------------------------------------------------------------------------
@@ -313,12 +381,36 @@ export function tonicPc(tonic: string): number {
   return ((((PCS[m[1] as string] ?? 0) + acc) % 12) + 12) % 12;
 }
 
+/** A blues melody can use a flat third over the major third of its dominant-seventh backing. */
+export function homeMode(key: KeySpec): "major" | "minor" {
+  return key.mode !== "blues" && MINOR_THIRD_MODES.includes(key.mode) ? "minor" : "major";
+}
+
+/** Find the tonal centre of a loop, as distinct from singing a given note or degree pattern. */
+export function findHomeByEar(ex: SingEx): boolean {
+  return (
+    ex.mode === "degree" &&
+    ex.cue.context === "none" &&
+    ex.stimulus.src === "code" &&
+    ex.target.from === "degrees" &&
+    ex.target.degrees.length === 1 &&
+    ex.target.degrees[0] === "1"
+  );
+}
+
+export function onlySinging(ex: Exercise | undefined): boolean {
+  return (
+    ex?.kind === "sing" ||
+    (ex?.kind === "all" && ex.parts.length > 0 && ex.parts.every((part) => part.kind === "sing"))
+  );
+}
+
 /**
  * "A few chords that set home" before a code stimulus (the drills' cadence): ii–V–I in major, ii°–V–i in
  * minor, one bar, voiced around middle C with the bass below. MIDI chords, low to high.
  */
 export function cadenceChords(key: KeySpec): number[][] {
-  const minor = /minor|aeolian|dorian|phrygian/.test(key.mode);
+  const minor = homeMode(key) === "minor";
   // In C: ii d3 f4 a4 d5, V g2 b4 d5 g5, I c3 e4 g4 c5 (the FET family's voicing).
   const inC = minor
     ? [

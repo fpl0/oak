@@ -2,7 +2,7 @@
 // the SHIPPED exercise it was found in, graded exactly as content CI and the app grade it (the real realm and the
 // production `normalize`). Every counterexample fails with a line the learner can act on; the right answers next to
 // it still pass. Rule-level pins (the corrections custom rules and fields) are in rubric/corrections-rules.test.ts.
-import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { CapstoneDef, Exercise, GradeResult, KeySpec, SessionId, SongDef } from "@oak/content-kit";
 import { stripMarkers } from "@oak/content-kit";
 import {
@@ -30,6 +30,9 @@ import { songFormOf } from "./standard-ladder.ts";
 setDefaultTimeout(180_000);
 beforeAll(async () => {
   await initRealm({ toolbox: [...toolbox], lockdown: false });
+});
+afterAll(async () => {
+  await initRealm({ toolbox: [], lockdown: false });
 });
 
 const C: KeySpec = { tonic: "C", mode: "major" };
@@ -280,7 +283,7 @@ describe("Wave 6 — CF-T in the recording's key, and the arrangement keeps the 
     const constant = await gradeExercise(req(arr('note("[c3,e3,g3]")', 'note("[c3,e3,g3]")')));
     expect(constant.status).toBe("fail");
     expect(unmet(constant).join("\n")).toContain(
-      "The song's changes, bar by bar: 8 of the song's 32 bars keep its chords",
+      "The song's changes, bar by bar: 9 of the song's 32 bars keep its chords",
     );
     const kept = await gradeExercise(
       req(arr('chord("<C E7 A7 A7 D7 G7 C G7>").voicing()', 'chord("<E7 E7 A7 A7 D7 D7 G7 G7>").voicing()')),

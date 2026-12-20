@@ -90,6 +90,7 @@ export function startComposed(opts: ComposedOptions = {}): Composed {
   const tutor = createDefaultTutor({
     ports,
     port,
+    acp: { "codex-cli": { program: "/missing/oak-codex" }, "agy-cli": { program: "/missing/oak-agy" } },
     apiKey: opts.apiKey ?? null,
     api: { fetch: transport.fetch, baseURL: CASSETTE_BASE_URL, maxRetries: 0 },
     cli: {

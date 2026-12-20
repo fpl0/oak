@@ -4,6 +4,7 @@
 // events (1), no `arrange()` (2), a Band beside the learner (3), and bar/beat arithmetic in 3/4 and with a pickup (4).
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { KeySpec, MeterId, NEvent, PickupSpec } from "@oak/content-kit";
+import { R, rat } from "@oak/content-kit";
 import { strudel } from "../analyze/__support__/fixtures.ts";
 import { sectionsFromAst } from "../analyze/sections.ts";
 import { normalizedFromEvents } from "../analyze/tracks.ts";
@@ -484,6 +485,25 @@ drums: arrange([4, drumsVerse], [4, drumsChorus])
 mel: arrange([4, melVerse], [4, melChorus])`;
     await passes("carved", waltz, {}, { meter: "3/4" });
   });
+  test("song carve evaluates an extra odd-bar section with rational arithmetic", async () => {
+    const oddOutro = `setcpm(120/4)
+const chordsIntro = chord("<C ~ ~ ~>").voicing()
+const chordsVerse = chord("<C ~ ~ ~>").voicing()
+const chordsChorus = chord("<C ~ ~ ~>").voicing()
+const chordsOutro = chord("<C Am F>").voicing()
+const bassIntro = note("<c2 ~ ~ ~>")
+const bassVerse = note("<c2 ~ ~ ~>")
+const bassChorus = note("<c2 ~ ~ ~>")
+const bassOutro = note("<c2 a1 f2>")
+const melIntro = note("<e4 ~ ~ ~>")
+const melVerse = note("<e4 ~ ~ ~>")
+const melChorus = note("<e4 ~ ~ ~>")
+const melOutro = note("<e4 c5 a4>")
+chords: arrange([4, chordsIntro], [4, chordsVerse], [4, chordsChorus], [3, chordsOutro]).s("piano")
+bass: arrange([4, bassIntro], [4, bassVerse], [4, bassChorus], [3, bassOutro]).s("ebass")
+mel: arrange([4, melIntro], [4, melVerse], [4, melChorus], [3, melOutro]).s("rhodes")`;
+    await passes("carved", oddOutro, { song: true });
+  });
 });
 
 // --- staggered-boundary ----------------------------------------------------------------------------------------
@@ -511,13 +531,23 @@ mel: arrange([4, melVerse], [4, melChorus])`;
     const r = await passes("staggered-boundary", code);
     expect(r.detail).toMatch(/`mel` comes in 2 beats late/);
   });
+  test("a changing melody needs a repeated rhythm to establish a delayed entry", async () => {
+    const chorus = (pattern: string) => HARD.replace('n("7 6 4 2")', `n("<${pattern}>")`);
+    const delayed = chorus("[~ ~ 4 2] [2 3 4 5] [3 4 5 6] [4 5 6 7]");
+    const result = await passes("staggered-boundary", delayed);
+    expect(result.detail).toContain("`mel` comes in 2 beats late (bar 5, beat 3)");
+    const usual = chorus("[~ ~ 4 2] [~ ~ 4 5] [~ ~ 5 6] [~ ~ 6 7]");
+    await failsWith("staggered-boundary", usual, /find a staggered change/);
+    const noRepeat = chorus("[~ ~ 4 2] [2 3 4 5] [~ 4 5 6] [4 5 6 7]");
+    await failsWith("staggered-boundary", noRepeat, /find a staggered change/);
+  });
   test("one part carries on into the next section", async () => {
     const code = HARD.replace('n("3 3 4 4").scale', 'n("<[0 0 4 4] [3 3 4 4] [3 3 4 4] [3 3 4 4]>").scale');
     const r = await passes("staggered-boundary", code);
     expect(r.detail).toMatch(/`bass` carries on 2 beats into the chorus/);
   });
   test("every part switching on the bar line fails (book miss)", async () => {
-    await failsWith("staggered-boundary", HARD, /every part changes right on the bar line/);
+    await failsWith("staggered-boundary", HARD, /find a staggered change/);
   });
   test("every part offset by the same amount just moves the seam", async () => {
     const code = HARD.replace(
@@ -553,13 +583,32 @@ mel: arrange([4, melVerse], [4, melChorus])`;
     const code = SEAM({ melC: "<[0 2 4 2] [7 6 5 3] [7 6 5 3] [7 6 5 3]>" });
     const r = await passes("staggered-boundary", code, { wholeBars: true });
     expect(r.detail).toMatch(
-      /`mel` carries on a bar into the chorus \(bar 6, beat 1\) while the rest change/,
+      /`mel` carries on a bar into the chorus \(bar 6, beat 1\) while other parts change/,
     );
-    await failsWith("staggered-boundary", code, /every part changes right on the bar line/);
+    await failsWith("staggered-boundary", code, /find a staggered change/);
     // Arriving a bar late (a bar of rest first) counts too.
     const late = SEAM({ bassC: "<~ [3 3 4 4] [3 3 4 4] [3 3 4 4]>" });
     const l = await passes("staggered-boundary", late, { wholeBars: true });
     expect(l.detail).toMatch(/`bass` comes in a bar late/);
+  });
+  test("wholeBars: a sparse kick that sits out the start of the chorus still enters a full bar late", async () => {
+    const sparse = SEAM({ drumsC: "<~ [bd ~ bd ~] [bd ~ bd ~] [bd ~ bd ~]>" });
+    const result = await passes("staggered-boundary", sparse, { wholeBars: true });
+    expect(result.detail).toContain("comes in a bar late");
+    const noChange = SEAM({ drumsC: "~" });
+    await failsWith("staggered-boundary", noChange, /find a staggered change/, {
+      wholeBars: true,
+    });
+  });
+  test("wholeBars: a single crash with matching rests either side is not a missing bar (A2.L09)", async () => {
+    const code = `${SEAM({})}\nconst percVerse = s("<~ [cr ~ ~ ~] ~ ~>")\nconst percChorus = silence\nperc: arrange([4, percVerse], [4, percChorus])`;
+    await failsWith("staggered-boundary", code, /find a staggered change/, {
+      wholeBars: true,
+    });
+    const late = SEAM({ drumsC: "<~ ~ [cr ~ ~ ~] ~>" });
+    await failsWith("staggered-boundary", late, /find a staggered change/, {
+      wholeBars: true,
+    });
   });
   test("wholeBars: a part that takes up the next section's beat a bar early, or rests a bar, is a stagger (W5)", async () => {
     const early = SEAM({ drums: "<[bd sd bd sd] [bd sd bd sd] [bd sd bd sd] [sd bd sd bd]>" });
@@ -578,7 +627,7 @@ mel: arrange([4, melVerse], [4, melChorus])`;
     await failsWith("staggered-boundary", late, /all change 4 beats late together/, { wholeBars: true });
     // A whole bar of new material before the seam (a fill) is not the next section's beat come early.
     const fill = SEAM({ drums: "<[bd sd bd sd] [bd sd bd sd] [bd sd bd sd] [sd sd sd sd]>" });
-    await failsWith("staggered-boundary", fill, /every part changes right on the bar line/, {
+    await failsWith("staggered-boundary", fill, /find a staggered change/, {
       wholeBars: true,
     });
   });
@@ -645,7 +694,7 @@ perc: arrange([4, percVerse], [4, percChorus])`;
     await failsWith(
       "staggered-boundary",
       KIT('s("bd ~ bd ~")', 's("~ sd ~ sd")', 's("hh*8")', "silence", 's("<[cr ~ ~ ~] ~ ~ ~>")'),
-      /every part changes right on the bar line/,
+      /find a staggered change/,
     );
     // Hats leave two beats early while the kick changes on the bar line: blurred.
     await passes(
@@ -720,7 +769,7 @@ perc: arrange([4, percVerse], [4, percChorus])`;
     await failsWith(
       "staggered-boundary",
       HARD,
-      /every part changes right on the bar line/,
+      /find a staggered change/,
       {},
       {
         band: `keys: n("<[0 2 4 2] [0 2 4 2] [0 2 4 2] [0 2 ~ ~] [7 6 4 2]>").scale("C3:major").s("piano")`,
@@ -769,21 +818,21 @@ mel: arrange([4, melVerse], [4, melChorus], [4, melVerse], [4, melChorus])`;
   test("with controls, an effect switched on once counts", async () => {
     const code = `${PLAIN}\nhats: s("hh*8").room("<0 0 0 0 0 0 0 0 0 0 0 0 0 .8 0 0>")`;
     await passes("unique-event", code, { controls: true });
-    await failsWith("unique-event", code, /nothing happens only once/);
+    await failsWith("unique-event", code, /one-bar change/);
   });
   test("nothing heard once fails", async () => {
-    await failsWith("unique-event", PLAIN, /nothing happens only once/);
+    await failsWith("unique-event", PLAIN, /one-bar change/);
   });
   test("with controls, a change too small to hear or the same effect twice is no moment (X14 round 2)", async () => {
     const mel = (lpf: string) => `${PLAIN.replace(/\nmel: .*/, "")}
 mel: arrange([4, melVerse], [4, melChorus], [4, melVerse], [4, melChorus]).lpf(${lpf})`;
     await passes("unique-event", mel('"<2000!9 1200 2000!6>"'), { controls: true });
     // 2000 → 1990: under a third of an octave.
-    await failsWith("unique-event", mel('"<2000!9 1990 2000!6>"'), /nothing happens only once/, {
+    await failsWith("unique-event", mel('"<2000!9 1990 2000!6>"'), /one-bar change/, {
       controls: true,
     });
     // The same dip in bar 2 and bar 11: different notes under it, the same sound twice.
-    await failsWith("unique-event", mel('"<2000 400 2000!8 400 2000!5>"'), /nothing happens only once/, {
+    await failsWith("unique-event", mel('"<2000 400 2000!8 400 2000!5>"'), /one-bar change/, {
       controls: true,
     });
   });
@@ -802,18 +851,14 @@ const drumsBridge = s("hh*8")
 const melBridge = n("<[9 8 7 6] [5 4 3 2]>").scale("C4:major").s("piano")
 drums: arrange([4, drumsVerse], [4, drumsChorus], [4, drumsBridge], [4, drumsChorus])
 mel: arrange([4, melVerse], [4, melChorus], [4, melBridge], [4, melChorus])`;
-    await failsWith(
-      "unique-event",
-      code,
-      /bridge (plays|each play) only once as a whole, and nothing happens only once/,
-    );
+    await failsWith("unique-event", code, /bridge (plays|each play) only once as a whole.*one-bar change/);
   });
   test("a second verse rewritten whole is a new section, not a moment", async () => {
     const code = `${BASE}
 const melVerse2 = n("<[9 8 7 6] [5 4 3 2]>").scale("C4:major").s("piano")
 drums: arrange([4, drumsVerse], [4, drumsChorus], [4, drumsVerse], [4, drumsChorus])
 mel: arrange([4, melVerse], [4, melChorus], [4, melVerse2], [4, melChorus])`;
-    await failsWith("unique-event", code, /nothing happens only once/);
+    await failsWith("unique-event", code, /one-bar change/);
   });
   test("min asks for more moments", async () => {
     const code = `${PLAIN}\nperc: s("<~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ cr ~ ~>")`;
@@ -829,7 +874,7 @@ mel: arrange([4, melVerse], [4, melChorus], [4, melVerse2], [4, melChorus])`;
     await failsWith(
       "unique-event",
       PLAIN,
-      /nothing happens only once/,
+      /one-bar change/,
       {},
       {
         band: `perc: s("<~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ cr ~ ~>")`,
@@ -850,6 +895,68 @@ perc: s("<~ ~ ~ ~ ~ [~ cr ~] ~ ~>")`;
 });
 
 // --- arc ----------------------------------------------------------------------------------------------------
+
+// Both drafts from a 32-bar AABA submission. Only the backing changes in the final session.
+describe("JC3 with a two-bar ending and a rest across the bridge boundary", () => {
+  const opening = `setcpm(160/4)
+const changesA = "<[Bb^7 Gm7] [Cm7 F7] [Bb^7 Gm7] [Cm7 F7] [Bb^7 Bb7] [Eb^7 Ebm7] [Bb^7 F7] Bb^7>"
+const changesB = "<D7 D7 G7 G7 C7 C7 F7 F7>"`;
+  const melody = `const melA = "<[~ [f5 d5] [cs5 d5] g4] [eb4 ~ g4 a4] [~ [f5 d5] [cs5 d5] g4] [eb4 g4 a4 f4] [~ [f5 d5] ab4@2] [g4 bb4 gb4 ~] [d5 ~ c5 a4] [f5@2 d5 ~]>"
+const melA3 = "<[~ [f5 d5] [cs5 d5] g4] [eb4 ~ g4 a4] [~ [f5 d5] [cs5 d5] g4] [eb4 g4 a4 f4] [~ [f5 d5] ab4@2] [g4 bb4 gb4 ~] [f5 eb5 a4@2] [bb4@3 ~]>"
+const melB = "<[fs4 a4 [c5 d5] fs5] [e5 d5 c5 ~] [f4 g4 [b4 c5] d5] [b4 a4 g4 ~] [e4 g4 [bb4 c5] e5] [d5 c5 bb4 ~] [eb4 f4 [a4 bb4] c5] [a4@2 ~ ~]>"
+mel: arrange([8, note(melA)], [8, note(melA)], [8, note(melB)], [8, note(melA3)]).swingBy(1/3,4).s("vibes").gain(.79)`;
+  const bridgeDraft = `${opening}
+bass: arrange([8, chord(changesA)], [8, chord(changesA)], [8, chord(changesB)], [8, chord(changesA)]).rootNotes(2).struct("x x").s("upright").gain(.65)
+chords: arrange([8, chord(changesA)], [8, chord(changesA)], [8, chord(changesB)], [8, chord(changesA)]).dict("lefthand").anchor("a4").voicing().struct("x ~ ~ x x ~ ~ ~").swingBy(1/3,4).s("rhodes").gain(.52)
+drums: stack(s("rd ~ rd rd rd ~ rd rd").gain(.32), s("~ hh ~ hh").gain(.34)).swingBy(1/3,4)
+${melody}`;
+  const full = `${opening}
+const bassA = chord(changesA).rootNotes(2).struct("x x")
+const bassB = note("<[d2 fs2 a2 c3] [d3 c3 b2 ab2] [g2 b2 d3 f3] [g3 f3 d3 db3] [c3 g2 e2 d2] [c2 e2 g2 gb2] [f2 c3 a2 g2] [f2 eb2 d2 c2]>")
+bass: arrange([8, bassA], [8, bassA], [8, bassB], [8, bassA]).s("upright").gain(.65)
+chords: arrange([8, chord(changesA)], [8, chord(changesA)], [8, chord(changesB)], [8, chord(changesA)]).dict("lefthand").anchor("a4").voicing().struct("x ~ ~ x x ~ ~ ~").swingBy(1/3,4).s("rhodes").gain(.52)
+const drumsA = s("~ hh ~ hh").gain(.34)
+const drumsA2 = stack(s("rd ~ rd rd rd ~ rd rd").gain(.31),drumsA).swingBy(1/3,4)
+const drumsB = stack(drumsA2, s("bd ~ ~ sd ~ bd ~ ~").gain(.19).swingBy(1/3,4))
+const drumsA3 = drumsA2.mask("<1 1 1 1 1 1 1 0>")
+drums: arrange([8, drumsA], [8, drumsA2], [8, drumsB], [8, drumsA3])
+${melody}`;
+
+  test("the changing bridge pitches keep a two-bar rhythm until the tune rests early in bar 24", async () => {
+    const n = await strudel(bridgeDraft, 32);
+    const across = n.byTrack.mel?.filter((e) => R.cmp(e.onset, rat(23)) >= 0);
+    expect(across?.slice(0, 2).map((e) => [R.toNum(e.onset), R.toNum(e.dur)])).toEqual([
+      [23, 0.5],
+      [24.25, 0.125],
+    ]);
+    for (const draft of [bridgeDraft, full]) {
+      const seam = await passes("staggered-boundary", draft, { wholeBars: true });
+      expect(seam.detail).toContain("`mel` stops 2 beats early (bar 24, beat 3)");
+    }
+    // A held A through beat 3 followed by the usual empty beat 4 is part of the rhythm.
+    await failsWith(
+      "staggered-boundary",
+      bridgeDraft.replace("[a4@2 ~ ~]", "[a4@3 ~]"),
+      /find a staggered change/,
+      { wholeBars: true },
+    );
+  });
+
+  test("the two-bar change is real and the final drum stop qualifies as an isolated bar", async () => {
+    const longer = await failsWith("unique-event", bridgeDraft, /`mel`.*bars 31–32.*confined to one bar/);
+    expect(longer.detail).not.toContain("nothing happens");
+    const stop = await passes("unique-event", full);
+    expect(stop.detail).toContain("`drums` stops for one bar, once, in bar 32");
+  });
+
+  test("the last A follows the peak and drops by less than a quarter", async () => {
+    const arc = await failsWith("arc", full, /A3 \(bars 25–32\).*20\.7% fewer.*B \(bars 17–24\).*25% fewer/);
+    expect(arc.detail).not.toContain("comes last");
+    // Omit two more bars of the ride and hats on the return to clear the contrast threshold.
+    const thinned = await passes("arc", full.replace("1 1 1 1 1 1 1 0", "1 1 1 1 1 0 0 0"));
+    expect(thinned.detail).toContain("B (bars 17–24)");
+  });
+});
 
 describe("arc", () => {
   const S = {
@@ -872,17 +979,24 @@ describe("arc", () => {
     await failsWith(
       "arc",
       piece("full", "mid", "thin"),
-      /nothing thinner comes before the a: put a thinner section before it/,
+      /nothing thinner comes before section A: put a thinner section before it/,
     );
   });
   // W5 (C7): the message names the side the peak lacks, read from the peak itself, not from the first section.
   test("the peak last after a full first section needs a thinner section after it, not before (W5)", async () => {
     // A is almost as busy as the peak C (14 against 16 onsets a bar), so it is not thinner; B is.
-    await failsWith("arc", piece("full", "thin", "peak"), /the fullest section, the c, comes last/);
-    await failsWith("arc", piece("peak", "thin", "thin"), /nothing thinner comes before the a/);
+    await failsWith("arc", piece("full", "thin", "peak"), /the fullest section, section C, comes last/);
+    await failsWith("arc", piece("peak", "thin", "thin"), /nothing thinner comes before section A/);
   });
   test("the fullest last fails (it builds but never comes down)", async () => {
     await failsWith("arc", piece("thin", "mid", "full"), /comes last/);
+  });
+  test("the lead-in exists but does not yet contrast enough with the peak", async () => {
+    await failsWith(
+      "arc",
+      piece("full", "peak", "thin"),
+      /A \(bars 1–2\).*12\.5% fewer.*B \(bars 3–4\).*build/,
+    );
   });
   test("flat density fails", async () => {
     await failsWith("arc", piece("mid", "mid", "mid"), /about as busy/);
@@ -911,5 +1025,21 @@ const drumsC = s("bd ~ ~")
 drums: arrange([2, drumsA], [2, drumsB], [2, drumsC])`;
     const r = await passes("arc", code, {}, { meter: "3/4" });
     expect(r.detail).toMatch(/bars 3–4/);
+  });
+  test("letter section tags format as section A / section B / the A → B seam", async () => {
+    const aaba = `setcpm(120/4)
+const drumsA = s("bd ~ sd ~")
+const drumsB = s("bd hh sd hh")
+drums: arrange([2, drumsA], [2, drumsB], [2, drumsA])`;
+    await failsWith("unique-event", aaba, /section B plays only once as a whole/);
+    const seamCode = `setcpm(120/4)
+const kickA = s("<[bd ~ bd ~] [bd ~ bd ~] [bd ~ bd ~] [bd ~ bd ~]>")
+const kickB = s("bd*4")
+const hatsA = s("<[hh*4] [hh*4] [hh*4] [hh hh ~ ~]>")
+const hatsB = s("hh*8")
+kick: arrange([4, kickA], [4, kickB])
+hats: arrange([4, hatsA], [4, hatsB])`;
+    const seam = await passes("staggered-boundary", seamCode);
+    expect(seam.detail).toContain("the A → B seam");
   });
 });

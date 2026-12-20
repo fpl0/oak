@@ -131,20 +131,20 @@ This replaces curriculum §1. `content/syllabus.ts` is written from these tables
 
 | ID | Title | Objective | Introduces | Practises |
 |---|---|---|---|---|
-| U00.L01 | Hello, Loop | ~8 min. Start sound, hear a four-layer loop build up, change one number and hear it land, paste the API key in the app (skippable), meet the tutor, save Sketch 001. | D01 | — |
-| U00.L02 | Set Up & First Sing | ~12 min. Headphones (with AirPods guidance), mic, noise and bleed, vocal range, tap and sing latency; a lenient first sung tonic (the tonic plays first; any sustained pitch within ±100¢ after octave folding passes). | V01 | — |
+| U00.L01 | Hello, Loop | Hear a band join one part at a time. Change the piano’s last note in Strudel, try a different rhythm and save your version as Sketch 001. Meet the optional tutor. | D01 | — |
+| U00.L02 | Find the Home Note | Hold a note through a rest, recognise a higher C and bring the melody back home. | V01 | D01 |
 
 **U01 Pulse & Rhythm I** — 9 lessons + CP = 10 sessions (4/4 unless stated)
 
 | ID | Title | Objective | Introduces | Practises |
 |---|---|---|---|---|
-| U01.L01 | Heartbeat | Feel pulse and beat, set a tempo with `setcpm(bpm/4)`, learn that 1 cycle = 1 bar, write a one-line beat. | R01 R02 R03 E01 | — |
-| U01.L02 | Count to Four | Find the downbeat, count 1-2-3-4, use rests as rhythm. | R06 | R03 |
-| U01.L03 | Backbeat | Kick on 1 and 3, snare on 2 and 4; layer parts as one labelled line per drum (`kick:` `snare:` `hats:`). | R04 | — |
-| U01.L04 | Two per Beat | Eighth-note subdivision and hat patterns with `[ ]`. | R05 | — |
-| U01.L05 | Seeing Rhythm | Whole, half, quarter and eighth notes and rests on the percussion staff; lengths with `@` and `_`. | N01 | R06 |
-| U01.L06 | Sixteenths & 1-e-&-a | Four per beat, spoken counting, tom fills. | R07 | — |
-| U01.L07 | Four-Bar Phrases & Fills | Bar-level variation with `< >`; a fill in bar 4. | — | R04 R07 |
+| U01.L01 | Heartbeat | Tap along with the kick drum. Write a beat in one line of Strudel, then change the tempo with `setcpm`. | R01 R02 R03 E01 | — |
+| U01.L02 | Count to Four | Count to four and keep the pulse going when the drum drops out. Write the gaps with `~`. | R06 | R03 |
+| U01.L03 | Backbeat | Put the kick on beats 1 and 3 and the snare on 2 and 4. Give each drum its own line. | R04 | — |
+| U01.L04 | Two per Beat | Fit two hi-hats into one beat with `[ ]` while the kick keeps the same pace. | R05 | — |
+| U01.L05 | Seeing Rhythm | Read a drum rhythm from the staff and stretch notes in Strudel with `@` and `_`. | N01 | R06 |
+| U01.L06 | Sixteenths & 1-e-&-a | Count four sounds to a beat. Turn the last beat into a fill on the toms. | R07 | — |
+| U01.L07 | Four-Bar Phrases & Fills | Use `< >` to play a steady beat for three bars and a fill in the fourth. | — | R04 R07 |
 | U01.L08 | Three to a Bar | 3/4 waltz feel with `setcpm(bpm/3)`; meter as "beats per bar", with a 2/4 march (`setcpm(bpm/2)`) heard once as the contrast. | R08 | — |
 | U01.L09 | Copy That Groove | Transcribe generated drum loops (ladder L1); half-time vs double-time with `.slow()`/`.fast()`; hear straight vs swung hats as a feel preview (swing stays locked). | — | E01 R05 |
 | U01.CP | Rhythm I checkpoint | Checkpoint over U01. | — | — |
@@ -158,7 +158,7 @@ This replaces curriculum §1. `content/syllabus.ts` is written from these tables
 | U02.L03 | Half & Whole Steps | Semitone and tone, sharps and flats, enharmonics. | P03 P04 | — |
 | U02.L04 | The Treble Staff | Lines, spaces, ledger lines; staff ↔ code ↔ keys. | N02 | — |
 | U02.L05 | Moving Melodies | MIDI numbers, transposing by semitones, the chromatic scale. | P06 | P05 |
-| U02.L06 | Tones & Timbres | The same tune on different sounds. | — | D01 |
+| U02.L06 | Tones & Timbres | The same tune on different sounds. | — | D01 E02 |
 | U02.L07 | Sing It Back | Pitch matching, higher/lower, 2–3-note echoes. | — | V01 E02 |
 | U02.L08 | Playing from the Page | Staff → code on adult trad/PD tunes (Ode to Joy theme; When the Saints); a first room reverb. | D05 | N02 N01 |
 | U02.CP | Pitch checkpoint | Checkpoint over U02. | — | — |
@@ -256,7 +256,7 @@ This replaces curriculum §1. `content/syllabus.ts` is written from these tables
 
 | ID | Title | Objective | Introduces | Practises |
 |---|---|---|---|---|
-| U09.L01 | Phrases Make Sections | 4- and 8-bar units, hypermeter. | — | F01 |
+| U09.L01 | Phrases Make Sections | 4- and 8-bar units, hypermeter. | — | F01 M06 |
 | U09.L02 | Verse & Chorus | Contrast between sections; one `arrange()` per labelled track. | F02 | — |
 | U09.L03 | AABA & Strophic | Two more song forms. | F03 | — |
 | U09.L04 | The Energy Curve | Builds and drops with signals. | F05 | — |
@@ -284,21 +284,21 @@ This replaces curriculum §1. `content/syllabus.ts` is written from these tables
 
 | ID | Title | Objective | Introduces | Practises |
 |---|---|---|---|---|
-| U11.L01 | Five Notes, No Wrong Ones | Major pentatonic. | S09 | — |
+| U11.L01 | Five Notes, Many Tunes | Major pentatonic. | S09 | — |
 | U11.L02 | The Minor Pentatonic Riff | Minor pentatonic and a first riff. | S10 | — |
 | U11.L03 | Blue Notes | The blues scale. | S11 | — |
 | U11.L04 | The Dominant Seventh | The `C7` sound and symbol. | C06 | — |
 | U11.L05 | Twelve Bars | The 12-bar form. | H10 F04 | — |
 | U11.L06 | Quick Change & Turnaround | Two standard variations. | — | H10 |
 | U11.L07 | Shuffle | Swung eighths, `swingBy(1/3, 4)`, swing notation. | R13 | — |
-| U11.L08 | Riffs & Response | Riff writing and answering; a St. Louis Blues (1914) fragment. | M08 | M07 |
+| U11.L08 | Riffs & Response | A repeating blues riff and three changing replies. | M08 | M07 M09 |
 | U11.CP | Blues checkpoint | Checkpoint over U11. | — | — |
 
 **U12 Seventh Chords** — 6 lessons = 6 sessions (no checkpoint of its own; covered by U13.CP)
 
 | ID | Title | Objective | Introduces | Practises |
 |---|---|---|---|---|
-| U12.L01 | Major 7 & Minor 7 | `C^7` and `Cm7`. | C07 | — |
+| U12.L01 | Major 7 & Minor 7 | `C^7` and `Cm7`. | C07 | C10 |
 | U12.L02 | Dominant vs Major 7 | Hear the difference a half step makes. | E11 | — |
 | U12.L03 | Half-Diminished & Diminished 7 | `Cm7b5` and `Co7`. | — | C07 |
 | U12.L04 | Diatonic Sevenths in Major | Imaj7 ii7 iii7 IVmaj7 V7 vi7 viiø7. | C08 | — |
@@ -357,7 +357,7 @@ This replaces curriculum §1. `content/syllabus.ts` is written from these tables
 | U17.L01 | Pivot Chords | Changing key through a shared chord. | H14 | — |
 | U17.L02 | Truck-Driver & Direct Modulation | A key lift with a patterned `.scale("<C4:major!8 D4:major!8>")` on the track, placed after `arrange()` when the piece has sections (never `.transpose()`). | — | H14 |
 | U17.L03 | Hearing Key Changes | Detect and locate modulations. | E13 | — |
-| U17.L04 | Transcribing Through a Key Change | Generated pop; Body and Soul A→bridge. | — | E13 |
+| U17.L04 | Transcribing Through a Key Change | Pop chorus (F → G); original 6-bar Oak ballad modulating D♭ → D. | — | E13 |
 | U17.CP | Chromatic checkpoint | Checkpoint over U15–U17. | — | — |
 
 
@@ -367,7 +367,7 @@ A capstone opens when the checkpoint named in "Opens after" is passed or soft-pa
 
 | Session | Capstone | Opens after | Objective |
 |---|---|---|---|
-| C0.S1 | C0 Intro | U01.CP | A 4–8 bar drum intro: backbeat, 8th or 16th hats, a fill; first album track. |
+| C0.S1 | C0 Intro | U01.CP | Open Side A with a 4–8 bar drum intro. Add a backbeat, eighth- or sixteenth-note hi-hats and a fill. |
 | C1.S1 | C1 First Loop | U02.CP | A 4-bar loop: groove, note-name bass (ebass unlocks at the start), 2-bar riff. |
 | C2.S1 | C2 Four-Chord Song | U07.CP | Chords: schema loop in bars 1–6, cadence in bars 7–8 ("loop, then land"). |
 | C2.S2 | C2 Four-Chord Song | U07.CP | Melody over the changes; vary the bar-1 idea; release. |
@@ -382,7 +382,7 @@ A capstone opens when the checkpoint named in "Opens after" is passed or soft-pa
 | C4.S2 | C4 Minor Indie Ballad | U10.CP | Chorus cadence with the major V; release. |
 | C5.S1 | C5 12-Bar Shuffle | U11.CP | Changes, shuffle feel and riff. |
 | C5.S2 | C5 12-Bar Shuffle | U11.CP | Second chorus, turnaround, call and response; release. |
-| X2.S1 | X2 Blues Transcription | C5 | A pre-1930 12-bar blues from the repertoire (Careless Love; St. Louis Blues (1914) once a verified answer key exists): bass, then changes. |
+| X2.S1 | X2 Blues Transcription | C5 | Transcribe Careless Love or St. Louis Blues (1914) by ear: bass, then changes. |
 | X2.S2 | X2 Blues Transcription | C5 | Melody, review, release. |
 | C6.S1 | C6 Modal Vamp | U14.CP | Mixolydian or Dorian vamp and characteristic tone. |
 | C6.S2 | C6 Modal Vamp | U14.CP | Melody, groove, release. |
@@ -390,13 +390,13 @@ A capstone opens when the checkpoint named in "Opens after" is passed or soft-pa
 | C7.S2 | C7 Chromatic Colour | U17.CP | Melody and sections. |
 | C7.S3 | C7 Chromatic Colour | U17.CP | Final-chorus key lift (≥8 bars), arrange, release. |
 | CF-A.S1 | CF-A Core Finale: Album Single | C7 | Plan the form (verse, chorus, bridge) and groove. |
-| CF-A.S2 | CF-A Core Finale: Album Single | C7 | Harmony with ≥4 devices. |
-| CF-A.S3 | CF-A Core Finale: Album Single | C7 | Melody and bridge. |
+| CF-A.S2 | CF-A Core Finale: Album Single | C7 | Use four devices or more. Loop the bridge. How does the bass sound under your new chords? |
+| CF-A.S3 | CF-A Core Finale: Album Single | C7 | Try two or more notes in a chorus or verse and at least two in the bridge. Change a pitch, timing or hold in your answer. This practice is optional. |
 | CF-A.S4 | CF-A Core Finale: Album Single | C7 | Arrange to ≥2:00, master, release. |
 | CF-T.S1 | CF-T Core Finale: Standard Transcription | U15.L01 reached; runs in gym slots | Form map and bass of a public-domain standard (Five Foot Two, Ain't She Sweet or Bye Bye Blackbird). |
-| CF-T.S2 | CF-T Core Finale: Standard Transcription | U15.L01 reached; runs in gym slots | Changes. |
-| CF-T.S3 | CF-T Core Finale: Standard Transcription | U15.L01 reached; runs in gym slots | Melody. |
-| CF-T.S4 | CF-T Core Finale: Standard Transcription | U15.L01 reached; runs in gym slots | Arrange, review, release. |
+| CF-T.S2 | CF-T Core Finale: Standard Transcription | U15.L01 reached; runs in gym slots | Write the chord changes eight bars at a time, listening for triads, sevenths and diminished sevenths. |
+| CF-T.S3 | CF-T Core Finale: Standard Transcription | U15.L01 reached; runs in gym slots | Write the tune eight bars at a time. Check when each note starts and how long it lasts. |
+| CF-T.S4 | CF-T Core Finale: Standard Transcription | U15.L01 reached; runs in gym slots | Pick five notes in a row from the tune that change pitch. Keep their rhythm over bass, chords and drums. You can move the phrase, transpose it and invent the answer. Listen through, record and release. |
 
 
 Repertoire limits for capstones: X1 uses Aura Lee (1861) or Red River Valley (trad). X2 uses the St. Louis Blues (1914) 12-bar strain or Careless Love (trad). CF-T is limited to three verified standards at v1: Five Foot Two (1925), Ain't She Sweet (1927), Bye Bye Blackbird (1926).
@@ -460,11 +460,11 @@ Each track opens at its gate and can interleave with U14–U17. Order inside a t
 | J3.L05 | Fourths | Quartal voicings, and the bass decides the chord's name. | — | J09 |
 | J3.L02 | Drop-2 & Spread | Wider voicings and where they sit. | — | J09 |
 | J3.L03 | Comping Rhythms | Charleston and pushes. | — | H06 R10 |
-| J3.L04 | Walking Bass | Four to the bar with approach tones. | B05 | — |
+| J3.L04 | Walking Bass | Four to the bar with approach tones. | B05 | B03 |
 | J4.L01 | Turnarounds | I–vi–ii–V and iii–VI–ii–V. | J10 | — |
 | J4.L02 | Jazz Blues in F | The jazz 12-bar. | J11 | — |
 | J4.L03 | Rhythm Changes | The 32-bar AABA on I Got Rhythm. | J12 | — |
-| J4.L04 | Reading a Standard | A public-domain head plus changes. | — | N07 J12 |
+| J4.L04 | Reading a Standard | Read Oak’s melody and chord chart, then vary the tune over the same changes. | — | N07 J12 |
 | JC2.S1 | Capstone: Jazz Blues in F (1/2) | Changes, shell comping and walking bass from one `chord()` pattern. | — | — |
 | JC2.S2 | Capstone: Jazz Blues in F (2/2) | Original head over two choruses; release. | — | — |
 | J5.L01 | Tritone Substitution | ♭II7 for V7. | J13 | — |
@@ -476,7 +476,7 @@ Each track opens at its gate and can interleave with U14–U17. Order inside a t
 | JC3.S1 | Capstone: Rhythm-Changes Contrafact (1/3) | A sections in B♭. | — | — |
 | JC3.S2 | Capstone: Rhythm-Changes Contrafact (2/3) | Bridge D7 G7 C7 F7. | — | — |
 | JC3.S3 | Capstone: Rhythm-Changes Contrafact (3/3) | Arrange and release. | — | — |
-| JC4.S1 | Capstone: Reharmonize a Standard (1/3) | Analyse Georgia on My Mind or Body and Soul (both 1930). | — | — |
+| JC4.S1 | Capstone: Reharmonize a Standard (1/3) | Analyse Georgia on My Mind (1930). | — | — |
 | JC4.S2 | Capstone: Reharmonize a Standard (2/3) | Reharmonize with ≥3 devices; melody untouched. | — | — |
 | JC4.S3 | Capstone: Reharmonize a Standard (3/3) | Voice-lead and release. | — | — |
 
@@ -501,8 +501,8 @@ Each track opens at its gate and can interleave with U14–U17. Order inside a t
 | R3.L04 | Montuno & Tumbao Layering | Clave-aligned piano and bass. | — | R18 B04 |
 | R3.L05 | Rhythm Master Lab | Mixed rhythm dictation. | — | E14 |
 | R.CP | Rhythm checkpoint | Checkpoint over R1–R3. | — | — |
-| RC1.S1 | Capstone: 16th-Note Funk (1/2) | Drums and bass pocket on a one-chord minor-seventh vamp (minor pentatonic; Dorian only once U14.L03 has unlocked it). | — | — |
-| RC1.S2 | Capstone: 16th-Note Funk (2/2) | Clav and horn stabs on a `horns:` track (the `horns` sound unlocks at the start of this session if U15.L05 has not unlocked it yet); release. | — | — |
+| RC1.S1 | Capstone: 16th-Note Funk (1/2) | Drums and bass pocket on a one-chord minor-seventh vamp (minor pentatonic, or Dorian once unlocked). | — | — |
+| RC1.S2 | Capstone: 16th-Note Funk (2/2) | Clav and horn stabs on a `horns:` track (`horns` unlocks at the start of this session if not already open); release. | — | — |
 | RC2.S1 | Capstone: Clave & Polyrhythm (1/2) | Son clave 3-2 on the 2-bar 8th grid with tresillo bass. | — | — |
 | RC2.S2 | Capstone: Clave & Polyrhythm (2/2) | A 3:2 layer and Euclidean percussion; release. | — | — |
 
@@ -663,7 +663,7 @@ L1–L4 are generated by code, never authored by hand. Ladder stimuli play throu
 | `tb.setcpm` | `setcpm(bpm/4)` | U01.L01 | tempo; 1 cycle = 1 bar | U00.L01 |  |
 | `tb.mini.seq` | space-separated sequence | U01.L01 | equal slices of the bar | U00.L01 |  |
 | `tb.mini.repeat` | `x*n` | U01.L01 | repeating inside a slot | U00.L01 |  |
-| `tb.mini.rest` | `~` | U01.L02 | rests | U00.L01 |  |
+| `tb.mini.rest` | `~` | U01.L01 | rests | U00.L01 |  |
 | `tb.gain` | `.gain(x)` | U01.L02 | accenting the downbeat | U00.L01 |  |
 | `tb.stack` | `stack(a, b)` | U01.L03 | layering | — | Investigate-only: shown once, never required; content layers with one labelled line per part |
 | `tb.bank` | `.bank("RolandTR909")` | U01.L03 | drum-machine timbres | U00.L01 |  |
@@ -1264,7 +1264,7 @@ export type AnswerUi =
 export type Matcher =
   | { m: 'events'; pitch: PitchMode; rhythm: 'exact'|'onsets'|'ignore'; durations: boolean; sound?: 'ignore'|'s'|'drum-role'; tracks?: TrackRef[] }
   | { m: 'rhythm'; tol: Rat; durations: boolean; perRole: boolean; displacementCredit: number; tracks?: TrackRef[] }
-  | { m: 'melody'; pitch: PitchMode; wPitch: number; wRhythm: number; rhythmTol: Rat; track?: TrackRef }
+  | { m: 'melody'; pitch: PitchMode; wPitch: number; wRhythm: number; rhythmTol: Rat; track?: TrackRef; durations?: boolean; lineRegister?: boolean }
   | { m: 'harmony'; level: 'bass'|'root'|'quality'|'rn'|'full'; qualityDepth: 'triad'|'seventh'|'extended';
       inversion: boolean; harmonicRhythm: 'given'|'graded'; weights?: Partial<Record<'bass'|'root'|'quality'|'inversion', number>> }
   | { m: 'pcset'; perOnset: boolean; bass: boolean; tracks?: TrackRef[] }       // the only matcher allowed for voicing() output
@@ -1359,6 +1359,7 @@ export type SectionRef = { section: string; nth?: number } | { bars: [number, nu
 
 **Additive in 1.7 and 1.8** (the corrections pass and the advanced tracks). `@oak/content-kit` is the implementation; `IMPLEMENTED` and `PLANNED` say what grades today, and a lesson that uses a planned shape fails content CI until the Build lands it (§5.1).
 
+- A song transcription checks register across each phrase or stage with `melody.lineRegister`. A single octave shift of the whole line is allowed. Reversing the direction of a leap by changing the octave of just one note costs 0.75 of a wrong pitch. Bass roots at L2 and L3 can still be found in any octave.
 - Matcher fields: `melody.durations` and `pcset.durations` (written lengths compared, not only onsets).
 - Rule fields of the corrections pass: `cadence.before`, `chord-tones-strong.cover`, `motif-reuse.loopRepeats`, `voice-leading.loop`, `sounds.track` and `sounds.anyOf`, `pickup.leadsIn`, `guide-tones.at: 'bar'` and `guide-tones.changes`, `onsets.excludes`, `modulation.cadence`. Of the advanced tracks: `clave.minBars` and `clave.exact` (every two-bar window from bar 1 for at least `minBars` bars holds the whole clave in its direction: coverage, not a sample), `polyrhythm.minBars` and `polyrhythm.span` (both pulses evenly spaced in the SAME bars; tracks that take turns never meet), `voice-leading.voice: 'top'` with `minRatio` (the highest note of each chord of a hand-voiced track, on that share of the changes; a `voicing()` track is never graded by its top note, §6.7), `reharmonize.devices` (the jazz devices of `device-count`).
 - Custom rules, `{ rule: 'custom', fn, params }`, each also taking `params.alsoUses` (once the effect is heard, the code must use one of these tools, else credit 0.5), so a lesson Make keeps one required rule. The corrections pass's effect checks: `silent-beat`, `split-beat`, `held`, `bars-differ`, `speed-change`, `transposed-copy`, `distinct-keys`, `orbits-differ`, `call-response`, `stack-intervals`, `chords-per-bar`, `last-chord`, `song-kept`, `tuplets-every-bar`, `swung-offbeats`, `voiced-with`, `control-set`, `parts-enter`, `broken-chord`, `black-keys`, `chance-varies`, `echo`. The advanced tracks' (parameters in `TRACK_CUSTOM_RULES`): `walking-bass` (an attack on every quarter of every bar, the root on beat 1, a chord tone on beat 3, beat 4 a step or half step from the next downbeat; four attacks crowded into beat 1 fail), `allowed-tensions` (reads the MELODY: its structural notes, on a beat or a beat long, are chord tones or available tensions of the chord sounding at their onset), `ii-v-chain` (distinct target keys of chained ii–V pairs), `voicing-shape` (shell, close, drop-2, rootless A and B, octave-aware, hand voicings only), `song-melody-kept`, `contrafact`, `two-versions-differ`, `same-tune-two-ways`, `extended-share`, `microtiming` (tempo-aware: milliseconds behind or ahead of the grid), `displaced-copy`, `metric-weight`, `grouping-accents`, `regrouped`, `polymeter-cycle`, `clave-aligned`, `stabs`, `chord-scale-fit`, `tensions-used`, `counter-melody`, `slices-reordered`, `level-balance`.
@@ -1464,6 +1465,7 @@ export interface StepDef {
   minutes: number;                    // the author's expert estimate; CI applies the 1.4 factor (§9.2)
   ui: StepUi;
   exercise?: Exercise;                // absent for concept, see, reflect
+  earTrials?: number;                 // guided questions on a generated ear or quiz step, one first-attempt credit
   example?: { id: string; code: string; bars: number; preview?: boolean };
   graded?: boolean;                   // true for the lesson's ≤3 graded checks
   optional?: boolean;                 // stretch step, shown only at the 25-minute target
@@ -1623,7 +1625,7 @@ Deterministic graders alone decide pass or fail. Code answers are evaluated head
 
 ### 6.2 Tracks, labels, mute and solo
 
-1. Graders select tracks by label or by role (`TrackRef`). The label set and the label → role map are in STYLE §2. Role resolution: labels `drums kick snare hats perc` → `@drums`; `bass` → `@bass`; `chords pad` → `@chords`; `mel vox` → `@melody`; `keys gtr horns` and any other label → `inferRoles`. `inferRoles` decides in this order: (a) a track whose events are all drum sounds is drums; (b) a pitched track is polyphonic, and so chords, when at least 25% of its onsets carry two or more pitches; (c) among the remaining monophonic tracks, the one with the lowest median pitch is bass if that median is below C3 (MIDI 48); (d) the monophonic track with the highest median pitch is melody, and any others are extra melody lines. A single monophonic track is melody unless its median is below C3. Ties go to the track written first.
+1. Graders select tracks by label or by role (`TrackRef`). The label set and the label → role map are in STYLE §2. Role resolution: labels `drums kick snare hats perc` → `@drums`; `bass` → `@bass`; `chords pad` → `@chords`; `mel melody vox` → `@melody`; `keys gtr horns` and any other label → `inferRoles`. `inferRoles` decides in this order: (a) a track whose events are all drum sounds is drums; (b) a pitched track is polyphonic, and so chords, when at least 25% of its onsets carry two or more pitches; (c) among the remaining monophonic tracks, the one with the lowest median pitch is bass if that median is below C3 (MIDI 48); (d) the monophonic track with the highest median pitch is melody, and any others are extra melody lines. A single monophonic track is melody unless its median is below C3. Ties go to the track written first.
 2. `$:` lines are accepted everywhere: they become `$0`, `$1`, … and are read through `inferRoles`, with the info note `code.dollar-label`. Content never uses `$:`.
 3. **UI mute and solo never rewrite code.** The adapter's `beforeEval` hook wraps `Pattern.prototype.p` (after the repl injects it) and maps UI-muted labels to `silence`; solo mutes every other label. The editor text, highlight offsets and saved code are untouched.
 4. **The grader ignores UI mute state.** It evaluates the code as written with its own `.p` collector. A track the learner muted with the button is still graded. A track muted in code (`_drums:`) is silent for the grader too, and the lint says so (`code.muted-label`).
@@ -1632,7 +1634,7 @@ Deterministic graders alone decide pass or fail. Code answers are evaluated head
 ### 6.3 Form: one `arrange()` per labelled track
 
 1. A piece with sections is written as section patterns in `const`s and **one `arrange()` per labelled track** (STYLE §10). Every arranged track has the same number of sections with the same lengths in bars.
-2. Section names come from the identifiers: `<role><Section>` in camelCase (`bassVerse`, `melChorus2`). The role prefix is stripped, the rest is lower-cased; a trailing digit distinguishes variants of the same section type (`chorus2` is a chorus). `silence` is allowed as a section for a track that rests.
+2. Section names come from the identifiers: `<role><Section>` in camelCase (`bassVerse`, `melChorus2`). The role prefix is stripped, the rest is lower-cased; a trailing number distinguishes variants of the same section type (`chorus2` is a chorus). A final capitalised number word from `One` through `Ten` also works. The Band, form strip and grader read `kickVerseTwo` and `bassVerse2` as the same verse. `silence` is allowed as a section for a track that rests.
 3. `sectionsFromAst` returns `{ label, bars }[]` only if all arranged tracks agree; otherwise the form rules fail with `form.inconsistent-arrange` and name the first disagreement. Tracks without `arrange()` are "through" tracks and do not take part in form detection. At least one arranged track is needed for a `form`, `contrast` or `key-change` rule.
 4. The `form` rule accepts section names (`'verse chorus verse chorus'`) or letters by first appearance (`'ABAB'`); `?` matches any section. A tagged section (`chorus2`) matches its type.
 5. `key-change` and `contrast` take `SectionRef`s resolved through the same section list. A key lift needs a final section of at least 8 bars (`minBarsAfter`), which removes the old "two 4-bar windows" problem.
@@ -1783,7 +1785,7 @@ One numeric spec. It is implemented in `@oak/srs` (schedulers, governor, planner
 | `composite` | `fam.mix.pitch`, `fam.mix.harmony`, `fam.mix.rhythm` | 0.80 | none | on | 365 d |
 
 - **One FSRS card per drill family.** Levels, per-category statistics and confusion pairs live in `family_state`, not in cards. Categories drive sampling and feedback only. There are no per-degree or per-quality cards.
-- A 5-minute learning step that comes due inside the running session is shown in a "quick recall" strip between New and Make (at most 3 cards, 30 s); otherwise it is first in the next warm-up.
+- When Make opens, Quick recall offers up to three missed warm-up cards from that lesson (about 30 seconds). A new card waits five minutes. A returning card follows its own short interval. Each card gets one scheduled retry, which adjusts its next due time without adding another skill or streak credit. Learners can leave any of these cards for a later warm-up.
 - Card JSON is stored with `model: 'FSRS-7'`. Retrievability `R` comes from `scheduler.model.forgettingCurve`.
 
 ### 7.2 Grade map
@@ -1811,10 +1813,10 @@ Families are the exercises §4.4 catalog with the `fam.` prefix, re-pointed at t
 |---|---|---|---|---|
 | `fam.rhy.pulse` | Pr | U01.L01 | R01, E01 | rhythm |
 | `fam.rhy.echo` | Pr | U01.L04 (L5 U13.L01; L6 U11.L07, its triplet items from U13.L05; L7 U13.L04) | E01 | rhythm |
-| `fam.rhy.read` | Pr | U01.L05 (dotted and tied figures from U13.L03) | N01 | rhythm |
+| `fam.rhy.read` | Pr | U01.L05 (dotted and tied figures from U13.L03) | category N01 for basic figures, N08 and R09 for dotted and tied figures | rhythm |
 | `fam.rhy.count` | C | U01.L04 (L2 U01.L06; L3 U13.L05; L4 U13.L04) | R05, R07 | — |
 | `fam.rhy.meter` | P | U01.L08 (L3 U13.L04; L5 R2.L01) | R08, R11, R16 | rhythm |
-| `fam.rhy.dictation` | P | U01.L09 (L5+ U13.L06) | E01, E14 | rhythm |
+| `fam.rhy.dictation` | P | U01.L09 (L5+ U13.L06) | category R03, R06 and R07 for basic figures, E14 for advanced figures and N08 for dotted and syncopated staff input | rhythm |
 | `fam.rhy.groove-lock` | P | U08.L04 | B04 | rhythm |
 | `fam.rhy.swing` | P | U11.L07 (L4 R1.L02) | R13 | rhythm |
 | `fam.rhy.syncopation` | P | U13.L01 | R10 | rhythm |
@@ -1854,14 +1856,18 @@ Families are the exercises §4.4 catalog with the `fam.` prefix, re-pointed at t
 | `fam.har.function` | C/P | U06.L03 (L3 U10.L04; L4 U12.L04, applied chords from U15.L02) | H02 | harmony |
 | `fam.har.cadence` | P | U06.L04. Ladder re-cut to the merged lesson: L1 PAC vs HC · L2 + IAC · ★L3 + plagal and deceptive (gate U06.L07) · L4 + ♭VII–I and minor cadences (gate U14.L02) | H03 | harmony |
 | `deck.har.cadence` | F | U06.L04 (deceptive U06.L06; plagal U06.L07) | H03 | — |
-| `fam.har.bass` | P | U06.L05 (L5 U10.L04; L6 U15.L06, U16.L05) | E09, V05 | harmony |
+| `fam.har.bass` | P | U06.L05 (L5 U10.L04; L6 U15.L06, U16.L05) | category E09, also B02 and B03 for specific line movements | harmony |
+| `fam.har.sing-bass` | Pr | U06.L05. L1 two roots · L2 four roots · ★L3 bass under chords (U06.L08) · L4 bass under inversions and drums (U06.L11) | V05 | harmony |
 | `fam.har.schema` | P | U06.L06. Ladder re-cut to the lesson order: L1 axis vs three-chord · L2 + axis-vi, doo-wop (U06.L07) · ★L3 + aeolian, andalusian (U10.L07) · L4 + blues12 (U11.L05) · L5 + mixolydian, dorian vamp (U14.L06) · L6 + ii–V–I (J1.L03) | H04, H05 | harmony |
 | `fam.har.progression` | P | U06.L09 (L4 U10.L04; L5 U12.L04; L6 U16.L05) | E09 | harmony |
 | `fam.har.motion` | P | U06.L13: L1 parallel by a step or voice-led · L2 + parallel by a leap | H01, C05 | harmony |
 | `fam.mel.nct` | P/C | U07.L04 (L2 U07.L05) | M04, M05 | pitch |
-| `fam.frm.sections` | P | U09.L03 | F02, F03 | harmony |
+| `fam.frm.sections` | P | U07.L06 (L2–L3 U09.L03; L4 U09.L04) | F02, F03 | harmony |
 | `fam.key.mode` | P | U10.L01 (L3 and L4 U14.L03; L5 U14.L05) | E10 | pitch |
-| `deck.scl.modes` | F | U14.L01 (♭VII U14.L02; Dorian U14.L03; Lydian U14.L04; Phrygian U14.L05) | S12 | — |
+| `fam.key.modal-note` | C | U14.L01. L1 Mixolydian · L2 + Dorian (U14.L03) · ★L3 spell both notes of the change in either direction (U14.L06) | S12 | — |
+| `fam.har.modal-chord` | C | U14.L02. Spell the chord in bar 2. L1 ♭VII · L2 + IV (U14.L03) · L3 + II (U14.L04) · ★L4 + ♭II (U14.L05) | H11 | — |
+| `fam.key.modal-colour` | C | U14.L04. L1 Lydian · L2 + Phrygian (U14.L05) · ★L3 spell both notes of the change in either direction (U14.L06) | S13 | — |
+| `deck.scl.modes` | F | U14.L01 (♭VII U14.L02; Dorian U14.L03; Lydian U14.L04; Phrygian U14.L05) | S12, S13 | — |
 | `deck.scl.degrees` | F | U10.L01 (harmonic U10.L06; melodic U10.L08; pentatonic U11.L01–L02; blues U11.L03) | S05, S07, S08, S09, S10, S11 | — |
 | `deck.key.minor` | F | U10.L02 (harmonic minor U10.L06; melodic minor U10.L08) | S06, S07, S08 | — |
 | `fam.deg.fet-minor` | P | U10.L03 | E10 | pitch |
@@ -1872,6 +1878,7 @@ Families are the exercises §4.4 catalog with the `fam.` prefix, re-pointed at t
 | `fam.chd.quality-7th` | P | U12.L02 (L3 U12.L03; L5 J1.L02 for 6 and m6, J2.L02 for the minor-major seventh) | E11 | harmony |
 | `deck.chd.sevenths` | F | U12.L01 (half-diminished and diminished U12.L03) | C07 | — |
 | `deck.har.sevenths` | F | U12.L04 (minor keys U12.L05) | C08 | — |
+| `deck.rhy.divisions` | F | U13.L05 read triplets in 4/4 and dotted-quarter beats in 6/8 and 12/8 | N09 | — |
 | `fam.deg.fet-chromatic` | P | U15.L01 | E12a | pitch |
 | `fam.har.chromatic` | P | U15.L06 (L3 U16.L05) | H12, E12b | harmony |
 | `deck.har.applied` | F | U15.L02 (V7 of vi, ii and IV U15.L03; vii°/V U15.L04) | H12 | — |
@@ -1887,6 +1894,7 @@ Families are the exercises §4.4 catalog with the `fam.` prefix, re-pointed at t
 | `fam.snd.params` | P | A1.L02 (A1.L03, A1.L04) | D03, D04, D05 | harmony |
 | `fam.snd.roles` | P | A2.L01 (L3 the front part, A2.L05) | D08 | harmony |
 | `deck.jzz.symbols` | F | J1.L02 jazz glyphs ∆ – ø ° (altered dominants J2.L02; extensions J2.L03) | J01, J02 | — |
+| `deck.chd.suspensions` | F | J1.L02 suspended and added fourths, including sevenths | C09 | — |
 | `deck.jzz.ii-v` | F | J1.L03 ii–V–I in C, F, B♭ (all twelve keys J2.L01; minor ii–V–i J2.L02) | J04, J05, J06 | — |
 | `deck.jzz.voicings` | F | J1.L05 shells (rootless A and B J3.L01; drop-2 J3.L02) | J08, J09 | — |
 | `deck.jzz.tensions` | F | J2.L03 tensions and avoid notes (chord-scales J2.L04) | J02, J03 | — |
@@ -1895,7 +1903,7 @@ Families are the exercises §4.4 catalog with the `fam.` prefix, re-pointed at t
 | `deck.rhy.meters` | F | R2.L01 groupings of 5/4 and 7/8 (9/8 R2.L02; hemiola R2.L03; polymeter periods R2.L05) | R16, R17 | — |
 | `deck.rhy.euclid` | F | R3.L01 (k,n) patterns (rotations R3.L03) | R18 | — |
 | `deck.rhy.clave` | F | R3.L02 son and rumba, 3-2 and 2-3 | R18 | — |
-| `deck.snd.controls` | F | A1.L02 filters (envelopes A1.L03; space A1.L04; grit A1.L05; movement A1.L06; FM A1.L07; mix A2.L05) | D03, D04, D05, D06, D07, D10 | — |
+| `deck.snd.controls` | F | A1.L02 waves and filters (envelopes A1.L03; space A1.L04; grit A1.L05; movement A1.L06; FM A1.L07; mix A2.L05) | D02, D03, D04, D05, D06, D07, D10 | — |
 | `fam.code.mini` | C | U01.L02; ladder re-cut to the unlock order: L1 space `*` `~` · L2 `[ ]` · L3 `@` `_` `!` · ★L4 `< >` · L5 `,` (U04.L03) · L6 `(k,n,r)`, `{ }%n` (R3.L03, R2.L05) | category per operator under the node of its unlocking lesson | — |
 | `fam.code.functions` | C | U03.L02 (L4 inversion, rotation and time shift, U07.L11) | category per function under the node of its unlocking lesson | — |
 
@@ -1905,33 +1913,47 @@ The critique's "`fact.n-index` card" is `fam.deg.index`: its new level 5 carries
 
 `fam.not.read` is the daily **"Read it"** family: two bars shown on the staff only; the learner writes the code (or, from U03.L09, may sing it through `fam.mel.sight`). It is scheduled like any concept card and is in addition to the one "Play from the page" step every unit must contain (AUTHORING §5).
 
-Ear stages of the plan: A = `rhy.pulse`, `rhy.echo`, `pit.match`, `pit.compare`, `deg.tonic`; B = `deg.fet-major`, `deg.sing`, `deg.resolve`; C = `int.in-key`, `mel.dictation`, `mel.echo`; D = `chd.quality-triad`, `har.bass`, `har.schema`, `har.cadence`, `chd.inversion`; E = `deg.fet-minor`, `chd.quality-7th`, `frm.blues`, `key.mode`; F = `deg.fet-chromatic`, `har.chromatic`, `har.modulation`; G = `jzz.*`; H = `rhy.syncopation`, `rhy.swing`, `rhy.clave`, `rhy.odd-grouping`. A stage is a grouping, not a gate: a family enters the warm-up at the lesson its row names. So `rhy.swing` is practised from U11.L07 (straight against swung, its first levels) beside the stage E families, and stage H continues it with swing ratios (L4, R1.L02).
+Ear stages of the plan: A = `rhy.pulse`, `rhy.echo`, `pit.match`, `pit.compare`, `deg.tonic`; B = `deg.fet-major`, `deg.sing`, `deg.resolve`; C = `int.in-key`, `mel.dictation`, `mel.echo`; D = `chd.quality-triad`, `har.bass`, `har.sing-bass`, `har.schema`, `har.cadence`, `chd.inversion`; E = `deg.fet-minor`, `chd.quality-7th`, `frm.blues`, `key.mode`; F = `deg.fet-chromatic`, `har.chromatic`, `har.modulation`; G = `jzz.*`; H = `rhy.syncopation`, `rhy.swing`, `rhy.clave`, `rhy.odd-grouping`. A stage is a grouping, not a gate: a family enters the warm-up at the lesson its row names. So `rhy.swing` is practised from U11.L07 (straight against swung, its first levels) beside the stage E families, and stage H continues it with swing ratios (L4, R1.L02).
 
 ### 7.4 The review-load governor
 
-**Budgets.** Warm-up on a session day: **4 / 5 / 6 minutes** at the 15 / 20 / 25-minute target (3 minutes on checkpoint and capstone days). The planner fills the warm-up with sets and fact mini-sets (up to 10 due cards) until the estimated time reaches the budget. Leftovers stay due without any penalty or display. On a day with no lesson, `/practice/review` plans the same budget and then offers "a little more" in budget-sized blocks, up to **12 minutes** of them; the warm-up before them does not count against those 12 minutes (d22).
+**Budgets.** Warm-up lasts **4 / 5 / 6 minutes** at the 15 / 20 / 25-minute target, 3 minutes on checkpoint and capstone days, and 4 minutes on gym days. The planner aims for 94% of the budget to allow for variation in trial length. It reserves 40% of planned time for fact mini-sets of up to 10 cards. Either class can use time the other leaves free. Leftovers stay due without any penalty or display. On a day with no lesson, `/practice/review` plans the same budget and then offers "a little more" in budget-sized blocks, up to **12 minutes** on top of the warm-up (d22).
 
-**Warm-up order.** (1) An anchor: the highest-R due item, or 4 trials one level down from the highest-R mastered family (evidence 0.5, no FSRS rating). (2) Repair-queue families (failed checkpoint skills). (3) By priority `2·(1 − R) + 1·blockedIntroPending + 0.5·linkedToNextLesson + 0.5·debt`. Constraints: no two consecutive sets from one domain; at most 2 mic sets (0 in Quiet mode); a 15–20 s listen-only block after every second perceptual set; first drill and first sing of a new family arrive here as blocked-intro sets on the day after the lesson that seeded them, not inside the lesson; a family's first set is planned before the opener and the priority order, after a gap too.
+**Warm-up order.** Reserve room for a family's first review set, even after a gap. On ordinary days also reserve room for the highest-priority remaining set that has waited at least 2 days and fits. Among equally overdue sets less than a day’s priority apart, if the leading set has at least 80% recall, give a turn to a set too long for the normal set share. Keep repairs and blocked introductions in front. Both reservations precede the time split. This gives longer sets a turn even when shorter items due today rank higher.
+
+Play opens with the highest-recall due item or an anchor of 4 trials one level down from the highest-recall mastered family (evidence 0.5, no FSRS rating). Repair-queue families follow. Priority is `2·(1 − R) + 1·blockedIntroPending + 0.5·linkedToNextLesson + 0.5·debt + 0.3·daysOverdue`. An untried fact fills spare time for 2 days, then gains the same daily priority as other cards. A deferred concept released without a seeding grade keeps its original due day. A fact on a minute-scale learning or relearning step enters the forecast immediately and becomes eligible for review at its exact due time.
+
+Avoid consecutive sets from one domain. Allow at most 2 mic sets (0 in Quiet mode) and a 15–20 s listen-only block after every second perceptual set. A new family's first drill and first sing arrive here as blocked-intro sets on the day after the lesson that seeded them.
 
 **Active-family cap.** At most **12** family cards of kind P or Pr are active (scheduled) at once.
 
-**Graduation.** A P or Pr family graduates when `family_state.level ≥ masteryLevel`, the card's stability is ≥ 21 days and its last two ratings were Good or Easy. Its own card is suspended and the family becomes a member of its composite (table above). A composite review is one set of up to 10 trials: 2 per member, members rotated when there are more than 5, weighted toward the lowest recent accuracy; at most one sung member per set, none in Quiet mode. Each member's trials update its own `family_state`. A member whose credit over its last 6 composite trials falls below 0.65 is **recalled**: its own card is reactivated in the relearning state as soon as a slot is free, and until then it is sampled in every composite set.
+**Graduation.** A P or Pr family graduates when `family_state.level ≥ masteryLevel`, the card's stability is ≥ 21 days and its last two ratings were Good or Easy. Its own card is suspended and the family becomes a member of its composite (table above). A composite review is one set of up to 10 trials: 2 per member, members rotated when there are more than 5, weighted toward the lowest recent accuracy; at most one sung member per set, none in Quiet mode. Budget the duration and microphone use of the members selected for this set. When only one member is available, the two trials still rate the composite. An empty composite keeps its history and takes no time. Each member's trials update its own `family_state`. A member whose credit over its last 6 composite trials falls below 0.65 is **recalled**: its own card is reactivated in the relearning state as soon as a slot is free, and until then it is sampled in every composite set.
 
 **Gated ladders.** A family whose next level is closed by a lesson the learner has not completed counts as being at its mastery level, for graduation only, while it sits at its highest open level with stability ≥ 21 days and two Good-or-better ratings. (Otherwise `fam.rhy.read`, whose dotted figures wait for U13.L03, would hold one of the 12 slots for months.) When the gating lesson is completed the family is recalled like any other member and climbs on.
 
 **When the cap is hit.** A new family seeded by a lesson while 12 are active is created `deferred`. If no active family is ready to graduate, the one with the highest stability at or above its mastery level graduates early; if none qualifies, the new family waits in the deferred queue (see the first-review bound) and the lesson's own in-lesson practice still counts as evidence. No family graduates, early or not, before its own first review set.
 
-**Intake throttle.** Before any new card gets its first review, the planner computes the 7-day forecast (seconds of review due per day, sets × `trialsPerSet·estTrialSec`). New cards are created `deferred` while the forecast mean exceeds 0.85 × budget or any single day exceeds 1.25 × budget. Deferred cards are released oldest first, at most 1 family and 4 fact cards per day, when the forecast mean is below 0.70 × budget. Independent caps: at most 2 new families and 6 new fact cards per day.
+**Intake throttle.** The 7-day forecast counts expected presentations from today through day 6, including repeats, blocked introductions and listening time. Estimate a card's next interval with a Good rating at its due time, or now if overdue. A daily card can return only once per expected warm-up. Divide the total by the expected number of sessions at the learner's weekly goal. Use the mean warm-up budget of those upcoming sessions. Facts have 40% of that budget. Sets have the balance after subtracting the forecast fact load up to that 40%.
 
-**First-review bound** (decisions 27 and 30). A perceptual or production family still deferred 2 days after the lesson that seeded it is released that day whatever the forecast says: longest wait first, at most 2 a day, also while a backlog is being cleared. Room is made for it when no slot is free, the set forecast is not below 0.70 × budget, or it needs the mic and the mic sets are full. An active family at its mastery level graduates early (highest stability first); otherwise the active family with the highest stability that has had at least 3 sets of its own, its blocked-intro sets done and a last rating of Good or Easy **rests** in its composite (for a sung family, a sung one). A resting family is a composite member like any other: 2 trials when drawn, recalled below 0.65. Once no perceptual or production family is waiting, a slot is free and the set forecast is below 0.70 × budget, the family that has rested longest returns to its own card where it left off, at most one a day. A family in its composite whose next level opens comes back this way, not by the gated-ladder recall.
+For each class, defer new cards when the mean exceeds 0.85 × its budget or any day exceeds 1.25 × its budget. While both limits hold and the mean is below 0.70 × budget, release the oldest eligible deferred cards first, up to 1 family and 4 facts per day. Release only as many facts as fit in the remaining fact share or free time in today's warm-up, whichever is larger. The daily limits of 2 new families and 6 new facts include releases and apply across Today and Practice visits.
+
+**Deck cards.** Deal cards in catalog order after releases, within each deck's daily pace and the remaining fact limit. Wait while any deferred fact remains. Size the batch so its first presentations fit the fact forecast's peak and mean limits.
+
+When no untried fact is waiting and today's fact load is within its peak limit, use any remaining reserved fact time up to that limit. A peak on another day can otherwise leave today's share idle. To borrow more time, the batch must fit today's planned warm-up and the combined forecast must stay within its peak and 0.85 × mean budget limits.
+
+After 2 learner days without room, allow a single batch of up to 4 cards as filler and restart the wait. Hold this batch while any family is deferred, any fact is untried, or any fact is at least 7 days overdue. If a stalled deck needs more than a week's visits at its daily pace, prioritise the decks needing the most visits, spreading ties across decks. Keep the published order within each deck.
+
+**First-review bound** (decisions 27 and 30). A perceptual or production family still deferred 2 days after the lesson that seeded it is released that day whatever the forecast says: longest wait first, at most 2 a day, also while a backlog is being cleared. Room is made for it when no slot is free, the set forecast is not below 0.70 × budget, or it needs the mic and the mic sets are full. An active family at its mastery level graduates early (highest stability first); otherwise the active family with the highest stability that has had at least 3 sets of its own, its blocked-intro sets done and a last rating of Good or Easy **rests** in its composite (for a sung family, a sung one). A resting family is a composite member like any other: 2 trials when drawn, recalled below 0.65.
+
+**Return from rest.** Once no perceptual or production family is waiting, return at most one eligible member a day, longest rest first. It needs an active slot, mic room if sung, and room alongside today's due sets within the planned warm-up allowance. Normally the set forecast must be open. After a full 7-day window in a composite, a member can also return if its set and listening time fit today's set budget and keep the projected mean at or below 0.85 × the set budget. A peak on another day alone no longer blocks that return. A returning member keeps its level and starts a fresh window of composite credit. A resting member whose next level opens returns this way.
 
 **Terms.** A new term becomes a glossary entry. It becomes a fact card only if `TermDef.card.testedIn` names a later lesson that tests it; CI checks that lesson exists and uses the term in a graded step.
 
-**Evidence from other work.** An in-lesson ear, sing or tap step, a gym set and a graded transcription step count as the review of a linked card when that card is due within the next 2 days (`review-if-due`); otherwise they are evidence only and leave the schedule alone. Free practice of a card that is not due never changes its schedule.
+**Evidence from other work.** An in-lesson ear, sing or tap step, a gym set and a graded transcription step count as the review of a linked card when that card is due within the next 2 days (`review-if-due`); otherwise they are evidence only and leave the schedule alone. Free practice of a card that is not due never changes its schedule. A credited review ends the wait for that presentation. If the card is due again tomorrow, the next offer starts a new wait.
 
 **Display.** Raw due counts are never shown anywhere. Today says "Today's review ≈ 5 min". The Practice nav item shows a plain dot only when today's planned review is not yet done. Overflow is invisible.
 
-**CI gate.** `bun test packages/srs` runs a simulation of 300 days that grows with the core: 7/5 of a day more for every session the default order holds beyond 185, so the run's tail after the core keeps its length (308 days at 191 sessions; decision 118), with the full family and deck catalog introduced in default course order, 5 sessions a week, a simulated learner at 85% mean credit (10% of sets below 0.65), for each target. It must hold: p95 planned warm-up ≤ **240 / 300 / 360 s** for 15 / 20 / 25; active P/Pr family cards ≤ 12 on every day; p95 age of the oldest undelivered due card ≤ 7 days; every perceptual and production family has its first review set within **7 days** of the lesson that seeded it, on every run and target (the learner's own breaks not counted; a family still unreviewed at the end counts the days it has waited), and no family is left unreviewed; review day p95 ≤ 720 s, counting the "a little more" review only (the warm-up is budgeted by §9.1). A failing simulation blocks the merge of any change to families, decks, schedulers or constants.
+**CI gate.** `bun test packages/srs` runs a simulation of 300 days that grows with the core: 7/5 of a day more for every session the default order holds beyond 185, so the run's tail after the core keeps its length (308 days at 191 sessions; decision 118), with the full family and deck catalog introduced in default course order using the published card IDs, release rates and deck answer times, 5 sessions a week, a simulated learner at 85% mean credit (10% of sets below 0.65), for each target. It must hold: p95 planned warm-up ≤ **240 / 300 / 360 s** for 15 / 20 / 25; active P/Pr family cards ≤ 12 on every day; p95 age of the oldest undelivered due card ≤ 7 days; every perceptual and production family has its first review set within **7 days** of the lesson that seeded it, on every run and target (the learner's own breaks not counted; a family still unreviewed at the end counts the days it has waited), and no family is left unreviewed; review day p95 ≤ 720 s, counting the "a little more" review only (the warm-up is budgeted by §9.1). A failing simulation blocks the merge of any change to families, decks, schedulers or constants.
 
 ### 7.5 Mastery
 
@@ -1948,6 +1970,12 @@ M = P · R                                                        strength, for 
 
 Evidence weights: lesson step first attempt 1.0; retry after a fail 0.3; `predict` 0.5; checkpoint item 2.0; SRS set 1.0 (+0.5 per category with ≥ 2 trials); gym set 0.5; anchor set 0.5; capstone or Make rubric rule 1.5 per rule; self-assessed transcription 0.3. Disputed attempts and tutor-typed code give none.
 
+**Mixed topics.** A drill that covers several topics records one score per skill actually attempted. Multiply the set’s base weight by the share of questions for each skill, then add any bonus for repeated categories within that skill. Apply the family’s declared skill weight, or 0.5 for a topic introduced through a later category alone. For a question about two simultaneous changes in sound, divide its share equally and check each selection against the actual controls. Skips, reveals and silent substitutes for singing give no evidence for the missing performance. Prior sets keep their recorded marks.
+
+For fact reviews, attribute each card to its own `skill` when specified. Otherwise use the skill that opens its deck. Use this same subject for recall, scheduled evidence and the leaf’s practice links. A practice visit to the deck or a completed lesson remains unscored.
+
+When a drill category names additional skills, divide the question’s share across the skills it actually tests. Bass dictation keeps its whole-line hearing score. A fifth needs both the root and fifth identified. An approach needs the lead-in and destination, including across the loop boundary. The degree pad cannot distinguish octaves. Claims about writing bass still require successful written work. The combined reading and writing claim for ties and dots needs evidence of both tasks.
+
 | Level | Condition |
 |---|---|
 | `new` | its introducing lesson is not open |
@@ -1955,7 +1983,7 @@ Evidence weights: lesson step first attempt 1.0; retry after a fail 0.3; `predic
 | `learning` | introduced; P < 0.70 or Σw < 2 |
 | `practiced` | P ≥ 0.70 |
 | `mastered` | P ≥ τ and D ≥ 2 and (for P/Pr nodes) the linked family is at `masteryLevel` and (for nodes in a checkpoint's range) that checkpoint is passed or soft-passed. τ = 0.90 for fact and concept nodes, 0.85 for perceptual, production and creative nodes. Creative nodes need evidence from ≥ 2 pieces. |
-| demotion | mastered → practiced only when P < τ − 0.10. Low R never revokes mastery; it shows as fading (§7.10). |
+| demotion | A mastered skill can drop only when P < τ − 0.10. A lower level requires a miss or partial credit on the latest evidence day (decision 22). Current P and R still decay between checks. Low R shows as fading (§7.10). |
 
 Flags: `provisional` (a perceptual node in a passed checkpoint's range until it has a set ≥ 0.85 on a second day); `debt` (§7.6, §7.7); `paused` (production node with no mic, §8.5).
 
@@ -1965,7 +1993,7 @@ Flags: `provisional` (a perceptual node in a passed checkpoint's range until it 
 
 **Session shape.** A checkpoint is the New block of a normal session: warm-up 3 min → checkpoint ≈ 12 min → Make 4 min ("a groove or melody using this unit's tools", which also counts as one item) → Coda. It is one part on one day. It is scheduled after the next unit's L01 (U17.CP and the track checkpoints: after any one intervening session), so it always falls on a later day than the unit's last lesson.
 
-**Composition.** 12–18 items, at least 2 per skill in range, generated fresh at each skill's mastery level plus 2–3 authored items, interleaved. Hints and the tutor are off. Sing and tap items use the learner's current tolerance.
+**Composition.** Keep to each recipe’s range within 12–18 items, including 2–3 authored tasks and the final Make. Cover each available skill before giving it a second item. Allow up to three earlier debt re-tests within that limit. Aim for two items per skill where the recipe and available families allow, rotating ties on a retake. Generate fresh trials up to the open mastery level and interleave them. If a skill first appears later, use its first unlocked level. Keep each question within the named skill’s open categories. Count each task once overall. Split its evidence by the authored skill weights. Use the actual part or required rule for each skill where available and label any shared marks. Hints and the tutor are off. Sing and tap items use the learner's current tolerance.
 
 **What gates.** Items are tagged `gating` or `level-setting` by the kind of the skill they test:
 
@@ -1973,13 +2001,17 @@ Flags: `provisional` (a perceptual node in a passed checkpoint's range until it 
 |---|---|---|
 | fact, concept, creative (code, notation, theory) | gating | counted in the pass score |
 | perceptual (ear) | level-setting | sets family level and `provisional`/`debt`; **never blocks** |
-| production (sing, tap) | level-setting, skipped in Quiet mode | sets level and `debt`; **never blocks**. Singing never gates anything. |
+| production (sing, tap) | level-setting, singing skipped in Quiet mode and tapping retained | sets level and `debt`; **never blocks**. Singing never gates anything. |
+
+**Practice placement.** Skip leaves a placement item out. For a new listening-only family item, Save answer waits for the first scheduled question sound after any cue, count-in and opening rests. A saved response can be revisited without playing again. Count the last saved response for each item at hand-in (§7.6 and retry §3.2).
+
+A checkpoint may set a family's practice level from a single question, including a re-test of an earlier skill. Average all answered placement items for the family. At ≥ 0.85, raise the starting level to the highest tested level whose own mean reaches 0.85, within open levels. Below 0.60, lower it to at most one below the lowest tested level whose own mean falls below 0.60, with a floor of 1. Otherwise keep it. Question order never decides the result. A level change clears the pending promotion day. The result and the session's Coda show changes, question counts and any provisional listening skills. An ordinary set still follows the two-day promotion rule. A provisional ear skill requires a qualifying set on a later day (§7.5, §7.10).
 
 **Pass.** Weighted score over gating items ≥ **0.85** and every gated skill's item mean ≥ **0.70**.
 
 **On pass.** The next unit's L03 and later open; the unit's capstones open; skills in range become eligible for `mastered`; linked cards get `review-if-due`; a tutor debrief is offered (chat thread, medium effort).
 
-**On fail.** A per-skill breakdown; a repair queue of 2 sets per failed skill (or regenerated code items for concept skills) scheduled into the next warm-ups; a retake on any later day with regenerated items.
+**On fail.** Show the marks for each skill. Schedule two practice sets per missed gating skill with a playable active card. If the overall mark falls short despite meeting every skill floor, choose the weakest counted skill. Each assigned set counts once the learner has attempted its target. When no suitable set is available, show the relevant lesson task with zero scheduled sets. A retake on a later day uses regenerated items.
 
 **Soft pass.** A retake (the second attempt or later) that scores ≥ **0.75** on gating items offers "Continue anyway". From the third attempt on, "Continue anyway" is offered whatever the score. A soft pass opens everything a pass opens; each gated skill below 0.70 gets `debt`, is boosted in warm-ups and is re-tested by up to 3 items in the next checkpoint.
 
@@ -2049,6 +2081,8 @@ Every one of the 143 nodes is in exactly one checkpoint as a first listing. A br
 
 Backlog handling after any gap ≥ 3: the overdue backlog is spread over `N = clamp(ceil(overdueSeconds / budget), 5, 7)` days by the planner (FSRS state is untouched; ratings use real elapsed time); at most **3** cards a day may enter relearning (after the third Again, remaining items with R < 0.60 wait for tomorrow; a family's first set is excepted); no new cards are released until the backlog is cleared. A checkpoint attempt older than 3 days restarts. A capstone resumes by playing the draft from the top, then opening the session where it stopped. Gap lengths are never shown.
 
+An empty backlog leaves intake open. If the last qualifying study day was still inside a previous backlog window, finish that window before starting another. Keep its release dates, use the usual §7.4 priority for eligible items and resume normal intake checks after the final day. The first Light return starts its own window. A further Light return can finish that window under the same rule. The recap, lesson, tolerance offer and relearning limit still follow the actual gap.
+
 ### 7.10 Skill-map shading
 
 Shading shows freshness **relative to each card's own desired retention ρ**, so a learner who is exactly on schedule sees a fully green tree.
@@ -2062,8 +2096,12 @@ opacity     = 0.35 + 0.65 · F_node
 - ρ is 0.90, 0.85 or 0.80 by card kind (§7.1). A graduated family contributes through its composite card. Paused cards are left out; a node with only paused cards keeps its last F and shows a small mic glyph.
 - At its due date a card has R ≈ ρ, so `freshness = 1`. The 0.05 band is wider than the fuzz window, so a card fades only when it is genuinely overdue.
 - Fill hue comes from the mastery level (new: outline; available: outline with glow; learning: amber; practiced: teal; mastered: deep green with a ring). Opacity comes from F. The weighted mean is used, never the minimum.
-- **Drying** (droop, dry edge, a "Revive" action) is drawn only on nodes whose stale cards are in **today's planned warm-up**. Other stale nodes are simply paler. "Revive" starts exactly those planned sets and never extends the session past its budget; "Revive more" is an explicit opt-in with its own time shown.
-- Can-do status: `emerging` = first evidence; `solid` = ≥ 0.85 on 2 days; `strong` = solid and F ≥ 0.9 for 30 days; `fading` = F < 0.5. Status changes are stored as history.
+- **Drying** (droop, dry edge, a "Revive" action) is drawn only on nodes whose stale cards are in **today's planned warm-up**. Check the selected members and the open topics at the planned level, or the assigned skill for a repair. Other stale nodes are simply paler. "Revive" starts those planned sets within the session budget. "Revive more" is an explicit opt-in with its own time shown.
+- Can-do status: `emerging` = first evidence; `solid` = ≥ 0.85 on 2 distinct days for each named skill. Singing claims require a voiced attempt.  `strong` = solid and F ≥ 0.9 for 30 days; `fading` = F < 0.5. Status changes are stored as history.
+  - Before `cd.read.keysig` first reaches `solid` or `strong`, the learner must also have named a major key from its signature correctly on a scored review card. This can happen on either skill day or on another day. Existing awards stand.
+  - Before `cd.hear.degrees` first reaches `solid` or `strong`, first answers must also show recognition of all seven major degrees. Evidence can accumulate across lesson examples, drills and checkpoint items. An independent first answer on a new practice example can fill a gap without adding another skill day. Existing awards stand.
+  - A drill set qualifies for a hearing claim or confirms a provisional placement at ≥ 0.85 first-answer credit for the relevant skill. Include “Show me” as zero in that calculation. The reveal itself gives no skill evidence. Keep separate skills in a mixed review independent.
+  - A hearing claim with repeatable ear practice stays `fading` after F falls below 0.5 until F recovers **and** fresh independent evidence reaches 0.85 on the named skill. A first lesson answer, a checkpoint ear item or graded ear practice can supply that evidence. Look for lapses immediately before reviews, including between sessions. An Again can reset the scheduler’s recall estimate without demonstrating recognition. Preserve the original award and grades.
 
 ## 8. Singing and tapping
 
@@ -2171,6 +2209,7 @@ The 20-minute row leaves one minute of slack on purpose. Checkpoint day: 3 + 12 
 - Session machine: `idle → warmup → main → make → coda → done`, with pause and resume at a step. Nothing auto-advances into another lesson.
 - At the target time a non-modal line offers "Wrap up with a quick sketch?"; "Keep going" is always allowed.
 - Coda shows only cards whose state changed today (sketch saved, can-do change, unlock, tolerance change, weekly rhythm). The unlock ceremony lasts at most 8 seconds and can be replayed from the Toolbox. The next-lesson teaser is opt-in after the learner's second week. The last button is "Done for today".
+  - In Skill updates, distinguish a recovered statement from a new one. When a hearing review leaves the statement fading, show first-answer credit for that skill in this session’s latest relevant set. Save this feedback with the summary so later study cannot change it.
 
 ### 9.4 "Save & wrap" and the 15-minute split
 
@@ -2281,7 +2320,7 @@ Seven tools, all `strict: true`, every object `additionalProperties: false` with
 | `submit_transcription_review` | the `TranscriptionReview` object (§10.6) | `{ accepted: boolean, problems: string[] }` |
 
 - `evaluate_strudel` and `compare_haps` run on the Bun grader host in `tutor` mode (§6.4) under the strict lint profile (§11.3). A lint or eval failure is returned as data (`ok: false`), not as a tool error.
-- `propose_code` cards are validated before display: strict lint, toolbox lint with the learner's unlocked set, a 4-bar evaluation that must not be silent. An invalid card is not shown; the model gets `errors` and may retry. Any code of two or more lines must go through `propose_code`; a fenced code block in text is rendered as plain, non-playable text.
+- `propose_code` cards are validated before display: strict lint, toolbox lint with the learner's unlocked set, evaluation of the entire declared clip in the current meter with sound required in the first four bars (or the entire clip if shorter). An invalid card is not shown; the model gets `errors` and may retry. Any code of two or more lines must go through `propose_code`; a fenced code block in text is rendered as plain, non-playable text.
 - A `submit_*` call outside a `review` conversation returns `accepted: false`. A review conversation that ends its turn without one gets a single reminder turn; after the iteration limit the review falls back to deterministic liner notes.
 - Deferred to a later version (not in the tool list, not in `persona.md`): `record_observation`, `suggest_practice`, `theory_query`. Until `theory_query` exists the persona tells the model to verify pitch and chord claims with `evaluate_strudel`.
 

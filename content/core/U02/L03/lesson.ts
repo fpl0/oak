@@ -39,7 +39,7 @@ const NOTE_FEEDBACK = {
 
 export default defineLesson({
   id: "U02.L03",
-  version: 5,
+  version: 12,
   title: "Half & Whole Steps",
   objective:
     "I can find half and whole steps on the keyboard and name a black key as a sharp or a flat of its neighbours.",
@@ -73,14 +73,16 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Listen for which bar sounds tighter, bar 1 or bar 2. Watch the keys: in which bar do the notes sit closer together?",
+          "Trace each climb with your hand. Which bar sounds tighter? Show Strudel to check the distances on the keyboard.",
         skills: [{ skill: "P03", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Sing the first two notes of each climb. Which pair is closer? Check how many keys lie between each pair.",
         items: [
           {
             code: HOOK,
-            caption: "Bar 1 climbs four notes; bar 2 climbs four too, across more keys.",
+            caption: "Each bar climbs four notes. Watch the keys between them.",
             bars: 2,
           },
         ],
@@ -205,6 +207,7 @@ export default defineLesson({
     {
       id: "S4",
       kind: "ear",
+      earTrials: 6,
       title: "Half or whole?",
       minutes: 1.5,
       graded: true,
@@ -215,7 +218,7 @@ export default defineLesson({
         version: 1,
         role: "check",
         prompt:
-          "Listen to two notes, one after the other. Pick half step if they are neighbouring keys, or whole step if one key lies between them. Six pairs in all.",
+          "Listen to two notes, one after the other. Pick half step if they are neighbouring keys, or whole step if one key lies between them.",
         skills: [{ skill: "P03", w: 1 }],
         hints: [
           { text: "Hum both notes. Did your voice barely move, or move a little more?" },
@@ -354,10 +357,10 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "riff-black-key",
-        version: 1,
+        version: 4,
         role: "practice",
         prompt:
-          "Your riff from The White Keys is in the editor, for the fourth part of your song. Give it at least **one note on a black key**, written with `#` or `b`, such as `f#4` or `bb4`. Listen to it with the band. Done when a black key sounds in the riff.",
+          "Give your white-key riff a turn on a black key. On `mel:`, use at least two different pitches, including a black key written with `#` or `b`. Try `f#4` into `g4` in the first bar, or let `bb4` fall to `a4` across the bar line.",
         skills: [
           { skill: "P04", w: 0.5 },
           { skill: "P03", w: 0.5 },
@@ -368,13 +371,13 @@ export default defineLesson({
         rubric: [
           {
             id: "black-key",
-            label: "At least one note lands on a black key, written with `#` or `b`",
+            label: "At least two different pitches on `mel:`, including a black key written with `#` or `b`",
             required: true,
             skills: ["P04"],
             // Corrections gate (AS-38): the note lands on a black key (`e#4` is spelt with a sharp but sounds F).
             rule: "custom",
             fn: "black-keys",
-            params: { alsoUses: ["tb.note.accidentals"] },
+            params: { track: "mel", riff: true, alsoUses: ["tb.note.accidentals"] },
           },
           {
             id: "steps",
@@ -397,7 +400,7 @@ export default defineLesson({
         ],
         hints: ladder(
           "The riff needs one note on a black key, and yours uses white keys only. Which of its notes could slide to a black key next to it?",
-          "A `#` after the letter raises a note by a half step and a `b` lowers it. Try it on one note of your riff: an `e4` becomes `eb4`, an `a4` becomes `bb4`.",
+          "A `#` after the letter raises a note by a half step and a `b` lowers it. Try it on one note of your riff: an `e4` becomes `eb4`, a `b4` becomes `bb4`.",
           "End bar 1 on `bb4`, the black key below `b4`, and start bar 2 on `a4`: `<[c4 e4 g4 bb4] [a4 g4 f4 c4]>`. Over the band, the `bb4` sags into the `a4`.",
         ),
         tests: [
@@ -424,6 +427,17 @@ export default defineLesson({
             response: { code: mel("<[c4 d4 e4 g4] [a4 g4 f4 ~]>") },
             expect: "fail",
             feedback: ["rubric.unmet"],
+          },
+          {
+            name: "just one repeated black key",
+            response: { code: mel("f#4 ~ f#4 ~") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "a short step to a white key, leaving the next bar to the band",
+            response: { code: mel("<[~ f#4 g4 ~] ~>") },
+            expect: "pass",
           },
         ],
       },

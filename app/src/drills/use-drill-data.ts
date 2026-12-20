@@ -26,6 +26,8 @@ export interface DrillData {
    * (Quiet mode and the tolerance ladder are server state, wave3.md §5.3) when the server provides it.
    */
   profile: LearnerProfile;
+  /** The zone the scheduler uses for daily review boundaries. */
+  reviewTimeZone: string;
   /** What the learner sings on and sees under a sung target (contracts §8.3): numbers until U03.L08. */
   solfege: "numbers" | "syllables";
   /** `voice.get`, or null while the server does not provide it (the profile's values stand in). */
@@ -77,6 +79,7 @@ export function useDrillData(): DrillDataState {
       states: new Map(families.data.families.map((f) => [f.familyId, f])),
       cards: new Map(families.data.cards.map((card) => [card.cardId, card])),
       profile: v ? { ...base, quiet: v.quiet, singTolCents: v.ladder.cents } : base,
+      reviewTimeZone: profile.data.timezone,
       solfege: v?.labels ?? profile.data.solfege,
       voice: v,
       completed: new Set(

@@ -65,7 +65,7 @@ export const R2: UnitSpec = {
     'Feel first, then code, then read (the rhythm track\'s order): every lesson taps the new rhythm before its first graded code step, and reads it on the roll (group lines drawn by the meter) or in the step string after. Taps are never graded and never gate; their tests pin one right tapping and three wrong ones. Counting words: groups are counted by their sizes, "1-2 1-2 1-2-3" (the group counts of contracts §6.9), never by beat numbers across the bar.',
     'Meters and tempo lines (contracts §6.9, STYLE §8; `METER_GROUPINGS`, `groupStarts`): 5/4 counts quarters, `setcpm(bpm/5)`, grouped 3+2 or 2+3; 7/8 counts EIGHTHS, `setcpm(bpm/7)` (`setcpm(240/7)` is 240 eighths a minute), grouped 2+2+3, 2+3+2 or 3+2+2 (group starts of 2+2+3 at 0, 2/7, 4/7); the irregular 9/8 is `meter: "9/8i"` (NEVER `"9/8"`, which is compound 3+3+3 with a dotted-quarter tempo line), `setcpm(bpm/9)`, grouped 2+2+2+3 (starts 0, 2/9, 4/9, 6/9); 6/8 counts the dotted quarter, `setcpm(60/2)`. One tempo and one meter per piece (§6.9): an exercise in another meter declares its own `meter`, the lesson keeps one. No Band is written in an odd meter.',
     "The 4/4 habit is the realistic wrong answer of the unit: a bar of five written with `setcpm(150/4)` plays five beats at 187.5 BPM, not 150 (the `tempo` constraint, which reads BPM through the meter table, fails it and gives the specific hint of §6.9: divide by the beats per bar); seven eighths spread as `bd ~ bd ~ bd ~ bd` group 2+2+2+1. Every lesson pins one.",
-    'Grading (AUTHORING §20.2, the corrections-pass standard): every required rule checks what is HEARD. A grouping in a code step is `onsets` on the accent line with `contains` the group starts and `excludes` the other eighths (`perBar`), plus the `tempo` constraint; a Make\'s grouping is `grouping-accents` (planned; accents at every group start and nowhere else on the eighth grid); a hemiola is `regrouped` (planned; some bars 3+3, others 2+2+2); a polyrhythm is `polyrhythm` with `minBars` (planned field `polyrhythm.together`: BOTH pulses evenly spaced and sounding in the SAME bars, so tracks that take turns bar by bar fail, the pre-flight\'s A6 counterexample `perc: s("<cb*3 ~>")` against `drums: s("<~ sd*2>")`); a polymeter is `polymeter-cycle` (planned). In code steps the same effects are pinned with implemented `onsets` (`perBar: false` reads absolute positions across bars, so a two- or three-bar figure is checked whole). For every graded step: the reference, at least three other right answers, the unchanged starter, and at least one WRONG answer that uses the right function: `setcpm(150/4)` in 5/4, 3+3+3 in 9/8i, the regrouping written in both bars (that is 3/4, no hemiola), `cb*3` in alternate bars, `{bd ~ ~ ~}%4` (a four-step cycle at four a bar never leaves the bar).',
+    'Grading (AUTHORING §20.2, the corrections-pass standard): every required rule checks what is HEARD. A grouping in a code step is `onsets` on the accent line with `contains` the group starts and `excludes` the other eighths (`perBar`), plus the `tempo` constraint; a Make\'s grouping is `grouping-accents` (planned; accents at every group start and nowhere else on the eighth grid); a hemiola is `regrouped` (planned; some bars 3+3, others 2+2+2); a polyrhythm is `polyrhythm` with `minBars` (planned field `polyrhythm.together`: BOTH pulses evenly spaced and sounding in the SAME bars, so tracks that take turns bar by bar fail, the pre-flight\'s A6 counterexample `perc: s("<cb*3 ~>")` against `drums: s("<~ sd*2>")`); a polymeter is `polymeter-cycle` (planned). In code steps the same effects are pinned with implemented `onsets` (`perBar: false` reads absolute positions across bars, so a two- or three-bar figure is checked whole). For every graded step: the reference, at least three other right answers, the unchanged starter, and at least one WRONG answer that uses the right function: `setcpm(150/4)` in 5/4, 3+3+3 in 9/8i, the regrouping written in both bars (no change between the two bars), `cb*3` in alternate bars, `{bd ~ ~ ~}%4` (a four-step cycle at four a bar never leaves the bar).',
     "Hemiola and polyrhythm are different things and the unit keeps them apart: a hemiola regroups ONE stream of six pulses, bar after bar (3+3, then 2+2+2); a polyrhythm sounds TWO streams at once in the same span (3 against 2 in one bar). A polymeter repeats a pattern whose length is not the bar's over the same pulse, so it drifts and meets the bar again (`polymeterPeriodBars(3, 4)` = 3: `{bd ~ ~}%4` plays 0, 3/4, 3/2, 9/4, then 3 again). Metric modulation is taught only as IMPLIED (contracts §6.9, §2.1): the same cycle, the same pulse, a new grouping; the tempo line never changes, and `cps` or a second `setcpm` never appears.",
     'Words that wait: "clave", "tresillo", "Euclid" are R3\'s (a 3+3+2 figure in R2 is described, never named); "metric weight", "interlock" and "displacement" are R1\'s (R2 may be taken first). New terms: odd meter and grouping (L01), hemiola (L03), polyrhythm (L04), polymeter and metric modulation (L05). L02 introduces none.',
     "Bands: no Band is written in 5/4, 7/8 or 9/8i, so R2.L01 and R2.L02 write their backing in the step's code (`NO_BAND` in content/validate/specs.test.ts). R2.L03 plays its hemiola over `band.soul-68` (`tracks: [\"drums\"]`: the Band's drums keep 3+3 while the learner's chords and bass regroup, the cross-rhythm the lesson is about). R2.L04 and R2.L05 have no Band: both pulses (and the line that keeps the bar) are the learner's, because the rule reads both.",
@@ -206,6 +206,13 @@ export const R2: UnitSpec = {
           what: 'Feel it first: tap the group starts of the 7/8 groove, three a bar ("short, short, long"), four bars, with a rim on the starts (`perc: s("rim ~ rim ~ rim ~ ~")`, `target: { track: "perc" }`). Tests: 0, 2/7, 4/7 each bar (pass), even taps every two eighths (fail), 3+2+2 (fail), none (fail).',
         },
         {
+          kind: "investigate",
+          exercise: "run-investigate",
+          answer: ["number", "choice"],
+          minutes: 1,
+          what: "Hear two bars over steady eighths. Count the slots in bar 1 (9) and identify its drum accents (2+2+2+3). Bar 2 plays 3+3+3 at the same speed. `setcpm(80/3)` counts dotted quarters and `setcpm(240/9)` counts eighths, giving identical bar lengths.",
+        },
+        {
           kind: "ear",
           exercise: "all",
           parts: ["identify"],
@@ -213,13 +220,6 @@ export const R2: UnitSpec = {
           minutes: 1.25,
           graded: true,
           what: "Group it: four items, two in 7/8 (2+2+3, 3+2+2) and two in 9/8i (2+2+2+3, 3+2+2+2), answered with the planned `grouping` widget in the item's meter; `fam.rhy.odd-grouping` levels 2–3. Fallback: a `choice` per item.",
-        },
-        {
-          kind: "investigate",
-          exercise: "run-investigate",
-          answer: ["number", "choice"],
-          minutes: 1,
-          what: 'Run `setcpm(240/9)` with `drums: s("bd ~ sd ~ bd ~ sd ~ ~")` and read the roll: how many eighths in a bar (number: 9); the grouping (choice: 2+2+2+3 / 3+3+3 / 3+2+2+2). The pass text says why the meter is `"9/8i"`: a compound 9/8 (3+3+3, U13.L04\'s family) counts dotted quarters, `setcpm(60/3)`.',
         },
         {
           kind: "modify",
@@ -234,22 +234,19 @@ export const R2: UnitSpec = {
           exercise: "code-make",
           answer: ["code"],
           minutes: 2.75,
-          what: "Your groove in seven: 7/8 grouped 2+2+3 (or 3+2+2 if the learner declares it in the brief's choice), drums, bass and chords of your own.",
+          what: "Repair a groove in seven by moving the drum accents and writing a matching bass rhythm.",
         },
       ],
       wrapAt: 3,
       make: {
         brief:
-          "A groove in seven at 240 eighths a minute, grouped 2+2+3: short, short, long. Accent every group start with the kick or the snare and nothing else on the eighths in between, then make it yours: a bass, chords, a line on top.",
+          "Count short, short, long over seven eighths. Give the drums and bass the same group starts. Try a pickup on the clav.",
         required: {
           rule: "custom",
-          label: "The accents group the seven 2+2+3",
-          why: '`custom` `grouping-accents` (planned, `TRACK_CUSTOM_RULES`) with `groups: ["2", "2", "3"]` and `track: "@drums"`: every group start (0, 2/7, 4/7) carries an accent (a kick, a snare, or a hit at 0.9 of the line\'s loudest or more) and no accent falls on another eighth, in every bar (`minRatio: 1`). The starter (kick on every other eighth, 2+2+2+1) fails; 3+2+2 fails; accents at `.gain(0)` fail; the hook and any 2+2+3 groove with free hi-hats and bass pass. FALLBACK while the rule is planned: `onsets` on `kick` `contains` [0] `excludes` [1/7, 3/7, 5/7, 6/7] `perBar` with the snare locked on 2/7.',
+          label: "Drums and bass agree on 2+2+3",
+          why: "`grouping-accents` on `@drums` with `withBass` reads each part separately in each bar. Both need accents at 0, 2/7 and 4/7 and nowhere else on the eighth grid. A fixed kick with a missing bass or an extra bass attack on seven fails. A pickup on another part is free.",
         },
-        suggestions: [
-          "the bass follows the groups (`onsets` on `bass`, `contains` [0, 2/7, 4/7], `perBar`)",
-          "chords that change every other bar (`harmonic-rhythm`)",
-        ],
+        suggestions: ["a clav line above the groove"],
         band: false,
         flavours: "No Band in 7/8: drums, bass and chords are in the starter.",
       },
@@ -498,8 +495,8 @@ export const R2: UnitSpec = {
         {
           kind: "listen",
           exercise: "listen",
-          minutes: 0.5,
-          what: "Two items: the groove with the kick on 1 and 3, then the hook (the kick and bass drifting).",
+          minutes: 0.75,
+          what: "Two six-bar takes. Mark the kick on 1 and 3, then count its return to the downbeat in the drifting take.",
         },
         {
           kind: "tap",

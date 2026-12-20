@@ -4,7 +4,7 @@
 
 import type { KeySpec, MeterId, ScrapCreate } from "@oak/api";
 import type { HumDraft } from "@oak/pitch";
-import { cpmToBpm } from "@oak/theory";
+import { tempoOfCode as bpmOfTempoLine } from "@oak/theory";
 import { draftLine, type HumTarget } from "../transcribe/hum.ts";
 
 /**
@@ -65,16 +65,7 @@ export function tapScrapBody(
   };
 }
 
-/** `setcpm(96/4)` → 96: the bpm a tempo line plays in `meter`, rounded to one decimal; `null` when there is none. */
-export function bpmOfTempoLine(line: string, meter: MeterId): number | null {
-  const m = /set(cpm|cps)\s*\(\s*([\d.]+)\s*(?:\/\s*([\d.]+))?\s*\)/i.exec(line);
-  if (!m) return null;
-  const a = Number(m[2]);
-  const b = m[3] === undefined ? 1 : Number(m[3]);
-  if (!Number.isFinite(a) || !Number.isFinite(b) || b === 0) return null;
-  const cpm = m[1]?.toLowerCase() === "cps" ? (a / b) * 60 : a / b;
-  return Math.round(cpmToBpm(cpm, meter) * 10) / 10;
-}
+export { bpmOfTempoLine };
 
 /**
  * A hum draft (live or from a voice memo) as a scrap: `draftLine(draft, target)` with a leading `melody:` written as

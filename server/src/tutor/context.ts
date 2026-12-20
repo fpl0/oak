@@ -6,8 +6,9 @@
 // line order, sorted keys, nothing finer than the learner-local day, so equal inputs give equal
 // bytes and the transcript stays cache-friendly.
 import { answerForms, answerKindOf, answerLeaks, maskAnswers } from "./answer-guard.ts";
+import { coachingCue } from "./coaching.ts";
 import type { GradeSnapshot, ReviewSource, TutorNote } from "./domain.ts";
-import { hintsShown, type IssueView, redactGrade } from "./redaction.ts";
+import { hintsShown, type IssueView, redactGrade, sharedRule } from "./redaction.ts";
 import { factLines } from "./review-facts.ts";
 import { reviewKeys, strengthsWantedFor, versionNames } from "./reviews.ts";
 import type { TurnContext, UserTurn } from "./types.ts";
@@ -90,6 +91,14 @@ function checkerLines(grade: GradeSnapshot, ctx: Pick<TurnContext, "disclosure" 
   return lines;
 }
 
+function rubricLine(
+  { label, required }: { label: string; required: boolean },
+  met: boolean | null | undefined,
+) {
+  const status = met == null ? "no check shared for this draft" : met ? "met" : "not met";
+  return `rubric: ${inline(label, 160)}${required ? " (required)" : " (a suggestion, not a requirement)"}: ${status}`;
+}
+
 function reviewLines(kind: string, subjectId: string, r: ReviewSource): string[] {
   const lines = [`review_of: ${kind} ${subjectId} "${inline(r.title, 120)}"`];
   if (r.question != null) {
@@ -107,14 +116,11 @@ function reviewLines(kind: string, subjectId: string, r: ReviewSource): string[]
   );
   // An optional line is one of the book's moves the brief offers (PLAN §2 rule 1): said so, so that an unmet one does
   // not reach the reviewer as a shortcoming (W5 F4; the persona's Reviews rule).
-  for (const item of r.rubric) {
-    lines.push(
-      `rubric: ${inline(item.label, 160)}${item.required ? " (required)" : " (a suggestion, not a requirement)"}: ${item.met ? "met" : "not met"}`,
-    );
-  }
+  for (const item of r.rubric) lines.push(rubricLine(item, item.met));
   for (const item of r.checklist) lines.push(`checklist: ${inline(item, 160)}`);
   if (r.target?.kind === "album")
     lines.push(`review_target: album track ${inline(r.target.trackId, 80)} version ${r.target.version}`);
+  else if (r.target?.kind === "draft") lines.push(`review_target: saved draft version ${r.target.version}`);
   else if (r.target?.kind === "transcription")
     lines.push(`review_target: transcription version ${r.target.version}`);
   // The Core Finale's single asks for up to three real strengths, the strongest first.
@@ -154,9 +160,11 @@ function reviewLines(kind: string, subjectId: string, r: ReviewSource): string[]
         `versions_compared: ${r.versionsCompared.sameTune ? "the same tune in both" : "NOT the same tune: the melodies differ"} · they differ in ${r.versionsCompared.axes.length > 0 ? r.versionsCompared.axes.join(", ") : "nothing Oak measures"}`,
       );
     for (const v of r.versions ?? []) {
-      const bpm = /\bsetcpm\(\s*(\d+(?:\.\d+)?)\s*\/\s*4\s*\)/.exec(v.code)?.[1];
+      // Legacy sources lack music metadata and were written in 4/4.
+      const bpm = v.music ? v.music.bpm : /\bsetcpm\(\s*(\d+(?:\.\d+)?)\s*\/\s*4\s*\)/.exec(v.code)?.[1];
+      const pace = bpm ? `${bpm} BPM${v.music ? ` in ${v.music.meter}` : " (setcpm)"}, ` : "";
       lines.push(
-        `version ${v.id} "${inline(v.label, 40)}": ${bpm ? `${bpm} BPM (setcpm), ` : ""}${v.code.split("\n").length} lines of code`,
+        `version ${v.id} "${inline(v.label, 40)}": ${pace}${v.code.split("\n").length} lines of code`,
       );
       if (v.facts) lines.push(...factLines(v.facts).map((l) => `[${v.id}] ${inline(l, 400)}`));
     }
@@ -195,12 +203,30 @@ export function buildOakContext(ctx: TurnContext): string {
   const vocab = vocabularyOf(ctx.terms);
   // The step's own key wins over the lesson's (wave4.md §5.6): a step in G inside a lesson in C is in G.
   const stepKey = step?.key ?? lesson?.key ?? null;
+  const musicKey = stepKey ?? ctx.review?.facts?.key ?? ctx.music?.key ?? null;
+  const scaleForms = step ? answerForms(step, ctx.learnerCode) : [];
+  const stepKeyDisplay =
+    stepKey && answerLeaks(stepKey, scaleForms, ctx.disclosure).length > 0 ? "withheld" : stepKey;
   if (lesson) {
     // Wave 6: a step may be in its own meter (a 6/8 step inside a 4/4 lesson).
     lines.push(
-      `key: ${stepKey ?? "none"} · meter: ${step?.meter ?? lesson.meter ?? "none"} · bpm: ${lesson.bpm ?? "none"}`,
+      `key: ${stepKeyDisplay ?? "none"} · meter: ${step?.meter ?? lesson.meter ?? "none"} · bpm: ${step?.bpm ?? lesson.bpm ?? "none"}`,
     );
-  } else if (step?.key) lines.push(`key: ${step.key}`);
+    if (ctx.editorBpm != null && ctx.editorBpm !== (step?.bpm ?? lesson.bpm))
+      lines.push(
+        `editor_bpm: ${ctx.editorBpm} (current code). The bpm above is the ${step?.bpm ? "step" : "lesson"} default.`,
+      );
+  } else if (ctx.music) {
+    const { meter, bpm, key } = ctx.music;
+    lines.push(`key: ${key ?? "unknown"} · meter: ${meter} · bpm: ${ctx.editorBpm ?? bpm ?? "unknown"}`);
+    if (ctx.pulse) {
+      const { unit, unitsPerBar } = ctx.pulse;
+      const name = unit === "dottedQuarter" ? "dotted quarter" : unit;
+      lines.push(
+        `Studio draft · BPM counts ${name} notes · ${unitsPerBar} per bar. Use the sounding notes to check the key.`,
+      );
+    }
+  } else if (step?.key) lines.push(`key: ${stepKeyDisplay}`);
   // Unit songs (contracts §5.11 rule 19): the song this lesson builds, so the tutor can talk about "your song".
   if (lesson?.song) {
     const s = lesson.song;
@@ -211,11 +237,10 @@ export function buildOakContext(ctx: TurnContext): string {
   }
   // Wave 5: the key's mode in full (degrees, do-based syllables, minor numerals), so a minor step is never read
   // in its relative major (wave5.md §10 item 12).
-  const scale = keyScaleLine(stepKey ?? ctx.review?.facts?.key ?? null, vocab);
-  // On a step whose answer is the scale itself (a scale-builder), its degrees are the answer: withheld below 4.
-  const scaleForms = step ? answerForms(step, ctx.learnerCode) : [];
+  const scale = keyScaleLine(musicKey, vocab);
+  // On a step whose answer is the scale or mode itself, withhold the entire scale line below 4.
   if (scale && answerLeaks(scale, scaleForms, ctx.disclosure).length > 0)
-    lines.push(`${scale.split(" · ")[0]} · its degrees are this step's answer: withheld until the reveal`);
+    lines.push("scale: withheld until the reveal");
   else if (scale) lines.push(scale);
   // Wave 6: a step that changes key says where and to what, unless that is what the learner is asked to find.
   const plan = keyPlanLine(step?.keyPlan);
@@ -229,13 +254,12 @@ export function buildOakContext(ctx: TurnContext): string {
   if (step) {
     lines.push(`prompt: ${block(step.prompt, 1_200)}`);
     for (const c of step.constraints) lines.push(`constraint: ${inline(c, 200)}`);
-    if (step.rubric) {
-      step.rubric.forEach((r, i) => {
-        const met = ctx.stepState?.rubricMet?.[i];
-        const state = met === undefined ? "not checked" : met ? "met" : "not met";
-        lines.push(`rubric: ${inline(r.label, 160)}${r.required ? " (required)" : ""}: ${state}`);
-      });
-    }
+    step.rubric?.forEach((r, i) => {
+      lines.push(rubricLine(r, ctx.stepState?.rubricMet?.[i]));
+    });
+  } else if (!ctx.review && ctx.facts.brief) {
+    lines.push(`brief: ${block(ctx.facts.brief.prompt, 1_200)}`);
+    for (const r of ctx.facts.brief.rubric) lines.push(rubricLine(r, sharedRule(ctx.grade, r.id)));
   }
 
   const rung =
@@ -249,6 +273,21 @@ export function buildOakContext(ctx: TurnContext): string {
   );
 
   if (ctx.grade) lines.push(...checkerLines(ctx.grade, ctx));
+  if (ctx.progress.quiet)
+    lines.push(
+      "Quiet practice. Use listening, tapping, keyboard or imagined sound. Avoid requests to sing, hum, speak aloud or use a microphone.",
+    );
+  const cue = coachingCue(ctx);
+  if (cue) lines.push(`practice_cue: ${cue}`);
+  if (ctx.facts.topConfusions && ctx.facts.topConfusions.length > 0) {
+    const pairs = ctx.facts.topConfusions
+      .slice(0, 2)
+      .map((p) => `${inline(p.familyId, 60)} ${inline(p.a, 40)} vs ${inline(p.b, 40)} (${p.count}x)`)
+      .join(" · ");
+    lines.push(
+      `top_confusions: ${pairs} · demonstrate both on the same root/tonic with [[chord:...]] or [[deg:...]] chips and name the single distinguishing note`,
+    );
+  }
   if (step) {
     hintsShown(step.hints, ctx.disclosure).forEach((h, i) => {
       lines.push(`hint_shown ${i + 1}: ${inline(h, 400)}`);
@@ -257,15 +296,15 @@ export function buildOakContext(ctx: TurnContext): string {
 
   const terms = ctx.terms.recent.slice(0, MAX_RECENT_TERMS);
   lines.push(`terms_introduced: ${ctx.terms.count} · recent: ${terms.length ? terms.join(", ") : "none"}`);
-  // The vocabulary lines give examples (a [[chord:Dm7]], .swingBy(1/3, 8), son 3-2): on a step whose answer one of
+  // The vocabulary lines give examples (a [[chord:Dm7]], .swingBy(1/3, 4), son 3-2): on a step whose answer one of
   // them is, the example is withheld like any other place the answer could appear (Wave 7).
   const vocabStart = lines.length;
   lines.push(...vocabularyLines(vocab));
   const w5 = w5VocabularyOf(ctx.terms);
-  lines.push(...w5VocabularyLines(w5, vocab, stepKey ?? ctx.review?.facts?.key ?? null));
+  lines.push(...w5VocabularyLines(w5, vocab, musicKey));
   lines.push(
     ...w6VocabularyLines(w6VocabularyOf(ctx.terms), vocab, {
-      key: stepKey ?? ctx.review?.facts?.key ?? null,
+      key: musicKey,
       keyPlan: plan !== null || (ctx.review?.facts?.keyPlan?.length ?? 0) > 1,
       dominantSeventh: w5.dominantSeventh,
     }),

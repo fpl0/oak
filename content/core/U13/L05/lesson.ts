@@ -37,6 +37,7 @@ const KICK = 'kick: s("bd ~ bd ~")';
 const SNARE = 'snare: s("~ sd ~ sd")';
 /** Three snare hits in beat 4 of bar 4, a roll into the repeat. */
 const SNARE_ROLL = 'snare: s("~ sd ~ sd").ply("<1 1 1 [1 1 1 3]>")';
+const HATS_QUARTERS = 'hats: s("hh*4").gain(.5)';
 const HATS_EIGHTHS = 'hats: s("hh*8").gain(.5)';
 /** Twelve hats a bar, loud on each beat. */
 const HATS_THREES = 'hats: s("hh*4").ply(3).velocity("[1 .5 .6]*4").gain(.5)';
@@ -79,17 +80,17 @@ const mel = (pattern: string) => `${TEMPO}mel: n("${pattern}").scale("C4:major")
 const READ_BAR = "0 [2 4 7] 4 [2 1 0]";
 const READ_SOURCE = mel(READ_BAR);
 
-/** The Make: I vi ii V on plain quarters, even hats, kick and snare, a bass on 1 and 3. */
+/** The Make: I vi ii V on plain quarters, quarter hats, kick and snare, a bass on 1 and 3. */
 const MAKE_LOOP = "<C^7 Am7 Dm7 G7>";
-const MAKE_STARTER = song(MAKE_LOOP, KICK, SNARE, HATS_EIGHTHS, BASS, piano(QUARTERS));
-const MAKE_MINIMAL = song(MAKE_LOOP, KICK, SNARE, HATS_EIGHTHS, BASS, piano(THREES));
+const MAKE_STARTER = song(MAKE_LOOP, KICK, SNARE, HATS_QUARTERS, BASS, piano(QUARTERS));
+const MAKE_MINIMAL = song(MAKE_LOOP, KICK, SNARE, HATS_QUARTERS, BASS, piano(THREES));
 
 const NONE = { roll: false, staff: false, keyboard: false } as const;
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "U13.L05",
-  version: 4,
+  version: 7,
   title: "Triplets",
   objective:
     "I can play three even notes in the time of two with .ply(3) or a bracket of three, write a roll, and read a triplet on the staff.",
@@ -112,13 +113,15 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "square-then-rolling",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
           "Listen to the piano and the hats against the square kick and snare. Notice in which loop they walk and in which they roll, and listen for the snare at the very end of bar 4.",
         skills: [{ skill: "R12", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Speak the hats from one beat of each version. Count the taps for one bar. Where could you put just one beat of triplets?",
         items: [
           { code: EVEN, caption: "Loop 1: the piano and the hats in even eighths.", bars: 4 },
           {
@@ -261,7 +264,7 @@ export default defineLesson({
         constraints: [{ c: "edit-only-regions", feedback: "code.edit-outside" }],
         feedbackText: {
           "harmony.pcset":
-            "Bar {bar}: the piano plays {got}; the chord there is {exp}. Keep `chord(changes).voicing()` and change only its rhythm.",
+            "Bar {bar}: the piano plays {got}, which does not match the chord there. Keep `chord(changes).voicing()` and change only its rhythm.",
         },
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         hints: ladder(
@@ -388,6 +391,7 @@ export default defineLesson({
     {
       id: "S7",
       kind: "ear",
+      earTrials: 6,
       title: "Two or three",
       minutes: 1,
       graded: true,
@@ -398,7 +402,7 @@ export default defineLesson({
         version: 1,
         role: "check",
         prompt:
-          "Two bars of hats over a kick and a snare, a new groove each time. Pick whether the hats move two to the beat or three.",
+          "Listen to two bars of hats over a kick and a snare. Pick whether the hats move two to the beat or three.",
         skills: [{ skill: "R12", w: 1 }],
         hints: [
           {
@@ -467,11 +471,11 @@ export default defineLesson({
           },
           {
             id: "tune-on-chord-tones",
-            label: "On at least 6 of every 10 strong beats, the `mel:` tune plays a note of the chord",
+            label: "On at least 6 of every 10 strong beats, the tune plays a note of the chord",
             required: false,
             skills: ["R12"],
             rule: "chord-tones-strong",
-            melody: "mel",
+            melody: "@melody",
             harmony: "chords",
             strength: "strong",
             minRatio: 0.6,
@@ -486,9 +490,6 @@ export default defineLesson({
             max: 84,
           },
         ],
-        feedbackText: {
-          "rubric.unmet": "{label}: not yet. Check your lines against the item, then run it again.",
-        },
         hints: ladder(
           "One line has to play three even notes on every beat, in every bar. Which line could do that without changing its chords?",
           "`.ply(3)` after a line's rhythm plays each of its steps three times. Put it on the piano or the hats.",
@@ -519,7 +520,7 @@ export default defineLesson({
           },
           {
             name: "a roll in bar 4 only, the rest square",
-            response: { code: song(MAKE_LOOP, KICK, SNARE_ROLL, HATS_EIGHTHS, BASS, piano(QUARTERS)) },
+            response: { code: song(MAKE_LOOP, KICK, SNARE_ROLL, HATS_QUARTERS, BASS, piano(QUARTERS)) },
             expect: "fail",
             feedback: ["rubric.unmet"],
           },
@@ -530,7 +531,7 @@ export default defineLesson({
                 MAKE_LOOP,
                 KICK,
                 SNARE,
-                HATS_EIGHTHS,
+                HATS_QUARTERS,
                 BASS,
                 piano('.struct("~ x x ~ ~ ~ ~ ~ ~ ~ ~ ~")'),
               ),
@@ -546,14 +547,14 @@ export default defineLesson({
           {
             name: "the piano's triplets written out, three to each beat",
             response: {
-              code: song(MAKE_LOOP, KICK, SNARE, HATS_EIGHTHS, BASS, piano('.struct("[x x x]*4")')),
+              code: song(MAKE_LOOP, KICK, SNARE, HATS_QUARTERS, BASS, piano('.struct("[x x x]*4")')),
             },
             expect: "pass",
           },
           {
             name: "the piano in eighths: two to the beat",
             response: {
-              code: song(MAKE_LOOP, KICK, SNARE, HATS_EIGHTHS, BASS, piano('.struct("x*4").ply(2)')),
+              code: song(MAKE_LOOP, KICK, SNARE, HATS_QUARTERS, BASS, piano('.struct("x*4").ply(2)')),
             },
             expect: "fail",
             feedback: ["rubric.unmet"],

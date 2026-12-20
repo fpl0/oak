@@ -5,8 +5,8 @@
 // selects their code range. Loops longer than a page (8 bars) are engraved one page at a time; the page
 // follows the playhead while playing (so the lit note is always on screen); when stopped it turns by hand, or to
 // the notes pointed at from elsewhere (a tutor reference, a feedback row, a note selected in the code or the roll).
-import type { KeySpec, NEvent } from "@oak/content-kit";
-import { type AbcResult, type ChordLabelSet, chordLabelTexts } from "@oak/notation";
+import { type KeySpec, type NEvent, R } from "@oak/content-kit";
+import { type AbcResult, type ChordLabel, type ChordLabelSet, chordLabelTexts } from "@oak/notation";
 import {
   markGuideTones,
   nsFromClasses,
@@ -15,7 +15,8 @@ import {
   tagChordLabels,
 } from "@oak/notation/render";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { type AnnotationKinds, anyAnnotation } from "./annotate.ts";
+import { beatLocation, staffReading } from "../lib/staff-reading.ts";
+import { type AnnotationKinds, anyAnnotation, NO_ANNOTATIONS } from "./annotate.ts";
 import type { BusState, HighlightBus } from "./highlight-bus.ts";
 import { keyList, keyName, keySummary, staffClefText } from "./key-tools.ts";
 import {
@@ -25,6 +26,8 @@ import {
   type StaffSource,
   staffPage,
   staffPageCount,
+  staffWindow,
+  swingForStaff,
   type WorkbenchModel,
 } from "./model.ts";
 import { colourHeads } from "./staff-colour.ts";
@@ -40,14 +43,22 @@ export interface StaffViewProps {
   loopLabel?: string | null;
   /** The loop's first bar (0-based) while the loop is on: a new region turns the page to it, stopped or not. */
   loopFrom?: number | null;
+  /** The loop's length in bars while the loop is on: anchors the page at `loopFrom` when unaligned to `pageBars`. */
+  loopBars?: number | null;
   /** Degree and syllable in each note's accessible name (their unlocks). Default both. */
   hover?: { degree: boolean; solfege: boolean };
+  /** While reading an unlabelled question, describe the notation without identifying pitches. */
+  readingQuestion?: boolean;
   /** The lines under the staff (lenses, or a lesson step's `staffLabels`); default: the model's own. */
   annotations?: AnnotationKinds;
   /** Wave 4: chord symbols above and Roman numerals below (the chord lenses, or a step's chords panel). */
   chordSet?: ChordLabelSet;
   /** Wave 4: show a lead sheet of these melody events (with the chord symbols above) instead of the full staff. */
   lead?: readonly NEvent[];
+  /** Explicit authored chord chart for the lead sheet (overrides inferred harmony when provided). */
+  leadChords?: readonly ChordLabel[];
+  /** Optional title printed above the first line of the lead sheet. */
+  leadTitle?: string;
   /**
    * The bar that plays (0-based cycle), `null` when stopped. The staff turns to the page that holds it (d3): the
    * section that is playing is on screen even while its first bar rests or a note of the page before still rings.
@@ -59,13 +70,74 @@ export interface StaffViewProps {
 }
 
 /** The staff page that holds a bar: `null` when the bar is outside the pages. */
-export function pageOfBar(bar: number | null | undefined, pageBars: number, pages: number): number | null {
+export function pageOfBar(
+  bar: number | null | undefined,
+  pageBars: number,
+  pages: number,
+  pickup = false,
+): number | null {
   if (bar === null || bar === undefined || !Number.isFinite(bar) || bar < 0) return null;
-  const page = Math.floor(bar / Math.max(1, pageBars));
+  const page = Math.floor(Math.max(0, bar - Number(pickup)) / Math.max(1, pageBars));
   return page < pages ? page : null;
 }
 
+/**
+ * Computes a loop-anchored staff window when an active loop (`loopFrom`, `loopBars`) fits within one page
+ * (`loopBars <= pageBars`) on a multi-page score and `loopFrom` is not aligned to `pageBars` (e.g. U16.L05 S6
+ * looping bars 37–44 of 64). Returns `null` when standard page alignment already works.
+ */
+export function loopAnchoredWindow(
+  loopFrom: number | null | undefined,
+  loopBars: number | null | undefined,
+  pageBars: number,
+  totalBars: number,
+  pickup = false,
+): { startBar: number; bars: number } | null {
+  if (loopFrom == null || loopBars == null) return null;
+  if (!Number.isFinite(loopFrom) || !Number.isFinite(loopBars)) return null;
+  const from = Math.floor(loopFrom);
+  const span = Math.floor(loopBars);
+  const per = Math.max(1, Math.floor(pageBars));
+  const extra = Number(pickup);
+  if (totalBars - extra <= per) return null;
+  if (from < 0 || from >= totalBars || span <= 0 || span > per) return null;
+  const aligned = from === 0 || (from >= extra && (from - extra) % per === 0);
+  if (aligned) return null;
+  const bars = Math.max(1, Math.min(per, totalBars - from));
+  return { startBar: from, bars };
+}
+
 const PREFIX = "oak-e";
+
+/** A stemmed note's centre can be empty SVG between the head and the stem.
+ * Give that space to the button. Expand narrow heads towards 24 CSS pixels,
+ * stopping halfway to any neighbouring note on the same row. */
+function noteTargets(host: HTMLElement) {
+  const notes = [...host.querySelectorAll<SVGGElement>("g[data-oak-events]")].map((node) => {
+    const box = node.getBoundingClientRect();
+    const b = box.width && box.height && node.getBBox?.();
+    return { node, box, b, x: box.left + box.width / 2 };
+  });
+  for (const { node, box, b, x } of notes) {
+    if (!b) continue;
+    let half = Math.max(12, box.width / 2);
+    for (const other of notes) {
+      if (other.node === node || other.box.top >= box.bottom || other.box.bottom <= box.top) continue;
+      half = Math.min(half, Math.abs(x - other.x) / 2);
+    }
+    const w = Math.max(b.width, (2 * half * b.width) / box.width);
+    const h = Math.max(b.height, (24 * b.height) / box.height);
+    const target = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+    target.setAttribute("x", String(b.x + (b.width - w) / 2));
+    target.setAttribute("y", String(b.y + (b.height - h) / 2));
+    target.setAttribute("width", String(w));
+    target.setAttribute("height", String(h));
+    target.setAttribute("aria-hidden", "true");
+    target.style.fill = "transparent";
+    target.style.pointerEvents = "all";
+    node.prepend(target);
+  }
+}
 
 /** Applies `cls` to exactly the `oak-e{n}` elements of `ns` (cheap: diffed against the last call). */
 class ClassSync {
@@ -104,10 +176,14 @@ export function StaffView({
   stale,
   loopLabel,
   loopFrom = null,
+  loopBars = null,
   hover,
+  readingQuestion = false,
   annotations,
   chordSet,
   lead,
+  leadChords,
+  leadTitle,
   playBar,
   guide,
 }: StaffViewProps) {
@@ -143,38 +219,85 @@ export function StaffView({
   // A lead sheet engraves the melody alone on one staff: its busiest bar and its staff count are the melody's,
   // not the full score's (a waltz's chords under its tune paged the lead sheet one bar at a time).
   const leadOn = !!lead && lead.length > 0;
+  const narrowLead = leadOn && hostWidth > 0 && hostWidth < 520;
+  // The number of bars per page depends on width. Keep a position in the music through a resize.
+  const baseSource = model.staffSource;
+  const initialLoopWin = loopAnchoredWindow(
+    loopFrom,
+    loopBars,
+    baseSource?.pageBars ?? 8,
+    baseSource?.bars ?? model.bars,
+    !!baseSource?.pickup,
+  );
+  const [anchorBar, setAnchorBar] = useState(() => initialLoopWin?.startBar ?? loopFrom ?? 0);
+  const [loopAnchored, setLoopAnchored] = useState(() => initialLoopWin !== null);
+  const lines0 = ann ?? baseSource?.annotations ?? NO_ANNOTATIONS;
+  const pageEvents = useMemo(() => {
+    const all = leadOn ? lead : (baseSource?.events ?? []);
+    if (!baseSource || all.length === 0) return all;
+    const baseLoopWin = loopAnchored
+      ? loopAnchoredWindow(loopFrom, loopBars, baseSource.pageBars, baseSource.bars, !!baseSource.pickup)
+      : null;
+    const win =
+      baseLoopWin ??
+      staffWindow(
+        baseSource,
+        pageOfBar(anchorBar, baseSource.pageBars, staffPageCount(baseSource), !!baseSource.pickup) ?? 0,
+      );
+    const end = win.startBar + win.bars;
+    return all.filter((e) => {
+      const onset = R.toNum(e.onset);
+      return onset >= win.startBar && onset < end;
+    });
+  }, [leadOn, lead, baseSource, anchorBar, loopAnchored, loopFrom, loopBars]);
   const busiest = useMemo(
     () =>
       leadOn
-        ? busiestBar(lead)
-        : model.staffSource
-          ? busiestBar(model.staffSource.events, {
+        ? busiestBar(pageEvents)
+        : baseSource
+          ? busiestBar(pageEvents, {
               grand: (model.score?.staves.filter((st) => st.clef !== "perc").length ?? 1) >= 2,
             })
           : 0,
-    [model.staffSource, model.score, lead, leadOn],
+    [baseSource, model.score, pageEvents, leadOn],
   );
-  const lines0 = ann ?? model.staffSource?.annotations ?? null;
+  const leadLabels = leadOn && leadChords && leadChords.length > 0 ? leadChords : undefined;
+  const hasHarmony = (model.harmony?.labels.length ?? 0) > 0;
+  const wantSymbols = (chordSet?.symbols ?? false) && hasHarmony;
+  const wantRomans = (chordSet?.romans ?? false) && hasHarmony;
+  const effectiveSymbols = leadOn ? (leadLabels ? leadLabels.length > 0 : hasHarmony) : wantSymbols;
+  const computedPerLine =
+    hostWidth > 0
+      ? narrowLead
+        ? hostWidth < 310
+          ? 1
+          : 2
+        : barsPerLineFor(busiest, lines0, hostWidth, { symbols: effectiveSymbols, romans: wantRomans })
+      : null;
   const perLine =
-    hostWidth > 0 && lines0 && anyAnnotation(lines0) ? barsPerLineFor(busiest, lines0, hostWidth) : null;
-  const wantSymbols = (chordSet?.symbols ?? false) && (model.harmony?.labels.length ?? 0) > 0;
-  const wantRomans = (chordSet?.romans ?? false) && (model.harmony?.labels.length ?? 0) > 0;
+    computedPerLine !== null && (anyAnnotation(lines0) || computedPerLine < 4) ? computedPerLine : null;
   const chordKey = `${+wantSymbols}${+wantRomans}`;
   const leadKey = lead ? lead.map((e) => e.id).join(",") : "";
+  const leadChordsKey = leadChords ? leadChords.map((c) => `${c.bar}:${c.beat}:${c.symbol}`).join(",") : "";
   const src = useMemo(() => {
     const base0 = model.staffSource;
     if (!base0) return base0;
     const chorded = wantSymbols || wantRomans;
     // A lead sheet: the melody alone on one treble staff, the changes above it (wave4.md §3.3).
-    const { trackKeySpans: _own, ...single } = base0;
+    const { trackKeySpans: _own, swing: _swing, ...single } = base0;
+    const leadSwing = lead?.length ? swingForStaff(model.lines?.swing ?? [], lead, "lead") : null;
+    const effectiveLeadLabels = leadLabels ?? base0.chordLabels;
     const base: StaffSource =
       lead && lead.length > 0
         ? {
             ...single,
+            ...(leadSwing ? { swing: leadSwing } : {}),
+            ...(effectiveLeadLabels ? { chordLabels: effectiveLeadLabels } : {}),
+            ...(leadTitle ? { title: leadTitle } : {}),
             events: [...lead],
             staff: "lead" as const,
             split: "register" as const,
-            chordSet: { symbols: (model.harmony?.labels.length ?? 0) > 0, romans: wantRomans },
+            chordSet: { symbols: (effectiveLeadLabels?.length ?? 0) > 0, romans: wantRomans },
           }
         : chorded
           ? { ...base0, chordSet: { symbols: wantSymbols, romans: wantRomans } }
@@ -193,27 +316,48 @@ export function StaffView({
         : {}),
     };
     // `ann`, the chord labels and the lead melody are read through their keys: same keys, nothing new to engrave.
-  }, [model.staffSource, model.score, annKey, perLine, chordKey, leadKey]);
+  }, [model.staffSource, model.score, annKey, perLine, chordKey, leadKey, leadChordsKey, leadTitle]);
   const same = src === model.staffSource;
   const pages = src ? staffPageCount(src) : 1;
-  const [pageWanted, setPage] = useState(0);
-  const page = Math.min(pageWanted, pages - 1);
+  const pickup = !!src?.pickup;
+  const pageBars = src?.pageBars ?? 8;
+  const page = pageOfBar(anchorBar, pageBars, pages, pickup) ?? pages - 1;
+  const setPage = (n: number) => {
+    setLoopAnchored(false);
+    setAnchorBar(n === 0 ? 0 : n * pageBars + Number(pickup));
+  };
+  const loopWin = loopAnchoredWindow(loopFrom, loopBars, pageBars, src?.bars ?? model.bars, pickup);
+  const activeLoopWin = loopAnchored ? loopWin : null;
   const sheet = useMemo(
     () =>
-      (page === 0 && same) || !src
+      !src
         ? {
             startBar: 0,
-            bars: Math.min(src?.bars ?? model.bars, src?.pageBars ?? model.bars),
+            bars: model.bars,
             score: model.score,
             abc: model.abc,
             error: model.notationError,
           }
-        : staffPage(src, page),
-    [model, src, page, same],
+        : activeLoopWin
+          ? staffPage(src, page, activeLoopWin)
+          : page === 0 && same
+            ? {
+                startBar: 0,
+                bars: staffWindow(src, 0).bars,
+                score: model.score,
+                abc: model.abc,
+                error: model.notationError,
+              }
+            : staffPage(src, page),
+    [model, src, page, same, activeLoopWin?.startBar, activeLoopWin?.bars],
   );
   const pageAbc = useRef<AbcResult | null>(sheet.abc);
   pageAbc.current = sheet.abc;
   const abc = sheet.abc?.abc ?? null;
+  const reading = useMemo(
+    () => (readingQuestion && sheet.score && sheet.abc ? staffReading(sheet.score, sheet.abc) : null),
+    [readingQuestion, sheet.score, sheet.abc],
+  );
   // Which events the drawing stands for, and from which bar: a loop repeats, so page 2 of a song can engrave the
   // very same ABC as page 1 (classes count from 0 on every page). The drawing is labelled and linked again then,
   // or its notes would keep page 1's events and bar numbers (the playhead and a click would land on page 1).
@@ -222,41 +366,84 @@ export function StaffView({
   modelRef.current = model;
   const hoverRef = useRef(hover ?? { degree: true, solfege: true });
   hoverRef.current = hover ?? { degree: true, solfege: true };
-  const pageRef = useRef({ page, pages, pageBars: src?.pageBars ?? 8 });
-  pageRef.current = { page, pages, pageBars: src?.pageBars ?? 8 };
+  const pageRef = useRef({
+    page,
+    pages,
+    pageBars,
+    pickup,
+    winStart: sheet.startBar,
+    winEnd: sheet.startBar + sheet.bars,
+    loopWin,
+    loopAnchored,
+  });
+  pageRef.current = {
+    page,
+    pages,
+    pageBars,
+    pickup,
+    winStart: sheet.startBar,
+    winEnd: sheet.startBar + sheet.bars,
+    loopWin,
+    loopAnchored,
+  };
   // A new loop region turns the page to its first bar (a unit song's Make opens looping its last section; page 1 of
-  // the staff showed none of it until playback paged), and so does the first engraving with more than one page.
-  const paged = pages > 1;
+  // the staff showed none of it until playback paged), and anchors unaligned loops so all loop bars stay on one page.
   useEffect(() => {
-    const want = pageOfBar(loopFrom, pageRef.current.pageBars, pageRef.current.pages);
-    if (want !== null) setPage(want);
-  }, [loopFrom, paged]);
+    const anchored = loopAnchoredWindow(loopFrom, loopBars, pageBars, src?.bars ?? model.bars, pickup);
+    if (anchored) {
+      setAnchorBar(anchored.startBar);
+      setLoopAnchored(true);
+      return;
+    }
+    setLoopAnchored(false);
+    const want = pageOfBar(loopFrom, pageBars, pages, pickup);
+    if (want !== null) setAnchorBar(want === 0 ? 0 : want * pageBars + Number(pickup));
+  }, [loopFrom, loopBars, pageBars, pages, pickup, src?.bars, model.bars]);
   /** The last outside focus (feedback hover, code or roll selection) the page followed. */
   const focusKey = useRef("");
 
   const apply = (s: BusState) => {
     // Turn the page to where the clock is (only loops longer than a page).
     const pr = pageRef.current;
-    const pageOf = (ids: Iterable<string>): number | null => {
+    const firstBarOf = (ids: Iterable<string>): number => {
       let first = Number.POSITIVE_INFINITY;
       for (const id of ids) {
         const e = modelRef.current.byId.get(id);
         if (e && !e.band) first = Math.min(first, e.onset);
       }
-      const want = Number.isFinite(first) ? Math.floor(first / pr.pageBars) : null;
-      return want !== null && want >= 0 && want < pr.pages ? want : null;
+      return first;
     };
+    const pageOf = (ids: Iterable<string>): number | null =>
+      pageOfBar(firstBarOf(ids), pr.pageBars, pr.pages, pr.pickup);
+    const inWin = (bar: number) => bar >= pr.winStart && bar < pr.winEnd;
+    const inLoopWin = (bar: number) =>
+      pr.loopWin !== null && bar >= pr.loopWin.startBar && bar < pr.loopWin.startBar + pr.loopWin.bars;
     const turn = (want: number | null): boolean => {
-      if (want === null || want === pr.page) return false;
-      pageRef.current = { ...pr, page: want };
+      if (want === null || (want === pr.page && !pr.loopAnchored)) return false;
+      pageRef.current = { ...pr, page: want, loopAnchored: false };
       setPage(want);
       return true;
     };
+    const followBar = (bar: number): boolean => {
+      if (!Number.isFinite(bar) || inWin(bar)) return false;
+      if (inLoopWin(bar) && pr.loopWin) {
+        pageRef.current = {
+          ...pr,
+          loopAnchored: true,
+          winStart: pr.loopWin.startBar,
+          winEnd: pr.loopWin.startBar + pr.loopWin.bars,
+        };
+        setAnchorBar(pr.loopWin.startBar);
+        setLoopAnchored(true);
+        return true;
+      }
+      return turn(pageOfBar(bar, pr.pageBars, pr.pages, pr.pickup));
+    };
     if (pr.pages > 1 && playBarRef.current !== null && playBarRef.current !== undefined) {
       // The host knows the bar that plays: its page, whatever sounds (a rest, a note held over from the page before).
-      if (turn(pageOfBar(playBarRef.current, pr.pageBars, pr.pages))) return;
+      if (followBar(playBarRef.current)) return;
     } else if (pr.pages > 1 && s.playing.size > 0) {
-      if (turn(pageOf(s.playing))) return;
+      if (followBar(firstBarOf(s.playing))) return;
     } else if (pr.pages > 1) {
       // Stopped: something pointed at from elsewhere (a tutor reference or a feedback row, a note clicked in the
       // code or on the roll) that is on no note of this page turns to its page, once per new focus, so the
@@ -265,12 +452,16 @@ export function StaffView({
         s.hover.source === "feedback" ? s.hover.events : [],
         s.selected.source !== null && s.selected.source !== "staff" ? s.selected.events : [],
       ];
-      const key = ext.map((l) => l.join(" ")).join("|");
+      // A narrower page can lose the selected event even if the first bar is still on screen.
+      const key = `${pr.pageBars}|${ext.map((l) => l.join(" ")).join("|")}`;
       if (key !== focusKey.current) {
         focusKey.current = key;
         for (const ids of ext) {
           if (ids.length === 0) continue;
-          const onPage = ids.some((id) => pageOf([id]) === pr.page);
+          const onPage = ids.some((id) => {
+            const e = modelRef.current.byId.get(id);
+            return e !== undefined && !e.band && inWin(e.onset);
+          });
           if (!onPage && turn(pageOf(ids))) return;
           break;
         }
@@ -294,8 +485,12 @@ export function StaffView({
       host.dataset.activeEvents = bus.eventsOfStaffNs(playingNs, page).sort().join(" ");
       host.dataset.activeNs = playingNs.join(" ");
     }
-    sy.hover.set(bus.staffNsOf(s.hover.events, page));
-    sy.selected.set(bus.staffNsOf(s.selected.events, page));
+    // The cursor or pointer can be parked on a different note for the whole
+    // loop. Reserve the green highlight for the clock, even across a rest.
+    // Keep the links on the bus so the selection reappears on Stop.
+    const following = playBarRef.current != null || s.playing.size > 0;
+    sy.hover.set(following ? [] : bus.staffNsOf(s.hover.events, page));
+    sy.selected.set(following ? [] : bus.staffNsOf(s.selected.events, page));
     sy.issue.set(bus.staffNsOf(s.issues.keys(), page));
   };
   /** The guide-tone lens on the drawn page: each head that is a 3rd or a 7th gets notation's guide classes. */
@@ -341,14 +536,27 @@ export function StaffView({
   useEffect(() => {
     const host = hostRef.current;
     if (!host || !abc) return;
+    const focused = host.contains(document.activeElement)
+      ? document.activeElement?.getAttribute("data-oak-events")
+      : null;
     let cancelled = false;
     setStatus("loading");
     renderStaff(host, abc, {
       prefix: PREFIX,
       // Plain lead-sheet symbols (ux §3.4: "Am7", "Bø7"), as the chord band prints them: abcjs's jazz style
       // set the minor "m" as a superscript and spaced the sharp ("C ♯ ᵐ").
-      params: { staffwidth: Math.max(280, host.clientWidth - 30), jazzchords: false } as never,
+      params: {
+        staffwidth: narrowLead ? Math.max(440, host.clientWidth - 20) : Math.max(280, host.clientWidth - 30),
+        jazzchords: false,
+      } as never,
       onClick: (hit) => {
+        if (hit.ns.length === 1 && hit.member !== null) {
+          const firstN = hit.ns[0];
+          const id = firstN !== undefined ? pageAbc.current?.idMap[firstN]?.eventIds[hit.member] : undefined;
+          const events = id && bus.has(id) ? [id] : bus.eventsOfStaffNs(hit.ns, pageAbc.current);
+          bus.select(events.length ? { events } : null, "staff");
+          return;
+        }
         const ns = hit.member !== null ? [hit.member] : hit.ns;
         const events = bus.eventsOfStaffNs(ns, pageAbc.current);
         bus.select(events.length ? { events } : null, "staff");
@@ -363,24 +571,41 @@ export function StaffView({
           selected: new ClassSync(host, "oak-selected"),
           issue: new ClassSync(host, "oak-issue"),
         };
-        // Label every engraved note with its pitches and place (screen readers, tests, devtools).
-        const offset = sheetRef.current.startBar;
+        // A question offers the printed information. A teaching example can name the pitch.
         const show = hoverRef.current;
+        let restore: SVGElement | null = null;
         for (const entry of pageAbc.current?.idMap ?? []) {
           const labels = entry.eventIds
             .map((id) => modelRef.current.byId.get(id)?.label?.degree)
             .filter((d): d is NonNullable<typeof d> => !!d);
           const degree = labels.map((d) => d.label).join(" ");
           const syllable = labels.map((d) => d.syllable).join(" ");
+          const held = entry.eventIds.some(
+            (id) => (modelRef.current.byId.get(id)?.onset ?? Infinity) < sheetRef.current.startBar,
+          );
+          const place = `${entry.bar === 0 ? "pickup " : ""}bar ${entry.bar}, ${beatLocation(entry.beat)}`;
           const said = [
             entry.pitches.join(" "),
-            `bar ${entry.bar + offset}, beat ${entry.beat}`,
+            held ? `held into ${place}` : place,
             show.degree && degree ? `degree ${degree}` : null,
             show.solfege && syllable ? syllable : null,
           ].filter(Boolean);
-          for (const node of host.querySelectorAll(`.${PREFIX}${entry.n}`)) {
-            node.setAttribute("aria-label", said.join(", "));
+          const heads = host.querySelectorAll<SVGElement>(`.${PREFIX}${entry.n}`);
+          for (const [i, node] of heads.entries()) {
+            // abcjs gives each SVG the image role, which hides its interactive notes from assistive tech.
+            if (node.ownerSVGElement?.getAttribute("role") === "img")
+              node.ownerSVGElement.setAttribute("role", "group");
+            node.setAttribute("role", "button");
+            node.setAttribute(
+              "aria-label",
+              readingQuestion
+                ? (reading?.notes.get(entry.n)?.[i] ?? `Note, ${place}`)
+                : i === 0
+                  ? said.join(", ")
+                  : `${entry.pitches.join(" ")}, tied from ${place}`,
+            );
             node.setAttribute("data-oak-events", entry.eventIds.join(" "));
+            if (!restore && focused && node.dataset.oakEvents === focused) restore = node;
             if (show.degree && degree) node.setAttribute("data-oak-degree", degree);
             else node.removeAttribute("data-oak-degree");
           }
@@ -407,7 +632,9 @@ export function StaffView({
         }
         // One tab stop for the whole staff (roving tabindex): abcjs makes every note and rest a stop, which
         // puts hundreds of stops between the transport and the rest of the page on a long loop.
-        rove(host, null);
+        // Re-engraving replaces the focused SVG on resize. Leave focus alone if the user moved elsewhere.
+        noteTargets(host);
+        rove(host, document.activeElement === document.body ? restore : null);
         markGuideRef.current();
         setStatus("ready");
         setError(null);
@@ -429,7 +656,7 @@ export function StaffView({
       delete host.dataset.activeNs;
     };
     // `linkKey`: the same drawing standing for other events (the next page of a loop) is labelled again.
-  }, [abc, bus, linkKey]);
+  }, [abc, bus, linkKey, reading, readingQuestion, hover?.degree, hover?.solfege, hostWidth, narrowLead]);
 
   useEffect(() => bus.subscribe((s) => applyRef.current(s)), [bus]);
 
@@ -460,8 +687,17 @@ export function StaffView({
     if (dir === 0) return;
     ev.preventDefault();
     ev.stopPropagation();
-    const notes = [...host.querySelectorAll<SVGElement>("[data-oak-events]")];
-    const i = notes.indexOf(from as SVGElement);
+    // Both sides of a tie light up together, and count as one attack for
+    // arrow navigation even when the notation splits it across a beat.
+    const notes: SVGElement[] = [];
+    const seen = new Set<string>();
+    for (const head of host.querySelectorAll<SVGElement>("[data-oak-events]")) {
+      const ids = head.dataset.oakEvents;
+      if (!ids || seen.has(ids)) continue;
+      seen.add(ids);
+      notes.push(head);
+    }
+    const i = notes.findIndex((n) => n.dataset.oakEvents === from.getAttribute("data-oak-events"));
     const j = Number.isFinite(dir) ? i + dir : dir < 0 ? 0 : notes.length - 1;
     const to = notes[Math.max(0, Math.min(notes.length - 1, j))];
     if (to) rove(host, to);
@@ -484,15 +720,14 @@ export function StaffView({
     if (bus.get().hover.source === "staff") bus.hover(null, "staff");
   };
 
-  const first = sheet.startBar + 1;
-  const last = sheet.startBar + sheet.bars;
+  const first = sheet.startBar + (pickup ? 0 : 1);
+  const last = first + sheet.bars - 1;
+  const total = src ? src.bars - Number(pickup) : last;
   const clef = staffClefText(sheet.score);
-  const keys = keySummary(
-    model.keySpans,
-    sheet.startBar,
-    sheet.startBar + sheet.bars,
-    sheet.score?.key ?? null,
-  );
+  const hasPitchedStaff = (sheet.score?.staves ?? []).some((st) => st.clef !== "perc");
+  const keys = hasPitchedStaff
+    ? keySummary(model.keySpans, sheet.startBar, sheet.startBar + sheet.bars, sheet.score?.key ?? null)
+    : null;
   // A staff in a key of its own (two tracks in two keys) is named after the piece's key.
   const ownKeys = (sheet.score?.staves ?? [])
     .filter((st) => st.key)
@@ -544,20 +779,36 @@ export function StaffView({
             <button
               type="button"
               className="oak-link-button"
-              onClick={() => setPage(Math.max(0, page - 1))}
-              disabled={page === 0}
+              onClick={() => {
+                if (activeLoopWin) {
+                  const want = pageOfBar(Math.max(0, sheet.startBar - 1), pageBars, pages, pickup);
+                  setPage(want ?? Math.max(0, page - 1));
+                } else {
+                  setPage(Math.max(0, page - 1));
+                }
+              }}
+              disabled={activeLoopWin ? sheet.startBar <= 0 : page === 0}
               aria-label="Previous bars"
             >
               ‹
             </button>
             <span aria-live="polite">
-              {first === last ? `Bar ${first}` : `Bars ${first}–${last}`} of {src?.bars ?? last}
+              {first === last ? `Bar ${first}` : `Bars ${first}–${last}`} of {total}
             </span>
             <button
               type="button"
               className="oak-link-button"
-              onClick={() => setPage(Math.min(pages - 1, page + 1))}
-              disabled={page >= pages - 1}
+              onClick={() => {
+                if (activeLoopWin) {
+                  const want = pageOfBar(sheet.startBar + sheet.bars, pageBars, pages, pickup);
+                  setPage(want ?? Math.min(pages - 1, page + 1));
+                } else {
+                  setPage(Math.min(pages - 1, page + 1));
+                }
+              }}
+              disabled={
+                activeLoopWin ? sheet.startBar + sheet.bars >= (src?.bars ?? model.bars) : page >= pages - 1
+              }
               aria-label="Next bars"
             >
               ›
@@ -585,7 +836,7 @@ export function StaffView({
           </span>
         ) : null}
         {stale ? <span className="oak-badge">preview · not playing</span> : null}
-        {model.score?.approximate ? (
+        {sheet.score?.approximate ? (
           <span
             className="oak-badge"
             title="The rhythm was snapped to a grid to be written down."
@@ -599,10 +850,18 @@ export function StaffView({
         <p className="oak-muted">{sheet.error ? `No staff: ${sheet.error}` : "Nothing to engrave."}</p>
       )}
       {error ? <p className="oak-muted">Staff failed to render: {error}</p> : null}
+      {reading && <p className="sr-only">{reading.summary}</p>}
       {/* biome-ignore lint/a11y/noStaticElementInteractions: hover mirrors the roll; clicks go through abcjs */}
       <div
         ref={hostRef}
         className="oak-staff-host"
+        onFocusCapture={(ev) => {
+          // A note near the end of the page may move to the next system when the staff narrows.
+          const id = (ev.target as Element).getAttribute("data-oak-events")?.split(" ")[0];
+          const onset = id ? model.byId.get(id)?.onset : undefined;
+          if (!activeLoopWin && onset !== undefined && pageOfBar(onset, pageBars, pages, pickup) === page)
+            setAnchorBar(Math.floor(onset));
+        }}
         onMouseMove={onMove}
         onMouseLeave={onLeave}
         onKeyDownCapture={onKeyDownCapture}
@@ -636,5 +895,5 @@ function saveSvg(host: HTMLElement | null): void {
   document.body.appendChild(a);
   a.click();
   a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }

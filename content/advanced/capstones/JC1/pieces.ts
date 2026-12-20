@@ -35,7 +35,7 @@ export const JC1_TEMPLATE = [
   "",
   JC1_RIDE,
   JC1_HATS,
-  'chords: chord(changes).dict("guidetones").voicing().s("rhodes").gain(.6)',
+  'chords: chord(changes).dict("guidetones").anchor("d4").mode("below").voicing().s("rhodes").gain(.6)',
   'bass: chord(changes).rootNotes(2).s("upright")',
   "// Session 2: the melody, on its own line, landing on a 3rd or a 7th at each change.",
 ].join("\n");
@@ -61,7 +61,7 @@ export const CHANGES = {
 export const MELODY = {
   /** Over `cycle`: C B B | B♭ B♭ A | B♭ A A | A♭ A♭ G, decorated with chord tones and a 9th or a 13th. */
   cycle:
-    "<[c5@2 a4 f4] [b4@3 d5] [b4@2 g4 e4] [d4 e4 g4 a4] [bb4@2 g4 d4] [bb4@3 g4] [a4@2 c5 e5] [d5 c5 a4 f4] [bb4@2 g4 eb4] [a4@3 c5] [a4@2 f4 d4] [c4 d4 f4 g4] [ab4@2 f4 c4] [ab4@3 f4] [g4@2 bb4 d5] [bb4 g4 eb4@2]>",
+    "<[c5@2 a4 f4] [b4@3 d5] [b4@2 g4 e4] [d4 e4 g4 a4] [bb4@2 g4 d4] [bb4@3 g4] [a4@2 c5 e5] [d5 c5 a4 g4] [bb4@2 g4 eb4] [a4@3 c5] [a4@2 f4 d4] [d4 f4 g4 a4] [ab4@2 f4 c4] [ab4@3 f4] [g4@2 bb4 d5] [bb4 g4 f4@2]>",
   /** The same thread as whole notes: the guide-tone line itself. */
   cycleWhole: "<c5 b4 b4 b4 bb4 bb4 a4 a4 bb4 a4 a4 a4 ab4 ab4 g4 g4>",
   /** The thread decorated: passing eighths between the changes and a 9th held through a bar of the I. */
@@ -115,16 +115,17 @@ export function jc1(p: Jc1Parts = {}): string {
     `const changes = "${p.changes ?? CHANGES.cycle}"`,
     "",
     ...(p.drums ?? [JC1_RIDE, JC1_HATS]),
-    p.chords ?? 'chords: chord(changes).dict("guidetones").voicing().s("rhodes").gain(.6)',
+    p.chords ??
+      'chords: chord(changes).dict("guidetones").anchor("d4").mode("below").voicing().s("rhodes").gain(.6)',
     p.bass ?? 'bass: chord(changes).rootNotes(2).s("upright")',
     ...(p.mel === null ? [] : [p.mel ?? `mel: note("${MELODY.cycle}").s("vibes")`]),
     ...(p.extra ?? []),
   ].join("\n");
 }
 
-/** Hand shells for `steps` (J1.L05): root, 3rd and 7th (the ii of the minor key with its ♭5, the V with its ♭9). */
+/** Hand shells for `steps` (J1.L05): 3rd and 7th (with octave-3 roots where above the bass; the ii of the minor key with its ♭5, the V with its ♭9). */
 const STEPS_SHELLS =
-  "<[e3,g3,d4] [a2,g3,c#4] [d3,f#3,c#4] [d3,f#3,c#4] [d3,f3,c4] [g2,f3,b3] [c3,e3,b3] [c3,e3,b3] [c3,eb3,bb3] [f2,eb3,a3] [bb2,d3,a3] [bb2,d3,a3] [e3,g3,bb3,d4] [a2,g3,bb3,c#4] [d3,f3,c4] [d3,f3,c4]>";
+  "<[e3,g3,d4] [g3,c#4] [d3,f#3,c#4] [d3,f#3,c#4] [d3,f3,c4] [f3,b3] [c3,e3,b3] [c3,e3,b3] [c3,eb3,bb3] [eb3,a3] [d3,a3] [d3,a3] [e3,g3,bb3,d4] [g3,bb3,c#4] [d3,f3,c4] [d3,f3,c4]>";
 
 /** The pieces the brief's tests grade, by name. */
 export const JC1_PIECES = {
@@ -143,11 +144,12 @@ export const JC1_PIECES = {
   indie: jc1({
     bpm: 80,
     changes: CHANGES.steps,
-    chords: 'chords: chord(changes).voicing().struct("x ~ x ~ x ~ x ~").s("acgtr").room(.4).gain(.5)',
+    chords:
+      'chords: chord(changes).anchor("g4").mode("below").n("1,2,3,4").voicing().struct("x ~ x ~ x ~ x ~").s("acgtr").room(.4).gain(.5)',
     bass: 'bass: chord(changes).rootNotes(2).s("upright")',
     mel: `mel: note("${MELODY.stepsWhole}").s("cleangtr")`,
   }),
-  /** funk: straight eighths, `lefthand` voicings on the Rhodes pushed, a fingerbass in two, the chain that never lands. */
+  /** funk: straight eighths, `guidetones` voicings on the Rhodes pushed, a fingerbass in two, the chain that never lands. */
   funk: jc1({
     bpm: 88,
     changes: CHANGES.chain,
@@ -156,7 +158,7 @@ export const JC1_PIECES = {
       'kick: s("bd ~ ~ bd ~ ~ bd ~").bank("RolandTR808").gain(.5)',
     ],
     chords:
-      'chords: chord(changes).dict("lefthand").voicing().struct("x ~ ~ x ~ ~ x ~").s("rhodes").gain(.55)',
+      'chords: chord(changes).dict("guidetones").anchor("d4").mode("below").voicing().struct("x ~ ~ x ~ ~ x ~").s("rhodes").gain(.55)',
     bass: 'bass: chord(changes).rootNotes(2).struct("x ~ x ~").s("fingerbass")',
     mel: `mel: note("${MELODY.chain}").s("vibes")`,
   }),
@@ -166,7 +168,7 @@ export const JC1_PIECES = {
   decorated: jc1({
     bpm: 92,
     mel: `mel: note("${MELODY.cyclePassing}").swingBy(1/3, 4).s("vibes")`,
-    extra: ['pad: chord(changes).voicing().s("piano").gain(.25)'],
+    extra: ['pad: chord(changes).dict("lefthand").anchor("f4").mode("below").voicing().s("piano").gain(.25)'],
   }),
   /** WRONG (the right function, one key): three ii–V–Is and a fourth, all into C. */
   oneKey: jc1({ changes: CHANGES.oneKey, mel: `mel: note("${MELODY.oneKey}").s("vibes")` }),
@@ -187,7 +189,7 @@ export const JC1_PIECES = {
   /** WRONG: fifteen bars (the last E♭^7 dropped). */
   bars15: jc1({
     changes: CHANGES.cycle.replace(" Eb^7>", ">"),
-    mel: `mel: note("${MELODY.cycle.replace(" [bb4 g4 eb4@2]>", ">")}").s("vibes")`,
+    mel: `mel: note("${MELODY.cycle.replace(" [bb4 g4 f4@2]>", ">")}").s("vibes")`,
   }),
   /** WRONG: seventeen bars (a bar of E♭^7 more). */
   bars17: jc1({

@@ -423,4 +423,36 @@ describe("the PCM long-take recorder", () => {
     expect(r.missingFrames).toBe(sr / 2);
     expect((await readWav(r.blob)).frames).toBe(3 * sr);
   });
+
+  test("stale chunk/done messages from a cancelled take are dropped once a new take is armed", async () => {
+    const sr = 8000;
+    const h = harness(sr);
+    const rec = createPcmRecorderWith({
+      ctx: h.ctx,
+      source: h.source,
+      createNode: h.createNode,
+      channels: 1,
+      chunkSec: 0.5,
+    });
+    await rec.prepare();
+    const first = rec.record({ seconds: 1, at: 0, tailSec: 0 });
+    await h.render(sr * 0.5, () => 0.9);
+    rec.cancel();
+    await expect(first).rejects.toThrow(/cancelled/);
+
+    const second = rec.record({ seconds: 0.5, at: h.ctx.currentTime, tailSec: 0 });
+    // Inject stale chunk & done from take 1 (id: 1) before take 2 finishes.
+    h.node.port.onmessage?.({
+      data: { type: "chunk", id: 1, data: new Int16Array(4000).fill(0x7fff), frames: 4000, at: 0 },
+    });
+    h.node.port.onmessage?.({
+      data: { type: "done", id: 1, first: 0, written: 4000, peak: 1, skipped: 0, skips: [] },
+    });
+    expect(rec.recording).toBe(true);
+    await h.render(sr * 0.6, () => 0.2);
+    const r = await second;
+    expect(r.frames).toBe(sr * 0.5);
+    expect(r.peak).toBeCloseTo(0.2, 4);
+    expect(r.missingFrames).toBe(0);
+  });
 });

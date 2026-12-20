@@ -1,17 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import {
-  contract,
-  ENDPOINT_NAMES,
-  OAK2_ENDPOINTS,
-  WAVE2_ENDPOINTS,
-  WAVE3_ENDPOINTS,
-  WAVE4_ENDPOINTS,
-  WAVE5_ENDPOINTS,
-  WAVE6_ENDPOINTS,
-  WAVE7_ENDPOINTS,
-} from "@oak/api";
+import { contract, ENDPOINT_NAMES, type EndpointDef, type EndpointName } from "@oak/api";
+import { latestVersion } from "../db/migrate.ts";
 import { gradeResult, type Harness, harness } from "../testing/harness.ts";
-import { OAK2_PENDING } from "./oak2.ts";
 
 let h: Harness;
 beforeEach(async () => {
@@ -50,7 +40,7 @@ describe("meta", () => {
     }>("GET", "/api/health");
     expect(r.status).toBe(200);
     expect(r.body.ok).toBe(true);
-    expect(r.body.schemaVersion).toBe(13);
+    expect(r.body.schemaVersion).toBe(latestVersion());
     expect(r.body.contentVersion).toBe("fixture-1");
     expect(r.body.tutor).toBe("unreachable");
     expect(r.body.dev).toBe(false);
@@ -240,6 +230,103 @@ describe("course", () => {
   test("checkpoint start is refused before its lessons are done", async () => {
     const r = await h.json<{ error: { code: string } }>("POST", "/api/checkpoints/U01/start");
     expect(r.status).toBe(409);
+  });
+
+  test("passed checkpoint exposes lastAttempt on progress and supports ?practice=1", async () => {
+    for (const lessonId of ["U01.L01", "U01.L02", "U01.L03"]) {
+      h.server.deps.repos.lessons.saveProgress({
+        lessonId: lessonId as never,
+        status: "completed",
+        currentStep: null,
+        splitPart: null,
+        startedAt: null,
+        completedAt: "2026-11-10T10:00:00.000Z",
+        bestScore: 1,
+        completedVersion: 1,
+        contentHash: null,
+        updatedAt: "2026-11-10T10:00:00.000Z",
+      });
+    }
+    const start = await h.json<{ attemptNo: number; startedAt: string; items: { idx: number }[] }>(
+      "POST",
+      "/api/checkpoints/U01/start",
+    );
+    expect(start.status).toBe(200);
+    const submit = await h.json<{ passed: boolean; score: number }>("POST", "/api/checkpoints/U01/attempts", {
+      sessionId: null,
+      attemptNo: start.body.attemptNo,
+      startedAt: start.body.startedAt,
+      items: start.body.items.map((it) => ({
+        idx: it.idx,
+        score: 1,
+        skipped: false,
+        response: { code: 's("bd")' },
+        result: null,
+      })),
+      makeSketchId: "sk_route_cp",
+      acceptSoftPass: false,
+    });
+    expect(submit.status).toBe(200);
+    expect(submit.body.passed).toBe(true);
+
+    const progress = await h.json<{
+      checkpoints: {
+        cpId: string;
+        status: string;
+        attempts: number;
+        lastAttempt: {
+          score: number;
+          passed: boolean;
+          makeSketchId: string | null;
+          perSkill: unknown[];
+        } | null;
+      }[];
+    }>("GET", "/api/lessons/progress");
+    const cp = progress.body.checkpoints.find((c) => c.cpId === "U01.CP");
+    expect(cp?.status).toBe("passed");
+    expect(cp?.lastAttempt?.makeSketchId).toBe("sk_route_cp");
+    expect(cp?.lastAttempt?.perSkill.length).toBeGreaterThan(0);
+
+    // Non-practice start on passed checkpoint is still 409.
+    expect((await h.json("POST", "/api/checkpoints/U01/start")).status).toBe(409);
+
+    // Practice start and submit succeed without mutating attempts count or passed status.
+    const practice = await h.json<{
+      attemptNo: number;
+      startedAt: string;
+      practice?: boolean;
+      items: { idx: number }[];
+    }>("POST", "/api/checkpoints/U01/start?practice=1");
+    expect(practice.status).toBe(200);
+    expect(practice.body.practice).toBe(true);
+    const practiceOut = await h.json<{ passed: boolean; practice?: boolean; score: number }>(
+      "POST",
+      "/api/checkpoints/U01/attempts",
+      {
+        sessionId: null,
+        attemptNo: practice.body.attemptNo,
+        startedAt: practice.body.startedAt,
+        items: practice.body.items.map((it) => ({
+          idx: it.idx,
+          score: 0.4,
+          skipped: false,
+          response: { code: 's("bd")' },
+          result: null,
+        })),
+        makeSketchId: null,
+        acceptSoftPass: false,
+        practice: true,
+      },
+    );
+    expect(practiceOut.status).toBe(200);
+    expect(practiceOut.body.practice).toBe(true);
+    expect(practiceOut.body.passed).toBe(false);
+
+    const after = await h.json<{
+      checkpoints: { cpId: string; status: string; attempts: number; lastScore: number | null }[];
+    }>("GET", "/api/lessons/progress");
+    const cpAfter = after.body.checkpoints.find((c) => c.cpId === "U01.CP");
+    expect(cpAfter).toMatchObject({ status: "passed", attempts: 1, lastScore: 1 });
   });
 
   test("capstones are locked until their gate opens", async () => {
@@ -517,6 +604,105 @@ describe("library", () => {
     });
     expect([200, 503]).toContain(r.status);
   });
+
+  test("peaks and deleteAudio guard escaping stored paths safely", async () => {
+    const up = await h.json<{ id: string }>("POST", "/api/audio?name=song.wav", makeWav(8000, 0.1), {
+      "content-type": "audio/wav",
+    });
+    const id = up.body.id;
+    expect((await h.req("PUT", `/api/audio/${id}/peaks`, new Uint8Array([1, 2, 3, 4]))).status).toBe(200);
+    const peaksAbs = h.server.deps.services.store.peaksPath(id);
+    expect(h.server.deps.services.store.exists(peaksAbs)).toBe(true);
+
+    // Tamper peaks_path to escape audioDir: peaks() must return 404, not 500.
+    h.server.deps.db.run("UPDATE audio_files SET peaks_path = '../outside.peaks' WHERE id = ?", [id]);
+    expect((await h.req("GET", `/api/audio/${id}/peaks`)).status).toBe(404);
+
+    // Restore valid peaks_path, tamper stored_path to escape audioDir: deleteAudio() must succeed and still delete peaks.
+    h.server.deps.db.run(
+      "UPDATE audio_files SET stored_path = '../outside.wav', peaks_path = ? WHERE id = ?",
+      [`audio/${id}.peaks`, id],
+    );
+    const del = await h.destructive("DELETE", `/api/audio/${id}`, "audio.delete", id);
+    expect(del.status).toBe(200);
+    expect(h.server.deps.repos.audio.get(id)).toBeNull();
+    expect(h.server.deps.services.store.exists(peaksAbs)).toBe(false);
+  });
+
+  test("patchTranscription clamps fineTuneCents on pattern sources and syncs it into settings_json on audio sources", async () => {
+    const up = await h.json<{ id: string }>("POST", "/api/audio?name=tune.wav", makeWav(8000, 0.1), {
+      "content-type": "audio/wav",
+    });
+    const own = await h.json<{ id: string }>("POST", "/api/transcriptions", {
+      sourceKind: "own-audio",
+      audioId: up.body.id,
+      songId: null,
+      title: "Own tune",
+      artist: null,
+      ladderLevel: null,
+      templateId: null,
+    });
+    // Establish settings_json first via PUT /settings.
+    const s1 = await h.json<{ fineTuneCents: number; settings?: { rate: number; fineTuneCents: number } }>(
+      "PUT",
+      `/api/transcriptions/${own.body.id}/settings`,
+      { rate: 0.75, fineTuneCents: -20 },
+    );
+    expect(s1.status).toBe(200);
+    expect(s1.body.settings?.fineTuneCents).toBe(-20);
+
+    // PATCH fineTuneCents must sync into settings_json so a later PUT /settings does not revert it.
+    const p1 = await h.json<{ fineTuneCents: number; settings?: { rate: number; fineTuneCents: number } }>(
+      "PATCH",
+      `/api/transcriptions/${own.body.id}`,
+      { fineTuneCents: 15 },
+    );
+    expect(p1.status).toBe(200);
+    expect(p1.body.fineTuneCents).toBe(15);
+    expect(p1.body.settings?.fineTuneCents).toBe(15);
+
+    const s2 = await h.json<{ fineTuneCents: number; settings?: { rate: number; fineTuneCents: number } }>(
+      "PUT",
+      `/api/transcriptions/${own.body.id}/settings`,
+      { rate: 0.5 },
+    );
+    expect(s2.status).toBe(200);
+    expect(s2.body.fineTuneCents).toBe(15);
+    expect(s2.body.settings).toMatchObject({ rate: 0.5, fineTuneCents: 15 });
+
+    // Pattern source: PATCH fineTuneCents must clamp to 0.
+    const at = h.clock.now().toISOString();
+    h.server.deps.repos.transcriptions.insert({
+      id: "tr_pattern_tune",
+      sourceKind: "generated",
+      player: "pattern",
+      audioId: null,
+      songId: null,
+      title: "Pattern item",
+      artist: null,
+      key: null,
+      bpm: 100,
+      meter: "4/4",
+      downbeatS: null,
+      fineTuneCents: 0,
+      ladderLevel: 1,
+      realism: 0,
+      regions: [],
+      checklist: {},
+      selfScore: null,
+      currentVersion: 0,
+      status: "in_progress",
+      review: null,
+      createdAt: at,
+      updatedAt: at,
+      hiddenCode: 'note("c4")',
+    });
+    const pat = await h.json<{ fineTuneCents: number }>("PATCH", "/api/transcriptions/tr_pattern_tune", {
+      fineTuneCents: 35,
+    });
+    expect(pat.status).toBe(200);
+    expect(pat.body.fineTuneCents).toBe(0);
+  });
 });
 
 describe("telemetry, QA, dev", () => {
@@ -578,329 +764,45 @@ describe("telemetry, QA, dev", () => {
   });
 });
 
-describe("contract coverage", () => {
-  test("every endpoint of the contract is served (not a 404 from the router)", async () => {
-    const full = await harness({ dev: true, tutor: { idleTimeout: "best-effort" } });
-    try {
-      for (const name of ENDPOINT_NAMES) {
-        const def = contract[name] as { method: string; path: string };
-        const path = `/api${def.path.replace(/:([A-Za-z]+)/g, "x")}`;
-        const res = await full.req(def.method, path, def.method === "GET" ? undefined : {});
-        const text = await res.text();
-        const routerMiss = res.status === 404 && text.includes("no such endpoint");
-        expect({ name, routerMiss }).toEqual({ name, routerMiss: false });
-      }
-    } finally {
-      await full.close();
-    }
-  });
-});
-
-/**
- * The Wave 3 endpoints still answering their typed 501 stub (docs/design/wave3.md §5). The server engineer
- * removes a name here as its handler lands; the second test then checks it no longer answers 501.
- */
-const WAVE3_PENDING: readonly (typeof WAVE3_ENDPOINTS)[number][] = [];
-const WAVE3_BODIES: Partial<Record<(typeof WAVE3_ENDPOINTS)[number], unknown>> = {
+// Exercise the handlers behind the contract. Supplying real writes and query values here keeps
+// a rejected body from hiding a handler that still returns a placeholder response.
+const bodies: Partial<Record<EndpointName, unknown>> = {
+  "lessons.position": { sessionId: null, stepId: "S1", splitPart: null, wrapped: false },
+  "capstones.release": {
+    sessionId: null,
+    sketchId: "sk",
+    sketchVersion: 1,
+    title: "t",
+    flavour: null,
+    linerNotesMd: "",
+    theoryTags: [],
+    includeReviewNote: false,
+  },
+  "listen.mark": { hash: "h", verdict: "ok", note: "" },
+  "onboarding.put": { step: "loop" },
   "voice.quiet": { quiet: true, scope: "today" },
   "voice.ladder": { mode: "auto" },
-};
-
-describe("Wave 3 endpoints", () => {
-  test("a pending endpoint answers the typed 501 stub; a built one never does", async () => {
-    const full = await harness({ dev: true });
-    try {
-      for (const name of WAVE3_ENDPOINTS) {
-        const def = contract[name] as { method: string; path: string };
-        const path = `/api${def.path.replace(/:([A-Za-z]+)/g, "x")}`;
-        const r = await full.json<{ error?: { code: string } }>(def.method, path, WAVE3_BODIES[name]);
-        if (WAVE3_PENDING.includes(name))
-          expect({ name, status: r.status, code: r.body?.error?.code }).toEqual({
-            name,
-            status: 501,
-            code: "not_implemented",
-          });
-        else expect({ name, status: r.status }).not.toEqual({ name, status: 501 });
-      }
-    } finally {
-      await full.close();
-    }
-  });
-});
-
-/**
- * The Wave 4 endpoints still answering their typed 501 stub (docs/design/wave4.md §5). The server engineer
- * removes a name here as its handler lands; the test then checks it no longer answers 501.
- */
-const WAVE4_PENDING: readonly (typeof WAVE4_ENDPOINTS)[number][] = [];
-/** A valid body (and query) per endpoint, so a pending one reaches its handler (a 400 would hide the 501). */
-const WAVE4_REQUESTS: Partial<Record<(typeof WAVE4_ENDPOINTS)[number], { body?: unknown; query?: string }>> =
-  {
-    "capstones.saveDraft": {
-      body: { capstoneSessionId: "C2.S1", sessionId: null, sketchId: "x", sketchVersion: 1 },
-    },
-    "capstones.recordCheck": {
-      body: {
-        capstoneSessionId: "X1.S1",
-        stage: null,
-        sketchId: "x",
-        sketchVersion: 1,
-        result: gradeResult({ exerciseId: "X1/phrase-1" }),
-      },
-    },
-    "album.patchVersion": { body: { includeReviewNote: true } },
-    "album.attachReview": {
-      body: {
-        conversationId: "x",
-        includeReviewNote: false,
-        review: { strengths: [], revisions: [], listeningQuestion: "?", linerNote: "." },
-      },
-    },
-    "tutor.reviews": { query: "?subjectKind=capstone&subjectId=C2" },
-    "transcriptions.putSettings": { body: { rate: 0.75 } },
-    "ladder.setLevel": { body: { level: 2 } },
-    "ladder.next": { body: { sessionId: null, gymId: null } },
-    "ladder.submit": { body: { sessionId: null, code: 's("bd")', rung: 0 } },
-  };
-
-describe("Wave 4 endpoints", () => {
-  test("a pending endpoint answers the typed 501 stub; a built one never does", async () => {
-    const full = await harness({ dev: true });
-    try {
-      for (const name of WAVE4_ENDPOINTS) {
-        const def = contract[name] as { method: string; path: string };
-        const req = WAVE4_REQUESTS[name] ?? {};
-        const path = `/api${def.path.replace(/:([A-Za-z]+)/g, "x")}${req.query ?? ""}`;
-        const r = await full.json<{ error?: { code: string } }>(def.method, path, req.body);
-        if (WAVE4_PENDING.includes(name))
-          expect({ name, status: r.status, code: r.body?.error?.code }).toEqual({
-            name,
-            status: 501,
-            code: "not_implemented",
-          });
-        else expect({ name, status: r.status }).not.toEqual({ name, status: 501 });
-      }
-    } finally {
-      await full.close();
-    }
-  });
-});
-
-/**
- * The Wave 5 endpoints still answering their typed 501 stub (docs/design/wave5.md §5). The server engineer removes
- * a name here as its handler lands; the test then checks it no longer answers 501.
- */
-const WAVE5_PENDING: readonly (typeof WAVE5_ENDPOINTS)[number][] = [];
-const WAVE5_BODIES: Partial<Record<(typeof WAVE5_ENDPOINTS)[number], unknown>> = {
+  "capstones.saveDraft": { capstoneSessionId: "C2.S1", sessionId: null, sketchId: "x", sketchVersion: 1 },
+  "capstones.recordCheck": {
+    capstoneSessionId: "X1.S1",
+    stage: null,
+    sketchId: "x",
+    sketchVersion: 1,
+    result: gradeResult({ exerciseId: "X1/phrase-1" }),
+  },
+  "album.patchVersion": { includeReviewNote: true },
+  "album.attachReview": {
+    conversationId: "x",
+    includeReviewNote: false,
+    review: { strengths: [], revisions: [], listeningQuestion: "?", linerNote: "." },
+  },
+  "transcriptions.putSettings": { rate: 0.75 },
+  "ladder.setLevel": { level: 2 },
+  "ladder.next": { sessionId: null, gymId: null },
+  "ladder.submit": { sessionId: null, code: 's("bd")', rung: 0 },
   "transcriptions.confirmVersion": { strictLintPassed: true },
-};
-
-describe("Wave 5 endpoints", () => {
-  test("a pending endpoint answers the typed 501 stub; a built one never does", async () => {
-    const full = await harness({ dev: true });
-    try {
-      for (const name of WAVE5_ENDPOINTS) {
-        const def = contract[name] as { method: string; path: string };
-        const path = `/api${def.path.replace(/:([A-Za-z]+)/g, "1")}`;
-        const r = await full.json<{ error?: { code: string } }>(def.method, path, WAVE5_BODIES[name]);
-        if (WAVE5_PENDING.includes(name))
-          expect({ name, status: r.status, code: r.body?.error?.code }).toEqual({
-            name,
-            status: 501,
-            code: "not_implemented",
-          });
-        else expect({ name, status: r.status }).not.toEqual({ name, status: 501 });
-      }
-    } finally {
-      await full.close();
-    }
-  });
-  test("ladder levels 5 and 6 are built: a higher level is refused until offered, never a 501", async () => {
-    const full = await harness({ dev: true });
-    try {
-      const r = await full.json<{ error?: { code: string } }>("POST", "/api/ladder/items", {
-        sessionId: null,
-        gymId: null,
-        level: 5,
-      });
-      expect({ status: r.status, code: r.body?.error?.code }).toEqual({ status: 409, code: "conflict" });
-      const up = await full.json<{ error?: { code: string } }>("PUT", "/api/ladder", { level: 6 });
-      expect(up.status).toBe(409);
-      const songs = await full.json<{ items: unknown[] }>("GET", "/api/ladder/songs");
-      expect(songs.status).toBe(200);
-    } finally {
-      await full.close();
-    }
-  });
-});
-
-/**
- * The Wave 6 endpoints still answering their typed 501 stub (docs/design/wave6.md §5). The server engineer removes
- * a name here as its handler lands; the test then checks it no longer answers 501.
- */
-const WAVE6_PENDING: readonly (typeof WAVE6_ENDPOINTS)[number][] = [];
-const WAVE6_BODIES: Partial<Record<(typeof WAVE6_ENDPOINTS)[number], unknown>> = {
   "album.chooseTake": { take: 1 },
-};
-
-describe("Wave 6 endpoints", () => {
-  test("a pending endpoint answers the typed 501 stub; a built one never does", async () => {
-    const full = await harness({ dev: true });
-    try {
-      for (const name of WAVE6_ENDPOINTS) {
-        const def = contract[name] as { method: string; path: string; body?: unknown };
-        // `U11.L05` satisfies the lesson-id path; `1` the numeric ones.
-        const path = `/api${def.path.replace("/lessons/:id", "/lessons/U11.L05").replace(/:([A-Za-z]+)/g, "1")}`;
-        const r = await full.json<{ error?: { code: string } }>(
-          def.method,
-          path,
-          def.body === "binary" ? new Uint8Array([1, 2, 3]) : WAVE6_BODIES[name],
-          def.body === "binary" ? { "content-type": "audio/wav" } : undefined,
-        );
-        if (WAVE6_PENDING.includes(name))
-          expect({ name, status: r.status, code: r.body?.error?.code }).toEqual({
-            name,
-            status: 501,
-            code: "not_implemented",
-          });
-        else expect({ name, status: r.status }).not.toEqual({ name, status: 501 });
-      }
-    } finally {
-      await full.close();
-    }
-  });
-  test("ladder L8 is built: refused until offered (409 with the reason), never an L6 item, never a 501", async () => {
-    const full = await harness({ dev: true });
-    try {
-      const next = await full.json<{ error?: { code: string; message: string } }>(
-        "POST",
-        "/api/ladder/items",
-        {
-          sessionId: null,
-          gymId: null,
-          level: 8,
-        },
-      );
-      expect(next.status).toBe(409);
-      const up = await full.json<{ error?: { code: string } }>("PUT", "/api/ladder", { level: 8 });
-      expect(up.status).toBe(409);
-      // L7 is own audio: the schema refuses it as an item level.
-      const seven = await full.json("PUT", "/api/ladder", { level: 7 });
-      expect(seven.status).toBe(400);
-      const state = await full.json<{ level: number }>("GET", "/api/ladder");
-      expect(state.body.level).toBe(1);
-    } finally {
-      await full.close();
-    }
-  });
-  test("the additive request fields are accepted by today's handlers (ignored until built)", async () => {
-    const full = await harness({ dev: true });
-    try {
-      // d21: the tab id on the day read and on the start. The server engineer gives each tab its own session.
-      const day = await full.json<{ day: string }>("GET", "/api/session/day?tab=tab_12345678");
-      expect(day.status).toBe(200);
-      const bad = await full.json<{ error?: { code: string } }>("GET", "/api/session/day?tab=x");
-      expect(bad.status).toBe(400);
-    } finally {
-      await full.close();
-    }
-  });
-});
-
-function makeWav(sampleRate: number, seconds: number): Uint8Array {
-  const n = Math.round(sampleRate * seconds);
-  const buf = new Uint8Array(44 + n * 2);
-  const v = new DataView(buf.buffer);
-  const w = (o: number, s: string) => {
-    for (let i = 0; i < s.length; i++) buf[o + i] = s.charCodeAt(i);
-  };
-  w(0, "RIFF");
-  v.setUint32(4, 36 + n * 2, true);
-  w(8, "WAVE");
-  w(12, "fmt ");
-  v.setUint32(16, 16, true);
-  v.setUint16(20, 1, true);
-  v.setUint16(22, 1, true);
-  v.setUint32(24, sampleRate, true);
-  v.setUint32(28, sampleRate * 2, true);
-  v.setUint16(32, 2, true);
-  v.setUint16(34, 16, true);
-  w(36, "data");
-  v.setUint32(40, n * 2, true);
-  for (let i = 0; i < n; i++)
-    v.setInt16(44 + i * 2, Math.round(Math.sin((2 * Math.PI * 440 * i) / sampleRate) * 8000), true);
-  return buf;
-}
-
-describe("Wave 2 endpoints", () => {
-  test("no Wave 2 endpoint answers the 501 stub any more", async () => {
-    const full = await harness({ dev: true });
-    try {
-      for (const name of WAVE2_ENDPOINTS) {
-        const def = contract[name] as { method: string; path: string };
-        const path = `/api${def.path.replace(/:([A-Za-z]+)/g, "x")}`;
-        const body =
-          name === "lessons.position"
-            ? { sessionId: null, stepId: "S1", splitPart: null, wrapped: false }
-            : name === "capstones.release"
-              ? {
-                  sessionId: null,
-                  sketchId: "sk",
-                  sketchVersion: 1,
-                  title: "t",
-                  flavour: null,
-                  linerNotesMd: "",
-                  theoryTags: [],
-                  includeReviewNote: false,
-                }
-              : name === "listen.mark"
-                ? { hash: "h", verdict: "ok", note: "" }
-                : name === "onboarding.put"
-                  ? { step: "loop" }
-                  : undefined;
-        const r = await full.json<{ error?: { code: string } }>(def.method, path, body);
-        expect({ name, status: r.status }).not.toEqual({ name, status: 501 });
-        expect({ name, code: r.body?.error?.code }).not.toEqual({ name, code: "not_implemented" });
-      }
-    } finally {
-      await full.close();
-    }
-  });
-});
-
-/**
- * The Wave 7 endpoints still answering their typed 501 stub (docs/design/wave7.md §5). The server engineer removes
- * a name here as its handler lands; the test then checks it no longer answers 501.
- */
-const WAVE7_PENDING: readonly (typeof WAVE7_ENDPOINTS)[number][] = [];
-const WAVE7_BODIES: Partial<Record<(typeof WAVE7_ENDPOINTS)[number], unknown>> = {
   "tracks.setFocus": { focus: "J" },
-};
-
-describe("Wave 7 endpoints", () => {
-  test("a pending endpoint answers the typed 501 stub; a built one never does", async () => {
-    const full = await harness({ dev: true });
-    try {
-      for (const name of WAVE7_ENDPOINTS) {
-        const def = contract[name] as { method: string; path: string };
-        const path = `/api${def.path.replace(/:([A-Za-z]+)/g, "1")}`;
-        const r = await full.json<{ error?: { code: string } }>(def.method, path, WAVE7_BODIES[name]);
-        if (WAVE7_PENDING.includes(name))
-          expect({ name, status: r.status, code: r.body?.error?.code }).toEqual({
-            name,
-            status: 501,
-            code: "not_implemented",
-          });
-        else expect({ name, status: r.status }).not.toEqual({ name, status: 501 });
-      }
-    } finally {
-      await full.close();
-    }
-  });
-});
-
-/** Valid bodies for the Oak 2.0 writes, so a pending endpoint reaches its 501 stub instead of a 400. */
-const OAK2_BODIES: Partial<Record<(typeof OAK2_ENDPOINTS)[number], unknown>> = {
   "scraps.create": {
     role: "bass",
     label: "bass",
@@ -932,33 +834,73 @@ const OAK2_BODIES: Partial<Record<(typeof OAK2_ENDPOINTS)[number], unknown>> = {
   "album.patchTrack": { shelved: true },
 };
 
-describe("Oak 2.0 endpoints", () => {
-  test("a pending endpoint answers the typed 501 stub; a built one never does", async () => {
-    const full = await harness({ dev: true });
-    try {
-      for (const name of OAK2_ENDPOINTS) {
-        const def = contract[name] as { method: string; path: string; confirm?: unknown };
-        const path = `/api${def.path.replace(/:([A-Za-z]+)/g, "1")}`;
-        const r = await full.json<{ error?: { code: string } }>(
-          def.method,
-          path,
-          def.method === "GET" ? undefined : (OAK2_BODIES[name] ?? {}),
-        );
-        // A confirm-guarded endpoint answers its confirm check before any handler runs.
-        if (def.confirm !== undefined) {
-          expect({ name, status: r.status }).not.toEqual({ name, status: 404 });
-          continue;
-        }
-        if (OAK2_PENDING.includes(name))
-          expect({ name, status: r.status, code: r.body?.error?.code }).toEqual({
-            name,
-            status: 501,
-            code: "not_implemented",
-          });
-        else expect({ name, status: r.status }).not.toEqual({ name, status: 501 });
-      }
-    } finally {
-      await full.close();
+test("every declared endpoint reaches a route, with no remaining implementation stubs", async () => {
+  const full = await harness({ dev: true, tutor: { idleTimeout: "best-effort" } });
+  try {
+    for (const name of ENDPOINT_NAMES) {
+      const def: EndpointDef = contract[name];
+      const path = def.path.replace("/lessons/:id", "/lessons/U11.L05").replace(/:[A-Za-z]+/g, "1");
+      const query = name === "tutor.reviews" ? "?subjectKind=capstone&subjectId=C2" : "";
+      const binary = def.body === "binary";
+      const response = await full.req(
+        def.method,
+        `/api${path}${query}`,
+        binary ? new Uint8Array([1, 2, 3]) : def.method === "GET" ? undefined : (bodies[name] ?? {}),
+        binary ? { "content-type": "audio/wav" } : undefined,
+      );
+      const text = await response.text();
+      expect(response.status, name).not.toBe(501);
+      if (response.status >= 400) expect(text, name).not.toContain('"not_implemented"');
+      if (response.status === 404) expect(text, name).not.toContain("no such endpoint");
+      if (def.confirm !== undefined) expect(response.status, name).not.toBe(404);
     }
-  });
+  } finally {
+    await full.close();
+  }
 });
+
+test("ladder levels above the current offer are refused and own audio has no item level", async () => {
+  for (const level of [5, 8]) {
+    const next = await h.json<{ error?: { code: string } }>("POST", "/api/ladder/items", {
+      sessionId: null,
+      gymId: null,
+      level,
+    });
+    expect(next.status).toBe(409);
+    expect(next.body.error?.code).toBe("conflict");
+  }
+  for (const level of [6, 8]) expect((await h.req("PUT", "/api/ladder", { level })).status).toBe(409);
+  expect((await h.req("PUT", "/api/ladder", { level: 7 })).status).toBe(400);
+  expect((await h.json<{ level: number }>("GET", "/api/ladder")).body.level).toBe(1);
+  expect((await h.req("GET", "/api/ladder/songs")).status).toBe(200);
+});
+
+test("reading a session day validates the tab ID", async () => {
+  expect((await h.req("GET", "/api/session/day?tab=tab_12345678")).status).toBe(200);
+  expect((await h.req("GET", "/api/session/day?tab=x")).status).toBe(400);
+});
+
+function makeWav(sampleRate: number, seconds: number): Uint8Array {
+  const n = Math.round(sampleRate * seconds);
+  const buf = new Uint8Array(44 + n * 2);
+  const v = new DataView(buf.buffer);
+  const w = (o: number, s: string) => {
+    for (let i = 0; i < s.length; i++) buf[o + i] = s.charCodeAt(i);
+  };
+  w(0, "RIFF");
+  v.setUint32(4, 36 + n * 2, true);
+  w(8, "WAVE");
+  w(12, "fmt ");
+  v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true);
+  v.setUint16(22, 1, true);
+  v.setUint32(24, sampleRate, true);
+  v.setUint32(28, sampleRate * 2, true);
+  v.setUint16(32, 2, true);
+  v.setUint16(34, 16, true);
+  w(36, "data");
+  v.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++)
+    v.setInt16(44 + i * 2, Math.round(Math.sin((2 * Math.PI * 440 * i) / sampleRate) * 8000), true);
+  return buf;
+}

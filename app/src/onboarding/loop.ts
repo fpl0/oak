@@ -1,17 +1,9 @@
-// The onboarding loop (content/specs/U00.ts `ONBOARDING_LOOP`, ux §8): four labelled lines, one musician each.
-// Kept as a copy here because the app never imports the unit specs; `loop.test.ts` fails if the two differ.
-// Everything here is pure: where the one editable number sits, what the learner typed, which layers play in
-// which bar of the build-up, and the deterministic reaction to the chosen number (ux §8 `onb.react`).
+// The four musicians enter in turn, then the learner edits the ending in the melody.
 import type { CodeRange } from "@oak/content-kit";
 
-export const ONBOARDING_LOOP = `setcpm(92/4)
+import { ONBOARDING_LOOP } from "../../../content/lib/first-loop.ts";
 
-drums: s("bd ~ sd ~, hh*8").bank("RolandTR808").gain(.8)
-bass: note("<c2 a1 f1 g1>").s("ebass").lpf(800)
-chords: chord("<C Am F G>").voicing().s("rhodes").gain(.5)
-mel: n("<[4 ~ 2 4] [0 ~ ~ 2] [5 ~ 3 5] [4 ~ ~ ~]>").scale("C4:major").s("piano")`;
-
-export const LOOP_BPM = 92;
+export { LOOP_BPM, ONBOARDING_LOOP } from "../../../content/lib/first-loop.ts";
 
 export type Layer = "drums" | "bass" | "chords" | "mel";
 
@@ -34,6 +26,10 @@ export const LAYERS: readonly LayerInfo[] = [
   { id: "mel", name: "Melody", entersAtBar: 5, unlockLesson: "U03.L02", tool: "n()" },
 ];
 
+export function playerName(id: string) {
+  return id === "mel" ? "Piano" : (LAYERS.find((l) => l.id === id)?.name ?? id);
+}
+
 /** The labels still silent in 0-based bar `bar` of the build-up (everything plays from bar index 4 on). */
 export function mutedAt(bar: number): Layer[] {
   return LAYERS.filter((l) => bar < l.entersAtBar - 1).map((l) => l.id);
@@ -54,41 +50,24 @@ export function lineRanges(code: string): Partial<Record<Layer, CodeRange>> {
   return out;
 }
 
-/**
- * The one editable number (contracts §3.1 rule 5a): the first number of the melody's last bar, `[4 ~ ~ ~]`.
- * Returns its range in `code` (empty when the learner cleared it), or null when the melody line has another shape.
- */
+/** The first four bars of the scheduler's timeline, also used to warm each entry ahead of time. */
+export const ENTRANCES: ReadonlyMap<string, number> = new Map(LAYERS.map((l) => [l.id, l.entersAtBar - 1]));
+
+// Only text inside the box can change. Keeping its boundaries anchored to the starter finds the whole
+// edit even if the learner clears it or pastes a second number or a nested pattern.
+const slot = ONBOARDING_LOOP.lastIndexOf("[4 ~ ~ ~]") + 1;
+const before = ONBOARDING_LOOP.slice(0, slot);
+const after = ONBOARDING_LOOP.slice(slot + 1);
+
 export function editableRange(code: string): CodeRange | null {
-  const mel = lineRanges(code).mel;
-  if (!mel) return null;
-  const line = code.slice(mel.from, mel.to);
-  const open = line.indexOf('n("<');
-  const close = line.indexOf('>")', open);
-  if (open < 0 || close < 0) return null;
-  const lastGroup = line.lastIndexOf("[", close);
-  if (lastGroup < open) return null;
-  const m = /^\[\s*([^\s\]~]*)/.exec(line.slice(lastGroup));
-  if (!m) return null;
-  const from = mel.from + lastGroup + m[0].length - (m[1] as string).length;
-  return { from, to: from + (m[1] as string).length };
+  if (!code.startsWith(before) || !code.endsWith(after)) return null;
+  return { from: before.length, to: code.length - after.length };
 }
 
-/**
- * What the learner left in the editable slot. The editor allows typing only inside the slot, so the region is
- * found again from the text: the first token of the last melody group. `value` is null for anything that is not
- * a whole number from 0 to 7 (`text` says what it was).
- */
 export function readEdit(code: string): { text: string; value: number | null } {
-  const mel = lineRanges(code).mel;
-  if (!mel) return { text: "", value: null };
-  const line = code.slice(mel.from, mel.to);
-  const open = line.indexOf('n("<');
-  const close = line.indexOf('>")', open);
-  const lastGroup = open < 0 || close < 0 ? -1 : line.lastIndexOf("[", close);
-  if (lastGroup < 0) return { text: "", value: null };
-  const token = /^\[\s*([^\s\]~]*)/.exec(line.slice(lastGroup))?.[1] ?? "";
-  const value = /^[0-7]$/.test(token) ? Number(token) : null;
-  return { text: token, value };
+  const range = editableRange(code);
+  const text = range ? code.slice(range.from, range.to) : "";
+  return { text, value: /^[0-7]$/.test(text) ? Number(text) : null };
 }
 
 /** The loop with `value` in the editable slot. */
@@ -96,6 +75,15 @@ export function withEdit(code: string, value: number | string): string {
   const r = editableRange(code);
   if (!r) return code;
   return code.slice(0, r.from) + String(value) + code.slice(r.to);
+}
+
+/** Play the edited ending followed by the return home. The whole arrangement advances by three bars. */
+export function endingPreview(value: number, pianoOnly = false): string {
+  return withEdit(ONBOARDING_LOOP, value)
+    .split("\n")
+    .filter((line) => !pianoOnly || !/^\w+: /.test(line) || line.startsWith("mel:"))
+    .map((line) => (/^\w+: /.test(line) ? `${line}.early(3)` : line))
+    .join("\n");
 }
 
 /** The starter's value in the slot (4: the melody ends on G over the G chord). */
@@ -121,43 +109,43 @@ export interface Reaction {
 export const REACTIONS: Readonly<Record<number, Reaction>> = {
   0: {
     title: "0 plays C, the note the loop calls home",
-    body: "It sounds settled and unsettled at once: the tune is home a bar early, while the bass is still on G. When the loop comes round, the bass arrives home too.",
-    listen: "Listen to bar 4 rub against the bass, then relax as bar 1 starts again.",
+    body: "The piano reaches C a bar before the bass. The softer keyboard underneath plays B, the nearest note below C.",
+    listen: "Hum C through the gap. Can you hear the tension ease when the bass reaches C too?",
   },
   1: {
     title: "1 plays D, a step above home",
-    body: "D belongs to the sound underneath, so it sits calmly, but it does not rest. It leaves a question that bar 1 answers.",
-    listen: "Hear how the start of the loop feels like the answer.",
+    body: "The softer keyboard plays a D too. Listen for your piano note inside that chord.",
+    listen: "Hum the last note into the first. Which ending gives the piano a bigger jump?",
   },
   2: {
-    title: "2 plays E, a gentler colour",
-    body: "E is not part of the sound under bar 4, so the ending softens and floats. Many songs lean on this note for warmth.",
-    listen: "Listen for the slight blur in bar 4 that clears when the loop restarts.",
+    title: "2 plays E, a note from the next chord",
+    body: "The keyboard plays G, B and D under your E. When the loop begins again, E is part of the chord.",
+    listen: "Hum E across the change. Where does it sound most settled?",
   },
   3: {
-    title: "3 plays F, the restless one",
-    body: "F pushes against the bass and wants to step down. The ending now pulls forward into the next bar.",
-    listen: "Hear the pull in bar 4, and the release as the loop lands on bar 1.",
+    title: "3 plays F above a low G",
+    body: "The keyboard plays B while your piano plays F. Those two notes together can sound tense.",
+    listen: "Sing F down to E while the piano goes up to G. Can you hear your E in the new chord?",
   },
   4: {
-    title: "4 is where it started: G",
-    body: "G matches the bass note under bar 4, so the ending is steady. Try another number to hear something change.",
-    listen: "This is the original ending; any other number from 0 to 7 changes it.",
+    title: "4 brings back the original G",
+    body: "G matches the bass in bar 4. It’s also the first note you hear when the tune begins again.",
+    listen: "Try 3 or 5. Which way does the piano move when the loop starts again?",
   },
   5: {
     title: "5 plays A, bright and open",
-    body: "A floats above the sound underneath without clashing. The ending turns lighter and leaves the door open.",
-    listen: "Listen for the lift in bar 4 before the loop settles back on bar 1.",
+    body: "The piano rises a step above the original G. The bass stays on G under both versions.",
+    listen: "Sing the A, wait through the gap, then step back down with the piano when it restarts.",
   },
   6: {
     title: "6 plays B, leaning up toward home",
-    body: "B sits right under the home note, so it leans up and wants to resolve. The start of the loop finishes the thought.",
-    listen: "Hear how it leans up, wanting to go home, then gets there in bar 1.",
+    body: "B sits just below C. You might expect the piano to take that tiny step up, but it goes down to G.",
+    listen: "Try singing B up to C. Listen for the bass to reach C as the loop comes around.",
   },
   7: {
     title: "7 plays C again, an octave higher",
-    body: "Seven steps up from 0 you reach the home note again, higher. It sounds like 0, only brighter.",
-    listen: "Compare it in your head with 0: the same note, higher up.",
+    body: "Seven steps above 0 you find C again. Listen for the same high C in bar 3.",
+    listen: "Try 0 next. Can you hum the same ending in both places?",
   },
 };
 
@@ -175,4 +163,37 @@ export function melodyRange(code: string): CodeRange | null {
   const close = line.indexOf('>")', open);
   if (open < 0 || close < 0) return null;
   return { from: mel.from + open + 4, to: mel.from + close };
+}
+
+/** The bar-two shortcut should never select the whole melody if a learner changes its structure. */
+export function secondGroup(code: string): CodeRange | null {
+  const range = melodyRange(code);
+  if (!range) return null;
+  const second = code.slice(range.from, range.to).match(/^\s*\[[^[\]]*\]\s*\[[^[\]]*\]/);
+  if (!second) return null;
+  const from = range.from + second[0].lastIndexOf("[") + 1;
+  return { from, to: range.from + second[0].length - 1 };
+}
+
+/** A simple group occupies one bar in the starter. Compare the whole phrase if it was regrouped. */
+export function sketchComparison(before: string, after: string) {
+  function barsOf(code: string) {
+    const range = melodyRange(code);
+    if (!range) return null;
+    const phrase = code.slice(range.from, range.to).trim();
+    if (!/^(?:\[[~\d\s-]+\]\s*){4}$/.test(phrase)) return null;
+    return (
+      phrase
+        .match(/\[[^\]]+\]/g)
+        ?.map((bar) => bar.replace(/\s+/g, " ").replace(/\[ /g, "[").replace(/ \]/g, "]")) ?? null
+    );
+  }
+  if (before === after) return null;
+  const a = barsOf(before);
+  const b = barsOf(after);
+  if (!a || !b) return { fromBar: 0, bars: 4 };
+  const fromBar = a.findIndex((group, i) => group !== b[i]);
+  if (fromBar < 0) return null;
+  const last = a.findLastIndex((group, i) => group !== b[i]);
+  return { fromBar, bars: last - fromBar + 1 };
 }

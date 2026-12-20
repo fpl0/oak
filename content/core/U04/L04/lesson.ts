@@ -20,7 +20,7 @@ const ladder = (nudge: string, pointer: string, partial: string): HintLadder => 
 /** The hook: home, then a 5th, a 3rd, a 6th and the octave above it, one per bar. */
 const HOOK = deg("<[0 ~ 4 ~] [0 ~ 2 ~] [0 ~ 5 ~] [0 ~ 7 ~]>");
 
-/** The Make: a one-bar riff; bar 2 is empty. A 4th up (F A C A) fits the vamp's F chord note for note. */
+/** A fourth up (F A C A) supplies a minor third above the song's open D fifth. */
 const MAKE_STARTER = mel("<[c4 e4 g4 e4] ~>");
 
 const BAND = { band: "band.two-chord-vamp" } as const;
@@ -36,7 +36,7 @@ const PAD: AnswerUi = {
 
 export default defineLesson({
   id: "U04.L04",
-  version: 4,
+  version: 11,
   title: "Interval Ear Lab",
   objective: "I can name the distance between two notes in a key, up, down and played together.",
   key: { tonic: "C", mode: "major" },
@@ -78,7 +78,9 @@ export default defineLesson({
     {
       id: "S2",
       kind: "ear",
+      earTrials: 6,
       title: "Pairs going up",
+      example: { id: "place-the-first", code: mel("<[c4 ~ e4 g4] [c4 d4 e4 g4]>"), bars: 2 },
       minutes: 1.25,
       graded: true,
       ui: { panels: NONE },
@@ -134,7 +136,9 @@ export default defineLesson({
     {
       id: "S4",
       kind: "ear",
+      earTrials: 6,
       title: "Pairs going down",
+      example: { id: "keep-the-order", code: mel("<[c4 ~ g4 d4] [g4 f4 e4 d4]>"), bars: 2 },
       minutes: 1.25,
       graded: true,
       ui: { panels: NONE },
@@ -176,7 +180,7 @@ export default defineLesson({
       exercise: {
         kind: "sing",
         id: "sing-up-from-do",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
           "Chords set home. Sing four notes on syllables, two beats each: do, then up a 3rd to mi, then do again, then up a 5th to sol.",
@@ -197,7 +201,7 @@ export default defineLesson({
         mode: "degree",
         stimulus: { src: "code", code: deg("<[0 2] [0 4]>"), bars: 2, showCode: false },
         cue: { context: "cadence", countInBars: 1, click: false, replays: -1 },
-        target: { from: "degrees", degrees: ["1", "3", "1", "5"] },
+        target: { from: "degrees", degrees: ["1", "3", "1", "5"], rhythm: "x x" },
         labels: "syllables",
         tol: { cents: "learner", octave: "global", driftCompCents: 30, minCoverage: 0.4, passHitRate: 0.8 },
         showTrace: "live",
@@ -208,7 +212,9 @@ export default defineLesson({
     {
       id: "S6",
       kind: "ear",
+      earTrials: 6,
       title: "Pairs together",
+      example: { id: "fifth-or-octave", code: mel("<[c4 g4 [c4,g4] ~] [c4 c5 [c4,c5] ~]>"), bars: 2 },
       minutes: 1,
       graded: true,
       ui: { panels: NONE },
@@ -244,10 +250,11 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "answer-the-riff",
-        version: 1,
+        version: 3,
         role: "practice",
+        feedbackText: { "rubric.unmet": "{label} · {detail}" },
         prompt:
-          "Fill the empty bar 2 with bar 1 moved up or down by one distance, every note by the same number of half steps. This riff opens and ends your song; a perfect 4th up puts bar 2 on the F chord. Done when bar 2 is bar 1 at a new height, every distance inside it the same size.",
+          "Play at least two different notes in bar 1. In bar 2, move every note up or down by the same number of half steps. Keep the rhythm. Play both bars and listen for the same riff at a new height.",
         skills: [{ skill: "E06", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [1, 4],
@@ -263,7 +270,7 @@ export default defineLesson({
             rule: "custom",
             fn: "transposed-copy",
             // Corrections gate (AS-10): the answer is bar 2 of the same line, as the brief says.
-            params: { pairs: [[1, 2]], alone: true },
+            params: { pairs: [[1, 2]], alone: true, movingPhrase: true, soundingVoices: true },
           },
           {
             id: "named",
@@ -293,6 +300,18 @@ export default defineLesson({
         ),
         tests: [
           {
+            name: "single notes have no interval to copy",
+            response: { code: mel("<c4 d4>") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "same pitch repeated with no movement",
+            response: { code: mel("<[c4 c4] [d4 d4]>") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
             name: "the starter as it is",
             response: { code: MAKE_STARTER },
             expect: "fail",
@@ -303,6 +322,7 @@ export default defineLesson({
             response: { code: mel("<[c4 e4 g4 e4] [f4 a4 c5 a4]>") },
             expect: "pass",
           },
+          { name: "a short riff by hand", response: { code: mel("<[c4 e4] [d4 f#4]>") }, expect: "pass" },
           {
             name: "beyond the brief: a 5th up, a split last beat, hats",
             response: {

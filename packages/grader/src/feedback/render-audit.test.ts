@@ -6,7 +6,7 @@
 // empty (beyond the entry's declared optional ones) and the text has no braces, no empty quotes and no
 // "undefined". Then coverage: every catalog entry with a slot is either reached here or listed in
 // `NOT_REACHED` with the reason; a new code must join one or the other.
-import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import type {
   AnswerUi,
   Diagnostic,
@@ -72,9 +72,6 @@ setDefaultTimeout(60_000);
 
 /** Codes with a slot that no producer here can reach, and why. Keep it short; prefer adding a case. */
 const NOT_REACHED: Record<string, string> = {
-  // Corrections gate: the voicing gate reads voices from the lowest note up (the ear hears no written order), so two
-  // voices can no longer cross; the code stays in the catalog for a timbre-aware gate.
-  "harmony.voice-crossing": "voices are read by pitch, so they cannot cross",
   // Emitted, but the case needs a realm limit or a log line this corpus does not trigger.
   "eval.timeout": "needs a pattern past the realm's time limit",
   "eval.too-many-events": "needs a pattern past the event cap",
@@ -112,6 +109,7 @@ const NOT_REACHED: Record<string, string> = {
   "code.mini-uses": "not emitted: the constraint was replaced by must-use (contracts §5.4)",
   "code.must-not-call": "not emitted: the constraint was replaced by must-not-use (contracts §5.4)",
   "harmony.not-in-key": "not emitted",
+  "harmony.voice-crossing": "not emitted: single-track stacks sort bottom-up (U05.L07 Corrections gate)",
   "staff.wrong-note": "not emitted: staff answers report melody.* and staff.octave/accidental/enharmonic",
   "staff.missing-note": "not emitted: staff answers report melody.missing-note",
   "staff.extra-note": "not emitted: staff answers report melody.extra-note",
@@ -181,6 +179,10 @@ const MELODY: Matcher = { m: "melody", pitch: "absolute", wPitch: 0.7, wRhythm: 
 const EVENTS: Matcher = { m: "events", pitch: "absolute", rhythm: "onsets", durations: false };
 const nctx: NormalizeContext = { meter: "4/4", key: { tonic: "C", mode: "major" } };
 
+afterAll(async () => {
+  await initRealm({ toolbox: [], lockdown: false });
+});
+
 beforeAll(async () => {
   await initRealm({ toolbox: [...TOOLBOX], lockdown: false });
 
@@ -235,6 +237,9 @@ beforeAll(async () => {
     ],
     // Wave 6 (U12.L04): a dictionary named after the voicing is chosen.
     [`${T}chords: chord("<Dm7 G7>").voicing().dict("lefthand").s("piano")`],
+    [`${T}chords: chord("<Dm7 G7>").voicing().anchor("g4").s("piano")`],
+    [`${T}chords: n("[0,2,4]").scale("C3:major").add(n("<0 3 4>")).s("piano")`],
+    [`${T}mel: n("0 2 4").scale("C4").s("piano")`],
   ];
   for (const [code, o] of lintCases)
     collect(
@@ -482,6 +487,15 @@ beforeAll(async () => {
   );
 
   // 4. Matchers on evaluated code: rhythm, harmony, by-ear.
+  collect(
+    "events",
+    runMatcher(
+      { ...EVENTS, sound: "s" },
+      await strudel('note("a3").s("piano")'),
+      await strudel('note("a3").s("vibes")'),
+      nctx,
+    ).diagnostics,
+  );
   const drums = await strudel(`drums: s("bd ~ sd ~, hh*4")`);
   const drumsOff = await strudel(`drums: s("~ bd ~ sd, hh*4")`);
   const drumsLess = await strudel(`drums: s("bd ~ ~ ~, hh*4")`);
@@ -1308,13 +1322,20 @@ beforeAll(async () => {
     commonTones: true,
     noCrossing: true,
   };
-  for (const stacks of [
-    "[c4,e4,g4] [f4,a4,c5] [d4,b3,g4] [c4,e4,g4,c5]",
-    "[c4,e4,g4] [c4,f4,a4] [b3,d4,g4] [c4,e4,g4]",
-  ]) {
+  for (const [stacks, extraGate] of [
+    ["[c4,e4,g4] [f4,a4,c5] [d4,b3,g4] [c4,e4,g4,c5]", {}],
+    ["[c4,e4,g4] [c4,f4,a4] [b3,d4,g4] [c4,e4,g4]", {}],
+    ["[c4,e4,g4] [d4,f4,a4] [c4,e4,g4] [d4,f4,a4]", { maxTotal: 4, commonTones: false }],
+  ] as const) {
     const code = `chords: note("<${stacks}>").s("piano")`;
     const n = await strudel(code, 4);
-    const r = evaluateRubric([gate], n, { meter: "4/4", key: C, code, params: {}, bars: 4 });
+    const r = evaluateRubric([{ ...gate, ...extraGate }], n, {
+      meter: "4/4",
+      key: C,
+      code,
+      params: {},
+      bars: 4,
+    });
     collect("rubric", [...r.rows.map((x) => x.diag as Diagnostic), ...r.extra]);
   }
   await grade(

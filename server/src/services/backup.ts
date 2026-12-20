@@ -3,6 +3,7 @@
 // transaction replacing every table, append-only triggers dropped and recreated → audio written by
 // hash → migrated forward when older), and the data reset. Secrets are never part of any of it.
 import { Database } from "bun:sqlite";
+import { randomUUID } from "node:crypto";
 import {
   copyFileSync,
   existsSync,
@@ -10,6 +11,7 @@ import {
   readdirSync,
   readFileSync,
   renameSync,
+  rmdirSync,
   rmSync,
   statSync,
 } from "node:fs";
@@ -17,10 +19,13 @@ import { dirname, join, relative } from "node:path";
 import { BACKUP_FORMAT_VERSION, type BackupManifest, BackupManifestSchema } from "@oak/api";
 import { type Db, schemaVersion, tableNames, tightenMode } from "../db/index.ts";
 import { latestVersion, loadMigrations, migrate, triggerDdl } from "../db/migrate.ts";
-import { badRequest } from "../errors.ts";
+import { decodeGoal, GoalsRepo } from "../db/repos/goals.ts";
+import { OFFERS_KEY } from "../db/repos/voice.ts";
+import { ApiError, badRequest } from "../errors.ts";
 import { readZip, writeZip, type ZipEntry, ZipError } from "../lib/zip.ts";
 import { MAX_BINARY_BYTES } from "../routes/define.ts";
 import { type AudioStore, sha256 } from "./audio-store.ts";
+import { CHECKED_PAIR_PREFIX } from "./capstone-checked.ts";
 
 export const KEEP_DAILY = 14;
 /** Tables a data reset keeps: the owner's notes and verdicts are about Oak, not the learner's progress (migration 0013). */
@@ -89,6 +94,22 @@ interface FileRef {
   name: string;
   abs: string;
 }
+interface AudioMove {
+  abs: string;
+  aside: string;
+}
+
+/** A data directory can span mounts. Only cross-device moves need a copy. */
+function moveRecording(from: string, to: string) {
+  mkdirSync(dirname(to), { recursive: true, mode: 0o700 });
+  try {
+    renameSync(from, to);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EXDEV") throw error;
+    copyFileSync(from, to);
+    rmSync(from);
+  }
+}
 
 export class BackupService {
   constructor(
@@ -97,7 +118,7 @@ export class BackupService {
     private readonly opts: { contentVersion: () => string | null; now: () => Date },
   ) {}
 
-  #files(): FileRef[] {
+  #files(includeMissing = false): FileRef[] {
     const out: FileRef[] = [];
     // A stored path that escapes the audio folders (an edited or hostile imported backup) is skipped,
     // never followed and never allowed to break the export.
@@ -105,7 +126,7 @@ export class BackupService {
       if (!ARCHIVE_AUDIO_PATH.test(stored)) return null;
       try {
         const abs = this.paths.store.resolveStored(stored);
-        return this.paths.store.exists(abs) ? abs : null;
+        return includeMissing || this.paths.store.exists(abs) ? abs : null;
       } catch {
         return null;
       }
@@ -218,24 +239,64 @@ export class BackupService {
     return { bytes: writeZip(entries), filename: `oak-${now.toISOString().slice(0, 10)}.oakbackup` };
   }
 
-  /** Rows of an older schema, migrated forward through a scratch database. */
+  /** Validates goal rows (format, unique pin, recording links) before SQLite inserts. */
+  #validateGoals(tables: Record<string, Record<string, unknown>[]>): void {
+    try {
+      const ids = new Set<string>();
+      let pinned = false;
+      // Recording links live in steps_json. Check the relationship that SQL
+      // cannot, even for an export that intentionally omitted the audio files.
+      const recordings = new Set(
+        tables.transcriptions?.filter((t) => t.source_kind === "own-audio").map((t) => t.id),
+      );
+      for (const row of tables.goals ?? []) {
+        const goal = decodeGoal(row);
+        if (ids.has(goal.id) || (goal.fields.pinned && pinned)) throw badRequest("Duplicate goal or pin.");
+        if (goal.fields.steps.some((step) => step.transcriptionId && !recordings.has(step.transcriptionId)))
+          throw badRequest("Recording project missing.");
+        pinned ||= goal.fields.pinned;
+        ids.add(goal.id);
+      }
+    } catch {
+      throw badRequest("The backup contains an invalid goal.");
+    }
+  }
+
+  /** Validates and migrates a backup's tables through an in-memory scratch database before touching live state. */
   #forward(manifest: BackupManifest): Record<string, Record<string, unknown>[]> {
     const latest = latestVersion();
-    if (manifest.schemaVersion === latest) return manifest.tables;
+    if (manifest.schemaVersion < 1) throw badRequest("this backup has an invalid schema version");
     const scratch = new Database(":memory:", { strict: true });
     try {
       const migrations = loadMigrations();
       migrate(scratch, migrations.slice(0, manifest.schemaVersion));
+      if (tableNames(scratch).includes("goals")) this.#validateGoals(manifest.tables);
       this.#replaceAll(scratch, manifest.tables);
+      if (manifest.schemaVersion === latest) {
+        markForReview(scratch);
+        return manifest.tables;
+      }
       migrate(scratch, migrations);
-      return dumpTables(scratch);
+      const out = dumpTables(scratch);
+      this.#validateGoals(out);
+      markForReview(scratch);
+      return out;
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      throw badRequest(
+        `the backup's rows are not valid: ${error instanceof Error ? error.message : String(error)}`,
+      );
     } finally {
       scratch.close();
     }
   }
 
   /** Deletes every row of every table and inserts `tables`, in one transaction, triggers dropped and recreated. */
-  #replaceAll(db: Db, tables: Record<string, Record<string, unknown>[]>): { tables: number; rows: number } {
+  #replaceAll(
+    db: Db,
+    tables: Record<string, Record<string, unknown>[]>,
+    beforeCommit?: () => void,
+  ): { tables: number; rows: number } {
     const names = tableNames(db);
     const triggers = triggerDdl(db);
     let rows = 0;
@@ -263,6 +324,21 @@ export class BackupService {
         for (const t of triggers) db.run(t.sql);
         const fk = db.query("PRAGMA foreign_key_check").all();
         if (fk.length > 0) throw badRequest("the backup's rows do not fit together (foreign keys)");
+        if (tables.goals?.length && names.includes("goals")) {
+          // A baseline ahead of the restored course would swallow future progress. Compare against
+          // the newly inserted records before committing so a damaged export cannot replace the learner.
+          const goals = new GoalsRepo(db);
+          const counts = goals.counts();
+          let list: ReturnType<GoalsRepo["list"]>;
+          try {
+            list = goals.list();
+          } catch {
+            throw badRequest("The backup contains an invalid goal.");
+          }
+          if (list.some((goal) => goal.baseline > counts[goal.fields.kind]))
+            throw badRequest("The backup contains a goal with missing progress records.");
+        }
+        beforeCommit?.();
       }).immediate();
     } finally {
       db.run("PRAGMA foreign_keys = ON");
@@ -306,10 +382,11 @@ export class BackupService {
     const manifest = parsed.data;
     if (manifest.formatVersion > BACKUP_FORMAT_VERSION)
       throw badRequest("this backup was made by a newer Oak");
+    if (manifest.schemaVersion < 1) throw badRequest("this backup has an invalid schema version");
     if (manifest.schemaVersion > latestVersion())
       throw badRequest("this backup's database is newer than this Oak");
     // Audio must match its manifest entry before anything is replaced.
-    const audio: { name: string; data: Uint8Array }[] = [];
+    const audio = new Map<string, Uint8Array>();
     for (const f of manifest.files ?? []) {
       const data = files.get(f.path);
       if (data === undefined) throw badRequest(`${f.path} is listed but missing`);
@@ -320,34 +397,104 @@ export class BackupService {
       const own = /^audio\/([0-9a-f]{64})\.([a-z0-9]{2,5})$/.exec(f.path);
       if (own !== null && own[2] !== "peaks" && own[1] !== f.sha256)
         throw badRequest(`${f.path} does not hold the audio its name says`);
-      audio.push({ name: f.path, data });
+      audio.set(this.paths.store.resolveStored(f.path), data);
     }
     const tables = this.#forward(manifest);
     const copy = safetyCopy(this.db, this.paths.backupsDir, "pre-import", this.opts.now());
-    const result = this.#replaceAll(this.db, tables);
-    markForReview(this.db);
-    for (const a of audio) this.paths.store.write(this.paths.store.resolveStored(a.name), a.data);
-    const setAside = this.#setAsideOrphans(copy.replace(/\.db$/, "-audio"));
+    const staged = new Map<string, string>();
+    const displaced: AudioMove[] = [];
+    const installed: string[] = [];
+    let audioFiles = 0;
+    let result: { tables: number; rows: number };
+    try {
+      result = this.#replaceAll(this.db, tables, () => {
+        markForReview(this.db);
+        const writes = new Map(audio);
+        const { moves, referenced } = this.#displacedRecordings(copy.replace(/\.db$/, "-audio"), writes);
+        audioFiles = referenced;
+        // Stage beside each destination. If space runs out, no live recording
+        // has moved and SQLite still has the original rows to roll back to.
+        for (const [abs, data] of writes) {
+          const temp = join(dirname(abs), `.oak-import-${randomUUID()}.tmp`);
+          staged.set(abs, temp);
+          this.paths.store.write(temp, data);
+        }
+        for (const file of moves) {
+          moveRecording(file.abs, file.aside);
+          displaced.push(file);
+        }
+        for (const [abs, temp] of staged) {
+          renameSync(temp, abs);
+          installed.push(abs);
+        }
+      });
+    } catch (error) {
+      // The final rename or the database commit can also fail. Try every
+      // restoration even if one path fails. The pre-import copy survives.
+      const failures: unknown[] = [];
+      for (const abs of installed) {
+        try {
+          rmSync(abs, { force: true });
+        } catch (e) {
+          failures.push(e);
+        }
+      }
+      for (const { aside, abs } of displaced) {
+        try {
+          moveRecording(aside, abs);
+        } catch (e) {
+          failures.push(e);
+        }
+      }
+      if (failures.length)
+        throw new AggregateError(
+          [error, ...failures],
+          `Could not restore every recording. Safety copy: ${copy}`,
+        );
+      throw error;
+    } finally {
+      for (const temp of staged.values()) {
+        try {
+          rmSync(temp, { force: true });
+        } catch {
+          // A leftover staging file has no database reference.
+        }
+      }
+      const dirs = new Set([...displaced.map((m) => dirname(m.abs)), ...[...staged.keys()].map(dirname)]);
+      for (const dir of dirs) {
+        if (dirname(dir) !== this.paths.store.albumDir) continue;
+        try {
+          rmdirSync(dir);
+        } catch {
+          // Remove only empty track folders touched by this import.
+        }
+      }
+    }
     return {
       ok: true,
       tables: result.tables,
       rows: result.rows,
-      audioFiles: audio.length,
-      orphanedFiles: setAside,
+      audioFiles,
+      orphanedFiles: displaced.length,
       migratedFrom: manifest.schemaVersion === latestVersion() ? null : manifest.schemaVersion,
       safetyCopy: copy,
     };
   }
 
   /**
-   * After an import, the previous learner's audio that the new tables no longer reference is moved next to
-   * the pre-import safety copy (`<copy>-audio/{audio,album}/…`), never deleted: restoring that copy then
-   * only needs the folder moved back. Returns how many files were moved.
+   * Plan moves of displaced recordings next to the pre-import safety copy
+   * (`<copy>-audio/{audio,album}/…`). Leave identical files in place and skip rewriting them.
    */
-  #setAsideOrphans(dest: string): number {
-    const keep = new Set(this.#files().map((f) => f.abs));
+  #displacedRecordings(
+    dest: string,
+    writes: Map<string, Uint8Array>,
+  ): { moves: AudioMove[]; referenced: number } {
+    const keep = new Set(this.#files(true).map((f) => f.abs));
+    // Missing files normally arrive in the archive. Ignore any extras the imported rows do not use.
+    for (const abs of writes.keys()) if (!keep.has(abs)) writes.delete(abs);
+    const referenced = writes.size;
     const { audioDir, albumDir } = this.paths.store;
-    let moved = 0;
+    const moves: AudioMove[] = [];
     const walk = (dir: string, base: string, label: string): void => {
       if (!existsSync(dir)) return;
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -356,30 +503,102 @@ export class BackupService {
           walk(abs, base, label);
           continue;
         }
-        if (!entry.isFile() || keep.has(abs)) continue;
-        const target = join(dest, label, relative(base, abs));
-        mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
-        try {
-          renameSync(abs, target);
-        } catch {
-          // Another filesystem (a data dir split across mounts): copy, then remove.
-          copyFileSync(abs, target);
-          rmSync(abs, { force: true });
+        if (!entry.isFile()) continue;
+        if (keep.has(abs)) {
+          // Two copies of a project can record different takes under the same track/version/take number.
+          const incoming = writes.get(abs);
+          if (incoming === undefined) continue;
+          if (readFileSync(abs).equals(incoming)) {
+            writes.delete(abs);
+            continue;
+          }
         }
-        moved++;
+        moves.push({ abs, aside: join(dest, label, relative(base, abs)) });
       }
     };
     walk(audioDir, audioDir, "audio");
     walk(albumDir, albumDir, "album");
-    // Empty track folders left behind in album/.
-    if (existsSync(albumDir)) {
-      for (const entry of readdirSync(albumDir, { withFileTypes: true })) {
-        const abs = join(albumDir, entry.name);
-        if (entry.isDirectory() && readdirSync(abs).length === 0)
-          rmSync(abs, { recursive: true, force: true });
+    return { moves, referenced };
+  }
+
+  /** Keep original works, preferences, tutor history and accounting when returning to the first lesson.
+   * New tables are preserved by default. This also leaves the learner's audio files in place. */
+  restartCourse(): string {
+    const copy = safetyCopy(this.db, this.paths.backupsDir, "pre-restart", this.opts.now());
+    const tables = dumpTables(this.db);
+    for (const table of [
+      "onboarding_state",
+      "lesson_progress",
+      "course_state",
+      "core_state",
+      "track_focus",
+      "track_gates",
+      "goals",
+      "listening_recall",
+      "listening_takes",
+      "sessions",
+      "session_telemetry",
+      "step_telemetry",
+      "step_state",
+      "step_attempts",
+      "checkpoint_attempts",
+      "exercise_results",
+      "family_state",
+      "skill_state",
+      "evidence",
+      "unlocks",
+      "terms_introduced",
+      "cando_ledger",
+      "listen_marks",
+      "streak_days",
+      "streak_weeks",
+      "rests",
+      "srs_cards",
+      "srs_revlog",
+      "srs_leeches",
+      "repair_queue",
+      "voice_state",
+      "sung_notes",
+      "drill_sessions",
+      "drill_trials",
+      "ladder_sessions",
+      "ladder_state",
+      "gym_sessions",
+      "capstone_sessions",
+      "capstone_check_history",
+      "capstone_checks",
+      "capstone_state",
+      "capstone_versions",
+      "idempotency_keys",
+    ])
+      delete tables[table];
+    // Review scheduling, paused weeks and prior voice checkpoint offers live alongside real preferences.
+    // Leaving these here carries old session days, pauses and pending recalls into the new course.
+    if (tables.settings)
+      tables.settings = tables.settings.filter(
+        ({ key }) =>
+          key !== "srs.state" &&
+          key !== "pausedWeeks" &&
+          key !== OFFERS_KEY &&
+          !String(key).startsWith(CHECKED_PAIR_PREFIX),
+      );
+    const profile = tables.learner_profile?.[0];
+    if (profile) {
+      // Until onboarding finishes, the streak calendar uses the profile's start date.
+      // An old date would backfill empty weeks immediately after a restart.
+      profile.created_at = this.opts.now().toISOString();
+      profile.onboarded_at = null;
+      if (profile.sing_tol_mode === "auto") profile.sing_tolerance_cents = 70;
+    }
+    if (tables.transcriptions) {
+      // Keep the learner's transcription works, but clear course-progress ladder passes and gym links.
+      for (const row of tables.transcriptions) {
+        row.graded_pass = 0;
+        row.gym_id = null;
       }
     }
-    return moved;
+    this.#replaceAll(this.db, tables);
+    return copy;
   }
 
   /**

@@ -49,12 +49,23 @@
 .oak-editor-root {
   min-height: 3em;
 }
+/* Studio tools from later lessons still have their tooltip. Keep the squiggle if an error overlaps. */
+.oak-wb-editor .cm-lintRange-info.oak-course-tip {
+  background-image: none;
+}
+.oak-wb-editor .cm-lintRange-info.oak-course-tip:hover {
+  text-decoration: underline dotted var(--wb-link);
+  text-underline-offset: 0.22em;
+}
 .oak-transport {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   min-height: 44px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
   padding: 4px 8px;
   border: 1px solid var(--wb-border);
   border-radius: 6px;
@@ -70,6 +81,25 @@
   height: 32px;
   border-radius: 6px;
   border: 1px solid var(--wb-border);
+  background: var(--wb-surface);
+  color: var(--wb-accent);
+}
+.oak-transport button.oak-play-text {
+  display: inline-flex;
+  width: auto;
+  min-width: 5.25rem;
+  height: 36px;
+  padding: 0 0.9rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--wb-on-accent);
+  background: var(--wb-accent);
+  border-color: var(--wb-accent);
+}
+.oak-transport button.oak-play-text[aria-pressed="true"] {
   background: var(--wb-surface);
   color: var(--wb-accent);
 }
@@ -91,14 +121,70 @@
   display: inline-flex;
   flex-wrap: wrap;
   gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+.oak-chips--grouped {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: 100%;
+  gap: 6px;
+}
+.oak-chips-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+.oak-chips-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow-x: visible;
+}
+.oak-chips-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.oak-chips-song {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--wb-border);
+  min-width: 0;
+}
+.oak-song-mix-toggle {
+  gap: 4px;
+}
+.oak-song-mix-badge {
+  color: var(--wb-accent);
+  font-weight: 600;
 }
 .oak-track-chip {
   display: inline-flex;
   border: 1px solid var(--wb-border);
   border-radius: 999px;
   overflow: hidden;
+  max-width: 100%;
+}
+.oak-chips-strip > .oak-track-chip,
+.oak-chips-actions > .oak-song-mix-toggle {
+  flex-shrink: 0;
 }
 .oak-track-chip button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   border: 0;
   background: transparent;
   padding: 2px 8px;
@@ -106,6 +192,12 @@
   min-height: 24px;
   min-width: 24px;
   color: var(--wb-text);
+  white-space: nowrap;
+}
+.oak-chip-role {
+  font-size: 10px;
+  font-weight: 500;
+  opacity: 0.72;
 }
 .oak-track-chip button + button {
   border-left: 1px solid var(--wb-border);
@@ -234,6 +326,28 @@
   background: var(--wb-surface);
   min-width: 0;
 }
+.oak-wb-views--with-keyboard .oak-roll {
+  max-height: min(42vh, 320px);
+  overflow-y: auto;
+}
+.oak-wb-views--both .oak-roll {
+  max-height: min(32vh, 240px);
+  overflow-y: auto;
+}
+[data-testid="target-roll"] .oak-roll {
+  max-height: min(19vh, 148px);
+  overflow-y: auto;
+}
+:has([data-testid="target-roll"]) .oak-wb-views .oak-roll {
+  max-height: min(30vh, 220px);
+  overflow-y: auto;
+}
+.oak-wb-views--both.oak-wb-views--with-keyboard .oak-roll {
+  max-height: min(24vh, 180px);
+}
+:has([data-testid="target-roll"]) .oak-wb-views--with-keyboard .oak-roll {
+  max-height: min(24vh, 180px);
+}
 .oak-view-head {
   display: flex;
   align-items: center;
@@ -241,6 +355,21 @@
   gap: 8px;
   min-height: 18px;
   padding: 2px 6px;
+}
+.oak-view-title {
+  margin-right: auto;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--wb-text);
+  white-space: nowrap;
+}
+.oak-roll > .oak-view-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--wb-surface);
+  flex-wrap: wrap;
+  row-gap: 2px;
 }
 .oak-staff-pager {
   margin-right: auto;
@@ -266,6 +395,191 @@
   width: 100%;
   cursor: crosshair;
 }
+.oak-roll-plot {
+  position: relative;
+  padding-bottom: 4px;
+}
+.oak-degree-stacks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.oak-degree-line {
+  position: relative;
+  height: 28px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.oak-degree-note {
+  text-align: center;
+  font:
+    700 16px / 26px ui-monospace,
+    monospace;
+  background: var(--wb-surface-2);
+  color: var(--wb-text);
+  border-radius: 3px;
+}
+.oak-degree-stacks .oak-degree-note {
+  position: absolute;
+  transform: translateY(-50%);
+  line-height: 18px;
+  box-shadow: 0 0 0 1px var(--wb-border);
+}
+.oak-degree-line > .oak-degree-gutter,
+.oak-degree-line > .oak-degree-note {
+  position: absolute;
+  top: 1px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.oak-degree-line > .oak-degree-gutter {
+  background: transparent;
+  color: var(--wb-text-2);
+  font: 500 11px / 26px var(--oak-font-sans, sans-serif);
+  text-align: center;
+}
+.oak-degree-line[data-paired] {
+  height: 42px;
+}
+.oak-degree-line[data-paired] :is(.oak-degree-gutter, .oak-degree-note) {
+  line-height: 21px;
+}
+.oak-degree-gutter > span,
+.oak-degree-syllable {
+  display: block;
+  line-height: 18px;
+}
+.oak-degree-syllable {
+  font: 500 13px / 18px var(--oak-font-sans, sans-serif);
+}
+.oak-degree-line[data-grouped] {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(144px, 100%), 1fr));
+  gap: 5px 8px;
+  height: auto;
+  margin: 0 4px 6px;
+}
+.oak-degree-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  color: var(--wb-text-2);
+  font: 600 13px / 18px var(--oak-font-sans, sans-serif);
+}
+.oak-degree-bar > .oak-degree-note {
+  min-width: 24px;
+  padding: 0 3px;
+}
+.oak-degree-bar > [aria-hidden] {
+  min-width: 36px;
+  white-space: nowrap;
+}
+.oak-degree-line [aria-current],
+.oak-degree-stacks [data-playing] {
+  background: var(--wb-accent);
+  color: var(--wb-on-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.oak-degree-line[data-muted] .oak-degree-note,
+.oak-degree-stacks[data-muted] .oak-degree-note {
+  color: var(--wb-text-2);
+}
+.oak-view-head[data-has-guide] {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+.oak-scale-toggle {
+  margin-right: auto;
+  order: -1;
+  min-height: 24px;
+}
+.oak-scale-toggle::before {
+  content: "▸";
+  display: inline-block;
+  margin-right: 4px;
+}
+.oak-scale-toggle[aria-expanded="true"]::before {
+  transform: rotate(90deg);
+}
+.oak-scale-guide,
+.oak-scale-nav,
+.oak-scale-reading,
+.oak-scale-link,
+.oak-roll .oak-scale-guide button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.oak-scale-guide {
+  flex-wrap: wrap;
+  margin: 0;
+  min-width: 0;
+  border: none;
+  gap: 4px 10px;
+  padding: 5px 8px;
+  border-top: 1px solid var(--wb-border);
+  color: var(--wb-text-2);
+  font: 13px / 1.35 var(--wb-font-ui);
+  font-variant-numeric: tabular-nums;
+}
+.oak-scale-nav {
+  font-size: 12px;
+}
+.oak-scale-reading {
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  min-width: 0;
+  gap: 2px 10px;
+}
+.oak-scale-key {
+  overflow-wrap: anywhere;
+}
+.oak-scale-link {
+  white-space: nowrap;
+  color: var(--wb-text);
+}
+.oak-scale-link code {
+  background: var(--wb-surface-2);
+  padding: 2px 5px;
+  border-radius: 4px;
+  font: 13px var(--wb-font-code);
+}
+.oak-scale-link [aria-hidden] {
+  color: var(--wb-text-2);
+}
+.oak-roll .oak-scale-guide button {
+  border: 1px solid var(--wb-border);
+  border-radius: 5px;
+  min-height: 28px;
+  min-width: 28px;
+  justify-content: center;
+  cursor: pointer;
+  background: var(--wb-surface);
+  color: var(--wb-link);
+  font: inherit;
+}
+.oak-scale-guide button:hover {
+  background: var(--wb-surface-2);
+}
+.oak-scale-guide button:focus-visible,
+.oak-scale-toggle:focus-visible {
+  outline: 2px solid var(--wb-accent);
+  outline-offset: 2px;
+}
+.oak-scale-hear {
+  padding: 0 8px;
+}
+.oak-notes-scroll {
+  max-height: min(20rem, 45vh);
+  overflow: auto;
+  scroll-padding-top: 2rem;
+}
 .oak-tooltip {
   position: absolute;
   pointer-events: none;
@@ -274,13 +588,31 @@
   font-size: 12px;
   padding: 3px 8px;
   border-radius: 4px;
-  white-space: nowrap;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: calc(100% - 8px);
+  overflow-wrap: anywhere;
   z-index: 2;
 }
 .oak-notes-table {
   width: 100%;
   border-collapse: collapse;
   font-size: 12px;
+}
+.oak-notes-table caption {
+  padding: 4px 6px;
+  text-align: left;
+  color: var(--wb-text-2);
+}
+.oak-notes-table th {
+  position: sticky;
+  top: 0;
+  background: var(--wb-surface);
+}
+.oak-notes-table button:focus-visible,
+.oak-staff-host [data-oak-events]:focus-visible {
+  outline: 2px solid var(--wb-accent);
+  outline-offset: 2px;
 }
 .oak-notes-table th,
 .oak-notes-table td {
@@ -321,11 +653,35 @@
 .oak-staff-host .oak-issue {
   fill: var(--wb-issue);
 }
+.oak-keyboard-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.oak-typing-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding: 4px 8px;
+  border: 1px solid color-mix(in srgb, var(--wb-accent) 45%, var(--wb-border));
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--wb-accent) 8%, var(--wb-surface));
+  color: var(--wb-text);
+  font-size: 12px;
+}
 .oak-keyboard {
   padding: 4px;
 }
 .oak-key {
   cursor: pointer;
+}
+.oak-key:focus-visible rect,
+.oak-key:active rect {
+  stroke: var(--wb-blue);
+  stroke-width: 3px;
 }
 .oak-feedback {
   border: 1px solid var(--wb-border);
@@ -362,13 +718,15 @@
   padding: 2px 0;
   text-align: left;
   color: var(--wb-text);
-  cursor: pointer;
   font: inherit;
+}
+button.oak-issue-row {
+  cursor: pointer;
 }
 [data-severity="error"] .oak-issue-where {
   color: var(--wb-issue);
 }
-.oak-issue-row:hover .oak-issue-where {
+button.oak-issue-row:hover .oak-issue-where {
   text-decoration: underline;
 }
 .oak-feedback-foot {
@@ -379,53 +737,26 @@
 }
 .oak-ab {
   display: inline-flex;
+  flex-wrap: wrap;
   gap: 6px;
   align-items: center;
 }
 .oak-ab-now {
-  font-weight: 600;
-  font-size: 16px;
+  display: inline-flex;
+  align-items: center;
 }
 .oak-workbench--mini .oak-transport {
   min-height: 32px;
 }
-@media (min-width: 1100px) {
-  .oak-workbench--full.oak-layout--stacked {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    grid-template-areas:
-      "editor views"
-      "transport views"
-      "toolbar views"
-      "banner views"
-      "notice views"
-      "feedback views";
-    align-items: start;
-  }
-  .oak-workbench--full.oak-layout--stacked > .oak-wb-editor {
-    grid-area: editor;
-  }
-  .oak-workbench--full.oak-layout--stacked > .oak-transport {
-    grid-area: transport;
-  }
-  .oak-workbench--full.oak-layout--stacked > .oak-wb-toolbar {
-    grid-area: toolbar;
-  }
-  .oak-workbench--full.oak-layout--stacked > .oak-banner {
-    grid-area: banner;
-  }
-  .oak-workbench--full.oak-layout--stacked > .oak-notice {
-    grid-area: notice;
-  }
-  .oak-workbench--full.oak-layout--stacked > .oak-wb-views {
-    grid-area: views;
-  }
-  .oak-workbench--full.oak-layout--stacked > .oak-feedback {
-    grid-area: feedback;
-  }
-}
 
 /* Wave 2 additions: the roll pager on long loops, the loop region and the metronome (ux §3.4, §7.10). */
+.oak-wb-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
 .oak-roll-pager {
   margin-right: auto;
   display: inline-flex;
@@ -450,6 +781,7 @@
   align-items: center;
   gap: 6px;
   height: 28px;
+  max-width: 100%;
   padding: 0 8px;
   border: 1px solid var(--wb-border);
   border-radius: 6px;
@@ -465,8 +797,17 @@
 }
 .oak-loop-step {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 3px;
+  min-width: 0;
+  max-width: 100%;
+}
+.oak-loop-buttons {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
 }
 .oak-loop-step .oak-toggle {
   margin-right: 2px;
@@ -506,6 +847,11 @@
 .oak-beats i[data-accent="1"] {
   width: 8px;
   height: 8px;
+}
+.oak-beats i[data-group="1"] {
+  margin-left: 4px;
+  width: 7px;
+  height: 7px;
 }
 .oak-ab-strip {
   display: flex;
@@ -553,6 +899,33 @@
   /* Wave 5 adds switches: the group wraps inside the transport instead of running past its edge. */
   max-width: 100%;
 }
+/* A preference can be on before the music contains a note for it to label. Keep the saved switch
+   available, but reserve the solid active border for a layer with marks in this piece. */
+.oak-lens-switch [data-pending="1"][aria-pressed="true"] {
+  border-style: dashed;
+  color: var(--wb-text-2);
+  box-shadow: none;
+}
+.oak-tab-detail {
+  font-size: 12px;
+  color: var(--wb-accent);
+}
+.oak-lead-note,
+.oak-lens-notice {
+  flex: 1 1 100%;
+  margin: 0;
+  color: var(--wb-text-2);
+  font-size: 13px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.oak-lead-note {
+  flex: none;
+  padding: 2px 6px;
+}
+.oak-lead-note code {
+  font-family: var(--wb-font-code);
+}
 .oak-lens-switch-label {
   float: left;
   padding: 0 4px 0 0;
@@ -569,11 +942,16 @@
   outline: 2px solid var(--wb-accent);
   outline-offset: 2px;
 }
+.oak-staff > .oak-view-head {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
 .oak-staff-facts {
   display: inline-flex;
   gap: 10px;
   margin-right: auto;
-  min-width: 0;
+  flex-shrink: 0;
+  max-width: 100%;
   overflow: hidden;
   font-size: 12px;
   color: var(--wb-text-2);
@@ -683,6 +1061,7 @@
 }
 .oak-circle-svg {
   display: block;
+  overflow: visible;
 }
 .oak-circle-ring {
   fill: var(--wb-surface-2);
@@ -751,6 +1130,9 @@
   font: 700 18px var(--wb-font-ui);
   fill: var(--wb-text);
 }
+.oak-circle-center.is-compact {
+  font-size: 13px;
+}
 .oak-circle-sub {
   font: 11px var(--wb-font-ui);
   fill: var(--wb-text-2);
@@ -786,24 +1168,126 @@
   white-space: nowrap;
   border: 0;
 }
-/* In the two-column Workbench the panels fill the editor's column under the transport (the views keep theirs). */
-@media (min-width: 1100px) {
-  .oak-workbench--full.oak-layout--stacked {
-    grid-template-areas:
-      "editor views"
-      "transport views"
-      "toolbar views"
-      "banner views"
-      "notice views"
-      "feedback views"
-      "panels views";
-  }
-  .oak-workbench--full.oak-layout--stacked > .oak-wb-panels {
-    grid-area: panels;
-  }
+/* Two-column Workbench (container width >= 860 px): transport & toolbar full-width above, editor left, views right, panels full-width below. */
+.oak-workbench--full:not(.oak-workbench--no-views).oak-workbench--wide:is(
+  .oak-layout--stacked,
+  .oak-layout--tabs
+) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-areas:
+    "transport transport"
+    "ab ab"
+    "toolbar toolbar"
+    "editor views"
+    "banner views"
+    "notice views"
+    "feedback views"
+    "panels panels";
+  align-items: start;
+}
+.oak-workbench--full:not(.oak-workbench--no-views).oak-workbench--wide:is(
+    .oak-layout--stacked,
+    .oak-layout--tabs
+  )
+  > .oak-wb-editor {
+  grid-area: editor;
+}
+.oak-workbench--full:not(.oak-workbench--no-views).oak-workbench--wide:is(
+    .oak-layout--stacked,
+    .oak-layout--tabs
+  )
+  > .oak-transport {
+  grid-area: transport;
+}
+.oak-workbench--full:not(.oak-workbench--no-views).oak-workbench--wide:is(
+    .oak-layout--stacked,
+    .oak-layout--tabs
+  )
+  > .oak-ab-strip {
+  grid-area: ab;
+}
+.oak-workbench--full:not(.oak-workbench--no-views).oak-workbench--wide:is(
+    .oak-layout--stacked,
+    .oak-layout--tabs
+  )
+  > .oak-wb-toolbar {
+  grid-area: toolbar;
+}
+.oak-workbench--full:not(.oak-workbench--no-views).oak-workbench--wide:is(
+    .oak-layout--stacked,
+    .oak-layout--tabs
+  )
+  > .oak-banner {
+  grid-area: banner;
+}
+.oak-workbench--full:not(.oak-workbench--no-views).oak-workbench--wide:is(
+    .oak-layout--stacked,
+    .oak-layout--tabs
+  )
+  > .oak-notice {
+  grid-area: notice;
+}
+.oak-workbench--full:not(.oak-workbench--no-views).oak-workbench--wide:is(
+    .oak-layout--stacked,
+    .oak-layout--tabs
+  )
+  > .oak-wb-views {
+  grid-area: views;
+}
+.oak-workbench--full:not(.oak-workbench--no-views).oak-workbench--wide:is(
+    .oak-layout--stacked,
+    .oak-layout--tabs
+  )
+  > .oak-feedback {
+  grid-area: feedback;
+}
+.oak-workbench--full:not(.oak-workbench--no-views).oak-workbench--wide:is(
+    .oak-layout--stacked,
+    .oak-layout--tabs
+  )
+  > .oak-wb-panels {
+  grid-area: panels;
 }
 .oak-circle {
   min-width: 0;
+}
+/* The first circle lesson puts the clock beside the roll so it stays visible during Play.
+   When the roll needs its own row, keep the caption beside the clock where it fits. */
+.oak-wb-views.oak-circle-guide {
+  container-type: inline-size;
+  flex-flow: row wrap;
+  align-items: flex-start;
+}
+.oak-circle-guide > * {
+  flex: 1 1 350px;
+  min-width: 0;
+}
+.oak-circle-guide > .oak-circle {
+  flex: 0 1 276px;
+  margin-inline: auto;
+}
+.oak-circle-guide .oak-circle-minor {
+  font-size: 13px;
+  font-weight: 600;
+}
+@container (350px <= width < 634px) {
+  .oak-circle-guide > .oak-circle {
+    flex-basis: 100%;
+    display: grid;
+    grid-template-columns: minmax(0, 248px) minmax(120px, 1fr);
+    gap: 0 12px;
+  }
+  .oak-circle-guide .oak-circle-box {
+    grid-area: 1 / 1 / 3;
+  }
+  .oak-circle-guide .oak-circle-svg {
+    width: 100%;
+    height: auto;
+  }
+  .oak-circle-guide .oak-wb-panel-title {
+    align-self: end;
+  }
 }
 /* Degree colours on staff noteheads (staff-colour.ts): the palette of app/src/ui/theme/palette.ts. */
 [data-oak-deg] {
@@ -878,7 +1362,8 @@
   border-top: 1px solid var(--wb-border);
   background: var(--wb-surface);
   overflow: hidden;
-  font-family: var(--wb-font-code);
+  font-family: var(--wb-font-ui);
+  font-variant-numeric: tabular-nums;
   font-size: 11px;
 }
 .oak-chord-band-gutter {
@@ -897,6 +1382,7 @@
   position: absolute;
   top: 3px;
   bottom: 3px;
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -914,6 +1400,7 @@
 }
 .oak-chord-symbol {
   font-weight: 700;
+  letter-spacing: 0.01em;
 }
 .oak-chord-rn {
   opacity: 0.85;
@@ -929,8 +1416,38 @@
 .oak-chord-region--fn .oak-chord-fn {
   opacity: 1;
 }
+.oak-chord-region[data-fit="rn"] {
+  gap: 4px;
+  padding-inline: 3px;
+}
+.oak-chord-region[data-fit="rn-compact"] {
+  gap: 4px;
+  padding-inline: 3px;
+  font-size: 9px;
+  letter-spacing: 0;
+}
+.oak-chord-region[data-fit="numeral"],
+.oak-chord-region[data-fit="symbol"] {
+  justify-content: safe center;
+  padding-inline: 1px;
+}
+.oak-chord-region[data-fit="numeral-compact"] {
+  justify-content: safe center;
+  padding-inline: 1px;
+  font-size: 9px;
+  letter-spacing: 0;
+}
+.oak-chord-region[data-fit="compact"] {
+  justify-content: safe center;
+  padding: 0 1px;
+  font-size: 9px;
+  letter-spacing: 0;
+}
+.oak-chord-region[data-fit="numeral"] > :not(.oak-chord-rn),
+.oak-chord-region[data-fit="numeral-compact"] > :not(.oak-chord-rn),
 .oak-chord-region[data-fit="symbol"] .oak-chord-rn,
 .oak-chord-region[data-fit="symbol"] .oak-chord-fn,
+.oak-chord-region[data-fit="compact"] > :not(.oak-chord-symbol),
 .oak-chord-region[data-fit="none"] > * {
   display: none;
 }
@@ -1019,6 +1536,33 @@ ul.oak-chord-band {
   overflow: hidden;
   text-overflow: clip;
 }
+.oak-staff-ribbon {
+  min-width: 0;
+  max-width: 100%;
+}
+.oak-staff-ribbon .oak-ribbon-wrap {
+  overflow: visible;
+}
+.oak-staff-ribbon .oak-ribbon {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  height: auto;
+  min-width: 100%;
+  max-width: 100%;
+  margin-bottom: 4px;
+}
+.oak-staff-ribbon .oak-ribbon-section {
+  position: static;
+  min-width: max-content;
+  max-width: 100%;
+  height: 22px;
+  flex: 0 1 auto;
+}
+.oak-staff-ribbon .oak-ribbon-text {
+  text-overflow: ellipsis;
+}
 .oak-ribbon-loop {
   margin-left: auto;
   color: var(--wb-text-2);
@@ -1043,8 +1587,7 @@ ul.oak-chord-band {
 .oak-form-curve {
   display: block;
   width: 100%;
-  max-width: 420px;
-  height: auto;
+  height: 64px;
   margin: 4px 0;
 }
 .oak-form-band {
@@ -1126,10 +1669,14 @@ ul.oak-chord-band {
 .oak-scope-idle {
   position: absolute;
   inset: 0;
+  z-index: 1;
   display: flex;
   align-items: center;
   justify-content: center;
   margin: 0;
+  background: var(--wb-surface);
+  border: 1px solid var(--wb-border);
+  border-radius: 4px;
   color: var(--wb-text-2);
   pointer-events: none;
 }
@@ -1214,6 +1761,35 @@ ul.oak-chord-band {
   color: var(--wb-text);
   font: 14px var(--wb-font-ui);
   max-width: 560px;
+  container-type: inline-size;
+}
+.oak-chart-host .oak-chart-bar {
+  --oak-chart-bar-pl: 4px;
+  --oak-chart-bar-pr: 6px;
+}
+.oak-chart-host .oak-chart-bar[data-chords] .oak-chart-chord {
+  font-size: 0.84em;
+  letter-spacing: -0.02em;
+}
+@container (width < 480px) {
+  .oak-chart-host .oak-chart-bar {
+    --oak-chart-bar-pl: 3px;
+    --oak-chart-bar-pr: 5px;
+  }
+  .oak-chart-host .oak-chart-bar[data-chords] .oak-chart-chord {
+    font-size: 0.75em;
+    letter-spacing: -0.02em;
+  }
+}
+@container (width < 440px) {
+  .oak-chart-host .oak-chart-bar {
+    --oak-chart-bar-pl: 2px;
+    --oak-chart-bar-pr: 4px;
+  }
+  .oak-chart-host .oak-chart-bar[data-chords] .oak-chart-chord {
+    font-size: 0.72em;
+    letter-spacing: -0.02em;
+  }
 }
 .oak-chart-host .oak-chart-bar.oak-active {
   background: color-mix(in srgb, var(--wb-accent) 14%, var(--wb-surface));
@@ -1307,9 +1883,16 @@ ol.oak-keyribbon {
 .oak-chord-region--fn.oak-chord-region--quiet .oak-chord-symbol {
   color: inherit;
 }
+.oak-chord-region[data-fit="rn-compact"] .oak-chord-symbol,
+.oak-chord-region[data-fit="compact"] .oak-chord-symbol {
+  letter-spacing: 0;
+}
 .oak-chord-region[data-fit="rn"] .oak-chord-arrow,
 .oak-chord-region[data-fit="rn"] .oak-chord-lent,
 .oak-chord-region[data-fit="rn"] .oak-chord-fn,
+.oak-chord-region[data-fit="rn-compact"] .oak-chord-arrow,
+.oak-chord-region[data-fit="rn-compact"] .oak-chord-lent,
+.oak-chord-region[data-fit="rn-compact"] .oak-chord-fn,
 .oak-chord-region[data-fit="symbol"] .oak-chord-arrow,
 .oak-chord-region[data-fit="symbol"] .oak-chord-lent {
   display: none;
@@ -1391,6 +1974,19 @@ ol.oak-keyribbon {
 /* A fact over the roll gives way before it pushes out of the view: it shortens with an ellipsis. */
 .oak-view-head > .oak-roll-fact {
   flex-shrink: 1;
+}
+/* Compound/odd meter cues wrap instead of clipping mid-phrase. */
+.oak-view-head > .oak-roll-fact--wrap {
+  flex-shrink: 1;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  line-height: 1.3;
+}
+/* Read-only lesson code snippets wrap long lines cleanly instead of cutting off mid-token. */
+[data-testid="stimulus-code"] pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 /* --- Wave 7: the advanced tracks' strips (clave, pulse lanes, density), the jazz row, register bands --------- */
@@ -1479,6 +2075,13 @@ ul.oak-jazz-cells {
   font-size: 10px;
   white-space: nowrap;
 }
+.oak-density-text--stacked {
+  display: flex;
+  flex-direction: column;
+  padding: 1px 2px;
+  font-size: 9px;
+  line-height: 1.15;
+}
 .oak-jazz-row {
   position: relative;
   max-width: 100%;
@@ -1491,21 +2094,38 @@ ul.oak-two-fives {
 .oak-two-five {
   position: absolute;
   top: 2px;
-  height: 14px;
-  padding: 0 4px;
-  border: 1px solid var(--wb-text-2);
-  border-top: none;
+  height: 15px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  padding: 0 4px 1px;
+  background: var(--wb-surface);
+  border-width: 0 1px 1px;
+  border-style: none solid solid;
+  border-color: var(--wb-text-2);
   border-radius: 0 0 4px 4px;
   color: var(--wb-text);
   font-family: var(--wb-font-code);
   font-size: 10px;
-  line-height: 12px;
+  line-height: 1;
   white-space: nowrap;
+  overflow: hidden;
+}
+.oak-two-five-label {
+  position: relative;
+  z-index: 1;
+  min-width: 0;
+  background: var(--wb-surface);
+  padding: 0 2px;
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.oak-two-five--compact {
+  padding: 0 1px 1px;
+  font-size: 9px;
+}
 .oak-two-five[data-resolves="0"] {
-  border-style: dashed;
+  border-style: none dashed dashed;
   color: var(--wb-text-2);
 }
 ul.oak-jazz-cells {
@@ -1515,6 +2135,7 @@ ul.oak-jazz-cells {
   position: absolute;
   top: 1px;
   height: 16px;
+  box-sizing: border-box;
   padding: 0 4px;
   color: var(--wb-text-2);
   font-family: var(--wb-font-code);
@@ -1523,6 +2144,10 @@ ul.oak-jazz-cells {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.oak-jazz-cell--compact {
+  padding: 0 1px;
+  font-size: 9px;
 }
 .oak-jazz-cell--sub {
   color: var(--wb-issue);
@@ -1606,4 +2231,22 @@ ul.oak-jazz-cells {
 }
 .oak-track-facts span {
   white-space: nowrap;
+}
+
+/* Keep room to type the next few parts when a composition begins with a tempo alone. */
+[data-composition] .oak-wb-editor .cm-content,
+[data-composition] .oak-wb-editor .cm-gutter {
+  min-height: clamp(9rem, 19vh, 14rem);
+}
+
+/* A first arrangement can wrap to twice as many lines beside Versions.
+ * Keep the playback controls near the notes, including on laptop screens.
+ * CodeMirror scrolls the active line into view when a selection changes. */
+:is([data-studio-stage="notes"], [data-studio-stage="layers"]) .oak-wb-editor .cm-scroller {
+  max-height: clamp(9rem, 100dvh - 31rem, 30rem);
+}
+
+/* Keep the Roll / Staff view visible above the fold beside the code editor on /transcribe/<projectId>. */
+[data-testid="transcribe-project"] .oak-wb-editor .cm-scroller {
+  max-height: clamp(7rem, 24dvh, 13rem);
 }

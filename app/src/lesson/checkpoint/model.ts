@@ -5,19 +5,23 @@
 import type {
   Answer,
   AttemptResponse,
-  CheckpointItemSpec,
+  CheckpointAttemptStart,
   CheckpointOutcome,
+  CheckpointStatus,
   Exercise,
   FamilyDef,
   GradeResult,
   KeySpec,
+  SingEx,
   Trial,
 } from "@oak/api";
 import type { TrialResponse } from "@oak/drills";
-import { CHECKPOINT } from "@oak/srs";
+import { CHECKPOINT, scoreCheckpoint } from "@oak/srs";
 import type { AnswerSpec, SungSummary } from "../../answers/types.ts";
 import { surfaceOf } from "../../drills/model.ts";
+import type { MineNote } from "../../drills/plans.ts";
 import { staffAnswer } from "../../drills/staff.ts";
+import { formAnswer, formModeOf } from "../../drills/wave5.ts";
 import { clickCellAnswer, clickCellsOf, padAnswer } from "../../drills/wave6.ts";
 import { sungPerformance } from "../grading.ts";
 
@@ -27,49 +31,32 @@ export interface ItemRecord {
   skipped: boolean;
   response: AttemptResponse;
   result: GradeResult | null;
+  /** Local review only. Never replay a different interpretation of the saved text. */
+  played?: MineNote[];
+  /** Preserve the original timing judgement through a reload. Never sent to hand-in. */
+  tapReview?: { summary: string; advice: string; inTime?: boolean };
 }
 
 export type LocalScore = Pick<CheckpointOutcome, "score" | "passed" | "softPassOffered" | "perSkill">;
 
-/** The server's scoring (server/src/services/gates.ts `scoreCheckpoint`), to offer "Continue anyway" first. */
-export function scoreLocal(
-  items: readonly CheckpointItemSpec[],
-  records: ReadonlyMap<number, Pick<ItemRecord, "score" | "skipped">>,
-  attemptNo: number,
-): LocalScore {
-  const bySkill = new Map<string, { role: CheckpointItemSpec["role"]; sum: number; n: number }>();
-  let gSum = 0;
-  let gN = 0;
-  for (const item of items) {
-    const r = records.get(item.idx);
-    // A level-setting item never answered is handed in as skipped (Quiet mode sets sung items aside): left out.
-    if ((r === undefined || r.skipped) && item.role === "level-setting") continue;
-    const score = r === undefined || r.skipped ? 0 : Math.max(0, Math.min(1, r.score));
-    const agg = bySkill.get(item.skillId) ?? { role: item.role, sum: 0, n: 0 };
-    agg.sum += score;
-    agg.n += 1;
-    bySkill.set(item.skillId, agg);
-    if (item.role === "gating") {
-      gSum += score;
-      gN += 1;
-    }
-  }
-  const perSkill = [...bySkill.entries()].map(([skillId, a]) => {
-    const mean = a.n === 0 ? 0 : a.sum / a.n;
-    return {
-      skillId: skillId as CheckpointItemSpec["skillId"],
-      role: a.role,
-      mean,
-      items: a.n,
-      ok: mean >= CHECKPOINT.perSkillPass,
-    };
-  });
-  const score = gN === 0 ? 1 : gSum / gN;
-  const passed = score >= CHECKPOINT.pass && perSkill.every((p) => p.role !== "gating" || p.ok);
-  const softPassOffered =
-    !passed &&
-    (attemptNo >= CHECKPOINT.softPassAlwaysFromAttempt || (attemptNo >= 2 && score >= CHECKPOINT.softPass));
-  return { score, passed, softPassOffered, perSkill };
+/** Same calculation as hand-in, including a partial answer and the soft-pass threshold. */
+export const scoreLocal = scoreCheckpoint;
+
+/** The offer depends on the mark on this attempt. Yesterday’s score cannot guarantee it. */
+export function retakeAdvice(s: Pick<CheckpointStatus, "status" | "attempts"> | null): string | null {
+  if (s?.status !== "failed" || s.attempts < 1) return null;
+  return s.attempts + 1 >= CHECKPOINT.softPassAlwaysFromAttempt
+    ? "If you miss the pass mark, you can choose “Continue anyway” at any score."
+    : `If you miss the pass mark, you can choose “Continue anyway” with ${Math.round(CHECKPOINT.softPass * 100)}% or more on this retake.`;
+}
+
+/** Never round a close miss up to the mark the learner needed to reach. */
+export function checkpointPercent(score: number): string {
+  const rounded = Math.round(score * 100);
+  const close = [CHECKPOINT.perSkillPass, CHECKPOINT.softPass, CHECKPOINT.pass, 1].some(
+    (target) => rounded === Math.round(target * 100) && score < target - 1e-9,
+  );
+  return `${close ? "just under " : ""}${rounded}%`;
 }
 
 const label = (s: string) => s.replace(/^deg\./, "").replace(/-/g, " ");
@@ -85,16 +72,15 @@ export function familyAnswerSpec(
   /** The family, for the surfaces this table leaves to the drill runner's (code, contours, choices by label). */
   def?: FamilyDef,
 ): AnswerSpec | null {
-  // Chromatic degrees (U17.CP, `fam.deg.fet-chromatic`): the drill runner's pad, one key per pitch with the
-  // usual spelling (♯4, ♭6), never the category IDs ("deg.s4").
-  if (def?.id === "fam.deg.fet-chromatic") {
-    const s = surfaceOf(trial as Trial<unknown>, def);
-    if (s.kind === "widget") return s.spec;
+  // Real draws use the same level, spelling, chord choices and keyboard as Practice.
+  // A family-wide list can offer untaught answers and omit the ones in this particular draw.
+  if (def) {
+    const surface = surfaceOf(trial as Trial<unknown>, def);
+    if (surface.kind === "widget") return surface.spec;
+    // The polyrhythm family starts with choices, then moves to playing both pulses at once.
+    if (surface.kind === "tap") return { ui: "tap" };
   }
-  const own = ownSpec(answer, trial, categories);
-  if (own || !def) return own;
-  const s = surfaceOf(trial as Trial<unknown>, def);
-  return s.kind === "widget" ? s.spec : null;
+  return ownSpec(answer, trial, categories);
 }
 
 /** A checkpoint is played and graded in its Make's key and tempo, else these. */
@@ -114,6 +100,8 @@ export function authoredTitle(ex: Exercise, skill: string | null = null): string
   if (ex.kind === "code-modify" || ex.kind === "error-hunt") return "Change the code";
   if (ex.kind === "code-make" || ex.kind === "compose-brief") return "Write it in code";
   if (ex.kind === "staff-read") return "Read it";
+  if ("stimulus" in ex && ex.stimulus?.src === "code" && ex.stimulus.showStaff)
+    return skill ? `${skill} on the staff` : "Read the staff";
   if ("stimulus" in ex && ex.stimulus) return skill ? `${skill}, by ear` : "Listen and answer";
   return skill ?? "Answer this one";
 }
@@ -150,6 +138,20 @@ export function trialTapLanes(
 /** A family item answered by singing (contracts §7.6: level-setting, skipped in Quiet mode). */
 export function isSungTrial(trial: Pick<Trial, "params">): boolean {
   return (trial.params as Record<string, unknown>).mode === "sing";
+}
+
+export function sungPrompt(mode: SingEx["mode"], prompt?: unknown): string {
+  if (typeof prompt === "string" && prompt.trim()) return prompt;
+  if (mode === "pitch") return "Match the note you hear.";
+  if (mode === "bassline") return "Listen for the bass line and sing it back.";
+  if (mode === "echo") return "Listen, then sing it back.";
+  if (mode === "sight") return "Read it, then sing it.";
+  return "Sing the notes shown, after the chords that set home.";
+}
+
+/** Sight readers follow the score unaided, then compare their trace with the tune. */
+export function sungTrace(mode: SingEx["mode"]): SingEx["showTrace"] {
+  return mode === "sight" ? "after" : "live";
 }
 
 /** The sung targets a family trial carries (seconds from the response window), as MIDI. */
@@ -201,7 +203,19 @@ function ownSpec(
     case "number":
       return { ui: "number" };
     case "text":
-      return { ui: "text", normalize: (typeof p.textKind === "string" ? p.textKind : "free") as never };
+      return {
+        ui: "text",
+        normalize:
+          p.textKind === "pc"
+            ? "note"
+            : p.textKind === "note" ||
+                p.textKind === "chord" ||
+                p.textKind === "rn" ||
+                p.textKind === "interval" ||
+                p.textKind === "key"
+              ? p.textKind
+              : "free",
+      };
     case "grid": {
       // Wave 6: 6 steps for a bar of 6/8, 24 for sixteenth-note triplets (content-kit `grid.steps`).
       const stepsPerBar = (typeof p.stepsPerBar === "number" ? p.stepsPerBar : 8) as 6 | 8 | 12 | 16 | 24;
@@ -223,6 +237,12 @@ function ownSpec(
  */
 export function drillAnswer(a: Answer, expected?: Answer, trial?: Trial<unknown>): Answer {
   if (!trial) return a;
+  if (a.sections) {
+    // The form strip records section letters, including free relabellings.
+    // The drill still grades its form ID ("verse-chorus" for ABAB).
+    const mode = formModeOf(trial);
+    if (mode) return formAnswer(mode, a.sections);
+  }
   if (a.choice && clickCellsOf(trial))
     return { ...a, ...clickCellAnswer(a.choice.map((c) => String(c).replace(/^c(?=\d+$)/, ""))) };
   if (trial.family === "fam.deg.fet-chromatic" && a.degrees && expected?.degrees)
@@ -273,12 +293,16 @@ export function skillLine(p: LocalScore["perSkill"][number]): {
   tone: "ok" | "look" | "level";
   text: string;
 } {
-  const pct = Math.round(p.mean * 100);
+  const pct = checkpointPercent(p.mean);
   if (p.role === "level-setting")
-    return { tone: "level", text: `${pct}%: sets your practice level; it never holds you back` };
+    return { tone: "level", text: `${pct} · sets your practice level and never holds you back` };
+  if (p.shared) {
+    const detail = p.shared === p.items ? "shared score" : `${p.shared} of ${p.items} marks shared`;
+    return { tone: p.ok ? "ok" : "look", text: `${pct} · ${detail}` };
+  }
   return p.ok
-    ? { tone: "ok", text: `${pct}%: solid` }
-    : { tone: "look", text: `${pct}%: worth another look` };
+    ? { tone: "ok", text: `${pct} · solid` }
+    : { tone: "look", text: `${pct} · worth another look` };
 }
 
 /** The line under "All N items answered" when sung items were set aside (Quiet mode, contracts §8.5). */
@@ -302,19 +326,23 @@ export function openedText(ids: readonly string[], titles: ReadonlyMap<string, s
 }
 
 /** The headline of the result screen (calm in every case; "not yet" is never "failed"). */
-export function resultCopy(o: Pick<CheckpointOutcome, "passed" | "softPass">): {
+export function resultCopy(o: Pick<CheckpointOutcome, "passed" | "softPass"> & { cpId?: string }): {
   title: string;
   body: string;
 } {
+  const onward =
+    o.cpId === "U17.CP"
+      ? "You’ve finished the last core checkpoint."
+      : "The next lessons are open in course order.";
   if (o.passed)
     return {
       title: "Checkpoint passed",
-      body: "The next lessons are open. Everything you showed here counts.",
+      body: onward,
     };
   if (o.softPass)
     return {
       title: "On you go",
-      body: "The next lessons are open. A few skills are worth another look: they come back in your warm-ups and in the next checkpoint.",
+      body: `${onward} Use the scores below to choose what to practise.`,
     };
   return {
     title: "Not yet",
@@ -371,48 +399,119 @@ export function tracksOpenedCopy(
   return { title, body, authored };
 }
 
-const KEY = (cpId: string, attemptNo: number) => `oak.checkpoint.${cpId}.${attemptNo}`;
+type AttemptRef = Pick<CheckpointAttemptStart, "cpId" | "attemptNo" | "startedAt">;
+const recordKey = (a: AttemptRef) => `oak.checkpoint.${a.cpId}.${a.attemptNo}`;
 
-/** Answers given so far, kept in this browser so a reload resumes the attempt (the server holds the items). */
-export function loadRecords(cpId: string, attemptNo: number): ItemRecord[] {
+/** The server can give a new draw the same number after a few days. Keep the start alongside its answers. */
+function saved(a: AttemptRef): {
+  startedAt?: string;
+  records: ItemRecord[];
+  makeSketchId?: string;
+  drafts?: Record<number, string>;
+} {
+  const raw = globalThis.localStorage?.getItem(recordKey(a));
+  const value = raw ? (JSON.parse(raw) as unknown) : [];
+  if (Array.isArray(value)) return { records: value };
+  if (
+    value &&
+    typeof value === "object" &&
+    "startedAt" in value &&
+    typeof value.startedAt === "string" &&
+    "records" in value &&
+    Array.isArray(value.records)
+  )
+    return {
+      startedAt: value.startedAt,
+      records: value.records,
+      ...("drafts" in value &&
+      value.drafts &&
+      typeof value.drafts === "object" &&
+      !Array.isArray(value.drafts)
+        ? {
+            drafts: Object.fromEntries(
+              Object.entries(value.drafts).filter(
+                ([id, code]) => /^\d+$/.test(id) && typeof code === "string",
+              ),
+            ),
+          }
+        : {}),
+      ...("makeSketchId" in value && typeof value.makeSketchId === "string"
+        ? { makeSketchId: value.makeSketchId }
+        : {}),
+    };
+  return { records: [] };
+}
+
+/** An unchecked edit has no score. Reopening it must never change the last answer sent for grading. */
+export function loadCodeDrafts(a: CheckpointAttemptStart): Record<number, string> {
   try {
-    const raw = globalThis.localStorage?.getItem(KEY(cpId, attemptNo));
-    const v = raw ? (JSON.parse(raw) as unknown) : [];
-    return Array.isArray(v) ? (v as ItemRecord[]) : [];
+    const data = saved(a);
+    if (data.startedAt !== a.startedAt || !data.drafts) return {};
+    return Object.fromEntries(
+      a.items.flatMap(({ idx }) => {
+        const code = data.drafts?.[idx];
+        return code === undefined ? [] : [[idx, code]];
+      }),
+    );
+  } catch {
+    return {};
+  }
+}
+
+export function loadRecords(a: CheckpointAttemptStart): ItemRecord[] {
+  try {
+    const { startedAt, records } = saved(a);
+    // Only an unfinished pre-snapshot checkpoint can have the old, undated array.
+    const legacy =
+      !startedAt && a.items.some(({ source }) => source.kind === "family" && !source.openCategories);
+    if (!legacy && startedAt !== a.startedAt) return [];
+    return records.filter((r) => r?.response && a.items.some((it) => it.idx === r.idx));
   } catch {
     return [];
   }
 }
-export function saveRecords(cpId: string, attemptNo: number, records: readonly ItemRecord[]): void {
+/** A checkpoint Make is already in Studio at review. Keep its link through a reload before hand-in. */
+export function savedMake(a: AttemptRef): string | null {
   try {
-    globalThis.localStorage?.setItem(KEY(cpId, attemptNo), JSON.stringify(records));
+    const data = saved(a);
+    return data.startedAt === a.startedAt ? (data.makeSketchId ?? null) : null;
+  } catch {
+    return null;
+  }
+}
+export function saveRecords(
+  a: AttemptRef,
+  records: readonly ItemRecord[],
+  makeSketchId: string | null = null,
+  drafts: Readonly<Record<number, string>> = {},
+): void {
+  try {
+    const { startedAt } = saved(a);
+    // A tab with an abandoned attempt may still be open.
+    if (startedAt && Date.parse(startedAt) > Date.parse(a.startedAt)) return;
+    globalThis.localStorage?.setItem(
+      recordKey(a),
+      JSON.stringify({ startedAt: a.startedAt, records, makeSketchId, drafts }),
+    );
   } catch {
     // Storage unavailable: the attempt still works, it just cannot resume after a reload.
   }
 }
-/**
- * Whether this browser holds saved answers of any attempt at `cpId`. The server knows an attempt is pending, but
- * its answers live here only: a pending attempt with none here starts again from item 1, and the intro says so.
- */
-export function hasSavedRecords(cpId: string): boolean {
+/** The intro only promises a resume when this browser holds answers for the pending attempt. */
+export function hasSavedRecords(a: AttemptRef): boolean {
   try {
-    const store = globalThis.localStorage;
-    if (!store) return false;
-    const prefix = `oak.checkpoint.${cpId}.`;
-    for (let i = 0; i < store.length; i++) {
-      const k = store.key(i);
-      if (!k?.startsWith(prefix)) continue;
-      const v = JSON.parse(store.getItem(k) ?? "[]") as unknown;
-      if (Array.isArray(v) && v.length > 0) return true;
-    }
-    return false;
+    const { startedAt, records, drafts } = saved(a);
+    return (
+      (!startedAt || startedAt === a.startedAt) &&
+      (records.length > 0 || Object.keys(drafts ?? {}).length > 0)
+    );
   } catch {
     return false;
   }
 }
-export function clearRecords(cpId: string, attemptNo: number): void {
+export function clearRecords(a: AttemptRef): void {
   try {
-    globalThis.localStorage?.removeItem(KEY(cpId, attemptNo));
+    if (saved(a).startedAt === a.startedAt) globalThis.localStorage?.removeItem(recordKey(a));
   } catch {
     // ignore
   }
@@ -430,7 +529,8 @@ export function progressLine(records: readonly Pick<ItemRecord, "skipped">[], to
 
 /** The checkpoint's state as a word on the intro's chip (never the raw status ID). */
 export function statusWord(status: string | null | undefined): string {
-  if (status === "passed" || status === "soft-passed") return "Passed";
+  if (status === "passed") return "Passed";
+  if (status === "soft-passed") return "Continued with practice";
   if (status === "failed") return "Not yet";
   if (status === "open") return "Ready";
   return "Locked";
@@ -438,9 +538,14 @@ export function statusWord(status: string | null | undefined): string {
 
 export function reviewTitle(records: readonly Pick<ItemRecord, "skipped">[], total: number): string {
   const skipped = records.filter((r) => r.skipped).length;
-  if (skipped === 0) return `All ${total} items answered`;
   const answered = records.length - skipped;
-  return `${answered} of ${total} items answered, ${skipped} skipped`;
+  if (answered === total) return total === 1 ? "1 item answered" : `All ${total} items answered`;
+  const open = total - records.length;
+  return [
+    `${answered} of ${total} ${total === 1 ? "item" : "items"} answered`,
+    ...(skipped ? [`${skipped} skipped`] : []),
+    ...(open > 0 ? [`${open} not answered`] : []),
+  ].join(", ");
 }
 
 // --- Try again before hand-in (docs/design/retry.md §3.2, contracts §7.6) -------------------------------------

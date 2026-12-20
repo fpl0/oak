@@ -2,7 +2,16 @@
 // (A/B from rung 2, ghost notes from rung 3), and the mapping of a redacted `GradeView` onto the views
 // (issue rings on events, editor marks on code ranges, row text "Bar 2, beat 3"). The server owns the
 // rung itself (`steps.hint`); this is only the UI's mirror of it. Pure.
-import type { CodeRange, GradeView, Hint, HintLadder, HintRung, IssueView, NEvent } from "@oak/content-kit";
+import type {
+  CodeRange,
+  Diagnostic,
+  GradeView,
+  Hint,
+  HintLadder,
+  HintRung,
+  IssueView,
+  NEvent,
+} from "@oak/content-kit";
 import { RUNG_RULES } from "@oak/content-kit";
 import type { IssueMark } from "./highlight-bus.ts";
 
@@ -77,38 +86,117 @@ export function plainBeats(text: string): string {
 }
 
 /** "Bar 2, beat 3" (rung 0 always says where); "" for a finding with no place in the music. */
-export function whereText(issue: Pick<IssueView, "where">): string {
+export function whereText(issue: Pick<IssueView, "where" | "what">): string {
   const w = issue.where;
   const parts: string[] = [];
   if (w.track) parts.push(w.track);
-  if (w.bar !== undefined) parts.push(`Bar ${w.bar}`);
+  if (w.bar !== undefined) parts.push(w.bar === 0 ? "Pickup" : `Bar ${w.bar}`);
   if (w.beatLabel) parts.push(plainBeats(`beat ${w.beatLabel}`));
   else if (w.beat !== undefined) parts.push(`beat ${w.beat}`);
-  if (w.rule) parts.push(w.rule);
+  // A rendered rule already names the musical task. Only a diagnostic
+  // with no further description ever needs its internal identifier.
+  if (w.rule && !issue.what) parts.push(w.rule);
   // Never "Somewhere in the piece": it told the learner nothing, and the finding's own words follow.
   return parts.join(", ");
 }
 
+/** Only called when the hint rung has already made the kind of issue available. */
+export function hitDescription(id: string | undefined): string | undefined {
+  if (id === "rhythm.missing") return "A hit is missing here.";
+  if (id === "rhythm.extra") return "There’s an extra hit here.";
+  return undefined;
+}
+
+/** Use only the counts and locations visible at this rung. A moved hit makes
+ * two marks, but neither position should be identified as the answer here. */
+function hitSummary(view: GradeView): string | null {
+  const { missing, extra, wrong } = view.counts;
+  const hits = view.issues.filter(
+    (i) => i.dim === "rhythm" && (i.severity === "error" || i.severity === "warn"),
+  );
+  if (!hits.length || wrong || hits.length !== missing + extra) return null;
+  const first = hits[0]?.where;
+  if (!first) return null;
+  const bar =
+    first.bar !== undefined && hits.every((i) => i.where.bar === first.bar)
+      ? first.bar === 0
+        ? "the pickup"
+        : `bar ${first.bar}`
+      : null;
+  const place = bar ? ` in ${bar}` : "";
+  const track =
+    first.track &&
+    first.track !== "main" &&
+    !first.track.startsWith("$") &&
+    hits.every((i) => i.where.track === first.track)
+      ? first.track
+      : null;
+  if (missing === 1 && extra === 1 && bar) {
+    const second = hits[1]?.where;
+    if (first.beatLabel && first.beatLabel === second?.beatLabel && first.beat === second.beat)
+      return `Compare the sounds on ${plainBeats(`beat ${first.beatLabel}`)}${place}.`;
+    if (first.beat !== second?.beat) {
+      const timing = `Check the timing${track ? ` of the ${track} part` : ""}${place}.`;
+      const [beat, offbeat] = [first.beatLabel, second?.beatLabel].sort();
+      return beat && /^\d+$/.test(beat) && offbeat === `${beat}&`
+        ? `${timing} ${offbeat} falls halfway through beat ${beat}.`
+        : timing;
+    }
+  }
+  return `Check ${hits.length === 1 ? "one hit" : "the marked hits"}${track ? ` in the ${track} part` : ""}${place}.`;
+}
+
+/** Keep the spelling advice independent of the expected letter, even before hints unlock it. */
+export function spellingCue(diagnostics: readonly Diagnostic[]): string | null {
+  const problems = diagnostics.filter((d) => d.severity === "warn" || d.severity === "error");
+  if (!problems.length || !problems.every((d) => d.id === "spell.enharmonic")) return null;
+  return problems.every((d) => d.params.letter !== undefined)
+    ? "The pitches match. Check the spelling. Use each letter once before returning home."
+    : "The pitches match. Check the spelling of the marked notes.";
+}
+
 /** Rung-0 summary: "2 notes differ: bars 2 and 4." Never "Wrong!", no exclamation marks. */
 export function summaryText(view: GradeView): string {
-  if (view.status === "pass") return "That's it.";
+  if (view.status === "pass") {
+    const polish = view.issues.filter((i) => i.severity === "warn" || i.severity === "error");
+    if (polish.length > 0) {
+      const first = polish
+        .map((i) => i.where.bar)
+        .filter((bar): bar is number => bar !== undefined)
+        .sort((a, b) => a - b)[0];
+      if (first !== undefined)
+        return `Passed. To polish your take, listen to ${first === 0 ? "the pickup" : `bar ${first}`} again.`;
+    }
+    if (polish.length || view.issues.some((i) => i.id === "pass.close"))
+      return "Passed. You can polish this take or move on.";
+    return "That's it.";
+  }
   if (view.status === "error") return "Code didn't run.";
   if (view.status === "ungraded") return "Not graded.";
+  const hits = hitSummary(view);
+  if (hits) return hits;
   const n = view.counts.missing + view.counts.extra + view.counts.wrong;
   const bars = [
     ...new Set(view.issues.map((i) => i.where.bar).filter((b): b is number => b !== undefined)),
   ].sort((a, b) => a - b);
+  const failed = view.facets.filter((f) => f.score < 0.999);
+  const lengths = failed.length === 1 && failed[0]?.dim === "duration";
   const what =
     n === 0
       ? `${view.issues.length} thing${view.issues.length === 1 ? "" : "s"} to look at`
       : n === 1
-        ? "1 note differs"
-        : `${n} notes differ`;
+        ? lengths
+          ? "1 note length differs"
+          : "1 note differs"
+        : lengths
+          ? `${n} note lengths differ`
+          : `${n} notes differ`;
   if (bars.length === 0) return `${what}.`;
   const list =
     bars.length === 1
       ? `bar ${bars[0]}`
       : `bars ${bars.slice(0, -1).join(", ")} and ${bars[bars.length - 1]}`;
+  if (bars[0] === 0) return `${what} in the pickup${bars.length > 1 ? " and later in the piece" : ""}.`;
   return `${what}: ${list}.`;
 }
 

@@ -4,7 +4,7 @@
 // fact comes from the grader's views (`formView`, `bassView`, `swingView`, `bluesView`) and `@oak/theory`
 // (`blueNoteOf`), the functions the rules grade with, so the Workbench never says something a grade contradicts.
 // Pure and synchronous: built with the model (model.ts) and tested in wave5.test.ts.
-import type { KeySpec, MeterId, NEvent, PickupSpec } from "@oak/content-kit";
+import { type KeySpec, type MeterId, type NEvent, type PickupSpec, roleOfLabel } from "@oak/content-kit";
 import {
   type BassView,
   type BluesView,
@@ -15,6 +15,7 @@ import {
   type FormView,
   formView,
   type Normalized,
+  type SectionFeatures,
   sectionsFromAst,
   swingView,
   type TrackSwing,
@@ -32,6 +33,7 @@ export interface BassMark {
 
 export interface WorkbenchLines {
   form: FormView;
+  listeningPair: ListeningPair | null;
   /** The ribbon's sections (`[]` without `arrange()` or when the tracks disagree). */
   sections: FormViewSection[];
   /** The tracks disagree about the sections: the first disagreement in words, else `null`. */
@@ -207,6 +209,7 @@ export function linesOf(n: Normalized, ctx: LinesContext): WorkbenchLines {
   return {
     form,
     sections: clipped.sections,
+    listeningPair: firstMusicalChange(n, clipped.sections),
     problem: formProblemOf(form),
     cut,
     bass,
@@ -259,9 +262,9 @@ export function sectionLabel(s: FormViewSection, pickup: boolean): string {
   return `${s.text}, ${sectionBarsText(s, pickup)}, energy ${Math.round(s.energy * 100)}%`;
 }
 
-/** A section named by a letter (`melA`, `melB2`: "A", "B 2"): its name is its letter. */
+/** A section named by a letter (`melA`, `melB2`: "A", "B2"): its name is its letter. */
 export function letterNamed(s: Pick<FormViewSection, "text">): boolean {
-  return /^[A-Z](?: \d+)?$/.test(s.text);
+  return /^[A-Z](?: ?\d+)?$/.test(s.text);
 }
 
 /**
@@ -275,7 +278,7 @@ export function formLetters(sections: readonly FormViewSection[]): string {
 
 export const CONTRAST_WORDS: Readonly<Record<ContrastAxis, string>> = {
   density: "more or fewer notes",
-  register: "higher or lower",
+  register: "higher or lower overall range",
   instrumentation: "different instruments",
   loudness: "louder or quieter",
   "harmonic-rhythm": "chords change at another rate",
@@ -283,18 +286,102 @@ export const CONTRAST_WORDS: Readonly<Record<ContrastAxis, string>> = {
   energy: "more or less energy",
 };
 
+/** Directional wording for one contrast axis comparing section `b` against section `a`. */
+export function contrastPhrase(axis: ContrastAxis, a: SectionFeatures, b: SectionFeatures): string {
+  switch (axis) {
+    case "density":
+      return b.density > a.density ? "busier" : "sparser";
+    case "register": {
+      const aMid = a.low !== null && a.high !== null ? (a.low + a.high) / 2 : null;
+      const bMid = b.low !== null && b.high !== null ? (b.low + b.high) / 2 : null;
+      if (aMid !== null && bMid !== null && Math.abs(bMid - aMid) >= 0.5) {
+        return bMid > aMid ? "higher overall range" : "lower overall range";
+      }
+      const aSpan = a.low !== null && a.high !== null ? a.high - a.low : null;
+      const bSpan = b.low !== null && b.high !== null ? b.high - b.low : null;
+      if (aSpan !== null && bSpan !== null && aSpan !== bSpan) {
+        return bSpan > aSpan ? "wider overall range" : "narrower overall range";
+      }
+      return CONTRAST_WORDS.register;
+    }
+    case "instrumentation":
+      return CONTRAST_WORDS.instrumentation;
+    case "loudness":
+      return b.loudness > a.loudness ? "louder" : "quieter";
+    case "harmonic-rhythm":
+      return b.harmonicRhythm > a.harmonicRhythm ? "faster chord changes" : "slower chord changes";
+    case "pitch":
+      if (a.meanPitch !== null && b.meanPitch !== null) {
+        return b.meanPitch > a.meanPitch ? "the tune sits higher" : "the tune sits lower";
+      }
+      return CONTRAST_WORDS.pitch;
+    case "energy":
+      return b.energy > a.energy ? "more energy" : "less energy";
+  }
+}
+
 /** How the first two different section types differ (the form map's "Verse against Chorus"), or `null`. */
-export function firstContrast(form: FormView): { a: string; b: string; axes: ContrastAxis[] } | null {
+export function firstContrast(
+  form: FormView,
+): { a: string; b: string; axes: ContrastAxis[]; phrases: string[] } | null {
   if (form.kind !== "sections") return null;
   const first = form.sections[0];
   const other = form.sections.find((s) => first && s.label !== first.label);
   if (!first || !other) return null;
   const title = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+  const axes = contrastAxes(first.features, other.features);
   return {
     a: title(first.label),
     b: title(other.label),
-    axes: contrastAxes(first.features, other.features),
+    axes,
+    phrases: axes.map((axis) => contrastPhrase(axis, first.features, other.features)),
   };
+}
+
+export interface ListeningPair {
+  part: string;
+  a: number;
+  b: number;
+}
+
+/** Give the ear a pair of bars even when density, volume and register are
+ * similar. Compare what actually sounds at the same place in each section.
+ * This doesn't change how a contrast rule is scored. */
+export function firstMusicalChange(
+  n: Normalized,
+  sections: readonly FormViewSection[],
+): ListeningPair | null {
+  const a = sections[0];
+  const b = sections.find((s) => s.label !== a?.label);
+  if (!a || !b) return null;
+  const span = Math.min(a.bars, b.bars);
+  const rows = new Map<string, Map<number, string[]>>();
+  for (const e of n.all) {
+    if (e.track.startsWith("band.")) continue;
+    const [num, den] = e.onset;
+    const bar = Math.floor(num / den);
+    if (!((bar >= a.startBar && bar < a.startBar + span) || (bar >= b.startBar && bar < b.startBar + span)))
+      continue;
+    const role = roleOfLabel(e.track);
+    if (role === "other") continue;
+    const track = rows.get(role) ?? new Map<number, string[]>();
+    const row = track.get(bar) ?? [];
+    row.push([num % den, den, ...(e.clipDur ?? e.dur), e.midi ?? e.drum ?? e.s ?? ""].join("/"));
+    track.set(bar, row);
+    rows.set(role, track);
+  }
+  for (let i = 0; i < span; i++) {
+    const left = a.startBar + i;
+    const right = b.startBar + i;
+    for (const part of ["chords", "tune", "bass", "drums"]) {
+      const track = rows.get(part);
+      const leftEvents = track?.get(left);
+      const rightEvents = track?.get(right);
+      if (!leftEvents || !rightEvents) continue;
+      if (leftEvents.sort().join("|") !== rightEvents.sort().join("|")) return { part, a: left, b: right };
+    }
+  }
+  return null;
 }
 
 /** The energy curve as SVG path points over `width` × `height` (y grows down), one point per bar centre. */
@@ -330,23 +417,74 @@ export interface ChartRegionInput {
  * The chart's input from the chord band's regions: one chord where each region starts (0-based bar, 1-based
  * beat), counted from the first full bar when bar 0 is a pickup (c4: chart bar 1 is cycle 1), the pickup's chords
  * left out, each written without its slash bass (a chart names the changes). `bars` is the piece's bars less the
- * pickup.
+ * pickup. Chords carrying across a new section start are restated on beat 1, and repeated hits of the same chord
+ * inside a bar (e.g. beat 2/4 comping) collapse to one clean beat-1 symbol.
  */
 export function chartChordsOf(
   regions: readonly ChartRegionInput[],
   beatsPerBar: number,
   totalBars: number,
   pickup: boolean,
+  sectionStarts: readonly number[] = [],
 ): { chords: { bar: number; beat: number; symbol: string }[]; bars: number } {
   const shift = pickup ? 1 : 0;
-  const chords = regions
-    .filter((r) => r.from >= shift - 1e-9)
-    .map((r) => {
+  const secBars = new Set(sectionStarts.filter((s) => s >= shift).map((s) => Math.floor(s + 1e-9) - shift));
+  const byBar = new Map<number, { beat: number; symbol: string }[]>();
+  const push = (bar: number, beat: number, symbol: string) => {
+    const list = byBar.get(bar) ?? [];
+    list.push({ beat, symbol });
+    byBar.set(bar, list);
+  };
+  for (const r of regions) {
+    // A chart writes the changes, not the voicing: "B♭7/D" (an inversion `.voicing()` chose) is B♭7 here,
+    // while "C6/9" keeps its numeric extension slash.
+    const symbol = r.symbol.replace(/\/[A-G][#b♯♭]*$/, "");
+    if (r.from >= shift - 1e-9) {
       const bar = Math.floor(r.from + 1e-9);
       const beat = 1 + Math.round((r.from - bar) * beatsPerBar * 1000) / 1000;
-      // A chart writes the changes, not the voicing: "B♭7/D" (an inversion `.voicing()` chose) is B♭7 here.
-      return { bar: bar - shift, beat, symbol: r.symbol.replace(/\/.*$/, "") };
-    });
+      push(bar - shift, beat, symbol);
+    }
+    for (const start of sectionStarts) {
+      if (start >= shift && r.from < start - 1e-9 && r.to > start + 1e-9) {
+        push(Math.floor(start + 1e-9) - shift, 1, symbol);
+      }
+    }
+  }
+  const chords: { bar: number; beat: number; symbol: string }[] = [];
+  let prevSymbol: string | null = null;
+  let prevBar = -2;
+  for (const bar of [...byBar.keys()].sort((a, b) => a - b)) {
+    const raw = (byBar.get(bar) ?? []).sort((a, b) => a.beat - b.beat);
+    if (raw.length === 0) continue;
+    const first = raw[0] as { beat: number; symbol: string };
+    const sameBar = raw.length >= 2 && raw.every((c) => c.symbol === first.symbol);
+    let cleaned: { beat: number; symbol: string }[];
+    if (sameBar) {
+      cleaned = [{ beat: 1, symbol: first.symbol }];
+    } else {
+      cleaned = [];
+      for (const c of raw) {
+        const last = cleaned[cleaned.length - 1];
+        if (last && last.symbol === c.symbol) continue;
+        cleaned.push(c);
+      }
+    }
+    const only = cleaned.length === 1 ? cleaned[0] : null;
+    if (
+      only &&
+      only.beat === 1 &&
+      only.symbol === prevSymbol &&
+      bar === prevBar + 1 &&
+      !secBars.has(bar) &&
+      sameBar
+    ) {
+      prevBar = bar;
+      continue;
+    }
+    for (const c of cleaned) chords.push({ bar, beat: c.beat, symbol: c.symbol });
+    prevSymbol = (cleaned[cleaned.length - 1] as { symbol: string }).symbol;
+    prevBar = bar;
+  }
   return { chords, bars: Math.max(0, totalBars - shift) };
 }
 

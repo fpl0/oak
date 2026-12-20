@@ -142,13 +142,43 @@ describe("the session flow (contracts §9.3)", () => {
   test("Wrap up before the Make jumps to the Quick sketch and is reported as wrapped early", () => {
     let s = run(INITIAL_SESSION, { type: "begin", plan: plan(), session }, { type: "enter", block: "new" });
     s = run(s, { type: "tick", ms: 60_000 }, { type: "tick", ms: 60_000 }, { type: "wrap-up" });
-    expect([s.block, s.wrap, s.wrappedEarly]).toEqual(["make", "wrapping", true]);
+    expect([s.block, s.wrap, s.wrappedEarly, s.wrappedFrom]).toEqual(["make", "wrapping", true, "new"]);
     s = run(s, { type: "report", report: { block: "make", source: "quick-sketch", sketchId: "sk_2" } });
     expect(s.block).toBe("coda");
     expect(sessionEndBody(s)).toEqual({
       wrappedEarly: true,
       phaseMs: { warmup: 0, main: 120_000, make: 0, coda: 0 },
     });
+  });
+
+  test("cancel-wrap returns from Quick sketch to New and clears wrappedEarly without re-offering after target", () => {
+    // Before target time: wrap returns to "none".
+    let s = run(
+      INITIAL_SESSION,
+      { type: "begin", plan: plan(), session },
+      { type: "enter", block: "new" },
+      { type: "tick", ms: 60_000 },
+      { type: "wrap-up" },
+    );
+    expect([s.block, s.wrap, s.wrappedEarly, s.wrappedFrom]).toEqual(["make", "wrapping", true, "new"]);
+    s = run(s, { type: "cancel-wrap" });
+    expect([s.block, s.wrap, s.wrappedEarly, s.wrappedFrom]).toEqual(["new", "none", false, null]);
+
+    // At/after target time: cancel-wrap sets wrap to "kept-going" so the offer does not immediately re-trigger.
+    for (let i = 0; i < 20; i++) s = run(s, { type: "tick", ms: 60_000 });
+    expect(s.wrap).toBe("offered");
+    s = run(s, { type: "wrap-up" });
+    expect([s.block, s.wrap, s.wrappedEarly]).toEqual(["make", "wrapping", true]);
+    s = run(s, { type: "cancel-wrap" });
+    expect([s.block, s.wrap, s.wrappedEarly, s.wrappedFrom]).toEqual(["new", "kept-going", false, null]);
+    s = run(s, { type: "tick", ms: 60_000 });
+    expect(s.wrap).toBe("kept-going");
+  });
+
+  test("Wrap up during warmup records wrappedFrom: warmup and ignores cancel-wrap", () => {
+    const s = run(INITIAL_SESSION, { type: "begin", plan: plan(), session }, { type: "wrap-up" });
+    expect([s.block, s.wrap, s.wrappedEarly, s.wrappedFrom]).toEqual(["make", "wrapping", true, "warmup"]);
+    expect(run(s, { type: "cancel-wrap" })).toBe(s);
   });
 
   test("a lesson left unfinished goes to the Make; reports outside a session are ignored", () => {

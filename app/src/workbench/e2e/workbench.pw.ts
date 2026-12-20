@@ -261,6 +261,28 @@ test("A/B: B plays the target as hidden code, A switches back to the editor", as
   await expect(page.locator(WB)).toHaveAttribute("data-playing", "1");
 });
 
+test("the transport stops A without starting the editor again, and the comparison names its own Stop", async ({
+  page,
+}) => {
+  await open(page, "?example=degrees-d&feedback=1&rung=2");
+  const transport = page.getByTestId("play-toggle");
+  await page.getByTestId("ab-a").press("Enter");
+  await expect(transport).toHaveAccessibleName("Stop");
+  await transport.press("Enter");
+  await expect(page.getByTestId("ab-now")).toHaveCount(0);
+  await expect(transport).toHaveAccessibleName("Play", { timeout: 3000 });
+  await expect(page.locator(WB)).toHaveAttribute("data-playing", "0");
+  await page.getByTestId("ab-a").click();
+  await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(1);
+  await page.getByRole("button", { name: "Stop A · yours" }).click();
+  await expect(transport).toHaveAccessibleName("Play");
+  await page.getByTestId("ab-b").click();
+  await page.getByRole("button", { name: "Stop B · target" }).press("Enter");
+  await expect(page.getByTestId("ab-now")).toHaveCount(0);
+  await expect(page.locator(WB)).toHaveAttribute("data-playing", "0");
+  await expect(page.getByTestId("ab-b")).toBeFocused({ timeout: 500 });
+});
+
 test("Band layer: hidden backing tracks are analysed, drawn and mutable, never in the editor", async ({
   page,
 }) => {

@@ -46,7 +46,7 @@ const SNARE = 'snare: s("~ sd ~ sd")';
 const CHORDS = 'chords: chord("<Em7 C^7 G^7 D7>").voicing().struct("~ x ~ x").s("rhodes").gain(.5)';
 /** The bass on the chord's root, its rhythm written as sixteen steps with `.struct()`. */
 const bass = (rhythm: string, tail = "") =>
-  `bass: n("<0 5 2 6>").struct("${rhythm}").scale("E2:minor").s("fingerbass")${tail}`;
+  `bass: n("<0 -2 2 -1>").struct("${rhythm}").scale("E2:minor").s("fingerbass")${tail}`;
 const ON_ONE_AND_THREE = "x ~ ~ ~ ~ ~ ~ ~ x ~ ~ ~ ~ ~ ~ ~";
 /** The bass's second note a sixteenth before beat 3, and beat 3 left empty. */
 const PUSH_INTO_THREE = "x ~ ~ ~ ~ ~ ~ x ~ ~ ~ ~ ~ ~ ~ ~";
@@ -61,7 +61,7 @@ const PUSH_STARTER = code(
   KICK_1,
   SNARE,
   HATS,
-  `bass: n("<0 5 2 6>").struct("⟪${ON_ONE_AND_THREE}⟫").scale("E2:minor").s("fingerbass")`,
+  `bass: n("<0 -2 2 -1>").struct("⟪${ON_ONE_AND_THREE}⟫").scale("E2:minor").s("fingerbass")`,
   CHORDS,
 );
 const plain = (starter: string) => starter.replace(/[⟪⟫]/g, "");
@@ -106,11 +106,11 @@ const pair = (
   first: string,
   second: string,
   answer: string,
-  why: string,
+  wrong: string,
 ): IdentifyEx => ({
   kind: "identify",
   id,
-  version: 1,
+  version: 2,
   role: "check",
   prompt,
   skills: [{ skill: "R10", w: 1 }],
@@ -119,7 +119,7 @@ const pair = (
   cue: { context: "none", countInBars: 1, click: false, replays: -1 },
   answer: { ui: "choice", options: PAIR_OPTIONS },
   correct: { choice: [answer] },
-  feedbackText: { "id.wrong": why },
+  feedbackText: { "id.wrong": wrong },
   tests: [
     { name: answer, response: { answer: { choice: [answer] } }, expect: "pass" },
     {
@@ -131,9 +131,9 @@ const pair = (
   ],
 });
 
-/** S7: the Band plays the chords; the drums (flat hats) and the bass (on 1 and 3) are the learner's. */
+/** S7: a downbeat in the bass leaves room to invent a push anywhere in the bar. */
 const DRUMS = [KICK_1, SNARE, HATS_FLAT];
-const MAKE_STARTER = code(...DRUMS, bass(ON_ONE_AND_THREE));
+const MAKE_STARTER = code(...DRUMS, bass("x ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~"));
 const make = (...lines: string[]) => code(...DRUMS, ...lines);
 
 /** Seconds from the start of a tap stimulus: the beats `beats` (0-based, across bars). */
@@ -145,7 +145,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "R1.L01",
-  version: 4,
+  version: 7,
   title: "Metric Weight",
   objective:
     "I can hear which places in a bar are strong, and make a line pull against them by leaving a strong place empty.",
@@ -168,13 +168,15 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "flat-then-shaped",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen to the hi-hat in both loops; nothing else changes. Notice which loop sounds like a drummer and which like a machine, and where in the bar the louder hi-hat hits of the second loop fall.",
+          "Listen for the thin ticks of the hi-hat. Do any stick out? In which loop could you count the beats from the hats alone?",
         skills: [{ skill: "R10", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Say “1 e and a” four times. Put the loudest syllables where you heard them on the hats. Now check the velocity values.",
         items: [
           {
             code: GROOVE_FLAT,
@@ -405,10 +407,10 @@ export default defineLesson({
       exercise: {
         kind: "all",
         id: "which-pulls-harder",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
-          "Four pairs. In each, the bass plays two bars one way, then two bars another, over a quiet beat. For each pair, pick the two bars that pull harder against the beat.",
+          "Each bass line lasts two bars. The next one uses just as many notes. Listen for a note before a strong beat, then check whether the bass leaves that beat empty. Which half leaves the stronger beat empty?",
         skills: [{ skill: "R10", w: 1 }],
         hints: earHints(),
         srs: [{ family: "fam.rhy.syncopation", mode: "review-if-due" }],
@@ -416,35 +418,35 @@ export default defineLesson({
         parts: [
           pair(
             "pair-one",
-            "Pair 1.",
-            "[e2 ~ ~ ~ ~ ~ ~ ~ e2 ~ ~ ~ ~ ~ ~ e2] [~ ~ ~ ~ ~ ~ ~ ~ e2 ~ ~ ~ ~ ~ ~ ~]",
+            "Pair 1. Count across the bar line.",
+            "[e2 ~ ~ ~ ~ ~ ~ ~ e2 ~ ~ ~ e2 ~ ~ e2] [~ ~ ~ ~ ~ ~ ~ ~ e2 ~ ~ ~ e2 ~ ~ ~]",
             "[e2 ~ e2 ~ ~ ~ ~ ~ e2 ~ ~ ~ ~ ~ ~ ~]!2",
             FIRST,
-            "Bars 1 and 2: the last sixteenth of bar 1 leans into a downbeat that never comes. In bars 3 and 4 the extra note sits on the “and” before beat 2, and beat 2, the place it leaves empty, is far lighter than a downbeat.",
+            "Not that half. Count 1, 2, 3, 4 across the bar line in both halves and listen for where a downbeat stays empty.",
           ),
           pair(
             "pair-two",
-            "Pair 2.",
+            "Pair 2. Does the bass return on beat 3?",
             "[e2 ~ ~ ~ ~ ~ ~ e2 e2 ~ ~ ~ ~ ~ ~ ~]!2",
-            "[e2 ~ ~ ~ ~ ~ ~ e2 ~ ~ ~ ~ ~ ~ ~ ~]!2",
+            "[e2 ~ ~ ~ ~ ~ ~ e2 ~ ~ ~ ~ e2 ~ ~ ~]!2",
             SECOND,
-            "Bars 3 and 4: the note before beat 3 has nothing after it, so it pulls. In bars 1 and 2 beat 3 is played too, and the early note only leads into it.",
+            "Not that half. Listen to beat 3 in each half: in one the bass still lands on it, in the other an early note leaves it empty.",
           ),
           pair(
             "pair-three",
-            "Pair 3.",
+            "Pair 3. Listen for the “and” of 2.",
             "[e2 ~ ~ ~ ~ ~ ~ ~ e2 ~ ~ ~ ~ ~ ~ ~]!2",
             "[e2 ~ ~ ~ ~ ~ e2 ~ ~ ~ ~ ~ ~ ~ ~ ~]!2",
             SECOND,
-            "Bars 3 and 4: the second note comes on the “and” of 2 and beat 3 stays empty. Bars 1 and 2 sit square on 1 and 3.",
+            "Not that half. Count beats 1 and 3 in each half and listen for which half moves the second note off beat 3.",
           ),
           pair(
             "pair-four",
-            "Pair 4.",
-            "[e2 ~ ~ ~ ~ ~ ~ e2 ~ ~ ~ ~ ~ ~ ~ ~]!2",
+            "Pair 4. Weigh beat 3 against beat 4.",
+            "[e2 ~ ~ ~ e2 ~ ~ e2 ~ ~ ~ ~ ~ ~ ~ ~]!2",
             "[e2 ~ ~ ~ ~ ~ ~ ~ e2 ~ e2 ~ ~ ~ ~ ~]!2",
             FIRST,
-            "Bars 1 and 2: the note just before beat 3 leaves the second heaviest place empty. In bars 3 and 4 the extra note is on the “and” of 3 and leaves only beat 4 empty.",
+            "Not that half. Compare which beat stays empty in each half: beat 3 is heavier than beat 4, so leaving it empty pulls harder.",
           ),
         ],
       },
@@ -462,25 +464,25 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "your-bass-pulls",
-        version: 1,
+        version: 2,
         role: "practice",
         title: "Bass that pulls",
         prompt:
-          "Make the bass pull against the beat. Required: at least four bass notes on light places, each with the heavier place after it silent. Your drums and bass then play your song's verse, under Oak's chords and tune. Also on the checklist: the bass still plays beat 1, and the hi-hat's “e”s and “a”s whisper.",
+          "Build a bass rhythm over the drums. Give the eight-bar verse at least four pushes. Each time, play a light place and leave the heavier place after it empty in the bass. Repeats count. Keep a drum marking at least one beat in every bar.",
         skills: [{ skill: "R10", w: 1 }],
         code: { starter: MAKE_STARTER },
-        bars: [4, 8],
+        bars: [8, 8],
         saveAs: "sketch",
         rubric: [
           {
             id: "bass-pulls",
-            label:
-              "At least 4 bass notes pull: each on a light place, with the heavier place after it silent",
+            label: "At least four bass notes pull against a drum pulse in the eight-bar verse",
             required: true,
             skills: ["R10"],
             rule: "syncopation",
             track: "bass",
             min: 4,
+            overDrumsBars: 8,
           },
           {
             id: "hats-shaped",
@@ -491,7 +493,7 @@ export default defineLesson({
             track: "hats",
             min: 8,
             on: "16th-offbeat",
-            accents: 4,
+            accents: 2,
           },
           {
             id: "bass-on-one",
@@ -504,12 +506,10 @@ export default defineLesson({
             perBar: true,
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
         hints: ladder(
           "Start from the bass's `.struct()` string: pick a heavy place to leave empty, and put a note on the light place just before it.",
           "A bass note pulls when it sits on a light place and the heavier place after it stays silent.",
-          "The bass's rhythm is the sixteen-step string in `.struct()`. One `x` moved one step earlier, with a rest where it was, is a pull.",
+          "Count the sixteen slots of `.struct()` in fours. Try an `x` at the end of one group and leave the next slot empty.",
         ),
         tests: [
           {
@@ -522,6 +522,23 @@ export default defineLesson({
             name: "minimal: the push into beat 3",
             response: { code: make(bass(PUSH_INTO_THREE)) },
             expect: "pass",
+          },
+          {
+            name: "a different push into beat 2 over a kick and snare",
+            response: { code: code(KICK_1, SNARE, bass("x x ~ ~ x ~ ~ ~")) },
+            expect: "pass",
+          },
+          {
+            name: "the bass pulls alone with no drum pulse",
+            response: { code: code(bass(PUSH_INTO_THREE)) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "one push in four bars makes only two in the verse",
+            response: { code: make(bass("<[x ~ ~ x ~ ~ ~ ~] x x x>")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
           },
           {
             name: "a push into beat 3 and into the next downbeat",

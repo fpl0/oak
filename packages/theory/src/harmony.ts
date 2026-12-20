@@ -239,10 +239,16 @@ export function toneRole(midi: number, chord: ChordId, ctx: ToneContext): ToneRo
   const outOf = ctx.next == null ? null : ctx.next - midi;
   if ((ctx.heldFromPrevChord || into === 0) && ctx.strong && outOf !== null && outOf < 0 && isStep(outOf))
     return "suspension";
-  if (!ctx.strong && ctx.nextChord && (chordPcs(ctx.nextChord) as number[]).includes(mod(midi, 12)))
-    return "anticipation";
   if (into !== null && outOf !== null && isStep(into) && isStep(outOf))
     return Math.sign(into) === Math.sign(outOf) ? "passing" : "neighbour";
+  if (
+    !ctx.strong &&
+    ctx.nextChord &&
+    ctx.next != null &&
+    mod(ctx.next, 12) === mod(midi, 12) &&
+    (chordPcs(ctx.nextChord) as number[]).includes(mod(midi, 12))
+  )
+    return "anticipation";
   if (into !== null && outOf !== null && into !== 0 && !isStep(into) && isStep(outOf) && ctx.strong)
     return "appoggiatura";
   if (

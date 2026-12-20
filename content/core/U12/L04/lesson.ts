@@ -28,14 +28,18 @@ const ladder = (nudge: string, pointer: string, partial: string): HintLadder => 
 
 /** One string drives the chords and the bass (U08.L04): change the chords once and the bass follows. */
 const changes = (form: string) => `const changes = "${form}"\n`;
-const CHORDS = 'chords: chord(changes).voicing().s("rhodes")';
+const CHORDS = 'chords: chord(changes).anchor("c5").mode("below").voicing().s("rhodes").gain(.6)';
 /** The root of every chord, low on the upright: the voicing above does not always put it lowest. */
 const BASS = 'bass: chord(changes).rootNotes(2).s("upright")';
-const mel = (pattern: string, scale = "C4:major") => `mel: n("${pattern}").scale("${scale}").s("piano")`;
+const mel = (pattern: string, scale = "C5:major") => `mel: n("${pattern}").scale("${scale}").s("piano")`;
 const loop = (form: string, ...lines: string[]) => code(changes(form), CHORDS, BASS, ...lines);
 
-/** The hook: the key's sevenths walked up from Cmaj7 to Fmaj7 and back down, one a bar. */
-const HOOK = loop("<C^7 Dm7 Em7 F^7 F^7 Em7 Dm7 C^7>");
+/** The hook: the key's sevenths walked up from Cmaj7 to Fmaj7 and back down, one a bar, with each 7th on top (B C D E). */
+const HOOK = code(
+  changes("<C^7 Dm7 Em7 F^7 F^7 Em7 Dm7 C^7>"),
+  'chords: chord(changes).anchor("<b4 c5 d5 e5 e5 d5 c5 b4>").mode("below").voicing().s("rhodes").gain(.6)',
+  BASS,
+);
 
 /** S2: the stack of Seventh Colour on degree 1, then moved to degree 5 (`n` 4): C E G B, then G B D F. */
 const STACK_ON_FIVE = code('chords: n("[0,2,4,6]").add(n("<0 4>")).scale("C3:major").s("rhodes")');
@@ -68,12 +72,12 @@ const LEAD_SHEET: LeadSheetSpec = {
  * The Make: four bars of Cmaj7 with a tune that also fits I vi IV V in sevenths (G E G | E C | C E C | B G),
  * so the learner can change the chords without the tune fighting them.
  */
-const MAKE_TUNE = mel("<[4 ~ 2 4] [2 ~ 0 ~] [0 ~ 2 0] [6 ~ 4 ~]>");
+const MAKE_TUNE = mel("<[4 ~ 2 4] [2 ~ 0 ~] [0 ~ 2 0] [-1 ~ -3 ~]>");
 const MAKE_STARTER = loop("<C^7 C^7 C^7 C^7>", MAKE_TUNE);
 const MAKE_MINIMAL = loop("<C^7 Am7 F^7 G7>", MAKE_TUNE);
 
 /** Drums from the Band; chords and bass are the learner's, so the rules read them (AUTHORING §8 rule 5). */
-const DRUMS = { band: "band.axis-4bar", tracks: ["drums"] } as const;
+const DRUMS = { band: "band.axis-4bar", tracks: ["drums"], feel: "straight" } as const;
 const G_MAJOR = { tonic: "G", mode: "major" } as const;
 const NONE = { roll: false, staff: false, keyboard: false } as const;
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
@@ -81,7 +85,7 @@ const LEAD = { roll: false, staff: "lead", keyboard: false } as const;
 
 export default defineLesson({
   id: "U12.L04",
-  version: 4,
+  version: 7,
   title: "Diatonic Sevenths in Major",
   objective:
     "I can name the seventh chord on every degree of a major key, Imaj7 to viiø7, and write them by name.",
@@ -104,14 +108,22 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "the-staircase",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen to the chords climb four steps of C major and come back down, one chord a bar, every note from the key. Listen for the colour of each step: which chords sound bright, and which sound softer?",
+          "Follow the bass from C up to F and back. When does it repeat a root? Sing the highest chord note against it.",
         skills: [{ skill: "C08", w: 1 }],
         hints: null,
         tests: [],
-        items: [{ code: HOOK, caption: "Up four steps of C major and back down, one chord a bar.", bars: 8 }],
+        recallCue:
+          "Hum the four roots on the way up. Hear which chords glow as major sevenths and which sound darker as minor sevenths.",
+        items: [
+          {
+            code: HOOK,
+            caption: "The first four chords of C major, then the same four in reverse.",
+            bars: 8,
+          },
+        ],
       },
     },
     {
@@ -282,7 +294,7 @@ export default defineLesson({
         target: { audible: true, showRoll: false },
         feedbackText: {
           "harmony.pcset":
-            "Bar {bar}: your chord has {got}; the page wants {exp}. Count up G major from G, then give each degree the seventh the key gives it.",
+            "Bar {bar}: your chord has {got}, which does not match the page. Count up G major from G, then give each degree the seventh the key gives it.",
         },
         srs: [{ family: "fam.har.rn", mode: "review-if-due" }],
         hints: ladder(
@@ -334,6 +346,7 @@ export default defineLesson({
     {
       id: "S6",
       kind: "ear",
+      earTrials: 3,
       title: "Sevenths by ear",
       minutes: 1.25,
       ui: { panels: NONE },
@@ -343,7 +356,7 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Fill in the four numerals of each of three loops, each in a new key and built from that key's own seventh chords. For every bar, find the bass note's degree first; the degree tells you the kind of seventh.",
+          "Fill in four numerals for each of three loops. Each loop uses the seventh chords of its key. The key can change. For every bar, find the bass note's degree first; the degree tells you the kind of seventh.",
         skills: [{ skill: "E09", w: 1 }],
         hints: ladder(
           "Which chord is home? Hum the bass of each bar and count from there.",
@@ -420,10 +433,6 @@ export default defineLesson({
             minRatio: 0.6,
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: {
-          "rubric.unmet": "{label}: not yet. Change the code until this line of the checklist holds.",
-        },
         hints: ladder(
           "Your loop needs three kinds of seventh chord, all from C major. Which degrees give a major seventh, which a minor seventh, and which the dominant seventh?",
           "All four chords live in `changes`. 1 and 4 are maj7, 2, 3 and 6 are m7, and 5 is the dominant seventh: write each by name.",
@@ -442,7 +451,7 @@ export default defineLesson({
             response: {
               code: code(
                 changes("<C^7 Dm7 Em7 F^7 Em7 Am7 Dm7 G7>"),
-                'chords: chord(changes).voicing().struct("x ~ ~ x ~ ~ x ~").s("rhodes")',
+                'chords: chord(changes).anchor("c5").mode("below").voicing().struct("x ~ ~ x ~ ~ x ~").s("rhodes").gain(.6)',
                 BASS,
                 mel("<[4 ~ 2 0] [3 ~ 5 ~] [4 ~ 6 4] [2 ~ 0 ~] [6 ~ 4 2] [4 ~ 2 0] [5 ~ 3 1] [3 ~ 1 ~]>"),
               ),

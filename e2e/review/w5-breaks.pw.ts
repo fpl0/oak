@@ -49,7 +49,7 @@ test("C3.S1 across 04:00 with a reload: one session, the day it began; session 2
 
   // 04:10: a new learner day has begun while the session is open; the tab is reloaded. The session started 30
   // minutes ago is still the open one (server/src/services/sessions.ts `openToday`, decision 52): the reload lands on
-  // the resume card, or on Today's "Your session is open" with Resume, never on a new day's warm-up.
+  // the resume card, or on today's C3 card with Resume, never on a new day's warm-up.
   await clockTo(request, "2026-11-12T04:10:00Z");
   const open = await api<{ open: { id: string; mapItemId: string } | null }>(
     request,
@@ -59,10 +59,10 @@ test("C3.S1 across 04:00 with a reload: one session, the day it began; session 2
   expect(open.open?.mapItemId).toBe("C3.S1");
   await page.reload();
   const card = page.getByTestId("capstone-resume");
-  const resume = page.getByRole("button", { name: /Resume session/ });
+  const resume = page.getByTestId("today-card").getByRole("button", { name: /Resume session/ });
   await expect(card.or(resume)).toBeVisible({ timeout: 60_000 });
   if (await resume.isVisible()) {
-    await expect(page.getByRole("region", { name: "Your session is open" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "C3 Verse–Chorus Demo" })).toBeVisible();
     await shootAll(page, "w5-break-c3-reload-after-0400-today");
     await resume.click();
   }
@@ -146,12 +146,12 @@ test("A1.L01 left half-way at U03: the session stays open today; tomorrow the co
     await page.getByTestId("continue").click();
   }
   await expect(step(page)).toHaveAttribute("data-step", "S3", { timeout: 30_000 });
-  // Left by the header's Today link, half-way.
   await page.getByRole("link", { name: /Today/ }).first().click();
-  await expect(page.getByTestId("today-card")).toBeVisible({ timeout: 30_000 });
-  await expect(page.locator("main")).toContainText("Your session is open");
+  const card = page.getByTestId("today-card");
+  await expect(card).toHaveAttribute("data-state", "in-session", { timeout: 30_000 });
+  const open = page.getByRole("region", { name: "Waves & Harmonics" });
+  await expect(open.getByRole("button", { name: /Resume session/ })).toBeEnabled();
   await shootAll(page, "w5-break-side-left-today");
-  // The next learner day: the core lesson is the session; the side lesson is offered once, to pick up.
   await advanceDays(request, 1);
   const plan = await api<Plan>(request, "GET", "/api/session/today");
   expect(plan).toMatchObject({ kind: "lesson", mapItemId: "U03.L03" });

@@ -14,6 +14,7 @@ import {
   type KeySpec,
   type Matcher,
   type MeterId,
+  practiceCategories,
   type SessionId,
   type SongDef,
   stripMarkers,
@@ -243,7 +244,10 @@ export async function checkCheckpoint(def: CheckpointDef): Promise<CheckSection[
       if (!fam) map.push(`recipe.families.${skill}: no family ${f}`);
       else if (!atOrBefore(g, fam.unlock.lesson, def.id as SessionId))
         map.push(`recipe.families.${skill}: ${f} unlocks at ${fam.unlock.lesson}, after ${def.id}`);
-      else if (!fam.skills.some((s) => s.skill.split("/")[0] === skill))
+      else if (
+        !fam.skills.some((s) => s.skill.split("/")[0] === skill) &&
+        practiceCategories(fam, skill).length === 0
+      )
         map.push(`recipe.families.${skill}: ${f} gives no evidence for ${skill}`);
     }
   }

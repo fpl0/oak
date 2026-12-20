@@ -1,11 +1,9 @@
-// The song levels of the transcription ladder (contracts §2.8–§2.9, §6.6 X2, §6.12; docs/design/wave5.md §5.3):
-// L5 public-domain folk, graded one phrase at a time (melody, key-relative, ≥ 0.85, lesson mode), and L6 blues and
-// standards ≤ 1930, one strain in three stages that open in order (bass ≥ 0.90, changes ≥ 0.85, then the melody one
-// 4-bar line at a time ≥ 0.85; capstone mode). Nobody authors an item: it is cut from a repertoire song's answer key
-// (`SongDef`), the same rules as content/gym/songs.ts. A song is offered only when its answer key is complete for the
-// level; it is locked before its `availableFrom` lesson and while no human has verified the key ("Being checked").
+// L5 folk melodies are graded phrase by phrase. L6 checks the bass, the changes and
+// four-bar melody lines in order. Historical repertoire and original Oak studies use
+// the same cuts and marks. Historical editions also need a human-verified score.
 import type { SongDef } from "@oak/content-kit";
 import type { RepertoireMeta } from "../content/types.ts";
+import { isOakStudy, type LadderScore } from "./studies.ts";
 
 export type SongLevel = 5 | 6;
 export type SongStage = "bass" | "changes" | "melody";
@@ -18,12 +16,12 @@ export function songVerified(song: SongDef): boolean {
 }
 
 /** Bars of an L6 strain: a 12-bar blues chorus, else the first 16 bars (a 16-bar verse). */
-export function strainBars(song: SongDef): number {
+export function strainBars(song: LadderScore): number {
   return /12-bar/i.test(song.form) ? 12 : Math.min(16, song.answerKey.bars);
 }
 
 /** The phrases of the strain, from bar 1, while they stay inside it. */
-export function strainLines(song: SongDef): [number, number][] {
+export function strainLines(song: LadderScore): [number, number][] {
   const end = strainBars(song);
   const out: [number, number][] = [];
   let next = 1;
@@ -36,12 +34,22 @@ export function strainLines(song: SongDef): [number, number][] {
 }
 
 /** The phrases an item of the level works: L5 every phrase of the key, L6 the strain's 4-bar lines. */
-export function songPhrases(song: SongDef, level: SongLevel): [number, number][] {
+export function songPhrases(song: LadderScore, level: SongLevel): [number, number][] {
   return level === 6 ? strainLines(song) : (song.answerKey.phrases ?? []).map(([a, b]) => [a, b]);
 }
 
+/** Every full bar is assessed exactly once. A pickup precedes the first full bar. */
+export function coverBars(phrases: readonly (readonly [number, number])[], bars: number): boolean {
+  let next = 1;
+  for (const [a, b] of phrases) {
+    if (a !== next || b < a || !Number.isInteger(b)) return false;
+    next = b + 1;
+  }
+  return next === bars + 1;
+}
+
 /** Why a song cannot be cut into items of a level (empty when it can). */
-export function songGaps(song: SongDef, meta: RepertoireMeta | undefined, level: SongLevel): string[] {
+export function songGaps(song: LadderScore, meta: RepertoireMeta | undefined, level: SongLevel): string[] {
   const gaps: string[] = [];
   if (meta === undefined) gaps.push("no repertoire entry");
   else if (meta.ladder !== level)
@@ -51,6 +59,8 @@ export function songGaps(song: SongDef, meta: RepertoireMeta | undefined, level:
   for (const l of need) if (!layers[l]) gaps.push(`no ${l} layer`);
   const phrases = song.answerKey.phrases ?? [];
   if (phrases.length === 0) gaps.push("no phrases");
+  else if (level === 5 && !coverBars(phrases, song.answerKey.bars))
+    gaps.push("the phrases do not cover the whole melody in order");
   if (level === 6 && phrases.length > 0) {
     const lines = strainLines(song);
     const end = strainBars(song);
@@ -72,7 +82,7 @@ export interface SongCheck {
 const slugOf = (id: string) => id.replace(/^song\./, "");
 
 /** Every check of an item, in the order they open. */
-export function songChecks(song: SongDef, level: SongLevel): SongCheck[] {
+export function songChecks(song: LadderScore, level: SongLevel): SongCheck[] {
   const slug = slugOf(song.id);
   const lines = songPhrases(song, level);
   if (level === 5)
@@ -94,7 +104,7 @@ export function checkKeyOf(c: Pick<SongCheck, "level" | "phrase" | "stage">): st
 
 /** The check a submission names: L5 by phrase; L6 by stage (and the line, for the melody). `null`: no such check. */
 export function checkOf(
-  song: SongDef,
+  song: LadderScore,
   level: SongLevel,
   sub: { stage?: string | undefined; phrase?: number | undefined },
 ): SongCheck | null {
@@ -110,7 +120,7 @@ export function checkOf(
 
 /** Whether the learner may pick the song now (`ladder.songs` `status` and `lockedReason`). */
 export function songLock(
-  song: SongDef,
+  song: LadderScore,
   meta: RepertoireMeta | undefined,
   opts: {
     completed: ReadonlySet<string>;
@@ -119,6 +129,8 @@ export function songLock(
     lessonTitle?: (id: string) => string;
   },
 ): string | null {
+  // A lesson can only open a verified score. Do not promise that completing it will unlock a pending one.
+  if (!opts.allowUnverified && !isOakStudy(song) && !songVerified(song)) return "Being checked";
   const from = song.availableFrom ?? meta?.availableFrom;
   if (from !== undefined && !opts.completed.has(from)) {
     const title = opts.lessonTitle?.(from);
@@ -126,6 +138,5 @@ export function songLock(
       ? `Opens with the lesson “${title}”`
       : "Opens with a later lesson";
   }
-  if (!opts.allowUnverified && !songVerified(song)) return "Being checked";
   return null;
 }

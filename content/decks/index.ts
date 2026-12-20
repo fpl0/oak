@@ -3,6 +3,7 @@
 // content/ids.lock.json, the server and the app read the decks from here through content/families.ts,
 // and @oak/drills only grades them (`bindDeck`). Every answer is checked against @oak/theory in
 // content/decks/decks.test.ts.
+
 import {
   type DeckId,
   defineDeck,
@@ -11,6 +12,8 @@ import {
   type FactId,
   type LessonId,
 } from "@oak/content-kit";
+import { DIVISIONS } from "./reading.ts";
+import { topicDeck } from "./topics.ts";
 
 // --- staff names ----------------------------------------------------------------------------------
 
@@ -90,7 +93,9 @@ const keyCard = (
 ): FactCardDef => ({
   id: `fact.keysig.${tonic.replace("#", "s")}-${mode}` as FactId,
   ...(gate ? { gate } : {}),
-  prompt: { text: `How many sharps or flats in ${display(tonic)} ${mode}? Write it as 2#, 3b, …` },
+  prompt: {
+    text: `How many sharps or flats in ${display(tonic)} ${mode}? Write the number followed by # or b if needed.`,
+  },
   answer: { text: [signatureText(accidentals)] },
   accept: signatureWords(accidentals).map((w) => ({ text: [w] })),
 });
@@ -123,23 +128,27 @@ const keyFromSignatureCard = ([tonic, n, gate]: [string, number, LessonId | unde
 });
 /** A major key's signature spelled, in written order: the scale's sharps or flats. */
 const spelledCard = ([tonic, n, gate]: [string, number, LessonId | undefined]): FactCardDef => ({
+  skill: "N03",
   id: `fact.keysig.spell-${tonic.replace("#", "s")}-major` as FactId,
   ...(gate ? { gate } : {}),
   prompt: {
     text: `Which notes are ${n > 0 ? "sharp" : "flat"} in ${display(tonic)} major? Write them in the order they appear in the key signature, separated by spaces.`,
   },
   answer: { text: signatureSpelled(n) },
+  accept: [{ text: signatureSpelled(n).map((s) => s[0] as string) }],
 });
 /** The order of sharps and of flats, and where the last accidental sits in the key. */
 const ORDER_CARDS: FactCardDef[] = [
   {
     id: "fact.keysig.order-sharps" as FactId,
+    skill: "N03",
     prompt: { text: "Write the order of sharps in a key signature: the seven letters, separated by spaces." },
     answer: { text: [...SHARP_ORDER] },
     accept: [{ text: SHARP_ORDER.map((l) => `${l}#`) }],
   },
   {
     id: "fact.keysig.order-flats" as FactId,
+    skill: "N03",
     gate: "U03.L07",
     prompt: { text: "Write the order of flats in a key signature: the seven letters, separated by spaces." },
     answer: { text: [...FLAT_ORDER] },
@@ -193,7 +202,8 @@ export const chordCardId = (root: string, suffix: string): FactId =>
 
 // --- the decks ------------------------------------------------------------------------------------
 
-export const STAFF_NAMES: FactDeck = defineDeck({
+export const STAFF_NAMES: FactDeck = topicDeck({
+  topics: { "U05.L06": "N04" },
   id: "deck.pit.staff-names" as DeckId,
   title: "Staff note names",
   unlock: { skill: "N02", lesson: "U02.L04" },
@@ -222,7 +232,8 @@ export const KEY_SIGNATURES: FactDeck = defineDeck({
   answer: "text",
 });
 
-export const CHORD_SYMBOLS: FactDeck = defineDeck({
+export const CHORD_SYMBOLS: FactDeck = topicDeck({
+  topics: { "J1.L02": "J01" },
   id: "deck.chd.symbols" as DeckId,
   title: "Chord symbols",
   unlock: { skill: "N05", lesson: "U05.L09" },
@@ -263,20 +274,47 @@ export const INTERVAL_ROWS: readonly [string, number, string, string, LessonId |
   ["P8", 12, "8P", "octave", undefined],
 ];
 const article = (w: string) => (/^[aeiou]/.test(w) ? "an" : "a");
-/** The name from the half steps: "Which interval spans 4 half steps?" → M3 (also 3M, "major 3rd"). */
+const intervalOrdinals: Record<string, string> = {
+  "2nd": "second",
+  "3rd": "third",
+  "4th": "fourth",
+  "5th": "fifth",
+  "6th": "sixth",
+  "7th": "seventh",
+};
+/** The name from the half steps: M3, 3M, "major 3rd" or "major third". */
+function intervalAliases(name: string, code: string, words: string): string[] {
+  if (name === "TT")
+    return [
+      "TT",
+      "A4",
+      "d5",
+      "4A",
+      "5d",
+      "augmented fourth",
+      "augmented 4th",
+      "diminished fifth",
+      "diminished 5th",
+    ];
+  if (name === "P8") return [code, words, "perfect octave", "perfect 8th", "perfect eighth"];
+  return [code, words, words.replace(/\d(?:nd|rd|th)$/, (n) => intervalOrdinals[n] ?? n)];
+}
+
 const semisToName = ([name, semis, code, words, gate]: (typeof INTERVAL_ROWS)[number]): FactCardDef => ({
+  ...(name === "TT" ? { skill: "I03" as const } : {}),
   id: `fact.int.semis-${semis}` as FactId,
   ...(gate ? { gate } : {}),
   prompt: {
     text: `Which interval spans ${plural(semis, "half step")}? Write its quality letter and number (M for major, m for minor, P for perfect), or its name.`,
   },
   answer: { text: [name === "TT" ? "tritone" : name] },
-  accept: [...(name === "TT" ? ["TT", "A4", "d5", "4A", "5d"] : [code, words]).map((t) => ({ text: [t] }))],
+  accept: intervalAliases(name, code, words).map((t) => ({ text: [t] })),
 });
 /** The lesson from which the "how many half steps" cards are dealt (contracts §7.3 `deck.int.names`). */
 export const HALF_STEP_COUNTS_FROM: LessonId = "U12.L06";
 /** The half steps from the name: "How many half steps in a major 3rd?" → 4. */
 const nameToSemis = ([name, semis, , words]: (typeof INTERVAL_ROWS)[number]): FactCardDef => ({
+  ...(name === "TT" ? { skill: "I03" as const } : {}),
   id: `fact.int.${name}-semis` as FactId,
   // The reverse direction waits for U12.L06, where intervals come back (inversion, compound intervals, the
   // isolated-interval ear family): until then the deck is its 18 name and code cards, which keeps the U04–U07
@@ -344,7 +382,8 @@ export const TRIAD_ROWS: readonly [string, "maj" | "min" | "dim" | "aug", string
     ["C", "aug", ["C", "E", "G#"], "U05.L03"],
   ];
 const triadId = (root: string, q: string): FactId => `fact.triad.${root.replace("#", "s")}-${q}` as FactId;
-export const TRIAD_SPELLINGS: FactDeck = defineDeck({
+export const TRIAD_SPELLINGS: FactDeck = topicDeck({
+  topics: { "U05.L03": "C03" },
   id: "deck.chd.triads" as DeckId,
   title: "Triad spellings",
   unlock: { skill: "C02", lesson: "U05.L02" },
@@ -492,7 +531,7 @@ export const CADENCE_NAMES: FactDeck = defineDeck({
     {
       id: "fact.cadence.deceptive-chord" as FactId,
       gate: "U06.L06",
-      prompt: { text: `In a deceptive cadence, V goes to which chord? ${NUMERAL_FORMAT}` },
+      prompt: { text: `In a major-key deceptive cadence, V goes to which chord? ${NUMERAL_FORMAT}` },
       answer: { text: ["vi"] },
     },
     {
@@ -545,7 +584,8 @@ const slug = (tonic: string) => tonic.replace("#", "s");
  * minor's three extra flats and where the relative minor's home sits, then the degrees harmonic minor (U10.L06)
  * and melodic minor (U10.L08) raise.
  */
-export const MINOR_KEYS: FactDeck = defineDeck({
+export const MINOR_KEYS: FactDeck = topicDeck({
+  topics: { "U10.L06": "S07", "U10.L08": "S08" },
   id: "deck.key.minor" as DeckId,
   title: "Minor keys and their twins",
   unlock: { skill: "S06", lesson: "U10.L02" },
@@ -628,7 +668,8 @@ export const A_MINOR_CHORDS: readonly [string, string, LessonId | undefined][] =
  * (U10.L04), the Aeolian loop (U10.L05), the major V and vii° of harmonic minor (U10.L06), the Andalusian
  * cadence (U10.L07).
  */
-export const MINOR_CHORDS: FactDeck = defineDeck({
+export const MINOR_CHORDS: FactDeck = topicDeck({
+  topics: { "U10.L05": "H08", "U10.L06": "H09", "U10.L07": "H09" },
   id: "deck.har.minor" as DeckId,
   title: "Chords of a minor key",
   unlock: { skill: "H07", lesson: "U10.L04" },
@@ -653,7 +694,7 @@ export const MINOR_CHORDS: FactDeck = defineDeck({
       "minor.aeolian-loop",
       `Write the Aeolian loop (Am F C G in A minor) in numerals. ${MINOR_NUMERAL_FORMAT} Separate them with spaces.`,
       ["i", "VI", "III", "VII"],
-      { gate: "U10.L05" },
+      { gate: "U10.L05", accept: [["i", "bVI", "bIII", "bVII"]] },
     ),
     card(
       "minor.harmonic-v-quality",
@@ -665,7 +706,7 @@ export const MINOR_CHORDS: FactDeck = defineDeck({
       "minor.andalusian",
       `Write the Andalusian cadence (Am G F E in A minor) in numerals. ${MINOR_NUMERAL_FORMAT} Separate them with spaces.`,
       ["i", "VII", "VI", "V"],
-      { gate: "U10.L07" },
+      { gate: "U10.L07", accept: [["i", "bVII", "bVI", "V"]] },
     ),
   ],
   newPerDay: 1,
@@ -699,7 +740,8 @@ export const SCALE_SPELLING_ROWS: readonly [string, string, string[], LessonId][
  * home, what each one changes, and the pentatonic and blues spellings in the keys U11 plays in. The blues
  * spellings accept the blue note as ♯4 (D♯ for E♭), as U11.L03 spells it going up.
  */
-export const SCALE_DEGREES: FactDeck = defineDeck({
+export const SCALE_DEGREES: FactDeck = topicDeck({
+  topics: { "U10.L06": "S07", "U10.L08": "S08", "U11.L01": "S09", "U11.L02": "S10", "U11.L03": "S11" },
   id: "deck.scl.degrees" as DeckId,
   title: "Scales as degrees",
   unlock: { skill: "S05", lesson: "U10.L01" },
@@ -707,7 +749,15 @@ export const SCALE_DEGREES: FactDeck = defineDeck({
     ...SCALE_DEGREE_ROWS.map(([id, words, degrees, gate]) =>
       card(`scale.${id}-degrees`, `Write ${words} as degrees. ${DEGREE_FORMAT}`, degrees, {
         ...(gate !== "U10.L01" ? { gate } : {}),
-        accept: [degrees.map((d) => d.replace("b", "♭"))],
+        accept: [
+          degrees.map((d) => d.replace("b", "♭")),
+          ...(id === "blues"
+            ? [
+                ["1", "b3", "4", "#4", "5", "b7"],
+                ["1", "♭3", "4", "♯4", "5", "♭7"],
+              ]
+            : []),
+        ],
       }),
     ),
     card(
@@ -736,7 +786,11 @@ export const SCALE_DEGREES: FactDeck = defineDeck({
           gate,
           ...(scale === "blues"
             ? {
-                accept: [notes.map((n, i) => (i === 3 ? `${String.fromCharCode(n.charCodeAt(0) - 1)}#` : n))],
+                accept: [
+                  notes.map((n, i) =>
+                    i === 3 ? `${n[0] === "A" ? "G" : String.fromCharCode(n.charCodeAt(0) - 1)}#` : n,
+                  ),
+                ],
               }
             : {}),
         },
@@ -763,7 +817,8 @@ export const TWELVE_BARS = ["I", "I", "I", "I", "IV", "IV", "I", "I", "V", "IV",
  * The twelve bars (F04, H10): which chord in the bars that matter (U11.L05), the three lines of four, the
  * chords of a blues in C as symbols, the quick change and the turnaround (U11.L06).
  */
-export const TWELVE_BAR: FactDeck = defineDeck({
+export const TWELVE_BAR: FactDeck = topicDeck({
+  topics: { "U11.L06": "H10" },
   id: "deck.frm.twelve-bar" as DeckId,
   title: "The twelve bars",
   unlock: { skill: "F04", lesson: "U11.L05" },
@@ -846,7 +901,8 @@ export const DOMINANT_SEVENTHS: FactDeck = defineDeck({
 // --- U12–U17: seventh chords, diatonic sevenths, modes, applied dominants, borrowed chords, pivots ----
 
 const FOUR_NOTES = "Write its four note names, separated by spaces.";
-const SEVENTH_SYMBOL_FORMAT = "Write its chord symbol for `chord()`: the root, then ^7, 7, m7, m7b5 or o7.";
+const SEVENTH_SYMBOL_FORMAT =
+  "Write its chord symbol: the root, then ^7 (or maj7), 7, m7, m7b5 (or ø7) or o7.";
 /**
  * [root, quality suffix as `chord()` takes it, quality in words, the notes from the root up, gate]: the major and
  * minor sevenths of C major (U12.L01: I and IV, ii and vi), and the two with a diminished 5th on B (U12.L03).
@@ -1011,7 +1067,8 @@ const MODE_CHORD_GATE: Readonly<Record<string, LessonId>> = { Mixolydian: "U14.L
  * a diminished chord of each mode hold the colour note too (v and iii° in Mixolydian), but only one major chord
  * beside home does, the one each lesson's vamp uses.
  */
-export const MODES_DECK: FactDeck = defineDeck({
+export const MODES_DECK: FactDeck = topicDeck({
+  topics: { "U14.L04": "S13", "U14.L05": "S13" },
   id: "deck.scl.modes" as DeckId,
   title: "Modes as one changed note",
   unlock: { skill: "S12", lesson: "U14.L01" },
@@ -1042,7 +1099,7 @@ export const MODES_DECK: FactDeck = defineDeck({
       ),
       card(
         `mode.${mode.toLowerCase()}-chord`,
-        `Which major chord, beside the home chord, holds the ${mode} colour note? Write its Roman numeral, with b before a lowered root (bIII).`,
+        `Which major chord holds the ${mode} colour note? Write its Roman numeral, with b before a lowered root (bIII).`,
         [chord],
         { gate: MODE_CHORD_GATE[mode] ?? gate, accept: [[chord.replace("b", "♭")]] },
       ),
@@ -1247,11 +1304,12 @@ export const PIVOT_CHORDS_DECK: FactDeck = defineDeck({
 /**
  * The U12–U17 decks, written and tested in Wave 6 Build, in `decks` since contracts 1.7 (their §7.3 rows; the
  * table and `decks` are held together by contracts-sync.test.ts). One new card a day each: packages/srs
- * simulation-wave6.test.ts proves §7.4 holds with all six in the catalog, through CF-A.S4 and on into the tracks.
+ * simulation-wave6.test.ts proves §7.4 holds with these decks in the catalog, through CF-A.S4 and on into the tracks.
  */
 export const WAVE6_DECKS: readonly FactDeck[] = [
   SEVENTH_CHORDS_DECK,
   DIATONIC_SEVENTHS_DECK,
+  DIVISIONS,
   MODES_DECK,
   APPLIED_DOMINANTS_DECK,
   BORROWED_CHORDS_DECK,
@@ -1294,7 +1352,7 @@ export const PENDING_DECKS: readonly FactDeck[] = [];
 
 /**
  * The core's fact decks, in course order of their unlock lessons (contracts §7.3). The whole course's list, with the
- * advanced tracks' ten (content/decks/wave7.ts), is content/families.ts `decks`, which the server, the app and the
+ * advanced tracks’ eleven (content/decks/wave7.ts), is content/families.ts `decks`, which the server, the app and the
  * simulation read.
  */
 export const decks: readonly FactDeck[] = [

@@ -29,6 +29,7 @@ export function WarmupView({
     <WarmUp
       batch={plan.warmup}
       sessionId={sessionId}
+      lesson={plan.kind === "lesson"}
       index={index}
       onDone={onDone}
       doneLabel={next}

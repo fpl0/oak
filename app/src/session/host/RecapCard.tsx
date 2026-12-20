@@ -2,95 +2,32 @@
 // playing, and, when a lesson was left unfinished, two lines on where you were. Then straight on. The gap
 // itself is never shown.
 import type { SessionPlan } from "@oak/api";
-import type { PatternPlayer } from "@oak/strudel";
-import { useQuery } from "@tanstack/react-query";
-import { Pause, Play } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { useContent } from "../../lib/content.ts";
 import { lessonTitles, titleOf } from "../../lib/content-model.ts";
-import { getOak } from "../../lib/oak.ts";
-import { apiQuery } from "../../lib/queries.ts";
 import { useHotkeys } from "../../ui/keys/KeymapProvider.tsx";
 import { Button } from "../../ui/kit/Button.tsx";
 import { Card } from "../../ui/kit/basics.tsx";
-import { playbackLint } from "../playback.ts";
-
-export const RECAP_MS = 30_000;
+import SketchPreview from "../SketchPreview.tsx";
 
 export function RecapCard({ plan, onContinue }: { plan: SessionPlan; onContinue(): void }) {
   const content = useContent();
   const recap = plan.returning?.recap ?? null;
-  const sketch = useQuery({
-    ...apiQuery("sketches.get", { params: { id: recap?.sketchId ?? "" } }),
-    enabled: !!recap?.sketchId,
-  });
-  const [playing, setPlaying] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const player = useRef<PatternPlayer | null>(null);
-  const stopTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const preview = useRef<{ stop(): void }>(null);
   const continueRef = useRef<HTMLButtonElement>(null);
 
   const canDo = recap?.canDoId ? content.data?.candos.find((c) => c.id === recap.canDoId) : undefined;
-  const version =
-    sketch.data?.versions.find((v) => v.version === sketch.data?.currentVersion) ??
-    sketch.data?.versions.at(-1);
-  const playable = version && !version.flags.reviewBeforeRun ? version : null;
   const titles = lessonTitles(content.data?.syllabus ?? null);
   const lessonId = plan.main?.light?.lessonId ?? plan.mapItemId;
   const outline = content.data?.lessons.find((l) => l.id === lessonId);
   const resume = plan.main?.resumeStep ?? null;
   const resumeIdx = outline && resume ? outline.steps.findIndex((s) => s.id === resume) : -1;
 
-  const stop = () => {
-    player.current?.stop();
-    if (stopTimer.current) clearTimeout(stopTimer.current);
-    setPlaying(false);
-  };
-
-  const play = async () => {
-    if (!playable) return;
-    setError(null);
-    try {
-      const oak = await getOak();
-      await oak.unlock();
-      player.current ??= oak.createPatternPlayer();
-      const bpm = playable.bpm ?? 90;
-      const out = await player.current.load(playable.code, {
-        bars: 8,
-        cps: bpm / 60 / 4,
-        lint: playbackLint(playable),
-      });
-      if (!out.ok) {
-        setError("This sketch doesn't run as it is; open it in Studio to look at it.");
-        return;
-      }
-      await player.current.play();
-      setPlaying(true);
-      stopTimer.current = setTimeout(stop, RECAP_MS);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Sound didn't start.");
-    }
-  };
-
   useEffect(() => {
     continueRef.current?.focus();
-    return () => {
-      if (stopTimer.current) clearTimeout(stopTimer.current);
-      player.current?.dispose();
-      player.current = null;
-    };
   }, []);
-
-  // The last sketch plays by itself (the warm-up before it already woke the sound); Stop is always there.
-  const tried = useRef(false);
-  useEffect(() => {
-    if (!playable || tried.current) return;
-    tried.current = true;
-    void play();
-  });
-
   const next = () => {
-    stop();
+    preview.current?.stop();
     onContinue();
   };
   useHotkeys([
@@ -116,23 +53,8 @@ export function RecapCard({ plan, onContinue }: { plan: SessionPlan; onContinue(
       ) : (
         <p className="text-text-2">Your sketches so far are all in Studio.</p>
       )}
-      {playable ? (
-        <div className="flex flex-wrap items-center gap-3">
-          <Button
-            variant="secondary"
-            onClick={() => void (playing ? stop() : play())}
-            icon={
-              playing ? <Pause aria-hidden className="size-4" /> : <Play aria-hidden className="size-4" />
-            }
-            data-testid="recap-play"
-          >
-            {playing ? "Stop" : `Play ${sketch.data?.title ?? "your last sketch"}`}
-          </Button>
-          <span className="text-sm text-text-3">About 30 seconds.</span>
-        </div>
-      ) : null}
-      {error && <p className="text-sm text-text-2">{error}</p>}
-      {resume && outline && (
+      {recap?.sketchId && <SketchPreview key={recap.sketchId} ref={preview} id={recap.sketchId} recap />}
+      {resume && outline && resumeIdx >= 0 && (
         <div
           className="rounded-control border border-border bg-surface-2 p-3 text-sm"
           data-testid="where-you-were"
@@ -147,7 +69,11 @@ export function RecapCard({ plan, onContinue }: { plan: SessionPlan; onContinue(
       )}
       <div>
         <Button ref={continueRef} variant="primary" size="lg" onClick={next} data-testid="recap-continue">
-          {plan.kind === "light" ? "On to the light session" : "On to the lesson"}
+          {plan.kind === "light"
+            ? "On to the light session"
+            : plan.kind === "lesson"
+              ? "On to the lesson"
+              : "Continue"}
         </Button>
       </div>
     </Card>

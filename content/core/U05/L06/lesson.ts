@@ -63,7 +63,7 @@ const BASS_KEYS = { roll: false, staff: "bass", keyboard: true } as const;
 
 export default defineLesson({
   id: "U05.L06",
-  version: 4,
+  version: 7,
   title: "Bass Clef & Grand Staff",
   objective:
     "I can read and write low notes on the bass clef, and read a bass line under chords on the grand staff.",
@@ -119,7 +119,7 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Run the loop and watch both staves. Find the staff that holds the bass line, then its first note, `c2`, and count the short lines between that note and the staff. Answer both questions below.",
+          "Run the loop and watch both staves. Find the staff that holds the bass line, then its first note, `c2`, and count the short lines down from the staff to that note. Answer both questions below.",
         skills: [{ skill: "N04", w: 1 }],
         feedbackText: {
           "investigate.wrong":
@@ -181,7 +181,7 @@ export default defineLesson({
         version: 1,
         role: "check",
         prompt:
-          "The bass clef shows four notes, one on each line from the bottom up. Type their letters, left to right.",
+          "The bass clef shows four notes, one on each of the bottom four lines. Type their letters, left to right.",
         skills: [{ skill: "N04", w: 1 }],
         feedbackText: {
           "spell.wrong":
@@ -233,14 +233,14 @@ export default defineLesson({
       exercise: {
         kind: "code-modify",
         id: "play-the-bass-part",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
           "The bass clef shows a two-bar bass line, four notes a bar. Replace the `c2`s with the notes on the page, letter and number, in order. Done when your line plays exactly what the page shows.",
         skills: [{ skill: "N04", w: 1 }],
         code: { starter: code(bassNotes(`⟪${PAGE_STARTER}⟫`)) },
         reference: { solutions: [code(bassNotes(PAGE))], bars: 2 },
-        matcher: { m: "events", pitch: "absolute", rhythm: "onsets", durations: false },
+        matcher: { m: "events", pitch: "absolute", rhythm: "onsets", durations: true, soundingVoices: true },
         target: { audible: true },
         feedbackText: {
           "melody.wrong-degree":
@@ -300,7 +300,7 @@ export default defineLesson({
         skills: [{ skill: "N04", w: 1 }],
         feedbackText: {
           "spell.wrong":
-            "{got} → {exp}. On the bass clef the bottom line is `g2` and the space above it `a2`; count from there.",
+            "{got} is not the note asked for here. On the bass clef the bottom line is `g2` and the space above it `a2`; count from there.",
         },
         hints: ladder(
           "Two of the four notes sit below the staff and two on it. Start from the bottom line of the bass clef.",
@@ -340,47 +340,38 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "bass-of-your-own",
-        version: 1,
+        version: 3,
         role: "practice",
         prompt:
-          "The starter's bass line sits an octave too high, among the chords. Move it down so every note is at `c3` or below, then reshape it: the root of each chord on beat 1, anything you like between. It plays under your song's second part and both loud parts. Done when every bass note is at `c3` or below.",
+          "Take the bass down an octave and play the root of each chord on beat 1. The four bars go C, G, Am, F. Keep every note from `c1` to `c3`. Between the roots, try short answers or leave space for the band.",
         skills: [{ skill: "N04", w: 1 }],
         code: { starter: MAKE_STARTER },
-        bars: [2, 8],
+        bars: [4, 8],
         saveAs: "sketch",
         rubric: [
           {
             id: "low",
-            label: "Every note of `bass` between `c1` and `c3`",
+            label: "Low bass from C1 to C3, with C, G, A and F on beat 1 of their bars",
             required: true,
             skills: ["N04"],
-            rule: "range",
-            track: "bass",
-            within: ["c1", "c3"],
+            rule: "custom",
+            fn: "bass-against-chords",
+            params: { chart: ["C", "G", "Am", "F"], part: "root", band: true, soundingNotes: true },
           },
           {
-            id: "three-notes",
-            label: "At least three different notes in `bass`",
+            id: "five-notes",
+            label: "Try a fifth distinct pitch between the roots",
             required: false,
             skills: ["N04"],
             rule: "distinct-pitches",
             track: "bass",
-            min: 3,
-          },
-          {
-            id: "downbeats",
-            label: "`bass` plays a note on beat 1 of every bar",
-            required: false,
-            skills: ["R01"],
-            rule: "onsets",
-            track: "bass",
-            contains: [[0, 1]],
-            perBar: true,
+            soundingNotes: true,
+            min: 5,
           },
         ],
         hints: ladder(
-          "Look at the lower staff while the starter plays: its notes sit as high as the band's chords. The whole line has to move lower.",
-          "The starter plays `c3` to `g3`, right where the chords are. The number after each letter sets the octave.",
+          "Look at the bass staff while the starter plays: its notes sit as high as the band's chords. The whole line has to move lower.",
+          "The starter plays `c3` to `a3`, right where the chords are. The number after each letter sets the octave.",
           "`c3` becomes `c2` and `g3` becomes `g2`: the same line, one octave down. Do the same for the rest, then reshape the line.",
         ),
         tests: [
@@ -407,6 +398,23 @@ export default defineLesson({
           {
             name: "one note climbs above c3",
             response: { code: code(bassNotes("<[c2 ~ g2 ~] [g2 ~ d2 ~] [a2 ~ e2 ~] [f2 ~ c3 a3]>")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "low roots in two registers with space after each",
+            response: { code: code(bassNotes("<[c2 ~] [g1 ~] [a1 ~] [f2 ~]>")) },
+            expect: "pass",
+          },
+          {
+            name: "one low C in every bar",
+            response: { code: code(bassNotes("c2")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "all four roots, the A a beat late",
+            response: { code: code(bassNotes("<c2 g1 [~ a1 ~ ~] f1>")) },
             expect: "fail",
             feedback: ["rubric.unmet"],
           },

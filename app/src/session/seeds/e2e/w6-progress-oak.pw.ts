@@ -97,7 +97,7 @@ test("the tracks open on the Oak: a branch bar with each next lesson, a leaf tha
   await expect(bar).not.toContainText("still being written");
   // The core is still what is next: the toolbar names the next core lesson.
   await expect(page.getByTestId("whats-next")).toContainText("U14.L02");
-  // The branch bar is one more line: the tree view still fits the window at both sizes.
+  // The lesson aim wraps above the branches. The whole tree view still fits at both sizes.
   for (const size of [
     { width: 1440, height: 900 },
     { width: 1280, height: 800 },
@@ -118,9 +118,8 @@ test("the tracks open on the Oak: a branch bar with each next lesson, a leaf tha
   await page.keyboard.press("Enter");
   const panel = page.getByTestId("oak-panel");
   await expect(panel).toBeVisible();
-  // The branch is open and has a next lesson: the panel says where the leaf grows and what the track does next (its
-  // own lesson may be later in the track; it is named "still being written" only while its file does not exist).
-  // Wave 7: the track's lessons are written, so the leaf names its own lesson, in the track's order.
+  // The branch is open. The leaf names both its own lesson and the one the learner can open now.
+  // The branch link and the lesson link in Course should both point to that same first lesson.
   await expect(panel.getByTestId("leaf-branch")).toHaveText(
     "Jazz Harmony is open, and this leaf grows with the lesson “Reading 7th-Chord Symbols”. Next: J1.L01 Swing Feel & the Ride.",
   );
@@ -138,12 +137,13 @@ test("the tracks open on the Oak: a branch bar with each next lesson, a leaf tha
   await expect(tracks).toContainText("The core stays your path; a track is never required.");
   const jBranch = page.locator('[data-testid="course-branch"][data-track="J"]');
   await expect(jBranch).toHaveAttribute("data-open", "true");
-  await expect(jBranch).toContainText("Next: J1.L01 Swing Feel & the Ride.");
+  const first = jBranch.getByRole("link", { name: "Next: J1.L01 Swing Feel & the Ride." });
+  await expect(first).toHaveAttribute("href", "/learn/J1.L01?from=map");
   await expect(jBranch.getByTestId("course-branch-waiting").first()).toHaveText(
     /^J2\.L04 Chord-Scales waits for the U14 checkpoint\./,
   );
   await expect(page.locator('[data-testid="course-branch"]')).toHaveCount(3);
-  await expect(page.locator('a[href^="/learn/J1.L01"]')).toHaveCount(1);
+  await expect(page.locator('#unit-J1 a[href="/learn/J1.L01?from=map"]')).toHaveCount(1);
   await expect(page.locator('a[href^="/learn/J1.L02"], a[href^="/learn/J4"]')).toHaveCount(0);
   await tracks.scrollIntoViewIfNeeded();
   await settle(page);

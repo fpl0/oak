@@ -11,6 +11,7 @@ import { readZip, writeZip } from "../lib/zip.ts";
 import { realCourse } from "../testing/course.ts";
 import { type Harness, harness } from "../testing/harness.ts";
 import { markForReview } from "./backup.ts";
+import { codeBpm } from "./unit-songs.ts";
 
 let course: ContentSource;
 let U01: UnitSongDef;
@@ -43,7 +44,12 @@ const declared = (lessonId: string): string[] =>
   claimsOf(U01, takeStep(lessonId), { parts: new Set(), playsChords: false });
 
 /** A Make sketch of a lesson, saved as the app saves it (one minute later on the server's clock). */
-async function makeSketch(h: Harness, lessonId: string, code = 'kick: s("bd ~ bd ~")') {
+async function makeSketch(
+  h: Harness,
+  lessonId: string,
+  code = 'kick: s("bd ~ bd ~")',
+  tutorAssisted = false,
+) {
   h.clock.advance(60_000);
   const r = await h.json<{ sketch: { id: string; currentVersion: number } }>("POST", "/api/sketches", {
     title: `${lessonId} Make`,
@@ -56,7 +62,7 @@ async function makeSketch(h: Harness, lessonId: string, code = 'kick: s("bd ~ bd
     key: null,
     analysis: null,
     note: null,
-    tutorAssisted: false,
+    tutorAssisted,
     band: null,
     flags: { lockedTools: [], previewTools: [] },
     ranOk: true,
@@ -628,6 +634,36 @@ describe("releases (spec §5.4)", () => {
     expect(relabelled.body.changedSinceRelease).toBe(true);
   });
 
+  test("a release credits an earlier tutor-assisted part until its last cell is replaced", async () => {
+    const h = await server();
+    await start(h);
+    const lessonId = "U01.L01";
+    const assisted = await makeSketch(h, lessonId, undefined, true);
+    const recorded = await h.json("POST", "/api/songs/U01/takes", {
+      lessonId,
+      ...assisted,
+      cells: declared(lessonId),
+      labels: {},
+      bpm: 104,
+    });
+    expect(recorded.status).toBe(200);
+    expect((await take(h, "U01.L02")).status).toBe(200);
+    passCheckpoint(h, U01.releaseAfter);
+    const release = async () => {
+      const { body } = await h.json<{ albumTrackId: string }>("POST", "/api/songs/U01/release", {
+        title: "Mixed takes",
+      });
+      const track = await h.json<{ versions: { tutorAssisted: boolean }[] }>(
+        "GET",
+        `/api/album/tracks/${body.albumTrackId}`,
+      );
+      return track.body.versions.map((v) => v.tutorAssisted);
+    };
+    expect(await release()).toEqual([true]);
+    expect((await take(h, lessonId)).status).toBe(200);
+    expect(await release()).toEqual([true, false]);
+  });
+
   test("release again names the album track as the newest release", async () => {
     const h = await server();
     await songWithTakes(h);
@@ -652,6 +688,12 @@ describe("releases (spec §5.4)", () => {
       `/api/album/tracks/${r.body.albumTrackId}/versions/2/source`,
     );
     expect(source.body.fileName).toContain("second");
+    const first = await h.json<{ title: string; fileName: string }>(
+      "GET",
+      `/api/album/tracks/${r.body.albumTrackId}/versions/1/source`,
+    );
+    expect(first.body.title).toBe("First");
+    expect(first.body.fileName).toEndWith("-first-v1");
   });
 
   test("album.source of a released song names the frozen release it plays", async () => {
@@ -848,6 +890,48 @@ describe("backups (spec §5.4, §5.6a)", () => {
     expect(snap.body.reviewBeforeRun).toBe(true);
   });
 
+  test("a backup without audio recovers both song mixes in a fresh library after deleting a sketch", async () => {
+    const h = await server();
+    await start(h);
+    passCheckpoint(h, U01.releaseAfter);
+    for (const title of ["First", "Second"]) {
+      expect((await take(h, "U01.L01")).status).toBe(200);
+      expect((await h.json("POST", "/api/songs/U01/release", { title })).status).toBe(200);
+    }
+    const before = await song(h);
+    const first = before.takes[0];
+    if (!first) throw new Error("Missing first take");
+    const removed = await h.destructive(
+      "DELETE",
+      `/api/sketches/${first.sketchId}`,
+      "sketch.delete",
+      first.sketchId,
+    );
+    expect(removed.status).toBe(200);
+    const archive = new Uint8Array(await (await h.req("GET", "/api/backup/export?audio=0")).arrayBuffer());
+    const fresh = await server();
+    expect(
+      (await fresh.destructive("POST", "/api/backup/import", "backup.import", "*", archive)).status,
+    ).toBe(200);
+    const recovered = await song(fresh);
+    expect(recovered.releases).toEqual(before.releases);
+    expect(recovered.takes.map((t) => t.id)).toEqual(before.takes.slice(1).map((t) => t.id));
+    for (const release of recovered.releases) {
+      const { albumTrackId, albumVersion, title, id } = release;
+      const source = await fresh.json(
+        "GET",
+        `/api/album/tracks/${albumTrackId}/versions/${albumVersion}/source`,
+      );
+      expect(source.body).toMatchObject({ title, songRelease: { unitId: "U01", releaseId: id } });
+      const frozen = await fresh.json<UnitSongSnapshot>("GET", `/api/songs/U01/releases/${id}`);
+      expect(frozen.body.reviewBeforeRun).toBe(true);
+      expect(frozen.body.takes.map((t) => t.takeId)).toEqual(
+        before.takes.slice(0, albumVersion).map((t) => t.id),
+      );
+      expect(frozen.body.takes[0]?.code).toBe(first.code);
+    }
+  });
+
   test("an import of a backup from before songs backfills them; a current one is restored as it was", async () => {
     const h = await server();
     for (const l of ["U01.L01", "U01.L02"]) {
@@ -872,5 +956,17 @@ describe("backups (spec §5.4, §5.6a)", () => {
     const s = await song(h);
     expect(s).toMatchObject({ status: "open", backfilled: true, styleSeen: false });
     expect(s.takes.map((t) => t.lessonId)).toEqual(["U01.L01", "U01.L02"]);
+  });
+});
+
+describe("codeBpm", () => {
+  test("delegates to tempoOfCode with the song's meter for fractional and bare setcpm", () => {
+    expect(codeBpm("setcpm(96/4)\ns('bd')", "4/4")).toBe(96);
+    expect(codeBpm("setcpm(120/2)\ns('bd')", "4/4")).toBe(240);
+    expect(codeBpm("setcpm(120/2)\ns('bd')", "6/8")).toBe(120);
+    expect(codeBpm("setcpm(24)\ns('bd')", "4/4")).toBe(96);
+    expect(codeBpm("setcpm(24)\ns('bd')", "3/4")).toBe(72);
+    expect(codeBpm("// setcpm(140/4)\nsetcpm(25)\ns('bd')", "4/4")).toBe(100);
+    expect(codeBpm("s('bd')", "4/4")).toBeNull();
   });
 });

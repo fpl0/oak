@@ -3,7 +3,7 @@
 // (contracts §3.1 rule 7). `scope` and `fscope` open Oak's own panels and are identity in the grader.
 // Examples use only tools unlocked at the entry's own site in every legal order (A1.L01–L04 can come
 // straight after U03.L02, so their examples stay with note names, piano and the synth waves).
-import { defineFns, ex, exConst } from "../types.ts";
+import { defineFns, ex } from "../types.ts";
 
 const SAW = 'bass: note("c2 c2 g1 bb1").s("sawtooth")';
 
@@ -27,7 +27,7 @@ export const soundFns = defineFns([
   },
   {
     name: "lpf",
-    aliases: ["cutoff"],
+    aliases: ["cutoff", "ctf", "lp"],
     tool: "tb.lpf",
     kind: "control",
     signature: ".lpf(hz)",
@@ -49,7 +49,7 @@ export const soundFns = defineFns([
     kind: "control",
     signature: ".distort(amount)",
     explanation: "Overdrives the sound so it growls; small values (1 to 3) are already strong.",
-    example: ex(100, `${SAW}.distort(2)`),
+    example: ex(100, `${SAW}.distort(2).gain(.55)`),
   },
   {
     name: "pan",
@@ -82,7 +82,7 @@ export const soundFns = defineFns([
     kind: "control",
     signature: ".partials([1, .5, .25])",
     explanation: "Builds a tone from its harmonics: each number is the level of one harmonic, lowest first.",
-    example: ex(80, 'mel: note("c3 g3").s("sine").partials([1, .5, .3, .2])'),
+    example: ex(80, 'mel: note("c3 g3").s("sawtooth").partials([1, .5, .3, .2])'),
   },
   {
     name: "hpf",
@@ -105,12 +105,13 @@ export const soundFns = defineFns([
     aliases: ["resonance"],
     tool: "tb.lpq",
     kind: "control",
-    signature: ".lpq(0 to 20)",
+    signature: ".lpq(q)",
     explanation: "Resonance of the low-pass filter: a peak at the cutoff that makes the filter sing.",
-    example: ex(90, `${SAW}.lpf(700).lpq(12)`),
+    example: ex(90, `${SAW}.lpf(700).lpq(12).gain(.5)`),
   },
   {
     name: "lpenv",
+    aliases: ["lpe", "lpa", "lpattack", "lpd", "lpdecay", "lps", "lpsustain", "lpr", "lprelease"],
     tool: "tb.lpenv",
     kind: "control",
     signature: ".lpenv(depth) with .lpa() .lpd() .lps() .lpr()",
@@ -126,7 +127,7 @@ export const soundFns = defineFns([
     signature: '.ftype("ladder")',
     explanation:
       "Switches the low-pass filter to a ladder model. With `.lpq()` turned up it squelches: the sound of an acid bass line.",
-    example: ex(120, `${SAW}.lpf(500).lpq(16).ftype("ladder")`),
+    example: ex(120, `${SAW}.lpf(500).lpq(16).ftype("ladder").gain(.45)`),
   },
   {
     name: "penv",
@@ -144,7 +145,7 @@ export const soundFns = defineFns([
     kind: "control",
     signature: ".drive(x)",
     explanation: 'Pushes the ladder filter harder, so it adds grit. Works on `.ftype("ladder")`.',
-    example: ex(120, `${SAW}.lpf(600).lpq(12).ftype("ladder").drive(3)`),
+    example: ex(120, `${SAW}.lpf(600).lpq(12).ftype("ladder").drive(3).gain(.45)`),
   },
   {
     name: "density",
@@ -166,7 +167,7 @@ export const soundFns = defineFns([
   },
   {
     name: "attack",
-    aliases: ["decay", "sustain", "release"],
+    aliases: ["decay", "sustain", "release", "att", "dec", "sus", "rel", "ad", "ar", "ds", "adsr"],
     tool: "tb.adsr",
     kind: "control",
     signature: ".attack(s) .decay(s) .sustain(0 to 1) .release(s)",
@@ -175,6 +176,7 @@ export const soundFns = defineFns([
   },
   {
     name: "roomsize",
+    aliases: ["size", "sz", "rsize"],
     tool: "tb.roomsize",
     kind: "control",
     signature: ".roomsize(0 to 10)",
@@ -183,6 +185,7 @@ export const soundFns = defineFns([
   },
   {
     name: "delaytime",
+    aliases: ["delayt", "dt"],
     tool: "tb.delaytime",
     kind: "control",
     signature: ".delaytime(seconds)",
@@ -191,15 +194,18 @@ export const soundFns = defineFns([
   },
   {
     name: "delayfeedback",
+    aliases: ["delayfb", "dfb"],
     tool: "tb.delayfeedback",
     kind: "control",
     signature: ".delayfeedback(0 to 1)",
-    explanation: "How many times the echo repeats: higher values echo longer.",
+    explanation:
+      "How much of each echo feeds the next. Zero leaves a single echo with no further repeats. Higher values make the repeats linger.",
     example: ex(80, 'mel: note("c4 ~ e4 ~").s("piano").delay(.4).delayfeedback(.6)'),
-    gotchas: ["Keep it below 1, or the echoes never die away."],
+    gotchas: ["Stay well below 1 so the repeats fade before they cover the next notes."],
   },
   {
     name: "orbit",
+    aliases: ["o"],
     tool: "tb.orbit",
     kind: "control",
     signature: ".orbit(n)",
@@ -228,7 +234,7 @@ export const soundFns = defineFns([
     kind: "control",
     signature: '.distorttype("…")',
     explanation: "Chooses the flavour of `.distort()` saturation.",
-    example: ex(100, `${SAW}.distort(2).distorttype("diode")`),
+    example: ex(100, `${SAW}.distort(2).distorttype("diode").gain(.5)`),
   },
   {
     name: "vib",
@@ -245,7 +251,7 @@ export const soundFns = defineFns([
     kind: "control",
     signature: ".phaser(speed)",
     explanation: "A sweeping, swirling colour; the number is how fast it sweeps.",
-    example: ex(80, 'chords: note("[c4,e4,g4]").s("sawtooth").phaser(2)'),
+    example: ex(80, 'chords: note("[c4,e4,g4]").s("sawtooth").lpf(1800).phaser(2).gain(.35)'),
   },
   {
     name: "tremolosync",
@@ -254,7 +260,10 @@ export const soundFns = defineFns([
     kind: "control",
     signature: ".tremolosync(n) .tremolodepth(0 to 1)",
     explanation: "Tremolo: the volume pulses n times per bar, by the given depth.",
-    example: ex(80, 'chords: note("[c4,e4,g4]").s("sawtooth").tremolosync(8).tremolodepth(.6)'),
+    example: ex(
+      80,
+      'chords: note("[c4,e4,g4]").s("sawtooth").lpf(1800).tremolosync(8).tremolodepth(.6).gain(.35)',
+    ),
   },
   {
     name: "lprate",
@@ -281,7 +290,7 @@ export const soundFns = defineFns([
     kind: "control",
     signature: ".unison(n) .detune(x) .spread(x)",
     explanation: "Stacks several slightly detuned copies of a supersaw for a thick, wide sound.",
-    example: ex(80, 'chords: note("[c4,e4,g4]").s("supersaw").unison(5).detune(.3)'),
+    example: ex(80, 'chords: note("[c4,e4,g4]").s("supersaw").unison(5).detune(.3).lpf(1800).gain(.3)'),
   },
   {
     name: "pw",
@@ -307,7 +316,7 @@ export const soundFns = defineFns([
     kind: "method",
     signature: ".chop(n) .slice(n, pat) .splice(n, pat) .striate(n)",
     explanation: "Cuts a sample into n pieces so they can be played in a new order.",
-    example: ex(90, 'drums: s("brk").slice(8, "0 1 2 3 4 5 6 7")'),
+    example: ex(96, 'drums: s("brk").slice(8, "0 1 2 3 4 2 6 7")'),
   },
   {
     name: "loopAt",
@@ -349,11 +358,10 @@ export const soundFns = defineFns([
     kind: "control",
     signature: ".duckorbit(n) .duckdepth(0 to 1)",
     explanation: "Sidechain feel: a line ducks another orbit's volume every time it plays.",
-    example: exConst(
+    example: ex(
       96,
-      [],
       'kick: s("bd*4").duckorbit(2).duckdepth(.6)',
-      'pad: note("[c4,e4,g4]").s("sawtooth").orbit(2)',
+      'pad: note("[c4,e4,g4]").s("sawtooth").lpf(1200).gain(.5).orbit(2)',
     ),
   },
   {

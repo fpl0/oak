@@ -67,9 +67,11 @@ function Run({
       <Card className="flex flex-col gap-4 p-6" data-testid="revive-done">
         <div>
           <p className="text-sm text-text-2">{more ? "Revive more" : "Revive"}</p>
-          <h1 className="text-h2">{name ? `${name} is fresh again` : "Revived"}</h1>
+          <h1 className="text-h2">Review finished</h1>
           <p className="mt-1 text-text-2">
-            The leaf darkens as the reviews land. Stopping here is good practice: spacing beats cramming.
+            {name
+              ? `Back on the Oak, open ${name} to see which answers counted and choose what to practise next.`
+              : "Open a leaf on the Oak to see which answers counted."}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -87,6 +89,11 @@ function Run({
           ≈ {minutesOf(batch.plannedSec)} min
         </span>
       </h1>
+      {name && (
+        <p className="text-sm text-text-2">
+          Today’s sets can include related questions. To focus on {name}, choose its practice link on the Oak.
+        </p>
+      )}
       <WarmUp batch={batch} sessionId={currentSessionId()} doneLabel="Finish" onDone={() => setDone(true)} />
     </div>
   );
@@ -116,12 +123,18 @@ export function RevivePage({ skillId, more }: RevivePageProps) {
             }
           >
             {more
-              ? "Every faded leaf's reviews are done or waiting for tomorrow. Spacing does the rest."
+              ? "No more matching sets are due today. You can still choose a topic to practise on the Oak."
               : "This leaf's reviews are not in today's warm-up. Revive more looks further ahead."}
           </EmptyState>
         </Card>
       ) : (
-        <Run batch={batch.data} skillId={skillId} more={more} name={name} />
+        <Run
+          key={`${skillId ?? ""}:${more ? "1" : "0"}`}
+          batch={batch.data}
+          skillId={skillId}
+          more={more}
+          name={name}
+        />
       )}
     </Page>
   );

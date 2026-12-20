@@ -48,7 +48,7 @@ const RIDE = 'drums: s("rd [rd rd] rd [rd rd]").swingBy(1/3, 4).bank("jazzkit")'
 const HATS = 'hats: s("~ hh ~ hh").bank("jazzkit")';
 const BASS = 'bass: note("<[d2 a1] [g1 d2] [c2 g1] [c2 e2]>").s("upright")';
 /** Comping on the Charleston (beat 1, the and of 2), swung, on the Rhodes. */
-const COMP = '.struct("x ~ ~ x ~ ~ ~ ~").swingBy(1/3, 4).s("rhodes")';
+const COMP = '.struct("x ~ ~ x ~ ~ ~ ~").swingBy(1/3, 4).s("rhodes").gain(.6)';
 const hand = (stacks: string, tail = COMP) => `chords: note("<${stacks}>")${tail}`;
 
 /** Shells: D F C (root, 3rd, 7th) | G F B (root, 7th, 3rd) | C E B (root, 3rd, 7th). */
@@ -58,8 +58,8 @@ const SHELLS_737 = "[d3,c4,f4] [g2,b3,f4] [c3,b3,e4] [c3,b3,e4]";
 
 const EMPTY_CHAIR = code(RIDE, HATS, BASS);
 const SHELL_TRIO = code(RIDE, HATS, BASS, hand(SHELLS));
-/** S2: the shells held a bar each over the bass, so the roll shows three notes standing still. */
-const SHELLS_HELD = code(BASS, hand(SHELLS, '.s("rhodes")'));
+/** S2: the shells held a bar each on their own, so the roll shows three notes standing still. */
+const SHELLS_HELD = code(hand(SHELLS, '.s("rhodes")'));
 
 /** S4: the backing gives `changes`; the Rhodes comps full voicings; the learner rewrites them as shells. */
 const FULL = `chords: ⟪chord(changes).voicing()⟫${COMP}`;
@@ -67,14 +67,14 @@ const shellAnswer = (line: string) => withChanges(RIDE, BASS, line);
 const SHELL_STARTER = shellAnswer(FULL);
 const SHELL_SOLUTION = shellAnswer(hand(SHELLS));
 
-/** S5: one chord string drives the bass and the vibes; the shells are the learner's own notes. */
+/** S5: one chord string drives the bass and the vibes; the shells sit cleanly above `rootNotes(2)`. */
 const ARP =
-  'mel: n("0 1 2 3 2 1 0 ~").set(chord(changes)).dict("lefthand").voicing().swingBy(1/3, 4).s("vibes")';
+  'mel: n("0 1 2 3 2 1 0 ~").set(chord(changes)).dict("lefthand").anchor("e5").voicing().swingBy(1/3, 4).s("vibes")';
 const ONE_STRING = withChanges(
   RIDE,
   HATS,
   'bass: chord(changes).rootNotes(2).s("upright")',
-  hand(SHELLS),
+  hand("[d3,f3,c4] [g3,b3,f4] [c3,e3,b3] [c3,e3,b3]"),
   ARP,
 );
 
@@ -101,7 +101,7 @@ const DRUMS_BASS = { band: "band.two-five-one", tracks: ["drums", "bass"] } as c
 
 export default defineLesson({
   id: "J1.L05",
-  version: 4,
+  version: 6,
   title: "Shells",
   objective: "I can voice a ii–V–I in shells, root, 3rd and 7th, and comp it in a swinging trio.",
   key: { tonic: "C", mode: "major" },
@@ -124,10 +124,12 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "the-empty-chair",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen to what the Rhodes adds in the second loop. Notice whether it fills the room or leaves space around the bass and the ride.",
+          "Follow the bass in both takes. When the Rhodes joins in, listen for a higher line moving with or against it.",
+        recallCue:
+          "Hum the highest piano note from one chord to the next. Can you hear the small move while the bass leaps?",
         skills: [{ skill: "J08", w: 1 }],
         hints: null,
         tests: [],
@@ -371,7 +373,7 @@ export default defineLesson({
           },
           {
             name: "the right shells, silent: .gain(0)",
-            response: { code: shellAnswer(hand(SHELLS, `${COMP}.gain(0)`)) },
+            response: { code: shellAnswer(hand(SHELLS, COMP.replace(".gain(.6)", ".gain(0)"))) },
             expect: "fail",
             feedback: ["harmony.pcset", "rhythm.missing", "rubric.unmet"],
           },
@@ -395,18 +397,23 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "your-left-hand",
-        version: 1,
+        version: 2,
         role: "practice",
         title: "Shell comping",
         prompt:
-          "Comp your song's three A sections: write the ii–V–I in C (Dm7, G7, Cmaj7, Cmaj7) as shells in note names. Required: each chord is the root at the bottom with its 3rd and 7th above. Also on the checklist: at least two chords off the beat, with the beat after each silent, such as the and of 2.",
+          "Write shells for Dm7, G7, Cmaj7, Cmaj7 by hand. Put the root below the 3rd and 7th. Use shells in at least three bars of the chart and for at least three quarters of your chord hits. For extra lift, try two offbeat hits and leave the beat after each one empty.",
         skills: [{ skill: "J08", w: 1 }],
         swing: SWUNG,
         code: { starter: MAKE_STARTER },
         bars: [4, 8],
         saveAs: "sketch",
         rubric: [
-          { ...SHELLS_RULE, params: { ...SHELLS_RULE.params, minRatio: 0.75 } },
+          {
+            ...SHELLS_RULE,
+            label:
+              "Handwritten shells in at least three of the four chart bars and on at least 75% of chord hits",
+            params: { ...SHELLS_RULE.params, minRatio: 0.75, minBars: 3 },
+          },
           {
             id: "comping-pushes",
             label: "At least 2 chords land off the beat, with no chord on the beat after them",
@@ -417,8 +424,6 @@ export default defineLesson({
             min: 2,
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
         hints: ladder(
           "Replace the dictionary voicing with chords you write yourself as note names, one bracket per bar.",
           "A shell is three notes: the root at the bottom, then the 3rd and the 7th, in either order. Write each chord as a bracket of note names.",
@@ -432,8 +437,26 @@ export default defineLesson({
             feedback: ["rubric.unmet"],
           },
           {
+            name: "one good shell repeated in bar 1, three empty bars",
+            response: { code: makeAnswer(hand("[d3,f3,c4] ~ ~ ~")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
             name: "minimal: shells, held a bar each",
             response: { code: makeAnswer(hand(SHELLS, '.s("rhodes")')) },
+            expect: "pass",
+          },
+          {
+            name: "three offbeat shells and room for the band in bar 4",
+            response: {
+              code: makeAnswer(
+                hand(
+                  "[d3,f3,c4] [g2,b3,f4] [c3,b3,e4] ~",
+                  '.struct("~ x ~ x ~ ~ ~ ~").swingBy(1/3, 4).s("rhodes")',
+                ),
+              ),
+            },
             expect: "pass",
           },
           {
@@ -471,7 +494,7 @@ export default defineLesson({
           },
           {
             name: "the right shells, silent: .gain(0)",
-            response: { code: makeAnswer(hand(SHELLS, `${COMP}.gain(0)`)) },
+            response: { code: makeAnswer(hand(SHELLS, COMP.replace(".gain(.6)", ".gain(0)"))) },
             expect: "fail",
             feedback: ["make.silent"],
           },

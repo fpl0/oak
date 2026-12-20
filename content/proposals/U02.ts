@@ -16,14 +16,8 @@ export const U02_PROPOSALS: readonly ProposalDef[] = [
     },
     edits: [
       {
-        find: 'const chordsChorus = note("<[e3,g3,c4] [f3,a3,c4]>").struct("x*8").s("piano")',
-        replace:
-          'const chordsChorus = note("<[e3,g3,c4] [f3,a3,c4]>").struct("x*8").s("piano")\nconst chordsChorus2 = note("<[e3,g3,c4] [f3,a3,c4]>").struct("x ~ x ~").s("piano")',
-      },
-      {
-        find: 'chords: arrange([4, chordsIntro], [8, chordsVerse], [8, chordsChorus], [8, chordsVerse], [8, chordsBridge], [8, chordsChorus], [8, chordsOutro], [1, chordsOutro2]).velocity("1 .86 .92 .86").gain(.19).pan(.42).room(.25)',
-        replace:
-          'chords: arrange([4, chordsIntro], [8, chordsVerse], [8, chordsChorus], [8, chordsVerse], [8, chordsBridge], [8, chordsChorus2], [8, chordsOutro], [1, chordsOutro2]).velocity("1 .86 .92 .86").gain(.19).pan(.42).room(.25)',
+        find: 'const chordsChorus2 = note("<[e3,g3,c4] [f3,a3,c4]>").struct("x*8").s("piano")',
+        replace: 'const chordsChorus2 = note("<[e3,g3,c4] [f3,a3,c4]>").struct("x ~ x ~").s("piano")',
       },
     ],
     loop: {
@@ -31,13 +25,13 @@ export const U02_PROPOSALS: readonly ProposalDef[] = [
       bars: 8,
     },
     authorNote:
-      "Splits chordsChorus so only chorus2 changes; the builder will need the same split. Pop represents every flavour.",
+      "The pop part now has its own final chorus on beats 1 and 3. The first chorus keeps its more active pattern. Other flavours have their own rhythms.",
   }),
   defineProposal({
     id: "U02.acid-rests",
     area: "U02",
-    title: "The acid bass rests on three sixteenths",
-    listenFor: "Does the bass leave clearer gaps around the kick?",
+    title: "The acid bass leaves space before beats 2 and 4",
+    listenFor: "Can you hear more of the kick on beats 2 and 4 when the bass stops a sixteenth earlier?",
     source: "docs/decisions.md › Listen (Oak 2.0 W2) › U02: electronic acid resting on sixteenths 4, 8, 12",
     base: {
       kind: "song",
@@ -46,14 +40,14 @@ export const U02_PROPOSALS: readonly ProposalDef[] = [
     },
     edits: [
       {
-        find: 'const bassChorus = note("<[c2 ~ c2 c3 c2 ~ c2 ~ c2 ~ c3 c2 c2 ~ ~ c2] [f2 ~ f2 f3 f2 ~ f2 ~ f2 ~ f3 f2 f2 ~ ~ f2]>").s("sawtooth").lpq(12).ftype("ladder").lpenv("<3 1.5 2 4>*8").lpd(.14).lps(0).decay(.2).sustain(.4)',
+        find: 'const bassChorus = note("<[c2 ~ c2 c3 ~ c2 c2 ~ ~ c2 c3 c2 ~ ~ c2 ~] [f2 ~ f2 f3 ~ f2 f2 ~ ~ f2 f3 f2 ~ ~ f2 ~]>")',
         replace:
-          'const bassChorus = note("<[c2 ~ c2 ~ c2 ~ c2 ~ c2 ~ c3 ~ c2 ~ ~ c2] [f2 ~ f2 ~ f2 ~ f2 ~ f2 ~ f3 ~ f2 ~ ~ f2]>").s("sawtooth").lpq(12).ftype("ladder").lpenv("<3 1.5 2 4>*8").lpd(.14).lps(0).decay(.2).sustain(.4)',
+          'const bassChorus = note("<[c2 ~ c2 ~ ~ c2 c2 ~ ~ c2 c3 ~ ~ ~ c2 ~] [f2 ~ f2 ~ ~ f2 f2 ~ ~ f2 f3 ~ ~ ~ f2 ~]>")',
       },
       {
-        find: 'const bassBridge = note("<c2 f2 c2 f2 [c2*8] [f2*8] [c2 ~ c2 c3 c2 ~ c2 ~ c2 ~ c3 c2 c2 ~ ~ c2] [f2 ~ f2 f3 f2 ~ f2 ~ f2 ~ f3 f2 f2 ~ ~ f2]>").s("<sine!4 sawtooth!4>").lpq(12).ftype("ladder").lpenv("<0!4 3!4>").lpd(.14).lps(0).decay("<1.2!4 .2!4>").sustain("<.7!4 .4!4>")',
+        find: 'const bassBridge = note("<c2 f2 c2 f2 [c2*8] [f2*8] [c2 ~ c2 c3 ~ c2 c2 ~ ~ c2 c3 c2 ~ ~ c2 ~] [f2 ~ f2 f3 ~ f2 f2 ~ ~ f2 f3 f2 ~ ~ f2 ~]>")',
         replace:
-          'const bassBridge = note("<c2 f2 c2 f2 [c2*8] [f2*8] [c2 ~ c2 ~ c2 ~ c2 ~ c2 ~ c3 ~ c2 ~ ~ c2] [f2 ~ f2 ~ f2 ~ f2 ~ f2 ~ f3 ~ f2 ~ ~ f2]>").s("<sine!4 sawtooth!4>").lpq(12).ftype("ladder").lpenv("<0!4 3!4>").lpd(.14).lps(0).decay("<1.2!4 .2!4>").sustain("<.7!4 .4!4>")',
+          'const bassBridge = note("<c2 f2 c2 f2 [c2*8] [f2*8] [c2 ~ c2 ~ ~ c2 c2 ~ ~ c2 c3 ~ ~ ~ c2 ~] [f2 ~ f2 ~ ~ f2 f2 ~ ~ f2 f3 ~ ~ ~ f2 ~]>")',
       },
     ],
     loop: {
@@ -61,7 +55,7 @@ export const U02_PROPOSALS: readonly ProposalDef[] = [
       bars: 8,
     },
     authorNote:
-      "Rests exactly the fourth, eighth and twelfth slots of each existing acid cell; all other notes stay.",
+      "The eighth sixteenth is already empty. Remove attacks on 4 and 12 in both choruses and the last two bars of the bridge, keeping the newer spaces on the kick beats.",
   }),
   defineProposal({
     id: "U02.short-verse-sub",

@@ -87,6 +87,10 @@ describe("normalizeText (exercises §3.9)", () => {
     expect(k("Bb")).toBe("Bb major");
     expect(k("D dorian")).toBe("D dorian");
     expect(k("A harmonic minor")).toBe("A harmonic minor");
+    expect(k("A natural minor")).toBe("A minor");
+    expect(k("A3:natural:minor")).toBe("A minor");
+    expect(parseKeyText("A natural minor")).toEqual({ tonic: "A", mode: "minor" });
+    expect(parseKeyText("Eb natural minor")).toEqual({ tonic: "Eb", mode: "minor" });
     expect(k("E♭ major")).toBe("Eb major");
     expect(k("C4:major")).toBe("C major");
     expect(k("A3:harmonic:minor")).toBe("A harmonic minor");

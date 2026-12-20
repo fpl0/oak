@@ -11,6 +11,21 @@ import { harmonyMatch, pcsetMatch } from "./harmony.ts";
 import { melodyMatch } from "./melody.ts";
 import { rhythmMatch } from "./rhythm.ts";
 
+type Overlay = NonNullable<MatchResult["overlay"]>;
+
+/** A correct attack cannot erase a wrong pitch or length on the same note.
+ * A missing note shared by two checks still needs just one guide on the roll. */
+function mergeOverlays(parts: Overlay[]): Overlay | undefined {
+  if (parts.length <= 1) return parts[0];
+  const marks = new Map<string, boolean>();
+  const missing = new Map<string, Overlay["missing"][number]>();
+  for (const part of parts) {
+    for (const { id, ok } of part.answer) marks.set(id, ok && marks.get(id) !== false);
+    for (const note of part.missing) missing.set(note.id, note);
+  }
+  return { answer: [...marks].map(([id, ok]) => ({ id, ok })), missing: [...missing.values()] };
+}
+
 /** Runs a content `Matcher` on reference and answer events. `ctx` may carry the rubric context. */
 export function runMatcher(
   matcher: Matcher,
@@ -32,8 +47,8 @@ export function runMatcher(
     case "controls":
       return controlsMatch(reference, answer, matcher, ctx);
     case "rubric": {
-      const { rows: _rows, ...res } = rubricMatch(matcher.rules, answer, { code: "", params: {}, ...ctx });
-      return res;
+      const { rows, ...res } = rubricMatch(matcher.rules, answer, { code: "", params: {}, ...ctx });
+      return { ...res, rubric: rows };
     }
     case "all": {
       const parts = matcher.of.map((m) => runMatcher(m, reference, answer, ctx));
@@ -57,14 +72,15 @@ export function runMatcher(
               }
             : d;
         }
-      const overlays = parts.map((p) => p.overlay).filter((o) => o !== undefined);
+      const overlay = mergeOverlays(parts.map((p) => p.overlay).filter((o) => o !== undefined));
       const floor = Math.min(...parts.map((p) => p.floor ?? p.score));
       return {
         score: clampScore(score),
+        ...(parts.some((p) => p.closeSound) ? { closeSound: true } : {}),
         floor: clampScore(floor),
         dims,
         diagnostics: parts.flatMap((p) => p.diagnostics),
-        ...(overlays[0] ? { overlay: overlays[0] } : {}),
+        ...(overlay ? { overlay } : {}),
       };
     }
   }

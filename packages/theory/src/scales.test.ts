@@ -306,6 +306,11 @@ describe("spellMidi: chord tone > key scale > direction > chromatic label", () =
     expect(name(61, { key: K("C"), direction: -1 })).toBe("Db4");
     expect(name(66, { key: K("C"), direction: -1 })).toBe("Gb4");
     expect(name(70, { key: K("C"), direction: 1 })).toBe("A#4");
+    // Natural scale degrees missing from a mode never spell as #3, b4, #7 or b1.
+    expect(name(65, { key: K("C", "lydian"), direction: 1 })).toBe("F4");
+    expect(name(70, { key: K("F", "lydian"), direction: 1 })).toBe("Bb4");
+    expect(name(71, { key: K("C", "mixolydian"), direction: 1 })).toBe("B4");
+    expect(name(62, { key: K("C", "phrygian"), direction: -1 })).toBe("D4");
   });
   test("chord tones win over the key", () => {
     const e7 = { rootPc: 4 as const, root: "E", quality: "7" as const, bassPc: 4 as const, ext: [] };

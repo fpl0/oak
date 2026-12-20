@@ -7,7 +7,8 @@
 // view can show what another holds back. Pure; the staff's first page is engraved again only when a label on it
 // changed.
 import type { HarmonyDepth } from "../lib/harmony-lens.ts";
-import { type BandChord, bandChords, bandLabels, closedLabel } from "./colour.ts";
+import { type BandChord, bandChords, closedLabel } from "./colour.ts";
+import { regionLabels } from "./harmony.ts";
 import { type StaffSource, staffPage, type ViewEvent, type WorkbenchModel } from "./model.ts";
 import type { PitchLabel } from "./music.ts";
 
@@ -57,8 +58,7 @@ export function applyDepth(model: WorkbenchModel, depth: HarmonyDepth): DepthMod
       chordsChanged = true;
       return { ...r, symbol: b.symbol, rn: b.rn };
     });
-    if (chordsChanged)
-      harmony = { ...h, regions, labels: bandLabels(regions, band, model.meter.unitsPerBar) };
+    if (chordsChanged) harmony = { ...h, regions, labels: regionLabels(regions, model.meter.unitsPerBar) };
   }
   if (!eventsChanged && !chordsChanged) return { ...model, band, depth };
 

@@ -292,3 +292,116 @@ for (const m of SCREENSHOT_MATRIX)
     await review.getByTestId("review-revisions").scrollIntoViewIfNeeded();
     await page.screenshot({ path: `${SHOTS}/w5-review-${m.theme}-${m.width}x${m.height}.png` });
   });
+
+test("listen before reading a tutor card in 6/8 and bring the full phrase to Studio", async ({ page }) => {
+  await grantAll();
+  await prefs(page, "paper");
+  const code = 'setcpm(84/2)\nmel: note("a3").s("sine")';
+  const res = await page.request.post(`${API}/api/sketches`, {
+    headers: HEADERS,
+    data: {
+      title: "Two big pulses",
+      originKind: "free",
+      originId: null,
+      sessionId: null,
+      code,
+      bpm: 84,
+      meter: "6/8",
+      key: { tonic: "D", mode: "minor" },
+      analysis: null,
+      note: null,
+      tutorAssisted: false,
+      band: null,
+      flags: { lockedTools: [], previewTools: [] },
+      ranOk: true,
+    },
+  });
+  expect(res.ok(), await res.text()).toBe(true);
+  const old = (await res.json()).sketch;
+  await page.goto(`/studio/${old.id}`);
+  const editor = page.locator(`${WB} .cm-content`).first();
+  await expect(editor).toContainText("a3", { timeout: 30000 });
+  await ready(page);
+  const box = panel(page).getByTestId("composer");
+  await box.fill("Can you suggest an answer in 6/8? #card #lilt");
+  await box.press("Enter");
+  await waitDone(page);
+  const card = panel(page).getByTestId("code-card").last();
+  const button = (name: string) => card.getByRole("button", { name, exact: true });
+  await expect(card).toContainText("2 bars · 6/8 · 84 BPM");
+  await button("Listen first").click();
+  await expect(card.getByTestId("card-code")).toHaveCount(0);
+  await expect(button("Apply")).toHaveCount(0);
+  const hz = () =>
+    page.evaluate(() => {
+      type Oak = { master: { analyser: AnalyserNode } };
+      const a = (globalThis as { __oakStrudel?: Oak }).__oakStrudel?.master.analyser;
+      if (!a) return -1;
+      const bins = new Float32Array(a.frequencyBinCount);
+      a.getFloatFrequencyData(bins);
+      const peak = Math.max(...bins);
+      return peak < -58 ? -1 : (bins.indexOf(peak) * a.context.sampleRate) / a.fftSize;
+    });
+  const hearing = async (target: number) =>
+    expect
+      .poll(async () => Math.abs((await hz()) - target), { timeout: 10000, intervals: [100] })
+      .toBeLessThan(14);
+  await button("Play mine").click();
+  await hearing(220);
+  await button("Preview Two big beats").click();
+  await hearing(587);
+  await button("Play mine").click();
+  await hearing(220);
+  await button("Stop mine").click();
+  await button("Draft a listening question").click();
+  await expect(box).toHaveValue(/^Help me hear one difference/);
+  await expect(panel(page).getByTestId("tutor-message")).toHaveCount(1);
+  await expect(editor).toContainText("a3");
+  await button("Show code").click();
+  await button("Preview Two big beats").click();
+  await hearing(587);
+  await page.getByTestId("tutor-toggle").click();
+  await expect.poll(hz).toBe(-1);
+  await page.getByTestId("tutor-rail").getByRole("button", { name: "Show tutor" }).click();
+  await expect(card).toContainText("6/8");
+  await page.reload();
+  await ready(page);
+  await expect(card).toContainText("2 bars · 6/8 · 84 BPM");
+  await expect(editor).toContainText("a3");
+  const assisted = page.getByText("Tutor-assisted draft", { exact: true });
+  await button("Apply").click();
+  await expect(editor).toContainText("d5");
+  await expect(assisted).toBeVisible();
+  await editor.click();
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(editor).toContainText("a3");
+  await expect(assisted).toHaveCount(0);
+  await button("Apply again").click();
+  await expect(editor).toContainText("d5");
+  await expect(assisted).toBeVisible();
+  await page.reload();
+  await ready(page);
+  await expect(assisted).toBeVisible();
+  await editor.click();
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await expect(page.getByTestId("save-state")).toContainText("Saved v2");
+  await page.keyboard.press("ControlOrMeta+.");
+  const version = await page.request.get(`${API}/api/sketches/${old.id}`, { headers: HEADERS });
+  expect((await version.json()).versions[1]).toMatchObject({ tutorAssisted: true });
+  // The actual sketch write has succeeded even if the notification fails.
+  await page.route("**/api/tutor/cards/*/applied", (r) => r.abort("connectionreset"));
+  await button("Apply to new sketch").click();
+  await expect.poll(() => page.url().split("/").pop()).not.toBe(old.id);
+  const savedId = page.url().split("/").pop();
+  const next = await page.request.get(`${API}/api/sketches/${savedId}`, { headers: HEADERS });
+  expect(next.ok(), await next.text()).toBe(true);
+  const saved = await next.json();
+  expect(saved.versions[0]).toMatchObject({
+    bpm: 84,
+    meter: "6/8",
+    key: { tonic: "D", mode: "minor" },
+    analysis: { bars: 2 },
+    tutorAssisted: true,
+  });
+  await expect(editor).toContainText("d5");
+});

@@ -9,20 +9,39 @@
 import type { KeySpec, NEvent, Rat } from "@oak/content-kit";
 import { R, rat } from "@oak/content-kit";
 import type { ChordId } from "@oak/theory";
-import { keyFromScaleCtx, METERS, parseChordSymbol, scalePcs, toLeadSheet, triadCore } from "@oak/theory";
+import {
+  chordPcs,
+  keyFromScaleCtx,
+  METERS,
+  noteToMidi,
+  parseChordSymbol,
+  scalePcs,
+  toLeadSheet,
+  triadCore,
+} from "@oak/theory";
 import type { ChordSlot } from "../analyze/chords.ts";
-import { chordsOfRomans } from "../analyze/chords.ts";
+import { chordsOfRomans, seventhFamily } from "../analyze/chords.ts";
 import { locAt, mod12, onsets, pitched, ratKey } from "../analyze/events.ts";
+import { soundingNotes } from "../analyze/instrument-pitch.ts";
+import { syncopation } from "../analyze/meter.ts";
 import { periodOf, selectTrack, selectTracks } from "../analyze/tracks.ts";
+import { isMiniLiteral, parseProgram, stringArgs } from "../lint/ast.ts";
+import { readMini } from "../lint/mini.ts";
 import { noteName } from "../match/common.ts";
-import { adsrValues } from "../match/controls.ts";
+import { envelopeOf, isFmCapable } from "../match/controls.ts";
+import { drumRole, SILENT_GAIN } from "../normalize/nevent.ts";
 import type { Normalized } from "../types.ts";
 import type { RubricContext } from "./context.ts";
 import { voicedChords } from "./harmony-rules.ts";
+import { usesMethodOnTracks } from "./oak2-pitch.ts";
+import { namedShift } from "./phrase-goals.ts";
+import { oscillatorOf, waveParts } from "./wave-parts.ts";
 
 /** What a custom rule returns (the `RuleEval` of rules.ts, restated to keep this module free of a cycle). */
 export interface CorrectionEval {
   ok: boolean;
+  /** Which choices actually sounded in a rule with alternatives. */
+  matches?: string[];
   value?: number;
   target?: number;
   credit?: number;
@@ -110,6 +129,40 @@ const nameOf = (e: NEvent, key: KeySpec | null): string =>
 
 // --- silent-beat ---------------------------------------------------------------------------------------
 
+interface BusyBeat {
+  from: Rat;
+  got: NEvent[];
+  tracks: string[];
+  busyAtStart: boolean;
+}
+
+// For feedback only. Prefer a gap with fewer parts left playing, then a beat that already
+// starts quietly, then fewer sounds. A tie gives no basis for marking a particular location.
+function compareBusy(a: BusyBeat, b: BusyBeat): number {
+  return (
+    a.tracks.length - b.tracks.length ||
+    Number(a.busyAtStart) - Number(b.busyAtStart) ||
+    a.got.length - b.got.length
+  );
+}
+
+function describeBusy({ from, got, tracks }: BusyBeat, ctx: RubricContext): string {
+  const sound = (e: NEvent) => {
+    const name = nameOf(e, ctx.key ?? null);
+    if (R.lt(e.onset, from)) return `${name} held from ${where(e.onset, ctx)}`;
+    const label = locAt(e.onset, ctx).beatLabel ?? "";
+    if (/^\d+$/.test(label)) return `${name} at beat ${label}`;
+    if (/^\d+&$/.test(label)) return `${name} at ${label} (halfway through the beat)`;
+    return `${name} ${/^(after|between) /.test(label) ? "" : "at "}${label}`;
+  };
+  return tracks
+    .map((track) => {
+      const sounds = got.filter((e) => e.track === track).map(sound);
+      return `In ${trackWord(track)}, listen for ${sounds.join(", ")}.`;
+    })
+    .join(" ");
+}
+
 /**
  * `silent-beat` (U01.L02 "at least one silent beat"; U02.L07 "keep the rest at the end"). A beat is silent when no
  * listed track starts a sound in it and no pitched note is still sounding there. Read on one pass of the loop.
@@ -166,27 +219,73 @@ const silentBeat: CorrectionRule = (n, ctx, p) => {
   }
   const min = num(p, "min", 1);
   const silent: Rat[] = [];
-  let firstBusy: { from: Rat; got: NEvent[] } | null = null;
+  const candidates: BusyBeat[] = [];
   for (let b = 0; b < bars; b++)
     for (let u = 0; u < units; u++) {
       const from = rat(b * units + u, units);
       const got = busy(from);
       if (got.length === 0) silent.push(from);
-      else firstBusy ??= { from, got };
+      else
+        candidates.push({
+          from,
+          got,
+          tracks: [...new Set(got.map((e) => e.track))],
+          busyAtStart: got.some((e) => R.lte(e.onset, from)),
+        });
     }
-  const ok = silent.length >= min;
+  const result = { ok: silent.length >= min, value: silent.length, target: min };
+  const count = plural(silent.length, "silent beat");
+  if (result.ok)
+    return { ...result, detail: silent[0] ? `${count} (${where(silent[0], ctx)} first)` : count };
   const tracksText = refs ? refs.map(trackWord).join(", ") : "every part";
+  const guidance =
+    new Set(events.map((e) => e.track)).size === 1
+      ? "Leave a whole beat empty, including every smaller step."
+      : `A silent beat is empty in ${tracksText}. A \`~\` in one part does not silence the others.`;
+  const detail = `Your loop has ${count}. Aim for at least ${min}. ${guidance}`;
+  const [best, next] = candidates.sort(compareBusy);
+  if (!best) return { ...result, detail };
+  const example = `${where(best.from, ctx)}. ${describeBusy(best, ctx)}`;
+  if (next && compareBusy(best, next) === 0)
+    return { ...result, detail: `${detail} You can choose the beat. One example is ${example}` };
   return {
-    ok,
-    value: silent.length,
-    target: min,
-    detail: ok
-      ? `${plural(silent.length, "silent beat")} (${where(silent[0] as Rat, ctx)} first)`
-      : `${plural(silent.length, "silent beat")}; at least ${min}. A silent beat is empty in ${tracksText}: a \`~\` in one part does not silence the others${firstBusy ? ` (${where(firstBusy.from, ctx)}: ${nameOf(firstBusy.got[0] as NEvent, key)})` : ""}`,
+    ...result,
+    detail: `${detail} One option is ${example}`,
+    where: locAt(best.from, ctx, {
+      ...(best.tracks.length === 1 ? { track: best.tracks[0] } : {}),
+      noteIds: best.got.map((e) => e.id),
+    }),
   };
 };
 
 // --- split-beat ----------------------------------------------------------------------------------------
+
+/** A hit already on an "and" does not demonstrate subdivision just because it was wrapped in [ ]. */
+function subdivisionHits(events: readonly NEvent[], code: string): NEvent[] {
+  const parsed = parseProgram(code);
+  if (!parsed.ok) return [];
+  const starts = new Set<number>();
+  for (const { value, contentStart } of stringArgs(parsed.ast)) {
+    if (!value.includes("[")) continue;
+    const { ops, atoms, error } = readMini(value, contentStart);
+    if (error) continue;
+    for (const group of ops.filter((op) => op.op === "sub")) {
+      // Only a later item in the group can be the new hit. A rest counts as an earlier item.
+      const seq = ops.some((op) => op.op === "seq" && op.start === group.start && op.end === group.end);
+      if (seq) {
+        const items = atoms.filter((a) => a.start > group.start && a.start < group.end);
+        items.sort((a, b) => a.start - b.start);
+        for (const a of items.slice(1)) if (/^[a-z]/i.test(a.text)) starts.add(a.start);
+      }
+      // A repeated sound in the group shares one source location, e.g. [bd*2].
+      for (const op of ops) {
+        if (op.op !== "repeat" || op.start <= group.start || op.end > group.end) continue;
+        if (Number(code.slice(op.start, op.end).match(/\*\s*(\d+)/)?.[1]) > 1) starts.add(op.start);
+      }
+    }
+  }
+  return events.filter((e) => isDrumSound(e) && e.locs.some((loc) => starts.has(loc.from)));
+}
 
 /**
  * `split-beat` (U01.L04 "splits a beat with `[ ]`"): at least `min` (default 1) beats in which `track` (default
@@ -202,10 +301,11 @@ const splitBeat: CorrectionRule = (n, ctx, p) => {
   const bars = passBars(events, ctx);
   const min = num(p, "min", 1);
   const beatsSplit = new Set<number>();
-  for (const o of onsets(events, { dedupe: true })) {
+  const check = p.halves ? subdivisionHits(events, ctx.code) : events;
+  for (const o of onsets(check, { dedupe: true })) {
     if (R.floor(o) >= bars) continue;
     const pos = R.mul(o, [units, 1]);
-    if (pos[1] !== 1) beatsSplit.add(R.floor(pos));
+    if (p.halves ? pos[1] === 2 : pos[1] !== 1) beatsSplit.add(R.floor(pos));
   }
   const split = beatsSplit.size;
   const first = split > 0 ? rat(Math.min(...beatsSplit), units) : null;
@@ -216,7 +316,9 @@ const splitBeat: CorrectionRule = (n, ctx, p) => {
     target: min,
     detail: ok
       ? `${plural(split, "beat")} split (${where(first as Rat, ctx)} first)`
-      : `no beat is split: every sound in ${trackWord(ref)} starts on a beat. Put two sounds inside one beat, such as \`[hh hh]\` in place of one \`hh\``,
+      : p.halves
+        ? "no beat is split with a drum hit on the second half. Put two sounds inside the brackets, or use a rest followed by a sound"
+        : `no beat is split: every sound in ${trackWord(ref)} starts on a beat. Put two sounds inside one beat, such as \`[hh hh]\` in place of one \`hh\``,
   };
 };
 
@@ -237,6 +339,19 @@ const held: CorrectionRule = (n, ctx, p) => {
   const min = num(p, "min", 1);
   const inPass = events.filter((e) => R.floor(e.onset) < bars);
   const longOnes = inPass.filter((e) => {
+    if (p.contrast) {
+      // A hold belongs to the hit the player lengthened. An @1 on a
+      // different drum, or a long empty slot, cannot lengthen this one.
+      const written = e.locs.some((loc) => {
+        if (!/^[a-z]/i.test(ctx.code.slice(loc.from, loc.to))) return false;
+        const tail = ctx.code.slice(loc.to).replace(/^(\s*\])+/, "");
+        if (/^\s*_/.test(tail)) return true;
+        const weight = /^\s*@\s*(\d+(?:\.\d+)?)/.exec(tail)?.[1];
+        return weight !== undefined && Number(weight) > 1;
+      });
+      if (!written || !inPass.some((o) => R.floor(o.onset) === R.floor(e.onset) && R.lt(o.dur, e.dur)))
+        return false;
+    }
     if (R.lte(R.mul(beat, [2, 1]), e.dur)) return true;
     const sameBar = inPass.filter(
       (o) => o !== e && o.track === e.track && R.floor(o.onset) === R.floor(e.onset),
@@ -251,7 +366,9 @@ const held: CorrectionRule = (n, ctx, p) => {
     target: min,
     detail: ok
       ? `${plural(longOnes.length, "held sound")} (${where((first as NEvent).onset, ctx)}: ${nameOf(first as NEvent, ctx.key ?? null)})`
-      : `no sound lasts longer than the others: each one takes one step of its bar. \`@1\` keeps a sound one step long; write \`@2\` or more, or \`_\` after it`,
+      : p.contrast
+        ? "Mix a longer sound with a shorter one. `@1` keeps a sound one step long; write `@2` or more, or put `_` after it. Try `cr@2 bd sd`"
+        : `no sound lasts longer than the others: each one takes one step of its bar. \`@1\` keeps a sound one step long; write \`@2\` or more, or \`_\` after it`,
   };
 };
 
@@ -268,24 +385,87 @@ const barsDiffer: CorrectionRule = (n, ctx, p) => {
     return { ok: false, value: 0, target: 1, detail: `nothing plays in ${trackWord(ref)}` };
   const min = num(p, "min", 2);
   const bars = passBars(events, ctx);
-  // `last: true` (corrections gate, AS-32; C0 "a fill: the last bar changes"): the loop's last bar plays something
-  // the bar before it does not.
-  if (p.last === true && bars >= 2) {
-    const sig = (b: number): string =>
-      events
-        .filter((e) => R.floor(e.onset) === b)
-        .map((e) => `${ratKey(R.sub(e.onset, rat(b)))}:${e.midi ?? e.s}`)
-        .sort()
-        .join(",");
-    if (sig(bars - 1) === sig(bars - 2))
+  // The song may be four bars while one part loops every bar. Listen to the named
+  // part at the song's actual ending, even when another line sets its length.
+  if (p.last === true || p.pair === true) {
+    const length = ctx.totalBars ?? passBars(n.all, ctx);
+    const line: string[][] = Array.from({ length }, () => []);
+    for (const e of events) {
+      const row = line[R.floor(e.onset)];
+      const time = ratKey(R.frac(e.onset));
+      if (p.last === true) {
+        if (e.drum !== undefined) row?.push(`${time}:${e.s}`);
+      } else if (e.midi !== null) {
+        row?.push(`${time}:${e.midi}:${ratKey(e.dur)}`);
+      }
+    }
+    if (p.last === true) {
+      const end = line.at(-1) ?? [];
+      const before = new Set(line.at(-2));
+      if (p.fill && length > 1) {
+        const beats = onsets(
+          events.filter((e) => e.drum && R.floor(e.onset) === length - 1),
+          { dedupe: true },
+        );
+        if (!before.size || beats.length < 2)
+          return {
+            ok: false,
+            value: 0,
+            target: 1,
+            detail: !before.size
+              ? `Play a beat in bar ${length - 1} so you can hear how the fill answers it.`
+              : `Give the fill in bar ${length} at least two hits at different times. Try two quick taps on the last beat.`,
+            where: locAt(rat(!before.size ? length - 2 : length - 1), ctx),
+          };
+      }
+      const ok = length > 1 && end.some((hit) => !before.has(hit));
+      return {
+        ok,
+        value: Number(ok),
+        target: 1,
+        detail: ok
+          ? `The drums play a fill in bar ${length}.`
+          : length < 2
+            ? "The groove repeats after one bar. Copy one drum bar into four [ ] groups inside `< >`. Change a hit in the fourth group."
+            : `In bar ${length}, add a hit or change a drum or its timing so the fill stands out from bar ${length - 1}.`,
+      };
+    }
+    // C1. A two-bar shape can start late, repeat exactly, or develop over all four
+    // bars. A different note length, pitch or onset is enough to hear the answer.
+    const pair = line.findIndex((a, i) => {
+      const b = line[i + 1];
+      return a.length > 0 && b && b.length > 0 && a.slice().sort().join(",") !== b.slice().sort().join(",");
+    });
+    return {
+      ok: pair >= 0,
+      value: Number(pair >= 0),
+      target: 1,
+      detail:
+        pair >= 0
+          ? `The riff changes across bars ${pair + 1} and ${pair + 2}.`
+          : "Give the riff two neighbouring bars with notes in both. Keep a little of the first bar and change a pitch, timing or length in the second.",
+    };
+  }
+  const ok = bars >= min;
+  if (ok && p.fourth) {
+    // A two-bar answer repeated twice can fill bar 4 as well.
+    const drumHits = (bar: number) => events.filter((e) => e.drum && R.floor(e.onset) === bar);
+    const key = (e: NEvent) => `${ratKey(R.frac(e.onset))}:${e.s}`;
+    const before = new Set(drumHits(2).map(key));
+    const end = drumHits(3);
+    const varied = end.some((e) => !before.has(key(e)));
+    const noteCount = onsets(end, { dedupe: true }).length;
+    if (!before.size || !varied || noteCount < 2)
       return {
         ok: false,
         value: 0,
         target: 1,
-        detail: `bar ${bars}, the last of the loop, plays what bar ${bars - 1} plays: a fill changes the last bar. Put it there with \`< >\`, such as \`<~ ~ ~ [ht ht mt lt]>\``,
+        detail:
+          "Play drums in bar 3. In bar 4, use at least two hits at different times and add a new hit or change a drum. Try `[sd sd]` on beat 4",
+        where: locAt(rat(3), ctx),
       };
+    return { ok: true, value: 1, target: 1, detail: "A new hit in bar 4 answers the groove in bar 3" };
   }
-  const ok = bars >= min;
   return {
     ok,
     value: bars,
@@ -400,6 +580,9 @@ const speedChange: CorrectionRule = (n, ctx, p) => {
 
 // --- transposed-copy -----------------------------------------------------------------------------------
 
+/** A note() before s("bd") still plays a drum sample. */
+export const isDrumSound = (e: NEvent) => !!e.drum || (e.s !== undefined && !!drumRole(e.s));
+
 interface Unit {
   track: string;
   /** First bar of the unit (0-based). */
@@ -483,6 +666,36 @@ function shiftBetween(a: Unit, b: Unit, sameRhythm: boolean, diatonic = false): 
   return k;
 }
 
+/** The size stays constant while major and minor colours may alternate.
+ * The in-key goal is separate. Comparing indices in two independent scales
+ * can reward a different sounding interval, or reject a borrowed note. */
+function movingInterval(a: Unit, b: Unit): number | null {
+  if (a.times.join() !== b.times.join()) return null;
+  let distance: number | null = null;
+  for (const [i, left] of a.midis.entries()) {
+    const right = b.midis[i];
+    if (!right || right.length !== left.length) return null;
+    for (const [j, first] of left.entries()) {
+      const second = right[j] as number;
+      const prevA = a.midis[i - 1]?.[j];
+      const prevB = b.midis[i - 1]?.[j];
+      if (
+        prevA !== undefined &&
+        prevB !== undefined &&
+        Math.sign(first - prevA) !== Math.sign(second - prevB)
+      )
+        return null;
+      const semis = second - first;
+      const size = Math.abs(semis);
+      if (![0, 3, 4, 8, 9].includes(size)) return null;
+      const steps = Math.sign(semis) * (size <= 4 ? 2 : 5);
+      if (distance !== null && steps !== distance) return null;
+      distance = steps;
+    }
+  }
+  return distance;
+}
+
 /**
  * `transposed-copy` (U02.L05 "play it again higher or lower"; U04.L04 "every distance keeps its size"): a bar of
  * one line comes back, in a later bar or on another line, with every note moved by the same interval of at least
@@ -496,7 +709,11 @@ function shiftBetween(a: Unit, b: Unit, sameRhythm: boolean, diatonic = false): 
  *   moved by the same amount); `minSemis` then counts steps. `"either"`: in scale steps, or else in half steps
  *   (an exact transposition out of the key), as `motif-reuse` reads `shape: "either"`.
  * - `pairs: [[from, to], …]` (1-based bars where the units start): only these copies count (U03.L11: bar 5 brings
- *   back bar 1, not bar 2 or 3).
+ *   back bar 1, not bar 2 or 3). `fromTrack` and `toTrack` pin the parts that trade an idea.
+ * - `hook: true`: a moving motif in a later bar. Read a two-bar hook over four bars, but reject one-bar loops.
+ * - `movingPair: true`: compare two moving voices in the same bar (U04.L01). Each needs a change of pitch.
+ * - `namedHarmony: true`: match the sounding displacement to the named transpositions on the two voices.
+ *   This and `movingPair` imply `soundingVoices`, which also reads pitch changes on samples.
  * - `together: true`: only a copy on ANOTHER line in the SAME bars counts (a doubling, U02.L06); `semis` lists
  *   the moves allowed (`[0, 12, -12]`: the same height or an octave apart), `otherSound: true` asks the copy to
  *   play other sounds than the line it doubles, and `minRatio` the share of the bars with a pitched note that are
@@ -507,8 +724,19 @@ function shiftBetween(a: Unit, b: Unit, sameRhythm: boolean, diatonic = false): 
  */
 const transposedCopy: (deps: CorrectionDeps) => CorrectionRule = (deps) => (n, ctx, p) => {
   const ref = str(p, "track", "*");
-  const events = pitched(selectTrack(n, ref));
+  const movingPair = p.movingPair === true;
+  const named = p.namedHarmony === true;
+  const voices = movingPair || named || p.soundingVoices === true;
+  const piece = voices ? soundingNotes(n) : n;
+  const notes = pitched(selectTrack(piece, ref));
+  const events = voices ? notes.filter((e) => !isDrumSound(e) && e.gain > SILENT_GAIN) : notes;
   if (events.length === 0) return { ok: false, value: 0, target: 1, detail: "no pitched notes yet" };
+  const duet = movingPair || named;
+  if (duet && new Set(events.map((e) => e.track)).size < 2)
+    return {
+      ok: false,
+      detail: "Only one line plays pitches. Give the second voice its own notes and listen to it alone first",
+    };
   const minSemis = num(p, "minSemis", 1);
   const min = num(p, "min", 1);
   const same = str(p, "rhythm", "same") !== "any";
@@ -518,6 +746,9 @@ const transposedCopy: (deps: CorrectionDeps) => CorrectionRule = (deps) => (n, c
   const together = p.together === true;
   const otherSound = p.otherSound === true;
   const alone = p.alone === true;
+  const hook = p.hook === true;
+  const fromTrack = str(p, "fromTrack", duet && n.byTrack.mel ? "mel" : "");
+  const toTrack = str(p, "toTrack", duet && n.byTrack.vox ? "vox" : "");
   const allowed = nums(p, "semis");
   const pairs = Array.isArray(p.pairs)
     ? (p.pairs as unknown[])
@@ -535,11 +766,75 @@ const transposedCopy: (deps: CorrectionDeps) => CorrectionRule = (deps) => (n, c
     ctx.key ??
     null;
   // One pass of the piece's loop (a 2-bar riff played 4 times is read as its 2 bars, so a repeat is no copy).
-  const pass = passBars(selectTrack(n, "*"), ctx);
-  const units = unitsOf(events, pass, unitBars, keyAt);
+  const own = passBars(hook ? events : selectTrack(piece, "*"), ctx);
+  if (hook && own === 1)
+    return {
+      ok: false,
+      value: 0,
+      target: min,
+      detail: "Give the hook a contrasting bar before it comes round again",
+    };
+  const pass = hook ? Math.max(4, own) : own;
+  // A hook must change pitch class. Two voices can move by octave jumps.
+  const units = unitsOf(events, pass, unitBars, keyAt).filter(
+    (unit) =>
+      (!hook && !movingPair) ||
+      new Set(unit.midis.map((slot) => (hook ? mod12(slot[slot.length - 1] as number) : slot.at(-1)))).size >=
+        2,
+  );
   const fits = (k: number): boolean => (allowed ? allowed.includes(k) : Math.abs(k) >= minSemis);
+  if (!movingPair && fromTrack && !units.some((u) => u.track === fromTrack))
+    return {
+      ok: false,
+      detail: `Play the original tune on ${trackWord(fromTrack)} first`,
+      where: locAt(rat(0), ctx, { track: fromTrack }),
+    };
+  // For U02.L05, the written pitches on the copy must become the heard
+  // pitches by the same shift. A hand-written answer plus transpose(0)
+  // elsewhere doesn't show how to use the tool.
+  const shifted = (u: Unit, amount: number) =>
+    events
+      .filter((e) => e.track === u.track && R.floor(e.onset) === u.bar)
+      .every((e) => {
+        const loc = e.locs.at(-1);
+        if (!loc) return false;
+        const token = ctx.code.slice(loc.from, loc.to);
+        const written = /^\d+$/.test(token) ? Number(token) : noteToMidi(token);
+        return written !== null && written + amount === e.midi;
+      });
+  if (
+    p.moveRiff &&
+    !units.some((u) => u.track === fromTrack && new Set(u.midis.flat()).size >= 2 && u.times.length >= 2)
+  )
+    return {
+      ok: false,
+      detail: "Play two different pitches in one bar on `mel:` before you make the copy",
+      where: locAt(rat(0), ctx, { track: fromTrack }),
+    };
+  // A riff can be written by hand or with transpose. The learner needs
+  // a melodic interval to preserve, even if they choose to leave space.
+  const moves = (u: Unit) => u.times.length >= 2 && new Set(u.midis.map((slot) => slot.at(-1))).size >= 2;
+  if (p.movingPhrase && !units.some((u) => u.bar === 0 && moves(u)))
+    return {
+      ok: false,
+      detail:
+        "Start with two different notes in succession. Keep the distance between them when you move the phrase",
+      where: locAt(rat(0), ctx),
+    };
   const copies = new Set<string>();
   const coveredBars = new Set<number>();
+  const shifts = new Map<string, number | null>();
+  if (named)
+    for (const track of new Set(events.map((e) => e.track)))
+      shifts.set(
+        track,
+        namedShift(
+          track,
+          events.filter((e) => e.track === track),
+          ctx.code,
+        ),
+      );
+  let missingName = false;
   let k0: number | null = null;
   let k0Steps = false;
   let sameOnly = false;
@@ -550,12 +845,15 @@ const transposedCopy: (deps: CorrectionDeps) => CorrectionRule = (deps) => (n, c
       if (i === j) continue;
       const a = units[i] as Unit;
       const b = units[j] as Unit;
+      if ((fromTrack && a.track !== fromTrack) || (toTrack && b.track !== toTrack)) continue;
+      if (hook && b.bar <= a.bar) continue;
+      if (p.movingPhrase && (!moves(a) || !moves(b))) continue;
       if (together) {
-        if (b.bar !== a.bar || b.track === a.track || j < i) continue;
+        if (b.bar !== a.bar || b.track === a.track || (!fromTrack && !toTrack && j < i)) continue;
       } else {
         // The copy comes later, or at the same time on another line.
         if (b.bar < a.bar || (b.bar === a.bar && b.track === a.track)) continue;
-        if (b.bar === a.bar && j < i) continue;
+        if (!fromTrack && b.bar === a.bar && j < i) continue;
         // `alone` (corrections gate, U04.L04 "answer it in bar 2"): the answer is what that bar plays; a copy
         // under another line that plays a different shape at the same time is no answer.
         if (
@@ -572,11 +870,23 @@ const transposedCopy: (deps: CorrectionDeps) => CorrectionRule = (deps) => (n, c
           continue;
       }
       if (pairs && !pairs.some(([x, y]) => x === a.bar && y === b.bar)) continue;
-      let k = diatonic ? shiftBetween(a, b, same, true) : null;
+      let k = movingPair ? movingInterval(a, b) : diatonic ? shiftBetween(a, b, same, true) : null;
       const inSteps = k !== null;
-      if (k === null && stepsMode !== "diatonic") k = shiftBetween(a, b, same, false);
+      if (!movingPair && k === null && stepsMode !== "diatonic") k = shiftBetween(a, b, same, false);
       if (k === null) continue;
       if (fits(k)) {
+        if (named) {
+          const first = shifts.get(a.track);
+          const second = shifts.get(b.track);
+          if (first == null || second == null || second - first !== k) {
+            missingName = true;
+            continue;
+          }
+        }
+        if (p.moveRiff) {
+          if (new Set(a.midis.flat()).size < 2 || a.times.length < 2) continue;
+          if (!shifted(b, k) && !(a.bar === b.bar && shifted(a, -k))) continue;
+        }
         if (otherSound && [...b.sounds].some((s) => a.sounds.has(s))) {
           sameSound ??= { a, b };
           continue;
@@ -601,9 +911,27 @@ const transposedCopy: (deps: CorrectionDeps) => CorrectionRule = (deps) => (n, c
   if (together) {
     // A harmony (corrections gate, U04.L02): the allowed moves leave out the unison, so the copy is a second voice.
     const harmony = allowed !== undefined && !allowed.includes(0);
-    const playing = new Set(units.flatMap((u) => Array.from({ length: unitBars }, (_, x) => u.bar + x)));
+    const playing = new Set(
+      units
+        .filter((u) => !fromTrack || u.track === fromTrack || (named && (!toTrack || u.track === toTrack)))
+        .flatMap((u) => Array.from({ length: unitBars }, (_, x) => u.bar + x)),
+    );
     const ratio = playing.size === 0 ? 0 : coveredBars.size / playing.size;
     const ok = minRatio !== null ? ratio >= minRatio - 1e-9 : copies.size >= min;
+    if (!ok && missingName)
+      return {
+        ok: false,
+        detail:
+          "The lines move together. Name the distance in quotes inside `.transpose()` on the harmony line and keep it the same throughout",
+      };
+    if (movingPair && !ok) {
+      return {
+        ok: false,
+        detail: sameOnly
+          ? "The lines play the same notes. Move the second line up or down by the same number of scale steps"
+          : "Start with a bar where both lines move. Keep the rests together and count the distance between each pair, including both notes",
+      };
+    }
     const pair = [...copies][0]?.split("|")[0];
     const kText = (k: number): string =>
       k % 12 === 0
@@ -631,6 +959,17 @@ const transposedCopy: (deps: CorrectionDeps) => CorrectionRule = (deps) => (n, c
     };
   }
   const ok = copies.size >= min;
+  if (hook)
+    return {
+      ok,
+      value: copies.size,
+      target: min,
+      detail: ok
+        ? "The hook returns in a later bar"
+        : minSemis === 0
+          ? "Write a bar with two different note names and bring its shape back in a later bar"
+          : "Bring the hook back higher or lower by moving each note the same number of steps",
+    };
   // `.transpose(0)` (or `"0"`) in the code: the copy it was meant to make sounds where the riff does.
   const zero = /\.transpose\(\s*(["'`]?)\s*0\s*\1\s*\)/.test(ctx.code.replace(/\/\/[^\n]*/g, ""));
   if (pairs) {
@@ -642,9 +981,11 @@ const transposedCopy: (deps: CorrectionDeps) => CorrectionRule = (deps) => (n, c
       target: min,
       detail: ok
         ? `${unitText(to)} bring${unitBars === 1 ? "s" : ""} back ${unitText(from)}${k0 ? `, ${moveText(k0)}` : " as it was"}`
-        : repeats || sameOnly
-          ? `${unitText(to)} play${unitBars === 1 ? "s" : ""} ${unitText(from)} again at the same height: move every note by the same amount`
-          : `${unitText(to)} do${unitBars === 1 ? "es" : ""} not bring back ${unitText(from)}: keep the rhythm and move every note by the same ${diatonic ? "number of scale steps (in `n`, add the same amount to every number)" : "number of half steps"}`,
+        : toTrack && minSemis === 0
+          ? `Start ${unitText(to)} with the rhythm and shape of ${unitText(from)}, at the same height or moved together`
+          : repeats || sameOnly
+            ? `${unitText(to)} play${unitBars === 1 ? "s" : ""} ${unitText(from)} again at the same height: move every note by the same amount`
+            : `${unitText(to)} do${unitBars === 1 ? "es" : ""} not bring back ${unitText(from)}: keep the rhythm and move every note by the same ${diatonic ? "number of scale steps (in `n`, add the same amount to every number)" : "number of half steps"}`,
     };
   }
   return {
@@ -715,6 +1056,25 @@ const distinctKeys: (deps: CorrectionDeps) => CorrectionRule = (deps) => (n, ctx
  * apart. An event without `.orbit()` is on orbit 1. `.orbit(2)` on both, or on a third part, keeps them together.
  */
 const orbitsDiffer: CorrectionRule = (n, _ctx, p) => {
+  if (p.own === true) {
+    // An explicitly moved part needs an orbit that no other audible line
+    // uses. Ignore muted lines and calls later overwritten by another orbit.
+    const parts = new Map<string, Set<string>>();
+    for (const e of n.all) {
+      const routes = parts.get(e.track) ?? new Set<string>();
+      routes.add(String(e.controls?.orbit ?? 1));
+      parts.set(e.track, routes);
+    }
+    if (parts.size > 1)
+      for (const [part, routes] of parts) {
+        if (routes.has("1")) continue;
+        const shared = [...parts].some(
+          ([other, used]) => other !== part && [...routes].some((route) => used.has(route)),
+        );
+        if (!shared) return { ok: true, detail: `${trackWord(part)} has its own orbit` };
+      }
+    return { ok: false, detail: "Give one audible part an orbit the others do not use." };
+  }
   const a = str(p, "a", "");
   const b = str(p, "b", "");
   if (!a || !b) return { ok: false, detail: "the rule needs two tracks, `a` and `b`" };
@@ -722,6 +1082,20 @@ const orbitsDiffer: CorrectionRule = (n, _ctx, p) => {
     new Set(selectTrack(n, ref).map((e) => String(e.controls?.orbit ?? 1)));
   const oa = orbitsOf(a);
   const ob = orbitsOf(b);
+  if (typeof p.maxOrbit === "number") {
+    const max = p.maxOrbit;
+    for (const [part, routes] of [
+      [a, oa],
+      [b, ob],
+    ] as const) {
+      if (
+        [...routes].some(
+          (route) => !Number.isInteger(Number(route)) || Number(route) < 1 || Number(route) > max,
+        )
+      )
+        return { ok: false, detail: `Use a whole orbit number from 1 to ${max} on ${trackWord(part)}.` };
+    }
+  }
   if (oa.size === 0 || ob.size === 0)
     return { ok: false, detail: `nothing plays in ${trackWord(oa.size === 0 ? a : b)}` };
   const shared = [...oa].filter((o) => ob.has(o));
@@ -744,7 +1118,8 @@ const orbitsDiffer: CorrectionRule = (n, _ctx, p) => {
  * `call-response` (U07.L07 "two parts that take turns"): tracks `a` and `b` each play, and they start notes together
  * in at most `maxOverlap` (default 0.25) of the beats where either of them starts one; each has at least
  * `minTurns` (default 1) beats of its own. `unit: "bar"` reads whole bars instead of beats. Copying the call onto a
- * second line doubles it: they play together everywhere.
+ * second line doubles it: they play together everywhere. `held` counts notes ringing over a beat as well.
+ * `handoffBar` instead asks for two equal-length phrases, the reply starting in the named bar.
  */
 const callResponse: CorrectionRule = (n, ctx, p) => {
   const a = str(p, "a", "");
@@ -771,16 +1146,48 @@ const callResponse: CorrectionRule = (n, ctx, p) => {
         target: 1,
         detail: `${trackWord(ref)} plays no notes, only ${es[0]?.s ?? "drum hits"}: a call and its reply are both tunes. Give it notes on a pitched sound`,
       };
+  const handoff = num(p, "handoffBar", 0);
+  if (handoff > 1) {
+    const split = rat(handoff - 1);
+    const end = rat((handoff - 1) * 2);
+    const call = pitched(ea);
+    const reply = pitched(eb);
+    const fail = (detail: string, track: string, at: Rat): CorrectionEval => ({
+      ok: false,
+      value: 0,
+      target: 1,
+      detail,
+      where: locAt(at, ctx, { track }),
+    });
+    const early = heardIn(reply, rat(0), split)[0];
+    if (early) return fail(`Wait until bar ${handoff} before starting ${trackWord(b)}`, b, early.onset);
+    if (!heardIn(call, rat(0), split).length || heardIn(call, split, end).length)
+      return fail(`Let ${trackWord(a)} play the call and rest from bar ${handoff} onward`, a, split);
+    const answer = heardIn(reply, split, end);
+    if (!answer[0] || R.floor(answer[0].onset) !== handoff - 1)
+      return fail(`Start the reply on ${trackWord(b)} in bar ${handoff}`, b, split);
+    if (onsets(answer).length < 2)
+      return fail(`Give ${trackWord(b)} a line of notes in the gap left by ${trackWord(a)}`, b, split);
+    return { ok: true, value: 1, target: 1, detail: `${trackWord(b)} takes over in bar ${handoff}` };
+  }
   const unit = str(p, "unit", "beat") === "bar" ? rat(1) : beatOf(ctx);
   const maxOverlap = num(p, "maxOverlap", 0.25);
   const minTurns = num(p, "minTurns", 1);
   const bars = Math.max(passBars(ea, ctx), passBars(eb, ctx));
-  const slotsOf = (es: readonly NEvent[]): Set<number> =>
-    new Set(
+  const slotsOf = (es: readonly NEvent[]): Set<number> => {
+    if (p.held === true) {
+      const slots = new Set<number>();
+      const notes = pitched(es);
+      for (let i = 0; R.lt(R.mul(unit, rat(i)), rat(bars)); i++)
+        if (heardIn(notes, R.mul(unit, rat(i)), R.mul(unit, rat(i + 1))).length) slots.add(i);
+      return slots;
+    }
+    return new Set(
       onsets(es, { dedupe: true })
         .filter((o) => R.floor(o) < bars)
         .map((o) => R.floor(R.div(o, unit))),
     );
+  };
   const sa = slotsOf(ea);
   const sb = slotsOf(eb);
   const both = [...sa].filter((x) => sb.has(x));
@@ -791,6 +1198,16 @@ const callResponse: CorrectionRule = (n, ctx, p) => {
   const ok = overlap <= maxOverlap + 1e-9 && aloneA >= minTurns && aloneB >= minTurns;
   const word = str(p, "unit", "beat") === "bar" ? "bar" : "beat";
   const firstBoth = both.length ? Math.min(...both) : null;
+  if (p.held === true && !ok)
+    return {
+      ok: false,
+      value: 0,
+      target: 1,
+      detail:
+        firstBoth !== null
+          ? `Let one part rest where they overlap in ${where(R.mul(unit, rat(firstBoth)), ctx)}`
+          : `Give each part at least ${plural(minTurns, word)} of its own`,
+    };
   return {
     ok,
     value: ok ? 1 : Math.max(0, 1 - overlap),
@@ -805,20 +1222,109 @@ const callResponse: CorrectionRule = (n, ctx, p) => {
 
 // --- stack-intervals -----------------------------------------------------------------------------------
 
+// A comma can also layer a kit, two gains, a rest or a unison. Trace both
+// attacks back to distinct atoms of the same mini-notation stack. A comma
+// between two whole phrases works just as well as a stack on each beat.
+function miniPairs(
+  events: NEvent[],
+  ctx: RubricContext,
+  every: boolean,
+  minDistinct: number,
+): CorrectionEval {
+  const parsed = parseProgram(ctx.code);
+  const stacks = parsed.ok
+    ? stringArgs(parsed.ast).flatMap((lit) => {
+        if (
+          !isMiniLiteral(lit) ||
+          !lit.value.includes(",") ||
+          (lit.callee && !["note", "n", "freq"].includes(lit.callee))
+        )
+          return [];
+        const mini = readMini(lit.value, lit.contentStart);
+        return mini.error ? [] : mini.ops.filter((op) => op.op === "stack");
+      })
+    : [];
+  const attacks = new Map<string, NEvent[]>();
+  for (const e of events) {
+    const id = `${e.track}|${ratKey(e.onset)}`;
+    const notes = attacks.get(id);
+    if (notes) notes.push(e);
+    else attacks.set(id, [e]);
+  }
+  const distinct = (notes: NEvent[]) => new Set(notes.map((e) => e.midi)).size;
+  const isPair = (notes: NEvent[]) => {
+    if (distinct(notes) !== 2) return false;
+    return stacks.some(({ start, end }) => {
+      const source = (e: NEvent) => e.locs.find((l) => l.from >= start && l.to <= end)?.from;
+      const a = notes.find((e) => source(e) !== undefined);
+      return a && notes.some((b) => a.midi !== b.midi && source(b) !== undefined && source(a) !== source(b));
+    });
+  };
+  const played = [...attacks.values()];
+  const pairs = played.filter(isPair);
+  if (minDistinct > 0) {
+    const lines = new Set(pairs.flatMap((notes) => notes.map((e) => e.track)));
+    const count = Math.max(0, ...[...lines].map((line) => distinct(events.filter((e) => e.track === line))));
+    return {
+      ok: count >= minDistinct,
+      value: count,
+      target: minDistinct,
+      detail:
+        count >= minDistinct
+          ? `The line with the pair uses ${count} different pitches.`
+          : `Try at least ${minDistinct} different pitches on the line with the pair.`,
+    };
+  }
+  if (pairs.length && (!every || played.length === pairs.length))
+    return {
+      ok: true,
+      value: 1,
+      target: 1,
+      detail: "Two different notes start together in the same pattern",
+    };
+  const miss = every ? played.find((notes) => !isPair(notes))?.[0] : undefined;
+  const explain = miss
+    ? `At ${placeText(miss.onset, ctx)}, start both notes together`
+    : played.some((notes) => distinct(notes) > 2)
+      ? "Try just two pitches at one time"
+      : played.some((notes) => notes.length > 1 && distinct(notes) === 1)
+        ? "Both notes have the same pitch. Start two different pitches together"
+        : "Start two different pitched notes together";
+  return {
+    ok: false,
+    value: 0,
+    target: 1,
+    detail: `${explain} with a comma inside one \`note()\` or \`n()\` pattern${every ? "" : "."}`,
+    ...(miss ? { where: locAt(miss.onset, ctx, { track: miss.track }) } : {}),
+  };
+}
+
 /**
  * `stack-intervals` (U04.CP "a second note a 3rd above"): every group of notes `track` (default every pitched learner
  * track) starts together has its notes this many half steps apart (`semitones`, required: `[3, 4]` for a third).
  * By default the intervals are read between neighbours from the lowest note up; `above: true` reads them from the
  * note written first in each `[a,b]` to the others, which must lie above it ("a 3rd above the tune": `[0,-5]` is a
  * sixth below). `minRatio` (default 1) of the groups must fit; single notes are not groups.
+ * `miniPair` asks for a real two-pitch stack at "some" or "every" attack.
+ * The "some" mode can omit semitones to let the learner choose the interval.
+ * Its optional `minDistinct` counts pitches on the part that plays the pair.
  */
 const stackIntervals: CorrectionRule = (n, ctx, p) => {
   const ref = str(p, "track", "*");
   const want = nums(p, "semitones");
+  const pair = p.miniPair === "some" || p.miniPair === "every";
+  const events = pair
+    ? pitched(selectTrack(soundingNotes(n), ref)).filter(
+        (e) => e.gain > SILENT_GAIN && R.lt(rat(0), e.clipDur ?? e.dur),
+      )
+    : selectTrack(n, ref);
+  if (pair) {
+    const reading = miniPairs(events, ctx, p.miniPair === "every", num(p, "minDistinct", 0));
+    if (!reading.ok || (p.miniPair === "some" && !want?.length)) return reading;
+  }
   if (!want || want.length === 0) return { ok: false, detail: "the rule needs `semitones`" };
   const above = p.above === true;
   const minRatio = num(p, "minRatio", 1);
-  const events = selectTrack(n, ref);
   const bars = passBars(events, ctx);
   const groups = voicedChords(events.filter((e) => R.floor(e.onset) < bars)).filter(
     (c) => c.voices.length > 1,
@@ -832,19 +1338,28 @@ const stackIntervals: CorrectionRule = (n, ctx, p) => {
     };
   const key = ctx.key ?? null;
   const name = (m: number): string => noteName(m, key);
+  const formatSemitones = (xs: readonly number[]): string => {
+    const s = [...new Set(xs)].sort((a, b) => a - b);
+    if (
+      s.length >= 4 &&
+      s.every((v, i) => Number.isInteger(v) && (i === 0 || v === (s[i - 1] as number) + 1))
+    ) {
+      return `${s[0]} to ${s[s.length - 1]}`;
+    }
+    return xs.join(" or ");
+  };
   let good = 0;
   let firstBad: { at: Rat; text: string } | null = null;
   for (const g of groups) {
+    const sorted = [...g.voices].sort((x, y) => x - y);
     const gaps = above
       ? g.voices.slice(1).map((m) => m - (g.voices[0] as number))
-      : [...g.voices]
-          .sort((x, y) => x - y)
-          .slice(1)
-          .map((m, i) => m - ([...g.voices].sort((x, y) => x - y)[i] as number));
+      : sorted.slice(1).map((m, i) => m - (sorted[i] as number));
     if (gaps.every((d) => want.includes(d))) good++;
     else {
-      const bad = gaps.find((d) => !want.includes(d)) as number;
-      const lo = above ? (g.voices[0] as number) : Math.min(...g.voices);
+      const badIdx = gaps.findIndex((d) => !want.includes(d));
+      const bad = gaps[badIdx] as number;
+      const lo = above ? (g.voices[0] as number) : (sorted[badIdx] as number);
       firstBad ??= {
         at: g.at,
         text:
@@ -856,13 +1371,14 @@ const stackIntervals: CorrectionRule = (n, ctx, p) => {
   }
   const ratio = good / groups.length;
   const ok = ratio >= minRatio - 1e-9;
+  const wantText = formatSemitones(want);
   return {
     ok,
     value: ratio,
     target: minRatio,
     detail: ok
-      ? `${good} of ${groups.length} stacks are ${want.join(" or ")} half steps apart`
-      : `${good} of ${groups.length} stacks are ${want.join(" or ")} half steps apart${firstBad ? ` (${where(firstBad.at, ctx)}: ${firstBad.text})` : ""}`,
+      ? `${good} of ${groups.length} stacks are ${wantText} half steps apart`
+      : `${good} of ${groups.length} stacks are ${wantText} half steps apart${firstBad ? ` (${where(firstBad.at, ctx)}: ${firstBad.text})` : ""}`,
     ...(firstBad ? { where: locAt(firstBad.at, ctx) } : {}),
   };
 };
@@ -954,7 +1470,7 @@ const lastChord: (deps: CorrectionDeps) => CorrectionRule = (deps) => (n, ctx, p
   const chords = chordsOfRomans(want, key);
   // A dominant seventh on the home root leans on to the next key (A7 → D): it is no resting home chord unless the
   // numeral asks for a 7th (AS-27).
-  const dominant = ["7", "9", "13", "7b9", "7#9", "7#11", "7b13"].includes(last.chord.quality);
+  const dominant = seventhFamily(last.chord) === "dom";
   const ok =
     chords.some((c) => coreSame(c, last.chord)) && !(dominant && !want.some((w) => /7|9|13/.test(w)));
   const name = toLeadSheet({ ...last.chord, bassPc: last.chord.rootPc });
@@ -1074,7 +1590,7 @@ const tupletsEveryBar: CorrectionRule = (n, ctx, p) => {
   const min = Math.min(units, num(p, "min", units));
   // `track`: one line, or (corrections gate, AS-25) a list of lines any one of which may carry the triplets.
   const refs = typeof p.track === "string" ? [p.track] : (strs(p, "track") ?? null);
-  const ref = refs ? refs.join(" or ") : null;
+  const ref = refs ? refs.map(trackWord).join(" or ") : null;
   // `drums`: also any line played on these drum roles (a ride line in triplets is the hats' job done on a cymbal).
   const drums = strs(p, "drums");
   const byDrum = drums
@@ -1089,14 +1605,20 @@ const tupletsEveryBar: CorrectionRule = (n, ctx, p) => {
         .filter(([t, es]) => !t.startsWith("band.") && es.length > 0)
         .map(([t, es]) => ({ name: t, events: es }));
   if (candidates.every((c) => c.events.length === 0))
-    return { ok: false, value: 0, target: 1, detail: `nothing plays${ref ? ` in ${trackWord(ref)}` : ""}` };
-  let best: { name: string; fullBars: number; bars: number; firstShort: number; count: number } | null = null;
+    return { ok: false, value: 0, target: 1, detail: `nothing plays${ref ? ` in ${ref}` : ""}` };
+  let best: {
+    name: string;
+    fullBars: number;
+    bars: number;
+    firstShort: number;
+    firstShortCount: number;
+  } | null = null;
   for (const c of candidates) {
     const bars = passBars(c.events, ctx);
     const on = new Set(onsets(c.events, { dedupe: true }).map(ratKey));
     let fullBars = 0;
     let firstShort = -1;
-    let count = Number.POSITIVE_INFINITY;
+    let firstShortCount = 0;
     for (let b = 0; b < bars; b++) {
       let groups = 0;
       for (let u = 0; u < units; u++) {
@@ -1105,11 +1627,13 @@ const tupletsEveryBar: CorrectionRule = (n, ctx, p) => {
         ).every((x) => on.has(x));
         if (all) groups++;
       }
-      count = Math.min(count, groups);
       if (groups >= min) fullBars++;
-      else if (firstShort < 0) firstShort = b;
+      else if (firstShort < 0) {
+        firstShort = b;
+        firstShortCount = groups;
+      }
     }
-    const cand = { name: c.name, fullBars, bars, firstShort, count: Number.isFinite(count) ? count : 0 };
+    const cand = { name: c.name, fullBars, bars, firstShort, firstShortCount };
     if (!best || cand.fullBars / cand.bars > best.fullBars / best.bars) best = cand;
   }
   const b = best as NonNullable<typeof best>;
@@ -1121,7 +1645,7 @@ const tupletsEveryBar: CorrectionRule = (n, ctx, p) => {
     target: 1,
     detail: ok
       ? `\`${b.name}\` plays ${word}s through every bar`
-      : `no line keeps ${word}s going through every bar: in \`${b.name}\`, bar ${b.firstShort + 1} has ${b.count} beat${b.count === 1 ? "" : "s"} of ${division} even notes; ${min === units ? "every beat" : `at least ${min} beats`} of every bar needs ${division}, as \`.ply(${division})\` on a line of quarter notes gives`,
+      : `no line keeps ${word}s going through every bar: in \`${b.name}\`, bar ${b.firstShort + 1} has ${b.firstShortCount} beat${b.firstShortCount === 1 ? "" : "s"} of ${division} even notes; ${min === units ? "every beat" : `at least ${min} beats`} of every bar needs ${division}, as \`.ply(${division})\` on a line of quarter notes gives`,
   };
 };
 
@@ -1143,6 +1667,7 @@ const swungOffbeats: CorrectionRule = (n, ctx, p) => {
     return r && r.length === 2 ? [r[0] as number, r[1] as number] : [1.6, 2.4];
   })();
   const min = num(p, "min", 1);
+  const minSync = num(p, "minSyncopation", 0);
   const units = METERS[ctx.meter].unitsPerBar;
   const bars = passBars(events, ctx);
   const offs = onsets(events, { dedupe: true })
@@ -1154,18 +1679,46 @@ const swungOffbeats: CorrectionRule = (n, ctx, p) => {
     })
     .filter((x): x is { at: Rat; ratio: number } => x.ratio !== null);
   const bad = offs.find((x) => x.ratio < lo - 1e-6 || x.ratio > hi + 1e-6);
-  const ok = !bad && offs.length >= min;
   const ratioText = (x: number): string => `${Number(x.toFixed(2))}:1`;
+  if (bad)
+    return {
+      ok: false,
+      value: 0,
+      target: 1,
+      detail: `${placeText(bad.at, ctx)} in ${trackWord(ref)} divides its beat ${ratioText(bad.ratio)}${bad.ratio < lo ? ", straight" : ""}; a shuffle plays it later, ${ratioText(lo)} to ${ratioText(hi)}`,
+      where: locAt(bad.at, ctx),
+    };
+  if (offs.length < min)
+    return {
+      ok: false,
+      value: 0,
+      target: 1,
+      detail: `${trackWord(ref)} has no note between the beats to swing`,
+    };
+  if (minSync > 0) {
+    const byLine = new Map<string, NEvent[]>();
+    for (const e of events) {
+      const k = `${e.track}|${e.drum ?? ""}`;
+      const list = byLine.get(k) ?? [];
+      list.push(e);
+      byLine.set(k, list);
+    }
+    const syncAt = new Set<string>();
+    for (const line of byLine.values())
+      for (const x of syncopation(line, ctx.meter).at) syncAt.add(ratKey(x));
+    if (syncAt.size < minSync)
+      return {
+        ok: false,
+        value: syncAt.size,
+        target: minSync,
+        detail: `${syncAt.size} syncopated note(s) in ${trackWord(ref)}; at least ${minSync} with the next beat left open`,
+      };
+  }
   return {
-    ok,
-    value: ok ? 1 : 0,
+    ok: true,
+    value: 1,
     target: 1,
-    detail: ok
-      ? `${plural(offs.length, "note")} between the beats in ${trackWord(ref)}, all long–short`
-      : bad
-        ? `${placeText(bad.at, ctx)} in ${trackWord(ref)} divides its beat ${ratioText(bad.ratio)}${bad.ratio < lo ? ", straight" : ""}; a shuffle plays it later, ${ratioText(lo)} to ${ratioText(hi)}`
-        : `${trackWord(ref)} has no note between the beats to swing`,
-    ...(bad ? { where: locAt(bad.at, ctx) } : {}),
+    detail: `${plural(offs.length, "note")} between the beats in ${trackWord(ref)}, all long–short`,
   };
 };
 
@@ -1235,8 +1788,67 @@ const voicedWith: CorrectionRule = (n, _ctx, p) => {
  */
 const brokenChord: CorrectionRule = (n, ctx, p) => {
   const ref = str(p, "track", "chords");
-  const events = pitched(selectTrack(n, ref));
-  if (events.length === 0) return { ok: false, value: 0, target: 1, detail: `no notes in ${trackWord(ref)}` };
+  const chart = strs(p, "chart");
+  const events = pitched(selectTrack(chart ? soundingNotes(n) : n, ref));
+  if (events.length === 0) {
+    const hint = chart?.length
+      ? ". Check the line and its gain. A position in `.arp()` can only play a note if a stack is there when it starts"
+      : "";
+    return { ok: false, value: 0, target: 1, detail: `no notes in ${trackWord(ref)}${hint}` };
+  }
+  if (chart?.length) {
+    // A prescribed accompaniment may skip a position, change octave, or
+    // leave rests. Check each sounded note against the stack for this bar.
+    const miss = (at: Rat, detail: string): CorrectionEval => ({
+      ok: false,
+      value: 0,
+      target: 1,
+      detail,
+      where: locAt(at, ctx, { track: ref }),
+    });
+    for (const [b, symbol] of chart.entries()) {
+      const chord = parseChordSymbol(symbol);
+      if (!chord) return miss(rat(b), `Check the chord name in bar ${b + 1}`);
+      const allowed = new Set<number>(chordPcs(chord));
+      const notes = events.filter((e) => R.floor(e.onset) === b);
+      const heard = new Set<number>();
+      const attacks = new Set<string>();
+      for (const note of notes) {
+        const onset = ratKey(note.onset);
+        if (attacks.has(onset))
+          return miss(
+            note.onset,
+            `In bar ${b + 1}, two or more notes start together. Separate the positions in \`.arp()\` with spaces`,
+          );
+        attacks.add(onset);
+        const pc = mod12(note.midi);
+        if (!allowed.has(pc))
+          return miss(
+            note.onset,
+            `In bar ${b + 1}, keep the starter’s stack and change the order inside \`.arp()\``,
+          );
+        heard.add(pc);
+      }
+      if (heard.size < 2) {
+        // The chord rhythm and .arp() share a timeline. A saved sketch can
+        // leave only one attack even with several positions in the pattern.
+        const detail =
+          notes.length === 0
+            ? "no note starts on this line. Check that the stack is playing when each `.arp()` position starts"
+            : notes.length === 1
+              ? "only one note starts. Use two different positions in `.arp()`. For a short stack, group both inside its beat or let the stack last longer"
+              : "the same chord note repeats. Try two positions that pick different notes while the stack plays";
+        return miss(rat(b), `In bar ${b + 1}, ${detail}`);
+      }
+    }
+    if (!usesMethodOnTracks(ctx.code, new Set([ref]), ["arp"]))
+      return {
+        ...miss(rat(0), `Put \`.arp()\` on ${trackWord(ref)} itself, after its stacks`),
+        value: 0.5,
+        credit: 0.5,
+      };
+    return { ok: true, value: 1, target: 1, detail: `The ${chart.length} chords play one note at a time` };
+  }
   const minRatio = num(p, "minRatio", 0.5);
   const bars = passBars(events, ctx);
   let broken = 0;
@@ -1285,6 +1897,14 @@ const blackKeys: CorrectionRule = (n, _ctx, p) => {
   const min = num(p, "min", 1);
   const black = notes.filter((e) => BLACK_PCS.includes(mod12(Math.round(e.midi as number))));
   const ok = black.length >= min;
+  if (ok && p.riff && new Set(notes.map((e) => e.midi)).size < 2)
+    return {
+      ok: false,
+      value: 0,
+      target: 1,
+      detail: "Move from the black key to a different pitch. Try `f#4 g4`",
+      where: locAt(notes[0]?.onset ?? rat(0), _ctx, { track: ref }),
+    };
   const spelt = notes.find((e) => /^[a-gA-G](#|b|♯|♭)/.test(String(e.written ?? "")));
   return {
     ok,
@@ -1410,30 +2030,61 @@ const echo: (deps: CorrectionDeps) => CorrectionRule = (deps) => (n, ctx, p) => 
  * feedback only with a delay level, the reverb's size only with a reverb level, FM only on a synth (a sample has no
  * oscillator to modulate). `partials` sounds when it holds two or more harmonics (one is a sine).
  */
-const SYNTHS = new Set(["sine", "sawtooth", "saw", "square", "triangle", "supersaw", "pulse", "sbd"]);
+const NOISE_SOUNDS = new Set(["white", "pink", "brown", "crackle"]);
 function silencedBy(control: string, e: NEvent): string | null {
   const c = e.controls ?? {};
   const v = (k: string): number | null => (typeof c[k] === "number" ? (c[k] as number) : null);
   const zero = (k: string) => v(k) !== null && Math.abs(v(k) as number) < 1e-9;
-  if (control === "vib" && zero("vibmod")) return "the vibrato has no depth";
-  if (control === "phaserrate" && zero("phaserdepth")) return "the phaser has no depth";
-  if (control === "tremolosync" && zero("tremolodepth")) return "the tremolo has no depth";
-  if ((control === "lprate" || control === "lpdepth") && v("cutoff") === null)
+  const nonPositive = (k: string) => v(k) !== null && (v(k) as number) <= 1e-9;
+  if (control === "vib") {
+    if (e.s === "sbd") return "`sbd` has no vibrato";
+    if (e.s && NOISE_SOUNDS.has(e.s)) return "noise has no pitch to bend";
+    if (zero("vibmod")) return "the vibrato has no depth";
+  }
+  if (control === "phaserrate" && nonPositive("phaserdepth")) return "the phaser has no depth";
+  if (control === "tremolosync" && nonPositive("tremolodepth")) return "the tremolo has no depth";
+  if ((control === "lprate" || control === "lpdepth") && (v("cutoff") ?? 0) <= 0)
     return "there is no filter for it to move";
   // superdough builds the lowpass, and with it the filter envelope, only when a cutoff is set (superdough@1.3.0
   // superdough.mjs `if (fx.cutoff !== undefined)`): `.lpenv(4)` on an unfiltered sound changes nothing
   // (review:robustness).
-  if (control === "lpenv" && v("cutoff") === null) return "there is no filter for the envelope to open";
+  if (control === "lpenv" && (v("cutoff") ?? 0) <= 0) return "there is no filter for the envelope to open";
+  if (control === "resonance" && (v("cutoff") ?? 0) <= 0)
+    return "this part needs a low-pass filter with a positive cutoff";
+  if (control === "drive") {
+    if ((v("cutoff") ?? 0) <= 0) return "there is no filter for it to drive";
+    if (c.ftype !== "ladder" && c.ftype !== 1) return '`.drive()` only works with `.ftype("ladder")`';
+  }
+  if (control === "wt" || control === "wtenv" || control === "wtrate" || control === "wtdepth") {
+    if (!e.s || !/^wt_/.test(e.s)) return "wavetable controls only work on a `wt_*` sound";
+    if (control === "wtrate" && zero("wtdepth")) return "the wavetable sweep has no depth";
+    if (control === "wtdepth" && zero("wtrate")) return "the wavetable sweep has zero speed";
+  }
   if (control === "lprate" && zero("lpdepth")) return "the filter's movement has no depth";
-  if (
-    (control === "delaytime" || control === "delayfeedback") &&
-    !(v("delay") !== null && (v("delay") as number) > 0)
-  )
-    return "the delay itself is off";
-  if (control === "roomsize" && !(v("room") !== null && (v("room") as number) > 0))
-    return "the reverb itself is off";
-  if (control === "fmi" && e.s !== undefined && !SYNTHS.has(e.s))
-    return "a sample has no oscillator to modulate";
+  // With only lpdepth, superdough defaults the rate to one sweep per cycle.
+  // An explicit zero freezes that sweep.
+  if (control === "lpdepth" && zero("lprate")) return "the sweep has zero speed";
+  // SuperDough gates the entire delay send on all three values, not just
+  // the repeats. The default feedback and delay time are both positive.
+  if (["delay", "delaytime", "delayfeedback", "delaysync"].includes(control)) {
+    const level = v("delay") ?? 0;
+    if (level <= 0) return "the delay itself is off";
+    if (level * e.gain <= SILENT_GAIN) return "the delay level is too low to hear";
+    if ((v("delayfeedback") ?? 0.5) <= 0) return "feedback is at zero or below, so there are no echoes";
+    if ((v("delaytime") ?? v("delaysync") ?? 1) <= 0) return "the echo time must be positive";
+  }
+  if (control === "roomsize") {
+    const level = v("room") ?? 0;
+    if (level <= 0) return "the reverb itself is off";
+    if (level * e.gain <= SILENT_GAIN) return "the room level is too low to hear";
+  }
+  if (control === "fmi" && !isFmCapable(e.s))
+    return e.s === "sbd" ? "`sbd` has no FM modulation" : "a sample has no oscillator to modulate";
+  if (control === "fmh") {
+    if (!isFmCapable(e.s))
+      return e.s === "sbd" ? "`sbd` has no FM modulation" : "a sample has no oscillator to modulate";
+    if ((v("fmi") ?? 0) <= 0) return "FM depth is off, so the ratio is not heard";
+  }
   return null;
 }
 /** The number a control holds on an event (`partials` as its count of harmonics), or null. */
@@ -1444,8 +2095,7 @@ function controlNumber(control: string, e: NEvent): number | null {
     // The harmonics superdough builds (synth.mjs `getOscillator`/`waveformN`, @1.3.0): none on a sine (the stock
     // oscillator) or a sample; on a square or a triangle only the odd harmonics have a level; on a sawtooth or
     // `user` wave every one (build-author-A1a: `.s("sine").partials([1,1,1,1])` is a plain sine).
-    const alias: Record<string, string> = { tri: "triangle", sqr: "square", saw: "sawtooth", sin: "sine" };
-    const wave = alias[e.s ?? ""] ?? e.s ?? "triangle";
+    const wave = oscillatorOf(e);
     if (!["triangle", "square", "sawtooth", "user"].includes(wave)) return 0;
     const oddOnly = wave === "square" || wave === "triangle";
     const parts = String(raw)
@@ -1462,8 +2112,11 @@ interface ControlWant {
   above?: number;
   below?: number;
   not?: number;
+  /** Require the control's heard values to move across events on the same track (e.g. `.lpf(sine.range(...))`). */
+  varies?: boolean;
 }
 const CONTROL_WORDS: Record<string, string> = {
+  cutoff: "the filter sweep",
   lpenv: "the filter envelope",
   distort: "the distortion",
   crush: "the bit crusher",
@@ -1472,10 +2125,19 @@ const CONTROL_WORDS: Record<string, string> = {
   phaserrate: "the phaser",
   tremolosync: "the tremolo",
   lprate: "the filter's movement",
+  lpdepth: "the filter depth",
+  drive: "the filter drive",
+  wt: "the wavetable position",
+  wtenv: "the wavetable envelope",
+  wtrate: "the wavetable sweep",
+  wtdepth: "the wavetable depth",
   fmi: "the FM",
+  fmh: "the FM ratio",
   roomsize: "the reverb's size",
   room: "the reverb",
   delaytime: "the delay",
+  delaysync: "the delay",
+  delay: "the echo level",
   partials: "the harmonics",
   attack: "the attack",
   release: "the release",
@@ -1489,27 +2151,48 @@ const controlSetAnyOf = (
   ref: string,
 ): CorrectionEval => {
   let firstMuted: string | null = null;
+  const matches: string[] = [];
   for (const w of wants) {
-    const heard = events.filter((e) => {
+    const matchesWant = (e: NEvent): number | null => {
       const x = controlNumber(w.control, e);
-      if (x === null) return false;
+      if (x === null) return null;
       const changes =
         w.not !== undefined
           ? Math.abs(x - w.not) > 1e-9
           : (w.above === undefined || x > w.above + 1e-9) && (w.below === undefined || x < w.below - 1e-9);
-      if (!changes) return false;
-      const why = silencedBy(w.control, e);
-      if (why) firstMuted ??= `${CONTROL_WORDS[w.control] ?? w.control} is set, but ${why}`;
-      return !why;
-    });
-    if (heard.length > 0)
-      return {
-        ok: true,
-        value: 1,
-        target: 1,
-        detail: `${CONTROL_WORDS[w.control] ?? w.control} shapes the sound`,
-      };
+      if (!changes) return null;
+      const why = w.control === "lpenv" ? blockedSweep(e) : silencedBy(w.control, e);
+      if (why) {
+        firstMuted ??= `${CONTROL_WORDS[w.control] ?? w.control} is set, but ${why}`;
+        return null;
+      }
+      return x;
+    };
+    let heard = false;
+    if (w.varies) {
+      const byTrack = new Map<string, number[]>();
+      for (const e of events) {
+        const x = matchesWant(e);
+        if (x === null) continue;
+        const list = byTrack.get(e.track) ?? [];
+        list.push(x);
+        byTrack.set(e.track, list);
+      }
+      heard = [...byTrack.values()].some((xs) => xs.length >= 2 && Math.max(...xs) - Math.min(...xs) > 1e-9);
+    } else {
+      heard = events.some((e) => matchesWant(e) !== null);
+    }
+    if (heard) matches.push(w.control);
   }
+  const first = matches[0];
+  if (first)
+    return {
+      ok: true,
+      value: 1,
+      target: 1,
+      matches,
+      detail: `${CONTROL_WORDS[first] ?? first} shapes the sound`,
+    };
   return {
     ok: false,
     value: 0,
@@ -1525,37 +2208,99 @@ const controlSetAnyOf = (
  * hear (100 ms or more), or a fall to a sustain at .4 or under (a pluck). `.attack(.001)` or `.sustain(.6)` is where
  * the sound already is.
  */
-const envelopeShaped = (events: readonly NEvent[], ref: string): CorrectionEval => {
-  const shaped = events.find((e) => {
-    const c = e.controls ?? {};
-    const set: { attack?: number; decay?: number; sustain?: number; release?: number } = {};
-    for (const k of ["attack", "decay", "sustain", "release"] as const)
-      if (typeof c[k] === "number") set[k] = c[k] as number;
-    if (Object.keys(set).length === 0) return false;
-    const v = adsrValues(set);
-    return v.attack >= 0.02 || v.release >= 0.1 || v.sustain <= 0.4;
-  });
-  return shaped
+function envelopeShape(e: NEvent, cps: number): string | null {
+  // SuperDough's synth kick has its own exponential decay and a fixed attack.
+  // The other amplitude stages do not control this instrument.
+  if (e.s === "sbd") {
+    const d = controlNumber("decay", e);
+    return d !== null && d > 0 && Math.abs(d - 0.5) > 1e-9 ? `kick:${d}` : null;
+  }
+  const { attack, decay, sustain, release } = envelopeOf(e, cps);
+  if (attack < 0.02 && release < 0.1 && sustain > 0.4) return null;
+  // A decay to full volume does nothing. Explicit and implicit silence
+  // should count as the same shape when comparing separate parts.
+  const held = Math.abs(sustain) <= 0.001 ? 0 : sustain;
+  return [attack, held === 1 ? 0 : decay, held, release].map((n) => n.toFixed(3)).join(",");
+}
+
+const envelopeShaped = (
+  events: readonly NEvent[],
+  ref: string,
+  cps: number,
+  contrast: boolean,
+): CorrectionEval => {
+  const parts = new Map<string, Set<string>>();
+  for (const e of events) {
+    const shape = envelopeShape(e, cps);
+    if (!shape) continue;
+    const shapes = parts.get(e.track) ?? new Set<string>();
+    shapes.add(shape);
+    parts.set(e.track, shapes);
+  }
+  if (contrast) {
+    const distinct = new Set([...parts.values()].map((s) => [...s].sort().join("|")));
+    const ok = distinct.size >= 2;
+    return {
+      ok,
+      value: distinct.size,
+      target: 2,
+      detail: ok
+        ? "two parts have different envelope shapes"
+        : parts.size < 2
+          ? "try shaping a second part, such as a slow swell over a plucked bass"
+          : "the parts use the same shape. Try changing the start or tail of one part",
+    };
+  }
+  return parts.size > 0
     ? {
         ok: true,
         value: 1,
         target: 1,
-        detail: "a part has a shape of its own: its notes start, fall or ring as you set them",
+        detail: "one part has a distinct start, fall or tail",
       }
     : {
         ok: false,
         value: 0,
         target: 1,
-        detail: `every note${ref === "*" ? "" : ` in ${trackWord(ref)}`} still has the default shape: a start, a fall or a tail you can hear is not set yet`,
+        detail: events.some(
+          (e) =>
+            e.s === "sbd" &&
+            (e.controls?.attack !== undefined ||
+              e.controls?.sustain !== undefined ||
+              e.controls?.release !== undefined),
+        )
+          ? "`sbd` uses its own decay. Change `.decay()` there or shape the bass or riff"
+          : `try a slower start, a longer tail or a fall to a lower level${ref === "*" ? " on a part you can hear" : ` in ${trackWord(ref)}`}`,
       };
 };
+/** superdough createFilter clamps both ends of a low-pass envelope to 0–20 kHz.
+ * A negative depth swaps the ends. An anchor can bring a high cutoff back into range. */
+function blockedSweep(e: NEvent): string | null {
+  const hz = controlNumber("cutoff", e);
+  if (hz === null) return silencedBy("lpenv", e);
+  const octaves = Math.abs(controlNumber("lpenv", e) ?? 0);
+  const offset = octaves * (controlNumber("fanchor", e) ?? 0);
+  const endpoint = (n: number) => Math.min(20_000, Math.max(0, hz * 2 ** n));
+  if (endpoint(-offset) < endpoint(octaves - offset)) return null;
+  return "the cutoff cannot move at this setting. Try a low-pass between 100 and 2000 Hz";
+}
+
+const CONTROL_CALLS: Readonly<Record<string, string>> = {
+  fmi: "fm",
+  cutoff: "lpf",
+  hcutoff: "hpf",
+  resonance: "lpq",
+  phaserrate: "phaser",
+};
+
 const controlSet: CorrectionRule = (n, _ctx, p) => {
+  if (p.control === "partials" && p.waveParts === true) return waveParts(n, _ctx);
   if (p.envelope === true) {
     const refE = str(p, "track", "*");
     const evs = selectTrack(n, refE);
     if (evs.length === 0)
       return { ok: false, value: 0, target: 1, detail: `nothing plays in ${trackWord(refE)}` };
-    return envelopeShaped(evs, refE);
+    return envelopeShaped(evs, refE, n.cps, p.contrast === true);
   }
   if (Array.isArray(p.anyOf)) {
     const ref0 = str(p, "track", "*");
@@ -1570,15 +2315,36 @@ const controlSet: CorrectionRule = (n, _ctx, p) => {
   }
   const control = str(p, "control", "");
   if (!control) return { ok: false, detail: "the rule needs `control`" };
-  const call = str(p, "call", control);
+  const call = str(p, "call", CONTROL_CALLS[control] ?? control);
   // A value is suggested only where the content names one (`example`): by default the detail names no answer.
   const example = typeof p.example === "string" && p.example !== "" ? p.example : null;
   const ref = str(p, "track", "*");
   const neutral = typeof p.not === "number" ? (p.not as number) : null;
   const above = num(p, "above", 0);
-  const events = selectTrack(n, ref);
+  const events = selectTrack(n, p.opening ? "mel" : ref);
   if (events.length === 0)
     return { ok: false, value: 0, target: 1, detail: `nothing plays in ${trackWord(ref)}` };
+  if (typeof p.orSound === "string" && events.some((e) => e.s === p.orSound))
+    return { ok: true, value: 1, target: 1, detail: `the \`${p.orSound}\` sound is playing` };
+  if (p.opening) {
+    const tune = pitched(events).filter((e) => R.floor(e.onset) < 8);
+    const first = tune[0]?.midi;
+    const song =
+      first !== undefined &&
+      [
+        [0, 0, 1, 3],
+        [0, 4, 5, 7],
+      ].some((shape) => shape.every((offset, i) => tune[i]?.midi === first + offset));
+    if (!song)
+      return {
+        ok: false,
+        value: 0,
+        target: 1,
+        detail:
+          "Keep the first four notes on mel. Try `e4 e4 f4 g4` or `c4 e4 f4 g4`, then choose your rhythm and sound",
+        where: locAt(rat(0), _ctx, { track: "mel" }),
+      };
+  }
   const below = typeof p.below === "number" ? (p.below as number) : null;
   const set = events.filter((e) => controlNumber(control, e) !== null);
   const values = set.map((e) => controlNumber(control, e) as number);
@@ -1589,16 +2355,17 @@ const controlSet: CorrectionRule = (n, _ctx, p) => {
         ? v < below - 1e-9 && (typeof p.above !== "number" || v > above + 1e-9)
         : v > above + 1e-9;
   // Wave 7 Build: a value that changes the sound counts only where no other control silences it.
-  const muted = set.find((e) => changes(controlNumber(control, e) as number) && silencedBy(control, e));
+  const blocked = (e: NEvent) => (control === "lpenv" ? blockedSweep(e) : silencedBy(control, e));
+  const muted = set.find((e) => changes(controlNumber(control, e) as number) && blocked(e));
   const good = set
-    .filter((e) => changes(controlNumber(control, e) as number) && !silencedBy(control, e))
+    .filter((e) => changes(controlNumber(control, e) as number) && !blocked(e))
     .map((e) => controlNumber(control, e) as number);
   if (good.length === 0 && muted)
     return {
       ok: false,
       value: 0,
       target: 1,
-      detail: `\`.${call}()\` is set, but ${silencedBy(control, muted)}: you do not hear it yet`,
+      detail: `\`.${call}()\` is set, but ${blocked(muted)}${control === "lpenv" || control === "resonance" ? "" : ": you do not hear it yet"}`,
     };
   const fmtNum = (v: number): string => String(Number(v.toFixed(3))).replace(/^0\./, ".");
   const share = num(p, "share", 0);
@@ -1609,6 +2376,16 @@ const controlSet: CorrectionRule = (n, _ctx, p) => {
       target: share,
       detail: `only ${good.length} of ${events.length} notes in ${trackWord(ref)} have \`.${call}()\` you can hear; the rest are dry. Set it for the whole line${example ? `, such as \`.${call}(${example})\`` : ""}`,
     };
+  if (p.opening && good.length > 0) {
+    const opening = events.filter((e) => R.floor(e.onset) < 8);
+    const wet = opening.filter((e) => changes(controlNumber(control, e) ?? 0) && !silencedBy(control, e));
+    if (wet.length < opening.length * share)
+      return {
+        ok: false,
+        detail: "Put the room on mel in the first eight bars. Only those bars play in the song",
+        where: locAt(rat(0), _ctx, { track: "mel" }),
+      };
+  }
   if (good.length > 0)
     return { ok: true, value: 1, target: 1, detail: `\`.${call}()\` set to ${fmtNum(good[0] as number)}` };
   if (values.length === 0)
@@ -1674,7 +2451,7 @@ const partsEnter: (deps: CorrectionDeps) => CorrectionRule = (deps) => (n, ctx, 
     detail: ok
       ? `${runs.length} ${runs.length === 1 ? "entry or drop-out" : "entries or drop-outs"}: ${list}`
       : runs.length === 0
-        ? "every part plays in every bar: no part comes in late or drops out. A `.mask()` with a 0 in it silences a part for that bar"
+        ? "every part plays in every bar: no part comes in late or drops out. A `.mask()` with a 0 in it mutes a part for that bar"
         : `a part comes in late or drops out ${runs.length === 1 ? "once" : `${runs.length} times`} (${list}); the brief asks for ${min}. Mask another part, so the parts come in one at a time`,
   };
 };

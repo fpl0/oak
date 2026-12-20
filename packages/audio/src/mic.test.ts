@@ -87,6 +87,34 @@ describe("MicGraph", () => {
     expect(ctx.modules.length).toBe(1);
   });
 
+  test("if playNode creation throws in prepare(), node and sink are cleaned up and a retry succeeds", async () => {
+    const ctx = new FakeContext();
+    const output = new FakeNode();
+    const created: FakeWorkletNode[] = [];
+    let failSecond = true;
+    const graph = createMicGraphWith(ctx as unknown as AudioContext, {
+      workletUrl: "/pitch.worklet.js",
+      outputs: 1,
+      playback: () => output as unknown as AudioNode,
+      createNode: (_c, name, options) => {
+        if (failSecond && created.length === 1) throw new Error("playNode failed");
+        const n = new FakeWorkletNode(name, options);
+        created.push(n);
+        return n as unknown as AudioWorkletNode;
+      },
+    });
+    await expect(graph.prepare()).rejects.toThrow("playNode failed");
+    expect(created).toHaveLength(1);
+    expect(created[0]?.port.sent).toContainEqual({ type: "dispose" });
+    expect(created[0]?.connected).toEqual([]);
+    expect(ctx.gains[0]?.connected).toEqual([]);
+
+    failSecond = false;
+    await graph.prepare();
+    expect(created).toHaveLength(3); // fresh node + playNode created cleanly on retry
+    graph.dispose();
+  });
+
   test("open → live; frames reach the session; close stops tracks, disconnects, back to closed", async () => {
     const { ctx, graph, nodes, streams, states } = setup();
     ctx.currentTime = 5;
@@ -138,7 +166,150 @@ describe("MicGraph", () => {
     const c = await graph.open();
     streams[2]?.tracks[0]?.end();
     expect(graph.state).toBe("closed");
-    expect([a, b, c].length).toBe(3);
+    for (const previous of [a, b, c]) {
+      expect(previous.interrupted?.aborted).toBe(true);
+      expect(previous.interrupted?.reason).toMatchObject({ reason: "interrupted" });
+    }
+    const finished = await graph.open();
+    finished.close();
+    streams[3]?.tracks[0]?.end();
+    expect(finished.interrupted?.aborted).toBe(false);
+  });
+
+  test("losing input silences the level and reports interruption once after releasing the tracks", async () => {
+    const { graph, streams, nodes } = setup();
+    const take = await graph.open();
+    nodes[0]?.port.emit({ t: 0.1, hz: 440, clarity: 1, rms: 0.3 });
+    expect(take.levelDb()).toBeGreaterThan(-20);
+    const seen: MicState[] = [];
+    take.interrupted?.addEventListener("abort", () => seen.push(graph.state));
+    streams[0]?.tracks[0]?.end();
+    graph.closeAll();
+    expect(seen).toEqual(["closed"]);
+    expect(take.levelDb()).toBeLessThan(-80);
+    expect(take.frames()).toHaveLength(1);
+  });
+
+  test("suspending the audio clock ends capture and the next gesture can resume", async () => {
+    const { ctx, graph, streams } = setup();
+    const changes = new EventTarget();
+    Object.assign(ctx, {
+      addEventListener: changes.addEventListener.bind(changes),
+      removeEventListener: changes.removeEventListener.bind(changes),
+    });
+    const s = await graph.open();
+    ctx.state = "suspended";
+    changes.dispatchEvent(new Event("statechange"));
+    expect(s.interrupted?.aborted).toBe(true);
+    expect(streams[0]?.tracks[0]?.stopped).toBe(true);
+    expect(graph.state).toBe("closed");
+    const retry = await graph.open();
+    expect(graph.state).toBe("live");
+    retry.close();
+  });
+
+  test("a track lost while the permission prompt was open is never announced as live", async () => {
+    const stream = new FakeStream();
+    const track = stream.tracks[0];
+    if (!track) throw new Error("Missing test track");
+    Object.assign(track, { readyState: "ended" });
+    const { graph, states } = setup({ getUserMedia: async () => stream as unknown as MediaStream });
+    await expect(graph.open()).rejects.toMatchObject({ reason: "no-device" });
+    expect(states).toEqual(["closed", "opening", "unavailable"]);
+    expect(stream.tracks[0]?.stopped).toBe(true);
+  });
+
+  test("closing during worklet startup never asks for microphone access", async () => {
+    const { graph, streams } = setup();
+    const pending = graph.open();
+    graph.closeAll();
+    await expect(pending).rejects.toMatchObject({ reason: "context" });
+    expect(streams).toEqual([]);
+    expect(graph.state).toBe("closed");
+  });
+
+  test("disposing during worklet startup leaves no pitch processor behind", async () => {
+    const { graph, nodes } = setup();
+    const pending = graph.prepare();
+    graph.dispose();
+    await expect(pending).rejects.toMatchObject({ reason: "context" });
+    expect(nodes).toEqual([]);
+  });
+
+  test("a late permission grant cannot open the wrong mic or close a newer request", async () => {
+    const first = Promise.withResolvers<MediaStream>();
+    const second = Promise.withResolvers<MediaStream>();
+    const requested = Promise.withResolvers<void>();
+    let calls = 0;
+    const { graph, ctx } = setup({
+      getUserMedia: () => {
+        requested.resolve();
+        return ++calls === 1 ? first.promise : second.promise;
+      },
+    });
+    const prior = graph.open({ deviceId: "old" });
+    await requested.promise;
+    graph.closeAll();
+    const current = graph.open({ deviceId: "new" });
+    const old = new FakeStream();
+    first.resolve(old as unknown as MediaStream);
+    await expect(prior).rejects.toMatchObject({ reason: "context" });
+    expect(old.tracks[0]?.stopped).toBe(true);
+    expect(ctx.sources).toEqual([]);
+    expect(graph.state).toBe("opening");
+    const next = new FakeStream();
+    second.resolve(next as unknown as MediaStream);
+    const live = await current;
+    expect(graph.state).toBe("live");
+    expect(next.tracks[0]?.stopped).toBe(false);
+    live.close();
+    expect(next.tracks[0]?.stopped).toBe(true);
+  });
+
+  test("a graph connection failure releases microphone access", async () => {
+    const output = new FakeNode();
+    output.connect = () => {
+      throw new Error("unavailable output");
+    };
+    const { graph, ctx, streams } = setup({ playback: output });
+    await expect(graph.open()).rejects.toMatchObject({ reason: "context" });
+    expect(streams[0]?.tracks[0]?.stopped).toBe(true);
+    expect(ctx.sources[0]?.connected).toEqual([]);
+    expect(graph.state).toBe("closed");
+  });
+
+  test("an error after connecting playback disconnects the playback node too", async () => {
+    const output = new FakeNode();
+    const stream = new FakeStream();
+    const track = stream.tracks[0];
+    if (!track) throw new Error("Missing test track");
+    track.addEventListener = () => {
+      throw new Error("track listener failed");
+    };
+    const { graph, ctx } = setup({
+      playback: output,
+      getUserMedia: async () => stream as unknown as MediaStream,
+    });
+    await expect(graph.open()).rejects.toMatchObject({ reason: "context" });
+    expect(output.connected).toEqual([]);
+    expect(ctx.sources[0]?.connected).toEqual([]);
+    expect(stream.tracks[0]?.stopped).toBe(true);
+    expect(graph.state).toBe("closed");
+  });
+
+  test("close and re-open post reset to the worklet nodes to avoid stale ring frames", async () => {
+    const output = new FakeNode();
+    const { graph, nodes } = setup({ playback: output });
+    const first = await graph.open();
+    expect(nodes[0]?.port.sent).toEqual([{ type: "reset" }]);
+    expect(nodes[1]?.port.sent).toEqual([{ type: "reset" }]);
+    first.close();
+    expect(nodes[0]?.port.sent).toEqual([{ type: "reset" }, { type: "reset" }]);
+    expect(nodes[1]?.port.sent).toEqual([{ type: "reset" }, { type: "reset" }]);
+    const second = await graph.open();
+    expect(nodes[0]?.port.sent).toHaveLength(3);
+    expect(nodes[1]?.port.sent).toHaveLength(3);
+    second.close();
   });
 
   test("permission denied and no device are reported as MicError and as state", async () => {
@@ -222,6 +393,30 @@ describe("MicGraph", () => {
     }
     expect(s.bleed?.()?.bleed).toBe(false);
     expect(s.bleed?.()?.heardSec).toBe(0);
+  });
+
+  test("singLatencyMs is subtracted from frame centre before checking BleedWatch singing windows", async () => {
+    const output = new FakeNode();
+    const { ctx, graph, nodes } = setup({ playback: output });
+    ctx.currentTime = 1;
+    // Learner has 350 ms Bluetooth sing latency: singing in [1.2, 2.2] arrives at [1.55, 2.55].
+    const s = await graph.open({ singLatencyMs: 350 });
+    s.singing?.({ on: 1.2, off: 2.2 });
+    const outFrames = framesBetween(1.1, 2.9, (tc) => ({
+      midi: tc >= 1.2 && tc < 2.8 ? 62 : null,
+      rms: 0.2,
+    }));
+    const micFrames = framesBetween(1.1, 2.9, (tc) => ({
+      midi: tc >= 1.55 && tc < 2.55 ? 62 : null,
+      rms: 0.2,
+    }));
+    for (let i = 0; i < outFrames.length; i++) {
+      nodes[1]?.port.emit(outFrames[i]);
+      if (micFrames[i]) nodes[0]?.port.emit(micFrames[i]);
+    }
+    expect(s.bleed?.()?.bleed).toBe(false);
+    expect(s.bleed?.()?.heardSec).toBe(0);
+    s.close();
   });
 
   test("without a playback node there is no second node and no bleed check", async () => {

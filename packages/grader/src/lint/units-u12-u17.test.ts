@@ -149,8 +149,15 @@ describe("the lint findings of §6.8 and of the Wave 6 tools", () => {
         toolbox,
       );
       expect(r.diagnostics.map((d) => d.id)).toEqual(["code.time-fraction-string"]);
-      expect(r.diagnostics[0]?.message).toContain(`.${fn}(1/8)`);
+      expect(r.diagnostics[0]?.message).toBe(
+        `\`.${fn}("1/8")\` does not shift anything: write \`.${fn}(1/8)\` without quotes.`,
+      );
     }
+    // Mini-notation with a fraction suggests valid quoted decimals rather than invalid JS like .late(<0 1/4>).
+    const mini = lintOak(`${T}perc: s("cb ~ cb cb").late("<0 1/4>")`, ctx("graded", all()), toolbox);
+    expect(mini.diagnostics.map((d) => d.id)).toEqual(["code.time-fraction-string"]);
+    expect(mini.diagnostics[0]?.message).toContain('.late("<0 0.25>")');
+    expect(mini.diagnostics[0]?.message).not.toContain(".late(<0 1/4>)");
     // The number form is clean.
     expect(ids(`${T}chords: chord("<C F>").voicing().early(1/8).s("piano")`)).toEqual([]);
   });

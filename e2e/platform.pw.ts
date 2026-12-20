@@ -327,7 +327,7 @@ test("the tutor status endpoint answers without a model call", async ({ request 
     usage: { inputTokens: number; outputTokens: number; costUsd: number };
   };
   expect(["ready", "off", "unavailable", "missing_key", "degraded"]).toContain(s.tutor);
-  expect(s.backends.map((b) => b.id).sort()).toEqual(["anthropic-api", "claude-cli"]);
+  expect(s.backends.map((b) => b.id).sort()).toEqual(["agy-cli", "anthropic-api", "claude-cli", "codex-cli"]);
   if (s.tutor === "ready") expect(s.backends.some((b) => b.ok && b.id === s.active)).toBe(true);
   // No turn ran: nothing was spent and no token was counted.
   expect(s.usage).toMatchObject({ inputTokens: 0, outputTokens: 0, costUsd: 0 });

@@ -140,6 +140,7 @@ function Stepper({
         aria-valuetext={value === null ? "not set" : String(value)}
         aria-disabled={disabled || undefined}
         onKeyDown={(e) => {
+          if (e.metaKey || e.ctrlKey || e.altKey) return;
           const by =
             e.key === "ArrowUp" || e.key === "ArrowRight"
               ? 1
@@ -197,6 +198,9 @@ export function EuclidAnswer(p: AnswerWidgetProps<"euclid">) {
   const bpm = env.rhythm?.bpm ?? 120;
   const sound = env.rhythm?.sound ?? "rim";
 
+  const stopHits = useRef<(() => void) | null>(null);
+  useEffect(() => () => stopHits.current?.(), []);
+
   useEffect(() => {
     if (p.autoFocus) root.current?.querySelector<HTMLElement>("[role=spinbutton]")?.focus();
   }, [p.autoFocus]);
@@ -208,6 +212,8 @@ export function EuclidAnswer(p: AnswerWidgetProps<"euclid">) {
   };
   const play = () => {
     if (!set) return;
+    stopHits.current?.();
+    stopHits.current = null;
     const cells = euclidCells(shown);
     // One step is a 16th at `bpm` when the ring has 16 steps, an 8th when it has 8: the ring spans one bar.
     const stepSec = (4 * 60) / bpm / shown.n;
@@ -216,7 +222,7 @@ export function EuclidAnswer(p: AnswerWidgetProps<"euclid">) {
         on ? [{ at: (rep * shown.n + i) * stepSec, s: sound, gain: i === 0 ? 0.8 : 0.55 }] : [],
       ),
     );
-    playHits(audio, hits);
+    stopHits.current = playHits(audio, hits);
   };
 
   const onKey = (e: React.KeyboardEvent<HTMLElement>): boolean => {

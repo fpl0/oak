@@ -18,8 +18,8 @@
 // snare, hats, bass and riff, under Oak's chords); it opens with the authored starter.
 //
 // How it is graded: S5 checks the `.partials()` list with `arg-matches` (four harmonics switched on) while an
-// `events` match keeps the riff's notes; S6 names a wave by ear; the Make requires two or more harmonics chosen
-// with `.partials()` (`control-set`, carry f4).
+// `events` match keeps the riff's notes. S6 names a wave by ear. The Make checks both audible pitched lines
+// and requires at least one of them to use a list with two or more sounding harmonics (`control-set`).
 // S3 and S4 open the scope panel from the step (`initialPanels: ["scope"]`, feature `panel.wave5`) and S4–S5 draw
 // the harmonics probe beside the riff (`ui.probe: { kind: "harmonics", track: "mel" }`, feature `step.probe`);
 // the learner's own `.scope()` opens the same panel anywhere else.
@@ -38,7 +38,7 @@ const ladder = (nudge: string, pointer: string, partial: string): HintLadder => 
 
 /** The learner's kind of loop (C1's shape): three drum lines, a bass in note names, a riff in degrees. */
 const DRUMS = ['kick: s("bd ~ bd ~")', 'snare: s("~ sd ~ sd")', 'hats: s("hh*8").gain(.5)'];
-/** C | F under the Band's I | IV: root, root, the 5th below (g1 under C, c2 under F). */
+/** C | F under the Band's I | IV: root, root, the chord's 5th (G1 below C2, C2 above F1). */
 const BASS_NOTES = "<[c2 ~ c2 g1] [f1 ~ f1 c2]>";
 /** G G E G – E C – | A A F A – F C –: every note on a beat is in the Band's chord (C, then F). */
 const RIFF = "<[4 4 2 4 ~ 2 0 ~] [5 5 3 5 ~ 3 0 ~]>";
@@ -48,6 +48,13 @@ const riff = (tail: string) => `mel: n("${RIFF}").scale("C4:major")${tail}`;
 
 /** Every pitched part on a sine: the thin version, the Make's starter. */
 const THIN = code(...DRUMS, bass('.s("sine")'), riff('.s("sine")'));
+/** Keep the riff at .8 for all three comparisons. The Make starts with plain sines. */
+const SINES = code(...DRUMS, bass('.s("sine")'), riff('.s("sine").gain(.8)'));
+const SAW_BASS = code(
+  ...DRUMS,
+  bass('.s("sawtooth").partials([1, 1, 1, 1, 1, 1])'),
+  riff('.s("sine").gain(.8)'),
+);
 /** The same notes on waves with harmonics, each shaped with `.partials()`. */
 const FULL = code(
   ...DRUMS,
@@ -56,12 +63,12 @@ const FULL = code(
 );
 
 /** S2–S3: one c3 on each wave in turn, a bar each. */
-const FOUR_WAVES = 'mel: note("c3").s("<sine triangle square sawtooth>")';
+const FOUR_WAVES = 'mel: note("c3").s("<sine triangle square sawtooth>").gain(.5)';
 /** S4: a sawtooth a2, then the first six notes of its harmonic series on a sine (110, 220 … 660 Hz). */
-const INSIDE = 'mel: note("<a2 [a2 a3 e4 a4 c#5 e5]>").s("<sawtooth sine>").scope()';
+const INSIDE = 'mel: note("<a2 [a2 a3 e4 a4 c#5 e5]>").s("<sawtooth sine>").gain(.5).scope()';
 
 /** S5: the riff over the drums on a sawtooth with only its first harmonic: it sounds like a sine. */
-const BUILD_STARTER = code(...DRUMS, riff('.s("sawtooth").partials([1, ⟪0, 0, 0⟫])'));
+const BUILD_STARTER = code(...DRUMS, riff('.s("sawtooth").partials([1,⟪ 0, 0, 0⟫])'));
 const built = (list: string) => code(...DRUMS, riff(`.s("sawtooth").partials([${list}])`));
 const BUILD_SOLUTION = built("1, 1, 1, 1");
 
@@ -72,15 +79,15 @@ const BUILD_SOLUTION = built("1, 1, 1, 1");
 const TABLES = code(riff('.s("<wt_organ wt_epiano wt_chip wt_voice>").scope()'));
 
 /** S6: the bass line on a square, heard without the code. */
-const BASS_ON = (wave: string) => code(...DRUMS, bass(`.s("${wave}")`));
+const BASS_ON = (wave: string) => code(...DRUMS, bass(`.s("${wave}").gain(.5)`));
 
 const NONE = { roll: false, staff: false, keyboard: false } as const;
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
-const CHORDS = { band: "band.two-chord-vamp", tracks: ["chords"] } as const;
+const CHORDS = { band: "band.two-chord-vamp", tracks: ["chords"], feel: "straight" } as const;
 
 export default defineLesson({
   id: "A1.L01",
-  version: 4,
+  version: 7,
   title: "Waves & Harmonics",
   objective: "I can see a wave's shape, hear its harmonics, and choose them with `.partials()`.",
   key: { tonic: "C", mode: "major" },
@@ -105,16 +112,19 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "thin-or-full",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen to the bass line in both loops. The notes are the same; only the waves of the bass and the riff change. Listen for the loop where the bass is easier to follow.",
+          "Follow the low line as the same two bars return. Then listen for a change in the high riff. Does a different sound help you hear either line?",
         skills: [{ skill: "D02", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Hum the bass from memory. Which pass made it easiest to find? Imitate the edge of the high riff. When did that change?",
         items: [
-          { code: THIN, caption: "Loop 1: the bass and the riff on a sine.", bars: 2 },
-          { code: FULL, caption: "Loop 2: the bass on a sawtooth, the riff on a square.", bars: 2 },
+          { code: SINES, caption: "Sines on the bass and riff.", bars: 2 },
+          { code: SAW_BASS, caption: "The bass changes to a sawtooth.", bars: 2 },
+          { code: FULL, caption: "The riff changes to a square.", bars: 2 },
         ],
       },
     },
@@ -217,12 +227,12 @@ export default defineLesson({
         skills: [{ skill: "D02", w: 1 }],
         feedbackText: {
           "investigate.wrong":
-            "Not quite. a3 is a2 an octave up: the scope draws twice as many waves in the same space. Then each next note adds another 110.",
+            "Use the scope to compare a2 and a3. Then compare the distance on the keyboard from the first note to the second with the distance from the second to the third.",
         },
         hints: ladder(
           "a3 is a2 one octave up. Watch how many waves the scope draws when a note goes up an octave.",
-          "An octave up, the wave repeats twice as often. Bar 2 starts at 110, then 220.",
-          "110, 220, then 330: what does each next note add?",
+          "An octave doubles the number of repeats per second. How many times does a2 repeat?",
+          "From a3 to a4 is another octave. Does the note between them sit halfway in half steps or in repeats per second?",
         ),
         code: { starter: code(INSIDE) },
         mustPlayLoops: 1,
@@ -234,11 +244,12 @@ export default defineLesson({
           },
           {
             q: "choice",
-            prompt: "Bar 2 goes 110, 220, then about 330 … How do the six notes climb?",
+            prompt:
+              "The third note repeats about 330 times a second and the last about 660. What changes between neighbouring notes in bar 2?",
             options: [
-              { id: "add", label: "Each one adds about another 110" },
-              { id: "double", label: "Each one doubles" },
-              { id: "same", label: "Each one is an octave above the last" },
+              { id: "add", label: "About 110 more repeats each second" },
+              { id: "double", label: "Twice as many repeats each second" },
+              { id: "same", label: "The same number of half steps" },
             ],
             correct: ["add"],
           },
@@ -250,7 +261,7 @@ export default defineLesson({
             expect: "pass",
           },
           {
-            name: "an octave each time",
+            name: "equal intervals each time",
             response: { answer: { number: 220, choice: ["same"] } },
             expect: "fail",
             feedback: ["investigate.wrong"],
@@ -274,10 +285,10 @@ export default defineLesson({
       exercise: {
         kind: "code-modify",
         id: "build-a-sawtooth",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
-          "The riff is on a sawtooth, but its `.partials()` list keeps only the bottom note of the stack, so it sounds like a sine. Change the list so the bottom four are on. Keep the riff's notes as they are. Done when the riff has its edge back.",
+          "The riff is on a sawtooth, but its `.partials()` list keeps only the bottom note of the stack, so it sounds like a sine. Set each of the first four levels to 1 and leave any higher levels at 0. Keep the riff's notes and the sawtooth.",
         skills: [{ skill: "D02", w: 1 }],
         code: { starter: BUILD_STARTER },
         reference: { solutions: [BUILD_SOLUTION], bars: 2 },
@@ -294,7 +305,8 @@ export default defineLesson({
             c: "arg-matches",
             fn: "partials",
             argIndex: 0,
-            pattern: "^\\[\\s*1(?:\\.0*)?(?:\\s*,\\s*1(?:\\.0*)?){3}(?:\\s*,\\s*0?(?:\\.0*)?)*\\s*\\]$",
+            pattern:
+              "^\\[\\s*1(?:\\.0*)?(?:\\s*,\\s*1(?:\\.0*)?){3}(?:\\s*,\\s*(?:0(?:\\.0*)?|\\.0+))*\\s*,?\\s*\\]$",
             feedback: "code.arg-mismatch",
           },
         ],
@@ -303,7 +315,7 @@ export default defineLesson({
           "melody.wrong-degree":
             "Bar {bar}: the riff's notes changed. Change only the list inside `.partials()`.",
           "code.arg-mismatch":
-            "Not yet: the list is {got}. Each 1 switches one note of the stack on, from the bottom; the sawtooth itself makes each one quieter than the last, so do not write smaller numbers.",
+            "Check the levels in {got}. Each 1 keeps one harmonic at its usual strength. The sawtooth already makes the higher ones quieter.",
         },
         hints: ladder(
           "Look at the list inside `.partials()`: four of its numbers need to be on. How many of them are 1 now?",
@@ -348,7 +360,7 @@ export default defineLesson({
     {
       id: "S6",
       kind: "ear",
-      title: "Odd ones only",
+      title: "Name the bass wave",
       minutes: 1.25,
       graded: true,
       ui: { panels: NONE },
@@ -381,7 +393,7 @@ export default defineLesson({
         correct: { choice: ["square"] },
         feedbackText: {
           "id.wrong":
-            "Not this one: the bass had something above its low note, but not every harmonic. It was the square: 1, 3, 5 …, hollow rather than buzzy.",
+            "Compare the same bass line on your wave and the target. Listen for a smooth tone, a hollow edge or a steady buzz.",
         },
         tests: [
           { name: "square", response: { answer: { choice: ["square"] } }, expect: "pass" },
@@ -410,10 +422,10 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "voice-your-loop",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "The bass and the riff are on a sine. Give each a wave with harmonics: a sawtooth, a square, a triangle or a wavetable. On a sawtooth, square or triangle, add a `.partials([…])` list with two or more harmonics on. Your loop then plays your song's first part after the opening. Done when that part has two or more harmonics.",
+          "Change both the bass and the riff from sine to a sawtooth, square, triangle or wavetable. Keep at least two harmonics audible on each line. On at least one of the two, shape a sawtooth, square or triangle with a `.partials([…])` list.",
         skills: [{ skill: "D02", w: 1 }],
         code: { starter: THIN },
         bars: [2, 8],
@@ -421,26 +433,17 @@ export default defineLesson({
         rubric: [
           {
             id: "harmonics-chosen",
-            label: "One heard part has a .partials() list with two or more harmonics on",
+            label: "Give both bass and riff a wave with harmonics and shape at least one with `.partials()`",
             required: true,
             skills: ["D02"],
-            // Carry f4 (corrections pass): what is heard, not the call. `.partials([1])` or `[1, 0, 0]` is one
-            // harmonic, a sine; two or more harmonics change the sound.
+            // The checklist breaks this single required rule into two visible checks.
             rule: "custom",
             fn: "control-set",
-            params: { control: "partials", above: 1, call: "partials", example: "[1, 1, 1, 1]" },
-          },
-          {
-            id: "a-wave-with-harmonics",
-            label: "A part on a sawtooth, square or triangle",
-            required: false,
-            skills: ["D02"],
-            rule: "sounds",
-            anyOf: ["snd.wave.sawtooth", "snd.wave.square", "snd.wave.triangle"],
+            params: { control: "partials", above: 1, waveParts: true },
           },
           {
             id: "bass-and-riff",
-            label: "At least three parts: drums, a bass and a riff",
+            label: "Keep the drums under the bass and riff",
             required: false,
             skills: ["D01"],
             rule: "tracks",
@@ -448,12 +451,11 @@ export default defineLesson({
             roles: ["drums", "bass", "melody"],
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{detail}" },
         hints: ladder(
-          "Start with the part that sounds thinnest, the bass or the riff. It needs a wave with harmonics and a list of which ones to keep.",
-          "A sawtooth has every harmonic, a square the odd ones. `.partials([…])` after the wave sets each one: 1 on, 0 off.",
-          'Try the bass first: `.s("sawtooth").partials([1, 1, 1, 1, 1, 1])` keeps six harmonics.',
+          "Change the wave in .s() on the bass line and on the riff. Listen to the difference after each change.",
+          "A sawtooth has every harmonic. A square and a triangle use only slots 1, 3, 5 and so on. Turning up slot 2 adds nothing on either.",
+          "On a sawtooth, square or triangle, try `.partials([1, 0, 1])` to hear the first and third harmonics together.",
         ),
         tests: [
           {
@@ -465,9 +467,21 @@ export default defineLesson({
           {
             name: "minimal: the bass on six harmonics",
             response: {
-              code: code(...DRUMS, bass('.s("sawtooth").partials([1, 1, 1, 1, 1, 1])'), riff('.s("sine")')),
+              code: code(
+                ...DRUMS,
+                bass('.s("sawtooth").partials([1, 1, 1, 1, 1, 1])'),
+                riff('.s("triangle")'),
+              ),
             },
             expect: "pass",
+          },
+          {
+            name: "minimal: the bass on six harmonics, but the riff is still a sine",
+            response: {
+              code: code(...DRUMS, bass('.s("sawtooth").partials([1, 1, 1, 1, 1, 1])'), riff('.s("sine")')),
+            },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
           },
           { name: "beyond the brief: both parts shaped", response: { code: FULL }, expect: "pass" },
           {
@@ -479,19 +493,35 @@ export default defineLesson({
           {
             name: "the riff on a triangle with three harmonics",
             response: {
-              code: code(...DRUMS, bass('.s("sine")'), riff('.s("triangle").partials([1, 0, 1, 0, 1])')),
+              code: code(...DRUMS, bass('.s("sawtooth")'), riff('.s("triangle").partials([1, 0, 1, 0, 1])')),
             },
             expect: "pass",
           },
           {
+            name: "the riff on a triangle with three harmonics, but the bass is still a sine",
+            response: {
+              code: code(...DRUMS, bass('.s("sine")'), riff('.s("triangle").partials([1, 0, 1, 0, 1])')),
+            },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
             name: "the bass on two harmonics only",
-            response: { code: code(...DRUMS, bass('.s("sawtooth").partials([1, 1])'), riff('.s("sine")')) },
+            response: {
+              code: code(...DRUMS, bass('.s("sawtooth").partials([1, 1])'), riff('.s("wt_organ")')),
+            },
             expect: "pass",
+          },
+          {
+            name: "the bass on two harmonics only, but the riff is still a sine",
+            response: { code: code(...DRUMS, bass('.s("sawtooth").partials([1, 1])'), riff('.s("sine")')) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
           },
           {
             name: "right function, one harmonic: still a sine",
             response: {
-              code: code(...DRUMS, bass('.s("sawtooth").partials([1, 0, 0, 0])'), riff('.s("sine")')),
+              code: code(...DRUMS, bass('.s("sawtooth").partials([1, 0, 0, 0])'), riff('.s("sawtooth")')),
             },
             expect: "fail",
             feedback: ["rubric.unmet"],

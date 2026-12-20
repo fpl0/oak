@@ -149,3 +149,15 @@ export async function typeRegion(page: Page, old: string, next: string): Promise
   await expect(page.locator(".cm-content").first()).toContainText(next);
   await page.keyboard.press("Escape");
 }
+
+/** Lesson choices can be shuffled. Use the number shown in the focused question. */
+export async function chooseByNumber(page: Page, id: string): Promise<void> {
+  const group = step(page)
+    .getByRole("radiogroup")
+    .filter({ has: page.locator("[data-option]:focus") });
+  const option = group.locator(`[data-option="${id}"]`);
+  const number = (await option.getAttribute("aria-label"))?.match(/^([1-9])\./)?.[1];
+  if (!number) throw new Error(`No numbered option for ${id}`);
+  await page.keyboard.press(number);
+  await expect(option).toHaveAttribute("aria-checked", "true");
+}

@@ -115,6 +115,7 @@ describe("the contract table", () => {
       "POST /backup/import",
       "POST /confirm",
       "POST /data/reset",
+      "POST /data/restart",
       "POST /qa/reports",
       "GET /qa/reports",
       "GET /telemetry",
@@ -205,7 +206,7 @@ describe("the contract table", () => {
     expect(defs.filter(([, d]) => d.method === "DELETE" && d.path.startsWith("/tutor"))).toEqual([]);
   });
 
-  test("the destructive endpoints of contracts §11.6 (seven, plus Oak 2.0's two) need a confirm nonce, and only they do", () => {
+  test("only destructive endpoints need a confirm nonce", () => {
     const destructive = defs
       .filter(([, d]) => d.confirm)
       .map(([, d]) => `${sig(d)} → ${d.confirm}`)
@@ -214,6 +215,7 @@ describe("the contract table", () => {
       [
         "POST /backup/import → backup.import",
         "POST /data/reset → data.reset",
+        "POST /data/restart → data.restart",
         "DELETE /sketches/:id → sketch.delete",
         "DELETE /album/tracks/:id → track.delete",
         "DELETE /audio/:id → audio.delete",
@@ -222,6 +224,8 @@ describe("the contract table", () => {
         // Oak 2.0 (contracts §13): every DELETE is destructive.
         "DELETE /scraps/:id → scrap.delete",
         "DELETE /templates/:id → template.delete",
+        "DELETE /goals/:id → goal.delete",
+        "DELETE /practice/routines/:id → routine.delete",
       ].sort(),
     );
     // Wave 5: `confirmIf` actions need the nonce only when they replace something (album.audio.replace).
@@ -334,6 +338,7 @@ describe("DTOs", () => {
       singTolCents: 70,
       rangeLow: 48,
       rangeHigh: 72,
+      hasMeasuredRange: false,
       comfLow: 50,
       comfHigh: 70,
       tapLatencyMs: 0,
@@ -341,6 +346,22 @@ describe("DTOs", () => {
     expect(ProfileSchema.safeParse({ ...profile, singToleranceCents: 60 }).success).toBe(false);
     expect(ProfileSchema.safeParse({ ...profile, weeklyGoal: 2 }).success).toBe(false);
     expect(ProfileSchema.safeParse({ ...profile, createdAt: "2026-11-11" }).success).toBe(false);
+  });
+
+  test("a measured range stays personal even when its endpoints match the defaults", () => {
+    for (const [low, high] of [
+      [48, 72],
+      [52, 69],
+    ] as const) {
+      const saved = toLearnerProfile({ ...profile, vocalLowMidi: low, vocalHighMidi: high });
+      expect(schemas.LearnerProfileSchema.parse(saved)).toMatchObject({
+        rangeLow: low,
+        rangeHigh: high,
+        hasMeasuredRange: true,
+      });
+      const { hasMeasuredRange, ...legacy } = saved;
+      expect(schemas.LearnerProfileSchema.parse(legacy)).toEqual(legacy);
+    }
   });
 
   test("request bodies are strict; a step attempt carries a contract GradeResult", () => {

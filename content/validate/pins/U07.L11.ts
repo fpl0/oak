@@ -129,7 +129,7 @@ export default [
     name: "the motif copied an octave down: under it the whole bar, but moving the same way, not mirrored",
     kind: "book-miss",
     expect: "fail",
-    says: "`vox` still mirrors the motif: not yet",
+    says: "`vox` still mirrors the motif: Make the copied tune move the opposite way around one fixed centre",
     code: pair("-7 -5 -3@2 -4 -6 ~ ~"),
   },
   {

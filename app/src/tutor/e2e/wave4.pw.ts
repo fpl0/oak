@@ -165,6 +165,12 @@ test("the answer travels with the turn: numerals placed, a staff of chords, a tr
   await expect(
     panel(page).getByTestId("quick-actions").getByRole("button", { name: "Request review" }),
   ).toBeVisible();
+  const review = panel(page).getByTestId("quick-actions").getByRole("button", { name: "Request review" });
+  await chips.locator('[data-chip="answer"]').click();
+  await expect(review).toBeDisabled();
+  await panel(page).getByRole("button", { name: "Include code in this thread" }).click();
+  await expect(review).toBeEnabled();
+  await expect(chips.locator('[data-chip="answer"]')).toHaveAttribute("aria-pressed", "true");
   const t = nextTurnBody(page);
   await send(page, "Where should I listen next?");
   const tb = await t;

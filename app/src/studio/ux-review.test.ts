@@ -4,6 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { bands } from "../../../content/bands/index.ts";
 import { syllabus, trackOrder } from "../../../content/syllabus.ts";
+import { alternationBars } from "../workbench/lines.ts";
 import { BAND_FIRST_LESSON, bandLabel, bandsMet, trackStarted } from "./model.ts";
 
 describe("Band names", () => {
@@ -69,5 +70,40 @@ describe("side tracks started", () => {
     expect(started("R3.L02")).toBe(false);
     expect(started("A2.L01")).toBe(false);
     expect(trackStarted(null)("J2.L04")).toBe(false);
+  });
+});
+
+describe("SketchEditor length auto-expansion and Mod+S dialog guard", () => {
+  test("alternationBars detects 8-bar <...> patterns and SketchEditor wires effectiveLength, Band length, and Mod+S guards", () => {
+    expect(alternationBars('mel: n("<0 2 4 5 7 5 4 2>").scale("C4:major")')).toBe(8);
+    expect(alternationBars('chords: chord("<C!2 F!2 G!2 C!2>").voicing()')).toBe(8);
+    const src = readFileSync(new URL("./SketchEditor.tsx", import.meta.url), "utf8");
+    expect(src).toContain('import { alternationBars } from "../workbench/lines.ts";');
+    expect(src).toContain(
+      "const effectiveLength = chosenLength.current ? length : Math.max(length, alternationBars(liveCode));",
+    );
+    expect(src).toContain("loopBars: playingSong?.draft.lessonCtx.loopBars ?? effectiveLength");
+    expect(src).toContain(
+      "if (!chosenLength.current && nextBand?.bars) setLength(Math.max(4, nextBand.bars));",
+    );
+    expect(src.replace(/\s+/g, " ")).toContain(
+      "review === null && !naming && !exporting && !bsideOpen && abandoning === null && pendingOpen === null && pendingBuild === null",
+    );
+  });
+
+  test("SketchEditor gates inner hint lists, passes shownKey to Band, guards onBuild, keeps custom modes with All tools, and passes dirty to ExportDialog", () => {
+    const src = readFileSync(new URL("./SketchEditor.tsx", import.meta.url), "utf8");
+    const flat = src.replace(/\s+/g, " ");
+    expect(flat).toContain("(arranging && chrome.hints && !tools.all ? soundHints : [])");
+    expect(flat).toContain("(harmony && chrome.hints && !tools.all ? musicHints : [])");
+    expect(flat).toContain("(production && chrome.hints && !tools.all ? trackHints : [])");
+    expect(flat).toContain("bandSetupFor(band, bands, shownKey, bandReached(progress.data))");
+    expect(flat).toContain("disabled={!!band && !fromScale}");
+    expect(flat).toContain("shownKey && !(SCALE_MODES as readonly string[]).includes(shownKey.mode)");
+    expect(flat).toContain(
+      "if (dirty && !alreadySaved()) { return new Promise((resolve) => setPendingBuild(",
+    );
+    expect(flat).toContain("beforeTutor.current = null; liveRef.current = code; drafts.clear();");
+    expect(flat).toContain("dirty={dirty}");
   });
 });

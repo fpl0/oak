@@ -128,7 +128,7 @@ export function formSummary(m: FormMap): string {
   const s = sectionsOf(m);
   const lengths = s.map((x) => x.bars);
   const same = lengths.every((b) => b === lengths[0]);
-  const names = s.map((x) => x.label || "·").join(" ");
+  const names = s.map((x) => x.label || "—").join(" ");
   const len = same
     ? `${s.length} ${s.length === 1 ? "section" : "sections"} of ${lengths[0]} ${lengths[0] === 1 ? "bar" : "bars"}`
     : `${lengths.join(" + ")} bars`;
@@ -264,9 +264,13 @@ export function formMapOfRegions(
   return normalizeFormMap({ bars, cuts: starts.map((s) => s.bar), labels: starts.map((s) => s.label) });
 }
 
-/** Whole bars of a recording from bar 1's line to its end (at least one). */
-export const barsInRecording = (durationS: number, clock: BarClock): number =>
-  Math.max(1, Math.floor((durationS - clock.firstBarS) / clock.barSec + 1e-6));
+/** A WAV cut to length can end a sample early, and a learner tapping the
+ * first downbeat can miss by a fraction of a beat. Keep that ending when
+ * it's within 100 ms of the bar line, at most a tenth of a short bar. */
+export const barsInRecording = (durationS: number, clock: BarClock): number => {
+  const tolerance = Math.min(0.1, clock.barSec / 10);
+  return Math.max(1, Math.floor((durationS - clock.firstBarS + tolerance) / clock.barSec + 1e-9));
+};
 
 /**
  * The project's regions with the map written in: the map IS the project's sections (the ones named from loops on
@@ -289,9 +293,11 @@ const round = (x: number) => Math.round(x * 1000) / 1000;
 
 /** "// Form: A (bars 1–8) · A (9–16) · B (17–24) · A (25–32)": a line for the top of the learner's code. */
 export function formComment(m: FormMap): string {
-  const parts = sectionsOf(m).map(
-    (s, i) => `${s.label || "?"} (${i === 0 ? "bars " : ""}${s.from}${s.to > s.from ? `–${s.to}` : ""})`,
-  );
+  const parts = sectionsOf(m).map((s, i) => {
+    const range = s.to > s.from ? `${s.from}–${s.to}` : `${s.from}`;
+    const prefix = i === 0 ? (s.to > s.from ? "bars " : "bar ") : "";
+    return `${s.label || "?"} (${prefix}${range})`;
+  });
   return `// Form: ${parts.join(" · ")}`;
 }
 

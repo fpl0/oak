@@ -122,6 +122,31 @@ describe("labelPitch: degree, syllable and spelling in a key", () => {
     });
     // A scale tone never respells.
     expect(labelPitch(64, K("C"), { direction: -1 })).toMatchObject({ degree: "3", name: "E4" });
+    // Chromatic natural degrees in modes (4 in Lydian, 7 in Mixolydian, 2 in Phrygian) never become #3/b4/#7/b1.
+    expect(labelPitch(65, K("C", "lydian"), { direction: 1 })).toMatchObject({
+      degree: "4",
+      syllable: "fa",
+      name: "F4",
+      chromatic: true,
+    });
+    expect(labelPitch(70, K("F", "lydian"), { direction: 1 })).toMatchObject({
+      degree: "4",
+      syllable: "fa",
+      name: "Bb4",
+      chromatic: true,
+    });
+    expect(labelPitch(71, K("C", "mixolydian"), { direction: 1 })).toMatchObject({
+      degree: "7",
+      syllable: "ti",
+      name: "B4",
+      chromatic: true,
+    });
+    expect(labelPitch(62, K("C", "phrygian"), { direction: -1 })).toMatchObject({
+      degree: "2",
+      syllable: "re",
+      name: "D4",
+      chromatic: true,
+    });
   });
   test("minor keys: do-based minor", () => {
     expect(labelPitch(63, K("C", "minor"))).toMatchObject({ degree: "b3", syllable: "me", chromatic: false });

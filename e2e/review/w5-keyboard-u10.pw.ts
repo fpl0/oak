@@ -3,8 +3,7 @@
 // fake microphone until each of its key paths is taken; the rest reported skipped to keep the test short) →
 // U10.L04 "Minor-Key Chords" step by step (a predict, a run-and-answer, code typed into the region, the numerals
 // of a minor loop into the RN palette, the minor bass by degree keys, the Make) → the Coda → Done for today. The
-// page is only read (to know what a trial asks); every action is a key press, and every control that takes focus
-// shows a focus ring.
+// page provides the trial prompts. Every action is a key press, and each focused control shows a ring.
 import { expect, type Page, test } from "@playwright/test";
 import { textNow, useUiPrefs } from "../support/ui.ts";
 import {
@@ -22,6 +21,7 @@ import {
   byId,
   byText,
   checkStep,
+  chooseByNumber,
   continueStep,
   quietHmr,
   seedPoint,
@@ -205,9 +205,9 @@ test("a whole U10 day from the keyboard, with reduced motion", async ({ page, re
     if (s.kind === "make") {
       const code = ex.tests?.find((t) => t.expect === "pass")?.response.code as string;
       await typeCode(page, code);
-      await expect(
-        page.locator('[data-rule][data-ok="1"]').filter({ hasText: "the one that counts today" }),
-      ).toHaveCount(1, { timeout: 30_000 });
+      const required = page.getByTestId("make-checklist").locator('[data-required="true"]');
+      await expect(required).toHaveAttribute("data-rule", "two-major-chords");
+      await expect(required).toHaveAttribute("data-ok", "1", { timeout: 30_000 });
       await shootAll(page, "w5-kbd-make");
       await tabTo(page, byId("save-sketch"), "Save");
       await page.keyboard.press("Enter");
@@ -244,7 +244,7 @@ test("a whole U10 day from the keyboard, with reduced motion", async ({ page, re
           const ids = (q.options ?? []).map((o) => o.id);
           const want = (pass.choice ?? []).find((c) => ids.includes(c)) as string;
           await tabTo(page, (a) => a.option !== null && ids.includes(a.option), `question ${i + 1}`);
-          await page.keyboard.press(String(ids.indexOf(want) + 1));
+          await chooseByNumber(page, want);
         } else {
           await tabTo(page, (a) => a.editable && a.tag === "input", `question ${i + 1}'s field`);
           await page.keyboard.type(String(pass.number));

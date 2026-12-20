@@ -1,8 +1,10 @@
 // One take per frame. superdough's module-global pools and worklet registrations cannot switch contexts.
+import { cpsToBpm } from "@oak/theory";
 import * as core from "@strudel/core";
 import { transpiler } from "@strudel/transpiler";
 import * as webaudio from "@strudel/webaudio";
 import { prepareBandFor } from "../band.ts";
+import { pitchProblem } from "../draft.ts";
 import {
   evaluatePreparedBand,
   finalizePattern,
@@ -22,11 +24,44 @@ import { MAX_PIECE_BARS, renderLength, trimAndMeasure } from "./math.ts";
 import { orderedMix } from "./mix.ts";
 import { seedRandom, seedWorklet } from "./random.ts";
 import type { FrameRequest, PiecePcm } from "./types.ts";
+import { prepareOfflineTables } from "./wavetable.ts";
 
 interface OfflineRepl {
   evaluate(code: string, autostart: boolean): Promise<Strudel.Pattern | undefined>;
   setCps(cps: number): void;
   scheduler: { cps: number };
+}
+
+/** Derive `{{bpm}}` for a Band in offline rendering from `request.defaultCps` and meter (defaults to 120). */
+export function offlineDefaultBpm(request: Pick<FrameRequest, "defaultCps" | "meter" | "band">): number {
+  if (request.defaultCps !== undefined && request.defaultCps > 0) {
+    const meter = request.meter ?? request.band?.song?.def.meter ?? "4/4";
+    return Math.round(cpsToBpm(request.defaultCps, meter) * 1000) / 1000;
+  }
+  return 120;
+}
+
+/**
+ * Effective pickup offset for an offline render: mirrors `editor.ts`, keeping the full first bar (`0`)
+ * when the evaluated pattern has an onset inside `[0, pickupStart)` so learner notes in the lead-in are never dropped.
+ */
+export function effectivePickupStart(
+  pattern: Pick<Strudel.Pattern, "queryArc">,
+  pickupStart: number | undefined,
+  bars: number,
+): number {
+  const from = pickupStart ?? 0;
+  if (!(from > 0 && from < 1 && bars > from)) return 0;
+  try {
+    if (
+      pattern.queryArc(0, from).some((h) => h.hasOnset() && Number(h.whole?.begin.valueOf()) < from - 1e-9)
+    ) {
+      return 0;
+    }
+  } catch {
+    return from;
+  }
+  return from;
 }
 
 /** A song's bars, refused like a piece's form when it is longer than an export takes. */
@@ -66,7 +101,7 @@ async function render(request: FrameRequest, progress: (p: number) => void): Pro
   // Bound 1 and 2 (bounds.ts): read before anything runs; the form's bars are the render's length. A unit song's
   // length is the song's form (spec §5.2); the code itself (the live Make, or none) needs no form of its own.
   const song = request.band?.song ?? null;
-  const own = checkSource(request.code, false, song === null);
+  const own = checkSource(request.code, false, song === null, request.loopBars);
   const bars = song ? renderableSongBars(songLengthBars(song.def)) : (own as number);
   seedRandom();
   const missing = new Set<string>();
@@ -82,17 +117,23 @@ async function render(request: FrameRequest, progress: (p: number) => void): Pro
     ]);
   }
   const session = newSession();
-  const mutes = { muted: new Set(request.muted), solo: request.solo };
+  const mutes = {
+    muted: new Set(request.muted),
+    solo: request.solo,
+    ...(request.alsoSolo && { alsoSolo: request.alsoSolo }),
+  };
   const repl = core.repl({
     id: "oak_offline_",
     getTime: () => 0,
     transpiler,
     beforeEval: async () => {
+      if (request.defaultCps !== undefined) repl.setCps(request.defaultCps);
       installTrackWrapper(session, () => mutes);
       if (request.band) {
         const prepared = prepareBandFor(request.band, {
           key: request.key,
-          defaultBpm: 120,
+          defaultBpm: offlineDefaultBpm(request),
+          ...(request.meter ? { meter: request.meter } : {}),
           learnerCode: request.code,
         });
         if (prepared.kind === "song") {
@@ -125,15 +166,22 @@ async function render(request: FrameRequest, progress: (p: number) => void): Pro
       friendlyEvalError(String(session.error ?? "No pattern"), request.code).message,
     );
   const cps = repl.scheduler.cps;
-  const length = renderLength(bars, cps, request.sampleRate);
+  // Query the original score in whole bars so the event budget, rests and
+  // final boundary stay intact. Only the scheduled times lose the pickup pad,
+  // and only when the lead-in [0, pickupStart) is actually empty (mirroring editor.ts).
+  const start = effectivePickupStart(pattern, request.pickupStart, bars);
+  const length = renderLength(bars, cps, request.sampleRate, start);
   let haps: Strudel.Hap[];
   try {
     // Bound 3: read in slices against a note budget and a time budget, never the whole form at once.
     haps = boundedQuery(pattern, {
       bars,
       state: { _cps: cps, cyclist: "cyclist" },
-      hasOnset: (hap: Strudel.Hap) => hap.hasOnset(),
+      hasOnset: (hap: Strudel.Hap) =>
+        hap.hasOnset() && (!start || Number(hap.whole?.begin.valueOf()) >= start - 1e-9),
     }).sort((a, b) => Number(a.whole?.begin.valueOf()) - Number(b.whole?.begin.valueOf()));
+    const problem = pitchProblem(request.code, haps);
+    if (problem) throw new PieceRenderError("evaluation", problem.message);
     for (const hap of haps) (hap as unknown as { ensureObjectValue(): void }).ensureObjectValue();
   } catch (error) {
     if (error instanceof PieceRenderError) throw error;
@@ -148,12 +196,13 @@ async function render(request: FrameRequest, progress: (p: number) => void): Pro
   webaudio.setAudioContext(ctx);
   webaudio.setSuperdoughAudioController(null);
   await seedWorklet(ctx);
+  await prepareOfflineTables(ctx);
   const mix = orderedMix(ctx);
   await webaudio.initAudio({ maxPolyphony: 128 });
   attachOfflineMaster(ctx);
-  // Include superdough's default sine for bare note() values. Preload the whole form before any audio runs.
+  // Include superdough's default triangle for bare note() values. Preload the whole form before any audio runs.
   const warmed = await warmAll(
-    haps.map((h) => ({ s: "sine", ...(h.value as HapValue) })),
+    haps.map((h) => ({ s: "triangle", ...(h.value as HapValue) })),
     (done, total) => progress(0.05 + 0.1 * (total ? done / total : 1)),
   );
   for (const name of warmed.missing) missing.add(name);
@@ -170,7 +219,7 @@ async function render(request: FrameRequest, progress: (p: number) => void): Pro
   const schedule = async (until: number) => {
     while (at < haps.length) {
       const hap = haps[at] as Strudel.Hap;
-      const time = Number(hap.whole?.begin.valueOf()) / cps + lead;
+      const time = Math.max(0, Number(hap.whole?.begin.valueOf()) - start) / cps + lead;
       if (time >= until) break;
       const duration =
         Number((hap as unknown as { duration: { valueOf(): number } }).duration.valueOf()) / cps;

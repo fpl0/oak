@@ -26,6 +26,7 @@ import type {
   FactWalking,
   ReviewFacts,
 } from "./domain.ts";
+import { modeOf } from "./vocabulary.ts";
 
 /** A rational as @oak/content-kit writes it (`[n, d]`), or a plain number of cycles. */
 export type RatLike = readonly [number, number] | number;
@@ -143,9 +144,68 @@ export interface W7FactsInput {
 /** At most this many clashes, avoid notes or fault bars are listed one by one; the rest are counted. */
 export const MAX_W7_ITEMS = 12;
 
-const NAMES = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
-const noteName = (m: number) =>
-  `${NAMES[((Math.round(m) % 12) + 12) % 12]}${Math.floor(Math.round(m) / 12) - 1}`;
+const DEFAULT_NAMES = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"] as const;
+const SHARP_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"] as const;
+const FLAT_NAMES = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"] as const;
+const TONIC_FIFTHS: Readonly<Record<string, number>> = {
+  C: 0,
+  G: 1,
+  D: 2,
+  A: 3,
+  E: 4,
+  B: 5,
+  "F#": 6,
+  "C#": 7,
+  "G#": 8,
+  "D#": 9,
+  "A#": 10,
+  F: -1,
+  Bb: -2,
+  Eb: -3,
+  Ab: -4,
+  Db: -5,
+  Gb: -6,
+  Cb: -7,
+  Fb: -8,
+};
+const MODE_FIFTHS: Readonly<Record<string, number>> = {
+  major: 0,
+  "major pentatonic": 0,
+  minor: -3,
+  "harmonic minor": -3,
+  "melodic minor": -3,
+  "minor pentatonic": -3,
+  blues: -3,
+  dorian: -2,
+  phrygian: -4,
+  lydian: 1,
+  mixolydian: -1,
+  locrian: -5,
+};
+
+function namesForKey(key?: string | null): readonly string[] {
+  if (typeof key !== "string" || key.trim() === "") return DEFAULT_NAMES;
+  const m = /^\s*([A-Ga-g])([#b♯♭]?)/.exec(key);
+  if (!m) return DEFAULT_NAMES;
+  const acc = m[2] === "♯" ? "#" : m[2] === "♭" ? "b" : (m[2] ?? "");
+  const tonic = `${(m[1] as string).toUpperCase()}${acc}`;
+  const base = TONIC_FIFTHS[tonic];
+  if (base === undefined) return DEFAULT_NAMES;
+  const mode = modeOf(key) ?? "major";
+  const fifths = base + (MODE_FIFTHS[mode] ?? 0);
+  if (fifths > 0) return SHARP_NAMES;
+  if (fifths < 0) return FLAT_NAMES;
+  return mode === "minor" || mode === "harmonic minor" || mode === "melodic minor"
+    ? FLAT_NAMES
+    : DEFAULT_NAMES;
+}
+
+/** MIDI number to a note name with octave (`60` → `C4`), spelled for the piece's key when known. */
+export function midiName(midi: number, key?: string | null): string {
+  const m = Math.round(midi);
+  const names = namesForKey(key);
+  return `${names[((m % 12) + 12) % 12]}${Math.floor(m / 12) - 1}`;
+}
 const round1 = (n: number) => Math.round(n * 10) / 10;
 const round2 = (n: number) => Math.round(n * 100) / 100;
 const pct = (n: number) => `${Math.round(n * 100)}%`;
@@ -182,7 +242,12 @@ function walkFaults(b: WalkingBarLike, last: boolean): string[] {
 /** The Wave 7 facts; every part is left out when its view is absent or finds nothing. */
 export function w7Facts(
   input: W7FactsInput,
-  o: { pickup?: boolean; sections?: readonly { name: string; bars: [number, number] }[]; bars?: number } = {},
+  o: {
+    pickup?: boolean;
+    sections?: readonly { name: string; bars: [number, number] }[];
+    bars?: number;
+    key?: string | null;
+  } = {},
 ): Partial<ReviewFacts> {
   const out: Partial<ReviewFacts> = {};
   const pickup = o.pickup === true;
@@ -257,7 +322,7 @@ export function w7Facts(
       const bar = barOf(t.at, pickup);
       byLabel[t.role] = uniq([...(byLabel[t.role] ?? []), bar]);
       if (t.avoid && t.structural)
-        avoid.push({ bar, label: t.role, chord: t.chord as string, note: noteName(t.midi) });
+        avoid.push({ bar, label: t.role, chord: t.chord as string, note: midiName(t.midi, o.key) });
     }
     out.tensions = { byLabel, share: round2(tensions / tn.length), avoid } satisfies FactTensions;
   }
@@ -301,7 +366,12 @@ export function w7Facts(
       const k = `${c.bar}:${c.low}:${c.high}`;
       if (seen.has(k)) continue;
       seen.add(k);
-      list.push({ bar: shift(c.bar), low: noteName(c.low), high: noteName(c.high), interval: c.interval });
+      list.push({
+        bar: shift(c.bar),
+        low: midiName(c.low, o.key),
+        high: midiName(c.high, o.key),
+        interval: c.interval,
+      });
     }
     out.registerClashes = list.sort((a, b) => a.bar - b.bar);
   }

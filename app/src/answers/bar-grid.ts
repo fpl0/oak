@@ -6,9 +6,17 @@
 import type { ChordQuality, KeySpec } from "@oak/api";
 import { MODE_DEGREES } from "@oak/content-kit";
 import { chartChordText } from "@oak/notation";
-import { chordOf, chordOfRoman, formatRN, isMinorRef, parseChordWithBass, toCode } from "@oak/theory";
+import {
+  chordOf,
+  chordOfRoman,
+  defaultPcName,
+  formatRN,
+  isMinorRef,
+  parseChordWithBass,
+  toCode,
+} from "@oak/theory";
 import { voiceChord } from "./harmony.ts";
-import { spellDegreeName } from "./scale.ts";
+import { degreeSemis, parseTonic, spellDegreeName } from "./scale.ts";
 import type { AnswerSpecOf } from "./types.ts";
 
 export type BarGridSpec = AnswerSpecOf<"bar-grid">;
@@ -22,14 +30,15 @@ const MINOR_SEVENTHS: ChordQuality[] = ["m7", "m7b5", "maj7", "m7", "m7", "maj7"
 const HARMONIC_TRIADS: ChordQuality[] = ["min", "dim", "maj", "min", "maj", "maj", "dim"];
 const HARMONIC_SEVENTHS: ChordQuality[] = ["m7", "m7b5", "maj7", "m7", "7", "maj7", "dim7"];
 
-/** The quality the key puts on a degree, as a triad or a seventh. Flat degrees borrow as major chords. */
+/** The quality the key puts on a degree, as a triad or a seventh. Flat degrees borrow as major chords; raised degrees as diminished. */
 export function diatonicQuality(
   degree: number,
   alt: number,
   key: KeySpec | null,
   seventh: boolean,
 ): ChordQuality {
-  if (alt !== 0) return seventh ? "7" : "maj";
+  if (alt < 0) return seventh ? "7" : "maj";
+  if (alt > 0) return seventh ? "dim7" : "dim";
   const mode = key?.mode;
   const harmonic = mode === "harmonic minor" || mode === "melodic minor";
   const minor = key ? isMinorRef(key) || harmonic : false;
@@ -75,6 +84,22 @@ export function keyDegree(degree: number, alt: number, key: KeySpec | null): str
   return own && own.length === 7 ? (own[degree - 1] as string) : String(degree);
 }
 
+const SHARP_PC = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"] as const;
+
+/**
+ * Practical chord root for a degree in a key: keeps natural and single-accidental spellings, and simplifies
+ * double accidentals (`Bbb` → `A`, `Ebb` → `D`, `F##` → `G`) to their practical enharmonic spelling so
+ * `chordOf()` and symbol charts never emit double-accidental roots.
+ */
+function practicalRoot(tonic: string, degree: string): string {
+  const spelled = spellDegreeName(tonic, degree);
+  if (spelled && !spelled.endsWith("bb") && !spelled.endsWith("##")) return spelled;
+  const t = parseTonic(tonic);
+  if (!t) return "C";
+  const pc = (((t.pc + degreeSemis(degree)) % 12) + 12) % 12;
+  return spelled?.endsWith("##") ? (SHARP_PC[pc] as string) : defaultPcName(pc);
+}
+
 /** One entry: the numeral or the code-spelled symbol for a degree and quality in the key. */
 export function entryFor(
   kind: BarGridSpec["entry"],
@@ -85,7 +110,7 @@ export function entryFor(
 ): string {
   if (kind === "rn") return formatRN({ degree: degree as 1, alt: alt as 0, quality, inversion: 0 });
   const tonic = key?.tonic ?? "C";
-  const root = spellDegreeName(tonic, keyDegree(degree, alt, key)) ?? "C";
+  const root = practicalRoot(tonic, keyDegree(degree, alt, key));
   return toCode(chordOf(root, quality));
 }
 
@@ -111,8 +136,8 @@ export function entryParts(
   const chord = parseChordWithBass(entry);
   if (!chord) return null;
   for (const [i, alt] of [0, -1, 1].flatMap((a) => [1, 2, 3, 4, 5, 6, 7].map((d) => [d, a] as const))) {
-    const name = spellDegreeName(k.tonic, keyDegree(i, alt, key));
-    if (name && name === chord.root) return { degree: i, alt, quality: chord.quality };
+    const name = practicalRoot(k.tonic, keyDegree(i, alt, key));
+    if (name === chord.root) return { degree: i, alt, quality: chord.quality };
   }
   return null;
 }
@@ -148,17 +173,17 @@ export function entryMidis(kind: BarGridSpec["entry"], entry: string, key: KeySp
 export interface PaletteButton {
   /** 1–7. */
   degree: number;
-  alt: -1 | 0;
+  alt: -1 | 0 | 1;
   /** What the button puts in the bar. */
   entry: string;
-  /** The key: "1"–"7", "-7" for a flat degree. */
+  /** The key: "1"–"7", "-7" for a flat degree, "+4" for a sharp degree. */
   key: string;
 }
 
 /**
  * The palette: the seven degrees in the quality a digit picks, then (when the qualities allow major chords or
  * sevenths) the flat degrees a pop or blues chart borrows (♭III ♭VI ♭VII; in minor these are the key's own III VI
- * VII and are left out).
+ * VII and are left out), and (when diminished chords are allowed) the raised ♯4 passing diminished chord.
  */
 export function barGridPalette(
   spec: Pick<BarGridSpec, "entry" | "qualities">,
@@ -177,6 +202,10 @@ export function barGridPalette(
       const q = defaultQuality(d, -1, spec.qualities, key);
       out.push({ degree: d, alt: -1, entry: entryFor(spec.entry, d, -1, q, key), key: `-${d}` });
     }
+  if (spec.qualities.includes("dim7") || (!minor && spec.qualities.includes("dim"))) {
+    const q = defaultQuality(4, 1, spec.qualities, key);
+    out.push({ degree: 4, alt: 1, entry: entryFor(spec.entry, 4, 1, q, key), key: "+4" });
+  }
   return out;
 }
 

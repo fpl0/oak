@@ -53,16 +53,33 @@ export interface HostCoreOptions extends GraderHostOptions {
   bootCooldownMs?: number;
 }
 
-function withTimeout<T>(p: Promise<T>, ms: number, message: string): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const t = setTimeout(() => reject(new Error(message)), ms);
+function waitForReady(
+  p: Promise<GraderReady>,
+  ms: number,
+  signal?: AbortSignal,
+): Promise<"ready" | "aborted"> {
+  if (signal?.aborted) return Promise.resolve("aborted");
+  return new Promise<"ready" | "aborted">((resolve, reject) => {
+    const done = () => {
+      clearTimeout(t);
+      signal?.removeEventListener("abort", onAbort);
+    };
+    const t = setTimeout(() => {
+      done();
+      reject(new Error("the grader did not start in time"));
+    }, ms);
+    const onAbort = () => {
+      done();
+      resolve("aborted");
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
     p.then(
-      (v) => {
-        clearTimeout(t);
-        resolve(v);
+      () => {
+        done();
+        resolve("ready");
       },
       (e) => {
-        clearTimeout(t);
+        done();
         reject(e);
       },
     );
@@ -108,6 +125,7 @@ export class HostCore implements GraderHost {
   }
 
   async ready(): Promise<GraderReady> {
+    if (this.disposed) throw new Error("the grader host was disposed");
     return await this.ensure().ready;
   }
 
@@ -185,7 +203,8 @@ export class HostCore implements GraderHost {
   }
 
   private timeoutFor(body: RequestBody): number {
-    return this.options.timeoutMs ?? MODE_LIMITS[modeOf(body)].timeoutMs;
+    const base = this.options.timeoutMs ?? MODE_LIMITS[modeOf(body)].timeoutMs;
+    return body.kind === "analyze" && body.opts.song ? Math.max(base, 5000) : base;
   }
 
   private coolingDown(): boolean {
@@ -264,26 +283,38 @@ export class HostCore implements GraderHost {
       );
     const backend = this.ensure();
     try {
-      await withTimeout(backend.ready, this.bootTimeoutMs, "the grader did not start in time");
+      const booted = await waitForReady(backend.ready, this.bootTimeoutMs, signal);
+      if (booted === "aborted") return fail("internal", "aborted", 0);
     } catch (e) {
       this.bootFailed(backend);
       await this.killAndReplace(backend);
       return fail("internal", (e as Error).message, 0);
     }
+    // The editor may have gone away during the cold start. An abort
+    // listener registered now would miss that cancellation.
+    if (this.disposed) return fail("internal", "the grader host was disposed", 0);
+    if (signal?.aborted) return fail("internal", "aborted", 0);
     const t0 = performance.now();
     return await new Promise<GraderResponse>((resolve) => {
       let settled = false;
-      const finish = (res: GraderResponse) => {
-        if (settled) return;
-        settled = true;
+      let killing = false;
+      const detach = () => {
         clearTimeout(timer);
         signal?.removeEventListener("abort", onAbort);
         backend.onMessage = null;
         backend.onCrash = null;
+      };
+      const finish = (res: GraderResponse) => {
+        if (settled) return;
+        settled = true;
+        detach();
         resolve(res);
       };
       // A stuck realm (`while(true){}`, a huge allocation) cannot be asked to stop, only killed.
       const kill = (kind: "timeout" | "internal", message: string) => {
+        if (settled || killing) return;
+        killing = true;
+        detach();
         void this.killAndReplace(backend).then(() => finish(fail(kind, message, performance.now() - t0)));
       };
       const timer = setTimeout(
@@ -317,12 +348,17 @@ export function backendShell(
     rejectReady = rej;
   });
   ready.catch(() => {});
+  let stopping: Promise<void> | undefined;
   const backend: Backend = {
     ready,
     send,
-    kill: async () => {
+    kill: () => {
+      if (stopping) return stopping;
       backend.dead = true;
-      await kill(backend);
+      // Disposing a cold host must also release callers waiting for ready().
+      rejectReady(new Error("the grader stopped during startup"));
+      stopping = kill(backend);
+      return stopping;
     },
     onMessage: null,
     onCrash: null,

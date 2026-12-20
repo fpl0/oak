@@ -8,8 +8,8 @@
 //
 // The steps that check the rhythm play their own drums in code (snare on 2 and 4), so the snare is where the
 // prose says it is in every flavour: the Band's axis groove puts its snare on beat 3 in the indie, funk and
-// jazz-soul kits. The Make plays over the Band and asks only for `.struct()` (`uses`), so any comping rhythm
-// the learner picks is good music. The comping steps are graded with `events` on the chords track, onsets
+// jazz-soul kits. The Make plays over the Band. A hit after the downbeat distinguishes the learner’s
+// rhythm from the held starter, regardless of kit. The other steps use `events` on the chords track, onsets
 // only and octave-free: the chords are given, the rhythm is the point.
 import { defineLesson, type HintLadder, type Matcher } from "@oak/content-kit";
 
@@ -25,7 +25,7 @@ const LOOP = "<0 4 5 3>";
 const BASS = `bass: n("${LOOP}").scale("C2:major").s("ebass").lpf(600)`;
 /** The four-chord loop on the piano, given a rhythm by `.struct()` (no struct: each chord fills its bar). */
 const comp = (struct?: string, octave = 4, sound = "piano") =>
-  `chords: n("[0,2,4]").add(n("${LOOP}")).scale("C${octave}:major")${struct === undefined ? "" : `.struct("${struct}")`}.s("${sound}")`;
+  `chords: n("[0,2,4]").add(n("${LOOP}")).scale("C${octave}:major")${struct === undefined ? "" : `.struct("${struct}")`}.s("${sound}").gain(.6)`;
 /** The groove and the bass, with the chords on top. */
 const groove = (chords: string) => code(DRUMS, HATS, BASS, chords);
 const mel = (pattern: string) => `mel: n("${pattern}").scale("C4:major").s("piano")`;
@@ -52,15 +52,15 @@ const S6_STARTER = groove(comp("~ x ~ ⟪x⟫"));
 const S6_SOLUTION = groove(comp(PUSH));
 const strip = (s: string) => s.replace("⟪", "").replace("⟫", "");
 
-/** S5: the same tune over chords on every beat, and over chords on 2 and 4 (chords an octave lower). */
+/** S5: the same band, tune and two chord attacks per bar. Only their placement changes. */
 const TUNE = "<[4 ~ 2 4] [6 ~ 4 ~] [5 ~ 7 5] [5 ~ 3 ~]>";
-const EVERY_BEAT = code(DRUMS, HATS, BASS, comp("x x x x", 3), mel(TUNE));
+const ON_ONE_THREE = code(DRUMS, HATS, BASS, comp("x ~ x ~", 3), mel(TUNE));
 const ON_TWO_FOUR = code(DRUMS, HATS, BASS, comp(SNARE, 3), mel(TUNE));
 
 /** The Make: the Band plays drums and the 1 5 6 4 bass; the starter holds each chord for its whole bar. */
 const MAKE_STARTER = code(comp());
 
-const BAND = { band: "band.axis-4bar", tracks: ["drums", "bass"] } as const;
+const BAND = { band: "band.axis-4bar", tracks: ["drums", "bass"], feel: "straight" } as const;
 const NONE = { roll: false, staff: false, keyboard: false } as const;
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
@@ -76,7 +76,7 @@ const RHYTHM: Matcher = {
 
 export default defineLesson({
   id: "U06.L12",
-  version: 4,
+  version: 7,
   title: "Comping Patterns",
   objective: 'I can give a chord loop a rhythm that locks with the drums, with .struct("~ x ~ x").',
   key: { tonic: "C", mode: "major" },
@@ -98,13 +98,15 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "a-soul-groove",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Keep your ear on the piano, through the drums and bass. Listen for where in the bar it plays and where it leaves space.",
+          "Count ‘1 and 2 and 3 and 4 and’ with the drummer. Does the piano play with the snare both times?",
         skills: [{ skill: "H06", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Tap the piano hits while you count. Hear which chord lands with the snare and which one pushes ahead of the next bar.",
         items: [{ code: HOOK, caption: "I V vi IV, the piano in a rhythm of its own.", bars: 4 }],
       },
     },
@@ -212,10 +214,10 @@ export default defineLesson({
       exercise: {
         kind: "code-modify",
         id: "lock-to-the-snare",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
-          "The chords hit on every beat. Change the rhythm in `.struct()` so they hit only with the snare, on beats 2 and 4, and stay silent on beats 1 and 3.",
+          "The chords start on every beat. Change the rhythm in `.struct()` so they start only with the snare, on beats 2 and 4.",
         skills: [{ skill: "H06", w: 1 }],
         code: { starter: S4_STARTER },
         reference: { solutions: [S4_SOLUTION], bars: 4 },
@@ -268,15 +270,15 @@ export default defineLesson({
       exercise: {
         kind: "identify",
         id: "room-for-the-tune",
-        version: 1,
+        reviewPart: { track: "chords", label: "The chords alone" },
+        version: 2,
         role: "practice",
-        prompt:
-          "Both cards play the same tune over the same chords: in one the chords hit every beat, in the other only with the snare. Pick the card where the tune is easier to follow.",
+        prompt: "Tap along with the snare. Which card plays the chords only when the snare hits?",
         skills: [{ skill: "H06", w: 1 }],
         hints: ladder(
-          "Listen for the card where the tune and the chords keep landing on the same moments: that one crowds the tune.",
-          "When the chords hit on every beat, they start together with most of the tune's notes.",
-          "Most of the tune's notes start on beats 1 and 3. Which card leaves those beats to it?",
+          "Tap the lower piano chords, then the snare. Do your taps change places?",
+          "The snare hits on beats 2 and 4. Listen for a chord on beat 1.",
+          "On one card the chords rest on beats 1 and 3. Try counting those beats aloud.",
         ),
         stimulus: { src: "code", code: ON_TWO_FOUR, bars: 4, showCode: false },
         cue: { context: "none", countInBars: 0, click: false, replays: -1 },
@@ -284,20 +286,21 @@ export default defineLesson({
           ui: "choice",
           layout: "audio-cards",
           options: [
-            { id: "every-beat", label: "Chords on every beat", audio: EVERY_BEAT },
-            { id: "two-and-four", label: "Chords with the snare", audio: ON_TWO_FOUR },
+            // Keep the published distractor id for saved answers.
+            { id: "every-beat", label: "Card A", audio: ON_ONE_THREE, audioBars: 4 },
+            { id: "two-and-four", label: "Card B", audio: ON_TWO_FOUR, audioBars: 4 },
           ],
         },
         correct: { choice: ["two-and-four"] },
         // The catalog's `id.wrong` names the option ids.
         feedbackText: {
           "id.wrong":
-            "That was the chords on every beat. Play both again: with the chords on 2 and 4, the tune has beats 1 and 3 to itself.",
+            "Not that one. Count 1, 2, 3, 4 with the drums and listen for when the piano lands: on beats 1 and 3, or together with the snare on beats 2 and 4.",
         },
         tests: [
           { name: "with the snare", response: { answer: { choice: ["two-and-four"] } }, expect: "pass" },
           {
-            name: "every beat",
+            name: "on one and three",
             response: { answer: { choice: ["every-beat"] } },
             expect: "fail",
             feedback: ["id.wrong"],
@@ -376,10 +379,10 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "comp-the-band",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Your chords hold each bar over Oak's drums and bass, in the last two loud parts of your song. Add `.struct()` to the `chords` line with a rhythm that locks with the kick and snare and leaves room for Oak's tune. Done when the chords play a rhythm set with `.struct()`.",
+          "Keep C, G, Am and F, one chord per bar, for the last two loud parts of your song. Use `.struct()` on `chords` and put at least one hit after beat 1. Try hitting with the snare, then in the gaps. Which rhythm leaves more room for the tune?",
         skills: [{ skill: "H06", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [4, 8],
@@ -387,20 +390,12 @@ export default defineLesson({
         rubric: [
           {
             id: "struct",
-            label: "`.struct()` sets the rhythm of the chords",
+            label: "C, G, Am and F played with `.struct()`, with a chord hit after beat 1",
             required: true,
             skills: ["H06"],
-            rule: "uses",
-            tool: "tb.struct",
-          },
-          {
-            id: "on-the-bass",
-            label: "`chords` plays I V vi IV, over the band's bass",
-            required: false,
-            skills: ["H01"],
-            rule: "progression",
-            rn: ["I", "V", "vi", "IV"],
-            track: "chords",
+            rule: "custom",
+            fn: "chord-loop",
+            params: { chart: ["C", "G", "Am", "F"], part: "comp" },
           },
           {
             id: "a-tune",
@@ -442,6 +437,40 @@ export default defineLesson({
           {
             name: "a new sound, the chords still held",
             response: { code: code(comp(undefined, 4, "organ")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "one short hit a bar on beat 2",
+            response: { code: code(comp("~ x ~ ~")) },
+            expect: "pass",
+          },
+          {
+            name: "an eighth just before beat 3",
+            response: { code: code(comp("~ [~ x] ~ ~")) },
+            expect: "pass",
+          },
+          {
+            name: "an unchanged held chord with a struct call",
+            response: { code: code(comp("x")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the rhythm is on the melody alone",
+            response: { code: code(comp(), `${mel(TUNE)}.struct("~ x ~ x")`) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "a rhythm on one pitch instead of chords",
+            response: { code: code('chords: note("c3").struct("~ x ~ x").s("piano")') },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the same chord every bar",
+            response: { code: code('chords: note("[c3,e3,g3]").struct("~ x ~ x").s("piano")') },
             expect: "fail",
             feedback: ["rubric.unmet"],
           },

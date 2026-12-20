@@ -5,17 +5,17 @@ Count to Four left you a kick on 1 and 3. Here it plays on a drum machine with t
 
 <Example id="hook" views="code,roll" autoplay />
 
-<OnPass>The second groove lost its snare. The kick still lands, but nothing answers it, and the band sounds strangely lost. Next you find out where the snare sits.</OnPass>
+<OnPass>The second groove lost its snare. Clap where you miss it. The kick and the little hiss at the end of the bar still tell you where you are.</OnPass>
 </Step>
 
 <Step id="S2">
-Each drum now has a line of its own. The `~` you learned last time keeps every line four beats long.
+Each drum now has its own line. Read down the columns. When `kick` shows `bd`, `snare` shows `~`. Look at the next column and predict which drum answers.
 
 <Predict exercise="where-the-snare-lands" />
 </Step>
 
 <Step id="S3">
-Here is the same groove written another way, in one line with `stack()`. Oak keeps one line per drum instead, so each part has a name you can mute, read and change. <CodeRef fn="stack" />
+In `stack()`, each `s(…)` plays its own rhythm. Commas separate the players and they all start together. The editor gives the same players separate lines so you can mute each one. <CodeRef fn="stack" />
 
 <Example id="stacked" views="code" />
 
@@ -23,19 +23,19 @@ Here is the same groove written another way, in one line with `stack()`. Oak kee
 </Step>
 
 <Step id="S4">
-You found the snare by clapping. Now write it in.
+Clap the missing part. Copy the kick line onto a new line, rename it `snare:` and change the sounds inside the quotes.
 
 <Editor exercise="add-the-snare" />
 
-<OnPass>Kick on 1 and 3, snare on 2 and 4: the **backbeat**. It sits under a huge share of the pop, rock, funk and hip-hop you have heard.</OnPass>
+<OnPass>The strong accents on 2 and 4 are the **backbeat**. Here the snare plays them. Keep clapping there while you mute the kick. Can you still feel the backbeat?</OnPass>
 </Step>
 
 <Step id="S5">
-Two drums can share one line, as they did in Heartbeat. Here, give each its own.
+Listen once before you split the drums. Aim for the same groove when you play the new lines.
 
 <Editor exercise="one-line-per-drum" />
 
-<OnPass>Same sound, clearer code: every drum on its own labelled line.</OnPass>
+<OnPass>The two lines start together and each gets a whole bar. Each `~` leaves space for the other drum. Mute a line and play its part with your hands.</OnPass>
 </Step>
 
 <Step id="S6">
@@ -47,13 +47,13 @@ Now put the backbeat in your hands.
 </Step>
 
 <Step id="S7">
-`.bank()` swaps the whole kit for another drum machine. `RolandTR808` and `RolandTR909` play Oak's own versions of the 808 and the 909, two of the most recorded drum machines ever made. <CodeRef fn="bank" />
+The same drummer can sit at a different kit. `.bank()` picks the kit for the line it follows. Compare the long, round kick of `RolandTR808` with `RolandTR909`. Try swapping the snare alone first. <CodeRef fn="bank" />
 
 <OnPass>The rhythm is in the words; the kit is in `.bank()`. Change one and the other stays put.</OnPass>
 </Step>
 
 <Step id="S8">
-In Heartbeat a beat was one line of four words. Now it is a kit, one line per drum, each with its own job. Your kit plays the second part of your song, the eight bars where the tune comes in: move the kick, add an open hat `oh`, mark the 1 with a crash, try another machine.
+Your kit plays the eight bars where the tune comes in. Give each drum its own named line so you can listen to it alone. Keep the snare steady on 2 and 4. Then try moving one kick, or letting an open hat (`oh`) hiss just before the next 1. Can you still clap along without looking?
 
 <Make exercise="your-backbeat" />
 

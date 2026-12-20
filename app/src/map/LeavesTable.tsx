@@ -12,14 +12,14 @@ import { type LeafColumn, leafRows, sortLeaves } from "./leaves.ts";
 import { leafView, pctText, STATUS_LABEL } from "./state.ts";
 import { useOak } from "./use-oak.ts";
 
-const HEADERS: { col: LeafColumn; label: string; numeric?: boolean }[] = [
+const HEADERS: { col: LeafColumn; label: string; numeric?: boolean; secondary?: boolean }[] = [
   { col: "name", label: "Skill" },
-  { col: "strand", label: "Strand" },
-  { col: "unit", label: "Unit" },
+  { col: "strand", label: "Strand", secondary: true },
+  { col: "unit", label: "Unit", secondary: true },
   { col: "status", label: "Status" },
   { col: "strength", label: "Strength", numeric: true },
-  { col: "recall", label: "Recall", numeric: true },
-  { col: "freshness", label: "Freshness", numeric: true },
+  { col: "recall", label: "Recall", numeric: true, secondary: true },
+  { col: "freshness", label: "Freshness", numeric: true, secondary: true },
 ];
 
 export function LeavesTable() {
@@ -41,7 +41,7 @@ export function LeavesTable() {
         : { by: col, dir: col === "name" ? "asc" : "desc" },
     );
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex min-w-0 flex-col gap-2">
       {map.isError && (
         <p className="text-sm text-text-2" role="status">
           Your progress could not be loaded, so every leaf shows as not open yet.
@@ -71,7 +71,11 @@ export function LeavesTable() {
                     key={h.col}
                     scope="col"
                     aria-sort={active ? (sort.dir === "asc" ? "ascending" : "descending") : undefined}
-                    className={clsx("px-3 py-2 font-medium", h.numeric && "text-right")}
+                    className={clsx(
+                      "px-2 py-2 font-medium sm:px-3",
+                      h.numeric && "text-right",
+                      h.secondary && "hidden md:table-cell",
+                    )}
                   >
                     <button
                       type="button"
@@ -99,30 +103,36 @@ export function LeavesTable() {
               const v = leafView(model.states.get(r.node.id));
               return (
                 <tr key={r.node.id} data-leaf-row={r.node.id}>
-                  <td className="px-3 py-1.5">
+                  <td className="min-w-0 px-2 py-1.5 sm:px-3">
                     <Link
                       to="/oak"
                       search={{ view: "tree", leaf: r.node.id }}
-                      className="inline-flex items-center gap-2 underline-offset-2 hover:underline"
+                      className="inline-flex min-w-0 items-center gap-1.5 underline-offset-2 hover:underline sm:gap-2"
                     >
                       <LeafSwatch view={v} />
-                      <span className="font-mono text-text-3">{r.node.id}</span>
-                      {r.node.name}
+                      <span className="hidden font-mono text-text-3 sm:inline">{r.node.id}</span>
+                      <span className="min-w-0 break-words">{r.node.name}</span>
                     </Link>
                   </td>
-                  <td className="px-3 py-1.5 text-text-2">{REGION_LABEL[r.node.region]}</td>
-                  <td className="px-3 py-1.5 font-mono text-text-2">{r.node.unit}</td>
-                  <td className="px-3 py-1.5">
-                    {STATUS_LABEL[r.status]}
-                    {r.drying && (
-                      <Chip tone="amber" className="ml-2">
-                        in today's warm-up
-                      </Chip>
-                    )}
+                  <td className="hidden px-2 py-1.5 text-text-2 sm:px-3 md:table-cell">
+                    {REGION_LABEL[r.node.region]}
                   </td>
-                  <td className="px-3 py-1.5 text-right tabular-nums">{pctText(r.strength)}</td>
-                  <td className="px-3 py-1.5 text-right tabular-nums">{pctText(r.recall)}</td>
-                  <td className="px-3 py-1.5 text-right tabular-nums">{pctText(r.freshness)}</td>
+                  <td className="hidden px-2 py-1.5 font-mono text-text-2 sm:px-3 md:table-cell">
+                    {r.node.unit}
+                  </td>
+                  <td className="px-2 py-1.5 sm:px-3">
+                    <div className="flex flex-col items-start gap-1 sm:flex-row sm:items-center sm:gap-2">
+                      <span>{STATUS_LABEL[r.status]}</span>
+                      {r.drying && <Chip tone="amber">in today's warm-up</Chip>}
+                    </div>
+                  </td>
+                  <td className="px-2 py-1.5 text-right tabular-nums sm:px-3">{pctText(r.strength)}</td>
+                  <td className="hidden px-2 py-1.5 text-right tabular-nums sm:px-3 md:table-cell">
+                    {pctText(r.recall)}
+                  </td>
+                  <td className="hidden px-2 py-1.5 text-right tabular-nums sm:px-3 md:table-cell">
+                    {pctText(r.freshness)}
+                  </td>
                 </tr>
               );
             })}

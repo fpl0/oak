@@ -152,4 +152,47 @@ describe("the glossary plays what it says", () => {
       expect([mode, own.filter((n, i) => n !== parent[i]).length]).toEqual([mode, 1]);
     }
   });
+
+  test("melody-over-chords examples keep the demonstrated line strictly above the chords with no LIL clashes", async () => {
+    for (const [id, bars] of [
+      ["term.guide-tones", 4],
+      ["term.dorian", 2],
+      ["term.phrygian", 2],
+      ["term.reharmonization", 4],
+      ["term.chord-scale", 4],
+    ] as const) {
+      const ev = await play(id, bars);
+      const melNotes = on(ev, "mel");
+      expect(melNotes.length).toBeGreaterThan(0);
+      for (const m of melNotes) {
+        const chordNow = at(ev, "chords", m.onset)
+          .map((e) => e.midi as number)
+          .sort((a, b) => a - b);
+        expect(chordNow.length).toBeGreaterThanOrEqual(3);
+        expect(m.midi as number).toBeGreaterThan(Math.max(...chordNow));
+        for (let i = 1; i < chordNow.length; i++) {
+          const lo = chordNow[i - 1] as number;
+          const d = (chordNow[i] as number) - lo;
+          if (d > 0 && d <= 2) expect(lo).toBeGreaterThanOrEqual(52);
+          if (d > 2 && d <= 4) expect(lo).toBeGreaterThanOrEqual(48);
+          if (d > 4 && d <= 6) expect(lo).toBeGreaterThanOrEqual(46);
+          if (d === 7) expect(lo).toBeGreaterThanOrEqual(40);
+        }
+      }
+    }
+  });
+
+  test("b-voicing bar 2 uses standard Type A G9 [b3,d4,f4,a4] without an E4/F4 m2 rub", async () => {
+    const ev = await play("term.b-voicing", 4);
+    const bar2 = at(ev, "chords", 1.5)
+      .map((e) => e.midi as number)
+      .sort((a, b) => a - b);
+    expect(bar2).toEqual([59, 62, 65, 69]);
+  });
+
+  test("sus-chord definition notes Strudel's Csus and C2 syntax", () => {
+    const d = term("term.sus-chord").definition;
+    expect(d).toContain("written `Csus` in code");
+    expect(d).toContain("written `C2`");
+  });
 });

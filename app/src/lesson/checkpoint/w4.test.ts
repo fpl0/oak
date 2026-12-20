@@ -6,7 +6,10 @@
 import { describe, expect, test } from "bun:test";
 import type { AttemptResponse, CheckpointItemSpec } from "@oak/api";
 import { createRegistry, DECKS, FAMILIES, generateTrial, gradeTrial } from "@oak/drills";
+import { singTargets } from "@oak/grader";
 import checkpointMetas from "../../../../content/checkpoints.ts";
+import checkpoint from "../../../../content/core/U06/CP/checkpoint.ts";
+import lesson from "../../../../content/core/U06/L05/lesson.ts";
 import { expectedStaffValue } from "../../drills/staff.ts";
 import { NEUTRAL_PROFILE } from "../grading.ts";
 import { familyAnswerSpec, familyResponse, isSungTrial, scoreLocal } from "./model.ts";
@@ -19,6 +22,7 @@ const W4_FAMILIES = [
   "fam.har.function",
   "fam.har.cadence",
   "fam.har.bass",
+  "fam.har.sing-bass",
   "fam.har.schema",
   "fam.har.progression",
   "fam.mel.nct",
@@ -78,6 +82,31 @@ const item = (idx: number, skillId: string, role: CheckpointItemSpec["role"]): C
 
 describe("ear and voice set levels, never gate (contracts §7.6)", () => {
   const metas = new Map(checkpointMetas.map((m) => [m.id, m]));
+  test("U06.L05 seeds singing with a four-bar echo. Only its microphone family measures V05 at U06.CP", () => {
+    const ex = lesson.steps.find((s) => s.id === "S2")?.exercise;
+    if (ex?.kind !== "sing") throw new Error("Missing sung bass");
+    expect(ex.mode).toBe("echo");
+    expect(ex.fallback).toBe("identify");
+    expect(ex.srs).toEqual([{ family: "fam.har.sing-bass", mode: "seed" }]);
+    const cps = lesson.bpm / 240;
+    const targets = singTargets(ex.target, null, lesson.key, lesson.meter, cps);
+    expect(targets.map((t) => t.midi)).toEqual([60, 67, 69, 65]);
+    for (const [i, t] of targets.entries()) {
+      expect(t.on * cps).toBeCloseTo(i, 6);
+      expect(t.off * cps).toBeCloseTo(i + 1, 6);
+    }
+    expect(checkpoint.recipe.families.V05).toEqual(["fam.har.sing-bass"]);
+    for (const id of checkpoint.recipe.families.E09 ?? []) expect(registry.family(id).def.mic).not.toBe(true);
+    const fam = registry.family("fam.har.sing-bass");
+    const trial = generateTrial(
+      fam,
+      { index: 0, family: fam.def.id, level: 3, category: "under-chords", seed: 26 },
+      NEUTRAL_PROFILE,
+      fam.def.categories.map((c) => c.id),
+    );
+    expect(isSungTrial(trial)).toBe(true);
+  });
+
   test("the map lists E08, E09 and V05, V04 as level-setting", () => {
     expect(metas.get("U05.CP")?.levelSetting).toEqual(["E08"]);
     expect(metas.get("U06.CP")?.levelSetting).toEqual(["E09", "V05"]);

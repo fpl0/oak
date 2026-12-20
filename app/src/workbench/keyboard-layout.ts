@@ -9,19 +9,20 @@ export function isBlack(midi: number): boolean {
 }
 
 /**
- * Two octaves (25 keys, both ends on a white key when possible): from the tonic below the content's
- * centre (C3 tonic octave when nothing sounds), shifted down when the content does not fit.
+ * Aim for two octaves from the tonic below the content's centre (C3 when nothing sounds).
+ * Slide or extend that window as needed to keep every pitch, then round the edges out to white keys.
  */
 export function keyboardRange(key: KeySpec | null, midis: readonly number[]): { lo: number; hi: number } {
   const tonicPc = key ? pcOf(key.tonic) : 0;
-  const centre = midis.length ? (Math.min(...midis) + Math.max(...midis)) / 2 : 60;
+  const low = midis.length ? Math.min(...midis) : 60;
+  const high = midis.length ? Math.max(...midis) : 60;
+  const centre = (low + high) / 2;
   // The tonic at or below centre − 6, so the two octaves are roughly centred on the content.
   let lo = Math.floor((centre - 12 - tonicPc) / 12) * 12 + tonicPc;
   if (centre - lo > 18) lo += 12;
-  if (midis.length && Math.min(...midis) < lo) lo -= 12;
-  // White-key edges read better: step down to a white key.
+  lo = Math.min(low, Math.max(high - 24, lo));
+  let hi = Math.max(high, lo + 24);
   while (isBlack(lo)) lo--;
-  let hi = lo + 24;
   while (isBlack(hi)) hi++;
   return { lo, hi };
 }
@@ -37,14 +38,15 @@ export interface KeyRect {
 export function keyRects(lo: number, hi: number, width: number): KeyRect[] {
   const whites: number[] = [];
   for (let m = lo; m <= hi; m++) if (!isBlack(m)) whites.push(m);
-  const ww = width / Math.max(1, whites.length);
-  const out: KeyRect[] = whites.map((m, i) => ({ midi: m, black: false, x: i * ww, w: ww }));
+  // Each accidental on an edge needs half a black key beyond the neighbouring white key.
+  const ww = width / (whites.length + (isBlack(lo) ? 0.3 : 0) + (isBlack(hi) ? 0.3 : 0));
   const bw = ww * 0.6;
+  const inset = isBlack(lo) ? bw / 2 : 0;
+  const out: KeyRect[] = whites.map((m, i) => ({ midi: m, black: false, x: inset + i * ww, w: ww }));
   for (let m = lo; m <= hi; m++) {
     if (!isBlack(m)) continue;
     const left = whites.indexOf(m - 1);
-    if (left < 0) continue;
-    out.push({ midi: m, black: true, x: (left + 1) * ww - bw / 2, w: bw });
+    out.push({ midi: m, black: true, x: inset + (left + 1) * ww - bw / 2, w: bw });
   }
   return out;
 }

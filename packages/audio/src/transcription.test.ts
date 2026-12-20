@@ -30,11 +30,14 @@ function fakeStretch() {
     schedules: [] as StretchSchedule[],
     buffers: [] as ArrayLike<Float32Array>[],
     tick: null as ((t: number) => void) | null,
+    intervalSec: null as number | null,
+    dropped: 0,
     async schedule(c: StretchSchedule) {
       node.schedules.push(c);
       if (c.input !== undefined) node.inputTime = c.input;
     },
-    async setUpdateInterval(_s: number, cb?: (t: number) => void) {
+    async setUpdateInterval(s: number, cb?: (t: number) => void) {
+      node.intervalSec = s;
       node.tick = cb ?? null;
     },
     async addBuffers(b: ArrayLike<Float32Array>) {
@@ -42,6 +45,7 @@ function fakeStretch() {
       return 0;
     },
     async dropBuffers() {
+      node.dropped++;
       node.buffers = [];
       return { start: 0, end: 0 };
     },
@@ -164,8 +168,111 @@ describe("TranscriptionPlayer", () => {
     const { player, stretch } = await setup();
     await player.load(new ArrayBuffer(8));
     player.dispose();
+    expect(stretch.intervalSec).toBe(0);
     expect(stretch.connected).toEqual([]);
     await expect(player.play()).rejects.toThrow();
+  });
+
+  test("play clamps fromS into the active A–B loop", async () => {
+    const { stretch, player } = await setup();
+    await player.load(new ArrayBuffer(8));
+    player.setLoop({ startS: 2, endS: 5 });
+    await player.play({ fromS: 0.5 });
+    expect(stretch.schedules.at(-1)).toMatchObject({ active: true, input: 2, loopStart: 2, loopEnd: 5 });
+    expect(player.state.time).toBe(2);
+    await player.play({ fromS: 7 });
+    expect(stretch.schedules.at(-1)).toMatchObject({ active: true, input: 2 });
+    await player.play({ fromS: 3.5 });
+    expect(stretch.schedules.at(-1)).toMatchObject({ active: true, input: 3.5 });
+  });
+
+  test("load ignores superseded or post-dispose completions", async () => {
+    const ctx = new FakeContext();
+    const stretch = fakeStretch();
+    const out = new FakeNode();
+    const firstGate = Promise.withResolvers<AudioBuffer>();
+    let calls = 0;
+    const sr = 1000;
+    const bufA = new FakeBuffer([new Float32Array(4 * sr)], sr) as unknown as AudioBuffer;
+    const bufB = new FakeBuffer([new Float32Array(9 * sr)], sr) as unknown as AudioBuffer;
+    const player = await createTranscriptionPlayer(
+      ctx as unknown as AudioContext,
+      out as unknown as AudioNode,
+      {
+        createStretch: async () => stretch as unknown as StretchNode,
+        decode: () => (++calls === 1 ? firstGate.promise : Promise.resolve(bufB)),
+      },
+    );
+    const load1 = player.load(new ArrayBuffer(4));
+    const load2 = player.load(new ArrayBuffer(9));
+    await load2;
+    firstGate.resolve(bufA);
+    await load1;
+    expect(player.state).toMatchObject({ loaded: true, durationS: 9 });
+
+    // Dispose mid-load leaves loaded=false.
+    const gate3 = Promise.withResolvers<void>();
+    const origAdd = stretch.addBuffers.bind(stretch);
+    stretch.addBuffers = async (b) => {
+      await gate3.promise;
+      return origAdd(b);
+    };
+    const load3 = player.load(new ArrayBuffer(4));
+    await Promise.resolve();
+    await Promise.resolve();
+    const dropsBefore = stretch.dropped;
+    player.dispose();
+    gate3.resolve();
+    await load3;
+    expect(player.state.loaded).toBe(false);
+    expect(stretch.dropped).toBeGreaterThan(dropsBefore);
+  });
+
+  test("pause or dispose during an in-flight play() cancels playback cleanly; setGain ignores non-finite values", async () => {
+    const { ctx, stretch, player } = await setup();
+    await player.load(new ArrayBuffer(8));
+    const gate = Promise.withResolvers<void>();
+    const origSchedule = stretch.schedule.bind(stretch);
+    let gateNext = true;
+    stretch.schedule = async (c) => {
+      if (gateNext && c.active) {
+        gateNext = false;
+        await gate.promise;
+      }
+      return origSchedule(c);
+    };
+    const pending = player.play({ fromS: 2 });
+    // Pause while play() is still awaiting stretch.schedule({ active: true }).
+    player.pause();
+    gate.resolve();
+    await pending;
+    expect(player.state.playing).toBe(false);
+    expect(stretch.schedules.at(-1)?.active).toBe(false);
+
+    // Non-finite gains are ignored rather than corrupting AudioParam.
+    const gainParam = ctx.gains[0]?.gain;
+    player.setGain(0.5);
+    expect(gainParam?.value).toBe(0.5);
+    player.setGain(Number.NaN);
+    player.setGain(Number.POSITIVE_INFINITY);
+    expect(gainParam?.value).toBe(0.5);
+
+    // Dispose during an in-flight play() also issues active: false and stays stopped.
+    const gate2 = Promise.withResolvers<void>();
+    gateNext = true;
+    stretch.schedule = async (c) => {
+      if (gateNext && c.active) {
+        gateNext = false;
+        await gate2.promise;
+      }
+      return origSchedule(c);
+    };
+    const pending2 = player.play({ fromS: 1 });
+    player.dispose();
+    gate2.resolve();
+    await pending2;
+    expect(player.state.playing).toBe(false);
+    expect(stretch.schedules.at(-1)?.active).toBe(false);
   });
 });
 
@@ -268,5 +375,35 @@ describe("Transcribe sources", () => {
     expect(src.state).toMatchObject({ kind: "audio", playing: true, fineTuneCents: -20, bars: null });
     expect(stretch.schedules.at(-1)?.semitones).toBeCloseTo(-0.2, 9);
     expect(seen).toContain(-20);
+  });
+
+  test("disposing a pattern source while play() is pending does not leak the polling interval", async () => {
+    const { player } = fakePlayer();
+    const gate = Promise.withResolvers<void>();
+    let polls = 0;
+    const origPos = player.position.bind(player);
+    player.position = () => {
+      polls++;
+      return origPos();
+    };
+    const origPlay = player.play.bind(player);
+    player.play = async () => {
+      await gate.promise;
+      await origPlay();
+    };
+    const src = await createPatternSource(player, {
+      code: 'mel: n("0")',
+      bars: 2,
+      cps: 0.5,
+      pollMs: 5,
+    });
+    const pending = src.play();
+    src.dispose();
+    gate.resolve();
+    await pending;
+    expect(src.state.playing).toBe(false);
+    expect(player.playing).toBe(false);
+    await new Promise((r) => setTimeout(r, 25));
+    expect(polls).toBe(0);
   });
 });

@@ -50,6 +50,16 @@ const name = (midi: number, key: KeySpec) => spellMidi(midi, key).name;
 
 // --- golden: resolutions ------------------------------------------------------------------------------
 
+test("a resolution onto the fifth does not call it home", () => {
+  const def = fam("fam.deg.resolve");
+  const all = stateAt(def, "U10.L03").open;
+  expect(trial(def, 4, "b6-5", all, 1).params.prompt).toBe("Sing le down to sol");
+  const open = all.filter((c) => c !== "ctx.solfege");
+  expect(trial(def, 4, "b6-5", open, 1).params.prompt).toBe("Sing ♭6 down to 5");
+  expect(trial(def, 4, "b3-2-1", open, 2).params.prompt).toBe("Sing ♭3 2 1 home");
+  expect(trial(def, 1, "7-1", open, 3).params.prompt).toBe("Sing 7 1 home");
+});
+
 describe("golden: the way home from every degree (FET: 2–4 fall, 5–7 rise, by step)", () => {
   const C: KeySpec = { tonic: "C", mode: "major" };
   const G: KeySpec = { tonic: "G", mode: "major" };
@@ -70,6 +80,13 @@ describe("golden: the way home from every degree (FET: 2–4 fall, 5–7 rise, b
     expect(path("4", G)).toEqual(["C5", "B4", "A4", "G4"]);
     expect(path("4", F)).toEqual(["Bb4", "A4", "G4", "F4"]);
     expect(path("7", F)).toEqual(["E5", "F5"]);
+  });
+  test("confusing 1 with 5 gives a way to sing the difference in either direction", () => {
+    const tips = fam("fam.deg.fet-major").confusionTips;
+    for (const pair of ["1|5", "5|1"]) {
+      expect(tips?.[pair]).toContain("1 2 3 4 5");
+      expect(tips?.[pair]).toContain("home");
+    }
   });
   test("the resolution a trial plays is the path, as Strudel plays it", async () => {
     const def = fam("fam.deg.fet-major");
@@ -150,6 +167,37 @@ describe("golden: trials state the notes they play", () => {
     expect(tonicDistractors({ rng: createRng(1) }, names, 0)[0]).toBe("G");
   });
 
+  test("Find home auditions every candidate near middle C, with the tonic low, middle or high", () => {
+    const def = fam("fam.deg.tonic");
+    const open = def.categories.map((c) => c.id);
+    for (const [level, category] of [
+      [1, "phrase-1"],
+      [2, "phrase-35"],
+      [3, "pop-loop"],
+      [4, "aeolian-loop"],
+      [5, "dorian-loop"],
+      [5, "mixolydian-loop"],
+    ] as const) {
+      const positions = [0, 0, 0];
+      for (let i = 0; i < 64; i++) {
+        const t = trial(def, level, category, open, i);
+        const cards = t.params.choiceAudio as { id: string; audio: string }[];
+        const midis = cards.map(({ id, audio }) => {
+          const midi = Number(/^note\((\d+)\)/.exec(audio)?.[1]);
+          expect(spellMidi(midi, t.params.key as KeySpec).pc).toBe(id);
+          expect(midi).toBeWithin(48, 73);
+          return midi;
+        });
+        expect(new Set(midis).size).toBe(3);
+        expect(Math.max(...midis) - Math.min(...midis)).toBeLessThan(12);
+        const tonic = midis[cards.findIndex((c) => c.id === t.expected.choice?.[0])] as number;
+        const rank = midis.filter((m) => m < tonic).length;
+        positions[rank] = (positions[rank] ?? 0) + 1;
+      }
+      for (const count of positions) expect(count).toBeGreaterThan(7);
+    }
+  });
+
   test("the circle: one step clockwise is a 5th up, inside the twelve keys of the course", () => {
     const def = fam("fam.key.circle");
     const { open } = stateAt(def, "U03.L07");
@@ -188,6 +236,53 @@ describe("dictation, echo and sight-singing material: short diatonic phrases", (
     }
   });
 
+  test("at level one, each button describes every rise and fall of the heard line", () => {
+    const def = fam("fam.mel.dictation");
+    const { open } = stateAt(def, "U03.L10");
+    const labels: Record<string, string> = { "+": "up", "-": "down", "+-": "arch", "-+": "valley" };
+    const shapes = new Set<string>();
+    for (let i = 0; i < 128; i++) {
+      const t = trial(def, 1, "contour", open, i);
+      const notes = t.events.filter((e) => e.track === "mel").map((e) => Number(e.midi));
+      const moves = notes.slice(1).map((x, j) => Math.sign(x - (notes[j] as number)));
+      expect(moves).not.toContain(0);
+      const turns = moves
+        .filter((m, j) => m !== moves[j - 1])
+        .map((m) => (m > 0 ? "+" : "-"))
+        .join("");
+      expect(t.expected.choice).toEqual([labels[turns] as string]);
+      shapes.add(turns);
+    }
+    expect(shapes.size).toBe(4);
+  });
+  test("four and six notes by step offer different shapes instead of one predictable descent", () => {
+    const def = fam("fam.mel.dictation");
+    const { open } = stateAt(def, "U03.L10");
+    for (const [level, category, max] of [
+      [2, "stepwise", 5],
+      [3, "sixths", 6],
+    ] as const) {
+      const shapes = new Set<string>();
+      for (let i = 0; i < 96; i++) {
+        const t = trial(def, level, category, open, i);
+        const ds = (t.expected.degrees ?? []).map(Number);
+        if (ds.length % 2) continue;
+        expect(ds.length).toBe(level === 2 ? 4 : 6);
+        expect(
+          ds.every((d, j) => d >= 1 && d <= max && (!j || Math.abs(d - (ds[j - 1] as number)) === 1)),
+        ).toBe(true);
+        expect([1, 3, 5]).toContain(ds.at(-1) as number);
+        expect(t.params.steps).toEqual(ds.map((x) => x - 1));
+        shapes.add(
+          ds
+            .slice(1)
+            .map((d, j) => (d > (ds[j] as number) ? "+" : "-"))
+            .join(""),
+        );
+      }
+      expect(shapes.size).toBeGreaterThanOrEqual(5);
+    }
+  });
   test("generated phrases: no ties, no dots, no pickup, nothing over a bar line; Strudel plays the events", async () => {
     for (const id of ["fam.mel.dictation", "fam.mel.echo", "fam.mel.sight"]) {
       const def = fam(id);

@@ -2,10 +2,10 @@
 
 import type { GradeResult } from "@oak/content-kit";
 import type { GradeRequest } from "@oak/grader";
-import { freshness as cardFreshness } from "@oak/srs";
 import type { OakConfig } from "../config.ts";
 import { ApiError } from "../errors.ts";
 import { CourseAdapter, nextSessionOf } from "../srs-wiring.ts";
+import { AdaptiveService } from "./adaptive.ts";
 import { AudioStore } from "./audio-store.ts";
 import { BackupService } from "./backup.ts";
 import { CanDoService } from "./cando.ts";
@@ -16,6 +16,7 @@ import { CheckHistoryService } from "./check-history.ts";
 import type { ServiceContext } from "./context.ts";
 import { CourseService } from "./course.ts";
 import { GatesService } from "./gates.ts";
+import { GoalsService } from "./goals.ts";
 import { GymService } from "./gym.ts";
 import { HabitsService } from "./habits.ts";
 import { LadderService } from "./ladder.ts";
@@ -26,6 +27,7 @@ import { MasteryService } from "./mastery.ts";
 import { OnboardingService } from "./onboarding.ts";
 import { OpsService } from "./ops.ts";
 import type { SrsPort } from "./ports.ts";
+import { RoutinesService } from "./routines.ts";
 import { ScrapsService } from "./scraps.ts";
 import { SessionsService } from "./sessions.ts";
 import { SideLessonsService } from "./side-lessons.ts";
@@ -40,6 +42,7 @@ import { VoiceService } from "./voice.ts";
 export interface Services {
   ctx: ServiceContext;
   gates: GatesService;
+  goals: GoalsService;
   unlocks: UnlocksService;
   mastery: MasteryService;
   cando: CanDoService;
@@ -79,6 +82,10 @@ export interface Services {
   catalogs: CatalogsService;
   /** Oak 2.0 W4 (PLAN F2): every rubric check of a capstone's drafts, oldest first. */
   checkHistory: CheckHistoryService;
+  /** Smarter Adaptive Learning: leech diagnostics, confusion pairs, and rehab transitions. */
+  adaptive: AdaptiveService;
+  /** Smarter Adaptive Learning: lifelong practice routines and weekly Studio prompts. */
+  routines: RoutinesService;
 }
 
 export interface ServiceOptions {
@@ -106,20 +113,12 @@ export function createServices(ctx: ServiceContext, opts: ServiceOptions): Servi
     if (ctx.content.capstoneMeta(id) !== null) return gates.capstoneReleased(id);
     return false;
   };
-  const freshness = (skillId: string): number => {
-    const input = mastery.inputOf(skillId);
-    if (input === null || input.cards.length === 0) return 1;
-    const total = input.cards.reduce((s, c) => s + c.weight, 0);
-    return (
-      input.cards.reduce((s, c) => s + c.weight * cardFreshness(c.retrievability, c.desiredRetention), 0) /
-      total
-    );
-  };
-  const cando = new CanDoService(ctx, { sourceDone, freshness });
+  const cando = new CanDoService(ctx, { sourceDone, mastery, srs: opts.srs });
   const capstoneSessions = new CapstoneSessionsService(ctx, { gates, mastery, streak });
   const sideLessons = new SideLessonsService(ctx, gates);
   const trackPlan = new TrackPlanService(ctx, { gates });
   const tracks = new TracksService(ctx, {
+    cando,
     plan: trackPlan,
     gates,
     sideLesson: () => {
@@ -147,6 +146,7 @@ export function createServices(ctx: ServiceContext, opts: ServiceOptions): Servi
     gates,
     unlocks,
     streak,
+    cando,
     course,
     voice,
     capstoneSessions,
@@ -195,7 +195,7 @@ export function createServices(ctx: ServiceContext, opts: ServiceOptions): Servi
     allowUnverifiedSongs: opts.config.dev === true,
   });
   const onboarding = new OnboardingService(ctx, course);
-  const ops = new OpsService(ctx, mastery);
+  const ops = new OpsService(ctx, mastery, opts.srs);
   const backup = new BackupService(
     ctx.repos.db,
     { backupsDir: opts.config.backupsDir, store },
@@ -211,6 +211,7 @@ export function createServices(ctx: ServiceContext, opts: ServiceOptions): Servi
   services = {
     ctx,
     gates,
+    goals: new GoalsService(ctx, library),
     unlocks,
     mastery,
     cando,
@@ -238,6 +239,8 @@ export function createServices(ctx: ServiceContext, opts: ServiceOptions): Servi
     habits: new HabitsService(ctx),
     catalogs: new CatalogsService(ctx),
     checkHistory: new CheckHistoryService(ctx),
+    adaptive: new AdaptiveService(ctx),
+    routines: new RoutinesService(ctx),
   };
   return services;
 }

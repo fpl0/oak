@@ -45,6 +45,8 @@ describe("status", () => {
     expect(status.backends.map((b) => [b.id, b.ok, b.active, b.reason, b.billing])).toEqual([
       ["anthropic-api", true, true, null, "api"],
       ["claude-cli", false, false, "unreachable", "plan"],
+      ["codex-cli", false, false, "not_installed", "external"],
+      ["agy-cli", false, false, "not_installed", "external"],
     ]);
     expect(status.usage.inputTokens).toBe(100);
     expect(status.usage.cacheHitRatio).toBeCloseTo(1000 / 1100);
@@ -182,9 +184,9 @@ describe("the panel timeline", () => {
           name: "propose_code",
           input: {
             kind: "example",
-            title: "A <b>climb</b>",
+            title: "A <0 1 2 3> climb",
             code: 'mel: n("0 1 2 3").scale("C4:major")',
-            explanation: "A different climb.",
+            explanation: "A <b>different</b> climb.",
             bars: 1,
           },
         },
@@ -227,10 +229,18 @@ describe("the panel timeline", () => {
     expect(JSON.stringify(user)).not.toContain(LEARNER_CODE);
     const kinds = tutor?.segments?.map((s) => s.type);
     expect(kinds).toEqual(["text", "token", "text", "token", "text", "reveal"]);
-    // Raw HTML never reaches the panel, in the text or in a card title.
+    // Raw HTML never reaches the panel, in the text or in a card explanation; card titles keep plain Strudel brackets.
     expect(JSON.stringify(view)).not.toContain("<img");
     expect(JSON.stringify(view)).not.toContain("<b>");
-    expect(tutor?.cards).toMatchObject([{ kind: "example", apply: "preview_only", applied: false }]);
+    expect(tutor?.cards).toMatchObject([
+      {
+        kind: "example",
+        title: "A <0 1 2 3> climb",
+        explanation: "A &lt;b>different&lt;/b> climb.",
+        apply: "preview_only",
+        applied: false,
+      },
+    ]);
     expect(view.entries.at(-1)).toMatchObject({ errorKind: "rate_limit", backend: "anthropic-api" });
     expect(view.notes.map((n) => n.text)).toEqual(["mixes up 4 and 6"]);
 

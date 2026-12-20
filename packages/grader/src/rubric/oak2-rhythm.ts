@@ -35,9 +35,16 @@ const strs = (p: Record<string, unknown>, k: string): string[] =>
 const nums = (p: Record<string, unknown>, k: string): number[] =>
   Array.isArray(p[k]) && p[k].every((x) => typeof x === "number" && Number.isFinite(x)) ? p[k] : [];
 const EPS = 1e-9;
+const ROLE_LABELS: Readonly<Record<string, string>> = {
+  "@melody": "the melody",
+  "@bass": "the bass",
+  "@drums": "the drums",
+  "@chords": "the chords",
+};
+const trackLabel = (ref: string): string => ROLE_LABELS[ref] ?? ref.replace(/^@/, "");
 const result = (ok: boolean, detail: string): CorrectionEval => ({ ok, detail });
 const missing = (ref: string): CorrectionEval =>
-  result(false, `Make ${ref} audible before checking this step`);
+  result(false, `Make ${trackLabel(ref)} audible before checking this step`);
 
 function heard(n: Normalized, ref = "*"): NEvent[] {
   const band = new Set(n.band.map((e) => e.id));
@@ -59,8 +66,10 @@ const kickBass =
   (deps: CorrectionDeps): CorrectionRule =>
   (n, ctx, p) => {
     const ref = str(p, "bass", "@bass");
-    const bass = heard(n, ref);
-    if (!bass.length) return missing(ref);
+    const part = ref === "@bass" ? "bass" : ref;
+    const bass = heard(n, ref).filter((e) => e.midi !== null && !e.drum);
+    if (!bass.length)
+      return result(false, `Play audible pitched notes on the ${part} line between the kicks`);
     const kicks = onsets(heard(n), { drum: "kick" });
     if (!kicks.length) return missing("the kick drum");
     let window: Rat;
@@ -72,20 +81,20 @@ const kickBass =
     }
     if (R.lt(window, rat(0))) return result(false, "Choose a positive gap between the kick and bass notes");
     if (grooveLock(kicks, onsets(bass), window).lock > 0)
-      return result(false, `Move ${ref} notes away from the kick hits so they take turns`);
+      return result(false, `Move ${part} notes away from the kick hits so they take turns`);
     if (p.onsetsOnly !== true && bass.some((e) => kicks.some((k) => R.lt(e.onset, k) && R.lt(k, endOf(e)))))
-      return result(false, `Shorten ${ref} notes so they finish before the next kick`);
+      return result(false, `Shorten ${part} notes so they finish before the next kick`);
     for (let i = 1; i < bass.length; i++) {
       const prev = bass[i - 1] as NEvent;
       const next = bass[i] as NEvent;
       if (R.eq(prev.onset, next.onset) || R.lt(next.onset, endOf(prev)))
-        return result(false, `Let each ${ref} note finish before another bass note starts`);
+        return result(false, `Let each ${part} note finish before another bass note starts`);
     }
     const bars = fullBars(n, ctx, deps);
     // Oak's call: `minBassPerBar` notes in every full bar, not on average (X14).
     const min = num(p, "minBassPerBar", 1);
     if (!bars.length || bars.some((b) => onsets(inBar(bass, b)).length < min))
-      return result(false, `Add more ${ref} notes between the kicks throughout the piece`);
+      return result(false, `Add more ${part} notes between the kicks throughout the piece`);
     return result(true, "The kick and bass take turns as one line");
   };
 
@@ -191,6 +200,7 @@ const STEP_RANGE = 0.2;
 
 const steppedControl: CorrectionRule = (n, _ctx, p) => {
   const ref = str(p, "track", "@melody");
+  const label = trackLabel(ref);
   const events = heard(n, ref);
   if (!events.length) return missing(ref);
   const control = str(p, "control", "lpf");
@@ -200,11 +210,11 @@ const steppedControl: CorrectionRule = (n, _ctx, p) => {
   for (const e of events) {
     const v = controlValue(e, key, n.cps);
     if (typeof v !== "number" || !Number.isFinite(v))
-      return result(false, `Set a number for ${control} on ${ref} notes`);
+      return result(false, `Set a number for ${control} on ${label} notes`);
     const onset = ratKey(e.onset);
     if (onset === lastOnset) {
       if (Math.abs(v - (values.at(-1) as number)) > EPS)
-        return result(false, `Give notes together on ${ref} the same ${control} value`);
+        return result(false, `Give notes together on ${label} the same ${control} value`);
     } else values.push(v);
     lastOnset = onset;
   }
@@ -217,9 +227,9 @@ const steppedControl: CorrectionRule = (n, _ctx, p) => {
   const distinct = new Set(runs.map((r) => r.value));
   const range = Math.max(...values) - Math.min(...values);
   if (distinct.size < num(p, "minSteps", 3) || range <= EPS)
-    return result(false, `Give ${control} on ${ref} more different held values`);
+    return result(false, `Give ${control} on ${label} more different held values`);
   if (runs.some((r) => r.count < 2))
-    return result(false, `Hold each ${control} value on ${ref} for several notes before changing it`);
+    return result(false, `Hold each ${control} value on ${label} for several notes before changing it`);
   // A clear jump (Oak's call): for a frequency (cutoff, high-pass, band) at least a third of an octave, as the ear hears
   // pitch; for any other control at least a fifth of the range the values span (X14, A1.L06 S8).
   const freq = FREQUENCY_KEYS.has(key);
@@ -228,8 +238,8 @@ const steppedControl: CorrectionRule = (n, _ctx, p) => {
       ? Math.abs(Math.log2(b / a)) + EPS >= STEP_OCTAVES
       : Math.abs(b - a) + EPS >= range * STEP_RANGE;
   if (runs.some((r, i) => i > 0 && !clear(runs[i - 1]?.value ?? r.value, r.value)))
-    return result(false, `Make clearer jumps between the held ${control} values on ${ref}`);
-  return result(true, `${control} holds steady on ${ref} then jumps to a new value`);
+    return result(false, `Make clearer jumps between the held ${control} values on ${label}`);
+  return result(true, `${control} holds steady on ${label} then jumps to a new value`);
 };
 
 const CHANCE = new Set([
@@ -330,9 +340,15 @@ const depthLayers =
     });
     for (let i = 1; i < views.length; i++) {
       if ((views[i]?.repeat ?? 0) < 0.75)
-        return result(false, `Keep ${refs[i]} mostly repeating so it stays behind the lead`);
+        return result(
+          false,
+          `Keep ${trackLabel(refs[i] as string)} mostly repeating so it stays behind the lead`,
+        );
       if ((views[0]?.distinct ?? 0) <= (views[i]?.distinct ?? 0))
-        return result(false, `Vary ${front} more than ${refs[i]} so the lead stays in front`);
+        return result(
+          false,
+          `Vary ${trackLabel(front)} more than ${trackLabel(refs[i] as string)} so the lead stays in front`,
+        );
     }
     const stepsForward = views.slice(1).some(({ rows }) => {
       const gains = rows.map((row) => row.reduce((sum, e) => sum + e.gain, 0));
@@ -407,20 +423,24 @@ const linearDrums =
         start += g;
         return at;
       });
-      const matches = rows.filter((row, i) => {
-        const peak = Math.max(...row.map((e) => e.gain));
-        const low = Math.min(...row.map((e) => e.gain));
-        return starts.every((at) => {
+      const matches = rows.filter((row, i) =>
+        starts.every((at) => {
           const index = row.findIndex((e) => R.eq(R.frac(e.onset), at));
           const hit = row[index];
           if (!hit) return false;
           // At the first beat compare with the preceding bar, or the loop's tail at the start of the piece.
           const prev = row[index - 1] ?? rows[(i + rows.length - 1) % rows.length]?.at(-1);
+          if (prev !== undefined && prev.drum !== hit.drum) return true;
+          const same = row.filter((e) => e.drum === hit.drum);
+          const drumPeak = Math.max(...same.map((e) => e.gain));
+          const drumLow = Math.min(...same.map((e) => e.gain));
           return (
-            (prev !== undefined && prev.drum !== hit.drum) || (peak > low + EPS && hit.gain >= peak - EPS)
+            drumPeak > drumLow + EPS &&
+            hit.gain >= drumPeak - EPS &&
+            (prev === undefined || hit.gain >= prev.gain * 1.15 - EPS)
           );
-        });
-      }).length;
+        }),
+      ).length;
       if (matches / bars.length < 0.75)
         return result(false, "Mark each group start with a change of drum or a louder hit in most bars");
     }

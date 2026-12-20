@@ -1,5 +1,5 @@
 // U07.L09 Reading Lead Sheets. A lead sheet is a song on one page: the tune on a staff and the chord symbols
-// above it. The learner plays the tune from it, sings it, and writes its chords from the symbols, pickup and
+// above it. The learner plays a tune, sings a fresh one, and writes chords from the symbols, pickup and
 // all. What the learner has: degrees in `n` and notes below home (U03), stacked triads and `chord()` with
 // `.voicing()` (U05.L01, U05.L08), chord symbols (U05.L04), 3/4 (U01.L08), pickups in code (U07.L08). Not yet:
 // dotted notes and ties (U13), so the tune's long notes are half notes and its last note a half note and a
@@ -37,22 +37,34 @@ const ladder = (nudge: string, pointer: string, partial: string): HintLadder => 
 
 /** Amazing Grace, phrase 1: the pickup bar, then seven bars. */
 const GRACE = "<[~ ~ -3] [0@2 [2 0]] [2@2 1] [0@2 -2] [-3@2 -3] [0@2 [2 0]] [2@2 1] [4@2 ~]>";
-/** I I IV I I I V, resting in the pickup bar. */
-const GRACE_CHORDS = "<~ [0,2,4] [0,2,4] [3,5,7] [0,2,4] [0,2,4] [0,2,4] [4,6,8]>";
+/** I I IV I I I V under the tune (Bb in first inversion keeps the bass clean and the top note under the melody), resting in the pickup bar. */
+const GRACE_CHORDS = "<~ [-7,-3,2] [-7,-3,2] [-2,0,3] [-7,-3,2] [-7,-3,2] [-7,-3,2] [-3,-1,1]>";
+const GRACE_CHART = [
+  { bar: 1, beat: 1, symbol: "F" },
+  { bar: 2, beat: 1, symbol: "F" },
+  { bar: 3, beat: 1, symbol: "Bb" },
+  { bar: 4, beat: 1, symbol: "F" },
+  { bar: 5, beat: 1, symbol: "F" },
+  { bar: 6, beat: 1, symbol: "F" },
+  { bar: 7, beat: 1, symbol: "C" },
+];
 const HOOK = code(chords(GRACE_CHORDS), mel(GRACE));
 
 /** The first half of phrase 1: the pickup and bars 1–4 (5 | 1 . 3 1 | 3 . 2 | 1 . 6 | 5 . 5). */
 const HALF = "<[~ ~ -3] [0@2 [2 0]] [2@2 1] [0@2 -2] [-3@2 -3]>";
-/** F F Bb F under it. */
-const HALF_CHORDS = "<~ [0,2,4] [0,2,4] [3,5,7] [0,2,4]>";
+/** F F Bb F under it (Bb in first inversion keeps the top note under the tune; bar 4 F drops below C4). */
+const HALF_CHORDS = "<~ [0,2,4] [0,2,4] [-2,0,3] [-7,-3,2]>";
 const PAGE = code(chords(HALF_CHORDS), mel(HALF));
+/** An original line over the same chart. Keep the pickup and rhythm familiar for a first read. */
+const SIGHT = code(chords(HALF_CHORDS), mel("<[~ ~ 2] [0@2 [1 2]] [0@2 -1] [-2@2 0] [2@2 0]>"));
 
 /** S3: the starter holds a home note on each beat 1, so the bars are there and the pickup bar is empty. */
 const S3_PLACEHOLDER = "<[~ ~ ~] [0 ~ ~] [0 ~ ~] [0 ~ ~] [0 ~ ~]>";
 const s3 = (pattern: string) => code(mel(pattern));
 
 /** S5: the tune is given; the learner writes the chords line from the symbols. */
-const S5_CHORDS_STARTER = `chords: n("<~ ~ ~ ~ ~>").scale("F3:major").s("piano").gain(.6)`;
+const S5_CHORDS_BODY = `n("<~ ~ ~ ~ ~>").scale("F3:major").s("piano").gain(.6)`;
+const S5_CHORDS_STARTER = `chords: ${S5_CHORDS_BODY}`;
 const s5 = (chordLine: string) => code(chordLine, mel(HALF));
 const S5_REFERENCE = s5(chords(HALF_CHORDS));
 /** The chart the lead sheet prints over bars 1–4 (bar 0 is the pickup bar). */
@@ -68,7 +80,7 @@ const S5_CHART = [
  * its beat 1, then F#: both chord notes.
  */
 const READ_MEL = "<[~ ~ -3] [0@2 2] [3@2 2] [1@2 -1] [0@2 ~]>";
-const READ_CHORDS = "<~ [0,2,4] [3,5,7] [4,6,8] [0,2,4]>";
+const READ_CHORDS = "<~ [0,2,4] [3,5,7] [-3,-1,1] [0,2,4]>";
 const READ = code(chords(READ_CHORDS, "G3:major"), `mel: n("${READ_MEL}").scale("G4:major").s("piano")`);
 const G_MAJOR = { tonic: "G", mode: "major" } as const;
 
@@ -78,26 +90,26 @@ const G_MAJOR = { tonic: "G", mode: "major" } as const;
  */
 const MAKE_TUNE = "<[0@2 2] [4@2 2] [3@2 1] [0@2 ~]>";
 const MAKE_STARTER = code(mel(MAKE_TUNE));
-const MAKE_MINIMAL = code(chords("<[0,2,4] [0,2,4] [3,5,7] [0,2,4]>"), mel(MAKE_TUNE));
+const MAKE_MINIMAL = code(chords("<[0,2,4] [0,2,4] [-2,0,3] [0,2,4]>"), mel(MAKE_TUNE));
 /**
  * Beyond the brief: a pickup into an eight-bar tune, chords by symbol on beat 1 of every bar, room. The
  * chords rest in the pickup bar: F F Bb F | F C C F under 5 | 1 . 3 | 5 . 3 | 4 . 2 | 1 . . | 3 . 5 | 6 . 5 |
  * 2 . 7 | 1.
  */
 const MAKE_BEYOND = code(
-  `chords: chord("<~ F F Bb F F C C F>").voicing().s("piano").gain(.5)`,
+  `chords: chord("<~ F F Bb F F C C F>").anchor("e4").voicing().s("piano").gain(.5)`,
   `mel: n("<[~ ~ -3] [0@2 2] [4@2 2] [3@2 1] [0@2 ~] [2@2 4] [5@2 4] [1@2 -1] [0@2 ~]>").scale("F4:major").s("piano").room(.3)`,
 );
 
 /** The Band's drums only: its bass and chords would play over the pickup and fight the learner's chords. */
-const BAND = { band: "band.waltz-vamp", tracks: ["drums"] } as const;
+const BAND = { band: "band.waltz-vamp", tracks: ["drums"], feel: "straight" } as const;
 const LEAD = { roll: false, staff: "lead", keyboard: false } as const;
 /** One beat before the first full bar. */
 const PICKUP = { units: [1, 1] } as const;
 
 export default defineLesson({
   id: "U07.L09",
-  version: 3,
+  version: 8,
   title: "Reading Lead Sheets",
   objective:
     "I can play a song from a lead sheet: the tune from the staff, the chords from the symbols above it, pickup and all.",
@@ -117,7 +129,7 @@ export default defineLesson({
       minutes: 0.5,
       ui: {
         panels: LEAD,
-        leadSheet: { melody: "mel", chords: "chords", title: "Amazing Grace" },
+        leadSheet: { melody: "mel", chords: { chart: GRACE_CHART }, title: "Amazing Grace" },
         band: BAND,
       },
       example: { id: "hook", code: HOOK, bars: 8 },
@@ -148,7 +160,7 @@ export default defineLesson({
       minutes: 1,
       ui: {
         panels: LEAD,
-        leadSheet: { melody: "mel", chords: "chords", title: "Amazing Grace" },
+        leadSheet: { melody: "mel", chords: { chart: GRACE_CHART }, title: "Amazing Grace" },
         band: BAND,
       },
       example: { id: "read-the-page", code: HOOK, bars: 8 },
@@ -209,13 +221,13 @@ export default defineLesson({
     {
       id: "S3",
       kind: "modify",
-      title: "Play from the page",
+      title: "Read a familiar tune",
       minutes: 1.5,
       graded: true,
       // U07's "Play from the page" (AUTHORING §4): the target is shown only as a lead sheet, no code and no roll.
       ui: {
         panels: LEAD,
-        leadSheet: { melody: "mel", chords: "chords", title: "Amazing Grace" },
+        leadSheet: { melody: "mel", chords: { chart: S5_CHART }, title: "Amazing Grace" },
         band: BAND,
       },
       example: { id: "the-page", code: PAGE, bars: 5 },
@@ -225,7 +237,7 @@ export default defineLesson({
         version: 1,
         role: "check",
         prompt:
-          "Write the tune on the page in `n`, in F major: the pickup in bar 0, then bars 1 to 4. The starter holds a placeholder home note on each beat 1; replace each bar with the notes the page shows. Done when every note matches the page in pitch, beat and length.",
+          "Read the opening of Amazing Grace in F major. Write it in `n`, starting with the pickup in bar 0. Replace each placeholder home note in bars 1 to 4. Match each note’s pitch, beat and length.",
         skills: [
           { skill: "N07", w: 0.7 },
           { skill: "M10", w: 0.3 },
@@ -284,13 +296,13 @@ export default defineLesson({
     {
       id: "S4",
       kind: "sing",
-      title: "Sing from the page",
+      title: "Sing a new tune from the page",
       minutes: 1.25,
-      ui: { panels: LEAD, leadSheet: { melody: "mel", chords: "chords", title: "Amazing Grace" } },
+      ui: { panels: LEAD, leadSheet: { melody: "mel", chords: { chart: S5_CHART }, title: "A new waltz" } },
       exercise: {
         kind: "sing",
         id: "sing-from-the-page",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
           "Sing the five bars on the page on syllables, ten notes, starting with the pickup. A chord sets home and one bar counts you in, in 3. Keep counting, and come in on count 3 of the pickup bar. Oak plays the tune after you.",
@@ -304,7 +316,7 @@ export default defineLesson({
             text: "Hum do, the chord's home note. Is the pickup above it or below?",
           },
           {
-            text: "The pickup is sol below do, on count 3 of the short pickup bar. Then do, held for two counts.",
+            text: "Sing do, re, mi from the home note. Start on mi on count 3 of the pickup bar, then drop to do for two counts.",
           },
           { text: "Hear the five bars once, slower, then sing them from the page.", replay: { rate: 0.75 } },
           "auto",
@@ -313,7 +325,7 @@ export default defineLesson({
         fallback: "skip",
         // Sight-singing: the tune is shown as a lead sheet and only the cue plays first; Oak plays it after.
         mode: "sight",
-        stimulus: { src: "code", code: PAGE, bars: 5, showCode: false, showLeadSheet: true },
+        stimulus: { src: "code", code: SIGHT, bars: 5, showCode: false, showLeadSheet: true },
         cue: { context: "tonic-chord", countInBars: 1, click: false, replays: -1 },
         target: { from: "stimulus", track: "mel" },
         labels: "syllables",
@@ -344,14 +356,14 @@ export default defineLesson({
           "Fill in the `chords` line from the chord symbols above the staff: one chord for each of bars 1 to 4, and a rest, `~`, in the pickup bar. Stack each chord in `n`, or name it with `chord()` and `.voicing()`. Done when every bar plays the chord its symbol names.",
         skills: [{ skill: "N07", w: 1 }],
         pickup: PICKUP,
-        code: { starter: s5(`⟪${S5_CHORDS_STARTER}⟫`) },
+        code: { starter: s5(`chords: ⟪${S5_CHORDS_BODY}⟫`) },
         reference: { solutions: [S5_REFERENCE], bars: 5 },
         matcher: { m: "pcset", perOnset: true, bass: false, tracks: ["chords"] },
         constraints: [{ c: "edit-only-regions", feedback: "code.edit-outside" }],
         target: { audible: true, showRoll: false },
         feedbackText: {
           "harmony.pcset":
-            "{bar}: your chord has {got}; the page asks for {exp}. Read the symbol above that bar, and keep the pickup bar empty.",
+            "Bar {bar}: your chord has {got}, which does not match the page. Read the symbol above that bar, and keep the pickup bar empty.",
         },
         hints: ladder(
           "How many chords does the page ask for, and what happens in the short bar before bar 1?",
@@ -362,7 +374,9 @@ export default defineLesson({
           { name: "reference", response: { code: S5_REFERENCE }, expect: "pass" },
           {
             name: "by symbol, with chord() and voicing()",
-            response: { code: s5(`chords: chord("<~ F F Bb F>").voicing().s("piano").gain(.6)`) },
+            response: {
+              code: s5(`chords: chord("<~ F F Bb F>").anchor("e4").voicing().s("piano").gain(.6)`),
+            },
             expect: "pass",
           },
           {
@@ -513,14 +527,14 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "your-own-page",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
           "Add a `chords:` line under this waltz tune, one chord a bar, so the page shows chord names. For each bar, pick a chord that holds the tune's note on beat 1. Then rework or extend the tune, to four to eight bars. Done when the page shows both notes and chord names.",
         skills: [{ skill: "N07", w: 1 }],
-        // The rules' own details name tracks and onsets; the label says it in words.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{label} · {detail}" },
         code: { starter: MAKE_STARTER },
+        // Four to eight full bars. An optional pickup occupies one extra cycle before bar 1.
         bars: [4, 9],
         saveAs: "sketch",
         rubric: [
@@ -570,6 +584,25 @@ export default defineLesson({
             name: "beyond the brief: a pickup, eight bars, chords by symbol",
             response: { code: MAKE_BEYOND },
             expect: "pass",
+          },
+          {
+            name: "hand-voiced triads with the third at the bottom of the first chord",
+            response: {
+              code: `${MAKE_STARTER}\nchords: note("<[a3,c4,f4] [f3,a3,c4] [bb3,d4,f4] [f3,a3,c4]>").s("piano")`,
+            },
+            expect: "pass",
+          },
+          {
+            name: "a kick on the chord line",
+            response: { code: `${MAKE_STARTER}\nchords: s("bd*3")` },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "a single note on the chord line",
+            response: { code: `${MAKE_STARTER}\nchords: note("f4")` },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
           },
           {
             name: "a second tune instead of chords",

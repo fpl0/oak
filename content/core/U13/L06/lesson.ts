@@ -12,16 +12,13 @@
 // onset (`events` with `sound: "drum-role"`, which the by-ear rule reads as `exact`) and by the rhythm matcher on
 // a thirty-second's give. S5 declares `swing`, so onsets are compared on the straight grid and a straight answer
 // matches them; the measured `swing` rule on the hats (U11.L07's ratio window) and `swung-offbeats` on the kick
-// (its hits on an "and" sit late, long–short) are what make it fail. S6 is twelve
-// steps of one bar, kick and snare, on the grid: an `identify` with the grid's cells as the answer (a `dictation`
-// answered on a grid has no grading path yet; see the result's apiNotes). The Make's one required rule is
+// (its hits on an "and" sit late, long–short) are what make it fail. S6 uses one 12/8 drum bar heard
+// twice over changing chords, with kick and snare placed on the two-row grid. The Make's one required rule is
 // `syncopation` on the kick in bars 3–4, the learner's answer: at least two kicks that start between the beats
 // with no kick on the beat after them (a kick on the "and" of 4 followed by one on 1 does not count), as the
 // brief and the label say.
 //
-// Meter: S6's bar is the twelve eighths of a 12/8 bar, written here as eighth-note triplets in 4/4 on a
-// twelve-step grid (the spec's fallback while `meter.compound` is planned): it sounds the same, and the prose
-// says both names.
+// Meter: S6 switches to 12/8. The tempo stays at four beats per cycle, now dotted quarters.
 //
 // Band: none (`band: false`), as in all of U13: the drums are the learner's own lines, and a Band's would double
 // them or swing against them.
@@ -65,9 +62,9 @@ const TWELVE = hook(HITS_12, hats("hh*12"));
 // --- S2, how the beat divides: three new grooves -----------------------------------------------------------
 
 const DIVISION_OPTIONS: readonly Choice[] = [
-  { id: "even", label: "Even: two to the beat" },
-  { id: "swung", label: "Swung: two to the beat, long–short" },
-  { id: "three", label: "Three to the beat" },
+  { id: "even", label: "Two even hats per beat" },
+  { id: "swung", label: "Two swung hats per beat" },
+  { id: "three", label: "Three even hats per beat" },
 ];
 type Division = "even" | "swung" | "three";
 const divisionHints = (): HintLadder =>
@@ -130,12 +127,8 @@ const EAR_EVEN = code(
   hats(),
   'chords: chord("<Em7 A7>").voicing().s("rhodes").gain(.6)',
 );
-const SWUNG_TEXT =
-  "Swung. Each beat held two hats, the second one late: long, then short. Three to the beat would put a third hat in between.";
-const THREE_TEXT =
-  "Three to the beat: three even hats in every beat. Swing has only two, the second one late, so it never fills the middle of the three.";
-const EVEN_TEXT =
-  "Even: two hats a beat, exactly halfway apart. The kick's hits between the beats do not change the feel.";
+const DIVISION_WRONG =
+  "Not this one. Find the beat with the snare, then count the hats inside one beat: two even hits, two uneven long–short hits, or three even hits?";
 
 // --- S4, by ear, straight: the kick of a funk groove ----------------------------------------------------------
 
@@ -168,7 +161,7 @@ const KICK_SHUFFLE = "<[bd ~ ~ bd bd ~ ~ ~] [bd ~ ~ ~ ~ bd ~ bd]>";
 const SHUFFLE_CHORDS = 'chords: chord("<C7 F7>").voicing().s("organ").gain(.5)';
 const shuffle = (kickLine: string, hatsLine: string) => code(kickLine, SNARE, hatsLine, SHUFFLE_CHORDS);
 const SHUFFLE_SOURCE = shuffle(`kick: s("${KICK_SHUFFLE}")${SWING}`, hats("hh*8", SWING));
-const SHUFFLE_STARTER = shuffle(`kick: s("⟪${EMPTY_BARS}⟫")`, hats());
+const SHUFFLE_STARTER = shuffle(`kick: s("⟪${EMPTY_BARS}⟫")⟪⟫`, hats(undefined, "⟪⟫"));
 const SWUNG = { subdivision: 8, amount: 1 / 3 } as const;
 
 // --- S6, in three: one bar on a twelve-step grid ------------------------------------------------------------
@@ -202,7 +195,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "U13.L06",
-  version: 4,
+  version: 8,
   title: "Rhythm Dictation II",
   objective:
     "I can write down a syncopated, swung or three-to-the-beat rhythm by ear: beat, division, then the hits.",
@@ -225,13 +218,15 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "one-rhythm-three-feels",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "One two-bar groove, three times, the kick and the bass on the same hits. Listen to the hats: one version walks, one shuffles, one rolls. Count the hats in each beat to tell which loop is which.",
+          "Keep one beat with your hand. For each loop, count the hats per beat and listen to the spaces between them. Can you hear the difference even when the count stays the same?",
         skills: [{ skill: "E14", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Speak one beat of hats from each loop. Check the spacing of the second hat, then compare the kick’s in-between hits.",
         items: [
           { code: STRAIGHT, caption: "Loop 1: count the hats in each beat.", bars: 2 },
           { code: SWUNG_HOOK, caption: "Loop 2: the same hits. Are the hats still even?", bars: 2 },
@@ -261,9 +256,9 @@ export default defineLesson({
         srs: [{ family: "fam.rhy.swing", mode: "review-if-due" }],
         tests: [],
         parts: [
-          divisionPart("groove-one", "Groove 1, on the organ.", EAR_SWUNG, "swung", SWUNG_TEXT),
-          divisionPart("groove-two", "Groove 2, on the Rhodes.", EAR_THREE, "three", THREE_TEXT),
-          divisionPart("groove-three", "Groove 3, on the Rhodes.", EAR_EVEN, "even", EVEN_TEXT),
+          divisionPart("groove-one", "Groove 1, on the organ.", EAR_SWUNG, "swung", DIVISION_WRONG),
+          divisionPart("groove-two", "Groove 2, on the Rhodes.", EAR_THREE, "three", DIVISION_WRONG),
+          divisionPart("groove-three", "Groove 3, on the Rhodes.", EAR_EVEN, "even", DIVISION_WRONG),
         ],
       },
     },
@@ -487,16 +482,17 @@ export default defineLesson({
       exercise: {
         kind: "identify",
         id: "twelve-to-the-bar",
-        version: 1,
+        version: 2,
         role: "check",
+        meter: "12/8",
         prompt:
-          "One bar with every beat split in three: twelve steps, one group of three per beat. Mark every kick and every snare hit on the grid, in its own row. Leave the hats out: they play all twelve steps.",
+          "Hear one 12/8 drum bar twice. The chords change the second time. Count four groups of three with the hats. Mark the kick on one row and the snare on the other.",
         skills: [
           { skill: "E14", w: 0.7 },
           { skill: "R12", w: 0.3 },
         ],
         hints: [
-          { text: "Count “1 trip let 2 trip let” with the hats. Where does the snare fall?" },
+          { text: "Count “1 la li 2 la li” with the hats. Where does the snare fall?" },
           {
             text: "Each beat is one group of three steps: beat 2 starts the second group, beat 4 the fourth. Then find which of each three the kicks take.",
           },
@@ -512,7 +508,7 @@ export default defineLesson({
         correct: { choice: GRID_CELLS },
         feedbackText: {
           "id.wrong":
-            "Not yet. Count the grid in threes, “1 trip let 2 trip let 3 trip let 4 trip let”: the snare starts the second and fourth groups, and the kicks take the first and third step of two groups.",
+            "Count “1 la li 2 la li 3 la li 4 la li”. Tap the snare on the start of groups two and four. Listen for a pair of kicks inside each of the other groups.",
         },
         srs: [{ family: "fam.rhy.meter", mode: "review-if-due" }],
         tests: [
@@ -594,10 +590,6 @@ export default defineLesson({
             max: 8,
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: {
-          "rubric.unmet": "{label}: not yet. Check your lines against the item, then run it again.",
-        },
         hints: ladder(
           "Only bars 3 and 4 of the kick change: two of their kicks should move off the beat. Where do those kicks land now?",
           "The `kick:` line has four bars inside `< >`: the last two are the answer. Move some of their hits to the “&” slots, and give the bass the same slots.",

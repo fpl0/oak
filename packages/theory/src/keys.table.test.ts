@@ -150,6 +150,35 @@ describe("intervalInKey: the classroom facts", () => {
       direction: "down",
     });
     expect(intervalInKey("1", "b3", C)).toMatchObject({ name: "m3", low: "C4", high: "Eb4" });
+    // Same-letter chromatic alterations stay within the octave instead of jumping to A8 or flipping direction.
+    expect(intervalInKey("b3", "3", C)).toMatchObject({
+      name: "A1",
+      semitones: 1,
+      direction: "up",
+      low: "Eb4",
+      high: "E4",
+    });
+    expect(intervalInKey("b3", "3", C, { direction: "down" })).toMatchObject({
+      name: "d8",
+      semitones: 11,
+      direction: "down",
+      low: "E3",
+      high: "Eb4",
+    });
+    expect(intervalInKey("3", "b3", C, { direction: "down" })).toMatchObject({
+      name: "A1",
+      semitones: 1,
+      direction: "down",
+      low: "Eb4",
+      high: "E4",
+    });
+    expect(intervalInKey("3", "b3", C)).toMatchObject({
+      name: "d8",
+      semitones: 11,
+      direction: "up",
+      low: "E4",
+      high: "Eb5",
+    });
   });
   test("bad input throws", () => {
     expect(() => intervalInKey("9x", "1", keyFromFifths(0))).toThrow(RangeError);

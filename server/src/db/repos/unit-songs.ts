@@ -299,11 +299,13 @@ export class UnitSongsRepo {
     );
     return r === null ? null : { unitId: r.unit_id, releaseId: r.id };
   }
-  setVersionRelease(trackId: string, version: number, releaseId: number): void {
+  /** A unit song credits the whole mix, even though its album row points to just the last sketch. */
+  setVersionRelease(trackId: string, version: number, releaseId: number, tutorAssisted: boolean): void {
     run(
       this.db,
-      "UPDATE album_track_versions SET song_release_id = ? WHERE track_id = ? AND version = ?",
+      "UPDATE album_track_versions SET song_release_id = ?, tutor_assisted = ? WHERE track_id = ? AND version = ?",
       releaseId,
+      int(tutorAssisted),
       trackId,
       version,
     );

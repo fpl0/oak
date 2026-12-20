@@ -126,6 +126,7 @@ export function toLearnerProfile(p: Profile): LearnerProfile {
   return {
     rangeLow: low,
     rangeHigh: high,
+    hasMeasuredRange: p.vocalLowMidi !== null && p.vocalHighMidi !== null,
     comfLow: p.comfortLowMidi ?? low + 2,
     comfHigh: p.comfortHighMidi ?? high - 2,
     tapLatencyMs: p.tapLatencyMs ?? 0,
@@ -555,6 +556,7 @@ export type FamilyState = z.infer<typeof FamilyStateSchema>;
 export const WARMUP_ITEM_KINDS = [
   "anchor",
   "repair",
+  "rehab",
   "family-set",
   "composite-set",
   "concept-set",
@@ -576,6 +578,8 @@ export const WarmupItemSchema = z.object({
   mic: z.boolean(),
   /** Whether this set is rated (an anchor set is evidence only). */
   rated: z.boolean(),
+  /** Optional A/B contrast pair when `kind === "rehab"`. */
+  rehabPair: z.tuple([z.string(), z.string()]).nullable().optional(),
 });
 export type WarmupItem = z.infer<typeof WarmupItemSchema>;
 export const DueBatchSchema = z.object({
@@ -598,11 +602,23 @@ export const IdempotencyKeySchema = z
   .string()
   .regex(/^[A-Za-z0-9_-]{8,64}$/, "an idempotency key is 8 to 64 characters of [A-Za-z0-9_-]");
 
+export const QuickRecallSchema = z.object({
+  cards: z.array(z.object({ cardId: z.string(), reviewId: z.number().int().positive() })),
+});
+export type QuickRecall = z.infer<typeof QuickRecallSchema>;
+
 export const SrsReviewRequestSchema = z.strictObject({
   /** Wave 3: see `IdempotencyKeySchema`. Optional on the wire; the app always sends one. */
   idempotencyKey: IdempotencyKeySchema.optional(),
   cardId: z.string(),
   drillSessionId: z.string().nullable(),
+  /** Only lesson warm-up cards and their short learning steps belong to a lesson session. */
+  factSession: z
+    .strictObject({
+      id: z.string().min(1),
+      recallOf: z.number().int().positive().optional(),
+    })
+    .optional(),
   /** Fact cards: one answer. Families: the set's summary (the server recomputes it from the stored trials). */
   outcome: z.strictObject({
     meanCredit: z.number().min(0).max(1),
@@ -615,6 +631,10 @@ export const SrsReviewRequestSchema = z.strictObject({
   }),
 });
 export type SrsReviewRequest = z.infer<typeof SrsReviewRequestSchema>;
+export const LEECH_STATUSES = ["open", "in_rehab", "resolved", "shelved"] as const;
+export const LeechStatusSchema = z.enum(LEECH_STATUSES);
+export type LeechStatus = z.infer<typeof LeechStatusSchema>;
+
 export const SrsReviewResultSchema = z.object({
   cardId: z.string(),
   /** `null`: a disputed attempt or a mic-less skip produces no rating. */
@@ -626,6 +646,10 @@ export const SrsReviewResultSchema = z.object({
   /** Level change caused by this set, if any. */
   levelChange: z.enum(["promoted", "demoted"]).nullable(),
   graduated: z.boolean(),
+  /** Adaptive learning: true when this review triggered leech throttling. */
+  leechTriggered: z.boolean().optional(),
+  /** Current leech rehab state for this card, if any. */
+  leechStatus: LeechStatusSchema.nullable().optional(),
 });
 export type SrsReviewResult = z.infer<typeof SrsReviewResultSchema>;
 
@@ -647,6 +671,10 @@ export const DrillSessionCreateSchema = z.strictObject({
   familyIds: z.array(familyId).min(1),
   /** The warm-up item this set fulfils, if any. */
   warmupItemId: z.string().nullable(),
+  /** Launch a 6-trial A/B contrast rehab micro-set (stored under `purpose = 'repair'`, `setId` prefix `"rehab:"`). */
+  rehab: z.boolean().optional(),
+  /** Optional A/B category pair for a rehab contrast micro-set. */
+  rehabPair: z.tuple([z.string(), z.string()]).nullable().optional(),
 });
 export const DrillSessionSchema = z.object({
   id: z.string(),
@@ -659,11 +687,13 @@ export const DrillSessionSchema = z.object({
   levels: z.record(z.string(), z.number().int()),
   /** Categories the generator may sample, per family. */
   openCategories: z.record(z.string(), z.array(z.string())),
-  /** Category to favour, per family (lowest recent accuracy). */
+  /** Category to favour (lowest recent accuracy), or `repair/<skillId>` for a skill-specific repair set. */
   focus: z.record(z.string(), z.string().nullable()),
   trialsPlanned: z.number().int(),
   startedAt: Instant,
   finishedAt: Instant.nullable(),
+  /** Optional A/B contrast pair when `setId` starts with `"rehab:"`. */
+  rehabPair: z.tuple([z.string(), z.string()]).nullable().optional(),
 });
 export type DrillSession = z.infer<typeof DrillSessionSchema>;
 /** One sung note's summary (never audio): what `@oak/pitch` `gradeSung` measured. */
@@ -972,8 +1002,32 @@ export const AlbumTakeSchema = z.object({
   durationS: z.number().nullable(),
   bytes: z.number().int().nonnegative(),
   recordedAt: Instant,
+  /** The take is in the history, but this library has no complete audio file for it. */
+  missing: z.literal(true).optional(),
 });
 export type AlbumTake = z.infer<typeof AlbumTakeSchema>;
+
+export const CheckpointPerSkillSchema = z.object({
+  skillId,
+  role: z.enum(["gating", "level-setting"]),
+  mean: z.number(),
+  items: z.number().int(),
+  /** Marks earned jointly across two or more skills. */
+  shared: z.number().int().positive().optional(),
+  ok: z.boolean(),
+});
+export type CheckpointPerSkill = z.infer<typeof CheckpointPerSkillSchema>;
+
+export const CheckpointLastAttemptSchema = z.object({
+  attemptNo: z.number().int().positive(),
+  finishedAt: Instant,
+  score: z.number(),
+  passed: z.boolean(),
+  softPass: z.boolean(),
+  perSkill: z.array(CheckpointPerSkillSchema),
+  makeSketchId: z.string().nullable(),
+});
+export type CheckpointLastAttempt = z.infer<typeof CheckpointLastAttemptSchema>;
 
 export const CheckpointStatusSchema = z.object({
   cpId: checkpointId,
@@ -984,6 +1038,8 @@ export const CheckpointStatusSchema = z.object({
   softPassAvailable: z.boolean(),
   /** An unfinished attempt older than 3 days restarts with new items. */
   pendingAttemptAt: Instant.nullable(),
+  /** Latest finished attempt details for persistent review on the checkpoint screen. */
+  lastAttempt: CheckpointLastAttemptSchema.nullable().optional(),
 });
 export type CheckpointStatus = z.infer<typeof CheckpointStatusSchema>;
 
@@ -1111,6 +1167,17 @@ export const ExerciseResultSchema = z.object({
 });
 export type ExerciseResult = z.infer<typeof ExerciseResultSchema>;
 
+/** Only the learner's own checked Investigate controls, never the grade or answer key. */
+export const InvestigatePicksSchema = z.object({
+  parts: z.array(
+    z.union([
+      z.object({ answer: z.object({ choice: z.array(z.string()) }) }),
+      z.object({ answer: z.object({ number: z.number() }) }),
+      z.object({ click: z.string() }),
+    ]),
+  ),
+});
+
 /** The learner's state on one step. The hint rung lives on the server and nowhere else (contracts §10.4). */
 export const StepStateSchema = z.object({
   lessonId: z.string(),
@@ -1120,8 +1187,20 @@ export const StepStateSchema = z.object({
   /** Graded attempts in the current series (`status: 'error'` is not an attempt). */
   attempts: z.number().int(),
   seriesNo: z.number().int(),
+  /** Guided listening only. Counts distinct answered series, including practice, across visits. */
+  earSet: z
+    .object({
+      answered: z.number().int().nonnegative(),
+      currentAnswered: z.boolean(),
+      /** Seed of the first grade for the current series. Null for a legacy grade, absent before grading. */
+      currentSeed: z.number().int().nullable().optional(),
+      firstCorrect: z.number().int().nonnegative(),
+    })
+    .optional(),
   /** Reveal is available after 2 graded attempts (3 for sing and tap). */
   revealAvailable: z.boolean(),
+  /** After an automatic reveal, restore the last checked picks beside the answer on reload. */
+  revealedPicks: InvestigatePicksSchema.optional(),
   result: ExerciseResultSchema.nullable(),
   /**
    * docs/design/retry.md §3: the next graded attempt on this step will be stored as practice (the step passed,
@@ -1170,6 +1249,17 @@ export type LessonCompleteResult = z.infer<typeof LessonCompleteResultSchema>;
 export const CheckpointItemSpecSchema = z.object({
   idx: z.number().int(),
   skillId,
+  /** A shared task still counts once. Part indices and required rule IDs come from this attempt's authoring. */
+  skills: z
+    .array(
+      z.object({
+        skillId,
+        weight: z.number().positive(),
+        parts: z.array(z.number().int().nonnegative()).optional(),
+        rules: z.array(z.string()).optional(),
+      }),
+    )
+    .optional(),
   /** Gating items count in the pass score; level-setting items never block. */
   role: z.enum(["gating", "level-setting"]),
   source: z.discriminatedUnion("kind", [
@@ -1178,6 +1268,8 @@ export const CheckpointItemSpecSchema = z.object({
       familyId,
       level: z.number().int(),
       category: z.string().nullable(),
+      /** The targets and musical context open at the draw. Older pending items used the whole family. */
+      openCategories: z.array(z.string()).optional(),
       seed: z.number().int(),
     }),
     z.object({ kind: z.literal("authored"), exerciseId: z.string() }),
@@ -1193,11 +1285,15 @@ export const CheckpointAttemptStartSchema = z.object({
   startedAt: Instant,
   /** 12 to 18 items, interleaved. Sing items are left out in Quiet mode. */
   items: z.array(CheckpointItemSpecSchema),
+  /** Ungraded practice run on an already-passed checkpoint (does not mutate gates, mastery, or SRS). */
+  practice: z.boolean().optional(),
 });
 export type CheckpointAttemptStart = z.infer<typeof CheckpointAttemptStartSchema>;
 export const CheckpointSubmitSchema = z.strictObject({
   sessionId: z.string().nullable(),
   attemptNo: z.number().int().positive(),
+  /** Stale attempts can be replaced under the same number. Old clients did not send the start. */
+  startedAt: Instant.optional(),
   items: z.array(
     z.strictObject({
       idx: z.number().int(),
@@ -1210,26 +1306,32 @@ export const CheckpointSubmitSchema = z.strictObject({
   makeSketchId: z.string().nullable(),
   /** "Continue anyway": only honoured when the server's rules offer it. */
   acceptSoftPass: z.boolean(),
+  /** True when handing in a practice run started with `practice: true`. */
+  practice: z.boolean().optional(),
 });
 export type CheckpointSubmit = z.infer<typeof CheckpointSubmitSchema>;
+/** Practice levels that actually changed at hand-in. An ear skill's provisional
+ * flag is separate from the family's starting level and the checkpoint mark. */
+export const CheckpointPlacementSchema = z.object({
+  familyId,
+  from: z.number().int().positive(),
+  to: z.number().int().positive(),
+  items: z.number().int().positive(),
+  retest: z.boolean(),
+  provisional: z.array(skillId),
+});
+export type CheckpointPlacement = z.infer<typeof CheckpointPlacementSchema>;
 export const CheckpointOutcomeSchema = z.object({
   cpId: checkpointId,
   attemptNo: z.number().int(),
+  placements: z.array(CheckpointPlacementSchema).optional(),
   /** Weighted score over gating items; pass needs ≥ 0.85 and every gated skill's mean ≥ 0.70. */
   score: z.number(),
   passed: z.boolean(),
   softPass: z.boolean(),
   softPassOffered: z.boolean(),
-  perSkill: z.array(
-    z.object({
-      skillId,
-      role: z.enum(["gating", "level-setting"]),
-      mean: z.number(),
-      items: z.number().int(),
-      ok: z.boolean(),
-    }),
-  ),
-  /** On fail: 2 sets per failed skill, scheduled into the next warm-ups. */
+  perSkill: z.array(CheckpointPerSkillSchema),
+  /** On fail, warm-up sets for eligible families or a lesson return when no set is available. */
   repairQueue: z.array(z.object({ skillId, familyId: familyId.nullable(), sets: z.number().int() })),
   debts: z.array(skillId),
   opened: z.array(z.string()),
@@ -1240,6 +1342,8 @@ export const CheckpointOutcomeSchema = z.object({
    * checkpoint already passed.
    */
   gatesOpened: z.array(TrackGateStateSchema).optional(),
+  /** True when returned for an ungraded practice run on a passed checkpoint. */
+  practice: z.boolean().optional(),
 });
 export type CheckpointOutcome = z.infer<typeof CheckpointOutcomeSchema>;
 
@@ -1687,6 +1791,8 @@ export const SessionPlanSchema = z.object({
 export type SessionPlan = z.infer<typeof SessionPlanSchema>;
 
 export const SessionStartSchema = z.strictObject({
+  /** A capstone opened directly in the album or course map. Its own hand-in closes this session. */
+  directCapstone: z.literal(true).optional(),
   kind: z.enum(SESSION_KINDS),
   mapItemId: SessionIdSchema.nullable(),
   targetMinutes: TargetMinutesSchema,
@@ -1701,6 +1807,9 @@ export const SessionStartSchema = z.strictObject({
 export const SESSION_PHASES = ["idle", "warmup", "main", "make", "coda", "done"] as const;
 /** `sessions` row. */
 export const SessionSchema = z.object({
+  directCapstone: z.literal(true).optional(),
+  /** Saved the work and time without handing in this project stage. */
+  setAside: z.literal(true).optional(),
   id: z.string(),
   day: Day,
   kind: z.enum(SESSION_KINDS),
@@ -1727,9 +1836,25 @@ export const SessionEndSchema = z.strictObject({
 /** The Coda shows only cards whose state changed today. */
 export const SessionSummarySchema = z.object({
   session: SessionSchema,
+  placements: z.array(CheckpointPlacementSchema).optional(),
   streak: StreakSummarySchema,
+  /** Completed review sets and individual fact cards across this learner day, as of session end. */
+  reviewsToday: z
+    .object({ sets: z.number().int().nonnegative(), facts: z.number().int().nonnegative() })
+    .optional(),
   sketchesSaved: z.array(z.string()),
-  canDo: z.array(CanDoEntrySchema),
+  canDo: z.array(CanDoEntrySchema.extend({ previous: z.enum(CANDO_STATUSES).optional() })),
+  /** Latest first-answer credit on a still-fading hearing claim in this session. */
+  hearingReviews: z.array(z.object({ candoId: canDoId, credit: z.number().min(0).max(1) })).optional(),
+  /** One optional place to practise after a completed lesson's guided degree questions. */
+  earPractice: z
+    .object({
+      familyId,
+      level: z.number().int().positive(),
+      answered: z.number().int().positive(),
+      firstCorrect: z.number().int().nonnegative(),
+    })
+    .optional(),
   unlocks: z.array(UnlockSchema),
   /** "Your ear-to-voice aim got finer: ±35¢ now". Announced once, never mid-session. */
   toleranceChange: z.object({ from: SingTolCentsSchema, to: SingTolCentsSchema }).nullable(),
@@ -1896,6 +2021,18 @@ export const SketchSchema = z.object({
   cards: z.array(drawnCard).optional(),
 });
 export type Sketch = z.infer<typeof SketchSchema>;
+/** Optional projections for browsing. Opening one sketch still fetches its complete version history. */
+export const SketchCoverMetadataSchema = SketchVersionSchema.pick({
+  bpm: true,
+  meter: true,
+  key: true,
+  flags: true,
+}).extend({ flavour: flavour.nullable(), countGrouping: schemas.CountGroupingSchema.nullable() });
+export const SketchListingSchema = SketchSchema.extend({
+  cover: SketchCoverMetadataSchema.nullable().optional(),
+  flavours: z.array(z.string()).optional(),
+});
+export type SketchListing = z.infer<typeof SketchListingSchema>;
 export const SketchDetailSchema = SketchSchema.extend({ versions: z.array(SketchVersionSchema) });
 export type SketchDetail = z.infer<typeof SketchDetailSchema>;
 const sketchVersionInput = {
@@ -2092,7 +2229,61 @@ const region = z.strictObject({
  * transposition, fine-tune and A–B loop, and the learner's own notes. Rate is 25–100 % (contracts §6.12); a
  * pattern source ignores `fineTuneCents` and rounds its loop to whole bars.
  */
+/** An optional, local practice performance. Only Oak's own generated recordings have a score. */
+const practiceAid = z.enum(["pulse", "count", "home", "key", "part", "solo", "compare", "written"]);
+export type PracticeAid = z.infer<typeof practiceAid>;
+/** Learner-operated listening tools are separate from asking Oak to check an answer. */
+const practiceTool = z.enum(["filter", "pitch", "taps", "click", "slow"]);
+export type PracticeTool = z.infer<typeof practiceTool>;
+const practiceVoice = z.enum(["melody", "bass", "chords", "drums"]);
+const partReading = z.strictObject({
+  countGrouping: schemas.CountGroupingSchema.optional(),
+  version: z.number().int().positive(),
+  bpm: z.number().nullable().optional(),
+  downbeatS: z.number().nullable().optional(),
+  meter: meterId.nullable(),
+  key: KeySpecSchema.nullable(),
+});
+export const PracticeRecordingIdSchema = z.string().regex(/^ear\.[a-z-]{1,48}$/);
 export const TranscriptionSettingsSchema = z.strictObject({
+  /** Accents within the current meter, set with the meter in transcriptions.patch. */
+  countGrouping: schemas.CountGroupingSchema.optional(),
+  practiceRecording: PracticeRecordingIdSchema.optional(),
+  /** Only the first use relative to the learner's own saved versions. */
+  listeningTools: z
+    .array(
+      z.strictObject({
+        tool: practiceTool,
+        afterVersion: z.number().int().nonnegative(),
+      }),
+    )
+    .max(practiceTool.options.length)
+    .optional(),
+  /** Snapshot just before the first optional By ear check. No score, audio or executable source. */
+  firstCheck: z
+    .strictObject({
+      afterVersion: z.number().int().nonnegative(),
+      downbeatS: z.number().nullable().optional(),
+      bpm: z.number().nullable(),
+      meter: meterId.nullable(),
+      countGrouping: schemas.CountGroupingSchema.optional(),
+      key: KeySpecSchema.nullable(),
+      aids: z.array(practiceAid).max(practiceAid.options.length),
+      /** First saved version checked for each part, possibly after count or key help. */
+      parts: z
+        .strictObject({
+          melody: partReading.optional(),
+          bass: partReading.optional(),
+          chords: partReading.optional(),
+          drums: partReading.optional(),
+        })
+        .optional(),
+    })
+    .optional(),
+  /** Own recordings. Null follows the recording grid. This does not move the A–B loop. */
+  draftBars: z.number().int().min(1).max(64).nullable().optional(),
+  /** Own recordings only. An optional short bar before the first full downbeat, in tempo units. */
+  draftPickupBeats: z.number().positive().max(9).nullable().optional(),
   rate: z.number().min(0.25).max(1),
   semitones: z.number().int().min(-12).max(12),
   fineTuneCents: z.number().min(-50).max(50),
@@ -2168,7 +2359,24 @@ export const TranscriptionVersionSchema = z.object({
   reviewBeforeRun: z.literal(true).optional(),
 });
 export type TranscriptionVersion = z.infer<typeof TranscriptionVersionSchema>;
+const StudyInfoSchema = z.object({ style: z.string(), listenFor: z.string() });
 export const TranscriptionDetailSchema = TranscriptionSchema.extend({
+  /** Optional listening cue for the most recent checked song draft. */
+  relisten: z
+    .object({
+      version: z.number().int().positive(),
+      stage: z.enum(["melody", "bass", "changes"]),
+      bar: z.number().int().nonnegative(),
+      focus: z.enum(["hold", "time", "notes", "part"]),
+    })
+    .optional(),
+  /** Marks belong to this performance. The source opens only after every check was passed or shown. */
+  study: StudyInfoSchema.extend({
+    passed: z.array(z.string()),
+    shown: z.array(z.string()),
+    phrases: z.array(z.tuple([z.number().int().positive(), z.number().int().positive()])),
+    source: z.string().optional(),
+  }).optional(),
   versions: z.array(TranscriptionVersionSchema),
   /** Pattern sources: the events to play, in place of the hidden code. Empty for own audio. */
   stimulus: z
@@ -2186,6 +2394,13 @@ export const TranscriptionDetailSchema = TranscriptionSchema.extend({
         .object({
           target: z.string(),
           swung: z.boolean(),
+          songSwing: z
+            .object({
+              subdivision: z.number(),
+              amount: z.number(),
+            })
+            .nullable()
+            .optional(),
           vocalLead: z.enum(["tenor", "choir"]).nullable(),
         })
         .optional(),
@@ -2194,7 +2409,7 @@ export const TranscriptionDetailSchema = TranscriptionSchema.extend({
   /**
    * Wave 5 (additive): what a pd-song project gives the learner (contracts §6.12): the song's pickup (bar numbers
    * count from the first full bar, c4), its feel (`null` straight; L6 and X2 blues swing) and its form label.
-   * Absent for own audio and generated items.
+   * Absent for own audio and generated drills.
    */
   given: z
     .object({
@@ -2237,6 +2452,8 @@ export const TranscriptionPatchSchema = z
     checklist: z.record(z.string().max(64), z.number().min(0).max(2)),
     selfScore: z.number().nullable(),
     status: z.enum(["in_progress", "done"]),
+    /** Null restores the default grouping of the chosen meter. */
+    countGrouping: schemas.CountGroupingSchema.nullable(),
     /** Wave 5: the own-audio feel (`null` straight); stored in `settings.swing`. */
     swing: SwingSpecSchema.nullable(),
   })
@@ -2388,7 +2605,8 @@ export type QaReport = z.infer<typeof QaReportSchema>;
 // --- progress page, confirm nonce, backup, bootstrap --------------------------------------------
 
 export const ProgressReportSchema = z.object({
-  canDo: z.array(CanDoEntrySchema),
+  /** One current status per statement. The first appearance can precede its latest change. */
+  canDo: z.array(CanDoEntrySchema.extend({ firstAt: Instant.optional() })),
   /** Every milestone of `content/milestones.ts`, in registry order; `reachedAt` null until reached. */
   milestones: z.array(
     z.object({ id: z.string(), title: z.string(), description: z.string(), reachedAt: Instant.nullable() }),
@@ -2401,10 +2619,150 @@ export const ProgressReportSchema = z.object({
 });
 export type ProgressReport = z.infer<typeof ProgressReportSchema>;
 
+// Listening room. A separate practice reminder, never evidence for a course grade.
+/** Append only. The order also defines the listening_recall bit positions. */
+export const WRITING_SUPPORTS = [
+  "solo",
+  "slow",
+  "tip",
+  "example",
+  "bar",
+  "correction",
+  "keys",
+  "cue",
+  "rhythm",
+  "jump",
+] as const;
+export type WritingSupport = (typeof WRITING_SUPPORTS)[number];
+export const ListeningResultSchema = z
+  .object({
+    unit: z
+      .string()
+      .regex(
+        /^(?:U0[1-9]|U1[0-7]|J[1-5]|R[1-3]|A[1-2]|R2\.L0[1-3]|U13\.L0[46]|U07\.L09|U01\.L08|U05\.L02|U12\.L02|U16\.L03|R2\.(?:58|98i?))$/,
+      ),
+    result: z.enum(["independent", "guided", "retry"]),
+    /** Present only for writing a fresh part from sound. Index zero is the first take. */
+    take: z.number().int().min(0).max(31).optional(),
+    /** The line at the start of a writing take. Absent for gap fills and older attempts. */
+    setup: z.enum(["starter", "blank"]).optional(),
+    /** Absent on old attempts. An empty list means no recorded support. */
+    supports: z.array(z.enum(WRITING_SUPPORTS)).max(WRITING_SUPPORTS.length).optional(),
+  })
+  .strict()
+  .refine(
+    ({ take, supports, setup }) =>
+      (take !== undefined || (!supports && !setup)) &&
+      (!supports || new Set(supports).size === supports.length),
+    "Record a starting line and listening supports only for writing. List each support once.",
+  );
+export type ListeningResult = z.infer<typeof ListeningResultSchema>;
+export const ListeningRecallSchema = ListeningResultSchema.safeExtend({
+  lastDay: Day,
+  nextDay: Day,
+  level: z.number().int().min(0).max(4),
+});
+export type ListeningRecall = z.infer<typeof ListeningRecallSchema>;
+
+/** One writing take's first recorded match or work in progress. No score, draft or audio. */
+export const ListeningTakeSchema = ListeningResultSchema.safeExtend({
+  take: z.number().int().min(0).max(31),
+  firstDay: Day,
+  matchedDay: Day.nullable(),
+});
+export type ListeningTake = z.infer<typeof ListeningTakeSchema>;
+
+// Personal goals. A project has a checklist. A numeric goal counts new work since creation, even when
+// the learner edits the target or moves the date. Progress and the revision are always server-owned.
+export const GoalStepSchema = z
+  .strictObject({
+    text: z.string().trim().min(1).max(200),
+    destination: z.enum(["studio", "practice", "today", "transcribe", "album"]),
+    /** A direct return to the recording and saved answers. No audio or code is copied into the goal. */
+    transcriptionId: z.string().min(1).max(128).optional(),
+    done: z.boolean(),
+  })
+  .refine(
+    (step) => !step.transcriptionId || step.destination === "transcribe",
+    "Only a Transcribe step can link to a recording.",
+  );
+export type GoalStep = z.infer<typeof GoalStepSchema>;
+
+const goalLinks = {
+  source: z.enum(["canopy", "tideline", "nightfall"]).nullable(),
+  sketchId: z.string().min(1).max(128).nullable(),
+};
+const goalFields = z.strictObject({
+  title: z.string().trim().min(1).max(100),
+  note: z.string().trim().max(500),
+  kind: z.enum(["project", "lessons", "days", "sessions"]),
+  // HTML date inputs have no year zero. Intl would silently display it as year 1.
+  targetDate: z.iso
+    .date()
+    .refine((date) => !date.startsWith("0000-"), "expected a calendar date")
+    .nullable(),
+  target: z.number().int().min(1).max(365).nullable(),
+  steps: z
+    .array(GoalStepSchema)
+    .max(12)
+    .refine(
+      (steps) =>
+        new Set(steps.filter((s) => s.destination === "transcribe").map((s) => s.transcriptionId)).size <= 1,
+      "Choose one recording for this project’s Transcribe steps.",
+    ),
+  pinned: z.boolean(),
+  source: goalLinks.source.optional(),
+  sketchId: goalLinks.sketchId.optional(),
+});
+const revision = z.number().int().positive();
+export const GoalCreateSchema = goalFields.refine(
+  (g) =>
+    g.kind === "project"
+      ? g.steps.length > 0 && g.target === null
+      : g.steps.length === 0 && g.target !== null && !g.source && !g.sketchId,
+  "Give a project at least one step, or set a number for an automatic goal.",
+);
+export type GoalCreate = z.infer<typeof GoalCreateSchema>;
+export type GoalKind = GoalCreate["kind"];
+
+// The request may ask for a new Studio blank. Only the resulting sketchId
+// belongs on the saved goal or in a backup.
+const newGoalSketch = z
+  .strictObject({
+    title: z.string().trim().min(1).max(120),
+    meter: meterId,
+    bpm: z.number().int().min(40).max(240),
+  })
+  .optional();
+export const GoalCreateRequestSchema = GoalCreateSchema.safeExtend({ newSketch: newGoalSketch }).refine(
+  (g) => !g.newSketch || (g.kind === "project" && !g.source && !g.sketchId),
+  "A new sketch needs a custom project with no other sketch selected.",
+);
+export type GoalCreateRequest = z.infer<typeof GoalCreateRequestSchema>;
+
+export const GoalUpdateSchema = goalFields
+  .omit({ kind: true })
+  .partial()
+  .extend({ revision, newSketch: newGoalSketch })
+  .refine((g) => Object.keys(g).length > 1, "nothing to change");
+export type GoalUpdate = z.infer<typeof GoalUpdateSchema>;
+
+export const GoalSchema = GoalCreateSchema.safeExtend({
+  ...goalLinks,
+  id: z.string().min(1),
+  createdAt: Instant,
+  updatedAt: Instant,
+  revision,
+  progress: z.number().int().nonnegative(),
+  total: z.number().int().positive(),
+});
+export type Goal = z.infer<typeof GoalSchema>;
+
 /** Destructive actions (contracts §11.6). Each needs `X-Oak-Confirm: <nonce>`. */
 export const CONFIRM_ACTIONS = [
   "backup.import",
   "data.reset",
+  "data.restart",
   "sketch.delete",
   "track.delete",
   "audio.delete",
@@ -2415,6 +2773,8 @@ export const CONFIRM_ACTIONS = [
   /** Oak 2.0 (contracts §13): deleting a saved scrap or one of the learner's templates. */
   "scrap.delete",
   "template.delete",
+  "goal.delete",
+  "routine.delete",
 ] as const;
 export type ConfirmAction = (typeof CONFIRM_ACTIONS)[number];
 export const ConfirmRequestSchema = z.strictObject({
@@ -2429,7 +2789,7 @@ export type ConfirmNonce = z.infer<typeof ConfirmNonceSchema>;
 export const BackupManifestSchema = z.object({
   format: z.literal("oak-backup"),
   formatVersion: z.number().int().positive(),
-  schemaVersion: z.number().int().nonnegative(),
+  schemaVersion: z.number().int().positive(),
   contentVersion: z.string().nullable(),
   exportedAt: Instant,
   /** Table name to rows, as stored. */
@@ -2984,6 +3344,14 @@ export const CapstoneCheckStateSchema = z.object({
   stage: z.enum(["bass", "quality", "rn"]).nullable(),
   /** Locked until the stage before it passed. */
   open: z.boolean(),
+  /** The latest attempt may be on a different revision than the best score. */
+  lastCheck: z
+    .object({
+      sketchId: z.string(),
+      version: z.number().int().positive(),
+      score: z.number().min(0).max(1).nullable(),
+    })
+    .optional(),
   /** Best score so far; `null` before the first check. */
   score: z.number().min(0).max(1).nullable(),
   passed: z.boolean(),
@@ -3177,17 +3545,27 @@ export const OWN_AUDIO_CHECKLIST = [
 ] as const;
 /**
  * Wave 6 (ladder L8 on own audio, Transcribe's full-arrangement mode): the row the checklist gains once the
- * recording's sections are mapped. Self-reported evidence for the form skills (`fam.frm.sections`), weight 0.3.
+ * recording's sections are mapped. Self-reported evidence for hearing section boundaries (F01), weight 0.3.
  */
 export const OWN_AUDIO_FORM_ROW = {
   id: "form",
   label: "The sections start where the recording's sections start",
 } as const;
 /** `PUT /transcriptions/:id/settings`: remember the player and the notes (partial). */
-export const TranscriptionSettingsPatchSchema = TranscriptionSettingsSchema.partial().refine(
-  (b) => Object.keys(b).length > 0,
-  { message: "nothing to change" },
-);
+export const TranscriptionSettingsPatchSchema = TranscriptionSettingsSchema.omit({
+  countGrouping: true,
+  practiceRecording: true,
+  firstCheck: true,
+  listeningTools: true,
+})
+  .partial()
+  .extend({
+    useAid: practiceAid.optional(),
+    useTool: practiceTool.optional(),
+    partDraft: z.strictObject({ voice: practiceVoice, version: z.number().int().positive() }).optional(),
+  })
+  .refine((b) => !b.partDraft || b.useAid === "part", { message: "only a part check can mark a draft" })
+  .refine((b) => Object.keys(b).length > 0, { message: "nothing to change" });
 export type TranscriptionSettingsPatch = z.infer<typeof TranscriptionSettingsPatchSchema>;
 
 // the transcription ladder L1–L4 (contracts §2.9, §6.12) --------------------------------------------------
@@ -3448,6 +3826,11 @@ export type SideLessons = z.infer<typeof SideLessonsSchema>;
 
 /** `GET /ladder/songs`: the repertoire pool for L5 and L6 (contracts §2.8), as the learner may pick from it. */
 export const LadderSongSchema = z.object({
+  study: StudyInfoSchema.optional(),
+  /** Progression includes revealed checks. Only the passed fields count as independent work. */
+  started: z.boolean().optional(),
+  clearedPhrases: z.array(z.number().int().positive()).optional(),
+  clearedStages: z.array(z.enum(["bass", "changes", "melody", "form"])).optional(),
   songId: z.string(),
   title: z.string(),
   year: z.union([z.number().int(), z.literal("trad")]),
@@ -3680,6 +4063,10 @@ export const AlbumSourceSchema = z.object({
   version: z.number().int().positive(),
   title: z.string(),
   code: z.string(),
+  /** Independent B-sides keep the source version's pulse, meter and chosen span, even for a shorter repeating groove. */
+  meter: meterId.optional(),
+  bpm: z.number().positive().optional(),
+  loopBars: z.number().int().min(1).max(128).optional(),
   /** The Band as it played at release (`BandSetup` of @oak/strudel), or `null` with no Band. */
   band: z.unknown().nullable(),
   key: KeySpecSchema.nullable(),
@@ -3819,7 +4206,17 @@ export const HabitsSchema = z.object({
   /** How many sketches the sentences are drawn from. */
   sketches: z.number().int().nonnegative(),
   /** Empty when there is nothing to say. `id` is stable per habit, so "Not this time" can name it. */
-  habits: z.array(z.object({ id: z.string(), text: z.string() })),
+  habits: z.array(
+    z.object({
+      id: z.string(),
+      text: z.string(),
+      /** Two recent examples at the exact versions read. No code or audio. */
+      examples: z
+        .array(z.object({ sketchId: z.string(), version: z.number().int().positive() }))
+        .max(2)
+        .exactOptional(),
+    }),
+  ),
 });
 export type Habits = z.infer<typeof HabitsSchema>;
 
@@ -3883,3 +4280,142 @@ export const CapstoneCheckHistoryEntrySchema = z.object({
   at: Instant,
 });
 export type CapstoneCheckHistoryEntry = z.infer<typeof CapstoneCheckHistoryEntrySchema>;
+
+// --- Smarter Adaptive Learning: Leeches, Confusion Pairs & Lifelong Practice Routines -----------
+
+export const ConfusionPairDtoSchema = z.object({
+  familyId: z.string(),
+  a: z.string(),
+  b: z.string(),
+  count: z.number().int().nonnegative(),
+  aToB: z.number().int().nonnegative(),
+  bToA: z.number().int().nonnegative(),
+  totalOnPair: z.number().int().nonnegative(),
+  accuracyOnPair: z.number().min(0).max(1),
+  lastAt: Instant.nullable(),
+});
+export type ConfusionPairDto = z.infer<typeof ConfusionPairDtoSchema>;
+
+export const LeechItemSchema = z.object({
+  cardId: z.string(),
+  kind: z.enum(CARD_KINDS),
+  title: z.string(),
+  status: LeechStatusSchema,
+  consecutiveAgain: z.number().int().nonnegative(),
+  leechCount: z.number().int().nonnegative(),
+  triggeredAt: Instant,
+  cooldownUntil: Day.nullable(),
+  level: z.number().int().nullable(),
+  topPair: ConfusionPairDtoSchema.nullable(),
+});
+export type LeechItem = z.infer<typeof LeechItemSchema>;
+
+export const FamilyTrendDeltaSchema = z.object({
+  familyId: z.string(),
+  title: z.string(),
+  recentAcc: z.number().min(0).max(1),
+  priorAcc: z.number().min(0).max(1),
+  delta: z.number(),
+  recentTrials: z.number().int().nonnegative(),
+});
+export type FamilyTrendDelta = z.infer<typeof FamilyTrendDeltaSchema>;
+
+export const PracticeDiagnosticsSchema = z.object({
+  leeches: z.array(LeechItemSchema),
+  topConfusions: z.array(ConfusionPairDtoSchema),
+  trendDeltas: z.array(FamilyTrendDeltaSchema),
+});
+export type PracticeDiagnostics = z.infer<typeof PracticeDiagnosticsSchema>;
+
+export const LEECH_ACTIONS = ["start-rehab", "step-down-level", "shelve", "resume"] as const;
+export const LeechActionRequestSchema = z.strictObject({
+  action: z.enum(LEECH_ACTIONS),
+});
+export type LeechActionRequest = z.infer<typeof LeechActionRequestSchema>;
+
+export const LeechActionResponseSchema = z.object({
+  leech: LeechItemSchema.nullable(),
+  drillSession: DrillSessionSchema.nullable(),
+  familyState: FamilyStateSchema.nullable(),
+});
+export type LeechActionResponse = z.infer<typeof LeechActionResponseSchema>;
+
+export const ROUTINE_BLOCK_KINDS = ["due-srs", "focus-families", "gym-repertoire", "studio-prompt"] as const;
+export const RoutineBlockSchema = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("due-srs"),
+    minutes: z.number().int().min(1).max(30).optional(),
+  }),
+  z.strictObject({
+    kind: z.literal("focus-families"),
+    familyIds: z.array(familyId).min(1).max(3),
+    minutes: z.number().int().min(1).max(30).optional(),
+  }),
+  z.strictObject({
+    kind: z.literal("gym-repertoire"),
+    songId: z.string().nullable().optional(),
+    minutes: z.number().int().min(1).max(30).optional(),
+  }),
+  z.strictObject({
+    kind: z.literal("studio-prompt"),
+    prompt: z.string().max(400).nullable().optional(),
+    minutes: z.number().int().min(1).max(30).optional(),
+  }),
+]);
+export type RoutineBlock = z.infer<typeof RoutineBlockSchema>;
+
+export const PracticeRoutineSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  active: z.boolean(),
+  daysMask: z.number().int().min(0).max(127),
+  blocks: z.array(RoutineBlockSchema),
+  createdAt: Instant,
+  updatedAt: Instant,
+});
+export type PracticeRoutine = z.infer<typeof PracticeRoutineSchema>;
+
+export const PracticeRoutineCreateSchema = z.strictObject({
+  name: z.string().trim().min(1).max(80),
+  active: z.boolean().optional(),
+  daysMask: z.number().int().min(0).max(127).optional(),
+  blocks: z.array(RoutineBlockSchema).min(1).max(8),
+});
+export type PracticeRoutineCreate = z.infer<typeof PracticeRoutineCreateSchema>;
+
+export const PracticeRoutineUpdateSchema = z
+  .strictObject({
+    name: z.string().trim().min(1).max(80),
+    active: z.boolean(),
+    daysMask: z.number().int().min(0).max(127),
+    blocks: z.array(RoutineBlockSchema).min(1).max(8),
+  })
+  .partial();
+export type PracticeRoutineUpdate = z.infer<typeof PracticeRoutineUpdateSchema>;
+
+export const PracticeRoutinePresetSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  description: z.string(),
+  blocks: z.array(RoutineBlockSchema),
+});
+export type PracticeRoutinePreset = z.infer<typeof PracticeRoutinePresetSchema>;
+
+export const WeeklyStudioPromptSchema = z.object({
+  id: z.string(),
+  weekStart: WeekStart,
+  title: z.string(),
+  brief: z.string(),
+  key: KeySpecSchema,
+  meter: meterId,
+  bpm: z.number().int().min(40).max(220),
+  starterCode: z.string(),
+});
+export type WeeklyStudioPrompt = z.infer<typeof WeeklyStudioPromptSchema>;
+
+export const PracticeRoutinesResponseSchema = z.object({
+  items: z.array(PracticeRoutineSchema),
+  presets: z.array(PracticeRoutinePresetSchema),
+  weeklyPrompt: WeeklyStudioPromptSchema,
+});
+export type PracticeRoutinesResponse = z.infer<typeof PracticeRoutinesResponseSchema>;

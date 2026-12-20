@@ -42,7 +42,7 @@ const BASE: Record<Part, [string, string]> = {
   kick: ['s("bd ~ bd ~")', 's("bd*4")'],
   snare: [`s("${BACKBEAT}")`, `s("${BACKBEAT}")`],
   hats: ['s("hh*8")', 's("hh*16")'],
-  perc: ["silence", 's("<~ [cr ~ ~ ~] ~ ~>")'],
+  perc: ["silence", 's("<[cr ~ ~ ~] ~ ~ ~>")'],
   bass: [BASS, BASS],
   chords: [CHORDS, CHORDS],
   mel: [TUNE, TUNE],
@@ -70,6 +70,7 @@ function song(changes: Changes = {}, drumsOnly = false, selected?: Part[]): stri
 const GAP: Changes = {
   kickChorus: 's("<[~ bd bd bd] bd*4 bd*4 bd*4>")',
   hatsChorus: 's("<[~ hh*4 hh*4 hh*4] hh*16 hh*16 hh*16>")',
+  percChorus: 's("<[~ cr ~ ~] ~ ~ ~>")',
 };
 const ANTICIPATE = { ...GAP, snareVerse: verseFill("sd*4 sd*4 sd*4 ~") };
 const HESITATE = {
@@ -80,9 +81,8 @@ const EARLY_HATS = { hatsVerse: 's("<hh*8 hh*8 hh*8 [hh*4 ~]>")' };
 const PLAIN = song();
 const EARLY = song(ANTICIPATE);
 // The S3 example (and S1's second item): the book's anticipation (Fuzzy Boundaries) brings the drums back on beat 2
-// of the new section with a crash, so the crash lands with the drums' return in bar 5 (W5, owner item 13; it was in
-// bar 6). S4's reference stays EARLY: the learner is not asked to move the crash.
-const GAP_AND_CRASH = song({ ...ANTICIPATE, percChorus: 's("<[~ cr ~ ~] ~ ~ ~>")' });
+// of the new section with a crash, matching ANTICIPATE's percChorus.
+const GAP_AND_CRASH = EARLY;
 const LATE = song(HESITATE);
 const UNIQUE = song().replace(".lpf(2000)", '.lpf("<2000!9 400 2000!6>")');
 const MAKE_STARTER = song({}, true);
@@ -153,7 +153,7 @@ const feedback = {
 
 export default defineLesson({
   id: "A2.L09",
-  version: 2,
+  version: 4,
   title: "Seams and Surprises",
   objective: "Fills that anticipate or hesitate across a seam; an effect switched on once.",
   key: { tonic: "A", mode: "minor" },
@@ -176,13 +176,15 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "three-seams",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen for where the drums stop against the chorus's first beat at bar 5 in each version. In the second version, listen for the gap before the drums return.",
+          "Count through the start of the chorus at bar 5 in each take. Keep counting even if the drums fall silent. Does the snare fill end before or after the change, or is there no fill?",
         skills: SKILLS,
         hints: null,
         tests: [],
+        recallCue:
+          "Say “4 and 1 and 2” across the join. Where did the drums leave a hole? Which take carried the fill past beat 1? Find those rests and attacks in the code.",
         items: [
           { code: PLAIN, bars: 6, caption: "Follow the drums into the chorus." },
           { code: GAP_AND_CRASH, bars: 6, caption: "Listen for space around the chorus's first beat." },
@@ -370,8 +372,8 @@ export default defineLesson({
             ["rubric.unmet"],
           ),
           test(
-            "the crash moved onto bar 5's downbeat: it marks the seam",
-            song({ snareVerse: HESITATE.snareVerse, percChorus: 's("<[cr ~ ~ ~] ~ ~ ~>")' }),
+            "the crash moved to bar 6: still no fill spilling across bar 5's downbeat",
+            song({ snareVerse: HESITATE.snareVerse, percChorus: 's("<~ [cr ~ ~ ~] ~ ~>")' }),
             "fail",
             ["rubric.unmet"],
           ),
@@ -465,7 +467,7 @@ export default defineLesson({
         rubric: [boundary(undefined, true), unique(false)],
         feedbackText: {
           "rubric.unmet":
-            "{label}: not yet. Compare the parts around each section change and the bars that return.",
+            "{label}: {detail}. Compare the parts around each section change and the bars that return.",
         },
         hints: ladder(
           "Choose a verse-to-chorus change and follow one part through it. Let that part leave or arrive at a different time from the rest.",
@@ -491,6 +493,7 @@ export default defineLesson({
                 kickVerse: 's("<bd*8 bd*8 bd*8 [bd bd bd bd bd bd ~ ~]>")',
                 snareVerse: 's("<sd*8 sd*8 sd*8 [sd sd sd sd sd sd ~ ~]>")',
                 hatsVerse: 's("<hh*8 hh*8 hh*8 [hh hh hh hh hh hh ~ ~]>")',
+                percChorus: "silence",
               },
               true,
             ),

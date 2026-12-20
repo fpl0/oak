@@ -119,9 +119,60 @@ describe("bass-line under comping that enters after the beat (U12.L06)", () => {
   test("a held root on each downbeat belongs to the chord that enters on the & of 1", async () => {
     const r = await row(roots, `${comp}\nbass: note("<d2 g2 c2 a1>").s("sawtooth")`, 4);
     expect(r?.ok).toBe(true);
+    const noBass = await row(bassLine({ track: "@bass", roots: { on: "change", minRatio: 0.75 } }), comp, 4);
+    expect(noBass?.ok).toBe(false);
+    expect(String(noBass?.diag?.params.detail)).not.toContain("@bass");
+    expect(String(noBass?.diag?.params.detail)).toContain("bass");
   });
   test("a held wrong note is still wrong", async () => {
     const r = await row(roots, `${comp}\nbass: note("<d2 e2 c2 e2>").s("sawtooth")`, 4);
     expect(r?.ok).toBe(false);
+  });
+});
+
+describe("degreeAnyOf formatting and jazzBluesMiss multi-chord bars", () => {
+  test("degreeAnyOf deduplicates enharmonic degrees and formats 3+ items with commas", async () => {
+    const r: RubricRule = {
+      id: "deg",
+      label: "deg",
+      required: true,
+      skills: [],
+      rule: "degree-set",
+      track: "mel",
+      anyOf: ["#5", "b6", "#1", "b2", "#4"],
+      minCount: 1,
+    };
+    const miss = await row(r, 'mel: note("c4 d4 e4 g4").s("piano")', 1);
+    expect(miss?.ok).toBe(false);
+    expect(String(miss?.diag?.params.detail)).toBe("no ♯5, ♯1 or ♯4 in the line yet; use one at least once");
+    const hit = await row(r, 'mel: note("c4 ab4 e4 g4").s("piano")', 1);
+    expect(hit?.ok).toBe(true);
+    const short = await row({ ...r, minCount: 2 }, 'mel: note("c4 ab4 e4 g4").s("piano")', 1);
+    expect(short?.ok).toBe(false);
+    expect(String(short?.diag?.params.detail)).toBe("♯5, ♯1 or ♯4 once; at least 2");
+  });
+  test("jazzBluesMiss shows all distinct chords in a failing bar", async () => {
+    const r: RubricRule = {
+      id: "jb",
+      label: "jb",
+      required: true,
+      skills: [],
+      rule: "blues-form",
+      variant: "jazz",
+    };
+    const code = 'chords: chord("<F7 Bb7 F7 [D7 G7] Bb7 Bo7 F7 D7 Gm7 C7 [F7 D7] [Gm7 C7]>").voicing()';
+    const n = await strudel(code, 12);
+    const ctx: RubricContext = {
+      meter: "4/4",
+      code,
+      params: {},
+      bars: 12,
+      key: { tonic: "F", mode: "major" },
+    };
+    const res = evaluateRubric([r], n, ctx).rows[0];
+    expect(res?.ok).toBe(false);
+    expect(String(res?.diag?.params.detail)).toBe(
+      "bar 4 of a jazz blues should move to v7 (Cm7) then I7 (F7); it is VI7 (D7) then II7 (G7)",
+    );
   });
 });

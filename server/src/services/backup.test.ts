@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { AudioFile } from "@oak/api";
 import { tableNames } from "../db/index.ts";
 import { crc32, readZip, writeZip, ZipError } from "../lib/zip.ts";
 import { BROWSER, gradeResult, type Harness, harness } from "../testing/harness.ts";
@@ -153,6 +154,54 @@ function dump(h: Harness): Record<string, unknown[]> {
 }
 
 describe("backup", () => {
+  test("interrupted import preserves every old row and recording, then retries cleanly", async () => {
+    const incoming = await seed(a);
+    const old = await seed(b);
+    const other = wav.slice();
+    other[44] = 51;
+    a.server.deps.services.library.addTrackTake(incoming.trackId, 1, other, "audio/wav", null);
+    const bytes = a.server.deps.services.backup.export(true).bytes;
+    const { backup, store } = b.server.deps.services;
+    const before = dump(b);
+    const write = store.write.bind(store);
+    let attempts = 0;
+    try {
+      store.write = (path, data) => {
+        if (++attempts !== 2) return write(path, data);
+        write(path, data.subarray(0, 25));
+        throw new Error("simulated disk full");
+      };
+      expect(() => backup.import(bytes)).toThrow("simulated disk full");
+    } finally {
+      store.write = write;
+    }
+    expect(attempts).toBe(2);
+    expect(dump(b)).toEqual(before);
+    const { albumDir } = b.server.deps.config;
+    expect(readdirSync(albumDir)).toEqual([old.trackId]);
+    expect(new Uint8Array(readFileSync(join(albumDir, old.trackId, "v1.wav")))).toEqual(wav);
+    expect(backup.import(bytes).ok).toBe(true);
+    expect(new Uint8Array(readFileSync(join(albumDir, incoming.trackId, "v1-t2.wav")))).toEqual(other);
+  });
+
+  test("a failed final rename rolls back the database and restores displaced audio", async () => {
+    const incoming = await seed(a);
+    const old = await seed(b);
+    const other = wav.slice();
+    other[44] = 87;
+    a.server.deps.services.library.addTrackTake(incoming.trackId, 1, other, "audio/wav", null);
+    const bytes = a.server.deps.services.backup.export(true).bytes;
+    const { albumDir } = b.server.deps.config;
+    // Both temporary writes fit. The second rename must fail after the
+    // old file was moved aside and the first new file installed.
+    mkdirSync(join(albumDir, incoming.trackId, "v1-t2.wav"), { recursive: true });
+    const before = dump(b);
+    expect(() => b.server.deps.services.backup.import(bytes)).toThrow();
+    expect(dump(b)).toEqual(before);
+    expect(readdirSync(join(albumDir, incoming.trackId))).toEqual(["v1-t2.wav"]);
+    expect(new Uint8Array(readFileSync(join(albumDir, old.trackId, "v1.wav")))).toEqual(wav);
+  });
+
   test("export → import round trip with audio; secrets never included", async () => {
     const { audioId, trackId } = await seed(a);
     a.server.deps.secrets.savePasted(`sk-ant-secret-${"z".repeat(30)}`);
@@ -239,6 +288,37 @@ describe("backup", () => {
     expect(readdirSync(join(aside, "album", old.trackId))).toEqual(["v1.wav"]);
   });
 
+  test("import preserves a different recording at the same album take path", async () => {
+    const { trackId } = await seed(a);
+    const restore = async () => {
+      const archive = new Uint8Array(await (await a.req("GET", "/api/backup/export?audio=1")).arrayBuffer());
+      const res = await b.destructive("POST", "/api/backup/import", "backup.import", "*", archive);
+      expect(res.status).toBe(200);
+      return (await res.json()) as { orphanedFiles: number; safetyCopy: string };
+    };
+    await restore();
+    // Both copies of the track now record a second take independently.
+    const record = async (h: Harness, sample: number) => {
+      const take = wav.slice();
+      take[44] = sample;
+      const res = await h.req("PUT", `/api/album/tracks/${trackId}/versions/1/audio`, take, {
+        "content-type": "audio/wav",
+      });
+      expect(res.ok).toBe(true);
+      return take;
+    };
+    const incoming = await record(a, 12);
+    const previous = await record(b, 23);
+    const result = await restore();
+    // The identical first take, source audio and peaks are shared.
+    expect(result.orphanedFiles).toBe(1);
+    const aside = result.safetyCopy.replace(/\.db$/, "-audio");
+    const path = join(trackId, "v1-t2.wav");
+    expect(new Uint8Array(readFileSync(join(aside, "album", path)))).toEqual(previous);
+    expect(new Uint8Array(readFileSync(join(b.server.deps.config.albumDir, path)))).toEqual(incoming);
+    expect((await restore()).orphanedFiles).toBe(0);
+  });
+
   test("export without audio carries the tables only", async () => {
     await seed(a);
     const res = await a.req("GET", "/api/backup/export?audio=0");
@@ -252,6 +332,70 @@ describe("backup", () => {
     expect(manifest.format).toBe("oak-backup");
     expect(manifest.files).toBeUndefined();
     expect(manifest.tables.sketches).toHaveLength(1);
+  });
+
+  test("a backup without audio retains the chosen take and never promises a missing recording", async () => {
+    const { trackId } = await seed(a);
+    const { backup, library } = b.server.deps.services;
+    backup.import(a.server.deps.services.backup.export(false).bytes);
+    const current = () => library.track(trackId).versions[0];
+    expect(current()).toMatchObject({
+      hasAudio: false,
+      currentTake: 1,
+      takes: [{ take: 1, bytes: wav.length, missing: true }],
+    });
+    expect(() => library.chooseTrackTake(trackId, 1, 1)).toThrow();
+    expect(() => library.trackAudio(trackId, 1)).toThrow();
+    library.addTrackTake(trackId, 1, wav, "audio/wav", null);
+    expect(current()).toMatchObject({
+      hasAudio: true,
+      currentTake: 2,
+      takes: [{ take: 1, missing: true }, { take: 2 }],
+    });
+    expect(() => library.chooseTrackTake(trackId, 1, 1)).toThrow();
+    expect(current()?.currentTake).toBe(2);
+    const response = await b.req("GET", `/api/album/tracks/${trackId}/versions/1/audio?take=2`);
+    expect(response.status).toBe(200);
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(wav);
+    backup.import(a.server.deps.services.backup.export(true).bytes);
+    expect(current()).toMatchObject({ hasAudio: true, currentTake: 1 });
+    expect(current()?.takes?.[0]).not.toHaveProperty("missing");
+  });
+
+  test("re-uploading original audio repairs a tables-only restore without duplicating metadata", async () => {
+    const { audioId } = await seed(a);
+    const { backup, library } = b.server.deps.services;
+    backup.import(a.server.deps.services.backup.export(false).bytes);
+    expect((await b.req("GET", `/api/audio/${audioId}`)).status).toBe(404);
+    const { store } = b.server.deps.services;
+    const write = store.write.bind(store);
+    try {
+      store.write = (path, data) => {
+        write(path, data.subarray(0, 8));
+        throw new Error("interrupted upload");
+      };
+      expect(() => library.uploadAudio("retry.wav", wav, "audio/wav")).toThrow("interrupted upload");
+    } finally {
+      store.write = write;
+    }
+    expect(readdirSync(store.audioDir)).toEqual([]);
+    expect((await b.req("GET", `/api/audio/${audioId}`)).status).toBe(404);
+    const upload = await b.json<AudioFile>("POST", "/api/audio?name=recovered.wav", wav, {
+      "content-type": "audio/wav",
+    });
+    expect(upload.status).toBe(200);
+    const response = await b.req("GET", `/api/audio/${audioId}`);
+    expect(response.status).toBe(200);
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(wav);
+    expect(upload.body).toMatchObject({ id: audioId, originalName: "take.wav", hasPeaks: false });
+    expect(library.audioList()).toEqual([upload.body]);
+    library.putPeaks(audioId, new Uint8Array([5, 6, 7]));
+    expect(library.uploadAudio("another.wav", wav, "audio/wav")).toMatchObject({
+      id: audioId,
+      originalName: "take.wav",
+      hasPeaks: true,
+    });
+    expect(library.audioList()).toHaveLength(1);
   });
 
   test("a damaged, foreign or newer archive is refused and nothing changes", async () => {
@@ -291,7 +435,245 @@ describe("backup", () => {
         ]),
       ),
     ).toBe(400);
+    // schemaVersion 0 must be refused (400) and never silently wipe the DB or write a pre-import copy.
+    const preImports = () =>
+      readdirSync(b.server.deps.config.backupsDir).filter((f) => f.startsWith("pre-import-"));
+    const zeroVersion = { ...newer, schemaVersion: 0 };
+    expect(
+      await tryImport(
+        writeZip([{ name: "backup.json", data: new TextEncoder().encode(JSON.stringify(zeroVersion)) }]),
+      ),
+    ).toBe(400);
     expect(dump(b)).toEqual(before);
+    expect(preImports()).toEqual([]);
+  });
+
+  test("malformed goals in v14-v28 and invalid column values in v29 return 400 without mutating DB or leaving pre-import copies", async () => {
+    await seed(b);
+    const before = dump(b);
+    const preImports = () =>
+      readdirSync(b.server.deps.config.backupsDir).filter((f) => f.startsWith("pre-import-"));
+    const tryImport = async (manifest: Record<string, unknown>) =>
+      (
+        await b.destructive(
+          "POST",
+          "/api/backup/import",
+          "backup.import",
+          "*",
+          writeZip([{ name: "backup.json", data: new TextEncoder().encode(JSON.stringify(manifest)) }]),
+        )
+      ).status;
+
+    const badOlderGoal = {
+      format: "oak-backup",
+      formatVersion: 1,
+      schemaVersion: 28,
+      contentVersion: null,
+      exportedAt: "2026-11-11T00:00:00.000Z",
+      tables: {
+        goals: [
+          {
+            id: "goal_00000000000000000001",
+            title: "Broken",
+            note: "",
+            kind: "project",
+            target_date: null,
+            target: null,
+            steps_json: "not-valid-json",
+            baseline: 0,
+            pinned: 0,
+            revision: 1,
+            created_at: "2026-11-11T00:00:00.000Z",
+            updated_at: "2026-11-11T00:00:00.000Z",
+            source: null,
+            sketch_id: null,
+          },
+        ],
+      },
+    };
+    expect(await tryImport(badOlderGoal)).toBe(400);
+    expect(dump(b)).toEqual(before);
+    expect(preImports()).toEqual([]);
+
+    // v29 invalid column value (CHECK constraint violation on listening_takes.take)
+    const badCurrentRow = {
+      format: "oak-backup",
+      formatVersion: 1,
+      schemaVersion: 29,
+      contentVersion: null,
+      exportedAt: "2026-11-11T00:00:00.000Z",
+      tables: {
+        listening_takes: [
+          {
+            unit: "INVALID_UNIT",
+            take: 99,
+            first_day: "not-a-date",
+            matched_day: null,
+            result: "retry",
+            supports_mask: null,
+            start_mode: null,
+          },
+        ],
+      },
+    };
+    expect(await tryImport(badCurrentRow)).toBe(400);
+    expect(dump(b)).toEqual(before);
+    expect(preImports()).toEqual([]);
+  });
+
+  test("restartCourse clears graded ladder passes from ladder and progress while keeping user transcriptions", async () => {
+    await seed(a);
+    const { repos } = a.server.deps;
+    const at = a.clock.now().toISOString();
+    repos.transcriptions.insert({
+      id: "tr_pre_restart",
+      sourceKind: "generated",
+      player: "pattern",
+      audioId: null,
+      songId: null,
+      title: "Ladder L1 pass",
+      artist: null,
+      key: { tonic: "C", mode: "major" },
+      bpm: 96,
+      meter: "4/4",
+      downbeatS: null,
+      fineTuneCents: 0,
+      ladderLevel: 1,
+      realism: 2,
+      regions: [],
+      checklist: {},
+      selfScore: null,
+      currentVersion: 1,
+      status: "done",
+      review: null,
+      createdAt: at,
+      updatedAt: at,
+      hiddenCode: 'note("c4 d4 e4 f4")',
+      gradedPass: true,
+      gymId: "GYM.01",
+    });
+    repos.transcriptions.insertVersion({
+      transcriptionId: "tr_pre_restart",
+      version: 1,
+      code: 'note("c4 d4 e4 f4")',
+      result: null,
+      createdAt: at,
+    });
+    const beforeLadder = await a.json<{ gradedPasses: Record<string, number> }>("GET", "/api/ladder");
+    expect(beforeLadder.body.gradedPasses["1"]).toBe(1);
+
+    const restart = await a.destructive("POST", "/api/data/restart", "data.restart", "*");
+    expect(restart.status).toBe(200);
+
+    const afterLadder = await a.json<{ gradedPasses: Record<string, number> }>("GET", "/api/ladder");
+    expect(afterLadder.body.gradedPasses).toEqual({ "1": 0, "2": 0, "3": 0, "4": 0, "5": 0, "6": 0, "8": 0 });
+    const progress = await a.json<{ milestones: { id: string; reachedAt: string | null }[] }>(
+      "GET",
+      "/api/progress",
+    );
+    expect(progress.body.milestones.every((m) => m.reachedAt === null)).toBe(true);
+    // User transcription work and its versions stay accessible.
+    const tr = await a.json<{ id: string; gradedPass?: boolean; versions: { code: string }[] }>(
+      "GET",
+      "/api/transcriptions/tr_pre_restart",
+    );
+    expect(tr.status).toBe(200);
+    expect(tr.body.id).toBe("tr_pre_restart");
+    expect(tr.body.gradedPass).toBe(false);
+    expect(tr.body.versions).toHaveLength(1);
+  });
+
+  test("backup import backfills missing families and track gates without needing a server restart", async () => {
+    const manifest = {
+      format: "oak-backup",
+      formatVersion: 1,
+      schemaVersion: 29,
+      contentVersion: null,
+      exportedAt: "2026-11-11T00:00:00.000Z",
+      tables: {
+        lesson_progress: [
+          {
+            lesson_id: "U01.L01",
+            status: "completed",
+            current_step: null,
+            split_part: null,
+            started_at: "2026-11-10T10:00:00.000Z",
+            completed_at: "2026-11-10T10:05:00.000Z",
+            best_score: 1,
+            completed_version: 1,
+            content_hash: null,
+            updated_at: "2026-11-10T10:05:00.000Z",
+          },
+          {
+            lesson_id: "U01.L02",
+            status: "completed",
+            current_step: null,
+            split_part: null,
+            started_at: "2026-11-10T10:10:00.000Z",
+            completed_at: "2026-11-10T10:15:00.000Z",
+            best_score: 1,
+            completed_version: 1,
+            content_hash: null,
+            updated_at: "2026-11-10T10:15:00.000Z",
+          },
+        ],
+      },
+    };
+    const archive = writeZip([
+      { name: "backup.json", data: new TextEncoder().encode(JSON.stringify(manifest)) },
+    ]);
+    const imp = await b.destructive("POST", "/api/backup/import", "backup.import", "*", archive);
+    expect(imp.status).toBe(200);
+    // U01.L02 unlocks fam.ear.pulse and fam.rhy.read; family backfill runs immediately on import.
+    expect(b.server.deps.repos.srs.card("fam.ear.pulse")).not.toBeNull();
+    expect(b.server.deps.repos.srs.card("fam.rhy.read")).not.toBeNull();
+  });
+
+  test("restarting the course requires its own confirmation and preserves the learner’s work", async () => {
+    await seed(a);
+    a.server.deps.repos.profile.patch({ onboardedAt: a.clock.now().toISOString() });
+    const settings = a.server.deps.repos.settings;
+    const userSettings = settings.all();
+    const db = a.server.deps.repos.db;
+    for (const [key, value] of [
+      ["srs.state", { sessionDays: ["2026-01-02"] }],
+      ["voice.cpOffers", { CP1: "2026-01-02" }],
+    ] as const)
+      db.query("INSERT OR REPLACE INTO settings (key, value_json, updated_at) VALUES (?, ?, ?)").run(
+        key,
+        JSON.stringify(value),
+        a.clock.now().toISOString(),
+      );
+    a.clock.advanceDays(21);
+    const before = dump(a);
+    expect(before.lesson_progress?.length).toBeGreaterThan(0);
+    const wrong = await a.destructive("POST", "/api/data/restart", "data.reset", "*");
+    expect(wrong.status).toBe(428);
+    expect(dump(a)).toEqual(before);
+    const restart = await a.destructive("POST", "/api/data/restart", "data.restart", "*");
+    expect(restart.status).toBe(200);
+    expect(db.query("SELECT key FROM settings WHERE key IN ('srs.state', 'voice.cpOffers')").all()).toEqual(
+      [],
+    );
+    expect(settings.all()).toEqual(userSettings);
+    expect((await a.req("GET", "/api/bootstrap")).status).toBe(200);
+    const after = dump(a);
+    expect(after.streak_weeks).toEqual([]);
+    expect(after.lesson_progress).toEqual([]);
+    expect(after.step_attempts).toEqual([]);
+    expect(a.server.deps.repos.profile.get()).toMatchObject({ weeklyGoal: 4, onboardedAt: null });
+    for (const table of [
+      "sketches",
+      "sketch_versions",
+      "album_tracks",
+      "album_track_versions",
+      "audio_files",
+      "tutor_messages",
+      "tutor_usage",
+    ])
+      expect(after[table]).toEqual(before[table]);
+    expect(readdirSync(a.server.deps.config.audioDir).length).toBeGreaterThan(0);
+    expect(readdirSync(a.server.deps.config.backupsDir).some((f) => f.startsWith("pre-restart-"))).toBe(true);
   });
 
   test("data reset empties every table and the audio folders, after a safety copy", async () => {
@@ -324,5 +706,99 @@ describe("backup", () => {
       readdirSync(a.server.deps.config.backupsDir).filter((f) => /^oak-\d{8}\.db$/.test(f)),
     ).toHaveLength(1);
     void BROWSER;
+  });
+
+  test("restartCourse strips pausedWeeks while keeping user preferences", async () => {
+    await seed(a);
+    const settings = a.server.deps.repos.settings;
+    const now = a.clock.now().toISOString();
+    settings.put("theme", "bark", now);
+    settings.put("pausedWeeks", ["2026-11-09"], now);
+    expect(settings.get("pausedWeeks")).toEqual(["2026-11-09"]);
+
+    const restart = await a.destructive("POST", "/api/data/restart", "data.restart", "*");
+    expect(restart.status).toBe(200);
+    expect(settings.get("pausedWeeks")).toEqual([]);
+    expect(settings.get("theme")).toBe("bark");
+  });
+
+  test("backup.import reports the actual referenced audio file count, excluding unreferenced archive extras", async () => {
+    const { audioId } = await seed(a);
+    const exported = a.server.deps.services.backup.export(true).bytes;
+    const entries = readZip(exported);
+    const manifest = JSON.parse(new TextDecoder().decode(entries.get("backup.json"))) as {
+      files: { path: string; bytes: number; sha256: string }[];
+    };
+    // Add an extra valid audio file to the archive that no imported DB row references.
+    const extraBytes = wav.slice();
+    extraBytes[44] = 99;
+    const { sha256 } = await import("./audio-store.ts");
+    const extraHash = sha256(extraBytes);
+    const extraPath = `audio/${extraHash}.wav`;
+    manifest.files.push({ path: extraPath, bytes: extraBytes.length, sha256: extraHash });
+    entries.set("backup.json", new TextEncoder().encode(JSON.stringify(manifest)));
+    entries.set(extraPath, extraBytes);
+    const withExtra = writeZip([...entries].map(([name, data]) => ({ name, data })));
+
+    const res = await b.destructive("POST", "/api/backup/import", "backup.import", "*", withExtra);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { audioFiles: number };
+    // Only the 3 referenced files (own audio + peaks + album track), NOT the unreferenced extra file.
+    expect(body.audioFiles).toBe(3);
+    expect(readdirSync(b.server.deps.config.audioDir).sort()).toEqual([`${audioId}.peaks`, `${audioId}.wav`]);
+  });
+
+  test("adaptive learning tables round-trip via backup and restartCourse clears srs_leeches while preserving routines", async () => {
+    const now = a.clock.now().toISOString();
+    a.server.deps.repos.srs.saveCard(
+      {
+        id: "fam.chd.quality-7th",
+        kind: "family",
+        status: "active",
+        model: "fsrs-7",
+        state: 1,
+        stability: 0.2,
+        stabilityFast: 0.2,
+        difficulty: 6,
+        scheduleStatus: "",
+        dueAt: now,
+        lastReviewAt: now,
+        reps: 6,
+        lapses: 0,
+        scheduledDays: 0,
+        learningStep: 0,
+        lastRatings: [1, 1, 1, 1, 1, 1],
+        consecutiveAgain: 6,
+        leechCount: 1,
+      },
+      { desiredRetention: 0.9 },
+      now,
+    );
+    a.server.deps.repos.adaptive.upsert({
+      cardId: "fam.chd.quality-7th",
+      status: "open",
+      triggeredAt: now,
+      consecutiveAgain: 6,
+      leechCount: 1,
+      cooldownUntil: "2026-11-12",
+      confusion: ["dim7", "m7b5"],
+      resolvedAt: null,
+      updatedAt: now,
+    });
+    a.server.deps.services.routines.create(
+      { name: "My Routine", active: true, blocks: [{ kind: "due-srs", minutes: 5 }] },
+      a.clock.now(),
+    );
+
+    const exported = a.server.deps.services.backup.export(false).bytes;
+    const imp = await b.destructive("POST", "/api/backup/import", "backup.import", "*", exported);
+    expect(imp.status).toBe(200);
+    expect(b.server.deps.repos.adaptive.get("fam.chd.quality-7th")?.confusion).toEqual(["dim7", "m7b5"]);
+    expect(b.server.deps.repos.adaptive.listRoutines()).toHaveLength(1);
+
+    const restart = await b.destructive("POST", "/api/data/restart", "data.restart", "*");
+    expect(restart.status).toBe(200);
+    expect(b.server.deps.repos.adaptive.list()).toHaveLength(0);
+    expect(b.server.deps.repos.adaptive.listRoutines()).toHaveLength(1);
   });
 });

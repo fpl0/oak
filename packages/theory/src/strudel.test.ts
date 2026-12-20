@@ -99,6 +99,10 @@ describe("chord table × voicing dictionaries (STYLE §5.2, measured)", () => {
     expect(await voiced("C+", "ireal")).toBe("error");
     expect(await voiced("C/E", "ireal")).toBe("error");
   });
+  test("patched legacy 7#11 voices the major 3rd, b7, 9, and #11 (e.g. D7#11)", async () => {
+    expect(await voiced("D7#11", "legacy")).toEqual([0, 4, 6, 8]); // C, E, F#, G#
+    expect(await voiced("C7#11", "legacy")).toEqual([2, 4, 6, 10]); // D, E, F#, Bb
+  });
 });
 
 describe("n steps and .scale() (STYLE §6)", () => {

@@ -143,6 +143,29 @@ test("pattern player: a Band under the hidden code follows its key, mutes by tra
   expect(r.dom).toBe(false); // the hidden code never reaches the page
 });
 
+test("pattern player respects Stop during warmup or unlock and can play again", async ({ page }) => {
+  await openPage(page);
+  const result = await page.evaluate(async () => {
+    const { oak } = (window as unknown as W).__oak;
+    const player = oak.createPatternPlayer();
+    const out = await player.load('mel: note("60 62 64 65").s("triangle")', { bars: 1, cps: 0.5 });
+    const warm = player.play();
+    player.stop();
+    await warm;
+    const afterWarm = player.playing;
+    const start = player.play();
+    await Promise.resolve();
+    player.stop();
+    await start;
+    const afterUnlock = player.playing;
+    await player.play();
+    const replay = player.playing;
+    player.dispose();
+    return { ok: out.ok, afterWarm, afterUnlock, replay };
+  });
+  expect(result).toEqual({ ok: true, afterWarm: false, afterUnlock: false, replay: true });
+});
+
 test("pattern player realism: R0 on the grid, R1–R4 bounded and deterministic, the learner's side untouched, the lead preloaded", async ({
   page,
 }) => {
@@ -217,7 +240,12 @@ test("pattern player realism: R0 on the grid, R1–R4 bounded and deterministic,
   // R1: every reference onset within ±15 ms of the grid (0.5 cps: ±0.0075 cycles), most of them moved
   const max = 0.015 * 0.5 + 1e-9;
   const devs = of(r.r1, "ref_mel").map((h) => h.begin - Math.round(h.begin * 8) / 8);
-  expect(devs.length).toBeGreaterThanOrEqual(31);
+  expect(devs.length).toBeGreaterThanOrEqual(32);
+  for (const performance of [r.r1, r.r1slow, r.r2, r.r3, r.r4]) {
+    for (const voice of ["ref_mel", "ref_drums"]) {
+      expect(of(performance, voice).filter((h) => h.begin >= 0 && h.begin <= max)).toHaveLength(1);
+    }
+  }
   expect(Math.max(...devs.map(Math.abs))).toBeLessThanOrEqual(max);
   expect(devs.filter((d) => Math.abs(d) > 1e-6).length).toBeGreaterThan(24);
   expect(r.r1again).toEqual(r.r1);

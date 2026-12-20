@@ -17,6 +17,35 @@ import { matchOnsets, pickupShift } from "./rhythm.ts";
 
 export type MelodyMatcher = Extract<Matcher, { m: "melody" }>;
 
+/** Find one register for the entire transcription. Compare simultaneous
+ * attacks, so an inserted note cannot shift every subsequent comparison.
+ * If several octaves fit equally well, prefer the source register. */
+function lineOffset(
+  target: readonly Note[],
+  answer: readonly Note[],
+  pairs: readonly (readonly [number, number])[],
+  keyShift: number,
+) {
+  const count = new Map<number, number>();
+  for (const [i, j] of pairs) {
+    const t = target[i],
+      a = answer[j];
+    if (!t || !a) continue;
+    const k = t.midi - a.midi;
+    if (mod12(k - keyShift) !== 0) continue;
+    count.set(k, (count.get(k) ?? 0) + 1);
+  }
+  let best = keyShift,
+    hits = 0;
+  for (const [k, n] of count) {
+    if (n > hits || (n === hits && Math.abs(k) < Math.abs(best))) {
+      best = k;
+      hits = n;
+    }
+  }
+  return best;
+}
+
 /**
  * `transcription` (by-ear steps, `DictationEx.byEar`): report like a transcription teacher. The first
  * difference by bar and beat (`melody.first-difference`), a right note at the wrong time
@@ -38,7 +67,7 @@ export function melodyEvents(n: Normalized, track?: string): NEvent[] {
   const ev = selectTrack(n, track ?? "@melody");
   if (ev.length === 0 && track === "@bass") {
     // A bass stage answered with one unlabelled line in a higher register (`note("f3 c3 …")`): the role is only
-    // inferred below C3, but the line is the bass the learner wrote, and the bass matchers are octave-free.
+    // inferred below C3, but the line is the bass the learner wrote, and the whole part may move up an octave.
     const lines = Object.entries(n.byTrack).filter(
       ([t, es]) => !t.startsWith("band.") && es.some((e) => e.midi !== null && e.chordSymbol === undefined),
     );
@@ -148,9 +177,16 @@ export function melodyMatch(
   const diagnostics: Diagnostic[] = [];
   if (T.length === 0 && A.length === 0) return { score: 1, dims: {}, diagnostics };
   if (A.length === 0) {
-    diagnostics.push(
-      diag("melody.no-line", { track: cfg.track ? ` in \`${cfg.track}\`` : "" }, undefined, "pitch"),
-    );
+    const ROLE_LINE: Record<string, string> = {
+      "@bass": "bass line",
+      "@melody": "melody line",
+      "@chords": "chord line",
+      "@drums": "drum line",
+    };
+    const roleLine = cfg.track ? ROLE_LINE[cfg.track] : undefined;
+    const line = roleLine ?? "melody line";
+    const track = cfg.track && !roleLine ? ` in \`${cfg.track.replace(/^@/, "")}\`` : "";
+    diagnostics.push(diag("melody.no-line", { line, track }, undefined, "pitch"));
     return {
       score: 0,
       dims: { pitch: { score: 0, weight: cfg.wPitch }, rhythm: { score: 0, weight: cfg.wRhythm } },
@@ -179,6 +215,11 @@ export function melodyMatch(
   // Wave 6 (`key-plan`): the exercise says which key each bar is in; nothing is inferred from the answer.
   const planned = !!tKey && (ctx.keyPlan?.length ?? 0) > 1;
   if (planned) aKey = tKey;
+  const om = matchOnsets(
+    T.map((n) => n.onset),
+    A.map((n) => n.onset),
+    cfg.rhythmTol,
+  );
   // Pitch values per mode.
   let value: (n: Note, side: "t" | "a") => number;
   let octaveAware = false;
@@ -201,6 +242,17 @@ export function melodyMatch(
     A = A.map((n) => ({ ...n, midi: n.midi + k }));
     value = (n) => n.midi;
     octaveAware = true;
+  } else if (cfg.lineRegister && (cfg.pitch === "key-relative" || cfg.pitch === "octave-free")) {
+    const keyShift =
+      cfg.pitch === "key-relative" && tKey && aKey ? pitchClassOfKey(tKey) - pitchClassOfKey(aKey) : 0;
+    const k = lineOffset(T, A, om.pairs, keyShift);
+    // Keep actual MIDI values for the explanation and editor highlights.
+    value = (n, side) => n.midi + (side === "a" ? k : 0);
+    octaveAware = true;
+    if (keyShift && tKey && aKey)
+      diagnostics.push(
+        diag("melody.transposed", { gotKey: keyText(aKey), expKey: keyText(tKey) }, undefined, "pitch"),
+      );
   } else if (cfg.pitch === "key-relative" && planned) {
     // A key plan is given (U17): both sides are read bar by bar in the key in force, so the degrees of a lifted
     // chorus are the degrees of its own key and a note is right when its pitch class is.
@@ -233,11 +285,15 @@ export function melodyMatch(
   }
   const tv = T.map((n) => value(n, "t"));
   const av = A.map((n) => value(n, "a"));
+  // Once an entire line is free to move to a comfortable octave,
+  // jumping only alternate notes changes the contour. Half-cost let
+  // every other note jump registers and still pass a melody at 85%.
+  const octaveCost = cfg.lineRegister ? 0.75 : 0.5;
   const pitchCost = (i: number, j: number): number => {
     const x = tv[i] as number;
     const y = av[j] as number;
     if (x === y) return 0;
-    return octaveAware && mod12(x - y) === 0 ? 0.5 : 1;
+    return octaveAware && mod12(x - y) === 0 ? octaveCost : 1;
   };
 
   // 2. Pitch score: weighted Levenshtein over pitch order.
@@ -246,19 +302,54 @@ export function melodyMatch(
     av.map((_, j) => j),
     (i, j) => pitchCost(i, j),
   );
-  const Sp = clampScore(1 - d / Math.max(T.length, A.length));
+  const count = Math.max(T.length, A.length);
   // 3. Rhythm score: onset F1 with the matcher's tolerance.
-  const om = matchOnsets(
-    T.map((n) => n.onset),
-    A.map((n) => n.onset),
-    cfg.rhythmTol,
-  );
   const Sr = f1(om.pairs.length, T.length, A.length);
+  // A transcription can preserve both the pitch sequence and the attacks
+  // separately yet put the wrong note on every beat between two rests.
+  // Only charge substitutions at shared attacks here. Gaps are already
+  // counted by edit distance and rhythm, so take the larger cost once.
+  const substitutions =
+    (strictKey || cfg.lineRegister) && cfg.wRhythm > 0
+      ? om.pairs.reduce((sum, [i, j]) => sum + pitchCost(i, j), 0)
+      : 0;
+  const Sp = clampScore(1 - Math.max(d, substitutions) / count);
   const onsetDiffers = (i: number, j: number): boolean =>
     !R.lte(R.abs(R.sub((A[j] as Note).onset, (T[i] as Note).onset)), cfg.rhythmTol);
 
   // 4. Joint alignment for the per-note findings.
-  const ops = needlemanWunsch(T.length, A.length, (i, j) => pitchCost(i, j) + (onsetDiffers(i, j) ? 0.5 : 0));
+  // Pitch order and rhythm are scored separately above. For feedback, pairing
+  // attacks two bars apart tells the learner to repair a note in the wrong
+  // phrase. Prefer two local gaps over a substitution more than a third of a
+  // bar away. Nearby slips can still name both the written and source beats.
+  // An entire phrase entered on the call instead of the reply can be much
+  // farther away. Only join distant attacks if the whole line supplies
+  // evidence for exactly one displacement, including every pitch and rest.
+  const shift =
+    T.length >= 2 && T.length === A.length && onsetDiffers(0, 0)
+      ? R.sub((A[0] as Note).onset, (T[0] as Note).onset)
+      : null;
+  const displaced =
+    shift !== null &&
+    T.every((t, i) => pitchCost(i, i) === 0 && R.eq(R.sub((A[i] as Note).onset, t.onset), shift));
+  const ops: Op[] = displaced
+    ? T.map((_, i) => ({ op: "sub" as const, i, j: i }))
+    : needlemanWunsch(T.length, A.length, (i, j) => {
+        if (!onsetDiffers(i, j)) return pitchCost(i, j);
+        const gap = Math.abs(R.toNum((T[i] as Note).onset) - R.toNum((A[j] as Note).onset));
+        return gap > 1 / 3 + 1e-9 ? 2.25 : pitchCost(i, j) + 0.5;
+      });
+  // Independent gaps in the traceback have no relative order. Start with
+  // whichever the learner will hear first.
+  const at = (op: Op) =>
+    op.op === "ins"
+      ? (A[op.j] as Note).onset
+      : op.op === "del"
+        ? (T[op.i] as Note).onset
+        : R.lt((A[op.j] as Note).onset, (T[op.i] as Note).onset)
+          ? (A[op.j] as Note).onset
+          : (T[op.i] as Note).onset;
+  ops.sort((a, b) => R.cmp(at(a), at(b)));
   const perNote: Diagnostic[] = [];
   const overlay: NonNullable<MatchResult["overlay"]> = { answer: [], missing: [] };
   const subs: { i: number; j: number; octave: boolean }[] = [];
@@ -279,9 +370,33 @@ export function melodyMatch(
       : cfg.pitch === "absolute" || cfg.pitch === "octave-free" || cfg.pitch === "transposition-invariant"
         ? pitchLabel(n.midi, tKey, dirOf(n, side))
         : pitchLabel(n.midi, side === "t" ? tKey : key, dirOf(n, side));
+  const locationText = (n: Note) => {
+    const p = locAt(n.onset, pos);
+    return `${p.bar === 0 ? "the pickup" : `bar ${p.bar}`}, beat ${p.beatLabel}`;
+  };
+  // Compare held lengths only on correct pitches at the right time. Use the
+  // same findings for the score, the editor marks and the first difference.
+  const lengths = new Map<number, Diagnostic>();
+  let durPairs = 0;
   for (const o of ops) {
     if (o.op === "match") {
-      overlay.answer.push({ id: (A[o.j] as Note).id, ok: !onsetDiffers(o.i, o.j) });
+      const a = A[o.j] as Note;
+      const t = T[o.i] as Note;
+      const onTime = !onsetDiffers(o.i, o.j);
+      if (cfg.durations && onTime) {
+        durPairs++;
+        if (R.lt(cfg.rhythmTol, R.abs(R.sub(a.dur, t.dur))))
+          lengths.set(
+            o.j,
+            diag(
+              "rhythm.duration",
+              { got: noteValueLabel(a.dur, ctx.meter), expected: noteValueLabel(t.dur, ctx.meter) },
+              locOf(a.event, pos),
+              "duration",
+            ),
+          );
+      }
+      overlay.answer.push({ id: a.id, ok: onTime && !lengths.has(o.j) });
       continue;
     }
     if (o.op === "sub") {
@@ -292,18 +407,24 @@ export function melodyMatch(
       if (pc === 0) continue; // same pitch, only the onset differs: a rhythm matter.
       // The target note was not played either: it is the ghost the roll and staff show from rung 3.
       overlay.missing.push(t.event);
-      const where = locAt(t.onset, pos, {
+      // An alignment can pair a wrong note with a source note at a different
+      // time. Point to what the learner actually wrote and name both beats.
+      const shifted = onsetDiffers(o.i, o.j);
+      const where = locAt(shifted ? a.onset : t.onset, pos, {
         track: a.event.track,
         noteIds: [a.id],
         ...(a.event.locs.length ? { code: a.event.locs } : {}),
       });
-      if (pc === 0.5) {
+      if (pc === octaveCost) {
         subs.push({ i: o.i, j: o.j, octave: true });
         otherErrors++;
         perNote.push(
           diag(
             "melody.octave",
-            { dir: (av[o.j] as number) > (tv[o.i] as number) ? "higher" : "lower" },
+            {
+              dir: (av[o.j] as number) > (tv[o.i] as number) ? "higher" : "lower",
+              ...(shifted ? { targetAt: `. In the source it starts in ${locationText(t)}` } : {}),
+            },
             where,
             "pitch",
           ),
@@ -321,6 +442,7 @@ export function melodyMatch(
               exp: e.name,
               expSyl: e.syl,
               line: lineWord(reference, cfg.track ?? t.event.track),
+              ...(shifted ? { targetAt: ` in ${locationText(t)}` } : {}),
             },
             where,
             "pitch",
@@ -389,15 +511,32 @@ export function melodyMatch(
   const real = subs.filter((s) => !s.octave);
   let indexShift = false;
   if (leftBehind) diagnostics.push(leftBehind);
-  if (!leftBehind && tKey && real.length > 0 && otherErrors === 0 && cfg.pitch !== "octave-free") {
+  const stepDelta = (aMidi: number, tMidi: number, keyA: KeySpec, keyT: KeySpec): number => {
+    const raw = stepIndex(aMidi, keyA) - stepIndex(tMidi, keyT);
+    if (!octaveAware && cfg.pitch === "octave-free") {
+      const m = ((raw % 7) + 7) % 7;
+      return m === 1 ? 1 : m === 6 ? -1 : raw;
+    }
+    return raw;
+  };
+  const diatonicTarget = !!tKey && T.every((n) => inScale(n.midi, tKey));
+  // An explicit `.scale()` on a different tonic (e.g. `.scale("D2:major")` against C major) is a wrong key,
+  // never the n-from-0 index slip, even when the transposed notes happen to fall inside the target key.
+  const explicitWrongKey =
+    !!aCtxKey && !!tKey && mod12(pitchClassOfKey(aCtxKey) - pitchClassOfKey(tKey)) !== 0;
+  if (!leftBehind && !explicitWrongKey && tKey && real.length > 0 && otherErrors === 0) {
     const keyA = cfg.pitch === "key-relative" ? (aKey ?? tKey) : tKey;
-    const deltas = real.map(
-      (s) => stepIndex((A[s.j] as Note).midi, keyA) - stepIndex((T[s.i] as Note).midi, tKey),
-    );
+    const staysInScale = !diatonicTarget || real.every((s) => inScale((A[s.j] as Note).midi, keyA));
+    const deltas = real.map((s) => stepDelta((A[s.j] as Note).midi, (T[s.i] as Note).midi, keyA, tKey));
     const up = deltas.filter((x) => x === 1).length;
     const down = deltas.filter((x) => x === -1).length;
     const dir = up >= down ? 1 : -1;
-    if (Math.max(up, down) / real.length >= 0.7 && real.length >= Math.max(2, Math.ceil(T.length / 2))) {
+    if (
+      staysInScale &&
+      Math.max(up, down) / real.length >= 0.7 &&
+      Math.max(up, down) / T.length >= 0.7 &&
+      real.length >= Math.max(2, Math.ceil(T.length / 2))
+    ) {
       const first = real.find((_, k) => deltas[k] === dir) as { i: number };
       const deg = degreeOf((T[first.i] as Note).midi, tKey);
       diagnostics.push(
@@ -414,22 +553,22 @@ export function melodyMatch(
   // Index shift on a tune with repeated notes (Ode to Joy): the alignment can pair shifted notes with
   // neighbours and hide the pattern, so test it note by note too. Same number of notes, same onsets, and
   // nearly every note one scale step off in the same direction.
-  if (
-    !leftBehind &&
-    !indexShift &&
-    tKey &&
-    cfg.pitch !== "octave-free" &&
-    T.length >= 3 &&
-    T.length === A.length
-  ) {
+  if (!leftBehind && !explicitWrongKey && !indexShift && tKey && T.length >= 3 && T.length === A.length) {
     const keyA = cfg.pitch === "key-relative" ? (aKey ?? tKey) : tKey;
+    const staysInScale = !diatonicTarget || A.every((n) => inScale(n.midi, keyA));
     const sameTimes = T.every((t, i) => R.eq(t.onset, (A[i] as Note).onset));
-    const deltas = T.map((t, i) => stepIndex((A[i] as Note).midi, keyA) - stepIndex(t.midi, tKey));
+    const deltas = T.map((t, i) => stepDelta((A[i] as Note).midi, t.midi, keyA, tKey));
     const up = deltas.filter((x) => x === 1).length;
     const down = deltas.filter((x) => x === -1).length;
     const dir = up >= down ? 1 : -1;
     const off = deltas.filter((x) => x !== 0).length;
-    if (sameTimes && off > 0 && Math.max(up, down) / T.length >= 0.7 && Math.max(up, down) === off) {
+    if (
+      staysInScale &&
+      sameTimes &&
+      off > 0 &&
+      Math.max(up, down) / T.length >= 0.7 &&
+      Math.max(up, down) === off
+    ) {
       const i = deltas.indexOf(dir);
       const deg = degreeOf((T[i] as Note).midi, tKey);
       diagnostics.push(
@@ -451,7 +590,7 @@ export function melodyMatch(
   // Every answer note in the key and one scale step off is the n-from-0 slip, not a tune in another key, even
   // when the slip happens to equal a chromatic transposition (C G A F typed as D A B G).
   const keyIdx = cfg.pitch === "key-relative" ? (aKey ?? tKey) : tKey;
-  const slipInKey = indexShift && !!keyIdx && A.every((n) => inScale(n.midi, keyIdx));
+  const slipInKey = !explicitWrongKey && indexShift && !!keyIdx && A.every((n) => inScale(n.midi, keyIdx));
   if (
     (ctx.transcription || ctx.requireKey) &&
     !slipInKey &&
@@ -475,14 +614,25 @@ export function melodyMatch(
         tonic: noteName(60 + mod12(pitchClassOfKey(tKey) - k), tKey).replace(/-?\d+$/, ""),
         mode: tKey.mode,
       };
-      const semis = Math.abs(k) % 12 || 12;
+      let shift = k;
+      if (cfg.pitch !== "absolute") {
+        const r = mod12(k);
+        shift = r < 6 ? r : r > 6 ? r - 12 : k >= 0 ? 6 : -6;
+      }
+      const abs = Math.abs(shift);
+      const octs = Math.floor(abs / 12);
+      const rem = abs % 12;
+      const semis =
+        cfg.pitch === "absolute" && abs > 12
+          ? `${abs} half steps (${octs === 1 ? "an octave" : `${octs} octaves`} and ${rem} half step${rem === 1 ? "" : "s"})`
+          : `${abs} half step${abs === 1 ? "" : "s"}`;
       moved = diag(
         "melody.wrong-key",
         {
           gotKey: keyText(gotKey),
           expKey: keyText(tKey),
-          semis: `${semis} half step${semis === 1 ? "" : "s"}`,
-          dir: k > 0 ? "up" : "down",
+          semis,
+          dir: shift > 0 ? "up" : "down",
         },
         undefined,
         "pitch",
@@ -497,7 +647,7 @@ export function melodyMatch(
     }
     diagnostics.push(moved);
   } else if (!indexShift) diagnostics.push(...perNote);
-  if (ctx.transcription && !moved) {
+  if ((ctx.transcription || strictKey) && !moved) {
     const say = (x: { name: string; syl: string }): string =>
       x.syl && x.syl !== x.name ? `${x.name} (${x.syl})` : x.name;
     // Right pitch, wrong time: the matcher's alignment already paired them; say where the note belongs.
@@ -514,23 +664,35 @@ export function melodyMatch(
           "rhythm",
         ),
       );
+      if (displaced) break;
     }
-    const first = ops.find((o) => o.op !== "match");
+    const first = ops.find((o) => o.op !== "match" || lengths.has(o.j));
     if (first) {
       let what = "";
       let onset = (T[0] as Note | undefined)?.onset ?? [0, 1];
-      if (first.op === "sub") {
+      if (first.op === "match") {
+        const { got, expected } = (lengths.get(first.j) as Diagnostic).params;
+        onset = (A[first.j] as Note).onset;
+        what = `your note lasts ${got}. Listen for the source holding it for ${expected}`;
+      } else if (first.op === "sub") {
         const t = T[first.i] as Note;
         const a = A[first.j] as Note;
         onset = R.lt(a.onset, t.onset) ? a.onset : t.onset;
         const cost = pitchCost(first.i, first.j);
-        const later = onsetDiffers(first.i, first.j) ? ", and at another time" : "";
+        const shifted = onsetDiffers(first.i, first.j);
+        const later = shifted
+          ? `. Yours starts in ${locationText(a)}. The source starts in ${locationText(t)}`
+          : "";
         what =
           cost === 0
-            ? `${say(label(a, aKey, "a"))} is the right note at the wrong time`
-            : cost === 0.5
+            ? displaced
+              ? `the whole line starts ${R.lt(a.onset, t.onset) ? "early" : "late"}. Keep the pitches and spacing. Move the start from ${locationText(a)} to ${locationText(t)}`
+              : `${say(label(a, aKey, "a"))} is the right note at the wrong time`
+            : cost === octaveCost
               ? `${say(label(a, aKey, "a"))} is the right note, but an octave ${(av[first.j] as number) > (tv[first.i] as number) ? "higher" : "lower"} than the source${later}`
-              : `${say(label(a, aKey, "a"))} where the source has ${say(label(t, tKey, "t"))}${later}`;
+              : shifted
+                ? `you played ${say(label(a, aKey, "a"))} in ${locationText(a)}. Listen for ${say(label(t, tKey, "t"))} in ${locationText(t)}`
+                : `${say(label(a, aKey, "a"))} where the source has ${say(label(t, tKey, "t"))}`;
       } else if (first.op === "del") {
         const t = T[first.i] as Note;
         onset = t.onset;
@@ -540,9 +702,21 @@ export function melodyMatch(
         onset = a.onset;
         what = `yours has an extra ${say(label(a, aKey, "a"))}`;
       }
-      diagnostics.push(diag("melody.first-difference", { what }, locAt(onset as Rat, pos), "pitch"));
+      diagnostics.push(
+        diag(
+          "melody.first-difference",
+          { what },
+          locAt(onset as Rat, pos),
+          first.op === "match" ? "duration" : "pitch",
+        ),
+      );
     }
-    if (Sr === 1 && Sp < 1) diagnostics.push(diag("melody.pitch-only", {}, undefined, "pitch"));
+    if (substitutions > d && !displaced) {
+      const pair = om.pairs.find(([i, j]) => pitchCost(i, j) > 0);
+      if (pair)
+        diagnostics.push(diag("melody.alignment", {}, locAt((T[pair[0]] as Note).onset, pos), "pitch"));
+    } else if (Sr === 1 && Sp < 1 && !lengths.size)
+      diagnostics.push(diag("melody.pitch-only", {}, undefined, "pitch"));
   }
 
   // 6. Summary findings.
@@ -551,35 +725,10 @@ export function melodyMatch(
     diagnostics.push(diag("melody.contour-right", {}, undefined, "contour"));
   if (Sp === 1 && Sr < 1) diagnostics.push(diag("melody.rhythm-only", {}, undefined, "rhythm"));
 
-  // 6b. Written lengths (`durations`, a transcription of a line with held notes and rests): every note that is
-  // right in pitch and time is also compared in length (its own length, cut where the next note starts). A note
-  // written half as long with a rest after it is another rhythm: the rhythm credit falls by up to half.
-  let durAcc = 1;
-  let durPairs = 0;
-  if (cfg.durations) {
-    let hits = 0;
-    const found: Diagnostic[] = [];
-    for (const o of ops) {
-      if (o.op !== "match" || onsetDiffers(o.i, o.j)) continue;
-      const t = T[o.i] as Note;
-      const a = A[o.j] as Note;
-      durPairs++;
-      if (R.lte(R.abs(R.sub(a.dur, t.dur)), cfg.rhythmTol)) {
-        hits++;
-        continue;
-      }
-      found.push(
-        diag(
-          "rhythm.duration",
-          { got: noteValueLabel(a.dur, ctx.meter), expected: noteValueLabel(t.dur, ctx.meter) },
-          locOf(a.event, pos),
-          "duration",
-        ),
-      );
-    }
-    durAcc = durPairs === 0 ? 1 : hits / durPairs;
-    diagnostics.push(...found.slice(0, 3));
-  }
+  // A note written half as long with a rest after it is another rhythm.
+  // The rhythm credit falls by up to half.
+  const durAcc = durPairs === 0 ? 1 : (durPairs - lengths.size) / durPairs;
+  diagnostics.push(...[...lengths.values()].slice(0, 3));
   const SrLen = Sr * (cfg.durations ? 0.5 + 0.5 * durAcc : 1);
 
   const wSum = cfg.wPitch + cfg.wRhythm || 1;

@@ -93,3 +93,30 @@ test("audibility table for every group-H control, every U05–U07 tool and every
   for (const r of table.controls)
     if (wave4.includes(String(r.id))) expect(r.error, String(r.id)).toBeUndefined();
 });
+
+test("each wavetable voice starts, including the first attack in a fresh offline frame", async ({ page }) => {
+  await openPage(page);
+  const rows = await page.evaluate(
+    async (cases) => {
+      const h = (window as unknown as W).__oak.harness;
+      const out = [];
+      for (const c of cases) {
+        const result = await h.audible(c.control, c.value, c.base, c.id);
+        out.push({
+          control: c.control,
+          audible: result.audible,
+          repeat: result.repeatDb,
+          error: result.error,
+        });
+      }
+      return out;
+    },
+    CONTROL_CASES.filter((c) => c.id === "tb.wt"),
+  );
+  expect(rows).toHaveLength(4);
+  for (const row of rows) {
+    expect(row.error, row.control).toBeUndefined();
+    expect(row.audible, row.control).toBe(true);
+    expect(row.repeat, row.control).toBeLessThan(-80);
+  }
+});

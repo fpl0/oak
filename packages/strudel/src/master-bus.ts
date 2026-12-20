@@ -1,9 +1,9 @@
 // The master bus (architecture §6.5, spikes/s3-sounds/src/oak-audio.ts):
 //
 //   superdough destinationGain ─┐
-//   transcription player ───────┼─▶ input ─▶ limiter ─▶ trim ─┬─▶ volume ─▶ ctx.destination
-//                               │     └─▶ preAnalyser         ├─▶ analyser (meter, Oak scope)
-//                               │                             └─▶ tapGain ─▶ tap (MediaStream, the recorder)
+//   transcription player ───────┼─▶ input ─▶ limiter ─▶ fade ─▶ trim ─┬─▶ volume ─▶ ctx.destination
+//                               │     └─▶ preAnalyser                 ├─▶ analyser (meter, Oak scope)
+//                               │                                     └─▶ tapGain ─▶ tap (MediaStream, the recorder)
 //
 // Oak 2.0 W1: `volume ─▶ listen-through stage ─▶ ctx.destination` (listen-through.ts). The stage is a pass-through
 // unless the learner turns it on; it sits after the analyser and record-tap branches, so a muffled or quiet listen
@@ -31,7 +31,7 @@ export interface MasterBusInternals extends MasterBus {
   attachSuperdough(): void;
   /** The recorder's own level before the tap: a take fades out on it, never what the listener hears. */
   readonly tapGain: GainNode;
-  /** Duck the input to silence for `ms`, then restore: cuts every ringing voice (panic). */
+  /** Duck the mix to silence for `ms`, then restore: cuts every ringing voice (panic). */
   duck(ms?: number): void;
   dispose(): void;
 }
@@ -58,7 +58,9 @@ export function levelOf(
 
 export function createMasterBus(ctx: AudioContext): MasterBusInternals {
   const input = new GainNode(ctx, { gain: 1 });
+  const monitorInput = new GainNode(ctx, { gain: 1 });
   const limiter = new DynamicsCompressorNode(ctx, LIMITER);
+  const fade = new GainNode(ctx);
   const trim = new GainNode(ctx, { gain: 10 ** (-limiterMakeupDb() / 20) });
   const volume = new GainNode(ctx, { gain: 1 });
   const analyser = new AnalyserNode(ctx, { fftSize: 2048, smoothingTimeConstant: 0 });
@@ -68,8 +70,10 @@ export function createMasterBus(ctx: AudioContext): MasterBusInternals {
   const listen = listenStage(ctx);
   input.connect(limiter);
   input.connect(preAnalyser);
-  limiter.connect(trim);
+  limiter.connect(fade);
+  fade.connect(trim);
   trim.connect(volume);
+  monitorInput.connect(volume);
   volume.connect(listen.input);
   listen.output.connect(ctx.destination);
   trim.connect(analyser);
@@ -79,6 +83,10 @@ export function createMasterBus(ctx: AudioContext): MasterBusInternals {
   let attached = 0;
   let attachedGain: GainNode | null = null;
   let output: SuperdoughOutputLike | null = null;
+  let hookedOutput: SuperdoughOutputLike | null = null;
+  let originalInit: SuperdoughOutputLike["initializeAudio"] | null = null;
+  let wrappedInit: SuperdoughOutputLike["initializeAudio"] | null = null;
+  let hadOwnInit = false;
   const levelBuf = new Float32Array(analyser.fftSize);
 
   const attach = (): void => {
@@ -96,6 +104,7 @@ export function createMasterBus(ctx: AudioContext): MasterBusInternals {
 
   return {
     input,
+    monitorInput,
     limiter,
     trim,
     analyser,
@@ -116,27 +125,55 @@ export function createMasterBus(ctx: AudioContext): MasterBusInternals {
       const controller = webaudio.getSuperdoughAudioController() as { output: SuperdoughOutputLike };
       output = controller.output;
       if (!output.__oakHooked) {
-        const original = output.initializeAudio.bind(output);
         const self = output;
-        self.initializeAudio = () => {
-          original();
+        const orig = self.initializeAudio;
+        const wrapped = function (this: SuperdoughOutputLike) {
+          orig.call(this);
           if (output === self) attach();
         };
+        hookedOutput = self;
+        originalInit = orig;
+        wrappedInit = wrapped;
+        hadOwnInit = Object.hasOwn(self, "initializeAudio");
+        self.initializeAudio = wrapped;
         self.__oakHooked = true;
       }
       attach();
     },
     duck(ms = 60) {
+      // Panic disconnects superdough immediately. Fade what is already buffered
+      // in the limiter within its 6 ms lookahead, before that hard cut reaches us.
       const t = ctx.currentTime;
-      input.gain.cancelScheduledValues(t);
-      input.gain.setValueAtTime(input.gain.value, t);
-      input.gain.linearRampToValueAtTime(0, t + 0.01);
-      input.gain.setValueAtTime(0, t + ms / 1000);
-      input.gain.linearRampToValueAtTime(1, t + ms / 1000 + 0.01);
+      fade.gain.cancelScheduledValues(t);
+      fade.gain.setValueAtTime(fade.gain.value, t);
+      fade.gain.linearRampToValueAtTime(0, t + 0.003);
+      fade.gain.setValueAtTime(0, t + ms / 1000);
+      fade.gain.linearRampToValueAtTime(1, t + ms / 1000 + 0.01);
     },
     dispose() {
+      if (hookedOutput && hookedOutput.initializeAudio === wrappedInit && originalInit) {
+        if (hadOwnInit) hookedOutput.initializeAudio = originalInit;
+        else delete (hookedOutput as Partial<SuperdoughOutputLike>).initializeAudio;
+        delete hookedOutput.__oakHooked;
+      }
+      hookedOutput = null;
+      originalInit = null;
+      wrappedInit = null;
+      output = null;
+      attachedGain = null;
       listen.dispose();
-      for (const node of [input, limiter, trim, volume, analyser, preAnalyser, tapGain, tap]) {
+      for (const node of [
+        input,
+        monitorInput,
+        limiter,
+        fade,
+        trim,
+        volume,
+        analyser,
+        preAnalyser,
+        tapGain,
+        tap,
+      ]) {
         try {
           node.disconnect();
         } catch {

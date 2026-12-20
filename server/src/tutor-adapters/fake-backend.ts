@@ -23,6 +23,7 @@ import {
 
 /** Markers a learner message may contain (case-insensitive). Several may be combined. */
 export const FAKE_TUTOR_MARKERS = {
+  "#lilt": "pair with #card to propose two bars at 84 BPM in 6/8",
   "#card": "adds a propose_code card (a 4-bar C-major idea; Oak lints and runs it, then decides Apply)",
   "#tool": "calls get_learner_progress first (tool_start + tool_result events)",
   "#think": "streams thinking deltas before the answer",
@@ -207,7 +208,9 @@ export function fakeCapstoneReview(
     bars: span(i === 0 ? 3 : 2, i === 0 ? 4 : 2),
     why: about(
       i,
-      "The melody ends on 5, so the loop sounds open. Ending on 1 over the tonic chord closes the phrase.",
+      i === 0
+        ? "The melody ends on 5, so the loop sounds open. Ending on 1 over the tonic chord closes the phrase."
+        : "Every note of the chord plays across all four beats, which crowds the melody. Leaving space in bar 2 lets the tune breathe.",
     ),
     tryCode,
     skills: [],
@@ -410,11 +413,20 @@ export class FakeTutorBackend implements TutorBackend {
           name: "propose_code",
           input: {
             kind: input.kind === "hint" ? "hint" : "example",
-            title: "Four bars in C major",
-            code: FAKE_CARD_CODE,
-            explanation:
-              "The bass walks 1, 4, 5, 1 and the melody plays the notes of each chord above it, then falls home to 1.",
-            bars: 4,
+            ...(markers.has("#lilt")
+              ? {
+                  title: "Two big beats",
+                  code: 'setcpm(84/2)\nmel: note("<[d5 a4 f4 g4@2 a4] d5>").s("sine")',
+                  explanation: "Hum the top note, then listen for its return over the two beats of bar 2.",
+                  bars: 2,
+                }
+              : {
+                  title: "Four bars in C major",
+                  code: FAKE_CARD_CODE,
+                  explanation:
+                    "The bass walks 1, 4, 5, 1 and the melody plays the notes of each chord above it, then falls home to 1.",
+                  bars: 4,
+                }),
           },
         },
         signal,

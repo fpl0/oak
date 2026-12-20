@@ -46,11 +46,11 @@ const KICK = 'kick: s("bd ~ ~ ~ ~ ~ ~ bd ~ ~ bd ~ ~ ~ ~ ~")';
 const SNARE = 'snare: s("~ sd ~ sd")';
 const hats = (call = "") => `hats: s("hh*16").velocity("[1 .4 .7 .4]*4")${call}.gain(.5)`;
 /** Rhodes on the "and" of 1 and the "and" of 3: eighth places, which sixteenth swing never moves. */
-const chords = (call = "") =>
-  `chords: chord("<Am7 Dm7>").voicing().struct("~ ~ x ~ ~ ~ ~ ~ ~ ~ x ~ ~ ~ ~ ~")${call}.s("rhodes").gain(.5)`;
+const CHORDS =
+  'chords: chord("<Am7 Dm7>").voicing().struct("~ ~ x ~ ~ ~ ~ ~ ~ ~ x ~ ~ ~ ~ ~").s("rhodes").gain(.5)';
 const bass = (call = "") =>
   `bass: n("<0 3>").struct("x ~ ~ ~ ~ ~ ~ x ~ ~ x ~ ~ ~ ~ ~").scale("A1:minor")${call}.s("fingerbass")`;
-const groove = (call: string) => code(`${KICK}${call}`, SNARE, hats(call), chords(call), bass(call));
+const groove = (call: string) => code(`${KICK}${call}`, SNARE, hats(call), CHORDS, bass(call));
 
 const GROOVE_LIGHT = groove(LEAN);
 const GROOVE_STRAIGHT = groove("");
@@ -72,24 +72,32 @@ const SWUNG_TAPS = at(beatsOf([0, 2 / 3], 2));
 /** S3: the eighth-note hi-hat alone, swung by an amount the learner changes. */
 const READ_SWING = code('hats: s("hh*8").swingBy(.2, 4).gain(.6)', 'kick: s("bd ~ bd ~")');
 
-/** S4: four grooves, each at its own tempo; the hats (and the bass) swing by one amount. */
-const earGroove = (bpm: number, amount: string, slices: 4 | 8) =>
-  `${tempo(bpm)}${[
+/** S4: same pulse and bass rhythm across each set. Change subdivision for the last item. */
+const FIRST_BASS = "<[a1 ~ a1 a2 g1 ~ e2 g2] [d2 ~ d2 d3 c2 ~ a1 c2]>";
+const LOW_BASS = "<[a1 e2 ~ c2 a1 ~ g1 ~] [d2 a1 ~ f2 d2 ~ c2 ~]>";
+const LOW_REPLY = "<[a1 c2 ~ e2 a1 ~ g1 ~] [d2 f2 ~ a1 d2 ~ c2 ~]>";
+const HIGH_REPLY = "<[a2 ~ g2 c2 ~ e2 c2 ~] [d2 ~ a2 f2 ~ c3 f2 ~]>";
+const HIGH_BASS = "<[a2 ~ g2 e2 ~ c2 e2 ~] [d2 ~ f2 a2 ~ c3 a2 ~]>";
+const earGroove = (amount: string, slices: 4 | 8, line = FIRST_BASS) =>
+  `${tempo(BPM)}${[
     'kick: s("bd ~ bd ~")',
     SNARE,
     `hats: s("hh*${slices === 8 ? 16 : 8}").swingBy(${amount}, ${slices}).gain(.6)`,
-    `bass: note("<[a1 ~ a1 a2 g1 ~ e2 g2] [d2 ~ d2 d3 c2 ~ a1 c2]>").swingBy(${amount}, ${slices}).s("fingerbass")`,
+    `bass: note("${line}")${slices === 4 ? `.swingBy(${amount}, 4)` : ""}.s("fingerbass")`,
   ].join("\n")}`;
 const earHints = (): HintLadder =>
   ladder(
-    "Listen to the hi-hat alone and compare the two hits of each pair: the first is longer by some amount.",
+    "Focus on the hi-hat. Compare the gap between two hits with the wait for the next pair.",
     "Even pairs are straight. A first note one and a half times the second is a light lean; twice as long is the triplet feel of the blues; three times as long is hard.",
-    "Count “1 trip let” silently with each beat: if the short hit lands on “let”, the long note is twice the short one.",
+    "For eighths say “1 trip let” on each beat. For sixteenths say it twice as fast. If the second tick lands on “let”, the first gap is twice the second.",
   );
-const feel = (id: string, prompt: string, stimulus: string, answer: string, why: string): IdentifyEx => ({
+const EAR_WRONG =
+  "Not that ratio. Focus on one pair of hi-hat ticks and compare the first gap with the second: even (1:1), slightly leaning (3:2), triplet long–short (2:1), or sharply dotted (3:1).";
+const feel = (id: string, prompt: string, stimulus: string, answer: string): IdentifyEx => ({
   kind: "identify",
+  reviewPart: { track: "hats", label: "The hats alone" },
   id,
-  version: 1,
+  version: 2,
   role: "check",
   prompt,
   skills: [{ skill: "R13", w: 1 }],
@@ -98,7 +106,7 @@ const feel = (id: string, prompt: string, stimulus: string, answer: string, why:
   cue: { context: "none", countInBars: 1, click: false, replays: -1 },
   answer: { ui: "choice", options: [...SWING_RATIO_OPTIONS] },
   correct: { choice: [answer] },
-  feedbackText: { "id.wrong": why },
+  feedbackText: { "id.wrong": EAR_WRONG },
   tests: [
     { name: answer, response: { answer: { choice: [answer] } }, expect: "pass" },
     {
@@ -118,11 +126,11 @@ const S5_STARTER = code(
   S5_KICK,
   SNARE,
   'hats: s("hh*16").velocity("[1 .4 .7 .4]*4")⟪.swingBy(1/3, 4)⟫.gain(.5)',
-  chords(),
+  CHORDS,
   S5_BASS,
 );
 const plain = (starter: string) => starter.replace(/[⟪⟫]/g, "");
-const s5 = (hatsLine: string) => code(S5_KICK, SNARE, hatsLine, chords(), S5_BASS);
+const s5 = (hatsLine: string) => code(S5_KICK, SNARE, hatsLine, CHORDS, S5_BASS);
 const S5_SOLUTION = s5(hats(LEAN));
 const SIXTEENTHS_LEAN: RubricRule = {
   id: "sixteenths-lean",
@@ -146,7 +154,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "R1.L02",
-  version: 4,
+  version: 6,
   title: "Swing Ratios",
   objective:
     "I can set how hard a groove swings, from straight to hard swing, on the eighths or the sixteenths.",
@@ -169,13 +177,15 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "three-leans",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen to the hi-hat's pairs of sixteenths in the three loops; only their spacing changes. Notice which loop sits back and leans and which feels stiff. In the third loop, listen for the bar where the lean starts to bounce.",
+          "Listen for pairs of quick hi-hat ticks. Are the spaces even? In the last loop, follow what happens to the second tick of each pair as the bars go by.",
         skills: [{ skill: "R13", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Tap one beat of the first loop and one beat of the second. Try changing the gap after the first tick. Which version does the last loop move towards?",
         items: [
           {
             code: GROOVE_LIGHT,
@@ -238,19 +248,19 @@ export default defineLesson({
       exercise: {
         kind: "run-investigate",
         id: "long-against-short",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Run the hi-hat and read one beat on the roll. Change the swing amount, the first number in the swing call, to `1/3`, then to `.5`, running it each time. Then answer: where the second hit starts at `.2`, and how many times longer the long hit is at `1/3`.",
+          "Run the hi-hat at `.2` and find the second tick on the roll. Change the first number in the swing call to `1/3`, then `.5`. Replay each time and compare the two gaps in a beat.",
         skills: [{ skill: "R13", w: 1 }],
         feedbackText: {
           "investigate.wrong":
-            "Not quite. Read one beat on the roll at each amount: where the second hit starts, and how long the first hit is against the second.",
+            "Not quite. Read one beat on the roll at each amount: where the second hit starts, and how long the first gap is against the second.",
         },
         hints: ladder(
           "At `.2`, read on the roll where the second hit of a beat starts: halfway, or later.",
           "The call moves the second hit of each pair later by half the amount, measured in beats: `.2` moves it a tenth of a beat.",
-          "At `1/3` the second hit starts two thirds of the way through the beat, so the long hit lasts two thirds and the short one third.",
+          "At `1/3` the second hit starts two thirds of the way through the beat, so the first gap spans two thirds and the second one third.",
         ),
         code: { starter: READ_SWING },
         mustPlayLoops: 1,
@@ -267,7 +277,7 @@ export default defineLesson({
           },
           {
             q: "number",
-            prompt: "At `1/3`, how many times longer is the long hit than the short one?",
+            prompt: "At `1/3`, how many times as long is the first gap as the second?",
             correct: 2,
           },
         ],
@@ -298,43 +308,39 @@ export default defineLesson({
       exercise: {
         kind: "all",
         id: "how-hard-it-swings",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
-          "Four grooves, each at its own tempo. In the first three the eighth notes swing; in the last one the sixteenths do. For each, pick how hard it swings.",
+          "Compare the spacing of the hats at one steady tempo. In the first three grooves each pair takes a beat, in the last it takes half a beat. Which swing ratio do you hear in each?",
         skills: [{ skill: "R13", w: 1 }],
         hints: earHints(),
         srs: [{ family: "fam.rhy.swing", mode: "review-if-due" }],
         tests: [],
+        listeningRetakes: [
+          {
+            id: "low",
+            clips: [
+              { partId: "groove-three", code: earGroove("1/3", 4, LOW_BASS) },
+              { partId: "groove-four", code: earGroove("1/3", 4, LOW_REPLY) },
+              { partId: "groove-two", code: earGroove(".5", 4, LOW_BASS) },
+              { partId: "groove-one", code: earGroove(".2", 8, LOW_REPLY) },
+            ],
+          },
+          {
+            id: "high",
+            clips: [
+              { partId: "groove-four", code: earGroove("1/3", 4, HIGH_BASS) },
+              { partId: "groove-three", code: earGroove("1/3", 4, HIGH_REPLY) },
+              { partId: "groove-one", code: earGroove(".2", 4, HIGH_BASS) },
+              { partId: "groove-two", code: earGroove(".5", 8, HIGH_REPLY) },
+            ],
+          },
+        ],
         parts: [
-          feel(
-            "groove-one",
-            "Groove 1: the eighth notes.",
-            earGroove(104, ".2", 4),
-            "light",
-            "This one is light swing, 3:2: the long hit is one and a half times the short one, a lean more felt than heard.",
-          ),
-          feel(
-            "groove-two",
-            "Groove 2: the eighth notes.",
-            earGroove(96, ".5", 4),
-            "hard",
-            "This one is hard swing, 3:1: the long–short of a dotted eighth and a sixteenth, the short hit squeezed against the next beat.",
-          ),
-          feel(
-            "groove-three",
-            "Groove 3: the eighth notes.",
-            earGroove(112, "1/3", 4),
-            "triplet",
-            "This one is triplet swing, 2:1: the short hit lands on the last note of a triplet, the shuffle of the blues.",
-          ),
-          feel(
-            "groove-four",
-            "Groove 4: the sixteenth notes.",
-            earGroove(88, "1/3", 8),
-            "triplet",
-            "This one is triplet swing, 2:1, on the sixteenths: each half beat is cut long–short, the lazy hi-hat of hip-hop and neo-soul.",
-          ),
+          feel("groove-one", "Groove 1: the eighth notes.", earGroove(".2", 4), "light"),
+          feel("groove-two", "Groove 2: the eighth notes.", earGroove(".5", 4), "hard"),
+          feel("groove-three", "Groove 3: the eighth notes.", earGroove("1/3", 4), "triplet"),
+          feel("groove-four", "Groove 4: the sixteenth notes.", earGroove("1/3", 8), "triplet"),
         ],
       },
     },
@@ -490,7 +496,6 @@ export default defineLesson({
         // The override serves every rule of the rubric, suggestions included, so it stays neutral. The swing
         // rule's catalog details name a call; below rung 4 they describe the sound only.
         feedbackText: {
-          "rubric.unmet": "{label}: not yet.",
           "rhythm.swing-missing": "The sixteenth pairs are not long–short yet on the line that plays them.",
           "rhythm.swing-amount":
             "`{line}` swings at {ratio}:1; the brief asks for {range}:1, a lean you can hear.",
@@ -511,7 +516,14 @@ export default defineLesson({
           },
           {
             name: "minimal: the hi-hat leans, lightly",
-            response: { code: code(KICK, SNARE, hats(LEAN), MAKE_BASS()) },
+            response: {
+              code: code(
+                S5_KICK,
+                SNARE,
+                hats(LEAN),
+                'bass: n("<0 5 2 6>").struct("x ~ ~ ~ ~ ~ ~ ~ x ~ x ~ ~ ~ ~ ~").scale("A1:minor").s("fingerbass")',
+              ),
+            },
             expect: "pass",
           },
           { name: "every line at 3:2", response: { code: make(LEAN) }, expect: "pass" },
@@ -520,7 +532,10 @@ export default defineLesson({
             response: {
               code: make('.swingBy("<0 .1 .2 .33>", 8)')
                 .replace(`setcpm(${BPM}/4)`, "setcpm(80/4)")
-                .replace('snare: s("~ sd ~ sd")', 'snare: s("~ sd ~ [sd ~ ~ sd]").velocity("1 1 1 .3")'),
+                .replace(
+                  'snare: s("~ sd ~ sd")',
+                  'snare: s("~ sd ~ [sd ~ ~ sd]").velocity("1 1 1 .3").swingBy("<0 .1 .2 .33>", 8)',
+                ),
             },
             expect: "pass",
           },

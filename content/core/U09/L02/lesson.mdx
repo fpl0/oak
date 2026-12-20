@@ -1,37 +1,37 @@
 {/* U09.L02 Verse & Chorus: prose only, one <Step> per step of lesson.ts. Code lives in lesson.ts. */}
 
 <Step id="S1">
-Each song you have made so far is one block of music: a loop, or eight bars that loop, then land. Most songs on your records have more than one block, and the blocks take turns. First one block on its own, then a song made of two.
+You want the audience to join in after four bars. How could the band give them a cue?
 
 <Example id="hook" views="code,roll" autoplay />
 
-<OnPass>The song lifts. The second block sounds brighter and fuller than the first, and when the first comes back it feels like coming home. Two blocks that take turns already make a song go somewhere.</OnPass>
+<OnPass>Loop 1 plays the opening twice. In Loop 2 a higher tune and a tambourine on beats 2 and 4 invite you in. Listen for where the tambourine enters and drops out.</OnPass>
 </Step>
 
 <Step id="S2">
-Each block of each part is a named pattern, and one line per part says which block plays when.
+A `const` gives a pattern a name. Read `[4, chordsVerse]` as ‘play chordsVerse for four bars’. Trace the pairs in `arrange()` from left to right.
 
 <Predict exercise="read-the-plan" />
 </Step>
 
 <Step id="S3">
-The roll shows what the second block brings.
+Follow the second block on the roll. Which parts change together?
 
 <Example id="what-changes" views="code,roll" />
 
-<OnPass>Bar 5 brings new chords, a tune a few steps higher and a tambourine, and bar 9 brings the first block back. The block that tells the story, whose music returns with new words, is the **verse**. The block that comes back with the hook and lifts the song is the **chorus**.</OnPass>
+<OnPass>Bar 5 brings new chords, a higher tune and a tambourine. Bar 9 brings the opening back. A **verse** often tells the story with new words each time. The **chorus** brings back a hook the audience can join. Here, call the verse A and the chorus B. Point to the bar where A returns.</OnPass>
 </Step>
 
 <Step id="S4">
-Every part that changes between the verse and the chorus needs its own plan, with the same sections in the same order.
+Try singing the bass roots where the chorus starts. Follow the `chords` plan and give `bass` its own pattern for each section.
 
 <Editor exercise="arrange-the-bass" />
 
-<OnPass>Now the bass follows the chords: C A F G in the verse, F G C C in the chorus. The plan of a song's sections, verse chorus verse chorus, or ABAB in letters, is its **song form**. That is a whole song.</OnPass>
+<OnPass>The bass plays C A F G, then F G C C. Verse, chorus, verse, chorus makes a **song form** called ABAB. Notice how every part reaches B at the same time.</OnPass>
 </Step>
 
 <Step id="S5">
-A chorus feels bigger when something arrives with it. A part can rest for a whole section.
+Try tapping the tambourine part before you write. Each `[4, silence]` in `arrange()` leaves four whole bars clear.
 
 <Editor exercise="bring-something-in" />
 
@@ -39,7 +39,7 @@ A chorus feels bigger when something arrives with it. A part can rest for a whol
 </Step>
 
 <Step id="S6">
-In your song, Oak plays these same chords in its verses and choruses, under a tune of its own. The verse is yours to keep. The chorus has its chords and bass, and a tune that only copies the verse. A hook from Hook Lab, a high point above anything in the verse, or 5ths, octaves and approach tones in the bass can all build the lift.
+The starter plays only the verse. You’ll find chorus patterns near the top, ready to arrange. The chorus tune copies the verse. Sing a hook of your own for it, then check how it fits the new chords.
 
 <Make exercise="give-it-a-chorus" />
 

@@ -30,7 +30,7 @@ export const REVIEW_ASK_COPY = {
   label: "Your question for the review (optional)",
   placeholder: "Ask one thing you want to know about this draft.",
   /** Under the field: what the review reads (the persona: it "cannot hear audio"). */
-  readsCode: "Claude reads your code and Oak's analysis; it does not hear your take.",
+  readsCode: "The tutor reads your code and Oak's analysis. Your take stays private.",
   fillBars: "Write the bar numbers in place of each _ first.",
   tooLong: `Keep the question under ${REVIEW_QUESTION_MAX} characters.`,
   request: "Request review",

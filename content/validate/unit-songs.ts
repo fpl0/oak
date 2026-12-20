@@ -42,7 +42,7 @@ import {
   type UnitSongSection,
   unitSongSchema,
 } from "@oak/content-kit";
-import { SILENT_GAIN, sectionsFromAst } from "@oak/grader";
+import { keysByBar, SILENT_GAIN, sectionsFromAst } from "@oak/grader";
 import type { HeadlessEvent } from "@oak/grader/testing";
 import { identifyChord, METERS, type Pc, triadQuality } from "@oak/theory";
 import { checkpointMetas } from "../checkpoints.ts";
@@ -706,6 +706,8 @@ interface Reading {
   pitched: Sounding[];
   /** The code's own `arrange()` sections, or `null` for a loop. */
   sections: { label: string; tag: string; bars: number; startBar: number }[] | null;
+  /** Per-bar keys from the code's `.scale()` key plan, or `null` when no event carries a scale context. */
+  barKeys: KeySpec[] | null;
 }
 
 export interface StepCheckOptions {
@@ -773,11 +775,22 @@ export async function checkSongStep(
       "usong.form",
       `the reference's arrange() has ${[...named].join(", ")}; none of the step's sections (${sections.join(" ")}) is of those kinds, so the take enters no cell`,
     );
-  if (pitched)
+  if (pitched) {
+    const starts =
+      reading !== null && typeof reading !== "string" && reading.barKeys
+        ? sectionStarts(def, reading, fills)
+        : null;
     for (const id of fills) {
       const k = layout.get(id)?.section.key ?? def.key;
-      if (!sameKey(k, key)) add("usong.key", `the Make is in ${keyName(key)}; ${id} is in ${keyName(k)}`);
+      const from = starts?.get(id);
+      const refKey =
+        from !== undefined && reading !== null && typeof reading !== "string"
+          ? (reading.barKeys?.[from] ?? key)
+          : key;
+      if (!sameKey(k, refKey))
+        add("usong.key", `the Make is in ${keyName(refKey)}; ${id} is in ${keyName(k)}`);
     }
+  }
 
   if (reading !== null && typeof reading !== "string") {
     // parts ⊇ what the reference plays; every drum sound it plays belongs to a part.
@@ -848,7 +861,32 @@ async function readCode(
     const begin = R.toNum(e.onset);
     pitched.push({ owner: e.track, role, begin, end: begin + R.toNum(e.dur), midi: e.midi });
   }
-  return { played, playsChords, unowned, pitched, sections: arranged };
+  const hasScale = r.n.all.some((e) => typeof e.scaleCtx === "string");
+  const barKeys = hasScale ? keysByBar(r.n, bars, { key, code }) : null;
+  return { played, playsChords, unowned, pitched, sections: arranged, barKeys };
+}
+
+/** The 0-based bar in the reference code that starts each filled song section (matching `placeReference`). */
+function sectionStarts(
+  def: UnitSongDef,
+  reading: Reading,
+  sections: readonly SongSectionId[],
+): Map<SongSectionId, number> {
+  const starts = new Map<SongSectionId, number>();
+  const seenOfType = new Map<string, number>();
+  for (const { section } of layoutOf(def)) {
+    const k = (seenOfType.get(section.type) ?? 0) + 1;
+    seenOfType.set(section.type, k);
+    if (!sections.includes(section.id)) continue;
+    if (!reading.sections) {
+      starts.set(section.id, 0);
+      continue;
+    }
+    const of = reading.sections.filter((s) => s.label === section.type);
+    const pick = of.find((s) => s.tag === `${section.type}${k}`) ?? of[0];
+    if (pick) starts.set(section.id, pick.startBar);
+  }
+  return starts;
 }
 
 /**

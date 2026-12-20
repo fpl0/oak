@@ -24,12 +24,13 @@ const ladder = (nudge: string, pointer: string, partial: string): HintLadder => 
   "auto",
 ];
 
-/** The soul groove: i iv VI v (Am Dm F Em) on a Rhodes, stacked by degree. */
+/** The soul groove: i iv VI v (Am Dm F Em) on a Rhodes, close-voiced below the A4 melody and above the bass. */
 const GROOVE = "<0 3 5 4>";
-const CHORDS = `chords: n("[0,2,4]").add(n("${GROOVE}")).scale("A2:minor").s("rhodes").room(.3)`;
+const CHORDS =
+  'chords: n("<[0,2,4] [0,3,5] [0,2,5] [-1,1,4]>").scale("A3:minor").s("rhodes").gain(.6).room(.3)';
 /** A fingerbass bouncing root, root, octave under each chord. */
 const BASS = `bass: n("[0 ~ 0 7]").add(n("${GROOVE}")).scale("A1:minor").s("fingerbass").lpf(800)`;
-const mel = (tune: string) => `mel: n("${tune}").scale("A3:minor").s("piano")`;
+const mel = (tune: string) => `mel: n("${tune}").scale("A4:minor").s("piano")`;
 /** The hook's tune: it starts on me (C) and lands on sol (E); every beat 1 and 3 is a chord note. */
 const TUNE = "<[2 ~ 1 0] [5 ~ 3 ~] [7 ~ 5 4] [4 ~ ~ ~]>";
 const HOOK = code(CHORDS, BASS, mel(TUNE));
@@ -38,7 +39,7 @@ const HOOK = code(CHORDS, BASS, mel(TUNE));
  * U10.L06), one chord a beat in bar 1.
  */
 const ALONE = code(
-  'chords: n("<[[0,2,4] [3,5,7] [4,6,8] [0,2,4]] ~ ~ ~ ~>").scale("A2:minor").s("rhodes").room(.3)',
+  'chords: n("<[[0,2,4] [3,5,7] [4,6,8] [0,2,4]] ~ ~ ~ ~>").scale("A3:minor").s("rhodes").gain(.6).room(.3)',
   mel("<~ [2 ~ 1 0] [5 ~ 3 ~] [7 ~ 5 4] [4 ~ ~ ~]>"),
 );
 
@@ -54,11 +55,11 @@ const SING = code(
 );
 
 /** The dictation: me re do | le sol over Am and Dm, the hook's first two bars reshaped. */
-const DICT_CHORDS = 'chords: n("[0,2,4]").add(n("<0 3>")).scale("A2:minor").s("rhodes").room(.3)';
+const DICT_CHORDS = 'chords: n("[0,2,4]").add(n("<0 3>")).scale("A3:minor").s("rhodes").gain(.6).room(.3)';
 const heard = (tune: string) => code(DICT_CHORDS, mel(tune));
 const HEARD_TUNE = "<[2 ~ 1 0] [5 ~ 4 ~]>";
 const HEARD = heard(HEARD_TUNE);
-const HEARD_STARTER = code(DICT_CHORDS, 'mel: n("⟪0 ~ ~ ~⟫").scale("A3:minor").s("piano")');
+const HEARD_STARTER = code(DICT_CHORDS, 'mel: n("⟪0 ~ ~ ~⟫").scale("A4:minor").s("piano")');
 
 /** The Make starts with the groove and a tune of 1 and 5 only. */
 const MAKE_STARTER = code(CHORDS, BASS, mel("<[0 ~ 4 ~] [0 ~ ~ ~] [0 ~ 4 ~] [4 ~ ~ ~]>"));
@@ -71,7 +72,7 @@ const MINOR = { tonic: "A", mode: "minor" } as const;
 
 export default defineLesson({
   id: "U10.L03",
-  version: 4,
+  version: 10,
   title: "Hearing Minor",
   objective:
     "I can hear me, le and te against home in a minor key, and tell a minor tune from a major one by its 3rd.",
@@ -82,7 +83,6 @@ export default defineLesson({
   practises: [],
   terms: [],
   canDo: ["cd.hear.minor"],
-  flavours: { "flavour.jazz-soul": { sounds: { "snd.piano": "snd.rhodes" } } },
   wrapAt: "S3",
   steps: [
     {
@@ -95,13 +95,15 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "a-groove-in-a-minor",
-        version: 1,
+        version: 3,
         role: "practice",
         prompt:
-          "Listen to two clips: the groove, then its tune alone after four chords that set home on A. Listen for the notes that give the tune its dark colour, and find their degrees on the roll.",
+          "Pick out the piano tune in the groove. Four chords set home on A before the tune plays alone. Can you name its first degree?",
         skills: [{ skill: "E10", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Keep A in mind. Trace the tune’s first three notes from memory and hear how each one sits against home.",
         items: [
           {
             code: HOOK,
@@ -113,6 +115,7 @@ export default defineLesson({
             caption:
               "Four chords set home on A, then the tune alone. Match each note to its degree on the roll.",
             bars: 5,
+            withoutBand: true,
           },
         ],
       },
@@ -120,6 +123,7 @@ export default defineLesson({
     {
       id: "S2",
       kind: "ear",
+      earTrials: 6,
       title: "Do, me or sol?",
       minutes: 1.25,
       graded: true,
@@ -176,20 +180,20 @@ export default defineLesson({
           ui: "choice",
           layout: "audio-cards",
           options: [
-            { id: "me", label: "Card 1", audio: ME_CARD },
-            { id: "mi", label: "Card 2", audio: MI_CARD },
+            { id: "me", label: "Card 1", audio: ME_CARD, audioBars: 2 },
+            { id: "mi", label: "Card 2", audio: MI_CARD, audioBars: 2 },
           ],
         },
         correct: { choice: ["me"] },
         // The catalog's `id.wrong` names the option ids.
         feedbackText: {
           "id.wrong":
-            "Card 2 is the bright one: it starts on C♯, mi, the 3 of A major. Card 1 starts on C, me, and that half step lower is minor. Play both again.",
+            "Not that one. Hum the opening note over the low A in each card: listen for which one sits a half step lower, giving the darker minor colour.",
         },
         tests: [
           { name: "card 1, me", response: { answer: { choice: ["me"] } }, expect: "pass" },
           {
-            name: "card 2, brighter and so more finished",
+            name: "card 2, major third",
             response: { answer: { choice: ["mi"] } },
             expect: "fail",
             feedback: ["id.wrong"],
@@ -206,10 +210,10 @@ export default defineLesson({
       exercise: {
         kind: "sing",
         id: "le-to-sol-te-to-do",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen once, then sing four notes: le falling to sol, then te rising a whole step to the high do. Sing in your own range.",
+          "Listen once, then echo the two pairs. Sing in a comfortable range or follow them silently for a self-check. Let le fall to sol and te rise to high do.",
         skills: [
           { skill: "V03", w: 0.6 },
           { skill: "E10", w: 0.4 },
@@ -250,7 +254,7 @@ export default defineLesson({
         role: "check",
         key: MINOR,
         prompt:
-          "Write the two-bar tune you hear in the `mel:` line, as numbers in `n()` over `A3:minor`. Keep the `chords:` line as it is. Any octave is fine. Done when each note and the beat it starts on match the phrase.",
+          "Write the two-bar tune you hear in the `mel:` line, as numbers in `n()` over `A4:minor`. Keep the `chords:` line as it is. Any octave is fine. Done when each note and the beat it starts on match the phrase.",
         skills: [
           { skill: "E10", w: 0.6 },
           { skill: "E07", w: 0.4 },
@@ -262,7 +266,7 @@ export default defineLesson({
         ),
         feedbackText: {
           "melody.wrong-degree":
-            "Bar {bar}: your note is degree {got} ({gotSyl}); the phrase has {exp} ({expSyl}). `n` counts from 0, so degree ♭3 is `n` 2 and ♭6 is `n` 5.",
+            "Bar {bar}: your note is degree {got} ({gotSyl}), which does not match the phrase. `n` counts from 0, so degree ♭3 is `n` 2 and ♭6 is `n` 5.",
         },
         domain: "melody",
         stimulus: { src: "code", code: HEARD, bars: 2, showCode: false },
@@ -316,10 +320,10 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "lean-on-the-dark-notes",
-        version: 1,
+        version: 3,
         role: "practice",
         prompt:
-          "Rewrite the `mel:` line so the tune plays all three dark notes: me, le and te (♭3, ♭6 and ♭7). This loop plays your song's second verse. Keep the chords and bass as they are. Done when all three are in the tune. If you like, lean le onto sol somewhere.",
+          "Write the second verse on `mel:` using me (♭3), le (♭6) and te (♭7). Keep the chords and their bass roots. Let the tune sound in both halves. Try moving from le down to sol or bringing the last note home to A.",
         skills: [{ skill: "E10", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [4, 8],
@@ -327,12 +331,12 @@ export default defineLesson({
         rubric: [
           {
             id: "me-le-te",
-            label: "The tune plays ♭3 (me), ♭6 (le) and ♭7 (te)",
+            label: "The tune plays ♭3, ♭6 and ♭7 over the minor groove and its bass",
             required: true,
             skills: ["E10"],
-            rule: "degree-set",
-            track: "@melody",
-            contains: ["b3", "b6", "b7"],
+            rule: "custom",
+            fn: "chart-phrase",
+            params: { part: "verse", bars: 8, chart: ["Am", "Dm", "F", "Em"] },
           },
           {
             id: "comes-home",
@@ -355,11 +359,10 @@ export default defineLesson({
             strength: "strong",
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{label}: not yet. {detail}." },
         hints: ladder(
           "The tune needs all three lowered notes: ♭3, ♭6 and ♭7. So far it plays only 1 and 5.",
-          "In `n()` over `A3:minor`, degree ♭3 is `n` 2, ♭6 is `n` 5 and ♭7 is `n` 6: C, F and G.",
+          "In `n()` over `A4:minor`, degree ♭3 is `n` 2, ♭6 is `n` 5 and ♭7 is `n` 6: C, F and G.",
           "Start from the hook's tune, `[2 ~ 1 0] [5 ~ 3 ~] [7 ~ 5 4]`: it has me and le. Give bar 4 a G.",
         ),
         tests: [
@@ -389,6 +392,18 @@ export default defineLesson({
           {
             name: "me and le but no te",
             response: { code: code(CHORDS, BASS, mel(TUNE)) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "all three notes but no harmony",
+            response: { code: code(BASS, mel("2 5 6 ~")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the tune only plays in the first half",
+            response: { code: code(CHORDS, BASS, mel("<[2 5 6 ~]!4 ~!4>")) },
             expect: "fail",
             feedback: ["rubric.unmet"],
           },

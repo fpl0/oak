@@ -4,33 +4,37 @@
 // only if the learner opens the advanced option. Nothing streams from here: the docked panel runs the ask, and the
 // conversation stays there for the rest of onboarding (the flow clears it when onboarding ends).
 import type { TutorStatus } from "@oak/api";
-import { Link } from "@tanstack/react-router";
 import { ArrowRight, MessageCircle, RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useAnthropicKeySet, useTutorStatus } from "../../lib/queries.ts";
-import { askChat, setSubject } from "../../tutor/context.ts";
+import { BackendField, useInvalidateTutor, useRecheckTutor } from "../../tutor/BackendField.tsx";
+import { setSubject } from "../../tutor/context.ts";
+import { prepareQuestion } from "../../tutor/drafts.ts";
+import { PROVIDERS } from "../../tutor/providers.ts";
 import { Button } from "../../ui/kit/Button.tsx";
 import { Chip, Skeleton } from "../../ui/kit/basics.tsx";
 import { Callout } from "../../ui/kit/Controls.tsx";
 import { toast } from "../../ui/kit/Toast.tsx";
 import { PartActions, type PartBack, SKIP_LABEL } from "../../voice/parts/common.tsx";
+import { STARTER_VALUE } from "../loop.ts";
 import { ONBOARDING_THREAD } from "../thread.ts";
 
 export function firstQuestion(firstEdit: number | null): string {
-  return firstEdit === null
-    ? "Hello. What should I listen for in this loop?"
-    : `Hello. I changed the melody's last number to ${firstEdit}. What did that change in what I hear?`;
+  return firstEdit === null || firstEdit === STARTER_VALUE
+    ? "What can I listen for when the piano comes in?"
+    : `I changed the last piano note from ${STARTER_VALUE} to ${firstEdit}. What can I listen for as the loop repeats?`;
 }
 
 function via(s: TutorStatus): string {
   if (s.active === "claude-cli") return "through your Claude login";
   if (s.active === "anthropic-api") return "with the API key on this computer";
-  return "";
+  return s.active ? `through ${PROVIDERS[s.active].label}` : "";
 }
 
 function KeyOption() {
   const [key, setKey] = useState("");
   const set = useAnthropicKeySet();
+  const invalidate = useInvalidateTutor();
   return (
     <details className="rounded-card border border-border bg-surface p-3" data-testid="tutor-advanced">
       <summary className="cursor-pointer font-medium">Use an Anthropic API key instead (advanced)</summary>
@@ -41,6 +45,7 @@ function KeyOption() {
           try {
             const r = await set.mutateAsync({ body: { key: key.trim() } });
             setKey("");
+            await invalidate();
             if (r.status === "ready") toast.success("Key saved", "The tutor is ready.");
             else toast.error("Key saved, but not usable", "Anthropic refused it or could not be reached.");
           } catch (err) {
@@ -84,8 +89,8 @@ export function TutorScreen({
   onSkip(): void;
   back?: PartBack | null;
 }) {
-  const [refresh, setRefresh] = useState(false);
-  const status = useTutorStatus(refresh);
+  const { checking, recheck } = useRecheckTutor();
+  const status = useTutorStatus();
   const [asked, setAsked] = useState(0);
 
   // The tutor sees the onboarding loop as it is now (with the learner's number). The subject stays after this
@@ -105,24 +110,22 @@ export function TutorScreen({
           Your tutor
         </h1>
         <p className="max-w-[60ch] font-medium text-text" data-testid="step-instruction">
-          Ask the tutor about your change, or go on without it.
+          Ask about the ending you just made, or continue without a tutor.
         </p>
         <p className="max-w-[60ch] text-text-2">
-          Claude sits beside every lesson. Ask it what you're hearing, why a check failed, or for a nudge when
-          you're stuck. Oak works fully without it.
+          The tutor can explain a line of code, suggest what to listen for or help you understand a check.
+          Every lesson works without it.
         </p>
       </header>
 
       <div className="rounded-card border border-border bg-surface p-4" data-testid="tutor-sends">
-        <h2 className="text-h3">What a question sends</h2>
+        <BackendField />
+        <h2 className="mt-3 text-h3">What Oak shares with the tutor</h2>
         <ul className="mt-2 flex list-disc flex-col gap-1 pl-5 text-sm text-text-2">
-          <li>the step you're on, your code and Oak's check of it;</li>
-          <li>your progress, so it doesn't explain what you know already.</li>
+          <li>Your current step, your code and any feedback from Oak.</li>
+          <li>Your progress and recent notes.</li>
         </ul>
-        <p className="mt-2 text-sm text-text-2">
-          Never your voice, your microphone or your audio files. Only when you ask: nothing is sent in the
-          background.
-        </p>
+        <p className="mt-2 text-sm text-text-2">Oak never sends your voice or audio files to the tutor.</p>
       </div>
 
       {status.isPending ? (
@@ -149,26 +152,23 @@ export function TutorScreen({
       ) : ready && s ? (
         <div className="flex flex-col gap-3" data-testid="tutor-ready">
           <Callout tone="success" title={`Your tutor is connected ${via(s)}.`}>
-            {s.active === "claude-cli"
-              ? "Questions are included in your Claude plan."
-              : "Settings › Tutor shows this month's usage."}
+            {s.active && PROVIDERS[s.active].billing}.
           </Callout>
           <div className="flex flex-wrap items-center gap-2">
             <Button
               onClick={() => {
-                const r = askChat(firstQuestion(firstEdit));
-                if (r.ok) setAsked((n) => n + 1);
+                if (prepareQuestion(firstQuestion(firstEdit))) setAsked((n) => n + 1);
               }}
               icon={<MessageCircle aria-hidden className="size-4" />}
               data-testid="tutor-ask"
             >
-              Ask about your change
+              Draft a question
             </Button>
             <Chip>"{firstQuestion(firstEdit)}"</Chip>
           </div>
           {asked > 0 && (
             <p className="text-sm text-text-2" aria-live="polite" data-testid="tutor-asked">
-              The answer is in the tutor panel. Ask again whenever you like.
+              Edit the question in the tutor panel. Check what’s included, then press Send when you’re ready.
             </p>
           )}
         </div>
@@ -180,11 +180,8 @@ export function TutorScreen({
             actions={
               <Button
                 size="sm"
-                onClick={() => {
-                  setRefresh(true);
-                  void status.refetch();
-                }}
-                loading={status.isFetching}
+                onClick={recheck}
+                loading={checking || status.isFetching}
                 icon={<RefreshCw aria-hidden className="size-4" />}
                 data-testid="tutor-check"
               >
@@ -192,22 +189,11 @@ export function TutorScreen({
               </Button>
             }
           >
-            {off ? (
-              <>
-                It is set to Off in{" "}
-                <Link to="/settings/tutor" className="text-link underline">
-                  Settings › Tutor
-                </Link>
-                . Turn it back on there whenever you like.
-              </>
-            ) : (
-              <>
-                If you use Claude Code, sign in once with <code className="font-mono">claude</code> in a
-                terminal on this computer, then check again: Oak uses that login. {s?.guidance ?? ""}
-              </>
-            )}
+            {off
+              ? "Choose a tutor provider above to turn it on."
+              : s?.guidance || "Choose a provider above, sign in and check again."}
           </Callout>
-          {!off && <KeyOption />}
+          {(s?.setting === "anthropic-api" || s?.setting === "auto") && <KeyOption />}
         </div>
       )}
 

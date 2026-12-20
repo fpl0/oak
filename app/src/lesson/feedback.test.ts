@@ -1,7 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import type { Exercise, GradeResult } from "@oak/api";
+import type { Degree, Exercise, FamilyId, GradeResult, IdentifyEx } from "@oak/api";
+import { createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import type { AnswerSpec } from "../answers/types.ts";
-import { collapseRepeats, issueLines, revealValue, summaryOf, viewFor } from "./feedback.ts";
+import { StepFeedback } from "./check.tsx";
+import { collapseRepeats, issueLines, revealValue, shapeOf, summaryOf, viewFor } from "./feedback.ts";
+import { type StepHost, StepHostContext } from "./frame.tsx";
 
 const result = (status: GradeResult["status"], ids: string[]): GradeResult =>
   ({
@@ -15,10 +19,7 @@ const result = (status: GradeResult["status"], ids: string[]): GradeResult =>
 describe("summaryOf", () => {
   const render = () => "";
   test("a locked tool in a code step leads the verdict, before the notes that differ", () => {
-    const r = {
-      ...result("fail", ["code.locked-tool", "melody.wrong-degree"]),
-      overlay: undefined,
-    } as GradeResult;
+    const r = result("fail", ["code.locked-tool", "melody.wrong-degree"]);
     const said = (d: { id: string }) =>
       d.id === "code.locked-tool" ? "`.voicing()` opens in U05.L08." : "x";
     const line = summaryOf(viewFor(r, 0, false, said as never), r, { kind: "code" });
@@ -89,6 +90,7 @@ describe("summaryOf", () => {
     const line = summaryOf(viewFor(r, 0, false, render), r);
     expect(line).not.toMatch(/note/);
     expect(line).toContain("order");
+    expect(line).toContain("left to right");
   });
   test("a code step's one non-note finding is said in the verdict, not '1 thing to look at.'", () => {
     const unchanged = (d: { id: string }) =>
@@ -119,6 +121,21 @@ describe("summaryOf", () => {
 
 describe("answers picked, typed and sung are not 'notes that differ'", () => {
   const render = (d: { id: string }) => (d.id === "sing.wrong-degree" ? "Note 2: you sang 1." : "");
+  const generated = (family: FamilyId, answer: IdentifyEx["answer"] = { ui: "choice", options: [] }) =>
+    shapeOf({
+      kind: "identify",
+      id: "qa",
+      version: 1,
+      role: "practice",
+      prompt: "Listen.",
+      stimulus: { src: "generator", family, level: 1 },
+      answer,
+      correct: {},
+      cue: { context: "none", click: false, countInBars: 0, replays: 2 },
+      skills: [],
+      tests: [],
+      hints: [{ text: "Listen." }, { text: "Hum." }, { text: "Try once more." }, "auto"],
+    });
   const slotted = (slots: number[], id = "id.wrong") =>
     ({
       status: "fail",
@@ -130,8 +147,77 @@ describe("answers picked, typed and sung are not 'notes that differ'", () => {
   test("one wrong pick of a sound: listen again", () => {
     const r = slotted([1]);
     const line = summaryOf(viewFor(r, 0, false, render), r, { kind: "answer", listen: true });
-    expect(line).toBe("Not this one yet. Listen again, then try once more.");
+    expect(line).toBe("Listen again. Can you sing or tap what you heard before you choose?");
     expect(issueLines(viewFor(r, 0, false, render), { kind: "answer", listen: true })).toEqual([]);
+  });
+  test("a missed pitch comparison gives a listening strategy without giving away the direction", () => {
+    const r = slotted([1]);
+    const shape = generated("fam.pit.compare");
+    const line = summaryOf(viewFor(r, 0, false, render), r, shape);
+    expect(line).toContain("Hum the first note");
+    expect(line).toContain("stay still");
+    expect(line).not.toContain("tap");
+    expect(summaryOf(viewFor(result("pass", []), 0, false, render), result("pass", []), shape)).not.toContain(
+      "Hum",
+    );
+  });
+  test("a missed step size explains how to hear both distances without identifying the answer", () => {
+    const r = slotted([1]);
+    const shape = generated("fam.pit.steps");
+    const line = summaryOf(viewFor(r, 0, false, render), r, shape);
+    expect(line).toMatch(/half step.*next.*key/i);
+    expect(line).toMatch(/whole step.*skips one/i);
+    expect(line).not.toMatch(/it was|tap|correct answer/i);
+    expect(summaryOf(viewFor(result("pass", []), 0, false, render), result("pass", []), shape)).not.toContain(
+      "half step",
+    );
+  });
+  test("a missed wave invites a timbre comparison without naming the target", () => {
+    const r = slotted([1]);
+    const shape = shapeOf({
+      kind: "identify",
+      stimulus: { src: "code", bars: 1, code: 'bass: note("f3")' },
+      answer: { ui: "choice", options: ["sine", "square", "sawtooth"].map((id) => ({ id, label: id })) },
+    } as Exercise);
+    const line = summaryOf(viewFor(r, 0, false, render), r, shape);
+    expect(line).toMatch(/your wave.*target/i);
+    expect(line).toMatch(/smooth.*hollow.*buzz/i);
+    expect(line).not.toMatch(/sine|square|sawtooth|tap|sing/i);
+  });
+  test("a missed filter change asks how the second bar changed without naming the correct direction", () => {
+    const r = slotted([1]);
+    const shape = generated("fam.snd.params");
+    const line = summaryOf(viewFor(r, 0, false, render), r, shape);
+    expect(line).toMatch(/bar 2.*brighter.*darker/i);
+    expect(line).not.toMatch(/sing|tap|it was|correct answer/i);
+  });
+  test("a single major degree coaches the comparison within the current hint level", () => {
+    const shape = (set: Degree[], syllables = false) =>
+      generated("fam.deg.fet-major", { ui: "degree-pad", set, syllables });
+    const firstFive = shape(["1", "2", "3", "4", "5"]);
+    expect(shape(["1", "5"]).majorDegree).toBeUndefined();
+    expect(shape(["1", "5", "3"]).majorDegree).toBe("triad");
+    for (const [got, exp, move] of [
+      ["4", "3", "a half step down"],
+      ["2", "3", "a whole step up"],
+      ["2", "5", "3 scale steps up"],
+    ] as const) {
+      const r = {
+        ...result("fail", []),
+        diagnostics: [{ id: "id.wrong", severity: "error", params: { got, exp }, where: { slot: 1 } }],
+      } as GradeResult;
+      const unchecked = viewFor(r, 0, false, render);
+      const listen = summaryOf(unchecked, r, firstFive);
+      expect(listen).toContain("Yours, then target");
+      expect(listen).toContain("home");
+      expect(listen).not.toContain(move);
+      expect(listen).not.toMatch(/tap|That was/);
+      expect(summaryOf(viewFor(r, 2, false, render), r, firstFive)).not.toContain(move);
+      expect(issueLines(viewFor(r, 2, false, render), firstFive)).toEqual([]);
+      expect(summaryOf(viewFor(r, 3, false, render), r, firstFive)).toContain(move);
+      expect(summaryOf(unchecked, r, shape(["1", "3", "5"]))).toContain("1, 3, 5");
+      expect(summaryOf(unchecked, r, shape(["1", "2", "3", "4", "5", "6", "7"], true))).toContain("do");
+    }
   });
   test("several slots are named, questions as questions", () => {
     const r = slotted([2, 3]);
@@ -146,8 +232,21 @@ describe("answers picked, typed and sung are not 'notes that differ'", () => {
   test("a sung pattern counts notes and its lines carry no 'Answer n'", () => {
     const r = slotted([3, 2], "sing.wrong-degree");
     const view = viewFor(r, 0, false, render);
-    expect(summaryOf(view, r, { kind: "sung" })).toBe("Not there yet: 2 notes to sing again.");
+    expect(summaryOf(view, r, { kind: "sung" })).toBe("Sing the 2 marked notes again.");
     for (const l of issueLines(view, { kind: "sung" })) expect(l.where).toBe("");
+  });
+  test("a wobble on an in-tune note is advice, not a third wrong pitch", () => {
+    const r = slotted([2, 4], "sing.wrong-degree");
+    const wobble = {
+      id: "sing.unstable",
+      severity: "info" as const,
+      params: { i: 3, cents: 150 },
+      where: { slot: 3 },
+    };
+    const take = { ...r, diagnostics: [...r.diagnostics, wobble] };
+    const view = viewFor(take, 0, false, render);
+    expect(view.issues.some((issue) => issue.id === wobble.id)).toBe(true);
+    expect(summaryOf(view, take, { kind: "sung" })).toBe("Sing the 2 marked notes again.");
   });
   test("code keeps the notes-and-bars summary", () => {
     const r = slotted([1]);
@@ -166,6 +265,121 @@ describe("Wave 3 reveals", () => {
     const d = { ...ex, expect: { e: "key-signature", key: { tonic: "D", mode: "major" } } } as Exercise;
     expect(revealValue(d, (ex as { answer: AnswerSpec }).answer, null)).toBe("F# C#");
   });
+
+  test("revealValue supports bar-grid, scale-builder, slot-choice, form (label/order/map), clave, and register-map", () => {
+    const fact = (answer: AnswerSpec, correct: Record<string, unknown>): Exercise =>
+      ({ kind: "fact", answer, correct }) as unknown as Exercise;
+
+    const bgRn: AnswerSpec = { ui: "bar-grid", bars: 4, perRow: 4, entry: "rn", qualities: ["7"] };
+    expect(revealValue(fact(bgRn, { rn: ["I7", "IV7", "I7", "V7"] }), bgRn, null)).toEqual([
+      "I7",
+      "IV7",
+      "I7",
+      "V7",
+    ]);
+
+    const bgSym: AnswerSpec = { ui: "bar-grid", bars: 4, perRow: 4, entry: "symbol", qualities: ["7"] };
+    expect(revealValue(fact(bgSym, { text: ["F7", "Bb7", "F7", "C7"] }), bgSym, null)).toEqual([
+      "F7",
+      "Bb7",
+      "F7",
+      "C7",
+    ]);
+
+    const sbDeg: AnswerSpec = { ui: "scale-builder", tonic: "F", input: "degrees" };
+    expect(revealValue(fact(sbDeg, { degrees: ["1", "2", "3", "#4", "5", "6", "7"] }), sbDeg, null)).toEqual([
+      "1",
+      "2",
+      "3",
+      "#4",
+      "5",
+      "6",
+      "7",
+    ]);
+    const sbKeys: AnswerSpec = { ui: "scale-builder", tonic: "C", input: "keyboard" };
+    expect(revealValue(fact(sbKeys, { midi: [60, 62, 64, 67, 69] }), sbKeys, null)).toEqual([
+      60, 62, 64, 67, 69,
+    ]);
+
+    const slotChoice: AnswerSpec = {
+      ui: "slot-choice",
+      slots: 3,
+      options: [
+        { id: "T", label: "Tonic" },
+        { id: "D", label: "Dominant" },
+      ],
+    };
+    expect(revealValue(fact(slotChoice, { choice: ["T", "D", "T"] }), slotChoice, null)).toEqual([
+      "T",
+      "D",
+      "T",
+    ]);
+
+    // Register map uses slot-choice with register-band option IDs.
+    const registerMap: AnswerSpec = {
+      ui: "slot-choice",
+      slots: 2,
+      labels: ["Bass", "Lead"],
+      options: [
+        { id: "bass", label: "Bass" },
+        { id: "mids", label: "Mids" },
+      ],
+    };
+    expect(revealValue(fact(registerMap, { choice: ["bass", "mids"] }), registerMap, null)).toEqual([
+      "bass",
+      "mids",
+    ]);
+
+    // Clave pick uses choice with CLAVE_OPTIONS IDs.
+    const claveChoice: AnswerSpec = {
+      ui: "choice",
+      options: [
+        { id: "son-3-2", label: "Son 3-2" },
+        { id: "son-2-3", label: "Son 2-3" },
+      ],
+    };
+    expect(revealValue(fact(claveChoice, { choice: ["son-3-2"] }), claveChoice, null)).toEqual(["son-3-2"]);
+
+    // Form: label, order, and map (from correct.bars or spec.sectionBars).
+    const formLabel: AnswerSpec = { ui: "form", sections: 4, vocabulary: "letters", input: "label" };
+    expect(revealValue(fact(formLabel, { sections: ["A", "A", "B", "A"] }), formLabel, null)).toEqual([
+      "A",
+      "A",
+      "B",
+      "A",
+    ]);
+
+    const formMapWithBars: AnswerSpec = {
+      ui: "form",
+      sections: 4,
+      bars: 32,
+      vocabulary: "letters",
+      input: "map",
+    };
+    expect(
+      revealValue(
+        fact(formMapWithBars, { sections: ["A", "A", "B", "A"], bars: [1, 9, 17, 25] }),
+        formMapWithBars,
+        null,
+      ),
+    ).toEqual(["1:A", "9:A", "17:B", "25:A"]);
+
+    const formMapFromSectionBars: AnswerSpec = {
+      ui: "form",
+      sections: 4,
+      bars: 32,
+      sectionBars: [8, 8, 8, 8],
+      vocabulary: "letters",
+      input: "map",
+    };
+    expect(
+      revealValue(
+        fact(formMapFromSectionBars, { sections: ["A", "A", "B", "A"] }),
+        formMapFromSectionBars,
+        null,
+      ),
+    ).toEqual(["1:A", "9:A", "17:B", "25:A"]);
+  });
 });
 
 describe("the same finding said once (Wave 5 taps)", () => {
@@ -178,5 +392,136 @@ describe("the same finding said once (Wave 5 taps)", () => {
     ];
     const out = collapseRepeats(lines, "taps");
     expect(out.map((l) => l.what)).toEqual(["A tap landed between the kicks. (24 taps)", "Late.", "Late."]);
+  });
+});
+
+describe("Roman numeral rung-2 wording and revisit redaction", () => {
+  test("harmony.rn-* diagnostics use student-readable wording at rung 2 without raw 'rn degree'", () => {
+    const ids = [
+      "harmony.rn-degree",
+      "harmony.rn-quality",
+      "harmony.rn-case",
+      "harmony.rn-inversion",
+      "harmony.rn-applied",
+      "harmony.rn-target",
+      "harmony.rn",
+    ] as const;
+    for (const id of ids) {
+      const r = {
+        ...result("fail", []),
+        diagnostics: [{ id, severity: "error", params: { got: "II", exp: "V" }, where: { slot: 2 } }],
+      } as unknown as GradeResult;
+      const view = viewFor(r, 2, false, () => "Chord 2: II is built on degree 2; this chord is V.");
+      expect(view.issues[0]?.what).toBeDefined();
+      expect(view.issues[0]?.what).not.toMatch(/\brn\b/i);
+      expect(view.issues[0]?.fix).toBeUndefined();
+    }
+  });
+
+  test("revisiting an already-passed step and submitting a wrong answer respects rung redaction", () => {
+    const r = {
+      ...result("fail", []),
+      diagnostics: [
+        { id: "harmony.rn-degree", severity: "error", params: { got: "II", exp: "V" }, where: { slot: 2 } },
+      ],
+    } as unknown as GradeResult;
+    const host = {
+      mode: "lesson",
+      exercise: {
+        kind: "identify",
+        stimulus: { src: "code", code: 'note("c4")', bars: 4 },
+        answer: { ui: "rn-palette", slots: 4, allow: ["triads"] },
+      },
+      result: r,
+      passed: true,
+      rung: 0,
+      render: () => "Chord 2: II is built on degree 2; this chord is V.",
+    } as unknown as StepHost;
+    const html = renderToStaticMarkup(
+      h(StepHostContext.Provider, { value: host }, h(StepFeedback, { detail: true })),
+    );
+    expect(html).not.toContain("this chord is V");
+    expect(html).not.toContain("rn degree");
+    // At rung 2 on a failed revisit, show the student-readable kind, still without spoiling the answer.
+    const at2 = renderToStaticMarkup(
+      h(StepHostContext.Provider, { value: { ...host, rung: 2 } }, h(StepFeedback, { detail: true })),
+    );
+    expect(at2).toContain("Check which scale degree this chord is built on.");
+    expect(at2).not.toContain("this chord is V");
+  });
+});
+
+describe("bare diagnostic prefixes suppressed when authored fix is present", () => {
+  const hostWith = (r: GradeResult, render: () => string, rung: 0 | 2 | 3 | 4 = 3): StepHost =>
+    ({
+      mode: "lesson",
+      exercise: {
+        kind: "fact",
+        answer: { ui: "bar-grid", bars: 12, perRow: 4, entry: "symbol", qualities: ["7"] },
+      },
+      result: r,
+      passed: false,
+      rung,
+      render,
+    }) as unknown as StepHost;
+
+  test("id.wrong and investigate.wrong omit bare 'wrong → ' prefix when fix text is shown", () => {
+    for (const id of ["id.wrong", "investigate.wrong"] as const) {
+      const r = result("fail", [id]);
+      const fix = "Play just the first two notes again and listen to the step between them.";
+      const lines = issueLines(
+        viewFor(r, 3, false, () => fix),
+        { kind: "answer", listen: true },
+      );
+      expect(lines).toEqual([expect.objectContaining({ where: "", what: null, fix })]);
+
+      const html = renderToStaticMarkup(
+        h(StepHostContext.Provider, { value: hostWith(r, () => fix, 3) }, h(StepFeedback, { detail: true })),
+      );
+      expect(html).toContain(fix);
+      expect(html).not.toContain("wrong");
+      expect(html).not.toContain("→");
+    }
+  });
+
+  test("harmony.bar omits 'Bar 2: bar → ' and avoids 'Bar 2 → Bar 2:' duplication", () => {
+    const r = {
+      ...result("fail", []),
+      diagnostics: [{ id: "harmony.bar", severity: "error", params: {}, where: { bar: 2 } }],
+    } as unknown as GradeResult;
+    const fix = "Bar 2: not Fmaj7. Listen to that bar again.";
+    const shape = { kind: "answer" as const, listen: true, slotted: true, slotNoun: "bar" as const };
+
+    const lines = issueLines(
+      viewFor(r, 3, false, () => fix),
+      shape,
+    );
+    expect(lines).toEqual([expect.objectContaining({ where: "", what: null, fix })]);
+
+    const html = renderToStaticMarkup(
+      h(StepHostContext.Provider, { value: hostWith(r, () => fix, 3) }, h(StepFeedback, { detail: true })),
+    );
+    expect(html).toContain(fix);
+    expect(html).not.toContain("Bar 2: bar");
+    expect(html).not.toContain("→");
+
+    // When fix does not start with "Bar 2:", keep "Bar 2" and the arrow without bare "bar".
+    const shortFix = "Listen to the bass note in that bar.";
+    const kept = issueLines(
+      viewFor(r, 3, false, () => shortFix),
+      shape,
+    );
+    expect(kept).toEqual([expect.objectContaining({ where: "Bar 2", what: null, fix: shortFix })]);
+    const keptHtml = renderToStaticMarkup(
+      h(
+        StepHostContext.Provider,
+        { value: hostWith(r, () => shortFix, 3) },
+        h(StepFeedback, { detail: true }),
+      ),
+    );
+    expect(keptHtml).toContain("Bar 2");
+    expect(keptHtml).toContain("→");
+    expect(keptHtml).toContain(shortFix);
+    expect(keptHtml).not.toContain("Bar 2: bar");
   });
 });

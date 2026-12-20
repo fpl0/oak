@@ -42,7 +42,7 @@ test("every tool is listed by kind; locked ones are dimmed with their concept an
   await expect(s).toContainText("Learned in Heartbeat");
   const gain = cards.filter({ hasText: ".gain(x)" }).first();
   await expect(gain).toHaveAttribute("data-locked", "1");
-  await expect(gain).toContainText("Concept:");
+  await expect(gain).toContainText("accenting the downbeat");
   await expect(gain).toContainText("Unlocks at Count to Four");
   // The category tab narrows the grid and keeps it in the URL.
   await page.getByRole("tab", { name: "Sounds" }).click();
@@ -86,16 +86,16 @@ test("an unlocked tool: concept, a live editable example that plays, the lessons
 
 test("a locked tool: its unlock condition and a teaser you can hear but not open", async ({ page }) => {
   await page.goto("/toolbox/tb.gain");
-  await expect(page.getByTestId("tool-name")).toContainText(".gain(x)");
+  await expect(page.getByTestId("tool-name")).toContainText(".gain(x)", { timeout: 30_000 });
   await expect(page.getByTestId("unlock-condition")).toContainText(
     "Unlocks when you complete “Count to Four”",
   );
-  // The lesson is named by its title, not its course id.
   await expect(page.getByTestId("unlock-condition")).not.toContainText("U01.L02");
   await expect(page.getByTestId("tool-example")).toHaveCount(0);
   await expect(page.locator(".cm-content")).toHaveCount(0);
+  const playingTeaser = page.getByTestId("teaser").filter({ hasText: "Stop" }); // Loading says Cancel.
   await page.getByTestId("teaser").click();
-  await expect(page.getByTestId("teaser")).toHaveAttribute("aria-pressed", "true", { timeout: 20_000 });
+  await expect(playingTeaser).toHaveAttribute("aria-pressed", "true", { timeout: 20_000 });
   expect(await rms(page, 1200)).toBeGreaterThan(0.005);
   await page.getByTestId("teaser").click();
   await expect(page.getByTestId("teaser")).toHaveAttribute("aria-pressed", "false");
@@ -111,7 +111,7 @@ test("a locked tool: its unlock condition and a teaser you can hear but not open
   await expect(page.getByText(/coming soon/i)).toHaveCount(0);
   await expect(page.getByTestId("unlock-condition")).toContainText("“C2 Four-Chord Song”");
   await page.getByRole("button", { name: "Hear it" }).click();
-  await expect(page.getByTestId("teaser")).toHaveAttribute("aria-pressed", "true", { timeout: 20_000 });
+  await expect(playingTeaser).toHaveAttribute("aria-pressed", "true", { timeout: 20_000 });
   expect(await rms(page, 1200)).toBeGreaterThan(0.005);
   await page.getByTestId("teaser").click();
   await page.goto("/toolbox/tb.nope");

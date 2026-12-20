@@ -51,6 +51,7 @@ import {
   gridLayout,
   gridToCode,
   isModalKey,
+  padPrefixNeeds,
   padRows,
   rnForKey,
   rnModeOf,
@@ -97,6 +98,32 @@ describe("the chromatic degree pad (U15.L01)", () => {
   test("the full chromatic pad rising: every sharp after its degree", () => {
     const rows = padRows(["1", "#1", "2", "#2", "3", "4", "#4", "5", "#5", "6", "#6", "7"] as Degree[]);
     expect(rows?.filter((c) => c.row === "upper").map((c) => c.col)).toEqual([1, 3, 7, 9, 11]);
+  });
+  test("prefix hints only appear when a base digit actually collides", () => {
+    // 7-button natural minor has one button per digit 1-7: no prefix needed.
+    expect(padPrefixNeeds(["1", "2", "b3", "4", "5", "b6", "b7"] as Degree[])).toEqual({
+      flat: false,
+      sharp: false,
+    });
+    // Blues (5 beside b5) and melodic minor (6/7 beside b6/b7) need only "-".
+    expect(padPrefixNeeds(["1", "b3", "4", "b5", "5", "b7"] as Degree[])).toEqual({
+      flat: true,
+      sharp: false,
+    });
+    expect(padPrefixNeeds(["1", "2", "b3", "4", "5", "b6", "6", "b7", "7"] as Degree[])).toEqual({
+      flat: true,
+      sharp: false,
+    });
+    // Chromatic pad with #4/4 and b7/7 needs both "-" and "+".
+    expect(padPrefixNeeds(["4", "#4", "5", "6", "b7", "7", "1"] as Degree[])).toEqual({
+      flat: true,
+      sharp: true,
+    });
+    // Sharp-only collision (Lydian 4/#4) needs only "+".
+    expect(padPrefixNeeds(["1", "2", "3", "4", "#4", "5", "6", "7"] as Degree[])).toEqual({
+      flat: false,
+      sharp: true,
+    });
   });
 });
 
@@ -159,13 +186,23 @@ describe("the numeral palette (U12, U14, U15, U16)", () => {
     rnPalette(allow, rnModeOf(key), key)
       .flatMap((g) => g.buttons)
       .map((b) => b.display);
-  test("a colour mode offers its own chords: ♭VII, IV, II, ♭II", () => {
+  test("a colour mode offers its own chords: ♭VII, IV, II, ♭II, and consistent flat prefixes in minor modes", () => {
     expect(displays(["triads"], { tonic: "G", mode: "mixolydian" })).toContain("♭VII");
     expect(displays(["triads"], { tonic: "D", mode: "dorian" })).toEqual(
-      expect.arrayContaining(["i", "IV", "VII"]),
+      expect.arrayContaining(["i", "♭III", "IV", "♭VII"]),
+    );
+    expect(displays(["triads"], { tonic: "E", mode: "dorian" })).toEqual(
+      expect.arrayContaining(["i", "♭III", "IV", "♭VII"]),
+    );
+    expect(displays(["sevenths"], { tonic: "E", mode: "dorian" })).toEqual(
+      expect.arrayContaining(["i7", "♭IIImaj7", "IV7", "♭VIImaj7"]),
     );
     expect(displays(["triads"], { tonic: "F", mode: "lydian" })).toContain("II");
-    expect(displays(["triads"], { tonic: "E", mode: "phrygian" })).toContain("♭II");
+    expect(displays(["triads"], { tonic: "E", mode: "phrygian" })).toEqual(
+      expect.arrayContaining(["i", "♭II", "♭III", "♭VI"]),
+    );
+    // Natural minor (U10) keeps III, VI, VII without flat prefixes.
+    expect(displays(["triads"], A_MINOR)).toEqual(expect.arrayContaining(["i", "III", "VI", "VII"]));
     expect(isModalKey({ tonic: "G", mode: "mixolydian" })).toBe(true);
     expect(isModalKey(C)).toBe(false);
   });
@@ -185,14 +222,17 @@ describe("the numeral palette (U12, U14, U15, U16)", () => {
     ] as KeySpec[])
       for (const b of rnPalette(["triads", "sevenths"], rnModeOf(key), key).flatMap((g) => g.buttons))
         expect(`${key.mode} ${b.rn}: ${parseRN(b.rn, key) !== null}`).toBe(`${key.mode} ${b.rn}: true`);
-    // G Mixolydian's ♭VII is F; D Dorian's IV is G; F Lydian's II is G; E Phrygian's ♭II is F.
+    // G Mixolydian's ♭VII is F; D Dorian's IV is G; E Dorian's ♭III is G and ♭VII is D; F Lydian's II is G; E Phrygian's ♭II is F and ♭VI is C.
     const sym = (rn: string, key: KeySpec) => toLeadSheet(chordOfRoman(rn, key) as never);
     expect([
       sym("bVII", mixo),
       sym("IV", { tonic: "D", mode: "dorian" }),
+      sym("bIII", { tonic: "E", mode: "dorian" }),
+      sym("bVII", { tonic: "E", mode: "dorian" }),
       sym("II", { tonic: "F", mode: "lydian" }),
       sym("bII", phr),
-    ]).toEqual(["F", "G", "G", "F"]);
+      sym("bVI", phr),
+    ]).toEqual(["F", "G", "G", "D", "G", "F", "C"]);
   });
   test("sevenths in major and minor are the key's own (U12.L04, L05)", () => {
     expect(displays(["sevenths"], C)).toEqual(["Imaj7", "vi7", "iii7", "IVmaj7", "ii7", "V7", "viiø7"]);

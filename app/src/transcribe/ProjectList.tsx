@@ -5,7 +5,10 @@ import type { GymPlan, LadderSong, LadderState, Transcription } from "@oak/api";
 import { AUDIO_UPLOAD_MAX_BYTES, OakApiError } from "@oak/api";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowUp, AudioWaveform, Dumbbell, Lock, Repeat2 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { ProjectAction, useGoalAt } from "../goals/GoalGlance.tsx";
+import { canUseStarterTune } from "../goals/model.ts";
+import { isDesktopApp } from "../lib/app-update.ts";
 import { formatDate, formatKey } from "../lib/format.ts";
 import { getOak } from "../lib/oak.ts";
 import {
@@ -19,12 +22,16 @@ import {
   useTranscriptionCreate,
   useTranscriptions,
 } from "../lib/queries.ts";
+import { MelodyLink } from "../listen/follow/MelodyLink.tsx";
+import { TryMelody } from "../listen/StudyRoom.tsx";
+import { currentSong } from "../session/gym-day.ts";
 import { currentSessionId } from "../session/store.ts";
 import { Button } from "../ui/kit/Button.tsx";
-import { Card, Chip, EmptyState, PageHeader, Skeleton } from "../ui/kit/basics.tsx";
+import { Card, Chip, PageHeader, Skeleton } from "../ui/kit/basics.tsx";
 import { FileDropZone } from "../ui/kit/FileDropZone.tsx";
 import { QueryView } from "../ui/kit/QueryState.tsx";
 import { toast } from "../ui/kit/Toast.tsx";
+import { FirstBar } from "./FirstBar.tsx";
 import {
   cftNext,
   type GymSource,
@@ -34,8 +41,9 @@ import {
   localDay,
 } from "./gym-after-core.ts";
 import { logGymSource, readGymLog } from "./gym-log.ts";
-import { AUDIO_ACCEPT, AUDIO_KINDS, fileProblem, PRIVACY_COPY, titleOf } from "./import.ts";
-import { type LadderLevel, LEVEL_TITLE, ladderSummary, REALISM_TEXT, REALISM_WORDS } from "./ladder.ts";
+import { AUDIO_ACCEPT, AUDIO_KINDS, fileProblem, titleOf } from "./import.ts";
+import { type LadderLevel, LEVEL_TITLE, ladderSummary, realismWords, repertoireAt } from "./ladder.ts";
+import { nextRecording, practiceRecordingOf, RECORDINGS, type Recording } from "./recordings/catalog.ts";
 import { rememberItem } from "./song.ts";
 import { songWrittenHere } from "./songs.ts";
 import { songProgress } from "./standard.ts";
@@ -49,23 +57,39 @@ const SOURCE_LABEL: Record<Transcription["sourceKind"], string> = {
 const notBuilt = (e: unknown) => e instanceof OakApiError && e.code === "not_implemented";
 
 /** Upload one file as an own-audio project and open it. */
-function useImport() {
+function useImport(goalId?: string) {
   const navigate = useNavigate();
   const upload = useAudioUpload();
   const create = useTranscriptionCreate();
   const [step, setStep] = useState<string | null>(null);
-  const run = async (file: File) => {
-    const problem = fileProblem(file);
-    if (problem) {
-      toast.error("Couldn't use that file", problem);
-      return;
-    }
+  const task = useRef<AbortController | null>(null);
+  useEffect(() => () => task.current?.abort(), []);
+  const run = async (input: File | Recording) => {
+    if (task.current) return;
+    const ctrl = new AbortController();
+    task.current = ctrl;
+    const template = "id" in input ? input : null;
     try {
+      let file: File;
+      if ("id" in input) {
+        setStep("Preparing a recording");
+        const { makeRecording } = await import("./recordings/render.ts");
+        file = await makeRecording(input, ctrl.signal, (p) => {
+          if (!ctrl.signal.aborted) setStep(`Recording the ${input.room} · ${Math.floor(p * 100)}%`);
+        });
+      } else file = input;
+      if (ctrl.signal.aborted) return;
+      const problem = fileProblem(file);
+      if (problem) {
+        toast.error("Couldn't use that file", problem);
+        return;
+      }
       setStep("Reading the file");
       const bytes = await file.arrayBuffer();
       // Decoded here first: a file this browser cannot play never reaches the store.
       const oak = await getOak();
       await oak.ctx.decodeAudioData(bytes.slice(0));
+      if (ctrl.signal.aborted) return;
       setStep("Keeping it on this device");
       const audio = await upload.mutateAsync({
         query: { name: file.name.slice(0, 255) },
@@ -78,41 +102,55 @@ function useImport() {
           audioId: audio.id,
           songId: null,
           title: titleOf(file.name),
-          artist: null,
+          artist: template ? "Oak" : null,
           ladderLevel: null,
-          templateId: null,
+          templateId: template?.id ?? null,
         },
       });
-      void navigate({ to: "/transcribe/$projectId", params: { projectId: t.id } });
+      if (ctrl.signal.aborted) return;
+      void navigate({
+        to: "/transcribe/$projectId",
+        params: { projectId: t.id },
+        state: goalId ? { projectGoal: goalId } : {},
+      });
     } catch (e) {
+      if (ctrl.signal.aborted) return;
       const msg =
         e instanceof DOMException || (e instanceof Error && /decode/i.test(e.message))
-          ? "This browser can't read that file as audio. Try WAV, MP3 or FLAC."
+          ? isDesktopApp()
+            ? "Oak can't read that file as audio. Try WAV, MP3 or FLAC."
+            : "This browser can't read that file as audio. Try WAV, MP3 or FLAC."
           : e instanceof Error
             ? e.message
             : String(e);
-      toast.error("Couldn't add that file", msg);
+      toast.error(template ? "Couldn’t prepare this recording" : "Couldn't add that file", msg);
     } finally {
+      task.current = null;
       setStep(null);
     }
   };
   return { run, step };
 }
 
-function ImportCard() {
-  const imp = useImport();
+function ImportCard({ goalId }: { goalId: string | undefined }) {
+  const imp = useImport(goalId);
+  const list = useTranscriptions();
+  const [picked, pick] = useState("");
+  const record = RECORDINGS.find((r) => r.id === picked);
+  const previous = list.data?.items.filter((t) => practiceRecordingOf(t) === record) ?? [];
+  const tried = new Set(list.data?.items.map((t) => practiceRecordingOf(t)?.id));
   return (
-    <Card className="flex flex-col gap-3 p-4" data-testid="import">
-      <div className="flex items-start gap-3">
-        <AudioWaveform aria-hidden className="mt-0.5 size-5 shrink-0 text-text-3" />
-        <div className="min-w-0">
-          <h2 className="text-h3">Your own audio</h2>
-          <p className="mt-0.5 text-sm text-text-2">
-            Slow a song down, loop a bar, and write what you hear. You judge it yourself with a checklist.
-          </p>
-        </div>
-      </div>
+    <Card className="flex flex-col gap-3 p-5" data-testid="import">
+      <h2 className="flex items-center gap-2 text-h3">
+        <AudioWaveform aria-hidden className="size-5 text-accent" />
+        Your own audio
+      </h2>
+      <p className="text-sm text-text-2">
+        Mark the first beat and tap along. Loop two bars, trace the shape and compare your take with the
+        recording.
+      </p>
       <FileDropZone
+        className="flex-1 justify-center gap-1! p-3! [&>p:last-child:empty]:hidden [&>span]:hidden"
         title="Bring a recording"
         hint="It stays on this device."
         accept={AUDIO_ACCEPT}
@@ -124,7 +162,67 @@ function ImportCard() {
         buttonText="Choose your own audio…"
         data-testid="drop-zone"
       />
-      <p className="text-sm text-text-3">{PRIVACY_COPY}</p>
+      <p className="flex items-center gap-2 text-sm text-text-3">
+        <Lock aria-hidden className="size-3.5 shrink-0" />
+        The tutor never receives your recording.
+      </p>
+      <details className="text-sm text-text-2">
+        <summary className="cursor-pointer font-medium text-text-1">No file? Try an Oak recording</summary>
+        <p className="mt-2">
+          Start with a blank editor. Find the beat, key and notes by ear, then check one part at a time.
+          Untried recordings come first.
+        </p>
+        <div className="flex flex-wrap items-center gap-1">
+          <span>Need help picking out one voice?</span>
+          <MelodyLink />
+        </div>
+        <div className="mt-2 flex flex-wrap gap-2">
+          {(["duo", "band"] as const).map((room) => (
+            <Button
+              key={room}
+              size="sm"
+              disabled={!!imp.step || list.isPending}
+              onClick={() => void imp.run(nextRecording(room, list.data?.items ?? []))}
+            >
+              {room === "duo" ? "Short duet" : "Full band"}
+            </Button>
+          ))}
+        </div>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <label className="flex flex-wrap items-center gap-2">
+            <span>Pick by title</span>
+            <select
+              className="h-8 max-w-full rounded-control border border-border bg-surface px-2 text-text"
+              value={picked}
+              disabled={!!imp.step || list.isPending}
+              onChange={(e) => pick(e.currentTarget.value)}
+            >
+              <option value="">Choose a recording…</option>
+              {(["duo", "band"] as const).map((room) => (
+                <optgroup key={room} label={room === "duo" ? "Short duets" : "Full band"}>
+                  {RECORDINGS.filter((r) => r.room === room).map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.title}
+                      {tried.has(r.id) ? " · tried" : ""}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+          </label>
+          {record && (
+            <Button size="sm" disabled={!!imp.step || list.isPending} onClick={() => void imp.run(record)}>
+              New blank take
+            </Button>
+          )}
+        </div>
+        {record && previous.length > 0 && (
+          <p className="mt-1">
+            This starts a new project. Your earlier {previous.length === 1 ? "take stays" : "takes stay"} in
+            Projects.
+          </p>
+        )}
+      </details>
     </Card>
   );
 }
@@ -132,13 +230,18 @@ function ImportCard() {
 /** One song of the L5/L6/L8 pool: what is passed, and Start or Continue (or why it is not open). */
 function SongRow({ song, busy, onOpen }: { song: LadderSong; busy: boolean; onOpen(): void }) {
   const progress = songProgress(song);
-  const started = song.passedPhrases.length > 0 || song.passedStages.length > 0;
+  const started = song.started || song.passedPhrases.length > 0 || song.passedStages.length > 0;
   return (
     <li className="flex flex-wrap items-center gap-x-2 gap-y-1 py-1.5 text-sm" data-testid="song-row">
       <span className="min-w-0 flex-1">
         <span className="font-medium">{song.title}</span>{" "}
-        <span className="text-text-3">({song.year === "trad" ? "trad." : song.year})</span>
+        <span className="text-text-3">
+          {song.study
+            ? `Original study · ${song.study.style}`
+            : `(${song.year === "trad" ? "trad." : song.year})`}
+        </span>
         <span className="block text-text-2">
+          {song.study && song.status === "open" && !started && "Blank editor · "}
           {song.status === "locked"
             ? song.level === 5
               ? `${song.phrases.length} phrases`
@@ -153,7 +256,12 @@ function SongRow({ song, busy, onOpen }: { song: LadderSong; busy: boolean; onOp
           <Lock aria-hidden className="size-3" /> {song.lockedReason ?? "Locked"}
         </Chip>
       ) : song.status === "done" ? (
-        <Chip tone="accent">done</Chip>
+        <>
+          <Chip tone="accent">done</Chip>
+          <Button size="sm" variant="ghost" loading={busy} onClick={onOpen}>
+            Practise again
+          </Button>
+        </>
       ) : (
         <Button size="sm" loading={busy} onClick={onOpen}>
           {started ? "Continue" : "Start"}
@@ -166,42 +274,53 @@ function SongRow({ song, busy, onOpen }: { song: LadderSong; busy: boolean; onOp
 /** L5/L6/L8: the song pool (contracts §2.8) to pick from; locked and unchecked songs say why. */
 function SongPicker({
   level,
+  songs,
   onOpen,
   busy,
 }: {
   level: 5 | 6 | 8;
+  songs: ReturnType<typeof useLadderSongs>;
   onOpen(songId: string, level: 5 | 6 | 8): void;
   busy: boolean;
 }) {
-  const songs = useLadderSongs();
   if (songs.isPending) return <Skeleton className="h-20 w-full" />;
   if (songs.isError)
     return (
-      <p className="text-sm text-text-2" data-testid="songs-unavailable">
-        {notBuilt(songs.error)
-          ? "Not built yet: this server can't list the songs."
-          : "The songs couldn't be read."}
-      </p>
+      <div className="flex flex-wrap items-center gap-2 text-sm text-text-2" data-testid="songs-unavailable">
+        Oak couldn’t load the song list.
+        <Button size="sm" variant="ghost" loading={songs.isFetching} onClick={() => void songs.refetch()}>
+          Try again
+        </Button>
+      </div>
     );
   const pool = songs.data.items.filter((s) => s.level === level);
-  if (pool.length === 0)
-    return (
-      <p className="text-sm text-text-2" data-testid="songs-empty">
-        {level === 8
-          ? "No standard is ready yet: each one's answer key is checked against the printed song first."
-          : "No songs at this level yet: their answer keys are being checked."}
-      </p>
-    );
-  return (
+  if (pool.length === 0) return null;
+  const first = currentSong(pool, level);
+  const available = pool.filter((s) => s.status !== "locked" && s !== first);
+  if (first) available.unshift(first);
+  const locked = pool.filter((s) => s.status === "locked");
+  const rows = (items: LadderSong[], closed = false) => (
     <ul
       className="flex flex-col divide-y divide-border"
-      aria-label={`Songs for level ${level}`}
-      data-testid="song-picker"
+      aria-label={closed ? `Locked songs for level ${level}` : `Songs for level ${level}`}
+      data-testid={closed ? "locked-songs" : "song-picker"}
     >
-      {pool.map((s) => (
+      {items.map((s) => (
         <SongRow key={s.songId} song={s} busy={busy} onOpen={() => onOpen(s.songId, level)} />
       ))}
     </ul>
+  );
+  if (!available.some((s) => s.study) || !locked.length) return rows(pool);
+  return (
+    <>
+      {rows(available)}
+      <details className="text-sm">
+        <summary className="cursor-pointer text-text-2">
+          See what opens the other {locked.length === 1 ? "song" : `${locked.length} songs`}
+        </summary>
+        {rows(locked, true)}
+      </details>
+    </>
   );
 }
 
@@ -210,7 +329,7 @@ function LadderCard() {
   const next = useLadderNext();
   const setLevel = useLadderSetLevel();
   const navigate = useNavigate();
-  const start = async (level?: LadderLevel, songId?: string) => {
+  const start = async (level?: LadderLevel, songId?: string, startBlank = false) => {
     try {
       const item = await next.mutateAsync({
         body: {
@@ -220,7 +339,7 @@ function LadderCard() {
           ...(songId ? { songId } : {}),
         },
       });
-      rememberItem(item);
+      rememberItem(item, startBlank);
       void navigate({ to: "/transcribe/$projectId", params: { projectId: item.itemId } });
     } catch (e) {
       toast.error(
@@ -234,17 +353,11 @@ function LadderCard() {
     }
   };
   return (
-    <Card className="flex flex-col gap-3 p-4" data-testid="ladder-card">
-      <div className="flex items-start gap-3">
-        <Dumbbell aria-hidden className="mt-0.5 size-5 shrink-0 text-text-3" />
-        <div className="min-w-0">
-          <h2 className="text-h3">The ladder</h2>
-          <p className="mt-0.5 text-sm text-text-2">
-            Short loops Oak generates and grades exactly (drums, bass lines, four-chord loops, melodies), then
-            songs: folk tunes phrase by phrase, the blues in stages, and a whole standard, form first.
-          </p>
-        </div>
-      </div>
+    <Card className="flex flex-col gap-3 p-5" data-testid="ladder-card">
+      <h2 className="flex items-center gap-2 text-h3">
+        <Dumbbell aria-hidden className="size-5 text-accent" />
+        The ladder
+      </h2>
       {ladder.isPending ? (
         <Skeleton className="h-16 w-full" />
       ) : ladder.isError ? (
@@ -257,7 +370,7 @@ function LadderCard() {
         <LadderStatus
           s={ladder.data}
           busy={next.isPending}
-          onNext={(l) => void start(l)}
+          onNext={(l, blank) => void start(l, undefined, blank)}
           onSong={(songId, l) => void start(l, songId)}
           onLevelUp={(to) =>
             setLevel.mutate(
@@ -278,6 +391,16 @@ function LadderCard() {
   );
 }
 
+const APPROACH: Record<LadderLevel, string> = {
+  1: "Start with the deepest drum. Write its hits and rests in Strudel, then add snare and hats. Oak checks your timing.",
+  2: "Follow the lowest line. Find the first note against the key, then listen for repeats, steps and leaps.",
+  3: "Write down each bass note first. It names the chord root. Then listen to the third to decide between major and minor.",
+  4: "Pause after a short phrase. Tap its rhythm from memory. Which notes go up or down?",
+  5: "Focus on one phrase. Write it in Strudel with note names or scale degrees, then check it by ear.",
+  6: "Trace the bass through the tune. Use it to find the chord changes before you add the melody.",
+  8: "Listen for the tune’s return. Draw the form map first, then work through bass, chords and melody over several sessions. Oak saves each stage.",
+};
+
 function LadderStatus({
   s,
   busy,
@@ -287,61 +410,148 @@ function LadderStatus({
 }: {
   s: LadderState;
   busy: boolean;
-  onNext(level?: LadderLevel): void;
+  onNext(level?: LadderLevel, blank?: boolean): void;
   onSong(songId: string, level: 5 | 6 | 8): void;
   onLevelUp(to: number): void;
 }) {
   const level = s.level as LadderLevel;
   const songLevel = level === 5 || level === 6 || level === 8;
-  const lower = ([1, 2, 3, 4] as const).filter((l) => l < level);
+  const songs = useLadderSongs();
+  const items = songs.isSuccess ? songs.data.items : null;
+  const pool = songLevel && items ? repertoireAt(items, level) : null;
+  const available = !songLevel || pool?.playable === true;
+  const pending = songLevel && songs.isPending;
+  const practice = level === 6 ? 3 : 4;
+  const lower = ([1, 2, 3, 4] as const).filter((l) => l < level && (available || l !== practice));
+  const next = level === 4 ? 5 : level === 5 ? 6 : level === 6 ? 8 : null;
+  const nextPool = next && items ? repertoireAt(items, next) : null;
+  const canMove = s.levelUp && (!next || nextPool?.playable) ? s.levelUp : null;
+  const ahead = items?.filter((song) => song.study && song.level > level) ?? [];
+  const picker = (l: 5 | 6 | 8) => <SongPicker level={l} songs={songs} busy={busy} onOpen={onSong} />;
   return (
-    <div className="flex flex-col gap-2">
-      <p className="text-sm" data-testid="ladder-summary">
+    <div className="flex flex-1 flex-col gap-3">
+      <p className="text-sm font-medium" data-testid="ladder-summary">
         {ladderSummary(s)}
       </p>
-      <p className="text-sm text-text-3">{REALISM_TEXT[s.realism]}</p>
-      {songLevel ? <SongPicker level={level} busy={busy} onOpen={onSong} /> : null}
-      {level === 8 ? (
-        <p className="text-sm text-text-2" data-testid="l8-note">
-          A standard takes several sessions: the form map first, then the bass, the changes and the melody, a
-          section at a time. What you pass is kept.
+      {pending ? null : available ? (
+        <>
+          <p className="text-sm text-text-2" data-testid={level === 8 ? "l8-note" : undefined}>
+            {APPROACH[level]}
+          </p>
+          <p className="flex items-center gap-2 text-sm text-text-3">
+            <AudioWaveform aria-hidden className="size-4 shrink-0" />
+            {realismWords(level, s.realism)}
+          </p>
+        </>
+      ) : (
+        <p className="text-sm text-text-2" data-testid="song-practice">
+          {pool?.notice} You can practise {practice === 3 ? "bass and chords" : "a short melody"} or bring
+          your own recording. Your place at level {level} stays saved.
         </p>
-      ) : null}
-      {level === 8 ? (
+      )}
+      {ahead.length > 0 && (
+        <details data-testid="study-route" className="text-sm">
+          <summary className="cursor-pointer font-medium">Original studies ahead · {ahead.length}</summary>
+          <p className="mt-1 text-text-2">
+            Each opens with a blank editor. Listen, write one part and check it before looking at the score.
+            {level < 5 && " Try it now on a short loop with Start blank."}
+          </p>
+          <div className="mt-2.5 flex flex-col gap-3">
+            {([5, 6, 8] as const).map((l) => {
+              const group = ahead.filter((song) => song.level === l);
+              return group.length ? (
+                <div key={l} className="flex flex-col gap-1.5">
+                  <p className="text-xs font-medium uppercase tracking-wide text-text-3">
+                    Level {l} · {LEVEL_TITLE[l]}
+                  </p>
+                  <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+                    {group.map((song) => (
+                      <li
+                        key={song.songId}
+                        data-testid="study-ahead-row"
+                        className="flex flex-wrap items-center justify-between gap-x-2.5 gap-y-1 rounded-control border border-border bg-surface-2/60 px-3 py-2"
+                      >
+                        <div className="flex min-w-0 flex-wrap items-center gap-2">
+                          <span className="font-medium text-text">{song.title}</span>
+                          {song.study?.style ? <Chip>{song.study.style}</Chip> : null}
+                          <span className="text-xs text-text-3">Level {song.level}</span>
+                        </div>
+                        <span className="inline-flex items-center gap-1 text-xs text-text-2">
+                          <Lock aria-hidden className="size-3 shrink-0" />
+                          {song.lockedReason ?? `Opens at level ${song.level}`}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null;
+            })}
+          </div>
+        </details>
+      )}
+      {songLevel &&
+        (pool?.notice ? (
+          pool.count > 0 ? (
+            <details className="text-sm">
+              <summary className="cursor-pointer text-text-2">See what opens each song</summary>
+              {picker(level)}
+            </details>
+          ) : null
+        ) : (
+          picker(level)
+        ))}
+      {level === 8 && items && repertoireAt(items, 6).playable ? (
         <details className="text-sm">
-          <summary className="cursor-pointer text-text-2">Blues strains (level 6) to practise</summary>
-          <SongPicker level={6} busy={busy} onOpen={onSong} />
+          <summary className="cursor-pointer text-text-2">Level 6 tunes to practise</summary>
+          {picker(6)}
         </details>
       ) : null}
-      {level === 6 || level === 8 ? (
+      {(level === 6 || level === 8) && items && repertoireAt(items, 5).playable ? (
         <details className="text-sm">
-          <summary className="cursor-pointer text-text-2">Folk songs (level 5) to practise</summary>
-          <SongPicker level={5} busy={busy} onOpen={onSong} />
+          <summary className="cursor-pointer text-text-2">Level 5 tunes to practise</summary>
+          {picker(5)}
         </details>
       ) : null}
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
-          variant={songLevel ? "secondary" : "primary"}
-          loading={busy}
-          onClick={() => onNext()}
-          data-testid="ladder-next"
-        >
-          {level === 8
-            ? "Next standard · Level 8"
-            : songLevel
-              ? `Next song · Level ${level}`
-              : `Next item · Level ${level}`}
-        </Button>
-        {s.levelUp ? (
-          <Button
-            icon={<ArrowUp aria-hidden className="size-4" />}
-            onClick={() => onLevelUp(s.levelUp?.to ?? level)}
-          >
-            Move up to level {s.levelUp.to}
+      <div className="mt-auto flex flex-wrap items-center gap-2">
+        {pending ? null : available ? (
+          <>
+            <Button
+              variant={songLevel ? "secondary" : "primary"}
+              loading={busy}
+              onClick={() => onNext()}
+              data-testid="ladder-next"
+            >
+              {pool?.replayOnly
+                ? "Practise a completed song"
+                : level === 8
+                  ? "Next standard · Level 8"
+                  : songLevel
+                    ? `Next song · Level ${level}`
+                    : `Next item · Level ${level}`}
+            </Button>
+            {!songLevel && (
+              <Button
+                variant="secondary"
+                loading={busy}
+                onClick={() => onNext(level, true)}
+                data-testid="ladder-blank"
+              >
+                Start blank · Level {level}
+              </Button>
+            )}
+          </>
+        ) : (
+          <Button loading={busy} onClick={() => onNext(practice)} data-testid="ladder-practice">
+            {practice === 3 ? "Practise a level 3 chord loop" : "Practise a level 4 melody"}
+          </Button>
+        )}
+        {canMove ? (
+          <Button icon={<ArrowUp aria-hidden className="size-4" />} onClick={() => onLevelUp(canMove.to)}>
+            Move up to level {canMove.to}
           </Button>
         ) : null}
         {lower.length > 0 ? (
-          <span className="flex items-center gap-1 text-sm text-text-2">
+          <span className="flex flex-wrap items-center gap-1 text-sm text-text-2">
             Practise
             {lower.map((l) => (
               <Button
@@ -357,7 +567,19 @@ function LadderStatus({
           </span>
         ) : null}
       </div>
-      {s.levelUp ? <p className="text-sm text-text-2">{s.levelUp.reason}</p> : null}
+      {canMove ? (
+        <p className="text-sm text-text-2">{canMove.reason}</p>
+      ) : available && nextPool?.notice ? (
+        <p className="text-sm text-text-2" data-testid="next-level-unavailable">
+          {nextPool.notice} Keep practising here or bring your own recording.
+        </p>
+      ) : available && (level === 5 || level === 6) ? (
+        <p className="text-sm text-text-2">
+          {level === 5
+            ? "For level 6, learn the 12-bar form and transcribe two different folk songs. Your released Folk Transcription counts for one tune."
+            : "For level 8, release the Standard Transcription and transcribe two different level 6 tunes on separate days. Your released Blues Transcription counts for one tune."}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -378,27 +600,33 @@ function CfTLine({ plan }: { plan: GymPlan }) {
   );
 }
 
-/**
- * What the gym serves next, in words: the level by its title and how real it sounds (never the session ID or the
- * L/R codes). `realismNow` is the ladder's own realism: a session that plays more real than that says so.
- */
-function GymLine({ plan, realismNow }: { plan: GymPlan; realismNow: number | null }) {
+/** Give the actual practice level and explain any temporary substitution. */
+function GymLine({ plan, ladder }: { plan: GymPlan; ladder: LadderState | undefined }) {
   if (!plan.active || !plan.next) return null;
   const n = plan.next;
   const level = (n.ladderLevel ?? 1) as LadderLevel;
   const realism = n.realism ?? 0;
-  const what =
-    n.kind === "ladder"
-      ? `a ladder item at level ${level} (${LEVEL_TITLE[level]?.toLowerCase() ?? "the ladder"}), with ${REALISM_WORDS[realism] ?? "the sound it has now"}${realismNow !== null && realism > realismNow ? ", a step more real than your ladder plays now" : ""}`
-      : n.ownAudioFallback
-        ? "a ladder item that sounds a step more real (there's no recording of yours yet)"
-        : "your own audio";
+  const generated = n.kind === "ladder" || n.ownAudioFallback;
+  const substituted = generated && ladder && level < ladder.level;
+  const left = Math.max(0, 4 - plan.sinceLast);
+  const what = generated
+    ? `level ${level} practice (${LEVEL_TITLE[level].toLowerCase()}), ${realismWords(level, realism)}`
+    : "your own audio";
   return (
     <p className="text-sm text-text-2" data-testid="gym-line">
-      Next in the Transcription Gym: {what}.{" "}
+      Next in the Transcription Gym · {what}.{" "}
+      {substituted
+        ? `No songs are open at level ${ladder.level}. Your place is saved. `
+        : n.ownAudioFallback
+          ? "You can bring your own recording for this slot. "
+          : null}
       {plan.slotDue
         ? "It's due in today's session."
-        : `${Math.max(0, 4 - plan.sinceLast)} more sessions until it's due.`}
+        : left === 1
+          ? "One more session until it’s due."
+          : left === 0
+            ? "Due at the next gym slot."
+            : `${left} more sessions until it's due.`}
     </p>
   );
 }
@@ -519,32 +747,57 @@ function GymAfterCore({ plan }: { plan: GymPlan | undefined }) {
 }
 
 export function ProjectList() {
+  const goal = useGoalAt({ page: "transcribe" });
   const list = useTranscriptions();
   const gym = useGymPlan();
   const ladder = useLadder();
+  const ready = !ladder.isPending && !list.isPending;
+  const warmUpFirst = ready && (ladder.data?.level ?? 1) === 1 && !list.data?.items.length;
+  const songPool = (ladder.data?.level ?? 1) >= 5;
   return (
-    <>
-      <PageHeader title="Transcribe" sub="Hear it, write it in code, compare with A/B." />
-      {gym.data ? (
+    <div className="@container">
+      <PageHeader title="Transcribe" sub="Rebuild a song by ear, one part at a time." />
+      {goal && <ProjectAction goal={goal} place={{ page: "transcribe" }} />}
+      {gym.data && ((gym.data.active && gym.data.next) || gym.data.cfT?.takesSlot) ? (
         <div className="mb-4 flex flex-col gap-1">
-          <GymLine plan={gym.data} realismNow={ladder.data?.realism ?? null} />
+          <GymLine plan={gym.data} ladder={ladder.data} />
           <CfTLine plan={gym.data} />
         </div>
       ) : null}
+      {warmUpFirst && (
+        <div className="mb-5">
+          <FirstBar />
+        </div>
+      )}
+      <Card className="mb-4 flex flex-wrap items-center gap-3 p-4">
+        <div className="min-w-0 flex-[1_1_32ch]">
+          <h2 className="font-medium">A melody to start with</h2>
+          <p className="text-sm text-text-2">
+            Hear four notes over a band, find them in Strudel and write your own answer. No recording needed.
+          </p>
+        </div>
+        <TryMelody goal={goal && canUseStarterTune(goal) ? goal : undefined} />
+      </Card>
       <GymAfterCore plan={gym.data} />
-      {/* Each card keeps its own height: the ladder's one action does not float in a box stretched to the drop zone. */}
-      <div className="mb-6 grid items-start gap-4 md:grid-cols-2">
+      <div className="mb-6 grid gap-4 @[45rem]:grid-cols-2">
         <LadderCard />
-        <ImportCard />
+        {songPool ? (
+          <div className="flex min-w-0 flex-col gap-4">
+            <ImportCard goalId={goal?.id} />
+            <FirstBar />
+          </div>
+        ) : (
+          <ImportCard goalId={goal?.id} />
+        )}
       </div>
       <h2 className="mb-3 text-h3">Projects</h2>
       <QueryView
         query={list}
         isEmpty={(d) => d.items.length === 0}
         empty={
-          <EmptyState icon={<AudioWaveform aria-hidden />} title="No projects yet">
-            Start a ladder item, or bring a recording of your own: it stays on this device.
-          </EmptyState>
+          <p className="text-sm text-text-2">
+            Your first ladder exercise or recording will appear here. You can pick up where you left off.
+          </p>
         }
       >
         {(d) => (
@@ -556,18 +809,39 @@ export function ProjectList() {
                   <Link
                     to="/transcribe/$projectId"
                     params={{ projectId: t.id }}
+                    state={goal && t.sourceKind === "own-audio" ? { projectGoal: goal.id } : {}}
                     className="block rounded-card"
                     data-testid="project-link"
                   >
                     <Card interactive className="flex h-full flex-col gap-1 p-4">
                       <span className="truncate font-medium">{t.title}</span>
                       <span className="text-sm text-text-2">
-                        {[t.artist, formatKey(t.key), t.bpm ? `${Math.round(t.bpm)} BPM` : null]
+                        {[
+                          t.artist,
+                          t.ladderLevel === 1 ? null : formatKey(t.key),
+                          t.bpm ? `${Math.round(t.bpm * 10) / 10} BPM` : null,
+                        ]
                           .filter(Boolean)
                           .join(" · ") || "Tempo not set yet"}
                       </span>
+                      {practiceRecordingOf(t) && t.settings?.firstCheck && (
+                        <span className="text-sm text-text-2">
+                          {t.settings.firstCheck.afterVersion
+                            ? `v${t.settings.firstCheck.afterVersion} before self-check`
+                            : "Self-check before first save"}
+                          {t.currentVersion > t.settings.firstCheck.afterVersion &&
+                            ` · v${t.currentVersion} saved`}
+                          {t.settings.firstCheck.aids.includes("written") && " · written part seen"}
+                        </span>
+                      )}
                       <span className="mt-1 flex flex-wrap items-center gap-1">
-                        <Chip>{SOURCE_LABEL[t.sourceKind]}</Chip>
+                        <Chip>
+                          {t.sourceKind === "generated" && t.songId?.startsWith("study.")
+                            ? "Oak study"
+                            : practiceRecordingOf(t)
+                              ? "Oak recording"
+                              : SOURCE_LABEL[t.sourceKind]}
+                        </Chip>
                         {t.ladderLevel ? <Chip>Level {t.ladderLevel}</Chip> : null}
                         {t.gradedPass ? (
                           <Chip tone="accent">passed</Chip>
@@ -585,6 +859,11 @@ export function ProjectList() {
           </ul>
         )}
       </QueryView>
-    </>
+      {ready && !warmUpFirst && !songPool && (
+        <div className="mt-6">
+          <FirstBar />
+        </div>
+      )}
+    </div>
   );
 }

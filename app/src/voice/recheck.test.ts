@@ -41,6 +41,25 @@ describe("takeAdvice", () => {
   test("a good take says nothing", () => {
     expect(takeAdvice({ diagnostics: [{ id: "sing.sharp" }], floorDb: -60 })).toBeNull();
   });
+  test("low-voice clarityMin (0.85) is not misclassified as noisy and clears stale warnings", () => {
+    const lowVoice = frames(60, { hz: 110, clarity: 0.87, rms: 0.05 });
+    // Default clarityMin (0.90) treats 0.87 as unclear.
+    expect(noisyShare(lowVoice, -60)).toBe(1);
+    // Low-voice clarityMin (0.85) or rangeLow <= 45 treats 0.87 as clear.
+    expect(noisyShare(lowVoice, -60, { clarityMin: 0.85 })).toBe(0);
+    expect(takeAdvice({ diagnostics: [], frames: lowVoice, floorDb: -60, rangeLow: 43 })).toBeNull();
+    clearRecheck();
+    reportTake({ diagnostics: [{ id: "sing.no-voice" }], floorDb: -60 });
+    expect(recheckNow()?.kind).toBe("no-voice");
+    reportTake({ diagnostics: [], frames: lowVoice, floorDb: -60, clarityMin: 0.85, rmsMinDb: -45 });
+    expect(recheckNow()).toBeNull();
+    // Quiet frames below rmsMinDb do not count as a clear voice.
+    reportTake({ diagnostics: [{ id: "sing.no-voice" }], floorDb: -60 });
+    const tooQuiet = frames(60, { hz: 110, clarity: 0.95, rms: 0.001 });
+    reportTake({ diagnostics: [], frames: tooQuiet, floorDb: -60, clarityMin: 0.85, rmsMinDb: -45 });
+    expect(recheckNow()?.kind).toBe("no-voice");
+    clearRecheck();
+  });
 });
 
 test("reportTake keeps the suggestion until the quiet check is run again", () => {

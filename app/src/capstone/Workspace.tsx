@@ -10,6 +10,7 @@ import type {
   CapstoneState,
   CapstoneVersionDef,
   FlavourId,
+  RubricRule,
   SketchVersion,
   UnlockableId,
 } from "@oak/api";
@@ -30,10 +31,8 @@ import {
   useCapstoneSessionComplete,
   useCapstoneSessions,
   useCourseProgress,
-  useSessionDay,
   useUnlocks,
 } from "../lib/queries.ts";
-import { ownOpenSession } from "../lib/tab-session.ts";
 import { currentSessionId, reportBlockDone } from "../session/store.ts";
 import {
   askReview,
@@ -49,24 +48,37 @@ import { useHotkeys } from "../ui/keys/KeymapProvider.tsx";
 import { Button } from "../ui/kit/Button.tsx";
 import { Chip, Kbd } from "../ui/kit/basics.tsx";
 import { Callout } from "../ui/kit/Controls.tsx";
+import { ErrorState } from "../ui/kit/QueryState.tsx";
 import { ResultActions } from "../ui/kit/ResultActions.tsx";
 import { toast } from "../ui/kit/Toast.tsx";
 import { useWorkbenchServices } from "../workbench/services.tsx";
-import { Workbench } from "../workbench/Workbench.tsx";
+import { Workbench, type WorkbenchListening } from "../workbench/Workbench.tsx";
+import { useCapstoneClock } from "./direct-session.ts";
 import "../workbench/index.ts";
 import { bandReached, needsReview } from "../studio/model.ts";
 import { ReviewPanel } from "../studio/ReviewPanel.tsx";
 import { BriefPanel } from "./BriefPanel.tsx";
 import { trackTitleOf } from "./CapstoneScreen.tsx";
-import { Ceremony, type CeremonyData } from "./Ceremony.tsx";
-import { beyondBrief, checklistOf, readiness } from "./checklist.ts";
+import { Ceremony, type CeremonyData, releasePlace } from "./Ceremony.tsx";
+import { CountThrough } from "./CountThrough.tsx";
+import {
+  backingPractice,
+  beyondBrief,
+  checklistOf,
+  melodyPractice,
+  readiness,
+  sessionReadiness,
+} from "./checklist.ts";
 import type { CapstoneContent } from "./content.ts";
 import { bandSetupFor as bandFor } from "./content.ts";
 import { DevicesCard } from "./DevicesCard.tsx";
 import { deviceRows, deviceSummary, recordRows } from "./devices.ts";
 import { useDraftSaver } from "./draft.ts";
 import { type CheckOutcome, checkPiece, lintFor } from "./engine.ts";
+import { FinalListen } from "./FinalListen.tsx";
+import { FirstBar } from "./FirstBar.tsx";
 import { FormStrip } from "./FormStrip.tsx";
+import { firstPart, OWN_START, ownStart, silentChanges, workedStart } from "./first-bar.ts";
 import { LeadSheetCard } from "./LeadSheetCard.tsx";
 import { analysisTheory, composeLiner, dedupe } from "./liner.ts";
 import { MasterCard, type MasterOutcome } from "./MasterCard.tsx";
@@ -83,9 +95,10 @@ import {
 } from "./queries.ts";
 import { ReleaseDialog } from "./ReleaseDialog.tsx";
 import { useRecordDevices } from "./record-devices.ts";
+import { draftAnchor, pendingEdit } from "./recovery.ts";
 import { releaseStandingOf } from "./release-version.ts";
 import { useTryRevision } from "./revision.ts";
-import { currentSession, isResume, sessionsDone, sessionViews, starterOf } from "./sessions.ts";
+import { capstoneBpm, currentSession, isResume, sessionsDone, sessionViews, starterOf } from "./sessions.ts";
 import { grownFromLine } from "./sketch-plan.ts";
 import { useSongMelody } from "./song-melody.ts";
 import { TrackSessionCards } from "./TrackSession.tsx";
@@ -97,11 +110,13 @@ import {
   versionTag,
   withSessionLines,
 } from "./tracks.ts";
+import { Variation } from "./Variation.tsx";
 import { VersionsWorkspace } from "./Versions.tsx";
+import { variationProject } from "./variation.ts";
 import { WorkbenchServicesLoader } from "./WorkbenchServicesLoader.tsx";
 import { pieceForm, releaseGate, rowExtras, rubricUsesSections } from "./wave5.ts";
 import { mergeExtras, runningLength, showsLeadSheet, wave6Extras } from "./wave6.ts";
-import { wave7Extras } from "./wave7.ts";
+import { openingTunePractice, wave7Extras } from "./wave7.ts";
 import { CAPSTONE_SLOTS } from "./workspace-slots.ts";
 import { useSong } from "./x1/songs.ts";
 
@@ -109,6 +124,17 @@ export { starterOf };
 
 /** The workbench slug of a capstone's editor (`oak_capstone-C0_0_`). */
 export const wbSlug = (id: string) => `capstone-${id}`;
+
+/** The brief's minimum bar count from its rubric (`bars` rule), or `null` if none is declared. */
+export function briefMinBars(rubric: readonly RubricRule[]): number | null {
+  for (const r of rubric) {
+    if (r.rule === "bars") {
+      const n = r.min ?? r.max;
+      if (typeof n === "number" && n > 0) return n;
+    }
+  }
+  return null;
+}
 
 export function Workspace({
   def,
@@ -135,15 +161,22 @@ function SingleWorkspace({
 }) {
   const draftRef = useDraftSketchId(def.id, state.sketchId);
   const draft = useDraft(draftRef.id);
-  const ready = !draftRef.pending && (draftRef.id === null || draft.data !== undefined);
+  const ready = !draftRef.pending && !draftRef.isError && (draftRef.id === null || draft.data !== undefined);
   // Once open, the workspace stays mounted. Inside a session there is no draft until the first save creates one;
   // the server then links it (`capstones.get` refetches after a check) while its `sketches.get` is still on the
   // way, which made `ready` false for a moment and remounted the editor — losing the "Checked version N" notice
   // and the live state with it. The draft only seeds the first render, so nothing is lost by staying.
   const [opened, setOpened] = useState(false);
   if (ready && !opened) setOpened(true);
+  const loadError = !opened
+    ? draftRef.isError
+      ? { error: draftRef.error, retry: () => void draftRef.refetch() }
+      : draftRef.id !== null && draft.isError
+        ? { error: draft.error, retry: () => void draft.refetch() }
+        : null
+    : null;
   return (
-    <div className="flex h-full min-h-0" data-testid="capstone-workspace">
+    <div className="relative flex h-full min-h-0 overflow-hidden" data-testid="capstone-workspace">
       {ready || opened ? (
         <WorkbenchServicesLoader label="Loading the workbench">
           <Loaded
@@ -156,6 +189,10 @@ function SingleWorkspace({
             grown={grownFromLine(draft.data?.versions ?? [])}
           />
         </WorkbenchServicesLoader>
+      ) : loadError ? (
+        <div className="flex-1 p-6">
+          <ErrorState error={loadError.error} onRetry={loadError.retry} />
+        </div>
       ) : (
         <div className="flex-1 p-4 text-sm text-text-3">Opening your draft…</div>
       )}
@@ -177,6 +214,8 @@ export interface VersionCtx {
   /** The code this version opens with when it has no draft yet. */
   starter: string;
   other: { id: "a" | "b"; label: string; code: string | null };
+  /** The other version's flavour tag, so version two can start in a different flavour. */
+  otherFlavour?: FlavourId | null;
   /** Whether every requirement is met on the other version's draft (`null`: not checked yet). */
   otherReady: boolean | null;
   /** This version's readiness on the code now in the editor, for the other tab and the release. */
@@ -211,7 +250,6 @@ export function Loaded({
   const { oak } = useWorkbenchServices();
   const qc = useQueryClient();
   const boot = useBootstrap();
-  const day = useSessionDay();
   const shared = useContent();
   const unlocksQ = useUnlocks();
   const progress = useCourseProgress();
@@ -223,12 +261,24 @@ export function Loaded({
   const current = currentSession(views, sessionsQ.data ?? null);
   const done = sessionsDone(views);
   const nextIndex = current?.index ?? Math.min(state.sessionsDone, total - 1);
+  const experiment = variationProject(def.id, nextIndex);
   const nextSession = def.sessionDefs[nextIndex];
+  const earlier = def.sessionDefs.slice(0, nextIndex).flatMap((step) => step.focusRules ?? []);
+  const practice = (outcome: CheckOutcome | null) =>
+    nextSession?.id === "C3.S1"
+      ? backingPractice(outcome)
+      : nextSession?.id === "CF-A.S3"
+        ? melodyPractice(outcome)
+        : nextSession?.id === "JC3.S1"
+          ? openingTunePractice(
+              outcome?.n ? { n: outcome.n, meter: def.meter, songMelody: songMelody.data ?? null } : null,
+              brief.rubric,
+            )
+          : undefined;
   const allDone = done >= total || state.sessionsDone >= total;
   const lastSession = current?.release === true || state.sessionsDone >= total - 1;
   // d21: the session this tab left open (never another tab's), when it is one of this capstone's.
-  const own = ownOpenSession(day.data);
-  const sessionId = currentSessionId() ?? (own?.mapItemId?.startsWith(`${def.id}.`) ? own.id : null);
+  const { sessionId, flushTime, inSession } = useCapstoneClock(def.id);
   const currentRef = useRef(current?.id ?? null);
   currentRef.current = allDone ? null : (current?.id ?? null);
   // Wave 7: the editor of this capstone (AC1's version two has its own), and the song it works on (JC3's model,
@@ -271,21 +321,47 @@ export function Loaded({
   }, [unlockKey, unlockedState.key]);
   const unlocked = unlockedState.set;
   const tagFlavour = tags.find((t): t is FlavourId => t.startsWith("flavour.")) ?? null;
-  const [flavour, setFlavour] = useState<FlavourId>(
-    state.flavour ?? tagFlavour ?? boot.data?.profile.flavour ?? content.shipping[0] ?? "flavour.pop",
-  );
+  const firstFlavour = state.flavour ?? version?.otherFlavour ?? boot.data?.profile.flavour ?? null;
+  const [flavour, setFlavour] = useState<FlavourId>(() => {
+    if (version?.id === "b") {
+      return (
+        tagFlavour ?? content.shipping.find((f) => f !== firstFlavour) ?? content.shipping[0] ?? "flavour.pop"
+      );
+    }
+    return state.flavour ?? tagFlavour ?? boot.data?.profile.flavour ?? content.shipping[0] ?? "flavour.pop";
+  });
   const flavourRef = useRef(flavour);
   flavourRef.current = flavour;
+  const revWord = version ? "draft" : "version";
+  const revCap = version ? "Draft" : "Version";
+  const versionStartIndex = version
+    ? Math.max(
+        0,
+        def.sessionDefs.findIndex(
+          (sd) => sd.id === version.versions.find((v) => v.id === version.id)?.startsIn,
+        ),
+      )
+    : 0;
 
   // --- code ----------------------------------------------------------------------------------------
-  const initialCode = latest?.code ?? version?.starter ?? starterOf(def, nextIndex);
-  const [code, setCode] = useState(initialCode);
+  const reference = workedStart(def, song);
+  const startedBare = tags.includes(OWN_START);
+  const emptyScore = reference ? ownStart(def, reference) : null;
+  const initialCode =
+    latest?.code ?? (startedBare ? emptyScore : null) ?? version?.starter ?? starterOf(def, nextIndex);
+  const versionId = version && def.versions?.length === 2 ? version.id : undefined;
+  const [recovered] = useState(() =>
+    latest && needsReview(latest)
+      ? null
+      : pendingEdit(draftAnchor(def.id, versionId, initialSketch, latest, initialCode)),
+  );
+  const [code, setCode] = useState(recovered ?? initialCode);
   // W7 gate (contracts §11.3): a draft that arrived in an imported backup opens as text, as Studio's does. It runs
   // (and is checked) only after Oak's strict lint passes; the workbench then opens on the reviewed code.
   const [importReview, setImportReview] = useState<{ code: string; version: number } | null>(() =>
     latest && needsReview(latest) ? { code: latest.code, version: latest.version } : null,
   );
-  const [workbenchCode, setWorkbenchCode] = useState(initialCode);
+  const [workbenchCode, setWorkbenchCode] = useState(recovered ?? initialCode);
   const codeRef = useRef(code);
   codeRef.current = code;
   // JC4 from its second session: the melody line is read-only, the chords are the learner's (wave7.md §4.4). The
@@ -307,9 +383,14 @@ export function Loaded({
   // the Workbench's own analysis.
   const seq = useRef(0);
   useEffect(() => {
-    if (unlocksQ.isPending || importReview !== null) return;
+    if (importReview !== null) {
+      setLive((s) => (s.checking ? { ...s, checking: false } : s));
+      return;
+    }
+    if (unlocksQ.isPending) return;
     const my = ++seq.current;
     setLive((s) => ({ ...s, checking: true }));
+    const delay = liveRef.current.outcome === null ? 0 : 650;
     const t = setTimeout(() => {
       checkPiece(def, code, unlocked, undefined, checkExtras).then(
         (outcome) => {
@@ -320,7 +401,7 @@ export function Loaded({
             setLive((s) => ({ ...s, checking: false, error: e instanceof Error ? e.message : String(e) }));
         },
       );
-    }, 650);
+    }, delay);
     return () => clearTimeout(t);
   }, [def, code, unlocked, unlocksQ.isPending, checkExtras, importReview]);
 
@@ -350,7 +431,7 @@ export function Loaded({
     capstoneId: def.id,
     title: version ? `${def.title} · ${version.label}` : def.title,
     // The server binds a draft to a version only for a brief that declares its versions (content-kit 6).
-    ...(version && def.versions?.length === 2 ? { versionId: version.id } : {}),
+    ...(versionId ? { versionId } : {}),
     initialSketch,
     latest: latest ? { version: latest.version, code: latest.code, createdAt: latest.createdAt } : null,
     initialCode,
@@ -359,6 +440,7 @@ export function Loaded({
     tags: () => [
       flavourRef.current,
       ...(songId ? [songId] : []),
+      ...(startedBare ? [OWN_START] : []),
       ...(version ? [versionTag(version.id)] : []),
     ],
     body: (src, ranOk) => {
@@ -390,6 +472,18 @@ export function Loaded({
   }, [versionSketch, draftSaver.saved?.version]);
   const saveQuietly = draftSaver.saveQuietly;
   const savedInfo = draftSaver.saved;
+  const reviewDraft =
+    versionSketch && savedInfo ? { sketchId: versionSketch, version: savedInfo.version } : null;
+  // Save the chosen variation with its own tempo, key and analysis once read.
+  // Normal autosave still covers edits or navigation during this short window.
+  const variationToSave = useRef<string | null>(null);
+  useEffect(() => {
+    if (variationToSave.current !== code) variationToSave.current = null;
+    else if (live.outcome?.code === code) {
+      variationToSave.current = null;
+      saveQuietly(code, false);
+    }
+  }, [code, live.outcome?.code, saveQuietly]);
 
   // --- official check, sessions, release -------------------------------------------------------------
   const check = useCapstoneCheck();
@@ -427,19 +521,36 @@ export function Loaded({
     setCheckingNow(true);
     try {
       const src = codeRef.current;
-      const { sketchId, version } = await save(src, liveRef.current.outcome?.result.status !== "error");
+      const { sketchId, version: savedVersion } = await save(
+        src,
+        liveRef.current.outcome?.result.status !== "error",
+      );
       const outcome = await outcomeFor(src);
       await check.mutateAsync({
         params: { id: def.id },
-        body: { sessionId, sketchId, sketchVersion: version, result: outcome.result },
+        body: { sessionId, sketchId, sketchVersion: savedVersion, result: outcome.result },
       });
-      const rec = { code: src, version, outcome };
+      const rec = { code: src, version: savedVersion, outcome };
       setOfficial(rec);
+      if (codeRef.current === src) {
+        seq.current++;
+        setLive({ outcome, checking: false, error: null });
+      }
       setChecks((n) => n + 1);
-      // One notice at a time: the check's result takes the place of the welcome (unless it is still playing).
-      if (!fromTopRef.current) setResume(false);
-      const rows = checklistOf(brief.rubric, outcome.result);
+      setResume(false);
+      const final = lastSession || allDone || released;
+      const rows = checklistOf(
+        brief.rubric,
+        outcome.result,
+        {},
+        nextSession?.focusRules ?? [],
+        final,
+        earlier,
+      );
       const r = readiness(rows);
+      const today = sessionReadiness(rows, final, practice(outcome));
+      const following = def.sessionDefs[nextIndex + 1];
+      const count = today && today.required === 1 ? "requirement" : "requirements";
       // CF-A: the check names the devices it found, with their bars, and which are still open.
       const counter = brief.rubric.find((x) => x.rule === "device-count");
       const devicesLine =
@@ -454,22 +565,43 @@ export function Loaded({
               title: "The piece doesn't run yet",
               body: outcome.result.messages[0]?.text ?? "Fix the error the editor shows, then check again.",
             }
-          : r.ready
+          : today && nextSession && !analysisGate
             ? {
-                tone: "success",
-                title: `Checked version ${version}: every requirement is met.`,
+                tone: today.ready ? "success" : "info",
+                title: today.ready
+                  ? `${nextSession.title} ready · ${today.met} of ${today.required} met for this session.`
+                  : `Checked ${revWord} ${savedVersion} · ${today.met} of ${today.required} ${count} met for this session.`,
                 body:
-                  [devicesLine, released || !lastSession ? null : "It's ready to release when you are."]
-                    .filter(Boolean)
-                    .join(" ") || undefined,
+                  today.ready && nextSession.id === "C3.S2"
+                    ? "Which two beats would you like someone to hum back? Play the chorus twice, stop and tap the hook from memory. When it sticks, finish session 2."
+                    : today.ready
+                      ? `Listen through once, then finish session ${nextIndex + 1}.${following ? ` Next up is “${following.title}”.` : ""}`
+                      : today.practice && !today.practice.met
+                        ? today.practice.message
+                        : nextSession.id === "C3.S2" &&
+                            rows.some((r) => r.id === "parts" && r.state === "open")
+                          ? "Start the chorus with a two-beat idea you can hum. Repeat its rhythm, change the last note and listen for the answer."
+                          : "Start with the highlighted requirements for this session. The rest can wait.",
+                ...(devicesLine && today.ready
+                  ? { body: `${devicesLine}. Listen through once, then finish session ${nextIndex + 1}.` }
+                  : {}),
               }
-            : {
-                tone: "info",
-                title: `Checked version ${version}: ${r.met} of ${r.required} requirements met.`,
-                body: [devicesLine, "The open ones are marked in the brief, with the bars to look at."]
-                  .filter(Boolean)
-                  .join(" "),
-              }),
+            : r.ready
+              ? {
+                  tone: "success",
+                  title: `Checked ${revWord} ${savedVersion}: every requirement is met.`,
+                  body:
+                    [devicesLine, released || !lastSession ? null : "It's ready to release when you are."]
+                      .filter(Boolean)
+                      .join(" ") || undefined,
+                }
+              : {
+                  tone: "info",
+                  title: `Checked ${revWord} ${savedVersion}: ${r.met} of ${r.required} requirements met.`,
+                  body: [devicesLine, "The open ones are marked in the brief, with the bars to look at."]
+                    .filter(Boolean)
+                    .join(" "),
+                }),
       });
       return rec;
     } catch (e) {
@@ -484,6 +616,7 @@ export function Loaded({
     if (!nextSession) return;
     try {
       const { sketchId } = await save(codeRef.current, true);
+      await flushTime();
       await complete.mutateAsync({
         params: { id: def.id },
         body: { sessionId, capstoneSessionId: nextSession.id, sketchId, flavour },
@@ -495,7 +628,8 @@ export function Loaded({
           ? `Next time: ${def.sessionDefs[nextIndex + 1]?.title}. Your draft waits here and plays from the top when you come back.`
           : undefined,
       });
-      reportBlockDone({ block: "new", source: "capstone", itemId: nextSession.id, completed: true });
+      if (inSession)
+        reportBlockDone({ block: "new", source: "capstone", itemId: nextSession.id, completed: true });
     } catch (e) {
       toast.error("Couldn't finish the session", e instanceof Error ? e.message : undefined);
     }
@@ -532,17 +666,13 @@ export function Loaded({
         return;
       }
       await h.play();
-      setFromTop(true);
     } catch (e) {
       toast.error("It didn't play", e instanceof Error ? e.message : undefined);
     }
   };
   const stopFromTop = () => {
-    editorHandle()?.stop();
-    setFromTop(false);
+    listeningRef.current?.stop();
   };
-  const fromTopRef = useRef(fromTop);
-  fromTopRef.current = fromTop;
   // Play from the top, or Stop while it plays: on the welcome, or on "On the album" for a released piece.
   const fromTopAction = fromTop ? (
     <Button
@@ -564,12 +694,11 @@ export function Loaded({
       Play from the top
     </Button>
   );
-  // The welcome is for arriving: the first edit dismisses it (unless the draft is playing from the top, whose
-  // Stop lives on it).
+  // Workbench always provides Stop, so an edit can retire the arrival notice during playback.
   const openedWith = useRef(code);
   useEffect(() => {
-    if (resume && !fromTop && code !== openedWith.current) setResume(false);
-  }, [code, resume, fromTop]);
+    if (resume && code !== openedWith.current) setResume(false);
+  }, [code, resume]);
   // "Review requested" gives way to "Review ready" when the review lands, so it never reads as still waiting.
   useEffect(() => {
     if (notice?.reviewOf === undefined || review.entryId === null || review.entryId === notice.reviewOf)
@@ -577,7 +706,7 @@ export function Loaded({
     setNotice({
       tone: "success",
       title: "Review ready",
-      body: "Claude's comments are here and in the tutor panel. They never affect pass or fail.",
+      body: "Tutor comments are here and in the tutor panel. They never affect pass or fail.",
     });
   }, [notice, review.entryId]);
   // "Released" while the draft on screen is what was released, "Released · revising" once it differs: compared
@@ -597,13 +726,15 @@ export function Loaded({
   // The Workbench's loop region (0-based bars) while it loops: the form strip marks the section it covers, whether
   // the loop came from the strip, the ribbon or a section chip in the tutor panel.
   const [wbLoop, setWbLoop] = useState<{ from: number; bars: number } | null>(null);
+  const listeningRef = useRef<WorkbenchListening>(null);
   useEffect(() => {
     setSubject({
       thread,
       title: def.title,
       tutorOpen: true,
       capstoneId: def.id,
-      code: codeRef.current,
+      code: importReview ? null : codeRef.current,
+      reviewDraft: importReview ? null : reviewDraft,
       released,
       ...(def.key ? { key: def.key } : {}),
       ...(draftSaver.sketchId ? { sketchId: draftSaver.sketchId } : {}),
@@ -611,10 +742,21 @@ export function Loaded({
     return () => clearSubject(thread);
     // The thread is fixed for this workspace.
   }, [def.id]);
-  const lastResult = live.outcome?.result ?? state.lastResult ?? null;
+  // The live rubric can lag a keystroke. A check of a saved version cannot
+  // describe the edit now in the tutor's code chip.
+  const lastResult = live.outcome?.code === code ? live.outcome.result : null;
   useEffect(() => {
-    patchSubject({ subjectKind: "capstone", subjectId: def.id }, { code, lastResult, released });
-  }, [def.id, code, lastResult, released]);
+    patchSubject(
+      { subjectKind: "capstone", subjectId: def.id },
+      {
+        code: importReview ? null : code,
+        editor: importReview ? null : { slug, meter: def.meter },
+        reviewDraft: importReview ? null : reviewDraft,
+        lastResult: importReview ? null : lastResult,
+        released,
+      },
+    );
+  }, [def.id, code, lastResult, released, versionSketch, savedInfo?.version, importReview, slug, def.meter]);
   // Cards stay Preview-only until the first release (contracts §10.7); afterwards Apply lands in this editor.
   useEffect(
     () =>
@@ -625,18 +767,20 @@ export function Loaded({
           ? {
               applyCode: (next: string, card: { cardId: string; title: string }) => {
                 const h = oak.editors.get(editorId(slug));
-                if (!h || h.disposed) return;
-                assisted.current = `Revision suggested by Claude (${card.title})`;
+                if (!h || h.disposed || h.view.state.readOnly || !h.view.dom.isConnected) return false;
                 h.setCode(next, { undoable: true });
+                assisted.current = `Revision suggested by the tutor (${card.title})`;
                 setCode(next);
+                return true;
               },
             }
           : {}),
       }),
-    [released, def.id, oak],
+    [released, def.id, slug, oak, draftSaver.sketchId],
   );
 
   // --- keys ------------------------------------------------------------------------------------------
+  const canUseHotkeys = () => importReview === null && !releaseOpen;
   useHotkeys([
     {
       id: "capstone-check",
@@ -645,6 +789,7 @@ export function Loaded({
       group: "Capstone",
       description: "Check my track",
       allowInInput: true,
+      when: canUseHotkeys,
       run: () => void checkMyTrack(),
     },
     {
@@ -654,6 +799,7 @@ export function Loaded({
       group: "Capstone",
       description: "Save a version",
       allowInInput: true,
+      when: canUseHotkeys,
       run: () => {
         save(codeRef.current, false).then(
           ({ version }) => toast.success(`Saved version ${version}`),
@@ -666,12 +812,20 @@ export function Loaded({
   // --- derived ---------------------------------------------------------------------------------------
   const outcome = live.outcome;
   const stale = outcome !== null && outcome.code !== code;
+  const initialResult =
+    outcome === null &&
+    !state.draftChangedSinceCheck &&
+    code === initialCode &&
+    (state.lastResult?.rubric?.length ?? 0) > 0
+      ? state.lastResult
+      : null;
   const rows = checklistOf(
     brief.rubric,
-    outcome?.result ?? null,
+    outcome?.result ?? initialResult,
     outcome?.anchors ?? {},
     nextSession?.focusRules ?? [],
     lastSession || allDone || released,
+    earlier,
   );
   const ready = readiness(rows);
   // JC4.S1 is the analysis (transcribe's analysis stage): the session ends once it is checked or shown.
@@ -685,8 +839,13 @@ export function Loaded({
           bpm: outcome.analysis?.bpm ?? null,
         })
       : [];
+  const waitingForMusic =
+    emptyScore &&
+    (silentChanges(def.id, code, emptyScore) ||
+      code.trim() === emptyScore.trim() ||
+      code.trim() === firstPart(emptyScore, def.id)?.text.trim());
   const evalError =
-    outcome && !stale && outcome.result.status === "error"
+    !waitingForMusic && outcome && !stale && outcome.result.status === "error"
       ? (outcome.result.messages[0]?.text ?? "The piece doesn't run.")
       : null;
   // A piece written in another key than the brief's: every row below read it in the brief's key, so say that first.
@@ -758,6 +917,11 @@ export function Loaded({
   const recordDevices =
     deviceRule && deviceRule.rule === "device-count" ? recordRows(deviceRule.devices, record.tracks) : null;
   const masterStep = def.id === "CF-A" && (lastSession || allDone || released);
+  const [masterLoop, setMasterLoop] = useState<{
+    seq: number;
+    region: { from: number; bars: number } | null;
+    play: boolean;
+  }>({ seq: 0, region: null, play: false });
   const [master, setMaster] = useState<MasterOutcome>({ reading: null, reference: null });
   const album = useAlbum();
   const albumDetails = useQueries({
@@ -837,8 +1001,72 @@ export function Loaded({
         views={views}
         current={allDone ? null : current}
         rows={rows}
+        firstBar={
+          !importReview &&
+          !released &&
+          reference &&
+          !allDone &&
+          (nextIndex === 0 || (version?.id === "b" && nextIndex === 1)) ? (
+            <FirstBar
+              def={def}
+              code={code}
+              reference={reference}
+              startedBare={startedBare}
+              bpm={stale ? null : (outcome?.n?.bpm ?? null)}
+              rows={rows}
+              change={(next, range) => {
+                const h = oak.editors.get(editorId(slug));
+                if (!h || h.disposed || h.getCode() !== code) {
+                  toast.info("The editor is changing", "Wait for it to finish, then try again.");
+                  return;
+                }
+                h.setCode(next, { undoable: true });
+                codeRef.current = next;
+                setCode(next);
+                draftSaver.changed(next);
+                if (range) h.focusRanges([range]);
+                h.view.focus();
+              }}
+            />
+          ) : null
+        }
+        rehearsal={
+          !releaseOpen && !importReview && (def.id === "C0" || def.id === "RC1" || def.id === "RC2") ? (
+            <CountThrough
+              project={def.id}
+              code={code}
+              meter={def.meter}
+              notes={stale || live.error || evalError ? [] : (outcome?.n?.all ?? [])}
+              bars={outcome?.bars ?? 1}
+              editor={editorHandle}
+            />
+          ) : !released && !releaseOpen && !importReview && experiment ? (
+            <Variation
+              project={experiment}
+              code={code}
+              meter={def.meter}
+              bpm={outcome?.n?.bpm ?? capstoneBpm(def)}
+              notes={stale || live.error || evalError ? null : (outcome?.n?.all ?? null)}
+              bars={outcome?.bars ?? 1}
+              editor={editorHandle}
+              sketchId={draftSaver.sketchId}
+              saveOriginal={() => save(code, false)}
+              apply={(next) => {
+                const h = editorHandle();
+                if (!h || h.getCode() !== code || codeRef.current !== code)
+                  throw new Error("The draft changed. Listen to the new version first.");
+                h.setCode(next, { undoable: true });
+                codeRef.current = next;
+                setCode(next);
+                draftSaver.changed(next);
+                variationToSave.current = next;
+              }}
+            />
+          ) : null
+        }
         extras={allExtras}
         ready={ready}
+        sessionReady={sessionReadiness(rows, lastSession || allDone || released, practice(outcome))}
         checking={live.checking || checkingNow}
         stale={stale}
         beyond={beyond}
@@ -859,24 +1087,34 @@ export function Loaded({
         shipping={content.shipping}
         onFlavour={(f) => {
           setFlavour(f);
-          if (draftSaver.sketchId) patch.mutate({ params: { id: draftSaver.sketchId }, body: { tags: [f] } });
+          if (draftSaver.sketchId) {
+            const keep = tags.filter(
+              (t) => !t.startsWith("flavour.") && (!version || !t.startsWith("version:")),
+            );
+            patch.mutate({
+              params: { id: draftSaver.sketchId },
+              body: { tags: [f, ...keep, ...(version ? [versionTag(version.id)] : [])] },
+            });
+          }
         }}
-        flavourLocked={done > 0 || state.sessionsDone > 0 || released}
+        flavourLocked={done > versionStartIndex || state.sessionsDone > versionStartIndex || released}
         onBars={onBars}
         review={review.review}
+        reviewAuthor={review.author}
         reviewId={review.entryId}
         reviewVersion={review.version}
         reviewWait={review.wait}
-        canRequestReview={state.sketchId !== null || official !== null}
+        canRequestReview={!!reviewDraft && !importReview}
         onRequestReview={(question) => {
-          const r = askReviewFor(def, codeRef.current, released, savedInfo?.version ?? null, question);
+          if (!reviewDraft || importReview) return;
+          const r = askReviewFor(def, draftSaver.savedCode ?? "", released, reviewDraft, question);
           if (r.ok) {
             review.asked();
-            if (!fromTopRef.current) setResume(false);
+            setResume(false);
             setNotice({
               tone: "info",
               title: "Review requested",
-              body: "Claude's comments appear in the tutor panel and here. They never affect pass or fail.",
+              body: "Tutor comments appear in the tutor panel and here. They never affect pass or fail.",
               reviewOf: review.entryId,
             });
             void qc.invalidateQueries({ queryKey: ["api", "capstones.get"] });
@@ -920,8 +1158,8 @@ export function Loaded({
           toast.success("Reported. Thank you: it goes to the grading queue on this machine.");
         }}
       />
-      <section aria-label="Workbench" className="flex min-w-0 flex-1 flex-col">
-        <div className="flex flex-wrap items-center gap-2 border-b border-border bg-bg px-4 py-2">
+      <section aria-label="Workbench" className="flex min-h-0 min-w-0 flex-1 flex-col" data-composition>
+        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-bg px-4 py-2">
           <StatusChip
             released={released}
             revising={revising}
@@ -930,10 +1168,26 @@ export function Loaded({
             nextIndex={nextIndex}
           />
           <span className="text-sm text-text-3" aria-live="polite" data-testid="saved-state">
-            {savedInfo ? (
+            {recovered === code && draftSaver.savedCode !== code ? (
+              <>
+                Recovered unsaved changes on this device.{" "}
+                <Button size="sm" variant="ghost" onClick={() => saveQuietly(code, false)}>
+                  Save now
+                </Button>
+              </>
+            ) : savedInfo && draftSaver.savedCode !== code ? (
+              "Unsaved changes"
+            ) : draftSaver.linkFailed ? (
+              <>
+                Sketch saved. It still needs to be linked to this session.{" "}
+                <Button size="sm" variant="ghost" onClick={() => saveQuietly(code, false)}>
+                  Try again
+                </Button>
+              </>
+            ) : savedInfo ? (
               <>
                 <Save aria-hidden className="mr-1 inline size-3.5 align-[-2px]" />
-                Version {savedInfo.version} saved
+                {revCap} {savedInfo.version} saved
               </>
             ) : (
               "Not saved yet"
@@ -1007,7 +1261,7 @@ export function Loaded({
             )}
           </div>
         </div>
-        <div className="min-h-0 flex-1 overflow-auto px-4 py-3">
+        <div className="relative min-h-0 flex-1 overflow-auto overscroll-contain px-4 py-3">
           <div className="flex flex-col gap-3">
             {/* One notice at a time, the newest. A released piece shows "On the album" (it carries the welcome's
                 Play from the top on a return), which gives way to a newer result; a release clears the older ones
@@ -1015,7 +1269,7 @@ export function Loaded({
             {resume && !released && (
               <Callout
                 tone="info"
-                title={`Welcome back. Your draft is as you left it${savedInfo ? ` (version ${savedInfo.version})` : ""}.`}
+                title={`Welcome back. Your draft is as you left it${savedInfo ? ` (${revWord} ${savedInfo.version})` : ""}.`}
                 onDismiss={() => {
                   stopFromTop();
                   setResume(false);
@@ -1030,7 +1284,7 @@ export function Loaded({
             {released && !notice && (
               <Callout
                 tone="success"
-                title="On the album"
+                title={releasePlace(track.data)}
                 actions={
                   <>
                     {resume && fromTopAction}
@@ -1067,7 +1321,7 @@ export function Loaded({
                     </Button>
                   }
                 >
-                  Check this version before you release: the album gets the version a check passed.
+                  Check this version before you release. Oak saves the version that passed the check.
                 </Callout>
               </div>
             )}
@@ -1080,7 +1334,7 @@ export function Loaded({
                 actions={
                   // A check's verdict gets the result row (docs/design/retry.md §3.6): Try again re-runs the check
                   // on the code as it is now; a version's rubric counts once on the server.
-                  notice.code !== undefined && official !== null ? (
+                  notice.tone !== "success" && notice.code !== undefined && official !== null ? (
                     <ResultActions
                       resultKey={`check:${official.version}:${checks}`}
                       onRetry={() => void checkMyTrack()}
@@ -1094,7 +1348,7 @@ export function Loaded({
                 {notice.body}
               </Callout>
             )}
-            {evalError && (
+            {evalError && !(notice && !checkAgain && notice.code === code && notice.tone === "attention") && (
               <Callout tone="attention" title="The piece doesn't run yet">
                 {evalError}
               </Callout>
@@ -1110,7 +1364,14 @@ export function Loaded({
               </Callout>
             )}
             {showForm && form && (
-              <FormStrip form={form} onBars={onBars} stale={stale} loop={wbLoop} length={length} />
+              <FormStrip
+                form={form}
+                onBars={onBars}
+                onEndLoop={() => setMasterLoop((prev) => ({ region: null, seq: prev.seq + 1, play: false }))}
+                stale={stale}
+                loop={wbLoop}
+                length={length}
+              />
             )}
             {version?.header}
             <TrackSessionCards
@@ -1138,11 +1399,31 @@ export function Loaded({
               onBars={onBars}
               onAnalysis={setAnalysisDone}
             />
+            {!importReview &&
+              draftSaver.sketchId &&
+              (def.id === "C7" || def.id === "CF-A") &&
+              (lastSession ||
+                allDone ||
+                released ||
+                (def.id === "CF-A" && nextSession?.focusRules?.includes("contrast"))) && (
+                <FinalListen
+                  key={draftSaver.sketchId}
+                  project={def.id}
+                  sketchId={draftSaver.sketchId}
+                  code={code}
+                  bars={!stale && outcome?.n?.all.length ? outcome.bars : null}
+                  sections={form?.sections ?? []}
+                  editor={editorHandle}
+                />
+              )}
             {masterStep && (
               <MasterCard
+                code={code}
                 sections={form?.sections ?? []}
                 references={references}
-                onBars={onBars}
+                playingLoop={fromTop ? wbLoop : null}
+                onStop={() => listeningRef.current?.stop()}
+                onPlay={(region) => setMasterLoop((prev) => ({ region, seq: prev.seq + 1, play: true }))}
                 onOutcome={setMaster}
               />
             )}
@@ -1167,6 +1448,7 @@ export function Loaded({
                   keySpec={def.key ?? live.outcome?.key ?? null}
                   bars={outcome?.bars ?? null}
                   editor={() => oak.editors.get(editorId(slug)) ?? null}
+                  listeningRef={listeningRef}
                   applyCode={(next) => {
                     const h = oak.editors.get(editorId(slug));
                     if (h && !h.disposed) h.setCode(next, { undoable: true });
@@ -1191,16 +1473,23 @@ export function Loaded({
               />
             ) : (
               <Workbench
+                fullSpan
+                onPlaybackChange={setFromTop}
+                loopRequest={masterLoop}
+                listeningRef={listeningRef}
                 tutorBars
                 onLoopChange={(l) => setWbLoop(l.on ? l.region : null)}
                 id={slug}
                 onModel={onHarmony}
                 code={workbenchCode}
                 lessonCtx={{
-                  key: def.key ?? outcome?.key ?? null,
+                  key: def.key ?? null,
                   meter: def.meter,
-                  defaultBpm: def.bpm ? Math.round((def.bpm[0] + def.bpm[1]) / 2) : 100,
-                  loopBars: Math.max(1, Math.min(64, outcome?.bars ?? 4)),
+                  defaultBpm: capstoneBpm(def),
+                  loopBars: Math.max(
+                    1,
+                    Math.min(64, outcome?.bars ?? song?.answerKey.bars ?? briefMinBars(brief.rubric) ?? 4),
+                  ),
                 }}
                 lint={lintFor(def, unlocked)}
                 views={["roll", "staff"]}
@@ -1252,8 +1541,10 @@ export function Loaded({
           flavour={flavour}
           shipping={content.shipping}
           sessionId={sessionId}
+          flushTime={flushTime}
           sketchId={draftSaver.sketchId as string}
           review={review.review}
+          reviewAuthor={review.author}
           includeReviewDefault={boot.data?.settings.linerNotesInAlbum ?? true}
           notesFor={notesFor(official.outcome)}
           tags={theoryTags(brief.rubric, official.outcome.result, official.outcome.analysis, skillName)}
@@ -1269,19 +1560,20 @@ export function Loaded({
             setResume(false);
             setReleaseOpen(false);
             setCeremony(data);
-            refreshAfterRelease(qc, currentSessionId() !== null);
+            refreshAfterRelease(qc, inSession);
           }}
         />
       )}
       {ceremony && (
         <Ceremony
           data={ceremony}
-          inSession={currentSessionId() !== null}
+          inSession={inSession}
           onContinue={() => {
             const last = def.sessionDefs.at(-1)?.id;
             setCeremony(null);
             refreshAfterRelease(qc, false);
-            if (last) reportBlockDone({ block: "new", source: "capstone", itemId: last, completed: true });
+            if (last && inSession)
+              reportBlockDone({ block: "new", source: "capstone", itemId: last, completed: true });
           }}
           onClose={() => {
             setCeremony(null);
@@ -1297,7 +1589,7 @@ function askReviewFor(
   def: CapstoneDef,
   code: string,
   released: boolean,
-  version: number | null,
+  reviewDraft: { sketchId: string; version: number },
   question: string | null,
 ) {
   const r = askReview({
@@ -1305,7 +1597,8 @@ function askReviewFor(
     title: def.title,
     code,
     released,
-    note: reviewRequestText(version, false),
+    reviewDraft,
+    note: reviewRequestText(reviewDraft.version, false),
     question,
   });
   if (!r.ok) openTutor();

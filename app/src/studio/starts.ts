@@ -6,7 +6,8 @@
 import { constDecls, labelledLines, type SketchCreate, type UserTemplate } from "@oak/api";
 import type { MeterId } from "@oak/content-kit";
 import { METERS } from "@oak/theory";
-import { BLANK_CODE, START_LINES } from "./model.ts";
+import { meterWithCount } from "../lib/meter.ts";
+import { BLANK_CODE, START_LINES, studioTempo } from "./model.ts";
 
 /** `setcpm(90/4)`: the tempo line for a tempo in BPM and a meter (cycles per minute = BPM over beats a bar). */
 export function tempoLine(bpm: number, meter: MeterId): string {
@@ -189,7 +190,10 @@ export function templateStartBody(t: UserTemplate, o: StartOptions): SketchCreat
 /** "84 BPM, 4/4; parts: drums, bass": what a template of the learner's starts with. */
 export function templateStartDetail(t: Pick<UserTemplate, "code" | "bpm" | "meter">): string {
   const parts = [...new Set(labelledLines(t.code).map((l) => l.label))];
-  const tempo = [t.bpm !== null ? `${t.bpm} BPM` : null, t.meter].filter((x): x is string => x !== null);
+  const tempo = [
+    t.bpm !== null ? studioTempo(t.bpm, t.meter) : null,
+    t.meter ? meterWithCount(METERS[t.meter]) : null,
+  ].filter((x): x is string => x !== null);
   const head = tempo.join(", ");
   if (parts.length === 0) return head ? `${head}; no parts yet` : "No parts yet";
   const list = `parts: ${parts.join(", ")}`;

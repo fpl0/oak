@@ -85,7 +85,7 @@ const APPROACHES: RubricRule = {
   label:
     "In every bar the root is on beat 1, and beat 4 is one or two half steps from the next bar's first note",
   required: true,
-  skills: ["B05"],
+  skills: ["B05", "B03"],
   rule: "custom",
   fn: "walking-bass",
   params: { bass: "bass", changes: CHANGE_LIST, rootOnOne: 1, approachOnFour: 1, maxSemis: 2 },
@@ -152,9 +152,9 @@ const make = (...lines: string[]) => code(...lines);
 const WALKS: RubricRule = {
   id: "walks",
   label:
-    "A bass note on every beat; the root on beat 1 in most bars, and beat 4 a step or less from the next bar's first note in at least half",
+    "Quarter notes throughout. Start at least 75% of bars on roots. Aim for at least half each for bars with three pitches, chord tones on beat 3 and steps across bar lines.",
   required: true,
-  skills: ["B05"],
+  skills: ["B05", "B03"],
   rule: "custom",
   fn: "walking-bass",
   params: {
@@ -172,7 +172,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "J3.L04",
-  version: 4,
+  version: 7,
   title: "Walking Bass",
   objective:
     "I can walk a bass line through a set of changes: the root on beat 1, a chord tone on beat 3, and beat 4 leaning into the next bar.",
@@ -181,7 +181,7 @@ export default defineLesson({
   bpm: BPM,
   swing: SWUNG,
   introduces: ["B05"],
-  practises: [],
+  practises: ["B03"],
   terms: [{ id: "term.walking-bass", step: "S2" }],
   canDo: ["cd.code.walking-bass"],
   wrapAt: "S3",
@@ -196,10 +196,12 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "two-then-four",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "The ride and the Rhodes are the same both times. Listen to the bass at each bar line in both takes. Notice in which take the music rolls forward into the next bar.",
+          "Follow the bass through each bar line. Does it jump to the next root or lead into it by a nearby note?",
+        recallCue:
+          "Sing the last two bass notes of bar 1 into the first of bar 2. Try the same move approaching from the other side.",
         skills: [{ skill: "B05", w: 1 }],
         hints: null,
         tests: [],
@@ -287,11 +289,14 @@ export default defineLesson({
       exercise: {
         kind: "code-modify",
         id: "lean-into-each-bar",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
-          "This bass plays every beat, but it runs through each chord and then jumps to the next bar. Change the last note of each bar, beat 4, to a note one or two half steps from the next bar's first note, above or below. Bar 4 leads back to bar 1. Keep beats 1 to 3.",
-        skills: [{ skill: "B05", w: 1 }],
+          "Listen across each bar line. Replace beat 4 with an approach note one or two half steps above or below the next root. Bar 4 leads back to bar 1. Keep beats 1 to 3.",
+        skills: [
+          { skill: "B05", w: 0.6 },
+          { skill: "B03", w: 0.4 },
+        ],
         swing: SWUNG,
         code: { starter: APPROACH_STARTER },
         reference: { solutions: [APPROACH_SOLUTION], bars: 8 },
@@ -408,17 +413,20 @@ export default defineLesson({
       ui: {
         panels: ROLL,
         rollLabels: "note",
-        band: { band: "band.two-five-one", tracks: ["drums", "chords"] },
+        band: { band: "band.ii-v-i-comp", tracks: ["drums", "chords"] },
       },
       exercise: {
         kind: "code-make",
         id: "your-walking-bass",
-        version: 1,
+        version: 3,
         role: "practice",
         title: "Walking in G",
         prompt:
-          "Walk the bass in the four bars in G of your song, each time through. Done when every bar has a note on each beat, the root on beat 1, and on beat 4 a note a step or a half step from the next bar's first note. Approach some bars from above, some from below.",
-        skills: [{ skill: "B05", w: 1 }],
+          "Walk four bars, one note per beat through Am7, D7, Gmaj7, Gmaj7. Start at least three bars on roots. Use three different pitches in at least two bars. Put chord tones on beat 3 in at least two bars. Cross two bar lines by a half or whole step. Try leading in from both directions.",
+        skills: [
+          { skill: "B05", w: 0.6 },
+          { skill: "B03", w: 0.4 },
+        ],
         swing: SWUNG,
         code: { starter: MAKE_STARTER },
         bars: [4, 8],
@@ -444,8 +452,6 @@ export default defineLesson({
             max: 200,
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
         hints: ladder(
           "The starter plays two notes a bar; a walk plays four, one on each beat.",
           "A note on every beat: the chord's root on 1, another note of the chord on 3, and on 4 a note right beside the next bar's first note.",

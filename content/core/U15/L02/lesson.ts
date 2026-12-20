@@ -13,8 +13,8 @@
 // a named chord in code is its pitch classes and lowest note per onset (`pcset`, `bass: true`), so `Gm7` or `G`
 // for `G7` fails on a note; numerals are an `rn-palette` with `secondary` allowed, read by degree, chroma and
 // quality (`II7` names the right notes and the wrong job: `harmony.rn-degree`, with the lesson's own words).
-// The Make's one required rule is `contains-rn` with V/V and `mustResolve`: the chord counts only where the
-// next chord is V, so a D7 that wanders off to F does not pass, and neither does the key's own Dm.
+// The Make checks that a visiting chord lands
+// on its own target and that its outside note is heard in the tune at the same time.
 import { defineLesson, type HintLadder, type IdentifyEx, type KeySpec } from "@oak/content-kit";
 
 const BPM = 92;
@@ -33,10 +33,10 @@ const F_MAJOR: KeySpec = { tonic: "F", mode: "major" };
 
 /** One string drives the chords and the bass (U08.L04): change the chords once and the bass follows. */
 const changes = (form: string) => `const changes = "${form}"\n`;
-const CHORDS = 'chords: chord(changes).voicing().s("rhodes")';
+const CHORDS = 'chords: chord(changes).anchor("a4").voicing().s("rhodes").gain(.6)';
 /** The root of every chord, low on the upright: the voicing above does not always put it lowest. */
 const BASS = 'bass: chord(changes).rootNotes(2).s("upright")';
-const mel = (pattern: string) => `mel: n("${pattern}").scale("C4:major").s("piano")`;
+const mel = (pattern: string) => `mel: n("${pattern}").scale("C5:major").s("piano")`;
 const loop = (form: string, ...lines: string[]) => code(changes(form), CHORDS, BASS, ...lines);
 
 /**
@@ -49,18 +49,18 @@ const HOOK_IN_KEY = loop("<C Am Dm G7>", tune("[3 ~ 5 3]"));
 const HOOK = loop("<C Am D7 G7>", tune("[3# ~ 5 3#]"));
 
 /** S2: the key's own triad on degree 2, then the same triad with its 3rd raised. */
-const DM_THEN_D = code('chords: chord("<Dm D>").voicing().s("rhodes")');
+const DM_THEN_D = code('chords: chord("<Dm D>").anchor("a4").voicing().s("rhodes")');
 /**
  * S3: two pairs stacked by hand from their roots, so the roll reads root, 3rd, 5th, 7th from the bottom:
  * G7 home to C, then D7 to G, the same move a 5th higher.
  */
-const TWO_PAIRS = code('chords: note("<[g2,b2,d3,f3] [c3,e3,g3] [d3,f#3,a3,c4] [g2,b2,d3]>").s("rhodes")');
+const TWO_PAIRS = code('chords: note("<[g3,b3,d4,f4] [c4,e4,g4] [d4,f#4,a4,c5] [g3,b3,d4]>").s("rhodes")');
 
 /** S4: a loop heard without its code; one bar holds the chord from outside the key. */
 const heard = (form: string) =>
   code(
     changes(form),
-    'chords: chord(changes).voicing().struct("x ~ x ~").s("rhodes")',
+    'chords: chord(changes).anchor("a4").voicing().struct("x ~ x ~").s("rhodes").gain(.6)',
     'bass: chord(changes).rootNotes(2).struct("x ~ ~ x").s("upright")',
   );
 
@@ -73,7 +73,7 @@ const LAST_LINE = loop("<F D7 G7 C>");
 
 /** S7: the note that moves, fa fi sol, one a bar over Dm, D7 and G; the fourth bar rests on C. */
 const SING = code(
-  'chords: chord("<Dm D7 G C>").voicing().s("rhodes")',
+  'chords: chord("<Dm D7 G C>").anchor("a4").voicing().s("rhodes").gain(.6)',
   'bass: chord("<Dm D7 G C>").rootNotes(2).s("upright")',
   mel("<3 3# 4 ~>"),
 );
@@ -87,11 +87,12 @@ const VERSE = "<C Am F G7 C Am Dm G7>";
 const verseTune = (bar7: string) =>
   mel(`<[4 ~ 2 4] [2 ~ 0 ~] [3 ~ 5 3] [4 ~ 1 ~] [4 ~ 2 4] [5 ~ 4 2] ${bar7} [4 ~ 3 1]>`);
 const MAKE_STARTER = loop(VERSE, verseTune("[3 ~ 5 3]"));
-const MAKE_MINIMAL = loop("<C Am F G7 C Am D7 G7>", verseTune("[3 ~ 5 3]"));
+const CHORD_ONLY = loop("<C Am F G7 C Am D7 G7>", verseTune("[3 ~ 5 3]"));
 const MAKE_TUNED = loop("<C Am F G7 C Am D7 G7>", verseTune("[3# ~ 5 3#]"));
 
 /** Drums from the Band; chords and bass are the learner's, so the rules read them (AUTHORING §8 rule 5). */
 const DRUMS = { band: "band.axis-4bar", tracks: ["drums"] } as const;
+const DRUMS_STRAIGHT = { band: "band.axis-4bar", tracks: ["drums"], feel: "straight" } as const;
 const NONE = { roll: false, staff: false, keyboard: false } as const;
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
@@ -146,7 +147,7 @@ const earPart = (
 
 export default defineLesson({
   id: "U15.L02",
-  version: 4,
+  version: 7,
   title: "Five of Five",
   objective: "I can build the V7 of V, hear the bar where it leans, and name it V7/V.",
   key: C_MAJOR,
@@ -171,13 +172,15 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Listen to a four-bar turn twice. The second time, one note of bar 3 is raised a half step, in the chord and in the tune. Listen for bar 3 tilting forward, and for how much more firmly bar 4 lands.",
+          "Sing G as the fourth chord arrives in each loop. In which version can you hear G coming sooner? Play bar 3 again and follow the piano into that G.",
         skills: [{ skill: "H12", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Sing the approach to G in each version. Write the two approaches in your head, one note per beat.",
         items: [
-          { code: HOOK_IN_KEY, caption: "C, Am, Dm, G7: all inside the key.", bars: 4 },
-          { code: HOOK, caption: "C, Am, D7, G7: hear bar 3 push into bar 4.", bars: 4 },
+          { code: HOOK_IN_KEY, caption: "Follow the tune from bar 3 into bar 4.", bars: 4 },
+          { code: HOOK, caption: "Compare the third chord and the tune above it.", bars: 4 },
         ],
       },
     },
@@ -193,7 +196,7 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          '`chord("<Dm D>")` plays D minor for a bar, then D major. Dm is D, F and A. Predict which one note moves to make D major, and what the new note is called in C major. Pick one.',
+          '`chord("<Dm D>")` changes D minor to D major. Which note of D, F and A moves, and what do we sing for the new note in C major?',
         skills: [{ skill: "H12", w: 1 }],
         hints: null,
         tests: [],
@@ -315,7 +318,7 @@ export default defineLesson({
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         feedbackText: {
           "harmony.pcset":
-            "Bar {bar}: your chord has {got}; the target has {exp}. The V7 of C is the dominant seventh built a 5th above C.",
+            "Bar {bar}: your chord has {got}, which does not match the target's chord. The V7 of C is the dominant seventh built a 5th above C.",
         },
         srs: [{ family: "fam.har.rn", mode: "review-if-due" }],
         hints: ladder(
@@ -401,7 +404,7 @@ export default defineLesson({
           "harmony.rn-degree":
             "Chord {slot}: {got} does not fit {expChord} here. Check the root against C major first. If the chord has a note the key does not own, name it as the V7 of the chord it leads to, with a slash.",
           "harmony.rn-case":
-            "Chord {slot}: {got} is close; it is {exp}. Check upper or lower case, and whether the chord has a 7th.",
+            "Chord {slot}: {got} is close. Check upper or lower case, and whether the chord has a 7th.",
         },
         tests: [
           {
@@ -473,14 +476,14 @@ export default defineLesson({
       kind: "make",
       title: "Lean into the last bar",
       minutes: 2.75,
-      ui: { panels: ROLL, rollLabels: "degree", band: DRUMS, initialPanels: ["chords"] },
+      ui: { panels: ROLL, rollLabels: "degree", band: DRUMS_STRAIGHT, initialPanels: ["chords"] },
       exercise: {
         kind: "code-make",
         id: "lean-into-the-last-bar",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "In `changes`, put a V7 of V in the bar right before a V chord. Then change the tune's note in that bar that now rubs against the new chord. Done when a V7 of V moves straight into V. After that, move chords, rewrite the tune, try the organ. These eight bars play both verses of your song.",
+          "Aim D7 or D at G or G7 in your verse. Loop the change and hum the note that turned bright. Put F♯ on `mel` while the D chord plays. Keep the tune moving. Can you let F♯ rise a half step as G arrives?",
         skills: [{ skill: "H12", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [4, 8],
@@ -488,22 +491,21 @@ export default defineLesson({
         rubric: [
           {
             id: "five-of-five-goes-to-five",
-            label: "A V7 of V (D7, or D) at least a beat long, moving straight into V (G or G7)",
+            label: "D or D7 leads into G or G7, with F♯ in the moving tune over D",
             required: true,
             skills: ["H12"],
-            rule: "contains-rn",
-            rn: ["V/V"],
-            min: 1,
-            mustResolve: true,
+            rule: "custom",
+            fn: "approach-phrase",
+            params: { goal: "five" },
           },
           {
             id: "tune-takes-the-raised-note",
-            label: "`mel` plays ♯4 (F♯) at least once",
+            label: "The tune moves straight from F♯ to G as the chords change",
             required: false,
             skills: ["E12a"],
-            rule: "degree-set",
-            track: "mel",
-            contains: ["#4"],
+            rule: "custom",
+            fn: "approach-phrase",
+            params: { goal: "five", land: true },
           },
           {
             id: "bass-on-roots",
@@ -516,8 +518,7 @@ export default defineLesson({
             roots: { on: "change", minRatio: 0.75 },
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{label}. {detail}." },
         hints: ladder(
           "The new chord is V's own V7, and it goes in the bar right before V. Which chord of the verse is V, and where is it?",
           "V is G7, in bars 4 and 8. The V7 of G is built on D, a 5th above G. Bar 7 is already on D: it only needs to change kind.",
@@ -530,14 +531,32 @@ export default defineLesson({
             expect: "fail",
             feedback: ["rubric.unmet"],
           },
-          { name: "minimal: Dm becomes D7 in bar 7", response: { code: MAKE_MINIMAL }, expect: "pass" },
-          { name: "and the tune takes ♯4 over it", response: { code: MAKE_TUNED }, expect: "pass" },
+          { name: "F♯ over D7, landing on G", response: { code: MAKE_TUNED }, expect: "pass" },
+          {
+            name: "the chord changes but the piano still plays F natural",
+            response: { code: CHORD_ONLY },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "D as a triad, a held F♯ and a different landing",
+            response: {
+              code: loop("<C Am F G7 C Am D G>", verseTune("[3#@3 ~]").replace("[4 ~ 3 1]", "[6 ~ 4 1]")),
+            },
+            expect: "pass",
+          },
+          {
+            name: "F♯ over the wrong chord",
+            response: { code: CHORD_ONLY.replace("[3 ~ 5 3]", "[3# ~ 5 3#]") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
           {
             name: "beyond the brief: the V of V squeezed into half a bar, twice, on the organ, with a new tune",
             response: {
               code: code(
                 changes("<C Am F [D7 G7] C Am [F D7] G7>"),
-                'chords: chord(changes).voicing().struct("x ~ ~ x ~ ~ x ~").s("organ").gain(.6)',
+                'chords: chord(changes).anchor("a4").voicing().struct("x ~ ~ x ~ ~ x ~").s("organ").gain(.6)',
                 BASS,
                 mel("<[2 ~ 4 2] [0 ~ 2 ~] [5 ~ 3 5] [3# ~ 4 ~] [2 ~ 4 7] [5 ~ 4 2] [3 ~ 3# 5] [4 ~ ~ ~]>"),
               ),

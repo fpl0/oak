@@ -130,4 +130,48 @@ mel: n("<[4 3 2 ~] [0 ~ 2 ~] [3 4 5 ~] [1 ~ 6 ~]>").scale("C5:major").s("piano")
     // Strong beats: G over C, E over C... bar 1 G(1) E(3); bar 2 C(1) E(3); bar 3 F(1) A(3); bar 4 D(1) B(3).
     expect(v.chordToneShare).toBe(1);
   });
+
+  test("rootless jazz voicings over a walking bass (band.rhythm-changes style) are detected, not dropped as clusters", async () => {
+    // Bars 1–5 of band.rhythm-changes in C:
+    // Bar 1: C6/9 (E G A D over C) -> Am9 (E G B C over A)
+    // Bar 2: Dm9 (F A C E over D) -> G13 (F A B E over G, omitted 5th)
+    // Bar 3: C6/9 -> Am9
+    // Bar 4: Dm9 -> G13
+    // Bar 5: Gm9 (F A Bb D over G) -> C9 (E G Bb D over C)
+    const n = await strudel(
+      `chords: note("<[[-8,-5,-3,2] [-8,-5,-1,0]] [[-7,-3,0,4] [-7,-3,-1,4]] [[-8,-5,-3,2] [-8,-5,-1,0]] [[-7,-3,0,4] [-7,-3,-1,4]] [[-7,-3,-2,2] [-8,-5,-2,2]]>").add(60).struct("x ~ [~ x] ~").s("rhodes")
+bass: note("<[-24 -25 -27 -23] [-22 -24 -17 -23] [-24 -25 -27 -23] [-22 -24 -17 -18] [-17 -19 -24 -20]>").add(60).s("upright")`,
+      5,
+    );
+    const v = harmonyView(n, { meter: "4/4", key: C, bars: 5 });
+    expect(v.slots.map((s) => s.symbol)).toEqual([
+      "C6/9",
+      "Am9",
+      "Dm9",
+      "G13",
+      "C6/9",
+      "Am9",
+      "Dm9",
+      "G13",
+      "Gm9",
+      "C9",
+    ]);
+  });
+
+  test("J2.L04 S5 keeps bar 3 (D7♯11) and bar 4 (D7) as distinct slots instead of collapsing across tensions", async () => {
+    const n = await strudel(
+      `const changes = "<F#m7b5 B7alt D7#11 D7>"
+chords: note("<[f#3,a3,c4,e4] [d#3,g3,a3,d4] [d3,f#3,g#3,c4] [d3,f#3,a3,c4]>").s("rhodes").gain(.5)
+bass: chord(changes).rootNotes(2).s("upright")`,
+      4,
+    );
+    const v = harmonyView(n, { meter: "4/4", key: { tonic: "G", mode: "major" }, bars: 4 });
+    expect(v.slots.map((s) => s.symbol)).toEqual(["F♯m7♭5", "B7alt", "D7♯11", "D7"]);
+    expect(v.slots.map((s) => [R.toNum(s.span[0]), R.toNum(s.span[1])])).toEqual([
+      [0, 1],
+      [1, 2],
+      [2, 3],
+      [3, 4],
+    ]);
+  });
 });

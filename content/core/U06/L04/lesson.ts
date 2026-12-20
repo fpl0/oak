@@ -8,7 +8,7 @@
 // How it uses the Wave 4 kinds (AUTHORING §17): the endings of two phrases are a `slot-choice` strip with
 // the cadence options taught here (PAC, IAC, HC; `partial` gives an IAC for a PAC half credit); a closed
 // ending written in code is graded as chords (`pcset` with the bass); the Make's one required rule is
-// `cadence` at the last bar, which accepts V–I with the tune on 1 or elsewhere (PAC or IAC).
+// `triad-phrase`. Bar 4 ends on V. Bars 7–8 close V to I with C or E in the bass.
 import { CADENCE_OPTIONS, defineLesson, type HintLadder } from "@oak/content-kit";
 
 const BPM = 88;
@@ -36,11 +36,14 @@ const ladder = (nudge: string, pointer: string, partial: string): HintLadder => 
 const QUESTION = ["[2 ~ 4 ~]", "[5 ~ 3 ~]", "[4 ~ 2 ~]", "[1 ~ ~ ~]"];
 const ANSWER = ["[2 ~ 4 ~]", "[5 ~ 3 ~]", "[1 ~ 4 ~]", "[0 ~ ~ ~]"];
 const PHRASE = "<0 3 0 4 0 3 4 0>";
-const HOOK = code(triads(PHRASE), mel([...QUESTION, ...ANSWER]));
-const OPEN_HALF = code(triads("<0 3 0 4>"), mel(QUESTION));
-const CLOSED_HALF = code(triads("<0 3 4 0>"), mel(ANSWER));
+const HOOK = code(triads(PHRASE, ".gain(.6)"), mel([...QUESTION, ...ANSWER]));
+const OPEN_HALF = code(triads("<0 3 0 4>", ".gain(.6)"), mel(QUESTION));
+const CLOSED_HALF = code(triads("<0 3 4 0>", ".gain(.6)"), mel(ANSWER));
 /** The same V–I twice: the tune lands on 1 (C), then on 3 (E). */
-const TWO_ENDINGS = code(triads("<4 0 4 0>"), mel(["[1 ~ 4 ~]", "[0 ~ ~ ~]", "[1 ~ 4 ~]", "[2 ~ ~ ~]"]));
+const TWO_ENDINGS = code(
+  triads("<4 0 4 0>", ".gain(.6)"),
+  mel(["[1 ~ 4 ~]", "[0 ~ ~ ~]", "[1 ~ 4 ~]", "[2 ~ ~ ~]"]),
+);
 
 /**
  * The strip: I vi ii V | I vi V I. Phrase 1 stops on V (the tune on 2, D); phrase 2 goes V–I with the tune
@@ -56,7 +59,7 @@ const STRIP_TUNE = [
   "[6 ~ 4 ~]",
   "[7 ~ ~ ~]",
 ];
-const STRIP = code(triads("<0 5 1 4 0 5 4 0>"), mel(STRIP_TUNE));
+const STRIP = code(triads("<0 5 1 4 0 5 4 0>", ".gain(.6)"), mel(STRIP_TUNE));
 
 /** Bars 3 and 4 are the learner's: the starter stops on V. */
 const MODIFY_STARTER = code(triads("<0 3 ⟪0 4⟫>"));
@@ -75,7 +78,7 @@ const AUTHENTIC_OR_HALF = CADENCE_OPTIONS.filter((o) => ["PAC", "IAC", "HC"].inc
 
 export default defineLesson({
   id: "U06.L04",
-  version: 4,
+  version: 9,
   title: "Endings",
   objective:
     "I can hear whether a phrase ends closed, V to I, or open on V, and write an eight-bar phrase that waits halfway and comes home at the end.",
@@ -106,31 +109,32 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Eight bars in two halves of four. Listen for the bar where the music takes a breath and the bar where it settles.",
+          "Sing along with the tune. Hold its last note in bar 4, then do the same in bar 8. Which note could you end the song on?",
         skills: [{ skill: "H03", w: 1 }],
         hints: null,
         tests: [],
-        items: [{ code: HOOK, caption: "Chords and a tune, bars 1 to 4, then 5 to 8.", bars: 8 }],
+        recallCue:
+          "Hum the two pauses. If you swapped them, which half would feel finished? Check the last number in each half.",
+        items: [{ code: HOOK, caption: "Listen for the two pauses, four bars apart.", bars: 8 }],
       },
     },
     {
       id: "S2",
       kind: "compare",
-      title: "Which one is finished?",
-      minutes: 0.5,
+      title: "Which one comes home?",
+      minutes: 1,
       ui: { panels: NONE },
       exercise: {
         kind: "identify",
         id: "which-one-is-finished",
         version: 1,
         role: "practice",
-        prompt:
-          "Each card plays one half of the hook. Pick the half that sounds finished, as if the song could stop there.",
+        prompt: "Play both clips. Which one ends on the same chord it starts on?",
         skills: [{ skill: "H03", w: 1 }],
         hints: ladder(
-          "Listen for the card after which you want to hear more: that one is not finished.",
+          "Hum the lowest note of the opening chord. Keep it in mind until the last chord.",
           "Listen to the last chord of each card. Is it home, or the tension chord?",
-          "Bars 1–4 end on V, the tension chord. Where do bars 5–8 end?",
+          "Both clips start on C. In one clip the last two chords move from G to C.",
         ),
         stimulus: { src: "code", code: HOOK, bars: 8, showCode: false },
         cue: { context: "none", countInBars: 0, click: false, replays: -1 },
@@ -138,15 +142,15 @@ export default defineLesson({
           ui: "choice",
           layout: "audio-cards",
           options: [
-            { id: "open", label: "Bars 1–4", audio: OPEN_HALF },
-            { id: "closed", label: "Bars 5–8", audio: CLOSED_HALF },
+            { id: "open", label: "Bars 1–4", audio: OPEN_HALF, audioBars: 4 },
+            { id: "closed", label: "Bars 5–8", audio: CLOSED_HALF, audioBars: 4 },
           ],
         },
         correct: { choice: ["closed"] },
         // The catalog's `id.wrong` names the option ids ("That was closed, not open").
         feedbackText: {
           "id.wrong":
-            "Bars 5–8 are the finished ones: they end V to I. Bars 1–4 stop on V and wait. Play both again.",
+            "Not that one. Hum the opening chord's bass note and carry it to the last bar: listen for whether the ending settles back onto that same home chord or pauses away from it.",
         },
         tests: [
           { name: "bars 5–8", response: { answer: { choice: ["closed"] } }, expect: "pass" },
@@ -169,17 +173,17 @@ export default defineLesson({
       exercise: {
         kind: "run-investigate",
         id: "two-ways-home",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
           "The hook's last two bars play twice: the same V to I each time, but the tune lands on a different note. Run it, compare the two endings, then answer both questions below.",
         skills: [{ skill: "H03", w: 1 }],
         feedbackText: {
           "investigate.wrong":
-            "Not quite. Play it again and stop after bar 2, then after bar 4: which stop sounds like the very end?",
+            "Pause after bar 2, then after bar 4. Compare the last melody note with the lowest note of the chord.",
         },
         hints: ladder(
-          "Listen for the ending that could close the whole song.",
+          "Hum the lowest note. When does the tune finish on the same note an octave higher?",
           "The chords are the same both times. Only the tune's last note differs: read its degree label on the roll.",
           "In bar 4 the tune lands on 3, E. Read the label of its last note in bar 2.",
         ),
@@ -188,11 +192,11 @@ export default defineLesson({
         questions: [
           {
             q: "choice",
-            prompt: "Which ending sounds more final?",
+            prompt: "In which ending do the highest and lowest piano notes finish an octave apart?",
             options: [
               { id: "first", label: "The first, in bars 1–2" },
               { id: "second", label: "The second, in bars 3–4" },
-              { id: "same", label: "Neither: they sound the same" },
+              { id: "same", label: "Both endings" },
             ],
             correct: ["first"],
           },
@@ -222,6 +226,7 @@ export default defineLesson({
     {
       id: "S4",
       kind: "ear",
+      earTrials: 6,
       title: "Closed or open?",
       minutes: 1.5,
       graded: true,
@@ -329,7 +334,7 @@ export default defineLesson({
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         feedbackText: {
           "harmony.pcset":
-            "Bar {bar}: your chord has {got}; the target has {exp}. A closed ending is V, then I; `n` counts from 0.",
+            "Bar {bar}: your chord has {got}, which does not match the target's chord. A closed ending is V, then I; `n` counts from 0.",
         },
         hints: ladder(
           "The phrase now ends on V. A closed ending needs V and then I.",
@@ -379,38 +384,24 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "wait-then-land",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "The starter asks its question twice and never answers. Keep bar 4 waiting on V, and change bars 7 and 8 so the phrase lands V to I. These eight bars become the first loud part of your song. Done when bar 4 ends on V and bars 7 and 8 go V to I.",
+          "Write two four-bar phrases for your song’s first loud part. Play a chord in every bar. Move to V by the end of bar 4 so the first phrase waits. Let bar 7 end on V and land on I in bar 8. Keep C or E at the bottom of the last chord so G releases.",
         skills: [{ skill: "H03", w: 1 }],
-        // The rule's detail names cadences by their abbreviations (PAC, HC, PC), which the prose never uses, and
-        // PC is U06.L07's. The same text serves the suggestions, so it says only "not yet".
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{label}: not yet. {detail}." },
         code: { starter: MAKE_STARTER },
         bars: [8, 8],
         saveAs: "sketch",
         rubric: [
           {
             id: "bar-8-home",
-            label: "Bars 7 and 8 go V to I",
+            label: "Bar 4 waits on V, then bars 7 and 8 go V to I",
             required: true,
             skills: ["H03"],
-            rule: "cadence",
-            types: ["PAC", "IAC"],
-            at: "last",
-            // V to I, as the label says (review finding theory-d 1): vii° to I is an authentic close the rule
-            // otherwise counts, and this lesson asks for V. V7 counts as V.
-            before: ["V"],
-          },
-          {
-            id: "bar-4-waits",
-            label: "Bar 4 ends on V, a half cadence",
-            required: false,
-            skills: ["H03"],
-            rule: "cadence",
-            types: ["HC"],
-            at: { bar: 4 },
+            rule: "custom",
+            fn: "triad-phrase",
+            params: { part: "cadence" },
           },
           {
             id: "tune-on-1",
@@ -437,7 +428,9 @@ export default defineLesson({
           { name: "minimal: the hook's chords", response: { code: code(triads(PHRASE)) }, expect: "pass" },
           {
             name: "closed with the tune on 3",
-            response: { code: code(triads(PHRASE), mel([...QUESTION, ...ANSWER.slice(0, 3), "[2 ~ ~ ~]"])) },
+            response: {
+              code: code(triads(PHRASE, ".gain(.6)"), mel([...QUESTION, ...ANSWER.slice(0, 3), "[2 ~ ~ ~]"])),
+            },
             expect: "pass",
           },
           {
@@ -487,6 +480,29 @@ export default defineLesson({
             response: { code: code(triads("<0 3 0 4 0 4 3 0>")) },
             expect: "fail",
             feedback: ["rubric.unmet"],
+          },
+          {
+            name: "two chords alternating, no question on V in bar 4",
+            response: { code: code(triads("<4 0>")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the answer comes home but the question already ended on I",
+            response: { code: code(triads("<0 3 4 0 0 3 4 0>")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "only the three named bars",
+            response: { code: code(triads("<~ ~ ~ 4 ~ ~ 4 0>")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "vi at first, ii before the second V, E under the final C",
+            response: { code: code(triads("<5 0 3 4 0 1 4 0>"), bass("<5 0 3 4 0 1 4 2>")) },
+            expect: "pass",
           },
         ],
       },

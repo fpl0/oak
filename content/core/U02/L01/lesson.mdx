@@ -1,11 +1,11 @@
 {/* U02.L01 High & Low: prose only, one <Step> per step of lesson.ts. Code lives in lesson.ts. */}
 
 <Step id="S1">
-For a whole unit you placed drum hits in time. Today a piano plays over the band, and its notes climb and fall.
+The band plays a two-bar loop. Follow the piano with your hand. Keep it still when the same sound comes twice, and move it only when the piano changes height.
 
 <Example id="hook" views="code,roll" autoplay />
 
-<OnPass>Three heights, up and back down, and the code calls every one of them `c`. Low or high, they sound strangely alike.</OnPass>
+<OnPass>The first bar climbs from `c3` through `c4` to `c5`. The next bar answers in reverse. Listen for the repeated notes. Can you hear the shape even when the rhythm changes?</OnPass>
 </Step>
 
 <Step id="S2">
@@ -15,17 +15,17 @@ Two of those heights now, each followed by a rest. The letter stays the same; on
 </Step>
 
 <Step id="S3">
-`note("…")` plays the notes you name, and `.s("piano")` picks the instrument. <CodeRef fn="note" />
+Read the piano line left to right. `mel:` names the part. `note("c3 c4 c5 c4")` picks the notes, one per beat here. `.s("piano")` chooses the sound. <CodeRef fn="note" />
 
 <Example id="three-heights" views="code,roll" />
 
-<Callout kind="tip">Every note name in Oak carries a number. A `c` on its own would quietly pick a height for you, and Oak asks you to choose.</Callout>
+<Callout kind="tip">In Strudel, `c` on its own plays as `c3`. Write the number so you can see exactly how high each note will sound.</Callout>
 </Step>
 
 <Step id="S4">
-The letter never changes here, so the number must be doing the work.
+Hum the first note before you change it. After you try the change, **Restore starter** brings back the original line for the second question.
 
-<OnPass>How high or low a note sounds is its **pitch**. In `c4`, the number sets the height: the bigger the number, the higher the pitch.</OnPass>
+<OnPass>How high or low a note sounds is its **pitch**. `c4` sounds higher than `c3`. Both occupy the same amount of time here.</OnPass>
 </Step>
 
 <Step id="S5">
@@ -33,7 +33,7 @@ This line sits low, down near the bass.
 
 <Editor exercise="lift-the-line" />
 
-<OnPass>The same line, one **octave** higher: every `c` moved up to the next `c`. The two sound so alike that when men and women sing a tune together, they usually sing it an octave apart and hear one tune.</OnPass>
+<OnPass>Each C moved up to the next C. That jump is one **octave**. Sing the first version and keep singing it while the higher version plays. Notice how the two lines fit together.</OnPass>
 </Step>
 
 <Step id="S6">
@@ -47,7 +47,7 @@ No code and no roll now: only your ears.
 </Step>
 
 <Step id="S7">
-A riff is a short line that repeats. Yours opens your song: it plays the first four bars, while the band comes in under it. Oak's tune there jumps between `c4`, `c5` and `c6`, and yours takes its place. It has only `c` to work with, so its life comes from the heights you choose and from the rests you leave, as your drum loops got theirs. Until today a sound you wrote had only a place in time; now it has a height too.
+A riff is a short line that repeats. Hum one using three heights of C. Keep your taps steady while you write it. For a second bar, try `<[c3 ~ c4 ~] [~ ~ ~ ~]>` inside `note`’s quotes and fill the gaps with an answer.
 
 <Make exercise="riff-three-heights" />
 

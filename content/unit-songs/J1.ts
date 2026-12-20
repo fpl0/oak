@@ -111,9 +111,9 @@ function track(label: string, by: BySection, tail: string): { consts: string[]; 
 
 // ---- Harmony (every flavour) --------------------------------------------------------------------------------
 //
-// One chord a bar, voiced close between B2 and E4, the root lowest or the bass sounding it: Dm7 D F A C, G7 B D F G,
-// Cmaj7 C E G B, Em7 E G B D, A7 C♯ E G A, Cm7 C E♭ G B♭, F7 C E♭ F A, B♭maj7 B♭ D F A, Gm7 B♭ D F G, C7sus C F G B♭,
-// C7 C E G B♭, F6 F A C D, Fmaj7 F A C E. Jazz-soul and funk add the 9th to the major and dominant sevenths (Cmaj9,
+// One chord a bar, voiced close between D3 and F4, the root lowest or the bass sounding it: Dm7 F A C D, G7 G B D F,
+// Cmaj7 E G B C, Em7 G B D E, A7 E G A C♯, Cm7 E♭ G B♭ C, F7 E♭ F A C, B♭maj7 D F A B♭, Gm7 D F G B♭, C7sus F G B♭ C,
+// C7 G B♭ C E, F6 F A C D, Fmaj7 F A C E. Jazz-soul and funk add the 9th to the major and dominant sevenths (Cmaj9,
 // G9, A9, F9, C9; Fmaj7 and B♭maj7 stay plain, under the tune's A and D). In the A sections jazz-soul comps in shells,
 // root, 3rd and 7th, as J1.L05 teaches. Bass roots: D2 G1 C2 E2 A1 C2 F1 B♭1 G1 C2 F1.
 
@@ -144,17 +144,17 @@ interface Chord {
   shell?: string;
 }
 const CHORD: Readonly<Record<ChordName, Chord>> = {
-  Dm7: { r: "d2", f: "a1", o: "d3", low: "d3,f3,a3,c4", shell: "d3,f3,c4" },
-  G7: { r: "g1", f: "d2", o: "g2", low: "b2,d3,f3,g3", nine: "b2,d3,f3,a3", shell: "g2,f3,b3" },
-  Cmaj7: { r: "c2", f: "g1", o: "c3", low: "c3,e3,g3,b3", nine: "c3,e3,g3,b3,d4", shell: "c3,e3,b3" },
-  Em7: { r: "e2", f: "b1", o: "e3", low: "e3,g3,b3,d4" },
-  A7: { r: "a1", f: "e2", o: "a2", low: "c#3,e3,g3,a3", nine: "c#3,e3,g3,b3" },
-  Cm7: { r: "c2", f: "g1", o: "c3", low: "c3,eb3,g3,bb3" },
-  F7: { r: "f1", f: "c2", o: "f2", low: "c3,eb3,f3,a3", nine: "c3,eb3,g3,a3" },
-  Bbmaj7: { r: "bb1", f: "f1", o: "bb2", low: "bb2,d3,f3,a3" },
-  Gm7: { r: "g1", f: "d2", o: "g2", low: "bb2,d3,f3,g3" },
-  C7sus: { r: "c2", f: "g1", o: "c3", low: "c3,f3,g3,bb3" },
-  C7: { r: "c2", f: "g1", o: "c3", low: "c3,e3,g3,bb3", nine: "e3,g3,bb3,d4" },
+  Dm7: { r: "d2", f: "a1", o: "d3", low: "f3,a3,c4,d4", shell: "f3,c4,d4" },
+  G7: { r: "g1", f: "d2", o: "g2", low: "g3,b3,d4,f4", nine: "f3,a3,b3,d4", shell: "f3,g3,b3" },
+  Cmaj7: { r: "c2", f: "g1", o: "c3", low: "e3,g3,b3,c4", nine: "e3,g3,b3,d4", shell: "e3,b3,c4" },
+  Em7: { r: "e2", f: "b1", o: "e3", low: "g3,b3,d4,e4" },
+  A7: { r: "a1", f: "e2", o: "a2", low: "e3,g3,a3,c#4", nine: "e3,g3,b3,c#4" },
+  Cm7: { r: "c2", f: "g1", o: "c3", low: "eb3,g3,bb3,c4" },
+  F7: { r: "f1", f: "c2", o: "f2", low: "eb3,f3,a3,c4", nine: "eb3,g3,a3,c4" },
+  Bbmaj7: { r: "bb1", f: "f1", o: "bb2", low: "d3,f3,a3,bb3" },
+  Gm7: { r: "g1", f: "d2", o: "g2", low: "d3,f3,g3,bb3" },
+  C7sus: { r: "c2", f: "g1", o: "c3", low: "f3,g3,bb3,c4" },
+  C7: { r: "c2", f: "g1", o: "c3", low: "g3,bb3,c4,e4", nine: "g3,bb3,d4,e4" },
   F6: { r: "f1", f: "c2", o: "f2", low: "f3,a3,c4,d4" },
   Fmaj7: { r: "f1", f: "c2", o: "f2", low: "f3,a3,c4,e4" },
 };

@@ -178,6 +178,37 @@ describe("profile calibrations", () => {
 });
 
 describe("lesson steps and position", () => {
+  test("a saved part A, including older midpoint records, resumes at the first required step of B", async () => {
+    const id = "U01.L01";
+    const read = async () => (await h.json<LessonSteps>("GET", `/api/lessons/${id}/steps`)).body.progress;
+    const repo = h.server.deps.repos.lessons;
+    const sketchId = await sketch(id);
+    await h.json("PUT", `/api/lessons/${id}/position`, {
+      sessionId: null,
+      stepId: "S2",
+      splitPart: "A",
+      wrapped: false,
+    });
+    const prior = repo.progress(id);
+    if (!prior) throw new Error("Missing progress");
+    repo.saveProgress({ ...prior, splitPart: "A" });
+    // Saving an early sketch without passing the midpoint did not finish part A.
+    expect(await read()).toMatchObject({ currentStep: "S2", splitPart: null });
+    await attempt(id, "S2", "rest-on-three");
+    const completed = await h.json<{ progress: LessonProgress }>("POST", `/api/lessons/${id}/complete`, {
+      sessionId: null,
+      sketchId,
+      lessonVersion: 1,
+      contentHash: "h",
+      splitPart: "A",
+    });
+    const resume = { status: "in_progress", currentStep: "S9", splitPart: "A" };
+    expect(completed.body.progress).toMatchObject(resume);
+    repo.saveProgress({ ...completed.body.progress, currentStep: "S2" });
+    expect(await read()).toMatchObject(resume);
+    expect(repo.progress(id)?.currentStep).toBe("S2");
+  });
+
   test("the step rail: null progress before a visit, then per-step state in lesson order", async () => {
     const before = await h.json<LessonSteps>("GET", "/api/lessons/U01.L01/steps");
     expect(before.body.progress).toBeNull();

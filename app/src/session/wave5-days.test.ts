@@ -76,7 +76,7 @@ describe("side lessons on Today (wave5.md §5.1, contracts §9.6)", () => {
     const v = todayView({ plan, boot: boot(), lastEnded: null, titleOf, objectiveOf });
     expect(v.state).toBe("normal");
     expect(v.primary).toEqual({ action: "start", label: "Start session" });
-    expect(v.rows.find((r) => r.key === "new")?.detail).toBe("Walking Up to It");
+    expect(v.heading).toBe("Walking Up to It");
     expect(v.side).toMatchObject({
       lessonId: "A1.L02",
       placement: "alternative",
@@ -201,9 +201,8 @@ describe("side lessons on Today (wave5.md §5.1, contracts §9.6)", () => {
   test("Today's New row says what the lesson is for (its objective), so tomorrow looks worth opening", () => {
     const plan = fixturePlan({ mapItemId: "U08.L04" as never, title: "Lock with the Kick" });
     const v = todayView({ plan, boot: boot(), lastEnded: null, titleOf, objectiveOf });
-    expect(v.rows.find((r) => r.key === "new")?.sub).toBe(
-      "Shared rhythm and syncopated bass; `const` pattern variables.",
-    );
+    expect(v.rows.find((r) => r.key === "new")?.detail).toContain("kick between beats");
+    expect(v.rows.find((r) => r.key === "make")?.detail).toContain("bass");
   });
 });
 
@@ -309,7 +308,9 @@ describe("three-session capstones and X2's stages as consecutive New blocks", ()
     });
     expect(v.state).toBe("capstone");
     expect(v.rows.map((r) => r.key)).toEqual(["warmup", "new", "coda"]);
-    expect(v.rows[1]?.detail).toBe("C3 Verse–Chorus Demo · session 3 of 3: Arrange · the draft is the Make");
+    expect(v.rows[1]?.detail).toBe(
+      "C3 Verse–Chorus Demo · session 3 of 3: Arrange · your draft saves as you work",
+    );
   });
 
   test("X2: the bass at 0.90, then the changes, then the melody — the staged line says where it stands", () => {
@@ -444,6 +445,30 @@ describe("gym days on ladder L5 and L6", () => {
     expect(g?.lead).not.toContain("generated");
   });
 
+  test("Today gives an original study its own listening cue without claiming a historical source", () => {
+    const study = { style: "a waltz", listenFor: "Follow the low line." };
+    for (const level of [5, 6, 8] as const) {
+      const session = gymDay(
+        fixturePlan({ kind: "gym", mapItemId: "GYM.07" as never, title: "Gym" }),
+        gymPlan({
+          gymId: "GYM.07",
+          kind: "ladder",
+          ladderLevel: level,
+          realism: 0,
+          ownAudioFallback: false,
+          transcriptionId: null,
+        }),
+        null,
+        null,
+        [song({ level, songId: "study.cedar", title: "Cedar", study })],
+      );
+      expect(session?.lead).toContain("Cedar");
+      expect(session?.explain).toContain(study.listenFor);
+      expect(session?.explain.join(" ")).toContain("original Oak study");
+      expect(JSON.stringify(session)).not.toMatch(/public-domain|1920s/);
+    }
+  });
+
   test("L6: three stages in order, the bass at 90%; R2 is the swung feel", () => {
     const blues = song({ songId: "st-louis", title: "St. Louis Blues", level: 6, passedStages: ["bass"] });
     expect(songLine(blues)).toBe("St. Louis Blues: the changes next");
@@ -496,7 +521,7 @@ describe("the gym Coda from the session summary (c10)", () => {
     );
     expect(c?.levelUp).toMatchObject({ from: 4, to: 5, title: "Level 5 is open: folk songs" });
     expect(c?.levelUp?.body).toContain("Two graded L4 passes at R2 on two days.");
-    expect(c?.levelUp?.body).toContain("On level 5 you hear a public-domain folk song");
+    expect(c?.levelUp?.body).toContain("On level 5 you hear a folk melody");
     expect(c?.levelUp?.body).toContain("starts clean, at R0");
     expect(c?.realism).toBeNull();
   });
@@ -640,6 +665,20 @@ describe("/progress: the new milestones and can-dos, each backed by graded evide
     expect(milestoneEvidence(when, ctx(course()))[0]?.met).toBe(false);
   });
 
+  test("Intro still earns the beat milestone on the Shelf, without claiming an album slot", () => {
+    const when = milestoneById.get("ms.01")?.when ?? {};
+    const open = course({ capstones: [{ capstoneId: "C0", status: "open" } as never] });
+    const done = course({ capstones: [{ capstoneId: "C0", status: "released" } as never] });
+    expect(milestoneEvidence(when, ctx(open))[0]?.met).toBe(false);
+    expect(milestoneEvidence(when, { ...ctx(done), shelf: [{ capstoneId: "C0" }] })[0]).toMatchObject({
+      met: true,
+      detail: "on the Shelf, every check passed",
+    });
+    expect(milestoneEvidence(when, { ...ctx(done), shelf: [{ capstoneId: null }] })[0]?.detail).toContain(
+      "your album",
+    );
+  });
+
   test("ms.11 C3 and ms.14 X2: released to the album, every check passed", () => {
     const c = course({
       capstones: [
@@ -664,6 +703,11 @@ describe("/progress: the new milestones and can-dos, each backed by graded evide
       label: "Minor checkpoint",
       met: true,
       detail: "passed, graded without hints",
+    });
+    const soft = course({ checkpoints: [{ cpId: "U10.CP", status: "soft-passed" } as never] });
+    expect(milestoneEvidence(milestoneById.get("ms.12")?.when ?? {}, ctx(soft))[0]).toMatchObject({
+      met: true,
+      detail: "continued with practice",
     });
     const ms05 = milestoneById.get("ms.05")?.when ?? {};
     const without = milestoneEvidence(ms05, ctx(c, { "4": 3 }));
@@ -783,6 +827,7 @@ describe("a release names the code it uses by shape, never by the catalog's exam
     expect(codeShape('n("-1 0 7")')).toBe("n()");
     expect(codeShape('chord("<C Am F G>").voicing()')).toBe("chord().voicing()");
     expect(codeShape(".voicing()")).toBe(".voicing()");
+    expect(codeShape(".lpf(hz) (taught as the bass preset .lpf(600))")).toBe(".lpf()");
     const used = usedOnRelease(
       ["Natural minor"],
       [

@@ -22,13 +22,14 @@ import "./staff.css";
 import { R, type Rat, rat } from "@oak/content-kit";
 import { noteAt, type StaffGeometry, stepY } from "@oak/notation";
 import { renderStaff } from "@oak/notation/render";
-import { METERS } from "@oak/theory";
+import { barSeconds, METERS } from "@oak/theory";
 import { clsx } from "clsx";
-import { Play, Trash2 } from "lucide-react";
+import { Play, Square, Trash2 } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useShell } from "../../lib/shell-store.ts";
 import { registerShortcutSection } from "../../ui/keys/sheet.ts";
 import { Button, Skeleton } from "../../ui/kit/index.ts";
-import { appAudio, useAnswerEnv, useSubmitVerb } from "../env.tsx";
+import { appAudio, type ScheduledPlayback, useAnswerEnv, useSubmitVerb } from "../env.tsx";
 import { buildChord, describeBuilt } from "../harmony.ts";
 import type { AnswerWidgetProps, PartMark } from "../types.ts";
 import { AnswerFrame, isMod, KeyHint, markOf, revealedOf, SubmitHint } from "../ui.tsx";
@@ -42,6 +43,7 @@ import {
   describeChord,
   describeNote,
   durationName,
+  durCycles,
   type Engraved,
   engrave,
   gridCycles,
@@ -203,6 +205,62 @@ const DURATION_DIGIT: Record<string, string> = Object.fromEntries(
   Object.entries(DIGIT_DURATION).map(([digit, token]) => [token, digit]),
 );
 
+/**
+ * Ensure the initial insertion position of each bar sits cleanly to the right of the clef, key signature and time
+ * signature (or barline) so the green caret (`x - 1.1 * lineSpacing`) never collides with `4/4` or the barline.
+ * Never pushes `x0` past an already-engraved anchor in the same bar.
+ */
+export function offsetBarStarts(
+  geom: StaffGeometry,
+  host: HTMLElement,
+  origin: { x: number; y: number },
+  anchors: readonly OnsetAnchor[],
+): StaffGeometry {
+  const extraBoxes = [
+    ...host.querySelectorAll(".abcjs-staff-extra, .abcjs-clef, .abcjs-key-signature, .abcjs-time-signature"),
+  ]
+    .map((el) => el.getBoundingClientRect())
+    .filter((r) => r.width > 0 || r.height > 0)
+    .map((r) => ({
+      right: r.right - origin.x,
+      top: r.top - origin.y,
+      bottom: r.bottom - origin.y,
+    }));
+  return {
+    ...geom,
+    staves: geom.staves.map((s) => {
+      const overlaps = extraBoxes.filter(
+        (b) => b.bottom >= s.topLineY - s.lineSpacing && b.top <= s.topLineY + 5 * s.lineSpacing,
+      );
+      const extraRight = overlaps.length > 0 ? Math.max(...overlaps.map((b) => b.right)) : null;
+      return {
+        ...s,
+        bars: s.bars.map((b, bi) => {
+          const inBar = anchors
+            .filter((a) => {
+              const t = R.toNum(a.onset);
+              return t >= b.cycle && t < b.cycle + 1 && a.x > b.x0 && a.x < b.x1;
+            })
+            .map((a) => a.x);
+          const firstAnchorX = inBar.length > 0 ? Math.min(...inBar) : undefined;
+          const minX0 =
+            bi === 0
+              ? extraRight !== null
+                ? Math.max(b.x0, extraRight + s.lineSpacing * 1.6)
+                : b.x0 + s.lineSpacing * 1.1
+              : b.x0 + s.lineSpacing * 1.3;
+          const cap = Math.min(
+            b.x1 - s.lineSpacing,
+            firstAnchorX !== undefined ? firstAnchorX - 1 : Number.POSITIVE_INFINITY,
+          );
+          const x0 = Math.max(b.x0, Math.min(minX0, cap));
+          return x0 === b.x0 ? b : { ...b, x0 };
+        }),
+      };
+    }),
+  };
+}
+
 interface Measured {
   geom: StaffGeometry;
   anchors: OnsetAnchor[];
@@ -235,8 +293,15 @@ function StaffNotesAnswer(p: AnswerWidgetProps<"staff-input">) {
       ? undefined
       : ((typeof rhythmOnly === "string" ? parsePitch(rhythmOnly)?.dia : undefined) ??
         initialCursor(spec).dia);
-  // The last list that engraved: a half-typed list keeps the staff as it was.
+  // The last list that engraved: a half-typed list keeps the staff as it was,
+  // unless the staff spec itself changed (a new question / clef / bar count).
+  const specKey = `${spec.clef}|${spec.bars}|${spec.key?.tonic ?? ""}:${spec.key?.mode ?? ""}|${spec.mode ?? ""}|${spec.palette.durations.join(",")}|${spec.palette.accidentals ?? false}|${spec.palette.chords ?? false}`;
+  const prevSpecKey = useRef(specKey);
   const good = useRef<Engraved | null>(null);
+  if (prevSpecKey.current !== specKey) {
+    prevSpecKey.current = specKey;
+    good.current = null;
+  }
   if (engraved.ok) good.current = engraved;
   const shown = engraved.ok ? engraved : good.current;
   const notes = useMemo(() => (shown ? staffNotes(shown.score) : []), [shown]);
@@ -251,6 +316,12 @@ function StaffNotesAnswer(p: AnswerWidgetProps<"staff-input">) {
   const [measured, setMeasured] = useState<Measured | null>(null);
   const [rendered, setRendered] = useState(0);
   const [cursor, setCursor] = useState<StaffCursor>(() => initialCursor(spec));
+  const cursorSpecRef = useRef(specKey);
+  useEffect(() => {
+    if (cursorSpecRef.current === specKey) return;
+    cursorSpecRef.current = specKey;
+    setCursor(initialCursor(spec));
+  }, [specKey, spec]);
   const [hover, setHover] = useState<PointerHit | null>(null);
   const [overNote, setOverNote] = useState(false);
   const [focused, setFocused] = useState(false);
@@ -287,8 +358,13 @@ function StaffNotesAnswer(p: AnswerWidgetProps<"staff-input">) {
     if (!w || !h || !shown) return;
     try {
       const origin = w.getBoundingClientRect();
-      const geom = localGeometry(measure(h, shown.abc, shown.score), { x: origin.left, y: origin.top });
       const anchors = localAnchors(measureAnchors(h, shown.score), { x: origin.left });
+      const geom = offsetBarStarts(
+        localGeometry(measure(h, shown.abc, shown.score), { x: origin.left, y: origin.top }),
+        h,
+        { x: origin.left, y: origin.top },
+        anchors,
+      );
       setMeasured({ geom, anchors, width: origin.width, height: origin.height });
     } catch (e) {
       setMeasured(null);
@@ -365,14 +441,15 @@ function StaffNotesAnswer(p: AnswerWidgetProps<"staff-input">) {
     });
   }, [rendered, notes, markKey, under?.index, underChord, chordMode, focused, disabled]);
 
-  const play = (midis: readonly number[]) => {
-    for (const m of midis) audio.playNote(m, { sound, dur: 0.5 });
+  const play = (midis: readonly number[], dur = 0.5) => {
+    if (midis.length === 0) return;
+    audio.playNote(midis.length === 1 ? (midis[0] as number) : midis, { sound, dur });
   };
 
   const apply = (r: RhythmKeyResult | null) => {
     if (!r) return false;
     if (r.rhythm) {
-      if (disabled) return true;
+      if (disabled) return false;
       // A tie, a dot or a triplet value (rhythm.ts): refused edits leave the answer as it was and say why.
       const out = applyRhythmEdit(value, r.rhythm, ctx, rhythm);
       const why = rhythmRefusalText(out.refused) ?? refusalText(out as never);
@@ -384,7 +461,7 @@ function StaffNotesAnswer(p: AnswerWidgetProps<"staff-input">) {
       onChange(out.list);
     }
     if (r.edit) {
-      if (disabled) return true;
+      if (disabled) return false;
       const out = staffEditOutcome(value, r.edit, ctx);
       if (out === null) {
         setSay("That edit does not fit this answer.");
@@ -405,6 +482,7 @@ function StaffNotesAnswer(p: AnswerWidgetProps<"staff-input">) {
         return true;
       }
     }
+    if (disabled && r.cursor.dur !== cursor.dur) return false;
     setCursor(r.cursor);
     if (r.play && (r.edit || !disabled)) play(r.play);
     if (r.say) setSay(r.say);
@@ -615,16 +693,163 @@ function StaffNotesAnswer(p: AnswerWidgetProps<"staff-input">) {
         });
       }
 
+  const [playingAll, setPlayingAll] = useState(false);
+  const playStopRef = useRef<((manual?: boolean) => void) | null>(null);
+  useEffect(() => () => playStopRef.current?.(true), []);
+
+  const stopPlayAll = (manual = false) => {
+    playStopRef.current?.(manual);
+  };
+
   const playAll = () => {
+    playStopRef.current?.();
     if (notes.length === 0) return;
-    const quarter = 60 / 96;
-    notes.forEach((n) => {
-      const at = R.toNum(n.onset) * meter.unitsPerBar * quarter;
-      window.setTimeout(() => play(n.pitches.map((x) => x.midi)), at * 1000);
+    const shell = useShell.getState();
+    shell.nowPlaying?.stop();
+
+    const bpm = env.harmony?.bpm && env.harmony.bpm > 0 ? env.harmony.bpm : 96;
+    const barWhole = meter.num / meter.den;
+    const barSec = barSeconds(bpm, meter);
+    const swingAt = (cycles: number): number => {
+      if (!swing || swing.amount <= 0) return cycles;
+      const pair = (swing.subdivision === 8 ? 1 / 4 : 1 / 8) / barWhole;
+      const half = pair / 2;
+      const pos = cycles - Math.floor(cycles / pair + 1e-9) * pair;
+      return Math.abs(pos - half) < 1e-6 ? cycles + half * swing.amount : cycles;
+    };
+
+    const scheduledNotes = notes.map((n) => {
+      const start = swingAt(R.toNum(n.onset));
+      const end = swingAt(R.toNum(R.add(n.onset, n.dur)));
+      const at = start * barSec;
+      const dur = Math.max(0.08, (end - start) * barSec * 0.92);
+      return { n: n.n, at, dur, endSec: end * barSec, midis: n.pitches.map((x) => x.midi) };
     });
+    const maxEnd = scheduledNotes.reduce((m, x) => Math.max(m, x.endSec), 0);
+
+    let stopped = false;
+    let stoppedManual = false;
+    let release: ((silence?: boolean) => void) | null = null;
+    let playback: ScheduledPlayback | null = null;
+    let raf = 0;
+    const claimId = `staff-input-${helpId}`;
+    const timers: number[] = [];
+    const clearHighlights = () => {
+      const h = host.current;
+      if (!h) return;
+      for (const el of h.querySelectorAll(".oak-si-playing")) el.classList.remove("oak-si-playing");
+    };
+    const finish = (manual = false) => {
+      if (stopped) {
+        if (manual && !stoppedManual) {
+          stoppedManual = true;
+          playback?.stop(true);
+        }
+        return;
+      }
+      stopped = true;
+      stoppedManual = manual;
+      if (raf) {
+        cancelAnimationFrame(raf);
+        raf = 0;
+      }
+      clearHighlights();
+      for (const t of timers) window.clearTimeout(t);
+      timers.length = 0;
+      const pb = playback;
+      playback = null;
+      pb?.stop(manual);
+      const rel = release;
+      release = null;
+      rel?.(manual);
+      if (useShell.getState().nowPlaying === item) useShell.getState().setNowPlaying(null);
+      if (playStopRef.current === finish) playStopRef.current = null;
+      setPlayingAll(false);
+    };
+    const item = {
+      label: p.label || "Staff playback",
+      stop: () => finish(false),
+    };
+    playStopRef.current = finish;
+    shell.setNowPlaying(item);
+    setPlayingAll(true);
+
+    if (audio.playEvents) {
+      const events = scheduledNotes.map(({ at, dur, midis }) => ({ at, dur, midis, sound }));
+      void audio
+        .playEvents(events, maxEnd, { onStop: () => finish(false) })
+        .then((pb) => {
+          if (!pb) {
+            finish(false);
+            return;
+          }
+          if (stopped) {
+            pb.stop(stoppedManual);
+            return;
+          }
+          playback = pb;
+          let activeIds = "";
+          const tick = () => {
+            if (stopped) return;
+            const elapsed = pb.ctx.currentTime - pb.startTime;
+            const current: number[] = [];
+            for (const sn of scheduledNotes) {
+              if (sn.n !== null && elapsed >= sn.at && elapsed < sn.at + sn.dur) current.push(sn.n);
+            }
+            const nextIds = current.join(",");
+            if (nextIds !== activeIds) {
+              activeIds = nextIds;
+              clearHighlights();
+              const h = host.current;
+              if (h) {
+                for (const n of current) {
+                  for (const el of h.querySelectorAll(`.oak-e${n}`)) el.classList.add("oak-si-playing");
+                }
+              }
+            }
+            if (elapsed <= maxEnd) raf = requestAnimationFrame(tick);
+          };
+          raf = requestAnimationFrame(tick);
+          void pb.done.then(() => finish(false));
+        })
+        .catch(() => finish(false));
+      return;
+    }
+
+    const claimed = audio.claimPlayback?.(claimId, () => finish(false));
+    if (typeof claimed === "function") {
+      release = claimed;
+    } else if (claimed) {
+      void claimed.then((rel) => {
+        if (!rel) return;
+        if (stopped) rel(false);
+        else release = rel;
+      });
+    }
+
+    for (const sn of scheduledNotes) {
+      timers.push(window.setTimeout(() => play(sn.midis, sn.dur), sn.at * 1000));
+    }
+    timers.push(window.setTimeout(() => finish(false), maxEnd * 1000));
   };
 
   const hasRhythm = durations.length > 1;
+  const boundDigits = [
+    ...new Set(
+      durations
+        .filter((d) => d.dots === 0)
+        .map((d) => DURATION_DIGIT[String(d.base)])
+        .filter((k): k is string => Boolean(k)),
+    ),
+  ].sort();
+  const lengthKeyLabel =
+    boundDigits.length === 0
+      ? null
+      : boundDigits.length === 1
+        ? (boundDigits[0] as string)
+        : boundDigits.every((d, i) => i === 0 || Number(d) === Number(boundDigits[i - 1]) + 1)
+          ? `${boundDigits[0]}–${boundDigits[boundDigits.length - 1]}`
+          : boundDigits.join("/");
   // The rhythm tools act on the note just placed, else the one under the cursor (as the `t` key does).
   const tieTarget = (cursor.last ? noteAtOnset(notes, cursor.last) : null) ?? under;
   const curDur = parseDuration(cursor.dur);
@@ -677,7 +902,11 @@ function StaffNotesAnswer(p: AnswerWidgetProps<"staff-input">) {
           {spec.palette.accidentals && fixedDia === undefined ? (
             <KeyHint keys={["#", "-"]}>sharp / flat</KeyHint>
           ) : null}
-          {hasRhythm ? <KeyHint keys={["2–6"]}>length</KeyHint> : null}
+          {hasRhythm && lengthKeyLabel ? (
+            <KeyHint keys={[lengthKeyLabel]}>
+              {lengthKeyLabel === "2–6" ? "length (16th–whole)" : "length"}
+            </KeyHint>
+          ) : null}
           {hasRhythmTools && rhythm.dots ? <KeyHint keys={["."]}>dot</KeyHint> : null}
           {hasRhythmTools && rhythm.ties ? <KeyHint keys={["T"]}>tie</KeyHint> : null}
           {hasRhythmTools && rhythm.triplets.length > 0 ? <KeyHint keys={[";"]}>triplet</KeyHint> : null}
@@ -692,32 +921,59 @@ function StaffNotesAnswer(p: AnswerWidgetProps<"staff-input">) {
           {hasRhythm ? (
             // biome-ignore lint/a11y/useSemanticElements: a row of toggle buttons; a fieldset would add a legend we do not show
             <div role="group" aria-label="Note length" className="flex flex-wrap gap-1">
-              {durations.map((d) => {
-                const on = cursor.dur === d.token;
-                const digit = DURATION_DIGIT[String(d.base)];
-                return (
-                  <button
-                    key={d.token}
-                    type="button"
-                    data-enter="native"
-                    aria-pressed={on}
-                    disabled={disabled}
-                    title={digit ? `${durationName(d)} (${digit})` : durationName(d)}
-                    onClick={() => {
-                      if (under && digit && d.dots === 0) runKey({ key: digit });
-                      else setCursor({ ...cursor, dur: d.token, last: null });
-                      surface.current?.focus({ preventScroll: true });
-                    }}
-                    className={clsx(
-                      "inline-flex h-8 min-w-8 items-center justify-center gap-1 rounded-control border px-2 text-sm",
-                      on ? "border-text bg-surface-2 text-text" : "border-border bg-surface text-text-2",
-                    )}
-                  >
-                    <NoteValue base={d.base} dots={d.dots} />
-                    <span>{durationName(d)}</span>
-                  </button>
-                );
-              })}
+              {[...durations]
+                .sort((a, b) => b.base - a.base || a.dots - b.dots)
+                .map((d) => {
+                  const on = cursor.dur === d.token;
+                  const baseDigit = DURATION_DIGIT[String(d.base)];
+                  const digit = d.dots === 0 ? baseDigit : undefined;
+                  const shortcutLabel =
+                    digit ?? (d.dots > 0 && baseDigit ? `${baseDigit}${".".repeat(d.dots)}` : undefined);
+                  const hint = digit
+                    ? `${durationName(d)} (${digit})`
+                    : d.dots > 0 && baseDigit
+                      ? `${durationName(d)} (${baseDigit} then .)`
+                      : durationName(d);
+                  return (
+                    <button
+                      key={d.token}
+                      type="button"
+                      data-enter="native"
+                      aria-pressed={on}
+                      disabled={disabled}
+                      title={hint}
+                      onClick={() => {
+                        if (under?.eventIds[0] && !tripletMode && !under.tuplet) {
+                          if (digit && d.dots === 0) runKey({ key: digit });
+                          else {
+                            const len = durCycles(d, meter);
+                            if (R.lt(totalCycles(ctx), R.add(under.onset, len)))
+                              setSay(`No room for a ${durationName(d)} here.`);
+                            else
+                              apply({
+                                cursor: { ...cursor, dur: d.token, last: null },
+                                edit: { op: "resize", eventId: under.eventIds[0], dur: len },
+                                say: durationName(d),
+                              });
+                          }
+                        } else setCursor({ ...cursor, dur: d.token, last: null });
+                        surface.current?.focus({ preventScroll: true });
+                      }}
+                      className={clsx(
+                        "inline-flex h-8 min-w-8 items-center justify-center gap-1 rounded-control border px-2 text-sm",
+                        on ? "border-text bg-surface-2 text-text" : "border-border bg-surface text-text-2",
+                      )}
+                    >
+                      <NoteValue base={d.base} dots={d.dots} />
+                      <span>{durationName(d)}</span>
+                      {shortcutLabel ? (
+                        <span className="text-xs text-text-3" aria-hidden>
+                          {shortcutLabel}
+                        </span>
+                      ) : null}
+                    </button>
+                  );
+                })}
             </div>
           ) : null}
           {hasRhythmTools ? (
@@ -848,11 +1104,13 @@ function StaffNotesAnswer(p: AnswerWidgetProps<"staff-input">) {
             size="sm"
             variant="ghost"
             data-enter="native"
-            icon={<Play aria-hidden className="size-4" />}
-            disabled={notes.length === 0}
-            onClick={playAll}
+            icon={
+              playingAll ? <Square aria-hidden className="size-4" /> : <Play aria-hidden className="size-4" />
+            }
+            disabled={!playingAll && notes.length === 0}
+            onClick={() => (playingAll ? stopPlayAll(true) : playAll())}
           >
-            Play
+            {playingAll ? "Stop" : "Play"}
           </Button>
         </div>
 
@@ -987,7 +1245,7 @@ function StaffNotesAnswer(p: AnswerWidgetProps<"staff-input">) {
           {chordMode
             ? "Letters A to G add that note above the chord at the cursor, Shift with a letter adds it under the lowest note; right arrow goes to the next chord; up and down move the selected note; Backspace removes it; "
             : fixedDia !== undefined
-              ? "N places a note at the cursor; digits 2 to 6 set its length; left and right arrows move the cursor; Backspace deletes; "
+              ? `N places a note at the cursor; ${lengthKeyLabel ? `digits ${lengthKeyLabel.replace("–", " to ")} set its length; ` : ""}left and right arrows move the cursor; Backspace deletes; `
               : "Letters A to G place a note at the cursor; hash sharpens and minus flattens it; arrows move the cursor or the selected note; Backspace deletes; "}
           {hasRhythmTools
             ? `${rhythm.ties ? "T ties the note to the same note after it, or holds it on by the length set; " : ""}${rhythm.dots ? "full stop dots the next note; " : ""}${rhythm.triplets.length > 0 ? "semicolon switches to triplet values; " : ""}`

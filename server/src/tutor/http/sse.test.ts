@@ -168,6 +168,21 @@ describe("sseResponse", () => {
     expect(signal.aborted).toBe(true);
   });
 
+  test("an already-aborted request never starts the producer and ends with an aborted error", async () => {
+    let started = false;
+    const app = appWith(async (send) => {
+      started = true;
+      send(DONE);
+    });
+    const ac = new AbortController();
+    ac.abort();
+    const res = await app.request("/s", { method: "POST", signal: ac.signal });
+    const { frames, events } = await read(res);
+    expect(started).toBe(false);
+    expect(events).toEqual(["error"]);
+    expect(frames[0]?.data).toMatchObject({ kind: "aborted" });
+  });
+
   test("encodeFrame writes one event per frame, one data line", () => {
     expect(encodeFrame(text("a\nb"))).toBe('event: text\ndata: {"delta":"a\\nb"}\n\n');
     expect(encodeFrame({ type: "notice", data: { kind: "budget_soft_marker", message: "m" } })).toBe(

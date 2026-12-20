@@ -12,10 +12,12 @@
 // Reading is static (no evaluation) and mirrors the grader's `sectionsFromAst` convention: section names come
 // from `<role><Section>` identifiers, `silence` rests, and the tracks must agree or the Band keeps its own form.
 //
-// Headless and pure (no imports but comments.ts): it lives in the grader package because the unit-song composer
+// Headless and pure: it lives in the grader package because the unit-song composer
 // (compose.ts) reads a source's sections with it, and the grader may not import the adapter. The adapter re-exports
 // it from packages/strudel/src/band-form.ts.
+
 import { stripComments } from "./comments.ts";
+import { sectionName } from "./section-name.ts";
 
 export interface ArrangeSection {
   /** The identifier in the code (`melChorus2`), or `silence`. */
@@ -27,10 +29,7 @@ export interface ArrangeSection {
 
 /** `melChorus2` → `chorus`; `verse` → `verse`; `silence` → null (contracts §6.3 item 2). */
 export function sectionTypeOf(ident: string): string | null {
-  if (ident === "silence") return null;
-  const m = /^[a-z][a-z0-9]*([A-Z].*)$/.exec(ident);
-  const name = (m ? (m[1] as string) : ident).replace(/\d+$/, "");
-  return name.length > 0 ? name.toLowerCase() : null;
+  return sectionName(ident)?.label ?? null;
 }
 
 export interface ArrangeCall {
@@ -89,11 +88,35 @@ function topLevelItems(inner: string): string[] {
   return out.map((s) => s.trim()).filter((s) => s.length > 0);
 }
 
+/** Replaces string literal contents with spaces, keeping offsets identical so regexes skip strings. */
+function blankStrings(text: string): string {
+  let out = "";
+  let quote: string | null = null;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i] as string;
+    if (quote) {
+      if (ch === "\\" && i + 1 < text.length) {
+        out += "  ";
+        i++;
+      } else if (ch === quote) {
+        quote = null;
+        out += ch;
+      } else {
+        out += ch === "\n" ? "\n" : " ";
+      }
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === "`") quote = ch;
+    out += ch;
+  }
+  return out;
+}
+
 /** Every `arrange(…)` call in comment-stripped code, with its sections when each is `[bars, identifier]`. */
 export function arrangeCalls(text: string): ArrangeCall[] {
   const out: ArrangeCall[] = [];
   const re = /(^|[^A-Za-z0-9_$.])arrange\s*\(/g;
-  for (const m of text.matchAll(re)) {
+  for (const m of blankStrings(text).matchAll(re)) {
     const start = (m.index ?? 0) + (m[1] as string).length;
     const open = text.indexOf("(", start);
     const end = closeOf(text, open);
@@ -140,9 +163,13 @@ export function learnerSectionsOf(code: string): ArrangeSection[] | null {
     const at = (lists as ArrangeSection[][]).map((l) => l[i] as ArrangeSection);
     const typed = at.find((x) => x.type !== null);
     if (!typed) return { ...s };
-    // A numbered variant (`melChorus2`) on any track names the section, as the grader's `sectionsFromAst` keeps it:
-    // a drum track repeating its plain `drumsChorus` does not hide the melody's second chorus.
-    const numbered = at.find((x) => x.type === typed.type && /\d$/.test(x.ident));
+    // A numbered variant (`melChorus2`, `melChorusTwo`) on any track names the section, as the grader's
+    // `sectionsFromAst` keeps it: a drum track repeating its plain `drumsChorus` does not hide the melody's second chorus.
+    const numbered = at.find((x) => {
+      if (x.type !== typed.type) return false;
+      const tag = sectionName(x.ident)?.tag;
+      return tag !== undefined && /\d$/.test(tag);
+    });
     return { ...(numbered ?? typed) };
   });
 }

@@ -47,7 +47,7 @@ const MAKE_STARTER = mel(ODE);
 
 export default defineLesson({
   id: "U02.L08",
-  version: 5,
+  version: 8,
   title: "Playing from the Page",
   objective: "I can read a short tune off the treble staff into code and put it in a room with reverb.",
   key: { tonic: "C", mode: "major" },
@@ -84,7 +84,7 @@ export default defineLesson({
       kind: "investigate",
       title: "Open the room",
       minutes: 0.75,
-      ui: { panels: ROLL, rollLabels: "note" },
+      ui: { panels: ROLL, rollLabels: "note", loopBars: 2 },
       exercise: {
         kind: "run-investigate",
         id: "open-the-room",
@@ -95,19 +95,20 @@ export default defineLesson({
         skills: [{ skill: "D05", w: 1 }],
         feedbackText: {
           "investigate.wrong":
-            "Not quite. Listen to the empty second bar in each version: in which one is something still fading away?",
+            "Listen just after the high note stops. Which version leaves a soft trail in the empty bar?",
         },
         hints: ladder(
           "Compare the two versions just after the last note, `c5`, stops. Is the empty bar silent in both?",
-          "Listen to the empty bar: is it silent, or is something still fading away?",
-          "With `.room(0)` each note stops when the piano stops. Now listen to the other version.",
+          "Listen to the empty bar. Is it silent, or is something still fading away?",
+          "With `.room(0)` the triangle stops cleanly. Now listen to the other version.",
         ),
-        code: { starter: mel("<[c4 e4 g4 c5] [~ ~ ~ ~]>", ".room(0)") },
+        // A piano sample keeps ringing even without reverb. Use the clean stop from Tones & Timbres.
+        code: { starter: `${TEMPO}mel: note("<[c4 e4 g4 c5] ~>").s("triangle").gain(.4).room(0)` },
         mustPlayLoops: 2,
         questions: [
           {
             q: "choice",
-            prompt: "Which version sounds as if the piano stands in a bigger space?",
+            prompt: "Which version sounds as if the synth is in a bigger space?",
             options: [
               { id: "dry", label: "`.room(0)`" },
               { id: "wet", label: "`.room(.6)`" },
@@ -255,7 +256,7 @@ export default defineLesson({
       kind: "investigate",
       title: "Short or joined",
       minutes: 0.75,
-      ui: { panels: ROLL, rollLabels: "note" },
+      ui: { panels: ROLL, rollLabels: "note", loopBars: 4 },
       exercise: {
         kind: "run-investigate",
         id: "short-or-joined",
@@ -280,9 +281,9 @@ export default defineLesson({
             q: "choice",
             prompt: "What does `.clip(.5)` do to the notes?",
             options: [
-              { id: "short", label: "Each note sounds for half its length, with a gap after it" },
+              { id: "short", label: "Each note lasts half as long" },
               { id: "joined", label: "Each note rings into the next" },
-              { id: "half-speed", label: "The tune plays at half the speed" },
+              { id: "half-speed", label: "The tune plays at half speed" },
             ],
             correct: ["short"],
           },
@@ -302,10 +303,10 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "your-arrangement",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Arrange Ode to Joy, the starter, or When the Saints for the ending of your song. Pick its sound with `.s()` and how long its notes ring with `.clip()`, and put it in a room with `.room()` and a number above 0, such as `.room(.4)`. Done when the tune rings in a room you can hear.",
+          "Arrange Ode to Joy or When the Saints for the ending. Keep the first four notes on `mel:`, in any rhythm or at a new height. Give at least half the notes a room you can hear, above `.02`. Try `.room(.4)`. For a shorter sound, add `.clip(.5)`.",
         skills: [{ skill: "D05", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [2, 8],
@@ -313,14 +314,20 @@ export default defineLesson({
         rubric: [
           {
             id: "in-a-room",
-            label: "At least half of the tune's notes play with `.room()` above 0, such as `.room(.4)`",
+            label: "At least half of the tune's notes play with `.room()` above .02, such as `.room(.4)`",
             required: true,
             skills: ["D05"],
             // Corrections pass: a room you can hear. `uses tb.room` passed `.room(0)`, a dry sound.
             rule: "custom",
             fn: "control-set",
-            // Corrections gate (AS-04, AS-05): on the tune itself, at a size you can hear, for most of its notes.
-            params: { control: "room", above: 0.02, example: ".4", track: "@melody", share: 0.5 },
+            params: {
+              control: "room",
+              above: 0.02,
+              example: ".4",
+              track: "@melody",
+              share: 0.5,
+              opening: true,
+            },
           },
           {
             id: "four-bars",
@@ -381,6 +388,23 @@ export default defineLesson({
             response: { code: mel(SAINTS, ".clip(.6)") },
             expect: "fail",
             feedback: ["rubric.unmet"],
+          },
+          {
+            name: "room on a single note",
+            response: { code: mel("c4", ".room(.4)") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the first four pitches are a different tune",
+            response: { code: mel("c4 d4 e4 f4", ".room(.5)") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the Saints at a new height and in a new rhythm",
+            response: { code: mel("<[~ g3 b3 c4] [d4@3 ~]>", ".room(.25)") },
+            expect: "pass",
           },
         ],
       },

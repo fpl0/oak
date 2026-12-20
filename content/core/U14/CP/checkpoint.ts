@@ -1,6 +1,6 @@
-// U14.CP Modes checkpoint (contracts §7.6; AUTHORING §10). The three gated skills are concept skills that no
-// drill family gives evidence for (`fam.key.scale-spell` and `fam.deg.index` credit S01 and S02), so the authored
-// items measure them, each on a home note the lessons did not drill it on:
+// U14.CP Modes checkpoint (contracts §7.6, AUTHORING §10). The generated questions compare a pair of lines
+// one note apart (S12 or S13) and ask for the notes of a chord in a modal loop (H11). The authored items
+// take each skill into a different task on a home note the lessons did not drill it on.
 // - two-colours-from-one-word: a call in E on the guitar and an answer in E on the Rhodes, each moved into its
 //   mode by changing one word of `.scale()`: E Mixolydian and E Dorian (S12);
 // - raise-one-lower-one: two scales on the degree pad, each opened on the scale it comes from: B♭ Lydian from
@@ -91,8 +91,8 @@ const buildPart = (
   // checkpoint keeps to degrees, as U14 does.
   feedbackText: {
     "id.scale-extra": `{deg} ({note}) is not in ${name}. It is ${name.split(" ")[0]} ${from} with one degree moved, so the old note goes.`,
-    "id.scale-missing": `${name} also has {deg}, the note {note}.`,
-    "id.scale-other": `That is {got}; ${name} has {swaps}.`,
+    "id.scale-missing": `${name} is missing a degree. Compare it with ${name.split(" ")[0]} ${from}: change only the one degree that defines the mode.`,
+    "id.scale-other": `That is {got}. Start from ${name.split(" ")[0]} ${from} and move only the one degree that defines ${name}.`,
   },
   tests,
 });
@@ -106,7 +106,7 @@ const loop = (names: string) =>
   code(
     `const changes = "<${names}>"\n`,
     'bass: chord(changes).rootNotes(2).s("ebass").lpf(600)',
-    'chords: chord(changes).voicing().s("organ")',
+    'chords: chord(changes).dict("triads").anchor("e4").mode("below").voicing().s("organ")',
   );
 const numberPart = (
   id: string,
@@ -141,9 +141,9 @@ const D_MIX: KeySpec = { tonic: "D", mode: "mixolydian" };
 const rock = (changes: string, riff: string) =>
   code(
     `const changes = "${changes}"\n`,
-    'chords: chord(changes).voicing().struct("x ~ x x ~ x x ~").s("organ").gain(.6)',
+    'chords: chord(changes).dict("triads").anchor("d4").mode("below").voicing().struct("x ~ x x ~ x x ~").s("organ").gain(.6)',
     'bass: chord(changes).rootNotes(2).struct("x*8").s("ebass").lpf(600)',
-    `gtr: n("${riff}").scale("D3:mixolydian").s("crunch")`,
+    `gtr: n("${riff}").scale("D4:mixolydian").s("crunch")`,
   );
 /** D F♯ A F♯ D | A B A F♯ D: home, the 3rd and 5th, and 6; it never touches degree 7, so no mode is heard. */
 const RIFF_NO_7 = "<[0 ~ 2 4 ~ 2 0 ~] [4 ~ 5 4 2 ~ 0 ~]>";
@@ -157,7 +157,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
   covers: ["U14"],
   gated: ["S12", "S13", "H11"],
   levelSetting: ["E10"],
-  version: 2,
+  version: 3,
   authored: [
     {
       kind: "code-modify",
@@ -329,6 +329,9 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
     items: [12, 14],
     perSkillMin: 2,
     families: {
+      S12: ["fam.key.modal-note"],
+      S13: ["fam.key.modal-colour"],
+      H11: ["fam.har.modal-chord"],
       E10: ["fam.key.mode", "fam.deg.fet-minor"],
     },
   },
@@ -339,7 +342,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
     role: "checkpoint",
     title: "D Mixolydian",
     prompt:
-      "Write a rock loop of four to eight bars in D Mixolydian over the band's drums. Put a C chord, ♭VII, into `changes` at least once, with D (home) and G (IV) in your order. Let the riff play te, C, the note that keeps it from sounding major. Done when the loop has a C chord.",
+      "Write a rock loop of four to eight bars in D Mixolydian over the band's drums. Use D (home), C (♭VII) and G (IV) in your order, with no C♯ pulling it back to D major. Let the riff play te, C, to keep the modal colour. Done when the loop sounds in D Mixolydian.",
     skills: [{ skill: "H11", w: 1 }],
     hints: null,
     key: D_MIX,
@@ -349,21 +352,24 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
     saveAs: "sketch",
     rubric: [
       {
-        id: "flat-seven",
-        label: "A C major chord, ♭VII, in the loop at least once",
+        id: "d-mixolydian",
+        label:
+          "In D Mixolydian: D holds home, C (te) sounds on strong beats, and no C♯ pulls it back to D major",
         required: true,
         skills: ["H11"],
-        rule: "contains-rn",
-        rn: ["bVII"],
-        min: 1,
+        rule: "mode",
+        tonic: "D",
+        mode: "mixolydian",
+        requireCharacteristic: true,
+        requireHome: true,
       },
       {
         id: "te",
-        label: "The `gtr:` line plays te (C) at least once",
+        label: "The riff plays te, C",
         required: false,
         skills: ["S12"],
         rule: "degree-set",
-        track: "gtr",
+        track: "@melody",
         contains: ["b7"],
       },
       {
@@ -376,7 +382,6 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
         min: 1,
       },
     ],
-    feedbackText: { "rubric.unmet": "{label}: not yet." },
     tests: [
       {
         name: "the starter: D D G D, the riff never on 7",
@@ -390,13 +395,25 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
         expect: "pass",
       },
       {
-        name: "beyond the brief: eight bars, ♭VII–IV–I at the end, te in the riff",
+        name: "beyond the brief: eight bars, IV–♭VII–I at the end, te in the riff",
         response: { code: rock("<D C G D D C [G C] D>", RIFF_TE) },
         expect: "pass",
       },
       {
         name: "A major for C: V is not the colour chord",
         response: { code: rock("<D A G D>", RIFF_TE) },
+        expect: "fail",
+        feedback: ["rubric.unmet"],
+      },
+      {
+        name: "mixes C and A major: C♯ pulls the loop back to D major",
+        response: { code: rock("<D C A D>", RIFF_NO_7) },
+        expect: "fail",
+        feedback: ["rubric.unmet"],
+      },
+      {
+        name: "C alone with no D chord: home is never established",
+        response: { code: rock("<C C C C>", RIFF_NO_7) },
         expect: "fail",
         feedback: ["rubric.unmet"],
       },

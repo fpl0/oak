@@ -1,8 +1,8 @@
 // U17.L01 Pivot Chords. A song can leave home and make another note home: a modulation. The smooth way goes
 // through a chord that both keys own, the pivot chord: A minor is vi in C and ii in G. After it comes the new
 // key's own V7 (D7, with the F♯ that C major does not have), and G is home. The learner hears it first as a
-// verse that sets out from C and ends at rest on G, beside the same verse ending on G as a chord that still
-// wants C. What the learner has: numerals in a major key (U06.L02), the circle's neighbours (U03.L07), the
+// verse that reaches G, then returns to C, beside the same verse confirming G with a second D7–G.
+// What the learner has: numerals in a major key (U06.L02), the circle's neighbours (U03.L07), the
 // dominant seventh (U11.L04), D7 before G as V7/V, a one-bar visit (U15.L02), chord names in one `const` that
 // drives chords and bass (U08.L04), a patterned `.scale()` (U03.L05). Not yet: the lift with no door (U17.L02),
 // hearing a move by ear (U17.L03), the relative minor as a destination (U17.L03's Make). Spec:
@@ -35,28 +35,39 @@ const F_MAJOR: KeySpec = { tonic: "F", mode: "major" };
 
 /** One string drives the chords and the bass (U08.L04): change the chords once and the bass follows. */
 const changes = (form: string) => `const changes = "${form}"\n`;
-const CHORDS = 'chords: chord(changes).voicing().s("rhodes")';
+const CHORDS = 'chords: chord(changes).anchor("b4").mode("below").voicing().s("rhodes").gain(.6)';
 /** The root of every chord, low on the upright: the voicing above does not always put it lowest. */
 const BASS = 'bass: chord(changes).rootNotes(2).s("upright")';
 const mel = (pattern: string, scale: string) => `mel: n("${pattern}").scale("${scale}").s("piano")`;
 const loop = (form: string, ...lines: string[]) => code(changes(form), CHORDS, BASS, ...lines);
 
 /**
- * The verse tune, the same for six bars: E G E | C | F A F | G | E G E | C E, a chord note on every strong beat.
- * Bars 7–8 either stay in C (F A F | G over F and G: it stops on G, the chord that wants C) or move: the same
+ * The verse tune, the same for six bars: G C G | A | A C A | G | G C G | A E, a chord note on every strong beat.
+ * Bars 7–8 either stay in C (A C A | G over F and G: it stops on G, the chord that wants C) or move: the same
  * numbers as the end of a phrase, 5 7 5 | 1', read in G (D F♯ D | G). `G3:major` keeps the tune where it was:
  * its `n` 7 is the G above middle C, the same G4 the verse that stays ends on.
  */
-const FIRST_SIX = "[2 ~ 4 2] [0 ~ ~ ~] [3 ~ 5 3] [4 ~ ~ ~] [2 ~ 4 2] [0 ~ 2 ~]";
-const STAY_TUNE = `<${FIRST_SIX} [3 ~ 5 3] [4 ~ ~ ~]>`;
+const FIRST_SIX = "[4 ~ 7 4] [5 ~ ~ ~] [5 ~ 7 5] [4 ~ ~ ~] [4 ~ 7 4] [5 ~ 2 ~]";
+const STAY_TUNE = `<${FIRST_SIX} [5 ~ 7 5] [4 ~ ~ ~]>`;
 const MOVE_TUNE = `<${FIRST_SIX} [4 ~ 6 4] [7 ~ ~ ~]>`;
 /** The tune's key plan: six bars of C major, then two of G major. */
 const PLAN = "<C4:major!6 G3:major!2>";
 
-/** S1 and the Make's starter: the verse that stays in C. */
+/** The Make’s starter stays in C. */
 const STAY = loop("<C Am F G C Am F G>", mel(STAY_TUNE, "C4:major"));
 /** The hook and the target of S5: the second time round Am opens the door, D7 walks through, G is home. */
 const HOOK = loop("<C Am F G C Am D7 G>", mel(MOVE_TUNE, PLAN));
+
+/** S1: identical sound through the first D7–G. The same F♯ is a raised 4 in C or the leading tone of G.
+ * Hear two continuations, the last two notes in each rising a semitone into the tonic. */
+const VISIT = loop(
+  "<C Am F G C Am D7 G G7 C>",
+  mel(`<${FIRST_SIX} [1 ~ 3# 1] [4 ~ ~ ~] [4 ~ 6 ~] [7 ~ ~ ~]>`, "C4:major"),
+);
+const CONFIRM_G = loop(
+  "<C Am F G C Am D7 G D7 G>",
+  mel(`<${FIRST_SIX} [4 ~ 6 4] [7 ~ ~ ~] [4 ~ 6 ~] [7 ~ ~ ~]>`, "<C4:major!6 G3:major!4>"),
+);
 
 /** S2 and S4: the door on its own. */
 const DOOR = loop("<C Am D7 G>");
@@ -95,20 +106,21 @@ const MAKE_MINIMAL = HOOK;
  */
 const MAKE_RICH = code(
   changes("<C Am F G C Em D7 G>"),
-  'chords: chord(changes).voicing().struct("x ~ ~ x ~ ~ x ~").s("organ").gain(.6)',
+  'chords: chord(changes).anchor("b4").mode("below").voicing().struct("x ~ ~ x ~ ~ x ~").s("organ").gain(.6)',
   'bass: chord(changes).rootNotes(2).struct("x ~ x ~").s("upright")',
   mel("<[4 ~ 2 4] [5 ~ 4 2] [3 ~ 5 3] [4 ~ 1 ~] [2 ~ 4 7] [6 ~ 4 2] [4 ~ 6 4] [7 ~ ~ ~]>", PLAN),
 );
 
 /** Drums from the Band; chords, bass and tune are the learner's, so the rules read them (AUTHORING §8 rule 5). */
 const DRUMS = { band: "band.axis-4bar", tracks: ["drums"] } as const;
+const DRUMS_STRAIGHT = { band: "band.axis-4bar", tracks: ["drums"], feel: "straight" } as const;
 const NONE = { roll: false, staff: false, keyboard: false } as const;
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
 const LEAD = { roll: false, staff: "lead", keyboard: false } as const;
 
 export default defineLesson({
   id: "U17.L01",
-  version: 5,
+  version: 7,
   title: "Pivot Chords",
   objective:
     "I can change key through a chord that both keys share: Am is vi in C and ii in G, then D7 brings G home.",
@@ -135,23 +147,25 @@ export default defineLesson({
       title: "Same chord, new home",
       minutes: 1,
       ui: { panels: ROLL, rollLabels: "note", band: DRUMS },
-      example: { id: "hook", code: HOOK, bars: 8 },
+      example: { id: "hook", code: CONFIRM_G, bars: 10 },
       exercise: {
         kind: "listen",
         id: "same-chord-new-home",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen to both versions of the eight-bar verse. Both end on G in bar 8; the second changes bar 7, chord and tune. Listen for the last G each time: does it sound like a pause that wants to go on, or like home?",
+          "Hum the note in bar 8 and hold it through the last two bars. Which take finishes on that note? Which returns to the opening home note?",
         skills: [{ skill: "H14", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Sing the last two piano notes of each take. Check the last pair of chords and see which note each seventh chord points to.",
         items: [
-          { code: STAY, caption: "C, Am, F, G, twice. Hold the last G in your ear.", bars: 8 },
+          { code: VISIT, caption: "G7 takes the music back to C.", bars: 10 },
           {
-            code: HOOK,
-            caption: "The second time round, bar 7 is D7. Hear where the last G sits now.",
-            bars: 8,
+            code: CONFIRM_G,
+            caption: "A second D7 leads to G again.",
+            bars: 10,
           },
         ],
       },
@@ -165,10 +179,10 @@ export default defineLesson({
       exercise: {
         kind: "predict",
         id: "the-new-note",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          '`chord("<C Am D7 G>")` plays three chords that C major owns, then D7. D7 is D, F♯, A and C. Predict which one of those four notes C major does not have, and pick it.',
+          'In `chord("<C Am D7 G>")`, D7 is the only chord with a note outside C major. Which note is it?',
         skills: [{ skill: "H14", w: 1 }],
         hints: null,
         tests: [],
@@ -176,9 +190,9 @@ export default defineLesson({
         bars: 4,
         mode: "choose",
         choices: [
-          { id: "f-sharp", label: "F♯: degree ♯4, fi, the note a half step below G" },
-          { id: "b-flat", label: "B♭: degree ♭7, te" },
-          { id: "c-sharp", label: "C♯: degree ♯1, di" },
+          { id: "f-sharp", label: "F♯, degree ♯4, fi" },
+          { id: "b-flat", label: "B♭, degree ♭7, te" },
+          { id: "c-sharp", label: "C♯, degree ♯1, di" },
         ],
         correct: ["f-sharp"],
       },
@@ -193,10 +207,10 @@ export default defineLesson({
       exercise: {
         kind: "run-investigate",
         id: "the-door",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Answer two questions about bars 5 to 8. First: spell Am, the chord in bar 6, and check each note against C major (no sharps) and G major (one sharp, F♯); pick the keys that own all three. Second: find the bar where the first note from outside C major sounds on the roll, and enter its number.",
+          "Spell Am in bar 6. Which keys contain all three notes? Now find the first pitch outside C major and enter its bar number.",
         skills: [{ skill: "H14", w: 1 }],
         feedbackText: {
           "investigate.wrong":
@@ -327,7 +341,7 @@ export default defineLesson({
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         feedbackText: {
           "harmony.pcset":
-            "Bar {bar}: your chord has {got}; the target has {exp}. G's own V7 is the dominant seventh a 5th above G, and it holds G major's F♯.",
+            "Bar {bar}: your chord has {got}, which does not match the target's chord. G's own V7 is the dominant seventh a 5th above G, and it holds G major's F♯.",
         },
         srs: [{ family: "fam.key.circle", mode: "review-if-due" }],
         hints: ladder(
@@ -406,7 +420,7 @@ export default defineLesson({
         target: { audible: true, showRoll: false },
         feedbackText: {
           "harmony.pcset":
-            "Bar {bar}: your chord has {got}; the page has {exp}. Read the symbol above that bar: the letter is the root, and a 7 adds the dominant seventh.",
+            "Bar {bar}: your chord has {got}, which does not match the page. Read the symbol above that bar: the letter is the root, and a 7 adds the dominant seventh.",
         },
         hints: ladder(
           "The chords are written on the page, not in the code. Look above the staff, one symbol per bar.",
@@ -456,7 +470,7 @@ export default defineLesson({
       kind: "make",
       title: "A verse that leaves home",
       minutes: 2.75,
-      ui: { panels: ROLL, rollLabels: "note", band: DRUMS, initialPanels: ["chords"] },
+      ui: { panels: ROLL, rollLabels: "note", band: DRUMS_STRAIGHT, initialPanels: ["chords"] },
       exercise: {
         kind: "code-make",
         id: "a-verse-that-leaves-home",
@@ -464,7 +478,7 @@ export default defineLesson({
         role: "practice",
         key: C_MAJOR,
         prompt:
-          "Make the verse end in G major the second time round. Bar 6: a chord both C and G major own. Bar 7: G's V7. Bar 8: G. Then give the tune's `.scale()` a key plan: six bars of C major, then two of G major. Done when chords and tune end in G. It becomes your song's second verse.",
+          "End the verse in G major the second time round. Bar 6: a shared chord. Bar 7: G's V7. Bar 8: G. Give `.scale()` six bars of C major and two of `G3:major`, and update bars 7–8 of `mel` to outline D7 (with F♯, `6`) and resolve to G (`7`).",
         skills: [{ skill: "H14", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [8, 16],
@@ -490,12 +504,10 @@ export default defineLesson({
             roots: { on: "change", minRatio: 0.75 },
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
         hints: ladder(
           "Keep bars 1 to 6 and change the end. Bar 6 is the door: which chord there already belongs to G major as well as to C?",
           "Am is vi in C and ii in G: keep it as the door. After it, G's own V7 pulls into G. The tune's `.scale()` needs a key plan: six bars of C major, then two of G.",
-          'Bar 7 is the dominant seventh on D, bar 8 is G. For the tune, start `.scale("<C4:major!6` and finish it with G in the octave that keeps the tune where it is.',
+          'Bar 7 is the dominant seventh on D, bar 8 is G. For the tune, use `.scale("<C4:major!6 G3:major!2>")` and update bars 7 and 8 of `mel` so bar 7 outlines D7 with F♯ (`6`) and bar 8 resolves to G (`7`), such as `[4 ~ 6 4] [7 ~ ~ ~]`.',
         ),
         tests: [
           {

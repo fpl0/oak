@@ -9,9 +9,9 @@
 // - The reference lands on the 3rd of B♭ and of Gm7, the 3rd of Cm7 and the root of F7, the 3rd of E♭m7 (G♭) in
 //   bar 6; the bridge lands on F♯, B, E and A, the 3rds of D7, G7, C7 and F7.
 
-/** The A section of rhythm changes as JC3 simplifies it (J4.L03's second half varies; J.CP2's turnaround is not it). */
-export const JC3_CHANGES_A =
-  "<[Bb^7 Gm7] [Cm7 F7] [Bb^7 Gm7] [Cm7 F7] [Bb^7 Bb7] [Eb^7 Ebm7] [Bb^7 F7] Bb^7>";
+import { HEAD_BARS, JC3_CHANGES_A } from "../../../lib/jazz-head.ts";
+
+export { JC3_CHANGES_A };
 /** The bridge: four dominants round the cycle of fourths, two bars each (III7 VI7 II7 V7 in B♭). */
 export const JC3_CHANGES_B = "<D7 D7 G7 G7 C7 C7 F7 F7>";
 
@@ -47,14 +47,14 @@ export function jc3Head(h: Jc3Head): string {
     `const changesB = "${h.changesB ?? JC3_CHANGES_B}"`,
     `const bassA = note("${h.bassA ?? "<[bb1 g1] [c2 f1] [bb1 g1] [c2 f1] [bb1 d2] [eb2 eb2] [bb1 f1] [bb1 f1]>"}")`,
     `const bassB = note("${h.bassB ?? "<[d2 a1] [d2 f#1] [g1 d2] [g1 b1] [c2 g1] [c2 e2] [f1 c2] [f1 a1]>"}")`,
-    `const chordsA = chord(changesA).dict("lefthand").voicing().struct("${h.compA ?? "[x ~ ~ x]*2"}")`,
-    `const chordsB = chord(changesB).dict("lefthand").voicing().struct("${h.compB ?? "x ~ ~ x ~ ~ ~ ~"}")`,
+    `const chordsA = chord(changesA).dict("guidetones").anchor("d4").voicing().struct("${h.compA ?? "x ~ ~ ~ x ~ ~ ~"}")`,
+    `const chordsB = chord(changesB).dict("guidetones").anchor("d4").voicing().struct("${h.compB ?? "x ~ ~ x ~ ~ ~ ~"}")`,
     `const melA = note("${h.melA}")`,
     ...(h.melA2 ? [`const melA2 = note("${h.melA2}")`] : []),
     `const melB = note("${h.melB}")`,
     "",
-    'drums: s("rd [rd rd] rd [rd rd]").swingBy(1/3, 4).bank("jazzkit")',
-    'hats: s("~ hh ~ hh").bank("jazzkit")',
+    'drums: s("rd [rd rd] rd [rd rd]").swingBy(1/3, 4).bank("jazzkit").gain(.55)',
+    'hats: s("~ hh ~ hh").bank("jazzkit").gain(.5)',
     `bass: arrange(${sec("bass")}).s("${s.bass}").lpf(900)`,
     `chords: arrange(${sec("chords")}).swingBy(1/3, 4).s("${s.chords}").gain(.6)`,
     `mel: arrange(${sec("mel")}).swingBy(1/3, 4).s("${s.lead}")${h.melTail ?? ""}`,
@@ -62,34 +62,29 @@ export function jc3Head(h: Jc3Head): string {
 }
 
 export const JC3_REF_A =
-  "<[d5 ~ bb4 d5] [eb5 ~ f5 ~] [d5 ~ bb4 g4] [c5 ~ ~ a4] [bb4 ~ d5 ~] [eb5 ~ gb5 ~] [f5 ~ eb5 ~] [d5 ~ ~ ~]>";
+  "<[d5 ~ bb4 d5] [eb5 ~ f5 ~] [d5 ~ bb4 g4] [c5 ~ ~ a4] [f5 ~ d5 ~] [g5 ~ gb5 ~] [f5 ~ eb5 ~] [d5 ~ ~ ~]>";
 export const JC3_REF_B =
   "<[f#5 ~ ~ ~] [e5 d5 c5 a4] [b4 ~ ~ ~] [a4 g4 f4 d4] [e5 ~ ~ ~] [d5 c5 bb4 g4] [a4 ~ ~ ~] [c5 ~ ~ ~]>";
 const BOP_A =
-  "<[d5 f5 a5 f5 g5 f5 d5 bb4] [eb5 g5 bb5 g5 a5 g5 f5 eb5] [d5 f5 a5 f5 bb5 a5 g5 f5] [eb5 d5 c5 bb4 a4 c5 eb5 ~] [d5 ~ f5 d5 ab5 ~ f5 d5] [g5 ~ eb5 bb4 gb5 ~ eb5 bb4] [f5 d5 bb4 d5 eb5 c5 a4 ~] [bb4 ~ ~ ~ ~ ~ ~ ~]>";
+  "<[d5 f5 a5 f5 g5 f5 d5 bb4] [eb5 g5 bb5 g5 a5 g5 f5 eb5] [d5 f5 a5 f5 bb5 a5 g5 f5] [eb5 d5 c5 bb4 a4 c5 eb5 ~] [d5 ~ f5 d5 ab5 ~ f5 d5] [g5 ~ eb5 bb4 gb5 ~ eb5 bb4] [f5 d5 bb4 d5 eb5 c5 a4 ~] [d5 ~ ~ ~ ~ ~ ~ ~]>";
 const BOP_B =
   "<[c5 ~ ~ ~ a4 c5 d5 f#5] [a5 ~ f#5 d5 c5 ~ ~ ~] [f5 ~ ~ ~ d5 f5 g5 b5] [d6 ~ b5 g5 f5 ~ ~ ~] [bb4 ~ ~ ~ g4 bb4 c5 e5] [g5 ~ e5 c5 bb4 ~ ~ ~] [eb5 ~ ~ ~ c5 eb5 f5 a5] [c6 ~ a5 f5 eb5 ~ ~ ~]>";
 const RIFF_A =
-  "<[bb4 d5 ~ f5] [eb5 ~ c5 ~] [bb4 d5 ~ f5] [g5 ~ f5 ~] [d5 f5 ~ bb5] [g5 ~ gb5 ~] [f5 ~ d5 c5] [bb4 ~ ~ ~]>";
+  "<[d5 f5 ~ d5] [eb5 ~ c5 ~] [d5 f5 ~ d5] [g5 ~ f5 ~] [d5 f5 ~ bb5] [g5 ~ gb5 ~] [f5 ~ d5 c5] [d5 ~ ~ ~]>";
 const RIFF_A2 =
-  "<[bb4 d5 ~ f5] [eb5 ~ c5 ~] [bb4 d5 ~ f5] [g5 ~ f5 ~] [d5 f5 ~ bb5] [g5 ~ gb5 ~] [f5 ~ eb5 c5] [d5 ~ ~ ~]>";
+  "<[d5 f5 ~ d5] [eb5 ~ c5 ~] [d5 f5 ~ d5] [g5 ~ f5 ~] [d5 f5 ~ bb5] [g5 ~ gb5 ~] [f5 ~ eb5 c5] [f5 ~ ~ ~]>";
 const RIFF_B =
   "<[f#4 ~ ~ ~] [a4 ~ c5 ~] [b4 ~ ~ ~] [d5 ~ f5 ~] [e5 ~ ~ ~] [g5 ~ bb5 ~] [a5 ~ ~ ~] [eb5 ~ c5 ~]>";
 /** J4.L04's head (its `HEAD_BARS`), the stand-in model: a tune that copies it into every A is not new. */
-export const J4L04_HEAD_A = [
-  "[d5@2 bb4 d5]",
-  "[eb5@2 a4@2]",
-  "[d5@2 bb4 g4]",
-  "[c5 [bb4 a4] f4 ~]",
-  "[c5 eb5 d5@2]",
-  "[g4 bb4 db5@2]",
-  "[f4 a4 b4 d5]",
-  "[c5@2 a4@2]",
-];
+export const J4L04_HEAD_A = HEAD_BARS;
 
 export const JC3_PIECES = {
   /** The reference (jazz-soul: rhodes, upright, muted trumpet). */
   reference: jc3Head({ melA: JC3_REF_A, melB: JC3_REF_B }),
+  /** Two short gestures in each A. Bass roots announce the bridge changes while the piano waits until beat 2. */
+  spare: jc3Head({ melA: "<~ [~ eb5] [d5 g4] ~ ~ ~ ~ ~>", melB: JC3_REF_B, compB: "~ x ~ x" }),
+  /** The bridge on its own leaves three A sections without a tune. */
+  bridgeOnly: jc3Head({ melA: "~", melB: JC3_REF_B }),
   /** An eighth-note line at 200 (indie: jazz guitar on top, guitar comping). */
   bop: jc3Head({
     bpm: 200,

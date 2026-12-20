@@ -239,7 +239,10 @@ export function gradeLaneTaps(
 
   const diagnostics: Diagnostic[] = [];
   const [ra, rb] = reports as [LaneReport, LaneReport];
-  if (Math.abs(commonMs) > 25 && allErrs.length > 0) {
+  // A tap paired to an adjacent beat can make a faster hand look late. Keep the same
+  // grade and raw measurements, but avoid comparing hands across uncertain matches.
+  const partial = reports.some((r) => r.extra.length > 0 && r.missed.length > 0);
+  if (!partial && Math.abs(commonMs) > 25 && allErrs.length > 0) {
     diagnostics.push({
       id: "tap.offset",
       severity: forgives(tol, opts) ? "info" : "warn",
@@ -278,7 +281,7 @@ export function gradeLaneTaps(
     }
   }
   // Leaning lanes: say the one that leans more; both when they lean apart in opposite directions.
-  if (!swapped) {
+  if (!swapped && !partial) {
     const w = Math.min(ra.windowMs, rb.windowMs);
     const limit = Math.max(LANE_LEAN_REPORT_MS, 0.25 * w);
     const leaning = reports
@@ -321,7 +324,7 @@ export function gradeLaneTaps(
     if (a !== undefined && b !== undefined) flams.push(Math.abs(a - b));
   });
   const flamMs = flams.length > 0 ? median(flams) : null;
-  if (flamMs !== null && flams.length >= 2) {
+  if (!partial && flamMs !== null && flams.length >= 2) {
     const w = Math.min(ra.windowMs, rb.windowMs);
     if (flamMs > Math.max(LANE_FLAM_REPORT_MS, 0.4 * w))
       diagnostics.push({

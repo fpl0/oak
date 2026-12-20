@@ -67,7 +67,7 @@ const STACK_SOLUTION = stackAnswer(chords(LOOP));
 
 // ---- S4: the bass names it -----------------------------------------------------------------------------------
 
-/** One stack on D, held a bar at a time, over a bass on G and C: G7sus all through. */
+/** One stack on D, held a bar at a time, over G and then C in the bass. */
 const HELD_LINE = `chords: note("${ON_D}").s("rhodes")`;
 // STYLE rule 3: drums, then bass, then chords (X14: a learner who moved the bass up tripped the edit check).
 const BASS_STARTER = code(RIDE, 'bass: note("⟪[g1 c2]⟫").s("upright")', HELD_LINE);
@@ -109,7 +109,7 @@ const NONE = { roll: false, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "J3.L05",
-  version: 2,
+  version: 5,
   title: "Fourths",
   objective: "I can voice a chord in 4ths and name it from the note the bass plays under it.",
   key: { tonic: "C", mode: "major" },
@@ -132,10 +132,12 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "same-notes-new-bass",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "The Rhodes plays the same four notes in both takes; only the bass note under them changes. Listen for how the chord changes its character: settled, or hanging and waiting to move.",
+          "The Rhodes holds the same notes above two different bass notes. Which note would you sing as home in each take?",
+        recallCue:
+          "Hum the high note while the bass changes. Check whether it belongs to a different chord now.",
         skills: [{ skill: "J09", w: 1 }],
         hints: null,
         tests: [],
@@ -339,16 +341,16 @@ export default defineLesson({
       exercise: {
         kind: "code-modify",
         id: "the-bass-names-it",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
-          "The stack on D sounds as G7sus here, because the bass plays G and C under it. Change the bass notes so the stack reads as Dm11: the bass plays D, in any octave, under every moment the stack sounds. Keep the stack as it is.",
+          "The bass moves from G to C under the held notes D G C F. Change the bass so it plays D in any octave throughout, giving you Dm11. Leave the Rhodes notes in place.",
         skills: [{ skill: "J09", w: 1 }],
         swing: SWUNG,
         code: { starter: BASS_STARTER },
         reference: { solutions: [BASS_SOLUTION], bars: 4 },
         // Heard: at each moment the stack sounds, the lowest bass note under it with the stack makes a minor 11th,
-        // in three moments of four. D only on beat 3, or D and its 5th, fail; D an octave lower passes.
+        // for the whole bar. D only on beat 3, or D and its 5th, fail; D an octave lower passes.
         matcher: {
           m: "rubric",
           rules: [
@@ -401,7 +403,7 @@ export default defineLesson({
     {
       id: "S5",
       kind: "compare",
-      title: "Which one is home",
+      title: "Where the bass lands",
       minutes: 0.5,
       ui: { panels: NONE, band: false },
       exercise: {
@@ -410,12 +412,12 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Each card plays a bar of A7, then the stack on D. Only the bass of the second bar differs. Pick the card whose second bar sounds like home.",
+          "Both cards move from A7 to the same stack of fourths. In which version does the bass rise to D?",
         skills: [{ skill: "J09", w: 1 }],
         hints: ladder(
-          "Listen to the second bar of each card: does the chord settle, or does it keep leaning?",
-          "A7 leans towards a chord on D. In one card the bass gives the stack that D; in the other it plays a G.",
-          "The stack over G is G7sus, a chord that still waits to move.",
+          "Follow the low note as bar 2 starts. Does it go up or down?",
+          "Both versions begin on A in the bass. Hum the next low note.",
+          "Listen for A up a fourth to D. The other bass moves down a whole step to G.",
         ),
         stimulus: { src: "code", code: HANGS, bars: 2, showCode: false },
         cue: { context: "none", countInBars: 0, click: false, replays: -1 },
@@ -423,14 +425,14 @@ export default defineLesson({
           ui: "choice",
           layout: "audio-cards",
           options: [
-            { id: "hangs", label: "Card A", audio: HANGS },
-            { id: "home", label: "Card B", audio: HOME },
+            { id: "hangs", label: "Card A", audio: HANGS, audioBars: 2 },
+            { id: "home", label: "Card B", audio: HOME, audioBars: 2 },
           ],
         },
         correct: { choice: ["home"] },
         feedbackText: {
           "id.wrong":
-            "Listen to card A again: after A7 the bass moves to G, and the same stack sounds as G7sus, still leaning somewhere else.",
+            "Not that card. Follow the lowest note from bar 1 into bar 2 in each card: listen for whether the bass steps down or rises up a fourth.",
         },
         tests: [
           { name: "home", response: { answer: { choice: ["home"] } }, expect: "pass" },
@@ -456,11 +458,11 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "your-loop-in-fourths",
-        version: 2,
+        version: 3,
         role: "practice",
         title: "Fourths",
         prompt:
-          "Here the bass plays G and A under the stacks, so every chord hangs. Make it your loop: stacks of 4ths in any rhythm, every gap 4 or 5 half steps (a 3rd on top is fine), and a bass that makes every one a minor 11th, its lowest note under it.",
+          "Start with a stack of fourths on the Rhodes. Try a new rhythm or stack. Move the bass until you hear a minor 11th chord under most of the loop. Check the gaps between neighbouring Rhodes notes as you play.",
         skills: [{ skill: "J09", w: 1 }],
         swing: SWUNG,
         code: { starter: MAKE_STARTER },
@@ -468,13 +470,11 @@ export default defineLesson({
         saveAs: "sketch",
         rubric: [
           minorEleven(
-            "The chords are stacks of 4ths (every gap 4 or 5 half steps, a 3rd on top is fine), and the bass under them makes a minor 11th chord most of the time",
+            "Stacks of fourths with gaps of 4 or 5 half steps sound as minor 11th chords over the bass for most of the loop",
             0.75, // Oak's call: the share of sounding time that must match.
             [5, 4],
           ),
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
         hints: ladder(
           "Listen to the starter: every chord hangs, because the bass plays G under the stacks on D and A under the one on E.",
           "A stack of 4ths over its own lowest note is a minor 11th chord. Give the bass that note under each stack.",
@@ -556,7 +556,7 @@ export default defineLesson({
             feedback: ["rubric.unmet"],
           },
           {
-            name: "So What: four 4ths and a 3rd on top",
+            name: "So What: three 4ths and a 3rd on top",
             response: {
               code: make(
                 chords("[e3,a3,d4,g4,b4] [e3,a3,d4,g4,b4] [d3,g3,c4,f4,a4] [e3,a3,d4,g4,b4]"),

@@ -15,6 +15,7 @@ import {
   type UnlockableId,
 } from "@oak/content-kit";
 import { METERS } from "@oak/theory";
+import { DRUM_MAP } from "../normalize/nevent.ts";
 import { REPL_NAMES, VISUAL_METHODS } from "../runtime/realm.ts";
 import { core, scopeModules } from "../runtime/strudel.ts";
 import {
@@ -84,20 +85,13 @@ interface Scan {
   findings: Finding[];
 }
 
-const EXTRA_LABELS = ["fx"];
-const LABELS = new Set<string>([...TRACK_LABELS, ...EXTRA_LABELS]);
+const LABELS = new Set<string>(TRACK_LABELS);
 /**
- * Unpitched sample names: `n` on them picks a sample, not a pitch. The second line is sound pack v4's hand
- * percussion, one-shots, beds and breaks (added; nothing on the first line changes).
+ * Unpitched sample names: `n` on them picks a sample, not a pitch. Derived from `DRUM_MAP` plus ambient beds.
  */
-const DRUMS = new Set(
-  [
-    "bd sd hh oh cp rim rm lt mt ht cr rd sh cb tb perc misc fx",
-    "clave conga bongo foley snap impact swoosh scratch drone vinyl tape brkfunk brkboombap brkjungle brkhouse brkjazz brklofi",
-  ]
-    .join(" ")
-    .split(" "),
-);
+const DRUMS = new Set([...Object.keys(DRUM_MAP), "drone", "vinyl", "tape"]);
+const PLAIN_SINGLE_QUOTE = new Set(["s", "sound", "bank", "dict", "ftype", "scale", "anchor", "mode"]);
+const MINI_SYNTAX = /[\s[\]<>,*/@~!?(){}]/;
 const SILENT_CONTROLS = new Set("leslie lrate lsize amp squiz triode ring".split(" "));
 const TEMPO_CALLS = new Set(["setcpm", "setCpm", "setcps", "setCps"]);
 const STATEMENT_CALLS = new Set([
@@ -122,8 +116,12 @@ const NO_MINI_OPS = new Set([
 ]);
 const NON_PATTERN_OBJECTS = new Set(["Math", "JSON", "Number", "String", "Array", "console", "Date", "Intl"]);
 const IGNORED_REFS = new Set(["silence", "undefined", "NaN", "Infinity"]);
-const SCALE_WORD =
-  /^(?:major|minor|aeolian|ionian|dorian|phrygian|lydian|mixolydian|locrian|harmonic|melodic|pentatonic|blues|altered|bebop|chromatic)\b/;
+const SCALE_WORD_SRC =
+  "(?:major|minor|aeolian|ionian|dorian|phrygian|lydian|mixolydian|locrian|harmonic|melodic|pentatonic|blues|altered|bebop|chromatic|dominant)";
+const SPACED_SCALE_RE = new RegExp(
+  `(?:^|[\\s<[\\],])([A-Ga-g][#b]?(?:-?\\d+)?)((?::${SCALE_WORD_SRC})*\\s+${SCALE_WORD_SRC}(?:[:\\s]+${SCALE_WORD_SRC})*)\\b`,
+  "i",
+);
 
 let strudelNames: Set<string> | null = null;
 /** Every name the Strudel realm knows: exports of core, mini and tonal, Pattern methods, repl functions. */
@@ -231,19 +229,17 @@ function scanProgram(code: string, ast: AstNode, ctx: LintContext): Scan {
     if (ch.rootIsCall) return ch.links[0]?.name ?? null;
     return ch.base?.type === "Identifier" ? constChainRoot(ch.base.name as string, depth + 1) : null;
   };
-  const isPitchedChain = (ch: Chain, upTo: number): boolean => {
-    const names = ch.links.slice(0, upTo).map((l) => l.name);
+  const isPitchedChain = (ch: Chain): boolean => {
+    const names = ch.links.map((l) => l.name);
     if (
-      names.some((n) => ["note", "n", "chord", "scale", "voicing", "freq", "rootNotes", "arp"].includes(n))
+      names.includes("note") ||
+      names.includes("chord") ||
+      names.includes("scale") ||
+      names.includes("freq") ||
+      names.includes("voicing") ||
+      names.includes("rootNotes")
     ) {
-      // `n` alone with a drum sound is a sample index, not a pitch.
-      return (
-        names.includes("note") ||
-        names.includes("chord") ||
-        names.includes("scale") ||
-        names.includes("freq") ||
-        names.includes("voicing")
-      );
+      return true;
     }
     if (ch.base?.type === "Identifier") {
       const root = constChainRoot(ch.base.name as string);
@@ -266,8 +262,13 @@ function scanProgram(code: string, ast: AstNode, ctx: LintContext): Scan {
     } else {
       direct("tb.label", label, at);
       if (/^[A-Z]/.test(label)) {
-        find("code.label-solo-prefix", at, { label, suggest: label[0]?.toLowerCase() + label.slice(1) });
-      } else if (!LABELS.has(label) && !(/^[a-z]+[2-4]$/.test(label) && LABELS.has(label.slice(0, -1)))) {
+        const suggest = label[0]?.toLowerCase() + label.slice(1);
+        const reason =
+          label.startsWith("S") && label.length > 1
+            ? "starts with a capital S, which solos the line"
+            : "starts with a capital letter; Oak track labels are lower-case";
+        find("code.label-solo-prefix", at, { label, suggest, reason });
+      } else if (!LABELS.has(label) && !(/^[a-z]+[1-4]$/.test(label) && LABELS.has(label.slice(0, -1)))) {
         find("code.label-unknown", at, { label });
       }
       const key = label;
@@ -293,7 +294,7 @@ function scanProgram(code: string, ast: AstNode, ctx: LintContext): Scan {
   const tempoCalls = sites.filter((s) => s.name === "setcpm" || s.name === "setCpm");
   const hasCode = info.labels.length > 0 || info.expressions.length > 0;
   // Band code shares the session's tempo (contracts §5.10 item 2): it carries no tempo line.
-  if (tempoCalls.length === 0 && hasCode && ctx.profile !== "band") {
+  if (tempoCalls.length === 0 && hasCode && ctx.profile !== "band" && !ctx.transcription) {
     find(
       "code.setcpm-missing",
       { start: 0, end: 0 },
@@ -422,8 +423,7 @@ function scanProgram(code: string, ast: AstNode, ctx: LintContext): Scan {
     }
     if ((name === "s" || name === "sound") && site.isMethod) {
       const ch = chainOfCall.get(site.call);
-      const idx = ch ? ch.links.findIndex((l) => l.call === site.call) : -1;
-      if (ch && isPitchedChain(ch, idx)) {
+      if (ch && isPitchedChain(ch)) {
         direct("tb.s.pitched", `.${name}()`, at);
         continue;
       }
@@ -443,15 +443,25 @@ function scanProgram(code: string, ast: AstNode, ctx: LintContext): Scan {
         find("code.swing-convention", site.call, { fn: name, got: n, beats: units, double: 2 * units });
       }
     }
-    if (name === "dict") {
-      // `.dict()` after `.voicing()` sets a control the voicing has already read: the chords sound as before
-      // (verified in Strudel 1.2.6: `chord("<Dm7 G7>").voicing().dict("lefthand")` plays the default voicings).
+    if (name === "dict" || name === "anchor" || name === "mode" || name === "offset" || name === "n") {
+      // Voicing controls after `.voicing()` set a control the voicing has already read: the chords sound as
+      // before (verified in Strudel 1.2.6: `chord("<Dm7 G7>").voicing().dict("lefthand")` plays the default).
       const ch = chainOfCall.get(site.call);
       const names = ch?.links.map((l) => l.name) ?? [];
       const idx = ch ? ch.links.findIndex((l) => l.call === site.call) : -1;
       const v = names.indexOf("voicing");
-      if (v >= 0 && idx > v)
-        find("code.dict-after-voicing", site.call, { dict: stringLit(site.args[0] ?? null)?.value ?? "…" });
+      if (v >= 0 && idx > v) {
+        if (name === "dict") {
+          find("code.dict-after-voicing", site.call, { dict: stringLit(site.args[0] ?? null)?.value ?? "…" });
+        } else {
+          const rawArg =
+            site.args.length > 0
+              ? code.slice((site.args[0] as AstNode).start, (site.args[site.args.length - 1] as AstNode).end)
+              : "";
+          const safeArg = rawArg.length > 24 || /[\n{}]/.test(rawArg) ? "…" : rawArg;
+          find("code.control-after-voicing", site.call, { call: `.${name}(${safeArg})` });
+        }
+      }
     }
     if (name === "transpose") {
       const ch = chainOfCall.get(site.call);
@@ -465,6 +475,9 @@ function scanProgram(code: string, ast: AstNode, ctx: LintContext): Scan {
     if (name === "add") {
       const ch = chainOfCall.get(site.call);
       const names = ch?.links.map((l) => l.name) ?? [];
+      const idx = ch ? ch.links.findIndex((l) => l.call === site.call) : -1;
+      const scaleIdx = names.indexOf("scale");
+      if (scaleIdx >= 0 && idx > scaleIdx) find("code.add-after-scale", site.call, {});
       const arg = site.args[0] ?? null;
       const s = stringLit(arg);
       const literalNumber = arg?.type === "Literal" && typeof arg.value === "number";
@@ -522,10 +535,18 @@ function scanProgram(code: string, ast: AstNode, ctx: LintContext): Scan {
   for (const lit of args) {
     const callee = lit.callee;
     if (lit.quote === "'") {
-      if (callee && known.has(callee) && !declared.has(callee) && callee !== "samples") {
-        find("code.single-quoted-pattern", lit.node, { text: lit.value });
+      const plainAllowed =
+        callee !== null &&
+        PLAIN_SINGLE_QUOTE.has(callee) &&
+        lit.value.length > 0 &&
+        !MINI_SYNTAX.test(lit.value) &&
+        !((callee === "s" || callee === "sound") && lit.value.includes(":"));
+      if (!plainAllowed) {
+        if (callee && known.has(callee) && !declared.has(callee) && callee !== "samples") {
+          find("code.single-quoted-pattern", lit.node, { text: lit.value });
+        }
+        continue;
       }
-      continue;
     }
     if (callee === "samples") continue;
     const special = callee === "chord" && /[+/]/.test(lit.value);
@@ -548,14 +569,49 @@ function scanProgram(code: string, ast: AstNode, ctx: LintContext): Scan {
       !!callee && TIME_SHIFTS.has(callee) && lit.argIndex === 0 && /\d\s*\/\s*\d/.test(lit.value);
     if ((!callee || !NO_MINI_OPS.has(callee)) && !quotedFraction) {
       for (const op of mini.ops) {
-        // "G/B" inside chord() is a slash chord (code.slash-chord says so), not a division to look up.
-        if (special && op.op === "slow" && /[A-Ga-g][#b]?[^\s<>[\]{},/]*\/[A-Ga-g]/.test(lit.value)) continue;
+        // These controls accept a colon-separated tuple as one value.
+        // All other operators in the pattern still have their normal gates.
+        if (
+          op.op === "tail" &&
+          lit.argIndex === 0 &&
+          (callee === "ad" || callee === "ar" || callee === "ds" || callee === "adsr" || callee === "delay")
+        )
+          continue;
+        // "G/B" or "C6/9" inside chord() is a chord spelling error, not a `slow` division to look up.
+        if (special && op.op === "slow" && /[A-Ga-g][#b]?[^\s<>[\]{},/]*\/(?:[A-Ga-g]|9)/.test(lit.value))
+          continue;
         use(`mini:${op.op}`, op.op, op, { reportUnknown: true, why: " (mini-notation operator)" });
       }
     }
     if (callee) readArg(lit, callee, lit.argIndex, lit.call);
   }
+  const viaConstStart = findings.length;
   for (const { lit, site, argIndex } of viaConst) readArg(lit, site.name, argIndex, site.call);
+  if (findings.length > viaConstStart) {
+    const sevRank: Record<LintSeverity, number> = { info: 0, warn: 1, error: 2 };
+    const rankOf = (f: Finding): [number, number] => [
+      sevRank[dialectSeverity(f.id, ctx.profile, f.graded)],
+      sevRank[dialectSeverity(f.id, "graded", f.graded)],
+    ];
+    const bySpan = new Map<string, number>();
+    const kept: Finding[] = findings.slice(0, viaConstStart);
+    for (let i = viaConstStart; i < findings.length; i++) {
+      const f = findings[i] as Finding;
+      const key = `${f.start}:${f.end}`;
+      const existingIdx = bySpan.get(key);
+      if (existingIdx === undefined) {
+        bySpan.set(key, kept.length);
+        kept.push(f);
+      } else {
+        const cur = kept[existingIdx] as Finding;
+        const [curP, curG] = rankOf(cur);
+        const [newP, newG] = rankOf(f);
+        if (newP > curP || (newP === curP && newG > curG)) kept[existingIdx] = f;
+      }
+    }
+    findings.length = 0;
+    findings.push(...kept);
+  }
 
   function readArg(lit: StringArg, callee: string, argIndex: number, call: AstNode | null): void {
     const mini = miniOf(lit);
@@ -626,7 +682,19 @@ function scanProgram(code: string, ast: AstNode, ctx: LintContext): Scan {
       case "off":
       case "nudge":
         if (argIndex === 0 && /\d\s*\/\s*\d/.test(lit.value)) {
-          find("code.time-fraction-string", lit.node, { fn: callee, text: lit.value });
+          const plain = /^\s*-?\s*\d+\s*\/\s*\d+\s*$/.test(lit.value);
+          const fix = plain
+            ? `write \`.${callee}(${lit.value.trim()})\` without quotes.`
+            : `write decimals inside quotes, like \`.${callee}("${lit.value.replace(
+                /(\d+)\s*\/\s*(\d+)/g,
+                (_, a: string, b: string) => {
+                  const denom = Number(b);
+                  if (!denom) return `${a}/${b}`;
+                  const v = Number(a) / denom;
+                  return Number.isInteger(v) ? String(v) : String(Number(v.toFixed(5)));
+                },
+              )}")\`.`;
+          find("code.time-fraction-string", lit.node, { fn: callee, text: lit.value, fix });
         }
         break;
       case "swingBy":
@@ -657,7 +725,7 @@ function scanProgram(code: string, ast: AstNode, ctx: LintContext): Scan {
         suggest: `${letter?.toLowerCase()}${fixedAcc}${oct}`,
       });
     } else if (!oct) {
-      find("code.octave-default", a, { note: a.text, suggest: `${letter?.toLowerCase()}${fixedAcc}4` });
+      find("code.octave-default", a, { note: a.text, suggest: `${letter?.toLowerCase()}${fixedAcc}3` });
     }
     if (oct) direct("tb.note.names", a.text, a);
     if (acc) direct("tb.note.accidentals", a.text, a);
@@ -665,22 +733,34 @@ function scanProgram(code: string, ast: AstNode, ctx: LintContext): Scan {
 
   function scaleArg(lit: StringArg): void {
     const text = lit.value;
-    const spaced = /([A-Ga-g][#b]?-?\d?)\s+([a-z][a-z:]*)/.exec(text);
-    if (spaced && SCALE_WORD.test(spaced[2] as string)) {
+    const spaced = SPACED_SCALE_RE.exec(text);
+    if (spaced) {
       const tonic = /\d/.test(spaced[1] as string) ? spaced[1] : `${spaced[1]}4`;
-      find("code.scale-spaces", lit.node, {
-        suggest: `${tonic}:${(spaced[2] as string).replace(/\s+/g, ":")}`,
-      });
+      const mode = (spaced[2] as string)
+        .replace(/^[:\s]+/, "")
+        .toLowerCase()
+        .replace(/[:\s]+/g, ":");
+      find("code.scale-spaces", lit.node, { suggest: `${tonic}:${mode}` });
       return;
     }
     let count = 0;
-    for (const m of text.matchAll(/([A-Ga-g][#b]?)(-?\d*)((?::[a-z]+)+)/g)) {
+    for (const m of text.matchAll(/([A-Ga-g][#b]?)(-?\d*)((?::[A-Za-z]+)+)/g)) {
       count++;
       const start = lit.contentStart + (m.index ?? 0);
       const at = { start, end: start + m[0].length };
-      const name = (m[3] as string).slice(1);
-      if (!m[2]) find("code.scale-no-octave", at, { scale: m[0], suggest: `${m[1]}4${m[3]}` });
+      const name = (m[3] as string).slice(1).toLowerCase();
+      if (!m[2]) find("code.scale-no-octave", at, { scale: m[0], suggest: `${m[1]}4:${name}` });
       use(`scale:${name}`, name, at, { reportUnknown: true, why: " (not a scale name in Oak)" });
+    }
+    const defaultMode = ctx.key ? String(ctx.key.mode).replace(/[- ]/g, ":") : "major";
+    for (const m of text.matchAll(
+      /(?<![A-Za-z0-9:#b])([A-Ga-g][#b]?)(-?\d*)(?=$|[\s>\]!,*/@?~]|:(?![A-Za-z]))/g,
+    )) {
+      count++;
+      const start = lit.contentStart + (m.index ?? 0);
+      const at = { start, end: start + m[0].length };
+      const tonic = m[2] ? `${m[1]}${m[2]}` : `${m[1]}4`;
+      find("code.scale-no-mode", at, { scale: m[0], suggest: `${tonic}:${defaultMode}` });
     }
     if (count > 1 || text.includes("<")) direct("tb.scale.patterned", "patterned .scale()", lit.node);
   }
@@ -688,6 +768,7 @@ function scanProgram(code: string, ast: AstNode, ctx: LintContext): Scan {
   function chordArg(lit: StringArg, call: AstNode | null): void {
     const dict = call ? dictOf(call) : "ireal";
     const text = lit.value;
+    const capitalizeRoot = (root: string): string => `${(root[0] as string).toUpperCase()}${root.slice(1)}`;
     const slashes = [...text.matchAll(/([A-Ga-g][#b]?[^\s<>[\]{},/]*)\/([A-Ga-g][#b]?)/g)];
     for (const m of slashes) {
       const start = lit.contentStart + (m.index ?? 0);
@@ -699,10 +780,19 @@ function scanProgram(code: string, ast: AstNode, ctx: LintContext): Scan {
       find(
         "code.unknown-chord",
         { start, end: start + m[0].length },
-        { sym: m[0], why: NOT_A_CHORD, suggest: `${m[1]}aug` },
+        { sym: m[0], why: NOT_A_CHORD, suggest: `${capitalizeRoot(m[1] as string)}aug` },
       );
     }
-    if (slashes.length || plus.length) return;
+    const sixNine = [...text.matchAll(/([A-Ga-g][#b]?)6\/9(?![\w#b])/g)];
+    for (const m of sixNine) {
+      const start = lit.contentStart + (m.index ?? 0);
+      find(
+        "code.unknown-chord",
+        { start, end: start + m[0].length },
+        { sym: m[0], why: NOT_A_CHORD, suggest: `${capitalizeRoot(m[1] as string)}69` },
+      );
+    }
+    if (slashes.length || plus.length || sixNine.length) return;
     for (const a of miniOf(lit).atoms) {
       const sym = a.text.split(":")[0] as string;
       if (!sym || isRest(sym) || isNumber(sym)) continue;
@@ -713,20 +803,32 @@ function scanProgram(code: string, ast: AstNode, ctx: LintContext): Scan {
         continue;
       }
       if (!c.known) {
+        const suggest = c.suggest ?? (parts ? capitalizeRoot(parts.root) : "C");
         find("code.unknown-chord", a, {
           sym,
           why: NOT_A_CHORD,
-          suggest: c.suggest ?? (parts ? parts.root.toUpperCase() : "C"),
+          ...(suggest !== sym ? { suggest } : {}),
         });
         continue;
       }
       const verdict = chordInDict(sym, dict);
       if (!c.canonical) {
+        const suggest = c.suggest && c.suggest !== sym ? c.suggest : undefined;
+        const why =
+          verdict === "ok"
+            ? ALIAS_CHORD
+            : dictsFor(sym).length > 0
+              ? `isn't in the \`${dict}\` dictionary`
+              : NOT_A_CHORD;
         find(
           "code.unknown-chord",
           a,
           // An alias Strudel voices ("CM" plays C major) is a spelling note, not "no such chord" (Wave 4 gate).
-          { sym, why: verdict === "ok" ? ALIAS_CHORD : NOT_A_CHORD, suggest: c.suggest ?? sym },
+          {
+            sym,
+            why,
+            ...(suggest !== undefined ? { suggest } : {}),
+          },
           { graded: verdict === "ok" ? "info" : "error" },
         );
       }
@@ -783,7 +885,8 @@ function scanProgram(code: string, ast: AstNode, ctx: LintContext): Scan {
   return { uses, findings };
 }
 
-function meterTool(meter: LintContext["meter"]): ToolId {
+/** The single tempo-line tool implied by the given meter. */
+export function meterTool(meter: LintContext["meter"]): ToolId {
   switch (meter) {
     case "3/4":
       return "tb.meter.3-4";
@@ -983,6 +1086,7 @@ function runLint(code: string, ctx: LintContext, toolbox: readonly ToolEntry[], 
           diag(code, "code.uncatalogued", dialectSeverity("code.uncatalogued", ctx.profile), u, {
             name: u.name,
             why: u.why ?? "",
+            ...(u.key.startsWith("snd:") ? { kind: "sound" } : {}),
           }),
         );
       }
@@ -991,7 +1095,7 @@ function runLint(code: string, ctx: LintContext, toolbox: readonly ToolEntry[], 
     const lockSev = lockedSeverity(ctx);
     for (const { entry, use: u } of resolved) {
       used.add(entry.id);
-      if (ctx.unlocked.has(entry.id)) continue;
+      if (ctx.unlocked.has(entry.id) || (ctx.transcription && entry.id.startsWith("snd."))) continue;
       locked.add(entry.id);
       const key = `${entry.id}@${u.start}`;
       if (reported.has(key)) continue;
@@ -1007,7 +1111,16 @@ function runLint(code: string, ctx: LintContext, toolbox: readonly ToolEntry[], 
         reason: `unlocks in ${unlockText(entry)}`,
       };
       if (ctx.allowPreview) diagnostics.push(diag(code, "code.preview-tool", "info", u, params));
-      else if (lockSev) diagnostics.push(diag(code, lockedCode(entry), lockSev, u, params));
+      else if (lockSev) {
+        const d = diag(code, lockedCode(entry), lockSev, u, params);
+        if (ctx.profile === "studio") {
+          const note =
+            entry.id === "tb.mini.alt"
+              ? "Inside < >, each item gets a turn on the next pass. Put one group in [ ] for each bar."
+              : `You can use ${u.name} in Studio.`;
+          diagnostics.push({ ...d, message: `${note} Learn more in ${params.lesson}.` });
+        } else diagnostics.push(d);
+      }
     }
   }
   diagnostics.sort((a, b) => a.range.from - b.range.from || a.id.localeCompare(b.id));

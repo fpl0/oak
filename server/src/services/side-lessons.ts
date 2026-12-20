@@ -110,11 +110,15 @@ export class SideLessonsService {
    * planned session has not ended, or "after-core" once it has. `null` before the gate, when all are done, on a
    * checkpoint, capstone or Light day, during a return warm-up, and once a side lesson was worked today (one a day).
    */
-  offer(plan: Pick<SessionPlan, "kind" | "returning" | "day" | "targetMinutes">): SessionPlan["sideLesson"] {
+  offer(
+    plan: Pick<SessionPlan, "kind" | "returning" | "day" | "targetMinutes"> & {
+      mapItemId?: SessionPlan["mapItemId"];
+    },
+  ): SessionPlan["sideLesson"] {
     if (!this.open() || plan.returning !== null || !OFFER_KINDS.includes(plan.kind)) return null;
     const ids = this.ids();
     const next = this.list().next;
-    if (next === null) return null;
+    if (next === null || plan.mapItemId === next) return null;
     const today = this.ctx.repos.sessions.onDay(plan.day);
     // At most one side lesson a day: one started or completed today closes today's offer.
     if (today.some((s) => s.mapItemId !== null && ids.includes(s.mapItemId))) return null;

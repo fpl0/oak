@@ -2,9 +2,21 @@
 // is practised in its mixed review, never "done"; a resting family rests there below its mastery level and comes
 // back to its own sets, never "mastered"; a mixed review (`fam.mix.*`) says how many families it holds now. Pure.
 import type { FamilyDef, FamilyState, SrsCard } from "@oak/api";
+import { practiceCategories } from "@oak/content-kit";
+import { lessonFocus } from "@oak/drills";
+import { quietPracticeOf } from "../drills/quiet-practice.ts";
 import { isResting } from "../drills/resting.ts";
 
-export type FamilyStatusKind = "mixed" | "resting" | "graduated" | "active" | "queued" | "locked" | "not-yet";
+export type FamilyStatusKind =
+  | "mixed"
+  | "resting"
+  | "graduated"
+  | "active"
+  | "queued"
+  | "locked"
+  | "not-yet"
+  | "listening"
+  | "waiting-mic";
 
 export interface FamilyStatus {
   kind: FamilyStatusKind;
@@ -22,8 +34,35 @@ export function familyStatus(
     state: FamilyState | undefined;
     states: ReadonlyMap<string, FamilyState>;
     lessonStatus: ReadonlyMap<string, string>;
+    skillId?: string;
+    quiet?: boolean;
+    production?: boolean;
   },
 ): FamilyStatus {
+  if (
+    ctx.skillId &&
+    ctx.card &&
+    practiceCategories(f, ctx.skillId).length &&
+    !lessonFocus(f, ctx.skillId, (id) => ctx.lessonStatus.get(id) === "completed")
+  )
+    return {
+      kind: "not-yet",
+      text: "this topic opens later",
+      help: "This drill starts with other skills. New topics join it as you learn them.",
+    };
+  if (f.mic && ctx.quiet && (ctx.card === "active" || ctx.card === "graduated" || ctx.card === "paused")) {
+    if (!ctx.production && quietPracticeOf(f, true) === "listening")
+      return {
+        kind: "listening",
+        text: "listening only",
+        help: "You can answer by ear. Singing reviews wait for the mic.",
+      };
+    return {
+      kind: "waiting-mic",
+      text: "waiting for the mic",
+      help: "Singing reviews resume when Quiet mode ends.",
+    };
+  }
   if (isComposite(f)) {
     const members = [...ctx.states.values()].filter((s) => s.compositeId === f.id && s.graduatedAt !== null);
     const resting = members.filter((s) => s.restingSince != null).length;

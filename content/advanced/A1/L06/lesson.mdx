@@ -1,15 +1,15 @@
 {/* A1.L06 Movement: prose only, one <Step> per step of lesson.ts. Code lives in lesson.ts. */}
 
 <Step id="S1">
-Until now each note of your loop did the same thing every time it played: open, close, ring, echo. This lesson adds movement that goes on while a note is held. Here is the loop from Space with a held pad of chords and a long-note lead in place of the riff.
+A long melody note hangs above a pad of held chords. Listen for movement inside the sounds.
 
 <Example id="hook" views="code,roll" autoplay />
 
-<OnPass>In loop 2 the lead's pitch wavers a little above and below each note, the way a singer's does, and the pad slowly brightens and darkens. Nothing new plays. A held sound that never changes soon fades into the background; one that moves keeps the ear's attention.</OnPass>
+<OnPass>The lead in Loop 2 wavers above and below its pitch. The pad in Loop 3 slowly brightens and darkens while its notes stay put. Try following the slower movement with a breath.</OnPass>
 </Step>
 
 <Step id="S2">
-A machine holds a note perfectly still; a singer never does. Here is one new call on one held note. <CodeRef fn="vib" />
+Hum a steady note, then let its pitch move a little above and below that centre. Listen for the same change in this held note. <CodeRef fn="vib" />
 
 <Predict exercise="one-long-g" />
 </Step>
@@ -43,11 +43,11 @@ No code this time. A held chord gives a slow movement the most room to be heard.
 
 <Choice exercise="what-moves" />
 
-<OnPass>The brightness: an LFO on the cutoff. The notes and the level stayed put while the top of the sound opened and closed. The pad in the opening's loop 2 moved the same way.</OnPass>
+<OnPass>An LFO moved the filter cutoff. The high harmonics faded and returned while the notes held their pitch. It can sound louder as it brightens even with the gain held steady. Listen for it on the pad in Loop 3 of the opening.</OnPass>
 </Step>
 
 <Step id="S8">
-An LFO glides: it gives every chord a new cutoff. A setting can also move in steps, holding one value for a while and then jumping, so the movement keeps time with the drums.
+The slow wave you just heard moves the cutoff smoothly. A setting can also move in steps, holding one value for a while and then jumping, so the movement keeps time with the drums.
 
 <Editor exercise="steps-not-sweeps" />
 
@@ -63,17 +63,19 @@ A player never strikes two chords exactly alike. A slow random wave can give you
 </Step>
 
 <Step id="S7">
-In your song, this loop plays both build-ups before the choruses: there Oak's chords pulse while their cutoff climbs for four bars, a pad swells in, the tune holds long notes with a vibrato, and a noise riser climbs under it all. Oak's chords keep playing under your pad. One more thing can move: the wave itself. `wt_morph` is a wavetable of many shapes in a row; `.wtrate()` sweeps through them that many times a second and `.wtdepth()` sets how far, so the pad changes colour while it holds. <CodeRef fn="wt" />
+Before each chorus, Oak's chords pulse and brighten for four bars under your pad. Listen for the rising noise and the long notes above it.
+
+Try changing the colour of a held note. The `wt_morph` wavetable holds a row of wave shapes. `.wtrate()` sets the number of sweeps per second and `.wtdepth()` sets how far each sweep goes. <CodeRef fn="wt" />
 
 <Example id="morph" views="code" />
 
-The checklist requires vibrato, a phaser, a tremolo or a filter sweep; a wavetable sweep is on it as an extra, so pair it with one of them. Choose how fast by ear: slow movement breathes, fast movement shimmers. A movement counted in the bar, like `.tremolosync()`, locks to the drums the way your timed echoes did in Space.
+Try a slow sweep, then a faster one. Can you still sing the tune over it? Use `.tremolosync()` to pulse with the drums.
 
 <Make exercise="make-it-move" />
 
 <CanDo id="cd.code.movement" />
 
-You can now make any held part move: vibrato on a lead, a phaser, a pulse in time, a slow sweep. Next in this track: richer sources than the four plain waves, a second wave that bends the first for bells and brass, and the wide sound of five saws at once.
+Next, bend one wave with another for bells and brass, then hear five saws together.
 
 <Recap />
 </Step>

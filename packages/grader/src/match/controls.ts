@@ -45,9 +45,11 @@ export const CONTROL_KEYS: Readonly<Record<string, string>> = {
   roomsize: "roomsize",
   size: "roomsize",
   sz: "roomsize",
+  rsize: "roomsize",
   delay: "delay",
   delaytime: "delaytime",
   delayt: "delaytime",
+  dt: "delaytime",
   delayfeedback: "delayfeedback",
   delayfb: "delayfeedback",
   dfb: "delayfeedback",
@@ -57,6 +59,7 @@ export const CONTROL_KEYS: Readonly<Record<string, string>> = {
   coarse: "coarse",
   pan: "pan",
   orbit: "orbit",
+  o: "orbit",
   vowel: "vowel",
   partials: "partials",
   // Wave 7 integration (build-author-A1b, A1.L05–L07): the methods whose value key differs (@strudel/core
@@ -86,7 +89,7 @@ export const CONTROL_KEYS: Readonly<Record<string, string>> = {
 };
 
 const ENVELOPE = new Set(["attack", "decay", "sustain", "release"]);
-/** The sounds superdough applies FM to: its synth waves (synth.mjs), never a sample or a soundfont. */
+/** The sounds superdough applies FM to: its synth waves (synth.mjs) and wavetables, never a sample, soundfont, or `sbd`. */
 const FM_WAVES = new Set([
   "sine",
   "sin",
@@ -100,6 +103,8 @@ const FM_WAVES = new Set([
   "supersaw",
   "pulse",
 ]);
+export const isFmCapable = (s: string | undefined): boolean =>
+  s === undefined || FM_WAVES.has(s) || /^wt_/.test(s);
 
 // superdough's defaults as installed, the same numbers as `@oak/strudel/probes` (SYNTH_ENVELOPE_DEFAULTS,
 // DELAY_DEFAULTS, FILTER_Q_DEFAULT, `adsrValues`). Copied, not imported: that module re-exports DOM types the
@@ -134,6 +139,21 @@ export function adsrValues(set: { attack?: number; decay?: number; sustain?: num
     release: Math.max(r ?? 0, 0.01),
   };
 }
+
+/** What plays on this note. With a pluck that already fell to zero (or
+ * SuperDough's 0.001 minimum), a written release cannot add a tail. A shorter
+ * gate can still end the note partway through its attack or decay. */
+export function envelopeOf(e: NEvent, cps: number) {
+  const c = e.controls ?? {};
+  const set: Parameters<typeof adsrValues>[0] = {};
+  for (const k of ["attack", "decay", "sustain", "release"] as const)
+    if (typeof c[k] === "number") set[k] = c[k] as number;
+  const v = adsrValues(set);
+  const [num, den] = e.clipDur ?? e.dur;
+  if (Math.abs(v.sustain) <= 0.001 && num / den / cps >= v.attack + v.decay) v.release = 0;
+  return v;
+}
+
 const FILTER_ENVELOPE = ["lpattack", "lpdecay", "lpsustain", "lprelease"] as const;
 /** superdough's filter-envelope defaults (`createFilter`: `getADSRValues(…, "exponential", [0.005, 0.14, 0, 0.1])`). */
 const FILTER_ENVELOPE_DEFAULTS = { lpattack: 0.005, lpdecay: 0.14, lpsustain: 0, lprelease: 0.1 } as const;
@@ -159,6 +179,13 @@ export function filterEnvelopeValues(
 }
 /** The wave a pitched note plays with no `.s()` (superdough's default synth). */
 const DEFAULT_WAVE = "triangle";
+/** Strudel/superdough short waveform aliases → canonical waveform names. */
+const WAVE_ALIASES: Readonly<Record<string, string>> = {
+  saw: "sawtooth",
+  tri: "triangle",
+  sin: "sine",
+  sqr: "square",
+};
 
 /**
  * The value an event plays for a control key: what the code set, else superdough's default (`null` when the
@@ -167,17 +194,19 @@ const DEFAULT_WAVE = "triangle";
 export function controlValue(e: NEvent, key: string, cps: number): number | string | null {
   const c = e.controls ?? {};
   if (key === "gain") return e.gain;
-  if (key === "s") return e.s ?? (e.midi !== null ? DEFAULT_WAVE : null);
+  if (key === "s") {
+    const raw = e.s ?? (e.midi !== null ? DEFAULT_WAVE : null);
+    return raw !== null ? (WAVE_ALIASES[raw] ?? raw) : null;
+  }
   if (ENVELOPE.has(key)) {
-    const set: { attack?: number; decay?: number; sustain?: number; release?: number } = {};
-    for (const k of ENVELOPE) if (typeof c[k] === "number") set[k as keyof typeof set] = c[k] as number;
-    return adsrValues(set)[key as "attack" | "decay" | "sustain" | "release"];
+    return envelopeOf(e, cps)[key as "attack" | "decay" | "sustain" | "release"];
   }
   if ((FILTER_ENVELOPE as readonly string[]).includes(key))
     return filterEnvelopeValues(c)?.[key as (typeof FILTER_ENVELOPE)[number]] ?? null;
-  // FM on a sample is silent: superdough's sampler never calls `applyFM`, so `.s("piano").fm(3)` plays no FM
+  if (key === "lpenv" && c.cutoff === undefined) return 0;
+  // FM on a sample or `sbd` is silent: superdough's sampler and sbd never call `applyFM`, so `.s("piano").fm(3)` plays no FM
   // (the A1 spec's FM silencer; A1.L07 S4 pins it as a fail).
-  if ((key === "fmi" || key === "fmh") && e.s !== undefined && !FM_WAVES.has(e.s)) return null;
+  if ((key === "fmi" || key === "fmh") && !isFmCapable(e.s)) return null;
   const v = c[key];
   if (v !== undefined) return v;
   switch (key) {
@@ -190,7 +219,7 @@ export function controlValue(e: NEvent, key: string, cps: number): number | stri
     case "bandq":
       return FILTER_Q_DEFAULT;
     case "delaytime":
-      return cps > 0 ? DELAY_DEFAULTS.syncCycles / cps : null;
+      return cps > 0 ? Number(c.delaysync ?? DELAY_DEFAULTS.syncCycles) / cps : null;
     case "delayfeedback":
       return DELAY_DEFAULTS.feedback;
     case "room":
@@ -255,6 +284,7 @@ const DIRECTION: Readonly<Record<string, [string, string]>> = {
   ],
   distort: ["grittier than the target: less distortion", "cleaner than the target: more distortion"],
   lpenv: ["sweeping more than the target: less depth", "sweeping less than the target: more depth"],
+  lpdecay: ["taking longer to fall back. Try a smaller number", "falling back sooner. Try a larger number"],
   gain: ["louder than the target: turn it down", "quieter than the target: turn it up"],
 };
 
@@ -280,6 +310,7 @@ export function controlsMatch(
   const pairs = Math.min(ref.length, ans.length);
   const coverage = pairs / Math.max(ref.length, ans.length);
   const scores: number[] = [];
+  let closeSound = false;
   for (const t of cfg.controls) {
     const key = CONTROL_KEYS[t.control] ?? t.control;
     let hits = 0;
@@ -291,6 +322,8 @@ export function controlsMatch(
       const gotEvent = ans[i] as NEvent;
       const got = controlValue(gotEvent, key, answer.cps);
       if (withinTolerance(got, want, t)) {
+        if (typeof got === "number" && typeof want === "number" && Math.abs(got - want) > 1e-9)
+          closeSound = true;
         hits++;
         continue;
       }
@@ -335,8 +368,13 @@ export function controlsMatch(
   }
   const mean = scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : 0;
   const score = mean * coverage;
+  // A rest in a patterned setting can remove hits. The remaining notes
+  // can all match, leaving coverage as the only reason for a miss.
+  if (coverage < 1 && diagnostics.length === 0)
+    diagnostics.push(diag("code.control-count", {}, undefined, "coverage"));
   return {
     score,
+    ...(score === 1 && closeSound ? { closeSound: true } : {}),
     dims: {
       constraints: { score: mean, weight: 1, n: cfg.controls.length },
       coverage: { score: coverage, weight: 0, n: ref.length },

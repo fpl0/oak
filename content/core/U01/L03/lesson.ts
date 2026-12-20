@@ -13,16 +13,15 @@ const code = (...lines: string[]) => `${TEMPO}${lines.join("\n")}`;
 /** The same three lines on a drum machine. */
 const onBank = (bank: string) =>
   code(
-    `kick: s("bd ~ bd ~").bank("${bank}")`,
-    `snare: s("~ sd ~ sd").bank("${bank}")`,
-    `hats: s("hh*8").bank("${bank}").gain(.6)`,
+    `kick: s("bd ~ bd ~").bank("${bank}").gain(.5)`,
+    `snare: s("~ sd ~ sd").bank("${bank}").gain(.6)`,
+    `hats: s("hh hh hh hh hh hh hh oh").bank("${bank}").gain(".5 .26 .4 .26")`,
   );
 /** The hook: the backbeat on a TR-808. */
 const HOOK = onBank("RolandTR808");
-const NO_SNARE = code(
-  'kick: s("bd ~ bd ~").bank("RolandTR808")',
-  'hats: s("hh*8").bank("RolandTR808").gain(.6)',
-);
+const NO_SNARE = HOOK.split("\n")
+  .filter((line) => !line.startsWith("snare:"))
+  .join("\n");
 
 const ladder = (nudge: string, pointer: string, partial: string): HintLadder => [
   { text: nudge },
@@ -57,7 +56,7 @@ const TAP_FEEDBACK = {
 
 export default defineLesson({
   id: "U01.L03",
-  version: 7,
+  version: 10,
   title: "Backbeat",
   objective: "I can put the kick on 1 and 3 and the snare on 2 and 4, one labelled line per drum.",
   key: { tonic: "C", mode: "major" },
@@ -79,13 +78,15 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "three-lines",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
           "Listen to the first groove, then the second. Listen for the drum that goes missing in the second, and for what the groove loses without it.",
         skills: [{ skill: "R04", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Tap the low drum with one hand. With the other, play the missing part over Loop 2. Which beats did you add?",
         items: [
           { code: HOOK, caption: "Three lines of drums on Oak's 808-style drum machine.", bars: 4 },
           { code: NO_SNARE, caption: "The same groove, one line short.", bars: 4 },
@@ -129,13 +130,13 @@ export default defineLesson({
       // `stack()` is shown once, read-only, as the other way to layer; labelled lines stay the Oak way.
       example: {
         id: "stacked",
-        code: `${TEMPO}drums: stack(s("bd ~ bd ~"), s("~ sd ~ sd"), s("hh*8").gain(.6)).bank("RolandTR808")`,
+        code: `${TEMPO}drums: stack(s("bd ~ bd ~").gain(.5), s("~ sd ~ sd").gain(.6), s("hh hh hh hh hh hh hh oh").gain(".5 .26 .4 .26")).bank("RolandTR808")`,
         bars: 2,
       },
       exercise: {
         kind: "run-investigate",
         id: "one-line-at-a-time",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
           "Clap along with the groove. Then mute the lines one at a time with the buttons beside them, and find the line that plays on the beats you clap. Answer below.",
@@ -302,7 +303,7 @@ export default defineLesson({
       exercise: {
         kind: "tap",
         id: "tap-the-backbeat",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
           "Tap only on the snare, the crisp crack on beats 2 and 4: two taps per bar, four taps in all. Let the kick, the deep thump on 1 and 3, go by without a tap.",
@@ -341,7 +342,7 @@ export default defineLesson({
       exercise: {
         kind: "run-investigate",
         id: "another-machine",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
           'Listen first. Then change all three `"RolandTR808"` to `"RolandTR909"`, listen again and watch the roll. Answer the question below.',
@@ -362,8 +363,8 @@ export default defineLesson({
             q: "choice",
             prompt: "What changed when you switched to the 909?",
             options: [
-              { id: "sound", label: "The sound of the drums; every hit stayed on its beat" },
-              { id: "rhythm", label: "Where the hits land in the bar" },
+              { id: "sound", label: "The sound of the drums" },
+              { id: "rhythm", label: "Where each drum hits" },
               { id: "tempo", label: "The speed of the groove" },
             ],
             correct: ["sound"],
@@ -384,10 +385,10 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "your-backbeat",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Write the backbeat for your song's second part, one line per drum, on any kit. The snare plays on beats 2 and 4 and not on 1 or 3. Everything else is yours.",
+          "Write a backbeat for your song's second part. Give the snare and at least one other drum separate named lines. Put the snare on beats 2 and 4 of every bar and leave it off beats 1 and 3. Choose any kit. A third drum is optional.",
         skills: [{ skill: "R04", w: 1 }],
         code: { starter: code(KICK, HATS) },
         bars: [1, 2],
@@ -395,12 +396,14 @@ export default defineLesson({
         rubric: [
           {
             id: "backbeat",
-            label: "In every bar, the snare plays on beats 2 and 4 and not on beats 1 or 3",
+            label:
+              "Use at least two drums, each on its own named line. In every bar, the snare plays on beats 2 and 4 and not on beats 1 or 3",
             required: true,
             skills: ["R04"],
             rule: "onsets",
-            track: "@drums",
+            track: "*",
             drum: "snare",
+            minDrumLines: 2,
             contains: [
               [1, 4],
               [3, 4],
@@ -414,12 +417,12 @@ export default defineLesson({
           },
           {
             id: "three-lines",
-            label: "Three or more drum lines, each with its own name",
+            label: "Three or more different drums, each on its own named line",
             required: false,
             skills: ["R04"],
             rule: "tracks",
             min: 3,
-            roles: ["drums"],
+            separateDrums: true,
           },
           {
             id: "machine",
@@ -431,7 +434,7 @@ export default defineLesson({
           },
         ],
         hints: ladder(
-          "The snare needs its own line, on beats 2 and 4 only. Which drum is missing from the starter?",
+          "Listen for the snare on beats 2 and 4. Can you mute its line and still hear another drum?",
           "Add a `snare:` line with four words, the snare on the second and fourth.",
           "Put `~` on beats 1 and 3 of the snare line so the kick has them to itself.",
         ),

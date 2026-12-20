@@ -1,29 +1,29 @@
 {/* U03.L10 By-Ear Transcription I: prose only, one <Step> per step of lesson.ts. Code lives in lesson.ts. */}
 
 <Step id="S1">
-Tunes by Number handed you a tune's degrees to write in `n`. Today you get only the sound, and your ears do the reading.
+Writing down music you hear is transcription. First find home, the note that feels settled. Listen for the piano over the band. The last note of a phrase can leave you waiting for another line.
 
-<OnPass>They are: this tune starts on home. Knowing home and the first note gives you somewhere to start writing.</OnPass>
+<OnPass>This tune starts on home. Replay it and hum home through the long last note. Hear the difference? Later you’ll write the tune down with just the piano to follow.</OnPass>
 </Step>
 
 <Step id="S2">
-Three steps, every time: find home, find the first note, then follow the line up or down. Start small.
+Find home, then the first note. Trace the rest with your hand, rising or falling as you listen. If the shape is right but the starting note is wrong, compare your line with the target. Does the first note of the target match a different note in your line? Try starting there.
 
 <EarDrill family="fam.mel.dictation" level={2} trials={4} />
 
-<Callout kind="tip">Sing each note back before you tap it. Your voice remembers the line better than your ears do.</Callout>
+<Callout kind="tip">Sing the degrees before you tap. The pad counts home as 1. When you write the line in code, home starts at 0.</Callout>
 
 <OnPass>That is a melody taken down by ear. The longer tunes below work the same way, one note at a time.</OnPass>
 </Step>
 
 <Step id="S3">
-An old spiritual, from its best-known line. Its code is hidden, so your ears and your own code are all you have.
+An old spiritual, one bar at a time. First clap the rhythm. Then hum the notes over your claps.
 
 <Editor exercise="swing-low-by-ear" />
 
-<Callout kind="tip">If it is hard to follow, slow it down, and sing each bar before you write it.</Callout>
+<Callout kind="tip">Inside `< >`, each `[ ]` group takes a bar. A lone `~` there rests for a bar. Compare `[1@2 3@2]` with `[1 ~ 3 ~]`. Both start notes on 1 and 3. Which leaves gaps?</Callout>
 
-<OnPass>Swing Low: 3 and 1, then 3, 1 and two notes below home, the last one held. In `n`: `2 0 | 2 0 -2 | -3`. Singers stretch these notes freely; Oak plays them on plain beats.</OnPass>
+<OnPass>Swing Low falls below home. In C major, `-2` plays A and `-3` plays G. Listen again to `<[2@2 0@2] [2@2 0 -2] [-3@4] ~>` and count the space after the held G.</OnPass>
 </Step>
 
 <Step id="S4">
@@ -35,15 +35,17 @@ Between the two tunes you write down, a short one for your voice.
 </Step>
 
 <Step id="S5">
-Back to the first tune. This time hints go from finding home to the first bar, if you want them.
+Back to the opening tune. Tap each fresh attack, even on the same pitch. In `[1 1 ~ ~]` you hear two starts. In `[1@2 ~ ~]` you hear one.
 
 <Editor exercise="auld-lang-syne-by-ear" />
 
-<OnPass>Auld Lang Syne, without its first note: `0 0 0 2 | 1 0 1 2 | 0 0 2 4 | 5`. The real tune starts with one note before bar 1 and lengthens some notes at the expense of the next; both wait for a later unit.</OnPass>
+<Callout kind="tip">Check one bar at a time. Clap along with your version and then the original. If the starts line up, hum the pitches and stop at the first one that differs. For two bars of four, put each group of four in its own brackets inside `< >`.</Callout>
+
+<OnPass>Oak plays `<[0 0 0 2] [1 0 1 2] [0 0 2 4] [5@4]>`. Auld Lang Syne usually begins one note before bar 1. Here we start on the first full bar.</OnPass>
 </Step>
 
 <Step id="S6">
-You can now write down a tune you have only heard. A phrase often gets an answer: the same shape again, higher or lower, often landing where the music can rest. Your four bars end your song, just before its last chord; there the band plays C and F twice, the chords your phrase was written over, and the song stops on C after it.
+Try singing the first two bars back a little higher. Can you follow the same path from a new starting note? Write what you heard. The band will play C and F twice under your four bars, then end the song on C.
 
 <Make exercise="answer-the-phrase" />
 

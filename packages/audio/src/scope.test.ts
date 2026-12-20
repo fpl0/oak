@@ -28,6 +28,16 @@ describe("spectrum", () => {
     expect(h).toEqual([0, -6, expect.closeTo(-9.51, 2), -12] as never);
     expect(harmonicLevels(spec, rate, 20_000, 2)[1]).toBeNull();
   });
+  test("narrow bin window prevents low-frequency harmonic bleed into adjacent bins", () => {
+    // f0 = 65.4 Hz -> binHz = 23.4375 -> c1 = 2.79 (round = 3 -> [2, 3, 4]), c2 = 5.58 (round = 6 -> [5, 6, 7]).
+    const low = new Float32Array(bins).fill(-120);
+    low[1] = -5; // outside [2, 3, 4] for harmonic 1 (previously included by floor(2.79 - 1) = 1)
+    low[3] = -20;
+    low[4] = -2; // inside [2, 3, 4], outside [5, 6, 7] for harmonic 2 (previously included by floor(5.58 - 1) = 4)
+    low[6] = -30;
+    const h = harmonicLevels(low, rate, 65.4, 2);
+    expect(h).toEqual([-2, -30]);
+  });
   test("log bands carry the loudest bin", () => {
     const bands = spectrumBands(spec, rate, { bands: 10, minHz: 100, maxHz: 10_000 });
     expect(bands).toHaveLength(10);

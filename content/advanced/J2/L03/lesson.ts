@@ -9,15 +9,15 @@
 // no secondary dominants by name. ♯9 and alt are heard once in S3 and never asked for.
 //
 // Evaluated (headless Strudel): `ireal-ext` voices Fm9 A♭3 E♭4 G4 A♭4 C5, B♭13 D3 A♭3 D4 G4 C5, E♭maj9 E♭3 D4
-// F4 G4 C5 (it adds the 13th, C, to a maj9: the same notes as its E♭maj7), Fm7 F3 C4 E♭4 A♭4 C5, B♭7#9 D3 A♭3
+// F4 G4 C5 (it adds the 9th, F, and 13th, C, while omitting the 5th, B♭), Fm7 F3 C4 E♭4 A♭4 C5, B♭7#9 D3 A♭3
 // D♭4 F4 A♭4, B♭7alt D3 A♭3 D♭4 G♭4 B4; the default dictionary voices Fm9 A♭3 E♭4 F4 G4 C5 and B♭13 A♭3 C4 D4
 // G4 B♭4. The hook's long notes: G over Fm9 (the 9th), G over B♭13 (the 13th), C over B♭13 (the 9th), F over
-// E♭maj9 (the 9th), B♭ (the 5th); its short notes are chord tones (A♭, G).
+// E♭maj9 (the 9th), B♭ (the 5th); its short notes are chord tones (E♭, G).
 //
 // The corrections-pass standard (AUTHORING §20.2) on every graded step:
 // - each required check reads what is HEARD: the chords' pitch classes and lowest note at every onset (`pcset`
 //   with the bass), and in the Make the melody's long or on-beat notes against the chord sounding under them
-//   (`tensions-used`), so a 9th touched as a passing eighth, or a silent tune, does not count;
+//   (`solo-on-chart`), so a 9th touched as a passing eighth, or a silent tune, does not count;
 // - each graded step pins a WRONG answer that uses the right function (a ninth chord where the chart asks the
 //   13th; the right names on a silent line; the 9ths only off the beat) and three other right answers.
 // Feedback below rung 4 never names the answer.
@@ -45,21 +45,21 @@ const COLOUR = "<Fm9 Bb13 Eb^9 Eb^9>";
 const constChanges = (changes: string) => `const changes = "${changes}"`;
 
 /** A ballad: one long chord a bar on Rhodes, read from `changes`; `tail` appends to the line. */
-const comp = (dict = '.dict("ireal-ext")', tail = "") =>
-  `chords: chord(changes)${dict}.voicing().s("rhodes").gain(.6)${tail}`;
+const comp = (dict = '.dict("ireal-ext")', tail = "", anchor = "") =>
+  `chords: chord(changes)${dict}${anchor}.voicing().s("rhodes").gain(.6)${tail}`;
 const BASS = 'bass: chord(changes).rootNotes(2).s("upright")';
-const vibes = (line: string, tail = "") => `mel: note("${line}").s("vibes")${tail}`;
+const vibes = (line: string, tail = "", swing = "") => `mel: note("${line}")${swing}.s("vibes")${tail}`;
 
 /**
- * The hook's tune: long notes on the 9ths and the 13th, short ones on chord tones (evaluated: G . . A♭ | G . C . |
+ * The hook's tune: long notes on the 9ths and the 13th, short ones on chord tones (evaluated: G . . E♭ | G . C . |
  * F . . G | B♭).
  */
-const TUNE = "<[g4@3 ab4] [g4@2 c5@2] [f4@3 g4] bb4>";
-const ballad = (changes: string, dict = '.dict("ireal-ext")', line = TUNE) =>
-  code(constChanges(changes), "", RIDE, HATS, comp(dict), BASS, vibes(line));
+const TUNE = "<[g5@3 eb5] [g5@2 c6@2] [f5@3 g5] bb5>";
+const ballad = (changes: string, dict = '.dict("ireal-ext")', anchor = '.anchor("g4")', line = TUNE) =>
+  code(constChanges(changes), "", RIDE, HATS, comp(dict, "", anchor), BASS, vibes(line));
 
 const HOOK = ballad(COLOUR);
-const PLAIN_BALLAD = ballad(PLAIN, "");
+const PLAIN_BALLAD = ballad(PLAIN, "", '.anchor("bb4")');
 
 /** S2: Fm7, then Fm9, in the extended dictionary, over F in the bass. */
 const NINE_ADDED = code(constChanges("<Fm7 Fm9>"), "", comp(), BASS);
@@ -74,7 +74,13 @@ const V_ALT = intoHome("Bb7alt");
  * S4: four plain sevenths, each under one held vibes note (evaluated): G over Fm7 (the 9th), G over B♭7 (the
  * 13th), A♭ over E♭maj7 (a half step above its G: a clash), C over B♭7 (the 9th).
  */
-const HELD = code(constChanges("<Fm7 Bb7 Eb^7 Bb7>"), "", comp(""), BASS, vibes("<g4 g4 ab4 c5>"));
+const HELD = code(
+  constChanges("<Fm7 Bb7 Eb^7 Bb7>"),
+  "",
+  comp("", "", '.anchor("g5")'),
+  BASS,
+  vibes("<g5 g5 ab5 c6>"),
+);
 /** The quiz offers the colours the lesson has named, and the clash. */
 const HELD_OPTIONS = TENSION_OPTIONS.filter((o) => ["chord-tone", "9", "13", "avoid"].includes(o.id));
 
@@ -88,14 +94,23 @@ const CHART_DEFAULT_DICT = chart(COLOUR, "");
 /** A starter as the learner first sees it: the editable markers stripped. */
 const plain = (starter: string) => starter.replace(/[⟪⟫]/g, "");
 
-/** S6: the coloured chart under a vibes tune on chord tones only (A♭ C | A♭ F | G B♭ | E♭). */
-const CHORD_TONES = "<[ab4@3 c5] [ab4@2 f4@2] [g4@3 bb4] eb4>";
-const MAKE_STARTER = code(constChanges(COLOUR), "", comp(), BASS, vibes(CHORD_TONES));
+/** S6: the coloured chart under a vibes tune on chord tones only (C E♭ | D F | G B♭ | E♭). */
+const CHORD_TONES = "<[c5@3 eb5] [d5@2 f5@2] [g5@3 bb5] eb5>";
+const MAKE_STARTER = code(
+  constChanges(COLOUR),
+  "",
+  comp('.dict("ireal-ext")', "", '.anchor("g4")'),
+  BASS,
+  vibes(CHORD_TONES, "", ".swingBy(1/3, 4)"),
+);
 const makeAnswer = (line: string, tail = "", bpm = BPM) =>
-  code(constChanges(COLOUR), "", comp(), BASS, vibes(line, tail)).replace(
-    `setcpm(${BPM}/4)`,
-    `setcpm(${bpm}/4)`,
-  );
+  code(
+    constChanges(COLOUR),
+    "",
+    comp('.dict("ireal-ext")', "", '.anchor("g4")'),
+    BASS,
+    vibes(line, tail, ".swingBy(1/3, 4)"),
+  ).replace(`setcpm(${BPM}/4)`, `setcpm(${bpm}/4)`);
 
 const NONE = { roll: false, staff: false, keyboard: false } as const;
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
@@ -104,7 +119,7 @@ const DRUMS = { band: "band.two-five-one", tracks: ["drums"] } as const;
 
 export default defineLesson({
   id: "J2.L03",
-  version: 4,
+  version: 8,
   title: "Extensions",
   objective: "I can add 9ths, 11ths and 13ths to a chord and know which held notes clash.",
   key: { tonic: "Eb", mode: "major" },
@@ -130,10 +145,12 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "same-chords-more-colour",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen to the tune's long notes in both takes. Notice in which take they sound like part of the chord, and in which they float above it.",
+          "Follow the long vibes notes over the first three chords. In which take does the Rhodes echo more of those notes?",
+        recallCue:
+          "Hum the first held note and keep it through bar 2. Check which chords include your note, even in a lower octave.",
         skills: [{ skill: "J02", w: 1 }],
         hints: null,
         tests: [],
@@ -222,12 +239,12 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Three cards, each a V going home to the same E♭maj9. Listen to the V in the first bar of each card, and pick the one that sounds brightest.",
+          "Each card moves from a different V to the same E♭maj9. In which card does the highest Rhodes note stay at the same pitch across the change?",
         skills: [{ skill: "J02", w: 1 }],
         hints: ladder(
-          "Listen only to the first bar of each card. One V sounds sweet; two sound bent.",
-          "Two of the Vs bend a note above the seventh a half step away from where the scale has it.",
-          "The bright V keeps its colours inside E♭ major: its 9th and 13th are notes of the key.",
+          "Hum the top note of the second chord. It’s the same in all three cards.",
+          "Keep singing that note while you restart the clip. Does it match the top of the first chord?",
+          "The top note you’re listening for is C, the 9th above B♭.",
         ),
         stimulus: { src: "code", code: V_THIRTEEN, bars: 2, showCode: false },
         cue: { context: "none", countInBars: 0, click: false, replays: -1 },
@@ -235,15 +252,15 @@ export default defineLesson({
           ui: "choice",
           layout: "audio-cards",
           options: [
-            { id: "sharp-nine", label: "Card A", audio: V_SHARP_NINE },
-            { id: "thirteen", label: "Card B", audio: V_THIRTEEN },
-            { id: "alt", label: "Card C", audio: V_ALT },
+            { id: "sharp-nine", label: "Card A", audio: V_SHARP_NINE, audioBars: 2 },
+            { id: "thirteen", label: "Card B", audio: V_THIRTEEN, audioBars: 2 },
+            { id: "alt", label: "Card C", audio: V_ALT, audioBars: 2 },
           ],
         },
         correct: { choice: ["thirteen"] },
         feedbackText: {
           "id.wrong":
-            "Listen to the first bar of each card again. One V sounds sweet and open; the other two grind against the key before they resolve.",
+            "Not that card. Hum the top note of the second chord, then replay the card and listen to whether the first chord already starts on that exact same pitch.",
         },
         tests: [
           { name: "card B, the 13th", response: { answer: { choice: ["thirteen"] } }, expect: "pass" },
@@ -282,11 +299,11 @@ export default defineLesson({
           { family: "fam.chd.spell", mode: "review-if-due" },
         ],
         hints: ladder(
-          "Listen to each held note against its chord: a colour sounds sweet, a clash rubs. Then count up from the root to name it.",
+          "Try singing each held note. In one bar the chord has a note just a half step below it. Use the roll to check.",
           "Count up from each chord's root, in the bass, to the held note: a 2nd up an octave is the 9th, a 6th up an octave the 13th.",
           "Bar 1: G over a chord on F is a 2nd above its root. In bar 3, look for a chord note a half step under the held one.",
         ),
-        stimulus: { src: "code", code: HELD, bars: 4, showCode: true },
+        stimulus: { src: "code", code: HELD, bars: 4, showCode: true, showRoll: true },
         cue: { context: "none", countInBars: 0, click: false, replays: -1 },
         answer: {
           ui: "slot-choice",
@@ -421,11 +438,11 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "your-ballad",
-        version: 1,
+        version: 2,
         role: "practice",
         title: "E♭ ballad",
         prompt:
-          "Rewrite the vibes tune, which sits on chord tones only, for your song's ballad. In every four bars, make at least two long or on-beat notes ring on a 9th or a 13th of their chord. Keep the chords and the bass as they are. Also on the checklist: no clash held over its chord. A clash may pass quickly.",
+          "Keep the chords and bass roots for the eight-bar ballad. In each four-bar phrase move between at least two note names and land twice on a 9th or 13th. Use a beat or hold the note for at least a beat. Try passing quickly through any clash.",
         skills: [{ skill: "J02", w: 1 }],
         swing: SWUNG,
         code: { starter: MAKE_STARTER },
@@ -434,13 +451,15 @@ export default defineLesson({
         rubric: [
           {
             id: "colours-ring",
-            label:
-              "In every four bars, at least two long or on-beat notes ring on a 9th or a 13th of their chord",
+            label: "Each four-bar phrase moves and lands on two 9ths or 13ths over the given trio changes",
             required: true,
             skills: ["J02"],
             rule: "custom",
-            fn: "tensions-used",
-            params: { melody: "@melody", harmony: "@chords", tensions: ["9", "13"], min: 8 },
+            fn: "solo-on-chart",
+            params: {
+              part: "ballad",
+              changes: ["Fm9", "Bb13", "Eb^9", "Eb^9", "Fm9", "Bb13", "Eb^9", "Eb^9"],
+            },
           },
           {
             id: "no-clash-held",
@@ -452,9 +471,7 @@ export default defineLesson({
             params: { melody: "@melody", harmony: "@chords", minRatio: 0.85 },
           },
         ],
-        // The Make is heard over 16 bars (a four-bar tune plays four times), so `min: 8` is two in every four bars.
-        // The override serves every rule of the rubric, the suggestion included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{label}: not yet. {detail}." },
         hints: ladder(
           "Put a 9th or a 13th of the chord on a beat, or hold it, so it rings long enough to be heard as a colour.",
           "Over each chord, count up from its root: a 9th is the note a whole step above the root, a 13th the note a 6th above it, in any octave. Put one on a beat and hold it.",
@@ -514,6 +531,23 @@ export default defineLesson({
             response: { code: makeAnswer("<[g4@4] [ab4@2 f4@2] [g4@3 bb4] eb4>") },
             expect: "fail",
             feedback: ["rubric.unmet"],
+          },
+          {
+            name: "all the colours in one half",
+            response: { code: makeAnswer("<g4 g4 f4 f4 ab4 ab4 g4 eb4>") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "a single C under different chord names",
+            response: { code: makeAnswer("c5") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "a sparse phrase with a bar of silence",
+            response: { code: makeAnswer("<g4 c5 ~ eb5>") },
+            expect: "pass",
           },
         ],
       },

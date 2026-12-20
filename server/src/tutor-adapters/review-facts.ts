@@ -25,6 +25,7 @@ import {
   type SongMelodyNote,
   swingView,
 } from "@oak/grader";
+import { atEditorTempo, METERS } from "@oak/theory";
 import type { Repos } from "../db/repos/index.ts";
 import type { GraderHosts } from "../deps.ts";
 import type { ReviewFacts } from "../tutor/domain.ts";
@@ -51,6 +52,8 @@ export type ReviewFactsPort = (
   opts: {
     key: KeySpec | null;
     meter: MeterId | null;
+    /** The named save's pulse for code with no tempo statement. */
+    defaultBpm?: number | null;
     /** Wave 5: a transcription's checks (X2's bass → changes → melody, a ladder song's phrases or stages). */
     checks?: readonly CheckLike[] | null;
     /** Wave 5: the piece declares a pickup (bar numbers count from the first full bar, c4). */
@@ -64,11 +67,13 @@ export type ReviewFactsPort = (
  * Wave 7 (AC1): two versions of one tune compared (`compareIdioms`), each evaluated as the review evaluates a piece;
  * and a song's melody from its answer key (JC3's model head, JC4's standard), evaluated on the learner host.
  */
+type VersionMusic = { key: KeySpec | null; meter: MeterId | null; bpm?: number | null };
 export interface ReviewW7Port {
   compare(
     a: string,
     b: string,
-    opts: { key: KeySpec | null; meter: MeterId | null },
+    opts: VersionMusic,
+    other?: VersionMusic,
   ): Promise<{
     sameTune: boolean;
     axes: string[];
@@ -86,6 +91,7 @@ async function evaluateOnePass(
   code: string,
   key: KeySpec | null,
   meter: MeterId,
+  defaultBpm?: number | null,
 ): Promise<{ r: EvalResult & { ok: true }; n: Normalized; ctx: { meter: MeterId; key?: KeySpec } } | null> {
   const lint = {
     profile: "studio" as const,
@@ -95,26 +101,27 @@ async function evaluateOnePass(
     key,
   };
   const ctx = { meter, ...(key === null ? {} : { key }) };
-  let r = await graders.learner().analyze(code, { mode: "capstone", bars: MAX_BARS, lint });
+  let r = await graders.learner().analyze(code, { mode: "capstone", bars: MAX_BARS, lint, meter });
   if (!r.ok) return null;
   // One pass of the piece (the capstone mode's length rule, contracts §6.4): a looping 8-bar song is 8 bars.
   const len = capstoneLength(code, normalize(r, ctx).all, r.cps);
   if (len.queriedBars < MAX_BARS) {
-    r = await graders.learner().analyze(code, { mode: "capstone", bars: len.queriedBars, lint });
+    r = await graders.learner().analyze(code, { mode: "capstone", bars: len.queriedBars, lint, meter });
     if (!r.ok) return null;
   }
+  r = atEditorTempo(r, meter, defaultBpm);
   return { r, n: normalize(r, ctx), ctx };
 }
 
 export function reviewW7Port(graders: GraderHosts, repos: Repos): ReviewW7Port {
   const melodies = new Map<string, Promise<SongMelodyNote[]>>();
   return {
-    async compare(a, b, opts) {
+    async compare(a, b, opts, other = opts) {
       const meter: MeterId = opts.meter ?? "4/4";
       try {
         const [ea, eb] = await Promise.all([
-          evaluateOnePass(graders, repos, a, opts.key, meter),
-          evaluateOnePass(graders, repos, b, opts.key, meter),
+          evaluateOnePass(graders, repos, a, opts.key, meter, opts.bpm),
+          evaluateOnePass(graders, repos, b, other.key, other.meter ?? "4/4", other.bpm),
         ]);
         return ea && eb ? compareVersions(ea.n, eb.n, meter) : null;
       } catch {
@@ -137,7 +144,7 @@ export function reviewFactsPort(graders: GraderHosts, repos: Repos): ReviewFacts
   return async (code, opts) => {
     const meter: MeterId = opts.meter ?? "4/4";
     try {
-      const ev = await evaluateOnePass(graders, repos, code, opts.key, meter);
+      const ev = await evaluateOnePass(graders, repos, code, opts.key, meter, opts.defaultBpm);
       if (ev === null) return null;
       const { r, n, ctx } = ev;
       const view = harmonyView(n, ctx);
@@ -165,7 +172,7 @@ export function reviewFactsPort(graders: GraderHosts, repos: Repos): ReviewFacts
         safe(() => detectDevices(n, { ...ctx, bars, code }) as unknown as DeviceLike[]);
       const rhythm = safe(() => rhythmView(n, { ...ctx, bars, code }));
       const durationSec = (analysis as { durationSec?: number }).durationSec ?? null;
-      const unitsPerBar = Number(meter.split("/")[0]) || 4;
+      const { unitsPerBar } = METERS[meter];
       const notes = n.all
         .filter((e) => e.midi !== null && e.drum === undefined)
         .map((e) => {

@@ -70,14 +70,14 @@ const MAKE_STARTER = MAKE_WITH("[0 ~ 2 ~]", "[5 ~ 3 ~]", "[0 ~ 4 ~]", "[7 ~ 5 ~]
 const MAKE_BEYOND = `${TEMPO}${chords("<[[0,2,4] [0,2,4]] [[3,5,7] [3,5,7]]>")}\n${mel("<[0 [1 2] 4 ~] [5 [6 5] 3 ~] [4 [3 2] 0 ~] [5 [4 3] 7@2]>")}.room(.3)`;
 
 /** The Band's drums and bass (C, then F, a bar each); the chords are the learner's code. */
-const BAND = { band: "band.two-chord-vamp", tracks: ["drums", "bass"] } as const;
+const BAND = { band: "band.two-chord-vamp", tracks: ["drums", "bass"], feel: "straight" } as const;
 const NONE = { roll: false, staff: false, keyboard: false } as const;
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
 const STAFF = { roll: false, staff: "treble", keyboard: false } as const;
 
 export default defineLesson({
   id: "U07.L04",
-  version: 4,
+  version: 5,
   title: "Passing & Neighbour Tones",
   objective:
     "I can decorate a tune with notes outside the chord that move by step: passing tones between chord tones, neighbour tones around one.",
@@ -130,17 +130,18 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Over the C chord the tune goes from home, C, up to degree 3 (E), with one note between them. Read `n` and predict which note fills the gap, then pick it below.",
+          "Over the C chord, the opening C on beat 1 moves up to E on beat 3. Which note do you expect to step through on beat 2?",
         skills: [{ skill: "M04", w: 1 }],
         hints: null,
         tests: [],
         code: code(chords("[0,2,4]"), mel("0 1 2 ~")),
+        showCode: false,
         bars: 1,
         mode: "choose",
         choices: [
-          { id: "d", label: "Degree 2 (D): a step above C and a step below E" },
-          { id: "f", label: "Degree 4 (F): a step above E" },
-          { id: "b", label: "Degree 7 (B): a step below C" },
+          { id: "d", label: "Degree 2 (D), just above C" },
+          { id: "f", label: "Degree 4 (F), just above E" },
+          { id: "b", label: "Degree 7 (B), just below C" },
         ],
         correct: ["d"],
       },
@@ -302,6 +303,7 @@ export default defineLesson({
     {
       id: "S5",
       kind: "ear",
+      earTrials: 6,
       title: "Through or around",
       minutes: 1.25,
       graded: true,
@@ -312,15 +314,17 @@ export default defineLesson({
         version: 1,
         role: "check",
         prompt:
-          "Listen to a one-bar tune over two chords. One note, marked on the staff, is not in its chord. Pick passing tone if the tune steps through it and keeps going the same way, or neighbour tone if it steps off a note and comes back to it.",
+          "Listen to a one-bar tune over two chords. One melody note is not in its chord. Pick passing tone if the tune steps through it and keeps going the same way, or neighbour tone if it steps off a note and comes back to it.",
         skills: [{ skill: "M04", w: 1 }],
         hints: [
-          { text: "Follow the tune into the marked note and out of it. Does it keep going the same way?" },
+          {
+            text: "Follow the tune into the note outside the chord and out of it. Does it keep going the same way?",
+          },
           {
             text: "A passing tone goes on in the direction it came: up, up. A neighbour tone turns round and goes back to the note before it.",
           },
           {
-            text: "Hear it again, slower, and hum the note before the marked one and the note after it: are they the same?",
+            text: "Hear it again, slower, and hum the note before the non-chord tone and the note after it: are they the same?",
             replay: { rate: 0.75 },
           },
           "auto",

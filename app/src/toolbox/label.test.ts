@@ -54,4 +54,12 @@ describe("templates on the Toolbox", () => {
     const pop = rows.find((t) => t.id === "tb.template.four-chord-pop");
     expect(pop && shownToolMeaning(pop)).toContain("I–V–vi–IV");
   });
+
+  test("recipe templates display a human-friendly template name rather than raw code", () => {
+    const synthbass = toolbox.find((t) => t.id === "tb.template.synthbass");
+    expect(synthbass).toBeDefined();
+    if (synthbass) {
+      expect(shownToolLabel(synthbass)).toEqual({ text: "Synth bass recipe", mono: false });
+    }
+  });
 });

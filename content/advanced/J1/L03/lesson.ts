@@ -38,19 +38,19 @@ const HATS = 'hats: s("~ hh ~ hh").bank("jazzkit")';
 /** The trio of J1.L01 in C: a bass in two (root and 5th), Rhodes comping on the Charleston, a vibes line. */
 const BASS_C = 'bass: note("<[d2 a1] [g1 d2] [c2 g1] [c2 e2]>").s("upright")';
 const COMP_C =
-  'chords: chord("<Dm7 G7 C^7 C^7>").dict("lefthand").voicing().struct("x ~ ~ x ~ ~ ~ ~").swingBy(1/3, 4).s("rhodes").gain(.6)';
-/** F A C | D F | E G B G | E: every note on a beat is in its chord (evaluated in J1.L01). */
+  'chords: chord("<Dm7 G7 C^7 C^7>").dict("lefthand").anchor("f4").mode("below").voicing().struct("x ~ ~ x ~ ~ ~ ~").swingBy(1/3, 4).s("rhodes").gain(.6)';
+/** F A C | D F | E G B G | E: swung off-beat eighths, every beat note in its chord (evaluated in J1.L01). */
 const VIBES_C =
-  'mel: n("<[3 ~ 5 0] [1 ~ 3 ~] [2 4 6 4] [2 ~ ~ ~]>").scale("C4:major").swingBy(1/3, 4).s("vibes")';
+  'mel: n("<[3 [~ 5] 0 ~] [1 [~ 3] ~ ~] [2 [4 6] 4 ~] [2 ~ ~ ~]>").scale("C5:major").swingBy(1/3, 4).s("vibes")';
 const TRIO_C = code(RIDE, HATS, BASS_C, COMP_C, VIBES_C);
 /** The vibes line a 4th higher, in note names (the lesson's key is C): B♭ D F | G B♭ | A C E C | A. */
-const VIBES_F = "<[bb4 ~ d5 f4] [g4 ~ bb4 ~] [a4 c5 e5 c5] [a4 ~ ~ ~]>";
+const VIBES_F = "<[bb4 [~ d5] f4 ~] [g4 [~ bb4] ~ ~] [a4 [c5 e5] c5 ~] [a4 ~ ~ ~]>";
 /** The same trio in F: the vibes a 4th higher, the bass a 5th lower (evaluated: B♭ D F | G B♭ | A C E C | A, chord tones on the beats). */
 const TRIO_F = code(
   RIDE,
   HATS,
   'bass: note("<[g1 d2] [c2 g1] [f1 c2] [f1 a1]>").s("upright")',
-  'chords: chord("<Gm7 C7 F^7 F^7>").dict("lefthand").voicing().struct("x ~ ~ x ~ ~ ~ ~").swingBy(1/3, 4).s("rhodes").gain(.6)',
+  'chords: chord("<Gm7 C7 F^7 F^7>").dict("lefthand").anchor("f4").mode("below").voicing().struct("x ~ ~ x ~ ~ ~ ~").swingBy(1/3, 4).s("rhodes").gain(.6)',
   `mel: note("${VIBES_F}").swingBy(1/3, 4).s("vibes")`,
 );
 
@@ -70,11 +70,11 @@ const MOVE_SOLUTION = moved("Gm7 C7 F^7 F^7");
 /** A starter as the learner first sees it: the editable markers stripped. */
 const plain = (starter: string) => starter.replace(/[⟪⟫]/g, "");
 
-/** S7: the Band plays the drums; the learner's trio starts on a loop that never makes the gesture. */
+/** S7: hear a possible home and leave three bars for the learner. The Band plays drums. */
 const makeTrio = (bars: string, ...more: string[]) => code(changesConst(bars), "", BASS, comp(), ...more);
-const MAKE_STARTER = makeTrio("C^7 Am7 F^7 G7");
+const MAKE_STARTER = makeTrio("C^7 ~ ~ ~");
 /** The vibes line of S1 over eight bars: in C for the first four, a 4th higher in F for the next. */
-const VIBES_TWO_KEYS = `mel: note("<[f4 ~ a4 c4] [d4 ~ f4 ~] [e4 g4 b4 g4] [e4 ~ ~ ~] ${VIBES_F.slice(1, -1)}>").swingBy(1/3, 4).s("vibes")`;
+const VIBES_TWO_KEYS = `mel: note("<[f4 [~ a4] c4 ~] [d4 [~ f4] ~ ~] [e4 [g4 b4] g4 ~] [e4 ~ ~ ~] ${VIBES_F.slice(1, -1)}>").swingBy(1/3, 4).s("vibes")`;
 
 /**
  * The Make's one required rule: a minor seventh, then the dominant seventh a 4th above it, then the chord a 5th
@@ -84,12 +84,12 @@ const VIBES_TWO_KEYS = `mel: note("<[f4 ~ a4 c4] [d4 ~ f4 ~] [e4 g4 b4 g4] [e4 ~
  */
 const TWO_FIVE_ONE: RubricRule = {
   id: "two-five-one",
-  label: "A ii–V–I: a minor seventh, the dominant a 4th above it, then home",
+  label: "A major ii–V–I with bass and chords in each half of the solo",
   required: true,
   skills: ["J04"],
   rule: "custom",
   fn: "ii-v-chain",
-  params: { harmony: "chords", minKeys: 1, minPairs: 1, resolved: 0.5 },
+  params: { harmony: "chords", minKeys: 1, majorSolo: true },
 };
 /** A suggestion: the second key of the brief, a second ii–V–I aimed at another home. */
 const TWO_KEYS: RubricRule = {
@@ -99,7 +99,7 @@ const TWO_KEYS: RubricRule = {
   skills: ["J04"],
   rule: "custom",
   fn: "ii-v-chain",
-  params: { harmony: "chords", minKeys: 2, minPairs: 2, resolved: 0.5 },
+  params: { harmony: "chords", minKeys: 2, majorSolo: true },
 };
 
 const NONE = { roll: false, staff: false, keyboard: false } as const;
@@ -109,7 +109,7 @@ const DRUMS = { band: "band.two-five-one", tracks: ["drums"] } as const;
 
 export default defineLesson({
   id: "J1.L03",
-  version: 4,
+  version: 7,
   title: "The Major ii–V–I",
   objective: "I can hear a ii–V–I as one gesture and write one in a major key.",
   key: C_MAJOR,
@@ -132,22 +132,23 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "three-chords-one-pull",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen for the bar where each take comes to rest. Then notice how the two bars before it feel: settled, or on their way somewhere.",
+          "Raise a finger when the chords settle. Keep it up until the next change. Do both versions settle in the same bar? Sing the first bass note of each bar to check.",
+        recallCue: "Hum the last part of the bass line in each key. Tap the beat where you first hear home.",
         skills: [{ skill: "J04", w: 1 }],
         hints: null,
         tests: [],
         items: [
           {
             code: TRIO_C,
-            caption: "The trio in C.",
+            caption: "The quartet in C.",
             bars: 4,
           },
           {
             code: TRIO_F,
-            caption: "The same four bars, with F as home.",
+            caption: "The same phrase in F.",
             bars: 4,
           },
         ],
@@ -165,7 +166,7 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "The trio plays Dm7 for a bar, then G7. Hum where the next chord should go, then pick the chord your ear expects. Run it to check.",
+          "Read the chord symbol after Dm7 and G7. Which kind of seventh chord does the quartet settle onto in bar 3?",
         skills: [{ skill: "J04", w: 1 }],
         hints: null,
         tests: [],
@@ -173,9 +174,9 @@ export default defineLesson({
         bars: 4,
         mode: "choose",
         choices: [
-          { id: "cmaj7", label: "Cmaj7: home" },
-          { id: "am7", label: "Am7" },
-          { id: "fmaj7", label: "Fmaj7" },
+          { id: "cmaj7", label: "Cmaj7" },
+          { id: "cm7", label: "Cm7" },
+          { id: "c7", label: "C7" },
         ],
         correct: ["cmaj7"],
       },
@@ -193,7 +194,7 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Run the trio and answer two questions. First, read the numerals the chord band shows for bars 1 to 3, in C major. Second, count the half steps the bass falls from its first note in bar 1 to its first note in bar 2.",
+          "Run the quartet and answer two questions. First, read the numerals the chord band shows for bars 1 to 3, in C major. Second, count the half steps the bass falls from its first note in bar 1 to its first note in bar 2.",
         skills: [{ skill: "J04", w: 1 }],
         feedbackText: {
           "investigate.wrong":
@@ -426,25 +427,23 @@ export default defineLesson({
     {
       id: "S7",
       kind: "make",
-      title: "Land it twice",
+      title: "Choose your landing",
       minutes: 2.75,
       ui: { panels: ROLL, rollLabels: "none", band: DRUMS, initialPanels: ["chords"] },
       exercise: {
         kind: "code-make",
         id: "land-it-twice",
-        version: 1,
+        version: 2,
         role: "practice",
-        title: "Two landings",
+        title: "A major landing",
         prompt:
-          "Rewrite `changes` as the eight bars of your song's solo section. Required: at least one ii–V–I, a minor seventh, then the dominant seventh a 4th above it, then home. Also on the checklist: a second ii–V–I into another key (F is close). For more, a sixth chord as home, or a vibes line to solo over your chords.",
+          "Choose a major home and write a ii–V–I in `changes`. Let the bass and chords play in both halves of the eight-bar solo. You can loop four bars twice, land across the loop, or try a second key in bars 5–8.",
         skills: [{ skill: "J04", w: 1 }],
         swing: SWUNG,
         code: { starter: MAKE_STARTER },
-        bars: [4, 16],
+        bars: [8, 8],
         saveAs: "sketch",
         rubric: [TWO_FIVE_ONE, TWO_KEYS],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
         hints: ladder(
           "Start with the gesture into C: three chords, each in its own bar or longer.",
           "A minor seventh on degree 2, a dominant seventh on 5, then home as a major seventh, each in its own bar or longer.",
@@ -463,6 +462,30 @@ export default defineLesson({
             expect: "pass",
           },
           {
+            name: "a good minor ii–V–i, but no major landing",
+            response: { code: makeTrio("Dm7b5 G7 Cm7 Cm7") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "a dominant on the right root still leans forward",
+            response: { code: makeTrio("Dm7 G7 C7 C7") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the bass is silent under the rootless piano",
+            response: { code: makeTrio("Dm7 G7 C^7 C^7").replace("bass:", "_bass:") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the trio drops out after the third bar",
+            response: { code: makeTrio("Dm7 G7 C^7 ~ ~ ~ ~ ~") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
             name: "into C, then into F",
             response: { code: makeTrio("Dm7 G7 C^7 C^7 Gm7 C7 F^7 F^7") },
             expect: "pass",
@@ -479,7 +502,7 @@ export default defineLesson({
           },
           {
             name: "two bars each for ii and V, then into B♭",
-            response: { code: makeTrio("Dm7 Dm7 G7 G7 C^7 C^7 Cm7 F7 Bb^7 Bb^7") },
+            response: { code: makeTrio("Dm7 Dm7 G7 G7 C^7 Cm7 F7 Bb^7") },
             expect: "pass",
           },
           {

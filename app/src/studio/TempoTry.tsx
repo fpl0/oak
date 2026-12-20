@@ -19,7 +19,7 @@ import {
 } from "./tempo-try.ts";
 import { BackToBack } from "./variation/BackToBack.tsx";
 
-export function TempoTry({ liveCode, meter, applyCode }: EditorSlotProps) {
+export function TempoTry({ liveCode, meter, applyCode, livePreview }: EditorSlotProps) {
   const [open, setOpen] = useState(false);
   // Each opening gets a new shuffle and forgets the last pick.
   const [round, setRound] = useState(0);
@@ -48,6 +48,7 @@ export function TempoTry({ liveCode, meter, applyCode }: EditorSlotProps) {
             key={round}
             code={liveCode}
             meter={meter}
+            livePreview={livePreview}
             onUse={(code) => {
               applyCode(code);
               setOpen(false);
@@ -63,31 +64,37 @@ export function TempoTry({ liveCode, meter, applyCode }: EditorSlotProps) {
 function TempoTryBody({
   code,
   meter,
+  livePreview,
   onUse,
   onClose,
 }: {
   code: string;
   meter: EditorSlotProps["meter"];
+  livePreview: EditorSlotProps["livePreview"];
   onUse(code: string): void;
   onClose(): void;
 }) {
   // The code and the order are fixed when the tempo try opens: an edit meanwhile does not reshuffle it.
-  const [snapshot] = useState(() => ({ code, order: shuffledOffsets(Math.random) }));
-  const options: TempoOption[] = tempoTryOptions(snapshot.code, meter, snapshot.order);
+  const [snapshot] = useState(() => ({ code, order: shuffledOffsets(Math.random), source: livePreview?.() }));
+  const source = snapshot.source?.kind === "ready" ? snapshot.source : null;
+  const bpm = source?.draft.lessonCtx.defaultBpm;
+  const options: TempoOption[] = tempoTryOptions(snapshot.code, meter, snapshot.order, bpm);
   const [picked, setPicked] = useState<TempoOption | null>(null);
   if (snapshot.code.trim() === "")
     return <p className="text-sm text-text-2">{TEMPO_TRY_WORDS.nothingToPlay}</p>;
+  if (options.length < 2) return <p className="text-sm text-text-2">{TEMPO_TRY_WORDS.outside}</p>;
   const items = options.map((o) => ({
     id: o.name,
     label: TEMPO_TRY_WORDS.option(o.name),
     code: o.code,
     bars: TEMPO_TRY_BARS,
     meter,
+    ...(source && { context: source.draft, fromBar: source.fromBar }),
   }));
   return (
     <div className="flex flex-col gap-3" data-testid="tempo-try-panel">
-      <p className="text-sm text-text-2">{TEMPO_TRY_WORDS.intro}</p>
-      <BackToBack items={items} playLabel={TEMPO_TRY_WORDS.play} />
+      <p className="text-sm text-text-2">{TEMPO_TRY_WORDS.intro(options.length)}</p>
+      <BackToBack items={items} playLabel={TEMPO_TRY_WORDS.play(options.length)} />
       {picked === null ? (
         <div className="flex flex-wrap gap-2">
           {options.map((o) => (
@@ -107,7 +114,7 @@ function TempoTryBody({
           <p className="font-medium" role="status">
             {TEMPO_TRY_WORDS.reveal(picked.name, picked.bpm)}
           </p>
-          <p className="text-sm text-text-2">{TEMPO_TRY_WORDS.yours(bpmOfCode(snapshot.code, meter))}</p>
+          <p className="text-sm text-text-2">{TEMPO_TRY_WORDS.yours(bpmOfCode(snapshot.code, meter, bpm))}</p>
           <div className="flex flex-wrap gap-2">
             <Button
               size="sm"

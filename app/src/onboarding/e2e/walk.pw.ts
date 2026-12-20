@@ -164,7 +164,7 @@ test("with a microphone, keyboard only: every result can be tried again, and onl
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("take-stop")).toBeVisible({ timeout: 10_000 });
   await expect(result).toHaveAttribute("data-passed", "1", { timeout: 25_000 });
-  await expect(page.getByText("That note is 1: home.")).toBeVisible();
+  await expect(page.getByText("You heard C, the home note.")).toBeVisible();
   // The pass did not move on: Continue has the focus, Try again is beside it, and nothing was cut short. The take
   // that counted is not called practice (the line read "this try does not change your result" under it).
   await expectStep(page, "first-sing");
@@ -183,7 +183,9 @@ test("with a microphone, keyboard only: every result can be tried again, and onl
   await expect(page.getByTestId("first-sing-takes").locator("li")).toHaveCount(3, { timeout: 25_000 });
   await expect(page.getByTestId("first-sing-takes").locator("li").nth(2)).toContainText("Try 3 · practice");
   await expect(page.getByTestId("first-sing-takes").locator("li").nth(2)).toContainText("on the note");
-  await expect(page.getByTestId("result-line")).toHaveText("Practice: this try does not change your result.");
+  await expect(page.getByTestId("result-line")).toHaveText(
+    "Try again for practice. Your recorded result stays the same.",
+  );
   await expect(page.getByTestId("first-sing-takes").locator("li").nth(0)).toContainText("no steady note");
   await expect(partContinue(page)).toBeFocused();
   // Only the first passing take was saved.

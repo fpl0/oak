@@ -38,7 +38,8 @@ import { singTargets } from "./keyed.ts";
 function memberName(root: string, quality: ChordQuality, rootMidi: number, semis: number): string {
   const idx = CHORD_TONES[quality].semis.findIndex((s) => mod(s, 12) === mod(semis, 12));
   const names = spellChord(root, quality);
-  const pc = idx >= 0 ? (names[idx] as string) : spellMidi(rootMidi + semis, null).pc;
+  const pc =
+    idx >= 0 ? (names[idx] as string) : spellMidi(rootMidi + semis, { tonic: root, mode: "major" }).pc;
   return spellAs(rootMidi + semis, pc).name;
 }
 const noteList = (root: string, quality: ChordQuality, rootMidi: number, semis: readonly number[]): string =>
@@ -49,12 +50,18 @@ interface Comp {
   upper: number[];
   rootPc: number;
   quality: ChordQuality;
+  bass?: number;
 }
 /** A two-track comping piece: the chords (spelled from their own roots) and a bass root, one chord a bar. */
 function compPiece(ctx: GenCtx, key: KeySpec, chords: readonly Comp[]) {
   const names = (c: Comp) =>
     spellVoiced(
-      { midis: [above(c.rootPc, 36), ...c.upper], rootPc: c.rootPc, quality: c.quality, inversion: 0 },
+      {
+        midis: [c.bass ?? above(c.rootPc, 36), ...c.upper],
+        rootPc: c.rootPc,
+        quality: c.quality,
+        inversion: 0,
+      },
       key,
     );
   const items: Node[] = chords.map((c) => seq([chordOf(names(c).slice(1))]));
@@ -132,9 +139,11 @@ export const jazzGuide: Generator = {
         start === 0 ? 1 : 0,
         lineA[0] as number,
       );
-      const voicings = [0, 1].map((i) => [lineA[i] as number, lineB[i] as number].sort((a, b) => a - b));
-      const moving = lineA[0] !== lineA[1] ? lineA : lineB;
-      const top = (voicings[0] as number[])[1] === moving[0];
+      // Keep the chosen starting voice below its partner throughout. Taking
+      // the closest octave of both always put the 7th of ii below its 3rd.
+      const raise = (lineB[0] as number) < (lineA[0] as number) ? 12 : 0;
+      const voicings = [0, 1].map((i) => [lineA[i] as number, (lineB[i] as number) + raise]);
+      const top = lineB[0] !== lineB[1];
       const piece = compPiece(
         ctx,
         key,
@@ -171,16 +180,18 @@ export const jazzGuide: Generator = {
       })),
     );
     const barSec = 1 / piece.cps;
+    const chords = prog.map((c) => chordDisplay(rnRoot(c, key), c.quality));
+    const keyLabel = `${key.tonic.replace("#", "♯").replace(/(?<=[A-G])b/, "♭")} ${key.mode}`;
     return trialOf(piece, {}, cueOf(ctx, { countInBars: 1 }), {
       mode: "sing",
       key,
-      singMode: "pitch",
+      singMode: "guide-tones",
       singTargets: singTargets(ctx, line, barSec, 0),
       responseAt: 0,
       line,
       startsOn: start === 0 ? "3rd" : "7th",
-      chords: prog.map((c) => chordDisplay(rnRoot(c, key), c.quality)),
-      prompt: `Sing the guide-tone line from the ${start === 0 ? "3rd" : "7th"} of the first chord, one note a bar.`,
+      chords,
+      prompt: `In ${keyLabel} (${chords.join(" → ")}): sing the guide-tone line from the ${start === 0 ? "3rd" : "7th"} of the first chord, one note a bar.`,
     });
   },
 };
@@ -197,10 +208,41 @@ const ROOTLESS: Readonly<Record<"maj7" | "7" | "m7", { A: number[]; B: number[] 
 };
 const SEVENTHS = ["maj7", "7", "m7"] as const;
 
+const prettyNotes = (s: string): string => s.replace(/#/g, "♯").replace(/(?<=[A-G])b/g, "♭");
+
+const JAZZ_SYMBOL_ITEMS: readonly {
+  chart: string;
+  code: string;
+  distractors: readonly [string, string, string];
+}[] = [
+  { chart: "∆7", code: "^7", distractors: ["7", "m7", "m^7"] },
+  { chart: "–7", code: "m7", distractors: ["^7", "7", "m7b5"] },
+  { chart: "ø7", code: "m7b5", distractors: ["m7", "o7", "7"] },
+  { chart: "°7", code: "o7", distractors: ["m7b5", "m7", "7"] },
+  { chart: "–(∆7)", code: "m^7", distractors: ["m7", "^7", "m6"] },
+  { chart: "–6", code: "m6", distractors: ["6", "m7", "m7b5"] },
+];
+const SYMBOL_ROOTS = ["C", "D", "Eb", "E", "F", "G", "Ab", "A", "Bb"] as const;
+
 export const jazzVoicing: Generator = {
   name: "jazz-voicing",
   generate(ctx) {
     const key = pickKey(ctx, "major");
+    if (ctx.category === "jazz-symbols") {
+      const root = ctx.rng.pick(SYMBOL_ROOTS);
+      const item = ctx.rng.pick(JAZZ_SYMBOL_ITEMS);
+      const shownChart = `${prettyNotes(root)}${item.chart}`;
+      const correct = `${root}${item.code}`;
+      const options = ctx.rng.shuffle([correct, ...item.distractors.map((d) => `${root}${d}`)]);
+      return silentTrial({ choice: [correct] }, cueOf(ctx, { replays: -1 }), {
+        mode: "choice",
+        key,
+        chord: shownChart,
+        options,
+        optionLabels: Object.fromEntries(options.map((o) => [o, o])),
+        prompt: `Which code spelling matches the jazz chart symbol ${shownChart}?`,
+      });
+    }
     const deg = ctx.rng.pick([
       { d: "2", q: "m7" },
       { d: "5", q: "7" },
@@ -239,7 +281,7 @@ export const jazzVoicing: Generator = {
         v.map((s, i) => (i === v.length - 1 - fromTop ? s - 12 : s)).sort((a, b) => a - b);
       correct = list(drop(closeV, 1));
       wrong = [list(closeV), list(drop(closeV, 2)), list(drop(closeV, 0))];
-      prompt = `Close position ${list(closeV)}: which is its drop-2 voicing?`;
+      prompt = `Close position ${prettyNotes(list(closeV))}: which is its drop-2 voicing?`;
     } else {
       correct = list(SHELL[q]);
       const other = q === "maj7" ? "7" : q === "7" ? "maj7" : "7";
@@ -256,6 +298,7 @@ export const jazzVoicing: Generator = {
       key,
       chord: name,
       options,
+      optionLabels: Object.fromEntries(options.map((o) => [o, prettyNotes(o)])),
       prompt,
     });
   },
@@ -335,7 +378,7 @@ export const jazzExtension: Generator = {
       rootPc: target.rootPc,
       targetBar,
       midis: [above(target.rootPc, 36), ...target.upper],
-      prompt: `An I–ii–V–I. Which chord is ${ORDINAL[targetBar]}?`,
+      prompt: `A I–ii–V–I. Which chord is ${ORDINAL[targetBar]}?`,
     });
   },
 };
@@ -357,11 +400,14 @@ const MAJOR_SCALES: readonly ChordScaleId[] = [
   "altered",
 ];
 
+const DIM_DISTRACTORS: readonly ChordScaleId[] = ["locrian", "locrian-nat2", "altered"];
+
 /**
  * One chord-scale question: the first choice `chordScales` (@oak/theory) gives for the chord in its key is the
  * answer; the distractors are scales of the same third that are NOT among its alternatives (so Lydian is never a
- * wrong answer over the I, nor Ionian over IVmaj7), one of them with the other third. Named "a common first
- * choice", never "the right scale" (wave7.md §10 item 20).
+ * wrong answer over the I, nor Ionian over IVmaj7), one of them with the other third. Diminished answers always
+ * test the other diminished scale (`whole-half` vs `half-whole`) alongside a diminished/altered near-miss. Named
+ * "a common first choice", never "the right scale" (wave7.md §10 item 20).
  */
 function scaleQuestion(
   ctx: GenCtx,
@@ -372,10 +418,17 @@ function scaleQuestion(
 ): TrialBody {
   const fits = chordScales(chord, { key, ...(next ? { next } : {}) });
   const answer = fits[0] as ChordScaleId;
-  const minor = MINOR_SCALES.includes(answer);
-  const same = (minor ? MINOR_SCALES : MAJOR_SCALES).filter((x) => !fits.includes(x));
-  const other = (minor ? MAJOR_SCALES : MINOR_SCALES).filter((x) => !fits.includes(x));
-  const picks = [ctx.rng.pick(same), ctx.rng.pick(other)];
+  let picks: ChordScaleId[];
+  if (answer === "whole-half" || answer === "half-whole") {
+    const twin: ChordScaleId = answer === "whole-half" ? "half-whole" : "whole-half";
+    const others = DIM_DISTRACTORS.filter((x) => !fits.includes(x));
+    picks = [twin, ctx.rng.pick(others)];
+  } else {
+    const minor = MINOR_SCALES.includes(answer);
+    const same = (minor ? MINOR_SCALES : MAJOR_SCALES).filter((x) => !fits.includes(x));
+    const other = (minor ? MAJOR_SCALES : MINOR_SCALES).filter((x) => !fits.includes(x));
+    picks = [ctx.rng.pick(same), ctx.rng.pick(other)];
+  }
   const options = ctx.rng.shuffle([answer, ...picks]);
   return silentTrial({ choice: [answer] }, cueOf(ctx, { replays: -1 }), {
     mode: "choice",
@@ -458,6 +511,7 @@ export const jazzChordScale: Generator = {
         key,
         textKind: "pc",
         options,
+        optionLabels: Object.fromEntries(options.map((o) => [o, prettyNotes(o)])),
         scale,
         chord: code,
         prompt: `In ${keyName(key)}, over ${shown(c, key)} (${scaleLabel(scale)}, the key's own notes), which note clashes when it is held: a half step above a chord tone?`,
@@ -489,29 +543,28 @@ export const CADENCES: Readonly<Record<Cadence, RnChord[]>> = {
   "bII7-I": [rn("1", "maj7"), rn("2", "m7"), rn("b2", "7"), rn("1", "maj7")],
   backdoor: [rn("1", "maj7"), rn("4", "m7"), rn("b7", "7"), rn("1", "maj7")],
 };
-/** Close voicings of 7th chords with the bass root, upper voices around middle C. */
+/** Fix the keyboard register across both hearings of a substitution so
+ * the shared guide tones stay put. Count the bass from home in [G1, F♯2],
+ * wrapping upper roots (VI, ♭VII) below home so upright roots stay in
+ * [E1, C♯3] (≥ P5 below upper voices) while preserving ♭II→I (−1), ♭VII→I (+2)
+ * and V→I (−7) bass motion. */
+export function substitutionVoicing(tonic: number, rootPc: number, quality: ChordQuality): number[] {
+  const offset = mod(rootPc - tonic, 12);
+  const bass = above(tonic, 31) + (offset >= 8 ? offset - 12 : offset);
+  const upper = CHORD_TONES[quality].semis
+    .slice(1, 4)
+    .map((s) => above(mod(rootPc + s, 12), 54))
+    .sort((a, b) => a - b);
+  return [bass, ...upper];
+}
+
 function seventhVoicings(chords: readonly RnChord[], key: KeySpec): Comp[] {
-  const out: Comp[] = [];
-  let center = 62;
-  for (const c of chords) {
+  const tonic = parsePc(key.tonic).pc;
+  return chords.map((c) => {
     const rootPc = rnRootPc(c, key);
-    // 3rd, 5th, 7th and root (or 9th for dominants) in close position nearest the last chord.
-    const semis = CHORD_TONES[c.quality].semis.slice(1, 4);
-    let best: number[] = [];
-    let bestD = Number.POSITIVE_INFINITY;
-    for (let base = 50; base <= 62; base++) {
-      const v = semis.map((s) => above(mod(rootPc + s, 12), base)).sort((a, b) => a - b);
-      if ((v[2] as number) - (v[0] as number) > 12) continue;
-      const mean = v.reduce((a, b) => a + b, 0) / v.length;
-      if (Math.abs(mean - center) < bestD) {
-        bestD = Math.abs(mean - center);
-        best = v;
-      }
-    }
-    out.push({ upper: best, rootPc, quality: c.quality });
-    center = best.reduce((a, b) => a + b, 0) / best.length;
-  }
-  return out;
+    const notes = substitutionVoicing(tonic, rootPc, c.quality);
+    return { upper: notes.slice(1), bass: notes[0] as number, rootPc, quality: c.quality };
+  });
 }
 
 export const jazzSubs: Generator = {
@@ -520,18 +573,15 @@ export const jazzSubs: Generator = {
     const key = pickKey(ctx, "major");
     const cat = ctx.category;
     if (cat === "in-standard") {
-      // Eight bars of I–vi–ii–V twice; one of the V7s (or the VI7 on the way) replaced by its tritone sub.
-      const base: RnChord[] = [
-        rn("1", "maj7"),
-        rn("6", "m7"),
-        rn("2", "m7"),
-        rn("5", "7"),
-        rn("3", "m7"),
-        rn("6", "7"),
-        rn("2", "m7"),
-        rn("5", "7"),
-      ];
-      const where = ctx.rng.pick([3, 5, 7]);
+      // In one loop dominants sit on the even bars. The other reaches
+      // ii a bar sooner. Each V7 arrives on I (at the repeat in bar 8)
+      // and each VI7 on ii, including the substitute a half step above.
+      const I = rn("1", "maj7");
+      const ii = rn("2", "m7");
+      const V = rn("5", "7");
+      const VI = rn("6", "7");
+      const where = ctx.rng.int(1, 7);
+      const base = where % 2 ? [I, VI, ii, V, I, VI, ii, V] : [I, ii, V, I, VI, ii, V, I];
       const subbed = base.map((c, i) =>
         i === where ? { ...c, degree: c.degree === "5" ? "b2" : "b3", quality: "7" as const } : c,
       ) as RnChord[];
@@ -544,7 +594,7 @@ export const jazzSubs: Generator = {
         bars: 8,
         options,
         optionLabels: Object.fromEntries(options.map((o) => [o, `Bar ${o}`])),
-        prompt: "One dominant is replaced by its tritone substitute. In which bar?",
+        prompt: "In this eight-bar loop, which bar has a tritone substitute in place of a dominant?",
       });
     }
     const open: Cadence[] = (["V7-I", "bII7-I", "backdoor"] as Cadence[]).filter(

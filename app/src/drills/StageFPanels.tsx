@@ -3,6 +3,7 @@
 // question for the ear after an answer (which chord it was; which way home moved and how far). The second question
 // is never recorded and changes no result: it says so. Keyboard-first: digits answer it.
 import { clsx } from "clsx";
+import { Button } from "../ui/kit/Button.tsx";
 import { Kbd } from "../ui/kit/basics.tsx";
 import { usePlayingBar } from "./StageEPanels.tsx";
 import type { FollowUp, KeyChange } from "./wave6.ts";
@@ -63,14 +64,14 @@ export function KeyRibbon({ change, onPlayBar }: { change: KeyChange; onPlayBar?
 /** One more question after the answer, for the ear only. */
 export function FollowUpCard({
   follow,
-  picked,
+  reply,
   onPick,
 }: {
   follow: FollowUp;
-  picked: string | null;
-  onPick(id: string): void;
+  reply: { pick: string | null } | null;
+  onPick(id: string | null): void;
 }) {
-  const right = picked === follow.correct;
+  const right = reply?.pick === follow.correct;
   return (
     <section
       className="rounded-control border border-border bg-surface px-4 py-3"
@@ -78,17 +79,19 @@ export function FollowUpCard({
       aria-label="One more question for your ear"
     >
       <p className="font-medium">{follow.prompt}</p>
-      <p className="text-sm text-text-3">For your ear only: it is not recorded and changes nothing.</p>
+      <p className="text-sm text-text-3">
+        Optional. Your answer stays private and your score stays the same.
+      </p>
       {/* biome-ignore lint/a11y/useSemanticElements: a labelled group of answer buttons */}
       <div role="group" aria-label={follow.prompt} className="mt-2 flex flex-wrap gap-2">
         {follow.options.map((o, i) => {
-          const isPick = picked === o.id;
-          const isAnswer = picked !== null && o.id === follow.correct;
+          const isPick = reply?.pick === o.id;
+          const isAnswer = reply !== null && o.id === follow.correct;
           return (
             <button
               key={o.id}
               type="button"
-              disabled={picked !== null}
+              disabled={reply !== null}
               aria-pressed={isPick}
               data-option={o.id}
               onClick={() => onPick(o.id)}
@@ -110,14 +113,18 @@ export function FollowUpCard({
           );
         })}
       </div>
-      {picked !== null && (
+      {reply === null ? (
+        <Button variant="ghost" onClick={() => onPick(null)} data-testid="show-follow-up">
+          Show the explanation
+        </Button>
+      ) : (
         <p
           className="mt-2 text-sm text-text-2"
           role="status"
           data-testid="follow-up-answer"
-          data-right={right}
+          data-right={reply.pick === null ? undefined : right}
         >
-          {right ? "Yes. " : "Not that one. "}
+          {reply.pick === null ? "" : right ? "Yes. " : "Not that one. "}
           {follow.answer}
         </p>
       )}

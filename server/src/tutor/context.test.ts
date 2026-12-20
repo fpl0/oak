@@ -85,6 +85,131 @@ describe("<oak_context>", () => {
     expect(text).toContain("cards: applicable");
   });
 
+  test("coaching follows a partial pass, a quiet take, the current step and the rung", async () => {
+    const { prep } = await contextAt(1);
+    const ctx = prep.ctx;
+    const scored = { ...GRADE, status: "pass" as const, score: 0.875 };
+    // A client grade never entitles a learner to a post-pass discussion.
+    expect(buildOakContext({ ...ctx, grade: scored })).not.toContain("accepted take");
+    const { prep: accepted } = await contextAt(1, { graderResult: scored }, true);
+    expect(accepted.user.oakContext).toContain("optional comparison");
+    const quiet = buildOakContext({
+      ...ctx,
+      step: { ...STEP, kind: "sing" },
+      progress: { ...ctx.progress, quiet: true },
+    });
+    expect(quiet).toContain("Quiet practice.");
+    expect(quiet).not.toContain(SOLUTION_CODE);
+    const cue = buildOakContext({ ...ctx, step: { ...STEP, kind: "dictate" } });
+    expect(cue).toContain("one listening pass with the code hidden");
+    expect(findLeaks(cue, leakMarkers(STEP, GRADE), 1)).toEqual([]);
+  });
+
+  test("drum coaching uses the exercise level without exposing a reference or assuming a chord", async () => {
+    const {
+      prep: { ctx },
+    } = await contextAt(0);
+    const text = buildOakContext({
+      ...ctx,
+      lesson: null,
+      step: null,
+      stepState: null,
+      grade: null,
+      learnerCode: null,
+      conversation: { ...ctx.conversation, subjectKind: "transcription", subjectId: "tr_1" },
+      facts: { ...ctx.facts, transcriptionSource: "ladder", ladderLevel: 1 },
+    });
+    expect(text).toContain("Follow just one drum");
+    expect(text).not.toContain(SOLUTION_CODE);
+  });
+
+  test("a passed fragment stays in transcription, only a finished project moves to composing", async () => {
+    const {
+      prep: { ctx },
+    } = await contextAt(0);
+    const task = {
+      ...ctx,
+      lesson: null,
+      step: null,
+      stepState: null,
+      learnerCode: null,
+      progress: { ...ctx.progress, quiet: true },
+      conversation: { ...ctx.conversation, subjectKind: "transcription" as const, subjectId: "tr_1" },
+      music: { key: null, meter: "6/8", bpm: 84 },
+      facts: { ...ctx.facts, transcriptionSource: "own-audio" as const, transcriptionDone: false },
+      grade: { ...GRADE, status: "pass" as const, score: 0.9 },
+    };
+    const text = buildOakContext(task);
+    for (const phrase of [
+      "Quiet practice.",
+      "recording is private",
+      "Stay with",
+      "Loop two beats",
+      "Find one note",
+      "Low end",
+      "Build a chord",
+      "Treat named notes as guesses",
+      "two big beats",
+    ])
+      expect(text).toContain(phrase);
+    expect(text).not.toContain("blank Strudel");
+    expect(text).not.toContain(SOLUTION_CODE);
+    const waltz = buildOakContext({
+      ...task,
+      music: { ...task.music, meter: "3/4" },
+      facts: { ...ctx.facts, transcriptionSource: "ladder", ladderLevel: 8 },
+    });
+    expect(waltz).toContain("tap three beats");
+    expect(waltz).toContain("in layers");
+    expect(waltz).not.toContain("Low end");
+    expect(waltz).not.toContain("Build a chord");
+    const uneven = buildOakContext({ ...task, music: { ...task.music, meter: "9/8i" } });
+    expect(uneven).toContain("2+2+2+3");
+    expect(uneven).not.toContain("three big beats");
+    const complete = buildOakContext({
+      ...task,
+      grade: null,
+      facts: { ...task.facts, transcriptionDone: true },
+    });
+    expect(complete).toContain("blank Strudel");
+    expect(complete).toContain("revise");
+    expect(complete).toContain("recording is private");
+  });
+
+  test("short melodies and whole tunes use phrase coaching with no recording or answer", async () => {
+    const {
+      prep: { ctx },
+    } = await contextAt(0);
+    for (const ladderLevel of [4, 5]) {
+      const text = buildOakContext({
+        ...ctx,
+        lesson: null,
+        step: null,
+        stepState: null,
+        grade: null,
+        learnerCode: null,
+        conversation: { ...ctx.conversation, subjectKind: "transcription", subjectId: "tr_1" },
+        facts: { ...ctx.facts, transcriptionSource: "ladder", ladderLevel },
+      });
+      expect(text).toContain("trace the contour");
+      expect(text).not.toContain("recording is private");
+      expect(text).not.toContain(SOLUTION_CODE);
+    }
+  });
+
+  test("context distinguishes a learner's written tempo from the lesson default", async () => {
+    const ports = makePorts();
+    const prep = await prepareTurn(request({ learnerCode: "setcpm(101/4)" }), {
+      ...ports,
+      lessons: Object.assign(ports.lessons, {
+        editorBpm: (code: string, meter: string) =>
+          meter === "4/4" && code === "setcpm(101/4)" ? 101 : null,
+      }),
+    });
+    expect(prep.user.oakContext).toContain("bpm: 90");
+    expect(prep.user.oakContext).toContain("editor_bpm: 101 (current code)");
+  });
+
   test("is deterministic: same inputs, same bytes, at any time of the same day", async () => {
     const a = await contextAt(2);
     const b = await contextAt(2);
@@ -273,4 +398,17 @@ test("buildOakContext is a pure function of the TurnContext", async () => {
   const { prep } = await contextAt(3);
   expect(buildOakContext(prep.ctx)).toBe(prep.user.oakContext);
   expect(buildOakContext(structuredClone(prep.ctx))).toBe(prep.user.oakContext);
+});
+
+test("buildOakContext emits top_confusions when supplied on SubjectFacts", async () => {
+  const { prep } = await contextAt(0);
+  const text = buildOakContext({
+    ...prep.ctx,
+    facts: {
+      ...prep.ctx.facts,
+      topConfusions: [{ familyId: "fam.chd.quality-7th", a: "dim7", b: "m7b5", count: 4 }],
+    },
+  });
+  expect(text).toContain("top_confusions: fam.chd.quality-7th dim7 vs m7b5 (4x)");
+  expect(text).toContain("[[chord:...]]");
 });

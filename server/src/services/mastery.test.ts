@@ -138,6 +138,39 @@ describe("levels (exercises §5.3 as fixed by contracts §7.5)", () => {
     expect(computeSkill(input(over)).level).toBe(level as never);
   });
 
+  test("creative work needs two successful, distinct tasks, including a checkpoint composition", () => {
+    const level = (extra: EvidenceItem) =>
+      computeSkill(
+        input({
+          kind: "creative",
+          evidence: [
+            ...strong.map((e) => ({ ...e, sourceKind: "rubric-rule" as const, sourceId: "lesson#1" })),
+            extra,
+          ],
+        }),
+      ).level;
+    expect(level(ev(1, 0, 1, "rubric-rule", "lesson#2"))).toBe("practiced");
+    expect(level(ev(0, 0, 1, "rubric-rule", "other#1"))).toBe("practiced");
+    expect(level(ev(1, 0, 2, "checkpoint", "U07.CP#1/1"))).toBe("practiced");
+    expect(level(ev(1, 0, 2, "checkpoint", "piece/U07.CP/make#1/1"))).toBe("mastered");
+  });
+
+  test("two copies of the same capstone are one creative piece, including legacy checks", () => {
+    const level = (second: string) =>
+      computeSkill(
+        input({
+          kind: "creative",
+          evidence: strong.map((e, i) => ({
+            ...e,
+            sourceKind: "rubric-rule",
+            sourceId: i === 0 ? "C3:sk_old#v8" : second,
+          })),
+        }),
+      ).level;
+    expect(level("C3:sk_other#v1/C3.S2/contrast")).toBe("practiced");
+    expect(level("C7:sk_other#v1/C7.S3/contrast")).toBe("mastered");
+  });
+
   test("hysteresis: mastered stays until P < τ − 0.10, then drops to practiced", () => {
     const prev = { level: "mastered" as const, debt: false, debtReason: null, provisional: false };
     // P = (0.81·10 + 0.5) / 11 ≈ 0.782 < 0.80: demoted.
@@ -163,6 +196,24 @@ describe("levels (exercises §5.3 as fixed by contracts §7.5)", () => {
     expect(r.freshness).toBe(0);
   });
 
+  test("a correct low-weight return after a long gap cannot erase a level earned on earlier days", () => {
+    const old = [ev(1, 359, 3), ev(1, 360, 3)];
+    for (const level of ["practiced", "mastered"] as const) {
+      const previous = { level, debt: false, debtReason: null, provisional: false };
+      const evidence = [...old, ev(1, 0, 0.1, "srs-set")];
+      const refreshed = computeSkill(input({ previous, evidence, newSuccess: true }));
+      expect(refreshed.P).toBeLessThan(0.7);
+      expect(refreshed.D).toBe(1);
+      expect(refreshed.level).toBe(level);
+      expect(computeSkill(input({ previous, evidence, today: addDays(TODAY, 44) })).level).toBe(level);
+      // An actual miss still counts, even alongside a successful answer that same day.
+      expect(computeSkill(input({ previous, evidence: [...evidence, ev(0, 0, 1, "srs-set")] })).level).toBe(
+        "learning",
+      );
+    }
+    expect(computeSkill(input({ evidence: [ev(1, 0, 0.1, "srs-set")] })).level).toBe("learning");
+  });
+
   test("R is the ω-weighted mean of linked cards; freshness is relative to each card's ρ", () => {
     const r = computeSkill(
       input({
@@ -186,8 +237,13 @@ describe("flags", () => {
       debtReason: "soft-pass" as const,
       provisional: false,
     };
-    expect(computeSkill(input({ previous: prev, evidence: [ev(1, 0, 8)] })).debt).toBe(true); // one day
-    const cleared = computeSkill(input({ previous: prev, evidence: [ev(1, 0, 4), ev(1, 1, 4)] }));
+    const update = (evidence: EvidenceItem[]) =>
+      computeSkill(input({ previous: prev, evidence, newSuccess: true }));
+    expect(update([ev(1, 0, 8)]).debt).toBe(true); // one day
+    expect(update([ev(1, 0, 8), ev(1, 1, 0.3, "self-transcription")]).debt).toBe(true);
+    const checked = [ev(1, 0, 4), ev(1, 1, 4)];
+    expect(computeSkill(input({ previous: prev, evidence: checked })).debt).toBe(true);
+    const cleared = update(checked);
     expect(cleared).toMatchObject({ debt: false, debtReason: null });
   });
 
@@ -241,4 +297,11 @@ describe("flags", () => {
     expect(computeSkill(input({ kind: "production", noMic: true })).paused).toBe(true);
     expect(computeSkill(input({ kind: "perceptual", noMic: true })).paused).toBe(false);
   });
+});
+
+test("revisiting an own recording contributes to the estimate without manufacturing a checked day", () => {
+  const checklist = [ev(1, 0, 0.3, "self-transcription"), ev(1, 1, 0.3, "self-transcription")];
+  expect(performance(checklist, TODAY)).toBeGreaterThan(performance([], TODAY));
+  expect(spreadDays(checklist, TODAY)).toBe(0);
+  expect(spreadDays([...checklist, ev(0.95)], TODAY)).toBe(1);
 });

@@ -4,7 +4,7 @@
 // rule points ("in the chorus", "bar 12"), and whether the release would be of the checked version (c1). Pure:
 // everything is a function of the rubric, the grader's result and its views.
 import type { AnalysisSummary, GradeResult, MeterId, RubricRule, SectionRef } from "@oak/content-kit";
-import { contrastAxes, type FormSectionView, type FormView } from "@oak/grader";
+import { contrastAxes, type FormSectionView, type FormView, sectionName, sectionsFromAst } from "@oak/grader";
 import { METERS } from "@oak/theory";
 import { type FormViewSection, formProblemOf, formSectionsOf } from "../lib/form-view.ts";
 import { sectionRefAnchor } from "./anchors.ts";
@@ -51,14 +51,45 @@ export function pieceForm(
   };
 }
 
+const EMPTY_FEATURES: FormSectionView["features"] = {
+  density: 0,
+  meanPitch: null,
+  low: null,
+  high: null,
+  instrumentation: [],
+  loudness: 0,
+  harmonicRhythm: 0,
+  energy: 0,
+};
+
+/**
+ * Synchronous form reading from the code's `arrange()` structure alone (no audio evaluation needed), so plan
+ * cards (e.g. JC3's AABA form cards) show written sections immediately before a live check finishes.
+ */
+export function pieceFormFromCode(code: string, rules: readonly RubricRule[] = []): PieceForm | null {
+  try {
+    const ast = sectionsFromAst(code);
+    if (!ast) return null;
+    const view: FormView =
+      "inconsistent" in ast
+        ? { kind: "inconsistent", ...ast.inconsistent, totalBars: ast.arrangedBars ?? 0, energy: [] }
+        : {
+            kind: "sections",
+            sections: ast.sections.map((s) => ({ ...s, tracks: [], features: EMPTY_FEATURES })),
+            totalBars: ast.totalBars,
+            energy: [],
+          };
+    return pieceForm(view, code, rules);
+  } catch {
+    return null;
+  }
+}
+
 // --- section names (contracts §6.3 item 2) -----------------------------------------------------------
 
 /** The grader's reading of a section const's name: `melChorus2` → chorus (§6.3 item 2). */
 export function sectionLabelOf(identifier: string): string | null {
-  if (identifier === "silence") return null;
-  const m = /^[a-z][a-z0-9]*?([A-Z][A-Za-z0-9]*)$/.exec(identifier);
-  const tag = (m ? (m[1] as string) : identifier).toLowerCase();
-  return tag.replace(/\d+$/, "") || tag;
+  return sectionName(identifier)?.label ?? null;
 }
 
 /** The section words a rubric asks for: the `form` pattern's words, the sections `contrast` and `section` name. */
@@ -69,9 +100,16 @@ function wantedSections(rules: readonly RubricRule[]): string[] {
       out.add(r.section.toLowerCase());
   };
   for (const r of rules) {
-    if (r.rule === "form" && typeof r.pattern === "string")
-      for (const w of r.pattern.toLowerCase().split(/\s+/))
-        if (/^[a-z]{2,}$/.test(w)) out.add(w.replace(/\d+$/, ""));
+    if (r.rule === "form" && typeof r.pattern === "string") {
+      const trimmed = r.pattern.trim();
+      // A form-letter sequence ("AABA", "A A B A") names single-letter sections, not one word "aaba".
+      if (/^[A-D](?:\s*[A-D])+$/.test(trimmed)) {
+        for (const ch of trimmed.replace(/\s+/g, "").toLowerCase()) out.add(ch);
+      } else {
+        for (const w of trimmed.toLowerCase().split(/\s+/))
+          if (/^[a-z]{2,}$/.test(w)) out.add(w.replace(/\d+$/, ""));
+      }
+    }
     if (r.rule === "contrast") {
       ref(r.a);
       ref(r.b);
@@ -114,7 +152,29 @@ export function sectionNamingHint(
     : null;
   if (odd) {
     const [, at, , track, other] = odd as unknown as [string, string, string, string, string];
-    const name = lines.find((l) => l.track === track)?.sections[Number(at) - 1]?.name ?? null;
+    const index = Number(at) - 1;
+    // A one-off fill may be the first labelled track or the last. Compare
+    // names across this slot before assuming which one needs changing.
+    const labels = lines.map((l) => l.sections[index]?.name ?? null);
+    for (const section of SECTION_WORDS) {
+      if (!labels.some((name) => !!name && sectionLabelOf(name) === section)) continue;
+      const variant = labels.find((name) => {
+        const label = name && sectionLabelOf(name);
+        return label && !SECTION_WORDS.includes(label) && label.endsWith(section);
+      });
+      if (!variant) continue;
+      const role = /^([a-z][a-z0-9]*)[A-Z]/.exec(variant)?.[1];
+      if (!role) continue;
+      const ordered = lines.find(
+        (l) => l.sections[index]?.name && sectionLabelOf(l.sections[index]?.name ?? "") === section,
+      );
+      const n =
+        ordered?.sections.slice(0, index + 1).filter((s) => s.name && sectionLabelOf(s.name) === section)
+          .length ?? 1;
+      const example = `${role}${section.charAt(0).toUpperCase()}${section.slice(1)}${n}`;
+      return `For a variation in ${section} ${n}, rename \`${variant}\` to \`${example}\` in its definition and in slot ${at} of \`arrange()\`. Keep the section lengths the same. A number after ${section} keeps it part of the same form.`;
+    }
+    const name = lines.find((l) => l.track === track)?.sections[index]?.name ?? null;
     const label = name ? sectionLabelOf(name) : null;
     const startsWithSection = name
       ? SECTION_WORDS.some((w) => name.startsWith(w) && /[A-Z]/.test(name.charAt(w.length)))
@@ -283,7 +343,7 @@ export function contrastFinding(
   };
 }
 
-/** "Differs on 1 of 2 needed: density. Try melody height, chords, register or energy." */
+/** Name what changed and keep the count distinct from the minimum. */
 export function contrastText(f: ContrastFinding): string {
   const have = f.axes.filter((a) => a.found).map((a) => a.label);
   const rest = f.axes.filter((a) => !a.found).map((a) => a.label);
@@ -292,7 +352,7 @@ export function contrastText(f: ContrastFinding): string {
   const head =
     f.found === 0
       ? `No difference yet between ${f.a} and ${f.b}`
-      : `Differs on ${f.found} of ${f.need} needed${have.length ? `: ${have.join(", ")}` : ""}`;
+      : `${f.found} ${f.found === 1 ? "difference" : "differences"} found, ${f.need} required${have.length ? ` (${have.join(", ")})` : ""}`;
   return f.found >= f.need || rest.length === 0 ? `${head}.` : `${head}. Try ${list(rest)}.`;
 }
 
@@ -328,8 +388,14 @@ export function durationFinding(
 
 /** "1:16 of at least 1:30 (32 bars at 100 BPM). 8 more bars at this tempo." */
 export function durationText(f: DurationFinding): string {
-  const at = f.bpm ? ` (${f.bars} bars at ${Math.round(f.bpm)} BPM)` : ` (${f.bars} bars)`;
-  const head = `${clock(f.seconds)} of at least ${clock(f.min)}${at}.`;
+  const short = f.seconds < f.min - 1e-9 && clock(f.seconds) === clock(f.min);
+  const bars = `${f.bars} ${f.bars === 1 ? "bar" : "bars"}`;
+  const at = f.bpm
+    ? ` (${bars} at ${short ? Number(f.bpm.toFixed(2)) : Math.round(f.bpm)} BPM)`
+    : ` (${bars})`;
+  const head = short
+    ? `Just under ${Number.isInteger(f.min) ? clock(f.min) : `${f.min} seconds`}${at}.`
+    : `${clock(f.seconds)} of at least ${clock(f.min)}${at}.`;
   if (f.moreBars === 0) return head;
   return `${head} ${f.moreBars} more ${f.moreBars === 1 ? "bar" : "bars"} at this tempo, or a slower tempo.`;
 }
@@ -406,7 +472,12 @@ export function rowExtras(
     }
     const d = durationFinding(rule, piece);
     if (d) {
-      out[rule.id] = { kind: "duration", finding: d };
+      // When the planned length is enough, the missing sound is the useful
+      // feedback. Keep that detail and its bar link above the clock.
+      out[rule.id] =
+        rule.rule === "duration-sec" && rule.sectionSound && r && !r.ok && d.seconds >= d.min - 1e-9
+          ? { kind: "note", text: durationText(d) }
+          : { kind: "duration", finding: d };
       continue;
     }
     const ref = "section" in rule ? (rule.section as SectionRef | undefined) : undefined;
@@ -414,9 +485,14 @@ export function rowExtras(
       const a = piece.form ? sectionRefAnchor(ref, piece.form.sections, piece.form.totalBars) : null;
       out[rule.id] = {
         kind: "section",
-        text: a
-          ? `Read in ${a.label ? `the ${a.label.toLowerCase()}` : sectionRefText(ref)} (${a.from === a.to ? `bar ${a.from}` : `bars ${a.from}–${a.to}`}).`
-          : `Read in ${sectionRefText(ref)}, which the piece doesn't have yet.`,
+        text:
+          typeof ref === "object" && "bars" in ref
+            ? a && a.to === ref.bars[1]
+              ? `Listen to ${sectionRefText(ref)}.`
+              : `Write ${sectionRefText(ref)} to check this part.`
+            : a
+              ? `Read in ${a.label ? `the ${a.label.toLowerCase()}` : sectionRefText(ref)} (${a.from === a.to ? `bar ${a.from}` : `bars ${a.from}–${a.to}`}).`
+              : `Read in ${sectionRefText(ref)}, which the piece doesn't have yet.`,
       };
     }
   }

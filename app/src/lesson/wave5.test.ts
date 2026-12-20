@@ -7,6 +7,7 @@ import type { Exercise, GradeResult, LessonDef, StepDef, StepState } from "@oak/
 import { SIDE_LESSON_IDS } from "@oak/api";
 import { createActor, waitFor } from "xstate";
 import a1l01 from "../../../content/advanced/A1/L01/lesson.ts";
+import a1l05 from "../../../content/advanced/A1/L05/lesson.ts";
 import u08l01 from "../../../content/core/U08/L01/lesson.ts";
 import u09l02 from "../../../content/core/U09/L02/lesson.ts";
 import u10l01 from "../../../content/core/U10/L01/lesson.ts";
@@ -27,7 +28,13 @@ import {
   sideInfo,
   sideMinutes,
 } from "./side.ts";
-import { answerMissing, isMatchSound, MATCH_SOUND_LABELS, stepScopePanel } from "./wave5.ts";
+import {
+  answerMissing,
+  isMatchSound,
+  MATCH_SOUND_LABELS,
+  separateMakeExample,
+  stepScopePanel,
+} from "./wave5.ts";
 
 const EXEMPLARS = [u08l01, u09l02, u10l01, u11l05, a1l01] as unknown as LessonDef[];
 
@@ -202,8 +209,19 @@ describe("match this sound, and the scope panel", () => {
       matcher: { m: "controls", controls: [{ control: "lpf", scale: "log", tol: 0.5 }] },
     };
     expect(isMatchSound(match as unknown as Exercise)).toBe(true);
+    // A control can be checked against a range while the learner explores freely.
+    // In that case the hidden comparison value is not a sound to imitate.
+    expect(
+      isMatchSound({ ...match, target: { audible: false, showRoll: false } } as unknown as Exercise),
+    ).toBe(false);
     expect(isMatchSound({ ...match, kind: "identify" } as unknown as Exercise)).toBe(false);
     expect(isMatchSound(undefined)).toBe(false);
+    // Compound `all` matchers that check controls (e.g. A1.L05 S4 Warm the bass) are match-this-sound too.
+    const a1l05s4 = a1l05.steps.find((s) => s.id === "S4")?.exercise as Exercise;
+    expect(isMatchSound(a1l05s4)).toBe(true);
+    expect(
+      isMatchSound({ ...a1l05s4, target: { audible: false, showRoll: false } } as unknown as Exercise),
+    ).toBe(false);
     expect(MATCH_SOUND_LABELS).toEqual({ a: "Your sound", b: "The sound to match" });
   });
 
@@ -317,4 +335,15 @@ describe("feedback words for the Wave 5 answers", () => {
     expect(said).not.toMatch(/Answer/);
     expect(issueLines(view, tap).every((l) => l.where === "")).toBe(true);
   });
+});
+
+test("a separate Make example is available only when an authored example differs from its starter", () => {
+  const step = a1l01.steps.find((s) => s.id === "S7");
+  if (!step?.example || step.exercise?.kind !== "code-make") throw Error("Expected a separate demo");
+  expect(separateMakeExample(step)).toBe(true);
+  const same = { ...step.example, code: step.exercise.code.starter };
+  expect(separateMakeExample({ ...step, example: same })).toBe(false);
+  expect(separateMakeExample({ ...step, example: { ...same, code: `\n${same.code}  ` } })).toBe(false);
+  expect(separateMakeExample({ ...step, example: { ...same, code: `⟪${same.code}⟫` } })).toBe(false);
+  expect(separateMakeExample(a1l01.steps[0] as StepDef)).toBe(false);
 });

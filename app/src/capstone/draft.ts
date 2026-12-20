@@ -7,9 +7,11 @@ import { OakApiError, type SketchVersionCreate } from "@oak/api";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { callApi } from "../lib/api.ts";
+import { isDesktopApp } from "../lib/app-update.ts";
 import { apiQuery } from "../lib/queries.ts";
 import { toast } from "../ui/kit/Toast.tsx";
 import { useAddDraftVersion, useCreateDraft, usePatchDraft, usePutDraft } from "./queries.ts";
+import { draftAnchor, failedLink, keepEdit, rememberLink, savedEdit } from "./recovery.ts";
 
 export type DraftBody = Omit<SketchVersionCreate, "sessionId">;
 
@@ -40,6 +42,7 @@ export interface DraftSaver {
   changed(code: string): void;
   readonly sketchId: string | null;
   readonly savedCode: string | null;
+  readonly linkFailed: boolean;
   saved: { version: number; at: number } | null;
 }
 
@@ -53,11 +56,16 @@ const notBuilt = (e: unknown) => e instanceof OakApiError && e.code === "not_imp
 export function savedElsewhere(prev: number | null, now: number): boolean {
   return prev !== null && now > prev + 1;
 }
-export const SAVED_ELSEWHERE = (version: number) =>
-  [
-    "This draft was also saved in another tab",
-    `Both are kept in the version history; this tab's code is version ${version}. Work in one tab to keep one line of versions.`,
-  ] as const;
+export const SAVED_ELSEWHERE = (version: number): readonly [string, string] =>
+  isDesktopApp()
+    ? [
+        "This draft was also saved in another window",
+        `Both are kept in the version history; this window's code is version ${version}. Work in one window to keep one line of versions.`,
+      ]
+    : [
+        "This draft was also saved in another tab",
+        `Both are kept in the version history; this tab's code is version ${version}. Work in one tab to keep one line of versions.`,
+      ];
 
 export function useDraftSaver(i: DraftSaverInput): DraftSaver {
   const create = useCreateDraft();
@@ -69,52 +77,68 @@ export function useDraftSaver(i: DraftSaverInput): DraftSaver {
     sketchId: i.initialSketch,
     version: i.latest?.version ?? null,
     code: i.latest?.code ?? null,
+    anchor: draftAnchor(i.capstoneId, i.versionId, i.initialSketch, i.latest, i.initialCode),
   });
+  const latestCode = useRef<string | null>(null);
   const inputRef = useRef(i);
   inputRef.current = i;
   const chain = useRef<Promise<unknown>>(Promise.resolve());
   const bindOff = useRef(false);
+  const [unlinked, setUnlinked] = useState(() => failedLink(ref.current.anchor));
+  const retryLink = useRef(unlinked);
   const [saved, setSaved] = useState<{ version: number; at: number } | null>(
     i.latest ? { version: i.latest.version, at: Date.parse(i.latest.createdAt) } : null,
   );
   const [pending, setPending] = useState<string | null>(null);
 
+  const writeVersion = async (src: string, ranOk: boolean, inp: DraftSaverInput) => {
+    const s = ref.current;
+    const body = inp.body(src, ranOk);
+    const out = s.sketchId
+      ? await addVersion.mutateAsync({
+          params: { id: s.sketchId },
+          body: { sessionId: inp.sessionId, ...body },
+        })
+      : await create.mutateAsync({
+          body: {
+            title: inp.title,
+            originKind: "capstone",
+            originId: inp.capstoneId,
+            sessionId: inp.sessionId,
+            ...body,
+          },
+        });
+    if (!s.sketchId) await patch.mutateAsync({ params: { id: out.sketch.id }, body: { tags: inp.tags() } });
+    putDraft(out.sketch);
+    if (s.sketchId && savedElsewhere(s.version, out.sketch.currentVersion))
+      toast.info(...SAVED_ELSEWHERE(out.sketch.currentVersion));
+    const version = out.sketch.versions.find((v) => v.version === out.sketch.currentVersion);
+    const anchor = draftAnchor(inp.capstoneId, inp.versionId, out.sketch.id, version ?? null, src);
+    savedEdit(s.anchor, anchor, latestCode.current ?? src);
+    rememberLink(s.anchor, null);
+    ref.current = { sketchId: out.sketch.id, version: out.sketch.currentVersion, code: src, anchor };
+    setSaved({ version: out.sketch.currentVersion, at: Date.now() });
+    return { sketchId: out.sketch.id, version: out.sketch.currentVersion };
+  };
   const save = (src: string, ranOk: boolean): Promise<{ sketchId: string; version: number }> => {
     const run = async () => {
-      const s = ref.current;
       const inp = inputRef.current;
-      if (s.sketchId && s.version !== null && s.code === src)
-        return { sketchId: s.sketchId, version: s.version };
-      const body = inp.body(src, ranOk);
-      const out = s.sketchId
-        ? await addVersion.mutateAsync({
-            params: { id: s.sketchId },
-            body: { sessionId: inp.sessionId, ...body },
-          })
-        : await create.mutateAsync({
-            body: {
-              title: inp.title,
-              originKind: "capstone",
-              originId: inp.capstoneId,
-              sessionId: inp.sessionId,
-              ...body,
-            },
-          });
-      if (!s.sketchId) await patch.mutateAsync({ params: { id: out.sketch.id }, body: { tags: inp.tags() } });
-      putDraft(out.sketch);
-      if (s.sketchId && savedElsewhere(s.version, out.sketch.currentVersion))
-        toast.info(...SAVED_ELSEWHERE(out.sketch.currentVersion));
-      ref.current = { sketchId: out.sketch.id, version: out.sketch.currentVersion, code: src };
-      setSaved({ version: out.sketch.currentVersion, at: Date.now() });
+      const s = ref.current;
+      const existing =
+        s.sketchId && s.version !== null && s.code === src
+          ? { sketchId: s.sketchId, version: s.version }
+          : null;
+      const saved = existing ?? (await writeVersion(src, ranOk, inp));
       const cs = inp.capstoneSessionId();
+      if (existing && (!cs || retryLink.current !== cs)) return existing;
       if (cs && !bindOff.current)
         await callApi("capstones.saveDraft", {
           params: { id: inp.capstoneId },
           body: {
             capstoneSessionId: cs as never,
             sessionId: inp.sessionId,
-            sketchId: out.sketch.id,
-            sketchVersion: out.sketch.currentVersion,
+            sketchId: saved.sketchId,
+            sketchVersion: saved.version,
             ...(inp.versionId ? { versionId: inp.versionId } : {}),
           },
         })
@@ -131,9 +155,17 @@ export function useDraftSaver(i: DraftSaverInput): DraftSaver {
           .catch((e: unknown) => {
             // Wave 3 server: no session binding yet; the sketch version is the draft.
             if (notBuilt(e)) bindOff.current = true;
-            else throw e;
+            else {
+              retryLink.current = cs;
+              rememberLink(ref.current.anchor, cs);
+              setUnlinked(cs);
+              throw e;
+            }
           });
-      return { sketchId: out.sketch.id, version: out.sketch.currentVersion };
+      retryLink.current = null;
+      rememberLink(ref.current.anchor, null);
+      setUnlinked(null);
+      return saved;
     };
     const next = chain.current.then(run, run);
     chain.current = next.catch(() => {});
@@ -141,7 +173,12 @@ export function useDraftSaver(i: DraftSaverInput): DraftSaver {
   };
   const saveQuietly = (src: string, ranOk: boolean) => {
     save(src, ranOk).catch((e: unknown) =>
-      toast.error("Couldn't save the draft", e instanceof Error ? e.message : undefined),
+      toast.error(
+        retryLink.current && ref.current.code === src
+          ? "Sketch saved, but it couldn't be linked to this session"
+          : "Couldn't save the draft",
+        e instanceof Error ? e.message : undefined,
+      ),
     );
   };
 
@@ -150,20 +187,15 @@ export function useDraftSaver(i: DraftSaverInput): DraftSaver {
   // session 1 race of the corrections gate's run: "Not saved yet" after 30 s beside other suites).
   useEffect(() => {
     if (pending === null) return;
-    if (
-      pending === ref.current.code ||
-      (ref.current.code === null && pending === inputRef.current.initialCode)
-    )
-      return;
+    if (pending === ref.current.anchor.code) return;
     const t = setTimeout(() => saveQuietly(pending, false), 4000);
     return () => clearTimeout(t);
   }, [pending]);
   // Leaving the page (or hiding it) saves what is there.
-  const latestCode = useRef<string | null>(null);
   useEffect(() => {
     const flush = () => {
       const c = latestCode.current;
-      if (c !== null && c !== ref.current.code && c !== inputRef.current.initialCode) saveQuietly(c, false);
+      if (c !== null && c !== ref.current.anchor.code) saveQuietly(c, false);
     };
     const onHide = () => {
       if (document.visibilityState === "hidden") flush();
@@ -181,6 +213,7 @@ export function useDraftSaver(i: DraftSaverInput): DraftSaver {
     saveQuietly,
     changed(code) {
       latestCode.current = code;
+      keepEdit(ref.current.anchor, code);
       setPending(code);
     },
     get sketchId() {
@@ -189,6 +222,7 @@ export function useDraftSaver(i: DraftSaverInput): DraftSaver {
     get savedCode() {
       return ref.current.code;
     },
+    linkFailed: unlinked !== null && unlinked === i.capstoneSessionId(),
     saved,
   };
 }

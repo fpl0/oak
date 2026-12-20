@@ -46,7 +46,9 @@ export async function finishSession(
   saved = true,
 ): Promise<void> {
   if (saved)
-    await expect(page.getByTestId("saved-state")).toContainText(/Version \d+ saved/, { timeout: 30_000 });
+    await expect(page.getByTestId("saved-state")).toContainText(/(Version|Draft) \d+ saved/, {
+      timeout: 30_000,
+    });
   const finish = page.getByTestId("finish-session");
   await expect(finish).toBeEnabled({ timeout: 30_000 });
   await finish.click();
@@ -86,7 +88,7 @@ export async function georgiaReharm(): Promise<string> {
   const devices: Record<number, [string, string]> = {
     14: ["[Gm7 C7]", "[Gm7 Gb7]"],
     30: ["[Gm7 C7]", "[Bbm7 Eb7]"],
-    31: ["F^7", "[F^7@3 F#o7]"],
+    31: ["F", "[F@3 F#o7]"],
   };
   for (const [bar, [was, now]] of Object.entries(devices)) {
     if (changes[Number(bar) - 1] !== was) throw new Error(`Georgia's chart changed under bar ${bar}`);

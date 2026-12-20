@@ -13,7 +13,7 @@
 // `melody` matcher octave-free on the `bass` track), with the chords shown in the code, so a root heard an
 // octave off still passes and a 5th written a degree off does not. S3 is `fam.har.bass` at level 4. S5 (not a
 // graded check) asks for one of today's two tones and leaves the notes alone. The Make's one required rule is
-// U08.L01's: the root of each chord in the bass on its beat 1 (`matches` + `harmony` at level `bass`), now
+// U08.L01's: the root of each chord in the bass on its beat 1 (`bass-against-chords`), now
 // under vi IV I V, a loop that does not start at home.
 import { type AnswerUi, defineLesson, type HintLadder, type Matcher } from "@oak/content-kit";
 
@@ -80,22 +80,15 @@ const TONE_SOLUTION = toneOf('.s("fingerbass").lpf(500)');
 const MAKE_ROOTS = "<5 3 0 4>";
 const make = (bassLine: string, chordSound = "piano") => code(chords(MAKE_ROOTS, chordSound), bassLine);
 const MAKE_STARTER = make(bass("<4 5 3 0>"));
-const ROOT_BASS: Matcher = {
-  m: "harmony",
-  level: "bass",
-  qualityDepth: "triad",
-  inversion: false,
-  harmonicRhythm: "given",
-};
 
 /** Drums from the Band; the chords and the bass are in the learner's code (the A/B compares bass with bass). */
-const DRUMS = { band: "band.axis-4bar", tracks: ["drums"] } as const;
+const DRUMS = { band: "band.axis-4bar", tracks: ["drums"], feel: "straight" } as const;
 const NONE = { roll: false, staff: false, keyboard: false } as const;
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "U08.L05",
-  version: 4,
+  version: 9,
   title: "Bass Dictation & Tone",
   objective: "I can take a bass line down by ear, and give a bass its tone.",
   key: { tonic: "C", mode: "major" },
@@ -121,19 +114,21 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "one-line-three-tones",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen to one bass line in three sounds; the notes stay the same. Listen for how each note starts and how much it buzzes, and decide which sits best under these chords for you.",
+          "Compare the same line on three bass sounds. Which sound makes the start of each note clearest? Which would you keep under the piano?",
         skills: [{ skill: "B01", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Hum one bar, then imitate how each sound starts. Hear how the attack and tail change while the bass notes stay the same.",
         items: [
-          { code: EBASS, caption: "`ebass`, the bass you have used since your first loop.", bars: 4 },
-          { code: FINGER, caption: "`fingerbass`. Listen to how each note starts.", bars: 4 },
+          { code: EBASS, caption: "Electric bass, the bass you have used since your first loop.", bars: 4 },
+          { code: FINGER, caption: "Fingered bass. Listen to how each note starts.", bars: 4 },
           {
             code: SYNTH,
-            caption: "The synth bass, a sawtooth wave with `.lpf(600)`. Listen to its edge.",
+            caption: "The synth bass, a filtered sawtooth wave. Listen to its edge.",
             bars: 4,
           },
         ],
@@ -174,7 +169,7 @@ export default defineLesson({
         byEar: { ab: true, rates: [1, 0.75, 0.5], accepts: "any-octave" },
         feedbackText: {
           "melody.wrong-degree":
-            "Bar {bar}, {beatLabel}: your bass plays {got} where the source plays {exp}. Play that bar of the source again; the note belongs to the chord above it.",
+            "Bar {bar}, {beatLabel}: your bass plays {got}, which does not match the source. Play that bar of the source again; the note belongs to the chord above it.",
         },
         tests: [
           { name: "reference", response: { code: DICTATION_SOLUTION }, expect: "pass" },
@@ -214,6 +209,7 @@ export default defineLesson({
     {
       id: "S3",
       kind: "ear",
+      earTrials: 4,
       title: "Bass under new loops",
       minutes: 1.25,
       graded: true,
@@ -221,14 +217,14 @@ export default defineLesson({
       exercise: {
         kind: "identify",
         id: "the-bass-under-new-loops",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
-          "Listen to a chord loop with its bass, in a new key each time, sometimes two chords a bar. Enter the bass degree under each chord, in order: four degrees.",
+          "Enter one degree for each bass note. Four slots mean one note per bar. Eight mean two per bar, on beats 1 and 3.",
         skills: [{ skill: "E09", w: 1 }],
         hints: [
           {
-            text: "Hum the lowest note under each chord. Then find home, the note the opening chords settle on.",
+            text: "Sing the first bass note of each bar. If there are eight slots, go back for the notes on beat 3.",
           },
           {
             text: "Sing down from each bass note to do and count the steps, both ends included: that is its degree.",
@@ -306,28 +302,28 @@ export default defineLesson({
           'Change the bass sound in the highlighted part to `.s("fingerbass")` or the synth bass, `.s("sawtooth")`. Then try lower numbers in `.lpf()` for darker and higher for brighter. Keep the one that sits under the chords without covering them.',
         skills: [{ skill: "B01", w: 1 }],
         code: { starter: TONE_STARTER },
-        reference: { solutions: [TONE_SOLUTION], bars: 4 },
+        reference: { solutions: [TONE_SOLUTION, toneOf('.s("sawtooth").lpf(500)')], bars: 4 },
         matcher: {
-          m: "events",
-          pitch: "octave-free",
-          rhythm: "onsets",
-          durations: false,
-          tracks: ["bass"],
+          m: "all",
+          of: [
+            {
+              m: "events",
+              pitch: "octave-free",
+              rhythm: "onsets",
+              durations: false,
+              tracks: ["bass"],
+            },
+            {
+              m: "controls",
+              track: "bass",
+              controls: [{ control: "s", scale: "exact", tol: 0 }],
+            },
+          ],
         },
         target: { audible: false },
-        constraints: [
-          { c: "edit-only-regions", feedback: "code.edit-outside" },
-          // The bass's `.s()` is the first in the file: it must name one of today's two sounds.
-          {
-            c: "arg-matches",
-            fn: "s",
-            argIndex: 0,
-            pattern: "fingerbass|sawtooth",
-            feedback: "code.must-use",
-          },
-        ],
+        constraints: [{ c: "edit-only-regions", feedback: "code.edit-outside" }],
         feedbackText: {
-          "code.must-use": 'This step is for a new tone: `.s("fingerbass")` or `.s("sawtooth")`.',
+          "code.control-off": 'This step is for a new tone: `.s("fingerbass")` or `.s("sawtooth").lpf(800)`.',
         },
         hints: ladder(
           "The bass line has a part that says what it plays and a part that says what it sounds like. Find the second.",
@@ -342,6 +338,16 @@ export default defineLesson({
             expect: "pass",
           },
           {
+            name: "the synth bass with .sound()",
+            response: { code: toneOf('.sound("sawtooth").lpf(600)') },
+            expect: "pass",
+          },
+          {
+            name: "the synth bass with the short saw alias",
+            response: { code: toneOf('.s("saw").lpf(600)') },
+            expect: "pass",
+          },
+          {
             name: "unchanged",
             response: { code: toneOf('.s("ebass").lpf(600)') },
             expect: "fail",
@@ -351,7 +357,7 @@ export default defineLesson({
             name: "only darker, the same sound",
             response: { code: toneOf('.s("ebass").lpf(300)') },
             expect: "fail",
-            feedback: ["code.must-use"],
+            feedback: ["code.control-off"],
           },
           {
             name: "the notes changed as well",
@@ -371,10 +377,10 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "your-bass-your-tone",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Write the bass for the quiet part of your song. The bass you start with is a bar late: each bar plays the root of the chord before. Change it so every bar plays its own chord's root on beat 1. Then add 5ths, octaves or approach tones, and pick a bass sound. Keep the chords as they are.",
+          "The starter’s bass is a bar late. Keep Am, F, C and G. Start each bar on beat 1 with its root on the `bass` line, below the chords. For your song’s quiet part, try a darker bass sound, 5ths, octaves or notes that lead into the next root.",
         skills: [{ skill: "B01", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [4, 8],
@@ -382,14 +388,12 @@ export default defineLesson({
         rubric: [
           {
             id: "roots-on-the-one",
-            label: "The bass plays each chord's root on beat 1 of its bar, in every bar",
+            label: "The bass starts each bar on its chord’s root below the chords",
             required: true,
             skills: ["B01"],
-            rule: "matches",
-            reference: { solutions: [make(bass(MAKE_ROOTS))], bars: 4 },
-            matcher: ROOT_BASS,
-            // "Each chord its root": every change, not three of four (corrections pass).
-            min: 1,
+            rule: "custom",
+            fn: "bass-against-chords",
+            params: { chart: ["Am", "F", "C", "G"], part: "root" },
           },
           {
             id: "a-tone-from-today",
@@ -397,6 +401,7 @@ export default defineLesson({
             required: false,
             skills: ["B01"],
             rule: "sounds",
+            track: "bass",
             anyOf: ["snd.fingerbass", "snd.wave.sawtooth"],
           },
           {
@@ -410,8 +415,7 @@ export default defineLesson({
             members: { allowed: ["fifth", "octave"], minRatio: 0.2 },
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{label}: not yet. {detail}." },
         hints: ladder(
           "Bar 1's chord is Am, stacked on 5 in `.add()`. Compare that with the bass's first number.",
           "The bass can take the chords' own numbers from `.add()`, one a bar, in the same order.",
@@ -459,6 +463,23 @@ export default defineLesson({
           {
             name: "roots on beat 1, each with its 5th on beat 3",
             response: { code: make(bass("<[5 ~ 9 ~] [3 ~ 7 ~] [0 ~ 4 ~] [4 ~ 8 ~]>")) },
+            expect: "pass",
+          },
+          {
+            name: "the chords supply the roots on their own",
+            response: { code: code(chords(MAKE_ROOTS)) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the bass starts on beat 2 and leaves beat 1 to the chords",
+            response: { code: make(bass("<[~ 5 ~ ~] [~ 3 ~ ~] [~ 0 ~ ~] [~ 4 ~ ~]>")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "new tone and a rest before each change",
+            response: { code: make(bass("<[-2 ~] [3 ~] [0 ~] [-3 ~]>", '.s("fingerbass").lpf(500)')) },
             expect: "pass",
           },
         ],

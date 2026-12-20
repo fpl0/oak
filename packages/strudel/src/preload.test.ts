@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import * as webaudio from "@strudel/webaudio";
 import type { HapValue } from "./pack.ts";
-import { fileKeyOf, valuesOfPattern, warmAhead } from "./preload.ts";
+import { fileKeyOf, valuesOfPattern, valuesOfSpec, warmAhead, warmAll, warmValue } from "./preload.ts";
 
 const noop = () => undefined;
 webaudio.registerSound("t_pitched", noop, {
@@ -18,6 +18,14 @@ webaudio.registerSound("t_layered", noop, {
   split: [0.6],
 });
 webaudio.registerSound("t_font", noop, { type: "soundfont", fonts: ["0000_test"] });
+webaudio.registerSound("t_wt", noop, {
+  type: "wavetable",
+  tables: ["/sounds/wt/t_wt_0.wav", "/sounds/wt/t_wt_1.wav"],
+});
+webaudio.registerSound("t_wt_missing", noop, {
+  type: "wavetable",
+  tables: ["/sounds/wt/t_wt_missing.wav"],
+});
 
 /** A pattern whose query lists haps voice by voice, as a stack does. */
 function stackOf(haps: { at: number; value: HapValue }[]) {
@@ -55,6 +63,75 @@ describe("fileKeyOf", () => {
     expect(fileKeyOf({ s: "t_font", note: 60, velocity: 0.4 })).toBe(fileKeyOf({ s: "t_font", note: 60 }));
     expect(fileKeyOf({ s: "t_font", note: 60 })).not.toBe(fileKeyOf({ s: "t_font", note: 62 }));
     expect(fileKeyOf({ s: "t_nothing", n: 1 })).not.toBe(fileKeyOf({ s: "t_nothing", n: 2 }));
+  });
+
+  test("wavetables share a file across pitches and split by variant", () => {
+    expect(fileKeyOf({ s: "t_wt", note: "c3" })).toBe("wavetable /sounds/wt/t_wt_0.wav");
+    expect(fileKeyOf({ s: "t_wt", note: "c3" })).toBe(fileKeyOf({ s: "t_wt", note: "g4" }));
+    expect(fileKeyOf({ s: "t_wt", n: 0 })).not.toBe(fileKeyOf({ s: "t_wt", n: 1 }));
+    expect(fileKeyOf({ s: "t_wt", n: 2 })).toBe(fileKeyOf({ s: "t_wt", n: 0 }));
+  });
+});
+
+describe("wavetable preloading", () => {
+  test("valuesOfSpec expands layered pitched samples across velocity layers when notes are given", () => {
+    expect(valuesOfSpec({ s: "t_layered", notes: ["c3"] })).toEqual([
+      { s: "t_layered", n: 0, note: "c3", velocity: 0.3 },
+      { s: "t_layered", n: 0, note: "c3" },
+    ]);
+    expect(valuesOfSpec({ s: "t_pitched", notes: ["c3"] })).toEqual([{ s: "t_pitched", n: 0, note: "c3" }]);
+  });
+
+  test("valuesOfSpec expands all wavetable variants when n is omitted", () => {
+    expect(valuesOfSpec({ s: "t_wt" })).toEqual([
+      { s: "t_wt", n: 0 },
+      { s: "t_wt", n: 1 },
+    ]);
+    expect(valuesOfSpec({ s: "t_wt", n: 1 })).toEqual([{ s: "t_wt", n: 1 }]);
+  });
+
+  test("warmValue loads and decodes wavetables even before AudioWorkletNode is registered, and reports failures", async () => {
+    const g = globalThis as Record<string, unknown>;
+    const savedFetch = g.fetch;
+    const savedOffline = g.OfflineAudioContext;
+    const savedWorklet = g.AudioWorkletNode;
+    const fetched: string[] = [];
+    webaudio.setAudioContext({ currentTime: 0 } as unknown as AudioContext);
+    g.fetch = async (url: string) => {
+      fetched.push(url);
+      if (url.includes("missing")) throw new TypeError("network error");
+      return { arrayBuffer: async () => new ArrayBuffer(12) };
+    };
+    g.OfflineAudioContext = class {
+      async decodeAudioData() {
+        return { getChannelData: () => new Float32Array(2048) };
+      }
+    };
+    g.AudioWorkletNode = class {
+      constructor() {
+        throw new DOMException(
+          "The node name 'wavetable-oscillator-processor' is not defined in AudioWorkletGlobalScope.",
+          "InvalidStateError",
+        );
+      }
+    };
+    try {
+      expect(await warmValue({ s: "t_wt", n: 0, note: "c3" })).toBe("warmed");
+      expect(fetched).toEqual(["/sounds/wt/t_wt_0.wav"]);
+      // Second warm of another pitch hits superdough's loadCache (no second fetch).
+      expect(await warmValue({ s: "t_wt", n: 0, note: "g4" })).toBe("warmed");
+      expect(fetched).toEqual(["/sounds/wt/t_wt_0.wav"]);
+      // Failed fetch is reported as missing by warmAll.
+      const report = await warmAll([{ s: "t_wt_missing", note: "c3" }]);
+      expect(report.warmed).toBe(0);
+      expect(report.missing).toEqual(["t_wt_missing"]);
+    } finally {
+      g.fetch = savedFetch;
+      if (savedOffline === undefined) delete g.OfflineAudioContext;
+      else g.OfflineAudioContext = savedOffline;
+      if (savedWorklet === undefined) delete g.AudioWorkletNode;
+      else g.AudioWorkletNode = savedWorklet;
+    }
   });
 });
 

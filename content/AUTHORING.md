@@ -235,6 +235,8 @@ For **Make** steps:
 
 For **ear, sing, tap** steps:
 
+- [ ] A generated listening mini-set carries `earTrials` on its typed step in `lesson.ts`. Use a positive whole number and a generator without a fixed seed on an `ear` or `quiz` step. A single question or an `all` exercise with individually authored parts needs no count. Any `<EarDrill>` in the prose must agree with the step’s family, level and count.
+- [ ] Budget for the whole set. The player supplies the question number and controls. A retry stays on the same draw. A fresh set favours newly introduced categories, then mixes the available material. Keys and musical patterns can repeat. The pass text may appear after one correct answer, so use it to teach the next listen. Avoid claims that the learner has already heard or mastered every option.
 - [ ] Stimuli come from a family generator (`stimulus: { src: 'generator', family, level }`) unless the lesson needs a fixed example. A generator stimulus has no tests in the lesson (the generator is tested in `@oak/drills`).
 - [ ] `sing` declares `fallback`; tolerance is `cents: 'learner'`; tap tolerance is `windowMs: 'auto'` (check 14). Sung targets are degrees or stimulus-relative, so the engine can fold them into the learner's range. A degree pattern says what the learner sings on (`labels: "numbers"` before U03.L08, `"syllables"` from it) and, when it crosses home, the octaves (`octaves`). Only U00.L02's first note is `lenient` (§16.3).
 - [ ] Tap tests are tap times in **seconds from the start of the stimulus** (the count-in is not counted). U01.L01's `beatTimes(bpm, n, every, offset)` builds them; test the on-beat taps (pass), half-speed taps and taps on the off-beats (fail), no taps (fail).

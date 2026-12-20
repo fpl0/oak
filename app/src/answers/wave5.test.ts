@@ -249,6 +249,75 @@ describe("bar grid", () => {
     const entries = new Set(barGridPalette(blues, F_MAJOR).map((b) => b.entry));
     for (const rn of plan) expect(entries.has(rn)).toBe(true);
   });
+
+  test("J4.L02 S3 jazz blues palette includes #4 (Bo7 / B°7) and round-trips through entryFor/entryParts", () => {
+    const jazzSpec: AnswerSpecOf<"bar-grid"> = {
+      ui: "bar-grid",
+      bars: 12,
+      perRow: 4,
+      entry: "symbol",
+      qualities: ["maj7", "7", "m7", "m7b5", "dim7"],
+      given: [1, 4, 11, 12],
+    };
+    expect(spellDegreeName("F", "#4")).toBe("B");
+    expect(entryFor("symbol", 4, 1, "dim7", F_MAJOR)).toBe("Bo7");
+    expect(entryText("symbol", "Bo7")).toBe("B°7");
+    expect(entryParts("symbol", "Bo7", F_MAJOR)).toEqual({ degree: 4, alt: 1, quality: "dim7" });
+    expect(entryParts("symbol", "Bdim7", F_MAJOR)).toEqual({ degree: 4, alt: 1, quality: "dim7" });
+    expect(entryFor("rn", 4, 1, "dim7", F_MAJOR)).toBe("#ivo7");
+    expect(entryParts("rn", "#ivo7", F_MAJOR)).toEqual({ degree: 4, alt: 1, quality: "dim7" });
+
+    const pal = barGridPalette(jazzSpec, F_MAJOR);
+    const sharpFour = pal.find((b) => b.key === "+4");
+    expect(sharpFour).toEqual({ degree: 4, alt: 1, entry: "Bo7", key: "+4" });
+
+    // Major triad palette with dim also offers #4 as dim.
+    const majorTriads = barGridPalette({ entry: "rn", qualities: ["maj", "min", "dim"] }, C_MAJOR);
+    expect(majorTriads.find((b) => b.key === "+4")).toEqual({
+      degree: 4,
+      alt: 1,
+      entry: "#ivo",
+      key: "+4",
+    });
+
+    // Placing Bo7 in bar 6 of J4.L02 S3's chart works.
+    const start = barGridStart(jazzSpec, [
+      "F7",
+      "Bb7",
+      "F7",
+      "Cm7",
+      "Bb7",
+      "Bo7",
+      "F7",
+      "D7",
+      "Gm7",
+      "C7",
+      "F7",
+      "Gm7",
+    ]);
+    const placed = placeEntry(start, jazzSpec, sharpFour?.entry ?? "", 5);
+    expect(placed.value[5]).toBe("Bo7");
+  });
+
+  test("flat keys (Db major, Gb major) simplify double-flat borrowed roots without throwing", () => {
+    const dbMajor = { tonic: "Db", mode: "major" } as const;
+    const gbMajor = { tonic: "Gb", mode: "major" } as const;
+    const spec = { entry: "symbol" as const, qualities: ["maj", "min", "7"] as const };
+
+    const dbPal = barGridPalette(spec, dbMajor);
+    expect(dbPal.every((b) => !b.entry.includes("bb") && !b.entry.includes("##"))).toBe(true);
+    expect(dbPal.find((b) => b.key === "-6")?.entry).toBe("A");
+    expect(dbPal.find((b) => b.key === "-3")?.entry).toBe("Fb");
+    expect(entryParts("symbol", "A", dbMajor)).toEqual({ degree: 6, alt: -1, quality: "maj" });
+    expect(cycleEntryQuality("symbol", "A", ["maj", "7"], dbMajor)).toBe("A7");
+
+    const gbPal = barGridPalette(spec, gbMajor);
+    expect(gbPal.every((b) => !b.entry.includes("bb") && !b.entry.includes("##"))).toBe(true);
+    expect(gbPal.find((b) => b.key === "-3")?.entry).toBe("A");
+    expect(gbPal.find((b) => b.key === "-6")?.entry).toBe("D");
+    expect(entryParts("symbol", "A", gbMajor)).toEqual({ degree: 3, alt: -1, quality: "maj" });
+    expect(entryParts("symbol", "D", gbMajor)).toEqual({ degree: 6, alt: -1, quality: "maj" });
+  });
 });
 
 describe("scale builder", () => {
@@ -327,6 +396,64 @@ describe("scale builder", () => {
     const built = scaleRun(["1", "b3", "4", "b5", "5", "b7"], "A").slice(0, 6);
     const r = await evalHeadless('note("a4 c5 d5 eb5 e5 g5").s("piano")', 1);
     expect(r.events.map((e) => e.midi)).toEqual(built);
+  });
+
+  test("Lydian scales spell #4 (fi) and white keys avoid spurious Cb or double flats in Db/Gb", () => {
+    // F Lydian: F G A B C D E -> 1 2 3 #4 5 6 7, and B white key reads B4 (never C♭5).
+    const fLydian = [65, 67, 69, 71, 72, 74, 76];
+    expect(keyInScale(71, "F")).toBe("B4");
+    expect(keyInScale(71, "F", { from: "major" })).toBe("B4");
+    expect(valueDegrees(fLydian, "F")).toEqual(["1", "2", "3", "#4", "5", "6", "7"]);
+    expect(valueDegrees(fLydian, "F").map((d) => spellDegreeName("F", d))).toEqual([
+      "F",
+      "G",
+      "A",
+      "B",
+      "C",
+      "D",
+      "E",
+    ]);
+    expect(syllableOfDegree("#4")).toBe("fi");
+
+    // C Lydian: C D E F# G A B -> 1 2 3 #4 5 6 7.
+    const cLydian = [60, 62, 64, 66, 67, 69, 71];
+    expect(valueDegrees(cLydian, "C")).toEqual(["1", "2", "3", "#4", "5", "6", "7"]);
+    expect(valueDegrees(cLydian, "C").map((d) => spellDegreeName("C", d))).toEqual([
+      "C",
+      "D",
+      "E",
+      "F#",
+      "G",
+      "A",
+      "B",
+    ]);
+    expect(degreeOfMidi(66, 0, { palette: ["1", "2", "3", "4", "#4", "5", "6", "7"] })).toBe("#4");
+    expect(degreeOfMidi(66, 0, { from: "lydian" })).toBe("#4");
+
+    // Blues (which includes 4) keeps b5.
+    expect(valueDegrees([60, 63, 65, 66, 67, 70], "C")).toEqual(["1", "b3", "4", "b5", "5", "b7"]);
+
+    // Db major white keys: natural letters C D E F G A B, never double flats or spurious Fb/Cb.
+    const whitesC4toB4 = [60, 62, 64, 65, 67, 69, 71];
+    expect(whitesC4toB4.map((m) => keyInScale(m, "Db").replace(/-?\d+$/, ""))).toEqual([
+      "C",
+      "D",
+      "E",
+      "F",
+      "G",
+      "A",
+      "B",
+    ]);
+    // Gb major actually uses Cb (4th degree), while other white keys stay natural (never double flats).
+    expect(whitesC4toB4.map((m) => keyInScale(m, "Gb").replace(/-?\d+$/, ""))).toEqual([
+      "C",
+      "D",
+      "E",
+      "F",
+      "G",
+      "A",
+      "C♭",
+    ]);
   });
 });
 

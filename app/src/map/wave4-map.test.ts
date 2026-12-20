@@ -77,10 +77,12 @@ describe("the U05–U07 strands", () => {
   test("X1's sessions are the next item by their capstone (not the raw session id)", () => {
     const p = whatsNext({ next: "X1.S1" as never }, syllabus, graph);
     expect(p.kind).toBe("capstone");
-    expect(p.title).toBe("X1 · X1 Folk Transcription");
+    expect(p.title).toBe("X1 · Folk Transcription");
     const cp = whatsNext({ next: "U07.CP" as never }, syllabus, graph);
     expect(p.targets.sort()).toEqual(cp.targets.sort());
-    expect(whatsNext({ next: "C2.S2" as never }, syllabus, graph).title).toBe("C2 · C2 Four-Chord Song");
+    expect(whatsNext({ next: "C2.S2" as never }, syllabus, graph).title).toBe(
+      "C2 · Four-Chord Song · session 2",
+    );
   });
 });
 
@@ -107,7 +109,9 @@ describe("families, honestly", () => {
   test("the harmony composite is the mixed review the triad-quality family joins", () => {
     expect(isComposite(mix)).toBe(true);
     expect(quality.mix).toBe("harmony");
-    expect(familiesOf("E08", families).map((f) => f.id)).toContain("fam.chd.quality-triad");
+    const triad = graph.nodes.find((s) => s.id === "E08");
+    if (!triad) throw new Error("Missing triad skill");
+    expect(familiesOf(triad, families).map((f) => f.id)).toContain("fam.chd.quality-triad");
   });
 
   test("active, graduated, resting: never 'mastered', never lost", () => {

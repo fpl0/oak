@@ -142,12 +142,22 @@ test("CF-A from “CF-A open”: two starts; the plan with its bridge and length
     timeout: 30_000,
   });
 
-  // Session 3: the tunes and the bridge. The bridge has its own tune and the line for it is met; the session ends.
+  // Session 3: harmony alone does not demonstrate a tune in the song and its bridge.
   await expect(page.locator('[data-session="CF-A.S3"]')).toHaveAttribute("aria-current", "step", {
     timeout: 30_000,
   });
   await expect(rule(page, bridge)).toHaveAttribute("data-state", "met", { timeout: 60_000 });
   await expect(rule(page, devices)).toHaveAttribute("data-state", "met");
+  const task = page.getByTestId("session-practice");
+  await expect(task).toContainText("Tune heard");
+  await setCode(page, "CF-A", CF_A_SINGLE.replace("[8, melBridge]", "[8, melBridge.gain(0)]"));
+  await expect(task).toContainText("Answer the tune", { timeout: 30_000 });
+  await page.getByTestId("check-track").click();
+  await expect(page.getByRole("status").filter({ hasText: /Answer the tune/ })).toBeVisible({
+    timeout: 30_000,
+  });
+  await setCode(page, "CF-A", CF_A_SINGLE);
+  await expect(task).toContainText("Tune heard", { timeout: 30_000 });
   await page.getByTestId("finish-session").click();
   await expect(page.getByRole("status").filter({ hasText: "Session 3 of 4 done." })).toBeVisible({
     timeout: 30_000,
@@ -213,8 +223,31 @@ test("CF-A.S4 from “CF-A.S3 done”: a chorus short of two minutes; the Master
     timeout: 30_000,
   });
   await expect(ref.getByTestId("master-match")).toContainText(/^Your single is .+ Chromatic Colour\./);
-  await ref.getByTestId("master-hear-reference").click();
+  const mine = ref.getByTestId("master-hear-mine");
+  await mine.click();
   await expect(ref.getByTestId("master-hear-reference")).toHaveText("Hear 20 seconds of it");
+  await expect(mine).toHaveText(/^Stop your/, { timeout: 30_000 });
+  await expect(page.getByTestId("play-toggle")).toHaveAccessibleName("Stop");
+  await page.waitForTimeout(500);
+  await expect
+    .poll(
+      () =>
+        page.evaluate(
+          () =>
+            (
+              globalThis as { __oakStrudel?: { master: { level(): { rms: number } } } }
+            ).__oakStrudel?.master.level().rms ?? -1,
+        ),
+      { intervals: [80, 100], timeout: 8000 },
+    )
+    .toBeGreaterThan(0.005);
+  await mine.click();
+  await expect(page.getByTestId("play-toggle")).toHaveAccessibleName("Play");
+  await expect(master.getByTestId("master-credit")).toHaveCount(0);
+  await master.getByTestId("master-tick-reference").check();
+  await expect(master.getByTestId("master-credit")).toContainText("Chromatic Colour");
+  await master.getByTestId("master-tick-reference").uncheck();
+  await expect(master.getByTestId("master-credit")).toHaveCount(0);
   await master.getByTestId("master-tick-reference").check();
   await expect(master.getByTestId("master-progress")).toHaveText("2 of 4 · never required");
   await shots(page, "cf-a-s4-reference");

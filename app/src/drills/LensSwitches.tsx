@@ -35,12 +35,15 @@ export function LensSwitches({
   chords = false,
   track = [],
   notes = true,
+  hideNoteNames = false,
 }: {
   lenses: Lenses;
   className?: string;
   chords?: boolean;
   track?: readonly TrackLensId[];
   notes?: boolean;
+  /** Note names only appear in post-answer feedback on ear trials; hide the switch while it has nothing to label. */
+  hideNoteNames?: boolean;
 }) {
   type Entry =
     | { kind: "note"; id: LensId }
@@ -48,7 +51,10 @@ export function LensSwitches({
     | { kind: "track"; id: TrackLensId };
   const ids: Entry[] = [
     ...(notes
-      ? LENS_IDS.filter((id) => lenses.available[id]).map((id) => ({ kind: "note" as const, id }))
+      ? LENS_IDS.filter((id) => lenses.available[id] && !(hideNoteNames && id === "noteNames")).map((id) => ({
+          kind: "note" as const,
+          id,
+        }))
       : []),
     ...(chords
       ? CHORD_LENS_IDS.filter((id) => lenses.chords.available[id]).map((id) => ({

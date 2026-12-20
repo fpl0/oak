@@ -1,7 +1,7 @@
 {/* U05.L04 Arpeggios: prose only, one <Step> per step of lesson.ts. Code lives in lesson.ts. */}
 
 <Step id="S1">
-Your loop from Stacking Thirds again, over the same drums and bass. Not one note has changed, only when each one sounds.
+Listen to the example from Stacking Thirds over the same drums and bass. Both loops use the same chord notes. Only the timing changes.
 
 <Example id="hook" views="code,roll" autoplay />
 
@@ -9,17 +9,17 @@ Your loop from Stacking Thirds again, over the same drums and bass. Not one note
 </Step>
 
 <Step id="S2">
-The new method sits between the stacks and `.scale()`. Its numbers are not degrees: they point into the stack, in the order its notes are written, the first one as 0. Every stack here is written lowest note first, so 0 is the lowest.
+Look for `.arp()` between the stack and `.scale()`. It counts places in the stack, starting at 0. Here the lowest note is written first, so 0 is C, 1 is E, and 2 is G.
 
 <Predict exercise="which-order" />
 </Step>
 
 <Step id="S3">
-The hook's pattern, `0 1 2 1`, plays lowest, middle, highest, middle. Change it and listen.
+The hook's pattern, `0 1 2 1`, plays lowest, middle, highest, middle on every chord: the number in `.arp()` stays the same while the pitch changes with each stack. Change it and listen.
 
 <Example id="the-loop" views="code,roll" />
 
-<OnPass>One number, one note, sharing the bar like any pattern. `0 1 2` climbs, `2 1 0` falls, and `0 2 1` skips past the middle and comes back to it.</OnPass>
+<OnPass>Here each stack lasts a whole bar, so every number plays a note. `0 1 2` climbs, `2 1 0` falls, and `0 2 1` skips past the middle and comes back to it.</OnPass>
 </Step>
 
 <Step id="S4">
@@ -31,7 +31,9 @@ Same chords, same shape, twice as many notes. This is how a pianist keeps a slow
 </Step>
 
 <Step id="S5">
-In Stacking Thirds your chords could only strike all at once. Now each one can walk, skip or pause inside its bar. Broken, they play the four bars that open your song, over Oak's bass and its soft held chords, as the drums come in. A `~` in the pattern makes a gap, and a tune on top can fill it.
+Your broken chords open the song over Oak’s drums and bass. Try a gap with `~` in the arpeggio and let a tune fill it.
+
+**Already playing short chords?** The rhythm in `.arp()` runs across the bar. It doesn’t restart at each stack. A number that lands on a rest in `n()` makes no sound. Keep your rhythm by fitting two positions into a beat where the stack plays, or let the stack last longer.
 
 <Make exercise="broken-chords-on-the-bass" />
 

@@ -53,12 +53,8 @@ const PULSE = 'hats: s("hh*16").velocity("[1 .5 .8 .5]*4").gain(.3)';
 const MACHINE = code(...DRUMS, BASS, KEYS, GTR);
 const THREE_PARTS = code(BASS, KEYS, GTR);
 
-/** S2: the bass and the drums, the clav quietly under them. */
-const TAP_STIMULUS = code(
-  ...DRUMS,
-  BASS,
-  'keys: note("~ ~ eb4 ~ ~ ~ ~ g4 ~ ~ ~ ~ bb4 ~ g4 ~").s("clav").clip(.3).gain(.3)',
-);
+/** S2: the bass, the drums and the clav, the clav clearly forward to tap along with. */
+const TAP_STIMULUS = code(...DRUMS, BASS, KEYS);
 /** Seconds from the start of a tap stimulus: the sixteenths `steps` of each of `bars` bars. */
 const taps = (steps: number[], bars = 2) =>
   Array.from({ length: bars }, (_, b) =>
@@ -92,7 +88,7 @@ const plain = (starter: string) => starter.replace(/[⟪⟫]/g, "");
 const CLAV_IN_GAPS: RubricRule = {
   id: "clav-in-gaps",
   label:
-    "Apart from beat 1, the clav shares no place with the bass and has at least 2 places of its own; together they fill 6 or more of the 16 places",
+    "Apart from beat 1, the clav shares no place with the bass and has at least 3 places of its own (filling 6 or more of the 16 places together)",
   required: true,
   skills: ["B04", "R14"],
   rule: "custom",
@@ -139,7 +135,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "R1.L04",
-  version: 5,
+  version: 7,
   title: "Interlock",
   objective: "I can make bass, clav and guitar fit into each other's gaps, so together they play one rhythm.",
   key: { tonic: "C", mode: "minor" },
@@ -164,27 +160,29 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Listen to the bass, the clav and the guitar one at a time over a quiet hi-hat, then all three with the drums. Notice the holes in each part, and whether the last loop sounds like three parts or one.",
+          "Tap the three bass notes. Keep tapping them while you listen to the clav and guitar. When all three play together, which instrument answers the first bass note?",
         skills: [{ skill: "R14", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Tap the combined rhythm. Say the instrument names in order. Where would you leave rests in the guitar line?",
         items: [
           {
             code: code(PULSE, BASS),
-            caption: "The bass alone: three notes a bar. Where are its gaps?",
+            caption: "Bass with hi-hat.",
             bars: 2,
           },
           {
             code: code(PULSE, KEYS),
-            caption: "The clav alone: four short notes. Does any land on the one?",
+            caption: "Clav with hi-hat.",
             bars: 2,
           },
           {
             code: code(PULSE, GTR),
-            caption: "The guitar alone: three short chords, each close to a beat.",
+            caption: "Guitar with hi-hat.",
             bars: 2,
           },
-          { code: MACHINE, caption: "All three with the drums.", bars: 2 },
+          { code: MACHINE, caption: "All three parts with the drums.", bars: 2 },
         ],
       },
     },
@@ -200,7 +198,7 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Tap with the clav only: the short, bright, clicking notes above the bass. It plays four times a bar and never on beat 1. Ignore the bass and the drums. Two bars, eight taps in all. Done when each tap lands with a clav note.",
+          "Tap with the clav alone. It plays four times in each bar, eight times in all. Leave beat 1 to the bass.",
         skills: [{ skill: "R14", w: 1 }],
         hints: ladder(
           "Listen past the bass for the short, bright clav notes: they fall where the bass is silent.",
@@ -261,8 +259,8 @@ export default defineLesson({
             q: "choice",
             prompt: "Where do two or more of the parts start a note together?",
             options: [
-              { id: "nowhere", label: "Nowhere: each place belongs to one part" },
-              { id: "one", label: "Only on the one" },
+              { id: "nowhere", label: "At no point" },
+              { id: "one", label: "Only on beat 1" },
               { id: "beats", label: "On every beat" },
             ],
             correct: ["nowhere"],
@@ -472,11 +470,11 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "your-machine",
-        version: 1,
+        version: 2,
         role: "practice",
         title: "Funk machine",
         prompt:
-          "Move the clav and guitar off the bass's three places. Required: give each part at least two places of its own, share few places apart from beat 1, and fill 8 or more of the 16 places together. They then play your song's break. Also on the checklist: the bass with the kick, a clav that pulls.",
+          "Give bass, clav and guitar pitched parts. In each bar give each line at least two places of its own. Together fill at least 8 of 16 places, sharing at most a quarter of those you play, apart from beat 1. Try locking the bass to the kick.",
         skills: [
           { skill: "R14", w: 0.5 },
           { skill: "B04", w: 0.5 },
@@ -488,12 +486,18 @@ export default defineLesson({
           {
             id: "parts-interlock",
             label:
-              "Bass, clav and guitar each have at least 2 places of their own, at most a quarter of the played places are shared (beat 1 aside), and together they fill 8 or more of the 16",
+              "Three pitched parts interlock in each bar, each with two places of its own and at least eight played together",
             required: true,
             skills: ["R14", "B04"],
             rule: "custom",
             fn: "interlock",
-            params: { tracks: ["bass", "keys", "gtr"], maxShared: 0.25, minOwn: 2, minCover: 8 },
+            params: {
+              tracks: ["bass", "keys", "gtr"],
+              maxShared: 0.25,
+              minOwn: 2,
+              minCover: 8,
+              pitched: true,
+            },
           },
           {
             id: "bass-with-kick",
@@ -515,8 +519,7 @@ export default defineLesson({
             min: 4,
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{label}: not yet. {detail}." },
         hints: ladder(
           "List the places each part plays in one bar: right now all three share the same three.",
           "Each part's rhythm is the string in its `.struct()` or its note string. Keep the bass with the kick, then give the clav and the guitar the places the bass leaves.",
@@ -584,6 +587,18 @@ export default defineLesson({
           {
             name: "the right places, the guitar 30 dB under the bass: not heard",
             response: { code: make(BASS, KEYS, gtr(GTR_RHYTHM).replace(".gain(.6)", ".gain(.03)")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "a kick replaces the bass part",
+            response: { code: make('bass: s("bd*4")', KEYS, GTR) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the right pattern on two drum lines in place of pitches",
+            response: { code: make(BASS, 'keys: s("bd*4")', 'gtr: s("sd*4")') },
             expect: "fail",
             feedback: ["rubric.unmet"],
           },

@@ -5,9 +5,12 @@
 // (d13), and "a later session" rows.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { MasterReading } from "@oak/audio/master-meter";
-import { CORE_DEVICES, type RubricRule } from "@oak/content-kit";
+import { CORE_DEVICES, R, type RubricRule, stripMarkers } from "@oak/content-kit";
 import { formView } from "@oak/grader";
-import { checklistOf, readiness } from "./checklist.ts";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { Checklist } from "./Checklist.tsx";
+import { checklistOf, melodyPractice, readiness, sessionReadiness } from "./checklist.ts";
 import {
   DEVICE_INFO,
   deviceBarsText,
@@ -268,6 +271,112 @@ describe("CF-A: the device counter", () => {
 });
 
 describe("CF-A: the bridge, the length, and what belongs to a later session", () => {
+  const starter = stripMarkers(capstone("CF-A").brief?.code.starter ?? "").code;
+  test("the bridge listening prompt compares A with A♭ and F against the same F minor chord", async () => {
+    expect(starter).toContain("5b (Ab) or 3 (F)");
+    for (const [degree, midi] of [
+      ["5", 45],
+      ["5b", 44],
+      ["3", 41],
+    ] as const) {
+      const code = starter
+        .replace("<Am Am F F Dm Dm G G>", "<Fm Fm F F Dm Dm G G>")
+        .replace("<5 5 3 3", `<${degree} ${degree} 3 3`);
+      const { n } = await analysePiece("CF-A", code);
+      for (const bar of [36, 37]) {
+        const pitches = (track: string) =>
+          n.byTrack[track]?.filter((e) => R.toNum(e.onset) === bar).map((e) => e.midi);
+        expect(pitches("bass")).toEqual([midi]);
+        expect(pitches("chords")).toContain(68);
+      }
+    }
+  });
+
+  test("a groove-led single can release while the optional bridge answer is still open", async () => {
+    const piece = starter
+      .replace("<C Am F G>", "<C Bb F G>")
+      .replace("<F G C C>", "<F G E7 Am>")
+      .replace("<Am Am F F Dm Dm G G>", "<Fm Fm C C Ab Bb G G>")
+      .replace('n("<3 4 0 0>").struct("x*4")', 'n("<3 4 2 5>").struct("x ~ ~ x ~ x ~ ~")');
+    const c = capstone("CF-A");
+    const focus = c.sessionDefs[2]?.focusRules;
+    for (const line of ["", 'mel: note("c4*2").s("piano")', 'mel: note("c4 e4").s("piano")']) {
+      const code = `${piece}\n${line}`;
+      const result = await gradePiece("CF-A", code);
+      const { n, bars } = await analysePiece("CF-A", code);
+      const step = melodyPractice({ n, form: formView(n, { code, bars }) });
+      const rows = checklistOf(c.brief?.rubric ?? [], result, {}, focus);
+      const render = (last: boolean) =>
+        renderToStaticMarkup(
+          createElement(Checklist, {
+            rows,
+            ready: readiness(rows),
+            sessionReady: sessionReadiness(rows, last, step),
+            checking: false,
+            stale: false,
+          }),
+        );
+      const session = render(false);
+      expect(session).toContain("2 of 3 met for this session");
+      expect(session).toContain("optional for release");
+      expect(session).toContain(line ? "bridge at bar 37 repeats the chorus tune from bar 29" : "Try a tune");
+      const release = render(true);
+      expect(release).toContain("4 of 4 met");
+      expect(release).not.toContain("session-practice");
+      expect(result.status).toBe("pass");
+    }
+  });
+
+  test("two sparse entries can answer by pitch, attack or hold, even over long rests", async () => {
+    const step = async (bridge: string, short = false) => {
+      const hook = short ? 'n("0 2")' : 'n("<~ 3 ~!4 3 ~>")';
+      let code = CF_A_SINGLE.replace(/^const melChorus = .*$/m, `const melChorus = ${hook}`).replace(
+        /^const melBridge = .*$/m,
+        `const melBridge = ${bridge}`,
+      );
+      if (short)
+        code = code
+          .replaceAll("[8, melBridge]", "[4, melBridge]")
+          .replaceAll("[8, bassBridge]", "[4, bassBridge]")
+          .replaceAll("[8, chordsBridge]", "[4, chordsBridge]");
+      const { n, bars } = await analysePiece("CF-A", code);
+      return melodyPractice({ n, form: formView(n, { code, bars }) });
+    };
+    for (const phrase of ['n("<~ 3 ~!4 5 ~>")', 'n("<~ 3 ~!4 [~ 3] ~>")', "melChorus.clip(.5)"]) {
+      expect(await step(phrase)).toMatchObject({ met: true, lead: "Tune heard." });
+    }
+    expect((await step('n("<~ [3,5] ~!6>")')).message).toContain("Answer the tune");
+    expect((await step("melChorus.gain(.9)")).lead).toBe("Same tune.");
+    expect((await step('n("<~ 3 ~!4 5 ~>").gain(.0001)')).met).toBe(false);
+    expect((await step('n("0 2")', true)).lead).toBe("Same tune.");
+    expect((await step('n("0 3")', true)).met).toBe(true);
+  });
+
+  test("session three listens for a tune in the song and its bridge, even after the harmony is ready", async () => {
+    const brief = capstone("CF-A").brief?.rubric ?? [];
+    const focus = capstone("CF-A").sessionDefs[2]?.focusRules;
+    const testDraft = async (code: string) => {
+      const result = await gradePiece("CF-A", code);
+      const { n, bars } = await analysePiece("CF-A", code);
+      const step = melodyPractice({ n, form: formView(n, { code, bars }) });
+      const rows = checklistOf(brief, result, {}, focus);
+      return { rows, today: sessionReadiness(rows, false, step) };
+    };
+    const muted = await testDraft(`${CF_A_SINGLE}.gain(0)`);
+    expect(muted.today).toMatchObject({ ready: false, met: 2, required: 3 });
+    const noTune = await testDraft(CF_A_SINGLE.replace(/^mel:.*$/m, ""));
+    expect(noTune.today).toMatchObject({ ready: false });
+    expect(noTune.rows.find((r) => r.label === "The hook comes back")?.detail).toContain("Sing a short hook");
+    const noBridge = await testDraft(CF_A_SINGLE.replace("[8, melBridge]", "[8, melBridge.gain(0)]"));
+    expect(noBridge.today?.practice?.message).toContain("Answer the tune");
+    const withTune = await testDraft(CF_A_SINGLE);
+    expect(withTune.today).toMatchObject({ ready: true, met: 3, required: 3 });
+    expect(withTune.rows.find((r) => r.label === "The hook comes back")?.state).toBe("met");
+    const duration = ruleOf("CF-A", "duration-sec").id;
+    const earlier = checklistOf(brief, null, {}, focus, false, [duration]);
+    expect(earlier.find((r) => r.id === duration)).toMatchObject({ later: false, state: "unchecked" });
+  });
+
   test("the bridge is found with its bars; without one the row says how the form reads", async () => {
     const full = await read("CF-A", CF_A_SINGLE);
     expect(containsFound(["bridge"], full.form)).toEqual([
@@ -477,11 +586,16 @@ describe("the Master step", () => {
       "The reference is turned down 4.2 dB so both arrive at the same level.",
     );
     expect(matchWords({ referenceDb: 0, matched: true, residualDb: 0 })).toBe(
-      "Both play as they are: they are already at the same level.",
+      "Both already play at the same level.",
     );
-    expect(matchWords({ referenceDb: 2, matched: false, residualDb: 3.1 })).toContain(
-      "3.1 dB of the difference is left",
+    expect(matchWords({ referenceDb: 2, matched: false, residualDb: 3.1 })).toBe(
+      "The reference is turned up 2.0 dB. 3.1 dB of the difference is left. Raising it further would engage the limiter.",
     );
+    expect(matchWords({ referenceDb: -18, matched: false, residualDb: -4.3 })).toBe(
+      "The reference is turned down 18.0 dB, the largest cut Oak makes. 4.3 dB of the difference is left. The reference is still louder.",
+    );
+    expect(matchWords({ referenceDb: 0, matched: false, residualDb: 3 })).not.toContain("same level");
+    expect(matchWords({ referenceDb: 0, matched: false, residualDb: Infinity })).not.toContain("Infinity");
   });
 
   test("the meter bar runs from −48 dB to full scale", () => {
@@ -577,7 +691,7 @@ leadGtr: n("<[5 4 2 4] [0 ~ ~ ~]>").scale("D4:dorian").s("cleangtr")`;
     expect(partPrefix("lead_2")).toBe("lead2");
   });
 
-  test("the grown draft evaluates, reads verse chorus verse chorus bridge chorus and already has its bridge", async () => {
+  test("the grown draft has a plan but its identical sections need a musical change", async () => {
     const plan = planFromSketch(C6_SHORT);
     if (!plan.ok) throw new Error(plan.problem);
     const { form, bars } = await read("CF-A", plan.code);
@@ -593,7 +707,9 @@ leadGtr: n("<[5 4 2 4] [0 ~ ~ ~]>").scale("D4:dorian").s("cleangtr")`;
     ]);
     const result = await gradePiece("CF-A", plan.code);
     expect(result.status).not.toBe("error");
-    expect(result.rubric?.find((r) => r.ruleId === ruleOf("CF-A", "form").id)?.ok).toBe(true);
+    const formRow = result.rubric?.find((r) => r.ruleId === ruleOf("CF-A", "form").id);
+    expect(formRow?.ok).toBe(false);
+    expect(formRow?.diag?.params.detail).toContain("repeats");
   });
 
   test("a sketch with no labelled part, or one already in sections, says why it cannot be the verse", () => {

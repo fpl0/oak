@@ -1,6 +1,6 @@
 // U01.L01 Heartbeat (exemplar). Feel the pulse, set a tempo with setcpm(bpm/4), learn that one cycle is
 // one bar, write a one-line beat. Tools in reach: s, setcpm, space-separated sequences, `*`, bd sd hh cp
-// rim and labels (rests arrive in U01.L02, brackets in U01.L04). Spec: content/specs/U01.md.
+// rim, ~ for a silent step and labels (the count through a silence is taught in U01.L02, brackets in U01.L04). Spec: content/specs/U01.md.
 import { defineLesson, type HintLadder } from "@oak/content-kit";
 
 const BPM = 96;
@@ -8,6 +8,8 @@ const tempo = (bpm: number) => `setcpm(${bpm}/4)\n\n`;
 const GROOVE_LINES = 'drums: s("bd sd bd sd")\nhats: s("hh*8")';
 /** The groove the lesson keeps coming back to: kick and snare on the four beats, hats twice as fast. */
 const groove = (bpm: number) => `${tempo(bpm)}${GROOVE_LINES}`;
+// Two little answers between nods. The next step strips the embellishments back to steady hats.
+const HOOK = `${tempo(BPM)}drums: s("bd sd bd sd")\nperc: s("hh hh hh rim hh hh hh cp")`;
 const kickLine = (pattern: string, bpm = 120) => `${tempo(bpm)}drums: s("${pattern}")`;
 
 const ladder = (nudge: string, pointer: string, partial: string): HintLadder => [
@@ -42,7 +44,7 @@ const TAP_FEEDBACK = {
 
 export default defineLesson({
   id: "U01.L01",
-  version: 4,
+  version: 7,
   title: "Heartbeat",
   objective: "I can find the beat, set a tempo with setcpm, and write a one-bar beat on one line.",
   key: { tonic: "C", mode: "major" },
@@ -64,18 +66,18 @@ export default defineLesson({
       title: "Find the beat",
       minutes: 0.5,
       ui: { panels: { roll: true, staff: false, keyboard: false }, band: BAND },
-      example: { id: "groove", code: groove(BPM), bars: 4 },
+      example: { id: "groove", code: HOOK, bars: 4 },
       exercise: {
         kind: "listen",
         id: "find-the-beat",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Nod your head along with the groove. Listen for which drums your nod lands with: the low thump of the kick, the crisp crack of the snare, or the fast ticks of the hats.",
+          "Take one step with each low kick and each crisp snare. When you hear the wooden click and the clap, do they fall on a step or between steps?",
         skills: [{ skill: "R01", w: 1 }],
         hints: null,
         tests: [],
-        items: [{ code: groove(BPM), caption: "Kick and snare on one line, hats on the other.", bars: 4 }],
+        items: [{ code: HOOK, caption: "Kick and snare underneath, hats, rim and clap above.", bars: 4 }],
       },
     },
     {
@@ -90,7 +92,7 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Tap once on every kick and every snare: the kick is the low thump, the snare the crisp crack. Do not tap the hats, the fast ticks in between. That makes eight taps in all, evenly spaced.",
+          "Tap on each low kick and each crisp snare. Let the faster ticks pass between your taps. Aim for eight evenly spaced taps in all.",
         skills: [
           { skill: "R01", w: 0.5 },
           { skill: "E01", w: 0.5 },
@@ -128,8 +130,7 @@ export default defineLesson({
         id: "bigger-number",
         version: 1,
         role: "practice",
-        prompt:
-          "The first line now says 132 where it said 96, and nothing else has changed. Predict what you will hear, and pick one answer.",
+        prompt: "What will happen to the groove when 96 changes to 132?",
         skills: [{ skill: "R02", w: 1 }],
         hints: null,
         tests: [],
@@ -153,7 +154,7 @@ export default defineLesson({
       exercise: {
         kind: "run-investigate",
         id: "turn-the-dial",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
           "Listen at 132 first. Then change 132 in the first line to 70 and listen, then to 160 and listen again. Answer the question below.",
@@ -172,7 +173,7 @@ export default defineLesson({
         questions: [
           {
             q: "choice",
-            prompt: "What does the first number in `setcpm(132/4)` count?",
+            prompt: "In this four-beat loop, what does 132 in `setcpm(132/4)` count?",
             options: [
               { id: "bpm", label: "Beats per minute" },
               { id: "hits", label: "Drum hits per loop" },
@@ -196,7 +197,7 @@ export default defineLesson({
       exercise: {
         kind: "run-investigate",
         id: "one-loop-one-bar",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
           "Count the sounds from one kick up to the next, the kick itself included. Then add two more `hh` to the end of the line inside the quotes and listen again. Answer the two questions below.",
@@ -215,7 +216,8 @@ export default defineLesson({
         questions: [
           {
             q: "number",
-            prompt: "How many sounds play from one kick up to the next, counting the kick?",
+            prompt:
+              "Before you added the hats, how many sounds played from one kick up to the next, counting the first kick?",
             correct: 4,
           },
           {
@@ -378,7 +380,7 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Write the one-bar drum beat that opens your song, at a tempo you choose. The starter plays one kick per bar: give each of the four beats its own sound. Done when a sound starts on every beat.",
+          "Choose a tempo. Turn the single kick into a drum beat with a sound on each of the four beats.",
         skills: [
           { skill: "R01", w: 0.5 },
           { skill: "R02", w: 0.25 },
@@ -386,7 +388,7 @@ export default defineLesson({
         ],
         // One kick a bar: the learner writes the beat, rather than saving one that is already there.
         code: { starter: kickLine("bd", 100) },
-        bars: [1, 2],
+        bars: [1, 1],
         saveAs: "sketch",
         rubric: [
           {

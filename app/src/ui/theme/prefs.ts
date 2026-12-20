@@ -72,47 +72,41 @@ export function resolveReducedMotion(pref: MotionPref, systemReduced: boolean): 
   return systemReduced;
 }
 
-function loadPrefs(): UiPrefs {
+function loadPrefs(): UiPrefs | null {
   try {
-    if (typeof localStorage === "undefined") return DEFAULT_PREFS;
-    return sanitizePrefs(JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}"));
+    if (typeof localStorage === "undefined") return null;
+    const stored = localStorage.getItem(PREFS_KEY);
+    return stored === null ? null : sanitizePrefs(JSON.parse(stored));
   } catch {
-    return DEFAULT_PREFS;
+    return null;
   }
 }
 
-function savePrefs(prefs: UiPrefs): void {
+function savePrefs(prefs: UiPrefs): boolean {
   try {
     localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+    return true;
   } catch {
     // Private mode or storage disabled: preferences last for this tab only.
+    return false;
   }
 }
 
 interface PrefsStore extends UiPrefs {
+  localOnly: boolean;
   set(patch: Partial<UiPrefs>): void;
 }
 
 export const usePrefs = create<PrefsStore>((set, get) => ({
-  ...loadPrefs(),
+  ...(loadPrefs() ?? DEFAULT_PREFS),
+  localOnly: false,
   set(patch) {
-    set(sanitizePrefs({ ...pick(get()), ...patch }));
-    savePrefs(pick(get()));
+    // Another tab can have written since the last storage event was delivered.
+    const current = get().localOnly ? get() : (loadPrefs() ?? get());
+    const next = sanitizePrefs({ ...current, ...patch });
+    set({ ...next, localOnly: !savePrefs(next) });
   },
 }));
-
-function pick(s: UiPrefs): UiPrefs {
-  return {
-    theme: s.theme,
-    motion: s.motion,
-    contrast: s.contrast,
-    uiScale: s.uiScale,
-    calmHighlight: s.calmHighlight,
-    tutorWidth: s.tutorWidth,
-    tutorOpen: s.tutorOpen,
-    macCtrl: s.macCtrl,
-  };
-}
 
 /** Applies prefs to `<html>` and keeps "System" in step with the OS. Call once at start-up. */
 export function installPrefsSync(): () => void {
@@ -131,10 +125,18 @@ export function installPrefsSync(): () => void {
   };
   apply();
   const unsub = usePrefs.subscribe(apply);
+  const receive = (event: StorageEvent) => {
+    if (usePrefs.getState().localOnly || (event.key !== PREFS_KEY && event.key !== null)) return;
+    if (event.storageArea !== window.localStorage) return;
+    // Re-read the current value in case the event was queued behind a newer local write.
+    usePrefs.setState(loadPrefs() ?? DEFAULT_PREFS);
+  };
+  window.addEventListener("storage", receive);
   dark.addEventListener("change", apply);
   reduced.addEventListener("change", apply);
   return () => {
     unsub();
+    window.removeEventListener("storage", receive);
     dark.removeEventListener("change", apply);
     reduced.removeEventListener("change", apply);
   };

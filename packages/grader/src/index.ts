@@ -31,6 +31,7 @@ import type {
 } from "./types.ts";
 
 export { type Dimension, diffDimensions, type PieceView } from "./analyze/diff-dimensions.ts";
+export { instrumentMidi, samplePlaybackRate, soundingNotes } from "./analyze/instrument-pitch.ts";
 // Wave 3 seam (docs/design/wave3.md §3.3): which key each stretch of each track is read in, for degree labels.
 export {
   type EventLabel,
@@ -45,9 +46,9 @@ export {
 // Oak 2.0 W3: the card deck's checkers (cardFacts, describeCard, habitCard).
 export * from "./cards/index.ts";
 // --- realm, evaluation, normalization, lint (grader runtime) --------------------------------------
-export { lintBase, lintOak, lintStrict, sectionsFromAst, toolsUsed } from "./lint/index.ts";
+export { lintBase, lintOak, lintStrict, meterTool, sectionsFromAst, toolsUsed } from "./lint/index.ts";
 export { type NamedToolEntry, nameUnlockSites, type UnlockSiteName } from "./lint/toolbox.ts";
-export { drumRole, inferRoles, normalize, SILENT_GAIN } from "./normalize/nevent.ts";
+export { drumRole, inferRoles, normalize, SILENT_GAIN, toNEvent } from "./normalize/nevent.ts";
 // Performance steps: targets and pass rules; the pitch/tap measurement itself is @oak/pitch's.
 export {
   minIoiMs,
@@ -59,13 +60,18 @@ export {
 // Oak 2.0 W0: visible code rewrites for the Studio's variation tools, and the describer of what changed.
 // W3: re-exported whole, so the variation task (W3 Task 1) adds its transforms in rewrite/index.ts alone.
 export * from "./rewrite/index.ts";
+export { demoPartIssue } from "./rubric/arrangement-goals.ts";
 export { evaluateForGrading } from "./runtime/analyze.ts";
 export { barsToQuery } from "./runtime/caps.ts";
 export { initRealm } from "./runtime/realm.ts";
+export { sectionName } from "./song/section-name.ts";
 export * from "./types.ts";
 
 import { keyEstimate as keyEstimateImpl } from "./analyze/key.ts";
 import { analyzePiece as analyzePieceImpl, linerNotes as linerNotesImpl } from "./analyze/piece.ts";
+
+export { patternedSwing } from "./analyze/swing.ts";
+
 import { straighten as straightenImpl } from "./analyze/swing.ts";
 import {
   periodOf as periodOfImpl,
@@ -100,16 +106,28 @@ import { R as REALM } from "./runtime/realm.ts";
 // `toolsUsed` reads the toolbox the realm was initialised with; an empty toolbox means "no toolbox data".
 // Without toolbox data `toolsUsed` is left out so `uses` / `must-use` fall back to their source scan.
 const realmToolsUsed = (code: string): { id: string }[] => toolsUsedImpl(code, REALM.toolbox);
-let codeIndex: { of: readonly unknown[]; map: Map<string, string> } | null = null;
-/** A toolbox entry's code form (`ToolEntry.code`), indexed once per toolbox. */
-const realmToolCode = (id: string): string | null => {
-  if (codeIndex?.of !== REALM.toolbox)
-    codeIndex = { of: REALM.toolbox, map: new Map(REALM.toolbox.map((t) => [t.id as string, t.code])) };
-  return codeIndex.map.get(id) ?? null;
-};
+let codeIndex: { of: readonly unknown[]; map: Map<string, string>; pitched: Set<string> } | null = null;
+/** Toolbox code forms and pitched instruments (group G except noise), indexed once per toolbox. */
+function realmTools() {
+  if (codeIndex?.of !== REALM.toolbox) {
+    const map = new Map(REALM.toolbox.map((t) => [t.id as string, t.code]));
+    const pitched = new Set(
+      REALM.toolbox
+        .filter((t) => t.kind === "sound" && t.group === "G" && t.id !== "snd.noise")
+        .flatMap((t) => t.matches ?? []),
+    );
+    codeIndex = { of: REALM.toolbox, map, pitched };
+  }
+  const { map, pitched } = codeIndex;
+  return {
+    toolsUsed: realmToolsUsed,
+    toolCode: (id: string) => map.get(id) ?? null,
+    ...(pitched.size ? { pitchedSounds: pitched } : {}),
+  };
+}
 function realmDeps(): GradeDeps {
   const base: GradeDeps = { evaluate: evaluateImpl, normalize: normalizeImpl };
-  return REALM.toolbox.length > 0 ? { ...base, toolsUsed: realmToolsUsed, toolCode: realmToolCode } : base;
+  return REALM.toolbox.length > 0 ? { ...base, ...realmTools() } : base;
 }
 
 // --- realm (call inside a worker, a subprocess, or directly in tests and content CI) -------------
@@ -131,9 +149,12 @@ export const FEEDBACK_CATALOG: Readonly<Record<string, FeedbackTemplate>> = CATA
 export function renderFeedback(d: Diagnostic, overrides?: Partial<Record<FeedbackId, Md>>): string {
   return renderFeedbackImpl(d, overrides);
 }
-export { catalogSeverity, messagesOf, sortDiagnostics } from "./feedback/catalog.ts";
 
 // --- analysis shared with the app, the notation engine and the tutor -----------------------------
+export { extendedBars, melodyGap, melodyGroups, sharedChordPattern } from "./analyze/capstone-parts.ts";
+export { catalogSeverity, messagesOf, sortDiagnostics } from "./feedback/catalog.ts";
+export { melodyEvents } from "./match/melody.ts";
+export { guideChanges } from "./rubric/wave6-rules.ts";
 
 /** Events a `TrackRef` selects: a label, '*', '@role' or 'band.<label>'. */
 export function selectTrack(n: Normalized, ref: TrackRef): NEvent[] {
@@ -144,8 +165,8 @@ export function resolveTarget(n: Normalized, selector: TargetSelector, ctx: Norm
   return resolveTargetImpl(n, selector, ctx);
 }
 /** Smallest number of bars after which the events repeat, up to `maxBars`. */
-export function periodOf(events: readonly NEvent[], maxBars: number): number {
-  return periodOfImpl(events, maxBars);
+export function periodOf(events: readonly NEvent[], maxBars: number, windowBars?: number): number {
+  return periodOfImpl(events, maxBars, windowBars);
 }
 /** The deterministic summary a compose or transcribe result carries, and liner notes are written from. */
 export function analyzePiece(n: Normalized, ctx: NormalizeContext & { code: string }): AnalysisSummary {
@@ -188,11 +209,7 @@ export function runRubric(
   n: Normalized,
   ctx: NormalizeContext & { code: string; params: ParamValues },
 ): NonNullable<GradeResult["rubric"]> {
-  return runRubricImpl(
-    rules,
-    n,
-    REALM.toolbox.length > 0 ? { ...ctx, toolsUsed: realmToolsUsed, toolCode: realmToolCode } : ctx,
-  );
+  return runRubricImpl(rules, n, REALM.toolbox.length > 0 ? { ...ctx, ...realmTools() } : ctx);
 }
 
 // --- views for the tutor ------------------------------------------------------------------------

@@ -3,6 +3,7 @@
 // the exercise's own `feedbackText` overrides) and the value a reveal shows. Pure: `bun test`.
 import {
   type Diagnostic,
+  diagnosticMessage,
   type Exercise,
   type GradeResult,
   type GradeView,
@@ -10,10 +11,14 @@ import {
   type Trial,
   toIssueView,
 } from "@oak/api";
-import { signatureOf } from "@oak/theory";
+import { signatureOf, spelledPitchClass } from "@oak/theory";
+import { formMapOf } from "../answers/form-map.ts";
 import { takeProblem } from "../answers/sing.ts";
 import type { AnswerFeedback, AnswerSpec, AnswerValue, PartMark } from "../answers/types.ts";
-import { plainBeats, summaryText, whereText } from "../workbench/feedback.ts";
+import { STEP_HINT } from "../drills/step-hearing.ts";
+import { hitDescription, plainBeats, spellingCue, summaryText, whereText } from "../workbench/feedback.ts";
+import { isWaveChoice } from "./ear-after.ts";
+import { revealBlanks } from "./model.ts";
 
 /** Catalog text with the exercise's overrides; the result's own message, then the ID, as fallbacks. */
 export function renderer(
@@ -27,19 +32,17 @@ export function renderer(
     const d = lockedParams(raw, toolCode);
     if (catalog) {
       try {
-        const t = catalog(d, ex?.feedbackText);
+        // A grouped ear check places each finding on a 1-based clip number.
+        // Follow the displayed order, which can change between sets.
+        const part = ex?.kind === "all" && d.where?.slot ? ex.parts[d.where.slot - 1] : undefined;
+        const cue = part?.kind === "identify" ? part.feedbackText : undefined;
+        const t = catalog(d, cue ? { ...ex?.feedbackText, ...cue } : ex?.feedbackText);
         if (t && t !== d.id) return plainBeats(degreeSigns(t));
       } catch {
         // fall through
       }
     }
-    return plainBeats(
-      degreeSigns(
-        result?.messages.find((m) => m.id === d.id && m.where?.slot === d.where?.slot)?.text ??
-          result?.messages.find((m) => m.id === d.id)?.text ??
-          d.id,
-      ),
-    );
+    return plainBeats(degreeSigns((result ? diagnosticMessage(result, d) : null) ?? d.id));
   };
 }
 
@@ -87,10 +90,24 @@ const KIND_WORDS: Readonly<Record<string, string>> = {
   "kb.octave": "The right note, in another octave.",
   "kb.order": "The right notes, in another order.",
   "kb.voicing": "The notes are right; the shape of the voicing is not the one asked for.",
+  "parsons.swap": "Check the order of the blocks.",
+  "parsons.distractor": "This block does not belong in the order.",
+  "parsons.missing": "There are still blocks to place.",
+  "harmony.rn-degree": "Check which scale degree this chord is built on.",
+  "harmony.rn-quality": "Right scale degree, but check the chord quality.",
+  "harmony.rn-case": "Right scale degree, but check the case (upper case for major, lower for minor).",
+  "harmony.rn-inversion": "Right chord, but check which note is in the bass.",
+  "harmony.rn-applied": "Right chord notes, but check how it is named in this key.",
+  "harmony.rn-target": "Check which chord this applied chord leads to.",
+  "harmony.rn": "Check this Roman numeral.",
 };
 
 export function describeIssue(d: Diagnostic): string | undefined {
-  return KIND_WORDS[d.id as string];
+  // The direction belongs to rung 2. A numbered offset would effectively
+  // reveal the whole answer, so leave that for post-answer drill feedback.
+  if (d.id === "id.wrong" && d.params.degreeShape === "shift" && typeof d.params.degreeShift === "number")
+    return `Your line starts too ${d.params.degreeShift > 0 ? "high" : "low"}.`;
+  return hitDescription(d.id) ?? KIND_WORDS[d.id as string];
 }
 
 export function viewFor(
@@ -126,15 +143,27 @@ function defaultKind(d: Diagnostic): string {
 export interface AnswerShape {
   /** `notes`: notes written on a staff, each answer slot a note. */
   /** `tapped` (Wave 5): taps along with a groove; each finding names its own note, so no "Answer n" in front. */
-  kind: "code" | "notes" | "answer" | "questions" | "sung" | "tapped";
+  kind: "code" | "notes" | "answer" | "questions" | "sung" | "tapped" | "order";
   listen?: boolean;
+  comparePitch?: boolean;
+  compareStepSize?: boolean;
+  compareTriad?: boolean;
+  compareFifth?: boolean;
+  inversionGap?: boolean;
+  spellInterval?: boolean;
+  homePair?: "up" | "down";
+  freePair?: "together" | "separate";
+  compareWaves?: boolean;
+  compareBrightness?: boolean;
+  majorDegree?: "triad" | "five" | "seven" | "syllables";
+  echo?: boolean;
   /** An answer of several slots (a numeral or a function per bar): one wrong slot is named, not "this one". */
   slotted?: boolean;
   /**
    * What a slot is called: "bar" for the RN palette, one numeral a bar in a lesson or a checkpoint, whose slots
    * read "bar 1" … (review:journey: the verdict said "Answer 3" under a slot labelled "bar 3"); else "answer".
    */
-  slotNoun?: "bar" | "section" | "part";
+  slotNoun?: "bar" | "section" | "part" | "note" | "block" | "chord";
 }
 
 /** The answer kinds an `all` step checks together and names by part (grading.ts `isAnswerAll`). */
@@ -144,7 +173,12 @@ export function shapeOf(ex: Exercise | undefined): AnswerShape {
   if (!ex) return { kind: "code" };
   if (ex.kind === "sing" || (ex.kind === "all" && ex.parts.every((p) => p.kind === "sing")))
     return { kind: "sung" };
-  if (ex.kind === "tap") return { kind: "tapped", listen: true };
+  if (ex.kind === "tap") return { kind: "tapped", listen: true, echo: ex.mode === "echo" };
+  if (ex.kind === "parsons")
+    return {
+      kind: "order",
+      slotNoun: ex.assemble === "bar-seq" ? "bar" : ex.assemble === "chord-seq" ? "chord" : "block",
+    };
   if (ex.kind === "run-investigate")
     return ex.questions.length > 1 ? { kind: "questions" } : { kind: "answer" };
   if (ex.kind === "staff-write" && ex.answer.ui === "staff-input" && ex.answer.mode !== "key-signature")
@@ -160,15 +194,57 @@ export function shapeOf(ex: Exercise | undefined): AnswerShape {
   // A sound to answer (an ear step, a dictation, cards to play); a question to reason out (a drawn spelling or
   // circle question has a stimulus too, but nothing to hear) reads "Look again".
   const stim = "stimulus" in ex ? ex.stimulus : undefined;
-  const ui = "answer" in ex && ex.answer && typeof ex.answer === "object" ? ex.answer.ui : null;
+  if (stim?.src === "generator" && stim.family === "fam.pit.compare")
+    return { kind: "answer", listen: true, comparePitch: true };
+  if (stim?.src === "generator" && stim.family === "fam.pit.steps")
+    return { kind: "answer", listen: true, compareStepSize: true };
+  if (stim?.src === "generator" && stim.family === "fam.chd.quality-triad" && stim.level === 1)
+    return { kind: "answer", listen: true, compareTriad: true };
+  if (stim?.src === "generator" && stim.family === "fam.chd.inversion" && stim.level === 1)
+    return { kind: "answer", listen: true, inversionGap: true };
+  if (
+    stim?.src === "generator" &&
+    stim.family === "fam.chd.quality-triad" &&
+    (stim.level === 3 || stim.level === 4)
+  )
+    return { kind: "answer", listen: true, compareFifth: true };
+  if (stim?.src === "generator" && stim.family === "fam.int.spell")
+    return { kind: "answer", listen: false, spellInterval: true };
+  if (stim?.src === "generator" && stim.family === "fam.int.in-key" && (stim.level === 1 || stim.level === 2))
+    return { kind: "answer", listen: true, homePair: stim.level === 1 ? "up" : "down" };
+  if (stim?.src === "generator" && stim.family === "fam.int.in-key")
+    return { kind: "answer", listen: true, freePair: stim.level === 5 ? "together" : "separate" };
+  if (stim?.src === "generator" && stim.family === "fam.snd.params" && stim.level === 1)
+    return { kind: "answer", listen: true, compareBrightness: true };
+  if (isWaveChoice(ex)) return { kind: "answer", listen: true, compareWaves: true };
+  const spec = "answer" in ex && ex.answer && typeof ex.answer === "object" ? ex.answer : null;
+  const ui = spec?.ui;
+  if (
+    stim?.src === "generator" &&
+    stim.family === "fam.deg.fet-major" &&
+    spec?.ui === "degree-pad" &&
+    (spec.sequenceLen ?? 1) === 1
+  ) {
+    const pads: Record<string, AnswerShape["majorDegree"]> = {
+      "135": "triad",
+      "12345": "five",
+      "1234567": spec.syllables ? "syllables" : "seven",
+    };
+    const majorDegree = pads[[...spec.set].sort().join("")];
+    if (majorDegree) return { kind: "answer", listen: true, majorDegree };
+  }
+  if (ex.kind === "dictation" && ex.domain === "melody" && ui === "degree-pad")
+    return { kind: "answer", listen: true, slotted: true, slotNoun: "note" };
   const heard =
     ex.kind === "dictation" ||
     stim?.src === "code" ||
     (stim?.src === "generator" && ui !== "text" && ui !== "number");
-  const slots =
-    "answer" in ex && ex.answer && typeof ex.answer === "object" && "slots" in ex.answer
-      ? ex.answer.slots
-      : 1;
+  const slots = spec && "slots" in spec ? spec.slots : 1;
+  // A slot strip defaults to one bar per slot. Authored labels can instead name
+  // cadences, beats or phrases, so only number bars when that matches the strip.
+  const byBar =
+    (spec?.ui === "slot-choice" || spec?.ui === "rn-palette") &&
+    (!spec.labels || spec.labels.every((label, i) => label.toLowerCase() === `bar ${i + 1}`));
   // Wave 5: a chart answers bar by bar, a form section by section; their slots are named so ("Bar 10").
   if (ui === "bar-grid") return { kind: "answer", listen: heard, slotted: true, slotNoun: "bar" };
   if (ui === "form") return { kind: "answer", listen: heard, slotted: true, slotNoun: "section" };
@@ -176,7 +252,7 @@ export function shapeOf(ex: Exercise | undefined): AnswerShape {
     kind: "answer",
     listen: heard,
     ...(typeof slots === "number" && slots > 1 ? { slotted: true } : {}),
-    ...(ui === "rn-palette" && typeof slots === "number" && slots > 1 ? { slotNoun: "bar" as const } : {}),
+    ...(byBar && typeof slots === "number" && slots > 1 ? { slotNoun: "bar" as const } : {}),
   };
 }
 
@@ -184,6 +260,36 @@ export function shapeOf(ex: Exercise | undefined): AnswerShape {
 function slotList(noun: string, slots: readonly number[]): string {
   if (slots.length === 1) return `${noun} ${slots[0]}`;
   return `${noun}s ${slots.slice(0, -1).join(", ")} and ${slots[slots.length - 1]}`;
+}
+
+/** Before the first correction is released, ask the learner to hear the
+ * difference. Only read the two degree numbers from the redacted view. */
+function degreeComparison(view: GradeView, kind: NonNullable<AnswerShape["majorDegree"]>): string {
+  const prompt = "Play “Yours, then target”.";
+  const issue = view.issues.find((i) => i.id === "id.wrong");
+  const from = Number(issue?.got);
+  const to = Number(issue?.expected);
+  if (
+    Number.isInteger(from) &&
+    Number.isInteger(to) &&
+    from >= 1 &&
+    from <= 7 &&
+    to >= 1 &&
+    to <= 7 &&
+    from !== to
+  ) {
+    const distance = Math.abs(to - from);
+    const direction = to > from ? "up" : "down";
+    const step = Math.min(from, to) === 3 ? "a half step" : "a whole step";
+    return `${prompt} Listen for ${distance === 1 ? step : `${distance} scale steps`} ${direction} from your note.`;
+  }
+  if (kind === "triad")
+    return `${prompt} Hum 1, 3, 5 with the chords. Which of those notes matches the second sound?`;
+  if (kind === "syllables")
+    return `${prompt} Then choose “Hear the way home” and sing along to do. Which syllable did you start on?`;
+  if (kind === "seven")
+    return `${prompt} Does the second note go up or down? Sing from low 1 or high 1 until you match it.`;
+  return `${prompt} Do you hear one step or a larger jump? Count up from home, 1 to 5, and stop on the target.`;
 }
 
 /** The answer slots (1-based) the issues point at, in order. */
@@ -198,6 +304,20 @@ function wrongSlots(view: GradeView): number[] {
   ].sort((a, b) => a - b);
 }
 
+// Misses have target slots. Extra taps do not, and a timing warning describes the whole take.
+// Both the pad and the step verdict count the same two kinds of unmatched events.
+function tapDifferences(issues: readonly { id?: string | undefined }[]) {
+  const missed = issues.filter((d) => d.id === "tap.missed").length;
+  const extra = issues.filter((d) => d.id === "tap.extra").length;
+  const parts: string[] = [];
+  if (missed) parts.push(`${missed} missed ${missed === 1 ? "hit" : "hits"}`);
+  if (extra) parts.push(`${extra} extra ${extra === 1 ? "tap" : "taps"}`);
+  return {
+    count: missed + extra,
+    text: parts.length ? `${parts.join(" and ")}.` : "Check the timing of your taps.",
+  };
+}
+
 export function summaryOf(
   view: GradeView,
   result?: Pick<GradeResult, "status" | "diagnostics"> & { dims?: GradeResult["dims"] },
@@ -209,19 +329,46 @@ export function summaryOf(
     const problem = takeProblem(result.diagnostics as { id: string; params?: Record<string, unknown> }[]);
     if (problem && problem.kind !== "clipped") return problem.text;
     if (ids.includes("sing.bleed"))
-      return "The microphone hears the playback. Wired headphones fix that; then try again.";
+      return "The microphone picked up the music. Try wired headphones, then sing again.";
     if (ids.some((id) => id.startsWith("sing.")))
       return "Oak couldn't follow your singing. Sing it again, one steady note at a time.";
     if (ids.some((id) => id.startsWith("tap.")))
-      return "Oak didn't catch your taps. Tap with Space on each beat, then try again.";
+      return "Oak didn't catch your taps. Start again and wait for the count-in before you tap.";
   }
   // A key signature is not "notes": it says which part of the signature is off, never the answer.
   const ids = (result?.diagnostics ?? []).map((d) => d.id as string);
+  if (view.status === "fail" && result) {
+    if (shape.spellInterval) {
+      if (ids.includes("spell.enharmonic"))
+        return "Your pitch is right. Count letters from the starting note, including both ends. Change the letter and keep the same sound.";
+      const slip = result.diagnostics.find((d) => d.id === "spell.wrong");
+      if (slip) {
+        const got = spelledPitchClass(String(slip.params.got));
+        if (!got) return "Write one note name. Use # for sharp or b for flat.";
+        if (got[0] === String(slip.params.exp)[0])
+          return "Your letter is right. Count half steps from the starting note to check whether it needs a sharp or flat.";
+      }
+      return "Count letters from the starting note, including both ends. Then count half steps to check the sound.";
+    }
+    const spelling = spellingCue(result.diagnostics);
+    if (spelling) return spelling;
+  }
+  if (view.status === "fail" && shape.kind === "order") {
+    const slots = wrongSlots(view);
+    const places = slots.length ? slotList(shape.slotNoun ?? "block", slots) : "the unwanted block";
+    const steps: string[] = [];
+    if (ids.includes("parsons.distractor"))
+      steps.push(`Select ${places} and press Backspace to remove ${slots.length > 1 ? "each one" : "it"}.`);
+    if (ids.includes("parsons.missing")) steps.push("Select an unused block and press Alt+→ to place it.");
+    if (steps.length) return steps.join(" ");
+    const where = slots.length ? `Check ${places}.` : "Check how the blocks fit together.";
+    return `${where} Select a block and press Alt+↑ or Alt+↓ to move it.`;
+  }
   if (view.status === "fail" && ids.some((id) => id.startsWith("keysig."))) {
-    if (ids.includes("keysig.type")) return "Not this signature: this key is written with the other kind.";
-    if (ids.includes("keysig.count")) return "Not this signature: count the key's sharps or flats again.";
+    if (ids.includes("keysig.type")) return "Check whether this key uses sharps or flats.";
+    if (ids.includes("keysig.count")) return "Count the sharps or flats in this key again.";
     if (ids.includes("keysig.order"))
-      return "The right accidentals, out of order. They are always written in one fixed order.";
+      return "You chose the right signs. Check their order from left to right.";
     return "Not this signature yet.";
   }
   // A fail with nothing itemised (a sung take the grader scored without diagnostics) never reads "0 things to
@@ -229,38 +376,93 @@ export function summaryOf(
   if (view.status === "fail" && view.issues.length === 0) {
     const sung = result?.dims?.pitch !== undefined;
     return sung
-      ? "Not there yet. Each note's mark above says how it went; hum home, then try again."
-      : "Not there yet. Compare yours with the target, then try again.";
+      ? "Check the marks above each note. Hum the home note, then try again."
+      : "Compare your answer with the target. Where do they first differ?";
   }
   // An answer picked or typed is not "notes that differ": it says which answer (or question) to look at again.
   if (view.status === "fail" && shape.kind !== "code" && shape.kind !== "notes") {
     if (shape.kind === "sung") {
       // Notes, not lines: a take-wide finding (the input clipped) is not a note to sing again.
-      const notes = view.issues.filter((i) => i.severity !== "praise" && i.where.slot !== undefined).length;
-      const n = notes > 0 ? notes : view.issues.filter((i) => i.severity !== "praise").length;
-      return `Not there yet: ${n} ${n === 1 ? "note" : "notes"} to sing again.`;
+      const n = new Set(
+        view.issues.flatMap((i) =>
+          i.severity !== "praise" &&
+          i.id !== "sing.octave-folded" &&
+          i.id !== "sing.unstable" &&
+          i.where.slot !== undefined
+            ? [i.where.slot]
+            : [],
+        ),
+      ).size;
+      if (!n) return "Listen again, then sing the whole pattern.";
+      if (n === 1 && result?.dims?.pitch?.n === 1 && result.diagnostics.some((d) => d.params.pitchWords))
+        return "Listen once more, then hum the note.";
+      return `Sing ${n === 1 ? "the marked note" : `the ${n} marked notes`} again.`;
     }
     if (shape.kind === "tapped") {
-      // A named rhythm finding (a push on the beat, an uneven triplet, a 6/8 bar in quarters) is about the
-      // rhythm, not one tap: it is said in its own line, and only the taps left over are counted.
-      const n = view.issues.filter(
-        (i) =>
-          (i.severity === "error" || i.severity === "warn") &&
-          !/^tap\.(push-|triplet-|grouping|clave-|lane)/.test((i.id as string | undefined) ?? ""),
-      ).length;
+      const { count: n, text } = tapDifferences(result?.diagnostics ?? view.issues);
+      if (shape.echo)
+        return `${text} Listen for the rhythm after the count-in. Wait for your turn to tap it back.`;
       return n > 0
         ? `Not in time yet: ${n} ${n === 1 ? "tap" : "taps"} to look at. Listen, then tap along again.`
         : "Not in time yet. Listen, then tap along again.";
     }
     const slots = wrongSlots(view);
+    if (shape.freePair === "separate") {
+      const focus =
+        slots.length === 1
+          ? slots[0] === 1
+            ? "Focus on the first note."
+            : "Focus on the second note."
+          : "Compare the two starting notes first.";
+      return `${focus} Try Yours, then target. If you’re still unsure, choose Hear each down to do and hum each line back.`;
+    }
+    if (shape.freePair === "together") {
+      const focus =
+        slots.length === 1
+          ? slots[0] === 1
+            ? "Listen for the lower note."
+            : "Listen for the higher note."
+          : "Separate the two voices.";
+      return `${focus} Choose Hear each down to do. Hum the lower line, then the higher one. Each ends on do. A single note is already there.`;
+    }
+    if (shape.slotNoun === "note" && slots.length) {
+      const first = slots[0] as number;
+      const reading = result?.diagnostics.find((d) => d.params.degreeShape)?.params.degreeShape;
+      if (reading === "shift")
+        return "You kept the pattern of scale steps. Move the whole line to a new starting note.";
+      if (reading === "contour")
+        return "You followed the tune’s direction at every move. Check the size of each step or leap.";
+      if (first === 1) return "Start with the first note. How far is it from home?";
+      return first === 2
+        ? "Your first note matches. Listen to the next move."
+        : `Your first ${first - 1} notes match. Listen to the next move.`;
+    }
     const noun = shape.kind === "questions" ? "question" : (shape.slotNoun ?? "answer");
     if (slots.length > 1 || (slots.length === 1 && (shape.kind === "questions" || shape.slotted))) {
       const list = slotList(noun, slots);
       return `${list.charAt(0).toUpperCase()}${list.slice(1)} ${slots.length === 1 ? "is" : "are"} not right yet.`;
     }
+    if (shape.compareStepSize) return STEP_HINT;
+    if (shape.inversionGap)
+      return "Choose Low to high and hum the lowest note. Then play Upper gap. A 3rd means root position. A wider 4th means first inversion.";
+    if (shape.compareFifth)
+      return "Choose Compare the 5th. Is the second jump smaller, larger or the same? If it matches, listen for a major or minor 3rd above the root.";
+    if (shape.compareTriad)
+      return "Choose Hear each note. Hum the first two notes from the bottom. Is the gap three half steps (minor) or four (major)?";
+    if (shape.homePair === "down")
+      return "Choose Hear the steps between. Count the notes down to do, including both ends. That count gives the first degree. For eight notes, start on the higher do (1).";
+    if (shape.homePair === "up")
+      return "Hum the two notes. Choose Hear the steps between and count every note from do, including both ends. For the higher do, enter 1 again.";
+    if (shape.compareBrightness)
+      return "Listen to the first note of each bar. Does bar 2 have more high buzz (brighter) or less (darker)?";
+    if (shape.majorDegree) return degreeComparison(view, shape.majorDegree);
+    if (shape.compareWaves)
+      return "Play your wave, then the target. Listen above the low note. Is the sound smooth, hollow, or bright and buzzy?";
+    if (shape.comparePitch)
+      return "Hum the first note as you listen again. To match the second, does your voice move up, move down or stay still?";
     return shape.listen
-      ? "Not this one yet. Listen again, then try once more."
-      : "Not this one yet. Look again, then try once more.";
+      ? "Listen again. Can you sing or tap what you heard before you choose?"
+      : "Check the question again. What would you change about your answer?";
   }
   // A code step whose one finding is about the code, not the notes ("Nothing changed yet. Edit the highlighted
   // part…", a locked tool, an edit outside the region) says that finding in the step's verdict: "1 thing to look
@@ -286,6 +488,9 @@ function withoutTrack(w: GradeView["issues"][number]["where"]): GradeView["issue
   return rest;
 }
 
+/** Bare generic code suffixes (`id.wrong`, `investigate.wrong`, `harmony.bar`, `grid.bar`, `chart.bar`) hidden once an authored fix is shown. */
+const BARE_ISSUE_WHAT = new Set(["wrong", "bar"]);
+
 export function issueLines(
   view: GradeView,
   shape: AnswerShape = { kind: "code" },
@@ -302,6 +507,9 @@ export function issueLines(
       !(view.status === "pass" && i.severity === "praise") && !(chordLocked && i.id === "code.locked-chord"),
   );
   const ordered = sung ? [...issues].sort((a, b) => (a.where.slot ?? 0) - (b.where.slot ?? 0)) : issues;
+  const noun =
+    shape.kind === "questions" ? "question" : shape.kind === "notes" ? "note" : (shape.slotNoun ?? "answer");
+  const label = noun.charAt(0).toUpperCase() + noun.slice(1);
   const lines = ordered
     .filter(
       (i) =>
@@ -314,24 +522,35 @@ export function issueLines(
           !i.fix
         ),
     )
+    // Degree-pad marks already locate each miss. Keep the specific
+    // direction or correction, and skip a repeated "wrong" per note.
+    .filter((i) => (!shape.majorDegree && shape.slotNoun !== "note") || i.what !== "wrong" || i.fix)
     .map((i, n) => {
       const w = i.where;
       const placed = Object.values(w).some((v) => v !== undefined);
       const slotOnly = w.slot !== undefined && w.bar === undefined;
-      const where = slotOnly
+      const rawWhere = slotOnly
         ? sung
           ? ""
-          : `${shape.kind === "questions" ? "Question" : shape.kind === "notes" ? "Note" : shape.slotNoun === "bar" ? "Bar" : shape.slotNoun === "section" ? "Section" : shape.slotNoun === "part" ? "Part" : "Answer"} ${w.slot}`
+          : `${label} ${w.slot}`
         : placed && !(sung && w.bar === undefined)
           ? // Notes on a staff have one voice, which the grader calls "main": the place is the bar and beat
             // ("main, Bar 1, beat 1" read as a raw label to the learner; Wave 6 review).
             whereText(shape.kind === "notes" ? { where: withoutTrack(w) } : i)
           : "";
+      const fix = i.fix ?? null;
+      const dropBareWhat = fix !== null && i.what !== undefined && BARE_ISSUE_WHAT.has(i.what);
+      const what =
+        ((shape.majorDegree || shape.slotNoun === "note") && i.what === "wrong") || dropBareWhat
+          ? null
+          : (i.what ?? null);
+      const where =
+        rawWhere && !what && fix?.toLowerCase().startsWith(`${rawWhere.toLowerCase()}:`) ? "" : rawWhere;
       return {
         key: `${n}-${w.bar ?? ""}-${w.slot ?? ""}-${i.id ?? ""}`,
         where,
-        what: i.what ?? null,
-        fix: i.fix ?? null,
+        what,
+        fix,
       };
     });
   return collapseRepeats(lines, shape.kind === "tapped" ? "taps" : "times");
@@ -389,13 +608,40 @@ export function revealValue(ex: Exercise, spec: AnswerSpec | null, trial: Trial 
     case "choice":
       if (ex.kind === "predict" && Array.isArray(ex.correct)) return ex.correct;
       return correct?.choice ?? null;
+    case "slot-choice":
+    case "same-different":
+      return correct?.choice ?? null;
+    case "bar-grid":
+      return (spec.entry === "rn" ? correct?.rn : correct?.text) ?? null;
+    case "scale-builder":
+      return correct?.degrees ?? correct?.midi ?? null;
+    case "form": {
+      if (!correct?.sections) return null;
+      if (spec.input !== "map") return correct.sections;
+      if (correct.bars && correct.bars.length > 0) return formMapOf(correct.sections, correct.bars);
+      if (spec.sectionBars?.length === correct.sections.length) {
+        const starts: number[] = [];
+        let bar = 1;
+        for (const len of spec.sectionBars) {
+          starts.push(bar);
+          bar += Math.max(1, len);
+        }
+        return formMapOf(correct.sections, starts);
+      }
+      return null;
+    }
     case "degree-pad":
+      // A generated melody is graded as identify but rendered as dictation.
+      // Only its own draw can supply the answer, never the example reference.
+      if (ex.kind === "dictation" && ex.stimulus.src === "generator" && trial?.family === ex.stimulus.family)
+        return trial.expected.degrees ?? null;
       return correct?.degrees ?? null;
     case "quality-pad":
       return correct?.qualities ?? null;
     case "rn-palette":
       return correct?.rn ?? null;
     case "number":
+    case "slider":
       if (ex.kind === "predict" && typeof ex.correct === "number") return ex.correct;
       return correct?.number ?? null;
     // Wave 7: an odd-meter bar's grouping (R2.L01–L02) and a Euclidean rhythm's numbers (R3.L01–L03).
@@ -415,6 +661,8 @@ export function revealValue(ex: Exercise, spec: AnswerSpec | null, trial: Trial 
         : (correct?.midi ?? null);
     case "order":
       return ex.kind === "parsons" ? (ex.accept.orders?.[0] ?? null) : null;
+    case "blanks":
+      return revealBlanks(ex);
     case "staff-input":
       if (ex.kind === "staff-write" && ex.expect.e === "key-signature") {
         const sig = signatureOf(ex.expect.key);
@@ -441,9 +689,64 @@ export function answerFeedback(o: {
     return { state: "revealed", correct: o.reveal, marks: partMarks(r, o.spec) };
   if (!r || r.status === "error" || r.status === "ungraded") return { state: "idle" };
   if (r.status === "pass") return { state: "correct" };
+  if (o.spec?.ui === "tap")
+    return { state: "wrong", message: o.message ?? tapDifferences(r.diagnostics).text };
+  if (o.spec?.ui === "order") {
+    const play = [...o.spec.blocks, ...o.spec.distractors].every((b) => b.audition);
+    return {
+      state: "wrong",
+      marks: partMarks(r, o.spec),
+      message:
+        o.message ??
+        (play
+          ? "Try again. Select a block and press P to hear it."
+          : "Try again. Check the sequence from the first block to the last."),
+    };
+  }
+  const miss = o.spec?.ui === "degree-pad" ? r.diagnostics.find((d) => d.params.degreeShape) : null;
+  if (miss?.where?.slot) {
+    const first = miss.where.slot;
+    const shifted = miss.params.degreeShape === "shift";
+    // A single starting-point error needs one place to restart. Keep
+    // every mark for the side-by-side reveal above, and all grading data.
+    return {
+      state: "wrong",
+      marks: shifted ? [{ part: first - 1, ok: false, note: "Start here" }] : partMarks(r, o.spec),
+      message:
+        o.message ??
+        (first === 1
+          ? "Hum home, then the tune’s first note. Count the steps between them."
+          : `Hum notes ${first - 1} and ${first} in order before trying the whole line.`),
+    };
+  }
   return {
     state: "wrong",
     marks: partMarks(r, o.spec),
     ...(o.message !== undefined ? { message: o.message } : {}),
   };
+}
+
+/**
+ * Parts of an `all` share the step's verdict; a pass marks them all correct. A fail marks the parts the grading
+ * placed a finding on (grading.ts `withPartSlots`: several answers checked together) and leaves the others as they
+ * are; with no part named (code parts), none is marked.
+ */
+export function partFeedback(fb: AnswerFeedback, r: GradeResult | null, part: number): AnswerFeedback {
+  if (fb.state === "correct" || fb.state === "pending") return fb;
+  if (r && r.status === "fail") {
+    const off = r.diagnostics.find(
+      (d) => (d.severity === "error" || d.severity === "warn") && d.where?.slot === part + 1,
+    );
+    if (!off || fb.state !== "wrong") return { state: "idle" };
+    if (off.id === "kb.octave")
+      return { state: "wrong", message: "Right note, different octave. The number changes at each C." };
+    if (off.id === "kb.wrong-note")
+      return {
+        state: "wrong",
+        message:
+          "The boxed letters are computer shortcuts. Find C just left of two black keys, then count from there.",
+      };
+    return { state: "wrong" };
+  }
+  return fb.state === "revealed" ? ({ state: "idle" } as const) : fb;
 }

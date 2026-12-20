@@ -8,15 +8,14 @@
 //
 // A chord outside the key's own triads (A major in C) is written as a note list, since chromatic `n` steps
 // wait for U15.L01. Chords are graded as chords (`pcset` with the bass), so `gb4` passes for `f#4`; the Make's
-// one required rule is a `contains-rn` read from the learner's stacks, whose detail prints numerals (U06.L02),
-// so its text is overridden.
+// `triad-phrase` checks that the four bars change harmony and include a minor stack.
 import { defineLesson, type HintLadder } from "@oak/content-kit";
 
 const BPM = 88;
 const TEMPO = `setcpm(${BPM}/4)\n\n`;
 const code = (...lines: string[]) => `${TEMPO}${lines.join("\n")}`;
 /** A chord line in note names. */
-const chordNotes = (pattern: string) => `chords: note("${pattern}").s("piano")`;
+const chordNotes = (pattern: string, extra = "") => `chords: note("${pattern}").s("piano")${extra}`;
 /** A chord line written as stacked degrees in C, an octave under the melody. */
 const chords = (pattern: string, extra = "") =>
   `chords: n("${pattern}").scale("C3:major").s("piano")${extra}`;
@@ -37,8 +36,8 @@ const ladder = (nudge: string, pointer: string, partial: string): HintLadder => 
 /** A minor (A C E) for two bars, then A major (A C♯ E): only the middle note moves. */
 const A_TWICE = "<[a3,c4,e4]!2 [a3,c#4,e4]!2>";
 /** The tune sings each chord's own notes: E C, A | E C♯, A. */
-const A_TUNE = "<[e4 ~ c4 ~] [a3 ~ ~ ~] [e4 ~ c#4 ~] [a3 ~ ~ ~]>";
-const HOOK = code(`${chordNotes(A_TWICE)}.gain(.7)`, melNotes(A_TUNE));
+const A_TUNE = "<[e5 ~ c5 ~] [a4 ~ ~ ~] [e5 ~ c#5 ~] [a4 ~ ~ ~]>";
+const HOOK = code(chordNotes(A_TWICE, ".gain(.6)"), melNotes(A_TUNE));
 const A_ONLY = code(chordNotes(A_TWICE));
 
 /**
@@ -46,9 +45,9 @@ const A_ONLY = code(chordNotes(A_TWICE));
  * a half step up; the tune then sits on the chord's own notes (F♯ A | D A).
  */
 const D_TUNE = "<[f#4 ~ a4 ~] [d5 ~ a4 ~]>";
-const D_STARTER = code(chordNotes("⟪[d4,f4,a4]⟫"), melNotes(D_TUNE));
-const dMajor = (stack: string) => code(chordNotes(stack), melNotes(D_TUNE));
-const D_MAJOR = dMajor("[d4,f#4,a4]");
+const D_STARTER = code(chordNotes("⟪[d3,f3,a3]⟫", ".gain(.6)"), melNotes(D_TUNE));
+const dMajor = (stack: string) => code(chordNotes(stack, ".gain(.6)"), melNotes(D_TUNE));
+const D_MAJOR = dMajor("[d3,f#3,a3]");
 
 /** The Make starter: triads on 1, 4, 5 and 1 (C F G C), all major. */
 const ALL_MAJOR = "<[0,2,4] [3,5,7] [4,6,8] [0,2,4]>";
@@ -62,7 +61,7 @@ const ROLL_KEYS = { roll: true, staff: false, keyboard: true } as const;
 
 export default defineLesson({
   id: "U05.L02",
-  version: 4,
+  version: 11,
   title: "Major & Minor",
   objective:
     "I can tell a major triad from a minor one by ear and by its 3rds, and turn one into the other by moving its middle note a half step.",
@@ -91,17 +90,19 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "A chord on A plays for two bars, then nearly the same chord for two more. Listen for the bar where the mood changes, and whether it turns brighter or darker.",
+          "Hum A through all four bars. Raise a finger when the chord changes. Play the chords on their own and see if you hear the change in the same place.",
         skills: [{ skill: "C02", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Keep A going in your head. Sing the note that changes, then look for the letter that moves inside the chord.",
         items: [
           {
             code: HOOK,
-            caption: "The chord on A with a tune. Listen across bar 3.",
+            caption: "Piano chords with the tune.",
             bars: 4,
           },
-          { code: A_ONLY, caption: "The two chords alone, without the tune.", bars: 4 },
+          { code: A_ONLY, caption: "The chords on their own.", bars: 4, withoutBand: true },
         ],
       },
     },
@@ -115,10 +116,10 @@ export default defineLesson({
       exercise: {
         kind: "predict",
         id: "one-note-moves",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Bars 1 and 2 play `[a3,c4,e4]`; bars 3 and 4 play `[a3,c#4,e4]`. Predict which bars sound brighter, and pick the answer that also gives the right reason.",
+          "Read `[a3,c4,e4]` in bars 1 and 2 and `[a3,c#4,e4]` in bars 3 and 4. In which pair will the middle note sit four half steps above A?",
         skills: [{ skill: "C02", w: 1 }],
         hints: null,
         tests: [],
@@ -126,9 +127,9 @@ export default defineLesson({
         bars: 4,
         mode: "choose",
         choices: [
-          { id: "bars-3-4", label: "Bars 3 and 4: the middle note goes up a half step" },
-          { id: "bars-1-2", label: "Bars 1 and 2: the middle note sits lower" },
-          { id: "same", label: "Neither: the lowest and highest notes stay put, so the colour does too" },
+          { id: "bars-3-4", label: "Bars 3 and 4" },
+          { id: "bars-1-2", label: "Bars 1 and 2" },
+          { id: "same", label: "Both pairs" },
         ],
         correct: ["bars-3-4"],
       },
@@ -143,7 +144,7 @@ export default defineLesson({
       exercise: {
         kind: "run-investigate",
         id: "count-the-thirds",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
           "Run the two chords and find their notes on the keyboard. Count the half steps from the bottom note up to the middle one, one for every key, black or white. Then answer both questions below.",
@@ -167,8 +168,7 @@ export default defineLesson({
           },
           {
             q: "choice",
-            prompt:
-              "Bars 3 and 4 sound brighter. Which 3rd sits at the bottom of their chord, from A up to C♯?",
+            prompt: "In bars 3 and 4, which 3rd do you hear from A up to C♯?",
             options: [
               { id: "major", label: "A major 3rd: four half steps" },
               { id: "minor", label: "A minor 3rd: three half steps" },
@@ -204,7 +204,7 @@ export default defineLesson({
       exercise: {
         kind: "code-modify",
         id: "brighten-d",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
           "The tune sings D major, but the chord under it is D minor, D F A, and the two rub. Move one of the chord's three notes up a half step so the chord becomes D major. Change only the chord. Done when it is D major with D still at the bottom.",
@@ -213,12 +213,12 @@ export default defineLesson({
         reference: { solutions: [D_MAJOR], bars: 2 },
         // A chord is its notes, not its spelling: the pitch classes and the lowest note. `gb4` is the same key
         // as `f#4`, and the notes in another order are the same chord over the same D.
-        matcher: { m: "pcset", perOnset: true, bass: true, tracks: ["chords"] },
-        constraints: [{ c: "edit-only-regions", feedback: "code.edit-outside" }],
+        matcher: { m: "pcset", perOnset: true, allOnsets: true, bass: true, tracks: ["chords"] },
+        constraints: [{ c: "edit-only-regions", allowedCalls: [], feedback: "code.edit-outside" }],
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         feedbackText: {
           "harmony.pcset":
-            "Bar {bar}: your chord has {got}; the target has {exp}. Keep D at the bottom and A at the top: only the middle note moves.",
+            "Bar {bar}: your chord has {got}, which does not match the target's chord. Keep D at the bottom and A at the top: only the middle note moves.",
           "harmony.bass":
             "Bar {bar}: D is no longer the lowest note. Keep D at the bottom; only the middle note changes.",
         },
@@ -231,41 +231,43 @@ export default defineLesson({
           { name: "reference", response: { code: D_MAJOR }, expect: "pass" },
           {
             name: "the same key spelled as a flat",
-            response: { code: dMajor("[d4,gb4,a4]") },
+            response: { code: dMajor("[d3,gb3,a3]") },
             expect: "pass",
           },
           {
             name: "the same notes listed in another order",
-            response: { code: dMajor("[d4,a4,f#4]") },
+            response: { code: dMajor("[d3,a3,f#3]") },
             expect: "pass",
           },
           {
             name: "unchanged",
-            response: { code: dMajor("[d4,f4,a4]") },
+            response: { code: dMajor("[d3,f3,a3]") },
             expect: "fail",
             feedback: ["code.unchanged"],
           },
           {
             name: "the bottom note moved instead",
-            response: { code: dMajor("[d#4,f4,a4]") },
+            response: { code: dMajor("[d#3,f3,a3]") },
             expect: "fail",
             feedback: ["harmony.pcset"],
           },
           {
             name: "the right notes with D moved to the top",
-            response: { code: dMajor("[f#4,a4,d5]") },
+            response: { code: dMajor("[f#3,a3,d4]") },
             expect: "fail",
             feedback: ["harmony.bass"],
           },
           {
             name: "the top note moved instead",
-            response: { code: dMajor("[d4,f4,a#4]") },
+            response: { code: dMajor("[d3,f3,a#3]") },
             expect: "fail",
             feedback: ["harmony.pcset"],
           },
           {
             name: "the tune changed as well",
-            response: { code: code(chordNotes("[d4,f#4,a4]"), melNotes("<[f4 ~ a4 ~] [d5 ~ a4 ~]>")) },
+            response: {
+              code: code(chordNotes("[d3,f#3,a3]", ".gain(.6)"), melNotes("<[f4 ~ a4 ~] [d5 ~ a4 ~]>")),
+            },
             expect: "fail",
             feedback: ["code.edit-outside"],
           },
@@ -275,6 +277,7 @@ export default defineLesson({
     {
       id: "S5",
       kind: "ear",
+      earTrials: 6,
       title: "Bright or dark",
       minutes: 1.5,
       graded: true,
@@ -282,14 +285,16 @@ export default defineLesson({
       exercise: {
         kind: "identify",
         id: "bright-or-dark",
-        version: 1,
+        version: 2,
         role: "check",
-        prompt: "Oak plays one chord at a time, each on a new note. Pick major or minor for each chord.",
+        prompt: "Oak plays one chord at a time. The root can change. Pick major or minor for each chord.",
         skills: [{ skill: "E08", w: 1 }],
         hints: [
-          { text: "Listen for the colour: open and bright is major, darker and more inward is minor." },
           {
-            text: "Hum the chord's lowest note, then the next note up. A small step up to it is minor; a wider one is major.",
+            text: "Listen to the two lowest notes. Major can sound brighter, but the size of that gap tells you for sure.",
+          },
+          {
+            text: "Hum the chord's lowest note, then the next note up. Three half steps make a minor 3rd. Four make a major 3rd.",
           },
           { text: "Hear it again, slower, and hum the bottom two notes.", replay: { rate: 0.75 } },
           "auto",
@@ -339,26 +344,24 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "somewhere-darker",
-        version: 1,
+        version: 3,
         role: "practice",
         prompt:
-          "Write the ending of your song: replace at least one of the four stacks with a minor triad, a stack on degree 2, 3 or 6. Try it in different bars, first, middle or last, and keep the place you like. Done when the loop has at least one minor triad.",
+          "Shape the four bars before your song’s final C chord. Put a triad in every bar and use at least two different chords. Make one of them minor by stacking on degree 2, 3 or 6. Try moving it from an early bar to the last and listen to the difference.",
         skills: [{ skill: "C02", w: 1 }],
-        // The catalog's text is "{label}: {detail}", and a contains-rn detail names the chords in Roman
-        // numerals (U06.L02). The same text serves the suggestions, so it says only "not yet".
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{label}: not yet. {detail}." },
         code: { starter: MAKE_STARTER },
         bars: [4, 8],
         saveAs: "sketch",
         rubric: [
           {
             id: "a-minor-triad",
-            label: "At least one minor triad: a stack on degree 2, 3 or 6",
+            label: "Four bars with a change of chord and a minor triad on degree 2, 3 or 6",
             required: true,
             skills: ["C02"],
-            rule: "contains-rn",
-            rn: ["ii", "iii", "vi"],
-            min: 1,
+            rule: "custom",
+            fn: "triad-phrase",
+            params: { part: "minor", soundingNotes: true },
           },
           {
             id: "a-bass",
@@ -420,6 +423,23 @@ export default defineLesson({
             response: { code: code(chords("<[0,2,4] [4,6,8] [3,5,7] [0,2,4]>")) },
             expect: "fail",
             feedback: ["rubric.unmet"],
+          },
+          {
+            name: "one minor stack throughout",
+            response: { code: code(chords("[1,3,5]")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "a minor stack in one bar and silence afterwards",
+            response: { code: code(chords("<[1,3,5] ~ ~ ~>")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "stay dark for two bars and come back to C",
+            response: { code: code(chords("<[0,2,4] [2,4,6] [2,4,6] [0,2,4]>")) },
+            expect: "pass",
           },
         ],
       },

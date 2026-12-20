@@ -172,6 +172,54 @@ describe("get_lesson_context view", () => {
   test("hintsShown without a ladder", () => {
     expect(hintsShown(null, 4)).toEqual([]);
   });
+
+  test("step key and lesson key are withheld when they leak the step's answer below rung 4", () => {
+    const modalLesson = { ...LESSON, key: "G mixolydian" };
+    const modalStep = {
+      ...STEP,
+      key: "G mixolydian",
+      prompt: "Which mode is this vamp in?",
+      starterCode: null,
+      constraints: [],
+      solutions: ["Mixolydian (major with ♭7)"],
+      answerKind: "choice",
+    };
+    for (const rung of [0, 1, 2, 3] as const) {
+      const v = lessonContextView(modalLesson, modalStep, stepState({ rung }), rung);
+      expect(v.step?.key).toBe("withheld");
+      expect(v.lesson.key).toBe("withheld");
+    }
+    const open = lessonContextView(modalLesson, modalStep, stepState({ rung: 4 }), 4);
+    expect(open.step?.key).toBe("G mixolydian");
+    expect(open.lesson.key).toBe("G mixolydian");
+  });
+
+  test("known_mistakes[].description masks answer-bearing text before rung 4", () => {
+    const chordStep = {
+      ...STEP,
+      key: "C major",
+      prompt: "Place the numerals for these four bars.",
+      starterCode: null,
+      constraints: [],
+      solutions: ["I V7/V V7 I"],
+      answerKind: "rn-palette",
+      knownMistakes: [
+        {
+          feedback: "harmony.rn-degree",
+          description: "wrote II instead of V7/V (D7) in bar 2",
+          variantCode: "I II V7 I",
+        },
+      ],
+    };
+    const state2 = stepState({ rung: 2, matchedMistakes: ["harmony.rn-degree"] });
+    const v2 = lessonContextView(LESSON, chordStep, state2, 2);
+    expect(v2.step?.known_mistakes).toHaveLength(1);
+    expect(v2.step?.known_mistakes[0]?.description).not.toContain("V7/V");
+    expect(v2.step?.known_mistakes[0]?.description).not.toContain("D7");
+    expect(v2.step?.known_mistakes[0]?.description).toContain("(withheld until you reveal it)");
+    const v4 = lessonContextView(LESSON, chordStep, stepState({ rung: 4 }), 4);
+    expect(v4.step?.known_mistakes[0]?.description).toBe("wrote II instead of V7/V (D7) in bar 2");
+  });
 });
 
 describe("leak markers", () => {

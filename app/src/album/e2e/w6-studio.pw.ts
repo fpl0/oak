@@ -25,6 +25,11 @@ import { SCREENSHOT_MATRIX } from "../../../../e2e/support/stack.ts";
 import { shoot, useUiPrefs } from "../../../../e2e/support/ui.ts";
 import { burstOnsets } from "../../../../packages/audio/e2e/onsets.ts";
 import { AB_DRIFT_GATE_BARS, AB_DRIFT_GATE_MS } from "../../../../packages/audio/src/stretch.ts";
+import {
+  // The same eight bars as the album revision. The final held note
+  // should ring out past the 20-second mark without a new attack.
+  C2_RHODES,
+} from "../../capstone/e2e/c2-pieces.ts";
 import { CF_A_SINGLE } from "../../capstone/e2e/w6-pieces.ts";
 import { C7_MISS_SHORT_LIFT, C7_POP_E7 } from "../../capstone/review-w6-pieces.ts";
 import { makeBarBurstWav } from "../../transcribe/e2e/wav.ts";
@@ -62,11 +67,6 @@ async function shots(page: Page, name: string) {
 test.beforeEach(async ({ page }) => {
   await blockHmr(page);
 });
-
-const LOOP = '"<[0,2,4] [4,6,8] [5,7,9] [3,5,7] [0,2,4] [4,6,8] [4,6,8] [0,2,4]>"';
-const MELODY =
-  'melody: n("<[4 4 2 ~] [4 4 1 ~] [5 5 2 ~] [3 3 0 ~] [4 4 2 ~] [4 4 1 ~] [4 4 1 ~] [0@4]>").scale("C4:major").s("piano")';
-const C2_RHODES = `setcpm(96/4)\n\nchords: n(${LOOP}).scale("C3:major").s("rhodes")\n${MELODY}`;
 
 /** RMS per 20 ms window of a decoded take, with its sample rate and length. */
 async function takeEnvelope(audio: Locator) {
@@ -156,7 +156,10 @@ async function measureMaster(page: Page) {
     .first()
     .click()
     .catch(() => {});
-  return { state: await reading.getAttribute("data-limiter"), text: (await reading.innerText()).trim() };
+  return {
+    state: await reading.getAttribute("data-limiter"),
+    text: (await reading.textContent())?.trim() ?? "",
+  };
 }
 
 test("the Master step: a clipping single is told by how much to come down, a whispered one to come up", async ({
@@ -465,7 +468,7 @@ for (const song of [blackbird as Standard, sweet as Standard]) {
     await map.getByTestId("cft-form-check").click();
     const feedback = map.getByTestId("cft-form-feedback");
     await expect(feedback).toContainText(/not yet/i, { timeout: 30_000 });
-    const said = await feedback.innerText();
+    const said = (await feedback.textContent()) ?? "";
     console.log(`[review] CF-T ${song.id} ABAB: ${said.replace(/\n/g, " | ")}`);
     expect(said).not.toContain("AABA");
     expect(said).not.toMatch(/\bA A B A\b/);
@@ -547,7 +550,7 @@ test("CF-T session 2: the right bass under the wrong changes; each section's cha
     await expect(row).toContainText(/Best so far \d+ % of \d+ %\./);
     const fb = page.getByTestId("x1-feedback");
     await expect(fb).toBeVisible();
-    const said = (await fb.innerText()).replace(/\n/g, " | ");
+    const said = ((await fb.textContent()) ?? "").replace(/\n/g, " | ");
     console.log(`[review] CF-T ${song.id} changes ${i + 1} with C throughout: ${said}`);
     // It names bars of this section (the grader's lines also name the expected numeral: reported to the gate).
     const [from, to] = song.answerKey.sections?.[i]?.bars ?? [0, 0];

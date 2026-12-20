@@ -38,6 +38,19 @@ export function padOrder(set: readonly Degree[]): Degree[] {
 }
 
 /**
+ * Whether a degree pad actually needs `-` (flat) or `+` (sharp) keyboard prefixes: only when an altered degree
+ * shares its base digit with another degree in the set (a 7-button natural minor pad picks ♭3/♭6/♭7 on plain 3/6/7).
+ */
+export function padPrefixNeeds(set: readonly Degree[]): { flat: boolean; sharp: boolean } {
+  const counts = new Map<number, number>();
+  for (const d of set) counts.set(degreeBase(d), (counts.get(degreeBase(d)) ?? 0) + 1);
+  return {
+    flat: set.some((d) => d.startsWith("b") && (counts.get(degreeBase(d)) ?? 0) > 1),
+    sharp: set.some((d) => d.startsWith("#") && (counts.get(degreeBase(d)) ?? 0) > 1),
+  };
+}
+
+/**
  * A chromatic pad in two rows (Wave 6, U15.L01): the key's own degrees below, the raised and lowered ones above,
  * each standing between the two degrees it lies between, as the black keys stand on a piano (♯4 between 4 and 5;
  * ♭7 between 6 and 7). A pad is chromatic when a number appears both plain and raised (or the whole major scale
@@ -195,9 +208,20 @@ export function isModalKey(key: KeySpec | null | undefined): key is KeySpec {
   return key !== null && key !== undefined && MODAL.has(key.mode);
 }
 
-/** The mode's own numeral on a degree (Wave 6, U14): in G Mixolydian 7 is ♭VII, in E Phrygian 2 is ♭II. */
+/** The mode's own numeral on a degree (Wave 6, U14): in G Mixolydian 7 is ♭VII, in Dorian 3/7 are ♭III/♭VII, in Phrygian 2/3/6 are ♭II/♭III/♭VI. */
 function modalRn(key: KeySpec, degree: number, seventh: boolean): string | null {
-  return modalChords(key, { seventh })[degree - 1]?.rn ?? null;
+  const rn = modalChords(key, { seventh })[degree - 1]?.rn ?? null;
+  if (!rn) return null;
+  // In minor-family colour modes (Dorian, Phrygian), modalChords numbers lowered degrees 3, 6, 7 against
+  // natural minor (III, VI, VII), whereas U14 writes modal flat-degree major chords with an explicit ♭ prefix
+  // (♭III, ♭VI, ♭VII) consistently with Mixolydian's ♭VII and Phrygian's ♭II.
+  if (
+    (degree === 3 && /^III/.test(rn)) ||
+    (degree === 6 && /^VI/.test(rn)) ||
+    (degree === 7 && /^VII/.test(rn))
+  )
+    return `b${rn}`;
+  return rn;
 }
 
 function triadsOf(mode: RnMode): Q[] {

@@ -15,7 +15,7 @@ export interface FilterProbe {
   cutoff: number;
   /** `.lpq()` / `.hpq()` / `.bpq()`; superdough's default is 1. */
   q: number;
-  /** `ftype`: 12 dB/oct (one biquad, the default) or 24 dB/oct (two in series). */
+  /** `ftype`: 12 dB/oct (one biquad, the default) or 24 dB/oct (`"24db"`, `"ladder"` 4-pole). */
   slope: 12 | 24;
 }
 export interface AdsrProbe {
@@ -38,9 +38,9 @@ export interface DelayProbe {
 }
 export interface HarmonicsProbe {
   kind: "harmonics";
-  /** Relative amplitude of harmonics 1..n (1 = the fundamental's level). */
+  /** Relative amplitude of harmonics 1..n (1 = the strongest harmonic). */
   amplitudes: number[];
-  /** Where they came from: the wave's own series, or the code's `.partials([…])`. */
+  /** The stock wave or its series shaped by a partial count or list. */
   source: "wave" | "partials";
   wave: string | null;
 }
@@ -153,16 +153,33 @@ export function filterCurve(p: FilterProbe, freqs: readonly number[], sampleRate
 
 /** The echoes of a delay: `[seconds, level]` per tap while the level is above `floor` (−60 dB), at most `max`. */
 export function delayTaps(p: DelayProbe, opts: { floor?: number; max?: number } = {}): [number, number][] {
+  // SuperDough gates the send itself on all three values, including feedback.
+  if (!(p.feedback > 0 && p.time > 0 && p.wet > 0)) return [];
   const floor = opts.floor ?? 0.001;
   const max = opts.max ?? 32;
   const fb = Math.min(Math.max(p.feedback, 0), DELAY_DEFAULTS.maxFeedback);
   const out: [number, number][] = [];
   let level = p.wet;
-  for (let k = 1; k <= max && level > floor && p.time > 0; k++) {
+  for (let k = 1; k <= max && level > floor; k++) {
     out.push([k * p.time, level]);
     level *= fb;
   }
   return out;
+}
+
+function canonicalWave(wave: string): string {
+  switch (wave) {
+    case "saw":
+      return "sawtooth";
+    case "sqr":
+      return "square";
+    case "tri":
+      return "triangle";
+    case "sin":
+      return "sine";
+    default:
+      return wave;
+  }
 }
 
 /**
@@ -171,11 +188,10 @@ export function delayTaps(p: DelayProbe, opts: { floor?: number; max?: number } 
  */
 export function waveHarmonics(wave: string, n = 16): number[] | null {
   const k = Array.from({ length: n }, (_, i) => i + 1);
-  switch (wave) {
+  switch (canonicalWave(wave)) {
     case "sine":
       return k.map((h) => (h === 1 ? 1 : 0));
     case "sawtooth":
-    case "saw":
       return k.map((h) => 1 / h);
     case "square":
       return k.map((h) => (h % 2 === 1 ? 1 / h : 0));
@@ -185,21 +201,32 @@ export function waveHarmonics(wave: string, n = 16): number[] | null {
       return null;
   }
 }
-/** The harmonics probe of a hap: `.partials([…])` when the code sets it, else the wave's own series. */
+/** Match Superdough's getOscillator and waveformN. Only the user oscillator supplies independent levels. */
 export function harmonicsOf(value: Readonly<Record<string, unknown>>, n = 16): HarmonicsProbe | null {
-  const partials = value.partials;
-  if (Array.isArray(partials) && partials.every((x) => typeof x === "number")) {
-    const top = Math.max(...(partials as number[]).map(Math.abs), 1e-9);
-    return {
-      kind: "harmonics",
-      amplitudes: (partials as number[]).map((x) => Math.abs(x) / top),
-      source: "partials",
-      wave: typeof value.s === "string" ? value.s : null,
-    };
+  const sound = canonicalWave(typeof value.s === "string" ? value.s : "triangle");
+  const partials = value.partials ?? value.n;
+  const list = Array.isArray(partials) ? partials : null;
+  const count = list?.length ?? Math.min(n, Math.floor(num(partials) ?? 0));
+  if (count <= 0 || sound === "sine") {
+    // Missing or zero selects Superdough's triangle fallback. An empty array instead
+    // sends "user" to a stock OscillatorNode, which keeps its default sine.
+    let wave = sound;
+    if (sound === "user") wave = list ? "sine" : "triangle";
+    const amplitudes = waveHarmonics(wave, n);
+    return amplitudes ? { kind: "harmonics", amplitudes, source: "wave", wave } : null;
   }
-  const wave = typeof value.s === "string" ? value.s : "triangle";
-  const series = waveHarmonics(wave, n);
-  return series ? { kind: "harmonics", amplitudes: series, source: "wave", wave } : null;
+  let amplitudes = sound === "user" ? new Array<number>(count).fill(1) : waveHarmonics(sound, count);
+  if (!amplitudes) return null;
+  if (list) {
+    let peak = 0;
+    for (const [i, base] of amplitudes.entries()) {
+      const amp = base * Math.abs(num(list[i]) ?? 0);
+      amplitudes[i] = amp;
+      peak = Math.max(peak, amp);
+    }
+    if (peak > 0) amplitudes = amplitudes.map((amp) => amp / peak);
+  }
+  return { kind: "harmonics", amplitudes, source: "partials", wave: sound };
 }
 
 const num = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
@@ -214,7 +241,8 @@ export function probeOf(
   value: Readonly<Record<string, unknown>>,
   cps = 0.5,
 ): VisualProbe | null {
-  const slope = value.ftype === "24db" || value.ftype === 2 ? 24 : 12;
+  const slope =
+    value.ftype === "24db" || value.ftype === 2 || value.ftype === "ladder" || value.ftype === 1 ? 24 : 12;
   if (kind === "filter") {
     const lp = num(value.cutoff);
     if (lp !== undefined)

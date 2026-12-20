@@ -9,13 +9,14 @@ import { clsx } from "clsx";
 import { AnswerEnvProvider } from "../answers/env.tsx";
 import { answerWidgetFor } from "../answers/registry.tsx";
 import type { AnswerFeedback, AnswerSpecOf } from "../answers/types.ts";
+import { ChordExamples } from "./ChordExamples.tsx";
 import { chartSymbolText } from "./jazz-chart.ts";
 import type { BarMark } from "./song.ts";
 
-/** The bar-grid answer the chart uses: code-spelled symbols, triads and dominant sevenths. */
+/** The bar-grid answer the chart uses: code-spelled symbols, triads, dominant and minor sevenths. */
 export function chartSpec(
   bars: number,
-  qualities: readonly ChordQuality[] = ["maj", "min", "7"],
+  qualities: readonly ChordQuality[] = ["maj", "min", "7", "m7"],
 ): AnswerSpecOf<"bar-grid"> {
   return { ui: "bar-grid", bars, perRow: 4, entry: "symbol", qualities: [...qualities] };
 }
@@ -40,6 +41,7 @@ export function ChangesChart({
   swing,
   marks,
   firstCycle,
+  firstBar = 1,
   disabled = false,
   onSubmit,
   qualities,
@@ -59,9 +61,11 @@ export function ChangesChart({
   marks: ReadonlyMap<number, BarMark> | null;
   /** Timeline cycle of bar 1 (1 after a pickup). */
   firstCycle: number;
+  /** Printed number of the first bar, independent of any pickup. */
+  firstBar?: number;
   disabled?: boolean;
   onSubmit(): void;
-  /** The palette's qualities (default: triads and the dominant 7th of a blues; a standard adds the sevenths). */
+  /** The palette's qualities (a standard supplies a custom set per section). */
   qualities?: readonly ChordQuality[];
   /** A stable ID per chart on the page (a standard has one chart per section). */
   idBase?: string;
@@ -80,6 +84,7 @@ export function ChangesChart({
               bpm,
               beatsPerBar: METERS[meter]?.unitsPerBar ?? 4,
               chordStyle,
+              firstBar,
             },
           }}
         >
@@ -94,6 +99,7 @@ export function ChangesChart({
             idBase={idBase}
           />
         </AnswerEnvProvider>
+        {qualities === undefined && <ChordExamples />}
       </div>
     );
   const layout = chartLayout({
@@ -127,9 +133,9 @@ export function ChangesChart({
                     "flex min-h-11 min-w-0 flex-col justify-between rounded-control border px-1.5 py-1",
                     mark === "issue" ? "border-issue" : mark === "ok" ? "border-accent/60" : "border-border",
                   )}
-                  aria-label={`Bar ${b.bar}: ${sym ? chartSymbolText(chart[b.bar - 1] ?? "", "lead-sheet") : "empty"}${mark === "issue" ? ", check it" : ""}`}
+                  aria-label={`Bar ${b.bar + firstBar - 1}: ${sym ? chartSymbolText(chart[b.bar - 1] ?? "", "lead-sheet") : "empty"}${mark === "issue" ? ", check it" : ""}`}
                 >
-                  <span className="text-[0.75rem] tabular-nums text-text-3">{b.bar}</span>
+                  <span className="text-[0.75rem] tabular-nums text-text-3">{b.bar + firstBar - 1}</span>
                   <span className={clsx("truncate font-medium", sym ? "text-text" : "text-text-3")}>
                     {sym ?? "–"}
                   </span>

@@ -1,6 +1,7 @@
 // Wave 6 (docs/design/wave6.md §5.3, §5.5; contracts §2.5, §2.6, §4.3; content/specs/END.ts "The server's part"):
 // the advanced tracks' lesson gates, recorded the moment each is met and announced once, and the end of the core —
 // its stage, the instant it was reached, what the learner can now do and what stays open after it.
+
 import {
   ALBUM_SIDES,
   COURSE_SESSIONS,
@@ -13,8 +14,11 @@ import {
   type TrackState,
   type WholeCourse,
 } from "@oak/api";
+import { FINISHED_SESSION } from "../db/repos/sessions.ts";
+import type { CanDoService } from "./cando.ts";
 import { LearnerTime, type ServiceContext } from "./context.ts";
-import { checkpointName, type GatesService } from "./gates.ts";
+import { checkpointName, type GatesService, TRACK_CP_PROSE } from "./gates.ts";
+import { projectStudy } from "./studies.ts";
 import { TRACK_ORDER, type TrackPlanService } from "./track-plan.ts";
 import { CANDO_AREAS_ORDER } from "./tracks-order.ts";
 
@@ -23,6 +27,15 @@ type CoreStage = CoreCompletion["stage"];
 
 /** The gate whose meeting opens each track (contracts §4.3; `TrackState.status`). */
 const MAIN_GATE: Record<TrackId, string> = { J: "J.main", R: "R.main", A: "A.side" };
+
+// Older clients could save the final session and then fail to save the release.
+// Keep that project within reach without scheduling a completed session again.
+function pendingRelease(t: Pick<TrackState, "sessionsDone" | "sessionsTotal" | "capstones">) {
+  return t.sessionsTotal > 0 && t.sessionsDone >= t.sessionsTotal
+    ? t.capstones?.find((c) => c.status === "in_progress")?.capstoneId
+    : undefined;
+}
+
 /** The track's name inside a sentence ("The Jazz and Rhythm tracks are open"). */
 /** A checkpoint in the learner's words: "U13.CP" reads "the unit 13 checkpoint" (an ID never stands alone). */
 export function checkpointWords(ref: string): string {
@@ -37,6 +50,7 @@ export const CORE_MILESTONE = "ms.07";
 const NOT_ANNOUNCED = "-";
 
 export interface TracksDeps {
+  cando: CanDoService;
   gates: GatesService;
   /** The next unfinished side lesson (`SideLessonsService.list().next`) with its title, or `null`. */
   sideLesson: () => { lessonId: string; title: string } | null;
@@ -78,7 +92,7 @@ export class TracksService {
     return {
       ref,
       kind: "lesson",
-      label: `${ref} completed`,
+      label: `“${this.#content.lessonTitle(ref)}” completed`,
       met: this.d.gates.lessonCompleted(ref),
     };
   }
@@ -195,9 +209,13 @@ export class TracksService {
     const plan = this.d.plan;
     const target = this.#repos.profile.get().targetMinutes;
     const nextSession = plan === undefined ? undefined : open ? plan.nextSessionState(trackId, target) : null;
+    const checkpoints = plan?.checkpointsOf(trackId) ?? [];
+    const capstones = plan?.capstonesOf(trackId) ?? [];
     let note: string;
     const sessionsTotal = lessons.length + cps.length + capSessions.length;
-    if (open && sessionsTotal > 0 && sessionsDone >= sessionsTotal)
+    const pending = pendingRelease({ sessionsTotal, sessionsDone, capstones });
+    if (open && pending) note = `Return to ${this.#titleOf(pending)} in Progress to finish the release.`;
+    else if (open && sessionsTotal > 0 && sessionsDone >= sessionsTotal)
       // Every session of the track is done (wave 7 closer): say so, never "still being written".
       note = `All ${sessionsTotal} sessions done. Its lessons stay open to replay.`;
     else if (!open) {
@@ -208,13 +226,20 @@ export class TracksService {
           : first.kind === "checkpoint"
             ? `Opens with ${checkpointWords(first.ref)}.`
             : `Opens with the lesson “${this.#content.lessonTitle(first.ref)}”.`;
-    } else if (nextSession !== null && nextSession !== undefined && nextSession.kind !== "lesson")
-      note = `Next: ${nextSession.mapItemId} ${nextSession.title}.`;
+    } else if (nextSession) note = `Next: ${nextSession.mapItemId} ${nextSession.title}.`;
     else if (next !== null) note = `Next: ${next} ${this.#content.lessonTitle(next)}.`;
     else if (authored.length === 0) note = "Open. Its first lessons are still being written.";
-    else if (authored.every((l) => this.d.gates.lessonCompleted(l)))
-      note = "Open. Its next lessons are still being written.";
-    else if (authored.every((l) => this.#content.lessonSite(l)?.meta.side === true))
+    else if (authored.every((l) => this.d.gates.lessonCompleted(l))) {
+      // The final lesson can be followed by a waiting day or by work on a different track.
+      const cp = checkpoints.find((c) => c.status === "open" || c.status === "failed");
+      const blocked = capstones.filter((c) => c.status === "locked" && c.lockedReason);
+      if (authored.length < lessons.length) note = "Open. Its next lessons are still being written.";
+      else if (cp)
+        note = `Today can suggest ${cp.status === "failed" ? "a retake of " : ""}${TRACK_CP_PROSE[cp.cpId] ?? this.#titleOf(cp.cpId)} tomorrow.`;
+      else if (blocked.length)
+        note = blocked.map((c) => `${this.#titleOf(c.capstoneId)}. ${c.lockedReason}`).join(" ");
+      else note = "All lessons done. See Progress for the checkpoints and projects.";
+    } else if (authored.every((l) => this.#content.lessonSite(l)?.meta.side === true))
       note = "Its side lessons are open. The rest is still being written.";
     else note = "Open.";
     return {
@@ -232,8 +257,8 @@ export class TracksService {
         : {
             nextSession: nextSession ?? null,
             focus: plan.focus().focus === trackId,
-            checkpoints: plan.checkpointsOf(trackId),
-            capstones: plan.capstonesOf(trackId),
+            checkpoints,
+            capstones,
           }),
     };
   }
@@ -320,6 +345,53 @@ export class TracksService {
     );
   }
 
+  /**
+   * Session, practice-day, active-minute and sketch counts up to a milestone instant (`row`), or live totals
+   * before that milestone is reached. Including `row.sessionId` ensures the completing session itself counts
+   * even if `sessions.end` stamped `ended_at` slightly after `completedAt`.
+   */
+  #statsUpTo(row: { completedAt: string; sessionId: string | null } | null): {
+    days: number;
+    sessions: number;
+    activeMinutes: number;
+    sketches: number;
+    cutoff: string | null;
+  } {
+    if (row === null) {
+      const sessions = this.#repos.db
+        .query(
+          `SELECT COUNT(*) FILTER (WHERE ${FINISHED_SESSION}) AS n,
+              COUNT(DISTINCT day) AS days, COALESCE(SUM(active_minutes), 0) AS minutes
+              FROM sessions WHERE ended_at IS NOT NULL`,
+        )
+        .get() as { n: number; days: number; minutes: number };
+      return {
+        days: sessions.days,
+        sessions: sessions.n,
+        activeMinutes: Math.round(sessions.minutes * 10) / 10,
+        sketches: this.#repos.sketches.list({}).length,
+        cutoff: null,
+      };
+    }
+    const endRow = row.sessionId ? this.#repos.sessions.get(row.sessionId) : null;
+    const cutoff = endRow?.endedAt && endRow.endedAt > row.completedAt ? endRow.endedAt : row.completedAt;
+    const sessions = this.#repos.db
+      .query(
+        `SELECT COUNT(*) FILTER (WHERE ${FINISHED_SESSION}) AS n,
+            COUNT(DISTINCT day) AS days, COALESCE(SUM(active_minutes), 0) AS minutes
+            FROM sessions WHERE ended_at IS NOT NULL AND (ended_at <= ? OR id = ?)`,
+      )
+      .get(cutoff, row.sessionId ?? "") as { n: number; days: number; minutes: number };
+    const sketches = this.#repos.sketches.list({}).filter((s) => s.createdAt <= cutoff).length;
+    return {
+      days: sessions.days,
+      sessions: sessions.n,
+      activeMinutes: Math.round(sessions.minutes * 10) / 10,
+      sketches,
+      cutoff,
+    };
+  }
+
   /** `GET /course/completion`. */
   completion(): CoreCompletion {
     const g = this.d.gates;
@@ -334,7 +406,7 @@ export class TracksService {
     const seenCap = new Set<string>();
     for (const id of order) {
       if (remaining.length >= 12) break;
-      if (id.startsWith("GYM.") || g.sessionDone(id)) continue;
+      if (id.startsWith("GYM.") || (!/\.S\d+$/.test(id) && g.sessionDone(id))) continue;
       if (this.#content.lessonSite(id) !== null)
         remaining.push({ kind: "lesson", id, title: this.#titleOf(id) });
       else if (this.#content.checkpointMeta(id) !== null)
@@ -348,29 +420,33 @@ export class TracksService {
     }
 
     const ms = this.#content.source.milestones.find((m) => m.id === CORE_MILESTONE) ?? null;
-    const sessions = this.#repos.db
-      .query(
-        "SELECT COUNT(*) AS n, COUNT(DISTINCT day) AS days, COALESCE(SUM(active_minutes), 0) AS minutes FROM sessions WHERE ended_at IS NOT NULL",
-      )
-      .get() as { n: number; days: number; minutes: number };
+    const snap = this.#statsUpTo(stage === "complete" ? row : null);
     const core = new Set(this.coreCapstones());
     const sideA = this.#repos.album.tracks().filter((t) => t.capstoneId !== null && core.has(t.capstoneId));
     const transcribeCaps = this.#content
       .capstones()
       .filter((c) => c.kind === "transcribe" && core.has(c.id) && g.capstoneReleased(c.id)).length;
-    const ladderSongs = this.#repos.transcriptions
-      .list()
-      .filter((t) => t.sourceKind === "pd-song" && t.gradedPass === true).length;
+    const ladderSongs = new Set(
+      this.#repos.transcriptions
+        .list()
+        .filter(
+          (t) =>
+            (t.sourceKind === "pd-song" || projectStudy(t)) &&
+            t.gradedPass === true &&
+            (snap.cutoff === null || t.createdAt <= snap.cutoff),
+        )
+        .map((t) => t.songId),
+    ).size;
     const anySession = this.#repos.sessions.first();
     const stats: CoreCompletion["stats"] = {
       firstDay: anySession === null ? null : this.time.firstDay(),
-      days: sessions.days,
-      sessions: sessions.n,
-      activeMinutes: Math.round(sessions.minutes * 10) / 10,
+      days: snap.days,
+      sessions: snap.sessions,
+      activeMinutes: snap.activeMinutes,
       lessons: this.#content.coreLessons.filter((l) => g.lessonCompleted(l)).length,
       tracksReleased: sideA.length,
       transcriptions: transcribeCaps + ladderSongs,
-      sketches: this.#repos.sketches.list({}).length,
+      sketches: snap.sketches,
     };
 
     const latest = [...sideA].sort((a, b) => {
@@ -423,7 +499,7 @@ export class TracksService {
       });
       return at;
     };
-    const current = new Map(this.#repos.cando.current().map((c) => [c.candoId as string, c.status]));
+    const current = new Map(this.d.cando.list().map((c) => [c.candoId as string, c.status]));
     const out: CoreCompletion["canDo"] = [];
     for (const area of CANDO_AREAS_ORDER) {
       const held = this.#content.source.canDos
@@ -465,16 +541,28 @@ export class TracksService {
             st.status === "locked"
               ? (st.lockedReason ?? "Not open yet.")
               : st.status === "in_progress"
-                ? `Session ${Math.min(st.sessionsDone + 1, st.sessionsTotal)} of ${st.sessionsTotal} is next.`
+                ? st.sessionsDone >= st.sessionsTotal
+                  ? "Sessions done. Return to the project to finish the release."
+                  : `Session ${st.sessionsDone + 1} of ${st.sessionsTotal} is next.`
                 : `Open: ${st.sessionsTotal} ${st.sessionsTotal === 1 ? "session" : "sessions"}.`,
           available: st.status !== "locked",
         });
       }
     const tracks = this.list();
-    // A track with a next lesson the learner may start: its row carries the lesson id.
-    for (const t of tracks)
-      if (t.next !== null)
-        out.push({ kind: "track", id: t.next, title: t.title, note: t.note, available: true });
+    // The row opens the activity it names, including a checkpoint or a project in progress.
+    // Side lessons have their own row below. Keep the distinct main branch lesson beside it.
+    const waiting: CoreCompletion["open"] = [];
+    for (const t of tracks) {
+      const offered = t.nextSession?.mapItemId;
+      const side = offered && this.#content.lessonSite(offered)?.meta.side;
+      const id = side || t.nextSession === undefined ? t.next : (offered ?? pendingRelease(t));
+      if (id) {
+        const note = side ? `You can also start ${id} ${this.#titleOf(id)}.` : t.note;
+        out.push({ kind: "track", id, title: t.title, note, available: true });
+      } else if (!side) {
+        waiting.push({ kind: "track", id: t.trackId, title: t.title, note: t.note, available: false });
+      }
+    }
     const due = this.d.dueTomorrow();
     out.push({
       kind: "review",
@@ -515,9 +603,7 @@ export class TracksService {
         note: `${side.title} is next, about 15 minutes.`,
         available: true,
       });
-    for (const t of tracks)
-      if (t.next === null)
-        out.push({ kind: "track", id: t.trackId, title: t.title, note: t.note, available: false });
+    out.push(...waiting);
     return out;
   }
 
@@ -569,10 +655,30 @@ export class TracksService {
     const trackLessons = TRACK_IDS.flatMap((t) => TRACK_ORDER[t]).filter(
       (id) => this.#content.lessonSite(id) !== null,
     );
+    const wholeSnap = this.#statsUpTo(stage === "complete" ? row : null);
+    const transcribeCaps = this.#content
+      .capstones()
+      .filter((c) => c.kind === "transcribe" && course.has(c.id) && g.capstoneReleased(c.id)).length;
+    const ladderSongs = new Set(
+      this.#repos.transcriptions
+        .list()
+        .filter(
+          (t) =>
+            (t.sourceKind === "pd-song" || projectStudy(t)) &&
+            t.gradedPass === true &&
+            (wholeSnap.cutoff === null || t.createdAt <= wholeSnap.cutoff),
+        )
+        .map((t) => t.songId),
+    ).size;
     const stats: WholeCourse["stats"] = {
-      ...core.stats,
+      firstDay: core.stats.firstDay,
+      days: wholeSnap.days,
+      sessions: wholeSnap.sessions,
+      activeMinutes: wholeSnap.activeMinutes,
       lessons: core.stats.lessons + trackLessons.filter((l) => g.lessonCompleted(l)).length,
       tracksReleased: released.length,
+      transcriptions: transcribeCaps + ladderSongs,
+      sketches: wholeSnap.sketches,
     };
     return {
       stage,
@@ -602,7 +708,7 @@ export class TracksService {
    */
   wholeCanDo(): WholeCourse["canDo"] {
     const out = [...this.canDo()];
-    const current = new Map(this.#repos.cando.current().map((c) => [c.candoId as string, c.status]));
+    const current = new Map(this.d.cando.list().map((c) => [c.candoId as string, c.status]));
     for (const t of TRACK_IDS) {
       const sources = new Set<string>([
         ...TRACK_ORDER[t],

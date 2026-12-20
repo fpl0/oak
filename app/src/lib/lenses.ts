@@ -378,7 +378,7 @@ export function useLenses(): Lenses {
     const key = apiKey("bootstrap");
     const before = qc.getQueryData<BootstrapData>(key);
     const current = before?.settings.lenses ?? prefs;
-    if ((current[id] ?? true) === on) return;
+    if (current[id] === on) return;
     const next: LensPrefs = { ...current, [id]: on };
     if (before) {
       lensSave.saved ??= current;

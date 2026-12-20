@@ -13,14 +13,22 @@ import type {
   LearnerProfile,
   Trial,
 } from "@oak/api";
+import type { MicSession } from "@oak/audio";
 import { type AudioPlan, type DrillRegistry, gradeSungResolution, setPreload } from "@oak/drills";
 import { gradeSung, type PitchFrame, type SungTarget } from "@oak/pitch";
 import type { OakStrudel, PlaybackHandle } from "@oak/strudel";
-import { freqToMidi } from "@oak/theory";
+import { freqToMidi, noteToMidi } from "@oak/theory";
 import { fromCallback, fromPromise } from "xstate";
 import { create } from "zustand";
 import type { SungSummary } from "../answers/types.ts";
 import { callApi } from "../lib/api.ts";
+import { isDesktopApp } from "../lib/app-update.ts";
+import {
+  interruptListeningPlan,
+  onTargetStart,
+  requireListeningSound,
+  stopListeningPlan,
+} from "../lib/listening-plan.ts";
 import { openMic } from "../lib/mic.ts";
 import { getOak } from "../lib/oak.ts";
 import { devOpenAll } from "./dev.ts";
@@ -49,8 +57,19 @@ import type {
   TrialSource,
 } from "./machine.ts";
 import { gradeDrillTrial } from "./model.ts";
-import { cuePlan, resolutionOf, stagingOf } from "./plans.ts";
+import { practicePiano } from "./piano-levels.ts";
+import {
+  COUNT_REVIEW_RATE,
+  cuePlan,
+  intervalReview,
+  pitchLineTime,
+  presentationPlan,
+  resolutionOf,
+  sequence,
+  stagingOf,
+} from "./plans.ts";
 import { asAsked, compositeSource, plannedSource, staircaseSource } from "./sources.ts";
+import { labelStepExamples } from "./step-hearing.ts";
 import { gradeRoots, isBassLineTrial } from "./wave5.ts";
 import { tapLanesOf } from "./wave7.ts";
 
@@ -83,6 +102,7 @@ interface Live {
    * AudioContext clock, the clock, its tempo, the passage bar it starts at (0-based) and how many bars it plays.
    */
   playhead: { start: number; clock: () => number; cps: number; fromBar: number; bars: number } | null;
+  exampleLabel: string | null;
   reset(): void;
 }
 export const useLive = create<Live>((set) => ({
@@ -95,6 +115,7 @@ export const useLive = create<Live>((set) => ({
   levelDb: -100,
   tapNow: null,
   playhead: null,
+  exampleLabel: null,
   reset: () =>
     set({
       taps: [],
@@ -105,6 +126,7 @@ export const useLive = create<Live>((set) => ({
       clock: null,
       levelDb: -100,
       tapNow: null,
+      exampleLabel: null,
     }),
 }));
 
@@ -120,33 +142,42 @@ export function preloadSpec(names: readonly string[]) {
   };
 }
 
-async function preload(oak: OakStrudel, names: readonly string[]): Promise<void> {
+async function preload(
+  oak: OakStrudel,
+  names: readonly string[],
+  targets?: readonly string[],
+): Promise<void> {
   if (names.length === 0) return;
   try {
-    await oak.preload(preloadSpec(names));
-  } catch {
-    // A sound that fails to load plays silently; the trial still runs.
+    const report = await oak.preload(preloadSpec(names));
+    if (targets) requireListeningSound(targets, report.missing);
+  } catch (error) {
+    // Warming a set is best-effort. An ear question needs an audible target.
+    if (targets?.length) throw error;
   }
 }
 
-/** Plays `plan` at context time `at`; returns its handle (or null for an empty plan). */
-function play(oak: OakStrudel, plan: AudioPlan | null, at: number): PlaybackHandle | null {
+/** End the previous listening tail before a new plan claims the bus, including
+ * the first count-in of another set. Capture plans retain their own lifecycle. */
+function play(
+  oak: OakStrudel,
+  plan: AudioPlan | null,
+  at: number,
+  { listening = false } = {},
+): PlaybackHandle | null {
   if (!plan || plan.events.length === 0) return null;
-  return playSettled(oak, plan, { at });
+  interruptListeningPlan(oak);
+  return playSettled(oak, plan, { at }, listening);
 }
 
-/**
- * `oak.playEvents` whose `done` also settles by the clock at the plan's end. @oak/strudel's own `done` stays
- * pending when every event falls inside its first scheduling window (one note, one chord: its end timer is armed
- * only from the interval that never starts), which froze a single-note listen block on "playing" and held a
- * pitch trial's cue stage until the learner answered blind.
- */
+/** Also settle by the audio clock if the browser delays the player's end callback. */
 export function playSettled(
   oak: OakStrudel,
   plan: AudioPlan,
   opts: Parameters<OakStrudel["playEvents"]>[1] = {},
+  listening = false,
 ): PlaybackHandle {
-  const h = oak.playEvents(plan, opts);
+  const h = oak.playEvents(practicePiano(plan), opts);
   const endsIn = Math.max(0, h.startTime - oak.ctx.currentTime + plan.durationSec) * 1000 + 150;
   let timer: ReturnType<typeof setTimeout> | null = null;
   const byClock = new Promise<void>((resolve) => {
@@ -155,7 +186,15 @@ export function playSettled(
   const done = Promise.race([h.done, byClock]).then(() => {
     if (timer !== null) clearTimeout(timer);
   });
-  return { ...h, done, stop: () => h.stop() };
+  // Spreading a handle freezes its interrupted getter at playback start.
+  return {
+    startTime: h.startTime,
+    done,
+    get interrupted() {
+      return h.interrupted === true;
+    },
+    stop: listening ? stopListeningPlan(oak, h, { trackRelease: true }) : () => h.stop(),
+  };
 }
 
 /** Schedules `fn` at context time `t` (a timer; the audio itself is sample-accurate). */
@@ -164,13 +203,38 @@ function atTime(oak: OakStrudel, t: number, fn: () => void): ReturnType<typeof s
 }
 
 const LEAD_S = 0.15;
+// A quick Next should cancel the automatic degree comparison before its first
+// attack. Explicit replay and the next question keep their normal response time.
+const AUTO_FEEDBACK_LEAD_S = 0.45;
 
-function micMessage(e: unknown): string {
+export function micMessage(e: unknown): string {
   const reason = (e as { reason?: string } | null)?.reason;
   if (reason === "denied")
-    return "Microphone access is blocked. Allow it in the browser, or skip the sung part with Shift+S.";
-  if (reason === "no-device") return "No microphone was found. Skip the sung part with Shift+S.";
+    return isDesktopApp()
+      ? "Oak doesn't have microphone access. Open System Settings › Privacy & Security › Microphone, switch Oak on, or skip the sung part with Shift+S."
+      : "Microphone access is blocked. Allow it in the browser, or skip the sung part with Shift+S.";
+  if (reason === "no-device")
+    return "The selected microphone is unavailable. Reconnect it or choose another in Settings › Voice. Shift+S skips singing.";
   return "The microphone did not start. Skip the sung part with Shift+S, or try again.";
+}
+
+// Loss of input ends the actor through the same recovery path as a refused mic.
+// Leaving that actor clears its playback and the pending capture timer.
+function watchTake(mic: MicSession, cleanups: (() => void)[], sendBack: (event: DrillEvent) => void) {
+  const interrupted = () => {
+    useLive.getState().reset();
+    sendBack({ type: "MIC_ERROR", message: "The microphone stopped. Check your microphone and try again." });
+  };
+  if (mic.interrupted?.aborted) {
+    interrupted();
+    return false;
+  }
+  mic.interrupted?.addEventListener("abort", interrupted, { once: true });
+  cleanups.push(() => {
+    mic.interrupted?.removeEventListener("abort", interrupted);
+    mic.close();
+  });
+  return true;
 }
 
 export function framesToSummary(frames: readonly PitchFrame[]): SungSummary[] {
@@ -181,17 +245,69 @@ export function framesToSummary(frames: readonly PitchFrame[]): SungSummary[] {
   return [{ midi: Math.round(med), cents: Math.round((med - Math.round(med)) * 100), credit: 0 }];
 }
 
-/**
- * Plays a choice's audition code through the shared adapter. Drill generators write single notes
- * (`note(65).s("piano")`); anything else is not auditioned.
- */
-export function auditionCode(code: string): void {
-  const note = /note\(\s*"?([A-Ga-g][#b]?\d|\d{2,3})"?\s*\)/.exec(code)?.[1];
-  if (!note) return;
-  const s = /\.s\(\s*"([\w-]+)"\s*\)/.exec(code)?.[1] ?? "piano";
-  void getOak()
-    .then((oak) => oak.playNote({ s, note: /^\d+$/.test(note) ? Number(note) : note.toLowerCase(), dur: 1 }))
-    .catch(() => {});
+let previewId = 0;
+/** A drill choice is a single note (`note(65).s("piano")`). A short envelope leaves
+ * a gap for comparisons. Claim before loading so Stop also cancels a cold sample. */
+export function auditionCode(code: string, _bars?: number, onEnd?: (ok: boolean) => void): () => void {
+  let active = true;
+  let clip: PlaybackHandle | undefined;
+  let release: (() => void) | undefined;
+  let silence: (() => void) | undefined;
+  function finish(ok: boolean, cut = false) {
+    if (!active) return;
+    active = false;
+    if (cut && silence) silence();
+    else clip?.stop();
+    release?.();
+    onEnd?.(ok);
+  }
+  void (async () => {
+    const match = /^note\(\s*("?)([A-Ga-g][#b]?\d|\d{1,3})\1\s*\)(?:\.s\(\s*"([\w-]+)"\s*\))?$/.exec(
+      code.trim(),
+    );
+    const token = match?.[2];
+    if (!token) throw new Error("Invalid preview");
+    const note = /^\d+$/.test(token) ? Number(token) : noteToMidi(token);
+    if (note === null || !Number.isInteger(note) || note < 0 || note > 127)
+      throw new Error("Invalid preview");
+    const s = match?.[3] ?? "piano";
+    const oak = await getOak();
+    if (!active) return;
+    if (oak.recorder.recording) return finish(false);
+    interruptListeningPlan(oak);
+    release = oak.coordinator.claim({
+      kind: "plan",
+      id: `choice:${++previewId}`,
+      stop: () => finish(true),
+    });
+    if (!(await oak.unlock())) return finish(false);
+    if (!active) return;
+    const report = await oak.preload({ sounds: [{ s, notes: [note] }] });
+    if (!active) return;
+    requireListeningSound([s], report.missing);
+    const plan: AudioPlan = {
+      events: [{ at: 0, dur: 0.5, value: { s, note, release: 0.06 } }],
+      durationSec: 0.58,
+      preload: [],
+    };
+    silence = stopListeningPlan(oak, { stop: () => clip?.stop() }, { trackRelease: true });
+    // A sampler can drop a late trigger without rejecting its plan. Give a silent
+    // attack one retry with more lead time before offering a manual retry.
+    for (const lead of [0.1, 0.18]) {
+      clip = playSettled(oak, plan, { at: oak.ctx.currentTime + lead, exclusive: false });
+      await new Promise((resolve) => setTimeout(resolve, (lead + 0.16) * 1000));
+      if (!active) return;
+      // A stalled audio clock can leave the first note queued. Never add a second one over it.
+      if (oak.ctx.state !== "running" || oak.ctx.currentTime < clip.startTime) return finish(false, true);
+      if (oak.master.level().peak > 0) {
+        await clip.done;
+        return finish(oak.ctx.currentTime >= clip.startTime + plan.durationSec - 0.1);
+      }
+      clip.stop();
+    }
+    finish(false, true);
+  })().catch(() => finish(false, true));
+  return () => finish(true, true);
 }
 
 // --- the environment of one runner ---------------------------------------------------------------
@@ -203,10 +319,12 @@ export interface DrillEnv {
   profile: LearnerProfile;
   /** The warm-up opens with an easy win (a level-down trial first). */
   easyFirst: boolean;
+  sightLines?: readonly string[];
   /** First FET set of the day sings 3 resolutions, later ones 2 (contracts §8.3). */
   sungResolutions: number;
   /** Free practice: the level to start the staircase at. */
   practiceLevel: number | null;
+  practiceSkill?: string | null;
   /** Inflight key (resume after reload). */
   inflightKey: string;
   /** Called after a set finishes (query invalidation). */
@@ -319,6 +437,21 @@ async function postRecords(session: DrillSession, records: readonly DrillTrialRe
 }
 
 function startActor(env: DrillEnv) {
+  // Each runner owns one set. React StrictMode can start its actor twice.
+  // Only retry the POST if opening the session itself failed.
+  let opening: Promise<DrillSession> | undefined;
+  const open = (input: DrillContext["input"]) =>
+    (opening ??= callApi("drills.start", {
+      body: {
+        sessionId: input.sessionId,
+        purpose: input.purpose,
+        familyIds: input.familyIds,
+        warmupItemId: input.warmupItemId,
+      },
+    }).catch((error) => {
+      opening = undefined;
+      throw error;
+    }));
   return fromPromise<
     { session: DrillSession; source: TrialSource; resumed?: Omit<ResumeState, "session"> },
     { input: DrillContext["input"]; resume: ResumeState | null }
@@ -327,16 +460,7 @@ function startActor(env: DrillEnv) {
       resume !== null &&
       resume.session.familyIds.join(",") === input.familyIds.join(",") &&
       resume.session.purpose === input.purpose;
-    const session = same
-      ? resume.session
-      : await callApi("drills.start", {
-          body: {
-            sessionId: input.sessionId,
-            purpose: input.purpose,
-            familyIds: input.familyIds,
-            warmupItemId: input.warmupItemId,
-          },
-        });
+    const session = same ? resume.session : await open(input);
     // drills.start returns the set already open for this warm-up item (wave3.md §5): a second browser picks it up
     // where the first one left it, from the server's trials.
     let resumed: Omit<ResumeState, "session"> | undefined;
@@ -349,15 +473,32 @@ function startActor(env: DrillEnv) {
     if (session.familyIds.length > 1) source = compositeSource(env, session);
     else {
       const family = env.registry.family(session.familyIds[0] as FamilyId);
+      const history =
+        family.def.generator === "melody-sight" ||
+        family.def.generator === "melody-dictation" ||
+        family.def.generator === "interval-spell"
+          ? { heard: env.sightLines ?? [], answered: same ? resume.records : (resumed?.records ?? []) }
+          : undefined;
       if (input.purpose === "practice" && env.practiceLevel !== null) {
         const state = env.states.get(family.def.id);
         const max = devOpenAll()
           ? family.def.levels.length
           : Math.max(env.practiceLevel, state?.maxOpenLevel ?? 1);
-        source = staircaseSource(family, session, env.profile, env.practiceLevel, max, env.sungResolutions);
-      } else source = plannedSource(env, family, session);
+        source = staircaseSource(
+          family,
+          session,
+          env.profile,
+          env.practiceLevel,
+          max,
+          env.sungResolutions,
+          env.practiceSkill,
+          history,
+        );
+      } else source = plannedSource(env, family, session, history);
     }
     source = asAsked(source);
+    // A recovered summary never plays a trial or needs a sound download.
+    if (session.finishedAt) return { session, source };
     // Preload every sound of a planned set before trial 1 (a staircase preloads per trial).
     const firstTrials = Array.from({ length: Math.min(source.total, 12) }, (_, i) => {
       try {
@@ -375,32 +516,49 @@ function startActor(env: DrillEnv) {
 function presentActor(env: DrillEnv) {
   return fromCallback<DrillEvent, PresentInput>(({ input, sendBack }) => {
     const { trial, mode } = input;
+    const needsCall = trial.family === "fam.mel.echo" || trial.family === "fam.int.sing";
     let cancelled = false;
     const handles: (PlaybackHandle | null)[] = [];
     const timers: ReturnType<typeof setTimeout>[] = [];
     const cleanups: (() => void)[] = [];
     const live = useLive.getState();
+    const retrySound = () => {
+      if (cancelled) return;
+      live.reset();
+      sendBack({ type: "PLAYBACK_FAILED" });
+    };
 
     void (async () => {
       const oak = await getOak();
       if (cancelled) return;
-      await preload(oak, trial.preload);
-      if (cancelled) return;
       if (mode === "cue") {
         const plan = cuePlan(trial, env.profile);
-        const h = play(oak, plan, oak.ctx.currentTime + LEAD_S);
+        await preload(oak, plan?.preload ?? []);
+        if (cancelled) return;
+        const h = play(oak, plan, oak.ctx.currentTime + LEAD_S, { listening: true });
         handles.push(h);
-        sendBack({ type: "STAGE", stage: "cue" });
+        sendBack({ type: "STAGE", stage: trial.cue.countInBars > 0 ? "count-in" : "cue" });
         await h?.done;
         if (!cancelled) sendBack({ type: "PRESENTED" });
         return;
       }
       const st = stagingOf(trial, env.profile);
-      const t0 = oak.ctx.currentTime + LEAD_S;
+      const presentation = presentationPlan(st);
       const kind = trial.params.mode;
-      if (kind === "tap") {
-        const { createTapInput } = await import("@oak/audio");
-        if (cancelled) return;
+      const listening = (needsCall || (kind !== "tap" && kind !== "sing")) && st.stimulus !== null;
+      if (listening && !(await oak.unlock())) throw new Error("Audio is suspended");
+      const [tapModule] = await Promise.all([
+        kind === "tap" ? import("@oak/audio") : null,
+        preload(
+          oak,
+          [...new Set([...trial.preload, ...presentation.preload])],
+          listening ? st.stimulus?.preload : undefined,
+        ),
+      ]);
+      if (cancelled) return;
+      const t0 = oak.ctx.currentTime + LEAD_S;
+      if (tapModule) {
+        const { createTapInput } = tapModule;
         const tap = createTapInput(oak.ctx, { latencyMs: env.profile.tapLatencyMs });
         cleanups.push(() => tap.dispose());
         const origin = t0 + st.responseAt;
@@ -420,18 +578,24 @@ function presentActor(env: DrillEnv) {
             useLive.setState((s) => ({ taps: [...s.taps, e.time - origin], voices: [...s.voices, e.voice] })),
           ),
         );
-        handles.push(play(oak, st.cue, t0));
-        handles.push(play(oak, st.stimulus, t0 + st.stimulusAt));
-        handles.push(play(oak, st.windowClick, origin));
-        sendBack({ type: "STAGE", stage: st.cue ? "count-in" : "respond", startedAt: origin });
-        if (st.stimulus && st.stimulusAt + 0.01 < st.responseAt)
+        handles.push(play(oak, presentation, t0));
+        // The pulse trial measures time from the first sound. The first bar belongs to listening.
+        // Keep that origin for the taps, timeline and grading. Move only the instruction.
+        const tapFrom = trial.family === "fam.rhy.pulse" ? origin + 1 / trial.cps : origin;
+        const listenFirst = st.stimulus && t0 + st.stimulusAt + 0.01 < tapFrom;
+        sendBack({
+          type: "STAGE",
+          stage: st.cue ? "count-in" : listenFirst ? "listen" : "respond",
+          startedAt: origin,
+        });
+        if (listenFirst && st.cue)
           timers.push(
             atTime(oak, t0 + st.stimulusAt, () =>
               sendBack({ type: "STAGE", stage: "listen", startedAt: origin }),
             ),
           );
         timers.push(
-          atTime(oak, origin, () => sendBack({ type: "STAGE", stage: "respond", startedAt: origin })),
+          atTime(oak, tapFrom, () => sendBack({ type: "STAGE", stage: "respond", startedAt: origin })),
         );
         timers.push(
           atTime(oak, t0 + st.endAt, () => {
@@ -453,18 +617,22 @@ function presentActor(env: DrillEnv) {
       }
       // Wave 7: a sung trial in Quiet mode is heard in the head while it plays: the mic never opens (contracts §8.5).
       if (kind === "sing" && input.quiet) {
-        handles.push(play(oak, st.cue, t0));
-        const stim = play(oak, st.stimulus, t0 + st.stimulusAt);
+        const stim = play(oak, presentation, t0, { listening: true });
         handles.push(stim);
         sendBack({ type: "STAGE", stage: "listen" });
         if (stim) await stim.done;
+        if (
+          needsCall &&
+          (!stim || stim.interrupted || oak.ctx.currentTime < t0 + presentation.durationSec - 0.08)
+        )
+          return retrySound();
         if (!cancelled) sendBack({ type: "PRESENTED" });
         return;
       }
       if (kind === "sing") {
         let mic: Awaited<ReturnType<typeof openMic>>;
         try {
-          mic = await openMic({ deviceId: null });
+          mic = await openMic();
         } catch (e) {
           if (!cancelled) sendBack({ type: "MIC_ERROR", message: micMessage(e) });
           return;
@@ -473,7 +641,7 @@ function presentActor(env: DrillEnv) {
           mic.close();
           return;
         }
-        cleanups.push(() => mic.close());
+        if (!watchTake(mic, cleanups, sendBack)) return;
         const t1 = oak.ctx.currentTime + LEAD_S;
         const origin = t1 + st.responseAt;
         // The take window: the session's live bleed check never calls singing along there bleed.
@@ -490,16 +658,47 @@ function presentActor(env: DrillEnv) {
             useLive.setState((s) => ({
               frames:
                 f.t >= origin - 0.2
-                  ? [...s.frames.slice(-600), { t: f.t - origin, midi: voiced ? freqToMidi(f.hz) : null }]
+                  ? [
+                      ...s.frames.slice(-600),
+                      {
+                        t: pitchLineTime(f.t - origin, oak.ctx.sampleRate, env.profile.singLatencyMs),
+                        midi: voiced ? freqToMidi(f.hz) : null,
+                      },
+                    ]
                   : s.frames,
               levelDb: mic.levelDb(),
             }));
           }),
         );
-        handles.push(play(oak, st.cue, t1));
-        handles.push(play(oak, st.stimulus, t1 + st.stimulusAt));
-        sendBack({ type: "STAGE", stage: "listen", startedAt: origin });
-        timers.push(atTime(oak, origin, () => sendBack({ type: "STAGE", stage: "sing", startedAt: origin })));
+        const model = play(oak, presentation, t1, { listening: true });
+        handles.push(model);
+        let complete = !needsCall;
+        if (needsCall) {
+          // A stopped plan resolves done too. Do not collect a graded take
+          // without the full call, even if the wall-clock timer still runs.
+          if (!model) return retrySound();
+          if (st.cue) {
+            sendBack({ type: "STAGE", stage: "cue", startedAt: origin });
+            timers.push(
+              atTime(oak, t1 + st.stimulusAt, () =>
+                sendBack({ type: "STAGE", stage: "listen", startedAt: origin }),
+              ),
+            );
+          } else sendBack({ type: "STAGE", stage: "listen", startedAt: origin });
+          void model.done.then(() => {
+            if (cancelled) return;
+            if (model.interrupted || oak.ctx.currentTime < t1 + presentation.durationSec - 0.08)
+              return retrySound();
+            complete = true;
+            sendBack({ type: "STAGE", stage: "breath", startedAt: origin });
+          });
+        } else sendBack({ type: "STAGE", stage: "listen", startedAt: origin });
+        timers.push(
+          atTime(oak, origin, () => {
+            if (!complete) return retrySound();
+            sendBack({ type: "STAGE", stage: "sing", startedAt: origin });
+          }),
+        );
         timers.push(
           atTime(oak, t1 + st.endAt, () => {
             const frames = mic
@@ -512,27 +711,41 @@ function presentActor(env: DrillEnv) {
         );
         return;
       }
-      // An answer trial: cue, then stimulus; the answer pad is live from the start.
-      handles.push(play(oak, st.cue, t0));
-      const stim = play(oak, st.stimulus, t0 + st.stimulusAt);
+      // An answer trial: cue, then stimulus. A contour can turn on the
+      // final note. Give that note a short attack before accepting a pick.
+      const stim = play(oak, presentation, t0, { listening });
       handles.push(stim);
-      if (stim) {
+      let heard = false;
+      if (stim && st.stimulus) {
+        const last = trial.params.ui === "contour" ? st.stimulus.events.at(-1) : null;
+        const target = t0 + st.stimulusAt + (last ? last.at + Math.min(0.08, last.dur / 2) : 0);
+        onTargetStart(oak.ctx, target, stim.done, () => {
+          if (cancelled) return;
+          heard = true;
+          sendBack({ type: "TARGET_STARTED" });
+        });
         useLive.setState({ playhead: playheadOf(oak, trial, t0 + st.stimulusAt) });
         cleanups.push(() => useLive.setState({ playhead: null }));
       }
-      sendBack({ type: "STAGE", stage: st.cue ? "cue" : "listen" });
+      sendBack({
+        type: "STAGE",
+        stage: st.cue ? (trial.cue.countInBars > 0 ? "count-in" : "cue") : "listen",
+      });
       if (st.cue && st.stimulus)
         timers.push(atTime(oak, t0 + st.stimulusAt, () => sendBack({ type: "STAGE", stage: "listen" })));
       if (stim) await stim.done;
-      if (!cancelled) sendBack({ type: "PRESENTED" });
+      if (!cancelled) sendBack(listening && !heard ? { type: "PLAYBACK_FAILED" } : { type: "PRESENTED" });
     })().catch((e: unknown) => {
       // Audio failed to start: the trial can still be answered (and replayed once sound wakes).
       console.warn("oak: drill audio", e);
+      if (needsCall) return retrySound();
       if (!cancelled)
         sendBack(
           trial.params.mode === "sing"
             ? { type: "MIC_ERROR", message: micMessage(e) }
-            : { type: "PRESENTED" },
+            : mode === "cue" || trial.params.mode === "tap"
+              ? { type: "PRESENTED" }
+              : { type: "PLAYBACK_FAILED" },
         );
     });
 
@@ -569,8 +782,31 @@ function auditionActor(env: DrillEnv) {
       );
       if (plan) await preload(oak, plan.preload);
       if (cancelled) return;
-      const at = oak.ctx.currentTime + LEAD_S;
-      handle = play(oak, plan, at);
+      const at = oak.ctx.currentTime + (input.automatic ? AUTO_FEEDBACK_LEAD_S : LEAD_S);
+      handle = play(oak, plan, at, { listening: true });
+      if (handle && input.what === "answer" && input.trial.family === "fam.pit.steps" && plan?.events[2]) {
+        labelStepExamples(oak.ctx, handle.startTime, plan.events[2].at, handle.done, (exampleLabel) => {
+          if (!cancelled) useLive.setState({ exampleLabel });
+        });
+      }
+      if (handle && input.what === "answer" && input.trial.family === "fam.int.in-key" && plan?.events[2]) {
+        const label = (exampleLabel: string) => {
+          if (!cancelled) useLive.setState({ exampleLabel });
+        };
+        onTargetStart(oak.ctx, handle.startTime, handle.done, () => label("The pair"));
+        const start = handle.startTime + plan.events[2].at;
+        for (const line of intervalReview(input.trial)?.walk.lines ?? [])
+          onTargetStart(oak.ctx, start + line.at, handle.done, () => label(line.label));
+      }
+      if (handle && input.what === "answer" && input.trial.family === "fam.rhy.count") {
+        const head = playheadOf(oak, input.trial, handle.startTime);
+        useLive.setState({ playhead: { ...head, cps: head.cps * COUNT_REVIEW_RATE } });
+      }
+      if (handle && input.what === "near" && input.trial.family === "fam.rhy.meter") {
+        // The two counts may have different lengths. Their drum events are
+        // timed in seconds from the player's actual start, after preload.
+        useLive.setState({ playhead: playheadOf(oak, input.trial, handle.startTime) });
+      }
       // The passage again, or one bar of it: the chart follows (Wave 5, the twelve bars).
       if (handle && (input.what === "again" || (input.what === "part" && typeof input.part === "number"))) {
         const st = stagingOf(input.trial, env.profile);
@@ -578,7 +814,7 @@ function auditionActor(env: DrillEnv) {
           playhead:
             input.what === "part"
               ? playheadOf(oak, input.trial, at, (input.part as number) - 1, 1)
-              : playheadOf(oak, input.trial, at + (st.cue ? st.stimulusAt : 0)),
+              : playheadOf(oak, input.trial, handle.startTime + (st.cue ? st.stimulusAt : 0)),
         });
       }
       await handle?.done;
@@ -589,7 +825,7 @@ function auditionActor(env: DrillEnv) {
     return () => {
       cancelled = true;
       handle?.stop();
-      useLive.setState({ playhead: null });
+      useLive.setState({ playhead: null, exampleLabel: null });
     };
   });
 }
@@ -607,7 +843,7 @@ function resolveActor(env: DrillEnv) {
       const t0 = oak.ctx.currentTime + LEAD_S;
       if (input.quiet || targets.length === 0) {
         // Quiet mode: hear the resolution, then hear it in your head (contracts §8.5).
-        handles.push(play(oak, plan, t0));
+        handles.push(play(oak, plan, t0, { listening: true }));
         sendBack({ type: "STAGE", stage: "resolution" });
         await handles[0]?.done;
         if (!cancelled) sendBack({ type: "PRESENTED" });
@@ -615,7 +851,7 @@ function resolveActor(env: DrillEnv) {
       }
       let mic: Awaited<ReturnType<typeof openMic>>;
       try {
-        mic = await openMic({ deviceId: null });
+        mic = await openMic();
       } catch (e) {
         if (!cancelled) sendBack({ type: "MIC_ERROR", message: micMessage(e) });
         return;
@@ -624,20 +860,19 @@ function resolveActor(env: DrillEnv) {
         mic.close();
         return;
       }
-      cleanups.push(() => mic.close());
+      if (!watchTake(mic, cleanups, sendBack)) return;
       const pathSec = plan?.durationSec ?? 0;
       const singSec = Math.max(...targets.map((t) => t.off)) + 0.6;
-      const start = oak.ctx.currentTime + LEAD_S;
       // Singing first (level 3+), home is set again by the reference cadence in the octave to sing in
       // (`@oak/strudel/reference`); played first, the path itself ends at home.
       const reference = playFirst ? null : singCuePlan(input.trial, env.profile, "resolutionTargets");
       if (reference) await preload(oak, reference.preload);
       if (cancelled) return;
+      const start = oak.ctx.currentTime + LEAD_S;
       const refSec = reference ? reference.durationSec + 0.4 : 0;
       const origin = playFirst ? start + pathSec + 0.3 : start + refSec;
       mic.singing?.({ on: origin, off: origin + singSec });
-      if (playFirst) handles.push(play(oak, plan, start));
-      else if (reference) handles.push(play(oak, reference, start));
+      handles.push(play(oak, playFirst ? plan : reference, start, { listening: true }));
       useLive.getState().reset();
       useLive.setState({ windowSec: singSec, windowStart: origin, clock: () => oak.ctx.currentTime });
       cleanups.push(
@@ -645,7 +880,13 @@ function resolveActor(env: DrillEnv) {
           const voiced = f.hz > 0 && f.clarity >= 0.85;
           if (f.t >= origin - 0.2)
             useLive.setState((s) => ({
-              frames: [...s.frames.slice(-600), { t: f.t - origin, midi: voiced ? freqToMidi(f.hz) : null }],
+              frames: [
+                ...s.frames.slice(-600),
+                {
+                  t: pitchLineTime(f.t - origin, oak.ctx.sampleRate, env.profile.singLatencyMs),
+                  midi: voiced ? freqToMidi(f.hz) : null,
+                },
+              ],
               levelDb: mic.levelDb(),
             }));
         }),
@@ -664,8 +905,7 @@ function resolveActor(env: DrillEnv) {
             .filter((f) => f.t >= origin - 0.2 && f.t <= origin + singSec)
             .map((f) => ({ ...f, t: f.t - origin }));
           mic.close();
-          // From level 3 the learner sings first, then hears the path (audiation).
-          if (!playFirst) handles.push(play(oak, plan, oak.ctx.currentTime + LEAD_S));
+          // CAPTURED disposes this actor. The result owns any listen-back.
           sendBack({ type: "CAPTURED", frames });
         }),
       );
@@ -714,7 +954,7 @@ function singPartActor(env: DrillEnv) {
       if (cancelled) return;
       let mic: Awaited<ReturnType<typeof openMic>>;
       try {
-        mic = await openMic({ deviceId: null });
+        mic = await openMic();
       } catch (e) {
         if (!cancelled) sendBack({ type: "MIC_ERROR", message: micMessage(e) });
         return;
@@ -723,7 +963,7 @@ function singPartActor(env: DrillEnv) {
         mic.close();
         return;
       }
-      cleanups.push(() => mic.close());
+      if (!watchTake(mic, cleanups, sendBack)) return;
       const t0 = oak.ctx.currentTime + LEAD_S;
       const origin = t0 + (cue ? cue.durationSec + 0.5 : 0);
       const windowSec = Math.max(...targets.map((t) => t.off)) + 0.6;
@@ -735,13 +975,18 @@ function singPartActor(env: DrillEnv) {
           const voiced = f.hz > 0 && f.clarity >= 0.85;
           if (f.t >= origin - 0.2)
             useLive.setState((s) => ({
-              frames: [...s.frames.slice(-600), { t: f.t - origin, midi: voiced ? freqToMidi(f.hz) : null }],
+              frames: [
+                ...s.frames.slice(-600),
+                {
+                  t: pitchLineTime(f.t - origin, oak.ctx.sampleRate, env.profile.singLatencyMs),
+                  midi: voiced ? freqToMidi(f.hz) : null,
+                },
+              ],
               levelDb: mic.levelDb(),
             }));
         }),
       );
-      handles.push(play(oak, cue, t0));
-      handles.push(play(oak, chords, origin));
+      handles.push(play(oak, sequence([cue, chords], 0.5), t0));
       sendBack({ type: "STAGE", stage: cue ? "cue" : "sing", startedAt: origin });
       timers.push(atTime(oak, origin, () => sendBack({ type: "STAGE", stage: "sing", startedAt: origin })));
       timers.push(
@@ -791,6 +1036,9 @@ export function drillImplementations(env: DrillEnv) {
         if (!p.ctx.session) return;
         saveInflight(env.inflightKey, {
           session: p.ctx.session,
+          ...(p.ctx.session.purpose === "practice" && env.practiceLevel !== null
+            ? { practiceLevel: env.practiceLevel }
+            : {}),
           outcomes: p.ctx.outcomes.slice(0, p.ctx.index),
           records: p.ctx.records.slice(0, p.ctx.index),
         });
@@ -801,7 +1049,12 @@ export function drillImplementations(env: DrillEnv) {
           // `finish` sends every record again (upserts); nothing is lost.
         });
       },
-      done: () => clearInflight(env.inflightKey),
+      done: (_: unknown, p: { ctx: DrillContext }) => {
+        // A lost finish reply left just the in-flight ID. Keep that ID until
+        // Next, so another reload still finds the server's committed summary.
+        if (p.ctx.session?.finishedAt && !p.ctx.finish) return;
+        clearInflight(env.inflightKey);
+      },
     },
   };
 }

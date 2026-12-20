@@ -128,3 +128,11 @@ bass: note("c2*8").s("sawtooth")`;
     expect(swingView(n, "6/8")).toEqual([]);
   });
 });
+
+test("an unnamed inline pattern is a section, and only the actual silent span is a rest", async () => {
+  const code = 'mel: arrange([2,note("c4 d4")], [2,silence], [2,note("d4 c4")])';
+  const n = await strudel(code, 6);
+  const v = formView(n, { code });
+  if (v.kind !== "sections") throw Error(v.kind);
+  expect(v.sections.map((s) => s.tag)).toEqual(["section1", "rest", "section3"]);
+});

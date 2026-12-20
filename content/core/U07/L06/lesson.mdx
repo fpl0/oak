@@ -1,25 +1,25 @@
 {/* U07.L06 Question & Answer: prose only, one <Step> per step of lesson.ts. Code lives in lesson.ts. */}
 
 <Step id="S1">
-In Melody Workshop a tune paused half-way and came home at the end. Here the second half starts exactly like the first, and only its ending differs.
+Listen for one idea that starts twice. Where does it change the second time?
 
 <Example id="hook" views="code,roll" autoplay />
 
-<OnPass>Bar 4 stops in mid-air and makes you wait; bar 8 lands. Because the second half opens like the first, it sounds like a reply to it, not like a new tune.</OnPass>
+<OnPass>Bars 5 and 6 repeat bars 1 and 2. Listen again for the change in bar 7 that sets up the new ending.</OnPass>
 </Step>
 
 <Step id="S2">
-Now only the first four bars, with nothing under them.
+The tune plays alone. Imagine the final note followed by three beats of rest.
 
 <Predict exercise="stop-or-end" />
 </Step>
 
 <Step id="S3">
-Now all eight bars again, with the band. Two halves, the same start, different endings.
+Listen with the band again. What chord sits under each ending?
 
 <Example id="two-endings" views="code,roll" />
 
-<OnPass>Bar 4 stops on 2 over V: a half cadence, and the tune wants more. Bar 8 lands on 1 over I. Four bars that end open, asking for more, are the **antecedent**; four bars that start the same way and close on home are the **consequent**. A question and its answer make one eight-bar unit, and song sections are often built from units like it.</OnPass>
+<OnPass>Bar 4 stops on 2 over V, a half cadence. Bar 8 lands on 1 over I. The first phrase asks a question, the **antecedent**. The second answers it, the **consequent**. Here the two phrases share an opening. It helps you hear how their endings differ.</OnPass>
 </Step>
 
 <Step id="S4">
@@ -27,15 +27,15 @@ This time the phrase's chords are written out in the code, one a bar, so you can
 
 <Editor exercise="answer-the-question" />
 
-<OnPass>Degree 5 (G) on beat 1 of bar 7 over V, down through 4 to 2 (D) on beat 3, then home on beat 1 of bar 8. The same opening, a new ending: that is what makes it sound like an answer and not a repeat.</OnPass>
+<OnPass>Listen to bar 7 leading into bar 8. One route is G on beat 1, down through F to D on beat 3, then home to C. How does your answer get there?</OnPass>
 </Step>
 
 <Step id="S5">
-Writing the question twice is one way. Code gives another: write it once, and change only the bar that has to answer. Just the tune this time, no band.
+Make the answer with one edit to a repeating tune. Listen to it alone first.
 
 <Example id="last-of" views="code,roll" />
 
-<OnPass>Bar 8 only: the first time through, bar 4 still stops on 2. `.lastOf(8, …)` reaches the eighth bar of every eight, so the question stays a question and the answer closes. Bar 7, though, is still the question's bar 3: notes of I where the phrase has moved to V. A quick answer in code, and a good one written out by hand: both have their place.</OnPass>
+<OnPass>Only bar 8 changes. `.lastOf(8, …)` reaches the last of every eight bars. `.add(n(-1))` lowers that note one scale step. If you add the band again, check bar 7 too. The tune repeats bar 3 over a different chord.</OnPass>
 </Step>
 
 <Step id="S6">
@@ -47,7 +47,7 @@ Phrases in other keys now. Listen to the last chord first, then to the tune's la
 </Step>
 
 <Step id="S7">
-Your eight bars play the fourth part of your song, after the first loud part; the band waits on V in bar 4 and comes home in bar 8. Oak's tune there asks in bars 1–4 and answers in bars 5–8, starting the same way. Anything from this unit can go into your answer: the question's motif, a lean onto the last chord, the one high point saved for bar 6 or 7.
+Listen past the question. The Band keeps playing for four more bars. Echo the first two notes in that space and hum the rest of a reply before you type. Try changing its rhythm the next time round.
 
 <Make exercise="ask-and-answer" />
 

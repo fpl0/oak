@@ -4,6 +4,9 @@
 import type { TutorSettings } from "./ports.ts";
 import { BACKEND_IDS, type BackendId, type TutorBackend, UNAVAILABLE } from "./types.ts";
 
+// Installing another CLI must never silently route a learner's music and transcript to a new provider.
+const AUTO_BACKENDS = ["anthropic-api", "claude-cli"] as const;
+
 export interface BackendSelection {
   backend: TutorBackend | null;
   /** Why this result: `setting`, `auto`, `off`, or the reason the wanted backend is unavailable. */
@@ -31,20 +34,24 @@ export async function selectBackend(
     } catch {
       res = { ok: false, reason: UNAVAILABLE.unreachable };
     }
-    tried.push({ id, ok: res.ok, reason: res.ok ? null : (res.reason ?? UNAVAILABLE.unreachable) });
+    tried.push({ id, ok: res.ok, reason: res.ok ? null : reasonCode(res.reason) });
     return res.ok ? backend : null;
   };
 
   if (setting !== "auto") {
-    // An explicit choice is never silently replaced by the other backend: the two bill differently.
+    // An explicit choice is never silently replaced by a different provider or billing method.
     const backend = await ask(setting);
     return { backend, reason: backend ? "setting" : (tried[0]?.reason ?? UNAVAILABLE.unreachable), tried };
   }
-  for (const id of BACKEND_IDS) {
+  for (const id of AUTO_BACKENDS) {
     const backend = await ask(id);
     if (backend) return { backend, reason: "auto", tried };
   }
-  return { backend: null, reason: tried[0]?.reason ?? UNAVAILABLE.missingKey, tried };
+  // With no API key a learner can still use the CLI. A temporary outage there calls for a retry.
+  const primary = tried[0]?.reason ?? UNAVAILABLE.missingKey;
+  const noApi = primary === UNAVAILABLE.missingKey || primary === UNAVAILABLE.notInstalled;
+  const reason = noApi && tried[1]?.reason === UNAVAILABLE.unreachable ? UNAVAILABLE.unreachable : primary;
+  return { backend: null, reason, tried };
 }
 
 export type TutorHealth = "ready" | "missing_key" | "invalid_key" | "unreachable";
@@ -72,10 +79,24 @@ export function reasonCode(reason: string | null | undefined): string {
   return KNOWN_REASONS.includes(reason) ? reason : UNAVAILABLE.unreachable;
 }
 
-const WORKS_WITHOUT = "Oak works without the tutor: hints use the authored ladder.";
+const WORKS_WITHOUT = "Oak works without the tutor. Lesson hints are still available.";
 
 /** What the learner can do about an unavailable tutor. Fixed copy: nothing from upstream is quoted. */
 export function setupGuidance(reason: string, id: BackendId | null = null): string {
+  if (id === "codex-cli" || id === "agy-cli") {
+    const command = id === "codex-cli" ? "codex" : "agy";
+    const name = id === "codex-cli" ? "Codex" : "agy";
+    switch (reasonCode(reason)) {
+      case UNAVAILABLE.notInstalled:
+        return `${name} was not found on your PATH. Install the CLI and run "${command} login" in a terminal. ${WORKS_WITHOUT}`;
+      case UNAVAILABLE.notLoggedIn:
+      case UNAVAILABLE.invalidKey:
+      case UNAVAILABLE.missingKey:
+        return `Run "${command} login" in a terminal to sign in, then check the connection again. ${WORKS_WITHOUT}`;
+      default:
+        return `Oak couldn't reach ${name}. Check that "${command}" runs in a terminal and try again. ${WORKS_WITHOUT}`;
+    }
+  }
   switch (reasonCode(reason)) {
     case "off":
       return `The tutor is turned off. Turn it on in Settings, under Tutor. ${WORKS_WITHOUT}`;
@@ -90,7 +111,7 @@ export function setupGuidance(reason: string, id: BackendId | null = null): stri
     case UNAVAILABLE.unreachable:
       return `The tutor could not be reached. Check your connection and try again. ${WORKS_WITHOUT}`;
     default:
-      return `The tutor is not set up. Add an Anthropic API key in Settings, under Tutor, or sign in to Claude Code to use your Claude plan. ${WORKS_WITHOUT}`;
+      return `Add an Anthropic API key in Settings or sign in to Claude Code for Auto. You can also choose Codex or agy in Tutor settings. ${WORKS_WITHOUT}`;
   }
 }
 
@@ -103,8 +124,8 @@ export interface BackendReport {
   /** A code from `UNAVAILABLE`, never free text. */
   reason: string | null;
   guidance: string | null;
-  /** `api`: billed per token to the learner's key. `plan`: included in their Claude plan. */
-  billing: "api" | "plan";
+  /** `external`: the CLI manages billing. Oak cannot infer the learner's plan. */
+  billing: "api" | "plan" | "external";
 }
 
 export interface BackendStatus {
@@ -154,7 +175,7 @@ export async function backendStatus(
       active: active === id,
       reason,
       guidance: reason === null ? null : setupGuidance(reason, id),
-      billing: id === "claude-cli" ? "plan" : "api",
+      billing: id === "anthropic-api" ? "api" : id === "claude-cli" ? "plan" : "external",
     });
   }
   const reason = reasonCode(selection.reason);

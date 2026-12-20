@@ -3,7 +3,15 @@
 // deletes it); Build writes a new version from picked lines; the timebox names a stop and break and never stops the playback;
 // Focus mutes the other lines; the rough-pass row only describes. Run at the wave gate only (Task 9 Step B6).
 import { expect, type Page, test } from "@playwright/test";
-import { api, createSketch, openSketch, typeAtEnd, unlockFirstLessons, WB } from "./helpers.ts";
+import {
+  allStudioTools,
+  api,
+  createSketch,
+  openSketch,
+  typeAtEnd,
+  unlockFirstLessons,
+  WB,
+} from "./helpers.ts";
 
 // `JAM_TUTOR_NOTICE` in app/src/studio/jam.ts (written out: the spec does not load app modules).
 const JAM_NOTICE = "Jam is on: the tutor waits until you switch to editing.";
@@ -53,6 +61,7 @@ test("jam then edit: takes, cut, build, timebox, focus and the rough pass", asyn
   await openSketch(page, id);
   await expect(page.getByTestId("locked-hints")).toBeVisible({ timeout: 20_000 });
 
+  await allStudioTools(page);
   // Jam on: no hint or tip callout, no Compare, the tutor waits with the jam notice.
   await page.getByTestId("jam-toggle").click();
   await expect(page.getByTestId("jam-toggle")).toHaveAttribute("aria-pressed", "true");
@@ -76,6 +85,7 @@ test("jam then edit: takes, cut, build, timebox, focus and the rough pass", asyn
   await expect(page.getByTestId("rough-pass")).toHaveText(/^This take has /);
   await expect(page.getByTestId("rough-pass")).not.toHaveText(/[✓✗%]|\d/);
 
+  await page.getByTestId("studio-tools").getByRole("radio", { name: "Follow course" }).click();
   // Jam off: the takes panel, newest first; the hints come back.
   await page.getByTestId("jam-toggle").click();
   const panel = page.getByTestId("takes-panel");
@@ -105,6 +115,7 @@ test("jam then edit: takes, cut, build, timebox, focus and the rough pass", asyn
   expect(built.code).not.toContain("bass:");
   await expect(page.locator(".cm-content")).toContainText('kick: s("bd*2")');
 
+  await allStudioTools(page);
   // Timebox: the stop-and-break line appears when the clock runs out, and the playback keeps going.
   await page.getByTestId("jam-toggle").click();
   await page.clock.install();
@@ -122,16 +133,19 @@ test("jam then edit: takes, cut, build, timebox, focus and the rough pass", asyn
   await page.keyboard.press("ControlOrMeta+.");
   await expect(page.getByTestId("jam-toggle")).toHaveAttribute("aria-pressed", "false");
 
+  await allStudioTools(page);
   // Focus on the drums line: the other lines are muted (their chips show it), the self-check asks the learner.
   await page.locator(".cm-line", { hasText: "drums:" }).click();
   await page.getByTestId("focus-toggle").click();
   const focus = page.getByTestId("focus-panel");
   await expect(focus).toHaveAttribute("data-focus", "drums");
-  await expect(page.getByTestId("focus-check")).toContainText("Could this part be released on its own?");
+  await expect(page.getByTestId("focus-check")).toContainText("Can you hear this part clearly on its own?");
   await expect(page.getByTestId("mute-kick")).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByTestId("mute-drums")).toHaveAttribute("aria-pressed", "false");
   await page.getByRole("button", { name: "Not yet" }).click();
-  await expect(page.getByTestId("focus-answer")).toHaveText("Stay with it a little longer.");
+  await expect(page.getByTestId("focus-answer")).toHaveText(
+    "Try slowing the practice tempo, then listen again.",
+  );
   await page.getByTestId("focus-end").click();
   await expect(page.getByTestId("mute-kick")).toHaveAttribute("aria-pressed", "false");
 });
@@ -139,7 +153,9 @@ test("jam then edit: takes, cut, build, timebox, focus and the rough pass", asyn
 test("focus on the bass line mutes drums", async ({ page }) => {
   const id = await createSketch(page, "Focus", CODE);
   await openSketch(page, id);
+  await allStudioTools(page);
   await page.locator(".cm-line", { hasText: "bass:" }).click();
+  await expect(page.getByTestId("focus-toggle")).toHaveText("Focus bass");
   await page.getByTestId("focus-toggle").click();
   await expect(page.getByTestId("focus-panel")).toHaveAttribute("data-focus", "bass");
   await expect(page.getByTestId("mute-drums")).toHaveAttribute("aria-pressed", "true");

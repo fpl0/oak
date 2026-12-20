@@ -193,7 +193,9 @@ export interface AnswerWidgetProps<K extends AnswerKind = AnswerKind> {
   /** Current hint rung, for widgets that show more structure at higher rungs (e.g. highlighted slots). */
   rung?: HintRung;
   /** Plays a choice's or a block's audition code through the shared adapter (`oak.ts`); absent = no audio. */
-  audition?(code: string): void;
+  audition?(code: string, bars?: number, onEnd?: (ok: boolean) => void): undefined | (() => void);
+  /** While the prompt is sounding a choice may be selected but cannot interrupt it with a preview. */
+  auditionDisabled?: boolean;
   /** Drill pads show syllables after U03.L08 (`profile.solfege`). */
   solfege?: "numbers" | "syllables";
   /** Stable ID prefix for labels and `aria-describedby`. */

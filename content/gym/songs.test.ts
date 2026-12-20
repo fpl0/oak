@@ -24,6 +24,7 @@ import {
   songLadderStatus,
   transposeSong,
 } from "./songs.ts";
+import { templates } from "./templates.ts";
 import { cycles, itemAt, itemStartingAt } from "./test-cycles.ts";
 
 setDefaultTimeout(240_000);
@@ -262,6 +263,21 @@ describe("L6: a 12-bar strain in stages, bass then changes then the melody line 
     for (const s of songLadderPool(songs, 6))
       await checkItem(buildSongLadderItem(s, 6, { realism: 0, seed: 1 }) as SongLadderPlan);
   });
+  test("L6 given.form reflects chorus excerpts, AB tunes, and verses accurately", () => {
+    const byId = (id: string) => songs.find((s) => s.id === id) as SongDef;
+    expect(buildSongLadderItem(byId("song.sweet-georgia-brown"), 6)?.given.form).toBe(
+      "the first 16 bars of the chorus",
+    );
+    expect(buildSongLadderItem(byId("song.old-joe-clark"), 6)?.given.form).toBe("a 16-bar tune (AB)");
+    expect(buildSongLadderItem(byId("song.careless-love"), 6)?.given.form).toBe("a 16-bar verse");
+  });
+  test("own-audio templates balance chords and drums gain", () => {
+    const chordsTpl = templates.find((t) => t.id === "chords");
+    const fullTpl = templates.find((t) => t.id === "full");
+    expect(chordsTpl?.starter).toContain('chords: note("[c3,e3,g3]").s("piano").gain(.6)');
+    expect(fullTpl?.starter).toContain('drums: s("bd ~ sd ~").gain(.5)');
+    expect(fullTpl?.starter).toContain('chords: note("[c3,e3,g3]").s("piano").gain(.6)');
+  });
 });
 
 describe("realism, transposition, determinism and status", () => {
@@ -279,16 +295,233 @@ describe("realism, transposition, determinism and status", () => {
     }
     // R0 and R1 never move it.
     expect(buildSongLadderItem(aura, 5, { realism: 1, seed: 4 })?.given.transposed).toBe(0);
-    // The moved answer key is the original a fixed interval away, note for note (headless Strudel).
-    const p = moved[0] as SongLadderPlan;
+    // The moved answer key is the original shifted by exact `transposed` semitones (within ±5), note for note.
     const { evalHeadless } = await import("@oak/grader/testing");
     const a = await evalHeadless(aura.answerKey.code, aura.answerKey.bars);
-    const b = await evalHeadless(p.song.answerKey.code, aura.answerKey.bars);
     const mel = (r: typeof a) =>
       r.events.filter((e) => e.track === "mel").map((e) => [e.begin, e.midi as number]);
-    expect<unknown>(mel(b)).toEqual(mel(a).map(([t, m]) => [t, (m as number) + p.given.transposed]));
-    expect(p.song.answerKey.chords?.[0]?.symbol).not.toBe(aura.answerKey.chords?.[0]?.symbol);
+    const melA = mel(a);
+    for (const p of moved) {
+      const b = await evalHeadless(p.song.answerKey.code, aura.answerKey.bars);
+      const melB = mel(b);
+      expect(melB.map(([t]) => t)).toEqual(melA.map(([t]) => t));
+      const diffs = new Set(melB.map(([, m], i) => (m as number) - (melA[i]?.[1] as number)));
+      expect(diffs.size).toBe(1);
+      const [actualShift] = [...diffs] as [number];
+      expect(actualShift).toBe(p.given.transposed);
+      expect(p.song.answerKey.chords?.[0]?.symbol).not.toBe(aura.answerKey.chords?.[0]?.symbol);
+    }
     expect(transposeSong(aura, 0)).toBe(aura);
+  });
+  test("transposeSong keeps chords >= C3, bass in [C2, B2], and melody above chords when transposing down", async () => {
+    const aura = songs.find((s) => s.id === "song.aura-lee") as SongDef;
+    // Aura Lee is in C (mel C5, chords C3); shifting down by -5/-3/-2 shifts melody by exact semis to
+    // G4/A4/Bb4 while foldMajorBass and reinvertMajorChords keep bass in octave 2 and chords in octave 3.
+    for (const [semis, wantChords, wantMel] of [
+      [-5, "G3:major", "G4:major"],
+      [-3, "A3:major", "A4:major"],
+      [-2, "Bb3:major", "Bb4:major"],
+    ] as const) {
+      const moved = transposeSong(aura, semis);
+      expect(moved.answerKey.layers.chords).toContain(`.scale("${wantChords}")`);
+      expect(moved.answerKey.code).toContain(`.scale("${wantChords}")`);
+      expect(moved.answerKey.layers.melody).toContain(`.scale("${wantMel}")`);
+      expect(moved.answerKey.code).toContain(`.scale("${wantMel}")`);
+      expect(moved.answerKey.layers.chords).not.toMatch(/\.scale\("[A-G][#b]?2:/);
+    }
+    // Every L5 folk song transposed across seeds keeps bass in [C2, B2], chords in [C3, D4], and melody above chords.
+    const { evalHeadless } = await import("@oak/grader/testing");
+    for (const id of [
+      "song.aura-lee",
+      "song.red-river-valley",
+      "song.shenandoah",
+      "song.simple-gifts",
+      "song.oh-susanna",
+    ]) {
+      const song = songs.find((s) => s.id === id) as SongDef;
+      for (const seed of [0, 1, 2, 3, 4, 5]) {
+        const plan = buildSongLadderItem(song, 5, { realism: 2, seed }) as SongLadderPlan;
+        const ev = await evalHeadless(plan.song.answerKey.code, 4);
+        const midisOf = (track: string) =>
+          ev.events.filter((e) => e.track === track && e.midi !== null).map((e) => e.midi as number);
+        const bassMidis = midisOf("bass");
+        const chordMidis = midisOf("chords");
+        const melMidis = midisOf("mel");
+        expect(bassMidis.length).toBeGreaterThan(0);
+        expect(chordMidis.length).toBeGreaterThan(0);
+        expect(melMidis.length).toBeGreaterThan(0);
+        expect(Math.min(...bassMidis)).toBeGreaterThanOrEqual(36);
+        expect(Math.max(...bassMidis)).toBeLessThanOrEqual(47);
+        // Chords always stay >= C3 (48) and <= D4 (62).
+        expect([id, seed, Math.min(...chordMidis) >= 48]).toEqual([id, seed, true]);
+        expect(Math.max(...chordMidis)).toBeLessThanOrEqual(62);
+        const avg = (xs: number[]) => xs.reduce((s, x) => s + x, 0) / xs.length;
+        expect([id, seed, avg(melMidis) > avg(chordMidis)]).toEqual([id, seed, true]);
+        expect([id, seed, Math.max(...melMidis) > Math.max(...chordMidis)]).toEqual([id, seed, true]);
+      }
+    }
+  });
+  test("transposeSong avoids buried melody notes in Simple Gifts (C/D) and m2 rubs in Oh! Susanna (D)", async () => {
+    const { evalHeadless } = await import("@oak/grader/testing");
+    const { belowLowIntervalLimit } = await import("@oak/theory");
+    const frac = (s: string) => {
+      const [a, b] = s.split("/").map(Number);
+      return b ? (a as number) / b : (a as number);
+    };
+    const cases: readonly [string, number][] = [
+      ["song.simple-gifts", -5], // F → C
+      ["song.simple-gifts", -4], // F → Db
+      ["song.simple-gifts", -3], // F → D
+      ["song.oh-susanna", -5], // G → D
+    ];
+    for (const [id, semis] of cases) {
+      const song = songs.find((s) => s.id === id) as SongDef;
+      const moved = transposeSong(song, semis);
+      const ev = await evalHeadless(moved.answerKey.code, moved.answerKey.bars + (moved.pickup ? 1 : 0));
+      const mel = ev.events.filter((e) => e.track === "mel" && e.midi !== null);
+      const ch = ev.events.filter((e) => e.track === "chords" && e.midi !== null);
+      const bs = ev.events.filter((e) => e.track === "bass" && e.midi !== null);
+      let buried = 0;
+      let m2 = 0;
+      let lil = 0;
+      for (const m of mel) {
+        const ms = frac(m.begin);
+        const me = frac(m.end);
+        const sounding = ch.filter((c) => frac(c.begin) < me - 1e-6 && frac(c.end) > ms + 1e-6);
+        if (sounding.length && Math.max(...sounding.map((c) => c.midi as number)) > (m.midi as number))
+          buried++;
+        for (const c of sounding) if (Math.abs((m.midi as number) - (c.midi as number)) === 1) m2++;
+      }
+      const chByOnset = new Map<number, number[]>();
+      for (const c of ch) {
+        const k = Math.round(frac(c.begin) * 960);
+        chByOnset.set(k, [...(chByOnset.get(k) ?? []), c.midi as number]);
+      }
+      for (const [k, ms] of chByOnset) {
+        expect(Math.min(...ms)).toBeGreaterThanOrEqual(48);
+        for (let i = 0; i < ms.length; i++)
+          for (let j = i + 1; j < ms.length; j++)
+            if (belowLowIntervalLimit(ms[i] as number, ms[j] as number)) lil++;
+        for (const b of bs) {
+          if (Math.abs(Math.round(frac(b.begin) * 960) - k) <= 1) {
+            for (const cm of ms) if (belowLowIntervalLimit(b.midi as number, cm)) lil++;
+          }
+        }
+      }
+      expect([id, moved.key.tonic, buried, m2, lil]).toEqual([id, moved.key.tonic, 0, 0, 0]);
+    }
+  });
+  test("transposeSong handles nested bracketed split bars and @ duration weights without desyncing bass and chords", async () => {
+    const splitFixture: SongDef = {
+      ...BLUES_FIXTURE,
+      key: { tonic: "C", mode: "major" },
+      answerKey: {
+        bars: 4,
+        code: [
+          "setcpm(96/4)",
+          "",
+          'mel: n("<[0 2 4 2] [3@2 4@2] [5 4 3 2] 0>").scale("C5:major").s("piano")',
+          'bass: n("<0 [3@2 4@2] [5 [1 4]] 0@2>").scale("C2:major").s("ebass")',
+          'chords: n("<[0,2,4] [[3,5,7]@2 [4,6,8]@2] [[5,7,9] [[1,3,5] [4,6,8]]] [0,2,4]@2>").scale("C3:major").s("piano")',
+        ].join("\n"),
+        layers: {
+          melody: 'n("<[0 2 4 2] [3@2 4@2] [5 4 3 2] 0>").scale("C5:major").s("piano")',
+          bass: 'n("<0 [3@2 4@2] [5 [1 4]] 0@2>").scale("C2:major").s("ebass")',
+          chords:
+            'n("<[0,2,4] [[3,5,7]@2 [4,6,8]@2] [[5,7,9] [[1,3,5] [4,6,8]]] [0,2,4]@2>").scale("C3:major").s("piano")',
+        },
+        chords: [
+          { bar: 1, beat: 1, symbol: "C" },
+          { bar: 2, beat: 1, symbol: "F" },
+          { bar: 2, beat: 3, symbol: "G" },
+          { bar: 3, beat: 1, symbol: "Am" },
+          { bar: 4, beat: 1, symbol: "C" },
+        ],
+        phrases: [[1, 4]],
+      },
+    };
+    const moved = transposeSong(splitFixture, -5); // C → G (5 = Em, 1 = Am, 4 = D, 0 = G)
+    expect(moved.key).toEqual({ tonic: "G", mode: "major" });
+    expect(moved.answerKey.layers.melody).toContain('.scale("G4:major")');
+    expect(moved.answerKey.layers.bass).toContain('.scale("G2:major")');
+    expect(moved.answerKey.layers.chords).toContain('.scale("G3:major")');
+    expect(moved.answerKey.layers.bass).toContain("@2");
+    expect(moved.answerKey.layers.chords).toContain("@2");
+    // Evaluate in Strudel to confirm valid mini-notation, bass in [36, 47], chords in [48, 62], and no LIL violations.
+    const { evalHeadless } = await import("@oak/grader/testing");
+    const { belowLowIntervalLimit } = await import("@oak/theory");
+    const ev = await evalHeadless(moved.answerKey.code, 4);
+    const bassEvents = ev.events.filter((e) => e.track === "bass" && e.midi !== null);
+    const chordEvents = ev.events.filter((e) => e.track === "chords" && e.midi !== null);
+    expect(bassEvents.length).toBeGreaterThanOrEqual(6);
+    expect(chordEvents.length).toBeGreaterThanOrEqual(18);
+    for (const b of bassEvents) {
+      expect(b.midi as number).toBeGreaterThanOrEqual(36);
+      expect(b.midi as number).toBeLessThanOrEqual(47);
+      const simultaneous = chordEvents
+        .filter((c) => Math.abs(c.onset - b.onset) < 1e-6)
+        .map((c) => c.midi as number);
+      expect(simultaneous.length).toBe(3);
+      for (const cm of simultaneous) {
+        expect(cm).toBeGreaterThanOrEqual(48);
+        expect(cm).toBeLessThanOrEqual(62);
+        expect(belowLowIntervalLimit(b.midi as number, cm)).toBe(false);
+      }
+    }
+  });
+  test("transposeSong preserves non-major modes and transposes borrowed and slash chords", () => {
+    const dorian: SongDef = {
+      ...BLUES_FIXTURE,
+      id: "song.frankie-and-johnny" as SongDef["id"],
+      key: { tonic: "D", mode: "dorian" },
+      answerKey: {
+        bars: 4,
+        code: [
+          "setcpm(96/4)",
+          "",
+          'mel: n("<0 2 4 5>").scale("D4:dorian").s("piano")',
+          'bass: n("<0 3 0 3>").scale("D2:dorian").s("ebass")',
+        ].join("\n"),
+        layers: {
+          melody: 'n("<0 2 4 5>").scale("D4:dorian").s("piano")',
+          bass: 'n("<0 3 0 3>").scale("D2:dorian").s("ebass")',
+        },
+        chords: [
+          { bar: 1, beat: 1, symbol: "Dm7" },
+          { bar: 2, beat: 1, symbol: "G7/B" },
+          { bar: 3, beat: 1, symbol: "Bb" },
+          { bar: 4, beat: 1, symbol: "C/E" },
+        ],
+        phrases: [[1, 4]],
+      },
+    };
+    const inE = transposeSong(dorian, 2);
+    expect(inE.key).toEqual({ tonic: "E", mode: "dorian" });
+    expect(inE.answerKey.code).toContain('.scale("E4:dorian")');
+    expect(inE.answerKey.code).toContain('.scale("E2:dorian")');
+    expect(inE.answerKey.layers.melody).toContain('.scale("E4:dorian")');
+    expect(inE.answerKey.chords?.map((c) => c.symbol)).toEqual(["Em7", "A7/C#", "C", "D/F#"]);
+    const inCMinor = transposeSong(
+      {
+        ...dorian,
+        key: { tonic: "A", mode: "minor" },
+        answerKey: {
+          ...dorian.answerKey,
+          code: 'setcpm(96/4)\n\nmel: n("0 2 4 5").scale("A4:minor").s("piano")',
+          layers: { melody: 'n("0 2 4 5").scale("A4:minor").s("piano")' },
+          chords: [
+            { bar: 1, beat: 1, symbol: "Am" },
+            { bar: 2, beat: 1, symbol: "Bb" },
+            { bar: 3, beat: 1, symbol: "E7/G#" },
+            { bar: 4, beat: 1, symbol: "F/A" },
+          ],
+        },
+      },
+      3,
+    );
+    expect(inCMinor.key).toEqual({ tonic: "C", mode: "minor" });
+    expect(inCMinor.answerKey.code).toContain('.scale("C5:minor")');
+    expect(inCMinor.answerKey.chords?.map((c) => c.symbol)).toEqual(["Cm", "Db", "G7/B", "Ab/C"]);
   });
   test("R4 puts the tune on a vocal-like lead; the same seed builds the same item", () => {
     const red = songs.find((s) => s.id === "song.red-river-valley") as SongDef;

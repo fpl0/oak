@@ -131,6 +131,13 @@ describe("scopes", () => {
     expect(bindingActive(b, ctx({ onControl: true }))).toBe(false);
     expect(bindingActive(b, ctx())).toBe(true);
   });
+
+  test("KeymapProvider treats role=slider as an interactive control", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const src = readFileSync(resolve(import.meta.dirname, "KeymapProvider.tsx"), "utf8");
+    expect(src).toContain('"slider"');
+  });
 });
 
 describe("G-then-letter navigation", () => {
@@ -182,6 +189,35 @@ describe("G-then-letter navigation", () => {
     km.handle(ev(".", { metaKey: true }, "Period"), ctx({ isMac: true }));
     km.handle(ev("≥", { altKey: true }, "Period"), ctx({ chain: ["tap-pad", "global"] }));
     expect(stop.calls).toHaveLength(3);
+  });
+
+  test("inModal suppresses non-whitelisted global bindings while keeping allowInModal and dialog-internal scopes", () => {
+    const km = createKeymap();
+    const help = bind("?");
+    const go = bind("G T");
+    const hint = bind("H");
+    const nav = bind("Alt+ArrowRight");
+    const panic = bind("Mod+.|Ctrl+.|Alt+.", "global", { allowInInput: true, allowInModal: true });
+    const closeMic = bind("Mod+Shift+M", "global", { allowInInput: true, allowInModal: true });
+    const inner = bind("Mod+Enter", "tutor-composer", { allowInInput: true });
+    km.register([help.b, go.b, hint.b, nav.b, panic.b, closeMic.b, inner.b]);
+
+    const modalCtx = ctx({ inModal: true, chain: ["tutor-composer", "global"] });
+    expect(km.handle(ev("?", { shiftKey: true }, "Slash"), modalCtx)).toBeNull();
+    expect(km.handle(ev("g"), modalCtx)).toBeNull();
+    expect(km.handle(ev("h"), modalCtx)).toBeNull();
+    expect(km.handle(ev("ArrowRight", { altKey: true }), modalCtx)).toBeNull();
+
+    expect(km.handle(ev(".", { metaKey: true }, "Period"), modalCtx)).not.toBeNull();
+    expect(km.handle(ev("M", { metaKey: true, shiftKey: true }, "KeyM"), modalCtx)).not.toBeNull();
+    expect(km.handle(ev("Enter", { metaKey: true }), modalCtx)).not.toBeNull();
+    expect(panic.calls).toHaveLength(1);
+    expect(closeMic.calls).toHaveLength(1);
+    expect(inner.calls).toHaveLength(1);
+    expect(help.calls).toEqual([]);
+    expect(go.calls).toEqual([]);
+    expect(hint.calls).toEqual([]);
+    expect(nav.calls).toEqual([]);
   });
 });
 

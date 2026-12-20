@@ -336,12 +336,15 @@ test("a ladder item's hidden code reaches neither the DOM, storage, the console,
   page.on("console", (m) => logs.push(m.text()));
   await seed(page, "ladder L3");
   await page.goto("/transcribe");
-  await page.getByTestId("project-link").first().click();
+  await page.getByTestId("project-link").filter({ hasText: "Level 3" }).click();
   await expect(page.getByTestId("transport-play")).toBeEnabled({ timeout: 60_000 });
   const id = page.url().split("/").pop() as string;
   const root = page.getByTestId("transcribe-project");
   await root.focus();
-  // Play the source, both, mine; then break the code (its error message is shown), then ask Claude.
+  // The tutor may only review a checked version. The learner can keep editing after the check.
+  const review = page.getByTestId("request-transcription-review");
+  await expect(review).toBeDisabled();
+  // Play the source, both, mine. Check the starter, then break the code and ask about the saved version.
   await page.keyboard.press("Space");
   await page.waitForTimeout(1200);
   await page.keyboard.press("o");
@@ -349,13 +352,21 @@ test("a ladder item's hidden code reaches neither the DOM, storage, the console,
   await page.keyboard.press("v");
   await page.waitForTimeout(400);
   await page.keyboard.press("Space");
+  await expect(page.getByTestId("check")).toHaveText("Check the bass");
+  await page.getByTestId("check").click();
+  // This is an attempt with the starter, so a musical miss still gives the tutor a checked version.
+  await expect(page.getByTestId("verdict")).toContainText(/Not quite|The bass: that's it/, {
+    timeout: 60_000,
+  });
+  await expect(review).toBeEnabled();
   await page.locator(".cm-content").first().click();
   await page.keyboard.press("ControlOrMeta+End");
   await page.keyboard.insertText('\nbass: n("0 2 ").scale(\n');
   await root.focus();
   await page.keyboard.press("v");
   await expect(page.getByTestId("ab-blocked")).toContainText("Your code didn't run");
-  await page.getByTestId("request-transcription-review").click();
+  await expect(review).toContainText("v1");
+  await review.click();
   await expect
     .poll(() => bodies.some((b) => /\/api\/tutor\/reviews\/transcription/.test(b.url)), { timeout: 30_000 })
     .toBe(true);
@@ -391,7 +402,13 @@ test("a ladder item's hidden code reaches neither the DOM, storage, the console,
     }
   const tutor = bodies.filter((b) => /\/api\/tutor\//.test(b.url) && b.req);
   expect(tutor.length).toBeGreaterThan(0);
-  for (const b of tutor) expect(b.req).not.toContain("ref_");
+  for (const b of tutor) {
+    expect(b.req).not.toContain("ref_");
+    if (b.url.includes("/reviews/transcription")) {
+      expect(JSON.parse(b.req)).toMatchObject({ kind: "review-transcription", transcriptionVersion: 1 });
+      expect(b.req).not.toContain(JSON.stringify('bass: n("0 2 ").scale(').slice(1, -1));
+    }
+  }
 });
 
 /** A fake microphone singing G4 A4 B4 G4 over and over, `cents` off; `wordless`: hummed legato with glides. */

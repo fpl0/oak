@@ -10,8 +10,9 @@ import type {
   NEvent,
   PartialMap,
   PitchMode,
+  Trial,
 } from "@oak/content-kit";
-import { CADENCE_TYPES, HARMONIC_FUNCTIONS } from "@oak/content-kit";
+import { CADENCE_TYPES, degreeSequenceCredit, HARMONIC_FUNCTIONS } from "@oak/content-kit";
 import type { ChordId, RomanNumeral } from "@oak/theory";
 import {
   degreeOf,
@@ -24,6 +25,7 @@ import {
   pcOf,
   readChord,
   rnToChord,
+  spelledPitchClass,
   spellMidi,
   toLeadSheet,
   triadCore,
@@ -54,20 +56,23 @@ const norm = (kind: "note" | "chord" | "rn" | "interval" | "key" | "free", s: st
  * `inversion`, the bass too; never as strings (contracts §6.6, wave4.md §3.1). Without a key only the
  * normalized text can be compared.
  */
-export function sameRn(a: string, b: string, key: KeySpec | null, o: { inversion?: boolean } = {}): boolean {
-  if (!key) return norm("rn", a) === norm("rn", b);
-  const ra = parseRN(a, key);
-  const rb = parseRN(b, key);
-  if (!ra || !rb) return norm("rn", a) === norm("rn", b);
+function sameParsedRn(ra: RomanNumeral, rb: RomanNumeral, key: KeySpec, inversion: boolean): boolean {
   const ca = rnToChord(ra, key);
   const cb = rnToChord(rb, key);
   const ta = triadCore(ca);
   const tb = triadCore(cb);
   const same = ta.rootPc === tb.rootPc && ta.quality === tb.quality && ra.quality === rb.quality;
-  const sameTarget =
-    !ra.of === !rb.of && (!ra.of || !rb.of || rnToChord(ra.of, key).rootPc === rnToChord(rb.of, key).rootPc);
+  const sameTarget = !ra.of === !rb.of && (!ra.of || !rb.of || sameParsedRn(ra.of, rb.of, key, false));
   if (!same || !sameTarget) return false;
-  return !o.inversion || ca.bassPc === cb.bassPc;
+  return !inversion || ca.bassPc === cb.bassPc;
+}
+
+export function sameRn(a: string, b: string, key: KeySpec | null, o: { inversion?: boolean } = {}): boolean {
+  if (!key) return norm("rn", a) === norm("rn", b);
+  const ra = parseRN(a, key);
+  const rb = parseRN(b, key);
+  if (!ra || !rb) return norm("rn", a) === norm("rn", b);
+  return sameParsedRn(ra, rb, key, Boolean(o.inversion));
 }
 /** Same numeral but the case (major vs minor) differs. */
 const rnCaseOnly = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase() && a !== b;
@@ -164,6 +169,7 @@ export function gradeAnswer(
   o: {
     partial?: PartialMap;
     key?: KeySpec | null;
+    draw?: Pick<Trial, "family" | "level">;
     spelling?: "strict" | "enharmonic";
     order?: "sequence" | "set";
     tol?: number;
@@ -191,15 +197,16 @@ export function gradeAnswer(
         order,
       }),
     );
-  if (correct.degrees)
-    parts.push(
-      compareSlots(correct.degrees, got.degrees ?? [], (e, g) => e === g, {
-        ...(o.partial ? { partial: o.partial } : {}),
-        order,
-        // "That was ♯4, not 4": degrees are printed, not shown as the code spells them.
-        label: degreeShown,
-      }),
-    );
+  if (correct.degrees) {
+    const degrees = compareSlots(correct.degrees, got.degrees ?? [], (e, g) => e === g, {
+      ...(o.partial ? { partial: o.partial } : {}),
+      order,
+      // "That was ♯4, not 4": degrees are printed, not shown as the code spells them.
+      label: degreeShown,
+    });
+    if (o.draw) degrees.score = degreeSequenceCredit(o.draw, correct.degrees.length, degrees.score);
+    parts.push(degrees);
+  }
   if (correct.qualities)
     parts.push(
       qualitySlots(correct.qualities, got.qualities ?? [], {
@@ -219,16 +226,19 @@ export function gradeAnswer(
     );
   if (correct.text) {
     const kind = ui.ui === "text" ? ui.normalize : "free";
-    if (kind === "note")
+    if (kind === "note") {
+      const interval = o.draw?.family === "fam.int.spell";
+      const typed = got.text ?? [];
       parts.push(
-        spelledNotes(correct.text, got.text ?? [], {
+        spelledNotes(correct.text, interval ? typed.map((t) => spelledPitchClass(t) ?? t) : typed, {
           strict: (o.spelling ?? "strict") === "strict",
           order,
           key: o.key ?? null,
+          ...(interval ? { context: "this interval" } : {}),
           withOctave: false,
         }),
       );
-    else if (kind === "interval")
+    } else if (kind === "interval")
       parts.push(
         intervalSlots(correct.text, got.text ?? [], {
           ...(o.partial ? { partial: o.partial } : {}),
@@ -401,7 +411,8 @@ export function intervalSlots(
 }
 
 const parseSpelled = (s: string): { letter: string; acc: string; oct: number | null } | null => {
-  const m = /^([A-Ga-g])(##|bb|#|b|x|♯|♭)?(-?\d+)?$/.exec(s.trim());
+  const normalized = normalizeText("note", s) ?? s.trim();
+  const m = /^([A-Ga-g])(##|bb|#|b|x|♯|♭)?(-?\d+)?$/.exec(normalized);
   if (!m) return null;
   return {
     letter: (m[1] as string).toUpperCase(),
@@ -433,13 +444,14 @@ export function spelledNotes(
     order: "sequence" | "set";
     key: KeySpec | null;
     withOctave: boolean;
+    context?: string;
     /** Staff writing: name an octave slip, a wrong accidental and an enharmonic misspelling apart. */
     staff?: boolean;
   },
 ): AnswerCheck {
   const diagnostics: Diagnostic[] = [];
   const slots: number[] = [];
-  const ctxName = o.key ? `${o.key.tonic} ${o.key.mode}` : "this key";
+  const ctxName = o.context ?? (o.key ? `${o.key.tonic} ${o.key.mode}` : "this key");
   const sameSpelling = (e: string, g: string): boolean => {
     const pe = parseSpelled(e);
     const pg = parseSpelled(g);
@@ -455,18 +467,74 @@ export function spelledNotes(
       : mod12(spelledMidi(pe)) === mod12(spelledMidi(pg));
   };
   if (o.order === "set") {
-    const sortKey = (s: string): number => {
-      const p = parseSpelled(s);
-      return p ? spelledMidi(p) : 0;
-    };
-    const exp = [...expected].sort((a, b) => sortKey(a) - sortKey(b));
-    const gotS = [...got].sort((a, b) => sortKey(a) - sortKey(b));
-    return finish(exp, gotS);
+    const pool = [...got];
+    const slotCredit: (number | null)[] = expected.map(() => null);
+    for (let i = 0; i < expected.length; i++) {
+      const e = expected[i] as string;
+      const j = pool.findIndex((g) => sameSpelling(e, g));
+      if (j >= 0) {
+        pool.splice(j, 1);
+        slotCredit[i] = 1;
+      }
+    }
+    for (let i = 0; i < expected.length; i++) {
+      if (slotCredit[i] !== null) continue;
+      const e = expected[i] as string;
+      const j = pool.findIndex((g) => sameSound(e, g));
+      if (j >= 0) {
+        const [x] = pool.splice(j, 1) as [string];
+        slotCredit[i] = o.strict ? 0.5 : 1;
+        if (o.strict && o.staff) diagnostics.push(staffSlip("enharmonic", e, x, i, o.key));
+        else if (o.strict)
+          diagnostics.push(
+            diag(
+              "spell.enharmonic",
+              { got: x, exp: e, letter: e.match(/^[A-Ga-g]/)?.[0]?.toUpperCase() ?? "", context: ctxName },
+              { slot: i + 1 },
+              "spelling",
+            ),
+          );
+      }
+    }
+    for (let i = 0; i < expected.length; i++) {
+      const c = slotCredit[i];
+      if (c !== null && c !== undefined) {
+        slots.push(c);
+        continue;
+      }
+      slots.push(0);
+      const e = expected[i] as string;
+      const x = pool.shift();
+      if (x === undefined) {
+        diagnostics.push(diag("spell.wrong", { got: "nothing", exp: e }, { slot: i + 1 }, "spelling"));
+      } else {
+        const slip = o.staff ? staffSlipKind(e, x, o.withOctave) : null;
+        if (slip) diagnostics.push(staffSlip(slip, e, x, i, o.key));
+        const terse = diag("spell.wrong", { got: x, exp: e }, { slot: i + 1 }, "spelling");
+        diagnostics.push(slip ? { ...terse, severity: "info" } : terse);
+      }
+    }
+    for (const extra of pool) {
+      slots.push(0);
+      diagnostics.push(
+        diag("spell.wrong", { got: extra, exp: "nothing" }, { slot: slots.length }, "spelling"),
+      );
+    }
+    const n = slots.length;
+    const score = n === 0 ? 1 : slots.reduce((a, b) => a + b, 0) / n;
+    return { score, dims: { spelling: { score, weight: 1, n } }, diagnostics, slots };
   }
+  const canon = (s: string): string => {
+    const p = parseSpelled(s);
+    if (!p) return s.trim();
+    return `${p.letter}${p.acc}${o.withOctave ? (p.oct ?? "") : ""}`;
+  };
+  const expCanon = expected.map(canon);
+  const gotCanon = got.map(canon);
   const inSet =
-    expected.length === got.length &&
-    [...expected].sort().join() === [...got].sort().join() &&
-    expected.join() !== got.join();
+    expCanon.length === gotCanon.length &&
+    [...expCanon].sort().join() === [...gotCanon].sort().join() &&
+    expCanon.join() !== gotCanon.join();
   if (inSet) {
     diagnostics.push(diag("spell.order"));
     return {
@@ -494,7 +562,12 @@ export function spelledNotes(
         if (o.strict && o.staff) diagnostics.push(staffSlip("enharmonic", e, x, i, o.key));
         else if (o.strict)
           diagnostics.push(
-            diag("spell.enharmonic", { got: x, exp: e, context: ctxName }, { slot: i + 1 }, "spelling"),
+            diag(
+              "spell.enharmonic",
+              { got: x, exp: e, letter: e.match(/^[A-Ga-g]/)?.[0]?.toUpperCase() ?? "", context: ctxName },
+              { slot: i + 1 },
+              "spelling",
+            ),
           );
       } else {
         slots.push(0);
@@ -545,7 +618,7 @@ export function staffSlip(
   const atText = at ? `Bar ${at.bar}, ${at.beatLabel}` : `Note ${i + 1}`;
   const pe = parseSpelled(exp);
   const pg = parseSpelled(got);
-  const keyName = key ? `${key.tonic} ${key.mode}` : "C major";
+  const keyName = key ? `${key.tonic} ${key.mode}` : null;
   const sig = key ? keySignature(key).notes : [];
   if (kind === "octave") {
     const up = pe && pg ? spelledMidi(pg) > spelledMidi(pe) : true;
@@ -559,10 +632,10 @@ export function staffSlip(
   let why = "";
   if (pe && pg) {
     const sigAcc = sig.find((n) => n[0] === pe.letter)?.slice(1) ?? "";
-    if (sigAcc && pe.acc === sigAcc)
+    if (keyName && sigAcc && pe.acc === sigAcc)
       why = `: in ${keyName} the key signature already makes every ${pe.letter} ${ACC_WORD[sigAcc]}`;
-    else if (!sigAcc && pe.acc === "" && kind === "accidental")
-      why = `: ${keyName} has no ${pg.acc === "#" ? "sharp" : "flat"} on ${pe.letter}`;
+    else if (keyName && !sigAcc && pe.acc === "" && kind === "accidental")
+      why = `: ${keyName} has no ${ACC_WORD[pg.acc] ?? pg.acc} on ${pe.letter}`;
     else if (kind === "enharmonic") why = ` (on the ${pe.letter} line or space)`;
   }
   return diag(
@@ -571,7 +644,7 @@ export function staffSlip(
       at: atText,
       got,
       exp,
-      key: keyName,
+      key: keyName ?? "this context",
       why,
     },
     where,
@@ -594,7 +667,7 @@ const rnGlyphs = (rn: string): string =>
  * sequence, compared per `PitchMode`.
  */
 export function keyboardCheck(
-  expect: { midi?: number[]; pcs?: number[]; bassPc?: number; sequence?: number[] },
+  expect: { midi?: number[]; pcs?: number[]; noDoubling?: boolean; bassPc?: number; sequence?: number[] },
   got: readonly number[],
   mode: PitchMode,
   ui: "single" | "chord" | "sequence",
@@ -683,8 +756,14 @@ export function keyboardCheck(
     for (const p of missing)
       diagnostics.push(diag("kb.missing-note", { exp: pcName(p) }, undefined, "pitch"));
     for (const p of extra) diagnostics.push(diag("kb.extra-note", { got: pcName(p) }, undefined, "pitch"));
+    if (expect.noDoubling && got.length > have.size) {
+      for (const p of have)
+        if (want.has(p) && got.filter((m) => mod12(m) === p).length > 1)
+          diagnostics.push(diag("kb.extra-note", { got: `A second ${pcName(p)}` }, undefined, "pitch"));
+    }
     const inter = [...want].filter((p) => have.has(p)).length;
-    parts.push(want.size + have.size === 0 ? 1 : (2 * inter) / (want.size + have.size));
+    const count = expect.noDoubling ? got.length : have.size;
+    parts.push(want.size + count === 0 ? 1 : (2 * inter) / (want.size + count));
   }
   if (expect.bassPc !== undefined) {
     const low = got.length ? Math.min(...got) : null;
@@ -1038,11 +1117,16 @@ export function rnSlots(
         where,
         "quality",
       );
+      const isTriad = (q: string): boolean => q === "maj" || q === "min";
+      const isSeventh = (q: string): boolean => q === "7" || q === "m7";
+      const sameExt =
+        (isTriad(re.quality) && isTriad(rg.quality)) || (isSeventh(re.quality) && isSeventh(rg.quality));
       if (caseOnly && re.quality.length <= 3 && rg.quality.length <= 3) {
         const caseDiag = diag("harmony.rn-case", { got: shown(rg), exp: shown(re) }, where, "rn");
         // The same triad with or without its 7th is not a slip of case (V for V7): say what the chord is, and
         // keep the older finding behind it for a lesson that words it itself.
-        return triadE === triadG ? [quality, caseDiag] : caseDiag;
+        if (triadE === triadG) return [quality, caseDiag];
+        if (sameExt) return caseDiag;
       }
       return quality;
     }
@@ -1093,7 +1177,14 @@ export function chordNameSlots(
       // A jazz symbol is its chord, however it is written: root, quality (extensions included) and bass.
       const ce = parse(e);
       const cg = parse(g);
-      return !!ce && !!cg && ce.rootPc === cg.rootPc && ce.quality === cg.quality && ce.bassPc === cg.bassPc;
+      return (
+        !!ce &&
+        !!cg &&
+        (!o.strict || ce.root === cg.root) &&
+        ce.rootPc === cg.rootPc &&
+        ce.quality === cg.quality &&
+        ce.bassPc === cg.bassPc
+      );
     }
     if (o.strict) return false;
     const ce = parse(e);

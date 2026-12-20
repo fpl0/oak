@@ -14,9 +14,24 @@ describe("NavRail states", () => {
     });
   });
 
-  test("Album says when its first track arrives until tb.feature.album", () => {
-    expect(navItemState("album", "Album", new Set(["tb.feature.studio"]), true).pending).toBe(true);
+  test("Album is ready for Studio sketches before the first course project", () => {
+    expect(navItemState("album", "Album", new Set(["tb.feature.studio"]), true).pending).toBe(false);
     expect(navItemState("album", "Album", new Set(["tb.feature.album"]), true).pending).toBe(false);
+  });
+
+  test("a unit song may precede the first capstone, but only C0 earns the beat milestone", async () => {
+    const { toolboxById } = await import("../../../../content/toolbox.ts");
+    const { capstoneById } = await import("../../../../content/capstones.ts");
+    const { milestones } = await import("../../../../content/milestones.ts");
+    const intro = capstoneById.get("C0");
+    const milestone = milestones.find((m) => m.id === "ms.01");
+    expect(navItemState("album", "Album", new Set(), true).pending).toBe(false);
+    expect(intro?.opensAfter.checkpoints).toEqual(["U01.CP"]);
+    expect(milestone?.when.capstones).toEqual(["C0"]);
+    expect(toolboxById.get("tb.feature.album")?.code).toMatch(/capstone/i);
+    expect(intro?.objective).toContain("Side A");
+    expect(intro?.sessionDefs[0]?.goal).toBe(intro?.objective ?? "");
+    expect(milestone?.description).not.toContain("first album track");
   });
 
   test("nothing is marked before the unlock list loads", () => {

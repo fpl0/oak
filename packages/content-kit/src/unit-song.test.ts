@@ -210,6 +210,9 @@ describe("UnitSongDef: the rest of the structural rules", () => {
     const wordy =
       "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty twentyone";
     expect(paths({ ...def, plan: [{ ...take, today: wordy }, def.plan[1]] })).toEqual(["plan.0.today"]);
+    expect(paths({ ...def, plan: [{ ...take, hearCodeFirst: wordy }, def.plan[1]] })).toEqual([
+      "plan.0.hearCodeFirst",
+    ]);
   });
 
   test("a drum sound belongs to one part only, and labels follow STYLE §2", () => {

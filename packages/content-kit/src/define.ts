@@ -187,6 +187,49 @@ export function checkExercise(
       });
   }
   if (ex.kind === "all") {
+    if (ex.listeningRetakes) {
+      const problem = (message: string) =>
+        issues.push({
+          path: `${path}.listeningRetakes`,
+          rule: "all.listening-retakes",
+          message,
+        });
+      if (
+        ex.params ||
+        ex.weights ||
+        ex.hints?.[3] !== "auto" ||
+        ex.parts.some(
+          (p) => p.kind !== "identify" || p.stimulus.src !== "code" || p.stimulus.showCode || p.params,
+        )
+      )
+        problem(
+          "listening sets require equally weighted hidden code clips, shared hints, automatic reveal and no generated params",
+        );
+      const ids = ex.parts
+        .map((p) => p.id)
+        .sort()
+        .join();
+      const codes = new Set(
+        ex.parts.flatMap((p) =>
+          p.kind === "identify" && p.stimulus.src === "code" ? [p.stimulus.code.trim()] : [],
+        ),
+      );
+      for (const id of duplicates(["opening", ...ex.listeningRetakes.map((set) => set.id)]))
+        problem(`each listening set needs a unique id (${id} is already in use)`);
+      for (const set of ex.listeningRetakes) {
+        if (
+          set.clips
+            .map((clip) => clip.partId)
+            .sort()
+            .join() !== ids
+        )
+          problem(`${set.id} must draw each part once`);
+        for (const { code, partId } of set.clips) {
+          if (codes.has(code.trim())) problem(`${set.id} repeats a clip at ${partId}`);
+          codes.add(code.trim());
+        }
+      }
+    }
     if (ex.weights && ex.weights.length !== ex.parts.length)
       issues.push({
         path: `${path}.weights`,
@@ -650,6 +693,8 @@ export function checkWave6Rule(r: RubricRule, path: string, songForm: boolean): 
       add("", "rubric.contains-rn", "say which chords: numerals in `rn`, or a `kind`");
     if (r.inOrder && (r.rn.length < 2 || r.kind))
       add(".inOrder", "rubric.contains-rn", "inOrder asks for a run of two or more numerals, without `kind`");
+    if (r.resolveTo && (!r.mustResolve || r.kind || r.inOrder))
+      add(".resolveTo", "rubric.contains-rn", "resolveTo needs a resolving numeral without kind or inOrder");
   }
   if (r.rule === "form") {
     for (const x of r.contains ?? [])
@@ -871,6 +916,20 @@ function checkStep(step: StepDef, i: number, def: LessonDef): ContentIssue[] {
   }
   if (step.exercise) issues.push(...checkExercise(step.exercise, `${path}.exercise`, "lesson"));
   if (step.exercise) issues.push(...checkMinorDegrees(step.exercise, def.key, `${path}.exercise`));
+  if (step.earTrials !== undefined) {
+    const ex = step.exercise;
+    if (
+      (step.kind !== "ear" && step.kind !== "quiz") ||
+      (ex?.kind !== "identify" && ex?.kind !== "dictation") ||
+      ex.stimulus.src !== "generator" ||
+      ex.stimulus.seed !== undefined
+    )
+      issues.push({
+        path: `${path}.earTrials`,
+        rule: "step.ear-trials",
+        message: "earTrials requires a generated ear or quiz exercise without a fixed seed",
+      });
+  }
   if (step.ui.leadSheet && step.ui.panels.staff !== "lead")
     issues.push({
       path: `${path}.ui.leadSheet`,

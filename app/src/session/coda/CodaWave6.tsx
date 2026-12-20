@@ -215,26 +215,8 @@ function OpenLink({ row }: { row: OpenRow }) {
   );
   const cls = "flex items-center gap-3 rounded-control px-3 py-2 hover:bg-surface-2";
   // On the day of the ending these are links, not "start now" buttons: the day is done.
-  if (row.to?.to === "/studio")
-    return (
-      <Link to="/studio" className={cls}>
-        {body}
-      </Link>
-    );
-  if (row.to?.to === "/learn/$lessonId")
-    return (
-      <Link to="/learn/$lessonId" params={row.to.params} className={cls}>
-        {body}
-      </Link>
-    );
-  if (row.to?.to === "/capstone/$id")
-    return (
-      <Link to="/capstone/$id" params={row.to.params} className={cls}>
-        {body}
-      </Link>
-    );
   return (
-    <Link to="/" className={cls}>
+    <Link {...(row.to ?? { to: "/" })} className={cls}>
       {body}
     </Link>
   );

@@ -305,20 +305,18 @@ test("Transcribe says when the gym opens and stays reachable; the album is open 
   await expect(page.locator('[data-nav="transcribe"]')).not.toHaveAttribute("data-nav-pending", "true");
 });
 
-test("before the first capstone the album says when its first track arrives", async ({ page }) => {
+test("the album can take a Studio performance before the first capstone", async ({ page }) => {
   await seed(page, "onboarded");
   await useUiPrefs(page, { theme: "bark", motion: "off" });
   await page.goto("/progress");
   const album = page.locator('[data-nav="album"]');
-  await expect(album).toHaveAttribute("data-nav-pending", "true");
-  await expect(album).toHaveAttribute(
-    "aria-label",
-    "Album: your first track arrives with your first capstone",
-  );
+  await expect(album).not.toHaveAttribute("data-nav-pending", "true");
+  await expect(album).toHaveAttribute("aria-label", "Album");
   await album.focus();
   await shoot(page, SHOTS, "w4-nav-pending", "bark");
   await album.click();
   await expect(page).toHaveURL(/\/album$/);
+  await expect(page.getByTestId("album-empty").getByRole("link", { name: "Studio" })).toBeVisible();
 });
 
 test("the shortcut sheet lists Transcribe and the harmony answers from any page", async ({ page }) => {

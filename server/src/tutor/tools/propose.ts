@@ -11,7 +11,6 @@ import type { StepSource, SubjectFacts } from "../domain.ts";
 import type { CardData } from "../events.ts";
 import { formatLintIssues, lintStrict } from "../lint/strict.ts";
 import { sanitizeMarkdown } from "../markup.ts";
-import { escapeTags } from "../markup-guard.ts";
 import type { ConversationStore, GraderPort } from "../ports.ts";
 import type { ApplyState, Rung, SubjectKind, TurnContext } from "../types.ts";
 import { CARD_EVAL_BARS, clampBars, type ToolInput } from "./schemas.ts";
@@ -77,7 +76,9 @@ export interface ProposeResult {
 
 export interface ProposeDeps {
   ctx: Pick<TurnContext, "conversationId" | "apply" | "gradedContext" | "limits" | "lesson"> &
-    Partial<Pick<TurnContext, "step" | "answerPolicy" | "disclosure" | "learnerCode">>;
+    Partial<
+      Pick<TurnContext, "step" | "answerPolicy" | "disclosure" | "learnerCode" | "music" | "editorBpm">
+    >;
   grader: GraderPort;
   conversations: ConversationStore;
   /** Cards already shown in this turn. */
@@ -126,24 +127,41 @@ export async function proposeCode(
   const lint = lintStrict(input.code);
   if (lint.length > 0) return rejected(formatLintIssues(lint));
 
-  const key = ctx.step?.key ?? ctx.lesson?.key ?? null;
+  const key = ctx.music?.key ?? ctx.step?.key ?? ctx.lesson?.key ?? null;
+  const meter = ctx.music?.meter ?? ctx.step?.meter ?? ctx.lesson?.meter;
+  const defaultBpm = ctx.editorBpm ?? ctx.music?.bpm;
+  const bars = clampBars(input.bars);
   const run = await deps.grader.evaluate(
-    { code: input.code, fromBar: 1, bars: CARD_EVAL_BARS, key, origin: "tutor" },
+    {
+      code: input.code,
+      fromBar: 1,
+      bars,
+      key,
+      ...(meter ? { meter } : {}),
+      ...(defaultBpm ? { defaultBpm } : {}),
+      origin: "tutor",
+    },
     signal,
   );
   if (!run.ok) return rejected([run.error?.message ?? "the code did not run"], run.lockedTools);
-  if (totalEvents(run) === 0) return rejected([`the card is silent in its first ${CARD_EVAL_BARS} bars`]);
+  // Run the whole declared clip. A one-bar preview must sound in that
+  // bar. Longer examples must still introduce sound in the first four.
+  const opening = Math.min(CARD_EVAL_BARS, bars);
+  if (totalEvents(run) === 0 || !run.tracks.some((t) => t.events.some((e) => e.bar <= opening)))
+    return rejected([`the card is silent in its first ${opening} ${opening === 1 ? "bar" : "bars"}`]);
 
   const apply = applyStateFor({ apply: ctx.apply, gradedContext: ctx.gradedContext }, run.lockedTools);
   const saved = await deps.conversations.saveCard({
     conversationId: ctx.conversationId,
     toolUseId,
     kind: input.kind,
-    // The title is shown as plain text, the explanation as tutor markdown: neither may carry HTML.
-    title: escapeTags(input.title.replace(/\s+/g, " ").trim()),
+    // The title is plain text (rendered as a React text node, never HTML or markdown, so Strudel angle brackets
+    // like `<C F G C>` stay literal); the explanation is tutor markdown and may not carry HTML.
+    title: input.title.replace(/\s+/g, " ").trim(),
     code: input.code,
     explanation: sanitizeMarkdown(input.explanation),
-    bars: clampBars(input.bars),
+    bars,
+    ...(run.tempo ? { music: { meter: meter ?? run.tempo.meter, key, bpm: run.tempo.bpm } } : {}),
     apply,
     applyAllowed: apply === "applicable",
     lockedTools: [...run.lockedTools],
@@ -156,6 +174,7 @@ export async function proposeCode(
     code: saved.code,
     explanation: saved.explanation,
     bars: saved.bars,
+    ...(saved.music ? { music: saved.music } : {}),
     apply: saved.apply,
     applyAllowed: saved.applyAllowed,
     lockedTools: [...saved.lockedTools],

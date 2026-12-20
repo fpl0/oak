@@ -22,14 +22,21 @@ import type {
   Trial,
   TrialResult,
 } from "@oak/api";
+import { formLetters } from "@oak/content-kit";
 import {
+  CONTOUR_OPTIONS,
+  codeChoices,
   type DrillFamilyRuntime,
   type DrillTrialResult,
   FAMILIES,
+  GENERIC_INTERVALS,
   generateSet,
   gradeTrial,
+  INTERVAL_WORDS,
+  introStage,
   isCompositeGenerator,
   isPendingGenerator,
+  type MelodyHistory,
   planSet,
   type SetPlan,
   type SetSummary,
@@ -38,12 +45,17 @@ import {
   type TrialSpec,
 } from "@oak/drills";
 import { gradeFor } from "@oak/srs";
-import { degreeSemitones, syllableOf } from "@oak/theory";
+import { degreeSemitones, scaleDefOf, syllableOf } from "@oak/theory";
 import { qualityLabel, rnDisplay } from "../answers/keys.ts";
+import { displayNote, keyName } from "../answers/normalize.ts";
+import { partialTakeLine, spacingCue } from "../answers/tap-timing.ts";
 import type { AnswerSpec, AnswerValue, SungSummary } from "../answers/types.ts";
+import { countPattern } from "./count-review.ts";
+import { gridFeedback, gridHistory, gridPattern, gridWords } from "./grid-review.ts";
 import { isBassTrial } from "./harmony.ts";
+import { meterChoice } from "./meter-choice.ts";
 import { isResting, RESTING_LINE } from "./resting.ts";
-import { staffSpecOf } from "./staff.ts";
+import { meterOf, staffSpecOf } from "./staff.ts";
 import {
   bassLineTrialOf,
   formAnswer,
@@ -58,6 +70,7 @@ import {
 } from "./wave5.ts";
 import {
   categoryDegree,
+  cellCount,
   chromaticPadSet,
   clickCellAnswer,
   clickCellsOf,
@@ -150,14 +163,24 @@ const NOTE_NAME_RE = /^([A-G])([b#]?)$/;
  * adds"): never used as choice labels, where the same ID may mean something else ("minor" the mode).
  */
 const CATEGORY_WORDS: Record<string, string> = {
+  match: "matching the note",
+  sixteenths: "sixteenth notes",
+  dotted: "dotted notes",
+  tied: "tied notes",
+  "three-four": "3/4 time",
   "schema-roots": "loop roots",
   "diatonic-roots": "any diatonic roots",
+  "two-roots": "two bass notes alone",
+  "four-roots": "four bass notes alone",
+  "under-chords": "the bass under chords",
+  "moving-bass": "the bass under inversions and drums",
   inversions: "inverted chords",
   "two-per-bar": "two chords a bar",
   diatonic: "diatonic triads",
   cadential: "eight chords to a cadence",
   sevenths: "seventh chords",
   spot: "the inverted chord in a loop",
+  contour: "melody shape",
   stepwise: "stepwise tunes",
   sixths: "tunes up to a sixth",
   leaps: "leaps, rhythm by ear",
@@ -165,20 +188,220 @@ const CATEGORY_WORDS: Record<string, string> = {
   nct: "non-chord tones",
 };
 
+// These are names of practice topics. An answer with the same ID can mean
+// something else, such as a particular chord loop rather than a scale.
+const TOPICS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  "key-scale-spell": {
+    "major-2acc": "Major scales with up to two sharps or flats",
+    major: "All 12 major keys",
+    "natural-minor": "Natural minor scales",
+    "harmonic-minor": "Harmonic minor scales",
+    "melodic-minor": "Melodic minor scales",
+    pentatonic: "Major pentatonic scales",
+    "minor-pentatonic": "Minor pentatonic scales",
+    blues: "Blues scales",
+  },
+  "notation-read": {
+    treble: "Treble clef",
+    bass: "Bass clef",
+    "lead-sheet": "Reading a lead sheet",
+  },
+  "degree-index": {
+    "deg-to-n": "Finding n from a scale degree",
+    "n-to-deg": "Finding scale degrees from n",
+    "n-to-name": "Finding note names from n",
+    minor: "Note names in minor keys",
+    chromatic: "Chromatic changes to scale degrees",
+  },
+  "key-circle": {
+    dominant: "Neighbouring major keys",
+    relative: "Relative major and minor keys",
+    parallel: "Key signatures of parallel minor keys",
+    enharmonic: "Two names for the same sounding key",
+  },
+  "melody-sight": {
+    leaps: "Singing leaps from the staff",
+    minor: "Tunes in minor keys",
+    bass: "Reading bass clef",
+    chromatic: "Tunes with chromatic notes",
+  },
+  "chord-spell": {
+    "triad-naturals": "Major and minor triads on natural notes",
+    triads: "Triads with sharps or flats, including diminished and augmented triads",
+    "sevenths-dim": "Half-diminished and diminished seventh chords",
+    extended: "Extended chords",
+  },
+  "harmony-rn": {
+    "major-triads": "Triads in major keys",
+    "minor-triads": "Triads in minor keys",
+    sevenths: "Seventh chords in major keys",
+    "minor-sevenths": "Seventh chords in minor keys",
+    applied: "Secondary dominants of V",
+    "applied-visitors": "Secondary dominants of other chords",
+    borrowed: "Borrowed iv",
+    "borrowed-flats": "Borrowed ♭VI and ♭VII",
+    "borrowed-bIII": "Borrowed ♭III",
+  },
+  "harmony-motion": {
+    "parallel-step": "Steps between chord roots",
+    "parallel-leap": "Leaps between chord roots",
+  },
+  "harmony-cadence": {
+    "minor-PAC": "Perfect authentic cadences in minor",
+    "minor-HC": "Half cadences in minor",
+    "minor-plagal": "Minor plagal cadences",
+  },
+  "harmony-bass": { lines: "Moving bass lines" },
+};
+
 /** A category as the level picker and the level news name it. */
-export function categoryLabel(id: string, generator?: string): string {
-  const stageE = generator
+export function categoryLabel(id: string, generator?: string, options: readonly string[] = []): string {
+  const topic = generator && TOPICS[generator]?.[id];
+  if (topic) return topic;
+  if (
+    (generator === "key-scale-spell" ||
+      generator === "key-modal-note" ||
+      generator === "degree-index" ||
+      generator === "harmony-modal-chord") &&
+    /^(mixolydian|dorian|lydian|phrygian|locrian)$/.test(id)
+  )
+    return `The ${id.charAt(0).toUpperCase()}${id.slice(1)} mode`;
+  if (generator === "melody-dictation") {
+    if (id === "minor") return "Tunes in minor keys";
+    if (id === "chromatic") return "Tunes with chromatic notes";
+    if (id === "jazz") return "Arpeggio lines";
+  }
+  if (generator === "interval-in-key") {
+    const name = GENERIC_INTERVALS[id];
+    if (name) return name.charAt(0).toUpperCase() + name.slice(1);
+  }
+  if (generator === "interval-spell") {
+    if (id === "above-pm") return "Major and perfect intervals above";
+    if (id === "above-all") return "Major, minor and perfect intervals above";
+    if (id === "tritone") return "Tritones above or below";
+    if (id === "below") return "Intervals below";
+    if (id === "accidental-roots") return "Intervals above a sharp or flat";
+  }
+  if (generator === "interval-sing") {
+    const pair = /^([MmP]\d+)-(up|down)$/.exec(id);
+    const name = pair?.[1] && INTERVAL_WORDS[pair[1]];
+    if (name) return `${pair?.[2] === "down" ? "Down" : "Up"} ${name === "octave" ? "an" : "a"} ${name}`;
+  }
+  if (generator === "degree-tonic") {
+    const phrases: Record<string, string> = {
+      "phrase-1": "Melodies that end on the home note",
+      "phrase-35": "Melodies that end on another note",
+      "pop-loop": "Pop loops",
+      "aeolian-loop": "Aeolian loops",
+      "dorian-loop": "Dorian loops",
+      "mixolydian-loop": "Mixolydian loops",
+    };
+    if (phrases[id]) return phrases[id];
+  }
+  if (generator === "pitch-keyboard") {
+    if (id === "white") return "White keys";
+    if (id === "black") return "Black keys";
+    if (id === "enharmonic") return "Two names for the same key";
+  }
+  if (generator === "melody-echo") {
+    const echoes: Record<string, string> = {
+      stepwise: "Three notes with a pitch guide",
+      sixths: "Four or five notes by ear",
+      leaps: "Six notes with steps and leaps",
+      "two-bars": "Changing rhythms over up to two bars",
+      minor: "Tunes in minor keys",
+      chromatic: "Tunes that can move outside the key",
+    };
+    if (echoes[id]) return echoes[id];
+  }
+  if (generator === "rhythm-count") {
+    const counts: Record<string, string> = {
+      eighths: "Eighth notes (two per beat)",
+      sixteenths: "Sixteenth notes (four per beat)",
+      triplets: "Triplets (three per beat)",
+      compound: "6/8 (two beats of three)",
+    };
+    if (counts[id]) return counts[id];
+  }
+  if (generator === "rhythm-pulse") {
+    const groove: Record<string, string> = {
+      "four-on-floor": "Steady four-beat groove",
+      backbeat: "Backbeat",
+      "syncopated-kick": "Kicks between beats",
+      sparse: "Grooves with gaps",
+      "half-time": "Half-time groove",
+    };
+    if (groove[id]) return groove[id];
+  }
+  if (generator === "code-mini") {
+    const patterns: Record<string, string> = {
+      seq: "Sounds in sequence",
+      rest: "Rests",
+      repeat: "Repeated sounds",
+      sub: "Groups of sounds within a step",
+      elongate: "Longer steps",
+      hold: "Held sounds",
+      replicate: "Repeated steps",
+      alt: "Alternating sounds",
+      stack: "Layered sounds",
+      euclid: "Euclidean rhythms",
+      polymeter: "Polymeter",
+    };
+    if (patterns[id]) return patterns[id];
+  }
+  if (generator === "code-functions") {
+    const functions: Record<string, string> = {
+      scale: "One scale",
+      "scale-patterned": "Changing scales",
+      transpose: "Moving by an interval",
+      arp: "Playing chord notes in order",
+      add: "Stacking scale steps",
+      rev: "Playing backwards",
+      "scale-transpose": "Moving by scale steps",
+      "root-notes": "Chord roots",
+      inversion: "Turning a tune upside down",
+      rotation: "Rotating the notes",
+      "time-shift": "Moving the rhythm",
+    };
+    if (functions[id]) return functions[id];
+  }
+  const stageLabel = generator
     ? (stageECategoryLabel(generator, id) ??
       stageFCategoryLabel(generator, id) ??
       stageGCategoryLabel(generator, id))
     : null;
-  if (stageE) return stageE.charAt(0).toUpperCase() + stageE.slice(1);
+  if (stageLabel) {
+    // The case of a chord symbol is part of its meaning.
+    if (generator === "harmony-chromatic" || (generator === "jazz-extension" && /^m/.test(stageLabel)))
+      return stageLabel;
+    return stageLabel.charAt(0).toUpperCase() + stageLabel.slice(1);
+  }
   const own = CATEGORY_WORDS[id];
   if (own) return own.charAt(0).toUpperCase() + own.slice(1);
-  return optionLabel(id, generator);
+  return optionLabel(id, generator, options);
 }
 
 export function optionLabel(id: string, generator?: string, options: readonly string[] = []): string {
+  if (generator === "melody-nct") {
+    if (id === "passing") return "Passing tone";
+    if (id === "neighbour") return "Neighbour tone";
+    if (id === "appoggiatura") return "Appoggiatura";
+    if (id === "suspension") return "Suspension";
+  }
+  if (generator === "melody-dictation") {
+    if (id === "up") return "Up all the way";
+    if (id === "down") return "Down all the way";
+    if (id === "contour") return "Melody shape";
+  }
+  if (generator === "rhythm-meter") return meterChoice(id);
+  if (generator === "rhythm-groove-lock") {
+    const onset = bassOnset(id);
+    if (onset) return cellCount(onset.cell, onset.steps);
+    // Old entries predate a stored subdivision. Either level can have a c3.
+    if (/^c\d+$/.test(id)) return `grid step ${1 + Number(id.slice(1))}`;
+  }
+  const grid = gridHistory(generator, id, options);
+  if (grid) return gridWords(grid.cells, grid.steps, 1, grid.meter);
   const own = generator
     ? (stageEOptionLabel(generator, id, options) ??
       stageFOptionLabel(generator, id) ??
@@ -199,33 +422,72 @@ function keyOf(trial: Trial<unknown>): KeySpec | null {
   return k && typeof k.tonic === "string" ? k : null;
 }
 
-/** The degree pad's contrast set: the level's own degree categories, else the key's diatonic degrees. */
+const CHROMATIC_DEGREES: readonly Degree[] = [
+  "1",
+  "b2",
+  "2",
+  "b3",
+  "3",
+  "4",
+  "#4",
+  "5",
+  "b6",
+  "6",
+  "b7",
+  "7",
+];
+
+/** Format pitch/degree/numeral accidentals as ♭/♯ without touching English words like "backdoor" or "subdominant". */
+function formatAccidentals(text: string): string {
+  return text
+    .replace(/(?<=[A-G])(bb|b)(?=$|[^a-z]|(?:m(?:aj|in)?|dim|aug|sus|add|alt|o)(?![a-z]))/g, (m) =>
+      m.replace(/b/g, "♭"),
+    )
+    .replace(/(?<![A-Za-z])b(?=\d|(?:I{1,3}|IV|V|VI{1,2}|i{1,3}|iv|v|vi{1,2})(?![a-z]))/g, "♭")
+    .replace(/#/g, "♯");
+}
+
+/** The degree pad's contrast set: the level's own degree categories, else the key's scale (or chromatic set). */
 export function degreeSetOf(trial: Trial<unknown>, def: FamilyDef): Degree[] {
-  const level = def.levels[Math.max(0, Math.min(def.levels.length, trial.level) - 1)];
-  const cats = (level?.categories ?? []).map((c) => DEGREE_RE.exec(c)?.[1] ?? categoryDegree(c));
-  const expected = ((trial.expected as Answer).degrees ?? []) as Degree[];
+  const rawCats = levelCategories(trial, def);
+  const cats = rawCats.map((c) => DEGREE_RE.exec(c)?.[1] ?? categoryDegree(c));
   if (cats.length > 0 && cats.every((c) => c !== null)) {
-    const set = [...new Set([...(cats as Degree[]), ...expected])];
+    const set = [...new Set(cats as Degree[])];
     // Chromatic degrees (Wave 6): one pad key per pitch, so the pad never shows which spelling was asked.
     if (def.id === "fam.deg.fet-chromatic") return chromaticPadSet(set);
     return set.sort((a, b) => degreeSemitones(a) - degreeSemitones(b));
   }
+  if (rawCats.some((c) => c === "chromatic" || c === "borrowed" || c === "secondary")) {
+    return [...CHROMATIC_DEGREES];
+  }
   const key = keyOf(trial);
-  const base = key && /minor|aeolian|dorian|phrygian/.test(key.mode) ? MINOR_DEGREES : MAJOR_DEGREES;
-  const extra = expected.filter((d) => !base.includes(d));
-  return [...base, ...extra].sort((a, b) => degreeSemitones(a) - degreeSemitones(b));
+  const base: Degree[] = key
+    ? [
+        ...(scaleDefOf(key.mode)?.degrees ??
+          (/minor|aeolian|dorian|phrygian/.test(key.mode) ? MINOR_DEGREES : MAJOR_DEGREES)),
+      ]
+    : [...MAJOR_DEGREES];
+  // Minor bass/melody levels that include harmonic-minor V can use raised 7 alongside natural minor.
+  if (key && key.mode === "minor" && (rawCats.includes("inversions") || rawCats.includes("lines"))) {
+    if (!base.includes("7")) base.push("7");
+  }
+  return base.sort((a, b) => degreeSemitones(a) - degreeSemitones(b));
 }
 
 function levelCategories(trial: Trial<unknown>, def: FamilyDef): string[] {
+  const open = trial.params.availableCategories;
+  if (Array.isArray(open) && open.length && open.every((id) => typeof id === "string")) return [...open];
   return [...(def.levels[Math.max(0, Math.min(def.levels.length, trial.level) - 1)]?.categories ?? [])];
 }
 
 /** Choice options: the trial's own `options`, else the categories of the level it was played at. */
 export function choiceOptionsOf(trial: Trial<unknown>, def: FamilyDef): string[] {
+  // Trials created before the four options were supplied still need the same fair pad.
+  if (def.generator === "melody-dictation" && trial.params.ui === "contour") return [...CONTOUR_OPTIONS];
   // Wave 7: an odd-grouping trial answers with the grouping alone, so its options are groupings of its meter.
   const grouped = stageGOptionsOf(trial, def);
   if (grouped) return grouped;
-  const own = trial.params.options;
+  const own = codeChoices(trial) ?? trial.params.options;
   if (Array.isArray(own) && own.every((o) => typeof o === "string")) return own as string[];
   const expected = (trial.expected as Answer).choice ?? [];
   const cats = levelCategories(trial, def);
@@ -256,6 +518,14 @@ export function surfaceOf(
   if (p.mode === "tap") return { kind: "tap", twoVoices: p.twoVoices === true || tapLanesOf(trial) !== null };
   if (p.mode === "sing") return { kind: "sing" };
   const ui = typeof p.ui === "string" ? p.ui : null;
+  if (ui === "keyboard" && expected.midi?.length === 1 && p.pcOnly === true) {
+    // Offer all twelve keys from C to B in the drawn octave. Changing register gives no clue to the pitch class.
+    const bottom = Math.floor((expected.midi[0] as number) / 12) * 12;
+    return {
+      kind: "widget",
+      spec: { ui: "keyboard", mode: "single", range: [keyName(bottom), keyName(bottom + 11)] },
+    };
+  }
   // Form by ear (Wave 5): the sections labelled one by one on the form widget.
   const form = formModeOf(trial);
   if (form) return { kind: "widget", spec: form.spec };
@@ -300,7 +570,7 @@ export function surfaceOf(
     };
   }
   if (ui === "text" || expected.text) {
-    const kind = String(p.textKind ?? "free");
+    const kind = p.textKind === "pc" ? "note" : String(p.textKind ?? "free");
     const normalize = (["note", "chord", "rn", "interval", "key"].includes(kind) ? kind : "free") as Extract<
       AnswerUi,
       { ui: "text" }
@@ -330,7 +600,8 @@ export function surfaceOf(
     };
   }
   if (expected.qualities) {
-    const set = [...new Set([...levelCategories(trial, def), ...expected.qualities])] as ChordQuality[];
+    const cats = levelCategories(trial, def) as ChordQuality[];
+    const set = cats.length > 0 ? [...new Set(cats)] : (["maj", "min", "dim", "aug"] as ChordQuality[]);
     return { kind: "widget", spec: { ui: "quality-pad", set } };
   }
   if (ui === "click-cell") {
@@ -355,7 +626,12 @@ export function surfaceOf(
   const ids = choiceOptionsOf(trial, def);
   const options = ids.map((id) => ({
     id,
-    label: typeof labels[id] === "string" ? (labels[id] as string) : optionLabel(id, def.generator, ids),
+    label:
+      typeof labels[id] === "string"
+        ? (labels[id] as string)
+        : def.generator === "code-functions"
+          ? `\`${id}\``
+          : optionLabel(id, def.generator, ids),
     ...(audio.has(id) ? { audio: audio.get(id) as string } : {}),
   }));
   return {
@@ -457,7 +733,7 @@ export function gradeDrillTrial(
   const line = text !== undefined && isBassTrial(trial) ? bassLineTrialOf(trial) : null;
   if (line && text !== undefined) {
     if (response.skipped) return skippedResult(response.rtMs, response.replays);
-    return gradeBassLine(line, text, response.rtMs, response.replays);
+    return gradeBassLine(line, text, response.rtMs, response.replays, response.performed);
   }
   if (Array.isArray((trial.expected as Answer).sections) && response.answer?.sections)
     return gradeSections(trial, response.answer, response.rtMs, response.replays);
@@ -494,7 +770,7 @@ function rnAllowOf(raw: unknown): RnAllow[] {
 }
 
 /**
- * The grader `Answer` of a widget value (code goes out as text: `@oak/drills` parses it with the mini model).
+ * The grader `Answer` of a widget value. Written code travels as text, with performed notes supplied separately.
  * A typed answer with several parts ("Spell B major": B D♯ F♯) is split on spaces and commas when the trial
  * expects more than one part (`textParts`), since the grader compares parts by position.
  */
@@ -588,6 +864,8 @@ export function expectedValueOf(spec: AnswerSpec, expected: Answer): AnswerValue
           d,
       );
     }
+    case "keyboard":
+      return expected.midi ?? null;
     case "quality-pad":
       return expected.qualities ?? null;
     case "rn-palette":
@@ -622,17 +900,55 @@ export function wrongMarks(
   expected: AnswerValue | null,
 ): { part: number | string; ok: boolean }[] {
   if (!Array.isArray(value) || !Array.isArray(expected)) return [];
-  if (spec.ui === "degree-pad") {
+  if (spec.ui === "degree-pad" || spec.ui === "keyboard") {
     return (value as unknown[]).map((v, i) => ({ part: i, ok: v === (expected as unknown[])[i] }));
   }
   if (spec.ui === "form") {
-    return (value as unknown[]).map((v, i) => ({ part: i, ok: v === (expected as unknown[])[i] }));
+    // Letters are the learner's choice. Compare the pattern of returns, just as the grader does.
+    const want = formLetters(expected as string[]);
+    return [...formLetters(value as string[])].map((v, i) => ({ part: i, ok: v === want[i] }));
   }
   if (spec.ui === "choice") {
     const want = new Set((expected as unknown[]).map(String));
     return (value as unknown[]).map((v) => ({ part: String(v), ok: want.has(String(v)) }));
   }
   return [];
+}
+
+function bassOnset(id: string) {
+  const match = /^(8|16):c(\d+)$/.exec(id);
+  if (!match || Number(match[2]) >= Number(match[1])) return null;
+  return { cell: Number(match[2]), steps: Number(match[1]) };
+}
+
+/** Audible differences, shared by trial feedback, the recap and a voluntary tutor question. */
+export function gridDifference(generator: string | undefined, pair: string) {
+  const ids = pair.split("|");
+  if (generator === "rhythm-groove-lock") {
+    const early = bassOnset(ids[0] ?? "");
+    const guess = bassOnset(ids[1] ?? "");
+    if (!early) return null;
+    const bass = cellCount(early.cell, early.steps);
+    const kick = cellCount(early.cell + 1, early.steps);
+    const answer = guess ? cellCount(guess.cell, guess.steps) : null;
+    const compare = answer ? `You marked ${answer}. ` : "";
+    return {
+      feedback: `Tap the kick on ${kick}. The bass slips in just before it, on ${bass}.`,
+      summary: `${compare}The bass came in on ${bass}, ahead of the kick on ${kick}`,
+      question: `${compare}How can I hear the bass on ${bass} just before the kick on ${kick}?`,
+    };
+  }
+  return gridFeedback(generator, pair);
+}
+
+/** Read the same subdivisions as the grid. A marked step is a count, never an array index. */
+export function rhythmGridText(trial: Trial<unknown>, answer: Answer): string | null {
+  const { ui } = trial.params;
+  if ((ui !== "grid" && ui !== "click-cell") || !answer.choice) return null;
+  const cells = clickCellsOf(trial)?.spec;
+  const steps = cells?.stepsPerBar ?? Number(trial.params.stepsPerBar ?? 8);
+  const bars = cells?.bars ?? Number(trial.params.gridBars ?? trial.params.bars ?? 1);
+  return gridWords(answer.choice, steps, bars, meterOf(trial));
 }
 
 /**
@@ -645,6 +961,10 @@ export function expectedText(
   solfege = false,
   generator?: string,
 ): string | null {
+  // Only pitch spellings use ♭. A mini-notation answer must keep its drum words (bd, cb…).
+  if ((spec?.ui === "code" || generator === "code-mini") && expected.text) return expected.text.join(" ");
+  // Choice labels wrap code in Markdown. The raw option ID keeps literal repeat operators intact.
+  if (generator === "code-mini" && expected.choice) return expected.choice.join(", ");
   if (spec?.ui === "bar-buttons") {
     const bars = expectedValueOf(spec, expected) as number[] | null;
     return bars && bars.length > 0 ? `bar ${bars.join(", ")}` : null;
@@ -662,11 +982,222 @@ export function expectedText(
       .map((id) => spec.options.find((o) => o.id === id)?.label ?? optionLabel(id, generator))
       .join(", ");
   if (expected.choice) return expected.choice.map((id) => optionLabel(id, generator)).join(", ");
+  if (expected.midi) return expected.midi.map((m) => keyName(m)).join(", ");
   if (expected.qualities) return expected.qualities.map((q) => qualityLabel(q).long).join(", ");
   if (expected.rn) return expected.rn.map(rnDisplay).join(" ");
-  if (expected.text) return expected.text.map((t) => t.replace(/b/g, "♭").replace(/#/g, "♯")).join(" ");
+  if (generator === "pitch-keyboard" && spec?.ui === "text" && expected.text?.length === 1) {
+    // Both names are accepted for a highlighted black key. Keep spelling tasks
+    // and the verbatim answer in the tutor debrief separate.
+    const spelling = expected.text[0];
+    const pairs = [
+      ["C#", "Db"],
+      ["D#", "Eb"],
+      ["F#", "Gb"],
+      ["G#", "Ab"],
+      ["A#", "Bb"],
+    ];
+    const pair = pairs.find((names) => names.some((name) => name === spelling));
+    if (pair) return `${pair.map(displayNote).join(" and ")} are two names for the same key`;
+  }
+  if (expected.text) return expected.text.map(formatAccidentals).join(" ");
   if (expected.number !== undefined) return String(expected.number);
   return null;
+}
+
+const DRUM_NAMES = new Map([
+  ["bd", "kick"],
+  ["sd", "snare"],
+  ["cp", "clap"],
+  ["rim", "rimshot"],
+  ["hh", "closed hi-hat"],
+  ["oh", "open hi-hat"],
+]);
+
+function miniThird(beat: number) {
+  const fraction = (beat - 1) / 4;
+  if (Math.abs(fraction - 1 / 3) < 0.0001) return "a third";
+  if (Math.abs(fraction - 2 / 3) < 0.0001) return "two thirds";
+  return null;
+}
+
+/** Mini bars have four beats, but the words in a pattern divide that span into any number of equal steps. */
+function miniPlace(bar: number, beat: number, label?: string): string {
+  const place = `bar ${bar}`;
+  const fraction = (beat - 1) / 4;
+  if (fraction === 0) return `at the start of ${place}`;
+  if (fraction === 0.25) return `a quarter of the way through ${place} (beat 2)`;
+  if (fraction === 0.5) return `halfway through ${place} (beat 3)`;
+  if (fraction === 0.75) return `three quarters of the way through ${place} (beat 4)`;
+  const third = miniThird(beat);
+  if (third) return `${third} of the way through ${place}`;
+  return `${label && /^(after|between) /.test(label) ? "" : "at "}${label ?? beat} in ${place}`;
+}
+
+/** The same first played mismatch in practice and after checkpoint hand-in. */
+export function writtenCue(diagnostics: DrillTrialResult["diagnostics"], code?: string): string | null {
+  const problem = diagnostics.find((d) => d.severity === "error" && d.where?.bar);
+  if (!problem?.where?.bar) return null;
+  const { bar, beat, beatLabel } = problem.where;
+  const drumHit = (id: "rhythm.missing" | "rhythm.extra") => {
+    const d = diagnostics.find((d) => d.id === id && d.where?.bar === bar);
+    const name = d?.params[id === "rhythm.missing" ? "exp" : "got"];
+    if (!d?.where?.beat || typeof name !== "string") return null;
+    return {
+      name: DRUM_NAMES.get(name) ?? (name || "drum hit"),
+      beat: d.where.beat,
+      place: miniPlace(bar, d.where.beat, d.where.beatLabel),
+    };
+  };
+  const want = drumHit("rhythm.missing");
+  const got = drumHit("rhythm.extra");
+  if (want && got && want.beat === got.beat)
+    return `You played the ${got.name} ${got.place}. Listen for the ${want.name} there.`;
+  // Match a repeated sound by its position in that run. The two unmatched
+  // onsets used for scoring can belong to different hits or even different drums.
+  const missingHit = problem.id === "rhythm.missing";
+  const first = missingHit ? want : got;
+  const { pairedBeat, pairedLabel, hitNumber, targetHits, playedHits } = problem.params;
+  if (first && typeof pairedBeat === "number" && typeof pairedLabel === "string") {
+    const other = { beat: pairedBeat, place: miniPlace(bar, pairedBeat, pairedLabel) };
+    const heard = missingHit ? first : other;
+    const played = missingHit ? other : first;
+    const ordinal = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth"];
+    const name =
+      typeof hitNumber === "number"
+        ? `${ordinal[hitNumber - 1] ?? `hit ${hitNumber} on the`} ${first.name}`
+        : first.name;
+    const hint = miniThird(heard.beat)
+      ? " Count three equal slots over four beats. A rest takes a slot. Repeats with * fit inside one slot."
+      : "";
+    return `Your ${name} lands ${played.place}. Listen for it ${heard.beat > played.beat ? "later" : "earlier"}, ${heard.place}.${hint}`;
+  }
+  if (first && typeof targetHits === "number" && typeof playedHits === "number" && targetHits && playedHits) {
+    const spot = missingHit
+      ? `Listen for the ${first.name} ${first.place}.`
+      : `You played ${playedHits > targetHits ? "an extra" : "the"} ${first.name} ${first.place}.`;
+    return `${spot} You played ${playedHits} in this bar. Listen for ${targetHits}.`;
+  }
+  // Older summaries have only unmatched onsets. Do not infer a particular shift from them.
+  if (want && (!got || want.beat < got.beat))
+    return `Listen for the ${want.name} ${want.place}. Your pattern misses that hit.`;
+  if (got) return `You played an extra ${got.name} ${got.place}. Replay that spot and count the hits.`;
+  const at = `bar ${bar}, beat ${beatLabel ?? beat}`;
+  const here = diagnostics.filter((d) => d.where?.bar === bar && d.where.beat === beat);
+  const missing = here.find((d) => d.id === "melody.missing-note");
+  const extra = here.find((d) => d.id === "melody.extra-note");
+  // Only link two onsets if the entire passage differs by this one pitch's placement.
+  const wanted = missing ?? diagnostics.find((d) => d.id === "melody.missing-note");
+  const played = extra ?? diagnostics.find((d) => d.id === "melody.extra-note");
+  if (
+    (missing || extra) &&
+    wanted?.params.n === 1 &&
+    played?.params.n === 1 &&
+    wanted.where?.bar === bar &&
+    played.where?.bar === bar &&
+    typeof wanted.where.beat === "number" &&
+    typeof played.where.beat === "number" &&
+    wanted.where.beat !== played.where.beat &&
+    typeof wanted.params.exp === "string" &&
+    wanted.params.exp === played.params.got
+  ) {
+    const direction = wanted.where.beat < played.where.beat ? "earlier" : "later";
+    const tip =
+      code && /\]\s+_(?=\s|["'\]])/.test(code)
+        ? "An underscore after ] stretches the whole group. Count eighths and use @ to hold a single note."
+        : "Count from the previous note or rest.";
+    return `In bar ${bar} you played ${wanted.params.exp} on beat ${played.where.beatLabel ?? played.where.beat}. Start it ${direction}, on beat ${wanted.where.beatLabel ?? wanted.where.beat}. ${tip}`;
+  }
+  if (missing && extra)
+    return `At ${at} you played ${extra.params.got}. Look for ${missing.params.exp} there.`;
+  if (missing)
+    return `Find ${missing.params.exp} at ${at}. Check the length of the note or rest just before it.`;
+  if (extra) return `You played an extra ${extra.params.got} at ${at}. Check where the next note begins.`;
+  return `Count from the start of ${at}. Compare the hits with the rests.`;
+}
+
+/** Give one place to restart. Use the grader's position so accepted spellings stay accepted. */
+export function sequenceCue(
+  trial: Trial,
+  result: DrillTrialResult,
+  solfege: boolean,
+  code?: string,
+): string | null {
+  if (trial.params.ui === "contour" && result.confusion) {
+    const notes = trial.events.filter((e) => e.track === "mel").map((e) => Number(e.midi));
+    if (notes.length < 2) return null;
+    const up = Number(notes[1]) > Number(notes[0]);
+    const direction = up ? "higher" : "lower";
+    const picked = result.confusion[1];
+    if ((picked === "up" || picked === "arch") !== up)
+      return `Hum the first two notes of the tune. Note 2 is ${direction} than note 1. Follow the rest with your hand.`;
+    const turn = notes.findIndex((note, i) => i > 1 && note > Number(notes[i - 1]) !== up);
+    if (turn < 0)
+      return `You heard the first move. Trace the rest with your hand. Listen for how each note is ${direction} than the one before it.`;
+    return `You heard the first move. Hum from note ${turn} to note ${turn + 1}. That’s where the tune turns ${up ? "down" : "up"}.`;
+  }
+  if (trial.params.mode === "code" && result.diagnostics.some((d) => d.where?.bar))
+    return writtenCue(result.diagnostics, code);
+  const miss = result.diagnostics.find((d) => d.id === "id.wrong" && d.where?.slot !== undefined);
+  const slot = miss?.where?.slot;
+  if (!miss || !slot) return null;
+  const { field, expectedCount, givenCount } = miss.params;
+  if (typeof expectedCount !== "number" || typeof givenCount !== "number") return null;
+  if (Math.max(expectedCount, givenCount) <= 1) return null;
+  if (trial.params.textKind === "lead-sheet" && typeof trial.params.readBar === "number") {
+    const bar = trial.params.readBar;
+    if (slot === 1) return `Read the symbol above bar ${bar} again. Keep the small m on a minor chord.`;
+    if (slot === 2)
+      return `The chord is right. Find the first note in bar ${bar} and check its octave and the key signature.`;
+    return "Keep just the chord symbol and the first note with its octave.";
+  }
+  const answer = trial.expected as Answer;
+  const note =
+    field === "degrees" || field === "midi" || (field === "text" && trial.params.textKind === "note");
+  const chord =
+    field === "qualities" || field === "rn" || (field === "text" && trial.params.textKind === "chord");
+  const noun = note ? "note" : chord ? "chord" : "item";
+  if (slot > expectedCount)
+    return `Your answer matches through ${noun} ${expectedCount}. Remove the extra ${noun}${givenCount - expectedCount === 1 ? "" : "s"} at the end.`;
+  const action = slot > givenCount ? "Pick up at" : "Check";
+  const place = `${action} ${noun} ${slot}.`;
+  if (field === "degrees" && answer.degrees) {
+    if (trial.family === "fam.int.in-key" && trial.category === "i8") {
+      const direction =
+        trial.params.shape === "harmonic"
+          ? "One sounds an octave above the other."
+          : trial.params.shape === "to-tonic" || trial.params.shape === "any-down"
+            ? "The second note is an octave lower."
+            : "The second note is an octave higher.";
+      return `${direction} Sing the scale between them. Both notes have the same degree, so enter it twice.`;
+    }
+    if (trial.family === "fam.int.in-key" && trial.params.shape === "to-tonic")
+      return `${place} Press A. Count the scale notes down to do, including both ends, to find the first degree.`;
+    if (trial.family === "fam.int.in-key" && trial.params.shape === "from-tonic")
+      return `${place} Press A. After the pair, count the scale notes aloud, including both ends.`;
+    if (trial.family === "fam.int.in-key") {
+      const voices =
+        trial.params.shape === "harmonic" ? "lower note, then the higher" : "first note, then the second";
+      return `${place} Press A. After the pair, count down to do from the ${voices}. A note on its own is already do.`;
+    }
+    const [start, end] = answer.degrees
+      .slice(Math.max(0, slot - 2), slot)
+      .map((d) => (solfege ? syllableOf(d) : optionLabel(d)));
+    if (!start) return place;
+    const { degreeShape, degreeShift } = miss.params;
+    if (degreeShape === "shift" && typeof degreeShift === "number") {
+      const distance = Math.abs(degreeShift);
+      const amount = distance === 1 ? "one degree" : `${distance} degrees`;
+      return `You kept the pattern of scale steps. Your whole line is ${amount} too ${degreeShift > 0 ? "high" : "low"}. Hum home, then start on ${start}.`;
+    }
+    const cue = end
+      ? `${place} Hum the move from ${start} to ${end}, then try the whole line.`
+      : `${place} Hum home, then find ${start}.`;
+    return degreeShape === "contour"
+      ? `The direction of every move matches. Listen to the size of the moves. ${cue}`
+      : cue;
+  }
+  if (chord && field !== "text") return `${place} Find the bass first, then listen to the notes above it.`;
+  return place;
 }
 
 // --- results and wire records --------------------------------------------------------------------
@@ -703,13 +1234,20 @@ export function trialRecord(
   },
 ): DrillTrialRecord {
   const r = outcome.result;
+  const params = JSON.parse(JSON.stringify(trial.params)) as Record<string, unknown>;
+  if (trial.family === "fam.har.bass" && trial.category === "lines") {
+    // Keep only first-try position marks, so a miss on one bar cannot
+    // lower or inflate the evidence for an unrelated bass movement.
+    const notes = (trial.expected as Answer).degrees;
+    if (notes) params.bassHits = notes.map((n, i) => n === outcome.answer?.degrees?.[i]);
+  }
   return {
     idx: index,
     familyId: trial.family,
     seed: trial.seed,
     level: trial.level,
     category: trial.category,
-    params: JSON.parse(JSON.stringify(trial.params)) as Record<string, unknown>,
+    params,
     response: {
       answer: outcome.answer,
       taps: extra.taps ?? null,
@@ -749,8 +1287,12 @@ export function debriefTrials(
   return records.map((r) => {
     const trial = trials[r.idx];
     const gen = trial ? FAMILIES.find((f) => f.id === trial.family)?.generator : undefined;
-    const want = trial ? expectedText(null, trial.expected as Answer, false, gen) : null;
-    const given = r.response.answer ? expectedText(null, r.response.answer, false, gen) : null;
+    const describe = (answer: Answer) => {
+      if (trial?.params?.ui === "code" && answer.text) return answer.text.join(" ");
+      return (trial?.params && rhythmGridText(trial, answer)) ?? expectedText(null, answer, false, gen);
+    };
+    const want = trial ? describe(trial.expected as Answer) : null;
+    const given = r.response.answer ? describe(r.response.answer) : null;
     const answered = r.revealed
       ? "nothing yet (I asked to be shown)"
       : r.response.skipped
@@ -828,6 +1370,18 @@ export interface PlannedTrial {
   trial: Trial;
 }
 
+/** A planned introduction may teach a smaller contrast than the full unlocked level.
+ * Use the declared stage for the preview and the pad, never the answers drawn for this set. */
+export function reviewCategories(
+  def: FamilyDef,
+  level: number,
+  state: Pick<FamilyState, "blockedRemaining" | "openCategories">,
+): string[] {
+  const params = def.levels[level - 1];
+  const stage = params && introStage(params, state.openCategories, state.blockedRemaining);
+  return stage?.open ?? state.openCategories;
+}
+
 /**
  * The trials of one server-started set, generated in the browser from the session's seed material (same
  * setId → same trials, so a reload resumes the very same set). With `easyFirst` a trial one level down moves to
@@ -835,10 +1389,11 @@ export interface PlannedTrial {
  */
 export function planDrillSet(
   family: DrillFamilyRuntime,
-  session: Pick<DrillSession, "setId" | "levels" | "openCategories" | "trialsPlanned">,
+  session: Pick<DrillSession, "setId" | "levels" | "openCategories" | "trialsPlanned"> &
+    Partial<Pick<DrillSession, "purpose">>,
   state: Pick<FamilyState, "categoryStats" | "blockedRemaining" | "sungStats"> | null,
   profile: LearnerProfile,
-  opts: { easyFirst?: boolean; sungResolutions?: number; trials?: number } = {},
+  opts: { easyFirst?: boolean; sungResolutions?: number; trials?: number; history?: MelodyHistory } = {},
 ): { plan: SetPlan; trials: PlannedTrial[] } {
   const id = family.def.id;
   const open = session.openCategories[id] ?? [];
@@ -853,6 +1408,7 @@ export function planDrillSet(
     categoryStats: state?.categoryStats ?? {},
     blockedRemaining: state?.blockedRemaining ?? 0,
     trials: opts.trials ?? session.trialsPlanned,
+    anchor: session.purpose === "anchor",
     sungResolutions: opts.sungResolutions ?? 2,
     // The trials that sing their way home cover the weakest sung degrees first (contracts §8.3): the server's
     // per-degree record of sung resolutions (wave4.md §5.6), else the identification stats.
@@ -866,7 +1422,11 @@ export function planDrillSet(
       plan.trials.unshift(t as TrialSpec);
     }
   }
-  const trials = generateSet(family, plan, profile, open);
+  const available = reviewCategories(family.def, plan.level, {
+    openCategories: open,
+    blockedRemaining: state?.blockedRemaining ?? 0,
+  });
+  const trials = generateSet(family, plan, profile, available, opts.history);
   return { plan, trials: plan.trials.map((spec, i) => ({ spec, trial: trials[i] as Trial })) };
 }
 
@@ -884,16 +1444,18 @@ export function setWord(meanCredit: number): string {
   return "worth another listen";
 }
 
-/** "Next review in about 3 days": relative words, never a count of cards. */
-export function nextDueText(dueAt: string, now: Date = new Date()): string {
-  const ms = new Date(dueAt).getTime() - now.getTime();
-  const days = ms / 86_400_000;
-  if (days < 0.5) return "Comes back later today";
-  if (days < 1.5) return "Comes back tomorrow";
-  if (days < 13.5) return `Comes back in about ${Math.round(days)} days`;
-  const weeks = Math.round(days / 7);
-  if (weeks < 8) return `Comes back in about ${weeks} weeks`;
-  return `Comes back in about ${Math.round(days / 30)} months`;
+/** Family reviews fall due at the learner's rollover instant. The planner can offer a due set later. */
+export function nextDueText(dueAt: string, timeZone: string): string {
+  const date = new Date(dueAt).toLocaleString("en-GB", {
+    timeZone,
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  });
+  return `Due for review from ${date}.`;
 }
 
 /** Calm level-change copy (ux §7.11: no blame, no hype). With the family, it says what the new level asks. */
@@ -902,11 +1464,12 @@ export function levelChangeText(
   level: number,
   of: number,
   def?: Pick<FamilyDef, "levels"> & Partial<Pick<FamilyDef, "generator">>,
+  openCategories?: readonly string[],
 ): string | null {
-  const news = def ? levelNews(def, level) : null;
+  const news = def ? levelNews(def, level, openCategories) : null;
   if (change === "promoted")
     return news
-      ? `Level ${level} of ${of} opens next time: ${news}.`
+      ? `Next time, level ${level} of ${of} ${news}.`
       : `Level ${level} of ${of} opens next time: a little more to tell apart.`;
   if (change === "demoted")
     return `Next time starts at level ${level} of ${of}. The ear settles faster there, then climbs again.`;
@@ -919,47 +1482,75 @@ const LEVEL_KNOBS: readonly [string, string][] = [
   ["arpeggiate", "some chords broken into single notes"],
   ["full", "a full band with drums"],
   ["heard", "the chords heard in a loop"],
-  ["minor", "minor keys too"],
+  ["minor", "minor keys"],
   ["sevenths", "seventh chords"],
 ];
 
 /** "Diminished" → "diminished"; numerals and symbols ("I–vi–IV–V", "PAC") keep their case. */
 const lowerWord = (label: string): string =>
-  /^[A-Z][a-z]/.test(label) ? label[0]?.toLowerCase() + label.slice(1) : label;
+  /^(?:[A-Z][a-z]|A )/.test(label) ? label[0]?.toLowerCase() + label.slice(1) : label;
 
-/** What a level adds over the one below ("Diminished joins the others"), or null when it adds nothing nameable. */
+const levelList = new Intl.ListFormat("en-GB");
+
+/** Describe the new level, so the verb agrees with "level" even for one plural category. */
 export function levelNews(
   def: Pick<FamilyDef, "levels"> & Partial<Pick<FamilyDef, "generator">>,
   level: number,
+  openCategories?: readonly string[],
 ): string | null {
   const cur = def.levels[level - 1];
   if (!cur) return null;
   const prev = level > 1 ? def.levels[level - 2] : undefined;
-  const added = cur.categories.filter((c) => !c.startsWith("ctx.") && !(prev?.categories ?? []).includes(c));
-  const parts: string[] = [];
-  if (added.length > 0)
-    parts.push(
-      `${added
-        .map(
-          (c) =>
-            (def.generator
-              ? (stageECategoryLabel(def.generator, c) ?? stageFCategoryLabel(def.generator, c))
-              : null) ??
-            CATEGORY_WORDS[c] ??
-            lowerWord(optionLabel(c, def.generator, cur.categories)),
-        )
-        .join(", ")} join${added.length === 1 ? "s" : ""} in`,
-    );
+  if (def.generator === "pitch-compare") {
+    if (cur.timbres && !prev?.timbres) return "can play the two notes on different instruments";
+    if (prev && Number(cur.maxSemis) < Number(prev.minSemis)) return "brings the notes closer together";
+  }
+  if (def.generator === "pitch-steps" && cur.descending && !prev?.descending)
+    return "adds steps that go down";
+  if (def.generator === "interval-sing") {
+    if (level === 1) return "uses a pitch guide as you sing up a major 2nd, major 3rd or perfect 5th";
+    if (level === 2)
+      return "adds upward minor 3rds, perfect 4ths and octaves, plus downward leaps. You’ll sing by ear";
+  }
+  if (def.generator === "pitch-match") {
+    if (cur.wide && !prev?.wide) return "uses a wider range of notes and different instruments";
+    if (cur.silenceSec === 1 && !prev?.silenceSec) return "adds one second of silence before you sing";
+    if (cur.traceAfter && !prev?.traceAfter) return "shows your pitch line after you sing";
+  }
+  // Most levels accumulate material. Others replace or narrow the previous set.
+  const current = cur.categories.filter((c) => !c.startsWith("ctx."));
+  const before = prev?.categories.filter((c) => !c.startsWith("ctx.")) ?? [];
+  const refocus = before.length === 0 || before.some((c) => !current.includes(c));
+  // A level opens as soon as one new topic is available. Other topics in
+  // that same level can still be several lessons away.
+  const named = current.filter(
+    (c) => (refocus || !before.includes(c)) && (!openCategories || openCategories.includes(c)),
+  );
+  if (
+    ((def.generator === "key-scale-spell" && named.includes("major")) || def.generator === "harmony-rn") &&
+    cur.keys === "all" &&
+    prev?.keys === "≤2acc"
+  )
+    return "draws from all 12 major keys";
+  const parts = named.map((c) => {
+    if (def.generator === "interval-spell" && c === "above-all" && before.includes("above-pm"))
+      return "minor intervals above";
+    return lowerWord(categoryLabel(c, def.generator, cur.categories));
+  });
   for (const [knob, words] of LEVEL_KNOBS) if (cur[knob] === true && prev?.[knob] !== true) parts.push(words);
-  return parts.length > 0 ? parts.join("; ") : null;
+  if (!parts.length) return null;
+  return `${refocus ? "focuses on" : "adds"} ${levelList.format(parts)}`;
 }
 
 export interface SummaryView {
   title: string;
   accuracy: string;
+  credit: string | null;
   word: string;
   /** What moved: level, categories that improved, the confusion worth a listen. */
   moved: string[];
+  /** A question about recurring count or grid errors in place of a single pair. */
+  countQuestion?: string;
   /** When this family comes back (SRS), or the free-practice note. */
   next: string | null;
   /** The rating the grade map gives (shown only as a word), for tests and the dev tooltip. */
@@ -968,17 +1559,66 @@ export interface SummaryView {
 
 const RATING_NAMES = ["Again", "Hard", "Good", "Easy"] as const;
 
+export interface TopConfusion {
+  pair: string;
+  count: number;
+  def: FamilyDef;
+}
+
+/**
+ * Resolves the most frequent confusion together with the `FamilyDef` that produced it, so composite/mixed sets
+ * format option labels, confusion tips, grid diffs and tutor questions using the actual source family rather
+ * than `familyIds[0]`. Falls back to `summary.confusions` + `def` when outcomes/records carry no confusions.
+ */
+export function topConfusionOf(
+  def: FamilyDef,
+  summary: Pick<SetSummary, "confusions">,
+  outcomes: readonly TrialOutcome[],
+  defs?: ReadonlyMap<string, FamilyDef>,
+  records?: readonly DrillTrialRecord[],
+): TopConfusion | null {
+  const counts = new Map<string, { familyId: FamilyId; pair: string; count: number }>();
+  for (const o of outcomes) {
+    if (o.result.skipped === true || !o.result.confusion) continue;
+    const pair = `${o.result.confusion[0]}|${o.result.confusion[1]}`;
+    const key = `${o.familyId}\0${pair}`;
+    const cur = counts.get(key) ?? { familyId: o.familyId, pair, count: 0 };
+    cur.count++;
+    counts.set(key, cur);
+  }
+  if (counts.size === 0 && records) {
+    for (const r of records) {
+      if (r.response.skipped || !r.confusion) continue;
+      const pair = `${r.confusion[0]}|${r.confusion[1]}`;
+      const key = `${r.familyId}\0${pair}`;
+      const cur = counts.get(key) ?? { familyId: r.familyId, pair, count: 0 };
+      cur.count++;
+      counts.set(key, cur);
+    }
+  }
+  if (counts.size > 0) {
+    const best = [...counts.values()].sort((a, b) => b.count - a.count)[0];
+    if (best) return { pair: best.pair, count: best.count, def: defs?.get(best.familyId) ?? def };
+  }
+  const top = Object.entries(summary.confusions).sort((a, b) => b[1] - a[1])[0];
+  return top ? { pair: top[0], count: top[1], def } : null;
+}
+
 /** Everything the set summary shows, from the local summary and the server's finish. */
 export function summaryView(input: {
   def: FamilyDef;
+  /** All family definitions by id, for resolving the actual source family of confusions in mixed sets. */
+  defs?: ReadonlyMap<string, FamilyDef>;
   summary: SetSummary;
   outcomes: readonly TrialOutcome[];
+  /** One record per trial, with the original credit even after a practice retry. */
+  records?: readonly DrillTrialRecord[];
   finish: DrillFinish | null;
   purpose: DrillSession["purpose"];
   cardLevel: number;
   before: Pick<FamilyState, "categoryStats"> | null;
   profile: Pick<LearnerProfile, "singTolCents">;
-  now?: Date;
+  reviewTimeZone?: string;
   /** The title of the composite a graduating family joins ("Mixed pitch"). */
   compositeTitle?: string;
 }): SummaryView {
@@ -989,32 +1629,111 @@ export function summaryView(input: {
   const review: SrsReviewResult | undefined = finish?.reviews.find((r) => r.cardId === def.id);
   const moved: string[] = [];
   const level = review?.familyState?.level ?? input.cardLevel;
-  const change = levelChangeText(review?.levelChange ?? null, level, def.levels.length, def);
+  const change = levelChangeText(
+    review?.levelChange ?? null,
+    level,
+    def.levels.length,
+    def,
+    finish?.session?.openCategories?.[def.id],
+  );
   if (change) moved.push(change);
-  // Categories that went up against their running accuracy.
-  for (const [cat, s] of Object.entries(summary.perCategory)) {
+  // Family history accumulates credit, including partial answers. The engine's perCategory
+  // counts fully correct answers, so use the same first-try records as the server here.
+  const earned = new Map<string, { n: number; credit: number }>();
+  for (const record of input.records ?? []) {
+    if (record.familyId !== def.id || record.response.skipped) continue;
+    if (def.mic && (record.modality ?? "normal") !== "normal") continue;
+    const stat = earned.get(record.category) ?? { n: 0, credit: 0 };
+    stat.n++;
+    stat.credit += record.credit;
+    earned.set(record.category, stat);
+  }
+  const isCodeSet = def.generator === "code-functions";
+  // Both scale categories use .scale(). Give each its own denominator instead
+  // of celebrating a perfect subset beside a long pair of raw expressions.
+  if (isCodeSet) {
+    for (const [cat, { n, hits }] of Object.entries(summary.perCategory)) {
+      const prev = input.before?.categoryStats[cat];
+      const earlier = prev && prev.n >= 2 ? prev.hits / prev.n : null;
+      const change =
+        earlier !== null && n >= 2 && hits / n - earlier >= 0.15
+          ? `, up from ${pctText(earlier)} on earlier questions of this kind`
+          : "";
+      const tip = cat === "scale-patterned" && hits < n ? " Compare the first note of each bar." : "";
+      moved.push(
+        `${categoryLabel(cat, def.generator)} · ${hits} of ${n} right on the first try${change}.${tip}`,
+      );
+    }
+  }
+  for (const [cat, s] of earned) {
+    if (isCodeSet) continue;
     const prev = input.before?.categoryStats[cat];
     if (!prev || prev.n < 2 || s.n < 2) continue;
     const was = prev.hits / prev.n;
-    const now = s.hits / s.n;
+    const now = s.credit / s.n;
     if (now - was >= 0.15)
-      moved.push(`${optionLabel(cat, def.generator)}: ${pctText(now)} today, up from ${pctText(was)}.`);
+      moved.push(
+        `${categoryLabel(cat, def.generator)} · First-try credit rose from an earlier average of ${pctText(was)} to ${pctText(now)} this set.`,
+      );
   }
-  const top = Object.entries(summary.confusions).sort((a, b) => b[1] - a[1])[0];
-  if (top) {
-    const [expected, got] = top[0].split("|");
-    const tip = def.confusionTips?.[top[0]];
-    const ids = [expected ?? "", got ?? ""];
+  const top = topConfusionOf(def, summary, input.outcomes, input.defs, input.records);
+  const topDef = top?.def ?? def;
+  const gridIssue =
+    gridPattern(topDef.generator, input.records ?? []) ??
+    (topDef !== def ? gridPattern(def.generator, input.records ?? []) : null);
+  const pattern =
+    topDef.generator === "rhythm-count" || def.generator === "rhythm-count"
+      ? countPattern(input.records ?? [])
+      : null;
+  if (gridIssue) moved.push(gridIssue.summary);
+  else if (pattern?.direction) {
+    const { category, n, misses, direction, words } = pattern;
+    const tip =
+      direction === "later"
+        ? "In bar 2, stop on the word you say with the clap."
+        : "Keep counting until you hear the clap, then hold that word.";
     moved.push(
-      `${optionLabel(got ?? "", def.generator, ids)} when it was ${optionLabel(expected ?? "", def.generator, ids)}: ${top[1] === 1 ? "once" : `${top[1]} times`}${tip ? `. ${tip}` : "."}`,
+      `${categoryLabel(category, "rhythm-count")} · On ${n} of ${misses} misses, you chose a count one tick ${direction} in the bar than the clap. Count “${words}” aloud with the ticks. ${tip}`,
     );
+  } else if (top && topDef.generator !== "code-functions") {
+    const [expected, got] = top.pair.split("|");
+    const tip = topDef.confusionTips?.[top.pair];
+    const ids = [expected ?? "", got ?? ""];
+    const grid = gridDifference(topDef.generator, top.pair);
+    const matches =
+      topDef.generator === "interval-in-key"
+        ? (input.records?.filter((r) => r.familyId === topDef.id && r.confusion?.join("|") === top.pair) ??
+          [])
+        : [];
+    const topLevel =
+      topDef.id === def.id
+        ? input.cardLevel
+        : (input.records?.find((r) => r.familyId === topDef.id)?.level ?? input.cardLevel);
+    if (matches.length === top.count && matches.every((r) => r.category === "i8"))
+      moved.push(
+        `You missed ${matches.length === 1 ? "one octave" : `${matches.length} octaves`}. Both notes have the same degree. Count from one to eight, then sing just the two ends.`,
+      );
+    else if (grid) moved.push(grid.summary + (top.count === 1 ? "." : ` on ${top.count} trials.`));
+    else if (topDef.id === "fam.deg.fet-major" && topLevel === 1 && /^[135]\|[135]$/.test(top.pair))
+      moved.push(
+        `You chose ${got} for degree ${expected} ${top.count === 1 ? "once" : top.count === 2 ? "twice" : `${top.count} times`}.${tip ? ` ${tip}` : ""}`,
+      );
+    else
+      moved.push(
+        `${optionLabel(got ?? "", topDef.generator, ids)} when it was ${optionLabel(expected ?? "", topDef.generator, ids)}: ${top.count === 1 ? "once" : `${top.count} times`}${tip ? `. ${tip}` : "."}`,
+      );
   }
+  if (pattern && !pattern.direction)
+    moved.push(
+      `${categoryLabel(pattern.category, "rhythm-count")} · All ${pattern.misses} misses were one tick away, some early and some late. Say “${pattern.words}” with the ticks. Hold the word that lands on the clap.`,
+    );
   // Graduation into the composite is progress (contracts §7.4): said as such, never as a card that went away.
   if (review?.graduated && (review.familyState?.restingSince ?? null) === null)
     moved.unshift(graduationNews(def.title, input.compositeTitle ?? "mixed practice"));
   let next: string | null = null;
   if (review?.graduated) next = `Next heard in ${input.compositeTitle ?? "mixed practice"}.`;
-  else if (review) next = nextDueText(review.dueAt, input.now);
+  else if (review?.status === "active")
+    next = `${nextDueText(review.dueAt, input.reviewTimeZone ?? "UTC")} It may appear in a later warm-up.`;
   else if (input.purpose === "practice") next = "Free practice: your schedule stays as it is.";
   else if (input.purpose === "anchor") next = "A warm-up anchor: it counts as practice, not as a review.";
   const local = gradeFor({
@@ -1033,8 +1752,15 @@ export function summaryView(input: {
   return {
     title: def.title,
     accuracy: answered.length === 0 ? "No answers" : `${hits} of ${answered.length}`,
+    credit: answered.some((o) => o.result.credit !== Number(o.result.correct))
+      ? `${pctText(summary.meanCredit)} average credit, including partial answers`
+      : null,
     word: answered.length === 0 ? "skipped" : setWord(summary.meanCredit),
     moved,
+    ...(gridIssue && { countQuestion: gridIssue.question }),
+    ...(pattern?.direction && {
+      countQuestion: `How can I tell the clap’s count from the count one tick ${pattern.direction}?`,
+    }),
     next,
     rating,
   };
@@ -1245,6 +1971,16 @@ export function familyAccuracy(state: FamilyState | undefined): { n: number; acc
   return { n, acc: n === 0 ? null : hits / n };
 }
 
+/**
+ * The practice card's accuracy suffix under its level line: "85% over 20 trials", "not practised yet" while
+ * still open, or `null` when mastered with zero drill reps (so a seeded/mastered card never says "not practised yet").
+ */
+export function accuracyLine(status: FamilyStatus, state: FamilyState | undefined): string | null {
+  const { n, acc } = familyAccuracy(state);
+  if (acc !== null) return `${pctText(acc)} over ${n} ${n === 1 ? "trial" : "trials"}`;
+  return status === "mastered" ? null : "not practised yet";
+}
+
 const titleMaps = new WeakMap<object, { lessons: Map<string, string>; units: Map<string, string> }>();
 /** Lesson and unit titles of the loaded content (by ID), built once per content bundle. */
 export function titlesOf(data: { content: { syllabus: SyllabusDef | null } }): {
@@ -1309,9 +2045,7 @@ export function levelLine(
   // At the highest open level: say which lesson opens the next one.
   const lesson = nextLevelLesson(def, open + 1);
   // A level that opens with a lesson of an advanced track says which track (Wave 7): "R1.L02 (Advanced Rhythm)".
-  return lesson
-    ? `${head} · level ${open + 1} opens with ${lessonPhrase(lesson, titles)}`
-    : `${head} · up to level ${open} for now`;
+  return lesson ? `${head} · level ${open + 1} opens with ${lessonPhrase(lesson, titles)}` : head;
 }
 
 /** The lesson that opens level `n`: its gate, else the latest lesson among the categories it adds. */
@@ -1339,37 +2073,83 @@ export function pendingText(def: FamilyDef, completed: ReadonlySet<string>): str
 
 // --- tap display ------------------------------------------------------------------------------------
 
-/**
- * A plain account of a tap take for the pad (display only; the grade comes from `@oak/pitch` `gradeTaps`):
- * each target matched to the nearest unused tap within 150 ms, and the mean signed offset of the matches.
- */
-export function tapReport(
-  taps: readonly number[],
-  targets: readonly number[],
-): { matched: number; meanOffsetMs: number | null; text: string } {
-  const used = new Set<number>();
-  const offsets: number[] = [];
-  for (const t of targets) {
-    let best = -1;
-    let bestD = 0.15;
-    taps.forEach((tap, i) => {
-      const d = Math.abs(tap - t);
-      if (!used.has(i) && d <= bestD) {
-        best = i;
-        bestD = d;
-      }
-    });
-    if (best >= 0) {
-      used.add(best);
-      offsets.push(((taps[best] as number) - t) * 1000);
+/** Count the hits the grader matched, including any offset allowed at this level. */
+export function tapReport(result: DrillTrialResult): string | null {
+  const stats = result.tapStats?.[0];
+  if (!stats) return null;
+  const { matched, total, extra, meanOffsetMs: mean } = stats;
+  if (matched + extra === 0) return "No taps reached the pad.";
+  let text = `${matched} of ${total} ${total === 1 ? "hit" : "hits"} matched`;
+  // With skips on both sides, the grader may have paired a tap to a neighbouring beat.
+  // Its offset describes that pair, not the take. "Extra" can also imply too many taps.
+  if (matched < total && extra > 0) return `${text}. ${partialTakeLine(matched + extra, stats.spacing)}`;
+  if (mean !== null && Math.abs(mean) >= 15)
+    text += `, about ${Math.round(Math.abs(mean))} ms ${mean > 0 ? "late" : "early"} on average`;
+  if (extra > 0) text += `, ${extra} extra ${extra === 1 ? "tap" : "taps"}`;
+  return `${text}.`;
+}
+
+/** A pass can still have a steady offset or a change of pace across the phrase. */
+export function tapFeedback(result: DrillTrialResult, trial?: Trial): string {
+  const { correct, diagnostics, tapStats } = result;
+  const lane = tapStats?.[0];
+  if (
+    !correct &&
+    trial?.family === "fam.rhy.echo" &&
+    lane &&
+    lane.matched > 0 &&
+    !lane.extra &&
+    Math.round(Number(trial.params.responseAt) * trial.cps) === 2
+  ) {
+    const targets = trial.params.tapTargets;
+    const missed = diagnostics.filter((d) => d.id === "tap.missed");
+    const start = 1 / trial.cps;
+    if (
+      Array.isArray(targets) &&
+      targets.length === lane.total &&
+      missed.length > 0 &&
+      targets.filter((t) => t >= start).length === missed.length &&
+      missed.every((d) => (d.where?.tSec ?? -1) >= start)
+    ) {
+      return "You matched the first bar. Keep tapping through the second bar. Listen for the change as you count back to one.";
     }
   }
-  const mean = offsets.length === 0 ? null : offsets.reduce((a, b) => a + b, 0) / offsets.length;
-  const extra = taps.length - used.size;
-  let text =
-    taps.length === 0 ? "No taps reached the pad." : `${offsets.length} of ${targets.length} hits matched`;
-  if (taps.length > 0 && mean !== null && Math.abs(mean) >= 15)
-    text += `, about ${Math.round(Math.abs(mean))} ms ${mean > 0 ? "late" : "early"} on average`;
-  if (taps.length > 0 && extra > 0) text += `, ${extra} extra ${extra === 1 ? "tap" : "taps"}`;
-  return { matched: offsets.length, meanOffsetMs: mean, text: taps.length > 0 ? `${text}.` : text };
+  if (tapStats?.some((lane) => lane.matched < lane.total && lane.extra > 0)) {
+    const slipping = tapStats.find((lane) => lane.spacing);
+    if (slipping?.spacing)
+      return `${correct ? "Most hits lined up. " : ""}${spacingCue(slipping.spacing, slipping.key)}`;
+    const shift = tapStats.length === 1 && tapStats[0]?.startShift;
+    if (!correct && shift)
+      return `The gaps between taps match. Your taps came ${shift}. Keep the spacing and start a little ${shift === "late" ? "earlier" : "later"}.`;
+    return correct
+      ? "Most hits lined up. Compare the two rhythms to hear the difference."
+      : "Compare the two rhythms. Count the beat aloud and listen for the first tap that doesn’t line up.";
+  }
+  const offset = diagnostics.find((d) => d.id === "tap.offset");
+  const drift = diagnostics.find((d) => d.id === "tap.rushing" || d.id === "tap.dragging");
+  const lean = diagnostics.find((d) => d.id === "tap.lane-rushing" || d.id === "tap.lane-dragging");
+  const allowed = offset?.severity === "info";
+  const lead = correct
+    ? allowed
+      ? "This level allows a steady shift in timing. "
+      : "The rhythm matched. "
+    : "";
+  if (lean)
+    return `${lead}Your ${lean.params.lane} came ${lean.params.dir} against the ${lean.params.other}.`;
+  if (drift) {
+    const direction = drift.id === "tap.rushing" ? "earlier" : "later";
+    const who = drift.params.lane ? `Your ${drift.params.lane} taps` : "Your taps";
+    return `${lead}${who} got ${direction} as you went. Keep counting through the last beat.`;
+  }
+  if (tapStats?.every((lane) => lane.matched + lane.extra === 0))
+    return tapStats.length === 2
+      ? "Use F and J to tap one part with each hand."
+      : "Tap with Space or press the pad on each hit.";
+  if (!correct) return "Not quite in time yet. Hear it again, or compare.";
+  if (allowed) return `${lead}You matched the rhythm.`;
+  if (tapStats?.some((lane) => lane.extra || lane.matched < lane.total))
+    return "Most hits lined up. Compare the two rhythms to hear the difference.";
+  if (offset || tapStats?.some((lane) => Math.abs(lane.meanOffsetMs ?? 0) >= 15))
+    return "Within the timing window.";
+  return "In time.";
 }

@@ -24,7 +24,7 @@ describe("friendlyEvalError", () => {
   });
   test("a mini error with balanced brackets still reads calmly", () => {
     const f = friendlyEvalError(MINI, 'note("c e @@ g")');
-    expect(f.message).toContain("a pattern in quotes has a typo");
+    expect(f.message).toContain("A pattern in quotes has a typo");
     expect(f.message).not.toContain("Expected");
   });
   test("an unknown method names the method and selects it", () => {
@@ -33,24 +33,71 @@ describe("friendlyEvalError", () => {
     expect(f.message).toBe("Line 1: `fooBar` isn't a Strudel function. Check its spelling, or remove it.");
     expect(code.slice(f.range?.from, f.range?.to)).toBe("fooBar");
   });
-  test("an unknown name suggests quotes", () => {
+  test("findWord boundary never matches .low(2) inside .slow(2)", () => {
+    const code = 'note("c4").low(2)\n.slow(2)';
+    const f = friendlyEvalError("TypeError: note(...).low is not a function", code);
+    expect(f.message).toBe("Line 1: `low` isn't a Strudel function. Check its spelling, or remove it.");
+    expect(f.range).toEqual({ from: code.indexOf("low"), to: code.indexOf("low") + 3 });
+  });
+  test("fn(...) is not a function explains extra parens / missing dot instead of blaming the function name", () => {
+    const code = 'note("c4").s("piano")()';
+    const f = friendlyEvalError("TypeError: note(...).s(...) is not a function", code);
+    expect(f.message).toContain("`s(...)`");
+    expect(f.message).toContain("extra parentheses");
+    expect(f.message).not.toContain("isn't a Strudel function");
+    expect(code.slice(f.range?.from, f.range?.to)).toBe("s");
+  });
+  test("an unknown function call checks spelling without suggesting quotes or const", () => {
     const code = "setcpm(90/4)\n\nfoo(1)";
     const f = friendlyEvalError("ReferenceError: foo is not defined", code);
     expect(f.message).toContain("`foo` isn't something Strudel knows");
+    expect(f.message).not.toContain('like "foo"');
     expect(f.range).toEqual({ from: 14, to: 17 });
+    const camel = friendlyEvalError("ReferenceError: playNote is not defined", 'playNote("c4")');
+    expect(camel.message).toContain("`playNote` isn't something Strudel knows");
+    expect(camel.message).not.toContain("const playNote");
   });
-  test("acorn syntax errors keep their position", () => {
+  test("setbpm and setBpm advise setcpm(bpm/4) instead of const or quotes", () => {
+    for (const call of ["setbpm(120)", "setBpm(120)"]) {
+      const name = call.slice(0, 6);
+      const f = friendlyEvalError(`ReferenceError: ${name} is not defined`, call);
+      expect(f.message).toContain("setcpm(bpm/4)");
+      expect(f.message).not.toContain(`const ${name}`);
+      expect(f.message).not.toContain(`like "${name}"`);
+    }
+  });
+  test("acorn syntax errors keep their position, and fallback sentences capitalize when line is empty", () => {
     const f = friendlyEvalError("Unexpected token (1:23)", 'note("c e g".s("piano")', 23);
     expect(f.message).toBe("Line 1: the code can't be read here. Check brackets, commas and quotes.");
     expect(f.range).toEqual({ from: 23, to: 23 });
+    expect(friendlyEvalError("Unexpected token", "note(").message).toBe(
+      "The code can't be read here. Check brackets, commas and quotes.",
+    );
+    expect(friendlyEvalError("Unterminated string constant", 'note("c4').message).toBe(
+      "A quote is never closed.",
+    );
   });
   test("unknown errors keep their first sentence without the class name", () => {
     expect(friendlyEvalError("Error: something odd. More text.", "x").message).toBe("something odd.");
     expect(stripPrefixes("TypeError: pattern string: x")).toBe("x");
   });
-  test("string literals: double quotes and backticks are mini-notation; comments are skipped", () => {
+  test("string literals include double quotes, single quotes and backticks; comments are skipped", () => {
     const lits = stringLiterals('s("bd") // "not [ this"\nn(`0 [1`).x(\'a [\')');
-    expect(lits.map((l) => l.body)).toEqual(["bd", "0 [1"]);
+    expect(lits.map((l) => l.body)).toEqual(["bd", "0 [1", "a ["]);
+    const single = friendlyEvalError(MINI, "note('c e [g')");
+    expect(single.message).toContain('A "[" is never closed');
+    expect(single.range).toEqual({ from: 10, to: 11 });
+  });
+
+  test("a commented draft never steals the error marker from the current pattern", () => {
+    const code = '/*\nmel: note("c4 ]")\n*/\nmel: note("c4 [e4")';
+    const error = friendlyEvalError(MINI, code);
+    expect(error.range?.from).toBe(code.indexOf("["));
+    expect(error.message).toContain("Line 4");
+    const name = "note(c4)\n// Try c4";
+    expect(friendlyEvalError("c4 is not defined", name).range?.from).toBe(name.indexOf("c4"));
+    const method = 'note("c4").gaim(1)\n/* .gaim(0) */';
+    expect(friendlyEvalError("gaim is not a function", method).range?.from).toBe(method.indexOf("gaim"));
   });
 });
 

@@ -127,6 +127,9 @@ describe("createAbSwitch", () => {
     ab.setLoop(null);
     await timers.runTo(t0 + 4 * pass);
     expect(mine.log).toHaveLength(3);
+    // Fractional bars that round to 0 clear the loop instead of creating a 0-bar loop.
+    ab.setLoop({ fromBar: 0, bars: 0.4 });
+    expect(ab.state.loop).toBeNull();
   });
 
   test("rate while playing restarts both from the bar they were at; pause keeps the bar", async () => {
@@ -153,5 +156,207 @@ describe("createAbSwitch", () => {
     expect(source.clock.ctxTimeOf(0.8)).toBeCloseTo(1.2, 9);
     ab.dispose();
     await expect(ab.play()).rejects.toThrow("disposed");
+  });
+
+  test("setRate halts before mutating source.setRate so a live rate shift cannot jump the playhead", async () => {
+    const { ctx, source, grid, mine } = setup({ skew: 0 });
+    const order: string[] = [];
+    // Mirror real StretchPlayer: calling setRate() while playing shifts the anchor +60 ms * oldRate ahead.
+    const origPause = source.pause.bind(source);
+    const origSetRate = source.setRate.bind(source);
+    const wrappedSource: typeof source = {
+      ...source,
+      get clock() {
+        return source.clock;
+      },
+      get state() {
+        return source.state;
+      },
+      pause() {
+        order.push("pause");
+        origPause();
+      },
+      setRate(r) {
+        order.push("setRate");
+        if (source.state.playing && source.clock.anchor) {
+          // Simulate StretchPlayer's +60 ms future segment anchor if setRate were called while still playing.
+          const jumped = source.clock.sourceTimeAt(ctx.currentTime + 0.06);
+          source.seek(jumped);
+        }
+        origSetRate(r);
+      },
+    };
+    const timers = new ManualTimers(ctx);
+    const ab = createAbSwitchWith({
+      ctx,
+      source: wrappedSource,
+      mine,
+      grid,
+      setTimeout: timers.setTimeout,
+      clearTimeout: timers.clearTimeout,
+    });
+    await ab.play({ fromBar: 0 });
+    ctx.currentTime = (source.clock.ctxTimeOf(0.8) as number) + 2.5 * 1.5;
+    ab.setRate(0.5);
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    expect(order).toEqual(["pause", "setRate"]);
+    expect(mine.log[1]?.fromBar).toBeCloseTo(1.5, 6);
+  });
+
+  test("setLoop while startBoth awaits mine.start() still starts source and plans the new loop", async () => {
+    const ctx = new FakeContext();
+    ctx.currentTime = 1;
+    const timers = new ManualTimers(ctx);
+    const source = fakeStretchPlayer({ durationS: 120, now: () => ctx.currentTime });
+    void source.load({ duration: 120 } as AudioBuffer);
+    const grid = { downbeatS: 0.8, barSec: 2.5 };
+    let releaseStart: (() => void) | null = null;
+    let gateStart = true;
+    const mineLog: { at: number; fromBar: number; rate: number }[] = [];
+    let started: { at: number; fromBar: number; rate: number } | null = null;
+    const mine: PatternSideLike = {
+      cps: () => 1 / 2.5,
+      async start(o) {
+        if (gateStart) {
+          await new Promise<void>((resolve) => {
+            releaseStart = resolve;
+          });
+        }
+        started = { at: o.at, fromBar: o.fromBar, rate: o.rate };
+        mineLog.push({ ...o });
+      },
+      stop() {
+        started = null;
+      },
+      setGain() {},
+      timeOfCycle(cycle) {
+        if (!started) return Number.NaN;
+        return started.at + (cycle - started.fromBar) / ((1 / 2.5) * started.rate);
+      },
+    };
+    const ab = createAbSwitchWith({
+      ctx,
+      source,
+      mine,
+      grid,
+      setTimeout: timers.setTimeout,
+      clearTimeout: timers.clearTimeout,
+    });
+
+    const playing = ab.play({ fromBar: 1 });
+    expect(releaseStart).not.toBeNull();
+    // Call setLoop while mine.start() is still pending (bar 1 is inside [1, 3)).
+    ab.setLoop({ fromBar: 1, bars: 2 });
+    gateStart = false;
+    (releaseStart as (() => void) | null)?.();
+    releaseStart = null;
+    await playing;
+
+    // Source MUST have started (not left silent for the pass) and loop pass fires at bar 3.
+    expect(source.state.playing).toBe(true);
+    expect(source.clock.ctxTimeOf(0.8 + 2.5)).toBeCloseTo(1.2, 9);
+    expect(mineLog).toHaveLength(1);
+
+    // Advance to the end of the 2-bar loop: planPass fires and restarts both sides at bar 1.
+    await timers.runTo(1.2 + 2 * 2.5 + 0.01);
+    expect(mineLog).toHaveLength(2);
+    expect(mineLog[1]?.fromBar).toBe(1);
+    expect(source.state.playing).toBe(true);
+  });
+
+  test("during the 350 ms pass lookahead the bar advances smoothly without snapping back", async () => {
+    const { ctx, timers, source, mine, ab } = setup({ skew: 0 });
+    ab.setLoop({ fromBar: 1, bars: 2 });
+    await ab.play({ fromBar: 1 });
+    const t0 = source.clock.ctxTimeOf(0.8 + 2.5) as number;
+    const pass = 2 * 2.5;
+    // Advance into the 350 ms lookahead window (after pass 2 is scheduled, before pass 2 starts).
+    await timers.runTo(t0 + pass - 0.2);
+    expect(mine.log).toHaveLength(2);
+    // Bar should still be advancing toward bar 3 (2.92), NOT snapped back to 1.
+    expect(ab.state.bar).toBeCloseTo(3 - 0.2 / 2.5, 6);
+    ctx.currentTime = t0 + pass - 0.05;
+    expect(ab.state.bar).toBeCloseTo(3 - 0.05 / 2.5, 6);
+    // Once the boundary arrives, it wraps cleanly to bar 1.
+    ctx.currentTime = t0 + pass + 0.05;
+    expect(ab.state.bar).toBeCloseTo(1 + 0.05 / 2.5, 6);
+  });
+
+  test("rejected startBoth in play, setRate, setLoop and planPass recovers playing=false cleanly", async () => {
+    const { timers, source, mine, ab } = setup({ skew: 0 });
+    let failStart = true;
+    const origStart = mine.start.bind(mine);
+    mine.start = async (o) => {
+      if (failStart) throw new Error("scheduler down");
+      return origStart(o);
+    };
+    await expect(ab.play({ fromBar: 0 })).rejects.toThrow("scheduler down");
+    expect(ab.state.playing).toBe(false);
+    expect(source.state.playing).toBe(false);
+
+    // Start succeeds, then setRate fails: recovers playing=false without unhandled rejection.
+    failStart = false;
+    await ab.play({ fromBar: 0 });
+    expect(ab.state.playing).toBe(true);
+    failStart = true;
+    ab.setRate(0.5);
+    for (let i = 0; i < 6; i++) await Promise.resolve();
+    expect(ab.state.playing).toBe(false);
+    expect(source.state.playing).toBe(false);
+
+    // Start succeeds with loop, then planPass fails: recovers playing=false without unhandled rejection.
+    failStart = false;
+    ab.setRate(1);
+    ab.setLoop({ fromBar: 0, bars: 1 });
+    await ab.play({ fromBar: 0 });
+    expect(ab.state.playing).toBe(true);
+    failStart = true;
+    await timers.runTo(1.2 + 2.5);
+    expect(ab.state.playing).toBe(false);
+    expect(source.state.playing).toBe(false);
+  });
+
+  test("pause or dispose while mine.start() or source.play() is in flight stops the orphaned side immediately", async () => {
+    // 1. Pause while mine.start() is pending: mine.stop() is called after mine.start() settles, source never starts.
+    const { source, mine, ab } = setup({ skew: 0 });
+    const mineGate = Promise.withResolvers<void>();
+    const origStart = mine.start.bind(mine);
+    mine.start = async (o) => {
+      await mineGate.promise;
+      return origStart(o);
+    };
+    const p1 = ab.play({ fromBar: 0 });
+    ab.pause();
+    const stopsAfterPause = mine.stopped;
+    mineGate.resolve();
+    await p1;
+    expect(mine.stopped).toBe(stopsAfterPause + 1);
+    expect(source.state.playing).toBe(false);
+
+    // 2. Dispose while source.play() is pending: both source.pause() and mine.stop() run after source.play() settles.
+    const rig2 = setup({ skew: 0 });
+    const sourceGate = Promise.withResolvers<void>();
+    const origPlay = rig2.source.play.bind(rig2.source);
+    let sourcePauses = 0;
+    const origPause = rig2.source.pause.bind(rig2.source);
+    rig2.source.pause = () => {
+      sourcePauses++;
+      origPause();
+    };
+    rig2.source.play = async (o) => {
+      await sourceGate.promise;
+      return origPlay(o);
+    };
+    const p2 = rig2.ab.play({ fromBar: 0 });
+    await Promise.resolve();
+    await Promise.resolve();
+    rig2.ab.dispose();
+    const mineStopsAfterDispose = rig2.mine.stopped;
+    const pausesAfterDispose = sourcePauses;
+    sourceGate.resolve();
+    await p2;
+    expect(sourcePauses).toBe(pausesAfterDispose + 1);
+    expect(rig2.mine.stopped).toBe(mineStopsAfterDispose + 1);
+    expect(rig2.source.state.playing).toBe(false);
   });
 });

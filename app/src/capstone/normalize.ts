@@ -28,7 +28,10 @@ export interface DecodedTake {
  * The take at the album's loudness, as a 16-bit WAV. A take that cannot be measured (silence, or under the −70 LUFS
  * gate) is left at gain 1. One or two channels; anything else throws (`normalizeRecording` then keeps the take).
  */
-export function normalizedTake(buf: DecodedTake): {
+export function normalizedTake(
+  buf: DecodedTake,
+  skipFrames = 0,
+): {
   wav: ArrayBuffer;
   gainDb: number;
   lufsAfter: number;
@@ -36,7 +39,9 @@ export function normalizedTake(buf: DecodedTake): {
 } {
   if (buf.numberOfChannels !== 1 && buf.numberOfChannels !== 2)
     throw new RangeError(`a take has one or two channels, not ${buf.numberOfChannels}`);
-  const channels = Array.from({ length: buf.numberOfChannels }, (_, c) => buf.getChannelData(c));
+  const channels = Array.from({ length: buf.numberOfChannels }, (_, c) =>
+    buf.getChannelData(c).subarray(skipFrames),
+  );
   const r = normalizeGain(channels, buf.sampleRate, ALBUM_TARGET_LUFS, ALBUM_MAX_PEAK_DB);
   const wav = encodeWav(applyGain(channels, r.gain), buf.sampleRate);
   return { wav, gainDb: r.gainDb, lufsAfter: r.lufsAfter, peakDbAfter: r.peakDbAfter };
@@ -50,14 +55,18 @@ export function normalizedTake(buf: DecodedTake): {
 export async function normalizeRecording(
   rec: Recording,
   ctx: Pick<BaseAudioContext, "decodeAudioData">,
+  leadInS = 0,
 ): Promise<Recording> {
   try {
     const buf = await ctx.decodeAudioData(await rec.blob.arrayBuffer());
-    const { wav } = normalizedTake(buf);
+    // Align the file to the scheduler's first bar, including any rests the musician wrote there.
+    const skip = Math.max(0, Math.round(leadInS * buf.sampleRate));
+    if (!Number.isFinite(skip) || skip >= buf.length) return rec;
+    const { wav } = normalizedTake(buf, skip);
     return {
       blob: new Blob([wav], { type: "audio/wav" }),
       mime: "audio/wav",
-      durationS: buf.length / buf.sampleRate,
+      durationS: (buf.length - skip) / buf.sampleRate,
     };
   } catch {
     return rec;

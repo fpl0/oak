@@ -729,18 +729,33 @@ describe("the binding rubrics of contracts §6.6 for C6, C7 and CF-A are express
       mode: "mixolydian",
       anyOf: ["mixolydian", "dorian"],
       requireCharacteristic: true,
+      requireHome: true,
     }),
     r("bars", { rule: "bars", min: 16 }),
   ];
   const C7 = [
-    r("secondary", { rule: "contains-rn", rn: [], kind: ["secondary-dominant"], min: 1, mustResolve: true }),
-    r("mixture", { rule: "contains-rn", rn: ["bVI", "bVII", "I"], min: 1, inOrder: true }),
-    r("lift", { rule: "key-change", at: "last", semitones: [1, 2], minBarsAfter: 8, sameMelody: true }),
+    r("secondary", {
+      rule: "contains-rn",
+      track: "@chords",
+      rn: [],
+      kind: ["secondary-dominant"],
+      min: 1,
+      mustResolve: true,
+    }),
+    r("mixture", { rule: "contains-rn", track: "@chords", rn: ["bVI", "bVII", "I"], min: 1, inOrder: true }),
+    r("lift", {
+      rule: "key-change",
+      at: "last",
+      semitones: [1, 2],
+      minBarsAfter: 8,
+      sameMelody: true,
+      returnOf: "chorus",
+    }),
     r("bars", { rule: "bars", min: 32 }),
   ];
   const CFA = [
     r("devices", { rule: "device-count", devices: [...CORE_DEVICES], min: 4 }),
-    r("bridge", { rule: "form", pattern: "*", contains: ["bridge"] }),
+    r("bridge", { rule: "form", pattern: "*", contains: ["bridge", "verse", "chorus"] }),
     r("duration", { rule: "duration-sec", min: 120 }),
   ];
   test.each([

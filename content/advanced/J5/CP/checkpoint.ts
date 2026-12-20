@@ -45,8 +45,8 @@ const plain = (starter: string) => starter.replace(/[⟪⟫]/g, "");
 const B_FLAT: KeySpec = { tonic: "Bb", mode: "major" };
 const SWING = ".swingBy(1/3, 4)";
 /** J1.L01's swing pocket: the ride pattern and the hi-hat on 2 and 4, on the jazz kit. */
-const RIDE = `drums: s("rd [rd rd] rd [rd rd]")${SWING}.bank("jazzkit")`;
-const HATS = 'hats: s("~ hh ~ hh").bank("jazzkit")';
+const RIDE = `drums: s("rd [rd rd] rd [rd rd]")${SWING}.bank("jazzkit").gain(.55)`;
+const HATS = 'hats: s("~ hh ~ hh").bank("jazzkit").gain(.5)';
 
 // --- rhythm-changes-from-numerals ---------------------------------------------------------------------------
 
@@ -56,7 +56,7 @@ const HATS = 'hats: s("~ hh ~ hh").bank("jazzkit")';
 /** Rhythm changes' A section in B♭, bars 1–6 (theory `schema.rhythm-a`): I vi ii V twice, I I7 IV iv. */
 const A_HEAD = "[Bb^7 Gm7] [Cm7 F7] [Bb^7 Gm7] [Cm7 F7] [Bb^7 Bb7] [Eb^7 Ebm7]";
 const formLines = [
-  'chords: arrange([8, chord(changesA).voicing()], [8, chord(changesB).voicing()]).struct("x ~ x x").s("rhodes")',
+  'chords: arrange([8, chord(changesA).anchor("e5").voicing()], [8, chord(changesB).anchor("e5").voicing()]).struct("x ~ x x").s("rhodes")',
   'bass: arrange([8, chord(changesA).rootNotes(2)], [8, chord(changesB).rootNotes(2)]).struct("x x x x").s("upright")',
 ];
 const form = (end: string, bridge: string) =>
@@ -71,7 +71,7 @@ const form = (end: string, bridge: string) =>
   );
 const FORM_STARTER = at(
   BPM,
-  `const changesA = "<${A_HEAD} ⟪Bb^7 F7 Bb^7⟫>"`,
+  `const changesA = "<${A_HEAD} ⟪[Bb^7 F7] Bb^7⟫>"`,
   'const changesB = "<⟪Bb^7⟫>"',
   "",
   RIDE,
@@ -94,21 +94,21 @@ const walkPiece = (bassLine: string) =>
     "",
     RIDE,
     HATS,
-    'chords: chord(changes).dict("lefthand").voicing().struct("~ x ~ [~ x]").swingBy(1/3, 4).s("piano")',
+    'chords: chord(changes).dict("lefthand").voicing().struct("~ x [~ x] ~").swingBy(1/3, 4).s("piano")',
     bassLine,
   );
 const walk = (notes: string, tail = "") => `bass: note("<${notes}>")${tail}.s("upright")`;
 const WALK_STARTER = walkPiece('bass: note("<⟪bb1 b1 f1 d2⟫>").s("upright")');
 /**
- * Root, 3rd, 5th, then a step into the next bar: B♭ D F A | B D F G♭ | F A C E♭ | D A F♯ C, back to B♭. Every beat 4
- * is a whole or a half step from the next bar's first note; every beat 3 is a chord tone.
+ * Root, 3rd, 5th, then a step into the next bar: B♭ D F C | B D F E | F A E♭ C♯ | D C A C, back to B♭. Every beat 4
+ * is a whole or a half step from the next bar's first note; every beat 3 is a chord tone, all kept below C3.
  */
-const WALK = "[bb1 d2 f2 a1] [b1 d2 f2 gb2] [f2 a2 c3 eb3] [d3 a2 f#2 c2]";
+const WALK = "[bb1 d2 f2 c2] [b1 d2 f2 e2] [f2 a2 eb2 c#2] [d2 c2 a1 c2]";
 const WALK_SOLUTION = walkPiece(walk(WALK));
 const WALK_RULE: RubricRule = {
   id: "walks",
   label:
-    "In every bar: a bass note on every beat, the root on beat 1, a chord tone on beat 3, and beat 4 a step or less from the next bar's first note",
+    "In every bar: a bass note on every beat, the root on beat 1, a chord tone on beat 3, and beat 4 a step or a half step from the next bar's first note",
   required: true,
   skills: ["B05", "J11"],
   rule: "custom",
@@ -133,20 +133,20 @@ const DEVICES = ["tritone sub", "secondary ii–V", "backdoor", "diminished pass
  * E♭ of bar 7 is the 7th of F7 and the 3rd of B7 (D♯).
  */
 const LAST_A_TUNE =
-  "[d5@3 f5] [eb5@2 c5 a4] [bb4@2 d5 ~] [c5 ~ eb5 ~] [d5 ~ ab4 ~] [g4 ~ gb4 ~] [d5 ~ eb5 ~] d5";
+  "[d5@3 f5] [eb5@2 c5 a4] [c5@2 d5 ~] [c5 ~ eb5 ~] [d5 ~ ab4 ~] [g4 ~ gb4 ~] [d5 ~ eb5 ~] d5";
 const tune = (pattern = LAST_A_TUNE) => `mel: note("<${pattern}>")${SWING}.s("mutetpt")`;
 /** The bass by hand, a root on each half bar (B♭ G | C F …), so only the chords line names the harmony. */
-const LAST_A_BASS =
-  'bass: note("<[bb1 g1] [c2 f1] [bb1 g1] [c2 f1] [bb1 bb1] [eb2 eb2] [bb1 f1] bb1>").s("upright")';
-const lastA = (changes: string, mel = tune(), tail = "") =>
+const LAST_A_BASS_NOTES = "[bb1 g1] [c2 f1] [bb1 g1] [c2 f1] [bb1 bb1] [eb2 eb2] [bb1 f1] bb1";
+const LAST_A_BASS = `bass: note("<${LAST_A_BASS_NOTES}>").s("upright")`;
+const lastA = (changes: string, mel = tune(), tail = ".gain(.6)", bass = LAST_A_BASS) =>
   at(
     BPM,
     `const changes = "<${changes}>"`,
     "",
     RIDE,
     HATS,
-    `chords: chord(changes).dict("lefthand").anchor("bb4").voicing().struct("x ~ x x").s("rhodes")${tail}`,
-    LAST_A_BASS,
+    `chords: chord(changes).dict("guidetones").anchor("e4").mode("below").voicing().struct("x ~ x x").s("rhodes")${tail}`,
+    bass,
     mel,
   );
 const LAST_A_PLAIN = `${A_HEAD} [Bb^7 F7] Bb^7`;
@@ -156,13 +156,16 @@ const REHARM_STARTER = at(
   "",
   RIDE,
   HATS,
-  `chords: chord(changes).dict("lefthand").anchor("bb4").voicing().struct("x ~ x x").s("rhodes")`,
-  LAST_A_BASS,
+  `chords: chord(changes).dict("guidetones").anchor("e4").mode("below").voicing().struct("x ~ x x").s("rhodes").gain(.6)`,
+  `bass: note("<⟪${LAST_A_BASS_NOTES}⟫>").s("upright")`,
   tune(),
 );
 /** Bar 1 aims a ii–V at bar 2's C–7; bar 7's F7 becomes its tritone substitute, B7, sliding into B♭. */
 const REHARM_SOLUTION = lastA(
   "[Bb^7 [Dm7 G7]] [Cm7 F7] [Bb^7 Gm7] [Cm7 F7] [Bb^7 Bb7] [Eb^7 Ebm7] [Bb^7 B7] Bb^7",
+  tune(),
+  ".gain(.6)",
+  'bass: note("<[bb1 [d2 g1]] [c2 f1] [bb1 g1] [c2 f1] [bb1 bb1] [eb2 eb2] [bb1 b1] bb1>").s("upright")',
 );
 /**
  * Two different devices: a tritone substitute, and one of the other three. `reharmonize` with `devices` would read
@@ -195,30 +198,31 @@ const DEVICE_RULES: RubricRule[] = [
 // --- the Make -----------------------------------------------------------------------------------------------
 
 /** The A section's comping and a bass by hand (B♭ G | C F …), the Rhodes in the left hand's voicings. */
-const aSection = (changes: string, ...more: string[]) =>
+const aSection = (changes: string, bass = LAST_A_BASS, ...more: string[]) =>
   at(
     BPM,
     `const changes = "<${changes}>"`,
     "",
-    `chords: chord(changes).dict("lefthand").voicing().struct("x ~ x x").s("rhodes")`,
-    LAST_A_BASS,
+    `chords: chord(changes).dict("lefthand").anchor("f4").mode("below").voicing().struct("x ~ x x").s("rhodes")`,
+    bass,
     ...more,
   );
 const MAKE_STARTER = aSection(LAST_A_PLAIN);
 const MAKE_MINIMAL = aSection(
   "[Bb^7 Gm7] [Cm7 F7] [Bb^7 Gm7] [Cm7 F7] [Bb^7 Bb7] [Eb^7 Ebm7] [Bb^7 B7] Bb^7",
+  'bass: note("<[bb1 g1] [c2 f1] [bb1 g1] [c2 f1] [bb1 bb1] [eb2 eb2] [bb1 b1] bb1>").s("upright")',
 );
 /**
  * Beyond the brief: a walk of quarter notes, the backdoor (E♭–7 A♭7) in bar 6 going home to B♭, the tritone sub in
- * bar 4 and the head on the vibes.
+ * bar 4 and the head on the muted trumpet.
  */
 const MAKE_RICH = at(
   BPM,
   'const changes = "<[Bb^7 Gm7] [Cm7 F7] [Bb^7 Gm7] [Cm7 B7] [Bb^7 Bb7] [Ebm7 Ab7] [Bb^7 F7] Bb^7>"',
   "",
-  `chords: chord(changes).dict("lefthand").voicing().struct("x ~ x x").s("rhodes")`,
-  'bass: note("<[bb1 d2 g1 a1] [c2 eb2 f1 a1] [bb1 d2 g1 a1] [c2 g1 b1 a1] [bb1 d2 ab1 a1] [eb2 gb2 ab1 a1] [bb1 d2 f1 a1] [bb1 f1 d2 a1]>").s("upright")',
-  tune(),
+  `chords: chord(changes).dict("guidetones").anchor("e4").mode("below").voicing().struct("x ~ x x").s("rhodes")`,
+  'bass: note("<[bb1 d2 g1 a1] [c2 eb2 f1 a1] [bb1 d2 g1 a1] [c2 g1 b1 a1] [bb1 d2 bb1 d2] [eb2 gb2 ab1 a1] [bb1 d2 f1 a1] [bb1 f1 d2 a1]>").s("upright")',
+  tune(LAST_A_TUNE.replace("[g4 ~ gb4 ~]", "[gb4 ~ c5 ~]")),
 );
 const ONE_DEVICE: RubricRule = {
   id: "one-device",
@@ -229,6 +233,16 @@ const ONE_DEVICE: RubricRule = {
   rule: "device-count",
   devices: [...DEVICES],
   min: 1,
+};
+const BASS_FOLLOWS: RubricRule = {
+  id: "bass-follows",
+  label: "At every chord change the bass plays the new chord's root",
+  required: false,
+  skills: ["J14"],
+  rule: "bass-line",
+  track: "bass",
+  harmony: "chords",
+  roots: { on: "change", minRatio: 1 },
 };
 
 export const checkpoint: CheckpointDef = defineCheckpoint({
@@ -246,14 +260,14 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
       role: "checkpoint",
       key: B_FLAT,
       prompt:
-        "Rhythm changes in B♭, sixteen bars: the A section, then the bridge. First, write the bridge by name from its numerals, V7/vi V7/ii V7/V V7, two bars each. Second, rewrite bars 7–8 of the A section as the turnaround back to the top: I vi in bar 7, ii V in bar 8.",
+        "Rhythm changes in B♭, sixteen bars: the A section, then the bridge. First, write the bridge by name from its numerals, V7/vi V7/ii V7/V V7, two bars each. Second, rewrite bars 7–8 of the A section as the turnaround back to the top: Imaj7 vi7 in bar 7, ii7 V7 in bar 8.",
       skills: [
         { skill: "J12", w: 0.6 },
         { skill: "J10", w: 0.4 },
       ],
       hints: null,
       code: { starter: FORM_STARTER },
-      reference: { solutions: [FORM_SOLUTION], bars: 16 },
+      reference: { solutions: [FORM_SOLUTION, form("[Bb6 Gm7] [Cm7 F7]", BRIDGE)], bars: 16 },
       matcher: { m: "pcset", perOnset: true, bass: true, tracks: ["chords"], durations: true },
       constraints: [{ c: "edit-only-regions", feedback: "code.edit-outside" }],
       target: { audible: true, showRoll: false, revealRollAfter: 1 },
@@ -278,6 +292,11 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
         {
           name: "the turnaround's halves written apart",
           response: { code: form("[Bb^7 Gm7] [Cm7 F7]", "D7 D7 G7 G7 C7!2 F7!2") },
+          expect: "pass",
+        },
+        {
+          name: "Bb6 on beat 1 of the turnaround",
+          response: { code: form("[Bb6 Gm7] [Cm7 F7]", BRIDGE) },
           expect: "pass",
         },
         {
@@ -306,7 +325,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
         },
         {
           name: "the A section left to end plainly",
-          response: { code: form("Bb^7 F7 Bb^7", BRIDGE) },
+          response: { code: form("[Bb^7 F7] Bb^7", BRIDGE) },
           expect: "fail",
           feedback: ["harmony.pcset"],
         },
@@ -319,7 +338,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
       role: "checkpoint",
       key: { tonic: "F", mode: "major" },
       prompt:
-        "Bars 5–8 of a jazz blues in F: B♭7, B°7, F7, D7. Rewrite the bass, now one note a bar, as a walk. Every bar: a note on every beat, the chord's root on beat 1, a note of the chord on beat 3, and beat 4 a step or a half step from the next bar's first note.",
+        "Bars 5–8 of a jazz blues in F: B♭7, B°7, F7, D7 (looping back to B♭7 after D7). Turn the whole-note bass into a walk: a note on every beat, the root on beat 1, a chord tone on beat 3, and beat 4 a step or half step from the next bar's first note.",
       skills: [
         { skill: "B05", w: 0.7 },
         { skill: "J11", w: 0.3 },
@@ -343,8 +362,8 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
           expect: "pass",
         },
         {
-          name: "an octave higher, chromatic into bars 6 and 8",
-          response: { code: walkPiece(walk("[bb2 d3 f3 c3] [b2 ab2 f2 e2] [f2 a2 c3 c#3] [d3 f#3 a2 a2]")) },
+          name: "different chord tones and chromatic approaches below C3",
+          response: { code: walkPiece(walk("[bb1 f2 ab2 c2] [b1 ab2 f2 e2] [f2 a2 c2 c#2] [d2 f#2 a2 b1]")) },
           expect: "pass",
         },
         {
@@ -397,7 +416,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
       role: "checkpoint",
       key: B_FLAT,
       prompt:
-        "Reharmonize the last A of rhythm changes in B♭ in `changes`, under the muted trumpet tune. Use two different devices: a tritone substitute, and one of a ii–V aimed at a chord, the backdoor or a passing diminished chord. Put each where the tune's long notes agree with it. Do not change the tune.",
+        "Reharmonize the last A of rhythm changes in B♭ in `changes`, under the muted trumpet. Use two different devices: a tritone substitute, plus a secondary ii–V, backdoor or passing diminished chord. Update the matching bass note(s) in `bass:` whenever you change a chord. Place each where the tune's long notes fit, without changing the tune.",
       skills: [
         { skill: "J13", w: 0.5 },
         { skill: "J14", w: 0.5 },
@@ -409,7 +428,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
         m: "all",
         of: [
           { m: "events", pitch: "absolute", rhythm: "onsets+durations", durations: true, tracks: ["mel"] },
-          { m: "rubric", rules: DEVICE_RULES },
+          { m: "rubric", rules: [...DEVICE_RULES, { ...BASS_FOLLOWS, required: true }] },
         ],
       },
       target: { audible: true, showRoll: false, revealRollAfter: 1 },
@@ -424,24 +443,47 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
         {
           name: "the ii–V in bar 3, the substitute in bar 4",
           response: {
-            code: lastA("[Bb^7 Gm7] [Cm7 F7] [Bb^7 [Dm7 G7]] [Cm7 B7] [Bb^7 Bb7] [Eb^7 Ebm7] [Bb^7 F7] Bb^7"),
+            code: lastA(
+              "[Bb^7 Gm7] [Cm7 F7] [Bb^7 [Dm7 G7]] [Cm7 B7] [Bb^7 Bb7] [Eb^7 Ebm7] [Bb^7 F7] Bb^7",
+              tune(),
+              ".gain(.6)",
+              'bass: note("<[bb1 g1] [c2 f1] [bb1 [d2 g1]] [c2 b1] [bb1 bb1] [eb2 eb2] [bb1 f1] bb1>").s("upright")',
+            ),
           },
           expect: "pass",
         },
         {
           name: "three places, two kinds",
           response: {
-            code: lastA("[Bb^7 [Dm7 G7]] [Cm7 F7] [Bb^7 Gm7] [Cm7 B7] [Bb^7 Bb7] [Eb^7 Ebm7] [Bb^7 B7] Bb^7"),
+            code: lastA(
+              "[Bb^7 [Dm7 G7]] [Cm7 F7] [Bb^7 Gm7] [Cm7 B7] [Bb^7 Bb7] [Eb^7 Ebm7] [Bb^7 B7] Bb^7",
+              tune(),
+              ".gain(.6)",
+              'bass: note("<[bb1 [d2 g1]] [c2 f1] [bb1 g1] [c2 b1] [bb1 bb1] [eb2 eb2] [bb1 b1] bb1>").s("upright")',
+            ),
           },
           expect: "pass",
         },
         {
-          name: "on the piano, the ii–V in bar 3",
+          name: "the ii–V in bar 3, the substitute in bar 7",
           response: {
             code: lastA(
               "[Bb^7 Gm7] [Cm7 F7] [Bb^7 [Dm7 G7]] [Cm7 F7] [Bb^7 Bb7] [Eb^7 Ebm7] [Bb^7 B7] Bb^7",
               tune(),
-              '.s("piano")',
+              ".gain(.6)",
+              'bass: note("<[bb1 g1] [c2 f1] [bb1 [d2 g1]] [c2 f1] [bb1 bb1] [eb2 eb2] [bb1 b1] bb1>").s("upright")',
+            ),
+          },
+          expect: "pass",
+        },
+        {
+          name: "ascending passing diminished in bar 1 and tritone substitute in bar 7",
+          response: {
+            code: lastA(
+              "[Bb^7 Bo7] [Cm7 F7] [Bb^7 Gm7] [Cm7 F7] [Bb^7 Bb7] [Eb^7 Ebm7] [Bb^7 B7] Bb^7",
+              tune(),
+              ".gain(.6)",
+              'bass: note("<[bb1 b1] [c2 f1] [bb1 g1] [c2 f1] [bb1 bb1] [eb2 eb2] [bb1 b1] bb1>").s("upright")',
             ),
           },
           expect: "pass",
@@ -461,11 +503,26 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
           feedback: ["rubric.unmet"],
         },
         {
+          name: "two devices, the bass left untouched on the old roots",
+          response: {
+            code: lastA(
+              "[Bb^7 [Dm7 G7]] [Cm7 F7] [Bb^7 Gm7] [Cm7 F7] [Bb^7 Bb7] [Eb^7 Ebm7] [Bb^7 B7] Bb^7",
+              tune(),
+              ".gain(.6)",
+              LAST_A_BASS,
+            ),
+          },
+          expect: "fail",
+          feedback: ["rubric.unmet"],
+        },
+        {
           name: "two devices, the tune bent to fit them",
           response: {
             code: lastA(
               "[Bb^7 [Dm7 G7]] [Cm7 F7] [Bb^7 Gm7] [Cm7 F7] [Bb^7 Bb7] [Eb^7 Ebm7] [Bb^7 B7] Bb^7",
               tune(LAST_A_TUNE.replace("[d5 ~ eb5 ~] d5", "[d5 ~ f#5 ~] d5")),
+              ".gain(.6)",
+              'bass: note("<[bb1 [d2 g1]] [c2 f1] [bb1 g1] [c2 f1] [bb1 bb1] [eb2 eb2] [bb1 b1] bb1>").s("upright")',
             ),
           },
           expect: "fail",
@@ -492,7 +549,11 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
     families: {
       J03: ["fam.jzz.chord-scale"],
       J09: ["fam.jzz.voicing"],
+      J10: ["fam.jzz.ii-v"],
+      J11: ["fam.frm.blues"],
+      J12: ["fam.frm.blues"],
       J13: ["fam.jzz.subs"],
+      B05: ["fam.har.bass"],
     },
   },
   make: {
@@ -502,16 +563,26 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
     role: "checkpoint",
     title: "Room for a device",
     prompt:
-      "Play the A section of rhythm changes in B♭ over the band's drums, eight bars. Required: put at least one device in `changes` where you hear room for it: a tritone substitute, a ii–V aimed at a chord, the backdoor or a passing diminished chord. Also on the checklist: a walking bass, and a tune on top.",
+      "Play the A section of rhythm changes in B♭ over the band's drums, eight bars. Required: add a tritone substitute, secondary ii–V, backdoor or passing diminished chord in `changes`. Update the matching bass note(s) in `bass:` whenever you change a chord. Optional: a walking bass, and a tune on top.",
     skills: [{ skill: "J14", w: 1 }],
     hints: null,
     key: B_FLAT,
     bpm: BPM,
     code: { starter: MAKE_STARTER },
-    bars: [8, 16],
+    bars: [8, 8],
     saveAs: "sketch",
     rubric: [
-      ONE_DEVICE,
+      {
+        id: "one-device",
+        label:
+          "Your changes hold at least one device (tritone substitute, secondary ii–V, backdoor or passing diminished) and the bass plays every new chord's root",
+        required: true,
+        skills: ["J14"],
+        rule: "matches",
+        reference: { solutions: [MAKE_MINIMAL], bars: 8 },
+        matcher: { m: "rubric", rules: [ONE_DEVICE, { ...BASS_FOLLOWS, required: true }] },
+        min: 1,
+      },
       {
         id: "walks",
         label:
@@ -532,7 +603,6 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
         roles: ["chords", "bass", "melody"],
       },
     ],
-    feedbackText: { "rubric.unmet": "{label}: not yet." },
     tests: [
       {
         name: "the starter: the A section as written",
@@ -551,6 +621,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
         response: {
           code: aSection(
             "[Bb^7 [Dm7 G7]] [Cm7 F7] [Bb^7 Gm7] [Cm7 F7] [Bb^7 Bb7] [Eb^7 Ebm7] [Bb^7 F7] Bb^7",
+            'bass: note("<[bb1 [d2 g1]] [c2 f1] [bb1 g1] [c2 f1] [bb1 bb1] [eb2 eb2] [bb1 f1] bb1>").s("upright")',
           ),
         },
         expect: "pass",
@@ -558,9 +629,20 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
       {
         name: "a passing diminished chord climbing from B♭ to C–7",
         response: {
-          code: aSection("[Bb^7 Bo7] [Cm7 F7] [Bb^7 Gm7] [Cm7 F7] [Bb^7 Bb7] [Eb^7 Ebm7] [Bb^7 F7] Bb^7"),
+          code: aSection(
+            "[Bb^7 Bo7] [Cm7 F7] [Bb^7 Gm7] [Cm7 F7] [Bb^7 Bb7] [Eb^7 Ebm7] [Bb^7 F7] Bb^7",
+            'bass: note("<[bb1 b1] [c2 f1] [bb1 g1] [c2 f1] [bb1 bb1] [eb2 eb2] [bb1 f1] bb1>").s("upright")',
+          ),
         },
         expect: "pass",
+      },
+      {
+        name: "one device, the bass left untouched on the old roots",
+        response: {
+          code: aSection("[Bb^7 Gm7] [Cm7 F7] [Bb^7 Gm7] [Cm7 F7] [Bb^7 Bb7] [Eb^7 Ebm7] [Bb^7 B7] Bb^7"),
+        },
+        expect: "fail",
+        feedback: ["rubric.unmet"],
       },
       {
         name: "the right substitute on a muted chords line",

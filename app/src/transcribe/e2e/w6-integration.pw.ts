@@ -95,9 +95,19 @@ test("ladder L8: a standard opens at its changes stage; a wrong chart names a ba
   await expect(stages.nth(1)).toHaveAttribute("data-status", "passed");
   await expect(stages.nth(2)).toHaveAttribute("data-status", "open");
   await expect(page.getByTestId("check")).toHaveText(/Check section 1/);
-  // The draft has (or gets) a line per section.
-  if (await page.getByTestId("write-skeleton").isVisible()) await page.getByTestId("write-skeleton").click();
-  await expect(page.locator(".cm-content").first()).toContainText("chords: arrange(");
+  // The real bass stayed in the last checked version. Starting over is a separate, confirmed action.
+  const previous = await editorText(page);
+  expect(previous).toMatch(/bass: n\("<.*>"\)\.scale\(/);
+  page.once("dialog", (d) => d.dismiss());
+  await page.getByTestId("write-skeleton").click();
+  expect(await editorText(page)).toBe(previous);
+  await keepBass(page, previous);
+
+  // A chart edit changes only the new chord line.
+  await page.getByTestId("changes-chart").locator('[data-bar="0"]').click();
+  await page.keyboard.press("1");
+  await expect.poll(() => editorText(page)).toMatch(/const chords\w+ = chord\("<[^~]+ ~/);
+  expect((await editorText(page)).startsWith(previous)).toBe(true);
 
   // The chart as the source plays it, for section 1's const.
   const project = await api<Detail>(page, "GET", `/transcriptions/${id}`);
@@ -132,6 +142,7 @@ test("ladder L8: a standard opens at its changes stage; a wrong chart names a ba
   await checkIt(page);
   await expect(page.getByTestId("verdict")).toContainText(/Changes, section 1.*that's it/);
   await expect(page.getByTestId("phrase-progress")).toContainText("1 of");
+  await verifySavedBass(page, id, previous);
 });
 
 test("ladder L8: another standard starts at its form map; a wrong map says what to listen for, the right one writes the draft", async ({
@@ -205,3 +216,52 @@ test("CF-T open: the transcription slots are CF-T's; Transcribe says so, links t
   await page.getByTestId("cft-line").getByRole("link", { name: "Open it" }).click();
   await expect(page).toHaveURL(/\/capstone\/CF-T/);
 });
+
+async function keepBass(page: Page, previous: string) {
+  const keep = page.getByRole("button", { name: "Keep bass and add parts" });
+  await expect(page.getByTestId("standard-panel")).toContainText("Keep your bass exactly as written");
+  await keep.click();
+  const cm = page.locator(".cm-content").first();
+  await expect(cm).toContainText("chords: arrange(");
+  await expect(keep).toHaveCount(0);
+  const expanded = await editorText(page);
+  expect(expanded.startsWith(previous)).toBe(true);
+  expect(expanded).toContain("mel: arrange(");
+  expect(expanded.match(/^bass:/gm)).toHaveLength(1);
+  await cm.focus();
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect.poll(() => editorText(page)).toBe(previous);
+  await expect(keep).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+Shift+z");
+  await expect.poll(() => editorText(page)).toBe(expanded);
+  await expect(keep).toHaveCount(0);
+}
+
+async function verifySavedBass(page: Page, id: string, previous: string) {
+  const saved = await api<{ versions: { code: string }[] }>(page, "GET", `/transcriptions/${id}`);
+  const checked = saved.body.versions.at(-1)?.code;
+  expect(checked?.startsWith(previous)).toBe(true);
+  expect(checked).toContain("chords: arrange(");
+  await page.reload();
+  await expect.poll(() => editorText(page)).toBe(checked);
+  await expect(page.getByTestId("changes-chart")).toBeVisible();
+  await expect(page.getByTestId("write-skeleton")).toHaveCount(0);
+
+  // The second A ends differently. Separate its new lines without rewriting the continuous bass.
+  const cm = page.locator(".cm-content").first();
+  const split = page.getByTestId("split-section");
+  await expect(page.getByTestId("check")).toHaveText(/Check section 2 \(A\)/);
+  await split.click();
+  await expect(cm).toContainText("const chordsA2 =");
+  await expect(page.getByTestId("check")).toHaveText(/Check section 2 \(A2\)/);
+  const independent = await editorText(page);
+  expect(independent.startsWith(previous)).toBe(true);
+  expect(independent).not.toContain("bassA2");
+  await cm.focus();
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect.poll(() => editorText(page)).toBe(checked);
+  await expect(split).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+Shift+z");
+  await expect.poll(() => editorText(page)).toBe(independent);
+  await expect(page.getByTestId("chart-title")).toContainText("Section 2 (A2)");
+}

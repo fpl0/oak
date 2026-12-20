@@ -16,7 +16,8 @@ const BPM = 96;
 const TEMPO = `setcpm(${BPM}/4)\n\n`;
 const code = (...lines: string[]) => `${TEMPO}${lines.join("\n")}`;
 /** One triad on each root of `roots` (n values, one a bar), on the pad. */
-const triads = (roots: string) => `chords: n("[0,2,4]").add(n("${roots}")).scale("C3:major").s("pad")`;
+const triads = (roots: string) =>
+  `chords: n("[0,2,4]").add(n("${roots}")).scale("C3:major").s("pad").gain(.5)`;
 /** A tune in degrees of C. */
 const mel = (pattern: string, scale = "C4:major") => `mel: n("${pattern}").scale("${scale}").s("piano")`;
 /** A bass on the roots, one a bar. */
@@ -35,14 +36,17 @@ const AXIS = "<0 4 5 3>";
 const FROM_VI = "<5 3 0 4>";
 /** The U05.L01 tune: chord notes on every note it plays over I V vi IV. */
 const TUNE = "<[4 ~ 2 4] [6 ~ 4 ~] [5 ~ 7 5] [5 ~ 3 ~]>";
-const HOOK = code('pad: chord("<C G Am F>").voicing().s("pad")', mel(TUNE));
+const HOOK = code(
+  'pad: chord("<C G Am F>").dict("triads").anchor("d4").mode("below").voicing().s("pad").gain(.5)',
+  mel(TUNE),
+);
 /** S2: the same four stacks, started on degree 6. */
 const ROTATED = code(triads(FROM_VI));
 /** S3: the loop, then the loop started on vi, four bars each. */
 const BOTH = code(triads("<0 4 5 3 5 3 0 4>"));
 
 /** S5: the four-chord loop; the learner starts it on vi. */
-const MODIFY_STARTER = code(`chords: n("[0,2,4]").add(n("<⟪0 4 5 3⟫>")).scale("C3:major").s("pad")`);
+const MODIFY_STARTER = code(triads("<⟪0 4 5 3⟫>"));
 
 /**
  * S6: a phrase opens on I and IV (C, F) under a tune; then two endings, each V and one more chord, with the
@@ -68,7 +72,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "U06.L06",
-  version: 4,
+  version: 6,
   title: "The Four-Chord Schema",
   objective:
     "I can hear the four-chord loop I V vi IV in a song, start it on any of its chords, and hear V swerve to vi instead of going home.",
@@ -96,8 +100,7 @@ export default defineLesson({
         id: "that-loop",
         version: 1,
         role: "practice",
-        prompt:
-          "I V vi IV on a warm pad, with a tune and the band. Listen for the darkest chord in the loop, and the bar it falls in.",
+        prompt: "Count the four bars as the band plays. One chord is minor. Which bar is it in?",
         skills: [{ skill: "H04", w: 1 }],
         hints: null,
         tests: [],
@@ -149,7 +152,7 @@ export default defineLesson({
         skills: [{ skill: "H04", w: 1 }],
         feedbackText: {
           "investigate.wrong":
-            "Not quite. Read the roots bar by bar: 1 5 6 4, then 6 4 1 5. Which ones are new in the second half?",
+            "Not quite. Compare the root degrees in bars 1 to 4 against bars 5 to 8 on the roll, and check which bar begins the second half.",
         },
         hints: ladder(
           "Compare the two halves and listen for whether the second brings in a chord the first did not have.",
@@ -199,6 +202,7 @@ export default defineLesson({
     {
       id: "S4",
       kind: "ear",
+      earTrials: 6,
       title: "Name the loop",
       minutes: 1.5,
       graded: true,
@@ -212,7 +216,7 @@ export default defineLesson({
           "A loop of four chords plays, in C or another key. Pick which loop it is: the four-chord schema, I V vi IV, or the three-chord loop I IV V I that ends where it began.",
         skills: [{ skill: "H04", w: 1 }],
         hints: [
-          { text: "Listen for a minor chord: one loop turns dark once, the other stays bright." },
+          { text: "Listen for a minor chord. One loop has just one, the other uses only major chords." },
           {
             text: "The four-chord loop has a minor chord in bar 3, vi. The three-chord loop is all major: I IV V I.",
           },
@@ -261,7 +265,7 @@ export default defineLesson({
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         feedbackText: {
           "harmony.pcset":
-            "Bar {bar}: your chord has {got}; the target has {exp}. Keep the four numbers you have (`n` counts from 0) and change only where the loop starts.",
+            "Bar {bar}: your chord has {got}, which does not match the target's chord. Keep the four numbers you have (`n` counts from 0) and change only where the loop starts.",
         },
         hints: ladder(
           "Find the number in `.add()` that is the root of vi. The new loop starts there.",
@@ -305,15 +309,15 @@ export default defineLesson({
       exercise: {
         kind: "identify",
         id: "the-swerve",
+        reviewPart: { track: "bass", label: "The bass alone" },
         version: 1,
         role: "practice",
-        prompt:
-          "A phrase opens on I and IV. Then come two endings, each V and one more chord, with the same tune. Pick the ending that goes somewhere you did not expect.",
+        prompt: "Both endings have the same tune. Which one ends on a minor chord under the high C?",
         skills: [{ skill: "H03", w: 1 }],
         hints: ladder(
-          "After V your ear expects one chord in particular. Listen for the ending that does not give it.",
-          "V leans toward I: the authentic cadence. Listen for the ending whose last chord is darker than home.",
-          "Hum the bass of each last chord. One falls from 5 to 1; the other steps up from 5 to 6.",
+          "Follow the lowest note while the tune reaches the high C.",
+          "Listen to where the bass goes after G. It can drop to C or step up to A.",
+          "The minor chord is Am. Sing G up to A and listen for that step in the bass.",
         ),
         stimulus: { src: "code", code: OPENING, bars: 2, showCode: false },
         cue: { context: "none", countInBars: 0, click: false, replays: -1 },
@@ -321,8 +325,8 @@ export default defineLesson({
           ui: "choice",
           layout: "audio-cards",
           options: [
-            { id: "to-i", label: "Card A", audio: TO_I },
-            { id: "to-vi", label: "Card B", audio: TO_VI },
+            { id: "to-i", label: "Card A", audio: TO_I, audioBars: 2 },
+            { id: "to-vi", label: "Card B", audio: TO_VI, audioBars: 2 },
           ],
         },
         correct: { choice: ["to-vi"] },
@@ -330,7 +334,7 @@ export default defineLesson({
         // The catalog's `id.wrong` names the option ids ("That was to-i, not to-vi").
         feedbackText: {
           "id.wrong":
-            "Card B is the one. Card A goes V to I and lands home. Card B goes V to vi: the bass steps up from 5 to 6 instead of falling to 1, and the chord turns minor. Play both again.",
+            "Not that one. Keep your ear on the bass under the high C at the end: listen for whether the last chord settles onto a bright major chord or swerves to a darker minor one.",
         },
         tests: [
           { name: "card B", response: { answer: { choice: ["to-vi"] } }, expect: "pass" },
@@ -415,7 +419,7 @@ export default defineLesson({
             name: "beyond the brief: from vi, chord names, a bass and a tune",
             response: {
               code: code(
-                'chords: chord("<Am F C G>").voicing().s("pad").gain(.6)',
+                'chords: chord("<Am F C G>").dict("triads").anchor("c4").mode("below").voicing().s("pad").gain(.6)',
                 bassN("<[5 ~ 5 4] [3 ~ 3 2] [0 ~ 0 2] [4 ~ 4 ~]>"),
                 mel("<[0 ~ 2 0] [5 ~ 3 ~] [4 ~ 2 4] [6 ~ 4 ~]>"),
               ),

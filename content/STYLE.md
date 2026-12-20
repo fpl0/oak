@@ -38,7 +38,7 @@ Every part is a **labelled statement** with a lowercase label. The label is the 
 | `chords` | chords | the main harmony part |
 | `pad` | chords | sustained harmony |
 | `keys` `gtr` `horns` | chords or melody, by what they play (contracts §6.2) | extra harmonic or melodic parts, stabs |
-| `mel` | melody | the lead line |
+| `mel` or `melody` | melody | the lead line. Transcribe uses `melody` for its short pieces. |
 | `vox` | melody | a second lead line |
 | `fx` | none | noises, risers |
 
@@ -168,17 +168,16 @@ Verified by voicing every symbol in every dictionary and comparing the pitch cla
 | `Caug` | ✓ | ✓ | ✗ | — | — |
 | `C^7` `C7` `Cm7` `Cm7b5` `Co7` | ✓ | ✓ | — | ✓ | ✓ |
 | `Cm6` | ✓ | ✓ | — | ✓ | ✓ |
-| `C69` | ✓ | ✓ | — | ✗ | ✓ |
-| `C6` | ✓ | ✓ | — | — | ✓ |
+| `C69` | ✓ | ✓ | — | ✓ | ✓ |
+| `C6` | ✓ | ✓ | — | ✓ | ✓ |
 | `C7b9` `C7#9` `C7#11` `C7b13` | ✓ | ✓ | — | ✓ | ✓ |
 | `C^9` `Cm9` | ✓ | ✓ | — | — | ✓ |
 | `C9` `C13` `Cm11` `C7alt` `Csus` `C7sus` `C2` `Cadd9` `C^7#11` | ✓ | ✓ | — | — | — |
 | minor-major seventh | `Cm^7` | `Cm^7` | — | `CmM7` | `CmM7` |
 
-The two ✗ cells are bugs in Strudel 1.2.6's dictionaries, and they are the dangerous ones because nothing looks wrong:
+The ✗ cell is a bug in Strudel 1.2.6's dictionary, and it is dangerous because nothing looks wrong:
 
 - `chord("Caug").dict("triads").voicing()` plays E♭ A♭ C, an **A♭ major** triad (the dictionary has a minor third in its `aug` entry). Voice augmented triads with the default dictionary or by hand: `note("[c4,e4,g#4]")`.
-- `chord("C69").dict("lefthand").voicing()` plays E G B♭ D, which sounds as C9.
 
 Rule: **every chord symbol must resolve, with the right notes, in the dictionary of its own chain.** `.dict("triads")` takes `C Cm Co` only; `.dict("lefthand")` and `.dict("guidetones")` take sevenths and sixths only. The lint reads the `dict()` in the chain (default `ireal`) and raises `code.chord-not-in-dict` with a fix, for — and for ✗ cells alike. Content CI voices every `(symbol, dict)` pair that content uses and checks it has at least 2 notes and only pitch classes that belong to the chord or its usual tensions. The `legacy` dictionary and the deprecated `.voicings()` are not used.
 
@@ -443,7 +442,7 @@ hats: s("hh*16").velocity("[1 .35 .6 .35]*4").gain(.7)
 | `n()` without `.scale()` on a pitched sound | error | error | `code.n-without-scale` |
 | `Cmaj7 Cdim Cdim7 Csus4`, lowercase roots, `C+` | error | error | `code.unknown-chord`, `code.lowercase-chord-root` |
 | `C- C-7 Ch7 CM CM7` | error | info (if the dict knows it) | `code.unknown-chord` |
-| Symbol not in the chain's `dict()`, or voiced wrongly by it (`Caug` in `triads`, `C69` in `lefthand`) | error | error | `code.chord-not-in-dict` |
+| Symbol not in the chain's `dict()`, or voiced wrongly by it (`Caug` in `triads`) | error | error | `code.chord-not-in-dict` |
 | `/` inside `chord("…")` | error | error | `code.slash-chord` |
 | `mode("above")`, `.voicings()` | error | error | `code.mode-above` |
 | `.add("…")` or `.add(3)` on an `n()` pattern (argument not wrapped in `n(…)`) | error | error | `code.add-on-control` |
@@ -479,10 +478,10 @@ A four-layer loop in the shape of the U00.L01 opener (labels from day one):
 ```js
 setcpm(92/4)
 
-drums: s("bd ~ sd ~, hh*8").bank("RolandTR808").gain(.8)
-bass: note("<c2 a1 f1 g1>").s("ebass").lpf(800)
-chords: chord("<C Am F G>").voicing().s("rhodes").gain(.5)
-mel: n("<[4 ~ 2 4] [0 ~ ~ 2] [5 ~ 3 5] [4 ~ ~ ~]>").scale("C4:major").s("piano")
+drums: s("bd sd [~ bd] sd, hh*8").bank("RolandTR808").decay(.35).sustain(0).gain("[.48 .34]*4")
+bass: note("<c2 a1 f1 g1>").struct("x@3 x ~ x@2 ~").s("ebass").lpf(800).gain(.75)
+chords: chord("<C Am F G>").anchor("c5").voicing().struct("x@3 ~ ~ x@2 ~").s("rhodes").gain(.36).room(.3)
+mel: n("<[4 ~ 2 4 5 ~ 4 ~] [0 ~ ~ 2] [5 ~ 3 5 7 ~ 5 ~] [4 ~ ~ ~]>").scale("C4:major").s("piano")
 ```
 
 A 12-bar shuffle (swing declared as `swing: { subdivision: 8, amount: 1/3 }` in the metadata):

@@ -48,6 +48,25 @@ const item = (i: number, familyId: string, trials: number, mic: boolean, kind = 
   rated: kind !== "anchor",
 });
 
+test("rehearse a pulse or an echo before starting the timed drill", async ({ page }) => {
+  await completeLessons(page, ["U01.L01", "U01.L04"]);
+  const starts: string[] = [];
+  page.on("request", (req) => {
+    if (req.method() === "POST" && req.url().includes("/drills/sessions")) starts.push(req.url());
+  });
+  for (const id of ["fam.rhy.pulse", "fam.rhy.echo"]) {
+    await page.goto(`/practice/${id}`);
+    await expect(page.getByTestId("start-set")).toBeVisible({ timeout: 60_000 });
+    await page.getByTestId("listen-first").click();
+    const example = page.getByTestId("listen-block");
+    await expect(example.getByRole("listitem").first()).toHaveAttribute("aria-current", "true");
+    await expect(example.getByTestId("listen-for")).toContainText("beat");
+    await page.getByRole("link", { name: "Back to Practice" }).click();
+    await expect(example).toHaveCount(0);
+  }
+  expect(starts).toEqual([]);
+});
+
 /** A planned warm-up: a tap set (the pulse) then a sing set (pitch match). */
 async function planWarmup(page: Page): Promise<void> {
   // A fresh learner has no microphone set up, which is Quiet mode on the server (wave3.md §5.3): this warm-up
@@ -175,10 +194,23 @@ test("free practice runs a full set from the keyboard alone", async ({ page }) =
   const ask = page.getByRole("button", { name: /Ask Claude: How do I hear/ });
   await expect(ask).toBeVisible();
   const question = ((await ask.textContent()) ?? "").replace("Ask Claude: ", "");
-  await ask.click();
-  await expect(page.getByRole("complementary").filter({ hasText: question }).first()).toBeVisible({
-    timeout: 15_000,
+  const sent: { thread: { subjectId: string }; learnerCode?: string }[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "POST" && r.url().endsWith("/api/tutor/chat")) sent.push(r.postDataJSON());
   });
+  await ask.click();
+  const box = page.getByTestId("composer");
+  await expect(box).toHaveValue(question);
+  await expect(box).toBeFocused();
+  await expect(page.locator("[data-chip=answer]")).toHaveText(/Your set/);
+  expect(sent).toHaveLength(0);
+  await box.press("Enter");
+  await expect(page.getByTestId("tutor-message").last()).toHaveAttribute("data-status", "done", {
+    timeout: 30_000,
+  });
+  expect(sent).toHaveLength(1);
+  expect(sent[0]?.thread.subjectId).not.toContain("fam.");
+  expect(sent[0]?.learnerCode).toContain("The drill set I just finished");
   await page.getByRole("button", { name: /Another set/ }).focus();
   // Another set starts from the keyboard too.
   await expect(page.getByRole("button", { name: /Another set/ })).toBeFocused();
@@ -194,9 +226,11 @@ test("a warm-up runs a tap set and a sing set, writes its trials, and resumes af
   await planWarmup(page);
   await useUiPrefs(page, { theme: "bark" });
   await page.goto("/practice/review");
-  await expect(page.getByTestId("warmup-position")).toHaveText("Warm-up · 1 of 2");
+  await expect(page.getByTestId("warmup-position")).toHaveText("Warm-up · 1 of 2", { timeout: 30_000 });
   const counter = page.getByTestId("trial-counter");
   await expect(counter).toHaveText("Trial 1 of 4", { timeout: 60_000 });
+  await expect(page.getByTestId("drill-start")).toBeFocused();
+  await page.keyboard.press("Enter");
   // The pulse: tap along on the beat while the pad is armed.
   for (let i = 0; i < 4; i++) {
     await expect(counter).toHaveText(`Trial ${i + 1} of 4`);

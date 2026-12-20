@@ -104,6 +104,8 @@ export function AnalysisStage({
     setRevealed(true);
     const c = checkAnalysis(source, r, { formOk: true });
     setCheck(null);
+    setFormMarks(null);
+    setFormText(null);
     onChecked?.({
       check: c,
       formPassed: true,

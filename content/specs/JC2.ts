@@ -26,7 +26,6 @@ export const JC2: UnitSpec = {
     'One chord pattern (contracts §2.6, §6.6): the changes are written once, `const changes = "<…>"`, and every line that plays harmony reads them: the comping `chord(changes)…`, the bass\'s roots `chord(changes).rootNotes(2)`, a guide line or arpeggio `n("0 1").set(chord(changes)).voicing()` if the learner wants one. Change a chord in the string and every part follows: that is what the session shows by doing it once (bar 8 D7 → Am7 D7 and back).',
     'The walk is the learner\'s (J3.L04), its roots are the pattern\'s: `bass: stack(chord(changes).rootNotes(2).struct("x ~ ~ ~"), note("<[~ a2 c3 b2] …>")).s("upright")`: beat 1 from the chord pattern, beats 2–4 written by hand, one labelled line. `rootNotes(2)` puts every root between C2 and B2, so an approach note aims at that octave (into C2 from D♭2 or B1, not from D♭3). A bass written entirely by hand sounds right but does not come from the pattern: the brief says so ("the roots come from your chord pattern"), so the `uses` rule refusing it rejects nothing the brief allowed.',
     "Shell comping (J1.L05) from the pattern: the shell's 3rd and 7th on the Rhodes, `chord(changes).dict(\"guidetones\").voicing()` (evaluated: B°7 voices D4 A♭4), and its root in the bass on beat 1. Rootless `lefthand` voicings anchored at A4 (J3.L01) are the learner's alternative; both pass every rule. The comping rhythm is the learner's (J3.L03: the Charleston, pushes).",
-    'The grader gap that blocks this capstone today (run for this spec): `blues-form` with `variant: "jazz"` FAILS the chart J4.L02 teaches, because the grader\'s jazz form (`BLUES_FORMS.jazz`, packages/grader/src/analyze/chords.ts) takes only I on bar 4\'s downbeat and the chart has Cm7 F7 there ("bar 4 should stay on I (F7); it is v (Cm7)"). The same piece with F7 in bar 4 passes as "2 choruses of jazz blues". Requested of the grader: bar 4 `[0, 7]`; and bar 2 `[5, 0]` so a jazz blues without the quick change is not refused. `walking-bass` must also be rebuilt to its content-kit definition (pre-flight A3). Until both land, the capstone\'s reference fails content:check and the capstone author pins it as a known failure, not a pass.',
   ],
   lessons: [],
   capstones: [
@@ -43,10 +42,10 @@ export const JC2: UnitSpec = {
           title: "The frame and the freedom",
           lead: 'The brief the learner reads (content/capstones.ts, author:capstones-jazz-a), proposed text: "A jazz blues in F, yours. Write the changes once and let them drive the band: shells on the Rhodes, a bass that walks with its roots taken from your chord pattern, the ride swinging. Then put your own head on top and play it for two choruses, the second one changed. Tempo, comping, the walk and the tune are yours."',
           items: [
-            "Fixed: 4/4; F major; a tempo between 100 and 180 BPM; the jazz blues chart's roots bar by bar (bar 2 B♭7, bar 4 Cm7 F7, bar 6 B♭7 or B°7, bar 8 D7 or Am7 D7, bars 9–10 Gm7 C7, bars 11–12 a turnaround), two choruses (24 bars); the bass walks; the ride or the comping swings; the changes are written once and both the comping and the bass's roots read them.",
-            "Free: the head (its rhythm, its range, riff or line, on `mutetpt` or `vibes` or any unlocked pitched sound); the comping rhythm and voicing (shells from `guidetones`, rootless `lefthand`); the walk between the roots (up, down, chromatic, skips); the chart's variants above; drums beyond the ride and the hat (a kick feathered on four, a snare comment); the title.",
+            "Use a 12-bar jazz blues in F and play it twice. Put B♭7 in bar 2, Cm7–F7 in bar 4 and Gm7–C7 in bar 12. The starter shows a suggested tempo.",
+            "Choose the line, register and timbre of the head. Try shell or rootless voicings on the Rhodes, or play another unlocked pitched sound. Try 100–180 BPM.",
             'The second chorus differs from the first somewhere a listener hears: the head\'s last four bars answered or varied, the head an octave up, a second line entering. `blues-form` with `choruses: 2` refuses two identical choruses ("a chorus that only repeats the one before reads as the same 12 bars looping"), and the brief says it in plain words.',
-            "Not possible, said in the notes and not in the brief: a minor blues (JC2 is F major); a slow-blues 12/8 (one meter: 4/4, swing gives the lilt).",
+            "Leave room between calls. A sparse head can enter late, rest through the turnaround and return in the next chorus.",
           ],
         },
         {
@@ -55,12 +54,12 @@ export const JC2: UnitSpec = {
           items: [
             'form (required): `{ id: "form", label: "A jazz blues in F, two choruses", required: true, skills: ["J11"], rule: "blues-form", variant: "jazz", choruses: 2 }`.',
             'walking (required): `{ id: "walking", label: "The bass walks", required: true, skills: ["B05"], rule: "custom", fn: "walking-bass", params: { bass: "@bass", harmony: "@chords", rootOnOne: 0.75, chordToneOnThree: 0.5, approachOnFour: 0.5, maxSemis: 2 } }`: judged against the comping\'s chords (no `changes` list), so a bass that walks the right roots under comping in another key fails.',
-            'swing (required): `{ id: "swing", label: "Swung 8ths on the ride or the comping", required: true, skills: ["R13"], rule: "swing", track: ["hats", "@drums", "chords"], drums: ["hatClosed", "hatOpen", "ride"], subdivision: 8, ratio: [1.6, 2.4] }`: never measured on the quarter-note bass (contracts §6.6, §6.10 item 4).',
-            'one-pattern-heard (required): `{ id: "one-pattern-heard", label: "The bass and the comping play the same changes", required: true, skills: ["J08"], rule: "matches", min: 0.75, reference: { solutions: [REFERENCE], bars: 24 }, matcher: { m: "harmony", level: "bass", qualityDepth: "seventh", inversion: false, harmonicRhythm: "given" } }` with REFERENCE the jazz blues of this spec, two choruses, bass on `rootNotes(2)`.',
-            'one-pattern-code (required, contracts §6.6): `{ id: "one-pattern-code", label: "Comping and bass come from one chord pattern", required: true, skills: ["J08"], rule: "uses", tool: ["tb.set", "tb.rootNotes"], min: 1 }`.',
-            'head (requested as required, additive to §6.6, see notes): `{ id: "head", label: "A head on top", required: true, skills: ["J11"], rule: "tracks", min: 4, roles: ["drums", "bass", "chords", "melody"] }`.',
+            "Swing eighths on the ride, hats or comping. The grader measures pairs of attacks with a ratio between 1.6 and 2.4. A quarter-note ride can leave the swung pairs to the pianist.",
+            "The walk supplies the root on beat 1 in at least 75% of bars. A comping line on beats 2 and 4 can leave beat 1 to the bass.",
+            "Both parts must read one named chord pattern. The `one-pattern` check follows constants on the sounding bass and harmony parts and looks for `rootNotes` or `set`. A separately pasted copy sounds right until the chart changes.",
+            "The `head` check needs drums, bass, chords and a tune with two or more pitches, heard in at least three bars of each 12-bar chorus.",
             'Suggestions: `{ rule: "sounds", track: "mel", anyOf: ["snd.mutetpt", "snd.vibes"] }` "The head on the muted trumpet or the vibes"; `{ rule: "chord-tones-strong", minRatio: 0.6, melody: "@melody", harmony: "@chords", strength: "strong" }` "The head lands on chord tones"; `{ rule: "tempo-bpm", min: 100, max: 180 }` "A medium-swing tempo".',
-            'The rubric\'s `feedbackText` overrides `rubric.unmet` with "{label}: not yet." and `harmony.blues-bar` with a sentence naming the bar and the job of its chord ("Bar 4 leads into bar 5: two chords, a ii–V into B♭7"), never the chord symbol below rung 4.',
+            "If the head drops out, the checklist names the chorus to revisit. Try a short answer in a different register.",
           ],
         },
         {
@@ -72,10 +71,9 @@ export const JC2: UnitSpec = {
             'Fails `walking`: four bass notes crowded into beat 1 (`[f2 f2 f2 f2]` as sixteenths, then rests: RIGHT FUNCTION, no walk; pre-flight A3); a walk with roots on 1 and every beat 4 a repeat of beat 3 (no approaches); the starter\'s four roots a bar (`rootNotes(2).struct("x*4")`: beat 4 repeats the next root, not an approach).',
             "Fails `swing`: the ride and the comping straight (`rd*8`, no swing call) while the bass walks in quarters (swing measured on a quarter-note bass would be no measurement: RIGHT FUNCTION `.swingBy(1/3, 4)` on the bass only).",
             "Fails `form`: the U11 blues changes (`F7 Bb7 F7 F7 Bb7 Bb7 F7 F7 C7 Bb7 F7 C7`); one chorus (12 bars); two identical choruses.",
-            "Fails `one-pattern-heard`: a bass that walks Bb7 where the comping plays F7 for four bars (the comping and the bass disagree).",
-            "Fails `one-pattern-code`: the comping and a walk written entirely in note names with no `rootNotes` or `set` anywhere (the brief asks for roots from the chord pattern).",
-            "Fails `head`: the band without a melody line.",
-            "Until the grader widens `BLUES_FORMS.jazz` bar 4 and rebuilds `walking-bass`, the reference fails `form` and the walking tests cannot pass or fail for the right reason: content:check lists JC2 among the briefs whose tests fail, and the author records it.",
+            "When the walk follows a different chart, listen for a bass note on beat 1 that disagrees with the chord.",
+            "A copy of the changes pasted into the bass part fails `one-pattern`. A shared `chord(changes)` constant works.",
+            "No melody, one isolated burst or one repeated pitch leaves `head` open.",
           ],
         },
       ],
@@ -94,7 +92,7 @@ export const JC2: UnitSpec = {
             "Change one chord of the pattern (bar 8 D7 → `[Am7 D7]`), hear comping and roots follow, keep it or change it back.",
           ],
           checks: [
-            "`form` with one chorus (the session's checklist reads `choruses: 1`; the release reads 2), `walking`, `swing`, `one-pattern-heard` (on one chorus: the reference's first 12 bars) and `one-pattern-code`: the draft is saved whatever they say; the checklist shows each.",
+            "Look at `form`, `walking`, `swing` and `one-pattern`. The band can be ready after one chorus. Release requires both choruses and a head.",
           ],
           ends: 'The draft is saved (the Make of the session); the Coda says what is walking and what is next: "Tomorrow: a head of your own over two choruses, and the release."',
           epr: {
@@ -137,18 +135,18 @@ export const JC2: UnitSpec = {
         "The learner's inputs: the title, one line about the head (optional).",
       ],
       notes: [
-        "Reference (evaluated with headless Strudel; rules run on the real grader for this spec): the changes `" +
+        "Reference (evaluated with headless Strudel; rules run on the real grader): the changes `" +
           CHANGES +
           '`, the ride and the hat, `chords: chord(changes).dict("guidetones").voicing().struct("x ~ ~ x ~ ~ ~ ~").swingBy(1/3, 4)`, `bass: stack(chord(changes).rootNotes(2).struct("x ~ ~ ~"), note("<' +
           WALK_BEATS +
-          '>")).s("upright")`, and the head of J4.L02\'s hook over two choruses with its last four bars changed in the second. Results: `swing` passes ("`drums` swings at 2:1"), `uses` passes, `blues-form` jazz `choruses: 2` FAILS at bar 4 (the grader gap above) and PASSES when bar 4 is F7 ("2 choruses of jazz blues").',
+          '>")).s("upright")`, and the head of J4.L02\'s hook over two choruses with its last four bars changed in the second. Passes `form` (`blues-form` jazz, `choruses: 2`), `walking`, `swing`, `one-pattern`, and `head`.',
         "The walk of the reference, evaluated: beat 1 roots F2 B♭2 F2 C2 B♭2 B2 F2 D2 G2 C2 F2 G2; beat 3 a chord tone in all twelve bars; beat 4 a step or a half step from the next beat 1 at all twelve bar lines, the loop's included.",
-        "Contracts §6.6 lists no melody rule for JC2 although JC2.S2's goal is the head; the `head` rule (`tracks` with a melody role) is proposed as required (apiNote to the content lead: add \"a head on top (`tracks` with a melody role)\" to §6.6's JC2 row). Without it, a band with no head can be released.",
-        'The scaffold in content/capstones.ts must change to match: bar 4 `[Cm7 F7]` and bar 12 `[Gm7 C7]` in the starter\'s chart are the learner\'s to write (the starter now holds the U11 blues); the hint ladder\'s rung 3 ("Walk F A C B to reach B♭") is right (B to B♭ is a half step); add `choruses: 2`, `one-pattern-heard`, `head` and the swing on `["hats", "@drums", "chords"]` as above; the `walking-bass` params as above.',
+        "The head can vary in the second chorus. Another option is to keep the head and change the accompaniment.",
+        "A second chorus that sounds exactly like the first still needs an audible change.",
         "Copyright: no standard is used; the head is the learner's.",
       ],
       tests: [
-        "the reference passes every required rule (after the grader's bar-4 fix and the `walking-bass` rebuild)",
+        "The reference passes all required rules.",
         "four bass notes crowded into beat 1 fail `walking` (right function, no walk)",
         "a walk with no approaches fails `walking`",
         "the ride and comping straight with a swung quarter-note bass fail `swing`",

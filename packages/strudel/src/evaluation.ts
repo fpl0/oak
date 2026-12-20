@@ -77,7 +77,14 @@ export function installTrackWrapper(session: EvalSession, mutes: () => MuteMap):
     const again = session.live.find((t) => t.label === track);
     if (again) again.pattern = this;
     else session.live.push({ label: track, pattern: this });
-    const live = tag(this, track).filterHaps(() => !isMuted(track, mutes()));
+    // Apply entrances to note onsets, not to the playback clock. A scheduler and a sample preloader
+    // both query the future, before the screen shows that the new bar has arrived.
+    const live = tag(this, track).filterHaps((hap) => {
+      const state = mutes();
+      if (isMuted(track, state)) return false;
+      const first = state.enterAt?.get(track);
+      return first === undefined || Number((hap.whole ?? hap.part).begin.valueOf()) >= first;
+    });
     return injected.call(live, id);
   };
 }
@@ -101,10 +108,12 @@ export async function evaluateBand(
     }
     return this;
   };
+  const restore = neutraliseTempo();
   try {
     await core.evaluate(code, transpiler, { id: "oak_band_", emitWidgets: false });
   } finally {
     proto.p = saved;
+    restore();
   }
   for (const { label, pattern } of collected) {
     if (roles.length > 0 && !roles.includes(label)) continue;

@@ -149,8 +149,8 @@ describe("RC2 on the real grader (capstone mode, RC2.S2)", () => {
     ["claveLateOne", "clave", /^bars 1–2 play the son clave 2-3; the brief asks for the son clave 3-2$/],
     ["rumba", "clave", /^bars 1–2 play the rumba clave 3-2; the brief asks for the son clave 3-2$/],
     ["claveExtra", "clave", /plays more than the clave's five strokes$/],
-    ["tresilloHalf", "tresillo", /^right in 32 of 64 bars; /],
-    ["tumbao", "tresillo", /^right in 0 of 64 bars; /],
+    ["tresilloHalf", "tresillo", /^right in 4 of 8 bars; /],
+    ["tumbao", "tresillo", /^right in 0 of 8 bars; /],
     ["polyAlternating", "poly", /never in the same bars: a polyrhythm is the two at once$/],
     ["polySilent", "poly", /^nothing plays in `perc2` that you can hear/],
     ["bellOnEight", "bell", /not spread as evenly as they can go over 16 steps/],
@@ -162,9 +162,29 @@ describe("RC2 on the real grader (capstone mode, RC2.S2)", () => {
       expect([r.status, requiredFailing(r)]).toEqual(["fail", [rule]]);
       expect(detail(r, rule)).toMatch(why);
     });
+  test("hear the 3+3+2 bass, even with an eighth or sixteenth pickup", async () => {
+    for (const bass of ['bass: s("bd(3,8)")', `bass: note("${PLAN_ROOTS}").struct("x*8").s("ebass")`]) {
+      const r = await grade(rc2({ bass }));
+      expect(requiredFailing(r)).toEqual(["tresillo"]);
+    }
+    for (const struct of ["x ~ ~ ~ ~ ~ x ~ ~ ~ ~ ~ x ~ ~ x", "x ~ ~ x ~ ~ x x"]) {
+      const pickup = await grade(rc2({ bass: `bass: note("${PLAN_ROOTS}").struct("${struct}").s("ebass")` }));
+      expect(requiredFailing(pickup)).toEqual([]);
+    }
+  });
   test("without a bell, the bass's `(3,8)` still meets `uses`: only the heard line fails", async () => {
     const r = await grade(RC2_WRONG.noBell);
     expect([ok(r, "euclid"), ok(r, "bell")]).toEqual([true, false]);
+  });
+  test("method forms `.euclid()` and `.euclidRot()` meet `euclid` even without mini `(k,n)`", async () => {
+    const bassWritten = `bass: note("${PLAN_ROOTS}").struct("x ~ ~ x ~ ~ x ~").s("ebass").lpf(700)`;
+    for (const perc3 of [
+      'perc3: s("cb").euclid(5, 16).gain(.4)',
+      'perc3: s("cb").euclidRot(5, 16, 10).gain(.4)',
+    ]) {
+      const r = await grade(rc2({ bass: bassWritten, perc3 }));
+      expect([perc3, r.status, ok(r, "euclid"), requiredFailing(r)]).toEqual([perc3, "pass", true, []]);
+    }
   });
   test("a three-layer far under the rest (28 dB below the rimshot) is not heard", async () => {
     const r = await grade(rc2({ perc2: 'perc2: s("mt*3").gain(.03)' }));

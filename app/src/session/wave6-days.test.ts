@@ -264,7 +264,7 @@ describe("CF-T in the transcription slot (contracts §2.5; CF.md)", () => {
     const row = v.rows.find((r) => r.key === "new");
     expect(row?.label).toBe("Transcribe");
     expect(row?.detail).toBe(
-      "Standard Transcription · session 2 of 4: Changes · Five Foot Two, Eyes of Blue · the saved draft is the Make",
+      "Standard Transcription · session 2 of 4: Changes · Five Foot Two, Eyes of Blue · your transcription saves as you work",
     );
     // CF-T's section checks are drawn stage by stage, never listed one by one under the setlist.
     expect(day?.checksLine).toBeNull();
@@ -408,7 +408,7 @@ describe("capstones over three and four sessions", () => {
       capstone: days[2] ?? null,
     });
     expect(rows.find((r) => r.key === "new")?.detail).toBe(
-      `Album Single · session 3 of 4: ${def.sessionDefs[2]?.title} · the draft is the Make`,
+      `Album Single · session 3 of 4: ${def.sessionDefs[2]?.title} · your draft saves as you work`,
     );
   });
 
@@ -532,7 +532,7 @@ describe("the advanced tracks as open branches (contracts §2.6, §4.3)", () => 
     const v = todayView({ plan, boot: boot(), lastEnded: null, titleOf });
     // The core stays the default path: the plan is the lesson, the tracks are one line.
     expect(v.state).toBe("normal");
-    expect(v.rows.find((r) => r.key === "new")?.detail).toBe(titleOf("U14.L02"));
+    expect(v.heading).toBe(titleOf("U14.L02"));
     expect(v.tracksLine).toBe(note);
     expect(v.primary?.label).toBe("Start session");
   });
@@ -643,7 +643,7 @@ describe("a session per tab (d21)", () => {
     expect(v.primary).toEqual({ action: "start", label: "Start session" });
     expect(v.otherTabs).toBe(1);
     // Both tabs plan the same next lesson while neither has finished it.
-    expect(v.rows.find((r) => r.key === "new")?.detail).toBe(titleOf("U12.L02"));
+    expect(v.heading).toBe(titleOf("U12.L02"));
   });
 
   test("this tab's own open session is resumed, whatever else is open", () => {
@@ -702,12 +702,17 @@ describe("a session per tab (d21)", () => {
 });
 
 describe("the Coda says what the learner can now do (U12–U17 specs: 'The Coda says: you can now …')", () => {
+  const solid = new Map(candos.map((d) => [d.id, "solid"] as const));
   test("the statement turns to the second person", () => {
-    expect(canNow("I can build the V of V and say where it resolves.")).toBe(
+    expect(canNow("I can build the V of V and say where it resolves.", "solid")).toBe(
       "You can now build the V of V and say where it resolves.",
     );
-    expect(canNow("I can now hear it.")).toBe("You can now hear it.");
-    expect(canNow("Something else.")).toBe("Something else.");
+    expect(canNow("I can now hear it.", "solid")).toBe("You can now hear it.");
+    expect(canNow("I can sing back a note I hear.", "solid")).toBe("You can now sing back a note you hear.");
+    expect(canNow("I can write my own line over I and II.", "solid")).toBe(
+      "You can now write your own line over I and II.",
+    );
+    expect(canNow("Something else.", "solid")).toBe("Something else.");
   });
 
   test("every lesson of U12–U17 has a line, and each line is its own registry statement", () => {
@@ -716,7 +721,7 @@ describe("the Coda says what the learner can now do (U12–U17 specs: 'The Coda 
       .flatMap((u) => u.lessons.filter((l) => !l.optional).map((l) => l.id as string));
     expect(lessons).toHaveLength(33);
     for (const id of lessons) {
-      const lines = canNowLines({ id, completed: true }, candos);
+      const lines = canNowLines({ id, completed: true }, candos, solid);
       expect({ id, n: lines.length }).not.toEqual({ id, n: 0 });
       expect(lines.length).toBeLessThanOrEqual(2);
       for (const l of lines) {
@@ -728,7 +733,7 @@ describe("the Coda says what the learner can now do (U12–U17 specs: 'The Coda 
   });
 
   test("six days of the long stretch read as something a song does, the thing written before the thing heard", () => {
-    const first = (id: string) => canNowLines({ id, completed: true }, candos)[0]?.text;
+    const first = (id: string) => canNowLines({ id, completed: true }, candos, solid)[0]?.text;
     expect(first("U12.L01")).toBe(
       "You can now write major seventh and minor seventh chords by name and hear what the 7th adds.",
     );
@@ -740,26 +745,26 @@ describe("the Coda says what the learner can now do (U12–U17 specs: 'The Coda 
     expect(first("U16.L01")).toBe("You can now darken a major-key progression with the minor iv.");
     expect(first("U17.L02")).toBe("You can now lift a chorus into a new key with a patterned .scale().");
     // U15.L01 teaches a way to write and a way to hear: the written one is said first.
-    expect(canNowLines({ id: "U15.L01", completed: true }, candos).map((l) => l.candoId)).toEqual([
+    expect(canNowLines({ id: "U15.L01", completed: true }, candos, solid).map((l) => l.candoId)).toEqual([
       "cd.code.chromatic-degrees",
       "cd.hear.chromatic-degrees",
     ]);
   });
 
   test("a release says what the track shows; a lesson left part-way, a checkpoint and a gym day say nothing", () => {
-    expect(canNowLines({ id: "C7.S3", completed: true }, candos)[0]?.text).toBe(
+    expect(canNowLines({ id: "C7.S3", completed: true }, candos, solid)[0]?.text).toBe(
       "You can now colour a song with secondary dominants, borrowed chords and a key lift.",
     );
-    expect(canNowLines({ id: "CF-A.S4", completed: true }, candos)[0]?.text).toBe(
+    expect(canNowLines({ id: "CF-A.S4", completed: true }, candos, solid)[0]?.text).toBe(
       "You can now finish a two-minute song with a bridge.",
     );
-    expect(canNowLines({ id: "U15.L02", completed: false }, candos)).toEqual([]);
-    expect(canNowLines({ id: "GYM.15", completed: true }, candos)).toEqual([]);
-    expect(canNowLines({ id: null, completed: true }, candos)).toEqual([]);
+    expect(canNowLines({ id: "U15.L02", completed: false }, candos, solid)).toEqual([]);
+    expect(canNowLines({ id: "GYM.15", completed: true }, candos, solid)).toEqual([]);
+    expect(canNowLines({ id: null, completed: true }, candos, solid)).toEqual([]);
   });
 
   test("first evidence already said under the title is not repeated in the card; a status move still is", () => {
-    const said = canNowLines({ id: "U15.L02", completed: true }, candos);
+    const said = canNowLines({ id: "U15.L02", completed: true }, candos, solid);
     const changes = [
       {
         candoId: "cd.write.secondary-dominant",

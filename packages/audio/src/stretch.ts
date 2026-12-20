@@ -246,7 +246,8 @@ export function fakeStretchPlayer(opts: { durationS: number; now?: () => number 
 } {
   let fakeNow = 0;
   const now = opts.now ?? (() => fakeNow);
-  let anchor: { ctxTime: number; sourceS: number; rate: number } | null = null;
+  type FakeSeg = { ctxTime: number; sourceS: number; rate: number; loop: LoopSpan | null };
+  let clockSeg: { prev: FakeSeg | null; next: FakeSeg } | null = null;
   let state: StretchPlayerState = {
     loaded: false,
     playing: false,
@@ -263,23 +264,37 @@ export function fakeStretchPlayer(opts: { durationS: number; now?: () => number 
     state = { ...state, ...patch };
     for (const cb of [...subs]) cb(state);
   };
-  const wrap = (s: number): number => {
-    const l = state.loop;
+  const wrap = (s: number, l: LoopSpan | null): number => {
     if (!l || l.endS <= l.startS || s < l.endS) return Math.min(s, state.durationS);
     return l.startS + ((s - l.startS) % (l.endS - l.startS));
   };
-  const position = (t: number): number =>
-    anchor ? wrap(anchor.sourceS + (t - anchor.ctxTime) * anchor.rate) : state.time;
+  const segmentAt = (t: number): FakeSeg | null => {
+    if (!clockSeg) return null;
+    if (clockSeg.prev && t < clockSeg.next.ctxTime) return clockSeg.prev;
+    return clockSeg.next;
+  };
+  const position = (t: number): number => {
+    const seg = segmentAt(t);
+    if (!seg) return state.time;
+    if (t <= seg.ctxTime) return seg.sourceS;
+    return wrap(seg.sourceS + (t - seg.ctxTime) * seg.rate, seg.loop);
+  };
   const reanchor = () => {
-    if (anchor) anchor = { ctxTime: now(), sourceS: position(now()), rate: state.rate };
+    if (clockSeg)
+      clockSeg = {
+        prev: null,
+        next: { ctxTime: now(), sourceS: position(now()), rate: state.rate, loop: state.loop },
+      };
   };
   const clock: StretchClock = {
     get anchor() {
-      return anchor;
+      const seg = segmentAt(now());
+      return seg ? { ctxTime: seg.ctxTime, sourceS: seg.sourceS, rate: seg.rate } : null;
     },
     ctxTimeOf(sourceS) {
-      if (!anchor) return null;
-      return anchor.ctxTime + (sourceS - anchor.sourceS) / anchor.rate;
+      if (!clockSeg) return null;
+      const seg = clockSeg.next;
+      return seg.ctxTime + (sourceS - seg.sourceS) / seg.rate;
     },
     sourceTimeAt: (t) => position(t),
   };
@@ -294,29 +309,34 @@ export function fakeStretchPlayer(opts: { durationS: number; now?: () => number 
     async play(o = {}) {
       if (!state.loaded) throw new Error("@oak/audio: load() a buffer first");
       const from = o.fromS ?? state.time;
-      anchor = { ctxTime: o.at ?? now(), sourceS: from, rate: state.rate };
+      const t = now();
+      const at = o.at ?? t;
+      const prev = clockSeg && at > t ? (clockSeg.next.ctxTime <= t ? clockSeg.next : clockSeg.prev) : null;
+      clockSeg = { prev, next: { ctxTime: at, sourceS: from, rate: state.rate, loop: state.loop } };
       set({ playing: true, time: from });
     },
     pause() {
       const t = position(now());
-      anchor = null;
+      clockSeg = null;
       set({ playing: false, time: t });
     },
     seek(s) {
       const t = Math.max(0, Math.min(state.durationS, s));
-      if (anchor) anchor = { ctxTime: now(), sourceS: t, rate: state.rate };
+      if (clockSeg)
+        clockSeg = { prev: null, next: { ctxTime: now(), sourceS: t, rate: state.rate, loop: state.loop } };
       set({ time: t });
     },
     setRate(r) {
       reanchor();
       set({ rate: clampStretchRate(r) });
-      if (anchor) anchor = { ...anchor, rate: state.rate };
+      if (clockSeg) clockSeg = { prev: null, next: { ...clockSeg.next, rate: state.rate } };
     },
     setSemitones: (s) => set({ semitones: clampSemitones(s) }),
     setCents: (c) => set({ cents: clampCents(c) }),
     setLoop(loop) {
       reanchor();
       set({ loop: loop && loop.endS > loop.startS ? { ...loop } : null });
+      if (clockSeg) clockSeg = { prev: null, next: { ...clockSeg.next, loop: state.loop } };
     },
     setGain: (g) => set({ gain: clamp(g, 0, 1) }),
     subscribe(cb) {
@@ -325,7 +345,7 @@ export function fakeStretchPlayer(opts: { durationS: number; now?: () => number 
       return () => subs.delete(cb);
     },
     dispose() {
-      anchor = null;
+      clockSeg = null;
       subs.clear();
     },
     advance(seconds) {

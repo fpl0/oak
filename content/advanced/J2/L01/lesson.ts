@@ -42,10 +42,10 @@ const SHELLS = "<[d3,f3,c4] [g2,f3,b3] [c3,e3,b3] [c3,e3,b3]>";
 const TWO_FEEL = "<[d2 a1] [g1 d2] [c2 g1] [c2 e2]>";
 /**
  * A vibes lick over Dm7 G7 Cmaj7: every note on a beat is a chord tone (evaluated: D A A D | F B G B | E G |
- * C G E), and the 7th of G7 (F) falls to the 3rd of Cmaj7 (E) across the bar line.
+ * B G E), and the 7th of G7 (F) falls to the 3rd of Cmaj7 (E) across the bar line.
  */
 const LICK =
-  "<[[d4 f4] [a4 c5] [a4 f4] [d4 e4]] [[f4 d4] [b3 d4] g4 [b4 f4]] [e4 ~ [g4 b4] ~] [[c5 b4] g4 e4 ~]>";
+  "<[[d4 f4] [a4 c5] [a4 f4] [d4 e4]] [[f4 d4] [b3 d4] g4 [b4 f4]] [e4 ~ [g4 b4] ~] [[b4 a4] g4 e4 ~]>";
 
 /** The trio's three pitched lines, each moved by `move` (a `.transpose(…)` call, or nothing). */
 const chordsLine = (move = "") =>
@@ -56,8 +56,8 @@ const trio = (move = "") => [chordsLine(move), bassLine(move), lickLine(move)];
 const TOUR_CALL = ".transpose(tour)";
 const tourConst = (pattern: string) => `const tour = "${pattern}"`;
 
-/** All twelve keys, four bars each: up 5 half steps every time, 12 taken off when it would climb past 8 (the bass stays between E1 and C3). */
-const TWELVE = "<0!4 5!4 -2!4 3!4 8!4 1!4 6!4 -1!4 4!4 -3!4 2!4 7!4>";
+/** All twelve keys, four bars each: up 5 half steps every time, 12 taken off when it would climb past 9 (the bass stays between F1 and C♯3). */
+const TWELVE = "<0!4 5!4 -2!4 3!4 8!4 1!4 6!4 -1!4 4!4 9!4 2!4 7!4>";
 const FOUR = "<0!4 5!4 -2!4 3!4>";
 
 const IN_C = code(RIDE, HATS, ...trio());
@@ -77,7 +77,7 @@ const plain = (starter: string) => starter.replace(/[⟪⟫]/g, "");
 const CHART = "Dm7 G7 C^7 C^7 Gm7 C7 F^7 F^7 Cm7 F7 Bb^7 Bb^7 Fm7 Bb7 Eb^7 Eb^7";
 /** The chart's comping and bass, both read from `changes`; `chords` appends to the comping (a `.gain(0)` pin). */
 const chartLines = (chords = "") => [
-  `chords: chord(changes).voicing().struct("x ~ ~ x ~ ~ ~ ~").swingBy(1/3, 4).s("rhodes")${chords}`,
+  `chords: chord(changes).anchor("d5").voicing().struct("x ~ ~ x ~ ~ ~ ~").swingBy(1/3, 4).s("rhodes")${chords}`,
   'bass: chord(changes).rootNotes(2).s("upright")',
 ];
 const chart = (last: string, chords = "") =>
@@ -125,7 +125,7 @@ const DRUMS = { band: "band.two-five-one", tracks: ["drums"] } as const;
 
 export default defineLesson({
   id: "J2.L01",
-  version: 4,
+  version: 6,
   title: "All Twelve Keys",
   objective: "I can move a ii–V–I round the cycle of fourths and play it in any key.",
   key: { tonic: "C", mode: "major" },
@@ -148,10 +148,12 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "one-lick-four-homes",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen for home, the chord each four bars land on. Notice whether it is the same chord each time or whether home keeps moving.",
+          "Tap once when the trio lands in each four-bar phrase. Does the lick return at the same pitch?",
+        recallCue:
+          "Sing the first note of the lick, then where the next version starts. Check the distance on the roll.",
         skills: [{ skill: "J05", w: 1 }],
         hints: null,
         tests: [],
@@ -368,7 +370,7 @@ export default defineLesson({
                 "",
                 RIDE,
                 HATS,
-                'chords: chord(changes).dict("ireal").voicing().struct("x ~ ~ x ~ ~ ~ ~").swingBy(1/3, 4).s("rhodes").gain(.6)',
+                'chords: chord(changes).dict("ireal").anchor("d5").voicing().struct("x ~ ~ x ~ ~ ~ ~").swingBy(1/3, 4).s("rhodes").gain(.6)',
                 'bass: chord(changes).rootNotes(2).s("upright")',
               ),
             },
@@ -439,8 +441,6 @@ export default defineLesson({
             max: 200,
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
         hints: ladder(
           "Look for the one call that ends every line of the trio: one number pattern feeds it.",
           "Every line ends with the same move; give `tour` one number for each key, each one five half steps above the last.",

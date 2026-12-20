@@ -4,7 +4,8 @@
 // AC1's two-version workspace and X1's workspace render none. Filled in W4 stage B (PLAN S7, F2, F7, F6, F3).
 import type { CapstoneDef, CapstoneState, KeySpec } from "@oak/api";
 import type { BandSetup, EditorHandle } from "@oak/strudel";
-import type { ComponentType } from "react";
+import type { ComponentType, RefObject } from "react";
+import type { WorkbenchListening } from "../workbench/Workbench.tsx";
 import { BetterOrDifferent } from "./BetterOrDifferent.tsx";
 import { CommitAfterSession } from "./CommitAfterSession.tsx";
 import { ErasePassCard } from "./ErasePassCard.tsx";
@@ -37,6 +38,7 @@ export interface CapstoneSlotProps {
   bars: number | null;
   /** The capstone's editor, read at call time (`null` when it is not mounted). */
   editor(): EditorHandle | null;
+  listeningRef?: RefObject<WorkbenchListening | null>;
   /** Writes code into the editor as one undoable change (the session cards' "add lines" path). */
   applyCode(code: string): void;
 }

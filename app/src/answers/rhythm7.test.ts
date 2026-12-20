@@ -164,6 +164,15 @@ describe("two lanes", () => {
     expect(r.pass).toBe(false);
     expect(r.feedback).toMatchObject({ state: "wrong", message: "Left: 3 of 3. Right: 0 of 2." });
   });
+  test("a hand slipping onto an adjacent beat gets no contradictory offset", () => {
+    const targets = Array.from({ length: 12 }, (_, i) => ((4 + i) * 60) / 118);
+    const taps = targets.map((_, i) => (4 * 60) / 118 - 0.154 + 0.478 * i);
+    const r = lanesReport([taps, [1, 2]], [targets, [1, 2]], ["Left", "Right"], NEUTRAL_PROFILE);
+    expect(r.feedback).toMatchObject({
+      state: "wrong",
+      message: "Left: 7 of 12, 12 taps played. Right: 2 of 2.",
+    });
+  });
 });
 
 describe("swing and lay-back", () => {

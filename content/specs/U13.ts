@@ -399,13 +399,13 @@ export const U13: UnitSpec = {
       meter: "4/4",
       bpm: 100,
       canDo: ["cd.read.ties-dots"],
-      uses: [...BASE, ...PUSH, "tb.feature.staff"],
+      uses: [...BASE, ...PUSH, "tb.anchor", "tb.dict.triads", "tb.mode.below", "tb.feature.staff"],
       steps: [
         {
           kind: "listen",
           exercise: "listen",
           minutes: 0.5,
-          what: "Two items, five bars each: the phrase in plain values (`<[0 1 -3 2] [2 2 3 4] [4 3 2 1] [0 0 1 2] [1 1 0@2]>`), then the hook.",
+          what: "Two items, five bars each. The phrase in plain values (`<[0 1 -3 2] [2 2 3 4] [4 3 2 1] [0 0 1 2] [1 0 0@2]>`), then the hook.",
         },
         {
           kind: "tap",
@@ -419,7 +419,7 @@ export const U13: UnitSpec = {
           exercise: "predict",
           answer: ["choice"],
           minutes: 0.5,
-          what: '`n("1@3 0 0@4")`: the bar is cut into eight shares, eighth notes. How long is the first note? (`choose`: three eighth notes, a beat and a half / three beats / a third of a beat.)',
+          what: '`n("1@3 0 0@4")`: add the weights to find the unit first. How long is the first note? (`choose`: three eighth notes, a beat and a half / three beats / a third of a beat.)',
         },
         {
           kind: "investigate",
@@ -435,7 +435,7 @@ export const U13: UnitSpec = {
           answer: ["number"],
           minutes: 0.75,
           graded: true,
-          what: "Bars 12–13 on the staff: the E on beat 4 is joined to the E on beat 1 of the next bar by a curved line. For how many beats does that E sound (number: 2)? The pass text names the tie and says it is U13.L01's push on paper: the note arrives a beat early and holds.",
+          what: "Follow the tie across the bar line. E begins on beat 4, carries over the next beat 1 and sounds again on beat 2. How many beats did the single tied E last (number 2)?",
           term: "term.tie",
         },
         {
@@ -453,7 +453,7 @@ export const U13: UnitSpec = {
           features: ["staff-input.dots", "staff-input.ties"],
           minutes: 1,
           graded: true,
-          what: 'The other direction: two bars heard and shown in code, C D, a dotted-quarter E, then a G that arrives on the last eighth and holds into the next bar, E (`n("<[0@2 1@2 2@3 4@5 2@4]@2>")`). Write them on the staff (`palette: { durations: ["8", "4", "4.", "2"], ties: true }`; `events` with durations; the answer is `C4:4 D4:4 E4:4. G4:8~ G4:2 E4:2`). PLANNED features.',
+          what: 'C D, a dotted-quarter E, then a G arriving on the last eighth of bar 1 and holding into bar 2, then E. Count the outer two bars and the inner sixteen eighths in `n("<[0@2 1@2 2@3 4@5 2@4]@2>")`. Write `C4:4 D4:4 E4:4. G4:8~ G4:2 E4:2` on the staff (`events` with durations).',
         },
         {
           kind: "make",
@@ -467,11 +467,11 @@ export const U13: UnitSpec = {
       wrapAt: 5,
       make: {
         brief:
-          "The rhythm section you pushed two days ago, with a tune on top that walks in plain quarter notes. Make the tune lean: give notes more than their beat with `@`, let one start on an “and” and hold across the next beat, let one arrive before the bar line and ring over it. Open the staff and watch the dots and ties appear as you write.",
+          "Hear the difference between repeating a pitch, holding it and leaving a rest. Let at least two offbeat notes of the verse carry over the following beat. Try a hold over the bar line using an outer `[ ... ]@2` group.",
         required: {
           rule: "syncopation",
           label: "At least two notes of your tune start between the beats and hold across the next one",
-          why: '`syncopation` with `track: "mel"`, `min: 2`: the starter\'s tune is four quarters a bar (0). A dotted quarter followed at once by an eighth does not count; the eighth must hold on, which is the tie the lesson is named for.',
+          why: "`syncopation` on `mel` with `heldAcrossBeatBars: 8` counts pitched notes that start between beats and sound beyond the next beat. A gap, short clip, slight timing nudge or new attack on the beat does not count. The four-bar pattern may repeat.",
         },
         suggestions: [
           'the tune writes cleanly on the staff (`notates`, `view: "staff"`, `melody: "mel"`)',
@@ -548,7 +548,7 @@ export const U13: UnitSpec = {
           answer: ["choice"],
           features: ["meter.compound"],
           minutes: 0.5,
-          what: '`s("hh*6")` with `kick: s("bd ~ ~ ~ ~ ~")` and `snare: s("~ ~ ~ sd ~ ~")`: six hats, one kick, one snare. How many beats will you feel in the bar? (`choose`: two, each three hats long / three, each two hats long / six.)',
+          what: '`s("hh*6")` with `kick: s("bd ~ ~ ~ ~ ~")` and `snare: s("~ ~ ~ sd ~ ~")`: six hats, one kick, one snare. If the kick and snare mark beats, how are the six hats grouped? (`choose`: two, each three hats long / three, each two hats long / six.)',
         },
         {
           kind: "investigate",
@@ -556,7 +556,7 @@ export const U13: UnitSpec = {
           answer: ["choice", "number"],
           features: ["meter.compound"],
           minutes: 1,
-          what: 'Run the six hats with the snare on the fourth eighth, then move it: `s("~ ~ sd ~ sd ~")`. Which version is a waltz bar, three beats of two (choice: the second); the tempo line is `setcpm(60/2)`, 60 beats a minute: how many eighth notes go by in a minute (number: 180).',
+          what: 'Run the six hats with the snare on the fourth eighth, then move it: `s("~ ~ sd ~ sd ~")`. Which version accents three pairs like a waltz while the bar stays two seconds long (choice: the second); the tempo line is `setcpm(60/2)`, 60 beats a minute: how many eighth notes go by in a minute (number: 180).',
           term: ["term.compound-meter", "term.simple-meter"],
         },
         {
@@ -566,7 +566,7 @@ export const U13: UnitSpec = {
           features: ["meter.compound"],
           minutes: 1.25,
           graded: true,
-          what: 'A 6/8 bar with hats and a kick on 1 only: give it its second beat and a lift into the next bar, the snare on the fourth eighth and a kick on the sixth (`kick: s("bd ~ ~ ~ ~ bd")`, `snare: s("~ ~ ~ sd ~ ~")`). `rhythm` on `kick` and `snare`, `perRole`; the target is audible.',
+          what: "Take two bars of 6/8 down by ear. Keep the first kick, hear the snare repeat on the fourth eighth and place the second kick on the sixth eighth in bar 1 and the third in bar 2. Compare the kick and snare separately with the audible target.",
         },
         {
           kind: "modify",
@@ -575,7 +575,7 @@ export const U13: UnitSpec = {
           features: ["meter.compound"],
           minutes: 0.75,
           graded: true,
-          what: 'From 6/8 to 12/8: the same groove written as one bar of four beats. Twelve steps (`s("hh*12")`, the kick and snare patterns twice in one string) and the tempo line `setcpm(60/4)`. The exercise declares `meter: "12/8"`; `rhythm` on the drums plus a `tempo` constraint (`setcpm(60/2)` left in place plays it at double speed, and the lint names the line: `code.setcpm-form`, "In 12/8 the tempo line divides by 4").',
+          what: "Join the same two bars in 12/8 at `setcpm(60/4)`. Two different kick groups side by side inside one cycle, two snare hits and twelve hats must sound at the same times as in 6/8. Compare all three drum parts and the tempo.",
         },
         {
           kind: "ear",
@@ -603,7 +603,7 @@ export const U13: UnitSpec = {
         required: {
           rule: "onsets",
           label: "The snare marks beat 2 of every bar: the fourth eighth note",
-          why: '`onsets` with `track: "@drums"`, `drum: "snare"`, `contains: [[1, 2]]`, `perBar: true`: the starter has no snare; a snare on the third and fifth eighths (the waltz grouping) fails.',
+          why: "The `onsets` rule checks the snare on the fourth eighth in each bar and excludes the first three eighth-note positions. An answering snare after the backbeat is welcome.",
         },
         suggestions: [
           'the hats are accented in threes: at least four quiet hats between the loud ones (`velocity-ghosts`, `track: "hats"`, `on: "any"`, `min: 4`; PLANNED)',
@@ -727,9 +727,9 @@ export const U13: UnitSpec = {
         brief:
           "The ballad in plain 4/4: piano on the beats, even hats, kick and snare, a bass on 1 and 3. Turn it into a slow dance: set the piano or the hats in triplets with `.ply(3)` and keep them going through every bar, roll the snare into the repeat, and add a tune in plain quarters and eighths that floats over the threes.",
         required: {
-          rule: "onsets",
-          label: "A line plays triplets through every bar",
-          why: '`onsets` with `track: "*"`, `contains: [[1, 12], [1, 6]]`, `perBar: true`: some line of the learner\'s plays the second and third triplet of beat 1 in every bar. The starter\'s finest notes are eighths (never at 1/12 or 1/6); a roll in bar 4 alone does not pass, which is why the brief says "through every bar".',
+          rule: "custom",
+          label: "The piano or hats play three even notes on every beat of every bar",
+          why: "The tuplets-every-bar rule checks each beat of a piano or hat part. Ride cymbals can cover the same role. A single-beat fill or a triplet bass alone leaves the accompaniment unchanged.",
         },
         suggestions: [
           'a roll: three snare hits on beat 4 of bar 4 (`onsets`, `track: "@drums"`, `drum: "snare"`, `contains: [[15, 4], [23, 6], [47, 12]]`, `perBar: false`)',
@@ -791,7 +791,7 @@ export const U13: UnitSpec = {
           kind: "listen",
           exercise: "listen",
           minutes: 0.5,
-          what: "Three items, two bars each played twice: the hook, the hook with `.swingBy(1/3, 4)` on hats, kick and bass, and its 12/8 version.",
+          what: "Three two-bar loops. Count the hats and listen to their spacing. Swung eighths and full triplets share kick and bass onsets.",
         },
         {
           kind: "ear",
@@ -827,13 +827,13 @@ export const U13: UnitSpec = {
           what: "By ear, swung: a two-bar shuffle with a kick on some of the long and short eighths. The starter's hats are straight: write the kick in plain eighths and swing the lines that need it. The exercise declares `swing`, so onsets are compared on the straight grid; an `all` matcher adds the `swing` rule on the hats.",
         },
         {
-          kind: "dictate",
-          exercise: "dictation",
+          kind: "ear",
+          exercise: "identify",
           answer: ["grid"],
           features: ["meter.compound"],
           minutes: 1.25,
           graded: true,
-          what: 'By ear, in three: one bar of 12/8, kick and snare, placed on a twelve-step grid (`{ ui: "grid", rows: ["kick", "snare"], stepsPerBar: 12, bars: 1 }`, grouped 3 + 3 + 3 + 3; the exercise declares `meter: "12/8"`).',
+          what: "Hear a 12/8 drum bar twice over changing chords. Enter the kick and snare on two rows of twelve slots grouped in threes, then read the kick row as a four-beat Strudel pattern.",
         },
         {
           kind: "make",

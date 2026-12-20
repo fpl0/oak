@@ -69,14 +69,14 @@ const SUNLIGHT = band(
   'pad: chord(changes).voicing().s("strings").gain(.4)',
   'mel: n("<[4 ~ 2 0] [5# ~ 3 ~] [5 ~ 3 2] [1 ~ ~ ~] [4 ~ 2 0] [5# ~ 3 ~] [2 1 1 4] [2#@3 ~]>").scale("A3:minor").s("acgtr")',
 );
-/** Aura Lee's verse (bars 1–8 of content/repertoire/aura-lee), in degrees − 1 over C4. */
+/** Aura Lee's verse (bars 1–8 of content/repertoire/aura-lee), in degrees − 1 over C5. */
 const AURA_VERSE = "<[-3 0 -1 0] [1 -2 1@2] [0 -1 -2 -1] 0 [-3 0 -1 0] [1 1 1@2] [0 -1 -2 -1] 0>";
 /** U16.L05: the verse reharmonized: V7/V in bars 2 and 6, ♭VI–♭VII under the held 1 of bar 4, home in bar 5. */
 const AURA_REHARMONIZED = band(
   "<C D7 G7 [Ab Bb] C D7 G7 C>",
-  'chord(changes).voicing().s("rhodes")',
+  'chord(changes).anchor("g4").voicing().s("rhodes")',
   'chord(changes).rootNotes(2).s("upright")',
-  `mel: n("${AURA_VERSE}").scale("C4:major").s("tenor")`,
+  `mel: n("${AURA_VERSE}").scale("C5:major").s("tenor")`,
 );
 
 export const U16: UnitSpec = {
@@ -182,11 +182,11 @@ export const U16: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          "A ballad loop, C, A minor, then F for two bars, with a bass on the roots and a tune. Put the sad IV where you want the ache: in place of an F, or somewhere new. Then make the loop yours: let the tune touch A♭ over that chord (`5b`), reorder the bars, change the sounds.",
+          "Let the verse move between C major, home, and F minor, the borrowed iv. Replace an F or add a new bar. Keep chords, bass and a moving tune in both halves. Try letting the tune touch A♭ as F minor arrives.",
         required: {
-          rule: "contains-rn",
-          label: "The minor iv somewhere in your loop",
-          why: '`contains-rn` with `rn: ["iv"]`, `min: 1` (graded today): the starter `<C Am F F>` has none; `<C Am F Dm>` (a minor chord from inside the key) and `<C Am F Cm>` (the home chord made minor) fail; any loop with F minor passes, wherever it sits.',
+          rule: "custom",
+          label: "F minor against C major, with the bass and tune still playing",
+          why: "`colour-phrase` checks the contrasting major tonic and borrowed minor iv in the first eight bars. No fixed voicing or order is required.",
         },
         suggestions: [
           'the tune touches ♭6 over the borrowed chord (`degree-set`, `contains: ["b6"]`, on `mel`)',
@@ -254,7 +254,7 @@ export const U16: UnitSpec = {
           exercise: "predict",
           answer: ["choice"],
           minutes: 0.5,
-          what: '`chord("<Fm Ab>")`: F minor is F A♭ C and A♭ major is A♭ C E♭. How many notes change? (`choose`: one, F steps down to E♭ / two / all three)',
+          what: "Keep the shared notes of F minor and A♭ major in place. Predict how many voices must move, then listen for the bass stepping down from F to E♭.",
         },
         {
           kind: "investigate",
@@ -300,16 +300,15 @@ export const U16: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          'Eight bars of an anthem, `"<C G Am F C G F C>"`, with a pumping bass and a tune that ends do re mi. Bar 7 walks home through F. Rebuild it so the ending climbs home from below: A♭ then B♭, two beats each, into C. Then make it yours: move the climb, stretch it to a bar a chord, rewrite the tune above it.',
+          "Let your eight-bar chorus climb home. Save A♭, B♭, C for the second half. Give each step at least a beat and let C ring in bar 8. Try two beats each on A♭ and B♭ in bar 7. Keep a moving tune, chords and bass in both halves. Try aiming the tune at each new chord’s third.",
         required: {
-          rule: "contains-rn",
-          label: "♭VI, then ♭VII, then I: the climb home from below",
-          why: '`contains-rn` with `rn: ["bVI", "bVII", "I"]`, `min: 1`, `inOrder: true` (planned, feature `contains-rn.in-order`): the starter has no flat chord; `[Ab Bb]` into C passes at two beats or a bar a chord; B♭ then A♭ (the wrong order), A♭ alone, and A♭ B♭ into A minor fail.',
+          rule: "custom",
+          label: "The last three chord changes climb A♭ to B♭ to C under a moving tune with bass",
+          why: "`colour-phrase` checks consecutive changes into the final home chord. Repeated attacks and either pacing of the climb are welcome.",
         },
         suggestions: [
           'the bass on each chord\'s root, so it sings le te do (`bass-line`, `roots: { on: "change", minRatio: 0.75 }`)',
           'a tune whose strong beats are chord notes over the climb (`chord-tones-strong`, `harmony: "chords"`, ≥ 0.6): do re mi are the 3rds of A♭, B♭ and C',
-          "eight bars, so the ending has something to end (`bars` ≥ 8)",
         ],
         band: "band.axis-4bar",
         tracks: ["drums"],
@@ -352,7 +351,7 @@ export const U16: UnitSpec = {
       author: "U16a",
       idea: "♭III is the last of the four chords a major key borrows: E♭ in C, a major chord on the lowered 3rd note. I–♭III–IV is three major chords climbing, the sound of riff rock and sixties soul. Seen side by side, the four borrowed chords are simply C minor's chords inside a C major song, which is called modal mixture; and iv falling to I at the end of a phrase is the plagal cadence with a minor IV.",
       hook: {
-        hear: "Eight bars of riff rock on organ stabs and an overdriven guitar: C, E♭, F, C, three major chords climbing and home; then C, E♭, F minor, C, the same climb closing on the sad IV. The first time through the same eight bars are heard with the key's own E minor in place of E♭.",
+        hear: "Eight bars of riff rock on organ stabs and an overdriven guitar: C, E♭, F, C, three major chords climbing and home; then C, E♭, F minor, C, the same climb closing on the sad IV. The opening comparison isolates the first four bars and substitutes the key’s own E minor for E♭ in the first take.",
         code: `${T(100)}${THREE_MAJORS}`,
       },
       key: C,
@@ -365,14 +364,14 @@ export const U16: UnitSpec = {
           kind: "listen",
           exercise: "listen",
           minutes: 0.75,
-          what: "Two items over the Band's drums: `<C Em F C>` (four bars, the key's own chord on 3), then the hook, `<C Eb F C C Eb Fm C>` (eight bars).",
+          what: "Compare the opening four-bar riffs C–Em–F–C and C–E♭–F–C. Only bar 2 differs.",
         },
         {
           kind: "predict",
           exercise: "predict",
           answer: ["choice"],
           minutes: 0.5,
-          what: '`chord("<Cm Eb>")`: C minor, the home chord of the parallel minor, is C E♭ G. Step its C down to B♭. Which chord is that? (`choose`: E♭ major, E♭ G B♭ / G minor / B♭ major)',
+          what: "Predict which chord results when C moves down to B♭ while E♭ and G stay still. Hear the move from C minor to E♭ major with B♭ in the bass.",
         },
         {
           kind: "investigate",
@@ -406,7 +405,7 @@ export const U16: UnitSpec = {
           answer: ["choice"],
           minutes: 1.25,
           graded: true,
-          what: "Four endings in four keys, two chords each after a bar of home: which close is it? (`choice`: V to I / IV to I, the plagal cadence / iv to I, the plagal cadence with a minor IV.) Fixed items: G–C in C, B♭–F in F, Cm–G in G, Gm–D in D.",
+          what: "Four three-bar endings. Sing the highest organ note to identify iv–I in G, V–I in C, IV–I in F and iv–I in D. The top voice moves by a half step down, a half step up or a whole step down.",
         },
         {
           kind: "make",
@@ -420,11 +419,11 @@ export const U16: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          "A riff over two chords, C and F, with a bass and organ stabs. You now have seven chords for it: C, F and G from C major, and E♭, A♭, B♭ and F minor from C minor. Write a four- or eight-bar loop that brings in E♭ and anything else you like from the minor side; try closing on F minor into C.",
+          "Open with a riff over four bars of chords. Include C major and E♭ major, the borrowed ♭III, within those four bars. Keep chords, bass and a moving riff in both halves. Try another chord from C minor, or let F minor lead back to C.",
         required: {
-          rule: "contains-rn",
-          label: "♭III somewhere in your loop",
-          why: '`contains-rn` with `rn: ["bIII"]`, `min: 1` (graded today): the starter `<C F C F>` has none; `<C Em F Fm>` fails (E minor is the key\'s own iii; iv alone is not ♭III); `<C Eb F Fm>`, `<C Eb Bb F>` and `<C Eb Ab Bb>` pass.',
+          rule: "custom",
+          label: "C major and E♭ major in the first four bars, under a moving riff with bass",
+          why: "`colour-phrase` grades the four bars heard in the song’s intro. E♭ after the intro cannot supply its borrowed chord. The tonic may come before or after it.",
         },
         suggestions: [
           'a second borrowed chord beside it (`contains-rn` with `kind: ["borrowed"]`, `min: 2`; planned, feature `contains-rn.kind`)',
@@ -472,7 +471,7 @@ export const U16: UnitSpec = {
       author: "U16b",
       idea: "A minor key borrows back from the major key on the same home note, and again each chord is one changed note, this time raised. End on the major home chord instead of the minor one (A minor's last chord becomes A major: C rises to C♯, the Picardy third) and the piece ends in sunlight. Make iv major (D minor becomes D: F rises to F♯) and you have the bright IV of Dorian inside a minor song.",
       hook: {
-        hear: "Eight bars of a minor ballad on piano, upright bass and a strings pad, with an acoustic guitar on the tune: A minor, D major, F, E, twice, and the last chord is A major, the tune rising to C♯. Before it, the same eight bars with nothing borrowed: D minor in bars 2 and 6 and A minor at the end.",
+        hear: "Eight bars of a minor ballad on piano, upright bass and a strings pad, with an acoustic guitar on the tune: A minor, D major, F, E, then A minor, D major, F and E in one bar and a final A major under C♯. Before it, the same eight bars with nothing borrowed: D minor in bars 2 and 6 and A minor at the end.",
         code: `${T(88)}${SUNLIGHT}`,
       },
       key: A_MINOR,
@@ -504,7 +503,7 @@ export const U16: UnitSpec = {
           exercise: "predict",
           answer: ["choice"],
           minutes: 0.5,
-          what: '`chord("<Am A>")`: the last chord changes from A minor to A major. Which note moves, and where? (`choose`: C up a half step to C♯ / E up to F / A down to G♯)',
+          what: "Predict which voice moves up a half step to turn A minor into A major. Hear C rise to C♯ between the fixed A and E.",
         },
         {
           kind: "investigate",
@@ -552,11 +551,11 @@ export const U16: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          'Eight bars in A minor, `"<Am Dm F E Am Dm E Am>"`, with a bass, a strings pad and a tune. Let it end in sunlight: make the last chord A major and let the tune find C♯ (`2#`) or stay on A. Then try the bright IV, D for D minor, wherever the verse needs a lift, and make the tune yours.',
+          "Establish A minor in the bridge. Keep the chords, bass and moving tune in both halves. Let bar 8 end on A major for at least a beat. Listen for C turning to C♯. Try that change in the tune or use D major in an earlier bar.",
         required: {
           rule: "custom",
-          label: "The piece ends on the major home chord",
-          why: 'Corrections pass (theory-g 4): `custom` `last-chord` with `rn: ["I"]`, the last chord that sounds, read in A minor; `[A Am]` and `[A E]` in bar 8 contain A major but end on A minor and on E, and fail. Before: `contains-rn` with `rn: ["I"]`, `min: 1` and `section: { bars: [8, 8] }` in A minor (graded today; the Make is `bars: [8, 8]`): the starter ends on A minor ("i (Am) is minor: I is A major, with C♯"); an ending on C major (III) fails; `A` in bar 8 passes, whatever the other seven bars hold.',
+          label: "The last chord that sounds is A major, the major home chord",
+          why: "`colour-phrase` checks a true shift from the minor tonic to major. The final A major must sound in bar 8 for a beat or more. A7 keeps pulling on to D and will not close this phrase.",
         },
         suggestions: [
           'the bright IV somewhere before the end (`contains-rn`, `rn: ["IV"]`, `min: 1`: D major in A minor)',
@@ -614,6 +613,7 @@ export const U16: UnitSpec = {
       canDo: ["cd.compose.reharmonize", "cd.hear.chromatic"],
       uses: [
         ...BASE,
+        "tb.anchor",
         "scale.major",
         "snd.rhodes",
         "snd.upright",
@@ -633,7 +633,7 @@ export const U16: UnitSpec = {
           exercise: "predict",
           answer: ["choice"],
           minutes: 0.5,
-          what: "Bar 6 of the tune is three Ds. Which borrowed chord has D in it and could go under that bar? (`choose`: B♭ major, B♭ D F / A♭ major, A♭ C E♭ / F minor, F A♭ C)",
+          what: "Bar 6 of the tune is three Ds. Which borrowed triad contains D? (`choose`: B♭ major / A♭ major / F minor). Spell before hearing all three.",
         },
         {
           kind: "investigate",
@@ -700,7 +700,7 @@ export const U16: UnitSpec = {
           song: "song.aura-lee",
           fragment: "the verse, bars 1–8: two phrases on the same tune",
           degrees: AURA_VERSE,
-          key: "C4:major",
+          key: "C5:major",
           letters:
             "<[eb4 ab4 g4 ab4] [bb4 f4 bb4@2] [ab4 g4 f4 g4] ab4 [eb4 ab4 g4 ab4] [bb4 bb4 bb4@2] [ab4 g4 f4 g4] ab4>",
           sourceKey: "Ab4:major",
@@ -728,7 +728,7 @@ export const U16: UnitSpec = {
           "The Coda says: you can now put new chords under a tune without changing it, and tell a borrowed chord from a secondary dominant by ear (milestone ms.18: you can use chords from outside the key). Next: Modulation, where the key itself moves.",
       },
       notes: [
-        "Evaluated: the verse in C is G3 C4 B3 C4 | D4 A3 D4 (held) | C4 B3 A3 B3 | C4 | G3 C4 B3 C4 | D4 D4 D4 (held) | C4 B3 A3 B3 | C4. Every long note belongs to the hook's chord under it: D and A to D7 (bar 2), the three Ds to D7 (bar 6), the held C to A♭ as its 3rd and to B♭ as its 9th (bar 4). The first C of bars 3 and 7 is a suspension over G7 for one beat, falling to B (U07.L05); the 1887 piano part has a cadential chord there and X1's plain setting has the same C over G.",
+        "Evaluated: the verse in C is G4 C5 B4 C5 | D5 A4 D5 (held) | C5 B4 A4 B4 | C5 | G4 C5 B4 C5 | D5 D5 D5 (held) | C5 B4 A4 B4 | C5. D and A are chord tones over D7 (bar 2), as are the three Ds in bar 6. The held C is the 3rd of A♭ and an extension over B♭, its 9th (bar 4). The first C of bars 3 and 7 is a suspension over G7 for one beat, falling to B (U07.L05); the 1887 piano part has a cadential chord there and X1's plain setting has the same C over G.",
         "Why this tune: its verse has long notes on 1 and 2, the degrees borrowed chords take best (1 fits iv and ♭VI, 2 fits ♭VII), and a bar on 2 6 2 that takes V7/V whole. A learner who chose Red River Valley in X1 knows Aura Lee from the song choice and the L5 gym; the starter gives the plain chords either way. Never use the 1956 adaptation's chorus or its chords (contracts §2.8); the lab stays on the verse.",
         "The modify step has two marked regions, like U16.L04's: `G7` for the G between them earns `harmony.pcset` on bar 3 (probed), so the edit-outside test changes the first C or the tune. Its target is `<C Bb G [C Fm]>`: the phrase cadences V–I on the first half of its last bar and the sad IV follows as an afterthought that falls back into the loop's first chord (a plagal close after the cadence). `[Fm C]` would put F minor straight after G; the lesson does not teach that order.",
         '`reharmonize`, `contains-rn.kind` and `contains-rn.in-order` are PLANNED: the Make fails check 2 until the grader lists the rule. `fam.har.chromatic` answers with `bar-buttons` ("in which bar does a chord step outside the key?") or a `choice` of the level\'s chords with the bar marked (packages/drills `harmony-chromatic`); a generator stimulus has no tests in the lesson.',

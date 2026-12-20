@@ -235,10 +235,9 @@ describe("CF-A Album Single", () => {
 
   test("a bridge that is the chorus renamed: the borrowed chord it carried is gone, and the suggestion line says it is no different from the chorus", async () => {
     const r = await devices(P.CFA_MISS_BRIDGE_RENAMED);
-    expect(r.open).toEqual(["devices", "ending"]);
+    expect(r.open).toEqual(["devices", "bridge", "ending"]);
     expect(r.firstBars["borrowed chord"]).toBeNull();
-    // The form rule counts a section named for a bridge (contracts §6.3); the suggestion line says what is wrong.
-    expect(r.rows.find((x) => x.id === "bridge")?.state).toBe("met");
+    expect(r.detail("bridge")).toMatch(/bridge .*repeats the chorus .*exactly/);
     expect(r.detail("contrast")).toContain("the bridge is no higher or lower in tune");
   });
 

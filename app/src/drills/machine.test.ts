@@ -12,7 +12,7 @@ import {
   shownOutcome,
   type TrialSource,
 } from "./machine.ts";
-import { answerOf, expectedValueOf, planDrillSet, surfaceOf } from "./model.ts";
+import { answerOf, expectedValueOf, planDrillSet, surfaceOf, tapFeedback, tapReport } from "./model.ts";
 
 const registry = createRegistry(families, []);
 const def = (id: string) => families.find((f) => f.id === id) as FamilyDef;
@@ -57,6 +57,8 @@ const deps: DrillDeps = {
 };
 
 interface Spy {
+  presented: number;
+  automaticAuditions: boolean[];
   persisted: number[];
   /** What the runtime would save for a reload, as the last persist left it (runtime.ts `persist`). */
   saved: Omit<ResumeState, "session"> | null;
@@ -69,19 +71,43 @@ interface Spy {
 
 function run(
   s: DrillSession,
-  opts: { resume?: ResumeState | null; source?: TrialSource; failStart?: number; quiet?: boolean } = {},
+  opts: {
+    resume?: ResumeState | null;
+    resumed?: Omit<ResumeState, "session">;
+    source?: TrialSource;
+    failStart?: number;
+    quiet?: boolean;
+    tapStarted?: boolean;
+  } = {},
 ) {
-  const spy: Spy = { persisted: [], saved: null, sent: [], sentRecords: [], finished: null, done: 0 };
+  const spy: Spy = {
+    presented: 0,
+    automaticAuditions: [],
+    persisted: [],
+    saved: null,
+    sent: [],
+    sentRecords: [],
+    finished: null,
+    done: 0,
+  };
   let starts = 0;
   const machine = drillMachine.provide({
     actors: {
       start: fromPromise(async () => {
         starts++;
         if (opts.failStart && starts <= opts.failStart) throw new Error("server is offline");
-        return { session: s, source: opts.source ?? sourceFor(s) };
+        return {
+          session: s,
+          source: opts.source ?? sourceFor(s),
+          ...(opts.resumed && { resumed: opts.resumed }),
+        };
       }),
-      present: fromCallback(() => () => {}),
-      audition: fromCallback(({ sendBack }) => {
+      present: fromCallback(() => {
+        spy.presented++;
+        return () => {};
+      }),
+      audition: fromCallback(({ sendBack, input }) => {
+        spy.automaticAuditions.push(input.automatic === true);
         sendBack({ type: "AUDITION_DONE" });
         return () => {};
       }),
@@ -121,6 +147,7 @@ function run(
     warmupItemId: null,
     sessionId: null,
     quiet: opts.quiet ?? false,
+    tapStarted: opts.tapStarted ?? false,
     tolCents: 50,
     resume: opts.resume ?? null,
     deps,
@@ -187,6 +214,60 @@ describe("drill machine", () => {
     expect(actor.getSnapshot().context.records[0]?.rtMs).toBe(0);
   });
 
+  test("a contour answer waits for the last note, including after an interrupted first listen", async () => {
+    const { actor, spy } = run(session("fam.mel.dictation", 1));
+    await waitFor(actor, (st) => st.matches({ trial: "presenting" }));
+    answer(actor, false);
+    expect(actor.getSnapshot().matches({ trial: "presenting" })).toBe(true);
+    actor.send({ type: "PLAYBACK_FAILED" });
+    answer(actor, false);
+    expect(spy.sent).toEqual([]);
+    actor.send({ type: "REPLAY" });
+    actor.send({ type: "STAGE", stage: "listen" });
+    answer(actor, false);
+    expect(spy.sent).toEqual([]);
+    actor.send({ type: "TARGET_STARTED" });
+    answer(actor, true);
+    expect(spy.sent).toEqual([0]);
+    expect(actor.getSnapshot().context.replays).toBe(0);
+    actor.stop();
+  });
+
+  test("a failed first listen stays free, then a replay counts when its target starts", async () => {
+    const { actor } = run(session("fam.pit.compare", 1));
+    await waitFor(actor, (st) => st.matches({ trial: "presenting" }));
+    actor.send({ type: "PLAYBACK_FAILED" });
+    expect(actor.getSnapshot().matches({ trial: "answering" })).toBe(true);
+    expect(actor.getSnapshot().context.targetFailed).toBe(true);
+    actor.send({ type: "REPLAY" });
+    actor.send({ type: "TARGET_STARTED" });
+    actor.send({ type: "PRESENTED" });
+    expect(actor.getSnapshot().context.replays).toBe(0);
+    expect(actor.getSnapshot().context.targetFailed).toBe(false);
+    actor.send({ type: "REPLAY" });
+    actor.send({ type: "STAGE", stage: "count-in" });
+    expect(actor.getSnapshot().context.replays).toBe(0);
+    actor.send({ type: "TARGET_STARTED" });
+    expect(actor.getSnapshot().context.replays).toBe(1);
+    actor.send({ type: "PRESENTED" });
+    expect(actor.getSnapshot().context.replays).toBe(1);
+    actor.stop();
+  });
+
+  test("a failed replay does not spend the allowance or erase a separate A/B listen", async () => {
+    const { actor } = run(session("fam.pit.compare", 1));
+    await waitFor(actor, (st) => st.matches({ trial: "presenting" }));
+    actor.send({ type: "PRESENTED" });
+    actor.send({ type: "REPLAY" });
+    actor.send({ type: "LISTENED" });
+    actor.send({ type: "PLAYBACK_FAILED" });
+    expect(actor.getSnapshot().context.replays).toBe(1);
+    actor.send({ type: "REPLAY" });
+    actor.send({ type: "PRESENTED" });
+    expect(actor.getSnapshot().context.replays).toBe(2);
+    actor.stop();
+  });
+
   test("replays are counted per trial; Show me reveals with no credit; the cue replays the cadence", async () => {
     const { actor } = run(session("fam.pit.compare", 2));
     await waitFor(actor, (st) => st.matches({ trial: "presenting" }));
@@ -211,9 +292,92 @@ describe("drill machine", () => {
     expect(actor.getSnapshot().context.replays).toBe(0);
   });
 
-  test("tap trials are graded from the captured taps (perfect taps pass the pulse)", async () => {
+  test("a tap set waits before playback, even in Quiet mode, then Next continues it immediately", async () => {
+    const s = session("fam.rhy.pulse", 2);
+    const { actor, spy } = run(s, { quiet: true });
+    await waitFor(actor, (st) => st.context.current !== null);
+    actor.send({ type: "QUIET", quiet: true });
+    actor.send({ type: "QUIET", quiet: false });
+    actor.send({ type: "SKIP_SUNG" });
+    actor.send({ type: "CAPTURED", taps: [] });
+    expect(actor.getSnapshot().matches({ trial: "ready" })).toBe(true);
+    expect(spy.presented).toBe(0);
+    expect(spy.sent).toEqual([]);
+    actor.send({ type: "START" });
+    expect(spy.presented).toBe(1);
+    actor.send({ type: "CAPTURED", taps: [] });
+    expect(spy.sent).toEqual([0]);
+    actor.send({ type: "NEXT" });
+    expect(spy.presented).toBe(2);
+    expect(actor.getSnapshot().matches({ trial: "presenting" })).toBe(true);
+    const saved = spy.saved as Omit<ResumeState, "session">;
+    for (const opts of [{ resume: { session: s, ...saved } }, { resumed: saved }]) {
+      const resumed = run(s, { ...opts, tapStarted: true });
+      await waitFor(resumed.actor, (st) => st.context.current !== null);
+      expect(resumed.actor.getSnapshot().context.index).toBe(1);
+      expect(resumed.actor.getSnapshot().matches({ trial: "ready" })).toBe(true);
+      expect(resumed.spy.presented).toBe(0);
+      expect(resumed.spy.sent).toEqual([]);
+      resumed.actor.send({ type: "START" });
+      expect(resumed.spy.presented).toBe(1);
+    }
+  });
+
+  test("a mixed review waits when it changes from a listening question to a timed tap", async () => {
+    const s = session("fam.pit.compare", 2);
+    const listen = sourceFor(s);
+    const tap = sourceFor(session("fam.rhy.pulse", 1));
+    const source: TrialSource = { total: 2, at: (i) => (i ? tap : listen).at(0, []) };
+    const { actor, spy } = run(s, { source });
+    await waitFor(actor, (st) => st.context.current !== null);
+    expect(spy.presented).toBe(1);
+    actor.send({ type: "PRESENTED" });
+    actor.send({ type: "REVEAL" });
+    actor.send({ type: "NEXT" });
+    expect(actor.getSnapshot().matches({ trial: "ready" })).toBe(true);
+    expect(spy.presented).toBe(1);
+  });
+
+  test("session pause cancels a tap window without recording a miss behind the overlay", async () => {
+    const { actor, spy } = run(session("fam.rhy.pulse", 1), { tapStarted: true });
+    await waitFor(actor, (st) => st.matches({ trial: "presenting" }));
+    const trial = actor.getSnapshot().context.current;
+    actor.send({ type: "STAGE", stage: "respond", startedAt: 123 });
+    actor.send({ type: "PAUSE_TAP" });
+    actor.send({ type: "CAPTURED", taps: [] });
+    expect(actor.getSnapshot().matches({ trial: "ready" })).toBe(true);
+    expect(actor.getSnapshot().context.stage).toBeNull();
+    expect(actor.getSnapshot().context.stageAt).toBeNull();
+    expect(spy.sent).toEqual([]);
+    actor.send({ type: "START" });
+    expect(actor.getSnapshot().context.current).toBe(trial);
+    expect(spy.presented).toBe(2);
+    actor.send({ type: "CAPTURED", taps: [] });
+    expect(spy.sent).toEqual([0]);
+  });
+
+  test("every new staff waits for reading time, even after Start the set, while a retake starts at once", async () => {
+    const { actor, spy } = run(session("fam.rhy.read", 2), { tapStarted: true });
+    await waitFor(actor, (st) => st.context.current !== null);
+    expect(actor.getSnapshot().matches({ trial: "ready" })).toBe(true);
+    expect(spy.presented).toBe(0);
+    actor.send({ type: "START" });
+    actor.send({ type: "CAPTURED", taps: [] });
+    actor.send({ type: "RETRY" });
+    expect(actor.getSnapshot().matches({ trial: "presenting" })).toBe(true);
+    expect(spy.presented).toBe(2);
+    actor.send({ type: "CAPTURED", taps: [] });
+    actor.send({ type: "NEXT" });
+    expect(actor.getSnapshot().context.index).toBe(1);
+    expect(actor.getSnapshot().matches({ trial: "ready" })).toBe(true);
+    expect(spy.presented).toBe(2);
+    actor.send({ type: "START" });
+    expect(spy.presented).toBe(3);
+  });
+
+  test("an explicit set start goes straight to the graded tap trial", async () => {
     const s = session("fam.rhy.pulse", 1);
-    const { actor } = run(s);
+    const { actor } = run(s, { tapStarted: true });
     await waitFor(actor, (st) => st.matches({ trial: "presenting" }));
     // A widget answer is refused for a tap trial.
     actor.send({ type: "SUBMIT", answer: { choice: ["x"] } });
@@ -229,10 +393,11 @@ describe("drill machine", () => {
   });
 
   test("a sung trial waits for Start: nothing plays and the mic stays closed until the learner presses it", async () => {
-    const { actor } = run(session("fam.pit.match", 2));
+    const { actor, spy } = run(session("fam.pit.match", 2), { tapStarted: true });
     await waitFor(actor, (st) => st.matches({ trial: "ready" }));
     await new Promise((r) => setTimeout(r, 30));
     expect(actor.getSnapshot().matches({ trial: "ready" })).toBe(true);
+    expect(spy.presented).toBe(0);
     actor.send({ type: "START" });
     await waitFor(actor, (st) => st.matches({ trial: "presenting" }));
     // Skip singing works before Start too.
@@ -240,6 +405,24 @@ describe("drill machine", () => {
     await waitFor(other.actor, (st) => st.matches({ trial: "ready" }));
     other.actor.send({ type: "SKIP_SUNG" });
     expect(other.actor.getSnapshot().context.records[0]?.response.skipped).toBe(true);
+  });
+
+  test("recovering a silent or interrupted echo costs no replay and records no take", async () => {
+    const { actor } = run(session("fam.mel.echo", 2));
+    await waitFor(actor, (st) => st.matches({ trial: "ready" }));
+    actor.send({ type: "START" });
+    const trial = actor.getSnapshot().context.current;
+    actor.send({ type: "PLAYBACK_FAILED" });
+    expect(actor.getSnapshot().context.targetFailed).toBe(true);
+    actor.send({ type: "REPLAY" });
+    actor.send({ type: "MIC_ERROR", message: "Input lost" });
+    actor.send({ type: "REPLAY" });
+    const ctx = actor.getSnapshot().context;
+    expect(ctx.current).toBe(trial);
+    expect(ctx.replays).toBe(0);
+    expect(ctx.records).toHaveLength(0);
+    expect(ctx.targetFailed).toBe(false);
+    expect(ctx.micError).toBeNull();
   });
 
   test("a sung part can be skipped with Shift+S: logged, no evidence, no penalty", async () => {
@@ -376,6 +559,23 @@ describe("drill machine", () => {
     expect(second.spy.finished).toEqual([0]);
   });
 
+  test("a server-confirmed finish opens the summary without a trial or another finish", async () => {
+    const s = session("fam.pit.compare", 1);
+    const first = run(s);
+    await waitFor(first.actor, (st) => st.matches({ trial: "presenting" }));
+    first.actor.send({ type: "PRESENTED" });
+    answer(first.actor, false);
+    const { outcomes, records } = first.actor.getSnapshot().context;
+    first.actor.stop();
+    const saved = { ...s, finishedAt: "2026-11-11T10:05:00.000Z" };
+    const second = run(saved, { resume: { session: saved, outcomes, records } });
+    await waitFor(second.actor, (st) => st.matches("summary"));
+    expect(second.spy.finished).toBeNull();
+    expect(second.spy.sent).toEqual([]);
+    expect(second.spy.presented).toBe(0);
+    expect(second.actor.getSnapshot().context.outcomes).toEqual(outcomes);
+  });
+
   test("a failed start can be retried", async () => {
     const { actor } = run(session("fam.pit.compare", 1), { failStart: 1 });
     await waitFor(actor, (st) => st.matches("failed"));
@@ -386,10 +586,32 @@ describe("drill machine", () => {
 
   // --- Wave 3: functional ear training --------------------------------------------------------------
 
+  test("a degree choice waits for the first target, including after a failed cue", async () => {
+    const { actor, spy } = run(session("fam.deg.fet-major", 4));
+    await waitFor(actor, (s) => s.matches({ trial: "presenting" }));
+    answerDegree(actor, false);
+    expect(actor.getSnapshot().matches({ trial: "presenting" })).toBe(true);
+    actor.send({ type: "PLAYBACK_FAILED" });
+    answerDegree(actor, false);
+    expect(actor.getSnapshot().matches({ trial: "answering" })).toBe(true);
+    actor.send({ type: "CUE" });
+    answerDegree(actor, false);
+    expect(actor.getSnapshot().matches({ trial: "cueing" })).toBe(true);
+    actor.send({ type: "PRESENTED" });
+    actor.send({ type: "REPLAY" });
+    answerDegree(actor, false);
+    expect(spy.sent).toEqual([]);
+    actor.send({ type: "TARGET_STARTED" });
+    answerDegree(actor, true);
+    expect(actor.getSnapshot().matches("feedback")).toBe(true);
+    expect(spy.sent).toEqual([0]);
+    expect(actor.getSnapshot().context.replays).toBe(0);
+  });
+
   /** Answers the current FET trial on the degree pad, right or with a wrong degree of its set. */
   test("an FET answer is followed by hearing it resolve (right) or yours vs it (wrong)", async () => {
     const s = session("fam.deg.fet-major", 8);
-    const { actor } = run(s, {
+    const { actor, spy } = run(s, {
       // No sung resolutions here: every trial shows the automatic listen-back.
       source: (() => {
         const base = sourceFor(s);
@@ -416,6 +638,8 @@ describe("drill machine", () => {
     actor.send({ type: "PRESENTED" });
     answerDegree(actor, false);
     expect(audits.at(-1)).toBe("compare");
+    actor.send({ type: "AUDITION", what: "compare" });
+    expect(spy.automaticAuditions).toEqual([true, true, false]);
     const rec = actor.getSnapshot().context.records[1];
     expect(rec).toMatchObject({ revealed: false, modality: "normal", sungResolution: null });
   });
@@ -550,6 +774,14 @@ describe("drill machine", () => {
     expect(skipped).toBe(true);
   });
 
+  test("a bar audition counts even while the opening presentation is finishing", async () => {
+    const { actor } = run(session("fam.mel.dictation", 2));
+    await waitFor(actor, (st) => st.matches({ trial: "presenting" }));
+    actor.send({ type: "LISTENED" });
+    actor.send({ type: "PRESENTED" });
+    expect(actor.getSnapshot().context.replays).toBe(1);
+  });
+
   test("A/B listening while answering counts as a replay", async () => {
     const { actor } = run(session("fam.pit.compare", 1));
     await waitFor(actor, (st) => st.matches({ trial: "presenting" }));
@@ -659,7 +891,7 @@ describe("drill machine: Try again", () => {
   });
 
   test("a tapped trial is tapped again as practice; the first taps stay the record", async () => {
-    const { actor } = run(session("fam.rhy.pulse", 1));
+    const { actor } = run(session("fam.rhy.pulse", 1), { tapStarted: true });
     await waitFor(actor, (st) => st.matches({ trial: "presenting" }));
     const trial = actor.getSnapshot().context.current?.trial as Trial;
     const taps = trial.params.tapTargets as number[];
@@ -675,6 +907,19 @@ describe("drill machine: Try again", () => {
     expect(ctx.records[0]?.correct).toBe(true);
     expect(ctx.records[0]?.response.taps).toHaveLength(taps.length);
     expect(ctx.records[0]?.retries).toBe(1);
+    // A second retry picks up speed. Its own alignment and warning reach
+    // the pad and verdict. The stored first take is still the steady one.
+    actor.send({ type: "RETRY" });
+    const rushing = taps.map((t, i) => t - 0.07 - (0.14 * i) / (taps.length - 1));
+    actor.send({ type: "CAPTURED", taps: rushing });
+    const retried = actor.getSnapshot().context;
+    const shown = shownOutcome(retried);
+    if (!shown) throw new Error("Missing practice result");
+    expect(shown.result.correct).toBe(true);
+    expect(tapReport(shown.result)).toContain(`${taps.length} of ${taps.length} hits matched`);
+    expect(tapFeedback(shown.result)).toContain("earlier as you went");
+    expect(retried.records[0]?.response.taps).toEqual(taps.map((t) => t + 0.01));
+    expect(retried.records[0]?.retries).toBe(2);
   });
 
   test("Quiet mode: a sung trial heard in the head is heard again as practice; the mic never opens", async () => {

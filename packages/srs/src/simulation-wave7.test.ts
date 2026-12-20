@@ -1,6 +1,6 @@
 // The contract gate of §7.4 over the WHOLE course, session 1 to session 270 (contracts 2.2 §2.7; 259 before Oak 2.0 W2): every family of
 // the catalog as content/families.ts tunes it (Wave 7: stage G, the rest of stage H, the sound families, with the
-// level gates of the track lessons) and every fact deck, the advanced tracks' ten among them (content/decks
+// level gates of the track lessons) and every fact deck, the advanced tracks' eleven among them (content/decks
 // wave7.ts, one new card a day each), introduced in complete LEGAL orders of all 270 sessions (§7.6):
 //   - "early": each track taken the day it opens, so J1–J3 and R1–R3 interleave with U14–U17 and A1.L01–L04 sit
 //     in U03–U09 (the earliest legal route of every track lesson);
@@ -115,7 +115,7 @@ describe("§7.4 over the whole course, 270 sessions, the tracks in every order",
       const list = ORDERS[`core, then ${p.join(" ")}`] as readonly string[];
       expect(list.indexOf("CF-A.S4")).toBeLessThan(list.indexOf(`${p[0]}1.L01`));
     }
-    // The ten track decks are in the catalog with their cards.
+    // The track decks are in the catalog with their cards.
     const ids = new Set(simCatalogOf(families, decks, early).deckBatches.map(([id]) => id));
     for (const d of WAVE7_DECKS) expect([d.id, ids.has(d.id)]).toEqual([d.id, true]);
     expect(TRACK_FAMILIES.size).toBeGreaterThanOrEqual(6);

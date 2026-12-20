@@ -116,9 +116,9 @@ export const U04_PROPOSALS: readonly ProposalDef[] = [
     },
     edits: [
       {
-        find: 'const bassIntro = note("<~ ~ [c2@3 c2@2 c2@3] [f2@3 f2@2 f2@3]>").s("sine").decay(1.2).sustain(.7).postgain(.5)',
+        find: 'const bassIntro = note("<~ ~ [c2@3 c2@2 c2@3] [d2@3 d2@2 d2@3]>").s("sine").decay(1.2).sustain(.7).postgain(.5)',
         replace:
-          'const bassIntro = note("<~ ~ [c2@3 c2@2 c2@3] [f2@3 f2@2 f2@3]>").s("sine").decay(.3).sustain(0).postgain(.5)',
+          'const bassIntro = note("<~ ~ [c2@3 c2@2 c2@3] [d2@3 d2@2 d2@3]>").s("sine").decay(.3).sustain(0).postgain(.5)',
       },
       {
         find: 'const bassVerse = note("<[c2@3 c2@2 c2@3] [f2@3 f2@2 f2@3]>").s("sine").decay(1.2).sustain(.7).postgain(.5)',
@@ -126,9 +126,9 @@ export const U04_PROPOSALS: readonly ProposalDef[] = [
           'const bassVerse = note("<[c2@3 c2@2 c2@3] [f2@3 f2@2 f2@3]>").s("sine").decay(.3).sustain(0).postgain(.5)',
       },
       {
-        find: 'const bassOutro = note("<[c2@3 c2@5] [f2@3 f2@5]>").s("sine").decay(1.2).sustain(.7).postgain(.5)',
+        find: 'const bassOutro = note("<[c2@3 c2@5] [d2@3 d2@5]>").s("sine").decay(1.2).sustain(.7).postgain(.5)',
         replace:
-          'const bassOutro = note("<[c2@3 c2@5] [f2@3 f2@5]>").s("sine").decay(.3).sustain(0).postgain(.5)',
+          'const bassOutro = note("<[c2@3 c2@5] [d2@3 d2@5]>").s("sine").decay(.3).sustain(0).postgain(.5)',
       },
       {
         find: 'const bassOutro2 = note("c2").s("sine").decay(1.2).sustain(.7).postgain(.5)',

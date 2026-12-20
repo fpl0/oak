@@ -2,11 +2,18 @@
 // drawn at all (a kind the answers registry has no widget for yet never strands the learner), the "match this
 // sound" steps of A1 (a `controls` matcher: the sound to match is heard from the start, A against B), and what the
 // host passes the Workbench for the scope / spectrum panel and a step's visual probe.
-import type { Exercise } from "@oak/api";
+import { type Exercise, type StepDef, stripMarkers } from "@oak/api";
 import type { ScopePanel } from "@oak/strudel";
 import type { AnswerKind, AnswerSpec, AnswerSpecOf } from "../answers/types.ts";
 import { type ScopePanelHostProps, scopePanelOf } from "../lib/scope-panel.ts";
 import { answerSpecOf, partsOf } from "./model.ts";
+
+/** Some Makes introduce a separate demonstration in the prose. The learner's starter already has an editor. */
+export function separateMakeExample(step: StepDef): boolean {
+  const task = step.exercise;
+  if (!step.example || task?.kind !== "code-make") return false;
+  return stripMarkers(step.example.code).code.trim() !== stripMarkers(task.code.starter).code.trim();
+}
 
 /** Whether the registry draws a widget for this answer surface (injected so the rule stays pure in tests). */
 export type WidgetAvailable = (spec: AnswerSpec) => boolean;
@@ -27,14 +34,24 @@ export function registryHas(widgetFor: (spec: AnswerSpecOf<AnswerKind>) => unkno
 
 type CodePart = Extract<Exercise, { kind: "code-modify" | "code-make" | "error-hunt" | "code-fill" }>;
 
+type MatcherShape = { m?: string; of?: readonly MatcherShape[] };
+
+function hasControlsMatcher(m: MatcherShape | undefined): boolean {
+  if (!m) return false;
+  if (m.m === "controls") return true;
+  return m.m === "all" && Array.isArray(m.of) && m.of.some((sub) => hasControlsMatcher(sub));
+}
+
 /**
- * A "match this sound" step (A1.L02–L04): a code step graded on its controls (`matcher.m === "controls"`). The
- * learner matches a sound by ear, so the sound to match plays from the start (A: yours, B: the sound to match).
+ * A "match this sound" step (A1.L02–L07): a code step graded on its controls (either directly or inside an
+ * `all` matcher). The learner matches a sound by ear, so the sound to match plays from the start (A: yours,
+ * B: the sound to match).
  */
 export function isMatchSound(ex: Exercise | undefined): boolean {
-  if (!ex) return false;
-  const m = (ex as Partial<CodePart> & { matcher?: { m?: string } }).matcher;
-  return (ex.kind === "code-modify" || ex.kind === "code-make") && m?.m === "controls";
+  // An exploratory range (e.g. resonance) has no target to match by ear.
+  if (!ex || (ex.kind === "code-modify" && ex.target.audible === false)) return false;
+  const m = (ex as Partial<CodePart> & { matcher?: MatcherShape }).matcher;
+  return (ex.kind === "code-modify" || ex.kind === "code-make") && hasControlsMatcher(m);
 }
 
 /** The A/B labels of a "match this sound" step. */

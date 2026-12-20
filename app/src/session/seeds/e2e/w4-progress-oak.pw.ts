@@ -43,11 +43,11 @@ test("progress after C2 and X1: the album milestone, the ladder's graded passes,
   request,
 }) => {
   await seed(request, "X1 released");
-  // The real ladder: three graded L1 passes from GYM.01–03 (the third at R1), no level-up yet.
+  // Three L1 passes in the gym. X1 earns credit at L5 without separate checks at L2–4.
   expect(await api(request, "GET", "/api/ladder")).toMatchObject({
     level: 1,
     realism: 1,
-    gradedPasses: { "1": 3 },
+    gradedPasses: { "1": 3, "2": 0, "3": 0, "4": 0, "5": 1 },
   });
   await api(request, "PUT", "/api/voice/quiet", { quiet: true, scope: "today" });
   const open = async (p: Page) => {
@@ -72,7 +72,10 @@ test("progress after C2 and X1: the album milestone, the ladder's graded passes,
   await expect(ladder.locator('[data-rung="1"]')).toContainText("You can transcribe a drum loop.");
   await expect(ladder.locator('[data-rung="1"]').getByTestId("graded-pass-flag")).toBeVisible();
   await expect(ladder.locator('[data-rung="2"]').getByTestId("graded-pass-flag")).toHaveCount(0);
-  await expect(ladder.locator('[data-rung="3"]')).toHaveAttribute("data-state", "ahead");
+  await expect(ladder.locator('[data-rung="3"]')).toContainText("Credit from L5");
+  await expect(ladder.locator('[data-rung="2"]')).not.toContainText("You can now transcribe a bass line.");
+  await expect(ladder.locator('[data-rung="5"]').getByTestId("graded-pass-flag")).toBeVisible();
+  await expect(ladder.locator('[data-rung="6"]')).toHaveAttribute("data-state", "ahead");
   await expect(ladder).toContainText("Only a graded pass counts");
   // The can-dos the course has reached are in view; later ones wait under "Later in the course".
   const compose = page.getByTestId("ledger-compose");
@@ -84,7 +87,7 @@ test("progress after C2 and X1: the album milestone, the ladder's graded passes,
   ).toBeVisible();
   await expect(page.getByTestId("ledger-read").locator('[data-cando="cd.read.chord-symbols"]')).toBeVisible();
   // Quiet mode: the sing can-dos wait for the mic; nothing reads as a failure.
-  await expect(page.getByTestId("ledger-sing-quiet")).toContainText("Nothing else does.");
+  await expect(page.getByTestId("ledger-sing-quiet")).toContainText("You can keep listening and writing.");
   // (ms.05's own copy says "the minor unit behind you": no loss framing is a phrase, not that word.)
   await expect(page.locator("main")).not.toContainText(/\bfailed\b|fell behind|you lost|you'll lose/i);
   await matrix(page, "w4-progress", open);

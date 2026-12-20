@@ -15,7 +15,7 @@ import { readsAs, type TextKind } from "../normalize.ts";
 import { emptyValue } from "../response.ts";
 import { groupingMarks, lanesReport, sameEuclid, splitLanes } from "../rhythm7.ts";
 import { valueDegrees } from "../scale.ts";
-import { centsText, degreeNotes } from "../sing.ts";
+import { centsText, DEFAULT_SING_TOL, degreeNotes } from "../sing.ts";
 import { engrave, normalizeStaffValue, staffChords, staffContext, staffNotes } from "../staff/model.ts";
 import { padGrid, tapReport, targetPlace, targetSeconds } from "../tap.ts";
 import type {
@@ -558,6 +558,7 @@ export const FIXTURES: Fixture[] = [
       sing: {
         notes: SING_PATTERN,
         mode: "degree",
+        tol: { ...DEFAULT_SING_TOL, octave: "global", driftCompCents: 30 },
         labels: "numbers",
         countIn: { beats: 4, bpm: 120 },
         reference: { tonic: SING_TONIC, chords: true },

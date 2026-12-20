@@ -6,6 +6,7 @@
 import { fileURLToPath } from "node:url";
 import type { Trial } from "@oak/api";
 import { expect, type Page, test } from "@playwright/test";
+import { waitForDegreeTarget } from "../../../../e2e/support/degree.ts";
 import { SCREENSHOT_MATRIX } from "../../../../e2e/support/stack.ts";
 import { shoot, useUiPrefs } from "../../../../e2e/support/ui.ts";
 import { stack } from "./playwright.config.ts";
@@ -51,6 +52,7 @@ async function answerDegreeTrial(page: Page): Promise<void> {
   const t = await currentTrial(page);
   const deg = ((t.expected as { degrees?: string[] }).degrees ?? ["1"])[0] as string;
   await expect(page.getByRole("group", { name: /Your answer/ })).toBeVisible();
+  await waitForDegreeTarget(page);
   await page.keyboard.press(deg.replace(/\D/g, "") || "1");
   await expect(page.getByTestId("trial-feedback")).toBeVisible();
   const next = page.getByTestId("next-trial");
@@ -184,7 +186,9 @@ test("melodic dictation's top levels are written on the staff: right, then shown
   await expect(page.getByTestId("staff-surface")).toBeVisible({ timeout: 30_000 });
   await page.getByRole("button", { name: "Show me" }).click();
   await expect(page.getByTestId("staff-reveal")).toContainText("Answer:");
-  await expect(page.getByTestId("trial-prompt")).toHaveText(/Write the tune on the staff/);
+  await expect(page.getByTestId("trial-prompt")).toHaveText(
+    /write \d+ bars on the staff\. Match the pitches and where they start\./i,
+  );
   // Both sizes in both themes (the theme switched in place: the reveal stays on screen).
   for (const theme of ["paper", "bark"] as const) {
     await page.evaluate((t) => {

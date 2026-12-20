@@ -422,9 +422,10 @@ function numeralParts(token: string): NumeralParts | null {
   };
 }
 
-/** Semitones above the tonic of a numeral's root, in a major-family or minor-family key (Oak's numerals: VI in minor is ♭6). */
+/** Semitones above the tonic of a numeral's root (explicit b/# accidentals are major-scale-referenced; plain VI/VII/III in minor use natural minor). */
 function numeralRoot(p: Pick<NumeralParts, "acc" | "step">, minor: boolean): number {
-  return (((((minor ? MINOR_STEPS : MAJOR_STEPS)[p.step] as number) + p.acc) % 12) + 12) % 12;
+  const base = (p.acc === 0 && minor ? MINOR_STEPS : MAJOR_STEPS)[p.step] as number;
+  return (((base + p.acc) % 12) + 12) % 12;
 }
 
 /** Is the numeral one of the key's own triads (so it is neither applied nor borrowed)? */
@@ -639,17 +640,19 @@ function keyMovePattern(fromPc: number, toPc: number): string | null {
   const up = (toPc - fromPc + 12) % 12;
   if (up === 0) return null;
   const steps = up <= 6 ? up : 12 - up;
-  const dir =
-    up <= 6 ? "(?:up|higher|above|raise[sd]?|lift(?:s|ed)?)" : "(?:down|lower|below|drop(?:s|ped)?)";
+  const upDir = "(?:up|higher|above|raise[sd]?|lift(?:s|ed)?)";
+  const downDir = "(?:down|lower|below|drop(?:s|ped)?)";
+  const dir = up === 6 ? `(?:${upDir}|${downDir})` : up < 6 ? upDir : downDir;
   const amount = [
     `(?:${steps}|${COUNT_WORDS[steps]})\\s+half[\\s-]steps?`,
     ...(steps === 1 ? ["a\\s+half[\\s-]step"] : []),
     ...(steps === 2 ? ["(?:a|one)\\s+whole[\\s-]step", "a\\s+(?:whole\\s+)?tone"] : []),
+    ...(steps === 6 ? ["a\\s+tritone"] : []),
   ].join("|");
   return `(?:\\b${dir}\\b[^.!?\\n]{0,24}?(?:${amount})|(?:${amount})[^.!?\\n]{0,16}?\\b${dir}\\b)`;
 }
 
-/** A degree of `n()` with a chromatic mark: `"3#"` is the scale step above raised, `"6b"` the step lowered. */
+/** A degree of `n()` with a chromatic mark: both `#` and `b` alter the 0-based scale step (`degree - 1`), so `"3#"` is `#4` and `"6b"` is `b7`. */
 function alterDegree(degree: string, mark: string): string {
   if (mark === "") return degree;
   const d = flat(degree);

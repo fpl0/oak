@@ -8,7 +8,7 @@
 // No message below the reveal rung names the answer: a miss says what the learner's own answer is.
 import type { AnswerUi, Diagnostic, MeterId, TapLane, VoicingShape } from "@oak/content-kit";
 import { voicingShapeOf } from "@oak/content-kit";
-import { type ChordId, euclid as euclidPattern, parseChordSymbol } from "@oak/theory";
+import { type ChordId, euclid as euclidPattern, parseChordWithBass } from "@oak/theory";
 import { voicedChordOf } from "../analyze/wave7-views.ts";
 import { diag } from "../feedback/catalog.ts";
 import { tapTargets } from "../perf/index.ts";
@@ -92,9 +92,13 @@ export function euclidCheck(
 
 /** A jazz chord symbol in code spelling: glyphs, Unicode accidentals and parentheses read as the dictionary does. */
 export function jazzChordText(s: string): string {
-  let t = s.trim().replace(/♭/g, "b").replace(/♯/g, "#").replace(/[()]/g, "").replace(/\s+/g, "");
-  const m = /^([A-Ga-g])([#b]?)(.*)$/.exec(t);
-  if (!m) return t;
+  const t = s.trim().replace(/♭/g, "b").replace(/♯/g, "#").replace(/[()]/g, "").replace(/\s+/g, "");
+  const slash = t.lastIndexOf("/");
+  const hasBass = slash > 0 && /^[A-Ga-g](?:##|bb|#|b)?$/.test(t.slice(slash + 1));
+  const head = hasBass ? t.slice(0, slash) : t;
+  const bass = hasBass ? `/${(t[slash + 1] as string).toUpperCase()}${t.slice(slash + 2)}` : "";
+  const m = /^([A-Ga-g])([#b]?)(.*)$/.exec(head);
+  if (!m) return `${head}${bass}`;
   const root = `${(m[1] as string).toUpperCase()}${m[2] ?? ""}`;
   let q = m[3] ?? "";
   q = q
@@ -107,12 +111,11 @@ export function jazzChordText(s: string): string {
     .replace(/^°/, "dim")
     .replace(/^alt$/, "7alt")
     .replace(/^m[∆Δ△]7?/, "m^7");
-  t = `${root}${q}`;
-  return t;
+  return `${root}${q}${bass}`;
 }
 /** The chord a jazz symbol names, or null. */
 export function parseJazzChord(s: string): ChordId | null {
-  return parseChordSymbol(jazzChordText(s));
+  return parseChordWithBass(jazzChordText(s));
 }
 
 const SHAPE_WORDS: Record<string, string> = {

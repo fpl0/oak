@@ -4,9 +4,12 @@
 import type { TranscriptionDetail, TranscriptionSettings } from "@oak/api";
 import { DEFAULT_TRANSCRIPTION_SETTINGS, OakApiError } from "@oak/api";
 import type { LintContext } from "@oak/content-kit";
+import type { PatternPlayer } from "@oak/strudel";
 import { useEffect, useRef, useState } from "react";
 import { getOak } from "../lib/oak.ts";
 import { audioUrl, useTranscriptionSettings } from "../lib/queries.ts";
+import { stopSource } from "../workbench/stop-source.ts";
+import { deferredSave } from "./deferred-save.ts";
 import { createSourceEngine, decodeAudio } from "./engine.ts";
 import type { BarGrid } from "./grid.ts";
 import { type LadderLevel, REALISM_TARGET } from "./ladder.ts";
@@ -49,6 +52,7 @@ export function useTranscribeTransport(
     const abort = new AbortController();
     (async () => {
       const oak = await getOak();
+      if (!live) return;
       const s: TranscriptionSettings = { ...DEFAULT_TRANSCRIPTION_SETTINGS, ...project.settings };
       if (project.player === "audio") {
         if (!project.audioId) throw new Error("This project has no audio file.");
@@ -69,6 +73,7 @@ export function useTranscribeTransport(
           now: () => oak.ctx.currentTime,
           grid: gridRef.current,
           lint: playLint(project),
+          stopPlayer: (p) => stopSource(oak, p as unknown as PatternPlayer),
           coordinator: oak.coordinator,
         });
         made.setRate(s.rate);
@@ -82,7 +87,9 @@ export function useTranscribeTransport(
       if (!st) throw new Error("This item has nothing to play yet. Try opening it again.");
       setLoad({ kind: "loading", step: "Loading the sounds" });
       await oak.preload({ sounds: st.preload.map((name) => ({ s: name })) }).catch(() => undefined);
+      if (!live) return;
       const { realismSpec } = await import("@oak/strudel");
+      if (!live) return;
       const level = Math.max(0, Math.min(4, project.realism ?? 0)) as 0 | 1 | 2 | 3 | 4;
       made = await createPatternTransport({
         player: oak.createPatternPlayer(),
@@ -94,10 +101,14 @@ export function useTranscribeTransport(
           // The generator's own hints when the server has them (swing on jazz-soul comping at R2, the vocal lead
           // it picked at R4); the level's target part otherwise.
           target: st.performance?.target ?? REALISM_TARGET[(project.ladderLevel ?? 1) as LadderLevel] ?? null,
-          ...(st.performance?.swung ? { swung: true } : {}),
+          // Oak studies are already performed with their written swing. Applying swing
+          // a second time would push their melody off the two-thirds grid.
+          ...(st.performance?.songSwing && !project.study ? { songSwing: st.performance.songSwing } : {}),
+          ...(st.performance?.swung && !project.study ? { swung: true } : {}),
           ...(st.performance?.vocalLead ? { vocalLead: st.performance.vocalLead } : {}),
         }),
         lint: playLint(project),
+        stopPlayer: (p) => stopSource(oak, p as unknown as PatternPlayer),
       });
       if (!live) {
         made.dispose();
@@ -120,7 +131,7 @@ export function useTranscribeTransport(
 
   useEffect(() => {
     if (load.kind === "ready") load.transport.setGrid(grid);
-  }, [load, grid?.barSec, grid?.downbeatS]);
+  }, [load, grid?.barSec, grid?.downbeatS, grid?.pickupFraction]);
 
   return load;
 }
@@ -130,7 +141,14 @@ export function useTranscribeTransport(
  * from being heard (a locked tool or an unusual label is a hint there, never an error).
  */
 function playLint(p: TranscriptionDetail): LintContext {
-  return { profile: "studio", unlocked: new Set(), allowPreview: true, meter: p.meter ?? "4/4", key: p.key };
+  return {
+    profile: "studio",
+    unlocked: new Set(),
+    allowPreview: true,
+    transcription: p.player === "pattern" || !!p.settings?.practiceRecording,
+    meter: p.meter ?? "4/4",
+    key: p.key,
+  };
 }
 
 function hashSeed(id: string): number {
@@ -152,8 +170,15 @@ export function useTransportState(t: TranscribeTransport | null): TransportState
  */
 export function useRememberSettings(projectId: string, s: TransportState | null): void {
   const put = useTranscriptionSettings();
+  const [save] = useState(() => deferredSave(700));
   const last = useRef<string | null>(null);
   const off = useRef(false);
+  useEffect(() => {
+    last.current = null;
+    off.current = false;
+    save.cancel();
+    return save.flush;
+  }, [projectId, save]);
   const key = s
     ? JSON.stringify({
         rate: s.rate,
@@ -163,13 +188,17 @@ export function useRememberSettings(projectId: string, s: TransportState | null)
       })
     : null;
   useEffect(() => {
-    if (!key || off.current) return;
+    if (!key) {
+      last.current = null;
+      return;
+    }
+    if (off.current) return;
     if (last.current === null) {
       last.current = key;
       return;
     }
-    if (key === last.current) return;
-    const t = setTimeout(() => {
+    if (key === last.current) return save.cancel();
+    save.schedule(() => {
       last.current = key;
       put.mutate(
         { params: { id: projectId }, body: JSON.parse(key) as Partial<TranscriptionSettings> },
@@ -179,9 +208,8 @@ export function useRememberSettings(projectId: string, s: TransportState | null)
           },
         },
       );
-    }, 700);
-    return () => clearTimeout(t);
-  }, [key, projectId]);
+    });
+  }, [key, projectId, save]);
 }
 
 const round = (x: number) => Math.round(x * 1000) / 1000;

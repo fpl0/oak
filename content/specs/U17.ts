@@ -100,12 +100,12 @@ export const U17: UnitSpec = {
     'The words of the unit: modulation and pivot chord (U17.L01), direct modulation (U17.L02). "The truck-driver\'s gear change" is said once in U17.L02\'s pass text as what players call a last-chorus lift; it is a nickname, not a term, and never appears in a prompt or a label. A secondary dominant (U15.L02) and a tonicization (U15.L04) are a visit: the music comes back to the old home. A modulation is a move: the new home is confirmed by its own V and the music stays. Lessons say "visit" and "move". Words that wait or are not taught in the core: common-tone and enharmonic modulation, "ii–V–I" as a named gesture (J1.L03; U17.L01 writes vi/ii, V7, I in numerals), "tritone substitution" (J track).',
     "The destinations, one per lesson, each a neighbour or a lift: C to G through Am (U17.L01: the dominant, one sharp away, four shared triads: C, Em, G and Am, `pivotChords` of @oak/theory); C to D (U17.L02: a whole step, two sharps away, only Em and G shared, which is why the lift needs no door and gets none), with the half-step lift to D♭ by ear; C to A minor through its own V, E7 (U17.L03's Make: the relative minor, U10.L02's twin key, now arrived at instead of started in); D♭ to D, a half step, at the bridge of a standard (U17.L04). Keys of the lessons: C major, except U17.L04 (F major, then D♭ for the standard).",
     'Reading across a key change: degrees, syllables and numerals of a bar belong to the key in force at that bar. An exercise whose example or answer changes key declares `keyPlan` (AUTHORING §19.7, planned feature `key-plan`), and the chord band, the key lens and the lead sheet then read each bar in its key (I V vi IV before and after a lift). Until the feature is implemented, a step that reads the notes across a change sets `rollLabels: "note"` and overrides `melody.wrong-degree` with text that names the bars and the two keys, as the exemplar does: the catalog text would word a wrong note of the lifted bars in degrees of the first key.',
-    'Grading (AUTHORING §19.7): a lifted or modulating line is an `events` match in absolute pitch on every track; "where does it change" is `bar-buttons`; "how" is a `choice` with `KEY_CHANGE_OPTIONS` (offer `pivot` from U17.L01, `direct` from U17.L02); "to what key" is a `text` answer with `normalize: "key"`; a pivot chord named in two keys is an `rn-palette` with `labels` and `slotKeys` (planned, `rn-palette.slot-keys`). In a Make: a lift is `in-key` on the `last` section (implemented: every pitched note of the last chorus in the new key; it is the rule that sees chord names left behind); a move through a pivot is `modulation` with `to` and `via: "pivot"` (planned rule, planned field). C7\'s `key-change` (planned) reads the key from the lines in degrees and compares the tune\'s degrees before and after; it does not look at the chord names.',
+    "A guided line uses `events` in absolute pitch. The key-change questions ask where with `bar-buttons`, how with `choice` and which new key with a `text` answer. In the Makes, `modulation` checks a shared chord in L01 and a closing cadence in L03. The L02 lift uses `key-change` with `sameMelody` and `requireTrio`. The H14 checkpoint asks for another three-part lift. C7 invites an original song with a returning tune.",
     "The Band: every Make takes the drums of `band.axis-4bar` (`tracks: [\"drums\"]`) and keeps chords, bass and tune in the learner's code, where the rules read them (AUTHORING §8 rule 5); a Band's own chords would stay in the old key. The jazz-soul and funk kits swing the drums, so starters keep chords and bass on the beats (no straight eighths that would flam against a swung hat).",
     "Singing: only U17.L03 has a sung step (the old do, then the new do), on syllables with numbers shown, never graded, never gating; Quiet mode picks the notes instead. Movable do means what it says: after a modulation the new home is do. The learner is told so in that step, and is never asked to sing a line across the change itself.",
     'Ear training, stage F (contracts §7.3): `fam.har.modulation` ("Did it change key?", `bar-buttons`: no key change, or the bar where the new key begins) is seeded in U17.L03 at level 1 (a lift by a half or a whole step, or no change); level 2 adds the relative minor through its V, level 3 the dominant through a pivot. Its lifts are a half step as often as a whole step, which is why U17.L02 compares the two by ear. `fam.har.chromatic` (U15.L06, level 3 from U16.L05) and `fam.deg.fet-chromatic` (U15.L01) keep running in the warm-ups; U17 seeds no fact deck.',
     'Scaffolds (AUTHORING §6, U11 and later): the chord band is opened by the steps that read chords across a change (`initialPanels: ["chords"]`), the form lens by the steps with sections (`["form"]`); the key lens (`keyPlan` of docs/design/wave6.md §4.3, a ribbon naming the key in force) is the learner\'s to switch and draws itself whenever a piece has more than one key. Roll labels are the learner\'s choice except where the sixth convention sets them. U17\'s Play from the page step is U17.L01 S6: four bars of lead sheet that move from F to C, written in code.',
-    "Repertoire (contracts §2.8): Body and Soul (J. Green, 1930; in the US public domain since 1 January 2026) is used in U17.L04 only, in Oak's rendition from the answer key author:repertoire verifies against the 1930 print: the end of the second A section in D♭ and the first four bars of the bridge in D. No lyric is quoted and no recording is named. Everything else in the unit is Oak's own material; prose may say \"records\" and never names one.",
+    "U17.L04 uses two original Oak studies. A pop chorus in F moves to G and a six-bar ballad in D♭ moves to D. Named standards remain in the separate repertoire, subject to human verification.",
     'Feedback the grader emits on U17 steps (pin what `bun run content:check <id> --verbose` prints): `melody.wrong-degree` (a note of a lifted line that differs: a plan counted per section, a half step for a whole step, a line left in the old key; overridden as the sixth convention says), `melody.octave` (the new key an octave off: `D5:major` for `D4:major`), `code.must-not-use` with `code.transpose-after-scale` (a key change by `.transpose()`), `code.arranged-scale-pattern` (the plan inside a section const), `form.inconsistent-arrange` (a lifted const named as another section), `harmony.pcset` (a named chord with other notes: `D` or `Dm` for `D7`), `harmony.rn-degree` and `harmony.rn-case` (a numeral read in the wrong key, or a major numeral for a minor chord), `investigate.wrong`, `id.wrong` (overridden where the option ids would show), `code.edit-outside`, `code.unchanged`, `rubric.unmet` (overridden with the neutral "{label}: not yet.").',
     "Gates and order (contracts §7.6): all of U17 needs U14.CP passed or soft-passed (U15 and U16 have no checkpoint of their own). U17.CP follows GYM.16, so it falls on a later day than U17.L04; passing or soft-passing it opens C7 and J5. C7 never gates anything except CF-A, which opens when C7 is released.",
   ],
@@ -115,27 +115,27 @@ export const U17: UnitSpec = {
       author: "U17a",
       idea: "A song can leave home and make another note home: that is a modulation. The smooth way goes through a chord that both keys own, the pivot chord: A minor is vi in C and ii in G. After it comes the new key's own V7 (D7, with the F♯ that C major does not have), and G is home.",
       hook: {
-        hear: "Eight bars on the Rhodes over an upright bass. Four in C: C, Am, F, G. Then C and Am again, and where the ear expects F and G it gets D7 and G instead. The tune comes to rest on G, and G sounds like home: the move a pre-chorus makes on a soul record.",
+        hear: "The eight-bar verse from S3 reaches G through Am and D7. S1 lets the listener hear two different continuations before deciding whether G becomes home.",
         code: `${T(96)}${PIVOT_HOOK}`,
       },
       key: C,
       meter: "4/4",
       bpm: 96,
       canDo: ["cd.write.pivot-modulation"],
-      uses: [...BASE, ...TRIO],
+      uses: [...BASE, ...TRIO, "tb.anchor"],
       steps: [
         {
           kind: "listen",
           exercise: "listen",
-          minutes: 0.75,
-          what: "Two items over the Band's drums, eight bars each: the phrase that stays (`<C Am F G C Am F G>`, ending on G as the chord that wants C), then the hook (`<C Am F G C Am D7 G>`, ending on G as home). The same last chord, two meanings.",
+          minutes: 1,
+          what: "Two ten-bar takes share the verse through D7–G. Hear a return to C through G7 against a second D7–G. Sing the last two notes to compare B–C and F♯–G.",
         },
         {
           kind: "predict",
           exercise: "predict",
           answer: ["choice"],
           minutes: 0.5,
-          what: "`<C Am D7 G>`: D7 holds one note that C major does not have. Which? (`choose`: F♯, the note a half step below G / B♭ / C♯)",
+          what: "D7 in C–Am–D7–G holds one note outside C major. Which? (F♯ / B♭ / C♯)",
         },
         {
           kind: "investigate",
@@ -144,7 +144,7 @@ export const U17: UnitSpec = {
           features: ["key-plan"],
           minutes: 1,
           panels: ["chords"],
-          what: "Run the hook with the chord band and the key lens: which chord of bars 5–8 belongs to both C major and G major (choice: Am; D7 / G7); in which bar does the first note from outside C major sound (number: 7). The exercise declares `keyPlan` (C from bar 1, G from bar 7), so the band reads Am as vi and the last two chords as V7 and I.",
+          what: "In the shared eight-bar verse, which keys contain the notes of Am in bar 6 (C and G major / C only / G only)? In what bar does the first pitch from outside C major sound (7)?",
           term: ["term.modulation", "term.pivot-chord"],
         },
         {
@@ -226,7 +226,7 @@ export const U17: UnitSpec = {
       notes: [
         "Evaluated: the hook voices D7 as F♯3 C4 D4 F♯4 C5 over D2 and the tune plays D4 F♯4 D4 in bar 7 and G4 in bar 8 (`G3:major` keeps the tune in the register of `C4:major`; `n` 7 is G4).",
         "`pivotChords` (@oak/theory): C major and G major share C (I / IV), Em (iii / vi), G (V / I) and Am (vi / ii). The lesson grades Am only; the Make's brief names Em and C as other doors.",
-        'Tonicization against modulation is said in sound, not as a rule: play the U15.L02 version (`<C Am D7 G C …>`, straight back to C) beside the hook in the listen step\'s captions if the budget allows. The words are "a visit" and "a move".',
+        "The D7–G in bars 7 and 8 can be a tonicization. The next two bars in S1 give the listener evidence for each reading. In S3 the learner reads the shared eight bars with a key plan.",
         "S3, S4 and S6 use planned shapes (`key-plan`, `rn-palette.slot-keys`), and the Make a planned rule (`modulation`, `modulation.via`): the lesson fails check 2 until the grader and the answers engineer list them. S5 is graded with implemented shapes only. If `rn-palette.slot-keys` does not land, S4 becomes an `all` of two `rn-palette` parts, each with its own `key`.",
         'Play from the page (AUTHORING §4): the starter is staff-only (`panels: { roll: false, staff: "lead", keyboard: false }`, `leadSheet`), and the staff writes the signature of C after a double bar at bar 3 (`keyChangesOf(keyPlan)`, docs/design/wave6.md §3.3).',
       ],
@@ -250,14 +250,14 @@ export const U17: UnitSpec = {
           exercise: "listen",
           minutes: 0.5,
           panels: ["form"],
-          what: "One item, twelve bars over the Band's drums: verse, chorus, and the chorus again in D. The caption names the bar (9) and the distance (a whole step).",
+          what: "One thirteen-bar take. Compare the first notes of each chorus. The second chorus starts in D at bar 9 and the song lands on D in bar 13.",
         },
         {
           kind: "predict",
           exercise: "predict",
           answer: ["choice"],
           minutes: 0.5,
-          what: 'The chorus tune alone with `.scale("<C4:major!4 D4:major!4>")`: what will bars 5 to 8 play? (`choose`: the same tune, every note a whole step higher / a different tune / the same notes as before)',
+          what: "The chorus alone repeats the same numbers with a four-bar switch from C to D. Which notes will n(4) sound in bars 1 and 5 (G4–A4 / G4–A♭4 / G4–G4)?",
         },
         {
           kind: "investigate",
@@ -305,11 +305,11 @@ export const U17: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          "The song with everything in C. Lift the last chorus a whole step, to D: a key plan after `arrange()` on the bass and on the tune, and in `chordsChorus2` every chord name a whole step up. Then make it yours: a new chorus tune, strings on a `pad:` line for the lift, a longer song.",
+          "Lift the last chorus from C to D. Give the bass and tune a key plan after `arrange()` and move the chord names in `chordsChorus2` up a whole step. Try a new tune in both choruses, add strings or extend the song.",
         required: {
           rule: "key-change",
-          label: "The last chorus lifts a whole step, to D, on every line: chords, bass and tune",
-          why: 'Corrections pass (theory-g 5): `key-change` with `at: "last"`, `semitones: [2]`, `minBarsAfter: 4`. `in-key` on the last section alone passed a song that sat in D, or on one G chord, from the first bar: nothing lifted. The grader\'s `key-change` now also fails chord names left behind under a lifted tune, and a tune left in C over lifted chords, so it carries every case below. What follows is the earlier reasoning, kept for the record: `in-key` with `key` D major, `minRatio: 1` and `section: "last"` (feature `rubric.section`, implemented): every pitched note of the last section of the `arrange()`. Graded with the real grader: the starter fails (59% of the notes of the last section are in D major), as do bass and tune lifted over unmoved chord names (67%), the tune left in C (98%: its C natural), and plans counted per section, which lift the first chorus and drop the last (92%); the minimal piece and a five-section piece with a new tune, Rhodes and strings pass. It asks for D, so a half-step lift fails: the brief says "to D". `key-change` (C7\'s rule, planned) is not the required rule here on purpose: it reads the key from the lines in degrees and passes a lifted tune over chord names that never moved (verified). When the grader lists it, add it as a suggestion ("the same tune, a step higher": `at: "last"`, `semitones: [1, 2]`, `minBarsAfter: 4`, `sameMelody: true`).',
+          label: "The last chorus lifts the tune, bass and chords a whole step from C to D",
+          why: "`key-change` asks for a lift of two half steps lasting at least four bars in the last section. `sameMelody` follows the moving tune in both keys. `requireTrio` checks the main chord and first bass note of each bar against the preceding chorus. A key plan on its own or deleting one of the three lines can no longer satisfy the brief.",
         },
         suggestions: [
           "everything before it stays in C major (`in-key`, C major, `section: { bars: [1, 8] }`)",
@@ -326,7 +326,7 @@ export const U17: UnitSpec = {
         'after arrange(): the plan counted like one section (`!4 !4`) and the old `.scale()` left inside the sections: `melody.wrong-degree`; the plan written inside the chorus const: `melody.wrong-degree` with `code.arranged-scale-pattern`; `.scale("C4:major").transpose("<0!8 2!4>")`: `code.must-not-use` with `code.transpose-after-scale`; the lifted chorus written into `arrange()` with its own `.scale("D4:major")` (the other legal form of contracts §6.8, but outside the editable regions): `code.edit-outside`',
         "investigate: B♭m (a half step up) or 1 half step (counted in whole steps): `investigate.wrong`",
         "compare: the whole-step card: `id.wrong` (overridden: the catalog text would print the option ids)",
-        "Make: the starter; the chord names left in C; the tune left in C; the plans counted per section: `rubric.unmet`",
+        "Make errors include a missing part, a static tune, a chord left in C or a key plan that returns to C before the final chorus.",
       ],
       connects: {
         back: 'U03.L05 first put a pattern in `.scale()` ("Same Song, Any Key") and U09.L02 built songs from sections with one `arrange()` per track; U17.L01 changed key through a pivot chord. Today the pattern in `.scale()` becomes the plan of a whole song, and the key changes with no pivot at all.',
@@ -344,7 +344,7 @@ export const U17: UnitSpec = {
         "The exemplar: content/core/U17/L02 passes every content-CI check with the real grader (7 steps, 2 graded, 8 expert minutes: 11.2 scaled, part A 4.2, part B 7.0).",
         "Evaluated: the last chorus plays D F♯ A, A C♯ E, B D F♯ and G B D over D2 A2 B2 G2, and the tune A A B | A E | B B D | D B: the chorus's own degrees (5 5 6 | 5 2 | 6 6 8 | 8 6) in D.",
         'It uses no planned shape: `key-plan` would let the roll show degrees that stay 5 5 6 across the lift and word feedback in the key in force. When the feature is implemented, add `keyPlan` to S3, S4, S6 and the Make, set `rollLabels: "degree"`, and drop the two `melody.wrong-degree` overrides.',
-        'Known limit of the required rule, accepted: `in-key` counts notes, so a tune that avoids the two notes D major does not share with C major (C and F) would pass without being lifted. The starter\'s tune holds a C, and the suggestion "a key plan on the bass and on the tune" stays unmet in that case.',
+        "The lift accepts a late melody entrance, a bar of rest and a different octave. The check compares degrees and the first change in each bar. Listen for changes of phrasing between those points.",
         "The compare step's cards are four bars each (`<C G D A>` and `<C G Db Ab>` with their key plans); the question's stimulus is the two bars with no lift.",
         "The lesson seeds no family: `fam.har.modulation` opens in U17.L03.",
       ],
@@ -374,7 +374,7 @@ export const U17: UnitSpec = {
           exercise: "identify",
           answer: ["choice"],
           minutes: 0.75,
-          what: 'Two audio cards with the same first four bars: one comes home to C (`… C Am F [G C]`), one has moved to G (`… C Am D7 G`). After which card is the first chord no longer home? (`choice`, `layout: "audio-cards"`)',
+          what: "Two eight-bar audio cards match for six bars. Listen for D7–G against G7–C and choose the ending that moves home.",
         },
         {
           kind: "sing",
@@ -399,7 +399,7 @@ export const U17: UnitSpec = {
           answer: ["choice"],
           minutes: 1.25,
           graded: true,
-          what: "How did it get there? Three fixed eight-bar items, one at a time, each a `choice` with `KEY_CHANGE_OPTIONS` (no key change / through a pivot chord / direct: it just lifts): a phrase that visits D7 and comes back to C (no key change), the hook (pivot), a half-step lift (direct).",
+          what: "Three eight-bar pieces share an attack pattern, a four-note Rhodes and a closing cadence. D7 visits G before G7–C. Dm leads to two E7–Am cadences. A direct lift to D♭ closes on A♭7–D♭.",
         },
         {
           kind: "make",
@@ -413,11 +413,11 @@ export const U17: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          "A verse in C and a bridge that starts on Am but never leaves C: its chords are Am, Dm, G, C, and it sounds like more verse. Make the bridge a different place: move it to A minor, the relative minor. Bring in A minor's own V (E or E7) before an Am and give the tune a key plan, so that in the bridge its numbers mean A minor (`A3:minor`, or `A3:harmonic:minor` where the tune climbs through G♯). The loop takes the song back to C by itself: Am is also C's vi.",
+          "Move the bridge from C into A minor. Give the moving tune a key plan and end the bass and chords with E or E7 going to Am. Compare the sound of G and G♯ over that dominant.",
         required: {
           rule: "modulation",
-          label: "The bridge moves to A minor, the relative minor",
-          why: "`modulation` with `to: \"relative\"` and `atBar` at the bridge's first bar (planned rule): from the bridge on the piece is in the relative minor of the key it starts in. The starter's bridge (Am Dm G C, tune in C major) fails; a bridge of Am Dm E7 Am with the tune on `A3:harmonic:minor` passes; a lift to D fails.",
+          label: "The tune moves in A minor and the bridge ends on E or E7 going to Am, with bass below",
+          why: "`modulation` to the relative minor uses `cadence` and `requireTrio`. Listen for the moving melody and bass, then the dominant resolving to Am at the end. A bridge that leaves Am again needs another ending. A repeated verse before the bridge can extend the arrangement.",
         },
         suggestions: [
           'a major V that goes home to i in the bridge (`contains-rn` `["V", "V7"]`, `mustResolve`, `section: { section: "bridge" }`, read in A minor)',
@@ -455,7 +455,7 @@ export const U17: UnitSpec = {
         '`fam.har.modulation` (packages/drills `gen/progression.ts`): level 1 is `truck-driver` and `none`; its truck-driver items lift by 1 or 2 half steps after 3 to 5 bars; the answer is "none" or the first bar of the new key. Level 2 adds `relative` (vi becomes i, then V with the raised 7th), level 3 `dominant-pivot` (vi becomes ii, then V7 of the new key).',
         'The "how" quiz offers `pivot` and `direct`, both named by now (U17.L01, U17.L02). Its first item is the point of the lesson: a secondary dominant is a visit, and "no key change" is the right answer. Give that item its own `id.wrong` text.',
         'The sung step uses implemented shapes only (two `sing` parts in `mode: "degree"` with their own keys); nothing in it is graded or gated, and its tests are pending until recorded pitch fixtures exist (AUTHORING §9).',
-        "The Make uses the planned rule `modulation`. A bridge is a section (`chordsBridge`, `melBridge`; U09.L03's word), so the starter is arranged: verse 4, bridge 4 (the rule reads from the bridge on, so the piece ends in the bridge and loops back to the verse), with the tune's `.scale()` after `arrange()`.",
+        "The starter has four bars of verse and four of bridge, with the tune's `.scale()` after `arrange()`. The verse can repeat before the bridge. Only the bridge plays in the unit song.",
       ],
     },
     {
@@ -473,6 +473,9 @@ export const U17: UnitSpec = {
       uses: [
         ...BASE,
         ...POP,
+        "tb.anchor",
+        "tb.dict.triads",
+        "tb.mode.below",
         "chord.dom7",
         "chord.seventh",
         "snd.rhodes",
@@ -485,7 +488,7 @@ export const U17: UnitSpec = {
           kind: "listen",
           exercise: "listen",
           minutes: 0.5,
-          what: "The hook once through over the Band's drums, eight bars. The caption asks the learner to hum do before bar 1 and to notice where it stops fitting.",
+          what: "Hear eight bars once through, without code or a cue giving the change away. Compare the opening and closing home notes.",
         },
         {
           kind: "ear",
@@ -510,8 +513,7 @@ export const U17: UnitSpec = {
           kind: "listen",
           exercise: "listen",
           minutes: 0.5,
-          panels: ["chords"],
-          what: 'Body and Soul (1930) in Oak\'s rendition, six bars: the last two bars of the second A section in D♭ and the first four of the bridge. One item; the caption says only "home moves once: listen for the bar".',
+          what: "Six bars of an original Oak ballad on Rhodes, bass and tenor. Find the bar of the move and the distance by ear before writing the bass.",
         },
         {
           kind: "dictate",
@@ -521,7 +523,7 @@ export const U17: UnitSpec = {
           features: ["key-plan", "by-ear.parts"],
           minutes: 2,
           graded: true,
-          what: 'The bass of those six bars, by ear, through the change (`byEar`, one part, the bass track; A/B and a slower rate): the starter gives `bass: n("<⟪~⟫>").scale("⟪Db2:major⟫")`, the first root and the bar of the change. The learner finds the new do (a half step up: D), writes the key plan and the roots in degrees. Graded with the bass matcher of X2 (`melody` on `@bass`, octave-free) with `keyPlan` (D♭ from bar 1, D from bar 3).',
+          what: "Write all nine bass roots in six bars. The starter gives degree 2 of D♭ major. Infer the bar, new key and roots. The second hint supplies the counts. Match the rhythm and distances between notes. The whole line can move by an octave.",
         },
         {
           kind: "make",
@@ -535,15 +537,15 @@ export const U17: UnitSpec = {
       wrapAt: 3,
       make: {
         brief:
-          "The chorus you took down, with its chords and its tune, in F and then in G. It has no bass. Write one of your own from Roots Down Low on: roots where the chords change, then 5ths, approach notes or a rhythm that locks to the kick. Write it once in degrees and give it a key plan, so it follows the song up. Then change the sounds and make the second chorus bigger.",
+          "Keep F Dm B♭ C, then G Em C D. Add a low `bass:` line that plays each chord’s root on beat 1, all eight bars. Try writing the four degrees once and changing key with the tune. Letter names work too. Between those roots, play with rhythm or walk into the next chord.",
         required: {
-          rule: "bass-line",
-          label: "The bass plays each chord's root where the chords change, in both keys",
-          why: '`bass-line` with `track: "bass"`, `harmony: "chords"` and `roots: { on: "change", minRatio: 0.75 }` (implemented): eight changes, four of them after the lift, so a bass left in F fails (at most four of eight roots). The starter has no bass line; a bass written out note by note in both keys passes as well as one with a key plan.',
+          rule: "custom",
+          label: "The bass starts each bar on the root, lowest or tied for lowest, in F and then in G",
+          why: "`bass-against-chords` checks the eight sounding harmonies and a root on each downbeat, allowing a unison with the lowest piano note. A matching bass under an unchanged chorus misses the lift. The learner can use degrees or notes, and vary register and rhythm between changes.",
         },
         suggestions: [
-          'the tune is still the song\'s, in both keys (`matches`, `melody` `pitch: "absolute"` on `mel` against the reference, `min: 0.85`)',
-          "something new comes in for the second chorus: a fourth line (`tracks`, `min: 4`)",
+          "The original tune carries across both keys.",
+          "Try a fourth line to thicken the texture.",
         ],
         band: "band.axis-4bar",
         tracks: ["drums"],
@@ -574,7 +576,7 @@ export const U17: UnitSpec = {
       },
       notes: [
         "Evaluated: the hook's tune is A C | F A | B♭ D | G in F (degrees 3 5 3 | 1 3 | 4 6 4 | 2) and B D | G B | C E | A in G; the bass plays F D B♭ C, then G E C D.",
-        "Body and Soul: the answer key (`song.body-and-soul`, author:repertoire) must carry `keyPlan` (D♭ major from bar 1; D major at the bridge, bar 17; C major from bar 21; D♭ major again at bar 25, all to be confirmed against the 1930 print), `layers.bass` and `layers.chords`, and a `verifiedBy` human. The lesson's two items are bars 15–20 of that rendition, written into the lesson from the verified answer key; no lyric, no recording named. The roots are not quoted here: they are the answer key's.",
+        "In the six-bar ballad, E♭ and A♭ lead to D♭. The same bass gesture a half step up, E and A into D, establishes D before the final B, E and A. This is original Oak material.",
         "If the answer key is not verified when U17b writes the lesson, S4 and S5 take a second Oak tune instead (a half-step lift announced by the new key's V7 in the bar before it) and the author says so under notDone; the lesson title's standard is then offered in the gym only.",
         'Five flats do not burden the learner: the bass is written in degrees, and `Db2:major` is one string. Prose says "D♭" and never asks for the key signature.',
         'S3 and S5 use the planned feature `key-plan` (a `key-relative` match read in the key in force at each bar). Until it is implemented both can be graded in absolute pitch (`pitch: "absolute"`) with the override text of U17.L02; the author picks whichever the grader lists when the lesson is written.',
@@ -617,9 +619,9 @@ export const U17: UnitSpec = {
     },
     make: {
       brief:
-        "A song of your own over the drums, in sections, twelve bars or more: one chord from outside the key that you chose on purpose, and a last chorus that lifts.",
+        "Write twelve bars or more over the drums. Lift the last chorus from G to A. For extra colour, try borrowing a chord or using a secondary dominant in your verse.",
       required:
-        'H14: `key-change` on the `last` section, `semitones: [2]`, `minBarsAfter: 4` (as U17.L02\'s Make; the starter is in G, so the lift is to A; corrections pass, theory-g 5: `in-key` on the last section alone passed a song in A from the first bar). Suggestions: `contains-rn` with `kind: ["secondary-dominant"]` and `mustResolve` (H12) and `contains-rn` with `kind: ["borrowed"]` (H13), both planned fields; `key-change` `at: "last"`, `semitones: [1, 2]`, `minBarsAfter: 4`, `sameMelody: true` (planned rule) for "the same tune, a step higher".',
+        "H14 uses `key-change` in the last section with `requireTrio`. The bass, chords and a moving tune lift a whole step from G to A for at least four bars. Repeating the same tune higher is optional, as are an applied chord that resolves and a borrowed chord.",
     },
     notes: [
       "U17.CP follows U17.L04 and GYM.16 in the default order (session 177), so it always falls on a later day than the unit's last lesson. Passing or soft-passing it opens C7 (contracts §2.4) and J5 (§2.6, gate `J.reharmonization`). It is the last checkpoint of the core.",
@@ -654,7 +656,7 @@ export const U17: UnitSpec = {
             "Optional: a second colour (the sad iv, `Fm`, in place of an F in the chorus), sevenths by name, another tempo (70–140).",
           ],
           checks: [
-            '`capstones.check` runs the whole rubric on each save; the session\'s lines are `secondary` (`contains-rn`, `rn: []`, `kind: ["secondary-dominant"]`, `min: 1`, `mustResolve: true`) and `mixture` (`contains-rn`, `rn: ["bVI", "bVII", "I"]`, `min: 1`, `inOrder: true`). Both use planned fields (`contains-rn.kind`, `contains-rn.in-order`).',
+            '`capstones.check` runs the whole rubric on each save; the session\'s lines are `secondary` (`contains-rn`, `rn: []`, `kind: ["secondary-dominant"]`, `min: 1`, `mustResolve: true`) and `mixture` (`contains-rn`, `rn: ["bVI", "bVII", "I"]`, `min: 1`, `inOrder: true`). Both read the sounding harmony (`track: "@chords"`), including hand-voiced chords. A melody and roots alone leave both colour checks open.',
             "Nothing blocks saving; the draft is the session's Make (contracts §9.1). The session is done when a draft is saved (`capstones.saveDraft`, then `capstones.completeSession`).",
           ],
           ends: 'Draft saved and bound to C7.S1; the Coda says "Next time: the tunes, and the song in order" and lists the lines already met. No review, no release.',
@@ -680,7 +682,7 @@ export const U17: UnitSpec = {
             "Optional: a second verse tune (`melVerse2`), a line that drops out in the second verse (`silence`), a `pad:` for the chorus.",
           ],
           checks: [
-            "`bars` ≥ 32 is met by the four sections. The colour-chord lines stay live: an edit that removes a colour unticks its line. Suggestions only, never blocking (author:capstones adds them as non-required rules): `chord-tones-strong` ≥ 0.6 on the tune against `chords`; `contrast` between chorus and verse on two axes.",
+            "The plan needs 32 bars or more. Give both halves of each verse, chorus and bridge a sound, even just the drums. A section under four bars needs one sounding gesture. Removing a colour chord unticks its line. The strong beat chord tones and two contrasts between verse and chorus remain suggestions.",
             "The session is done when a draft is saved.",
           ],
           ends: 'Draft saved and bound to C7.S2; the Coda says "Next time: the last chorus lifts, and you release it".',
@@ -707,7 +709,7 @@ export const U17: UnitSpec = {
             "Record the take, read the review, release.",
           ],
           checks: [
-            'The whole rubric of contracts §6.6 C7 (content/capstones.ts): `secondary`, `mixture`, `lift` (`key-change`, `at: "last"`, `semitones: [1, 2]`, `minBarsAfter: 8`, `sameMelody: true`: the last section is a half or a whole step above the section before it, lasts eight bars or more, and its tune has the degrees of the previous chorus) and `bars` ≥ 32.',
+            "C7 checks a resolved secondary dominant and ♭VI–♭VII–I, at least 32 bars, and the lift at the start of the final chorus. Move the key up one or two semitones for at least eight bars. Give both choruses a moving tune across at least two bars with the same sequence of degrees.",
             'Release is allowed once every required line is met and the latest passing check graded the code being released (an edited draft says "Check again before you release"); the tutor review (contracts §10.6, two revisions) is offered before release and never affects pass or fail.',
           ],
           ends: 'Review offered (`review: true`), then release (`release: true`): album track C7 v1 with a recording, a tree-ring cover, deterministic liner notes and the learner\'s own line. ms.19 shows. CF-A opens: the Coda says "Your album single is next: four sessions, and it ends the core".',
@@ -734,9 +736,9 @@ export const U17: UnitSpec = {
       ],
       notes: [
         'Evaluated and linted in C7\'s unlock context, and graded in capstone mode with the rules the grader runs today (`contains-rn` with listed numerals and `mustResolve`, `key-change`, `bars`): the passing piece is the starter with `changesVerse = "<C Am F G C A7 Dm G>"`, `changesChorus = "<F G C Am F Ab Bb C>"`, `changesChorus2 = "<G A D Bm G Bb C D>"`, the tunes `melVerse = n("<[2 ~ 2 1] [0 ~ ~ ~] [3 ~ 3 2] [1 ~ ~ ~] [2 ~ 2 1] [0# ~ ~ ~] [3 ~ 3 2] [1 ~ ~ ~]>")` and `melChorus = n("<[5 ~ 5 7] [6 ~ 4 ~] [7 ~ 7 9] [7 ~ 5 ~] [5 ~ 5 7] [7 ~ ~ ~] [8 ~ ~ ~] [9 ~ ~ ~]>")`, five sections of eight bars on every arranged track and `mel: arrange(…).scale("<C4:major!32 D4:major!8>")`. `key-change` reports "C major → D major at bar 33"; the last chorus plays G, A, D, Bm, G, B♭, C, D under the tune\'s own degrees.',
-        "FOR THE GRADER ENGINEER (verified, blocks C7's `secondary` line): `contains-rn` reads every chord in the brief's key, not in the key in force at its bar. In a lifted piece the last chorus's chords are therefore read in C: a wholly diatonic song whose lifted chorus holds A then D (V and I of D) passes \"a secondary dominant that resolves\" as V/ii → II, and a lifted ♭VI–♭VII–I (B♭ C D) is not counted as one. The rule must read each chord through `keyAtBarOf(keyPlanView(…))`, as `chromaticHarmonyView` already does (docs/design/wave6.md §3.2).",
-        "FOR THE GRADER ENGINEER (verified): `key-change` reads the key from the lines that carry a scale context and compares the tune only, so a song whose tune lifts over chord names that were never moved passes `lift` although the last chorus is in two keys at once. Either the rule also asks that the chord track's chords in the last section are the previous chorus's moved by the same interval, or the check adds a `harmony.key-mismatch` warning for that section; U17.L02's Make uses `in-key` on the last section for this reason, which C7 cannot (its chorus holds chords from outside the key).",
-        "content/capstones.ts is author:capstones'. The C7 entry already has the rubric of AUTHORING §19.8 without `custom` rules, three sessions with the goals above word for word, `key` C major and `canDo`. Still to do there: replace the brief's starter (it holds A7, A♭ and B♭ already, so the colours would not be the learner's) with the sectioned, diatonic one above as `sessionDefs[0].starter`; add the `mel:` scaffold of C7.S2; `tests` as listed; the hint ladder per session. Keep `sessions` goals word for word (contracts §2.4). After editing, run `bun scripts/content/spec.ts`: this document renders C7's rubric from it.",
+        "Read each chord in the key at that bar. A–D in D is V–I. In that same key B♭–C–D supplies ♭VI–♭VII–I.",
+        "When the singer rests at the start of the final chorus, compare the sounding chords with the earlier chorus. A transposed progression can establish the lift before the tune comes in. A tune over unchanged chords needs the chord names moved too.",
+        "In the section plan, label the chorus and its return so the grader can compare their tunes. The first session starts with plain chords and the learner chooses both colours.",
         "The lifted chords are a variant of the chorus, named with a digit (`changesChorus2`, `chordsChorus2`, `bassChorus2`): a `…Lift` name on some tracks and `…Chorus` on others is `form.inconsistent-arrange` (U17's third convention). The brief's hint must use the `…Chorus2` names; STYLE §9 suggests `chordsLift` and should say that every track then needs a `…Lift` const (reported to the content lead).",
         "The brief's key is C major and the analysis runs in it (contracts §6.8 item 1), following the key plan from the lift on. A learner who writes the song in another key reads the message that names the mismatch (`harmony.key-mismatch`); the brief says so in one line.",
         "A half-step lift from C lands in D♭ major: the chord names of the last chorus then carry flats (G♭ A♭ D♭ B♭m, and the borrowed run A, B, D♭). The session's hint shows the whole-step version first; the half step is the learner's choice (`semitones: [1, 2]`).",

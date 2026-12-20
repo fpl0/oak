@@ -258,6 +258,10 @@ describe("SrsService: warm-up and reviews", () => {
     const sets = items.filter((i) => i.kind !== "listen");
     expect(sets.map((i) => i.kind)).toEqual(["blocked-intro", "blocked-intro"]);
     expect(sets[0]).toMatchObject({ level: 1, trials: 6, estSec: 60, rated: true, mic: false });
+    // The browser needs a playable family even for the ungraded listening break.
+    expect(items.filter((i) => i.kind === "listen")).toMatchObject([
+      { familyId: sets[1]?.familyId, level: 1, trials: 0, rated: false, mic: false, cardIds: [] },
+    ]);
     expect(new Set(items.map((i) => i.id)).size).toBe(items.length);
     expect(plan.plannedSec).toBeLessThanOrEqual(300);
   });
@@ -322,6 +326,36 @@ describe("SrsService: warm-up and reviews", () => {
     ).toBe("Again");
   });
 
+  test("minute steps stay in the forecast but cannot be practised before their due instant", async () => {
+    for (const fresh of [true, false]) {
+      const cardId = "fact.sharp";
+      const t = setup({ deck: [{ cardId, deckId: "deck.pitch", newPerDay: 1 }] });
+      const svc = await SrsService.create(t.deps);
+      svc.prepareDay(day(0), 0);
+      if (!fresh)
+        svc.review({ cardId, drillSessionId: null, outcome: outcome(1, { medianRtMs: 12000 }) }, day(0));
+      // Include a step that straddles the 04:00 learner-day rollover.
+      const start = fresh ? day(0) : new Date("2027-03-05T03:58:00Z");
+      const again = svc.review({ cardId, drillSessionId: null, outcome: outcome(0) }, start);
+      const due = new Date(again.dueAt);
+      expect(t.store.card(cardId)?.card.state).toBe(fresh ? 1 : 3);
+      if (fresh) expect(due.getTime() - start.getTime()).toBe(5 * 60_000);
+      else {
+        expect(svc.day(due)).not.toBe(svc.day(start));
+        expect(again.scheduledDays).toBeLessThan(1);
+      }
+      const early = new Date(due.getTime() - 1);
+      expect(svc.reviewItems(early).map((i) => i.cardId)).toEqual([cardId]);
+      expect(svc.dueItems(early)).toEqual([]);
+      expect(svc.planWarmup(early, { gapDays: 0 }).items).toEqual([]);
+      const offered = (at: Date) =>
+        svc.planReviewDay(at, 0).blocks.flatMap((b) => b.items.flatMap((i) => i.cardIds));
+      expect(offered(early)).toEqual([]);
+      expect(svc.planWarmup(due, { gapDays: 0 }).items.flatMap((i) => i.cardIds)).toEqual([cardId]);
+      expect(offered(due)).toEqual([cardId]);
+    }
+  });
+
   test("graduation into a composite, composite sets with members, and recall of a weak member", async () => {
     const t = setup({
       families: [
@@ -366,14 +400,57 @@ describe("SrsService: warm-up and reviews", () => {
       when,
     );
     expect(t.stateRef()?.recallPending).toEqual(["fam.deg.tonic"]);
+    // The graduated member contributes the mix's recall until it re-enters practice.
+    const recalls = svc.cardRecalls(when);
+    expect(recalls.find((c) => c.cardId === "fam.deg.tonic")).toMatchObject({
+      weight: 2,
+      viaComposite: "fam.mix.pitch",
+      retrievability: recalls.find((c) => c.cardId === "fam.mix.pitch")?.retrievability,
+    });
+    expect(recalls.find((c) => c.cardId === "fam.pit.compare")).toBeUndefined();
     const later = new Date(when.getTime() + 86_400_000);
     svc.prepareDay(later, 0);
     expect(t.store.card("fam.deg.tonic")?.card.status).toBe("active");
     expect(t.store.card("fam.deg.tonic")?.card.state).toBe(3);
     expect(t.store.family("fam.deg.tonic")?.compositeId).toBeNull();
-    // Mastery's R and the shading see the composite through a graduated family.
-    const recalls = svc.cardRecalls(later);
-    expect(recalls.find((c) => c.cardId === "fam.pit.compare")?.weight).toBe(2);
+    expect(svc.reviewItems(later).some((i) => i.cardId === "fam.mix.pitch")).toBe(false);
+    expect(t.store.card("fam.mix.pitch")?.card.reps).toBeGreaterThan(0);
+    expect(svc.cardRecalls(later).find((c) => c.cardId === "fam.deg.tonic")?.viaComposite).toBeNull();
+  });
+
+  test("a mix counts the microphone and duration of the members that can actually play", async () => {
+    const sung = famDef("fam.deg.sing", "production", { mic: true });
+    const heard = famDef("fam.deg.tonic", "perceptual");
+    const t = setup({ families: [sung, heard] });
+    const svc = await SrsService.create(t.deps);
+    const now = day(0);
+    const mix = "fam.mix.pitch";
+    const card = svc.srs.createCard("composite", mix, now);
+    t.store.saveCard(card, { desiredRetention: svc.srs.desiredRetention("composite") }, now.toISOString());
+    const add = (familyId: FamilyId) =>
+      t.store.saveFamily({
+        familyId,
+        level: 1,
+        promoDay: null,
+        categoryStats: {},
+        confusion: {},
+        blockedRemaining: 0,
+        compositeId: mix,
+        graduatedAt: now.toISOString(),
+        updatedAt: now.toISOString(),
+      });
+    add(sung.id);
+    const plan = () => svc.planWarmup(now, { gapDays: 0 }).items;
+    expect(plan()).toMatchObject([{ members: [sung.id], trials: 2, mic: true }]);
+    expect(svc.planWarmup(now, { gapDays: 0, micSetsUsed: 2 }).items).toEqual([]);
+    const profile = t.deps.learner.profile();
+    t.deps.learner.profile = () => ({ ...profile, quiet: true });
+    expect(plan()).toEqual([]);
+    expect(svc.reviewItems(now)).toEqual([]);
+    add(heard.id);
+    const quiet = plan();
+    expect(quiet).toMatchObject([{ members: [heard.id], trials: 2, mic: false }]);
+    expect(svc.reviewItems(now)).toMatchObject([{ cardId: mix, sec: quiet[0]?.estSec, mic: false }]);
   });
 
   test("a gated ladder: a graduated member is recalled when its next level opens", async () => {
@@ -399,6 +476,62 @@ describe("SrsService: warm-up and reviews", () => {
     expect(svc.recallOpenedLadders(day(d + 1))).toEqual([]);
     t.openLevel.set("fam.har.schema", 3);
     expect(svc.recallOpenedLadders(day(d + 1))).toEqual(["fam.har.schema"]);
+  });
+
+  test("a Saturday review can fall due on Monday morning, and free drills only review it once due", async () => {
+    const familyId = "fam.rhy.pulse" as FamilyId;
+    const t = setup({
+      families: [famDef(familyId, "production", { trialsPerSet: 4, estTrialSec: 15, masteryLevel: 6 })],
+    });
+    const svc = await SrsService.create(t.deps);
+    svc.seedFromLesson({ lessonId: "U01.L01", families: [familyId], terms: [] }, day(2));
+    const set = (n: number, meanCredit: number) =>
+      svc.review(
+        { cardId: familyId, drillSessionId: `set-${n}`, outcome: outcome(meanCredit, { medianRtMs: 2000 }) },
+        day(n),
+      );
+    set(3, 0.36);
+    const saturday = set(5, 0.97);
+    expect(saturday.scheduledDays).toBe(2);
+    expect(saturday.dueAt).toBe(day(7, 4).toISOString());
+    const sunday = new Date(day(6).getTime() + 5 * 60_000);
+    svc.prepareDay(sunday, 0);
+    expect(svc.planWarmup(sunday, { gapDays: 0 }).items).toHaveLength(0);
+    const practice = (at: Date) =>
+      svc.otherWork({ source: "practice", familyId, meanCredit: 0.8, medianRtMs: 3000, playedLevel: 1 }, at);
+    expect(practice(new Date(day(7, 4).getTime() - 1)).reviewed).toBeNull();
+    expect(t.store.card(familyId)?.card.dueAt).toBe(saturday.dueAt);
+    const monday = day(7, 4);
+    svc.prepareDay(monday, 0);
+    expect(svc.planWarmup(monday, { gapDays: 0 }).items.some((i) => i.familyId === familyId)).toBe(true);
+    expect(practice(monday).reviewed?.cardId).toBe(familyId);
+  });
+
+  test("easier practice cannot start or finish a promotion, even when the card is due", async () => {
+    const familyId = "fam.mel.dictation";
+    const t = setup({ families: [famDef(familyId, "perceptual", { masteryLevel: 6 })] });
+    const svc = await SrsService.create(t.deps);
+    svc.seedFromLesson({ lessonId: "U03.L10", families: [familyId], terms: [] }, day(0));
+    const row = t.store.family(familyId);
+    if (!row) throw Error("missing family");
+    t.store.saveFamily({ ...row, level: 4 });
+    const practice = (n: number, playedLevel: number, meanCredit = 1) =>
+      svc.otherWork({ source: "practice", familyId, playedLevel, meanCredit, medianRtMs: 1800 }, day(n));
+    // The due card takes its usual Good rating for the easier set.
+    expect(practice(1, 1).reviewed?.rating).toBe("Good");
+    expect(t.store.family(familyId)?.promoDay).toBeNull();
+    expect(practice(2, 1).reviewed).toBeNull();
+    expect(t.store.family(familyId)?.promoDay).toBeNull();
+    expect(practice(3, 4).levelChange).toBeNull();
+    const earned = t.store.family(familyId)?.promoDay;
+    expect(earned).toBe("2027-03-04");
+    expect(practice(4, 3).levelChange).toBeNull();
+    expect(practice(9, 3).reviewed?.rating).toBe("Good");
+    expect(t.store.family(familyId)).toMatchObject({ level: 4, promoDay: earned });
+    expect(practice(10, 4).levelChange).toBe("promoted");
+    expect(t.store.family(familyId)).toMatchObject({ level: 5, promoDay: null });
+    expect(practice(11, 3, 0.5).levelChange).toBe("demoted");
+    expect(t.store.family(familyId)?.level).toBe(4);
   });
 
   test("evidence from other work: review-if-due within 2 days, otherwise the level moves and the schedule does not", async () => {
@@ -439,6 +572,94 @@ describe("SrsService: warm-up and reviews", () => {
 });
 
 describe("SrsService: the day", () => {
+  test("Today and Practice share daily releases, including concepts with no seeding grade", async () => {
+    const families = ["fam.a", "fam.b", "fam.c", "fam.d"].map((id) => famDef(id, "concept"));
+    const t = setup({ families });
+    const svc = await SrsService.create(t.deps);
+    const seed = day(0);
+    for (const id of ["fam.a", "fam.b"]) {
+      t.store.saveCard(
+        svc.srs.createCard("concept", id, seed, "deferred"),
+        { desiredRetention: 0.9 },
+        seed.toISOString(),
+      );
+    }
+    for (let i = 0; i < 7; i++) {
+      t.store.saveCard(
+        svc.srs.createCard("fact", `fact.${i}`, seed, "deferred"),
+        { desiredRetention: 0.85 },
+        seed.toISOString(),
+      );
+    }
+    for (let i = 0; i < 3; i++) svc.prepareDay(day(3), 0);
+    expect(t.store.cards({ status: "active", kind: "fact" })).toHaveLength(4);
+    expect(t.store.cards({ status: "active", kind: "concept" })).toHaveLength(1);
+    const released = t.store.card("fam.a");
+    expect(released?.releasedAt).toBe(day(3).toISOString());
+    expect(released?.card.dueAt).toBe(seed.toISOString());
+    const next = svc.seedFromLesson(
+      {
+        lessonId: "U03.L03",
+        families: [families[2]?.id as FamilyId, families[3]?.id as FamilyId],
+        terms: [],
+      },
+      day(3),
+    );
+    expect(next.active).toEqual(["fam.c"]);
+    expect(next.deferred).toEqual(["fam.d"]);
+    svc.prepareDay(day(4), 0);
+    expect(t.store.cards({ status: "active", kind: "fact" })).toHaveLength(7);
+    expect(t.store.card("fam.b")?.card.status).toBe("active");
+  });
+
+  test("repeat planning cannot release more than two overdue families in one day", async () => {
+    const families = ["fam.a", "fam.b", "fam.c"].map((id) => famDef(id, "perceptual"));
+    const t = setup({ families });
+    const svc = await SrsService.create(t.deps);
+    for (const { id } of families)
+      t.store.saveCard(
+        svc.srs.createCard("family", id, day(0), "deferred"),
+        { desiredRetention: 0.85 },
+        day(0).toISOString(),
+      );
+    svc.prepareDay(day(3), 0);
+    svc.prepareDay(day(3), 0);
+    expect(t.store.cards({ status: "active", kind: "family" })).toHaveLength(2);
+    svc.prepareDay(day(4), 0);
+    expect(t.store.cards({ status: "active", kind: "family" })).toHaveLength(3);
+  });
+
+  test("a stalled deck gets one small batch across repeated visits after the wait bound", async () => {
+    const deck = Array.from({ length: 10 }, (_, i) => ({
+      cardId: `fact.next.${i}`,
+      deckId: "deck.next",
+      newPerDay: 6,
+    }));
+    const t = setup({ deck });
+    const svc = await SrsService.create(t.deps);
+    // Twenty active facts fill today's allowance, but none is a week late.
+    for (let i = 0; i < 20; i++) {
+      const card = svc.srs.createCard("fact", `fact.old.${i}`, day(-1));
+      const seen = svc.srs.rate(card, 3, day(-1)).card;
+      t.store.saveCard(
+        { ...seen, dueAt: day(0).toISOString() },
+        { desiredRetention: svc.srs.desiredRetention("fact") },
+        day(-1).toISOString(),
+      );
+    }
+    const issued = () => deck.filter((dc) => t.store.card(dc.cardId));
+    svc.prepareDay(day(0), 0);
+    svc.prepareDay(day(1), 0);
+    expect(issued()).toEqual([]);
+    // Re-create the service to prove that the wait survives a restart.
+    const resumed = await SrsService.create(t.deps);
+    resumed.prepareDay(day(2), 0);
+    resumed.prepareDay(day(2, 20), 0);
+    expect(issued()).toEqual(deck.slice(0, 4));
+    resumed.prepareDay(day(4), 1);
+    expect(issued()).toEqual(deck.slice(0, 4));
+  });
+
   test("deck cards arrive at the deck's daily pace", async () => {
     const deck = Array.from({ length: 10 }, (_, i) => ({
       cardId: `fact.keysig.${i}`,
@@ -456,6 +677,92 @@ describe("SrsService: the day", () => {
     const plan = svc.planWarmup(day(1), { gapDays: 0 });
     expect(plan.items.find((i) => i.kind === "fact-set")?.cardIds.length).toBeGreaterThan(0);
   });
+
+  test("new facts keep catalog intake but break alphabetical clues in the delivered review", async () => {
+    const deck = ["C4", "D4", "E4", "F4", "G4", "A4", "B4", "C5", "D5", "E5"].map((label) => ({
+      cardId: `fact.staff.treble.${label}`,
+      deckId: "deck.pit.staff-names",
+      newPerDay: 4,
+    }));
+    const t = setup({ deck });
+    const svc = await SrsService.create(t.deps);
+    svc.prepareDay(day(0), 0);
+    svc.prepareDay(day(1), 0);
+    const dealt = deck.slice(0, 8).map((c) => c.cardId);
+    expect(t.store.cards({ kind: "fact" }).map((c) => c.card.id)).toEqual(dealt);
+    const items = svc.planWarmup(day(1), { gapDays: 0 }).items;
+    const order = items.flatMap((i) => i.cardIds);
+    expect(order).not.toEqual([...dealt].sort());
+    expect(order).not.toEqual(dealt);
+    expect([...order].sort()).toEqual([...dealt].sort());
+    const sameLetter = order.map((id) => id.slice(-2, -1));
+    expect(sameLetter.some((letter, i) => letter === sameLetter[i - 1])).toBe(false);
+    const review = svc.planReviewDay(day(1), 0);
+    expect(review.blocks.flatMap((b) => b.items.flatMap((i) => i.cardIds))).toEqual(order);
+    const resumed = await SrsService.create(t.deps);
+    expect(resumed.planWarmup(day(1, 19), { gapDays: 0 }).items).toEqual(items);
+    const first = order[0];
+    if (!first) throw new Error("Expected a fact to review");
+    resumed.review({ cardId: first, drillSessionId: null, outcome: outcome(1) }, day(1, 19));
+    const rest = resumed.planWarmup(day(1, 20), { gapDays: 0 }).items;
+    expect(rest.flatMap((i) => i.cardIds)).toEqual(order.slice(1));
+    expect(t.store.revlogs).toHaveLength(1);
+  });
+
+  test("a weekly return with no overdue work does not keep an open deck on hold forever", async () => {
+    const deck = [{ cardId: "fact.new", deckId: "deck.new", newPerDay: 1 }];
+    const t = setup({ deck });
+    const svc = await SrsService.create(t.deps);
+    svc.prepareDay(day(7), 6);
+    expect(svc.planWarmup(day(7), { gapDays: 6 }).items.flatMap((item) => item.cardIds)).toEqual([
+      "fact.new",
+    ]);
+  });
+
+  test.each([4, 7, 14])(
+    "returns every %i days clear old deferrals even with recurring reviews",
+    async (interval) => {
+      const families = Array.from({ length: interval === 4 ? 12 : 5 }, (_, i) =>
+        famDef(`fam.weekly.${i}`, "perceptual", { masteryLevel: 6, estTrialSec: interval === 4 ? 5 : 10 }),
+      );
+      const deck = [{ cardId: "fact.later", deckId: "deck.later", newPerDay: 1 }];
+      const t = setup({ families, deck });
+      const svc = await SrsService.create(t.deps);
+      for (const { id } of families) {
+        const { card } = svc.srs.rate(svc.srs.createCard("family", id, day(0)), 3, day(0));
+        t.store.saveCard(
+          { ...card, dueAt: day(1).toISOString() },
+          { desiredRetention: svc.srs.desiredRetention("family") },
+          day(0).toISOString(),
+        );
+      }
+      t.store.saveCard(
+        svc.srs.createCard("fact", "fact.waiting", day(1)),
+        { desiredRetention: svc.srs.desiredRetention("fact") },
+        day(1).toISOString(),
+      );
+      const seen = new Set<string>();
+      for (let visit = 1; visit * interval <= 182; visit++) {
+        const now = day(interval * visit);
+        const gapDays = interval - 1;
+        const budgetSec = interval === 7 && visit % 3 === 0 ? 180 : 300;
+        const live = await SrsService.create(t.deps);
+        live.prepareDay(now, gapDays);
+        const plan = () => live.planWarmup(now, { gapDays, budgetSec });
+        const { items, plan: batch } = plan();
+        expect(batch.plannedSec).toBeLessThanOrEqual(budgetSec);
+        live.prepareDay(now, gapDays);
+        expect(plan().items).toEqual(items);
+        if (budgetSec === 300) expect(live.planReviewDay(now, gapDays).blocks[0]?.items).toEqual(batch.items);
+        for (const cardId of items.flatMap((item) => item.cardIds)) {
+          seen.add(cardId);
+          // A steady Good at the same level. Active families recur within a week.
+          live.review({ cardId, drillSessionId: null, outcome: outcome(0.85) }, now);
+        }
+      }
+      expect([...seen].sort()).toEqual([...families.map((f) => f.id), "fact.waiting", "fact.later"].sort());
+    },
+  );
 
   test("after a gap the backlog is spread over 5 to 7 days and no new cards arrive until it clears", async () => {
     const deck = Array.from({ length: 200 }, (_, i) => ({
@@ -488,6 +795,14 @@ describe("SrsService: the day", () => {
     const plan = svc.planWarmup(day(40), { gapDays: 19 });
     expect(plan.plan.plannedSec).toBeLessThanOrEqual(300);
     expect(svc.cardDto(t.store.cards()[0] as StoredCard, day(40)).retrievability).toBeGreaterThanOrEqual(0);
+    // A repeat visit inside the window keeps the remaining dates and does
+    // not extend the intake freeze by a further week.
+    svc.prepareDay(day(44), 3);
+    expect(t.stateRef()?.backlogUntil).toBe(s.backlogUntil);
+    expect(t.stateRef()?.deferUntil).toEqual(
+      Object.fromEntries(Object.entries(s.deferUntil).filter(([, until]) => until > svc.day(day(44)))),
+    );
+    expect(t.store.cards({ kind: "fact" }).length).toBe(n);
   });
 });
 
@@ -530,6 +845,51 @@ describe("SrsService over the SQLite repository", () => {
     expect(repo.card("fam.deg.tonic")?.card.lastRatings.length).toBe(2);
     db.close();
   });
+
+  test("disputeStep deletes an orphaned composite card when its initial graduation rating is removed", async () => {
+    const { openDb } = await import("../db/index.ts");
+    const { SrsRepo } = await import("../db/repos/srs.ts");
+    const db = openDb(":memory:");
+    const t = setup({ families: [famDef("fam.deg.tonic", "perceptual", { masteryLevel: 2 })] });
+    const repo = new SrsRepo(db);
+    const svc = await SrsService.create({ ...t.deps, store: repo });
+    svc.seedFromLesson({ lessonId: "U03.L01", families: ["fam.deg.tonic" as FamilyId], terms: [] }, day(0));
+    // Advance until one more review will graduate fam.deg.tonic into fam.mix.pitch.
+    let d = 0;
+    let graduated = false;
+    let gradAttemptId = 0;
+    for (let i = 0; i < 12 && !graduated; i++) {
+      const due = repo.card("fam.deg.tonic")?.card.dueAt as string;
+      d = Math.max(d + 1, Math.ceil((Date.parse(due) - Date.UTC(2027, 2, 1)) / 86_400_000));
+      const attemptId = 100 + i;
+      const r = svc.review(
+        { cardId: "fam.deg.tonic", drillSessionId: null, outcome: outcome(0.93), attemptId },
+        day(d),
+      );
+      if (r.graduated) {
+        graduated = true;
+        gradAttemptId = attemptId;
+      }
+    }
+    expect(graduated).toBe(true);
+    expect(repo.card("fam.mix.pitch")?.card.reps).toBe(1);
+    expect(repo.card("fam.deg.tonic")?.card.status).toBe("graduated");
+
+    // Disputing the graduating attempt rewinds fam.deg.tonic to active AND deletes the orphaned composite card.
+    svc.disputeStep(repo, gradAttemptId, day(d));
+    expect(repo.card("fam.mix.pitch")).toBeNull();
+    expect(repo.card("fam.deg.tonic")?.card.status).toBe("active");
+    expect(repo.family("fam.deg.tonic")?.compositeId).toBeNull();
+
+    // A later graduation creates and rates fam.mix.pitch cleanly (reps === 1).
+    const later = svc.review(
+      { cardId: "fam.deg.tonic", drillSessionId: null, outcome: outcome(0.95) },
+      day(d + 1),
+    );
+    expect(later.graduated).toBe(true);
+    expect(repo.card("fam.mix.pitch")?.card.reps).toBe(1);
+    db.close();
+  });
 });
 
 describe("SrsService: the Again cascade", () => {
@@ -550,6 +910,13 @@ describe("SrsService: the Again cascade", () => {
             day(d),
           );
     }
+    // Include a few genuinely low-recall cards. One Hard long ago places
+    // them below the threshold even with FSRS-7's long forgetting tail.
+    for (let i = 0; i < 6; i++) {
+      const at = day(-500);
+      const { card } = svc.srs.rate(svc.srs.createCard("fact", `fact.old.${i}`, at), 2, at);
+      t.store.saveCard(card, { desiredRetention: svc.srs.desiredRetention("fact") }, at.toISOString());
+    }
     const back = day(80);
     svc.prepareDay(back, 70);
     const before = svc.planWarmup(back, { gapDays: 70 }).items.flatMap((i) => i.cardIds);
@@ -563,6 +930,19 @@ describe("SrsService: the Again cascade", () => {
       if (c && c.reps > 0 && c.state === 2)
         expect(svc.srs.retrievability(c, back)).toBeGreaterThanOrEqual(0.6);
     }
+    // When the next return finishes that spread, the intake freeze may
+    // have expired but the three-Again protection still applies.
+    const later = day(87);
+    svc.prepareDay(later, 6);
+    const old = svc.dueItems(later).filter((it) => it.recall < 0.6 && !before.includes(it.cardId));
+    expect(old.length).toBeGreaterThan(3);
+    const offers = () => svc.planWarmup(later, { gapDays: 6 }).items.flatMap((i) => i.cardIds);
+    const weak = offers().filter((id) => old.some((it) => it.cardId === id));
+    expect(weak.length).toBeGreaterThan(3);
+    for (const cardId of weak.slice(0, 3))
+      svc.review({ cardId, drillSessionId: null, outcome: outcome(0) }, later);
+    expect(t.stateRef()?.today.agains).toBe(3);
+    expect(offers().some((id) => weak.includes(id))).toBe(false);
   });
 });
 

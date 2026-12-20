@@ -77,7 +77,9 @@ const ROOT: Record<string, string> = { C7: "c2", F7: "f2", G7: "g2" };
 
 function c5(choruses: 1 | 2): string {
   const all = Array.from({ length: choruses }, () => CHORUS).flat();
-  const mel = all.map((c, i) => (i < CHORUS.length ? RIFF : ANSWER)[c] ?? RIFF.C7).join(" ");
+  // Let the opening call return on each new four-bar line in chorus two.
+  // Answering for all twelve bars would lose the riff in half the piece.
+  const mel = all.map((c, i) => (i < CHORUS.length || i % 4 < 2 ? RIFF : ANSWER)[c] ?? RIFF.C7).join(" ");
   return `setcpm(112/4)
 
 const changes = "<${all.join(" ")}>"

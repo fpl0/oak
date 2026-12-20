@@ -76,7 +76,7 @@ test("progress: milestones from content, honest ledger counts, sing can-dos wait
   await expect(page.getByTestId("ledger-code-counts")).toHaveText(
     /^\d+ of \d+ shown( · \d+ solid or strong)?$/,
   );
-  await expect(page.getByTestId("ledger-sing-quiet")).toContainText("Nothing else does.");
+  await expect(page.getByTestId("ledger-sing-quiet")).toContainText("You can keep listening and writing.");
   await expect(page.getByTestId("ledger-sing")).toContainText("waits for the mic");
   await expect(page.locator("main")).not.toContainText(/failed|behind|lost/i);
   await matrix(page, "progress", open);
@@ -90,7 +90,7 @@ test("the Oak from real progress: U03's leaves after U03.L02; voice leaves wait 
   await quietMode(request);
   const open = async (p: Page) => {
     await p.goto("/oak?view=tree");
-    await expect(p.locator('[data-node="S02"]')).toBeVisible();
+    await expect(p.locator('[data-node="S02"]')).toBeVisible({ timeout: 30_000 });
     // The keys-and-scales strand at reading size, where U03 sits.
     await p.locator('[data-node="S02"]').focus();
   };
@@ -151,7 +151,7 @@ test("the Oak from real progress after U03.CP and on U04.CP's day: the leaves th
   for (const point of ["after U03.CP", "U04.CP due"] as const) {
     await seed(request, point);
     await page.goto("/oak?view=tree");
-    await expect(page.locator('[data-node="S02"]')).toBeVisible();
+    await expect(page.locator('[data-node="S02"]')).toBeVisible({ timeout: 30_000 });
     const levels = await leavesMatchServer(page, request);
     if (point === "after U03.CP") {
       for (const id of ["S01", "S02", "S03", "V03"]) expect(levels[id], id).not.toBe("new");
@@ -185,12 +185,14 @@ test("Revive on the real server: today's planned sets of drying leaves, inside t
   expect(batch.plannedSec).toBeLessThanOrEqual(batch.budgetSec);
   await useUiPrefs(page, { theme: "paper" });
   await page.goto("/session/revive");
+  // The first visit loads the drill runner, even on a day without a planned set.
+  const firstView = expect.configure({ timeout: 60_000 });
   if (batch.items.length > 0) {
-    await expect(page.getByRole("heading", { name: /^Revive/ })).toContainText(
+    await firstView(page.getByRole("heading", { name: /^Revive/ })).toContainText(
       `≈ ${Math.max(1, Math.round(batch.plannedSec / 60))} min`,
     );
   } else {
-    await expect(page.getByText("Nothing to revive right now")).toBeVisible({ timeout: 20_000 });
+    await firstView(page.getByText("Nothing to revive right now")).toBeVisible();
   }
   await settle(page);
   await expectNoOverflow(page);

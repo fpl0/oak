@@ -57,11 +57,12 @@ const BAND = { band: "band.axis-4bar", tracks: ["drums", "bass"] } as const;
 const DRUMS = { band: "band.axis-4bar", tracks: ["drums"] } as const;
 const NONE = { roll: false, staff: false, keyboard: false } as const;
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
+const ROLL_KEYS = { roll: true, staff: false, keyboard: true } as const;
 const STAFF = { roll: false, staff: "treble", keyboard: false } as const;
 
 export default defineLesson({
   id: "U06.L02",
-  version: 4,
+  version: 5,
   title: "Roman Numerals",
   objective:
     "I can name the chords of a major key with Roman numerals, I ii iii IV V vi vii°, and play a loop from them in any key.",
@@ -93,7 +94,7 @@ export default defineLesson({
         tests: [],
         items: [
           { code: HOOK, caption: "The loop with its tune.", bars: 4 },
-          { code: LOOP_C, caption: "The chords alone, without the tune.", bars: 4 },
+          { code: LOOP_C, caption: "The chords alone, without the tune.", bars: 4, withoutBand: true },
         ],
       },
     },
@@ -131,7 +132,7 @@ export default defineLesson({
       kind: "investigate",
       title: "Seven chords, one pattern",
       minutes: 1,
-      ui: { panels: ROLL, rollLabels: "degree" },
+      ui: { panels: ROLL_KEYS, rollLabels: "degree" },
       example: { id: "the-seven", code: SEVEN, bars: 8 },
       exercise: {
         kind: "run-investigate",
@@ -321,7 +322,7 @@ export default defineLesson({
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         feedbackText: {
           "harmony.pcset":
-            "Bar {bar}: your chord has {got}; the target has {exp}. A numeral is a degree, and `n` counts from 0: subtract one.",
+            "Bar {bar}: your chord has {got}, which does not match the target's chord. A numeral is a degree, and `n` counts from 0: subtract one.",
         },
         hints: ladder(
           "Bar 2 is vi and its number is 5. Compare the numeral's degree with the number.",

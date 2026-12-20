@@ -4,6 +4,7 @@
 //   bun-subprocess  `Bun.spawn([bun, proc.bun.ts], { env: {} })`, NDJSON over stdio, SIGKILL on timeout,
 //                   a watchdog thread in the child. The only backend with memory isolation: model-written
 //                   code is always evaluated here (contracts §10.A, §11.4).
+import { fileURLToPath } from "node:url";
 import { decodeWire, encodeWire, isReady, isResponse } from "../protocol/wire.ts";
 import type { GraderHost, GraderHostOptions } from "../types.ts";
 import { type Backend, backendShell, HostCore } from "./core.ts";
@@ -28,7 +29,7 @@ export const DEFAULT_MAX_RSS_MB = 1024;
 export const DEFAULT_MAX_LINE_BYTES = 64 * 1024 * 1024;
 
 const WORKER_URL = new URL("../worker.ts", import.meta.url).href;
-const PROC_PATH = new URL("../proc.bun.ts", import.meta.url).pathname;
+const PROC_PATH = fileURLToPath(new URL("../proc.bun.ts", import.meta.url));
 
 function spawnWorker(): Backend {
   // `env: {}`: the worker's process.env starts empty. `smol`: a smaller heap, more frequent GC.
@@ -61,12 +62,15 @@ function spawnWorker(): Backend {
 }
 
 function spawnSubprocess(maxRssMb: number, maxLineBytes: number): Backend {
-  const proc = Bun.spawn([process.execPath, PROC_PATH, `${MAX_RSS_FLAG}${maxRssMb}`], {
-    env: {}, // nothing inherited: no ANTHROPIC_API_KEY, no PATH, no HOME
-    stdin: "pipe",
-    stdout: "pipe",
-    stderr: "pipe", // kept only as a tail for crash reports
-  });
+  const proc = Bun.spawn(
+    [process.execPath, "--no-install", "--no-env-file", PROC_PATH, `${MAX_RSS_FLAG}${maxRssMb}`],
+    {
+      env: {}, // nothing inherited: no ANTHROPIC_API_KEY, no PATH, no HOME
+      stdin: "pipe",
+      stdout: "pipe",
+      stderr: "pipe", // kept only as a tail for crash reports
+    },
+  );
   let stderrTail = "";
   void (async () => {
     const dec = new TextDecoder();

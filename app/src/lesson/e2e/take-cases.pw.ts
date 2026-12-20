@@ -31,7 +31,7 @@ const CASES = [
     name: "clipped",
     kind: "clipped",
     flags: FAKE_TAKES.clipped,
-    says: /3 notes to sing again.*too loud.*Turn the input down/s,
+    says: /Sing the 3 marked notes again.*too loud.*Turn the input down/s,
     hint: false,
   },
 ] as const;

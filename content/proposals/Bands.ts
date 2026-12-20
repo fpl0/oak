@@ -6,7 +6,7 @@ export const BANDS_PROPOSALS: readonly ProposalDef[] = [
     id: "Bands.acid-off-kick",
     area: "Bands",
     title: "The acid bass plays between the kicks",
-    listenFor: "Does the off-beat bass make the kick clearer?",
+    listenFor: "When the bass waits a sixteenth, is beat 1 clearer or is it harder to find the new root?",
     source:
       "docs/decisions.md › Listen (Oak 2.0 W2) › Bands: (1) `acidCell` → `[~ r r ~ ~ r r r ~ r r ~ ~ r ~ r]`",
     base: {
@@ -21,9 +21,9 @@ export const BANDS_PROPOSALS: readonly ProposalDef[] = [
     },
     edits: [
       {
-        find: 'bass: n("<[-14 ~ -14 -14 -14 ~ -14 ~ -14 ~ -14 -14 -14 ~ ~ -14] [-11 ~ -11 -11 -11 ~ -11 ~ -11 ~ -11 -11 -11 ~ ~ -11]>").scale("C4:major").s("sawtooth").lpf(700).lpq(12).ftype("ladder").lpenv("<3 1.5 2 4>*8").lpd(.14).lps(0).decay(.2).sustain(.4).gain(.75)',
+        find: 'bass: n("<[-14 ~ -14 -14 ~ -14 -14 ~ ~ -14 -14 -14 ~ -14 -14 ~] [-11 ~ -11 -11 ~ -11 -11 ~ ~ -11 -11 -11 ~ -11 -11 ~]>")',
         replace:
-          'bass: n("<[~ -14 -14 ~ ~ -14 -14 -14 ~ -14 -14 ~ ~ -14 ~ -14] [~ -11 -11 ~ ~ -11 -11 -11 ~ -11 -11 ~ ~ -11 ~ -11]>").scale("C4:major").s("sawtooth").lpf(700).lpq(12).ftype("ladder").lpenv("<3 1.5 2 4>*8").lpd(.14).lps(0).decay(.2).sustain(.4).gain(.75)',
+          'bass: n("<[~ -14 -14 ~ ~ -14 -14 -14 ~ -14 -14 ~ ~ -14 ~ -14] [~ -11 -11 ~ ~ -11 -11 -11 ~ -11 -11 ~ ~ -11 ~ -11]>")',
       },
     ],
     loop: {
@@ -31,7 +31,7 @@ export const BANDS_PROPOSALS: readonly ProposalDef[] = [
       bars: 2,
     },
     authorNote:
-      "C major at 100 BPM from A1.L01. The two-chord vamp represents the shared acidCell used by vamp, axis, phrase, aeolian, modal and sections. Its two-bar loop is the Band’s full length.",
+      "The current vamp clears beats 2, 3 and 4. This alternative also delays the first bass attack by a sixteenth. Check that the player can still hear each root change.",
   }),
   defineProposal({
     id: "Bands.shuffle-off-beat",
@@ -113,9 +113,9 @@ export const BANDS_PROPOSALS: readonly ProposalDef[] = [
     },
     edits: [
       {
-        find: 'drums: s("bd ~ sd [~ bd], rd*8").bank("jazzkit").swingBy(1/3, 4).velocity("[1 .86 .94 .86]*2").gain(.65)',
+        find: 'drums: stack(s("bd ~ sd ~, <[rd*8] [rd ~ rd rd rd ~ rd rd]>, ~ hh ~ hh"), s("<[~ ~ ~ [~ sd]] ~>").n(3)).bank("jazzkit").swingBy(1/3, 4).velocity("[1 .86 .94 .86]*2")',
         replace:
-          'drums: stack(s("rd [rd rd] rd [rd rd]").velocity("[.95 [.7 .8]]*2"), s("~ hh ~ hh").velocity(.8), s("bd*4").velocity(.3), s("~ ~ ~ [~ sd]").velocity(.4)).bank("jazzkit").swingBy(1/3, 4).gain(.65)',
+          'drums: stack(s("rd [rd rd] rd [rd rd]").velocity("[.95 [.7 .8]]*2"), s("~ hh ~ hh").velocity(.8), s("bd*4").velocity(.3), s("~ ~ ~ [~ sd]").n(3).velocity(.4)).bank("jazzkit").swingBy(1/3, 4)',
       },
     ],
     loop: {
@@ -123,7 +123,7 @@ export const BANDS_PROPOSALS: readonly ProposalDef[] = [
       bars: 2,
     },
     authorNote:
-      "C major at 100 BPM from A1.L01. The vamp represents JAZZ_4 users. Uses the exact stack, replacing the old global velocity with its per-part velocities; preserves the Band’s swing and gain.",
+      "The proposed ride and feathered kick use their own velocities. Keep the current soft snare sample, swing and kit gain.",
   }),
   defineProposal({
     id: "Bands.funk-ghosts-push",
@@ -144,9 +144,9 @@ export const BANDS_PROPOSALS: readonly ProposalDef[] = [
     },
     edits: [
       {
-        find: 'drums: s("bd ~ sd ~, hh*16").bank("RolandTR808").decay(.35).sustain(0).velocity("[1 .86 .94 .86]*4").gain(.47)',
+        find: 'drums: stack(s("<[bd ~ sd [~ bd]] [bd [~ ~ ~ bd] sd ~]>"), s("hh*16").n("[2 4 3 4]*4"), s("<[~ [~ ~ ~ sd] ~ ~] [~ ~ ~ [~ ~ ~ sd]]>").n(3)).bank("RolandTR808").decay(.35).sustain(0).velocity("[1 .86 .94 .86]*4")',
         replace:
-          'drums: stack(s("bd [~ ~ ~ bd] sd ~"), s("[~ ~ ~ sd] ~ [~ sd ~ ~] [~ ~ ~ sd]").velocity(.25), s("hh*16").velocity("[1 .6 .85 .6]*4")).swingBy(1/12, 8).bank("RolandTR808").decay(.35).sustain(0).gain(.47)',
+          'drums: stack(s("bd [~ ~ ~ bd] sd ~"), s("[~ ~ ~ sd] ~ [~ sd ~ ~] [~ ~ ~ sd]").n(3).velocity(.25), s("hh*16").n("[2 4 3 4]*4").velocity("[1 .6 .85 .6]*4")).swingBy(1/12, 8).bank("RolandTR808").decay(.35).sustain(0)',
       },
     ],
     loop: {
@@ -154,7 +154,7 @@ export const BANDS_PROPOSALS: readonly ProposalDef[] = [
       bars: 2,
     },
     authorNote:
-      "C major at 100 BPM from A1.L01. The vamp represents FUNK_4 users. Uses the exact stack and swing; preserves the Band’s bank, 808 choke and gain.",
+      "Keep the current hat samples, soft snare, 808 choke and gain. Compare three quiet snare pickups and a small delay on alternate sixteenths with the current straight groove.",
   }),
   defineProposal({
     id: "Bands.pop-verse-fill",
@@ -266,7 +266,7 @@ export const BANDS_PROPOSALS: readonly ProposalDef[] = [
     edits: [
       {
         find: 'const drumsVerse = s("bd*4, ~ cp ~ cp, [~ hh]*4")',
-        replace: 'const drumsVerse = s("<[bd*4, ~ cp ~ cp, [~ hh]*4]!3 [bd*4, ~ cp ~ [cp cp], [~ hh ~ ~]]>")',
+        replace: 'const drumsVerse = s("<[bd*4, ~ cp ~ cp, [~ hh]*4]!3 [bd*4, ~ cp ~ [cp cp], ~ hh ~ ~]>")',
       },
     ],
     loop: {
@@ -274,13 +274,14 @@ export const BANDS_PROPOSALS: readonly ProposalDef[] = [
       bars: 8,
     },
     authorNote:
-      "C major at 96 BPM: no lesson references this Band. Changes both occurrences of the verse, each ending with the exact fill. The existing track production is preserved.",
+      "Both verses now end with the double clap on beat 4 and one hat on beat 2, with no change to the kit.",
   }),
   defineProposal({
     id: "Bands.darker-pop-chords",
     area: "Bands",
     title: "The piano chords sound darker",
-    listenFor: "Do the darker chords sit more comfortably behind the tune?",
+    listenFor:
+      "As you hum along, which version leaves your voice more room while keeping the piano pickup clear?",
     source: 'docs/decisions.md › Listen (Oak 2.0 W2) › Bands: (5) Pop `chordsFx: ".lpf(2200)"`',
     base: {
       kind: "band",
@@ -294,16 +295,14 @@ export const BANDS_PROPOSALS: readonly ProposalDef[] = [
     },
     edits: [
       {
-        find: 'chords: n("<[-7,-5,-3] [-4,-2,0]>").scale("C4:major").struct("x x x x").s("piano").velocity("1 .86 .92 .86").gain(.4).pan(.42).room(.25)',
-        replace:
-          'chords: n("<[-7,-5,-3] [-4,-2,0]>").scale("C4:major").struct("x x x x").s("piano").lpf(2200).velocity("1 .86 .92 .86").gain(.4).pan(.42).room(.25)',
+        find: '.s("piano").velocity("1 .86 .92 .86").gain(.4).pan(.42).room(.25)',
+        replace: '.s("piano").lpf(2200).velocity("1 .86 .92 .86").gain(.4).pan(.42).room(.25)',
       },
     ],
     loop: {
       fromBar: 0,
       bars: 2,
     },
-    authorNote:
-      "C major at 100 BPM from A1.L01. The vamp represents pop Bands using chordsFx; all other production stays.",
+    authorNote: "Change only the piano cutoff. The second bar keeps its pickup into beat 3.",
   }),
 ];

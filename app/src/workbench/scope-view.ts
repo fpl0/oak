@@ -14,6 +14,7 @@ import {
   type FilterProbe,
   filterCurve,
   type HarmonicsProbe,
+  harmonicsOf,
   logFrequencies,
   type VisualProbe,
 } from "@oak/strudel/probes";
@@ -22,6 +23,42 @@ import { displayName, freqToMidi, midiToFreq, noteToMidi, spellMidi } from "@oak
 /** Frames a second the panel redraws at most (reduced motion: 10, contracts' "no easing"). */
 export const SCOPE_FPS = 30;
 export const SCOPE_FPS_REDUCED = 10;
+
+const SOURCE_SHAPES = new Map([
+  ["sine", "a smooth round curve"],
+  ["triangle", "straight lines rising and falling"],
+  ["square", "a flat top and bottom with steep sides"],
+  ["sawtooth", "a gradual rise and a sharp drop"],
+]);
+
+/** A stable alternative to a moving canvas for short, single-wave examples. Describe the source, not a
+ * measured trace. A mixture or a shaped oscillator may bear little resemblance to the named wave. */
+export function sourceShapeSummary(
+  haps: readonly Pick<LiveHap, "begin" | "value">[],
+  bars: number,
+): string | null {
+  if (!Number.isInteger(bars) || bars < 1 || bars > 8) return null;
+  const order = new Map<number, string>();
+  let previous = -1;
+  for (const { begin, value } of haps) {
+    const shape = SOURCE_SHAPES.get(String(value.s));
+    const bar = Math.floor(begin);
+    if (
+      !shape ||
+      begin <= previous ||
+      bar < 0 ||
+      bar >= bars ||
+      value.partials !== undefined ||
+      value.n !== undefined ||
+      (order.has(bar) && order.get(bar) !== shape)
+    )
+      return null;
+    order.set(bar, shape);
+    previous = begin;
+  }
+  if (order.size !== bars) return null;
+  return `Source shapes in bar order. ${[...order.values()].join(", then ")}.`;
+}
 
 /** The wave as an SVG/canvas polyline across `w` × `h` (−1 at the bottom, +1 at the top). */
 export function wavePoints(samples: ArrayLike<number>, w: number, h: number, max = 512): [number, number][] {
@@ -36,10 +73,19 @@ export function wavePoints(samples: ArrayLike<number>, w: number, h: number, max
   return out;
 }
 
-/** The wave scaled so its peak fills 90% of the height (silence stays silence: no gain past 40×). */
-export function fitWave(samples: Float32Array): Float32Array {
-  let peak = 0;
+function wavePeak(samples: Float32Array, peak = 0): number {
   for (let i = 0; i < samples.length; i++) peak = Math.max(peak, Math.abs(samples[i] as number));
+  return peak;
+}
+
+/** Leave room for a single synth's attack from the first frame (3× display gain). If a louder
+ * source needs more headroom, hold its peak for the rest of the run so quiet tails stay quiet. */
+export function envelopePeak(samples: Float32Array, previous = 0): number {
+  return wavePeak(samples, Math.max(0.3, previous));
+}
+
+/** Fit the reference peak to 90% of the height. Shape mode fits each frame independently. */
+export function fitWave(samples: Float32Array, peak = wavePeak(samples)): Float32Array {
   if (peak <= 0) return samples;
   const k = Math.min(40, 0.9 / peak);
   const out = new Float32Array(samples.length);
@@ -119,12 +165,34 @@ export function harmonicRows(p: HarmonicsProbe, f0: number | null, n = 8): Harmo
   });
 }
 
+/** With the fundamental switched off its bin only measures leakage or noise, not a dB reference. */
+export function measuredHarmonicDb(
+  fundamentalAmp: number | undefined,
+  fundamentalDb: number | null | undefined,
+  levelDb: number | null | undefined,
+): number | null {
+  if (!fundamentalAmp || fundamentalDb == null || levelDb == null) return null;
+  return Number.isFinite(fundamentalDb) && Number.isFinite(levelDb)
+    ? Math.round(levelDb - fundamentalDb)
+    : null;
+}
+
 /** "sine: the fundamental alone", "sawtooth: every harmonic, each quieter (1/n)" … */
 export function harmonicsCaption(p: HarmonicsProbe): string {
-  if (p.source === "partials") return "Your .partials() list: each number is the level of one harmonic.";
+  if (p.source === "partials") {
+    const shape =
+      p.wave === "user"
+        ? 'With "user", the levels in .partials() are independent.'
+        : p.wave === "square" || p.wave === "triangle"
+          ? `A ${p.wave} has only odd harmonics. A .partials() list scales those levels. Even harmonics stay silent.`
+          : "A .partials() list scales the sawtooth’s own levels, which fall as 1/n.";
+    return p.amplitudes.some((amp) => amp > 0)
+      ? `${shape} The strongest harmonic is 100%.`
+      : `${shape} All harmonics are silent. Try turning up the first one.`;
+  }
   switch (p.wave) {
     case "sine":
-      return "A sine is its fundamental alone: no harmonics above it.";
+      return "A sine has only its fundamental. A .partials() list leaves it unchanged.";
     case "sawtooth":
     case "saw":
       return "A sawtooth has every harmonic, each quieter than the last (1/n): bright and buzzy.";
@@ -158,8 +226,11 @@ export function envelopeCaption(p: AdsrProbe): string {
 }
 
 export function delayCaption(p: DelayProbe): string {
-  const taps = delayTaps(p).length;
-  return `Echoes every ${sec(p.time)}, starting at ${Math.round(p.wet * 100)}%, each ${Math.round(Math.min(p.feedback, 0.98) * 100)}% of the one before: ${taps} you can hear.`;
+  if (p.wet <= 0) return "No echoes. Raise the delay level above zero.";
+  if (p.time <= 0) return "No echoes. Set a delay time above zero.";
+  if (p.feedback <= 0) return "No echoes. Raise the feedback above zero.";
+  const percent = (v: number) => (v < 0.005 ? "under 1%" : `${Math.round(v * 100)}%`);
+  return `Echoes every ${sec(p.time)}, starting at ${percent(p.wet)}. Each repeat has ${percent(Math.min(p.feedback, 0.98))} of the previous echo’s level.`;
 }
 
 const round1 = (x: number) => Math.round(x * 10) / 10;
@@ -184,6 +255,8 @@ export interface ProbeGeometry {
   path: string;
   /** Vertical marks (the cutoff, the attack's end …) with a label. */
   marks: { x: number; label: string }[];
+  /** Envelope letters sit over the phases between the vertical marks. */
+  stages?: { x: number; label: string }[];
   /** Bars (delay taps, harmonics), when the probe is drawn as bars. */
   bars: { x: number; w: number; h: number; label: string }[];
   /** Axis labels at the ends. */
@@ -224,6 +297,10 @@ export function envelopeGeometry(p: AdsrProbe, w: number, h: number, holdSec = 0
       { x: x(p.attack + p.decay), label: "D" },
       { x: x(hold), label: "R" },
     ].filter((m, i, all) => i === 0 || m.x - (all[i - 1]?.x ?? 0) >= 10),
+    stages: pts.slice(1).flatMap(([t], i) => {
+      const start = x(pts[i]?.[0] ?? 0);
+      return x(t) - start >= 12 ? [{ x: (start + x(t)) / 2, label: "ADSR".charAt(i) }] : [];
+    }),
     bars: [],
     axis: { left: "note on", right: sec(end) },
   };
@@ -277,18 +354,18 @@ export function probeGeometry(p: VisualProbe, w: number, h: number): ProbeGeomet
 
 /** What to write when the code sets nothing the probe draws. */
 export const PROBE_HINTS: Readonly<Record<VisualProbe["kind"], string>> = {
-  filter: "Add .lpf() (or .hpf(), .bpf()) and press Run to see its curve.",
-  envelope: "Add .attack() or .release() and press Run to see the envelope's shape.",
-  delay: "Add .delay() and press Run to see its echoes.",
-  harmonics: "Play a wave (sine, sawtooth, square, triangle) and press Run to see its harmonics.",
+  filter: "Add .lpf() (or .hpf(), .bpf()) and press Play to see its curve.",
+  envelope: "Add .attack() or .release() and press Play to see the envelope's shape.",
+  delay: "Add .delay() and press Play to see its echoes.",
+  harmonics: "Play a wave (sine, sawtooth, square, triangle) and press Play to see its harmonics.",
 };
 
-/** Before the first Run: the probe reads the notes the code plays, so it waits for them. */
+/** Before the first Play: the probe reads the notes the code plays, so it waits for them. */
 export const PROBE_BEFORE_RUN: Readonly<Record<VisualProbe["kind"], string>> = {
-  filter: "Press Run (or Play) and the filter's curve is drawn from your code.",
-  envelope: "Press Run (or Play) and the envelope's shape is drawn from your code.",
-  delay: "Press Run (or Play) and the echoes are drawn from your code.",
-  harmonics: "Press Run (or Play) and the harmonics of your sound are drawn here.",
+  filter: "Press Play and the filter's curve is drawn from your code.",
+  envelope: "Press Play and the envelope's shape is drawn from your code.",
+  delay: "Press Play and the echoes are drawn from your code.",
+  harmonics: "Press Play and the harmonics of your sound are drawn here.",
 };
 
 /** The probe's title. */
@@ -309,7 +386,7 @@ export function probesInHap(
   if (!value) return [];
   const out: VisualProbe["kind"][] = [];
   const has = (k: string) => value[k] !== undefined;
-  if (Array.isArray(value.partials)) out.push("harmonics");
+  if ((has("partials") || (has("s") && has("n"))) && harmonicsOf(value)) out.push("harmonics");
   if (has("cutoff") || has("hcutoff") || has("bandf")) out.push("filter");
   if (has("attack") || has("decay") || has("sustain") || has("release")) out.push("envelope");
   if (typeof value.delay === "number" && value.delay > 0) out.push("delay");

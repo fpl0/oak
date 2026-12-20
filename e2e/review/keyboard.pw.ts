@@ -1,13 +1,13 @@
-// A whole day's session with the keyboard alone (Tab, Shift+Tab, Enter, Space; never the mouse), with reduced
-// motion and in Bark: Today → the lesson's set-up parts (one done, the others "Set up later") → the first sung
-// note → the Make (Run, Save) → the Coda → Done for today. Every focused control shows a focus ring.
-// Regression: finishing a set-up part (or "Keep it") dropped the keyboard focus on <body>, so the next Tab
-// started again from the top of the page; it now lands on the next part's button, or on the step's Continue.
-// Regression: U00.L02's step 2 ran the quiet and bleed checks twice (the mic part ran its onboarding sequence
-// above the lesson's own noise and bleed parts) and printed the same two paragraphs three times.
+// A whole day's session with a keyboard and reduced motion in Bark. Setup
+// is optional. The first exercise is to hold a note through a piano rest.
+// Check the visible focus ring, the keyboard path to sound settings, and
+// the handoff from each listening comparison to Continue. Self-check the
+// first sung note, change the last piano note in Sketch 002, play it, save
+// the edit and finish the Coda.
 import { expect, type Page, test } from "@playwright/test";
 import { useUiPrefs } from "../support/ui.ts";
 import { noHmr, openToday, resetClock, reviewMic, seed, shootAll, watch } from "./support.ts";
+import { chooseByNumber } from "./w4-support.ts";
 
 test.use({
   launchOptions: { args: reviewMic("hold-c4.wav") },
@@ -24,7 +24,7 @@ const active = (page: Page) =>
       (cs.outlineStyle !== "none" && Number.parseFloat(cs.outlineWidth) > 0) ||
       (cs.boxShadow !== "none" && cs.boxShadow !== "");
     return {
-      id: e.dataset.testid ?? "",
+      id: e.dataset.testid ?? (e.hasAttribute("data-option") ? "option" : ""),
       text: (e.textContent || e.getAttribute("aria-label") || "").trim(),
       ring,
     };
@@ -63,75 +63,79 @@ test("a whole session from the keyboard, with reduced motion", async ({ page, re
   await openToday(page);
   await press(page, { id: "start-session" });
 
-  // S1 headphones: set up later (an optional part), then Continue — focus must not be lost on the way.
+  // Setup is optional. Its disclosure and links must be reachable without leaving the lesson.
   await onStep(page, "S1");
-  await press(page, { id: "part-skip" });
-  await expect.poll(async () => (await active(page)).id).toBe("continue");
+  await press(page, { text: /^Sound and microphone settings$/ });
+  await tabTo(page, { text: /^headphones and timing$/ });
+  await expect(page.getByRole("link", { name: "voice and microphone" })).toHaveAttribute(
+    "href",
+    "/settings/voice",
+  );
+  await page.keyboard.press("Shift+Tab");
+  await expect.poll(async () => (await active(page)).text).toBe("Sound and microphone settings");
   await page.keyboard.press("Enter");
+  await expect(page.getByRole("link", { name: "headphones and timing" })).toBeHidden();
 
-  // S2 microphone: allow it, hum (the fake mic holds a C), the quiet moment, the bleed check, done.
-  await onStep(page, "S2");
-  await press(page, { id: "mic-allow" });
-  await expect(page.getByTestId("mic-live")).toBeVisible();
-  await expect(page.getByText("Oak can hear you.", { exact: true })).toBeVisible({ timeout: 15_000 });
-  // The mic part ends once Oak hears the learner ("Done"); focus moves straight to the quiet check's button.
-  await press(page, { id: "result-continue" });
-  // Wave 3: the "onboarded" seed has measured the room and the bleed already, so the quiet and bleed parts read
-  // "Already set up" and focus moves to their "Keep it" in turn, then to Continue — never onto <body>.
-  for (const part of ["noise", "bleed"]) {
-    const kept = page.getByTestId(`setup-${part}-kept`);
-    if (await kept.isVisible()) {
-      await expect.poll(async () => (await active(page)).id).toBe("setup-keep");
-      await page.keyboard.press("Enter");
-      continue;
-    }
-    await expect.poll(async () => (await active(page)).id).toBe(`${part}-start`);
-    await expect(page.getByTestId(`${part}-start`)).toHaveCount(1);
-    await page.keyboard.press("Enter");
-    await expect(page.getByTestId("result-continue")).toBeVisible({ timeout: 15_000 });
-    await press(page, { id: "result-continue" });
+  // Play the entire piano loop before going on. For each new phrase,
+  // answer by the number on screen and let the verdict hand focus to Continue.
+  const play = page.getByTestId("play-toggle");
+  const onward = page.getByTestId("continue");
+  for (const [listen, compare, choice] of [
+    ["S1", "S2", "second"],
+    ["S3", "S4", "up"],
+  ] as const) {
+    await onStep(page, listen);
+    await expect(page.locator("[data-setup-part]")).toHaveCount(0);
+    await press(page, { id: "play-toggle" });
+    await expect(play).toHaveAttribute("aria-pressed", "true");
+    await expect(onward).toHaveText(/Continue/, { timeout: 20_000 });
+    await press(page, { id: "play-toggle" });
+    await expect(play).toHaveAttribute("aria-pressed", "false");
+    await press(page, { id: "continue" });
+    await onStep(page, compare);
+    await press(page, { id: "play-stimulus" });
+    await expect(page.getByTestId("play-stimulus")).toHaveText("Play again", { timeout: 20_000 });
+    await tabTo(page, { id: "option" });
+    await chooseByNumber(page, choice);
+    await press(page, { id: "check" });
+    await expect(page.getByTestId("step-feedback")).toHaveAttribute("data-status", "pass");
+    await expect(onward).toBeFocused();
+    await press(page, { id: "continue" });
   }
-  await expect.poll(async () => (await active(page)).id).toBe("continue");
-  await shootAll(page, "keyboard-mic-step-done");
-  await page.keyboard.press("Enter");
 
-  // S3 timing: set up later. S4 holds two parts (range, then sing latency): after the first is put off, focus
-  // goes to the second part's button; after the second, to Continue.
-  await onStep(page, "S3");
-  await press(page, { id: "part-skip" });
-  await expect.poll(async () => (await active(page)).id).toBe("continue");
-  await page.keyboard.press("Enter");
-  await onStep(page, "S4");
-  // (Wave 3: the seeded range is already set up, so only the sing-latency part may still be open.)
-  await press(page, { id: "part-skip" });
-  await expect.poll(async () => (await active(page)).id).toMatch(/^(sing-start|continue)$/);
-  if ((await active(page)).id === "sing-start") {
-    await press(page, { id: "part-skip" });
-    await expect.poll(async () => (await active(page)).id).toBe("continue");
-  }
-  await page.keyboard.press("Enter");
-
-  // S5, the first sung note: the fake microphone hummed through the quiet check above (so the room measured
-  // loud), so this learner takes "Can't sing now" and self-checks, all from the keyboard, then goes on.
+  // Self-check without a microphone. A complete listen enables the choice.
   await onStep(page, "S5");
   await expect(page.getByTestId("sing-phase")).toContainText("One note", { timeout: 20_000 });
   await press(page, { text: /^Can't sing now$/ });
+  const heard = page.getByRole("button", { name: "I heard it" });
+  await expect(heard).toBeDisabled();
+  await press(page, { id: "quiet-play" });
+  await expect(heard).toBeEnabled({ timeout: 20_000 });
   await press(page, { text: /^I heard it$/ });
   await expect(page.getByText(/^Noted\./)).toBeVisible();
   await press(page, { id: "continue" });
 
-  // S6, the Make: Run (Enter on the play button), stop, save.
+  // Edit the last note, hear the return, stop and save the changed sketch.
   await onStep(page, "S6");
+  await press(page, { text: /^Select last note$/ });
+  const code = page.locator(".cm-content").first();
+  await expect(code).toBeFocused();
+  await page.keyboard.insertText("7");
+  await expect(code).toContainText("[7 ~ ~ ~]");
+  await page.keyboard.press("Escape");
   await shootAll(page, "keyboard-make");
   await press(page, { id: "play-toggle" });
-  await page.waitForTimeout(1500);
-  await page.keyboard.press("Enter");
+  await expect(play).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("bar-counter")).toHaveText(/4\.[1-4] \/ 4/, { timeout: 20_000 });
+  await press(page, { id: "play-toggle" });
+  await expect(play).toHaveAttribute("aria-pressed", "false");
   await press(page, { id: "save-sketch" });
 
   // The Coda: past the toolbox moment, then Done for today.
   await expect(page).toHaveURL(/\/session\/coda$/, { timeout: 60_000 });
   const moment = page.getByTestId("coda-unlock-moment");
-  if (await moment.isVisible().catch(() => false)) await press(page, { text: /See the rest of today/ });
+  await expect(moment.or(page.getByTestId("done-for-today")).first()).toBeVisible({ timeout: 30_000 });
+  if (await moment.isVisible()) await press(page, { text: /See the rest of today/ });
   // The session closes first ("Closing the session…"); Done for today appears when it has.
   await expect(page.getByTestId("done-for-today")).toBeVisible({ timeout: 30_000 });
   await press(page, { id: "done-for-today" });

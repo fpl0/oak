@@ -37,7 +37,7 @@ const STAFF_ONLY = { roll: false, staff: "treble", keyboard: false } as const;
 
 export default defineLesson({
   id: "U04.L03",
-  version: 4,
+  version: 13,
   title: "Together Now",
   objective:
     "I can play two notes together with `,` and hear whether a pair is at rest or clashes, the tritone included.",
@@ -89,7 +89,7 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "These are the same four pairs in letters. A comma inside brackets plays notes together: `[c4,e4]` is C and E at once. Run the code, watch the keyboard, then answer both questions below.",
+          "Play all four pairs. Change the first `[c4,e4]` to `[c4 e4]`. Watch the two keys as you listen. Put the comma back and compare the four pairs again.",
         skills: [
           { skill: "I05", w: 0.5 },
           { skill: "I03", w: 0.5 },
@@ -99,8 +99,8 @@ export default defineLesson({
             "Not quite. Play bar 3 against bar 4, and count every key from B up to F, black ones too.",
         },
         hints: ladder(
-          "For the first question, listen for the pair that sounds unfinished, as if it must move on. For the count, use the keyboard.",
-          "Listen to what happens after it: the next pair sounds like a relief. To count, start after the lower note and count every key up, black ones too.",
+          "Hum the two notes of the final pair, one after the other. Find the nearest key just below C, then the one just above E.",
+          "A half step is one move to a neighbouring key. To measure a gap, start after the lower note and count every key up, black ones too.",
           "From B, the next key up is C, then C♯. Keep counting until you reach F.",
         ),
         code: { starter: PAIRS },
@@ -108,7 +108,7 @@ export default defineLesson({
         questions: [
           {
             q: "choice",
-            prompt: "Which pair pulls, as if it wants to move on?",
+            prompt: "Which pair could become C and E if each note moved a half step towards the other?",
             options: [
               { id: "c-e", label: "Bar 1: C and E" },
               { id: "c-g", label: "Bar 2: C and G" },
@@ -138,25 +138,25 @@ export default defineLesson({
     {
       id: "S3",
       kind: "compare",
-      title: "Which one ends it?",
+      title: "How far apart?",
       minutes: 0.75,
       ui: { panels: NONE },
       exercise: {
         kind: "identify",
         id: "which-one-ends-it",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen to both cards: C with E, then C with D♭, each pair played at once. Pick the pair that could end a song, the one that sounds settled when the music stops on it.",
+          "Listen to both pairs. Which one sounds more at rest, with its notes a major third apart? The other pair sits a half step apart and clashes.",
         skills: [{ skill: "I05", w: 1 }],
         hints: ladder(
-          "Imagine the music stopping on each card. Pick the one whose silence after it feels finished.",
-          "One pair blends into a single sound; the other buzzes, as if the two notes rub against each other.",
-          "C and D♭ are only a half step apart. C and E are a major 3rd apart.",
+          "Hum the lower note. It’s the same C in both cards.",
+          "Listen for the higher note. In one pair it sits just a half step above C.",
+          "Sing from C up to E. Which pair spans that wider gap?",
         ),
         feedbackText: {
           "id.wrong":
-            "Listen again: C with D♭ rubs, C with E blends. Which one leaves a silence that feels finished?",
+            "C and D♭ sit a half step apart. Listen for the rub when they sound together. C and E are a major third apart and sound more at rest. Replay both pairs and hum the upper note of each.",
         },
         stimulus: { src: "code", code: keys("<[c4,e4] [c4,db4]>"), bars: 2, showCode: false },
         cue: { context: "none", countInBars: 0, click: false, replays: -1 },
@@ -164,8 +164,8 @@ export default defineLesson({
           ui: "choice",
           layout: "audio-cards",
           options: [
-            { id: "third", label: "C with E", audio: keys("[c4,e4]@4") },
-            { id: "half-step", label: "C with D♭", audio: keys("[c4,db4]@4") },
+            { id: "third", label: "Card A", audio: keys("[c4,e4]@4"), audioBars: 1 },
+            { id: "half-step", label: "Card B", audio: keys("[c4,db4]@4"), audioBars: 1 },
           ],
         },
         correct: { choice: ["third"] },
@@ -192,10 +192,10 @@ export default defineLesson({
       exercise: {
         kind: "code-modify",
         id: "play-them-together",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
-          "Your code plays each pair one note after the other. The page stacks each pair on one stem: both notes at once. Change the code so all four pairs sound at once, keeping the same notes. Done when it plays what the page shows.",
+          "Play one pair per beat, both notes together. Keep the same notes in the same order. Listen for four piano strikes in the bar.",
         skills: [
           { skill: "I05", w: 0.7 },
           { skill: "I03", w: 0.3 },
@@ -204,7 +204,14 @@ export default defineLesson({
         reference: { solutions: [keys(RIFF_TOGETHER)], bars: 1 },
         // The notes that sound together on each beat, at the octave the page shows, whatever their order inside
         // the brackets: a pair is an interval, and C4 with E5 is not the 3rd the staff stacks.
-        matcher: { m: "events", pitch: "absolute", rhythm: "onsets", durations: false, tracks: ["keys"] },
+        matcher: {
+          m: "events",
+          pitch: "absolute",
+          rhythm: "onsets",
+          durations: false,
+          tracks: ["keys"],
+          soundingVoices: true,
+        },
         constraints: [{ c: "must-use", tool: "tb.mini.stack", feedback: "code.must-use" }],
         target: { audible: true },
         feedbackText: {
@@ -266,10 +273,12 @@ export default defineLesson({
     {
       id: "S5",
       kind: "ear",
+      earTrials: 6,
       title: "Two at once",
       minutes: 1.5,
       graded: true,
       ui: { panels: NONE },
+      example: { id: "two-voices", code: keys("<[c4 e4 g4 ~] [[e4,g4] g4 e4 [e4,g4]]>"), bars: 2 },
       exercise: {
         kind: "identify",
         id: "two-at-once",
@@ -280,7 +289,9 @@ export default defineLesson({
         hints: [
           { text: "Hum the lower note first, then the higher one on top of it. Name each by its syllable." },
           { text: "Sing each note down to do on syllables. The syllables name the degrees." },
-          { text: "Hear it again, slower, one note at a time.", replay: { rate: 0.75 } },
+          {
+            text: "After Check, choose Hear each down to do. Listen for two lines. Count each starting note and the final do.",
+          },
           "auto",
         ],
         stimulus: { src: "generator", family: "fam.int.in-key", level: 5 },
@@ -352,12 +363,12 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "clash-then-rest",
-        version: 1,
+        version: 4,
         role: "practice",
         // The catalog's text for a `uses` rule names the tool ID; the label says it in words.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{label}: not yet. {detail}." },
         prompt:
-          "Change the riff so each pair's two notes play together, with `,`. It fills the fifth part of your song, the quiet one before the last loud part, over Oak's bass and drums only. Keep B with F as the clash and let it move to a pair at rest. Done when the riff plays notes together with `,`.",
+          "Give the quiet part of your song a clash and a release. On `keys:`, play B with F at the same moment using `,`. Follow them with a pair at rest such as C with E. That next pair can start the loop again.",
         skills: [{ skill: "I05", w: 1 }],
         code: { starter: keys(MAKE_APART) },
         bars: [1, 4],
@@ -365,11 +376,12 @@ export default defineLesson({
         rubric: [
           {
             id: "together",
-            label: "`,` used in a pattern, so notes play at once",
+            label: "B and F sound together, followed by a pair at rest",
             required: true,
             skills: ["I05"],
-            rule: "uses",
-            tool: "tb.mini.stack",
+            rule: "custom",
+            fn: "clash-release",
+            params: {},
           },
           {
             id: "answer",
@@ -415,6 +427,23 @@ export default defineLesson({
             },
             expect: "fail",
             feedback: ["rubric.unmet"],
+          },
+          {
+            name: "two pairs but no clash",
+            response: { code: keys("<[c4,e4] [f4,a4]>") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "a clash with no release",
+            response: { code: keys("[b3,f4]") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "inverted clash resolving to a sixth across the repeat",
+            response: { code: keys("<[[e4,c5] [c4,g4]] [[c4,a4] [f4,b4]]>") },
+            expect: "pass",
           },
         ],
       },

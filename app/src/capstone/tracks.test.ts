@@ -6,8 +6,11 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { SongDef } from "@oak/content-kit";
 import * as grader from "@oak/grader";
+import { belowLowIntervalLimit } from "@oak/theory";
+import georgia from "../../../content/repertoire/georgia-on-my-mind/song.ts";
 import sgb from "../../../content/repertoire/sweet-georgia-brown/song.ts";
 import { toolbox } from "../../../content/toolbox.ts";
+import { ownStart, workedStart } from "./first-bar.ts";
 import { songMelodyOf } from "./song-melody.ts";
 import { capstone, ensureRealm, gradePiece } from "./test-support.ts";
 import {
@@ -32,6 +35,7 @@ import {
   sessionStartUnlocks,
   songOfDraft,
   songsOf,
+  usesSongDraft,
   versionDraftIds,
   versionDrafts,
   versionOfSession,
@@ -67,13 +71,19 @@ function reharmed(code: string): string {
 }
 
 describe("songs", () => {
-  test("JC3 reads I Got Rhythm; JC4 and AC1 offer two songs each and the learner picks", () => {
+  test("JC3 reads I Got Rhythm; JC4 uses Georgia on My Mind without a picker; AC1 offers two songs and picks", () => {
     expect(songsOf(capstone("JC3"))).toEqual(CAPSTONE_SONGS.JC3 as never);
     expect(picksSong(capstone("JC3"))).toBe(false);
-    expect(picksSong(capstone("JC4"))).toBe(true);
+    expect(usesSongDraft(capstone("JC3"))).toBe(false);
+    expect(picksSong(capstone("JC4"))).toBe(false);
+    expect(usesSongDraft(capstone("JC4"))).toBe(true);
     expect(picksSong(capstone("AC1"))).toBe(true);
-    expect(songOfDraft(capstone("JC4"), ["flavour.pop", "song.body-and-soul"])).toBe("song.body-and-soul");
-    expect(songOfDraft(capstone("JC4"), ["flavour.pop"])).toBeNull();
+    expect(usesSongDraft(capstone("AC1"))).toBe(true);
+    expect(songOfDraft(capstone("JC4"), ["flavour.pop"])).toBe("song.georgia-on-my-mind");
+    const ac1Songs = songsOf(capstone("AC1"));
+    expect(ac1Songs.length).toBeGreaterThan(1);
+    expect(songOfDraft(capstone("AC1"), ["flavour.pop", ac1Songs[1] as string])).toBe(ac1Songs[1] as never);
+    expect(songOfDraft(capstone("AC1"), ["flavour.pop"])).toBeNull();
     expect(songOfDraft(capstone("JC3"), [])).toBe("song.i-got-rhythm");
   });
   test("the original changes: one chord a bar, 32 bars, the turnaround's G7 in bar 31", () => {
@@ -147,6 +157,53 @@ describe("JC4: the reharmonisation draft", () => {
     expect(r.rubric?.find((x) => x.ruleId === "melody")?.ok).toBe(false);
     expect(lockedMelodyEditable('chords: chord("<C>")')).toBeUndefined();
   });
+  test("JC4 workedStart returns reharmStarter(georgia) with clean voicings and ownStart keeps the locked melody", async () => {
+    const jc4 = capstone("JC4");
+    const georgiaSong = georgia as SongDef;
+    const worked = workedStart(jc4, georgiaSong);
+    expect(worked).toBe(reharmStarter(georgiaSong));
+    expect(workedStart(jc4, null)).toBeNull();
+    if (!worked) throw new Error("expected JC4 workedStart");
+
+    const bare = ownStart(jc4, worked);
+    expect(bare).not.toBeNull();
+    expect(melodySpan(bare ?? "")?.text).toBe(melodySpan(worked)?.text);
+    expect(melodyTouched(bare ?? "", georgiaSong)).toBe(false);
+
+    const toNum = ([a, b]: readonly [number, number]) => a / b;
+    const piece = await evalPiece(worked);
+    const mel = piece.all.filter((e) => e.track === "mel" && e.midi !== null);
+    const ch = piece.all.filter((e) => e.track === "chords" && e.midi !== null);
+    expect(mel.length).toBeGreaterThan(0);
+    expect(new Set(ch.map((c) => Math.floor(toNum(c.onset)))).size).toBe(32);
+    let buried = 0;
+    let m2 = 0;
+    let lil = 0;
+    for (const m of mel) {
+      const mStart = toNum(m.onset);
+      const mEnd = mStart + toNum(m.dur);
+      const sounding = ch.filter((c) => {
+        const cStart = toNum(c.onset);
+        const cEnd = cStart + toNum(c.dur);
+        return cStart < mEnd - 1e-6 && cEnd > mStart + 1e-6;
+      });
+      if (!sounding.length) continue;
+      if (Math.max(...sounding.map((c) => c.midi as number)) > (m.midi as number)) buried++;
+      for (const c of sounding) if (Math.abs((m.midi as number) - (c.midi as number)) === 1) m2++;
+    }
+    const byOnset = new Map<string, number[]>();
+    for (const c of ch) {
+      const k = `${c.onset[0]}/${c.onset[1]}`;
+      byOnset.set(k, [...(byOnset.get(k) ?? []), c.midi as number]);
+    }
+    for (const [, ms] of byOnset) {
+      const s = [...new Set(ms)].sort((a, b) => a - b);
+      for (let i = 0; i + 1 < s.length; i++) {
+        if (belowLowIntervalLimit(s[i] as number, s[i + 1] as number)) lil++;
+      }
+    }
+    expect({ buried, m2, lil }).toEqual({ buried: 0, m2: 0, lil: 0 });
+  });
 });
 
 describe("AC1: two versions", () => {
@@ -200,9 +257,28 @@ describe("AC1: two versions", () => {
   test("the arrangement starter keeps the tune (the melody rule passes on it), for a learner past U15.L05", async () => {
     // Sweet Georgia Brown opens in AC1 once U15.L05 is done (its chromatic degrees unlock in U15.L01).
     const mel = await songMelodyOf(song, analyze);
-    const r = await gradePiece("AC1", arrangeStarter(song), song.key, { songMelody: mel, at: "CF-A.S1" });
+    const starter = arrangeStarter(song);
+    const r = await gradePiece("AC1", starter, song.key, { songMelody: mel, at: "CF-A.S1" });
     expect(r.status).not.toBe("error");
     expect(r.rubric?.find((x) => x.ruleId === "melody")?.ok).toBe(true);
+  });
+  test("arrangeStarter preserves dominant 7th symbols instead of stripping them to plain triads", () => {
+    const starter = arrangeStarter({
+      bpm: 120,
+      meter: "4/4",
+      answerKey: {
+        bars: 4,
+        code: "setcpm(120/4)",
+        layers: { melody: 'note("d4 g4 c4 a4")' },
+        chords: [
+          { bar: 1, beat: 1, symbol: "D7" },
+          { bar: 2, beat: 1, symbol: "G7" },
+          { bar: 3, beat: 1, symbol: "C^7" },
+          { bar: 4, beat: 1, symbol: "Am7" },
+        ],
+      },
+    } as never);
+    expect(starter).toContain('const changes = "<D7 G7 C Am>"');
   });
   test("matched loudness turns the louder down to the quieter, never the quieter up", () => {
     const m = matchedGains(0.2, 0.1);

@@ -4,7 +4,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { Lock } from "lucide-react";
-import { useMemo } from "react";
+import { useMemo, useRef } from "react";
 import { FELT_OFF_KEYS, useFeltOff } from "../../feedback/store.ts";
 import type { Command } from "../../lib/commands.ts";
 import { useCommandSource } from "../../lib/commands.ts";
@@ -15,6 +15,7 @@ import { apiQuery, useCourseProgress } from "../../lib/queries.ts";
 import { useShell } from "../../lib/shell-store.ts";
 import { ownOpenSession } from "../../lib/tab-session.ts";
 import { useUnlockedSet } from "../../lib/unlocked.ts";
+import { streamingTurn } from "../../tutor/turns.ts";
 import { IS_MAC, useHotkeys, useKeymap } from "../keys/KeymapProvider.tsx";
 import { type Binding, formatKeys } from "../keys/keymap.ts";
 import { rowLock } from "../keys/locks.ts";
@@ -32,7 +33,7 @@ const SETTINGS_KEYWORDS: Readonly<Record<string, readonly string[]>> = {
   learning: ["style", "lens", "teaser", "goal"],
   appearance: ["theme", "dark", "light", "motion"],
   keys: ["shortcuts", "keyboard"],
-  data: ["reset", "reset progress", "backup", "export", "import", "restore"],
+  data: ["reset", "reset progress", "restart course", "erase data", "backup", "export", "import", "restore"],
   listening: ["listen", "sounds", "instruments", "examples", "verdict"],
   reports: ["notes", "felt off", "feedback", "grading", "report", "problem", "wrong grade", "qa"],
   about: ["version", "credits", "licence"],
@@ -47,6 +48,8 @@ export function GlobalKeys() {
   const router = useRouter();
   const shell = useShell();
   const tutor = useTutorToggle();
+  const tutorRef = useRef(tutor);
+  tutorRef.current = tutor;
   const queryClient = useQueryClient();
   const setPrefs = usePrefs((s) => s.set);
 
@@ -109,6 +112,7 @@ export function GlobalKeys() {
       group: "Global",
       description: "Stop all audio",
       allowInInput: true,
+      allowInModal: true,
       run: () => stopAllAudio(),
     },
     {
@@ -118,6 +122,7 @@ export function GlobalKeys() {
       group: "Global",
       description: "Close microphone",
       allowInInput: true,
+      allowInModal: true,
       run: closeMic,
     },
     {
@@ -134,7 +139,7 @@ export function GlobalKeys() {
       scope: "global",
       group: "Global",
       description: "Close overlay / leave focus mode (place saved)",
-      when: (ctx) => ctx.focusRoute && !anyDialogOpen(),
+      when: (ctx) => ctx.focusRoute && !anyDialogOpen() && streamingTurn() === null,
       run: () => void navigate({ href: returnTarget().href }),
     },
     {
@@ -221,7 +226,7 @@ export function GlobalKeys() {
         title: "Toggle tutor",
         group: "Actions",
         shortcut: "Mod+J",
-        run: () => tutor.toggle(),
+        run: () => tutorRef.current.toggle(),
       },
       {
         id: "act:stop",

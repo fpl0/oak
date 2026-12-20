@@ -10,13 +10,13 @@
 // gains a held pad and a long-note lead in place of the riff, because movement is heard on notes that last.
 // The Make also shows the movement this lesson unlocks beside the four (`tb.wt`): the pad on `wt_morph`, a wavetable
 // of many shapes in a row, swept by an LFO (`.wtrate()` times a second, `.wtdepth()` how far). The required rule
-// counts the four movements only, and the prose says so.
+// counts a wavetable sweep alongside the four movements.
 //
 // Unit song (content/unit-songs/A1.ts, "Turn the dial"): the Make's loop takes both build-ups of the A1 song, where
 // Oak's chords keep pulsing under the learner's pad (`oakKeeps`); it opens with the authored starter, because the
 // earlier loops have no pad and no long-note lead.
 // Make v2: the prompt invites a `wt_morph` pad swept by `.wtrate()`, and the checklist gains a suggestion, not
-// required: a wavetable sweep (`uses tb.wt`). The required rule is unchanged, so a sweep alone does not pass.
+// required: a wavetable sweep (`uses tb.wt`), which also satisfies the required movement rule.
 //
 // Superdough facts the lesson rests on (superdough@1.3.0): `getVibratoOscillator` builds the vibrato only when
 // `vib` > 0, `vibmod` semitones each way (0.5 when left out); the phaser only with a rate and a depth above 0
@@ -62,6 +62,7 @@ const lead = (tail = "") => `mel: n("${LEAD}").scale("C5:major").s("triangle")${
 /** The loop with a pad and a lead, both still. The Make's starter. */
 const STILL = code(...RHYTHM, pad(), lead());
 /** The hook: the lead sings with vibrato and the pad's cutoff opens and closes slowly. */
+const VIBRATO = code(...RHYTHM, pad(), lead(".vib(5).vibmod(.25)"));
 const MOVING = code(...RHYTHM, pad(".lprate(.5).lpdepth(.6)"), lead(".vib(5).vibmod(.25)"));
 
 /** S2: one long G, still in bar 1, then with a wobble. */
@@ -76,13 +77,18 @@ const SING_SOLUTION = sing(".vib(5).vibmod(.3)");
 
 /** S5: one chord a bar on three lines, each with another setting moved: a phaser, the level, the cutoff. */
 const THREE_MOVES = code(
-  'pad: note("<[c4,e4,g4] ~ ~>").s("sawtooth").phaser(2).gain(.4)',
-  'keys: note("<~ [c4,e4,g4] ~>").s("sawtooth").tremolosync(4).gain(.4)',
+  'pad: note("<[c4,e4,g4] ~ ~>").s("sawtooth").lpf(1800).phaser(2).gain(.4)',
+  'keys: note("<~ [c4,e4,g4] ~>").s("sawtooth").lpf(1800).tremolosync(4).gain(.4)',
   'chords: note("<~ ~ [c4,e4,g4]>").s("sawtooth").lpf(800).lprate(1).gain(.4)',
 );
 
-/** S6: the pad over the drums, its brightness moved by a slow wave. */
-const WHAT_MOVES = code(KICK, SNARE, HATS, pad(".lprate(1).lpdepth(.8)").replace(".lpf(900)", ".lpf(700)"));
+/** S6: the same held chord both times. Changing chords would move the pitch too. */
+const WHAT_MOVES = code(
+  KICK,
+  SNARE,
+  HATS,
+  'pad: note("[c4,e4,g4]").s("sawtooth").lpf(700).lprate(1).lpdepth(.8).gain(.3)',
+);
 
 /** S7: the pad on a wavetable whose shape an LFO sweeps once a second, the lead still. */
 const MORPH = code(
@@ -127,11 +133,11 @@ const DRIFT = code(
 
 const NONE = { roll: false, staff: false, keyboard: false } as const;
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
-const CHORDS = { band: "band.two-chord-vamp", tracks: ["chords"] } as const;
+const CHORDS = { band: "band.two-chord-vamp", tracks: ["chords"], feel: "straight" } as const;
 
 export default defineLesson({
   id: "A1.L06",
-  version: 6,
+  version: 10,
   title: "Movement",
   objective:
     "I can make a sound move while it plays, with vibrato, a phaser, tremolo or a slow filter sweep.",
@@ -157,20 +163,19 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "still-and-moving",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen only to the long notes of the lead and the pad. Listen for what keeps changing in loop 2 while each one holds.",
+          "Listen through the longest high note. What changes while it holds? Then follow the lower chords. Do they change the same way?",
         skills: [{ skill: "D07", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Sing the high note with its movement. Can you imitate the change in the held chord while keeping your voice on one pitch?",
         items: [
-          { code: STILL, caption: "Loop 1: every held note stays exactly as it starts.", bars: 2 },
-          {
-            code: MOVING,
-            caption: "Loop 2: the same notes. Follow the lead first, then the pad.",
-            bars: 2,
-          },
+          { code: STILL, caption: "A still lead and pad.", bars: 2 },
+          { code: VIBRATO, caption: "Only the high note’s pitch wavers.", bars: 2 },
+          { code: MOVING, caption: "The chord also brightens and darkens.", bars: 2 },
         ],
       },
     },
@@ -304,7 +309,7 @@ export default defineLesson({
         },
         hints: ladder(
           "Listen to one long target note and count its wobbles in a second. Then listen to how far it moves each way: further than yours, or less?",
-          "`.vib()` sets how many wobbles a second; `.vibmod()` how far, in semitones each way. Left out, `.vibmod()` is half a semitone.",
+          "`.vib()` sets how many wobbles a second; `.vibmod()` how far, in half steps each way. Left out, `.vibmod()` is half a half step.",
           "The target's speed sits between the two bars of How fast, how far, and its width is about the same as there.",
         ),
         tests: [
@@ -436,7 +441,7 @@ export default defineLesson({
         version: 1,
         role: "check",
         prompt:
-          "A held pad plays over the drums, with one setting moved by a slow wave. Listen to the pad's pitch, loudness and brightness, and pick the one that moves.",
+          "Follow the long pad chord above the drums. Which effect do you hear while the chord is held?",
         skills: [{ skill: "D07", w: 1 }],
         hints: [
           { text: "Hum along with the pad. Does the note you hum move, or does something else?" },
@@ -451,15 +456,15 @@ export default defineLesson({
         answer: {
           ui: "choice",
           options: [
-            { id: "pitch", label: "The pitch: it wobbles" },
-            { id: "level", label: "The loudness: it pulses" },
-            { id: "brightness", label: "The brightness: it opens and closes" },
+            { id: "pitch", label: "Vibrato bends the pitch up and down" },
+            { id: "level", label: "Tremolo pulses without changing the tone" },
+            { id: "brightness", label: "A filter makes the tone brighter and darker" },
           ],
         },
         correct: { choice: ["brightness"] },
         feedbackText: {
           "id.wrong":
-            "Not this one. The pad's notes stay on their pitch and at their level; only the top of the sound moves, darker, then brighter, then darker again.",
+            "Try the pad alone. Hum one of its notes and listen above your voice. Do the high, buzzy sounds stay equally clear throughout the note?",
         },
         srs: [{ family: "fam.snd.params", mode: "review-if-due" }],
         tests: [
@@ -623,7 +628,7 @@ export default defineLesson({
         id: "make-it-move",
         // v2 (unit songs): the checklist gains a wavetable sweep, the movement this lesson unlocks (not required),
         // and the prompt invites it.
-        version: 2,
+        version: 3,
         role: "practice",
         prompt:
           "The pad and the long-note lead are both still. Make at least one of them move while its notes hold: vibrato on the lead, a phaser on the pad, a slow filter sweep, or a level that pulses with the beat. A `wt_morph` pad swept by `.wtrate()` can join them. Your loop then plays both build-ups of your song.",
@@ -635,13 +640,14 @@ export default defineLesson({
           {
             id: "a-part-that-moves",
             label:
-              "One heard part moves while its notes hold: vibrato, a phaser, a tremolo or a filter sweep",
+              "One heard part moves while its notes hold: vibrato, a phaser, a tremolo, a filter sweep or a wavetable sweep",
             required: true,
             skills: ["D07"],
             rule: "custom",
             fn: "control-set",
             // Each counts only where it is heard: a vibrato with depth, a phaser or tremolo with depth, a filter
-            // sweep on a line that has a filter (the grader's silencers).
+            // sweep on a line that has a filter (the grader's silencers), or a wavetable sweep (`.wtrate()`,
+            // `.wtenv()` or varying `.wt()`).
             params: {
               anyOf: [
                 { control: "vib", above: 0 },
@@ -649,6 +655,10 @@ export default defineLesson({
                 { control: "tremolosync", above: 0 },
                 { control: "lprate", above: 0 },
                 { control: "lpdepth", above: 0 },
+                { control: "wtrate", above: 0 },
+                { control: "wtenv", not: 0 },
+                { control: "wt", varies: true },
+                { control: "cutoff", above: 0, varies: true },
               ],
             },
           },
@@ -673,7 +683,7 @@ export default defineLesson({
             skills: ["D07"],
             rule: "custom",
             fn: "control-set",
-            params: { control: "vib", call: "vib", example: "5", track: "mel" },
+            params: { control: "vib", call: "vib", track: "mel" },
           },
           {
             id: "a-wavetable-sweep",
@@ -684,8 +694,7 @@ export default defineLesson({
             tool: "tb.wt",
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{label} · {detail}" },
         hints: ladder(
           "Movement is heard best on long notes. Start with the part that holds its notes longest: which one is it?",
           "`.vib()` moves the pitch, `.phaser()` sweeps the colour, `.tremolosync()` dips the level a number of times a bar, `.lprate()` moves the cutoff of a line that has `.lpf()`.",
@@ -718,7 +727,63 @@ export default defineLesson({
             response: { code: code(...RHYTHM, pad(".lprate(.5)"), lead()) },
             expect: "pass",
           },
+          {
+            name: "a filter sweep at the default speed",
+            response: { code: code(...RHYTHM, pad(".lpdepth(.6)"), lead()) },
+            expect: "pass",
+          },
+          {
+            name: "a sine wave sweeping the pad cutoff",
+            response: {
+              code: code(
+                ...RHYTHM,
+                pad().replace(".lpf(900)", ".lpf(sine.range(400, 1600).slow(4))"),
+                lead(),
+              ),
+            },
+            expect: "pass",
+          },
+          {
+            name: "a perlin wave drifting the pad cutoff",
+            response: {
+              code: code(
+                ...RHYTHM,
+                pad().replace(".lpf(900)", ".lpf(perlin.range(400, 1600).slow(3))"),
+                lead(),
+              ),
+            },
+            expect: "pass",
+          },
+          {
+            name: "a sweep with depth but zero speed",
+            response: { code: code(...RHYTHM, pad(".lpdepth(.6).lprate(0)"), lead()) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
           { name: "beyond the brief: the hook", response: { code: MOVING }, expect: "pass" },
+          {
+            name: "a wavetable sweep on the pad alone",
+            response: { code: MORPH },
+            expect: "pass",
+          },
+          {
+            name: "a wavetable envelope sweep on the pad",
+            response: {
+              code: code(...RHYTHM, `pad: note("${PAD_CHORDS}").s("wt_morph").wtenv(1).gain(.3)`, lead()),
+            },
+            expect: "pass",
+          },
+          {
+            name: "a varying wavetable position on the pad",
+            response: {
+              code: code(
+                ...RHYTHM,
+                `pad: note("${PAD_CHORDS}").s("wt_morph").wt("<0 .3 .7 1>").gain(.3)`,
+                lead(),
+              ),
+            },
+            expect: "pass",
+          },
           {
             name: "beyond the brief: the pad on a swept wavetable, the lead with vibrato",
             response: { code: MORPHING },

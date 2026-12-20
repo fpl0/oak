@@ -3,6 +3,7 @@
 // a song pool from the repertoire; gates match the course map.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { type CapstoneDef, type RubricRule, stripMarkers } from "@oak/content-kit";
+import { belowLowIntervalLimit } from "@oak/theory";
 import { capstones } from "../capstones.ts";
 import { songById } from "../repertoire/index.ts";
 import { BAD_LOG, evaluate, lint } from "./harness.ts";
@@ -13,6 +14,12 @@ const rule = (id: string, name: string) =>
   rules(capstones.find((c) => c.id === id) as CapstoneDef).find((r) => r.rule === name);
 
 describe("compose capstones", () => {
+  test("C0 explains both sides of the comparison before the learner writes a fill", () => {
+    const brief = capstones.find((c) => c.id === "C0")?.brief?.prompt;
+    expect(brief).toContain("at least one drum hit in the bar before");
+    expect(brief).toContain("at least two hits at different times");
+  });
+
   for (const c of capstones.filter((x) => x.kind === "compose"))
     test(`${c.id}: the starter evaluates and is unlocked at ${c.sessionDefs[0]?.id}`, async () => {
       const code = stripMarkers(c.brief?.code.starter ?? "").code;
@@ -24,6 +31,15 @@ describe("compose capstones", () => {
       expect(
         res.diagnostics.filter((d) => d.severity === "error").map((d) => `${d.id} ${d.message}`),
       ).toEqual([]);
+      for (const t of c.brief?.tests ?? []) {
+        if (t.expect !== "pass" || !("code" in t.response) || typeof t.response.code !== "string") continue;
+        const tRes = lint(t.response.code, { session: c.sessionDefs[0]?.id as never, meter: c.meter });
+        expect(
+          tRes.diagnostics
+            .filter((d) => d.severity === "error" && !t.feedback?.includes(d.id as never))
+            .map((d) => `${t.name}: ${d.id} ${d.message}`),
+        ).toEqual([]);
+      }
       expect(rules(c).filter((r) => r.required).length).toBeGreaterThan(0);
     });
 });
@@ -52,7 +68,7 @@ test("binding rubric fixes of §6.6", () => {
   });
   expect(rule("C7", "key-change")).toMatchObject({ semitones: [1, 2], minBarsAfter: 8, sameMelody: true });
   expect(rule("RC2", "clave")).toMatchObject({ type: "son", direction: "3-2" });
-  expect(rule("RC2", "uses")).toMatchObject({ tool: "tb.mini.euclid" });
+  expect(rule("RC2", "uses")).toMatchObject({ tool: ["tb.mini.euclid", "tb.euclid", "tb.euclidRot"] });
   expect(rule("CF-A", "device-count")).toMatchObject({ min: 4 });
   expect(rule("JC4", "device-count")).toMatchObject({ min: 3 });
   expect(rule("AC2", "sounds")).toMatchObject({ contains: ["snd.rhodes"] });
@@ -84,4 +100,56 @@ test("transcription capstones draw on the verified-later repertoire pools of §2
   expect(pool("CF-T")).toEqual(["song.five-foot-two", "song.aint-she-sweet", "song.bye-bye-blackbird"]);
   for (const id of ["X1", "X2", "CF-T"]) for (const s of pool(id)) expect(songById.has(s)).toBe(true);
   expect(pool("X1")).not.toContain("song.amazing-grace");
+});
+
+test("C2, C3, C4, C5, C6, C7 and CF-A starters and passing arrangements have 0 LIL violations and 0 buried melody bars", async () => {
+  const frac = (s: string) => {
+    const [a, b] = s.split("/").map(Number);
+    return b ? (a as number) / b : (a as number);
+  };
+  const issues: string[] = [];
+  for (const [id, bars] of [
+    ["C2", 8],
+    ["C3", 40],
+    ["C4", 32],
+    ["C5", 24],
+    ["C6", 16],
+    ["C7", 40],
+    ["CF-A", 60],
+  ] as const) {
+    const c = capstones.find((x) => x.id === id) as CapstoneDef;
+    const cases: [string, string][] = [
+      [`${id} starter`, stripMarkers(c.brief?.code.starter ?? "").code],
+      ...(c.brief?.tests ?? [])
+        .filter(
+          (t): t is typeof t & { response: { code: string } } =>
+            t.expect === "pass" && "code" in t.response && typeof t.response.code === "string",
+        )
+        .map((t): [string, string] => [`${id} ${t.name}`, t.response.code]),
+    ];
+    for (const [label, code] of cases) {
+      const r = await evaluate(code, bars);
+      const ev = r.events.filter((e) => e.midi !== null);
+      const ch = ev.filter((e) => /^(chords|pad)$/.test(e.track));
+      const mel = ev.filter((e) => /^(mel|gtr)$/.test(e.track));
+      for (const t of new Set(ch.map((e) => e.track))) {
+        const byOnset = new Map<string, number[]>();
+        for (const e of ch.filter((x) => x.track === t))
+          byOnset.set(e.begin, [...(byOnset.get(e.begin) ?? []), e.midi as number]);
+        for (const [at, ms] of byOnset) {
+          const s = [...new Set(ms)].sort((a, b) => a - b);
+          for (let i = 0; i < s.length; i++)
+            for (let j = i + 1; j < s.length; j++)
+              if (belowLowIntervalLimit(s[i] as number, s[j] as number))
+                issues.push(`${label}: LIL ${t}@${at} [${s.join(",")}]`);
+        }
+      }
+      for (const m of mel) {
+        const s = ch.filter((x) => frac(x.begin) < frac(m.end) - 1e-6 && frac(x.end) > frac(m.begin) + 1e-6);
+        if (s.length && Math.max(...s.map((x) => x.midi as number)) > (m.midi as number))
+          issues.push(`${label}: buried ${m.track}@${m.begin}`);
+      }
+    }
+  }
+  expect(issues).toEqual([]);
 });

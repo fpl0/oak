@@ -6,12 +6,12 @@ import { createMasterMeter, type MasterMeter } from "@oak/audio";
 import { LIMITER } from "@oak/strudel";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { Music, Play } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { usePageTitle } from "../../lib/nav.ts";
 import { getOak, peekOak } from "../../lib/oak.ts";
 import { useBootstrap } from "../../lib/queries.ts";
-import { useUpdateSetting } from "../../lib/settings.ts";
-import { audioStatusLabel, useShell } from "../../lib/shell-store.ts";
+import { setClickVolume, setMasterVolume, useUpdateSetting } from "../../lib/settings.ts";
+import { audioStatusLabel, type NowPlaying, useShell } from "../../lib/shell-store.ts";
 import { Button, buttonClass } from "../../ui/kit/Button.tsx";
 import { Callout } from "../../ui/kit/Controls.tsx";
 import { Field, ReadOnlyRow, Section, Slider } from "../../ui/kit/Field.tsx";
@@ -32,19 +32,55 @@ const OUTPUT_WORDS = {
   speakers: "Speakers",
 } as const;
 
-function OutputCheck({ onPlayed }: { onPlayed(): void }) {
+export function OutputCheck({ onPlayed }: { onPlayed(): void }) {
   const [state, setState] = useState<"idle" | "playing" | "played">("idle");
+  const unmounted = useRef(false);
+  const stopRef = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    unmounted.current = false;
+    return () => {
+      unmounted.current = true;
+      stopRef.current?.();
+      stopRef.current = null;
+    };
+  }, []);
   const play = async () => {
+    useShell.getState().nowPlaying?.stop();
+    let cancelled = false;
+    let oakRef: Awaited<ReturnType<typeof voiceAudio>>["oak"] | null = null;
+    const ctl = new AbortController();
+    const np: NowPlaying = {
+      label: "Settings · Left/right test",
+      stop: () => {
+        if (cancelled) return;
+        cancelled = true;
+        ctl.abort();
+        (oakRef ?? peekOak())?.stopAll();
+        if (useShell.getState().nowPlaying === np) useShell.getState().setNowPlaying(null);
+        if (stopRef.current === np.stop) stopRef.current = null;
+        if (!unmounted.current) setState("idle");
+      },
+    };
+    stopRef.current = np.stop;
+    useShell.getState().setNowPlaying(np);
     setState("playing");
     try {
       const { oak, calibration } = await voiceAudio();
+      oakRef = oak;
+      if (cancelled || unmounted.current) return;
       await oak.unlock();
-      await calibration.outputCheck();
+      if (cancelled || unmounted.current) return;
+      await calibration.outputCheck(ctl.signal);
+      if (cancelled || unmounted.current) return;
       setState("played");
       onPlayed();
     } catch (e) {
+      if (cancelled || unmounted.current) return;
       setState("idle");
       toast.error("Sound didn't start", e instanceof Error ? e.message : undefined);
+    } finally {
+      if (useShell.getState().nowPlaying === np) useShell.getState().setNowPlaying(null);
+      if (stopRef.current === np.stop) stopRef.current = null;
     }
   };
   return (
@@ -76,34 +112,98 @@ const PHRASE_SEC = 3.2;
  * While it plays, the phrase is measured sample by sample before and after the limiter (@oak/audio's Master
  * meter, the one the single's Master card uses) and the read-out is handed to `onMeasured`.
  */
-function TestPhrase({ onMeasured }: { onMeasured(readout: string | null): void }) {
+export function TestPhrase({ onMeasured }: { onMeasured(readout: string | null): void }) {
   const [playing, setPlaying] = useState(false);
+  const unmounted = useRef(false);
+  const stopRef = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    unmounted.current = false;
+    return () => {
+      unmounted.current = true;
+      stopRef.current?.();
+      stopRef.current = null;
+    };
+  }, []);
   const play = async () => {
+    useShell.getState().nowPlaying?.stop();
+    let cancelled = false;
+    let oakRef: Awaited<ReturnType<typeof voiceAudio>>["oak"] | null = null;
+    let meter: MasterMeter | null = null;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let finishWait: (() => void) | null = null;
+    const np: NowPlaying = {
+      label: "Settings · Test phrase",
+      stop: () => {
+        if (cancelled) return;
+        cancelled = true;
+        if (timer !== null) {
+          clearTimeout(timer);
+          timer = null;
+        }
+        finishWait?.();
+        finishWait = null;
+        meter?.dispose();
+        meter = null;
+        (oakRef ?? peekOak())?.stopAll();
+        if (useShell.getState().nowPlaying === np) useShell.getState().setNowPlaying(null);
+        if (stopRef.current === np.stop) stopRef.current = null;
+        if (!unmounted.current) setPlaying(false);
+      },
+    };
+    stopRef.current = np.stop;
+    useShell.getState().setNowPlaying(np);
     setPlaying(true);
     onMeasured(null);
-    let meter: MasterMeter | null = null;
     try {
       const { oak } = await voiceAudio();
+      oakRef = oak;
+      if (cancelled || unmounted.current) return;
       await oak.unlock();
+      if (cancelled || unmounted.current) return;
       // The meter is a side branch of the bus; without AudioWorklet the phrase plays unmeasured.
-      meter = createMasterMeter(oak.ctx, { pre: oak.master.input, post: oak.master.analyser });
-      const ready = await meter.prepare().then(
+      const nextMeter = createMasterMeter(oak.ctx, { pre: oak.master.input, post: oak.master.analyser });
+      meter = nextMeter;
+      const ready = await nextMeter.prepare().then(
         () => true,
         () => false,
       );
+      if (cancelled || unmounted.current) return;
       const at = oak.ctx.currentTime + 0.1;
-      const reading = ready ? meter.measure({ at, seconds: PHRASE_SEC }) : null;
+      const reading = ready ? nextMeter.measure({ at, seconds: PHRASE_SEC }) : null;
       // C E G C′, then the chord: the range most lessons play in.
       for (const [i, note] of [60, 64, 67, 72].entries())
         playAt(oak, { s: "piano", note, gain: 0.7 }, at + i * 0.35, 0.5);
       for (const note of [48, 60, 64, 67]) playAt(oak, { s: "piano", note, gain: 0.5 }, at + 1.5, 1.6);
-      if (reading) onMeasured(phraseReadout(await reading));
-      else await new Promise((r) => setTimeout(r, PHRASE_SEC * 1000 + 100));
+      if (reading) {
+        const summary = await reading;
+        if (cancelled || unmounted.current) return;
+        onMeasured(phraseReadout(summary));
+      } else {
+        await new Promise<void>((resolve) => {
+          finishWait = resolve;
+          timer = setTimeout(
+            () => {
+              timer = null;
+              finishWait = null;
+              resolve();
+            },
+            PHRASE_SEC * 1000 + 100,
+          );
+        });
+      }
     } catch (e) {
+      if (cancelled || unmounted.current) return;
       toast.error("Sound didn't start", e instanceof Error ? e.message : undefined);
     } finally {
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
       meter?.dispose();
-      setPlaying(false);
+      meter = null;
+      if (useShell.getState().nowPlaying === np) useShell.getState().setNowPlaying(null);
+      if (stopRef.current === np.stop) stopRef.current = null;
+      if (!unmounted.current) setPlaying(false);
     }
   };
   return (
@@ -133,7 +233,7 @@ function usePackStatus(key: string) {
   return status;
 }
 
-function AudioSettings() {
+export function AudioSettings() {
   usePageTitle("Settings · Audio");
   const bootstrap = useBootstrap();
   const update = useUpdateSetting();
@@ -164,6 +264,8 @@ function AudioSettings() {
       {({ settings, profile }) => {
         const out = outputChoiceOf(profile.outputKind);
         const lines = pack ? packLine(pack) : null;
+        const volume = update.value("volume", settings.volume);
+        const clickVolume = update.value("clickVolume", settings.clickVolume);
         return (
           <div className="flex flex-col gap-6">
             <Section title="Output">
@@ -172,11 +274,16 @@ function AudioSettings() {
                   <Slider
                     id={id}
                     describedBy={describedBy}
-                    value={Math.round(settings.volume * 100)}
+                    value={Math.round(volume * 100)}
                     min={0}
                     max={100}
                     format={(v) => `${v}%`}
-                    onChange={(v) => update.set("volume", v / 100)}
+                    onChange={(v) => {
+                      const next = v / 100;
+                      setMasterVolume(next);
+                      peekOak()?.master.setVolume?.(next);
+                      update.set("volume", next);
+                    }}
                   />
                 )}
               </Field>
@@ -185,11 +292,15 @@ function AudioSettings() {
                   <Slider
                     id={id}
                     describedBy={describedBy}
-                    value={Math.round(settings.clickVolume * 100)}
+                    value={Math.round(clickVolume * 100)}
                     min={0}
                     max={100}
                     format={(v) => `${v}%`}
-                    onChange={(v) => update.set("clickVolume", v / 100)}
+                    onChange={(v) => {
+                      const next = v / 100;
+                      setClickVolume(next);
+                      update.set("clickVolume", next);
+                    }}
                   />
                 )}
               </Field>

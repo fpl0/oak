@@ -24,13 +24,13 @@ describe("Not this time", () => {
 });
 
 describe("words", () => {
-  test("the intro and the empty state are the plan's", () => {
-    expect(HABIT_WORDS.empty).toBe(
-      "Nothing to mirror yet. Habits show once a few of your sketches share something.",
-    );
-    expect(HABIT_WORDS.intro).toBe(
-      "What your sketches have in common so far. Oak reads your own sketches; its starting lines and defaults are left out.",
-    );
+  test("the scope and evidence threshold are explicit and a habit can be worth keeping", () => {
+    expect(HABIT_WORDS.empty).toContain("at least three sketches");
+    expect(HABIT_WORDS.empty).toContain("at least half");
+    expect(HABIT_WORDS.intro).toContain("free sketches");
+    expect(HABIT_WORDS.intro).toContain("starting parts and defaults");
+    expect(HABIT_WORDS.compare).toContain("keep");
+    expect(HABIT_WORDS.soundsLikeIntro).toContain("keep");
   });
 
   test("every HABIT_WORDS value only describes", () => {

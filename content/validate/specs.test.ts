@@ -68,6 +68,7 @@ const NO_BAND: Record<string, string> = {
   "R2.L02": "no Band is written in 7/8 or 9/8i; the accents that group the bar are the learner's",
   "R2.L04": "both pulses of the polyrhythm are the learner's; a Band's drums would add a third",
   "R2.L05": "the line that drifts and the line that keeps the bar are both the learner's",
+  "R3.L05": "the lab tape carries its own clave, bell, kick, bass and piano; a Band would double the groove",
 };
 
 for (const u of unitSpecs)

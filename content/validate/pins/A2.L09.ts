@@ -183,7 +183,7 @@ const SAYS: Record<Step, string> = {
   S4: "A drum fill toward the end of a section's last bar (more hits than its earlier bars); no drum in the next section's first half beat, where one usually plays: not yet.",
   S5: "A drum fill toward the end of a section's last bar (more hits than its earlier bars) that runs on: more drum hits just after the next section's downbeat than in its later first beats: not yet.",
   S6: "A part changes or stops for one bar only, inside a verse or chorus that returns: not yet.",
-  S7: "Some parts change a beat or more off the bar line at a seam, without every changing part moving together: not yet.",
+  S7: "Some parts change a beat or more off the bar line at a seam, without every changing part moving together:",
 };
 
 const miss = (at: Step, name: string, code: string): Oak2Pin => ({

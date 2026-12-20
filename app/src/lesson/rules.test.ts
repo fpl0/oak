@@ -8,6 +8,11 @@ import { createRegistry, FAMILIES, generateTrial } from "@oak/drills";
 import { pcOf } from "@oak/theory";
 import u00l01 from "../../../content/core/U00/L01/lesson.ts";
 import u03l02 from "../../../content/core/U03/L02/lesson.ts";
+import u03l07 from "../../../content/core/U03/L07/lesson.ts";
+import u03l10 from "../../../content/core/U03/L10/lesson.ts";
+import u03l11 from "../../../content/core/U03/L11/lesson.ts";
+import u11l01 from "../../../content/core/U11/L01/lesson.ts";
+import u14l04 from "../../../content/core/U14/L04/lesson.ts";
 import { toolbox } from "../../../content/toolbox.ts";
 import { NEUTRAL_PROFILE } from "./grading.ts";
 import { canContinue, continueLabel } from "./model.ts";
@@ -25,9 +30,11 @@ import {
   isSungStep,
   keySignatureResponse,
   keySignatureTokens,
+  labelledInvestigation,
   labelsBefore,
   makeTitle,
   passiveLabel,
+  scaleGuideFor,
   singFallback,
   singLabelsFor,
   staffLabelsOf,
@@ -46,6 +53,41 @@ const diag = (bar: number, severity: Diagnostic["severity"] = "error"): Diagnost
   params: {},
 });
 const res = (status: GradeResult["status"], diagnostics: Diagnostic[] = []) => ({ status, diagnostics });
+
+describe("the guide links n to degree labels only on visible teaching material", () => {
+  test("opens at the first demonstration, fades, then returns for five-note scales", () => {
+    const example = step(u03l02, "S1");
+    expect(scaleGuideFor("U03.L01", example, true)).toBe("off");
+    expect(scaleGuideFor(u03l02.id, example, false)).toBe("open");
+    expect(scaleGuideFor(u03l02.id, step(u03l02, "S4"), false)).toBe("open");
+    expect(scaleGuideFor(u11l01.id, step(u11l01, "S4"), false)).toBe("open");
+    expect(scaleGuideFor(u14l04.id, step(u14l04, "S5"), false)).toBe("available");
+    expect(scaleGuideFor(u14l04.id, step(u14l04, "S1"), false)).toBe("off");
+  });
+  test("a question about labels waits for a correct answer", () => {
+    const question = step(u03l02, "S3");
+    expect(scaleGuideFor(u03l02.id, question, false)).toBe("off");
+    expect(scaleGuideFor(u03l02.id, question, true)).toBe("open");
+  });
+  test("a displayed melody may repeat the staff labels without revealing the code guide", () => {
+    const reading = step(u03l11, "S2");
+    expect(labelledInvestigation(reading)).toBe(true);
+    expect(scaleGuideFor(u03l11.id, reading, false)).toBe("off");
+    expect(labelledInvestigation({ ...reading, testOut: { skips: ["S3"] } })).toBe(false);
+    expect(labelledInvestigation({ ...reading, ui: { ...reading.ui, staffLabels: "none" } })).toBe(false);
+    expect(labelledInvestigation({ ...reading, ui: { ...reading.ui, rollLabels: "none" } })).toBe(false);
+    const hidden = step(u03l10, "S3");
+    expect(labelledInvestigation({ ...hidden, ui: reading.ui })).toBe(false);
+    expect(labelledInvestigation(step(u03l02, "S3"))).toBe(false);
+  });
+  test("even a degree roll never supplies answers on hidden tasks or test-out", () => {
+    const visible = step(u03l02, "S1");
+    expect(scaleGuideFor(u03l02.id, { ...visible, testOut: { skips: ["S2"] } }, true)).toBe("off");
+    for (const task of [step(u03l02, "S2"), step(u03l02, "S6"), step(u03l02, "S8"), step(u03l10, "S3")]) {
+      expect(scaleGuideFor(u03l02.id, { ...task, ui: visible.ui }, true)).toBe("off");
+    }
+  });
+});
 
 describe("course position", () => {
   test("core lessons compare by unit and lesson; later sessions count as after U03", () => {
@@ -112,7 +154,11 @@ describe("singing", () => {
   test("a syllable keeps its number beside it", () => {
     expect(targetLabel("5", "numbers")).toEqual({ main: "5", sub: null });
     expect(targetLabel("5", "syllables")).toEqual({ main: "sol", sub: "5" });
-    expect(targetLabel("b3", "syllables")).toEqual({ main: "me", sub: "b3" });
+    expect(targetLabel("b3", "syllables")).toEqual({ main: "me", sub: "♭3" });
+    expect(targetLabel("b7", "syllables")).toEqual({ main: "te", sub: "♭7" });
+    expect(targetLabel("b6", "syllables")).toEqual({ main: "le", sub: "♭6" });
+    expect(targetLabel("#4", "syllables")).toEqual({ main: "fi", sub: "♯4" });
+    expect(targetLabel("b7", "numbers")).toEqual({ main: "♭7", sub: null });
   });
   test("per-target marks are words, a missing note is missed", () => {
     expect(targetMarks(["1", "3", "5"], [1, 0.5, null]).map((m) => m.word)).toEqual([
@@ -148,8 +194,14 @@ describe("feature tools switching on", () => {
     expect(featureMoment(u03l02.steps, 0, fresh)).toEqual(["tb.feature.degree-labels"]);
     expect(featureMoment(u03l02.steps, 2, fresh)).toEqual([]);
   });
-  test("the circle (no step shows it) switches on at the first step; the key signature where a staff is", () => {
+  test("the circle switches on for the guided investigation only, leaving later recall unaided", () => {
     expect(featuresUnlockedAt(toolbox, "U03.L07")).toContain("tb.feature.circle");
+    const steps = u03l07.steps;
+    expect(steps.filter((s) => s.ui.initialPanels?.includes("circle")).map((s) => s.id)).toEqual(["S3"]);
+    expect(featureMoment(steps, 0, ["tb.feature.circle"])).toEqual([]);
+    expect(featureMoment(steps, 2, ["tb.feature.circle"])).toEqual(["tb.feature.circle"]);
+  });
+  test("a feature with no panel falls back to the first step, a key signature waits for a staff", () => {
     expect(featureMoment(u03l02.steps, 0, ["tb.feature.circle"])).toEqual(["tb.feature.circle"]);
     expect(featureMoment(u03l02.steps, 2, ["tb.feature.keysig"])).toEqual(["tb.feature.keysig"]);
     expect(featureMoment(u03l02.steps, 0, ["tb.feature.keysig"])).toEqual([]);

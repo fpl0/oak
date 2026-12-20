@@ -60,6 +60,7 @@ export function VoicingCompare() {
 function HandAndStrudel({ sketchId }: { sketchId: string }) {
   const detail = useSketch(sketchId);
   const [changes, setChanges] = useState<string | null>(null);
+  const [analyzed, setAnalyzed] = useState(false);
   const lesson = useHandLesson();
   const version = detail.data?.versions.find((v) => v.version === detail.data?.currentVersion) ?? null;
   if (detail.isPending) return <p className="text-sm text-text-3">Opening your sketch from {lesson}…</p>;
@@ -75,10 +76,15 @@ function HandAndStrudel({ sketchId }: { sketchId: string }) {
           title={`Your hand voicing (${lesson})`}
           code={version.code}
           id="vchand"
-          onChanges={(c) => setChanges((prev) => prev ?? c)}
+          onChanges={(c) => {
+            setAnalyzed(true);
+            if (c) setChanges((prev) => prev ?? c);
+          }}
         />
         {changes ? (
           <Side title="Strudel's .voicing()" code={strudelVersion(version.code, changes)} id="vcstrudel" />
+        ) : analyzed ? (
+          <Side title="Strudel's .voicing()" code={gateExample()} id="vcstrudel" />
         ) : (
           <p className="self-center text-sm text-text-3" data-testid="voicing-compare-reading">
             Reading your chords…
@@ -98,7 +104,7 @@ function Side({
   title: string;
   code: string;
   id: string;
-  onChanges?: (changes: string) => void;
+  onChanges?: (changes: string | null) => void;
 }) {
   const { unlocked } = useUnlockedSet();
   return (
@@ -121,7 +127,7 @@ function Side({
           ? {
               onModel: (m) => {
                 const c = m.harmony ? changesAsChordPattern(m.harmony, BARS) : null;
-                if (c) onChanges(c);
+                onChanges(c);
               },
             }
           : {})}

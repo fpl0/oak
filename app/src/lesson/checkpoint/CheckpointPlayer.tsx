@@ -36,15 +36,23 @@ import { ArrowLeft } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { courseGraph } from "../../../../content/index.ts";
 import { unlockedAt } from "../../../../content/lib/course.ts";
+import { readCodeAnswer } from "../../drills/code-answer.ts";
+import type { MineNote } from "../../drills/plans.ts";
+import { expectedStaffValue } from "../../drills/staff.ts";
 import { callApi } from "../../lib/api.ts";
+import { isDesktopApp } from "../../lib/app-update.ts";
 import { useContent } from "../../lib/content.ts";
 import { lessonTitles } from "../../lib/content-model.ts";
-import { formatDate, pct } from "../../lib/format.ts";
+import { formatDate } from "../../lib/format.ts";
+import { analyzeCode } from "../../lib/grader-client.ts";
 import { usePageTitle } from "../../lib/nav.ts";
+import { stopAllAudio } from "../../lib/oak.ts";
 import { initialPanelsOf } from "../../lib/panels.ts";
 import { useCourseProgress, useProfile, useUnlocks, useVoiceState } from "../../lib/queries.ts";
 import { currentSessionId, reportBlockDone, useSession } from "../../session/store.ts";
-import { askChat, clearSubject, setSubject } from "../../tutor/context.ts";
+import { analysisForSave } from "../../studio/piece-read.ts";
+import { clearSubject, setSubject, useTutorContext, useTutorName } from "../../tutor/context.ts";
+import { prepareQuestion } from "../../tutor/drafts.ts";
 import { useHotkeys } from "../../ui/keys/KeymapProvider.tsx";
 import { Button, buttonClass } from "../../ui/kit/Button.tsx";
 import { Card, Chip, EmptyState, Kbd, Page } from "../../ui/kit/basics.tsx";
@@ -61,6 +69,7 @@ import { lessonWidgetFor } from "../answers.tsx";
 import { bandMutesOf, bandSetupOf, checkpointMakeBand } from "../band.ts";
 import { checkReasonId } from "../check.tsx";
 import { useCheckpointDef, useLessonContent } from "../content.ts";
+import { checkpointEditorHeader } from "../EditRegions.tsx";
 import { renderer as feedbackRenderer } from "../feedback.ts";
 import { type StepHost, StepHostContext } from "../frame.tsx";
 import {
@@ -77,13 +86,17 @@ import { MakeRenderer, rendererFor } from "../renderers.tsx";
 import { answerFocus, ResultRow } from "../result-row.tsx";
 import { CheckReasonSlot } from "../StepFooter.tsx";
 import { browserGrader, catalogText, lessonServices } from "../services.ts";
+import { tapClock } from "../tap-plan.ts";
 import { answerMissing, registryHas, stepScopePanel } from "../wave5.ts";
 import { stepMusicLenses } from "../wave6.ts";
 import { trackCheckpointIntro, trackCheckpointOf, trackCheckpointResult } from "../wave7.ts";
+import { AnswerReview } from "./AnswerReview.tsx";
+import { type ReviewRow, reviewRows, tapReview } from "./debrief.ts";
 import {
   authoredTitle,
   CP_BPM,
   CP_KEY,
+  checkpointPercent,
   clearRecords,
   familyAnswerSpec,
   familyResponse,
@@ -93,27 +106,43 @@ import {
   isSungTrial,
   itemKey,
   itemState,
+  loadCodeDrafts,
   loadRecords,
   openedText,
   progressLine,
   quietNote,
   recordItem,
   resultCopy,
+  retakeAdvice,
   reviewTitle,
+  savedMake,
   saveRecords,
   scoreLocal,
   skillLine,
   statusWord,
   sungItemScore,
+  sungPrompt,
+  sungTrace,
   tracksOpenedCopy,
   trialTapLanes,
 } from "./model.ts";
+import { PracticePlacements } from "./PracticePlacements.tsx";
+import { RecoveryPlan } from "./RecoveryPlan.tsx";
+import { nextStep } from "./recovery.ts";
+
+function scrollMainTop() {
+  document.querySelector("main")?.scrollTo(0, 0);
+}
+
+// Only take focus on entry. Re-renders on the review screen must not steal focus back.
+function focusReviewHeading(el: HTMLHeadingElement | null) {
+  el?.focus({ preventScroll: true });
+}
 
 export function CheckpointPlayer({ unitId }: { unitId: string }) {
   const cpId = checkpointFromRouteParam(unitId);
   const content = useContent();
   const progress = useCourseProgress();
-  const def = useCheckpointDef(cpId);
   const profile = useProfile();
   const unlocks = useUnlocks();
   // Quiet mode is server state (wave3.md §5.3): sung items are set aside, never counted (contracts §7.6, §8.5).
@@ -122,6 +151,7 @@ export function CheckpointPlayer({ unitId }: { unitId: string }) {
   const meta = content.data?.checkpoints.find((c) => c.id === cpId);
   // The checkpoint's Make plays the Band content names for it, else its unit's last Band.
   const covered = meta?.covers.at(-1) ?? null;
+  const def = useCheckpointDef(cpId, covered);
   const lastLesson = content.data?.syllabus?.units.find((u) => u.id === covered)?.lessons.at(-1)?.id ?? "";
   const lastDef = useLessonContent(lastLesson);
   const makeBand = cpId ? checkpointMakeBand(cpId, lastDef.data?.def ?? null) : null;
@@ -129,21 +159,56 @@ export function CheckpointPlayer({ unitId }: { unitId: string }) {
   usePageTitle(title);
   const [attempt, setAttempt] = useState<CheckpointAttemptStart | null>(null);
   const [outcome, setOutcome] = useState<CheckpointOutcome | null>(null);
+  const [answerRows, setAnswerRows] = useState<ReviewRow[]>([]);
   const [resultSketch, setResultSketch] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState<unknown>(null);
+  const status = progress.data?.checkpoints.find((c) => c.cpId === cpId) ?? null;
   useFocusHeaderContent(title);
 
-  // The tutor is closed until the result (contracts §10.2); the debrief opens it.
+  // The tutor is closed only while a checkpoint attempt is actively in progress (contracts §10.2).
+  // On the landing screen, already-passed review, or after hand-in, the tutor stays open.
   useEffect(() => {
     if (!cpId) return;
+    const name = (id: string) => content.data?.skills.nodes.find((n) => n.id === id)?.name ?? id;
+    const inProgress = attempt !== null && outcome === null;
+    const persisted =
+      !inProgress &&
+      outcome === null &&
+      (status?.status === "passed" || status?.status === "soft-passed") &&
+      status.lastAttempt
+        ? status.lastAttempt
+        : null;
+    const answer = outcome
+      ? {
+          kind: "checkpoint" as const,
+          score: outcome.score,
+          status: (outcome.passed ? "passed" : outcome.softPass ? "continuing with practice" : "retry") as
+            | "passed"
+            | "continuing with practice"
+            | "retry",
+          skills: outcome.perSkill.map((s) => `${name(s.skillId)} · ${skillLine(s).text}`),
+          next: nextStep(outcome, name),
+        }
+      : persisted
+        ? {
+            kind: "checkpoint" as const,
+            score: persisted.score,
+            status: (status?.status === "passed" ? "passed" : "continuing with practice") as
+              | "passed"
+              | "continuing with practice",
+            skills: persisted.perSkill.map((s) => `${name(s.skillId)} · ${skillLine(s).text}`),
+            next: null,
+          }
+        : undefined;
     setSubject({
       thread: { subjectKind: "checkpoint", subjectId: cpId },
       title,
-      tutorOpen: outcome !== null,
+      tutorOpen: !inProgress,
+      ...(answer ? { answer } : {}),
     });
     return () => clearSubject({ subjectKind: "checkpoint", subjectId: cpId });
-  }, [cpId, title, outcome]);
+  }, [cpId, title, attempt, outcome, status, content.data]);
 
   if (!cpId)
     return (
@@ -166,13 +231,38 @@ export function CheckpointPlayer({ unitId }: { unitId: string }) {
         <LoadingState label="Opening the checkpoint" />
       </Page>
     );
+  if (content.isError)
+    return (
+      <Page width="narrow">
+        <ErrorState error={content.error} onRetry={() => void content.refetch()} />
+      </Page>
+    );
+  // Browsers can cache a failed module import. A new page gets a fresh attempt.
+  if (def.isError)
+    return (
+      <Page width="narrow">
+        <EmptyState
+          title="Oak couldn’t load this checkpoint"
+          action={
+            <Button variant="primary" onClick={() => window.location.reload()}>
+              Reload checkpoint
+            </Button>
+          }
+        >
+          {isDesktopApp()
+            ? "Your progress is saved. Reload Oak to try again."
+            : "Your progress is saved. Reload the page to try again."}
+        </EmptyState>
+      </Page>
+    );
   if (progress.isError)
     return (
       <Page width="narrow">
         <ErrorState error={progress.error} onRetry={() => void progress.refetch()} />
       </Page>
     );
-  const status = progress.data.checkpoints.find((c) => c.cpId === cpId) ?? null;
+  const profileReady = !profile.isPending && !voice.isPending;
+  const skillNames = new Map((content.data?.skills.nodes ?? []).map((n) => [n.id as string, n.name]));
   // The tolerance the server's ladder holds (wave3.md §5.3) wins over the profile's copy.
   const learner = profile.data
     ? {
@@ -185,12 +275,25 @@ export function CheckpointPlayer({ unitId }: { unitId: string }) {
     return (
       <ResultScreen
         outcome={outcome}
+        rows={answerRows}
         content={content.data ?? null}
-        onDebrief={() => askChat("Can we go over my checkpoint together?")}
-        inSession={currentSessionId() !== null}
+        onDebrief={() => prepareQuestion("Can we go over my checkpoint together?")}
+        inSession={!outcome.practice && currentSessionId() !== null}
         makeSaved={resultSketch !== null}
+        onBackToCheckpoint={
+          outcome.practice
+            ? () => {
+                setOutcome(null);
+                setAttempt(null);
+                setAnswerRows([]);
+                setResultSketch(null);
+              }
+            : undefined
+        }
         onContinue={() => {
-          // In a session the checkpoint's Make is the Make block (wave2 §3.3): reporting it opens the Coda.
+          // Report both New (checkpoint) and Make together when advancing to Coda so the session
+          // header stays on Checkpoint throughout all items, review, and results.
+          reportBlockDone({ block: "new", source: "checkpoint", itemId: cpId, completed: true });
           if (resultSketch) reportBlockDone({ block: "make", source: "checkpoint", sketchId: resultSketch });
           else {
             const s = useSession.getState();
@@ -203,6 +306,7 @@ export function CheckpointPlayer({ unitId }: { unitId: string }) {
     return (
       <ServicesGate load={lessonServices} auto>
         <Runner
+          key={attempt.startedAt}
           cpId={cpId}
           title={meta?.title ?? cpId}
           attempt={attempt}
@@ -215,8 +319,10 @@ export function CheckpointPlayer({ unitId }: { unitId: string }) {
             ...(unlocks.data?.items ?? []).map((u) => u.itemId as UnlockableId),
             ...unlockedAt(courseGraph(), content.data?.toolbox ?? [], cpId as never),
           ]}
-          skillNames={new Map((content.data?.skills.nodes ?? []).map((n) => [n.id as string, n.name]))}
-          onDone={(o, sketchId) => {
+          skillNames={skillNames}
+          alreadySoftPassed={status?.status === "soft-passed"}
+          onDone={(o, sketchId, rows) => {
+            setAnswerRows(rows);
             setOutcome(o);
             setResultSketch(sketchId);
           }}
@@ -224,11 +330,17 @@ export function CheckpointPlayer({ unitId }: { unitId: string }) {
       </ServicesGate>
     );
 
-  const start = async () => {
+  const start = async (practice = false) => {
+    if (!profileReady) return;
     setStarting(true);
     setStartError(null);
     try {
-      setAttempt(await callApi("checkpoints.start", { params: { cpId } }));
+      setAttempt(
+        await callApi("checkpoints.start", {
+          params: { cpId },
+          ...(practice ? { query: { practice: "1" } } : {}),
+        }),
+      );
     } catch (e) {
       setStartError(e);
     } finally {
@@ -242,11 +354,13 @@ export function CheckpointPlayer({ unitId }: { unitId: string }) {
       covers={meta?.covers ?? []}
       titles={lessonTitles(content.data?.syllabus ?? null)}
       units={new Map((content.data?.syllabus?.units ?? []).map((u) => [u.id, u.title]))}
+      skillNames={skillNames}
       status={status}
       hasItems={def.data !== null}
+      ready={profileReady}
       starting={starting}
       error={startError}
-      onStart={() => void start()}
+      onStart={(practice) => void start(practice)}
     />
   );
 }
@@ -258,11 +372,13 @@ function Intro(p: {
   titles: ReadonlyMap<string, string>;
   /** Unit ID → title, to name the units covered in words. */
   units: ReadonlyMap<string, string>;
+  skillNames: ReadonlyMap<string, string>;
   status: CheckpointStatus | null;
   hasItems: boolean;
+  ready: boolean;
   starting: boolean;
   error: unknown;
-  onStart(): void;
+  onStart(practice?: boolean): void;
 }) {
   const s = p.status;
   const locked = !s || s.status === "locked";
@@ -273,9 +389,16 @@ function Intro(p: {
   const track = trackCp ? trackCheckpointIntro(trackCp, p.titles, s) : null;
   // The answers of a pending attempt live in this browser only: without them it starts again from item 1.
   const pending = Boolean(s?.pendingAttemptAt);
-  const resumable = pending && hasSavedRecords(p.cpId);
+  const resumable =
+    s?.pendingAttemptAt &&
+    hasSavedRecords({
+      cpId: s.cpId,
+      attemptNo: s.attempts + 1,
+      startedAt: s.pendingAttemptAt,
+    });
   const covered = p.covers.map((u) => unitPhrase(u, p.units));
-  const canStart = !locked && !done && (p.hasItems || pending);
+  const advice = retakeAdvice(s);
+  const canStart = !locked && !done && p.ready && (p.hasItems || pending);
   // Enter starts from anywhere on the intro, as its key cap says (the button also holds focus on arrival).
   useHotkeys([
     {
@@ -285,10 +408,28 @@ function Intro(p: {
       group: "Checkpoint",
       description: "Start the checkpoint",
       when: (k) => !k.onControl && canStart && !p.starting,
-      run: () => p.onStart(),
+      run: () => p.onStart(false),
     },
   ]);
   const firstUnit = /^U(\d+)$/.exec(p.covers[0] ?? "");
+  const name = (id: string) => p.skillNames.get(id) ?? id;
+  const last = done ? (s?.lastAttempt ?? null) : null;
+  const persistedOutcome: CheckpointOutcome | null =
+    done && last && s
+      ? {
+          cpId: s.cpId,
+          attemptNo: last.attemptNo,
+          score: last.score,
+          passed: s.status === "passed",
+          softPass: s.status === "soft-passed",
+          softPassOffered: false,
+          perSkill: last.perSkill,
+          repairQueue: [],
+          debts: [],
+          opened: [],
+          unlocks: [],
+        }
+      : null;
   return (
     <Page width="narrow">
       <div className="flex flex-col gap-5" data-testid="checkpoint-intro">
@@ -302,7 +443,7 @@ function Intro(p: {
           <p className="mt-1 max-w-[60ch] text-text-2">
             {track
               ? track.covers
-              : `A short check of ${covered.join(" and ") || "this unit"}: about 12 minutes of mixed items, then a small Make. No hints, no rush. Claude goes over it with you afterwards.`}
+              : `A short check of ${covered.join(" and ") || "this unit"}: about 12 minutes of mixed items, then a small Make. Take your time and work on your own. You’ll see how each skill went afterwards.`}
           </p>
           {track && (
             <p className="mt-2 max-w-[60ch] text-sm text-text-2" data-testid="checkpoint-holds">
@@ -316,20 +457,116 @@ function Intro(p: {
           </Chip>
           <span className="text-sm text-text-2">
             {s?.attempts ?? 0} attempt{s?.attempts === 1 ? "" : "s"}
-            {s?.lastScore !== null && s?.lastScore !== undefined && ` · last ${pct(s.lastScore)}`}
+            {s?.lastScore !== null &&
+              s?.lastScore !== undefined &&
+              ` · last ${checkpointPercent(s.lastScore)}`}
+            {last?.finishedAt && ` · finished ${formatDate(last.finishedAt)}`}
             {s?.pendingAttemptAt && ` · unfinished since ${formatDate(s.pendingAttemptAt)}`}
           </span>
         </Card>
-        {p.error ? <ErrorState error={p.error} onRetry={p.onStart} /> : null}
+        {p.error ? <ErrorState error={p.error} onRetry={() => p.onStart(s?.status === "passed")} /> : null}
         {locked ? (
           <Callout tone="info" title="Not open yet">
             {track?.locked ??
               "This checkpoint opens when the lessons it covers are done. Today has your next step."}
           </Callout>
         ) : done ? (
-          <Callout tone="success" title="Already passed">
-            Its skills come back in your warm-ups. Studio and Practice are always open.
-          </Callout>
+          <>
+            <Callout
+              tone="success"
+              title={s?.status === "soft-passed" ? "Checkpoint complete" : "Already passed"}
+            >
+              {s?.status === "soft-passed" && "You chose “Continue anyway”. "}
+              You can revisit lessons from{" "}
+              <Link
+                to="/oak"
+                search={{ view: "course" }}
+                {...(p.covers[0] ? { hash: `unit-${p.covers[0]}` } : {})}
+                className="text-link underline underline-offset-2"
+              >
+                the map
+              </Link>{" "}
+              or try your own ideas in{" "}
+              <Link to="/studio" className="text-link underline underline-offset-2">
+                Studio
+              </Link>
+              .
+            </Callout>
+            <div className="flex flex-wrap items-center gap-3">
+              {s?.status === "soft-passed" && (p.hasItems || pending) && (
+                <Button
+                  variant="primary"
+                  size="lg"
+                  disabled={!p.ready}
+                  loading={p.starting}
+                  onClick={() => p.onStart(false)}
+                  data-testid="retake-checkpoint"
+                >
+                  {resumable
+                    ? "Continue where you were"
+                    : pending
+                      ? "Start retake from item 1"
+                      : "Retake to pass"}
+                </Button>
+              )}
+              {s?.status === "passed" && p.hasItems && (
+                <Button
+                  variant="secondary"
+                  size="lg"
+                  disabled={!p.ready}
+                  loading={p.starting}
+                  onClick={() => p.onStart(true)}
+                  data-testid="practice-checkpoint"
+                >
+                  Practice again
+                </Button>
+              )}
+              {last?.makeSketchId && (
+                <Link
+                  to="/studio/$sketchId"
+                  params={{ sketchId: last.makeSketchId }}
+                  className={buttonClass("ghost", "lg")}
+                  data-testid="checkpoint-last-sketch"
+                >
+                  Open your Make in Studio
+                </Link>
+              )}
+            </div>
+            {persistedOutcome && s?.status === "soft-passed" && (
+              <RecoveryPlan outcome={persistedOutcome} name={name} inSession={false} />
+            )}
+            {last && last.perSkill.length > 0 && (
+              <section
+                aria-label="By skill"
+                className={`flex flex-col ${last.perSkill.length > 6 ? "gap-2" : "gap-3"}`}
+                data-testid="checkpoint-last-skills"
+              >
+                <h2 className="text-sm font-semibold">Latest attempt by skill</h2>
+                {last.perSkill.map((sk) => {
+                  const line = skillLine(sk);
+                  return (
+                    <div key={sk.skillId} data-skill={sk.skillId}>
+                      <Meter
+                        value={sk.mean}
+                        max={1}
+                        label={name(sk.skillId)}
+                        valueText={line.text}
+                        tone={line.tone === "ok" ? "accent" : line.tone === "look" ? "amber" : "neutral"}
+                        ticks={
+                          sk.role === "gating"
+                            ? [
+                                { at: 0.7, label: "70%" },
+                                { at: 0.85, label: "85%" },
+                              ]
+                            : []
+                        }
+                      />
+                    </div>
+                  );
+                })}
+              </section>
+            )}
+          </>
         ) : !p.hasItems && !s?.pendingAttemptAt ? (
           <Callout tone="info" title="Not written yet">
             The items of this checkpoint are still being written. It opens here as soon as they are ready.
@@ -346,7 +583,8 @@ function Intro(p: {
               variant="primary"
               size="lg"
               autoFocus
-              onClick={p.onStart}
+              disabled={!p.ready}
+              onClick={() => p.onStart(false)}
               loading={p.starting}
               data-testid="start-checkpoint"
             >
@@ -359,9 +597,7 @@ function Intro(p: {
                     : "Start"}{" "}
               <Kbd tone="inverse">Enter</Kbd>
             </Button>
-            {s?.softPassAvailable && (
-              <span className="text-sm text-text-2">"Continue anyway" is open on this attempt.</span>
-            )}
+            {advice && <span className="text-sm text-text-2">{advice}</span>}
           </div>
         )}
         <Link to="/" className="text-sm text-link underline-offset-2 hover:underline">
@@ -382,6 +618,8 @@ interface RunnerItem {
   unavailable: boolean;
   /** Answered by singing: level-setting, set aside in Quiet mode. */
   sung: boolean;
+  /** The question must sound before an answer to a new listening item can be saved. */
+  byEar?: boolean;
 }
 
 /** A drawn trial's own meter (`params.meter`), when it names one the course counts in. */
@@ -400,7 +638,10 @@ function buildItems(
   skillNames: ReadonlyMap<string, string>,
 ): RunnerItem[] {
   return attempt.items.map((spec) => {
-    const base = { panels: { roll: false, staff: false as const, keyboard: false } };
+    const base = {
+      panels: { roll: false, staff: false as const, keyboard: false },
+      ...(def?.id === "U02.CP" ? { rollLabels: "note" as const } : {}),
+    };
     if (spec.source.kind === "make" && def) {
       return {
         idx: spec.idx,
@@ -454,15 +695,24 @@ function buildItems(
     if (spec.source.kind === "family") {
       const src = spec.source;
       const fam = registry.family(src.familyId);
-      const trial = familyTrial(src.familyId, src.level, src.category, src.seed, profile);
-      const cats = fam.def.categories.map((c) => c.id);
+      const cats = src.openCategories ?? fam.def.categories.map((c) => c.id);
+      const trial = familyTrial(
+        src.familyId,
+        src.level,
+        src.category,
+        src.seed,
+        profile,
+        cats,
+        !src.openCategories,
+      );
       if (isSungTrial(trial)) return sungItem(spec.idx, spec.skillId, fam.def.title, trial);
       const answer = familyAnswerSpec(familyAnswerKind(src.familyId), trial, cats, fam.def);
       // The drill runner's own words for the trial ("Which two degrees sounded together? Lower first."), as
       // the learner has met them in warm-ups; never a generic "Listen, then answer".
-      const prompt = promptOf(trial as Trial<unknown>, fam.def);
+      const prompt = promptOf(trial as Trial<unknown>, fam.def, false);
       const common = {
         id: `item-${spec.idx + 1}`,
+        ...(typeof trial.params.bpm === "number" ? { bpm: trial.params.bpm } : {}),
         version: 1,
         role: "checkpoint" as const,
         prompt,
@@ -478,7 +728,7 @@ function buildItems(
       const lanes = trialTapLanes(trial);
       const exercise: Exercise =
         // Reading from the page (`showStaff`, not played first): the staff, and no Play.
-        p.showStaff === true && p.playFirst === false && answer && answer.ui !== "tap"
+        p.showStaff === true && p.playFirst === false && answer?.ui === "code"
           ? {
               ...common,
               kind: "staff-read",
@@ -494,7 +744,7 @@ function buildItems(
                 ...common,
                 kind: "tap",
                 ...(tmeter ? { meter: tmeter } : {}),
-                mode: "echo",
+                mode: tapClock(trial).mode,
                 ...(lanes ? { lanes } : {}),
                 stimulus: { src: "generator", family: src.familyId, level: src.level, seed: src.seed },
                 cue: trial.cue,
@@ -525,6 +775,15 @@ function buildItems(
         kind: "family" as const,
         unavailable: answer === null || !HAS_WIDGET(answer),
         sung: false,
+        byEar:
+          spec.role === "level-setting" &&
+          fam.def.kind === "perceptual" &&
+          exercise.kind === "identify" &&
+          !isCodeInput(exercise) &&
+          p.playFirst !== false &&
+          p.showStaff !== true &&
+          typeof p.showKey !== "number" &&
+          trial.events.length > 0,
       };
     }
     // An authored item whose definition is missing: shown as unavailable and skipped.
@@ -561,14 +820,7 @@ function sungItem(idx: number, skillId: string, title: string, trial: Trial): Ru
     id: `item-${idx + 1}`,
     version: 1,
     role: "checkpoint",
-    prompt:
-      typeof p.prompt === "string"
-        ? p.prompt
-        : mode === "echo"
-          ? "Listen, then sing it back."
-          : mode === "sight"
-            ? "Read it, then sing it."
-            : "Sing the notes shown, after the chords that set home.",
+    prompt: sungPrompt(mode, p.prompt),
     skills: [{ skill: skillId as never, w: 1 }],
     hints: null,
     tests: [],
@@ -585,7 +837,7 @@ function sungItem(idx: number, skillId: string, title: string, trial: Trial): Ru
     cue: trial.cue,
     target: degrees && degrees.length > 0 ? { from: "degrees", degrees } : { from: "stimulus" },
     tol: { cents: "learner", octave: "global", driftCompCents: 30, minCoverage: 0.4, passHitRate: 0.8 },
-    showTrace: "live",
+    showTrace: sungTrace(mode),
   };
   return {
     idx,
@@ -634,28 +886,46 @@ function Runner(p: {
   unlocked: UnlockableId[];
   /** Skill names by ID: an untitled authored item is named by its skill. */
   skillNames: ReadonlyMap<string, string>;
+  /** True when retaking a checkpoint that was already soft-passed. */
+  alreadySoftPassed: boolean;
   /** The hand-in's outcome and the Make's sketch (null when the Make was skipped). */
-  onDone(o: CheckpointOutcome, makeSketchId: string | null): void;
+  onDone(o: CheckpointOutcome, makeSketchId: string | null, rows: ReviewRow[]): void;
 }) {
   const qc = useQueryClient();
-  const all = useRef(buildItems(p.attempt, p.def, p.profile, p.skillNames)).current;
+  const [all] = useState(() => buildItems(p.attempt, p.def, p.profile, p.skillNames));
   // Quiet mode sets the sung items aside: they are handed in as skipped, which a level-setting item never counts.
   const items = p.quiet ? all.filter((it) => !it.sung) : all;
   const setAside = all.length - items.length;
-  const [records, setRecords] = useState<ItemRecord[]>(() => loadRecords(p.cpId, p.attempt.attemptNo));
+  const [storedRecords, setRecords] = useState<ItemRecord[]>(() => loadRecords(p.attempt));
+  const [heard, setHeard] = useState<ReadonlySet<number>>(() => new Set());
+  // Keep a saved take if the learner returns to voice mode before hand-in. A set-aside
+  // take must stay out of the visible count, the score preview and the submitted answers.
+  const records = setAside
+    ? storedRecords.filter((r) => items.some((it) => it.idx === r.idx))
+    : storedRecords;
   const firstOpen = items.findIndex((it) => !records.some((r) => r.idx === it.idx));
-  const [index, setIndex] = useState(firstOpen < 0 ? items.length : firstOpen);
-  const [code, setCode] = useState<Record<number, string>>({});
+  const [drafts, setDrafts] = useState(() => loadCodeDrafts(p.attempt));
+  const firstEdit = items.findIndex((it) => drafts[it.idx] !== undefined);
+  const [index, setIndex] = useState(firstEdit >= 0 ? firstEdit : firstOpen < 0 ? items.length : firstOpen);
+  const code: Record<number, string> = {
+    ...Object.fromEntries(records.flatMap((r) => ("code" in r.response ? [[r.idx, r.response.code]] : []))),
+    ...drafts,
+  };
   const [checking, setChecking] = useState(false);
-  const [makeSketch, setMakeSketch] = useState<string | null>(null);
+  const [makeSketch, setMakeSketch] = useState<string | null>(() => savedMake(p.attempt));
   // "Try again" on a saved item re-opens it (docs/design/retry.md §3.2): its last saved answer still counts until
   // it is saved again. Per item: how many times it was re-opened (a take widget starts a new take on it).
-  const [reopened, setReopened] = useState<ReadonlySet<number>>(new Set());
+  const [reopened, setReopened] = useState<ReadonlySet<number>>(
+    () => new Set(Object.keys(drafts).map(Number)),
+  );
   const [retakes, setRetakes] = useState<Record<number, number>>({});
   const [saveNo, setSaveNo] = useState(0);
   const handedIn = useRef(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [codeError, setCodeError] = useState<{ idx: number; detail: string } | null>(null);
+  const [visitedReview, setVisitedReview] = useState(false);
+  const forReview = useRef(new WeakMap<GradeResult, Pick<ItemRecord, "played" | "tapReview">>());
   const started = useRef(Date.now());
   const check = useRef<(() => void) | null>(null);
   const rec = new Map(records.map((r) => [r.idx, r]));
@@ -669,6 +939,10 @@ function Runner(p: {
       expected: () => devItem.current?.trial?.expected ?? null,
       params: () => devItem.current?.trial?.params ?? null,
       trialCode: () => devItem.current?.trial?.code ?? null,
+      staffValue: () => {
+        const trial = devItem.current?.trial;
+        return trial?.params.ui === "staff-input" ? expectedStaffValue(trial) : null;
+      },
       kind: () => devItem.current?.kind ?? null,
       /** The item's index in the attempt (`CheckpointItemSpec.idx`, the server's skill per item). */
       idx: () => devItem.current?.idx ?? null,
@@ -690,6 +964,7 @@ function Runner(p: {
   // the hand-in's).
   const visitItem = useRef<(id: string) => void>(() => {});
   visitItem.current = (id) => {
+    if (checking || submitting || handedIn.current) return;
     const i = items.findIndex((it) => String(it.idx) === id);
     if (i >= 0) setIndex(i);
   };
@@ -711,22 +986,22 @@ function Runner(p: {
     });
   }, [railSig, items, setHeader]);
   useEffect(() => () => setHeader({ steps: null, onVisit: null }), [setHeader]);
-  useEffect(() => saveRecords(p.cpId, p.attempt.attemptNo, records), [p.cpId, p.attempt.attemptNo, records]);
+  useEffect(() => {
+    if (!handedIn.current) saveRecords(p.attempt, storedRecords, makeSketch, drafts);
+  }, [p.attempt, storedRecords, makeSketch, drafts]);
   useEffect(() => {
     started.current = Date.now();
-  }, [index]);
-  // The session: the items are the New block; the checkpoint Make is the Make (wave2 §3.3).
-  const reportedNew = useRef(false);
-  useEffect(() => {
-    if (reportedNew.current || !(item?.kind === "make" || index >= items.length)) return;
-    reportedNew.current = true;
-    reportBlockDone({ block: "new", source: "checkpoint", itemId: p.cpId, completed: true });
-  }, [item?.kind, index, items.length, p.cpId]);
+    setCodeError(null);
+    if (index >= items.length) {
+      setVisitedReview(true);
+      scrollMainTop();
+    }
+  }, [index, items.length]);
 
   // The item's answer keys work from anywhere on the item, as a drill's do from its region (the hint row under
   // the widget names them): the title holds focus when an item opens (frame.tsx). Every play started from Play,
   // first or replay, by key or by mouse, hands the focus to the answer, so the next Enter saves: left on Play,
-  // Enter would replay the stimulus and spend one of the item's limited plays. The player says when a press
+  // Enter would replay the stimulus instead of saving the answer. The player says when a press
   // starts a play (STIMULUS_PLAY_EVENT); its label is no guide, as it already reads "Stop" during that press.
   const itemSaved = item
     ? rec.get(item.idx) !== undefined && !rec.get(item.idx)?.skipped && !reopened.has(item.idx)
@@ -734,19 +1009,25 @@ function Runner(p: {
   const itemCode = item ? partsOf(item.exercise).some((x) => isCodeInput(x)) : true;
   useEffect(() => {
     if (itemSaved || itemCode) return;
+    let playTimer: ReturnType<typeof setTimeout> | null = null;
     const onKey = (e: KeyboardEvent) => forwardItemKey(e);
     const onPlay = (e: Event) => {
       if (!(e.target instanceof Element) || !e.target.closest("main")) return;
       // After the press has finished, so an Enter's own keydown is not also taken by the answer.
-      setTimeout(() => answerFocus(false)?.focus({ preventScroll: true }), 0);
+      if (playTimer !== null) clearTimeout(playTimer);
+      playTimer = setTimeout(() => {
+        playTimer = null;
+        answerFocus(false)?.focus({ preventScroll: true });
+      }, 0);
     };
     window.addEventListener("keydown", onKey);
     window.addEventListener(STIMULUS_PLAY_EVENT, onPlay);
     return () => {
+      if (playTimer !== null) clearTimeout(playTimer);
       window.removeEventListener("keydown", onKey);
       window.removeEventListener(STIMULUS_PLAY_EVENT, onPlay);
     };
-  }, [itemSaved, itemCode]);
+  }, [itemSaved, itemCode, item?.idx]);
 
   useHotkeys([
     {
@@ -772,7 +1053,14 @@ function Runner(p: {
 
   const record = (r: ItemRecord) => {
     if (handedIn.current) return;
-    setRecords((rs) => recordItem(rs, r, handedIn.current));
+    const detail = r.result ? forReview.current.get(r.result) : undefined;
+    setRecords((rs) => recordItem(rs, detail ? { ...r, ...detail } : r, handedIn.current));
+    setDrafts((existing) => {
+      if (existing[r.idx] === undefined) return existing;
+      const next = { ...existing };
+      delete next[r.idx];
+      return next;
+    });
     setReopened((s) => {
       if (!s.has(r.idx)) return s;
       const n = new Set(s);
@@ -803,7 +1091,7 @@ function Runner(p: {
     ownerId: p.cpId,
     key: item ? itemKey(item.exercise, item.trial, cpKey) : cpKey,
     meter: itemMeter,
-    bpm: cpBpm,
+    bpm: typeof item?.exercise.bpm === "number" ? item.exercise.bpm : cpBpm,
     unlocked: new Set(p.unlocked),
     allowPreview: false,
     profile: p.profile,
@@ -817,18 +1105,42 @@ function Runner(p: {
       const outcome = await callApi("checkpoints.attempt", {
         params: { cpId: p.cpId },
         body: {
-          sessionId: currentSessionId(),
+          sessionId: p.attempt.practice ? null : currentSessionId(),
           attemptNo: p.attempt.attemptNo,
+          startedAt: p.attempt.startedAt,
           items: handInItems(all, records),
           makeSketchId: makeSketch,
           acceptSoftPass,
+          ...(p.attempt.practice ? { practice: true } : {}),
         },
       });
       handedIn.current = true;
-      clearRecords(p.cpId, p.attempt.attemptNo);
-      for (const k of ["lessons.progress", "skills.map", "unlocks.list", "session.today", "srs.due"])
-        void qc.invalidateQueries({ queryKey: ["api", k] });
-      p.onDone(outcome, makeSketch);
+      clearRecords(p.attempt);
+      if (!p.attempt.practice) {
+        for (const k of [
+          "lessons.progress",
+          "tutor.timeline",
+          "skills.map",
+          "unlocks.list",
+          "unlocks.next",
+          "session.today",
+          "srs.due",
+          "ladder.get",
+          "ladder.songs",
+          "gym.plan",
+          "tracks.list",
+          "families.list",
+          "goals.list",
+          "streak.get",
+          "capstones.gate",
+          "course.completion",
+          "course.whole",
+          "progress.get",
+          "cando.list",
+        ])
+          void qc.invalidateQueries({ queryKey: ["api", k] });
+      }
+      p.onDone(outcome, makeSketch, reviewRows(items, p.attempt.items, records, catalogText, cpKey));
     } catch (e) {
       setSubmitError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -847,20 +1159,23 @@ function Runner(p: {
 
   if (!item) {
     const local = scoreLocal(p.attempt.items, rec, p.attempt.attemptNo);
+    const offerSoftPass = !p.attempt.practice && !p.alreadySoftPassed && local.softPassOffered;
+    const roleByIdx = new Map(p.attempt.items.map((s) => [s.idx, s.role]));
+    const unanswered = items.filter((it) => itemState(rec.get(it.idx)) !== "answered");
+    const hasUnansweredCounted = unanswered.some((it) => roleByIdx.get(it.idx) !== "level-setting");
+    const hasUnansweredPractice = unanswered.some((it) => roleByIdx.get(it.idx) === "level-setting");
     return (
       <Page width="narrow">
         <div className="flex flex-col gap-4" data-testid="checkpoint-review">
-          <h2
-            tabIndex={-1}
-            className="font-display text-h1 font-semibold"
-            ref={(el) => el?.focus({ preventScroll: true })}
-          >
+          <h2 tabIndex={-1} className="font-display text-h1 font-semibold" ref={focusReviewHeading}>
             {reviewTitle(records, items.length)}
           </h2>
           <p className="text-text-2">
-            Hand it in to see how each skill went. Until then you can change any answer: the last one you save
-            is the one that counts.
-            {records.some((r) => r.skipped) ? " A skipped item scores nothing." : ""}
+            {p.attempt.practice
+              ? "Hand it in to check how each skill went. Practice runs do not change your passed checkpoint or progress."
+              : "Hand it in to see how each skill went. You can still change any answer. Only your last save counts."}
+            {hasUnansweredCounted ? " A counted item scores zero if you skip it or leave it unanswered." : ""}
+            {hasUnansweredPractice ? " Unanswered practice items are left out." : ""}
           </p>
           {quietNote(setAside) && (
             <p className="text-sm text-text-3" data-testid="quiet-set-aside">
@@ -882,7 +1197,7 @@ function Runner(p: {
             >
               Hand it in
             </Button>
-            {local.softPassOffered && (
+            {offerSoftPass && (
               <Button
                 size="lg"
                 disabled={submitting}
@@ -893,9 +1208,10 @@ function Runner(p: {
               </Button>
             )}
           </div>
-          {local.softPassOffered && (
+          {offerSoftPass && (
             <p className="text-sm text-text-3">
-              "Continue anyway" opens the next lessons now; any skill under 70% comes back in your warm-ups.
+              Choose “Hand it in” to practise and try again later. “Continue anyway” completes this checkpoint
+              now and keeps your scores.
             </p>
           )}
           <ol
@@ -904,21 +1220,38 @@ function Runner(p: {
           >
             {items.map((it, i) => {
               const state = itemState(rec.get(it.idx));
+              const isPractice = roleByIdx.get(it.idx) === "level-setting";
+              const stateLabel =
+                state === "answered"
+                  ? "answered"
+                  : state === "skipped"
+                    ? isPractice
+                      ? "skipped · left out if unanswered"
+                      : "skipped · scores 0 if unanswered"
+                    : isPractice
+                      ? "not answered · left out if unanswered"
+                      : "not answered · scores 0 if unanswered";
               return (
                 <li
                   key={it.idx}
                   className="flex flex-wrap items-center justify-between gap-2 px-3 py-2"
                   data-testid="review-item"
                   data-state={state}
+                  data-role={isPractice ? "level-setting" : "gating"}
                 >
-                  <span className="min-w-0">
-                    <span className="mr-2 inline-block w-6 text-right text-text-3 tabular-nums">
-                      {i + 1}.
+                  <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <span>
+                      <span className="mr-2 inline-block w-6 text-right text-text-3 tabular-nums">
+                        {i + 1}.
+                      </span>
+                      {it.step.title}
                     </span>
-                    {it.step.title}
-                    <span className="ml-2 text-sm text-text-2">
-                      {state === "answered" ? "answered" : state === "skipped" ? "skipped" : "not answered"}
-                    </span>
+                    {isPractice && (
+                      <Chip tone="neutral" className="h-5 px-1.5 text-xs" data-testid="review-practice-chip">
+                        Practice
+                      </Chip>
+                    )}
+                    <span className="text-sm text-text-2">{stateLabel}</span>
                   </span>
                   <Button
                     size="sm"
@@ -943,13 +1276,17 @@ function Runner(p: {
   }
 
   const done = rec.get(item.idx);
-  // A saved answer is on screen (no verdict, contracts §7.6) until "Try again" re-opens the item.
-  const saved = done !== undefined && !done.skipped && !reopened.has(item.idx);
+  const allAnswered = items.length > 0 && items.every((it) => rec.has(it.idx));
+  // The Make always opens in its editor. Let the learner save a revision or return to
+  // review with the previous save, including after revisiting an earlier answer.
+  const hasMake = item.kind === "make" && done !== undefined && !done.skipped;
+  const saved = !hasMake && done !== undefined && !done.skipped && !reopened.has(item.idx);
   const ex = item.exercise;
   const codeItem = partsOf(ex).some((x) => isCodeInput(x));
   devItem.current = item;
   const grade = async (response: AttemptResponse, override?: Exercise): Promise<GradeResult | null> => {
     setChecking(true);
+    setCodeError(null);
     try {
       if (item.sung && item.trial) {
         if (!("sung" in response)) return null;
@@ -959,13 +1296,33 @@ function Runner(p: {
       if (item.kind === "family" && item.trial) {
         const fam = registry.family(item.trial.family);
         const at = typeof item.trial.params.responseAt === "number" ? item.trial.params.responseAt : 0;
-        const tr = gradeTrial(
-          fam,
+        const answer = familyResponse(
+          response,
+          Date.now() - started.current,
+          1,
+          at,
+          item.trial.expected,
           item.trial,
-          familyResponse(response, Date.now() - started.current, 1, at, item.trial.expected, item.trial),
-          p.profile,
         );
-        return asResult(ex.id, tr.credit, tr.diagnostics);
+        let notes: MineNote[] | undefined;
+        if ("code" in response) {
+          setCodeError(null);
+          const current = visit.current;
+          const take = await readCodeAnswer(item.trial, response.code, analyzeCode, gradedLint(env));
+          if (current !== visit.current || handedIn.current) return null;
+          if (!take.ok) {
+            setCodeError({ idx: item.idx, detail: take.detail });
+            return null;
+          }
+          answer.performed = take.performed;
+          notes = take.notes;
+        }
+        const tr = gradeTrial(fam, item.trial, answer, p.profile);
+        const result = asResult(ex.id, tr.credit, tr.diagnostics);
+        if (notes) forReview.current.set(result, { played: notes });
+        const timing = tapReview(item.trial, tr);
+        if (timing) forReview.current.set(result, { tapReview: timing });
+        return result;
       }
       return await gradeStep(browserGrader, env, override ?? ex, response, {
         params: {},
@@ -974,7 +1331,10 @@ function Runner(p: {
         extraReplays: 0,
         trial: item.trial,
       });
-    } catch {
+    } catch (e) {
+      const detail =
+        e instanceof Error && e.message.trim() ? e.message.trim() : "Could not check that answer.";
+      setCodeError({ idx: item.idx, detail: `${detail} Try again.` });
       return null;
     } finally {
       setChecking(false);
@@ -987,7 +1347,7 @@ function Runner(p: {
     objective: "",
     key: env.key,
     meter: env.meter,
-    bpm: cpBpm,
+    bpm: env.bpm,
     introduces: [],
     practises: [],
     terms: [],
@@ -998,6 +1358,9 @@ function Runner(p: {
 
   const host: StepHost = {
     mode: "checkpoint",
+    ...(item.byEar && (!done || done.skipped) && !heard.has(item.idx)
+      ? { onEarStart: () => setHeard((old) => new Set(old).add(item.idx)) }
+      : {}),
     lesson: lessonLike,
     step: item.step,
     exercise: ex,
@@ -1012,6 +1375,7 @@ function Runner(p: {
     checking,
     review: false,
     locked: saved,
+    ...(done && !done.skipped ? { savedAnswer: done.response } : {}),
     retake: retakes[item.idx] ?? 0,
     env,
     voice: { quiet: p.quiet, labels: null },
@@ -1019,15 +1383,18 @@ function Runner(p: {
       lessonCtx: {
         key: env.key,
         meter: env.meter,
-        defaultBpm: cpBpm,
+        defaultBpm: env.bpm,
         loopBars:
           item.kind === "make" && ex.kind === "code-make"
             ? ex.bars[1]
             : "reference" in ex && ex.reference && "bars" in ex.reference
               ? (ex.reference.bars as number)
-              : 2,
+              : typeof item.trial?.params.answerBars === "number"
+                ? item.trial.params.answerBars
+                : 2,
       },
       lint: gradedLint(env),
+      ...(!saved ? { editorHeader: checkpointEditorHeader } : {}),
       views: viewsOf(item.step),
       unit: p.cpId,
       // Wave 4: an item may open a Workbench panel (the chord band, the key panel), as a lesson step does.
@@ -1042,7 +1409,10 @@ function Runner(p: {
     trial: item.trial,
     trials: [item.trial],
     code: code[item.idx] ?? null,
-    setCode: (c) => setCode((m) => ({ ...m, [item.idx]: c })),
+    setCode: (c) => {
+      setCodeError(null);
+      setDrafts((m) => ({ ...m, [item.idx]: c }));
+    },
     grade,
     gradeQuiet: async (r, over) => grade(r, over),
     preview: () => {},
@@ -1051,8 +1421,10 @@ function Runner(p: {
     },
     markDone: () => {},
     save: (src, title) => {
+      if (checking || handedIn.current) return;
       void (async () => {
         setChecking(true);
+        setCodeError(null);
         try {
           const result = await gradeStep(
             browserGrader,
@@ -1061,6 +1433,13 @@ function Runner(p: {
             { code: src },
             { params: {}, attemptNo: 1, rung: 0, extraReplays: 0 },
           );
+          const analysis = await analysisForSave(src, {
+            meter: env.meter,
+            key: env.key,
+            bars: ex.kind === "code-make" ? ex.bars[1] : 16,
+            minimumBars: ex.kind === "code-make" ? ex.bars[0] : 1,
+            ...(ex.pickup ? { pickup: ex.pickup } : {}),
+          });
           const saved = await callApi("sketches.create", {
             body: {
               title: title.slice(0, 120) || p.title,
@@ -1068,10 +1447,10 @@ function Runner(p: {
               originId: p.cpId,
               sessionId: currentSessionId(),
               code: src,
-              bpm: cpBpm,
+              bpm: analysis?.bpm ?? cpBpm,
               meter: env.meter,
               key: env.key,
-              analysis: null,
+              analysis,
               note: null,
               tutorAssisted: false,
               // The Band's parts the Make leaves out stay muted in the sketch (Studio plays what was heard).
@@ -1088,6 +1467,7 @@ function Runner(p: {
           });
           // The session hears of the Make after the hand-in (the result screen's Continue), not now: the
           // checkpoint is not over until its items are handed in.
+          void qc.invalidateQueries({ queryKey: ["api", "sketches.list"] });
           setMakeSketch(saved.sketch.id);
           record({
             idx: item.idx,
@@ -1097,6 +1477,8 @@ function Runner(p: {
             result,
           });
           next();
+        } catch {
+          setCodeError({ idx: item.idx, detail: "Your code is still here. Try Save sketch again." });
         } finally {
           setChecking(false);
         }
@@ -1115,6 +1497,11 @@ function Runner(p: {
         <span className="text-sm text-text-3" data-testid="checkpoint-progress">
           {progressLine(records, items.length)}
         </span>
+        {codeError?.idx === item.idx && !saved && (
+          <p role="status" className="text-sm text-text-2" data-testid="grade-error">
+            Answer not saved. {codeError.detail}
+          </p>
+        )}
         <CheckReasonSlot id={checkReasonId("checkpoint", item.step.id)}>
           <ResultRow
             testId="item-actions"
@@ -1123,13 +1510,19 @@ function Runner(p: {
             retryDisabled={checking}
             retryFocus={() => answerFocus(codeItem)}
             focusOnResult={saveNo > visit.current.saveNo}
-            onContinue={item.kind === "make" ? null : next}
+            onContinue={item.kind === "make" && !hasMake ? null : next}
             continueDisabled={!done || checking}
-            continueLabel="Next item"
-            continueKeys="Enter"
+            continueLabel={hasMake ? "Keep last save and review" : "Next item"}
+            {...(hasMake ? {} : { continueKeys: "Enter" })}
             continueTestId="next-item"
             continueNote="Save an answer, or skip this one, to go on."
-            line={saved ? retryLine({ surface: "checkpoint-item", counted: true }) : null}
+            line={
+              hasMake
+                ? "Your last save still counts. Save this version to replace your answer."
+                : saved
+                  ? retryLine({ surface: "checkpoint-item", counted: true })
+                  : null
+            }
             action={item.unavailable || saved ? null : actions}
           >
             {index > 0 ? (
@@ -1137,30 +1530,50 @@ function Runner(p: {
                 variant="ghost"
                 size="sm"
                 icon={<ArrowLeft aria-hidden className="size-4" />}
+                disabled={checking}
                 onClick={() => setIndex(index - 1)}
                 data-testid="previous-item"
               >
                 Back to item {index}
               </Button>
             ) : null}
-            {item.kind !== "make" && !saved ? (
+            {(visitedReview || allAnswered) && !hasMake ? (
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={() => {
-                  record({
-                    idx: item.idx,
-                    score: 0,
-                    skipped: true,
-                    response: { skipped: true },
-                    result: null,
-                  });
-                  next();
-                }}
-                data-testid="skip-item"
+                disabled={checking}
+                onClick={() => setIndex(items.length)}
+                data-testid="back-to-review"
               >
-                Skip this one
+                {visitedReview ? "Back to review" : "Review & hand in"}
               </Button>
+            ) : null}
+            {item.kind !== "make" && !saved ? (
+              done?.skipped ? (
+                <span className="text-sm text-text-3" data-testid="item-skipped">
+                  Skipped
+                </span>
+              ) : (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={checking}
+                  onClick={() => {
+                    stopAllAudio();
+                    record({
+                      idx: item.idx,
+                      score: 0,
+                      skipped: true,
+                      response: { skipped: true },
+                      result: null,
+                    });
+                    next();
+                  }}
+                  data-testid="skip-item"
+                >
+                  Skip this one
+                </Button>
+              )
             ) : null}
           </ResultRow>
         </CheckReasonSlot>
@@ -1219,34 +1632,61 @@ function Runner(p: {
         onHint={() => {}}
         onNewSeries={() => {}}
         onContinue={next}
-        onCode={(c: string) => setCode((m) => ({ ...m, [item.idx]: c }))}
+        onCode={(c: string) => setDrafts((m) => ({ ...m, [item.idx]: c }))}
       />
     </StepHostContext>
   );
 }
 
+// Only take focus on entry. Refreshing progress or opening the tutor must not take it back.
+function focusResultHeading(el: HTMLHeadingElement | null) {
+  el?.focus({ preventScroll: true });
+}
+
 function ResultScreen({
   outcome,
+  rows,
   content,
   onDebrief,
   inSession,
   onContinue,
+  onBackToCheckpoint,
   makeSaved,
 }: {
   outcome: CheckpointOutcome;
-  content: { skills: { nodes: { id: string; name: string }[] }; syllabus?: SyllabusDef | null } | null;
+  rows: ReviewRow[];
+  content: {
+    families: { id: string; title: string }[];
+    skills: { nodes: { id: string; name: string }[] };
+    syllabus?: SyllabusDef | null;
+  } | null;
   onDebrief(): void;
   /** Inside a session the primary action goes on to the Coda instead of back to Today. */
   inSession: boolean;
   onContinue(): void;
+  /** Practice run on a passed checkpoint: return to the checkpoint overview. */
+  onBackToCheckpoint?: (() => void) | undefined;
   /** Whether the hand-in carried the Make's sketch. */
   makeSaved: boolean;
 }) {
+  useEffect(() => {
+    scrollMainTop();
+  }, []);
+  const tutor = useTutorName();
+  const tutorReady = useTutorContext((s) => s.availability === "ready");
   const titles = lessonTitles(content?.syllabus ?? null);
   // Wave 7: a track checkpoint's result names the capstones it opens or holds back, and only them.
   const trackCp = trackCheckpointOf(outcome.cpId);
-  const copy = trackCp ? trackCheckpointResult(outcome, trackCp, titles) : resultCopy(outcome);
+  const copy = outcome.practice
+    ? {
+        title: outcome.passed ? "Practice run passed" : "Practice run complete",
+        body: "This was ungraded practice. Your passed checkpoint and progress stay the same.",
+      }
+    : trackCp
+      ? trackCheckpointResult(outcome, trackCp, titles)
+      : resultCopy(outcome);
   const name = (id: string) => content?.skills.nodes.find((n) => n.id === id)?.name ?? id;
+  const focus = nextStep(outcome, name);
   // Wave 6: a pass that met an advanced-track gate says so once (U13.CP: the Jazz and Rhythm tracks).
   const tracksCopy = tracksOpenedCopy(
     outcome.gatesOpened,
@@ -1261,17 +1701,11 @@ function ResultScreen({
         {...(trackCp ? { "data-track": trackCp.trackId } : {})}
       >
         <header>
-          <h1
-            tabIndex={-1}
-            className="font-display text-h1 font-semibold"
-            ref={(el) => el?.focus({ preventScroll: true })}
-          >
+          <h1 tabIndex={-1} className="font-display text-h1 font-semibold" ref={focusResultHeading}>
             {copy.title}
           </h1>
-          {/* The Make's line joins the body and the bar marks' caption joins the score line: as separate rows they
-              pushed the passed result's action below a 1280×800 screen when the tracks card shows. */}
           <p className="mt-1 max-w-[60ch] text-text-2">
-            {copy.body}{" "}
+            {focus ? `${focus} ${trackCp ? copy.body : "Studio and Practice stay open."}` : copy.body}{" "}
             <span data-testid="checkpoint-make-line">
               {makeSaved
                 ? "Your Make went in with your answers, saved as a sketch."
@@ -1279,21 +1713,63 @@ function ResultScreen({
             </span>
           </p>
           <p className="mt-2 text-sm text-text-3">
-            Score on the counted items: {pct(outcome.score)} (85% passes).
+            You scored {checkpointPercent(outcome.score)} on the counted items.
             {outcome.perSkill.some((s) => s.role === "gating") && (
               <span data-testid="skill-marks-legend">
                 {" "}
-                Bar marks: 70%, the least a skill needs; 85%, the pass line.
+                You need 70% in each counted skill and 85% overall.
               </span>
             )}
           </p>
         </header>
-        {/* Wave 6 checkpoints count up to ten skills: the rows close up so the result's action stays on a
-            1280×800 screen. */}
+        {/* Keep the next step visible and first in the tab order, even after a long checkpoint
+            or when the learner expands the review. */}
+        <div className="flex flex-wrap gap-2">
+          {onBackToCheckpoint ? (
+            <Button variant="primary" size="lg" onClick={onBackToCheckpoint} data-testid="checkpoint-done">
+              Back to checkpoint
+            </Button>
+          ) : inSession ? (
+            <Button variant="primary" size="lg" onClick={onContinue} data-testid="checkpoint-done">
+              On to the coda
+            </Button>
+          ) : (
+            <Link to="/" className={buttonClass("primary", "lg")} data-testid="checkpoint-done">
+              Back to Today
+            </Link>
+          )}
+          {tutorReady && (
+            <Button
+              size="lg"
+              onClick={onDebrief}
+              title="Edit the question and choose what to share"
+              data-testid="debrief"
+            >
+              Go over it with {tutor}
+            </Button>
+          )}
+        </div>
+        {/* A track checkpoint's headline already names what it opened (and what still waits). */}
+        {!trackCp && openedText(outcome.opened, titles) !== "" && (
+          <p className="text-sm text-text-2" data-testid="checkpoint-opened">
+            Open now: {openedText(outcome.opened, titles)}.
+          </p>
+        )}
+        {tracksCopy && (
+          <div data-testid="tracks-opened" data-authored={tracksCopy.authored ? "1" : "0"}>
+            <Callout tone="info" title={tracksCopy.title}>
+              {tracksCopy.body}
+            </Callout>
+          </div>
+        )}
+        {(focus || outcome.softPass) && <RecoveryPlan outcome={outcome} name={name} inSession={inSession} />}
+        <PracticePlacements placements={outcome.placements} content={content} />
+        <AnswerReview rows={rows} skillName={name} />
         <section
           aria-label="By skill"
           className={`flex flex-col ${outcome.perSkill.length > 6 ? "gap-2" : "gap-3"}`}
         >
+          <h2 className="text-sm font-semibold">By skill</h2>
           {outcome.perSkill.map((s) => {
             const line = skillLine(s);
             return (
@@ -1317,39 +1793,6 @@ function ResultScreen({
             );
           })}
         </section>
-        {outcome.repairQueue.length > 0 && (
-          <Callout tone="info" title="Your practice plan">
-            {outcome.repairQueue.map((r) => `${r.sets} short sets for ${name(r.skillId)}`).join("; ")}, in
-            your next warm-ups. Then retake it on another day.
-          </Callout>
-        )}
-        {/* A track checkpoint's headline already names what it opened (and what still waits). */}
-        {!trackCp && openedText(outcome.opened, titles) !== "" && (
-          <p className="text-sm text-text-2" data-testid="checkpoint-opened">
-            Open now: {openedText(outcome.opened, titles)}.
-          </p>
-        )}
-        {tracksCopy && (
-          <div data-testid="tracks-opened" data-authored={tracksCopy.authored ? "1" : "0"}>
-            <Callout tone="info" title={tracksCopy.title}>
-              {tracksCopy.body}
-            </Callout>
-          </div>
-        )}
-        <div className="flex flex-wrap gap-2">
-          {inSession ? (
-            <Button variant="primary" size="lg" onClick={onContinue} data-testid="checkpoint-done">
-              On to the coda
-            </Button>
-          ) : (
-            <Link to="/" className={buttonClass("primary", "lg")} data-testid="checkpoint-done">
-              Back to Today
-            </Link>
-          )}
-          <Button size="lg" onClick={onDebrief} data-testid="debrief">
-            Go over it with Claude
-          </Button>
-        </div>
       </div>
     </Page>
   );
@@ -1358,15 +1801,20 @@ function ResultScreen({
 /**
  * A digit or Enter pressed on the item outside its answer widget reaches the widget (one per item), as if pressed
  * there. A digit also moves focus into the widget, so the next Enter saves rather than pressing the button that
- * had focus (Play, which would spend a limited play; a play started from Play already moves it). A text field takes
+ * had focus (Play would start another replay). A text field takes
  * the digit itself: it gets the focus before the key's character lands. Enter on a button or link keeps its own meaning.
  */
 function forwardItemKey(e: KeyboardEvent): void {
   if (e.defaultPrevented || e.isComposing || e.repeat || e.altKey || e.metaKey || e.ctrlKey) return;
+  if (document.querySelector("dialog[open]")) return;
   const digit = /^(?:Digit|Numpad)\d$/.test(e.code) || /^\d$/.test(e.key);
   if (!digit && e.key !== "Enter") return;
   const target = e.target instanceof HTMLElement ? e.target : null;
-  if (target?.closest("[data-answer], input, textarea, select, [contenteditable='true'], [role='dialog']"))
+  if (
+    target?.closest(
+      "[data-answer], input, textarea, select, [contenteditable='true'], [role='dialog'], dialog[open]",
+    )
+  )
     return;
   if (!digit && target?.closest("button, a[href], summary, [role='button'], [role='tab'], [role='menuitem']"))
     return;

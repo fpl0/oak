@@ -137,7 +137,7 @@ export const ROWS: readonly Row[] = [
   }),
   row("mMaj7", "m^7", "m(maj7)", "–∆", "m(maj7)", "chord.alt", ["1", "b3", "5", "7"], IREAL_ONLY, {
     forbidden: ["-^7"],
-    accept: ["mM7", "mmaj7", "-maj7", "minmaj7", "mMaj7", "-^", "m^", "-M7", "mM"],
+    accept: ["mM7", "mmaj7", "-maj7", "minmaj7", "minMaj7", "mMaj7", "-^", "m^", "-M7", "mM"],
     tensions: MIN_T,
   }),
   row(
@@ -148,7 +148,7 @@ export const ROWS: readonly Row[] = [
     "6",
     "chord.sixth-sus",
     ["1", "3", "5", "6"],
-    d("ok", "ok", "missing", "missing", "ok", "missing"),
+    d("ok", "ok", "missing", "ok", "ok", "missing"),
     {
       accept: ["maj6", "M6"],
       tensions: [2, 6],
@@ -169,7 +169,7 @@ export const ROWS: readonly Row[] = [
     "6/9",
     "chord.sixth-sus",
     ["1", "3", "5", "6", "9"],
-    d("ok", "ok", "missing", "wrong", "ok", "wrong"),
+    d("ok", "ok", "missing", "ok", "ok", "wrong"),
     {
       accept: ["6/9", "6add9"],
       tensions: [6],

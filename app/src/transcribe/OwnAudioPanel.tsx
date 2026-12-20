@@ -4,53 +4,197 @@
 // pass or a fail.
 import type { TranscriptionDetail } from "@oak/api";
 import { OakApiError } from "@oak/api";
-import type { KeySpec, MeterId, SwingSpec } from "@oak/content-kit";
+import { type KeySpec, METER_IDS, type MeterId, SCALE_MODES, type SwingSpec } from "@oak/content-kit";
 import { clsx } from "clsx";
 import { Bookmark, ChevronsLeft, ChevronsRight, Hand, Trash2 } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useState } from "react";
+import { countedMeter } from "../lib/meter.ts";
 import { useTranscriptionPatch, useTranscriptionSettings } from "../lib/queries.ts";
 import { Button } from "../ui/kit/Button.tsx";
 import { Card, Kbd } from "../ui/kit/basics.tsx";
 import { SegmentedControl } from "../ui/kit/Controls.tsx";
 import { toast } from "../ui/kit/Toast.tsx";
+import { deferredSave } from "./deferred-save.ts";
 import { type FormMap, formLettersOf, formSummary, sectionsOf, setLabel } from "./form-map.ts";
+import { GroupingSelect } from "./GroupingSelect.tsx";
 import {
   type BarGrid,
+  BPM_MAX,
+  BPM_MIN,
   beatSecOfGrid,
-  bpmFromTaps,
-  downbeatFromTaps,
   formatTime,
   type GridFeel,
+  gridOf,
   groupingText,
   isCompound,
   isOddEighths,
   type Loop,
+  loopLabel,
   nudgeDownbeat,
   scaleTempo,
   tapProgress,
 } from "./grid.ts";
 import { CHECK_LEVELS, checklistProgress, checklistRows, selfScoreOf } from "./import.ts";
+import { canonicalTonic, selectableTonics, tonicPitchClass, tonicsForMode } from "./pitch.ts";
+import { type DownbeatCheck, openingPhrase, sameLoop, tappedGrid, tempoAtMark } from "./recording.ts";
+import { countLabel, tapCue } from "./recording-count.ts";
 import type { Section } from "./SourceView.tsx";
+import type { TransportState } from "./transport.ts";
 
-const METER_CHOICES: MeterId[] = ["4/4", "3/4", "6/8", "12/8", "2/4", "5/4", "7/8", "9/8i"];
-/** Tonics as Oak spells keys (sharps up the circle, flats down it). */
-const TONICS = ["C", "G", "D", "A", "E", "B", "F#", "Db", "Ab", "Eb", "Bb", "F"] as const;
-const MODES = ["major", "minor"] as const;
 const show = (t: string) => t.replace("#", "♯").replace(/(?<=[A-G])b/, "♭");
 
-/**
- * The bar grid of the learner's recording (ux §9 "BeatGrid"). A first run is two steps: tap along (eight taps on
- * the beat, from a bar's first beat, set the tempo and bar 1), then check bar 1 and move it by a beat if the taps
- * started on another beat (Shift+←/→), or halve or double the tempo. Then the meter, the key and the feel: a
- * recording that swings shows its off-beat eighths at the swung place on the grid (W).
- */
+/** Listening and correction stay beside the waveform, where the learner places both marks. */
+export function RecordingCues({
+  project,
+  grid,
+  state,
+  busy,
+  check,
+  checking,
+  onMark,
+  onTempo,
+  onListen,
+  onPause,
+  onSeek,
+  onStop,
+  onRate,
+}: {
+  project: TranscriptionDetail;
+  grid: BarGrid | null;
+  state: TransportState;
+  busy: boolean;
+  check: DownbeatCheck | null;
+  checking: { restore: Loop | null } | null;
+  onMark(): void;
+  onTempo(bpm: number): void;
+  onListen(loop: Loop, checking: boolean): void;
+  onPause(): void;
+  onSeek(timeS: number): void;
+  onStop(restore: Loop | null): void;
+  onRate(rate: number): void;
+}) {
+  const phrase = grid && openingPhrase(grid, state.durationS);
+  const fit =
+    checking && !state.playing && grid && check ? tempoAtMark(grid, project.meter, check, state.time) : null;
+  const maxMs = grid ? Math.floor(grid.barSec * 50 - 1) * 10 : 0;
+  const offset = fit?.offsetMs ?? 0;
+  const delta = offset === 0 ? "On the line" : `${Math.abs(offset)} ms ${offset < 0 ? "early" : "late"}`;
+  const finish = (bpm?: number) => {
+    const previous = checking?.restore ?? null;
+    const next = bpm ? gridOf(bpm, project.meter, project.downbeatS) : null;
+    onStop(next && sameLoop(previous, phrase) ? openingPhrase(next, state.durationS) : previous);
+    if (bpm) onTempo(bpm);
+  };
+  return (
+    <div
+      className="flex flex-wrap items-center gap-2 border-t border-border pt-2 text-sm"
+      data-testid="recording-cues"
+    >
+      {checking && check ? (
+        <>
+          <p className="min-w-[14rem] flex-1 text-text-2">
+            Count into bar {check.bar} at {formatTime(check.expectedS)}. Pause and mark its first beat on the
+            waveform or with the slider. Start from the predicted beat. Moving it sets one tempo for the whole
+            recording and keeps bar 1 fixed.
+          </p>
+          {!state.playing ? (
+            <label className="flex items-center gap-2">
+              <input
+                type="range"
+                min={-maxMs}
+                max={maxMs}
+                step={10}
+                value={Math.round(offset / 10) * 10}
+                aria-label={`Bar ${check.bar} downbeat offset`}
+                aria-valuetext={fit ? delta : "Choose the downbeat"}
+                className="w-28 accent-accent"
+                onChange={(e) => onSeek(check.expectedS + e.target.valueAsNumber / 1000)}
+              />
+              <span className="min-w-[6rem] tabular-nums" data-testid="drift-offset">
+                {fit ? delta : "Set offset"}
+              </span>
+            </label>
+          ) : null}
+          <Button
+            size="sm"
+            disabled={
+              busy || (!state.playing && (!fit || fit.bpm === Math.round((project.bpm ?? 0) * 10) / 10))
+            }
+            onClick={() => {
+              if (state.playing) {
+                onPause();
+                onSeek(check.expectedS);
+              } else if (fit) finish(fit.bpm);
+            }}
+            data-testid="fit-tempo"
+          >
+            {fit ? `Use ${fit.bpm} BPM` : state.playing ? "Pause to adjust" : `Mark bar ${check.bar}`}
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => finish()}>
+            Keep tempo
+          </Button>
+        </>
+      ) : (
+        <>
+          <Button size="sm" disabled={busy || state.time >= state.durationS} onClick={onMark}>
+            Bar 1 starts here
+          </Button>
+          {check ? (
+            <Button
+              size="sm"
+              disabled={busy}
+              data-testid="check-drift"
+              onClick={() => onListen(check.loop, true)}
+            >
+              Check bar {check.bar}
+            </Button>
+          ) : null}
+          {phrase ? (
+            <Button
+              size="sm"
+              variant="primary"
+              data-testid="loop-opening"
+              disabled={busy}
+              onClick={() => onListen(phrase, false)}
+            >
+              Loop {loopLabel(phrase, grid)}
+            </Button>
+          ) : null}
+          <p className="min-w-[14rem] flex-1 text-text-2">
+            {project.downbeatS === null
+              ? "Listen past any pickup. Pause and click the waveform on the first beat of the first full bar."
+              : !grid
+                ? "Bar 1 is marked. Play and tap T on eight steady beats, or enter the tempo below."
+                : !phrase
+                  ? "There’s less than a bar left. Check the first beat or drag across a shorter phrase."
+                  : state.loop
+                    ? "Follow one part. Compare with Both at full speed. Unsure about a note or its timing? Try another reading below."
+                    : check
+                      ? "Check that a later bar still lands on the beat. Then loop the opening and trace its shape."
+                      : "Loop the first bar. Trace the tune and find its last note."}
+          </p>
+        </>
+      )}
+      <Button
+        size="sm"
+        variant="ghost"
+        onClick={() => onRate(state.rate === 1 ? 0.75 : 1)}
+        data-testid="recording-speed"
+      >
+        {state.rate === 1 ? "Slow to 75%" : "Full speed"}
+      </Button>
+    </div>
+  );
+}
+
+/** The recording's grid. The first tap can supply bar 1 if it hasn't been marked on the waveform. */
 export function TempoCard({
   project,
   grid,
   taps,
   onClearTaps,
   onApply,
-  getTime,
+  durationS,
   onTap,
   playing,
   swing,
@@ -63,9 +207,14 @@ export function TempoCard({
   grid: BarGrid | null;
   taps: readonly number[];
   onClearTaps(): void;
-  onApply(p: { bpm?: number; downbeatS?: number; meter?: MeterId; key?: KeySpec | null }): void;
-  /** The playhead now (for "bar 1 starts here"). */
-  getTime(): number;
+  onApply(p: {
+    bpm?: number;
+    downbeatS?: number;
+    meter?: MeterId;
+    countGrouping?: number[] | null;
+    key?: KeySpec | null;
+  }): void;
+  durationS: number;
   /** One tap (also the key T); starts the recording when it is stopped. */
   onTap(): void;
   /**
@@ -83,11 +232,14 @@ export function TempoCard({
   feel?: GridFeel;
   onFeel?(feel: GridFeel): void;
 }) {
+  const counted = countedMeter(project.meter ?? "4/4", project.settings?.countGrouping);
   const compound = isCompound(project.meter);
   // An odd meter in eighths (7/8, 9/8i) is drawn by its groups; it is never swung here.
   const odd = isOddEighths(project.meter);
-  const bpm = bpmFromTaps(taps);
-  const down = downbeatFromTaps(taps);
+  const estimate = tappedGrid(taps, project.downbeatS);
+  const [typedBpm, setTypedBpm] = useState<string | null>(null);
+  const [tempoEdit] = useState(() => deferredSave(300));
+  useEffect(() => tempoEdit.flush, [tempoEdit]);
   const bpmId = useId();
   const firstRun = !grid || project.downbeatS === null;
   const prog = tapProgress(taps);
@@ -96,6 +248,7 @@ export function TempoCard({
     beat !== null && project.downbeatS !== null ? nudgeDownbeat(project.downbeatS, beat, -1) : null;
   const later =
     beat !== null && project.downbeatS !== null ? nudgeDownbeat(project.downbeatS, beat, 1) : null;
+  const keyTonics = selectableTonics(project.key?.mode ?? "major", project.key?.tonic);
   return (
     <Card
       className={clsx("flex flex-col gap-2.5 p-4", firstRun && "border-accent")}
@@ -113,21 +266,33 @@ export function TempoCard({
 
       <section aria-labelledby={`${bpmId}-tap`} className="flex flex-col gap-1.5" data-testid="tap-step">
         <h3 id={`${bpmId}-tap`} className="font-sans text-sm font-semibold text-text-2">
-          <span className="mr-1 text-text-3">1</span> Tap along
+          Tap along
         </h3>
-        {firstRun ? (
-          <p className="text-sm text-text-2">
-            {playing
-              ? "Tap on each beat, starting on a bar's first beat."
-              : "Press Tap to start the recording, then tap on each beat from a bar's first beat."}{" "}
-            Eight taps set the tempo and where bar 1 starts.
-            {compound
-              ? ` In ${project.meter} the beat is the dotted quarter: tap the slow pulse, ${project.meter === "12/8" ? "four" : project.meter === "9/8" ? "three" : "two"} to a bar.`
-              : ""}
-          </p>
-        ) : (
-          <p className="text-sm text-text-2">Tap again to reset the tempo and bar 1.</p>
-        )}
+        <p className="text-sm text-text-2">
+          {project.downbeatS === null
+            ? "Mark bar 1 on the waveform or let your first tap set it. Tap eight steady beats."
+            : "Tap eight beats anywhere in the recording to set the tempo. Bar 1 stays fixed."}{" "}
+          {tapCue(counted.id, counted.grouping)}
+        </p>
+        <SegmentedControl
+          label="Meter"
+          size="sm"
+          className="max-w-full flex-wrap"
+          value={project.meter ?? "4/4"}
+          options={METER_IDS.map((m) => ({
+            value: m,
+            label: countLabel(m, m === counted.id ? counted.grouping : undefined),
+          }))}
+          onChange={(meter) => {
+            onClearTaps();
+            onApply({ meter });
+          }}
+        />
+        <GroupingSelect
+          meter={counted}
+          busy={busy}
+          change={(m) => onApply({ countGrouping: m === countedMeter(m.id) ? null : [...m.grouping] })}
+        />
         <div className="flex flex-wrap items-center gap-2">
           <Button
             variant={firstRun ? "primary" : "secondary"}
@@ -148,10 +313,18 @@ export function TempoCard({
           <span className="text-sm text-text-2 tabular-nums" aria-live="polite" data-testid="taps">
             {taps.length === 0
               ? "No taps yet"
-              : `${prog.count} of ${prog.of}${bpm !== null ? ` · about ${Math.round(bpm)} BPM` : ""}${down !== null ? ` · bar 1 at ${formatTime(down)}` : ""}`}
+              : `${prog.count} of ${prog.of}${estimate ? ` · about ${estimate.bpm} BPM · bar 1 at ${formatTime(estimate.downbeatS)}` : ""}`}
           </span>
-          {bpm !== null && down !== null && taps.length < prog.of ? (
-            <Button size="sm" onClick={() => onApply({ bpm, downbeatS: down })} data-testid="use-taps">
+          {estimate && taps.length < prog.of ? (
+            <Button
+              size="sm"
+              disabled={busy}
+              onClick={() => {
+                onApply(estimate);
+                onClearTaps();
+              }}
+              data-testid="use-taps"
+            >
               Use this
             </Button>
           ) : null}
@@ -163,18 +336,14 @@ export function TempoCard({
         </div>
       </section>
 
-      <section
-        aria-labelledby={`${bpmId}-check`}
-        className={clsx("flex flex-col gap-1.5", !grid && "opacity-60")}
-        data-testid="check-step"
-      >
+      <section aria-labelledby={`${bpmId}-check`} className="flex flex-col gap-1.5" data-testid="check-step">
         <h3 id={`${bpmId}-check`} className="font-sans text-sm font-semibold text-text-2">
-          <span className="mr-1 text-text-3">2</span> Check bar 1
+          Check bar 1
         </h3>
         <p className="text-sm text-text-2">
           {grid
-            ? "Play from the start: bar 1's line should fall on the strong beat. If your taps began on another beat, move bar 1 by a beat."
-            : "Once the taps set the bars, check that bar 1 falls on the strong beat."}
+            ? "If every line misses by the same amount, move bar 1. If the gap grows, check the tempo against a later bar."
+            : "You can fine-tune the first beat here after marking it."}
         </p>
         <p className="text-sm">
           <span className="text-text-2">Bar 1 at </span>
@@ -186,7 +355,7 @@ export function TempoCard({
           <Button
             size="sm"
             icon={<ChevronsLeft aria-hidden className="size-4" />}
-            disabled={earlier === null}
+            disabled={busy || earlier === null}
             onClick={() => earlier !== null && onApply({ downbeatS: earlier })}
             aria-label="Move bar 1 a beat earlier (Shift+Left)"
             data-testid="beat-earlier"
@@ -196,7 +365,7 @@ export function TempoCard({
           <Button
             size="sm"
             icon={<ChevronsRight aria-hidden className="size-4" />}
-            disabled={later === null}
+            disabled={busy || later === null || later >= durationS}
             onClick={() => later !== null && onApply({ downbeatS: later })}
             aria-label="Move bar 1 a beat later (Shift+Right)"
             data-testid="beat-later"
@@ -206,7 +375,7 @@ export function TempoCard({
           <Button
             size="sm"
             variant="ghost"
-            disabled={project.downbeatS === null}
+            disabled={busy || project.downbeatS === null || project.downbeatS <= 0}
             aria-label="Move bar 1 earlier by 10 milliseconds"
             onClick={() => onApply({ downbeatS: Math.max(0, (project.downbeatS ?? 0) - 0.01) })}
           >
@@ -215,14 +384,11 @@ export function TempoCard({
           <Button
             size="sm"
             variant="ghost"
-            disabled={project.downbeatS === null}
+            disabled={busy || project.downbeatS === null || project.downbeatS + 0.01 >= durationS}
             aria-label="Move bar 1 later by 10 milliseconds"
             onClick={() => onApply({ downbeatS: (project.downbeatS ?? 0) + 0.01 })}
           >
             +10 ms
-          </Button>
-          <Button size="sm" variant="ghost" onClick={() => onApply({ downbeatS: Math.max(0, getTime()) })}>
-            Bar 1 starts here
           </Button>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
@@ -253,26 +419,46 @@ export function TempoCard({
       </section>
 
       <div className="flex flex-wrap items-center gap-2 border-t border-border pt-2.5">
-        <label className="flex items-center gap-1.5 text-sm" htmlFor={bpmId}>
-          <span className="text-text-2">Tempo</span>
-          <input
-            id={bpmId}
-            type="number"
-            min={30}
-            max={300}
-            step={0.5}
-            value={project.bpm ?? ""}
-            placeholder="BPM"
-            onChange={(e) => {
-              const n = Number(e.target.value);
-              if (e.target.value !== "" && n >= 30 && n <= 300) onApply({ bpm: n });
-            }}
-            className="h-8 w-20 rounded-control border border-border bg-surface px-2 tabular-nums text-text"
-            data-testid="bpm-input"
-          />
-          <span className="text-text-2">BPM</span>
-        </label>
-        <span className="flex items-center gap-1.5 text-sm">
+        <div className="flex min-w-0 flex-col gap-1">
+          <label className="flex items-center gap-1.5 text-sm" htmlFor={bpmId}>
+            <span className="text-text-2">Tempo</span>
+            <input
+              id={bpmId}
+              aria-describedby={`${bpmId}-unit`}
+              type="number"
+              min={BPM_MIN}
+              max={BPM_MAX}
+              step={0.1}
+              value={typedBpm ?? (project.bpm === null ? "" : Math.round(project.bpm * 10) / 10)}
+              placeholder="BPM"
+              onChange={(e) => {
+                setTypedBpm(e.target.value);
+                const bpm = e.target.valueAsNumber;
+                if (bpm >= BPM_MIN && bpm <= BPM_MAX)
+                  tempoEdit.schedule(() => onApply({ bpm: Math.round(bpm * 10) / 10 }));
+                else tempoEdit.cancel();
+              }}
+              onBlur={() => {
+                tempoEdit.flush();
+                setTypedBpm(null);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") e.currentTarget.blur();
+              }}
+              className="h-8 w-20 rounded-control border border-border bg-surface px-2 tabular-nums text-text"
+              data-testid="bpm-input"
+            />
+            <span className="text-text-2">BPM</span>
+          </label>
+          <p id={`${bpmId}-unit`} className="text-xs text-text-2">
+            {counted.tempoUnit === "dottedQuarter"
+              ? `Count ${counted.unitsPerBar} beats per bar. Each beat is 3 ticks (a dotted quarter).`
+              : counted.tempoUnit === "eighth"
+                ? `Count every tick. There are ${counted.unitsPerBar} eighth notes per bar.`
+                : `Count ${counted.unitsPerBar} beats per bar, one per quarter note.`}
+          </p>
+        </div>
+        <span className="flex max-w-full flex-wrap items-center gap-1.5 text-sm">
           <span className="text-text-2">Key</span>
           <select
             aria-label="Key: tonic"
@@ -286,7 +472,7 @@ export function TempoCard({
             data-testid="key-tonic"
           >
             <option value="">not set</option>
-            {TONICS.map((t) => (
+            {keyTonics.map((t) => (
               <option key={t} value={t}>
                 {show(t)}
               </option>
@@ -294,29 +480,29 @@ export function TempoCard({
           </select>
           <select
             aria-label="Key: mode"
-            value={project.key?.mode === "minor" ? "minor" : "major"}
+            value={project.key?.mode ?? ""}
             disabled={!project.key}
-            onChange={(e) =>
-              project.key &&
-              onApply({ key: { ...project.key, mode: e.target.value as (typeof MODES)[number] } })
-            }
-            className="h-8 rounded-control border border-border bg-surface px-1.5 text-text disabled:opacity-50"
+            onChange={(e) => {
+              if (!project.key) return;
+              const nextMode = e.target.value as KeySpec["mode"];
+              const prevList = tonicsForMode(project.key.mode);
+              const pc = tonicPitchClass(project.key.tonic);
+              const nextTonic =
+                pc !== null && prevList.includes(project.key.tonic)
+                  ? canonicalTonic(pc, nextMode)
+                  : project.key.tonic;
+              onApply({ key: { tonic: nextTonic, mode: nextMode } });
+            }}
+            className="h-8 min-w-0 flex-1 rounded-control border border-border bg-surface px-1.5 text-text disabled:opacity-50"
           >
-            {MODES.map((m) => (
+            {!project.key ? <option value="">mode</option> : null}
+            {SCALE_MODES.map((m) => (
               <option key={m} value={m}>
                 {m}
               </option>
             ))}
           </select>
         </span>
-        <SegmentedControl
-          label="Meter"
-          size="sm"
-          className="max-w-full flex-wrap"
-          value={(project.meter ?? "4/4") as MeterId}
-          options={METER_CHOICES.map((m) => ({ value: m, label: m }))}
-          onChange={(m) => onApply({ meter: m })}
-        />
         {/* The panel is a 20rem column: four feels wrap inside the control rather than run out of it. */}
         <span className="flex min-w-0 flex-wrap items-center gap-1.5" data-testid="swing-switch">
           {feel !== undefined && onFeel ? (
@@ -324,18 +510,18 @@ export function TempoCard({
               label="Feel (W swings 8ths, G swings 16ths)"
               size="sm"
               className="max-w-full flex-wrap"
-              value={compound ? "straight" : feel}
+              value={compound || odd ? "straight" : feel}
               options={[
                 { value: "straight" as GridFeel, label: compound ? "In three" : "Straight" },
                 {
                   value: "swing" as GridFeel,
                   label: "Swing 8ths",
-                  disabled: !swingMeter(project.meter) || odd,
+                  disabled: !swingMeter(project.meter),
                 },
                 {
                   value: "swing16" as GridFeel,
                   label: "Swing 16ths",
-                  disabled: !swingMeter(project.meter) || odd,
+                  disabled: !swingMeter(project.meter),
                 },
                 { value: "triplet" as GridFeel, label: "Triplets", disabled: compound || odd },
               ]}
@@ -363,7 +549,7 @@ export function TempoCard({
           {compound
             ? `BPM counts the dotted quarter; the grid marks each beat's three eighths. `
             : odd
-              ? `The grid marks the eighths in their groups (${groupingText(project.meter, null)}); BPM counts the eighth. `
+              ? `The grid marks the eighths in their groups (${groupingText(project.meter, counted.grouping)}); BPM counts the eighth. `
               : feel === "triplet"
                 ? "The grid marks three to each beat. "
                 : feel === "swing16"
@@ -371,7 +557,8 @@ export function TempoCard({
                   : swing
                     ? "The grid marks the swung off-beats at two thirds of each beat. "
                     : ""}
-          A/B plays your code with the recording from the start of the bar the playhead is in.
+          Compare Source and Mine on the same loop. Both lets you hear where your notes fall against the
+          recording.
         </p>
       ) : null}
     </Card>
@@ -379,7 +566,7 @@ export function TempoCard({
 }
 
 /** Swing is for simple meters only (contracts §6.10: never in compound meters). */
-export const swingMeter = (meter: string | null): boolean => meter === null || !/^(6|9|12)\/8$/.test(meter);
+export const swingMeter = (meter: string | null): boolean => !isCompound(meter) && !isOddEighths(meter);
 
 const SWING_KEY = (id: string) => `oak.transcribe.swing.${id}`;
 /** The feel of an own-audio project (kept in this browser until the server keeps it: apiNotes). */
@@ -523,23 +710,22 @@ export function SectionsCard({
 export function NotesCard({ project }: { project: TranscriptionDetail }) {
   const put = useTranscriptionSettings();
   const [text, setText] = useState(project.settings?.notes ?? "");
-  const [state, setState] = useState<"saved" | "saving" | "unsaved" | "unavailable">("saved");
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [state, setState] = useState<"saved" | "saving" | "unsaved" | "unavailable" | "failed">("saved");
+  const [edits] = useState(() => deferredSave(800));
   const id = useId();
-  useEffect(
-    () => () => {
-      if (timer.current) clearTimeout(timer.current);
-    },
-    [],
-  );
+  useEffect(() => edits.flush, [edits]);
   const save = (value: string) => {
     setState("saving");
     put.mutate(
       { params: { id: project.id }, body: { notes: value } },
       {
-        onSuccess: () => setState("saved"),
-        onError: (e) =>
-          setState(e instanceof OakApiError && e.code === "not_implemented" ? "unavailable" : "unsaved"),
+        onSuccess: () => {
+          if (!edits.pending) setState("saved");
+        },
+        onError: (e) => {
+          if (!edits.pending)
+            setState(e instanceof OakApiError && e.code === "not_implemented" ? "unavailable" : "failed");
+        },
       },
     );
   };
@@ -548,6 +734,9 @@ export function NotesCard({ project }: { project: TranscriptionDetail }) {
       <label htmlFor={id} className="text-h3">
         Notes
       </label>
+      <p className="text-sm text-text-2">
+        Where did you hear a difference? Note the bar, what you changed and what you heard at full speed.
+      </p>
       <textarea
         id={id}
         value={text}
@@ -557,10 +746,10 @@ export function NotesCard({ project }: { project: TranscriptionDetail }) {
           const v = e.target.value;
           setText(v);
           setState("unsaved");
-          if (timer.current) clearTimeout(timer.current);
-          timer.current = setTimeout(() => save(v), 800);
+          edits.schedule(() => save(v));
         }}
-        placeholder="What you hear: the form, where the chords change, a lyric that marks the chorus…"
+        onBlur={edits.flush}
+        placeholder="I heard the bass just before bar 2. I moved it to the last eighth of bar 1…"
         className="w-full resize-y rounded-control border border-border bg-surface p-2 text-sm text-text"
         data-testid="notes"
       />
@@ -571,8 +760,15 @@ export function NotesCard({ project }: { project: TranscriptionDetail }) {
             ? "Not saved yet"
             : state === "unavailable"
               ? "Notes can't be kept on this server yet."
-              : "Your own notes. Claude sees them only if you paste them into the tutor."}
+              : state === "failed"
+                ? "Your notes couldn’t be saved."
+                : "Your notes stay private unless you paste them into the tutor."}
       </p>
+      {state === "failed" ? (
+        <Button size="sm" onClick={() => save(text)}>
+          Retry saving notes
+        </Button>
+      ) : null}
     </Card>
   );
 }
@@ -580,12 +776,16 @@ export function NotesCard({ project }: { project: TranscriptionDetail }) {
 export function ChecklistCard({
   project,
   withForm = false,
+  saveBeforeDone,
+  saving,
 }: {
   project: TranscriptionDetail;
+  saveBeforeDone: (() => Promise<boolean>) | null;
+  saving: boolean;
   /** The recording's sections are mapped (a full arrangement): the checklist asks about the form too. */
   withForm?: boolean;
 }) {
-  const patch = useTranscriptionPatch();
+  const patch = useTranscriptionPatch(project.id);
   const [list, setList] = useState<Record<string, number>>(project.checklist);
   const rows = checklistRows(withForm || typeof list.form === "number");
   const prog = checklistProgress(list, rows);
@@ -594,7 +794,12 @@ export function ChecklistCard({
     setList(next);
     patch.mutate(
       { params: { id: project.id }, body: { checklist: next, selfScore: selfScoreOf(next, rows) } },
-      { onError: (e) => toast.error("Couldn't save the checklist", e.message) },
+      {
+        onError: (e) => {
+          setList(list);
+          toast.error("Couldn't save the checklist", e.message);
+        },
+      },
     );
   };
   return (
@@ -606,7 +811,7 @@ export function ChecklistCard({
         </span>
       </div>
       <p className="text-sm text-text-2">
-        Your own audio has no answer key: compare with A/B and judge each part yourself.
+        Play the same phrase on Source and Mine. Try Both at full speed. Judge only the parts you compared.
       </p>
       <ul className="flex flex-col gap-2.5">
         {rows.map((row) => {
@@ -623,6 +828,7 @@ export function ChecklistCard({
                     key={c.value}
                     type="button"
                     aria-pressed={v === c.value}
+                    disabled={patch.isPending}
                     onClick={() => set(row.id, c.value)}
                     className="h-7 rounded-control border border-border px-2.5 text-sm text-text-2 hover:bg-surface-2 aria-pressed:border-accent aria-pressed:bg-lane-in aria-pressed:font-medium aria-pressed:text-text"
                     data-testid={`check-${row.id}-${c.value}`}
@@ -639,15 +845,24 @@ export function ChecklistCard({
         <Button
           size="sm"
           variant={project.status === "done" ? "ghost" : "secondary"}
-          onClick={() =>
-            patch.mutate({
-              params: { id: project.id },
-              body: { status: project.status === "done" ? "in_progress" : "done" },
-            })
-          }
+          disabled={saving || patch.isPending}
+          onClick={async () => {
+            if (project.status !== "done" && saveBeforeDone && !(await saveBeforeDone())) return;
+            patch.mutate(
+              {
+                params: { id: project.id },
+                body: { status: project.status === "done" ? "in_progress" : "done" },
+              },
+              { onError: (e) => toast.error("Couldn't save the project status", e.message) },
+            );
+          }}
           data-testid="mark-done"
         >
-          {project.status === "done" ? "Mark as in progress" : "Mark as done"}
+          {project.status === "done"
+            ? "Mark as in progress"
+            : saveBeforeDone
+              ? "Save version and mark done"
+              : "Mark as done"}
         </Button>
       </div>
     </Card>

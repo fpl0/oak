@@ -96,7 +96,15 @@ function blueFive(p: SpelledPitch, key: KeySpec): { degree: string; syllable: st
   return { degree: "♭5", syllable: syllableOf("b5") };
 }
 
-export function labelSpelled(p: SpelledPitch, key: KeySpec): { degree: string; syllable: string } {
+export function labelSpelled(
+  p: SpelledPitch,
+  key: KeySpec,
+  blues = false,
+): { degree: string; syllable: string } {
+  if (blues) {
+    const b5 = blueFive(p, key);
+    if (b5) return b5;
+  }
   const tries: { direction?: 1 | -1 }[] = [{}, { direction: 1 }, { direction: -1 }];
   for (const t of tries) {
     const l = labelPitch(p.midi, key, t);
@@ -147,7 +155,7 @@ export function spelledLabel(
 ): { key: KeySpec; degree: string; syllable: string } | null {
   const key = signatureAt(score, staff, onset);
   if (!key) return null;
-  const l = score.blues ? (blueFive(p, key) ?? labelSpelled(p, key)) : labelSpelled(p, key);
+  const l = labelSpelled(p, key, !!score.blues);
   return { key, degree: l.degree, syllable: l.syllable };
 }
 
@@ -172,9 +180,7 @@ export function noteAnnotations(
     // unless a key is given.
     const k = key === score.key ? signatureAt(score, staff, it.onset) : key;
     if (k && (which.degree || which.solfege)) {
-      const labels = it.pitches.map((p) =>
-        score.blues ? (blueFive(p, k) ?? labelSpelled(p, k)) : labelSpelled(p, k),
-      );
+      const labels = it.pitches.map((p) => labelSpelled(p, k, !!score.blues));
       if (which.degree) a.degree = labels.map((l) => l.degree).join(SEP);
       if (which.solfege) a.solfege = labels.map((l) => l.syllable).join(SEP);
     }

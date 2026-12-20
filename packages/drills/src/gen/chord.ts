@@ -2,7 +2,7 @@
 // Oak's voicer (code V), never by Strudel's `voicing()`.
 import type { ChordQuality } from "@oak/content-kit";
 import { buildPiece } from "../build.ts";
-import { CHORD_TONES, chordDisplay, mod, parsePc, spellChord } from "../kernel.ts";
+import { CHORD_TONES, chordDisplay, mod, parsePc, spellChord, spellMidi } from "../kernel.ts";
 import {
   lowIntervalOk,
   spellVoiced,
@@ -36,6 +36,14 @@ function randomVoiced(
   const kinds = list<VoicingKind>(ctx.level, "voicings", ["close"]);
   const members = CHORD_TONES[quality].semis.length;
   const randomInv = ctx.level.inversions === true;
+  // With the root supplied separately, omit it wherever the inversion puts it.
+  const omitRoot = (v: Voiced): Voiced => {
+    if (!opts.rootless) return v;
+    const midis = v.midis.filter((m) => mod(m, 12) !== v.rootPc);
+    const bassPc = midis[0] !== undefined ? mod(midis[0], 12) : -1;
+    const inv = CHORD_TONES[v.quality].semis.findIndex((s) => mod(v.rootPc + s, 12) === bassPc);
+    return { ...v, midis, inversion: inv >= 0 ? inv : v.inversion || 1 };
+  };
   for (let attempt = 0; attempt < 20; attempt++) {
     const rootPc = ctx.rng.int(0, 11);
     const inversion = opts.inversion ?? (randomInv ? ctx.rng.int(0, Math.min(3, members - 1)) : 0);
@@ -50,11 +58,10 @@ function randomVoiced(
       bass: [bass, bass],
       ...(opts.rootless ? { rootless: true } : {}),
     });
-    const midis = opts.rootless ? v.midis.filter((_m, i) => i > 0 || inversion !== 0) : v.midis;
-    const out = { ...v, midis };
+    const out = omitRoot(v);
     if (lowIntervalOk(out.midis) && Math.max(...out.midis) <= 84) return out;
   }
-  return voiceChord(0, quality, { inversion: opts.inversion ?? 0, bass: [48, 59] });
+  return omitRoot(voiceChord(0, quality, { inversion: opts.inversion ?? 0, bass: [48, 59] }));
 }
 
 /** Root names a pitch class can take, the usual one first (it wins a tie): D♭ before C♯, F♯ before G♭. */
@@ -99,13 +106,18 @@ export function readableRoot(rootPc: number, quality: ChordQuality): string {
   return best;
 }
 
-function chordPiece(ctx: Parameters<Generator["generate"]>[0], v: Voiced) {
+function chordPiece(ctx: Parameters<Generator["generate"]>[0], v: Voiced, rootCue = false) {
   // Spelled as a musician would write the chord: its root chosen so the chord reads with fewest accidentals.
-  const names = spellVoiced(v, { tonic: readableRoot(v.rootPc, v.quality), mode: "major" });
+  const key = { tonic: readableRoot(v.rootPc, v.quality), mode: "major" } as const;
+  const names = spellVoiced(v, key);
   const arpeggiate = ctx.level.arpeggiate === true && ctx.rng.next() < 0.5;
-  const pat = arpeggiate
-    ? seq([...names.map((n) => atom(n)), chordOf(names)], [...names.map(() => 1), names.length])
-    : seq([chordOf(names)]);
+  const lowest = v.midis[0] ?? 48;
+  const cueMidi = lowest - mod(lowest - v.rootPc, 12);
+  const pat = rootCue
+    ? seq([atom(spellMidi(cueMidi, key).code), chordOf(names)])
+    : arpeggiate
+      ? seq([...names.map((n) => atom(n)), chordOf(names)], [...names.map(() => 1), names.length])
+      : seq([chordOf(names)]);
   return buildPiece({
     bpm: pickTempo(ctx),
     meter: "2/4",
@@ -121,9 +133,18 @@ export const qualityId: Generator = {
     const rootless =
       ctx.level.rootless === true && CHORD_TONES[quality].semis.length >= 4 && ctx.rng.next() < 0.5;
     const v = randomVoiced(ctx, quality, rootless ? { rootless: true } : {});
-    const piece = chordPiece(ctx, v);
+    // C6 and Am7 share four pitches. Once both are options, give every
+    // quality the same root cue, including in passive listening and replays.
+    const rootCue = ctx.level.categories.includes("6") || ctx.level.categories.includes("m6");
+    const piece = chordPiece(ctx, v, rootCue);
     return trialOf(piece, { qualities: [quality] }, cueOf(ctx), {
       mode: "choice",
+      ...(rootCue
+        ? {
+            referenceRoot: readableRoot(v.rootPc, quality),
+            prompt: "Hear the root alone, then the chord. What quality do you hear against that root?",
+          }
+        : {}),
       rootPc: v.rootPc,
       inversion: v.inversion,
       rootless,
@@ -202,10 +223,13 @@ const ALL_ROOTS = ["C", "C#", "Db", "D", "Eb", "E", "F", "F#", "Gb", "G", "Ab", 
 const SPELL_QUALITIES: Readonly<Record<string, ChordQuality[]>> = {
   "triad-naturals": ["maj", "min"],
   triads: ["maj", "min", "dim", "aug"],
-  // U12.L01: the major and minor seventh, beside the dominant seventh of U11.L04. U12.L03: the two with a
-  // diminished 5th.
+  "slash-triads": ["maj", "min"],
+  // U11.L04: the dominant seventh; U12.L01 adds the major and minor seventh; U12.L03 adds the two with a
+  // diminished 5th; J1.L02 adds sus and sixth/add9 chords.
+  dom7: ["7"],
   sevenths: ["maj7", "m7", "7"],
   "sevenths-dim": ["m7b5", "dim7"],
+  "sus-add": ["sus4", "sus2", "add9", "6", "m6", "7sus4"],
   extended: ["9", "maj9", "m9", "13", "7b9", "7#9", "7#11", "m11"],
 };
 export const spell: Generator = {
@@ -214,20 +238,29 @@ export const spell: Generator = {
     const qualities = SPELL_QUALITIES[ctx.category] ?? ["maj"];
     const quality = ctx.rng.pick(qualities);
     for (;;) {
-      const root = ctx.rng.pick(
+      const rawRoot = ctx.rng.pick(
         ctx.category === "triad-naturals" ? [...(NATURAL_TRIADS[quality] ?? ["C"])] : ALL_ROOTS,
       );
+      const root = ctx.category === "triad-naturals" ? rawRoot : readableRoot(parsePc(rawRoot).pc, quality);
       const notes = spellChord(root, quality);
-      // Triple accidentals never; double accidentals only from the 7th level on.
+      // Triple accidentals never; double accidentals only for diminished sevenths (C°7 is C E♭ G♭ B𝄫).
       if (notes.some((n) => /bbb|###/.test(n))) continue;
-      // A diminished seventh may need one (C°7 is C E♭ G♭ B𝄫); a major or minor seventh on a readable root
-      // never does.
-      if (
-        ctx.category !== "extended" &&
-        ctx.category !== "sevenths-dim" &&
-        notes.some((n) => /bb|##/.test(n))
-      )
-        continue;
+      if (ctx.category !== "sevenths-dim" && notes.some((n) => /bb|##/.test(n))) continue;
+      if (ctx.category === "slash-triads") {
+        const inv = ctx.rng.pick([1, 2] as const);
+        const bass = notes[inv] as string;
+        const rotated = [...notes.slice(inv), ...notes.slice(0, inv)];
+        const prettyBass = bass.replace(/#/g, "♯").replace(/(?<=[A-G])b/g, "♭");
+        return silentTrial({ text: rotated }, cueOf(ctx, { replays: -1 }), {
+          ui: "text",
+          textKind: "note",
+          root,
+          quality,
+          bass,
+          inversion: inv,
+          prompt: `Spell ${chordDisplay(root, quality)}/${prettyBass} from the lowest note up.`,
+        });
+      }
       return silentTrial({ text: notes }, cueOf(ctx, { replays: -1 }), {
         ui: "text",
         textKind: "note",

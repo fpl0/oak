@@ -11,9 +11,8 @@
 // How it is graded (AUTHORING §17, §19.6): a chord built on the keyboard is its pitch classes and its lowest
 // note (`kb.*`); the Play from the page step writes `changes` by name and is graded as chords, pitch classes and
 // lowest note per onset (`pcset`, `bass: true`), so `Bm7` for `B7` misses on a note; "which chord is it aimed
-// at" is three fixed `choice` items (the drill opens in U15.L06). The Make's one required rule is
-// `contains-rn` with V/vi, V/ii and V/IV and `mustResolve`: a visitor counts only where the next chord is its
-// target, and the starter's Em, C and Am are the key's own (a plain C before F is I, not V/IV).
+// at" is three fixed `choice` items (the drill opens in U15.L06). The Make checks that a visiting chord lands
+// on its own target and that its outside note is heard in the tune at the same time.
 import { defineLesson, type HintLadder, type IdentifyEx, type LeadSheetSpec } from "@oak/content-kit";
 
 const BPM = 88;
@@ -29,10 +28,10 @@ const ladder = (nudge: string, pointer: string, partial: string): HintLadder => 
 
 /** One string drives the chords and the bass (U08.L04): change the chords once and the bass follows. */
 const changes = (form: string) => `const changes = "${form}"\n`;
-const CHORDS = 'chords: chord(changes).voicing().s("rhodes")';
+const CHORDS = 'chords: chord(changes).anchor("a4").voicing().s("rhodes").gain(.6)';
 /** The root of every chord, low on the upright: the voicing above does not always put it lowest. */
 const BASS = 'bass: chord(changes).rootNotes(2).s("upright")';
-const mel = (pattern: string, scale = "C4:major") => `mel: n("${pattern}").scale("${scale}").s("piano")`;
+const mel = (pattern: string, scale = "C5:major") => `mel: n("${pattern}").scale("${scale}").s("piano")`;
 const loop = (form: string, ...lines: string[]) => code(changes(form), CHORDS, BASS, ...lines);
 
 /**
@@ -49,7 +48,7 @@ const VISITED = "<C E7 Am C7 F A7 Dm G7>";
 const HOOK = loop(VISITED, BENT_TUNE);
 const HOOK_IN_KEY = loop(IN_KEY, PLAIN_TUNE);
 
-/** S2: a bar of C, then E7, then the chord it leans into, held. */
+/** S2: C, E7, and its arrival on Am, revealed after the learner predicts where E7 lands. */
 const PREDICT = loop("<C E7 Am Am>");
 
 /**
@@ -79,16 +78,18 @@ const LEAD_SHEET: LeadSheetSpec = {
 const heard = (form: string) =>
   code(
     changes(form),
-    'chords: chord(changes).voicing().struct("x ~ x ~").s("rhodes")',
+    'chords: chord(changes).anchor("a4").voicing().struct("x ~ x ~").s("rhodes").gain(.6)',
     'bass: chord(changes).rootNotes(2).struct("x ~ ~ x").s("upright")',
   );
 
 /** The Make: the ballad turn on the key's own chords, with the plain tune. Three doors to open. */
 const MAKE_STARTER = loop(IN_KEY, PLAIN_TUNE);
-const MAKE_MINIMAL = loop("<C E7 Am C F Am Dm G7>", PLAIN_TUNE);
+const CHORD_ONLY = loop("<C E7 Am C F Am Dm G7>", PLAIN_TUNE);
+const MAKE_TUNED = loop("<C E7 Am C F Am Dm G7>", ballad("4#", "6", "0"));
 
 /** Drums from the Band; chords and bass are the learner's, so the rules read them (AUTHORING §8 rule 5). */
 const DRUMS = { band: "band.axis-4bar", tracks: ["drums"] } as const;
+const DRUMS_STRAIGHT = { band: "band.axis-4bar", tracks: ["drums"], feel: "straight" } as const;
 const C_MAJOR = { tonic: "C", mode: "major" } as const;
 const G_MAJOR = { tonic: "G", mode: "major" } as const;
 const NONE = { roll: false, staff: false, keyboard: false } as const;
@@ -150,7 +151,7 @@ const earPart = (n: number, form: string, target: Target, other: Target): Identi
 
 export default defineLesson({
   id: "U15.L03",
-  version: 4,
+  version: 7,
   title: "Visiting Other Chords",
   objective:
     "I can aim a secondary dominant at vi, ii or IV (V7/vi, V7/ii, V7/IV), hear where it lands, and name it.",
@@ -173,13 +174,15 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "three-small-arrivals",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen to an eight-bar ballad turn twice. The second time, the chords of bars 2, 4 and 6 become dominant sevenths on the same roots. Listen for each place where the harmony tilts toward the next chord and lands on it.",
+          "Hear the same bass under two versions of an eight-bar ballad. Follow the chords into bars 3, 5 and 7. Can you hear something pointing to each arrival?",
         skills: [{ skill: "H12", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Sing the new note that leads into bar 3. Check what changed in the chord symbol before it. What would you write to get that sound?",
         items: [
           { code: HOOK_IN_KEY, caption: "C, Em, Am, C, F, Am, Dm, G7: the key's own chords.", bars: 8 },
           {
@@ -199,20 +202,21 @@ export default defineLesson({
       exercise: {
         kind: "predict",
         id: "where-e7-lands",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "E7 is E, G♯, B and D. A dominant seventh leans to the chord a 5th below its root. Predict which chord E7 lands on in C major, then pick it.",
+          "E7 contains E, G♯, B and D. If G♯ rises a half step to the next root, which chord of C major will arrive?",
         skills: [{ skill: "H12", w: 1 }],
         hints: null,
         tests: [],
         code: PREDICT,
+        showCode: false,
         bars: 4,
         mode: "choose",
         choices: [
-          { id: "a-minor", label: "A minor, vi: a 5th below E" },
-          { id: "f", label: "F, IV: a half step above E" },
-          { id: "c", label: "C, home: every dominant seventh goes home" },
+          { id: "a-minor", label: "A minor, vi" },
+          { id: "f", label: "F, IV" },
+          { id: "c", label: "C, I" },
         ],
         correct: ["a-minor"],
       },
@@ -234,7 +238,7 @@ export default defineLesson({
         skills: [{ skill: "H12", w: 1 }],
         feedbackText: {
           "investigate.wrong":
-            "Not quite. A7 is A, C♯, E and G: one of those is a black key. For the count, G7 in bar 8 is the key's own V7; only the chords the band writes with a slash are visitors.",
+            "Not quite. Check the note names of bar 6 on the roll for the one note outside C major, then count how many bars the chord band marks with a slash.",
         },
         hints: ladder(
           "The first answer is one note of A7, the second a count of bars. A7 leans into D minor: which of its notes sits a half step below D?",
@@ -248,9 +252,9 @@ export default defineLesson({
             q: "choice",
             prompt: "Which note from outside the key does A7 bring?",
             options: [
-              { id: "c-sharp", label: "C♯: di, the leading tone of D" },
-              { id: "b-flat", label: "B♭: te" },
-              { id: "g-sharp", label: "G♯: si" },
+              { id: "c-sharp", label: "C♯, sung as di" },
+              { id: "b-flat", label: "B♭, sung as te" },
+              { id: "g-sharp", label: "G♯, sung as si" },
             ],
             correct: ["c-sharp"],
           },
@@ -306,8 +310,9 @@ export default defineLesson({
         feedbackText: {
           "kb.extra-note":
             "{got} doesn't belong. That is the key's own note; the visitor needs A's leading tone.",
-          "kb.missing-note": "A note is missing. V7/vi has four: a major triad on E with a ♭7 on top.",
-          "kb.bass": "The lowest note should be {exp}, the root: build the chord up from it.",
+          "kb.missing-note":
+            "A note is missing. V7/vi has four: a major triad on the dominant of A minor with a ♭7 on top.",
+          "kb.bass": "The lowest note should be the root: build the chord up from it.",
         },
         srs: [{ family: "fam.har.rn", mode: "review-if-due" }],
         tests: [
@@ -362,7 +367,7 @@ export default defineLesson({
         target: { audible: true, showRoll: false },
         feedbackText: {
           "harmony.pcset":
-            "Bar {bar}: your chord has {got}; the page wants {exp}. A visitor is a dominant seventh, a major triad with a ♭7, built a 5th above the root of the chord it leads to.",
+            "Bar {bar}: your chord has {got}, which does not match the page. A visitor is a dominant seventh, a major triad with a ♭7, built a 5th above the root of the chord it leads to.",
         },
         srs: [{ family: "fam.har.rn", mode: "review-if-due" }],
         hints: ladder(
@@ -447,14 +452,14 @@ export default defineLesson({
       kind: "make",
       title: "Three doors",
       minutes: 2.75,
-      ui: { panels: ROLL, rollLabels: "degree", band: DRUMS, initialPanels: ["chords"] },
+      ui: { panels: ROLL, rollLabels: "degree", band: DRUMS_STRAIGHT, initialPanels: ["chords"] },
       exercise: {
         kind: "code-make",
         id: "three-doors",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "In `changes`, turn at least one of Em (bar 2), C (bar 4) or Am (bar 6) into the V7 of the chord right after it. Then give the tune in that bar the note the visitor brings. Done when a visitor moves straight into its target. You may turn all three. Your loop plays both choruses of your song.",
+          "Choose one arrival in your chorus. Lead into Am, F or Dm with its own dominant seventh. Play the change and sing the outside note. Give that note to `mel` over the new chord, keeping the tune moving. A plain major chord works too if it brings the outside note.",
         skills: [{ skill: "H12", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [4, 8],
@@ -462,25 +467,21 @@ export default defineLesson({
         rubric: [
           {
             id: "a-visitor-that-lands",
-            label:
-              "A V7 of vi, ii or IV (E7, A7 or C7) at least a beat long, moving straight into its target (Am, Dm or F)",
+            label: "A visitor lands on Am, F or Dm with its own outside note in the moving tune",
             required: true,
             skills: ["H12"],
-            rule: "contains-rn",
-            rn: ["V/vi", "V/ii", "V/IV"],
-            min: 1,
-            mustResolve: true,
+            rule: "custom",
+            fn: "approach-phrase",
+            params: { goal: "visitor" },
           },
           {
             id: "tune-takes-the-note",
-            label: "`mel` plays at least one note a visitor brings: si (G♯), di (C♯) or te (B♭)",
+            label: "The outside note moves a half step to a note of the next chord",
             required: false,
             skills: ["E12a"],
-            rule: "degree-set",
-            track: "mel",
-            // The theory names a raised 5 or 1 by its pitch class in a major key (♭6, ♭2), so both spellings count.
-            anyOf: ["#5", "b6", "#1", "b2", "b7"],
-            minCount: 1,
+            rule: "custom",
+            fn: "approach-phrase",
+            params: { goal: "visitor", land: true },
           },
           {
             id: "bass-on-roots",
@@ -493,9 +494,7 @@ export default defineLesson({
             roots: { on: "change", minRatio: 0.75 },
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral; the
-        // detail the rule gives for a visitor that does not land says "not home to I", wrong for a V of vi.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{label}. {detail}." },
         hints: ladder(
           "A visitor replaces the chord right before its target. Find the chords that sit right before A minor, F and D minor. Which bars are they in?",
           "Em comes before Am, C before F, Am before Dm. To aim one at the chord after it, keep its root and make it a dominant seventh.",
@@ -508,14 +507,31 @@ export default defineLesson({
             expect: "fail",
             feedback: ["rubric.unmet"],
           },
-          { name: "minimal: Em becomes E7", response: { code: MAKE_MINIMAL }, expect: "pass" },
+          { name: "G♯ over E7, landing on A", response: { code: MAKE_TUNED }, expect: "pass" },
+          {
+            name: "E7 with the unchanged piano",
+            response: { code: CHORD_ONLY },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "C7 only, with B♭ on the piano",
+            response: { code: loop("<C Em Am C7 F Am Dm G7>", ballad("4", "6b", "0")) },
+            expect: "pass",
+          },
+          {
+            name: "G♯ in a different bar cannot carry E7",
+            response: { code: CHORD_ONLY.replace("[4 ~ 2 ~]", "[4# ~ 2 ~]") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
           { name: "all three doors, the tune bent with them", response: { code: HOOK }, expect: "pass" },
           {
             name: "beyond the brief: two visitors in half bars, a new tune, the organ",
             response: {
               code: code(
                 changes("<C [Em E7] Am [C C7] F A7 Dm G7>"),
-                'chords: chord(changes).voicing().struct("x ~ x x ~ x ~ ~").s("organ").gain(.6)',
+                'chords: chord(changes).anchor("a4").voicing().struct("x ~ x x ~ x ~ ~").s("organ").gain(.6)',
                 BASS,
                 mel("<[2 ~ 4 2] [4 ~ 6 4#] [5 ~ 4 2] [0 ~ 6b ~] [5 ~ 3 2] [0# ~ 2 4] [3 ~ 1 3] [1 ~ -1 ~]>"),
               ),

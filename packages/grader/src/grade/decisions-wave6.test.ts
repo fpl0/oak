@@ -72,8 +72,8 @@ describe("d11: the right root with the wrong quality earns no credit for its bar
     expect(r.score).toBeCloseTo(0.75, 6);
     const first = (r.diagnostics ?? []).find((d) => d.where?.bar !== undefined);
     expect(first?.where?.bar).toBe(2);
-    expect(texts(r)[0]).toBe("Chord 2: v → V7. Upper case = major, lower = minor.");
-    expect((r.diagnostics ?? []).filter((d) => d.id === "harmony.rn-case").map((d) => d.where?.bar)).toEqual([
+    expect(texts(r)[0]).toBe("Chord 2: v, expected V7.");
+    expect((r.diagnostics ?? []).filter((d) => d.id === "harmony.rn").map((d) => d.where?.bar)).toEqual([
       2, 7, 8, 14,
     ]);
   });

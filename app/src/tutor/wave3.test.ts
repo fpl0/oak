@@ -24,6 +24,7 @@ import {
   type TutorAnswer,
   type TutorSubject,
   takeAsk,
+  toggleChip,
   useTutorContext,
   useTutorHighlight,
 } from "./context.ts";
@@ -266,7 +267,7 @@ beforeEach(() => {
     offReason: null,
     queue: [],
     notice: null,
-    excluded: [],
+    exclusions: {},
     lenses: null,
   });
 });
@@ -324,7 +325,7 @@ describe("answers on steps that are not code", () => {
     });
     expect(askExplain().ok).toBe(true);
     expect(takeAsk()?.request.learnerCode).toContain("−61¢ flat");
-    useTutorContext.setState({ excluded: ["answer"] });
+    toggleChip("answer");
     expect(askExplain().ok).toBe(true);
     expect(takeAsk()?.request.learnerCode).toBeUndefined();
   });

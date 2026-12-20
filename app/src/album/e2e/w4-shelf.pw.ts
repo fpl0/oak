@@ -104,7 +104,8 @@ test("Delete first offers to finish it anyway; Delete it reaches the existing co
     asked.push(d.message());
     void d.dismiss();
   });
-  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  await page.getByRole("button", { name: "Sketch actions" }).click();
+  await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
   const first = page.getByRole("dialog", { name: "Before you delete it: finish it anyway?" });
   await expect(first).toBeVisible();
   await first.getByTestId("finish-anyway-go-on").click();

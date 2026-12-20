@@ -11,6 +11,7 @@
 // Screenshots: both themes at 1440×900 and 1280×800, reduced motion on.
 import { expect, test } from "@playwright/test";
 import { useUiPrefs } from "../../../../e2e/support/ui.ts";
+import { rms } from "../../studio/e2e/helpers.ts";
 import { seedTake } from "./seeded-take.ts";
 import { C3_FAST, C3_FULL, C3_GROOVE } from "./w5-pieces.ts";
 import {
@@ -56,7 +57,16 @@ test("C3 session 1 from “C3 open”: groove and changes, the form strip, contr
   await expect(page.locator('[data-session="C3.S3"]')).toHaveAttribute("data-status", "locked");
 
   // The groove and the changes for both sections, arranged V C V C with one arrange() per labelled part.
+  await setCode(page, "C3", C3_GROOVE.replace(/^chords:.*$/m, ""));
+  await expect(page.getByTestId("session-req-count")).toHaveText("1 of 2 met for this session", {
+    timeout: 30000,
+  });
+  await expect(page.getByTestId("session-practice")).toContainText("first verse");
   await setCode(page, "C3", C3_GROOVE);
+  await expect(page.getByTestId("session-req-count")).toHaveText("2 of 2 met for this session", {
+    timeout: 30000,
+  });
+  await expect(page.getByTestId("session-practice")).toContainText("Backing heard");
   const strip = page.getByTestId("form-strip");
   await expect(strip.getByTestId("form-letters")).toHaveText("A B A B", { timeout: 60_000 });
   await expect(strip.locator("[data-section]")).toHaveCount(4);
@@ -70,12 +80,40 @@ test("C3 session 1 from “C3 open”: groove and changes, the form strip, contr
     timeout: 30_000,
   });
 
+  const chorus = strip.locator('[data-section="chorus"]').first();
+  await expect(chorus).toHaveAttribute("aria-pressed", "true");
+  await page.getByTestId("mute-hats").click();
+  await page.getByTestId("solo-kick").click();
+  await page.getByTestId("solo-bass").click();
+  for (const name of ["kick", "bass"])
+    await expect(page.getByTestId(`solo-${name}`)).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator('[data-track="chords"][data-state="silenced"]').first()).toBeVisible();
+  const play = page.getByTestId("play-toggle");
+  await play.click();
+  await expect(play).toHaveAttribute("aria-label", "Stop");
+  expect(await rms(page, 1800)).toBeGreaterThan(0.001);
+  await chorus.click();
+  await expect(chorus).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByRole("button", { name: "Loop bars 9–16" })).toHaveAttribute("aria-pressed", "false");
+  await expect(play).toHaveAttribute("aria-label", "Stop");
+  await page.getByTestId("clear-solo").click();
+  await expect(page.getByTestId("mute-hats")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("solo-bass")).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByTestId("solo-kick")).toHaveAttribute("aria-pressed", "false");
+  expect(await rms(page, 1200)).toBeGreaterThan(0.001);
+  await play.click();
+  await page.getByTestId("mute-hats").click();
+  await chorus.click();
+  await expect(chorus).toHaveAttribute("aria-pressed", "true");
+
   // The chorus differs from the verse only in its chords so far: the row says so, and what else to try.
   if (CONTRAST) {
     const row = rule(page, CONTRAST);
     await expect(row).toHaveAttribute("data-state", "open");
     await expect(row.locator('[data-axis="harmony"]')).toHaveAttribute("data-found", "true");
-    await expect(row.getByTestId("contrast-axes")).toContainText("Differs on 1 of 2 needed: chords. Try");
+    await expect(row.getByTestId("contrast-axes")).toContainText(
+      "1 difference found, 2 required (chords). Try",
+    );
     await expect(row.getByTestId("bar-anchor")).toHaveText("Chorus · bars 9–16");
   }
   // The length, read from the code (32 bars at 80 BPM), never played.

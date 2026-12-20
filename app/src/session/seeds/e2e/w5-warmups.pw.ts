@@ -6,6 +6,7 @@
 // (its blocked intro: the listening first, then the trials), answered with the keyboard, read back from the wire with
 // the warm-up item it belongs to; then the session goes on.
 import { expect, type Page, test } from "@playwright/test";
+import { waitForDegreeTarget } from "../../../../../e2e/support/degree.ts";
 import { shoot, useUiPrefs } from "../../../../../e2e/support/ui.ts";
 import { api, blockHmr, expectNoOverflow, SHOTS, seed, settle } from "./support.ts";
 import { watch } from "./w5-helpers.ts";
@@ -57,8 +58,8 @@ test("a U08 day: the bass-and-kick set opens in the warm-up, answered by key, th
     }
     await answerChoice(page, t, i === 1);
     if (i === 0) {
-      // After the answer: the kick and the bass alone, to hear them lock (or not).
-      await expect(page.getByTestId("hear-alone")).toHaveText(/Kick and bass/);
+      // After the answer, isolate each part before hearing how they fit together.
+      await expect(page.getByTestId("hear-alone")).toHaveText(/^Kick, bass, then both\b/);
       await frameMatrix(page, "w5-warmup-groove-lock");
     }
     await nextTrial(page);
@@ -89,6 +90,7 @@ async function minorSet(page: Page, quiet: boolean): Promise<{ resolved: number;
       await expect(pad.getByRole("radio", { name: "flat 3, me" })).toHaveCount(1);
       await expect(pad.getByRole("radio", { name: "3, mi" })).toHaveCount(0);
     }
+    await waitForDegreeTarget(page);
     await page.keyboard.press(want.replace(/^[b#]/, ""));
     const feedback = page.getByTestId("trial-feedback");
     await expect(feedback).toHaveAttribute("data-correct", "true");
@@ -98,7 +100,10 @@ async function minorSet(page: Page, quiet: boolean): Promise<{ resolved: number;
       resolved++;
       await page.keyboard.press("Enter");
       await expect(page.getByTestId("pitch-lane")).toBeVisible();
-      await expect(feedback).toContainText(/Sung home|Sung\. The trace|Singing skipped/, { timeout: 30_000 });
+      await expect(feedback).toContainText(
+        /Sung home|Sung, and it leaned|Your singing matched|No steady note reached the mic/,
+        { timeout: 30_000 },
+      );
       const home = page.getByTestId("way-home");
       await expect(home).toContainText(`The way home: ${want.replace(/^b/, "♭")}`);
       if (want === "b3") await expect(home).toContainText("me");

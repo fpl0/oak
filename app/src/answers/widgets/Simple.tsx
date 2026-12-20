@@ -4,7 +4,7 @@
 // change") the bars from the pick on are the new key, `P` plays from the focused bar, and the line under the strip
 // names the keys once the answer is known.
 import { clsx } from "clsx";
-import { Play, RotateCcw } from "lucide-react";
+import { Play, RotateCcw, Square } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button, Progress } from "../../ui/kit/index.ts";
 import { appAudio, useAnswerEnv } from "../env.tsx";
@@ -31,8 +31,9 @@ import { playHits } from "./W7Parts.tsx";
 function radioKeys(
   root: HTMLElement | null,
   e: React.KeyboardEvent<HTMLElement>,
-  pick: (i: number) => void,
+  pick?: (i: number) => void,
 ): boolean {
+  if (e.metaKey || e.ctrlKey || e.altKey) return false;
   const dir =
     e.key === "ArrowRight" || e.key === "ArrowDown"
       ? 1
@@ -45,7 +46,7 @@ function radioKeys(
   if (at < 0) return false;
   const next = (at + dir + list.length) % list.length;
   list[next]?.focus();
-  pick(next);
+  pick?.(next);
   return true;
 }
 
@@ -68,13 +69,15 @@ export function BarButtonsAnswer(p: AnswerWidgetProps<"bar-buttons">) {
     if (!disabled) onChange([bar]);
   };
   const onKey = (e: React.KeyboardEvent<HTMLElement>) => {
-    if ((e.key === "p" || e.key === "P") && kc?.play && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    if (e.metaKey || e.ctrlKey || e.altKey) return false;
+    if ((e.key === "p" || e.key === "P") && kc?.play) {
       const at = [...(root.current?.querySelectorAll<HTMLButtonElement>("[role=radio]") ?? [])].indexOf(
         document.activeElement as HTMLButtonElement,
       );
       kc.play(at >= 0 ? at + 1 : (chosen ?? 1));
       return true;
     }
+    if (disabled) return false;
     const n = digitOf(e);
     if (n !== null && n >= 1 && n <= spec.bars) {
       pick(n);
@@ -155,17 +158,49 @@ const SD = [
 
 export function SameDifferentAnswer(p: AnswerWidgetProps<"same-different">) {
   const { spec, value, onChange, disabled, feedback } = p;
+  const env = useAnswerEnv();
   const root = useRef<HTMLDivElement>(null);
   const [last, setLast] = useState<"A" | "B" | null>(null);
+  const [playing, setPlaying] = useState<"A" | "B" | null>(null);
+  const [browsing, setBrowsing] = useState<string | null>(null);
+  const stopAudition = useRef<(() => void) | null>(null);
+  const playSeq = useRef(0);
   const correct = revealedOf<string[]>(feedback)?.[0] ?? null;
-  const mark = markOf(feedback, 0);
+  const oneShot = env.autoSubmit === true;
+  const answered =
+    feedback.state === "correct" || feedback.state === "wrong" || feedback.state === "revealed";
+  const hideKeys = oneShot && answered;
   useEffect(() => {
     if (p.autoFocus) focusFirst(root.current);
   }, [p.autoFocus]);
+  useEffect(() => () => stopAudition.current?.(), []);
+  const stop = () => {
+    playSeq.current++;
+    stopAudition.current?.();
+    stopAudition.current = null;
+    setPlaying(null);
+  };
   const play = (which: "A" | "B") => {
     if (!p.audition) return;
-    p.audition(which === "A" ? spec.a : spec.b);
+    if (playing === which) {
+      stop();
+      return;
+    }
+    stop();
+    const seq = ++playSeq.current;
+    let ended = false;
+    const cancel = p.audition(which === "A" ? spec.a : spec.b, undefined, () => {
+      ended = true;
+      if (playSeq.current === seq) {
+        stopAudition.current = null;
+        setPlaying(null);
+      }
+    });
     setLast(which);
+    if (!ended && cancel) {
+      stopAudition.current = cancel;
+      setPlaying(which);
+    }
   };
   const pick = (id: string) => {
     if (!disabled) onChange([id]);
@@ -182,11 +217,12 @@ export function SameDifferentAnswer(p: AnswerWidgetProps<"same-different">) {
     }
     const n = digitOf(e);
     if (n === 1 || n === 2) {
+      if (oneShot && e.repeat) return true;
       pick(SD[n - 1]?.id as string);
       root.current?.querySelectorAll<HTMLButtonElement>("[role=radio]")[n - 1]?.focus();
       return true;
     }
-    return radioKeys(root.current, e, (i) => pick(SD[i]?.id as string));
+    return radioKeys(root.current, e, oneShot ? undefined : (i) => pick(SD[i]?.id as string));
   };
   return (
     <AnswerFrame
@@ -198,11 +234,14 @@ export function SameDifferentAnswer(p: AnswerWidgetProps<"same-different">) {
       onSubmit={p.onSubmit}
       onKey={onKey}
       keys={
-        <>
-          {p.audition ? <KeyHint keys={["A", "B"]}>play</KeyHint> : null}
-          <KeyHint keys={["1", "2"]}>same / different</KeyHint>
-          <SubmitHint />
-        </>
+        hideKeys ? null : (
+          <>
+            {p.audition ? <KeyHint keys={["A", "B"]}>play</KeyHint> : null}
+            <KeyHint keys={oneShot ? ["1–2"] : ["1", "2"]}>{oneShot ? "answer" : "same / different"}</KeyHint>
+            {oneShot ? <KeyHint keys={["←", "→"]}>browse</KeyHint> : null}
+            {oneShot ? <KeyHint keys={["Enter", "Space"]}>answer</KeyHint> : <SubmitHint />}
+          </>
+        )
       }
     >
       <div ref={root} className="flex flex-col gap-3">
@@ -212,9 +251,15 @@ export function SameDifferentAnswer(p: AnswerWidgetProps<"same-different">) {
               <Button
                 key={w}
                 data-enter="native"
-                icon={<Play aria-hidden className="size-4" />}
+                icon={
+                  playing === w ? (
+                    <Square aria-hidden className="size-3.5" />
+                  ) : (
+                    <Play aria-hidden className="size-4" />
+                  )
+                }
                 onClick={() => play(w)}
-                aria-label={`Play ${w}`}
+                aria-label={playing === w ? `Stop ${w}` : `Play ${w}`}
                 className={clsx(last === w && "border-accent")}
               >
                 {w}
@@ -228,19 +273,34 @@ export function SameDifferentAnswer(p: AnswerWidgetProps<"same-different">) {
           <p className="text-sm text-text-2">This page has no sound, so A and B cannot play here.</p>
         )}
         {spec.question ? <p className="text-text">{spec.question}</p> : null}
-        <div role="radiogroup" aria-label={p.label} className="flex flex-wrap gap-2">
+        <div
+          role="radiogroup"
+          aria-label={p.label}
+          aria-description={
+            oneShot && !disabled ? "Arrows browse. Enter, Space or a number answers." : undefined
+          }
+          className="flex flex-wrap gap-2"
+        >
           {SD.map((o, i) => {
             const on = value[0] === o.id;
+            const mark =
+              oneShot && on && feedback.state === "correct"
+                ? { ok: true, note: undefined }
+                : markOf(feedback, 0);
+            const isAnswer = correct === o.id;
             return (
               // biome-ignore lint/a11y/useSemanticElements: a styled custom control with roving focus (ux §7.9); native radios and fieldsets cannot take this layout
               <button
                 key={o.id}
                 type="button"
                 role="radio"
+                data-enter={oneShot && !disabled ? "native" : undefined}
                 aria-checked={on}
+                aria-description={oneShot && on && mark ? (mark.ok ? "Correct" : "Incorrect") : undefined}
                 aria-disabled={disabled || undefined}
-                aria-label={`${i + 1}. ${o.label}${correct === o.id ? " (the answer)" : ""}`}
-                tabIndex={(value[0] ?? "same") === o.id ? 0 : -1}
+                aria-label={`${i + 1}. ${o.label}${isAnswer ? " (the answer)" : ""}`}
+                tabIndex={(value[0] ?? browsing ?? "same") === o.id ? 0 : -1}
+                onFocus={oneShot && !disabled ? () => setBrowsing(o.id) : undefined}
                 onClick={() => pick(o.id)}
                 className={clsx(
                   RADIO,
@@ -248,7 +308,7 @@ export function SameDifferentAnswer(p: AnswerWidgetProps<"same-different">) {
                   on ? "border-accent bg-lane-in" : "border-border bg-surface hover:border-text-3",
                   on && mark?.ok === true && "ring-1 ring-accent",
                   on && mark?.ok === false && "border-issue ring-1 ring-issue",
-                  correct === o.id && !on && "border-dashed border-accent-2",
+                  isAnswer && !on && "border-dashed border-accent-2",
                 )}
               >
                 <span aria-hidden className="text-[0.75rem] text-text-3">
@@ -256,6 +316,11 @@ export function SameDifferentAnswer(p: AnswerWidgetProps<"same-different">) {
                 </span>
                 {o.label}
                 {on && mark ? <MarkBadge mark={mark.ok ? "ok" : "bad"} note={mark.note} /> : null}
+                {isAnswer ? (
+                  <span className="absolute -top-2 left-2 rounded bg-surface px-1 text-[0.65rem] leading-4 font-medium text-accent-2">
+                    answer
+                  </span>
+                ) : null}
               </button>
             );
           })}
@@ -309,9 +374,13 @@ export function SliderAnswer(p: AnswerWidgetProps<"slider">) {
   const fmt = { ...(spec.unit ? { unit: spec.unit } : {}), ...(spec.format ? { format: spec.format } : {}) };
   const plays = spec.play === "control" ? Boolean(env.slider?.play) : spec.play !== undefined;
   const target = spec.play === "control" ? env.slider?.playTarget : undefined;
+  const stopHits = useRef<(() => void) | null>(null);
+  useEffect(() => () => stopHits.current?.(), []);
   const play = (v: number) => {
-    if (spec.play === "swing") playHits(audio, swingHits(v, bpm, 2));
-    else if (spec.play === "layback") playHits(audio, laybackHits(v, bpm, 2));
+    stopHits.current?.();
+    stopHits.current = null;
+    if (spec.play === "swing") stopHits.current = playHits(audio, swingHits(v, bpm, 2));
+    else if (spec.play === "layback") stopHits.current = playHits(audio, laybackHits(v, bpm, 2));
     else env.slider?.play?.(v);
   };
   const meaning = value === null ? null : sliderMeaning(spec, value, bpm);

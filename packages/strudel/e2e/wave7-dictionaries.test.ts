@@ -37,7 +37,7 @@ describe("STYLE §5.2–§5.3, the prose: every sentence about a dictionary or a
     expect(names(await one('chord("G7").dict("lefthand").voicing()'))).toBe("B3 E4 F4 A4");
   });
 
-  test("lefthand's exceptions: Cm7b5 and Co7 keep their root (no 9th), C7#9 has three notes, C7b9 = C7b13, C7#11 has no 3rd, C69 sounds as C9", async () => {
+  test("lefthand's exceptions: Cm7b5 and Co7 keep their root (no 9th), C7#9 has three notes, C7b9 = C7b13; C6, C69 and C7#11 use Oak's rootless shapes", async () => {
     const half = await one('chord("Cm7b5").dict("lefthand").voicing()');
     expect(names(half)).toBe("Eb4 Gb4 Bb4 C5");
     expect(voicingType(half, "Cm7b5").rootless).toBe(false);
@@ -45,13 +45,17 @@ describe("STYLE §5.2–§5.3, the prose: every sentence about a dictionary or a
     expect(await one('chord("C7b9").dict("lefthand").voicing()')).toEqual(
       await one('chord("C7b13").dict("lefthand").voicing()'),
     );
-    const sharp11 = (await one('chord("C7#11").dict("lefthand").voicing()')).map((m) => m % 12);
-    expect(sharp11.includes(4)).toBe(false);
-    expect(names(await one('chord("C69").dict("lefthand").voicing()'))).toBe("E3 G3 Bb3 D4");
-    // So `lefthand` is MOSTLY rootless: the root is absent from ^7, 7, m7, m6 and the altered dominants, and
-    // present in m7b5 and o7 (STYLE names only m7b5: the diminished seventh is C E♭ G♭ A, its root included).
+    const sharp11 = await one('chord("C7#11").dict("lefthand").voicing()');
+    expect(names(sharp11)).toBe("E3 Bb3 D4 Gb4");
+    expect(new Set(sharp11.map((m) => m % 12)).size).toBe(4);
+    expect(names(await one('chord("C7#11").dict("lefthand").offset(1).voicing()'))).toBe("Bb4 D5 E5 Gb5");
+    expect(names(await one('chord("C6").dict("lefthand").voicing()'))).toBe("A3 D4 E4 G4");
+    expect(names(await one('chord("C69").dict("lefthand").voicing()'))).toBe("A3 D4 E4 G4");
+    expect(names(await one('chord("C6").dict("lefthand").offset(1).voicing()'))).toBe("E4 G4 A4 D5");
+    // So `lefthand` is MOSTLY rootless: the root is absent from ^7, 7, m7, m6, 6, 69 and the altered dominants,
+    // and present in m7b5 and o7 (STYLE names only m7b5: the diminished seventh is C E♭ G♭ A, its root included).
     expect(names(await one('chord("Co7").dict("lefthand").voicing()'))).toBe("C4 Eb4 Gb4 A4");
-    for (const s of ["C^7", "C7", "Cm7", "Cm6", "C7b9", "C7b13"])
+    for (const s of ["C^7", "C7", "Cm7", "Cm6", "C6", "C69", "C7b9", "C7b13", "C7#11"])
       expect([s, voicingType(await one(`chord("${s}").dict("lefthand").voicing()`), s).rootless]).toEqual([
         s,
         true,
@@ -86,10 +90,12 @@ describe("STYLE §5.2–§5.3, the prose: every sentence about a dictionary or a
   });
 
   test("guidetones plays two notes, the 3rd and the 7th (or 6th); ireal-ext colours plain symbols (C → C E A, Co → C E♭ G♭ A)", async () => {
-    for (const s of ["C^7", "C7", "Cm7", "Cm7b5", "Co7", "Cm6", "C6", "C7b9", "C^9", "Cm9"]) {
+    for (const s of ["C^7", "C7", "Cm7", "Cm7b5", "Co7", "Cm6", "C6", "C69", "C7b9", "C^9", "Cm9"]) {
       const notes = await one(`chord("${s}").dict("guidetones").voicing()`);
       expect([s, notes.length]).toEqual([s, 2]);
     }
+    expect(names(await one('chord("C69").dict("guidetones").voicing()'))).toBe("E4 A4");
+    expect(names(await one('chord("C69").dict("guidetones").offset(1).voicing()'))).toBe("A4 E5");
     expect(
       [...new Set((await one('chord("C").dict("ireal-ext").voicing()')).map((m) => m % 12))].sort(
         (a, b) => a - b,

@@ -3,7 +3,9 @@
 import { describe, expect, test } from "bun:test";
 import type { LintContext, LintDiagnostic, LintResult } from "@oak/content-kit";
 import type { AudioPlan } from "@oak/drills";
+import { pure, slowcat } from "@strudel/core";
 import { createCoordinator } from "./coordinator.ts";
+import { calmHighlightWindow, onceCyclesFor } from "./editor.ts";
 import { audibleCycle, sortLiveHaps, TRACK_KEY, toLiveHap } from "./haps.ts";
 import {
   ADAPTER_FEEDBACK,
@@ -18,10 +20,19 @@ import { LiveBudget } from "./lru.ts";
 import { limiterMakeupDb } from "./master-bus.ts";
 import { copyMutes, isBandHapMuted, isMuted, trackNameOf } from "./mutes.ts";
 import { EvalMutex, withTimeout } from "./mutex.ts";
-import { barPosition, clampRate, clampTranspose, lintForLoad } from "./pattern-player.ts";
+import {
+  bandDefaultBpm,
+  barPosition,
+  clampRate,
+  clampTranspose,
+  lintForLoad,
+  onePass,
+  repeatExcerpt,
+} from "./pattern-player.ts";
 import { preloadSpecOfNames, schedulePlan } from "./playback.ts";
-import { pickMimeType, recordingWindow } from "./recorder.ts";
+import { createRecorder, pickMimeType, recordingWindow } from "./recorder.ts";
 import { createStore, shallowEqual } from "./store.ts";
+import { swingPlan } from "./swing-backing.ts";
 import type { BandSetup, LiveHap } from "./types.ts";
 import { midiToHz, UI_BUS_GAIN } from "./ui-sounds.ts";
 
@@ -228,7 +239,7 @@ describe("lint bridge", () => {
       ],
       10,
     );
-    expect(d).toEqual([{ from: 5, to: 10, severity: "warning", source: "code.locked-tool", message: "m" }]);
+    expect(d).toEqual([{ from: 5, to: 10, severity: "warning", message: "m" }]);
   });
   test("duck-types syntax errors (window.SyntaxError is replaced by evalScope)", () => {
     const acorn = errorToDiagnostic(
@@ -278,6 +289,23 @@ describe("master bus, recorder, ui", () => {
     expect(pickMimeType(undefined, (m) => m === "audio/mp4")).toBe("audio/mp4");
     expect(pickMimeType("audio/mp4", () => true)).toBe("audio/mp4");
   });
+  test("recorder rejects cleanly as a Promise when MediaRecorder is unavailable", async () => {
+    const prev = (globalThis as Record<string, unknown>).MediaRecorder;
+    (globalThis as Record<string, unknown>).MediaRecorder = undefined;
+    try {
+      const rec = createRecorder({
+        ctx: { currentTime: 0 } as AudioContext,
+        tap: {} as MediaStreamAudioDestinationNode,
+        transport: { cycle: () => 0, cps: () => 0.5, timeOfCycle: () => 0 } as never,
+        playing: () => false,
+      });
+      await expect(rec.record({ bars: 2 })).rejects.toThrow("MediaRecorder");
+      expect(rec.recording).toBe(false);
+    } finally {
+      if (prev === undefined) delete (globalThis as Record<string, unknown>).MediaRecorder;
+      else (globalThis as Record<string, unknown>).MediaRecorder = prev;
+    }
+  });
   test("the UI bus sits at −24 dBFS; A4 is 440 Hz", () => {
     expect(20 * Math.log10(UI_BUS_GAIN)).toBeCloseTo(-24, 6);
     expect(midiToHz(69)).toBe(440);
@@ -296,7 +324,7 @@ describe("playback plans", () => {
       preload: ["piano"],
     };
     expect(schedulePlan(plan, 10, 0.5)).toEqual([
-      { t: 10, dur: 0.4, value: { s: "piano", note: 60, gain: 0.5 } },
+      { t: 10, dur: 0.4, value: { s: "piano", note: 60, gain: 0.4 } },
       { t: 10.5, dur: 0.4, value: { s: "piano", note: 64, gain: 0.25 } },
     ]);
     expect(preloadSpecOfNames(["piano", "RolandTR909_bd:2"])).toEqual({
@@ -306,6 +334,34 @@ describe("playback plans", () => {
 });
 
 describe("pattern player helpers", () => {
+  test("a nonzero one-pass excerpt warms its own notes, starts at zero and never queues the next downbeat", () => {
+    const source = slowcat(pure("intro"), pure("answer"), pure("home"), pure("next"));
+    const excerpt = onePass(source, 1, 2);
+    expect(excerpt.queryArc(0, 5).map((h) => [h.whole?.begin.valueOf(), h.value])).toEqual([
+      [0, "answer"],
+      [1, "home"],
+    ]);
+    expect(onePass(source, 0, null)).toBe(source);
+  });
+
+  test("a selected bar plays once or repeats exactly as requested, even when the display timer lags", () => {
+    const source = slowcat(pure("intro"), pure("answer"), pure("next"));
+    const excerpt = (untilBar?: number) =>
+      repeatExcerpt(source, { fromBar: 1, bars: 1, ...(untilBar && { untilBar }) })
+        .queryArc(0, 3)
+        .map((h) => [h.whole?.begin.valueOf(), h.value]);
+    expect(excerpt(1)).toEqual([[0, "answer"]]);
+    expect(excerpt(2)).toEqual([
+      [0, "answer"],
+      [1, "answer"],
+    ]);
+    expect(excerpt()).toEqual([
+      [0, "answer"],
+      [1, "answer"],
+      [2, "answer"],
+    ]);
+  });
+
   test("bar position honours the A–B loop", () => {
     expect(barPosition(5.5, null)).toBe(5.5);
     expect(barPosition(0, { fromBar: 4, bars: 2 })).toBe(4);
@@ -314,6 +370,47 @@ describe("pattern player helpers", () => {
     expect(clampRate(2)).toBe(1);
     expect(clampTranspose(14)).toBe(12);
     expect(clampTranspose(-3.4)).toBe(-3);
+  });
+
+  test("bandDefaultBpm converts cps using the meter rather than hardcoded 4/4", () => {
+    expect(bandDefaultBpm(84 / 180, "3/4")).toBe(84);
+    expect(bandDefaultBpm(96 / 120, "6/8")).toBe(96);
+    expect(bandDefaultBpm(100 / 240, "4/4")).toBe(100);
+    expect(bandDefaultBpm(0.5, "3/4", 92)).toBe(92);
+    expect(bandDefaultBpm(0, "3/4")).toBe(120);
+  });
+
+  test("calmHighlightWindow clamps wrapped pickup bars to the current pass start", () => {
+    const pickup = { from: 0.75, bars: 3.25 };
+    expect(calmHighlightWindow(0.1, pickup)).toEqual({ cycle: -0.75, start: 0, end: 0.25 });
+    expect(calmHighlightWindow(3.3, pickup)).toEqual({ cycle: 2.5, start: 3.25, end: 3.5 });
+    expect(calmHighlightWindow(3.6, pickup)).toEqual({ cycle: 3.5, start: 3.5, end: 4.5 });
+    expect(calmHighlightWindow(2.4, null)).toEqual({ cycle: 2, start: 2, end: 3 });
+  });
+
+  test("onceCyclesFor adjusts and clamps play({ once }) so a pickup ribbon never spills into pass 2", () => {
+    const pickup = { from: 0.75, bars: 8.25 }; // loopBars = 9, pickupStart = 0.75
+    expect(onceCyclesFor(9, pickup)).toBeCloseTo(8.25, 9);
+    expect(onceCyclesFor(10, pickup)).toBeCloseTo(8.25, 9);
+    expect(onceCyclesFor(5, pickup)).toBeCloseTo(4.25, 9);
+    expect(onceCyclesFor(0.5, pickup)).toBe(0);
+    expect(onceCyclesFor(8, null)).toBe(8);
+  });
+
+  test("swingPlan walking bass never repeats beat 3 on beat 4 across half-step root moves", () => {
+    // Bar 1 ends on G7 (beat 3 = G2), Bar 2 starts on Ab^7 (half-step rise: G -> Ab): beat 4 must not repeat G2.
+    const rise = swingPlan([["Cm7", "G7"], ["Ab^7"]]);
+    const bar1Rise = rise[0] as (typeof rise)[number];
+    const bar2Rise = rise[1] as (typeof rise)[number];
+    expect(bar1Rise.bass[3]).not.toBe(bar1Rise.bass[2]);
+    expect(Math.abs((bar1Rise.bass[3] as number) - (bar2Rise.bass[0] as number))).toBe(1);
+
+    // Bar 1 ends on A7 (beat 3 = A2), Bar 2 starts on Ab^7 (half-step fall: A -> Ab): beat 4 must not repeat A2.
+    const fall = swingPlan([["Dm7", "A7"], ["Ab^7"]]);
+    const bar1Fall = fall[0] as (typeof fall)[number];
+    const bar2Fall = fall[1] as (typeof fall)[number];
+    expect(bar1Fall.bass[3]).not.toBe(bar1Fall.bass[2]);
+    expect(Math.abs((bar1Fall.bass[3] as number) - (bar2Fall.bass[0] as number))).toBe(1);
   });
 });
 

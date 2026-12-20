@@ -155,6 +155,7 @@ test("theme updates redraw glyphs; wheel pan changes only the scene transform", 
 
 test("newly learned leaves animate at most once; the motion preference suppresses growth", async () => {
   const original = Element.prototype.animate;
+  const media = window.matchMedia;
   let starts = 0;
   let cancellations = 0;
   Element.prototype.animate = () => {
@@ -166,6 +167,13 @@ test("newly learned leaves animate at most once; the motion preference suppresse
     } as Animation;
   };
   try {
+    // The app has already resolved System / On / Off on <html>. Off takes precedence over this OS request.
+    window.matchMedia = (query) => {
+      const result = media.call(window, query);
+      if (query === "(prefers-reduced-motion: reduce)")
+        Object.defineProperty(result, "matches", { value: true });
+      return result;
+    };
     await act(async () => {
       document.documentElement.dataset.motion = "full";
       await Promise.resolve();
@@ -182,6 +190,54 @@ test("newly learned leaves animate at most once; the motion preference suppresse
     await render({ newlyLearned: new Set(["R02"]) });
     expect(starts).toBe(1);
   } finally {
+    window.matchMedia = media;
     Element.prototype.animate = original;
+  }
+});
+
+test("ResizeObserver after initial fit preserves user zoom/pan, and panelOpen marks drawer inset", async () => {
+  const originalRO = globalThis.ResizeObserver;
+  const callbacks: ResizeObserverCallback[] = [];
+  globalThis.ResizeObserver = class MockResizeObserver {
+    constructor(cb: ResizeObserverCallback) {
+      callbacks.push(cb);
+    }
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof ResizeObserver;
+  const localHost = document.createElement("div");
+  document.body.append(localHost);
+  const localRoot = createRoot(localHost);
+  try {
+    let localProps: IllustratedOakMapProps = { ...props, command: null, panelOpen: false };
+    await act(async () => localRoot.render(createElement(IllustratedOakMap, localProps)));
+    await frame();
+    const oakEl = localHost.querySelector<HTMLDivElement>(".illustrated-oak");
+    const svgEl = localHost.querySelector<SVGSVGElement>("svg");
+    if (!oakEl || !svgEl) throw new Error("Missing illustrated oak");
+    const baseScale = Number(svgEl.getAttribute("data-scale"));
+    // User zooms in.
+    localProps = { ...localProps, command: { kind: "zoom-in", seq: 101 } };
+    await act(async () => localRoot.render(createElement(IllustratedOakMap, localProps)));
+    await frame();
+    const zoomedScale = Number(svgEl.getAttribute("data-scale"));
+    expect(zoomedScale).toBeGreaterThan(baseScale);
+    // Subsequent ResizeObserver firing must NOT reset zoom back to fitAll.
+    await act(async () => {
+      for (const cb of callbacks) cb([], {} as ResizeObserver);
+    });
+    await frame();
+    expect(Number(svgEl.getAttribute("data-scale"))).toBeCloseTo(zoomedScale, 3);
+    // Opening the leaf drawer exposes data-panel-open="1" and --panel-inset for the strand/caption bars.
+    localProps = { ...localProps, selectedId: "D01", panelOpen: true };
+    await act(async () => localRoot.render(createElement(IllustratedOakMap, localProps)));
+    await frame();
+    expect(oakEl.getAttribute("data-panel-open")).toBe("1");
+    expect(oakEl.style.getPropertyValue("--panel-inset")).toBe("336px");
+  } finally {
+    await act(async () => localRoot.unmount());
+    localHost.remove();
+    globalThis.ResizeObserver = originalRO;
   }
 });

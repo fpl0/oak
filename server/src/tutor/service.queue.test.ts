@@ -36,6 +36,54 @@ function setup(backends: TutorBackend[]) {
 }
 
 describe("one turn at a time per conversation", () => {
+  test("cancelling the last waiter does not let a new question interrupt the active turn", async () => {
+    let finish!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const backend = new PacedBackend("anthropic-api", [{ until: gate }, { text: "ok" }]);
+    const { run } = setup([backend]);
+    const first = run(chat);
+    await Bun.sleep(10);
+    const stop = new AbortController();
+    const cancelled = run(chat, stop.signal);
+    await Bun.sleep(5);
+    stop.abort();
+    expect((await cancelled).summary.errorKind).toBe("aborted");
+    const next = run({ ...chat, userText: "A new question" });
+    await Bun.sleep(10);
+    const beforeRelease = backend.turns.length;
+    finish();
+    await Promise.all([first, next]);
+    expect(beforeRelease).toBe(1);
+    expect(backend.turns).toHaveLength(2);
+  });
+
+  test.each(["off", "claude-cli"] as const)(
+    "a queued question stays local after switching to %s",
+    async (setting) => {
+      let finish!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+      const firstBackend = new PacedBackend("anthropic-api", [{ until: gate }, { text: "ok" }]);
+      const other = new PacedBackend("claude-cli", [{ text: "ok" }]);
+      const { run, ports } = setup([firstBackend, other]);
+      const first = run(chat);
+      const next = run({ ...chat, userText: "A private question" });
+      await Bun.sleep(10);
+      expect(firstBackend.turns).toHaveLength(1);
+      ports.settings.value.backend = setting;
+      finish();
+      await first;
+      const refused = await next;
+      expect(firstBackend.turns).toHaveLength(1);
+      expect(other.turns).toHaveLength(0);
+      expect(refused.types).toEqual(["error"]);
+      expect(refused.summary.backend).toBeNull();
+    },
+  );
+
   test("turns on one conversation queue; other conversations run alongside", async () => {
     let openGate!: () => void;
     const gate = new Promise<void>((r) => {

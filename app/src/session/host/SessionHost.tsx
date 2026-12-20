@@ -63,6 +63,7 @@ function Body() {
   const block = useSession((s) => s.block);
   const warmupIndex = useSession((s) => s.warmupIndex);
   const last = useSession((s) => s.reports.at(-1));
+  const wrappedFrom = useSession((s) => s.wrappedFrom);
   const recapDone = useRunnerView((v) => v.recapDone);
   // A later capstone session resumes by playing the draft from the top (CapstoneResume), once per session.
   const capstone = useCapstoneDay(plan);
@@ -116,8 +117,9 @@ function Body() {
       if (plan.kind === "keepalive") return <SketchBlock mode="riff" />;
       const lessonGoesOn = last?.block === "new" && last.completed;
       // The mounted lesson player does its own Make, and its own Quick sketch after "Wrap up" (it hears the
-      // session's wrap through the store); it stays mounted from the New block.
-      if (plan.kind === "lesson") return <LessonView plan={plan} />;
+      // session's wrap through the store); it stays mounted from the New block. Wrapping directly from the
+      // warm-up never entered the lesson, so render the standalone Quick sketch instead of starting it.
+      if (plan.kind === "lesson" && wrappedFrom !== "warmup") return <LessonView plan={plan} />;
       if (plan.kind === "checkpoint" && lessonGoesOn) return <CheckpointView plan={plan} />;
       return <SketchBlock mode="quick" lessonId={null} />;
     }
@@ -142,7 +144,17 @@ export function SessionHost() {
   const lessonWrapping = useLessonPublic((s) => s.lesson?.status === "wrapping");
   const block = useSession((s) => s.block);
   useEffect(() => {
-    if (lessonWrapping && block === "new" && plan?.kind === "lesson" && plan.main?.splitPart !== "A")
+    const liveWrapping =
+      typeof useLessonPublic.getState === "function"
+        ? useLessonPublic.getState().lesson?.status === "wrapping"
+        : lessonWrapping;
+    if (
+      lessonWrapping &&
+      liveWrapping &&
+      block === "new" &&
+      plan?.kind === "lesson" &&
+      plan.main?.splitPart !== "A"
+    )
       sessionRunner.wrapUp();
   }, [lessonWrapping, block, plan]);
 
@@ -164,16 +176,24 @@ export function SessionHost() {
   useEffect(() => {
     if (sessionRunner.active() || !boot.data || !today.data) return;
     if (day.isPending) return;
-    const open = day.data ? ownOpenSession(day.data) : null;
-    if (open && open.day === boot.data.day) void sessionRunner.resume(open, today.data).catch(() => {});
+    // Validate the day of the server's answer. A session in it can have started
+    // just before rollover and still belong to this tab during the carry.
+    const open = day.data?.day === boot.data.day ? ownOpenSession(day.data) : null;
+    if (open) void sessionRunner.resume(open, today.data).catch(() => {});
     else void navigate({ to: "/", replace: true });
   }, [boot.data, today.data, navigate, day.isPending, day.data]);
 
   if (!live || !plan) {
-    if (boot.isError)
+    if (boot.isError || today.isError)
       return (
         <Page>
-          <ErrorState error={boot.error} onRetry={() => void boot.refetch()} />
+          <ErrorState
+            error={boot.isError ? boot.error : today.error}
+            onRetry={() => {
+              if (boot.isError) void boot.refetch();
+              if (today.isError) void today.refetch();
+            }}
+          />
         </Page>
       );
     return (
@@ -189,7 +209,7 @@ export function SessionHost() {
       : plan.title;
 
   return (
-    <Page width="full" className="flex flex-col gap-4">
+    <Page width="full" className="flex flex-col gap-4 py-4!">
       <SessionHeader title={title} lessonHasWrap={plan.kind === "lesson"} />
       <div className="relative min-h-[50vh]">
         <div inert={paused} aria-hidden={paused || undefined}>

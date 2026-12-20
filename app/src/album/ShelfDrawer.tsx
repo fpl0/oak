@@ -16,10 +16,19 @@ export const SHELF_COPY = {
   toAlbum: "Put it on the album",
   toShelf: "Move to the Shelf",
   failed: "That could not be moved. Try again.",
-  sideA: "Side A",
-  sideB: "Side B",
-  bside: "A B-side",
+  sideA: "Would appear on Side A",
+  sideB: "Would appear on Side B",
+  bside: "Would appear as a B-side",
 } as const;
+
+export function announcePlacement(track: AlbumTrack) {
+  toast.replace(
+    `placement-${track.id}`,
+    "success",
+    `“${track.title}” is on the ${track.shelved ? "Shelf" : "album"}.`,
+    "All versions and recordings are saved.",
+  );
+}
 
 /** Where a shelved track would sit on the album, in words. */
 export function shelfSideWords(t: Pick<AlbumTrack, "side" | "capstoneId">): string {
@@ -31,7 +40,7 @@ export function ShelfDrawer({ shelf }: { shelf: AlbumTrack[] }) {
   if (shelf.length === 0) return null;
   const toAlbum = async (t: AlbumTrack) => {
     try {
-      await patch.mutateAsync({ params: { id: t.id }, body: { shelved: false } });
+      announcePlacement(await patch.mutateAsync({ params: { id: t.id }, body: { shelved: false } }));
     } catch (e) {
       toast.error(SHELF_COPY.failed, errorWords(e));
     }

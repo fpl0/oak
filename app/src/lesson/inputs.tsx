@@ -18,11 +18,12 @@ import type {
   Trial,
 } from "@oak/api";
 import { fillBlanks, stripMarkers } from "@oak/api";
-import { normalize, singTargets } from "@oak/grader";
+import { normalize, resolveTarget, singTargets } from "@oak/grader";
 import type { SungResult } from "@oak/pitch";
 import { METERS } from "@oak/theory";
+import { useQuery } from "@tanstack/react-query";
 import { Play, Square } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import {
   type AnswerEnv,
   AnswerEnvProvider,
@@ -31,8 +32,9 @@ import {
   type SingTake,
   type TapEnv,
 } from "../answers/env.tsx";
+import { AnswerNavigation, QuestionNumber } from "../answers/navigation.ts";
 import { emptyValue, isComplete, responseOf } from "../answers/response.ts";
-import { summarize } from "../answers/sing.ts";
+import { type SingNote, summarize, takeSeconds } from "../answers/sing.ts";
 import {
   type AnswerFeedback,
   type AnswerKind,
@@ -41,35 +43,51 @@ import {
   type AnswerValue,
   widgetDisabled,
 } from "../answers/types.ts";
+import { AnswerFrame } from "../answers/ui.tsx";
+import { plainMd } from "../answers/widgets/InlineMd.tsx";
+import { isSungDegreeOrEcho, presentationPlan, stagingOf } from "../drills/plans.ts";
+import { isStaffTrial, meterOf, pitchedTrial, RHYTHM_PITCH } from "../drills/staff.ts";
+import { KeyHighlight, TrialStaff } from "../drills/TrialVisual.tsx";
 import { auditionCode } from "../lib/audition.ts";
 import { analyzeCode } from "../lib/grader-client.ts";
 import { useLenses } from "../lib/lenses.ts";
+import { onTargetStart } from "../lib/listening-plan.ts";
+import { onAudioStop, peekOak, stopAllAudio } from "../lib/oak.ts";
 import { Button } from "../ui/kit/Button.tsx";
 import { reportTake } from "../voice/recheck.ts";
+import type { ViewEvent, WorkbenchModel } from "../workbench/model.ts";
 import { Workbench, type WorkbenchProps } from "../workbench/Workbench.tsx";
-import { answerResponse } from "./answer-response.ts";
+import { answerResponse, savedInput, savedPart } from "./answer-response.ts";
 import { lessonWidgetFor } from "./answers.tsx";
-import { type Playing, playLead, playStimulus } from "./audio.ts";
+import { type Playing, playLead, playPlan, playStimulus } from "./audio.ts";
+import { checkReasonId } from "./check.tsx";
+import { awaitCue, awaitVoiceCue, singingReference } from "./cue-plan.ts";
 import { InlineMd, useStepHost } from "./frame.tsx";
-import { drawnTapTargets, type TakeLookup } from "./grading.ts";
-import { padStepsFor } from "./how-to.ts";
+import type { TakeLookup } from "./grading.ts";
+import { padSlotsFor, padStepsFor } from "./how-to.ts";
 import { LeadSheetView, leadSheetOf } from "./lead-sheet.tsx";
 import {
   answerSpecOf,
   codeAnswerStarter,
+  comparisonCards,
   givenStart,
   questionSpec,
   revealCode,
   withTrialOptions,
 } from "./model.ts";
-import { CodeMusic } from "./music.tsx";
-import { byEarSource, isByEar, keySignatureResponse, singLabelsFor, tonicPc } from "./rules.ts";
+import { CodeMusic, choiceMusic } from "./music.tsx";
+import { recordTargetPlay } from "./replays.ts";
+import { byEarSource, findHomeByEar, isByEar, keySignatureResponse, singLabelsFor } from "./rules.ts";
+import { heardBar } from "./stimulus-timing.ts";
+import { tapClock } from "./tap-plan.ts";
 import { useTargetMarks } from "./target-marks.ts";
 import { isMatchSound, MATCH_SOUND_LABELS } from "./wave5.ts";
 import { chromaticNeighbours, guideChordOf, keyChangeOf, seventhsTaught } from "./wave6.ts";
 import {
   bpmInUnit,
   chordStyleFor,
+  hideOddFactsFor,
+  hideRnChordSymbolsFor,
   jazzNumerals,
   lanesResponse,
   lessonTrackLenses,
@@ -83,6 +101,10 @@ type Part = Exclude<Exercise, AllEx>;
 export interface InputRuntime {
   tapStart: number | null;
   plays: number;
+  /** The stimulus and post-check controls share the same target allowance. */
+  onPlaysChange?: (plays: number) => void;
+  /** Each call in a Quiet mode echo set reports its own self-check. */
+  onQuietPart?: () => void;
   /** The slot a slot strip is playing (`P`), stopped when another slot plays. */
   slotPlaying?: { stop(): void } | null;
   /** Wave 7 (`tap.lanes`): the lane of each tap of the last two-lane take (0 = F, the first lane). */
@@ -128,26 +150,35 @@ export function starterOf(ex: Exercise): { code: string; editable: CodeRange[] |
   return { code: "", editable: null };
 }
 
-export function initialInput(ex: Part, trial: Trial | null = null): unknown {
-  if (isCodeInput(ex)) return starterOf(ex).code;
+export function initialInput(ex: Part, trial: Trial | null = null, saved?: AttemptResponse): unknown {
+  if (isCodeInput(ex)) return saved && "code" in saved ? saved.code : starterOf(ex).code;
   if (ex.kind === "run-investigate")
     return {
       code: starterOf(ex).code,
-      answers: ex.questions.map((q) => emptyValue(questionSpec(q) as AnswerSpecOf<AnswerKind>)),
+      answers: ex.questions.map((q, i) => {
+        const answer = savedPart(saved, i);
+        const spec = questionSpec(q);
+        return (answer && savedInput(spec, answer)) ?? emptyValue(spec as AnswerSpecOf<AnswerKind>);
+      }),
     } satisfies InvestigateValue;
   // A drawn trial can bring its own answer shape (a "which bar" trial is a choice among its bars).
   const spec = withTrialOptions(answerSpecOf(ex), trial);
+  const prior = saved ? savedInput(spec, saved) : null;
+  if (prior !== null) return prior;
   const given = givenStart(ex, spec);
   if (given) return given;
   return spec ? emptyValue(spec as AnswerSpecOf<AnswerKind>) : null;
 }
 
+export function answeredQuestions(ex: Extract<Part, { kind: "run-investigate" }>, value: unknown): boolean[] {
+  const { answers } = value as InvestigateValue;
+  return ex.questions.map((q, i) => isComplete(questionSpec(q), answers[i] as AnswerValue));
+}
+
 export function inputReady(ex: Part, value: unknown, trial: Trial | null = null): boolean {
+  if (ex.kind === "transcribe-step") return typeof value === "string" && value.trim().length > 0;
   if (isCodeInput(ex)) return typeof value === "string";
-  if (ex.kind === "run-investigate") {
-    const v = value as InvestigateValue;
-    return ex.questions.every((q, i) => isComplete(questionSpec(q), v.answers[i] as AnswerValue));
-  }
+  if (ex.kind === "run-investigate") return answeredQuestions(ex, value).every(Boolean);
   const spec = withTrialOptions(answerSpecOf(ex), trial);
   if (!spec) return true;
   if (spec.ui === "keyboard") return Array.isArray(value) && value.length > 0;
@@ -189,6 +220,38 @@ export function inputResponse(
  */
 export const STIMULUS_PLAY_EVENT = "oak:stimulus-play";
 
+function CountInLabel({
+  playing,
+  count,
+  bars,
+  beats,
+}: {
+  playing: Playing | null;
+  count: number;
+  bars: number;
+  beats: number;
+}) {
+  const [phase, setPhase] = useState("");
+  useEffect(() => {
+    if (!playing) return;
+    const show = () => {
+      const ctx = peekOak()?.ctx;
+      if (ctx) setPhase(heardBar(ctx.currentTime, playing.startAt, playing.barSec, bars, count));
+    };
+    show();
+    const tick = setInterval(show, 65);
+    return () => {
+      clearInterval(tick);
+      setPhase("");
+    };
+  }, [playing, count, bars]);
+  return (
+    <span data-testid="count-in-label" role="status" className="text-sm tabular-nums text-text-2">
+      {playing ? phase : count > 0 ? `${count * beats} clicks before bar 1` : `${bars} bars`}
+    </span>
+  );
+}
+
 /** Plays a stimulus with its count-in; counts plays against the cue's replay allowance. */
 export function StimulusPlayer({
   ex,
@@ -204,44 +267,111 @@ export function StimulusPlayer({
   onStart?: (p: Playing) => void;
 }) {
   const h = useStepHost();
+  const navigation = useContext(AnswerNavigation);
   const [playing, setPlaying] = useState<Playing | null>(null);
+  const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [plays, setPlays] = useState(runtime.plays);
+  const playButton = useRef<HTMLButtonElement>(null);
+  const request = useRef<AbortController | null>(null);
+  useEffect(() => {
+    setPlays(runtime.plays);
+    setLoading(false);
+    setFailed(false);
+    runtime.onPlaysChange = setPlays;
+    return () => {
+      request.current?.abort();
+      if (runtime.onPlaysChange === setPlays) delete runtime.onPlaysChange;
+    };
+  }, [runtime]);
   const stim = "stimulus" in ex ? ex.stimulus : undefined;
   const cue = "cue" in ex ? ex.cue : undefined;
   useEffect(() => () => playing?.stop(), [playing]);
   if (!stim || (stim.src !== "code" && stim.src !== "generator")) return null;
-  if (stim.src === "generator" && !trial) return null;
+  if (comparisonCards(ex)) return null;
+  if (stim.src === "generator" && (!trial || trial.params.playFirst === false || trial.events.length === 0))
+    return null;
+  const barTrial =
+    stim.src === "generator" &&
+    trial &&
+    (trial.params.barCounter === true ||
+      (trial.family === "fam.frm.blues" && trial.params.ui === "bar-buttons"))
+      ? trial
+      : null;
   const replays = cue?.replays ?? -1;
-  const left = replays < 0 ? null : Math.max(0, replays + 1 - runtime.plays);
-  const start = async () => {
+  const left = replays < 0 ? null : Math.max(0, replays + 1 - plays);
+  const meter = ex.meter ?? h.env.meter;
+  const review =
+    h.mode === "lesson" && (h.result?.status === "pass" || h.result?.status === "fail" || h.rung >= 3);
+  const slower =
+    review &&
+    ex.kind === "identify" &&
+    (stim.src === "code" || stim.family === "fam.snd.params") &&
+    replays === -1
+      ? ex.hints?.flatMap((hint) => (hint !== "auto" && hint.replay?.rate ? [hint.replay.rate] : []))[0]
+      : undefined;
+  const start = async (rate = 1) => {
     setFailed(false);
+    setLoading(true);
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    const { signal } = controller;
+    const unsubscribe = onAudioStop(controller, () => {
+      if (request.current === controller) setLoading(false);
+    });
     try {
       const p = await playStimulus({
+        signal,
+        rate,
         ...(stim.src === "code" ? { code: stim.code } : { trial }),
         bars: stim.src === "code" ? stim.bars : Number(trial?.params.bars ?? 1),
-        meter: ex.meter ?? h.env.meter,
+        meter,
         key: ex.key ?? h.env.key,
         countInBars: cue?.countInBars ?? 0,
         click: cue?.click ?? false,
         // A code stimulus plays its "chords that set home" first, as a drill trial does (U03.L02 S6).
         ...(stim.src === "code" && cue ? { context: cue.context } : {}),
       });
-      runtime.plays += 1;
+      if (signal.aborted) {
+        p.stop();
+        return;
+      }
+      signal.addEventListener("abort", () => p.stop(), { once: true });
+      const oak = peekOak();
+      if (oak)
+        onTargetStart(oak.ctx, p.firstSoundAt ?? p.startAt, p.done, () => {
+          recordTargetPlay(runtime);
+          h.onEarStart?.();
+        });
       setPlaying(p);
       onStart?.(p);
       void p.done.then(() => setPlaying((cur) => (cur === p ? null : cur)));
     } catch {
-      setFailed(true);
+      if (!signal.aborted) setFailed(true);
+    } finally {
+      unsubscribe();
+      if (request.current === controller) setLoading(false);
     }
   };
   return (
     <div className="flex flex-wrap items-center gap-3" data-testid="stimulus">
       <Button
+        ref={playButton}
         variant="secondary"
-        icon={playing ? <Square aria-hidden className="size-3.5" /> : <Play aria-hidden className="size-4" />}
+        aria-describedby={h.onEarStart ? checkReasonId(h.mode, h.step.id) : undefined}
+        aria-busy={loading || undefined}
+        icon={
+          playing || loading ? (
+            <Square aria-hidden className="size-3.5" />
+          ) : (
+            <Play aria-hidden className="size-4" />
+          )
+        }
         onClick={(e) => {
-          if (playing) {
-            playing.stop();
+          if (playing || loading) {
+            request.current?.abort();
+            setLoading(false);
             setPlaying(null);
           } else {
             // Said at the press, before the sounds load, so a host can move on (a checkpoint hands the focus to
@@ -250,17 +380,58 @@ export function StimulusPlayer({
             void start();
           }
         }}
+        onKeyDown={navigation?.startAnswer}
         data-testid="play-stimulus"
       >
-        {playing ? "Stop" : runtime.plays > 0 ? "Play again" : label}
+        {loading ? "Cancel loading" : playing ? "Stop" : plays > 0 ? "Play again" : label}
       </Button>
-      {left !== null && (
-        <span className="text-sm text-text-3" aria-live="polite">
-          {left > 0 ? `${left} ${left === 1 ? "play" : "plays"} included` : "Extra plays count a little less"}
+      {slower && (
+        <Button
+          size="sm"
+          disabled={!!playing || loading}
+          onClick={() => {
+            playButton.current?.focus();
+            void start(slower);
+          }}
+          data-testid="slow-stimulus"
+        >
+          Play at {Math.round(slower * 100)}%
+        </Button>
+      )}
+      {ex.kind === "identify" && stim.src === "code" && ex.cue.countInBars > 0 && (
+        <CountInLabel
+          playing={playing}
+          count={ex.cue.countInBars}
+          beats={METERS[meter].unitsPerBar}
+          bars={stim.bars}
+        />
+      )}
+      {barTrial && (
+        <CountInLabel
+          playing={playing}
+          count={barTrial.cue.countInBars}
+          beats={METERS[meter].unitsPerBar}
+          bars={Number(barTrial.params.bars) - Number(barTrial.params.cueBars ?? 0)}
+        />
+      )}
+      {left !== null && h.mode === "checkpoint" ? (
+        <span className="text-sm text-text-3" aria-live="polite" data-testid="checkpoint-plays">
+          {playing && plays === 0 ? "Listening…" : `${plays} ${plays === 1 ? "play" : "plays"}`} · Replay as
+          needed. Your last saved answer counts.
         </span>
+      ) : (
+        left !== null && (
+          <span className="text-sm text-text-3" aria-live="polite">
+            {left > 0
+              ? `${left} ${left === 1 ? "play" : "plays"} included`
+              : "Extra plays count a little less"}
+          </span>
+        )
       )}
       {failed && (
-        <span className="text-sm text-text-2">The sound did not start. Press any key, then try again.</span>
+        <span role="status" className="text-sm text-text-2">
+          The sound did not start. Check the audio status and press Play to try again.
+        </span>
       )}
     </div>
   );
@@ -273,6 +444,8 @@ export interface PartInputProps {
   slot: "stage" | "answer";
   /** Workbench ID slug, unique on the page. */
   wbId: string;
+  /** Pointing questions share the stage model and its canonical event IDs with the keyboard alternative. */
+  pointing?: { model: WorkbenchModel | null; setModel(model: WorkbenchModel): void };
   feedback: AnswerFeedback;
   result: GradeResult | null;
   rung: HintRung;
@@ -297,33 +470,105 @@ export interface PartInputProps {
   label?: string;
 }
 
-function useWorkbenchBase(ex: Part, variant?: "full" | "compact"): Omit<WorkbenchProps, "id" | "code"> {
-  const h = useStepHost();
-  const base = h.workbench;
+/** Merges per-part key, meter, BPM, loopBars, pickup and lint overrides onto the step's base Workbench props. */
+export function partWorkbenchBase(
+  base: Omit<WorkbenchProps, "id" | "code">,
+  ex: Part,
+  opts: {
+    variant?: "full" | "compact";
+    hideOddFacts?: boolean;
+    stepLoopBars?: number | undefined;
+    isAllPart?: boolean;
+  } = {},
+): Omit<WorkbenchProps, "id" | "code"> {
+  const refBars =
+    "reference" in ex && ex.reference && "bars" in ex.reference && typeof ex.reference.bars === "number"
+      ? ex.reference.bars
+      : ex.kind === "code-make"
+        ? ex.bars[1]
+        : ex.kind === "transcribe-step"
+          ? ex.grading.mode === "auto"
+            ? ex.grading.reference.bars
+            : "bars" in ex.stimulus && typeof ex.stimulus.bars === "number"
+              ? ex.stimulus.bars
+              : undefined
+          : undefined;
+  const loopBars =
+    refBars !== undefined && (opts.isAllPart || opts.stepLoopBars === undefined) ? refBars : undefined;
   const lessonCtx = {
     ...base.lessonCtx,
     ...(ex.key ? { key: ex.key } : {}),
     ...(ex.meter ? { meter: ex.meter } : {}),
+    ...(typeof ex.bpm === "number" ? { defaultBpm: ex.bpm } : {}),
+    ...(loopBars !== undefined ? { loopBars } : {}),
   };
+  const lint =
+    base.lint && (ex.key || ex.meter)
+      ? {
+          ...base.lint,
+          ...(ex.key ? { key: ex.key } : {}),
+          ...(ex.meter ? { meter: ex.meter } : {}),
+        }
+      : base.lint;
   // A part with its own pickup (contracts §6.11) shows bar 0 as the pickup bar, as it is graded.
   // The part's own variant (a part of an "all" step is compact), else the step's: code with long lines gets the
   // full width with the music under it (LessonPlayer `wide`). review:journey: the step's choice was overwritten
   // with "full", so A1.L01's `.scope()` line was cut off in a half-width editor beside an empty column.
-  const v = variant ?? (base.variant === "compact" ? "compact" : "full");
-  return { ...base, lessonCtx, variant: v, ...(ex.pickup ? { pickup: ex.pickup } : {}) };
+  const v = opts.variant ?? (base.variant === "compact" ? "compact" : "full");
+  return {
+    ...base,
+    lessonCtx,
+    ...(lint ? { lint } : {}),
+    variant: v,
+    ...(ex.pickup ? { pickup: ex.pickup } : {}),
+    ...(opts.hideOddFacts ? { hideOddFacts: true } : {}),
+  };
+}
+
+function useWorkbenchBase(ex: Part, variant?: "full" | "compact"): Omit<WorkbenchProps, "id" | "code"> {
+  const h = useStepHost();
+  return partWorkbenchBase(h.workbench, ex, {
+    ...(variant !== undefined ? { variant } : {}),
+    hideOddFacts: hideOddFactsFor(ex, h.result),
+    stepLoopBars: h.step.ui.loopBars ?? h.step.example?.bars,
+    isAllPart: h.exercise?.kind === "all",
+  });
+}
+
+/** True when the exercise enforces `edit-only-regions` and CodeMirror should hard-lock outside `⟪…⟫`. */
+function hasEditOnlyRegions(ex: Exercise): boolean {
+  if ("constraints" in ex && ex.constraints?.some((c) => c.c === "edit-only-regions")) return true;
+  if ("answer" in ex && ex.answer && typeof ex.answer === "object" && "constraints" in ex.answer) {
+    return ex.answer.constraints?.some((c) => c.c === "edit-only-regions") ?? false;
+  }
+  return false;
 }
 
 /** The Workbench of a code part, its A/B target and its marks. */
-function CodeStage(p: PartInputProps & { code: string; setCode(code: string): void; readOnly?: true }) {
+function CodeStage(
+  p: PartInputProps & {
+    code: string;
+    setCode(code: string): void;
+    readOnly?: true;
+    point?: NonNullable<WorkbenchProps["point"]>;
+  },
+) {
   const base = useWorkbenchBase(p.ex, p.variant);
   const starter = starterOf(p.ex);
   const { editable } = starter;
-  // The ⟪…⟫ regions are the only editable text: they are boxed, and a keyboard focus lands in them.
+  const lockedRegions = !p.readOnly && !!editable && editable.length > 0 && hasEditOnlyRegions(p.ex);
+  // When `edit-only-regions` is active, CodeMirror hard-locks outside `⟪…⟫`; otherwise `useTargetMarks` renders
+  // `⟪…⟫` as a soft dashed highlight box until edited (identical to `MakeStep`).
   useTargetMarks(p.wbId, p.readOnly ? null : editable, p.code === starter.code, p.result);
-  const reference = isByEar(p.ex) ? byEarSource(p.ex).code : revealCode(p.ex);
+  const recording = p.ex.kind === "transcribe-step" && p.ex.stimulus.src === "code" ? p.ex.stimulus : null;
+  const reference = recording?.code ?? (isByEar(p.ex) ? byEarSource(p.ex).code : revealCode(p.ex));
   // A1's "match this sound" (a controls matcher): the sound to match is the point, so it is heard from the start.
   const matchSound = isMatchSound(p.ex);
+  // Before the first check the task already explains how to play and check.
+  // Keep the panel for A/B playback and any feedback beyond the sidebar verdict.
+  const onlyStarter = p.result?.diagnostics.length === 1 && p.result.diagnostics[0]?.id === "code.unchanged";
   const audible =
+    !!recording ||
     isByEar(p.ex) ||
     matchSound ||
     ("target" in p.ex && p.ex.target && typeof p.ex.target === "object" && "audible" in p.ex.target
@@ -332,6 +577,7 @@ function CodeStage(p: PartInputProps & { code: string; setCode(code: string): vo
   // ux §3.6: A/B from rung 2 on a modify step, always on a dictation. A modify step that starts by ear (its
   // roll appears only after a failed check, `revealRollAfter`) can be heard from the start: the ear is the point.
   const abAudible =
+    recording ||
     isByEar(p.ex) ||
     matchSound ||
     (p.ex.kind === "code-modify" && p.ex.target.revealRollAfter !== undefined && !p.ex.target.showRoll)
@@ -340,16 +586,25 @@ function CodeStage(p: PartInputProps & { code: string; setCode(code: string): vo
   return (
     <Workbench
       {...base}
+      {...(p.pointing
+        ? {
+            onModel: (model: WorkbenchModel) => {
+              base.onModel?.(model);
+              p.pointing?.setModel(model);
+            },
+          }
+        : {})}
+      {...(p.point ? { point: p.point } : {})}
       id={p.wbId}
       code={p.code}
-      // The regions' boxes follow every edit (wave4.md §3.5), not only the pristine starter.
-      {...(!p.readOnly && (editable?.length ?? 0) > 0 ? { targetRegions: true } : {})}
+      // The regions' boxes follow every edit (wave4.md §3.5) only when the editor hard-locks outside `⟪…⟫`.
+      {...(lockedRegions ? { targetRegions: true } : {})}
       {...(p.readOnly
         ? { readOnly: true as const }
-        : editable && editable.length > 0
-          ? { readOnly: { editable } }
+        : lockedRegions
+          ? { readOnly: { editable, starter: starter.code } }
           : {})}
-      {...(p.workbenchFeedback
+      {...(p.workbenchFeedback && ((reference && audible) || (p.result && !onlyStarter))
         ? {
             feedback: {
               result: p.result,
@@ -359,11 +614,13 @@ function CodeStage(p: PartInputProps & { code: string; setCode(code: string): vo
           }
         : {})}
       target={reference && audible ? { code: reference, audible: abAudible } : null}
-      {...(isByEar(p.ex)
-        ? { abLabels: { a: "Your code", b: "The tune" } }
-        : matchSound
-          ? { abLabels: { ...MATCH_SOUND_LABELS } }
-          : {})}
+      {...(recording
+        ? { abLabels: { a: "Your code", b: "The recording" } }
+        : isByEar(p.ex)
+          ? { abLabels: { a: "Your code", b: "The tune" } }
+          : matchSound
+            ? { abLabels: { ...MATCH_SOUND_LABELS } }
+            : {})}
       onChange={(c) => p.setCode(c)}
       onEvaluated={(o) => {
         if (o.ok) p.onRun?.(o.code);
@@ -406,7 +663,7 @@ export function AnswerWidgetHost(p: {
       label={p.label}
       rung={p.rung}
       idBase={p.idBase}
-      audition={(code) => auditionCode(code, 1)}
+      audition={(code, bars = 1, onEnd) => auditionCode(code, bars, onEnd)}
       {...(p.autoFocus ? { autoFocus: true } : {})}
       {...(locked ? { locked: true } : {})}
       {...(p.retake ? { retake: p.retake } : {})}
@@ -416,14 +673,35 @@ export function AnswerWidgetHost(p: {
 
 type SingNotes = NonNullable<AnswerEnv["sing"]>["notes"];
 
+/** Match the target's clock, including rests and any notes the mic missed. */
+async function playPitches(notes: readonly SingNote[], signal: AbortSignal) {
+  const plan = {
+    events: notes.map(({ at, dur, midi }) => ({ at, dur, value: { s: "piano", note: midi } })),
+    durationSec: takeSeconds(notes),
+    preload: ["piano"],
+  };
+  await awaitVoiceCue(await playPlan(plan, signal), signal);
+}
+
 /**
  * The notes of a sing step whose target is read from music (`from: "stimulus"` or `"reference"`): the stimulus
  * (or the reference's first solution) is evaluated for its own bars, as the grader does (`singPerformance` in
- * grading.ts), so the lane shows the very notes the take is graded against. `null` while it is read, or for a
- * step that has none (degree targets are computed synchronously by the caller).
+ * grading.ts), so the lane shows the very notes the take is graded against. Share the analysis across
+ * parts of one score. Each part still selects its own line, including after a change of track.
  */
-function useSungFromMusic(ex: Part, key: AnswerEnvKey, meter: AnswerEnvMeter): SingNotes | null {
-  const sing = ex.kind === "sing" && ex.target.from !== "degrees" ? ex : null;
+function useSungFromMusic(
+  ex: Part,
+  trial: Trial | null,
+  key: AnswerEnvKey,
+  meter: AnswerEnvMeter,
+): {
+  notes: SingNotes | null;
+  preparation?: NonNullable<AnswerEnv["singPreparation"]>;
+} {
+  const sing =
+    ex.kind === "sing" && ex.target.from !== "degrees" && !Array.isArray(trial?.params.singTargets)
+      ? ex
+      : null;
   const src = !sing
     ? null
     : sing.target.from === "reference"
@@ -438,24 +716,39 @@ function useSungFromMusic(ex: Part, key: AnswerEnvKey, meter: AnswerEnvMeter): S
       : sing.stimulus.src === "code"
         ? (sing.stimulus.bars ?? 4)
         : 4;
-  const [notes, setNotes] = useState<{ for: string; notes: SingNotes } | null>(null);
-  const id = sing && src ? `${src}|${bars}|${meter}|${key?.tonic ?? ""}:${key?.mode ?? ""}` : null;
-  useEffect(() => {
-    if (!sing || !src || !id) return;
-    let live = true;
-    void analyzeCode(src, { mode: "lesson", bars, lint: null, meter })
-      .then((res) => {
-        if (!live || !res.ok) return;
-        const n = normalize(res, key ? { meter, key } : { meter });
-        const targets = singTargets(sing.target, n, key, meter, n.cps);
-        setNotes({ for: id, notes: targets.map((t) => ({ midi: t.midi, at: t.on, dur: t.off - t.on })) });
-      })
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, [id]);
-  return notes && notes.for === id ? notes.notes : null;
+  const music = useQuery({
+    queryKey: ["sing-music", src, bars, meter, key?.tonic, key?.mode],
+    enabled: !!src,
+    networkMode: "always", // Local worker. Listening and practice also work offline.
+    retry: false,
+    staleTime: Infinity,
+    gcTime: 0,
+    queryFn: async () => {
+      if (!src) throw new Error("Missing music");
+      const res = await analyzeCode(src, { mode: "lesson", bars, lint: null, meter });
+      if (!res.ok) throw new Error("The score could not be read");
+      return normalize(res, key ? { meter, key } : { meter });
+    },
+    select: (n) =>
+      sing
+        ? singTargets(sing.target, n, key, meter, n.cps).map((t) => ({
+            midi: t.midi,
+            at: t.on,
+            dur: t.off - t.on,
+          }))
+        : [],
+  });
+  if (!sing || !src) return { notes: null };
+  // Another part of this score may be retrying. Keep this line (and any take in progress) available.
+  if (music.data?.length) return { notes: music.data };
+  if (music.isPending || music.isFetching) return { notes: null, preparation: { state: "loading" } };
+  return {
+    notes: null,
+    preparation: {
+      state: music.isError ? "failed" : "empty",
+      retry: () => void music.refetch({ cancelRefetch: false }),
+    },
+  };
 }
 
 type AnswerEnvKey = Parameters<typeof singTargets>[2];
@@ -524,16 +817,56 @@ export function useAnswerEnvFor(
   code: string | null,
 ): AnswerEnv {
   const h = useStepHost();
-  const fromMusic = useSungFromMusic(
+  const { notes: fromMusic, preparation } = useSungFromMusic(
     ex,
+    trial,
     ex.kind === "sing" ? (ex.key ?? h.env.key) : null,
     ex.kind === "sing" ? (ex.meter ?? h.env.meter) : h.env.meter,
   );
+  const tapTake = useRef<AbortController | null>(null);
+  const slotAbort = useRef<AbortController | null>(null);
+  useEffect(
+    () => () => {
+      tapTake.current?.abort();
+      tapTake.current = null;
+      slotAbort.current?.abort();
+      slotAbort.current = null;
+      runtime.slotPlaying?.stop();
+      runtime.slotPlaying = null;
+    },
+    [ex.id, runtime],
+  );
+  const playSlot = (opts: Omit<Parameters<typeof playStimulus>[0], "signal">) => {
+    slotAbort.current?.abort();
+    runtime.slotPlaying?.stop();
+    runtime.slotPlaying = null;
+    const controller = new AbortController();
+    slotAbort.current = controller;
+    void playStimulus({ ...opts, signal: controller.signal })
+      .then((p) => {
+        if (controller.signal.aborted) {
+          p.stop();
+          return;
+        }
+        controller.signal.addEventListener("abort", () => p.stop(), { once: true });
+        runtime.slotPlaying = p;
+      })
+      .catch(() => null);
+  };
   const allLenses = useLenses();
   const lenses = allLenses.shown;
   const env: AnswerEnv = { profile: h.env.profile, quiet: h.voice.quiet, audio: appAudio };
+  env.choiceThumb = choiceMusic;
+  if (preparation) env.singPreparation = preparation;
   // A checkpoint stores the answer without grading it ("Save answer"), so the widgets' Enter hint says so.
+  if (h.mode === "lesson" && h.result?.status === "pass") env.hostAnnouncesPass = true;
+  if (typeof trial?.params.showKey === "number") env.nameKey = true;
+  const expected = trial?.expected ?? ("correct" in ex ? ex.correct : undefined);
+  if (expected && typeof expected === "object" && "text" in expected && Array.isArray(expected.text)) {
+    env.textParts = expected.text.length;
+  }
   if (h.mode === "checkpoint") env.submitVerb = "save";
+  else if (ex.kind === "predict") env.submitVerb = "lock in my guess";
   useDevSingTargets(ex.id, singTargetMidis(ex, trial, fromMusic, h.env));
   if (code !== null) env.code = code;
   // The Workbench's labels are the content's inside a step; the answer widgets read the learner's lenses
@@ -544,8 +877,9 @@ export function useAnswerEnvFor(
     degrees: lenses.degrees || labels.some((l) => l.includes("degree")),
     solfege: lenses.solfege || labels.some((l) => l.includes("solfege")),
     noteNames: lenses.noteNames || labels.includes("note"),
-    // Wave 4 chord lenses: the RN palette prints a numeral's chord symbol only with that lens on.
-    chordSymbols: allLenses.chords.shown.chordSymbols,
+    // Wave 4 chord lenses: the RN palette prints a numeral's chord symbol only with that lens on,
+    // and never before passing when the code stimulus already shows the chord names.
+    chordSymbols: hideRnChordSymbolsFor(ex, h.result) ? false : allLenses.chords.shown.chordSymbols,
     romanNumerals: allLenses.chords.shown.romanNumerals,
   };
   // Wave 7 (wave7.md §4.2, §4.4): the tracks' lenses a widget reads — the keyboard labels a hand voicing's type
@@ -597,19 +931,14 @@ export function useAnswerEnvFor(
       ...(changeStim?.src === "code"
         ? {
             play: (bar: number) => {
-              runtime.slotPlaying?.stop();
               const fromBar = Math.max(0, bar - 1);
-              void playStimulus({
+              playSlot({
                 code: changeStim.code,
                 bars: changeStim.bars,
                 meter,
                 key: ex.key ?? h.env.key,
                 span: { fromBar, bars: Math.max(1, Math.min(2, changeStim.bars - fromBar)) },
-              })
-                .then((p) => {
-                  runtime.slotPlaying = p;
-                })
-                .catch(() => null);
+              });
             },
           }
         : {}),
@@ -644,65 +973,73 @@ export function useAnswerEnvFor(
     if (bars > 0 && per > 0)
       env.slots = {
         play: (slot) => {
-          runtime.slotPlaying?.stop();
-          void playStimulus({
+          playSlot({
             ...(slotStim.src === "code" ? { code: slotStim.code } : { trial }),
             bars,
             meter,
             key: ex.key ?? h.env.key,
             span: { fromBar: slot * per, bars: per },
-          })
-            .then((p) => {
-              runtime.slotPlaying = p;
-            })
-            .catch(() => null);
+          });
         },
       };
   }
-  if (ex.kind === "staff-write" || ex.kind === "staff-read" || ex.kind === "dictation") {
+  if (trial && isStaffTrial(trial)) {
+    // A checkpoint presents generated dictation as an identify item. Match the staff used in Practice.
+    env.staff = { meter: meterOf(trial), ...(pitchedTrial(trial) ? {} : { rhythmOnly: RHYTHM_PITCH }) };
+  } else if (ex.kind === "staff-write" || ex.kind === "staff-read" || ex.kind === "dictation") {
     // d5: a swung step's staff is written straight and says "Swing 8ths" (contracts §6.10 item 3).
     const swing = ex.swing ?? h.env.swing;
     env.staff = { meter: METERS[ex.meter ?? h.env.meter], ...(swing ? { swing } : {}) };
   }
   if (ex.kind === "tap") {
-    const meter = ex.meter ?? h.env.meter;
-    // A drawn echo (U13.L05 S2, U13.L06 S3): the pad runs at the trial's tempo and stays open through the echo,
-    // the figure heard first, then tapped back where the trial's targets are.
-    const echo = trial ? drawnTapTargets(trial) : null;
-    const trialBpm = trial && typeof trial.params.bpm === "number" ? trial.params.bpm : null;
-    const bpm = trialBpm ?? (typeof ex.bpm === "number" ? ex.bpm : h.env.bpm);
-    const barSec = (60 / bpm) * METERS[meter].unitsPerBar;
-    const bars = echo ? Math.max(ex.bars, Math.ceil(((echo[echo.length - 1] ?? 0) + 0.3) / barSec)) : ex.bars;
+    const clock = trial?.params.mode === "tap" ? tapClock(trial) : null;
+    const meter = clock?.meter ?? ex.meter ?? h.env.meter;
+    const lanesEnv = tapLanesEnv(ex);
+    const padSlots = padSlotsFor(h.lesson.id, meter, Boolean(lanesEnv.lanes));
+    const padSteps = padSlots === null ? padStepsFor(h.lesson.id, meter) : null;
     env.tap = {
-      bars,
-      bpm,
+      bars: clock?.bars ?? ex.bars,
+      listenBars: clock?.listenBars ?? 0,
+      ...(clock?.echoSound ? { echoSound: clock.echoSound } : {}),
+      bpm: clock?.bpm ?? (typeof ex.bpm === "number" ? ex.bpm : h.env.bpm),
       beatsPerBar: METERS[meter].unitsPerBar,
       // Wave 6 (U13.L04): in 6/8, 9/8 and 12/8 the beat is the dotted quarter; the pad draws each beat in three.
       meter: METERS[meter],
       // Clarity pass (2026-11-22): the pad counts only what the learner has been taught. Before U01.L04 a beat is
-      // one cell ("1 2 3 4"); until U01.L06 two ("1 & 2 &"); "1 e & a" only once sixteenths are taught.
-      ...(padStepsFor(h.lesson.id, meter) !== null
-        ? { stepsPerBeat: padStepsFor(h.lesson.id, meter) as number }
-        : {}),
-      countInBars: ex.cue.countInBars,
+      // one cell ("1 2 3 4"); until U01.L06 two ("1 & 2 &"); "1 e & a" only once sixteenths are taught. For 3:2
+      // polyrhythms (R2.L04 and two-lane 3:2 trials) the pad shows six even slots ("1 2 3 4 5 6").
+      ...(padSlots !== null ? { slotsPerBar: padSlots } : {}),
+      ...(padSteps !== null ? { stepsPerBeat: padSteps } : {}),
+      countInBars: ex.cue.countInBars || 1,
       // Wave 7 (`tap.lanes`): two lanes, F for the first and J for the second; the pad says which lane each tap
       // came on, kept for the response (`lanesResponse`).
-      ...tapLanesEnv(ex),
+      ...lanesEnv,
       onTake: (take) => {
         runtime.tapVoices = [...take.voices];
       },
       start: async () => {
+        tapTake.current?.abort();
+        const take = new AbortController();
+        tapTake.current = take;
         const p = await playStimulus({
+          signal: take.signal,
           ...(ex.stimulus.src === "code" ? { code: ex.stimulus.code } : { trial }),
           bars: trial ? Number(trial.params.bars ?? ex.bars) : ex.bars,
           meter,
           key: ex.key ?? h.env.key,
           countInBars: Math.max(1, ex.cue.countInBars),
+          groupCount: true,
           click: ex.cue.click,
         });
+        void awaitCue(p, take.signal);
         runtime.tapStart = p.startAt;
         runtime.plays += 1;
         return p.startAt;
+      },
+      stop: () => {
+        tapTake.current?.abort();
+        tapTake.current = null;
+        stopAllAudio();
       },
     };
   }
@@ -712,35 +1049,94 @@ export function useAnswerEnvFor(
       ? (trial.params.singTargets as { midi: number; on: number; off: number }[])
       : null;
   if (ex.kind === "sing" && trialTargets && trial) {
+    const sight = ex.mode === "sight" || trial.params.playFirst === false;
+    const key = ex.key ?? h.env.key;
+    // The generated score can be in a different meter from the checkpoint shell.
+    const meter = ex.meter ?? (trial.params.meter ? meterOf(trial).id : h.env.meter);
     const degrees = ex.target.from === "degrees" ? ex.target.degrees : [];
     const labels = singLabelsFor(ex, h.lesson.id);
+    // Use the same single, comfortable cadence and response beat as Practice.
+    // A degree is sung from the key alone. A resolution gives only its opening
+    // note. The complete model is available after handing in the checkpoint.
+    const stage =
+      !sight && ex.role === "checkpoint" && isSungDegreeOrEcho(trial)
+        ? stagingOf(trial, h.env.profile)
+        : null;
+    const call = stage && presentationPlan(stage);
+    const playCall =
+      call && (async (signal: AbortSignal) => awaitVoiceCue(await playPlan(call, signal), signal, runtime));
+    const cueLabel =
+      trial.family === "fam.deg.sing"
+        ? "Hear the key"
+        : trial.family === "fam.deg.resolve"
+          ? "Hear the key and first note"
+          : null;
     env.sing = {
       notes: trialTargets.map((t, i) => {
         const d = degrees[i];
-        return { midi: t.midi, at: t.on, dur: t.off - t.on, ...(d ? { degree: d } : { label: "" }) };
+        return {
+          midi: t.midi,
+          at: t.on,
+          dur: t.off - t.on,
+          ...(d && !sight ? { degree: d } : { label: "" }),
+        };
       }),
       mode: ex.mode,
       tol: ex.tol,
       showTrace: ex.showTrace,
       labels,
+      playPitches,
+      ...(stage && call && playCall
+        ? {
+            leadIn: Math.max(0, stage.responseAt - call.durationSec),
+            playTarget: playCall,
+            ...(cueLabel && { cueLabel }),
+          }
+        : {}),
+      ...(sight
+        ? {
+            reference: singingReference(ex, key),
+            playTarget: async (signal: AbortSignal, automatic = false) => {
+              // The model starts on the response downbeat, without another home cue or count.
+              const bars = Number(trial.params.bars ?? 1);
+              const p = await playStimulus({ signal, trial, bars, meter, key, span: { fromBar: 0, bars } });
+              await awaitVoiceCue(p, signal, automatic ? undefined : runtime);
+            },
+          }
+        : {}),
       ...(ex.cue.countInBars > 0
         ? {
             countIn: {
-              beats: ex.cue.countInBars * METERS[ex.meter ?? h.env.meter].unitsPerBar,
+              beats: ex.cue.countInBars * METERS[meter].unitsPerBar,
               bpm: Number(trial.params.bpm ?? h.env.bpm),
             },
           }
         : {}),
-      playCue: async () => {
+      playCue: async (signal) => {
+        // A reading trial's events are its score. SingCapture counts in once the mic opens.
+        if (playCall) return playCall(signal);
+        if (sight) {
+          const lead = await playLead({
+            key,
+            context: ex.cue.context,
+            countInBars: 0,
+            meter,
+            cps: trial.cps,
+            signal,
+          });
+          await awaitVoiceCue(lead, signal);
+          return;
+        }
         const p = await playStimulus({
+          signal,
           trial,
           bars: Number(trial.params.bars ?? 1),
-          meter: ex.meter ?? h.env.meter,
-          key: ex.key ?? h.env.key,
+          meter,
+          key,
         });
-        runtime.plays += 1;
-        await p.done;
+        await awaitVoiceCue(p, signal, runtime);
       },
+      onQuietEvidence: () => (runtime.onQuietPart ?? h.markDone)(),
       onTake: (take) => onSingTake(ex.id, take, h.env.profile.noiseFloorDb),
     };
     return env;
@@ -778,43 +1174,44 @@ export function useAnswerEnvFor(
       ...(ex.cue.countInBars > 0
         ? { countIn: { beats: ex.cue.countInBars * METERS[meter].unitsPerBar, bpm: h.env.bpm } }
         : {}),
-      reference: {
-        tonic: 60 + tonicPc(key.tonic),
-        mode: /minor/.test(key.mode) ? "minor" : "major",
-        chords: ex.cue.context !== "none",
-      },
+      reference: singingReference(ex, key),
+      playPitches,
+      quietSet: !!runtime.onQuietPart,
       ...(stim
         ? {
-            playTarget: () => {
-              void playStimulus({ code: stim.code, bars: stim.bars, meter, key })
-                .then((p) => {
-                  runtime.plays += 1;
-                  return p.done;
-                })
-                .catch(() => null);
+            playTarget: async (signal: AbortSignal, automatic = false) => {
+              const p = await playStimulus({
+                code: stim.code,
+                bars: stim.bars,
+                meter,
+                key,
+                signal,
+                matchPitch: ex.mode === "pitch",
+              });
+              await awaitVoiceCue(p, signal, automatic ? undefined : runtime);
             },
           }
         : {}),
-      // contracts §8.1: an echo hears the target first; every other mode hears what sets home (the cue's
-      // chords), then the widget's count-in. `sight` never hears the target before the take.
-      playCue: async () => {
-        const echo = ex.mode === "echo";
-        if (echo && stim) {
+      // Play the note to match, call to echo or whole loop to search for home.
+      // Sight reading only gets the authored home cue before a take.
+      playCue: async (signal) => {
+        if (stim && (ex.mode === "echo" || ex.mode === "pitch" || findHomeByEar(ex))) {
           const p = await playStimulus({
+            signal,
             code: stim.code,
             bars: stim.bars,
+            matchPitch: ex.mode === "pitch",
             meter,
             key,
             context: ex.cue.context,
           });
-          runtime.plays += 1;
-          await p.done;
+          await awaitVoiceCue(p, signal, runtime);
           return;
         }
-        const lead = await playLead({ key, context: ex.cue.context, countInBars: 0, meter, cps });
-        await lead?.done;
+        const lead = await playLead({ key, context: ex.cue.context, countInBars: 0, meter, cps, signal });
+        await awaitVoiceCue(lead, signal);
       },
-      onQuietEvidence: () => h.markDone(),
+      onQuietEvidence: () => (runtime.onQuietPart ?? h.markDone)(),
       onTake: (take) => onSingTake(ex.id, take, h.env.profile.noiseFloorDb),
     };
   }
@@ -824,6 +1221,8 @@ export function useAnswerEnvFor(
 /** A static view of the stimulus where the exercise asks for one (staff to read, roll to look at). */
 export function StimulusView({ ex }: { ex: Part }) {
   const h = useStepHost();
+  // An old pass does not answer a fresh draw. A checkpoint stays a question until its separate review.
+  const readingQuestion = h.mode === "checkpoint" || (h.result?.status !== "pass" && h.rung < 4);
   // Wave 4: "sing from the page" shows the tune as a lead sheet (one per step, not per part of an `all`).
   const lead =
     h.exercise?.kind === "all" &&
@@ -831,8 +1230,23 @@ export function StimulusView({ ex }: { ex: Part }) {
       ? null
       : leadSheetOf(h.step, ex);
   if (lead) return <LeadSheetView spec={lead} />;
+  if (
+    h.exercise?.kind === "all" &&
+    ex.kind === "staff-read" &&
+    leadSheetOf(h.step, h.exercise)?.code === ex.source
+  )
+    return null;
+  if (ex.kind === "staff-read" && h.trial?.params.showStaff === true) return <TrialStaff trial={h.trial} />;
   if (ex.kind === "staff-read")
-    return <CodeMusic code={ex.source} bars={ex.bars} view="staff" label="The music to read" />;
+    return (
+      <CodeMusic
+        code={ex.source}
+        bars={ex.bars}
+        view="staff"
+        label="The music to read"
+        readingQuestion={readingQuestion}
+      />
+    );
   const stim = "stimulus" in ex && ex.stimulus?.src === "code" ? ex.stimulus : null;
   if (!stim) return null;
   // `showCode`: the stimulus is read as code too ("you can see the code and hear it"), read-only; in an `all`
@@ -864,6 +1278,7 @@ export function StimulusView({ ex }: { ex: Part }) {
         bars={stim.bars}
         view={stim.showStaff ? "staff" : "roll"}
         label="The music"
+        readingQuestion={readingQuestion}
       />
     ) : null;
   if (!code && !music) return null;
@@ -875,9 +1290,35 @@ export function StimulusView({ ex }: { ex: Part }) {
   );
 }
 
+/** A lesson gives the general instruction. Some trials supply a changing question too, such as
+ * the chord to spell, the bar to listen for or the key for the numerals. Checkpoints already put
+ * that question in their task heading. */
+function drawnQuestion(ex: Part, trial: Trial | null): string | null {
+  if (!trial || ex.kind !== "identify" || ex.stimulus.src !== "generator") return null;
+  const prompt = trial.params.prompt;
+  if (typeof prompt !== "string" || !prompt.trim() || plainMd(prompt.trim()) === plainMd(ex.prompt.trim()))
+    return null;
+  if (
+    trial.events.length === 0 ||
+    trial.params.markedBar !== undefined ||
+    trial.family === "fam.har.chromatic" ||
+    trial.family === "fam.frm.blues" ||
+    trial.family === "fam.har.progression"
+  )
+    return prompt.trim();
+  return null;
+}
+
 /** The input of one part, in the stage slot (its Workbench) or the answer slot (its questions and widget). */
 export function PartInput(p: PartInputProps) {
+  // A singing part has no stage. Multi-part steps mount both slots for every part.
+  if (p.slot === "stage" && p.ex.kind === "sing") return null;
+  return <PartContent {...p} />;
+}
+
+function PartContent(p: PartInputProps) {
   const ex = p.ex;
+  const { mode } = useStepHost();
   const env = useAnswerEnvFor(
     ex,
     p.runtime,
@@ -886,7 +1327,10 @@ export function PartInput(p: PartInputProps) {
   );
 
   if (isCodeInput(ex)) {
-    if (p.slot === "answer") return null;
+    if (p.slot === "answer")
+      return ex.kind === "identify" && p.trial ? (
+        <StimulusPlayer ex={ex} trial={p.trial} runtime={p.runtime} label="Hear the tune" />
+      ) : null;
     return <CodeStage {...p} code={p.value as string} setCode={(c) => p.onChange(c)} />;
   }
 
@@ -918,41 +1362,137 @@ export function PartInput(p: PartInputProps) {
 
   if (ex.kind === "run-investigate") {
     const v = p.value as InvestigateValue;
+    // The step has no single answer. Only a granted automatic reveal can
+    // supply the individual widgets with the answers beside the learner's.
+    const reveal = mode === "lesson" && p.rung >= 4 && ex.hints?.[3] === "auto";
+    const pointIndex = ex.questions.findIndex((q) => q.q === "click-roll" || q.q === "click-staff");
+    const pointQuestion = ex.questions[pointIndex];
+    const changed = pointIndex >= 0 && v.code !== starterOf(ex).code;
+    const canPick = !changed && !p.disabled && !p.locked;
+    const pick = (id: string) => {
+      if (!canPick) return;
+      const answers = [...v.answers];
+      answers[pointIndex] = id;
+      p.onChange({ ...v, answers });
+    };
     if (p.slot === "stage")
       return (
         <CodeStage
           {...p}
           code={v.code}
-          setCode={(c) => p.onChange({ ...v, code: c })}
+          {...(pointQuestion && canPick
+            ? {
+                point: {
+                  source: pointQuestion.q === "click-roll" ? ("roll" as const) : ("staff" as const),
+                  id: typeof v.answers[pointIndex] === "string" ? (v.answers[pointIndex] as string) : null,
+                  onPick: pick,
+                },
+              }
+            : {})}
+          setCode={(c) => {
+            const answers = [...v.answers];
+            if (pointIndex >= 0 && c !== v.code && !p.locked) answers[pointIndex] = null;
+            p.onChange({ ...v, code: c, answers });
+          }}
           workbenchFeedback={false}
         />
       );
     if (ex.questions.length === 0) return null;
+    // Use the same event IDs and predicate as grading. A stale analysis or
+    // an experiment in the editor cannot identify the original target.
+    const model = p.pointing?.model;
+    const target =
+      reveal &&
+      !changed &&
+      model?.code === v.code &&
+      model.normalized &&
+      pointQuestion &&
+      "target" in pointQuestion
+        ? resolveTarget(model.normalized, pointQuestion.target, {
+            meter: model.meter.id,
+            ...(model.key ? { key: model.key } : {}),
+            ...(model.pickup ? { pickup: model.pickup } : {}),
+          })[0]
+        : null;
+    const shown = target && model?.byId.get(target.id);
     return (
       <AnswerEnvProvider value={env}>
         <ol className="flex flex-col gap-4" aria-label="Questions">
           {ex.questions.map((q: InvestigateQ, i) => (
             <li key={`${p.wbId}-q${i}`} className="flex flex-col gap-2" data-question={i + 1}>
               <p className="font-medium">
+                {mode === "lesson" && ex.questions.length > 1 && (
+                  <span className="mr-1.5 font-semibold text-accent">{i + 1}.</span>
+                )}
                 <InlineMd text={q.prompt} />
               </p>
-              <AnswerWidgetHost
-                spec={questionSpec(q)}
-                value={v.answers[i] as AnswerValue}
-                onChange={(next) => {
-                  const answers = [...v.answers];
-                  answers[i] = next;
-                  p.onChange({ ...v, answers });
-                }}
-                feedback={questionFeedback(p.feedback, i)}
-                disabled={p.disabled}
-                {...lockProps(p)}
-                onSubmit={p.onSubmit}
-                rung={p.rung}
-                idBase={`${p.wbId}-q${i}`}
-                label={q.prompt.replace(/[`*]/g, "")}
-                {...(p.autoFocus && i === 0 ? { autoFocus: true } : {})}
-              />
+              <QuestionNumber value={i + 1}>
+                {p.pointing && i === pointIndex ? (
+                  <AnswerFrame
+                    kind={q.q}
+                    idBase={`${p.wbId}-point`}
+                    label={q.prompt.replace(/[`*]/g, "")}
+                    feedback={
+                      shown
+                        ? { state: "revealed", correct: shown.id }
+                        : questionFeedback(p.feedback, i, q, v.answers[i], reveal)
+                    }
+                    disabled={!canPick}
+                    onSubmit={p.onSubmit}
+                  >
+                    {changed ? (
+                      <p role="status">
+                        Choose <strong>Restore starter</strong> above the code, then point to the note in the
+                        original music.
+                      </p>
+                    ) : (
+                      <label className="flex flex-col gap-1 text-sm text-text-2">
+                        Or select a note by keyboard
+                        <select
+                          className="max-w-full rounded-control border border-border bg-surface px-2 py-2 text-text"
+                          disabled={!canPick || !p.pointing.model}
+                          value={String(v.answers[i] ?? "")}
+                          onChange={(e) => pick(e.target.value)}
+                        >
+                          <option disabled value="">
+                            Choose a note
+                          </option>
+                          {p.pointing.model?.events
+                            .filter((e) => !e.band)
+                            .map((e) => (
+                              <option key={e.id} value={e.id}>
+                                {pointLabel(e)}
+                              </option>
+                            ))}
+                        </select>
+                      </label>
+                    )}
+                    {shown && (
+                      <p role="status" className="text-sm text-accent">
+                        One answer · <span data-testid="revealed-point">{pointLabel(shown)}</span>
+                      </p>
+                    )}
+                  </AnswerFrame>
+                ) : (
+                  <AnswerWidgetHost
+                    spec={questionSpec(q)}
+                    value={v.answers[i] as AnswerValue}
+                    onChange={(next) => {
+                      const answers = [...v.answers];
+                      answers[i] = next;
+                      p.onChange({ ...v, answers });
+                    }}
+                    feedback={questionFeedback(p.feedback, i, q, v.answers[i], reveal)}
+                    disabled={p.disabled}
+                    {...lockProps(p)}
+                    onSubmit={p.onSubmit}
+                    rung={p.rung}
+                    idBase={`${p.wbId}-q${i}`}
+                    label={q.prompt.replace(/[`*]/g, "")}
+                    {...(p.autoFocus && i === 0 ? { autoFocus: true } : {})}
+                  />
+                )}
+              </QuestionNumber>
             </li>
           ))}
         </ol>
@@ -964,11 +1504,27 @@ export function PartInput(p: PartInputProps) {
   if (p.slot === "stage") return null;
   const spec = withTrialOptions(answerSpecOf(ex), p.trial);
   if (!spec) return null;
+  const question = mode === "lesson" ? drawnQuestion(ex, p.trial) : null;
+  const prompt = plainMd((question ?? ex.prompt).trim());
   return (
-    <AnswerEnvProvider value={env}>
+    <AnswerEnvProvider value={{ ...env, hostQuestion: prompt }}>
       <div className="flex flex-col gap-3">
-        <StimulusView ex={ex} />
-        {ex.kind !== "tap" && <StimulusPlayer ex={ex} trial={p.trial} runtime={p.runtime} />}
+        {question && (
+          <p className="font-medium" data-testid="trial-prompt">
+            <InlineMd text={question} />
+          </p>
+        )}
+        {/* Generated sight singing carries the same score as both code and trial events.
+            TrialStaff below uses the trial's own clef. */}
+        {!(ex.kind === "sing" && p.trial?.params.showStaff === true) && <StimulusView ex={ex} />}
+        {p.trial && typeof p.trial.params.showKey === "number" && (
+          <KeyHighlight highlight={p.trial.params.showKey} />
+        )}
+        {p.trial?.params.showStaff === true && ex.kind !== "staff-read" && <TrialStaff trial={p.trial} />}
+        {ex.kind !== "tap" &&
+          !(ex.kind === "sing" && (findHomeByEar(ex) || ex.mode === "sight" || env.quiet)) && (
+            <StimulusPlayer ex={ex} trial={p.trial} runtime={p.runtime} />
+          )}
         <AnswerWidgetHost
           spec={spec}
           value={p.value as AnswerValue}
@@ -979,7 +1535,7 @@ export function PartInput(p: PartInputProps) {
           onSubmit={p.onSubmit}
           rung={p.rung}
           idBase={`${p.wbId}-answer`}
-          label={p.label ?? `Your answer: ${ex.prompt.replace(/[`*]/g, "")}`}
+          label={p.label ?? `Your answer: ${prompt}`}
           {...(p.autoFocus ? { autoFocus: true } : {})}
         />
       </div>
@@ -995,11 +1551,32 @@ function lockProps(p: PartInputProps): { locked?: boolean; retake?: number } {
   };
 }
 
-/** A question's share of the step feedback: its slot's mark only. */
-function questionFeedback(fb: AnswerFeedback, i: number): AnswerFeedback {
+function pointLabel(e: ViewEvent): string {
+  return `${e.label?.display ?? e.s ?? e.track} · ${e.track} · bar ${e.bar}, beat ${e.beatLabel}`;
+}
+
+/** Grade slots address questions. Choice widgets mark the picked option by ID. */
+function questionFeedback(
+  fb: AnswerFeedback,
+  i: number,
+  q: InvestigateQ,
+  value: AnswerValue | undefined,
+  reveal: boolean,
+): AnswerFeedback {
+  const picked = q.q === "choice" && Array.isArray(value) && typeof value[0] === "string" ? value[0] : 0;
+  // A reload restores the picks, not a verdict. Compare the displayed values only
+  // beside a granted answer, using the same numeric tolerance as gradeQuestion.
+  if (reveal && (q.q === "choice" || q.q === "number")) {
+    const differs =
+      q.q === "choice"
+        ? typeof picked === "string" && !q.correct.includes(picked)
+        : typeof value === "number" && Math.abs(value - q.correct) > (q.tol ?? 0) + 1e-9;
+    return { state: "revealed", correct: q.correct, marks: differs ? [{ part: picked, ok: false }] : [] };
+  }
   if (fb.state !== "wrong") return fb.state === "revealed" ? { state: "idle" } : fb;
-  const mark = fb.marks?.find((m) => m.part === i);
-  return mark ? { state: "wrong", marks: [{ part: 0, ok: false }] } : { state: "correct" };
+  const missed = fb.marks?.some((m) => m.part === i);
+  const marks = missed ? [{ part: picked, ok: false }] : [];
+  return missed ? { state: "wrong", message: "Listen again and try this one.", marks } : { state: "correct" };
 }
 
 // --- Wave 7: what the host adds to the answer environment (wave7.md §4.2, §11) ------------------------------------

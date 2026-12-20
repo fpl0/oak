@@ -33,9 +33,11 @@ export interface SessionMachineContext {
 }
 
 export type SessionMachineEvent =
-  | { type: "BEGIN"; plan: SessionPlan; session: Session; block: SessionBlock }
+  | { type: "BEGIN"; plan: SessionPlan; session: Session; block: SessionBlock; endBody?: SessionEndBody }
   /** The store's block changed (or a reload restored it). `null` once the Coda was reported done. */
   | { type: "SYNC"; block: SessionBlock | null; endBody: SessionEndBody }
+  /** Return from the Quick sketch to the lesson when the learner cancels early "Wrap up". */
+  | { type: "CANCEL_WRAP" }
   | { type: "PAUSE" }
   | { type: "RESUME" }
   | { type: "RETRY_END" }
@@ -114,7 +116,11 @@ export const sessionMachine = setup({
           },
           {
             target: "running.flow.coda",
-            actions: assign({ plan: ({ event }) => event.plan, session: ({ event }) => event.session }),
+            actions: assign({
+              plan: ({ event }) => event.plan,
+              session: ({ event }) => event.session,
+              endBody: ({ event }) => event.endBody ?? null,
+            }),
           },
         ],
       },
@@ -136,7 +142,10 @@ export const sessionMachine = setup({
             },
             make: {
               entry: { type: "onBlock", params: { block: "make" } },
-              on: { SYNC: syncFrom("make") },
+              on: {
+                SYNC: syncFrom("make"),
+                CANCEL_WRAP: { target: "main" },
+              },
             },
             coda: {
               entry: { type: "onBlock", params: { block: "coda" } },

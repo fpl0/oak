@@ -101,7 +101,7 @@ export const J5: UnitSpec = {
     'The sound of the unit: J1\'s trio (the ride pattern and the hi-hat on 2 and 4 on the jazz kit, an upright, Rhodes comping on the Charleston with `.dict("lefthand")`) with the vibes (L01, L03) or the tenor (L04, L05; `snd.tenor`, U16.L05) on top; ballads at 72–76 BPM (L02, L04), medium swing at 120–144 (L01, L03, L05). Swing: `.swingBy(1/3, 4)` on every line with off-beats, declared on the lesson (`swing: { subdivision: 8, amount: 1/3 }`).',
     "Keys rotate (the jazz track's rule, pre-flight B1): J5.L01 hears in C, writes in F, answers in E♭ and makes in B♭; J5.L02 hears in C, writes in G and makes in F; J5.L03 hears in C, writes in B♭ and makes in G; J5.L04 is in C (Aura Lee's teaching key since X1); J5.L05 hears the cycle from B and writes it from C. No step asks for more than three flats or two sharps in a symbol it has not shown.",
     "Grading (AUTHORING §20.2, the corrections-pass standard; probed with the real grader): a substitution written in a graded modify step is `pcset` per onset with the bass on the `chords` track (the bass must play the new root, which one `const changes` string driving both lines does by itself); a device in a Make is `device-count` with that one device (implemented), or `reharmonize` with `devices` (planned feature `reharmonize.devices`) where the tune must stay; a line through new changes is `guide-tones` with `changes` given (implemented), so rewriting the chords cannot make a wrong tune right. `device-count` reads the chords that SOUND: a chords line at `.gain(0)` or more than 24 dB under the loudest part has no chords (decision 71). For every graded step the spec names a wrong answer that uses the right device wrongly (the right root as a major seventh, the substitute in the wrong bar, the device of another key carried over) besides the reference, three other right answers and the unchanged starter.",
-    "KNOWN GRADER GAPS this unit depends on (each probed on the real grader, each sent to the grader engineer under apiNotes; until each lands, the lesson that needs it says so and its author does NOT ship the pinned test that would pass wrongly): (1) a `rootNotes()` bass line carries its chord's symbol, so `harmonySlots` hears a whole chord where only its root sounds: with the chords line muted, `device-count` still passes (probed on J5.L01's first Make draft; the exemplar's Make writes its bass by hand for this reason); (2) `backdoor` does not ask the ♭VII to be a dominant: Fm7 B♭maj7 C and the triads Fm B♭ C both pass (J5.L02); (3) `secondary ii–V` does not ask the target to arrive: Em7 A7 followed by Cmaj7 passes (J5.L03); (4) `contains-rn` compares on the triad core, so `bVII7` matches B♭maj7 and a Coltrane cycle of major sevenths passes a run written with dominants; (5) `reharmonize` without `devices` reads one chord a bar, the downbeat's: Aura Lee with three devices placed mid-bar counts one new bar (probed).",
+    "Early grading probes. The J5.L01 Make now checks the sounded chords independently of the bass. Preserve these other examples for regression testing. (2) `backdoor` does not ask the ♭VII to be a dominant: Fm7 B♭maj7 C and the triads Fm B♭ C both pass (J5.L02); (3) `secondary ii–V` does not ask the target to arrive: Em7 A7 followed by Cmaj7 passes (J5.L03); (4) `contains-rn` compares on the triad core, so `bVII7` matches B♭maj7 and a Coltrane cycle of major sevenths passes a run written with dominants; (5) `reharmonize` without `devices` reads one chord a bar, the downbeat's: Aura Lee with three devices placed mid-bar counts one new bar (probed).",
     "Ear training, stage G (contracts §7.3): `fam.jzz.subs` is seeded in J5.L01 at level 1 (ii–V7–I or ii–♭II7–I) and reviewed in J5.L02 at level 2 (the backdoor joins: three ways home); level 3 (which bar of an eight-bar I–vi–ii–V holds the substitute) opens with it and is the warm-ups'. J5.L03–L05 open no family. `deck.jzz.subs` (contracts §7.3 1.8; content/decks/planned.ts: its cards open at J5.L01, the backdoor at J5.L02, secondary ii–Vs at J5.L03, passing diminished chords at J5.L04) is seeded by the drills engine once it is written; until then no J5 lesson names it in `srs`.",
     "No singing in J5 (the guide tones were sung in J1.L04; contracts §8.3 asks for singing where it helps, never as a gate): every step works in Quiet mode as written.",
     'Feedback the grader emits on J5 steps (pin what `bun run content:check <id> --verbose` prints; the exemplar pins these): `harmony.pcset` (a chord with other notes than the target\'s: the right root as a major seventh, the substitute of another key, the device on the wrong chord), `code.unchanged`, `code.unknown-chord` (`Dbmaj7`, `C#dim7`), `code.chord-not-in-dict` (`F6` or `Bbm9` under `lefthand`), `id.chord-quality` / `id.chord-root` (a chord typed as text), `investigate.wrong`, `id.wrong`, `rubric.unmet` (a Make: overridden with the neutral "{label}: not yet.").',
@@ -112,7 +112,7 @@ export const J5: UnitSpec = {
       author: "spec-J",
       idea: "G7 and D♭7 share their 3rd and their 7th (B and F; in D♭7 the B is spelled C♭), so either one leads into C. Put D♭7 where G7 was and the bass slides down by half steps, D, D♭, C, under the same two guide tones: the tritone substitution, ♭II7 for V7.",
       hook: {
-        hear: "The last four bars of a jazz ballad by the trio, twice: Dm7 G7 Cmaj7, then Dm7 D♭7 Cmaj7. The vibes play the same line both times; only the bass of bar 2 moves, from a fall of a 5th to a slide of a half step.",
+        hear: "Dm7 G7 Cmaj7 beside Dm7 D♭7 Cmaj7. The vibes play the same tune. The hand-written bass rises a fourth from G1 to C2 on the first arrival and drops a half step from D♭2 to C2 on the second.",
         code: L01_HOOK,
       },
       key: C,
@@ -126,7 +126,7 @@ export const J5: UnitSpec = {
           exercise: "listen",
           minutes: 0.5,
           panels: ["chords"],
-          what: "Two items: the ending with G7, then with D♭7. Captions name what the bass does under bar 2 (a fall of a 5th; a slide of half steps) and that the vibes do not change.",
+          what: "Hear the leap and the half step into C under a fixed tune. Sing the bass and check the downbeats in the roll.",
         },
         {
           kind: "predict",
@@ -181,16 +181,13 @@ export const J5: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          "The turnaround that ends a tune in B♭ loops over the drums: B♭maj7, G7, Cm7, F7. Put a substitute in for one of its dominants, or both, and move the bass with it so it slides. Then make it yours: a vibes line, another tempo.",
+          "Loop the B♭maj7, G7, Cm7, F7 turnaround. Substitute one dominant or both. Bring out the two roots on bass at the change so the line drops a half step.",
         required: {
-          rule: "device-count",
-          label: "A tritone substitute that slides into its chord",
-          why: '`device-count` with `devices: ["tritone sub"]`, `min: 1` (implemented): a dominant seventh a half step above the chord it moves to, read from the chords that sound. The starter fails (G7 → Cm7 and F7 → B♭maj7 fall a 5th); B7 (or C♭7) before B♭maj7, D♭7 before Cm7, or both pass. Right device, wrong result, each failing (probed): D♭maj7 and Bmaj7 (the right roots, no dominant), G♭7 before B♭maj7 (a dominant, but not a half step above it), and the substitute written with the chords line at `.gain(0)` (nothing heard; the bass is written by hand so the rule cannot read a chord from it, see gap 1).',
+          rule: "custom",
+          label: "A tritone substitute with the bass roots a half step apart",
+          why: "The `approach-phrase` check hears D♭7 into Cm or B7 into B♭. A guide-tone voicing can leave the root to the bass. The bass needs to play both roots at the changes, in octaves that sound the descent. Fills between them are welcome.",
         },
-        suggestions: [
-          "a line of your own on top (`tracks` ≥ 3)",
-          "both dominants substituted, so the bass slides twice (`device-count` sees one device either way; the liner note names both bars)",
-        ],
+        suggestions: ["The bass plays every root at the change", "A line of your own on top"],
         band: "band.two-five-one",
         tracks: ["drums"],
         flavours:
@@ -238,16 +235,16 @@ export const J5: UnitSpec = {
         {
           kind: "listen",
           exercise: "listen",
-          minutes: 0.5,
+          minutes: 0.75,
           panels: ["chords"],
-          what: "The two endings as two items. Captions: the bass falls a 5th into C the first time and climbs a whole step from B♭ the second.",
+          what: "Follow each bass approach to C before looking at the chord names, then sing both approaches from memory.",
         },
         {
           kind: "predict",
           exercise: "predict",
           answer: ["choice"],
           minutes: 0.5,
-          what: "Before the second ending plays: from B♭ in bar 6, how does the bass reach C? (`choose`: up a whole step / down a 5th / down a half step)",
+          what: "Carry the last B♭–C bass step into D. Choose C7, A7 or E♭7 and listen for the rise from C to D in a fresh setting.",
         },
         {
           kind: "investigate",
@@ -356,10 +353,10 @@ export const J5: UnitSpec = {
         {
           kind: "investigate",
           exercise: "run-investigate",
-          answer: ["choice"],
+          answer: ["choice", "number"],
           minutes: 1,
           panels: ["chords"],
-          what: "The chord band reads Em7 and A7 as ii and V of D minor: A7 is V7/ii (U15's word); Em7 to A7 to Dm7 falls by 5ths like Dm7 G7 C (choice: falls a 5th each time).",
+          what: "Follow E2 up to A2 and down to D2 on the roll. Compare this fourth and fifth with the circle of fifths. A7 is V7/ii and its target arrives in bar 3.",
         },
         {
           kind: "modify",
@@ -376,7 +373,7 @@ export const J5: UnitSpec = {
           exercise: "identify",
           answer: ["choice"],
           minutes: 1,
-          what: "Heard once, not named: C to Dm7, then C, C♯°7, Dm7. Which bass climbs by half steps (choice)? The pass text says the chord in between is diminished and that J5.L04 puts it to work; no term.",
+          what: "Compare bass lines on matching quarter notes. The first uses a diminished chord on beat 4 to climb C, C♯, D. J5.L04 puts it under a tune.",
         },
         {
           kind: "modify",
@@ -399,11 +396,11 @@ export const J5: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          "A tune in G loops over the drums: Gmaj7, Em7, Am7, D7, the vibes holding long notes. Aim a ii–V at one of its chords, or at several, so each one sounds like a little home. The tune can stay as it is: its notes fit every ii–V you can aim.",
+          "A tune in G loops over the drums: Gmaj7, Em7, Am7, D7, the vibes holding long notes. Aim a ii–V at one of its chords, or at several, so each one sounds like a little home. Keep the tune, and check that its long notes agree with each new chord.",
         required: {
           rule: "device-count",
           label: "A ii–V aimed at a chord of the tune",
-          why: '`device-count` with `devices: ["secondary ii–V"]`, `min: 1` (implemented): a minor seventh then the dominant a 4th above it, aimed anywhere but home. Probed in C: `[Em7 A7]` before Dm7 and `[Bm7b5 E7]` before Am7 pass; A7 alone (a secondary dominant with no ii) fails; `[E7 A7]` (two dominants) fails; the primary ii–V `[Dm7 G7]` into C fails. Right device, wrong result: `[Bm7 E7]` followed by Cmaj7 instead of Am7 (aimed, never arriving) PASSES TODAY (gap 3): the grader engineer counts a secondary ii–V only where its target follows, as `secondary dominant` already does; the author pins it as a fail once that lands.',
+          why: '`device-count` with `devices: ["secondary ii–V"]`, `min: 1`: a minor seventh then the dominant a 4th above it, aimed at a non-tonic target that arrives. Probed in C: `[Em7 A7]` before Dm7 and `[Bm7b5 E7]` before Am7 pass; A7 alone (a secondary dominant with no ii), `[E7 A7]` (two dominants), the primary ii–V `[Dm7 G7]` into C, and `[Bm7 E7]` followed by Cmaj7 (aimed, never arriving) all fail.',
         },
         suggestions: [
           "the tune untouched (`reharmonize` against the starter, `min: 1`)",
@@ -417,7 +414,7 @@ export const J5: UnitSpec = {
       mistakes: [
         "modify (right device, wrong result): `[D7 G7]` (two dominants: a chain of secondary dominants, not a ii–V): `harmony.pcset`; `[Am7 D7]` (a ii–V aimed at Gm7, the wrong chord): `harmony.pcset`; `[Dm7 Db7]` (a tritone substitute into Cm7: a device, but not the ii–V the step asks for): `harmony.pcset`; unchanged: `code.unchanged`. Cm7 is a minor chord, so the minor ii–V `[Dm7b5 G7]` aims at it too: it is the step's second reference solution, not a mistake. Passes: `[Dm7 G7]`, `[Dm7b5 G7]`, the bass written by hand, the chords written without the const.",
         "compare: the other answer: `id.wrong` (light, never graded).",
-        "Make: the starter; A7 alone; two dominants; the primary ii–V: `rubric.unmet` (probed). The ii–V that never arrives: pinned as a fail once gap 3 is fixed.",
+        "Make: the starter; A7 alone; two dominants; the primary ii–V; a ii–V that never arrives: `rubric.unmet`.",
       ],
       connects: {
         back: "U15.L02–L04 aimed a V7 at any chord of the key (V7/ii) and named tonicization; J1.L03 heard ii–V–I as one gesture; J5.L01–L02 came home two new ways.",
@@ -432,7 +429,7 @@ export const J5: UnitSpec = {
           "The Coda says: you can now aim a ii–V at any chord of a tune. Next: all the devices at once, under a tune whose melody stays.",
       },
       notes: [
-        "Checked by running the pitch classes (the Make's starter tune): its long notes D5 | B4 | E5 | F♯5 are the 5th of Gmaj7, the 5th of Em7, the 5th of Am7 and the 3rd of D7, and they fit every ii–V a learner can aim inside the loop: D over F♯m7♭5 is its ♭13 and over B7 its ♯9; B over Bm7 and E7 is the root and the 5th; E over Em7 and A7 is the root and the 5th; F♯ over Am7 is its 13th and over D7 its 3rd. The author writes the starter tune as those long notes with off-beat passing notes only.",
+        "Check each pairing by ear. A D in the melody can press against C♯ in F♯m7. F♯m7♭5 gives that voice C instead. B sits over Bm7 and E7, E over Em7 and A7.",
         "Gap 3 (the target never arrives) is the one wrong answer this lesson cannot pin today; every other right-device-wrong-result answer fails now.",
       ],
     },
@@ -441,7 +438,7 @@ export const J5: UnitSpec = {
       author: "J5b",
       idea: "A melody stays; the chords under it move. Every device so far fits under a tune as long as the tune's long notes agree with the new chord: a passing diminished chord on the last beat of bar 1, D♭7 for the second half of a G7 bar, a ii–V aimed at the next chord. Aura Lee's verse becomes a jazz ballad without one note of its tune changing.",
       hook: {
-        hear: "Aura Lee's verse on the tenor, the way the learner wrote it in X1, first over its own chords in sevenths (Cmaj7 D7 G7 Cmaj7), then reharmonized: C♯°7 climbing into D7, D♭7 sliding into C, Am7 D7 aimed at G7.",
+        hear: "Aura Lee's verse on the tenor, the way the learner wrote it in X1, first over the sevenths from U16.L05 (Cmaj7 D7 G7 Cmaj7), then reharmonized: C♯°7 climbing into D7, D♭7 sliding into C, Am7 D7 aimed at G7.",
         code: L04_HOOK,
       },
       key: C,
@@ -467,7 +464,7 @@ export const J5: UnitSpec = {
         {
           kind: "listen",
           exercise: "listen",
-          minutes: 0.5,
+          minutes: 1.25,
           panels: ["chords"],
           what: "Two items: the verse over `<C^7 D7 G7 C^7 C^7 D7 G7 C^7>`, then over the reharmonization of the hook. The caption: the tune is the same note for note.",
         },
@@ -476,7 +473,7 @@ export const J5: UnitSpec = {
           exercise: "identify",
           answer: ["choice"],
           minutes: 1,
-          what: "Bars 1–2 twice: C^7 then D7, and C^7 with C♯°7 on beat 4 then D7. Which bass climbs by half steps into D (choice)? The pass text names the chord between.",
+          what: "Match both attacks on beat 4 as the same tenor tune plays. Hear the difference between C–C–D and C–C♯–D in the bass.",
           term: "term.passing-diminished",
         },
         {
@@ -485,7 +482,7 @@ export const J5: UnitSpec = {
           answer: ["choice", "number"],
           minutes: 1,
           panels: ["chords"],
-          what: "Bar 3's tune is C B A B. With D♭7 on beat 1 its C sits a half step above D♭7's 7th, C♭ (number: 1); on which beat D♭7 can start without that rub (choice: beat 3, where the tune has A and B, the ♭13 and the 7th of D♭7).",
+          what: "Hear B3 under C5 at the start of both settings. Count a half step ignoring octaves and trace B, the third of G7, into C♭, the seventh of D♭7.",
         },
         {
           kind: "modify",
@@ -526,7 +523,7 @@ export const J5: UnitSpec = {
           "the tune's structural notes are chord tones or available tensions of the new chords (`custom` `allowed-tensions`, `minRatio: 0.85`, planned)",
           "three devices, as JC4 will ask",
         ],
-        band: "band.two-five-one",
+        band: "band.blues-12bar",
         tracks: ["drums"],
         flavours: "Drums in the flavour's kit; the starter stays on `rhodes`, `upright` and `tenor`.",
       },
@@ -571,7 +568,7 @@ export const J5: UnitSpec = {
         {
           kind: "listen",
           exercise: "listen",
-          minutes: 0.5,
+          minutes: 0.75,
           panels: ["chords"],
           what: "The hook's cycle, once with the tenor and once without. The caption names the three homes.",
         },
@@ -605,13 +602,14 @@ export const J5: UnitSpec = {
       wrapAt: 3,
       make: {
         brief:
-          "The eight bars you just wrote loop under the drums: Dm7, E♭7, A♭maj7, B7, Emaj7, G7, Cmaj7. Write a tenor line that plays through them: on every change, land on the new chord's 3rd or 7th. Between changes, go anywhere; into a new key the line may leap, as the keys do.",
+          "Keep the eight chords and bass roots. Aim for a 3rd or 7th on beat 1 of at least six of the seven changes. Move by at most four half steps between landings. In between, try leaps, rests or a swung rhythm. The tempo is yours.",
         required: {
-          rule: "guide-tones",
-          label: "Your line meets every change on a 3rd or a 7th",
-          why: '`guide-tones` with `at: "change"`, `minRatio: 0.75`, `maxMoveSemis: 4` and `changes: ["Dm7", "Eb7", "Ab^7", "B7", "E^7", "G7", "C^7", "C^7"]` (implemented, features `guide-tones.motion` and `guide-tones.changes`). Probed: the line F G G D♯ D♯ F E (with passing notes between) passes; roots fail; the guide tones of the plain ii–V–I (F F B B E E E) fail (4 of 14 changes); a line of 3rds that leaps 5 half steps into bar 3 fails the motion limit. Right rule, wrong result: a tune that meets every change of `Dm7 G7 C^7` after the learner put the chords back fails, because the changes are given. A major 3rd (4) is allowed between landings because the keys move by one: with `maxMoveSemis: 2` no line can meet B7 from A♭maj7 (probed).',
+          rule: "custom",
+          label:
+            "Over the trio’s changes, six of seven landings on guide tones and at most four half steps between them",
+          why: "`solo-on-chart` checks seven changes in eight bars, the last two sharing Cmaj7. The tenor can leap between changes. Across them, even the move from A♭maj7 to B7 fits within four half steps.",
         },
-        suggestions: ["the line swings (`swing` on `mel`)", "a faster tempo, 160–220 (`tempo-bpm`)"],
+        suggestions: ["Swing the eighth notes.", "Try the line at 160 to 220 BPM."],
         band: "band.two-five-one",
         tracks: ["drums"],
         flavours: "Drums in the flavour's kit; chords on `rhodes`, the line on `tenor` in every flavour.",
@@ -636,7 +634,7 @@ export const J5: UnitSpec = {
       notes: [
         "Evaluated: the hook's tenor plays D♯, B, G, D♯ in bars 1, 3, 5 and 7, the 3rds of B, G, E♭ and B major, and rests through the dominants' bars. Each home is a major 3rd below the last (B → G → E♭ → B, four half steps each).",
         'Enrichment: not gated (no later session waits for it) and in no checkpoint (`CHECKPOINT_LESSON_EXCEPTIONS` J.CP2 `without: ["J5.L05"]`). It still counts towards the whole course (ms.28 lists J5.L05).',
-        "No tune is quoted: the hook is Oak's, and prose says \"Coltrane's tunes of 1959–60\" (the glossary entry) without naming a post-1930 composition or recording (contracts §2.8).",
+        "No melody or recording is quoted: the hook is Oak's own cycle and guide-tone line (contracts §2.8).",
       ],
     },
   ],
@@ -698,27 +696,26 @@ export const J5: UnitSpec = {
       band: "None: a capstone is the learner's whole piece, so the starter carries its own `drums:` (the ride pattern) and `hats:` lines on the jazz kit. The flavour sets the starter's sounds (jazz-soul `rhodes` and `upright`; pop `piano` and `upright`; indie `jazzgtr` and `upright`; funk `rhodes` and `fingerbass`) and never changes the rubric (contracts §6.6).",
       sections: [
         {
-          title:
-            "The rubric, rule by rule (content/capstones.ts JC3; author:capstones-jazz-b writes it exactly so)",
-          lead: "Seven required lines; every one reads what is heard. Probed with the real grader in capstone mode on the 32-bar reference contrafact of the tests below: the six implemented lines pass, and each failing piece fails the lines named for it (`original` is planned and could not be run).",
+          title: "What to listen for in the head",
+          lead: "Seven checks follow the tune and its chords through all 32 bars. The reference passes all seven.",
           items: [
             '`form`: `{ rule: "form", pattern: "AABA" }` (sections from one `arrange()` per labelled track, contracts §6.3).',
             '`bars`: `{ rule: "bars", min: 32, max: 32 }` (the 32-bar form without I Got Rhythm\'s two-bar tag; repertoire `song.i-got-rhythm` pins 34 vs 32).',
             '`a-changes`: `{ rule: "progression", schema: "schema.rhythm-a" }` (I vi ii V I vi ii V I I7 IV iv I V I, theory\'s schema; compared on the triad core, so sevenths and extensions pass). A VI7 in place of vi (`G7` for `Gm7`) FAILS it (probed): the brief says the A changes stay rhythm changes, coloured with sevenths and extensions, and the jazz substitutes are JC4\'s.',
-            '`bridge`: `{ rule: "progression", rn: ["III7", "III7", "VI7", "VI7", "II7", "II7", "V7", "V7"], bars: [17, 24] }` (two bars each; one chord a bar). The bridge in one bar per chord fails at bar 18 (probed). This replaces the scaffold\'s four-numeral rule, which has no `bars` and reads the run from bar 1, so it fails every piece, the reference included (probed: "chord 1 is Imaj7, the brief wants V7/vi").',
+            "In bars 17–24 the bridge moves through D7, G7, C7 and F7, two bars each. Comping on 2 and 4 still sets out the changes. A short tail from a swung note over the barline can ring into the next bar.",
             '`chord-tones`: `{ rule: "chord-tones-strong", minRatio: 0.55, melody: "@melody", harmony: "@chords", strength: "strong" }`. A piece with no melody fails ("no melody notes on strong beats over a chord", probed).',
             '`bridge-guides`: `{ rule: "guide-tones", track: "@melody", harmony: "@chords", minRatio: 0.5, at: "change", section: { bars: [17, 24] } }` (at least two of the bridge\'s four changes met by a 3rd or a 7th). A bridge tune on roots fails (probed: 0 of 4).',
-            '`original`: `custom("contrafact", { changesMinRatio: 0.85, maxSharedRatio: 0.25 })` (PLANNED, `TRACK_CUSTOM_RULES`; needs `GradeContext.songMelody` = I Got Rhythm\'s 32-bar head from its verified answer key). See "How original is checked".',
+            "`original` compares the tune with the model and checks each eight-bar section. Use two or more pitches across at least two bars in every A and in the bridge. Leave as much space as the phrase needs.",
           ],
         },
         {
           title: 'How "original" is checked',
           lead: "Honestly and only as far as code can hear it; nothing in pass or fail is a judgement of taste, and no model is asked.",
           items: [
-            "Against the one tune the form comes from: I Got Rhythm's head (repertoire `song.i-got-rhythm`, its 32 bars without the tag, from the verified answer key). `contrafact` cuts both melodies into bars and calls a bar SHARED when its onsets match the original bar's (within a 16th) and its notes move by the same intervals from the same scale degree, so a copy in another key or another octave is still a copy. At most a quarter of the bars may be shared (`maxSharedRatio: 0.25`, 8 of 32; tighter than the scaffold's 0.5, which would let a learner keep the whole first A and the last A of the original): a quoted motif, as jazz players quote, is fine; the head is not. Bars where both melodies rest do not count either way.",
+            "Oak compares each bar with I Got Rhythm’s head when an answer key is available. Until then, the reference is the A section read in J4.L04. A quote counts when the notes enter within a sixteenth, start on the same pitch class and trace the same intervals. A copy an octave away still counts. Quote up to one quarter of the bars in which the tune enters.",
             "The changes are I Got Rhythm's: `changesMinRatio: 0.85` of the bars match rhythm changes on the triad core (a contrafact keeps them), which `a-changes` and `bridge` already pin bar by bar.",
-            "Nothing Oak gave the learner is a melody: the starter has no tune, the session hints show at most one bar of a line, and J4.L04's reading of the original head is the original (caught above). So a tune that passes is either the learner's own or copied from somewhere Oak does not hold; the second cannot be checked, and Oak does not pretend to. The liner notes credit the source of the changes, never claim more than \"a new head\".",
-            "Not a requirement, a suggestion line: `custom` `bars-differ` on `@melody` with `min: 6` (implemented): six different bars before the tune repeats, so the head is a tune and not one riff looped (bebop heads repeat riffs; a riff tune with fewer passes, it is a suggestion).",
+            "The comparison can identify only echoes of the model. The listening question is whether a player could sing your riff back after hearing the first A.",
+            "Repeating your own riff is welcome. As a listening experiment, give the last A a different ending and decide which take sings better.",
             "The tutor's review (contracts §10.6, consent-gated) may comment on the tune's shape; it never affects pass or fail.",
           ],
         },
@@ -737,18 +734,18 @@ export const J5: UnitSpec = {
           id: "JC3.S1",
           goal: "A sections in B♭.",
           opens:
-            'The brief and a starter: `setcpm(160/4)`, `const changesA` (rhythm changes\' A section in B♭ as theory\'s `schema.rhythm-a` spells it, two chords a bar: `[Bb^7 Gm7] [Cm7 F7] [Bb^7 Gm7] [Cm7 F7] [Bb^7 Bb7] [Eb^7 Ebm7] [Bb^7 F7] Bb^7`), `chordsA` comping with `.dict("lefthand")` on the Charleston, `bassA` written by hand in a two-feel, the ride pattern and the hi-hat on 2 and 4, and an empty `melA = note("<~>")`; one `arrange([8, …A])` per labelled track (8 bars for now).',
+            "The brief and a starter: `setcpm(160/4)`, `const changesA` (rhythm changes' A section in B♭ as theory's `schema.rhythm-a` spells it, two chords a bar: `[Bb^7 Gm7] [Cm7 F7] [Bb^7 Gm7] [Cm7 F7] [Bb^7 Bb7] [Eb^7 Ebm7] [Bb^7 F7] Bb^7`), `chordsA` comping with `.dict(\"lefthand\")` on the Charleston, `bassA` written by hand in a two-feel, the ride pattern and the hi-hat on 2 and 4, and an empty `melA = silence`; one `arrange([8, …A])` per labelled track (8 bars for now).",
           hear: "The A section looping with the comping and the bass; A/B against the last saved draft. The chord band reads numerals (I vi ii V …).",
           see: 'The capstone workspace: code, roll, the chord band, and the JC3 checklist with this session\'s lines live: "A sections on rhythm changes", "Chord tones on strong beats", "A new tune, not the original head"; the bridge and form lines greyed with "session 2" and "session 3". Session bar: "Session 1 of 3: A sections".',
           work: [
             "Listen to the A section and hum over it; find the two places it leans hardest: the F7 in bar 2 and 4 into B♭, and the E♭m7 in bar 6.",
-            "Write `melA`: eight bars, chord tones on beats 1 and 3, the rest free. The hint ladder starts from a 2-bar riff the learner varies, never from a full melody.",
+            "Write `melA` as a short idea and an answer. Use two or more pitches, playing in at least two bars. On beats 1 and 3, lean on chord tones more than half the time.",
             "Play it in context: `arrange([8, …A], [8, …A])` on every track, the A twice; adjust what does not sing.",
             "Optional: give the second A a different last bar with `<…>` inside `melA`.",
           ],
           checks: [
-            "Session lines (capstone `check`, contracts §6.6 rules on the draft so far): `a-changes`, `chord-tones` (on the A bars), `original` restricted to the bars written (the A's 8 bars against the original's A, `maxSharedRatio: 0.25`). Nothing blocks saving; the draft is the session's Make.",
-            "Tests the brief carries for the session (author:capstones-jazz-b): the starter fails `chord-tones` (no melody); a draft whose `melA` is the original A (from the answer key) fails `original`; the reference A (the spec's evaluated tune below) passes all three.",
+            "Session lines (capstone `check`, contracts §6.6 rules on the draft so far): `a-changes`, `chord-tones` (on the A bars), a separate practice check of the first eight bars against the opening A (`maxSharedRatio: 0.25`). The full `original` rule, including the bridge, comes due in session 2. Nothing blocks saving; the draft is the session's Make.",
+            "Tests the brief carries for the session (author:capstones-jazz-b): the starter fails `chord-tones` (no melody); a draft whose `melA` copies the model fails the opening tune check; the reference A (the spec's evaluated tune below) passes all three.",
           ],
           ends: 'Draft saved and bound to JC3.S1; the Coda says "Next time: the bridge, where the key leans away".',
           epr: {
@@ -767,8 +764,8 @@ export const J5: UnitSpec = {
           hear: "The whole head, A A B A; clicking B in the form lens loops the bridge. A/B against the S1 draft.",
           see: 'The same workspace with the chord-tone lens on the melody and the bridge\'s guide tones shown in the chord band (D7: F♯ and C; G7: B and F; C7: E and B♭; F7: A and E♭). Checklist: "Bridge D7 G7 C7 F7", "Bridge changes met by a 3rd or 7th", "AABA, 32 bars" now live. Session bar: "Session 2 of 3: Bridge".',
           work: [
-            "Hear what D7 does to B♭ major: its 3rd, F♯, is not in the key; the bridge's tune has to find it.",
-            "Write `melB`: land on a 3rd or 7th at the start of at least two of the four two-bar chords (F♯ over D7, B over G7, E over C7, A over F7 is the plainest path: each a half step from the last landing or the same note moved).",
+            "Hear how F♯ brings the sound of D7 into B♭ major. Try C, its 7th, as another way in.",
+            "In `melB` meet at least two changes on a 3rd or 7th. Try F♯, F, E, E♭ over D7, G7, C7, F7 and hear the line descend by half steps. You can sing the guide with the chord or with its root on beat 1 when the comping waits until beat 2.",
             "Play the head through; let the last bar of the bridge (F7) lead back into the last A.",
           ],
           checks: [
@@ -798,7 +795,7 @@ export const J5: UnitSpec = {
           ],
           checks: [
             "The whole rubric (seven lines above). Release needs every required line met and the latest passing check on the released code (decision 45).",
-            "Per shipped flavour a passing piece (contracts §6.6), and failing pieces, one per line: no melody (`chord-tones`, `bridge-guides`); the bridge in one bar per chord (`bridge`); a VI7 in the A (`a-changes`); 24 bars, A B A (`form`, `bars`); the original head (`original`, from the answer key, once `contrafact` is built).",
+            "Listen through every section. A silent A or the copied model fails `original`. A bridge on roots alone misses `bridge-guides`. A melody that has room to breathe can pass even when comping stays on beats 2 and 4.",
           ],
           ends: 'Review offered, then release: album track JC3 v1 with a recording, cover and liner notes. The Coda says: "You can now write a new head on rhythm changes." and names JC4 if it is still open.',
           epr: {
@@ -815,14 +812,14 @@ export const J5: UnitSpec = {
         "The learner's own line, typed at release; the tutor's listening note only with consent.",
       ],
       tests: [
-        'Reference (evaluated and graded in capstone mode; all six implemented lines pass, probed): `const changesA = "<[Bb^7 Gm7] [Cm7 F7] [Bb^7 Gm7] [Cm7 F7] [Bb^7 Bb7] [Eb^7 Ebm7] [Bb^7 F7] Bb^7>"`, `changesB = "<D7 D7 G7 G7 C7 C7 F7 F7>"`, `melA = note("<[d5 ~ bb4 d5] [eb5 ~ f5 ~] [d5 ~ bb4 g4] [c5 ~ ~ a4] [bb4 ~ d5 ~] [eb5 ~ gb5 ~] [f5 ~ eb5 ~] [d5 ~ ~ ~]>")`, `melB = note("<[f#5 ~ ~ ~] [e5 d5 c5 a4] [b4 ~ ~ ~] [a4 g4 f4 d4] [e5 ~ ~ ~] [d5 c5 bb4 g4] [a4 ~ ~ ~] [c5 ~ ~ ~]>")`, chords `lefthand` on the Charleston, a `rootNotes` bass struck on 1 and 3 (fine here: no rule of JC3 counts devices), the ride and the hats, `mel` on `mutetpt`, all `arrange([8, A], [8, A], [8, B], [8, A])` at 160.',
-        "Fails, one line each (probed except `original`): the bridge one bar per chord (`bridge`, `bridge-guides`); no melody (`chord-tones`, `bridge-guides`); `G7` for `Gm7` in the A (`a-changes`); a bridge tune on roots (`bridge-guides`); the original head (`original`).",
-        "Starter: fails `chord-tones`, `bridge`, `form`, `bars` and `bridge-guides`.",
+        'Reference (evaluated and graded in capstone mode; all seven required checks pass): `const changesA = "<[Bb^7 Gm7] [Cm7 F7] [Bb^7 Gm7] [Cm7 F7] [Bb^7 Bb7] [Eb^7 Ebm7] [Bb^7 F7] Bb^7>"`, `changesB = "<D7 D7 G7 G7 C7 C7 F7 F7>"`, `melA = note("<[d5 ~ bb4 d5] [eb5 ~ f5 ~] [d5 ~ bb4 g4] [c5 ~ ~ a4] [bb4 ~ d5 ~] [eb5 ~ gb5 ~] [f5 ~ eb5 ~] [d5 ~ ~ ~]>")`, `melB = note("<[f#5 ~ ~ ~] [e5 d5 c5 a4] [b4 ~ ~ ~] [a4 g4 f4 d4] [e5 ~ ~ ~] [d5 c5 bb4 g4] [a4 ~ ~ ~] [c5 ~ ~ ~]>")`, chords `lefthand` on the Charleston, a `rootNotes` bass struck on 1 and 3 (fine here: no rule of JC3 counts devices), the ride and the hats, `mel` on `mutetpt`, all `arrange([8, A], [8, A], [8, B], [8, A])` at 160.',
+        "The shorter bridge fails `bridge`. A bridge tune on roots misses `bridge-guides`. G7 in place of Gm7 misses `a-changes`. Copying the model or leaving all three A sections without a tune fails `original`.",
+        "The starter supplies the first eight bars. It leaves space for the tune, the bridge and the rest of the form.",
       ],
       notes: [
-        "Scaffold changes for author:capstones-jazz-b in content/capstones.ts (re-read the file before editing; change only JC3): the `bridge` rule becomes the eight-numeral form with `bars: [17, 24]`; add `original` (`contrafact`, `maxSharedRatio: 0.25`); `bridge-guides` keeps `section: { bars: [17, 24] }`; the starter gains the hand-written bass, the ride and the hats, and `melA`; the brief says in one line that the A changes stay rhythm changes and that a VI7 is JC4's.",
-        "Needs from author:repertoire: `song.i-got-rhythm`'s answer key with the melody of the refrain and the tag marked (for J4.L04 and for `contrafact`), `verifiedBy` a human. Until then `original` cannot run and the capstone cannot release with it required: the capstone author keeps it required and says so under notDone, or the content lead decides.",
-        'Needs from the grader: `contrafact` (planned) with the shared-bar definition above (onsets within a 16th, same intervals from the same degree, rests ignored) and `GradeContext.songMelody` for a compose capstone whose source song is fixed (`song: "song.i-got-rhythm"` on the brief).',
+        "The first session checks the eight bars already written. The release includes the bridge and the return to A, with all four sections heard.",
+        "The model in `JC3_STAND_IN` is Oak’s own J4.L04 tune, placed at bars 1, 9 and 25. When `song.i-got-rhythm` has its own verified melody, that becomes the reference instead.",
+        "The score and checklist both use the same rendered attacks for guide tones. A bass root can introduce a change one beat ahead of the first chord of the bar.",
         'Dev seeds (docs/design/wave7.md §6): "JC3 open" (J.CP2 passed), "JC3.S2 done" (A and bridge written), "JC3 released"; the capstone engineer\'s specs start from them.',
       ],
     },
@@ -833,16 +830,15 @@ export const J5: UnitSpec = {
         "The jazz track's last piece: a 1930 standard, Georgia on My Mind or Body and Soul, reharmonized by the learner with at least three of the four devices of J5, its melody exactly as written. Session 1 hears the standard in Oak's plain setting and analyses it: the form, the cadences, the places a device fits under the tune's long notes; it ends with one device in place. Session 2 reharmonizes: three different devices or more, the tune untouched, every new chord agreeing with the notes the tune holds. Session 3 voice-leads the comping, so the new chords move as smoothly as the old, and releases. It should sound like a jazz pianist's ballad version of an old song: the tune you know over harmony that keeps surprising you.",
       opens:
         'When J.CP2 is passed or soft-passed (contracts §4.3), and only with a song whose answer key is verified (repertoire `availableFrom`, `verifiedBy`). While closed: "Opens after the second jazz checkpoint". If neither song is verified when J.CP2 is passed, the card says "Waiting for its song" and Today never offers it (the session engineer\'s plan already skips a capstone with no playable song, as CF-T does).',
-      band: "None: the starter is the standard in Oak's plain setting with its own drums (brushes on the jazz kit, the ride on 2 and 4 pattern at ballad tempo), an upright and a Rhodes; the flavour swaps the comping instrument only (contracts §6.6).",
+      band: "The starter plays the original melody over piano chords and upright bass. Change the harmony in the draft and follow how the bass moves beneath the tune.",
       sections: [
         {
-          title:
-            "The rubric, rule by rule (content/capstones.ts JC4; author:capstones-jazz-b writes it exactly so)",
-          lead: "Three required lines, the binding three of contracts §6.6, each reading what is heard, each against the song the learner picked.",
+          title: "Keeping the tune while changing the harmony",
+          lead: "The supplied tune is the reference. Reharmonization comes from the changes the player adds under it.",
           items: [
-            '`melody`: `custom("song-melody-kept", { pitch: "absolute" })` (PLANNED; reads `GradeContext.songMelody`, the picked song\'s melody from its verified answer key): every note of the tune at its pitch, onset and length, the pickup included. Contracts §6.6 says "`matches` melody identical to the reference"; `song-melody-kept` is that rule with the song chosen at run time (content lead\'s settlement).',
-            '`tensions`: `custom("allowed-tensions", { minRatio: 0.85 })` (PLANNED rebuild): of the tune\'s structural notes (on a beat, or a beat long), at least 85% are chord tones or available tensions of the chord sounding at their onset (`AVAILABLE_TENSIONS`). It reads the MELODY: a held C♯ over a new Cmaj7 fails (pre-flight A4).',
-            '`devices`: `{ rule: "reharmonize", melody: "@melody", reference: { solutions: [<the picked song\'s plain setting>], bars: 32 }, min: 3, devices: ["tritone sub", "secondary ii–V", "backdoor", "diminished passing"] }` (PLANNED: `reharmonize.devices`). Why not `device-count` (the scaffold\'s rule): a standard\'s own changes may already hold one of the devices (a ii–V aimed at IV is a secondary ii–V), and `device-count` reads the whole piece, so it would credit the songwriter\'s devices to the learner and could pass the unchanged starter; `reharmonize` counts only chords that differ from the original\'s in their bar. `min` counts DIFFERENT devices (three of the four), and every chord in a bar is read (gap 5). This is the contracts\' "device-count ≥ 3 of {…}" measured against the original; the content lead\'s note allows it.',
+            "Keep the melody at its original pitches and rhythm, including the pickup. The song already supplies this line, so preserving it earns no independent J14 credit.",
+            "At least 85% of the tune’s structural notes must be chord tones or available tensions over their chords. The skill map checks J02 after the player changes the harmony under the original melody.",
+            "Use at least three different devices under the tune, choosing among a tritone substitute, secondary ii–V, backdoor and passing diminished chord. Oak counts only devices that start in a bar where the chord roots differ from the original chart. Session one invites one change. The three-device requirement applies to the complete arrangement.",
           ],
         },
         {
@@ -858,7 +854,7 @@ export const J5: UnitSpec = {
       sessions: [
         {
           id: "JC4.S1",
-          goal: "Analyse Georgia on My Mind or Body and Soul (both 1930).",
+          goal: "Analyse Georgia on My Mind (1930).",
           opens:
             "A choice of the two songs (only verified ones are offered), then the starter: the picked song's melody as `mel` in Oak's setting from the answer key (`n(…).scale(…)` with its pickup, contracts §6.11), its original changes in `const changes` driving `chords` (`lefthand`) and a hand-written bass, brushes on the jazz kit, at ballad tempo; `arrange()` in the song's sections.",
           hear: "The standard through once in the plain setting; then any section looped from the form lens.",
@@ -889,7 +885,7 @@ export const J5: UnitSpec = {
           see: 'The same workspace; the checklist with "The melody exactly as written", "Tensions over the new chords are allowed ones" and "At least 3 reharmonization devices" live, each device found named with its bar (as `device-count` names them). Session bar: "Session 2 of 3: Reharmonize".',
           work: [
             "Add devices section by section: a tritone substitute at a V7, a backdoor into a section's last I, a ii–V aimed at a chord the tune holds, a passing diminished chord between two chords a whole step apart.",
-            "Check every new chord against the tune's long notes in the chord-tone lens; move a device by a beat or a bar when a note rubs (J5.L04's lesson: D♭7 on beat 3, not beat 1).",
+            "Check every new chord against the tune's long notes in the chord-tone lens; move a device by a beat or a bar and decide which timing best serves the tune (J5.L04).",
             "Listen to the whole song: keep the devices that make the tune sound new and still like itself.",
           ],
           checks: [
@@ -941,7 +937,7 @@ export const J5: UnitSpec = {
       ],
       notes: [
         'Scaffold changes for author:capstones-jazz-b (content/capstones.ts JC4; re-read the file before editing): `devices` becomes `reharmonize` with `devices` as above; the starter becomes the picked song\'s setting (needs `song: ["song.georgia-on-my-mind", "song.body-and-soul"]` on the brief, as CF-T\'s `song`, and the session\'s starter built from the answer key); S1 gains the form map; the hints stop naming a particular chord of a particular song (rung 3 may, rung 1–2 never).',
-        "BLOCKED on author:repertoire: neither song has an answer key yet (repertoire notes: no print consulted, the Body and Soul key plan unwritten). JC4 cannot be tested or released until one does; the capstone author writes everything else and states the block. No later arrangement or recording is a source; no lyric is used (contracts §2.8).",
+        "Georgia on My Mind has its answer key (content/repertoire/georgia-on-my-mind/song.ts) and JC4 is tested and passing against it; Body and Soul still awaits an answer key. No later arrangement or recording is a source; no lyric is used (contracts §2.8).",
         "Needs from the grader: `song-melody-kept`, `allowed-tensions` (rebuilt to read the melody), `reharmonize.devices` with `min` counting different devices and every chord of a bar read, `reharmonize` choosing the reference whose melody the piece keeps when the brief offers two songs, and `GradeContext.songMelody` for the picked song.",
         "Body and Soul changes key at its bridge (repertoire note): the devices are read in the key in force at each bar (`keysByBar`), so a tritone substitute in the bridge counts in the bridge's key.",
         'Dev seeds: "JC4 open" (J.CP2 passed, a verified song), "JC4.S2 done", "JC4 released"; with JC3 released too, "whole course complete" (wave7.md §6) when every other session is done.',

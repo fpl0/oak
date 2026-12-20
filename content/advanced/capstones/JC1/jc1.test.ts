@@ -159,6 +159,30 @@ describe("passing pieces, one per shipped flavour and two more", () => {
       // Every change of the piece met by a guide tone, a step or less from the last.
       expect(value(r, "guide-tones")).toBe(1);
     });
+  test("pop hand shells stay strictly above the octave-2 fingerbass, and jazzSoul has no m2/b9 clashes", async () => {
+    const frac = (s: string) => {
+      const [a, b] = s.split("/").map(Number);
+      return b ? (a as number) / b : (a as number);
+    };
+    const popEv = await evaluate(JC1_PIECES.pop, 16);
+    const popChords = popEv.events.filter((e) => e.track === "chords" && e.midi !== null);
+    const popBass = popEv.events.filter((e) => e.track === "bass" && e.midi !== null);
+    expect(Math.min(...popChords.map((e) => e.midi as number))).toBeGreaterThan(
+      Math.max(...popBass.map((e) => e.midi as number)),
+    );
+    const jsEv = await evaluate(JC1_PIECES.jazzSoul, 16);
+    const mel = jsEv.events.filter((e) => e.track === "mel" && e.midi !== null);
+    const ch = jsEv.events.filter((e) => e.track === "chords" && e.midi !== null);
+    const clashes = mel.flatMap((m) =>
+      ch
+        .filter((c) => frac(c.begin) < frac(m.end) - 1e-6 && frac(c.end) > frac(m.begin) + 1e-6)
+        .filter((c) => {
+          const d = Math.abs((c.midi as number) - (m.midi as number));
+          return d === 1 || d === 13;
+        }),
+    );
+    expect(clashes).toEqual([]);
+  });
 });
 
 describe("wrong pieces fail exactly the line they break", () => {

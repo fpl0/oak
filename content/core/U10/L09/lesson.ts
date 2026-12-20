@@ -21,13 +21,13 @@
 //
 // Harmony (Oak's, a ballad reharmonisation of the key's i i V i): i VI V i, Am F E Am. Every beat-1 note is a
 // chord note: C over Am, C over F, E over E, A over Am; the G♯ of "peo-ple" sounds against the E chord's own G♯.
-// Evaluated: pad A2 C3 E3 | F3 A3 C4 | E3 G♯3 B3 | A2 C3 E3, upright A1 F2 E2 A1, tune E4 | C5 C5 B4 B4 | C5 C5 A4 |
+// Evaluated: pad A3 C4 E4 | F3 A3 C4 | E3 G♯3 B3 | A3 C4 E4, upright A1 F2 E2 A1, tune E4 | C5 C5 B4 B4 | C5 C5 A4 |
 // E4 E4 G♯4 G♯4 | A4.
 //
 // How it is graded: the dictation is a by-ear `melody` match in any octave (`octave-free`, pass 0.85); the
 // Play-from-the-page step is an `events` match on its own track, octave-free; the Make's one required rule is
-// `matches` against the whole line with a key-relative `melody` matcher, so any octave, sound or key with the
-// same degrees and rhythm passes, and a new tune does not.
+// `matches` against the whole line with an octave-free `melody` matcher, so any octave or sound with the
+// same notes and rhythm passes, and a transposed or new tune does not.
 import { type ByEarSpec, defineLesson, type HintLadder, type Matcher } from "@oak/content-kit";
 
 const BPM = 76;
@@ -45,14 +45,20 @@ const ladder = (nudge: string, pointer: string, partial: string): HintLadder => 
 /** The ballad's scale: harmonic minor, so that `n` 4 under the pad is E major and `n` −1 in the tune is G♯. */
 const H = "harmonic:minor";
 const pad = (roots: string, scale = H) =>
-  `pad: n("${roots}").add(n("[0,2,4]")).scale("A2:${scale}").s("strings").gain(.6)`;
+  `pad: n("${roots}").add(n("[0,2,4]")).scale("A3:${scale}").s("strings").gain(.6)`;
 const bass = (roots: string, scale = H) => `bass: n("${roots}").scale("A1:${scale}").s("upright")`;
 const mel = (tune: string, extra = "") => `mel: n("${tune}").scale("A4:${H}").s("piano")${extra}`;
 
 const ROOTS = "<0 5 4 0>";
+const PAD_ROOTS = "<0 -2 -3 0>";
 /** The same four chords after an empty pickup bar. */
 const ROOTS_PICKUP = "<~ 0 5 4 0>";
-const HOOK = code(pad(ROOTS), bass(ROOTS), mel("<[4 ~ ~ 2] [0 ~ 2 ~] [1 ~ ~ ~] [0 ~ ~ ~]>", ".delay(.3)"));
+const PAD_ROOTS_PICKUP = "<~ 0 -2 -3 0>";
+const HOOK = code(
+  pad(PAD_ROOTS),
+  bass(ROOTS),
+  mel("<[4 ~ ~ 2] [0 ~ 2 ~] [1 ~ ~ ~] [0 ~ ~ ~]>", ".delay(.3)"),
+);
 
 /**
  * Go Down Moses, the verse's first line (see the header): the pickup bar, then four bars, over `A4:harmonic:minor`.
@@ -65,13 +71,13 @@ const OPENING = "<[~ ~ ~ -3] [2 2 1 1] [2 2 0@2]>";
 const ANSWER = "<[-3 -3 [-1 -1] ~] [0@4]>";
 /** The verse's second line ("Oppressed so hard they could not stand, let my people go"): the same notes, no pickup. */
 const LINE_TWO = "<[2 2 1 1] [2 2 0@2] [-3 -3 [-1 -1] ~] [0@4]>";
-const MOSES = code(pad(ROOTS_PICKUP), bass(ROOTS_PICKUP), mel(GO_DOWN_MOSES));
+const MOSES = code(pad(PAD_ROOTS_PICKUP), bass(ROOTS_PICKUP), mel(GO_DOWN_MOSES));
 
 /** One quarter note before the first full bar. */
 const PICKUP = { units: [1, 1] } as const;
 
 /** S2: the opening by ear, over the pad and the bass. The starter gives the rhythm and the first note. */
-const DICTATE_PAD = [pad("<~ 0 5>", "minor"), bass("<~ 0 5>", "minor")] as const;
+const DICTATE_PAD = [pad("<~ 0 -2>", "minor"), bass("<~ 0 5>", "minor")] as const;
 const dictation = (tune: string, key = "A4:minor") =>
   code(...DICTATE_PAD, `mel: n("${tune}").scale("${key}").s("piano")`);
 const SKELETON = "<[~ ~ ~ -3] [0 0 0 0] [0 0 0@2]>";
@@ -84,6 +90,7 @@ const BY_EAR_MATCHER: Matcher = {
   wPitch: 0.8,
   wRhythm: 0.2,
   rhythmTol: [1, 16],
+  durations: true,
   track: "mel",
 };
 
@@ -98,7 +105,7 @@ const LEAD_SHEET = { melody: "mel", chords: { chart: CHART }, title: "Go Down Mo
 const PAGE = code(mel(LINE_TWO));
 
 /** S4: the answer from the page alone, written in code over its two chords. */
-const ANSWER_PAD = [pad("<4 0>"), bass("<4 0>")] as const;
+const ANSWER_PAD = [pad("<-3 0>"), bass("<4 0>")] as const;
 const ANSWER_CHART = [
   { bar: 1, beat: 1, symbol: "E" },
   { bar: 2, beat: 1, symbol: "Am" },
@@ -109,14 +116,12 @@ const S5_STARTER = code(...ANSWER_PAD, `mel: n("⟪${S5_PLACEHOLDER}⟫").scale(
 
 /** The Make starts with the whole backing and the phrase's rhythm on one note, home. */
 const MAKE_STARTER = code(
-  pad(ROOTS_PICKUP),
+  pad(PAD_ROOTS_PICKUP),
   bass(ROOTS_PICKUP),
   mel("<[~ ~ ~ 0] [0 0 0 0] [0 0 0@2] [0 0 [0 0] ~] [0@4]>"),
 );
-const MAKE_REFERENCE = code(pad(ROOTS_PICKUP), bass(ROOTS_PICKUP), mel(GO_DOWN_MOSES));
+const MAKE_REFERENCE = code(pad(PAD_ROOTS_PICKUP), bass(ROOTS_PICKUP), mel(GO_DOWN_MOSES));
 
-/** Drums from the Band, optional in a ballad: the pad and the bass carry the pulse. */
-const DRUMS = { band: "band.axis-4bar", tracks: ["drums"] } as const;
 const NONE = { roll: false, staff: false, keyboard: false } as const;
 const LEAD = { roll: false, staff: "lead", keyboard: false } as const;
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
@@ -126,7 +131,7 @@ const HARMONIC = { tonic: "A", mode: "harmonic minor" } as const;
 
 export default defineLesson({
   id: "U10.L09",
-  version: 3,
+  version: 7,
   title: "Minor Melodies",
   objective:
     "I can take a minor spiritual down by ear, sing it from the lead sheet, and arrange it as a ballad with strings and an echo.",
@@ -150,13 +155,12 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "a-ballad-texture",
-        version: 1,
+        version: 2,
         role: "practice",
         key: HARMONIC,
         prompt:
-          "Listen to two clips: strings, an upright bass and a slow piano line, then the opening of Go Down Moses, an African American spiritual, over the same chords. Listen for what follows each piano note, and for the note the spiritual comes home to.",
+          "Listen for the echo after each piano note. Then hear the opening of Go Down Moses, an African American spiritual, over the same chords. Can you sing the first phrase once the music stops?",
         skills: [{ skill: "E07", w: 1 }],
-        pickup: PICKUP,
         hints: null,
         tests: [],
         items: [
@@ -184,10 +188,10 @@ export default defineLesson({
       exercise: {
         kind: "dictation",
         id: "take-it-down",
-        version: 1,
+        version: 3,
         role: "check",
         prompt:
-          "Write the hidden opening in the `mel:` line: one note before bar 1, then two bars. The starter already has its rhythm and its first note, 5 below home (`n` −3). Replace each home note (`n` 0) with the note you hear. Any octave passes.",
+          "The pickup in `mel` is degree 5 below home, `-3`. Write the next two bars by ear in any octave. Keep the starter’s rhythm, including the final hold.",
         skills: [{ skill: "E07", w: 1 }],
         pickup: PICKUP,
         hints: ladder(
@@ -203,6 +207,8 @@ export default defineLesson({
         matcher: BY_EAR_MATCHER,
         byEar: BY_EAR,
         feedbackText: {
+          "rhythm.duration":
+            "Bar {bar}, {beatLabel}. Your note lasts {got}. Listen again for how long it holds. Keep the repeated notes separate and hold the last one.",
           "melody.wrong-degree":
             "Bar {bar}, {beatLabel}: this note is not the tune's. Play both from this bar and sing the two notes: higher or lower?",
           "melody.index-shift":
@@ -211,6 +217,24 @@ export default defineLesson({
         srs: [{ family: "fam.mel.dictation", mode: "review-if-due" }],
         tests: [
           { name: "reference", response: { code: dictation(OPENING) }, expect: "pass" },
+          {
+            name: "released home one beat early",
+            response: { code: dictation("<[~ ~ ~ -3] [2 2 1 1] [2 2 0 ~]>") },
+            expect: "pass",
+            feedback: ["rhythm.duration"],
+          },
+          {
+            name: "the pickup written one beat early",
+            response: { code: dictation("<[~ ~ -3 ~] [2 2 1 1] [2 2 0@2]>") },
+            expect: "pass",
+            feedback: ["melody.rhythm-note"],
+          },
+          {
+            name: "seven pitches right out of eight",
+            response: { code: dictation("<[~ ~ ~ -3] [2 1 1 1] [2 2 0@2]>") },
+            expect: "pass",
+            feedback: ["melody.wrong-degree"],
+          },
           {
             name: "an octave down",
             response: { code: dictation(OPENING, "A3:minor") },
@@ -226,7 +250,7 @@ export default defineLesson({
             name: "the degrees typed as n: one step high throughout",
             response: { code: dictation("<[~ ~ ~ -2] [3 3 2 2] [3 3 1@2]>") },
             expect: "fail",
-            feedback: ["melody.wrong-degree"],
+            feedback: ["melody.index-shift"],
           },
           {
             name: "me heard as fa",
@@ -304,29 +328,28 @@ export default defineLesson({
       exercise: {
         kind: "code-modify",
         id: "play-from-the-page",
-        version: 1,
+        version: 2,
         role: "check",
         key: HARMONIC,
         prompt:
           'Write the answer shown on the page, "Let my people go", in the `mel:` line: two bars over E and Am. Replace each home note (`n` 0) in the starter with the note on the page; keep the rhythm. Below home, `n` counts down: G♯ is −1, F −2, E −3.',
-        skills: [
-          { skill: "V04", w: 0.5 },
-          { skill: "E07", w: 0.5 },
-        ],
+        skills: [{ skill: "N07", w: 1 }],
         code: { starter: S5_STARTER },
         reference: { solutions: [s5(ANSWER)], bars: 2 },
         matcher: {
           m: "events",
           pitch: "octave-free",
-          rhythm: "onsets",
-          durations: false,
+          rhythm: "onsets+durations",
+          durations: true,
           tracks: ["mel"],
         },
         constraints: [{ c: "edit-only-regions", feedback: "code.edit-outside" }],
         target: { audible: true, showRoll: false },
         feedbackText: {
+          "rhythm.duration":
+            "Bar {bar}, {beatLabel}: your note lasts {got}, which does not match the page's length here. Keep the gap after the quick pair, then hold home through the last bar.",
           "melody.wrong-degree":
-            "Bar {bar}, {beatLabel}: you have {got}; the page has {exp}. Count down from A on the staff, space, line, space: G♯ is `n` −1, F −2, E −3.",
+            "Bar {bar}, {beatLabel}: you have {got}, which does not match the page here. Count down from A on the staff, line, space, line: G♯ is `n` −1, F −2, E −3.",
         },
         hints: ladder(
           "Compare the first note on the page with home, A: above or below? Then follow which way the tune moves after two beats.",
@@ -335,6 +358,17 @@ export default defineLesson({
         ),
         tests: [
           { name: "reference", response: { code: s5(ANSWER) }, expect: "pass" },
+          {
+            name: "short final note with rests in place of the whole note",
+            response: { code: s5("<[-3 -3 [-1 -1] ~] [0 ~ ~ ~]>") },
+            expect: "fail",
+            feedback: ["rhythm.duration"],
+          },
+          {
+            name: "one note filling its bar without @",
+            response: { code: s5("<[-3 -3 [-1 -1] ~] 0>") },
+            expect: "pass",
+          },
           {
             name: "counted up from home: the same notes an octave higher",
             response: { code: s5("<[4 4 [6 6] ~] [7@4]>") },
@@ -347,7 +381,7 @@ export default defineLesson({
             feedback: ["code.unchanged"],
           },
           {
-            name: "G♯ read as F, a line too low",
+            name: "G♯ read as F, a step too low",
             response: { code: s5("<[-3 -3 [-2 -2] ~] [0@4]>") },
             expect: "fail",
             feedback: ["melody.wrong-degree"],
@@ -372,11 +406,11 @@ export default defineLesson({
       kind: "make",
       title: "A minor ballad",
       minutes: 2.75,
-      ui: { panels: ROLL, rollLabels: "degree", band: DRUMS },
+      ui: { panels: ROLL, rollLabels: "degree", band: false, loopBars: 5 },
       exercise: {
         kind: "code-make",
         id: "a-minor-ballad",
-        version: 1,
+        version: 2,
         role: "practice",
         key: HARMONIC,
         prompt:
@@ -402,10 +436,11 @@ export default defineLesson({
             reference: { solutions: [MAKE_REFERENCE], bars: 5 },
             matcher: {
               m: "melody",
-              pitch: "key-relative",
+              pitch: "octave-free",
               wPitch: 0.8,
               wRhythm: 0.2,
               rhythmTol: [1, 16],
+              durations: true,
               track: "mel",
             },
           },
@@ -434,8 +469,6 @@ export default defineLesson({
             min: 4,
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
         hints: ladder(
           "You wrote two halves of the line today: the opening by ear and the answer from the page. Put them in order across the five bars.",
           "Bar 0 holds the pickup, bars 1 and 2 the opening you took down, bars 3 and 4 the answer you read from the page.",
@@ -450,14 +483,16 @@ export default defineLesson({
           },
           {
             name: "minimal: the line put back, with an echo",
-            response: { code: code(pad(ROOTS_PICKUP), bass(ROOTS_PICKUP), mel(GO_DOWN_MOSES, ".delay(.3)")) },
+            response: {
+              code: code(pad(PAD_ROOTS_PICKUP), bass(ROOTS_PICKUP), mel(GO_DOWN_MOSES, ".delay(.3)")),
+            },
             expect: "pass",
           },
           {
             name: "beyond the brief: Rhodes, an octave down, a reply on strings",
             response: {
               code: code(
-                `pad: n("${ROOTS_PICKUP}").add(n("[0,2,4]")).scale("A2:harmonic:minor").s("rhodes").room(.4).gain(.5)`,
+                `pad: n("${PAD_ROOTS_PICKUP}").add(n("[0,2,4]")).scale("A3:harmonic:minor").s("rhodes").room(.4).gain(.5)`,
                 bass(ROOTS_PICKUP),
                 'mel: n("<[~ ~ ~ -3] [2 2 1 1] [2 2 0@2] [-3 -3 [-1 -1] ~] [0@4]>").scale("A3:harmonic:minor").s("piano").delay(.4).room(.3)',
                 'vox: n("<~ ~ [~ ~ 5 2] ~ [~ ~ 2 0]>").scale("A3:harmonic:minor").s("strings").gain(.5)',
@@ -469,7 +504,7 @@ export default defineLesson({
             name: "one slip: the pickup left out",
             response: {
               code: code(
-                pad(ROOTS_PICKUP),
+                pad(PAD_ROOTS_PICKUP),
                 bass(ROOTS_PICKUP),
                 mel("<[~ ~ ~ ~] [2 2 1 1] [2 2 0@2] [-3 -3 [-1 -1] ~] [0@4]>", ".delay(.3)"),
               ),
@@ -480,9 +515,21 @@ export default defineLesson({
             name: "the answer on te, not ti: natural minor against the E chord's G sharp",
             response: {
               code: code(
-                pad(ROOTS_PICKUP),
+                pad(PAD_ROOTS_PICKUP),
                 bass(ROOTS_PICKUP),
                 mel(GO_DOWN_MOSES, ".delay(.3)").replace(`A4:${H}`, "A4:minor"),
+              ),
+            },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the melody transposed into a clashing key over the A minor backing",
+            response: {
+              code: code(
+                pad(PAD_ROOTS_PICKUP),
+                bass(ROOTS_PICKUP),
+                mel(GO_DOWN_MOSES, ".delay(.3)").replace(`A4:${H}`, `Bb4:${H}`),
               ),
             },
             expect: "fail",
@@ -492,7 +539,7 @@ export default defineLesson({
             name: "a new tune over the same chords",
             response: {
               code: code(
-                pad(ROOTS_PICKUP),
+                pad(PAD_ROOTS_PICKUP),
                 bass(ROOTS_PICKUP),
                 mel("<[~ ~ ~ 0] [2 4 2 0] [5 4 2@2] [6 4 1 4] [0@4]>"),
               ),

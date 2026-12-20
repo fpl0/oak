@@ -40,7 +40,6 @@ import {
   type RnChord,
   rnRoot,
   stepToMidi,
-  tonicMidi,
 } from "./kernel.ts";
 import { closeVoices, rn, spellVoiced, voiceProgression } from "./music.ts";
 import { atom, chordOf, type Node, print as printPat, rest, seq } from "./pat.ts";
@@ -354,7 +353,14 @@ export function walkingBar(root: number, next: number, rng: Rng, high = 11): num
   const up = root <= high - 4;
   const three = up ? root + rng.pick([2, 4]) : root - 3;
   const two = up ? (three - root === 4 ? root + 2 : root + 1) : root - 1;
-  const approach = Math.abs(next + 1 - three) <= Math.abs(next - 1 - three) ? next + 1 : next - 1;
+  // Exclude beat 3 so beat 4 never repeats it; pick whichever remaining neighbour is nearer beat 3.
+  const approaches = [next + 1, next - 1].filter((x) => x !== three);
+  const approach =
+    approaches.length === 1
+      ? (approaches[0] as number)
+      : Math.abs(next + 1 - three) <= Math.abs(next - 1 - three)
+        ? next + 1
+        : next - 1;
   return [root, two, three, approach];
 }
 
@@ -524,8 +530,8 @@ function drumPart(
 }
 
 /** Upper structures of a loop (close triads around E4), as note names per chord. */
-function chordVoices(chords: readonly RnChord[], key: KeySpec, center = 62): string[][] {
-  return closeVoices(chords, key, center).map((v) => spellVoiced(v, key));
+function chordVoices(chords: readonly RnChord[], key: KeySpec, center = 62, floor?: number): string[][] {
+  return closeVoices(chords, key, center, floor).map((v) => spellVoiced(v, key));
 }
 
 /** The chord rhythm of a bar: sustained at R0–R2, a comping figure from R3 (every bar starts on beat 1). */
@@ -955,7 +961,14 @@ export function generateLadderPiece(
     tracks.push(bassTrack);
     if (level === 3 && realism >= 4) {
       // A lead line on top: the loop's chord tones, a decoy the ear must look past.
-      const lead = chords.map((c) => seq([atom(rootStep(c) + 2 + 7), atom(rootStep(c) + 4 + 7)], [3, 1]));
+      // Fold each chord's 3rd into C5–B5 (72–83) so the 3rd–5th motif sits cleanly above the chords
+      // and stays comfortably inside vibraphone range (≤ F6, MIDI 89), never climbing to D7.
+      const lead = chords.map((c) => {
+        let s3 = rootStep(c) + 2;
+        while (stepToMidi(s3, key, 4) < 72) s3 += 7;
+        while (stepToMidi(s3, key, 4) > 83) s3 -= 7;
+        return seq([atom(s3), atom(s3 + 2)], [3, 1]);
+      });
       tracks.push({
         label: "mel",
         src: "n",
@@ -1054,8 +1067,9 @@ export function generateLadderPiece(
   }
   if (realism >= 1) {
     const flat = harmony.flat();
-    // Under the tune, not over it: the chords centre a 5th below the melody's middle.
-    const voices = chordVoices(flat, key, Math.max(55, tonicMidi(key.tonic, octave) + 6 - 7));
+    // Under the tune, not over it: centre chords so their top voices sit below the melody while staying ≥ C3 and LIL-clean.
+    const melLow = Math.min(...steps.map((s) => stepToMidi(s, key, octave)));
+    const voices = chordVoices(flat, key, Math.min(62, Math.max(51, melLow - 7)), 48);
     let k = 0;
     const chordNodes = harmony.map((h) => seq(h.map(() => chordOf(voices[k++] as string[]))));
     tracks.push({

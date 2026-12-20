@@ -27,7 +27,7 @@ const ladder = (nudge: string, pointer: string, partial: string): HintLadder => 
 
 /** Triads stacked on `roots` (n values, one a bar) on a Rhodes with a little room. */
 const chords = (roots: string, key: string) =>
-  `chords: n("[0,2,4]").add(n("${roots}")).scale("${key}").s("rhodes").room(.3)`;
+  `chords: n("[0,2,4]").add(n("${roots}")).scale("${key}").s("rhodes").gain(.6).room(.3)`;
 /** The root bass, an octave and more below the chords. */
 const bass = (roots: string, key: string) => `bass: n("${roots}").scale("${key}").s("ebass").lpf(600)`;
 const mel = (tune: string, key: string) => `mel: n("${tune}").scale("${key}").s("piano")`;
@@ -36,9 +36,9 @@ const mel = (tune: string, key: string) => `mel: n("${tune}").scale("${key}").s(
 const GROOVE = "<0 3>";
 const GROOVE_TUNE = "<[4 2 0 2] [3 ~ 2 ~]>";
 const HOOK = code(
-  chords(GROOVE, "<C3:major!2 A2:minor!2 C3:minor!2>"),
+  chords(GROOVE, "<C3:major!2 A3:minor!2 C3:minor!2>"),
   bass(GROOVE, "<C2:major!2 A1:minor!2 C2:minor!2>"),
-  mel(GROOVE_TUNE, "<C4:major!2 A3:minor!2 C4:minor!2>"),
+  mel(GROOVE_TUNE, "<C4:major!2 A4:minor!2 C4:minor!2>"),
 );
 /** S2: the A minor scale from home to home. */
 const A_MINOR_RUN = code(mel("0 .. 7", "A3:minor"));
@@ -66,7 +66,7 @@ const MAKE_TUNE = "<[2 ~ 4 2] [1 ~ 4 ~] [0 ~ 2 5] [3 ~ 5 7]>";
 const relative = (chordKey: string, bassKey: string, melKey: string, tune = MAKE_TUNE) =>
   code(chords(AXIS, chordKey), bass(AXIS, bassKey), mel(tune, melKey));
 const MAKE_STARTER = relative("C3:major", "C2:major", "C4:major");
-const MAKE_A_MINOR = relative("A2:minor", "A1:minor", "A3:minor");
+const MAKE_A_MINOR = relative("A3:minor", "A1:minor", "A4:minor");
 
 /** Drums from the Band; the chords, bass and tune are in the learner's code. */
 const DRUMS = { band: "band.axis-4bar", tracks: ["drums"] } as const;
@@ -82,7 +82,7 @@ const keyOptions = (ids: string[]) =>
 
 export default defineLesson({
   id: "U10.L02",
-  version: 4,
+  version: 8,
   title: "Relative & Parallel",
   objective:
     "I can find a major key's relative minor (the same notes, home on degree 6) and its parallel minor (the same home, 3, 6 and 7 lowered).",
@@ -96,7 +96,7 @@ export default defineLesson({
     { id: "term.parallel-minor", step: "S3" },
   ],
   canDo: ["cd.read.relative-keys"],
-  flavours: { "flavour.jazz-soul": { sounds: { "snd.piano": "snd.rhodes", "snd.ebass": "snd.upright" } } },
+  flavours: { "flavour.jazz-soul": { sounds: { "snd.ebass": "snd.upright" } } },
   wrapAt: "S4",
   steps: [
     {
@@ -109,13 +109,15 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "one-groove-three-keys",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen to six bars of one groove: two in C major, two in A minor, two in C minor. Listen for the low bass note that starts each pair of bars. Which minor keeps C major's home note, and which moves home to a new note?",
+          "Three two-bar phrases start over low bass notes. Which two start on the same pitch? Which two share their collection of notes?",
         skills: [{ skill: "S06", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Sing the first bass note of each pair. Keep the low notes in mind as you check the three scale names.",
         items: [
           {
             code: HOOK,
@@ -146,9 +148,9 @@ export default defineLesson({
         bars: 1,
         mode: "choose",
         choices: [
-          { id: "none", label: "None: every note is a white key" },
-          { id: "one", label: "One" },
-          { id: "three", label: "Three, like C minor" },
+          { id: "none", label: "No black keys" },
+          { id: "one", label: "One black key" },
+          { id: "three", label: "Three black keys" },
         ],
         correct: ["none"],
       },
@@ -237,7 +239,7 @@ export default defineLesson({
         target: { audible: true },
         feedbackText: {
           "melody.wrong-degree":
-            "Bar {bar}: {got} where the parallel minor has {exp}. Keep home on C: this twin shares its home and lowers 3, 6 and 7.",
+            "Bar {bar}: your note is {got}, which does not match the parallel minor here. Keep home on C: this twin shares its home and lowers 3, 6 and 7.",
           "melody.octave":
             "Bar {bar}: the right note in the wrong octave. Keep each line's octave number as it was; change only the word.",
         },
@@ -261,7 +263,7 @@ export default defineLesson({
           },
           {
             name: "the relative twin instead: home moved to A",
-            response: { code: loop("A2:minor", "A1:minor", "A3:minor") },
+            response: { code: loop("A3:minor", "A1:minor", "A4:minor") },
             expect: "fail",
             feedback: ["melody.wrong-degree"],
           },
@@ -300,7 +302,7 @@ export default defineLesson({
         hints: ladder(
           "The relative minor uses every note of the major key, with home on another degree. Find that degree first.",
           "Its home is degree 6 of the major key. Count up the major scale from its home to 6.",
-          "In C major, degree 6 is A. In F major, count F G A B♭ C, then one more.",
+          "In C major, degree 6 is A. Count up the F major scale from F to find degree 6.",
         ),
         srs: [{ family: "fam.key.circle", mode: "review-if-due" }],
         tests: [],
@@ -319,7 +321,7 @@ export default defineLesson({
             ),
             feedbackText: {
               "id.wrong":
-                "Not that one. The relative minor's home is degree 6 of F major: count F G A B♭ C, then one more.",
+                "Not that one. The relative minor's home is degree 6 of F major: count up the F major scale from F to find its sixth note.",
             },
             answer: { ui: "choice", options: keyOptions(["d", "f", "a", "bb"]) },
             correct: { choice: ["d"] },
@@ -349,7 +351,7 @@ export default defineLesson({
             ),
             feedbackText: {
               "id.wrong":
-                "Not that one. The relative minor's home is degree 6 of G major: count G A B C D, then one more.",
+                "Not that one. The relative minor's home is degree 6 of G major: count up the G major scale from G to find its sixth note.",
             },
             answer: { ui: "choice", options: keyOptions(["e", "g", "a", "b"]) },
             correct: { choice: ["e"] },
@@ -440,11 +442,11 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "home-on-a",
-        version: 1,
+        version: 2,
         role: "practice",
         key: A_MINOR,
         prompt:
-          "Move the chords, bass and tune to A minor, C major's relative minor: give each `.scale()` the new home and the word `minor`. Your loop then plays the first verse of your song. Done when the tune ends on A. If you like, let the loop travel: four bars in C major, then four in A minor.",
+          "Move the chords, bass and tune to A minor. Keep the numbers in `n()` and change the three `.scale()` calls. Let the bass follow Am Em F Dm and the tune move home to A. You can keep bars 1–4 in C major if bars 5–8 move to A minor.",
         skills: [{ skill: "S06", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [4, 8],
@@ -452,12 +454,12 @@ export default defineLesson({
         rubric: [
           {
             id: "home-on-a",
-            label: "The tune's last note is A, home (1) in A minor",
+            label: "The loop and bass move to A minor, and a moving tune lands on A",
             required: true,
             skills: ["S06"],
-            rule: "ends-on-degree",
-            track: "@melody",
-            degrees: ["1"],
+            rule: "custom",
+            fn: "chart-phrase",
+            params: { part: "relative", bars: 8, chart: ["Am", "Em", "F", "Dm"] },
           },
           {
             id: "sings-me",
@@ -480,12 +482,11 @@ export default defineLesson({
             strength: "strong",
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{label}: not yet. {detail}." },
         hints: ladder(
           "The relative twin keeps C major's notes and moves home. Find which degree of C major its home is.",
           "Home moves to degree 6, A. Each `.scale()` takes the new tonic and the word `minor`; the numbers in `n()` stay.",
-          'The chords become `.scale("A2:minor")`, one octave number below their old `C3`. Move the bass and the tune the same way.',
+          'The chords become `.scale("A3:minor")`. Keep the bass low on `A1:minor` and move the tune above the chords.',
         ),
         tests: [
           {
@@ -503,9 +504,9 @@ export default defineLesson({
             name: "beyond the brief: four bars in C major, four in A minor, a held last note",
             response: {
               code: relative(
-                "<C3:major!4 A2:minor!4>",
+                "<C3:major!4 A3:minor!4>",
                 "<C2:major!4 A1:minor!4>",
-                "<C4:major!4 A3:minor!4>",
+                "<C4:major!4 A4:minor!4>",
                 "<[2 ~ 4 2] [1 ~ 4 ~] [0 ~ 2 5] [3 ~ 5 7] [2 ~ 4 2] [1 ~ 4 ~] [0 ~ 2 5] [3 5 7@2]>",
               ),
             },
@@ -514,6 +515,24 @@ export default defineLesson({
           {
             name: "moved to the other twin, C minor",
             response: { code: relative("C3:minor", "C2:minor", "C4:minor") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "A alone over the original C major loop",
+            response: { code: relative("C3:major", "C2:major", "A4:minor", "0") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "a repeated A instead of a tune",
+            response: { code: relative("A3:minor", "A1:minor", "A4:minor", "0") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "only the bass left in C major",
+            response: { code: relative("A3:minor", "C2:major", "A4:minor") },
             expect: "fail",
             feedback: ["rubric.unmet"],
           },

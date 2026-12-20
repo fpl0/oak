@@ -10,9 +10,14 @@
 
 import { Route as rootRouteImport } from "./routes/__root";
 import { Route as IndexRouteImport } from "./routes/index";
+import { Route as GlossaryRouteImport } from "./routes/glossary";
+import { Route as GoalsRouteImport } from "./routes/goals";
+import { Route as GymRouteImport } from "./routes/gym";
 import { Route as OakRouteImport } from "./routes/oak";
 import { Route as ProgressRouteImport } from "./routes/progress";
+import { Route as ReviewRouteImport } from "./routes/review";
 import { Route as SettingsRouteRouteImport } from "./routes/settings/route";
+import { Route as SongsRouteImport } from "./routes/songs";
 import { Route as AlbumIndexRouteImport } from "./routes/album/index";
 import { Route as AlbumTrackIdRouteImport } from "./routes/album/$trackId";
 import { Route as CapstoneIdRouteImport } from "./routes/capstone/$id";
@@ -55,6 +60,21 @@ const IndexRoute = IndexRouteImport.update({
   path: "/",
   getParentRoute: () => rootRouteImport,
 } as any);
+const GlossaryRoute = GlossaryRouteImport.update({
+  id: "/glossary",
+  path: "/glossary",
+  getParentRoute: () => rootRouteImport,
+} as any);
+const GoalsRoute = GoalsRouteImport.update({
+  id: "/goals",
+  path: "/goals",
+  getParentRoute: () => rootRouteImport,
+} as any);
+const GymRoute = GymRouteImport.update({
+  id: "/gym",
+  path: "/gym",
+  getParentRoute: () => rootRouteImport,
+} as any);
 const OakRoute = OakRouteImport.update({
   id: "/oak",
   path: "/oak",
@@ -65,9 +85,19 @@ const ProgressRoute = ProgressRouteImport.update({
   path: "/progress",
   getParentRoute: () => rootRouteImport,
 } as any);
+const ReviewRoute = ReviewRouteImport.update({
+  id: "/review",
+  path: "/review",
+  getParentRoute: () => rootRouteImport,
+} as any);
 const SettingsRouteRoute = SettingsRouteRouteImport.update({
   id: "/settings",
   path: "/settings",
+  getParentRoute: () => rootRouteImport,
+} as any);
+const SongsRoute = SongsRouteImport.update({
+  id: "/songs",
+  path: "/songs",
   getParentRoute: () => rootRouteImport,
 } as any);
 const AlbumIndexRoute = AlbumIndexRouteImport.update({
@@ -254,8 +284,13 @@ const SettingsVoiceSetupRoute = SettingsVoiceSetupRouteImport.update({
 export interface FileRoutesByFullPath {
   "/": typeof IndexRoute;
   "/settings": typeof SettingsRouteRouteWithChildren;
+  "/glossary": typeof GlossaryRoute;
+  "/goals": typeof GoalsRoute;
+  "/gym": typeof GymRoute;
   "/oak": typeof OakRoute;
   "/progress": typeof ProgressRoute;
+  "/review": typeof ReviewRoute;
+  "/songs": typeof SongsRoute;
   "/album/$trackId": typeof AlbumTrackIdRoute;
   "/capstone/$id": typeof CapstoneIdRoute;
   "/checkpoint/$unitId": typeof CheckpointUnitIdRoute;
@@ -295,8 +330,13 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   "/": typeof IndexRoute;
+  "/glossary": typeof GlossaryRoute;
+  "/goals": typeof GoalsRoute;
+  "/gym": typeof GymRoute;
   "/oak": typeof OakRoute;
   "/progress": typeof ProgressRoute;
+  "/review": typeof ReviewRoute;
+  "/songs": typeof SongsRoute;
   "/album/$trackId": typeof AlbumTrackIdRoute;
   "/capstone/$id": typeof CapstoneIdRoute;
   "/checkpoint/$unitId": typeof CheckpointUnitIdRoute;
@@ -338,8 +378,13 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport;
   "/": typeof IndexRoute;
   "/settings": typeof SettingsRouteRouteWithChildren;
+  "/glossary": typeof GlossaryRoute;
+  "/goals": typeof GoalsRoute;
+  "/gym": typeof GymRoute;
   "/oak": typeof OakRoute;
   "/progress": typeof ProgressRoute;
+  "/review": typeof ReviewRoute;
+  "/songs": typeof SongsRoute;
   "/album/$trackId": typeof AlbumTrackIdRoute;
   "/capstone/$id": typeof CapstoneIdRoute;
   "/checkpoint/$unitId": typeof CheckpointUnitIdRoute;
@@ -382,8 +427,13 @@ export interface FileRouteTypes {
   fullPaths:
     | "/"
     | "/settings"
+    | "/glossary"
+    | "/goals"
+    | "/gym"
     | "/oak"
     | "/progress"
+    | "/review"
+    | "/songs"
     | "/album/$trackId"
     | "/capstone/$id"
     | "/checkpoint/$unitId"
@@ -423,8 +473,13 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo;
   to:
     | "/"
+    | "/glossary"
+    | "/goals"
+    | "/gym"
     | "/oak"
     | "/progress"
+    | "/review"
+    | "/songs"
     | "/album/$trackId"
     | "/capstone/$id"
     | "/checkpoint/$unitId"
@@ -465,8 +520,13 @@ export interface FileRouteTypes {
     | "__root__"
     | "/"
     | "/settings"
+    | "/glossary"
+    | "/goals"
+    | "/gym"
     | "/oak"
     | "/progress"
+    | "/review"
+    | "/songs"
     | "/album/$trackId"
     | "/capstone/$id"
     | "/checkpoint/$unitId"
@@ -508,8 +568,13 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute;
   SettingsRouteRoute: typeof SettingsRouteRouteWithChildren;
+  GlossaryRoute: typeof GlossaryRoute;
+  GoalsRoute: typeof GoalsRoute;
+  GymRoute: typeof GymRoute;
   OakRoute: typeof OakRoute;
   ProgressRoute: typeof ProgressRoute;
+  ReviewRoute: typeof ReviewRoute;
+  SongsRoute: typeof SongsRoute;
   AlbumTrackIdRoute: typeof AlbumTrackIdRoute;
   CapstoneIdRoute: typeof CapstoneIdRoute;
   CheckpointUnitIdRoute: typeof CheckpointUnitIdRoute;
@@ -546,6 +611,27 @@ declare module "@tanstack/react-router" {
       preLoaderRoute: typeof IndexRouteImport;
       parentRoute: typeof rootRouteImport;
     };
+    "/glossary": {
+      id: "/glossary";
+      path: "/glossary";
+      fullPath: "/glossary";
+      preLoaderRoute: typeof GlossaryRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/goals": {
+      id: "/goals";
+      path: "/goals";
+      fullPath: "/goals";
+      preLoaderRoute: typeof GoalsRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/gym": {
+      id: "/gym";
+      path: "/gym";
+      fullPath: "/gym";
+      preLoaderRoute: typeof GymRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
     "/oak": {
       id: "/oak";
       path: "/oak";
@@ -560,11 +646,25 @@ declare module "@tanstack/react-router" {
       preLoaderRoute: typeof ProgressRouteImport;
       parentRoute: typeof rootRouteImport;
     };
+    "/review": {
+      id: "/review";
+      path: "/review";
+      fullPath: "/review";
+      preLoaderRoute: typeof ReviewRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
     "/settings": {
       id: "/settings";
       path: "/settings";
       fullPath: "/settings";
       preLoaderRoute: typeof SettingsRouteRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/songs": {
+      id: "/songs";
+      path: "/songs";
+      fullPath: "/songs";
+      preLoaderRoute: typeof SongsRouteImport;
       parentRoute: typeof rootRouteImport;
     };
     "/album/": {
@@ -857,8 +957,13 @@ const SettingsRouteRouteWithChildren = SettingsRouteRoute._addFileChildren(
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   SettingsRouteRoute: SettingsRouteRouteWithChildren,
+  GlossaryRoute: GlossaryRoute,
+  GoalsRoute: GoalsRoute,
+  GymRoute: GymRoute,
   OakRoute: OakRoute,
   ProgressRoute: ProgressRoute,
+  ReviewRoute: ReviewRoute,
+  SongsRoute: SongsRoute,
   AlbumTrackIdRoute: AlbumTrackIdRoute,
   CapstoneIdRoute: CapstoneIdRoute,
   CheckpointUnitIdRoute: CheckpointUnitIdRoute,

@@ -210,11 +210,14 @@ export function ListenPage() {
 
   const download = () => {
     const blob = new Blob([exportMarks(marks)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
+    a.href = url;
     a.download = "listen-log.json";
+    document.body.append(a);
     a.click();
-    URL.revokeObjectURL(a.href);
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
   };
 
   const heard = all.filter((e) => {

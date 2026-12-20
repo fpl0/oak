@@ -203,7 +203,7 @@ export const J1: UnitSpec = {
     {
       id: "J1.L02",
       author: "J1a",
-      idea: "A jazz chart writes the chords you already play with a few new glyphs: ∆ is major seventh, – is minor, ø half-diminished, ° diminished; a symbol tells you the notes. Two symbols are new colours: the sixth chord (C6: the triad plus the 6th, warm and settled) and the sus chord (Csus: the 4th in place of the 3rd, floating until it resolves).",
+      idea: "A jazz chart writes the chords you already play with a few new glyphs: ∆ is major seventh, – is minor, ø half-diminished, ° diminished; the player chooses the voicing. Two symbols are new colours: the sixth chord (C6: the triad plus the 6th, warm and settled) and the sus chord (Csus: the 4th in place of the 3rd, floating until it resolves).",
       hook: {
         hear: "A four-bar chart in F read aloud by the band: F6, Dm7, Gm7, C7sus resolving to C7, on Rhodes over an upright, swung on the jazz kit. The chart shows glyphs above the staff (F6 D–7 G–7 C7sus).",
         code: `${T(116)}const changes = "<F6 Dm7 Gm7 [C7sus C7]>"\n\n${RIDE}\n${HATS}\nchords: chord(changes).voicing().s("rhodes")\nbass: chord(changes).rootNotes(2).s("upright")`,
@@ -218,7 +218,7 @@ export const J1: UnitSpec = {
           kind: "listen",
           exercise: "listen",
           minutes: 0.5,
-          what: "The chart plays twice with the chord band open in glyphs: once as written, once with every 6 and sus taken out (plain F, C7). The caption names the two colours.",
+          what: "Listen first, then compare the chart in glyphs with a plain F and two strikes of C7. The attacks match.",
         },
         {
           kind: "investigate",
@@ -226,24 +226,23 @@ export const J1: UnitSpec = {
           answer: ["choice", "number"],
           minutes: 1,
           panels: ["chords"],
-          what: "Toggle the chord band between lead-sheet and jazz glyphs: which glyph means minor seventh (choice: –7); how many notes C6 has (number: 4) and which one is added to the C triad (in the pass text: A, the 6th).",
+          what: "Match the glyph D–7 to Dm7 (choice), count four distinct note names in F6 (number) and hear what D adds to an F triad.",
           term: "term.sixth-chord",
         },
         {
           kind: "quiz",
           exercise: "fact",
-          answer: ["text"],
-          features: ["text.jazz-chord"],
+          answer: ["choice"],
           minutes: 1,
           graded: true,
-          what: 'Read four glyph symbols and write each as code (`text`, `normalize: "chord"`, `jazz: true`): B♭∆7 → `Bb^7`, E–7 → `Em7`, Fø7 → `Fm7b5`, A°7 → `Ao7`. Graded on root and quality, never as a string.',
+          what: "Choose the code spelling of each symbol from three options. B♭∆7 → `Bb^7`, E–7 → `Em7`, Fø7 → `Fm7b5`, A°7 → `Ao7`.",
         },
         {
           kind: "compare",
           exercise: "identify",
           answer: ["choice"],
           minutes: 1,
-          what: "Two cards: C7sus, then C7. Which one floats and which one leans (choice), named in the pass text.",
+          what: "Hold the top F through Gm7 into a chord on C. Hear whether the inner D moves down to C (C7sus, third absent) or up to E (C7 with F added).",
           term: "term.sus-chord",
         },
         {
@@ -261,29 +260,26 @@ export const J1: UnitSpec = {
           answer: ["code"],
           minutes: 2.75,
           panels: ["chords"],
-          what: "A four-bar chart of your own in F that ends on a sixth chord and uses one sus chord on its way, played by the trio.",
+          what: "A four-bar chart in F with both a sixth chord and a sus chord. Try ending on F.",
         },
       ],
       wrapAt: 3,
       make: {
         brief:
-          "Write your own four-bar chart in F, the way a jazz player would read it, and let the trio play it: somewhere a sus chord that floats before it resolves, and the last chord a warm sixth chord. Keep the ride swinging.",
+          "Write a four-bar chart for the bridge in F. Include a sus chord and a sixth chord. Try ending on F and add a swung vibes line if you like.",
         required: {
           rule: "chord-qualities",
           label: "A sixth chord and a sus chord in your chart",
-          why: '`chord-qualities` with `contains: ["6", "sus4"]` (`7sus4` counts as sus) on the chords track: the starter (Fmaj7 Dm7 Gm7 C7) fails, a chart with only one of the two fails, any chart with both passes. Read from the symbols (contracts §6.7).',
+          why: "`chord-qualities` reads the chords track. It requires a 6 and either sus4 or 7sus4, both audible.",
         },
-        suggestions: [
-          "the sus chord resolves to the same root with its 3rd (`C7sus` → `C7`)",
-          "the bass on each chord's root (`bass-line`, roots on the change)",
-        ],
+        suggestions: ["Finish on a chord built on F"],
         band: "band.two-five-one",
         tracks: ["drums"],
         flavours: "Drums in the flavour's kit; the starter is on `rhodes` and `upright`.",
       },
       srs: [{ deck: "deck.chd.symbols", cards: ["fact.chord.F6", "fact.chord.Csus"], mode: "seed" }],
       mistakes: [
-        "quiz: `Bbmaj7` / `Bb∆7` written as code: `code.unknown-chord` is not a quiz code, the text answer normalizes glyphs; `Bb7` for B♭∆7: `id.wrong`",
+        "quiz: `Bb7` instead of `Bb^7` for B♭∆7 gives `id.wrong`",
         "modify: `F7` for F∆7: `harmony.pcset`; `Fmaj7`: `code.unknown-chord`; `G-7`: `code.unknown-chord`; the unchanged starter: `code.unchanged`",
         'Make: no sixth chord, or no sus chord: `rubric.unmet`; `C69` under `.dict("lefthand")`: `code.chord-not-in-dict`',
       ],
@@ -300,7 +296,7 @@ export const J1: UnitSpec = {
       },
       notes: [
         '`C7sus` and `Csus` are ireal-only (STYLE §5.2): never under `.dict("lefthand")` or `guidetones`. `C6` and `F6` are silent under `lefthand` too (evaluated: lint `code.chord-not-in-dict`), and `C69` is wrong there (contracts §0.14): sixth chords use the default dictionary.',
-        "The quiz needs the planned feature `text.jazz-chord` (the text answer reads glyphs); until the answers engineer lands it, the author may grade the same step with a `choice` of four code spellings per glyph.",
+        "Choice distinguishes reading the glyph from simply typing it back. A text field with automatic chord normalization could accept either.",
       ],
     },
     {
@@ -368,25 +364,22 @@ export const J1: UnitSpec = {
           exercise: "code-make",
           answer: ["code"],
           minutes: 2.75,
-          what: "Two ii–V–Is chained: one into C, one into F (or any second key), with the trio.",
+          what: "Find a major home by ear and build a ii–V–I around it in the solo section.",
         },
       ],
       wrapAt: 4,
       make: {
         brief:
-          "Write eight bars for the trio: a ii–V–I into C, then a ii–V–I into a second key of your choice (F is close: Gm7 C7 Fmaj7). Comp them, give the vibes a line, keep the ride swinging.",
+          "Hear a possible home on the piano. Try a bass line into that note and write a major ii–V–I in the eight bars of your solo. Repeat a four-bar loop or visit a second key.",
         required: {
           rule: "custom",
-          label: "A ii–V–I",
-          why: "`custom` `ii-v-chain` `{ harmony: \"chords\", minKeys: 1, minPairs: 1, resolved: 0.5 }` on the comping line (Wave 7 Build: `contains-rn` read the chord symbols a `rootNotes()` bass carries, so the right names over a silent comping line passed, and it compared the triad core, so Dm7 G7 C7 passed): a ii–V that never reaches I fails, a silent or masked comping line fails, any ii7 V7 Imaj7 run passes. A looped I vi ii V passes (each G7 lands on bar 1's Cmaj7: the gesture is heard), so the starter is I vi IV V. The same rule with `minKeys: 3` is JC1's.",
+          label: "A major ii–V–I with bass and chords in both halves",
+          why: "With `majorSolo` enabled, `ii-v-chain` counts only a minor seventh on 2 and a dominant on 5 reaching the major tonic, including across the loop. The bass and the piano must each sound in both halves. A minor landing, a dominant on 1, muted comping or a silent second half fail. Unresolved pairs remain valid in later chain exercises.",
         },
-        suggestions: [
-          "a second ii–V–I into another key (`ii-v-chain`, `minKeys: 2`, planned)",
-          "the ride swings (`swing`)",
-        ],
+        suggestions: ["a second complete major ii–V–I into another key (`minKeys: 2`)"],
         band: "band.two-five-one",
         tracks: ["drums"],
-        flavours: "Drums in the flavour's kit; the starter is on `rhodes`, `upright` and `vibes`.",
+        flavours: "The Band plays drums. The learner writes for Rhodes and upright bass.",
       },
       srs: [{ family: "fam.jzz.ii-v", mode: "seed", level: 1 }],
       mistakes: [
@@ -402,7 +395,7 @@ export const J1: UnitSpec = {
       },
       epr: {
         enjoyment:
-          "Eight bars of the learner's trio landing twice, once in C and once in a key they chose: the sound of a jazz tune's last line.",
+          "An eight-bar solo section that lands in a major key of the learner’s choice, with the option to try a second landing.",
         pace: "One idea: the three chords are one gesture. The guide tones inside it are tomorrow's; the minor version and the other keys are J2's.",
         return:
           "The Coda says: you can now hear a ii–V–I and write one. Next: the two notes in each chord that make the gesture move.",
@@ -423,7 +416,7 @@ export const J1: UnitSpec = {
       meter: "4/4",
       bpm: 120,
       canDo: ["cd.sing.guide-tones"],
-      uses: [...BASE, ...L01, "tb.dict.guidetones"],
+      uses: [...BASE, ...L01, "tb.anchor", "tb.dict.guidetones"],
       singOn: "syllables",
       steps: [
         {
@@ -474,13 +467,14 @@ export const J1: UnitSpec = {
       wrapAt: 3,
       make: {
         brief:
-          "Write a tune for the vibes over the ii–V–I in B♭ that lands on a guide tone (a 3rd or a 7th) at every chord change and moves by a step or less from one to the next. Between the changes it may go anywhere.",
+          "Keep the four chords and bass roots. Land on the 3rd or 7th at each change, from Cm7 through F7 to B♭maj7. Stay put or move by at most a whole step between landings. In between, try your own rhythm and notes. Swing is optional.",
         required: {
-          rule: "guide-tones",
-          label: "Your tune meets every change on a 3rd or a 7th, moving by a step",
-          why: '`guide-tones` with `at: "change"`, `minRatio: 0.75`, `maxMoveSemis: 2` and `changes: ["Cm7", "F7", "Bb^7", "Bb^7"]` (the cycle given, so rewriting the chords cannot make a wrong tune right): a tune on roots fails, a guide-tone tune that leaps a 5th between changes fails, the thread itself and any decorated version of it pass.',
+          rule: "custom",
+          label:
+            "Keep the trio together, landing on a 3rd or 7th at each change within a whole step of the last",
+          why: "`solo-on-chart` listens for both guide tones with the bass roots, then checks the solo against the three changes. The second tonic bar and notes between changes are free.",
         },
-        suggestions: ["the ride swings (`swing`)", "the vibes line swings too (`swing` on `mel`)"],
+        suggestions: ["Swing the eighth notes of the solo."],
         band: "band.two-five-one",
         tracks: ["drums"],
         flavours: "Drums in the flavour's kit.",
@@ -562,17 +556,17 @@ export const J1: UnitSpec = {
           exercise: "code-make",
           answer: ["code"],
           minutes: 2.75,
-          what: "Your own comping: shells for a ii–V–I (in C or F) over the supplied backing, in a rhythm of your choice.",
+          what: "Comp the ii–V–I in C over the supplied backing. Write the shells by hand and choose the rhythm.",
         },
       ],
       wrapAt: 4,
       make: {
         brief:
-          "The Band plays the drums and a bass in two. Comp a ii–V–I with shells of your own, written by hand: root at the bottom, 3rd and 7th above. Choose your rhythm: the Charleston, a push on the and of 4, or whole notes.",
+          "Comp Dm7, G7, Cmaj7, Cmaj7 in handwritten shells. Put the root below the third and seventh. Play shells in three or more chart bars and on at least 75% of hits.",
         required: {
           rule: "custom",
-          label: "Your chords are shells: root, 3rd and 7th",
-          why: '`custom` `voicing-shape` (planned) with `shape: ["shell"]`, `minRatio: 0.75`, `changes` the given cycle: full `voicing()` chords fail with a message, four-note close voicings fail, root–3–7 and root–7–3 shells in any register pass. Until the grader implements `voicing-shape`, the lesson fails check 2 and says so.',
+          label: "Shells in at least three bars and on three quarters of chord attacks",
+          why: "`voicing-shape` with `minRatio: 0.75` and `minBars: 3` accepts either order of the upper voices, syncopation and rests. Repeating one good shell in a single bar cannot stand in for the whole chart.",
         },
         suggestions: ["the comping swings (`swing` on `chords`)", "a second ii–V–I into F (`contains-rn`)"],
         band: "band.two-five-one",

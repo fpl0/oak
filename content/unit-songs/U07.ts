@@ -24,12 +24,14 @@
 //
 // Every note of the tune held a beat or more is a chord tone of the chord under it, but for three: the outro's leaning
 // A over G and D over C (a 9th) and, in the triad kits, the chorus's G5 over Am in its bar 7 (the chord's 7th); each is
-// a whole step or more from every chord tone, so no half-step clash. Chords: triads in pop and indie;
+// a whole step or more from every chord tone, so no half-step clash. In the first and last chorus the A minor
+// voicing leaves room for F and B. The last beat of G in the first chorus and G/B in the bridge lets the answer
+// come forward over the drums. Chords elsewhere: triads in pop and indie;
 // sixth chords on I and IV, G7 and Am7 in jazz-soul, funk and electronic (contracts §5.10 staging at U07: jazz-soul
 // from U03, funk from U06, electronic from U06.L10), every four-note chord voiced from its root so it reads the same
 // with or without the bass. No major sevenths: Cmaj7 and Fmaj7 would put B under a tune on C and E under one on F.
-// Jazz-soul swings its eighths (from U03, as its Bands do) on the drums and the tune; its chords and bass start only on
-// beats or over a root, unswung. The others play straight. The bass plays the chord's root on every downbeat in every
+// Jazz-soul swings its eighths (from U03, as its Bands do) on the drums, chords and tune; its bass starts only on
+// beats, unswung. The others play straight. The bass plays the chord's root on every downbeat in every
 // kit, never holds a B under C, F or Am or an E under F or G, and locks with the kick.
 // Gains are levelled by packages/strudel/e2e/songs.pw.ts (budget sound-songs.json), so the learner's line sits on top.
 import {
@@ -124,20 +126,20 @@ const TRIADS: Readonly<Record<Chord, string>> = {
 };
 const FOURS: Readonly<Record<Chord, string>> = {
   C: "c3,e3,g3,a3",
-  F: "f3,a3,c4,d4",
-  G: "b2,d3,f3,g3",
-  Am: "a2,c3,e3,g3",
-  "G/B": "b2,d3,f3,g3",
+  F: "f3,g3,a3,c4",
+  G: "d3,f3,g3,b3",
+  Am: "e3,g3,a3,c4",
+  "G/B": "d3,f3,g3,b3",
 };
 /** The last chord of the song, open and ringing. */
-const LAST = { triad: "c3,e3,g3,c4", four: "c3,e3,g3,a3,d4" };
+const LAST = { triad: "c3,e3,g3,c4", four: "c3,e3,g3,a3,c4" };
 
 /**
  * Bass notes by chord: `R` the root on the downbeat (in every kit), `F` the fifth above, `O` the octave above. G/B
  * puts B in the bass, so the quiet part's bass falls C B A F; its fifth is the G chord's D.
  */
 const BASS: Readonly<Record<Chord, { R: string; F: string; O: string }>> = {
-  C: { R: "c2", F: "g2", O: "c3" },
+  C: { R: "c2", F: "g1", O: "c2" },
   F: { R: "f1", F: "c2", O: "f2" },
   G: { R: "g1", F: "d2", O: "g2" },
   Am: { R: "a1", F: "e2", O: "a2" },
@@ -152,7 +154,15 @@ const bassOf = (chord: Chord, rhythm: string): string =>
  */
 function bassLine(id: SectionId, rhythm: string | readonly string[]): string {
   const list = typeof rhythm === "string" ? [rhythm] : rhythm;
-  return bars(...PROG[id].map((c, i) => bassOf(c, list[i % list.length] as string)));
+  return bars(
+    ...PROG[id].map((c, i) => {
+      const bar = bassOf(c, list[i % list.length] as string);
+      // chorus1/chorus3 voice Am with C3 low under a descending B3 hook, so keep Am's bass off A2/E2 (no LIL against C3).
+      if ((id === "chorus1" || id === "chorus3") && c === "Am")
+        return bar.replace(/\ba2\b/g, "a1").replace(/\be2\b/g, "e1");
+      return bar;
+    }),
+  );
 }
 
 // ---- The tune (every flavour), in degrees of C4 major --------------------------------------------------------------
@@ -172,7 +182,7 @@ const VERSE = bars(
   "1@6 ~@2",
   "0 ~ 1 2 4@2 2 ~",
   "5 ~ 7 8 10@2 9 ~",
-  "8 ~ 7 6 4@2 1 ~",
+  "8 ~ 6 5 4@2 1 ~",
   "0@6 ~@2",
 );
 /**
@@ -241,8 +251,8 @@ interface Kit {
   /** Triads, or the four-note chords the kit's staging allows at U07. */
   fours: boolean;
   /**
-   * Jazz-soul's swung eighths, on the drums and the two melody lines. The chords and the bass stay unswung: they only
-   * start on beats or over a root, and a swung chord on an "and" would ring into the next bar's first beat.
+   * Jazz-soul's swung eighths, on the drums, chords and two melody lines. The bass stays unswung because it only
+   * starts on quarter-note beats.
    */
   swing?: string;
   gain: {
@@ -347,7 +357,7 @@ const POP: Kit = {
     chorus1: "R R R R R R R O",
     verse2: "R@3 ~ R R@2 ~",
     chorus2: "R R R R R R R O",
-    bridge: ["R", "R", "R", "R", "R", "R", "R*8", "R*8"],
+    bridge: ["R", "R@3 ~", "R", "R", "R", "R@3 ~", "R*8", "R*8"],
     break: "R@2 ~ ~",
     chorus3: "R R R R R R R O",
     outro: "R",
@@ -355,10 +365,10 @@ const POP: Kit = {
   comp: {
     intro: "x@6 x@2",
     verse1: "x@3 x@3 x@2",
-    chorus1: "x*8",
+    chorus1: "<[x*8] [x x x x x x ~ ~] [x*8]!2>",
     verse2: "x@3 x@3 x@2",
     chorus2: "x*8",
-    bridge: "<x!6 [x*4] [x*8]>",
+    bridge: "<x [x@3 ~] x!3 [x@3 ~] [x*4] [x*8]>",
     break: "x ~ ~ ~",
     chorus3: "x*8",
     outro: "x",
@@ -428,7 +438,7 @@ const INDIE: Kit = {
     chorus1: "[R O]*4",
     verse2: "R@5 R@3",
     chorus2: "[R O]*4",
-    bridge: ["R", "R", "R", "R", "R", "R", "R*8", "[R O]*4"],
+    bridge: ["R", "R@3 ~", "R", "R", "R", "R@3 ~", "R*8", "[R O]*4"],
     break: "R@2 ~ ~",
     chorus3: "[R O]*4",
     outro: "R",
@@ -436,10 +446,10 @@ const INDIE: Kit = {
   comp: {
     intro: "x@3 x@3 x@2",
     verse1: "x ~ x ~ x x ~ ~",
-    chorus1: "x*8",
+    chorus1: "<[x*8] [x x x x x x ~ ~] [x*8]!2>",
     verse2: "x ~ x ~ x x ~ ~",
     chorus2: "x*8",
-    bridge: "<x!6 [x*4] [x*8]>",
+    bridge: "<x [x@3 ~] x!3 [x@3 ~] [x*4] [x*8]>",
     break: "x ~ ~ ~",
     chorus3: "x*8",
     outro: "x",
@@ -452,7 +462,7 @@ const RIDE = "rd ~ rd rd rd ~ rd rd";
  * The bass of the loud parts: the root on beats 1 and 2 (under the Rhodes), then a walk to the next root on 3 and 4:
  * C C E D | G G B D | A A C E | F F C A. No B under C, F or Am, no E under F or G.
  */
-const WALK = ["c2 c2 e2 d2", "g1 g1 b1 d2", "a1 a1 c2 e2", "f2 f2 c2 a1"];
+const WALK = ["c2 c2 g1 c2", "g1 g1 b1 d2", "a1 a1 c2 e2", "f2 f2 c2 a1"];
 /** The walk into the break, out of the quiet part: A C E G, F A C D. */
 const WALK_IN = ["a1 c2 e2 g1", "f1 a1 c2 d2"];
 
@@ -507,7 +517,7 @@ const JAZZ: Kit = {
   perc: {
     intro: v(`<~ ~ [cr, ${RIDE}] [${RIDE}]>`, V8),
     verse1: v(`<[cr, ${RIDE}] [${RIDE}]!7>`, V8),
-    chorus1: v(`<[cr, ${RIDE}] [${RIDE}]!3 [cr, ${RIDE}] [${RIDE}]!3>`, V8),
+    chorus1: v("<[cr, rd*8] [rd*8]!3 [cr, rd*8] [rd*8]!3>", V8),
     // The second verse adds a shaker on the "and"s, so it is not a copy of the first.
     verse2: v(`<[cr, ${RIDE}, [~ sh]*4] [${RIDE}, [~ sh]*4]!7>`, V8),
     chorus2: v(`<[cr, ${RIDE}] [${RIDE}]!3 [cr, ${RIDE}] [${RIDE}]!3>`, V8),
@@ -530,13 +540,13 @@ const JAZZ: Kit = {
   },
   comp: {
     intro: "x",
-    verse1: "x@3 x@5",
-    chorus1: "x@2 x x@5",
-    verse2: "x@3 x@5",
-    chorus2: "x@2 x x@5",
-    bridge: "x",
+    verse1: "x@3 x@4 ~",
+    chorus1: "<[x@2 x x@4 ~] [x@2 x x@3 ~@2] [x@2 x x@4 ~]!2>",
+    verse2: "x@3 x@4 ~",
+    chorus2: "x@2 x x@4 ~",
+    bridge: "<x [x@3 ~] x!2>",
     break: "x ~ ~ ~",
-    chorus3: "x@2 x x@5",
+    chorus3: "x@2 x x@4 ~",
     outro: "x",
   },
 };
@@ -614,7 +624,7 @@ const FUNK: Kit = {
     chorus1: FUNK_PUSH,
     verse2: FUNK_BASS,
     chorus2: FUNK_PUSH,
-    bridge: ["R", "R", "R", "R", "R", "R", FUNK_BASS, FUNK_PUSH],
+    bridge: ["R", "R@3 ~", "R", "R", "R", "R@3 ~", FUNK_BASS, FUNK_PUSH],
     break: "R@2 ~ ~",
     chorus3: FUNK_PUSH,
     outro: "R",
@@ -622,10 +632,11 @@ const FUNK: Kit = {
   comp: {
     intro: "~ ~ x ~ ~ ~ x ~ ~ ~ x ~ ~ ~ ~ ~",
     verse1: "~ ~ x ~ ~ ~ x ~ ~ x ~ ~ ~ ~ ~ ~",
-    chorus1: "x ~ x ~ ~ x ~ x ~ ~ x ~ x ~ ~ ~",
+    chorus1:
+      "<[x ~ x ~ ~ x ~ x ~ ~ x ~ x ~ ~ ~] [x ~ x ~ ~ x ~ x ~ ~ x ~ ~ ~ ~ ~] [x ~ x ~ ~ x ~ x ~ ~ x ~ x ~ ~ ~]!2>",
     verse2: "~ ~ x ~ ~ ~ x ~ ~ x ~ ~ ~ ~ ~ ~",
     chorus2: "x ~ x ~ ~ x ~ x ~ ~ x ~ x ~ ~ ~",
-    bridge: "<x!6 [x x x x]!2>",
+    bridge: "<x [x@3 ~] x!3 [x@3 ~] [x x x x]!2>",
     break: "x ~ ~ ~",
     chorus3: "x ~ x ~ ~ x ~ x ~ ~ x ~ x ~ ~ ~",
     outro: "x",
@@ -722,7 +733,7 @@ const ELECTRONIC: Kit = {
     chorus1: ACID_CELL,
     verse2: "R@3 R@2 R@3",
     chorus2: ACID_CELL,
-    bridge: ["R", "R", "R", "R", "R", "R", "R*8", ACID_CELL],
+    bridge: ["R", "R@3 ~", "R", "R", "R", "R@3 ~", "R*8", ACID_CELL],
     break: "R@2 ~ ~",
     chorus3: ACID_CELL,
     outro: "R",
@@ -730,10 +741,10 @@ const ELECTRONIC: Kit = {
   comp: {
     intro: "x*4",
     verse1: "~ x ~ x ~ x ~ ~",
-    chorus1: "x*8",
+    chorus1: "<[x*8] [x x x x x x ~ ~] [x*8]!2>",
     verse2: "~ x ~ x ~ x ~ ~",
     chorus2: "x*8",
-    bridge: "<[x*4]!6 [x*8]!2>",
+    bridge: "<[x*4] [x x x ~] [x*4]!3 [x x x ~] [x*8]!2>",
     break: "x ~ ~ ~",
     chorus3: "x*8",
     outro: "<[~ x ~ x ~ ~ ~ ~]!3 x>",
@@ -791,8 +802,21 @@ const KITS: Readonly<Record<FlavourId, Kit>> = {
 /** One flavour's song: the tune first, then the second line, the chords, the bass and the drums, each one arranged track. */
 function code(flavour: FlavourId): string {
   const k = KITS[flavour];
+  // Leave room for the first motif to ring. The band comes up under its later returns.
+  const backingGain = (level: number): string => {
+    const full = num(level);
+    if (k === ELECTRONIC) return full;
+    const soft = num(Number((level * 0.82).toFixed(4)));
+    const shape = SECTIONS.map(({ id, bars }) => `${id === "chorus1" ? soft : full}!${bars}`);
+    return `"<${shape.join(" ")}>"`;
+  };
   const bank = k.bank && !k.banks ? `.bank("${k.bank}")` : "";
-  const swing = k.swing ?? "";
+  const sw = (id: SectionId): string => (k.swing && id !== "chorus1" ? k.swing : "");
+  const swung = (by: BySection): BySection =>
+    mapSections((id) => {
+      const p = by[id];
+      return p === null ? null : `${p}${sw(id)}`;
+    });
   const syn = k.synth;
   const voicing = k.fours ? FOURS : TRIADS;
   const last = k.fours ? LAST.four : LAST.triad;
@@ -800,7 +824,13 @@ function code(flavour: FlavourId): string {
     const sound = k.chordSound?.[id] ?? k.sounds.chords;
     const prog = PROG[id];
     // The ending's last bar is the open C chord; every other bar its chord's voicing.
-    const notes = prog.map((c, i) => (id === "outro" && i === prog.length - 1 ? last : voicing[c]));
+    const notes = prog.map((c, i) => {
+      if (id === "outro" && i === prog.length - 1) return last;
+      // Move C below the B of a descending hook. Omit E so an answer
+      // reaching F can resolve in its own time over the A bass.
+      if ((id === "chorus1" || id === "chorus3") && c === "Am") return k.fours ? "c3,g3,a3" : "c3,a3";
+      return voicing[c];
+    });
     return `note("${bars(...notes)}").struct("${k.comp[id]}").s("${sound}")${syn?.chords[id] ?? ""}`;
   });
   const bass = mapSections((id) => {
@@ -815,28 +845,32 @@ function code(flavour: FlavourId): string {
   const tracks = [
     track(
       "mel",
-      MEL,
-      `.scale("C4:major")${swing}.s("${k.sounds.lead}")${syn?.lead ?? ""}.gain(${num(k.gain.lead)}).pan(${num(k.leadPan)})`,
+      swung(MEL),
+      `.scale("C4:major").s("${k.sounds.lead}")${syn?.lead ?? ""}.gain(${num(k.gain.lead)}).pan(${num(k.leadPan)})`,
     ),
     track(
       "vox",
-      VOX,
-      `.scale("C4:major")${swing}.s("${k.sounds.vox}")${syn?.vox ?? ""}.gain(${num(k.gain.vox)}).pan(.45).room(${num(k.room)})`,
+      swung(VOX),
+      `.scale("C4:major").s("${k.sounds.vox}")${syn?.vox ?? ""}.gain(${num(k.gain.vox)}).pan(.45).room(${num(k.room)})`,
     ),
     track(
       "chords",
-      chords,
-      `.velocity("${V4}").gain(${num(k.gain.chords)}).pan(${num(k.chordsPan)}).room(${num(k.room)})`,
+      swung(chords),
+      `.velocity("${V4}").gain(${backingGain(k.gain.chords)}).pan(${num(k.chordsPan)}).room(${num(k.room)})`,
     ),
-    track("bass", bass, `${syn ? "" : `.s("${k.sounds.bass}")`}.lpf(${k.lpf}).gain(${num(k.gain.bass)})`),
+    track(
+      "bass",
+      bass,
+      `${syn ? "" : `.s("${k.sounds.bass}")`}.lpf(${k.lpf}).gain(${backingGain(k.gain.bass)})`,
+    ),
     track(
       "kick",
-      drums(k.kick),
-      `${bank}${swing}${/^(RolandTR808|oak808)$/.test(k.bank) ? KICK_808 : ""}.gain(${num(k.gain.kick)})`,
+      swung(drums(k.kick)),
+      `${bank}${/^(RolandTR808|oak808)$/.test(k.bank) ? KICK_808 : ""}.gain(${backingGain(k.gain.kick)})`,
     ),
-    track("snare", drums(k.snare), `${bank}${swing}.gain(${num(k.gain.snare)})`),
-    track("hats", drums(k.hats), `${bank}${swing}.gain(${num(k.gain.hats)})`),
-    track("perc", drums(k.perc), `${bank}${swing}.gain(${num(k.gain.perc)})`),
+    track("snare", swung(drums(k.snare)), `${bank}.gain(${backingGain(k.gain.snare)})`),
+    track("hats", swung(drums(k.hats)), `${bank}.gain(${backingGain(k.gain.hats)})`),
+    track("perc", swung(drums(k.perc)), `${bank}.gain(${backingGain(k.gain.perc)})`),
   ];
   return [...tracks.flatMap((t) => t.consts), "", ...tracks.map((t) => t.line)].join("\n");
 }
@@ -847,12 +881,14 @@ const take = (
   parts: SongPartId[],
   today: string,
   oakKeeps?: SongPartId[],
+  hearCodeFirst?: string,
 ): TakeStep => ({
   lesson,
   kind: "take",
   sections,
   parts,
   ...(oakKeeps ? { oakKeeps } : {}),
+  ...(hearCodeFirst ? { hearCodeFirst } : {}),
   startFrom: "oak",
   today,
 });
@@ -862,7 +898,7 @@ export const U07_SONG = defineUnitSong({
   unit: "U07",
   // 2: Oak 2.0 W2, the second loud part (and jazz-soul's second verse) vary their drums, no longer copies of the
   // first; U07.L11's take.
-  version: 2,
+  version: 3,
   title: "Somewhere to land",
   meter: "4/4",
   key: { tonic: "C", mode: "major" },
@@ -953,8 +989,9 @@ export const U07_SONG = defineUnitSong({
       "U07.L08",
       ["break"],
       ["lead", "chords"],
-      "The first bar of your code plays the one-bar stop, so its last note leads into the last loud part.",
+      "In your song, only the lead-in bar plays in the stop at bar 45, just before the last loud part.",
       ["bass"],
+      "Hear the opening notes lead into four bars of tune in Today’s code.",
     ),
     {
       lesson: "U07.L09",

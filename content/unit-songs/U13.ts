@@ -120,11 +120,11 @@ interface Chord {
   gtr: string;
 }
 const CHORD: Readonly<Record<ChordName, Chord>> = {
-  C: { r: "c2", f: "g2", o: "c3", low: "c3,e3,g3,b3", gtr: "g3,c4,e4" },
-  Am: { r: "a1", f: "e2", o: "a2", low: "c3,e3,g3,a3", gtr: "a3,c4,e4" },
+  C: { r: "c2", f: "g2", o: "c3", low: "g3,b3,c4,e4", gtr: "g3,c4,e4" },
+  Am: { r: "a1", f: "e2", o: "a2", low: "g3,a3,c4,e4", gtr: "a3,c4,e4" },
   F: { r: "f1", f: "c2", o: "f2", low: "f3,a3,c4,e4", gtr: "f3,a3,c4" },
-  G: { r: "g1", f: "d2", o: "g2", low: "b2,d3,f3,g3", high: "f3,g3,b3,d4", gtr: "g3,b3,d4" },
-  Dm: { r: "d2", f: "a2", o: "d3", low: "c3,d3,f3,a3", high: "f3,a3,c4,d4", gtr: "f3,a3,d4" },
+  G: { r: "g1", f: "d2", o: "g2", low: "f3,g3,b3,d4", high: "g3,b3,d4,f4", gtr: "g3,b3,d4" },
+  Dm: { r: "d2", f: "a2", o: "d3", low: "f3,a3,c4,d4", high: "a3,c4,d4,f4", gtr: "f3,a3,d4" },
 };
 const VERSE: ChordName[] = ["C", "Am", "F", "G"];
 const VAMP: ChordName[] = ["Dm", "G"];
@@ -273,7 +273,12 @@ function pitched(id: SectionId, evs: readonly Ev[], withVel = true): string {
  * Chords from slots: `x` the bar's chord, `n` the next bar's (a push; on a section's last bar, the chord after the
  * section), `g` the bar's chord softly.
  */
-function chordEvents(id: SectionId, b: Bars, voicing: (c: Chord, id: SectionId) => string, vel: Vel): Ev[] {
+function chordEvents(
+  id: SectionId,
+  b: Bars,
+  voicing: (c: Chord, id: SectionId, push: boolean) => string,
+  vel: Vel,
+): Ev[] {
   const steps = stepsOf(id);
   const prog = PROGRESSION[id];
   return eventsOf(slotsOf(id, b), (c, s) => {
@@ -282,7 +287,7 @@ function chordEvents(id: SectionId, b: Bars, voicing: (c: Chord, id: SectionId) 
     if (c === "x" || c === "g" || c === "X") name = prog[bar];
     else if (c === "n") name = bar + 1 < prog.length ? prog[bar + 1] : EXIT[id];
     if (!name) throw new Error(`U13 ${id}: no chord for "${c}" in bar ${bar + 1}`);
-    return { tok: `[${voicing(CHORD[name], id)}]`, vel: vel[c] ?? 1 };
+    return { tok: `[${voicing(CHORD[name], id, c === "n")}]`, vel: vel[c] ?? 1 };
   });
 }
 
@@ -947,7 +952,7 @@ const ELECTRONIC: Kit = {
       break: `.s("sawtooth")${STAB}`,
       chorus2: `.s("sawtooth")${STAB}${PUMP}`,
       outro: `.s("supersaw")${PAD}`,
-      end: `.s("supersaw").attack(.12).decay(1.5).sustain(.6)`,
+      end: `.s("supersaw").attack(.12).decay(1.5).sustain(.6).lpf(1600).postgain(.6)`,
     },
     lead: ".decay(.25).sustain(.3).lpf(2400).delay(.3).delaytime(.54).delayfeedback(.35)",
     gtr: ".lpf(2200).delay(.25).delaytime(.36).delayfeedback(.3)",
@@ -989,7 +994,9 @@ function code(flavour: FlavourId): string {
       ? null
       : pitched(
           id,
-          chordEvents(id, b, (c) => c.gtr, GTR_VEL),
+          // A G pickup on the last sixteenth can meet a learner's held C. Play just
+          // root and fifth there and let the next bar's first chop bring in the B.
+          chordEvents(id, b, (c, _, push) => (push && c === CHORD.G ? "g3,d4,g4" : c.gtr), GTR_VEL),
         );
   });
   const bass = mapSections((id) => {
@@ -1054,7 +1061,7 @@ const GROOVE: SongPartId[] = ["kick", "snare", "hats", "bass", "chords"];
 export const U13_SONG = defineUnitSong({
   id: "usong.U13",
   unit: "U13",
-  version: 1,
+  version: 2,
   title: "Ahead of the beat",
   meter: "4/4",
   key: { tonic: "C", mode: "major" },

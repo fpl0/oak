@@ -28,9 +28,11 @@ import {
 import {
   createRegistry,
   type DrillRegistry,
+  degreeLineReading,
   FAMILIES,
   generateTrial,
   padMode,
+  stepTrialSource,
   stepTrialSpec,
 } from "@oak/drills";
 import type { EvalResult, ExerciseResponse, GradeRequest, MatchResult } from "@oak/grader";
@@ -43,11 +45,16 @@ import {
   gradeRhythmTaps,
   gradeTaps,
   type LaneTapResult,
+  midiName,
   type RhythmTapResult,
+  sungCredit,
 } from "@oak/pitch";
 import { type ClaveDirection, type ClaveType, claveOf, METERS } from "@oak/theory";
+import { intervalParts } from "../answers/normalize.ts";
 import type { SungSummary } from "../answers/types.ts";
+import { earTrial } from "./ear-plan.ts";
 import { globalExerciseId, withParams } from "./model.ts";
+import { coreRank } from "./rules.ts";
 
 /** The two host calls grading needs: the browser GraderHost in the app, the realm itself in tests. */
 export interface GraderDeps {
@@ -112,8 +119,15 @@ export function openCategories(
   before: (lessonId: string) => boolean,
 ): string[] {
   const fam = drills().family(familyId as never);
+  const here = coreRank(lessonId);
   const open = fam.def.categories
-    .filter((c) => c.unlockAt === lessonId || before(c.unlockAt))
+    .filter((c) => {
+      if (c.unlockAt === lessonId) return true;
+      // Replaying the same exercise later must not change its music or answer.
+      // In particular a U10.L04 natural-minor line must stay clear of U10.L06's raised seventh.
+      const introduced = coreRank(c.unlockAt);
+      return (here === null || (introduced !== null && introduced < here)) && before(c.unlockAt);
+    })
     .map((c) => c.id);
   return open.length > 0 ? open : fam.def.categories.slice(0, 1).map((c) => c.id);
 }
@@ -128,38 +142,75 @@ export function stimulusTrial(
   seriesNo: number,
   profile: LearnerProfile,
   categories: readonly string[],
+  earTrials?: number,
+  savedSeed?: number | null,
 ): Trial | null {
   if (!("stimulus" in ex) || !ex.stimulus || ex.stimulus.src !== "generator") return null;
   const st = ex.stimulus;
   const fam = drills().family(st.family);
-  const seed = st.seed ?? hash(`${globalExerciseId(ownerId, ex)}#${seriesNo}`);
+  const id = globalExerciseId(ownerId, ex);
   // d8: a step whose degree pad is minor (or major) draws trials in a key of that mode only; an identification
   // step (major or minor?) keeps both, so the step's own key mode is never passed blindly.
   const answer =
     "answer" in ex ? (ex.answer as { ui?: string; set?: readonly string[] } | undefined) : undefined;
   const mode = answer?.ui === "degree-pad" && answer.set ? padMode(answer.set) : undefined;
-  const draw = (s: number) =>
-    generateTrial(
-      fam,
-      stepTrialSpec(fam, {
-        level: st.level,
-        seed: s,
-        openCategories: categories,
-        profile,
-        ...(mode ? { mode } : {}),
-      }),
-      profile,
-      categories,
-    );
+  const introduced = fam.def.categories.filter((c) => c.unlockAt === ownerId).map((c) => c.id);
+  // Two cumulative levels include earlier questions with a different task. U11.L06
+  // compares six-bar forms, and U16.L05 locates and names borrowed chords. Leave
+  // the earlier exercises for warm-ups and preserve historical single draws.
+  const guided = earTrials !== undefined && savedSeed !== null && introduced.length > 0;
+  const borrowed =
+    guided && st.family === "fam.har.chromatic" && st.level === 3 && answer?.ui === "bar-buttons";
+  const bluesForms = guided && st.family === "fam.frm.blues" && st.level === 3;
+  // The sound lessons contrast a single pair (e.g. attack vs release).
+  // Scope both the draw and its generated buttons to that lesson. Practice
+  // still mixes previously learnt controls, including filters.
+  const soundPair =
+    st.family === "fam.snd.params" && (st.level === 3 || st.level === 4) && introduced.length > 0;
+  const open = borrowed || bluesForms || soundPair ? introduced : categories;
+  const source = stepTrialSource(fam, {
+    level: st.level,
+    openCategories: open,
+    profile,
+    ...(mode ? { mode } : {}),
+  });
+  const draw = (seed: number) => {
+    const t = generateTrial(fam, source.spec(seed), profile, open);
+    if (borrowed) {
+      t.params.barCounter = true;
+      t.params.bars = 4;
+      if (t.params.question === "name") t.params.ui = "choice";
+    }
+    return t;
+  };
   // A family draws every category the learner has met, but a step's answer can be narrower than the family (U13.L02
   // offers only the sixteenths between the eighths, U12.L04's palette only sevenths, a bar-buttons step only the
   // trials that ask "which bar"): the series draws on until a trial its own answer can take. Seeded, so a retry
   // hears the same question; a step whose answer takes every trial draws exactly as before.
-  for (let k = 0; k < 40; k++) {
-    const t = draw((seed + k * 7919) >>> 0);
-    if (answerTakes(ex, t)) return t;
-  }
-  return draw(seed);
+  const compatible = (seed: number) => {
+    for (let k = 0; k < 40; k++) {
+      const t = draw((seed + k * 7919) >>> 0);
+      if (answerTakes(ex, t)) return t;
+    }
+    return draw(seed);
+  };
+  // Null denotes an answered series from before guided sets. Use its original formula.
+  if (!earTrials || savedSeed === null || st.seed !== undefined)
+    return compatible(st.seed ?? hash(`${id}#${seriesNo}`));
+  if (savedSeed !== undefined) return compatible(savedSeed);
+  return earTrial({
+    exercise: ex,
+    id,
+    count: earTrials,
+    series: seriesNo,
+    profile,
+    open,
+    pool: source.pool,
+    introduced,
+    ...(borrowed ? { questions: ["bar", "name"] } : {}),
+    draw: compatible,
+    openingSeed: hash(`${id}#0`),
+  });
 }
 
 /** Bar options of a drawn trial ("1", "4", "none"): the "which bar" question a bar timeline can take. */
@@ -180,7 +231,7 @@ export function answerTakes(ex: Exercise, trial: Trial): boolean {
   const spec = "answer" in ex ? (ex.answer as Record<string, unknown> | undefined) : undefined;
   const exp = trial.expected as { choice?: string[]; qualities?: string[]; rn?: string[] };
   const ui = spec?.ui;
-  if (ui === "choice") {
+  if (ui === "choice" || (ui === "bar-buttons" && trial.params.ui === "choice")) {
     const own = trial.params.options;
     const ids = Array.isArray(own)
       ? (own as string[])
@@ -209,18 +260,33 @@ export function answerTakes(ex: Exercise, trial: Trial): boolean {
   return true;
 }
 
-/** A checkpoint family item: one trial of `familyId` at `level` from the server's seed. */
+/** A checkpoint or passive example. Context unlocks modify the music but never become targets. */
 export function familyTrial(
   familyId: string,
   level: number,
   category: string | null,
   seed: number,
   profile: LearnerProfile,
+  open?: readonly string[],
+  legacyCheckpoint = false,
 ): Trial {
   const fam = drills().family(familyId as never);
-  const cats = fam.def.categories.map((c) => c.id);
-  const cat = category ?? cats[seed % Math.max(1, cats.length)] ?? "";
-  return generateTrial(fam, { index: 0, family: fam.def.id, level, category: cat, seed }, profile, cats);
+  const cats = open ?? fam.def.categories.map((c) => c.id);
+  const spec = stepTrialSpec(fam, { level, seed, openCategories: cats, profile });
+  if (legacyCheckpoint) {
+    // Keep an unfinished pre-snapshot attempt on the same music, including the former reading key pool.
+    spec.category = category ?? cats[seed % Math.max(1, cats.length)] ?? "";
+    if (fam.def.generator === "notation-read" && spec.category === "accidentals") {
+      const levels = fam.def.levels.map((l) => ({ ...l, keys: "≤4acc" as const }));
+      return generateTrial({ ...fam, def: { ...fam.def, levels } }, spec, profile, cats);
+    }
+  } else if (
+    category &&
+    cats.includes(category) &&
+    fam.def.levels[spec.level - 1]?.categories.includes(category)
+  )
+    spec.category = category;
+  return generateTrial(fam, spec, profile, cats);
 }
 
 export function familyAnswerKind(familyId: string): string {
@@ -306,19 +372,28 @@ export function withTrial<E extends Exercise>(ex: E, trial: Trial | null): E {
 
 // --- performances ------------------------------------------------------------------------------------
 
-/** Cents between a sung note and its target; octave-free unless `exact`. */
-function centsOff(sung: SungSummary, target: number, octave: SingEx["tol"]["octave"]): number | null {
+/** summarize() stores the measured pitch to 0.01 MIDI and its signed error to 0.1 cent.
+ * The two readings can differ by at most 0.55 cents after rounding. Older input fixtures
+ * also use an integer MIDI base with a separate residual, or MIDI alone. */
+function readPitch(sung: SungSummary, target: number, octave: SingEx["tol"]["octave"]) {
   if (sung.midi === null) return null;
-  let d = (sung.midi - target) * 100 + (sung.cents ?? 0);
-  if (octave !== "exact") {
-    d = ((((d + 600) % 1200) + 1200) % 1200) - 600;
+  const fold = (d: number) => (octave === "exact" ? d : ((((d + 600) % 1200) + 1200) % 1200) - 600);
+  const midiCents = (sung.midi - target) * 100;
+  if (sung.cents !== null && Math.abs(fold(midiCents - sung.cents)) <= 0.55 + 1e-9) {
+    // The tracker can reduce credit for an isolated octave jump even when folded cents
+    // are near zero. A tracker summary already contains the folded MIDI. Raw notes in
+    // another octave still need the host's own octave policy.
+    const measured = Math.abs(midiCents - sung.cents) <= 0.55 + 1e-9;
+    const limit = measured && (sung.credit === 0 || sung.credit === 0.5) ? sung.credit : 1;
+    return { off: fold(sung.cents), limit };
   }
-  return d;
+  const residual = Number.isInteger(sung.midi) ? (sung.cents ?? 0) : 0;
+  return { off: fold(midiCents + residual), limit: 1 };
 }
 
 /**
  * Sung notes (the mic widget's summaries) against the step's targets: full credit within the tolerance,
- * half within twice it. Nothing voiced at all is `sing.no-voice`, which grades as an error (not an attempt).
+ * half within twice it up to 100 cents. No voice is an error.
  * Each note carries what the grader reads from @oak/pitch's per-note result (the target, the folded sung
  * pitch, the signed error), so a lenient first sing and a sung degree pattern are judged as the grader does.
  */
@@ -345,10 +420,11 @@ export function sungPerformance(
       diagnostics: [{ id: "sing.no-voice", severity: "error", params: { db: -60 } } as never],
       notes: [],
     };
+  const diagnostics: MatchResult["diagnostics"] = [];
   const notes = targets.map((t, i) => {
     const s = sung[i];
-    const off = s ? centsOff(s, t, octave) : null;
-    if (off === null)
+    const reading = s ? readPitch(s, t, octave) : null;
+    if (reading === null)
       return {
         credit: 0,
         feedback: "sing.missed",
@@ -358,19 +434,34 @@ export function sungPerformance(
         cents: null,
         coverage: 0,
       };
-    const a = Math.abs(off);
+    const { off, limit } = reading;
+    const byPitch = sungCredit(Math.abs(off), tolCents);
+    const credit = Math.min(limit, byPitch);
+    const short = tolCents === 100 && byPitch === 1 && credit === 0;
+    // A summary cannot establish why the tracker reduced otherwise full credit.
+    // Report sharp/flat only when the measured distance itself warrants it.
+    const tuning = byPitch === 0.5 && credit === 0.5;
+    const dir = off > 0 ? "sharp" : "flat";
+    if (tuning)
+      diagnostics.push({
+        id: `sing.${dir}`,
+        severity: "warn",
+        dim: "cents",
+        where: { slot: i },
+        params: { i: i + 1, exp: midiName(t), cents: Math.round(Math.abs(off)), dir },
+      });
     return {
-      credit: a <= tolCents ? 1 : a <= 2 * tolCents ? 0.5 : 0,
-      feedback: null,
+      credit,
+      feedback: short ? "sing.missed" : tuning ? `sing.${dir}` : null,
       index: i,
       targetMidi: t,
       sungMidi: t + off / 100,
       cents: off,
-      coverage: 1,
+      coverage: short ? 0 : 1,
     };
   });
   const score = notes.length ? notes.reduce((a, n) => a + n.credit, 0) / notes.length : 0;
-  return { score, dims: { pitch: { score, weight: 1, n: notes.length } }, diagnostics: [], notes };
+  return { score, dims: { pitch: { score, weight: 1, n: notes.length } }, diagnostics, notes };
 }
 
 async function tapPerformance(
@@ -666,7 +757,10 @@ export function splitTypedParts<A extends { text?: string[] | undefined }>(ex: E
   const correct = "correct" in ex && ex.correct && typeof ex.correct === "object" ? ex.correct : null;
   const want = correct && "text" in correct && Array.isArray(correct.text) ? correct.text.length : 1;
   if (want <= 1) return answer;
-  const parts = (typed[0] ?? "").split(/[\s,]+/).filter((s) => s !== "");
+  const parts =
+    "answer" in ex && ex.answer.ui === "text" && ex.answer.normalize === "interval"
+      ? intervalParts(typed[0] ?? "")
+      : (typed[0] ?? "").split(/[\s,]+/).filter((s) => s !== "");
   return parts.length > 1 ? { ...answer, text: parts } : answer;
 }
 
@@ -755,6 +849,26 @@ export async function gradeStep(
   });
   const globalId = o.globalId ?? globalExerciseId(env.ownerId, ex);
   const result = await deps.grade({ exercise: ex, response: graderResponse, ctx: ctxOf(ex, globalId) });
+  // withTrial turns a drawn degree-pad dictation into an identification
+  // for exact scoring. Keep the sequence observation on the submitted
+  // answer so editing a retry can't change the feedback or probe the key.
+  if (
+    result.status === "fail" &&
+    exercise.kind === "dictation" &&
+    exercise.answer.ui === "degree-pad" &&
+    o.trial &&
+    "answer" in graderResponse
+  ) {
+    const reading = degreeLineReading(o.trial, graderResponse.answer?.degrees);
+    const first = result.diagnostics.find((d) => d.id === "id.wrong" && d.where?.slot !== undefined);
+    if (reading && first)
+      return {
+        ...result,
+        diagnostics: result.diagnostics.map((d) =>
+          d === first ? { ...d, params: { ...d.params, ...reading } } : d,
+        ),
+      };
+  }
   // Several answers checked together (four chords by ear, U12.L01 S6): the verdict names the part that is off.
   if (ex.kind === "all" && result.status === "fail" && isAnswerAll(ex) && "parts" in graderResponse) {
     const responses = graderResponse.parts as ExerciseResponse[];

@@ -133,6 +133,29 @@ describe("swing straightening for the staff", () => {
     expect(at(out.filter((e) => e.track === "mel"))).toEqual(["0+1/12", "1/12+1/12", "1/6+1/12"]);
     expect(at(out.filter((e) => e.track === "bass"))).toEqual(["1/8+1/8"]);
   });
+  test("an on-beat swung note followed by a rest ([c4@2 ~]) snaps to a straight eighth+rest under Swing 8ths", () => {
+    const shuffleRest: NEvent[] = [
+      { ...(line("C4:8 r:8 r:4 r:2")[0] as NEvent), onset: [0, 1], dur: [1, 6] },
+      { ...(line("D4:8 r:8 r:4 r:2")[0] as NEvent), id: "e1", onset: [1, 4], dur: [1, 6] },
+    ];
+    expect(at(straightenSwing(shuffleRest, 4, SW))).toEqual(["0+1/8", "1/4+1/8"]);
+    const { score, abc } = notate({
+      events: shuffleRest,
+      meter: FOUR,
+      key: C,
+      bars: 1,
+      staff: "treble",
+      swing: SW,
+    });
+    expect(score.swingText).toBe("Swing 8ths");
+    expect(score.approximate).toBe(false);
+    expect(abc.abc).not.toContain("(3:");
+    expect(body(abc.abc)).toBe("C2 z2 D2 z2 z8 |]");
+    // 16th-note swing: on-beat 2/3-slot note snaps to a straight 16th.
+    const sw16 = { subdivision: 16 as const, amount: 1 / 3 };
+    const s16: NEvent[] = [{ ...(line("C4:16 r:16 r:8 r:4 r:2")[0] as NEvent), onset: [0, 1], dur: [1, 12] }];
+    expect(at(straightenSwing(s16, 4, sw16))).toEqual(["0+1/16"]);
+  });
 });
 
 describe("voices follow tracks", () => {

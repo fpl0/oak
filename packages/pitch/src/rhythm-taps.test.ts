@@ -319,6 +319,16 @@ describe("compound meter", () => {
       count: "1 la li 2 la li 3 la li 4 la li",
     });
   });
+
+  test("9/8 never emits tap.grouping with fractional quarter-note counts", () => {
+    const beat: RhythmPattern = { downbeat: 0.5, bpm: 60, meter: "9/8", onsets: beatOnsets("9/8", 1) };
+    const bar = rhythmBarSec(beat);
+    // Extra taps on every even eighth (2, 4, 6, 8) of the 9-eighth bar.
+    const taps = [0, 2, 3, 4, 6, 8].map((e) => 0.5 + (e / 9) * bar);
+    const r = gradeRhythmTaps(taps, beat, TAP_TOL, PROFILE);
+    expect(r.quarterBars).toEqual([]);
+    expect(r.diagnostics.some((d) => d.id === "tap.grouping")).toBe(false);
+  });
 });
 
 describe("the catalog rows", () => {

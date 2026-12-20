@@ -128,7 +128,27 @@ test("make this my Blank keeps tempo and sounds, never notes; New sketch then st
     { bpm: 100 },
   );
   await openSketch(page, id);
-  await page.getByRole("button", { name: "Starting point" }).click();
+  const trigger = page.getByRole("button", { name: "Starting point" });
+  const menu = page.getByRole("menu", { name: "Starting point" });
+  await trigger.click();
+  // The wrapped header puts the trigger at the left edge. The menu must open in the other direction.
+  for (const width of [840, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(menu).toBeInViewport({ ratio: 1 });
+    const button = await trigger.boundingBox();
+    const box = await menu.boundingBox();
+    if (!button || !box) throw new Error("Missing Starting point menu");
+    expect(box.y).toBeCloseTo(button.y + button.height + 4, 0);
+    expect(box.x).toBeLessThanOrEqual(button.x + button.width);
+    expect(box.x + box.width).toBeGreaterThanOrEqual(button.x);
+  }
+  await expect(page.getByRole("menuitem", { name: "Make this my Blank" })).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByRole("menuitem", { name: "Save as a template…" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(trigger).toBeFocused();
+  await trigger.click();
   await page.getByRole("menuitem", { name: "Make this my Blank" }).click();
   const save = page.getByRole("dialog", { name: "Make this my Blank" });
   await save.getByRole("button", { name: "Make it my Blank" }).click();
@@ -145,7 +165,7 @@ test("make this my Blank keeps tempo and sounds, never notes; New sketch then st
   await save.getByRole("button", { name: "Done" }).click();
 
   const dialog = await openNewSketch(page);
-  const first = dialog.getByRole("radio").first();
+  const first = dialog.getByRole("group", { name: "Start from" }).getByRole("radio").first();
   await expect(first).toHaveAccessibleName(/Your Blank/);
   await expect(first).toBeChecked();
   await dialog.getByRole("button", { name: "Create sketch" }).click();

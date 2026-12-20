@@ -17,11 +17,19 @@ describe("numerals with altered tensions", () => {
     expect(rnDisplay("viio7", C)).toBe("vii°7");
     expect(rnDisplay("iih7", C)).toBe("iiø7");
     expect(rnDisplay("V7#11/IV", C)).toBe("V7♯11/IV");
+    expect(rnDisplay("V7/V", C)).toBe("V7/V");
+    expect(rnDisplay("V7/bVI", C)).toBe("V7/♭VI");
+    expect(rnDisplay("V7/bIII", C)).toBe("V7/♭III");
+    expect(rnDisplay("V7/#iv", C)).toBe("V7/♯iv");
+    expect(rnDisplay("viio7/bVI", C)).toBe("vii°7/♭VI");
+    expect(rnDisplay("iih7/V", C)).toBe("iiø7/V");
+    expect(rnDisplay("bVII7/IV", C)).toBe("♭VII7/IV");
   });
-  test("nothing else changes: a figure without an alteration, a numeral without a key", () => {
+  test("a figure without an alteration stays unchanged; figure glyphs still apply without a key", () => {
     expect(figureGlyphs("V13")).toBe("V13");
     expect(figureGlyphs("bVI7alt")).toBe("bVI7alt");
-    expect(rnDisplay("V7b9", null)).toBe("V7b9");
+    expect(rnDisplay("V7b9", null)).toBe("V7♭9");
+    expect(rnDisplay("V13", null)).toBe("V13");
     expect(rnDisplay(null, C)).toBeNull();
   });
 });
@@ -53,5 +61,24 @@ describe("the microtiming label's place on the roll", () => {
       ...row(90, [40, 70, 100, 130]),
     ];
     expect(microLabelAt(dense, dense[1] as RollRect, 78, 35, 44, 160)).toBeNull();
+  });
+  test("respects optional vertical bounds and avoids previously placed labels/badges", () => {
+    const lone = row(22, [200])[0] as RollRect;
+    // Top bound clips ruler overlap when a note sits near the top of the plot; falls through to under-note.
+    expect(microLabelAt([lone], lone, 196, 35, 44, 496, { top: 24, bottom: 120 })).toEqual({
+      x: 196,
+      y: 36,
+    });
+    // Bottom bound blocks under-note when note sits at bottom of canvas.
+    const low = row(112, [74])[0] as RollRect;
+    const crowded = [low, ...row(112, [112])];
+    expect(microLabelAt(crowded, low, 72, 35, 44, 496, { top: 18, bottom: 120 })).toBeNull();
+    // Previously placed badge at the preferred before-note spot forces fallback to after-note.
+    const mid = row(100, [200])[0] as RollRect;
+    const blocker = { x: 150, y: 95, right: 196, bottom: 112 };
+    expect(microLabelAt([mid], mid, 196, 35, 44, 496, { placed: [blocker] })).toEqual({
+      x: 230,
+      y: 103.5,
+    });
   });
 });

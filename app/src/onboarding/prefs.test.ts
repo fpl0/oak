@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
+import { FLAVOUR_IDS } from "@oak/content-kit";
 import { evalHeadless } from "@oak/grader/testing";
 import { previewCode, withInstalledBanks } from "./prefs.ts";
 
 test("each flavour's preview is the four-chord Band in C at the loop's tempo, and it evaluates", async () => {
-  for (const f of ["flavour.pop", "flavour.jazz-soul"] as const) {
+  for (const f of FLAVOUR_IDS) {
     const code = previewCode(f);
     expect(code).toStartWith("setcpm(92/4)\n");
     expect(code).not.toContain("{{key}}");

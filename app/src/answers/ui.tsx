@@ -13,9 +13,11 @@ import {
 } from "react";
 import { RETRY_KEYS, RETRY_LABEL } from "../lib/retry.ts";
 import { IS_MAC } from "../ui/keys/KeymapProvider.tsx";
+import type { Scope } from "../ui/keys/keymap.ts";
 import { formatKeys } from "../ui/keys/keymap.ts";
 import { Kbd } from "../ui/kit/index.ts";
-import { useSubmitVerb } from "./env.tsx";
+import { useAnswerEnv, useSubmitVerb } from "./env.tsx";
+import { AnswerNavigation, QuestionNumber, type StartAnswer } from "./navigation.ts";
 import type { AnswerFeedback, AnswerValue, PartMark } from "./types.ts";
 import { InlineMd } from "./widgets/InlineMd.tsx";
 
@@ -32,6 +34,18 @@ export type Mark = "ok" | "bad" | null;
 export function markOf(feedback: AnswerFeedback, part: number | string): PartMark | null {
   if (feedback.state === "idle" || feedback.state === "pending") return null;
   return feedback.marks?.find((m) => m.part === part) ?? null;
+}
+
+/** Select the first missed bar once when feedback arrives. Listen again then starts
+ * at the problem, and the learner can still move between bars while reviewing it. */
+export function useMissedSlot(feedback: AnswerFeedback, n: number, select: (index: number) => void) {
+  const miss =
+    feedback.state === "wrong"
+      ? Array.from({ length: n }, (_, i) => i).find((i) => markOf(feedback, i)?.ok === false)
+      : undefined;
+  useEffect(() => {
+    if (miss !== undefined) select(miss);
+  }, [miss, select]);
 }
 
 /** The correct value, only when the host revealed it. */
@@ -53,7 +67,7 @@ export function MarkBadge({ mark, note }: { mark: Mark; note?: string | undefine
     <span
       className={clsx(
         "pointer-events-none absolute -top-1.5 -right-1.5 inline-flex size-4 items-center justify-center rounded-full",
-        mark === "ok" ? "bg-accent text-on-accent" : "bg-issue text-white",
+        mark === "ok" ? "bg-accent text-on-accent" : "bg-issue text-on-issue",
       )}
       title={note}
     >
@@ -72,7 +86,7 @@ const STATUS_DEFAULT: Record<Exclude<AnswerFeedback["state"], "idle">, string> =
   revealed: "The answer is shown next to yours.",
 };
 
-function statusText(feedback: AnswerFeedback, verb: "check" | "save" = "check"): string {
+function statusText(feedback: AnswerFeedback, verb: ReturnType<typeof useSubmitVerb> = "check"): string {
   if (feedback.state === "idle") return "";
   if (feedback.state === "pending" && verb === "save") return "Saving…";
   if (feedback.state === "wrong") {
@@ -117,17 +131,21 @@ export interface FrameProps {
   label: string;
   feedback: AnswerFeedback;
   disabled?: boolean | undefined;
+  /** Keep replay controls available while an answer is locked for review. */
+  hasReviewControls?: boolean;
   onSubmit(): void;
   /** Widget keys; return true when handled (the frame then prevents the default). */
   onKey?: ((e: KeyboardEvent<HTMLElement>) => boolean) | undefined;
+  /** Additional shortcuts offered by the focused prompt or listening button, alongside digits. */
+  startCodes?: readonly string[];
   /** Let Enter through (multi-line inputs); `Mod+Enter` still checks. */
   enterIsNewline?: boolean;
   /** Keys this widget answers to, shown under it. */
   keys?: ReactNode;
   /** Visible question text above the controls (the host usually shows the prompt itself). */
   caption?: ReactNode;
-  /** A tap pad says so (contracts: only a tap pad may take Space). */
-  keyscope?: "tap" | "staff-input";
+  /** Keymap scope for this answer widget (defaults to `"answer-pad"` so H / G-prefix shortcuts stay blocked). */
+  keyscope?: Extract<Scope, "answer-pad" | "tap-pad" | "staff-input" | "chromatic-pad">;
   className?: string;
   children: ReactNode;
 }
@@ -186,11 +204,43 @@ export function isMod(e: { metaKey: boolean; ctrlKey: boolean }): boolean {
 }
 
 /**
- * The frame every widget renders in: `role="group"` named by `label`, Enter = Check (never while disabled,
+ * The frame every widget renders in: `role="group"`, Enter = Check (never while disabled,
  * never with Alt, never while an IME composes), the widget's own keys, and the feedback line.
  */
 export function AnswerFrame(p: FrameProps) {
   const statusId = `${p.idBase}-status`;
+  const { hostAnnouncesPass, hostVerdictId } = useAnswerEnv();
+  const verb = useSubmitVerb();
+  const hostPass = hostAnnouncesPass && p.feedback.state === "correct";
+  const hideLockedPredictKeys = p.disabled === true && verb === "lock in my guess";
+  const verdict = p.feedback.state === "pending" ? undefined : hostVerdictId;
+  const nav = useContext(AnswerNavigation);
+  const question = useContext(QuestionNumber);
+  // The host prints its prompt. Choice widgets also name the radio or checkbox group with it.
+  // Give the outer frame a distinct name and never insert a second, readable copy of the text.
+  const label =
+    p.kind === "choice" || p.kind === "same-different"
+      ? question === null
+        ? "Your answer"
+        : `Answer to question ${question}`
+      : p.label;
+  const group = useRef<HTMLDivElement>(null);
+  const starts = nav?.starts;
+  const { disabled, onKey, startCodes } = p;
+  useEffect(() => {
+    if (!starts) return;
+    const start: StartAnswer = (e) => {
+      if (disabled || (digitOf(e) === null && !startCodes?.includes(e.code)) || !onKey?.(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      // Choices focus the selected option themselves. Slot widgets may only change their value.
+      if (!e.shiftKey && document.activeElement === e.currentTarget) group.current?.focus();
+    };
+    starts.add(start);
+    return () => {
+      starts.delete(start);
+    };
+  }, [starts, disabled, onKey, startCodes]);
   const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
     if (e.nativeEvent.isComposing) return;
     // Alt+R is the host's "Try again" (docs/design/retry.md §2.1): it reaches the keymap from inside any widget.
@@ -207,30 +257,31 @@ export function AnswerFrame(p: FrameProps) {
     if (target.closest("a[href], [data-enter='native']")) return;
     e.preventDefault();
     e.stopPropagation();
-    if (!p.disabled) p.onSubmit();
+    if (p.disabled) return;
+    if (nav?.next) nav.next.focus();
+    else p.onSubmit();
   };
   return (
     // biome-ignore lint/a11y/useSemanticElements: a styled custom control with roving focus (ux §7.9); native radios and fieldsets cannot take this layout
     <div
+      ref={group}
+      tabIndex={starts && onKey ? -1 : undefined}
       role="group"
-      aria-labelledby={`${p.idBase}-label`}
-      aria-describedby={statusId}
+      aria-label={label}
+      aria-describedby={hostPass ? undefined : (verdict ?? statusId)}
       aria-busy={p.feedback.state === "pending" || undefined}
-      aria-disabled={p.disabled || undefined}
+      aria-disabled={(p.disabled && !p.hasReviewControls) || undefined}
       data-answer={p.kind}
       data-feedback={p.feedback.state}
-      data-keyscope={p.keyscope}
+      data-keyscope={p.keyscope ?? "answer-pad"}
       onKeyDown={onKeyDown}
       className={clsx("flex min-w-0 flex-col gap-2", p.className)}
     >
-      <span id={`${p.idBase}-label`} className={p.caption ? "font-medium" : "sr-only"}>
-        {p.caption ?? p.label}
-      </span>
-      {p.caption ? <span className="sr-only">{p.label}</span> : null}
+      {p.caption ? <span className="font-medium">{p.caption}</span> : null}
       <FrameDisabled.Provider value={p.disabled === true}>
         {p.children}
-        <FeedbackLine feedback={p.feedback} id={statusId} />
-        {p.keys ? (
+        {hostPass || verdict ? null : <FeedbackLine feedback={p.feedback} id={statusId} />}
+        {!hostPass && !hideLockedPredictKeys && p.keys ? (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.8125rem] text-text-3">
             {p.keys}
           </div>
@@ -287,6 +338,7 @@ export function enterActionOf(el: Element | null): string | null {
  */
 export function useEnterHint(keys: readonly string[] = ["Enter"]): string {
   const verb = useSubmitVerb();
+  const nav = useContext(AnswerNavigation);
   const disabled = useContext(FrameDisabled);
   const follows = verb === "save" && keys.length === 1 && keys[0] === "Enter";
   const [onControl, setOnControl] = useState<string | null>(null);
@@ -322,6 +374,7 @@ export function useEnterHint(keys: readonly string[] = ["Enter"]): string {
       label.disconnect();
     };
   }, [follows]);
+  if (nav?.next) return `go to question ${nav.next.number}`;
   if (!follows) return verb;
   return onControl ?? (disabled ? "next item" : "save");
 }
@@ -331,7 +384,16 @@ export function useEnterHint(keys: readonly string[] = ["Enter"]): string {
  * the focus: `useEnterHint`). Every widget names its submit key through this, so a checkpoint never says "check".
  */
 export function SubmitHint({ keys = ["Enter"] }: { keys?: string[] }) {
-  return <KeyHint keys={keys}>{useEnterHint(keys)}</KeyHint>;
+  const verb = useSubmitVerb();
+  const hint = useEnterHint(keys);
+  const next = useContext(AnswerNavigation)?.next;
+  const question = useContext(QuestionNumber);
+  if (next && next.number === question) return null;
+  const displayKeys =
+    verb === "save" && keys.length === 1 && keys[0] === "Enter" && hint === "save"
+      ? [formatKeys("Mod+Shift+Enter", IS_MAC), "Enter"]
+      : keys;
+  return <KeyHint keys={displayKeys}>{hint}</KeyHint>;
 }
 
 /** A digit key (top row or numpad) as a number, ignoring modifiers other than Shift. */

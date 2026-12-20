@@ -69,12 +69,14 @@ export function refineStaffResult(
   for (const a of matched) {
     const t = refAt(a).find((x) => x.midi === a.midi);
     const exp = t ? expectedSpelling(t, key) : null;
-    if (!exp || !a.written || exp === a.written) continue;
-    if (exp[0] === a.written[0]) continue; // same letter: an accidental question, not an enharmonic one
+    if (!exp || !a.written) continue;
+    const got = a.written.replace(/^[a-g]/, (c) => c.toUpperCase());
+    if (exp === got) continue;
+    if (exp[0] === got[0]) continue; // same letter: an accidental question, not an enharmonic one
     misspelt++;
     const l = at(a);
     diagnostics.push({
-      ...staffSlip("enharmonic", exp, a.written, idx(a), key, l),
+      ...staffSlip("enharmonic", exp, got, idx(a), key, l),
       where: { bar: l.bar, beat: l.beat, beatLabel: l.beatLabel, noteIds: [a.id], track: a.track },
     });
   }

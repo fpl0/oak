@@ -96,13 +96,17 @@ export function referenceVerdict(match: Pick<LoudnessMatch, "offsetDb">, title: 
 
 /** How the reference was set for the listen: "The reference is turned down 3.0 dB so both arrive at the same level." */
 export function matchWords(match: Pick<LoudnessMatch, "referenceDb" | "matched" | "residualDb">): string {
-  const moved =
-    Math.abs(match.referenceDb) < 0.05
-      ? "Both play as they are: they are already at the same level."
-      : `The reference is turned ${match.referenceDb < 0 ? "down" : "up"} ${Math.abs(match.referenceDb).toFixed(1)} dB so both arrive at the same level.`;
-  return match.matched
-    ? moved
-    : `${moved} ${Math.abs(match.residualDb).toFixed(1)} dB of the difference is left: the reference cannot be raised further without reaching the limiter.`;
+  if (!Number.isFinite(match.residualDb)) return "There’s too little sound to compare levels.";
+  const changed = Math.abs(match.referenceDb) >= 0.05;
+  const adjustment = `The reference is turned ${match.referenceDb < 0 ? "down" : "up"} ${Math.abs(match.referenceDb).toFixed(1)} dB`;
+  if (match.matched)
+    return changed
+      ? `${adjustment} so both arrive at the same level.`
+      : "Both already play at the same level.";
+  const remaining = `${Math.abs(match.residualDb).toFixed(1)} dB of the difference is left.`;
+  return match.residualDb < 0
+    ? `${adjustment}, the largest cut Oak makes. ${remaining} The reference is still louder.`
+    : `${changed ? `${adjustment}.` : "The reference stays at its original level."} ${remaining} Raising it further would engage the limiter.`;
 }
 
 /**

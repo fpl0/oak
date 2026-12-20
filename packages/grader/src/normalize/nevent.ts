@@ -10,13 +10,14 @@ import {
   parseRat,
   R,
   type Rat,
+  rat,
 } from "@oak/content-kit";
 import { normalizedFromEvents } from "../analyze/tracks.ts";
 import { core } from "../runtime/strudel.ts";
 import type { EvalSuccess, NormalizeContext, Normalized, OakEvent } from "../types.ts";
 
 /** Drum sound → role (exercises §3.1): the bank prefix (`RolandTR909_bd`) is stripped first. */
-const DRUM_MAP: Readonly<Record<string, DrumRole>> = {
+export const DRUM_MAP: Readonly<Record<string, DrumRole>> = {
   bd: "kick",
   kick: "kick",
   sd: "snare",
@@ -60,6 +61,9 @@ const DRUM_MAP: Readonly<Record<string, DrumRole>> = {
   brkjazz: "perc",
   brklofi: "perc",
   sbd: "kick",
+  // Sound pack v5: brushes on the snare and a scraped güiro.
+  brush: "snare",
+  guiro: "perc",
 };
 
 export function drumRole(s: string, bank?: string): DrumRole | null {
@@ -123,7 +127,9 @@ export function toNEvent(e: OakEvent): NEvent {
     midi = rounded;
     if (c !== 0) cents = c;
   }
-  const drum = e.s !== null && e.midi === null ? drumRole(e.s, e.bank ?? undefined) : null;
+  // A note value can tune a drum sample. Keep the written pitch for the editor,
+  // but classify what plays as percussion even in a mixed instrument pattern.
+  const drum = e.s !== null ? drumRole(e.s, e.bank ?? undefined) : null;
   const written = writtenOf(e, source);
   const out: NEvent = {
     id: "",
@@ -135,10 +141,12 @@ export function toNEvent(e: OakEvent): NEvent {
     gain: (e.gain ?? 0.8) * (e.velocity ?? 1) * (e.postgain ?? 1),
     locs: e.locations.map((l) => ({ from: l.start, to: l.end })),
   };
-  if (e.clip !== null && e.clip > 0) out.clipDur = clipDur(dur, e.clip);
+  // An explicit zero may still have an attack or a release. It cannot sustain
+  // the note across a later beat or section as an absent clip would.
+  if (e.clip !== null && Number.isFinite(e.clip)) out.clipDur = clipDur(dur, Math.max(0, e.clip));
   if (cents !== undefined) out.cents = cents;
   if (written !== undefined) out.written = written;
-  if (e.chord !== null) out.chordSymbol = e.chord;
+  if (e.chord !== null && !drum) out.chordSymbol = e.chord;
   if (drum) out.drum = drum;
   if (e.s !== null) out.s = e.s;
   if (e.bank !== null) out.bank = e.bank;
@@ -150,11 +158,13 @@ export function toNEvent(e: OakEvent): NEvent {
   return out;
 }
 
+const MAX_CLIP = 10_000;
+
 function clipDur(dur: Rat, clip: number): Rat {
+  const clamped = Math.min(MAX_CLIP, Math.max(0, clip));
   // clip is usually a short decimal (.5, .25, 1.5): exact with a 1000 denominator.
-  const c: Rat = Number.isInteger(clip * 1000) ? [clip * 1000, 1000] : [Math.round(clip * 1000), 1000];
-  const r = R.mul(dur, [c[0], c[1]]);
-  return r;
+  const c = rat(Math.round(clamped * 1000), 1000);
+  return R.mul(dur, c);
 }
 
 /** `${track}|${bar}|${n}/${d}|${midi ?? s ?? chordSymbol}|${k}`: deterministic for the same code. */

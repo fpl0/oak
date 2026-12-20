@@ -46,7 +46,8 @@ const bass = (struct: string) =>
   `bass: chord(changes).rootNotes(2).struct("${struct}").s("fingerbass").lpf(800)`;
 const HELD = 'chords: chord(changes).voicing().s("rhodes")';
 /** Six even notes a bar, up and back down the voicing. */
-const ROLLED = 'chords: chord(changes).voicing().arp("0 1 2 3 2 1").s("rhodes")';
+const ROLLED =
+  'chords: chord(changes).dict("lefthand").anchor("e4").voicing().arp("0 1 2 3 2 1").s("rhodes")';
 const piece = (tempo: string, ...lines: string[]) => `${tempo}${CHANGES}\n\n${lines.join("\n")}`;
 
 /** Kick on 1 and on the sixth eighth (a lift into the next bar), snare on the fourth eighth: beat 2. */
@@ -59,10 +60,13 @@ const sixHats = (snarePattern: string) =>
   piece(TEMPO, kick("bd ~ ~ ~ ~ ~"), snare(snarePattern), HATS, bass("x ~ ~ ~ ~ ~"), HELD);
 const PREDICT = sixHats(SNARE_68);
 
-/** S5: the kick on 1 only and no snare yet; only the two drum patterns are editable. */
+/** S5: hear one pair of bars. The hook's late kick moves earlier in the second bar. */
 const s5 = (k: string, sn: string) => piece(TEMPO, kick(k), snare(sn), HATS, bass("x ~ ~ x ~ ~"), HELD);
-const S5_STARTER = s5("⟪bd ~ ~ ~ ~ ~⟫", "⟪~ ~ ~ ~ ~ ~⟫");
-const S5_SOLUTION = s5(KICK_68, SNARE_68);
+const REPLY_68 = "bd ~ bd ~ ~ ~";
+const TWO_KICKS = `<[${KICK_68}] [${REPLY_68}]>`;
+const KICK_FIRSTS = "<[bd ~ ~ ~ ~ ~] [bd ~ ~ ~ ~ ~]>";
+const S5_STARTER = s5(`⟪${KICK_FIRSTS}⟫`, "⟪~ ~ ~ ~ ~ ~⟫");
+const S5_SOLUTION = s5(TWO_KICKS, SNARE_68);
 const DRUMS_RHYTHM: Matcher = {
   m: "rhythm",
   tol: [1, 32],
@@ -74,13 +78,13 @@ const DRUMS_RHYTHM: Matcher = {
 
 /**
  * S6: the S5 groove, to be written as one bar of 12/8 (two bars of 6/8 joined). The tempo line is given in its
- * 12/8 form: a 6/8 tempo line under `meter: "12/8"` is a lint error in authored code, and with it the starter's
- * six-step bars play at half speed, which is what the learner hears and fixes.
+ * 12/8 form. The starter stretches one six-step pattern over four beats. The learner restores the
+ * subdivision and joins the two different kick patterns under the new bar line.
  */
 const s6 = (tempo: string, k: string, sn: string, h: string) =>
-  piece(tempo, kick(k), snare(sn), `hats: s("${h}").gain(.5)`, bass("x ~ ~ x ~ ~"), HELD);
-const S6_STARTER = s6("⟪setcpm(60/4)⟫\n\n", `⟪${KICK_68}⟫`, `⟪${SNARE_68}⟫`, "⟪hh*6⟫");
-const KICK_128 = "bd ~ ~ ~ ~ bd bd ~ ~ ~ ~ bd";
+  piece(tempo, kick(k), snare(sn), `hats: s("${h}").gain(.5)`, bass("x ~ ~ x ~ ~ x ~ ~ x ~ ~"), HELD);
+const S6_STARTER = s6(TEMPO_12, `⟪${KICK_68}⟫`, `⟪${SNARE_68}⟫`, "⟪hh*6⟫");
+const KICK_128 = `${KICK_68} ${REPLY_68}`;
 const SNARE_128 = "~ ~ ~ sd ~ ~ ~ ~ ~ sd ~ ~";
 const S6_SOLUTION = s6(TEMPO_12, KICK_128, SNARE_128, "hh*12");
 
@@ -99,7 +103,7 @@ const eighths = (bars: number, every: number) =>
 
 export default defineLesson({
   id: "U13.L04",
-  version: 3,
+  version: 7,
   title: "Compound Meter",
   objective:
     "I can write a groove in 6/8 or 12/8, two or four beats a bar with each beat split in three, and set its tempo by the dotted quarter.",
@@ -125,13 +129,15 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "a-slow-sway",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen with your body before you count anything. Notice how many times a bar the music sways, and which two drums mark the sway.",
+          "Tap the slow pulse while you sing the hats on a single pitch. Which drum marks the second pulse of each bar?",
         skills: [{ skill: "R11", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Keep the slow taps going and whisper just the louder hats. Hear how the stronger hats group the six hits into two slow beats.",
         items: [
           {
             code: HOOK,
@@ -190,10 +196,10 @@ export default defineLesson({
       exercise: {
         kind: "predict",
         id: "six-hats-how-many-beats",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          'Six hats in a bar, a kick on the first and a snare on the fourth: `s("hh*6")`, `s("bd ~ ~ ~ ~ ~")`, `s("~ ~ ~ sd ~ ~")`. Predict how many beats you will feel in each bar, then pick your answer.',
+          'With six hats, a kick `s("bd ~ ~ ~ ~ ~")` and a snare `s("~ ~ ~ sd ~ ~")`, let each kick or snare mark one beat. How do the hats group?',
         skills: [{ skill: "R11", w: 1 }],
         hints: null,
         tests: [],
@@ -218,10 +224,10 @@ export default defineLesson({
       exercise: {
         kind: "run-investigate",
         id: "two-threes-or-three-twos",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          'Run it, then change the snare to `s("~ ~ sd ~ sd ~")` and run it again: the same six hats, grouped another way. Answer both questions: which version is a waltz bar, and how many eighth notes go by in a minute.',
+          'Play the bar. Change the snare to `s("~ ~ sd ~ sd ~")` and play again. Tap to match the new accents while keeping the hats steady.',
         skills: [{ skill: "R11", w: 1 }],
         feedbackText: {
           "investigate.wrong":
@@ -237,7 +243,7 @@ export default defineLesson({
         questions: [
           {
             q: "choice",
-            prompt: "Which version is a waltz bar, three beats of two eighth notes each?",
+            prompt: "Which version accents three pairs of hats like a waltz?",
             options: [
               { id: "first", label: 'The first: the snare on the fourth eighth, `s("~ ~ ~ sd ~ ~")`' },
               { id: "second", label: 'The second: the snare on the third and fifth, `s("~ ~ sd ~ sd ~")`' },
@@ -278,10 +284,10 @@ export default defineLesson({
       exercise: {
         kind: "code-modify",
         id: "give-it-a-second-beat",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
-          "A 6/8 bar with six hats and a kick on 1 only. Add a snare on the fourth eighth, beat 2 of the bar. Then add a second kick on the sixth eighth, a lift into the next bar. Keep the kick on 1.",
+          "Listen to the target. Find one snare hit that repeats every bar and write it in the six slots on `snare`. Each bracket in `kick` is one bar. The first kick is in place. Find the other kick in each bar by ear.",
         skills: [{ skill: "R11", w: 1 }],
         code: { starter: S5_STARTER },
         reference: { solutions: [S5_SOLUTION], bars: 2 },
@@ -290,38 +296,44 @@ export default defineLesson({
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         feedbackText: {
           "rhythm.displaced":
-            "A hit is in another place than the target's. Count the six steps 1 la li 2 la li: the snare goes on 2, the fourth step; the second kick on the last “li”, the sixth.",
+            "Count 1 la li 2 la li over the target. In each bar, does the second kick arrive before the snare or after it?",
         },
         hints: ladder(
-          "Six steps in each string, one per eighth note. Which step is beat 2?",
-          "The bar splits into two groups of three. Beat 2 is the first step of the second group.",
-          'The snare line is `s("~ ~ ~ sd ~ ~")`. The kick line keeps its `bd` on step 1 and gets another one later.',
+          "Listen for the snare first. Can you tap its place in both bars?",
+          "Each beat starts a group of three. The second kick lands on a “li” each time, in a different group.",
+          'Try `s("~ ~ ~ sd ~ ~")` for the snare. The extra kick comes just before the bar line in bar 1 and just before the snare in bar 2.',
         ),
         srs: [{ family: "fam.rhy.count", mode: "review-if-due" }],
         tests: [
           { name: "reference", response: { code: S5_SOLUTION }, expect: "pass" },
           {
             name: "written in two groups of three",
-            response: { code: s5("[bd ~ ~] [~ ~ bd]", "[~ ~ ~] [sd ~ ~]") },
+            response: { code: s5("<[[bd ~ ~] [~ ~ bd]] [[bd ~ bd] [~ ~ ~]]>", "[~ ~ ~] [sd ~ ~]") },
             expect: "pass",
           },
           {
             name: "unchanged",
-            response: { code: s5("bd ~ ~ ~ ~ ~", "~ ~ ~ ~ ~ ~") },
+            response: { code: s5(KICK_FIRSTS, "~ ~ ~ ~ ~ ~") },
             expect: "fail",
             feedback: ["code.unchanged"],
           },
           {
             name: "a waltz: the snare on the third and fifth eighths",
-            response: { code: s5(KICK_68, "~ ~ sd ~ sd ~") },
+            response: { code: s5(TWO_KICKS, "~ ~ sd ~ sd ~") },
             expect: "fail",
             feedback: ["rhythm.extra", "rhythm.missing"],
           },
           {
             name: "a 4/4 habit: the snare on the fourth of eight steps",
-            response: { code: s5(KICK_68, "~ ~ ~ sd ~ ~ ~ ~") },
+            response: { code: s5(TWO_KICKS, "~ ~ ~ sd ~ ~ ~ ~") },
             expect: "fail",
             feedback: ["rhythm.displaced"],
+          },
+          {
+            name: "the hook's late kick copied into both bars",
+            response: { code: s5(KICK_68, SNARE_68) },
+            expect: "fail",
+            feedback: ["rhythm.extra", "rhythm.missing"],
           },
         ],
       },
@@ -336,11 +348,11 @@ export default defineLesson({
       exercise: {
         kind: "code-modify",
         id: "from-six-to-twelve",
-        version: 1,
+        version: 2,
         role: "check",
         meter: "12/8",
         prompt:
-          "Your groove is now one bar of 12/8, four beats, and the tempo line already counts them: `setcpm(60/4)`. Give each drum string twelve steps: twelve hats, and the kick and snare patterns each written twice. Leave the tempo line as it is. Done when the drums sound as they did in 6/8.",
+          "Join the two bars you heard into one bar of 12/8. Keep the two different kick patterns, the repeating snare and all twelve hats. The tempo line `setcpm(60/4)` already counts four slow beats. Make the drums sound as they did in 6/8.",
         skills: [{ skill: "R11", w: 1 }],
         code: { starter: S6_STARTER },
         reference: { solutions: [S6_SOLUTION], bars: 2 },
@@ -352,15 +364,21 @@ export default defineLesson({
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         hints: ladder(
           "A bar of 12/8 holds how many eighth notes, and how many beats?",
-          "One cycle is now a bar of four beats, twelve eighth notes. Each drum string needs twelve steps: the six you wrote, then the same six again.",
-          'The hats are `s("hh*12")`. The kick string starts `bd ~ ~ ~ ~ bd` and goes on with the same six.',
+          "Each drum string now fills twelve slots. Put the two kick groups side by side in one cycle. The snare pattern can repeat twice.",
+          'The hats are `s("hh*12")`. Start the kick line with `[bd ~ ~ ~ ~ bd]` and add a second bracket for the reply, with no angle brackets around the pair.',
         ),
         tests: [
           { name: "reference", response: { code: S6_SOLUTION }, expect: "pass" },
           {
-            name: "each pattern twice with *2",
-            response: { code: s6(TEMPO_12, `[${KICK_68}]*2`, `[${SNARE_68}]*2`, "hh*12") },
+            name: "two six-slot groups in one cycle and a repeated backbeat",
+            response: { code: s6(TEMPO_12, `[${KICK_68}] [${REPLY_68}]`, `[${SNARE_68}]*2`, "hh*12") },
             expect: "pass",
+          },
+          {
+            name: "the first kick pattern repeated instead of the two-bar phrase",
+            response: { code: s6(TEMPO_12, `[${KICK_68}]*2`, SNARE_128, "hh*12") },
+            expect: "fail",
+            feedback: ["rhythm.extra", "rhythm.missing"],
           },
           {
             name: "unchanged",
@@ -372,13 +390,13 @@ export default defineLesson({
             name: "the 6/8 tempo line put back: twice too fast",
             response: { code: s6(TEMPO, KICK_128, SNARE_128, "hh*12") },
             expect: "fail",
-            feedback: ["code.setcpm-form", "code.tempo"],
+            feedback: ["code.edit-outside", "code.setcpm-form", "code.tempo"],
           },
           {
             name: "the eighth counted as the beat: setcpm(180/4)",
             response: { code: s6("setcpm(180/4)\n\n", KICK_128, SNARE_128, "hh*12") },
             expect: "fail",
-            feedback: ["code.tempo"],
+            feedback: ["code.edit-outside", "code.tempo"],
           },
           {
             name: "only the hats doubled: kick and snare still six steps",
@@ -392,6 +410,7 @@ export default defineLesson({
     {
       id: "S7",
       kind: "ear",
+      earTrials: 5,
       title: "Which meter",
       minutes: 1.25,
       graded: true,
@@ -402,7 +421,7 @@ export default defineLesson({
         version: 1,
         role: "check",
         prompt:
-          "Four bars of drums, a new groove each time. Find the beat, count the beats in a bar, and listen whether each beat splits in two or in three. Pick the meter.",
+          "Listen to four bars of drums. Find the beat, count the beats in a bar, and listen whether each beat splits in two or in three. Pick the meter.",
         skills: [{ skill: "R11", w: 1 }],
         hints: [
           { text: "Where does the kick come back? That is the start of each bar." },
@@ -440,10 +459,10 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "your-six-eight-ballad",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Add a `snare:` line with one hit a bar, on the fourth eighth: beat 2 of 6/8. Then, if you like, add a kick that lifts into the next bar, hats accented in threes with `.velocity()`, chords rolled with `.arp()`, or a slow tune on top.",
+          "Leave the first three eighths clear of snare. Start your `snare:` line on the fourth eighth in every bar, beat 2 of 6/8. Try a soft echo after it, a kick lifting into the next bar or a tune over the chords.",
         skills: [{ skill: "R11", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [4, 8],
@@ -494,9 +513,6 @@ export default defineLesson({
             tool: "tb.arp",
           },
         ],
-        feedbackText: {
-          "rubric.unmet": "{label}: not yet. Check your lines against the item, then run it again.",
-        },
         hints: ladder(
           "The snare goes on the second beat of every bar. Where is beat 2 in a bar of six eighths?",
           "The bar is two groups of three eighth notes. Beat 2 is the first eighth of the second group.",
@@ -510,6 +526,16 @@ export default defineLesson({
             feedback: ["rubric.unmet"],
           },
           { name: "minimal: a snare on beat 2", response: { code: MAKE_MINIMAL }, expect: "pass" },
+          {
+            name: "a backbeat with a softer answering snare",
+            response: {
+              code: MAKE_MINIMAL.replace(
+                snare(SNARE_68),
+                `${snare("~ ~ ~ sd ~ sd")}.velocity("1 1 1 1 1 .35")`,
+              ),
+            },
+            expect: "pass",
+          },
           {
             name: "beyond the brief: a lift, accented hats, rolled chords and a tune in dotted quarters",
             response: {

@@ -29,7 +29,7 @@ export function useTryRevision() {
             meter: (o.meter as never) ?? null,
             key: null,
             analysis: null,
-            note: `Trying a revision from Claude's review: ${o.rev.title}`,
+            note: `Trying a revision from the tutor's review: ${o.rev.title}`,
             tutorAssisted: false,
             band: null,
             flags: { lockedTools: [], previewTools: [] },

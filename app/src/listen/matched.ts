@@ -6,6 +6,65 @@
 import { loudness } from "@oak/audio/loudness";
 import { blindOrder } from "../capstone/nudge.ts";
 
+export interface ComparisonAudio {
+  left: Float32Array;
+  right: Float32Array;
+  cps: number;
+  sampleRate: number;
+  durationS: number;
+}
+
+/** A saved part may enter several sections into a song. Match loudness and
+ * position on the passage being compared, leaving the full song untouched. */
+export function comparisonAudio(piece: ComparisonAudio, fromBar?: number, bars?: number): ComparisonAudio {
+  if (fromBar === undefined || !bars) return piece;
+  const frame = (bar: number) => Math.round((bar * piece.sampleRate) / piece.cps);
+  const from = frame(fromBar);
+  const to = frame(fromBar + bars);
+  // Keep the passage without retaining both full-song buffers for the life of the comparison.
+  const left = piece.left.slice(from, to);
+  return {
+    left,
+    right: piece.right.slice(from, to),
+    cps: piece.cps,
+    sampleRate: piece.sampleRate,
+    durationS: left.length / piece.sampleRate,
+  };
+}
+
+/** A Studio version repeats like Play in its editor. Reverb after the
+ * last bar is not another bar. Respect a shortened pickup and any excerpt
+ * from a saved song. A short fade prevents clicks at the loop boundary. */
+export function versionLoop(
+  piece: ComparisonAudio & { pieceDurationS: number },
+  fromBar?: number,
+  bars?: number,
+): ComparisonAudio {
+  const part = comparisonAudio(piece, fromBar, bars);
+  const frames = Math.min(part.left.length, Math.round(piece.pieceDurationS * piece.sampleRate));
+  function channel(data: Float32Array) {
+    const channel = data.slice(0, frames);
+    const fade = Math.min(Math.round(piece.sampleRate * 0.004), Math.floor(frames / 2));
+    for (let i = 0; i < fade; i++) {
+      channel[i] = ((channel[i] ?? 0) * i) / fade;
+      channel[frames - i - 1] = ((channel[frames - i - 1] ?? 0) * i) / fade;
+    }
+    return channel;
+  }
+  return {
+    ...part,
+    left: channel(part.left),
+    right: channel(part.right),
+    durationS: frames / piece.sampleRate,
+  };
+}
+
+export function switchLoopAt(elapsed: number, from: ComparisonAudio, to: ComparisonAudio) {
+  if (!(from.durationS > 0 && to.durationS > 0 && to.cps > 0)) return 0;
+  const offset = Math.max(0, elapsed) % from.durationS;
+  return ((offset * from.cps) / to.cps) % to.durationS;
+}
+
 /** A side within this many dB of the quietest is left at gain 1 (a difference no one hears). */
 const SAME_LEVEL_DB = 0.1;
 

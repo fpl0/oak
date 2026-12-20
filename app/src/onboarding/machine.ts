@@ -4,7 +4,7 @@
 // server keeps produces the patch to send (`patchOf`); the route persists it and mirrors `step` in the URL.
 import type { OnboardingPatch, OnboardingState, OnboardingStep } from "@oak/api";
 import { assign, setup } from "xstate";
-import { canVisit, FLOW, freshState, frontier, nextAfter, STEP_META } from "./flow.ts";
+import { canVisit, deferredSetup, FLOW, freshState, frontier, nextAfter, STEP_META } from "./flow.ts";
 
 export interface OnboardingContext extends OnboardingState {
   /** Quiet mode (no mic today, or no usable mic): the mic-only screens are skipped. */
@@ -16,6 +16,7 @@ export type OnboardingEvent =
   | { type: "DONE"; step: OnboardingStep; firstEdit?: number; sketchId?: string; at?: string }
   /** The learner ran another number on the reaction screen: it is their number now (sketch and coda follow it). */
   | { type: "EDITED"; value: number }
+  | { type: "LISTEN_NOW" }
   | { type: "SKIP"; step: OnboardingStep }
   | { type: "VISIT"; step: OnboardingStep }
   | { type: "QUIET"; on: boolean };
@@ -33,6 +34,16 @@ export function applyDone(
   c: OnboardingContext,
   e: Extract<OnboardingEvent, { type: "DONE" }>,
 ): OnboardingContext {
+  if (e.step === "prefs" && c.step === "prefs" && deferredSetup(c)) {
+    // They explicitly chose setup after coming back. Keep the profile
+    // quiet until they elect to use the microphone on its own screen.
+    return {
+      ...c,
+      step: "tutor",
+      completed: without(c.completed, "mic"),
+      skipped: without(c.skipped, "tutor", "headphones", "range", "latency"),
+    };
+  }
   const { next, autoSkipped } = nextAfter(e.step, c.quiet);
   const completed = add(c.completed, e.step);
   // Steps already done stay done; only untouched mic steps become "skipped" in Quiet mode.
@@ -80,6 +91,17 @@ export function applyQuiet(c: OnboardingContext, on: boolean): OnboardingContext
     (s) => STEP_META[s].needsMic && c.skipped.includes(s) && !c.completed.includes(s),
   );
   return { ...c, quiet: false, skipped: without(c.skipped, ...reopen) };
+}
+
+/** Choosing Quiet mode on the preferences screen answers the mic question.
+ * The other setup steps stay reachable. Only the learner can finish the first note. */
+export function listenNow(c: OnboardingContext): OnboardingContext {
+  if (c.step !== "prefs" || (c.completed.includes("mic") && !deferredSetup(c))) return c;
+  const completed = add(c.completed, "prefs", "mic");
+  const skipped = add(c.skipped, "tutor", "headphones", "range", "latency").filter(
+    (s) => !completed.includes(s),
+  );
+  return { ...c, quiet: true, completed, skipped, step: frontier({ completed, skipped }) };
 }
 
 /** Another successful run on the reaction screen: the learner's number is the last one run (pure). */
@@ -153,6 +175,7 @@ export const onboardingMachine = setup({
           },
           { actions: assign(({ context, event }) => applyDone(context, event)) },
         ],
+        LISTEN_NOW: { actions: assign(({ context }) => listenNow(context)) },
         SKIP: { actions: assign(({ context, event }) => applySkip(context, event.step)) },
         VISIT: { guard: "visitable", actions: assign({ step: ({ event }) => event.step }) },
         QUIET: { actions: assign(({ context, event }) => applyQuiet(context, event.on)) },

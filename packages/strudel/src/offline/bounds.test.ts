@@ -53,6 +53,8 @@ describe("bound 1: the source is read before it runs", () => {
       'note("c4*1000000000").s("piano")',
       's("hh").fast("<1 250000>")',
       'note("c4").segment(-2 * 100000)',
+      'note("c4").fast(-(1 << -1))',
+      'note("c4").fast(1 << -1)',
     ]) {
       const r = refusal(() => checkSource(piece(body)));
       expect([body, r?.code]).toEqual([body, "too-long"]);
@@ -79,6 +81,17 @@ describe("bound 1: the source is read before it runs", () => {
       code: "too-long",
       message: "The piece has 129 bars; exports support at most 128.",
     });
+  });
+
+  test("a sketch span supplies only a missing form and keeps the export bounds", () => {
+    const code = 'setcpm(240/7)\ns("bd@2 sd@2 bd@3") // an unlabelled loop';
+    expect(checkSource(code, false, true, 8)).toBe(8);
+    for (const bad of [0, -1, 1.5, 129, Number.NaN, Number.POSITIVE_INFINITY])
+      expect(refusal(() => checkSource(code, false, true, bad))).not.toBeNull();
+    expect(checkSource(piece('note("c4")', 6), false, true, 8)).toBe(6);
+    expect(refusal(() => checkSource(piece('note("c4")', 129), false, true, 8))?.code).toBe("too-long");
+    expect(refusal(() => checkSource('s("bd").fast(1e7)', false, true, 8))?.code).toBe("too-long");
+    expect(refusal(() => checkSource("while(true){}", false, true, 8))).not.toBeNull();
   });
 
   test("Band code is read with the strict profile and has no form of its own", () => {

@@ -448,10 +448,10 @@ describe("what a saved take claims", () => {
     const chips = songChips(TEST_SONG, detail, { partName: (id) => id.toUpperCase() });
     const tracks = ["drums", "band.oak.kick", "band.oak.snare", "band.oak.hats", "band.take.U01.L01.drums"];
     expect(chips.chipsOf(tracks)).toEqual([
-      { id: "drums", label: "Drums (today's code)" },
-      { id: "part:kick", label: "KICK (yours and Oak)" },
-      { id: "part:snare", label: "SNARE (yours and Oak)" },
-      { id: "part:hats", label: "HATS (Oak)" },
+      { id: "drums", label: "Drums (today's code)", shortLabel: "Drums", role: "Today", group: "today" },
+      { id: "part:kick", label: "KICK (yours and Oak)", shortLabel: "KICK", role: "Yours", group: "song" },
+      { id: "part:snare", label: "SNARE (yours and Oak)", shortLabel: "SNARE", role: "Yours", group: "song" },
+      { id: "part:hats", label: "HATS (Oak)", shortLabel: "HATS", role: "Oak", group: "song" },
     ]);
     // Muting the kick mutes Oak's kick track and only the kick hits of the earlier lesson's shared drum line.
     const muted = chips.mutesOf({ muted: new Set(["part:kick"]), solo: null }, tracks);
@@ -468,6 +468,11 @@ describe("what a saved take claims", () => {
     const today = chips.mutesOf({ muted: new Set(["part:kick"]), solo: "drums" }, tracks);
     expect(today.solo).toBe("drums");
     expect(today.hits).toBeUndefined();
+    const duo = chips.mutesOf({ muted: new Set(), solo: "drums", alsoSolo: ["part:kick"] }, tracks);
+    expect(duo.solo).toBeNull();
+    expect(duo.muted).toEqual(new Set(["band.oak.snare", "band.oak.hats"]));
+    expect(duo.hits?.get("band.take.U01.L01.drums")?.("bd")).toBe(false);
+    expect(duo.hits?.get("band.take.U01.L01.drums")?.("sd")).toBe(true);
   });
 
   test("a line of today's code that is a part of the song is named as the part, capitalised like every chip", () => {
@@ -499,8 +504,8 @@ describe("what a saved take claims", () => {
       flavour: "flavour.indie",
     });
     // The cells in the grid's words (`cellsSentence`, the HERO group's wording of the section).
-    expect(songSaveLine(view)).toMatch(
-      /^Save puts your code into “My groove”, where it plays Kick and Snare in .*B\.$/,
+    expect(songSaveLine(view)).toBe(
+      "Save puts your code into “My groove”. It takes over Kick and Snare in section B.",
     );
   });
 });

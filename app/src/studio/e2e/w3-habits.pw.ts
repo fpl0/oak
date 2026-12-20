@@ -5,7 +5,7 @@
 // before, and Compare then shows Oak's tempo. Run only at the wave gate (W3 Task 6 B6), after stage A (habits, the
 // deck) and stage B (catalogs, the slots).
 import { expect, type Page, test } from "@playwright/test";
-import { api, openSketch, unlockFirstLessons, WB } from "./helpers.ts";
+import { allStudioTools, api, openSketch, unlockFirstLessons, WB } from "./helpers.ts";
 
 const BASS = 'bass: note("a1 ~ e2 ~").s("ebass")';
 
@@ -118,6 +118,7 @@ test("the Habits tab names the bass sound three sketches share; Not this time pu
 
   const fourth = await newFree(page, "Something new");
   await openSketch(page, fourth);
+  await allStudioTools(page);
   await page.getByTestId("sounds-like").click();
   await expect(page.getByTestId("sounds-like-list")).toHaveCount(0);
   await page.getByTestId("sounds-like-same").fill("Sound: I keep using the same bass sound.");

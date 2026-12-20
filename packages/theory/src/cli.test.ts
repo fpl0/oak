@@ -67,7 +67,7 @@ describe("theory CLI", () => {
   test("chords", () => {
     const c = json("chord", "C69");
     expect(c).toMatchObject({ code: "C69", leadSheet: "C6/9", canonical: true, family: "chord.sixth-sus" });
-    expect(c.dicts.lefthand).toBe("wrong");
+    expect(c.dicts.lefthand).toBe("ok");
     expect(json("dict", "Caug", "triads").status).toBe("wrong");
     expect(json("identify", "e3", "g3", "c4")[0].chord).toBe("C/E");
     expect(json("identify", "bb3", "d4", "e4", "a4", "--bass", "c", "--rootless")[0].code).toBe("C13");

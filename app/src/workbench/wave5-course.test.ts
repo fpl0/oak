@@ -356,11 +356,12 @@ function formProblems(s: Shown, m: WorkbenchModel): string[] {
       const page = staffPage(src, p);
       if (!page.abc) continue;
       const parts = [...page.abc.abc.matchAll(/\[P:([^\]]+)\]/g)].map((x) => (x[1] as string).trim());
-      const starting = lines.sections.filter(
-        (x) => x.startBar >= page.startBar && x.startBar < page.startBar + page.bars,
-      );
-      const names = starting.map((x) => x.text);
-      if (parts.join("|") !== names.join("|") && !parts.every((x, i) => x.includes(names[i] ?? "\u0000")))
+      // The page names the section already in progress in parentheses,
+      // then each new section starting on this page.
+      const names = lines.sections
+        .filter((x) => x.startBar + x.bars > page.startBar && x.startBar < page.startBar + page.bars)
+        .map((x) => (x.startBar < page.startBar ? `(${x.text})` : x.text));
+      if (parts.length !== names.length || !parts.every((x, i) => x.includes(names[i] ?? "\u0000")))
         out.push(
           `${s.where} page ${p}: section labels ${JSON.stringify(parts)}, want ${JSON.stringify(names)}`,
         );

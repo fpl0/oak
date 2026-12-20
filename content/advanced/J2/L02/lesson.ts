@@ -4,7 +4,7 @@
 //
 // Written for the learner at the gate (AUTHORING §20.1): the lesson may be taken right after U13.CP and J2.L01,
 // with U14–U17 unfinished, so it uses only what U13.CP guarantees, J1's unlocks and its own (`chord.alt`): no
-// mode names, no chromatic `n` steps (the bent note is a note name, `bb4`, or a chord symbol, `A7b9`), no
+// mode names, no chromatic `n` steps (the bent note is a note name, `bb5`, or a chord symbol, `A7b9`), no
 // secondary dominants by name. ONE altered dominant is required, the ♭9 (contracts 1.8, pre-flight B1); ♯9 and alt
 // wait for J2.L03. The trio comps with the default dictionary: `lefthand` voices `A7b9` loosely and is silent on
 // `A7alt` (STYLE §5.2).
@@ -41,8 +41,8 @@ const MINOR = "<Em7b5 A7b9 Dm7 Dm7>";
 const constChanges = (changes: string) => `const changes = "${changes}"`;
 
 /** The trio's comping on the Charleston, read from `changes`. */
-const comp = (tail = "", dict = "") =>
-  `chords: chord(changes)${dict}.voicing().struct("x ~ ~ x ~ ~ ~ ~").swingBy(1/3, 4).s("rhodes")${tail}`;
+const comp = (tail = ".gain(.6)", dict = "") =>
+  `chords: chord(changes)${dict}.anchor("a4").voicing().struct("x ~ ~ x ~ ~ ~ ~").swingBy(1/3, 4).s("rhodes")${tail}`;
 /**
  * The bass in two, written by hand: roots on 1 and 3, and the 5th of D (A) under home. The roots are the same in
  * D major and D minor, so the line fits both. Written by hand rather than read from `changes` because the grader
@@ -55,12 +55,12 @@ const ROOTS = bassLine();
 
 /**
  * The vibes line, the same rhythm in both keys. In D minor (evaluated): G E D over Em7♭5 (its 3rd, root and ♭7),
- * B♭ held over A7♭9 (the ♭9) falling to A, F over Dm7 with E (the 9th) on beat 4, then D. In D major the three
+ * B♭ held over A7♭9 (the ♭9) falling to A, F over Dm7 with E (the 9th) on beat 4, then D. In D major the two
  * notes that change are B for B♭ and F♯ for F.
  */
-const MINOR_LINE = "<[g4 ~ e4 d4] [bb4 ~ a4 ~] [f4 ~ ~ e4] [d4 ~ ~ ~]>";
-const MAJOR_LINE = "<[g4 ~ e4 d4] [b4 ~ a4 ~] [f#4 ~ ~ e4] [d4 ~ ~ ~]>";
-const vibes = (line: string) => `mel: note("${line}").swingBy(1/3, 4).s("vibes")`;
+const MINOR_LINE = "<[g5 ~ e5 d5] [bb5 ~ a5 ~] [f5 ~ ~ e5] [d5 ~ ~ ~]>";
+const MAJOR_LINE = "<[g5 ~ e5 d5] [b5 ~ a5 ~] [f#5 ~ ~ e5] [d5 ~ ~ ~]>";
+const vibes = (line: string) => `mel: note("${line}").s("vibes")`;
 
 const trio = (changes: string, line?: string) =>
   code(constChanges(changes), "", RIDE, HATS, comp(), ROOTS, ...(line ? [vibes(line)] : []));
@@ -68,12 +68,19 @@ const trio = (changes: string, line?: string) =>
 const IN_MAJOR = trio(MAJOR, MAJOR_LINE);
 const IN_MINOR = trio(MINOR, MINOR_LINE);
 
-/** S3: two cadences into D minor; only the V differs. No vibes, so the bent note is the only change. */
-const PLAIN_V = trio("<Em7b5 A7 Dm7 Dm7>");
-const BENT_V = trio(MINOR);
+/** The attack pattern, bass and all inner voices match. Only the ninth of A changes. */
+const cadence = (ninth: "b4" | "bb4") =>
+  code(
+    RIDE,
+    HATS,
+    `chords: note("<[g3,bb3,d4,g4] [g3,c#4,e4,${ninth}] [f3,c4,d4,a4] [f3,c4,d4,a4]>").struct("x ~ ~ x ~ ~ ~ ~").swingBy(1/3, 4).s("rhodes")`,
+    ROOTS,
+  );
+const PLAIN_V = cadence("b4");
+const BENT_V = cadence("bb4");
 
 /** S4: the trio plays D major; the chord names are the learner's. */
-const chartAnswer = (changes: string, tail = "", dict = "") =>
+const chartAnswer = (changes: string, tail?: string, dict = "") =>
   code(constChanges(changes), "", RIDE, HATS, comp(tail, dict), ROOTS);
 const CHART_STARTER = code('const changes = "⟪<Em7 A7 D^7 D^7>⟫"', "", RIDE, HATS, comp(), ROOTS);
 const CHART_SOLUTION = chartAnswer(MINOR);
@@ -117,7 +124,7 @@ const DRUMS = { band: "band.two-five-one", tracks: ["drums"] } as const;
 
 export default defineLesson({
   id: "J2.L02",
-  version: 4,
+  version: 8,
   title: "Minor ii–V–i",
   objective:
     "I can hear and write a minor ii–V–i: a half-diminished ii, a V with its 9th bent down, a minor home.",
@@ -147,15 +154,17 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Listen to home, bar 3, in each take. Notice how the second landing feels next to the first: brighter, or darker.",
+          "Hum D just before bar 3 and hold it while the Rhodes plays the chord. What changes around your D? Replay the first two bars and listen for an early clue.",
         skills: [{ skill: "J06", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Sing both landing notes over D. Predict which note in the vibes line would turn one ending into the other.",
         items: [
-          { code: IN_MAJOR, caption: "The ii–V–I into D, as you have played it.", bars: 4 },
+          { code: IN_MAJOR, caption: "Listen for the landing in bar 3.", bars: 4 },
           {
             code: IN_MINOR,
-            caption: "The same gesture with all three chords changed. The vibes keep their shape.",
+            caption: "Follow the vibes into the same bass note.",
             bars: 4,
           },
         ],
@@ -174,7 +183,7 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Run the minor version. The V's symbol in the chord band says one of its notes is bent down a half step. Answer two questions: which note is the ♭9 of A7♭9, and which number that note is in the D minor scale, counting D as 1.",
+          "Find the second group of notes in the `mel` line. Play the first two bars and sing the first note in that group as the bass moves to A.",
         skills: [{ skill: "J06", w: 1 }],
         feedbackText: {
           "investigate.wrong":
@@ -224,21 +233,21 @@ export default defineLesson({
     {
       id: "S3",
       kind: "compare",
-      title: "Which V bends?",
+      title: "How far does the ninth fall?",
       minutes: 0.75,
       ui: { panels: NONE },
       exercise: {
         kind: "identify",
         id: "which-v-bends",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen to bar 2, the V, in both cards. In one card the V bends a note down to one D minor already has. Pick that card.",
+          "Follow the highest Rhodes note from bar 2 into bar 3. On which card does it fall just a half step to A?",
         skills: [{ skill: "J02", w: 1 }],
         hints: ladder(
-          "Listen only to bar 2 of each card. One V sounds darker, as if it already leans toward the minor home.",
-          "Bar 2 of each card is a chord on A. In one of them a note sits a half step above A, an octave up, and rubs against it.",
-          "Play bar 2 of each card and then hum the vibes' B♭ from the first example: which V already holds it?",
+          "Find the high A on the landing first. Hum it back across the bar line.",
+          "The upper voice plays the ninth of the A chord twice in bar 2. Compare its distance to your A.",
+          "Try B–A, then B♭–A. The smaller fall starts on the lowered ninth.",
         ),
         stimulus: { src: "code", code: BENT_V, bars: 4, showCode: false },
         cue: { context: "none", countInBars: 0, click: false, replays: -1 },
@@ -246,19 +255,19 @@ export default defineLesson({
           ui: "choice",
           layout: "audio-cards",
           options: [
-            { id: "plain", label: "Card A", audio: PLAIN_V },
-            { id: "bent", label: "Card B", audio: BENT_V },
+            { id: "plain", label: "Card A", audio: PLAIN_V, audioBars: 4 },
+            { id: "bent", label: "Card B", audio: BENT_V, audioBars: 4 },
           ],
         },
         correct: { choice: ["bent"] },
         feedbackText: {
           "id.wrong":
-            "Not this one. Play bar 2 of both cards again: the V you want has a note pressing down from above, the way a minor key leans home.",
+            "That was a whole step. Sing the last two high notes back, then lower the first one a half step. Listen for that smaller fall.",
         },
         tests: [
           { name: "the bent V", response: { answer: { choice: ["bent"] } }, expect: "pass" },
           {
-            name: "the plain V",
+            name: "the natural ninth",
             response: { answer: { choice: ["plain"] } },
             expect: "fail",
             feedback: ["id.wrong"],
@@ -383,6 +392,7 @@ export default defineLesson({
     {
       id: "S5",
       kind: "ear",
+      earTrials: 6,
       title: "Major or minor?",
       minutes: 1,
       graded: true,
@@ -437,7 +447,7 @@ export default defineLesson({
         role: "practice",
         title: "Minor ii–V–i",
         prompt:
-          "Turn the bright starter into your song's bridge, in D minor. Make the chords a minor ii–V–i, home on Dm7, Dm6 or Dm with a major 7th (`Dm^7`). Done when the chords play a half-diminished ii, a dominant V and a minor home, in that order. Also on the checklist: the V's ♭9, and the vibes ending on D.",
+          "Turn the bright starter into your song's bridge in D minor: a half-diminished ii, a dominant V and a minor home (`Dm7`, `Dm6` or `Dm^7`), and darken the vibes' `b5` and `f#5` to fit. Also on the checklist: the V's ♭9, a D-minor vibes line, and ending on D.",
         skills: [{ skill: "J06", w: 1 }],
         swing: SWUNG,
         code: { starter: MAKE_STARTER },
@@ -456,6 +466,16 @@ export default defineLesson({
             depth: "seventh",
           },
           {
+            id: "vibes-in-minor",
+            label: "The vibes line fits D minor (darkening `b5` and `f#5`)",
+            required: false,
+            skills: ["J06"],
+            rule: "in-key",
+            key: { tonic: "D", mode: "minor" },
+            minRatio: 0.95,
+            tracks: ["mel"],
+          },
+          {
             id: "line-home",
             label: "The vibes line's last note is D, over the minor home chord",
             required: false,
@@ -466,8 +486,6 @@ export default defineLesson({
             over: "i",
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
         hints: ladder(
           "Start with the chords: all three in the starter are still the bright major ii–V–I.",
           "All three chord names change, as in the trio you darkened; then the vibes line has two notes that clash with the new chords.",
@@ -486,6 +504,12 @@ export default defineLesson({
             expect: "pass",
           },
           {
+            name: "the chords darkened, the bright vibes line left unchanged: passes, the vibes suggestion unmet",
+            response: { code: makeAnswer(MINOR, MAJOR_LINE) },
+            expect: "pass",
+            feedback: ["rubric.unmet"],
+          },
+          {
             name: "home on Dm6",
             response: { code: makeAnswer("<Em7b5 A7b9 Dm6 Dm6>", MINOR_LINE) },
             expect: "pass",
@@ -493,7 +517,7 @@ export default defineLesson({
           {
             name: "the plain V7 still counts as the V",
             response: {
-              code: makeAnswer("<Em7b5 A7 Dm7 Dm7>", "<[g4 ~ e4 d4] [a4 ~ e4 ~] [f4 ~ ~ e4] [d4 ~ ~ ~]>"),
+              code: makeAnswer("<Em7b5 A7 Dm7 Dm7>", "<[g5 ~ e5 d5] [a5 ~ e5 ~] [f5 ~ ~ e5] [d5 ~ ~ ~]>"),
             },
             expect: "pass",
           },
@@ -502,7 +526,7 @@ export default defineLesson({
             response: {
               code: makeAnswer(
                 "<Dm7 Gm7 Em7b5 A7b9 Dm7 Dm^7 Em7b5 A7b9>",
-                "<[a4 ~ f4 d4] [bb4 ~ g4 f4] [g4 e4 d4 bb3] [a3 ~ bb4 ~] [a4 ~ f4 e4] [c#5 ~ a4 ~] [d5 bb4 g4 e4] [bb4 ~ a4 ~]>",
+                "<[a5 ~ f5 d5] [bb5 ~ g5 f5] [g5 e5 d5 bb4] [a4 ~ bb5 ~] [a5 ~ f5 e5] [c#6 ~ a5 ~] [d6 bb5 g5 e5] [bb5 ~ a5 ~]>",
                 { bpm: 144, bass: "<[d2 a1] [g1 d2] [e2 e2] [a1 a1] [d2 a1] [d2 a1] [e2 e2] [a1 a1]>" },
               ),
             },

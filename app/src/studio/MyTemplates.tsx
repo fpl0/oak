@@ -16,6 +16,18 @@ export function MyTemplates({ onBack }: { onBack(): void }) {
     <div className="flex flex-col gap-3">
       {templates.isPending ? (
         <p className="text-sm text-text-2">Loading your templates…</p>
+      ) : templates.isError ? (
+        <div className="flex flex-col items-start gap-2" role="alert" data-testid="my-templates-error">
+          <p className="text-sm text-text-2">Couldn't load your templates. {errorWords(templates.error)}</p>
+          <Button
+            size="sm"
+            variant="secondary"
+            loading={templates.isFetching}
+            onClick={() => void templates.refetch()}
+          >
+            Retry
+          </Button>
+        </div>
       ) : items.length === 0 ? (
         <p className="text-sm text-text-2">{TEMPLATE_COPY.none}</p>
       ) : (

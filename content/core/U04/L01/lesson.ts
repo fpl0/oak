@@ -40,7 +40,7 @@ const LABELS = { rollLabels: "degree+solfege", staffLabels: "degree+solfege" } a
 
 export default defineLesson({
   id: "U04.L01",
-  version: 4,
+  version: 12,
   title: "Steps Apart",
   objective:
     "I can count the distance between two degrees of a key, and write a second voice a 3rd above a line.",
@@ -66,7 +66,7 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Listen for what `vox` does each time `mel` rises or falls. Then mute `vox` for one loop to hear `mel` alone, and bring `vox` back.",
+          "Listen for what `vox` does each time `mel` rises or falls. Then mute `vox` for one loop to hear `mel` over the Band, and bring `vox` back.",
         skills: [{ skill: "I01", w: 1 }],
         hints: null,
         tests: [],
@@ -117,7 +117,7 @@ export default defineLesson({
         },
         hints: ladder(
           "For the first question, find the bar whose higher note is labelled 5. Read the labels, not the `n` numbers.",
-          "`n` counts from 0, so each label is one more than its `n`. For the count, start at the lower note as 1 and walk up.",
+          "Start counting with the lower note as 1. Sing each scale note up to and including the higher one.",
           "From 3 up to 4 is a 2nd: two notes, both counted. Go on to 5, then to 6.",
         ),
         code: { starter: deg("<[0 ~ 2 ~] [0 ~ 4 ~] [0 ~ 7 ~]>") },
@@ -166,20 +166,17 @@ export default defineLesson({
       exercise: {
         kind: "code-modify",
         id: "a-third-above",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
           "`vox` plays the same notes as `mel`. Move every note of `vox` up a 3rd: two degrees higher, so each `n` number in `vox` goes up by 2. Leave `mel` as it is. Done when every `vox` note sits a 3rd above the `mel` note it plays with.",
-        skills: [
-          { skill: "I01", w: 0.8 },
-          { skill: "E06", w: 0.2 },
-        ],
+        skills: [{ skill: "I01", w: 1 }],
         code: {
           starter: `${TEMPO}${line("mel", RIFF)}\nvox: n("⟪${RIFF}⟫").scale("C4:major").s("piano").gain(.7)`,
         },
         reference: { solutions: [duo(THIRD)], bars: 2 },
         // Note against note, in both lines: the upper voice must be exactly a 3rd above at every onset.
-        matcher: { m: "events", pitch: "absolute", rhythm: "onsets", durations: false },
+        matcher: { m: "events", pitch: "absolute", rhythm: "onsets", durations: false, soundingVoices: true },
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         feedbackText: {
           "melody.wrong-degree":
@@ -231,6 +228,7 @@ export default defineLesson({
     {
       id: "S5",
       kind: "ear",
+      earTrials: 6,
       title: "From home",
       minutes: 1.5,
       graded: true,
@@ -238,10 +236,10 @@ export default defineLesson({
       exercise: {
         kind: "identify",
         id: "from-home",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
-          "Chords set home, then you hear home and one note above it. Enter both degrees: 1, then the degree of the higher note. That second degree names the distance, so 5 means a 5th.",
+          "Chords set the key. Then hear home and a higher note. Enter both degrees, starting with 1. For a 5th, enter 1 then 5. For an octave, enter 1 twice because both notes are do.",
         skills: [{ skill: "E06", w: 1 }],
         hints: [
           { text: "Hum the second note, then sing down to home on syllables. How many notes did you sing?" },
@@ -273,12 +271,11 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "riff-in-two-voices",
-        version: 1,
+        version: 3,
         role: "practice",
-        // The catalog's text for a `uses` rule names the tool ID; the label says it in words.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{label} · {detail}" },
         prompt:
-          "Add a `vox` line under `mel`, the start of the tune Oak plays in the second and fourth parts of your song, moving with it note for note. Try a 3rd above (each `n` plus 2), then a 6th above (each `n` plus 5), and keep the one you like. Done when your code has two lines that play notes.",
+          "Add a `vox` line under `mel`. For one bar, make the two lines move together, note for note. Try a 3rd above (each `n` plus 2), then a 6th above (plus 5). You can also put the second voice below. Listen to both and keep the distance you like. What will the second voice do in the next bar?",
         skills: [{ skill: "I01", w: 1 }],
         code: { starter: deg(MAKE_RIFF) },
         bars: [1, 4],
@@ -286,18 +283,25 @@ export default defineLesson({
         rubric: [
           {
             id: "two-voices",
-            label: "Two labelled lines that play notes, such as `mel` and `vox`",
+            label: "Two moving lines stay a 3rd or a 6th apart for at least one bar",
             required: true,
             skills: ["I01"],
-            rule: "tracks",
-            roles: ["melody"],
-            min: 2,
+            rule: "custom",
+            fn: "transposed-copy",
+            // Count scale steps in either direction. A third spans two steps, a sixth five.
+            params: {
+              track: "*",
+              together: true,
+              steps: "diatonic",
+              semis: [-5, -2, 2, 5],
+              movingPair: true,
+            },
           },
           {
             id: "in-key",
             label: "Every note of `vox` is a degree of C major, none raised or lowered",
             required: false,
-            skills: ["I01"],
+            skills: [],
             rule: "degree-set",
             track: "vox",
             subsetOf: ["1", "2", "3", "4", "5", "6", "7"],
@@ -336,6 +340,42 @@ export default defineLesson({
               code: `${TEMPO}hats: s("hh*8").gain(.35)\n${line("mel", "<[0 2 4 2] [3 2 1@2]>")}\n${line("vox", "<[2 4 6 4] [5 4 3@2]>", "C3:major", ".gain(.6)")}`,
             },
             expect: "pass",
+          },
+          {
+            name: "the second voice plays note names on piano",
+            response: {
+              code: `${deg(MAKE_RIFF)}\nvox: note("<[e4 g4 b4 g4] [a4 g4 f4 ~]>").s("piano")`,
+            },
+            expect: "pass",
+          },
+          {
+            name: "a sixth above in one bar and a different answer in the next",
+            response: { code: `${deg(MAKE_RIFF)}\n${line("vox", "<[5 7 9 7] [7@2 ~ 5]>")}` },
+            expect: "pass",
+          },
+          {
+            name: "the two lines in unison",
+            response: { code: `${deg(MAKE_RIFF)}\n${line("vox", MAKE_RIFF)}` },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "a single note under the whole riff",
+            response: { code: `${deg(MAKE_RIFF)}\nvox: note("d4")` },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "a third on the opening note only",
+            response: { code: `${deg("0")}\n${line("vox", "2")}` },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "a kick labelled vox still plays drums",
+            response: { code: `${deg(MAKE_RIFF)}\nvox: s("bd*2")` },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
           },
           {
             name: "a second line, but drums",

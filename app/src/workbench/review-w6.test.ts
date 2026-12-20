@@ -1,6 +1,6 @@
 // Wave 6 review (review:surfaces): regressions for what the adversarial pass over the Workbench found.
 // - The key ribbon named a step down "+10: down a step" and B♭ after D "+8 … 8 half steps up": `keyDistance` counts
-//   0–11 half steps up, the ribbon now writes the shorter way, signed, as Transcribe does ("−2", "−4 … down").
+//   0–11 half steps up. Use the sounding register where available, then the shortest distance.
 // - A piece that changes key five times: every span on the ribbon, each chord read in its own key, every head on
 //   the staff the pitch the code plays, each bar under its own signature.
 // - The guide-tone line over the roll wrote the code's "F#" and "E#" where every other text writes F♯ and E♯.
@@ -8,10 +8,11 @@
 //   two texts ("♭3~♭3", "me~me"): a unison is labelled once.
 // - Seven sharps with a secondary dominant: V7/V, its guide tones F𝄪 and C♯, the melody's ♯4 labelled "♯4 fi".
 import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { evaluateForGrading, initRealm } from "@oak/grader";
+import { evaluateForGrading, initRealm, normalize } from "@oak/grader";
 import { readBack } from "../../../packages/notation/corpus/harness.ts";
 import { annotationText } from "./annotate.ts";
 import { guideLineShort, guideLineText, keyChangeText, keyRibbonOf, signedSemitones } from "./colour.ts";
+import { workbenchHarmony } from "./harmony.ts";
 import { pieceBarsOf } from "./lines.ts";
 import { buildModel, staffPage, staffPageCount, type WorkbenchModel } from "./model.ts";
 
@@ -36,10 +37,47 @@ mel: n("<[0 2 4 6] [1 3# 5 0] [4 6 1 3] [0 ~ ~ ~]>").scale("C#4:major").s("piano
 ch: chord("<C#^7 D#7 G#7 C#^7>").voicing().s("piano")`;
 
 describe("the key ribbon's change marks", () => {
+  test("the same two keys can move either way in the register Strudel plays", async () => {
+    for (const [to, distance, text] of [
+      ["G3", -5, "5 half steps lower"],
+      ["G4", 7, "7 half steps higher"],
+      ["F4", 5, "5 half steps higher"],
+      ["F3", -7, "7 half steps lower"],
+    ] as const) {
+      const piece = await model(`mel: n("0 2").scale("<C4:major ${to}:major>").s("piano")`, 2);
+      const first = piece.events.find((e) => e.bar === 1)?.midi;
+      const next = piece.events.find((e) => e.bar === 2)?.midi;
+      if (first == null || next == null) throw new Error("Missing sounded root");
+      expect(next - first).toBe(distance);
+      const change = piece.colour?.keys[1]?.change;
+      expect(change).toMatchObject({ semitones: distance, text });
+      expect(change?.words).toContain(text);
+      expect(change?.words).toContain("circle of fifths");
+    }
+  });
+
+  test("a change of octave within the first key uses its final register before the new key", async () => {
+    const piece = await model('mel: n("<2 2 4>").scale("<C4:major C3:major G3:major>").s("piano")', 3);
+    const keys = piece.colour?.keys ?? [];
+    expect(keys.map((k) => k.text)).toEqual(["C major", "G major"]);
+    expect(keys[1]?.change?.text).toBe("7 half steps higher");
+  });
+
+  test("a scale with no written octave sounds in Strudel's default register", async () => {
+    const piece = await model('mel: n("0").scale("<C:major G:major>").s("piano")', 2);
+    expect(piece.events.map((e) => e.midi)).toEqual([48, 55]);
+    expect(piece.colour?.keys[1]?.change?.text).toBe("7 half steps higher");
+  });
+
+  test("one descending half step has a singular label", async () => {
+    const piece = await model('mel: n("0").scale("<C4:major B3:major>").s("piano")', 2);
+    expect(piece.colour?.keys[1]?.change?.words).toContain("1 half step down");
+  });
+
   test("signed the shorter way: a step down is −2, a tritone +6", () => {
     expect([0, 1, 2, 5, 6, 7, 8, 10, 11].map(signedSemitones)).toEqual([0, 1, 2, 5, 6, -5, -4, -2, -1]);
     expect(keyChangeText({ semitones: 10, relation: "down-step" })).toBe("−2: down a step");
-    expect(keyChangeText({ semitones: 7, relation: "dominant" })).toBe("−5: to the key a fifth up");
+    expect(keyChangeText({ semitones: 7, relation: "dominant" })).toBe("−5");
     expect(keyChangeText({ semitones: 8, relation: "other" })).toBe("−4");
   });
 
@@ -59,16 +97,14 @@ describe("the key ribbon's change marks", () => {
       "+2: up a step",
       "−4",
       "+6",
-      "+4",
-      "−2: down a step",
+      "8 half steps lower",
+      "10 half steps higher",
     ]);
-    expect(keys[2]?.change?.words).toBe("D major to B♭ major, 4 half steps down; 3 notes in common");
-    expect(keys[3]?.change?.words).toBe("B♭ major to E major, 6 half steps up; 2 notes in common");
-    for (const k of keys.slice(1)) {
-      const s = k.change?.semitones ?? 0;
-      expect(Math.abs(s)).toBeLessThanOrEqual(6);
-      if (/down/.test(k.change?.words ?? "")) expect(s).toBeLessThan(0);
-    }
+    expect(keys[2]?.change?.words).toBe("D major to B♭ major, 4 half steps down. 3 notes in common.");
+    expect(keys[3]?.change?.words).toBe("B♭ major to E major, 6 half steps up. 2 notes in common.");
+    expect(keys.slice(1).map((k) => k.change?.semitones)).toEqual([2, -4, 6, -8, 10]);
+    expect(keys.at(-1)?.change?.words).toContain("10 half steps higher");
+    expect(keys.at(-1)?.change?.words).not.toContain("down");
     // The guide-tone line over the roll writes F♯ and E♯ as the rest of the screen does, never "F#".
     const lines = m.colour?.guide.lines ?? [];
     expect(lines.length).toBeGreaterThan(0);
@@ -160,5 +196,31 @@ mel: note("<c5 c5>").s("piano")`;
       solfege: "me",
       noteName: "C5",
     });
+  });
+});
+
+describe("pivot chords across key changes", () => {
+  test("does not merge the same chord across a modulation when its numeral and function change", async () => {
+    const code = `chords: stack(chord("<C Am ~ ~>").voicing(), note("<~ ~ [a3,c4,e4] [d3,fs3,a3,c4]>")).s("piano")`;
+    const r = await evaluateForGrading(code, { mode: "lesson", bars: 4, lint: null });
+    if (!r.ok) throw new Error(r.error.message);
+    const n = normalize(r, { meter: "4/4" });
+    const h = workbenchHarmony(n, {
+      meter: "4/4",
+      key: { tonic: "C", mode: "major" },
+      bars: 4,
+      keyPlan: [
+        { from: 0, to: 2, key: { tonic: "C", mode: "major" } },
+        { from: 2, to: 4, key: { tonic: "G", mode: "major" } },
+      ],
+    });
+    expect(
+      h?.regions.map((rg) => ({ from: rg.from, to: rg.to, symbol: rg.symbol, rn: rg.rn, fn: rg.fn })),
+    ).toEqual([
+      { from: 0, to: 1, symbol: "C/E", rn: "I6", fn: "T" },
+      { from: 1, to: 2, symbol: "Am", rn: "vi", fn: "T" },
+      { from: 2, to: 3, symbol: "Am", rn: "ii", fn: "PD" },
+      { from: 3, to: 4, symbol: "D7", rn: "V7", fn: "D" },
+    ]);
   });
 });

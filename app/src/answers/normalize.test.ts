@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { normalizeText } from "@oak/theory";
 import {
+  chordTyped,
   degreeDisplay,
   degreeSpoken,
   displayRn,
+  expectedText,
   formatNumber,
   keyName,
   keySpoken,
@@ -17,6 +19,14 @@ import {
 } from "./normalize.ts";
 
 describe("readsAs: a list of notes", () => {
+  test("format guidance doesn't supply a possible pitch, even after an unknown entry", () => {
+    expect(expectedText("note")).not.toMatch(/[A-G][#♯b♭]/);
+    expect(readsAs("note", "H")).toMatchObject({ state: "unknown", hint: expect.stringContaining("Use #") });
+    expect(readsAs("rn", "I xyz")).toMatchObject({
+      state: "unknown",
+      hint: expect.stringContaining("Roman numerals"),
+    });
+  });
   test("a spelled scale reads note by note, with real accidentals", () => {
     const r = readsAs("note", "D E F# G A B C#");
     expect(r.state).toBe("ok");
@@ -48,6 +58,10 @@ describe("readsAs: forgiving input, canonical display", () => {
   test("chord symbols print as lead sheets", () => {
     expect(ok("chord", "cmaj7")).toMatchObject({ canonical: "C^7", display: "Cmaj7" });
     expect(ok("chord", "CΔ7")).toMatchObject({ canonical: "C^7" });
+    expect(chordTyped("C∆")).toBe("C^7");
+    expect(chordTyped("C∆7")).toBe("C^7");
+    expect(ok("chord", "C∆")).toMatchObject({ canonical: "C^7", display: "Cmaj7" });
+    expect(ok("chord", "Eb∆7")).toMatchObject({ canonical: "Eb^7", display: "E♭maj7" });
     expect(ok("chord", "Am7/G")).toMatchObject({ display: "Am7/G", spoken: "A minor 7 over G" });
     expect(ok("chord", "Bbmaj7")).toMatchObject({ display: "B♭maj7", spoken: "B flat major 7" });
     expect(ok("chord", "F#m7b5")).toMatchObject({ display: "F♯m7♭5", spoken: "F sharp minor 7 flat 5" });

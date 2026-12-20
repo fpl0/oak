@@ -4,6 +4,7 @@
 import type {
   CadenceType,
   Diagnostic,
+  DrumRole,
   KeySpec,
   Loc,
   NEvent,
@@ -11,11 +12,13 @@ import type {
   RubricRule,
   SectionRef,
 } from "@oak/content-kit";
-import { R, rat } from "@oak/content-kit";
-import type { ChordId } from "@oak/theory";
+import { labelledLines, R, rat } from "@oak/content-kit";
+import type { ChordId, RomanNumeral } from "@oak/theory";
 import {
   arrivesOn,
+  chordPcs,
   degreeOf,
+  degreeSemitones,
   isMinorish,
   METERS,
   noteToMidi,
@@ -29,6 +32,7 @@ import {
   toLeadSheet,
   triadCore,
 } from "@oak/theory";
+import { melodyGap, sharedChordPattern } from "../analyze/capstone-parts.ts";
 import type { ChordSlot } from "../analyze/chords.ts";
 import {
   brokenChordSlots,
@@ -45,14 +49,17 @@ import {
   romanShown,
   romanText,
   schemaRomans,
+  seventhFamily,
   slotAt,
   slotPcs,
   unclustered,
   voiceLeadingOfSlots,
+  withBrokenBars,
 } from "../analyze/chords.ts";
 import { locAt, mean, mod12, onsets, pitched, ratKey, sounding } from "../analyze/events.ts";
 import { energyCurve, formMatches, spanStats } from "../analyze/form.ts";
 import { grooveLock } from "../analyze/groove.ts";
+import { instrumentMidi, soundingNotes } from "../analyze/instrument-pitch.ts";
 import { keyEstimate, keyFromContext, keyOf } from "../analyze/key.ts";
 import { keysByBar } from "../analyze/key-plan.ts";
 import {
@@ -85,7 +92,7 @@ import { runMatcher } from "../match/index.ts";
 import type { Normalized } from "../types.ts";
 import type { RubricContext } from "./context.ts";
 import type { CorrectionDeps, CorrectionRule } from "./corrections-rules.ts";
-import { correctionRules, placeText, withAlsoUses } from "./corrections-rules.ts";
+import { correctionRules, isDrumSound, placeText, withAlsoUses } from "./corrections-rules.ts";
 import {
   chordInversionsRule,
   chordQualitiesRule,
@@ -94,9 +101,12 @@ import {
   pickupRule,
   voiceLeadingGateRule,
 } from "./harmony-rules.ts";
+import { keyChangeParts } from "./key-change-parts.ts";
+import { loopBriefRules } from "./loop-briefs.ts";
 import { oak2FormRules } from "./oak2-form.ts";
 import { oak2PitchRules } from "./oak2-pitch.ts";
 import { oak2RhythmRules } from "./oak2-rhythm.ts";
+import { rhythmForm } from "./section-phrase.ts";
 import {
   bassLineRule,
   bluesFormRule as bluesFormWave5,
@@ -112,6 +122,7 @@ import {
   formWave6,
   guideTonesWave6,
   liftedChordName,
+  modalVamp,
   modeRule as modeWave6,
   modulationRule,
   notBuiltYet,
@@ -136,6 +147,8 @@ import {
 
 export interface RuleEval {
   ok: boolean;
+  /** Names of alternatives the rule actually detected. */
+  matches?: string[];
   value?: number;
   target?: number;
   /** Partial credit when it is not `min(1, value / target)` (rules with an upper bound). */
@@ -176,7 +189,11 @@ export function pieceKey(n: Normalized, ctx: RubricContext): KeySpec | null {
  * `chord-tones-strong` with `melody: "bass"`), so it never takes part in naming the chord it is checked
  * against.
  */
-export function pieceSlots(n: Normalized, track?: string, opts: { exclude?: string } = {}): ChordSlot[] {
+export function pieceSlots(
+  n: Normalized,
+  track?: string,
+  opts: { exclude?: string; brokenBars?: boolean | undefined } = {},
+): ChordSlot[] {
   const out = opts.exclude ? new Set(selectTrack(n, opts.exclude).map((e) => e.id)) : null;
   const keep = (es: readonly NEvent[]): NEvent[] => (out ? es.filter((e) => !out.has(e.id)) : [...es]);
   // A symbol counts only where it is heard as a chord (`heardSymbols`): `chord(changes).rootNotes(2)` under a
@@ -203,6 +220,7 @@ export function pieceSlots(n: Normalized, track?: string, opts: { exclude?: stri
         : plainOf(keep(tracksOfRole(n, "chords").flatMap((t) => n.byTrack[t] ?? [])));
   const bass = pitched(keep(n.all));
   const slots = chordSlots(chords.length > 0 ? chords : all, { bass }).map(unclustered);
+  if (opts.brokenBars && chords.length > 0) return withBrokenBars(slots, chords, bass);
   // A chord track played as a broken chord (`.arp()`) sounds one note at a time: read it bar by bar.
   if (symbolic.length === 0 && chords.length > 0 && slots.every((sl) => !sl.chord) && isBroken(chords))
     return brokenChordSlots(chords, { bass });
@@ -215,16 +233,39 @@ function isBroken(events: readonly NEvent[]): boolean {
 }
 const coreEq = (a: ChordId | null, b: ChordId | null): boolean =>
   !!a && !!b && triadCore(a).rootPc === triadCore(b).rootPc && triadCore(a).quality === triadCore(b).quality;
-/** A chord's seventh, as a family (a 9th or 13th keeps its seventh's family); null for a triad or a sixth. */
-function seventhFamily(c: ChordId): "dom" | "maj7" | "m7" | "m7b5" | "dim7" | "mMaj7" | null {
-  const q = c.quality;
-  if (q === "m7b5") return "m7b5";
-  if (q === "dim7") return "dim7";
-  if (q === "mMaj7") return "mMaj7";
-  if (/^maj(7|9|13)/.test(q)) return "maj7";
-  if (/^m(7|9|11|13)/.test(q)) return "m7";
-  if (/^(7|9|11|13)/.test(q)) return "dom";
-  return null;
+
+export { seventhFamily };
+/** True when a dominant 7th chord is played on a plain major tonic in a non-blues key (D7 does not rest as I). */
+export function isDominantOnMajorTonic(
+  heard: ChordId,
+  parsed: RomanNumeral,
+  want: ChordId,
+  key: KeySpec,
+): boolean {
+  return (
+    parsed.degree === 1 &&
+    !parsed.of &&
+    want.quality === "maj" &&
+    key.mode !== "blues" &&
+    seventhFamily(heard) === "dom"
+  );
+}
+/**
+ * Shared chord fit for `contains-rn` (`rules.ts`, `wave6-rules.ts`): matches triad core, enforces the requested
+ * seventh family whenever `want` specifies one (so plain `G` or `Gmaj7` fails `V7`), and rejects dominant 7th
+ * chords (`D7`/`D9`/`D7alt`) when asking for a plain major tonic `I` outside the blues.
+ */
+export function rnChordFits(
+  heard: ChordId | null,
+  parsed: RomanNumeral,
+  want: ChordId,
+  key: KeySpec,
+): boolean {
+  if (!heard || !coreEq(heard, want)) return false;
+  const wantFam = seventhFamily(want);
+  if (wantFam !== null && seventhFamily(heard) !== wantFam) return false;
+  if (isDominantOnMajorTonic(heard, parsed, want, key)) return false;
+  return true;
 }
 /**
  * W7 gate (review:teaching-jazz): where the numeral asks for a seventh (III7, ii7, I∆7) the heard chord's seventh
@@ -239,6 +280,53 @@ const keyName = (k: KeySpec): string => `${k.tonic} ${k.mode}`;
 
 // --- rules --------------------------------------------------------------------------------------
 
+// A planned return can have the right length but be silent under a mask. Sweep the
+// played notes once, retaining a held note across a boundary. A different part can
+// answer in the second half. Leave intros, outros and breaks to the arranger.
+function checkSectionSound(
+  sound: RuleOf<"bars">["sectionSound"],
+  n: Normalized,
+  ctx: RubricContext,
+  length: RuleEval,
+): RuleEval {
+  if (!sound || !length.ok) return length;
+  const form = sectionsFromAst(ctx.code);
+  if (!form || "inconsistent" in form) return length; // Form and lift rules locate these errors.
+  let next = 0;
+  let until = rat(0);
+  for (const { label, startBar, bars } of form.sections) {
+    if (!["verse", "chorus", "bridge"].includes(label)) continue;
+    const end = startBar + bars;
+    const halves = bars >= 4 ? [rat(startBar * 2 + bars, 2), rat(end)] : [rat(end)];
+    let from = rat(startBar);
+    for (const to of halves) {
+      // The clock still covers the full plan. Beyond the evaluation window
+      // the host already reports eval.truncated. Never call unheard music silent.
+      if (ctx.bars !== undefined && R.lt(rat(ctx.bars), to)) return length;
+      for (let e = n.all[next]; e && R.lt(e.onset, to); e = n.all[++next]) {
+        if (e.gain <= 0 || (sound === "pitched" && (e.midi === null || isDrumSound(e)))) continue;
+        const dur = e.clipDur ?? e.dur;
+        if (dur[0] > 0) until = R.max(until, R.add(e.onset, dur));
+      }
+      if (R.lte(until, from)) {
+        const first = R.floor(from) + 1;
+        const last = Math.ceil(to[0] / to[1]);
+        const span = first === last ? `bar ${first}` : `bars ${first}–${last}`;
+        const part = sound === "pitched" ? "a pitched note" : "a sound";
+        return {
+          ...length,
+          ok: false,
+          credit: 0,
+          detail: `Play or hold ${part} in the ${label}, ${span}. One part can carry the phrase alone.`,
+          where: locAt(from, ctx),
+        };
+      }
+      from = to;
+    }
+  }
+  return length;
+}
+
 const bars: Impl<"bars"> = (r, n, ctx) => {
   const v = pieceBars(n, ctx);
   const ok = (r.min === undefined || v >= r.min) && (r.max === undefined || v <= r.max);
@@ -250,32 +338,93 @@ const bars: Impl<"bars"> = (r, n, ctx) => {
       : r.min !== undefined
         ? `at least ${r.min}`
         : `at most ${r.max}`;
-  return {
+  return checkSectionSound(r.sectionSound, n, ctx, {
     ok,
     value: v,
     ...(r.min !== undefined ? { target: r.min } : {}),
     ...(r.max !== undefined && v > r.max ? { credit: r.max / v } : {}),
     detail: `${v} bar${v === 1 ? "" : "s"}; the brief asks for ${range}`,
-  };
+  });
 };
 const durationSecRule: Impl<"duration-sec"> = (r, n, ctx) => {
   const sec = n.cps > 0 ? pieceBars(n, ctx) / n.cps : 0;
-  return {
-    ok: sec >= r.min - 1e-9,
-    value: Math.round(sec * 10) / 10,
+  const ok = sec >= r.min - 1e-9;
+  const rounded = Math.round(sec * 10) / 10;
+  // A near miss must not turn into full credit or read as the requested time after rounding.
+  const close = !ok && rounded >= r.min;
+  return checkSectionSound(r.sectionSound, n, ctx, {
+    ok,
+    value: close ? sec : rounded,
     target: r.min,
-    detail: `${fmt(sec, 1)} s long; at least ${r.min} s`,
-  };
+    detail: close
+      ? `Just under ${r.min} s long. Add a bar or slow the tempo.`
+      : `${fmt(sec, 1)} s long; at least ${r.min} s`,
+  });
 };
 const tempoBpm: Impl<"tempo-bpm"> = (r, n) => {
   const v = Math.round(n.bpm * 100) / 100;
   const ok = (r.min === undefined || v >= r.min - 1e-6) && (r.max === undefined || v <= r.max + 1e-6);
   return { ok, value: v, detail: `${fmt(v)} BPM; the brief asks for ${r.min ?? "any"}–${r.max ?? "any"}` };
 };
-const tracks: Impl<"tracks"> = (r, n) => {
+// A learner can name the lines freely. Identify the drums by what actually
+// sounds, including banked samples. The normalizer already removes silent hits.
+function separateDrumLines(n: Normalized, code: string, min: number, selected?: DrumRole): RuleEval {
+  const named = new Set(
+    labelledLines(code)
+      .filter((line) => !line.muted && !line.label.startsWith("$"))
+      .map((line) => line.label),
+  );
+  const drums = new Set<DrumRole>();
+  const group = (drum: DrumRole) => (drum === "hatOpen" ? "hatClosed" : drum);
+  for (const [track, events] of Object.entries(n.byTrack)) {
+    if (track.startsWith("band.")) continue;
+    const drum = events.find((e) => e.drum)?.drum;
+    if (!drum) continue;
+    if (!named.has(track))
+      return {
+        ok: false,
+        detail: "Give each drum line a name followed by a colon so you can play it on its own.",
+        where: { track },
+      };
+    const role = group(drum);
+    if (events.some((e) => !e.drum || group(e.drum) !== role))
+      return {
+        ok: false,
+        detail: `Split the sounds on \`${track}\` into separate named lines. Keep their timing with rests.`,
+        where: { track },
+      };
+    if (selected && role === group(selected) && drums.has(role))
+      return {
+        ok: false,
+        detail: "Keep all the hits for the requested drum on one named line.",
+        where: { track },
+      };
+    drums.add(role);
+  }
+  return {
+    ok: drums.size >= min,
+    value: drums.size,
+    target: min,
+    detail:
+      drums.size >= min
+        ? `${drums.size} drums on separate named lines.`
+        : `Play at least ${min} different drums on separate named lines. A silent line doesn't count.`,
+  };
+}
+
+const tracks: Impl<"tracks"> = (r, n, ctx) => {
+  if (r.separateDrums) {
+    const lines = separateDrumLines(n, ctx.code, r.min);
+    if (!lines.ok || (!r.roles?.length && !r.melody)) return lines;
+  }
   const live = Object.keys(n.byTrack).filter(
     (t) => !t.startsWith("band.") && (n.byTrack[t]?.length ?? 0) > 0,
   );
+  if (r.melody && live.length >= r.min) {
+    const gap = melodyGap(n, pieceBars(n, ctx), r.melody);
+    if (gap && (!r.roles?.includes("melody") || tracksOfRole(n, "melody").some((t) => live.includes(t))))
+      return gap;
+  }
   if (!r.roles || r.roles.length === 0)
     return {
       ok: live.length >= r.min,
@@ -284,16 +433,73 @@ const tracks: Impl<"tracks"> = (r, n) => {
       detail: `${live.length} part${live.length === 1 ? "" : "s"}; at least ${r.min}`,
     };
   const wanted = r.roles.filter((x) => x !== "all") as ("drums" | "bass" | "chords" | "melody")[];
-  const of = new Set(wanted.flatMap((role) => tracksOfRole(n, role).filter((t) => live.includes(t))));
-  const absent = wanted.filter((role) => !tracksOfRole(n, role).some((t) => live.includes(t)));
-  const ok = absent.length === 0 && of.size >= r.min;
+  // A label identifies the player. Check the notes that actually sound too:
+  // a kick on vox is no second voice, and a single F names no chord.
+  const partsByRole = wanted.map((role) => {
+    const candidates = tracksOfRole(n, role).filter((t) => live.includes(t));
+    const playing = candidates.filter((t) => {
+      const events = n.byTrack[t] ?? [];
+      // A bare sample, such as a drone, can have no MIDI value without being a drum.
+      if (role === "drums") return events.some(isDrumSound);
+      const notes = pitched(events).filter((e) => !isDrumSound(e) && instrumentMidi(e) !== null);
+      if (role !== "chords") return notes.length > 0;
+      // Include short stabs and arpeggios. rootNotes() alone may retain a
+      // symbol, so use the same test for heard symbols as the harmony rules.
+      if (heardSymbols(notes).length) return true;
+      const byHand = notes.filter((e) => e.chordSymbol === undefined);
+      if (chordSlots(byHand, { minDur: rat(0) }).some((slot) => unclustered(slot).chord)) return true;
+      return isBroken(byHand) && brokenChordSlots(byHand).length > 0;
+    });
+    return { role, candidates, playing };
+  });
+  const of = new Set(partsByRole.flatMap(({ playing }) => playing));
+  const absent = partsByRole.filter(({ playing }) => !playing.length).map(({ role }) => role);
+  // A list of different roles asks for one of each. Splitting the kit over
+  // several lines cannot substitute for a missing bass or raise role credit.
+  // One-role briefs ("two drum lines") count the individual playing lines.
+  const target = Math.max(r.min, wanted.length);
+  const value = wanted.length > 1 ? Math.min(of.size, target - absent.length) : of.size;
+  for (const { role, candidates, playing } of partsByRole) {
+    if (playing.length && (absent.length || of.size >= r.min)) continue;
+    const track = candidates.find((t) => !playing.includes(t));
+    if (!track) continue;
+    const hint =
+      role === "drums"
+        ? "Try a ride or a kick to mark the pulse."
+        : role === "bass"
+          ? "Play a bass note and listen for it under the chord."
+          : role === "chords"
+            ? "Play two or more chord notes together and listen under the tune."
+            : "Try those notes on a piano and listen for the tune.";
+    const issue =
+      role === "drums"
+        ? "It has no drum hits."
+        : role === "chords"
+          ? "No chord sounds here."
+          : "It has no pitched notes.";
+    return {
+      ok: false,
+      value,
+      target,
+      where: { track },
+      detail: `Solo \`${track}\`. ${issue} ${hint}`,
+    };
+  }
+  const first = wanted.length === 1 ? wanted[0] : undefined;
+  const label = first ? { drums: "drum", bass: "bass", chords: "chord", melody: "melody" }[first] : "";
+  const parts = `${value} ${label ? `${label} ` : ""}part${value === 1 ? "" : "s"} playing.`;
+  const missing = absent.map(
+    (role) => ({ drums: "drums", melody: "a melody", bass: "a bass line", chords: "chords" })[role],
+  );
   return {
-    ok,
-    value: of.size,
-    target: r.min,
-    detail: absent.length
-      ? `no ${absent.join(", ")} part`
-      : `${of.size} ${wanted.join(" or ")} part${of.size === 1 ? "" : "s"}; at least ${r.min}`,
+    ok: absent.length === 0 && of.size >= r.min,
+    value,
+    target,
+    detail: missing.length
+      ? `Add ${new Intl.ListFormat("en").format(missing)}.`
+      : of.size < r.min
+        ? `${parts} Use at least ${r.min}.`
+        : parts,
   };
 };
 const inKey: Impl<"in-key"> = (r, n, ctx) => {
@@ -344,36 +550,52 @@ const endsOnDegree: Impl<"ends-on-degree"> = (r, n, ctx) => {
   const plan = ruleKeys(n, ctx);
   const changes = plan.some((k) => k.tonic !== plan[0]?.tonic || k.mode !== plan[0]?.mode);
   const key = changes ? (plan[Math.max(0, Math.min(plan.length - 1, R.floor(last.onset)))] ?? heard) : heard;
-  const d = degreeOf(last.midi, key).degree;
-  const degreeOk = r.degrees.includes(d);
+  const info = degreeOf(last.midi, key);
+  const d = info.degree;
+  const matchedDeg = r.degrees.find((want) => mod12(degreeSemitones(want)) === info.semitones);
+  const degreeOk = matchedDeg !== undefined;
   const where = locAt(last.onset, ctx, {
     track: last.event.track,
     noteIds: [last.id],
     ...(last.event.locs.length ? { code: last.event.locs } : {}),
   });
   // Wave 5 (`over`, C4 "ends on 1 over i"): the chord under that last note is the numeral the rule names.
-  const over = r.over ? endsOverRule(r.over, last.onset, n, ctx, r.track, pieceSlots) : null;
+  const over = r.over
+    ? endsOverRule(r.over, last.onset, n, ctx, r.track, (piece, track, opts) =>
+        pieceSlots(piece, track, { ...opts, brokenBars: ctx.brokenBars }),
+      )
+    : null;
   const ok = degreeOk && (over?.ok ?? true);
   const shown = (x: string) => x.replace(/^b/, "♭").replace(/^#/, "♯");
+  const landed = shown(matchedDeg ?? d);
   return {
     ok,
     detail: !degreeOk
       ? `it ends on ${shown(d)}; the brief asks for ${r.degrees.map(shown).join(" or ")}${r.over ? ` over ${r.over}` : ""}`
       : over && !over.ok
-        ? `it ends on ${shown(d)}, but ${over.detail}`
-        : `it ends on ${shown(d)}${over ? ` ${over.detail}` : ""}`,
+        ? `it ends on ${landed}, but ${over.detail}`
+        : `it ends on ${landed}${over ? ` ${over.detail}` : ""}`,
     where,
     ...(ok
       ? {}
       : degreeOk
         ? { extra: [diag("harmony.ends-over", { detail: (over as { detail: string }).detail }, where, "rn")] }
-        : { extra: [diag("melody.ends-on", { got: d, expected: r.degrees.join(" or ") }, where, "pitch")] }),
+        : {
+            extra: [
+              diag(
+                "melody.ends-on",
+                { got: shown(d), expected: r.degrees.map(shown).join(" or ") },
+                where,
+                "pitch",
+              ),
+            ],
+          }),
   };
 };
 const cadence: Impl<"cadence"> = (r, n, ctx) => {
   const key = pieceKey(n, ctx);
   if (!key) return { ok: false, detail: "no harmony found" };
-  const slots = pieceSlots(n);
+  const slots = pieceSlots(n, undefined, { brokenBars: ctx.brokenBars });
   const mel = melodyLine(selectTrack(n, "@melody").length ? selectTrack(n, "@melody") : []);
   const total = pieceBars(n, ctx);
   const ends =
@@ -388,7 +610,25 @@ const cadence: Impl<"cadence"> = (r, n, ctx) => {
   const wantBefore = r.before ? chordsOfRomans(r.before, key).filter((c): c is ChordId => !!c) : null;
   const beforeOk = (b: number): boolean =>
     !wantBefore || wantBefore.some((w) => coreEq(cadenceChords(slots, b).prev?.chord ?? null, w));
-  const bad = ends.filter((b, i) => !r.types.includes(found[i] as CadenceType) || !beforeOk(b));
+  const requested = r.before
+    ? r.before.map((x) => `${x.replace(/^b/, "♭")} → ${/minor/.test(key.mode) ? "i" : "I"}`).join(" or ")
+    : [...new Set(r.types.map((t) => cadenceAsk(t, key)))].join(" or ");
+  // A held dominant across bars 6 and 7 is fine. A tonic that arrived in
+  // bar 7 and simply rings through bar 8 is early for a bar-8 landing.
+  const arrives = (b: number) => {
+    if (!r.arriveInBar) return true;
+    const { last, prev } = cadenceChords(slots, b);
+    return !!(
+      last &&
+      prev &&
+      R.lte(rat(b - 1), last.span[0]) &&
+      R.lt(prev.span[0], rat(b - 1)) &&
+      R.lt(rat(b - 2), prev.span[1])
+    );
+  };
+  const bad = ends.filter(
+    (b, i) => !r.types.includes(found[i] as CadenceType) || !beforeOk(b) || !arrives(b),
+  );
   const okCount = ends.length - bad.length;
   // A cadence that lands before the bar it is asked for, with that bar left without harmony (C2 "bars 7–8 land
   // on I": V → I in bars 6–7, then an empty bar 8).
@@ -398,6 +638,21 @@ const cadence: Impl<"cadence"> = (r, n, ctx) => {
     firstBad !== undefined && lastBefore && R.lte(lastBefore.span[1], rat(firstBad - 1))
       ? Math.ceil(R.toNum(lastBefore.span[1]))
       : null;
+  if (
+    firstBad !== undefined &&
+    firstBad > 1 &&
+    !arrives(firstBad) &&
+    r.types.includes(found[ends.indexOf(firstBad)] as CadenceType) &&
+    beforeOk(firstBad)
+  ) {
+    return {
+      ok: false,
+      value: okCount,
+      target: ends.length,
+      where: { bar: firstBad - 1 },
+      detail: `Listen across bars ${firstBad - 1} and ${firstBad}. Play the lead-in chord in bar ${firstBad - 1} and save the last chord for bar ${firstBad}`,
+    };
+  }
   // Corrections gate (AS-13): the home chord over its 5th (I6/4) does not arrive; say so in the chord's own terms.
   const lastBad = firstBad !== undefined ? cadenceChords(slots, firstBad).last?.chord : undefined;
   const sixFour =
@@ -416,10 +671,10 @@ const cadence: Impl<"cadence"> = (r, n, ctx) => {
         : sixFour
           ? `bar ${firstBad} ends on the home chord with its 5th, ${noteName(60 + lastBad.bassPc, key).replace(/-?\d+$/, "")}, in the bass: over its 5th the chord still leans on and the cadence has not arrived. Put its root, ${noteName(60 + lastBad.rootPc, key).replace(/-?\d+$/, "")}, in the bass`
           : early !== null
-            ? `bar ${firstBad} has no chord, so no cadence lands there: the harmony stops after bar ${early}; the brief asks for ${r.before ? `${r.before.join(" or ")} → ${/minor/.test(key.mode) ? "i" : "I"}` : [...new Set(r.types.map((t) => cadenceAsk(t, key)))].join(" or ")} arriving in bar ${firstBad}`
+            ? `bar ${firstBad} has no chord, so no cadence lands there: the harmony stops after bar ${early}; the brief asks for ${requested} arriving in bar ${firstBad}`
             : r.types.includes(found[ends.indexOf(bad[0] as number)] as CadenceType) && r.before
-              ? `bar ${bad[0]} ends ${endingWords(slots, key, bad[0] as number)}; the brief asks for ${r.before.map((x) => x.replace(/^b/, "♭")).join(" or ")} → ${/minor/.test(key.mode) ? "i" : "I"}`
-              : `bar ${bad[0]} ends ${endingWords(slots, key, bad[0] as number)}: ${CADENCE_WORDS[found[ends.indexOf(bad[0] as number)] as CadenceType]}; the brief asks for ${r.before ? `${r.before.join(" or ")} → ${/minor/.test(key.mode) ? "i" : "I"}` : [...new Set(r.types.map((t) => cadenceAsk(t, key)))].join(" or ")}`,
+              ? `bar ${bad[0]} ends ${endingWords(slots, key, bad[0] as number)}; the brief asks for ${requested}`
+              : `bar ${bad[0]} ends ${endingWords(slots, key, bad[0] as number)}: ${CADENCE_WORDS[found[ends.indexOf(bad[0] as number)] as CadenceType]}; the brief asks for ${requested}`,
     ...(bad.length ? { where: { bar: bad[0] as number } } : {}),
   };
 };
@@ -478,7 +733,7 @@ function endingWords(slots: readonly ChordSlot[], key: KeySpec, endBar: number):
 }
 const chordTonesStrong: Impl<"chord-tones-strong"> = (r, n, ctx) => {
   const line = melodyLine(selectTrack(n, r.melody));
-  const slots = pieceSlots(n, r.harmony, { exclude: r.melody });
+  const slots = pieceSlots(n, r.harmony, { exclude: r.melody, brokenBars: ctx.brokenBars });
   const res = chordToneRatio(line, slots, ctx.meter, r.strength);
   // Corrections pass (`cover`): every strong position under a chord needs a note of the line there; a position
   // where nothing sounds is a miss ("on beat 1 of every bar"), and a note held into it is judged like a new one.
@@ -549,7 +804,7 @@ const progression: Impl<"progression"> = (r, n, ctx) => {
   if (schema && (schema.mode === "minor") !== (key.mode === "minor") && !ctx.key) key = relativeKey(key);
   const romans = schema ? schemaRomans(schema) : { rn: r.rn ?? [], perBar: false };
   const want = chordsOfRomans(romans.rn, key);
-  const slots = pieceSlots(n, r.track);
+  const slots = pieceSlots(n, r.track, { brokenBars: ctx.brokenBars });
   const rotate = r.allowRotation ?? schema?.rotations ?? false;
   const k = key;
   const rn = (c: ChordId | null): string => (c ? romanShown(romanOf(c, k)) : "no chord");
@@ -561,12 +816,84 @@ const progression: Impl<"progression"> = (r, n, ctx) => {
     const core: ChordId = { ...root, quality: triadCore(root).quality, ext: [] };
     return `${romanShown(romanOf(core, k))} (${toLeadSheet(root)})`;
   };
+  if (r.triadsOnly) {
+    // A progression may normally be implied by broken notes, or coloured
+    // with an extension. Here the task is to form the actual triads.
+    const [from, to] = r.bars ?? [1, want.length];
+    const track = r.track ?? "@chords";
+    const notes = pitched(selectTrack(soundingNotes(n), track));
+    const attacks = onsets(notes);
+    const played = Array.from({ length: to - from + 1 }, (_, i) => {
+      const bar = from + i - (ctx.pickup ? 0 : 1);
+      const starts = attacks.filter((at) => R.floor(at) === bar);
+      if (!starts.length) starts.push(rat(bar));
+      return starts.map((at) => ({
+        at,
+        pcs: new Set(
+          notes
+            .filter((e) => R.lte(e.onset, at) && R.lt(at, R.add(e.onset, e.clipDur ?? e.dur)))
+            .map((e) => mod12(e.midi)),
+        ),
+      }));
+    });
+    let best = -1;
+    let miss: { at: Rat; degree: string } | undefined;
+    for (let rot = 0; rot < (rotate ? want.length : 1); rot++) {
+      for (const [i, bar] of played.entries()) {
+        const chord = want[(i + rot) % want.length];
+        if (!chord) return { ok: false, detail: "Check the chord names in the progression" };
+        const expected = chordPcs(chord);
+        const wrong = bar.find(({ pcs }) => pcs.size !== 3 || !expected.every((pc) => pcs.has(pc)));
+        if (wrong) {
+          if (i > best) {
+            best = i;
+            miss = { at: wrong.at, degree: degreeOf(chord.rootPc, k).degree };
+          }
+          break;
+        }
+        if (i + 1 === played.length)
+          return {
+            ok: true,
+            value: played.length,
+            target: played.length,
+            detail: "One triad per bar, in order",
+          };
+      }
+    }
+    if (!miss) return { ok: false, detail: "Choose a triad for each bar" };
+    const where = locAt(miss.at, ctx, { track });
+    return {
+      ok: false,
+      value: best,
+      target: played.length,
+      where,
+      detail: `In bar ${where.bar}, stack the triad on degree ${miss.degree} each time the chords play`,
+    };
+  }
   if (r.bars) {
     // Wave 4 (C2): only bars [from, to], one chord per bar, the loop in any rotation the rule allows. A
     // pickup bar is bar 0, so bar 1 is cycle 1 when the piece declares one.
     const [from, to] = r.bars;
     const offset = ctx.pickup ? 0 : -1;
-    const perBar = chordPerBar(slots, to + offset + 1).slice(from + offset, to + offset + 1);
+    // Swing can carry the last stab a fraction of a beat past the barline
+    // (JC3, 1/24 of a bar). If the next chord enters on beat 2, the brief
+    // tail doesn't turn the new bar into a bar of two chords. Never discard
+    // a chord struck on the downbeat or a long suspension across it.
+    const perBarSlots = slots.map((s, i): ChordSlot => {
+      const [start, end] = s.span;
+      const boundary = rat(R.floor(end));
+      const next = slots[i + 1];
+      if (
+        !next ||
+        !R.lt(start, boundary) ||
+        !R.lt(boundary, end) ||
+        R.lt(rat(1, 16), R.sub(end, boundary)) ||
+        R.floor(next.span[0]) !== R.floor(end)
+      )
+        return s;
+      return { ...s, span: [start, boundary] };
+    });
+    const perBar = chordPerBar(perBarSlots, to + offset + 1).slice(from + offset, to + offset + 1);
     const span = to - from + 1;
     const loop = want;
     let best = { matched: -1, rotation: 0 };
@@ -584,13 +911,13 @@ const progression: Impl<"progression"> = (r, n, ctx) => {
         .map((sl) => sl.chord as ChordId);
       // Comping that leaves beat 1 empty (chords on 2 and 4) names the bar by the first chord struck in it,
       // as `chordPerBar` does (build-author-capstones-jazz-b, JC3's bridge).
-      const first = slotAt(slots, rat(c))?.chord ?? cores[0] ?? null;
+      const first = slotAt(perBarSlots, rat(c))?.chord ?? cores[0] ?? null;
       return cores.some((x) => !coreEq(x, first));
     });
     if (crowded !== undefined && crowded < from + Math.min(best.matched, span)) {
       const c = crowded + offset;
       const inBar = [
-        slotAt(slots, rat(c))?.chord ?? null,
+        slotAt(perBarSlots, rat(c))?.chord ?? null,
         ...slots
           .filter((sl) => sl.chord && R.lt(rat(c), sl.span[0]) && R.lt(sl.span[0], rat(c + 1)))
           .map((sl) => sl.chord as ChordId),
@@ -630,15 +957,38 @@ const progression: Impl<"progression"> = (r, n, ctx) => {
   };
   const hasRepeat = want.some((c, i) => coreEq(c, want[(i + 1) % want.length] ?? null)) && want.length > 1;
   let m = matchProgression(got, want, rotate);
+  let expected = want;
   if (!romans.perBar && hasRepeat && m.matched < m.length) {
+    let bestFold: { matched: number; turn: (ChordId | null)[] } | undefined;
     for (let r = 0; r < (rotate ? want.length : 1); r++) {
       const turn = folded([...want.slice(r), ...want.slice(0, r)]);
       const fm = matchProgression(got, turn, false);
       // One whole turn of the folded loop is the progression: count it as every chord of the written one.
       if (fm.matched >= turn.length && turn.length > 1) {
         m = { matched: want.length, length: want.length, rotation: r };
+        bestFold = undefined;
         break;
       }
+      if (turn.length > 1 && fm.matched > (bestFold?.matched ?? -1)) {
+        bestFold = { matched: fm.matched, turn };
+      }
+    }
+    // When chordChanges() folded an internal repeat (e.g. I I7 in schema.rhythm-a, or V/ii V/ii), report the
+    // mismatch against the folded sequence so the diagnostic points to the actual wrong chord rather than the
+    // folded repeat.
+    if (
+      bestFold &&
+      m.matched < m.length &&
+      (bestFold.matched > m.matched ||
+        (bestFold.matched === m.matched &&
+          m.matched > 0 &&
+          coreEq(
+            want[(m.matched + m.rotation) % want.length] ?? null,
+            want[(m.matched + m.rotation - 1) % want.length] ?? null,
+          )))
+    ) {
+      m = { matched: bestFold.matched, length: bestFold.turn.length, rotation: 0 };
+      expected = bestFold.turn;
     }
   }
   const matched = m.matched >= m.length && m.length > 0;
@@ -664,23 +1014,26 @@ const progression: Impl<"progression"> = (r, n, ctx) => {
       where: { slot: 1 },
     };
   }
-  const ok = matched;
+  const length = r.keepLooping ? Math.max(m.length, got.length) : m.length;
+  const ok = matched && m.matched >= length;
   const gotText = got
     .slice(0, Math.max(m.length, 1))
     .map((c) => (c ? romanShown(romanOf(c, k)) : "?"))
     .join(" ");
   const miss = got[m.matched];
-  const expMiss = want[(m.matched + m.rotation) % Math.max(1, want.length)] ?? null;
+  const expMiss = expected[(m.matched + m.rotation) % Math.max(1, expected.length)] ?? null;
   const unit = romans.perBar ? "bar" : "chord";
   return {
     ok,
-    value: Math.min(m.matched, m.length),
-    target: m.length,
+    value: Math.min(m.matched, length),
+    target: length,
     detail: ok
       ? `${romans.rn.join(" ")}${m.rotation ? " (rotated)" : ""}`
-      : got.length > m.matched && miss !== undefined
-        ? `chords go ${gotText}: ${unit} ${m.matched + 1} is ${rn(miss)}, the brief wants ${rn(expMiss)} (${romans.rn.join(" ")})`
-        : `chords go ${gotText}; the brief asks for ${romans.rn.join(" ")}`,
+      : matched && r.keepLooping
+        ? `The first turn fits. At ${unit} ${m.matched + 1} you play ${named(miss ?? null)}. Keep the loop going with ${named(expMiss)}`
+        : got.length > m.matched && miss !== undefined
+          ? `chords go ${gotText}: ${unit} ${m.matched + 1} is ${rn(miss)}, the brief wants ${rn(expMiss)} (${romans.rn.join(" ")})`
+          : `chords go ${gotText}; the brief asks for ${romans.rn.join(" ")}`,
     ...(!ok && got.length > m.matched ? { where: { slot: m.matched + 1 } } : {}),
   };
 };
@@ -693,7 +1046,7 @@ function rnMatches(
   const parsed = parseRN(rn, key);
   if (!parsed || !slot.chord) return { hit: false, resolved: false };
   const want = rnToChord(parsed, key);
-  if (!coreEq(slot.chord, want)) return { hit: false, resolved: false };
+  if (!rnChordFits(slot.chord, parsed, want, key)) return { hit: false, resolved: false };
   if (parsed.of) {
     // An applied chord must sound applied: a plain I before IV is not V/IV, nor VII before III in minor
     // (V/III). `romanOf` reads the chord in context; only a chord it calls applied counts.
@@ -731,7 +1084,7 @@ const containsRn: Impl<"contains-rn"> = (r, n, ctx) => {
   if (r.kind !== undefined || r.inOrder) return containsRnWave6(r, n, ctx);
   const key = pieceKey(n, ctx);
   if (!key) return { ok: false, detail: "no harmony found" };
-  const slots = pieceSlots(n);
+  const slots = pieceSlots(n, r.track, { brokenBars: ctx.brokenBars });
   // Each chord in the key in force at its bar (contracts §6.8): a chorus lifted to D is read in D.
   const keys = slotKeys(n, ctx, slots) ?? slots.map(() => key);
   const keyAt = (i: number): KeySpec => keys[i] ?? key;
@@ -740,16 +1093,38 @@ const containsRn: Impl<"contains-rn"> = (r, n, ctx) => {
   const pass = r.min > 1 ? loopPassBars(n.all, windowBars(n, ctx)) : Number.POSITIVE_INFINITY;
   let count = 0;
   let unresolved: number | null = null;
+  let unresolvedNext: ChordSlot | undefined;
   // Wave 7 Build (carry f4, corrections gate AS-35): a chord heard for less than a beat (an E as the last 16th of a
   // G bar) is a passing sound, not the chord the brief asks for; with `mustResolve` it must last a beat.
   const beat = rat(1, METERS[ctx.meter].unitsPerBar);
+  const sameHarm = (a: ChordId | null, b: ChordId | null): boolean =>
+    !!a && !!b && coreEq(a, b) && seventhFamily(a) === seventhFamily(b);
   slots.forEach((s, i) => {
     if (R.floor(s.span[0]) >= pass) return;
     if (r.mustResolve && R.lt(R.sub(s.span[1], s.span[0]), beat)) return;
-    const hit = r.rn.map((x) => rnMatches(s, slots[i + 1], x, keyAt(i))).find((h) => h.hit);
+    // For `mustResolve`, consecutive repeats of the same chord (comping stabs or `G7` → `G9`) are one held
+    // harmony: check resolution against the first distinct following chord, not between duplicates.
+    let nextIdx = i + 1;
+    if (r.mustResolve && s.chord) {
+      while (nextIdx < slots.length && sameHarm(s.chord, slots[nextIdx]?.chord ?? null)) nextIdx++;
+      if (
+        nextIdx > i + 1 &&
+        slots
+          .slice(i + 1, nextIdx)
+          .some((later) => R.floor(later.span[0]) < pass && !R.lt(R.sub(later.span[1], later.span[0]), beat))
+      )
+        return;
+    }
+    const nextSlot = slots[nextIdx];
+    const hit = r.rn.map((x) => rnMatches(s, nextSlot, x, keyAt(i))).find((h) => h.hit);
     if (!hit) return;
-    if (r.mustResolve && !hit.resolved) {
-      unresolved ??= i;
+    const goal = r.resolveTo ? parseRN(r.resolveTo, keyAt(i)) : null;
+    const rightTarget = !r.resolveTo || (goal && coreEq(nextSlot?.chord ?? null, rnToChord(goal, keyAt(i))));
+    if (r.mustResolve && (!hit.resolved || !rightTarget)) {
+      if (unresolved === null) {
+        unresolved = i;
+        unresolvedNext = nextSlot;
+      }
       return;
     }
     count++;
@@ -766,7 +1141,7 @@ const containsRn: Impl<"contains-rn"> = (r, n, ctx) => {
     target: r.min,
     detail: ok
       ? `${base}${unresolved !== null ? " (one doesn't resolve)" : ""}`
-      : `${base}${containsRnFault(r, slots, unresolved !== null ? keyAt(unresolved) : key, unresolved)}`,
+      : `${base}${containsRnFault(r, slots, unresolved !== null ? keyAt(unresolved) : key, unresolved, unresolvedNext)}`,
     ...(where ? { where } : {}),
     ...(!ok && where === undefined ? nearMissWhere(r, slots, key, ctx) : {}),
   };
@@ -814,7 +1189,19 @@ function containsRnFault(
   slots: readonly ChordSlot[],
   key: KeySpec,
   unresolved: number | null,
+  unresolvedNext?: ChordSlot,
 ): string {
+  if (r.resolveTo && unresolved !== null) {
+    const goal = parseRN(r.resolveTo, key);
+    const next = unresolvedNext?.chord;
+    if (goal) {
+      const needed = chordWords(rnToChord(goal, key), key);
+      const from = chordWords(slots[unresolved]?.chord ?? null, key);
+      return next
+        ? `. You move from ${from} to ${chordWords(next, key)}. Listen for ${from} leading straight to ${needed}`
+        : `. Follow ${from} with ${needed} in this section`;
+    }
+  }
   const miss = nearMiss(r, slots, key);
   if (miss) {
     const got = miss.slot.chord as ChordId;
@@ -833,9 +1220,34 @@ function containsRnFault(
         : "";
     return ` (${chordWords(got, key)} is ${QW[gotQ] ?? gotQ}: ${miss.rn} is ${wantName} ${QW[wantQ] ?? wantQ}, with ${thirdShown}${raised})`;
   }
+  for (const rn of r.rn) {
+    const parsed = parseRN(rn, key);
+    if (!parsed) continue;
+    const want = rnToChord(parsed, key);
+    const badDom = slots.find(
+      (s) => s.chord && coreEq(s.chord, want) && isDominantOnMajorTonic(s.chord, parsed, want, key),
+    );
+    if (badDom?.chord) {
+      const gotName = toLeadSheet({ ...badDom.chord, bassPc: badDom.chord.rootPc });
+      const home = toLeadSheet({ ...want, bassPc: want.rootPc });
+      const homeMaj7 = toLeadSheet({ ...want, quality: "maj7", bassPc: want.rootPc });
+      return ` (${gotName} is a dominant 7th and leans away from home: try ${home} or ${homeMaj7} for ${rn})`;
+    }
+    const wantFam = seventhFamily(want);
+    if (wantFam !== null) {
+      const wrong7 = slots.find(
+        (s) => s.chord && coreEq(s.chord, want) && seventhFamily(s.chord) !== wantFam,
+      );
+      if (wrong7?.chord) {
+        const gotName = toLeadSheet({ ...wrong7.chord, bassPc: wrong7.chord.rootPc });
+        const wantName = toLeadSheet({ ...want, bassPc: want.rootPc });
+        return ` (${gotName} doesn't have the right 7th: ${rn} is ${wantName})`;
+      }
+    }
+  }
   if (unresolved !== null) {
     const s = slots[unresolved] as ChordSlot;
-    const next = slots[unresolved + 1];
+    const next = unresolvedNext;
     const home = parseRN(key.mode.includes("minor") ? "i" : "I", key);
     const homeText = home ? chordWords(rnToChord(home, key), key) : "the tonic";
     // An applied chord points at its own target, not at home: V/vi (E7) goes to vi (Am).
@@ -856,19 +1268,34 @@ function containsRnFault(
     ? " (no chords here)"
     : ` (the chords here: ${heard.slice(0, 4).join(", ")}${heard.length > 4 ? ", …" : ""})`;
 }
+// Optional goals on a pitched part should measure the same notes as its
+// required composition check, even on a revisit after unlocking sample tools.
+function pitchEvents(r: RuleOf<"range" | "distinct-pitches">, n: Normalized) {
+  if (!r.soundingNotes) return selectTrack(n, r.track);
+  return selectTrack(soundingNotes(n), r.track).filter((e) => e.gain > 0 && R.lt(rat(0), e.clipDur ?? e.dur));
+}
 const range: Impl<"range"> = (r, n, ctx) => {
-  const ev = selectTrack(n, r.track);
+  const ev = pitchEvents(r, n);
   const pr = pitchRange(ev);
-  if (!pr) return { ok: false, detail: "no pitched notes" };
+  if (!pr)
+    return {
+      ok: false,
+      detail:
+        r.track === "@melody"
+          ? "Add a melody to check its range. Label the part `melody:` so Oak can find it."
+          : r.track === "@bass"
+            ? "Add notes to the bass part to check its range."
+            : "Add pitched notes to this part to check its range.",
+    };
   let ok = true;
-  const parts: string[] = [`span ${pr.span} half steps`];
+  const parts: string[] = [];
   let credit = 1;
   if (r.maxSpan !== undefined) {
     if (pr.span > r.maxSpan) {
       ok = false;
       credit = r.maxSpan / pr.span;
     }
-    parts.push(`at most ${r.maxSpan}`);
+    parts.push(`The span is ${pr.span} half steps. Aim for at most ${r.maxSpan}.`);
   }
   if (r.within) {
     const [lo, hi] =
@@ -879,9 +1306,11 @@ const range: Impl<"range"> = (r, n, ctx) => {
     if (outside.length > 0) {
       ok = false;
       credit = Math.min(credit, 1 - outside.length / pitched(ev).length);
-      parts.push(
-        `${outside.length} note(s) outside ${r.within === "learner-voice" ? "your voice" : r.within.join("–")}`,
-      );
+      // Analysis can repeat the piece many times. Identify the extremes rather than
+      // presenting a count of the repeated hits as problems in the written part.
+      const name = (midi: number) => noteName(midi, ctx.key ?? null);
+      if (pr.low < lo) parts.push(`${name(pr.low)} is below ${name(lo)}. Raise the low notes.`);
+      if (pr.high > hi) parts.push(`${name(pr.high)} is above ${name(hi)}. Lower the high notes.`);
     }
   }
   return {
@@ -889,7 +1318,7 @@ const range: Impl<"range"> = (r, n, ctx) => {
     value: pr.span,
     ...(r.maxSpan !== undefined ? { target: r.maxSpan } : {}),
     credit,
-    detail: parts.join("; "),
+    detail: parts.join(" ") || "All notes are in range.",
   };
 };
 const stepRatio: Impl<"step-ratio"> = (r, n) => {
@@ -954,11 +1383,6 @@ function chordSlotsMerged(slots: readonly ChordSlot[]): ChordSlot[] {
   }
   return out;
 }
-const kickOnsets = (n: Normalized, ref: string): Rat[] => {
-  const ev = selectTrack(n, ref);
-  const kicks = ev.filter((e) => e.drum === "kick");
-  return onsets(kicks.length > 0 ? kicks : ev);
-};
 const grooveLockRule: Impl<"groove-lock"> = (r, n, ctx) => {
   // An arranged piece whose tracks disagree about the sections is refused first (contracts §6.3 items 3, 8):
   // the bass and the kick are not where the code says they are.
@@ -971,8 +1395,10 @@ const grooveLockRule: Impl<"groove-lock"> = (r, n, ctx) => {
         diag("form.inconsistent-arrange", { detail: s.inconsistent.detail }, { track: s.inconsistent.track }),
       ],
     };
-  const kicks = kickOnsets(n, r.kick);
-  const bassOn = onsets(selectTrack(n, r.bass));
+  // Closed hats on every eighth do not supply a missing kick. A drum
+  // labelled bass cannot supply the pitched attacks it is meant to meet.
+  const kicks = onsets(selectTrack(n, r.kick), { drum: "kick" });
+  const bassOn = onsets(pitched(selectTrack(n, r.bass)).filter((e) => !e.drum));
   if (kicks.length === 0)
     return { ok: false, value: 0, target: r.min, detail: "no kick drum to lock the bass to" };
   if (bassOn.length === 0)
@@ -993,12 +1419,20 @@ const grooveLockRule: Impl<"groove-lock"> = (r, n, ctx) => {
 };
 const swingRule: Impl<"swing"> = (r, n, ctx) => {
   const refs = Array.isArray(r.track) ? r.track : [r.track];
-  const candidates = refs.map((ref) => {
-    let ev = selectTrack(n, ref);
-    if (r.drums && r.drums.length > 0)
-      ev = ev.filter((e) => e.drum !== undefined && (r.drums as string[]).includes(e.drum));
-    return { ref, events: ev };
-  });
+  // A named harmony line can swing independently of the drummer (JC2).
+  // Apply the cymbal filter to the drum lines, keeping the pitched attacks of the comping.
+  const harmony = (ref: string) => ref === "chords" || ref === "@chords";
+  const comping = refs
+    .filter(harmony)
+    .map((ref) => ({ ref, events: pitched(selectTrack(n, ref)).filter((e) => !e.drum) }));
+  const candidates = refs
+    .filter((ref) => !harmony(ref))
+    .map((ref) => {
+      let ev = selectTrack(n, ref);
+      if (r.drums && r.drums.length > 0)
+        ev = ev.filter((e) => e.drum !== undefined && (r.drums as string[]).includes(e.drum));
+      return { ref, events: ev };
+    });
   // A whole-kit line (`s("[bd hh] [sd hh] …").swingBy(1/3, 4)`) whose hats play only the off-beats: its kick and
   // snare are the on-beats the hats swing against, so the line is measured whole (contracts §6.10 item 4).
   if (r.drums && r.drums.length > 0)
@@ -1021,8 +1455,26 @@ const swingRule: Impl<"swing"> = (r, n, ctx) => {
       ? swingRatio(firstLive.events, ctx.meter, otherSub)
       : null;
   const swingsElsewhere = !!firstElsewhere && firstElsewhere.n >= 4 && firstElsewhere.ratio >= 1.15;
-  const picked = triplet || swingsElsewhere ? null : pickSwingTrack(candidates, ctx.meter, r.subdivision);
+  const drumPick = triplet || swingsElsewhere ? null : pickSwingTrack(candidates, ctx.meter, r.subdivision);
+  const chordPick = pickSwingTrack(comping, ctx.meter, r.subdivision);
+  const compingSwings =
+    chordPick && chordPick.measure.ratio >= r.ratio[0] - 1e-9 && chordPick.measure.ratio <= r.ratio[1] + 1e-9;
+  const picked = compingSwings ? chordPick : (drumPick ?? chordPick);
   if (!picked) {
+    if (r.drums?.length && !firstLive && !comping.length && !r.drums.includes("ride")) {
+      return {
+        ok: false,
+        detail: `Listen for the hi-hat. Play audible ${notes} there and swing each pair long–short`,
+        extra: [
+          diag(
+            "rhythm.swing-missing",
+            { got: "no hi-hat", expected: `swung ${notes}` },
+            { track: "hats" },
+            "rhythm",
+          ),
+        ],
+      };
+    }
     // The first listed line that is a real track (`hats`), else the role (`@drums`) by its own name.
     const live = refs.find((ref) => selectTrack(n, ref).length > 0) ?? refs[0] ?? "hats";
     const line = live.startsWith("@") ? live.slice(1) : live;
@@ -1131,12 +1583,85 @@ const swingRule: Impl<"swing"> = (r, n, ctx) => {
   };
 };
 const syncopationRule: Impl<"syncopation"> = (r, n, ctx) => {
+  const selected = selectTrack(n, r.track);
+  if (r.heldAcrossBeatBars) {
+    // A rest on the following beat also creates syncopation. A tie needs an audible
+    // continuation. melodyLine respects clip and stops a note at any new attack,
+    // including a second attack of the same pitch.
+    const units = METERS[ctx.meter].unitsPerBar;
+    // R1.L05 treats a shift of up to 45 ms as feel. A tiny nudge or a trace
+    // of legato on an otherwise straight line does not make a written tie.
+    const feelWindow = Math.min(0.045 * n.cps, 1 / (units * 8));
+    const notes = melodyLine(pitched(selected).filter((e) => !e.drum));
+    let firstShort: Rat | undefined;
+    let count = 0;
+    for (const note of notes) {
+      if (R.floor(note.onset) < 0 || R.floor(note.onset) >= r.heldAcrossBeatBars) continue;
+      const current = R.floor(R.mul(note.onset, rat(units)));
+      const next = rat(current + 1, units);
+      const after = R.toNum(R.sub(note.onset, rat(current, units)));
+      const before = R.toNum(R.sub(next, note.onset));
+      if (Math.min(after, before) <= feelWindow) continue;
+      if (R.toNum(R.sub(R.add(note.onset, note.dur), next)) > feelWindow) count++;
+      else firstShort ??= note.onset;
+    }
+    const ok = count >= r.min;
+    const where = locAt(firstShort ?? rat(0), ctx, { track: r.track });
+    const detail = `${count} of ${r.min} offbeat notes carry over the next beat`;
+    return {
+      ok,
+      value: count,
+      target: r.min,
+      detail: ok
+        ? `${count} offbeat notes carry over the next beat`
+        : firstShort
+          ? `${detail}. In bar ${where.bar}, ${where.beatLabel}, hold one note across the beat. A rest or a fresh attack ends it`
+          : `${detail}. Start a note between beats and let it ring past the next beat`,
+      ...(!ok ? { where } : {}),
+    };
+  }
   // Each line (each drum of a kit) holds its own notes: on `*` the hats' eighths must not cut short the pushed
   // chord they play beside. A push two lines play together counts once.
   const at = new Set<string>();
-  for (const line of linesOf(selectTrack(n, r.track)))
-    for (const x of syncopation(line, ctx.meter).at) at.add(`${x[0]}/${x[1]}`);
+  const bars = r.overDrumsBars;
+  const events = bars ? pitched(selected).filter((e) => !e.drum) : selected;
+  // Keep the following bar in the analysis so a push into a silent downbeat still counts.
+  // The evaluator may query twice the length of the verse. Only count the first pass.
+  for (const line of linesOf(events))
+    for (const x of syncopation(line, ctx.meter).at) {
+      if (!bars || (R.floor(x) >= 0 && R.floor(x) < bars)) at.add(ratKey(x));
+    }
   const count = at.size;
+  if (bars) {
+    const pulse = new Set<number>();
+    for (const e of selectTrack(n, "@drums")) {
+      const units = METERS[ctx.meter].unitsPerBar;
+      const beat = R.toNum(e.onset) * units;
+      // Small timing adjustments still mark the beat (R1.L05).
+      if (e.drum && Math.abs(beat - Math.round(beat)) <= 1 / 20)
+        pulse.add(Math.floor(Math.round(beat) / units));
+    }
+    for (let b = 0; b < bars; b++) {
+      if (!pulse.has(b)) {
+        return {
+          ok: false,
+          value: 0,
+          target: r.min,
+          detail: `Mark a beat with a drum in bar ${b + 1} so you can hear the bass pull against it`,
+          where: { bar: b + 1, track: "drums" },
+        };
+      }
+    }
+    return {
+      ok: count >= r.min,
+      value: count,
+      target: r.min,
+      detail:
+        count >= r.min
+          ? `${count} pushes against the drums in ${bars} bars`
+          : `${count} of ${r.min} pushes in ${bars} bars. Move a bass note a little early and leave its old place empty`,
+    };
+  }
   return {
     ok: count >= r.min,
     value: count,
@@ -1155,10 +1680,10 @@ export function linesOf(events: readonly NEvent[]): NEvent[][] {
   }
   return [...by.values()];
 }
-const form: Impl<"form"> = (r, _n, ctx) => {
+const form: Impl<"form"> = (r, n, ctx) => {
   // Wave 6: a section somewhere in the form (`contains`, `*`), the picked song's form (`@song`, `extra`).
   if (r.contains !== undefined || r.extra !== undefined || r.pattern === "*" || r.pattern === "@song")
-    return formWave6(r, ctx, formMatches);
+    return formWave6(r, n, ctx, formMatches);
   const s = sectionsFromAst(ctx.code);
   if (!s)
     return {
@@ -1212,7 +1737,7 @@ const voiceLeadingRule: Impl<"voice-leading"> = (r, n, ctx) => {
     detail: bad
       ? `a voice moves ${bad.vl.maxMove} half steps (total ${bad.vl.total}); at most ${r.maxMovePerVoice}${r.maxTotal !== undefined ? ` (total ${r.maxTotal})` : ""}`
       : `smooth: every voice moves ≤ ${r.maxMovePerVoice}`,
-    ...(bad ? { where: { bar: R.floor(bad.at) + 1 } } : {}),
+    ...(bad ? { where: locAt(bad.at, ctx) } : {}),
   };
 };
 const guideTones: Impl<"guide-tones"> = (r, n, ctx) => {
@@ -1295,6 +1820,16 @@ const uses: Impl<"uses"> = (r, n, ctx) => {
     (a, t) => a + (used ? used.filter((u) => u === t).length : usesInSource(code, t)),
     0,
   );
+  if (r.sharedChanges) {
+    const shared = sharedChordPattern(code, n);
+    if (!shared.ok)
+      return {
+        ok: false,
+        value: 0,
+        target: min,
+        detail: `${shared.detail} Change one chord and listen for both the bass and the comping to follow`,
+      };
+  }
   const label = asked.map((t) => toolText(t, ctx.toolCode)).join(" or ");
   return {
     ok: count >= min,
@@ -1308,17 +1843,66 @@ const uses: Impl<"uses"> = (r, n, ctx) => {
 };
 /** Longest loop the motif check looks for (bars); a line with no shorter period is read whole. */
 const MOTIF_PERIOD_CAP = 16;
+// C2 and C5 count the opening itself, then compare only with that idea. An unrelated
+// repeating figure later on must not make up for a missing opening. Rests still
+// count towards the length of the piece, including a silent second half.
+const openingMotif: Impl<"motif-reuse"> = (r, n, ctx) => {
+  const unit = r.unitBars ?? 1;
+  const count = Math.ceil(pieceBars(n, ctx) / unit);
+  const need = Math.ceil(count * r.minRatio);
+  const events = selectTrack(n, r.track).filter((e) => !e.drum);
+  const melody = melodyLine(events);
+  const opening = melody.filter((e) => R.toNum(e.onset) < unit);
+  if (new Set(opening.map((e) => e.midi)).size < 2)
+    return {
+      ok: false,
+      value: 0,
+      target: r.minRatio,
+      where: { bar: 1 },
+      detail: "Give bar 1 a tune with two different pitches. Hum its shape, then bring that shape back",
+    };
+  const key = keyFromContext(events) ?? ctx.key ?? null;
+  const motif = motifReuse(melody, unit, {
+    fromOpening: true,
+    figure: !!r.figure,
+    periodBars: pieceBars(n, ctx),
+    key,
+    shape: r.shape ?? "semitones",
+  });
+  const heard = 1 + motif.matched;
+  const returns = motif.reusedAt.some((bar) => bar >= (count * unit) / 2);
+  const ok = returns && heard >= need;
+  const detail = `The opening shape plays in ${heard} of ${count} ${unit === 1 ? "bars" : "groups"}`;
+  return {
+    ok,
+    value: heard / count,
+    ...(!returns ? { credit: heard / count } : {}),
+    target: r.minRatio,
+    detail: ok
+      ? detail
+      : !returns
+        ? `${detail}. Bring it back in the second half, on the same notes or moved to another chord`
+        : `${detail}. Aim for ${need} including the opening. Keep the same steps between notes when you move it`,
+    ...(!returns ? { where: { bar: Math.ceil(count / 2) * unit + 1 } } : {}),
+  };
+};
 const motifReuseRule: Impl<"motif-reuse"> = (r, n, ctx) => {
+  if (r.fromOpening) return openingMotif(r, n, ctx);
   const events = selectTrack(n, r.track);
   const unitBars = r.unitBars ?? 1;
   // One pass of the learner's own line: a 2-bar riff rendered over 16 bars is read as its 2 bars, so the
   // loop's repeats never count as reuse (contracts §5.6 measures the idea, not the playback).
   const reach = events.reduce((m, e) => Math.max(m, R.floor(e.onset) + 1), 0);
-  const window = Math.max(1, Math.min(ctx.bars ?? reach, reach || 1));
+  // For a plain pattern totalBars is its shortest period. A numeric rule explicitly
+  // asks to hear more than one pass of that pattern. Never extend an arrangement.
+  const minimum = typeof r.loopRepeats === "number" && !sectionsFromAst(ctx.code) ? r.loopRepeats : 1;
+  const window = Math.max(1, Math.min(ctx.bars ?? reach, Math.max(minimum, ctx.totalBars ?? reach)));
   // Corrections pass (`loopRepeats`): a bar written again unchanged is a return when the brief allows it. A
   // number N reads one pass as at least N bars (a 2-bar hook played twice is a hook that comes back) but keeps a
   // one-bar loop out: every bar the same is no hook among other bars.
-  const own = periodOf(events, MOTIF_PERIOD_CAP, window);
+  // Silence is part of an arranged section, and a long song is not necessarily
+  // a loop. A search capped at 16 returned 16 even for an unrepeated 56-bar song.
+  const own = periodOf(events, window, window);
   if (typeof r.loopRepeats === "number" && own === 1 && window > 1)
     return {
       ok: false,
@@ -1334,11 +1918,41 @@ const motifReuseRule: Impl<"motif-reuse"> = (r, n, ctx) => {
         : own;
   const m = motifReuse(melodyLine(events), unitBars, {
     periodBars: period,
+    figure: !!r.figure,
     shape: r.shape ?? "semitones",
     key: keyFromContext(events) ?? ctx.key ?? null,
   });
+  if (m.units === 0)
+    return {
+      ok: false,
+      value: 0,
+      target: r.minRatio,
+      detail:
+        r.track === "@melody"
+          ? "Sing a short hook, write it on a melody: line and bring it back in a later bar"
+          : "Give the line a short idea, then bring it back in a later bar",
+    };
   const unit = unitBars === 1 ? "bar" : `${fmt(unitBars)}-bar group`;
-  const span = period < window ? `in one pass of your ${period}-bar loop` : `over your ${period} bars`;
+  const span =
+    period < window
+      ? `in one pass of your ${period}-bar loop`
+      : period === 1
+        ? "in your first bar"
+        : `over your ${period} bars`;
+  if (r.figure) {
+    const units = Math.ceil(period / unitBars);
+    const ratio = m.matched / units;
+    const ok = ratio >= r.minRatio;
+    const count = `${m.matched} of ${units} ${unit}s bring back an earlier figure`;
+    return {
+      ok,
+      value: ratio,
+      target: r.minRatio,
+      detail: ok
+        ? count
+        : `${count}. Try at least two notes in one bar. Repeat their rhythm and shape in ${Math.ceil(units * r.minRatio)} later ${unit}${Math.ceil(units * r.minRatio) === 1 ? "" : "s"}`,
+    };
+  }
   const verb = m.matched === 1 ? "repeats" : "repeat";
   return {
     ok: m.ratio >= r.minRatio,
@@ -1383,6 +1997,28 @@ const refText = (ref: SectionRef): string =>
       ? `bars ${ref.bars[0]}–${ref.bars[1]}`
       : `${ref.nth === undefined ? "" : ref.nth === -1 ? "last " : `${["", "first", "second", "third", "fourth"][ref.nth] ?? `${ref.nth}th`} `}${ref.section}`;
 
+// A longer chorus can simply repeat the verse's chords. Count a loop once,
+// keeping changes after the downbeat and ignoring re-strikes of the same chord.
+function harmonyLoop(slots: ChordSlot[], key: KeySpec, [start, end]: [number, number]): string {
+  const bars = Array.from({ length: end - start }, (): string[] => []);
+  for (const { chord, span } of slots) {
+    if (!chord) continue;
+    const from = Math.max(start, R.floor(span[0]));
+    const until = Math.min(end, Math.ceil(R.toNum(span[1])));
+    const name = romanText(romanOf(chord, key));
+    for (let i = from; i < until; i++) {
+      const bar = bars[i - start];
+      if (bar && bar.at(-1) !== name) bar.push(name);
+    }
+  }
+  const sequence = bars.map((bar) => bar.join(",") || "-");
+  for (let size = 1; size <= sequence.length / 2; size++) {
+    if (sequence.length % size === 0 && sequence.every((name, i) => name === sequence[i % size]))
+      return sequence.slice(0, size).join("|");
+  }
+  return sequence.join("|");
+}
+
 const contrast: Impl<"contrast"> = (r, n, ctx) => {
   const s = sectionsFor(ctx);
   if ("error" in s) return s.error;
@@ -1403,12 +2039,16 @@ const contrast: Impl<"contrast"> = (r, n, ctx) => {
       Math.abs(sa.meanPitch - sb.meanPitch) >= th.pitchSemis
     )
       met.push("pitch");
-    if (
-      axis === "density" &&
-      Math.max(sa.density, sb.density) > 0 &&
-      Math.abs(sa.density - sb.density) / Math.max(sa.density, sb.density) >= th.densityRatio
-    )
-      met.push("density");
+    if (axis === "density" && Math.max(sa.density, sb.density) > 0) {
+      const ratio = Math.abs(sa.density - sb.density) / Math.max(sa.density, sb.density);
+      const dirOk =
+        r.densityDirection === "a-lower"
+          ? sa.density < sb.density
+          : r.densityDirection === "b-lower"
+            ? sb.density < sa.density
+            : true;
+      if (dirOk && ratio >= th.densityRatio) met.push("density");
+    }
     if (
       axis === "register" &&
       sa.low !== null &&
@@ -1425,19 +2065,27 @@ const contrast: Impl<"contrast"> = (r, n, ctx) => {
       if (Math.abs(ea - eb) >= th.energyDelta) met.push("energy");
     }
     if (axis === "harmony" && key) {
-      const slots = pieceSlots(n);
+      const slots = pieceSlots(n, undefined, { brokenBars: ctx.brokenBars });
       const rnSeq = (span: [number, number]): string =>
-        chordPerBar(slots, span[1])
-          .slice(span[0])
-          .map((c) => (c ? romanText(romanOf(c, key)) : "-"))
-          .join(" ");
+        r.harmonyLoops
+          ? harmonyLoop(slots, key, span)
+          : chordPerBar(slots, span[1])
+              .slice(span[0])
+              .map((c) => (c ? romanText(romanOf(c, key)) : "-"))
+              .join(" ");
       if (rnSeq(a) !== rnSeq(b)) met.push("harmony");
     }
   }
   const ok = met.length >= r.minAxes;
   const need = r.minAxes - met.length;
   const missingAxes = r.axes.filter((x) => !met.includes(x));
-  const words = missingAxes.map((x) => AXIS_WORDS[x]);
+  const densityWord =
+    r.densityDirection === "a-lower"
+      ? "sparser"
+      : r.densityDirection === "b-lower"
+        ? "busier"
+        : AXIS_WORDS.density;
+  const words = missingAxes.map((x) => (x === "density" ? densityWord : AXIS_WORDS[x]));
   const list =
     words.length <= 1 ? (words[0] ?? "") : `${words.slice(0, -1).join(", ")} or ${words[words.length - 1]}`;
   const an = refText(r.a);
@@ -1485,6 +2133,15 @@ const keyChange: Impl<"key-change"> = (r, n, ctx) => {
   const here = s.sections[idx];
   const before = idx > 0 ? s.sections[idx - 1] : undefined;
   if (!here || !before) return { ok: false, detail: "the key change needs a section before it" };
+  const reprise = [...s.sections.slice(0, idx)].reverse().find((x) => x.label === here.label);
+  if (r.returnOf && (here.label !== r.returnOf.toLowerCase() || !reprise)) {
+    return {
+      ok: false,
+      where: { bar: here.startBar + 1 },
+      detail: `Bring back an earlier ${r.returnOf} for the lift in bar ${here.startBar + 1}. Name both sections so the two tunes can be compared`,
+    };
+  }
+  const earlier = reprise ?? before;
   const inSpan = (from: number, to: number): NEvent[] =>
     pitched(n.all).filter((e) => R.floor(e.onset) >= from && R.floor(e.onset) < to);
   // Contracts §6.8 item 3: a track with `.transpose()` after `.scale()` keeps its old `scaleCtx`, so its context
@@ -1535,7 +2192,30 @@ const keyChange: Impl<"key-change"> = (r, n, ctx) => {
   let liftAt = here.startBar;
   if (diff !== 0 && plan.length > 0 && !isNew(here.startBar)) {
     const first = Array.from({ length: here.bars }, (_, i) => here.startBar + i).find(isNew);
-    if (first !== undefined) liftAt = first;
+    if (first !== undefined) {
+      // A chorus can open with a bar of chords before the tune enters. In a rest there
+      // is no scale context, so the plan carries the previous key across the boundary.
+      // Credit the earlier lift only when the harmony really moved with the section.
+      const leadIn = inSpan(here.startBar, first);
+      const chordsLead = () => {
+        if (!reprise || leadIn.some((e) => e.scaleCtx && !distrust.has(e.track))) return false;
+        const slots = pieceSlots(n, "@chords");
+        const heard = (b: number) => slotAt(slots, rat(b))?.chord ?? barChordAt(slots, rat(b))?.chord;
+        for (let b = 0; b < first - here.startBar; b++) {
+          const a = heard(reprise.startBar + b);
+          const c = heard(here.startBar + b);
+          if (
+            !a ||
+            !c ||
+            mod12(c.rootPc - a.rootPc) !== diff ||
+            triadCore(c).quality !== triadCore(a).quality
+          )
+            return false;
+        }
+        return true;
+      };
+      if (!chordsLead()) liftAt = first;
+    }
   }
   const lasts = here.startBar + here.bars - liftAt;
   if (liftAt > here.startBar)
@@ -1544,24 +2224,29 @@ const keyChange: Impl<"key-change"> = (r, n, ctx) => {
     );
   else if (here.bars < minAfter) problems.push(`the new key lasts ${here.bars} bars; at least ${minAfter}`);
   if (r.sameMelody && liftAt === here.startBar) {
-    const prevSame = [...s.sections.slice(0, idx)].reverse().find((x) => x.label === here.label) ?? before;
     const mel = selectTrack(n, "@melody");
-    const degs = (from: number, to: number, k: KeySpec): string =>
-      degreeSequence(
-        melodyLine(mel.filter((e) => R.floor(e.onset) >= from && R.floor(e.onset) < to)),
-        k,
-      ).join(" ");
-    const kPrev = keyFromContext(inSpan(prevSame.startBar, prevSame.startBar + prevSame.bars)) ?? kOld;
-    const len = Math.min(prevSame.bars, here.bars);
-    if (
-      degs(prevSame.startBar, prevSame.startBar + len, kPrev) !==
-      degs(here.startBar, here.startBar + len, kNew)
-    )
-      problems.push(`the melody of ${here.tag} isn't the ${prevSame.tag} melody moved to the new key`);
+    const len = Math.min(earlier.bars, here.bars);
+    const line = (from: number) =>
+      melodyLine(mel.filter((e) => R.floor(e.onset) >= from && R.floor(e.onset) < from + len));
+    const first = line(earlier.startBar);
+    const lifted = line(here.startBar);
+    const kPrev = keyFromContext(inSpan(earlier.startBar, earlier.startBar + earlier.bars)) ?? kOld;
+    // Two empty lines and a single repeated note used to match perfectly. A rest at the
+    // end (or in the middle) is fine. Give the listener a phrase in each section.
+    const moving = (notes: typeof first) =>
+      new Set(notes.map((x) => x.midi)).size >= 2 &&
+      new Set(notes.map((x) => R.floor(x.onset))).size >= Math.min(len, 2);
+    if (!moving(first) || !moving(lifted)) {
+      const thin = !moving(first) ? earlier : here;
+      if (thin !== here || lifted.length || diff === 0)
+        problems.push(
+          `Listen from bar ${thin.startBar + 1}. Give ${thin.tag} a tune with two different notes across at least two bars, then lift that tune with the chords`,
+        );
+    } else if (degreeSequence(first, kPrev).join(" ") !== degreeSequence(lifted, kNew).join(" "))
+      problems.push(`the melody of ${here.tag} isn't the ${earlier.tag} melody moved to the new key`);
   }
   // The chords move with the tune: chord names left in the old key under a lifted tune are two keys at once.
   if (diff !== 0) {
-    const earlier = [...s.sections.slice(0, idx)].reverse().find((x) => x.label === here.label) ?? before;
     // And the tune moves with the chords (corrections pass, U17.L02: chords and bass lifted, the tune left in C).
     const melTracks = new Set(selectTrack(n, "@melody").map((e) => e.track));
     // Corrections gate (AS-28): the tune that sang the earlier section is heard in the lifted one.
@@ -1588,6 +2273,22 @@ const keyChange: Impl<"key-change"> = (r, n, ctx) => {
         `the tune of ${here.tag} is in ${keyName(kNew)}, but its chords are still the ${keyName(kOld)} ones: bar ${left.bar + 1} is ${toLeadSheet({ ...left.got, bassPc: left.got.rootPc })}; lifted, it is ${liftedChordName(left.want, kNew)}`,
       );
   }
+  if (r.requireTrio && !problems.length) {
+    if (ctx.key && pcOf(kOld.tonic) !== pcOf(ctx.key.tonic))
+      return {
+        ok: false,
+        detail: `Start the lift in ${keyName(ctx.key)}. Listen to the earlier chorus first`,
+      };
+    const issue = keyChangeParts(
+      n,
+      pieceSlots(n, n.byTrack.chords ? "chords" : "@chords"),
+      here.startBar,
+      here.startBar + here.bars,
+      kNew,
+      { from: earlier.startBar, bars: earlier.bars, semitones: diff },
+    );
+    if (issue) return issue;
+  }
   return {
     ok: problems.length === 0,
     detail: problems.length
@@ -1597,8 +2298,20 @@ const keyChange: Impl<"key-change"> = (r, n, ctx) => {
   };
 };
 const onsetsRule: Impl<"onsets"> = (r, n, ctx) => {
+  if (r.minDrumLines !== undefined) {
+    const lines = separateDrumLines(n, ctx.code, r.minDrumLines, r.drum);
+    if (!lines.ok) return lines;
+  }
   let ev = selectTrack(n, r.track);
   if (r.drum) ev = ev.filter((e) => e.drum === r.drum);
+  else if (r.track === "@bass" && ev.length) {
+    ev = pitched(ev).filter((e) => !e.drum);
+    if (!ev.length)
+      return {
+        ok: false,
+        detail: "Play the rhythm on pitched bass notes. Listen for the low line underneath the drums",
+      };
+  }
   const want = (xs: readonly Rat[] | undefined): string[] =>
     (xs ?? []).map((x) => ratKey(r.perBar ? R.frac(x) : x)).sort();
   const check = (got: Set<string>): boolean => {
@@ -1611,14 +2324,29 @@ const onsetsRule: Impl<"onsets"> = (r, n, ctx) => {
     return true;
   };
   if (!r.perBar) {
-    const ok = check(new Set(onsets(ev).map(ratKey)));
-    return { ok, detail: ok ? "every hit is where it should be" : "the hits are not where this asks yet" };
+    const heard = onsets(ev);
+    const got = new Set(heard.map(ratKey));
+    if (check(got)) return { ok: true, detail: "every hit is where it should be" };
+    const missing = [...(r.contains ?? []), ...(r.equals ?? [])].find((t) => !got.has(ratKey(t)));
+    const extra = heard.find(
+      (t) => r.excludes?.some((x) => R.eq(t, x)) || (r.equals && !r.equals.some((x) => R.eq(t, x))),
+    );
+    const at = missing ?? extra;
+    if (!at) return { ok: false, detail: "Compare the spacing of the hits with the requested rhythm." };
+    return {
+      ok: false,
+      detail: missing ? `Add a hit at ${placeText(at, ctx)}.` : `Leave a gap at ${placeText(at, ctx)}.`,
+      where: locAt(at, ctx),
+    };
   }
-  // The bars of the piece: an arranged piece shorter than the rendered window (RC2's eight bars of `arrange()`
-  // under a 16-bar render) is counted over its own bars, never over the silence after it ends
-  // (build-author-capstones-rhythm). A bar past `totalBars` in which nothing at all plays is not a bar of the piece.
+  // Count one pass. A short loop can fill the grader's 64-bar window many times.
+  // If a line keeps playing *different* music past an arrangement, still check it.
   const playing = new Set(n.all.map((e) => R.floor(e.onset)));
-  const window = windowBars(n, ctx);
+  const rendered = windowBars(n, ctx);
+  const window =
+    ctx.totalBars && ctx.totalBars < rendered && ctx.totalBars % periodOf(n.all, rendered, rendered) === 0
+      ? ctx.totalBars
+      : rendered;
   const total = Array.from({ length: window }, (_, b) => b).filter(
     (b) => !(ctx.totalBars && b >= ctx.totalBars && !playing.has(b)),
   ).length;
@@ -1644,7 +2372,12 @@ const onsetsRule: Impl<"onsets"> = (r, n, ctx) => {
     // Clarity pass (2026-11-22): "0 of 16 bars have the onsets" left the learner guessing. Say how many bars
     // are right and the first place to fix, in the bar's own beat words.
     detail: (() => {
-      const right = `right in ${good} of ${total} bars`;
+      const right =
+        total === 1
+          ? good
+            ? "right in the opening bar"
+            : "check the opening bar"
+          : `right in ${good} of ${total} bars`;
       if (firstBad === null) return right;
       if (extraAt !== undefined)
         return `${right}; ${placeText(R.add(rat(firstBad), R.frac(extraAt)), ctx)} has a hit too, where this part stays silent`;
@@ -1667,16 +2400,21 @@ const degreeSet: Impl<"degree-set"> = (r, n, ctx) => {
   const ev = period < window ? whole.filter((e) => R.floor(e.onset) < period) : whole;
   const key = keyOf(whole, ctx.key ?? null);
   if (!key || ev.length === 0) return { ok: false, detail: "no pitched notes" };
-  const degs = ev.map((e) => degreeOf(e.midi, key).degree);
+  const infos = ev.map((e) => degreeOf(e.midi, key));
+  const shown = (x: string) => x.replace(/^b/, "♭").replace(/^#/, "♯");
   const problems: string[] = [];
   if (r.subsetOf) {
-    const out = degs.filter((d) => !(r.subsetOf as string[]).includes(d));
-    if (out.length) problems.push(`degree ${out[0]} is outside ${r.subsetOf.join(" ")}`);
+    const allowed = new Set(r.subsetOf.map((d) => mod12(degreeSemitones(d))));
+    const out = infos.filter((x) => !allowed.has(x.semitones));
+    if (out.length)
+      problems.push(`degree ${shown(out[0]?.degree ?? "")} is outside ${r.subsetOf.map(shown).join(" ")}`);
   }
-  const shown = (x: string) => x.replace(/^b/, "♭").replace(/^#/, "♯");
   if (r.contains) {
     const min = r.minCount ?? 1;
-    const short = r.contains.filter((d) => degs.filter((x) => x === d).length < min);
+    const short = r.contains.filter((d) => {
+      const want = mod12(degreeSemitones(d));
+      return infos.filter((x) => x.semitones === want).length < min;
+    });
     if (short.length)
       problems.push(
         min === 1
@@ -1738,36 +2476,49 @@ const sounds: Impl<"sounds"> = (r, n) => {
   return { ok: problems.length === 0, detail: problems.length ? problems.join("; ") : [...used].join(", ") };
 };
 const distinctPitches: Impl<"distinct-pitches"> = (r, n) => {
-  const d = new Set(pitched(selectTrack(n, r.track)).map((e) => e.midi)).size;
-  return { ok: d >= r.min, value: d, target: r.min, detail: `${d} different pitch(es); at least ${r.min}` };
+  const d = new Set(pitched(pitchEvents(r, n)).map((e) => e.midi)).size;
+  const remaining = r.min - d;
+  return {
+    ok: d >= r.min,
+    value: d,
+    target: r.min,
+    detail:
+      remaining > 0
+        ? `${d === 1 ? "One pitch" : `${d} pitches`} so far. Try ${remaining === 1 ? "one new pitch" : `${remaining} more pitches`}.`
+        : `${d === 1 ? "One pitch" : `${d} different pitches`}.`,
+  };
 };
+/** Harmonic identity key for comparing chart chords against the learner's: root + triad core + seventh family. */
+const chordHarmonicKey = (c: ChordId): string =>
+  `${c.rootPc}:${triadCore(c).quality}:${seventhFamily(c) ?? ""}`;
 /**
  * The song's own chords, bar by bar (1-based from the first full bar), from `songForm` when the host passes it, as
- * roots in order (a chord repeated in a bar once). `null` without a chart.
+ * root+quality keys in order (a chord repeated in a bar once). `null` without a chart.
  */
-function songChartRoots(ctx: RubricContext): (number[] | undefined)[] | null {
+function songChartRoots(ctx: RubricContext): (string[] | undefined)[] | null {
   const form = ctx.songForm;
   if (!form?.some((s) => s.chords)) return null;
-  const out: (number[] | undefined)[] = [undefined];
+  const out: (string[] | undefined)[] = [undefined];
   for (const s of form)
     for (let i = 0; i < s.bars; i++) {
-      const roots = (s.chords?.[i] ?? []).flatMap((sym) => {
+      const chords = (s.chords?.[i] ?? []).flatMap((sym) => {
         const c = parseChordSymbol(sym);
-        return c ? [c.rootPc] : [];
+        return c ? [chordHarmonicKey(c)] : [];
       });
-      out.push(roots.length > 0 ? roots.filter((x, j) => j === 0 || roots[j - 1] !== x) : undefined);
+      out.push(chords.length > 0 ? chords.filter((x, j) => j === 0 || chords[j - 1] !== x) : undefined);
     }
   return out;
 }
-/** The piece's chord roots, bar by bar (the same numbering as `detectDevices`). */
-function pieceRootsByBar(n: Normalized, ctx: RubricContext): Map<number, number[]> {
+/** The piece's chords (root+quality keys), bar by bar (the same numbering as `detectDevices`). */
+function pieceRootsByBar(n: Normalized, ctx: RubricContext): Map<number, string[]> {
   const shift = ctx.pickup ? 0 : 1;
-  const out = new Map<number, number[]>();
+  const out = new Map<number, string[]>();
   for (const s of harmonySlots(n)) {
     if (!s.chord) continue;
     const bar = R.floor(s.span[0]) + shift;
     const here = out.get(bar) ?? [];
-    if (here[here.length - 1] !== s.chord.rootPc) here.push(s.chord.rootPc);
+    const key = chordHarmonicKey(s.chord);
+    if (here[here.length - 1] !== key) here.push(key);
     out.set(bar, here);
   }
   return out;
@@ -1794,10 +2545,18 @@ const deviceCount: Impl<"device-count"> = (r, n, ctx) => {
   const open = r.devices.filter((d) => !first.has(d));
   const named = hit.map((d) => `${d} (bar ${first.get(d)})`).join(", ");
   const ok = hit.length >= r.min;
+  // All modal colours are one device on the checklist. The skill map
+  // distinguishes modal harmony from a characteristic note in a scale.
+  const choices = new Set(
+    all
+      .filter((d) => hit.some((name) => name === d.device))
+      .map((d) => (d.colour ? `${d.device}/${d.colour}` : d.device)),
+  );
   return {
     ok,
     value: hit.length,
     target: r.min,
+    matches: [...choices],
     detail: ok
       ? `${hit.length} of ${r.devices.length}: ${named}`
       : `${hit.length} of the ${r.min} asked for${hit.length ? `: ${named}` : ""}; still open: ${open.join(", ")}`,
@@ -1851,6 +2610,8 @@ const BUILT_CUSTOM_RULES: Readonly<Record<string, CustomRule>> = {
   ...wave7CustomRules(CUSTOM_DEPS),
   // Oak 2.0 W0 (docs/oak2/PLAN.md §5–§6, docs/design/oak2/W0.md): form and arrangement, pitch and harmony, rhythm
   // and sound. Each is unit-tested on real Strudel in its own oak2-*.test.ts; `withAlsoUses` as for the others.
+  ...withAlsoUsesAll(loopBriefRules),
+  ...withAlsoUsesAll({ "modal-vamp": modalVamp, "rhythm-form": rhythmForm(CUSTOM_DEPS, seventhEq) }),
   ...withAlsoUsesAll(oak2FormRules(CUSTOM_DEPS)),
   ...withAlsoUsesAll(oak2PitchRules(CUSTOM_DEPS)),
   ...withAlsoUsesAll(oak2RhythmRules(CUSTOM_DEPS)),
@@ -1948,6 +2709,18 @@ export function evalRule(rule: RubricRule, n: Normalized, ctx: RubricContext): R
   if (unbuilt) return notBuiltYet(rule, unbuilt);
   const run = impl as (r: RubricRule, n: Normalized, c: RubricContext) => RuleEval;
   if (rule.section && rule.rule !== "contrast" && rule.rule !== "key-change") {
+    // A render contains extra passes for loop analysis. Never judge the bridge
+    // guide tones on a later pass of the opening A while the bridge is unwritten.
+    if (
+      rule.rule === "guide-tones" &&
+      typeof rule.section === "object" &&
+      "bars" in rule.section &&
+      ctx.totalBars != null &&
+      ctx.totalBars < rule.section.bars[1]
+    ) {
+      const [start, end] = rule.section.bars;
+      return { ok: false, detail: `Write bars ${start}–${end} before checking the guide tones there` };
+    }
     const scoped = scopeToSection(rule.section, n, ctx);
     if ("error" in scoped) return scoped.error;
     // The section keeps the key the whole piece gives it (a lifted last chorus is read in its own key).

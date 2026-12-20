@@ -36,10 +36,13 @@ const ladder = (nudge: string, pointer: string, partial: string): HintLadder => 
 const HOOK_MEL = "<[7 ~ 7 5] [4 ~ 1 ~] [7 ~ 7 5] [5 ~ 5 3?]>";
 const HOOK = code(mel(HOOK_MEL));
 
+// Compare the same four bars with a fixed ending. Only the pitches of bar 3 change.
+const REPEAT = code(mel("<[7 ~ 7 5] [4 ~ 1 ~] [7 ~ 7 5] [5 ~ 5 3]>"));
+const RESPONSE = code(mel("<[7 ~ 7 5] [4 ~ 1 ~] [5 ~ 7 9] [5 ~ 5 3]>"));
+
 /**
  * Four bars that never repeat: E C G D | B D5 G A | A E C5 E5 | F A C A. Every note on beats 1 and 3 is a
- * chord note (E G, B G, A C, F C) and none sits a half step above the chord: it fits the Band, and it is
- * only hard to remember.
+ * chord note (E G, B G, A C, F C). This is the Make starter.
  */
 const NOODLE = "<[2 0 4 1] [6 8 4 5] [5 2 7 9] [3 5 0 5]>";
 
@@ -56,12 +59,14 @@ const S4_MATCHER: Matcher = {
   rules: [
     {
       id: "comes-back",
-      label: "At least two of bars 2 to 4 repeat the shape of an earlier bar, the same or moved",
+      label: "At least two of bars 2 to 4 bring back the rhythm and shape of bar 1",
       required: true,
       skills: ["M09"],
       rule: "motif-reuse",
       track: "@melody",
-      minRatio: 0.66,
+      minRatio: 0.75,
+      fromOpening: true,
+      figure: true,
       shape: "either",
       // The brief allows "the same": a hook written out four times comes back three times, it is not a
       // one-bar loop with nothing to reuse (corrections pass, theory-b 5).
@@ -101,7 +106,7 @@ const FREEZE_REFERENCE = s5(FROZEN);
  * up from the pickup to the high home, then down by step.
  */
 const HEARD = "<[~ ~ ~ 4] [7 ~ 7 6] [5 ~ 4 ~]>";
-const HEARD_STARTER = code(mel("<⟪[~ ~ ~ ~] [0 ~ ~ ~] [0 ~ ~ ~]⟫>"));
+const HEARD_STARTER = code('mel: n("<⟪[~ ~ ~ ~] [0 ~ ~ ~] [0 ~ ~ ~]⟫>").scale("⟪C4⟫:major").s("piano")');
 const HEARD_STARTER_PLAIN = code(mel("<[~ ~ ~ ~] [0 ~ ~ ~] [0 ~ ~ ~]>"));
 
 /**
@@ -122,7 +127,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "U07.L10",
-  version: 6,
+  version: 10,
   title: "Hook Lab",
   objective:
     "I can write a short hook that comes back and is easy to sing, and let chance change a few of its repeats.",
@@ -141,22 +146,22 @@ export default defineLesson({
       title: "Stuck in your head",
       minutes: 0.5,
       ui: { panels: ROLL, rollLabels: "degree", band: BAND },
-      example: { id: "hook", code: HOOK, bars: 16 },
+      example: { id: "hook", code: HOOK, bars: 8 },
       exercise: {
         kind: "listen",
         id: "stuck-in-your-head",
         version: 1,
         role: "practice",
         prompt:
-          "The hook plays four times round. Hum along as soon as you can. Then listen for the end of each bar 4: does every repeat end the same way?",
+          "Hum along as the four bars play twice. Tap beat 4 of the last bar each time. Do you hear a note on both taps?",
         skills: [{ skill: "M09", w: 1 }],
         hints: null,
         tests: [],
         items: [
           {
             code: HOOK,
-            caption: "Over I V vi IV, four times round.",
-            bars: 16,
+            caption: "Two turns through I V vi IV.",
+            bars: 8,
           },
         ],
       },
@@ -164,7 +169,7 @@ export default defineLesson({
     {
       id: "S2",
       kind: "compare",
-      title: "Which one sticks?",
+      title: "Which bar comes back?",
       minutes: 0.5,
       ui: { panels: NONE },
       exercise: {
@@ -172,29 +177,28 @@ export default defineLesson({
         id: "which-one-sticks",
         version: 1,
         role: "practice",
-        prompt:
-          "Listen to both cards, two tunes over the same chords. Pick the one you could sing back after one hearing.",
+        prompt: "Listen to both cards. Which tune repeats its opening bar exactly in bar 3?",
         skills: [{ skill: "M09", w: 1 }],
         hints: ladder(
-          "After which card can you hum the first bar again?",
-          "Listen for a bar that comes back. A tune you can sing back after one go repeats something.",
-          "One card plays the same idea in bars 1 and 3. Which one?",
+          "Hum the first bar. Keep counting through bar 2.",
+          "Sing that opening again over bar 3. Do the pitches match?",
+          "The opening ends with a drop. In which tune does bar 3 end with that same drop?",
         ),
-        stimulus: { src: "code", code: HOOK, bars: 4, showCode: false },
+        stimulus: { src: "code", code: REPEAT, bars: 4, showCode: false },
         cue: { context: "none", countInBars: 0, click: false, replays: -1 },
         answer: {
           ui: "choice",
           layout: "audio-cards",
           options: [
-            { id: "hook", label: "Card A", audio: HOOK },
-            { id: "noodle", label: "Card B", audio: code(mel(NOODLE)) },
+            { id: "hook", label: "Card A", audio: REPEAT, audioBars: 4 },
+            { id: "noodle", label: "Card B", audio: RESPONSE, audioBars: 4 },
           ],
         },
         correct: { choice: ["hook"] },
         // The catalog's `id.wrong` names the option ids.
         feedbackText: {
           "id.wrong":
-            "Card A is the one that sticks: bar 3 brings bar 1 back, and every bar has room to breathe. Card B never repeats a bar. Play both again.",
+            "Not that one. Hum the first bar and try singing it again over bar 3: listen for which tune brings back that exact opening phrase.",
         },
         tests: [
           { name: "card A", response: { answer: { choice: ["hook"] } }, expect: "pass" },
@@ -277,7 +281,7 @@ export default defineLesson({
       exercise: {
         kind: "code-modify",
         id: "tighten-it",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
           "Rewrite bars 2 to 4, the highlighted part, so they bring bar 1 back: its rhythm and its ups and downs, as it is or moved up or down to fit the chord. Done when at least two of bars 2 to 4 repeat bar 1's shape and the whole tune stays within an octave.",
@@ -287,7 +291,7 @@ export default defineLesson({
         matcher: S4_MATCHER,
         constraints: [{ c: "edit-only-regions", feedback: "code.edit-outside" }],
         // The rules' own details speak of units and semitones; these say it in the lesson's words.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{label} · {detail}" },
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         hints: ladder(
           "Only bars 2 to 4 change. Which of them sounds like bar 1 now, and which would you like to?",
@@ -295,6 +299,18 @@ export default defineLesson({
           "Bar 3 sits over the vi chord, whose notes include C and A: bar 1 as it is fits there. Bar 2 is over V: move bar 1 down three degrees.",
         ),
         tests: [
+          {
+            name: "other bars repeat each other without the opening",
+            response: { code: s4("[4 ~ 3 2] [4 ~ 3 2] [4 ~ 3 2]") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "right pitches with a different rhythm",
+            response: { code: s4("[7 7 ~ 5] [7 7 ~ 5] [7 7 ~ 5]") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
           { name: "reference", response: { code: S4_REFERENCE }, expect: "pass" },
           {
             name: "moved by other amounts",
@@ -385,7 +401,6 @@ export default defineLesson({
           ],
         },
         target: { audible: false },
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
         hints: ladder(
           "Chance changes some notes of the hook. Which notes did it change in the first four bars? The roll shows them.",
           "Write what the roll shows, one item per bar in `< >`, with the rests where they are. Then delete the `.sometimesBy()` call.",
@@ -558,12 +573,12 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "your-hook",
-        version: 1,
+        version: 3,
         role: "practice",
         prompt:
-          "Turn these four bars, which never repeat, into a hook for the last loud part of your song. Pick one or two bars and bring them back in other bars, the same or moved to fit the chord. Done when at least one bar comes back. Then, if you like, add `?`, `.degradeBy()` or `.sometimesBy()`.",
+          "Bring back the rhythm and shape of at least two notes in a bar, unchanged or moved to fit another chord. Leave at least one different bar. Once the hook sticks, try `?` on a passing note. Can you still hear the hook when that note drops out?",
         skills: [{ skill: "M09", w: 1 }],
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{label} · {detail}" },
         code: { starter: MAKE_STARTER },
         bars: [2, 8],
         saveAs: "sketch",
@@ -571,11 +586,12 @@ export default defineLesson({
           {
             id: "comes-back",
             label:
-              "At least one bar repeats the shape of an earlier bar, the same or moved, and not every bar is the same",
+              "A bar brings back the rhythm and shape of two or more notes from an earlier bar. Leave one bar different.",
             required: true,
             skills: ["M09"],
             rule: "motif-reuse",
             track: "@melody",
+            figure: true,
             // Corrections gate (now-fails B): one bar of four brought back is a hook (hint 3: "copy bar 1 there").
             minRatio: 0.25,
             shape: "either",
@@ -587,7 +603,7 @@ export default defineLesson({
             id: "chance",
             label: "Uses `?`, `.degradeBy()` or `.sometimesBy()`",
             required: false,
-            skills: ["M09"],
+            skills: [],
             rule: "uses",
             tool: ["tb.mini.maybe", "tb.degradeBy", "tb.sometimesBy"],
           },
@@ -595,7 +611,7 @@ export default defineLesson({
             id: "singable",
             label: "Singable: the lowest and highest notes are at most an octave apart",
             required: false,
-            skills: ["M09"],
+            skills: [],
             rule: "range",
             track: "@melody",
             maxSpan: 12,
@@ -608,12 +624,29 @@ export default defineLesson({
         ),
         tests: [
           {
+            name: "two isolated landings",
+            response: { code: code(mel("<0 ~ 2 ~>")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "two repeated pitches that lose the rhythm",
+            response: { code: code(mel("<[0 0 ~ ~] ~ [2 ~ 2 ~] ~>")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
             name: "the starter as it is",
             response: { code: MAKE_STARTER },
             expect: "fail",
             feedback: ["rubric.unmet"],
           },
           { name: "minimal: bar 1 back in bars 2 and 4", response: { code: MAKE_MINIMAL }, expect: "pass" },
+          {
+            name: "one pitch with a returning rhythm",
+            response: { code: code(mel("<[0 ~ 0 0] ~ [2 ~ 2 2] ~>")) },
+            expect: "pass",
+          },
           {
             name: "beyond the brief: the hook, a dropped note, chance a 3rd up, room",
             response: { code: MAKE_BEYOND },

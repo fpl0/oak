@@ -106,7 +106,7 @@ describe("the key and its mode", () => {
     for (const rung of [0, 3] as const) {
       ports.progress.set(SCALE_STEP.id, { rung });
       const ctx = (await prepareTurn(req, ports)).user.oakContext;
-      expect(ctx).toContain("scale: blues · its degrees are this step's answer: withheld until the reveal");
+      expect(ctx).toContain("scale: withheld until the reveal");
       expect(ctx).not.toContain("1 b3 4 b5 5 b7");
       expect(ctx).toContain("answer_kind: scale-builder");
     }

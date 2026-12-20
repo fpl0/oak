@@ -12,9 +12,10 @@
         margin: 0; height: 100vh; display: grid; place-items: center; text-align: center;
         background: #f4f4f2; color: #53535a;
         font: 14px/1.5 -apple-system, system-ui, sans-serif;
+        user-select: none;
       }
       body::before {
-        content: ""; position: fixed; inset: 0 0 auto 0; height: 38px; box-sizing: border-box;
+        content: ""; position: fixed; inset: 0 0 auto 0; height: 48px; box-sizing: border-box;
         background: #ececea; border-bottom: 1px solid #dcdcd7; -webkit-app-region: drag;
       }
       .mark { display: block; margin: 0 auto 18px; }
@@ -33,7 +34,7 @@
     </style>
   </head>
   <body>
-    <div>
+    <div role="status">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="72" height="72" class="mark" role="img" aria-labelledby="oak-icon-title">
   <title id="oak-icon-title">Oak</title>
   <defs>
@@ -102,7 +103,7 @@
   <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#gloss)"/>
   <rect x="101.5" y="101.5" width="821" height="821" rx="184.5" fill="none" stroke="#fff" stroke-opacity="0.18" stroke-width="3"/>
   </svg>
-      <div class="ring"></div>
+      <div class="ring" aria-hidden="true"></div>
       Starting Oak…
     </div>
   </body>

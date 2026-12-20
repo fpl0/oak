@@ -12,6 +12,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { apiQuery, useApiMutation } from "../lib/queries.ts";
 import { type ReviewRequest, useReviewRequest } from "../tutor/context.ts";
+import { tutorName } from "../tutor/providers.ts";
 import { releasedDraftOf } from "./release-version.ts";
 
 /** The capstone's draft: the sketch the server links (`CapstoneState.sketchId`), else the newest `capstone` sketch for it. */
@@ -20,12 +21,19 @@ export function useDraftSketchId(capstoneId: string, linked: string | null | und
     ...apiQuery("sketches.list", { query: { origin: "capstone" } }),
     enabled: linked === null,
   });
-  if (linked) return { id: linked, pending: false };
-  if (linked === undefined) return { id: null, pending: true };
+  if (linked) return { id: linked, pending: false, isError: false, error: null, refetch: list.refetch };
+  if (linked === undefined)
+    return { id: null, pending: true, isError: false, error: null, refetch: list.refetch };
   const mine = (list.data?.items ?? [])
     .filter((s: Sketch) => s.originId === capstoneId && !s.archived)
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-  return { id: mine[0]?.id ?? null, pending: list.isPending };
+  return {
+    id: mine[0]?.id ?? null,
+    pending: list.isPending,
+    isError: list.isError,
+    error: list.error,
+    refetch: list.refetch,
+  };
 }
 
 export function useDraft(id: string | null) {
@@ -57,6 +65,8 @@ export function latestVersion(s: SketchDetail | undefined): SketchVersion | null
 export const useStartCapstoneSession = () =>
   useApiMutation("session.start", [
     "bootstrap",
+    "session.day",
+    "capstones.sessions",
     "session.today",
     "capstones.get",
     "unlocks.list",
@@ -177,6 +187,7 @@ export function useCapstoneReview(capstoneId: string) {
   });
   const entries = q.data?.entries ?? [];
   let review: CapstoneReview | null = null;
+  let author: string | null = null;
   let at: string | null = null;
   // The entry's id as the tutor panel keys it (`<conversationId>-<seq>`: its "Mark done" ticks), and the draft
   // version the request before it named.
@@ -189,6 +200,7 @@ export function useCapstoneReview(capstoneId: string) {
     const parsed = CapstoneReviewSchema.safeParse(e.review);
     if (parsed.success) {
       review = parsed.data;
+      author = e.backend ? tutorName(e.backend) : null;
       at = e.at;
       entryId = `${e.conversationId}-${e.seq}`;
       version = versionOfRequest(lastAsk);
@@ -220,5 +232,5 @@ export function useCapstoneReview(capstoneId: string) {
     setSince(at);
     setAsked({ asksBefore: entries.filter((e) => e.role === "user" && isReviewKind(e.kind)).length, at });
   };
-  return { review, at, entryId, version, query: q, wait, asked: askedNow };
+  return { review, author, at, entryId, version, query: q, wait, asked: askedNow };
 }

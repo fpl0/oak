@@ -14,7 +14,7 @@ import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { PhraseCheck, SongDef } from "@oak/content-kit";
 import * as grader from "@oak/grader";
 import { evalHeadless } from "@oak/grader/testing";
-import { chordPcs, parseChordSymbol } from "@oak/theory";
+import { belowLowIntervalLimit, chordPcs, parseChordSymbol } from "@oak/theory";
 import { X1_CHECKS } from "../capstones.ts";
 import { toolbox } from "../toolbox.ts";
 import { unlockedFor } from "../validate/harness.ts";
@@ -186,7 +186,8 @@ const EDITION: Record<string, { tonic: string; letters: string }> = {
 /** [onset in cycles, midi] for every sung note. */
 function fromSung(s: SongDef): [number, number][] {
   const per = beatsOf(s);
-  const home = 60 + pcOf(s.key.tonic);
+  const oct = Number(/"[A-G][b#]?(\d):major"/.exec(s.answerKey.layers.melody ?? "")?.[1] ?? 4);
+  const home = 12 * (oct + 1) + pcOf(s.key.tonic);
   const out: [number, number][] = [];
   (SUNG[s.id] ?? []).forEach((bar, i) => {
     let beat = 0;
@@ -206,7 +207,7 @@ function fromSung(s: SongDef): [number, number][] {
 
 const tempo = (s: SongDef) => `setcpm(${s.bpm}/${beatsOf(s)})`;
 const melodyCode = (s: SongDef, scale?: string) =>
-  `${tempo(s)}\n\nmel: ${scale ? (s.answerKey.layers.melody as string).replace(/"[A-G][b#]?4:major"/, `"${scale}"`) : s.answerKey.layers.melody}`;
+  `${tempo(s)}\n\nmel: ${scale ? (s.answerKey.layers.melody as string).replace(/"[A-G][b#]?\d:major"/, `"${scale}"`) : s.answerKey.layers.melody}`;
 const notesOf = async (code: string, cycles: number, track = "mel") =>
   (await evalHeadless(code, cycles)).events
     .filter((e) => e.track === track && e.midi !== null)
@@ -281,6 +282,9 @@ describe("whole-song answer keys", () => {
       test("the chart, the chords layer and the bass agree; most strong beats are chord notes", async () => {
         const first = s.pickup ? 1 : 0;
         const r = await evalHeadless(s.answerKey.code, cyclesOf(s));
+        const melFloor = Math.min(
+          ...r.events.filter((e) => e.track === "mel" && e.midi !== null).map((e) => e.midi as number),
+        );
         const chart = s.answerKey.chords ?? [];
         expect(chart.length).toBe(s.answerKey.bars);
         let strong = 0;
@@ -292,9 +296,25 @@ describe("whole-song answer keys", () => {
           const at = (track: string) =>
             r.events.filter((e) => e.track === track && Math.floor(rat(e.begin) + 1e-9) === cycle);
           const pcs = new Set(at("chords").map((e) => (((e.midi as number) % 12) + 12) % 12));
+          const chordMidis = at("chords").map((e) => e.midi as number);
+          const bassMidi = at("bass")[0]?.midi as number;
+          expect([c.symbol, bassMidi >= 36, bassMidi <= 47]).toEqual([c.symbol, true, true]);
+          expect([c.symbol, Math.min(...chordMidis) >= 48, Math.max(...chordMidis) <= 62]).toEqual([
+            c.symbol,
+            true,
+            true,
+          ]);
+          expect([c.symbol, Math.max(...chordMidis) < melFloor]).toEqual([c.symbol, true]);
+          const stack = [bassMidi, ...chordMidis];
+          for (let i = 0; i < stack.length; i++)
+            for (let j = i + 1; j < stack.length; j++)
+              expect([c.symbol, belowLowIntervalLimit(stack[i] as number, stack[j] as number)]).toEqual([
+                c.symbol,
+                false,
+              ]);
           const want = new Set<number>(chord ? chordPcs(chord) : []);
           expect([c.symbol, [...pcs].sort()]).toEqual([c.symbol, [...want].sort()]);
-          const bassPc = (((at("bass")[0]?.midi as number) % 12) + 12) % 12;
+          const bassPc = ((bassMidi % 12) + 12) % 12;
           expect(`${c.symbol} ${bassPc}`).toBe(`${c.symbol} ${chord?.rootPc}`);
           // Strong beats: 1 and 3 in 4/4, 1 in 3/4. A note sounding there counts, attacked or held.
           const beats = beatsOf(s) === 4 ? [0, 0.5] : [0];

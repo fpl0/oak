@@ -53,6 +53,7 @@ async function matrix(page: Page, name: string, open: (page: Page) => Promise<vo
 
 test("a fresh learner sees one action: begin onboarding", async ({ page, request }) => {
   travel(0);
+  await api(request, "POST", "/api/dev/seed", { point: "fresh" });
   day0 = (await serverNow(request)).day;
   await today(page);
   await expect(page.getByTestId("today-card")).toHaveAttribute("data-state", "first-run");
@@ -89,16 +90,18 @@ test("after onboarding: the setlist for U01.L01, keyboard first, every glance ca
   await today(page);
   const card = page.getByTestId("today-card");
   await expect(card).toHaveAttribute("data-state", "normal");
-  await expect(page.getByRole("heading", { name: "Your setlist for today" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Heartbeat" })).toBeVisible();
   await expect(page.getByTestId("setlist").locator("[data-row]")).toHaveCount(3); // nothing due: New, Make, Coda
-  await expect(page.getByTestId("setlist")).toContainText("Heartbeat");
+  await expect(page.getByTestId("setlist-sub")).toContainText("Tap along with the kick drum");
+  await expect(page.getByTestId("setlist").locator('[data-row="make"]')).toContainText("Write a beat");
+  await expect(page.getByTestId("setlist").locator('[data-row="make"] code')).toHaveText("setcpm");
   await expect(page.getByTestId("setlist")).toContainText("Coda · 1 min");
   await expect(page.getByTestId("goal-line")).toBeVisible();
   await expect(page.getByTestId("weekly-rhythm").locator("li")).toHaveCount(7);
   await expect(page.getByTestId("next-unlock")).toBeVisible();
   await expect(page.getByTestId("oak-glance")).toBeVisible();
   await expect(page.getByTestId("album-strip")).toBeVisible();
-  await expect(page.getByTestId("last-sketch")).toContainText("Your sketchbook fills up");
+  await expect(page.getByTestId("last-sketch")).toHaveCount(0);
   // No banned patterns: no red, no countdown, no loss framing.
   await expect(page.locator("main")).not.toContainText(/you'll lose|missed|left to|hours left/i);
   await matrix(page, "today-normal", today);
@@ -195,6 +198,7 @@ test("a whole session: Start (Enter) → New → Wrap up → Quick sketch → Co
   await expect(page.getByTestId("today-card")).toHaveAttribute("data-state", "done");
   await expect(page.getByRole("heading", { name: "Session complete. See you tomorrow." })).toBeVisible();
   await expect(page.getByTestId("today-done")).toContainText("Next time: Heartbeat");
+  await expect(page.getByTestId("last-sketch").getByRole("link")).toHaveText(/quick sketch/i);
   await expect(page.getByTestId("start-session")).toHaveCount(0);
   await matrix(page, "today-done", today);
 });

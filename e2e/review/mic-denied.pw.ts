@@ -3,7 +3,7 @@
 import { expect, test } from "@playwright/test";
 import { fakeMic } from "../../app/src/onboarding/e2e/helpers.ts";
 import u00l02 from "../../content/core/U00/L02/lesson.ts";
-import { continueOn, walkLesson } from "../journey/lesson-walk.ts";
+import { walkLesson } from "../journey/lesson-walk.ts";
 import { noHmr, openToday, resetClock, seed, shootAll, watch } from "./support.ts";
 
 test.use({ launchOptions: { args: fakeMic("voice.wav", "deny") } });
@@ -26,13 +26,16 @@ test("a denied microphone turns the sung step into listen-and-self-check, never 
   await expect(page.getByText(/Quiet mode:/)).toHaveCount(0);
   await expect(page.getByText("close the mic")).toHaveCount(0);
   await shootAll(page, "mic-denied-self-check");
-  await page.getByRole("button", { name: "I heard it" }).click();
+  const heard = page.getByRole("button", { name: "I heard it" });
+  await expect(heard).toBeDisabled();
+  await page.getByTestId("quiet-play").click();
+  await expect(heard).toBeEnabled({ timeout: 20_000 });
+  await heard.click();
   await expect(page.getByText("Noted.", { exact: false })).toBeVisible();
   // On to the Make: Skip (or Continue) is always there.
   const skip = page.getByRole("button", { name: /^(Skip|Continue)/ }).last();
   await expect(skip).toBeEnabled();
   await skip.click();
   await expect(page.getByTestId("lesson-step")).toHaveAttribute("data-step", "S6", { timeout: 20_000 });
-  void continueOn;
   expect(problems).toEqual([]);
 });

@@ -208,17 +208,19 @@ export function useSongMake(lesson: LessonDef, o: { flavour: FlavourId }): SongM
     const bpm = songBpmOf(song, playableTakes(detail));
     const allowed = tempoRangeOf(ex);
     const band = songBandOf(song, detail, { flavour, live: step });
+    const bandKey = ex.key ?? lesson.key;
+    const bandBpm = typeof ex.bpm === "number" ? ex.bpm : lesson.bpm;
     const setup = bandSetupOf(make.ui.band, {
       flavour,
-      key: lesson.key,
-      bpm: lesson.bpm,
+      key: bandKey,
+      bpm: bandBpm,
       at: lesson.id as SessionId,
       song: band,
     });
     const todays = bandSetupOf(make.ui.band, {
       flavour,
-      key: lesson.key,
-      bpm: lesson.bpm,
+      key: bandKey,
+      bpm: bandBpm,
       at: lesson.id as SessionId,
     });
     const oakCopy = withSongTempo(authored.code, bpm, allowed);

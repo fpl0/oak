@@ -171,7 +171,7 @@ test("a chord-quality set: the key first, the chord, then the bass alone, broken
       // Yours, then it: the same voicing in your quality, then the chord.
       await expect(page.getByRole("button", { name: /Compare/ })).toBeVisible();
       await page.keyboard.press("p");
-      await expect(page.getByTestId("stage-text")).toHaveText("Yours, then it…");
+      await expect(page.getByTestId("stage-text")).toHaveText("Your chord first, then Oak’s chord");
       await shoot(page, SHOTS, "w4-quality-wrong", "paper");
     }
     await page.getByTestId("next-trial").focus();
@@ -256,7 +256,13 @@ test("staged chord dictation: bass, quality and numerals right; then wrong, with
     () => (globalThis as { __oakDrillSteps?: unknown }).__oakDrillSteps,
   )) as { bass: string[]; quality: string[]; rn: string[] };
   expect(answers.rn).toEqual(t0.expected.rn);
-  await pad.locator("button").first().focus();
+  const bassOnly = page.getByTestId("hear-bass-now");
+  await expect(bassOnly).toBeVisible({ timeout: 25_000 });
+  await expect(page.getByTestId("replay-budget")).toContainText("Bass alone uses one");
+  await bassOnly.click();
+  await expect(page.getByTestId("drill-runner")).toBeFocused();
+  // No click on the pad is needed after listening.
+
   for (const d of answers.bass) await page.keyboard.press(d.replace(/^[b#]/, ""));
   await page.keyboard.press("Enter");
   await expect(track.locator('[data-step="bass"]')).toHaveAttribute("data-state", "found");
@@ -397,8 +403,8 @@ test("melodic dictation at level 4: written as degrees, then in code, then on th
   await modes.locator('[data-mode="code"]').click();
   // In code: the starter is already in the trial's key; a tune of repeated tonics is not this one.
   const code = page.getByRole("textbox", { name: "Your answer: the code" });
-  await expect(code).toHaveValue(/^n\(""\)\.scale\("[A-G][b#]?\d:major"\)\.s\("piano"\)$/);
-  await code.fill((await code.inputValue()).replace('n("")', 'n("0 0 0 0")'));
+  await expect(code).toHaveValue(/^mel: n\("~ ~ ~ ~"\)\.scale\("[A-G][b#]?\d:major"\)\.s\("piano"\)$/);
+  await code.fill((await code.inputValue()).replace('n("~ ~ ~ ~")', 'n("0 0 0 0")'));
   await shoot(page, SHOTS, "w4-dictation-code", "paper");
   await page.getByTestId("check-answer").click();
   await expect(page.getByTestId("trial-feedback")).toHaveAttribute("data-correct", "false");
@@ -463,11 +469,11 @@ test("the Practice hub shows stage D honestly: levels, mixed practice and its co
   // At the highest level its lessons open: the lesson that opens the next one is named, never a level beyond it.
   const cadence = stage.locator('[data-family="fam.har.cadence"]');
   await expect(cadence).toContainText("Level 3 of 4 · level 4 opens with “Mixolydian Rock”");
-  // Melodic dictation left its own card below its mastery level: in mixed practice, never "mastered".
+  // Melodic dictation still has its own card at level 3. Resting in a mix is covered in w3-integration.
   const dictation = page.getByTestId("stage-C").locator('[data-family="fam.mel.dictation"]');
-  await expect(dictation).toHaveAttribute("data-status", "resting");
+  await expect(dictation).toHaveAttribute("data-status", "unlocked");
   await expect(dictation).toContainText("Level 3 of 9");
-  await expect(dictation.getByTestId("family-resting")).toBeVisible();
+  await expect(dictation.getByTestId("family-resting")).toHaveCount(0);
   await expect(stage).not.toContainText(/\bdue\b/i);
   await stage.scrollIntoViewIfNeeded();
   for (const m of SCREENSHOT_MATRIX) {

@@ -153,7 +153,7 @@ describe("evaluate_strudel", () => {
     const r = await h.call("evaluate_strudel", { code: GOOD, from_bar: -3, bars: 99, key: "C major" });
     expect(r.isError).toBe(false);
     expect(h.ports.grader.evaluated).toEqual([
-      { code: GOOD, fromBar: 1, bars: 16, key: "C major", origin: "tutor" },
+      { code: GOOD, fromBar: 1, bars: 16, key: "C major", defaultBpm: 90, meter: "4/4", origin: "tutor" },
     ]);
     expect(Object.keys(r.json)).toEqual(["ok", "error", "tempo", "tracks", "warnings", "locked_tools"]);
     expect(r.json.tracks[0]).toMatchObject({ label: "mel", total_events: 48 });
@@ -206,6 +206,7 @@ describe("evaluate_strudel", () => {
 describe("get_learner_progress", () => {
   test("returns the contract's shape with its size caps", async () => {
     const h = await harness({
+      request: { graderResult: GRADE },
       setup: (p) => {
         p.progress.progress = {
           ...p.progress.progress,
@@ -378,6 +379,44 @@ describe("get_lesson_context and compare_haps: redacted by the server's rung", (
 });
 
 describe("propose_code", () => {
+  test("one step's 6/8 and D minor govern evaluation, comparison and the persisted card", async () => {
+    const h = await harness({
+      setup(p) {
+        p.lessons.steps.set(STEP_ID, { ...STEP, key: "D minor", meter: "6/8" });
+      },
+    });
+    const ctx = { meter: "6/8", key: "D minor" };
+    await h.call("evaluate_strudel", { code: GOOD, from_bar: 1, bars: 1, key: null });
+    expect(h.ports.grader.evaluated.at(-1)).toMatchObject(ctx);
+    await h.call("compare_haps", {
+      learner_code: null,
+      target: { kind: "code", ref: GOOD },
+      from_bar: 1,
+      bars: 1,
+      mode: "events",
+    });
+    expect(h.ports.grader.compared.at(-1)).toMatchObject(ctx);
+    const result = await h.call("propose_code", card(GOOD, { bars: 1 }));
+    expect(h.ports.grader.evaluated.at(-1)).toMatchObject({ ...ctx, bars: 1 });
+    expect(result.json.shown).toBe(true);
+    const stored = await h.ports.conversations.card(result.json.card_id);
+    expect(stored?.music).toMatchObject(ctx);
+    expect(stored?.applyAllowed).toBe(false);
+  });
+
+  test("a note outside the offered preview cannot rescue a silent bar", async () => {
+    const h = await harness();
+    const check = h.ports.grader.evaluate.bind(h.ports.grader);
+    h.ports.grader.evaluate = async (req, signal) => {
+      const r = await check(req, signal);
+      for (const track of r.tracks) for (const event of track.events) event.bar = 2;
+      return r;
+    };
+    const res = await h.call("propose_code", card(GOOD, { bars: 1 }));
+    expect(res.json).toMatchObject({ shown: false, errors: ["the card is silent in its first 1 bar"] });
+    expect(h.session.cardIds).toHaveLength(0);
+  });
+
   test("lint, then evaluate, then show: a valid card", async () => {
     const h = await harness({
       request: { thread: { subjectKind: "general", subjectId: "general" }, stepId: undefined },
@@ -391,7 +430,7 @@ describe("propose_code", () => {
       locked_tools: [],
     });
     expect(h.ports.grader.evaluated).toEqual([
-      { code: GOOD, fromBar: 1, bars: 4, key: null, origin: "tutor" },
+      { code: GOOD, fromBar: 1, bars: 16, key: null, origin: "tutor" },
     ]);
     const shown = h.events.find((e) => e.type === "card");
     expect(shown?.data).toEqual({
@@ -402,6 +441,7 @@ describe("propose_code", () => {
       code: GOOD,
       explanation: "Listen to the top note.",
       bars: 16,
+      music: { key: null, meter: "4/4", bpm: 90 },
       apply: "applicable",
       applyAllowed: true,
       lockedTools: [],
@@ -529,17 +569,17 @@ describe("propose_code", () => {
     });
   });
 
-  test("title and explanation cannot carry HTML", async () => {
+  test("title keeps Strudel angle brackets as plain text and explanation cannot carry HTML", async () => {
     const h = await harness();
     await h.call(
       "propose_code",
       card(GOOD, {
-        title: "Try <img src=x onerror=1>\nthis",
+        title: "Try <C F G C>\nthis",
         explanation: "<script>x</script> and ![p](http://e/x.png)",
       }),
     );
     const data = h.events.find((e) => e.type === "card")?.data as { title: string; explanation: string };
-    expect(data.title).toBe("Try &lt;img src=x onerror=1> this");
+    expect(data.title).toBe("Try <C F G C> this");
     expect(data.explanation).toBe("&lt;script>x&lt;/script> and p");
   });
 
@@ -639,7 +679,7 @@ describe("submit_*_review", () => {
       review: CAPSTONE_REVIEW,
     });
     // tryCode was run like a card.
-    expect(h.ports.grader.evaluated.at(-1)).toMatchObject({ bars: 4, origin: "tutor" });
+    expect(h.ports.grader.evaluated.at(-1)).toMatchObject({ bars: 2, origin: "tutor" });
     expect((await h.call("submit_capstone_review", CAPSTONE_REVIEW)).json.problems).toEqual([
       "a review has already been accepted",
     ]);
@@ -686,7 +726,7 @@ describe("submit_*_review", () => {
       ...CAPSTONE_REVIEW,
       revisions: [{ ...rev, tryCode: 'mel: n("~ ~")' }],
     });
-    expect(silent.json.problems).toEqual(["revisions[0].tryCode: silent in its first 4 bars"]);
+    expect(silent.json.problems).toEqual(["revisions[0].tryCode: silent in its first 2 bars"]);
   });
 
   test("the revision count comes from the server's review source", async () => {

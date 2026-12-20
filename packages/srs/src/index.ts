@@ -2,6 +2,7 @@
 // and the warm-up planner. Pure and isomorphic; the server is the only writer of cards.
 // Promoted from spikes/s7-srs (srs.ts, governor.ts) with its gotchas fixed: the library runs with fuzz off
 // and no cap; Oak clamps, picks the day and snaps to the learner's day rollover itself.
+export * from "./checkpoint.ts";
 export * from "./composite.ts";
 export * from "./constants.ts";
 export {

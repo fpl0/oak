@@ -22,7 +22,7 @@ const LABEL = { melody: "mel", bass: "bass", chords: "chords" } as const;
  * `[start(from) − p, start(to + 1) − p)`.
  */
 export function phraseWindow(
-  song: Pick<SongDef, "meter" | "pickup" | "answerKey">,
+  song: Pick<SongDef, "meter" | "pickup"> & { answerKey: Pick<SongDef["answerKey"], "phrases"> },
   phrase: number | [number, number],
 ): { from: Rat; to: Rat; bars: [number, number] } {
   const phrases = song.answerKey.phrases ?? [];
@@ -88,10 +88,15 @@ export function phraseMatcher(check: PhraseCheck, stage?: LadderStage): Matcher 
   return LADDER_MATCHERS[3][stage];
 }
 
+/** Musical inputs shared by historical transcriptions and Oak's original scores. */
+export type PhraseScore = Pick<SongDef, "key" | "meter" | "bpm" | "pickup" | "swing" | "answerKey"> & {
+  id: string;
+};
+
 /** The check (or one stage of it) as a transcribe step graded by the normal pipeline. */
 export function phraseCheckExercise(
   check: PhraseCheck,
-  song: SongDef,
+  song: PhraseScore,
   o: { capstoneId?: string; stage?: LadderStage } = {},
 ): ExerciseOf<"transcribe-step"> {
   const w = phraseWindow(song, check.phrase);
@@ -133,7 +138,7 @@ export interface PhraseCheckGradeRequest {
   capstoneId: string;
   check: PhraseCheck;
   /** The song the learner picked (its answer key is the reference). */
-  song: SongDef;
+  song: PhraseScore;
   /** The learner's whole draft. */
   code: string;
   /** Chord checks: the stage being checked (bass first). */

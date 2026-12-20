@@ -41,17 +41,17 @@ export const JC2_TEMPLATE = [
   "",
   JC2_RIDE,
   JC2_HATS,
-  'chords: chord(changes).dict("guidetones").voicing().s("rhodes").gain(.6)',
+  'chords: chord(changes).dict("guidetones").anchor("e4").voicing().s("rhodes").gain(.6)',
   'bass: chord(changes).rootNotes(2).struct("x ~ x ~").s("upright")',
 ].join("\n");
 
 /** The comping rhythm of J4.L02: 1, the "and" of 2 and the "and" of 3, swung. */
 const COMP_RHYTHM = '.struct("x ~ ~ x ~ x ~ ~").swingBy(1/3, 4)';
-export const COMP = `chords: chord(changes).dict("guidetones").voicing()${COMP_RHYTHM}.s("rhodes").gain(.6)`;
+export const COMP = `chords: chord(changes).dict("guidetones").anchor("e4").voicing()${COMP_RHYTHM}.s("rhodes").gain(.6)`;
 
 /** Beats 2–4 of the walk, bar by bar, under the jazz blues (the roots on beat 1 come from `changes`). */
 export const WALK_UPPER =
-  "<[~ a2 c3 b2] [~ a2 ab2 g2] [~ g2 eb2 db2] [~ eb3 f2 a2] [~ ab2 f2 c3] [~ ab2 f2 e2] [~ e2 eb2 c#2] [~ c3 a2 ab2] [~ bb2 f2 db2] [~ bb2 g2 gb2] [~ a2 d2 f#2] [~ bb2 c3 e2]>";
+  "<[~ a2 c3 b2] [~ a2 ab2 g2] [~ g2 eb2 db2] [~ eb2 f2 a2] [~ ab2 f2 c3] [~ ab2 f2 e2] [~ e2 eb2 c#2] [~ c3 a2 ab2] [~ bb2 f2 db2] [~ bb2 g2 gb2] [~ a2 d2 f#2] [~ bb2 c3 e2]>";
 export const walk = (upper = WALK_UPPER, sound = "upright") =>
   `bass: stack(chord(changes).rootNotes(2).struct("x ~ ~ ~"), note("${upper}")).s("${sound}")`;
 export const WALK = walk();
@@ -92,19 +92,19 @@ export function jc2(p: Jc2Parts = {}): string {
 
 /** The walk with beat 4 a repeat of beat 3: roots on 1, chord tones on 3, no approach into any bar line. */
 const NO_APPROACH =
-  "<[~ a2 c3 c3] [~ a2 ab2 ab2] [~ g2 eb2 eb2] [~ eb3 f2 f2] [~ ab2 f2 f2] [~ ab2 f2 f2] [~ e2 eb2 eb2] [~ c3 a2 a2] [~ bb2 f2 f2] [~ bb2 g2 g2] [~ a2 d2 d2] [~ bb2 c3 c3]>";
+  "<[~ a2 c3 c3] [~ a2 ab2 ab2] [~ g2 eb2 eb2] [~ eb2 f2 f2] [~ ab2 f2 f2] [~ ab2 f2 f2] [~ e2 eb2 eb2] [~ c3 a2 a2] [~ bb2 f2 f2] [~ bb2 g2 g2] [~ a2 d2 d2] [~ bb2 c3 c3]>";
 /**
  * The walk crowded into beat 1: the root from the pattern and beats 2–4 as sixteenths inside the first beat, then
  * three beats of rest. The same notes as the reference, in the same order: not a walk.
  */
 const CROWDED_UPPER =
-  "<[[~ a2 c3 b2] ~ ~ ~] [[~ a2 ab2 g2] ~ ~ ~] [[~ g2 eb2 db2] ~ ~ ~] [[~ eb3 f2 a2] ~ ~ ~] [[~ ab2 f2 c3] ~ ~ ~] [[~ ab2 f2 e2] ~ ~ ~] [[~ e2 eb2 c#2] ~ ~ ~] [[~ c3 a2 ab2] ~ ~ ~] [[~ bb2 f2 db2] ~ ~ ~] [[~ bb2 g2 gb2] ~ ~ ~] [[~ a2 d2 f#2] ~ ~ ~] [[~ bb2 c3 e2] ~ ~ ~]>";
+  "<[[~ a2 c3 b2] ~ ~ ~] [[~ a2 ab2 g2] ~ ~ ~] [[~ g2 eb2 db2] ~ ~ ~] [[~ eb2 f2 a2] ~ ~ ~] [[~ ab2 f2 c3] ~ ~ ~] [[~ ab2 f2 e2] ~ ~ ~] [[~ e2 eb2 c#2] ~ ~ ~] [[~ c3 a2 ab2] ~ ~ ~] [[~ bb2 f2 db2] ~ ~ ~] [[~ bb2 g2 gb2] ~ ~ ~] [[~ a2 d2 f#2] ~ ~ ~] [[~ bb2 c3 e2] ~ ~ ~]>";
 const CROWDED = `bass: stack(chord(changes).rootNotes(2).struct("[x ~ ~ ~] ~ ~ ~"), note("${CROWDED_UPPER}")).s("upright")`;
 /** The walk and the comping written out in note names: no chord pattern anywhere. */
 const BY_HAND_CHORDS =
-  'chords: note("<[f3,a3,eb4] [bb2,ab3,d4] [f3,a3,eb4] [[c3,bb3,eb4] [f3,a3,eb4]] [bb2,ab3,d4] [b2,d3,f3,ab3] [f3,a3,eb4] [d3,c4,f#4] [g2,f3,bb3] [c3,bb3,e4] [[f3,a3,eb4] [d3,c4,f#4]] [[g2,f3,bb3] [c3,bb3,e4]]>").struct("x ~ ~ x ~ x ~ ~").swingBy(1/3, 4).s("rhodes").gain(.6)';
+  'chords: note("<[f3,a3,eb4] [d3,ab3,bb3] [f3,a3,eb4] [[eb3,bb3,c4] [f3,a3,eb4]] [d3,ab3,bb3] [d3,f3,ab3,b3] [f3,a3,eb4] [d3,c4,f#4] [f3,g3,bb3] [e3,bb3,c4] [[f3,a3,eb4] [d3,c4,f#4]] [[f3,g3,bb3] [e3,bb3,c4]]>").struct("x ~ ~ x ~ x ~ ~").swingBy(1/3, 4).s("rhodes").gain(.6)';
 const BY_HAND_WALK =
-  'bass: note("<[f2 a2 c3 b2] [bb2 a2 ab2 g2] [f2 g2 eb2 db2] [c2 eb3 f2 a2] [bb2 ab2 f2 c3] [b2 ab2 f2 e2] [f2 e2 eb2 c#2] [d2 c3 a2 ab2] [g2 bb2 f2 db2] [c2 bb2 g2 gb2] [f2 a2 d2 f#2] [g2 bb2 c3 e2]>").s("upright")';
+  'bass: note("<[f2 a2 c3 b2] [bb2 a2 ab2 g2] [f2 g2 eb2 db2] [c2 eb2 f2 a2] [bb2 ab2 f2 c3] [b2 ab2 f2 e2] [f2 e2 eb2 c#2] [d2 c3 a2 ab2] [g2 bb2 f2 db2] [c2 bb2 g2 gb2] [f2 a2 d2 f#2] [g2 bb2 c3 e2]>").s("upright")';
 /** Beats 2–4 for U11's blues (F7 B♭7 F7 F7 | B♭7 B♭7 F7 F7 | C7 B♭7 F7 C7): a walk that suits it. */
 const U11_WALK =
   "<[~ a2 c3 b2] [~ a2 ab2 gb2] [~ a2 c3 e2] [~ eb3 c3 a2] [~ d3 f2 a2] [~ ab2 f2 e2] [~ a2 c3 e2] [~ eb3 c3 b1] [~ e2 g2 b2] [~ d3 f2 e2] [~ a2 c3 c#2] [~ e2 g2 e2]>";
@@ -112,12 +112,16 @@ const U11_WALK =
 /** The pieces the brief's tests grade, by name. */
 export const JC2_PIECES = {
   template: JC2_TEMPLATE,
+  sharedChart: jc2({})
+    .replace("\ndrums:", "\nconst chart = chord(changes)\ndrums:")
+    .replaceAll("chord(changes).", "chart."),
+  copiedChart: jc2({ bass: WALK.replace("chord(changes)", `chord("${JAZZ_BLUES}")`) }),
   /** jazz-soul, the reference: Rhodes shells, the walk on the upright, the head on the muted trumpet, at 132. */
   jazzSoul: jc2(),
   /** pop: piano shells, the walk on the electric bass, the head on the piano, at 120. */
   pop: jc2({
     bpm: 120,
-    chords: `chords: chord(changes).dict("guidetones").voicing()${COMP_RHYTHM}.s("piano").gain(.5)`,
+    chords: `chords: chord(changes).dict("guidetones").anchor("e4").voicing()${COMP_RHYTHM}.s("piano").gain(.5)`,
     bass: walk(WALK_UPPER, "ebass"),
     mel: head("piano"),
   }),
@@ -125,30 +129,40 @@ export const JC2_PIECES = {
   indie: jc2({
     bpm: 112,
     changes: JAZZ_BLUES_AM7,
-    chords: `chords: chord(changes).dict("guidetones").voicing()${COMP_RHYTHM}.s("cleangtr").gain(.5)`,
+    chords: `chords: chord(changes).dict("guidetones").anchor("e4").voicing()${COMP_RHYTHM}.s("cleangtr").gain(.5)`,
     bass: walk(WALK_UPPER, "upright"),
     mel: head("acgtr"),
   }),
-  /** funk: rootless `lefthand` voicings anchored at A4 on the Rhodes, the fingerbass walking, the organ head, at 144. */
+  /** funk: `guidetones` voicings anchored at E4 on the Rhodes, the fingerbass walking, the organ head, at 144. */
   funk: jc2({
     bpm: 144,
-    chords: `chords: chord(changes).dict("lefthand").anchor("a4").voicing()${COMP_RHYTHM}.s("rhodes").gain(.45)`,
+    chords: `chords: chord(changes).dict("guidetones").anchor("e4").voicing()${COMP_RHYTHM}.s("rhodes").gain(.45)`,
     bass: walk(WALK_UPPER, "fingerbass"),
     mel: head("organ"),
   }),
-  /** The head on the vibes at 160, rootless comping on the Rhodes. */
+  /** The head on the vibes at 160, `guidetones` comping anchored at E4 on the Rhodes. */
   vibes160: jc2({
     bpm: 160,
-    chords: `chords: chord(changes).dict("lefthand").anchor("a4").voicing()${COMP_RHYTHM}.s("rhodes").gain(.5)`,
+    chords: `chords: chord(changes).dict("guidetones").anchor("e4").voicing()${COMP_RHYTHM}.s("rhodes").gain(.5)`,
     mel: head("vibes"),
   }),
   /** The comping on 2 and 4 (the bass alone on beat 1), the head on the vibes, at 104. */
   twoAndFour: jc2({
     bpm: 104,
     chords:
-      'chords: chord(changes).dict("guidetones").voicing().struct("~ x ~ x").swingBy(1/3, 4).s("rhodes").gain(.6)',
+      'chords: chord(changes).dict("guidetones").anchor("e4").voicing().struct("~ x ~ x").swingBy(1/3, 4).s("rhodes").gain(.6)',
     mel: head("vibes"),
   }),
+  /** A pair of eighths from the comping carries the swing while the ride keeps straight time.
+   * The answer changes one pitch and leaves the space between calls intact. */
+  sparse: jc2({
+    drums: ['drums: s("rd*4").bank("jazzkit").gain(.6)', JC2_HATS],
+    chords: COMP.replace("x ~ ~ x ~ x ~ ~", "x x ~ ~ x x ~ ~"),
+    mel: 'mel: arrange([12, note("<[f4 ~ a4 ~] d5 ~!4 c5 a4 ~!4>")], [12, note("<[f4 ~ a4 ~] d5 ~!4 c5 f4 ~!4>")]).s("vibes")',
+  }),
+  oneNote: jc2({ mel: 'mel: arrange([12, note("<a4 ~!11>")], [12, note("<c5 ~!11>")]).s("vibes")' }),
+  noAnswer: jc2({ mel: `mel: arrange([12, ${HEAD_1}], [12, silence]).s("vibes")` }),
+  staticHead: jc2({ mel: 'mel: arrange([12, note("f4*2")], [12, note("f4*4")]).s("vibes")' }),
   /** WRONG (the right function, no walk): the four notes of each bar crowded into beat 1. */
   crowded: jc2({ bass: CROWDED }),
   /** WRONG: roots on 1 and chord tones on 3, but beat 4 repeats beat 3: no bar line is approached. */

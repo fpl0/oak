@@ -4,18 +4,20 @@
 // surfaces queue (context.ts) one at a time, and is never a dead panel: when the tutor is off, closed for a
 // checkpoint or a drill trial, or the server is down, it says why and what to do.
 import type { SubjectRef, ThreadKind, TutorNote } from "@oak/api";
-import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { clsx } from "clsx";
 import { Clock, Lightbulb, Lock, MessageSquareText, Send, Square, Stethoscope, X } from "lucide-react";
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { Activity, type ReactNode, useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { useHealth, useTutorRetractNote, useTutorStatus, useTutorTimeline } from "../lib/queries.ts";
+import { useShell } from "../lib/shell-store.ts";
 import { useLaterCreate, useLaterOpen } from "../session/today/later-queries.ts";
+import { useHotkeys } from "../ui/keys/KeymapProvider.tsx";
 import { Button } from "../ui/kit/Button.tsx";
 import { Skeleton } from "../ui/kit/basics.tsx";
 import { Callout } from "../ui/kit/Controls.tsx";
 import { SERVER_DOWN } from "../ui/kit/QueryState.tsx";
 import { toast } from "../ui/kit/Toast.tsx";
+import { useRecheckTutor } from "./BackendField.tsx";
 import {
   askChat,
   askExplain,
@@ -26,24 +28,37 @@ import {
   chipRemovable,
   chipsOf,
   dismissNotice,
-  isReviewKind,
-  patchSubject,
+  replyNotice,
   sameThread,
-  setReviewRequest,
-  subjectSections,
   type TutorSubject,
-  takeAsk,
   toggleChip,
+  useExcluded,
+  useReviewBlock,
   useReviewRequest,
   useTutorContext,
+  useTutorName,
 } from "./context.ts";
+import { draftKey, useTutorDraft } from "./drafts.ts";
+import { EarPractice } from "./EarPractice.tsx";
 import { shownSubject, usePanelView, useShownSubject, useTokenContext } from "./hooks.ts";
 import { LaterOfferContext, Markdown } from "./Markdown.tsx";
+import { parseMarkdown, plainText } from "./markdown.ts";
 import type { TokenContext } from "./music-tokens.ts";
+import { tutorName } from "./providers.ts";
+import { suggestedPrompts } from "./questions.ts";
+import { ReviewPrivacy } from "./ReviewPrivacy.tsx";
+import { migrateDone } from "./review-done.ts";
 import { REVIEW_WAIT_MS, reviewPending, unansweredReviewAt } from "./review-request.ts";
-import { DayDivider, dayLabel, HistoryEntry, LiveTurnView, learnerDay } from "./Timeline.tsx";
+import {
+  DayDivider,
+  dayLabel,
+  HistoryEntry,
+  LiveTurnView,
+  learnerDay,
+  settledReviewEntryId,
+} from "./Timeline.tsx";
 import { reasonText } from "./TutorSettings.tsx";
-import { onTurns, sendTurn, settleThread, stopTurn, streamingTurn, turnsOf, useTurns } from "./turns.ts";
+import { settleThread, stopTurn, streamingTurn, turnsOf, useTurns } from "./turns.ts";
 
 // --- the Later offer (Oak 2.0 W1, PLAN S7) ---------------------------------------------------------------
 
@@ -104,66 +119,6 @@ function withLaterOffer(key: string, kind: ThreadKind, question: string | null, 
   );
 }
 
-// --- ask runner and turn side effects --------------------------------------------------------------
-
-/** Runs queued asks one at a time and keeps the server's facts (rung, timeline, notes) in step. */
-function useTurnEffects(): void {
-  const qc = useQueryClient();
-  const queue = useTutorContext((s) => s.queue.length);
-  const streaming = useTurns((s) => s.turns.some((t) => t.state.status === "streaming"));
-  useEffect(() => {
-    if (queue === 0 || streaming) return;
-    const ask = takeAsk();
-    if (!ask) return;
-    // The thread the ask is about comes into view.
-    const current = useTutorContext.getState().subject;
-    const thread = ask.request.thread;
-    if (thread.subjectKind === "general" && current?.thread.subjectKind !== "general")
-      usePanelView.setState({ general: true, override: null });
-    else if (current && sameThread(current.thread, thread))
-      usePanelView.setState({ general: false, override: null });
-    else
-      usePanelView.setState({
-        general: false,
-        override: ask.subject ?? { thread, title: ask.label, tutorOpen: true },
-      });
-    void sendTurn(ask.request, ask.label);
-  }, [queue, streaming]);
-
-  useEffect(
-    () =>
-      onTurns({
-        meta(turn, meta) {
-          if (meta.rung !== null) {
-            patchSubject(turn.thread, { rung: meta.rung });
-            void qc.invalidateQueries({ queryKey: ["api", "steps.state"] });
-          }
-        },
-        finished(turn) {
-          // c9: a review request that ended before reaching the server (no meta) has nothing on the timeline to
-          // wait for: its "pending" clears at once, here and on the capstone Brief.
-          if (isReviewKind(turn.kind)) {
-            const st = turn.state;
-            setReviewRequest(
-              turn.thread,
-              st.status === "done" ? "answered" : st.meta === null ? "failed-early" : "failed",
-              st.error?.message,
-            );
-          }
-          void qc.invalidateQueries({ queryKey: ["api", "tutor.timeline"] });
-          void qc.invalidateQueries({ queryKey: ["api", "tutor.notes"] });
-          // Every turn is counted in this month's usage (reviews included); a review lands on its version.
-          void qc.invalidateQueries({ queryKey: ["api", "tutor.usage"] });
-          void qc.invalidateQueries({ queryKey: ["api", "tutor.status"] });
-          if (turn.state.review)
-            for (const name of ["capstones.get", "tutor.reviews", "album.track", "transcriptions.get"])
-              void qc.invalidateQueries({ queryKey: ["api", name] });
-        },
-      }),
-    [qc],
-  );
-}
-
 // --- header ------------------------------------------------------------------------------------------
 
 type Availability = "checking" | "ready" | "off" | "down";
@@ -178,16 +133,17 @@ function useAvailability(): Availability {
 
 const STATUS_LINE: Record<Availability, { text: string; dot: string }> = {
   checking: { text: "Checking…", dot: "bg-text-3" },
-  ready: { text: "Claude · ready", dot: "bg-accent" },
+  ready: { text: "ready", dot: "bg-accent" },
   off: { text: "Tutor off", dot: "bg-text-3" },
   down: { text: SERVER_DOWN.title, dot: "bg-issue" },
 };
 
 function ThreadSwitch({ subject }: { subject: TutorSubject | null }) {
   const view = usePanelView();
+  const buttons = useRef<(HTMLButtonElement | null)[]>([]);
   const shown = shownSubject(subject, view);
   const main = view.override && !view.general ? view.override : subject;
-  if (!main || main.thread.subjectKind === "general") return null;
+  if (!shown.tutorOpen || !main || main.thread.subjectKind === "general") return null;
   const general = shown.thread.subjectKind === "general";
   const opts = [
     { v: false, label: main.title },
@@ -199,13 +155,26 @@ function ThreadSwitch({ subject }: { subject: TutorSubject | null }) {
       aria-label="Thread"
       className="flex w-full min-w-0 rounded-control border border-border p-0.5 text-xs"
     >
-      {opts.map((o) => (
+      {opts.map((o, index) => (
         // biome-ignore lint/a11y/useSemanticElements: a two-option segmented switch.
         <button
           key={String(o.v)}
           type="button"
           role="radio"
           aria-checked={general === o.v}
+          tabIndex={general === o.v ? 0 : -1}
+          ref={(el) => {
+            buttons.current[index] = el;
+          }}
+          onKeyDown={(e) => {
+            if (e.altKey || e.ctrlKey || e.metaKey) return;
+            const arrow = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key);
+            if (!arrow && e.key !== "Home" && e.key !== "End") return;
+            e.preventDefault();
+            const next = arrow ? 1 - index : e.key === "Home" ? 0 : 1;
+            usePanelView.setState({ general: next === 1 });
+            buttons.current[next]?.focus();
+          }}
           onClick={() => usePanelView.setState({ general: o.v })}
           data-thread={o.v ? "general" : "subject"}
           className={clsx(
@@ -224,6 +193,7 @@ function ThreadSwitch({ subject }: { subject: TutorSubject | null }) {
 
 export function TutorStatusLine() {
   const a = useAvailability();
+  const name = useTutorName("Tutor");
   const line = STATUS_LINE[a];
   return (
     <span
@@ -232,7 +202,7 @@ export function TutorStatusLine() {
       data-state={a}
     >
       <span aria-hidden className={clsx("size-2 rounded-full", line.dot)} />
-      {line.text}
+      {a === "ready" ? `${name} · ${line.text}` : line.text}
     </span>
   );
 }
@@ -241,34 +211,35 @@ export function TutorStatusLine() {
 
 const CHIP_SEES: Record<ContextChip["id"], string> = {
   step: "Which lesson and step you are on. The server adds the prompt, never an answer you have not reached.",
-  code: "The code in your editor now.",
+  code: "The code in your editor now. In Studio this includes the meter, tempo and any key shown.",
   answer:
     "Your answer as you gave it: the notes or chords you placed, the numerals or choices you picked, how close each sung note was, the code you wrote by ear, or your transcription with Oak's bar-by-bar check. Never the expected answer or the hidden source.",
-  key: "The key the music on screen is in, so degrees and numerals mean the same to Claude as to you.",
+  key: "The key the music on screen is in, so degrees and numerals mean the same to the tutor as to you.",
   labels:
-    "Which note labels you see (degrees, solfège, note names), so Claude names notes the way you read them.",
+    "Which note labels you see (degrees, solfège, note names), so the tutor names notes the way you read them.",
   result: "Oak's last check of this step, held back to what your hints have opened.",
-  hints: "How many hints are open. Claude says no more than they allow.",
+  hints: "How many hints are open. The tutor says no more than they allow.",
   selection: "The code you selected, added under your message.",
-  sketch: "This sketch: its title and code.",
-  capstone: "This capstone's brief and your code.",
-  track: "This album track and its code.",
-  transcription: "This transcription's code and checklist.",
+  sketch: "Which sketch this conversation is about.",
+  capstone: "Which capstone and brief this conversation is about.",
+  track: "Which album track this conversation is about.",
+  transcription: "Which transcription this conversation is about.",
   form: "The sections of the music on screen and their bars, named as the section ribbon names them.",
   song: "The song this lesson builds: its title, its style, what you already play in it and today's line.",
 };
 
 function Chips({ subject }: { subject: TutorSubject }) {
-  const excluded = useTutorContext((s) => s.excluded);
+  const name = useTutorName("Tutor");
+  const excluded = useExcluded(subject.thread);
   const lenses = useTutorContext((s) => s.lenses);
-  const chips = chipsOf(subject, lenses);
+  const chips = chipsOf(subject, lenses, excluded.includes("code") || excluded.includes("answer"));
   const [open, setOpen] = useState(false);
   const id = useId();
   if (chips.length === 0 && subject.thread.subjectKind !== "transcription") return null;
   return (
     <div className="border-b border-border px-3 py-2">
       <div className="flex items-center justify-between gap-2">
-        <p className="text-xs text-text-3">Claude will see</p>
+        <p className="text-xs text-text-3">{name} will see</p>
         <button
           type="button"
           aria-expanded={open}
@@ -276,12 +247,12 @@ function Chips({ subject }: { subject: TutorSubject }) {
           onClick={() => setOpen((v) => !v)}
           className="text-xs text-link underline-offset-2 hover:underline"
         >
-          {open ? "Hide details" : "What Claude sees"}
+          {open ? "Hide details" : `What ${name} sees`}
         </button>
       </div>
       <ul
         className="mt-1.5 flex flex-wrap gap-1.5"
-        aria-label="Context sent with your next message"
+        aria-label="Context for your next message"
         data-testid="context-chips"
       >
         {chips.map((c) => {
@@ -293,11 +264,11 @@ function Chips({ subject }: { subject: TutorSubject }) {
                 <button
                   type="button"
                   aria-pressed={!off}
-                  onClick={() => toggleChip(c.id)}
+                  onClick={() => toggleChip(c.id, subject.thread)}
                   data-chip={c.id}
-                  aria-label={`${c.label}: ${off ? "not sent. Include it" : "sent. Leave it out"}`}
+                  aria-label={`${c.label}. ${off ? "Left out of your next message. Include it" : "Included in your next message. Leave it out"}`}
                   className={clsx(
-                    "inline-flex h-6 items-center gap-1 rounded-full border px-2 text-xs whitespace-nowrap",
+                    "inline-flex min-h-6 items-center gap-1 rounded-full border px-2 text-xs",
                     off
                       ? "border-dashed border-border text-text-3 line-through"
                       : "border-accent/40 bg-lane-in text-text hover:bg-surface-2",
@@ -336,6 +307,13 @@ function Chips({ subject }: { subject: TutorSubject }) {
             </div>
           ))}
           <div>
+            <dt className="inline font-medium text-text">Sharing </dt>
+            <dd className="inline">
+              These choices stay with this thread until you reload or quit. Earlier messages remain in its
+              history. A review needs permission to share the saved version of your music.
+            </dd>
+          </div>
+          <div>
             <dt className="inline font-medium text-text">Never: </dt>
             <dd className="inline">your audio, your voice or your files.</dd>
           </div>
@@ -348,15 +326,16 @@ function Chips({ subject }: { subject: TutorSubject }) {
 // --- notes -------------------------------------------------------------------------------------------
 
 function Notes({ notes, thread, ctx }: { notes: TutorNote[]; thread: SubjectRef; ctx: TokenContext }) {
+  const name = useTutorName("Tutor");
   const retract = useTutorRetractNote();
   const live = notes.filter((n) => !n.retractedAt).slice(0, 5);
   if (live.length === 0) return null;
   return (
     <section
-      aria-label="Notes Claude keeps"
+      aria-label={`Notes ${name} keeps`}
       className="flex flex-col gap-1.5 rounded-card border border-border p-2.5"
     >
-      <h3 className="font-sans text-xs font-semibold text-text-3">Notes Claude keeps on this</h3>
+      <h3 className="font-sans text-xs font-semibold text-text-3">Notes {name} keeps on this</h3>
       <ul className="flex flex-col gap-1.5">
         {live.map((n) => (
           <li key={n.id} className="flex items-start justify-between gap-2 text-sm">
@@ -387,66 +366,14 @@ function Notes({ notes, thread, ctx }: { notes: TutorNote[]; thread: SubjectRef;
 
 // --- quick actions and prompts ------------------------------------------------------------------------
 
-/** The three suggested prompts for the state (ux §6.3). */
-export function suggestedPrompts(s: TutorSubject): string[] {
-  const failed = s.lastResult && s.lastResult.status !== "pass" && s.lastResult.status !== "ungraded";
-  if (s.thread.subjectKind === "drill") return ["How do I hear 6 against 4?", "A memory hook for ♭7?"];
-  if (s.thread.subjectKind === "transcription")
-    return ["Does this chord fit the bass?", "What form is this?", "Where should I listen next?"];
-  // Wave 5: a song in sections asks about its form; the Wave 5 capstones about what their briefs grade.
-  const sectioned = subjectSections(s).length > 0;
-  const id = s.thread.subjectId;
-  if (s.thread.subjectKind === "capstone" && (id === "C3" || id === "C4"))
-    return [
-      "Does my chorus contrast enough with the verse?",
-      "Where could the energy rise?",
-      "Is my bass locked to the kick?",
-    ];
-  if (s.thread.subjectKind === "capstone" && id === "C5")
-    return [
-      "Does my turnaround lead back to bar 1?",
-      "Is my shuffle swinging?",
-      "How could my riff answer itself?",
-    ];
-  if (s.thread.subjectKind === "capstone" && id === "X2")
-    return [
-      "What should I listen for in the bass?",
-      "How do I hear where the chords change?",
-      "Where should I listen next?",
-    ];
-  if ((s.thread.subjectKind === "sketch" || s.thread.subjectKind === "track") && sectioned)
-    return [
-      "Does my chorus contrast enough with the verse?",
-      "Where could the energy rise?",
-      "Help me add a bridge",
-    ];
-  if (s.thread.subjectKind === "sketch" || s.thread.subjectKind === "track")
-    return ["What's this progression called?", "How could this swing?", "Help me add a bass line"];
-  if (s.thread.subjectKind === "capstone")
-    return [
-      "Is my melody too jumpy?",
-      "Suggest a stronger ending",
-      "What would make bar 4 more interesting?",
-    ];
-  if (s.graded && !s.passed && failed) {
-    const bar = s.lastResult?.diagnostics.find((d) => d.where?.bar)?.where?.bar;
-    return [
-      bar ? `What's different in bar ${bar}?` : "Where should I look first?",
-      "Why does this sound off?",
-    ];
-  }
-  if (s.lessonId && s.graded === false)
-    return ["Why does 7 pull to 1?", "Play me this idea in minor", "How would a jazz player use this?"];
-  if (s.passed) return ["Why does this work?", "What could I try next?"];
-  return ["What is a scale degree?", "Why does n start at 0?", "What should I practise today?"];
-}
-
 function QuickActions({ subject, disabled }: { subject: TutorSubject; disabled: boolean }) {
+  const name = useTutorName("Tutor");
   const rung = subject.rung ?? 0;
   // c9: "Request review" follows the same pending state as the capstone Brief: this browser's request, and the
   // server's timeline (a review asked from the Brief, or from another tab, that has not come back yet).
   const reviewable =
     subject.thread.subjectKind === "capstone" || subject.thread.subjectKind === "transcription";
+  const hidden = useReviewBlock(subject.thread, subject.albumTrackId);
   const request = useReviewRequest(reviewable ? subject.thread : null);
   const timeline = useTutorTimeline(reviewable ? subject.thread : null);
   const entries = timeline.data?.entries ?? [];
@@ -461,7 +388,8 @@ function QuickActions({ subject, disabled }: { subject: TutorSubject; disabled: 
   }, [askedAt]);
   const failed =
     subject.lastResult && (subject.lastResult.status === "fail" || subject.lastResult.status === "error");
-  const hintable = subject.thread.subjectKind === "lesson" && subject.graded === true && !subject.passed;
+  const hintable =
+    subject.thread.subjectKind === "lesson" && subject.graded === true && !subject.passed && rung < 4;
   const actions: {
     key: string;
     icon: ReactNode;
@@ -495,39 +423,42 @@ function QuickActions({ subject, disabled }: { subject: TutorSubject; disabled: 
         run: () => void askExplain(),
       });
   }
-  if (subject.thread.subjectKind === "capstone" && subject.capstoneId)
+  if (subject.thread.subjectKind === "capstone" && subject.capstoneId && subject.reviewDraft !== null)
     actions.push({
       key: "review",
       icon: <MessageSquareText aria-hidden className="size-3.5" />,
       label: waiting ? "Review requested" : "Request review",
       waiting,
       cost: waiting
-        ? "Claude is writing the review. It appears here and in the Brief."
-        : "Reviews your last saved draft. It never affects pass or fail.",
+        ? `${name} is writing the review. It appears here and in the Brief.`
+        : `Sends your saved draft${subject.reviewDraft ? ` (v${subject.reviewDraft.version})` : ""} and its checks for review. It never affects pass or fail.`,
       run: () =>
         void askReview({
           capstoneId: subject.capstoneId as string,
           title: subject.title,
           code: subject.code ?? "",
+          ...(subject.reviewDraft ? { reviewDraft: subject.reviewDraft } : {}),
           ...(subject.albumTrackId !== undefined && subject.albumVersion !== undefined
             ? { albumTrackId: subject.albumTrackId, albumVersion: subject.albumVersion }
             : {}),
         }),
     });
-  if (subject.thread.subjectKind === "transcription" && subject.code)
+  const reviewCode =
+    subject.transcriptionReviewCode === undefined ? subject.code : subject.transcriptionReviewCode;
+  if (subject.thread.subjectKind === "transcription" && reviewCode)
     actions.push({
       key: "review-transcription",
       icon: <MessageSquareText aria-hidden className="size-3.5" />,
       label: waiting ? "Review requested" : "Request review",
       waiting,
       cost: waiting
-        ? "Claude is writing the review. It appears here when it is done."
-        : "Reviews your saved transcription from its code and checklist, never audio. It never affects pass or fail.",
+        ? `${name} is writing the review. It appears here when it is done.`
+        : `Sends your saved code${subject.transcriptionVersion ? ` (v${subject.transcriptionVersion})` : ""} and checklist. Audio stays here. A review does not change your grade.`,
       run: () =>
         void askTranscriptionReview({
           projectId: subject.thread.subjectId,
           title: subject.title,
-          code: subject.code as string,
+          code: reviewCode,
           ...(subject.transcriptionVersion !== undefined ? { version: subject.transcriptionVersion } : {}),
         }),
     });
@@ -539,13 +470,13 @@ function QuickActions({ subject, disabled }: { subject: TutorSubject; disabled: 
       : null;
   return (
     <div className="flex flex-col gap-1" data-testid="quick-actions">
-      <ul className="flex flex-wrap gap-1.5" aria-label="Ask Claude">
+      <ul className="flex flex-wrap gap-1.5" aria-label={`Ask ${name}`}>
         {actions.map((a) => (
           <li key={a.key}>
             <Button
               size="sm"
               icon={a.icon}
-              disabled={disabled || a.waiting === true}
+              disabled={disabled || a.waiting === true || (reviewable && !!hidden)}
               onClick={a.run}
               data-action={a.key}
               data-waiting={a.waiting ? "" : undefined}
@@ -555,6 +486,9 @@ function QuickActions({ subject, disabled }: { subject: TutorSubject; disabled: 
           </li>
         ))}
       </ul>
+      {reviewable && hidden && !waiting && (
+        <ReviewPrivacy thread={subject.thread} albumId={subject.albumTrackId} />
+      )}
       <p className="text-xs text-text-3">{hintCaption ?? captions.join(" ")}</p>
     </div>
   );
@@ -562,34 +496,29 @@ function QuickActions({ subject, disabled }: { subject: TutorSubject; disabled: 
 
 // --- composer ----------------------------------------------------------------------------------------
 
-const draftRef: { text: string; last: string } = { text: "", last: "" };
-
 function Composer({
   subject,
   disabled,
   why,
   streaming,
   inputRef,
-  draft,
-  setDraft,
+  composer,
 }: {
   subject: TutorSubject;
   disabled: boolean;
   why: string | null;
   streaming: boolean;
   inputRef: React.RefObject<HTMLTextAreaElement | null>;
-  draft: string;
-  setDraft(v: string): void;
+  composer: ReturnType<typeof useTutorDraft>;
 }) {
+  const { text: draft, last, edit: setDraft, sent } = composer;
   const id = useId();
+  const name = useTutorName("the tutor");
   const send = () => {
     const text = draft.trim();
     if (!text || disabled || streaming) return;
     const r = askChat(text, subject);
-    if (r.ok) {
-      draftRef.last = text;
-      setDraft("");
-    }
+    if (r.ok) sent(text);
   };
   return (
     <form
@@ -600,7 +529,7 @@ function Composer({
       }}
     >
       <label htmlFor={id} className="sr-only">
-        Message Claude
+        Message {name}
       </label>
       <div className="flex items-end gap-2">
         <textarea
@@ -620,9 +549,9 @@ function Composer({
               e.preventDefault();
               e.stopPropagation();
               stopTurn();
-            } else if (e.key === "ArrowUp" && !draft && draftRef.last) {
+            } else if (e.key === "ArrowUp" && !e.nativeEvent.isComposing && !draft && last) {
               e.preventDefault();
-              setDraft(draftRef.last);
+              setDraft(last);
             }
           }}
           className="max-h-40 min-h-[2.75rem] min-w-0 flex-1 resize-y rounded-control border border-border bg-bg px-2.5 py-2 text-sm placeholder:text-text-3 disabled:opacity-60"
@@ -650,9 +579,11 @@ function Composer({
           </Button>
         )}
       </div>
-      <p className="text-xs text-text-3">
-        {streaming ? "Esc stops Claude." : "Enter sends · Shift+Enter for a new line · ↑ recalls"}
-      </p>
+      {!disabled && (
+        <p className="text-xs text-text-3">
+          {streaming ? `Esc stops ${name}.` : "Enter sends · Shift+Enter for a new line · ↑ recalls"}
+        </p>
+      )}
     </form>
   );
 }
@@ -661,37 +592,26 @@ function Composer({
 
 function OffGuidance({ down }: { down: boolean }) {
   const status = useTutorStatus();
-  const health = useHealth();
   const offReason = useTutorContext((s) => s.offReason);
-  const qc = useQueryClient();
-  const [checking, setChecking] = useState(false);
-  const recheck = async () => {
-    setChecking(true);
-    try {
-      await qc.fetchQuery({
-        queryKey: ["api", "tutor.status", { query: { refresh: "1" } }],
-        queryFn: async () =>
-          (await import("../lib/api.ts")).callApi("tutor.status", { query: { refresh: "1" } }),
-      });
-      await Promise.all([health.refetch(), status.refetch()]);
-    } finally {
-      setChecking(false);
-    }
-  };
+  const { checking, recheck } = useRecheckTutor();
   const s = status.data;
-  const signedOut = s?.backends.find((b) => b.id === "claude-cli" && b.reason === "not_logged_in");
+  const signedOut = s?.backends.find(
+    (b) => b.id === (s.setting === "auto" ? "claude-cli" : s.setting) && b.reason === "not_logged_in",
+  );
   const title = down
     ? SERVER_DOWN.title
     : s?.setting === "off"
       ? "The tutor is turned off"
-      : signedOut && s?.setting !== "anthropic-api"
-        ? "Claude is not signed in"
+      : signedOut
+        ? `${tutorName(signedOut.id)} is not signed in`
         : "The tutor is off";
   const body = down
-    ? SERVER_DOWN.body
-    : (s?.guidance ??
-      reasonText(s?.reason ?? null) ??
-      (offReason === "unreachable" ? "Claude could not be reached right now." : null));
+    ? "Keep this page open while you reconnect so your draft stays here. Check again when Oak is running."
+    : s?.setting === "off"
+      ? "Lessons, hints and ear practice work without the tutor. To turn it on again, choose a provider in Tutor settings."
+      : (s?.guidance ??
+        reasonText(s?.reason ?? null) ??
+        (offReason === "unreachable" ? "The tutor could not be reached right now." : null));
   return (
     <Callout
       tone="info"
@@ -703,6 +623,7 @@ function OffGuidance({ down }: { down: boolean }) {
           </Button>
           <Link
             to="/settings/tutor"
+            onClick={() => useShell.getState().setTutorDrawerOpen(false)}
             className="text-sm font-medium text-link underline-offset-2 hover:underline"
           >
             Settings › Tutor
@@ -712,7 +633,7 @@ function OffGuidance({ down }: { down: boolean }) {
     >
       <span data-testid="tutor-off">
         {body && <span className="block">{body}</span>}
-        {!/without the tutor/i.test(body ?? "") && (
+        {!down && !/without the tutor/i.test(body ?? "") && (
           <span className="block">Lessons, hints and grading all work without the tutor.</span>
         )}
       </span>
@@ -720,11 +641,11 @@ function OffGuidance({ down }: { down: boolean }) {
   );
 }
 
-function closedCopy(subject: TutorSubject, reason: string | null): string {
+function closedCopy(subject: TutorSubject, reason: string | null, name: string): string {
   if (reason) return reason;
   if (!subject.tutorOpen && subject.closedNotice) return subject.closedNotice;
   if (subject.thread.subjectKind === "checkpoint")
-    return "Checkpoint in progress. Claude reviews it with you afterwards.";
+    return `Checkpoint in progress. ${name} reviews it with you afterwards.`;
   if (subject.thread.subjectKind === "drill")
     return "The tutor is off during drill trials. It opens again between sets.";
   return "The tutor is closed here. It opens again afterwards.";
@@ -737,40 +658,46 @@ function ThreadBody({
   off,
   ctx,
   onRephrase,
-  closedReasonOut,
+  timeline,
 }: {
   subject: TutorSubject;
   off: boolean;
   ctx: TokenContext;
   onRephrase(text: string): void;
-  closedReasonOut(reason: string | null, open: boolean): void;
+  timeline: ReturnType<typeof useTutorTimeline>;
 }) {
+  const name = useTutorName("Tutor");
   const thread: SubjectRef = subject.thread;
-  const timeline = useTutorTimeline(subject.tutorOpen ? thread : null);
   const allTurns = useTurns((s) => s.turns);
   const turns = turnsOf(allTurns, thread);
   const updatedAt = timeline.dataUpdatedAt;
-  useEffect(() => {
-    if (updatedAt) settleThread(thread, updatedAt);
-  }, [updatedAt, thread]);
   const tl = timeline.data;
+  const entries = tl?.entries ?? [];
   useEffect(() => {
-    closedReasonOut(tl ? tl.closedReason : null, tl ? tl.tutorOpen : true);
-  }, [tl, closedReasonOut]);
+    if (!updatedAt) return;
+    const currentTurns = turnsOf(useTurns.getState().turns, thread);
+    for (const t of currentTurns) {
+      if (t.state.status !== "done" || t.finishedAt === null || t.finishedAt > updatedAt) continue;
+      const targetId = settledReviewEntryId(t, entries);
+      if (targetId) migrateDone(`live-${t.id}`, targetId);
+    }
+    settleThread(thread, updatedAt);
+  }, [updatedAt, thread, entries]);
 
   const today = learnerDay(Date.now());
-  const entries = tl?.entries ?? [];
   const lastAssistant = [...entries].reverse().find((e) => e.role === "assistant");
   // History and live turns merged by time: a failed live turn stays where it happened, newer turns come after.
   type Row = { at: number; day: string; node: ReactNode };
   const rows: Row[] = [];
   // The learner message each reply answers: the last user entry before it in the same conversation.
-  const asked = new Map<string, string>();
-  let lastAsk: { conversationId: string; text: string } | null = null;
+  const asked = new Map<string, (typeof entries)[number]>();
+  const lastAsk = new Map<string, (typeof entries)[number]>();
   for (const e of entries) {
-    if (e.role === "user") lastAsk = { conversationId: e.conversationId, text: e.text };
-    else if (lastAsk?.conversationId === e.conversationId)
-      asked.set(`${e.conversationId}-${e.seq}`, lastAsk.text);
+    if (e.role === "user") lastAsk.set(e.conversationId, e);
+    else {
+      const request = lastAsk.get(e.conversationId);
+      if (request) asked.set(`${e.conversationId}-${e.seq}`, request);
+    }
   }
   for (const e of entries) {
     const revealAllowed =
@@ -782,7 +709,7 @@ function ThreadBody({
       node: withLaterOffer(
         `later-${key}`,
         e.kind,
-        e.role === "assistant" ? (asked.get(key) ?? null) : null,
+        e.role === "assistant" ? (asked.get(key)?.text ?? null) : null,
         <HistoryEntry
           key={key}
           entry={e}
@@ -790,6 +717,7 @@ function ThreadBody({
           subject={subject}
           ctx={ctx}
           revealAllowed={revealAllowed}
+          notice={replyNotice(subject, asked.get(key))}
         />,
       ),
     });
@@ -802,7 +730,14 @@ function ThreadBody({
         `later-live-${t.id}`,
         t.kind,
         t.request.userText.trim() !== "" ? t.request.userText : t.label,
-        <LiveTurnView key={`live-${t.id}`} turn={t} subject={subject} ctx={ctx} onRephrase={onRephrase} />,
+        <LiveTurnView
+          key={`live-${t.id}`}
+          turn={t}
+          subject={subject}
+          ctx={ctx}
+          onRephrase={onRephrase}
+          reviewId={settledReviewEntryId(t, entries)}
+        />,
       ),
     });
   rows.sort((a, b) => a.at - b.at);
@@ -828,15 +763,25 @@ function ThreadBody({
     <>
       {tl && <Notes notes={tl.notes} thread={thread} ctx={ctx} />}
       {timeline.isError && (
-        <p className="text-sm text-text-3">Earlier messages could not be loaded. New ones still work.</p>
+        <Callout
+          tone="attention"
+          title="Earlier messages could not be loaded"
+          actions={
+            <Button size="sm" loading={timeline.isFetching} onClick={() => void timeline.refetch()}>
+              Reload messages
+            </Button>
+          }
+        >
+          {tl ? "This conversation may be out of date." : "Reloading messages keeps your draft."}
+        </Callout>
       )}
-      {items.length === 0 && subject.tutorOpen && !off && (
+      {!timeline.isError && items.length === 0 && subject.tutorOpen && !off && (
         <div className="flex flex-col gap-1 py-4 text-sm text-text-2" data-testid="tutor-empty">
           <p className="font-medium text-text">Nothing here yet.</p>
           <p>
             {subject.thread.subjectKind === "general"
-              ? "Ask anything about music or Oak. Claude answers with degrees first, and never decides pass or fail."
-              : `Ask about ${subject.title}. Claude sees what the chips above show, and nothing else.`}
+              ? `Ask about a sound you heard or a change you want to make. Oak checks your work. ${name} can help explain it.`
+              : `Ask about ${subject.title}. ${name} receives the context shown above.`}
           </p>
         </div>
       )}
@@ -855,27 +800,48 @@ export interface TutorChatProps {
 let seenFocus = 0;
 
 export function TutorChat({ headerEnd, variant = "docked" }: TutorChatProps) {
-  useTurnEffects();
+  const name = useTutorName("Tutor");
   const subject = useShownSubject();
   const realSubject = useTutorContext((s) => s.subject);
+  const excluded = useExcluded(subject.thread);
   const notice = useTutorContext((s) => s.notice);
   const focusRequests = useTutorContext((s) => s.focusRequests);
   const availability = useAvailability();
   const ctx = useTokenContext();
   const streaming = useTurns((s) => s.turns.some((t) => t.state.status === "streaming"));
-  const [closed, setClosed] = useState<{ reason: string | null; open: boolean }>({
-    reason: null,
-    open: true,
-  });
-  const [draft, setDraft] = useState(draftRef.text);
+  // The timeline belongs to this thread. Never carry the previous activity's closed state
+  // into a new one, or suppress the query that reopens a finished checkpoint.
+  const timeline = useTutorTimeline(subject.tutorOpen ? subject.thread : null);
+  const composer = useTutorDraft(subject);
+  const openRequests = useTutorContext((s) => s.openRequests);
+  const [practice, setPractice] = useState<{ key: string; open: boolean } | null>(null);
+  const practiceKey = `${draftKey(subject)}-${openRequests}`;
+  const fromMusic = useTutorContext((s) => !!s.practiceOwner);
+  const setDraft = composer.edit;
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const scroller = useRef<HTMLDivElement | null>(null);
-  const lastTurn = useTurns((s) => s.turns.at(-1));
+  const pinnedRef = useRef(true);
+  const lastTurn = useTurns((s) => s.turns.findLast((turn) => sameThread(turn.thread, subject.thread)));
   const [announce, setAnnounce] = useState("");
 
-  useEffect(() => {
-    draftRef.text = draft;
-  }, [draft]);
+  useHotkeys([
+    {
+      id: "tutor-stop",
+      keys: "Escape",
+      scope: "global",
+      group: "Tutor",
+      description: "Stop tutor reply",
+      allowInInput: true,
+      when: () => streamingTurn() !== null,
+      run: () => {
+        stopTurn();
+      },
+    },
+  ]);
+
+  // The completed turn can leave the live store as soon as history arrives.
+  // Keep the announcement until the conversation changes.
+  useEffect(() => setAnnounce(""), [subject.thread.subjectKind, subject.thread.subjectId]);
 
   // Mod+I and "Ask Claude" land in the composer.
   useEffect(() => {
@@ -885,34 +851,67 @@ export function TutorChat({ headerEnd, variant = "docked" }: TutorChatProps) {
     setTimeout(() => inputRef.current?.focus(), 30);
   }, [focusRequests]);
 
-  // Follow the conversation while the learner is at the bottom.
-  const textLen = lastTurn
-    ? lastTurn.state.text.length + lastTurn.state.cards.length + lastTurn.state.tools.length
-    : 0;
-  useEffect(() => {
-    const el = scroller.current;
-    if (!el || textLen === 0) return;
-    if (el.scrollHeight - el.scrollTop - el.clientHeight < 160) el.scrollTop = el.scrollHeight;
-  }, [textLen]);
-
-  // One polite announcement per turn: when it starts, and its whole text when it ends.
+  // Follow the conversation while the learner is pinned near the bottom.
   const lastStatus = lastTurn?.state.status;
   const lastId = lastTurn?.id;
+  const lastTextLen = lastTurn?.state.text.length ?? 0;
+  const lastThinkingLen = lastTurn?.state.thinking.length ?? 0;
+  const lastToolsLen = lastTurn?.state.tools.length ?? 0;
+  const lastCardsLen = lastTurn?.state.cards.length ?? 0;
+  const hasLastReview = Boolean(lastTurn?.state.review);
+
+  useEffect(() => {
+    pinnedRef.current = true;
+  }, [lastId]);
+
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el || lastId === undefined || !pinnedRef.current) return;
+    el.scrollTop = el.scrollHeight;
+  }, [lastId, lastStatus, lastTextLen, lastThinkingLen, lastToolsLen, lastCardsLen, hasLastReview]);
+
+  // One polite announcement per turn: when it starts, and its whole text when it ends.
+  const speak = useEffectEvent((text: string) => plainText(parseMarkdown(text), ctx).trim());
   useEffect(() => {
     const t = useTurns.getState().turns.find((x) => x.id === lastId);
     if (!t) return;
-    if (t.state.status === "streaming") setAnnounce("Claude is answering.");
-    else if (t.state.status === "done")
-      setAnnounce(
-        t.state.text ? `Claude: ${t.state.text.replace(/\[\[[^\]]*\]\]/g, "")}` : "Claude is done.",
-      );
-    else if (t.state.status === "error") setAnnounce(t.state.error?.message ?? "The tutor stopped.");
-  }, [lastStatus, lastId]);
+    const author = tutorName(t.state.done?.backend ?? t.state.meta?.backend, name);
+    if (t.state.status === "streaming") setAnnounce(`${author} is answering.`);
+    else if (t.state.status === "done") {
+      const text = speak(t.state.text);
+      setAnnounce(text ? `${author} says ${text}` : `${author} is done.`);
+    } else if (t.state.status === "error") setAnnounce(t.state.error?.message ?? "The tutor stopped.");
+  }, [lastStatus, lastId, name]);
 
-  const closedHere = !subject.tutorOpen || !closed.open;
+  const closedHere = !subject.tutorOpen || timeline.data?.tutorOpen === false;
   const off = availability === "off" || availability === "down";
   const composerDisabled = off || closedHere || availability === "checking";
-  const why = off ? "The tutor is off" : closedHere ? "The tutor is closed here" : null;
+  const samePractice = !closedHere && practice?.key === practiceKey;
+  const practising = samePractice && practice.open;
+  useEffect(() => {
+    if (practising) useShell.getState().nowPlaying?.stop();
+  }, [practising]);
+  function addQuestion(p: string) {
+    setDraft((text) =>
+      text.split("\n").some((line) => line.trim() === p.trim())
+        ? text
+        : text.trim()
+          ? `${text.trimEnd()}\n${p}`
+          : p,
+    );
+    if (practising) {
+      setPractice({ key: practiceKey, open: false });
+      requestAnimationFrame(() => inputRef.current?.focus());
+    } else inputRef.current?.focus();
+  }
+  const why =
+    availability === "down"
+      ? SERVER_DOWN.title
+      : off
+        ? "The tutor is off"
+        : closedHere
+          ? "The tutor is closed here"
+          : null;
 
   return (
     <div className="flex h-full min-h-0 flex-col" data-testid="tutor-chat">
@@ -923,78 +922,120 @@ export function TutorChat({ headerEnd, variant = "docked" }: TutorChatProps) {
         )}
       >
         <div className="flex min-h-8 items-center justify-between gap-2">
-          <TutorStatusLine />
+          <div className="flex min-w-0 flex-col items-start">
+            <TutorStatusLine />
+            {availability === "ready" && (
+              <Link
+                to="/settings/tutor"
+                onClick={() => useShell.getState().setTutorDrawerOpen(false)}
+                className="text-xs text-link underline-offset-2 hover:underline"
+                title="Choose a provider or turn the tutor off"
+              >
+                Tutor settings
+              </Link>
+            )}
+          </div>
+          {!closedHere && !fromMusic && (
+            <Button
+              className="ml-auto shrink-0"
+              variant="ghost"
+              size="sm"
+              aria-pressed={practising}
+              onClick={() => setPractice({ key: practiceKey, open: !practising })}
+            >
+              {practising ? "Back to chat" : "Ear practice"}
+            </Button>
+          )}
           {headerEnd}
         </div>
         <ThreadSwitch subject={realSubject} />
       </div>
-      {!off && !closedHere && <Chips subject={subject} />}
-      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto px-3 py-3" data-testid="tutor-timeline">
-        <div className="flex flex-col gap-3">
-          {notice && (
-            <Callout tone="attention" title={notice.message} onDismiss={dismissNotice}>
-              {notice.kind === "off" ? "Lessons, hints and grading all work without it." : null}
-            </Callout>
-          )}
-          {off && <OffGuidance down={availability === "down"} />}
-          {closedHere && (
-            <Callout tone="info" title="The tutor is resting">
-              <span data-testid="tutor-closed">{closedCopy(subject, closed.reason)}</span>
-            </Callout>
-          )}
-          {availability === "checking" ? (
-            <div className="flex flex-col gap-2" role="status" aria-label="Checking the tutor">
-              <Skeleton className="h-4 w-2/3" />
-              <Skeleton className="h-4 w-1/2" />
-            </div>
-          ) : (
-            (!closedHere || subject.thread.subjectKind !== "checkpoint") && (
-              <ThreadBody
-                key={`${subject.thread.subjectKind}:${subject.thread.subjectId}`}
-                subject={subject}
-                off={off}
-                ctx={ctx}
-                onRephrase={(t) => {
-                  setDraft(t);
-                  inputRef.current?.focus();
-                }}
-                closedReasonOut={(reason, open) =>
-                  setClosed((c) => (c.reason === reason && c.open === open ? c : { reason, open }))
-                }
-              />
-            )
-          )}
-        </div>
-      </div>
-      {!composerDisabled && (
-        <div className="flex flex-col gap-2 border-t border-border px-3 pt-2">
-          <QuickActions subject={subject} disabled={streaming} />
-          <ul className="flex flex-wrap gap-1.5" aria-label="Suggested questions" data-testid="suggested">
-            {suggestedPrompts(subject).map((p) => (
-              <li key={p}>
-                <button
-                  type="button"
-                  disabled={streaming}
-                  onClick={() => void askChat(p, subject)}
-                  className="h-7 rounded-full border border-border px-2.5 text-xs text-text-2 hover:bg-surface-2 hover:text-text disabled:opacity-50"
-                >
-                  {p}
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>
+      {samePractice && (
+        <Activity mode={practising ? "visible" : "hidden"}>
+          <EarPractice
+            key={practiceKey}
+            subject={subject}
+            {...(composerDisabled ? {} : { onQuestion: addQuestion })}
+          />
+        </Activity>
       )}
-      <Composer
-        subject={subject}
-        disabled={composerDisabled}
-        why={why}
-        streaming={streaming}
-        inputRef={inputRef}
-        draft={draft}
-        setDraft={setDraft}
-      />
-      <p className="sr-only" aria-live="polite" data-testid="tutor-live">
+      <Activity mode={practising ? "hidden" : "visible"}>
+        <div className="contents">
+          {!off && !closedHere && <Chips subject={subject} />}
+          <div
+            ref={scroller}
+            onScroll={() => {
+              const el = scroller.current;
+              if (!el) return;
+              pinnedRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 64;
+            }}
+            className="min-h-0 flex-1 overflow-y-auto px-3 py-3"
+            data-testid="tutor-timeline"
+          >
+            <div className="flex flex-col gap-3">
+              {notice && availability !== "down" && (
+                <Callout tone="attention" title={notice.message} onDismiss={dismissNotice}>
+                  {notice.kind === "off" ? "Lessons, hints and grading all work without it." : null}
+                </Callout>
+              )}
+              {off && <OffGuidance down={availability === "down"} />}
+              {closedHere && (
+                <Callout tone="info" title="The tutor is resting">
+                  <span data-testid="tutor-closed">
+                    {closedCopy(subject, timeline.data?.closedReason ?? null, name)}
+                  </span>
+                </Callout>
+              )}
+              {availability === "checking" ? (
+                <div className="flex flex-col gap-2" role="status" aria-label="Checking the tutor">
+                  <Skeleton className="h-4 w-2/3" />
+                  <Skeleton className="h-4 w-1/2" />
+                </div>
+              ) : (
+                !closedHere && (
+                  <ThreadBody
+                    key={`${subject.thread.subjectKind}:${subject.thread.subjectId}`}
+                    subject={subject}
+                    off={off}
+                    ctx={ctx}
+                    onRephrase={addQuestion}
+                    timeline={timeline}
+                  />
+                )
+              )}
+            </div>
+          </div>
+          {!composerDisabled && (
+            <div className="flex flex-col gap-2 border-t border-border px-3 pt-2">
+              <QuickActions subject={subject} disabled={streaming} />
+              <ul className="flex flex-wrap gap-1.5" aria-label="Suggested questions" data-testid="suggested">
+                {suggestedPrompts(subject, excluded).map((p) => (
+                  <li key={p}>
+                    <button
+                      type="button"
+                      disabled={streaming}
+                      title="Add to your draft. Edit before sending."
+                      onClick={() => addQuestion(p)}
+                      className="min-h-7 rounded-control border border-border px-2.5 py-1 text-left text-xs text-text-2 hover:bg-surface-2 hover:text-text disabled:opacity-50"
+                    >
+                      {p}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <Composer
+            subject={subject}
+            disabled={composerDisabled}
+            why={why}
+            streaming={streaming}
+            inputRef={inputRef}
+            composer={composer}
+          />
+        </div>
+      </Activity>
+      <p className="sr-only" aria-live="polite" aria-atomic="true" data-testid="tutor-live">
         {announce}
       </p>
     </div>

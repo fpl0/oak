@@ -5,20 +5,16 @@
 // player's `listen` steps with a `passive` block:
 //
 //   <PassiveListen spec={exercise.passive} data={drillData} doneLabel="Continue" onDone={next} />
-import type { AudioPlan } from "@oak/drills";
-import type { PlaybackHandle } from "@oak/strudel";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useLenses } from "../lib/lenses.ts";
-import { getOak } from "../lib/oak.ts";
 import { keyScope, useHotkeys } from "../ui/keys/KeymapProvider.tsx";
 import { Button } from "../ui/kit/Button.tsx";
 import { Card, Kbd, Progress } from "../ui/kit/basics.tsx";
+import type { MajorPreview } from "./degree-anchor.ts";
 import { listenFor } from "./listen-for.ts";
 import { type PassiveItem, type PassiveSpec, passiveItems, passiveSeconds } from "./passive.ts";
-import { playSettled, preloadSpec } from "./runtime.ts";
 import type { DrillData } from "./use-drill-data.ts";
-
-type Phase = "idle" | "cue" | "example" | "gap" | "done";
+import { useListenSequence } from "./use-listen-sequence.ts";
 
 function hash(s: string): number {
   let h = 2166136261;
@@ -29,6 +25,7 @@ function hash(s: string): number {
 export function PassiveListen({
   spec,
   data,
+  majorPreview,
   seed,
   title,
   doneLabel,
@@ -36,6 +33,8 @@ export function PassiveListen({
 }: {
   spec: PassiveSpec;
   data: DrillData;
+  /** Free practice can have a narrower introductory set than the family as a whole. */
+  majorPreview?: MajorPreview | null;
   /** Same seed, same stream (default: the family and level). */
   seed?: number;
   /** Heading above the stream; defaults to the family's title. */
@@ -49,7 +48,8 @@ export function PassiveListen({
     try {
       return passiveItems(data.registry.family(spec.family), spec, {
         seed: seed ?? hash(`${spec.family}|${spec.level}`),
-        openCategories: data.states.get(spec.family)?.openCategories ?? [],
+        openCategories: majorPreview?.categories ?? data.states.get(spec.family)?.openCategories ?? [],
+        numbersOnly: majorPreview?.numbersOnly ?? false,
         profile: data.profile,
         solfege: lenses.shown.solfege,
       });
@@ -57,57 +57,7 @@ export function PassiveListen({
       return [];
     }
   });
-  const [at, setAt] = useState(-1);
-  const [phase, setPhase] = useState<Phase>("idle");
-  const run = useRef(0);
-  const handle = useRef<PlaybackHandle | null>(null);
-
-  const stop = () => {
-    run.current++;
-    handle.current?.stop();
-    handle.current = null;
-  };
-
-  const playAll = async () => {
-    stop();
-    const mine = run.current;
-    const live = () => mine === run.current;
-    try {
-      const oak = await getOak();
-      const sounds = [...new Set(items.flatMap((it) => [...(it.cue?.preload ?? []), ...it.example.preload]))];
-      await oak.preload(preloadSpec(sounds)).catch(() => {});
-      const playOne = async (plan: AudioPlan) => {
-        if (!live()) return;
-        const h = playSettled(oak, plan, { at: oak.ctx.currentTime + 0.1 });
-        handle.current = h;
-        await h.done;
-      };
-      for (let i = 0; i < items.length && live(); i++) {
-        const it = items[i] as PassiveItem;
-        setAt(i);
-        if (it.cue) {
-          setPhase("cue");
-          await playOne(it.cue);
-          await new Promise((r) => setTimeout(r, 400));
-        }
-        if (!live()) return;
-        setPhase("example");
-        await playOne(it.example);
-        if (!live()) return;
-        setPhase("gap");
-        await new Promise((r) => setTimeout(r, it.gapSec * 1000));
-      }
-      if (live()) setPhase("done");
-    } catch {
-      if (live()) setPhase("done");
-    }
-  };
-
-  useEffect(() => {
-    void playAll();
-    return () => stop();
-    // Plays once on arrival; R replays from the start.
-  }, []);
+  const { at, phase, playing, stop, playAll } = useListenSequence(items);
 
   const finish = () => {
     stop();
@@ -157,7 +107,9 @@ export function PassiveListen({
           </p>
           <p className="mt-2 max-w-[60ch] text-text-2" data-testid="listen-for">
             <span className="font-medium text-text">Listen for: </span>
-            {listenFor(def)}
+            {majorPreview && !majorPreview.third
+              ? "Hold home (1) in your mind after the chords. Compare it with the note you hear. A higher 1 is still home."
+              : listenFor(def)}
           </p>
         </div>
         <span className="text-sm tabular-nums text-text-2" data-testid="passive-counter">
@@ -175,10 +127,15 @@ export function PassiveListen({
           />
           <div
             className="flex min-h-28 flex-col items-center justify-center gap-1 rounded-control border border-border bg-surface-2 p-4 text-center"
-            aria-live="polite"
+            role="status"
+            aria-atomic="true"
             data-testid="passive-now"
           >
-            {phase === "cue" ? (
+            {phase === "error" ? (
+              <p>Sound did not play. Check your audio and try again.</p>
+            ) : phase === "stopped" ? (
+              <p>Stopped. Listen again to hear the examples from the start.</p>
+            ) : phase === "cue" ? (
               <p className="text-text-2">Setting the key{cur?.keyName ? `: ${cur.keyName}` : ""}…</p>
             ) : phase === "done" ? (
               <p className="text-text-2">That's the set. Continue when you're ready, or hear it again.</p>
@@ -190,19 +147,24 @@ export function PassiveListen({
                 {cur.sub && <p className="text-sm text-text-2">{cur.sub}</p>}
               </>
             ) : (
-              <p className="text-text-2">{phase === "idle" ? "Getting ready…" : "Listen…"}</p>
+              <p className="text-text-2">{phase === "loading" ? "Getting ready…" : "Listen…"}</p>
             )}
           </div>
         </>
       )}
       <div className="flex flex-wrap gap-2">
         <Button variant="primary" onClick={finish} autoFocus data-testid="passive-continue">
-          {phase === "done" || items.length === 0 ? doneLabel : `Skip the rest · ${doneLabel}`}{" "}
-          <Kbd tone="inverse">Enter</Kbd>
+          {!playing ? doneLabel : `Skip the rest · ${doneLabel}`} <Kbd tone="inverse">Enter</Kbd>
         </Button>
         {items.length > 0 && (
-          <Button onClick={() => void playAll()}>
-            Listen again <Kbd>R</Kbd>
+          <Button onClick={playing ? stop : () => void playAll()}>
+            {playing ? (
+              "Stop"
+            ) : (
+              <>
+                {phase === "error" ? "Retry sound" : "Listen again"} <Kbd>R</Kbd>
+              </>
+            )}
           </Button>
         )}
       </div>

@@ -7,11 +7,11 @@
 // Not yet: swing (U11.L07: this blues is straight), the jazz blues and other turnarounds (J4).
 // Spec: content/specs/U11.md.
 //
-// How it is graded (AUTHORING §17–§18): each modify step compares Roman numerals on the triad core (`harmony`,
-// level `rn`, `qualityDepth: "triad"`, `harmonicRhythm: "given"`), so C7 counts as I and the turnaround's two
-// chords a bar are read on the half bar. The Make's one required rule is `blues-form` with `variant:
-// "quick-change"`: the grader's `bluesForm` reads the bars and accepts IV or V in bar 10 and I or V in bar 12,
-// so any turnaround that ends on V (or a last bar on I) passes, while the standard form fails on bar 2. The
+// How it is graded (AUTHORING §17–§18): each modify step compares Roman numerals at seventh depth (`harmony`,
+// level `rn`, `qualityDepth: "seventh"`, `harmonicRhythm: "given"`), so C7 counts as I7, plain triads fail, and
+// the turnaround's two chords a bar are read on the half bar. The Make's one required rule is `blues-form` with
+// `variant: "quick-change"`: the grader's `bluesForm` reads the bars and accepts IV or V in bar 10 and I or V in
+// bar 12, so any turnaround that ends on V (or a last bar on I) passes, while the standard form fails on bar 2. The
 // key is C blues (contracts §6.6 C5): numerals read I7 IV7 V7, never V7/IV. No 12-bar Band exists yet, so the
 // drums of `band.axis-4bar` loop under the learner's twelve bars, as in U11.L05.
 import { defineLesson, type HintLadder } from "@oak/content-kit";
@@ -35,11 +35,11 @@ const QUICK = "<C7 F7 C7!2 F7!2 C7!2 G7 F7 C7 G7>";
 const BOTH = "<C7 F7 C7!2 F7!2 C7!2 G7 F7 [C7 F7] [C7 G7]>";
 
 const changes = (form: string) => `const changes = "${form}"\n`;
-const CHORDS = 'chords: chord(changes).voicing().s("piano")';
+const CHORDS = 'chords: chord(changes).anchor("a4").voicing().s("piano")';
 /** The root of every chord on every beat: under the turnaround it changes on beat 3. */
 const BASS = 'bass: chord(changes).rootNotes(2).struct("x x x x").s("ebass").lpf(600)';
-/** U11.L05's two-bar riff on the blues scale: C E♭ F G | G♭ F C. */
-const RIFF = 'gtr: n("<[0 1 2 4] [3 2 0 ~]>").scale("C3:blues").s("crunch")';
+/** U11.L05's two-bar riff on the blues scale: C · F G | F E♭ C. */
+const RIFF = 'gtr: n("<[0 ~ 2 4] [2 1 0 ~]>").scale("C5:blues").s("crunch")';
 const piece = (form: string, ...lines: string[]) => code(changes(form), CHORDS, BASS, ...lines);
 
 const HOOK = piece(BOTH, RIFF);
@@ -61,25 +61,25 @@ const TURN_SOLUTION = piece(BOTH);
 const G_PLAIN = "<G7!4 C7!2 G7!2 D7 C7 G7 D7>";
 const G_QUICK = "<G7 C7 G7!2 C7!2 G7!2 D7 C7 G7 D7>";
 const G_BOTH = "<G7 C7 G7!2 C7!2 G7!2 D7 C7 [G7 C7] [G7 D7]>";
-/** U11.L05's riff on the blues scale of G, low on the guitar: G B♭ C D | D♭ C G. */
-const G_RIFF = 'gtr: n("<[0 1 2 4] [3 2 0 ~]>").scale("G2:blues").s("crunch")';
+/** U11.L05's riff on the blues scale of G, on the guitar: G · C D | C B♭ G. */
+const G_RIFF = 'gtr: n("<[0 ~ 2 4] [2 1 0 ~]>").scale("G5:blues").s("crunch")';
 const MAKE_STARTER = piece(G_PLAIN, G_RIFF);
 
 /** Drums from the Band (a 4-bar groove that loops under the 12 bars); chords and bass are the learner's. */
-const DRUMS = { band: "band.axis-4bar", tracks: ["drums"] } as const;
+const DRUMS = { band: "band.axis-4bar", tracks: ["drums"], feel: "straight" } as const;
 const NONE = { roll: false, staff: false, keyboard: false } as const;
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
 const NUMERALS = {
   m: "harmony",
   level: "rn",
-  qualityDepth: "triad",
+  qualityDepth: "seventh",
   inversion: false,
   harmonicRhythm: "given",
 } as const;
 
 export default defineLesson({
   id: "U11.L06",
-  version: 4,
+  version: 6,
   title: "Quick Change & Turnaround",
   objective: "I can add a quick change and a turnaround to a 12-bar blues.",
   key: { tonic: "C", mode: "blues" },
@@ -105,13 +105,15 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "two-ways-round",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
           "Listen to the 12-bar blues you wrote last lesson, then the same blues changed in two places. Listen for where the second one leaves home sooner, and for how its last two bars lead back to the top.",
         skills: [{ skill: "H10", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Tap once for every chord change in the final two bars of each version. Check where the square brackets divide a bar.",
         items: [
           { code: PLAIN_PIECE, caption: "The twelve bars as you wrote them last lesson.", bars: 12 },
           {
@@ -231,7 +233,7 @@ export default defineLesson({
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         feedbackText: {
           "harmony.rn":
-            "Bar {bar}: you have {got}, the quick change has {exp} there. IV visits for bar 2 only; bars 1, 3 and 4 are I.",
+            "Bar {bar}: you have {got}, which does not match the quick change. IV visits for bar 2 only; bars 1, 3 and 4 stay on I.",
         },
         hints: ladder(
           "Only bar 2 changes. Which chord is IV in C?",
@@ -269,6 +271,12 @@ export default defineLesson({
             expect: "fail",
             feedback: ["code.edit-outside"],
           },
+          {
+            name: "plain triad F instead of F7 in bar 2",
+            response: { code: piece("<C7 F C7!2 F7!2 C7!2 G7 F7 C7 G7>") },
+            expect: "fail",
+            feedback: ["harmony.rn"],
+          },
         ],
       },
     },
@@ -294,7 +302,7 @@ export default defineLesson({
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         feedbackText: {
           "harmony.rn":
-            "Bar {bar}: you have {got}, the target has {exp} there. Bar 11 is I then IV, bar 12 is I then V, each pair in `[ ]`.",
+            "Bar {bar}: you have {got}, which does not match the turnaround. Bar 11 is I then IV, bar 12 is I then V, each pair in `[ ]`.",
         },
         hints: ladder(
           "Each of the last two bars needs two chords, written as one pair. Which chords are I, IV and V in C?",
@@ -338,12 +346,19 @@ export default defineLesson({
             expect: "fail",
             feedback: ["code.edit-outside"],
           },
+          {
+            name: "plain triads in the turnaround",
+            response: { code: piece("<C7 F7 C7!2 F7!2 C7!2 G7 F7 [C F] [C G]>") },
+            expect: "fail",
+            feedback: ["harmony.rn"],
+          },
         ],
       },
     },
     {
       id: "S6",
       kind: "ear",
+      earTrials: 6,
       title: "Quick or standard",
       minutes: 1,
       graded: true,
@@ -433,7 +448,6 @@ export default defineLesson({
         ],
         // The override serves every rule of the rubric, suggestions included, so it stays neutral. It also
         // hides the grader's detail for the standard form, which today names choruses instead of bar 2.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
         hints: ladder(
           "Start with bar 2: it should be IV. In G, which chord is IV?",
           "Bar 2 becomes C7, IV in G. For the turnaround, bars 11 and 12 each hold two chords in `[ ]`, the second one ending on D7, V.",
@@ -461,9 +475,9 @@ export default defineLesson({
             response: {
               code: code(
                 changes("<G7 C7 G7!2 C7!2 G7!2 D7 C7 G7 D7 G7 C7 G7!2 C7!2 G7!2 D7 C7 [G7 C7] [G7 D7]>"),
-                'chords: chord(changes).voicing().s("organ").gain(.6)',
+                'chords: chord(changes).anchor("a4").voicing().s("organ").gain(.6)',
                 BASS,
-                'gtr: n("<[4 3 2 0] [~ 0 1 0]>").scale("G2:minor:pentatonic").s("crunch")',
+                'gtr: n("<[4 3 2 0] [~ 0 1 0]>").scale("G5:minor:pentatonic").s("crunch")',
               ),
             },
             expect: "pass",

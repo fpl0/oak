@@ -29,11 +29,11 @@ const ladder = (nudge: string, pointer: string, partial: string): HintLadder => 
 // ---- The song every step ends: the verse of Arranging in Code, and a closing phrase that lands on C --------------
 
 /** The doo-wop loop, I vi IV V (C Am F G); its roots an octave down; the tune of Arranging in Code. */
-const LOOP = 'chord("<C Am F G>").voicing()';
+const LOOP = 'chord("<C Am F G>").dict("triads").anchor("c4").voicing()';
 const ROOTS = 'n("<0 5 3 4>").scale("C2:major")';
 const MEL_VERSE = 'n("<[7 ~ 4 2] [0 ~ 2 ~] [3 ~ 5 3] [4 ~ ~ ~]>").scale("C4:major")';
 /** The closing phrase, IV V I I (F G C C): A F | B G | C5 G E | C. */
-const CLOSE_CHORDS = 'chord("<F G C C>").voicing()';
+const CLOSE_CHORDS = 'chord("<F G C C>").dict("triads").anchor("c4").voicing()';
 const CLOSE_ROOTS = 'n("<3 4 0 0>").scale("C2:major")';
 const CLOSE_MEL = 'n("<[5 ~ 3 ~] [6 ~ 4 ~] [7 ~ 4 2] [0 ~ ~ ~]>").scale("C4:major")';
 /** Kick on 1 and 3, snare on 2 and 4, softer hats between: one drum line. Levels live in the consts, so a fade
@@ -72,7 +72,7 @@ const twelve = (o: {
     [
       "drums: arrange([4, drumsIntro], [4, drumsVerse], [4, drumsOutro])",
       'bass: arrange([4, bassIntro], [4, bassVerse], [4, bassOutro]).s("ebass").lpf(600)',
-      'chords: arrange([4, chordsIntro], [4, chordsVerse], [4, chordsOutro]).s("piano")',
+      'chords: arrange([4, chordsIntro], [4, chordsVerse], [4, chordsOutro]).s("piano").gain(.6)',
       'mel: arrange([4, melIntro], [4, melVerse], [4, melOutro]).s("piano")',
     ],
   );
@@ -95,7 +95,7 @@ const HOOK = twelve({
 const S4_INTRO = {
   chordsIntro: "",
   bassIntro: "<0 1 1 1>",
-  melIntro: 'n("<~ ~ [7 ~ 4 2] [0 ~ 2 ~]>").scale("C4:major")',
+  melIntro: 'n("<~ ~ [3 ~ 5 3] [4 ~ ~ ~]>").scale("C4:major")',
 };
 const s4 = (melOut: string, bassOut: string, chordsOut: string) =>
   twelve({ ...S4_INTRO, melOut, bassOut, chordsOut });
@@ -109,8 +109,8 @@ const FIGURE = "[4 2 1 0]";
 const shrink = (melOutro: string) =>
   song(
     [
-      'const chordsVerse = chord("<F G C C>").voicing().struct("x x x x")',
-      'const chordsOutro = chord("C").voicing().struct("x x x x")',
+      'const chordsVerse = chord("<F G C C>").dict("triads").anchor("c4").voicing().struct("x x x x")',
+      'const chordsOutro = chord("C").dict("triads").anchor("c4").voicing().struct("x x x x")',
       `const melVerse = n("<[5 ~ 3 ~] [6 ~ 4 ~] [7 ~ 4 2] ${FIGURE}>")`,
       `const melOutro = n("${melOutro}")`,
     ],
@@ -130,7 +130,7 @@ const S5_STARTER = shrink(`⟪${FIGURE}⟫`);
 const LANDING = song(
   [
     `const chordsVerse = ${LOOP}`,
-    'const chordsOutro = chord("<F G G [C ~ ~ ~]>").voicing()',
+    'const chordsOutro = chord("<F G G [C ~ ~ ~]>").dict("triads").anchor("c4").voicing()',
     `const bassVerse = ${ROOTS}`,
     'const bassOutro = n("<3 4 4 [0 ~ ~ ~]>").scale("C2:major")',
     `const melVerse = ${MEL_VERSE}`,
@@ -141,20 +141,21 @@ const LANDING = song(
   [
     "drums: arrange([4, drumsVerse], [4, drumsOutro])",
     'bass: arrange([4, bassVerse], [4, bassOutro]).s("ebass").lpf(600)',
-    'chords: arrange([4, chordsVerse], [4, chordsOutro]).s("piano")',
+    'chords: arrange([4, chordsVerse], [4, chordsOutro]).s("piano").gain(.6)',
     'mel: arrange([4, melVerse], [4, melOutro]).s("piano")',
   ],
 );
 
 // ---- Fades (S6) ----------------------------------------------------------------------------------------------------
 
-/** Over four bars the outro's level falls from .8 to nothing. */
+/** Over four bars the outro's level falls to nothing. */
 const FADE = ".gain(saw.range(.8, 0).slow(4))";
+const CHORD_FADE = ".gain(saw.range(.6, 0).slow(4))";
 const fade = (chordsOutro: string, melOutro: string) =>
   song(
     [
-      'const chordsVerse = chord("<F G C C>").voicing()',
-      `const chordsOutro = ${chordsOutro}${FADE}`,
+      'const chordsVerse = chord("<F G C C>").dict("triads").anchor("c4").voicing().gain(.6)',
+      `const chordsOutro = ${chordsOutro}${CHORD_FADE}`,
       'const melVerse = n("<[5 ~ 3 ~] [6 ~ 4 ~] [7 ~ 4 2] [4 2 1 0]>").scale("C4:major")',
       `const melOutro = ${melOutro}${FADE}`,
       'const hatsVerse = s("hh*8").gain(.4)',
@@ -166,12 +167,12 @@ const fade = (chordsOutro: string, melOutro: string) =>
       'mel: arrange([4, melVerse], [4, melOutro]).s("piano")',
     ],
   );
-/** A: the phrase's last bar loops while it fades. */
-const FADE_LOOP = fade('chord("C").voicing()', 'n("[4 2 1 0]").scale("C4:major")');
-/** B: new chords and a new tune every bar while the level falls. */
+/** Hand-voice both fades with three notes so a change in density cannot give the answer away. */
+const FADE_LOOP = fade('n("[0,2,4]").scale("C4:major")', 'n("[4 2 1 0]").scale("C5:major")');
+/** B: the same opening bar and four attacks per bar, then the chords and melody move on as the level falls. */
 const FADE_NEW = fade(
-  'chord("<Am Em F G>").voicing()',
-  'n("<[2 ~ 0 ~] [4 ~ 1 ~] [5 3 ~ 0] [6 4 ~ 1]>").scale("C4:major")',
+  'n("<[0,2,4] [0,2,5] [0,3,5] [-1,1,4]>").scale("C4:major")',
+  'n("<[4 2 1 0] [2 0 -1 0] [5 3 2 3] [6 4 3 4]>").scale("C5:major")',
 );
 
 // ---- The Make: intro, verse and an eight-bar outro that is the verse twice -----------------------------------------
@@ -186,8 +187,8 @@ const MAKE_TRACKS = [
 const makeSong = (outro: { chords: string; bass: string; mel: string; drums: string }) =>
   song(
     [
-      `const chordsIntro = ${LOOP}.mask("<0 0 1 1>")`,
-      `const chordsVerse = ${LOOP}`,
+      `const chordsIntro = ${LOOP}.gain(.6).mask("<0 0 1 1>")`,
+      `const chordsVerse = ${LOOP}.gain(.6)`,
       `const chordsOutro = ${outro.chords}`,
       `const bassIntro = ${ROOTS}.mask("<0 1 1 1>")`,
       `const bassVerse = ${ROOTS}`,
@@ -202,17 +203,17 @@ const makeSong = (outro: { chords: string; bass: string; mel: string; drums: str
     MAKE_TRACKS,
   );
 /** The starter: the outro plays the verse twice, every part to the last beat. */
-const MAKE_STARTER = makeSong({ chords: LOOP, bass: ROOTS, mel: MEL_VERSE, drums: BEAT });
+const MAKE_STARTER = makeSong({ chords: `${LOOP}.gain(.6)`, bass: ROOTS, mel: MEL_VERSE, drums: BEAT });
 /** Minimal: the parts leave in turn, tune after outro bar 4, chords after 5, bass after 6, drums end on one kick. */
 const MAKE_EXITS = makeSong({
-  chords: `${LOOP}.mask("<1!5 0!3>")`,
+  chords: `${LOOP}.gain(.6).mask("<1!5 0!3>")`,
   bass: `${ROOTS}.mask("<1!6 0!2>")`,
   mel: `${MEL_VERSE}.mask("<1!4 0!4>")`,
   drums: `s("<[bd hh sd hh bd hh sd hh]!7 [bd ~ ~ ~]>")${DRUM_LEVELS}`,
 });
 /** Beyond the brief: the verse once more, then the closing phrase lands V to I on a new last bar, one hit and a crash. */
 const MAKE_CADENCE = makeSong({
-  chords: 'chord("<C Am F G F G G [C ~ ~ ~]>").voicing()',
+  chords: 'chord("<C Am F G F G G [C ~ ~ ~]>").voicing().gain(.6)',
   bass: 'n("<0 5 3 4 3 4 4 [0 ~ ~ ~]>").scale("C2:major")',
   mel: 'n("<[7 ~ 4 2] [0 ~ 2 ~] [3 ~ 5 3] [4 ~ ~ ~] [5 ~ 3 ~] [6 ~ 4 ~] [8 ~ 6 4] [7 ~ ~ ~]>").scale("C4:major")',
   drums: `s("<[bd hh sd hh bd hh sd hh]!6 [bd hh sd hh sd sd sd sd] [[bd,cr] ~ ~ ~]>")${DRUM_LEVELS}`,
@@ -222,14 +223,14 @@ const MAKE_CADENCE = makeSong({
 // Since W5 the rule reads a fade to silence too (the S7 pin with `saw.range(1, 0)`, W5.md); the piece keeps .1.
 const FADE8 = ".gain(saw.range(1, .1).slow(8))";
 const MAKE_FADE = makeSong({
-  chords: `${LOOP}${FADE8}`,
+  chords: `${LOOP}.gain(saw.range(.6, .06).slow(8))`,
   bass: `${ROOTS}${FADE8}`,
   mel: `${MEL_VERSE}${FADE8}`,
-  drums: `${BEAT}${FADE8}`,
+  drums: 's("bd hh sd hh bd hh sd hh").gain(saw.range(.8, .08).slow(8))',
 });
 /** Everything stops at the same moment, after outro bar 6: no part leaves before another. */
 const MAKE_ALL_AT_ONCE = makeSong({
-  chords: `${LOOP}.mask("<1!6 0!2>")`,
+  chords: `${LOOP}.gain(.6).mask("<1!6 0!2>")`,
   bass: `${ROOTS}.mask("<1!6 0!2>")`,
   mel: `${MEL_VERSE}.mask("<1!6 0!2>")`,
   drums: `${BEAT}.mask("<1!6 0!2>")`,
@@ -245,12 +246,12 @@ const ENDS = (modes: string[] | undefined, label: string, required: boolean): Ru
   skills: ["F06"],
   rule: "custom",
   fn: "ends-on-purpose",
-  params: modes ? { modes } : {},
+  params: modes ? { modes } : { song: true },
 });
 
 export default defineLesson({
   id: "U09.L06",
-  version: 1,
+  version: 5,
   title: "Endings",
   objective:
     "I can end a song on purpose: parts that leave in turn, a loop that shrinks, a fade, or a last chord or hit.",
@@ -271,23 +272,25 @@ export default defineLesson({
       id: "S1",
       kind: "listen",
       title: "Three ways out",
-      minutes: 0.75,
+      minutes: 1.5,
       ui: { panels: ROLL, rollLabels: "degree" },
       example: { id: "hook", code: HOOK, bars: 12 },
       exercise: {
         kind: "listen",
         id: "three-ways-out",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen to three endings of songs built on the same chords. Listen for what tells you, in each one, that the song is over.",
+          "Play all three endings. Raise a hand when you think the last sound is about to come. What gave it away?",
         skills: [{ skill: "F06", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Imitate the final sound of each ending. Which part made it? Check where that part stops in the arrangement.",
         items: [
-          { code: HOOK, caption: "The parts come in one by one, and leave one by one.", bars: 12 },
-          { code: SHRINKING, caption: "The last bar comes round again, shorter each time.", bars: 8 },
-          { code: LANDING, caption: "A drum fill, then one last chord and a crash.", bars: 8 },
+          { code: HOOK, caption: "Follow the parts from the opening.", bars: 12 },
+          { code: SHRINKING, caption: "Sing the last four notes.", bars: 8 },
+          { code: LANDING, caption: "Tap with the drums.", bars: 8 },
         ],
       },
     },
@@ -478,7 +481,7 @@ export default defineLesson({
         version: 1,
         role: "check",
         prompt:
-          "The outro plays the phrase's last bar, G E D C, four times. Rewrite the highlighted pattern as four bars inside `< >`: that bar twice, then its second half twice in one bar, then its last note four times. Done when the loop gets shorter after its first two bars, and again at the end.",
+          "The outro plays the phrase's last bar, G E D C, four times. Rewrite the highlighted pattern as four bars inside `< >`: that bar twice, then its second half twice in one bar, then its last note four times. Done when the outro loops a piece of the last bar and the loop gets shorter.",
         skills: [{ skill: "F06", w: 1 }],
         code: { starter: S5_STARTER },
         reference: { solutions: [SHRINKING], bars: 8 },
@@ -540,15 +543,15 @@ export default defineLesson({
       id: "S6",
       kind: "compare",
       title: "Fade a loop",
-      minutes: 0.5,
+      minutes: 1,
       ui: { panels: NONE },
       exercise: {
         kind: "identify",
         id: "fade-a-loop",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Both cards get quieter over their last four bars until they are silent. Pick the card where what fades is a loop: one bar that comes round again and again.",
+          "Both songs fade over four bars. Sing the first bar of the fade along with the next three. Which card repeats it all the way through?",
         skills: [{ skill: "F05", w: 1 }],
         hints: ladder(
           "Listen to the last four bars of each card. Does the music change from bar to bar while it gets quieter?",
@@ -561,14 +564,14 @@ export default defineLesson({
           ui: "choice",
           layout: "audio-cards",
           options: [
-            { id: "loop", label: "Card A", audio: FADE_LOOP },
-            { id: "new", label: "Card B", audio: FADE_NEW },
+            { id: "loop", label: "Card A", audio: FADE_LOOP, audioBars: 8 },
+            { id: "new", label: "Card B", audio: FADE_NEW, audioBars: 8 },
           ],
         },
         correct: { choice: ["loop"] },
         feedbackText: {
           "id.wrong":
-            "In card B new chords keep arriving while the level falls, so the song sounds cut off in the middle. In card A one bar on C repeats and drifts away.",
+            "Not that one. Hum the first bar of the fade and carry it across the next three: listen for whether the chords keep changing or the same bar repeats as the volume drops.",
         },
         tests: [
           { name: "the fading loop", response: { answer: { choice: ["loop"] } }, expect: "pass" },
@@ -592,25 +595,18 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "end-your-song",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "The eight-bar outro plays the verse twice, and the song just stops. Rewrite the outro so it ends on purpose: let the parts leave in turn, shrink a loop of the last bar, fade a repeating loop, or land on a new last bar with C after G or one final hit. Done when it ends one of those ways.",
+          "Give your song an eight-bar outro. Let the drums, bass, chords and tune all be heard in it. Then let parts leave in turn, shrink a loop, fade it, build to the end or land on a new last bar with C after G or one final hit. Listen through the silence at the end.",
         skills: [{ skill: "F06", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [16, 32],
         saveAs: "sketch",
-        rubric: [
-          ENDS(
-            undefined,
-            "The outro ends on purpose: parts leave in turn, a loop shrinks, a loop fades, a build, or a last chord or hit on a new bar",
-            true,
-          ),
-        ],
-        // The override serves every rule of the rubric, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        rubric: [ENDS(undefined, "The outro ends on purpose after all four parts play", true)],
+        feedbackText: { "rubric.unmet": "{label}: not yet. {detail}." },
         hints: ladder(
-          "Right now the outro is the verse twice, every part to the last beat. Pick one way of ending and change only the outro consts.",
+          "Right now the outro is the verse twice, every part to the last beat. Pick one way of ending and change only the outro parts.",
           "To let parts leave, give each outro part a `.mask()` with eight items, the tune's with the most 0s. To land, write a last bar the song has not played yet.",
           "For a cadence: end the chords on G for a bar, then a C that plays once and stops, `[C ~ ~ ~]`, with the bass and drums landing with it.",
         ),
@@ -647,6 +643,18 @@ export default defineLesson({
           {
             name: "every part stops at the same moment",
             response: { code: MAKE_ALL_AT_ONCE },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the tune is missing from the outro",
+            response: { code: MAKE_EXITS.replace("[8, melOutro]", "[8, silence]") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the whole drum line is missing",
+            response: { code: MAKE_FADE.replace(/^drums: .*$/m, "") },
             expect: "fail",
             feedback: ["rubric.unmet"],
           },

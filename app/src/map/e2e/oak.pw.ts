@@ -54,7 +54,7 @@ test("leaves carry the server's states, and what's next is U01.L04", async ({ pa
     );
   expect(await fill("R01")).toBeLessThan(1);
   expect(await fill("R02")).toBe(1);
-  // Toggling what's next removes the highlight.
+  // The secondary path control only changes the highlight.
   await page.getByTestId("whats-next-toggle").click();
   await expect(page.getByTestId("whats-next-toggle")).toHaveAttribute("aria-pressed", "false");
   await expect(page.locator('[data-edge="R03>R05"]')).toHaveCount(0);
@@ -64,6 +64,17 @@ test("leaves carry the server's states, and what's next is U01.L04", async ({ pa
     await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
   ).toBeLessThanOrEqual(0);
   expect(errors).toEqual([]);
+});
+
+test("What's next opens the actual activity, independently of the tree highlight", async ({ page }) => {
+  await openTree(page);
+  await page.getByRole("button", { name: "Hide path" }).click();
+  await page.getByTestId("show-next-leaf").click();
+  await expect(page.getByTestId("oak-panel")).toBeVisible();
+  await expect(leaf(page, "R05")).toHaveAttribute("data-next", "true");
+  await page.getByRole("link", { name: /What's next.*U01.L04/ }).click();
+  await expect(page).toHaveURL(/learn\/U01\.L04.*from=map/);
+  await expect(page.getByTestId("continue")).toBeVisible({ timeout: 30_000 });
 });
 
 test("the panel explains a leaf and points at the right practice", async ({ page }) => {

@@ -51,11 +51,18 @@ export function ScrapsPanel() {
   const visible = scrapsOfRole(all, role);
   const byId = new Map(all.map((s) => [s.id, s]));
   const picked = picks.map((id) => byId.get(id)).filter((s): s is Scrap => s !== undefined);
+  const pickedIds = picked.map((s) => s.id);
+  const pickFull = picked.length >= MAX_SCRAPS_PER_SKETCH;
 
   const toggle = (id: string) =>
-    setPicks((p) =>
-      p.includes(id) ? p.filter((x) => x !== id) : p.length >= MAX_SCRAPS_PER_SKETCH ? p : [...p, id],
-    );
+    setPicks((p) => {
+      const live = p.filter((x) => byId.has(x));
+      return live.includes(id)
+        ? live.filter((x) => x !== id)
+        : live.length >= MAX_SCRAPS_PER_SKETCH
+          ? live
+          : [...live, id];
+    });
 
   const newSketch = async () => {
     if (picked.length === 0) return;
@@ -137,8 +144,8 @@ export function ScrapsPanel() {
                   <ScrapRow
                     scrap={s}
                     sketchTitle={s.sketchId ? (titles.get(s.sketchId) ?? null) : null}
-                    pickedAt={picks.indexOf(s.id)}
-                    pickFull={picks.length >= MAX_SCRAPS_PER_SKETCH}
+                    pickedAt={pickedIds.indexOf(s.id)}
+                    pickFull={pickFull}
                     onPick={() => toggle(s.id)}
                     onDeleted={() => setPicks((p) => p.filter((x) => x !== s.id))}
                   />

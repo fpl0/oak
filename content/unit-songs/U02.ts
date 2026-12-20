@@ -5,7 +5,7 @@
 // and bass come in at bar 3; a riff part with a light groove and a comp that leaves beat 4 empty; a loud part with
 // the tune up on the staff and doubled, a crash, a busier groove, bass and comp; the riff part again with one bent
 // note and a hand percussion part; a quiet part that drops to whole notes and call and echo, then builds back up;
-// the loud part again, its double an octave down; an ending in half-time that brings the opening riff back; and one
+// the loud part again, its double an octave down over sparser chords; an ending in half-time with the opening riff, and one
 // last bar on C (F to C) so the record stops at home.
 //
 // Oak's tune models each lesson before the learner takes it over (so the song is already the lesson's sound):
@@ -17,8 +17,10 @@
 // Every flavour plays the same notes (tune, bass roots, chords); a flavour changes sounds, drum grooves, comp and
 // bass rhythms only. U01–U02 stay straight with triads in every flavour (content/flavours.ts FLAVOUR_RULES). Gains
 // are levelled by packages/strudel/e2e/songs.pw.ts (budget sound-songs.json), so the learner's line sits on top. Held notes avoid a half step against the chords
-// (AUTHORING §13), and the comps leave beat 4 of the riff parts and beats 3–4 of the ending empty, so the lessons'
-// own answers (a B flat on beat 4, Ode to Joy's F on beat 3) never rub against a sounding chord tone.
+// (AUTHORING §13). The chords leave beat 4 of the riff parts and beats 3–4 of the ending empty. In the second riff
+// the band also gives the tune beat 2 over C for a chromatic climb (U02.L03). Over F the first chorus leaves
+// beat 2 to a low double, the second leaves beats 2 and 4 (U02.L05–06). At those points the bass jumps to the
+// fifth instead of the octave in the kits where an F3 would land alongside a learner's E3.
 import {
   defineUnitSong,
   FLAVOUR_IDS,
@@ -267,10 +269,10 @@ const POP: Kit = {
   comp: {
     intro: "x x",
     verse1: "x x x ~",
-    chorus1: "x*8",
-    verse2: "x x x ~",
+    chorus1: "<[x*8] [x x ~ ~ x x x x]>",
+    verse2: "<[x ~ x ~] [x x x ~]>",
     bridge: COMP_BUILD,
-    chorus2: "x*8",
+    chorus2: "x ~ x ~",
     outro: "x ~",
     end: "x",
   },
@@ -328,20 +330,20 @@ const INDIE: Kit = {
   bass: {
     intro: "<~ ~ [c2 c2] [f2 f2]>",
     verse1: "<[c2@5 c2@3] [f2@5 f2@3]>",
-    chorus1: "<[c2 c3]*4 [f2 f3]*4>",
+    chorus1: "<[c2 c3]*4 [f2 f1 f2 c2 f2 f1 f2 c2]>",
     verse2: "<[c2@5 c2@3] [f2@5 f2@3]>",
-    bridge: BASS_BUILD("[c2*8] [f2*8]", "[c2 c3]*4 [f2 f3]*4"),
-    chorus2: "<[c2 c3]*4 [f2 f3]*4>",
+    bridge: BASS_BUILD("[c2*8] [f2*8]", "[c2 g1]*4 [f2 c2]*4"),
+    chorus2: "<[c2 c3]*4 [f2 f1 f2 c2 f2 f1 f2 c2]>",
     outro: OUTRO_BASS,
     end: "c2",
   },
   comp: {
     intro: "x ~ ~ ~ x ~ ~ ~",
     verse1: "x ~ x ~ x x ~ ~",
-    chorus1: "x*8",
-    verse2: "x ~ x ~ x x ~ ~",
+    chorus1: "<[x*8] [x x ~ ~ x x x x]>",
+    verse2: "<[x ~ ~ ~ x x ~ ~] [x ~ x ~ x x ~ ~]>",
     bridge: COMP_BUILD,
-    chorus2: "x*8",
+    chorus2: "<[x ~ ~ x ~ ~ x ~] [x ~ ~ ~ ~ x ~ ~]>",
     outro: "x ~ x ~ ~ ~ ~ ~",
     end: "x",
   },
@@ -401,11 +403,11 @@ const JAZZ: Kit = {
     end: v("rd"),
   },
   bass: {
-    intro: "<~ ~ [c2 g2] [f2 c3]>",
-    verse1: "<[c2@3 c2 g2@3 ~] [f2@3 f2 c3@3 ~]>",
+    intro: "<~ ~ [c2 g1] [f2 c2]>",
+    verse1: "<[c2@3 c2 g1@3 ~] [f2@3 f2 c2@3 ~]>",
     chorus1: "<[c2@3 c2 e2@2 g2@2] [f2@3 f2 a2@2 c3@2]>",
-    verse2: "<[c2@3 c2 g2@3 ~] [f2@3 f2 c3@3 ~]>",
-    bridge: BASS_BUILD("[c2@3 c2 g2@3 ~] [f2@3 f2 c3@3 ~]", "[c2@3 c2 e2@2 g2@2] [f2@3 f2 a2@2 c3@2]"),
+    verse2: "<[c2@3 c2 g1@3 ~] [f2@3 f2 c2@3 ~]>",
+    bridge: BASS_BUILD("[c2@3 c2 g1@3 ~] [f2@3 f2 c2@3 ~]", "[c2@3 c2 g1@2 g1@2] [f2@3 f2 c2@2 f1@2]"),
     chorus2: "<[c2@3 c2 e2@2 g2@2] [f2@3 f2 a2@2 c3@2]>",
     outro: OUTRO_BASS,
     end: "c2",
@@ -413,20 +415,20 @@ const JAZZ: Kit = {
   comp: {
     intro: "x x",
     verse1: "x@3 x@3 ~@2",
-    chorus1: "x@3 x@3 x@2",
-    verse2: "x@3 x@3 ~@2",
+    chorus1: "<[x@3 x@3 x@2] [x ~ x x]>",
+    verse2: "<[x ~ x ~] [x@3 x@3 ~@2]>",
     bridge: "<x!4 [x@3 x@3 ~@2]!2 [x@3 x@3 x@2]!2>",
-    chorus2: "x@3 x@3 x@2",
+    chorus2: "<[x@3 ~ ~ x@3] [x@2 ~@3 x ~@2]>",
     outro: "x@3 x ~@4",
     end: "x",
   },
 };
 
 const FUNK_KICK = "bd ~ ~ bd ~ ~ bd ~ ~ ~ bd ~ ~ ~ ~ ~";
-const FUNK_BASS_C = "c2 ~ ~ c2 ~ ~ c3 ~ ~ ~ c2 ~ ~ ~ ~ ~";
-const FUNK_BASS_F = "f2 ~ ~ f2 ~ ~ f3 ~ ~ ~ f2 ~ ~ ~ ~ ~";
+const FUNK_BASS_C = "c2 ~ ~ c2 ~ ~ g1 ~ ~ ~ c2 ~ ~ ~ ~ ~";
+const FUNK_BASS_F = "f2 ~ ~ f2 ~ ~ c2 ~ ~ ~ f2 ~ ~ ~ ~ ~";
 const FUNK_PUSH_C = "c2 ~ c3 c2 ~ ~ c3 ~ c2 ~ c2 ~ c3 ~ ~ ~";
-const FUNK_PUSH_F = "f2 ~ f3 f2 ~ ~ f3 ~ f2 ~ f2 ~ f3 ~ ~ ~";
+const FUNK_PUSH_F = "f2 ~ c2 f2 ~ ~ c2 ~ f2 ~ f2 ~ c2 ~ ~ ~";
 const FUNK_BACKBEAT = "~ ~ ~ ~ sd ~ ~ ~ ~ ~ ~ ~ sd ~ ~ ~";
 const FUNK_CLAP = "~ ~ ~ ~ [sd,cp] ~ ~ ~ ~ ~ ~ ~ [sd,cp] ~ ~ ~";
 
@@ -488,7 +490,7 @@ const FUNK: Kit = {
     verse1: `<[${FUNK_BASS_C}] [${FUNK_BASS_F}]>`,
     chorus1: `<[${FUNK_PUSH_C}] [${FUNK_PUSH_F}]>`,
     verse2: `<[${FUNK_BASS_C}] [${FUNK_BASS_F}]>`,
-    bridge: BASS_BUILD(`[${FUNK_BASS_C}] [${FUNK_BASS_F}]`, `[${FUNK_PUSH_C}] [${FUNK_PUSH_F}]`),
+    bridge: BASS_BUILD(`[${FUNK_BASS_C}] [${FUNK_BASS_F}]`, `[${FUNK_BASS_C}] [${FUNK_BASS_F}]`),
     chorus2: `<[${FUNK_PUSH_C}] [${FUNK_PUSH_F}]>`,
     outro: OUTRO_BASS,
     end: "c2",
@@ -496,10 +498,10 @@ const FUNK: Kit = {
   comp: {
     intro: "~ ~ x ~ ~ ~ x ~ ~ ~ x ~ ~ ~ ~ ~",
     verse1: "~ ~ x ~ ~ ~ x ~ ~ x ~ ~ ~ ~ ~ ~",
-    chorus1: "x ~ x ~ ~ x ~ x ~ ~ x ~ x ~ ~ ~",
-    verse2: "~ ~ x ~ ~ ~ x ~ ~ x ~ ~ ~ ~ ~ ~",
+    chorus1: "<[x ~ x ~ ~ x ~ x ~ ~ x ~ x ~ ~ ~] [x ~ x ~ ~ ~ ~ ~ ~ ~ x ~ x ~ ~ ~]>",
+    verse2: "<[~ ~ x ~ ~ ~ ~ ~ ~ x ~ ~ ~ ~ ~ ~] [~ ~ x ~ ~ ~ x ~ ~ x ~ ~ ~ ~ ~ ~]>",
     bridge: "<x!4 [x x x x]!2 [x ~ x ~ ~ x ~ x ~ ~ x ~ x ~ ~ ~]!2>",
-    chorus2: "x ~ x ~ ~ x ~ x ~ ~ x ~ x ~ ~ ~",
+    chorus2: "<[~ ~ x ~ ~ x ~ ~ ~ ~ x ~ ~ x ~ ~] [~ ~ x ~ ~ ~ ~ ~ ~ ~ x ~ ~ ~ ~ ~]>",
     outro: "x ~ ~ x ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~",
     end: "x",
   },
@@ -509,11 +511,13 @@ const FUNK: Kit = {
 // Electronic: the acid line (the TB-303 recipe: a sawtooth under a resonant ladder filter whose envelope opens on an
 // accent pattern), a sine sub, sawtooth stabs and a supersaw pad. The octave jumps fall between the beats; every
 // downbeat is the chord's root, C2 or F2, as in every kit.
-const ACID_C = "c2 ~ c2 c3 c2 ~ c2 ~ c2 ~ c3 c2 c2 ~ ~ c2";
-const ACID_F = "f2 ~ f2 f3 f2 ~ f2 ~ f2 ~ f3 f2 f2 ~ ~ f2";
+const ACID_C = "c2 ~ c2 c3 ~ c2 c2 ~ ~ c2 c3 c2 ~ ~ c2 ~";
+const ACID_C_LOW = "c2 ~ c2 g1 ~ c2 c2 ~ ~ c2 g1 c2 ~ ~ c2 ~";
+const ACID_F = "f2 ~ f2 c2 ~ f2 f2 ~ ~ f2 c2 f2 ~ ~ f2 ~";
 const ACID = '.lpq(12).ftype("ladder").lpenv("<3 1.5 2 4>*8").lpd(.14).lps(0).decay(.2).sustain(.4)';
 /** The sine sub reads 6–9 LU over the acid bass of the loud parts: half its level, so the loud parts stay louder (songs.pw.ts). */
 const SUB = ".decay(1.2).sustain(.7).postgain(.5)";
+const VERSE_SUB = ".decay(.3).sustain(0).postgain(.5)";
 /** A sawtooth stab whose filter snaps shut. */
 const STAB = ".lpf(1800).lpenv(2).lpd(.12).lps(0).decay(.22).sustain(.3)";
 /** The pump: the on-beat eighth ducked under the kick, as a sidechained record breathes. */
@@ -589,7 +593,7 @@ const ELECTRONIC: Kit = {
     verse1: "<[c2@6 c2@2] [f2@6 f2@2]>",
     chorus1: `<[${ACID_C}] [${ACID_F}]>`,
     verse2: "<[c2@6 c2@2] [f2@6 f2@2]>",
-    bridge: BASS_BUILD("[c2*8] [f2*8]", `[${ACID_C}] [${ACID_F}]`),
+    bridge: BASS_BUILD("[c2*8] [f2*8]", `[${ACID_C_LOW}] [${ACID_F}]`),
     chorus2: `<[${ACID_C}] [${ACID_F}]>`,
     outro: OUTRO_BASS,
     end: "c2",
@@ -597,10 +601,10 @@ const ELECTRONIC: Kit = {
   comp: {
     intro: "x*4",
     verse1: "~ x ~ x ~ x ~ ~",
-    chorus1: "x*8",
-    verse2: "~ x ~ x ~ x ~ ~",
+    chorus1: "<[x*8] [x x ~ ~ x x x x]>",
+    verse2: "<[~ x ~ ~ ~ x ~ ~] [~ x ~ x ~ x ~ ~]>",
     bridge: COMP_BUILD,
-    chorus2: "x*8",
+    chorus2: "<[~ x]*4 [~ x ~ ~ ~ x ~ ~]>",
     outro: "~ x ~ x ~ ~ ~ ~",
     end: "x",
   },
@@ -618,9 +622,9 @@ const ELECTRONIC: Kit = {
     },
     bass: {
       intro: SUB,
-      verse1: SUB,
+      verse1: VERSE_SUB,
       chorus1: ACID,
-      verse2: SUB,
+      verse2: VERSE_SUB,
       // The whole notes on the sub, then the build on the acid line.
       bridge:
         '.lpq(12).ftype("ladder").lpenv("<0!4 3!4>").lpd(.14).lps(0).decay("<1.2!4 .2!4>").sustain("<.7!4 .4!4>")',
@@ -713,7 +717,7 @@ const take = (
 export const U02_SONG = defineUnitSong({
   id: "usong.U02",
   unit: "U02",
-  version: 1,
+  version: 3,
   title: "The riff song",
   meter: "4/4",
   key: { tonic: "C", mode: "major" },
@@ -752,7 +756,7 @@ export const U02_SONG = defineUnitSong({
       ["intro"],
       ["lead"],
       "oak",
-      "Your riff on c opens the song, in place of Oak's tune in the first four bars.",
+      "Your riff on C opens the song, in place of Oak's tune in the first four bars.",
     ),
     take(
       "U02.L02",

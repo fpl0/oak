@@ -3,12 +3,16 @@
 // be reviewed before it runs) the cover grows from its seed alone, in the same wood. `draw` animates the rings
 // outwards from the pith, the release ceremony; with reduced motion the cover simply appears.
 import "../album/cover.css";
+import type { FlavourId } from "@oak/content-kit";
 import {
   COVER_FONTS,
   COVER_SIZE,
   type CoverInput,
   type CoverModel,
+  CY,
   coverModel,
+  OUTER_R,
+  PITH_R,
   type Prim,
   seededRandom,
   WOODS,
@@ -129,6 +133,8 @@ export interface AlbumCoverProps {
   size?: number;
   /** The analysed music; `undefined`/`null` grows the cover from the seed alone. */
   music?: Omit<CoverInput, "title" | "seed" | "albumTitle"> | null;
+  /** The track's flavour wood for the loading placeholder and seed-only fallback. */
+  flavour?: FlavourId | null;
   /** Bars of a seed-only cover (default from the seed). */
   bars?: number;
   /** Draw the rings outwards from the pith (the release ceremony). */
@@ -147,6 +153,7 @@ export function AlbumCover({
   title,
   size = 160,
   music,
+  flavour,
   bars,
   draw,
   plain,
@@ -157,7 +164,7 @@ export function AlbumCover({
   const album = useAlbumTitle();
   const ALBUM_TITLE = albumTitle ?? album.title;
   if (loading) {
-    const wood = WOODS[music?.flavour ?? "default"] ?? WOODS.default;
+    const wood = WOODS[flavour ?? music?.flavour ?? "default"] ?? WOODS.default;
     return (
       <svg
         viewBox={`0 0 ${COVER_SIZE} ${COVER_SIZE}`}
@@ -169,9 +176,18 @@ export function AlbumCover({
         className={["oak-cover block shrink-0 rounded-card", className ?? ""].join(" ")}
       >
         <rect width={COVER_SIZE} height={COVER_SIZE} fill={wood.bg} />
-        <circle cx={500} cy={500} r={432} fill={wood.early} opacity={0.5} />
-        <circle cx={500} cy={500} r={439} fill="none" stroke={wood.line} strokeWidth={10} opacity={0.9} />
-        <circle cx={500} cy={500} r={58} fill={wood.line} opacity={0.35} />
+        <circle cx={500} cy={CY} r={OUTER_R} fill={wood.early} opacity={0.5} />
+        <circle
+          cx={500}
+          cy={CY}
+          r={Math.round((PITH_R + OUTER_R) / 2)}
+          fill="none"
+          stroke={wood.line}
+          strokeWidth={6}
+          opacity={0.25}
+        />
+        <circle cx={500} cy={CY} r={OUTER_R} fill="none" stroke={wood.line} strokeWidth={8} opacity={0.85} />
+        <circle cx={500} cy={CY} r={PITH_R} fill={wood.line} opacity={0.35} />
       </svg>
     );
   }
@@ -183,7 +199,7 @@ export function AlbumCover({
           bars: bars ?? 4 + Math.floor(seededRandom(seed)() * 5),
           key: null,
           bpm: null,
-          flavour: null,
+          flavour: flavour ?? null,
           title,
           seed,
           albumTitle: ALBUM_TITLE,

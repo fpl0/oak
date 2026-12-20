@@ -4,9 +4,12 @@
 // missing), and its lines never name the answer.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { formView } from "@oak/grader";
+import { AC2_PIECES } from "../../../content/advanced/capstones/AC2/pieces.ts";
+import { JC2_PIECES } from "../../../content/advanced/capstones/JC2/pieces.ts";
 import * as P from "./e2e/w7-pieces.ts";
+import { planBoxes } from "./TrackCards.tsx";
 import { analysePiece, capstone, gradePiece } from "./test-support.ts";
-import { pieceForm } from "./wave5.ts";
+import { pieceForm, pieceFormFromCode } from "./wave5.ts";
 import type { FoundItem, Wave6Extra } from "./wave6.ts";
 import {
   changesOf,
@@ -80,15 +83,44 @@ describe("JC2: one chord() pattern, the walking bass, the head over two choruses
     const r = await read("JC2", P.JC2_ONE_CHORUS);
     expect(r.ok("one-pattern")).toBe(false);
     expect(texts(r.extras["one-pattern"])).toEqual([
-      "Only `chords` reads `changes`; the other parts write their own chords.",
+      "Only `chords` reads `changes`. Point both parts to that chart.",
     ]);
     expect(items(r.extras.head)[0]).toMatchObject({ ok: false });
     expect(texts(r.extras.head)[0]).toContain("1 chorus of the 12-bar form");
+  });
+  test("a shared chord constant drives both parts but independent copies do not", async () => {
+    for (const [code, shared] of [
+      [JC2_PIECES.sharedChart, true],
+      [JC2_PIECES.copiedChart, false],
+    ] as const) {
+      const r = await read("JC2", code, 2);
+      expect(r.ok("one-pattern")).toBe(shared);
+      expect(items(r.extras["one-pattern"])[0]?.ok).toBe(shared);
+    }
+  });
+  test("a sparse answer and swinging comping count even when the last bar is a rest", async () => {
+    const r = await read("JC2", JC2_PIECES.sparse, 2);
+    expect(r.ok("head")).toBe(true);
+    expect(items(r.extras.head)[0]?.ok).toBe(true);
+    expect(texts(r.extras.swing)).toContain("`chords`: swung 8ths, 2.0 : 1.");
+    const thin = await read("JC2", JC2_PIECES.oneNote, 2);
+    expect(items(thin.extras.head)[0]?.ok).toBe(false);
   });
   test("onePatternFound reads chord() calls per labelled track, with indented continuation lines", () => {
     const code = `const changes = "<F7 Bb7>"\nchords: chord(changes)\n  .voicing()\nbass: chord(changes).rootNotes(2)\nhats: s("hh*8")`;
     expect(trackBodies(code).map((t) => t.track)).toEqual(["chords", "bass", "hats"]);
     expect(onePatternFound(code)[0]?.ok).toBe(true);
+    expect(
+      onePatternFound(
+        'const chart = chord("<F7 Bb7>")\nconst walk = chart.rootNotes(2)\nchords: chart.voicing()\nbass: walk',
+      )[0]?.ok,
+    ).toBe(true);
+    expect(
+      onePatternFound('chords: chord("<F7 Bb7>").voicing()\nbass: chord("<F7 Bb7>").rootNotes(2)')[0],
+    ).toMatchObject({
+      text: "Give the `chord()` pattern a name so both parts can read it.",
+      ok: false,
+    });
     expect(onePatternFound(`hats: s("hh*8")`)[0]).toMatchObject({
       text: "No `chord()` pattern yet.",
       ok: false,
@@ -110,6 +142,18 @@ describe("JC3: the AABA plan with the bridge", () => {
     // No melody yet: the bridge's guide-tone row says the melody plays nothing, never which notes to play.
     expect(texts(r.extras["bridge-guides"])).toEqual(["`melody` plays nothing yet."]);
   });
+  test("reads the bass's guide-tone arrivals when the bridge comps later, and hears empty A sections", async () => {
+    const { JC3_PIECES } = await import("../../../content/advanced/capstones/JC3/pieces.ts");
+    const code = JC3_PIECES.reference.replace("x ~ ~ x ~ ~ ~ ~", "~ x ~ x");
+    const backbeat = await read("JC3", code);
+    expect(backbeat.result.status).toBe("pass");
+    expect(items(backbeat.extras["bridge-guides"])[0]?.ok).toBe(true);
+    expect(texts(backbeat.extras["bridge-guides"])[0]).toContain("4 of 4");
+    const noA = await read("JC3", code.replace(/^const melA = .*$/m, "const melA = silence"));
+    expect(noA.ok("original")).toBe(false);
+    expect(items(noA.extras.original)[0]).toMatchObject({ ok: false, anchor: { from: 1, to: 8 } });
+    expect(texts(noA.extras.original)[0]).toContain("at least 2 bars");
+  });
   test("with no I Got Rhythm key the original row reads J4.L04's head (decision 80) and the reference passes", async () => {
     const { JC3_PIECES } = await import("../../../content/advanced/capstones/JC3/pieces.ts");
     const ok = await read("JC3", JC3_PIECES.reference);
@@ -117,8 +161,30 @@ describe("JC3: the AABA plan with the bridge", () => {
     const copy = await read("JC3", JC3_PIECES.oldHead);
     expect(copy.ok("original")).toBe(false);
     expect(texts(copy.extras.original)[0]).toBe(
-      "24 bars of the melody repeat the head you read in J4.L04 (1, 2, 3, 4 and 20 more).",
+      "24 bars of the melody repeat the head you read in Reading a Standard (1, 2, 3, 4 and 20 more).",
     );
+  });
+  test("pieceFormFromCode reads all four AABA sections synchronously from JC3 code before live check finishes", async () => {
+    const { JC3_PIECES } = await import("../../../content/advanced/capstones/JC3/pieces.ts");
+    const { JC3_CONTRAFACT } = await import("../../../server/src/services/seed-wave7.ts");
+    const rubric = capstone("JC3").brief?.rubric ?? [];
+    for (const code of [JC3_PIECES.reference, JC3_CONTRAFACT]) {
+      const form = pieceFormFromCode(code, rubric);
+      expect(form?.totalBars).toBe(32);
+      expect(form?.letters).toBe("A A B A");
+      const boxes = planBoxes("AABA", 32, form);
+      expect(boxes.map((b) => [b.letter, b.from, b.to, b.ok, b.have !== null])).toEqual([
+        ["A", 1, 8, true, true],
+        ["A", 9, 16, true, true],
+        ["B", 17, 24, true, true],
+        ["A", 25, 32, true, true],
+      ]);
+    }
+    // Starter has only the opening 8-bar A section; the remaining three plan boxes stay unwritten.
+    const starterForm = pieceFormFromCode(capstone("JC3").brief?.code.starter ?? "", rubric);
+    expect(planBoxes("AABA", 32, starterForm).map((b) => b.ok)).toEqual([true, false, false, false]);
+    // Unarranged code returns null.
+    expect(pieceFormFromCode('setcpm(160/4)\nchords: chord("<Bb^7 Gm7>").voicing()', rubric)).toBeNull();
   });
 });
 
@@ -172,6 +238,30 @@ describe("RC2: the clave, the 3:2 layer, the Euclidean layer", () => {
 });
 
 describe("AC2: extensions, voicings, the top voice, the groove's feel", () => {
+  test("extension counts agree on whole bars of rest and offbeat voicings", async () => {
+    for (const [code, count, ok] of [
+      [AC2_PIECES.twoBars, 2, false],
+      [AC2_PIECES.offbeat, 6, true],
+      [AC2_PIECES.choirColour, 0, false],
+    ] as const) {
+      const r = await read("AC2", code, 3);
+      expect(r.ok("extensions")).toBe(ok);
+      expect(items(r.extras.extensions)[0]).toMatchObject({
+        ok,
+        text: `A 9th, 11th or 13th in ${count} of 8 bars.`,
+      });
+    }
+  });
+  test("a three-bar answer counts as a tune but one isolated note does not", async () => {
+    for (const [code, met] of [
+      [AC2_PIECES.sparse, true],
+      [AC2_PIECES.onlyOne, false],
+    ] as const) {
+      const r = await read("AC2", code, 3);
+      expect(r.ok("tune")).toBe(met);
+      expect(items(r.extras.tune)[0]?.ok).toBe(met);
+    }
+  });
   test("eight bars of hand-voiced ninths and elevenths, a top voice E D E D, swung 16ths 1.5 : 1, a snare 20 ms behind", async () => {
     const r = await read("AC2", P.AC2_BALLAD);
     expect(r.result.status).toBe("pass");
@@ -179,10 +269,8 @@ describe("AC2: extensions, voicings, the top voice, the groove's feel", () => {
     expect(texts(r.extras["voice-leading"])).toEqual([
       "Top voice E4 D4 E4 D4 E4 D4 …: 8 of 8 moves are 2 half steps or less.",
     ]);
-    expect(texts(r.extras.swing)).toEqual([
-      "`hats`: swung 16ths, 1.5 : 1.",
-      "`snare` sits 20 ms behind the grid (a lean you feel).",
-    ]);
+    expect(texts(r.extras.swing)).toEqual(["`hats`: swung 16ths, 1.5 : 1."]);
+    expect(texts(r.extras.lean)).toEqual(["`snare` sits 20 ms behind the grid (a lean you feel)."]);
     expect(voicingRows(r.piece).map((i) => i.text)[2]).toBe("Bar 3, F♯m7: close, top E4.");
     expect(chordText("Bm7b5")).toBe("Bm7♭5");
     expect(chordText("Bb7")).toBe("B♭7");
@@ -192,7 +280,10 @@ describe("AC2: extensions, voicings, the top voice, the groove's feel", () => {
     const r = await read("AC2", P.AC2_DICTIONARY);
     expect(r.ok("voice-leading")).toBe(false);
     expect(texts(r.extras["voice-leading"])[0]).toContain("The chords come from `voicing()`");
-    expect(texts(r.extras.swing)).toContain(
+    expect(texts(r.extras.swing)).not.toContain(
+      "`snare` sits 99 ms behind the grid (heard as a rhythm, not a lean).",
+    );
+    expect(texts(r.extras.lean)).toContain(
       "`snare` sits 99 ms behind the grid (heard as a rhythm, not a lean).",
     );
   });
@@ -245,5 +336,17 @@ describe("JC4: the song's chart rides with the check (W7 gate)", () => {
     expect(form?.[0]?.chords?.[1]).toEqual(["Em7", "A7"]);
     expect(songFormFor(jc3, GEORGIA)).toBeNull();
     expect(songFormFor(jc4, null)).toBeNull();
+  });
+
+  test("voiceLeadingItems deduplicates identical voicing() findings on JC4", async () => {
+    const { voiceLeadingItems } = await import("./wave7.ts");
+    const code = `setcpm(72/4)\n\nchords: chord("<C^7 A7 Dm7 G7>").voicing().s("piano")\nmel: note("<e4 g4 f4 d4>").s("vibes")`;
+    const r = await read("JC4", code);
+    if (!r.piece) throw new Error("expected readable piece");
+    const items = voiceLeadingItems(r.piece);
+    const texts = items.map((i) => i.text);
+    const voicingMsgs = texts.filter((t) => t.includes("voicing()"));
+    expect(voicingMsgs).toHaveLength(1);
+    expect(new Set(texts).size).toBe(texts.length);
   });
 });

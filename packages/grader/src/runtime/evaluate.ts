@@ -69,14 +69,21 @@ export async function evaluateCode(code: string, prefix = "", shadow = true): Pr
       const line = typeof err.loc?.line === "number" ? err.loc.line : undefined;
       throw new GraderError("eval", errorMessage(e).replace(/\s*\(\d+:\d+\)$/, ""), {
         pos: err.pos,
+        phase: "syntax",
         ...(line !== undefined && { line }),
       });
     }
     // A mini-notation string that does not parse (peggy) or another transpiler error.
-    throw new GraderError("eval", `pattern string: ${errorMessage(e)}`);
+    throw new GraderError("eval", `pattern string: ${errorMessage(e)}`, { phase: "mini" });
   }
   assertNoDynamicImport(meta.output);
-  const returned = await safeEval(meta.output, shadow);
+  let returned: unknown;
+  try {
+    returned = await safeEval(meta.output, shadow);
+  } catch (e) {
+    if (e instanceof GraderError) throw e;
+    throw new GraderError("eval", errorMessage(e), { phase: "runtime" });
+  }
 
   const collected = R.collector;
   const tracks = new Map<string, Pat>();
@@ -88,12 +95,26 @@ export async function evaluateCode(code: string, prefix = "", shadow = true): Pr
     for (const k of keys) {
       if (solo && !isSolo(k)) continue;
       let pat = collected.tracks.get(k) as Pat;
-      if (collected.each) pat = collected.each(pat) as Pat;
+      if (collected.each) {
+        try {
+          pat = collected.each(pat) as Pat;
+        } catch (e) {
+          if (e instanceof GraderError) throw e;
+          throw new GraderError("eval", errorMessage(e), { phase: "runtime" });
+        }
+      }
       tracks.set(`${prefix}${k}`, pat);
     }
   } else {
     let pat = returned as Pat;
-    if (collected.each && core.isPattern(pat)) pat = collected.each(pat) as Pat;
+    if (collected.each && core.isPattern(pat)) {
+      try {
+        pat = collected.each(pat) as Pat;
+      } catch (e) {
+        if (e instanceof GraderError) throw e;
+        throw new GraderError("eval", errorMessage(e), { phase: "runtime" });
+      }
+    }
     tracks.set(`${prefix}main`, pat);
   }
   for (const [k, pat] of tracks) {
@@ -104,7 +125,12 @@ export async function evaluateCode(code: string, prefix = "", shadow = true): Pr
   }
   let pattern = core.stack(...[...tracks].map(([k, pat]) => tag(pat, k)));
   for (const f of collected.all) {
-    pattern = f(pattern) as Pat;
+    try {
+      pattern = f(pattern) as Pat;
+    } catch (e) {
+      if (e instanceof GraderError) throw e;
+      throw new GraderError("eval", errorMessage(e), { phase: "runtime" });
+    }
     if (!core.isPattern(pattern)) {
       throw new GraderError(
         "not-a-pattern",
@@ -179,8 +205,11 @@ export function periodOfEvents(
   queried: number,
   from = 0,
 ): number {
-  const sig = (e: OakEvent, shift: number) =>
-    `${e.track}|${round(e.beginF - shift)}|${round(e.endF - e.beginF)}|${e.midi}|${e.s}|${e.n}|${e.chord}|${e.bank}`;
+  const sig = (e: OakEvent, shift: number) => {
+    const gain = round3((e.gain ?? 0.8) * (e.velocity ?? 1) * (e.postgain ?? 1));
+    const clip = e.clip === null || !Number.isFinite(e.clip) ? "" : round3(e.clip);
+    return `${e.track}|${round(e.beginF - shift)}|${round(e.endF - e.beginF)}|${e.midi}|${e.s}|${e.n}|${e.chord}|${e.bank}|${gain}|${clip}|${controlsSig(e.controls)}`;
+  };
   const byBar = new Map<number, string[]>();
   for (const e of events) {
     const bar = Math.floor(e.beginF) - from;
@@ -199,3 +228,17 @@ export function periodOfEvents(
 }
 
 const round = (x: number): number => Math.round(x * 1e9) / 1e9;
+const round3 = (x: number): string => {
+  const r = Math.round(x * 1000) / 1000;
+  return (r === 0 ? 0 : r).toFixed(3);
+};
+const controlsSig = (controls?: Record<string, number | string>): string => {
+  if (!controls) return "";
+  return Object.keys(controls)
+    .sort()
+    .map((k) => {
+      const v = controls[k];
+      return `${k}=${typeof v === "number" ? (Number.isFinite(v) ? round3(v) : "") : v}`;
+    })
+    .join(",");
+};

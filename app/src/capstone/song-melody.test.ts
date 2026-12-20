@@ -1,10 +1,10 @@
 // Carry f4: the song's melody a capstone passes to the grader (`GradeContext.songMelody`), built from the answer key
-// with the real headless Strudel, and the rule that reads it. CF-T's arrangement (session 4) used to check only that
-// the song's chords were kept: with the melody passed, a tune with a changed note fails and the song's own passes.
+// with the real headless Strudel. CF-T's arrangement asks for a phrase. Reharmonising can ask for the entire tune.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { ExerciseOf, RubricRule, SongDef } from "@oak/content-kit";
 import { R } from "@oak/content-kit";
 import * as grader from "@oak/grader";
+import { CF_T_ARRANGE_RUBRIC } from "../../../content/capstones.ts";
 import aintSheSweet from "../../../content/repertoire/aint-she-sweet/song.ts";
 import amazingGrace from "../../../content/repertoire/amazing-grace/song.ts";
 import auraLee from "../../../content/repertoire/aura-lee/song.ts";
@@ -49,13 +49,13 @@ describe("CF-T session 4 reads the song's melody (carry f4)", () => {
     fn: "song-melody-kept",
     params: { pitch: "absolute" },
   } as RubricRule;
-  const grade = async (code: string, withMelody: boolean) => {
+  const grade = async (code: string, withMelody: boolean, rubric: RubricRule[] = [kept]) => {
     await ensureRealm();
     const songMelody = withMelody ? await songMelodyOf(song, analyze) : null;
     const req = sessionRubricRequest({
       capstoneId: "CF-T",
       sessionId: "CF-T.S4",
-      rubric: [kept],
+      rubric,
       song,
       code,
       songMelody,
@@ -67,16 +67,27 @@ describe("CF-T session 4 reads the song's melody (carry f4)", () => {
         key: null,
       },
     });
-    expect(req.ctx.songMelody?.length ?? 0).toBe(withMelody ? songMelody?.length : 0);
+    expect(req.ctx.songMelody?.length ?? 0).toBe(songMelody?.length ?? 0);
     return grader.gradeExercise(req as { exercise: ExerciseOf<"compose-brief"> } & typeof req);
   };
   const tempo = song.answerKey.code.split("\n")[0] as string;
   const own = `${tempo}\n\nmelody: ${song.answerKey.layers.melody}\nchords: ${song.answerKey.layers.chords}`;
+  test("the released checklist recognises a short phrase in swing, never a muted quote", async () => {
+    const phrase = 'melody: n("<[5 4#] [4@4 ~ 5@2 4] ~!6>").scale("C5:major").swingBy(1/3,4).s("piano")';
+    const result = async (line: string, supplied = true) => {
+      const code = `${tempo}\n\n${line}\nchords: ${song.answerKey.layers.chords}`;
+      const r = await grade(code, supplied, CF_T_ARRANGE_RUBRIC);
+      return r.rubric?.find((x) => x.ruleId === "quote")?.ok;
+    };
+    expect(await result(phrase)).toBe(true);
+    expect(await result(phrase, false)).toBe(false);
+    expect(await result(`${phrase}.gain(0)\nmel: note("c4 d4").s("piano")`)).toBe(false);
+  });
   test("the arrangement with the song's own melody keeps it", async () => {
     const r = await grade(own, true);
     expect(r.rubric?.[0]?.ok).toBe(true);
   });
-  test("the same chords under a melody with its first note moved a step (the right tune, one note wrong) fails", async () => {
+  test("the strict variant also checks the first note", async () => {
     const first = /n\("<\[?(-?\d+)/.exec(song.answerKey.layers.melody ?? "");
     expect(first).not.toBeNull();
     const moved = own.replace(

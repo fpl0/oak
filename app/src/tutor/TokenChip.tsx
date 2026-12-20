@@ -8,7 +8,7 @@ import type { MusicToken, SubjectRef } from "@oak/api";
 import { Link } from "@tanstack/react-router";
 import { clsx } from "clsx";
 import { LayoutList, Lock, Repeat } from "lucide-react";
-import { type ReactNode, useId, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useLenses } from "../lib/lenses.ts";
 import { degreeBackgroundCss, degreeStyle } from "../ui/theme/palette.ts";
 import { highlightReference, showBars, showSection } from "./context.ts";
@@ -115,6 +115,8 @@ export function TokenChip({
   const id = useId();
   const lenses = useLenses();
   const [lensOn, setLensOn] = useState<string | null>(null);
+  const playing = useRef<null | (() => void)>(null);
+  useEffect(() => () => playing.current?.(), []);
   const info = describeToken(token, ctx);
   if (!info) return <>{raw}</>;
 
@@ -184,7 +186,7 @@ export function TokenChip({
       // Wave 6: an applied or borrowed numeral, a key or a mode switches its lens on, so the roll and the staff
       // show what the tutor named.
       if (info.lens && switchLensOn(lenses, info.lens)) setLensOn(info.lens.label);
-      if (info.play) void playChords(info.play);
+      if (info.play) playing.current = playChords(info.play);
       else if (info.bars) showBars(thread, info.bars.from, info.bars.to);
       else if (info.kind === "term") def.pinned ? def.close() : def.pin();
     };
@@ -239,9 +241,9 @@ export function TokenChip({
  * the form view and loops it, as a click on the section ribbon does, and lights its bars. The tutor's own words stay
  * the chip's label; the hover and the spoken name give the section and its bars.
  */
-/** A section whose name is a single letter (`melA`: "A", "A 2"): its form letter would only repeat it. */
+/** A section whose name is a single letter (`melA`: "A", "A2"): its form letter would only repeat it. */
 export function letterNamed(section: Pick<FormViewSection, "text">): boolean {
-  return /^[A-Z](?: \d+)?$/.test(section.text);
+  return /^[A-Z](?: ?\d+)?$/.test(section.text);
 }
 
 export function SectionChip({

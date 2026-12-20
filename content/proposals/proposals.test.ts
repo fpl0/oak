@@ -2,6 +2,7 @@
 import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { LintContext, UnlockableId } from "@oak/content-kit";
 import * as grader from "@oak/grader";
+import type { HeadlessEvent } from "@oak/grader/testing";
 import { loadLessons } from "../lib/load.bun.ts";
 import { toolbox } from "../toolbox.ts";
 import { BAD_LOG, evaluate } from "../validate/harness.ts";
@@ -27,9 +28,7 @@ const lookup = (ref: string) => examples.get(ref) ?? null;
 const ALL_UNLOCKED: ReadonlySet<UnlockableId> = new Set(toolbox.map((t) => t.id as UnlockableId));
 
 /** What is heard: each event's track, start, end and values (code locations left out: they move with any edit). */
-function heard(
-  events: readonly { track?: unknown; begin?: unknown; end?: unknown; value?: unknown }[],
-): string {
+function heard(events: readonly HeadlessEvent[]): string {
   return JSON.stringify(events.map((e) => [e.track, e.begin, e.end, e.value]));
 }
 
@@ -75,7 +74,8 @@ describe("every proposal", () => {
       if (r.status === "applied") return;
       expect(r.status === "broken" ? r.reason : "ready").toBe("ready");
       if (r.status !== "ready") return;
-      if (def.loop) expect(def.loop.fromBar + def.loop.bars).toBeLessThanOrEqual(r.bars);
+      const playableBars = Math.min(64, r.bars);
+      if (def.loop) expect(def.loop.fromBar + def.loop.bars).toBeLessThanOrEqual(playableBars);
       const profile = def.base.kind === "song" || def.base.kind === "band" ? "band" : "content";
       const ctx: LintContext = {
         profile,
@@ -84,17 +84,20 @@ describe("every proposal", () => {
         meter: r.meter,
         key: r.key,
       };
-      const bars = Math.min(64, r.bars);
+      // Settings plays only the selected bars. An edit confined to another chorus
+      // would pass a whole-song comparison while the two buttons sound identical.
+      const { fromBar, bars } = def.loop ?? { fromBar: 0, bars: playableBars };
+      const toBar = fromBar + bars;
       const out: string[] = [];
       for (const code of [r.before, r.after]) {
         const l = grader.lintOak(code, ctx, toolbox);
         expect(l.diagnostics.filter((d) => d.severity === "error").map((d) => d.id)).toEqual([]);
-        const ev = await evaluate(code, bars);
+        const ev = await evaluate(code, playableBars);
         expect(ev.ok ? "ok" : ev.error).toBe("ok");
         expect(ev.logs.filter((x) => BAD_LOG.test(String(x)))).toEqual([]);
-        out.push(heard(ev.events as never));
+        out.push(heard(ev.events.filter((e) => e.onset >= fromBar && e.onset < toBar)));
       }
-      expect(out[1]).not.toBe(out[0]);
+      expect(out[1] !== out[0], `No change in bars ${fromBar + 1}–${toBar}`).toBe(true);
     });
   }
 });

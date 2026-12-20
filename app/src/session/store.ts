@@ -33,6 +33,7 @@ export const INITIAL_SESSION: SessionState = {
   phaseMs: { warmup: 0, main: 0, make: 0, coda: 0 },
   wrap: "none",
   wrappedEarly: false,
+  wrappedFrom: null,
   paused: false,
 };
 
@@ -148,12 +149,24 @@ export function sessionReducer(state: SessionState, ev: SessionEvent): SessionSt
     case "wrap-up": {
       if (state.block === null || state.block === "coda") return state;
       // Before the Make: jump to the Quick sketch (contracts §9.4). In the Make: go to the Coda.
-      const early = state.block === "warmup" || state.block === "new";
+      const from = state.block === "warmup" || state.block === "new" ? state.block : null;
       return {
         ...state,
         wrap: "wrapping",
-        wrappedEarly: state.wrappedEarly || early,
-        block: early ? "make" : "coda",
+        wrappedEarly: state.wrappedEarly || from !== null,
+        wrappedFrom: from ?? state.wrappedFrom,
+        block: from !== null ? "make" : "coda",
+      };
+    }
+    case "cancel-wrap": {
+      if (state.wrap !== "wrapping" || state.block !== "make" || state.wrappedFrom !== "new") return state;
+      const due = state.plan !== null && state.activeMs >= wrapAtMs(state.plan);
+      return {
+        ...state,
+        block: "new",
+        wrap: due ? "kept-going" : "none",
+        wrappedEarly: false,
+        wrappedFrom: null,
       };
     }
     case "keep-going":
@@ -189,6 +202,7 @@ export const useSession = create<SessionApi>((set) => {
     enter: (block) => dispatch({ type: "enter", block }),
     reportBlockDone: (report) => dispatch({ type: "report", report }),
     wrapUp: () => dispatch({ type: "wrap-up" }),
+    cancelWrap: () => dispatch({ type: "cancel-wrap" }),
     keepGoing: () => dispatch({ type: "keep-going" }),
     pause: () => dispatch({ type: "pause" }),
     resume: () => dispatch({ type: "resume" }),

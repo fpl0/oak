@@ -44,6 +44,7 @@ const VOICING_IDS: Readonly<Record<string, string>> = {
   shell: "shell",
   "rootless A": "rootless-a",
   "rootless B": "rootless-b",
+  quartal: "quartal",
   "drop-2": "drop-2",
   close: "close",
   spread: "spread",

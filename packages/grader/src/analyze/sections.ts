@@ -9,14 +9,7 @@ import type { SectionInfo } from "../types.ts";
  */
 export { arrangedTotal, sectionsFromAst } from "../lint/ast.ts";
 
-/** `melChorus2` → { tag: "chorus2", label: "chorus" }; `bassVerse` → verse; `silence` → null. */
-export function sectionNameOf(ident: string): { tag: string; label: string } | null {
-  if (ident === "silence") return null;
-  const m = /^[a-z]+([A-Z].*)$/.exec(ident);
-  const rest = (m ? (m[1] as string) : ident).replace(/^[A-Z]/, (c) => c.toLowerCase());
-  const tag = rest.replace(/([A-Z])/g, (c) => c.toLowerCase());
-  return { tag, label: tag.replace(/\d+$/, "") || tag };
-}
+export { sectionName as sectionNameOf } from "../song/section-name.ts";
 
 /** The bars `[from, to)` (0-based cycles) a `SectionRef` names, or `null` when it names nothing. */
 export function resolveSection(

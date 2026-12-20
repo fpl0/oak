@@ -1273,32 +1273,31 @@ Second person, short, musical words, no exclamation marks on failure, no guilt.
 > step uses, its words, each step's states, the paths without a mic and the retry rule are in
 > `docs/design/retry.md` §2 and §6, which win over the table below.
 
-**Wow loop** (shipped as `content/units/u00-start/l01-hello-loop.lesson.ts`; only the final melody token is editable):
+**Opening loop** (`content/lib/first-loop.ts`, only the final melody token is editable):
 ```js
-// Oak · first loop
 setcpm(92/4)
 
-$: s("bd ~ sd ~, hh*8").bank("RolandTR808").gain(.8)
-$: note("<c2 a1 f1 g1>").s("ebass")
-$: chord("<C Am F G>").voicing().s("rhodes").gain(.5)
-$: n("<[4 ~ 2 4] [0 ~ ~ 2] [5 ~ 3 5] [4 ~ ~ ~]>").scale("C4:major").s("piano")
+drums: s("bd sd [~ bd] sd, hh*8").bank("RolandTR808").decay(.35).sustain(0).gain("[.48 .34]*4")
+bass: note("<c2 a1 f1 g1>").struct("x@3 x ~ x@2 ~").s("ebass").lpf(800).gain(.75)
+chords: chord("<C Am F G>").anchor("c4").voicing().struct("x@3 ~ ~ x@2 ~").s("rhodes").gain(.36).room(.3)
+mel: n("<[4 ~ 2 4 5 ~ 4 ~] [0 ~ ~ 2] [5 ~ 3 5 7 ~ 5 ~] [4 ~ ~ ~]>").scale("C4:major").s("piano")
 ```
-The melody's chord tones line up with the chords: G E G over C; C E over Am; A F A over F; G over G.
+The tune asks G E G A G over C, rests on C and E over Am, lifts to A F A C A over F and lands on the editable G over G.
 
 | t | Screen id | What happens | Why |
 |---|---|---|---|
-| 0:00 | `onb.welcome` | Rings logo; "Learn music by making it." **Start sound** (`Enter`/`Space`/click) → `ctx.resume()` + `initAudio()`; preload drums first, then ebass, rhodes and piano (≈9 MB from localhost; Service Worker caches it). | Gesture unlock |
-| 0:05 | `onb.loop` | Drums start at once. Layers un-mute at bars 2 (bass), 3 (chords) and 5 (melody); each code line lights as it enters. Roll in part colours; staff hidden. The transport keeps play/stop, the bar counter and the mute chips only (no tempo, key, practice speed, loop, metronome or solo on day 1). Caption: "This is code. Each line is a musician." The four lines carry small "you'll unlock this" tags. | Awe; staged entry hides loading |
-| 0:40 | `onb.edit` | Dashed box on the last `4`: "Change this number to anything from 0 to 7, then press Ctrl+Enter." The roll updates instantly; the bar-4 note pulses with "plays in N bars". | Agency |
-| ≤1:30 | `onb.react` | Deterministic reaction keyed by the chosen value, e.g. 6 → "You ended on 7 (ti). Hear how it leans up, wanting to go home?"; 0 → "You ended on 1 (do) — home, though the chord underneath hasn't arrived yet." 8 variants. | **Wow** without an API dependency |
-| 1:45 | `onb.tutor` | `/api/health` ready → tutor slides in and streams a 2-sentence greeting that references the edit (low effort). Otherwise a non-blocking card: "Connect your tutor: add `ANTHROPIC_API_KEY=…` to `.env.local` in the Oak folder and restart `bun run start`. The key stays on the server." **Check again**. | Tutor is central and honest |
+| 0:00 | `onb.welcome` | [First Listen](welcome-print.md) and “Learn music by making it.” **Start sound** wakes audio and warms the local kit, bass, Rhodes and piano. | Gesture unlock |
+| 0:05 | `onb.loop` | Drums start on bar 1, bass joins on bar 2, chords on bar 3 and piano on bar 5. The scheduler gates each part. Four indicators show when the learner hears each entrance, and name the lesson that teaches each tool on hover. The transport shows play/stop, a bar counter and mute controls. | Separate the four players by ear |
+| 0:40 | `onb.edit` | The last piano note is selected. Type a single digit from 0 to 7 to replace 4, then run with Ctrl/⌘ + Enter. | Hear a deliberate change |
+| ≤1:30 | `onb.react` | Eight local responses explain the note against G and the return to C. **Original** and **Yours** play bar 4 into bar 1. | Compare the two endings in context |
+| 1:45 | `onb.prefs` | Preview each local backing band and choose pop, indie, jazz-soul, funk or electronic. Choose 15, 20 or 25 minutes and 3–7 days a week. | Choose a sound and schedule |
+| 2:10 | `onb.tutor` | The optional tutor greets the learner or offers setup if unavailable. | Show where to ask about the music |
 | 2:30 | `onb.headphones` | §4.7 `audio.headphones` | — |
 | 3:15 | `onb.mic` | `mic.permission`, `mic.noise`, `mic.bleed` | — |
 | 4:45 | `onb.latency` | `latency.tap` (singing latency deferred to U0.2) | — |
 | 5:30 | `onb.range` | `voice.range` | — |
 | 7:00 | `onb.firstSing` | The loop plays softly: "Sing the note that feels like the end." PitchLane with a hidden target (C, folded). On success the loop resolves with the learner's note highlighted: "That note is 1 — do. Everything in Oak is measured from here." | Second wow; core metaphor |
-| 8:15 | `onb.prefs` | Style (Pop · Jazz-soul, each with Hear it; the names and blurbs of the song style cards); daily target 15/20/25; weekly goal (default 5); optional **Add to calendar** (.ics). | Autonomy |
-| 9:00 | `onb.sketch` | "Make it yours — change anything, then save." Saves **Sketch 001**. | Every session ends with a sketch |
+| 9:00 | `onb.sketch` | Keep the ending or edit the whole melody. **Select the second group** offers an experiment moving a note from beat 4 to beat 3. Save **Sketch 001**, and reopen the saved version by going Back from the coda. | Keep the first sketch editable |
 | 9:40 | `onb.coda` | Coda-lite: seedling sprouts; Toolbox ceremony for `s()` + `piano` + uzu kit; teaser "Next: Rows and layers" (`$:` and mini-notation). **Done for today** / *Continue to U0.2*. | Close the loop |
 
 U0.2 "Rows and layers" covers `$:`, mini-notation basics, `setcpm` and the singing-latency calibration. U0.3 "Sketchbook and tutor" is a Studio tour, a first tutor question and a saved sketch.
@@ -1350,6 +1349,8 @@ src/flows/                      session.machine.ts, step.machine.ts, trial.machi
 content/units/uNN-*/lNN-*.lesson.ts (+ .mdx)   content/toolbox.catalog.ts   content/oak.layout.ts
 content/cando.ts   content/capstones/*.ts   content/onboarding/reactions.ts (8 deterministic variants)
 ```
+
+**Transcribe** (`/transcribe`) offers a graded ladder, private recordings, the gym and saved projects. Before their first project, learners can try three short rhythm transcriptions next to the [Pocket Rhythm print](pocket-rhythm-print.md). Play the full band at 96 BPM or drums at 66 BPM. The eight slots follow the audible clock. Choosing the second kick changes the Strudel code and the **Hear mine** mix. The check names a timing error or explains the placement relative to the snare. This warm-up does not change the learner’s grade.
 
 **Transcription Studio** (`/transcribe/$projectId`), condensed spec:
 ```

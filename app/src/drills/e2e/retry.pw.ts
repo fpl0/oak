@@ -13,7 +13,7 @@ import { stack } from "./playwright.config.ts";
 
 const SHOTS = fileURLToPath(new URL("./screenshots", import.meta.url));
 const HEADERS = { "X-Oak": "1", Origin: stack.baseURL, "Content-Type": "application/json" };
-const PRACTICE_LINE = "Practice: this try does not change your result.";
+const PRACTICE_LINE = "Try again for practice. Your recorded result stays the same.";
 const RETRY = "Alt+KeyR";
 
 type Choice = { ui: "choice"; options: { id: string; label: string }[] };
@@ -89,17 +89,24 @@ test("Try again after a right pick, a wrong pick, a tap, a sung note and a fact 
   const boot = (await (
     await page.request.get(`${stack.apiURL}/api/bootstrap`, { headers: HEADERS })
   ).json()) as { day: string };
-  // Today's warm-up as planned for this test: a set of picks, a tap set, a sung set (their lengths are the
-  // families' own: 10, 4 and 5; the tap and sung sets are left after their first trial with "Skip this one") and
-  // one fact card.
+  // Compare and pulse have graduated. Pitch match still has its own full set.
+  // Leave pulse and pitch match after one trial with "Skip this one", then finish the fact card.
   await page.route(/\/api\/srs\/due(\?.*)?$/, (route) =>
     route.fulfill({
       json: {
         budgetSec: 300,
         plannedSec: 40,
         items: [
-          item(boot.day, 0, "fam.pit.compare", 10, false),
-          item(boot.day, 1, "fam.rhy.pulse", 4, false),
+          {
+            ...item(boot.day, 0, "fam.mix.pitch", 2, false),
+            kind: "composite-set",
+            members: ["fam.pit.compare"],
+          },
+          {
+            ...item(boot.day, 1, "fam.mix.rhythm", 2, false),
+            kind: "composite-set",
+            members: ["fam.rhy.pulse"],
+          },
           item(boot.day, 2, "fam.pit.match", 5, true),
           {
             ...item(boot.day, 3, "fam.pit.match", 1, false),
@@ -120,7 +127,7 @@ test("Try again after a right pick, a wrong pick, a tap, a sung note and a fact 
   const next = page.getByTestId("next-trial");
   const retry = page.getByTestId("result-retry");
   const line = page.getByTestId("result-line");
-  await expect(counter).toHaveText("Trial 1 of 10", { timeout: 60_000 });
+  await expect(counter).toHaveText("Trial 1 of 2", { timeout: 60_000 });
 
   // 1. A right pick, then a wrong practice take — keyboard only.
   await pick(page, true);
@@ -146,11 +153,11 @@ test("Try again after a right pick, a wrong pick, a tap, a sung note and a fact 
   await page.evaluate(() => document.documentElement.setAttribute("data-theme", "paper"));
   await page.setViewportSize({ width: 1440, height: 900 });
   // Nothing moves on by itself.
-  await expect(counter).toHaveText("Trial 1 of 10");
+  await expect(counter).toHaveText("Trial 1 of 2");
   await page.keyboard.press(RETRY);
   // The same trial, open again: no verdict, the pad answerable, still trial 1.
   await expect(feedback).toHaveCount(0);
-  await expect(counter).toHaveText("Trial 1 of 10");
+  await expect(counter).toHaveText("Trial 1 of 2");
   await pick(page, false);
   await expect(feedback).toHaveAttribute("data-correct", "false");
   await expect(feedback).toHaveAttribute("data-practice", "true");
@@ -159,7 +166,7 @@ test("Try again after a right pick, a wrong pick, a tap, a sung note and a fact 
   await page.keyboard.press("Enter");
 
   // 2. A wrong pick, then a right practice take.
-  await expect(counter).toHaveText("Trial 2 of 10");
+  await expect(counter).toHaveText("Trial 2 of 2");
   await pick(page, false);
   await expect(feedback).toHaveAttribute("data-correct", "false");
   await page.keyboard.press(RETRY);
@@ -167,26 +174,18 @@ test("Try again after a right pick, a wrong pick, a tap, a sung note and a fact 
   await pick(page, true);
   await expect(feedback).toHaveAttribute("data-correct", "true");
   await expect(feedback).toHaveAttribute("data-practice", "true");
-  await page.keyboard.press("Enter");
-
-  // 3. The rest right, no retry; the set ends and is rated on its first answers: 9 of 10.
+  // 3. The two first answers rate the mix, however many practice attempts followed.
+  await expect(next).toContainText("Finish set");
   const finished = page.waitForResponse((r) => /\/api\/drills\/sessions\/[^/]+\/finish$/.test(r.url()));
-  for (let i = 3; i <= 10; i++) {
-    await expect(counter).toHaveText(`Trial ${i} of 10`);
-    await pick(page, true);
-    await expect(feedback).toBeVisible();
-    if (i === 10) await expect(next).toContainText("Finish set");
-    await page.keyboard.press("Enter");
-  }
+  await page.keyboard.press("Enter");
   const finish = (await (await finished).json()) as DrillFinish;
-  expect(finish.meanCredit).toBeCloseTo(9 / 10, 5);
+  expect(finish.meanCredit).toBeCloseTo(1 / 2, 5);
   const stored = (await (
     await page.request.get(`${stack.apiURL}/api/drills/sessions/${finish.session.id}`, { headers: HEADERS })
   ).json()) as { trials: DrillTrialRecord[] };
-  expect(stored.trials.slice(0, 3).map((t) => [t.idx, t.correct, t.retries ?? 0])).toEqual([
+  expect(stored.trials.map((t) => [t.idx, t.correct, t.retries ?? 0])).toEqual([
     [0, true, 1],
     [1, false, 1],
-    [2, true, 0],
   ]);
   expect(stored.trials.filter((t) => (t.retries ?? 0) > 0)).toHaveLength(2);
   // Every record the page sent for a trial carried its first answer.
@@ -197,7 +196,9 @@ test("Try again after a right pick, a wrong pick, a tap, a sung note and a fact 
 
   // 4. A tapped trial: the take, then Try again starts a new take at once (count-in and all).
   await expect(page.getByTestId("warmup-position")).toHaveText("Warm-up · 2 of 4");
-  await expect(counter).toHaveText("Trial 1 of 4", { timeout: 60_000 });
+  await expect(counter).toHaveText("Trial 1 of 2", { timeout: 60_000 });
+  await expect(page.getByRole("button", { name: "Tap", exact: true })).toBeDisabled();
+  await page.getByTestId("drill-start").click();
   await expect(page.getByTestId("stage-text")).toHaveText("Your turn: tap with Space.", { timeout: 15_000 });
   for (let k = 0; k < 6; k++) {
     await page.waitForTimeout(450);
@@ -218,7 +219,7 @@ test("Try again after a right pick, a wrong pick, a tap, a sung note and a fact 
   const tapLast = posts.filter((r) => r.familyId === "fam.rhy.pulse").at(-1) as DrillTrialRecord;
   expect([tapLast.credit, tapLast.response.taps]).toEqual([tapFirst.credit, tapFirst.response.taps]);
   await page.keyboard.press("Enter");
-  await expect(counter).toHaveText("Trial 2 of 4");
+  await expect(counter).toHaveText("Trial 2 of 2");
   await page.getByRole("button", { name: "Skip this one" }).click();
 
   // 5. A sung trial on the fake microphone: sung, then sung again as practice.
@@ -274,7 +275,9 @@ test("Try again after a right pick, a wrong pick, a tap, a sung note and a fact 
   await expect(card.getByRole("status")).toHaveText(/^That's it: C\./);
   await expect(card.getByTestId("result-continue")).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(page.getByTestId("fact-summary")).toContainText("The ones you flipped come back sooner.");
+  await expect(page.getByTestId("fact-summary")).toContainText(
+    "Cards you missed or flipped come back sooner.",
+  );
   expect(reviews).toEqual([expect.objectContaining({ outcome: expect.objectContaining({ meanCredit: 0 }) })]);
   expect(problems).toEqual([]);
 });

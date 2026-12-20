@@ -17,6 +17,7 @@ import {
   type ClaveDirection,
   type ClaveType,
   chordPcs,
+  chordScales,
   claveOf,
   claveSteps,
   densityOf,
@@ -25,6 +26,7 @@ import {
   lateMs,
   METERS,
   parseChordSymbol,
+  parseChordWithBass,
   type Tension,
   tensionsOf,
   toCode,
@@ -37,6 +39,7 @@ import type { NormalizeContext, Normalized } from "../types.ts";
 import type { ChordSlot } from "./chords.ts";
 import { chordSlots } from "./chords.ts";
 import { mod12, pitched } from "./events.ts";
+import { keyFromContext } from "./key.ts";
 import { detectDevices, harmonySlots, heardSymbols } from "./piece.ts";
 import { selectTrack, tracksOfRole } from "./tracks.ts";
 
@@ -56,13 +59,16 @@ const barCount = (n: Normalized, ctx: Ctx): number =>
     n.all.reduce((m, e) => Math.max(m, R.floor(e.onset) + 1), 0),
   );
 const chordOfSlot = (s: ChordSlot): ChordId | null =>
-  s.chord ?? (s.symbol ? parseChordSymbol(s.symbol) : null);
+  s.chord ?? (s.symbol ? parseChordWithBass(s.symbol) : null);
 
 // --- jazz harmony ----------------------------------------------------------------------------------------------
 
 export interface TwoFiveView {
   /** 1-based bar of the ii chord. */
   bar: number;
+  /** Cycle span of the ii–V pair (`ii.span[0]` to `v.span[1]`). */
+  from: Rat;
+  to: Rat;
   ii: string;
   v: string;
   /** The tonic the pair aims at ("C major", "A minor"), whether or not it arrives. */
@@ -72,32 +78,44 @@ export interface TwoFiveView {
   /** The chord after the V is the target's tonic chord. */
   resolved: boolean;
 }
+// Major-family tonics including dominant-7th blues tonics (I7/IV7: e.g. Cm7 F7 → Bb7, Gm7 C7 → F7).
+const MAJOR_TONICS = new Set(["maj", "maj7", "maj9", "6", "69", "maj7#11", "add9", "7", "9", "13"]);
+const MINOR_TONICS = new Set(["m7", "min", "m6", "mMaj7", "m9", "m11"]);
 /** Every ii–V in the piece and the key it aims at (J1.L03, J2.L01, JC1's chained ii–Vs). */
 export function twoFiveView(n: Normalized, _ctx: Ctx): TwoFiveView[] {
   const slots = harmonySlots(n);
   const out: TwoFiveView[] = [];
   for (let i = 0; i + 1 < slots.length; i++) {
-    const a = chordOfSlot(slots[i] as ChordSlot);
-    const b = chordOfSlot(slots[i + 1] as ChordSlot);
+    const slotA = slots[i] as ChordSlot;
+    const slotB = slots[i + 1] as ChordSlot;
+    const a = chordOfSlot(slotA);
+    const b = chordOfSlot(slotB);
     if (!a || !b) continue;
     const t = twoFiveTarget(a, b);
     if (!t) continue;
     const c = slots[i + 2] ? chordOfSlot(slots[i + 2] as ChordSlot) : null;
-    const minorTonic = c ? ["m7", "min", "m6", "mMaj7", "m9", "m11"].includes(c.quality) : false;
+    const resolved =
+      !!c &&
+      c.rootPc === t.tonicPc &&
+      (t.mode === "minor" ? MINOR_TONICS.has(c.quality) : MAJOR_TONICS.has(c.quality));
     out.push({
-      bar: R.floor((slots[i] as ChordSlot).span[0]) + 1,
+      bar: R.floor(slotA.span[0]) + 1,
+      from: slotA.span[0],
+      to: slotB.span[1],
       ii: toCode(a),
       v: toCode(b),
-      target: keyDisplay({ tonic: pcName(t.tonicPc), mode: t.mode === "major" ? "major" : "minor" }),
+      target: keyDisplay({ tonic: pcName(t.tonicPc, t.mode), mode: t.mode === "major" ? "major" : "minor" }),
       targetPc: t.tonicPc,
       mode: t.mode,
-      resolved: !!c && c.rootPc === t.tonicPc && (t.mode === "minor" ? minorTonic : !minorTonic),
+      resolved,
     });
   }
   return out;
 }
-const PC_NAMES = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"];
-const pcName = (pc: number): string => PC_NAMES[mod12(pc)] as string;
+const MAJOR_PC_NAMES = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"];
+const MINOR_PC_NAMES = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "G#", "A", "Bb", "B"];
+const pcName = (pc: number, mode: "major" | "minor"): string =>
+  (mode === "minor" ? MINOR_PC_NAMES : MAJOR_PC_NAMES)[mod12(pc)] as string;
 
 export interface VoicingView {
   bar: number;
@@ -127,7 +145,7 @@ export function voicingView(
     const symbol =
       first.chordSymbol ??
       (ctx.changes && ctx.changes.length > 0 ? ctx.changes[bar % ctx.changes.length] : undefined);
-    const chord = symbol ? parseChordSymbol(symbol) : null;
+    const chord = symbol ? parseChordWithBass(symbol) : null;
     if (!chord) continue;
     out.push({
       bar: bar + 1,
@@ -156,10 +174,18 @@ export interface TensionNoteView {
   /** On a beat, or lasting a beat or more: what `allowed-tensions` judges (shorter off-beat notes pass freely). */
   structural: boolean;
 }
+const PLAIN_DOMINANT = new Set(["7", "9", "13"]);
+const DOMINANT_ALT_TENSIONS: Readonly<Record<number, string>> = {
+  1: "b9",
+  3: "#9",
+  6: "#11",
+  8: "b13",
+};
 /** The melody's notes against the chords under them (the TENSION lens; J2.L03, J5.L04, JC4, AC2). */
 export function tensionView(n: Normalized, ctx: Ctx & { melody?: TrackRef }): TensionNoteView[] {
   const slots = harmonySlots(n);
   const beat = 1 / METERS[ctx.meter].unitsPerBar;
+  const key = ctx.key ?? keyFromContext(n.all);
   return pitched(selectTrack(n, ctx.melody ?? "@melody")).map((e) => {
     // Between comping hits the chord held, not "no chord" (W7 gate: half of JC4's tune was never checked).
     const slot = governingSlot(slots, R.toNum(e.onset));
@@ -172,14 +198,17 @@ export function tensionView(n: Normalized, ctx: Ctx & { melody?: TrackRef }): Te
     // root under a rootless voicing, is still a chord tone (build-workbench, build-capstone).
     const tones = new Set((chordPcs(chord) as number[]).map((pc) => mod12(pc - chord.rootPc)));
     // A tension the chord symbol includes (the 9 of a maj9) is still named as the tension.
-    const t: Tension | undefined = tensionsOf(chord).find((x) => x.semis === rel);
+    const scale = key ? chordScales(chord, { key })[0] : undefined;
+    const t: Tension | undefined = tensionsOf(chord, scale).find((x) => x.semis === rel);
     const isTone = !t && tones.has(rel);
+    const domAlt =
+      !t && !isTone && PLAIN_DOMINANT.has(chord.quality) ? DOMINANT_ALT_TENSIONS[rel] : undefined;
     return {
       id: e.id,
       at: e.onset,
       midi: e.midi,
       chord: toCode(chord),
-      role: t ? t.label : isTone ? "chord-tone" : "outside",
+      role: t ? t.label : isTone ? "chord-tone" : (domAlt ?? "outside"),
       avoid: t?.avoid ?? false,
       structural,
     };
@@ -219,7 +248,7 @@ export function feelView(n: Normalized, ctx: Ctx & { tracks?: readonly string[] 
       if (pos > 0.05 && pos < 0.95) inside.set(k, [...(inside.get(k) ?? []), pos]);
     }
     const sixteenthGrid = [...inside.values()].some((ps) => ps.length > 1 || ps.some((p) => p < 0.45));
-    for (const [k, ps] of sixteenthGrid ? [] : inside) {
+    for (const [k, ps] of sixteenthGrid || m.tempoUnit !== "quarter" ? [] : inside) {
       const pos = ps[0] as number;
       if (xs.some((y) => Math.abs(y - k * unit) < 1e-9)) ratios.push(pos / (1 - pos));
     }
@@ -312,11 +341,14 @@ export function registerClashView(n: Normalized, _ctx: Ctx): RegisterClashView[]
       .filter((e) => R.lte(e.onset, at) && R.lt(at, R.add(e.onset, e.dur)))
       .map((e) => e.midi);
     const low = [...new Set(sounding)].sort((a, b) => a - b);
-    for (let i = 0; i + 1 < low.length; i++) {
+    for (let i = 0; i < low.length; i++) {
       const a = low[i] as number;
-      const b = low[i + 1] as number;
-      if (belowLowIntervalLimit(a, b))
-        out.push({ at, bar: R.floor(at) + 1, low: a, high: b, interval: b - a });
+      for (let j = i + 1; j < low.length; j++) {
+        const b = low[j] as number;
+        if (b - a >= 12) break;
+        if (belowLowIntervalLimit(a, b))
+          out.push({ at, bar: R.floor(at) + 1, low: a, high: b, interval: b - a });
+      }
     }
   }
   return out;
@@ -407,7 +439,7 @@ export function governingSlot(slots: readonly ChordSlot[], t: number): ChordSlot
   const barOf = (s: ChordSlot) => Math.floor(R.toNum(s.span[0]) + 1e-9);
   if (next && barOf(next) === bar && (!prev || barOf(prev) < bar)) return next;
   if (prev && t - R.toNum(prev.span[1]) < 1 - 1e-9) return prev;
-  if (next && R.toNum(next.span[0]) - t < 1 - 1e-9) return next;
+  if (next && barOf(next) === bar) return next;
   return undefined;
 }
 

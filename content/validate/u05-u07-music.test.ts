@@ -9,6 +9,7 @@ import type { Exercise, LessonDef } from "@oak/content-kit";
 import { evalHeadless } from "@oak/grader/testing";
 import { capstones } from "../capstones.ts";
 import { checkpoint as U05CP } from "../core/U05/CP/checkpoint.ts";
+import U05L02 from "../core/U05/L02/lesson.ts";
 import U05L03 from "../core/U05/L03/lesson.ts";
 import U05L05 from "../core/U05/L05/lesson.ts";
 import U05L07 from "../core/U05/L07/lesson.ts";
@@ -162,6 +163,23 @@ describe("the diatonic triads (U05.L02, U06.L01, U06.L02)", () => {
     expect(readTriad(seven[1]?.midis ?? [])?.quality).toBe("maj");
     const rise = chordsOf(await events(refOf(exOf(U05L03, "S4")), 2), "chords");
     expect(readTriad(rise[0]?.midis ?? [])).toEqual({ rootPc: 0, quality: "aug", bass: "root" });
+  });
+
+  test("U05.L02, U05.L03, U07.L08 and U07.L09 hooks keep piano melodies above same-instrument piano chords", async () => {
+    for (const [label, code, bars] of [
+      ["U05.L02 S1", exampleOf(U05L02, "hook").code, 4],
+      ["U05.L03 S1", exampleOf(U05L03, "hook").code, 4],
+      ["U05.L03 S4", refOf(exOf(U05L03, "S4")), 2],
+      ["U07.L08 S1", exampleOf(U07L08, "hook").code, 5],
+      ["U07.L09 S1", exampleOf(U07L09, "hook").code, 8],
+    ] as const) {
+      const evs = await events(code, bars);
+      for (const m of line(evs, "mel")) {
+        const ch = chordAt(evs, "chords", m.onset);
+        if (ch.length === 0) continue;
+        expect([label, m.onset, m.midi > Math.max(...ch)]).toEqual([label, m.onset, true]);
+      }
+    }
   });
 });
 
@@ -336,6 +354,35 @@ describe("pickups (U07.L08, U07.L09, U07.L10)", () => {
     expect(tune.slice(0, 10).map((n) => n.midi)).toEqual(notes("C4 F4 A4 F4 A4 G4 F4 D4 C4 C4"));
     expect(tune[0]?.onset).toBeCloseTo(2 / 3, 9);
   });
+  test("U07.L09: the first sight read keeps the familiar rhythm and chords but changes the tune", async () => {
+    const e = exOf(U07L09, "S4");
+    if (e.kind !== "sing" || e.stimulus.src !== "code") throw new Error("Missing lead sheet");
+    expect(e).toMatchObject({
+      mode: "sight",
+      stimulus: { showLeadSheet: true, showCode: false, bars: 5 },
+      target: { from: "stimulus", track: "mel" },
+      cue: { countInBars: 1, context: "tonic-chord" },
+    });
+    const page = await events(exampleOf(U07L09, "the-page").code, 5);
+    const sight = await events(e.stimulus.code, e.stimulus.bars);
+    const old = line(page, "mel");
+    const tune = line(sight, "mel");
+    expect(tune).toHaveLength(10);
+    expect(tune[0]?.onset).toBeCloseTo(2 / 3, 9);
+    expect(tune.map((n) => n.onset)).toEqual(old.map((n) => n.onset));
+    expect(chordsOf(sight, "chords")).toEqual(chordsOf(page, "chords"));
+    // A transposition still gives away the tune. Check the movement in each half.
+    const moves = (notes: Ev[]) => notes.slice(1).map((n, i) => n.midi - (notes[i] as Ev).midi);
+    for (const i of [0, 5]) {
+      expect(moves(tune.slice(i, i + 5))).not.toEqual(moves(old.slice(i, i + 5)));
+    }
+    expect(Math.max(...moves(tune).map(Math.abs))).toBeLessThanOrEqual(5);
+    const pitches = tune.map((n) => n.midi);
+    expect(Math.max(...pitches) - Math.min(...pitches)).toBeLessThanOrEqual(9);
+    for (const n of tune.filter((note) => Number.isInteger(note.onset))) {
+      expect(chordAt(sight, "chords", n.onset).map(mod12)).toContain(mod12(n.midi));
+    }
+  });
   // Fixed in review: both by-ear pickup steps passed answers that miss the point of the step at the
   // dictation default (0.85). The lesson tests pin the failing answers; these pin the thresholds.
   test("the by-ear pickup steps pass only an exact answer", () => {
@@ -363,10 +410,10 @@ describe("X1's answer keys, note by note", () => {
   test("Aura Lee in C: verse 5 1 7 1 | 2 6 2, chorus 7 7 7 | 1 1 1 | 3 2 1 2 | 3", async () => {
     const got = await melodyOf(auraLee.answerKey.code, 16);
     expect(got).toEqual(
-      notes(`G3 C4 B3 C4  D4 A3 D4  C4 B3 A3 B3  C4
-             G3 C4 B3 C4  D4 D4 D4  C4 B3 A3 B3  C4
-             B3 B3 B3  C4 C4 C4  E4 D4 C4 D4  E4
-             E4 E4 F4 E4  D4 A3 D4 C4  B3 B3 E4 D4  C4`),
+      notes(`G4 C5 B4 C5  D5 A4 D5  C5 B4 A4 B4  C5
+             G4 C5 B4 C5  D5 D5 D5  C5 B4 A4 B4  C5
+             B4 B4 B4  C5 C5 C5  E5 D5 C5 D5  E5
+             E5 E5 F5 E5  D5 A4 D5 C5  B4 B4 E5 D5  C5`),
     );
     expect((auraLee.answerKey.chords ?? []).map((c) => c.symbol)).toEqual(
       "C Dm G C C Dm G C Em Am C C C Dm G C".split(" "),
@@ -375,10 +422,10 @@ describe("X1's answer keys, note by note", () => {
   test("Red River Valley in C, from its two-beat pickup", async () => {
     const got = await melodyOf(redRiver.answerKey.code, 17);
     expect(got).toEqual(
-      notes(`G3 C4  E4 E4 E4  E4 D4 E4  D4 C4
-             G3 C4  E4 C4 E4  G4 F4 E4  D4
-             G4 F4  E4 E4 D4  C4 D4 E4  G4 F4
-             A3 A3  G3 B3 C4  D4 E4 D4  C4`),
+      notes(`G4 C5  E5 E5 E5  E5 D5 E5  D5 C5
+             G4 C5  E5 C5 E5  G5 F5 E5  D5
+             G5 F5  E5 E5 D5  C5 D5 E5  G5 F5
+             A4 A4  G4 B4 C5  D5 E5 D5  C5`),
     );
     expect((redRiver.answerKey.chords ?? []).map((c) => c.symbol)).toEqual(
       "C C C C C C G G C C F F G G C C".split(" "),

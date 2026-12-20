@@ -49,16 +49,18 @@ export function simCatalogOf(
       ),
     ]),
   );
-  const batches = new Map<string, [string, string, number, number]>();
+  const batches = new Map<string, [string, string, string[], number]>();
   for (const d of dks)
     for (const c of d.cards) {
       const lesson = c.gate ?? d.unlock.lesson;
       const k = `${d.id}|${lesson}`;
-      const b = batches.get(k) ?? [d.id, lesson, 0, d.newPerDay];
-      b[2]++;
+      const b: [string, string, string[], number] = batches.get(k) ?? [d.id, lesson, [], d.newPerDay];
+      b[2].push(c.id);
       batches.set(k, b);
     }
-  return { families: simFamilies, levelGates, deckBatches: [...batches.values()], order };
+  const facts = dks.flatMap((d) => d.cards.map((c) => ({ id: c.id, fastRtMs: d.fastRtMs })));
+  const deckCards = new Map(facts.map((f, index) => [f.id, { index, fastRtMs: f.fastRtMs }]));
+  return { families: simFamilies, levelGates, deckBatches: [...batches.values()], deckCards, order };
 }
 
 /** The course catalog as the 300-day simulation introduces it. */

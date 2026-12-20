@@ -36,7 +36,11 @@ export function FocusToggle({
       }}
       data-testid="focus-toggle"
     >
-      {JAM_WORDS.focus}
+      {focus || cursorLabel ? (
+        <span className="max-w-40 truncate">Focus {focus ?? cursorLabel}</span>
+      ) : (
+        JAM_WORDS.focus
+      )}
     </Button>
   );
 }

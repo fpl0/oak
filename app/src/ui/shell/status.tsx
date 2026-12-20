@@ -58,7 +58,7 @@ export function MicLiveDot() {
       <button
         type="button"
         onClick={() => closeMic?.()}
-        className="inline-flex h-8 items-center gap-1.5 rounded-control px-2 text-sm font-medium text-mic hover:bg-surface-2"
+        className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-control px-2 text-sm font-medium text-mic hover:bg-surface-2"
         aria-label="Microphone is live. Close it"
       >
         <span aria-hidden className="relative flex size-2.5">
@@ -82,10 +82,11 @@ export function useTutorToggle(): { open: boolean; toggle(): void } {
   return {
     open,
     toggle: () => {
-      if (!large) return setDrawer(!drawer);
+      if (!large) return setDrawer(!useShell.getState().tutorDrawerOpen);
+      const isDocked = usePrefs.getState().tutorOpen;
       // Closing the docked panel from inside it gives the focus back (the drawer is a dialog: it does so itself).
-      const returnFocus = docked && focusInTutor();
-      setPrefs({ tutorOpen: !docked });
+      const returnFocus = isDocked && focusInTutor();
+      setPrefs({ tutorOpen: !isDocked });
       if (returnFocus) returnFocusFromTutor();
     },
   };
@@ -110,19 +111,25 @@ export function TutorToggle() {
   );
 }
 
-export function NowPlaying() {
+export function NowPlaying({ compact = false }: { compact?: boolean }) {
   const np = useShell((s) => s.nowPlaying);
   if (!np) return null;
   return (
-    <div className="flex items-center gap-2 rounded-control border border-border px-2 py-1 text-sm">
-      <span className="text-text-3">Now playing:</span>
-      <span className="max-w-48 truncate">{np.label}</span>
+    <div
+      data-testid="now-playing"
+      className="flex shrink-0 items-center gap-1.5 rounded-control border border-border px-2 py-0.5 text-sm"
+    >
+      <span className={clsx("text-text-3", compact ? "sr-only" : "max-md:sr-only")}>Now playing:</span>
+      <span className={clsx("truncate", compact ? "max-w-32 max-sm:sr-only" : "max-w-48 max-sm:max-w-28")}>
+        {np.label}
+      </span>
       <IconButton
         size="sm"
         label="Stop"
         shortcut="⌘."
         icon={<Square aria-hidden className="size-3.5" />}
         onClick={np.stop}
+        data-testid="now-playing-stop"
       />
     </div>
   );

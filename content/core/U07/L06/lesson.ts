@@ -10,11 +10,9 @@
 // notes on beats 1 and 3 are chord tones. The grader is not given the Band's code (see U06.L05 and
 // U07.L04), so `harmony: "band.chords"` would read no chords: the step writes the phrase's chords as a
 // `chords:` line in the code (I IV I V | I IV V I, the Band's harmony) and the Band plays drums and bass.
-// The spec asks for a chord-tone ratio of 0.75; over eight bars one wrong strong-beat note is 13 of 14, so
-// 0.75 cannot catch the mistake the step is about (bar 7 landing off V). The ratio is 1: the hook has chord
-// tones on every strong beat, and so must the rewrite. `.lastOf(8, …)` (unlocked here) answers a
-// written-once question in code. The Make's one required rule is `ends-on-degree` 1, over the whole Band;
-// its chord-tone suggestion is left out for the same reason (it could only ever say "not yet").
+// S4 checks every strong-beat attack against those chords. Both S4 and the Make listen for related openings,
+// an open ending over V in bar 4 and home over I in bar 8. The learner can write the two halves separately
+// or use `.lastOf(8, …)` to change only the ending.
 import { CADENCE_OPTIONS, defineLesson, type HintLadder, type Matcher } from "@oak/content-kit";
 
 const BPM = 92;
@@ -53,12 +51,12 @@ const S4_RULES: Matcher = {
   rules: [
     {
       id: "home",
-      label: "The last note of the tune is degree 1 (C)",
+      label: "The answer comes home on degree 1 (C) in bar 8",
       required: true,
       skills: ["M06"],
-      rule: "ends-on-degree",
-      track: "@melody",
-      degrees: ["1"],
+      rule: "custom",
+      fn: "question-answer",
+      params: { track: "mel" },
     },
     {
       id: "on-the-chords",
@@ -78,14 +76,14 @@ const S4_RULES: Matcher = {
 const LAST_OF = `${TEMPO}mel: n("<${QUESTION.join(" ")}>").lastOf(8, x => x.add(n(-1))).scale("C4:major").s("piano")`;
 
 /**
- * The Make's question, over I IV I V: G E G | A F A | G E | D (beats 1 and 3: G E, A F, G E, D). Played twice
- * it stops open both times; its bars 3–4 also sit without a rub over V and I, where the copy puts them.
+ * The Make's question over I IV I V. S4 supplied the start of the reply.
+ * Here the learner hears four bars of I IV V I with space to write the whole answer.
  */
 const MAKE_Q = ["[4 ~ 2 4]", "[5 ~ 3 5]", "[4 ~ 2 ~]", "[1 ~ ~ ~]"] as const;
-const MAKE_STARTER = mel([...MAKE_Q, ...MAKE_Q]);
+const MAKE_STARTER = mel([...MAKE_Q, "~", "~", "~", "~"]);
 const MAKE_MINIMAL = mel([...MAKE_Q, MAKE_Q[0], MAKE_Q[1], "[4 ~ 1 ~]", "[0 ~ ~ ~]"]);
-/** Beyond the brief: a new question, answered by `.lastOf`, legato and room, hats on top. */
-const MAKE_BEYOND = `${TEMPO}hats: s("hh*8").gain(.3)\nmel: n("<[2 ~ 4 ~] [5 4 3 ~] [4 2 4 ~] [1@4]>").lastOf(8, x => x.add(n(-1))).scale("C4:major").legato(.9).s("piano").room(.3)`;
+/** Beyond the brief: a new question, answered by `.lastOf`, legato and room. */
+const MAKE_BEYOND = `${TEMPO}mel: n("<[2 ~ 4 ~] [5 4 3 ~] [4 2 4 ~] [1@4]>").lastOf(8, x => x.add(n(-1))).scale("C4:major").legato(.9).s("piano").room(.3)`;
 const MAKE_ON_3 = mel([...MAKE_Q, MAKE_Q[0], MAKE_Q[1], "[4 ~ 1 ~]", "[2 ~ ~ ~]"]);
 
 /** The Band's eight-bar phrase: I IV I V | I IV V I. */
@@ -108,7 +106,7 @@ const ENDINGS = CADENCE_OPTIONS.filter((o) => ["PAC", "IAC", "HC"].includes(o.id
 
 export default defineLesson({
   id: "U07.L06",
-  version: 4,
+  version: 9,
   title: "Question & Answer",
   objective:
     "I can write a four-bar question that stops open and a four-bar answer that starts the same way and comes home.",
@@ -134,30 +132,31 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "ask-then-answer",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen to the last note of bar 4 and the last note of bar 8. One sounds like the end of the song; the other makes you wait for more. Notice which is which.",
+          "Sing the last note of bar 4. Keep it in mind until you hear the end of bar 8. Which would you choose to end a song?",
         skills: [{ skill: "M06", w: 1 }],
         hints: null,
         tests: [],
+        recallCue: "Hum the opening of each half, then its ending. Check which bars repeat exactly.",
         items: [{ code: HOOK, caption: "Eight bars. Listen at bar 4, then at bar 8.", bars: 8 }],
       },
     },
     {
       id: "S2",
       kind: "predict",
-      title: "Stop or end?",
+      title: "Where will it stop?",
       minutes: 0.5,
       ui: { panels: NONE },
       example: { id: "first-four", code: QUESTION_ONLY, bars: 4 },
       exercise: {
         kind: "predict",
         id: "stop-or-end",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Predict how these four bars end. The last bar, `[1 ~ ~ ~]`, holds degree 2, one note above home. Pick whether the tune will sound finished there or stop and wait for more, then run it.",
+          "The tune starts on home. Read the last bar, `[1 ~ ~ ~]`. Where will that note sit compared with the first one?",
         skills: [{ skill: "M06", w: 1 }],
         hints: null,
         tests: [],
@@ -165,8 +164,8 @@ export default defineLesson({
         bars: 4,
         mode: "choose",
         choices: [
-          { id: "stops", label: "It stops and waits for more" },
-          { id: "ends", label: "It ends: the tune is over" },
+          { id: "stops", label: "One scale step above home" },
+          { id: "ends", label: "Back on home" },
         ],
         correct: ["stops"],
       },
@@ -240,10 +239,10 @@ export default defineLesson({
       exercise: {
         kind: "code-modify",
         id: "answer-the-question",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
-          "Bars 5–8 copy bars 1–4, so the tune never comes home. Rewrite bars 7–8, the highlighted part. Done when the last note is degree 1 and every note on beats 1 and 3 is a chord tone of the `chords:` line: V (G B D) in bar 7, I (C E G) in bar 8.",
+          "Bars 5–8 copy bars 1–4, so the tune never comes home. Rewrite bars 7–8, the highlighted part. End on degree 1 in bar 8. Check that every note on beats 1 and 3 is a chord tone of the `chords:` line: V (G B D) in bar 7, I (C E G) in bar 8.",
         skills: [
           { skill: "M06", w: 0.7 },
           { skill: "M03", w: 0.3 },
@@ -274,6 +273,12 @@ export default defineLesson({
           {
             name: "ends on 3: closed-sounding, not home",
             response: { code: S4("[4 3 1 ~] [2 ~ ~ ~]") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "home on a weak beat in bar 7, silent in bar 8",
+            response: { code: S4("[4 0 ~ ~] [~ ~ ~ ~]") },
             expect: "fail",
             feedback: ["rubric.unmet"],
           },
@@ -350,6 +355,7 @@ export default defineLesson({
     {
       id: "S6",
       kind: "ear",
+      earTrials: 6,
       title: "Open or home?",
       minutes: 1.25,
       graded: true,
@@ -393,45 +399,44 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "ask-and-answer",
-        version: 1,
+        version: 4,
         role: "practice",
         prompt:
-          "Turn bars 5–8 of your song's fourth part into an answer. Keep the question in bars 1–4 or write your own. Start bars 5–8 the way bars 1–4 start, and change the ending. Done when the last note of the tune is degree 1.",
+          "Write the reply in bars 5–8. Each `~` after the question leaves one bar open. Start the two phrases in bars 1 and 5 with the same two notes in order. End bar 4 on G, B or D over V and bring bar 8 home to C over I. You can rewrite the question too.",
         skills: [
           { skill: "M06", w: 0.7 },
           { skill: "F01", w: 0.3 },
         ],
-        // The suggestion's own detail counts units of two bars; the label says it in the lesson's words.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
         code: { starter: MAKE_STARTER },
-        bars: [8, 16],
+        bars: [8, 8],
         saveAs: "sketch",
         rubric: [
           {
             id: "comes-home",
-            label: "The last note of the tune is degree 1 (C)",
+            label: "Two matching opening notes, an open question in bar 4 and home in bar 8",
             required: true,
-            skills: ["M06"],
-            rule: "ends-on-degree",
-            track: "@melody",
-            degrees: ["1"],
+            skills: ["M06", "F01"],
+            rule: "custom",
+            fn: "question-answer",
+            params: { track: "mel" },
           },
           {
             id: "starts-alike",
             label:
               "At least one two-bar group repeats the shape of an earlier one, as bars 5–6 can repeat bars 1–2",
             required: false,
-            skills: ["M06", "M02"],
+            skills: ["M02"],
             rule: "motif-reuse",
-            track: "@melody",
+            track: "mel",
             minRatio: 0.25,
             unitBars: 2,
+            loopRepeats: 8,
           },
         ],
         hints: ladder(
-          "Only the ending of bars 5–8 has to change. Play it: where does the tune stop the second time, and on which degree?",
-          "Bars 1–6 can stay. Bar 7 sits on V and bar 8 on I: the answer's last note decides how it ends.",
-          "Bar 7 can stay on notes of G (degrees 5, 7, 2) and lead down to bar 8.",
+          "Listen at the end of bar 4 and again at the end of bar 8. Does the second ending sound more settled?",
+          "Use brackets for each bar with more than one note. Echo the opening two pitches in bar 5 with a rhythm you choose.",
+          "Try starting the answer with `[4 2 ~ ~]` if you kept the question. In bar 7 use notes of G (degrees 5, 7, 2) to lead home.",
         ),
         tests: [
           {
@@ -442,9 +447,43 @@ export default defineLesson({
           },
           { name: "minimal: bars 7–8 come home", response: { code: MAKE_MINIMAL }, expect: "pass" },
           {
-            name: "beyond the brief: a new question answered with lastOf, legato, room, hats",
+            name: "the question twice with no settled answer",
+            response: { code: mel([...MAKE_Q, ...MAKE_Q]) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "echo the opening in a new rhythm, then go another way",
+            response: { code: mel([...MAKE_Q, "[4 2 ~ 0]", "[3 4 5 ~]", "[6 ~ 4 1]", "0"]) },
+            expect: "pass",
+          },
+          {
+            name: "beyond the brief: a new question answered with lastOf, legato and room",
             response: { code: MAKE_BEYOND },
             expect: "pass",
+          },
+          {
+            name: "a different rhythm and octave, question stops on G",
+            response: { code: mel(["[2 4 2 ~]", "3", "2", "4", "[~ 9 ~ 11]", "5", "1", "0"]) },
+            expect: "pass",
+          },
+          {
+            name: "one note for eight bars",
+            response: { code: mel(["0"]) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "both halves end on home",
+            response: { code: mel([...ANSWER, ...ANSWER]) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the two halves have different openings",
+            response: { code: mel([...MAKE_Q, ...ANSWER]) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
           },
           {
             name: "the answer ends on 3",

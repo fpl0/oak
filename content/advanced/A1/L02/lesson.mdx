@@ -1,25 +1,25 @@
 {/* A1.L02 Filters & Filter Envelopes: prose only, one <Step> per step of lesson.ts. Code lives in lesson.ts. */}
 
 <Step id="S1">
-Waves & Harmonics left your bass and riff with every harmonic in, all the way up. A synth bass on a record rarely sounds that raw. Here is the loop as you left it, then the same loop with something taken away.
+Two sawtooth waves, one low and one high. Can you hear the two different ways their tone changes?
 
 <Example id="hook" views="code,roll" autoplay />
 
-<OnPass>The buzz on top is gone. Loop 2 keeps the low harmonics of each note and drops the high ones, so the bass turns round and the riff turns soft. Each riff note still flashes bright at its start, then closes.</OnPass>
+<OnPass>The bass in Loop 2 stays darker. In Loop 3 the high riff starts bright and quickly softens on every note. Both changes come from controlling which frequencies get through.</OnPass>
 </Step>
 
 <Step id="S2">
-`.lpf()` is the low-pass you may have met on a bass preset. Here its number moves, one bar at a time. <CodeRef fn="lpf" />
+Follow the numbers in `.lpf()`. Each one lasts a bar. <CodeRef fn="lpf" />
 
 <Predict exercise="four-bars-down" />
 </Step>
 
 <Step id="S3">
-A sawtooth's harmonics climb all the way up: 1, 2, 3, 4 … times its note. The low-pass draws a line among them.
+A sawtooth has harmonics at 1, 2, 3, 4 … times the frequency of its note. Listen for which ones get quieter as the low-pass setting comes down.
 
 <Example id="what-goes-first" views="code" />
 
-<OnPass>The top goes first. Harmonics above the number are cut back, more the further above it they sit, so the riff darkens and its wave loses its corners. A tool that takes some harmonics out of a sound is a **filter**, and the number where it starts to cut is its **cutoff**. `.lpf()` is a low-pass filter; `.hpf()`, a high-pass, does the opposite and takes away the lows.</OnPass>
+<OnPass>The top goes first. Harmonics above the number are cut back, more the further above it they sit, so the riff darkens and its wave loses its corners. A **filter** changes the balance of frequencies. Its **cutoff**, measured in hertz, marks the transition between the part it lets through and the part it turns down. The change is gradual. A low-pass filter, `.lpf()`, reduces the highs. A high-pass filter, `.hpf()`, reduces the lows.</OnPass>
 </Step>
 
 <Step id="S4">
@@ -39,15 +39,15 @@ A filter can do more than cut. Listen to what happens right at the cutoff as the
 </Step>
 
 <Step id="S6">
-So far the cutoff stood still. In the opening's second loop it moved on every riff note: each one started bright and closed down. <CodeRef fn="lpenv" />
+Listen back to Loop 3 of the opening. The cutoff moves on every riff note. Each one starts bright and closes down. <CodeRef fn="lpenv" />
 
 <Editor exercise="pluck-the-riff" />
 
-<OnPass>Four octaves above 300 is 4800. Each note opens there and falls back to 300 in a fifth of a second. Without `.lpd()` it falls back in about 0.14 seconds, a slightly snappier pluck. That jump and fall on every note is the pluck of a synth riff. The next sound lesson gives the same shape to a note's loudness.</OnPass>
+<OnPass>Your sweep sounds close. In **B, the target**, the cutoff rises four octaves from 300 Hz to 4800 Hz, then falls back in about 0.2 seconds. Each octave doubles the frequency. In **A, your sound**, the number in `.lpd()` sets the fall time in seconds. A smaller number gives a snappier pluck. If you used `.lpenv()` alone, the fall takes about 0.14 seconds. The next sound lesson shapes a note’s loudness in a similar way.</OnPass>
 </Step>
 
 <Step id="S7">
-No code and no picture this time: only your ear, and a cutoff that moves once.
+The notes repeat. Listen for the filter changing between the two bars.
 
 <Choice exercise="brighter-or-darker" />
 
@@ -55,11 +55,11 @@ No code and no picture this time: only your ear, and a cutoff that moves once.
 </Step>
 
 <Step id="S8">
-Last lesson you added harmonics to this loop. Now you can take them away again, make the cutoff ring, and move it on every note. Two sounds of dance music are built from these tools and two more that open here. An acid bass is a sawtooth under a ladder filter, `.ftype("ladder")`, with a high resonance and an `.lpenv()`: each note squelches open and shut. A riser is noise, every frequency at once (`s("pink")`, or `white` and `brown`), under a low-pass whose cutoff climbs: here `.lpa()` makes the cutoff take the whole of bar 2 to open. <CodeRef fn="ftype" />
+Try a moving filter on a sound you like. For an acid bass, start with a sawtooth under a ladder filter, `.ftype("ladder")`. Add high resonance and a moving cutoff for a squelch on each note. A riser uses noise such as `s("pink")` under a low-pass that gradually opens. In the example, `.lpa()` makes the cutoff take the whole of bar 2 to open. <CodeRef fn="ftype" />
 
 <Example id="acid-and-riser" views="code" />
 
-In your song, this loop plays the first loud part, where Oak's bass (in jazz-soul, its Rhodes) already squelches open on every note. A sawtooth gives a low-pass the most to cut, so the bass is the place to try the ladder.
+This starter pairs a square riff with a sawtooth bass. Try a short, bright burst at the start of each note, then let it stay bright longer. Which version leaves room for the other part?
 
 <Make exercise="filter-your-loop" />
 

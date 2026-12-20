@@ -21,7 +21,7 @@
 // `verifiedBy` stays the pending marker: no human has checked these answer keys against the cited prints.
 // standards.test.ts checks each against a separate transcription (an ABC text kept in the test), attack by attack.
 import { defineSong, type SongDef, type SongId, type SwingSpec } from "@oak/content-kit";
-import { chordPcs, parseChordSymbol, tempoLine } from "@oak/theory";
+import { belowLowIntervalLimit, chordPcs, parseChordSymbol, tempoLine } from "@oak/theory";
 import { PENDING_VERIFIER } from "./fragment.ts";
 import { songById } from "./index.ts";
 import { type BarHarmony, chartOf } from "./tunes.ts";
@@ -38,6 +38,8 @@ export interface StandardSetting {
   harmony: readonly BarHarmony[];
   /** The sections in order (the form map's answer), 1-based bars inclusive; also the phrases unless given. */
   sections: readonly { label: string; bars: [number, number] }[];
+  /** Alternative defensible form-label sequences over the same section boundaries (e.g. ABCA / ABAC). */
+  altForms?: readonly (readonly string[])[];
   /** Phrases when they are not the sections (the L6 song cuts 4-bar lines). */
   phrases?: readonly [number, number][];
   /** How Oak's setting departs from its source, in words. */
@@ -57,26 +59,88 @@ function chordOf(symbol: string) {
   return { pcs: chordPcs(c) as number[], flats: /^[A-G]b/.test(symbol) };
 }
 
-/** Close position, root position, the root between G2 and F♯3: `Abo7` → ab2 b2 d3 f3. */
-export function voicingOf(symbol: string): string[] {
-  const { pcs, flats } = chordOf(symbol);
-  const out: number[] = [];
-  for (const pc of pcs) {
-    const prev = out.at(-1);
-    let m = 43 + ((pc - 7 + 12) % 12);
-    if (prev !== undefined) while (m <= prev) m += 12;
-    out.push(m);
-  }
-  return out.map((m) => nameOf(m, flats));
+function hasLilViolation(notes: readonly number[]): boolean {
+  for (let i = 0; i < notes.length; i++)
+    for (let j = i + 1; j < notes.length; j++)
+      if (belowLowIntervalLimit(notes[i] as number, notes[j] as number)) return true;
+  return false;
 }
 
-/** The bass of one chord for a span: its root between C2 and B2, then its fifth (`["c2", "g2"]`). */
-export function rootAndFifth(symbol: string): [string, string] {
-  const { pcs, flats } = chordOf(symbol);
+/** All close-position voicings of `pcs` with bottom >= `floor` and top <= `ceiling`. */
+function closeCandidates(pcs: readonly number[], floor: number, ceiling: number): number[][] {
+  const uniq = [...new Set(pcs.map((pc) => ((pc % 12) + 12) % 12))];
+  const out: number[][] = [];
+  for (const lowPc of uniq) {
+    for (let low = floor; low <= ceiling; low++) {
+      if (((low % 12) + 12) % 12 !== lowPc) continue;
+      const notes = uniq.map((pc) => low + ((pc - lowPc + 12) % 12)).sort((a, b) => a - b);
+      if ((notes.at(-1) as number) <= ceiling) out.push(notes);
+    }
+  }
+  return out;
+}
+
+/** Voice-leading distance between two voicings: bidirectional nearest-voice motion + slight top-note weight. */
+function voiceDistance(prev: readonly number[], next: readonly number[]): number {
+  let sum = 0;
+  for (const n of next) sum += Math.min(...prev.map((p) => Math.abs(p - n)));
+  for (const p of prev) sum += Math.min(...next.map((n) => Math.abs(p - n)));
+  return sum + Math.abs((prev.at(-1) as number) - (next.at(-1) as number)) * 0.25;
+}
+
+function bassMidisOf(symbol: string): [number, number] {
+  const { pcs } = chordOf(symbol);
   const root = 36 + (pcs[0] as number);
-  // chordPcs lists root, third, fifth (and seventh): the fifth is the third entry, diminished in o7 and m7b5.
-  const fifth = root + (((pcs[2] as number) - (pcs[0] as number) + 12) % 12);
-  return [nameOf(root, flats), nameOf(fifth, flats)];
+  const fifthInterval = ((pcs[2] as number) - (pcs[0] as number) + 12) % 12;
+  const interval = fifthInterval === 6 ? ((pcs[1] as number) - (pcs[0] as number) + 12) % 12 : fifthInterval;
+  const up = root + interval;
+  const second = up > 47 ? root - (12 - interval) : up;
+  return [root, second];
+}
+
+function chooseVoicing(
+  symbol: string,
+  prev: readonly number[] | null,
+  ceiling: number,
+  splitBar = false,
+): number[] {
+  const { pcs } = chordOf(symbol);
+  const [bassRoot, bassSecond] = bassMidisOf(symbol);
+  const bassNotes = splitBar ? [bassRoot] : [bassRoot, bassSecond];
+  const floor = 48; // C3: always strictly above bass C2–B2
+  const clean = (cap: number) =>
+    closeCandidates(pcs, floor, cap).filter((v) => bassNotes.every((b) => !hasLilViolation([b, ...v])));
+  let candidates = clean(ceiling);
+  if (candidates.length === 0) candidates = clean(Math.max(ceiling, 62));
+  if (candidates.length === 0) candidates = clean(67);
+  if (candidates.length === 0) candidates = closeCandidates(pcs, floor, 72);
+  const centre = 55; // G3
+  return [...candidates].sort((a, b) =>
+    prev
+      ? voiceDistance(prev, a) - voiceDistance(prev, b) ||
+        (a.at(-1) as number) - (b.at(-1) as number) ||
+        (a[0] as number) - (b[0] as number)
+      : Math.abs((a[0] as number) + (a.at(-1) as number) - 2 * centre) -
+          Math.abs((b[0] as number) + (b.at(-1) as number) - 2 * centre) ||
+        (a.at(-1) as number) - (b.at(-1) as number) ||
+        (a[0] as number) - (b[0] as number),
+  )[0] as number[];
+}
+
+/** Close position, LIL-clean voicing at or above C3 with top note at or below `ceiling` (default D4 = 62). */
+export function voicingOf(symbol: string, ceiling = 62): string[] {
+  const { flats } = chordOf(symbol);
+  return chooseVoicing(symbol, null, ceiling).map((m) => nameOf(m, flats));
+}
+
+/**
+ * The bass of one chord for a span: its root between C2 and B2, then its fifth (folded down above B2).
+ * Diminished / half-diminished chords (♭5 = 6 semitones) step to the minor 3rd instead of a tritone leap.
+ */
+export function rootAndFifth(symbol: string): [string, string] {
+  const { flats } = chordOf(symbol);
+  const [root, second] = bassMidisOf(symbol);
+  return [nameOf(root, flats), nameOf(second, flats)];
 }
 
 const LETTERS = "cdefgab";
@@ -112,20 +176,47 @@ export const barsOfGroup = (group: string): number => {
   return m ? Number(m[1]) : 1;
 };
 
-const stack = (symbol: string): string => `[${voicingOf(symbol).join(",")}]`;
+/** Lowest melody MIDI note in a setting, used to keep chord voicings underneath the tune. */
+function melodyFloor(melody: readonly string[]): number {
+  let min = 72;
+  for (const group of melody)
+    for (const m of group.matchAll(/([a-g](?:#|b)?-?\d)/g))
+      min = Math.min(min, parseNote(m[1] as string).midi);
+  return min;
+}
 
 /** The four layers of a setting, each a labelled-track body without its label (as `SongDef.answerKey.layers`). */
 export function standardLayers(s: StandardSetting, tonic: string) {
+  const ballad = s.bpm < 100;
+  const hasSplits = s.harmony.some((h) => typeof h !== "string");
+  const ceiling = Math.min(62, melodyFloor(s.melody) - 1);
+  let prev: number[] | null = null;
+  const voiceStack = (symbol: string, splitBar = false): string => {
+    const { flats } = chordOf(symbol);
+    const notes = chooseVoicing(symbol, prev, ceiling, splitBar);
+    prev = notes;
+    return `[${notes.map((m) => nameOf(m, flats)).join(",")}]`;
+  };
   const bass = s.harmony.map((h) =>
     typeof h === "string"
       ? `[${rootAndFifth(h).join(" ")}]`
       : `[${rootAndFifth(h[0])[0]} ${rootAndFifth(h[1])[0]}]`,
   );
-  const comp = s.harmony.map((h) => (typeof h === "string" ? stack(h) : `[${stack(h[0])} ${stack(h[1])}]`));
+  const comp = s.harmony.map((h) =>
+    typeof h === "string" ? voiceStack(h) : `[${voiceStack(h[0], true)} ${voiceStack(h[1], true)}]`,
+  );
+  // Ballads (e.g. Georgia on My Mind in JC4, post-J1.L01) use jazzkit brushes/ride; core CF-T/L6 standards use
+  // lofikit (Virtuosity Drums, unlocked in U01.L09) so their answerKey.code lints clean before J1.L01.
+  const drums = ballad
+    ? 's("rd [rd rd] rd [rd rd], ~ hh ~ hh").bank("jazzkit").gain(.3)'
+    : 'stack(s("bd ~ bd ~").gain(.35), s("~ sd ~ sd").gain(.4), s("rd*8").velocity("[1 .6]*4").gain(.3)).bank("lofikit")';
+  const chords = ballad
+    ? `note("<${comp.join(" ")}>").clip(.9).s("jazzgtr").gain(.45)`
+    : `note("<${comp.join(" ")}>").struct("${hasSplits ? "x ~ x ~" : "~ x ~ x"}").clip(.5).s("jazzgtr").gain(.5)`;
   return {
-    drums: 's("bd ~ bd ~, ~ sd ~ sd, rd*8").gain(.4)',
-    bass: `n("<${toDegrees(bass.join(" "), tonic, 2)}>").scale("${tonic}2:major").s("upright")`,
-    chords: `note("<${comp.join(" ")}>").struct("~ x ~ x").s("jazzgtr").gain(.5)`,
+    drums,
+    bass: `n("<${toDegrees(bass.join(" "), tonic, 2)}>").scale("${tonic}2:major").s("upright").lpf(900)`,
+    chords,
     melody: `n("<${toDegrees(s.melody.join(" "), tonic, 4)}>").scale("${tonic}4:major").s("piano")`,
   };
 }
@@ -172,6 +263,7 @@ export function standardSong(s: StandardSetting): SongDef {
       chords: chartOf(s.harmony, Number(entry.meter.split("/")[0])),
       phrases: (s.phrases ?? s.sections.map((x) => x.bars)).map(([a, b]) => [a, b] as [number, number]),
       sections: s.sections.map((x) => ({ label: x.label, bars: [x.bars[0], x.bars[1]] as [number, number] })),
+      ...(s.altForms ? { altForms: s.altForms.map((f) => [...f]) } : {}),
     },
     ...(entry.availableFrom ? { availableFrom: entry.availableFrom } : {}),
   });

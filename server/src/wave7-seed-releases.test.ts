@@ -27,6 +27,39 @@ beforeAll(async () => {
 
 const TRACK_CAPSTONES = ["JC1", "JC2", "JC3", "JC4", "RC1", "RC2", "AC1", "AC2"] as const;
 
+test("seeded release notes use the saved key for pitched pieces and no key for drums", async () => {
+  const h = await harness({ dev: true, content: real, now: "2026-11-15T12:00:00.000Z" });
+  try {
+    // Use the real first pass of each piece instead of the harness's fallback liner.
+    h.learner.analyze = (code, opts) =>
+      grader.evaluateForGrading(code, opts as Parameters<typeof grader.evaluateForGrading>[1]);
+    const seeded = await h.req("POST", "/api/dev/seed", { point: "JC3 open", practice: false });
+    expect(seeded.status).toBe(200);
+    const { album, sketches } = h.server.deps.repos;
+    for (const [id, tonic, mode] of [
+      ["JC1", "C", "major"],
+      ["JC2", "F", "blues"],
+      ["C5", "C", "blues"],
+      ["C6", "G", "mixolydian"],
+      ["C0", null, null],
+    ] as const) {
+      const track = album.tracks().find((t) => t.capstoneId === id);
+      const release = track && album.version(track.id, track.currentVersion);
+      if (!release) throw Error(`Missing release for ${id}`);
+      const line = release.linerNotesMd.split("\n")[0];
+      if (tonic === null) {
+        expect(line).toMatch(/bars at \d+ BPM \(/);
+        continue;
+      }
+      const sketch = sketches.version(release.sketchId, release.sketchVersion);
+      expect(sketch?.key).toEqual({ tonic, mode });
+      expect(line).toContain(`BPM in ${tonic} ${mode} (`);
+    }
+  } finally {
+    await h.close();
+  }
+});
+
 test("every track capstone released by “whole course complete” passes its brief's required lines", async () => {
   const h = await harness({ dev: true, content: real, now: "2026-11-15T12:00:00.000Z" });
   try {

@@ -1327,6 +1327,10 @@
       "kind": "deck"
     },
     {
+      "id": "deck.chd.suspensions",
+      "kind": "deck"
+    },
+    {
       "id": "deck.chd.symbols",
       "kind": "deck"
     },
@@ -1408,6 +1412,10 @@
     },
     {
       "id": "deck.rhy.clave",
+      "kind": "deck"
+    },
+    {
+      "id": "deck.rhy.divisions",
       "kind": "deck"
     },
     {
@@ -1920,7 +1928,8 @@
     },
     {
       "id": "R3.L05@tape",
-      "kind": "example"
+      "kind": "example",
+      "retiredAt": "contracts-2.2"
     },
     {
       "id": "U00.L01@loop",
@@ -1928,6 +1937,10 @@
     },
     {
       "id": "U00.L02@loop",
+      "kind": "example"
+    },
+    {
+      "id": "U00.L02@two-cs",
       "kind": "example"
     },
     {
@@ -2231,7 +2244,23 @@
       "kind": "example"
     },
     {
+      "id": "U04.L03@two-voices",
+      "kind": "example"
+    },
+    {
+      "id": "U04.L04@fifth-or-octave",
+      "kind": "example"
+    },
+    {
       "id": "U04.L04@hook",
+      "kind": "example"
+    },
+    {
+      "id": "U04.L04@keep-the-order",
+      "kind": "example"
+    },
+    {
+      "id": "U04.L04@place-the-first",
       "kind": "example"
     },
     {
@@ -4807,7 +4836,23 @@
       "kind": "exercise"
     },
     {
+      "id": "U00.L02/choose-height",
+      "kind": "exercise"
+    },
+    {
       "id": "U00.L02/first-note",
+      "kind": "exercise"
+    },
+    {
+      "id": "U00.L02/high-low",
+      "kind": "exercise"
+    },
+    {
+      "id": "U00.L02/hold-home",
+      "kind": "exercise"
+    },
+    {
+      "id": "U00.L02/home-again",
       "kind": "exercise"
     },
     {
@@ -5235,6 +5280,14 @@
       "kind": "exercise"
     },
     {
+      "id": "U02.L06/higher",
+      "kind": "exercise"
+    },
+    {
+      "id": "U02.L06/lower",
+      "kind": "exercise"
+    },
+    {
       "id": "U02.L06/name-the-sound",
       "kind": "exercise"
     },
@@ -5244,6 +5297,10 @@
     },
     {
       "id": "U02.L06/one-riff-four-sounds",
+      "kind": "exercise"
+    },
+    {
+      "id": "U02.L06/same",
       "kind": "exercise"
     },
     {
@@ -9363,6 +9420,38 @@
       "kind": "fact"
     },
     {
+      "id": "fact.division.count-groups",
+      "kind": "fact"
+    },
+    {
+      "id": "fact.division.first-three",
+      "kind": "fact"
+    },
+    {
+      "id": "fact.division.held-at-end",
+      "kind": "fact"
+    },
+    {
+      "id": "fact.division.last-entry",
+      "kind": "fact"
+    },
+    {
+      "id": "fact.division.long-short",
+      "kind": "fact"
+    },
+    {
+      "id": "fact.division.rest",
+      "kind": "fact"
+    },
+    {
+      "id": "fact.division.two-groups",
+      "kind": "fact"
+    },
+    {
+      "id": "fact.division.two-not-three",
+      "kind": "fact"
+    },
+    {
       "id": "fact.dom7.A7",
       "kind": "fact"
     },
@@ -10607,6 +10696,22 @@
       "kind": "fact"
     },
     {
+      "id": "fact.snd.wave.control",
+      "kind": "fact"
+    },
+    {
+      "id": "fact.snd.wave.fade",
+      "kind": "fact"
+    },
+    {
+      "id": "fact.snd.wave.pure",
+      "kind": "fact"
+    },
+    {
+      "id": "fact.snd.wave.ratio",
+      "kind": "fact"
+    },
+    {
       "id": "fact.staff.bass.A2",
       "kind": "fact"
     },
@@ -10708,6 +10813,38 @@
     },
     {
       "id": "fact.staff.treble.G5",
+      "kind": "fact"
+    },
+    {
+      "id": "fact.suspension.a-sus",
+      "kind": "fact"
+    },
+    {
+      "id": "fact.suspension.c-added",
+      "kind": "fact"
+    },
+    {
+      "id": "fact.suspension.c-sus",
+      "kind": "fact"
+    },
+    {
+      "id": "fact.suspension.d-sus",
+      "kind": "fact"
+    },
+    {
+      "id": "fact.suspension.f-added",
+      "kind": "fact"
+    },
+    {
+      "id": "fact.suspension.f-resolve",
+      "kind": "fact"
+    },
+    {
+      "id": "fact.suspension.g-add",
+      "kind": "fact"
+    },
+    {
+      "id": "fact.suspension.g-seventh",
       "kind": "fact"
     },
     {
@@ -10831,6 +10968,10 @@
       "kind": "family"
     },
     {
+      "id": "fam.har.modal-chord",
+      "kind": "family"
+    },
+    {
       "id": "fam.har.modulation",
       "kind": "family"
     },
@@ -10848,6 +10989,10 @@
     },
     {
       "id": "fam.har.schema",
+      "kind": "family"
+    },
+    {
+      "id": "fam.har.sing-bass",
       "kind": "family"
     },
     {
@@ -10892,6 +11037,14 @@
     },
     {
       "id": "fam.key.circle",
+      "kind": "family"
+    },
+    {
+      "id": "fam.key.modal-colour",
+      "kind": "family"
+    },
+    {
+      "id": "fam.key.modal-note",
       "kind": "family"
     },
     {

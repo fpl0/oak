@@ -29,10 +29,10 @@ const ladder = (nudge: string, pointer: string, partial: string): HintLadder => 
 
 /** One string drives the chords and the bass (U08.L04): change the chords once and the bass follows. */
 const changes = (form: string) => `const changes = "${form}"\n`;
-const CHORDS = 'chords: chord(changes).voicing().s("rhodes")';
+const CHORDS = 'chords: chord(changes).anchor("b4").mode("below").voicing().s("rhodes").gain(.6)';
 /** The root of every chord, low on the upright: the voicing above does not always put it lowest. */
 const BASS = 'bass: chord(changes).rootNotes(2).s("upright")';
-const mel = (pattern: string) => `mel: n("${pattern}").scale("C4:major").s("piano")`;
+const mel = (pattern: string) => `mel: n("${pattern}").scale("C5:major").s("piano")`;
 const loop = (form: string, ...lines: string[]) => code(changes(form), CHORDS, BASS, ...lines);
 
 /**
@@ -42,19 +42,23 @@ const loop = (form: string, ...lines: string[]) => code(changes(form), CHORDS, B
 const SOUL_TUNE = mel("<[2 ~ 4 6] [5 ~ 4 2] [3 ~ 1 5] [4 ~ 3 ~]>");
 /** The loop of U06.L10 by name: Cmaj7 Am7 Dm7 G7. */
 const HOOK = loop("<C^7 Am7 Dm7 G7>", SOUL_TUNE);
-const HOOK_TRIADS = loop("<C Am Dm G>", SOUL_TUNE);
+// Match every bass, tune and triad pitch inside A3–C5 so the piano tune sits cleanly above the Rhodes.
+const compare = (voicings: string) =>
+  code(changes("<C Am Dm G>"), `chords: note("${voicings}").s("rhodes").gain(.6)`, BASS, SOUL_TUNE);
+const HOOK_TRIADS = compare("<[c4,e4,g4,c5] [a3,c4,e4,a4] [a3,d4,f4,a4] [b3,d4,g4,b4]>");
+const HOOK_SEVENTHS = compare("<[c4,e4,g4,b4] [a3,c4,e4,g4] [c4,d4,f4,a4] [b3,d4,f4,g4]>");
 
 /** S2: C, then Cmaj7. */
-const C_THEN_CMAJ7 = code('chords: chord("<C C^7>").voicing().s("rhodes")');
+const C_THEN_CMAJ7 = code('chords: chord("<C C^7>").anchor("g4").voicing().s("rhodes")');
 /** S3: the two kinds stacked by hand from their roots, so the roll reads root, 3rd, 5th, 7th bottom to top. */
-const TWO_KINDS = code('chords: note("<[c3,e3,g3,b3] [a2,c3,e3,g3]>").s("rhodes")');
+const TWO_KINDS = code('chords: note("<[c3,e3,g3,b3] [a3,c4,e4,g4]>").s("rhodes")');
 
 /** S5: three triads to name as sevenths; G7 is already one (U11.L04). */
 const MODIFY_STARTER = loop("<⟪C Am Dm⟫ G7>");
 const MODIFY_SOLUTION = loop("<C^7 Am7 Dm7 G7>");
 
 /** S6: one chord a bar, comped twice, on roots the lesson has not used. */
-const comp = (sym: string) => code(`chords: chord("${sym}").voicing().struct("x ~ x ~").s("rhodes")`);
+const comp = (notes: string) => code(`chords: note("[${notes}]").struct("x ~ x ~").s("rhodes")`);
 
 /**
  * The Make: a walk down from F to C in plain triads, with a tune that falls with it (A C A | G B G | F A F |
@@ -65,34 +69,32 @@ const MAKE_STARTER = loop("<F Em Dm C>", WALK_TUNE);
 const MAKE_MINIMAL = loop("<F^7 Em7 Dm7 C^7>", WALK_TUNE);
 
 /** Drums from the Band; chords and bass are the learner's, so the rules read them (AUTHORING §8 rule 5). */
-const DRUMS = { band: "band.axis-4bar", tracks: ["drums"] } as const;
+const DRUMS = { band: "band.axis-4bar", tracks: ["drums"], feel: "straight" } as const;
 const NONE = { roll: false, staff: false, keyboard: false } as const;
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
 const KEYS = { roll: false, staff: false, keyboard: true } as const;
 
 const earHints = (): HintLadder =>
   ladder(
-    "Listen through the whole chord, not only its lowest notes: is the triad inside it major, bright, or minor, darker?",
-    "A major triad with a 7th close under the octave is a major seventh chord; a minor triad with a ♭7 is a minor seventh chord.",
-    "Hum the hook's first chord, Cmaj7, then its second, Am7. Which of the two does this one sit like?",
+    "Sing the lowest note an octave up. Now find the highest note the Rhodes actually plays.",
+    "How far below that octave is the top note? Compare a half step with a whole step.",
+    "A major seventh chord here has a major third and a seventh one half step below the octave. A minor seventh chord has a minor third and a seventh two half steps below it.",
   );
-const earPart = (id: string, prompt: string, symbol: string, answer: "maj7" | "m7"): IdentifyEx => ({
+const earPart = (id: string, prompt: string, notes: string, answer: "maj7" | "m7"): IdentifyEx => ({
   kind: "identify",
   id,
-  version: 1,
+  version: 2,
   role: "check",
   prompt,
   skills: [{ skill: "C07", w: 1 }],
   hints: earHints(),
-  stimulus: { src: "code", code: comp(symbol), bars: 1, showCode: false },
+  stimulus: { src: "code", code: comp(notes), bars: 1, showCode: false },
   cue: { context: "none", countInBars: 0, click: false, replays: -1 },
   answer: { ui: "quality-pad", set: ["maj7", "m7"] },
   correct: { qualities: [answer] },
   feedbackText: {
     "id.quality":
-      answer === "maj7"
-        ? "Listen again for the triad inside the chord: this one is major, bright, and its 7th sits a half step under the root's octave."
-        : "Listen again for the triad inside the chord: this one is minor, darker, and its 7th sits a whole step under the root's octave.",
+      "Find the lowest note, then sing it an octave up. Is the highest note a half step or a whole step below that?",
   },
   tests: [
     { name: answer, response: { answer: { qualities: [answer] } }, expect: "pass" },
@@ -107,14 +109,14 @@ const earPart = (id: string, prompt: string, symbol: string, answer: "maj7" | "m
 
 export default defineLesson({
   id: "U12.L01",
-  version: 4,
+  version: 8,
   title: "Major 7 & Minor 7",
   objective: "I can write Cmaj7 and Am7 by name (C^7, Am7), build them, and hear what the 7th adds.",
   key: { tonic: "C", mode: "major" },
   meter: "4/4",
   bpm: BPM,
   introduces: ["C07"],
-  practises: [],
+  practises: ["C10"],
   terms: [
     { id: "term.major-seventh-chord", step: "S3" },
     { id: "term.minor-seventh-chord", step: "S3" },
@@ -132,16 +134,18 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "seventh-colour-by-name",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen to the loop twice: first in plain triads, then with the note you stacked on each chord in Seventh Colour. Listen for the tune against the chords: in which loop does it blend in, and in which does it stand apart?",
+          "Sing the last piano note of bar 1, just before the bass changes. Which loop already has that note an octave lower in the chord at the start of the bar?",
         skills: [{ skill: "C07", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Hum the last piano note of bar 1 over the start of each loop. Which chord would you write to include that pitch?",
         items: [
-          { code: HOOK_TRIADS, caption: "Loop 1: C, Am, Dm and G, three notes each.", bars: 4 },
-          { code: HOOK, caption: "Loop 2: the same roots, four notes each, written by name.", bars: 4 },
+          { code: HOOK_TRIADS, caption: "Follow the piano over C, A, D and G.", bars: 4 },
+          { code: HOOK_SEVENTHS, caption: "Same tune. Listen inside each Rhodes chord.", bars: 4 },
         ],
       },
     },
@@ -154,10 +158,10 @@ export default defineLesson({
       exercise: {
         kind: "predict",
         id: "what-the-caret-adds",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          'Predict which note `^7` adds to the C chord, then run it. `chord("<C C^7>")` plays C for one bar, then C^7 for one bar.',
+          '`chord("<C C^7>")` plays a C major triad for a bar, then Cmaj7. Which note joins C, E and G in the second bar?',
         skills: [{ skill: "C07", w: 1 }],
         hints: null,
         tests: [],
@@ -242,11 +246,14 @@ export default defineLesson({
       exercise: {
         kind: "keyboard",
         id: "build-fmaj7",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
-          "Play Fmaj7 on the keyboard: the F major triad, plus the note a half step below the next F. Done when those four notes sound together with F as the lowest.",
-        skills: [{ skill: "C07", w: 1 }],
+          "Build Fmaj7 with F lowest. Hear the major triad first, then stack one more 3rd. Play all four notes together.",
+        skills: [
+          { skill: "C07", w: 0.6 },
+          { skill: "C10", w: 0.4 },
+        ],
         hints: ladder(
           "Start with the F major triad. Which three notes is it?",
           "F major is F, A and C. The fourth note sits a half step below the F an octave up.",
@@ -260,7 +267,7 @@ export default defineLesson({
         feedbackText: {
           "kb.extra-note":
             "{got} doesn't belong. The 7th of this chord is a half step below the octave, not a whole step.",
-          "kb.missing-note": "{exp} is missing. This chord is the major triad plus the 7th.",
+          "kb.missing-note": "A note is missing. This chord is the major triad plus the 7th.",
         },
         tests: [
           { name: "F A C E", response: { answer: { midi: [53, 57, 60, 64] } }, expect: "pass" },
@@ -313,7 +320,7 @@ export default defineLesson({
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         feedbackText: {
           "harmony.pcset":
-            "Bar {bar}: your chord has {got}; the target has {exp}. A major chord takes `^7`, a minor chord `m7`.",
+            "Bar {bar}: your chord has {got}, which does not match the target's chord. A major chord takes `^7`, a minor chord `m7`.",
         },
         srs: [
           { deck: "deck.chd.symbols", cards: ["fact.chord.Cmaj7", "fact.chord.Cm7"], mode: "seed" },
@@ -375,18 +382,38 @@ export default defineLesson({
       exercise: {
         kind: "all",
         id: "major-seven-or-minor-seven",
-        version: 1,
+        listeningRetakes: [
+          {
+            id: "other-thirds",
+            clips: [
+              { partId: "chord-on-g", code: comp("eb3,gb3,bb3,db4"), prompt: "Chord 1, on E♭." },
+              { partId: "chord-on-e-flat", code: comp("b3,d#4,f#4,a#4"), prompt: "Chord 2, on B." },
+              { partId: "chord-on-a", code: comp("g3,b3,d4,f#4"), prompt: "Chord 3, on G." },
+              { partId: "chord-on-b", code: comp("a3,c4,e4,g4"), prompt: "Chord 4, on A." },
+            ],
+          },
+          {
+            id: "new-roots",
+            clips: [
+              { partId: "chord-on-a", code: comp("d3,f#3,a3,c#4"), prompt: "Chord 1, on D." },
+              { partId: "chord-on-b", code: comp("f3,ab3,c4,eb4"), prompt: "Chord 2, on F." },
+              { partId: "chord-on-e-flat", code: comp("ab3,c4,eb4,g4"), prompt: "Chord 3, on A♭." },
+              { partId: "chord-on-g", code: comp("c3,eb3,g3,bb3"), prompt: "Chord 4, on C." },
+            ],
+          },
+        ],
+        version: 2,
         role: "check",
         prompt:
-          "Name the kind of each of four seventh chords, played one at a time, twice each. Pick the major seventh when the triad inside sounds major, the minor seventh when it sounds minor.",
+          "The Rhodes plays each chord twice. Listen for the third over the bass, then check how close the highest note is to the next root. Is the chord a major seventh or a minor seventh?",
         skills: [{ skill: "C07", w: 1 }],
         hints: earHints(),
         tests: [],
         parts: [
-          earPart("chord-on-e-flat", "Chord 1, on E♭.", "Eb^7", "maj7"),
-          earPart("chord-on-b", "Chord 2, on B.", "Bm7", "m7"),
-          earPart("chord-on-g", "Chord 3, on G.", "Gm7", "m7"),
-          earPart("chord-on-a", "Chord 4, on A.", "A^7", "maj7"),
+          earPart("chord-on-e-flat", "Chord 1, on E♭.", "eb3,g3,bb3,d4", "maj7"),
+          earPart("chord-on-b", "Chord 2, on B.", "b3,d4,f#4,a4", "m7"),
+          earPart("chord-on-g", "Chord 3, on G.", "g3,bb3,d4,f4", "m7"),
+          earPart("chord-on-a", "Chord 4, on A.", "a3,c#4,e4,g#4", "maj7"),
         ],
       },
     },
@@ -399,11 +426,14 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "your-soul-loop",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
           "Write your song's chorus: change each of the four triads in `changes` into its seventh by name, two major (`^7`) and two minor (`m7`). Then go further with one earlier tool: reorder the chords, comp them with `.struct()`, or write a new tune from their notes. Done when the chords line has at least one `^7` and one `m7`.",
-        skills: [{ skill: "C07", w: 1 }],
+        skills: [
+          { skill: "C07", w: 0.6 },
+          { skill: "C10", w: 0.4 },
+        ],
         code: { starter: MAKE_STARTER },
         bars: [4, 8],
         saveAs: "sketch",
@@ -413,7 +443,7 @@ export default defineLesson({
             label:
               "On the chords line, at least one major seventh chord (`^7`) and at least one minor seventh chord (`m7`)",
             required: true,
-            skills: ["C07"],
+            skills: ["C07", "C10"],
             rule: "chord-qualities",
             track: "chords",
             contains: ["maj7", "m7"],
@@ -442,10 +472,6 @@ export default defineLesson({
             minRatio: 0.6,
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: {
-          "rubric.unmet": "{label}: not yet. Change the code until this line of the checklist holds.",
-        },
         hints: ladder(
           "Which of the four triads are major, and which are minor? Each kind takes its own seventh.",
           "All four chords live in `changes`. F and C are major: `^7`. Em and Dm are minor: a 7 after the m.",
@@ -464,7 +490,7 @@ export default defineLesson({
             response: {
               code: code(
                 changes("<C^7 Am7 F^7 Em7>"),
-                'chords: chord(changes).voicing().struct("x ~ ~ x ~ ~ x ~").s("organ").gain(.6)',
+                'chords: chord(changes).anchor("b4").mode("below").voicing().struct("x ~ ~ x ~ ~ x ~").s("organ").gain(.6)',
                 BASS,
                 mel("<[4 ~ 2 4] [2 ~ 0 ~] [5 4 2 0] [1 ~ 4 ~]>"),
               ),

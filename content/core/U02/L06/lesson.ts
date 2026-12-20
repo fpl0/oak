@@ -27,6 +27,17 @@ const RIFF = "c4 e4 g4 e4";
 /** The hook: one riff handed from the piano to three synth waves, one bar each. */
 const HOOK = code(line("mel", RIFF, "<piano square sawtooth sine>"));
 
+// All three answers occur on each synth across the sets. Its colour never identifies the ending.
+const ending = (partId: string, a: string, b: string, synth: string) => ({
+  partId,
+  code: code(line("mel", `<[${a}] [${b}]>`, `<piano ${synth}>`)),
+});
+const ENDING_HINTS = ladder(
+  "Count four notes on each sound. Sing only the fourth note each time.",
+  "Hold the last piano note until you hear the last synth note. A buzz can make a low note seem high.",
+  "Sing both endings on the same vowel. If your voice stays still, both sounds end on the same note.",
+);
+
 /** Before U03.L02 the grader's melody feedback speaks in degrees; say it in places and letters instead. */
 const LETTER_FEEDBACK = {
   "melody.octave":
@@ -57,9 +68,11 @@ const TRIAL_HINTS = ladder(
 
 const MAKE_STARTER = code(line("mel", "<[c4 e4 g4 e4] [f4 a4 g4 e4]>", "piano"));
 
+const retake = (notes: string, sound: string) => code(line("mel", notes, sound));
+
 export default defineLesson({
   id: "U02.L06",
-  version: 5,
+  version: 8,
   title: "Tones & Timbres",
   objective:
     "I can play the same line on different instruments and synth waves, and double it on a second sound.",
@@ -67,7 +80,7 @@ export default defineLesson({
   meter: "4/4",
   bpm: BPM,
   introduces: [],
-  practises: ["D01"],
+  practises: ["D01", "E02"],
   terms: [{ id: "term.waveform", step: "S3" }],
   canDo: ["cd.code.timbre"],
   wrapAt: "S4",
@@ -96,48 +109,83 @@ export default defineLesson({
     },
     {
       id: "S2",
-      kind: "compare",
-      title: "Same tune or not?",
-      minutes: 0.75,
+      kind: "ear",
+      title: "Follow the last note",
+      minutes: 1.5,
       ui: { panels: NONE },
       exercise: {
-        kind: "identify",
+        kind: "all",
         id: "same-tune",
-        version: 1,
+        version: 2,
         role: "practice",
-        prompt:
-          "Listen to two bars, the piano and then a synth. Follow the notes, not the sound, and pick the answer that describes the two bars.",
-        skills: [{ skill: "D01", w: 1 }],
-        hints: ladder(
-          "Hum along with the first bar. Can you keep humming the same thing through the second?",
-          "Listen for the ups and downs, not the sound: do the notes climb and fall in the same places?",
-          "Both bars start low, climb twice, then drop back once.",
-        ),
-        stimulus: {
-          src: "code",
-          code: code(line("mel", RIFF, "<piano square>")),
-          bars: 2,
-          showCode: false,
-        },
-        cue: { context: "none", countInBars: 0, click: false, replays: -1 },
-        answer: {
-          ui: "choice",
-          options: [
-            { id: "same", label: "The same notes on two different sounds" },
-            { id: "different", label: "Two different tunes" },
-            { id: "louder", label: "The same sound, the second time louder" },
-          ],
-        },
-        correct: { choice: ["same"] },
-        // The catalog line names the option IDs; point back at the tune instead.
-        feedbackText: {
-          "id.wrong":
-            "Not quite. Hum along with the first bar and keep humming through the second: did the tune change, or only the sound?",
-        },
-        tests: [
-          { name: "same notes", response: { answer: { choice: ["same"] } }, expect: "pass" },
-          { name: "heard a new tune", response: { answer: { choice: ["different"] } }, expect: "fail" },
+        prompt: "Hear each line on a piano and then a synth. Compare the last notes.",
+        skills: [
+          { skill: "D01", w: 0.5 },
+          { skill: "E02", w: 0.5 },
         ],
+        hints: ENDING_HINTS,
+        tests: [],
+        listeningRetakes: [
+          {
+            id: "turn",
+            clips: [
+              ending("higher", "e4 d4 c4 e4", "e4 d4 c4 f4", "square"),
+              ending("same", "a4 g4 e4 g4", "a4 g4 e4 g4", "sawtooth"),
+              ending("lower", "g4 f4 e4 d4", "f4 eb4 d4 c4", "sine"),
+            ],
+          },
+          {
+            id: "return",
+            clips: [
+              ending("lower", "c4 g4 f4 e4", "c4 g4 f4 d4", "square"),
+              ending("higher", "d4 e4 g4 d4", "e4 f#4 a4 e4", "sawtooth"),
+              ending("same", "f4 a4 c5 a4", "f4 a4 c5 a4", "sine"),
+            ],
+          },
+        ],
+        parts: [
+          ending("same", RIFF, RIFF, "square"),
+          ending("lower", "d4 f4 a4 f4", "d4 f4 a4 e4", "sawtooth"),
+          ending("higher", "c4 e4 g4 c4", "d4 f#4 a4 d4", "sine"),
+        ].map(({ partId, code }) => ({
+          kind: "identify" as const,
+          id: partId,
+          version: 1,
+          role: "practice" as const,
+          prompt: "Where does the synth finish compared with the piano?",
+          skills: [
+            { skill: "D01", w: 0.5 },
+            { skill: "E02", w: 0.5 },
+          ],
+          hints: ENDING_HINTS,
+          stimulus: { src: "code" as const, code, bars: 2, showCode: false },
+          cue: { context: "none" as const, countInBars: 0 as const, click: false, replays: -1 },
+          answer: {
+            ui: "choice" as const,
+            options: [
+              { id: "higher", label: "Higher" },
+              { id: "same", label: "On the same note" },
+              { id: "lower", label: "Lower" },
+            ],
+          },
+          correct: { choice: [partId] },
+          feedbackText: {
+            "id.wrong":
+              "Hum the last piano note through the second bar. To meet the last synth note, must your voice rise, fall or stay still?",
+          },
+          tests: [
+            {
+              name: "matching the ending",
+              response: { answer: { choice: [partId] } },
+              expect: "pass" as const,
+            },
+            {
+              name: "another ending",
+              response: { answer: { choice: [partId === "same" ? "higher" : "same"] } },
+              expect: "fail" as const,
+            },
+          ],
+        })),
       },
     },
     {
@@ -193,6 +241,26 @@ export default defineLesson({
       exercise: {
         kind: "all",
         id: "name-the-sound",
+        listeningRetakes: [
+          {
+            id: "fall",
+            clips: [
+              { partId: "trial-4", code: retake("g4 f4 d4 c4", "sine") },
+              { partId: "trial-3", code: retake("a4 g4 e4 d4", "sawtooth") },
+              { partId: "trial-2", code: retake("f4 e4 c4 g3", "piano") },
+              { partId: "trial-1", code: retake("b4 a4 f4 e4", "square") },
+            ],
+          },
+          {
+            id: "lift",
+            clips: [
+              { partId: "trial-2", code: retake("c4 d4 g4 e4", "piano") },
+              { partId: "trial-4", code: retake("f4 g4 c5 a4", "sine") },
+              { partId: "trial-1", code: retake("e4 f4 b4 g4", "square") },
+              { partId: "trial-3", code: retake("d4 e4 a4 f4", "sawtooth") },
+            ],
+          },
+        ],
         version: 1,
         role: "check",
         prompt:
@@ -344,10 +412,10 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "one-line-two-colours",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Your melody from The Treble Staff is in the editor, for the first loud part of your song. Add a second labelled line, such as `vox:`, that plays the same notes as `mel:` at the same time on **another sound**, at the same height or one or two octaves away. Done when every bar of `mel:` is doubled.",
+          "Give `mel:` a partner on another sound. In every bar where `mel:` plays, double each note at the same time and height, or one or two octaves away. Try a soft `vox:` line on `sine`. Listen for both sounds together.",
         skills: [{ skill: "D01", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [1, 4],
@@ -364,7 +432,13 @@ export default defineLesson({
             // same time and in the same rhythm, at the same height or one or two octaves away, on other sounds.
             rule: "custom",
             fn: "transposed-copy",
-            params: { together: true, semis: [0, 12, -12, 24, -24], otherSound: true, minRatio: 1 },
+            params: {
+              fromTrack: "mel",
+              together: true,
+              semis: [0, 12, -12, 24, -24],
+              otherSound: true,
+              minRatio: 1,
+            },
           },
           {
             id: "space",
@@ -466,6 +540,25 @@ export default defineLesson({
                 line("mel", "<[c4 e4 g4 e4] [f4 a4 g4 e4]>", "piano"),
                 line("vox", "<[60 64 67 64] [65 69 67 64]>", "square", ".3"),
               ),
+            },
+            expect: "pass",
+          },
+          {
+            name: "two other lines match each other but miss the tune",
+            response: {
+              code: code(
+                line("mel", "c4 d4", "piano"),
+                line("vox", "e4 f4", "sine", ".4"),
+                line("gtr", "e4 f4", "triangle", ".4"),
+              ),
+            },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the octave line is written first",
+            response: {
+              code: code(line("vox", "c5 e5 g5 ~", "sine", ".4"), line("mel", "c4 e4 g4 ~", "piano")),
             },
             expect: "pass",
           },

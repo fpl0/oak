@@ -25,6 +25,8 @@ export function clearLesson(lessonId?: string): void {
 
 /** What the tutor reads besides the snapshot (Wave 3): the key, the step's own labels, the last non-code answer. */
 export interface LessonSubjectExtra {
+  exerciseKind?: Exercise["kind"] | undefined;
+  editor?: TutorSubject["editor"];
   key?: KeySpec | null;
   labels?: LabelState | null;
   answer?: TutorAnswer | null;
@@ -40,9 +42,12 @@ export function lessonSubject(l: LessonSnapshot, extra: LessonSubjectExtra = {})
     tutorOpen: true,
     lessonId: l.lessonId,
     stepId: l.stepId,
+    stepKind: l.stepKind,
+    ...(extra.exerciseKind ? { exerciseKind: extra.exerciseKind } : {}),
     graded: l.graded,
     passed: l.passed,
     code: l.code,
+    ...(extra.editor ? { editor: extra.editor } : {}),
     lastResult: l.lastResult,
     rung: l.rung,
     ...(extra.key !== undefined ? { key: extra.key } : {}),

@@ -100,7 +100,7 @@ test("gate journey 1: a fresh learner goes through onboarding with a microphone"
   // The tutor (scripted fake backend: ready through the "Claude login").
   await expectStep(page, "tutor");
   await expect(page.getByTestId("tutor-ready")).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByTestId("tutor-sends")).toContainText("Never your voice", { timeout: 5_000 });
+  await expect(page.getByTestId("tutor-sends")).toContainText("Oak never sends your voice or audio files");
   await page.getByTestId("tutor-ask").click();
   await expect(page.getByTestId("tutor-asked")).toBeVisible({ timeout: 5_000 });
   await shootOnboarding(page, "06-tutor");
@@ -162,7 +162,7 @@ test("gate journey 1: a fresh learner goes through onboarding with a microphone"
   // The first sung note: C, any octave.
   await expectStep(page, "first-sing");
   await page.getByTestId("first-sing-start").click();
-  await expect(page.getByText("That note is 1: home.")).toBeVisible({ timeout: 25_000 });
+  await expect(page.getByText("You heard C, the home note.")).toBeVisible({ timeout: 25_000 });
   await expect(page.getByRole("button", { name: /Microphone is live/ })).toHaveCount(0, { timeout: 5_000 });
   await shootOnboarding(page, "13-first-sing");
   await partContinue(page).click();
@@ -191,7 +191,7 @@ test("gate journey 1: a fresh learner goes through onboarding with a microphone"
   await expect(box).not.toContainText("Sing panel");
   await expect(box).not.toContainText("lowercase track labels");
   await expect(box).toContainText("label: pattern");
-  await expect(page.getByTestId("screen-coda")).toContainText("Next time: Set Up & First Sing.");
+  await expect(page.getByTestId("screen-coda")).toContainText("Next time · Find the Home Note");
   await shootAll(page, "onboarding-coda");
   await page.getByTestId("coda-done").click();
   await expect(page).toHaveURL(/\/$/);
@@ -229,7 +229,7 @@ test("gate journey 1: a fresh learner goes through onboarding with a microphone"
   // week strip), and Today names the next unlock plainly.
   const card = page.getByTestId("today-card");
   await expect(card).toHaveAttribute("data-state", "done");
-  await expect(page.getByTestId("today-done")).toContainText("Next time: Set Up & First Sing");
+  await expect(page.getByTestId("today-done")).toContainText("Next time: Find the Home Note");
   await expect(page.getByRole("button", { name: "Start another session" })).toBeVisible();
   const unlock = page.getByTestId("next-unlock");
   await expect(unlock).toContainText("Sing panel");

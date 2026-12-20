@@ -1,11 +1,11 @@
 {/* A2.L04 Sampling: prose only, one <Step> per step of lesson.ts. Code lives in lesson.ts. */}
 
 <Step id="S1">
-Until now every drum you wrote was one hit: a kick, a snare, a hat, placed step by step. This is a whole bar of a drummer in one recording: kick, snare, hats and the quiet notes between them.
+A whole bar of drums can be one recording. Follow the kick and snare inside that bar, then listen for a repeat, a swap and a stutter.
 
 <Example id="hook" views="code,roll" autoplay />
 
-<OnPass>Still one drummer: the same kit and the same touch, the quiet notes carried along with their beats. Only the order of the beats moved. Hip-hop and jungle producers have built whole tracks this way, from one short recorded drum break.</OnPass>
+<OnPass>The second loop opens in the recorded order. Bar 2 brings the first beat back on beat 3. Bar 3 swaps the middle beats. Bar 4 squeezes two starts of the third slice into one beat.</OnPass>
 </Step>
 
 <Step id="S2">
@@ -15,7 +15,7 @@ The recording is one bar long, and the loop plays at its tempo, 96 beats a minut
 </Step>
 
 <Step id="S3">
-Each piece carries everything the drummer played in that beat. Change the order of the numbers and the beats move with all they hold.
+Each piece carries everything the drummer played in that beat. The numbers count from 0, so read each number as a place in the recording. Its place in your list tells you when it will play.
 
 <Example id="look-inside" views="code,roll" />
 
@@ -27,15 +27,15 @@ Bar 3 of the opening's loop 2 swapped two beats. Two numbers decide which piece 
 
 <Editor exercise="swap-the-middle" />
 
-<OnPass>The same drummer, a new groove: the kick comes a beat early, the snare a beat late, and nobody had to play it again. Cutting a sample into equal pieces and playing them in a new order is called a **chop**. `.splice()` does the same and also fits each piece's speed to its place. `.loopAt()` fits a whole break to another tempo, and `.begin()` and `.end()` pick any stretch of a sample by hand.</OnPass>
+<OnPass>The same drummer, a new groove: the kick comes a beat early, the snare a beat late, and nobody had to play it again. Cutting a sample into equal pieces and playing them in a new order is called a **chop**. `.slice()` plays the selected pieces at their original speed. `.splice()` changes the speed of each piece to fit its place. `.loopAt()` fits a whole break to another tempo, and `.begin()` and `.end()` pick any stretch of a sample by hand.</OnPass>
 </Step>
 
 <Step id="S5">
-The drums alone this time, so every beat is plain. Count along.
+Four clicks set the pulse. When the break begins, try calling out “kick” or “snare” on each beat. Keep tapping through both bars.
 
 <Choice exercise="which-order" />
 
-<OnPass>The two middle beats swapped. You found it by the loud hits: the ear hangs a groove on its kick and snare, so moving one piece changes the whole feel.</OnPass>
+<OnPass>The middle beats trade places. On the second pass you hear two kicks followed by two snares. The order of the slices changed while the pulse stayed steady.</OnPass>
 </Step>
 
 <Step id="S7">
@@ -47,7 +47,7 @@ Oak's pack has six more breaks, each two bars long and each recorded at its own 
 </Step>
 
 <Step id="S8">
-On the old samplers there was no way to change a recording's speed without changing its pitch and its length too: one dial did all three. Producers turned that into a rhythm machine. <CodeRef fn="speed" />
+On many early samplers one dial changed playback speed, pitch and length together. Producers turned that into a rhythm machine. <CodeRef fn="speed" />
 
 <Editor exercise="speed-changes-the-rhythm" />
 
@@ -63,7 +63,7 @@ A word is a sound with its own length. Loop a few words and the places they fall
 </Step>
 
 <Step id="S6">
-Your drum parts used to be hits placed one at a time. Now a recorded break is material to cut and rearrange, and this one drives the break section of your song, over Oak's bass and chords. Producers also cut found sounds in between the drums: the pack has `snap`, `swoosh`, `impact`, `scratch`, `drone`, and `foley`, eleven recorded knocks and slaps picked with `.n()`. Sixteen pieces give you smaller steps to move.
+Your beat drives the break section. Say a two-bar rhythm over the tune. Mark where you want the kick and snare before choosing slice numbers. Leave a gap for a `snap`, `swoosh` or `impact` if you like. For more knocks and slaps, try `foley` with `.n()`.
 
 <Make exercise="flip-the-break" />
 

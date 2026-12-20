@@ -88,7 +88,7 @@ test("the shortcut sheet lists the keys components handle, the tutor composer's 
   await expect(composer).toContainText("Recall your last message");
   await expect(sheet.locator('[data-sheet-section="editor"]')).toContainText("Undo (an applied card too)");
   // Global keys come from the live keymap: Mod+I, now listed once.
-  await expect(sheet.getByText("Ask Claude (focus the tutor; again to close it)")).toHaveCount(1);
+  await expect(sheet.getByText("Ask the tutor (focus the tutor; again to close it)")).toHaveCount(1);
   await shoot(page, SHOTS, "w3-shortcuts", "paper");
   await page.keyboard.press("Escape");
   await expect(sheet).toBeHidden();

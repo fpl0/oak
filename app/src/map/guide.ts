@@ -1,12 +1,19 @@
 // What the map points at: the "what's next" path (the next map item's skills and the prerequisites feeding
-// them) and where "Practise this" goes for a node (its drill family, else its lesson). Pure.
-import type { CheckpointMeta, CourseProgress, FamilyDef, SrsCard, SyllabusDef } from "@oak/api";
+// them) and where "Practise this" goes for a node (a drill, short card set or lesson). Pure.
+import type { CheckpointMeta, CourseProgress, FactDeck, FamilyDef, SrsCard, SyllabusDef } from "@oak/api";
+import { directFamilies, type PracticeSkill, practiceCategories, practiceWeight } from "@oak/content-kit";
+import { isPendingGenerator, lessonFocus } from "@oak/drills";
+import { practiceCards } from "../drills/card-practice.ts";
+import { quietPracticeOf } from "../drills/quiet-practice.ts";
+import { routeOfItem } from "../lib/session-route.ts";
+import { isWritten } from "../session/edge.ts";
+import { mapItemLabel } from "../session/tracks-model.ts";
 import type { MapGraph } from "./graph.ts";
 
 export interface NextPath {
   /** The next map item (`U01.L04`, `U01.CP`, `C0.S1`), or null when nothing is next. */
   sessionId: string | null;
-  kind: "lesson" | "checkpoint" | "capstone" | null;
+  kind: "lesson" | "checkpoint" | "capstone" | "gym" | null;
   /** "U01.L04 · Eighths" style title for the header line. */
   title: string;
   /** Skills the next item teaches (or tests). */
@@ -68,6 +75,9 @@ export function whatsNext(
     grows = lesson.introduces.length > 0;
     title = `${lesson.id} · ${lesson.title}`;
     targets = lesson.introduces.length > 0 ? [...lesson.introduces] : [...lesson.practises];
+  } else if (/^GYM\.\d+$/.test(next)) {
+    kind = "gym";
+    title = `Transcription Gym · ${next}`;
   } else if (/\.CP\d*$/.test(next)) {
     kind = "checkpoint";
     const cp = checkpoints.find((c) => c.id === next);
@@ -78,7 +88,7 @@ export function whatsNext(
     const cap = /^(.+)\.S\d+$/.exec(next)?.[1] ?? next;
     const meta = syllabus?.capstones.find((c) => c.id === cap);
     kind = "capstone";
-    title = meta ? `${meta.id} · ${meta.title}` : next;
+    title = meta ? mapItemLabel(next, meta.title, " · ") : next;
     // A capstone uses what the checkpoint before it tested.
     const order = syllabus?.defaultOrder ?? [];
     const at = order.indexOf(next as (typeof order)[number]);
@@ -99,45 +109,77 @@ export function whatsNext(
     edges.add(edgeKey(a, b));
     if (!targetSet.has(a)) feeders.add(a);
   }
-  const written = kind !== "lesson" || !authored || authored.size === 0 || authored.has(next);
+  const written = !authored || isWritten(next, authored);
   return { sessionId: next, kind, title, targets, feeders: [...feeders].sort(), edges, written, grows };
 }
 
+/** Apply the same access checks to the main next action and each branch, even during a plan refresh. */
+export function mapDestination(
+  id: string,
+  {
+    authored,
+    lessonStatus,
+    locked,
+  }: {
+    authored: ReadonlySet<string>;
+    lessonStatus: ReadonlyMap<string, string>;
+    locked: ReadonlySet<string>;
+  },
+) {
+  const target = routeOfItem(id);
+  if (target.to === "/learn/$lessonId") {
+    if (!isWritten(id, authored) || lessonStatus.get(id) === "locked") return null;
+    return { ...target, search: { from: "map" as const } };
+  }
+  if (target.to === "/" || locked.has(target.to === "/capstone/$id" ? target.params.id : id)) return null;
+  return target;
+}
+
 export type PractiseTarget =
-  | { kind: "family"; familyId: string; title: string }
+  | { kind: "family"; familyId: string; title: string; focus?: string }
+  | { kind: "cards"; deckId: string; title: string }
   | { kind: "lesson"; lessonId: string; title: string; completed: boolean }
   | { kind: "locked"; lessonId: string | null; title: string; unwritten?: boolean };
 
-/** How much a family trains a skill (the sum of its weights on the skill and its categories). */
-export function familyWeight(skillId: string, f: Pick<FamilyDef, "skills">): number {
-  return f.skills
-    .filter((s) => s.skill === skillId || String(s.skill).startsWith(`${skillId}/`))
-    .reduce((sum, s) => sum + s.w, 0);
-}
-
 /** Drill families that train a skill, strongest weight first. */
-export function familiesOf(skillId: string, families: readonly FamilyDef[]): FamilyDef[] {
-  const weight = (f: FamilyDef) => familyWeight(skillId, f);
-  return families
-    .filter((f) => weight(f) > 0)
-    .sort((a, b) => weight(b) - weight(a) || a.id.localeCompare(b.id));
+export function familiesOf(skill: PracticeSkill, families: readonly FamilyDef[]): FamilyDef[] {
+  // For equal weights, prefer the task that directly targets this skill
+  // over one that measures it alongside another (e.g. reading before dictation).
+  const primary = (f: FamilyDef) => Number(f.categories.some((c) => c.skill?.split("/")[0] === skill.id));
+  return directFamilies(skill, families).sort(
+    (a, b) =>
+      practiceWeight(skill, b) - practiceWeight(skill, a) ||
+      primary(b) - primary(a) ||
+      a.id.localeCompare(b.id),
+  );
 }
 
 /**
  * A family "Practise this" may send a skill to: one that trains it in earnest, at least a quarter of the weight of
- * the family that trains it most. A mixed review that touches the skill in passing (Mixed harmony carries the filter
- * skill D03 at 0.04 beside its own family's 1) is not practice of that skill.
+ * the family that trains it most.
  */
 const PRACTICE_SHARE = 0.25;
 
+/** Some skills have more than one topic, e.g. R18's Euclidean patterns and clave. */
+export function decksOf(
+  skill: { id: string; introducedBy: string | null },
+  ctx: { decks?: readonly FactDeck[]; lessonStatus: ReadonlyMap<string, string> },
+): FactDeck[] {
+  const done = (id: string) => ctx.lessonStatus.get(id) === "completed";
+  if (!skill.introducedBy || !done(skill.introducedBy)) return [];
+  return (ctx.decks ?? []).filter((d) => practiceCards(d, done, skill.id).length > 0);
+}
+
 /**
- * "Practise this": the strongest drill family whose card the learner already has (active or graduated),
- * else the introducing lesson when it is open, else a locked note naming the lesson that opens it.
+ * "Practise this": the strongest drill family whose card the learner already has (including listening in Quiet),
+ * else a short set of open cards, else the introducing lesson or a note naming the lesson that opens it.
  */
 export function practiseTarget(
-  skill: { id: string; introducedBy: string | null },
+  skill: PracticeSkill & { introducedBy: string | null },
   ctx: {
     families: readonly FamilyDef[];
+    decks?: readonly FactDeck[];
+    quiet?: { on: boolean };
     cards: readonly Pick<SrsCard, "cardId" | "status">[];
     lessonStatus: ReadonlyMap<string, string>;
     lessonTitle: (id: string) => string;
@@ -145,15 +187,35 @@ export function practiseTarget(
     authored?: ReadonlySet<string>;
   },
 ): PractiseTarget {
-  const live = new Set(
-    ctx.cards.filter((c) => c.status === "active" || c.status === "graduated").map((c) => c.cardId),
-  );
-  const trained = familiesOf(skill.id, ctx.families);
-  const top = trained[0] ? familyWeight(skill.id, trained[0]) : 0;
-  const fam = trained.find((f) => live.has(f.id) && familyWeight(skill.id, f) >= top * PRACTICE_SHARE);
-  if (fam) return { kind: "family", familyId: fam.id, title: fam.title };
   const lessonId = skill.introducedBy;
   const status = lessonId ? (ctx.lessonStatus.get(lessonId) ?? "locked") : "locked";
+  // A single card may span many units. A beginner's counting set already names advanced skills.
+  if (status === "completed") {
+    const completed = (id: string) => ctx.lessonStatus.get(id) === "completed";
+    const cards = new Map(ctx.cards.map((c) => [c.cardId, c.status]));
+    const trained = familiesOf(skill, ctx.families);
+    const top = trained[0] ? practiceWeight(skill, trained[0]) : 0;
+    const fam = trained.find((f) => {
+      if (!completed(f.unlock.lesson) || isPendingGenerator(f.generator)) return false;
+      if (practiceCategories(f, skill.id).length && !lessonFocus(f, skill.id, completed)) return false;
+      const quiet = quietPracticeOf(f, ctx.quiet?.on === true);
+      if (quiet === "waits" || (quiet === "listening" && skill.kind === "production")) return false;
+      // Cards first introduced in Quiet start paused. J07 can still ask which guide tone moved.
+      const card = cards.get(f.id);
+      if (card !== "active" && card !== "graduated" && !(card === "paused" && quiet === "listening"))
+        return false;
+      return practiceWeight(skill, f) >= top * PRACTICE_SHARE;
+    });
+    if (fam)
+      return {
+        kind: "family",
+        familyId: fam.id,
+        title: fam.title,
+        ...(practiceCategories(fam, skill.id).length ? { focus: skill.id } : {}),
+      };
+    const deck = decksOf(skill, ctx)[0];
+    if (deck) return { kind: "cards", deckId: deck.id, title: deck.title };
+  }
   const unwrittenLesson =
     !!lessonId && !!ctx.authored && ctx.authored.size > 0 && !ctx.authored.has(lessonId);
   if (lessonId && status !== "locked" && !unwrittenLesson)
@@ -167,7 +229,8 @@ export function practiseTarget(
   };
 }
 
-/** Lessons done per unit (optional lessons left out), and which unit holds the next map item. */
+/** Track units count all their lessons. A side lesson contributes to its own
+ * branch, independently of progress through the core (contracts §9.6). */
 export function unitProgress(
   syllabus: SyllabusDef | null,
   lessonStatus: ReadonlyMap<string, string>,
@@ -176,10 +239,10 @@ export function unitProgress(
   const out = new Map<string, { done: number; total: number; current: boolean }>();
   const nextUnit = nextSession ? (/^([A-Z]+\d+)\./.exec(nextSession)?.[1] ?? null) : null;
   for (const u of syllabus?.units ?? []) {
-    const core = u.lessons.filter((l) => !l.optional);
+    const lessons = u.track === "core" ? u.lessons.filter((l) => !l.optional) : u.lessons;
     out.set(u.id, {
-      done: core.filter((l) => lessonStatus.get(l.id) === "completed").length,
-      total: core.length,
+      done: lessons.filter((l) => lessonStatus.get(l.id) === "completed").length,
+      total: lessons.length,
       current: u.id === nextUnit,
     });
   }

@@ -15,7 +15,21 @@ export function useRunnerNavigator(): void {
       // finished blocks. Coming in from Today it is pushed: Back from the session returns to Today (it used to
       // replace Today itself, so Back left Oak altogether).
       const inSession = router.state.location.pathname.startsWith("/session");
-      void router.navigate({ to, replace: to !== "/" && inSession });
+      if (to === "/" || to === "/session" || to === "/session/coda")
+        void router.navigate({ to, replace: to !== "/" && inSession });
+      else
+        void router.navigate({
+          to: "/capstone/$id",
+          params: { id: to.slice("/capstone/".length) },
+          replace: inSession,
+        });
+    });
+    // Following an unlock, opening a track or using Back can all leave a
+    // finished Coda. Release only this completed runner after navigation.
+    return router.subscribe("onResolved", ({ fromLocation, toLocation }) => {
+      if (fromLocation?.pathname !== "/session/coda" || toLocation.pathname === "/session/coda") return;
+      const view = sessionRunner.view.getState();
+      if (view.status === "coda" && view.summary) sessionRunner.finish(null);
     });
   }, [router]);
 }

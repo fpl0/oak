@@ -16,6 +16,8 @@ import { compositeSetSec, memberNeedsRecall, planCompositeSet } from "../composi
 import {
   BLOCKED_INTRO_SETS,
   GOVERNOR,
+  QUICK_RECALL,
+  RETURN,
   WARMUP_BUDGET_SEC,
   WARMUP_GYM_SEC,
   WARMUP_SHORT_SEC,
@@ -26,15 +28,17 @@ import {
   type ActiveFamily,
   admitCreated,
   capLessonFacts,
+  continuingBacklog,
   earlyGraduate,
-  intakeForecast,
   intervalCap,
   landingDay,
   likelyPracticeDays,
   makeDayPicker,
+  type OpenDeckCard,
   otherWorkCredit,
   pickReleases,
   pickRestReturn,
+  planDeckIntake,
   planOverdueReleases,
   returnMode,
   shouldGraduate,
@@ -160,7 +164,11 @@ export interface SimOptions {
 export interface SimCatalog {
   families: readonly SimFamily[];
   levelGates: Readonly<Record<string, Readonly<Record<number, readonly string[]>>>>;
-  deckBatches: readonly (readonly [string, string, number, number])[];
+  // Draw each learner response against the published card ID. A new deck
+  // must not change the random draw for every card introduced after it.
+  deckBatches: readonly (readonly [deck: string, lesson: string, cards: readonly string[], perDay: number])[];
+  /** Published order and grading thresholds in the live content catalog. */
+  deckCards: ReadonlyMap<string, { index: number; fastRtMs: number }>;
   /** The sessions in the order the learner meets them (lessons, checkpoints, capstones, gym slots). */
   order: readonly string[];
 }
@@ -359,6 +367,14 @@ export function simulate(srsIn: Srs, o: SimOptions): SimResult {
   for (const [a, b] of o.gaps) for (let d = a; d <= b && d < o.days; d++) practice[d] = false;
 
   const catalog = o.catalog;
+  // The same grading clock applies in the warm-up and at Quick Recall.
+  // Tested terms have the catalog adapter's 4s clock.
+  const answerFact = (id: string, correct: boolean, r: () => number) => {
+    const u = r();
+    const clock = catalog.deckCards.get(id)?.fastRtMs ?? 4000;
+    const rt = clock * (u < L.factFastProb ? 0.8 : u > 0.92 ? 3.6 : 1.6);
+    return factGrade(correct, rt, clock, r() < L.factHintProb);
+  };
   const fams: FamS[] = catalog.families.map((def) => ({
     def,
     card: null,
@@ -388,9 +404,9 @@ export function simulate(srsIn: Srs, o: SimOptions): SimResult {
     ]),
   );
   const facts = new Map<string, FactS>();
-  const deckQueue: { id: string; deck: string; perDay: number }[] = [];
+  const deckQueue: OpenDeckCard[] = [];
+  let deckHeldSince: number | null = null;
   let seq = 0;
-  let factSeq = 0;
 
   const isP = (f: FamS) => f.def.kind !== "C";
   const activeP = () => fams.filter((f) => isP(f) && f.card?.status === "active").length;
@@ -410,16 +426,16 @@ export function simulate(srsIn: Srs, o: SimOptions): SimResult {
     ...(isP(f) && cfg.activeMaxIntervalDays !== null ? { repeatDays: cfg.activeMaxIntervalDays } : {}),
     ...(f.deferUntil > today ? { deferUntilDay: f.deferUntil } : {}),
   });
-  const compMeta = (c: CompS, today: number): ItemMeta => ({
-    cls: "composite",
-    family: c.id as SimFamily["id"],
-    domain: `mix.${c.id}`,
-    sec: compositeSetSec(c.members.length),
-    mic: false,
-    perceptual: true,
-    skills: [],
-    ...(c.deferUntil > today ? { deferUntilDay: c.deferUntil } : {}),
-  });
+  const compositePlan = (c: CompS) =>
+    planCompositeSet(
+      c.members.map((m) => ({
+        family: m.def.id,
+        recentCredits: m.recentCredits,
+        mic: m.def.mic,
+        recalled: m.recalled,
+      })),
+      { quiet: cfg.quiet, setKey: `${c.id}:${c.card?.reps ?? 0}` },
+    );
   const factMetaOf = (x: FactS, today: number): ItemMeta => ({
     cls: "fact",
     family: null,
@@ -436,8 +452,28 @@ export function simulate(srsIn: Srs, o: SimOptions): SimResult {
     const out: ReviewItem[] = [];
     for (const f of fams)
       if (f.card?.status === "active") out.push(reviewItem(srs, f.card, famMeta(f, today), now));
-    for (const c of comps.values())
-      if (c.card && c.members.length > 0) out.push(reviewItem(srs, c.card, compMeta(c, today), now));
+    for (const c of comps.values()) {
+      if (!c.card || !c.members.length) continue;
+      const { members } = compositePlan(c);
+      if (!members.length) continue;
+      out.push(
+        reviewItem(
+          srs,
+          c.card,
+          {
+            cls: "composite",
+            family: c.id as SimFamily["id"],
+            domain: `mix.${c.id}`,
+            sec: compositeSetSec(members.length),
+            mic: members.some((m) => famById.get(m.family)?.def.mic),
+            perceptual: true,
+            skills: [],
+            ...(c.deferUntil > today ? { deferUntilDay: c.deferUntil } : {}),
+          },
+          now,
+        ),
+      );
+    }
     for (const x of facts.values())
       if (x.card.status === "active") out.push(reviewItem(srs, x.card, factMetaOf(x, today), now));
     return out;
@@ -458,6 +494,8 @@ export function simulate(srsIn: Srs, o: SimOptions): SimResult {
   let lessonPart = 0;
   let lessonsDone = 0;
   let backlogUntil = -1;
+  let spreadDay: number | null = null;
+  let spreadAfterLightGap = false;
   const sessionDays: number[] = [];
   const firstOffer = new Map<string, number>();
   const completed = new Set<string>();
@@ -528,12 +566,20 @@ export function simulate(srsIn: Srs, o: SimOptions): SimResult {
     const dayCfg: GovernorConfig = { ...cfg, budgetSec };
     // The intake throttle measures the forecast against the warm-up budget of the sessions the window
     // will really hold: checkpoint, capstone and gym days have shorter warm-ups than lesson days.
-    const intakeCfg: GovernorConfig = intakeCfgNow();
+    const intakeCfg: GovernorConfig = { ...intakeCfgNow(), todayBudgetSec: budgetSec };
 
     // (1) After a gap of 3 days or more: spread the overdue backlog over 5 to 7 days.
-    if (gap >= 3) {
+    const continuing = continuingBacklog(
+      today,
+      gap,
+      spreadDay === null ? null : { start: spreadDay, until: backlogUntil, light: spreadAfterLightGap },
+    );
+    if (gap >= RETURN.warmupGap && !continuing) {
       const overdue = allItems(now, today).filter((it) => it.dueDay <= today);
-      const spread = smoothBacklog(overdue, today, intakeCfg);
+      const spread = smoothBacklog(overdue, today, cfg);
+      spreadDay = spread.size ? today : null;
+      spreadAfterLightGap = gap >= RETURN.lightGap;
+      backlogUntil = -1;
       for (const [id, until] of spread) {
         const f = famById.get(id);
         const c = comps.get(id);
@@ -554,6 +600,7 @@ export function simulate(srsIn: Srs, o: SimOptions): SimResult {
         if (!f.recalled || !f.card || activeP() >= cfg.maxActivePerceptual) continue;
         f.recalled = false;
         f.resting = false;
+        f.recentCredits = [];
         f.card = srs.rate({ ...f.card, status: "active" }, 1, now).card;
         for (const c of comps.values()) c.members = c.members.filter((m) => m !== f);
       }
@@ -573,6 +620,7 @@ export function simulate(srsIn: Srs, o: SimOptions): SimResult {
       restCount++;
     }
     for (const id of overdue.release) release(famById.get(id) as FamS, today, now);
+    newToday.families += overdue.release.length;
     if (!backlogMode) {
       const items = allItems(now, today);
       const releaseCfg: GovernorConfig = {
@@ -585,15 +633,25 @@ export function simulate(srsIn: Srs, o: SimOptions): SimResult {
       for (const id of pickReleases(items, waitingCards(today), activeP(), today, releaseCfg)) {
         const f = famById.get(id);
         const x = facts.get(id);
-        if (f) release(f, today, now);
-        else if (x) x.card = { ...x.card, status: "active", dueAt: now.toISOString() };
+        if (f) {
+          release(f, today, now);
+          newToday.families++;
+        } else if (x) {
+          x.card = { ...x.card, status: "active", dueAt: now.toISOString() };
+          newToday.facts++;
+        }
       }
       // A resting family comes back to its own card once nothing waits.
       const back = pickRestReturn({
         items: allItems(now, today),
         resting: fams
           .filter((f) => f.resting && !f.recalled)
-          .map((f) => ({ cardId: f.def.id, restedDays: d - f.restDay, mic: f.def.mic })),
+          .map((f) => ({
+            cardId: f.def.id,
+            restedDays: d - f.restDay,
+            mic: f.def.mic,
+            sec: f.def.trialsPerSet * f.def.estTrialSec,
+          })),
         waitingFamilies: fams.filter((f) => isP(f) && f.card?.status === "deferred").length,
         activePerceptual: activeP(),
         today,
@@ -603,27 +661,37 @@ export function simulate(srsIn: Srs, o: SimOptions): SimResult {
         const f = famById.get(back) as FamS;
         f.resting = false;
         f.returned = true;
+        f.recentCredits = [];
         f.card = { ...(f.card as Card), status: "active", dueAt: now.toISOString() };
         for (const c of comps.values()) c.members = c.members.filter((m) => m !== f);
         returnCount++;
       }
 
-      // Deck cards not yet created are newer than any deferred fact card: they wait while one does.
-      const factsWaiting = [...facts.values()].some((x) => x.card.status === "deferred");
-      if (!factsWaiting && intakeForecast(items, today, intakeCfg, 0, "facts").state !== "closed") {
-        const perDeck = new Map<string, number>();
-        for (let i = 0; i < deckQueue.length && newToday.facts < cfg.newPerDay.facts; ) {
-          const q = deckQueue[i] as (typeof deckQueue)[number];
-          const used = perDeck.get(q.deck) ?? 0;
-          if (used >= q.perDay) {
-            i++;
-            continue;
-          }
-          perDeck.set(q.deck, used + 1);
-          deckQueue.splice(i, 1);
-          facts.set(q.id, { card: srs.createCard("fact", q.id, now), deferredSeq: 0, deferUntil: -1 });
-          newToday.facts++;
-        }
+      // Match openDeckCards() even after a later lesson opens more cards
+      // in a deck the learner already knows.
+      deckQueue.sort(
+        (a, b) =>
+          (catalog.deckCards.get(a.cardId)?.index ?? 0) - (catalog.deckCards.get(b.cardId)?.index ?? 0),
+      );
+      const batch = planDeckIntake({
+        open: deckQueue,
+        today,
+        cfg: intakeCfg,
+        items: allItems(now, today),
+        newFacts: newToday.facts,
+        heldSince: deckHeldSince,
+        deferredFacts: [...facts.values()].some((x) => x.card.status === "deferred"),
+        deferredFamilies: fams.some((f) => f.card?.status === "deferred"),
+      });
+      deckHeldSince = batch.heldSince;
+      for (const card of batch.cards) {
+        deckQueue.splice(deckQueue.indexOf(card), 1);
+        facts.set(card.cardId, {
+          card: srs.createCard("fact", card.cardId, now),
+          deferredSeq: 0,
+          deferUntil: -1,
+        });
+        newToday.facts++;
       }
     }
 
@@ -631,24 +699,31 @@ export function simulate(srsIn: Srs, o: SimOptions): SimResult {
     const items = allItems(now, today);
     const due = items.filter((it) => it.dueDay <= today);
     const dueSec = due.filter((it) => !it.fresh).reduce((a, it) => a + it.sec, 0);
-    const mastered = fams
-      .filter((f) => isP(f) && !f.def.mic && f.card && f.card.reps > 0 && f.level >= f.def.masteryLevel)
-      .sort((a, b) => b.level - a.level || (a.def.id < b.def.id ? -1 : 1))[0];
-    const anchorFallback = mastered
-      ? {
-          ...reviewItem(srs, mastered.card as Card, famMeta(mastered, today), now),
-          sec: GOVERNOR.anchorTrials * mastered.def.estTrialSec,
-        }
-      : null;
-    const plan = planWarmup(due, { today, gapDays: gap, anchorFallback, budgetSec }, dayCfg);
-    const reviewDay = planReviewDay(
-      due,
-      { today, gapDays: gap, anchorFallback },
-      { ...cfg, budgetSec: lessonBudget },
-    );
+    // The live opener takes the mastered family with the highest recall. Sung
+    // families are eligible outside Quiet mode and consume one mic slot.
+    let anchorFallback: ReviewItem | null = null;
+    for (const f of fams) {
+      if (!isP(f) || (cfg.quiet && f.def.mic) || !f.card || !f.card.reps || f.level < f.def.masteryLevel)
+        continue;
+      if (f.card.status !== "active" && f.card.status !== "graduated") continue;
+      const recall = srs.retrievability(f.card, now);
+      if (
+        !anchorFallback ||
+        recall > anchorFallback.recall ||
+        (recall === anchorFallback.recall && f.def.id < anchorFallback.cardId)
+      ) {
+        anchorFallback = {
+          ...reviewItem(srs, f.card, famMeta(f, today), now),
+          sec: GOVERNOR.anchorTrials * f.def.estTrialSec,
+        };
+      }
+    }
+    const ctx = { today, gapDays: gap, anchorFallback, continuingBacklog: continuing };
+    const plan = planWarmup(due, { ...ctx, budgetSec }, dayCfg);
+    const reviewDay = planReviewDay(due, ctx, { ...cfg, budgetSec: lessonBudget });
     const reviewDayOpen = planReviewDay(
       due,
-      { today, gapDays: gap, anchorFallback },
+      ctx,
       { ...cfg, budgetSec: lessonBudget },
       { warmupCounts: false },
     );
@@ -680,7 +755,11 @@ export function simulate(srsIn: Srs, o: SimOptions): SimResult {
       return res;
     };
     const heldBack = (it: ReviewItem) =>
-      backlogMode && againsToday >= 3 && !it.fresh && !it.firstSet && it.recall < 0.6;
+      (backlogMode || gap >= RETURN.warmupGap) &&
+      againsToday >= RETURN.maxRelearnPerDay &&
+      !it.fresh &&
+      !it.firstSet &&
+      it.recall < RETURN.holdBelowR;
 
     for (const p of plan.items) {
       const key = `${p.kind}:${p.item.cardId}:${d}`;
@@ -701,22 +780,29 @@ export function simulate(srsIn: Srs, o: SimOptions): SimResult {
           const isNew = x.card.reps === 0;
           const r = rng(`fact:${id}:${x.card.reps}`);
           const correct = r() < (isNew ? L.factNewP : clamp(recall + L.factBias - layoff, 0.2, 0.99));
-          const u = r();
-          const rt = u < L.factFastProb ? 2000 : u > 0.92 ? 9000 : 4000;
-          const rating = factGrade(correct, rt, 2500, r() < L.factHintProb);
+          const rating = answerFact(id, correct, r);
           if (!isNew) {
             recallFact.push(recall);
             late.push(today - srs.dayOf(x.card.dueAt));
           }
+          spend(GOVERNOR.factCardSec, `${key}:${id}`);
           const before = x.card;
-          const res = srs.rate(x.card, rating, now, { pickDay: makeDayPicker(loadByDay, today, likely) });
+          const answeredAt = new Date(now.getTime() + warmupSec * 1000);
+          const res = srs.rate(x.card, rating, answeredAt, {
+            pickDay: makeDayPicker(loadByDay, today, likely),
+          });
           ratings[rating]++;
           if (rating === 1 && before.state === 2) againsToday++;
           addLoad(srs.dayOf(res.card.dueAt), GOVERNOR.factCardSec);
           x.card = res.card;
           x.deferUntil = -1;
-          spend(GOVERNOR.factCardSec, `${key}:${id}`);
-          if (!correct) quickRecall.push(x);
+          if (
+            rating === 1 &&
+            entry?.kind === "lesson" &&
+            x.card.scheduledDays > 0 &&
+            x.card.scheduledDays < 1
+          )
+            quickRecall.push(x);
         }
         continue;
       }
@@ -730,15 +816,7 @@ export function simulate(srsIn: Srs, o: SimOptions): SimResult {
         const c = comps.get(it.cardId) as CompS;
         if (!c.card) continue;
         recallSet.push(it.recall);
-        const setPlan = planCompositeSet(
-          c.members.map((m) => ({
-            family: m.def.id,
-            recentCredits: m.recentCredits,
-            mic: m.def.mic,
-            recalled: m.recalled,
-          })),
-          { quiet: cfg.quiet, setKey: `${c.id}:${c.card.reps}` },
-        );
+        const setPlan = compositePlan(c);
         let sum = 0;
         let n = 0;
         for (const m of setPlan.members) {
@@ -803,12 +881,19 @@ export function simulate(srsIn: Srs, o: SimOptions): SimResult {
       climb(f, outcome.meanCredit, today);
       maybeGraduate(f, now, today, d);
     }
-    // A missed fact's 5-minute step lands in the quick-recall strip (outside the warm-up), at most 3 cards.
-    for (const x of quickRecall.slice(0, 3)) {
-      const later = new Date(now.getTime() + 20 * 60_000);
+    // At Make (§9.1), offer only elapsed steps from this lesson. The stable
+    // sort keeps the original response order on a tie, like the revlog.
+    const newMinutes = { 15: 7, 20: 9, 25: 13 }[o.targetMinutes];
+    const later = new Date(now.getTime() + warmupSec * 1000 + newMinutes * 60_000);
+    const retries = quickRecall
+      .sort((a, b) => a.card.dueAt.localeCompare(b.card.dueAt))
+      .slice(0, QUICK_RECALL.maxCards);
+    for (const x of retries) {
+      if (!srs.isDue(x.card, later)) continue;
       const r = rng(`qr:${x.card.id}:${x.card.reps}`);
-      const rating: Rating = r() < 0.9 ? 3 : 1;
-      x.card = srs.rate(x.card, rating, later).card;
+      const rating = answerFact(x.card.id, r() < 0.9, r);
+      x.card = srs.rate(x.card, rating, later, { pickDay: makeDayPicker(loadByDay, today, likely) }).card;
+      addLoad(srs.dayOf(x.card.dueAt), GOVERNOR.factCardSec);
       ratings[rating]++;
     }
 
@@ -885,12 +970,18 @@ export function simulate(srsIn: Srs, o: SimOptions): SimResult {
               today,
             });
             if (verdict === "review") {
+              // The session already counted today's warm-up overflow. A
+              // credited lesson review settles this offer. If the card is
+              // due again tomorrow, that is a different wait.
+              firstOffer.delete(f.card.id);
               f.card = review(
                 f.card,
                 outcome,
                 f.def.trialsPerSet * f.def.estTrialSec,
                 intervalCap(f.card, isP(f), cfg),
               ).card;
+              f.blockedRemaining = Math.max(0, f.blockedRemaining - 1);
+              f.deferUntil = -1;
             }
             maybeGraduate(f, now, today, d);
           }
@@ -976,7 +1067,9 @@ export function simulate(srsIn: Srs, o: SimOptions): SimResult {
             cardId: f.def.id,
             kind: !isP(f) ? "concept" : f.def.mic ? "production" : "perceptual",
             seq: f.deferredSeq,
-            waitedDays: ageDays(base + f.unlockDay, today),
+            // The server checks elapsed learner days. The wait metric alone
+            // excludes the learner's breaks.
+            waitedDays: today - base - f.unlockDay,
           }),
         ),
       ...[...facts.entries()]
@@ -1003,7 +1096,9 @@ export function simulate(srsIn: Srs, o: SimOptions): SimResult {
   }
   function release(f: FamS, today: number, now: Date) {
     if (!f.card) return;
-    f.card = { ...f.card, status: "active", dueAt: now.toISOString() };
+    // Deferred concepts have no seeding grade. Their wait started at the
+    // lesson, so preserve it for the planner when their card is released.
+    f.card = { ...f.card, status: "active", dueAt: isP(f) ? now.toISOString() : f.card.dueAt };
     f.activatedDay = today - base;
     f.blockedRemaining = isP(f) ? BLOCKED_INTRO_SETS : 0;
   }
@@ -1138,9 +1233,9 @@ export function simulate(srsIn: Srs, o: SimOptions): SimResult {
       }
       facts.set(id, { card, deferredSeq: active ? 0 : ++seq, deferUntil: -1 });
     });
-    for (const [deck, lesson, n, perDay] of catalog.deckBatches) {
+    for (const [deck, lesson, ids, perDay] of catalog.deckBatches) {
       if (lesson !== lessonId) continue;
-      for (let i = 0; i < n; i++) deckQueue.push({ id: `fact.${deck.slice(5)}.${factSeq++}`, deck, perDay });
+      for (const id of ids) deckQueue.push({ cardId: id, deckId: deck, newPerDay: perDay });
     }
   }
 

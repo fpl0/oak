@@ -1,6 +1,6 @@
 // U06.L09 Chord Dictation Workshop. A chord loop is taken down in stages: first the bass (its degrees),
 // then each chord's quality (major or minor), and the numerals follow from both: a bass on 6 under a minor
-// chord is vi. Bass + quality = numeral. What the learner has: major against minor by ear (U05.L02), Roman
+// chord is vi here because these loops are in root position. What the learner has: major against minor by ear (U05.L02), Roman
 // numerals (U06.L02), the bass heard first and written by ear (U06.L05), the loops songs share (U06.L06–L07),
 // two chords a bar (U06.L08). Not yet: sevenths (U06.L10), inverted chords in numerals (U06.L11). Spec:
 // content/specs/U06.md. This is the first in-lesson use of transcription ladder level L3 (contracts §2.9:
@@ -53,7 +53,10 @@ const RIGHT = {
 /** S3, by ear: G is V, Em is iii. I V vi iii: C G Am Em. */
 const HEARD = "<0 4 5 2>";
 const HEARD_SOURCE = loop(HEARD);
-const HEARD_STARTER = code(bass("<⟪0 0 0 0⟫>"), triads("<⟪0 0 0 0⟫>"));
+const HEARD_STARTER = code(
+  bass("<⟪0 0 0 0⟫>"),
+  'chords: ⟪n("[0,2,4]").add(n("<0 0 0 0>")).scale("C3:major")⟫.s("piano")',
+);
 const HEARD_STARTER_PLAIN = code(bass("<0 0 0 0>"), triads("<0 0 0 0>"));
 const BASS_PART: Matcher = {
   m: "melody",
@@ -70,13 +73,13 @@ const CHORDS_PART: Matcher = { m: "pcset", perOnset: true, bass: false, tracks: 
 const MAKE_STARTER = code('chords: n("<[0,2,4] ~ ~ ~>").scale("C3:major").s("piano")');
 
 /** The Band's drums only: none of this lesson's loops is the Band's I V vi IV. */
-const DRUMS = { band: "band.axis-4bar", tracks: ["drums"] } as const;
+const DRUMS = { band: "band.axis-4bar", tracks: ["drums"], feel: "straight" } as const;
 const NONE = { roll: false, staff: false, keyboard: false } as const;
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "U06.L09",
-  version: 4,
+  version: 9,
   title: "Chord Dictation Workshop",
   objective:
     "I can take down a chord loop by ear: the bass first, then each chord's quality, then its Roman numeral.",
@@ -100,10 +103,10 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "a-loop-to-take-down",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Four chords play over the drums, one a bar, with nothing to read. Hum the lowest note of each, and listen for which chords sound bright and which dark.",
+          "Hum the lowest note in each bar. Stop and sing all four in order. Replay the loop and decide which chords are major and which are minor.",
         skills: [{ skill: "E09", w: 1 }],
         hints: null,
         tests: [],
@@ -123,15 +126,15 @@ export default defineLesson({
         version: 1,
         role: "check",
         prompt:
-          "Take the loop down in three passes. First the bass: the degree under each chord. Then each chord's colour: major or minor. Then the numerals: the bass gives the degree, the colour gives upper or lower case.",
+          "Take the loop down in three passes. First enter the four bass degrees. Next choose major or minor for each chord. Finally combine them into Roman numerals. Here the bass plays every root.",
         skills: [{ skill: "E09", w: 1 }],
         hints: [
           { text: "Sing the lowest note of each chord, and find home first." },
           {
-            text: "The bass gives the degree, the colour gives the case: a minor chord on 6 is vi. Hear it slower.",
+            text: "Here the bass plays the root. A minor chord with 6 as its root is vi. Try the slower replay.",
             replay: { rate: 0.75 },
           },
-          { text: "The bass starts on 1 and ends on 4. The two bars between carry the darker chords." },
+          { text: "The bass starts on 1 and ends on 4. The two bars between have minor chords." },
           "auto",
         ],
         domain: "harmony",
@@ -184,10 +187,10 @@ export default defineLesson({
       exercise: {
         kind: "dictation",
         id: "by-ear-bass-first",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
-          "A new loop plays, one chord a bar. Write the bass first, one note a bar in degrees, in any octave. Then write the chords above it, as stacks with `.add()` or as chord names. Done when both your bass and your chords match the loop.",
+          "Take down a new loop. Write one bass note per bar in any octave, then the chords above as stacks with `.add()` or as chord names. Compare each line with the recording.",
         skills: [{ skill: "E09", w: 1 }],
         hints: ladder(
           "Start with the bass. Find the bars that sit on home, and the bar where the bass climbs highest.",
@@ -214,7 +217,7 @@ export default defineLesson({
         },
         feedbackText: {
           "harmony.pcset":
-            "Bar {bar}: your chord has {got}; the loop has {exp}. Give the chord the root your bass plays there.",
+            "Bar {bar}: your chord has {got}, which does not match the loop. Give the chord the root your bass plays there.",
         },
         tests: [
           { name: "reference", response: { code: HEARD_SOURCE }, expect: "pass" },
@@ -252,6 +255,7 @@ export default defineLesson({
     {
       id: "S4",
       kind: "ear",
+      earTrials: 4,
       title: "More loops",
       minutes: 1.5,
       graded: true,
@@ -262,11 +266,11 @@ export default defineLesson({
         version: 1,
         role: "check",
         prompt:
-          "A four-chord loop plays, in a new key each time. Enter its four numerals, finding the bass first in your head.",
+          "Listen to a four-chord loop. The key can change. Enter its four numerals, finding the bass first in your head.",
         skills: [{ skill: "E09", w: 1 }],
         hints: ladder(
           "Find home first and start the count there.",
-          "Hum each bass note and find its degree, then hear each chord bright or dark.",
+          "Hum each bass note and find its degree. Listen for the third above the root to tell major from minor.",
           "Upper case for a major chord, lower case for a minor one: a minor chord on 2 is ii.",
         ),
         stimulus: { src: "generator", family: "fam.har.progression", level: 1 },

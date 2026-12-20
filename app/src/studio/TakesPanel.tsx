@@ -33,7 +33,7 @@ export function TakesPanel({
   /** Set a take as the A/B target (`null`: stop). */
   onPlay(v: SketchVersion | null): void;
   /** Save `code` as a new version (not a take) with `note`, and open it in the editor. */
-  onBuild(code: string, note: string): Promise<void>;
+  onBuild(code: string, note: string): Promise<boolean | undefined>;
   headingRef?: Ref<HTMLHeadingElement>;
 }) {
   const patchVersion = useApiMutation("sketches.patchVersion", ["sketches.get"]);
@@ -104,8 +104,8 @@ export function TakesPanel({
     }
     setBuilding(true);
     try {
-      await onBuild(code, builtNote(activePicks));
-      setPicks({});
+      const built = await onBuild(code, builtNote(activePicks));
+      if (built !== false) setPicks({});
     } finally {
       setBuilding(false);
     }

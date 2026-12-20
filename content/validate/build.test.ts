@@ -60,6 +60,22 @@ describe("build", () => {
     expect(graph.nodes.length).toBe(143);
     expect(JSON.parse(readFileSync(join(tmp, "a", "toolbox.json"), "utf8")).length).toBe(241);
     expect(readFileSync(join(tmp, "a", "tutor", "catalog.md"), "utf8")).toContain("## `scale`");
+    const examples = JSON.parse(readFileSync(join(tmp, "a", "examples.json"), "utf8")) as {
+      ref: string;
+      meter: string;
+      bpm: number;
+      key: { tonic: string; mode: string };
+    }[];
+    const byRef = new Map(examples.map((e) => [e.ref, e]));
+    expect(byRef.get("R2.L01/groove-one#stimulus")).toMatchObject({ meter: "7/8", bpm: 240 });
+    expect(byRef.get("R2.L02/groove-three#stimulus")).toMatchObject({ meter: "9/8i", bpm: 240 });
+    expect(byRef.get("R3.L05/a-bar-of-seven#stimulus")).toMatchObject({ meter: "7/8", bpm: 240 });
+    expect(byRef.get("J2.L04/name-the-scales#stimulus")?.key).toEqual({ tonic: "Bb", mode: "major" });
+    expect(byRef.get("J5.L05/three-homes#item:0")?.key).toEqual({ tonic: "B", mode: "major" });
+    expect(byRef.get("J5.L05@hook")?.key).toEqual({ tonic: "B", mode: "major" });
+    expect(byRef.get("U03.L06@d-major")?.key).toEqual({ tonic: "D", mode: "major" });
+    expect(byRef.get("U14.L03@the-minor-climb")?.key).toEqual({ tonic: "D", mode: "minor" });
+    expect(byRef.get("U11.L03@altered-degrees")?.key).toEqual({ tonic: "C", mode: "major" });
   });
   test("ids.ts is valid TypeScript with one union per kind", async () => {
     const src = idsModule({ lesson: ["U01.L01", "U01.L02"], skill: ["R01"] });

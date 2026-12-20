@@ -25,7 +25,7 @@ export { WAVE7_DECKS } from "./decks/wave7.ts";
 
 /**
  * Every fact deck of the course: the core's (content/decks/index.ts `decks`, in the order of their unlock lessons
- * in the default order) and the advanced tracks' ten (contracts 1.8 §7.3, content/decks/wave7.ts), all switched
+ * in the default order) and the advanced tracks’ eleven (contracts 1.8 §7.3, content/decks/wave7.ts), all switched
  * on. The server, the app and the simulation read this list.
  */
 export const decks: readonly FactDeck[] = [...CORE_DECKS, ...WAVE7_DECKS];
@@ -82,7 +82,14 @@ export const EAR_STAGES: Readonly<Record<"A" | "B" | "C" | "D" | "E" | "F" | "G"
   A: ["fam.rhy.pulse", "fam.rhy.echo", "fam.pit.match", "fam.pit.compare", "fam.deg.tonic"],
   B: ["fam.deg.fet-major", "fam.deg.sing", "fam.deg.resolve"],
   C: ["fam.int.in-key", "fam.mel.dictation", "fam.mel.echo"],
-  D: ["fam.chd.quality-triad", "fam.har.bass", "fam.har.schema", "fam.har.cadence", "fam.chd.inversion"],
+  D: [
+    "fam.chd.quality-triad",
+    "fam.har.bass",
+    "fam.har.sing-bass",
+    "fam.har.schema",
+    "fam.har.cadence",
+    "fam.chd.inversion",
+  ],
   E: ["fam.deg.fet-minor", "fam.chd.quality-7th", "fam.frm.blues", "fam.key.mode"],
   F: ["fam.deg.fet-chromatic", "fam.har.chromatic", "fam.har.modulation"],
   G: [

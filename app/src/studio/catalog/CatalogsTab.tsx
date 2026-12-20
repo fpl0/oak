@@ -22,9 +22,9 @@ export function CatalogsTab({ initialMode = null }: { initialMode?: CatalogMode 
   const q = useCatalogs();
   return (
     <div className="flex flex-col gap-4" data-testid="catalogs-tab">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <p className="max-w-[70ch] text-text-2">{CATALOG_WORDS.intro}</p>
-        {mode === null ? (
+      {mode === null ? (
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <p className="max-w-[70ch] text-text-2">{CATALOG_WORDS.intro}</p>
           <div className="flex flex-wrap gap-2">
             <Button variant="secondary" onClick={() => setMode("reference")} data-testid="catalog-new">
               {CATALOG_WORDS.start}
@@ -33,9 +33,10 @@ export function CatalogsTab({ initialMode = null }: { initialMode?: CatalogMode 
               {CATALOG_WORDS.outsideStart}
             </Button>
           </div>
-        ) : null}
-      </div>
-      {mode !== null ? <CatalogFlow key={mode} mode={mode} onClose={() => setMode(null)} /> : null}
+        </div>
+      ) : (
+        <CatalogFlow key={mode} mode={mode} onClose={() => setMode(null)} />
+      )}
       {q.isPending ? (
         <LoadingState />
       ) : q.isError ? (

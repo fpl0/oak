@@ -166,7 +166,7 @@ async function handle(
     case "ping":
       return ok({});
     case "tools/list":
-      if (!turn) return rpcError(id, RPC.noTurn, "unknown or expired turn token");
+      if (!turn || turn.closed) return rpcError(id, RPC.noTurn, "unknown or expired turn token");
       return ok({
         tools: turn.tools.map((t) => ({
           name: t.name,
@@ -175,7 +175,7 @@ async function handle(
         })),
       });
     case "tools/call": {
-      if (!turn) return rpcError(id, RPC.noTurn, "unknown or expired turn token");
+      if (!turn || turn.closed) return rpcError(id, RPC.noTurn, "unknown or expired turn token");
       const params = CallParams.safeParse(msg.params);
       if (!params.success) return rpcError(id, RPC.params, "invalid params");
       const { name } = params.data;
@@ -183,6 +183,7 @@ async function handle(
       if (turn.calls >= turn.maxCalls) {
         return ok(toolText({ content: JSON.stringify({ error: "TOOL_LIMIT" }), isError: true }));
       }
+      if (turn.closed) return rpcError(id, RPC.noTurn, "unknown or expired turn token");
       const call = { id: `mcp_${turn.id}_${++turn.calls}`, name, input: params.data.arguments ?? {} };
       let out: ToolResult;
       try {

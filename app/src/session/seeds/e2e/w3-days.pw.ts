@@ -1,5 +1,5 @@
 // A learner's day through U03–U04 against the real server, each test from a dev seed (wave3.md §5.5): the U03.CP
-// and U04.CP checkpoint days; the edge of what is written (U04.CP passed, U05 not written yet) on Today, the Oak
+// and U04.CP checkpoint days; the next available lesson after U04.CP on Today, the Oak
 // and Progress; Today's done state straight after onboarding; the one-tap loosen calling the real ladder
 // endpoint; and a session that crosses the 04:00 rollover, with its unlock ceremony and Coda.
 import { type Browser, expect, type Page, test } from "@playwright/test";
@@ -15,8 +15,8 @@ import {
   SHOTS,
   seed,
   settle,
-  today,
 } from "./support.ts";
+import { sessionPage, openToday as today } from "./w5-helpers.ts";
 
 test.beforeEach(async ({ page }) => {
   await blockHmr(page);
@@ -85,95 +85,76 @@ test("checkpoint days: U03.CP and U04.CP are the day's New block, and the checkp
   }
 });
 
-test("the edge of what's written: Today, the Oak and Progress say so; review, Studio and practice stay open", async ({
+test("after U04.CP: Today, the Oak and Progress agree on Triads, while Studio and practice stay open", async ({
   page,
   request,
 }) => {
-  // Wave 3 ended at U04.CP with U05 unwritten; Wave 4 authors U05 lesson by lesson (U05.L01 first), so the seed
-  // completes what is written and the edge is the first U05 lesson nobody has written yet.
-  const s = await seed(request, "after U04.CP");
-  expect(s.next ?? "").toMatch(/^U05\.L0\d$/);
-  const plan = await api<{ kind: string }>(request, "GET", "/api/session/today");
-  test.skip(
-    plan.kind !== "review",
-    `${s.next} is written: the edge moved on (w4-days.pw.ts covers it past X1)`,
-  );
-  const next = s.next as string;
-  /** The leaf the next lesson introduces (contracts §4). */
-  const leaf =
-    {
-      "U05.L01": "C01",
-      "U05.L02": "C02",
-      "U05.L03": "C03",
-      "U05.L04": "N05",
-      "U05.L05": "C04",
-      "U05.L06": "N04",
-      "U05.L07": "C05",
-    }[next] ?? "C05";
+  // U05.L01 precedes the checkpoint. A learner returning afterwards should find L02, not repeat L01.
+  const seeded = await seed(request, "after U04.CP");
+  expect(seeded.done).toContain("U05.L01");
+  expect(seeded.next).toBe("U05.L02");
+  const plan = await api(request, "GET", "/api/session/today");
+  expect(plan).toMatchObject({ kind: "lesson", mapItemId: "U05.L02" });
   await useUiPrefs(page, { theme: "paper" });
   await today(page);
-  const card = page.getByTestId("today-card");
-  await expect(card).toHaveAttribute("data-state", "edge");
-  await expect(card.getByRole("heading", { name: "The edge of what's written" })).toBeVisible();
-  await expect(card).toContainText("still being written");
-  await expect(card).toContainText(next === "U05.L01" ? "through Intervals" : "The rest of Triads");
-  await expect(page.getByTestId("setlist").locator('[data-row="warmup"]')).toBeVisible();
-  // No dead doors: the next unlock names where it comes from, the Studio chip is the server's, once.
-  await expect(page.getByTestId("goal-gradient")).toContainText("still being written");
+  await expect(page.getByTestId("today-card")).toHaveAttribute("data-state", "normal");
+  const setlist = page.getByTestId("setlist");
+  await expect(setlist.locator('[data-row="new"]')).toContainText("the middle note of a chord");
+  await expect(setlist.locator('[data-row="warmup"]')).toBeVisible();
+  await expect(page.getByTestId("goal-gradient")).toBeVisible();
   const other = page.getByRole("navigation", { name: "Other ways today" });
-  await expect(other.getByRole("link", { name: "Studio" })).toHaveCount(1);
+  await expect(other.getByRole("link", { name: "Studio" })).toHaveAttribute("href", "/studio");
   await expect(other.getByRole("link", { name: "Practice" })).toHaveAttribute("href", "/practice");
-  await expect(page.locator("main")).not.toContainText(/behind|failed|lost/i);
-  await matrix(page, "today-edge", today);
+  await expect(page.locator("main")).not.toContainText(/still being written|fell behind|failed|you lost/i);
+  await matrix(page, "today-after-u04", today);
   await useUiPrefs(page, { theme: "paper" });
 
-  // The Oak: what's next is named, and still being written; its lesson is never a link.
+  // Keyboard activation on the map should offer the same open lesson as Today.
+  const href = "/learn/U05.L02?from=map";
   await page.goto("/oak?view=tree");
-  await expect(page.getByTestId("whats-next")).toContainText(next);
-  await expect(page.getByTestId("whats-next")).toContainText("still being written");
-  await page.locator(`[data-node="${leaf}"]`).focus();
+  await expect(page.getByTestId("open-next")).toHaveAttribute("href", href);
+  const leaf = page.locator('[data-node="C02"]');
+  await expect(leaf).toHaveAttribute("data-next", "true");
+  await leaf.focus();
   await page.keyboard.press("Enter");
   const panel = page.getByTestId("oak-panel");
-  await expect(panel).toContainText("still being written");
-  await expect(panel.locator(`a[href="/learn/${next}"]`)).toHaveCount(0);
+  await expect(panel).toContainText("Major & Minor");
+  await expect(panel.getByTestId("practise-this")).toHaveAttribute("href", href);
   await settle(page);
   await expectNoOverflow(page);
-  await shoot(page, SHOTS, "oak-edge-panel", "paper");
+  await shoot(page, SHOTS, "oak-after-u04-panel", "paper");
   await page.goto("/oak?view=course");
-  const u05 = page.getByRole("heading", { name: /U05/ }).locator("..");
-  await expect(u05.getByText("being written").first()).toBeVisible();
-  // Course-view links carry `?from=map` (Wave 5: the lesson's end returns to the map).
-  await expect(page.locator(`a[href^="/learn/${next}?"], a[href="/learn/${next}"]`)).toHaveCount(0);
-  await expect(page.locator('a[href="/learn/U04.L04?from=map"]')).toHaveCount(1);
+  const unit = page.locator("#unit-U05");
+  await expect(unit.getByRole("link", { name: "Major & Minor", exact: true })).toHaveAttribute("href", href);
+  await expect(unit.locator('a[href^="/learn/U05.L01"]')).toHaveCount(1);
+  await expect(unit.locator('a[href^="/learn/U05.L03"]')).toHaveCount(0);
 
-  // Progress: the same plain fact, with Practice and Studio.
   const progress = async (p: Page) => {
     await p.goto("/progress");
-    await expect(p.getByTestId("progress-edge")).toBeVisible();
+    await expect(p.getByTestId("progress-course")).toContainText("Triads");
+    await expect(p.getByTestId("progress-edge")).toHaveCount(0);
   };
   await progress(page);
-  await expect(page.getByTestId("progress-edge")).toContainText(
-    "You have reached the edge of what's written.",
-  );
-  await matrix(page, "progress-edge", progress);
-  await useUiPrefs(page, { theme: "paper" });
+  await matrix(page, "progress-after-u04", progress);
 
-  // The review session runs, ends, and Today is done with the edge named for next time.
+  // The learner opens the lesson and leaves early. The Coda and Studio must still be reachable.
   await useUiPrefs(page, { theme: "paper" });
   await today(page);
   await page.getByTestId("start-session").click();
-  await page.waitForURL(/\/session\/?$/);
+  await sessionPage(page);
+  await skipWarmup(page);
+  await expect(page.getByTestId("session-block")).toContainText("Major & Minor");
+  await expect(page.getByTestId("lesson-step")).toBeVisible({ timeout: 30_000 });
   await toCoda(page);
   await page.waitForURL(/\/session\/coda$/);
   await expect(page.getByTestId("done-for-today")).toBeFocused({ timeout: 20_000 });
   await page.keyboard.press("Enter");
   await page.waitForURL((u) => u.pathname === "/");
   await expect(page.getByTestId("today-card")).toHaveAttribute("data-state", "done");
-  await expect(page.getByTestId("today-done")).toContainText("still being written");
+  await expect(page.getByTestId("today-done")).toContainText("Major & Minor");
   await expect(page.getByTestId("see-coda")).toBeVisible();
   await settle(page);
-  await shoot(page, SHOTS, "today-edge-done", "paper");
-  // Studio from Today's done card opens.
+  await shoot(page, SHOTS, "today-after-u04-done", "paper");
   await page.getByRole("link", { name: "Keep playing in Studio" }).click();
   await page.waitForURL(/\/studio/);
 });

@@ -129,6 +129,31 @@ describe("the form map", () => {
       gradeFormMap({ sections: [], bars: [] }, { answerKey: { bars: 8, code: "", layers: {} } }),
     ).toThrow();
   });
+  test("altForms accepts alternative defensible label sequences at full credit while rejecting wrong forms", () => {
+    const withAlts = {
+      answerKey: {
+        ...SONG.answerKey,
+        altForms: [
+          ["A", "B", "C", "A"],
+          ["A", "B", "A", "C"],
+        ],
+      },
+    };
+    const bars = [1, 9, 17, 25];
+    expect(gradeFormMap({ sections: ["A", "A", "B", "A"], bars }, withAlts)).toMatchObject({
+      score: 1,
+      passed: true,
+    });
+    expect(gradeFormMap({ sections: ["A", "B", "C", "A"], bars }, withAlts)).toMatchObject({
+      score: 1,
+      passed: true,
+    });
+    expect(gradeFormMap({ sections: ["A", "B", "A", "C"], bars }, withAlts)).toMatchObject({
+      score: 1,
+      passed: true,
+    });
+    expect(gradeFormMap({ sections: ["A", "B", "A", "B"], bars }, withAlts).passed).toBe(false);
+  });
 });
 
 // --- Wave 6 Build: the code stages graded on real Strudel output, and CF-T.S4's arrangement -------------------

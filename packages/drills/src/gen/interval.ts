@@ -2,6 +2,7 @@
 // and sing (production). Interval names come from spelled notes (letters give the number, semitones the
 // quality), so every answer key is checked against its own spelling.
 import type { Degree, KeySpec } from "@oak/content-kit";
+import { LOW_INTERVAL_LIMITS } from "@oak/theory";
 import { buildPiece } from "../build.ts";
 import {
   degreeOfMidi,
@@ -17,7 +18,7 @@ import {
   stepToMidi,
   tonicMidi,
 } from "../kernel.ts";
-import { atom, chordOf, line, seq } from "../pat.ts";
+import { atom, chordOf, line, rest, seq } from "../pat.ts";
 import {
   cueOf,
   type GenCtx,
@@ -143,6 +144,20 @@ function pairOctave(ctx: GenCtx, key: KeySpec, low: number, high: number, lo: nu
 
 // --- int.isolated -------------------------------------------------------------------------------
 
+const ENHARMONIC_PC: Readonly<Record<string, string>> = {
+  "C#": "Db",
+  Db: "C#",
+  "D#": "Eb",
+  Eb: "D#",
+  "F#": "Gb",
+  Gb: "F#",
+  "G#": "Ab",
+  Ab: "G#",
+  "A#": "Bb",
+  Bb: "A#",
+};
+const PRACTICAL_ACCIDENTAL_ROOTS = ["C#", "Db", "D#", "Eb", "F#", "Gb", "G#", "Ab", "A#", "Bb"] as const;
+
 export const isolated: Generator = {
   name: "interval-isolated",
   generate(ctx) {
@@ -152,9 +167,19 @@ export const isolated: Generator = {
     const dir = str(ctx.level, "direction", "up");
     const down = dir === "down" || (dir === "any" && ctx.rng.next() < 0.5);
     const harmonic = dir === "harmonic";
-    const rootMidi = down ? ctx.rng.int(lo + semis, hi) : ctx.rng.int(lo, hi - semis);
-    const root = spellMidi(rootMidi, null);
-    const other = spellInterval(root, name === "TT" ? ctx.rng.pick(["A4", "d5"]) : name, down);
+    const floor = harmonic ? Math.min(hi - semis, Math.max(lo, LOW_INTERVAL_LIMITS[semis] ?? lo)) : lo;
+    const rootMidi = down ? ctx.rng.int(floor + semis, hi) : ctx.rng.int(floor, hi - semis);
+    const iv = name === "TT" ? ctx.rng.pick(["A4", "d5"]) : name;
+    let root = spellMidi(rootMidi, null);
+    let other = spellInterval(root, iv, down);
+    if (/[#b]{2}/.test(other.pc) && ENHARMONIC_PC[root.pc]) {
+      const altRoot = spellAs(rootMidi, ENHARMONIC_PC[root.pc] as string);
+      const altOther = spellInterval(altRoot, iv, down);
+      if (!/[#b]{2}/.test(altOther.pc)) {
+        root = altRoot;
+        other = altOther;
+      }
+    }
     const sound = pickSound(ctx);
     const pat = harmonic ? chordOf([root.code, other.code]) : line([root.code, other.code]);
     const piece = buildPiece({
@@ -216,27 +241,32 @@ export const spellIv: Generator = {
     const cue = cueOf(ctx, { replays: -1 });
     const cat = ctx.category;
     const accidentalRoots = cat === "accidental-roots";
-    const letter = ctx.rng.pick(LETTERS as unknown as string[]);
-    const alt = accidentalRoots ? ctx.rng.pick([-1, 1]) : 0;
-    const rootPc = pcName(letter, alt);
-    const iv = ctx.rng.pick(spellPool(cat));
-    const down = cat === "below" || (cat === "tritone" && ctx.rng.next() < 0.5);
-    const root = spellAs(tonicMidi(rootPc, 4), rootPc);
-    const answer = spellInterval(root, iv, down);
-    const words = INTERVAL_WORDS[iv] ?? iv;
-    return silentTrial(
-      { text: [answer.pc] },
-      cue,
-      {
-        ui: "text",
-        textKind: "note",
-        root: root.pc,
-        interval: iv,
-        direction: down ? "below" : "above",
-        prompt: `Which note is ${/^[aeiou]/.test(words) ? "an" : "a"} ${words} ${down ? "below" : "above"} ${display(root.pc)}? Write the letter, then # or b if it has a sharp or a flat.`,
-      },
-      `note("${root.code} ${answer.code}")`,
-    );
+    const pool = spellPool(cat);
+    for (let attempt = 0; attempt < 64; attempt++) {
+      const rootPc = accidentalRoots
+        ? ctx.rng.pick(PRACTICAL_ACCIDENTAL_ROOTS)
+        : pcName(ctx.rng.pick(LETTERS as unknown as string[]), 0);
+      const iv = ctx.rng.pick(pool);
+      const down = cat === "below" || (cat === "tritone" && ctx.rng.next() < 0.5);
+      const root = spellAs(tonicMidi(rootPc, 4), rootPc);
+      const answer = spellInterval(root, iv, down);
+      if (accidentalRoots && /[#b]{2}/.test(answer.pc) && attempt < 63) continue;
+      const words = INTERVAL_WORDS[iv] ?? iv;
+      return silentTrial(
+        { text: [answer.pc] },
+        cue,
+        {
+          ui: "text",
+          textKind: "note",
+          root: root.pc,
+          interval: iv,
+          direction: down ? "below" : "above",
+          prompt: `Which note is ${/^[aeiou]/.test(words) ? "an" : "a"} ${words} ${down ? "below" : "above"} ${display(root.pc)}? Write the letter, then # or b if it has a sharp or a flat.`,
+        },
+        `note("${root.code} ${answer.code}")`,
+      );
+    }
+    throw new Error("unreachable");
   },
 };
 const display = (pc: string): string =>
@@ -254,15 +284,23 @@ export const singIv: Generator = {
     const down = ctx.category.endsWith("-down");
     const semis = intervalSemis(name);
     const { comfLow, comfHigh } = ctx.profile;
-    const lo = down ? comfLow + 1 + semis : comfLow + 1;
-    const hi = down ? comfHigh - 1 : comfHigh - 1 - semis;
-    const root = ctx.rng.int(Math.min(lo, hi), Math.max(lo, hi));
+    // Keep a semitone of headroom where possible. If the leap itself exceeds
+    // the singer's range, let only the played note fall outside it.
+    const margin = comfHigh - comfLow >= semis + 2 ? 1 : 0;
+    const lo = comfLow + margin + (down ? semis : 0);
+    const hi = comfHigh - margin - (down ? 0 : semis);
+    const root = lo <= hi ? ctx.rng.int(lo, hi) : down ? lo : hi;
     const target = down ? root - semis : root + semis;
     const piece = buildPiece({
       bpm: 100,
       bars: 1,
       tracks: [
-        { label: "mel", src: "note", pat: seq([atom(spellMidi(root, null).code)]), s: pickSound(ctx) },
+        {
+          label: "mel",
+          src: "note",
+          pat: seq([atom(spellMidi(root, null).code), rest], [3, 1]),
+          s: pickSound(ctx),
+        },
       ],
     });
     return trialOf(piece, { midi: [target] }, cueOf(ctx), {
@@ -270,7 +308,7 @@ export const singIv: Generator = {
       singMode: "pitch",
       interval: name,
       direction: down ? "down" : "up",
-      // Root and target are both inside the comfort range already; no shift.
+      // The response starts after the fourth, silent beat.
       singTargets: [{ midi: target, on: 0, off: 2 }],
       responseAt: 1 / piece.cps,
       prompt: `Sing ${/^[aeiou]/.test(INTERVAL_WORDS[name] ?? name) ? "an" : "a"} ${INTERVAL_WORDS[name] ?? name} ${down ? "below" : "above"} the note.`,

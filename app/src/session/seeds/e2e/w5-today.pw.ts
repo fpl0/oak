@@ -1,7 +1,7 @@
 // Wave 5 Today on the real planner, each day from a dev seed (wave5.md §6): the optional side lesson offered in one
 // calm line beside the core session (never in its place, never a debt; keyboard and Quiet mode), "one more, if you
-// like" once the session is over (Today and the Coda), U11.CP offered while U12.L01 is unwritten, the end of the
-// written course moved to after X2, and five days of U08–U11 read as the learner would, with what each lesson is for
+// like" once the session is over (Today and the Coda), U11.CP, the return to seventh chords after X2,
+// and five days of U08–U11 read as the learner would, with what each lesson is for
 // and the next unlock on the first screen. Nothing is filled or patched: every Wave 5 field (`SessionPlan.sideLesson`,
 // `GET /side-lessons`) is the server's own, and every seed point must exist.
 import { type APIRequestContext, expect, type Page, test } from "@playwright/test";
@@ -187,44 +187,39 @@ test("U11.CP is offered while U12.L01, before it in the default order, is not wr
   await expect(page.getByTestId("whats-next")).not.toContainText("still being written");
 });
 
-test("past X2: the edge of what's written — a review day with Studio and the gym, never a dead end", async ({
-  page,
-  request,
-}) => {
+test("past X2: seventh chords continue alongside Studio, practice and the gym", async ({ page, request }) => {
   test.setTimeout(180_000);
   const errors = watch(page);
   await seed(request, "X2 released");
-  const plan = await api<{ kind: string; mapItemId: string | null }>(request, "GET", "/api/session/today");
-  // Wave 6 writes U12–U17: the day after X2 is a lesson again, and the core has no unwritten edge left. Today after
-  // the core (never an edge, never empty) is w6-today.pw.ts "the day after the ending".
-  test.skip(
-    plan.kind !== "review",
-    "U12 is written now: no edge of the written course before the end of the core",
-  );
-  expect(plan.kind).toBe("review");
+  const plan = await api(request, "GET", "/api/session/today");
+  expect(plan).toMatchObject({ kind: "lesson", mapItemId: "U12.L02" });
   await useUiPrefs(page, { theme: "paper" });
   const open = async (p: Page) => {
     await openToday(p);
-    await expect(p.getByTestId("today-card")).toHaveAttribute("data-state", "edge");
+    await expect(p.getByTestId("today-card")).toHaveAttribute("data-state", "normal");
+    await expect(p.getByTestId("setlist").locator('[data-row="new"]')).toContainText("a half-step change");
   };
   await open(page);
-  const card = page.getByTestId("today-card");
-  await expect(card.getByRole("heading", { name: "The edge of what's written" })).toBeVisible();
-  await expect(card).toContainText("Seventh Chords");
-  await expect(card).toContainText("Studio and the Transcription Gym are yours");
   await expect(page.getByTestId("start-session")).toBeVisible();
-  await expect(page.getByTestId("other-ways").getByTestId("extra-gym")).toBeVisible();
-  await expect(page.locator("main")).not.toContainText(/behind|failed|lost|error/i);
-  await expect(page.getByTestId("album-strip")).toContainText("X2");
-  await matrix(page, "w5-today-edge-x2", open);
+  const other = page.getByTestId("other-ways");
+  await expect(other.getByTestId("extra-gym")).toBeVisible();
+  await expect(other.getByRole("link", { name: "Studio" })).toHaveAttribute("href", "/studio");
+  await expect(other.getByRole("link", { name: "Practice" })).toHaveAttribute("href", "/practice");
+  await expect(page.locator("main")).not.toContainText(/still being written|failed|fell behind|you lost/i);
+  const release = page.getByTestId("album-strip").locator('[data-slot="X2"]').locator("..");
+  await expect(release.getByRole("link")).toHaveAttribute("href", /\/album\/trk_/);
+  await matrix(page, "w5-today-after-x2", open);
   await useUiPrefs(page, { theme: "paper" });
   await page.goto("/progress");
-  await expect(page.getByTestId("progress-edge")).toContainText("Seventh Chords");
+  await expect(page.getByTestId("progress-course")).toContainText("Seventh Chords");
+  await expect(page.getByTestId("progress-edge")).toHaveCount(0);
   await openToday(page);
   await startByEnter(page);
   await skipWarmup(page);
+  await expect(page.getByTestId("session-block")).toContainText("Dominant vs Major 7");
+  await toCoda(page);
   await page.waitForURL(/\/session\/coda$/, { timeout: 30_000 });
-  await expect(page.getByTestId("coda-tomorrow")).toContainText("review day");
+  await expect(page.getByTestId("coda-tomorrow")).toContainText("Dominant vs Major 7");
   expect(errors).toEqual([]);
 });
 

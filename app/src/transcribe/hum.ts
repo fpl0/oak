@@ -5,7 +5,13 @@
 // the mic path and offers typing instead (wave4.md §10 item 9). The mic is analysed live; nothing is recorded.
 import type { KeySpec, LearnerProfile, MeterId } from "@oak/content-kit";
 import type { HumDraft, HumToDraftResult, PitchFrame, SungNote } from "@oak/pitch";
-import { humToDraft } from "@oak/pitch";
+import {
+  draftFromHum,
+  HUM_MIN_NOTE_SEC,
+  humToDraft,
+  pitchFramesToNotes,
+  trackerOptionsFor,
+} from "@oak/pitch";
 
 export type HumTarget = "melody" | "bass";
 
@@ -13,10 +19,18 @@ export interface HumPlan {
   key: KeySpec;
   bpm: number;
   meter: MeterId;
-  /** Bars to sing (the item's length, or 4 for own audio). */
+  /** Bars to sing (the item's length, or up to the first four bars of a personal recording). */
   bars: number;
   target: HumTarget;
+  /** Listening pace (e.g. 0.75 while slowed down); count-in and take follow it while the code keeps the original tempo. */
+  rate?: number;
+  /** Listening transposition in semitones; sung pitches are shifted back into the written key. */
+  semitones?: number;
+  /** A slowed recording uses the same pace for the count-in and take, but keeps the original tempo in code. */
+  recording?: { rate: number; keyOpen: boolean };
 }
+
+export const takeBpm = (plan: HumPlan) => plan.bpm * (plan.rate ?? plan.recording?.rate ?? 1);
 
 /** Where a hummed line lands: its label and octave as the grader reads it (`@melody`, `@bass`). */
 export const HUM_TRACK: Record<HumTarget, { label: string; octave: number; sound: string }> = {
@@ -36,18 +50,32 @@ export function draftOfTake(
   downbeat: number,
 ): { draft: HumDraft; notes: SungNote[]; degrees: HumToDraftResult["degrees"] } {
   const t = HUM_TRACK[plan.target];
-  const r = humToDraft(frames, {
+  const semitones = plan.semitones ?? 0;
+  const opts = {
     key: plan.key,
-    bpm: plan.bpm,
+    bpm: takeBpm(plan),
     meter: plan.meter,
     downbeat,
     maxBars: plan.bars,
     label: t.label,
     tonicOctave: t.octave,
     profile,
-  });
-  const { sung, degrees, ...draft } = r;
-  return { draft, notes: sung, degrees };
+  };
+  if (!semitones) {
+    const r = humToDraft(frames, opts);
+    const { sung, degrees, ...draft } = r;
+    return { draft, notes: sung, degrees };
+  }
+  const sung = pitchFramesToNotes(frames, trackerOptionsFor(profile))
+    .filter((n) => n.end - n.start >= HUM_MIN_NOTE_SEC && Number.isFinite(n.midi))
+    .map((n) => ({ ...n, midi: n.midi - semitones }));
+  const latencyMs = Number.isFinite(profile.singLatencyMs) ? profile.singLatencyMs : 0;
+  const draft = draftFromHum(sung, { ...opts, latencyMs });
+  return {
+    draft,
+    notes: sung,
+    degrees: draft.notes.map((n) => ({ degree: n.degree, octave: n.octave })),
+  };
 }
 
 /** The draft line with the target's sound, ready to go into the editor. */

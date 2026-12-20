@@ -189,7 +189,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "R3.L01",
-  version: 4,
+  version: 6,
   title: "Tresillo & Cinquillo",
   objective: "I can write the tresillo and the cinquillo, by hand and with (k,n), and hear which is which.",
   key: { tonic: "C", mode: "major" },
@@ -214,13 +214,15 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "two-bass-lines",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen to the bass in both loops; nothing else changes. Notice which loop leans forward into the next bar and which stands still, and where the bass's second note falls against the beat.",
+          "Follow the low C and F in each loop. How many times does the bass strike each note? Listen for its second attack against the kick.",
         skills: [{ skill: "R18", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Tap the first bass line from memory. Count eight even slots under it. Where would you put the second attack?",
         items: [
           {
             code: GROOVE,
@@ -229,7 +231,7 @@ export default defineLesson({
           },
           {
             code: GROOVE_STRAIGHT,
-            caption: "The same notes, now on beats 1 and 3.",
+            caption: "Two bass notes a bar, on beats 1 and 3.",
             bars: 4,
           },
         ],
@@ -401,7 +403,6 @@ export default defineLesson({
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         // The override serves both rules (the rhythm heard and the notation), so it stays neutral; the hints carry
         // the listening advice.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
         hints: ladder(
           "Listen to the target against the bass: the cowbell keeps the bass's three hits and adds some of its own. How many in all?",
           "Of the two numbers in the brackets, one counts the hits and one the steps. The steps stay eight eighth notes.",
@@ -510,8 +511,6 @@ export default defineLesson({
             max: 120,
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
         hints: ladder(
           "Start with the bass's rhythm: three notes a bar, on the tresillo's places.",
           "Three notes on eight eighth-note steps: you can write the slots, or ask Strudel to spread them.",

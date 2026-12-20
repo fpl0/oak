@@ -12,9 +12,8 @@
 // How it is graded (AUTHORING §17, §19.6): building the chord is the keyboard (`expect: { pcs, bassPc }`); a
 // named chord in code is its pitch classes and lowest note per onset (`pcset`, `bass: true`), so `F#o` (no 7th)
 // or `F#m7b5` (E, not E♭) fails on a note and `Gbo7` (the same four keys) passes; "V7 or leading-tone chord"
-// by ear is a choice per loop, with the bass as the clue. The Make's one required rule is `contains-rn` with
-// the leading-tone numerals and `mustResolve`: it reads the triad core, so a diminished seventh counts only
-// where the next chord stands a half step above its root, and the key's own B° before C never counts.
+// by ear is a choice per loop, with the bass as the clue. The Make checks the whole diminished seventh
+// and the upward bass movement as the chord lands.
 import { defineLesson, type HintLadder, type IdentifyEx, type KeySpec } from "@oak/content-kit";
 
 const BPM = 84;
@@ -32,15 +31,15 @@ const C_MAJOR: KeySpec = { tonic: "C", mode: "major" };
 
 /** One string drives the chords and the bass (U08.L04): change the chords once and the bass follows. */
 const changes = (form: string) => `const changes = "${form}"\n`;
-const ORGAN = 'chords: chord(changes).voicing().s("organ").gain(.7)';
+const ORGAN = 'chords: chord(changes).anchor("e5").voicing().s("organ").gain(.7)';
 /** The root of every chord, low on the upright: the default voicing does not always put it lowest. */
 const BASS = 'bass: chord(changes).rootNotes(2).s("upright")';
 const loop = (form: string, ...lines: string[]) => code(changes(form), ORGAN, BASS, ...lines);
 
 /**
  * The hook: a gospel walk-up. The bass climbs C C♯ D, then F♯ G G♯ A; over each note between the key's own a
- * diminished seventh squeezes into the chord a half step above it. The voicings: C♯°7 = D♭3 B♭3 E4 G4 B♭4,
- * F♯°7 = F♯3 E♭4 F♯4 A4 C5, G♯°7 = D3 B3 F4 A♭4 B4 (Strudel spells the sharps as flats; display re-spells).
+ * diminished seventh squeezes into the chord a half step above it. Anchored at E5 every voicing sits cleanly
+ * above the upright (C♯°7 = G3 E4 B♭4 D♭5 E5, F♯°7 = G♭3 E♭4 A4 C5 E♭5, G♯°7 = A♭3 F4 A♭4 B4 D5; display re-spells).
  */
 const WALK_UP = "<C C#o7 Dm7 F#o7 G7 G#o7 Am7 G7>";
 const HOOK = loop(WALK_UP);
@@ -48,10 +47,10 @@ const HOOK = loop(WALK_UP);
 const VISITOR = loop("<C A7 Dm7 G7>");
 
 /** S2: A7 from the root, then the same three upper notes with B♭ on top in place of the root. */
-const A7_THEN_DIM = code('chords: note("<[a2,c#3,e3,g3] [c#3,e3,g3,bb3]>").s("organ").gain(.7)');
+const A7_THEN_DIM = code('chords: note("<[a3,c#4,e4,g4] [c#4,e4,g4,bb4]>").s("organ").gain(.7)');
 /** S3: A7, C♯°7 and D minor stacked by hand from the root, so the roll reads them bottom to top. */
 const THREE_STACKS = code(
-  'chords: note("<[a2,c#3,e3,g3] [c#3,e3,g3,bb3] [d3,f3,a3]>").s("organ").gain(.7)',
+  'chords: note("<[a3,c#4,e4,g4] [c#4,e4,g4,bb4] [d4,f4,a4]>").s("organ").gain(.7)',
   'bass: note("<a1 c#2 d2>").s("upright")',
 );
 
@@ -63,7 +62,7 @@ const MODIFY_SOLUTION = HOOK;
 const heard = (form: string) =>
   code(
     changes(form),
-    'chords: chord(changes).voicing().struct("x ~ x ~").s("organ").gain(.7)',
+    'chords: chord(changes).anchor("e5").voicing().struct("x ~ x ~").s("organ").gain(.7)',
     'bass: chord(changes).rootNotes(2).struct("x ~ x ~").s("upright")',
   );
 
@@ -135,7 +134,7 @@ const earPart = (id: string, prompt: string, form: string, right: string): Ident
 
 export default defineLesson({
   id: "U15.L04",
-  version: 4,
+  version: 7,
   title: "Tonicization",
   objective: "I can lead into a chord with its own leading-tone chord, and hear it from the climbing bass.",
   key: C_MAJOR,
@@ -157,13 +156,15 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "the-bass-climbs",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
           "Listen to two ways into D minor: first last lesson's A7, then an organ walk-up. Keep your ear on the bass. Listen for how it reaches each new chord: by a leap, or a half step at a time.",
         skills: [{ skill: "H12", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Sing the three bass roots that open each version. Which line walks into D by a half step instead of leaping?",
         items: [
           {
             code: VISITOR,
@@ -222,7 +223,7 @@ export default defineLesson({
         skills: [{ skill: "H12", w: 1 }],
         feedbackText: {
           "investigate.wrong":
-            "Not quite. Read bars 1 and 2 bottom to top, A C♯ E G and C♯ E G B♭, and tick off the names that appear in both. Then count the half steps from C♯ to D.",
+            "Not quite. Read the note names of bar 1 and bar 2 on the roll and count how many appear in both, then check where C♯ sits relative to D.",
         },
         hints: ladder(
           "First count shared notes, then find a distance. Which note names appear in both bar 1 and bar 2?",
@@ -292,10 +293,10 @@ export default defineLesson({
         // catalog would only list notes; these name what the leading-tone chord of G is made of.
         feedbackText: {
           "kb.extra-note":
-            "{got} doesn't belong. The leading-tone chord of G stands on F♯, and every note is three half steps above the one below.",
+            "{got} doesn't belong. The leading-tone chord of G stands a half step below G, and every note is three half steps above the one below.",
           "kb.missing-note":
-            "{exp} is missing. From F♯, stack three half steps three times: the top note is a black key.",
-          "kb.bass": "The notes are right; put F♯, the root, lowest. It is the note that climbs into G.",
+            "A note is missing. From the root a half step below G, stack three half steps three times.",
+          "kb.bass": "The notes are right; put the root lowest. It is the note that climbs into G.",
         },
         tests: [
           { name: "F♯ A C E♭", response: { answer: { midi: [54, 57, 60, 63] } }, expect: "pass" },
@@ -350,7 +351,7 @@ export default defineLesson({
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         feedbackText: {
           "harmony.pcset":
-            "Bar {bar}: your chord has {got}; the target has {exp}. The leading-tone chord stands a half step below the root of the next bar's chord, and it is a diminished seventh: `o7`.",
+            "Bar {bar}: your chord has {got}, which does not match the target's chord. The leading-tone chord stands a half step below the root of the next bar's chord, and it is a diminished seventh: `o7`.",
           // A diminished seventh has the same four notes on four roots (`Ao7` holds F♯°7's notes): the catalog's
           // "bass is E♭" would name the voicing's lowest note, not the root the upright plays.
           "harmony.bass":
@@ -459,10 +460,10 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "your-own-walk-up",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "In your song's bridge, bars 2, 4 and 6 of `changes` repeat the chord before them. Replace at least one with the leading-tone chord of the next bar's chord. Any other repeat can take one too, or a V7 into the next bar. Done when a diminished seventh moves straight into the chord a half step above its root.",
+          "Choose a landing on Dm7, G7 or Am7 in the bridge. Write a fully diminished seventh just before it in `changes`. Hold it for at least one beat and listen for the bass to climb a half step from root to root.",
         skills: [{ skill: "H12", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [4, 8],
@@ -471,18 +472,17 @@ export default defineLesson({
           {
             id: "leading-tone-chord-lands",
             label:
-              "A leading-tone chord (a diminished seventh) at least a beat long, moving straight into the chord whose root is a half step above its own",
+              "A full diminished seventh for at least one beat and a half step up in the bass into its target",
             required: true,
             skills: ["H12"],
-            rule: "contains-rn",
-            rn: ["vii°/ii", "vii°/iii", "vii°/IV", "vii°/V", "vii°/vi"],
-            min: 1,
-            mustResolve: true,
+            rule: "custom",
+            fn: "approach-phrase",
+            params: { goal: "walk-up" },
           },
           {
             id: "a-v7-push-too",
             label:
-              "A V7 of ii, V or vi (A7, D7 or E7) as well, at least a beat long, moving straight into its target",
+              "A major triad or dominant seventh on A, D or E for at least a beat, moving into its target",
             required: false,
             skills: ["H12"],
             rule: "contains-rn",
@@ -513,8 +513,6 @@ export default defineLesson({
             minRatio: 0.75,
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
         hints: ladder(
           "Each repeated chord is a wait, with room for a chord that leans into the next bar. Which bars of `changes` repeat the chord before them?",
           "Bars 2, 4 and 6 repeat the chord before them. The chord after bar 2 is Dm7, whose root is D.",
@@ -531,6 +529,24 @@ export default defineLesson({
             name: "minimal: one leading-tone chord, into Dm7",
             response: { code: MAKE_MINIMAL },
             expect: "pass",
+          },
+          {
+            name: "a diminished triad lacks the seventh",
+            response: { code: MAKE_MINIMAL.replace("C#o7", "C#o") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "half-diminished with B natural instead of B flat",
+            response: { code: MAKE_MINIMAL.replace("C#o7", "C#m7b5") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the chords land while a pedal replaces the bass climb",
+            response: { code: MAKE_MINIMAL.replace("chord(changes).rootNotes(2)", 'note("e2")') },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
           },
           {
             name: "the push in the last two beats of a bar, as the tip shows",

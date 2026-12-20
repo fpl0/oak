@@ -47,24 +47,28 @@ export function WeeklyRhythm({
   return (
     <ol
       aria-label={`This week: ${streak.thisWeek.qualifyingDays} of ${streak.thisWeek.goal} ${streak.thisWeek.goal === 1 ? "day" : "days"}`}
-      className={clsx("flex items-end", size === "lg" ? "gap-3" : "gap-1.5")}
+      className={clsx("flex items-end", size === "lg" ? "gap-1.5" : "gap-1")}
       data-testid="weekly-rhythm"
     >
       {slots.map((s) => (
         <li
           key={s.day}
-          className="flex flex-col items-center gap-1"
+          className={clsx(
+            "flex flex-col items-center justify-center gap-1.5 rounded-control",
+            size === "lg" ? "h-14 w-9" : "h-12 w-7",
+            s.day === today ? "bg-accent/10 text-accent ring-1 ring-accent/30" : "bg-surface-2/60",
+          )}
           title={s.label}
           data-state={s.state}
           aria-current={s.day === today ? "date" : undefined}
         >
-          <span className="flex h-4 items-end">
+          <span className="flex h-4 items-center">
             <Glyph state={s.state} />
           </span>
           <span
             className={clsx("text-[0.6875rem] leading-none", s.day === today ? "text-text" : "text-text-3")}
           >
-            <span aria-hidden>{s.weekday.slice(0, 1)}</span>
+            <span aria-hidden>{size === "lg" ? s.weekday : s.weekday.slice(0, 1)}</span>
             <span className="sr-only">{s.label}</span>
           </span>
         </li>

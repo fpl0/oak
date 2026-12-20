@@ -14,7 +14,7 @@ import { Button } from "../../ui/kit/index.ts";
 import { appAudio, useAnswerEnv } from "../env.tsx";
 import { guideToneFacts } from "../facts.ts";
 import { buildChord, describeBuilt } from "../harmony.ts";
-import { chromaticMidi, pickKey, typingLetter, undoPick } from "../keys.ts";
+import { CHROMATIC_CODES, chromaticMidi, pickKey, typingLetter, undoPick } from "../keys.ts";
 import { keyName, keySpoken, midiRange } from "../normalize.ts";
 import type { AnswerWidgetProps } from "../types.ts";
 import { AnswerFrame, KeyHint, markOf, revealedOf, SubmitHint } from "../ui.tsx";
@@ -24,6 +24,7 @@ const BLACK = new Set([1, 3, 6, 8, 10]);
 const isBlack = (m: number) => BLACK.has(((m % 12) + 12) % 12);
 const WHITE_W = 34;
 const BLACK_W = 22;
+const PIANO_SHORTCUTS = [...Object.keys(CHROMATIC_CODES), "KeyZ", "KeyX"];
 
 export function KeyboardAnswer(p: AnswerWidgetProps<"keyboard">) {
   const { spec, value, onChange, disabled, feedback } = p;
@@ -32,10 +33,12 @@ export function KeyboardAnswer(p: AnswerWidgetProps<"keyboard">) {
   const [lo, hi] = midiRange(spec.range);
   const root = useRef<HTMLDivElement>(null);
   const firstC = Math.floor(lo / 12) - 1;
-  const [octave, setOctave] = useState(
-    env.keyboard?.octave ?? Math.max(firstC, Math.min(Math.floor(hi / 12) - 2, 4)),
-  );
-  const [focusMidi, setFocusMidi] = useState<number>(value.at(-1) ?? (lo <= 60 && hi >= 60 ? 60 : lo));
+  // The K shortcut already covers the top C of the preceding octave.
+  const lastC = Math.max(firstC, Math.floor((hi - 1) / 12) - 1);
+  const [typingOctave, setOctave] = useState(env.keyboard?.octave ?? Math.min(Math.floor(hi / 12) - 2, 4));
+  const octave = Math.max(firstC, Math.min(lastC, typingOctave));
+  const [focused, setFocusMidi] = useState<number>(value.at(-1) ?? (lo <= 60 && hi >= 60 ? 60 : lo));
+  const focusMidi = Math.max(lo, Math.min(hi, focused));
   const correct = new Set(revealedOf<number[]>(feedback) ?? []);
 
   useEffect(() => {
@@ -45,9 +48,10 @@ export function KeyboardAnswer(p: AnswerWidgetProps<"keyboard">) {
   const keys: number[] = [];
   for (let m = lo; m <= hi; m++) keys.push(m);
   const whites = keys.filter((m) => !isBlack(m));
+  const inset = isBlack(lo) ? BLACK_W / 2 : 0;
   const xOf = (m: number): number => {
     const whiteIndex = whites.filter((w) => w < m).length;
-    return isBlack(m) ? whiteIndex * WHITE_W - BLACK_W / 2 : whiteIndex * WHITE_W;
+    return inset + whiteIndex * WHITE_W - (isBlack(m) ? BLACK_W / 2 : 0);
   };
 
   const chordMode = spec.mode === "chord";
@@ -55,6 +59,9 @@ export function KeyboardAnswer(p: AnswerWidgetProps<"keyboard">) {
   // The order the notes were picked in: a chord is kept low to high, so "undo" needs its own memory of the last
   // pick (Backspace took away the top note, not the one just played: review:journey).
   const picks = useRef<number[]>([]);
+  useEffect(() => {
+    if (value.length === 0) picks.current = [];
+  }, [value.length]);
   const pick = (m: number) => {
     if (disabled || m < lo || m > hi) return;
     const next = pickKey(value, m, spec.mode);
@@ -88,11 +95,13 @@ export function KeyboardAnswer(p: AnswerWidgetProps<"keyboard">) {
   const onKey = (e: React.KeyboardEvent<HTMLElement>): boolean => {
     if (e.metaKey || e.ctrlKey || e.altKey) return false;
     if (e.code === "KeyZ" || e.code === "KeyX") {
-      setOctave((o) => Math.max(firstC - 1, Math.min(9, o + (e.code === "KeyZ" ? -1 : 1))));
+      if (disabled) return false;
+      setOctave(Math.max(firstC, Math.min(lastC, octave + (e.code === "KeyZ" ? -1 : 1))));
       return true;
     }
     const typed = chromaticMidi(e.code, octave);
     if (typed !== null && !e.repeat) {
+      if (disabled) return false;
       if (typed >= lo && typed <= hi) {
         pick(typed);
         focusKey(typed);
@@ -104,17 +113,23 @@ export function KeyboardAnswer(p: AnswerWidgetProps<"keyboard">) {
       return true;
     }
     if (e.key === "ArrowUp" || e.key === "ArrowDown") {
-      focusKey(focusMidi + (e.key === "ArrowUp" ? 12 : -12));
+      const next = focusMidi + (e.key === "ArrowUp" ? 12 : -12);
+      if (next >= lo && next <= hi) focusKey(next);
+      return true;
+    }
+    if (e.key === "Home" || e.key === "End") {
+      focusKey(e.key === "Home" ? lo : hi);
       return true;
     }
     if (e.key === "Backspace" || e.key === "Delete") {
-      if (!disabled) onChange(undoPick(value, picks.current, spec.mode));
+      if (disabled) return false;
+      onChange(undoPick(value, picks.current, spec.mode));
       return true;
     }
     return false;
   };
 
-  const width = whites.length * WHITE_W;
+  const width = inset + whites.length * WHITE_W + (isBlack(hi) ? BLACK_W / 2 : 0);
   const markFor = (m: number) => {
     const i = value.lastIndexOf(m);
     return i < 0 ? null : markOf(feedback, i);
@@ -148,17 +163,23 @@ export function KeyboardAnswer(p: AnswerWidgetProps<"keyboard">) {
       label={p.label}
       feedback={feedback}
       disabled={disabled}
+      startCodes={PIANO_SHORTCUTS}
       onSubmit={p.onSubmit}
       onKey={onKey}
       keys={
         <>
-          <KeyHint keys={["A W S E D F T G Y H U J K"]}>play</KeyHint>
-          <KeyHint keys={["Z", "X"]}>octave {octave}</KeyHint>
+          <KeyHint keys={["←", "→"]}>move</KeyHint>
+          <KeyHint keys={["Space"]}>pick</KeyHint>
+          {firstC !== lastC && <KeyHint keys={["Z", "X"]}>typing octave {octave}</KeyHint>}
           {spec.mode !== "single" ? <KeyHint keys={["⌫"]}>undo</KeyHint> : null}
           <SubmitHint />
         </>
       }
     >
+      <p className="text-sm text-text-2">
+        Pick a piano key. The boxed letters are computer shortcuts.
+        {(octave + 1) * 12 >= lo && ` A plays C${octave}.`}
+      </p>
       <div ref={root} className="max-w-full overflow-x-auto pb-1">
         {/* biome-ignore lint/a11y/useSemanticElements: a styled custom control with roving focus (ux §7.9); native radios and fieldsets cannot take this layout */}
         <div
@@ -179,6 +200,7 @@ export function KeyboardAnswer(p: AnswerWidgetProps<"keyboard">) {
                 data-midi={m}
                 aria-pressed={on}
                 aria-label={label}
+                aria-keyshortcuts={letter ?? undefined}
                 aria-disabled={disabled || undefined}
                 tabIndex={m === focusMidi ? 0 : -1}
                 onFocus={() => setFocusMidi(m)}
@@ -186,7 +208,11 @@ export function KeyboardAnswer(p: AnswerWidgetProps<"keyboard">) {
                 className={keyClass(m)}
                 style={{ left: xOf(m), width: isBlack(m) ? BLACK_W : WHITE_W }}
               >
-                {letter ? <span className="mb-1 font-mono opacity-70">{letter}</span> : null}
+                {letter ? (
+                  <kbd className="mb-1 rounded-[3px] border border-current/60 px-0.5 py-px font-mono">
+                    {letter}
+                  </kbd>
+                ) : null}
                 {!isBlack(m) && (m % 12 === 0 || on) ? <span>{keyName(m, "sharp")}</span> : null}
               </button>
             );
@@ -264,6 +290,7 @@ export function KeyboardAnswer(p: AnswerWidgetProps<"keyboard">) {
                   )}
                 >
                   {keyName(m, "sharp")}
+                  {isBlack(m) && `/${keyName(m, "flat")}`}
                 </span>
               );
             })}

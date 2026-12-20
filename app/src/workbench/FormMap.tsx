@@ -7,12 +7,12 @@ import type { FormView } from "@oak/grader";
 import type { FormViewSection, SectionLoop } from "../lib/form-view.ts";
 import { sectionLoopOf } from "../lib/form-view.ts";
 import {
-  CONTRAST_WORDS,
   cutText,
   energyPath,
   type FormCut,
   firstContrast,
   formLetters,
+  type ListeningPair,
   letterNamed,
   sectionBarsText,
 } from "./lines.ts";
@@ -22,6 +22,7 @@ export interface FormMapProps {
   sections: readonly FormViewSection[];
   problem: string | null;
   loop: SectionLoop | null;
+  listeningPair?: ListeningPair | null;
   onLoop(loop: SectionLoop | null): void;
   currentBar: number | null;
   pickup: boolean;
@@ -63,7 +64,9 @@ export function FormMap(p: FormMapProps) {
         </pre>
         {p.form?.kind === "through" && p.form.letters ? (
           <p className="oak-muted" data-testid="form-phrases">
-            Its four-bar phrases read {p.form.letters.split("").join(" ")}.
+            {p.form.letters.length > 8 && new Set(p.form.letters).size === 1
+              ? `All ${p.form.letters.length} four-bar phrases repeat ${p.form.letters[0]}.`
+              : `Its four-bar phrases read ${p.form.letters.split("").join(" ")}.`}
           </p>
         ) : null}
       </section>
@@ -88,6 +91,7 @@ export function FormMap(p: FormMapProps) {
       ) : null}
       <svg
         viewBox={`0 0 ${W} ${H + 4}`}
+        preserveAspectRatio="none"
         className="oak-form-curve"
         role="img"
         aria-label={`Energy across the song: ${p.sections.map((s) => `${s.text} ${Math.round(s.energy * 100)}%`).join(", ")}`}
@@ -111,16 +115,18 @@ export function FormMap(p: FormMapProps) {
             x2={(s.startBar / total) * W}
             y1={0}
             y2={H}
+            vectorEffect="non-scaling-stroke"
             className="oak-form-boundary"
           />
         ))}
-        <path d={d} className="oak-energy-line" />
+        <path d={d} vectorEffect="non-scaling-stroke" className="oak-energy-line" />
         {p.currentBar !== null ? (
           <line
             x1={((p.currentBar + 0.5) / total) * W}
             x2={((p.currentBar + 0.5) / total) * W}
             y1={0}
             y2={H}
+            vectorEffect="non-scaling-stroke"
             className="oak-form-now"
           />
         ) : null}
@@ -134,6 +140,7 @@ export function FormMap(p: FormMapProps) {
                 type="button"
                 className="oak-toggle oak-toggle--small"
                 aria-pressed={looped}
+                aria-label={`${looped ? "Stop looping" : "Loop"} ${s.text} · ${sectionBarsText(s, p.pickup)}`}
                 onClick={() => p.onLoop(looped ? null : sectionLoopOf(s))}
                 title={looped ? "Stop looping this section" : "Loop this section"}
               >
@@ -144,8 +151,9 @@ export function FormMap(p: FormMapProps) {
                     <b>{s.letter}</b> {s.text}
                   </>
                 )}
+                {" · "}
+                {sectionBarsText(s, p.pickup)}
               </button>
-              <span className="oak-muted"> {sectionBarsText(s, p.pickup)}</span>
               <span className="oak-form-tracks">
                 {" "}
                 · {s.tracks.length > 0 ? s.tracks.join(", ") : "silence"}
@@ -168,17 +176,41 @@ export function FormMap(p: FormMapProps) {
               <b>
                 {contrast.a} and {contrast.b}
               </b>{" "}
-              sound alike: change the density, the register or what plays to set them apart.
+              use the same parts at a similar volume.{" "}
+              {p.listeningPair
+                ? "Listen for a change within a part."
+                : "Loop each section and hum along. Where does the tune go next?"}
             </>
           ) : (
             <>
               <b>
                 {contrast.b} against {contrast.a}:
               </b>{" "}
-              {contrast.axes.map((a) => CONTRAST_WORDS[a]).join("; ")}.
+              {contrast.phrases.join("; ")}.
             </>
           )}
         </p>
+      ) : null}
+      {contrast && p.listeningPair ? (
+        <div className="flex flex-wrap gap-1 items-center" data-testid="compare-form-bars">
+          <span>Compare the {p.listeningPair.part} one bar at a time. Press Play, then switch bars.</span>
+          {[p.listeningPair.a, p.listeningPair.b].map((bar, i) => {
+            const active = p.loop?.from === bar && p.loop.bars === 1;
+            const name = i === 0 ? contrast.a : contrast.b;
+            return (
+              <button
+                key={bar}
+                type="button"
+                className="oak-toggle oak-toggle--small"
+                aria-pressed={active}
+                onClick={() => p.onLoop(active ? null : { from: bar, bars: 1, tag: name })}
+              >
+                {active ? "Stop looping" : "Loop"} {sectionBarsText({ startBar: bar, bars: 1 }, p.pickup)} ·{" "}
+                {name}
+              </button>
+            );
+          })}
+        </div>
       ) : null}
     </section>
   );

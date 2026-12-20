@@ -93,22 +93,22 @@ const OUTRO_SLOW = ".slow(4)";
 
 // ---- Harmony (every flavour) ---------------------------------------------------------------------------------
 //
-// One or two chords a bar. Every chord is voiced as its four tones, close, between D3 and F4, each change moving its
-// voices by a step or two (F7 E♭ A C F → B♭7 D A♭ B♭ F → …), so the tune has the register above to itself. The
-// voicings hold no two notes a half step apart but E♭maj7's D and E♭, so a tune or bass on a chord tone never rubs.
+// One or two chords a bar. Every chord is voiced as its four tones, between Eb3 and G4, above the walking bass and
+// clear of the low-interval limit, so the tune has the register above to itself. The voicings hold no two notes a
+// half step apart, so a tune or bass on a chord tone never rubs.
 
 type ChordName = "F7" | "Bb7" | "Cm7" | "Bo7" | "D7" | "Gm7" | "C7" | "Am7" | "Fm7" | "Eb^7";
 const VOICING: Readonly<Record<ChordName, string>> = {
-  F7: "eb3,a3,c4,f4",
-  Bb7: "d3,ab3,bb3,f4",
-  Cm7: "eb3,g3,bb3,c4",
-  Bo7: "d3,ab3,b3,f4",
-  D7: "f#3,a3,c4,d4",
-  Gm7: "f3,g3,bb3,d4",
-  C7: "e3,g3,bb3,c4",
-  Am7: "e3,g3,a3,c4",
-  Fm7: "eb3,ab3,c4,f4",
-  "Eb^7": "d3,g3,bb3,eb4",
+  F7: "a3,c4,eb4,f4",
+  Bb7: "ab3,bb3,d4,f4",
+  Cm7: "g3,bb3,c4,eb4",
+  Bo7: "ab3,b3,d4,f4",
+  D7: "a3,c4,d4,f#4",
+  Gm7: "g3,bb3,d4,f4",
+  C7: "g3,bb3,c4,e4",
+  Am7: "g3,a3,c4,e4",
+  Fm7: "ab3,c4,eb4,f4",
+  "Eb^7": "eb3,bb3,d4,g4",
 };
 type Bar = readonly [ChordName] | readonly [ChordName, ChordName];
 const TURN: readonly Bar[] = [

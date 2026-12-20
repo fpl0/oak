@@ -6,6 +6,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import { REPO_ROOT } from "../../../../e2e/support/stack.ts";
+import { formIdLetters } from "../../drills/wave5.ts";
 import { expect } from "./support.ts";
 import { api } from "./w3support.ts";
 import { lookAt } from "./w7look.ts";
@@ -51,6 +52,7 @@ export type Info = {
   exp: Record<string, unknown> | null;
   params: Record<string, unknown> | null;
   trialCode: string | null;
+  staffValue: string | null;
 };
 export const info = (page: Page) =>
   page.evaluate(() => {
@@ -63,6 +65,7 @@ export const info = (page: Page) =>
           expected(): unknown;
           params(): unknown;
           trialCode(): unknown;
+          staffValue(): unknown;
         };
       }
     ).__oakCheckpoint;
@@ -73,6 +76,7 @@ export const info = (page: Page) =>
       exp: d.expected(),
       params: d.params(),
       trialCode: d.trialCode(),
+      staffValue: d.staffValue(),
     } as Info;
   });
 export const devAnswer = (page: Page, r: unknown) =>
@@ -124,7 +128,17 @@ export function answerBarsCode(trialCode: string): string | null {
   return mel.replace(m[0], `n("${inner}")`);
 }
 
+/** New hearing-only items need their question, including when a walk has
+ * already selected a response with the keyboard. */
+export async function hearIfRequired(page: Page) {
+  const play = page.locator('[data-testid="play-stimulus"][aria-describedby]');
+  if (!(await play.isVisible())) return;
+  await play.click();
+  await expect(play).toHaveCount(0, { timeout: 30_000 });
+}
+
 export async function save(page: Page) {
+  await hearIfRequired(page);
   const check = page.getByTestId("check-stage").or(page.getByTestId("check"));
   await check.first().click();
   await expect(page.getByTestId("step-feedback")).toHaveAttribute("data-status", "saved", {
@@ -233,14 +247,16 @@ export async function answerAll(
       kinds.push("code-family");
       continue;
     }
+    // The pad sends absolute seconds. The drill targets start at the response window (after the cue for an echo).
+    const padTimes = (targets: number[]) => targets.map((t) => t + Number(it.params?.responseAt ?? 0));
     const response: Record<string, unknown> =
       it.kind === "authored"
         ? (passTest?.response ?? { answer: ex?.correct ?? {} })
         : ex?.kind === "tap" && Array.isArray(it.params?.tapLanes)
           ? // Wave 7: a polyrhythm tapped with two hands (R.CP): each lane on its own targets, as `{ lanes }`.
-            { lanes: (it.params.tapLanes as { targets: number[] }[]).map((l) => l.targets) }
+            { lanes: (it.params.tapLanes as { targets: number[] }[]).map((l) => padTimes(l.targets)) }
           : ex?.kind === "tap"
-            ? { taps: (it.params?.tapTimes as number[] | undefined) ?? [] }
+            ? { taps: padTimes((it.params?.tapTargets as number[] | undefined) ?? []) }
             : { answer: it.exp ?? {} };
     if (ex?.kind === "tap" && Array.isArray(it.params?.tapLanes)) {
       // The pad draws the two lanes the trial names, F and J, before anything is tapped.
@@ -260,6 +276,20 @@ export async function answerAll(
       continue;
     }
     const ui = ex?.answer?.ui;
+    if (ui === "staff-input" && it.kind === "family") {
+      // A rhythm or melody is entered on the staff in its own meter, via the typed note alternative.
+      expect(it.staffValue, `${ex?.id}: a line to write on the staff`).toBeTruthy();
+      if (it.params?.answerTrack === "perc")
+        await expect(page.getByTestId("lesson-step")).toContainText("N places a note at the cursor");
+      delete response.answer;
+      response.staff = it.staffValue;
+    }
+    if (ui === "form" && it.kind === "family" && Array.isArray(it.exp?.choice)) {
+      // The practice strip asks for one letter per section. The draw names the whole form.
+      const letters = formIdLetters(it.exp.choice[0]);
+      if (!letters) throw new Error(`Unknown form on the section strip: ${it.exp.choice[0]}`);
+      response.answer = { sections: [...letters] };
+    }
     if (
       !wrongDone &&
       ex &&

@@ -118,6 +118,7 @@ const quizPart = (
 ): IdentifyEx => {
   const base: Omit<IdentifyEx, "answer" | "correct" | "tests" | "feedbackText"> = {
     kind: "identify",
+    reviewPart: { track: "perc", label: "The cowbell alone" },
     id,
     version: 1,
     role: "check",
@@ -241,7 +242,7 @@ const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "R3.L03",
-  version: 4,
+  version: 6,
   title: "Euclidean Rhythms & Rotation",
   objective:
     "I can write a rhythm from two numbers, start it from another step, and hear which numbers made it.",
@@ -270,19 +271,21 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Listen to the rimshot in both loops; nothing else changes. Notice which loop sways like bossa nova and which just ticks along, and where the longest gap between rimshots falls in the bar.",
+          "Tap with the dry clicks. Keep going across the bar line. Which click comes just before the longest wait in each loop?",
         skills: [{ skill: "R18", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Tap both versions from memory. Which hit would you shift to move the long gap to the end?",
         items: [
           {
             code: BOSSA,
-            caption: "Five rimshots a bar. Where is the longest gap?",
+            caption: "Follow the rimshots over the kick.",
             bars: 4,
           },
           {
             code: PLAIN,
-            caption: "Five rimshots again. Where is the longest gap now?",
+            caption: "Compare the gap across the bar line.",
             bars: 4,
           },
         ],
@@ -300,11 +303,11 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Tap with the rimshot, the dry click, and ignore the kick and the bass. It plays five times a bar, with one gap longer than the others. Four bars, twenty taps in all. Done when each tap lands with a rimshot.",
+          "Tap with all five rimshots in each bar. Leave room for the longer gap. Four bars give you twenty taps.",
         skills: [{ skill: "R18", w: 1 }],
         hints: ladder(
           "Listen for the rimshot's dry click: four of its gaps are short, one is longer.",
-          "Three short gaps, one long one, and a short one to the bar line. The long gap comes after the third hit.",
+          "Two short gaps, one long one, and two short ones to the bar line. The long gap comes after the third hit.",
           "Say three quick counts between hits, but four after the third: 1-2-3, 1-2-3, 1-2-3-4, 1-2-3, 1-2-3.",
         ),
         mode: "along",
@@ -416,10 +419,10 @@ export default defineLesson({
         choices: [
           {
             id: "later",
-            label: "The same gaps started two steps later and wrapped round the bar, so it reads 2+3+3",
+            label: "The same gaps, shifted two steps later",
           },
-          { id: "closer", label: "The three hits closer together" },
-          { id: "earlier", label: "Every hit two steps earlier" },
+          { id: "closer", label: "The three hits squeezed closer together" },
+          { id: "earlier", label: "The same gaps, shifted two steps earlier" },
         ],
         correct: ["later"],
       },
@@ -447,7 +450,6 @@ export default defineLesson({
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         // The override serves both rules (the rhythm heard and the notation), so it stays neutral; the hints carry
         // the listening advice.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
         srs: [{ family: "fam.code.mini", mode: "review-if-due" }],
         hints: ladder(
           "Find the long gap in the target and in yours: in yours it ends the bar.",
@@ -659,8 +661,6 @@ export default defineLesson({
             required: false,
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
         hints: ladder(
           "Start with the bell line: give it five hits over sixteen steps, with two numbers in brackets.",
           "Two numbers in brackets after the sound give the hits and the steps; a third starts the rhythm later.",

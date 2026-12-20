@@ -11,16 +11,19 @@ import { AVAILABLE_TENSIONS, type VoicedChord, type VoicingShape, voicingShapeOf
 import { parseNoteList } from "@oak/notation";
 import {
   type ChordId,
+  chordNotes,
   chordOf,
   chordPcs,
   parseChordWithBass,
   parseRN,
+  pcOf,
   toCode,
   toJazzGlyph,
   toLeadSheet,
   voicingType,
 } from "@oak/theory";
 import { keyName } from "./normalize.ts";
+import { spellDegreeName } from "./scale.ts";
 import { normalizeStaffValue } from "./staff/model.ts";
 
 const mod12 = (n: number) => ((n % 12) + 12) % 12;
@@ -253,6 +256,69 @@ export interface VoicingReadout {
   asked: boolean | null;
 }
 
+const FLAT_PREF_QUALITIES = new Set<ChordQuality>([
+  "min",
+  "dim",
+  "m7",
+  "7",
+  "m7b5",
+  "dim7",
+  "mMaj7",
+  "m6",
+  "m9",
+  "9",
+  "m11",
+  "13",
+  "7b9",
+  "7b13",
+  "7alt",
+  "7sus4",
+]);
+
+const NATURAL_EXTENSION_DEGREE: Partial<Record<number, string>> = {
+  2: "2",
+  5: "4",
+  9: "6",
+  11: "7",
+};
+
+/**
+ * Spells a MIDI note idiomatically for a chord voicing: uses the chord's own spelled tones first
+ * (`Bbmaj7` → `B♭3`, `Fm7` → `A♭3 E♭4`, `E7` → `G♯3`), then tension/alteration conventions
+ * (`♭9`/`♭13`/`♭7`/`♭3`/`♭5` flat, `♯9`/`♯11` sharp) and degree spelling above the root.
+ */
+function voicingNoteName(midi: number, chord: ChordId): string {
+  const pc = mod12(midi);
+  const chordTone = chordNotes(chord).find((t) => pcOf(t) === pc);
+  if (chordTone) {
+    if (chordTone.includes("#")) return keyName(midi, "sharp");
+    if (chordTone.includes("b")) return keyName(midi, "flat");
+  }
+  const semis = mod12(midi - chord.rootPc);
+  if (semis === 1 || semis === 8 || semis === 10) return keyName(midi, "flat");
+  if (semis === 3) {
+    const hasMajorThird = chordPcs(chord).some((p) => p === mod12(chord.rootPc + 4));
+    return keyName(midi, hasMajorThird ? "sharp" : "flat");
+  }
+  if (semis === 6) {
+    const flatFive =
+      chord.quality === "dim" ||
+      chord.quality === "dim7" ||
+      chord.quality === "m7b5" ||
+      chord.quality === "7alt";
+    return keyName(midi, flatFive ? "flat" : "sharp");
+  }
+  const extDeg = NATURAL_EXTENSION_DEGREE[semis];
+  if (extDeg) {
+    const spelled = spellDegreeName(chord.root, extDeg);
+    if (spelled?.includes("#")) return keyName(midi, "sharp");
+    if (spelled?.includes("b")) return keyName(midi, "flat");
+  }
+  const preferFlat =
+    chord.root.includes("b") || (!chord.root.includes("#") && FLAT_PREF_QUALITIES.has(chord.quality));
+  return keyName(midi, preferFlat ? "flat" : "sharp");
+}
+
 /**
  * What a set of keys (or a written chord) is as a voicing of `symbol` (J1.L05 shells, J3.L01 rootless A and B,
  * J3.L02 drop-2): each note's role and the shape, read octave-aware by content-kit `voicingShapeOf` (what the
@@ -270,7 +336,7 @@ export function voicingReadout(
   const sorted = [...new Set(midis)].sort((a, b) => a - b);
   const notes = sorted.map((m) => ({
     midi: m,
-    name: keyName(m, "sharp"),
+    name: voicingNoteName(m, read.chord),
     role: roleName(m - chord.root, chord),
   }));
   const shape = sorted.length > 0 ? voicingShapeOf(sorted, chord) : null;
@@ -385,10 +451,22 @@ export function tensionOf(note: string | number, chordSymbol: string): TensionRe
   }
   if (table?.avoid.includes(semis)) {
     const below = tones.find((t) => mod12(t + 1) === semis);
-    const under = below !== undefined && voiced ? roleName(below, voiced) : "a chord tone";
+    if (below !== undefined) {
+      const under = voiced ? roleName(below, voiced) : "chord tone";
+      return {
+        id: "avoid",
+        fact: `${noteText} over ${chordText} sits a half step above the ${under}: held, it clashes. On a passing note it is fine.`,
+      };
+    }
+    const reason =
+      c.quality === "7sus4" && semis === 4
+        ? "sits a half step below the suspended 4th: held, it clashes"
+        : c.quality === "7alt"
+          ? "clashes with the altered tensions of this dominant"
+          : "clashes against this chord: held, it rubs";
     return {
       id: "avoid",
-      fact: `${noteText} over ${chordText} sits a half step above the ${under}: held, it clashes. On a passing note it is fine.`,
+      fact: `${noteText} over ${chordText} ${reason}. On a passing note it is fine.`,
     };
   }
   const t = TENSION_OF_SEMIS[semis];
@@ -399,7 +477,7 @@ export function tensionOf(note: string | number, chordSymbol: string): TensionRe
     };
   if (table?.tensions.includes(semis)) {
     const below = tones.find((t) => mod12(t + 2) === semis);
-    const under = below !== undefined && voiced ? roleName(below, voiced) : "a chord tone";
+    const under = below !== undefined && voiced ? roleName(below, voiced) : "chord tone";
     return {
       id: null,
       fact: `${noteText} over ${chordText} is a whole step above the ${under}: a common colour on this chord.`,

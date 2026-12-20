@@ -6,6 +6,7 @@ import { nearest } from "@oak/content-kit";
 import { gradeTaps, type TapResult } from "@oak/pitch";
 import { barPosition } from "@oak/theory";
 import { gridLayout } from "./keys.ts";
+import { partialTakeLine, spacingCue } from "./tap-timing.ts";
 import type { AnswerFeedback, PartMark } from "./types.ts";
 
 /** Authors write this (contracts §8.4): the auto window, locked tempo, offset forgiven at levels 1–2. */
@@ -99,17 +100,23 @@ export function tapReport(
       ? { part: i, ok: true, note: where ? `${where}: ${offsetWords(p.errorMs)}` : offsetWords(p.errorMs) }
       : { part: i, ok: false, note: where ? `no tap on ${where}` : "no tap here" };
   });
-  for (const j of result.extra) marks.push({ part: `extra:${j}`, ok: false, note: "an extra tap" });
+  for (const j of result.extra) marks.push({ part: `extra:${j}`, ok: false, note: "an unmatched tap" });
   const hit = pairs.length;
   const word = o.word ?? "beat";
   const missedPlaces = result.missed.map((i) => o.places?.[i]).filter((x): x is string => Boolean(x));
   const missedNote =
     missedPlaces.length > 0 && missedPlaces.length <= 3 ? ` Missed: ${missedPlaces.join(", ")}.` : "";
   const offset = Math.round(result.offsetMs);
+  const partial = result.missed.length > 0 && result.extra.length > 0;
+  const spacing = result.spacing;
   const offsetNote =
-    Math.abs(offset) > 25
+    !partial && hit > 0 && Math.abs(offset) > 25
       ? ` On the whole you were ${Math.abs(offset)} ms ${offset > 0 ? "behind" : "ahead"}.`
       : "";
+  const count = `${hit} of ${T.length} ${T.length === 1 ? word : `${word}s`} matched`;
+  const summary = partial
+    ? `${count}. ${partialTakeLine(A.length, spacing)}${spacing ? ` ${spacingCue(spacing)}` : missedNote}`
+    : `${count}${result.extra.length ? `, ${result.extra.length} extra` : ""}.${missedNote}${offsetNote}`;
   const feedback: AnswerFeedback = result.pass
     ? { state: "correct", marks }
     : {
@@ -120,7 +127,7 @@ export function tapReport(
             ? `No ${word}s to tap here.`
             : A.length === 0
               ? "No taps reached Oak. Tap with Space, or click the pad."
-              : `${hit} of ${T.length} ${T.length === 1 ? word : `${word}s`} matched${result.extra.length ? `, ${result.extra.length} extra` : ""}.${missedNote}${offsetNote}`,
+              : summary,
       };
   return { result, pairs, missed: result.missed, extra: result.extra, feedback };
 }
@@ -139,6 +146,8 @@ export interface PadGrid {
    * in 7/8): the pad draws them as strong lines. Absent in the other meters.
    */
   groupStarts?: boolean[];
+  /** Beat numerals for the count-in overlay when `counts` uses a bar-wide slot grid (e.g. 6 slots for 3:2). */
+  beatCounts?: string[];
 }
 
 /** The odd meters whose bar is felt in groups of 2 and 3 (contracts §6.9, `METER_GROUPINGS`). */
@@ -147,9 +156,25 @@ const ODD_METERS = new Set(["5/4", "5/8", "7/8", "9/8i"]);
 /**
  * The pad's grid (contracts §6.9): in a compound meter the beat is the dotted quarter and is drawn in three,
  * counted "1 la li"; in a simple meter `stepsPerBeat` 3 is a triplet grid, "1 trip let", 2 is "1 &", 4 "1 e & a".
+ * When `slotsPerBar` is given (e.g. 6 for a 3:2 polyrhythm), the bar is divided into that many even numbered slots
+ * while keeping `beatsPerBar` for bar duration and count-in clicks.
  */
-export function padGrid(o: { meter?: MeterSpec; beatsPerBar?: number; stepsPerBeat?: number }): PadGrid {
+export function padGrid(o: {
+  meter?: MeterSpec;
+  beatsPerBar?: number;
+  stepsPerBeat?: number;
+  slotsPerBar?: number;
+}): PadGrid {
   const compound = o.meter?.tempoUnit === "dottedQuarter";
+  if (o.slotsPerBar !== undefined && o.slotsPerBar > 0) {
+    const beatsPerBar = o.meter ? o.meter.unitsPerBar : (o.beatsPerBar ?? 4);
+    const slots = Math.round(o.slotsPerBar);
+    const counts = Array.from({ length: slots }, (_, i) => String(i + 1));
+    const beatCounts = Array.from({ length: beatsPerBar }, (_, i) => String(i + 1));
+    // For a 6-slot 3:2 grid, emphasize slots 1 and 4 (indices 0 and 3, the two halves of the bar).
+    const stepsPerBeat = slots === 6 ? 3 : 1;
+    return { beatsPerBar, stepsPerBeat, counts, compound: false, beatCounts };
+  }
   if (o.meter && ODD_METERS.has(o.meter.id)) {
     // The beat is the meter's counting unit (an eighth in 7/8, a quarter in 5/4), counted within its group:
     // 7/8 is "1 & 2 & | 1 & 2 & | 1 & 2 & 3 &" on a sixteenth grid, 5/4 "1 e & a 2 e & a 3 … | 1 … 2 …".

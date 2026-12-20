@@ -3,8 +3,11 @@ import type { CanDoEntry, CourseProgress, StreakDay } from "@oak/api";
 import {
   autoListen,
   canDoChanges,
+  canNow,
+  canNowLines,
   goalGradient,
   gymNextLabel,
+  projectMasteryNote,
   skillMoves,
   TOLERANCE_LINE,
   todayLines,
@@ -35,6 +38,43 @@ const DEFS = [
 ];
 
 describe("Coda cards (contracts §9.3): only what changed today", () => {
+  test("a completed lesson names what the learner is learning until the ledger has stronger evidence", () => {
+    const source = "U02.L01" as const;
+    const id = "cd.hear.higher-lower";
+    const defs = [
+      { id, source, area: "hear", statement: "I can tell which of two notes is higher." },
+      { id: "cd.sing.qa", source, area: "sing", statement: "I can sing back a note I hear." },
+    ] as const;
+    const line = (status?: CanDoEntry["status"]) =>
+      canNowLines({ id: source, completed: true }, defs, new Map(status ? [[id, status]] : []));
+    // Completing a lesson or passing a retry does not establish a second day of evidence.
+    expect(line("emerging")).toEqual([
+      { candoId: id, text: "You’re learning to tell which of two notes is higher." },
+    ]);
+    expect(line("solid")[0]?.text).toBe("You can now tell which of two notes is higher.");
+    expect(line("strong")).toEqual(line("solid"));
+    expect(line("fading")[0]?.text).toBe("Review how to tell which of two notes is higher.");
+    expect(line()).toEqual([]);
+    expect(canNow("I can sing back a note I hear.", "emerging")).toBe(
+      "You’re learning to sing back a note you hear.",
+    );
+    expect(canNow("I can now write my own line over I and II.", "fading")).toBe(
+      "Review how to write your own line over I and II.",
+    );
+  });
+
+  test("reopening a Coda keeps its own evidence even after the learner became fluent", () => {
+    const id = "cd.a";
+    const defs = DEFS.map((d) => ({ ...d, source: "U01.L01" as const }));
+    const before = statusesBefore([entry(id, "strong", "2026-03-03")], "2026-03-01");
+    const today = canDoChanges([entry(id, "emerging", "2026-03-01")], before, defs);
+    const lines = canNowLines(
+      { id: "U01.L01", completed: true },
+      defs,
+      new Map(today.map((c) => [c.candoId, c.to])),
+    );
+    expect(lines[0]?.text).toBe("You’re learning to keep a steady pulse.");
+  });
   test("can-do changes: new statements and status moves; unchanged ones are left out", () => {
     const before = new Map<string, CanDoEntry["status"]>([["cd.b", "emerging"]]);
     const today = [
@@ -53,6 +93,32 @@ describe("Coda cards (contracts §9.3): only what changed today", () => {
       },
     ]);
     expect(canDoChanges([entry("cd.b", "emerging", "2026-11-11T09:11:00Z")], before, DEFS)).toEqual([]);
+    // Older summaries can include a statement that is no longer in the course.
+    expect(canDoChanges(today, before, [])).toEqual([]);
+  });
+
+  test("a weak refresher keeps its first-answer credit and a recovery is distinct from a new claim", () => {
+    const id = "cd.hear.test";
+    const statement = "I can recognise a pattern.";
+    const def = [{ id, area: "hear", statement, source: "U01.L01" }] as const;
+    expect(canDoChanges([], new Map(), def, [{ candoId: id, credit: 0.25 }])).toEqual([
+      { candoId: id, statement, area: "hear", from: "fading", to: "fading", reviewCredit: 0.25 },
+    ]);
+    const changes = canDoChanges(
+      [{ ...entry(id, "solid", "2026-03-01"), previous: "fading" }],
+      new Map(),
+      def,
+    );
+    expect(changes[0]?.from).toBe("fading");
+    const text = canNow(statement, "solid", changes[0]?.from);
+    expect(text).toBe("You showed again that you can recognise a pattern.");
+    expect(
+      canNowLines(
+        { id: "U01.L01", completed: true, previous: new Map([[id, "fading"]]) },
+        def,
+        new Map([[id, "solid"]]),
+      )[0]?.text,
+    ).toBe(text);
   });
 
   test("tools unlocked carry their code and concept", () => {
@@ -78,6 +144,7 @@ describe("Coda cards (contracts §9.3): only what changed today", () => {
     const before = new Map([
       ["R01", "learning" as const],
       ["R02", "available" as const],
+      ["R03", "new" as const],
     ]);
     const moves = skillMoves(
       before,
@@ -85,6 +152,7 @@ describe("Coda cards (contracts §9.3): only what changed today", () => {
         { skillId: "R01", level: "practiced" },
         { skillId: "R02", level: "available" },
         { skillId: "R03", level: "learning" },
+        { skillId: "R04", level: "mastered" },
       ],
       (id) => ({ R01: "Pulse", R03: "Subdivision" })[id] ?? id,
     );
@@ -92,6 +160,15 @@ describe("Coda cards (contracts §9.3): only what changed today", () => {
       { skillId: "R01", name: "Pulse", from: "learning", to: "practiced" },
       { skillId: "R03", name: "Subdivision", from: "new", to: "learning" },
     ]);
+  });
+
+  test("a missing map snapshot says nothing about new mastery, and contrast means more than energy", () => {
+    const current = [{ skillId: "F05", level: "mastered" }] as const;
+    expect(skillMoves(new Map(), current, (id) => id)).toEqual([]);
+    expect(projectMasteryNote([])).toBeNull();
+    const moves = skillMoves(new Map([["F05", "practiced"]]), current, (id) => id);
+    expect(projectMasteryNote(moves)).toContain("busier parts or different chords");
+    expect(projectMasteryNote(moves.map((m) => ({ ...m, skillId: "B04" })))).toContain("earlier sessions");
   });
 
   test("today in three lines, from the session's own reports", () => {
@@ -116,6 +193,18 @@ describe("Coda cards (contracts §9.3): only what changed today", () => {
     expect(
       todayLines([{ block: "new", source: "lesson", itemId: "U01.L01", completed: false }], (x) => x, 0),
     ).toEqual(["worked through part of U01.L01"]);
+  });
+
+  test("today includes reviews recorded before the lesson resumed in a new tab", () => {
+    const main = { block: "new", source: "lesson", itemId: "U01.L01", completed: true } as const;
+    expect(todayLines([main], () => "Heartbeat", 1, { sets: 2, facts: 1 })).toEqual([
+      "completed 2 review sets and 1 fact card",
+      "learned Heartbeat",
+      "saved a sketch",
+    ]);
+    expect(todayLines([], String, 0, { sets: 1, facts: 0 })).toEqual(["completed 1 review set"]);
+    expect(todayLines([], String, 0, { sets: 0, facts: 3 })).toEqual(["completed 3 fact cards"]);
+    expect(todayLines([], String, 0, { sets: 0, facts: 0 })).toEqual([]);
   });
 
   test("tolerance, goal gradient, tomorrow and the listening-note policy", () => {

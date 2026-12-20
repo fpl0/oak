@@ -44,7 +44,7 @@ const code = (...lines: string[]) => `${TEMPO}${lines.join("\n")}`;
 const F_LOOP = code(
   'const changes = "<Gm7 C7 F^7 Bb^7>"\n',
   'bass: chord(changes).rootNotes(2).s("upright")',
-  'chords: chord(changes).voicing().s("rhodes")',
+  'chords: chord(changes).dict("lefthand").voicing().s("rhodes")',
 );
 const F_RN = ["ii7", "V7", "Imaj7", "IVmaj7"];
 
@@ -70,7 +70,7 @@ const PUSH_MATCH: Matcher = {
 // --- three-to-the-beat ---------------------------------------------------------------------------------------
 
 /** A clean-guitar chop, one note a beat: G, G, E, D. */
-const gtr = (pattern: string, tail = "") => `gtr: n("${pattern}")${tail}.scale("C4:major").s("cleangtr")`;
+const gtr = (pattern: string, tail = "") => `gtr: n("${pattern}").scale("C4:major")${tail}.s("cleangtr")`;
 /** Two eighths on G, a triplet on G, two eighths on E, a triplet on D. */
 const CHOP = "[4 4] [4 4 4] [2 2] [1 1 1]";
 const CHOP_PAGE = code(gtr(CHOP));
@@ -115,7 +115,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
       role: "checkpoint",
       key: { tonic: "F", mode: "major" },
       prompt:
-        "A loop in F major, its chords named in the code: Gm7, C7, Fmaj7, B♭maj7. Write the numeral of each of the four chords in F, in order, with its seventh: maj7, m7 or 7, as the chord name shows.",
+        "A loop in F major, its chords named in the code: Gm7, C7, Fmaj7, B♭maj7. Write the numeral of each of the four chords in F, in order, with its seventh: upper or lower case for the triad, and maj7 or 7 for the seventh.",
       skills: [
         { skill: "C08", w: 0.6 },
         { skill: "C07", w: 0.4 },
@@ -154,7 +154,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
       version: 1,
       role: "checkpoint",
       prompt:
-        "No sound this time. Read the two bars on the staff, C major from middle C. The starter has the notes in even lengths, with the tied E written twice. Give each note the length the page shows, using `@`. Done when every note starts and ends where the page has it.",
+        "No sound this time. Read the two bars on the staff, C major from middle C. The starter has even lengths and writes the tied E twice. Give each note its length using `@`, combining both bars into `<[…]@2>` for the tie across the bar line. Done when every note matches the page.",
       skills: [
         { skill: "R09", w: 0.5 },
         { skill: "N08", w: 0.5 },
@@ -167,7 +167,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
       matcher: PUSH_MATCH,
       feedbackText: {
         "melody.extra-note":
-          "Bar {bar}, {beatLabel}: no note starts here on the page. Two notes joined by a tie are one sound: one number with one weight.",
+          "Bar {bar}, {beatLabel}: no note starts here on the page. Two notes joined by a tie across the bar line are one sound inside one two-bar bracket (`<[…]@2>`): one number with one weight.",
         "melody.missing-note":
           "Bar {bar}, {beatLabel}: the page has a note starting here. Check the note before it: a dot makes a note half as long again.",
       },
@@ -213,7 +213,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
       hints: null,
       source: CHOP_PAGE,
       bars: 1,
-      answer: { ui: "code", starter: code(gtr("⟪4 4 2 1⟫")) },
+      answer: { ui: "code", starter: code('gtr: ⟪n("4 4 2 1").scale("C4:major")⟫.s("cleangtr")') },
       reference: { solutions: [CHOP_PAGE], bars: 1 },
       matcher: CHOP_MATCH,
       feedbackText: {
@@ -225,8 +225,13 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
       tests: [
         { name: "reference", response: { code: CHOP_PAGE }, expect: "pass" },
         {
-          name: "with a patterned .ply()",
+          name: "with a patterned .ply() after .scale()",
           response: { code: code(gtr("4 4 2 1", '.ply("2 3 2 3")')) },
+          expect: "pass",
+        },
+        {
+          name: "with a patterned .ply() before .scale()",
+          response: { code: code('gtr: n("4 4 2 1").ply("2 3 2 3").scale("C4:major").s("cleangtr")') },
           expect: "pass",
         },
         {
@@ -251,14 +256,18 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
     },
   ],
   recipe: {
-    items: [12, 16],
+    items: [12, 18],
     perSkillMin: 2,
     families: {
       C07: ["fam.chd.spell"],
+      C08: ["fam.har.rn"],
       I04: ["fam.int.isolated"],
+      R09: ["fam.rhy.read"],
       R10: ["fam.rhy.syncopation"],
       R11: ["fam.rhy.meter"],
       R12: ["fam.rhy.subdivision"],
+      N08: ["fam.rhy.read", "fam.rhy.dictation"],
+      N09: ["fam.rhy.read"],
       E11: ["fam.chd.quality-7th"],
       E14: ["fam.rhy.dictation"],
     },
@@ -324,12 +333,10 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
         skills: ["R12"],
         rule: "tuplets",
         track: "*",
+        division: 3,
         min: 1,
       },
     ],
-    feedbackText: {
-      "rubric.unmet": "{label}: not yet. Check your lines against the item, then run it again.",
-    },
     tests: [
       {
         name: "the starter: everything on the beat",

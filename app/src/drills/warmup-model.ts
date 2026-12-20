@@ -3,6 +3,8 @@
 import type { DrillSession, FamilyDef, WarmupItem } from "@oak/api";
 import { isCompositeGenerator, isPendingGenerator } from "@oak/drills";
 
+export { warmupOrder, warmupPosition } from "./warmup-plan.ts";
+
 export type WarmupStep =
   | {
       kind: "set";
@@ -10,6 +12,13 @@ export type WarmupStep =
       familyIds: string[];
       title: string;
       listenFirst: boolean;
+    }
+  | {
+      kind: "rehab";
+      familyId: string;
+      level: number;
+      title: string;
+      pair: [string, string] | null;
     }
   | { kind: "listen"; familyId: string; level: number }
   | { kind: "facts"; cardIds: string[] }
@@ -45,6 +54,15 @@ export function stepOf(item: WarmupItem, defs: ReadonlyMap<string, FamilyDef>, q
   if (!def) return { kind: "skip", reason: "unknown" };
   if (isPendingGenerator(def.generator) || isCompositeGenerator(def.generator))
     return { kind: "skip", reason: "pending" };
+  if (item.kind === "rehab") {
+    return {
+      kind: "rehab",
+      familyId: def.id,
+      level: item.level ?? 1,
+      title: def.title,
+      pair: item.rehabPair ?? null,
+    };
+  }
   const purpose: DrillSession["purpose"] =
     item.kind === "anchor" ? "anchor" : item.kind === "repair" ? "repair" : "srs";
   return {
@@ -56,17 +74,7 @@ export function stepOf(item: WarmupItem, defs: ReadonlyMap<string, FamilyDef>, q
   };
 }
 
-/** Server order, with the anchor (the easy win) moved to the front when it is not there already. */
-export function warmupOrder(items: readonly WarmupItem[]): WarmupItem[] {
-  const anchor = items.findIndex((i) => i.kind === "anchor");
-  if (anchor <= 0) return [...items];
-  const out = [...items];
-  const [a] = out.splice(anchor, 1);
-  out.unshift(a as WarmupItem);
-  return out;
-}
-
-/** The warm-up stops taking new sets once it has run past its budget by a quarter (leftovers stay due). */
+/** Offer a stopping point once the warm-up has run past its budget by a quarter. */
 export function budgetSpent(elapsedSec: number, budgetSec: number): boolean {
   return budgetSec > 0 && elapsedSec >= budgetSec * 1.25;
 }

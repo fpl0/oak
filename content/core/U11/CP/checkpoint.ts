@@ -15,9 +15,6 @@
 // Departures from the spec, each forced by what is implemented or by content CI:
 // - build-the-scales is three `scale-builder` parts on the keyboard (keys read as pitch classes against each
 //   tonic) and chart-the-blues a twelve-bar `bar-grid` of numerals that reads the sevenths (Wave 5 answers).
-// - The recipe names only families that give evidence for the skill: `fam.key.scale-spell` gives S01 evidence
-//   (not S09 or S11) and `fam.har.schema` H04/H05 (not H10), so content CI refuses them for those skills;
-//   build-the-scales and chart-the-blues measure them instead.
 // - The Make's motif rule asks for 0.3 of the two-bar units, as U11.L08 does: a riff that returns in lines 2 and
 //   3 under answers that change is 2 of 6 units. The spec's 0.5 fails that blues, the one the unit teaches.
 //
@@ -64,7 +61,7 @@ const CHART = code(
   'hats: s("hh*8").gain(.5)',
   'drums: s("bd ~ sd ~")',
   'bass: chord(changes).rootNotes(2).struct("x x x x").s("ebass").lpf(600)',
-  'chords: chord(changes).voicing().s("piano").gain(.6)',
+  'chords: chord(changes).anchor("a4").voicing().s("piano").gain(.6)',
 );
 const CHART_RN = ["I7", "IV7", "I7", "I7", "IV7", "IV7", "I7", "I7", "V7", "IV7", "I7", "V7"];
 
@@ -72,16 +69,16 @@ const CHART_RN = ["I7", "IV7", "I7", "I7", "IV7", "IV7", "I7", "I7", "V7", "IV7"
 
 const FORM = "<C7!4 F7!2 C7!2 G7 F7 C7 G7>";
 const SWING = ".swingBy(1/3, 4)";
-/** U11.L08's call, in eighths so the swing is heard: C · E♭ F · G F · | G♭ F C ·. */
-const CALL = "<[0 ~ 1 2 ~ 4 2 ~] [3 2 0 ~]>";
+/** U11.L08's call, in eighths so the swing is heard: C · E♭ F · G F · | G♭–F E♭ C ·. */
+const CALL = "<[0 ~ 1 2 ~ 4 2 ~] [[3 2] 1 0 ~]>";
 const shuffle = (hatsSwing: string, gtrSwing: string) =>
   code(
     `const changes = "${FORM}"\n`,
     `hats: s("hh*8")${hatsSwing}.gain(.5)`,
     'drums: s("bd ~ sd ~")',
     'bass: chord(changes).rootNotes(2).struct("x x x x").s("ebass").lpf(600)',
-    'chords: chord(changes).voicing().s("piano").gain(.6)',
-    `gtr: n("${CALL}").scale("C3:blues")${gtrSwing}.s("crunch")`,
+    'chords: chord(changes).anchor("a4").voicing().s("piano").gain(.6)',
+    `gtr: n("${CALL}").scale("C5:blues")${gtrSwing}.s("crunch")`,
   );
 const SHUFFLE_STARTER = shuffle("⟪⟫", "⟪⟫");
 const SHUFFLED = shuffle(SWING, SWING);
@@ -103,7 +100,7 @@ const SWING_MATCHER: Matcher = {
       id: "riff-swings",
       label: "The gtr line plays its eighths long–short",
       required: true,
-      skills: ["R13"],
+      skills: ["R13", "M08"],
       rule: "swing",
       track: "gtr",
       subdivision: 8,
@@ -120,19 +117,21 @@ const blues = (form: string, hats: string, ...lines: string[]) =>
     `const changes = "${form}"\n`,
     `hats: s("hh*8")${hats}.gain(.5)`,
     'bass: chord(changes).rootNotes(2).struct("x x x x").s("ebass").lpf(600)',
-    'chords: chord(changes).voicing().s("piano").gain(.6)',
+    'chords: chord(changes).anchor("c5").voicing().s("piano").gain(.6)',
     ...lines,
   );
-const call = (pattern: string, swing = "") => `mel: n("${pattern}").scale("C3:blues")${swing}.s("crunch")`;
-const answer = (pattern: string, swing = "") => `vox: n("${pattern}").scale("C4:blues")${swing}.s("organ")`;
+const call = (pattern: string, swing = "") => `mel: n("${pattern}").scale("C5:blues")${swing}.s("crunch")`;
+const answer = (pattern: string, swing = "") => `vox: n("${pattern}").scale("C5:blues")${swing}.s("organ")`;
 /** The starter: a new figure in every line, so nothing comes back. */
 const MAKE_STARTER = blues(
   FORM,
   "",
-  call("<[0 ~ 1 2 ~ 4 2 ~] [3 2 0 ~] ~ ~ [4 ~ 3 2 ~ 1 0 ~] [1 ~ 0 ~] ~ ~ [2 ~ 3 4 ~ 5 4 ~] [3 ~ ~ ~] ~ ~>"),
+  call(
+    "<[0 ~ 1 2 ~ 4 2 ~] [[3 2] 1 0 ~] ~ ~ [4 ~ 3 2 ~ 1 0 ~] [1 ~ 0 ~] ~ ~ [2 ~ 3 4 ~ 5 4 ~] [2 ~ 0 ~] ~ ~>",
+  ),
 );
 /** The call in bars 1–2 of every line (a four-bar loop with one idea in it), and three answers that change. */
-const CALLS = "<[0 ~ 1 2 ~ 4 2 ~] [3 2 0 ~] ~ ~>";
+const CALLS = "<[0 ~ 1 2 ~ 4 2 ~] [[3 2] 1 0 ~] ~ ~>";
 const ANSWERS =
   "<~ ~ [~ 4 5 4 ~ 2 ~ ~] [1 ~ 0 ~] ~ ~ [~ 5 ~ 4 3 4 ~ ~] [2 1 0 ~] ~ ~ [~ 4 2 1 ~ 0 ~ ~] [~ ~ 2 4]>";
 
@@ -298,7 +297,10 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
       role: "checkpoint",
       prompt:
         "This blues in C plays straight. Make it shuffle: add a swing call to the `hats:` line and to the `gtr:` line, in the two highlighted spots. Done when both lines play their eighths long–short.",
-      skills: [{ skill: "R13", w: 1 }],
+      skills: [
+        { skill: "R13", w: 0.7 },
+        { skill: "M08", w: 0.3 },
+      ],
       hints: null,
       swing: { subdivision: 8, amount: 1 / 3 },
       code: { starter: SHUFFLE_STARTER },
@@ -310,7 +312,6 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
         { c: "must-use", tool: ["tb.swingBy", "tb.swing"], min: 2, feedback: "code.must-use" },
       ],
       target: { audible: true, showRoll: false },
-      feedbackText: { "rubric.unmet": "{label}: not yet." },
       tests: [
         { name: "reference", response: { code: SHUFFLED }, expect: "pass" },
         {
@@ -348,6 +349,11 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
     items: [12, 16],
     perSkillMin: 2,
     families: {
+      S09: ["fam.key.scale-spell"],
+      S10: ["fam.key.scale-spell"],
+      S11: ["fam.key.scale-spell"],
+      C06: ["fam.chd.spell"],
+      H10: ["fam.frm.blues"],
       F04: ["fam.frm.blues"],
       R13: ["fam.rhy.swing"],
     },
@@ -377,6 +383,7 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
         track: "@melody",
         unitBars: 2,
         minRatio: 0.3,
+        shape: "either",
       },
       {
         id: "form",
@@ -408,7 +415,6 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
         ratio: [1.6, 2.4],
       },
     ],
-    feedbackText: { "rubric.unmet": "{label}: not yet." },
     tests: [
       {
         name: "the starter: a new figure in every line",
@@ -428,6 +434,18 @@ export const checkpoint: CheckpointDef = defineCheckpoint({
             "<C7 F7 C7!2 F7!2 C7!2 G7 F7 [C7 F7] [C7 G7]>",
             SWING,
             call(CALLS, SWING),
+            answer(ANSWERS, SWING),
+          ),
+        },
+        expect: "pass",
+      },
+      {
+        name: "the riff moved by scale steps inside C4:minor over IV and V",
+        response: {
+          code: blues(
+            FORM,
+            SWING,
+            'mel: n("<[0 ~ 2 3 ~ 4 3 ~] [2 1 0 ~] ~ ~ [2 ~ 4 5 ~ 6 5 ~] [4 3 2 ~] ~ ~ [3 ~ 5 6 ~ 7 6 ~] [5 4 3 ~] ~ ~>").scale("C4:minor").swingBy(1/3, 4).s("crunch")',
             answer(ANSWERS, SWING),
           ),
         },

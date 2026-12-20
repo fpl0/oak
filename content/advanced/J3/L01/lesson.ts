@@ -2,13 +2,14 @@
 // the bass and plays four notes in the middle of the keyboard: 3 5 7 9 with the 3rd lowest (the A voicing) or
 // 7 9 3 5 with the 7th lowest (the B voicing); on a dominant the 13th takes the 5th's place. Through a ii–V–I they
 // alternate, A B A or B A B, so the hand hardly moves. `.dict("lefthand")` holds exactly these shapes;
-// `.anchor()` sets how high the hand sits, and `.offset(1)` moves every chord to its next placement up, which in
-// `lefthand` is the other shape.
+// `.anchor()` sets how high the hand sits, and `.offset(-1)` moves every chord to its next placement down, which in
+// `lefthand` is the other shape in the left-hand register (`E3–D4`).
 //
 // What the dictionary really does (evaluated, AUTHORING §20.5): `voicing()` places each chord of `lefthand` with
 // its top note at or below the anchor (c5 by default), so in F the default plays Gm7 as A, C7 as B and F^7 as B,
 // a jump up at F^7 (E4 G4 A4 C5); with `.anchor("a4")` it plays A B A (Bb3 D4 F4 A4 | Bb3 D4 E4 A4 | A3 C4 E4
-// G4). `.offset(1)` before `.voicing()` gives B A B; after `.voicing()` it does nothing. `.mode("duck")` leaves out
+// G4). `.offset(-1)` before `.voicing()` gives B A B in the left-hand register (F3 A3 Bb3 D4 | E3 A3 Bb3 D4 | E3
+// G3 A3 C4); `.offset(1)` gives B A B an octave higher; after `.voicing()` it does nothing. `.mode("duck")` leaves out
 // the one note EQUAL to the anchor so the chord does not double the melody (anchor A4: Gm7 plays Bb3 D4 F4); it
 // does not remove the root, which the shapes have already left to the bass.
 //
@@ -53,7 +54,7 @@ const BAB = "[f3,a3,bb3,d4] [e3,a3,bb3,d4] [e3,g3,a3,c4] [e3,g3,a3,c4]";
 /** The rhythm section: the jazz kit's ride and hats, the upright on the roots in two. */
 const RIDE = 'drums: s("rd [rd rd] rd [rd rd]").swingBy(1/3, 4).bank("jazzkit")';
 const HATS = 'hats: s("~ hh ~ hh").bank("jazzkit")';
-const BASS = 'bass: note("<[g2 d2] [c2 g1] [f1 c2] [f1 a1]>").s("upright")';
+const BASS = 'bass: note("<[g1 d2] [c2 g1] [f1 c2] [f1 a1]>").s("upright")';
 const lefthand = (calls: string) => `chords: chord("${CHANGES}").dict("lefthand")${calls}.voicing()${COMP}`;
 
 const SHELL_TRIO = code(RIDE, HATS, BASS, handChords(SHELLS));
@@ -73,7 +74,7 @@ const OFFSET_STARTER = code(
   `chords: chord("${CHANGES}").dict("lefthand")⟪.anchor("a4")⟫.voicing()${COMP}`,
 );
 const offsetAnswer = (calls: string) => code(RIDE, BASS, lefthand(calls));
-const OFFSET_SOLUTION = offsetAnswer('.anchor("a4").offset(1)');
+const OFFSET_SOLUTION = offsetAnswer('.anchor("a4").offset(-1)');
 
 /** S6: the vibes hold A4 over the comping; the second take keeps the chords off that note. */
 const MEL = 'mel: note("a4").s("vibes")';
@@ -119,7 +120,7 @@ const KEYS = { roll: false, staff: false, keyboard: true } as const;
 
 export default defineLesson({
   id: "J3.L01",
-  version: 5,
+  version: 7,
   title: "Rootless A/B Voicings",
   objective:
     "I can voice a ii–V–I with rootless A and B voicings, by hand and with the left-hand dictionary.",
@@ -146,10 +147,12 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "shells-then-rootless",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Bass and drums are the same both times. Listen to the Rhodes in both takes. Notice which take sounds richer, and where on the keyboard each one sits: low, or in the middle.",
+          "The bass and drums stay the same. In which take do the lowest Rhodes notes sit farther above the bass?",
+        recallCue:
+          "Sing the bottom of the piano part as the bass moves. Where does one stay put while the other jumps?",
         skills: [{ skill: "J09", w: 1 }],
         hints: null,
         tests: [],
@@ -255,7 +258,7 @@ export default defineLesson({
             "Those are the right four notes with {got} at the bottom. An A voicing stands on the chord's 3rd.",
           "kb.extra-note":
             "{got} doesn't belong: the voicing leaves the root to the bass and keeps four notes.",
-          "kb.missing-note": "{exp} is missing: the voicing has the 3rd, the 5th, the 7th and the 9th.",
+          "kb.missing-note": "One note is missing: the voicing has the 3rd, the 5th, the 7th and the 9th.",
         },
         tests: [
           { name: "A C E G", response: { answer: { midi: [57, 60, 64, 67] } }, expect: "pass" },
@@ -295,7 +298,7 @@ export default defineLesson({
         version: 1,
         role: "check",
         prompt:
-          "The Rhodes comps in shells. Rewrite the four chords in note names as rootless voicings: Gm7 as an A voicing, C7 as a B voicing, Fmaj7 (bars 3 and 4) as an A voicing. Each is four notes with no root. Keep `.struct()` and the rest of the chain.",
+          "The Rhodes comps in shells. Rewrite the four chords in note names as rootless voicings: Gm7 as an A voicing (3–5–7–9), C7 as a B voicing (7–9–3–13, replacing the 5th with the 13th), and Fmaj7 (bars 3 and 4) as an A voicing (3–5–7–9). Each is four notes with no root. Keep `.struct()` and the rest of the chain.",
         skills: [{ skill: "J09", w: 1 }],
         swing: SWUNG,
         code: { starter: HAND_STARTER },
@@ -306,13 +309,13 @@ export default defineLesson({
         target: { audible: true },
         feedbackText: {
           "harmony.pcset":
-            "Not yet: one chord has a note too many or too few. Each chord is four notes, no root, with the 9th in it.",
+            "Not yet: check the notes of each chord. Each voicing has four notes with no root—3–5–7–9 on Gm7 and Fmaj7, and 7–9–3–13 on C7 (the 13th replaces the 5th on a dominant).",
           "harmony.bass":
             "Not yet: the right notes with the wrong one at the bottom. An A voicing stands on the chord's 3rd, a B voicing on its 7th.",
         },
         hints: ladder(
           "Look at the lowest note of each shell: the bass already plays it. A rootless voicing leaves it out.",
-          "Leave the root to the bass. Gm7's A voicing is its 3rd, 5th, 7th and 9th from the 3rd up; C7's B voicing starts on its 7th.",
+          "Leave the root to the bass. Gm7's A voicing is its 3rd, 5th, 7th and 9th from the 3rd up; C7's B voicing starts on its 7th and uses the 13th in place of the 5th.",
           "Bar 1 is `[bb3,d4,f4,a4]`. Bar 2 keeps three of those notes and moves F down a half step.",
         ),
         tests: [
@@ -382,7 +385,7 @@ export default defineLesson({
         version: 1,
         role: "check",
         prompt:
-          "Anchored at A4, the dictionary plays what you wrote: A B A. Add one call before `.voicing()` so every chord moves to the dictionary's other placement and the progression runs B A B. Keep the dictionary and the anchor. Done when the first chord stands on F, the 7th of Gm7.",
+          "Anchored at A4, the dictionary plays what you wrote: A B A. Add one call before `.voicing()` so every chord moves one placement down to the dictionary's other shape and the progression runs B A B in the middle of the keyboard. Keep the dictionary and the anchor. Done when the first chord stands on F, the 7th of Gm7.",
         skills: [{ skill: "J09", w: 1 }],
         swing: SWUNG,
         code: { starter: OFFSET_STARTER },
@@ -404,14 +407,14 @@ export default defineLesson({
         },
         hints: ladder(
           "Compare the lowest note of each chord now with the target's: Gm7 should stand on its 7th, not its 3rd.",
-          "The dictionary keeps two shapes for each chord. A call between `.dict()` and `.voicing()` moves every chord to its next placement up.",
-          "The call takes a number, `1` for one placement up, and it goes before `.voicing()`.",
+          "The dictionary keeps two shapes for each chord. A call between `.dict()` and `.voicing()` moves every chord one placement down into the middle of the keyboard.",
+          "The call takes a number, `-1` for one placement down, and it goes before `.voicing()`.",
         ),
         tests: [
           { name: "reference", response: { code: OFFSET_SOLUTION }, expect: "pass" },
           {
-            name: "one placement down",
-            response: { code: offsetAnswer('.anchor("a4").offset(-1)') },
+            name: "one placement up",
+            response: { code: offsetAnswer('.anchor("a4").offset(1)') },
             expect: "pass",
           },
           {
@@ -420,8 +423,8 @@ export default defineLesson({
             expect: "pass",
           },
           {
-            name: "the hand moved to D5 instead",
-            response: { code: offsetAnswer('.anchor("d5")') },
+            name: "the hand moved to D4 instead",
+            response: { code: offsetAnswer('.anchor("d4")') },
             expect: "pass",
           },
           {
@@ -436,7 +439,7 @@ export default defineLesson({
               code: code(
                 RIDE,
                 BASS,
-                `chords: chord("${CHANGES}").dict("lefthand").anchor("a4").voicing().offset(1)${COMP}`,
+                `chords: chord("${CHANGES}").dict("lefthand").anchor("a4").voicing().offset(-1)${COMP}`,
               ),
             },
             expect: "fail",
@@ -488,9 +491,9 @@ export default defineLesson({
             q: "choice",
             prompt: 'What does `.mode("duck")` leave out of Gm7 and C7?',
             options: [
-              { id: "melody-note", label: "A4, the note the vibes hold" },
-              { id: "root", label: "The root" },
-              { id: "bottom", label: "The lowest note" },
+              { id: "melody-note", label: "The A4 held by the vibes" },
+              { id: "root", label: "The root of each chord" },
+              { id: "bottom", label: "The bottom Rhodes note" },
             ],
             correct: ["melody-note"],
           },
@@ -523,7 +526,7 @@ export default defineLesson({
         role: "practice",
         title: "Rootless ii–V–I",
         prompt:
-          "Turn the shells into rootless voicings for your song's opening and the first four bars of each time through, all in F. Each chord is four notes, no root, sounding on beat 1 of its bar, the lowest note alternating A B A or B A B. Write them by hand or with the dictionary.",
+          "Turn the shells into rootless voicings for your song's opening in F: four notes, no root, on beat 1 of each bar, alternating A B A or B A B (on C7, the 13th replaces the 5th: 7–9–3–13 or 3–13–7–9). Write them by hand or with the dictionary.",
         skills: [{ skill: "J09", w: 1 }],
         swing: SWUNG,
         code: { starter: MAKE_STARTER },
@@ -549,12 +552,10 @@ export default defineLesson({
             contains: ["snd.vibes"],
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral. The rhythm is
-        // the learner's, so a chord that starts after the bar line is described by its sound, not as "late".
+        // The rhythm is the learner's, so a chord that starts after the bar line is described by its sound, not as "late".
         feedbackText: {
-          "rubric.unmet": "{label}: not yet.",
           "harmony.pcset":
-            "Listen to bar {bar}: that chord has a note too many or too few. A rootless voicing is four notes, no root, the 9th in it.",
+            "Listen to bar {bar}: check the notes of that chord. A rootless voicing has four notes with no root—with the 9th on Gm7 and Fmaj7, and the 9th and 13th (in place of the 5th) on C7.",
           "harmony.bass":
             "Bar {bar}: the right notes, with the other shape's note at the bottom. From chord to chord the lowest note moves between a 3rd and a 7th.",
           "harmony.shifted":

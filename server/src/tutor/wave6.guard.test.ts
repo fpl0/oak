@@ -217,6 +217,22 @@ describe("applied and borrowed numerals on the palette", () => {
     expect(answerLeaks("Your V in bar 3 is right.", f, 3)).toEqual([]);
   });
 
+  test("minor-key flat-prefixed numerals (bVI, bVII, bIII) reference major-scale steps without double-flatting", () => {
+    const dmStep = variant(BORROWED_STEP, { solutions: ["i bVI bVII bIII"], key: "D minor" });
+    const dmForms = answerForms(dmStep, "i iv V i");
+    // In D minor: bVI is Bb (not A), bVII is C (not B), bIII is F (not E).
+    for (const text of ["bVI", "bVII", "bIII", "[[chord:Bb]]", "Bb", "[[chord:C7]]", "[[chord:F7]]"])
+      expect(answerLeaks(text, dmForms, 3).length).toBeGreaterThan(0);
+    for (const text of ["[[chord:A7]]", "[[chord:B7]]", "[[chord:E7]]"])
+      expect(answerLeaks(text, dmForms, 3)).toEqual([]);
+
+    // Applied V7/bVI in C minor targets Ab -> V7/bVI is Eb7 (not D7!).
+    const cmStep = variant(APPLIED_STEP, { solutions: ["i V7/bVI bVI V7"], key: "C minor" });
+    const cmForms = answerForms(cmStep, "i iv bVI V7");
+    expect(answerLeaks("Bar 2 is Eb7.", cmForms, 3).length).toBeGreaterThan(0);
+    expect(answerLeaks("Bar 2 is D7.", cmForms, 3)).toEqual([]);
+  });
+
   test("a pivot chord named in two keys: the second numeral is the answer, the learner's own is not", () => {
     expect(leak(PIVOT_STEP, "[[rn:ii]]")).toEqual(["answer rn: ii"]);
     expect(leak(PIVOT_STEP, "It is vi, then ii.")).toContain("answer sequence: vi ii");
@@ -352,6 +368,28 @@ describe("a chromatic degree, a key to find, a push", () => {
       "the note D",
     ])
       expect(leaks(KEY_PLAN_STEP, text)).toBe(false);
+  });
+
+  test("tritone modulation allows both up and down six half steps", () => {
+    const tritone = variant(KEY_PLAN_STEP, {
+      solutions: ['mel: n("<[0 2 4 2] [4 ~ 2 ~]>").scale("<C4:major!4 F#4:major!4>").s("piano")'],
+      keyPlan: [
+        { bar: 1, key: "C major" },
+        { bar: 5, key: "F# major" },
+      ],
+    });
+    const f = answerForms(tritone, W6_LEARNER[KEY_PLAN_STEP.id]);
+    for (const text of [
+      "It moves up 6 half steps.",
+      "It moves down 6 half steps.",
+      "six half steps higher",
+      "six half steps lower",
+      "It drops 6 half steps.",
+      "up a tritone",
+      "down a tritone",
+    ])
+      expect(answerLeaks(text, f, 3).length).toBeGreaterThan(0);
+    expect(answerLeaks("It moves up 5 half steps.", f, 3)).toEqual([]);
   });
 
   test("a single-key solution never makes its key a secret", () => {

@@ -1,10 +1,10 @@
 // JC4 Reharmonize a Standard (contracts §6.6 JC4, content/specs/J5.md): the brief of content/capstones.ts graded
 // through the real grader in capstone mode, the way the capstone workspace grades it, with the picked song's melody
 // passed as `GradeContext.songMelody` (the host reads it from the song's answer key).
-//   - The song: neither Georgia on My Mind nor Body and Soul has an answer key yet (author:repertoire), so every
-//     piece here reharmonizes a STAND-IN standard written for this test: Oak's own sixteen-bar ballad in F, A A B A,
-//     in the plain setting the host builds (the tune over its original sevenths), never served. Once a song's key
-//     exists, the last block grades that song's own setting.
+//   - The song: Georgia on My Mind has its answer key (content/repertoire/georgia-on-my-mind/song.ts, graded in the
+//     last block and in ./brief-tests.ts), while Body and Soul does not yet; the earlier blocks exercise every rubric
+//     edge case against a STAND-IN standard written for this test: Oak's own sixteen-bar ballad in F, A A B A, in the
+//     plain setting the host builds (the tune over its original sevenths), never served.
 //   - Three, four and five devices pass; two fail naming the ones still open; one note of the tune moved fails
 //     naming its bar; new chords that clash with the tune's long notes fail the tensions line; one device used three
 //     times (the right device, the wrong result) fails; the unchanged song and the starter fail.
@@ -154,7 +154,7 @@ describe("the brief", () => {
       devices: ["tritone sub", "secondary ii–V", "backdoor", "diminished passing"],
       min: 3,
     });
-    expect(jc4.song).toEqual(["song.georgia-on-my-mind", "song.body-and-soul"]);
+    expect(jc4.song).toEqual(["song.georgia-on-my-mind"]);
     expect(jc4.opensAfter).toEqual({ checkpoints: ["J.CP2"] });
     expect(jc4.sessionDefs.map((s) => [s.id, !!s.release])).toEqual([
       ["JC4.S1", false],
@@ -337,7 +337,7 @@ function songSetting(song: SongDef, changes: readonly string[]): string {
     `const changes = "<${changes.join(" ")}>"`,
     "",
     `bass: chord(changes).rootNotes(2).s("upright").lpf(900)`,
-    `chords: chord(changes).voicing().s("rhodes").gain(.6)`,
+    `chords: chord(changes).anchor("e4").mode("below").voicing().s("rhodes").gain(.6)`,
     `mel: ${layer}`,
   ].join("\n");
 }
@@ -352,15 +352,15 @@ async function songNotes(song: SongDef): Promise<grader.SongMelodyNote[]> {
 
 /**
  * Georgia on My Mind: a tritone sub for the C7 of bar 14 (G♭7 down a half step into bar 15's F∆7; the tune's A there is its ♯9), a backdoor
- * into bar 31 (B♭m7 E♭7 for the Gm7 C7 of bar 30), and a passing F♯°7 on beat 4 of bar 31, climbing F, F♯, G into
+ * into bar 16 (B♭m7 E♭7 on beats 3–4 of bar 15 under the held F4, resolving to F in bar 16), and a passing F♯°7 on beat 4 of bar 31, climbing F, F♯, G into
  * the Gm7 of bar 32 under the held F (a half step below F♯: one of the diminished seventh's tensions). Applied only
  * where the chart still has the chords these replace. The chart's own Em7 A7 → Dm7 is a secondary ii–V: graded
  * beside the song's chart (`songForm`), it is the song's, not the learner's.
  */
 const GEORGIA_DEVICES: Record<number, [string, string]> = {
   14: ["[Gm7 C7]", "[Gm7 Gb7]"],
-  30: ["[Gm7 C7]", "[Bbm7 Eb7]"],
-  31: ["F^7", "[F^7@3 F#o7]"],
+  15: ["[F6 Bb7]", "[F6@2 Bbm7 Eb7]"],
+  31: ["F6", "[F6@3 F#o7]"],
 };
 
 for (const slug of ["georgia-on-my-mind", "body-and-soul"]) {
@@ -386,6 +386,23 @@ for (const slug of ["georgia-on-my-mind", "body-and-soul"]) {
         for (const [bar, [, now]] of Object.entries(GEORGIA_DEVICES)) changes[Number(bar) - 1] = now;
         const r = await grade(songSetting(song, changes), await songNotes(song), song.key);
         if (failing(r).length) throw new Error(explain(r));
+        // No m2/b9 clashes between melody and anchored comping across all 32 bars (bars 14, 15, 24, 31 included).
+        const ev = await evaluate(songSetting(song, changes), 32);
+        const frac = (s: string) => {
+          const [a, b] = s.split("/").map(Number);
+          return b ? (a as number) / b : (a as number);
+        };
+        const melEv = ev.events.filter((e) => e.track === "mel" && e.midi !== null);
+        const chEv = ev.events.filter((e) => e.track === "chords" && e.midi !== null);
+        const clashes = melEv.flatMap((m) =>
+          chEv
+            .filter((c) => frac(c.begin) < frac(m.end) - 1e-6 && frac(c.end) > frac(m.begin) + 1e-6)
+            .filter((c) => {
+              const d = Math.abs((c.midi as number) - (m.midi as number));
+              return d === 1 || d === 13;
+            }),
+        );
+        expect(clashes).toEqual([]);
       });
   });
 }

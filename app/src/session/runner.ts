@@ -7,6 +7,7 @@
 import type { Session, SessionPlan, SessionSummary, SkillMap } from "@oak/api";
 import { type Actor, createActor, fromPromise } from "xstate";
 import { create } from "zustand";
+import { warmupOrder } from "../drills/warmup-plan.ts";
 import { ActivityClock } from "../lib/telemetry.ts";
 import { type EndInput, isPausedValue, type RunnerStatus, sessionMachine, statusOf } from "./machine.ts";
 import {
@@ -22,7 +23,12 @@ import {
 import { phaseOf, restoreSession, sessionEndBody, useSession } from "./store.ts";
 import type { SessionBlock } from "./types.ts";
 
-export type SessionPath = "/session" | "/session/coda" | "/";
+export type SessionPath = "/session" | "/session/coda" | "/" | `/capstone/${string}`;
+
+function directPath(session: Session): SessionPath | null {
+  if (!session.directCapstone || session.kind !== "capstone" || !session.mapItemId) return null;
+  return `/capstone/${session.mapItemId.replace(/\.S\d+$/, "")}`;
+}
 
 export interface RunnerDeps {
   startSession(body: {
@@ -30,6 +36,8 @@ export interface RunnerDeps {
     mapItemId: Session["mapItemId"];
     targetMinutes: Session["targetMinutes"];
   }): Promise<Session>;
+  /** A hand-in may have succeeded before an older client closed its session. */
+  capstoneFinished?(item: string): Promise<boolean>;
   endSession(input: EndInput): Promise<SessionSummary>;
   /** Snapshot for the Coda's "what moved": map levels and can-do statuses before the session. */
   baseline(): Promise<Baseline>;
@@ -101,12 +109,15 @@ export function createRunner(deps: RunnerDeps) {
   let timer: unknown = null;
   let clock = new ActivityClock(deps.now);
   let lastSaved = 0;
+  let resuming: Promise<void> | null = null;
+  let resumeEpoch = 0;
 
   const go = (to: SessionPath) => navigate?.(to);
 
   const persist = (force = false) => {
     const s = useSession.getState();
     if (s.session === null || s.plan === null) return;
+    if (view.getState().ended?.sessionId === s.session.id) return;
     const t = deps.now();
     if (!force && t - lastSaved < 2_000) return;
     lastSaved = t;
@@ -123,6 +134,7 @@ export function createRunner(deps: RunnerDeps) {
         phaseMs: s.phaseMs,
         wrap: s.wrap,
         wrappedEarly: s.wrappedEarly,
+        wrappedFrom: s.wrappedFrom,
         paused: false,
       },
       baseline,
@@ -193,7 +205,7 @@ export function createRunner(deps: RunnerDeps) {
       title: s.plan?.title ?? "",
     };
     saveEnded(deps.storage, rec);
-    clearActive(deps.storage);
+    clearActive(deps.storage, s.session.id);
     view.setState({ ended: rec });
   };
 
@@ -218,7 +230,8 @@ export function createRunner(deps: RunnerDeps) {
           if (!staysOnRoute) go(params.block === "coda" ? "/session/coda" : "/session");
         },
         onDone: () => {
-          clearActive(deps.storage);
+          const id = useSession.getState().session?.id;
+          if (id) clearActive(deps.storage, id);
         },
       },
     });
@@ -235,13 +248,26 @@ export function createRunner(deps: RunnerDeps) {
     actor.start();
     const s = useSession.getState();
     if (s.plan && s.session && s.block)
-      actor.send({ type: "BEGIN", plan: s.plan, session: s.session, block: s.block });
+      actor.send({
+        type: "BEGIN",
+        plan: s.plan,
+        session: s.session,
+        block: s.block,
+        endBody: sessionEndBody(s),
+      });
     let prev: SessionBlock | null = s.block;
-    unsubStore = useSession.subscribe((next) => {
+    unsubStore = useSession.subscribe((next, before) => {
       if (next.block !== prev) {
         prev = next.block;
-        actor?.send({ type: "SYNC", block: next.block, endBody: sessionEndBody(next) });
-      }
+        if (
+          before.wrap === "wrapping" &&
+          before.block === "make" &&
+          next.block === "new" &&
+          next.wrap !== "wrapping"
+        )
+          actor?.send({ type: "CANCEL_WRAP" });
+        else actor?.send({ type: "SYNC", block: next.block, endBody: sessionEndBody(next) });
+      } else if (next.warmupIndex !== before.warmupIndex) persist(true);
     });
     unlisten =
       deps.listen?.(
@@ -278,9 +304,13 @@ export function createRunner(deps: RunnerDeps) {
           }),
           baselineSafely(),
         ]);
-        // One open session per learner day (wave3.md §5.1): when another tab already opened today's session the
-        // server answers with that one. Join it: at the block this browser saved for it, else from the top of
-        // the plan with the open session's own kind and item.
+        // A repeated Start in this tab can return its own open session. Restore only that session's progress.
+        const direct = directPath(session);
+        if (direct) {
+          view.setState({ starting: false });
+          go(direct);
+          return;
+        }
         const saved = loadActive(deps.storage, session.id);
         if (saved) {
           view.setState({ baseline: saved.baseline, starting: false, recapDone: saved.recapDone });
@@ -300,26 +330,57 @@ export function createRunner(deps: RunnerDeps) {
      * Resume a session left open today (after a reload or a visit elsewhere). Restores the saved block when this
      * browser has it; otherwise starts the open session from the top of today's plan.
      */
-    async resume(open: Session, plan: SessionPlan): Promise<void> {
-      const cur = useSession.getState();
-      if (actor && cur.session?.id === open.id) {
-        if (view.getState().paused) this.resumeClock();
-        go(cur.block === "coda" ? "/session/coda" : "/session");
-        return;
-      }
-      const saved = loadActive(deps.storage, open.id);
-      if (saved) {
-        view.setState({ ...INITIAL_VIEW, baseline: saved.baseline, recapDone: saved.recapDone });
-        restoreSession(saved.state);
-      } else {
-        view.setState({
-          ...INITIAL_VIEW,
-          baseline: await baselineSafely(),
-          recapDone: plan.returning?.recap == null,
-        });
-        useSession.getState().begin(joinedPlan(plan, open), open);
-      }
-      launch();
+    resume(open: Session, plan: SessionPlan): Promise<void> {
+      if (resuming) return resuming;
+      const epoch = resumeEpoch;
+      let done = false;
+      let run: Promise<void> | undefined;
+      run = (async () => {
+        try {
+          const finished =
+            open.kind === "capstone" &&
+            !!open.mapItemId &&
+            (await deps.capstoneFinished?.(open.mapItemId).catch(() => false));
+          if (epoch !== resumeEpoch) return;
+          const direct = !finished && directPath(open);
+          if (direct) {
+            go(direct);
+            return;
+          }
+          const cur = useSession.getState();
+          if (actor && cur.session?.id === open.id) {
+            if (view.getState().paused) this.resumeClock();
+            if (finished && cur.block !== "coda") cur.enter("coda");
+            else go(cur.block === "coda" ? "/session/coda" : "/session");
+            return;
+          }
+          const saved = loadActive(deps.storage, open.id);
+          if (saved) {
+            view.setState({ ...INITIAL_VIEW, baseline: saved.baseline, recapDone: saved.recapDone });
+            restoreSession(saved.state);
+          } else {
+            const baseline = await baselineSafely();
+            if (epoch !== resumeEpoch) return;
+            view.setState({
+              ...INITIAL_VIEW,
+              baseline,
+              recapDone: plan.returning?.recap == null,
+            });
+            useSession.getState().begin(joinedPlan(plan, open), open);
+            if (finished) {
+              const main = Math.round(open.activeMinutes * 60_000);
+              useSession.setState({ activeMs: main, phaseMs: { warmup: 0, main, make: 0, coda: 0 } });
+            }
+          }
+          if (finished) useSession.getState().enter("coda");
+          launch();
+        } finally {
+          done = true;
+          if (resuming === run) resuming = null;
+        }
+      })();
+      if (!done) resuming = run;
+      return run;
     },
     pause() {
       useSession.getState().pause();
@@ -333,6 +394,9 @@ export function createRunner(deps: RunnerDeps) {
     },
     wrapUp() {
       useSession.getState().wrapUp();
+    },
+    cancelWrap() {
+      useSession.getState().cancelWrap();
     },
     keepGoing() {
       useSession.getState().keepGoing();
@@ -348,11 +412,14 @@ export function createRunner(deps: RunnerDeps) {
     retryEnd() {
       actor?.send({ type: "RETRY_END" });
     },
-    /** "Done for today": the store's coda report, the machine's FINISH, and back to Today (or `to`, or stay). */
+    /** "Done for today": record the Coda and go back to Today (or `to`, or stay). */
     finish(to: SessionPath | null = "/") {
       const s = useSession.getState();
       if (s.block === "coda") s.reportBlockDone({ block: "coda", source: "coda" });
-      actor?.send({ type: "FINISH" });
+      // The store reports the last block synchronously. Its SYNC normally finishes the actor already.
+      if (actor?.getSnapshot().status === "active") actor.send({ type: "FINISH" });
+      resumeEpoch++;
+      resuming = null;
       teardown();
       useSession.getState().reset();
       view.setState({ status: "done" });
@@ -364,6 +431,8 @@ export function createRunner(deps: RunnerDeps) {
     },
     /** Tests: stop everything and forget. */
     dispose() {
+      resumeEpoch++;
+      resuming = null;
       teardown();
       useSession.getState().reset();
       view.setState(INITIAL_VIEW);
@@ -379,7 +448,7 @@ export function createRunner(deps: RunnerDeps) {
 export function joinedPlan(plan: SessionPlan, open: Pick<Session, "kind" | "mapItemId">): SessionPlan {
   if (plan.kind === open.kind && plan.mapItemId === open.mapItemId) return plan;
   if (open.kind === "keepalive") {
-    const first = plan.warmup.items[0];
+    const first = warmupOrder(plan.warmup.items)[0];
     return {
       ...plan,
       kind: "keepalive",

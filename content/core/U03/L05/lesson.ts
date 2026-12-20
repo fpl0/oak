@@ -42,7 +42,7 @@ const NUMBERS = {
 
 export default defineLesson({
   id: "U03.L05",
-  version: 5,
+  version: 11,
   title: "Same Song, Any Key",
   objective:
     "I can play the same tune in any major key by changing one word, and change key bar by bar with a pattern in .scale().",
@@ -136,9 +136,9 @@ export default defineLesson({
             q: "choice",
             prompt: "Pick what stays the same in all three keys.",
             options: [
-              { id: "numbers", label: "The numbers in `n`, and the labels on the roll" },
-              { id: "letters", label: "The letters of the notes" },
-              { id: "lowest", label: "The lowest note" },
+              { id: "numbers", label: "The numbers inside `n`" },
+              { id: "letters", label: "The note names" },
+              { id: "lowest", label: "The lowest pitch" },
             ],
             correct: ["numbers"],
           },
@@ -290,7 +290,8 @@ export default defineLesson({
     {
       id: "S6",
       kind: "ear",
-      title: "1 to 5, any key",
+      earTrials: 6,
+      title: "Degrees 1 to 5 in different keys",
       minutes: 1.25,
       graded: true,
       ui: { panels: NONE },
@@ -346,7 +347,7 @@ export default defineLesson({
         // Quiet mode or no microphone: "hear it in your head" (contracts §8.5); singing never gates.
         fallback: "skip",
         mode: "degree",
-        stimulus: { src: "code", code: deg("<[0 1 2 1] 0>", "A3:major"), bars: 2, showCode: false },
+        stimulus: { src: "code", code: deg("<[0 1 2 1] [0 ~ ~ ~]>", "A3:major"), bars: 2, showCode: false },
         cue: { context: "cadence", countInBars: 1, click: false, replays: -1 },
         target: { from: "degrees", degrees: ["1", "2", "3", "2", "1"] },
         labels: "numbers",
@@ -354,7 +355,7 @@ export default defineLesson({
         showTrace: "live",
         feedbackText: {
           "sing.drift":
-            "You drifted {cents}¢ {dir}. Hum home again, the note the chords end on, and step up from it.",
+            "Across the pattern, you were typically {cents}¢ {dir}. For a closer match, hum the home note with the last chord before you step up.",
         },
         tests: [],
       },
@@ -368,39 +369,44 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "your-tune-two-keys",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          'Your line from Leading Tone & Six is in the editor. Put a pattern in `.scale("< >")` so it plays two bars in C, then two bars in F, as the band does in this part of your song. Change the numbers in `n` too if you like. Done when the melody plays in two different keys.',
+          "Choose two bars from your Leading Tone & Six tune. If it’s one bar, add an answering bar. Use at least two different notes. With a pattern in `.scale()`, play the phrase in C for bars 1–2 and F for bars 3–4. Keep the numbers, rhythm and rests the same in both keys.",
         skills: [{ skill: "S03", w: 1 }],
         code: { starter: deg("<[0 2 1 4] [3 2 0 ~]>") },
-        bars: [1, 8],
+        bars: [4, 8],
         saveAs: "sketch",
         rubric: [
           {
             id: "two-keys",
-            // The effect, not the pattern: `<C4:major!2 C4:major!2>` names one key twice.
-            label: 'The tune plays in at least two different keys, set by a pattern in `.scale("< >")`',
+            label: "The same tune in C for bars 1–2 and F for bars 3–4",
             required: true,
             skills: ["S03"],
             rule: "custom",
-            fn: "distinct-keys",
-            // Corrections gate (AS-06): the tune visits the key, not a bass line under it.
-            params: { track: "@melody", alsoUses: ["tb.scale.patterned"] },
+            fn: "scale-line",
+            params: {
+              track: "mel",
+              key: "C major",
+              repeatIn: "F major",
+              unitBars: 2,
+              alsoUses: ["tb.scale.patterned"],
+            },
           },
           {
-            id: "four-bars",
-            label: "The piece is at least four bars long, so each key gets the whole tune",
+            id: "ends-home",
+            label: "The tune finishes on degree 1 of its last key",
             required: false,
-            skills: ["S03"],
-            rule: "bars",
-            min: 4,
+            skills: ["S02"],
+            rule: "ends-on-degree",
+            track: "mel",
+            degrees: ["1"],
           },
         ],
         hints: ladder(
-          "The tune must play in two different keys. Where in the line does the key live?",
-          "Put a pattern inside `.scale()`: `< >` with one key per bar, and `!2` to hold a key for two bars.",
-          "Inside `.scale()`, write `< >` around two different keys, each followed by `!2`: two bars in the first key, then two in the second.",
+          "Play just the first two bars. Can you hum the same tune starting higher or lower?",
+          "Keep one two-bar line in `n()`. In `.scale()` use `< >` with `!2` after each key to give it two bars.",
+          "Begin the pattern with `C4:major!2`. Give F major two bars too. Try starting F above or below middle C.",
         ),
         tests: [
           {
@@ -415,9 +421,9 @@ export default defineLesson({
             expect: "pass",
           },
           {
-            name: "beyond the brief: four keys, hats, a held ending",
+            name: "beyond the brief: F below C and a held ending",
             response: {
-              code: `${TEMPO}hats: s("hh*8").gain(.35)\nmel: n("<[0 2 4 2] [4 [5 4] 2 1] [0 2 4 7] [4 2 0@2]>").scale("<C4:major!4 D4:major!4 F4:major!4 G3:major!4>").s("piano")`,
+              code: deg("<[0 2 4 7] [4 [5 4] 0@2]>", "<C4:major C4:major F3:major F3:major>"),
             },
             expect: "pass",
           },
@@ -434,14 +440,28 @@ export default defineLesson({
             feedback: ["rubric.unmet"],
           },
           {
-            name: "C, then G below it",
+            name: "G instead of the song’s F",
             response: { code: deg("<[0 2 1 4] [3 2 0 ~]>", "<C4:major!2 G3:major!2>") },
-            expect: "pass",
+            expect: "fail",
+            feedback: ["rubric.unmet"],
           },
           {
-            name: "a new key every bar",
-            response: { code: deg("<[0 2 4 2] [4 2 0 ~]>", "<D4:major E4:major>") },
-            expect: "pass",
+            name: "the keys change a bar early",
+            response: { code: deg("<[0 2 4 2] [4 2 0 ~]>", "<C4:major F4:major>") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "a different tune in F",
+            response: { code: deg("<[0 2 4 2] [4 2 0 ~] [0 2 3 2] [4 2 0 ~]>", "<C4:major!2 F4:major!2>") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "one repeated note in each key",
+            response: { code: deg("0 0 0 0", "<C4:major!2 F4:major!2>") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
           },
           {
             name: "a new tune, still one key",

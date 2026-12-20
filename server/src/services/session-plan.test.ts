@@ -77,7 +77,7 @@ describe("helpers", () => {
     expect(gapDays("2027-03-01", "2027-03-05")).toBe(3);
   });
   test("labels never show counts; the Light constraint is deterministic", () => {
-    expect(warmupLabel(0)).toBe("No review today");
+    expect(warmupLabel(0)).toBe("No review planned right now");
     expect(warmupLabel(281)).toBe("Today's review ≈ 5 min");
     expect(warmupLabel(20)).toBe("Today's review ≈ 1 min");
     expect(lightConstraint("U05.L03", "2027-03-01")).toBe(lightConstraint("U05.L03", "2027-03-01"));
@@ -172,6 +172,20 @@ describe("SessionPlanService.today", () => {
     expect(fixture({ target: 20, scaled: 12 }).svc.today(NOW).main?.splitPart).toBeNull();
   });
 
+  test("mid-lesson target changes preserve a second half without splitting ordinary longer days", () => {
+    const progress = { status: "in_progress", currentStep: "S7", splitPart: null, pastWrap: true } as const;
+    expect(fixture({ target: 15, progress }).svc.today(NOW).main?.splitPart).toBe("B");
+    for (const target of [20, 25] as const) {
+      expect(fixture({ target, progress }).svc.today(NOW).main?.splitPart).toBeNull();
+      const resumed = fixture({ target, progress: { ...progress, splitPart: "A" } }).svc.today(NOW).main;
+      expect(resumed).toMatchObject({
+        splitPart: "B",
+        resumeStep: "S7",
+        estMinutes: target === 20 ? 13 : 18,
+      });
+    }
+  });
+
   test("checkpoint and capstone days plan a 3-minute warm-up; a 15-minute learner is told about 20 minutes", () => {
     const cp = fixture({
       target: 15,
@@ -225,5 +239,55 @@ describe("SessionPlanService.today", () => {
     const p = fixture({ next: null }).svc.today(NOW);
     expect(p).toMatchObject({ kind: "review", mapItemId: null, main: null });
     expect(p.warmup.moreAvailable).toBe(true);
+  });
+
+  test("Track A focus: when mapItemId is already one of A1.L01–A1.L04, sideLesson and alternatives do not duplicate it", () => {
+    const sideOffer = {
+      lessonId: "A1.L01" as LessonId,
+      title: "Waves & Harmonics",
+      estMinutes: 15,
+      placement: "alternative" as const,
+      note: "Optional side lesson, about 15 minutes: Waves & Harmonics.",
+    };
+    const svc = new SessionPlanService({
+      srs: {
+        day: () => "2027-03-10",
+        prepareDay: () => {},
+        planWarmup: () => ({
+          plan: { budgetSec: 300, plannedSec: 240, items: [], overflow: [], overflowSec: 0 },
+          items: [],
+        }),
+        planReviewDay: () => ({ blocks: [], overflow: [] }),
+      },
+      course: {
+        next: () => ({ id: "U05.L03" as SessionId, kind: "lesson", title: "Inversions" }),
+        history: () => ["U03.L01", "U03.L02"] as SessionId[],
+        nextCftSession: () => null,
+        gymCount: () => 0,
+        hasAudioProject: () => false,
+        lessonProgress: () => null,
+        lessonScaledMinutes: () => 12,
+        lastCompletedLesson: () => "U03.L02" as LessonId,
+        alternatives: () => [],
+        focus: () => "A",
+        trackNext: (t) =>
+          t === "A"
+            ? { id: "A1.L01" as SessionId, kind: "lesson", title: "Waves & Harmonics", trackId: "A" }
+            : null,
+        trackPosition: () => ({ sessionIndex: 1, sessionsTotal: 23 }),
+        sideLesson: () => sideOffer,
+      },
+      learner: {
+        profile: () => ({ targetMinutes: 20, timeZone: "UTC", rolloverHour: 4 }),
+        lastQualifyingDayBefore: () => "2027-03-09",
+        lastCanDo: () => null,
+        lastSketchId: () => "sk1",
+        tutorNote: () => null,
+      },
+    });
+    const plan = svc.today(NOW);
+    expect(plan.mapItemId).toBe("A1.L01");
+    expect(plan.sideLesson).toBeNull();
+    expect(plan.alternatives.some((a) => a.mapItemId === "A1.L01")).toBe(false);
   });
 });

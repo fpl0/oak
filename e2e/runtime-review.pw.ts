@@ -298,7 +298,7 @@ test("Listen QA: switching examples quickly keeps one live mirror and one source
   const problems = watch(page);
   await noHmr(page);
   await page.goto("/settings/listening");
-  // The listening pass has no separate wake button any more: the first Play wakes the sound (a user gesture).
+  await page.getByRole("combobox", { name: "Show" }).selectOption({ label: "Sounds and examples" });
   const plays = page.getByTestId("listen-list").getByRole("button", { name: /^Play / });
   await expect(plays.first()).toBeVisible({ timeout: 30_000 });
   const n = Math.min(await plays.count(), 6);
@@ -557,26 +557,39 @@ test("production: after the first load, an offline reload still opens the app fr
   const context = await browser.newContext({ baseURL: PROD });
   const page = await context.newPage();
   await page.goto("/");
-  await expect(page.getByTestId("page-title")).toBeVisible({ timeout: 30_000 });
+  const title = page.getByTestId("page-title");
+  await expect(title).toHaveText(/Today/, { timeout: 30_000 });
+  // The worker warms lazy routes concurrently. A single cached script can be just the boot script.
+  const manifest = await context.request.get("/asset-manifest.json");
+  expect(manifest.ok()).toBe(true);
+  const entries: Record<string, { file: string; css?: string[] }> = await manifest.json();
+  const assets = Object.values(entries)
+    .flatMap(({ file, css }) => [file, ...(css ?? [])])
+    .filter((f) => /\.(js|css)$/.test(f))
+    .map((f) => `/${f}`);
+  expect(assets.some((f) => f.endsWith(".js"))).toBe(true);
   await page.keyboard.press("a"); // wakes sound: registers /sw.js and warms the shell cache
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null, null, { timeout: 30_000 });
   await expect
     .poll(
       () =>
-        page.evaluate(async () => {
-          const cache = await caches.open("oak-shell-v1");
-          const keys = (await cache.keys()).map((r) => new URL(r.url).pathname);
-          return keys.includes("/") && keys.some((k) => k.endsWith(".js"));
-        }),
-      { timeout: 15_000 },
+        page.evaluate(
+          async (shell) => {
+            const cache = await caches.open("oak-shell-v1");
+            const keys = new Set((await cache.keys()).map((r) => new URL(r.url).pathname));
+            return shell.filter((path) => !keys.has(path));
+          },
+          ["/", "/boot.js", ...new Set(assets)],
+        ),
+      { timeout: 30_000 },
     )
-    .toBe(true);
+    .toEqual([]);
   await context.setOffline(true);
   await page.reload();
-  await expect(page.getByTestId("page-title")).toBeVisible({ timeout: 15_000 });
+  await expect(title).toHaveText(/Today/, { timeout: 15_000 });
   // A deep link offline falls back to the cached index (SPA) and renders its route.
   await page.goto("/settings/appearance");
-  await expect(page.getByTestId("page-title")).toHaveText(/Appearance|Settings/, { timeout: 15_000 });
+  await expect(title).toHaveText(/Appearance|Settings/, { timeout: 15_000 });
   await page.screenshot({ path: `${SHOTS}review-offline.png` });
   await context.setOffline(false);
   await context.close();

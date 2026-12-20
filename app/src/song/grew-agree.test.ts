@@ -33,10 +33,9 @@ const inSentence = (name: string) =>
 
 /** The parts each clause of a grew sentence names (longest names first, so a name inside another is not read twice). */
 function saidParts(sentence: string, names: readonly { id: SongPartId; name: string }[]) {
-  const tookOver = sentence.startsWith("Your code took over ");
-  const [first = "", second = ""] = sentence.split("; ");
-  let plays = tookOver ? "" : (first.split(" in ")[0] ?? "");
-  let rests = tookOver ? (first.split(" in ")[0] ?? "") : second;
+  const [first = "", second = ""] = sentence.split("Your take leaves the ");
+  let plays = first.split(" in ")[0] ?? "";
+  let rests = second.split(" silent")[0] ?? "";
   const said = { plays: new Set<SongPartId>(), rests: new Set<SongPartId>() };
   for (const p of [...names].sort((a, b) => b.name.length - a.name.length)) {
     const n = inSentence(p.name);
@@ -104,7 +103,7 @@ describe("Your song grew: the grid and the sentence agree", () => {
     expect(held).toContain("pad@a1");
     const played = partsPlayedByTake(j1, mine);
     expect(grewSentence(view, held, played)).toBe(
-      "The song now plays your chords in all three B sections; the pad rests there now.",
+      "The song now plays your chords in all three B sections. Your take leaves the pad silent.",
     );
     const { view: drawn, fresh } = grewView(view, held, played);
     const pad = drawn.cells.find((c) => c.part === "pad" && c.section === "a1");

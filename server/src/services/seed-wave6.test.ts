@@ -2,13 +2,24 @@
 // toolbox-aware lint under the unlocks of the first session that uses it, evaluates headlessly in Strudel and says
 // what its unit is about; every capstone draft lints clean under the unlocks of its own session and the released
 // pieces meet the rules of their briefs that the grader runs.
-import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { CapstoneDef, Exercise, KeySpec, ToolEntry, UnlockableId } from "@oak/content-kit";
-import { gradeCapstone, lintOak } from "@oak/grader";
+import {
+  evaluateForGrading,
+  gradeCapstone,
+  gradeExercise,
+  initRealm,
+  lintOak,
+  normalize,
+  songFormOf,
+} from "@oak/grader";
 import { evalHeadless, midisOf } from "@oak/grader/testing";
+import { CF_T_ARRANGE_RUBRIC } from "../../../content/capstones.ts";
+import { ContentIndex } from "../content/index.ts";
 import { loadContent } from "../content/loader.ts";
 import type { ContentSource } from "../content/types.ts";
 import { CONTENT_DIR } from "../testing/course.ts";
+import { arrangedTranscription, capstoneSessionCode } from "./dev-seed.ts";
 import { pickStandIn, STAND_INS } from "./seed-wave5.ts";
 import {
   C6_SONG,
@@ -25,6 +36,9 @@ setDefaultTimeout(120_000);
 let content: ContentSource;
 beforeAll(async () => {
   content = await loadContent({ contentDir: CONTENT_DIR });
+});
+afterAll(async () => {
+  await initRealm({ toolbox: [], lockdown: false });
 });
 
 /** Toolbox rows unlocked by the time `session` runs in the default order (its own rows included). */
@@ -166,5 +180,84 @@ describe("capstone drafts (C6, C7, CF-A)", () => {
     const single = await grade("CF-A", CFA_SINGLE, { tonic: "C", mode: "major" });
     expect(failed(single)).toEqual([]);
     expect(single.analysis?.durationSec).toBeGreaterThanOrEqual(120);
+  });
+
+  test("CF-T: S1-S3 stay unarranged transcription drafts while S4 seeds an arrange() draft that passes the S4 rubric", async () => {
+    await initRealm({ toolbox: [...content.toolbox], lockdown: false });
+    const reg = new ContentIndex(content);
+    const s3 = capstoneSessionCode({ content: reg }, "CF-T", 2, false);
+    expect(s3).not.toContain("arrange(");
+    const s4 = capstoneSessionCode({ content: reg }, "CF-T", 3, false);
+    expect(s4).toContain("drums: arrange(");
+    expect(s4).toContain("bass: arrange(");
+    expect(s4).toContain("chords: arrange(");
+    expect(s4).toContain("mel: arrange(");
+
+    const unlocked = unlockedAt("CF-T.S4");
+    expect(lintErrors(s4, unlocked)).toEqual([]);
+
+    const def = content.capstones.find((c) => c.id === "CF-T") as CapstoneDef;
+    const songId = (def.song ?? [])[0];
+    const song = content.songs.find((s) => s.id === songId);
+    expect(song).toBeDefined();
+    if (!song) return;
+    expect(s4).toBe(arrangedTranscription(song));
+
+    const heard = await evaluateForGrading(`mel: ${song.answerKey.layers.melody}`, {
+      meter: song.meter,
+      mode: "capstone",
+      bars: song.answerKey.bars,
+      lint: null,
+    });
+    if (!heard.ok) throw new Error(heard.error.message);
+    const songMelody = normalize(heard, { meter: song.meter }).all.flatMap(({ onset, dur, midi }) =>
+      midi === null ? [] : [{ onset, dur, midi }],
+    );
+    const exercise = {
+      kind: "compose-brief",
+      id: "session-rubric",
+      version: 1,
+      prompt: "",
+      skills: [],
+      role: "capstone",
+      hints: null,
+      tests: [],
+      brief: "",
+      code: { starter: "" },
+      rubric: CF_T_ARRANGE_RUBRIC,
+    } as unknown as Exercise;
+    const res = await gradeExercise({
+      exercise,
+      response: { code: s4 },
+      ctx: {
+        exerciseGlobalId: "CF-T/session-rubric",
+        mode: "capstone",
+        key: song.key,
+        meter: song.meter,
+        bpm: song.bpm,
+        params: {},
+        attemptNo: 1,
+        firstAttempt: true,
+        rung: 0,
+        tutorHints: 0,
+        extraReplays: 0,
+        songForm: songFormOf(song) ?? [],
+        songMelody,
+        lint: {
+          profile: "graded",
+          unlocked: unlocked as Set<UnlockableId>,
+          allowPreview: false,
+          meter: "4/4",
+          key: null,
+        },
+      } as never,
+    });
+    expect(failed(res)).toEqual([]);
+    expect((res.rubric ?? []).filter((r) => r.required).map((r) => [r.ruleId, r.ok])).toEqual([
+      ["roles", true],
+      ["form", true],
+      ["changes", true],
+      ["quote", true],
+    ]);
   });
 });

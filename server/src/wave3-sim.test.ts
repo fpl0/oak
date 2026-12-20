@@ -1,5 +1,5 @@
-// Wave 3 review: hundreds of simulated days through the HTTP API on the real course (U00–U04 authored or stood
-// in, then past the end of authored content), with the Wave 3 invariants checked every day:
+// Wave 3 review: hundreds of simulated days through the HTTP API, from onboarding through
+// the Wave 4 snapshot (U08.L01, C2 and X1), with the Wave 3 invariants checked every day:
 //  - one open session per learner day: two tabs racing `session.start` get one session (§5.1);
 //  - the server-side done state (`session.day`) across tabs, a clock stepped back and the next day;
 //  - idempotent retries under the new keys: a fact review sent twice, or raced, is rated once (§5.2);
@@ -12,6 +12,9 @@
 //  - backup → import into a fresh server → the same plan, due batch, voice state and course progress.
 import { beforeAll, describe, expect, test } from "bun:test";
 import type {
+  CapstoneSessions,
+  CheckpointAttemptStart,
+  CheckpointOutcome,
   CourseProgress,
   DrillSession,
   Session,
@@ -22,6 +25,8 @@ import type {
   VoiceState,
   WarmupItem,
 } from "@oak/api";
+import { hashSeed } from "@oak/content-kit";
+import { CHECKPOINT, learnerDay, MASTERY, scoreCheckpoint } from "@oak/srs";
 import type { ContentSource } from "./content/types.ts";
 import { realCourse, wave4Course } from "./testing/course.ts";
 import { gradeResult as gradeResultOf0, type Harness, harness } from "./testing/harness.ts";
@@ -51,6 +56,8 @@ interface Profile {
   badDay: number;
   quiet: number;
   gating: (r: () => number) => number;
+  /** A learner choice, never a request to change a score or override a closed gate. */
+  continueAfterThreeAttempts: boolean;
   backwards: number;
   /** Days on which a backup is exported and imported into a fresh server to compare. */
   backupEvery: number;
@@ -69,6 +76,7 @@ const PROFILES: Profile[] = [
     badDay: 0.15,
     quiet: 0.05,
     gating: (r) => 0.8 + r() * 0.2,
+    continueAfterThreeAttempts: false,
     backwards: 0.1,
     backupEvery: 45,
     forcedGap: { at: 150, days: 24 },
@@ -83,6 +91,7 @@ const PROFILES: Profile[] = [
     badDay: 0.4,
     quiet: 0.15,
     gating: (r) => r(),
+    continueAfterThreeAttempts: true,
     backwards: 0.25,
     backupEvery: 60,
     forcedGap: { at: 200, days: 23 },
@@ -92,6 +101,9 @@ const PROFILES: Profile[] = [
 class Sim {
   readonly me: SimLearner;
   readonly r: () => number;
+  readonly attendance: () => number;
+  readonly timing: () => number;
+  readonly checkpointScore: () => number;
   readonly failures: string[] = [];
   now = START;
   keys = 0;
@@ -100,7 +112,6 @@ class Sim {
   endOfCourse = false;
   /** The ladder as last seen, and whether a change was announced for it. */
   ladderCents = 70;
-  ladderAt: string | null = null;
   readonly kinds = new Map<string, number>();
   checkpoints = 0;
   maxDeferredWait = 0;
@@ -113,6 +124,11 @@ class Sim {
   /** Decision 29, kept independently of the server: the learner day each checkpoint was last offered. */
   readonly offered = new Map<string, number>();
   readonly passedCps = new Set<string>();
+  readonly failedOn = new Map<string, string>();
+  hardPasses = 0;
+  softPasses = 0;
+  repairSets = 0;
+  debtRetests = 0;
   /** Learner days on which a session was started (an offer ages only on these: a break does not age it). */
   readonly sessionDays = new Set<number>();
   /** Decision 27, kept independently: per perceptual/production family, the attended days since its lesson. */
@@ -130,7 +146,12 @@ class Sim {
     readonly p: Profile,
   ) {
     this.me = new SimLearner(h, course, p.seed);
+    // A longer drill or one extra sung item should never reschedule the learner’s holidays,
+    // change the clock or turn a passed checkpoint into a fortnight of missed retakes.
     this.r = rng(p.seed * 104729);
+    this.attendance = rng(p.seed);
+    this.timing = rng(hashSeed(p.seed, "clock"));
+    this.checkpointScore = rng(hashSeed(p.seed, "checkpoint"));
   }
 
   fail(day: string, what: string): void {
@@ -200,7 +221,7 @@ class Sim {
       }
       return;
     }
-    const familyIds = item.familyId !== null ? [item.familyId] : item.members;
+    const familyIds = item.members.length > 0 ? item.members : item.familyId !== null ? [item.familyId] : [];
     const purpose = item.kind === "anchor" ? "anchor" : item.kind === "repair" ? "repair" : "srs";
     const drill = await this.me.api<DrillSession>("POST", "/api/drills/sessions", {
       sessionId,
@@ -305,8 +326,11 @@ class Sim {
           this.fail(plan.day, `${l.lessonId} ${l.status} before ${cp} passed`);
     }
     // Decision 29 oracle: what Today offers is an offer.
-    if (plan.kind === "checkpoint" && plan.mapItemId !== null)
+    if (plan.kind === "checkpoint" && plan.mapItemId !== null) {
+      if (this.failedOn.get(plan.mapItemId) === plan.day)
+        this.fail(plan.day, `${plan.mapItemId} offered again on the day of a failed attempt`);
       this.offered.set(plan.mapItemId, dayNo(plan.day));
+    }
     // Decision 27 oracle: a family seeded by a lesson is waiting until its first set is planned.
     const planned = new Set<string>(w.items.flatMap((i) => [i.familyId ?? "", ...i.members]));
     // A first review can also come from the lesson itself (a lesson that practises the family in a drill).
@@ -455,7 +479,6 @@ class Sim {
       if (!course.lessons.some((l) => l.id === id)) {
         // Past the written course Today must plan a review day, never a lesson with no lesson file.
         this.fail(plan.day, `a lesson day for ${id}, which is not written`);
-        this.endOfCourse = true;
       } else {
         // The sung takes come first: a take on a step that already passed is practice and never reaches the
         // ladder (docs/design/retry.md §3.4), so the counted take is the one this check measures.
@@ -513,7 +536,8 @@ class Sim {
       const ex = step.exercise;
       if (ex === undefined || ex.kind !== "sing") continue;
       if ((ex.tol as { lenient?: boolean } | undefined)?.lenient === true) continue;
-      const notesBefore = (await this.voice()).ladder.days.find((x) => x.day === day)?.notes ?? 0;
+      const ladder = (await this.voice()).ladder;
+      const notesBefore = ladder.days.find((x) => x.day === day)?.notes ?? 0;
       const notes = [60, 62, 64, 65, 67, 69, 71, 72].map((m) => this.note(m));
       const body = {
         idempotencyKey: this.key(),
@@ -547,7 +571,10 @@ class Sim {
       if (new Set(sent.map((r) => JSON.stringify(r.body))).size > 1)
         this.fail(day, `sing step ${lessonId} ${step.id}: a retry answered differently`);
       const notesAfter = (await this.voice()).ladder.days.find((x) => x.day === day)?.notes ?? 0;
-      const want = this.quietToday ? 0 : notes.length;
+      // A clock rollback can give the learner a second session on the day the ladder changed.
+      // That day is already spent on the previous rung and must stay out of the next window.
+      const changedToday = ladder.lastChange && learnerDay(new Date(ladder.lastChange.at), "UTC") === day;
+      const want = this.quietToday || changedToday ? 0 : notes.length;
       if (notesAfter - notesBefore !== want)
         this.fail(
           day,
@@ -561,37 +588,86 @@ class Sim {
   async checkpoint(plan: SessionPlan, cpId: string, sessionId: string): Promise<void> {
     this.checkpoints++;
     const route = cpId.replace(/\.CP$/, "");
-    const start = await this.me.api<{
-      attemptNo: number;
-      items: { idx: number; role: string; kind?: string }[];
-    }>("POST", `/api/checkpoints/${route}/start`);
+    const start = await this.me.api<CheckpointAttemptStart>("POST", `/api/checkpoints/${route}/start`);
     const sk = await this.me.sketch(`${cpId} Make`, "checkpoint", cpId, sessionId);
-    const g = Math.round(this.p.gating(this.r) * 100) / 100;
+    const { attemptNo } = start;
+    const g = Math.round(this.p.gating(this.checkpointScore) * 100) / 100;
+    const debtItems = start.items.filter((i) => i.debt);
+    if (debtItems.length > MASTERY.maxDebtItemsPerCheckpoint)
+      this.fail(plan.day, `${cpId} retested ${debtItems.length} outstanding skills`);
+    this.debtRetests += debtItems.length;
     // Level-setting (sung, tapped, heard) items fail or are skipped at random: they must never matter.
-    const res = await this.me.api<{ passed: boolean; softPassOffered?: boolean; softPassed?: boolean }>(
-      "POST",
-      `/api/checkpoints/${route}/attempts`,
-      {
-        sessionId,
-        attemptNo: start.attemptNo,
-        items: start.items.map((i) => {
-          const lv = i.role !== "gating";
-          const skipped = lv && this.r() < 0.4;
-          return {
-            idx: i.idx,
-            score: lv ? (skipped ? 0 : this.r() * 0.3) : g,
-            skipped,
-            response: { code: "" },
-            result: null,
-          };
-        }),
-        makeSketchId: sk.id,
-        acceptSoftPass: false,
-      },
-    );
-    if (res.passed !== g >= 0.85)
-      this.fail(plan.day, `${cpId} attempt ${start.attemptNo} at gating ${g}: passed=${res.passed}`);
-    if (res.passed) this.passedCps.add(cpId);
+    const items = start.items.map((i) => {
+      const lv = i.role === "level-setting";
+      const skipped = lv && this.r() < 0.4;
+      return {
+        idx: i.idx,
+        score: lv ? (skipped ? 0 : this.r() * 0.3) : g,
+        skipped,
+        response: { code: "" },
+        result: null,
+      };
+    });
+    // The player displays "Continue anyway" before hand-in. Our independent check below still
+    // expects a hard pass exactly at 85% (all gating tasks have the same mark in this simulation).
+    const preview = scoreCheckpoint(start.items, new Map(items.map((item) => [item.idx, item])), attemptNo);
+    const acceptSoftPass = this.p.continueAfterThreeAttempts && attemptNo >= 3 && preview.softPassOffered;
+    const res = await this.me.api<CheckpointOutcome>("POST", `/api/checkpoints/${route}/attempts`, {
+      sessionId,
+      attemptNo,
+      items,
+      makeSketchId: sk.id,
+      acceptSoftPass,
+    });
+    const pass = g >= 0.85;
+    const offer = !pass && (attemptNo >= 3 || (attemptNo >= 2 && g >= 0.75));
+    const soft = this.p.continueAfterThreeAttempts && attemptNo >= 3 && offer;
+    if (
+      Math.abs(res.score - g) > 1e-9 ||
+      res.passed !== pass ||
+      res.softPassOffered !== offer ||
+      preview.softPassOffered !== offer ||
+      res.softPass !== soft
+    )
+      this.fail(
+        plan.day,
+        `${cpId} attempt ${attemptNo} at gating ${g}: score=${res.score} passed=${res.passed} offered=${res.softPassOffered} soft=${res.softPass}`,
+      );
+    if (res.passed) this.hardPasses++;
+    if (res.softPass) this.softPasses++;
+    if (pass || soft) this.passedCps.add(cpId);
+    else this.failedOn.set(cpId, plan.day);
+    const counted = res.perSkill.filter((m) => m.role === "gating");
+    if (!counted.length || counted.some((m) => Math.abs(m.mean - g) > 1e-9 || m.ok !== g >= 0.7))
+      this.fail(plan.day, `${cpId} gating skill marks disagree with ${g}`);
+    // Failing a skill triggers two sets if a family is available, a lesson return otherwise.
+    // Once through, weak skills move to debt instead. A level-setting item never requires a repair.
+    const repairs = res.repairQueue;
+    const targets = pass || soft ? 0 : g < 0.7 ? counted.length : 1;
+    if (repairs.length !== targets || new Set(repairs.map((r) => r.skillId)).size !== targets)
+      this.fail(plan.day, `${cpId} at ${g}: ${repairs.length} repairs instead of ${targets}`);
+    for (const r of repairs) {
+      if (
+        !counted.some((m) => m.skillId === r.skillId) ||
+        r.sets !== (r.familyId === null ? 0 : CHECKPOINT.repairSetsPerSkill)
+      )
+        this.fail(plan.day, `${cpId} invalid repair ${JSON.stringify(r)}`);
+      this.repairSets += r.sets;
+    }
+    const pending = this.h.server.deps.repos.checkpoints.repairs().filter((r) => r.cpId === cpId);
+    if (
+      pending.length !== repairs.filter((r) => r.sets > 0).length ||
+      pending.some(
+        (r) =>
+          !repairs.some(
+            (q) => q.skillId === r.skillId && q.familyId === r.familyId && q.sets === r.setsRemaining,
+          ),
+      )
+    )
+      this.fail(plan.day, `${cpId} has stale repair work after attempt ${attemptNo}`);
+    const debts = res.perSkill.filter((m) => (pass || soft) && m.mean < 0.7 - 1e-9).map((m) => m.skillId);
+    if (debts.length !== res.debts.length || debts.some((id) => !res.debts.includes(id)))
+      this.fail(plan.day, `${cpId} debts ${res.debts} instead of ${debts}`);
     // A double-submitted attempt (a second tab, a retried request) is refused and changes nothing.
     if (this.r() < 0.2) {
       const again = await this.h.json("POST", `/api/checkpoints/${route}/attempts`, {
@@ -610,8 +686,8 @@ class Sim {
       if (again.status !== 409) this.fail(plan.day, `${cpId} attempt submitted twice: ${again.status}`);
       const p = await this.me.api<CourseProgress>("GET", "/api/lessons/progress");
       const st = p.checkpoints.find((c) => c.cpId === cpId)?.status;
-      if ((st === "passed" || st === "soft-passed") !== res.passed)
-        this.fail(plan.day, `${cpId} is ${st} after a resubmit of a ${res.passed ? "pass" : "fail"}`);
+      const expected = pass ? "passed" : soft ? "soft-passed" : "failed";
+      if (st !== expected) this.fail(plan.day, `${cpId} is ${st} after a resubmit of ${expected}`);
     }
   }
 
@@ -620,42 +696,45 @@ class Sim {
     const capId = mapItemId.replace(/\.S\d+$/, "");
     const cap = course.capstones.find((c) => c.id === capId);
     const sk = await this.me.sketch(`${capId} draft`, "capstone", capId, sessionId);
-    const rubric = (
-      ((cap?.brief ?? {}) as { rubric?: { id: string; required: boolean }[] }).rubric ?? []
-    ).map((r) => ({ ruleId: r.id, required: r.required, ok: true }));
-    await this.me.api("POST", `/api/capstones/${capId}/checks`, {
-      sessionId,
-      sketchId: sk.id,
-      sketchVersion: 1,
-      result: {
-        exerciseId: `${capId}/${cap?.brief?.id}`,
-        exerciseVersion: 1,
-        attemptNo: 1,
-        firstAttempt: true,
-        mode: "capstone",
-        status: "pass",
-        score: 1,
-        adjustedScore: 1,
-        dims: {},
-        constraints: [],
-        rubric,
-        diagnostics: [],
-        messages: [],
-        assist: { rung: 0, tutorHints: 0, extraReplays: 0, revealed: false },
-      },
-    });
-    await this.me.api("POST", `/api/capstones/${capId}/sessions`, {
+    if (!cap) throw new Error(`Unknown capstone ${capId}`);
+    const draft = {
       sessionId,
       capstoneSessionId: mapItemId,
       sketchId: sk.id,
-      flavour: null,
-    });
-    const state = await this.me.api<{ status: string }>("GET", `/api/capstones/${capId}`);
-    if (state.status === "released") return;
-    await this.h.json("POST", `/api/capstones/${capId}/release`, {
+      sketchVersion: sk.currentVersion,
+    };
+    const saved = await this.me.api<CapstoneSessions>("POST", `/api/capstones/${capId}/drafts`, draft);
+    const current = saved.sessions.find((s) => s.capstoneSessionId === mapItemId);
+    if (current?.status !== "in_progress") throw new Error(`No draft session for ${mapItemId}`);
+    for (const check of current.checks) {
+      await this.me.api("POST", `/api/capstones/${capId}/checks/${check.checkId}`, {
+        capstoneSessionId: mapItemId,
+        stage: check.stage,
+        sketchId: sk.id,
+        sketchVersion: sk.currentVersion,
+        result: gradeResultOf0({ exerciseId: `${capId}/${check.checkId}`, score: 1, mode: "capstone" }),
+        idempotencyKey: this.key(),
+      });
+    }
+    if (mapItemId !== `${capId}.S${cap.sessions}`) {
+      await this.me.api("POST", `/api/capstones/${capId}/sessions`, {
+        sessionId,
+        capstoneSessionId: mapItemId,
+        sketchId: sk.id,
+        flavour: null,
+      });
+      return;
+    }
+    await this.me.api("POST", `/api/capstones/${capId}/checks`, {
       sessionId,
       sketchId: sk.id,
-      sketchVersion: 1,
+      sketchVersion: sk.currentVersion,
+      result: gradeResultOf0({ exerciseId: `${capId}/brief`, score: 1, mode: "capstone" }),
+    });
+    await this.me.api("POST", `/api/capstones/${capId}/release`, {
+      sessionId,
+      sketchId: sk.id,
+      sketchVersion: sk.currentVersion,
       title: `${capId} take`,
       flavour: null,
       linerNotesMd: "A take.",
@@ -714,8 +793,10 @@ class Sim {
     let gap = 0;
     for (let d = 1; d < this.p.days; d++) {
       base += DAY;
-      let at = base + Math.floor(this.r() * 8) * HOUR - 4 * HOUR;
-      if (this.r() < this.p.backwards) at = Math.min(at, this.now) - Math.floor(1 + this.r() * 20) * HOUR;
+      let at = base + Math.floor(this.timing() * 8) * HOUR - 4 * HOUR;
+      if (this.timing() < this.p.backwards)
+        at = Math.min(at, this.now) - Math.floor(1 + this.timing() * 20) * HOUR;
+      const stepBackLater = this.timing() < 0.3;
       this.setClock(Math.max(at, this.now - 20 * HOUR));
       const today = await this.day();
       if (today.open !== null && today.open.day !== today.day)
@@ -723,24 +804,34 @@ class Sim {
       if (d % this.p.backupEvery === 0) await this.backupRoundTrip(today.day);
       await this.checkDeferred(d, today.day);
       if (d === this.p.forcedGap.at) gap = this.p.forcedGap.days;
-      if (gap > 0 || this.r() < this.p.skip) {
+      if (gap > 0 || this.attendance() < this.p.skip) {
         gap = Math.max(0, gap - 1);
         await this.checkLadder(today.day, null);
         continue;
       }
-      if (this.r() < this.p.longGap) {
-        gap = 3 + Math.floor(this.r() * 25);
+      if (this.attendance() < this.p.longGap) {
+        gap = 3 + Math.floor(this.attendance() * 25);
         continue;
       }
       await this.checkLoosen(today.day);
-      this.quietToday = this.r() < this.p.quiet;
-      this.badToday = this.r() < this.p.badDay;
-      if (this.quietToday) await me.api("PUT", "/api/voice/quiet", { quiet: true, scope: "today" });
+      if (this.lastPlanDay !== today.day) {
+        this.quietToday = this.r() < this.p.quiet;
+        this.badToday = this.r() < this.p.badDay;
+        if (this.quietToday) await me.api("PUT", "/api/voice/quiet", { quiet: true, scope: "today" });
+      }
+      if ((await this.voice()).quiet !== this.quietToday)
+        this.fail(today.day, "Quiet mode changed within a learner day");
       const plan = await me.today();
       const progress = await me.api<CourseProgress>("GET", "/api/lessons/progress");
       await this.checkPlan(plan, progress);
-      const u04 = progress.checkpoints.find((c) => c.cpId === "U04.CP")?.status;
-      if (plan.kind === "review" && (u04 === "passed" || u04 === "soft-passed")) this.endOfCourse = true;
+      // A review between a failed attempt and tomorrow’s retake is not the end of the course.
+      if (
+        plan.kind === "review" &&
+        this.passedCps.has("U07.CP") &&
+        progress.lessons.some((l) => l.lessonId === "U08.L01" && l.status === "completed") &&
+        progress.capstones.some((c) => c.capstoneId === "X1" && c.status === "released")
+      )
+        this.endOfCourse = true;
       if (this.endOfCourse) {
         // Past the authored course: a review day with the same budget (contracts §7.4).
         const due = await me.api<{ plannedSec: number; budgetSec: number; items: WarmupItem[] }>(
@@ -766,7 +857,7 @@ class Sim {
       }
       // The same learner day, a little later, with the clock stepped back an hour: still done.
       this.setClock(this.now + 2 * HOUR);
-      if (this.r() < 0.3) this.setClock(this.now - 3 * HOUR);
+      if (stepBackLater) this.setClock(this.now - 3 * HOUR);
       const later = await this.day();
       if (later.day === today.day && !later.doneForToday)
         this.fail(later.day, "the done state was lost later that day");
@@ -788,6 +879,86 @@ class Sim {
 }
 
 describe("Wave 3 invariants over hundreds of days, through the HTTP API", () => {
+  test("a learner who declines both offers can practise, retake on later days and pass at 85%", async () => {
+    const h = await harness({ dev: true, content: course, now: new Date(START).toISOString() });
+    try {
+      const me = new SimLearner(h, course, 32);
+      await me.api("POST", "/api/dev/seed", { point: "U01.CP due" });
+      let practised = 0;
+      for (const [i, gating] of [0.6, 0.75, 0.82, 0.85].entries()) {
+        const plan = await me.today();
+        expect(plan).toMatchObject({ kind: "checkpoint", mapItemId: "U01.CP" });
+        const ses = await me.startSession(plan);
+        expect(plan.warmup.plannedSec).toBeLessThanOrEqual(plan.warmup.budgetSec);
+        for (const item of plan.warmup.items) {
+          await me.doItem(ses.id, item);
+          if (item.kind === "repair") practised++;
+        }
+        // On the second attempt the clock has already slipped back at hand-in.
+        const at = h.clock.now().getTime();
+        if (i === 1) h.clock.advance(-20 * HOUR);
+        const { start, outcome } = await me.checkpoint("U01.CP", ses.id, {
+          gating,
+          levelSetting: 0,
+          acceptSoftPass: false,
+        });
+        expect(start.attemptNo).toBe(i + 1);
+        expect(outcome).toMatchObject({
+          passed: i === 3,
+          softPass: false,
+          softPassOffered: i === 1 || i === 2,
+        });
+        await me.endSession(ses.id);
+        const progress = await me.api<CourseProgress>("GET", "/api/lessons/progress");
+        expect(progress.checkpoints.find((c) => c.cpId === "U01.CP")).toMatchObject({
+          status: i === 3 ? "passed" : "failed",
+          softPassAvailable: i < 3,
+        });
+        expect(progress.capstones.find((c) => c.capstoneId === "C0")?.status).toBe(
+          i === 3 ? "open" : "locked",
+        );
+        if (i === 3) break;
+        // Stepping the clock back or forward within this learner day never reschedules the failed set.
+        for (const delta of [0, -20 * HOUR, HOUR]) {
+          h.clock.set(new Date(at + delta).toISOString());
+          const review = await me.today();
+          expect(review).toMatchObject({ day: plan.day, kind: "review", mapItemId: null });
+          expect(review.note).toContain("tomorrow");
+          expect(review.alternatives.some((a) => a.kind === "studio")).toBe(true);
+        }
+        h.clock.set(new Date(at + DAY).toISOString());
+      }
+      expect(practised).toBeGreaterThan(0);
+    } finally {
+      await h.close();
+    }
+  });
+
+  test("a prior-version failure waits until tomorrow in Today, while direct retry stays available", async () => {
+    const h = await harness({ dev: true, content: course, now: new Date(START).toISOString() });
+    try {
+      const me = new SimLearner(h, course, 32);
+      await me.api("POST", "/api/dev/seed", { point: "U01.CP due" });
+      const ses = await me.startSession(await me.today());
+      await me.checkpoint("U01.CP", ses.id, { gating: 0.8, levelSetting: 1 });
+      await me.endSession(ses.id);
+      // A backup made before Oak recorded the hand-in day contains just the timestamp.
+      h.server.deps.db
+        .query(
+          "UPDATE checkpoint_attempts SET detail_json = json_remove(detail_json, '$.learnerDay') WHERE cp_id = 'U01.CP'",
+        )
+        .run();
+      expect((await me.today()).kind).toBe("review");
+      const direct = await me.api<CheckpointAttemptStart>("POST", "/api/checkpoints/U01/start");
+      expect(direct.attemptNo).toBe(2);
+      h.clock.advanceDays(1);
+      expect((await me.today()).mapItemId).toBe("U01.CP");
+      expect(await me.api<CheckpointAttemptStart>("POST", "/api/checkpoints/U01/start")).toEqual(direct);
+    } finally {
+      await h.close();
+    }
+  });
+
   for (const p of PROFILES)
     test(`${p.name}: ${p.days} days`, async () => {
       const h = await harness({ dev: true, content: course, now: new Date(START).toISOString() });
@@ -800,16 +971,22 @@ describe("Wave 3 invariants over hundreds of days, through the HTTP API", () => 
       console.log(
         p.name,
         JSON.stringify([...sim.kinds]),
-        `checkpoints ${sim.checkpoints}, backups ${sim.backups}, longest deferred wait ${sim.maxDeferredWait} days,`,
+        `checkpoints ${sim.checkpoints} (${sim.hardPasses} hard, ${sim.softPasses} soft, ${sim.repairSets} repair sets, ${sim.debtRetests} debt items), backups ${sim.backups}, longest deferred wait ${sim.maxDeferredWait} days,`,
         `ladder ${sim.tightenings.join(", ") || "never moved"}; failures ${sim.failures.length}`,
         `abandoned ${sim.abandoned}`,
         `long waits: ${sim.longWaits.join(", ")}`,
         `${sim.sungSteps} sung steps, ${sim.firstReviewed} first reviews, at most ${sim.firstReviewMax} attended days (${sim.firstReviewOf}); loosens ${sim.loosens.join(", ") || "none"}`,
       );
       expect(sim.failures.slice(0, 20)).toEqual([]);
-      // The run reached past U04 and past the authored course, met checkpoints and moved the ladder.
       expect(sim.endOfCourse).toBe(true);
-      expect(sim.checkpoints).toBeGreaterThan(0);
+      expect(sim.passedCps.size).toBe(7);
+      expect(sim.hardPasses + sim.softPasses).toBe(sim.passedCps.size);
+      expect(sim.hardPasses).toBeGreaterThan(0);
+      if (p.continueAfterThreeAttempts) {
+        expect(sim.softPasses).toBeGreaterThan(0);
+        expect(sim.repairSets).toBeGreaterThan(0);
+        expect(sim.debtRetests).toBeGreaterThan(0);
+      } else expect(sim.softPasses).toBe(0);
       // The independent oracles were exercised: families waited for first reviews, a loosen was taken.
       expect(sim.firstReviewed).toBeGreaterThanOrEqual(15);
       expect(sim.sungSteps).toBeGreaterThan(5);

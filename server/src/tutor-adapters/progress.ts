@@ -1,5 +1,7 @@
 // ProgressPort: the learner's state as the tutor sees it. `advanceHintRung` is the same operation as
 // `POST /api/lessons/:id/steps/:stepId/hints` without `reveal`, and counts a tutor hint.
+
+import { rotatesListening } from "@oak/content-kit";
 import type { ContentIndex } from "../content/index.ts";
 import type { Repos } from "../db/repos/index.ts";
 import { ApiError } from "../errors.ts";
@@ -29,23 +31,23 @@ export class ProgressAdapter implements ProgressPort {
     const stepId = localStepId(lessonId, qualified);
     const row = this.repos.lessons.stepState(lessonId, stepId);
     const step = this.content.stepDef(lessonId, stepId);
-    const attempts = this.repos.lessons.attemptsOfStep(lessonId, stepId).filter((a) => !a.disputed);
-    const latest = attempts.at(-1);
     const ex = step?.exercise;
-    const rubricDef =
-      ex !== undefined && "rubric" in ex && Array.isArray(ex.rubric) ? (ex.rubric as { id: string }[]) : null;
-    const rubricMet =
-      rubricDef === null || latest?.result?.rubric === undefined
-        ? null
-        : rubricDef.map((r) => latest.result?.rubric?.find((x) => x.ruleId === r.id)?.ok ?? false);
+    // Earned credit belongs to the step. Permission to disclose the answer to a
+    // fresh listening set depends on this series alone.
+    const freshSet = rotatesListening(ex) && (row?.seriesNo ?? 0) > 0;
+    const attempts = this.repos.lessons
+      .attemptsOfStep(lessonId, stepId)
+      .filter((a) => !a.disputed && (!freshSet || a.seriesNo === row?.seriesNo));
+    const latest = attempts.at(-1);
     const mistakes = new Set(
       (ex?.tests ?? []).filter((t) => t.expect === "fail").flatMap((t) => (t.feedback ?? []) as string[]),
     );
     return {
       rung: (row?.rung ?? 0) as Rung,
-      passed: row?.passed ?? false,
+      passed: freshSet ? attempts.some((a) => a.passed) : (row?.passed ?? false),
       attempts: row?.attempts ?? 0,
-      rubricMet,
+      // Only a live check explicitly shared with this turn supplies verdicts.
+      rubricMet: null,
       matchedMistakes: (latest?.feedbackCodes ?? []).filter((c) => mistakes.has(c)),
     };
   }

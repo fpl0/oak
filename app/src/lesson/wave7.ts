@@ -15,6 +15,7 @@ import {
   type CheckpointOutcome,
   type CheckpointStatus,
   type Exercise,
+  type GradeResult,
   type SyllabusDef,
   TRACK_CAPSTONE_GATES,
   TRACK_CHECKPOINTS,
@@ -98,6 +99,27 @@ export function trackLessons(
   );
 }
 
+function lessonTitleOf(syllabus: Syllabus, ref: string): string | null {
+  for (const u of syllabus?.units ?? []) {
+    const hit = u.lessons.find((l) => l.id === ref);
+    if (hit) return hit.title;
+  }
+  return null;
+}
+
+function gateRequirementLabel(
+  req: { ref: string; kind: "checkpoint" | "lesson"; label: string },
+  syllabus: Syllabus,
+): string {
+  if (req.kind === "lesson") {
+    const title = lessonTitleOf(syllabus, req.ref);
+    if (title && (req.label === `${req.ref} completed` || req.label === req.ref)) {
+      return `“${title}” completed`;
+    }
+  }
+  return req.label;
+}
+
 /**
  * Why a track lesson is not open yet, in one line (DoD 18): the gate's first unmet requirement in the server's own
  * words (`TrackGateState.requires[].label`), or the lesson before it in its track. A lesson that can be passed over
@@ -122,7 +144,14 @@ export function trackLockCopy(
   const gateState = gate ? state?.gates.find((g) => g.gateId === gate.gateId) : undefined;
   if (gateState && !gateState.open) {
     const unmet = gateState.requires.find((r) => !r.met) ?? gateState.requires[0];
-    const label = unmet?.label ?? gate?.requires.join(", ") ?? "";
+    const label = unmet
+      ? gateRequirementLabel(unmet, o.syllabus)
+      : (gate?.requires
+          .map((ref) => {
+            const lessonTitle = lessonTitleOf(o.syllabus, ref);
+            return lessonTitle ? `“${lessonTitle}” completed` : ref;
+          })
+          .join(", ") ?? "");
     if (self?.optional)
       return {
         kind: "waiting",
@@ -172,7 +201,7 @@ export function trackCheckpointIntro(
   const many = cp.gates.length > 1;
   const after = titles.get(cp.afterLesson);
   return {
-    covers: `A short check of ${cp.covers}: about 12 minutes of mixed items, then a small Make. No hints, no rush. Claude goes over it with you afterwards.`,
+    covers: `A short check of ${cp.covers}: about 12 minutes of mixed items, then a small Make. Take your time and work on your own. You’ll see how each skill went afterwards.`,
     holds: `It holds back only the track's ${many ? "capstones" : "capstone"}, ${caps}. The track's lessons never wait for it${
       status?.status === "failed" ? ", and they are open now" : ""
     }.`,
@@ -212,11 +241,11 @@ export function trackCheckpointResult(
   if (o.softPass)
     return {
       title: "On you go",
-      body: `${opens}${waits}A few skills are worth another look: they come back in your warm-ups.`,
+      body: `${opens}${waits}Use the scores below to choose what to practise.`,
     };
   return {
     title: "Not yet",
-    body: `The track's next lessons are open either way: this checkpoint holds back only ${caps}. Practice plan: two short sets for each skill below go into your next warm-ups. Retake it on another day.`,
+    body: `The track's next lessons are open either way. This checkpoint holds back only ${caps}.`,
   };
 }
 
@@ -356,4 +385,27 @@ export function wave7TutorText(ex: Exercise, response: AttemptResponse): string 
       .join("; ");
   }
   return null;
+}
+
+/** Hide the roll's odd-meter grouping caption/counts while an investigation is asking the learner to identify it. */
+export function hideOddFactsFor(ex: Exercise, result: GradeResult | null): boolean {
+  return (
+    result?.status !== "pass" &&
+    ex.kind === "run-investigate" &&
+    ex.questions.some(
+      (q) => q.q === "choice" && q.options.some((o) => /^\d+\+\d+/.test(o.label) || /^\d+\+\d+/.test(o.id)),
+    )
+  );
+}
+
+/** Hide chord symbols on RN palette buttons when the code already prints chord symbols and the step is unpassed. */
+export function hideRnChordSymbolsFor(ex: Exercise, result: GradeResult | null): boolean {
+  const harmonyUi = "answer" in ex && ex.answer && typeof ex.answer === "object" ? ex.answer.ui : null;
+  return (
+    result?.status !== "pass" &&
+    harmonyUi === "rn-palette" &&
+    ex.kind === "identify" &&
+    ex.stimulus.src === "code" &&
+    ex.stimulus.showCode === true
+  );
 }

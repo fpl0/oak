@@ -25,11 +25,14 @@ import { answerBegun, checkReason } from "./check-reason.ts";
 import { drillAnswer, familyResponse, tracksOpenedCopy } from "./checkpoint/model.ts";
 import {
   clearStepDrafts,
+  codeDraftKey,
   type DraftStore,
   draftFits,
   draftKey,
   keepsDraft,
+  loadCodeDraft,
   loadDraft,
+  previousMakeDraft,
   saveDraft,
 } from "./drafts.ts";
 import { earAfterPlan, earAfterShown, isEarAnswer } from "./ear-after.ts";
@@ -367,6 +370,57 @@ function memoryStore(): DraftStore & { data: Map<string, string> } {
 }
 
 describe("an unchecked answer survives a reload (d4)", () => {
+  test("a Make updated in place can offer only an earlier copy of this step, exercise and series", () => {
+    const s = memoryStore();
+    const find = (store: DraftStore | null = s) => previousMakeDraft("QA", "S2", "my-make", 8, 1, store);
+    const old = { code: "// before", assisted: true, title: "First title" };
+    const newer = { code: "// later", assisted: false };
+    const put = (version: number, draft: unknown) =>
+      saveDraft(codeDraftKey("QA", "S2", version, 1), draft, null, s);
+    for (const [lesson, step, series] of [
+      ["QB", "S2", 1],
+      ["QA", "S20", 1],
+      ["QA", "S2", 0],
+    ] as const)
+      saveDraft(codeDraftKey(lesson, step, 7, series), old, null, s);
+    put(8, newer);
+    put(9, newer);
+    put(7, { ...old, makeId: "different" });
+    put(6, { ...old, makeId: null });
+    put(5, { assisted: false, code: 4 });
+    expect(find()).toBeNull();
+    // Older releases stored only the visible copy, without an exercise ID.
+    put(2, { ...old, result: { status: "pass" }, score: 1 });
+    expect(find()).toEqual(old);
+    put(4, { ...newer, makeId: "my-make" });
+    put(3, old);
+    expect(find()).toEqual(newer);
+    expect(loadCodeDraft(codeDraftKey("QA", "S2", 8, 1), s)).toEqual(newer);
+    expect(find(null)).toBeNull();
+    expect(
+      find({
+        ...s,
+        key: () => {
+          throw Error("blocked");
+        },
+      }),
+    ).toBeNull();
+    clearStepDrafts("QA", "S2", s);
+    expect(find()).toBeNull();
+  });
+  test("unfinished code keeps assistance in the same lesson version and series until the step is left", () => {
+    const s = memoryStore();
+    const key = codeDraftKey("QA", "S2", 1, 0);
+    const edit = { code: "// unsaved", assisted: true };
+    saveDraft(key, edit, null, s);
+    expect(loadCodeDraft(key, s)).toEqual(edit);
+    expect(loadCodeDraft(codeDraftKey("QA", "S2", 2, 0), s)).toBeNull();
+    expect(loadCodeDraft(codeDraftKey("QA", "S2", 1, 1), s)).toBeNull();
+    clearStepDrafts("QA", "S2", s);
+    expect(loadCodeDraft(key, s)).toBeNull();
+    saveDraft(key, { code: 4, assisted: true }, null, s);
+    expect(loadCodeDraft(key, s)).toBeNull();
+  });
   const rn: AnswerSpec = { ui: "rn-palette", slots: 4, allow: ["triads"] } as AnswerSpec;
   const key = draftKey({ ownerId: "U15.L02", stepId: "S6", seriesNo: 0, exerciseId: "name-it" });
   const empty = ["", "", "", ""];

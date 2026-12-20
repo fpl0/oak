@@ -13,10 +13,11 @@
 // S5 is THE GATE CHECK for `chord()` and `.voicing()` (contracts §3.1 rule 6, toolbox VOICING_GATE): the
 // exercise id `hand-voiced-cadence` is fixed, its pass mark is the gate's 0.9, and the evidence is code only.
 // Chords are graded as chords (`pcset` per onset, no bass: the bass track plays the roots) and the motion with
-// the `voice-leading` rubric rule, which reads each chord's notes in the order they are written as voices.
+// the `voice-leading` rubric rule, which compares each chord’s voices from lowest to highest.
 // The gate allows three half steps per voice, not the spec's two: with two, C F G C cannot return to its
 // first chord (F to G has no common tone, so every voice must rise and the loop climbs), and the spec's own
-// hook, the textbook voicing, moves F4 to D4. S4 and the Make keep two: there it works and it loops.
+// hook, the textbook voicing, moves F4 to D4. S4 keeps two; the Make allows three (and a third on the wrap)
+// so classical contrary motion `[b3,d4,g4] -> [a3,c4,e4]` passes alongside the pop stepwise shift.
 // Hand voicings are note lists (STYLE §5.3 rule 6).
 import { defineLesson, type HintLadder, type Matcher } from "@oak/content-kit";
 
@@ -36,7 +37,7 @@ const ladder = (nudge: string, pointer: string, partial: string): HintLadder => 
   "auto",
 ];
 
-/** C F G C over its roots, every chord in root position: all three notes leap together at every change. */
+/** C F G C over its roots, every chord in root position: the widest leap comes on the return to C. */
 const JUMP = "<[c4,e4,g4] [f4,a4,c5] [g4,b4,d5] [c4,e4,g4]>";
 /**
  * The same four chords voice-led: C stays into F while E and G step up to F and A; then down by steps to
@@ -46,6 +47,11 @@ const SMOOTH = "<[c4,e4,g4] [c4,f4,a4] [b3,d4,g4] [c4,e4,g4]>";
 const ROOTS = "<c2 f2 g2 c2>";
 const HOOK = code(bass(ROOTS), chords(SMOOTH));
 const HOOK_JUMP = code(bass(ROOTS), chords(JUMP));
+
+/** Transfer the comparison to G. Both hands start and finish in the same register. */
+const hand = (line: string) => code(bass("<g2 c2 d2 g2>"), chords(line));
+const CLOSE_HAND = hand("<[g3,b3,d4] [g3,c4,e4] [f#3,a3,d4] [g3,b3,d4]>");
+const WIDE_HAND = hand("<[g3,b3,d4] [c4,e4,g4] [d4,f#4,a4] [g3,b3,d4]>");
 
 /** S3: the first change alone, C to F. */
 const C_TO_F = code(bass("<c2 f2>"), chords("<[c4,e4,g4] [c4,f4,a4]>"));
@@ -59,7 +65,7 @@ const GATE_STARTER = `${TEMPO}${bass(ROOTS)}\n${chords(`⟪${JUMP}⟫`)}`;
 const GATE_MATCHER: Matcher = {
   m: "all",
   of: [
-    { m: "pcset", perOnset: true, bass: false, tracks: ["chords"] },
+    { m: "pcset", perOnset: true, allOnsets: "perChord", bass: false, tracks: ["chords"] },
     {
       m: "rubric",
       rules: [
@@ -74,6 +80,7 @@ const GATE_MATCHER: Matcher = {
           voices: 3,
           commonTones: true,
           noCrossing: true,
+          changesOnly: true,
           // The progression loops: the last chord leads back into the first, and that move is judged too.
           loop: true,
         },
@@ -99,10 +106,11 @@ const BAND = { band: "band.axis-4bar", tracks: ["drums", "bass"] } as const;
 const NONE = { roll: false, staff: false, keyboard: false } as const;
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
 const ROLL_GRAND = { roll: true, staff: "grand", keyboard: false } as const;
+const ROLL_GRAND_KEYS = { roll: true, staff: "grand", keyboard: true } as const;
 
 export default defineLesson({
   id: "U05.L07",
-  version: 4,
+  version: 8,
   title: "Voice Leading by Hand",
   objective:
     "I can voice a progression by hand so each note moves as little as possible: shared notes stay, the rest move a short way, and every chord keeps all its notes.",
@@ -128,13 +136,15 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "jump-or-glide",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Two versions of the same four chords, C F G C, over the same bass. Listen for whether each version lurches or flows as it moves from one chord to the next.",
+          "Both loops play C, F, G, C over the same bass. Trace the highest notes with your hand. Which loop drops farther into the last chord?",
         skills: [{ skill: "C05", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Sing the top line of each loop. Check the last note inside each stack against what you sang.",
         items: [
           { code: HOOK_JUMP, caption: "Version 1.", bars: 4 },
           { code: HOOK, caption: "Version 2: the same chords, the same bass.", bars: 4 },
@@ -150,7 +160,7 @@ export default defineLesson({
       exercise: {
         kind: "identify",
         id: "one-hand",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
           "Follow the highest note of each chord in both cards. Pick the card where it stays close to where it started, like one hand gliding over the keys.",
@@ -160,21 +170,21 @@ export default defineLesson({
           "Follow the highest note of each chord. In one card it climbs and falls a long way; in the other it hardly moves.",
           "Card B starts each chord from its root. Is that the one that glides?",
         ),
-        stimulus: { src: "code", code: HOOK, bars: 4, showCode: false },
+        stimulus: { src: "code", code: CLOSE_HAND, bars: 4, showCode: false },
         cue: { context: "none", countInBars: 0, click: false, replays: -1 },
         answer: {
           ui: "choice",
           layout: "audio-cards",
           options: [
-            { id: "smooth", label: "Card A", audio: HOOK },
-            { id: "jumping", label: "Card B", audio: HOOK_JUMP },
+            { id: "smooth", label: "Card A", audio: CLOSE_HAND, audioBars: 4 },
+            { id: "jumping", label: "Card B", audio: WIDE_HAND, audioBars: 4 },
           ],
         },
         correct: { choice: ["smooth"] },
         // The catalog's `id.wrong` names the option ids.
         feedbackText: {
           "id.wrong":
-            "Card B is the one that leaps: every chord starts again from its root. Card A keeps its notes close.",
+            "Not that one. Follow only the top note across the four bars: in one card it leaps up and down with every change, while in the other it stays near where it started.",
         },
         tests: [
           { name: "smooth", response: { answer: { choice: ["smooth"] } }, expect: "pass" },
@@ -192,7 +202,7 @@ export default defineLesson({
       kind: "investigate",
       title: "What stays",
       minutes: 1,
-      ui: { panels: ROLL_GRAND, rollLabels: "note", staffLabels: "degree" },
+      ui: { panels: ROLL_GRAND_KEYS, rollLabels: "note", staffLabels: "degree" },
       example: { id: "c-to-f", code: C_TO_F, bars: 2 },
       exercise: {
         kind: "run-investigate",
@@ -204,7 +214,7 @@ export default defineLesson({
         skills: [{ skill: "C05", w: 1 }],
         feedbackText: {
           "investigate.wrong":
-            "Not quite. Read the two lists in order: first note, middle note, top note. Which one is written the same in both?",
+            "Not quite. Compare the two lists note by note to find the one that stays, and count the keys between E and F on the keyboard.",
         },
         hints: ladder(
           "C is C E G and F is F A C. Which letter is in both?",
@@ -257,7 +267,7 @@ export default defineLesson({
       exercise: {
         kind: "code-modify",
         id: "c-to-g",
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
           "Bar 2 plays G B D stacked from its root, so every note leaps up from C E G. Rewrite bar 2 with the same three letters so G stays where it is and each other note of C moves to the nearest note of G. Done when no note moves more than a whole step.",
@@ -267,7 +277,7 @@ export default defineLesson({
         matcher: {
           m: "all",
           of: [
-            { m: "pcset", perOnset: true, bass: false, tracks: ["chords"] },
+            { m: "pcset", perOnset: true, allOnsets: true, bass: false, tracks: ["chords"] },
             {
               m: "rubric",
               rules: [
@@ -279,18 +289,20 @@ export default defineLesson({
                   rule: "voice-leading",
                   track: "chords",
                   maxMovePerVoice: 2,
+                  voices: 3,
+                  commonTones: true,
                 },
               ],
             },
           ],
         },
-        constraints: [{ c: "edit-only-regions", feedback: "code.edit-outside" }],
+        constraints: [{ c: "edit-only-regions", allowedCalls: [], feedback: "code.edit-outside" }],
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         feedbackText: {
           "harmony.pcset":
-            "Bar {bar}: your chord has {got}; G is {exp}. Keep all three letters, G, B and D, and only move where they sit.",
+            "Bar {bar} has {got}, which does not match the target's chord. Keep the chord's three letters together, and only move where they sit.",
           "rubric.unmet":
-            "A note still leaps. Write the new chord in the order of the old one, lowest first, each note close to the one above it in the list.",
+            "Use three voices. Keep the shared note in place and move each other note by at most two half steps.",
         },
         hints: ladder(
           "C E G and G B D share one letter. Find it and keep that note exactly where it is.",
@@ -342,28 +354,28 @@ export default defineLesson({
         kind: "code-modify",
         // The voicing gate (toolbox VOICING_GATE): this id is fixed.
         id: "hand-voiced-cadence",
-        version: 1,
+        version: 2,
         role: "check",
         pass: 0.9,
         prompt:
-          "Rewrite all four chords, C F G C, three notes each, over the given bass. Keep every note two neighbouring chords share in the same place in the list. Move every other note three half steps at most, and keep each list lowest to highest. The last C leads back into the first too.",
+          "Rewrite all four chords, C F G C, three notes each, over the given bass. Keep each shared note in the same voice. Move every other note three half steps at most. Try writing the voices as Oak hears them, lowest to highest. The last C leads back into the first too.",
         skills: [{ skill: "C05", w: 1 }],
         code: { starter: GATE_STARTER },
         reference: { solutions: [HOOK], bars: 4 },
         matcher: GATE_MATCHER,
-        constraints: [{ c: "edit-only-regions", feedback: "code.edit-outside" }],
+        constraints: [{ c: "edit-only-regions", allowedCalls: [], feedback: "code.edit-outside" }],
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         feedbackText: {
           "harmony.pcset":
-            "Bar {bar}: your chord has {got}; it should have {exp}. Move notes, but keep the chord's three letters.",
+            "Bar {bar}: your chord has {got}, which does not match the target's chord. Move notes, but keep the chord's three letters.",
           "rubric.unmet": "Not yet. The lines below name the bar and the note.",
           "harmony.voice-leap":
             "Bar {bar}: {from} leaps {semis} half steps to {to}. {nearest} is the nearest note of the new chord; move at most {max}.",
           "harmony.common-tone":
-            "Bar {bar}: {pc} is in both chords. Keep the {note} where it is, in the same place in the list.",
+            "Bar {bar}: {pc} is in both chords. Keep {note} where it is, in the same voice.",
           "harmony.voice-crossing":
             "Bar {bar}: the note that went from {low} to {lowTo} ends above the one that went from {high} to {highTo}. Keep the three in order, lowest first.",
-          "harmony.voice-count": "Bar {bar}: {notes} is {got} notes; write {exp}, one for each voice.",
+          "harmony.voice-count": "Bar {bar}: {notes} is {got} notes; write three, one for each voice.",
         },
         hints: ladder(
           "Find the shared notes first: one note is in both C and F, one is in both G and C. Those stay put.",
@@ -432,27 +444,30 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "loop-by-hand",
-        version: 1,
+        version: 3,
         role: "practice",
         prompt:
-          "The chords in the editor start from their roots, so every change leaps. Rewrite them for your song's first loud part, keeping each bar's three letters, so every note stays or moves by a step, the last chord leading back into the first. Done when no note of `chords` moves more than a whole step.",
+          "Keep C, G, Am and F in that order, one chord per bar. Rearrange each stack of three notes by hand for the first loud part of your song. Move each voice by a step or a third at most, holding shared notes where you can. Listen to the turn from F back to C, too.",
         skills: [{ skill: "C05", w: 1 }],
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{label}: not yet. {detail}." },
         code: { starter: MAKE_STARTER },
         bars: [4, 8],
         saveAs: "sketch",
         rubric: [
           {
             id: "smooth",
-            label:
-              "Every note of `chords` stays or moves by a step, two half steps at most, into the next chord and from the last back to the first",
+            label: "C, G, Am and F in three voices, moving by step or a third at most, even on the repeat",
             required: true,
             skills: ["C05"],
-            rule: "voice-leading",
-            track: "chords",
-            maxMovePerVoice: 2,
-            // The loop comes back to its first chord: that move is heard, so it is judged too.
-            loop: true,
+            rule: "custom",
+            fn: "chord-loop",
+            params: {
+              chart: ["C", "G", "Am", "F"],
+              part: "hand",
+              soundingNotes: true,
+              maxMovePerVoice: 3,
+              wrapMaxMovePerVoice: 4,
+            },
           },
           {
             id: "a-tune",
@@ -470,13 +485,14 @@ export default defineLesson({
             skills: ["C05"],
             rule: "range",
             track: "chords",
+            soundingNotes: true,
             within: ["c3", "c5"],
           },
         ],
         hints: ladder(
           "Start with the notes neighbouring chords share: C and G share one, and so do A minor and F. Keep those in place.",
           "Keep the first chord as it is. From C E G, the nearest notes of G are B, D and G itself: write them in the same order.",
-          "Bars 1 and 2 are C E G, then B D G. From B D G, B steps up to C and D up to E. What does G move to?",
+          "Bars 1 and 2 are C E G, then B D G. Into A minor, you can step up to C, E and A or move down in contrary motion to A, C and E. Then keep the notes A minor and F share.",
         ),
         tests: [
           {
@@ -504,6 +520,28 @@ export default defineLesson({
             response: {
               code: code('chords: n("<[0,2,4] [4,6,8] [5,7,9] [3,5,7]>").scale("C3:major").s("piano")'),
             },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "another inversion of each chord, G stays on the bottom at first",
+            response: { code: code(chords("<[g3,c4,e4] [g3,b3,d4] [a3,c4,e4] [a3,c4,f4]>")) },
+            expect: "pass",
+          },
+          {
+            name: "classical contrary motion into Am: B D G down to A C E",
+            response: { code: code(chords("<[c4,e4,g4] [b3,d4,g4] [a3,c4,e4] [a3,c4,f4]>")) },
+            expect: "pass",
+          },
+          {
+            name: "small steps on two chords alone",
+            response: { code: code(chords("<[e3,g3,c4] [f3,a3,c4]>")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "a single stack and three empty bars",
+            response: { code: code(chords("<[c4,e4,g4] ~ ~ ~>")) },
             expect: "fail",
             feedback: ["rubric.unmet"],
           },

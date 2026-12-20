@@ -45,6 +45,48 @@ async function versionsOf(id: string): Promise<SketchVersion[]> {
   return r.body.versions;
 }
 
+test("the sketch list can project current covers and earlier Band styles without version bodies", async () => {
+  const id = await newSketch({
+    band: { bandId: "band.waltz-vamp", flavour: "flavour.pop", mutes: [] },
+    note: "Private version",
+  });
+  const extra = await newSketch({ originKind: "lesson-make", originId: "U01.L01" });
+  const body = versionBody({
+    code: 'setcpm(112/3)\ndrums: s("bd hh hh")',
+    meter: "3/4",
+    key: { tonic: "G", mode: "major" },
+    band: { bandId: "band.waltz-vamp", flavour: "flavour.jazz-soul", mutes: [] },
+    flags: { lockedTools: ["tb.lpf"], previewTools: [] },
+  });
+  for (let i = 0; i < 2; i++)
+    expect((await h.json("POST", `/api/sketches/${id}/versions`, body)).status).toBe(200);
+  const list = async (suffix: string) => {
+    const r = await h.json<{ items: { id: string; flavours?: string[] }[] }>("GET", `/api/sketches${suffix}`);
+    expect(r.status).toBe(200);
+    expect(JSON.stringify(r.body)).not.toContain("Private version");
+    expect(JSON.stringify(r.body)).not.toContain("setcpm");
+    return r.body.items;
+  };
+  expect((await list("")).find((e) => e.id === id)).not.toHaveProperty("cover");
+  expect(await list("?origin=free&view=covers")).toMatchObject([
+    {
+      id,
+      currentVersion: 3,
+      cover: {
+        bpm: 112,
+        meter: "3/4",
+        key: { tonic: "G", mode: "major" },
+        flavour: "flavour.jazz-soul",
+        flags: { lockedTools: ["tb.lpf"] },
+      },
+    },
+  ]);
+  const styles = await list("?view=flavours");
+  expect(styles.find((e) => e.id === id)?.flavours?.sort()).toEqual(["flavour.jazz-soul", "flavour.pop"]);
+  expect(styles.find((e) => e.id === extra)?.flavours).toEqual([]);
+  expect(await versionsOf(id)).toHaveLength(3);
+});
+
 describe("takes: stored take state and lineage fields", () => {
   test("a version added with takeState open reads back open, with null lineage", async () => {
     const id = await newSketch();
@@ -83,6 +125,17 @@ describe("takes: stored take state and lineage fields", () => {
       generation: 1,
       dimension: "rhythm",
     });
+  });
+
+  test("version notes follow the tempo written in Strudel, including compound beats", async () => {
+    const id = await newSketch({ code: 'setcpm(101/4)\ndrums: s("bd cp bd rim*2")' });
+    expect((await versionsOf(id))[0]?.bpm).toBe(101);
+    const changed = await newSketch({ meter: "6/8", code: "// setcpm(133/4)\nsetcps(0.75)" });
+    expect((await versionsOf(changed))[0]?.bpm).toBe(90);
+    for (const code of ["setcpm(speed/4)", "setcpm(0/4)", "setcpm(90/0)", 'drums: s("bd*4")']) {
+      const measured = await newSketch({ code, bpm: 105 });
+      expect((await versionsOf(measured))[0]?.bpm).toBe(105);
+    }
   });
 
   test("a new sketch's first version is not a take (sketches.create has no takeState)", async () => {

@@ -95,7 +95,7 @@ export const shiftLabel = (shift: Rat, meter: MeterId): string =>
 
 /** Note name for messages: re-spelled from MIDI and the key, never from the code (interfaces §3). */
 export const noteName = (midi: number, key: KeySpec | null): string =>
-  spellMidi(Math.round(midi), { key }).name;
+  spellMidi(Math.round(midi), { key }).name.replace(/#/g, "♯").replace(/b/g, "♭");
 /** A degree as it is printed: "b7" → "♭7", "#4" → "♯4". */
 export const degreeShown = (degree: string): string => degree.replace(/^b/, "♭").replace(/^#/, "♯");
 /** A degree and its syllable in a key, or the note name when no key is known. */

@@ -9,6 +9,7 @@
     "./offline": "./src/offline/index.ts",
     "./offline/frame": "./src/offline/frame.ts",
     "./song-compose": "./src/song-compose.ts",
+    "./sounds-in": "./src/sounds-in.ts",
     "./reference": "./src/reference.ts",
     "./probes": "./src/probes.ts",
     "./early-jazz": "./src/early-jazz.ts",

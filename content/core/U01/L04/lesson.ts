@@ -41,7 +41,7 @@ const ON_ONE = HOOK.indexOf("[hh hh]") + 1;
 
 export default defineLesson({
   id: "U01.L04",
-  version: 4,
+  version: 9,
   title: "Two per Beat",
   objective: "I can split a beat in two with [ ] and write hats that play twice on every beat.",
   key: { tonic: "C", mode: "major" },
@@ -70,6 +70,8 @@ export default defineLesson({
         skills: [{ skill: "R05", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Tap the kick with one hand and play the hats with the other. Which hand changes speed between loops?",
         items: [
           { code: QUARTER_GROOVE, caption: "Kick, snare and a plain hats line.", bars: 4 },
           { code: HOOK, caption: "The same kick and snare, with the hats in brackets.", bars: 4 },
@@ -85,6 +87,7 @@ export default defineLesson({
       exercise: {
         kind: "identify",
         id: "which-one-moves",
+        reviewPart: { track: "hats", label: "The hats alone" },
         version: 1,
         role: "practice",
         prompt: "Count 1, 2, 3, 4 along with each version. Pick the one where two hats fit into every beat.",
@@ -101,8 +104,8 @@ export default defineLesson({
           ui: "choice",
           layout: "audio-cards",
           options: [
-            { id: "A", label: "Version A", audio: QUARTER_GROOVE },
-            { id: "B", label: "Version B", audio: HOOK },
+            { id: "A", label: "Version A", audio: QUARTER_GROOVE, audioBars: 2 },
+            { id: "B", label: "Version B", audio: HOOK, audioBars: 2 },
           ],
         },
         correct: { choice: ["B"] },
@@ -328,6 +331,7 @@ export default defineLesson({
     {
       id: "S7",
       kind: "ear",
+      earTrials: 6,
       title: "Count the clap",
       minutes: 1.25,
       graded: true,
@@ -375,10 +379,10 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "your-eighth-groove",
-        version: 1,
+        version: 3,
         role: "practice",
         prompt:
-          "Write the groove for both loud parts of your song. Split at least one beat in two with `[ ]`, on any line: two sounds in one beat, or one sound on the second half of a beat.",
+          "Write a groove for both loud parts of the song. Use `[ ]` to put a drum sound halfway through a beat. You can play both halves, `[hh hh]`, or leave the first half empty, `[~ bd]`. Try it on any drum.",
         skills: [{ skill: "R05", w: 1 }],
         code: { starter: QUARTER_GROOVE },
         bars: [1, 2],
@@ -392,7 +396,7 @@ export default defineLesson({
             // The effect, not the brackets: `[hh hh hh hh]` over the whole bar is four quarter notes.
             rule: "custom",
             fn: "split-beat",
-            params: { alsoUses: ["tb.mini.sub"] },
+            params: { halves: true, alsoUses: ["tb.mini.sub"] },
           },
           {
             id: "backbeat",
@@ -400,7 +404,7 @@ export default defineLesson({
             required: false,
             skills: ["R04"],
             rule: "onsets",
-            track: "@drums",
+            track: "*",
             drum: "snare",
             contains: [
               [1, 4],
@@ -414,7 +418,7 @@ export default defineLesson({
             required: false,
             skills: ["R05"],
             rule: "onsets",
-            track: "@drums",
+            track: "*",
             drum: "kick",
             contains: [[3, 8]],
             perBar: true,
@@ -465,6 +469,23 @@ export default defineLesson({
             response: { code: groove("hh*8") },
             expect: "fail",
             feedback: ["rubric.unmet"],
+          },
+          {
+            name: "three hits split the beat into thirds",
+            response: { code: groove("hh hh hh [hh hh hh]") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "brackets on another line and eighths made with a star",
+            response: { code: groove("hh*8", 'kick: s("[bd ~ bd ~]")') },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "repeat the two equal halves inside one beat",
+            response: { code: groove("hh hh [hh*2] hh") },
+            expect: "pass",
           },
         ],
       },

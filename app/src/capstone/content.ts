@@ -80,19 +80,53 @@ export const FLAVOUR_TITLE: Record<FlavourId, string> = {
   "flavour.electronic": "Electronic",
 };
 
-/** The Band roles a brief leaves to the learner's choice: the ones its rubric does not ask the learner to write. */
-export function bandTracksFor(def: CapstoneDef): ("drums" | "bass" | "chords")[] {
-  const asked = new Set<string>();
-  for (const r of def.brief?.rubric ?? []) {
-    if (r.rule === "tracks") for (const role of r.roles ?? []) asked.add(role);
-    if ("track" in r && typeof r.track === "string" && r.track.startsWith("@")) asked.add(r.track.slice(1));
+/** Capstones whose own brief fixes the genre (blues, jazz, funk, son, neo-soul), so a global Pop/Indie flavour label would mislead. */
+const FIXED_GENRE_CAPSTONES = new Set(["C5", "JC1", "JC2", "JC3", "JC4", "RC1", "RC2", "AC2"]);
+
+/** Whether the Style (flavour) section applies to this capstone. */
+export function usesFlavourStyle(def: Pick<CapstoneDef, "id" | "kind" | "versions">): boolean {
+  if (def.kind === "transcribe") return false;
+  if ((def.versions?.length ?? 0) >= 2) return true;
+  return !FIXED_GENRE_CAPSTONES.has(def.id);
+}
+
+type BandRole = "drums" | "bass" | "chords";
+
+function bandRoleOf(name: string): BandRole | null {
+  const n = name.startsWith("@") ? name.slice(1) : name;
+  if (/^(drums|kick|snare|hats|perc\d*)$/.test(n)) return "drums";
+  if (n === "bass") return "bass";
+  if (/^(chords|keys|pad)$/.test(n)) return "chords";
+  return null;
+}
+
+/** The Band roles a brief leaves to the learner's choice: the ones its starter and rubric do not ask the learner to write. */
+export function bandTracksFor(def: CapstoneDef): BandRole[] {
+  if (!def.brief) return [];
+  const asked = new Set<BandRole>();
+  const add = (name: string | undefined) => {
+    const role = name ? bandRoleOf(name) : null;
+    if (role) asked.add(role);
+  };
+  for (const m of def.brief.code.starter.matchAll(/^\s*([a-zA-Z0-9_-]+)\s*:/gm)) add(m[1]);
+  for (const r of def.brief.rubric) {
+    if (r.rule === "tracks") for (const role of r.roles ?? []) add(role);
+    if ("track" in r) {
+      if (typeof r.track === "string") add(r.track);
+      else if (Array.isArray(r.track)) for (const t of r.track) if (typeof t === "string") add(t);
+    }
+    if ("kick" in r && r.kick) asked.add("drums");
+    if ("bass" in r && r.bass) asked.add("bass");
+    if ("harmony" in r && r.harmony) asked.add("chords");
   }
+  const hasCustomBand = Object.values(def.flavours ?? {}).some((f) => Boolean(f?.band));
+  if (asked.has("chords") && !hasCustomBand) return [];
   return (["drums", "bass", "chords"] as const).filter((t) => !asked.has(t));
 }
 
-/** "C4:major": the scale argument Band code takes for `{{key}}`. */
+/** "C4:major", "A4:harmonic:minor": the scale argument Band code takes for `{{key}}`. */
 export function bandKeyText(key: KeySpec): string {
-  return `${key.tonic}4:${key.mode}`;
+  return `${key.tonic}4:${key.mode.trim().replace(/\s+/g, ":")}`;
 }
 
 /** The Band for a capstone in a flavour: the brief's own choice, else the 4-bar loop (4/4) or the waltz (3/4). */

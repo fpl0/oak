@@ -33,6 +33,8 @@ export interface LessonCtx {
   /** Tempo used until the code's own `setcpm` line runs. */
   defaultBpm: number;
   loopBars: number;
+  /** A measured pickup starts this far into code cycle zero (independent sketches only). */
+  pickupStart?: number;
 }
 
 /** One hap as the paint loop sees it, already JSON-safe and sorted by onset. */
@@ -73,8 +75,12 @@ export type ScopePanel = "scope" | "fscope";
 export interface MuteMap {
   /** Labels muted by the mute buttons, Band tracks as `band.<label>`. */
   muted: ReadonlySet<string>;
-  /** When set, every other label is muted. */
+  /** When set, hear only this label and its partners. */
   solo: string | null;
+  /** Other parts isolated alongside the first one. Ignored when solo is null. */
+  alsoSolo?: readonly string[];
+  /** First cycle each labelled line may sound in a build-up. A normal mute/solo click replaces the build-up. */
+  enterAt?: ReadonlyMap<string, number>;
   /**
    * Band tracks muted hit by hit: a track → whether a hit of that sound (`value.s`, `bd`, `sd:2`) is muted. A unit
    * song's take line that plays several drum parts (`drums: s("bd sd")`) mutes only the kick's hits when the kick is
@@ -95,6 +101,8 @@ export interface BandSetup {
    * Workbench reads as the Band parts heard.
    */
   tracks: string[];
+  /** Override a swung flavour's Band to play straight eighths. */
+  feel?: "straight";
   /**
    * A unit song as it stands (spec §5.2). When set, every playback path plays the song, composed by
    * `@oak/strudel/song-compose` around the evaluation's own code, instead of `code`; `code` stays the lesson's own
@@ -121,8 +129,16 @@ export interface EditorOptions {
   id: string;
   /** Clean code (markers stripped with `stripMarkers`). */
   initialCode: string;
+  /** Fit long lines inside a narrow practice panel. */
+  wrap?: boolean;
   /** `true`: nothing is editable. Ranges: only these regions are (the ⟪⟫ regions of a starter). Default: all editable. */
-  readOnly?: true | { editable: readonly CodeRange[] };
+  readOnly?:
+    | true
+    | {
+        editable: readonly CodeRange[];
+        /** Clean starter these offsets refer to, when reopening an edited lesson draft. */
+        starter?: string;
+      };
   lessonCtx: LessonCtx;
   /** How this editor's code is linted. `unlocked` inside it is replaced by `setUnlocked`. */
   lint: LintContext;
@@ -162,6 +178,9 @@ export interface EditorHandle {
   readonly playing: boolean;
   readonly disposed: boolean;
   getCode(): string;
+  /** A take keeps the editor's music, lint and Band. Temporary listening
+   * aids and the editor's live transport stay behind. */
+  recordingSource(): { code: string; lessonCtx: LessonCtx; band: BandSetup | null; lint: LintContext };
   setCode(code: string, opts?: { undoable?: boolean }): void;
   /**
    * Lint, then evaluate. Serialized through one mutex across all editors, which also covers the
@@ -207,6 +226,8 @@ export interface EditorHandle {
    * Default `"info"` (everything shows).
    */
   setLintFloor(floor: LintFloor): void;
+  /** Practice tempo multiplier (e.g. 1, 0.85, 0.7, 0.5). Applied before eval and before start so playback never jolts to 100%. */
+  setCpsScale(scale: number): void;
   /** Complete teardown: scheduler, drawer, editor, DOM, inline styles, and the window listener kabelsalat leaks per mirror. */
   dispose(): void;
 }
@@ -252,6 +273,8 @@ export interface PreloadReport {
 export interface MasterBus {
   /** Where everything that is not superdough connects (the transcription player). */
   readonly input: GainNode;
+  /** Post-limiter, post-analyser, post-record-tap monitor input (metronome clicks): obeys master volume without polluting meters, scopes or recordings. */
+  readonly monitorInput: GainNode;
   readonly limiter: DynamicsCompressorNode;
   /** Undoes the compressor's built-in makeup gain, so quiet material passes at unity. */
   readonly trim: GainNode;
@@ -287,6 +310,8 @@ export interface Recording {
   blob: Blob;
   mime: string;
   durationS: number;
+  /** AudioContext time when the raw capture began, before any scheduler lead-in is removed. */
+  startAt?: number;
 }
 export interface Recorder {
   readonly recording: boolean;
@@ -306,6 +331,8 @@ export interface PlayEventsOptions {
 export interface PlaybackHandle {
   /** Resolves when the plan has finished or was stopped. */
   readonly done: Promise<void>;
+  /** After done, true if playback stopped before the plan finished, including replacement by another player. */
+  readonly interrupted?: boolean;
   /** AudioContext time of the plan's first event. */
   readonly startTime: number;
   stop(): void;
@@ -322,7 +349,16 @@ export interface PatternPlayer {
     code: string,
     opts: {
       bars: number;
-      cps: number;
+      /** Override tempo at rate 1 (0 or omitted to keep the code's own tempo). */
+      cps?: number;
+      /** Fallback tempo at rate 1 used only when the code sets no tempo of its own. */
+      defaultCps?: number;
+      /** Start a one-pass excerpt here, counting the first bar as zero. Position and setEnd stay relative to the excerpt. */
+      fromBar?: number;
+      /** Optional A–B loop applied before sample preloading so late sections warm their own bars. */
+      loop?: { fromBar: number; bars: number; untilBar?: number } | null;
+      /** Used before the code runs, just as in an editor. The code can set its own tempo. */
+      lessonCtx?: LessonCtx;
       lint?: LintContext;
       /**
        * Wave 4 (docs/design/wave4.md §3.5): play a Band under the hidden code, on the same scheduler (the circle
@@ -345,7 +381,8 @@ export interface PatternPlayer {
   setRate(rate: number): void;
   /** −12 to 12. */
   setTranspose(semitones: number): void;
-  setLoop(loop: { fromBar: number; bars: number } | null): void;
+  /** Repeat an excerpt. An optional untilBar caps the repetition at that scheduler cycle, counted from Play. */
+  setLoop(loop: { fromBar: number; bars: number; untilBar?: number } | null): void;
   /**
    * Where a source played once through ends: with no A–B loop, nothing starts at or after this bar (the pattern
    * would otherwise repeat for as long as the scheduler runs). `null`, the default, plays on. The caller still
@@ -486,6 +523,12 @@ export interface OakStrudel {
     note: number | string | (number | string)[];
     dur?: number;
     gain?: number;
+    /** Seconds to fade after dur. Without this a sampled instrument rings for the full file. */
+    release?: number;
+    /** A sampler group for monophonic comparisons. Other groups keep ringing. */
+    cut?: string;
+    /** Cancels only a pending audition, leaving already sounding notes free to ring. */
+    signal?: AbortSignal;
   }): void;
   /** Stops every editor, every plan and every pattern player. */
   stopAll(): void;

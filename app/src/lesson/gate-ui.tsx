@@ -124,7 +124,7 @@ export function GateBox({
   const h = useStepHost();
   const line = gateLine(result, rule, where);
   const said = result
-    ? summaryOf(viewFor(result, h.rung, h.passed, h.render), result, shapeOf(h.exercise))
+    ? summaryOf(viewFor(result, h.rung, result.status === "pass", h.render), result, shapeOf(h.exercise))
     : "";
   // What to fix: the grader's own findings, worst first, in the lesson's words (never the answer itself).
   const fixes =

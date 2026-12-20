@@ -44,9 +44,10 @@ const NUMBERS = {
     "Bar {bar}, {beatLabel}: you have degree {got}; the line has degree {exp}, an octave down. Seven numbers make one octave: take 7 from each number of the starter.",
 } as const;
 
-/** Sung drift, in numbers: the catalog's text says "re-anchor on do". */
+/** Keep the tuning cue free of syllables until U03.L08. */
 const DRIFT = {
-  "sing.drift": "You drifted {cents}¢ {dir}. Hum home again, the note the chords end on, and start from it.",
+  "sing.drift":
+    "Across the pattern, you were typically {cents}¢ {dir}. For a closer match, hum the home note with the last chord before you start.",
 } as const;
 const SING_TOL = {
   cents: "learner",
@@ -68,7 +69,7 @@ const SING_HINTS: HintLadder = [
 
 export default defineLesson({
   id: "U03.L03",
-  version: 4,
+  version: 11,
   title: "Restless Neighbours",
   objective: "I can hear degrees 2 and 4 lean home, sing them there, and reach below or above home with `n`.",
   key: { tonic: "C", mode: "major" },
@@ -259,7 +260,7 @@ export default defineLesson({
     {
       id: "S5",
       kind: "compare",
-      title: "Which one settles?",
+      title: "Which ending steps home?",
       minutes: 0.5,
       ui: { panels: NONE },
       exercise: {
@@ -268,12 +269,12 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Listen to the chords that set home, then to two endings of the same line: A ends 2 1, B ends 1 2. Pick the ending that settles, the one after which the music could stop.",
+          "Hum home after the chords. Play both endings. Which one steps down to home on its last note?",
         skills: [{ skill: "E05", w: 1 }],
         hints: ladder(
-          "Pick the ending that sounds finished. Hum the last note of each card: after which one could the music stop?",
-          "1 is home. A line that ends on home sounds finished; one that steps off it keeps you waiting.",
-          "B leaves home for 2 at the very end. Listen to A once more.",
+          "Sing just the last two notes. Does your voice go up or down?",
+          "Hold the last note of each card. Which note matches the home you hummed?",
+          "You’re listening for 2 moving down to 1. Try singing it before you replay the cards.",
         ),
         stimulus: { src: "code", code: deg(`<[${SETTLES}] [${HANGS}]>`), bars: 2, showCode: false },
         cue: { context: "cadence", countInBars: 0, click: false, replays: -1 },
@@ -281,14 +282,14 @@ export default defineLesson({
           ui: "choice",
           layout: "audio-cards",
           options: [
-            { id: "a", label: "A: … 2 1", audio: deg(SETTLES) },
-            { id: "b", label: "B: … 1 2", audio: deg(HANGS) },
+            { id: "a", label: "Card A", audio: deg(SETTLES), audioBars: 1 },
+            { id: "b", label: "Card B", audio: deg(HANGS), audioBars: 1 },
           ],
         },
         correct: { choice: ["a"] },
         feedbackText: {
           "id.wrong":
-            "Not B: its last note, 2, is left waiting. In A the 2 steps down to 1 and the line can stop.",
+            "Card B steps up from 1 to 2. Listen for the downward step from 2 to 1 at the end of card A.",
         },
         tests: [
           { name: "A", response: { answer: { choice: ["a"] } }, expect: "pass" },
@@ -299,7 +300,8 @@ export default defineLesson({
     {
       id: "S6",
       kind: "ear",
-      title: "2 or 4",
+      earTrials: 6,
+      title: "Degrees 1 to 5 by ear",
       minutes: 1.5,
       graded: true,
       ui: { panels: NONE },
@@ -408,7 +410,7 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "over-the-edge",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
           "Your line from Degrees in Code is in the editor. Change at least one note so it reaches under home or past 7: an `n` below 0 or above 6. Then let the line settle on 1, home. It plays the four bars after the first loud part of your song. Done when one `n` sits outside 0 to 6.",
@@ -419,11 +421,12 @@ export default defineLesson({
         rubric: [
           {
             id: "reach",
-            label: "At least one `n` below 0 or above 6: a note under home or past 7",
+            label: "The melody plays an `n` below 0 or above 6 in the first four bars",
             required: true,
             skills: ["S02"],
-            rule: "uses",
-            tool: "tb.n.range",
+            rule: "custom",
+            fn: "melody-shape",
+            params: { part: "reach" },
           },
           {
             id: "ends-home",
@@ -431,6 +434,7 @@ export default defineLesson({
             required: false,
             skills: ["E05"],
             rule: "ends-on-degree",
+            section: { bars: [1, 4] },
             track: "@melody",
             degrees: ["1"],
           },
@@ -440,12 +444,11 @@ export default defineLesson({
             required: false,
             skills: ["E05"],
             rule: "degree-set",
+            section: { bars: [1, 4] },
             track: "@melody",
             contains: ["2"],
           },
         ],
-        // The catalog's detail names the tool ID ("tb.n.range used 0×"); the label says it in words.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
         hints: ladder(
           "One `n` must end up below 0 or above 6. Which note of your line could go higher or lower than the rest?",
           "`n` 7 is 1 an octave up, and `n` -3 is the 5 below home. Swap one of them in, in bar 1 or bar 2.",

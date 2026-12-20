@@ -3,7 +3,8 @@
 // playback path makes the same way (`prepareBandFor`): a unit song plays as composed by song-compose.ts, never
 // through `bandCodeFor` (it keeps its own key, form and register, spec §5.2), and a plain Band as `bandCodeFor`
 // prepares it.
-import type { KeySpec } from "@oak/content-kit";
+import type { KeySpec, MeterId, MeterSpec } from "@oak/content-kit";
+import { METERS, tempoOfCode } from "@oak/theory";
 import { arrangeCalls, followLearnerForm } from "./band-form.ts";
 import type { SongBand } from "./song-compose.ts";
 import { stringArgsOf, stripComments } from "./sounds-in.ts";
@@ -17,7 +18,10 @@ export function scaleName(key: KeySpec, octave: number): string {
   return `${key.tonic}${octave}:${strudelMode(key.mode)}`;
 }
 
-const SCALE_NAME = /^([A-G][#b]?)(-?\d)?:([a-z:]+)$/;
+const normalizeTonic = (tonic: string): string => tonic.charAt(0).toUpperCase() + tonic.slice(1);
+const normalizeMode = (mode: string): string => mode.toLowerCase();
+
+const SCALE_NAME = /^([A-Ga-g][#b]?)(-?\d)?:([A-Za-z:]+)$/;
 
 /** Tonic and mode of the first literal `.scale("…")` in the code (the first alternative of a patterned one). */
 export function firstScaleOf(code: string): { tonic: string; octave: number | null; mode: string } | null {
@@ -26,28 +30,32 @@ export function firstScaleOf(code: string): { tonic: string; octave: number | nu
       const m = SCALE_NAME.exec(token);
       if (m)
         return {
-          tonic: m[1] as string,
+          tonic: normalizeTonic(m[1] as string),
           octave: m[2] === undefined ? null : Number(m[2]),
-          mode: m[3] as string,
+          mode: normalizeMode(m[3] as string),
         };
     }
   }
   return null;
 }
 
-/** The BPM of the code's own `setcpm(bpm/units)` line, or null. */
-export function tempoOf(code: string): { bpm: number; unitsPerBar: number } | null {
-  const m = /(?:^|[^A-Za-z0-9_$.])setcpm\(\s*([0-9.]+)\s*(?:\/\s*([0-9.]+)\s*)?\)/i.exec(stripComments(code));
-  if (!m) return null;
-  const bpm = Number(m[1]);
-  const units = m[2] === undefined ? 1 : Number(m[2]);
-  return Number.isFinite(bpm) && Number.isFinite(units) && units > 0 ? { bpm, unitsPerBar: units } : null;
+/** The BPM of the code's first tempo statement (`setcpm(bpm/units)`, bare `setcpm(cpm)`, or `setcps(cps)`), or null. */
+export function tempoOf(
+  code: string,
+  meter: MeterId | MeterSpec = "4/4",
+): { bpm: number; unitsPerBar: number } | null {
+  const bpm = tempoOfCode(code, meter);
+  if (bpm === null) return null;
+  const unitsPerBar = typeof meter === "string" ? METERS[meter].unitsPerBar : meter.unitsPerBar;
+  return { bpm, unitsPerBar };
 }
 
 export interface BandContext {
   /** The step's key (`LessonCtx.key`). */
   key: KeySpec | null;
   defaultBpm: number;
+  /** The step's meter (`LessonCtx.meter`), defaulting to 4/4. */
+  meter?: MeterId | MeterSpec;
   /** The learner's code of this evaluation. */
   learnerCode: string;
 }
@@ -73,22 +81,41 @@ export function bandOctave(tonic: string, octave: number): number {
   return octave - Math.floor((tonicOffset(tonic) + 6) / 12);
 }
 
+/**
+ * The octave number for a Band's chord track at `octave`: keeps `C` through `B` at `octave` so close-position
+ * voicings (authored near the C3 low-interval limit) do not drop into octave-2 mud in F♯–B. Enharmonic
+ * boundary tonics (`Cb` = −1, `B#` = 12) still normalize to the same C..B span.
+ */
+export function chordBandOctave(tonic: string, octave: number): number {
+  return octave - Math.floor(tonicOffset(tonic) / 12);
+}
+
+const isChordsLine = (line: string): boolean => /^\s*chords\s*:/.test(line);
+
 /** A scale name with an octave (`G4:major`, `F#3:harmonic:minor`), wherever it sits in a mini-notation string. */
-const SCALE_TOKEN = /(^|[^A-Za-z0-9#])([A-G](?:#|b)*)(-?\d+)(:[a-z]+(?::[a-z]+)*)/g;
+const SCALE_TOKEN = /(^|[^A-Za-z0-9#])([A-Ga-g](?:#|b)*)(-?\d+)(:[A-Za-z]+(?::[A-Za-z]+)*)/g;
 /** A `.scale("…")` call's string argument. */
 const SCALE_CALL = /(\.scale\(\s*)(["'`])([^"'`]*)\2/g;
 
-/** Every scale name in the Band's `.scale()` strings, moved to the octave of its register (`bandOctave`). */
+/** Every scale name in the Band's `.scale()` strings, moved to its register (`bandOctave`, or `chordBandOctave` on `chords:` lines). */
 export function foldBandRegister(code: string): string {
-  return code.replace(
-    SCALE_CALL,
-    (_all, open: string, quote: string, arg: string) =>
-      `${open}${quote}${arg.replace(
-        SCALE_TOKEN,
-        (_t, lead: string, tonic: string, oct: string, rest: string) =>
-          `${lead}${tonic}${bandOctave(tonic, Number(oct))}${rest}`,
-      )}${quote}`,
-  );
+  return code
+    .split("\n")
+    .map((line) => {
+      const octOf = isChordsLine(line) ? chordBandOctave : bandOctave;
+      return line.replace(
+        SCALE_CALL,
+        (_all, open: string, quote: string, arg: string) =>
+          `${open}${quote}${arg.replace(
+            SCALE_TOKEN,
+            (_t, lead: string, rawTonic: string, oct: string, rest: string) => {
+              const tonic = normalizeTonic(rawTonic);
+              return `${lead}${tonic}${octOf(tonic, Number(oct))}${rest.toLowerCase()}`;
+            },
+          )}${quote}`,
+      );
+    })
+    .join("\n");
 }
 
 /** The distinct keys (`C:major`) a `.scale()` argument names. */
@@ -96,7 +123,7 @@ function keysOf(arg: string): Set<string> {
   const names = new Set<string>();
   for (const token of arg.split(/[\s<>[\],!*@/|]+/)) {
     const m = SCALE_NAME.exec(token);
-    if (m) names.add(`${m[1]}:${m[3]}`);
+    if (m) names.add(`${normalizeTonic(m[1] as string)}:${normalizeMode(m[3] as string)}`);
   }
   return names;
 }
@@ -130,7 +157,7 @@ export function learnerKeyPlanOf(code: string): string | null {
       if (!body) return null;
       for (const arg of stringArgsOf(body, ["scale"])) {
         const m = SCALE_NAME.exec(arg.trim());
-        if (m) return `${m[1]}${m[2] ?? "4"}:${m[3]}`;
+        if (m) return `${normalizeTonic(m[1] as string)}${m[2] ?? "4"}:${normalizeMode(m[3] as string)}`;
       }
       return null;
     });
@@ -168,12 +195,17 @@ export const LIFT_STEP = 2;
  * G rises a whole step instead of falling a seventh into the fold, and F to F♯ a half step instead of falling a
  * major seventh. Any wider move goes back to the register, so a plan that walks through many keys never drifts.
  */
-export function keyPlanAt(arg: string, octave: number): string {
+export function keyPlanAt(
+  arg: string,
+  octave: number,
+  octOf: (tonic: string, octave: number) => number = bandOctave,
+): string {
   let prev: number | null = null;
   return arg.replace(
-    /(^|[^A-Za-z0-9#])([A-G](?:#|b)*)(-?\d+)?(:[a-z]+(?::[a-z]+)*)/g,
-    (_t, lead: string, tonic: string, _o: string | undefined, rest: string) => {
-      let oct = bandOctave(tonic, octave);
+    /(^|[^A-Za-z0-9#])([A-Ga-g](?:#|b)*)(-?\d+)?(:[A-Za-z]+(?::[A-Za-z]+)*)/g,
+    (_t, lead: string, rawTonic: string, _o: string | undefined, rest: string) => {
+      const tonic = normalizeTonic(rawTonic);
+      let oct = octOf(tonic, octave);
       if (prev !== null) {
         const from = prev;
         const near = [oct - 1, oct, oct + 1].sort(
@@ -183,9 +215,14 @@ export function keyPlanAt(arg: string, octave: number): string {
         if (move > 0 && move <= LIFT_STEP) oct = near;
       }
       prev = tonicPitch(tonic, oct);
-      return `${lead}${tonic}${oct}${rest}`;
+      return `${lead}${tonic}${oct}${rest.toLowerCase()}`;
     },
   );
+}
+
+/** Strips `.swingBy(...)` and `.swing(...)` calls from Band code so a swung flavour plays straight eighths. */
+export function straightenBandCode(code: string): string {
+  return code.replace(/\.swing(?:By)?\([^)]*\)/g, "");
 }
 
 /**
@@ -205,31 +242,39 @@ export function keyPlanAt(arg: string, octave: number): string {
 export function bandCodeFor(band: BandSetup, ctx: BandContext): string {
   const learner = band.followsLearnerKey ? firstScaleOf(ctx.learnerCode) : null;
   const pattern = band.followsLearnerKey ? learnerKeyPlanOf(ctx.learnerCode) : null;
-  const stepKey = ctx.key ? { tonic: ctx.key.tonic, mode: strudelMode(ctx.key.mode) } : null;
+  const stepKey = ctx.key
+    ? { tonic: normalizeTonic(ctx.key.tonic), mode: normalizeMode(strudelMode(ctx.key.mode)) }
+    : null;
   const target = learner ? { tonic: learner.tonic, mode: learner.mode } : stepKey;
-  let code = band.code;
+  let code = band.feel === "straight" ? straightenBandCode(band.code) : band.code;
   if (code.includes("{{key}}")) {
     const key = target ?? { tonic: "C", mode: "major" };
-    code = code.replaceAll("{{key}}", `${key.tonic}4:${key.mode}`);
+    code = code.replaceAll("{{key}}", `${key.tonic}4:${strudelMode(key.mode)}`);
   }
   if (code.includes("{{bpm}}")) {
-    const tempo = tempoOf(ctx.learnerCode);
+    const tempo = tempoOf(ctx.learnerCode, ctx.meter);
     code = code.replaceAll("{{bpm}}", String(tempo?.bpm ?? ctx.defaultBpm));
   }
-  const planned: number[] = [];
+  const planned: { octave: number; chords: boolean }[] = [];
   if (pattern) {
     // A Band line in one key (`.scale("C4:major")`) takes the learner's whole key plan at its own octave. The plan
     // is put in after the register fold, which would otherwise fold each of its keys on its own.
-    code = code.replace(SCALE_CALL, (all, open: string, quote: string, arg: string) => {
-      const m = SCALE_NAME.exec(arg.trim());
-      if (!m || m[2] === undefined) return all;
-      planned.push(Number(m[2]));
-      return `${open}${quote}${PLAN_MARK}${planned.length - 1}${PLAN_MARK}${quote}`;
-    });
+    code = code
+      .split("\n")
+      .map((line) => {
+        const chords = isChordsLine(line);
+        return line.replace(SCALE_CALL, (all, open: string, quote: string, arg: string) => {
+          const m = SCALE_NAME.exec(arg.trim());
+          if (!m || m[2] === undefined) return all;
+          planned.push({ octave: Number(m[2]), chords });
+          return `${open}${quote}${PLAN_MARK}${planned.length - 1}${PLAN_MARK}${quote}`;
+        });
+      })
+      .join("\n");
   } else if (learner && stepKey && (learner.tonic !== stepKey.tonic || learner.mode !== stepKey.mode)) {
     const from = new RegExp(
-      `(^|[^A-Za-z#])${escapeRe(stepKey.tonic)}(-?\\d):${escapeRe(stepKey.mode)}(?![a-z:])`,
-      "g",
+      `(^|[^A-Za-z#])${escapeRe(stepKey.tonic)}(-?\\d):${escapeRe(stepKey.mode)}(?![A-Za-z:])`,
+      "gi",
     );
     code = code.replace(
       from,
@@ -238,9 +283,10 @@ export function bandCodeFor(band: BandSetup, ctx: BandContext): string {
   }
   code = foldBandRegister(followLearnerForm(code, ctx.learnerCode));
   if (!pattern) return code;
-  return code.replace(new RegExp(`${PLAN_MARK}(\\d+)${PLAN_MARK}`, "g"), (_all, i: string) =>
-    keyPlanAt(pattern, planned[Number(i)] as number),
-  );
+  return code.replace(new RegExp(`${PLAN_MARK}(\\d+)${PLAN_MARK}`, "g"), (_all, i: string) => {
+    const slot = planned[Number(i)] as { octave: number; chords: boolean };
+    return keyPlanAt(pattern, slot.octave, slot.chords ? chordBandOctave : bandOctave);
+  });
 }
 
 /** Stands in a Band line's `.scale()` for the learner's key plan until the register fold has run. */

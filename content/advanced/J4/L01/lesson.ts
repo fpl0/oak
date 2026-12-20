@@ -136,10 +136,12 @@ const VIBES =
 /** The Make's one idea, heard in the chords that sound: the run iii7 → VI7 → ii7 → V7 in E♭. */
 const BRIGHT_TURN: RubricRule = {
   id: "bright-turn",
-  label: "The chords play iii7, VI7, ii7, V7 of E♭ in that order: Gm7, C7, Fm7, B♭7",
+  label: "In bars 5–8, play Gm7, C7, Fm7, B♭7 in order on the chords line",
   required: true,
   skills: ["J10"],
   rule: "contains-rn",
+  track: "chords",
+  section: { bars: [5, 8] },
   rn: ["iii7", "VI7", "ii7", "V7"],
   min: 1,
   inOrder: true,
@@ -152,7 +154,7 @@ const DRUMS = { band: "band.two-five-one", tracks: ["drums"] } as const;
 
 export default defineLesson({
   id: "J4.L01",
-  version: 4,
+  version: 6,
   title: "Turnarounds",
   objective: "I can end a tune with I–vi–ii–V or the brighter iii–VI–ii–V and send it back to the top.",
   key: Eb,
@@ -175,22 +177,24 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "same-turn-brighter",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen to the second chord of each four bars in both takes. Notice in which take it sits back, and in which it leans forward into the chord after it.",
+          "Loop 2 plays two four-bar endings in a row. Hum F as it arrives in bars 3 and 7. Compare the chords just before each F. Which gives you a stronger sense of what’s coming?",
+        recallCue:
+          "Sing the four roots in each ending. Then name the quality of each chord. Which change makes the second approach different?",
         skills: [{ skill: "J10", w: 1 }],
         hints: null,
         tests: [],
         items: [
           {
             code: PLAIN_TURN,
-            caption: "Four bars that lead home and round again.",
+            caption: "A four-bar turnaround in E♭.",
             bars: 4,
           },
           {
             code: HOOK,
-            caption: "The same turn, with its first two chords swapped.",
+            caption: "The original four bars, then a different approach to Fm7.",
             bars: 8,
           },
         ],
@@ -206,10 +210,9 @@ export default defineLesson({
       exercise: {
         kind: "run-investigate",
         id: "what-c7-is-doing",
-        version: 1,
+        version: 2,
         role: "practice",
-        prompt:
-          "Run the eight bars with the chord band showing numerals. Compare bars 1–4 with bars 5–8, chord by chord, and answer two questions: what C7 is doing in bar 6, and how many chords the two turns have in common.",
+        prompt: "Compare bars 1–4 with bars 5–8, one chord at a time. Follow the bass from bar 6 into bar 7.",
         skills: [{ skill: "J10", w: 1 }],
         feedbackText: {
           "investigate.wrong":
@@ -217,7 +220,7 @@ export default defineLesson({
         },
         hints: ladder(
           "C7 is not the chord E♭ major owns on degree 6. Look at the chord right after it, in bar 7.",
-          "A dominant seventh whose root falls a 5th to the next chord is that chord's V7. Here the next chord is Fm7, the ii.",
+          "A dominant can lead to a root a fourth above or a fifth below. Sing along from C to F and check which direction the bass takes.",
           "Bars 7 and 8 are the same in both halves; so are bars 3 and 4.",
         ),
         code: { starter: HOOK },
@@ -444,12 +447,12 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "your-turnaround",
-        version: 1,
+        version: 2,
         role: "practice",
         key: Eb,
         title: "Turnaround in E♭",
         prompt:
-          "Write your song's bridge, eight bars in E♭ in `changes`. Make bars 5 to 8 turn around through iii–VI–ii–V, back to the top; the starter turns there with I–vi–ii–V. The first four bars are yours. Done when the chords play iii–VI–ii–V in that order. Also on the checklist: one or two chords a bar, and a vibes line.",
+          "Write an eight-bar bridge in E♭. In bars 5–8, play iii7–VI7–ii7–V7 in order. Spread it over four bars or fit the turn into the last two. The opening is yours. Try one or two chords per bar and a vibes line.",
         skills: [{ skill: "J10", w: 1 }],
         swing: SWUNG,
         code: { starter: MAKE_STARTER },
@@ -476,9 +479,8 @@ export default defineLesson({
         ],
         // The override serves every rule of the rubric, suggestions included, so it stays neutral: the rule's own
         // detail names the chord it is missing.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
         hints: ladder(
-          "Change only bars 5 and 6, the turn's first two chords. Bars 7 and 8 already hold ii and V.",
+          "Loop the last four bars back to bar 1. Try changing just bars 5 and 6 first. If you put two chords in one bar, note that the starter's Charleston rhythm only strikes in the first half of the bar, so add a hit in the second half of `.struct()` for the second chord to sound.",
           "Bars 5 and 6 hold I and vi. The bright turn starts on the minor chord of degree 3, then a dominant on degree 6 that leans into the ii.",
           "Bar 5 becomes `Gm7`. Bar 6 keeps its root and becomes a dominant seventh.",
         ),
@@ -486,6 +488,12 @@ export default defineLesson({
           {
             name: "the starter as it is",
             response: { code: MAKE_STARTER },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the turnaround only at the start, leaving the ending unchanged",
+            response: { code: make("<Gm7 C7 Fm7 Bb7 Eb^7 Cm7 Fm7 Bb7>") },
             expect: "fail",
             feedback: ["rubric.unmet"],
           },

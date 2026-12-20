@@ -49,10 +49,11 @@ const chordOf = (symbol: string) =>
 const pcs = (notes: readonly string[]) => notes.map((n) => theory.pcOf(n));
 
 describe("the U12–U17 decks: shape, gates and formats", () => {
-  test("six decks, valid, with unique card IDs that no other deck uses; in the catalog since contracts 1.7", () => {
+  test("seven decks, valid, with unique card IDs that no other deck uses; in the catalog since contracts 1.7", () => {
     expect(WAVE6_DECKS.map((d) => [d.id as string, d.unlock.lesson, d.cards.length])).toEqual([
       ["deck.chd.sevenths", "U12.L01", 12],
       ["deck.har.sevenths", "U12.L04", 14],
+      ["deck.rhy.divisions", "U13.L05", 8],
       ["deck.scl.modes", "U14.L01", 16],
       ["deck.har.applied", "U15.L02", 12],
       ["deck.har.borrowed", "U16.L01", 12],

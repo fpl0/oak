@@ -123,6 +123,15 @@ export const BROWSER = {
   "sec-fetch-site": "same-origin",
 };
 
+/** Settings checks every configured CLI. Keep integration tests independent of real logins. */
+export function offlineTutor(dir: string) {
+  const exec = async () => ({ exitCode: null, stdout: "", timedOut: false, missing: true });
+  return {
+    cli: { cwd: join(dir, "test-claude"), exec },
+    acp: { "codex-cli": { exec }, "agy-cli": { exec } },
+  };
+}
+
 export async function harness(
   opts: Partial<Omit<ServerOptions, "config" | "graders" | "clock">> & {
     content?: ContentSource;
@@ -136,12 +145,12 @@ export async function harness(
   const tutorHost = new FakeHost();
   const graders: GraderHosts = { learner: () => learner, tutor: () => tutorHost };
   const server = await createServer({
-    tutor: false,
     validateResponses: true,
     env: {},
     log: () => {},
     keyValidator: async (k) => (k.includes("bad") ? "invalid_key" : "ready"),
     ...opts,
+    tutor: opts.tutor ? { ...offlineTutor(dir), ...opts.tutor } : false,
     config: testConfig(dir, { dev: opts.dev ?? false }),
     content: opts.content ?? fixtureContent(),
     graders,

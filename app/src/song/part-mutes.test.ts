@@ -33,6 +33,19 @@ describe("a drums: line that plays the kick and the snare", () => {
   const hitMuted = (m: ReturnType<typeof partMutes>, sound: string) =>
     m.muted.has(LINE) || (m.hits?.get(LINE)?.(sound) ?? false);
 
+  test("the kick and snare can be heard together even if one was muted before solo", () => {
+    const mix = partMutes(
+      TEST_SONG,
+      detail,
+      { muted: new Set(["kick"]), solo: "snare", alsoSolo: ["kick"] },
+      LOADED,
+    );
+    expect(hitMuted(mix, "bd")).toBe(false);
+    expect(hitMuted(mix, "sd")).toBe(false);
+    expect(mix.muted.has("band.oak.kick")).toBe(false);
+    expect(mix.muted.has("band.oak.snare")).toBe(false);
+  });
+
   test("Mute Kick silences its bd hits only", () => {
     const m = partMutes(TEST_SONG, detail, { muted: new Set(["kick"]), solo: null }, LOADED);
     expect([...m.muted]).toEqual(["band.oak.kick"]);
@@ -107,5 +120,41 @@ describe("the composer gets every take's saved labels", () => {
       ],
     } as unknown as UnitSongSnapshot;
     expect(snapshotBand(snapshot).sources[0]?.labels).toEqual({ $0: "bass" });
+  });
+});
+
+describe("saved drum sounds and their rows", () => {
+  test("only active lines and the constants they actually use count as sounded parts", async () => {
+    const { takeParts } = await import("./take-parts.ts");
+    const take = testTake(
+      1,
+      "U01.L01",
+      [
+        'const unused = s("hh*8")',
+        'const kit = "TR909_bd cp rim:2"',
+        'drums: s(kit) // try s("oh") next',
+        '_hats: s("hh*4")',
+      ].join("\n"),
+      ["kick@verse", "snare@verse", "hats@verse"],
+      { labels: { drums: null } },
+    );
+    const parts = takeParts(TEST_SONG, take);
+    expect(parts.played).toEqual(new Set(["kick", "snare"]));
+    expect(parts.sounds.get("snare")).toEqual(["clap", "rim"]);
+    expect(partTracks(TEST_SONG, testDetail([take]), "hats")).toEqual(["band.oak.hats"]);
+  });
+
+  test("a track named kick that also plays clap still mutes hit by hit", () => {
+    const take = testTake(1, "U01.L01", 'kick: s("bd cp bd rim")', ["kick@verse", "snare@verse"], {
+      labels: { kick: "kick" },
+    });
+    const line = "band.take.U01.L01.kick";
+    const detail = testDetail([take]);
+    expect(partTracks(TEST_SONG, detail, "snare")).toContain(line);
+    const solo = partMutes(TEST_SONG, detail, { muted: new Set(), solo: "snare" }, [line]);
+    expect(solo.muted.has(line)).toBe(false);
+    expect(solo.hits?.get(line)?.("bd")).toBe(true);
+    expect(solo.hits?.get(line)?.("cp")).toBe(false);
+    expect(solo.hits?.get(line)?.("rim")).toBe(false);
   });
 });

@@ -1,18 +1,16 @@
-// U11.L01 Five Notes, No Wrong Ones. The major pentatonic is the major scale without its two half steps:
-// degrees 1 2 3 5 6, no 4 and no 7. Over the four-chord loop none of its notes clashes with a chord (the worst
-// any of them does is add a colour: E over F, C over G), so the learner can improvise by editing: change any
-// number and it still fits. In code it is `.scale("C4:major:pentatonic")` (unlocked here), and `n` counts the
-// scale's own five notes, so "degree − 1" no longer holds: n 3 is degree 5, n 4 is degree 6. What the learner
+// U11.L01 Five Notes, Many Tunes. The major pentatonic leaves out degrees 4 and 7. That removes both
+// half steps from the scale, but a note can still pull against a chord. Listen and choose. In code
+// it is `.scale("C4:major:pentatonic")` (unlocked here), and `n` counts the scale's own five notes.
+// That means `n` 3 is degree 5 and `n` 4 is degree 6. What the learner
 // has: degrees and `n` (U03), the four-chord loop as stacks (U06.L01), the root bass (U08.L01). Not yet: the
 // minor pentatonic (U11.L02), blue notes (U11.L03), the 12-bar form (U11.L05). U11.L01 sits before U10.CP
 // (session 110) and asks for nothing from U10. Spec: content/specs/U11.md.
 //
 // How it is graded: S4 moves a line onto the pentatonic and compares it with `events` (absolute, onsets), so
-// the numbers must change to keep the notes; writing degree − 1 earns `melody.wrong-degree`. S5 is four fixed
-// runs over a C chord (no drill family generates scale colour yet). S6 builds G major pentatonic on the
-// keyboard with the spec's `scale-builder` answer (keys read as pitch classes against G). The Make's required rule is `in-key`
-// with a C major pentatonic key: any tune on `.scale("C4:major:pentatonic")` passes whatever its numbers,
-// which is the point of the lesson.
+// the numbers must change to keep the notes; writing degree − 1 earns `melody.wrong-degree`. S5 is four matched
+// phrases over a C chord (no drill family generates scale colour yet). S6 builds G major pentatonic on the
+// keyboard with the spec's `scale-builder` answer (keys read as pitch classes against G). The Make checks that the
+// melody moves within C major pentatonic and leaves the choice of chord colour to the ear.
 import { defineLesson, type HintLadder } from "@oak/content-kit";
 
 const BPM = 96;
@@ -30,14 +28,15 @@ const ladder = (nudge: string, pointer: string, partial: string): HintLadder => 
  * The four-chord loop, I V vi IV, by chord name, and its root bass (U08.L01). Names, not stacks on
  * `.scale("C3:major")`: every code string here has one scale, the key of its exercise (check 13).
  */
-const CHORDS = 'chords: chord("<C G Am F>").voicing().s("piano").gain(.5)';
+const CHORDS =
+  'chords: chord("<C G Am F>").dict("triads").anchor("b3").mode("below").voicing().s("piano").gain(.5)';
 const BASS = 'bass: chord("<C G Am F>").rootNotes(2).s("ebass").lpf(600)';
 const LOOP = [CHORDS, BASS] as const;
 const PENTA = "C4:major:pentatonic";
 const mel = (tune: string, scale = PENTA) => `mel: n("${tune}").scale("${scale}").s("piano")`;
 
-/** The hook's tune: A G E D | C D E | G A C5 A | E D C. No F and no B anywhere. */
-const TUNE = "<[4 3 2 1] [0 1 2 ~] [3 4 5 4] [2 1 0 ~]>";
+/** The hook's tune: A G E D | D E G | G A C5 A | E D C. No F and no B anywhere. */
+const TUNE = "<[4 3 2 1] [1 2 3 ~] [3 4 5 4] [2 1 0 ~]>";
 const HOOK = code(...LOOP, mel(TUNE));
 /**
  * The same rhythm on all seven notes: F E D C | C D E | F G A G | B A G. F lands on beat 1 over C and over Am,
@@ -53,20 +52,23 @@ const LINE_ON_PENTA = "<[0 1 2 3] [4 3 2 ~]>";
 const MOVE_STARTER = code(...LOOP, `mel: n("⟪${LINE_ON_MAJOR}⟫").scale("${PENTA}").s("piano")`);
 const MOVE_SOLUTION = code(...LOOP, mel(LINE_ON_PENTA));
 
-/** S5: runs over a held C chord, on the major scale or the major pentatonic. */
+/** S5 pairs share eight attacks, endpoints and contour so neither rests nor the direction gives it away. */
 const run = (tune: string, scale: string) =>
-  code('chords: chord("C").voicing().s("piano").gain(.6)', mel(tune, scale));
-const RUN_SEVEN_UP = run("0 1 2 3 4 5 6 7", "C4:major");
-const RUN_FIVE_UP = run("0 1 2 3 4 5 ~ ~", PENTA);
-const RUN_FIVE_DOWN = run("5 4 3 2 1 0 ~ ~", PENTA);
-const RUN_SEVEN_DOWN = run("7 6 5 4 3 2 1 0", "C4:major");
+  code(
+    'chords: chord("C").dict("triads").anchor("b3").mode("below").voicing().s("piano").gain(.6)',
+    mel(tune, scale),
+  );
+const RUN_SEVEN_UP = run("0 1 3 2 5 4 6 7", "C4:major");
+const RUN_FIVE_UP = run("0 1 3 2 4 3 4 5", PENTA);
+const RUN_FIVE_DOWN = run("5 4 3 4 2 3 1 0", PENTA);
+const RUN_SEVEN_DOWN = run("7 6 4 5 2 3 1 0", "C4:major");
 const COUNT = [
-  { id: "five", label: "Five notes: the major pentatonic" },
-  { id: "seven", label: "Seven notes: the major scale" },
+  { id: "five", label: "Major pentatonic (five notes)" },
+  { id: "seven", label: "Major scale (seven notes)" },
 ];
 const COUNT_WRONG = {
   "id.wrong":
-    "Not this one. Listen for the two smallest steps, E to F and B to C: if they are there, the run has all seven notes.",
+    "Sing just the first two or last two notes. A half step between B and C in either direction gives away the seven-note phrase.",
 };
 
 /**
@@ -78,7 +80,7 @@ const MAKE_STARTER = code(BASS, mel(MAKE_TUNE, "C4:major"));
 
 /** Drums from the Band in S1–S4 (the chords are in the code); the Make takes the Band's chords too. */
 const DRUMS = { band: "band.axis-4bar", tracks: ["drums"] } as const;
-const DRUMS_CHORDS = { band: "band.axis-4bar", tracks: ["drums", "chords"] } as const;
+const DRUMS_CHORDS = { band: "band.axis-4bar", tracks: ["drums", "chords"], feel: "straight" } as const;
 const PENTA_KEY = { tonic: "C", mode: "major pentatonic" } as const;
 const NONE = { roll: false, staff: false, keyboard: false } as const;
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
@@ -86,8 +88,8 @@ const KEYS = { roll: false, staff: false, keyboard: true } as const;
 
 export default defineLesson({
   id: "U11.L01",
-  version: 3,
-  title: "Five Notes, No Wrong Ones",
+  version: 9,
+  title: "Five Notes, Many Tunes",
   objective: "I can write a melody on the major pentatonic, the major scale without 4 and 7.",
   key: { tonic: "C", mode: "major" },
   meter: "4/4",
@@ -102,7 +104,7 @@ export default defineLesson({
     {
       id: "S1",
       kind: "listen",
-      title: "Nothing rubs",
+      title: "Same rhythm, new notes",
       minutes: 0.5,
       ui: { panels: ROLL, rollLabels: "degree", band: DRUMS },
       example: { id: "hook", code: HOOK, bars: 4 },
@@ -110,20 +112,22 @@ export default defineLesson({
         kind: "listen",
         id: "nothing-rubs",
         key: PENTA_KEY,
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen to tune 1, then tune 2: the same rhythm over the four-chord loop, on different notes. In each, listen for the moments where the tune grinds against the chords. Notice whether tune 2 has any.",
+          "Play both tunes. Listen to the very first note against the chord in each one. Which opening would you keep?",
         skills: [{ skill: "S09", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Sing the first note of each tune against the piano’s E. Check where each note sits on the keys.",
         items: [
           {
             code: RUB,
-            caption: "Tune 1, on all seven notes of C major. Listen for the grinding moments.",
+            caption: "Tune 1 starts on F over a C chord.",
             bars: 4,
           },
-          { code: HOOK, caption: "Tune 2: the same rhythm on five of those notes.", bars: 4 },
+          { code: HOOK, caption: "Tune 2 starts on A over the same chord.", bars: 4 },
         ],
       },
     },
@@ -173,7 +177,7 @@ export default defineLesson({
         skills: [{ skill: "S09", w: 1 }],
         feedbackText: {
           "investigate.wrong":
-            "Not quite. Read the labels on the roll: 1, 2, 3, 5 and 6 come round again and again. Two of the seven never do.",
+            "Not quite. Check which of the seven major-scale degree labels never appear on the roll, then find the note `n` 3 plays and read its degree label.",
         },
         hints: ladder(
           "Count the different labels on the roll, not the notes. How many of the seven degrees do you see?",
@@ -235,7 +239,7 @@ export default defineLesson({
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         feedbackText: {
           "melody.wrong-degree":
-            "Bar {bar}, {beatLabel}: the line plays {got}, the target has {exp}. On the pentatonic `n` counts its five notes, so a number past 2 no longer means degree − 1.",
+            "Bar {bar}, {beatLabel}: the line plays {got}, which does not match the target here. On the pentatonic `n` counts its five notes, so a number past 2 no longer means degree − 1.",
         },
         hints: ladder(
           "The first three numbers, 0 1 2, still play C D E. Look at the notes after those: which ones are G or A?",
@@ -287,29 +291,49 @@ export default defineLesson({
       exercise: {
         kind: "all",
         id: "five-or-seven",
-        version: 1,
+        listeningRetakes: [
+          {
+            id: "leap",
+            clips: [
+              { partId: "run-3", code: run("5 4 3 2 1 3 2 0", PENTA) },
+              { partId: "run-1", code: run("0 2 3 1 4 5 6 7", "C4:major") },
+              { partId: "run-4", code: run("7 6 5 4 1 3 2 0", "C4:major") },
+              { partId: "run-2", code: run("0 2 3 1 2 3 4 5", PENTA) },
+            ],
+          },
+          {
+            id: "turn",
+            clips: [
+              { partId: "run-2", code: run("0 1 2 3 4 3 4 5", PENTA) },
+              { partId: "run-4", code: run("7 6 4 5 3 2 1 0", "C4:major") },
+              { partId: "run-3", code: run("5 4 3 4 3 2 1 0", PENTA) },
+              { partId: "run-1", code: run("0 1 2 3 5 4 6 7", "C4:major") },
+            ],
+          },
+        ],
+        version: 2,
         role: "check",
         prompt:
-          "Listen to four short runs over a C chord. For each run, pick five notes or seven. Seven notes move only in small steps; five notes take two bigger jumps.",
+          "Listen to four phrases over the same C chord. Each has eight sounds. Pick the scale each one uses. Listen for half steps.",
         skills: [{ skill: "S09", w: 1 }],
         hints: ladder(
-          "Follow each run note by note and listen for a step that sounds wider than the rest. Can you hear one?",
-          "Seven notes means every step is small, with two half steps among them. Five notes leaves two bigger gaps.",
-          "In the major scale E steps to F by a half step. Listen to the middle of each run for it.",
+          "Hum the first two notes and the last two. Which pair sounds closer?",
+          "The top note is C. Listen for B just below it, or a wider jump to A.",
+          "In C major pentatonic, the tune skips F and B. In the full major scale, listen for E next to F and B next to C.",
         ),
         tests: [],
         parts: [
           {
             kind: "identify",
             id: "run-1",
-            version: 1,
+            version: 2,
             role: "check",
-            prompt: "Run 1. Five notes or seven?",
+            prompt: "Phrase 1. Which scale do you hear?",
             skills: [{ skill: "S09", w: 1 }],
             hints: ladder(
-              "Does the run take any bigger steps on its way up?",
-              "Listen between E and G, and between A and the top C.",
-              "Hum along slowly: is there a note between E and G?",
+              "Sing the very end back.",
+              "How close is the last note to the one before it?",
+              "B to C is a half step. A to C is a bigger jump. Which did you sing?",
             ),
             stimulus: { src: "code", code: RUN_SEVEN_UP, bars: 1, showCode: false },
             cue: { context: "none", countInBars: 0, click: false, replays: -1 },
@@ -330,14 +354,14 @@ export default defineLesson({
             kind: "identify",
             id: "run-2",
             key: PENTA_KEY,
-            version: 1,
+            version: 2,
             role: "check",
-            prompt: "Run 2. Five notes or seven?",
+            prompt: "Phrase 2. Which scale do you hear?",
             skills: [{ skill: "S09", w: 1 }],
             hints: ladder(
-              "Does the run take any bigger steps on its way up?",
-              "Listen between E and the next note, and near the top.",
-              "Hum along slowly: after E, does the run skip a note?",
+              "Listen to the last two notes again.",
+              "Compare the jump up to C with the ending of the first phrase.",
+              "Does the tune reach C from B, or skip over B from A?",
             ),
             stimulus: { src: "code", code: RUN_FIVE_UP, bars: 1, showCode: false },
             cue: { context: "none", countInBars: 0, click: false, replays: -1 },
@@ -358,14 +382,14 @@ export default defineLesson({
             kind: "identify",
             id: "run-3",
             key: PENTA_KEY,
-            version: 1,
+            version: 2,
             role: "check",
-            prompt: "Run 3. Five notes or seven?",
+            prompt: "Phrase 3. Which scale do you hear?",
             skills: [{ skill: "S09", w: 1 }],
             hints: ladder(
-              "This one comes down. Does it take any bigger steps?",
-              "Listen at the top, from C down to the next note, and in the middle.",
-              "Hum along slowly: from the top C, is the next note one step down or more?",
+              "This time the high C comes first. Sing the opening.",
+              "Does the second note sit right next to C?",
+              "Dropping from C to A skips B. Listen for the size of that drop.",
             ),
             stimulus: { src: "code", code: RUN_FIVE_DOWN, bars: 1, showCode: false },
             cue: { context: "none", countInBars: 0, click: false, replays: -1 },
@@ -385,14 +409,14 @@ export default defineLesson({
           {
             kind: "identify",
             id: "run-4",
-            version: 1,
+            version: 2,
             role: "check",
-            prompt: "Run 4. Five notes or seven?",
+            prompt: "Phrase 4. Which scale do you hear?",
             skills: [{ skill: "S09", w: 1 }],
             hints: ladder(
-              "This one comes down too. Are all its steps small?",
-              "Listen at the top, from C down, and near the middle, around F and E.",
-              "Hum along slowly: from the top C, is the next note one step down or more?",
+              "How far does the tune fall at the start?",
+              "Compare that first drop with phrase 3.",
+              "Listen for C down to B at the start and E up to F later on.",
             ),
             stimulus: { src: "code", code: RUN_SEVEN_DOWN, bars: 1, showCode: false },
             cue: { context: "none", countInBars: 0, click: false, replays: -1 },
@@ -422,10 +446,10 @@ export default defineLesson({
       exercise: {
         kind: "fact",
         id: "build-it-on-g",
-        version: 2,
+        version: 3,
         role: "check",
         prompt:
-          "Build G major pentatonic on the keyboard: G as home, then degrees 2, 3, 5 and 6 of G major above it. Leave out degrees 4 and 7. Done when exactly those five keys are down.",
+          "Listen to the two-bar phrase. Hum the leap in bar two, then find the five different notes on the keyboard. Home is G. Select each note once.",
         skills: [{ skill: "S09", w: 1 }],
         srs: [{ family: "fam.key.scale-spell", mode: "review-if-due" }],
         hints: ladder(
@@ -433,6 +457,15 @@ export default defineLesson({
           "G major has one black key, F♯, which is its degree 7. Degree 4 is C, the white key a half step above degree 3, B.",
           "Home is G and degree 2 is A. Three more: degree 3, degree 5 and degree 6.",
         ),
+        stimulus: {
+          src: "code",
+          code: code(
+            'mel: note("<[g3 a3 b3 ~] [b3 e4 d4 g3]>").s("piano")',
+            'bass: note("g2").s("ebass").gain(.45)',
+          ),
+          bars: 2,
+          showCode: false,
+        },
         // The scale builder on the keyboard (Wave 5 `scale-builder` answer): the keys are read as pitch classes
         // against G, so any octave counts, and each degree left out or added is named with its note.
         answer: { ui: "scale-builder", tonic: "G", input: "keyboard", range: ["g3", "g4"] },
@@ -474,10 +507,10 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "five-notes-any-order",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Your tune is on the major scale, and its F and B rub against the Band's four-chord loop. Change its scale to the major pentatonic so every note fits. Then change numbers, rests and rhythm, and keep what you like. Done when every note is on C major pentatonic.",
+          "Move the `mel` line onto C major pentatonic. Use at least two of C D E G A. Play it with the Band, then try changing a note or a rest. Keep the version you like.",
         skills: [{ skill: "S09", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [4, 8],
@@ -485,13 +518,12 @@ export default defineLesson({
         rubric: [
           {
             id: "pentatonic-tune",
-            label: "Every note of the mel line is on C major pentatonic (C D E G A)",
+            label: "The `mel` tune moves between at least two of C D E G A and uses only those five notes",
             required: true,
             skills: ["S09"],
-            rule: "in-key",
-            key: { tonic: "C", mode: "major pentatonic" },
-            minRatio: 1,
-            tracks: ["mel"],
+            rule: "custom",
+            fn: "scale-line",
+            params: { track: "mel", key: "C major pentatonic" },
           },
           {
             id: "comes-home",
@@ -510,12 +542,11 @@ export default defineLesson({
             rule: "motif-reuse",
             track: "mel",
             minRatio: 0.5,
+            loopRepeats: 4,
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
         hints: ladder(
-          "Look at the scale in the mel line: it still says major. Which two of its notes are not in the pentatonic?",
+          "Listen for F and B in the starter. Can you keep the rhythm and give those beats a new note?",
           "The scale word decides which notes the numbers can reach. Change it, and every number lands on one of five notes.",
           "Write `:major:pentatonic` after `C4` in the scale. Then change any number you like and listen.",
         ),
@@ -527,8 +558,19 @@ export default defineLesson({
             feedback: ["rubric.unmet"],
           },
           {
+            name: "one note in two octaves",
+            response: { code: code(BASS, mel("<[0 ~ 5 0] [0 5 5 ~]>")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
             name: "minimal: the starter's numbers on the pentatonic",
             response: { code: code(BASS, mel(MAKE_TUNE)) },
+            expect: "pass",
+          },
+          {
+            name: "two notes and a rest",
+            response: { code: code(BASS, mel("<[1 3 ~ 1] [3 1 1 ~]>")) },
             expect: "pass",
           },
           {
@@ -536,7 +578,7 @@ export default defineLesson({
             response: {
               code: code(
                 BASS,
-                'mel: n("<[4 ~ 3 4] [~ 2 ~ 1] [3 ~ 4 5] [4 ~ ~ ~] [4 ~ 3 4] [~ 2 ~ 1] [2 1 [0 1] 2] [0 ~ ~ ~]>").scale("C4:major:pentatonic").s("rhodes")',
+                'mel: n("<[4 ~ 3 4] [~ 2 ~ 1] [3 ~ 4 5] [4 ~ ~ ~] [4 ~ 3 4] [~ 2 ~ 1] [1 ~ 2 3] [0 ~ ~ ~]>").scale("C4:major:pentatonic").s("rhodes")',
               ),
             },
             expect: "pass",

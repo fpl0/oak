@@ -27,7 +27,7 @@ export const STUDIO_CARDS: readonly StudioCard[] = [
   {
     id: "card.drums-last",
     kind: "constraint",
-    unlock: "U01.L03",
+    unlock: "U02.L01",
     source: "Arbitrary Constraints",
     check: { kind: "parts" },
     text: "Write everything else first; the drums come last.",
@@ -35,10 +35,10 @@ export const STUDIO_CARDS: readonly StudioCard[] = [
   {
     id: "card.no-kick-on-one",
     kind: "avoid",
-    unlock: "U01.L03",
+    unlock: "U01.L04",
     source: "Arbitrary Constraints",
     text: "No kick on beat 1.",
-    instead: "Instead, try landing the kick just after the beat, or let the bass take beat 1.",
+    instead: "Instead, try landing the kick just after the beat, or let the snare or crash mark beat 1.",
   },
   {
     id: "card.no-hats",
@@ -47,7 +47,7 @@ export const STUDIO_CARDS: readonly StudioCard[] = [
     source: "Arbitrary Constraints",
     check: { kind: "sounds", sounds: ["hh", "oh"], role: "drums" },
     text: "No hi-hats in this piece.",
-    instead: "Instead, try keeping time with a shaker, a ride, or nothing at all.",
+    instead: "Instead, try keeping time with a ride, or nothing at all.",
   },
   {
     id: "card.three-notes",
@@ -93,7 +93,7 @@ export const STUDIO_CARDS: readonly StudioCard[] = [
   {
     id: "card.minor",
     kind: "constraint",
-    unlock: "U05.L02",
+    unlock: "U10.L01",
     source: "Arbitrary Constraints",
     text: "Write it in a minor key.",
   },

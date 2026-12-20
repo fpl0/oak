@@ -19,13 +19,16 @@ import type {
   Trial,
   TrialResult,
 } from "@oak/content-kit";
-import { trialAudio } from "./audio.ts";
+import { eventsToAudioPlan, trialAudio } from "./audio.ts";
 import type { GenCtx, Generator } from "./gen/common.ts";
 import { GENERATOR_NAMES, generatorFor } from "./gen/index.ts";
+import { CONTOUR_OPTIONS } from "./gen/melody.ts";
 import { type DrillTrialResult, gradeAnswer, gradeDefault } from "./grade.ts";
 import { sameKey } from "./kernel.ts";
 import { CADENCE_SOUNDS, soundName } from "./pools.ts";
 import { createRng, hashString, trialSeed } from "./rng.ts";
+import { stimulusId } from "./stimulus.ts";
+import { trialSkills } from "./trial-skills.ts";
 import type {
   AudioPlan,
   DrillFamilyRuntime,
@@ -142,13 +145,22 @@ export const DEFAULT_PROFILE: LearnerProfile = {
   quiet: false,
 };
 
-/** A fact card as a silent trial with one answer key (note names: the letter's case is free). */
+/** Fact cards whose answers are bare note/pitch-class spellings (accepting an optional octave suffix). */
+const NOTE_SPELLING_FACT_RE = /^fact\.(?:staff\.|triad\.|jzz\.voicing\.|(?:dom7|seventh|scale|mode)\.[A-G])/;
+
+function factTextKind(card: FactCardDef): string {
+  if (card.id.startsWith("fact.int.")) return "interval";
+  if (NOTE_SPELLING_FACT_RE.test(card.id)) return "note";
+  return "fact";
+}
+
+/** A fact card as a silent trial with one answer key (plain English words and note letters are case-free; Roman numerals, interval qualities, and dotted Strudel code stay case-sensitive). */
 const factTrial = (card: FactCardDef, expected: Answer): Trial<Answer> => ({
   seed: 0,
   family: "fam.fact.deck" as FamilyId,
   level: 1,
   category: card.id,
-  params: { textKind: "note" },
+  params: { textKind: factTextKind(card) },
   code: "",
   events: [],
   cps: 0.5,
@@ -231,6 +243,15 @@ export function categoryWeight(stat: { n: number; hits: number } | undefined): n
   return 1 - (hits + 1) / (n + 2) + 0.15;
 }
 
+// The server persists the seed with the set. Older sets (even those still
+// open at update time) keep exactly the plan that generated their answers.
+const EAR_REVIEW_V2 = "ear2:";
+export function reviewSetId(id: string, family: FamilyId, level: number, blockedRemaining: number): string {
+  const eligible =
+    family === "fam.deg.fet-major" || family === "fam.pit.compare" || family === "fam.pit.steps";
+  return eligible && level === 1 && blockedRemaining === 0 ? EAR_REVIEW_V2 + id : id;
+}
+
 function levelParams(def: FamilyDef, level: number): LevelParams {
   return def.levels[Math.max(0, Math.min(def.levels.length, level) - 1)] as LevelParams;
 }
@@ -256,8 +277,8 @@ export function planSet(family: DrillFamilyRuntime, input: SetPlanInput): SetPla
   const rng = createRng(hashString(`${def.id}|${input.setId}|plan`));
   const n = Math.max(1, input.trials ?? def.trialsPerSet);
   const level = Math.max(1, Math.min(def.levels.length, input.level));
-  // 25% one level down (none at level 1, none in a 4-trial anchor set which is already one down).
-  const down = level > 1 && input.trials !== 4 ? Math.round(n * 0.25) : 0;
+  // A regular four-question set still needs one easier trial. Only an anchor is already one level down.
+  const down = level > 1 && !input.anchor ? Math.round(n * 0.25) : 0;
   const downAt = new Set(rng.shuffle(Array.from({ length: n }, (_, i) => i)).slice(0, down));
   const trialLevels = Array.from({ length: n }, (_, i) => (downAt.has(i) ? level - 1 : level));
 
@@ -282,6 +303,7 @@ export function planSet(family: DrillFamilyRuntime, input: SetPlanInput): SetPla
 
   const trials: TrialSpec[] = [];
   const picked: string[] = [];
+  const spread = input.setId.startsWith(EAR_REVIEW_V2);
   for (let i = 0; i < n; i++) {
     const lvl = trialLevels[i] as number;
     let pool = openCategoriesOf(levelParams(def, lvl), input.openCategories);
@@ -295,7 +317,14 @@ export function planSet(family: DrillFamilyRuntime, input: SetPlanInput): SetPla
     }
     const category = rng.weighted(
       pool,
-      pool.map((c) => categoryWeight(input.categoryStats[c])),
+      pool.map((c) => {
+        const weight = categoryWeight(input.categoryStats[c]);
+        // Soften repeats, without quotas. The last question uses the
+        // original weights, even when a choice has yet to come up.
+        if (!spread || i === n - 1) return weight;
+        const seen = picked.filter((id) => id === c).length;
+        return weight * (2 / (2 + seen));
+      }),
     );
     picked.push(category);
     trials.push({ index: i, family: def.id, level: lvl, category, seed: trialSeed(def.id, input.setId, i) });
@@ -437,6 +466,11 @@ export function generateTrial<E = Answer>(
       ...(spec.mode ? { mode: spec.mode } : {}),
     },
   );
+  // Some levels mix categories introduced in different lessons. Keep the answer controls
+  // in step with the open targets, even when the exercise is resumed later.
+  const available = openCategoriesOf(level, openCategories);
+  if (available.length < level.categories.length)
+    trial.params = { ...trial.params, availableCategories: available };
   if (spec.sungResolution) trial.params = { ...trial.params, sungResolution: true };
   return trial;
 }
@@ -462,8 +496,7 @@ export function padMode(set: readonly string[]): "major" | "minor" | undefined {
 }
 
 /**
- * The trial a lesson step's generator stimulus plays (`stimulus: { src: "generator", family, level }`), as a
- * `TrialSpec` for `generateTrial`: one of the level's open categories, chosen by the seed.
+ * The pool and seed mapping for a lesson stimulus. Compute the mode probes just once for a guided set.
  *
  * With `mode` (the step's key mode, d8) the trial is in a key of that mode: the categories that cannot give one
  * are left out (each is probed with the family's own generator) and the generator is told the mode, so a category
@@ -471,16 +504,15 @@ export function padMode(set: readonly string[]): "major" | "minor" | undefined {
  * bass under a minor loop or a bass line in a minor key, never a major-key loop. A family with nothing in that
  * mode is left as it is, and without `mode` nothing is restricted.
  */
-export function stepTrialSpec(
+export function stepTrialSource(
   family: DrillFamilyRuntime,
   args: {
     level: number;
-    seed: number;
     openCategories: readonly string[];
     mode?: "major" | "minor";
     profile?: LearnerProfile;
   },
-): TrialSpec {
+) {
   const def = family.def;
   const levelNo = Math.max(1, Math.min(def.levels.length, args.level));
   const cur = levelParams(def, levelNo);
@@ -507,40 +539,138 @@ export function stepTrialSpec(
     const inMode = pool.filter(fits);
     if (inMode.length > 0) pool = inMode;
   }
-  const category = pool[args.seed % Math.max(1, pool.length)] ?? cur.categories[0] ?? "";
-  return {
+  const spec = (seed: number): TrialSpec => ({
     index: 0,
     family: def.id,
     level: levelNo,
-    category,
-    seed: args.seed,
+    category: pool[seed % Math.max(1, pool.length)] ?? cur.categories[0] ?? "",
+    seed,
     ...(mode ? { mode } : {}),
-  };
+  });
+  return { pool, spec };
+}
+
+/** One independent lesson or checkpoint draw from the level's open categories. */
+export function stepTrialSpec(
+  family: DrillFamilyRuntime,
+  args: Parameters<typeof stepTrialSource>[1] & { seed: number },
+): TrialSpec {
+  return stepTrialSource(family, args).spec(args.seed);
 }
 
 /**
- * Generates every trial of a planned set in order. A trial that repeats an earlier (key, category) pair is
- * regenerated from a derived seed (up to 6 times), so no set asks the same thing in the same key twice.
+ * A planned question still tests its original category, level and skill.
+ * Only vary the example inside it. Independent lesson and checkpoint draws
+ * keep using generateTrial directly, without access to previous answers.
  */
+export function generateSetTrial(
+  family: DrillFamilyRuntime,
+  spec: TrialSpec,
+  profile: LearnerProfile,
+  openCategories: readonly string[],
+  earlier: readonly Trial[],
+  heardSightLines?: ReadonlySet<string>,
+  saved?: Pick<TrialSpec, "seed" | "level" | "category">,
+): Trial {
+  const previous = earlier.at(-1);
+  const draw = (s: TrialSpec) => generateTrial(family, s, profile, openCategories, previous);
+  const spelling = family.def.generator === "interval-spell";
+  if (saved && spelling) {
+    // Free practice originally drew the category too. Replaying a replacement
+    // seed, on the other hand, must use its already chosen category.
+    const category = saved.seed === spec.seed ? spec.category : saved.category;
+    return draw({ ...spec, seed: saved.seed, level: saved.level, category });
+  }
+  if (saved && (family.def.generator === "melody-dictation" || family.def.generator === "melody-sight"))
+    return draw({ ...spec, seed: saved.seed, level: saved.level, category: saved.category });
+  const first = draw(spec);
+  // Double and triple accidentals are outside the course. Keep raw seeds
+  // replayable, and replace only fresh questions needing several signs.
+  const manySigns = (trial: Trial) => spelling && /[#b]{2}/.test(trial.expected.text?.[0] ?? "");
+  const respell = manySigns(first);
+  const heard = family.def.generator === "melody-sight" && heardSightLines?.size ? heardSightLines : null;
+  const identify = heard ? sightLine : stimulusId;
+  if (!previous && !respell && !heard?.has(identify(first))) return first;
+  const seen = earlier.map(identify);
+  // Four contours make a set. Allow one repeat so the final answer is
+  // never forced by elimination, but prefer at least three different shapes.
+  const shapes =
+    first.params.ui === "contour"
+      ? earlier.filter((t) => t.params.ui === "contour").map((t) => t.expected.choice?.[0])
+      : [];
+  const distinct = new Set(shapes);
+  const varyShape = distinct.size < 3 && distinct.size < shapes.length;
+  const score = (trial: Trial) => {
+    if (manySigns(trial)) return Infinity;
+    const id = identify(trial);
+    const key = trial.params.key as KeySpec | undefined;
+    const pair =
+      key &&
+      earlier.some((t) => t.category === trial.category && sameKey(t.params.key as KeySpec | undefined, key));
+    // Prefer a new stimulus, then a different key within the category.
+    // In a small pool, space repetitions and favour the least-used sound.
+    const count = seen.filter((x) => x === id).length;
+    const adjacent = id === seen.at(-1);
+    // A prescribed groove or clave may have just one pattern. Prefer a
+    // different pulse then, without replacing the question or its answer.
+    const samePulse =
+      adjacent &&
+      family.def.domain === "rhythm" &&
+      !!previous &&
+      Math.abs(trial.cps / previous.cps - 1) < 0.05;
+    // In a depleted sight pool, prefer a model to repeating a graded line.
+    const repeats = heard ? 4 * count + 2 * Number(heard.has(id)) : 2 * count;
+    const sameShape = varyShape && distinct.has(trial.expected.choice?.[0]);
+    return (
+      (adjacent ? 2 * (earlier.length + 1) : 0) +
+      repeats +
+      2 * Number(respell && trial.params.interval !== first.params.interval) +
+      2 * Number(sameShape) +
+      Number(!!pair) +
+      Number(samePulse)
+    );
+  };
+  let best = first;
+  let least = score(first);
+  if (!least) return first;
+  // Some categories mix skills (e.g. C02 and C03 in triad spelling).
+  const skills = (t: Trial) => trialSkills(family.def, t.category, t.params).sort().join("|");
+  const target = skills(first);
+  // A fixed pool or a one-key introduction may have no fresh target.
+  // Silent prompts are cheap enough to find even the last of six triads.
+  const limit = first.events.length && !heard && !varyShape ? 16 : 96;
+  for (let i = 1; i < limit && least > 0; i++) {
+    if (i >= 7 && least === 1) break; // Original budget for a key-only collision.
+    const trial = draw({ ...spec, category: first.category, seed: hashString(`${spec.seed}|${i}`) });
+    if (skills(trial) !== target) continue;
+    const value = score(trial);
+    if (value < least) {
+      best = trial;
+      least = value;
+    }
+  }
+  return best;
+}
+
+export interface MelodyHistory {
+  heard: readonly string[];
+  /** Keep completed trials identical, including those from before model exclusion. */
+  answered?: readonly Pick<TrialSpec, "seed" | "level" | "category">[];
+}
+
+/** Plan seeds stay immutable. Every derived seed is carried by its actual trial. */
 export function generateSet(
   family: DrillFamilyRuntime,
   plan: SetPlan,
   profile: LearnerProfile,
   openCategories: readonly string[],
+  history?: MelodyHistory,
 ): Trial[] {
   const out: Trial[] = [];
+  const heard = history?.heard.length ? new Set(history.heard) : undefined;
   for (const spec of plan.trials) {
-    let trial: Trial | null = null;
-    for (let attempt = 0; attempt < 7; attempt++) {
-      const s = attempt === 0 ? spec : { ...spec, seed: hashString(`${spec.seed}|${attempt}`) };
-      const t = generateTrial(family, s, profile, openCategories, out[out.length - 1]);
-      trial = t;
-      const key = t.params.key as KeySpec | undefined;
-      if (!key) break;
-      if (!out.some((o) => o.category === t.category && sameKey(o.params.key as KeySpec | undefined, key)))
-        break;
-    }
-    out.push(trial as Trial);
+    const saved = history?.answered?.[out.length];
+    out.push(generateSetTrial(family, spec, profile, openCategories, out, heard, saved));
   }
   return out;
 }
@@ -701,6 +831,13 @@ export function levelAfterSet(
   return { level: state.level, promoDay: summary.meanCredit >= 0.9 ? state.promoDay : null, change: null };
 }
 
+/** Whether a specific level of a family requires the microphone (level-level override, else family-level). */
+export function levelUsesMic(def: Pick<FamilyDef, "mic" | "levels">, level: number): boolean {
+  const lv = def.levels[level - 1];
+  if (lv && typeof lv.mic === "boolean") return lv.mic;
+  return def.mic === true;
+}
+
 /**
  * The highest level a family may be played at (contracts §7.3 "Level and category gates"): a level opens at
  * its gate (its gate lessons completed) and is filled from its open categories, so it needs at least one of
@@ -785,6 +922,66 @@ export function passiveSequence(
   }));
 }
 
+interface ListenExample {
+  caption: string;
+  /** The line demonstrated in a Sight-sing introduction, to leave out of the following set. */
+  sightLine?: string;
+  /** Specific change(s) heard in bar two, distinct from the category shared by both directions. */
+  soundChange?: string;
+  code: string;
+  plan: AudioPlan;
+  /** Count-in clicks also precede some examples without a score (e.g. rhythm echo). */
+  countIn?: { durationSec: number; beats: number };
+  /** The count-in can play even if the actual example failed to load. */
+  targetSounds: readonly string[];
+  /** Render the very same generated score the example plays. A click count-in precedes the score. */
+  staff?: { trial: Trial<unknown>; countInSec: number };
+}
+
+/** Leave tempo, duration and instrument out. A different rhythm can still give away the pitches. */
+function sightLine(trial: Trial<unknown>): string {
+  return trial.events
+    .filter((e) => e.track === "mel")
+    .map((e) => e.midi)
+    .join();
+}
+
+/** In ungraded listening model the complete line in the singing octave
+ * after the first bar's chord or starting pitch. Echoes keep their own
+ * tone and rhythm without the rests padding the end of the score. */
+function singingExample(trial: Trial<unknown>, generator: string) {
+  const echo = generator === "melody-echo";
+  if (!echo && !["degree-sing", "degree-resolve", "interval-sing"].includes(generator)) return null;
+  const targets = trial.params.singTargets as { midi: number; on: number; off: number }[] | undefined;
+  if (!targets?.length) return null;
+  const cue = eventsToAudioPlan(trial.events, trial.cps, { bars: 1 });
+  const line = echo ? trial.events.filter((e) => e.track === "mel") : null;
+  const s =
+    line?.[0]?.s ??
+    trial.resolution?.events.find((e) => e.midi !== null)?.s ??
+    cue.events[0]?.value.s ??
+    "piano";
+  const events = targets.map(({ midi, on, off }, i) => ({
+    at: on,
+    dur: targets.length === 1 ? 1.2 : off - on,
+    value: { s, note: midi, gain: line?.[i]?.gain ?? 0.7 },
+  }));
+  const model: AudioPlan = {
+    events,
+    preload: [s],
+    durationSec: Math.max(...events.map((e) => e.at + e.dur)),
+  };
+  // Sample tails otherwise mask the lone note after the chords, and the
+  // model can ring into the next example. Preserve every scheduled onset.
+  const plan = concatPlans(cue, model);
+  for (const e of plan.events) {
+    const release = Math.min(0.06, e.dur / 4);
+    e.dur -= release;
+    e.value.release = release;
+  }
+  return { plan, targetSounds: model.preload };
+}
+
 /** A passive listen block of about `maxSec` seconds: labelled examples of a family's categories, as plans. */
 export function listenBlock(
   family: DrillFamilyRuntime,
@@ -792,25 +989,107 @@ export function listenBlock(
   seed: number,
   openCategories: readonly string[],
   maxSec = 18,
-): { caption: string; code: string; plan: AudioPlan }[] {
+  profile: LearnerProfile = DEFAULT_PROFILE,
+): ListenExample[] {
   const def = family.def;
   const params = levelParams(def, level);
-  const cats = openCategoriesOf(params, openCategories);
+  const open = openCategoriesOf(params, openCategories);
+  if (!open.length) return [];
   const rng = createRng(seed);
-  const out: { caption: string; code: string; plan: AudioPlan }[] = [];
+  // A long groove may fill the whole preview. Put new material first and vary the
+  // remainder, otherwise a higher level can play only the first level's examples.
+  const earlier = def.levels[level - 2]?.categories ?? [];
+  const cats = [
+    ...rng.shuffle(open.filter((c) => !earlier.includes(c))),
+    ...rng.shuffle(open.filter((c) => earlier.includes(c))),
+  ];
+  const out: ListenExample[] = [];
+  const echoes = new Set<string>();
   let total = 0;
   for (let i = 0; i < 8 && total < maxSec; i++) {
     const category = cats[i % cats.length] as string;
-    const trial = family.generate(createRng(rng.int(0, 2 ** 31)), params, level, DEFAULT_PROFILE, {
-      category,
-      openCategories,
-      ...(out.length > 0 ? {} : {}),
-    });
+    const draw = () =>
+      family.generate(createRng(rng.int(0, 2 ** 31)), params, level, profile, {
+        category,
+        openCategories,
+      });
+    let trial = draw();
+    let caption = category;
+    if (def.generator === "melody-dictation" && trial.params.ui === "contour") {
+      // These models are ungraded. Teach what each button sounds like,
+      // beginning with a contrast between a straight line and a turn.
+      const turns = (shape: string) => shape === "arch" || shape === "valley";
+      const previous = out.slice(i - (i % CONTOUR_OPTIONS.length)).map((item) => item.caption);
+      for (let retry = 0; retry < 96; retry++) {
+        const shape = trial.expected.choice?.[0] ?? category;
+        if (
+          !previous.includes(shape) &&
+          !(previous.length === 1 && turns(previous[0] as string) === turns(shape))
+        )
+          break;
+        trial = draw();
+      }
+      caption = trial.expected.choice?.[0] ?? category;
+    }
+    if (def.generator === "melody-echo") {
+      // Repeating the same pitches in another instrument or tempo sounds
+      // like a replay. This identity stays local to the listening break.
+      const pitches = () => (trial.params.singTargets as { midi: number }[]).map((t) => t.midi).join();
+      for (let retry = 0; retry < 64 && echoes.has(pitches()); retry++) trial = draw();
+      if (echoes.has(pitches())) break;
+      echoes.add(pitches());
+    }
+    let line: string | undefined;
+    if (def.generator === "melody-sight") {
+      // Draw within the same level and category. If a smaller pool runs
+      // out, finish the preview rather than modelling the same line twice.
+      for (let retry = 0; retry < 64; retry++) {
+        const id = sightLine(trial);
+        if (!out.some((example) => example.sightLine === id)) {
+          line = id;
+          break;
+        }
+        trial = draw();
+      }
+      if (!line) break;
+    }
+    let soundChange: string | undefined;
+    if (def.generator === "sound-params") {
+      const describe = (item: typeof trial) => {
+        const labels = item.params.optionLabels as Record<string, string>;
+        return item.expected.choice?.map((id) => labels[id]).join(" + ");
+      };
+      soundChange = describe(trial);
+      // The first level has one category, but two distinct sounds. Use
+      // independent example draws to model both before the set starts.
+      if (level === 1 && i === 1) {
+        for (let retry = 0; retry < 32 && soundChange === out[0]?.soundChange; retry++) {
+          trial = draw();
+          soundChange = describe(trial);
+        }
+      }
+    }
     if (trial.events.length === 0) break;
     const audio = trialAudio(trial);
-    const plan = audio.cue ? concatPlans(audio.cue, audio.stimulus) : audio.stimulus;
-    if (total + plan.durationSec > maxSec + 4 && out.length > 0) break;
-    out.push({ caption: category, code: trial.code, plan });
+    const singing = singingExample(trial, def.generator);
+    const plan = singing?.plan ?? (audio.cue ? concatPlans(audio.cue, audio.stimulus) : audio.stimulus);
+    // Fit the extra sung reference into a short preview. Drop a final
+    // example as a whole rather than cutting off the notes after its cue.
+    const allowance = singing ? 2 : 4;
+    if (total + plan.durationSec > maxSec + allowance && out.length > 0) break;
+    const example: ListenExample = {
+      caption,
+      ...(line ? { sightLine: line } : {}),
+      ...(soundChange ? { soundChange } : {}),
+      code: trial.code,
+      plan,
+      targetSounds: singing?.targetSounds ?? audio.stimulus.preload,
+    };
+    if (trial.cue.countInBars > 0 && !trial.params.cueBars && audio.cue)
+      example.countIn = { durationSec: audio.cue.durationSec, beats: audio.cue.events.length };
+    if (trial.params.showStaff === true)
+      example.staff = { trial, countInSec: trial.cue.countInBars > 0 ? (audio.cue?.durationSec ?? 0) : 0 };
+    out.push(example);
     total += plan.durationSec;
   }
   return out;

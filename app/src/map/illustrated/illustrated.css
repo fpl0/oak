@@ -87,11 +87,23 @@
   font: 13px / 1.5 var(--oak-font-ui);
   background: var(--oak-surface);
 }
+/* Keep the top strand list and bottom caption/shortcut bar clear of the docked right-hand leaf drawer. */
+.illustrated-oak[data-panel-open="1"] .illustrated-strands,
+.illustrated-oak[data-panel-open="1"] .illustrated-caption {
+  padding-right: calc(16px + var(--panel-inset, 0px));
+}
+.illustrated-oak[data-panel-open="1"] .illustrated-strands {
+  justify-content: flex-start;
+}
 .illustrated-acorn {
   outline-offset: 5px;
 }
 @media (max-width: 640px) {
   .illustrated-help {
     display: none;
+  }
+  .illustrated-oak[data-panel-open="1"] .illustrated-strands,
+  .illustrated-oak[data-panel-open="1"] .illustrated-caption {
+    padding-right: 16px;
   }
 }

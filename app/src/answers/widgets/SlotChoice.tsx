@@ -23,6 +23,7 @@ import {
   markRing,
   revealedOf,
   SubmitHint,
+  useMissedSlot,
   useThemeName,
 } from "../ui.tsx";
 import { plainMd } from "./InlineMd.tsx";
@@ -51,6 +52,7 @@ export function SlotChoiceAnswer(p: AnswerWidgetProps<"slot-choice">) {
   const n = spec.slots;
   const firstEmpty = Array.from({ length: n }, (_, k) => value[k] ?? "").indexOf("");
   const [slot, setSlot] = useState<number>(Math.max(firstEmpty, 0));
+  useMissedSlot(feedback, n, setSlot);
   const correct = revealedOf<string[]>(feedback);
   const labels = slotLabels(n, {
     ...(env.harmony?.slotsPerBar ? { slotsPerBar: env.harmony.slotsPerBar } : {}),
@@ -117,15 +119,16 @@ export function SlotChoiceAnswer(p: AnswerWidgetProps<"slot-choice">) {
       label={p.label}
       feedback={feedback}
       disabled={disabled}
+      hasReviewControls={!!play}
       onSubmit={p.onSubmit}
       onKey={onKey}
       keys={
         <>
-          <KeyHint keys={[`1–${spec.options.length}`]}>fill the slot</KeyHint>
+          {!disabled && <KeyHint keys={[`1–${spec.options.length}`]}>fill the slot</KeyHint>}
           <KeyHint keys={["←", "→"]}>slot</KeyHint>
-          <KeyHint keys={["⌫"]}>clear</KeyHint>
+          {!disabled && <KeyHint keys={["⌫"]}>clear</KeyHint>}
           {play ? <KeyHint keys={["P"]}>hear it</KeyHint> : null}
-          <SubmitHint />
+          {!disabled && <SubmitHint />}
         </>
       }
     >
@@ -135,7 +138,7 @@ export function SlotChoiceAnswer(p: AnswerWidgetProps<"slot-choice">) {
             const id = value[i] ?? "";
             const o = id ? byId.get(id) : undefined;
             const mark = markOf(feedback, i);
-            const selected = !disabled && i === at;
+            const selected = (!disabled || !!play) && i === at;
             const answer = correct?.[i] ? byId.get(correct[i] as string) : undefined;
             return (
               <li key={l.spoken} className="flex flex-col items-center gap-1">
@@ -146,7 +149,7 @@ export function SlotChoiceAnswer(p: AnswerWidgetProps<"slot-choice">) {
                   type="button"
                   data-slot={i}
                   aria-pressed={selected}
-                  aria-disabled={disabled || undefined}
+                  aria-disabled={(disabled && !play) || undefined}
                   aria-label={`${l.spoken}: ${o ? plainMd(o.label) : "empty"}${mark ? (mark.ok ? ", right" : ", not this one") : ""}`}
                   tabIndex={i === at ? 0 : -1}
                   onFocus={() => setSlot(i)}
@@ -220,7 +223,7 @@ export function SlotChoiceAnswer(p: AnswerWidgetProps<"slot-choice">) {
               icon={<Play aria-hidden className="size-4" />}
               onClick={() => play(at)}
             >
-              Hear {labels[at]?.spoken.toLowerCase() ?? "it"}
+              Hear {labels[at]?.spoken.replace(/^Bar\b/, "bar") ?? "it"}
             </Button>
           ) : null}
         </div>

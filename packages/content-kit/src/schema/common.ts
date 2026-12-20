@@ -340,6 +340,7 @@ export const TRACK_LABELS = [
   "chords",
   "pad",
   "mel",
+  "melody",
   "vox",
   "keys",
   "gtr",
@@ -357,5 +358,6 @@ export const LABEL_ROLES: Readonly<Partial<Record<TrackLabel, Exclude<Layer, "al
   chords: "chords",
   pad: "chords",
   mel: "melody",
+  melody: "melody",
   vox: "melody",
 };

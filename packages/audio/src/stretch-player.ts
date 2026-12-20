@@ -48,6 +48,10 @@ interface Anchor {
   rate: number;
 }
 
+interface Segment extends Anchor {
+  loop: LoopSpan | null;
+}
+
 const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
 
 /** Source position at `t` for an anchor, wrapping inside `loop` as the stretch does. */
@@ -100,7 +104,8 @@ export async function createStretchEngine(deps: StretchEngineDeps): Promise<Stre
   gain.connect(deps.output);
 
   let disposed = false;
-  let anchor: Anchor | null = null;
+  let loadGen = 0;
+  let clockSeg: { prev: Segment | null; next: Segment } | null = null;
   let release: (() => void) | null = null;
   let endTimer: ReturnType<typeof setTimeout> | null = null;
   let state: StretchPlayerState = {
@@ -116,8 +121,15 @@ export async function createStretchEngine(deps: StretchEngineDeps): Promise<Stre
   };
   const subs = new Set<(s: StretchPlayerState) => void>();
   const now = () => ctx.currentTime;
-  const position = (t: number): number =>
-    anchor ? positionAt(anchor, t, state.loop, state.durationS) : state.time;
+  const segmentAt = (t: number): Segment | null => {
+    if (!clockSeg) return null;
+    if (clockSeg.prev && t < clockSeg.next.ctxTime) return clockSeg.prev;
+    return clockSeg.next;
+  };
+  const position = (t: number): number => {
+    const seg = segmentAt(t);
+    return seg ? positionAt(seg, t, seg.loop, state.durationS) : state.time;
+  };
   const view = (): StretchPlayerState => ({ ...state, time: position(now()) });
   const emit = () => {
     const v = view();
@@ -139,14 +151,15 @@ export async function createStretchEngine(deps: StretchEngineDeps): Promise<Stre
   /** Without a loop the file ends: past the buffer the stretch is silent; the state says so, and it parks. */
   const planEnd = () => {
     clearEnd();
-    if (!anchor || state.loop) return;
-    const endAt = anchor.ctxTime + (state.durationS - anchor.sourceS) / anchor.rate;
+    if (!clockSeg || state.loop) return;
+    const next = clockSeg.next;
+    const endAt = next.ctxTime + (state.durationS - next.sourceS) / next.rate;
     endTimer = setTimeout(
       () => {
         endTimer = null;
-        if (!anchor || state.loop || disposed) return;
+        if (!clockSeg || state.loop || disposed) return;
         if (now() + 1e-3 < endAt) return planEnd();
-        anchor = null;
+        clockSeg = null;
         void write({ active: false, output: now() });
         release?.();
         release = null;
@@ -157,7 +170,9 @@ export async function createStretchEngine(deps: StretchEngineDeps): Promise<Stre
   };
   /** Writes the whole state as a segment at `at`, from source time `from`, and re-anchors the clock there. */
   const segment = (at: number, from: number) => {
-    anchor = { ctxTime: at, sourceS: from, rate: state.rate };
+    const t = now();
+    const prev = clockSeg && at > t ? (clockSeg.next.ctxTime <= t ? clockSeg.next : clockSeg.prev) : null;
+    clockSeg = { prev, next: { ctxTime: at, sourceS: from, rate: state.rate, loop: state.loop } };
     void write({
       active: true,
       input: from,
@@ -172,7 +187,7 @@ export async function createStretchEngine(deps: StretchEngineDeps): Promise<Stre
    * When a live change sounds: a start still pending is rewritten at its own time (the stretch would drop it
    * anyway); a running segment changes after the lead (one message round trip to the worklet).
    */
-  const changeAt = () => (anchor && anchor.ctxTime > now() ? anchor.ctxTime : now() + lead);
+  const changeAt = () => (clockSeg && clockSeg.next.ctxTime > now() ? clockSeg.next.ctxTime : now() + lead);
 
   await stretch.setUpdateInterval(STRETCH_TICK_SEC, () => {
     if (state.playing && !disposed) emit();
@@ -187,11 +202,17 @@ export async function createStretchEngine(deps: StretchEngineDeps): Promise<Stre
   const player: StretchPlayer = {
     clock: {
       get anchor() {
-        return anchor ? { ...anchor } : null;
+        const seg = segmentAt(now());
+        return seg ? { ctxTime: seg.ctxTime, sourceS: seg.sourceS, rate: seg.rate } : null;
       },
       ctxTimeOf(sourceS) {
-        if (!anchor) return null;
-        return ctxTimeAt(anchor, sourceS, state.loop, now());
+        if (!clockSeg) return null;
+        const t = now();
+        if (clockSeg.prev && t < clockSeg.next.ctxTime) {
+          const hit = ctxTimeAt(clockSeg.prev, sourceS, clockSeg.prev.loop, t);
+          if (hit !== null && hit < clockSeg.next.ctxTime) return hit;
+        }
+        return ctxTimeAt(clockSeg.next, sourceS, clockSeg.next.loop, Math.max(t, clockSeg.next.ctxTime));
       },
       sourceTimeAt: (t) => position(t),
     } satisfies StretchClock,
@@ -200,13 +221,20 @@ export async function createStretchEngine(deps: StretchEngineDeps): Promise<Stre
     },
     async load(buffer) {
       if (disposed) throw new Error("@oak/audio: the stretch player was disposed");
-      if (anchor) player.pause();
+      const gen = ++loadGen;
+      if (clockSeg) player.pause();
       await stretch.dropBuffers();
+      if (disposed || gen !== loadGen) return;
       const channels = Array.from({ length: buffer.numberOfChannels }, (_, c) =>
         buffer.getChannelData(c).slice(),
       );
       await addChannels(stretch, channels);
+      if (disposed || gen !== loadGen) {
+        if (disposed) void stretch.dropBuffers();
+        return;
+      }
       await write({ active: false, input: 0, output: now(), rate: state.rate, semitones: pitch() });
+      if (disposed || gen !== loadGen) return;
       set({ loaded: true, playing: false, time: 0, durationS: buffer.duration, loop: null });
     },
     async play(o = {}) {
@@ -222,11 +250,11 @@ export async function createStretchEngine(deps: StretchEngineDeps): Promise<Stre
       set({ playing: true, time: from });
     },
     pause() {
-      if (!anchor) return;
+      if (!clockSeg) return;
       const t = position(now());
       clearEnd();
       void write({ active: false, output: now() });
-      anchor = null;
+      clockSeg = null;
       release?.();
       release = null;
       set({ playing: false, time: t });
@@ -235,13 +263,13 @@ export async function createStretchEngine(deps: StretchEngineDeps): Promise<Stre
       assertLoaded();
       let t = clamp(sourceS, 0, state.durationS);
       if (!inLoop(t)) t = (state.loop as LoopSpan).startS;
-      if (anchor) segment(changeAt(), t);
+      if (clockSeg) segment(changeAt(), t);
       set({ time: t });
     },
     setRate(rate) {
       const r = clampStretchRate(rate);
       if (r === state.rate) return;
-      if (anchor) {
+      if (clockSeg) {
         const at = changeAt();
         const from = position(at);
         state = { ...state, rate: r };
@@ -251,7 +279,7 @@ export async function createStretchEngine(deps: StretchEngineDeps): Promise<Stre
     },
     setSemitones(semitones) {
       state = { ...state, semitones: clampSemitones(semitones) };
-      if (anchor) {
+      if (clockSeg) {
         const at = changeAt();
         segment(at, position(at));
       }
@@ -259,7 +287,7 @@ export async function createStretchEngine(deps: StretchEngineDeps): Promise<Stre
     },
     setCents(cents) {
       state = { ...state, cents: clampCents(cents) };
-      if (anchor) {
+      if (clockSeg) {
         const at = changeAt();
         segment(at, position(at));
       }
@@ -272,7 +300,7 @@ export async function createStretchEngine(deps: StretchEngineDeps): Promise<Stre
         const b = clamp(Math.max(loop.startS, loop.endS), 0, state.durationS);
         if (b - a >= STRETCH_MIN_LOOP_SEC) next = { startS: a, endS: b };
       }
-      if (anchor) {
+      if (clockSeg) {
         const at = changeAt();
         let from = position(at);
         state = { ...state, loop: next };
@@ -298,11 +326,12 @@ export async function createStretchEngine(deps: StretchEngineDeps): Promise<Stre
     dispose() {
       if (disposed) return;
       clearEnd();
-      if (anchor) void write({ active: false, output: now() });
-      anchor = null;
+      if (clockSeg) void write({ active: false, output: now() });
+      clockSeg = null;
       release?.();
       release = null;
       disposed = true;
+      void stretch.setUpdateInterval(0);
       void stretch.dropBuffers();
       stretch.disconnect();
       gain.disconnect();

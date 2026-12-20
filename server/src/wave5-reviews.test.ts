@@ -269,7 +269,11 @@ describe("song projects' stimulus on the real grader", () => {
       const item = list.body.items.find((t) => t.ladderLevel === 6) as Transcription;
       const d = await l6.api<TranscriptionDetail>("GET", `/api/transcriptions/${item.id}`);
       expect(d.body.given?.swing).toEqual({ subdivision: 8, amount: 1 / 3 });
-      expect(d.body.stimulus?.performance).toMatchObject({ target: "bass", swung: true });
+      expect(d.body.stimulus?.performance).toMatchObject({
+        target: "bass",
+        swung: false,
+        songSwing: { subdivision: 8, amount: 1 / 3 },
+      });
     } finally {
       await l6.close();
     }

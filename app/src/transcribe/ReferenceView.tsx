@@ -1,10 +1,12 @@
 // The source's roll and staff, shown only once the item is solved or the learner asked to see it (contracts
 // §6.12: the hidden code never reaches the page; its events do, and only now are they drawn). A small roll of
 // its own (drum lanes or pitch rows) and the staff through @oak/notation.
-import type { KeySpec, MeterId, NEvent, Rat } from "@oak/content-kit";
+import type { KeySpec, MeterId, NEvent, Rat, SwingSpec } from "@oak/content-kit";
 import { R } from "@oak/content-kit";
 import { METERS } from "@oak/theory";
 import { useEffect, useRef, useState } from "react";
+import { referenceSummary } from "./ladder.ts";
+import type { Excerpt } from "./score-passage.ts";
 
 const ROW = 6;
 const LANE = 18;
@@ -29,7 +31,7 @@ export function ReferenceRoll({ events, bars }: { events: readonly NEvent[]; bar
       viewBox={`0 0 ${W} ${height}`}
       className="h-auto w-full rounded-control bg-surface-2"
       role="img"
-      aria-label={`The source: ${pitched.length} notes and ${drums.length} drum hits over ${bars} bars`}
+      aria-label={referenceSummary(pitched.length, drums.length, bars)}
       data-testid="reference-roll"
     >
       {Array.from({ length: bars + 1 }, (_, b) => (
@@ -80,7 +82,8 @@ export function ReferenceStaff({
   bars,
   meter,
   keySpec,
-  swing = false,
+  swing,
+  excerpt,
 }: {
   events: readonly NEvent[];
   bars: number;
@@ -90,7 +93,8 @@ export function ReferenceStaff({
    * The source swings its eighths: the staff prints them straight under "Swing 8ths", as the Workbench does (d5;
    * contracts §6.10), through @oak/notation's shared `staffHostInput`.
    */
-  swing?: boolean;
+  swing?: SwingSpec | null;
+  excerpt?: Excerpt;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState(false);
@@ -115,10 +119,12 @@ export function ReferenceStaff({
             meter: METERS[meter],
             key: keySpec,
             bars,
+            ...excerpt,
             staff: drumsOnly ? "percussion" : grand ? "grand" : "auto",
           },
-          { swing: swing ? { subdivision: 8, amount: 1 / 3 } : null },
+          { swing: swing ?? null },
         ),
+        { barNumbers: !!excerpt, finalBar: excerpt?.endsPiece !== false },
       );
       if (!live) return;
       await renderStaff(el, abc.abc, { params: { responsive: "resize" } as never });
@@ -128,7 +134,7 @@ export function ReferenceStaff({
     return () => {
       live = false;
     };
-  }, [events, bars, meter, keySpec, swing]);
+  }, [events, bars, meter, keySpec, swing, excerpt]);
   return failed ? (
     <p className="text-sm text-text-2">The staff could not be drawn for this item.</p>
   ) : (

@@ -8,8 +8,10 @@ import {
   beatSecOfGrid,
   beatTicks,
   bpmFromTaps,
+  clampBarLoop,
   clampRate,
   downbeatFromTaps,
+  draggedLoop,
   feelOfOnsets,
   feelText,
   formatCents,
@@ -154,6 +156,15 @@ describe("the A–B loop", () => {
     expect(shiftLoop(half, g, -1, 20)).toEqual({ startS: 2.5, endS: 2.75 });
     expect(shiftLoop({ startS: 19.5, endS: 19.75 }, g, 1, 20)).toEqual({ startS: 19.5, endS: 19.75 });
   });
+  test("a whole bar of lead-in keeps the pickup before bar 1 on ordinary Source and Mine too", () => {
+    const g = { downbeatS: 1.5, barSec: 1.5 };
+    const loop = { startS: 0, endS: 3 };
+    expect(onBarLines(loop, g)).toBe(false);
+    expect(loopInBars(loop, g)).toEqual({ fromBar: -1, bars: 2 });
+    expect(loopLabel(loop, g)).toContain("includes lead-in");
+    expect(loopLabel({ startS: 0, endS: 1.5 }, g)).toContain("before bar 1");
+    expect(shiftLoop(loop, g, 1, 10)).toEqual({ startS: 1.5, endS: 4.5 });
+  });
   test("a bar loop a few ms off its lines (bar 1 nudged after it was set) is still that bar", () => {
     const g = grid as NonNullable<typeof grid>;
     const off = { startS: 4.02, endS: 6.02 };
@@ -286,5 +297,35 @@ describe("the beat grid inside a bar (Wave 6: swing, triplets, compound meter)",
     expect(feelOfOnsets([0, beat * (2 / 3), beat * 1.5], "4/4")).toBe("straight");
     expect(feelOfOnsets([0, 1 / 6, 2 / 6], "6/8")).toBe("straight");
     expect(feelOfOnsets([], "4/4")).toBe("straight");
+  });
+});
+
+test("a fresh waveform drag lands near visible counts at the current zoom without disturbing free edges", () => {
+  const ticks = gridTicks("4/4", "swing");
+  const grid = { barSec: 2, downbeatS: 0.5, pickupFraction: 0.25 };
+  const select = (a: number, b: number, width = 960) => draggedLoop(a, b, 16, grid, ticks, width);
+  expect(select(8.42, 12.57)).toEqual({ startS: 8.5, endS: 12.5 });
+  expect(select(12.57, 8.42)).toEqual(select(8.42, 12.57));
+  expect(select(8.42, 12.57, 3200)).toEqual({ startS: 8.42, endS: 12.57 });
+  expect(select(0.01, 0.86, 1600)?.endS).toBeCloseTo(0.5 + 1 / 3);
+  expect(select(0.01, 0.86)?.endS).toBe(0.86);
+  expect(select(2.42, 2.56)).toEqual({ startS: 2.42, endS: 2.56 });
+  expect(select(2.43, 2.49)).toBeNull();
+  expect(select(8.42, 12.57, 80)).toEqual({ startS: 8.42, endS: 12.57 });
+  expect(draggedLoop(0.01, 0.44, 16, null, ticks, 960)).toEqual({ startS: 0.01, endS: 0.44 });
+});
+
+describe("clampBarLoop", () => {
+  const grid = { downbeatS: 0, barSec: 2 };
+  test("clamps tails to durationS and falls back to the last valid bar when starting past the end", () => {
+    expect(clampBarLoop(grid, 0, 2, 8)).toEqual({ startS: 0, endS: 4 });
+    expect(clampBarLoop(grid, 2, 4, 8)).toEqual({ startS: 4, endS: 8 });
+    expect(clampBarLoop(grid, 4, 2, 8)).toEqual({ startS: 6, endS: 8 });
+    // A tiny tail past the last full bar also falls back so "Loop two beats" stays valid.
+    expect(clampBarLoop(grid, 4, 2, 8.15)).toEqual({ startS: 6, endS: 8 });
+    // Substantial partial last bar keeps the partial bar inside durationS.
+    expect(clampBarLoop(grid, 3, 1, 7.5)).toEqual({ startS: 6, endS: 7.5 });
+    // Unknown duration (0) preserves raw bar bounds.
+    expect(clampBarLoop(grid, 4, 2, 0)).toEqual({ startS: 8, endS: 12 });
   });
 });

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { evalHeadless } from "@oak/grader/testing";
 import type { PitchFrame } from "@oak/pitch";
-import { draftLine, draftNotes, draftOfTake, type HumPlan, withDraft } from "./hum.ts";
+import { draftLine, draftNotes, draftOfTake, type HumPlan, takeBpm, withDraft } from "./hum.ts";
 
 const HOP = 1 / 94;
 const hz = (midi: number) => 440 * 2 ** ((midi - 69) / 12);
@@ -32,6 +32,31 @@ const plan: HumPlan = {
 };
 
 describe("hum it, Oak drafts it", () => {
+  test("a two-bar take at 75% lands on the original beats when heard at full speed", async () => {
+    const slowed = { ...plan, recording: { rate: 0.75, keyOpen: false } };
+    expect(takeBpm(slowed)).toBe(72);
+    const frames = take(
+      [
+        [67, 2],
+        [69, 2],
+        [71, 2],
+        [67, 2],
+      ],
+      72,
+      0.5,
+    );
+    const { draft } = draftOfTake(frames, slowed, profile, 0.5);
+    const code = withDraft("", draftLine(draft, "melody"), "setcpm(96/4)");
+    const out = await evalHeadless(code, 2);
+    expect(out.cps).toBeCloseTo(0.4);
+    expect(out.events.map((e) => [e.onset, e.midi])).toEqual([
+      [0, 67],
+      [0.5, 69],
+      [1, 71],
+      [1.5, 67],
+    ]);
+  });
+
   test("a sung line becomes a draft in the project's key, on the melody track", async () => {
     const frames = take(
       [
@@ -99,5 +124,48 @@ describe("hum it, Oak drafts it", () => {
       'setcpm(80/4)\nbass: n("0")\nmelody: n("4")\n',
     );
     expect(withDraft("", 'melody: n("4")', "setcpm(80/4)")).toBe('setcpm(80/4)\n\nmelody: n("4")\n');
+  });
+
+  test("a transposed take shifts sung pitches back into the project's written key", async () => {
+    // Written key is G major (67, 69, 71, 67); source is transposed +5 semitones so learner hears & sings C major (72, 74, 76, 72).
+    const frames = take(
+      [
+        [72, 2],
+        [74, 2],
+        [76, 2],
+        [72, 2],
+      ],
+      96,
+      0.5,
+    );
+    const { draft } = draftOfTake(frames, { ...plan, semitones: 5 }, profile, 0.5);
+    expect(draft.scale).toBe("G4:major");
+    const code = withDraft("", draftLine(draft, "melody"), "setcpm(96/4)");
+    const out = await evalHeadless(code, 2);
+    expect(out.events.map((e) => e.midi)).toEqual([67, 69, 71, 67]);
+  });
+
+  test("a slowed pattern source uses plan.rate for takeBpm and drafts on the original beats", async () => {
+    const slowedPattern: HumPlan = { ...plan, rate: 0.75 };
+    expect(takeBpm(slowedPattern)).toBe(72);
+    const frames = take(
+      [
+        [67, 2],
+        [69, 2],
+        [71, 2],
+        [67, 2],
+      ],
+      72,
+      0.5,
+    );
+    const { draft } = draftOfTake(frames, slowedPattern, profile, 0.5);
+    const code = withDraft("", draftLine(draft, "melody"), "setcpm(96/4)");
+    const out = await evalHeadless(code, 2);
+    expect(out.events.map((e) => [e.onset, e.midi])).toEqual([
+      [0, 67],
+      [0.5, 69],
+      [1, 71],
+      [1.5, 67],
+    ]);
   });
 });

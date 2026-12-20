@@ -113,6 +113,25 @@ describe("two lanes: three against two", () => {
     });
   });
 
+  test("a pulse slipping by a beat cannot be called a lean in the opposite direction", () => {
+    const three = Array.from({ length: 12 }, (_, i) => ((4 + i) * 60) / 118);
+    const two = Array.from({ length: 8 }, (_, i) => ((4 + i * 1.5) * 60) / 118);
+    const taps = three.map((_, i) => (4 * 60) / 118 - 0.154 + 0.478 * i);
+    const r = gradeLaneTaps(
+      [taps, two],
+      [
+        { label: "Three", targets: three },
+        { label: "Two", targets: two },
+      ],
+      TAP_TOL,
+      PROFILE,
+    );
+    expect(r.pass).toBe(false);
+    expect(r.score).toBeCloseTo(0.6854590395480223, 9);
+    expect(r.lanes[0]?.leanMs).toBeGreaterThan(0);
+    expect(r.diagnostics.filter((d) => d.dim === "timing").map((d) => d.id)).toEqual(["tap.rushing"]);
+  });
+
   test("an offset common to both hands is forgiven at level 1 and never read as a lean", () => {
     const L = lanes();
     const late = L.map((l) => l.targets.map((t) => t + 0.07));

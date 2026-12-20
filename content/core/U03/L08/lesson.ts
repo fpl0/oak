@@ -26,13 +26,13 @@ const ladder = (nudge: string, pointer: string, partial: string): HintLadder => 
  */
 const HOOK_TUNE = "<[0 1 2 [3 2]] [4 2 0 ~]>";
 const HOOK = deg(HOOK_TUNE);
-/** Do up to do: the eight notes from home to the octave above, then a rest. */
-const DO_TO_DO = deg("[0 1 2 3 4 5 6 7] ~");
+/** One syllable to a beat, from home to the octave above. */
+const DO_TO_DO = deg("<[0 1 2 3] [4 5 6 7]>");
 /**
- * The sung pattern, played by Oak on "Hear it": do mi sol mi | do ti do re | do (held). Ti sits just below
+ * The sung pattern, played by Oak on "Hear it": do mi sol mi | do ti do re | do. Ti sits just below
  * home (`n` -1), so ti–do is the half step up into home.
  */
-const SING_PATTERN = deg("<[0 2 4 2] [0 -1 0 1] [0@4]>");
+const SING_PATTERN = deg("<[0 2 4 2] [0 -1 0 1] [0 ~ ~ ~]>");
 /** do re mi re | do, held for the bar. */
 const DO_RE_MI = "<[0 1 2 1] [0@4]>";
 
@@ -48,7 +48,7 @@ const MAKE_STARTER = deg("<[0 4 7 9] [7 4 2 0]>");
 
 export default defineLesson({
   id: "U03.L08",
-  version: 4,
+  version: 8,
   title: "Solfège",
   objective: "I can sing degrees on syllables, do for home in any key, and write a line I can sing.",
   key: { tonic: "C", mode: "major" },
@@ -162,7 +162,7 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "After the chords set home, sing do mi sol mi, do ti do re, do: one syllable to a beat, the last do held. Do is home, the note the chords end on; ti is the note just below do. Numbers work too.",
+          "After the chords set home, sing do mi sol mi, do ti do re, do. Give each syllable one beat. Do is home, the note the chords end on. Ti is the note just below do. Numbers work too.",
         skills: [
           { skill: "V03", w: 0.7 },
           { skill: "E05", w: 0.3 },
@@ -201,6 +201,7 @@ export default defineLesson({
     {
       id: "S5",
       kind: "ear",
+      earTrials: 7,
       title: "All seven by ear",
       minutes: 1.5,
       graded: true,
@@ -314,27 +315,25 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "a-line-to-sing",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Your line from Restless Neighbours is in the editor. Change it so the whole line spans no more than do up to la, 9 half steps from its lowest note to its highest. Then sing your line on syllables. It plays the four bars after the first loud part of your song. Done when the span fits.",
+          "Bring the line from Restless Neighbours into a range you can sing. Move between at least two note names and keep the whole tune within 9 half steps, the distance from do up to la. Sing it back on syllables or follow the notes silently.",
         skills: [{ skill: "V03", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [1, 4],
         saveAs: "sketch",
-        // The catalog's range detail reads "span 16 semitones; at most 9": the course says half steps, and the
-        // label already names the limit.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{label}: not yet. {detail}." },
         rubric: [
           {
             id: "within-a-sixth",
             // Not "a sixth": interval names arrive in U04.L01.
-            label: "From its lowest note to its highest, the line spans at most 9 half steps: do up to la",
+            label: "The tune moves and spans at most 9 half steps, from its lowest note to its highest",
             required: true,
             skills: ["V03"],
-            rule: "range",
-            track: "@melody",
-            maxSpan: 9,
+            rule: "custom",
+            fn: "melody-shape",
+            params: { part: "range" },
           },
           {
             id: "ends-on-do",
@@ -380,6 +379,17 @@ export default defineLesson({
             response: { code: deg("<[0 2 4 7] [4 2 1 0]>") },
             expect: "fail",
             feedback: ["rubric.unmet"],
+          },
+          {
+            name: "one note can fit but cannot move",
+            response: { code: deg("0*4") },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "a two-note call below home",
+            response: { code: deg("<[-1 0] [0 ~ -1 ~]>") },
+            expect: "pass",
           },
         ],
       },

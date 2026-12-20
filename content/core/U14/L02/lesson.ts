@@ -12,17 +12,17 @@
 // Taught an octave below fiddle pitch, on A3:mixolydian. The registry entry is `verified: false` and has no
 // answer key yet; the step's reference is this lesson's own code, and a verified print wins if it differs.
 //
-// Evaluated (headless Strudel): `<G F C G>` voices G3 D4 G4 B4 | F3 C4 F4 A4 C5 | E3 C4 E4 G4 C5 | G3 D4 G4 B4,
-// so the bass reads `.rootNotes(2)` (G2 F2 C2 G2) and no prose points at a voice of the voicing. The riff plays
-// G3 . B3 D4 . D4 B3 . | F4 . C4 A3 . C4 F3 . | C4 . E4 G4 . E4 C4 . | D4 B3 G3: each bar outlines its chord,
-// and over F it lands on F, te. `n("[6,8,10]")` plays F♯4 A4 C5 on G major and F4 A4 C5 on G Mixolydian. Old Joe
-// Clark on A3:mixolydian plays E4 F♯4 G4 F♯4 | E4 D4 C♯4 (half) | E4 F♯4 G4 F♯4 | E4 (half).
+// Evaluated (headless Strudel): `<G F C G>` with `.dict("triads").anchor("e4").mode("below")` voices G3 B3 D4 |
+// F3 A3 C4 | G3 C4 E4 | G3 B3 D4, so the bass reads `.rootNotes(2)` (G2 F2 C2 G2) and no prose points at a
+// voice of the voicing. The riff on G4:mixolydian plays G4 . B4 D5 . D5 B4 . | F5 . C5 A4 . C5 F4 . |
+// C5 . E5 G5 . E5 C5 . | D5 B4 G4: each bar outlines its chord, and over F it lands on F, te. `n("[6,8,10]")`
+// plays F♯4 A4 C5 on G major and F4 A4 C5 on G Mixolydian. Old Joe Clark on A3:mixolydian plays
+// E4 F♯4 G4 F♯4 | E4 D4 C♯4 (half) | E4 F♯4 G4 F♯4 | E4 (half).
 //
 // How it is graded: S4 writes the hook's numerals on the palette in G Mixolydian (read by degree and quality,
 // never by string: `VII` for `♭VII` is a degree miss); S5 swaps one chord in A Mixolydian and is graded as a
 // chord (`pcset` per onset with the bass); S6 is Old Joe Clark by ear (`melody`, octave-free). The Make's one
-// required rule is `contains-rn` with `bVII`, read in G Mixolydian: the starter's I I IV I has none, and the
-// three-chord loop of major, `<G D C G>`, fails with a detail that names its chords.
+// required rule listens for G and F major with a moving guitar line and the electric bass.
 import { defineLesson, type HintLadder, type KeySpec, type Matcher } from "@oak/content-kit";
 
 const BPM = 112;
@@ -36,26 +36,32 @@ const ladder = (nudge: string, pointer: string, partial: string): HintLadder => 
   "auto",
 ];
 
-/** The lesson starts and stays in the mode (unit conventions): G Mixolydian, then A Mixolydian in S5–S6. */
+/** Compare G major with G Mixolydian, then work in G Mixolydian and move to A Mixolydian in S5–S6. */
 const G_MIX: KeySpec = { tonic: "G", mode: "mixolydian" };
 const A_MIX: KeySpec = { tonic: "A", mode: "mixolydian" };
 
 /** One string drives the chords and the bass (U08.L04). */
 const changes = (form: string) => `const changes = "${form}"\n`;
 /** Organ chords, one a bar, and an electric bass pumping eighths on the roots. */
-const ORGAN = 'chords: chord(changes).voicing().s("organ")';
+const ORGAN =
+  'chords: chord(changes).dict("triads").anchor("e4").mode("below").voicing().s("organ").gain(.6)';
 const PUMP = 'bass: chord(changes).rootNotes(2).struct("x*8").s("ebass").lpf(600)';
-const gtr = (riff: string, scale = "G3:mixolydian") => `gtr: n("${riff}").scale("${scale}").s("crunch")`;
+const gtr = (riff: string, scale = "G4:mixolydian") => `gtr: n("${riff}").scale("${scale}").s("crunch")`;
 const loop = (form: string, ...lines: string[]) => code(changes(form), ORGAN, PUMP, ...lines);
 
 /**
- * The hook's riff: each bar outlines its chord. Over F it starts on te (`n` 6, F4) and ends on the F below
+ * The hook's riff: each bar outlines its chord. Over F it starts on te (`n` 6, F5) and ends on the F below
  * home (`n` -1); bar 4 lands on home.
  */
 const RIFF = "<[0 ~ 2 4 ~ 4 2 ~] [6 ~ 3 1 ~ 3 -1 ~] [3 ~ 5 7 ~ 5 3 ~] [4 2 0 ~ ~ ~ ~ ~]>";
-const HOOK = loop("<G F C G>", gtr(RIFF));
-/** S1: the three-chord song the learner knows, I–V–IV–I in G major: organ and bass alone. */
-const THREE_CHORD = loop("<G D C G>");
+/** In the ear comparison the guitar uses only A in bar 2, the 5th of D and 3rd of F.
+ * The same riff works against both bands. In A the learner repairs the full arpeggiated riff below.
+ */
+const COMPARE_RIFF =
+  'gtr: note("<[g4 ~ b4 d5 ~ d5 b4 ~] [a4 ~ a5 a4 ~ a4 a5 ~] [c5 ~ e5 g5 ~ e5 c5 ~] [d5 b4 g4 ~ ~ ~ ~ ~]>").s("crunch")';
+const HOOK = loop("<G F C G>", COMPARE_RIFF);
+/** S1: the familiar I–V–IV–I in G major, under exactly the same riff. */
+const THREE_CHORD = loop("<G D C G>", COMPARE_RIFF);
 
 /** S2: the stack on degree 7, bar 1 on G major, bar 2 on G Mixolydian. */
 const STACK_ON_SEVEN = code('chords: n("[6,8,10]").scale("<G3:major G3:mixolydian>").s("organ")');
@@ -66,19 +72,20 @@ const STACKS = code('chords: n("<0 6 3 0>").add(n("[0,2,4]")).scale("G3:mixolydi
 const NAMED = loop("<G F C G>");
 
 /**
- * S5, in A Mixolydian: the hook's riff moved to A (bar 2: G4 D4 B3 D4 G3), whose G (te, `n` 6) rubs against
+ * S5, in A Mixolydian: the hook's riff moved to A (bar 2: G5 D5 B4 D5 G4), whose G (te, `n` 6) rubs against
  * the E chord's G♯. The target swaps E for the major chord a whole step below home, G, which holds every note
  * of that bar.
  */
 const A_RIFF = RIFF;
-const inA = (form: string) => loop(form, gtr(A_RIFF, "A3:mixolydian"));
+const inA = (form: string) => loop(form, gtr(A_RIFF, "A4:mixolydian"));
 const MODIFY_STARTER = inA("<A ⟪E⟫ D A>");
 const MODIFY_SOLUTION = inA("<A G D A>");
 
 /** S6: Old Joe Clark's first four bars (see the header), over a strummed A chord. */
 const JOE = "<[4 5 6 5] [4 3 2@2] [4 5 6 5] [4@2 ~@2]>";
 const joe = (tune: string, scale = "A3:mixolydian") => `mel: n("${tune}").scale("${scale}").s("piano")`;
-const STRUM = 'chords: chord("A").voicing().struct("x ~ x x ~ x x ~").s("acgtr").gain(.5)';
+const STRUM =
+  'chords: chord("A").dict("triads").anchor("b3").mode("below").voicing().struct("x ~ ~ x ~ ~ x ~").s("acgtr").gain(.5)';
 const JOE_SOURCE = code(STRUM, joe(JOE));
 const JOE_SOLUTION = code(joe(JOE));
 /** The given first note, sol (`n` 4); the rest is the learner's. */
@@ -93,22 +100,22 @@ const BY_EAR: Matcher = {
   track: "mel",
 };
 
-/** The Make: I I IV I with a riff that sits on home. No chord on the ♭7 yet. */
+/** First hear the band. The guitar part is for the learner. */
 const MAKE_RIFF = "<[0 ~ 2 4 ~ 4 2 ~] [0 ~ 2 4 ~ 2 0 ~] [3 ~ 5 7 ~ 5 3 ~] [4 2 0 ~ ~ ~ ~ ~]>";
-const MAKE_STARTER = loop("<G G C G>", gtr(MAKE_RIFF));
-/** The smallest change that passes: the second G becomes F. */
-const MAKE_MINIMAL = loop("<G F C G>", gtr(MAKE_RIFF));
+const MAKE_STARTER = loop("<G G C G>", gtr("~"));
+/** A repeating two-hit rhythm, keeping to roots and fifths as the chords change. */
+const MAKE_MINIMAL = loop("<G F C G>", gtr("<[0 ~ 4 ~] [-1 ~ 3 ~] [3 ~ 0 ~] [4 ~ 0 ~]>"));
 /** The riff rewritten to lean on te over the F. */
 const MAKE_WITH_TE = loop("<G F C G>", gtr(RIFF));
 
 /** Drums from the Band; chords, bass and riff are the learner's, so the rules read them (AUTHORING §8 rule 5). */
-const DRUMS = { band: "band.axis-4bar", tracks: ["drums"] } as const;
+const DRUMS = { band: "band.axis-4bar", tracks: ["drums"], feel: "straight" } as const;
 const NONE = { roll: false, staff: false, keyboard: false } as const;
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "U14.L02",
-  version: 4,
+  version: 9,
   title: "Mixolydian Rock",
   objective:
     "I can find the major chord on Mixolydian's ♭7, write it as ♭VII, and use it in the loop I–♭VII–IV.",
@@ -132,22 +139,24 @@ export default defineLesson({
         kind: "listen",
         id: "one-chord-changed",
         key: G_MIX,
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Listen for the one bar whose chord changes between loop 1 and loop 2, and for how hard each loop pulls back to G. Loop 1 is a three-chord loop you have written before; loop 2 swaps one chord and adds a guitar riff.",
+          "The guitar plays the same riff twice. Can you find the one bar where the organ and bass play a different chord under it?",
         skills: [{ skill: "H11", w: 1 }],
         hints: null,
         tests: [],
+        recallCue:
+          "Sing the bass roots of each loop. In the bar that changed, check which guitar note belongs to both chords.",
         items: [
           {
             code: THREE_CHORD,
-            caption: "Loop 1: G, D, C, G on organ and bass, every chord from G major.",
+            caption: "Loop 1. Follow the organ under the riff.",
             bars: 4,
           },
           {
             code: HOOK,
-            caption: "Loop 2: one chord swapped, and a guitar riff on top.",
+            caption: "Loop 2. Compare the bass roots.",
             bars: 4,
           },
         ],
@@ -162,10 +171,10 @@ export default defineLesson({
       exercise: {
         kind: "predict",
         id: "stack-on-the-seventh",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          'Predict what kind of chord bar 2 plays. `n("[6,8,10]")` stacks a triad on degree 7: on G major (bar 1) that is F♯ A C, the diminished chord. Bar 2 plays the same numbers on G Mixolydian. Pick one answer.',
+          'Read `n("[6,8,10]")`. On G major it plays F♯, A and C. What quality will the same stack have on G Mixolydian?',
         skills: [{ skill: "H11", w: 1 }],
         hints: null,
         tests: [],
@@ -173,9 +182,9 @@ export default defineLesson({
         bars: 2,
         mode: "choose",
         choices: [
-          { id: "major", label: "F A C: a plain major chord" },
-          { id: "still-dim", label: "Still diminished: the scale only moved one note" },
-          { id: "minor", label: "A minor chord" },
+          { id: "major", label: "Major" },
+          { id: "still-dim", label: "Diminished" },
+          { id: "minor", label: "Minor" },
         ],
         correct: ["major"],
       },
@@ -191,14 +200,14 @@ export default defineLesson({
         kind: "run-investigate",
         id: "name-the-new-chord",
         key: G_MIX,
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "Run the code and read the numeral the chord band writes under each bar. The roots are degrees 1, ♭7, 4 and 1 of G Mixolydian. Then answer both questions: which numeral bar 2's F chord gets, and how many half steps its root is below home.",
+          "Play the four stacks. Sing the low note of bar 2 against G and read the chord band. How does Oak mark the distance below home?",
         skills: [{ skill: "H11", w: 1 }],
         feedbackText: {
           "investigate.wrong":
-            "Not quite. Read the numeral under bar 2: its flat sign says the root is a lowered degree 7. Then count the keys from F up to G.",
+            "Not quite. Read the numeral on the chord band under bar 2 carefully, including any flat sign, then count the half steps from that root up to home.",
         },
         hints: ladder(
           "Look at the numeral under bar 2: its chord is built on the note the scale lowered. What does the band write there?",
@@ -256,7 +265,7 @@ export default defineLesson({
         kind: "identify",
         id: "number-the-loop",
         key: G_MIX,
-        version: 1,
+        version: 2,
         role: "check",
         prompt:
           "Write the numeral for each of the hook's four chords, G, F, C, G, counted from home in G Mixolydian. Use upper case for a major chord and a flat sign where the root is a lowered degree. Done when all four slots hold a numeral.",
@@ -273,7 +282,10 @@ export default defineLesson({
         cue: { context: "none", countInBars: 0, click: false, replays: -1 },
         answer: { ui: "rn-palette", slots: 4, allow: ["triads"] },
         correct: { rn: ["I", "bVII", "IV", "I"] },
-        srs: [{ family: "fam.har.cadence", mode: "review-if-due" }],
+        srs: [
+          { family: "fam.har.modal-chord", mode: "seed" },
+          { family: "fam.har.cadence", mode: "review-if-due" },
+        ],
         tests: [
           { name: "I ♭VII IV I", response: { answer: { rn: ["I", "bVII", "IV", "I"] } }, expect: "pass" },
           {
@@ -327,7 +339,7 @@ export default defineLesson({
         target: { audible: true, showRoll: false, revealRollAfter: 1 },
         feedbackText: {
           "harmony.pcset":
-            "Bar {bar}: your chord has {got}; the target has {exp}. In A Mixolydian the chord on the ♭7 is major, built on G natural.",
+            "Bar {bar}: your chord has {got}, which does not match the target's chord. In A Mixolydian the chord on the ♭7 is major, built on G natural.",
         },
         hints: ladder(
           "Only bar 2's chord changes. Which note is a whole step below A, and which chord is built on it?",
@@ -413,7 +425,7 @@ export default defineLesson({
         srs: [{ family: "fam.deg.tonic", mode: "review-if-due" }],
         feedbackText: {
           "melody.wrong-degree":
-            "Bar {bar}, {beatLabel}: you have {got} ({gotSyl}); the tune has {exp} ({expSyl}). Sing up from do and count again; `n` is the degree minus one.",
+            "Bar {bar}, {beatLabel}: you have {got} ({gotSyl}), which does not match the tune. Sing up from do and count again; `n` is the degree minus one.",
         },
         tests: [
           { name: "reference", response: { code: JOE_SOLUTION }, expect: "pass" },
@@ -461,10 +473,10 @@ export default defineLesson({
         kind: "code-make",
         id: "your-three-chord-rock",
         key: G_MIX,
-        version: 1,
+        version: 3,
         role: "practice",
         prompt:
-          "Write your song's second verse. Put an F chord, ♭VII, into `changes` at least once: the loop is G, G, C, G now. I–♭VII–IV–I works, or your own order with home coming back. Then rewrite the riff so it plays te (F) over the F chord. Done when the loop has an F chord.",
+          "Play G major and F major, ♭VII, in your verse. Put a riff of your own on `gtr` with at least two note names. Keep the organ, bass and guitar playing in both halves. Try touching F in the riff as the F chord arrives.",
         skills: [{ skill: "H11", w: 1 }],
         code: { starter: MAKE_STARTER },
         bars: [4, 8],
@@ -472,12 +484,12 @@ export default defineLesson({
         rubric: [
           {
             id: "the-flat-seven-chord",
-            label: "An F chord, ♭VII, in the loop at least once",
+            label: "G and F major sound in the verse with bass and a moving riff",
             required: true,
             skills: ["H11"],
-            rule: "contains-rn",
-            rn: ["bVII"],
-            min: 1,
+            rule: "custom",
+            fn: "colour-phrase",
+            params: { home: "G", track: "gtr", colour: "F" },
           },
           {
             id: "four-too",
@@ -508,12 +520,11 @@ export default defineLesson({
             roots: { on: "change", minRatio: 0.75 },
           },
         ],
-        // The override serves every rule of the rubric, suggestions included, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
+        feedbackText: { "rubric.unmet": "{label}: not yet. {detail}." },
         hints: ladder(
-          "Your loop needs the one chord G Mixolydian has and G major does not. Is it in `changes` yet?",
-          "The chord on the ♭7 is F major, a whole step below home. All four chords live in `changes`.",
-          "Replace one of the G chords in the middle of the loop. Keep the first bar on home.",
+          "Hear the organ with the bass. Where could the chord drop a whole step from G? Tap a guitar rhythm against the bass.",
+          "Put F in `changes` and keep at least one G. Replace the rest inside `n` with a few notes. A one-bar riff can repeat across the changes.",
+          "Try `0 ~ 2 ~` in the guitar line. Change one note as you listen. In G Mixolydian, 6 plays F above home and -1 plays F below it.",
         ),
         tests: [
           {
@@ -522,7 +533,13 @@ export default defineLesson({
             expect: "fail",
             feedback: ["rubric.unmet"],
           },
-          { name: "minimal: the second G becomes F", response: { code: MAKE_MINIMAL }, expect: "pass" },
+          {
+            name: "the chords change but the guitar rests",
+            response: { code: loop("<G F C G>", gtr("~")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          { name: "one rhythm adapted to the new chords", response: { code: MAKE_MINIMAL }, expect: "pass" },
           { name: "the riff leans on te over the F", response: { code: MAKE_WITH_TE }, expect: "pass" },
           {
             name: "beyond the brief: eight bars, ♭VII twice, distorted riff, a pushier bass",
@@ -531,7 +548,7 @@ export default defineLesson({
                 changes("<G F C G G F C C>"),
                 ORGAN,
                 'bass: chord(changes).rootNotes(2).struct("x ~ x x ~ x x x").s("ebass").lpf(600)',
-                `gtr: n("${RIFF}").scale("G3:mixolydian").s("crunch").distort(1)`,
+                `gtr: n("${RIFF}").scale("G4:mixolydian").s("crunch").distort(1)`,
               ),
             },
             expect: "pass",
@@ -541,6 +558,17 @@ export default defineLesson({
             response: { code: loop("<G D C G>", gtr(MAKE_RIFF)) },
             expect: "fail",
             feedback: ["rubric.unmet"],
+          },
+          {
+            name: "the F chord in isolation",
+            response: { code: loop("<F F>", gtr(MAKE_RIFF)) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "two chords in reverse order",
+            response: { code: loop("<F G>", gtr(MAKE_RIFF)) },
+            expect: "pass",
           },
         ],
       },

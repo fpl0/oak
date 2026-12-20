@@ -51,9 +51,9 @@ export const formatCents = (c: number): string => (c === 0 ? "0¢" : `${c > 0 ? 
 
 /** m:ss.s */
 export function formatTime(s: number): string {
-  const t = Math.max(0, s);
-  const m = Math.floor(t / 60);
-  const sec = t - m * 60;
+  const tenths = Math.round(Math.max(0, s) * 10);
+  const m = Math.floor(tenths / 600);
+  const sec = (tenths % 600) / 10;
   return `${m}:${sec < 10 ? "0" : ""}${sec.toFixed(1)}`;
 }
 
@@ -133,6 +133,8 @@ export interface BarGrid {
   downbeatS: number;
   /** Seconds per bar at rate 1. */
   barSec: number;
+  /** A pickup at the end of code cycle 0. Only changes the code clock. */
+  pickupFraction?: number;
 }
 
 export function gridOf(bpm: number | null, meter: MeterId | null, downbeatS: number | null): BarGrid | null {
@@ -142,6 +144,11 @@ export function gridOf(bpm: number | null, meter: MeterId | null, downbeatS: num
 
 /** 0-based bar at source time `t` (fractional; negative before the first downbeat). */
 export const barAt = (grid: BarGrid, t: number): number => (t - grid.downbeatS) / grid.barSec;
+/** Settings store seconds to the nearest millisecond. Use that precision
+ * when choosing a pulse or a bar so reopening a loop never backs up a beat.
+ * Keep exact positions for audio offsets, the waveform and the pitch grid. */
+export const STORED_TIME_TOLERANCE = 0.00050001;
+export const cycleAt = (grid: BarGrid, t: number) => Math.floor(barAt(grid, t + STORED_TIME_TOLERANCE));
 /** Source time of 0-based bar `bar`'s line. */
 export const timeOfBar = (grid: BarGrid, bar: number): number => grid.downbeatS + bar * grid.barSec;
 
@@ -192,6 +199,38 @@ export function loopOf(a: number, b: number, durationS: number): Loop | null {
   return e - s >= MIN_LOOP_SEC ? { startS: s, endS: e } : null;
 }
 
+/** On a new drag only, pull each end towards a nearby visible count.
+ * This operates on the chosen grid, never on a guess about a recorded attack.
+ * Keep fine adjustments free and never collapse a short selection. */
+export function draggedLoop(
+  a: number,
+  b: number,
+  durationS: number,
+  grid: BarGrid | null,
+  ticks: readonly Pick<GridTick, "at" | "kind">[],
+  width: number,
+): Loop | null {
+  const raw = loopOf(a, b, durationS);
+  if (!raw || !grid || !(durationS > 0) || !(grid.barSec > 0)) return raw;
+  const pixels = (grid.barSec * width) / durationS;
+  if (pixels < 18) return raw;
+  const pulse = pixels / (ticks.filter((t) => t.kind === "beat").length || 4);
+  const marks = pulse < 18 ? [] : ticks.filter((t) => pulse >= 36 || t.kind === "beat");
+  const snap = (time: number) => {
+    const position = barAt(grid, time);
+    if (position < -(grid.pickupFraction ?? 0) - 6 / pixels) return time;
+    let closest = Math.round(position);
+    for (const tick of marks) {
+      const candidate = Math.floor(position) + tick.at;
+      if (Math.abs(candidate - position) < Math.abs(closest - position)) closest = candidate;
+    }
+    const at = timeOfBar(grid, closest);
+    if (at < 0 || at > durationS || closest < -(grid.pickupFraction ?? 0)) return time;
+    return Math.abs(position - closest) * pixels <= 6.001 ? at : time;
+  };
+  return loopOf(snap(raw.startS), snap(raw.endS), durationS) ?? raw;
+}
+
 /**
  * `[` and `]` at the playhead (ux §7.10): `[` moves A, `]` moves B. With no loop yet, `[` starts one from the
  * playhead to a bar later (or 4 s), `]` ends one that runs from the start of the file.
@@ -210,8 +249,8 @@ export function setLoopPoint(
 
 /** The loop snapped to whole bars of the grid (pattern sources loop in bars). */
 export function snapLoop(loop: Loop, grid: BarGrid): { fromBar: number; bars: number } {
-  const a = Math.floor(barAt(grid, loop.startS) + 1e-6);
-  const b = Math.ceil(barAt(grid, loop.endS) - 1e-6);
+  const a = cycleAt(grid, loop.startS);
+  const b = Math.ceil(barAt(grid, loop.endS - STORED_TIME_TOLERANCE));
   const fromBar = Math.max(0, a);
   return { fromBar, bars: Math.max(1, b - fromBar) };
 }
@@ -222,8 +261,13 @@ export function snapLoop(loop: Loop, grid: BarGrid): { fromBar: number; bars: nu
  */
 const ON_LINE_SEC = 0.03;
 
+/** The grid starts at the marked downbeat. Earlier audio belongs to the lead-in,
+ * even when a whole number of bars fits before bar 1. Never snap it away. */
+const includesLeadIn = (loop: Loop, grid: BarGrid) => loop.startS < grid.downbeatS - ON_LINE_SEC;
+
 /** Whether both ends of a loop sit on the grid's bar lines. */
 export function onBarLines(loop: Loop, grid: BarGrid): boolean {
+  if (includesLeadIn(loop, grid)) return false;
   const off = (t: number) => {
     const b = barAt(grid, t);
     return Math.abs(b - Math.round(b)) * grid.barSec;
@@ -235,8 +279,8 @@ export function onBarLines(loop: Loop, grid: BarGrid): boolean {
  * The loop in bars of the grid, exactly: fractional when it does not sit on bar lines (half a beat in bar 3 is
  * `{ fromBar: 2.25, bars: 0.125 }`). Own audio loops what the learner marked, never a whole bar around it.
  */
-export function loopInBars(loop: Loop, grid: BarGrid): { fromBar: number; bars: number } {
-  if (onBarLines(loop, grid)) return barsOfLoop(loop, grid);
+export function loopInBars(loop: Loop, grid: BarGrid, exact = false): { fromBar: number; bars: number } {
+  if (!exact && onBarLines(loop, grid)) return barsOfLoop(loop, grid);
   return { fromBar: barAt(grid, loop.startS), bars: (loop.endS - loop.startS) / grid.barSec };
 }
 
@@ -255,6 +299,27 @@ export const loopOfBars = (grid: BarGrid, fromBar: number, bars: number): Loop =
   startS: timeOfBar(grid, fromBar),
   endS: timeOfBar(grid, fromBar + bars),
 });
+
+/**
+ * Bars of the material clamped to `[0, durationS]` when `durationS > 0`. Trims tails past the end of the
+ * recording; if the requested range starts at/past the end or leaves a tiny stub, falls back to the last valid
+ * bar inside the recording so downstream tools (e.g. "Loop two beats") stay inside the audio.
+ */
+export function clampBarLoop(grid: BarGrid, fromBar: number, bars: number, durationS: number): Loop | null {
+  const from = Math.max(0, fromBar);
+  const count = Math.max(1, bars);
+  const raw = loopOfBars(grid, from, count);
+  if (!(durationS > 0)) return raw;
+  const clamped = loopOf(raw.startS, raw.endS, durationS);
+  const minSpan = Math.max(MIN_LOOP_SEC, grid.barSec / 2);
+  if (clamped && clamped.endS - clamped.startS >= minSpan) return clamped;
+  const lastBar = Math.max(0, Math.floor(barAt(grid, durationS) + 1e-6) - 1);
+  return (
+    loopOf(timeOfBar(grid, lastBar), timeOfBar(grid, lastBar + 1), durationS) ??
+    clamped ??
+    loopOf(0, durationS, durationS)
+  );
+}
 
 /**
  * Alt+←/→ with a loop on: the loop moves a bar earlier or later, keeping its length (bar by bar through a song);
@@ -286,6 +351,19 @@ export function shiftLoop(loop: Loop, grid: BarGrid | null, dir: 1 | -1, duratio
 export function loopLabel(loop: Loop | null, grid: BarGrid | null, pickup = false): string {
   if (!loop) return "Off";
   if (!grid) return `${formatTime(loop.startS)}–${formatTime(loop.endS)}`;
+  if (includesLeadIn(loop, grid)) {
+    if (grid.pickupFraction) {
+      const first = grid.downbeatS - grid.pickupFraction * grid.barSec;
+      if (Math.abs(loop.startS - first) <= ON_LINE_SEC) {
+        const full = barAt(grid, loop.endS);
+        const bars = Math.round(full);
+        if (bars >= 0 && Math.abs(full - bars) * grid.barSec <= ON_LINE_SEC)
+          return bars === 0 ? "pickup" : bars === 1 ? "pickup + bar 1" : `pickup + bars 1–${bars}`;
+      }
+    }
+    const where = loop.endS <= grid.downbeatS ? "before bar 1" : "includes lead-in";
+    return `${formatTime(loop.startS)}–${formatTime(loop.endS)} · ${where}`;
+  }
   const { fromBar, bars } = barsOfLoop(loop, grid);
   const first = pickup ? fromBar : fromBar + 1;
   const last = first + bars - 1;

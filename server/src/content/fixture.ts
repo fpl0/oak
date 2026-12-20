@@ -389,7 +389,7 @@ export function fixtureContent(): ContentSource {
     skill("R03", "concept", "U01.L01", "U01.CP"),
     skill("R06", "concept", "U01.L02", "U01.CP"),
     skill("E01", "perceptual", "U01.L02", "U01.CP"),
-    skill("V01", "production", "U01.L03", "U01.CP"),
+    { ...skill("V01", "production", "U01.L03", "U01.CP"), category: "voice" },
     skill("P01", "fact", "U02.L01", "U03.CP"),
     skill("C01", "creative", "U02.L02", "U03.CP"),
     skill("M01", "concept", "U03.L01", "U03.CP"),

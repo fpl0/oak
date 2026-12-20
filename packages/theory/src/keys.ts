@@ -9,6 +9,7 @@ import {
   addFifths,
   fifthsOf,
   fromFifths,
+  midiOfSpelled,
   nameOf,
   parseDegreeLabel,
   parsePcName,
@@ -406,9 +407,9 @@ export function intervalInKey(
     throw new RangeError(`@oak/theory: intervalInKey("${from}", "${to}", ${key.tonic} ${key.mode})`);
   const sa = spellDegree(tonic, a.num, a.alt);
   const sb = spellDegree(tonic, b.num, b.alt);
-  // `to`'s letter sits 1–7 letter steps above `from`'s (the same letter is the octave above).
-  const steps = (((sb.letter - sa.letter) % 7) + 7) % 7 || 7;
-  const upOct = 4 + Math.floor((sa.letter + steps) / 7);
-  const toOct = opts.direction === "down" ? upOct - 1 : upOct;
+  const aMidi = midiOfSpelled(sa, 4);
+  const bMidi = midiOfSpelled(sb, 4);
+  const samePitch = sa.letter === sb.letter && sa.alt === sb.alt;
+  const toOct = opts.direction === "down" ? (bMidi <= aMidi ? 4 : 3) : bMidi >= aMidi && !samePitch ? 4 : 5;
   return intervalOf(`${nameOf(sa)}4`, `${nameOf(sb)}${toOct}`, key);
 }

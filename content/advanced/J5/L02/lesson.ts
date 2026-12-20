@@ -40,29 +40,38 @@ const F = { tonic: "F", mode: "major" } as const;
 /** The trio of J1: the ride pattern and the hi-hat on 2 and 4 on the jazz kit. */
 const RIDE = `drums: s("rd [rd rd] rd [rd rd]")${SWING}.bank("jazzkit")`;
 const HATS = 'hats: s("~ hh ~ hh").bank("jazzkit")';
-/** A ballad's Rhodes: each chord held for its bar, in the left hand's voicings. */
-const held = (changes: string) => `chords: chord(${changes}).dict("lefthand").voicing().s("rhodes").gain(.6)`;
+/** A ballad's Rhodes: each chord held for its bar, in the left hand's voicings anchored under the vibes. */
+const held = (changes: string) =>
+  `chords: chord(${changes}).dict("lefthand").anchor("f4").voicing().s("rhodes").gain(.6)`;
 /** A bass in two from the same string: the root on 1 and 3. */
 const ROOTS = 'bass: chord(changes).rootNotes(2).struct("x ~ x ~").s("upright")';
 
 /**
  * The hook, in C: eight bars, home through the front door (Dm7 G7 Cmaj7), then through the back (Fm7 B♭7 Cmaj7).
  * The bass falls a 5th from G2 to C2 in bars 2–3, and climbs a whole step from B♭1 to C2 in bars 6–7. The vibes
- * lean on A♭ in bars 5 and 6 (the 3rd of Fm7, the 7th of B♭7) and fall to G in bar 7 (evaluated: in `lefthand`
- * B♭7 is D4 G4 A♭4 C5 and Cmaj7 is B3 D4 E4 G4, so the voicing's A♭4 falls a half step to G4 as well).
+ * lean on A♭ in bars 5 and 6 (the 3rd of Fm7, the 7th of B♭7) and fall to G in bar 7 (in `lefthand` anchored at
+ * F4, the voicing's A♭ falls a half step to G in Cmaj7 as well, staying cleanly above the low-interval limits).
  */
 const FRONT = "<Dm7 G7 C^7 C^7>";
 const BACK = "<Fm7 Bb7 C^7 C^7>";
-const FRONT_BASS = "[d2 a1] [d2 g2] [c2 g1] [c2 e2]";
-const BACK_BASS = "[f2 c2] [f2 bb1] [c2 g1] [c2 e2]";
-const FRONT_MEL = "[a4 ~ f4 d4] [f4 ~ ~ b3] [c4 e4 g4 b4] [e4 ~ ~ ~]";
-const BACK_MEL = "[ab4 ~ f4 c4] [ab4 ~ ~ d4] [g4 e4 c4 g3] [c4 ~ ~ ~]";
+const FRONT_BASS = "[d2 a1] [g1 g2] [c2 g1] [c2 e2]";
+const BACK_BASS = "[f2 c2] [bb1 bb1] [c2 g1] [c2 e2]";
+const FRONT_MEL = "[a4 [~ c5] d5 ~] [b4 ~ ~ [~ d5]] [e5 [g5 e5] b4 ~] [e5 ~ ~ ~]";
+const BACK_MEL = "[ab4 [~ c5] f5 ~] [ab4 ~ ~ [~ d5]] [g4 [b4 g4] e5 ~] [g4 ~ ~ ~]";
 const bass = (bars: string) => `bass: note("<${bars}>").s("upright")`;
 const vibes = (bars: string) => `mel: note("<${bars}>")${SWING}.s("vibes")`;
 const ending = (changes: string, bassBars: string, melBars: string) =>
   code(RIDE, HATS, bass(bassBars), held(`"${changes}"`), vibes(melBars));
 const TRIO_FRONT = ending(FRONT, FRONT_BASS, FRONT_MEL);
 const TRIO_BACK = ending(BACK, BACK_BASS, BACK_MEL);
+/** S2: carry the backdoor to D (Gm7 C7 Dmaj7 Dmaj7). */
+const BACK_IN_D = code(
+  RIDE,
+  HATS,
+  `bass: note("<${BACK_BASS}>").transpose(2).s("upright")`,
+  held('"<Gm7 C7 D^7 D^7>"'),
+  `mel: note("<${BACK_MEL}>").transpose(2)${SWING}.s("vibes")`,
+);
 const HOOK = ending(
   "<Dm7 G7 C^7 C^7 Fm7 Bb7 C^7 C^7>",
   `${FRONT_BASS} ${BACK_BASS}`,
@@ -82,7 +91,7 @@ const BACK_SOLUTION = inG("<Cm7 F7 G^7 G^7>");
  * C A E over Fmaj7, F A D over Dm7, F and B♭ over Gm7 or B♭m7 (the 7th and 3rd, or the 5th and root), G over C7
  * or E♭7 (the 5th, or the 3rd), and it comes home on C.
  */
-const MAKE_MEL = "[c5 ~ a4 e4] [f4 ~ a4 d5] [f5 ~ bb4 ~] [g4 ~ ~ ~]";
+const MAKE_MEL = "[c5 [~ a4] e4 ~] [f5 [~ a4] d5 ~] [f5 [~ bb4] ~ ~] [g4 ~ ~ ~]";
 const MAKE_BASS = "[f2 c2] [d2 a1] [g1 d2] [c2 g1]";
 const loopF = (changes: string, bassBars = MAKE_BASS, melBars: string | null = MAKE_MEL) =>
   code(
@@ -128,7 +137,7 @@ const DRUMS = { band: "band.two-five-one", tracks: ["drums"] } as const;
 
 export default defineLesson({
   id: "J5.L02",
-  version: 4,
+  version: 7,
   title: "Backdoor",
   objective: "I can bring a tune home through the backdoor: the minor iv, the dominant on ♭7, then home.",
   key: C,
@@ -151,10 +160,11 @@ export default defineLesson({
       exercise: {
         kind: "listen",
         id: "two-doors-home",
-        version: 1,
+        version: 2,
         role: "practice",
-        prompt:
-          "Listen to how each ending arrives on Cmaj7 in bar 3. Notice which arrival is firm and which is softer.",
+        prompt: "Listen to the last bass note before C in bar 3. In which take does the bass step up into C?",
+        recallCue:
+          "Hum each approach into C. Sing each last bass note again while you keep the same C in mind.",
         skills: [{ skill: "J13", w: 1 }],
         hints: null,
         tests: [],
@@ -175,26 +185,28 @@ export default defineLesson({
     {
       id: "S2",
       kind: "predict",
-      title: "From B♭ to C",
+      title: "Carry the ending to D",
       minutes: 0.5,
       ui: { panels: NONE, band: false },
       exercise: {
         kind: "predict",
         id: "from-b-flat-to-c",
-        version: 1,
+        version: 2,
         role: "practice",
+        key: { tonic: "D", mode: "major" },
         prompt:
-          "The second ending: Fm7, B♭7, Cmaj7. Bar 2 ends with the bass on B♭. Predict how the bass reaches C in bar 3, and pick your answer.",
+          "Sing B♭ up to C. Now let the trio land on Dmaj7 instead. Which dominant seventh would give the bass the same move into D?",
         skills: [{ skill: "J13", w: 1 }],
         hints: null,
         tests: [],
-        code: TRIO_BACK,
+        code: BACK_IN_D,
+        showCode: false,
         bars: 4,
         mode: "choose",
         choices: [
-          { id: "whole-step", label: "Up a whole step, B♭ to C" },
-          { id: "fifth", label: "Down a 5th, as G did in the first ending" },
-          { id: "half-step", label: "Down a half step, as D♭ did in the last lesson" },
+          { id: "whole-step", label: "C7" },
+          { id: "fifth", label: "A7" },
+          { id: "half-step", label: "E♭7" },
         ],
         correct: ["whole-step"],
       },
@@ -347,6 +359,7 @@ export default defineLesson({
     {
       id: "S5",
       kind: "ear",
+      earTrials: 4,
       title: "Three ways home",
       minutes: 1.25,
       graded: true,
@@ -422,7 +435,6 @@ export default defineLesson({
           },
         ],
         // The override serves every rule, so it stays neutral.
-        feedbackText: { "rubric.unmet": "{label}: not yet." },
         hints: ladder(
           "Change bars 3 and 4, the two bars that lead back into Fmaj7 when the loop comes round.",
           "In F, degree 4 is B♭ and ♭7 is the note a whole step below F. The first of the two chords is minor, the second a dominant seventh.",
@@ -446,7 +458,7 @@ export default defineLesson({
               code: loopF(
                 "<F^7 B7 Bbm7 Eb7>",
                 "[f2 c2] [b1 f#2] [bb1 f2] [eb2 bb1]",
-                "[c5 ~ a4 e4] [f#4 ~ a4 d#5] [f5 ~ bb4 ~] [db5 ~ ~ ~]",
+                "[c5 [~ a4] e4 ~] [f#4 [~ a4] d#5 ~] [f5 [~ bb4] ~ ~] [db5 ~ ~ ~]",
               ).replace(`setcpm(${BPM}/4)`, "setcpm(66/4)"),
             },
             expect: "pass",
@@ -457,7 +469,7 @@ export default defineLesson({
               code: loopF(
                 "<Bbm7 Eb7 F^7 F^7>",
                 "[bb1 f2] [eb2 bb1] [f2 c2] [f2 a1]",
-                "[f4 ~ ab4 db5] [db5 ~ ~ g4] [a4 ~ c5 e5] [c5 ~ ~ ~]",
+                "[f4 [~ ab4] db5 ~] [db5 ~ ~ [~ g4]] [a4 [~ c5] e5 ~] [c5 ~ ~ ~]",
               ),
             },
             expect: "pass",

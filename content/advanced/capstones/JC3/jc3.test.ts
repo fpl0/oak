@@ -25,6 +25,7 @@ import {
 } from "../../../capstones.ts";
 import { toolbox } from "../../../toolbox.ts";
 import { evaluate, lint, unlockedFor } from "../../../validate/harness.ts";
+import { JC3_PIECES } from "./pieces.ts";
 
 setDefaultTimeout(180_000);
 
@@ -122,7 +123,7 @@ function head(h: Head): string {
     `const changesB = "${h.changesB ?? JC3_CHANGES_B}"`,
     `const bassA = note("${h.bassA ?? "<[bb1 g1] [c2 f1] [bb1 g1] [c2 f1] [bb1 d2] [eb2 eb2] [bb1 f1] [bb1 f1]>"}")`,
     `const bassB = note("${h.bassB ?? "<[d2 a1] [d2 f#1] [g1 d2] [g1 b1] [c2 g1] [c2 e2] [f1 c2] [f1 a1]>"}")`,
-    `const chordsA = chord(changesA).dict("lefthand").voicing().struct("${h.compA ?? "[x ~ ~ x]*2"}")`,
+    `const chordsA = chord(changesA).dict("lefthand").voicing().struct("${h.compA ?? "x ~ ~ ~ x ~ ~ ~"}")`,
     `const chordsB = chord(changesB).dict("lefthand").voicing().struct("${h.compB ?? "x ~ ~ x ~ ~ ~ ~"}")`,
     `const melA = note("${h.melA}")`,
     ...(h.melA2 ? [`const melA2 = note("${h.melA2}")`] : []),
@@ -239,7 +240,8 @@ describe("the starter (JC3.S1)", () => {
     const draft = JC3_TEMPLATE.replace("const melA = silence", `const melA = note("${REF_A}")`);
     const r = await grade(draft, MODEL);
     const focus = jc3.sessionDefs[0]?.focusRules ?? [];
-    expect(focus).toEqual(["a-changes", "chord-tones", "original"]);
+    expect(focus).toEqual(["a-changes", "chord-tones"]);
+    expect(jc3.sessionDefs[1]?.focusRules).toContain("original");
     expect(failing(r).filter((id) => focus.includes(id))).toEqual([]);
     // What is left is session 2's: the bridge and the 32-bar form.
     expect(failing(r)).toEqual(["bars", "bridge", "bridge-guides", "form"]);
@@ -306,10 +308,29 @@ describe("heads that fail, each on the line it breaks", () => {
     const r = await grade(head({ melA: MODEL_A, melB: MODEL_B, melTail: ".transpose(-12)" }), MODEL);
     expect(failing(r)).toEqual(["original"]);
   });
-  // Grader gap (apiNotes): `progression` and `guide-tones` read the chord sounding at beat 1, so a bridge comped on 2
-  // and 4 only (one chord a bar, nothing struck on the downbeat) reads as the A's last chord held over: `bridge` and
-  // `bridge-guides` fail although D7 G7 C7 F7 are heard, the bass on each root on beat 1.
-  test.todo("comping on 2 and 4 only in the bridge still states the bridge's changes");
+  test("the bass can announce the changes before the bridge comping on 2 and 4", async () => {
+    const backbeat = head({ melA: REF_A, melB: REF_B, compB: "~ x ~ x" });
+    const good = await grade(backbeat, MODEL);
+    expect([good.status, failing(good)]).toEqual(["pass", []]);
+    // Without the bass on those roots, the same short guide notes have
+    // stopped before the chords arrive. Delaying the guides works too.
+    const noBass = backbeat.replace(/^bass: .*$/m, "");
+    expect(failing(await grade(noBass, MODEL))).toEqual(["bridge-guides"]);
+    const later = noBass.replace(REF_B, "<[~ f#5 ~ ~] ~ [~ b4 ~ ~] ~ [~ e5 ~ ~] ~ [~ a4 ~ ~] ~>");
+    expect((await grade(later, MODEL)).status).toBe("pass");
+  });
+  test("room for a spare riff in each A, but the bridge cannot stand for the whole tune", async () => {
+    const spare = await grade(head({ melA: "<~ [~ eb5] [d5 g4] ~ ~ ~ ~ ~>", melB: REF_B }), MODEL);
+    expect([spare.status, failing(spare)]).toEqual(["pass", []]);
+    for (const melA of ["~", "<[d5 f5] ~!7>", "d5"]) {
+      const thin = await grade(head({ melA, melB: REF_B }), MODEL);
+      expect(failing(thin)).toEqual(["original"]);
+      expect(detail(thin, "original")).toContain("bars 1–8");
+    }
+    const last = await grade(head({ melA: REF_A, melA2: "~", melB: REF_B }), MODEL);
+    expect(failing(last)).toEqual(["original"]);
+    expect(detail(last, "original")).toContain("bars 25–32");
+  });
   test("the bridge one bar a chord (right chords, wrong length) fails `bridge`", async () => {
     const r = await grade(head({ melA: REF_A, melB: REF_B, changesB: "<D7 G7 C7 F7>" }), MODEL);
     expect(failing(r)).toContain("bridge");
@@ -381,7 +402,7 @@ describe("without I Got Rhythm's key the brief's stand-in is the model (decision
     const A = `<${J4_HEAD_A.join(" ")}>`;
     const r = await grade(head({ melA: A, melB: REF_B }));
     expect(failing(r)).toEqual(["original"]);
-    expect(detail(r, "original")).toMatch(/repeat the head you read in J4\.L04 \(bar 1, 2, 3\)/);
+    expect(detail(r, "original")).toMatch(/repeat the head you read in Reading a Standard \(bar 1, 2, 3\)/);
   });
   test("the same head an octave lower is still that head", async () => {
     const A = `<${J4_HEAD_A.join(" ")}>`;
@@ -428,5 +449,28 @@ describe("against I Got Rhythm's answer key (song.i-got-rhythm)", () => {
     const copy = `${REFERENCE.split("\nmel:")[0]}\nmel: ${layer}`;
     const r = await grade(copy, notes);
     expect(failing(r)).toContain("original");
+  });
+});
+
+describe("JC3_PIECES voicing clarity", () => {
+  test("reference and riff avoid m2/b9 clashes between melody and guidetones comping", async () => {
+    const frac = (s: string) => {
+      const [a, b] = s.split("/").map(Number);
+      return b ? (a as number) / b : (a as number);
+    };
+    for (const name of ["reference", "riff"] as const) {
+      const ev = await evaluate(JC3_PIECES[name], 32);
+      const mel = ev.events.filter((e) => e.track === "mel" && e.midi !== null);
+      const ch = ev.events.filter((e) => e.track === "chords" && e.midi !== null);
+      const clashes = mel.flatMap((m) =>
+        ch
+          .filter((c) => frac(c.begin) < frac(m.end) - 1e-6 && frac(c.end) > frac(m.begin) + 1e-6)
+          .filter((c) => {
+            const d = Math.abs((c.midi as number) - (m.midi as number));
+            return d === 1 || d === 13;
+          }),
+      );
+      expect([name, clashes.length]).toEqual([name, 0]);
+    }
   });
 });

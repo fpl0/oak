@@ -41,7 +41,7 @@ const ROLL_STAFF = { roll: true, staff: "treble", keyboard: false } as const;
  */
 const NUMBERS = {
   "melody.wrong-degree":
-    "Bar {bar}, {beatLabel}: you have degree {got}; the tune has degree {exp}. In `n`, every degree is one less.",
+    "Bar {bar}, {beatLabel}: you have degree {got}; the tune has degree {exp}. Subtract one from the degree to get the number for `n`.",
   // The catalog's "extra note 3" / "note 3 missing" says nothing about why: usually the `< >` was lost and
   // eight notes were squeezed into one bar.
   "melody.extra-note":
@@ -52,7 +52,7 @@ const NUMBERS = {
 
 export default defineLesson({
   id: "U03.L02",
-  version: 4,
+  version: 10,
   title: "Degrees in Code",
   objective:
     "I can write a melody as scale degrees with n() and .scale(), and move it to another key with one word.",
@@ -68,7 +68,7 @@ export default defineLesson({
     {
       id: "S1",
       kind: "listen",
-      title: "Numbers, not letters",
+      title: "The note before home",
       minutes: 0.5,
       ui: { panels: ROLL, rollLabels: "degree", band: BAND },
       example: { id: "hook", code: HOOK, bars: 2 },
@@ -78,13 +78,11 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Watch the numbers on the roll as the line plays. The note marked 1 is home. Listen for the last note of bar 2: is it 1, or a different number?",
+          "Hum the first note, marked 1 on the roll. When the piano pauses at the end of bar 2, sing the note you expect to hear next. Check it as the loop starts again.",
         skills: [{ skill: "S02", w: 1 }],
         hints: null,
         tests: [],
-        items: [
-          { code: HOOK, caption: "Two bars in numbers. Read the roll's labels as they pass.", bars: 2 },
-        ],
+        items: [{ code: HOOK, caption: "Follow the numbers beside the piano notes on the roll.", bars: 2 }],
       },
     },
     {
@@ -99,8 +97,7 @@ export default defineLesson({
         id: "which-three-notes",
         version: 1,
         role: "practice",
-        prompt:
-          'Predict which three notes `n("0 2 4 ~")` plays in C major, and pick your answer below. `n` counts the notes of the scale from 0 at home. Hum your guess before you hear it.',
+        prompt: 'Which three notes will `n("0 2 4 ~")` play? Try humming them before you choose.',
         skills: [{ skill: "S02", w: 1 }],
         hints: null,
         tests: [],
@@ -110,7 +107,7 @@ export default defineLesson({
         choices: [
           { id: "steps", label: "`c4 e4 g4`: every other note of the scale" },
           { id: "half-steps", label: "`c4 d4 e4`: two half steps at a time" },
-          { id: "from-one", label: "`d4 f4 a4`: counting from 1" },
+          { id: "from-one", label: "`d4 f4 a4`: every other note from D" },
         ],
         correct: ["steps"],
       },
@@ -129,7 +126,7 @@ export default defineLesson({
         version: 1,
         role: "practice",
         prompt:
-          "Run the scale and compare each `n` in the code with the number beside its note on the roll (and under it on the staff). Then answer both questions below.",
+          "Play the scale once. Replace the first `0` with `~` and listen. Put `0` back, play again and compare each number in the code with the degree label on the roll.",
         skills: [{ skill: "S02", w: 1 }],
         feedbackText: {
           "investigate.wrong":
@@ -137,7 +134,7 @@ export default defineLesson({
         },
         hints: ladder(
           "Match the first number in the code with the first label on the roll. That note is home: what label does it have?",
-          "Line the code up with the labels: the first number in the code is the first label, then the second.",
+          "Point to the third note. Read its label on the roll, then the third number in the code. How far apart are those numbers?",
           "`n` 0 plays the note labelled 1. Count up from there to the label 5.",
         ),
         code: { starter: SCALE },
@@ -187,10 +184,7 @@ export default defineLesson({
         role: "check",
         prompt:
           "Write the start of Ode to Joy with `n`: degrees 3 3 4 5 in bar 1, then 5 4 3 2 in bar 2. `n` counts from 0, so each number in the code is the degree minus one. Keep the `< >` and four notes per bar.",
-        skills: [
-          { skill: "S02", w: 0.7 },
-          { skill: "E04", w: 0.3 },
-        ],
+        skills: [{ skill: "S02", w: 1 }],
         code: { starter: `${TEMPO}mel: n("⟪<[0 0 0 0] [0 0 0 0]>⟫").scale("C4:major").s("piano")` },
         reference: { solutions: [deg(ODE)], bars: 2 },
         // `events`, note against note at the same onset: the classic slip (the degrees typed as `n`, every note
@@ -262,10 +256,7 @@ export default defineLesson({
         key: { tonic: "G", mode: "major" },
         prompt:
           "Change one word in `.scale()` so G is home. Keep the numbers in `n`, the octave number and `:major` as they are. Done when the same tune plays in G major.",
-        skills: [
-          { skill: "S02", w: 0.8 },
-          { skill: "E04", w: 0.2 },
-        ],
+        skills: [{ skill: "S02", w: 1 }],
         code: { starter: `${TEMPO}mel: n("${ODE}").scale("⟪C4:major⟫").s("piano")` },
         reference: { solutions: [deg(ODE, "G4:major")], bars: 2 },
         // Any octave of G is fine: the key is the point, not the register.
@@ -312,7 +303,7 @@ export default defineLesson({
     {
       id: "S6",
       kind: "compare",
-      title: "At rest or open?",
+      title: "Match the note",
       minutes: 0.5,
       ui: { panels: NONE },
       exercise: {
@@ -320,12 +311,11 @@ export default defineLesson({
         id: "rest-or-open",
         version: 1,
         role: "practice",
-        prompt:
-          "Listen to the chords that set home, then to one note. Pick what that note is: 1, which sounds at rest, or 5, which is steady but wants to go on.",
+        prompt: "The chords set home. Hum the single note that follows them. Does it match degree 1 or 5?",
         skills: [{ skill: "E04", w: 1 }],
         hints: ladder(
-          "Decide whether the note after the chords sounds finished. Hum it: could the music stop there?",
-          "1 sounds finished. 5 sounds stable too, but leaves the door open: it wants to go on.",
+          "Sing home over the last chord, then listen for a change in pitch.",
+          "Degree 1 is home. Degree 5 sits four scale steps above it.",
           "Listen to the card marked 1, then to the note again. Are they the same note?",
         ),
         // The chords that set home come from the cue (the drills' cadence); the stimulus is the one note.
@@ -335,8 +325,8 @@ export default defineLesson({
           ui: "choice",
           layout: "audio-cards",
           options: [
-            { id: "one", label: "1, at rest", audio: deg("0@4") },
-            { id: "five", label: "5, open", audio: deg("4@4") },
+            { id: "one", label: "Degree 1", audio: deg("0@4"), audioBars: 1 },
+            { id: "five", label: "Degree 5", audio: deg("4@4"), audioBars: 1 },
           ],
         },
         correct: { choice: ["five"] },
@@ -349,6 +339,7 @@ export default defineLesson({
     {
       id: "S7",
       kind: "ear",
+      earTrials: 6,
       title: "1, 3 or 5",
       minutes: 1.25,
       graded: true,
@@ -406,7 +397,7 @@ export default defineLesson({
         fallback: "skip",
         mode: "degree",
         // What Oak plays on "Hear it" and after the attempt; the targets are the degrees below.
-        stimulus: { src: "code", code: deg("<[0 2 4 2] 0>"), bars: 2, showCode: false },
+        stimulus: { src: "code", code: deg("<[0 2 4 2] [0 ~ ~ ~]>"), bars: 2, showCode: false },
         cue: { context: "cadence", countInBars: 1, click: false, replays: -1 },
         target: { from: "degrees", degrees: ["1", "3", "5", "3", "1"] },
         labels: "numbers",
@@ -414,7 +405,7 @@ export default defineLesson({
         showTrace: "live",
         feedbackText: {
           "sing.drift":
-            "You drifted {cents}¢ {dir}. Hum home again, the note the chords end on, and climb from it.",
+            "Across the pattern, you were typically {cents}¢ {dir}. For a closer match, hum the home note with the last chord before you climb.",
         },
         srs: [{ family: "fam.deg.sing", mode: "seed" }],
         tests: [],
@@ -429,7 +420,7 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "a-line-by-numbers",
-        version: 1,
+        version: 2,
         role: "practice",
         // The catalog's text for a `uses` rule names the tool ID; the label says it in words.
         feedbackText: { "rubric.unmet": "{label}: not yet." },
@@ -446,6 +437,7 @@ export default defineLesson({
             required: true,
             skills: ["S02"],
             rule: "degree-set",
+            section: { bars: [1, 8] },
             track: "@melody",
             contains: ["1", "3", "5"],
           },
@@ -455,6 +447,7 @@ export default defineLesson({
             required: false,
             skills: ["E04"],
             rule: "ends-on-degree",
+            section: { bars: [1, 8] },
             track: "@melody",
             degrees: ["1"],
           },

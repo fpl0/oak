@@ -7,6 +7,7 @@
 // to a soft pass (contracts §7.6): two attempts handed in empty fail; the third offers "Continue anyway", which
 // soft-passes it and opens what a pass opens.
 import type { Page } from "@playwright/test";
+import { save } from "./cpwalk.ts";
 import { stack } from "./playwright.config.ts";
 import { completeLessons, expect, test } from "./support.ts";
 import { api, reseedFresh, seed, setQuiet } from "./w3support.ts";
@@ -84,14 +85,6 @@ function answerBarsCode(trialCode: string): string | null {
   const bars = (m[1] as string).match(/\[[^[\]]*(?:\[[^\]]*\][^[\]]*)*\]|\S+/g) ?? [];
   const inner = bars.length === 1 ? bars[0] : `<${bars.join(" ")}>`;
   return mel.replace(m[0], `n("${inner}")`);
-}
-
-async function save(page: Page) {
-  const check = page.getByTestId("check-stage").or(page.getByTestId("check"));
-  await check.first().click();
-  await expect(page.getByTestId("step-feedback")).toHaveAttribute("data-status", "saved", {
-    timeout: 20_000,
-  });
 }
 
 async function startAttempt(page: Page, unit: Unit) {

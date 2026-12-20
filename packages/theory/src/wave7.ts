@@ -11,8 +11,18 @@
 // the grader weighs duration and resolution before it calls a tension wrong.
 import type { ChordQuality, KeySpec, MeterId, MeterSpec, Rat } from "@oak/content-kit";
 import { R, rat } from "@oak/content-kit";
-import { chordOf, chordPcs, parseChordSymbol, toCode, toJazzGlyph, toLeadSheet } from "./chords.ts";
+import {
+  chordOf,
+  chordPcs,
+  parseChordSymbol,
+  parseChordWithBass,
+  rowOf,
+  toCode,
+  toJazzGlyph,
+  toLeadSheet,
+} from "./chords.ts";
 import { METERS } from "./meters.ts";
+import { addFifths, fifthsOf, fromFifths, nameOf, parsePcName } from "./pitch.ts";
 import { euclid, onsetsOf } from "./rhythm.ts";
 import { scaleNotes } from "./scales.ts";
 import type { ChordId, Pc } from "./types.ts";
@@ -20,7 +30,7 @@ import type { ChordId, Pc } from "./types.ts";
 const mod12 = (n: number): Pc => (((n % 12) + 12) % 12) as Pc;
 const asChord = (c: ChordId | string): ChordId => {
   if (typeof c !== "string") return c;
-  const p = parseChordSymbol(c);
+  const p = parseChordWithBass(c);
   if (!p) throw new RangeError(`@oak/theory: not a chord symbol: "${c}"`);
   return p;
 };
@@ -184,6 +194,8 @@ export const CHORD_SCALES = {
   "half-whole": [0, 1, 3, 4, 6, 7, 9, 10],
   "whole-half": [0, 2, 3, 5, 6, 8, 9, 11],
   "phrygian-dominant": [0, 1, 4, 5, 7, 8, 10],
+  "lydian-augmented": [0, 2, 4, 6, 8, 9, 11],
+  "whole-tone": [0, 2, 4, 6, 8, 10],
 } as const satisfies Record<string, readonly number[]>;
 export type ChordScaleId = keyof typeof CHORD_SCALES;
 export const CHORD_SCALE_NAMES: Readonly<Record<ChordScaleId, string>> = {
@@ -201,6 +213,8 @@ export const CHORD_SCALE_NAMES: Readonly<Record<ChordScaleId, string>> = {
   "half-whole": "half-whole diminished",
   "whole-half": "whole-half diminished",
   "phrygian-dominant": "Phrygian dominant",
+  "lydian-augmented": "Lydian augmented",
+  "whole-tone": "whole-tone",
 };
 
 /**
@@ -214,7 +228,10 @@ export function chordScales(
 ): ChordScaleId[] {
   const c = asChord(chord);
   const next = ctx.next ? asChord(ctx.next) : null;
-  const toMinor = next ? ["m7", "m6", "m9", "m11", "min", "mMaj7", "m7b5"].includes(next.quality) : false;
+  const toMinor = next
+    ? ["m7", "m6", "m9", "m11", "min", "mMaj7", "m7b5"].includes(next.quality) &&
+      mod12(c.rootPc - next.rootPc) === 7
+    : false;
   const keyPc = ctx.key ? (parseChordSymbol(ctx.key.tonic)?.rootPc ?? null) : null;
   const deg = keyPc === null ? null : mod12(c.rootPc - keyPc);
   switch (c.quality) {
@@ -222,17 +239,73 @@ export function chordScales(
     case "maj9":
     case "6":
     case "69":
-    case "maj":
-      return deg === 5 ? ["lydian", "ionian"] : ["ionian", "lydian"];
+    case "add9":
+    case "maj": {
+      const triad = c.quality === "maj";
+      const mode: string | undefined = ctx.key?.mode;
+      if (mode === "lydian") {
+        if (deg === 0) return ["lydian", "ionian"];
+        if (triad && deg === 2) return ["mixolydian", "ionian"];
+      } else if (mode === "mixolydian") {
+        if (triad && deg === 0) return ["mixolydian", "ionian"];
+        if (deg === 10) return ["lydian", "ionian"];
+      } else if (mode === "dorian") {
+        if (triad && deg === 5) return ["mixolydian", "ionian"];
+        if (deg === 3) return ["ionian", "lydian"];
+      } else if (mode === "phrygian") {
+        if (deg === 1) return ["lydian", "ionian"];
+        if (triad && deg === 3) return ["mixolydian", "ionian"];
+      } else if (
+        mode === "minor" ||
+        mode === "aeolian" ||
+        mode === "harmonic minor" ||
+        mode === "melodic minor"
+      ) {
+        if (deg === 8) return ["lydian", "ionian"];
+        if (triad && deg === 7) return ["phrygian-dominant", "mixolydian"];
+        if (triad && (deg === 10 || deg === 5)) return ["mixolydian", "ionian"];
+        if (deg === 3) return ["ionian", "lydian"];
+      } else if (!mode || mode === "major" || mode === "ionian") {
+        if (deg === 5 || deg === 8 || deg === 10) return ["lydian", "ionian"];
+        if (triad && (deg === 7 || deg === 2)) return ["mixolydian", "ionian"];
+      }
+      return ["ionian", "lydian"];
+    }
     case "maj7#11":
       return ["lydian"];
     case "m7":
     case "m9":
     case "m11":
-    case "min":
-      if (deg === 4) return ["phrygian", "dorian", "aeolian"];
-      if (deg === 9) return ["aeolian", "dorian"];
+    case "min": {
+      const hasNine = c.quality === "m9" || c.quality === "m11";
+      const mode: string | undefined = ctx.key?.mode;
+      const phrygianOrAlt = (): ChordScaleId[] =>
+        hasNine ? ["aeolian", "dorian"] : ["phrygian", "dorian", "aeolian"];
+      if (mode === "minor" || mode === "aeolian" || mode === "harmonic minor" || mode === "melodic minor") {
+        if (deg === 0) return ["aeolian", "dorian"];
+        if (deg === 5) return ["dorian", "aeolian"];
+        if (deg === 7) return phrygianOrAlt();
+      } else if (mode === "dorian") {
+        if (deg === 0) return ["dorian", "aeolian"];
+        if (deg === 2) return phrygianOrAlt();
+        if (deg === 7) return ["aeolian", "dorian"];
+      } else if (mode === "phrygian") {
+        if (deg === 0) return phrygianOrAlt();
+        if (deg === 5) return ["aeolian", "dorian"];
+        if (deg === 10) return ["dorian", "aeolian"];
+      } else if (mode === "lydian") {
+        if (deg === 4) return ["aeolian", "dorian"];
+        if (deg === 9) return ["dorian", "aeolian"];
+        if (deg === 11) return phrygianOrAlt();
+      } else if (mode === "mixolydian") {
+        if (deg === 2) return ["aeolian", "dorian"];
+        if (deg === 9) return phrygianOrAlt();
+      } else if (!mode || mode === "major" || mode === "ionian") {
+        if (deg === 4) return hasNine ? ["dorian", "aeolian"] : ["phrygian", "dorian", "aeolian"];
+        if (deg === 9) return ["aeolian", "dorian"];
+      }
       return ["dorian", "aeolian"];
+    }
     case "m6":
     case "mMaj7":
       return ["melodic-minor", "dorian"];
@@ -257,6 +330,10 @@ export function chordScales(
     case "7sus4":
     case "sus4":
       return ["mixolydian", "dorian"];
+    case "sus2":
+      return ["ionian", "mixolydian", "lydian"];
+    case "aug":
+      return ["lydian-augmented", "whole-tone"];
     default:
       return toMinor
         ? ["phrygian-dominant", "mixolydian", "altered"]
@@ -272,6 +349,7 @@ const TENSION_OF_SEMIS: Readonly<Record<number, string>> = {
   3: "#9",
   5: "11",
   6: "#11",
+  7: "5",
   8: "b13",
   9: "13",
 };
@@ -304,18 +382,21 @@ export function tensionsOf(chord: ChordId | string, scale?: ChordScaleId): Tensi
       .filter((x) => x === 0 || inScale.has(x)),
   );
   const dominant = core === "7";
+  const sus = core === "sus4" || core === "7sus4" || core === "sus2";
   const out: Tension[] = [];
   for (const s of sc) {
     if (tones.has(mod12(s))) continue;
     const label =
-      s === 9 && !hasSeventh(c.quality) ? "6" : s === 4 ? "3" : (TENSION_OF_SEMIS[s] ?? String(s));
+      s === 9 && !hasSeventh(c.quality)
+        ? "6"
+        : s === 4
+          ? "3"
+          : sus && s === 3
+            ? "b3"
+            : (TENSION_OF_SEMIS[s] ?? String(s));
     // A dominant's ♭9 and ♭13 are its colours, never avoid notes; its one avoid note is the 11 over the 3rd. A sus
-    // chord's 3rd cancels the suspension.
-    const avoid = dominant
-      ? s === 5 && tones.has(4)
-      : core === "sus4" || core === "7sus4"
-        ? s === 4
-        : tones.has(mod12(s - 1));
+    // chord's 3rd (major or minor) cancels the suspension.
+    const avoid = dominant ? s === 5 && tones.has(4) : sus ? s === 3 || s === 4 : tones.has(mod12(s - 1));
     out.push({ label, semis: s, pc: mod12(c.rootPc + s), avoid });
   }
   return out;
@@ -345,6 +426,7 @@ export const VOICING_TYPES = [
   "shell",
   "rootless-a",
   "rootless-b",
+  "quartal",
   "close",
   "drop-2",
   "spread",
@@ -383,6 +465,7 @@ const ROLE_OF_SEMIS: Readonly<Record<number, string>> = {
  * - `guide-tones`: only the 3rd and the 7th; `shell`: the root lowest with the 3rd and the 7th (or 6th), nothing else;
  * - `rootless-a`: no root, four notes, the 3rd lowest (3–5–7–9, on a dominant 3–13–7–9);
  * - `rootless-b`: no root, four notes, the 7th lowest (7–9–3–5, on a dominant 7–9–3–13);
+ * - `quartal`: three or more notes stacked in perfect 4ths (5 semitones), optionally topped by a major 3rd (4, So What);
  * - `close`: four or more notes within an octave, each the next chord tone up;
  * - `drop-2`: four notes whose lowest, raised an octave, gives a close voicing (the 2nd from the top dropped);
  * - `spread`: the root lowest and the rest more than an octave above it in open spacing;
@@ -391,27 +474,40 @@ const ROLE_OF_SEMIS: Readonly<Record<number, string>> = {
 export function voicingType(midis: readonly number[], chord: ChordId | string): VoicingReading {
   const c = asChord(chord);
   const ns = [...new Set(midis.map((m) => Math.round(m)))].sort((a, b) => a - b);
-  const roles = ns.map((m) => ROLE_OF_SEMIS[mod12(m - c.rootPc)] ?? "?");
+  const semis = ns.map((m) => mod12(m - c.rootPc));
+  const roles = semis.map((s) => ROLE_OF_SEMIS[s] ?? "?");
   const span = ns.length > 0 ? (ns.at(-1) as number) - (ns[0] as number) : 0;
   const rootless = !roles.includes("1");
-  const is3 = (r: string) => r === "3" || r === "b3";
-  const is7 = (r: string) => r === "7" || r === "b7" || (c.quality === "dim7" && r === "13") || r === "13";
+  const row = rowOf(c.quality);
+  const thirdSemis = row.tones.includes("3") ? 4 : row.tones.includes("b3") ? 3 : null;
+  const seventhSemis = row.tones.includes("7")
+    ? 11
+    : row.tones.includes("b7")
+      ? 10
+      : row.tones.includes("bb7") || row.tones.includes("6")
+        ? 9
+        : null;
+  const is3 = (s: number) => thirdSemis !== null && s === thirdSemis;
+  const is7 = (s: number) => seventhSemis !== null && s === seventhSemis;
   const reading = (type: VoicingType): VoicingReading => ({ type, roles, rootless, span });
-  const set = new Set(roles);
-  if (ns.length === 2 && roles.some(is3) && roles.some((r) => r === "7" || r === "b7"))
-    return reading("guide-tones");
-  if (ns.length === 3 && roles[0] === "1" && roles.slice(1).some(is3) && roles.slice(1).some(is7))
+  const pcSet = new Set(semis);
+  if (ns.length === 2 && semis.some(is3) && semis.some(is7)) return reading("guide-tones");
+  if (ns.length === 3 && semis[0] === 0 && semis.slice(1).some(is3) && semis.slice(1).some(is7))
     return reading("shell");
-  if (
-    ns.length === 4 &&
-    rootless &&
-    set.size === 4 &&
-    roles.some(is3) &&
-    roles.some((r) => r === "7" || r === "b7")
-  ) {
-    if (is3(roles[0] as string) && span <= 12) return reading("rootless-a");
-    if ((roles[0] === "7" || roles[0] === "b7") && span <= 12) return reading("rootless-b");
+  let isRootlessCandidate = false;
+  if (ns.length === 4 && rootless && pcSet.size === 4 && semis.some(is3) && semis.some(is7)) {
+    const allowed = new Set<number>([
+      ...row.intervals.map((i) => mod12(i)),
+      ...(c.quality === "7alt" ? [] : row.tensions),
+    ]);
+    allowed.delete(0);
+    isRootlessCandidate = semis.every((s) => allowed.has(s));
+    if (isRootlessCandidate && span <= 12) {
+      if (is3(semis[0] as number)) return reading("rootless-a");
+      if (is7(semis[0] as number)) return reading("rootless-b");
+    }
   }
+  if (isQuartal(ns)) return reading("quartal");
   if (ns.length >= 4 && isClose(ns, c)) return reading("close");
   if (ns.length === 4) {
     // Undo the drop: the lowest note an octave up must give a close voicing AND land second from the top.
@@ -419,20 +515,36 @@ export function voicingType(midis: readonly number[], chord: ChordId | string): 
     const back = [...ns.slice(1), raised].sort((a, b) => a - b);
     if (back[2] === raised && isClose(back, c)) return reading("drop-2");
   }
+  // Wider rootless shapes (e.g. lefthand 7#11 [3, b7, 9, #11] span 14, 7#9 Type B [b7, 3, 13, #9] span 17)
+  // are checked after quartal and drop-2 so extended-chord drop-2 voicings (e.g. Cmaj9 [B3, E4, G4, D5]) stay drop-2.
+  const maxRootlessSpan = c.quality === "7#9" ? 17 : 16;
+  if (isRootlessCandidate && span <= maxRootlessSpan) {
+    if (is3(semis[0] as number)) return reading("rootless-a");
+    if (is7(semis[0] as number)) return reading("rootless-b");
+  }
   if (ns.length >= 3 && roles[0] === "1" && span > 12 && (ns[1] as number) - (ns[0] as number) >= 7)
     return reading("spread");
   return reading("other");
 }
 
-/** Every note the next chord tone up from the one below, within an octave. */
+/** Three or more notes stacked in perfect 4ths (5 semitones), optionally topped by a major 3rd (4, So What). */
+export function isQuartal(ns: readonly number[]): boolean {
+  if (ns.length < 3) return false;
+  const gaps = ns.slice(1).map((n, i) => n - (ns[i] as number));
+  if (gaps.every((g) => g === 5)) return true;
+  return gaps.length >= 3 && gaps.slice(0, -1).every((g) => g === 5) && gaps.at(-1) === 4;
+}
+
+/** Every note is a chord tone and the next sounding pitch class up from the one below, within an octave. */
 function isClose(ns: readonly number[], c: ChordId): boolean {
   if (ns.length < 3 || (ns.at(-1) as number) - (ns[0] as number) >= 12) return false;
-  const tones = [...new Set(chordPcs(c))].map((pc) => mod12(pc - c.rootPc)).sort((a, b) => a - b);
+  const chordSet = new Set(chordPcs(c).map((pc) => mod12(pc - c.rootPc)));
+  const sounding = ns.map((n) => mod12(n - c.rootPc));
+  if (!sounding.every((s) => chordSet.has(s))) return false;
+  const tones = [...new Set(sounding)].sort((a, b) => a - b);
   for (let i = 1; i < ns.length; i++) {
-    const a = mod12((ns[i - 1] as number) - c.rootPc);
-    const b = mod12((ns[i] as number) - c.rootPc);
-    const ia = tones.indexOf(a);
-    if (ia < 0 || tones[(ia + 1) % tones.length] !== b) return false;
+    const ia = tones.indexOf(sounding[i - 1] as Pc);
+    if (ia < 0 || tones[(ia + 1) % tones.length] !== sounding[i]) return false;
   }
   return true;
 }
@@ -460,13 +572,23 @@ export function rootlessVoicing(chord: ChordId | string, form: "A" | "B", low = 
       ? 9
       : ["maj7", "maj9", "mMaj7", "maj7#11"].includes(q)
         ? 11
-        : q === "6" || q === "m6"
+        : q === "6" || q === "m6" || q === "69"
           ? 9
           : 10;
   const fifth = q === "m7b5" || q === "dim7" ? 6 : 7;
   const nine = q === "7b9" || q === "7alt" ? 1 : q === "7#9" ? 3 : 2;
-  const top = dominant ? 9 : fifth;
-  const steps = form === "A" ? [third, dominant ? 9 : fifth, seventh, nine] : [seventh, nine, third, top];
+  const thirteen = q === "7b13" || q === "7alt" ? 8 : 9;
+  const top = q === "7#11" ? 6 : dominant ? thirteen : fifth;
+  const steps =
+    q === "7#11"
+      ? form === "A"
+        ? [third, seventh, nine, top]
+        : [seventh, nine, third, top]
+      : q === "7#9" && form === "B"
+        ? [seventh, third, top, nine]
+        : form === "A"
+          ? [third, top, seventh, nine]
+          : [seventh, nine, third, top];
   const first = low + mod12(c.rootPc + (steps[0] as number) - low);
   const out = [first];
   for (const s of steps.slice(1)) {
@@ -486,7 +608,7 @@ export function shellVoicing(
   const root = bass + mod12(c.rootPc - bass);
   const third = ["m7", "m9", "m11", "m7b5", "dim7", "m6", "mMaj7", "min"].includes(c.quality) ? 3 : 4;
   const seventh =
-    c.quality === "dim7" || c.quality === "6" || c.quality === "m6"
+    c.quality === "dim7" || c.quality === "6" || c.quality === "m6" || c.quality === "69"
       ? 9
       : ["maj7", "maj9", "mMaj7", "maj7#11"].includes(c.quality)
         ? 11
@@ -520,6 +642,20 @@ export function turnaround(tonic: string, kind: "I-vi-ii-V" | "iii-VI-ii-V" = "I
       ];
 }
 
+/** Spell a root `fifths` steps along the circle of fifths from `tonic`, clamped to a single accidental for Strudel. */
+function spellFifths(
+  tonic: string,
+  fifths: number,
+  fallbackSemis: number,
+  fallbackPref: "sharp" | "flat" = "flat",
+): string {
+  const root = parsePcName(tonic);
+  if (!root) return respell(mod12((parseChordSymbol(tonic)?.rootPc ?? 0) + fallbackSemis), fallbackPref);
+  let s = addFifths(root, fifths);
+  if (Math.abs(s.alt) > 1) s = fromFifths(fifthsOf(s) + (s.alt > 0 ? -12 : 12));
+  return nameOf(s);
+}
+
 /**
  * A jazz blues (J4.L02, JC2) — one common chart, not the only one: I7 | IV7 | I7 | v7 I7 | IV7 | #iv°7 | I7 | VI7 |
  * ii7 | V7 | I7 VI7 | ii7 V7. In F: F7 B♭7 F7 Cm7 F7 B♭7 B°7 F7 D7 Gm7 C7 F7 D7 Gm7 C7.
@@ -528,7 +664,7 @@ export function jazzBlues(tonic = "F"): ChartBar[] {
   const n = scaleNotes({ tonic, mode: "major" });
   const at = (i: number) => n[i] as string;
   const c = (root: string, q: ChordQuality) => toCode(chordOf(root, q));
-  const sharp4 = respell(mod12((parseChordSymbol(tonic)?.rootPc ?? 0) + 6), "sharp");
+  const sharp4 = spellFifths(tonic, 6, 6, "sharp");
   return [
     [c(at(0), "7")],
     [c(at(3), "7")],
@@ -558,8 +694,7 @@ export function rhythmChanges(tonic = "Bb"): { sections: ["A", "A", "B", "A"]; b
   const n = scaleNotes({ tonic, mode: "major" });
   const at = (i: number) => n[i] as string;
   const c = (root: string, q: ChordQuality) => toCode(chordOf(root, q));
-  const tPc = parseChordSymbol(tonic)?.rootPc ?? 10;
-  const edim = respell(mod12(tPc + 6), "sharp");
+  const edim = spellFifths(tonic, 6, 6, "sharp");
   const a = (last: boolean): ChartBar[] => [
     [c(at(0), "maj7"), c(at(5), "m7")],
     [c(at(1), "m7"), c(at(4), "7")],
@@ -594,10 +729,9 @@ export function tritoneSub(dominant: ChordId | string): ChordId {
 
 /** iv7–♭VII7–I (J5.L02). In C: Fm7 B♭7 C^7. */
 export function backdoor(tonic: string): [ChordId, ChordId, ChordId] {
-  const t = parseChordSymbol(tonic)?.rootPc ?? 0;
   return [
-    chordOf(respell(mod12(t + 5), "flat"), "m7"),
-    chordOf(respell(mod12(t + 10), "flat"), "7"),
+    chordOf(spellFifths(tonic, -1, 5, "flat"), "m7"),
+    chordOf(spellFifths(tonic, -2, 10, "flat"), "7"),
     chordOf(tonic, "maj7"),
   ];
 }
@@ -606,8 +740,8 @@ export function backdoor(tonic: string): [ChordId, ChordId, ChordId] {
 export function secondaryTwoFive(target: ChordId | string): [ChordId, ChordId] {
   const t = asChord(target);
   const minorTarget = ["m7", "min", "m6", "m9", "m11", "mMaj7"].includes(t.quality);
-  const v = respell(mod12(t.rootPc + 7), "flat");
-  const ii = respell(mod12(t.rootPc + 2), "flat");
+  const v = spellFifths(t.root, 1, 7);
+  const ii = spellFifths(t.root, 2, 2);
   return minorTarget ? [chordOf(ii, "m7b5"), chordOf(v, "7b9")] : [chordOf(ii, "m7"), chordOf(v, "7")];
 }
 
@@ -625,8 +759,9 @@ export function coltraneCycle(tonic = "B"): ChordId[] {
   const out: ChordId[] = [chordOf(tonic, "maj7")];
   for (const k of [8, 4, 0]) {
     const next = mod12(t + k);
-    out.push(chordOf(respell(mod12(next + 7), next === 6 || next === 11 ? "sharp" : "flat"), "7"));
-    out.push(chordOf(k === 0 ? tonic : respell(next, "flat"), "maj7"));
+    const targetRoot = k === 0 ? tonic : respell(next, "flat");
+    out.push(chordOf(spellFifths(targetRoot, 1, 7), "7"));
+    out.push(chordOf(targetRoot, "maj7"));
   }
   return out;
 }

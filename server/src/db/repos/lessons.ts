@@ -1,5 +1,11 @@
 // lesson_progress, step_state, step_attempts, exercise_results.
-import type { ExerciseResult, LessonProgress, StepAttempt } from "@oak/api";
+import {
+  type AttemptResponse,
+  type ExerciseResult,
+  InvestigatePicksSchema,
+  type LessonProgress,
+  type StepAttempt,
+} from "@oak/api";
 import type { GradeResult, HintRung } from "@oak/content-kit";
 import { all, bool, type Db, fromJson, get, int, run, toJson, toJsonOrNull } from "../index.ts";
 
@@ -294,6 +300,61 @@ export class LessonsRepo {
       lessonId,
       stepId,
     ).map(toStored);
+  }
+  /** Read the learner's latest picks only for the exercise and draw being compared. */
+  investigatePicks(lessonId: string, stepId: string, exerciseId: string, version: number, series: number) {
+    const row = get<Pick<AttemptRow, "response_json" | "disputed">>(
+      this.db,
+      `SELECT response_json, disputed FROM step_attempts
+       WHERE lesson_id = ? AND step_id = ? AND exercise_id = ? AND exercise_version = ?
+         AND series_no = ?
+         AND CASE WHEN json_valid(result_json) THEN json_extract(result_json, '$.status') END IN ('pass', 'fail')
+       ORDER BY id DESC LIMIT 1`,
+      lessonId,
+      stepId,
+      exerciseId,
+      version,
+      series,
+    );
+    if (!row || row.disputed) return undefined;
+    return InvestigatePicksSchema.safeParse(fromJson(row.response_json, null)).data;
+  }
+  /** The first non-disputed grade of each generated question. Practice counts for listening progress
+   * even though it earns no further step credit. A retry in the same series cannot erase a miss. */
+  earSeries(lessonId: string, stepId: string, exerciseId: string) {
+    const rows = all<AttemptRow>(
+      this.db,
+      `SELECT series_no, exercise_version, result_json, response_json, params_json, adjusted, tutor_assisted, modality, hint_rung
+       FROM step_attempts
+       WHERE lesson_id = ? AND step_id = ? AND exercise_id = ? AND disputed = 0 ORDER BY id`,
+      lessonId,
+      stepId,
+      exerciseId,
+    );
+    const seen = new Set<number>();
+    const first = [];
+    for (const row of rows) {
+      if (seen.has(row.series_no)) continue;
+      const result = fromJson<GradeResult | null>(row.result_json, null);
+      if (!result || result.disputed || (result.status !== "pass" && result.status !== "fail")) continue;
+      seen.add(row.series_no);
+      const response = fromJson<AttemptResponse | null>(row.response_json, null);
+      const seed = fromJson<{ earTrialSeed?: unknown } | null>(row.params_json, null)?.earTrialSeed;
+      const degrees =
+        response && typeof response === "object" && "answer" in response ? response.answer?.degrees : null;
+      first.push({
+        seriesNo: row.series_no,
+        exerciseVersion: row.exercise_version,
+        earTrialSeed: typeof seed === "number" && Number.isSafeInteger(seed) ? seed : null,
+        passed: result.status === "pass",
+        adjusted: row.adjusted,
+        tutorAssisted: bool(row.tutor_assisted),
+        modality: row.modality as StepAttempt["modality"],
+        revealed: row.hint_rung === 4 || result.assist?.revealed === true,
+        degrees: Array.isArray(degrees) ? degrees : [],
+      });
+    }
+    return first;
   }
   attemptsOfExercise(exerciseId: string): StoredAttempt[] {
     return all<AttemptRow>(

@@ -6,8 +6,18 @@
 // pattern graded through the player's path, the Make saved under the lesson title, idempotency keys on every
 // attempt, and the lesson complete on the server.
 import type { Request } from "@playwright/test";
-import { expect, setCode, stepIs, submit, test, trialAnswer, tryAgainIfShown } from "./support.ts";
+import {
+  expect,
+  playEarTarget,
+  setCode,
+  stepIs,
+  submit,
+  test,
+  trialAnswer,
+  tryAgainIfShown,
+} from "./support.ts";
 import { api, reseedFresh, seed } from "./w3support.ts";
+import { finishEarQuestions, lessonDef } from "./walk.ts";
 
 test.afterAll(async ({ request }) => {
   await reseedFresh(request);
@@ -106,11 +116,15 @@ test("U03.L02 Degrees in Code: every step, wrong variants first, the Make, compl
 
   // S7 graded ear: a generated 1, 3 or 5; a wrong degree first, then the drawn one.
   await stepIs(page, "S7");
+  await playEarTarget(page);
   const want = (await trialAnswer(page))?.degrees ?? [];
   expect(["1", "3", "5"]).toContain(want[0]);
   const wrong = ["1", "3", "5"].find((d) => d !== want[0]) as string;
   expect((await submit(page, { answer: { degrees: [wrong] } }))?.status).toBe("fail");
   expect((await submit(page, { answer: { degrees: want } }))?.status).toBe("pass");
+  const ear = (await lessonDef("U03.L02")).steps.find((s) => s.id === "S7");
+  if (!ear) throw Error("Missing degree exercise");
+  await finishEarQuestions(page, ear);
   await expect(page.getByTestId("continue")).toBeEnabled();
   await page.getByTestId("continue").click();
 

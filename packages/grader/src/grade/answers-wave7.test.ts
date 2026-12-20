@@ -110,6 +110,14 @@ describe("jazz chord text (J1.L02, feature text.jazz-chord)", () => {
     expect(m.diagnostics[0]?.id).toBe("id.chord-quality");
     // `Galt` (no 7 written) is read as the altered dominant only with `jazz`.
     expect(gradeAnswer(ui, { text: ["G7alt"] }, { text: ["Galt"] }).score).toBe(1);
+    // Slash chords with jazz shorthand preserve the bass note while 6/9 stays root position.
+    expect(parseJazzChord("Galt/F")).toMatchObject({ root: "G", quality: "7alt", bass: "F", bassPc: 5 });
+    expect(parseJazzChord("D-7/G")).toMatchObject({ root: "D", quality: "m7", bass: "G", bassPc: 7 });
+    expect(parseJazzChord("D-7/g")).toMatchObject({ root: "D", quality: "m7", bass: "G", bassPc: 7 });
+    expect(parseJazzChord("C∆/E")).toMatchObject({ root: "C", quality: "maj7", bass: "E", bassPc: 4 });
+    expect(parseJazzChord("C6/9/G")).toMatchObject({ root: "C", quality: "69", bass: "G", bassPc: 7 });
+    expect(parseJazzChord("C6/9")).toMatchObject({ root: "C", quality: "69", bassPc: 0 });
+    expect(gradeAnswer(ui, { text: ["G7alt/F", "Dm7/G"] }, { text: ["Galt/F", "D-7/G"] }).score).toBe(1);
   });
 });
 
@@ -190,6 +198,52 @@ describe("voicings (feature keyboard.voicing, staff-expect.voicing)", () => {
     const r = staffChordsCheck(expect1, stack, { key: null, meter: "4/4" });
     expect(r.score).toBeLessThan(1);
     expect(r.diagnostics[0]?.id).toBe("harmony.voicing-shape");
+  });
+  test("strict spelling accepts doubled chord tones and shell/rootless voicings, and catches misspelled tones", () => {
+    const wnote = (midi: number, written: string, at = 0): NEvent => ({
+      id: `${written}|${at}`,
+      track: "staff",
+      onset: rat(at),
+      dur: rat(1),
+      midi,
+      written,
+      pitchSource: "note-str",
+      gain: 0.8,
+      locs: [],
+    });
+    // Doubled root in a triad with strict spelling passes.
+    const doubledC = [wnote(48, "C3"), wnote(64, "E4"), wnote(67, "G4"), wnote(72, "C5")];
+    expect(
+      staffChordsCheck({ symbols: ["C"], spelling: "strict", bass: false }, doubledC, {
+        key: { tonic: "C", mode: "major" },
+        meter: "4/4",
+      }).score,
+    ).toBe(1);
+    // Strict spelling with shell voicing (no 5th) passes when chord tones are spelled right, fails on misspelling.
+    const dm7Shell = [wnote(50, "D3"), wnote(53, "F3"), wnote(60, "C4")];
+    expect(
+      staffChordsCheck({ symbols: ["Dm7"], spelling: "strict", bass: false, voicing: "shell" }, dm7Shell, {
+        key: { tonic: "C", mode: "major" },
+        meter: "4/4",
+      }).score,
+    ).toBe(1);
+    const badShell = [wnote(50, "D3"), wnote(53, "E#3"), wnote(60, "C4")];
+    const badShellRes = staffChordsCheck(
+      { symbols: ["Dm7"], spelling: "strict", bass: false, voicing: "shell" },
+      badShell,
+      { key: { tonic: "C", mode: "major" }, meter: "4/4" },
+    );
+    expect(badShellRes.score).toBeLessThan(1);
+    expect(badShellRes.diagnostics.map((d) => d.id)).toEqual(["staff.enharmonic"]);
+    // Strict spelling with rootless-a voicing (includes 9th, omits root) passes when chord tones are spelled right.
+    const rootlessA = [wnote(53, "F3"), wnote(57, "A3"), wnote(60, "C4"), wnote(64, "E4")];
+    expect(
+      staffChordsCheck(
+        { symbols: ["Dm7"], spelling: "strict", bass: false, voicing: "rootless-a" },
+        rootlessA,
+        { key: { tonic: "C", mode: "major" }, meter: "4/4" },
+      ).score,
+    ).toBe(1);
   });
 });
 

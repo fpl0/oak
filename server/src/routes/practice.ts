@@ -1,11 +1,16 @@
 // skills map, SRS, drill families and sessions, unlocks, can-do ledger, progress page, streak.
 import type { DrillFinish, DueBatch, ProgressReport, SrsReviewRequest, SrsReviewResult } from "@oak/api";
+import { practiceCategories } from "@oak/content-kit";
+import { introStage } from "@oak/drills";
 import { STREAK } from "@oak/srs";
 import type { ContentSource } from "../content/types.ts";
 import type { AppDeps } from "../deps.ts";
 import { ApiError, notFound } from "../errors.ts";
 import { idempotent } from "../idempotency.ts";
 import { addDays, dayIndex } from "../lib/days.ts";
+import { nextRepairSkill } from "../services/checkpoint-repair.ts";
+import { openFamilyLevels } from "../services/family-levels.ts";
+import { listeningHistory, listeningTakes, remember } from "../services/listening.ts";
 import type { SrsPort } from "../services/ports.ts";
 import type { Mounter } from "./define.ts";
 
@@ -22,20 +27,30 @@ export function progressReport(d: AppDeps): ProgressReport {
   const s = d.services;
   const today = s.streak.time.day();
   const lessonsDone = d.repos.lessons.allProgress().filter((p) => p.status === "completed");
-  const doneAt = new Map<string, string>(lessonsDone.map((p) => [p.lessonId, p.completedAt ?? p.updatedAt]));
+  const sessionDoneAt = new Map<string, string>(
+    lessonsDone.map((p) => [p.lessonId, p.completedAt ?? p.updatedAt]),
+  );
   for (const a of d.repos.checkpoints.allAttempts())
-    if ((a.passed || a.softPass) && a.finishedAt !== null && !doneAt.has(a.cpId))
-      doneAt.set(a.cpId, a.finishedAt);
+    if ((a.passed || a.softPass) && a.finishedAt !== null && !sessionDoneAt.has(a.cpId))
+      sessionDoneAt.set(a.cpId, a.finishedAt);
+  const doneAt = new Map(sessionDoneAt);
   for (const c of d.repos.capstones.all()) {
     if (c.releasedAt !== null) doneAt.set(c.capstoneId, c.releasedAt);
-    for (const sid of c.sessions)
-      if (!doneAt.has(sid)) doneAt.set(sid, d.repos.capstoneSessions.get(sid)?.completedAt ?? c.updatedAt);
+    for (const sid of c.sessions) {
+      const at = d.repos.capstoneSessions.get(sid)?.completedAt ?? c.updatedAt;
+      if (!sessionDoneAt.has(sid)) sessionDoneAt.set(sid, at);
+      if (!doneAt.has(sid)) doneAt.set(sid, at);
+    }
   }
-  for (const g of d.repos.gym.list()) doneAt.set(g.gymId, g.at);
-  const canDo = d.repos.cando.current();
-  const canDoAt = new Map(
-    canDo.map((c) => [c.candoId as string, d.repos.cando.history(c.candoId)[0]?.at ?? c.at]),
-  );
+  for (const g of d.repos.gym.list()) {
+    sessionDoneAt.set(g.gymId, g.at);
+    doneAt.set(g.gymId, g.at);
+  }
+  const canDo = s.cando.list().map((entry) => ({
+    ...entry,
+    firstAt: d.repos.cando.history(entry.candoId)[0]?.at ?? entry.at,
+  }));
+  const canDoAt = new Map(canDo.map((c) => [c.candoId as string, c.firstAt]));
   // A graded transcription-ladder pass (gym, X1, X2, CF-T): Wave 4 counts only a graded pass (≥ 0.85, not revealed,
   // every L3 stage; `TranscriptionSchema.gradedPass`), never a merely finished project. A released transcribe
   // capstone is a pass at its level (X1: L5, X2: L6, CF-T: L8, contracts §2.9).
@@ -72,15 +87,16 @@ export function progressReport(d: AppDeps): ProgressReport {
             : alt;
     return { id: m.id as string, title: m.title, description: m.description, reachedAt };
   });
-  // Pace: map sessions completed in the last 28 days, shown as a month, never as sessions behind.
-  const course = s.gates.courseProgress();
-  const recent = [...doneAt.values()].filter(
+  // Pace: actual sessions completed in the last 28 days (excluding aggregate capstone entries),
+  // projected over remaining core sessions only (never optional track sessions).
+  const recent = [...sessionDoneAt.values()].filter(
     (at) => dayIndex(s.streak.time.day(new Date(at))) > dayIndex(today) - 28,
   ).length;
   const perWeek = recent / 4;
   let paceEstimate: ProgressReport["paceEstimate"] = null;
-  if (doneAt.size >= 3 && perWeek > 0) {
-    const weeks = Math.max(0, course.mapTotal - course.mapDone) / perWeek;
+  if (sessionDoneAt.size >= 3 && perWeek > 0) {
+    const coreRemaining = d.content.defaultOrder().filter((id) => !s.gates.sessionDone(id)).length;
+    const weeks = coreRemaining / perWeek;
     paceEstimate = {
       coreDoneBy: addDays(today, Math.ceil(weeks * 7)).slice(0, 7),
       sessionsPerWeek: Math.round(perWeek * 10) / 10,
@@ -135,14 +151,16 @@ export async function reviewCard(d: AppDeps, body: SrsReviewRequest): Promise<Sr
   // Fact cards answered on their own make a review set every 5 cards of the day (contracts §7.8 a: "≥ 5
   // fact cards"). Each card arrives in its own request, so the day's count comes from the revlog; passing
   // a count of 1 per card (as before) never reached 5 and never qualified the day.
-  if (body.drillSessionId === null && result.rating !== null) {
+  if (
+    body.drillSessionId === null &&
+    !body.factSession?.recallOf &&
+    result.rating !== null &&
+    d.repos.srs.card(body.cardId)?.card.kind === "fact"
+  ) {
     const time = d.services.streak.time;
     const today = time.day();
     const since = new Date(d.clock.now().getTime() - 36 * 3_600_000).toISOString();
-    const rows = d.repos.db
-      .query("SELECT reviewed_at FROM srs_revlog WHERE drill_session_id IS NULL AND reviewed_at >= ?")
-      .all(since) as { reviewed_at: string }[];
-    const n = rows.filter((r) => time.day(new Date(r.reviewed_at)) === today).length;
+    const n = d.repos.srs.factAnswersSince(since).filter((at) => time.day(new Date(at)) === today).length;
     if (n > 0 && n % STREAK.factCards === 0) d.services.streak.reviewSet(n, { facts: true });
   }
   return result;
@@ -152,7 +170,7 @@ export async function reviewCard(d: AppDeps, body: SrsReviewRequest): Promise<Sr
 /**
  * Finishes of one set run one at a time: `already` is read before the SRS call, which awaits a re-zone after a
  * time-zone change, so two raced finishes (a retried request, a second tab) both counted the set for the
- * streak and both consumed a repair item. The second now waits and sees the set finished.
+ * streak. The second now waits and sees the set finished. The repair queue is updated in the SRS transaction.
  */
 const finishing = new WeakMap<AppDeps["repos"]["db"], Map<string, Promise<unknown>>>();
 export async function finishDrill(d: AppDeps, id: string): Promise<DrillFinish> {
@@ -179,15 +197,77 @@ async function finishDrillOnce(d: AppDeps, id: string): Promise<DrillFinish> {
   if (drill === null) throw notFound(`drill session ${id}`);
   const already = drill.finishedAt !== null;
   const finished = await needSrs(d).finishDrill(id);
-  const trials = d.repos.srs.trials(id).filter((t) => !t.response.skipped).length;
+  const trials = d.repos.srs.answeredTrials(id);
   // A set finished twice (a retried request) counts once.
-  if (!already && drill.purpose === "repair")
-    for (const f of drill.familyIds) d.repos.checkpoints.consumeRepair(f);
   const streak =
     !already && REVIEW_PURPOSES.has(drill.purpose)
       ? d.services.streak.reviewSet(trials)
       : d.services.streak.summary();
   return { ...finished, streak };
+}
+
+/**
+ * A shared card can be due long before its current level reaches this topic.
+ * Only offer skills its open pool can include. The actual draw still happens
+ * when the learner starts, and only the answered questions contribute evidence.
+ */
+function reviveTopics(
+  d: AppDeps,
+  item: DueBatch["items"][number],
+  linked: Map<string, string[]>,
+  quiet: boolean,
+) {
+  if (item.kind === "fact-set") return new Set(item.cardIds.flatMap((id) => linked.get(id) ?? []));
+  const result = new Set<string>();
+  const members = item.kind === "composite-set" ? item.members : item.familyId ? [item.familyId] : [];
+  for (const id of members) {
+    const family = d.content.family(id);
+    if (!family || (family.mic && quiet)) continue;
+    if (item.kind === "repair") {
+      const skill = nextRepairSkill(d.content, d.repos, family, quiet);
+      if (skill) result.add(skill);
+      continue;
+    }
+    const row = d.repos.srs.family(id);
+    const { openCategories, maxOpenLevel } = openFamilyLevels(family, (l) =>
+      d.services.gates.lessonCompleted(l),
+    );
+    const level = Math.min(maxOpenLevel, item.level ?? row?.level ?? 1);
+    const def = family.levels[level - 1];
+    if (!def) continue;
+    const intro =
+      item.kind !== "composite-set" && introStage(def, openCategories, row?.blockedRemaining ?? 0);
+    const candidates = intro ? intro.open : def.categories;
+    for (const skill of linked.get(id) ?? []) {
+      const targets = practiceCategories(family, skill);
+      if (!targets.length || targets.some((c) => openCategories.includes(c) && candidates.includes(c)))
+        result.add(skill);
+    }
+  }
+  return result;
+}
+
+/** Show the very same sets and minutes in a leaf, on the whole map and when the learner starts. */
+export function revivePlan(d: AppDeps, warmup: DueBatch["items"], skillId: string | null, more: boolean) {
+  const links = new Map<string, string[]>();
+  for (const skill of d.content.skills()) {
+    for (const card of d.content.practiceIds(skill.id)) {
+      const topics = links.get(card) ?? [];
+      topics.push(skill.id);
+      links.set(card, topics);
+    }
+  }
+  const quiet = d.services.voice.quiet();
+  const topics = warmup.map((item) => reviveTopics(d, item, links, quiet));
+  const map = d.services.mastery.map(new Set(topics.flatMap((t) => [...t])));
+  const stale = new Set<string>(
+    map.nodes
+      .filter((n) => (more ? n.freshness < 1 : n.drying) && (skillId === null || n.skillId === skillId))
+      .map((n) => n.skillId),
+  );
+  const items = warmup.filter((_, i) => [...(topics[i] ?? [])].some((id) => stale.has(id)));
+  const reviveSec = items.reduce((sum, i) => sum + i.estSec, 0);
+  return { map: { ...map, reviveSec }, items };
 }
 
 /**
@@ -198,28 +278,8 @@ async function finishDrillOnce(d: AppDeps, id: string): Promise<DrillFinish> {
 export async function reviveBatch(d: AppDeps, skillId: string | null, more: boolean): Promise<DueBatch> {
   if (skillId !== null && d.content.skill(skillId) === null) throw notFound(`skill ${skillId}`);
   const due = await needSrs(d).due({ budgetSec: null, more });
-  const planned = new Set<string>();
-  for (const item of due.items) {
-    if (item.familyId !== null) planned.add(item.familyId);
-    for (const id of [...item.members, ...item.cardIds]) planned.add(id);
-  }
-  const map = d.services.mastery.map(planned, 0);
-  const stale = map.nodes.filter(
-    (n) => (more ? n.freshness < 1 : n.drying) && (skillId === null || n.skillId === skillId),
-  );
-  const linked = new Set<string>();
-  for (const n of stale) {
-    for (const f of d.content.familiesOfSkill(n.skillId)) linked.add(f.id);
-    for (const deck of d.content.source.decks)
-      if (deck.unlock.skill === n.skillId) for (const c of deck.cards) linked.add(c.id);
-  }
-  const items = due.items.filter(
-    (i) =>
-      (i.familyId !== null && linked.has(i.familyId)) ||
-      i.members.some((m) => linked.has(m)) ||
-      i.cardIds.some((c) => linked.has(c)),
-  );
-  const plannedSec = items.reduce((sum, i) => sum + i.estSec, 0);
+  const { map, items } = revivePlan(d, due.items, skillId, more);
+  const plannedSec = map.reviveSec;
   return {
     budgetSec: due.budgetSec,
     plannedSec,
@@ -235,26 +295,14 @@ export async function reviveBatch(d: AppDeps, skillId: string | null, more: bool
 export function practiceRoutes(mount: Mounter, d: AppDeps): void {
   const s = d.services;
 
+  mount("listening.history", () => ({ items: listeningHistory(d.db) }));
+  mount("listening.takes", () => ({ items: listeningTakes(d.db) }));
+  mount("listening.record", ({ body }) => remember(d.db, s.streak.time.day(), body));
+
   mount("skills.map", async () => {
     const srs = d.srs();
     const due = srs === null ? null : await srs.due({ budgetSec: null, more: false });
-    const planned = new Set<string>();
-    for (const item of due?.items ?? []) {
-      if (item.familyId !== null) planned.add(item.familyId);
-      for (const id of [...item.members, ...item.cardIds]) planned.add(id);
-    }
-    const map = s.mastery.map(planned, 0);
-    const drying = new Set(map.nodes.filter((n) => n.drying).map((n) => n.skillId as string));
-    const linked = new Set<string>();
-    for (const skill of drying) {
-      for (const f of d.content.familiesOfSkill(skill)) linked.add(f.id);
-      for (const deck of d.content.source.decks)
-        if (deck.unlock.skill === skill) for (const c of deck.cards) linked.add(c.id);
-    }
-    const reviveSec = (due?.items ?? [])
-      .filter((i) => (i.familyId !== null && linked.has(i.familyId)) || i.cardIds.some((c) => linked.has(c)))
-      .reduce((sum, i) => sum + i.estSec, 0);
-    return { ...map, reviveSec };
+    return revivePlan(d, due?.items ?? [], null, false).map;
   });
 
   mount("srs.due", async ({ query }) =>
@@ -324,4 +372,17 @@ export function practiceRoutes(mount: Mounter, d: AppDeps): void {
 
   // Wave 5 (docs/design/wave5.md §5.3): the L5/L6 repertoire pool with what the learner passed.
   mount("ladder.songs", () => s.ladder.songs());
+
+  // Smarter Adaptive Learning: leech diagnostics, actions, and lifelong practice routines.
+  mount("practice.diagnostics", () => s.adaptive.diagnostics(d.clock.now()));
+  mount("practice.leechAction", async ({ params, body }) =>
+    s.adaptive.applyAction(params.cardId, body.action, d.clock.now(), d.srs()),
+  );
+  mount("practice.routines.list", () => s.routines.list(d.clock.now()));
+  mount("practice.routines.create", ({ body }) => s.routines.create(body, d.clock.now()));
+  mount("practice.routines.update", ({ params, body }) => s.routines.update(params.id, body, d.clock.now()));
+  mount("practice.routines.delete", ({ params }) => {
+    s.routines.delete(params.id);
+    return { ok: true as const };
+  });
 }

@@ -1,7 +1,7 @@
 // `compare_haps` for the tutor (contracts §10.3): the learner's code against an exercise's reference or
 // against other code, in a window of at most 16 bars, with the matcher the mode names.
 import type { Exercise, GradeResult, Matcher } from "@oak/content-kit";
-import { rat, substituteParams } from "@oak/content-kit";
+import { rat, resolveExerciseParams } from "@oak/content-kit";
 import { diag, messagesOf, sortDiagnostics } from "../feedback/catalog.ts";
 import { runMatcher } from "../match/index.ts";
 import type { CompareMode, CompareRequest, NormalizeContext } from "../types.ts";
@@ -43,7 +43,9 @@ function referenceCode(ex: Exercise): string | null {
 export async function compareWith(req: CompareRequest, deps: GradeDeps): Promise<GradeResult> {
   const bars = Math.max(1, Math.min(MODE_LIMITS.tutor.maxBars, req.bars));
   const exercise =
-    req.target.kind === "exercise" ? substituteParams(req.target.exercise, req.target.params) : undefined;
+    req.target.kind === "exercise"
+      ? resolveExerciseParams(req.target.exercise, req.target.params)
+      : undefined;
   const targetCode = req.target.kind === "code" ? req.target.code : exercise ? referenceCode(exercise) : null;
   const base: Omit<GradeResult, "status" | "score" | "adjustedScore" | "dims" | "diagnostics" | "messages"> =
     {

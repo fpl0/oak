@@ -3176,7 +3176,7 @@ export const CORPUS: CorpusEntry[] = [
       voices: {
         S1: "[G3,B3,C5]:4 [F#4,A4,F5]:4 [D4,F#4,G5]:4 [G3,B3,C5]:4",
       },
-      abc: ["K:G\n", "[FA=f]4"],
+      abc: ["K:G\n", "[^FA=f]4"],
     },
   },
   {

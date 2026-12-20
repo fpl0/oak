@@ -242,3 +242,23 @@ test("sliders and hum-to-predict", async ({ page }) => {
   await page.keyboard.press("Enter");
   await expectCorrect(page, "hum");
 });
+
+test("a full degree line can be corrected by touch, by typing several notes, or cleared", async ({
+  page,
+}) => {
+  const pad = live(page, "degree-seq");
+  const list = pad.getByRole("list", { name: "Your degrees" });
+  await pad.locator("[data-degree]").first().focus();
+  for (const key of ["2", "3", "4", "5"]) await page.keyboard.press(key);
+  await expect(list).toContainText("2re3mi4fa5sol");
+  await list.getByRole("button", { name: /^Change note 2/ }).click({ timeout: 1700 });
+  await pad.locator('[data-degree="1"]').click();
+  await expect(list).toContainText("2re1do4fa5sol");
+  await list.getByRole("button", { name: /^Change note 1/ }).press("Enter");
+  for (const key of ["3", "2", "1", "2"]) await page.keyboard.press(key);
+  await expect(list).toContainText("3mi2re1do2re");
+  await pad.getByRole("button", { name: "Clear line" }).press("Enter");
+  await expect(list).not.toContainText("3mi");
+  for (const key of ["3", "2", "1", "2", "Enter"]) await page.keyboard.press(key);
+  await expectCorrect(page, "degree-seq");
+});

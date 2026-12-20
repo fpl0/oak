@@ -11,7 +11,14 @@ import { formView, keyEstimate, normalize } from "@oak/grader";
 import { hasPitches, MAX_CAPSTONE_BARS, pieceBars, truncate } from "./piece.ts";
 import { NAMING, PIECES, type ReviewPiece } from "./review-w5-pieces.ts";
 import { capstone, ensureRealm, unlockedFor } from "./test-support.ts";
-import { arrangeLines, contrastText, pieceForm, rowExtras, sectionLabelOf } from "./wave5.ts";
+import {
+  arrangeLines,
+  contrastText,
+  pieceForm,
+  rowExtras,
+  sectionLabelOf,
+  sectionNamingHint,
+} from "./wave5.ts";
 
 setDefaultTimeout(180_000);
 
@@ -126,6 +133,21 @@ describe("section names that read as something else: the workspace says what to 
       }
     });
   }
+
+  test("a one-off fill gets a usable name and slot even when its line comes first", () => {
+    const song =
+      "chords: arrange([4, chordsIntro], [8, chordsVerse], [8, chordsChorus], [8, chordsVerse], [8, chordsChorus], [8, chordsBridge], [8, chordsChorus], [4, chordsOutro])";
+    const fill =
+      "fill: arrange([4, silence], [8, silence], [8, silence], [8, silence], [8, silence], [8, silence], [8, fillLastChorus], [4, silence])";
+    for (const [problem, code] of [
+      ["section 7 is a lastchorus in fill and a chorus elsewhere", `${song}\n${fill}`],
+      ["section 7 is a chorus in chords and a lastchorus elsewhere", `${fill}\n${song}`],
+    ] as const) {
+      const hint = sectionNamingHint(code, { problem, labels: [], rules: [] });
+      expect(hint).toContain("fillChorus3");
+      expect(hint).toContain("slot 7");
+    }
+  });
 
   test("the reading of arrange() lines and of a const's section", () => {
     expect(

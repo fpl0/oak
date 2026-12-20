@@ -5,13 +5,15 @@
 // playing pattern at once, no re-evaluation. A Band (contracts §5.10) is evaluated next to the code and plays on
 // the same scheduler, exactly as under an editor; so is a unit song (spec §5.2: the Today and song-page play buttons,
 // the Workbench's section loop), composed by song-compose.ts around the loaded code.
-import type { KeySpec, LintContext, LintDiagnostic } from "@oak/content-kit";
+import type { KeySpec, LintContext, LintDiagnostic, MeterId } from "@oak/content-kit";
+import { bpmToCps, cpsToBpm } from "@oak/theory";
 import * as core from "@strudel/core";
 import { transpiler } from "@strudel/transpiler";
 import * as webaudio from "@strudel/webaudio";
 import * as WT from "worker-timers";
 import { firstScaleOf, type PreparedBand, prepareBandFor } from "./band.ts";
 import { formBarsOf } from "./band-form.ts";
+import { emptyDraft, inspectPattern } from "./draft.ts";
 import {
   type EvalSession,
   evaluatePreparedBand,
@@ -29,13 +31,14 @@ import {
   runLint,
 } from "./lint-bridge.ts";
 import { copyMutes, NO_MUTES } from "./mutes.ts";
+import { scopeRequests } from "./pack.ts";
 import { WARM_AHEAD_BARS, type WarmAhead } from "./preload.ts";
 import { isCleanRealism, type RealismSpec, realismSpec } from "./realism.ts";
 import { applyRealism } from "./realism-pattern.ts";
 import { captureMessageListeners, type Runtime, removeCaptured } from "./runtime.ts";
 import { type SongCheck, songLengthBars, songLintContext } from "./song-compose.ts";
 import type { CyclistLike } from "./transport.ts";
-import type { BandSetup, EvalOutcome, MuteMap, PatternPlayer } from "./types.ts";
+import type { BandSetup, EvalOutcome, LessonCtx, MuteMap, PatternPlayer } from "./types.ts";
 
 interface ReplLike {
   scheduler: CyclistLike & { stop(): void; start(): Promise<void> };
@@ -45,6 +48,26 @@ interface ReplLike {
   setCps(cps: number): void;
   start(): Promise<void>;
   stop(): void;
+}
+
+/** Shift the combined mix before warming samples. In a one-pass excerpt the scheduler must
+ * never send the next section’s downbeat, even when the display timer is suspended. */
+export function onePass(pattern: Strudel.Pattern, fromBar: number, end: number | null): Strudel.Pattern {
+  const part = fromBar > 0 ? (pattern.early as (n: number) => Strudel.Pattern)(fromBar) : pattern;
+  return end === null ? part : part.filterHaps((h) => !h.whole || h.whole.begin.valueOf() < end);
+}
+
+type LoopRegion = NonNullable<Parameters<PatternPlayer["setLoop"]>[0]>;
+
+/** Repeating a teaching excerpt must not spill into its next pass or the rest of the score. */
+export function repeatExcerpt(pattern: Strudel.Pattern, loop: LoopRegion): Strudel.Pattern {
+  const clip = (pattern.ribbon as (offset: number, cycles: number) => Strudel.Pattern)(
+    loop.fromBar,
+    loop.bars,
+  );
+  return loop.untilBar && Number.isFinite(loop.untilBar) && loop.untilBar > 0
+    ? onePass(clip, 0, loop.untilBar)
+    : clip;
 }
 
 /** Bar position of the player for a scheduler cycle, honouring the A–B loop. */
@@ -63,8 +86,11 @@ export function keyOfBandCode(code: string): KeySpec | null {
   return { tonic: first.tonic, mode: first.mode.replace(/:/g, " ") } as KeySpec;
 }
 
-/** Beats per bar of the player's meter (4/4): turns the item's cps into the Band's `{{bpm}}`. */
-const BEATS_PER_BAR = 4;
+/** Default BPM for a Band's `{{bpm}}` placeholder in the player's meter. */
+export function bandDefaultBpm(cps: number, meter: MeterId, lessonDefaultBpm?: number): number {
+  return lessonDefaultBpm ?? (cps > 0 ? Math.round(cpsToBpm(cps, meter) * 1000) / 1000 : 120);
+}
+
 /** Bars warmed ahead of play: a ladder item or a song phrase fits; longer sources warm the rest while playing. */
 const PRELOAD_BARS = 16;
 
@@ -98,13 +124,20 @@ export function createPatternPlayer(rt: Runtime): PatternPlayer {
   const id = `player:${++playerCount}`;
   let disposed = false;
   let playing = false;
+  let playEpoch = 0;
+  let preparing = false;
+  const cancelled = new Error("Playback was cancelled");
   let mutes: MuteMap = NO_MUTES;
   let rate = 1;
   let transpose = 0;
-  let loop: { fromBar: number; bars: number } | null = null;
+  let loop: LoopRegion | null = null;
   /** Once through: nothing starts at or after this bar while no loop is set (`setEnd`). */
   let end: number | null = null;
+  let fromBar = 0;
   let baseCps = 0.5;
+  let loadDefaultCps = 0;
+  let lesson: LessonCtx | undefined;
+  let loadedMeter: MeterId | undefined;
   let raw: Strudel.Pattern | undefined;
   let effective: Strudel.Pattern | undefined;
   let session: EvalSession = newSession();
@@ -143,6 +176,8 @@ export function createPatternPlayer(rt: Runtime): PatternPlayer {
         beforeEval: async () => {
           // A unit song plays at its own tempo until the loaded code sets one (spec §5.2).
           if (pendingBand?.kind === "song") repl.setCps(songCps(pendingBand.song));
+          else if (loadDefaultCps > 0) repl.setCps(loadDefaultCps);
+          else if (lesson && lesson.defaultBpm > 0) repl.setCps(bpmToCps(lesson.defaultBpm, lesson.meter));
           installTrackWrapper(session, () => mutes);
           if (pendingBand) {
             try {
@@ -160,8 +195,11 @@ export function createPatternPlayer(rt: Runtime): PatternPlayer {
           return live;
         },
         beforeStart: async () => {
-          if (!(await rt.unlock())) throw new Error("oak: audio is locked (needs a user gesture)");
-          if (disposed) throw new Error("oak: pattern player was disposed");
+          const epoch = playEpoch;
+          const stop = rt.coordinator.stopSignal;
+          const ready = await rt.unlock();
+          if (disposed || epoch !== playEpoch || stop.aborted) throw cancelled;
+          if (!ready) throw new Error("oak: audio is locked (needs a user gesture)");
         },
         onEvalError: (err: unknown) => {
           session.error = err;
@@ -195,14 +233,8 @@ export function createPatternPlayer(rt: Runtime): PatternPlayer {
       transpose: () => transpose,
       scopeTrack: rt.scope.track,
     });
-    if (loop)
-      out = (out.ribbon as (offset: number, cycles: number) => Strudel.Pattern)(loop.fromBar, loop.bars);
-    else if (end !== null) {
-      // The scheduler queries ahead of what is heard, so a stop at the last bar comes after the repeat's first
-      // notes were already sent: past the end there is nothing to send.
-      const stop = end;
-      out = out.filterHaps((h: Strudel.Hap) => !h.whole || h.whole.begin.valueOf() < stop);
-    }
+    if (loop) out = repeatExcerpt(out, loop);
+    else out = onePass(out, fromBar, end);
     // Realism after the loop (so a note pushed across the loop point stays one note, never a re-triggered
     // fragment), keyed by the bar each looped cycle plays: bars 3–4 looped sound as they did in the full play.
     if (!isCleanRealism(realism)) {
@@ -210,7 +242,7 @@ export function createPatternPlayer(rt: Runtime): PatternPlayer {
       out = applyRealism(out, realism, {
         cps: baseCps,
         tracks: loadedTracks,
-        ...(l ? { origin: (c: number) => barPosition(c, l) } : {}),
+        ...(l || fromBar ? { origin: (c: number) => (l ? barPosition(c, l) : c + fromBar) } : {}),
       });
     }
     return out;
@@ -233,9 +265,11 @@ export function createPatternPlayer(rt: Runtime): PatternPlayer {
       return linted.ok && linted.result.ok;
     };
     bandCheck = check;
+    const meter = lesson?.meter ?? ctx.meter;
     const prepared = prepareBandFor(band, {
       key: key ?? keyOfBandCode(band.code),
-      defaultBpm: cps > 0 ? Math.round(cps * 60 * BEATS_PER_BAR * 1000) / 1000 : 120,
+      defaultBpm: bandDefaultBpm(cps, meter, lesson?.defaultBpm),
+      meter,
       learnerCode: code,
     });
     if (prepared.kind === "code" && !check(prepared.code))
@@ -247,7 +281,7 @@ export function createPatternPlayer(rt: Runtime): PatternPlayer {
     id,
     scheduler: repl.scheduler,
     pattern: () => effective,
-    meter: () => "4/4" as const,
+    meter: () => session.song?.built.band.def.meter ?? lesson?.meter ?? loadedMeter ?? ("4/4" as const),
     trackOrder: () => session.tracks,
   };
 
@@ -279,31 +313,61 @@ export function createPatternPlayer(rt: Runtime): PatternPlayer {
           miniLocations: [],
           tracks: [],
         };
-        if (disposed) {
-          return {
-            ...base,
-            diagnostics: [diagnostic(ADAPTER_FEEDBACK.disposed, "error", "The player was closed.", code)],
-          };
-        }
+        const closed = (): EvalOutcome => ({
+          ...base,
+          diagnostics: [diagnostic(ADAPTER_FEEDBACK.disposed, "error", "The player was closed.", code)],
+        });
+        if (disposed) return closed();
         if (!linted.ok) return { ...base, diagnostics: [linted.diagnostic] };
         const lint = linted.result;
+        if (!code.trim()) return { ...base, diagnostics: [emptyDraft(code), ...lint.diagnostics], lint };
         if (!lint.ok || hasError(lint.diagnostics))
           return { ...base, diagnostics: [...lint.diagnostics], lint };
         await rt.prebake();
+        if (disposed) return closed();
         const extra: LintDiagnostic[] = [];
         pendingBand = null;
         bandFailure = null;
-        const band = prepareBand(opts.band ?? null, code, opts.cps, opts.key, ctx);
+        lesson = opts.lessonCtx;
+        loadedMeter = opts.lint?.meter;
+        fromBar = opts.fromBar && Number.isFinite(opts.fromBar) ? Math.max(0, opts.fromBar) : 0;
+        if (opts.loop !== undefined) {
+          loop =
+            opts.loop && opts.loop.bars > 0 && Number.isFinite(opts.loop.fromBar) ? { ...opts.loop } : null;
+        }
+        const overrideCps =
+          opts.cps !== undefined && Number.isFinite(opts.cps) && opts.cps > 0 ? opts.cps : 0;
+        loadDefaultCps =
+          opts.defaultCps !== undefined && Number.isFinite(opts.defaultCps) && opts.defaultCps > 0
+            ? opts.defaultCps
+            : 0;
+        const band = prepareBand(
+          opts.band ?? null,
+          code,
+          overrideCps > 0 ? overrideCps : loadDefaultCps,
+          lesson ? lesson.key : opts.key,
+          ctx,
+        );
         if (band.ok) pendingBand = band.value;
         else if (band.error) bandFailure = band.error;
         session = newSession();
+        // A prose example may ask for its own scope. Capture only this evaluation's requests
+        // under the same mutex as the editor, without changing the learner's editor panels.
+        scopeRequests.clear();
         await repl.evaluate(code, false);
+        const panels = [...scopeRequests];
         pendingBand = null;
+        if (disposed) return closed();
         if (session.error) {
           const d: LintDiagnostic = errorToDiagnostic(session.error, code);
           return { ...base, diagnostics: [...lint.diagnostics, d], lint };
         }
         if (bandFailure) {
+          // A standalone song has only the silent placeholder to fall back to.
+          if (opts.band?.song && !given.trim()) {
+            const issue = diagnostic(ADAPTER_FEEDBACK.band, "error", "The song could not play.", given);
+            return { ...base, diagnostics: [...lint.diagnostics, issue], lint };
+          }
           extra.push(
             diagnostic(
               ADAPTER_FEEDBACK.band,
@@ -314,20 +378,36 @@ export function createPatternPlayer(rt: Runtime): PatternPlayer {
           );
         }
         loadedTracks = [...session.tracks, ...session.band.map((b) => b.track)];
-        // Reference code is authored at its own tempo; `opts.cps` is the tempo at rate 1.
-        baseCps = opts.cps > 0 ? opts.cps : repl.scheduler.cps;
+        // Explicit `opts.cps` overrides the tempo at rate 1; otherwise keep whatever the code/song/defaultCps set.
+        baseCps = overrideCps > 0 ? overrideCps : repl.scheduler.cps;
         applyRate();
         effective = build();
-        loadedBars = Math.max(1, Math.min(opts.bars, PRELOAD_BARS));
+        const preloadSpan = loop ? loop.bars : opts.bars;
+        loadedBars = Math.max(1, Math.min(preloadSpan, PRELOAD_BARS));
         // The whole stimulus as it will sound (Band, realism, lead sound and detuned pitches included).
         ahead?.cancel();
         ahead = null;
+        if (effective && code.includes("note")) {
+          const checked = inspectPattern(code, effective, loadedBars);
+          if (!checked.ok) {
+            effective = undefined;
+            raw = undefined;
+            return { ...base, diagnostics: [checked.diagnostic, ...lint.diagnostics, ...extra], lint };
+          }
+        }
         if (effective) await rt.preloadPattern(effective, 0, loadedBars);
+        // The user may have changed clips or left the page while these samples loaded. A disposed
+        // player must not start another preload or take the transport back from its successor.
+        if (disposed) return closed();
         // A source longer than the bars warmed up front: the rest is warmed in order while it plays.
         const form = session.song ? songLengthBars(session.song.built.band.def) : formBarsOf(code);
-        const pieceBars = Math.min(Math.max(opts.bars, form ?? 0), WARM_AHEAD_BARS);
+        const pieceBars = loop
+          ? Math.min(loop.bars, WARM_AHEAD_BARS)
+          : Math.min(Math.max(opts.bars, form ?? 0), WARM_AHEAD_BARS);
         if (effective && pieceBars > loadedBars) ahead = rt.warmAhead(effective, loadedBars, pieceBars);
-        if (!playing) rt.transport.setActive(source);
+        // A comparison can load while the editor plays. The transport must keep
+        // following what is audible until this player actually starts.
+        if (!rt.transport.get().playing) rt.transport.setActive(source);
         return {
           ...base,
           ok: true,
@@ -336,19 +416,34 @@ export function createPatternPlayer(rt: Runtime): PatternPlayer {
           lint,
           miniLocations: (repl.state.miniLocations ?? []).map(([a, b]) => [a, b] as [number, number]),
           tracks: [...loadedTracks],
+          ...(panels.length ? { panels } : {}),
         };
       });
     },
     async play() {
-      if (disposed || !raw) return;
-      await warming;
-      if (disposed) return;
-      if (!repl.scheduler.started) {
+      if (disposed || !raw || preparing || repl.scheduler.started) return;
+      const epoch = ++playEpoch;
+      const stop = rt.coordinator.stopSignal;
+      preparing = true;
+      try {
+        await warming;
+        if (disposed || epoch !== playEpoch || stop.aborted) return;
         applyRate();
         await repl.start();
+        // A stop can also arrive between the scheduler's async beforeStart
+        // hook and its first tick. Do not steal a newer play request.
+        if (disposed || (epoch === playEpoch ? stop.aborted : !preparing)) repl.stop();
+      } catch (error) {
+        if (error !== cancelled) throw error;
+      } finally {
+        if (epoch === playEpoch) preparing = false;
       }
     },
     stop() {
+      ++playEpoch;
+      preparing = false;
+      ahead?.cancel();
+      ahead = null;
       if (!disposed) repl.stop();
     },
     setRate(next) {
@@ -360,10 +455,7 @@ export function createPatternPlayer(rt: Runtime): PatternPlayer {
     },
     setLoop(next) {
       // `fromBar` may be fractional, and negative for own audio looped in its lead-in (before bar 1).
-      loop =
-        next && next.bars > 0 && Number.isFinite(next.fromBar)
-          ? { fromBar: next.fromBar, bars: next.bars }
-          : null;
+      loop = next && next.bars > 0 && Number.isFinite(next.fromBar) ? { ...next } : null;
       effective = build();
     },
     setEnd(bar) {
@@ -380,10 +472,14 @@ export function createPatternPlayer(rt: Runtime): PatternPlayer {
       if (effective && !isCleanRealism(realism))
         warming = rt.preloadPattern(effective, 0, loadedBars).catch(() => undefined);
     },
-    position: () => barPosition(repl.scheduler.started ? repl.scheduler.now() : 0, loop),
+    // The scheduler counts up from a negative lead-in. Wrapping that small
+    // negative position would flash the last bar before the first downbeat.
+    position: () => barPosition(repl.scheduler.started ? Math.max(0, repl.scheduler.now()) : 0, loop),
     dispose() {
       if (disposed) return;
       disposed = true;
+      ++playEpoch;
+      preparing = false;
       ahead?.cancel();
       ahead = null;
       try {

@@ -11,7 +11,7 @@ import type { ToolName } from "./defs.ts";
 /** Longest code the tutor may pass or propose. Anything longer is not a hint. */
 export const MAX_CODE_CHARS = 8_000;
 export const MAX_BARS = 16;
-/** A card is validated with a fixed 4-bar evaluation that must not be silent (contracts §10.3). */
+/** The first four bars of a card (or the entire preview if shorter) must contain sound. */
 export const CARD_EVAL_BARS = 4;
 export const MAX_EVENTS_PER_TRACK = 64;
 

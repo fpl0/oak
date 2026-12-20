@@ -6,6 +6,7 @@ import { buildPiece, type TrackSpec } from "../build.ts";
 import {
   CHORD_TONES,
   chordPcs,
+  degreeForStep,
   keysFor,
   MODE_STEPS,
   mod,
@@ -105,9 +106,7 @@ export function diatonic(
   if (minor && i === 5) quality = opts.seventh ? "7" : "maj";
   if (minor && i === 7) quality = opts.seventh ? "dim7" : "dim";
   const semis = minor && i === 7 ? 11 : root;
-  const degree = (["1", "b2", "2", "b3", "3", "4", "#4", "5", "b6", "6", "b7", "7"] as const)[
-    mod(semis, 12)
-  ] as Degree;
+  const degree = degreeForStep(i, semis);
   const inv = opts.inversion ?? 0;
   const chord: RnChord = inv ? { degree, quality, inversion: inv } : { degree, quality };
   const figure = inv === 1 ? (CHORD_TONES[quality].semis.length === 4 ? "65" : "6") : "";
@@ -257,7 +256,7 @@ export const progression: Generator = {
       key,
       slots: prog.length,
       rnAllow: ALLOW[cat] ?? ["triads"],
-      prompt: `Write the Roman numerals in ${key.tonic} ${key.mode}.`,
+      prompt: `Write the Roman numerals in ${key.tonic.replace("#", "♯").replace(/^([A-G])b/, "$1♭")} ${key.mode}.`,
     });
   },
 };
@@ -279,7 +278,7 @@ const CHROMATIC_CASES: Readonly<Record<string, ChromaticCase[]>> = {
   "V/V": [
     { bars: [p("1", "maj", "I"), p("2", "min", "ii"), ap("5", "V7/V"), p("5", "maj", "V")], at: 2 },
     { bars: [p("1", "maj", "I"), ap("5", "V7/V"), p("5", "maj", "V"), p("1", "maj", "I")], at: 1 },
-    { bars: [p("2", "min", "ii"), p("5", "maj", "V"), p("1", "maj", "I"), ap("5", "V7/V")], at: 3 },
+    { bars: [p("5", "maj", "V"), p("1", "maj", "I"), p("2", "min", "ii"), ap("5", "V7/V")], at: 3 },
   ],
   "V/vi": [
     { bars: [p("1", "maj", "I"), ap("6", "V7/vi"), p("6", "min", "vi"), p("4", "maj", "IV")], at: 1 },
@@ -392,9 +391,9 @@ export const chromaticChord: Generator = {
         prompt: `The chord in bar ${c.at + 1} is not from the key. Where is it from?`,
       });
     }
-    // Any bar but the one that sets the key: bar 1 when the loop starts at home, else the bar of I.
-    const homeBar = c.bars.findIndex((b) => b.rn === "I") + 1;
-    const options = c.bars.map((_, i) => String(i + 1)).filter((b) => Number(b) !== homeBar);
+    // The opening chord is always diatonic. Omitting whichever bar carried
+    // I exposed every late secondary dominant before a note was heard.
+    const options = c.bars.slice(1).map((_, i) => String(i + 2));
     return trialOf(piece, { choice: [String(c.at + 1)] }, cueOf(ctx), {
       mode: "choice",
       ui: "bar-buttons",
@@ -403,7 +402,7 @@ export const chromaticChord: Generator = {
       bars: c.bars.length,
       options,
       optionLabels: Object.fromEntries(options.map((o) => [o, `Bar ${o}`])),
-      prompt: "In which bar does a chord step outside the key?",
+      prompt: "In this four-bar loop, which bar has a chord from outside the key?",
     });
   },
 };
@@ -425,66 +424,51 @@ const shiftKey = (key: KeySpec, semis: number, mode: KeySpec["mode"] = key.mode)
 
 export function modulationPlan(rng: Rng, cat: string, key: KeySpec): Modulation {
   const inKey = (k: KeySpec, ...cs: RnChord[]) => cs.map((chord) => ({ chord, key: k }));
-  const head = [rn("1", "maj"), rn("4", "maj"), rn("5", "maj"), rn("1", "maj"), rn("6", "min")];
-  if (cat === "truck-driver") {
+  const stay = cat === "none";
+  if (cat === "truck-driver" || (stay && rng.next() < 0.5)) {
+    // The restart and the lift can use the same material. Repeat the
+    // opening literally, then give the second phrase a V–I ending.
     const len = rng.int(3, 5);
-    const liftSemis = rng.pick([1, 2]);
-    const up = shiftKey(key, liftSemis);
-    const phrase = [rn("1", "maj"), rn("6", "min"), rn("4", "maj"), rn("5", "maj"), rn("1", "maj")];
-    const first = phrase.slice(0, len);
-    const second = phrase.slice(0, 8 - len);
-    return { chords: [...inKey(key, ...first), ...inKey(up, ...second)], at: len + 1, newKey: up, liftSemis };
-  }
-  if (cat === "relative") {
-    // Pivot: vi of the old key is i of the new; its V (with the raised leading tone) is the first foreign chord.
-    const len = rng.int(2, 3);
-    const minorKey = shiftKey(key, 9, "minor");
-    const tail = [rn("5", "maj"), rn("1", "min"), rn("4", "min"), rn("5", "maj"), rn("1", "min")];
+    const liftSemis = stay ? 0 : rng.pick([1, 2]);
+    const destination = stay ? key : shiftKey(key, liftSemis);
+    const I = rn("1", "maj");
+    const IV = rn("4", "maj");
+    const V = rn("5", "maj");
+    const vi = rn("6", "min");
+    const phrase = len === 3 ? [I, vi, IV, V, I] : len === 4 ? [I, vi, V, I] : [I, V, I, IV, I];
     const chords = [
-      ...inKey(key, ...head.slice(0, len)),
-      ...inKey(key, rn("6", "min")),
-      ...inKey(minorKey, ...tail),
-    ].slice(0, 8);
-    return { chords, at: len + 2, newKey: minorKey };
+      ...inKey(key, ...phrase.slice(0, len)),
+      ...inKey(destination, ...phrase.slice(0, 8 - len)),
+    ];
+    return stay
+      ? { chords, at: null, newKey: null }
+      : { chords, at: len + 1, newKey: destination, liftSemis };
   }
-  if (cat === "dominant-pivot") {
-    // Pivot: vi of the old key is ii of the new (dominant) key; V7 of the new key brings its leading tone.
-    const len = rng.int(2, 3);
-    const dom = shiftKey(key, 7);
-    const tail = [rn("5", "7"), rn("1", "maj"), rn("4", "maj"), rn("5", "7"), rn("1", "maj")];
-    const chords = [
-      ...inKey(key, ...head.slice(0, len)),
-      ...inKey(key, rn("6", "min")),
-      ...inKey(dom, ...tail),
-    ].slice(0, 8);
-    return { chords, at: len + 2, newKey: dom };
-  }
-  // No key change, in the two shapes a change is mistaken for: the phrase starts again from the top where a lift
-  // would have come (the same bars as a truck-driver trial, a step lower than the ear braces for), or a
-  // secondary dominant visits and the phrase comes home (U17.L03: "a visit, not a move").
-  if (rng.next() < 0.5) {
-    const len = rng.int(3, 5);
-    const phrase = [rn("1", "maj"), rn("6", "min"), rn("4", "maj"), rn("5", "maj"), rn("1", "maj")];
-    return {
-      chords: inKey(key, ...phrase.slice(0, len), ...phrase.slice(0, 8 - len)),
-      at: null,
-      newKey: null,
-    };
-  }
-  const visit: RnChord =
-    rng.next() < 0.5 ? { degree: "5", quality: "7", of: "5" } : { degree: "5", quality: "7", of: "6" };
-  const target = visit.of === "5" ? rn("5", "maj") : rn("6", "min");
-  const stay = [
-    rn("1", "maj"),
-    rn("6", "min"),
-    visit,
-    target,
-    rn("1", "maj"),
-    rn("4", "maj"),
-    rn("5", "maj"),
-    rn("1", "maj"),
-  ];
-  return { chords: inKey(key, ...stay), at: null, newKey: null };
+
+  // A visit and a move can sound identical through the first V7 and
+  // its resolution. The final cadence decides where home has settled.
+  const len = rng.int(2, 3);
+  const relative = cat === "relative" || (stay && rng.next() < 0.5);
+  const opening = [rn("1", "maj"), rn("4", "maj"), rn("5", "maj")].slice(0, len);
+  // vi is shared with the new key (i in the relative minor or ii in V).
+  const head = inKey(key, ...opening, rn("6", "min"));
+  const destination = relative ? shiftKey(key, 9, "minor") : shiftKey(key, 7);
+  const newHome = rn("1", relative ? "min" : "maj");
+  const visit: RnChord = { degree: "5", quality: "7", of: relative ? "6" : "5" };
+  const target = relative ? rn("6", "min") : rn("5", "maj");
+  const arrival = stay ? inKey(key, visit, target) : inKey(destination, rn("5", "7"), newHome);
+  const closeInMinor = !stay && relative;
+  const ending = inKey(
+    stay ? key : destination,
+    ...(len === 2 ? [rn("4", closeInMinor ? "min" : "maj")] : []),
+    rn("5", "7"),
+    stay ? rn("1", "maj") : newHome,
+  );
+  return {
+    chords: [...head, ...arrival, ...ending],
+    at: stay ? null : head.length + 1,
+    newKey: stay ? null : destination,
+  };
 }
 
 export const modulation: Generator = {
@@ -492,14 +476,16 @@ export const modulation: Generator = {
   generate(ctx) {
     const key = pickKey(ctx, "major");
     const plan = modulationPlan(ctx.rng, ctx.category, key);
-    // Voice each chord in its own key (so it is spelled there), around one centre so the upper voices
-    // stay in the middle register across the change.
-    const voicedAll: Voiced[] = plan.chords.map(
-      (c) => voiceProgression([c.chord], c.key, { center: 62 })[0] as Voiced,
-    );
-    const keyOf = (i: number): KeySpec => (plan.chords[i] as { key: KeySpec }).key;
-    const chordBars = voicedAll.map((v, i) => seq([chordOf(spellVoiced(v, keyOf(i)).slice(1))]));
-    const bassBars = voicedAll.map((v, i) => seq([atom(bassName(v, keyOf(i)))]));
+    // For a direct lift, raise the actual bass and keyboard voices together.
+    // Independently folding each bass into octave two made B2 fall to C2.
+    const voices = plan.chords.map(({ chord, key: barKey }, i) => {
+      const lift = plan.at && i + 1 >= plan.at ? (plan.liftSemis ?? 0) : 0;
+      const source = voiceProgression([chord], lift ? key : barKey, { center: 62 })[0] as Voiced;
+      const midis = [above(source.rootPc, 36), ...source.midis.slice(1)].map((m) => m + lift);
+      return spellVoiced({ ...source, rootPc: mod(source.rootPc + lift, 12), midis }, barKey);
+    });
+    const chordBars = voices.map((notes) => seq([chordOf(notes.slice(1))]));
+    const bassBars = voices.map((notes) => seq([atom(notes[0] as string)]));
     const piece = buildPiece({
       bpm: pickTempo(ctx),
       bars: plan.chords.length,
@@ -532,7 +518,8 @@ export const modulation: Generator = {
       bars: plan.chords.length,
       options,
       optionLabels: Object.fromEntries(options.map((o) => [o, o === "none" ? "No key change" : `Bar ${o}`])),
-      prompt: "Does the key change? If it does, in which bar does the new key begin?",
+      prompt:
+        "Listen to the ending. If home moves, mark the first chord of the new key that falls outside the old one. If home stays put or comes back, choose No key change.",
     });
   },
 };

@@ -81,6 +81,40 @@ const allCodes = bands.flatMap((b) =>
 );
 const lineOf = (code: string, label: string) => code.split("\n").find((l) => l.startsWith(`${label}:`)) ?? "";
 
+describe("groove and phrasing", () => {
+  for (const { id } of flavours) {
+    test(`${id} answers bar one, and cues the change of section on bar four`, async () => {
+      const axis = await evalHeadless(fill(bandCodeAt("band.axis-4bar", id, at("U05.L01"))), 2);
+      const drums = axis.events.filter((e) => e.track === "drums");
+      const rhythm = (bar: number) =>
+        drums.filter((e) => Math.floor(e.onset) === bar).map((e) => [e.s, Math.round(48 * (e.onset - bar))]);
+      expect(rhythm(0)).not.toEqual(rhythm(1));
+      if (id === "flavour.jazz-soul") {
+        expect(drums.some((e) => e.s === "sd" && e.value.n === 3)).toBe(true);
+      } else {
+        expect(drums.every((e) => Number.isInteger(e.onset * 16))).toBe(true);
+      }
+      if (id === "flavour.funk") {
+        expect(drums.filter((e) => e.s === "hh").map((e) => e.value.n)).toEqual(
+          Array(8).fill([2, 4, 3, 4]).flat(),
+        );
+      }
+      if (id === "flavour.electronic") {
+        const bass = axis.events.filter((e) => e.track === "bass" && Number.isInteger(e.onset * 4));
+        expect(bass.map((e) => e.onset)).toEqual([0, 1]);
+        expect(drums.filter((e) => e.s === "hh" && e.onset >= 1)).toHaveLength(9);
+      }
+
+      const section = await evalHeadless(fill(bandCodeAt("band.sections", id, at("U17.L04"))), 4);
+      const backbeat = (bar: number) =>
+        section.events.filter(
+          (e) => e.track === "drums" && Math.floor(e.onset) === bar && (e.s === "sd" || e.s === "cp"),
+        ).length;
+      expect(backbeat(3)).toBeGreaterThan(backbeat(2));
+    });
+  }
+});
+
 describe("stages (FLAVOUR_RULES, contracts §5.10)", () => {
   const vamp = "band.two-chord-vamp";
   test("jazz-soul: triads and straight before U03, four-note chords and swing from U03.L01", () => {
@@ -113,7 +147,7 @@ describe("stages (FLAVOUR_RULES, contracts §5.10)", () => {
       expect([b.id, bandCodeAt(b.id, "flavour.electronic", at("U06.L09")).includes("swingBy")]).toEqual([
         b.id,
         // The forms that swing in every kit: the shuffles, the jazz forms and the neo-soul loop's light sixteenths.
-        /blues|jazz-blues|rhythm-changes|neo-soul/.test(b.id),
+        /blues|jazz-blues|rhythm-changes|neo-soul|two-five-one|ii-v-i-comp/.test(b.id),
       ]);
   });
   test("an unknown flavour plays pop; an unknown band is an error", () => {
@@ -949,7 +983,12 @@ describe("Wave 6 Bands", () => {
       const top = (t: string) =>
         Math.max(...r.events.filter((e) => e.track === t).map((e) => e.midi as number));
       expect([f.id, top("chords") <= 53]).toEqual([f.id, true]);
-      if (f.id !== "flavour.funk") expect([f.id, top("bass") <= 43]).toEqual([f.id, true]);
+      expect([f.id, top("bass") <= 43]).toEqual([f.id, true]);
+      expect([f.id, code.includes(".swingBy(1/3, 4)"), code.includes('.struct("x ~ [~ x] ~")')]).toEqual([
+        f.id,
+        true,
+        true,
+      ]);
     }
   });
 
@@ -1030,7 +1069,7 @@ describe("Wave 7 Bands (author:CP)", () => {
   const firstChord = (bar: string) => bar.replace(/^\[/, "").split(" ")[0] as string;
 
   for (const id of ["band.jazz-blues", "band.rhythm-changes"]) {
-    test(`${id}: the bass walks, a root on 1, the chord's own fifth, a half step into every bar; the chords sit above it`, async () => {
+    test(`${id}: the bass walks, a root on 1, smooth approaches (5→1 on static bars), no 4& comp bleed, chords above bass`, async () => {
       const changes = BAND_CHANGES[id] ?? [];
       const bars = changes.length;
       for (const f of flavours) {
@@ -1044,11 +1083,21 @@ describe("Wave 7 Bands (author:CP)", () => {
             i,
             rootPc(firstChord(changes[i] ?? "")),
           ]);
-          // A half step into the next bar: from below, or from above into the lowest root (A1 in C: B♭1 to A1),
-          // so a key folded a tritone down never walks under E1.
-          expect([f.id, i, Math.abs(next - (bass[3]?.[1] as number))]).toEqual([f.id, i, 1]);
-          const chordsLow = Math.min(...notesIn(r.events, "chords", i).map(([, m]) => m));
+          // Half step into the next bar when the chord changes; on a static repeated bar, 5th resolves to root.
+          const isStatic =
+            !changes[i]?.startsWith("[") && changes[i] === firstChord(changes[(i + 1) % bars] ?? "");
+          expect([f.id, i, Math.abs(next - (bass[3]?.[1] as number))]).toEqual([f.id, i, isStatic ? 7 : 1]);
+          // No m9/m10 leaps from beat 3 to beat 4.
+          expect([f.id, i, Math.abs((bass[3]?.[1] as number) - (bass[2]?.[1] as number)) <= 6]).toEqual([
+            f.id,
+            i,
+            true,
+          ]);
+          const chords = notesIn(r.events, "chords", i);
+          const chordsLow = Math.min(...chords.map(([, m]) => m));
           expect([f.id, i, chordsLow > Math.max(...bass.map(([, m]) => m))]).toEqual([f.id, i, true]);
+          // Comping does not strike the old chord on swung 4& (beat >= 3.5).
+          expect([f.id, i, chords.every(([t]) => t < 3.5)]).toEqual([f.id, i, true]);
         }
       }
     });
@@ -1096,6 +1145,11 @@ describe("Wave 7 Bands (author:CP)", () => {
       const pcs = (i: number) =>
         [...new Set(notesIn(r.events, "chords", i).map(([, m]) => m % 12))].sort((a, b) => a - b);
       expect([f.id, pcs(0), pcs(1), pcs(2)]).toEqual([f.id, [0, 4, 5, 9], [4, 5, 9, 11], [2, 4, 7, 9]]);
+      expect([f.id, code.includes(".swingBy(1/3, 4)"), code.includes('.struct("x ~ [~ x] ~")')]).toEqual([
+        f.id,
+        true,
+        true,
+      ]);
     }
   });
 
@@ -1122,10 +1176,21 @@ describe("Wave 7 Bands (author:CP)", () => {
         ],
       ]);
       expect([f.id, bass.map((b) => (b[1]?.[1] as number) % 12)]).toEqual([f.id, [7, 0]]);
+      // Bar 2's 4& (beat 3.5) anticipates bar 1's tonic C chord, and open low conga tones land on 4 and 4&.
+      const bar2Chords = notesIn(r.events, "chords", 1);
+      const on4And = [...new Set(bar2Chords.filter(([t]) => t === 3.5).map(([, m]) => m % 12))].sort(
+        (a, b) => a - b,
+      );
+      expect([f.id, on4And]).toEqual([f.id, [0, 4, 7]]);
+      const ltBeats = r.events
+        .filter((e) => e.track === "drums" && String(e.s ?? "").startsWith("lt") && rat(e.begin) < 1)
+        .map((e) => Math.round(rat(e.begin) * 4 * 1000) / 1000)
+        .sort((a, b) => a - b);
+      expect([f.id, ltBeats]).toEqual([f.id, [3, 3.5]]);
     }
   });
 
-  test("the neo-soul loop: C6/9 D–11 E–7 A–9, no major 7th on I, its sixteenths swung lightly", async () => {
+  test("the neo-soul loop: C6/9 D–11 E–7 A–9, no major 7th on I, its sixteenths swung lightly, second hit on 'a' of 3", async () => {
     const code = bandById.get("band.neo-soul")?.code["flavour.jazz-soul"] ?? "";
     const r = await evalHeadless(fill(lineOf(code, "chords").replace(/\.swingBy\([^)]*\)/, "")), 4);
     const pcs = (i: number) =>
@@ -1138,9 +1203,12 @@ describe("Wave 7 Bands (author:CP)", () => {
     ]);
     expect(pcs(0)).not.toContain(11);
     expect(code).toContain(".swingBy(1/6, 8)");
+    // Straight (pre-swing) chord onsets in bar 1: beat 1 (0) and the "a" of 3 (2.75 beats = 11/16 of the bar).
+    const hitBeats = [...new Set(notesIn(r.events, "chords", 0).map(([t]) => t))];
+    expect(hitBeats).toEqual([0, 2.75]);
   });
 
-  test("the 5/4 vamp: five beats a bar, grouped 3+2, kick and bass on beats 1 and 4", async () => {
+  test("the 5/4 vamp: five beats a bar, grouped 3+2, kick and bass on beats 1 and 4; electronic plays four-note chords", async () => {
     expect(bandMeter("band.odd-54")).toBe("5/4");
     for (const f of flavours) {
       const code = bandById.get("band.odd-54")?.code[f.id] ?? "";
@@ -1155,6 +1223,61 @@ describe("Wave 7 Bands (author:CP)", () => {
         ].sort((a, b) => a - b);
       expect([f.id, fifths("bass")]).toEqual([f.id, [0, 3]]);
     }
+    const elec = bandById.get("band.odd-54")?.code["flavour.electronic"] ?? "";
+    const r = await evalHeadless(fill(lineOf(elec, "chords"), "C4:major", 5), 2);
+    const bar1Pcs = new Set(r.events.filter((e) => rat(e.begin) < 1).map((e) => (e.midi as number) % 12));
+    expect(bar1Pcs.size).toBe(4);
+  });
+
+  test("blues-12bar jazz-soul alternates walk parity, lydian-vamp jazz-soul holds tonic pedal, two-five-one avoids low M2", async () => {
+    // 1. blues-12bar jazz-soul: bars 1 and 3 climb [0, 4, 7, 9] from tonic root; bars 2 and 4 descend [10, 9, 7, 4].
+    const bluesCode = bandById.get("band.blues-12bar")?.code["flavour.jazz-soul"] ?? "";
+    const rb = await evalHeadless(fill(lineOf(bluesCode, "bass"), "C4:major"), 4);
+    const bluesBars = [0, 1, 2, 3].map((i) => notesIn(rb.events, "bass", i).map(([, m]) => m - 36));
+    expect(bluesBars).toEqual([
+      [0, 4, 7, 9],
+      [10, 9, 7, 4],
+      [0, 4, 7, 9],
+      [10, 9, 7, 4],
+    ]);
+    // 1b. blues-12bar and blues-12bar-qc: across all 5 flavours and 12 bars, bass stays strictly below the lowest
+    // chord voice (lo > hi); jazz-soul walking bass moves smoothly across all 12 bars (max leap <= 4 semitones).
+    for (const id of ["band.blues-12bar", "band.blues-12bar-qc"]) {
+      for (const f of flavours) {
+        const code = bandById.get(id)?.code[f.id] ?? "";
+        const r = await evalHeadless(fill(code, "C4:major"), 12);
+        for (let bar = 0; bar < 12; bar++) {
+          const bassMax = Math.max(...notesIn(r.events, "bass", bar).map(([, m]) => m));
+          const chordMin = Math.min(...notesIn(r.events, "chords", bar).map(([, m]) => m));
+          expect([id, f.id, bar, chordMin > bassMax]).toEqual([id, f.id, bar, true]);
+        }
+        if (f.id === "flavour.jazz-soul") {
+          const walk = [...Array(12).keys()].flatMap((bar) =>
+            notesIn(r.events, "bass", bar).map(([, m]) => m),
+          );
+          for (let i = 0; i < walk.length; i++) {
+            const leap = Math.abs((walk[(i + 1) % walk.length] as number) - (walk[i] as number));
+            expect([id, i, leap <= 4]).toEqual([id, i, true]);
+          }
+        }
+      }
+    }
+    // 2. lydian-vamp jazz-soul: holds tonic pedal C2 across both bars (never jumps to G2 under F♯3).
+    const lydCode = bandById.get("band.lydian-vamp")?.code["flavour.jazz-soul"] ?? "";
+    const rl = await evalHeadless(fill(lineOf(lydCode, "bass"), "C4:lydian"), 2);
+    expect([...new Set(rl.events.map((e) => (e.midi as number) % 12))]).toEqual([0]);
+    // 3. two-five-one: every flavour (including funk) stays strictly below guide tones, and bars 3-4 stay at least
+    // a P4 (5 semitones) below guide tones (no muddy low M2).
+    for (const f of flavours) {
+      const tfoCode = bandById.get("band.two-five-one")?.code[f.id] ?? "";
+      const rt = await evalHeadless(fill(tfoCode, "C4:major"), 4);
+      for (let bar = 0; bar < 4; bar++) {
+        const bassMax = Math.max(...notesIn(rt.events, "bass", bar).map(([, m]) => m));
+        const chordMin = Math.min(...notesIn(rt.events, "chords", bar).map(([, m]) => m));
+        expect([f.id, bar, chordMin > bassMax]).toEqual([f.id, bar, true]);
+        if (bar >= 2) expect([f.id, bar, chordMin - bassMax >= 5]).toEqual([f.id, bar, true]);
+      }
+    }
   });
 
   test("the track checkpoints' Makes: the Band in 4/4, its harmony left to the learner where the rule reads it", () => {
@@ -1162,7 +1285,11 @@ describe("Wave 7 Bands (author:CP)", () => {
     expect(CHECKPOINT_MAKE_BANDS["J.CP2"]).toEqual({ band: "band.two-five-one", tracks: ["drums"] });
     // R.CP: the son groove's straight off-beat chords under the learner's straight clave and sixteenth hats.
     expect(CHECKPOINT_MAKE_BANDS["R.CP"]).toEqual({ band: "band.son-montuno", tracks: ["chords"] });
-    expect(CHECKPOINT_MAKE_BANDS["A.CP"]).toEqual({ band: "band.aeolian-4bar", tracks: ["drums"] });
+    expect(CHECKPOINT_MAKE_BANDS["A.CP"]).toEqual({
+      band: "band.aeolian-4bar",
+      tracks: ["drums"],
+      feel: "straight",
+    });
     for (const id of ["J.CP1", "J.CP2", "R.CP", "A.CP"] as const)
       expect([id, bandMeter(CHECKPOINT_MAKE_BANDS[id]?.band ?? "")]).toEqual([id, "4/4"]);
   });

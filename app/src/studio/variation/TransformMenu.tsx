@@ -87,6 +87,7 @@ export function TransformMenu({ liveCode, cursorLabel, keySpec, applyCode }: Edi
         icon={<Shuffle aria-hidden className="size-4" />}
         disabled={cursorLabel === null}
         title={cursorLabel === null ? T.noLine : T.title(cursorLabel)}
+        aria-describedby={cursorLabel === null ? `${idBase}-no-line` : undefined}
         onClick={() => {
           setLabel(cursorLabel);
           setStatus(null);
@@ -101,7 +102,7 @@ export function TransformMenu({ liveCode, cursorLabel, keySpec, applyCode }: Edi
         {T.button}
       </Button>
       {cursorLabel === null ? (
-        <span className="text-sm text-text-3" data-testid="transforms-no-line">
+        <span id={`${idBase}-no-line`} className="sr-only" data-testid="transforms-no-line">
           {T.noLine}
         </span>
       ) : null}

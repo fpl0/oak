@@ -158,24 +158,24 @@ export const R1: UnitSpec = {
           answer: ["choice"],
           minutes: 1.25,
           graded: true,
-          what: "Four fixed pairs over a quiet beat (`hh*4`): the bass plays two bars one way, then two bars another. Which two bars pull harder? Each pair's LHL totals were computed with the grader's `syncopation`: 4 against 2, 0 against 6 (beat 3 played vs left empty), 0 against 4, 6 against 2.",
+          what: "Four fixed pairs over a quiet beat (`hh*4`): the bass plays two bars one way, then two bars another. Match the attack count within each pair. Which two bars anticipate the stronger empty beat? Each pair's LHL totals were computed with the grader's `syncopation`: 4 against 2, 0 against 6 (beat 3 played vs left empty), 0 against 4, 6 against 2.",
         },
         {
           kind: "make",
           exercise: "code-make",
           answer: ["code"],
           minutes: 2.75,
-          what: "Your bass pulls: the Band plays the chords; the learner's drums (flat hi-hats) and a bass on 1 and 3 become a groove that leans.",
+          what: "Invent a bass rhythm over drums and the Band's chords, starting with only beat 1.",
         },
       ],
       wrapAt: 5,
       make: {
         brief:
-          "The band plays the chords; the drums and the bass are yours. The bass sits square on 1 and 3. Make it pull against the beat: notes on light places, the heavy places after them left empty. Then make it your own: the pull into the downbeat, a second pull, other notes of the chord, a shape for the hi-hats.",
+          "Tap a bass rhythm over the hats. Play a light place in the bass and leave the heavier place after it empty. Use at least four pushes in the eight bars, with a drum marking a beat in every bar.",
         required: {
           rule: "syncopation",
-          label: "The bass pulls against the beat",
-          why: "`syncopation` on `bass`, `min: 4` (counted over the rendered bars): the starter on 1 and 3 fails (0), straight eighths fail (0: every off-beat note is followed by a beat that is played), the same rhythm at `.gain(0)` fails (silent), and one push a bar, a pull into the downbeat in every other bar, or three pulls a bar all pass. Evaluated with the real grader (content/advanced/R1/L01, S7).",
+          label: "Four bass pushes against the drum pulse in the eight-bar verse",
+          why: "`syncopation` on `bass` with `min: 4` and `overDrumsBars: 8` checks the verse played in the song. It counts only pitched bass attacks in those eight bars, including a push into an empty downbeat. Playing one push every second bar passes. Once every four bars fails even when the evaluator queries sixteen bars. Drums must mark a beat in every bar.",
         },
         suggestions: [
           'the hi-hat\'s sixteenths have a shape: the “e”s and “a”s whisper (`velocity-ghosts` on `hats`, `on: "16th-offbeat"`, `min: 8`, `accents: 4`)',
@@ -251,7 +251,7 @@ export const R1: UnitSpec = {
           answer: ["choice"],
           minutes: 1.25,
           graded: true,
-          what: "How hard does it swing? A mini-set of four grooves answered with `SWING_RATIO_OPTIONS` (straight, light 3:2, triplet 2:1, hard 3:1), the same generator as `fam.rhy.swing` level 2 at 96–120 BPM; the fourth item swings sixteenths (level 4).",
+          what: "Hear swing ratios in four grooves at 88 BPM. Keep the tempo and bass rhythm constant inside each set. Pair eighths in three items and sixteenths in the fourth. Two retakes change the bass and order of ratios without changing the slots or subdivision.",
         },
         {
           kind: "modify",
@@ -475,17 +475,14 @@ export const R1: UnitSpec = {
       wrapAt: 4,
       make: {
         brief:
-          "Build a funk machine in C minor: the drums are given, and you write the bass, the clav and the guitar so that each has places of its own, the bass with the kick. Listen for the gaps: when two parts land together off the one, move one of them.",
+          "Give bass, clav and guitar pitched parts. In each bar give each line at least two places of its own. Together fill at least 8 of 16 places, sharing at most a quarter of those you play, apart from beat 1. Try locking the bass to the kick.",
         required: {
           rule: "custom",
-          label: "Bass, clav and guitar fit into each other's gaps",
-          why: "`custom` `interlock` (REQUESTED, not yet in `TRACK_CUSTOM_RULES`; apiNotes of the R1/R2 spec result): on the sixteenth grid of one pass, parts `bass`, `keys` and `gtr` each sound (none more than 24 dB under the loudest), at most `maxShared` (0.25) of the places any of them plays are shared by two or more (beat 1 excluded), each part has at least `minOwn` (2) places of its own per bar, and together they cover at least `minCover` (8) of the 16 places. Fails: the clav copying the bass (`struct` on the same string: everything shared), the guitar at `.gain(0)` (not heard), three parts on the same four beats. Passes: the hook, and any machine whose parts take turns. FALLBACK if the grader does not land `interlock`: the Make locks the drums and the bass (`edit-only-regions`) and requires `onsets` on `keys` `excludes` the bass's places except 0 (implemented), with the guitar a suggestion.",
+          label:
+            "Three pitched parts interlock in each bar, each with two places of its own and at least eight played together",
+          why: "`interlock` checks pitched attacks in each bar separately. The three lines can change notes and trade places, with up to a quarter of their attacks shared away from beat 1.",
         },
-        suggestions: [
-          "the bass locks with the kick (`groove-lock`, `min: 0.75`)",
-          "the clav really pulls (`syncopation` on `keys`, `min: 4`)",
-          'the guitar on the clean guitar (`sounds`, `track: "gtr"`, `contains` [`snd.cleangtr`])',
-        ],
+        suggestions: ["Line up the bass and kick.", "Try syncopating the clav."],
         band: false,
         flavours:
           "No Band: the three interlocking parts are the lesson and are all the learner's; the drums are in the starter.",
@@ -662,7 +659,7 @@ export const R1: UnitSpec = {
           exercise: "identify",
           answer: ["choice"],
           minutes: 1,
-          what: "Ahead, on or behind? Three short items with `MICROTIMING_OPTIONS`: the snare `.late(.008)` (21 ms, behind), `.early(.008)` (ahead), on the grid. The pass text names **laid back** and says it is milliseconds, not a rhythm: `.late(1/32)` at this tempo is 82 ms, which you hear as a displacement. Never graded (a compare step; `fam.rhy.syncopation` review handles R15 evidence).",
+          what: "Ahead, on or behind? A practice comparison with `MICROTIMING_OPTIONS`. Bars 1 and 2 align the hat and snare, bars 3 and 4 delay only the snare by `.late(.01)`, 26 ms at 92 BPM. The bass sits out so no chord change marks the transition.",
           term: "term.laid-back",
         },
         {

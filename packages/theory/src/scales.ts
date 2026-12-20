@@ -4,6 +4,7 @@ import { chordNotes } from "./chords.ts";
 import {
   accidentalText,
   addFifths,
+  clampAlt,
   DEGREE_SEMIS,
   degreeFifths,
   degreeLabel,
@@ -181,7 +182,7 @@ export function scaleNotes(key: KeySpec): string[] {
   const t = tonicOf(key);
   return scaleDefOf(key.mode).degrees.map((d) => {
     const p = degParts(d);
-    return nameOf(addFifths(t, degreeFifths(p.num, p.alt)));
+    return nameOf(clampAlt(addFifths(t, degreeFifths(p.num, p.alt))));
   });
 }
 export function scalePcs(key: KeySpec): Pc[] {
@@ -482,8 +483,8 @@ export function spellMidi(
   const pc = mod(m, 12);
   if (ctx.chord) {
     const hit = chordNotes(ctx.chord)
-      .map((n) => parsePcName(n) as Spelled)
-      .find((s) => pcOfSpelled(s) === pc && Math.abs(s.alt) <= 2);
+      .map((n) => parsePcName(n))
+      .find((s): s is Spelled => s !== null && pcOfSpelled(s) === pc && Math.abs(s.alt) <= 2);
     if (hit) return spelledPitch(hit, m);
   }
   const key = ctx.key ?? { tonic: "C", mode: "major" as const };
@@ -496,6 +497,11 @@ export function spellMidi(
       ? String(semis === 9 ? 6 : 7)
       : null;
   let label: string | null = own ?? extra;
+  if (!label) {
+    // Prefer a natural degree (1..7) sitting at this semitone over enharmonic #3/b4/#7/b1 spellings.
+    const nat = DEGREE_SEMIS.indexOf(semis as (typeof DEGREE_SEMIS)[number]);
+    if (nat >= 0) label = String(nat + 1);
+  }
   if (!label && ctx.direction) {
     // Ascending: raise the letter below; descending: lower the letter above.
     const below = [0, 2, 4, 5, 7, 9, 11].filter((x) => x < semis).length;
@@ -506,8 +512,7 @@ export function spellMidi(
   }
   label ??= degreeLabelIn(semis, key);
   const p = degParts(label);
-  let s = addFifths(t, degreeFifths(p.num, p.alt));
-  if (Math.abs(s.alt) > 2) s = fromFifths(fifthsOf(s) + (s.alt > 0 ? -12 : 12));
+  const s = clampAlt(addFifths(t, degreeFifths(p.num, p.alt)));
   return spelledPitch(s, m);
 }
 
@@ -520,7 +525,7 @@ export function displayName(p: SpelledPitch | string): string {
   return `${m[1]}${accidentalText(alt, true)}${m[3] ?? ""}`;
 }
 
-/** Diatonic triads (or sevenths) on each scale degree of a seven-note key. Minor keys use natural minor. */
+/** Diatonic triads (or sevenths) built from each scale degree of a seven-note key. */
 export function diatonicChordTones(key: KeySpec, size: 3 | 4): { root: string; notes: string[] }[] {
   const notes = scaleNotes(key);
   if (notes.length !== 7) throw new RangeError(`@oak/theory: ${key.mode} has no diatonic chords`);

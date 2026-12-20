@@ -1,12 +1,15 @@
+import { MelodyProgress } from "../../listen/follow/MelodyProgress.tsx";
+import { WritingProgress } from "../../listen/WritingProgress.tsx";
 // Progress (ux §2.3, §5.5): the can-do ledger by area, the course by unit, time practised, the weekly rhythm over
 // the year and milestones. Honest numbers only: what the server stored, nothing projected except the pace
 // estimate, which is shown as a month (contracts §9.6), never as sessions behind.
 
-import type { CanDoEntry } from "@oak/api";
-import { COURSE_SESSIONS } from "@oak/api";
+import type { Album, AlbumTrack, CanDoEntry, CheckpointId } from "@oak/api";
+import { COURSE_SESSIONS, checkpointRouteParam } from "@oak/api";
 import { Link } from "@tanstack/react-router";
 import { clsx } from "clsx";
 import { milestoneById } from "../../../../content/milestones.ts";
+import { GoalGlance } from "../../goals/GoalGlance.tsx";
 import { useContent } from "../../lib/content.ts";
 import { lessonTitles } from "../../lib/content-model.ts";
 import { formatDate, formatMonth } from "../../lib/format.ts";
@@ -34,15 +37,18 @@ import {
   Skeleton,
 } from "../../ui/kit/basics.tsx";
 import { ErrorState, LoadingState } from "../../ui/kit/QueryState.tsx";
+import { UnitPrint } from "../../ui/prints/UnitPrint.tsx";
 import { courseEndEntry, coursePaceLine } from "../course-end.ts";
 import { useCompletionWhen, useGymOpen, useWholeCourseWhen } from "../day-hooks.ts";
 import { courseEdge, edgeLead, mapNextId } from "../edge.ts";
 import { leftToRelease, progressEnding } from "../finale-model.ts";
 import { REALISM_LINES } from "../gym-day.ts";
 import {
+  coreSessionCounts,
   doneItems,
   evidenceLine,
   formatMinutes,
+  LADDER_CLAIMS,
   ladderRungs,
   ledger,
   ledgerCounts,
@@ -75,13 +81,13 @@ const STATUS_TONE: Record<CanDoEntry["status"] | "not-yet", ChipTone> = {
   emerging: "amber",
   solid: "accent",
   strong: "accent",
-  fading: "neutral",
+  fading: "issue",
 };
 const CP_LABEL = {
   locked: "checkpoint ahead",
   open: "checkpoint open",
   passed: "checkpoint passed",
-  "soft-passed": "checkpoint passed",
+  "soft-passed": "checkpoint · continued with practice",
   failed: "checkpoint: retake open",
 } as const;
 
@@ -111,12 +117,16 @@ function CourseCard() {
     new Set(content.data.lessons.map((l) => l.id as string)),
     plan.data ?? null,
   );
+  const coreCounts = coreSessionCounts(content.data.syllabus.defaultOrder as readonly string[], course.data);
+  const showCoreMapCount = coreCounts.total > 0 && course.data.mapTotal > coreCounts.total;
   return (
-    <Card className="p-4" data-testid="progress-course">
+    <Card className="@container p-5" data-testid="progress-course">
       <div className="mb-3 flex items-baseline justify-between gap-3">
         <h2 className="text-h3">The course</h2>
         <span className="text-sm text-text-2">
-          {course.data.mapDone} of {course.data.mapTotal} sessions on the map
+          {showCoreMapCount
+            ? `${coreCounts.done} of ${coreCounts.total} core sessions on the map`
+            : `${course.data.mapDone} of ${course.data.mapTotal} sessions on the map`}
         </span>
       </div>
       {edge && (
@@ -140,24 +150,44 @@ function CourseCard() {
       )}
       <ul className="flex flex-col gap-3">
         {shown.map((u) => (
-          <li key={u.unitId} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1">
-            <span className="truncate">
-              <span className="text-text-3">{u.unitId}</span> {u.title}
-            </span>
-            <span className="text-sm text-text-2">
-              {u.done} of {u.total} lessons
-              {edge?.nextUnit?.id === u.unitId
-                ? " · being written"
-                : u.checkpoint
-                  ? ` · ${CP_LABEL[u.checkpoint.status]}`
-                  : ""}
-            </span>
-            <Progress
-              value={u.done}
-              max={u.total}
-              label={`${u.unitId}: ${u.done} of ${u.total} lessons`}
-              className="col-span-2"
+          <li key={u.unitId} className="flex items-center gap-3">
+            <UnitPrint
+              unit={u.unitId}
+              className="hidden w-16 shrink-0 overflow-hidden rounded-control @[34rem]:block"
             />
+            <div className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+              <span className="truncate">
+                <span className="text-text-3">{u.unitId}</span> {u.title}
+              </span>
+              <span className="text-sm text-text-2">
+                {u.done} of {u.total} lessons
+                {edge?.nextUnit?.id === u.unitId ? (
+                  " · being written"
+                ) : u.checkpoint ? (
+                  <>
+                    {" · "}
+                    {u.checkpoint.status === "locked" ? (
+                      CP_LABEL[u.checkpoint.status]
+                    ) : (
+                      <Link
+                        to="/checkpoint/$unitId"
+                        params={{ unitId: checkpointRouteParam(u.checkpoint.id as CheckpointId) }}
+                        className="text-link underline-offset-2 hover:underline"
+                        data-testid={`progress-checkpoint-${u.checkpoint.id}`}
+                      >
+                        {CP_LABEL[u.checkpoint.status]}
+                      </Link>
+                    )}
+                  </>
+                ) : null}
+              </span>
+              <Progress
+                value={u.done}
+                max={u.total}
+                label={`${u.unitId}: ${u.done} of ${u.total} lessons`}
+                className="mt-1"
+              />
+            </div>
           </li>
         ))}
       </ul>
@@ -207,11 +237,18 @@ function Ledger() {
     <>
       {rows.size === 0 && (
         <Card>
-          <EmptyState title="Nothing in the ledger yet">
-            Each lesson adds a plain "I can…" here once you have shown it. Your first comes with your first
-            loop.
+          <EmptyState title="Your first skill">
+            Finish a lesson to see what you can play, hear or write and where you showed it.
           </EmptyState>
         </Card>
+      )}
+      {rows.size > 0 && (
+        <p className="text-sm text-text-2">
+          Emerging means you’ve started. For Solid, show each skill on two different days. Strong means it has
+          stayed fresh for a month. Fading means a refresher may help. For listening skills with ear practice,
+          aim for at least 85% on first tries to bring them back. Each row shows what led to its last recorded
+          update. A lower practice score can leave a milestone in place.
+        </p>
       )}
       {AREAS.map((area) => {
         const defs = content.data?.candos.filter((c) => c.area === area) ?? [];
@@ -234,7 +271,7 @@ function Ledger() {
                 <span className={clsx("block", !e && "text-text-2")}>{d.statement}</span>
                 <span className="block text-sm text-text-3">
                   {e
-                    ? `since ${formatDate(e.firstAt, true)} · latest from ${evidenceLine(e.latest, (x) => itemTitle(x, titles))}`
+                    ? `first shown ${formatDate(e.firstAt, true)} · latest from ${evidenceLine(e.latest, (x) => itemTitle(x, titles))}`
                     : placeOf(d.source)}
                 </span>
               </span>
@@ -255,7 +292,7 @@ function Ledger() {
             </div>
             {area === "sing" && quiet && (
               <p className="mb-1 text-sm text-text-2" data-testid="ledger-sing-quiet">
-                Quiet mode is on: these wait for the microphone. Nothing else does.
+                Quiet mode is on. Singing waits for the microphone. You can keep listening and writing.
               </p>
             )}
             {split.now.length > 0 ? (
@@ -278,12 +315,22 @@ function Ledger() {
   );
 }
 
-/** The album track behind a reached capstone milestone ("You can now compose a song." → the C2 track). */
-function useMilestoneTrack(id: string): { id: string; title: string } | null {
-  const album = useAlbum();
+/**
+ * Where a reached capstone milestone links on the album:
+ * - Single-capstone milestone ("You can now compose a song." → C2): links to that specific track.
+ * - Multi-capstone milestone ("Side A is complete", "You have completed Oak"): links to `/album`
+ *   rather than picking the first matching track (`C0` / Intro).
+ */
+export function milestoneAlbumTarget(
+  id: string,
+  album: Album | undefined,
+): { kind: "track"; track: AlbumTrack } | { kind: "album" } | null {
   const caps = milestoneById.get(id)?.when.capstones ?? [];
-  const track = album.data?.tracks.find((t) => t.capstoneId !== null && caps.includes(t.capstoneId));
-  return track ? { id: track.id, title: track.title } : null;
+  if (caps.length === 0) return null;
+  if (caps.length > 1) return { kind: "album" };
+  const matches = (t: AlbumTrack) => t.capstoneId !== null && caps.includes(t.capstoneId);
+  const track = album?.tracks.find(matches) ?? album?.shelf?.find(matches);
+  return track ? { kind: "track", track } : null;
 }
 
 /** A milestone that a transcription ladder pass reaches counts graded passes only (wave4.md §5.4). */
@@ -293,24 +340,33 @@ function gradedOnly(id: string): boolean {
 }
 
 /** What backs a milestone (progress-model `milestoneEvidence`): each condition, met or still ahead. */
-function useEvidence(id: string) {
+function useEvidence(m: MilestoneRow, album: Album | undefined) {
   const content = useContent();
   const course = useCourseProgress();
   const ladder = useLadder();
-  const when = milestoneById.get(id)?.when;
+  const report = useProgressReport();
+  const when = milestoneById.get(m.id)?.when;
   if (!when || !course.data) return [];
   const titles = lessonTitles(content.data?.syllabus ?? null);
+  const canDoStatement = new Map(
+    (content.data?.candos ?? []).map((c) => [c.id as string, c.statement] as const),
+  );
+  const canDoShown = report.data ? new Set(report.data.canDo.map((c) => c.candoId as string)) : undefined;
   return milestoneEvidence(when, {
     course: course.data,
+    shelf: album?.shelf ?? [],
     gradedPasses: ladder.data?.gradedPasses ?? null,
-    titleOf: (x) => itemTitle(x, titles),
+    ...(canDoShown ? { canDoShown } : {}),
+    reached: m.reachedAt !== null,
+    titleOf: (x) => canDoStatement.get(x) ?? itemTitle(x, titles),
   });
 }
 
 function MilestoneItem({ m, tone }: { m: MilestoneRow; tone: "reached" | "next" | "ahead" }) {
-  const track = useMilestoneTrack(m.id);
+  const album = useAlbum().data;
+  const albumTarget = milestoneAlbumTarget(m.id, album);
   const graded = gradedOnly(m.id);
-  const evidence = useEvidence(m.id);
+  const evidence = useEvidence(m, album);
   return (
     <li
       className={clsx(
@@ -326,7 +382,13 @@ function MilestoneItem({ m, tone }: { m: MilestoneRow; tone: "reached" | "next" 
           {m.reachedAt ? formatDate(m.reachedAt, true) : tone === "next" ? "next" : ""}
         </span>
       </span>
-      {tone !== "ahead" && <span className="text-sm text-text-2">{m.description}</span>}
+      {tone !== "ahead" && (
+        <span className="text-sm text-text-2">
+          {tone === "next" && m.id === "ms.01"
+            ? "Release Intro, the first capstone, with a backbeat, steady hi-hats and a fill."
+            : m.description}
+        </span>
+      )}
       {tone !== "ahead" && evidence.length > 0 && (
         <ul
           className="mt-0.5 flex flex-col gap-0.5 text-sm"
@@ -345,7 +407,7 @@ function MilestoneItem({ m, tone }: { m: MilestoneRow; tone: "reached" | "next" 
           ))}
         </ul>
       )}
-      {(graded || (track && m.reachedAt)) && tone !== "ahead" && (
+      {(graded || (albumTarget && m.reachedAt)) && tone !== "ahead" && (
         <span className="flex flex-wrap items-center gap-2 text-sm">
           {graded && (
             <Chip
@@ -356,15 +418,21 @@ function MilestoneItem({ m, tone }: { m: MilestoneRow; tone: "reached" | "next" 
               Graded pass
             </Chip>
           )}
-          {track && m.reachedAt && (
-            <Link
-              to="/album/$trackId"
-              params={{ trackId: track.id }}
-              className="text-link underline-offset-2 hover:underline"
-            >
-              On your album: {track.title}
-            </Link>
-          )}
+          {albumTarget &&
+            m.reachedAt &&
+            (albumTarget.kind === "track" ? (
+              <Link
+                to="/album/$trackId"
+                params={{ trackId: albumTarget.track.id }}
+                className="text-link underline-offset-2 hover:underline"
+              >
+                {albumTarget.track.shelved ? "On the Shelf" : "On your album"}: {albumTarget.track.title}
+              </Link>
+            ) : (
+              <Link to="/album" className="text-link underline-offset-2 hover:underline">
+                On your album
+              </Link>
+            ))}
         </span>
       )}
     </li>
@@ -375,9 +443,7 @@ function Milestones({ milestones }: { milestones: readonly MilestoneRow[] }) {
   const t = milestoneTimeline(milestones);
   return (
     <div className="flex flex-col gap-3">
-      {t.reached.length === 0 && t.next && (
-        <p className="text-sm text-text-2">None reached yet. The first comes with your first album track.</p>
-      )}
+      {t.reached.length === 0 && t.next && <p className="text-sm text-text-2">No milestones reached yet.</p>}
       {t.reached.length > 0 && (
         <ol className="flex flex-col gap-2" aria-label="Reached">
           {t.reached.map((m) => (
@@ -445,14 +511,18 @@ function LadderCard() {
                     : ""}
               </span>
             </span>
-            {g.reached && (
+            {g.passes > 0 ? (
               <span className="flex flex-wrap items-center gap-2 text-sm text-text-2">
                 {g.claim}
                 <Chip tone="accent" data-testid="graded-pass-flag">
                   Graded pass
                 </Chip>
               </span>
-            )}
+            ) : g.creditFrom !== null ? (
+              <span className="text-sm text-text-2">
+                Credit from L{g.creditFrom} · {LADDER_CLAIMS[g.creditFrom].name}
+              </span>
+            ) : null}
           </li>
         ))}
       </ol>
@@ -466,15 +536,31 @@ function LadderCard() {
 
 function TimeCard({ days, today }: { days: Parameters<typeof practiceTime>[0]; today: string }) {
   const t = practiceTime(days, today);
+  const recent = Array.from({ length: 14 }, (_, i) => {
+    const date = new Date(Date.parse(`${today}T12:00:00Z`) - (13 - i) * 86400000);
+    const day = date.toISOString().slice(0, 10);
+    const minutes = days.find((d) => d.day === day)?.minutes ?? 0;
+    return {
+      day,
+      minutes,
+      label: date.toLocaleDateString(undefined, {
+        weekday: "short",
+        day: "numeric",
+        month: "short",
+        timeZone: "UTC",
+      }),
+    };
+  });
+  const peak = Math.max(1, ...recent.map((d) => d.minutes));
   const stats = [
-    { label: "This week", value: formatMinutes(t.last7) },
+    { label: "Last 7 days", value: formatMinutes(t.last7) },
     { label: "Last 4 weeks", value: formatMinutes(t.last28) },
-    { label: "This year", value: formatMinutes(t.totalMinutes) },
+    { label: "Last 52 weeks", value: formatMinutes(t.totalMinutes) },
     { label: "Days practised", value: String(t.daysPractised) },
   ];
   return (
     <Card className="p-4" data-testid="progress-time">
-      <h2 className="mb-2 text-h3">Time practised</h2>
+      <h2 className="mb-2 text-h3">Time in sessions</h2>
       <dl className="grid grid-cols-2 gap-3">
         {stats.map((s) => (
           <div key={s.label}>
@@ -483,16 +569,58 @@ function TimeCard({ days, today }: { days: Parameters<typeof practiceTime>[0]; t
           </div>
         ))}
       </dl>
-      <p className="mt-2 text-sm text-text-3">Active time only: a pause or an idle minute is not counted.</p>
+      {recent.some((d) => d.minutes > 0) && (
+        <figure className="my-4 space-y-2 border-y border-border py-3">
+          <figcaption className="flex items-baseline justify-between gap-2 text-sm text-text-2">
+            <span>Minutes per day · last two weeks</span>
+            <span className="shrink-0 text-xs text-text-3 tabular-nums" data-testid="time-peak">
+              Peak {formatMinutes(peak)}
+            </span>
+          </figcaption>
+          <ol className="flex h-16 items-end gap-1">
+            {recent.map(({ day, label, minutes }) => (
+              <li
+                className={clsx("flex-1 rounded-t-sm", minutes === 0 ? "bg-border" : "bg-accent")}
+                style={{ height: minutes === 0 ? "2px" : `${Math.max(5, (minutes / peak) * 100)}%` }}
+                key={day}
+                title={`${label} · ${formatMinutes(minutes)}`}
+              >
+                <span className="sr-only">
+                  {label} · {formatMinutes(minutes)}
+                </span>
+              </li>
+            ))}
+          </ol>
+          <div aria-hidden className="flex justify-between text-xs text-text-3">
+            <span>{recent[0]?.label}</span>
+            <span>Today</span>
+          </div>
+        </figure>
+      )}
+      <p className="mt-2 text-sm text-text-3">
+        This counts active minutes in finished sessions. You’ll find separate listening results under your
+        goals.
+      </p>
       <Link
         to="/progress/sessions"
         className="mt-2 inline-block text-sm text-link underline-offset-2 hover:underline"
         data-testid="progress-sessions-link"
       >
-        Your sessions: time taken against the plan
+        Compare session times with your plan
       </Link>
     </Card>
   );
+}
+
+/** Summary line above the weekly-rhythm strip, avoiding duplicating "Longest run" when `streakLine` includes it. */
+export function rhythmSummaryLine(
+  summary: Parameters<typeof streakLine>[0],
+  lastClosed: Parameters<typeof streakLine>[1],
+): string {
+  const line = streakLine(summary, lastClosed);
+  const longest = line.includes("Longest run:") ? "" : ` · longest ${summary.longestWeeks}`;
+  const rests = restsLine(summary);
+  return `${line}${longest}${rests ? ` · ${rests}` : ""}`;
 }
 
 export function ProgressPage() {
@@ -528,7 +656,7 @@ export function ProgressPage() {
         )
       : null;
   return (
-    <Page>
+    <Page className="@container">
       <PageHeader
         title="Progress"
         sub={
@@ -538,19 +666,26 @@ export function ProgressPage() {
               ? coursePace
               : core !== "complete" && report.data?.paceEstimate
                 ? `At ${report.data.paceEstimate.sessionsPerWeek} sessions a week you'll finish the core around ${formatMonth(report.data.paceEstimate.coreDoneBy)}.`
-                : "What you can do now, in plain words."
+                : "See what you’ve learned and where you last used it."
         }
       />
-      <div className="grid gap-6 lg:grid-cols-3">
-        <section aria-label="Course and can-do ledger" className="flex flex-col gap-4 lg:col-span-2">
+      <div className="grid items-start gap-5 @[52rem]:grid-cols-3">
+        <section
+          aria-label="Course and can-do ledger"
+          className="flex min-w-0 flex-col gap-4 @[52rem]:col-span-2"
+        >
           {courseEnd && <CourseEndCard entry={courseEnd} />}
           {ending && <EndingEntry ending={ending} />}
           <CourseCard />
           <TracksProgressCard />
-          <span id="ledger" className="-mt-4" />
-          <Ledger />
+          <section id="ledger" aria-label="Can-do ledger" className="flex flex-col gap-4 scroll-mt-6">
+            <Ledger />
+          </section>
         </section>
-        <aside className="flex flex-col gap-4" aria-label="Time, rhythm and milestones">
+        <aside
+          className="flex flex-col gap-4 @[52rem]:sticky @[52rem]:top-6 @[52rem]:max-h-[calc(100dvh-var(--oak-topbar-h)-3rem)] @[52rem]:overflow-y-auto"
+          aria-label="Time, rhythm and milestones"
+        >
           {streak.data && today ? (
             <TimeCard days={streak.data.days} today={today} />
           ) : streak.isError ? null : (
@@ -561,34 +696,60 @@ export function ProgressPage() {
             {streak.data ? (
               <>
                 <p className="mb-2 text-sm text-text-2">
-                  {streakLine(streak.data.summary, lastClosed)} · longest {streak.data.summary.longestWeeks}
-                  {restsLine(streak.data.summary) ? ` · ${restsLine(streak.data.summary)}` : ""}
+                  {rhythmSummaryLine(streak.data.summary, lastClosed)}
                 </p>
                 {streak.data.weeks.length === 0 ? (
                   <p className="text-sm text-text-3">Your first week fills in as you practise.</p>
                 ) : (
-                  <ol aria-label="Weeks, oldest first" className="flex flex-wrap gap-1">
-                    {streak.data.weeks.map((w) => (
-                      <li
-                        key={w.weekStart}
-                        title={`Week of ${w.weekStart}: ${w.qualifyingDays} of ${w.goal} days, ${weekStatusLabel(w)}`}
-                        className={clsx(
-                          "size-3.5 rounded-sm",
-                          w.status.startsWith("met")
-                            ? "bg-accent"
-                            : w.status === "paused"
-                              ? "bg-surface-2"
-                              : w.status === "open" || w.status === "tie-open"
-                                ? "border border-accent/60"
-                                : "bg-border",
-                        )}
-                      >
-                        <span className="sr-only">
-                          Week of {w.weekStart}: {weekStatusLabel(w)}
-                        </span>
+                  <>
+                    <ol aria-label="Weeks, oldest first" className="flex flex-wrap gap-1">
+                      {streak.data.weeks.map((w) => (
+                        <li
+                          key={w.weekStart}
+                          title={`Week of ${w.weekStart}: ${w.qualifyingDays} of ${w.goal} days, ${weekStatusLabel(w)}`}
+                          className={clsx(
+                            "size-3.5 rounded-sm",
+                            w.status.startsWith("met")
+                              ? "bg-accent"
+                              : w.status === "paused"
+                                ? "bg-surface-2"
+                                : w.status === "open" || w.status === "tie-open"
+                                  ? "border border-accent/60"
+                                  : "bg-border",
+                          )}
+                        >
+                          <span className="sr-only">
+                            Week of {w.weekStart}: {weekStatusLabel(w)}
+                          </span>
+                        </li>
+                      ))}
+                    </ol>
+                    <ul
+                      aria-label="Weekly rhythm legend"
+                      data-testid="rhythm-legend"
+                      className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-3"
+                    >
+                      <li className="inline-flex items-center gap-1">
+                        <span aria-hidden className="inline-block size-2.5 rounded-sm bg-accent" />
+                        Goal met
                       </li>
-                    ))}
-                  </ol>
+                      <li className="inline-flex items-center gap-1">
+                        <span
+                          aria-hidden
+                          className="inline-block size-2.5 rounded-sm border border-accent/60"
+                        />
+                        This week
+                      </li>
+                      <li className="inline-flex items-center gap-1">
+                        <span aria-hidden className="inline-block size-2.5 rounded-sm bg-surface-2" />
+                        Paused
+                      </li>
+                      <li className="inline-flex items-center gap-1">
+                        <span aria-hidden className="inline-block size-2.5 rounded-sm bg-border" />
+                        Missed
+                      </li>
+                    </ul>
+                  </>
                 )}
               </>
             ) : streak.isError ? (
@@ -597,7 +758,10 @@ export function ProgressPage() {
               <Skeleton className="h-16 w-full" />
             )}
           </Card>
+          <GoalGlance />
           <LadderCard />
+          <MelodyProgress />
+          {today && <WritingProgress today={today} />}
           <Card className="p-4" data-testid="progress-milestones">
             <h2 className="mb-2 text-h3">Milestones</h2>
             {report.data ? (

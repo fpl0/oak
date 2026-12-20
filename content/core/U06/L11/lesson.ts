@@ -7,11 +7,11 @@
 // Spec: content/specs/U06.md.
 //
 // Slash chords are never written inside `chord()` (`chord("C/E")` is a lint error, STYLE §5.3): the chords
-// are symbols, and the `bass:` track decides the inversion. So every check reads the chords together with
-// the bass: `pcset` per onset with `bass: true` over both tracks, `rn-palette` with `allow: ["inversions"]`
-// (V⁶ against V is graded by the bass), and the Make's `chord-inversions` rule, which reads the lowest note
-// across all of the learner's tracks. `.mode("root:g3")` unlocks here and is heard once, in S3, as the
-// contrast: every root at the bottom, the bass leaping.
+// are symbols, and the `bass:` track decides the inversion. S4 grades the written bass walk directly by
+// absolute pitch and onset (`events` on `bass`, accepting the written octave or one octave lower); S5 uses
+// `rn-palette` with `allow: ["inversions"]` (V⁶ against V is graded by the bass), and the Make's
+// `bass-against-chords` rule checks the bass steps under the first three chords. `.mode("root:a3")` unlocks
+// here and is heard once, in S3, as the contrast: every root at the bottom, the bass leaping.
 import { defineLesson, type HintLadder } from "@oak/content-kit";
 
 const BPM = 76;
@@ -42,10 +42,10 @@ const FOUR = "<C G Am Am>";
 const WALK = "<c3 b2 a2 g2>";
 const FOUR_BARS = code(chordLine(FOUR), bassLine(WALK));
 /**
- * The contrast of S3: the same chords in root position (`.mode("root:g3")`), no bass track: C3, G3, A2, A2.
- * (Integration: `root:g2` put Am at A1 C2 E2, a close chord far too low to hear as one.)
+ * The contrast of S3: the same chords in root position (`.mode("root:a3")`), no bass track: C3, G3, A3, A3.
+ * (`root:g3` put Am at A2 C3 E3, a minor 3rd below the low interval limit.)
  */
-const ROOTS_LOW = code(`chords: chord("${FOUR}").mode("root:g3").voicing().s("piano")`);
+const ROOTS_LOW = code(`chords: chord("${FOUR}").mode("root:a3").voicing().s("piano")`);
 
 /** S2: two bars, C then G over B. */
 const PREDICT = code(chordLine("<C G>"), bassLine("<c3 b2>"));
@@ -67,7 +67,7 @@ const HELD = code(chordLine("<C F G C>"), bassLine("<c3 c3 c3 c3>"));
 /** S7: C held above a bass that slides down by half steps, C B B♭, then F over A. */
 const CLICHE = code(
   'chords: note("<[e3,g3,c4] [e3,g3,c4] [e3,g3,c4] [f3,a3,c4]>").s("piano")',
-  bassLine("<c3 b2 bb2 a2>"),
+  bassLine("<c2 b1 bb1 a1>"),
 );
 
 /** The Make starts with root-position chords: the bass plays every root. */
@@ -79,13 +79,12 @@ const DRUMS = { band: "band.axis-4bar", tracks: ["drums"] } as const;
 const NONE = { roll: false, staff: false, keyboard: false } as const;
 const GRAND = { roll: false, staff: "grand", keyboard: false } as const;
 const ROLL_GRAND = { roll: true, staff: "grand", keyboard: false } as const;
-/** "Play from the page": the bass staff alone, no code view of the target, no roll, no keys. */
-const BASS_STAFF = { roll: false, staff: "bass", keyboard: false } as const;
+const ROLL_GRAND_KEYS = { roll: true, staff: "grand", keyboard: true } as const;
 const ROLL = { roll: true, staff: false, keyboard: false } as const;
 
 export default defineLesson({
   id: "U06.L11",
-  version: 4,
+  version: 7,
   title: "Slash Chords & Walking Down",
   objective:
     "I can walk a bass down by step under a chord loop, so that some chords stand on their 3rd or 5th (C G/B Am).",
@@ -142,9 +141,9 @@ export default defineLesson({
         bars: 2,
         mode: "choose",
         choices: [
-          { id: "g-over-b", label: "A G chord with B, its 3rd, at the bottom" },
-          { id: "b-minor", label: "A B minor chord" },
-          { id: "c-again", label: "The C chord again" },
+          { id: "g-over-b", label: "A G chord above a low B" },
+          { id: "b-minor", label: "A B minor chord above a low B" },
+          { id: "c-again", label: "A C chord above a low C" },
         ],
         correct: ["g-over-b"],
       },
@@ -154,7 +153,7 @@ export default defineLesson({
       kind: "investigate",
       title: "Step or leap",
       minutes: 1,
-      ui: { panels: ROLL_GRAND, rollLabels: "degree", staffLabels: "none" },
+      ui: { panels: ROLL_GRAND_KEYS, rollLabels: "degree", staffLabels: "none" },
       example: { id: "roots-low", code: ROOTS_LOW, bars: 4 },
       exercise: {
         kind: "run-investigate",
@@ -222,7 +221,7 @@ export default defineLesson({
       title: "Play from the page",
       minutes: 1.25,
       graded: true,
-      ui: { panels: BASS_STAFF, staffLabels: "none", band: DRUMS },
+      ui: { panels: GRAND, staffLabels: "none", band: DRUMS },
       example: { id: "the-page", code: PAGE, bars: 4 },
       exercise: {
         kind: "code-modify",
@@ -236,15 +235,17 @@ export default defineLesson({
           { skill: "C04", w: 0.4 },
         ],
         code: { starter: PAGE_STARTER },
-        reference: { solutions: [pageAnswer(WALK)], bars: 4 },
-        // The chords and the bass are read together: the pitch classes at each onset and the lowest note.
-        matcher: { m: "pcset", perOnset: true, bass: true, tracks: ["chords", "bass"] },
+        reference: { solutions: [pageAnswer(WALK), pageAnswer("<c2 b1 a1 g1>")], bars: 4 },
+        // Read the bass walk by absolute pitch and onset so mixed-octave zigzags fail.
+        matcher: { m: "events", pitch: "absolute", rhythm: "onsets", durations: false, tracks: ["bass"] },
         constraints: [{ c: "edit-only-regions", feedback: "code.edit-outside" }],
         target: { audible: true },
         srs: [{ family: "fam.har.bass", mode: "review-if-due" }],
         feedbackText: {
-          "harmony.bass":
-            "Bar {bar}: the lowest note is {got}; the page shows {exp}. Read the note on the bass staff, and keep it under the chords.",
+          "melody.wrong-degree":
+            "Bar {bar}: the bass plays {got}, which does not match the page. Read the note on the bass staff, and keep it under the chords.",
+          "melody.octave":
+            "Bar {bar}: the right letter, {dir} than the page shows. Keep the walk stepping down one note at a time.",
         },
         hints: ladder(
           "Look at the bass on the page: it moves one line or space at a time, not from root to root.",
@@ -268,13 +269,19 @@ export default defineLesson({
             name: "B written above the chords",
             response: { code: pageAnswer("<c3 b3 a2 g2>") },
             expect: "fail",
-            feedback: ["harmony.bass"],
+            feedback: ["melody.octave"],
+          },
+          {
+            name: "zigzag octaves: B and G an octave too low",
+            response: { code: pageAnswer("<c3 b1 a2 g1>") },
+            expect: "fail",
+            feedback: ["melody.octave"],
           },
           {
             name: "G under the second chord: its root",
             response: { code: pageAnswer("<c3 g2 a2 g2>") },
             expect: "fail",
-            feedback: ["harmony.bass"],
+            feedback: ["melody.wrong-degree"],
           },
         ],
       },
@@ -292,7 +299,7 @@ export default defineLesson({
         version: 1,
         role: "check",
         prompt:
-          "Enter the Roman numeral of each of the three chords, one a bar. Where the bass is not the root, add the figure: 6 when the 3rd is at the bottom, 64 when the 5th is.",
+          "Enter the Roman numeral of each of the three chords, one a bar. Where the bass is not the root, add the figure: 6 when the 3rd is at the bottom, 6/4 when the 5th is.",
         skills: [
           { skill: "C04", w: 0.6 },
           { skill: "N06", w: 0.4 },
@@ -360,15 +367,15 @@ export default defineLesson({
           ui: "choice",
           layout: "audio-cards",
           options: [
-            { id: "moving", label: "Card A", audio: MOVING },
-            { id: "held", label: "Card B", audio: HELD },
+            { id: "moving", label: "Card A", audio: MOVING, audioBars: 4 },
+            { id: "held", label: "Card B", audio: HELD, audioBars: 4 },
           ],
         },
         correct: { choice: ["held"] },
         // The catalog's `id.wrong` names the option ids ("That was held, not moving").
         feedbackText: {
           "id.wrong":
-            "That one follows the roots: C, F, G, C. Play both again; in the other, the bass plays C all the way through.",
+            "Not that one. Keep your ear on the lowest line as the chords change: in one card it moves with every chord, while in the other it stays planted on one pitch.",
         },
         tests: [
           { name: "held", response: { answer: { choice: ["held"] } }, expect: "pass" },
@@ -454,10 +461,10 @@ export default defineLesson({
       exercise: {
         kind: "code-make",
         id: "walk-it-down",
-        version: 1,
+        version: 2,
         role: "practice",
         prompt:
-          "The `bass` line plays every root: C, G, A, F. Make it walk down by step instead, C, B, A, so at least one chord stands on its 3rd or 5th. Your loop plays the part after your song's first loud part. Done when at least one chord has its 3rd or 5th in the bass.",
+          "Walk the bass down under C, G and Am. On beat 1 of each bar, choose a low note of that chord. Step down one or two half steps at each change, turning at least one chord into an inversion. Try C, B, A or E, D, C. Finish the loop your way.",
         skills: [
           { skill: "H15", w: 0.6 },
           { skill: "C04", w: 0.4 },
@@ -468,12 +475,13 @@ export default defineLesson({
         rubric: [
           {
             id: "one-inversion",
-            label: "At least one chord with its 3rd or 5th as the lowest note",
+            label:
+              "The first three bass notes on beat 1 walk down by step under C, G and Am, with an inversion",
             required: true,
-            skills: ["C04"],
-            rule: "chord-inversions",
-            track: "chords",
-            min: 1,
+            skills: ["H15", "C04"],
+            rule: "custom",
+            fn: "bass-against-chords",
+            params: { chart: ["C", "G", "Am"], part: "walk" },
           },
           {
             id: "by-step",
@@ -525,6 +533,29 @@ export default defineLesson({
           {
             name: "a new bass that still plays only roots",
             response: { code: code(chordLine("<C G Am G>"), bassLine("<c3 g2 a2 g2>")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "E D C instead of C B A, then F",
+            response: { code: code(chordLine(MAKE_CHORDS), bassLine("<e2 d2 c2 f2>")) },
+            expect: "pass",
+          },
+          {
+            name: "the piano voices an inversion with no bass line",
+            response: { code: code(chordLine(MAKE_CHORDS)) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "one low C under every chord",
+            response: { code: code(chordLine(MAKE_CHORDS), bassLine("c2")) },
+            expect: "fail",
+            feedback: ["rubric.unmet"],
+          },
+          {
+            name: "a B in the right chord, an octave too low to be a step",
+            response: { code: code(chordLine(MAKE_CHORDS), bassLine("<c3 b1 a2 f2>")) },
             expect: "fail",
             feedback: ["rubric.unmet"],
           },

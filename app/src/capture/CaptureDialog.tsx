@@ -95,6 +95,9 @@ export function CaptureDialog({ request, onClose }: { request: CaptureRequest; o
   const [tapBars, setTapBars] = useState<TapBars>(2);
   const [memo, setMemo] = useState<{ name: string; buffer: AudioBuffer } | null>(null);
   const stopRef = useRef<(() => void) | null>(null);
+  const runningRef = useRef(false);
+  const runIdRef = useRef(0);
+  const memoLoadRef = useRef(0);
   const voice = useVoice();
   const quiet = voice.quiet.quiet;
   const createScrap = useScrapCreate();
@@ -188,28 +191,36 @@ export function CaptureDialog({ request, onClose }: { request: CaptureRequest; o
   };
 
   const startTap = async () => {
-    if (!engines || !drum) return;
+    if (!engines || !drum || runningRef.current) return;
+    runningRef.current = true;
+    const myRun = ++runIdRef.current;
+    stopRef.current?.();
+    setPhase({ kind: "counting" });
     const { bpm, meter } = settings;
     const bars = tapBars;
     const timers: ReturnType<typeof setTimeout>[] = [];
     let click: { stop(): void } | null = null;
     let unlisten: (() => void) | null = null;
+    let finish: (() => void) | null = null;
     let cancelled = false;
-    stopRef.current = () => {
+    const stop = () => {
       cancelled = true;
       for (const t of timers) clearTimeout(t);
       click?.stop();
       unlisten?.();
-      stopRef.current = null;
+      unlisten = null;
+      finish?.();
+      if (stopRef.current === stop) stopRef.current = null;
     };
+    stopRef.current = stop;
     try {
       // Closed during any of these awaits: start nothing (no click, no Space listener).
       const oak = await getOak();
-      if (cancelled) return;
+      if (cancelled || !mounted.current) return;
       await oak.unlock();
-      if (cancelled) return;
+      if (cancelled || !mounted.current) return;
       const { clickPlan } = await import("@oak/drills");
-      if (cancelled) return;
+      if (cancelled || !mounted.current) return;
       const barSec = barSeconds(bpm, meter);
       const units = METERS[meter].unitsPerBar;
       // One bar to count in, then the click keeps going under the taps.
@@ -226,16 +237,16 @@ export function CaptureDialog({ request, onClose }: { request: CaptureRequest; o
           setTimeout(() => setPhase({ kind: "tapping", bar: b, bars }), ms(handle.startTime + b * barSec)),
         );
       await new Promise<void>((resolve) => {
+        finish = resolve;
         timers.push(setTimeout(resolve, ms(downbeat + bars * barSec + 0.3)));
       });
       // The take is over (or was closed): stop the click and the Space listener.
       for (const t of timers) clearTimeout(t);
       click.stop();
-      unlisten();
+      unlisten?.();
       unlisten = null;
-      if (cancelled) return;
-      stopRef.current = null;
-      if (!mounted.current) return;
+      if (stopRef.current === stop) stopRef.current = null;
+      if (cancelled || !mounted.current) return;
       // Taps up to one bar early are a pickup (the engine writes that bar first); anything earlier is dropped.
       const played = taps.filter((t) => t >= -barSec);
       if (played.length === 0) {
@@ -256,20 +267,28 @@ export function CaptureDialog({ request, onClose }: { request: CaptureRequest; o
       showResult(tapScrapBody(r, { drum, bpm, meter }), notes);
     } catch (e) {
       const wasCancelled = cancelled;
-      stopRef.current?.();
+      if (stopRef.current === stop) stopRef.current();
       if (!wasCancelled && mounted.current)
         setPhase({ kind: "error", message: e instanceof Error ? e.message : "Sound did not start." });
+    } finally {
+      if (runIdRef.current === myRun) runningRef.current = false;
     }
   };
 
   const loadMemo = async (file: File) => {
+    const my = ++memoLoadRef.current;
     try {
       setPhase({ kind: "drafting" });
       const oak = await getOak();
-      const buffer = await oak.ctx.decodeAudioData(await file.arrayBuffer());
+      if (!mounted.current || memoLoadRef.current !== my) return;
+      const data = await file.arrayBuffer();
+      if (!mounted.current || memoLoadRef.current !== my) return;
+      const buffer = await oak.ctx.decodeAudioData(data);
+      if (!mounted.current || memoLoadRef.current !== my) return;
       setMemo({ name: file.name, buffer });
       setPhase({ kind: "idle" });
     } catch {
+      if (!mounted.current || memoLoadRef.current !== my) return;
       setMemo(null);
       setPhase({
         kind: "error",
@@ -279,7 +298,11 @@ export function CaptureDialog({ request, onClose }: { request: CaptureRequest; o
   };
 
   const startMemo = async () => {
-    if (!engines || !memo) return;
+    if (!engines || !memo || runningRef.current) return;
+    runningRef.current = true;
+    const myRun = ++runIdRef.current;
+    stopRef.current?.();
+    setPhase({ kind: "drafting" });
     const { key, meter } = settings;
     const target = settings.target;
     // Filled in as playback starts; `stop` ends the listening early ("That's the beat") or on close.
@@ -289,23 +312,25 @@ export function CaptureDialog({ request, onClose }: { request: CaptureRequest; o
       finish: (() => void) | null;
       stopped: boolean;
     } = { source: null, unlisten: null, finish: null, stopped: false };
-    stopRef.current = () => {
+    const stop = () => {
       run.stopped = true;
       run.unlisten?.();
+      run.unlisten = null;
       try {
         run.source?.stop();
       } catch {
         // Already stopped.
       }
       run.finish?.();
-      stopRef.current = null;
+      if (stopRef.current === stop) stopRef.current = null;
     };
+    stopRef.current = stop;
     try {
       // Closed during these awaits: play nothing and leave Space alone.
       const oak = await getOak();
-      if (run.stopped) return;
+      if (run.stopped || !mounted.current) return;
       await oak.unlock();
-      if (run.stopped) return;
+      if (run.stopped || !mounted.current) return;
       const ctx = oak.ctx;
       const src = ctx.createBufferSource();
       run.source = src;
@@ -332,7 +357,7 @@ export function CaptureDialog({ request, onClose }: { request: CaptureRequest; o
       } catch {
         // Already ended.
       }
-      stopRef.current = null;
+      if (stopRef.current === stop) stopRef.current = null;
       if (!mounted.current) return;
       if (run.stopped && taps.length === 0) {
         setPhase({ kind: "idle" });
@@ -350,6 +375,7 @@ export function CaptureDialog({ request, onClose }: { request: CaptureRequest; o
       setPhase({ kind: "drafting" });
       // Let the "Working…" line paint before the tracker runs.
       await new Promise((r) => setTimeout(r, 0));
+      if (!mounted.current) return;
       const track = HUM_TRACK[target];
       const r = engines.humFromPcm(monoOf(memo.buffer), memo.buffer.sampleRate, {
         key,
@@ -367,9 +393,12 @@ export function CaptureDialog({ request, onClose }: { request: CaptureRequest; o
       }
       showResult(humScrapBody(draft, target, { sourceKind: "memo", meter, key }), draftNotes(draft));
     } catch (e) {
-      stopRef.current?.();
-      if (mounted.current)
+      const wasStopped = run.stopped;
+      if (stopRef.current === stop) stopRef.current();
+      if (!wasStopped && mounted.current)
         setPhase({ kind: "error", message: e instanceof Error ? e.message : "The memo didn't play." });
+    } finally {
+      if (runIdRef.current === myRun) runningRef.current = false;
     }
   };
 

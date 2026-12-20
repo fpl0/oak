@@ -13,7 +13,7 @@ import { MEASURE_LINE } from "../../lib/retry.ts";
 import { Button } from "../../ui/kit/Button.tsx";
 import { Kbd } from "../../ui/kit/basics.tsx";
 import { Callout } from "../../ui/kit/Controls.tsx";
-import { latencyResumeAt, latencyWords, singLatencyVerdict, tapVerdict } from "../logic.ts";
+import { latencyResumeAt, latencyWords, micErrorNotice, singLatencyVerdict, tapVerdict } from "../logic.ts";
 import { closeInput, voiceAudio } from "../services.ts";
 import { createTapStream, type TapStream } from "../tap-stream.ts";
 import { useQuietChosen } from "../use-voice.ts";
@@ -33,7 +33,8 @@ export interface LatencyPartProps extends PartProps {
 interface TapResult {
   latencyMs: number;
   jitterMs: number;
-  taps: number;
+  taps: number | null;
+  matches?: number;
 }
 
 function ClickDots({ total, at, label }: { total: number; at: number; label: string }) {
@@ -71,25 +72,30 @@ export function LatencyPart({ profile, onDone, onSkip, only, context, back, onSu
   const savedTap: TapResult | null =
     !resume || profile.tapLatencyMs === null
       ? null
-      : { latencyMs: profile.tapLatencyMs, jitterMs: profile.tapJitterMs ?? 0, taps: TAP_CLICKS };
+      : { latencyMs: profile.tapLatencyMs, jitterMs: profile.tapJitterMs ?? 0, taps: null };
   const savedSing = resume ? profile.singLatencyMs : null;
   const [sub, setSub] = useState<Sub>(() =>
     latencyResumeAt({ withTap, withSing, tapSaved: savedTap !== null, singSaved: savedSing !== null }),
   );
   const [tap, setTap] = useState<TapPhase>(savedTap ? "result" : "ready");
   const [sing, setSing] = useState<SingPhase>(savedSing !== null ? "result" : "ready");
-  const [tapSaved, setTapSaved] = useState(savedTap !== null);
-  const [singSaved, setSingSaved] = useState(savedSing !== null);
+  // The latest attempt can be unusable. Keep showing the actual saved
+  // offsets in the summary, even after a failed retry or a failed save.
+  const [keptTapMs, setKeptTapMs] = useState(savedTap?.latencyMs ?? null);
+  const [keptSingMs, setKeptSingMs] = useState(savedSing);
+  const tapSaved = keptTapMs !== null;
+  const singSaved = keptSingMs !== null;
   const [click, setClick] = useState(-1);
   const [taps, setTaps] = useState(0);
   const [flash, setFlash] = useState(false);
   const [tapResult, setTapResult] = useState<TapResult | null>(savedTap);
   const [singMs, setSingMs] = useState<number | null>(savedSing);
   const [takes, setTakes] = useState(0);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ title: string; body: string } | null>(null);
   const input = useRef<(TapInput & { tapAt(v: 0 | 1, ts?: number): unknown }) | null>(null);
   const stream = useRef<TapStream | null>(null);
   const stop = useRef<AbortController | null>(null);
+  const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pad = useRef<HTMLDivElement>(null);
   const alive = useRef(true);
   const run = useSaveRun();
@@ -98,6 +104,10 @@ export function LatencyPart({ profile, onDone, onSkip, only, context, back, onSu
     alive.current = true;
     return () => {
       alive.current = false;
+      if (flashTimer.current !== null) {
+        clearTimeout(flashTimer.current);
+        flashTimer.current = null;
+      }
       stop.current?.abort();
       input.current?.dispose();
       input.current = null;
@@ -112,15 +122,22 @@ export function LatencyPart({ profile, onDone, onSkip, only, context, back, onSu
   }, [sub, withTap, withSing, onSub]);
 
   const startTaps = async () => {
+    if (stop.current) return;
     setError(null);
     setClick(-1);
     setTaps(0);
     const ctl = new AbortController();
     stop.current = ctl;
+    setTap("tapping");
     let got = 0;
     try {
       const [{ oak, calibration }, audio] = await Promise.all([voiceAudio(), import("@oak/audio")]);
       await oak.unlock();
+      if (!alive.current) return;
+      if (ctl.signal.aborted) {
+        setTap(tapResult ? "result" : "ready");
+        return;
+      }
       input.current?.dispose();
       const ti = audio.createTapInput(oak.ctx, { latencyMs: 0 });
       input.current = ti;
@@ -131,46 +148,65 @@ export function LatencyPart({ profile, onDone, onSkip, only, context, back, onSu
         got++;
         setTaps((n) => n + 1);
         setFlash(true);
-        setTimeout(() => setFlash(false), 90);
+        if (flashTimer.current !== null) clearTimeout(flashTimer.current);
+        flashTimer.current = setTimeout(() => {
+          flashTimer.current = null;
+          setFlash(false);
+        }, 90);
       });
       ti.arm();
-      setTap("tapping");
       requestAnimationFrame(() => pad.current?.focus());
       let r: TapResult;
       try {
         r = await calibration.tapLatency(s, (i) => setClick(i), ctl.signal);
       } catch (e) {
         // Fewer than four taps on clicks: not a fault, a take with too few taps to measure.
-        if (!(e instanceof RangeError)) throw e;
+        if (ctl.signal.aborted || !(e instanceof RangeError)) throw e;
         r = { latencyMs: Number.NaN, jitterMs: 0, taps: got };
       }
       s.end();
       ti.disarm();
       if (!alive.current) return;
+      if (ctl.signal.aborted) {
+        setTap(tapResult ? "result" : "ready");
+        return;
+      }
       // A good measurement is saved before its result shows, so Continue is open when the focus lands on it.
       const saved =
         tapVerdict(r).ok &&
         (await run.save({
           kind: "tap-latency",
-          result: { latencyMs: r.latencyMs, jitterMs: r.jitterMs, taps: r.taps, high: r.latencyMs > 120 },
+          result: {
+            latencyMs: r.latencyMs,
+            jitterMs: r.jitterMs,
+            taps: r.taps,
+            matches: r.matches,
+            high: r.latencyMs > 120,
+          },
           patch: { tapLatencyMs: Math.round(r.latencyMs), tapJitterMs: Math.round(r.jitterMs * 10) / 10 },
         })) !== null;
       if (!alive.current) return;
-      if (saved) setTapSaved(true);
+      if (ctl.signal.aborted) {
+        setTap(tapResult ? "result" : "ready");
+        return;
+      }
+      if (saved) setKeptTapMs(r.latencyMs);
       setTapResult(r);
       setTakes((n) => n + 1);
       setTap("result");
     } catch (e) {
+      stream.current?.end();
       input.current?.disarm();
       if (!alive.current) return;
       setTap(tapResult ? "result" : "ready");
-      setError(e instanceof Error ? e.message : String(e));
+      if (!ctl.signal.aborted) setError(micErrorNotice(e, "Sound didn't start"));
     } finally {
-      stop.current = null;
+      if (stop.current === ctl) stop.current = null;
     }
   };
 
   const startSing = async () => {
+    if (stop.current) return;
     setError(null);
     setClick(-1);
     const ctl = new AbortController();
@@ -179,14 +215,23 @@ export function LatencyPart({ profile, onDone, onSkip, only, context, back, onSu
     try {
       const { oak, calibration } = await voiceAudio();
       await oak.unlock();
+      if (!alive.current) return;
+      if (ctl.signal.aborted) {
+        setSing(singMs !== null ? "result" : "ready");
+        return;
+      }
       let ms: number;
       try {
         ms = await calibration.singLatency((i) => setClick(i), ctl.signal);
       } catch (e) {
-        if (!(e instanceof RangeError)) throw e;
+        if (ctl.signal.aborted || !(e instanceof RangeError)) throw e;
         ms = Number.NaN;
       }
       if (!alive.current) return;
+      if (ctl.signal.aborted) {
+        setSing(singMs !== null ? "result" : "ready");
+        return;
+      }
       const saved =
         singLatencyVerdict(ms).ok &&
         (await run.save({
@@ -195,16 +240,20 @@ export function LatencyPart({ profile, onDone, onSkip, only, context, back, onSu
           patch: { singLatencyMs: Math.round(ms) },
         })) !== null;
       if (!alive.current) return;
-      if (saved) setSingSaved(true);
+      if (ctl.signal.aborted) {
+        setSing(singMs !== null ? "result" : "ready");
+        return;
+      }
+      if (saved) setKeptSingMs(ms);
       setSingMs(ms);
       setTakes((n) => n + 1);
       setSing("result");
     } catch (e) {
       if (!alive.current) return;
       setSing(singMs !== null ? "result" : "ready");
-      setError(e instanceof Error ? e.message : String(e));
+      if (!ctl.signal.aborted) setError(micErrorNotice(e, "Sound didn't start"));
     } finally {
-      stop.current = null;
+      if (stop.current === ctl) stop.current = null;
     }
   };
 
@@ -283,7 +332,9 @@ export function LatencyPart({ profile, onDone, onSkip, only, context, back, onSu
             {tap === "tapping"
               ? `Tapping… ${taps} so far`
               : tap === "result" && tapResult
-                ? `${tapResult.taps} taps`
+                ? tapResult.taps === null
+                  ? "Saved timing"
+                  : `${tapResult.taps} ${tapResult.taps === 1 ? "tap" : "taps"}`
                 : "The pad listens once you start"}
           </div>
         </div>
@@ -329,15 +380,15 @@ export function LatencyPart({ profile, onDone, onSkip, only, context, back, onSu
             </span>
           </Callout>
         )}
-        {!onTap && tapResult && tapSaved && (
+        {!onTap && tapSaved && (
           <div className="rounded-card border border-border px-3">
-            <ResultRow label="Tapping" value={latencyWords(tapResult.latencyMs)} />
-            {singSaved && singMs !== null && <ResultRow label="Singing" value={latencyWords(singMs)} />}
+            <ResultRow label="Tapping" value={latencyWords(keptTapMs)} />
+            {singSaved && <ResultRow label="Singing" value={latencyWords(keptSingMs)} />}
           </div>
         )}
         {error && (
-          <Callout tone="issue" title="Sound didn't start">
-            {error}
+          <Callout tone="issue" title={error.title}>
+            {error.body}
           </Callout>
         )}
       </StatusSlot>
@@ -359,9 +410,7 @@ export function LatencyPart({ profile, onDone, onSkip, only, context, back, onSu
         onContinue={shown || savedNow ? goOn : null}
         continueDisabled={!savedNow || !shown}
         continueNote={
-          onTap
-            ? "Tap a measurement Oak can use to go on, or set it up later."
-            : "Sing a measurement Oak can use to go on, or set it up later."
+          onTap ? "Try tapping again or choose Set up later." : "Try singing again or choose Set up later."
         }
         line={shown && savedNow ? MEASURE_LINE : null}
         action={
